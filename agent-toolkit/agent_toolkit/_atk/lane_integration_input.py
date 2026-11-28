@@ -184,6 +184,23 @@ def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: l
     return [REFERENCE.sub(resolve, value) for value in argv]
 
 
+class IntegrationStepError(ValueError):
+    def __init__(self, message: str, state: dict[str, typing.Any], record_path: str, step: str) -> None:
+        super().__init__(message)
+        keys = ("phase", "completed", "old_head", "new_head", "target_head", "integrated_head")
+        self.result = {key: state[key] for key in keys if key in state}
+        result_keys = ("record_path", "child_exit_code", "stdout_path", "stderr_path")
+        self.result.update(
+            record_path=record_path,
+            failed_step=step,
+            error=message,
+            results={
+                name: {key: observation[key] for key in result_keys if key in observation}
+                for name, observation in state["results"].items()
+            },
+        )
+
+
 def integration_command(
     record: dict[str, typing.Any],
     state: dict[str, typing.Any],
@@ -202,7 +219,8 @@ def integration_command(
         state["completed"].append(key)
     _lane_records.save(pathlib.Path(record["record_path"]), record)
     if code:
-        raise ValueError(f"統合の{key}が終了{code}: {failure or observed['record_path']}。同じlane integrateで再開する")
+        message = f"統合の{key}が終了{code}: {failure or observed['record_path']}。同じlane integrateで再開する"
+        raise IntegrationStepError(message, state, record["record_path"], key)
 
 
 def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[list[str]]:

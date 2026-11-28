@@ -11,7 +11,7 @@ from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import entry_index, wi_operations
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import entries as _wi_entries
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, sections
 from agent_toolkit._atk.wi import sync as _wi_sync
 
 _REPO = "github.com/example/repo"
@@ -221,3 +221,71 @@ async def test_bom_preserves_cli_and_web_summaries(
         summaries.append(entries[0]["summary"])
     assert outputs[0] == outputs[1]
     assert summaries[0] == summaries[1] == ("本文" if kind == "awi" else "続けるか")
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("## 質問\n\n進めるか？\n\n## 選択肢と帰結\n\n進む\n\n## 判断材料\n\n資料", "進めるか？"),
+        ("## 質問\n\n# 題名つきの問いか？\n\n説明\n\n## 回答\n", "# 題名つきの問いか？"),
+        ("# 以前の位置の表題か？\n\n## 質問\n\n補足の説明\n\n## 回答\n", "# 以前の位置の表題か？"),
+        ("# 報告: 作業完了\n\n## 判断材料\n\n結果\n", "# 報告: 作業完了"),
+        ("## 質問\n\n記録は足りるか？\n\n## 回答\n\n## 処理結果\n採用", "記録は足りるか？"),
+        ("## 質問\n<!-- 旧説明 -->\n## 回答\n", ""),
+        ("## 旧見出し\n\n<!-- 注記 -->\n\n旧形式の問いか？\n", "旧形式の問いか？"),
+        ("## 質問\n```python\n``` 説明\n例のコード\n```   \n本当の問いか？\n", "本当の問いか？"),
+        ("~~~text\n~~~ 説明\n旧形式の例のコード\n~~~~\t\n旧形式の問いか？\n", "旧形式の問いか？"),
+        ("## 質問\n\n" + "あ" * 160 + "\n\n## 回答\n", "あ" * 160),
+        ("## 質問\n\n" + "い" * 161 + "\n\n## 回答\n", "い" * 161),
+    ],
+    ids=[
+        "current",
+        "h1",
+        "legacy-h1",
+        "report",
+        "processed",
+        "empty",
+        "legacy",
+        "backtick-info-is-not-close",
+        "tilde-info-is-not-close",
+        "width-limit",
+        "over-limit",
+    ],
+)
+@pytest.mark.asyncio
+async def test_uwi_question_summary_matches_cli_in_web_list_and_detail(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    body: str,
+    expected: str,
+) -> None:
+    notes = tmp_path / "notes"
+    name = "20260101-000000-001.md"
+    directory = notes / "2026" / "01"
+    directory.mkdir(parents=True)
+    path = directory / name
+    state = "adopted" if body.startswith("# 報告: ") else "inbox"
+    question_type = "report" if state == "adopted" else "yes-no"
+    path.write_text(
+        f"---\nstate: {state}\ntype: uwi\ntarget_repo: {_REPO}\nquestion_type: {question_type}\n---\n\n{body}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
+    with pytest.raises(SystemExit) as raised:
+        atk.main(
+            ["wi", "list", "--skip-pull", "--summary-only", "--state=all", "--target-repo=all", "--type=uwi"], home=tmp_path
+        )
+    assert raised.value.code == 0
+    cli = json.loads(capsys.readouterr().out)
+    assert cli["summary"] == expected
+    assert sections.title(path.read_text(encoding="utf-8")) == expected.removeprefix("# ")
+    web_summary = cli["summary"].removeprefix("# ")[:160]
+    app = serve_app.create_app(notes, serve_config.ServeConfig("127.0.0.1", 28766), serve_state.ServeState(notes))
+    client = app.test_client()
+    listed = await client.get("/api/entries?type=all&status=all&period=all")
+    assert listed.status_code == 200
+    assert [(row["filename"], row["summary"]) for row in (await listed.get_json())["entries"]] == [(name, web_summary)]
+    detail = await client.get(f"/api/entries/{name}")
+    assert detail.status_code == 200
+    assert (await detail.get_json())["entry"]["summary"] == web_summary
