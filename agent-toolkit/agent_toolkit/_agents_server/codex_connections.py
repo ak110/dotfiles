@@ -52,7 +52,11 @@ class CodexConnectionsMixin:
         if session.turn_start_ambiguous or session.turn_start_sent and not session.turn_completed:
             return False
         selection = await codex_providers.select(
-            client.request, session.cwd, primary=session.codex_model_provider, role=codex_connection.role_of(session.model_type)
+            client.request,
+            session.cwd,
+            primary=session.codex_model_provider,
+            role=codex_connection.role_of(session.model_type),
+            client=client,
         )
         if session.codex_model_provider:
             session.codex_attempted_provider_ids.add(session.codex_model_provider)
@@ -353,7 +357,7 @@ class CodexConnectionsMixin:
             session.codex_model_provider, role, subscription_provider=session.codex_subscription_provider
         ):
             return None
-        selection = await codex_providers.select(client.request, session.cwd, role=role)
+        selection = await codex_providers.select(client.request, session.cwd, role=role, client=client)
         _LOG.info("Codex接続先を使用順の先頭へ移しました: session_id=%s provider=%s", session.session_id, selection.primary)
         session.codex_model_provider = selection.primary
         session.codex_subscription_provider = selection.primary if selection.subscription else None

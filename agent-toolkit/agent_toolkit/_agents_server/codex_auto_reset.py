@@ -117,6 +117,7 @@ async def check_auto_reset(
     configured: bool,
     active: bool = True,
     pace: float | None = None,
+    pace_for_read: Callable[[codex_weekly.Weekly], float | None] | None = None,
     on_permission_confirmed: Callable[[], None] | None = None,
     shared_notes: Path | None = None,
 ) -> AutoResetResult:
@@ -144,6 +145,8 @@ async def check_auto_reset(
         weekly = selected.window
         if weekly is None:
             return AutoResetResult(rate_limits=raw, diagnostic=selected.diagnostic)
+        if pace_for_read is not None:
+            pace = pace_for_read(selected)
         if not email or not email.strip():
             return AutoResetResult(
                 rate_limits=raw, diagnostic="安定したアカウント識別用emailを取得できないため自動resetを見送った"

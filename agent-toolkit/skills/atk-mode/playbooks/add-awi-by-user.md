@@ -27,9 +27,11 @@
    `agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
    既存AWIの更新・懸念は、質問や調査の前に`agent-toolkit:atk-mode/references/states-and-dependencies.md`「保留と本文修正」で扱う。
 2. `agent-toolkit:atk-mode/playbooks/request-intake.md`の手順で要求を受け付け、方針を確定する。
+   方針は`agent-toolkit:atk-mode/playbooks/wi-drafting-inputs.md`「確定の判定」に従い、投入前の母集団の読み取りと対象別の採否・根拠・変更先・変更内容の確定を、読む量や`wi-drafting.md`の「処理時点の仕分け」を理由に処理担当へ回さない。
    宛先を決めたら、採否や方針を決めるための最初の現物調査より前に、`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「対象の調査基点」で完全OIDを固定し、保存まで保持する。
    目的の衝突、指定範囲との不一致、認可不足、読みの違いは`agent-toolkit:atk-mode/playbooks/request-intake.md`の手順7で扱う。
-   方針を決めた時点で、中心と理由、継続費用を加える対象、除外と理由、調査済みと未調査の成果物の種類を一度報告する。
+   方針を決めた時点で、中心と理由、継続費用を加える対象、除外と理由を一度報告する。
+   未調査が残る場合だけ、その範囲と、登録前に終える手段（直接読むか読み取り専用で分担する）または「確定の判定」に照らして今は終えられない理由（資料を取得できない、本人の回答を待つなど）を示す。
    確認が不要な依頼では、回答を待たずに続ける。
 
 ## 起草と保存
