@@ -448,6 +448,8 @@ async def render_file_html(context: PlansContext, host: str, source_id: str, rel
     if rendered is None:
         if is_review_table_path(rel):
             rendered = review_table_html(text)
+        elif _bundle_kinds.WI_COMMITS.matches(rel):
+            rendered = f"<pre>{html_lib.escape(text)}</pre>\n"
         elif is_wi_list_plan(text):
             rendered = _awi_plan_html(text, "")
         elif is_awi_plan(text):

@@ -19,7 +19,7 @@ def checkout_record_root(
     relative_main: pathlib.Path, *, directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
 ) -> pathlib.Path:
     root = _state_paths.state_dir() / "plan-checkouts"
-    # 旧版は旧作業根だけを確認して取得記録を回収する。新旧の取得状態を分ける。
+    # 旧版は従来の取得記録の位置を使う。 pyfltr: allow-comment
     if directory == _plan_file.WI_PROCESSING_LISTS_DIRECTORY:
         root /= directory
     return root / relative_main.stem
@@ -175,10 +175,10 @@ def checkout_plan(
         working_main = working_root / relative_main.name
         commit_input = working_main.name if directory == _plan_file.NEW_PLANS_DIRECTORY else str(working_main)
         duplicate_error = _wi_web_input.WebInputError(
-            f"同じ計画を取得済みです: {relative_main}",
+            f"同じ処理対象WI一覧を取得済みです: {relative_main}",
             next_action=(
-                "作業先に計画バンドルがある場合は、それが取得結果のため再取得は不要です。"
-                f"無い場合は、`atk plans commit {commit_input}`で取得記録を回収してください。"
+                "作業先に一覧と付属記録があれば、そのまま使ってください。"
+                f"無い場合は、`atk wi-processing-lists commit {commit_input}`で取得記録を回収してください。"
             ),
         )
         if checkout_record_root(relative_main, directory=directory).exists():
@@ -238,7 +238,7 @@ def checkout_ci_review(
             f"同じCI対応レビュー指摘管理表を取得済みです: {relative}",
             next_action=(
                 "作業先にその表がある場合は、それが取得結果です。"
-                f"無い場合は`atk plans commit {working}`で取得記録を回収してください。"
+                f"無い場合は`atk wi-processing-lists commit {working}`で取得記録を回収してください。"
             ),
         )
         if checkout_record_root(relative, directory=directory).exists():

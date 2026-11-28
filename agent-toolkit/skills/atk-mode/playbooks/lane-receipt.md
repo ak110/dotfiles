@@ -178,7 +178,9 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
    2. `統合後のHEAD`が所有登録の`jq -r '.integration.integrated_head' <record_path>`の完全OIDの先頭と一致する。
       統合先worktreeで`git merge-base --is-ancestor <統合後のHEAD> <統合先branch>`が終了コード0で終わる。
    3. `jq -r '.integration.phase' <record_path>`が`finalized`を返す（`git-integrated`は最終化の途中であり、不成立とする）。
-   4. `保存した計画ファイル`が`計画ファイル名一覧`と順序まで一致し、各計画が`atk plans list`の出力に無く、`atk config get private_notes`が返すrootの`plans/`にある。
+   4. `保存した計画ファイル`が`計画ファイル名一覧`と順序まで一致し、各一覧が `atk wi-processing-lists list` の出力から消えたことを確かめる。
+      保存した一覧は `atk config get private_notes` が返すroot配下にあることを確認する。
+      新規の保存先は `wi-processing-lists/`、取得して更新した一覧は取得元とする。
    5. `adoptしたWI`、`rejectしたWI`、`終了しない`と延期の項目を、`atk wi show <ファイル名>... --target-repo=<統合先worktree> --skip-pull --summary-only`で1回取得する。
       取得のしかたは`agent-toolkit:atk-mode/references/states-and-dependencies.md`「複数件の`atk wi show`の取得」に従う。
       採否に応じて`adopted`か`rejected`であり、`終了しない`と延期の項目は元の状態のままである。

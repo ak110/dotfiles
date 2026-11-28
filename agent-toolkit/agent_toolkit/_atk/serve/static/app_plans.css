@@ -146,7 +146,8 @@
   align-items: center;
   padding-inline: calc(var(--space-4) - var(--space-row)) var(--space-4);
 }
-.pane-search > [role="status"] { grid-column: 1 / -1; }
+.pane-search > [role="status"],
+#plans-search-loading { grid-column: 1 / -1; }
 .pane-search-scope,
 .browse-masthead > .record-context { position: relative; }
 .pane-search-scope > summary,

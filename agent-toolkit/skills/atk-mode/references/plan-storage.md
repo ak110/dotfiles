@@ -34,6 +34,8 @@ stemは次の形にする（`dd`は作成日、`HHmm`は作成時刻）。
    - 保存済みの計画をcheckoutして履歴の書き換えに追従させた主体は、その工程の最後に、更新した全ての計画バンドルを`atk wi-processing-lists commit`で保存し直す。
      未完了のWIと延期（adopt）を含む計画も対象にし、終了コード0と、未適用・未完了の警告が無いことを確かめる。
 
+旧作業先は `$CLAUDE_CONFIG_DIR/plans`（既定は `~/.claude/plans`）、旧保存先はprivate-notes直下の `plans/` である。
+private-notesの場所は `atk config get private_notes` で確認できる。
 旧作業先の中断記録と旧保存先の記録は元の場所で扱う。
 保存済みの記録は取得して更新したら、取得元へ保存し直す。
 新旧に同じ相対名がある場合は絶対パスで取得元を指定する。

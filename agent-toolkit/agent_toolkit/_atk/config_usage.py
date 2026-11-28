@@ -424,9 +424,10 @@ def dispatch(
         )
         _quota_report(observed, visible_windows, failures)
         count = metadata["codex"].get("reset_available_count")
-        count_text = f"{count:g}" if count is not None else "不明"
-        print(f"Codex reset在庫: {count_text}")
-        print(f"Claude reset登録在庫: {sum(right['count'] for right in claude_rights)}（対象・期限はconfig usage --json）")
+        count_text = f"{count:g}回" if count is not None else "未取得"
+        print(f"Codex リセット権 在庫: {count_text}")
+        registered = sum(right["count"] for right in claude_rights)
+        print(f"Claude リセット権 登録在庫: {registered}回（対象・期限はconfig usage --json）")
         for advice in reset_advice:
             if advice["recommended"]:
                 print(f"Claudeの手動リセットを推奨: {advice['action']}")

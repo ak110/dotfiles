@@ -115,7 +115,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
         await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
         await page.locator("#plans-filter").fill("初回")
         await asyncio.wait_for(delayed.requested.wait(), timeout=5)
-        await playwright.async_api.expect(page.get_by_role("progressbar", name="計画の本文を検索中")).to_be_visible()
+        await playwright.async_api.expect(page.get_by_role("progressbar", name="処理対象WI一覧の本文を検索中")).to_be_visible()
         await playwright.async_api.expect(page.locator("#search-status")).to_be_empty()
         await page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
         await page.locator("#sessions .session-item").first.wait_for(state="visible")
@@ -270,7 +270,6 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
 async def test_plan_and_session_sidebars_match_and_session_opens_first_detail(
     screen_harness: _ScreenHarness,
 ) -> None:
-    """処理対象WI一覧画面とセッション画面の左ペインの幅をそろえ、デスクトップの幅ではセッションの先頭の詳細を自動で表示する。"""
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 800})
     await page.goto(screen_harness.base_url + "/plans")

@@ -81,7 +81,10 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(screen.get_by_text("計測の詳細", exact=True)).to_have_count(0)
     try:
         await screen.get_by_role("button", name="再取得").click()
-        await expect(screen.get_by_role("button", name="再取得")).to_be_disabled()
+        button = screen.get_by_role("button", name="再取得")
+        await expect(button).to_be_disabled()
+        await expect(button).to_have_attribute("aria-busy", "true")
+        assert await button.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
         await expect(screen.get_by_role("progressbar")).to_be_visible()
     finally:
         release.set()
@@ -106,6 +109,8 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     now = time.time()
     for engine in ("claude", "codex"):
         usage_settings.record_metadata(engine, {"account": f"fixture-{engine}", "contract": "plan"})
+    count = {"current": 2, "other": 0, "recovered": None}[failure_context]
+    usage_settings.record_metadata("codex", {"reset_available_count": count})
     window = usage_observation.QuotaWindow
     usage_observation.observe(
         [
@@ -161,6 +166,14 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
         })"""
     )
     assert [tuple(row) for row in browser_rows] == cli
+    codex_recovery = page.locator("#usage-codex-recovery").locator("..")
+    inventory = codex_recovery.locator("dt").filter(has_text=re.compile(r"^在庫$")).locator("..").locator("dd")
+    if count is None:
+        await playwright.async_api.expect(codex_recovery.get_by_text(re.compile(r"未取得: .*在庫"))).to_be_visible()
+        assert "Codex リセット権 在庫: 未取得" in report
+    else:
+        await playwright.async_api.expect(inventory).to_have_text(f"{count}回")
+        assert f"Codex リセット権 在庫: {await inventory.inner_text()}" in report
     assert ("取得失敗: Codex: 接続できない" in report) is (failure_context == "current")
     codex_report = next(line for line in report.splitlines() if line.startswith("Codex · 5時間"))
     assert ("前回の使用率の観測" in codex_report) is (failure_context == "current")

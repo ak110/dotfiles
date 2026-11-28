@@ -19,7 +19,7 @@ export function createPlanPreview({
   // CDNが応答を返さないと読込は完了も失敗もせず、プレビューが描画中のまま戻らない。上限を過ぎたら図の位置へエラーを表示する。 pyfltr: allow-comment
   const MERMAID_LOAD_TIMEOUT_MS = 30000;
   const PREVIEW_LOADING_DELAY_MS = 500;
-  const MISSING_SELECTION_MESSAGE = "選択した計画ファイルは移動または削除されたため表示できません。一覧を更新しました。";
+  const MISSING_SELECTION_MESSAGE = "選択した処理対象WI一覧は見つかりません。一覧を更新しました。";
   let previewGeneration = 0;
   let previewLoadingTimer = null;
   let copyStatusTimer = null;
@@ -222,14 +222,14 @@ export function createPlanPreview({
 
   function showPreviewError(retry, code = 503) {
     if (readFailure(code) === "temporary") {
-      setDisplayedReadError("plans", "preview", "計画の本文を取得できません。", retry);
+      setDisplayedReadError("plans", "preview", "処理対象WI一覧の本文を取得できません。", retry);
       return;
     }
     setUpdateError("plans", "preview");
     document.getElementById("preview").replaceChildren();
     appliedPreviewHtml = null;
     const status = document.getElementById("plans-selection-status");
-    status.textContent = code === 403 ? "計画の本文を読む権限がありません。" : "計画の本文を取得できません。";
+    status.textContent = code === 403 ? "処理対象WI一覧の本文を読む権限がありません。" : "処理対象WI一覧の本文を取得できません。";
     status.hidden = false;
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");

@@ -35,10 +35,10 @@ push先・run監視・証拠の保存と後始末は`agent-toolkit:atk-mode/play
 取り込んだ場合は、`exec-review`へ渡す`原因commitOID`に履歴書き換え後に解決できる値を使い、書き換え前後のOIDの対応と`git range-diff`の結果をCI記録へ残す。
 
 1. 入力計画: 修正の基準をそろえるため、`入力計画`に原因commitに対応する計画ファイルのパスを渡す。
-   - 保存済みの計画は、起動側が起動前に`atk plans checkout <private-notes/plans/からの相対パス>`で`~/.claude/plans`へ取得し、そのパスを渡す。
+   - 保存済みの計画は、起動側が起動前に`atk wi-processing-lists checkout <保存元の絶対パス>` で取得し、取得先のパスを渡す。
      保存済みのパスを直接渡すと、引き継ぎ記録と指摘管理表への記録が拒否される。
      同じ修正系列の実行レビュー（`レビュー基準: 計画`）にも同じパスを渡す。
-   - 未保存の計画は`~/.claude/plans`のパスをそのまま渡し、対応する計画が無ければ`なし`とする。
+   - 未保存の一覧は作業ファイルのパスをそのまま渡し、対応する計画が無ければ`なし`とする。
 2. 修正者は、原因の修正、全項目の検証、差分の検収、ステージング、commitを終える。
    修正前の計画は`agent-toolkit:atk-mode/references/ci.md`「選択の流れ」に従い、公開工程の外で自ら直す場合は同節の手順4の計画を使う。
    外部サービスの障害など、修正commitを要さない失敗では実装担当を起動しない。
@@ -70,9 +70,10 @@ push先・run監視・証拠の保存と後始末は`agent-toolkit:atk-mode/play
    push先で対象ジョブが実行されない場合（保護ブランチ限定、スケジュール実行、特定パスの変更条件など）は、ジョブの実行環境を含むローカル再現で成否を確かめる。
    再現は`agent-toolkit:atk-mode/references/ci.md`「失敗ログとartifactの取得」に従い、同じSHAで行う。
    ローカル再現もできない場合は、未確認のジョブ、試した再現手順、残る実行条件の差をエスカレーションとして報告する。
-6. 再保存: 修正系列の完了時に、起動側が`atk plans commit <private-notes/plans/からの相対パス>`で計画を再保存し、成功の表示と警告が無いことを確かめる。
-   CI記録を基準とする`ci-<修正系列の開始時のHEAD>.exec-review.tsv`も同じ時点で`atk plans commit ci-<修正系列の開始時のHEAD>.exec-review.tsv`で保存する。
-   修正系列が続く間（再pushの結果待ちを含む）は表を`~/.claude/plans`に残し、先に保存した場合は`atk plans checkout ci/ci-<修正系列の開始時のHEAD>.exec-review.tsv`で戻してから続ける。
+6. 再保存: 修正系列の完了時に、起動側が`atk wi-processing-lists commit <取得先の絶対パス>` で一覧を取得元へ再保存し、成功の表示と警告が無いことを確かめる。
+   CI記録を基準とする`ci-<修正系列の開始時のHEAD>.exec-review.tsv`も同じ時点で`atk wi-processing-lists commit <作業ファイルの絶対パス>` で保存する。
+   修正系列が続く間（再pushの結果待ちを含む）は表を作業先に残す。
+   先に保存した場合は `atk wi-processing-lists checkout <保存元の絶対パス>` で戻して続ける。
 
 ### 公開工程の公開担当が扱うCI修正
 

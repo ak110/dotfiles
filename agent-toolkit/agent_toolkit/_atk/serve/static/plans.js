@@ -1,5 +1,4 @@
 import {readFailure} from "./common.js";
-// 処理対象WI一覧画面。左ペインで処理対象WI一覧を選び、右ペインへMarkdownを表示する。
 import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, navigateRelative, renderList, renderWarnings,
   resyncWhenVisible, updateNavButtons, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
@@ -58,7 +57,7 @@ function updateHostState(host, status) {
     const failures = (hostFailures.get(host) ?? 0) + 1;
     hostFailures.set(host, failures);
     if (failures >= 2) {
-      setUpdateError("plans", `host:${host}`, `${host}の計画を取得できません。`, () => {
+      setUpdateError("plans", `host:${host}`, `${host}の処理対象WI一覧を取得できません。`, () => {
         void timedFetch("plans", BASE_PATH + "/api/plans/retry-host?" + new URLSearchParams({host}), {
           method: "POST", signal: AbortSignal.timeout(10_000),
         }).catch(() => {});
@@ -267,7 +266,7 @@ async function refreshFiles(timing = {}) {
     recordUpdateSuccess("plans", "list");
     renderFiles();
   } catch (error) {
-    if (error.name !== "AbortError") setDisplayedReadError("plans", "list", "計画一覧を取得できません。", refreshFiles);
+    if (error.name !== "AbortError") setDisplayedReadError("plans", "list", "処理対象WI一覧を取得できません。", refreshFiles);
   } finally {
     document.getElementById("plans-list-loading").hidden = true;
   }
@@ -311,7 +310,7 @@ function scheduleFullTextSearch() {
       if (!response.ok) {
         if (readFailure(response.status) === "temporary") throw new Error();
         setUpdateError("plans", "search");
-        status.textContent = "計画を検索できません。";
+        status.textContent = "処理対象WI一覧を検索できません。";
         return false;
       }
       const payload = await response.json();
@@ -334,14 +333,14 @@ function scheduleFullTextSearch() {
         lastSearchEntries = matched;
       }
       status.textContent = denied.length ? "検索できない対象があります。" : "";
-      if (targets.length && failures) setUpdateError("plans", "search", "一部の計画を検索できません。", run);
+      if (targets.length && failures) setUpdateError("plans", "search", "一部の処理対象WI一覧を検索できません。", run);
       else if (!targets.length) setUpdateError("plans", "search");
       renderFiles();
       return targets.length > 0;
     } catch {
       if (signal.aborted) return false;
       status.textContent = "";
-      setUpdateError("plans", "search", "計画を検索できません。", run);
+      setUpdateError("plans", "search", "処理対象WI一覧を検索できません。", run);
       renderFiles();
       return true;
     } finally {
@@ -359,7 +358,7 @@ async function readPlanState(key, retry, fallback) {
     setUpdateError("plans", key);
     return response.ok ? await response.json() : null;
   } catch {
-    setDisplayedReadError("plans", key, "計画の取得元を更新できません。", retry);
+    setDisplayedReadError("plans", key, "処理対象WI一覧の取得元を更新できません。", retry);
     return null;
   }
 }
@@ -484,7 +483,6 @@ function bindSearchScopeTooltip(search) {
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !tooltip.getClientRects().length) return;
     field.setAttribute("data-dismissed", "");
-    // ツールチップだけを閉じ、検索欄の入力値を維持する。
     if (event.target === search) event.preventDefault();
   });
 }

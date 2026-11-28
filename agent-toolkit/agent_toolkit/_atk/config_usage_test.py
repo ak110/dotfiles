@@ -145,7 +145,7 @@ def test_usage_refresh_displays_observed_quota_and_reset_inventory(
     assert _main(tmp_path, "config", "usage", "--refresh") == 0
     lines = capsys.readouterr().out
     assert "観測残量=80%" in lines and "次回リセット=" in lines and "枠の観測=" in lines
-    assert "Codex reset在庫: 2" in lines
+    assert "Codex リセット権 在庫: 2回" in lines
     assert _main(tmp_path, "config", "usage", "--json") == 0
     details = json.loads(capsys.readouterr().out)
     assert "selection" not in details

@@ -428,6 +428,7 @@ async function update(force) {
   pending = true;
 
   refreshButton.disabled = true;
+  refreshButton.setAttribute("aria-busy", "true");
   const loading = document.getElementById("usage-loading");
   loading.hidden = Boolean(data);
   if (overview && !data) overview.hidden = true;
@@ -472,6 +473,7 @@ async function update(force) {
   } finally {
     pending = false;
     refreshButton.disabled = false;
+    refreshButton.removeAttribute("aria-busy");
     loading.hidden = true;
   }
 }

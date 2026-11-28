@@ -46,8 +46,8 @@ CONNECTION_GUIDE_NOTICE = (
 
 HELP: dict[str, dict[str, str]] = {
     "atk config usage": {
-        "summary": "利用枠・回復時刻とreset在庫を確認する",
-        "description": "利用枠・回復時刻とreset在庫を確認する。\n\n目的: 残量、回復時刻、最終観測、reset在庫と消費の案内を表示する。\n利用場面: 利用上限の回復やreset在庫を確認するとき。\n対象と出力: ローカルの観測を表示する。--refreshで観測を更新する。--set-claude-reset-inventory JSONでClaudeの手動登録在庫を置き換える。resetの消費や許可の変更は行わない。\n前提: 更新するengineへのログインが必要。\n復元・後始末: 観測と在庫は状態ディレクトリへ保持する。在庫を空にするには--set-claude-reset-inventoryに[]を渡す。",
+        "summary": "利用枠・回復時刻とリセット権の在庫を確認する",
+        "description": "利用枠・回復時刻とリセット権の在庫を確認する。\n\n目的: 残量、回復時刻、最終観測、リセット権の在庫と消費の案内を表示する。\n利用場面: 利用上限の回復やリセット権の在庫を確認するとき。\n対象と出力: ローカルの観測を表示する。--refreshで観測を更新する。--set-claude-reset-inventory JSONでClaudeの手動登録在庫を置き換える。resetの消費や許可の変更は行わない。\n前提: 更新するengineへのログインが必要。\n復元・後始末: 観測と在庫は状態ディレクトリへ保持する。在庫を空にするには--set-claude-reset-inventoryに[]を渡す。",
         "epilog": "実行例:\n\n  atk config usage\n  atk config usage --refresh\n  atk config usage --json",
     },
     "atk config temporary": {

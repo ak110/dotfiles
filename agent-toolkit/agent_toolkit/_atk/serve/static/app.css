@@ -289,7 +289,8 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   overflow-wrap: anywhere;
 }
 .inline-loading { color: var(--color-primary); font-size: var(--font-size-secondary); }
-:is(.inline-loading, .loading-state)::before {
+:is(.inline-loading, .loading-state)::before,
+#usage-refresh[aria-busy="true"]::before {
   display: inline-block;
   inline-size: 0.8em;
   block-size: 0.8em;
@@ -301,7 +302,8 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   content: "";
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.inline-loading, .loading-state)::before { animation: none; }
+  :is(.inline-loading, .loading-state)::before,
+  #usage-refresh[aria-busy="true"]::before { animation: none; }
 }
 .two-pane { display: grid; grid-template-columns: var(--two-pane-sidebar-width) minmax(0, 1fr); }
 

@@ -146,7 +146,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
 
     preview = page.locator("#preview")
     await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text(
-        "選択した計画ファイルは移動または削除されたため表示できません。一覧を更新しました。"
+        "選択した処理対象WI一覧は見つかりません。一覧を更新しました。"
     )
     await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text("計画 / browser-test /")
     await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text("plan.md")
@@ -171,7 +171,7 @@ async def test_deleted_plan_status_remains_visible_while_choosing_next_on_mobile
 
     harness.plan_path.unlink()
     await first.click()
-    message = "選択した計画ファイルは移動または削除されたため表示できません。一覧を更新しました。"
+    message = "選択した処理対象WI一覧は見つかりません。一覧を更新しました。"
     await playwright.async_api.expect(page.locator("#plans-sidebar")).to_be_visible()
     await playwright.async_api.expect(page.locator("#plans-app main")).to_be_hidden()
 
@@ -480,7 +480,7 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
         await page.locator("#copy-btn").click()
     if failure == "body":
         notice = page.locator("#update-status")
-        await playwright.async_api.expect(notice).to_contain_text("計画の本文を取得できません。")
+        await playwright.async_api.expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
         await playwright.async_api.expect(notice.get_by_role("button")).to_have_count(1)
         return
     alert = page.locator("#preview [role=alert]" if failure != "svg" else "#preview .diagram-error")
@@ -516,9 +516,9 @@ async def test_plan_collection_failures_show_operation(screen_harness: _ScreenHa
         await page.locator("#plans-filter").fill("本文条件")
     alert = page.locator("#update-status")
     if failure == "list":
-        await playwright.async_api.expect(alert).to_contain_text("計画一覧を取得できません。")
+        await playwright.async_api.expect(alert).to_contain_text("処理対象WI一覧を取得できません。")
     else:
-        await playwright.async_api.expect(alert).to_contain_text("計画を検索できません。")
+        await playwright.async_api.expect(alert).to_contain_text("処理対象WI一覧を検索できません。")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -566,15 +566,20 @@ async def test_plan_wi_links_open_here_and_support_middle_click(screen_harness: 
     await expect(page.locator("#detail-filename")).to_have_text(filename)
 
 
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.parametrize("path", ["/plans", "/wi-processing-lists"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_wi_list_plan_reads_related_body_only_after_opening_link(screen_harness: _ScreenHarness) -> None:
+async def test_wi_list_plan_opens_related_wi_and_commit_record(screen_harness: _ScreenHarness, width: int, path: str) -> None:
     notes = screen_harness.root.parent
     filename = "20261011-203736-001.md"
     heading = "関連WIを開いたときに読む本文"
     _entry_path(notes, filename).write_text(f"---\ntype: awi\nstate: inbox\n---\n\n# {heading}\n", encoding="utf-8")
     screen_harness.plan_path.write_text(plan_fixture.wi_list_plan(repo=notes, related_wi=((filename, ""),)), encoding="utf-8")
+    record = json.dumps({"wi": filename, "commit": "<b>synthetic</b>"})
+    screen_harness.plan_path.with_suffix(".wi-commits.jsonl").write_text(record + "\n", encoding="utf-8")
     page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/plans")
+    await page.set_viewport_size({"width": width, "height": 844})
+    await page.goto(screen_harness.base_url + path + "?host=browser-test&path=plan.md")
     preview = page.locator("#preview")
     link = preview.get_by_role("link", name=filename, exact=True)
     expect = playwright.async_api.expect
@@ -584,6 +589,9 @@ async def test_wi_list_plan_reads_related_body_only_after_opening_link(screen_ha
     await expect(page.get_by_role("dialog").get_by_role("heading", name=heading)).to_be_visible()
     await page.keyboard.press("Escape")
     await expect(link).to_be_focused()
+    await preview.get_by_role("link", name="WI・実装commitの対応記録").click()
+    await expect(preview.locator("pre")).to_have_text(record)
+    await expect(preview.locator("pre b")).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -841,7 +849,7 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
     try:
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         notice = page.locator("#update-status")
-        await playwright.async_api.expect(notice.filter(has_text="計画の本文を取得できません。")).to_be_visible()
+        await playwright.async_api.expect(notice.filter(has_text="処理対象WI一覧の本文を取得できません。")).to_be_visible()
         assert old_calls == 2
         await page.locator("#files .file").filter(has_text="second.md").click()
         await playwright.async_api.expect(page.locator("#preview")).to_contain_text("切替先の本文")

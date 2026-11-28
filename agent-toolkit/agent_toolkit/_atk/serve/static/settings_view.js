@@ -200,7 +200,7 @@ export function createSettingsView({
     const overview = element("span", "", "settings-row-overview");
     const name = element("span", "", "settings-row-label");
     name.append(element("strong", title));
-    const help = element("span", [SETTING_NAMES[key], item.description].filter(Boolean).join("。"), "secondary-text setting-description");
+    const help = element("span", item.description || SETTING_NAMES[key], "secondary-text setting-description");
     help.id = `settings-description-${++fieldCount}`;
     name.append(help);
     summary.setAttribute("aria-describedby", help.id);
