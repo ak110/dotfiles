@@ -200,9 +200,10 @@ def quoted_passages(original: str) -> list[str]:
     return _origin_passages(original, "ユーザー指摘の逐語引用")
 
 
+_SENTENCE_CLOSERS = r"[」』）】”’)\]}］｝]*"
 _CODE_OR_SENTENCE_END = re.compile(
     r"(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)"
-    r"|[。！？][」』）】”’]*|[.!?][」』）】”’]*(?=\s|$)"
+    rf"|[。！？]{_SENTENCE_CLOSERS}|[.!?]{_SENTENCE_CLOSERS}(?=\s|$)"
 )
 
 

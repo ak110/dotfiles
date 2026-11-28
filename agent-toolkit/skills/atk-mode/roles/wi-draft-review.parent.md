@@ -81,7 +81,9 @@
    `add-awi-by-user`の分類は`agent-toolkit:atk-mode/playbooks/add-awi-by-user.md`「指摘の分類と処置」に従う。
    実ユーザーの発話やWIの記入欄による介入の評価は、分類元によらず`agent-toolkit:atk-mode/playbooks/user-utterance.md`「ユーザー介入と確認の判定」へつなぐ。
 2. 返却の確認段階と対象資料が入力と一致するかを確かめる。
-   方針段階では、要求・調査根拠と方針の対応と未解決の指摘を検収し、合格したら呼び出し元が定める承認条件に従って本文を起草する。
+   方針段階では、要求・調査根拠と方針の対応と未解決の指摘を検収する。
+   エージェント提案の縮小は、変わる結果と理由を確かめる。
+   合格したら呼び出し元の認識合わせと認可の条件に従って本文を起草する。
    本文は同じsessionへ`send_message`の`instruction: 本文確認`と、`extra_params`の`原稿`、`要求原本`と、入力一覧の該当する所在・位置で渡す。
    方針の合格は本文の合格として扱わず、本文の検収を経てから保存する。
    到達できない時は`agent-toolkit:atk-mode/references/work-contract.md`「引き継ぎ記録」に従う。
