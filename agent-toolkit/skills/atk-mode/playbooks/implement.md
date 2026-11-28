@@ -21,7 +21,9 @@ AWIの保存までは`add-awi-by-user`と同じ手順で行う。
    以降の手順は、保留したAWIごとに行う。
    手順3・4は投入前レビューと並行して始めてよく、AWIの保存は手順5の実行レビュー（保留中のAWIを基準に使う）より前に終える。
    レビューで反映内容が変わったら、実装を原稿に合わせて直す。
-   確定した調査基点が変わったら、旧基点の実装を保存したまま、新しい基点で変更を見直し、影響する検証をやり直す。
+   確定した調査基点が変わったら、`commit.md`「作業用ブランチと退避物の扱い」に従って旧基点の差分を保持する。
+   新基点の専用worktreeで採用分だけを移し、影響する検証をやり直す。
+   履歴操作で現在のworktreeを動かす場合は、対象をcleanにしてから `history-rewrite.md`「操作前後の確認」に従う。
    差し戻しや保存の失敗を直している間は、隔離worktreeの実装と既存AWIの保留を保ち、実行レビューとpushへ進まない。
    中止した時と、登録0件で終わった時は、実装をpushせず「中止と後始末」に従う。
 3. 隔離worktreeと作業ブランチを作る。
@@ -56,7 +58,7 @@ AWIの保存までは`add-awi-by-user`と同じ手順で行う。
      証拠の書式は `atk wi verify-merge --help` に従う。
    - 本文は`agent-toolkit:atk-mode/references/awi-body.md`の形式を保ち、`## 反映内容と反映先`へ変更ファイル・変更内容・バージョン更新の要否と、必要なら更新種別と根拠を、`## 調査結果と判断根拠`へ検証コマンドと結果および実行レビューの収束結果を書く。
    - `agent-toolkit:atk-mode/references/states-and-dependencies.md`「保留と本文修正」に従う。
-   - 必要な証拠を確保した後、`git worktree remove <隔離worktree>`、一時ディレクトリの削除、`git branch -D <一時ブランチ名>`でローカルの一時資源を回収する。
+   - 採否を終え、`commit.md`「作業用ブランチと退避物の扱い」で移行済みと必要な証拠を確かめた後、`git worktree remove <隔離worktree>`、一時ディレクトリの削除、`git branch -D <一時ブランチ名>`でローカルの一時資源を回収する。
 8. 完了を報告する。
    - `agent-toolkit:atk-mode/playbooks/report-completion.md`に従い、マージ用AWIのファイル名、pushしたブランチ名とcommit OID、検証と実行レビューの結果、回収した一時資源を報告する。
 
