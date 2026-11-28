@@ -61,20 +61,16 @@ def archive_lane_review(initial_head: str, wis: list[str], handoff: pathlib.Path
 
 
 def checkout_wi_review(
-    notes: pathlib.Path, relative: pathlib.Path, home: pathlib.Path | str | None
+    notes: pathlib.Path, relative: pathlib.Path, home: pathlib.Path | str | None, *, directory: locations.PlanDirectory | None
 ) -> tuple[pathlib.Path, ...]:
-    saved_root = locations.new_plans_root(notes)
-    saved = saved_root / relative
-    if not saved.resolve().is_relative_to(saved_root.resolve()):
-        raise WebInputError(
-            "レビュー表のパスが`private-notes/plans/`の外です", next_action="保存済みの年月とファイル名を指定する"
-        )
-    record = saved.with_name(bundle_kinds.WI_COMMITS.name_for(saved.name.removesuffix(bundle_kinds.EXEC_REVIEW.suffix)))
-    root = locations.working_plans_root(home)
     with git_sync.repo_lock(notes):
         if git_sync.has_remote(notes):
             git_sync.push_pending_commits(notes)
             git_sync.pull(notes)
+        directory = plans_bundle.saved_source_directory(notes, relative, directory)
+        saved = locations.saved_plan_path(notes, directory, relative)
+        record = saved.with_name(bundle_kinds.WI_COMMITS.name_for(saved.name.removesuffix(bundle_kinds.EXEC_REVIEW.suffix)))
+        root = locations.working_lists_root(home, directory)
         sources = (saved, record) if record.exists() or record.is_symlink() else (saved,)
         if any(path.is_symlink() or not path.is_file() for path in sources):
             raise WebInputError(

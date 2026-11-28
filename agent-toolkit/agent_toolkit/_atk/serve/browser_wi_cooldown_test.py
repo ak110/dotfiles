@@ -47,7 +47,7 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
     await playwright.async_api.expect(row).to_have_accessible_name(re.compile("回答待ち"))
     await playwright.async_api.expect(awi_row.locator(".blocked-badge")).to_have_text("依存先の処理待ち")
     await playwright.async_api.expect(awi_row).to_have_accessible_name(re.compile("依存先の処理待ち"))
-    await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("受信")
+    await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("inbox")
     question_badges = page.locator('.entry-select[data-key="wait-question.md"] .blocked-badge')
     await playwright.async_api.expect(question_badges).to_have_count(0)
 
@@ -62,7 +62,7 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
     harness.current_state.publish()
     await playwright.async_api.expect(awi_row.locator(".blocked-badge")).to_have_count(0)
     await playwright.async_api.expect(row.locator(".blocked-badge")).to_have_count(0)
-    await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("受信")
+    await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("inbox")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -85,20 +85,20 @@ async def test_observation_awi_is_searchable_without_special_badge(browser_harne
 
     await _open_filters(page)
     await page.locator("#state-filter").select_option("inbox")
-    await expect(row.locator(".state-badge")).to_have_text("受信")
+    await expect(row.locator(".state-badge")).to_have_text("inbox")
     await expect(row).not_to_have_accessible_name(re.compile("確認待ち"))
     assert await row.locator(".state-badge").get_attribute("data-needs-verify") is None
 
     await page.goto(harness.base_url + "/?filename=verify.md")
     detail = page.locator("#detail-dialog")
-    await expect(detail.locator("#detail-state")).to_have_text("受信")
+    await expect(detail.locator("#detail-state")).to_have_text("inbox")
     await expect(detail.locator("#detail-content")).to_contain_text("観測待ちの本文")
     more = detail.locator("#detail-more")
     if await more.get_attribute("open") is None:
         await more.locator("summary").click()
     await detail.locator("#delete-button").click()
     deletion = page.get_by_role("dialog", name="削除の確認")
-    await expect(deletion.locator("#delete-state")).to_have_text("受信")
+    await expect(deletion.locator("#delete-state")).to_have_text("inbox")
     assert _entry_path(harness.root, "verify.md").is_file()
 
 
@@ -121,10 +121,12 @@ async def test_answered_badge_replaces_inbox_for_answered_uwi(browser_harness: _
     label = await row.get_attribute("aria-label")
     assert label is not None
     assert "回答済み" in label.split("、")
-    assert "受信" not in label.split("、")
+    assert "inbox" not in label.split("、")
     unanswered_badge = page.locator('.entry-select[data-key="unanswered.md"] .state-badge')
-    await playwright.async_api.expect(unanswered_badge).to_have_text("受信")
-    await playwright.async_api.expect(page.locator('.entry-select[data-key="taken.md"] .state-badge')).to_have_text("処理中")
+    await playwright.async_api.expect(unanswered_badge).to_have_text("inbox")
+    await playwright.async_api.expect(page.locator('.entry-select[data-key="taken.md"] .state-badge')).to_have_text(
+        "processing"
+    )
     style = "element => [getComputedStyle(element).color, getComputedStyle(element).backgroundColor]"
     assert await badge.evaluate(style) == await unanswered_badge.evaluate(style)
 
@@ -180,7 +182,7 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
         assert "再開待ち" in (await row.get_attribute("aria-label") or "").split("、")
         await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("解除日時: 2099/01/02 09:00 JST"))
     question = page.locator('.entry-select[data-key="question.md"]')
-    await playwright.async_api.expect(question.locator(".state-badge")).to_have_text("受信")
+    await playwright.async_api.expect(question.locator(".state-badge")).to_have_text("inbox")
     assert await question.locator(".state-badge").get_attribute("title") is None
     question_label = await question.get_attribute("aria-label") or ""
     assert "再開待ち" not in question_label.split("、")
@@ -198,14 +200,14 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     await question.focus()
     await page.keyboard.press("Enter")
     detail = page.locator("#detail-dialog")
-    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("受信")
+    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("inbox")
     # 保存済みの期限は詳細のメタデータに保存値のまま残り、解除日時としては示さない。
     await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text(deadline)
     await playwright.async_api.expect(detail.locator("#detail-metadata")).not_to_contain_text("2099/01/02 09:00 JST")
     await detail.locator("#detail-more > summary").click()
     await detail.locator("#delete-button").click()
     deletion = page.get_by_role("dialog", name="削除の確認")
-    await playwright.async_api.expect(deletion.locator("#delete-state")).to_have_text("受信")
+    await playwright.async_api.expect(deletion.locator("#delete-state")).to_have_text("inbox")
     await deletion.locator("#delete-close-button").click()
     await detail.locator("#detail-close-button").click()
     await page.locator('.entry-select[data-key="verify.md"]').click()
@@ -218,9 +220,9 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     await playwright.async_api.expect(deletion.locator("#delete-state")).to_have_text("再開待ち")
     await page.clock.run_for(11000)
     await playwright.async_api.expect(warning).to_have_text(warning_text)
-    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("受信")
-    await playwright.async_api.expect(deletion.locator("#delete-state")).to_have_text("受信")
-    for filename, expected in [("verify.md", "受信"), ("plain.md", "受信"), ("question.md", "受信")]:
+    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("inbox")
+    await playwright.async_api.expect(deletion.locator("#delete-state")).to_have_text("inbox")
+    for filename, expected in [("verify.md", "inbox"), ("plain.md", "inbox"), ("question.md", "inbox")]:
         row = page.locator(f'.entry-select[data-key="{filename}"]')
         await playwright.async_api.expect(row.locator(".state-badge")).to_have_text(expected)
         assert "再開待ち" not in (await row.get_attribute("aria-label") or "").split("、")
@@ -262,7 +264,7 @@ async def test_cooldown_expiry_updates_remaining_blocked_reasons(
     for name, (_, reason) in examples.items():
         row = page.locator(f'.entry-select[data-key="{name}"]')
         blocked = row.locator(".blocked-badge")
-        await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("受信", timeout=10000)
+        await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("inbox", timeout=10000)
         if reason:
             await playwright.async_api.expect(blocked).to_have_text(reason)
             await playwright.async_api.expect(row).to_have_accessible_name(re.compile(reason))
@@ -298,11 +300,11 @@ async def test_cooldown_resyncs_after_changes_and_visibility(browser_harness: _B
     await page.locator("#state-filter").select_option("all")
     for state_name in ["hold", "processing", "adopted", "rejected"]:
         await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{state_name}.md"] .state-badge')).to_have_text(
-            {"hold": "保留", "processing": "処理中", "adopted": "採用", "rejected": "却下"}[state_name]
+            {"hold": "hold", "processing": "processing", "adopted": "adopted", "rejected": "rejected"}[state_name]
         )
     for name in ["now", "past", "naive", "invalid", "empty"]:
         await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{name}.md"] .state-badge')).to_have_text(
-            "受信"
+            "inbox"
         )
     await page.locator("#state-filter").select_option("inbox")
     badge = page.locator('.entry-select[data-key="inbox.md"] .state-badge')
@@ -310,7 +312,7 @@ async def test_cooldown_resyncs_after_changes_and_visibility(browser_harness: _B
     target = _entry_path(harness.root, "inbox.md")
     target.write_text("---\ntype: awi\nstate: inbox\n---\n\n# 件名\n", encoding="utf-8")
     await page.evaluate("window.dispatchEvent(new Event('focus'))")
-    await playwright.async_api.expect(badge).to_have_text("受信")
+    await playwright.async_api.expect(badge).to_have_text("inbox")
     target.write_text(f"---\ntype: awi\nstate: inbox\ncooldown_until: '{future}'\n---\n\n# 件名\n", encoding="utf-8")
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     await playwright.async_api.expect(badge).to_have_text("再開待ち")
@@ -322,6 +324,6 @@ async def test_cooldown_resyncs_after_changes_and_visibility(browser_harness: _B
         Object.defineProperty(document, 'visibilityState', {value: 'visible', configurable: true});
         document.dispatchEvent(new Event('visibilitychange'));
     }""")
-    await playwright.async_api.expect(badge).to_have_text("受信")
+    await playwright.async_api.expect(badge).to_have_text("inbox")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(row_count)
     assert target.is_file()

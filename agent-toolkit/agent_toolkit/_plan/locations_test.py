@@ -353,3 +353,98 @@ def test_portable_reference_resolution_is_unchanged(tmp_path: pathlib.Path) -> N
     resolved = _plan_file.resolve_plan_file(reference, private_notes=private_notes, home=tmp_path / "home")
 
     assert resolved == saved.resolve()
+
+
+def test_processing_list_references_keep_their_saved_roots(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "private-notes"
+    relative = "2026/08/30-作業-d4f9.md"
+    old = notes / "plans" / relative
+    current = notes / "wi-processing-lists" / relative
+    for path, body in ((old, "# 旧\n"), (current, "# 新\n")):
+        path.parent.mkdir(parents=True)
+        path.write_text(body, encoding="utf-8")
+
+    for path in (old, current):
+        portable = _plan_file.to_portable_plan_file(path, private_notes=notes)
+        assert portable == f"$(atk config get private_notes)/{path.relative_to(notes).as_posix()}"
+        assert _plan_file.resolve_plan_file(portable, private_notes=notes) == path.resolve()
+
+
+def test_processing_list_reference_falls_back_only_to_the_matching_working_root(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "claude"
+    notes = tmp_path / "private-notes"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    name = "30-作業-d4f9.md"
+    legacy = config / "plans" / name
+    current = config / "wi-processing-lists" / name
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("# 旧\n", encoding="utf-8")
+    portable = f"$(atk config get private_notes)/wi-processing-lists/2026/08/{name}"
+
+    assert _plan_file.resolve_plan_file(portable, private_notes=notes) == notes / "wi-processing-lists/2026/08" / name
+
+    current.parent.mkdir()
+    current.write_text("# 新\n", encoding="utf-8")
+    current.with_suffix(".created.json").write_text('{"date": "2026-08-30"}', encoding="utf-8")
+
+    assert _plan_file.resolve_plan_file(portable, private_notes=notes) == current.resolve()
+    assert _plan_file.to_portable_plan_file(current, private_notes=notes) == portable
+    assert (
+        _plan_file.resolve_plan_file(portable, private_notes=notes, allow_working_fallback=False)
+        == notes / "wi-processing-lists/2026/08" / name
+    )
+
+
+def test_processing_list_reference_rejects_a_link_into_the_other_saved_root(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "private-notes"
+    relative = "2026/08/30-作業-d4f9.md"
+    legacy = notes / "plans" / relative
+    current = notes / "wi-processing-lists" / relative
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("# 旧\n", encoding="utf-8")
+    current.parent.mkdir(parents=True)
+    try:
+        current.symlink_to(legacy)
+    except OSError:
+        pytest.skip("シンボリックリンクを作成できない環境")
+
+    with pytest.raises(ActionableError):
+        _plan_file.resolve_plan_file(current, private_notes=notes)
+    with pytest.raises(ActionableError):
+        _plan_file.resolve_plan_file(f"$(atk config get private_notes)/wi-processing-lists/{relative}", private_notes=notes)
+
+
+def test_processing_list_saved_root_rejects_direct_write(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "private-notes"
+    target = notes / "wi-processing-lists/2026/08/30-作業-d4f9.md"
+
+    with pytest.raises(ActionableError, match="直接更新できない"):
+        _plan_file.reject_saved_plans_root_write(target, private_notes=notes)
+
+
+@pytest.mark.parametrize("saved", [False, True], ids=["working", "saved"])
+def test_processing_list_root_does_not_follow_a_link_to_the_legacy_root(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, saved: bool
+) -> None:
+    config = tmp_path / "claude"
+    notes = tmp_path / "notes"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    parent = notes if saved else config
+    relative = pathlib.Path("2026/08/30-作業-d4f9.md")
+    legacy_root = parent / "plans"
+    old = legacy_root / (relative if saved else relative.name)
+    old.parent.mkdir(parents=True)
+    old.write_text("# 旧\n", encoding="utf-8")
+    new_root = parent / "wi-processing-lists"
+    try:
+        new_root.symlink_to(legacy_root, target_is_directory=True)
+    except OSError:
+        pytest.skip("シンボリックリンクを作成できない環境")
+    value = f"$(atk config get private_notes)/wi-processing-lists/{relative.as_posix()}"
+
+    with pytest.raises(ActionableError):
+        _plan_file.resolve_plan_file(value, private_notes=notes)
+    with pytest.raises(ActionableError):
+        _plan_file.resolve_plan_file(new_root / old.relative_to(legacy_root), private_notes=notes)

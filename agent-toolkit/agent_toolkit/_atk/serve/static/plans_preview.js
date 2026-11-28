@@ -59,28 +59,10 @@ export function createPlanPreview({
   }
 
   function updatePlanIdentity() {
-    const block = document.getElementById("meta-mobile");
     const heading = document.getElementById("plan-title");
-    const context = document.getElementById("plan-context");
-    context.hidden = !selection.host || !selection.path;
-    if (!selection.host || !selection.path) {
-      heading.textContent = "計画を選ぶ";
-      block.textContent = "";
-      return;
-    }
-    const selected = getFiles().find(f => f.host === selection.host && fileSource(f) === selection.source && f.path === selection.path);
-    block.replaceChildren();
-    const hostSpan = document.createElement("span");
-    hostSpan.className = "meta-host";
-    hostSpan.textContent = selection.host;
-    const ctimeSpan = document.createElement("span");
-    ctimeSpan.className = "meta-ctime";
-    ctimeSpan.textContent = selected ? selected.ctime : "";
-    const pathSpan = document.createElement("span");
-    pathSpan.className = "meta-path";
-    heading.textContent = selection.path.split(/[\\/]/u).at(-1) || selection.path;
-    pathSpan.textContent = selection.path;
-    block.append(pathSpan, hostSpan, ctimeSpan);
+    heading.textContent = selection.host && selection.path
+      ? selection.path.split(/[\\/]/u).at(-1) || selection.path
+      : "処理対象WI一覧を選ぶ";
   }
 
   async function applyPreviewHtml(html, scrollTop, generation) {
@@ -276,16 +258,15 @@ export function createPlanPreview({
   }
 
   // 一覧の項目は外部操作（計画の保存による別rootへの移動や削除）で消え得る。同じ対象へは再試行しない。 pyfltr: allow-comment
-  function showMissingSelection() {
+  function showMissingSelection(message = planDiagnostic(MISSING_SELECTION_MESSAGE), clearUrl = true) {
     setUpdateError("plans", "preview");
-    const message = planDiagnostic(MISSING_SELECTION_MESSAGE);
     selection.host = null;
     selection.source = "";
     selection.path = null;
     announceCopy();
     document.getElementById("copy-btn").disabled = true;
     document.getElementById("copy-path-btn").disabled = true;
-    if (fileSelectionFromUrl()) history.replaceState({atkPlan: true}, "", `${BASE_PATH}/plans`);
+    if (clearUrl && fileSelectionFromUrl()) history.replaceState({atkPlan: true}, "", `${BASE_PATH}/wi-processing-lists`);
     const preview = document.getElementById("preview");
     preview.replaceChildren();
     appliedPreviewHtml = null;
@@ -336,7 +317,6 @@ export function createPlanPreview({
     if (host !== selection.host || path !== selection.path || (source || "") !== selection.source) {
       setUpdateError("plans", "preview");
       announceCopy();
-      document.getElementById("plan-context").open = false;
       document.getElementById("preview").replaceChildren();
       document.getElementById("preview").classList.remove("review-preview");
       appliedPreviewHtml = null;
@@ -347,10 +327,15 @@ export function createPlanPreview({
     const sidebarStatus = document.getElementById("plans-selection-status");
     sidebarStatus.hidden = true;
     sidebarStatus.textContent = "";
-    const selected = source
-      ? getFiles().find(f => f.host === host && fileSource(f) === selection.source && f.path === path)
-      : getFiles().find(f => f.host === host && f.path === path);
-    if (selected) selection.source = fileSource(selected);
+    const candidates = getFiles().filter(f => f.host === host && f.path === path);
+    if (!source && candidates.length > 1) {
+      const generation = ++previewGeneration;
+      endPreviewLoading(generation);
+      showMissingSelection("同名の一覧があります。一覧から保存元を選んでください。", false);
+      renderFiles();
+      return;
+    }
+    if (!source && candidates.length === 1) selection.source = fileSource(candidates[0]);
     if (fileSelectionFromUrl()) {
       history.replaceState({atkPlan: true}, "", filePageUrl(host, path, selection.source));
     }

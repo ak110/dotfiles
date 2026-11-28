@@ -132,3 +132,18 @@ def test_default_legacy_root_follows_claude_config_dir(monkeypatch: pytest.Monke
 
     legacy = [spec for spec in specs if spec.source_id == plans.LEGACY_SOURCE_ID]
     assert [spec.path for spec in legacy] == [(tmp_path / "claude-config" / "plans").resolve()]
+
+
+def test_default_processing_list_roots_keep_legacy_source_ids(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "notes"
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    for directory in (notes, config):
+        (directory / "wi-processing-lists").mkdir(parents=True)
+    roots = {spec.source_id: spec.path for spec in plan_viewer_files.default_root_specs()}
+
+    assert roots[plans.NEW_SOURCE_ID] == notes / "plans"
+    assert roots[plans.LEGACY_SOURCE_ID] == config / "plans"
+    assert roots[plan_viewer_files.WI_LISTS_SAVED_SOURCE_ID] == notes / "wi-processing-lists"
+    assert roots[plan_viewer_files.WI_LISTS_WORKING_SOURCE_ID] == config / "wi-processing-lists"

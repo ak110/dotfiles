@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import glob
 import json
 import pathlib
 import re
@@ -194,13 +195,22 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         parser.error("commit対応には絶対パスの--worktreeが必要です")
     read_path = args.plan_file
     if args.get_commits and not args.handoff and not read_path.is_file():
-        working_root = _plan_locations.working_plans_root().resolve()
-        if read_path.resolve().parent != working_root:
+        notes = _plan_locations.private_notes_root()
+        directory, relative, saved = _plan_locations.locate_plan_input(read_path, private_notes=notes)
+        if directory is None or saved or relative.parent != pathlib.Path():
             raise ProgressLogError(
                 f"計画ファイルが存在しません: {read_path}",
                 next_action="実在する計画ファイルの絶対パスを指定する",
             )
-        candidates = sorted(path for path in _plan_locations.new_plans_root().rglob(read_path.name) if path.is_file())
+        saved_root = _plan_locations.saved_plans_root(notes, directory).resolve()
+        candidates = sorted(
+            path
+            for path in saved_root.rglob(glob.escape(relative.name))
+            if path.relative_to(path.parent) == relative
+            and path.is_file()
+            and not path.is_symlink()
+            and path.resolve().is_relative_to(saved_root)
+        )
         if len(candidates) != 1:
             raise ProgressLogError(
                 f"保存済み計画を一意に特定できません（同名={len(candidates)}件）: {read_path.name}",

@@ -1,6 +1,7 @@
 import argparse
 import datetime
 import json
+import os
 import pathlib
 
 import append_progress_log
@@ -853,3 +854,56 @@ def test_awi_plan_records_mapping_without_changing_body(
         )
     assert error_exit.value.code == 2
     assert "--completed-step" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("legacy_alias", [False, True])
+def test_plan_commits_finds_saved_copy_in_matching_root_only(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    legacy_alias: bool,
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", commit_message="旧対応")
+    old = git_repository.git_output(repo, "rev-parse", "HEAD")
+    git_repository.git_output(repo, "commit", "--allow-empty", "-m", "新対応")
+    new = git_repository.git_output(repo, "rev-parse", "HEAD")
+    notes = tmp_path / "notes"
+    config = tmp_path / "claude"
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    wi = "20261112-010000-001.md"
+    relative = pathlib.Path("2026/11/12-0100_[A].md")
+    if legacy_alias:
+        config.mkdir()
+        new_root = config / "wi-processing-lists"
+        new_root.mkdir()
+        try:
+            (config / "plans").symlink_to(new_root, target_is_directory=True)
+        except (NotImplementedError, OSError) as error:
+            pytest.skip(f"作業根のシンボリックリンクを作れない: {error}")
+    for directory, oid in (("plans", old), ("wi-processing-lists", new)):
+        path = notes / directory / relative
+        path.parent.mkdir(parents=True)
+        path.write_text(_related_plan(wi), encoding="utf-8")
+        path.with_suffix(".wi-commits.jsonl").write_text(json.dumps({"commit": oid, "awi": [wi]}) + "\n")
+
+    for directory, expected in (("plans", old), ("wi-processing-lists", new)):
+        args = [str(config / directory / relative.name), "--worktree", str(repo)]
+        dispatch_args = argparse.Namespace(script_name="plan-commits", script_args=args)
+        assert run_script.dispatch(dispatch_args) == 0
+        assert json.loads(capsys.readouterr().out)["commits"] == [
+            git_repository.git_output(repo, "rev-parse", "--short", expected)
+        ]
+        case_variant = str(config / directory / "12-0100_[a].md")
+        case_args = argparse.Namespace(script_name="plan-commits", script_args=[case_variant, *args[1:]])
+        assert run_script.dispatch(case_args) == (0 if os.name == "nt" else 1)
+        case_result = capsys.readouterr()
+        if os.name == "nt":
+            assert json.loads(case_result.out)["commits"] == [git_repository.git_output(repo, "rev-parse", "--short", expected)]
+        else:
+            assert "同名=0件" in case_result.err
+        saved = notes / directory / relative
+        saved.rename(saved.with_name("12-0100_A.md"))
+        assert run_script.dispatch(dispatch_args) == 1
+        assert "同名=0件" in capsys.readouterr().err

@@ -1,5 +1,8 @@
 import asyncio
 import datetime
+import json
+import pathlib
+import re
 import threading
 import time
 from typing import Literal
@@ -14,13 +17,14 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _ScreenHarness,
 )
 from agent_toolkit._common import usage_observation, usage_settings
+from agent_toolkit._testing.config_support import _main
 
 pytestmark = [pytest.mark.browser]
 
 
 @pytest.mark.cpu_limit(
     0.7,
-    reason="実ブラウザーで取得障害の前後に、キーボードで利用枠へ移動して計測の詳細を保てるか確かめる",
+    reason="実ブラウザーで取得障害の前後に、キーボードで利用枠へ移動して観測値を保てるか確かめる",
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_usage_displays_observations_and_refresh_failure_without_losing_values(
@@ -72,10 +76,9 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(screen).not_to_contain_text("fixture-account")
     risk = screen.locator("#usage-attention").get_by_role("button", name="Codex · 週 · 第1枠")
     await risk.press("Enter")
-    await expect(screen.get_by_role("heading", name="週 · 第1枠", exact=True)).to_be_focused()
-    details = screen.locator(".metric-evidence")
-    await details.locator("summary").press("Enter")
-    await expect(details.get_by_text("codex:primary", exact=True)).to_be_visible()
+    await expect(screen.locator(".metric-warning")).to_be_focused()
+    await expect(screen.locator(".metric-warning")).to_be_in_viewport(ratio=1)
+    await expect(screen.get_by_text("計測の詳細", exact=True)).to_have_count(0)
     try:
         await screen.get_by_role("button", name="再取得").click()
         await expect(screen.get_by_role("button", name="再取得")).to_be_disabled()
@@ -85,10 +88,92 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(page.locator("#update-status")).to_contain_text("利用枠を取得できません。")
     await expect(screen.get_by_text("取得失敗: Codex:", exact=False)).to_have_count(0)
     await expect(screen.get_by_role("progressbar")).to_have_attribute("value", "80")
-    await expect(details.get_by_text("codex:primary", exact=True)).to_be_visible()
+    await expect(screen.get_by_text("codex:primary", exact=True)).to_have_count(0)
     assert started.is_set()
     await expect(screen.get_by_role("checkbox", name="リセット権を自動で使う")).to_be_enabled()
     await expect(page).to_have_url(screen_harness.base_url + "/usage")
+
+
+@pytest.mark.parametrize("failure_context", ["current", "other", "recovered"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_cli_and_web_quota_rows_show_the_same_observations(
+    screen_harness: _ScreenHarness,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure_context: str,
+) -> None:
+    now = time.time()
+    for engine in ("claude", "codex"):
+        usage_settings.record_metadata(engine, {"account": f"fixture-{engine}", "contract": "plan"})
+    window = usage_observation.QuotaWindow
+    usage_observation.observe(
+        [
+            window(
+                "codex", "fixture-codex", "codex:secondary", 80.5, now + 5000, now, contract="plan", duration_seconds=604800
+            ),
+            window("claude", "fixture-claude", "weekly_all", 32, now + 4000, now - 120, contract="plan"),
+            window("codex", "fixture-codex", "codex:primary", 10, now + 3000, now, contract="plan", duration_seconds=18000),
+        ],
+        setting_signature="same-data",
+        active_seconds=0,
+    )
+    usage_observation.observe(
+        [window("claude", "fixture-claude", "weekly_all", None, now + 4000, now, contract="plan")],
+        setting_signature="same-data",
+        active_seconds=0,
+    )
+    context = usage_settings.context_id()
+    settings = {
+        **usage_settings.read_settings(),
+        "refresh_context": "previous-context" if failure_context == "other" else context,
+        "refresh_failures": [] if failure_context == "recovered" else ["Codex: 接続できない"],
+    }
+    usage_settings.settings_path().write_text(json.dumps(settings), encoding="utf-8")
+    refreshed = (
+        settings
+        if failure_context == "current"
+        else {
+            **settings,
+            "refresh_context": context,
+            "refresh_failures": [],
+            "last_refresh_at": now,
+        }
+    )
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: refreshed)
+    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    assert _main(tmp_path, "config", "usage") == 0
+    report = capsys.readouterr().out
+    cli = re.findall(r"^(.+): 観測残量=(.+)、次回リセット=(.+)、ペース=", report, flags=re.MULTILINE)
+    assert len(cli) == 3, report
+
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/usage")
+    rows = page.locator("#usage-content .metric-row")
+    await playwright.async_api.expect(rows).to_have_count(3)
+    browser_rows = await rows.evaluate_all(
+        """rows => rows.map(row => {
+            const provider = row.closest(".metric-section").querySelector(".metric-provider h3").textContent;
+            const name = row.querySelector("h4").textContent;
+            const remaining = row.querySelector(":scope > p > span.secondary-text").textContent.split("観測残量 ")[1];
+            const recovery = row.querySelector("dd").textContent.split("（")[0];
+            return [provider + " · " + name, remaining, recovery];
+        })"""
+    )
+    assert [tuple(row) for row in browser_rows] == cli
+    assert ("取得失敗: Codex: 接続できない" in report) is (failure_context == "current")
+    codex_report = next(line for line in report.splitlines() if line.startswith("Codex · 5時間"))
+    assert ("前回の使用率の観測" in codex_report) is (failure_context == "current")
+    assert ("枠の観測=" in codex_report) is (failure_context != "current")
+    codex = rows.nth(1)
+    name = "5時間 · 第1枠の前回の使用率" if failure_context == "current" else "5時間 · 第1枠の使用率"
+    await playwright.async_api.expect(codex.get_by_role("progressbar", name=name, exact=True)).to_have_attribute("value", "10")
+    previous = re.search(r"前回の使用率の観測=([^\n]+)", report)
+    assert previous is not None
+    await playwright.async_api.expect(rows.first.get_by_text(f"前回の使用率の観測: {previous[1]}")).to_be_visible()
+    await playwright.async_api.expect(rows.first.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute(
+        "value", "32"
+    )
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -192,6 +277,7 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await expect(fresh.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(screen.get_by_text("2026/11/28(土) 06:00 JST", exact=False)).to_have_count(1)
         await expect(fresh.get_by_text("2026/11/28(土) 06:00 JST", exact=False)).to_be_visible()
+        await expect(fresh.get_by_text("2026/11/30(月) 21:00 JST", exact=False)).to_be_visible()
         assert await fresh.locator(".metric-track").evaluate("""track => {
             const scale = track.getBoundingClientRect();
             const needle = track.querySelector('.metric-needle').getBoundingClientRect();
@@ -203,7 +289,7 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await expect(stale.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute("value", "32")
         await expect(expired.get_by_text("前回のリセット予定")).to_be_visible()
         await expect(expired.get_by_text("使用率不明（前回の観測はリセット前）")).to_be_visible()
-        await expect(unknown.get_by_text("使用率・残りとも不明")).to_be_visible()
+        await expect(unknown.get_by_text("観測残量・使用率とも不明")).to_be_visible()
         for unavailable in (expired, unknown):
             await expect(unavailable.get_by_role("progressbar")).to_have_count(0)
 
@@ -289,7 +375,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
         return [
             {
                 "group": "Gemini Models",
-                "name": "Weekly Remaining",
+                "name": "Weekly Remaining" if width == 1440 else "Weekly Limit Remaining",
                 "remaining_fraction": 0.5,
                 "resets_at": time.time() + 3600,
             }
@@ -322,9 +408,10 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await refresh.click()
     await expect(card).to_be_visible()
     await expect(headings).to_have_text(["Claude", "Codex", "Antigravity"])
-    await expect(card.locator(".metric-row h4")).to_have_text("Weekly Remaining")
+    await expect(card.locator(".metric-row h4")).to_have_text("週")
     await expect(card.locator(".metric-value")).to_have_text("50%")
     await expect(card.get_by_text("JST")).to_have_count(2)
+    await expect(card.locator(".metric-details dd")).to_contain_text("（")
 
     mode = "failed"
     try:
@@ -332,14 +419,13 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
         assert await asyncio.to_thread(blocked.wait, 5)
         await expect(refresh).to_be_enabled()
         status = card.get_by_role("status")
-        await expect(status).to_contain_text("Antigravityを再取得中")
+        await expect(page.get_by_role("progressbar", name="Antigravityを再取得中")).to_be_visible()
+        await expect(status).not_to_contain_text("再取得中")
         await expect(status).to_contain_text("前回の観測")
-        await expect(status).to_contain_text("ClaudeとCodexだけ")
+        await expect(status).not_to_contain_text("再取得の対象")
         await expect(scope).to_be_visible()
         await expect(scope).to_be_in_viewport()
-        await expect(refresh).to_have_accessible_description(
-            "Antigravityを再取得中です。この間、再取得はClaudeとCodexだけに適用されます。"
-        )
+        await expect(refresh).to_have_accessible_description("再取得の対象: Claude、Codex")
         await expect(main.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
         await expect(main.get_by_role("checkbox", name="リセット権を自動で使う")).to_be_enabled()
         await expect(card.get_by_text("50%", exact=True)).to_be_visible()

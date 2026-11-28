@@ -734,7 +734,7 @@ def test_run_script_entry_with_other_worktree_fails_without_writes(
         + "本文不変を確認する。Linux同群CPU最大0.909秒。"
     ),
 )
-@pytest.mark.parametrize("location", ["working", "saved", "handoff"])
+@pytest.mark.parametrize("location", ["working", "saved", "new-work", "new-saved", "handoff"])
 def test_omitted_record_is_detected_before_any_writes(
     rebased: _Rebased, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], location: str
 ) -> None:
@@ -743,21 +743,20 @@ def test_omitted_record_is_detected_before_any_writes(
         directory = managed_temp.create_managed_temp("rewrite-handoff-test")
         omitted = _handoff(directory / "handoff.md")
     else:
-        directory = root / ("working" if location == "working" else "private-notes/plans/2026/10")
-        omitted = _plan(directory / "07-omitted.md", [WI_A])
-        if location == "working":
+        namespace = "wi-processing-lists" if location.startswith("new-") else "plans"
+        if location in {"working", "new-work"}:
+            directory = root / "config" / namespace
             monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root / "config"))
-            directory.rename(root / "config")
-            (root / "config/plans").mkdir()
-            (root / "config/07-omitted.md").rename(root / "config/plans/07-omitted.md")
-            omitted = root / "config/plans/07-omitted.md"
+        else:
+            directory = root / "private-notes" / namespace / "2026/10"
+        omitted = _plan(directory / "07-omitted.md", [WI_A])
     commit_mapping.append_event(omitted, {"commit": rebased.old["a"], "awi": [WI_A]})
     before = _snapshot([rebased.plan, rebased.handoff, omitted])
     assert rewrite_plan_commits.main(rebased.argv(rebased.range_map("a", "u", "b"))) == 1
     error = capsys.readouterr().err
     assert str(omitted) in error and rebased.old["a"] in error
     assert _snapshot([rebased.plan, rebased.handoff, omitted]) == before
-    if location != "saved":
+    if location not in {"saved", "new-saved"}:
         flag = "--handoff" if location == "handoff" else "--plan"
         assert rewrite_plan_commits.main(rebased.argv(rebased.range_map("a", "u", "b"), extra=(flag, str(omitted)))) == 0
     else:
@@ -770,9 +769,19 @@ def test_omitted_record_is_detected_before_any_writes(
             atk.main(["plans", "checkout", "2026/10/07-omitted.md"])
         assert raised.value.code == 0
         capsys.readouterr()
-        working = root / "checkout-config/plans/07-omitted.md"
+        working = root / "checkout-config" / namespace / "07-omitted.md"
         assert working.read_bytes() == before[omitted]
-        assert rewrite_plan_commits.main(rebased.argv(rebased.range_map("a", "u", "b"), extra=("--plan", str(working)))) == 0
+        argv = rebased.argv(rebased.range_map("a", "u", "b"), extra=("--plan", str(working)))
+        other_month = _plan(notes / namespace / "2025/10" / omitted.name, [WI_A])
+        commit_mapping.append_event(other_month, {"commit": rebased.old["a"], "awi": [WI_A]})
+        paths = [rebased.plan, rebased.handoff, working, omitted, other_month]
+        before_with_other_month = _snapshot(paths)
+        assert rewrite_plan_commits.main(argv) == 1
+        error = capsys.readouterr().err
+        assert str(other_month) in error and str(omitted) not in error
+        assert _snapshot(paths) == before_with_other_month
+        commit_mapping.mapping_path(other_month).unlink()
+        assert rewrite_plan_commits.main(argv) == 0
         events = commit_mapping.read_events(working, working.read_text(encoding="utf-8"))
         assert commit_mapping.get_commits(rebased.repo, events, [WI_A], {WI_A}) == {
             WI_A: [commit_mapping.short_oid(rebased.repo, rebased.new["a"])]

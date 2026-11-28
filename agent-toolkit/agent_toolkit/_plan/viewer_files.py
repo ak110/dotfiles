@@ -30,6 +30,8 @@ LEGACY_SOURCE_ID = "claude-plans"
 """作業中の計画root（`~/.claude/plans`）の保存元ID。"""
 NEW_PORTABLE_ROOT = "$(atk config get private_notes)/plans"
 LEGACY_PORTABLE_ROOT = "~/.claude/plans"
+WI_LISTS_SAVED_SOURCE_ID = "private-notes-wi-processing-lists"
+WI_LISTS_WORKING_SOURCE_ID = "claude-wi-processing-lists"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -124,6 +126,15 @@ def default_root_specs() -> tuple[RootSpec, ...]:
             migrate_legacy_ctime=True,
         )
     )
+    directory = _locations.WI_PROCESSING_LISTS_DIRECTORY
+    roots = [(WI_LISTS_WORKING_SOURCE_ID, _locations.working_plans_root().with_name(directory), f"~/.claude/{directory}")]
+    if private_notes is not None:
+        roots.insert(0, (WI_LISTS_SAVED_SOURCE_ID, private_notes / directory, _locations.PORTABLE_PLAN_PREFIX + directory))
+    specs.extend(
+        RootSpec(source_id=source_id, path=path, portable_path=portable, migrate_legacy_ctime=False)
+        for source_id, path, portable in roots
+        if not path.is_symlink()
+    )
     return normalize_root_specs(specs)
 
 
@@ -140,7 +151,7 @@ def is_target_path(
     走査のように同じ`root`で繰り返し判定する呼び出し元は、解決済みの`root`を`resolved_root`へ渡して
     ファイルごとの`root`の解決を省く。
     """
-    if not _bundle_kinds.is_viewable_name(path.name, current_only=source_id == LEGACY_SOURCE_ID):
+    if not _bundle_kinds.is_viewable_name(path.name, current_only=source_id in (LEGACY_SOURCE_ID, WI_LISTS_WORKING_SOURCE_ID)):
         return False
     try:
         rel = path.resolve().relative_to(resolved_root if resolved_root is not None else root.resolve())
@@ -222,7 +233,7 @@ def scan_root(
     scanned: list[dict[str, typing.Any]] = []
     observed: dict[str, float] = {}
     resolved_root = root.resolve()
-    current_only = source_id == LEGACY_SOURCE_ID
+    current_only = source_id in (LEGACY_SOURCE_ID, WI_LISTS_WORKING_SOURCE_ID)
     try:
         for path, is_symlink in _iter_files(root):
             if check_stop is not None:

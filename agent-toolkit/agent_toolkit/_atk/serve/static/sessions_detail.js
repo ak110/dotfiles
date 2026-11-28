@@ -459,7 +459,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
   function showSearch(move) {
     const count = document.getElementById("session-search-count");
-    readingActive.textContent = [currentSearch() ? "検索中" : "", conversationOnly ? "会話のみ" : ""]
+    readingActive.textContent = [currentSearch() ? "検索条件あり" : "", conversationOnly ? "会話のみ" : ""]
       .filter(Boolean).join(" · ");
     count.textContent = currentSearch() ? `${searchPosition + 1} / ${searchMatches.length}件` : "";
     for (const id of ["session-search-prev", "session-search-next"]) document.getElementById(id).disabled = !searchMatches.length;
@@ -675,10 +675,10 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailUsageEl.textContent = "";
     detailScroller().scrollTop = 0;
     if (focusDetail && matchMedia("(max-width: 768px)").matches) detailTitleEl.focus();
-    const pendingStatus = document.createElement("p");
+    const pendingStatus = document.createElement("div");
     pendingStatus.className = "inline-loading";
-    pendingStatus.setAttribute("role", "status");
-    pendingStatus.textContent = "記録を読み込み中…";
+    pendingStatus.setAttribute("role", "progressbar");
+    pendingStatus.setAttribute("aria-label", "記録を読み込み中");
     detailEl.append(pendingStatus);
     const query = new URLSearchParams({ host, engine, path });
     const generation = ++detailGeneration;
@@ -735,7 +735,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     readingActive = document.createElement("span");
     readingActive.className = "reading-active";
     readingDisclosure.querySelector("summary").append(readingActive);
-    updateScrollEdges = attachScrollEdges(detailScroller(), controls.querySelector(".reading-navigation"), detailEl, {
+    updateScrollEdges = attachScrollEdges(detailScroller(), detailEl.closest("main").querySelector(".detail-toolbar"), detailEl, {
       icons: true,
       beforeEnd: () => appendEvents(visibleEvents.length),
       hasMore: () => renderLimit < visibleEvents.length,

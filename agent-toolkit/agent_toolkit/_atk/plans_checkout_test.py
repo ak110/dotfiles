@@ -222,7 +222,8 @@ def test_commit_rejects_checked_out_plan_when_saved_bundle_changed(
         _atk_plans.commit_plan(notes, main.name, home=home)
 
     assert "相違した対象" in str(exc_info.value)
-    assert "`~/.claude/plans`の外へ退避" in exc_info.value.next_action
+    assert str(working_main) in exc_info.value.next_action
+    assert "作業先の外へ退避" in exc_info.value.next_action
     assert "別名の新しい計画" in exc_info.value.next_action
 
     assert (
@@ -358,3 +359,82 @@ def test_generated_plan_names_are_current_and_help_shares_the_format(capsys: pyt
         with pytest.raises(SystemExit, match="0"):
             atk.main(["plans", subcommand, "--help"], _output_capture_active=True)
         assert _plan_file.PLAN_NAME_FORMAT in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_checkout_and_commit_distinguish_same_named_records(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "notes"
+    home = tmp_path / "home"
+    _init_local_notes(notes)
+    relative = pathlib.Path("2026/08/30-1100_処理対象.md")
+    old, _detail = _create_saved_plan(notes, relative)
+    new = notes / "wi-processing-lists" / relative
+    new.parent.mkdir(parents=True)
+    new.write_text("# 新\n", encoding="utf-8")
+    with pytest.raises(_wi_web_input.WebInputError, match="同名の保存済み"):
+        _atk_plans.checkout_plan(notes, relative.as_posix(), home=home)
+
+    old_working = _plan_file.working_plans_root(home) / relative.name
+    new_working = old_working.parent.with_name("wi-processing-lists") / relative.name
+    assert old_working in _atk_plans.checkout_plan(notes, str(old), home=home)
+    assert _atk_plans.checkout_plan(notes, str(new), home=home) == (new_working,)
+    assert {row["path"] for row in _atk_plans.list_working_plans(home)} == {str(old_working), str(new_working)}
+    original_old = old.read_bytes()
+    original_new = new.read_bytes()
+    new_working.write_text("# 新の編集\n", encoding="utf-8")
+    with pytest.raises(_wi_web_input.WebInputError, match="同名の作業中"):
+        _atk_plans.commit_plan(notes, relative.name, home=home, skip_push=True)
+    with pytest.raises(_wi_web_input.WebInputError, match="取得記録が一致しません"):
+        _atk_plans.commit_plan(notes, str(new.parent.with_name("09") / new.name), home=home, skip_push=True)
+    assert old.read_bytes() == original_old
+    assert new.read_bytes() == original_new
+    result = _atk_plans.commit_plan(notes, str(new_working), home=home, skip_push=True)
+    assert result["paths"] == (f"wi-processing-lists/{relative.as_posix()}",)
+    assert new.read_text(encoding="utf-8") == "# 新の編集\n"
+    assert old.read_bytes() == original_old
+    assert old_working.is_file()
+    assert not new_working.exists()
+
+
+def test_commit_new_root_preserves_distinct_legacy_bundle(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "notes"
+    home = tmp_path / "home"
+    _init_local_notes(notes)
+    working_root = _plan_file.working_plans_root(home).with_name("wi-processing-lists")
+    working_root.mkdir(parents=True)
+    working = working_root / "30-1200_一覧.md"
+    working.write_text("# 一覧\n", encoding="utf-8")
+    working.with_suffix(".created.json").write_text('{"date":"2026-08-30"}\n', encoding="utf-8")
+    old, _detail = _create_saved_plan(notes, pathlib.Path("2026/08") / working.name)
+    old_before = old.read_bytes()
+
+    result = _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+    relative = pathlib.Path("wi-processing-lists/2026/08") / working.name
+    assert result["paths"] == (relative.as_posix(),)
+    saved = notes / relative
+    assert saved.read_text(encoding="utf-8") == "# 一覧\n"
+    assert old.read_bytes() == old_before
+    assert not working.exists()
+
+
+def test_dated_working_input_does_not_replace_flat_checkout(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "notes"
+    home = tmp_path / "home"
+    _init_local_notes(notes)
+    relative = pathlib.Path("2026/08/30-1310_選択.md")
+    saved, _detail = _create_saved_plan(notes, relative)
+    _atk_plans.checkout_plan(notes, str(saved), home=home)
+    working_root = _plan_file.working_plans_root(home)
+    flat = working_root / relative.name
+    dated = working_root / relative
+    flat.write_text("# 取得した編集\n", encoding="utf-8")
+    dated.parent.mkdir(parents=True)
+    dated.write_text("# 年月付きの編集\n", encoding="utf-8")
+    before = saved.read_bytes()
+
+    with pytest.raises(_wi_web_input.WebInputError, match="内容の異なる"):
+        _atk_plans.commit_plan(notes, str(dated), home=home, skip_push=True)
+
+    assert flat.read_text(encoding="utf-8") == "# 取得した編集\n"
+    assert dated.read_text(encoding="utf-8") == "# 年月付きの編集\n"
+    assert saved.read_bytes() == before

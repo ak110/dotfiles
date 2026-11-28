@@ -277,7 +277,12 @@ def _check_resume_plan_lanes(items: list[dict[str, object]]) -> list[Violation]:
         path_value = _resume_plan_path(item.get("再開位置"))
         if path_value is not None:
             path = pathlib.Path(path_value).expanduser().resolve()
-            roots = (locations.working_plans_root().resolve(), locations.new_plans_root().resolve())
+            notes = locations.private_notes_root()
+            roots = tuple(
+                root.resolve()
+                for directory in locations.PLAN_DIRECTORIES
+                for root in (locations.working_lists_root(None, directory), locations.saved_plans_root(notes, directory))
+            )
             if any(path.is_relative_to(root) for root in roots):
                 if not path.is_file():
                     errors.append(Violation(f"再開位置の計画が見つからない: {path}", next_action=_NEXT_RESUME_PLAN))

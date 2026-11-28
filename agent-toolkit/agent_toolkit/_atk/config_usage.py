@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import os
 import sys
 import time
@@ -160,7 +161,7 @@ def display_windows(windows: list[dict[str, Any]], history: list[dict[str, Any]]
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for original in windows:
         window = _normalized_window(original)
-        grouped.setdefault((window["engine"], window["window_id"], window["scope"]), []).append(window)
+        grouped.setdefault(_display_key(window), []).append(window)
 
     visible = []
     for observations in grouped.values():
@@ -283,22 +284,90 @@ def build_parser(sub: Any) -> None:
         command.add_argument("--json", action="store_true", help="一時指定の状態をJSONで表示する")
 
 
-def _display_scope(scope: str) -> str:
-    if not scope or scope == "all":
-        return "全体"
-    if not scope.startswith("{"):
-        return scope
+def _display_key(window: dict[str, Any]) -> tuple[str, str, str]:
+    return window["engine"], window["window_id"], window["scope"]
+
+
+def _scope_label(scope: str) -> str:
+    if scope in ("model:opus", "model:sonnet"):
+        return scope.removeprefix("model:").capitalize()
     try:
         details = json.loads(scope)
     except ValueError:
-        return "対象の詳細は--jsonで確認"
+        return "対象不明"
     if not isinstance(details, dict):
-        return "対象の詳細は--jsonで確認"
+        return "対象不明"
     model = details.get("model")
-    model_name = model.get("display_name") if isinstance(model, dict) else model
-    return " / ".join(value for value in (model_name, details.get("surface")) if isinstance(value, str) and value) or (
-        "対象の詳細は--jsonで確認"
+    surface = details.get("surface")
+    model_name = (
+        _clean_display_label(model.get("display_name")) or _clean_display_label(model.get("id"))
+        if isinstance(model, dict)
+        else ""
     )
+    surface_name = _clean_display_label(surface.get("display_name") if isinstance(surface, dict) else surface)
+    if surface_name:
+        return f"{model_name or 'モデル不明'}（{surface_name}）"
+    return model_name or "対象不明"
+
+
+def _clean_display_label(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _window_display_name(window: dict[str, Any]) -> str:
+    engine, kind, scope = _display_key(window)
+    if engine == "claude" and kind == "seven_day_overage_included":
+        return "週の利用枠（追加利用分を含む）"
+    period = {18_000: "5時間", 604_800: "週"}.get(window["duration_seconds"], "")
+    target = kind
+    if engine == "codex":
+        name = window.get("limit_name")
+        label = {"primary": "第1枠", "secondary": "第2枠"}.get(kind.removeprefix("codex:"))
+        target = name if name and name != kind else label or kind
+    elif kind in ("session", "weekly_all"):
+        target = "全体"
+    elif kind == "weekly_scoped":
+        target = _scope_label(scope)
+    return " · ".join(filter(None, (period, target)))
+
+
+def _report_time(value: float | None) -> str:
+    if value is None:
+        return "不明"
+    jst = datetime.timezone(datetime.timedelta(hours=9))
+    local = datetime.datetime.fromtimestamp(value, tz=jst)
+    return f"{local:%Y/%m/%d}({'月火水木金土日'[local.weekday()]}) {local:%H:%M} JST"
+
+
+def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
+    latest_raw: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for original in raw_windows:
+        key = _display_key(_normalized_window(original))
+        previous = latest_raw.get(key)
+        if previous is None or previous["observed_at"] < original["observed_at"]:
+            latest_raw[key] = original
+    now = time.time()
+    for window in display_windows(raw_windows, observed.get("history")):
+        original = latest_raw[_display_key(window)]
+        pace = observed.get("rates", {}).get(usage_observation.rate_key(usage_observation.QuotaWindow(**original)))
+        pace_text = "不明" if pace is None else f"{pace:g}ポイント/稼働秒"
+        resets = window["resets_at"]
+        expired = resets is not None and resets <= now
+        used = None if expired else window["used_percent"]
+        remaining = "不明" if used is None else f"{math.floor((100 - used) * 100 + 0.5) / 100:g}%"
+        observed_at = window["observed_at"]
+        sampled = window["usage_observed_at"]
+        engine = {"claude": "Claude", "codex": "Codex"}.get(window["engine"], window["engine"])
+        old = sampled is not None and now - sampled >= 3600
+        stale = old or sampled != observed_at or any(failure.startswith(f"{engine}:") for failure in failures)
+        age = "（1時間以上前）" if old else ""
+        basis = f"、前回の使用率の観測={_report_time(sampled)}{age}" if used is not None and stale else ""
+        observation = f"、枠の観測={_report_time(observed_at)}" if not basis or sampled != observed_at else ""
+        reset_label = "前回のリセット予定" if expired else "次回リセット"
+        print(
+            f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_report_time(resets)}、"
+            f"ペース={pace_text}{observation}{basis}"
+        )
 
 
 def dispatch(
@@ -337,7 +406,7 @@ def dispatch(
         if refresh is None:
             raise ValueError("利用枠の更新機能が接続されていない")
         refresh(force=True)
-    observed = usage_observation.snapshot()
+    observed = usage_observation.snapshot(include_history=not args.json)
     visible_windows = profile_windows(observed)
     settings = read_settings()
     metadata = {engine: read_metadata(engine) for engine in ("claude", "codex")}
@@ -350,23 +419,10 @@ def dispatch(
         for engine in ("claude", "codex"):
             if not any(window["engine"] == engine for window in visible_windows):
                 print(f"{engine}: 利用枠は取得不明。config usage --refreshで取得する")
-        for window in visible_windows:
-            quota = usage_observation.QuotaWindow(**window)
-            remaining = "不明" if window["used_percent"] is None else f"{100 - window['used_percent']:g}%"
-            resets = (
-                "不明"
-                if window["resets_at"] is None
-                else datetime.datetime.fromtimestamp(window["resets_at"], datetime.UTC)
-                .astimezone()
-                .isoformat(timespec="seconds")
-            )
-            sampled = (
-                datetime.datetime.fromtimestamp(window["observed_at"], datetime.UTC).astimezone().isoformat(timespec="seconds")
-            )
-            label = f"{quota.engine} / {quota.window_id} / {_display_scope(quota.scope)}"
-            pace = observed.get("rates", {}).get(usage_observation.rate_key(quota))
-            pace_text = "不明" if pace is None else f"{pace:g}ポイント/稼働秒"
-            print(f"{label}: 観測残量={remaining}、回復={resets}、ペース={pace_text}、最終観測={sampled}")
+        failures = (
+            settings.get("refresh_failures", []) if settings.get("refresh_context") == usage_settings.context_id() else []
+        )
+        _quota_report(observed, visible_windows, failures)
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}" if count is not None else "不明"
         print(f"Codex reset在庫: {count_text}")
@@ -374,7 +430,6 @@ def dispatch(
         for advice in reset_advice:
             if advice["recommended"]:
                 print(f"Claudeの手動リセットを推奨: {advice['action']}")
-        failures = settings.get("refresh_failures", [])
         for failure in failures:
             print(f"取得失敗: {failure}")
         if failures:

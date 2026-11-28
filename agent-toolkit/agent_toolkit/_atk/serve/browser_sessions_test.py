@@ -470,8 +470,8 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     events = page.locator("#detail > .event")
     await expect(events.first).to_be_visible()
     assert await events.count() < len(entries)
+    await expect(page.get_by_role("button", name="末尾へ", exact=True)).to_be_visible()
     await page.locator(".reading-controls > summary").click()
-    await page.locator(".reading-jumps > summary").click()
     await page.get_by_role("button", name="次のユーザー発話").click()
     await expect(events.last).to_contain_text("目印の検索語")
     await page.get_by_role("button", name="先頭へ", exact=True).click()
@@ -816,7 +816,7 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
     nav = page.get_by_role("navigation", name="画面")
     try:
         await asyncio.wait_for(noticed.wait(), 5)
-        await nav.get_by_role("link", name="計画ファイル").click()
+        await nav.get_by_role("link", name="処理対象WI一覧").click()
         assert attempts == 1
     finally:
         release.set()
@@ -871,7 +871,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     status = page.locator("#sessions-search-status")
     await expect(status).to_contain_text("検索できない記録")
     nav = page.get_by_role("navigation", name="画面")
-    await nav.get_by_role("link", name="計画ファイル").click()
+    await nav.get_by_role("link", name="処理対象WI一覧").click()
     await expect(status).to_have_text("検索を中断しました。")
     changed = True
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")

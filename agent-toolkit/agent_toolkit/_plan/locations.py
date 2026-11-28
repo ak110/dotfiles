@@ -19,6 +19,7 @@ import os
 import pathlib
 import re
 import subprocess
+from typing import Literal
 
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import private_notes as _private_notes
@@ -32,8 +33,12 @@ PORTABLE_PLAN_PREFIX = "$(atk config get private_notes)/"
 PLAN_ADJUNCT_REFERENCE_PREFIX = "~/.claude/plans/"
 """計画本文が同じ計画に属する付属ファイルを参照する固定接頭辞。"""
 
-NEW_PLANS_DIRECTORY = "plans"
-"""private-notes直下の新しい計画root名。"""
+NEW_PLANS_DIRECTORY: Literal["plans"] = "plans"
+"""既存のprivate-notes直下の計画root名。"""
+
+WI_PROCESSING_LISTS_DIRECTORY: Literal["wi-processing-lists"] = "wi-processing-lists"
+type PlanDirectory = Literal["plans", "wi-processing-lists"]
+PLAN_DIRECTORIES = (NEW_PLANS_DIRECTORY, WI_PROCESSING_LISTS_DIRECTORY)
 
 _UNRESOLVED_PRIVATE_NOTES_DIRNAME = ".plans-viewer-private-notes-unresolved"
 
@@ -116,26 +121,50 @@ def _resolve(path: pathlib.Path) -> pathlib.Path:
     return path.expanduser().resolve(strict=False)
 
 
-def resolve_plan_input(
+def saved_plans_root(private_notes: pathlib.Path, directory: PlanDirectory) -> pathlib.Path:
+    root = private_notes / directory
+    if directory == WI_PROCESSING_LISTS_DIRECTORY and root.is_symlink():
+        raise ActionableError("処理対象WI一覧の保存先がシンボリックリンクです", next_action=PLAN_INPUT_NEXT_ACTION)
+    return root
+
+
+def saved_plan_path(private_notes: pathlib.Path, directory: PlanDirectory, relative: pathlib.Path) -> pathlib.Path:
+    root = saved_plans_root(private_notes, directory)
+    candidate = root / relative
+    if not _resolve(candidate.parent).is_relative_to(_resolve(root)):
+        raise ActionableError("保存先が許可された保存root外を指しています", next_action=PLAN_INPUT_NEXT_ACTION)
+    return candidate
+
+
+def working_lists_root(home: pathlib.Path | str | None, directory: PlanDirectory) -> pathlib.Path:
+    root = working_plans_root(home).with_name(directory)
+    if directory == WI_PROCESSING_LISTS_DIRECTORY and root.is_symlink():
+        raise ActionableError("処理対象WI一覧の作業先がシンボリックリンクです", next_action=PLAN_INPUT_NEXT_ACTION)
+    return root
+
+
+def locate_plan_input(
     value: pathlib.Path | str,
     *,
-    private_notes: pathlib.Path | str,
+    private_notes: pathlib.Path,
     home: pathlib.Path | str | None = None,
     saved_only: bool = False,
-) -> pathlib.Path:
-    """名前・root相対・許可root内の絶対パスを、既存の配置検査へ渡す相対値へそろえる。
-
-    日付階層を持つ旧作業ファイルは、同じ階層の相対指定として扱う。
-    名前と日付・種別の検査は呼出し側の配置検査が担う。
-    """
+) -> tuple[PlanDirectory | None, pathlib.Path, bool]:
     path = pathlib.Path(value).expanduser()
     if not path.is_absolute():
-        return path
-    roots = (new_plans_root(private_notes),) if saved_only else (working_plans_root(home), new_plans_root(private_notes))
-    for root in roots:
-        if _lexically_under(path, root) and _resolve(path).is_relative_to(_resolve(root)):
-            return path.relative_to(root)
-    raise ActionableError("計画の入力パスが許可root外を指しています", next_action=PLAN_INPUT_NEXT_ACTION)
+        return None, path, False
+    for directory in PLAN_DIRECTORIES:
+        roots = (
+            ((private_notes / directory, True),)
+            if saved_only
+            else ((working_plans_root(home).with_name(directory), False), (private_notes / directory, True))
+        )
+        for root, saved in roots:
+            if _lexically_under(path, root):
+                bound = _resolve(root.parent) / root.name if directory == WI_PROCESSING_LISTS_DIRECTORY else _resolve(root)
+                if _resolve(path).is_relative_to(bound):
+                    return directory, path.relative_to(root), saved
+    raise ActionableError("計画の入力絶対パスが許可root外を指しています", next_action=PLAN_INPUT_NEXT_ACTION)
 
 
 def _lexically_under(path: pathlib.Path, root: pathlib.Path) -> bool:
@@ -382,18 +411,25 @@ def resolve_plan_file(
     raw = os.fspath(value)
     if not raw:
         raise ActionableError("plan_fileが空です", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
-    notes = _resolve(private_notes_root(private_notes))
-    working_root = _resolve(working_plans_root(home))
+    notes_path = private_notes_root(private_notes)
+    notes = _resolve(notes_path)
+    working_plans = working_plans_root(home)
     if raw.startswith(PORTABLE_PLAN_PREFIX):
         relative = _validate_portable_remainder(raw[len(PORTABLE_PLAN_PREFIX) :])
         candidate = _resolve(notes / relative)
-        if not candidate.is_relative_to(notes):
+        directory = relative.parts[0] if relative.parts else None
+        if not candidate.is_relative_to(notes) or (
+            directory in PLAN_DIRECTORIES and not candidate.is_relative_to(notes / directory)
+        ):
             raise ActionableError(
-                "計画ファイルの可搬パスがprivate-notes外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
+                "計画ファイルの可搬パスが指定の保存root外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
             )
         if candidate.exists():
             return candidate
-        if allow_working_fallback and relative.parts and relative.parts[0] == NEW_PLANS_DIRECTORY:
+        if allow_working_fallback and directory is not None and directory in PLAN_DIRECTORIES:
+            working_root = _resolve(working_plans.parent) / directory
+            if directory == NEW_PLANS_DIRECTORY:
+                working_root = _resolve(working_root)
             if len(relative.parts) == 4:
                 direct_candidate = _resolve(working_root / relative.name)
                 direct_main = main_candidate_path(direct_candidate)
@@ -407,7 +443,7 @@ def resolve_plan_file(
                     if direct_candidate.exists():
                         if not direct_candidate.is_relative_to(working_root):
                             raise ActionableError(
-                                "計画ファイルの作業パスが`~/.claude/plans`の外を指しています",
+                                "計画ファイルの作業パスが指定の作業root外を指しています",
                                 next_action=_PLAN_FILE_VALUE_NEXT_ACTION,
                             )
                         return direct_candidate
@@ -415,7 +451,7 @@ def resolve_plan_file(
             if working_candidate.exists():
                 if not working_candidate.is_relative_to(working_root):
                     raise ActionableError(
-                        "計画ファイルの作業パスが`~/.claude/plans`の外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
+                        "計画ファイルの作業パスが指定の作業root外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
                     )
                 return working_candidate
         return candidate
@@ -427,12 +463,17 @@ def resolve_plan_file(
     if not path.is_absolute():
         raise ActionableError("plan_fileは可搬表記または絶対パスで指定してください", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
     resolved = _resolve(path)
-    for root in (notes / NEW_PLANS_DIRECTORY, working_plans_root(home)):
-        if _lexically_under(path, root) and not resolved.is_relative_to(_resolve(root)):
+    working_roots = tuple(working_plans.with_name(directory) for directory in PLAN_DIRECTORIES)
+    saved_roots = tuple(notes_path / directory for directory in PLAN_DIRECTORIES)
+    for root in (*saved_roots, *working_roots):
+        if not _lexically_under(path, root):
+            continue
+        bound = _resolve(root.parent) / root.name if root.name == WI_PROCESSING_LISTS_DIRECTORY else _resolve(root)
+        if not resolved.is_relative_to(bound):
             raise ActionableError(
                 "計画ファイルのシンボリックリンクが許可root外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
             )
-    if resolved.is_relative_to(notes) or resolved.is_relative_to(working_root):
+    if resolved.is_relative_to(notes) or any(resolved.is_relative_to(_resolve(root)) for root in working_roots):
         return resolved
     if allow_legacy_absolute:
         return resolved
@@ -448,12 +489,20 @@ def reject_saved_plans_root_write(
 ) -> None:
     """保存済み計画rootの配下を指すパスへの直接書込みを`ActionableError`で拒否する。
 
-    保存済み計画は`atk plans checkout`で`~/.claude/plans`へ取得してから更新し、`atk plans commit`で保存し直す。
-    書込補助処理が`private-notes/plans/`のファイルを直接書き換えると、private-notesに所有者のいない未コミット差分が残る。
+    書込補助処理が保存済みのファイルを直接書き換えると、private-notesに所有者のいない未コミット差分が残る。
     """
-    root = new_plans_root(private_notes)
-    relative = _relative_to(pathlib.Path(target), root)
-    if relative is None:
+    notes = private_notes_root(private_notes)
+    path = pathlib.Path(target)
+    for directory in reversed(PLAN_DIRECTORIES):
+        root = notes / directory
+        relative = (
+            path.absolute().relative_to(root.absolute())
+            if directory == WI_PROCESSING_LISTS_DIRECTORY and _lexically_under(path, root)
+            else _relative_to(path, root)
+        )
+        if relative is not None:
+            break
+    else:
         return
     checkout = pathlib.PurePosixPath(*relative.parts)
 
@@ -465,12 +514,13 @@ def reject_saved_plans_root_write(
         and not checkout.name.startswith("ci-")
     ):
         checkout = checkout.with_name(main_name)
-    raise ActionableError(
-        f"保存済み計画の領域（{root}）のファイルは直接更新できない",
-        next_action=(
+    if directory == WI_PROCESSING_LISTS_DIRECTORY:
+        next_action = f"{root / checkout}を作業側へ取得し、更新後に取得元へ保存する"
+    else:
+        next_action = (
             f"`atk plans checkout {checkout}`で`~/.claude/plans`へ取得して更新し、`atk plans commit {checkout}`で保存する"
-        ),
-    )
+        )
+    raise ActionableError(f"保存済み計画の領域（{root}）のファイルは直接更新できない", next_action=next_action)
 
 
 def is_plan_adjunct_reference(value: pathlib.Path | str) -> bool:
@@ -511,24 +561,28 @@ def to_portable_plan_file(
     private_notes: pathlib.Path | str | None = None,
     home: pathlib.Path | str | None = None,
 ) -> str:
-    """`private-notes/plans/`または`~/.claude/plans`内の絶対パスをportable値へ変換する。
+    """保存rootまたは作業root内の絶対パスを、保存rootを識別できる可搬値に変換する。
 
     旧直下形式または過去のroot外絶対パスは読み取り互換のため絶対表記を維持する。
     """
     notes = _resolve(private_notes_root(private_notes))
     resolved = resolve_plan_file(path, private_notes=notes, home=home)
     relative = _relative_to(resolved, notes)
-    if relative is not None and relative.parts and relative.parts[0] == NEW_PLANS_DIRECTORY:
+    if relative is not None and relative.parts and relative.parts[0] in PLAN_DIRECTORIES:
         return PORTABLE_PLAN_PREFIX + pathlib.PurePosixPath(*relative.parts).as_posix()
-    working_relative = _relative_to(resolved, working_plans_root(home))
-    if working_relative is not None:
+    working_plans = working_plans_root(home)
+    for directory in PLAN_DIRECTORIES:
+        working_root = working_plans.with_name(directory)
+        working_relative = _relative_to(resolved, working_root)
+        if working_relative is None:
+            continue
         main_candidate = main_candidate_path(resolved)
         if main_candidate is None:
             return str(resolved)
         try:
-            relative_main = _relative_to(main_candidate, working_plans_root(home))
+            relative_main = _relative_to(main_candidate, working_root)
             if relative_main is None:
-                raise ValueError("計画メインファイルが`~/.claude/plans`の外です")
+                raise ValueError("計画メインファイルが作業root外です")
             if len(relative_main.parts) == 1:
                 validate_working_plan_relative_path(relative_main.as_posix())
             else:
@@ -538,13 +592,13 @@ def to_portable_plan_file(
         if len(relative_main.parts) == 1:
             birth_date = file_birth_date(main_candidate)
             portable_parts = (
-                NEW_PLANS_DIRECTORY,
+                directory,
                 f"{birth_date.year:04d}",
                 f"{birth_date.month:02d}",
                 *working_relative.parts,
             )
         else:
-            portable_parts = (NEW_PLANS_DIRECTORY, *working_relative.parts)
+            portable_parts = (directory, *working_relative.parts)
         return PORTABLE_PLAN_PREFIX + pathlib.PurePosixPath(*portable_parts).as_posix()
     return str(resolved)
 

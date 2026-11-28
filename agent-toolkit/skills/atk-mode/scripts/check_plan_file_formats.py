@@ -282,18 +282,13 @@ def _check_legacy_format(
 
 
 def _check_working_plan_filename(plan_path: pathlib.Path, home: pathlib.Path | str | None) -> list[str]:
-    """`~/.claude/plans`直下の計画ファイル名が保存工程と同じ受理条件を満たすか確かめる。
-
-    保存工程は`~/.claude/plans`直下のファイル名へ`validate_working_plan_relative_path()`の条件を課す。
-    起草時の判定で同じ関数を呼ばないと、合格した計画が保存で初めて拒否され、
-    計画バンドルの改名と内部参照の修正という手戻りが生じる。判定規則を本スクリプトへ書き写さない。
-    `~/.claude/plans`直下に無い対象は`private-notes/plans/`の日付階層などを含むため、ファイル名が形式を満たすかは判定しない。
-    """
-    working_root = locations.working_plans_root(home).resolve(strict=False)
-    if plan_path.parent.resolve(strict=False) != working_root:
+    roots = tuple(
+        locations.working_lists_root(home, directory).resolve(strict=False) for directory in locations.PLAN_DIRECTORIES
+    )
+    if plan_path.parent.resolve(strict=False) not in roots:
         return []
     try:
         locations.validate_working_plan_relative_path(plan_path.name)
     except ValueError as error:
-        return [f"`~/.claude/plans`直下の計画ファイル名が保存工程の受理条件を満たさない: {plan_path.name}: {error}"]
+        return [f"計画ファイル名が保存工程の受理条件を満たさない: {plan_path.name}: {error}"]
     return []

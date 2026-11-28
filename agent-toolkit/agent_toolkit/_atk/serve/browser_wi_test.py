@@ -165,7 +165,7 @@ async def test_answer_change_terminal_edit_and_identifier_surfaces(browser_harne
 
     await page.locator("#state-filter").select_option("all")
     await page.locator('.entry-select[data-key="adopted.md"]').click()
-    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("採用")
+    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("adopted")
     await playwright.async_api.expect(detail.locator("#readonly-notice")).to_be_hidden()
     await detail.locator("#edit-button").click()
     editor = detail.locator("#edit-content")
@@ -174,7 +174,7 @@ async def test_answer_change_terminal_edit_and_identifier_surfaces(browser_harne
     await detail.locator("#save-entry-button").click()
     await playwright.async_api.expect(detail).to_be_hidden()
     await page.locator('.entry-select[data-key="adopted.md"]').click()
-    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("採用")
+    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("adopted")
     assert "終了後の追記" in _entry_path(harness.root, "adopted.md").read_text(encoding="utf-8")
     await playwright.async_api.expect(detail.locator("#answer-panel")).to_be_hidden()
     await playwright.async_api.expect(detail.locator("#delete-button")).to_be_visible()
@@ -451,12 +451,12 @@ async def test_work_item_url_and_selection_survive_state_change(
     assert response.ok
     assert wi_entries.entry_state_of(_entry_path(harness.root, "awi.md")) == "hold"
     harness.current_state.publish()
-    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("保留")
+    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("hold")
     assert page.url == stable_url
     await playwright.async_api.expect(row).to_have_attribute("aria-current", "true")
     await page.reload()
     await playwright.async_api.expect(detail.locator("#detail-filename")).to_have_text("awi.md")
-    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("保留")
+    await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("hold")
     assert page.url == stable_url
 
 

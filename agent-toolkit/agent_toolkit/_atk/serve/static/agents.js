@@ -62,8 +62,8 @@ function issueCounts(roots) {
 function renderOverview() {
   if (!overview || !attention) return;
   const issues = hostStates.filter(host => host.failed || host.issues?.length);
-  const message = issues.length ? `${issues.length}ホストで確認が必要です。` :
-    hostStates.some(host => host.loading) ? "" : "表示中の一覧に、確認が必要な状態はありません。";
+  const message = issues.length ? `${issues.length}件` : "";
+  overview.closest("section").hidden = !message;
   if (overview.textContent !== message) overview.textContent = message;
   for (const host of hostStates) {
     const description = [host.failed ? "一覧を取得できません" : "", ...(host.issues ?? [])].filter(Boolean).join(" · ");
@@ -84,14 +84,11 @@ function agentRow(agent, depth) {
   identity.className = "agent-identity";
   const target = agent.record ? document.createElement("a") : document.createElement("span");
   if (agent.record) target.href = BASE_PATH + "/sessions?" + new URLSearchParams(agent.record);
-  target.textContent = agent.id;
-  const name = agent.name || agent.engine;
-  const caption = agentText("agent-caption text-clip", "");
-  caption.title = [agent.id, name].filter(Boolean).join(" · ");
-  target.classList.add("agent-name");
-  if (name) caption.append(agentText("agent-display-name", name), " ");
+  target.className = "agent-name";
+  target.textContent = agent.name || agent.engine || "エージェント";
+  const caption = document.createElement("div");
+  caption.className = "agent-caption";
   caption.append(target);
-  decorateWiReferences(caption);
   const action = agent.action?.startsWith("commandExecution:")
     ? agent.action.match(/(?:^|\s)command=([\s\S]*)$/)?.[1] || "コマンドを実行中"
     : agent.action;
@@ -101,7 +98,10 @@ function agentRow(agent, depth) {
     const details = document.createElement("details");
     details.className = "agent-action-detail";
     const summary = document.createElement("summary");
-    summary.append(agentText("agent-action secondary-text text-clip", subline));
+    summary.append(
+      agentText("agent-action secondary-text text-clip", subline),
+      agentText("agent-action-collapse secondary-text", "詳細を閉じる"),
+    );
     const fullText = document.createElement("p");
     fullText.textContent = subline;
     decorateWiReferences(fullText);
@@ -115,7 +115,7 @@ function agentRow(agent, depth) {
   const statusDetail = issues.filter(issue => issue !== "状態不明" && issue !== statusLabels[state]);
   for (const [field, label, value] of [
     ["status", "状態", statusLabels[state]],
-    ["elapsed", "経過時間", agent.elapsed], ["usage", "文脈使用量", agent.usage],
+    ["elapsed", "経過時間", agent.elapsed], ["usage", "コンテキスト", agent.usage],
   ]) {
     const cell = document.createElement("span");
     cell.className = `agent-${field} text-clip`;
@@ -123,7 +123,7 @@ function agentRow(agent, depth) {
       cell.title = value;
       const valueNode = agentText(field === "status" ? "agent-value status-chip" : "agent-value", value);
       if (field === "status") valueNode.dataset.state = state === "completed" ? "terminated" : state;
-      cell.append(agentText("agent-field-label secondary-text", `${label}: `), valueNode);
+      cell.append(agentText("visually-hidden", `${label}: `), valueNode);
     }
     if (field === "status" && statusDetail.length) {
       cell.append(agentText("agent-status-detail", statusDetail.join(" · ")));

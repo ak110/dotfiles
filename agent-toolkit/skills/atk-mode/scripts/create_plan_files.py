@@ -93,11 +93,11 @@ def named_plan_name(plan_name: str, *, now: datetime.datetime | None = None) -> 
     return f"{current.astimezone(datetime.UTC):%d-%H%M}_{name}"
 
 
-def _resolved_plans_root(home: pathlib.Path | str | None) -> pathlib.Path:
+def _resolved_plans_root(home: pathlib.Path | str | None, directory: _plan_file.PlanDirectory) -> pathlib.Path:
     """`~/.claude/plans`を解決し、`~/.claude`外へのsymlinkを拒否する。"""
     home_path = pathlib.Path(home).expanduser() if home is not None else None
     claude_root = _host_homes.claude_config_dir(home=home_path).resolve(strict=False)
-    plans_root = _plan_file.working_plans_root(home_path).resolve(strict=False)
+    plans_root = _plan_file.working_lists_root(home_path, directory).resolve(strict=False)
     if not plans_root.is_relative_to(claude_root):
         raise PlanCreationError("`~/.claude/plans`が~/.claudeの外を指しています", next_action=_ROOT_NEXT_ACTION)
     return plans_root
@@ -323,6 +323,7 @@ def create_plan_files(
     private_notes: pathlib.Path | str | None = None,
     home: pathlib.Path | str | None = None,
     work_dir: pathlib.Path | str | None = None,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
     max_attempts: int = _DEFAULT_MAX_ATTEMPTS,
     creation_date: datetime.date | None = None,
 ) -> tuple[pathlib.Path, ...]:
@@ -340,7 +341,7 @@ def create_plan_files(
     if metadata_errors:
         raise PlanCreationError("計画メタ情報を解析できません: " + " / ".join(metadata_errors), next_action=_SOURCE_NEXT_ACTION)
 
-    plans_root = _resolved_plans_root(home)
+    plans_root = _resolved_plans_root(home, directory)
     plans_root.mkdir(parents=True, exist_ok=True)
     _require_plans_root_path(plans_root, plans_root)
     checked_work_dir = pathlib.Path(work_dir or pathlib.Path.cwd()).expanduser().resolve()
@@ -417,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
         "--home",
         type=pathlib.Path,
         metavar="DIR",
-        help="`.claude/plans`を置くホームディレクトリのパス（省略すると実行ユーザーのホームを使う）",
+        help="`wi-processing-lists`を置くClaude設定の基点となるホームディレクトリ（省略時は実行ユーザーのホーム）",
     )
     parser.add_argument(
         "--work-dir",
@@ -441,6 +442,7 @@ def main(argv: list[str] | None = None) -> int:
             private_notes=args.private_notes,
             home=args.home,
             work_dir=args.work_dir,
+            directory=_plan_file.WI_PROCESSING_LISTS_DIRECTORY,
             creation_date=creation_date,
         )
     except _next_action.ActionableError as error:

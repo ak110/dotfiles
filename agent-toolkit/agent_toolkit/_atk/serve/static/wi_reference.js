@@ -21,6 +21,9 @@ export function configureWiReferences(render, open, read) {
 }
 
 export function decorateWiReferences(container, {beforeLink, filename} = {}) {
+  for (const reference of container.querySelectorAll("[data-wi-reference]")) {
+    if (reference.dataset.wiReference !== filename) reference.replaceWith(wiLink(reference.dataset.wiReference));
+  }
   const text = container.textContent;
   if (!text.includes(".md")) return;
   const prepare = beforeLink && (() => {

@@ -328,7 +328,10 @@ export function renderEntries(warnings = [], announce = false) {
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
     withNextAction(`一覧から除外したファイル: ${item.reason}`, item.next_action)
   )));
+  const emptyClear = byId('empty-clear-button');
+  const emptyClearWasFocused = document.activeElement === emptyClear;
   renderEmptyState();
+  if (emptyClearWasFocused && emptyClear.hidden) byId('search-input').focus();
   if (announce) {
     byId('result-status').textContent = wiState.entries.length ? `${wiState.entries.length}件を表示` : '一致する項目はありません';
   }
@@ -361,10 +364,44 @@ export function buildQuery(page = wiState.currentPage) {
   return parameters;
 }
 
+let copyAllScope;
+let copyAllGeneration = 0;
+let copyAllSuccessTimer;
+let lastCopyAllAnnouncement = '';
+
+function clearCopyAllSuccess() {
+  clearTimeout(copyAllSuccessTimer);
+  byId('copy-all-button').querySelector('use').setAttribute('href', '#icon-copy');
+  byId('copy-all-announcement').textContent = '';
+}
+
+export function updateCopyAllScope(query = buildQuery()) {
+  const scope = new URLSearchParams(query);
+  scope.delete('page');
+  const key = scope.toString();
+  if (key !== copyAllScope) {
+    copyAllScope = key;
+    copyAllGeneration += 1;
+    clearCopyAllSuccess();
+  }
+  return copyAllGeneration;
+}
+
+function showCopyAllSuccess(count) {
+  byId('copy-all-button').querySelector('use').setAttribute('href', '#icon-check');
+  const message = `${count}件をコピーしました。`;
+  // 同じ件数を続けてコピーしても読み上げに変化を通知する。
+  lastCopyAllAnnouncement = message === lastCopyAllAnnouncement ? `${message}\u00a0` : message;
+  byId('copy-all-announcement').textContent = lastCopyAllAnnouncement;
+  copyAllSuccessTimer = setTimeout(clearCopyAllSuccess, COPIED_LABEL_MS);
+}
+
 export async function copyAllEntries() {
   if (wiState.pendingOperations.has('copy-all')) return;
   const query = buildQuery();
   query.delete('page');
+  const generation = updateCopyAllScope(query);
+  clearCopyAllSuccess();
   setTextMessage('copy-all-status', '');
   try {
     await runPending('copy-all', {
@@ -373,14 +410,15 @@ export async function copyAllEntries() {
       const payload = await api(`/api/entries?${query.toString()}`);
       const selected = payload.entries;
       if (!selected.length) {
-        setTextMessage('copy-all-status', '現在のフィルターに一致する項目は0件です。条件を変更してください。');
+        if (generation === updateCopyAllScope()) {
+          setTextMessage('copy-all-status', '現在のフィルターに一致する項目は0件です。条件を変更してください。');
+        }
         return;
       }
       await navigator.clipboard.writeText(selected.map(entry => `${entry.filename} ${entry.summary || ''}`).join('\n'));
-      setTextMessage('copy-all-status', `${selected.length}件をコピーしました。`);
+      if (generation === updateCopyAllScope()) showCopyAllSuccess(selected.length);
     });
   } catch (error) {
-    setTextMessage('copy-all-status', '全てコピーに失敗しました。');
     setGlobalError(`全てコピーに失敗しました。 ${error.message} ブラウザーのクリップボード権限と接続を確認し、再度実行してください。`);
   }
 }
@@ -406,10 +444,14 @@ function renderEffectiveConditions() {
 }
 
 export function setDisplayMode(mode) {
+  if (mode === 'normal' && wiState.displayMode !== mode) {
+    document.querySelector('#screen-wi .filters details').open = false;
+  }
   wiState.displayMode = mode;
   byId('wi-mode-normal').checked = mode === 'normal';
   byId('wi-mode-search').checked = mode === 'search';
   byId('wi-mode-waiting').checked = mode === 'waiting';
   byId('waiting-filters').hidden = mode !== 'waiting';
+  updateCopyAllScope();
   renderEffectiveConditions();
 }

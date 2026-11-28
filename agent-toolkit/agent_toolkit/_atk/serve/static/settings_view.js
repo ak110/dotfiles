@@ -90,13 +90,16 @@ export function createSettingsView({
 
   function section(parent, title, url) {
     const target = element("section");
-    const heading = element("h3", title, "page-heading");
-    target.append(heading);
+    const header = element("header", "", "settings-section-heading");
+    header.append(element("h3", title, "page-heading"));
     if (url) {
-      const link = element("a", "ガイドを読む", "settings-guide");
+      const link = element("a", "?", "settings-guide");
       link.href = guide + url;
-      target.append(link);
+      link.setAttribute("aria-label", `${title}のガイド`);
+      link.title = `${title}のガイド`;
+      header.append(link);
     }
+    target.append(header);
     parent.append(target);
     return target;
   }
@@ -230,12 +233,10 @@ export function createSettingsView({
     summary.append(overview);
     block.append(summary);
     const description = element("div", "", "settings-setting-info");
-    const details = element("details", "", "settings-setting-details secondary-text");
-    details.append(element("summary", "形式・出所"));
+    const details = element("div", "", "settings-setting-details secondary-text");
     if (title !== key) details.append(element("code", key, "setting-key"));
-    if (item.description) details.append(element("p", item.description, "setting-description"));
-    if (item.source) details.append(element("p", `出所: ${item.source}`));
-    if (running) details.append(element("p", `実行中の待受: ${running[0]}（${running[1]}）`));
+    if (item.source) details.append(element("p", `設定値のソース: ${item.source}`));
+    if (running) details.append(element("p", `実行中の値のソース: ${running[1]}`));
     if (item.format) details.append(element("p", `形式: ${item.format}`));
     if (item.default !== undefined) details.append(element("p", `初期値: ${item.default || "未指定"}`));
     if (item.shared) details.append(element("p", sharedScope(item.shared_sync)));
@@ -751,7 +752,7 @@ export function createSettingsView({
       target.hidden = searching ? !target.querySelector("[data-setting]:not([hidden])") : target.children.length === 1;
     }
     const available = groups.map(group => [...group.children].some(child =>
-      !child.hidden && !child.matches(".page-heading, .settings-guide")));
+      !child.hidden && !child.matches(".page-heading, .settings-section-heading")));
     const active = controls.some((control, index) => available[index] && control.dataset.group === state.activeGroup) ?
       state.activeGroup : controls[available.indexOf(true)]?.dataset.group;
     for (const [index, control] of controls.entries()) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 
 import pytest
@@ -187,3 +188,59 @@ def test_commit_ci_review_accepts_checked_out_saved_forty_character_name(tmp_pat
     assert saved.read_bytes() != b""
     assert not working.exists()
     assert _atk_plans._read_checkout_record(pathlib.Path(name)) is None  # pylint: disable=protected-access
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_ci_review_edit_returns_to_explicit_new_root(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "notes"
+    home = tmp_path / "home"
+    _init_local_notes(notes)
+    relative = pathlib.Path("ci/ci-0123456.exec-review.tsv")
+    old = notes / "plans" / relative
+    saved = notes / "wi-processing-lists" / relative
+    for path in (old, saved):
+        path.parent.mkdir(parents=True)
+        _review_table.init(path)
+    before = old.read_bytes()
+    with pytest.raises(_wi_web_input.WebInputError, match="同名の保存済み"):
+        _atk_plans.checkout_plan(notes, relative.as_posix(), home=home)
+
+    (working,) = _atk_plans.checkout_plan(notes, str(saved), home=home)
+    assert working == _plan_file.working_plans_root(home).with_name("wi-processing-lists") / saved.name
+    _review_table.add(working, "1", "exec-review", "sample.py:1", "指摘", "仕様")
+    expected = working.read_bytes()
+    saved.write_bytes(before + b"concurrent")
+    with pytest.raises(_wi_web_input.WebInputError, match="取得後に保存元") as conflict:
+        _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+    assert str(working) in conflict.value.next_action
+    assert str(_plan_file.working_plans_root(home) / working.name) not in conflict.value.next_action
+    assert old.read_bytes() == before
+    assert working.read_bytes() == expected
+    saved.write_bytes(before)
+    result = _atk_plans.commit_plan(notes, working.name, home=home, skip_push=True)
+
+    assert result["kind"] == "ci-review"
+    assert result["paths"] == (f"wi-processing-lists/{relative.as_posix()}",)
+    assert saved.read_bytes() == expected
+    assert old.read_bytes() == before
+    assert not working.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsでのシンボリックリンク作成には追加権限が要る")
+def test_ci_checkout_does_not_remove_dangling_working_link(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "notes"
+    home = tmp_path / "home"
+    _init_local_notes(notes)
+    saved = notes / "wi-processing-lists/ci/ci-0123456.exec-review.tsv"
+    saved.parent.mkdir(parents=True)
+    _review_table.init(saved)
+    working = _plan_file.working_plans_root(home).with_name("wi-processing-lists") / saved.name
+    working.parent.mkdir(parents=True)
+    target = working.with_name("missing")
+    working.symlink_to(target)
+
+    with pytest.raises(_wi_web_input.WebInputError, match="同名ファイル"):
+        _atk_plans.checkout_plan(notes, str(saved), home=home)
+
+    assert working.readlink() == target
+    assert saved.is_file()

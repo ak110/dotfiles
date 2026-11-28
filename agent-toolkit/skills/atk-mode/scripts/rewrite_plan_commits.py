@@ -28,7 +28,7 @@ import subprocess
 import tempfile
 
 import append_progress_log
-from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk import managed_temp, plans_checkout
 from agent_toolkit._atk.wi.mutations import result_commits
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes
@@ -67,11 +67,21 @@ class _Record:
 
 
 def _missing_records(worktree: pathlib.Path, records: list[_Record], operation: commit_mapping.RewriteOperation) -> list[str]:
-    working = locations.working_plans_root()
-    saved = locations.new_plans_root()
-    roots = [working, saved, *managed_temp.list_managed_temp()]
+    notes = locations.private_notes_root()
+    working = {locations.working_lists_root(None, directory): directory for directory in locations.PLAN_DIRECTORIES}
+    saved = {locations.saved_plans_root(notes, directory).resolve() for directory in locations.PLAN_DIRECTORIES}
+    plan_roots = {root.resolve() for root in working} | saved
+    roots = [*sorted(plan_roots), *managed_temp.list_managed_temp()]
     provided = {record.path.resolve() for record in records}
-    provided_stems = {record.path.stem for record in records if not record.handoff}
+    for record in records:
+        if record.handoff:
+            continue
+        directory = working.get(record.path.parent)
+        if directory is None:
+            continue
+        checkout = plans_checkout.read_checkout_record(pathlib.Path(record.path.name), directory=directory)
+        if checkout is not None:
+            provided.add(locations.saved_plan_path(notes, directory, checkout[0]).resolve())
     problems = []
     seen: set[pathlib.Path] = set()
     for root in roots:
@@ -79,15 +89,13 @@ def _missing_records(worktree: pathlib.Path, records: list[_Record], operation: 
             continue
 
         patterns = ("*.wi-commits.jsonl",)
-        if root in (working, saved):
+        if root in plan_roots:
             patterns += ("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.wi-commits.jsonl",)
         for path in sorted(path for pattern in patterns for path in root.glob(pattern)):
             record = path.with_name(path.name.removesuffix(".wi-commits.jsonl") + ".md")
             if record.resolve() in seen or record.resolve() in provided:
                 continue
             seen.add(record.resolve())
-            if root in (working, saved) and record.stem in provided_stems:
-                continue
             try:
                 affected = _candidate_affected(worktree, path, record, operation)
             except OSError, ValueError:
@@ -96,7 +104,7 @@ def _missing_records(worktree: pathlib.Path, records: list[_Record], operation: 
                 # `_plan_events`が厳密に検証する。ValueErrorは`CommitMappingError`・`UnicodeDecodeError`を含む。
                 continue
             if affected:
-                guidance = "atk plans checkoutで取得して--planへ加える" if root == saved else "--planまたは--handoffへ加える"
+                guidance = "atk plans checkoutで取得して--planへ加える" if root in saved else "--planまたは--handoffへ加える"
                 problems.append(
                     f"入力に未指定の記録: {record}: commit={', '.join(affected)}。{guidance}。どの記録も変更していない"
                 )

@@ -158,6 +158,12 @@ async def test_plan_link_resolves_source_before_selecting_file(
     }
     items = page.locator("#files .file")
     selected = page.locator('#files .file[aria-current="true"]')
+    if path == "same.md" and not source:
+        await playwright.async_api.expect(page.locator("#preview")).to_contain_text("一覧から保存元を選んでください")
+        await playwright.async_api.expect(selected).to_have_count(0)
+        await playwright.async_api.expect(items.filter(has_text="旧保存先")).to_have_count(1)
+        await playwright.async_api.expect(items.filter(has_text="旧作業先")).to_have_count(1)
+        return
     await playwright.async_api.expect(selected).to_have_count(1)
     await playwright.async_api.expect(page.locator("#preview h1")).to_be_visible()
     selected_source = urllib.parse.parse_qs(urllib.parse.urlsplit(page.url).query)["source"][0]
@@ -277,7 +283,7 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
     await harness.page.evaluate(
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
-    await harness.page.wait_for_function("document.title === '計画ファイル - atk serve'")
+    await harness.page.wait_for_function("document.title === '処理対象WI一覧 - atk serve'")
 
     assert await harness.page.get_by_role("heading", name="後の選択").is_visible()
     assert not await harness.page.get_by_role("heading", name="先の選択").is_visible()
@@ -337,7 +343,7 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
 
-    assert await harness.page.title() == "計画ファイル - atk serve"
+    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
     assert not await harness.page.locator("#copy-btn").is_disabled()
     assert not await harness.page.locator("#copy-path-btn").is_disabled()
     assert await harness.page.locator("#plan-title").text_content() == "second.md"

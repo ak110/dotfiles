@@ -47,10 +47,10 @@ process.stdout.write(JSON.stringify({
         "count": "表示中: 3件（未回答の質問 1件）",
         "warning": "［WI / node-test / /notes / inbox/bad.md］一覧から除外したファイル: UTF-8として読み取れません",
         "announced": "3件を表示",
-        "kindState": ["作業", "受信", "計画あり"],
+        "kindState": ["AWI", "inbox", "計画あり"],
         "targetLabel": "example/a-very-long-repository-name",
         "targetAria": "対象リポジトリ: github.com/example/a-very-long-repository-name",
-        "rowAria": "f.md、github.com/example/a-very-long-repository-name、作業、受信、計画あり、本文",
+        "rowAria": "f.md、github.com/example/a-very-long-repository-name、AWI、inbox、計画あり、本文",
         "summary": "本文",
         "sseStatus": "変更しない",
     }

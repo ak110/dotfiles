@@ -1,5 +1,5 @@
 import {readFailure} from "./common.js";
-// 計画ファイル画面。左ペインで計画ファイルを選び、右ペインへMarkdownを表示する。
+// 処理対象WI一覧画面。左ペインで処理対象WI一覧を選び、右ペインへMarkdownを表示する。
 import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, navigateRelative, renderList, renderWarnings,
   resyncWhenVisible, updateNavButtons, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
@@ -84,12 +84,12 @@ function fileQuery(host, path, source) {
 }
 
 function filePageUrl(host, path, source) {
-  return `${BASE_PATH}/plans?${fileQuery(host, path, source)}`;
+  return `${BASE_PATH}/wi-processing-lists?${fileQuery(host, path, source)}`;
 }
 
 function fileSelectionFromUrl() {
   const currentLocation = globalThis.location;
-  if (!currentLocation || currentLocation.pathname !== `${BASE_PATH}/plans`) return null;
+  if (!currentLocation || !["/wi-processing-lists", "/plans"].some(path => currentLocation.pathname === BASE_PATH + path)) return null;
   const query = new URLSearchParams(currentLocation.search);
   const host = query.get("host");
   const path = query.get("path");
@@ -154,7 +154,7 @@ function createFileItem(file) {
   return item;
 }
 
-function updateFileItem(item, file) {
+function updateFileItem(item, file, duplicate) {
   // 既存ノードのテキスト・クラス・バッジを最新値で上書きする。
   item.className = "file pane-item";
   if (isSelectedFile(file)) item.setAttribute("aria-current", "true");
@@ -166,13 +166,15 @@ function updateFileItem(item, file) {
   const suffixLength = 14;
   name.firstElementChild.textContent = letters.slice(0, -suffixLength).join("");
   name.lastElementChild.textContent = letters.slice(-suffixLength).join("");
-  item.setAttribute("aria-label", [filename, file.host, file.ctime].filter(Boolean).join("、"));
+  const sourceLabels = {
+    "private-notes-plans": "旧保存先", "claude-plans": "旧作業先",
+    "private-notes-wi-processing-lists": "保存先", "claude-wi-processing-lists": "作業先",
+  };
+  const origin = duplicate ? sourceLabels[fileSource(file)] || ROOT_DIRS[file.host]?.[fileSource(file)]?.portable_root : "";
+  const host = [file.host, origin].filter(Boolean).join(" · ");
+  item.setAttribute("aria-label", [filename, host, file.ctime].filter(Boolean).join("、"));
   item.title = file.path;
-  const hostSpan = item.querySelector(".host");
-  if (hostSpan) {
-    hostSpan.textContent = file.host;
-
-  }
+  item.querySelector(".host").textContent = host;
   const ctimeSpan = item.querySelector(".ctime");
   if (ctimeSpan) ctimeSpan.textContent = file.ctime;
 }
@@ -193,10 +195,18 @@ function renderFiles() {
     if (!haystack.includes(q) && !matchesText) continue;
     visibleFiles.push(file);
   }
+  const seen = new Set();
+  const duplicated = new Set();
+  const identity = file => JSON.stringify([file.host, file.path]);
+  for (const file of visibleFiles) {
+    const key = identity(file);
+    if (seen.has(key)) duplicated.add(key);
+    seen.add(key);
+  }
   const renderCount = Math.min(visibleLimit, visibleFiles.length);
   renderList(root, visibleFiles.slice(0, renderCount), fileKey, (file, existing) => {
     const item = existing || createFileItem(file);
-    updateFileItem(item, file);
+    updateFileItem(item, file, duplicated.has(identity(file)));
     return item;
   });
   // 番兵は未描画分が残る場合だけ表示する。`hidden`属性を付ければ`display: none`になり、
@@ -212,8 +222,8 @@ function renderFiles() {
   const empty = document.getElementById("plans-empty");
   empty.hidden = !listLoaded || visibleFiles.length > 0 || !searchComplete;
   empty.querySelector("p").textContent = files.length === 0
-    ? "計画ファイルはまだありません。"
-    : "一致する計画ファイルはありません。";
+    ? "処理対象WI一覧はまだありません。"
+    : "一致する処理対象WI一覧はありません。";
   empty.querySelector("button").hidden = !document.getElementById("plans-filter").value;
 }
 
@@ -271,6 +281,8 @@ function scheduleFullTextSearch() {
   setUpdateError("plans", "search");
   if (searchTimer !== null) clearTimeout(searchTimer);
   const status = document.getElementById("search-status");
+  const loading = document.getElementById("plans-search-loading");
+  loading.hidden = true;
   status.textContent = "";
   searchComplete = !query;
   serverSearchKeys = query ? (query === lastSearchQuery ? lastSearchKeys : new Set()) : null;
@@ -284,7 +296,7 @@ function scheduleFullTextSearch() {
   const problems = new Map();
   const matched = new Map(query === lastSearchQuery ? lastSearchEntries : undefined);
   const run = createReadRecovery(signal, async failures => {
-    if (!failures) status.textContent = "検索中";
+    loading.hidden = false;
     try {
       const params = new URLSearchParams({q: query});
       for (const host of targets) params.append("host", host);
@@ -332,6 +344,8 @@ function scheduleFullTextSearch() {
       setUpdateError("plans", "search", "計画を検索できません。", run);
       renderFiles();
       return true;
+    } finally {
+      if (!signal.aborted) loading.hidden = true;
     }
   });
   searchTimer = setTimeout(run, SEARCH_DEBOUNCE_MS);
@@ -461,8 +475,24 @@ async function forceResync() {
   await (resyncFromServer());
 }
 
+function bindSearchScopeTooltip(search) {
+  const field = search.closest(".plans-search-field");
+  const tooltip = field.querySelector('[role="tooltip"]');
+  const allowTooltip = () => field.removeAttribute("data-dismissed");
+  field.addEventListener("pointerenter", allowTooltip);
+  search.addEventListener("focus", allowTooltip);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !tooltip.getClientRects().length) return;
+    field.setAttribute("data-dismissed", "");
+    // ツールチップだけを閉じ、検索欄の入力値を維持する。
+    if (event.target === search) event.preventDefault();
+  });
+}
+
 function bindScreenEvents() {
-  document.getElementById("plans-filter").addEventListener("input", () => {
+  const search = document.getElementById("plans-filter");
+  bindSearchScopeTooltip(search);
+  search.addEventListener("input", () => {
     // フィルタ条件が変わったら表示上限を初期値へ戻し、先頭から100件のみ再描画する。
     // 段階展開で伸びた上限を保ったままにすると、フィルタ後の結果が少なくても無駄な走査が残るため。
     scheduleFullTextSearch();

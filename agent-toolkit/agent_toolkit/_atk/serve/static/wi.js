@@ -42,7 +42,7 @@ async function synchronizeAndLoad() {
   let syncFailed = false;
   try {
     await (runPending('sync', {
-      container: byId('wi-page-toolbar'), button: byId('refresh-button'), busyLabel: '同期中'
+      container: byId('wi-page-toolbar'), button: byId('refresh-button')
     }, async () => {
       let syncFailure = null;
       try {
@@ -164,6 +164,15 @@ function handleSearchInput(event) {
   }, 250);
 }
 
+function handleClearFilters(event) {
+  const button = event.currentTarget;
+  const wasFocused = button === document.activeElement;
+  void clearFilters();
+  if (wasFocused && button.getClientRects().length === 0) {
+    byId('search-input').focus();
+  }
+}
+
 function bindEvents() {
   document.addEventListener('focusin', handleFocusIn);
   globalThis.addEventListener?.('popstate', () => { void restoreEntryFromUrl(); });
@@ -176,7 +185,7 @@ function bindEvents() {
   byId('create-target').addEventListener('input', updateCreateBranchChoices);
   byId('create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
-  byId('clear-filters-button').addEventListener('click', () => clearFilters());
+  byId('clear-filters-button').addEventListener('click', handleClearFilters);
   byId('empty-clear-button').addEventListener('click', () => clearFilters());
   byId('wi-mode-normal').addEventListener('change', () => {
     void handleFilterChange({mode: 'normal'});

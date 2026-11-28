@@ -234,7 +234,9 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
         await playwright.async_api.expect(page.locator("#copy-all-status")).to_be_hidden()
     finally:
         release.set()
-    await playwright.async_api.expect(page.locator("#copy-all-status")).to_have_text("101件をコピーしました。")
+    await playwright.async_api.expect(page.locator("#copy-all-button use")).to_have_attribute("href", "#icon-check")
+    await playwright.async_api.expect(page.locator("#copy-all-announcement")).to_have_text("101件をコピーしました。")
+    await playwright.async_api.expect(page.locator("#copy-all-status")).to_be_hidden()
     copied = (await page.evaluate("navigator.clipboard.readText()")).splitlines()
     assert len(copied) == 101
     assert set(copied) == expected
@@ -263,5 +265,93 @@ async def test_copy_all_work_items_reports_empty_and_clipboard_failure(browser_h
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
     await page.get_by_role("button", name="絞り込み結果の全ページをコピー", exact=True).click()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("書込拒否")
+    await playwright.async_api.expect(page.locator("#copy-all-status")).to_be_empty()
     await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("再度実行してください")
     await playwright.async_api.expect(page.locator("#copy-all-button")).to_be_enabled()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [1366, 390])
+async def test_copy_all_feedback_follows_current_filters(browser_harness: _BrowserHarness, width: int) -> None:
+    """コピーした集合の成功表示を、対象件数が変わった画面に残さない。"""
+    harness = browser_harness
+    page = harness.page
+    for suffix, title in (("first", "コピー状態 一番"), ("second", "コピー状態 二番")):
+        path = _entry_path(harness.root, f"copy-feedback-{suffix}.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"---\ntype: awi\nstate: inbox\ntarget_repo: copy/repo\n---\n\n{title}\n", encoding="utf-8")
+    await harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=harness.base_url)
+    await page.set_viewport_size({"width": width, "height": 800})
+    await page.goto(harness.base_url + "/")
+    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _open_filters(page)
+    search = page.get_by_label("検索", exact=True)
+    await search.fill("コピー状態")
+    rows = page.locator("#entry-list .entry-select")
+    await playwright.async_api.expect(rows).to_have_count(2)
+    button = page.get_by_role("button", name="絞り込み結果の全ページをコピー", exact=True)
+    icon = button.locator("use")
+    status = page.locator("#copy-all-announcement")
+    await button.click()
+    await playwright.async_api.expect(icon).to_have_attribute("href", "#icon-check")
+    await playwright.async_api.expect(status).to_have_text("2件をコピーしました。")
+    await playwright.async_api.expect(page.locator("#copy-all-status")).to_be_hidden()
+    assert set((await page.evaluate("navigator.clipboard.readText()")).splitlines()) == {
+        "copy-feedback-first.md コピー状態 一番",
+        "copy-feedback-second.md コピー状態 二番",
+    }
+
+    await search.fill("コピー状態 一番")
+    await playwright.async_api.expect(icon).to_have_attribute("href", "#icon-copy")
+    await playwright.async_api.expect(status).to_be_empty()
+    await playwright.async_api.expect(rows).to_have_count(1)
+    await button.click()
+    await playwright.async_api.expect(icon).to_have_attribute("href", "#icon-check")
+    await playwright.async_api.expect(status).to_have_text("1件をコピーしました。")
+    await playwright.async_api.expect(page.locator("#copy-all-status")).to_be_hidden()
+    assert await page.evaluate("navigator.clipboard.readText()") == "copy-feedback-first.md コピー状態 一番"
+    await playwright.async_api.expect(icon).to_have_attribute("href", "#icon-copy")
+    await playwright.async_api.expect(status).to_be_empty()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_copy_all_delayed_feedback_does_not_return_to_old_filter(browser_harness: _BrowserHarness) -> None:
+    """選択をA→B→Aと戻しても、最初のAの古い成功は再表示しない。"""
+    harness = browser_harness
+    page = harness.page
+    path = _entry_path(harness.root, "copy-delayed.md")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("---\ntype: awi\nstate: inbox\ntarget_repo: copy/repo\n---\n\nコピー遅延の対象\n", encoding="utf-8")
+    await harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=harness.base_url)
+    await page.goto(harness.base_url + "/")
+    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await _open_filters(page)
+    search = page.get_by_label("検索", exact=True)
+    await search.fill("コピー遅延の対象")
+    rows = page.locator("#entry-list .entry-select")
+    await playwright.async_api.expect(rows).to_have_count(1)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def delay_copy(route: playwright.async_api.Route) -> None:
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query)
+        if "page" not in query:
+            started.set()
+            await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/entries?*", delay_copy)
+    button = page.locator("#copy-all-button")
+    try:
+        await button.click()
+        await asyncio.wait_for(started.wait(), timeout=5)
+        await search.fill("一致しない検索")
+        await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
+        await search.fill("コピー遅延の対象")
+        await playwright.async_api.expect(rows).to_have_count(1)
+    finally:
+        release.set()
+    await playwright.async_api.expect(button).to_be_enabled()
+    await playwright.async_api.expect(button.locator("use")).to_have_attribute("href", "#icon-copy")
+    await playwright.async_api.expect(page.locator("#copy-all-announcement")).to_be_empty()
+    assert await page.evaluate("navigator.clipboard.readText()") == "copy-delayed.md コピー遅延の対象"
+    await page.unroute("**/api/entries?*", delay_copy)

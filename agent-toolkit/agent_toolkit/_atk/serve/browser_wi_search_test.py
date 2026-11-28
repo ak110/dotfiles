@@ -2,6 +2,7 @@ import asyncio
 import datetime
 import re
 from typing import Literal
+from urllib.parse import parse_qs, urlsplit
 
 import playwright.async_api
 import pytest
@@ -47,9 +48,9 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     assert await page.locator('#entry-list .entry-select[data-kind="unknown"]').count() == 1
 
     awi_row = page.locator('#entry-list .entry-select[data-kind="awi"]').filter(has_text="awi.md")
-    assert await awi_row.locator(".entry-kind").text_content() == "作業"
+    assert await awi_row.locator(".entry-kind").text_content() == "AWI"
     assert await awi_row.locator(".plan-badge").text_content() == "計画あり"
-    assert await awi_row.locator(".state-badge").text_content() == "受信"
+    assert await awi_row.locator(".state-badge").text_content() == "inbox"
     assert await awi_row.locator(".filename-cell").text_content() == "awi.md"
     assert await awi_row.locator(".summary-cell").text_content() == "編集対象の本文"
 
@@ -116,6 +117,7 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
         await page.locator("#source-filter").select_option("unset")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(0)
     await page.locator("#clear-filters-button").click()
+    await _open_filters(page)
 
     await page.locator("#target-filter").select_option("example/repo")
     await page.locator("#state-filter").select_option("adopted")
@@ -158,6 +160,28 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await page.locator("#entry-list .entry-select").filter(has_text="sse.md").wait_for(state="visible")
     await playwright.async_api.expect(page.locator('#target-filter option[value="sse/repo"]')).to_have_count(1)
     await playwright.async_api.expect(page.locator("#result-status")).to_have_text("1件を表示")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_filter_control_keeps_position_and_closes_when_returning_to_normal(browser_harness: _BrowserHarness) -> None:
+    page = browser_harness.page
+    await page.goto(browser_harness.base_url + "/")
+    summary = page.locator(".wi-filter-actions summary")
+    details = page.locator(".wi-filter-actions details")
+    expect = playwright.async_api.expect
+    for width in (1366, 390, 320):
+        await page.set_viewport_size({"width": width, "height": 700})
+        before = await summary.bounding_box()
+        assert before is not None
+        await summary.press("Enter")
+        await expect(details).to_have_attribute("open", "")
+        after = await summary.bounding_box()
+        assert after is not None
+        assert (after["x"], after["y"]) == pytest.approx((before["x"], before["y"]))
+        await page.get_by_label("条件検索", exact=True).check()
+        await page.get_by_label("通常表示", exact=True).check()
+        await expect(details).not_to_have_attribute("open", "")
+        await expect(page.get_by_label("通常表示", exact=True)).to_be_focused()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -210,6 +234,131 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
         await playwright.async_api.expect(page.locator(f"#{field}-filter")).to_have_value("")
     await playwright.async_api.expect(page.get_by_label("検索", exact=True)).to_have_value("")
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+@pytest.mark.parametrize(("width", "height"), [(1366, 900), (390, 844), (320, 450)])
+@pytest.mark.parametrize("source", ["toolbar-closed", "toolbar-open", "empty"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_clear_search_preserves_keyboard_position(
+    browser_harness: _BrowserHarness, width: int, height: int, source: str
+) -> None:
+    page = browser_harness.page
+    await page.set_viewport_size({"width": width, "height": height})
+    await page.goto(browser_harness.base_url + "/")
+    rows = page.locator("#entry-list .entry-select")
+    await playwright.async_api.expect(rows).to_have_count(4)
+    search = page.get_by_role("searchbox", name="検索", exact=True)
+    await search.fill("検索結果にない語" if source == "empty" else "編集対象")
+    await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
+    if source == "toolbar-open":
+        await _open_filters(page)
+    button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
+    await button.focus()
+    await playwright.async_api.expect(button).to_be_focused()
+    await page.keyboard.press("Enter")
+    await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
+    await playwright.async_api.expect(rows).to_have_count(4)
+    await playwright.async_api.expect(search).to_have_value("")
+    if source == "toolbar-open":
+        await playwright.async_api.expect(button).to_be_focused()
+    else:
+        await playwright.async_api.expect(button).to_be_hidden()
+        await playwright.async_api.expect(search).to_be_focused()
+        await page.keyboard.press("Tab")
+        await playwright.async_api.expect(page.locator(".filters summary")).to_be_focused()
+
+
+@pytest.mark.parametrize(("width", "height", "filters_open"), [(1366, 900, False), (390, 844, True), (320, 450, False)])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
+    browser_harness: _BrowserHarness, width: int, height: int, filters_open: bool
+) -> None:
+    page = browser_harness.page
+    await page.set_viewport_size({"width": width, "height": height})
+    await page.goto(browser_harness.base_url + "/")
+    rows = page.locator("#entry-list .entry-select")
+    await playwright.async_api.expect(rows).to_have_count(4)
+    search = page.get_by_role("searchbox", name="検索", exact=True)
+    await search.fill("検索結果にない語")
+    button = page.locator("#empty-clear-button")
+    await playwright.async_api.expect(button).to_be_visible()
+
+    async def fail_normal_list(route: playwright.async_api.Route) -> None:
+        query = parse_qs(urlsplit(route.request.url).query)
+        if "q" not in query and query.get("status") == ["active"] and query.get("period") == ["2w"]:
+            await route.fulfill(status=503, json={"message": "一覧を一時取得できません"})
+        else:
+            await route.continue_()
+
+    if filters_open:
+        await _open_filters(page)
+    await search.focus()
+    for _ in range(28):
+        if await button.evaluate("element => element === document.activeElement"):
+            break
+        await page.keyboard.press("Tab")
+    await playwright.async_api.expect(button).to_be_focused()
+    await playwright.async_api.expect(button).to_be_in_viewport(ratio=1)
+
+    pattern = "**/api/entries?*"
+    await page.route(pattern, fail_normal_list)
+    await page.keyboard.press("Enter")
+    error = page.get_by_text("WI一覧を取得できません。", exact=True)
+    await playwright.async_api.expect(error).to_be_visible()
+    await playwright.async_api.expect(rows).to_have_count(0)
+    await playwright.async_api.expect(button).to_be_in_viewport(ratio=1)
+    await playwright.async_api.expect(button).to_be_focused()
+    await page.unroute(pattern, fail_normal_list)
+    await page.keyboard.press("Enter")
+    await playwright.async_api.expect(rows).to_have_count(4)
+    await playwright.async_api.expect(error).to_be_hidden()
+    await playwright.async_api.expect(button).to_be_hidden()
+    await playwright.async_api.expect(search).to_be_focused()
+    await page.keyboard.press("Tab")
+    await playwright.async_api.expect(page.locator(".filters summary")).to_be_focused()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
+    browser_harness: _BrowserHarness, fail: bool
+) -> None:
+    page = browser_harness.page
+    await page.set_viewport_size({"width": 320, "height": 450})
+    await page.goto(browser_harness.base_url + "/")
+    rows = page.locator("#entry-list .entry-select")
+    await playwright.async_api.expect(rows).to_have_count(4)
+    await page.get_by_role("searchbox", name="検索", exact=True).fill("検索結果にない語")
+    button = page.locator("#empty-clear-button")
+    await playwright.async_api.expect(button).to_be_visible()
+    requested = asyncio.Event()
+    release = asyncio.Event()
+
+    async def pause_list(route: playwright.async_api.Route) -> None:
+        requested.set()
+        await release.wait()
+        if fail:
+            await route.fulfill(status=503, json={"message": "一覧を一時取得できません"})
+        else:
+            await route.continue_()
+
+    await page.route("**/api/entries?*", pause_list)
+    await button.focus()
+    await page.keyboard.press("Enter")
+    next_focus = page.locator(".filters summary")
+    try:
+        await asyncio.wait_for(requested.wait(), timeout=5)
+        await playwright.async_api.expect(button).to_be_focused()
+        await next_focus.focus()
+    finally:
+        release.set()
+    if fail:
+        await playwright.async_api.expect(page.get_by_text("WI一覧を取得できません。", exact=True)).to_be_visible()
+        await playwright.async_api.expect(button).to_be_visible()
+    else:
+        await playwright.async_api.expect(rows).to_have_count(4)
+        await playwright.async_api.expect(button).to_be_hidden()
+    await playwright.async_api.expect(next_focus).to_be_focused()
 
 
 @pytest.mark.asyncio(loop_scope="session")

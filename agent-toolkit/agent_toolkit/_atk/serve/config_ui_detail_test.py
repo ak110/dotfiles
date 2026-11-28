@@ -291,23 +291,24 @@ def test_pending_helper_locks_inputs_rejects_reentry_and_keeps_close_enabled() -
 let release;
 let calls = 0;
 const waiting = new Promise(resolve => { release = resolve; });
+const saveButton = elements['save-entry-button'];
+saveButton.textContent = '保存';
 const first = runPending('save', {
   container: elements['detail-shell'],
-  button: elements['save-entry-button'],
-  busyLabel: '保存中'
+  button: saveButton
 }, async () => { calls += 1; return waiting; });
 await Promise.resolve();
 const during = {
   inputDisabled: elements['edit-content'].disabled,
   submitDisabled: elements['save-entry-button'].disabled,
   closeDisabled: elements['detail-close-button'].disabled,
-  label: elements['save-entry-button'].textContent,
+  label: saveButton.textContent,
+  spinner: saveButton.classList.contains('is-pending'),
   busy: elements['detail-shell'].attributes['aria-busy']
 };
 const second = await runPending('save', {
   container: elements['detail-shell'],
-  button: elements['save-entry-button'],
-  busyLabel: '保存中'
+  button: saveButton
 }, async () => { calls += 1; });
 release('done');
 await first;
@@ -315,8 +316,7 @@ let failureCaught = false;
 try {
   await runPending('create', {
     container: elements['create-form'],
-    button: elements['create-submit-button'],
-    busyLabel: '追加中'
+    button: elements['create-submit-button']
   }, async () => { throw new Error('失敗'); });
 } catch (error) {
   failureCaught = error.message === '失敗';
@@ -331,7 +331,8 @@ process.stdout.write(JSON.stringify({
   after: {
     inputDisabled: elements['edit-content'].disabled,
     submitDisabled: elements['save-entry-button'].disabled,
-    label: elements['save-entry-button'].textContent,
+    label: saveButton.textContent,
+    spinner: saveButton.classList.contains('is-pending'),
     busy: elements['detail-shell'].attributes['aria-busy']
   }
 }));
@@ -342,7 +343,8 @@ process.stdout.write(JSON.stringify({
             "inputDisabled": True,
             "submitDisabled": True,
             "closeDisabled": False,
-            "label": "保存中",
+            "label": "保存",
+            "spinner": True,
             "busy": "true",
         },
         "secondIsUndefined": True,
@@ -352,7 +354,8 @@ process.stdout.write(JSON.stringify({
         "after": {
             "inputDisabled": False,
             "submitDisabled": False,
-            "label": "",
+            "label": "保存",
+            "spinner": False,
             "busy": "false",
         },
     }

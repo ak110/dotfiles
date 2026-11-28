@@ -567,6 +567,26 @@ async def test_plan_wi_links_open_here_and_support_middle_click(screen_harness: 
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_wi_list_plan_reads_related_body_only_after_opening_link(screen_harness: _ScreenHarness) -> None:
+    notes = screen_harness.root.parent
+    filename = "20261011-203736-001.md"
+    heading = "関連WIを開いたときに読む本文"
+    _entry_path(notes, filename).write_text(f"---\ntype: awi\nstate: inbox\n---\n\n# {heading}\n", encoding="utf-8")
+    screen_harness.plan_path.write_text(plan_fixture.wi_list_plan(repo=notes, related_wi=((filename, ""),)), encoding="utf-8")
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/plans")
+    preview = page.locator("#preview")
+    link = preview.get_by_role("link", name=filename, exact=True)
+    expect = playwright.async_api.expect
+    await expect(link).to_have_count(1)
+    await expect(preview).not_to_contain_text(heading)
+    await link.click()
+    await expect(page.get_by_role("dialog").get_by_role("heading", name=heading)).to_be_visible()
+    await page.keyboard.press("Escape")
+    await expect(link).to_be_focused()
+
+
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(0.75, reason="計画とWI詳細の両画面で先頭・末尾へのスクロールを実ブラウザーで検証する。CI実測は0.673秒。")
 async def test_plan_and_wi_detail_share_scroll_edge_controls(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
