@@ -82,7 +82,8 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
 
 def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> dict[str, str]:
     directory = environment.get(HOOKS_ENV)
-    if directory and tuple(arguments[:2]) != ("run-script", "commit-with-timeout"):
+    retains_hooks = tuple(arguments[:2]) in {("run-script", "commit-with-timeout"), ("run-script", "verification")}
+    if directory and not retains_hooks:
         return original_environment(pathlib.Path(directory), environment)
     return environment
 

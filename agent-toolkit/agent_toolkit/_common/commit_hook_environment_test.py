@@ -44,3 +44,16 @@ def test_merge_codex_config_in_empty_home(tmp_path: pathlib.Path) -> None:
     assert commit_hook_environment.merge_codex_config(config, hooks)
     settings = tomllib.loads(config.read_text(encoding="utf-8"))["shell_environment_policy"]["set"]
     assert settings["GIT_CONFIG_PARAMETERS"] == commit_hook_environment.config_parameter(hooks)
+
+
+def test_only_git_commit_and_verification_script_retain_fixed_hooks(tmp_path: pathlib.Path) -> None:
+    hooks = tmp_path / "hooks"
+    environment = {
+        commit_hook_environment.HOOKS_ENV: str(hooks),
+        "GIT_CONFIG_PARAMETERS": "'color.ui'='never' " + commit_hook_environment.config_parameter(hooks),
+    }
+    for name in ("commit-with-timeout", "verification"):
+        assert commit_hook_environment.atk_environment(["run-script", name, "--"], environment) == environment
+    assert commit_hook_environment.atk_environment(["run-script", "plan-check"], environment) == {
+        "GIT_CONFIG_PARAMETERS": "'color.ui'='never'",
+    }

@@ -11,7 +11,10 @@ import subprocess
 
 import psutil
 
-from agent_toolkit._common import commit_hook_environment, inherited_venv, next_action
+from agent_toolkit._atk.managed_temp import paths
+from agent_toolkit._atk.managed_temp.creation import find_session_temp
+from agent_toolkit._atk.managed_temp.errors import ManagedTempError
+from agent_toolkit._common import commit_hook_environment, fixture_commit_scope, inherited_venv, next_action
 from agent_toolkit._common.shell_segments import ExecutionSegment
 from agent_toolkit._git import command as git_command
 from agent_toolkit._hooks.pretooluse import commit_identity, shell_checks_git
@@ -129,6 +132,11 @@ def _validate_message(path: pathlib.Path, original: dict[str, str], *, forwarded
     if not payload and not (os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.CLAUDE_ACTOR_ENV)):
         return 0
     exempt = not is_codex and commit_identity.claude_commit_attribution_disabled(str(pathlib.Path.cwd()))
+    cwd = pathlib.Path.cwd()
+    session_id = fixture_commit_scope.session(original)
+    root = fixture_commit_scope.process_scope(original) or session_fixture_scope(cwd, session_id)
+    if root is not None:
+        exempt = exempt or is_fixture_repository(root, cwd, session_id, original)
     identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if not exempt else None
     if notice := shell_checks_git._git_commit_block(  # noqa: SLF001  # pylint: disable=protected-access
         (cleaned.stdout.decode("utf-8", errors="replace"),),
@@ -144,12 +152,63 @@ def _validate_message(path: pathlib.Path, original: dict[str, str], *, forwarded
     return 0
 
 
+def session_fixture_scope(cwd: pathlib.Path, session_id: str) -> pathlib.Path | None:
+    try:
+        if not session_id or not cwd.is_relative_to(paths.temp_root_path()):
+            return None
+        session_root = find_session_temp(session_id)
+        if session_root is None:
+            return None
+        resolved = cwd.resolve(strict=True)
+        relative = resolved.relative_to(session_root.resolve(strict=True))
+        if len(relative.parts) >= 3 and relative.parts[1] == "pytest":
+            return resolved.parents[len(relative.parts) - 2]
+    except OSError, ValueError, ManagedTempError:
+        return None
+    return None
+
+
+def is_fixture_repository(root: pathlib.Path, cwd: pathlib.Path, session_id: str, environment: dict[str, str]) -> bool:
+    if not cwd.is_relative_to(root / "pytest"):
+        return False
+    try:
+        result = git_command.run(
+            [
+                "rev-parse",
+                "--path-format=absolute",
+                "--show-toplevel",
+                "--absolute-git-dir",
+                "--git-common-dir",
+                "--git-path",
+                "objects",
+            ],
+            cwd=cwd,
+            env=environment,
+            text=True,
+            capture_output=True,
+            recover_stale_lock=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    locations = result.stdout.splitlines()
+    if result.returncode != 0 or len(locations) != 4:
+        return False
+    worktree, git_dir, common_dir, objects = map(pathlib.Path, locations)
+    return fixture_commit_scope.initialized_repository(root, worktree, git_dir, common_dir, objects, session_id, environment)
+
+
 def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     original = commit_hook_environment.original_environment(directory, os.environ)
     inherited_venv.restore_launch_environment(original)
     forwarded, status = _forward_existing(name, arguments, directory, original)
-    if status or name != "commit-msg" or len(arguments) != 1:
+    if status:
         return status
+    if name == "reference-transaction" and arguments == ["committed"] and original.get(fixture_commit_scope.SCOPE_ENV):
+        command = _parent_git_command()
+        if command is not None and command[0] == "init" and (git_dir := original.get("GIT_DIR")):
+            fixture_commit_scope.observe_initialization(pathlib.Path(git_dir), pathlib.Path.cwd(), original)
+    if name != "commit-msg" or len(arguments) != 1:
+        return 0
     command = _parent_git_command()
     if command is None or command[0] != "commit" or not shell_checks_git.is_new_commit_message(command[1]):
         return 0
