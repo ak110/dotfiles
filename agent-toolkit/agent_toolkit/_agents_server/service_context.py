@@ -153,8 +153,11 @@ class ServiceManagers:
         return owner, frozenset(direct)
 
     def publish_handoff_children(
-        self, origin: Conversation, predecessor: str, successor: str, prepared: tuple[Conversation, frozenset[str]]
+        self, origin: Conversation, predecessor: str, successor: str, prepared: tuple[Conversation, frozenset[str]] | None
     ) -> None:
+        origin.handoff_successors[predecessor] = successor
+        if prepared is None:
+            return
         owner, direct = prepared
         if self.conversations.get(predecessor) is owner:
             direct = frozenset(
@@ -162,7 +165,6 @@ class ServiceManagers:
             )
             if direct:
                 self._handoff_children[successor] = predecessor, owner, direct
-        origin.handoff_successors[predecessor] = successor
 
     @staticmethod
     def _handoff_child_state(

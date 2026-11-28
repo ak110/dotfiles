@@ -25,9 +25,160 @@ from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._agents_server.service_force import _pending_launch
 from agent_toolkit._agents_server.service_publication_test import _coordinator
+from agent_toolkit._agents_server.service_session_move import _restore_caller
+from agent_toolkit._atk import config
 from agent_toolkit._common import delegated_session, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._testing.agents_server_support import _complete, _write_notice
+from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake, _write_notice
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("via_owner", [False, True])
+@pytest.mark.parametrize("start_confirmed", [False, True])
+async def test_lost_handoff_response_does_not_start_second_successor(tmp_path, monkeypatch, start_confirmed, via_owner):
+    target = {
+        "generation": "current",
+        "server_instance": "isolated",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "first", "high")])
+    async with _manager_with_fake("claude") as (manager, backend), _manager_with_fake("claude") as (next_manager, _):
+        caller = runtime_environment.CallerContext(
+            {"CODEX_THREAD_ID": "parent", "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
+        )
+        origin = Conversation(manager, caller)
+        service.managers.conversations["parent"] = origin
+
+        async def call(name, **arguments):
+            with runtime_environment.bind(caller):
+                return await service.call_tool(None, CallToolRequestParams(name=name, arguments=arguments))
+
+        handoff = tmp_path / "handoff.md"
+        handoff.write_text("残工程", encoding="utf-8")
+        result = await call("start", mode="explore", prompt=f"task\n引き継ぎ記録先: {handoff}", cwd=str(tmp_path))
+        assert not result.is_error
+        predecessor = result.structured_content["session_id"]
+        _complete(manager.sessions[predecessor])
+        start_handoff = manager.start_handoff
+        await_start_outcome = manager._await_start_outcome
+        successors = []
+
+        async def lose_response(*args, **kwargs):
+            response = await start_handoff(*args, **kwargs)
+            successors.append(response["session_id"])
+            raise OSError("後任開始後、応答を喪失")
+
+        async def lose_start_confirmation(session):
+            await await_start_outcome(session)
+            successors.append(session.session_id)
+            raise OSError("後任初期化後、応答を喪失")
+
+        with monkeypatch.context() as fault:
+            if start_confirmed:
+                fault.setattr(manager, "start_handoff", lose_response)
+            else:
+                fault.setattr(manager, "_await_start_outcome", lose_start_confirmation)
+            dropped = await call("start", handoff_from=predecessor, handoff_record_only=True)
+            assert dropped.is_error
+            assert any("応答を喪失" in item.text for item in dropped.content if item.type == "text")
+        [successor] = successors
+        shown = await call("show", session_id=predecessor)
+        request_id = shown.structured_content["handoff_request_id"]
+        reconnected = _coordinator(service.directory, {**target, "generation": "next"})
+        reconnected.managers.conversations["parent"] = Conversation(next_manager, caller)
+        monkeypatch.setattr(reconnected, "_current", lambda: reconnected.target)
+        query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+        with runtime_environment.bind(caller):
+            received = await reconnected.call_tool(None, query)
+        other = runtime_environment.CallerContext({"CODEX_THREAD_ID": "other", "HOME": str(tmp_path)}, tmp_path)
+        with runtime_environment.bind(other):
+            hidden = await reconnected.call_tool(None, query)
+        assert hidden.structured_content == {"request_id": request_id, "request_status": "not_found"}
+        if start_confirmed:
+            assert shown.structured_content["handoff_successor"] == successor
+            assert "handoff_candidate" not in shown.structured_content
+            assert received.structured_content["request_status"] == "started"
+            assert received.structured_content["session_id"] == successor
+        else:
+            assert shown.structured_content["handoff_candidate"] == successor
+            assert "handoff_successor" not in shown.structured_content
+            assert received.structured_content["request_status"] == "unknown"
+            assert received.structured_content["handoff_candidate"] == successor
+        retry = await call("start", handoff_from=predecessor, handoff_record_only=True)
+        assert retry.is_error
+        assert len(backend.start_calls) == 2
+
+        async def rpc(_target, operation, arguments, **_kwargs):
+            assert operation == "owned_call"
+            return await service.owned_call(
+                arguments["parent"],
+                _restore_caller(arguments["caller"]),
+                CallToolRequestParams.model_validate(arguments["params"]),
+            )
+
+        async def send(identifier):
+            if not via_owner:
+                return await call("send_message", session_id=identifier, prompt="新しい指示")
+            with runtime_environment.bind(caller):
+                return await reconnected.call_tool(
+                    None,
+                    CallToolRequestParams(name="send_message", arguments={"session_id": identifier, "prompt": "新しい指示"}),
+                )
+
+        if via_owner:
+            monkeypatch.setattr(service_rpc, "request", rpc)
+            monkeypatch.setattr(reconnected, "_owner", AsyncMock(return_value=service.target))
+            monkeypatch.setattr(reconnected, "_owns", AsyncMock(side_effect=lambda _, parent, sid: service.owns(parent, sid)))
+        reply = await send(predecessor)
+        assert reply.is_error and backend.send_calls == 0
+        with monkeypatch.context() as read_failure:
+            read_failure.setattr(service.start_requests, "read_handoff", AsyncMock(side_effect=OSError("照会先なし")))
+            unavailable = await send(successor)
+        assert unavailable.is_error and backend.send_calls == 0
+        sent = await send(successor)
+        assert sent.is_error is not start_confirmed
+        assert backend.send_calls == int(start_confirmed)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_reconnected_service_checks_retained_candidate_before_delivery(tmp_path, monkeypatch):
+    directory = tmp_path / "services" / "agents-server"
+    target = {"generation": "next", "server_instance": "isolated", "process": service_transport.process_identity(os.getpid())}
+    service = _coordinator(directory, target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(service, "_owner", AsyncMock(return_value=None))
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": "parent", "HOME": str(tmp_path)}, tmp_path)
+    predecessor, candidate = "previous-session", "candidate-session"
+    record = await service.start_requests.reserve_handoff("parent", predecessor, str(tmp_path))
+    await service.start_requests.update_handoff(predecessor, {**record, "candidate": candidate, "state": "unknown"})
+    session_registry.publish(
+        candidate,
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        cwd=str(tmp_path),
+        engine="claude",
+        launch_info=session_registry.LaunchInfo(handoff_predecessor=predecessor),
+        launcher_session_id="parent",
+        state_root=tmp_path,
+    )
+    async with _manager_with_fake("claude") as (manager, _):
+        service.managers.conversations["parent"] = Conversation(manager, caller)
+        send = AsyncMock(return_value={"delivery": "reply_started", "label": "test"})
+        monkeypatch.setattr(manager, "send_message", send)
+        params = CallToolRequestParams(name="send_message", arguments={"session_id": candidate, "prompt": "新しい指示"})
+        with runtime_environment.bind(caller):
+            assert (await service.call_tool(None, params)).is_error
+            send.assert_not_awaited()
+            await service.start_requests.update_handoff(
+                predecessor, {**record, "state": "started", "result": {"session_id": candidate}}
+            )
+            assert not (await service.call_tool(None, params)).is_error
+            send.assert_awaited_once()
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

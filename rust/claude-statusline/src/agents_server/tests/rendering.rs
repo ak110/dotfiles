@@ -43,7 +43,7 @@ fn speed_suffix_follows_codex_state_and_preserves_legacy_rows() {
             row["fast_mode"] = serde_json::json!(enabled);
         }
         let parsed = parse_session(&row).unwrap();
-        assert_eq!(display_name(&parsed, 0), expected);
+        assert_eq!(display_name(&parsed, 0), format!("{expected} [unknown]"));
         let file = state_file("root.json", Value::Null, serde_json::json!([row]));
         let now = DateTime::parse_from_rfc3339("2026-01-01T00:00:00+00:00")
             .unwrap()
@@ -51,6 +51,17 @@ fn speed_suffix_follows_codex_state_and_preserves_legacy_rows() {
         let rendered = render_state_files(&[file], DEFAULT_COLUMNS, now);
         assert_eq!(rendered.len(), 1);
         assert!(rendered[0].contains(expected));
+    }
+}
+
+#[test]
+fn launch_preference_reason_is_rendered_without_its_detail() {
+    let mut row = status_session("candidate", "running", "2025-12-31T23:58:55+00:00");
+    for reason in ["preferred", "usage_limit", "unavailable", "unknown"] {
+        row["launch_preference"] = serde_json::json!({"reason": reason, "detail": "detail only"});
+        let rendered = display_name(&parse_session(&row).unwrap(), 0);
+        assert!(rendered.ends_with(&format!("[{reason}]")));
+        assert!(!rendered.contains("detail only"));
     }
 }
 

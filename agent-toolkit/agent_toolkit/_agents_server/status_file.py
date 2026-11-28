@@ -803,6 +803,7 @@ def _serialize_retained_session(session: SessionState | SessionResumeState) -> d
         "engine": session.engine,
         "model": session.model,
         "effort": session.effort,
+        **({"launch_preference": session.launch_preference} if session.launch_preference is not None else {}),
         **fast_mode_fields(session.engine, session.fast_mode),
         "model_type": session.model_type,
         "launch_kind": session.launch_kind,

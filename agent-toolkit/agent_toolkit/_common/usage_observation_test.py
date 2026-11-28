@@ -11,6 +11,31 @@ import pytest
 from agent_toolkit._common import usage_observation as subject
 
 
+def test_read_codex_quota_uses_only_scoped_latest(tmp_path, monkeypatch):
+    monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(subject.time, "time", lambda: 900.0)
+    window = subject.QuotaWindow("codex", "a", "codex:secondary", 50, 2000, 700, contract="pro", duration_seconds=604800)
+    read = partial(subject.read_codex_quota, window_ids=("codex:secondary", "codex:primary"), context="here:codex")
+    assert read("a", "pro") == ({}, {})
+    newer = replace(window, used_percent=24, observed_at=900)
+    subject.observe([window], setting_signature="s", active_seconds=0)
+    short = replace(newer, window_id="codex:primary", used_percent=100)
+    subject.observe(
+        [newer, replace(newer, account="b", used_percent=99), short],
+        setting_signature="s",
+        active_seconds=10,
+    )
+
+    def forbidden():
+        pytest.fail("点取得で履歴を読んだ")
+
+    monkeypatch.setattr(subject, "_read", forbidden)
+    subject.update_codex_metadata("here:codex", lambda _current: {"ordinaryUsageAllowed": True})
+    assert read("a", "pro") == ({newer.window_id: newer, short.window_id: short}, {"ordinaryUsageAllowed": True})
+    assert read("a", "plus")[0] == {}
+    assert read("b", "pro")[0] == {newer.window_id: replace(newer, account="b", used_percent=99)}
+
+
 def test_rate_and_duplicate(tmp_path, monkeypatch):
     monkeypatch.setattr(subject, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(subject.time, "time", lambda: 200.0)

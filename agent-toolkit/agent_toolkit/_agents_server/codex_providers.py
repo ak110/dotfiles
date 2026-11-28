@@ -25,6 +25,36 @@ CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの�
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 
+def recovered_window(used: object, resets_at: object, observed_at: float) -> bool:
+    return (
+        isinstance(used, (int, float))
+        and not isinstance(used, bool)
+        and 0 <= used < 100
+        and isinstance(resets_at, (int, float))
+        and not isinstance(resets_at, bool)
+        and observed_at < resets_at < float("inf")
+    )
+
+
+def same_or_next_week(previous_reset: int | float, current_reset: int | float, observed_at: float) -> bool:
+    return observed_at < current_reset and (
+        current_reset == previous_reset or (current_reset > previous_reset and observed_at >= previous_reset)
+    )
+
+
+def recovered_subscription_windows(bucket: dict[str, Any], weekly_id: str, observed_at: float) -> bool:
+    weekly_name, short_name = ("primary", "secondary") if weekly_id == "codex:primary" else ("secondary", "primary")
+    weekly, short = bucket.get(weekly_name), bucket.get(short_name)
+    return (
+        isinstance(weekly, dict)
+        and weekly.get("windowDurationMins") == 10080
+        and recovered_window(codex_usage_limit.used_percent(weekly), weekly.get("resetsAt"), observed_at)
+        and isinstance(short, dict)
+        and short.get("windowDurationMins") == 300
+        and recovered_window(codex_usage_limit.used_percent(short), short.get("resetsAt"), observed_at)
+    )
+
+
 @dataclasses.dataclass(frozen=True)
 class ProviderSelection:
     """実効接続先と、通常接続がChatGPT認証を使うかの判定。
@@ -44,6 +74,9 @@ class ProviderSelection:
     auth: dict[str, Any] | None = dataclasses.field(default=None, repr=False, compare=False)
     quota_workspace: str | None = dataclasses.field(default=None, repr=False, compare=False)
     auth_observed_at: datetime.datetime | None = dataclasses.field(default=None, repr=False, compare=False)
+    reset_window: int | None = None
+    weekly_resets_at: int | None = None
+    ordinary_windows_clear: bool = False
 
 
 def has_provider_configuration() -> bool:
@@ -83,6 +116,7 @@ async def select(
     primary: str | None = None,
     role: str = "delegate",
     client: Any = None,
+    check_reset: bool = True,
 ) -> ProviderSelection:
     """cwdを含むCodex設定と現在の認証種別から、役割の使用順に沿って接続先を選ぶ。
 
@@ -187,6 +221,9 @@ async def select(
     usage_limit_type = None
     usage_limit_resets_at = None
     auto_reset_permitted = False
+    reset_window = None
+    weekly_resets_at = None
+    ordinary_windows_clear = False
     prior_binding = client.quota_binding if tracked is not None else None
     if tracked is not None:
         client.quota_binding = None
@@ -223,15 +260,41 @@ async def select(
                 await publish_quota_binding(client, binding, prior=prior_binding)
             value = usage.get("ordinaryUsageAllowed")
             allowed = value if isinstance(value, bool) else None
-            limit = codex_usage_limit.from_rate_limits(usage.get("rateLimits"))
+            buckets = usage.get("rateLimitsByLimitId")
+            bucket = buckets.get("codex") if isinstance(buckets, dict) else usage.get("rateLimits")
+            limit = codex_usage_limit.from_rate_limits(bucket)
+            if not check_reset and binding is not None and isinstance(bucket, dict):
+                weekly = codex_weekly.select_weekly(usage)
+                if weekly.window is not None:
+                    weekly_resets_at = weekly.window.resetsAt
+                    observed_at = binding.completed.observed_at
+                    ordinary_windows_clear = (
+                        allowed is not False
+                        and usage.get("spendControlReached") is not True
+                        and bucket.get("spendControlReached") is not True
+                        and weekly.window_id is not None
+                        and recovered_subscription_windows(bucket, weekly.window_id, observed_at)
+                    )
+            if allowed is None and limit.limit_type is not None:
+                allowed = False
             usage_limit_type, usage_limit_resets_at = limit.limit_type, limit.resets_at
-            if allowed is False and primary is None and quota_workspace is None:
+            if (
+                check_reset
+                and allowed is False
+                and limit.limit_type != "five_hour"
+                and primary is None
+                and quota_workspace is None
+            ):
                 try:
                     auto_reset_permitted = (
                         codex_auto_reset.eligible_account(account)
                         and await run_file_operation(codex_auto_reset.enabled)
                         and await run_file_operation(reset_reservations.shared_notes) is not None
                     )
+                    if auto_reset_permitted and binding is not None and limit.limit_type == "seven_day":
+                        weekly = codex_weekly.select_weekly(usage).window
+                        if weekly is not None and weekly.usedPercent == 100:
+                            reset_window = weekly.resetsAt
                 except OSError, ValueError:
                     _LOG.exception("Codex自動resetの許可を確認できません。設定と台帳を確認してください")
     return ProviderSelection(
@@ -246,6 +309,9 @@ async def select(
         auth,
         quota_workspace,
         auth_observed_at,
+        reset_window,
+        weekly_resets_at,
+        ordinary_windows_clear,
     )
 
 
