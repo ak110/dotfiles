@@ -50,14 +50,21 @@ def prepare_prompt(session: SessionState | SessionResumeState) -> str:
             f"前任の起動入力が保持されていません: {session.session_id}",
             next_action="前任の記録を読み、確認できた起動条件と残工程を通常の`start`へ渡す",
         )
+    if session.engine == "codex" and codex_resume_state.precompact_handoff(predecessor_error(session)):
+        try:
+            rollout = codex_resume_state.handoff_record(session.session_id)
+        except (OSError, ValueError) as error:
+            raise ActionableError(
+                f"前任のCodexの会話原本を読めません: session_id={session.session_id}",
+                next_action="`atk agents logs <前任session_id>`で記録の所在を確かめ、解消後に同じ引き継ぎ起動を再発行する",
+            ) from error
+        return _prepare_compact_prompt(session, rollout)
     record = record_paths.find_session_record(session.session_id)
     if record is None or len(record.paths) != 1 or record.engine != session.engine:
         raise ActionableError(
             f"前任の記録を一意に解決できません: {session.session_id}",
             next_action="`atk agents logs <前任session_id>`で記録の所在を確かめ、解消後に同じ引き継ぎ起動を再発行する",
         )
-    if session.engine == "codex" and codex_resume_state.precompact_handoff(predecessor_error(session)):
-        return _prepare_compact_prompt(session, record.paths[0])
     directory = managed_temp.create_output_temp("session-handoff")
     entry = plugin_root.SERVER_PLUGIN_ROOT / "agent_toolkit" / "atk.py"
     if session.engine in {"agy", "opencode"}:

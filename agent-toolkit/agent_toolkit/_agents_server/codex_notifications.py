@@ -160,10 +160,25 @@ class CodexNotificationsMixin:
             and notification_turn_id == session.turn_id
             and not session.turn_completed
             and not session.interrupt_requested
-            and _stopped_precompact(params.get("run"))
         ):
-            session.codex_precompact_turn_id = notification_turn_id
-            return
+            run = params.get("run")
+            if _stopped_precompact(run):
+                session.codex_precompact_turn_id = notification_turn_id
+                return
+            if (
+                isinstance(run, dict)
+                and run.get("eventName") == "preCompact"
+                and isinstance(entries := run.get("entries"), list)
+            ):
+                for entry in entries:
+                    if (
+                        isinstance(entry, dict)
+                        and entry.get("kind") == "warning"
+                        and isinstance(message_text := entry.get("text"), str)
+                        and message_text.startswith(codex_resume_state.PRECOMPACT_CONTINUE_PREFIX)
+                    ):
+                        _LOG.warning("session_id=%s %s", session.session_id, message_text)
+
         if method == "error":
             if params.get("willRetry") is True:
                 error = params.get("error")

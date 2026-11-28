@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from agent_toolkit._common.next_action import ActionableError
 
 INCOMPATIBLE_STATE = "threadStateIncompatible"
 PRECOMPACT_HANDOFF = "agentToolkitCodexPreCompactHandoff"
+PRECOMPACT_CONTINUE_PREFIX = "Codexの自動圧縮を続ける: "
 PRECOMPACT_STOP_REASON = "管理下のCodexの自動圧縮を止めた。書き込みの終了後に後任へ引き継ぐ。"
 WRITER_CONFLICT = "threadWriterConflict"
 WRITER_CONFLICT_NEXT_ACTION = (
@@ -44,6 +46,21 @@ def _opaque(value: Any) -> bool:
         or bool(value.get("encrypted_content"))
         or any(_opaque(item) for item in value.values() if isinstance(item, dict | list))
     )
+
+
+def handoff_record(session_id: str) -> Path:
+    paths = session_record_paths.find_codex_records(session_id)
+    if len(paths) != 1 or not stat.S_ISREG(paths[0].stat().st_mode):
+        raise ValueError("Codexの会話原本を一意に確認できない")
+    with paths[0].open(encoding="utf-8") as stream:
+        try:
+            first = json.loads(stream.readline())
+        except ValueError as error:
+            raise ValueError("Codexの会話原本の開始情報を読めない") from error
+    payload = first.get("payload") if isinstance(first, dict) and first.get("type") == "session_meta" else None
+    if not isinstance(payload, dict) or payload.get("id") != session_id:
+        raise ValueError("Codexの会話原本の開始情報が対象スレッドと一致しない")
+    return paths[0]
 
 
 def validate_resume(

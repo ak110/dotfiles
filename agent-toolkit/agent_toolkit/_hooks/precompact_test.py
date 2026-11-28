@@ -40,7 +40,20 @@ def test_compaction_guidance_does_not_list_other_engine_records(monkeypatch, tmp
 
 
 @pytest.mark.parametrize(
-    "case", ["current", "manual", "no-owner", "wrong-owner", "different-thread", "different-turn", "no-file", "unowned"]
+    "case",
+    [
+        "current",
+        "manual",
+        "no-owner",
+        "wrong-owner",
+        "different-thread",
+        "different-turn",
+        "no-file",
+        "no-rollout",
+        "empty-rollout",
+        "wrong-rollout",
+        "unowned",
+    ],
 )
 def test_codex_precompact_requires_current_managed_turn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str
@@ -65,6 +78,15 @@ def test_codex_precompact_requires_current_managed_turn(
             turn_id="turn-1",
             processes=(publisher, executor),
         )
+        rollout = tmp_path / "rollout.jsonl"
+        if case != "empty-rollout":
+            recorded_id = "other-thread" if case == "wrong-rollout" else "codex-thread"
+            rollout.write_text(json.dumps({"type": "session_meta", "payload": {"id": recorded_id}}) + "\n", encoding="utf-8")
+        else:
+            rollout.touch()
+        monkeypatch.setattr(
+            session_record_paths, "find_codex_records", lambda _session: () if case == "no-rollout" else (rollout,)
+        )
         payload = {
             "hook_event_name": "PreCompact",
             "session_id": "other-thread" if case == "different-thread" else "codex-thread",
@@ -75,5 +97,9 @@ def test_codex_precompact_requires_current_managed_turn(
         output = capsys.readouterr().out
         if case == "current":
             assert json.loads(output) == {"continue": False, "stopReason": codex_resume_state.PRECOMPACT_STOP_REASON}
+        elif case in {"no-file", "no-rollout", "empty-rollout", "wrong-rollout"}:
+            response = json.loads(output)
+            assert set(response) == {"systemMessage"}
+            assert ("引き継ぎに必要な記録" if case == "no-file" else "会話原本") in response["systemMessage"]
         else:
             assert not output

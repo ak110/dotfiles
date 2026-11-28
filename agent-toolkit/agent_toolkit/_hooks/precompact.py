@@ -1,17 +1,18 @@
 import json
-import logging
 import os
-import pathlib
 import stat
+from pathlib import Path
 
 import psutil
 
-from agent_toolkit._agents_server.codex_resume_state import PRECOMPACT_STOP_REASON
+from agent_toolkit._agents_server.codex_resume_state import (
+    PRECOMPACT_CONTINUE_PREFIX,
+    PRECOMPACT_STOP_REASON,
+    handoff_record,
+)
 from agent_toolkit._common import delegated_session, process_identity, session_registry
 from agent_toolkit._common.session_record_paths import find_claude_records
 from agent_toolkit._hooks.host import is_codex_payload
-
-_LOG = logging.getLogger(__name__)
 
 
 def _codex_handoff_ready(payload: dict) -> bool:
@@ -23,8 +24,7 @@ def _codex_handoff_ready(payload: dict) -> bool:
     if not owner or not isinstance(session_id, str) or not isinstance(turn_id, str) or not turn_id:
         return False
     if path is None:
-        _LOG.warning("Codexの自動圧縮を止めない: 引き継ぎ記録先を確認できない")
-        return False
+        raise ValueError("引き継ぎ記録先を確認できない")
     record = session_registry.resolve(session_id)
     info = record.resume_info
     if (
@@ -46,11 +46,14 @@ def _codex_handoff_ready(payload: dict) -> bool:
         for ancestor in process_identity.parents(psutil.Process())
     ):
         return False
-    handoff = pathlib.Path(path)
+    handoff = Path(path)
     if not stat.S_ISREG(handoff.stat().st_mode):
-        return False
+        raise ValueError("引き継ぎ記録が通常ファイルではない")
     with handoff.open("rb") as file:
-        return bool(file.read(1))
+        if not file.read(1):
+            raise ValueError("引き継ぎ記録が空")
+    handoff_record(session_id)
+    return True
 
 
 def main(payload_text: str) -> int:
@@ -60,8 +63,13 @@ def main(payload_text: str) -> int:
     if is_codex_payload(payload):
         try:
             ready = _codex_handoff_ready(payload)
-        except OSError, ValueError, psutil.Error:
-            _LOG.warning("Codexの自動圧縮を止めない: 管理所有または引き継ぎ記録を確認できない")
+        except (OSError, ValueError, psutil.Error) as error:
+            reason = (
+                str(error)
+                if isinstance(error, ValueError) and not isinstance(error, UnicodeError)
+                else "引き継ぎに必要な記録を読めない"
+            )
+            print(json.dumps({"systemMessage": PRECOMPACT_CONTINUE_PREFIX + reason}, ensure_ascii=False))
             return 0
         if ready:
             print(json.dumps({"continue": False, "stopReason": PRECOMPACT_STOP_REASON}, ensure_ascii=False))

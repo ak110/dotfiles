@@ -42,7 +42,7 @@ def test_compaction_handoff_keeps_original_and_references_without_accumulating_p
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path
 ) -> None:
     handoff = tmp_path / "handoff.md"
-    handoff.write_text("作業完了済み。残りは独立レビュー。", encoding="utf-8")
+    handoff.write_text("作業完了済み。残りは独立文脈レビュー。", encoding="utf-8")
     original = f"原依頼と認可\n引き継ぎ記録先: {handoff}（新規）"
     session = state.SessionState(
         "codex-first",
@@ -88,6 +88,7 @@ def _record_extractor(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -
         return subprocess.CompletedProcess(command, 0, "会話本文", "")
 
     monkeypatch.setattr(record_paths, "find_session_record", find_record)
+    monkeypatch.setattr(codex_resume_state, "handoff_record", lambda _identifier: record)
     monkeypatch.setattr(session_handoff.process_tree, "run_with_timeout", extract)
     return record
 
