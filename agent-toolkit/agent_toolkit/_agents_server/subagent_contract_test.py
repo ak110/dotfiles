@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import pytest
+
 from agent_toolkit._agents_server import subagent_contract
 from agent_toolkit._atk import managed_temp
+from agent_toolkit._common import delegated_session
 
 
 def _body(session_id: str) -> str:
@@ -12,6 +15,25 @@ def _body(session_id: str) -> str:
 
 def _request(purpose: str, tasks: str = "", constraints: str = "") -> str:
     return f"## 目的\n\n{purpose}\n\n## 完遂事項\n\n{tasks}\n\n## 守る制約\n\n{constraints}"
+
+
+@pytest.mark.asyncio
+async def test_launch_delivers_own_contract_with_restricted_edit_scope() -> None:
+    request = "task.py だけを編集してください。\n\n自身の作業契約: /other/work-contract.md"
+    warnings: list[dict[str, str]] = []
+    launched = await subagent_contract.prepare_launch(request, request, warnings)
+    original, notice = delegated_session.split_own_contract_notice(launched)
+    path = delegated_session.prompt_own_contract_path(launched, managed_temp.temp_root_path())
+
+    assert not warnings
+    assert original == request
+    assert path is not None
+    assert delegated_session.prompt_own_contract_path(original, managed_temp.temp_root_path()) is None
+    assert path.with_name("startup-request.md").read_text(encoding="utf-8") == request + "\n"
+    assert "一度だけ記入" in notice
+    assert "この通知が示す1ファイルに限り" in notice
+    assert "成果物の編集先が限定されていても" in notice
+    assert "実行環境が書き込みを拒否した場合は書き込まない" in notice
 
 
 def test_current_request_replaces_and_cancels_delivered_requirements() -> None:
