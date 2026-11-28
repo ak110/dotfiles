@@ -1,9 +1,3 @@
-"""計画の手順書`playbooks/write-plan.md`が使う新規計画ファイルの内部作成処理。
-
-このスクリプトは、同じ手順書に従ってmanaged-tempの中へ準備した
-計画ファイルの本文を`~/.claude/plans`へ確定するための内部APIを提供する。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -383,7 +377,7 @@ def create_plan_files(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="処理対象WI一覧をClaude設定ディレクトリのwi-processing-listsに作成する。")
     source_group = parser.add_mutually_exclusive_group(required=True)
     source_group.add_argument(
         "--main-source",

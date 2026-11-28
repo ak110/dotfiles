@@ -71,7 +71,11 @@ def _walk_commands() -> Iterator[tuple[str, argparse.ArgumentParser, str | None]
                 choice.dest: choice.help
                 for choice in action._choices_actions  # pylint: disable=protected-access
             }
+            seen: set[argparse.ArgumentParser] = set()
             for name, child in action.choices.items():
+                if child in seen:
+                    continue
+                seen.add(child)
                 command = f"{parent_name} {name}"
                 yield command, child, summaries[name]
                 pending.append((command, child))

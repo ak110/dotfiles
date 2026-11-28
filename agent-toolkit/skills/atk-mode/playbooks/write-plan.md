@@ -4,7 +4,7 @@
 対象リポジトリを変更する作業で、計画ファイルの要否を決め、必要な場合は初版を作って検査し、実装へ引き渡すまでの手順書である。
 方針: 計画ファイルは、1つの作業で扱う対象WIの一覧だけを持つ内部資料であり、ユーザーの承認を求めない。
 実装、実行レビュー、中断後の再開の基準は対象WIの本文であり、WIの本文から実装を始められない入力は、計画を作る前にWIの本文を詳細化する。
-計画の体裁は`atk run-script plan-check`の診断に従って直し、体裁の差異は工程を止める理由から外す。
+計画の体裁は`atk run-script wi-processing-list-check`の診断に従って直し、体裁の差異は工程を止める理由から外す。
 変更から生じた付帯作業（テスト、直接影響範囲の追随、整理）は、関連する開発と同じ計画、WI、commitで完了する。
 レビューは、実装の後の実行レビューだけで行う。
 
@@ -32,7 +32,7 @@
 
 - WIの無い協調モードの依頼で計画を省けるのは、バグ対応以外で、既存の値か文字列の差し替えだけで完結し、保存する継続的な方針も見直す既存箇所も構造上生じない場合に限る（AWIも作らない）。
   省く時は`agent-toolkit:atk-mode`「ユーザーの方針」に従い、指定手段と比べて採用する別案か、別案が不要な理由を引き継ぎ記録へ1行で残す。
-- 公開の時点で計画なしで進行中のレーン（選定結果の`再開位置`が`計画なし`を指す項目）だけは、計画なしの経路で再開から統合まで終える（別名の管理表と対応記録、`plan-check`の再開位置の除外は互換として残る）。
+- 公開の時点で計画なしで進行中のレーン（選定結果の`再開位置`が`計画なし`を指す項目）だけは、計画なしの経路で再開から統合まで終える（別名の管理表と対応記録、`wi-processing-list-check`の再開位置の除外は互換として残る）。
 - 継続的な方針の保存（`agent-toolkit:atk-mode/references/awi-body.md`「継続的な方針の保存」）と採否の記録は、計画の有無によらず行う。
 
 ## 詳細化
@@ -54,7 +54,7 @@
   UWIは一覧に載るため実装担当が読み、実行レビューはUWIの`## 回答`を原文要求として判定する（`agent-toolkit:atk-mode/references/review-contract.md`「記録する行と要求単位」）。
 - UWIが元のAWIを持たない時だけ、回答から`atk wi add --detailed --hold`で詳細化済みのAWIを作って一覧へ加える。
   原稿のfrontmatterの`proposal_id`は`answer/<UWIのファイル名>`とし、中断後の再投入では保存済みの1件を使う。
-  加えたAWIは検査の集合へ含める（レーンでは`plan-check`の`--added-wi`、single-laneでは対応表へ加えて`--expected-wi`）。
+  加えたAWIは検査の集合へ含める（レーンでは`wi-processing-list-check`の`--added-wi`、single-laneでは対応表へ加えて`--expected-wi`）。
 - 元のAWIが終了済み・回答待ち・別の担当の処理中なら新しいAWIを作らず、`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`の扱いに従う。
 - 回答が独立した新しい作業を明示した時は、元のAWIの状態によらず`agent-toolkit:atk-mode/references/answer-transitions.md`手順2で独立したAWIを起草するかを判定する。
 - 作業を伴わない回答（質問への回答だけ、提案を退ける回答）はAWIを加えない。
@@ -95,9 +95,9 @@
    方針を確定する前に`agent-basics:writing-standards/references/quality-principles-subtraction.md`「変更の範囲」の既存例と比べ、比較先と結論を詳細化するWIの`## 調査結果と判断根拠`（詳細化しないWIは引き継ぎ記録）へ書く。
    方針や完成条件を良くする見込みがある時は、`agent-toolkit:atk-mode/playbooks/request-intake.md`手順4の一流の専門家の問いも適用し、見込みが無ければ省く。
 4. `agent-toolkit:atk-mode/references/plan-format.md`「初回起草の雛形」へ対象WIを記入し、原稿をmanaged-tempへ保存する。
-   `atk run-script plan-create -- --main-source <原稿の絶対パス> --name <名称> --work-dir <対象リポジトリ>`で計画ファイルを作る。
+   `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --name <名称> --work-dir <対象リポジトリ>`で計画ファイルを作る。
    レーン担当は`--name`の代わりに`--lane <レーン識別子>`を渡す（`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`）。
-5. 実装に着手する前に`plan-check`を単独で実行し（本書「計画構造の自動チェック」）、終了コード0と警告が無いことを確かめる。
+5. 実装に着手する前に`wi-processing-list-check`を単独で実行し（本書「計画構造の自動チェック」）、終了コード0と警告が無いことを確かめる。
    メインは`--agent-rule-path`と`--handoff-file`を、レーン担当はそれに加えて選定結果とレーン識別子を付ける。
 6. `起動経路`に応じて、次のどちらか1つを行う。
 
@@ -127,14 +127,14 @@ Plan modeの状態はターン開始の時点のホストの状態で判定し�
 
 ### 計画構造の自動チェック
 
-検査の形は`atk run-script plan-check -- --reject-migration-warnings <計画ファイルの絶対パス>`である。
+検査の形は`atk run-script wi-processing-list-check -- --reject-migration-warnings <計画ファイルの絶対パス>`である。
 `--reject-migration-warnings`は新規作成と改訂で付け、保存済みの計画を読むだけの検査では省く（旧形式は移行の警告を出して受け付ける）。
 診断が示す直し方で本文を直し、同じ引数で再実行する。
 WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、`--agent-rule-path` のパスも検査する（選定結果の有無によらない）。
 検査が確かめるのは形式であり、根拠の妥当性と検討の中身はレビューで確かめる。
 形式検証は害が大きく通常の試験が届きにくい性質を保証範囲・実効性・費用で選び、特定の語の有無を適用・不適用の根拠にしない。
 
-レーンの検査では次を守る（各オプションの意味は`atk run-script plan-check -- --help`が示す）。
+レーンの検査では次を守る（各オプションの意味は`atk run-script wi-processing-list-check -- --help`が示す）。
 
 - `--selection-file`と`--lane`を付けた検査は、`再開位置`を持たない未統合のWIの全件に`--added-wi`を加えた集合と`related_wis`の一致を求める。
   `再開位置`を持つWIは既存の計画を引き継ぐため、`related_wis`へ含めると余剰として拒否される。
@@ -167,7 +167,7 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
    画面レビューの合格を受理する前に、`類例の比較:`に製品内の同種画面か探索の範囲と外見の判定があることも確かめる。
    レビュー返却の`気付いた改善点:`にある差分外の既存不良も、同じ手順書に沿って処置へ渡す。
    `agent-toolkit:atk-mode/references/workflow-phases.md`「用語」に従う。
-4. 完了判定を引き継ぎ記録へ記録し、`atk plans commit <計画ファイル名>`で計画バンドルを保存する。
+4. 完了判定を引き継ぎ記録へ記録し、`atk wi-processing-lists commit <計画ファイル名>`で計画バンドルを保存する。
    WIの無い依頼で保存したAWIは`atk wi adopt`で終える。
 5. 合意した公開範囲で`agent-toolkit:atk-mode/playbooks/publish.md`に従って公開する。
    `agent-toolkit:atk-mode/playbooks/report-completion.md`で成果、検証、公開の結果をまとめた作業完了報告を届け、同書の終了処理まで行う。
@@ -175,4 +175,4 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
 
 ## 返す報告に含める項目
 
-計画の要否、詳細化したWIと新しく保存したAWI、計画ファイルの絶対パス、`plan-create`と`plan-check`の終了コードと警告、確認へ回した事項、メインによる起動では実装、実行レビュー、計画の保存、公開の結果を返す。
+計画の要否、詳細化したWIと新しく保存したAWI、計画ファイルの絶対パス、`wi-processing-list-create`と`wi-processing-list-check`の終了コードと警告、確認へ回した事項、メインによる起動では実装、実行レビュー、計画の保存、公開の結果を返す。

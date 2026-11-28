@@ -384,7 +384,7 @@ def test_registered_plan_create_runs_outside_repository_without_pythonpath(tmp_p
 
     assert result.returncode == 0, result.stderr
     output = pathlib.Path(result.stdout.strip())
-    assert output == isolated_home / ".claude/plans/01-0000_external-entry.md"
+    assert output == isolated_home / ".claude/wi-processing-lists/01-0000_external-entry.md"
     assert output.is_file()
 
 
@@ -458,3 +458,13 @@ def test_string_system_exit_is_reported_as_failure_with_next_action(
     assert "入力ファイルが無い" in lines[0]
     assert lines[1].startswith("次の操作: ")
     assert "atk run-script plan-check -- --help" in lines[1]
+
+
+@pytest.mark.parametrize("operation", ["create", "check", "progress", "commits", "rewrite"])
+def test_processing_list_run_script_name_uses_same_entry_as_legacy_name(operation: str) -> None:
+    parser = argparse.ArgumentParser()
+    run_script.build_parser(parser)
+    name = f"wi-processing-list-{operation}"
+    args = parser.parse_args([name])
+
+    assert run_script.registered_script_path(args.script_name) == run_script.registered_script_path(f"plan-{operation}")

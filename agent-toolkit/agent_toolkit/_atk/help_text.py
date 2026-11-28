@@ -20,7 +20,6 @@ from typing import Any
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.help_wi_attachments import ATTACHMENT_HELP
 from agent_toolkit._common import skill_modes
-from agent_toolkit._plan import locations as _plan_locations
 
 ROOT_DESCRIPTION = "WIキュー、計画、レビュー記録、一時領域と委譲セッションを操作する。\n\n目的: agent-toolkitのWIキュー、計画ファイル、レビュー指摘管理表、managed-tempと委譲支援を1つのコマンドから操作する。\n利用場面: ユーザーとエージェントが、AWIの投入から計画、実装、保存までの一連の作業を進めるとき。\n対象と出力: サブコマンドを指定しない場合はコマンド一覧を標準出力へ書き、何も変更しない。実際の読み書きは各サブコマンドが行う。`AI_AGENT`・`CODEX_CI`・`CLAUDECODE`・`CURSOR_AGENT`のいずれかが設定されたエージェント環境では、標準出力と標準エラーを分けて保持する。標準出力と標準エラーの合計がUTF-8で49152バイトを超える場合は、大きい方のストリームを（残りも単独で49152バイトを超えればそれも）生成側が新規managed-tempへ保存し、標準出力には`保存先: <絶対パス>`・`行数: <N>`、標準エラーには`標準エラー保存先: <絶対パス>`・`標準エラー行数: <N>`を返す。49152バイトを超える量を保存した場合は、続けて推定トークン数と範囲を選んで読む注意を`注意: `で始まる1行で返す。結果をファイルとして受け取る呼び出し（FILENAMEを2件以上指定するか`--all`を指定した`atk wi show`、`atk run-script session-review-evidence`の`--user-events`、`atk review-audit pending`）は短い標準出力も保存する。保存後は、`--user-events`が`kind`が`user`の行ごとに`発話: record=<record> line=<line> <本文の冒頭>`を続けて書く。`session-review-evidence`の`--grep`・`--tool-calls`は長い結果を保存した場合だけ、記録位置・kind・存在するrole/tool・改行を空白にした本文の先頭160文字を1件1行で続けて書く（短縮時は`…`、該当なしは`一致: 0件`）。一致が20件を超える場合は、全件数・kindとrole/tool別の件数・記録別の件数に続けて保存順の先頭20件だけを書き、残り件数と保存先から読む方法を示す。`--summary-only`と`--fixed-string`はこの一覧の対象外とする。これらを除き、合計が49152バイト以下の出力は直接表示する。`--help`の表示と、`atk info`のように結果を表示して終わるサブコマンドも同じ量で判定する。引数の誤りは標準エラーへ直接書き、終了コード2で終わる。`atk serve`、`atk wi process-loop`の常駐、`atk agents logs --follow`は対象外とし、自身で49152バイト以内の要約を書く`atk agents wait`は標準出力を保存せず、合計が超える場合は標準エラーだけを保存する。エージェント環境でない場合は出力を変えない。保存先は最終更新から7日で自動削除される。\n前提: private-notesを扱うサブコマンドは`atk config get private_notes`が返すリポジトリを使う。\n復元・後始末: 本コマンド自身は状態を残さない。各サブコマンドの後始末はそのコマンドの`--help`に示す。"
 ROOT_EPILOG = "各コマンドの詳細は`atk <コマンド> --help`で表示する。階層コマンドではさらに`atk <コマンド> <サブコマンド> --help`を使う。\n\n実行例:\n\n  atk wi list\n  atk config show"
@@ -312,31 +311,59 @@ HELP: dict[str, dict[str, str]] = {
         "description": "保持中の追加指示を破棄する。\n\n目的: 未配送の追加指示を全件取り消す。\n利用場面: 投入した追加指示を送らない判断へ変えたとき。\n対象と出力: 追加指示の状態ファイルを削除し、破棄した件数を標準出力へ書く。保持中の追加指示が無い場合も、その状態を書いて正常終了する。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。\n復元・後始末: 破棄した本文は復元できないため、必要な場合は同じ本文を投入し直す。",
         "epilog": "実行例:\n\n  atk wi process-loop instruct-cancel",
     },
-    "atk plans": {
-        "summary": "計画ファイルを取得・保存・一覧表示する",
-        "description": "計画ファイルを取得・保存・一覧表示する。\n\n目的: 保存済み計画を`~/.claude/plans`へ取得し、計画ファイルまたはCI対応レビュー指摘管理表をprivate-notesへ保存する。`~/.claude/plans`の計画の一覧も提供する。\n利用場面: 保存済み計画の再編集、計画バンドルの保存、CI対応レビュー指摘管理表の保存、作業中の計画の確認をするとき。保存の契機は、計画バンドルでは`agent-toolkit:atk-mode/references/plan-storage.md`、CI対応レビュー指摘管理表では`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`が定める。\n対象と出力: `~/.claude/plans`配下とprivate-notesのplans配下を読み書きする。サブコマンドを指定しない場合はサブコマンド一覧を標準出力へ書き、何も変更しない。\n前提: 同期相手が無ければローカルだけで完了する。\n復元・後始末: `commit`はcommitとpushまで行う。取り消しはprivate-notesのGit履歴から行う。",
-        "epilog": "実行例:\n\n  atk plans commit 01-0900_example.md",
+    "atk wi-processing-lists": {
+        "summary": "処理対象WI一覧を取得・保存・一覧表示する",
+        "description": (
+            "処理対象WI一覧を取得・保存・一覧表示する。"
+            "\n\n目的: 関連するWIと付属記録を同じ単位で扱う。"
+            "\n利用場面: 保存済みの一覧を更新するか、作業中の一覧を確認するとき。"
+            "\n対象と出力: 引数なしでは新旧の作業先にある一覧を表示する。"
+            "\n前提: 旧名の `atk plans` でも同じ操作を実行できる。"
+            "\n復元・後始末: 保存結果はprivate-notesのGit履歴から復元できる。"
+        ),
+        "epilog": "実行例:\n\n  atk wi-processing-lists list",
     },
-    "atk plans checkout": {
-        "summary": "保存済み計画バンドルまたはCI対応レビュー指摘管理表を`~/.claude/plans`へ取得する",
-        "description": "保存済み計画バンドルまたはCI対応レビュー指摘管理表を`~/.claude/plans`へ取得する。\n\n目的: 保存済みバンドルを再編集できる状態にする。\n利用場面: 保存後の計画またはCI対応レビュー指摘管理表へ追記するとき。\n対象と出力: private-notesのplans配下から`~/.claude/plans`直下へバンドルを複写し、取得時点を記録する。取得結果のパスを標準出力へ書く。\n前提: PLAN_FILEは`private-notes/plans/`からの相対パスで指定する。`~/.claude/plans`に同名ファイルがある場合は取得しない。\n復元・後始末: 取得後の変更は`atk plans commit`で保存する。取得後の作業バンドルを取り消した場合も同じコマンドで取得記録を回収する。",
-        "epilog": "実行例:\n\n  atk plans checkout 2026/09/01-0900_example.md",
+    "atk wi-processing-lists checkout": {
+        "summary": "保存済みの一覧またはCI対応レビュー指摘管理表を作業先へ取得する",
+        "description": (
+            "保存済みの一覧と付属記録を作業先へ取得する。"
+            "\n\n目的: 保存済みの記録を編集できるようにする。"
+            "\n利用場面: 保存済みの一覧やCI対応レビュー指摘管理表を更新するとき。"
+            "\n対象と出力: 取得元と同じ名前の作業ディレクトリに複写し、取得したパスを表示する。"
+            "\n前提: 新旧に同じ相対パスがある場合は絶対パスで指定する。同名の作業ファイルは上書きしない。"
+            "\n復元・後始末: 更新後は `atk wi-processing-lists commit` で取得元へ保存する。"
+        ),
+        "epilog": "実行例:\n\n  atk wi-processing-lists checkout 2026/09/01-example-abcd.md",
     },
-    "atk plans commit": {
-        "summary": "作業中の計画バンドルまたはCI対応レビュー指摘管理表を保存してcommit・pushする",
-        "description": "作業中の計画バンドルまたはCI対応レビュー指摘管理表を保存してcommit・pushする。\n\n目的: 指定した計画バンドルまたはCI対応レビュー指摘管理表を`~/.claude/plans`からprivate-notesのplans配下へ移し、対象限定commitを作成する。\n利用場面: 計画バンドルまたはCI対応レビュー指摘管理表の保存の契機に達したとき。契機は、計画バンドルでは`agent-toolkit:atk-mode/references/plan-storage.md`、CI対応レビュー指摘管理表では`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`が定める。\n対象と出力: 計画バンドルは年月階層へ、CI対応レビュー指摘管理表は`plans/ci/`へ移し、`--skip-push`を指定しなければpushする。取得記録がある場合は記録した保存先へ内容を書き込み、成功後に記録を回収する。保存済みの計画バンドルを指定した場合に、`~/.claude/plans`直下へ同じstemのファイルが残っているときは、保存先へ反映しないまま成功と報告せず、非0の終了コードで失敗する。\n前提: PLAN_FILEは`~/.claude/plans`直下のメイン計画ファイル名、`private-notes/plans/`からの相対のメイン計画パス、または`"
-        + CI_REVIEW_TABLE_NAME_FORMAT
-        + "`で指定する。\n復元・後始末: 保存元が取得時点の内容とも作業側の内容とも異なる場合は双方を変更せず失敗する。commitまたはpushに失敗した場合は作業側を保持するため、同じコマンドで再開できる。",
-        "epilog": "実行例:\n\n  atk plans commit /absolute/home/.claude/plans/01-0900_example.md",
+    "atk wi-processing-lists commit": {
+        "summary": "一覧と付属記録またはCI対応レビュー指摘管理表をprivate-notesへ保存する",
+        "description": (
+            "一覧と付属記録またはCI対応レビュー指摘管理表をprivate-notesへ保存する。"
+            "\n\n目的: 作業中の記録を後から参照できるようにする。"
+            "\n利用場面: 実行レビューの収束後やCI対応の記録を保存するとき。"
+            "\n対象と出力: 新規の一覧はwi-processing-lists、取得した一覧は取得元に保存する。"
+            "CI対応レビュー指摘管理表は保存先のciに置く。対象を限定したcommitとpushを行う。"
+            "\n前提: ローカルだけに保存する場合は --skip-push を指定する。"
+            "\n復元・後始末: 保存に失敗した場合は作業ファイルを保持する。"
+        ),
+        "epilog": "実行例:\n\n  atk wi-processing-lists commit 01-0900_example.md",
     },
-    "atk plans list": {
-        "summary": "`~/.claude/plans`に残る計画バンドルを一覧表示する",
-        "description": "`~/.claude/plans`に残る計画バンドルを一覧表示する。\n\n目的: `~/.claude/plans`に残る計画ファイル（メイン）を、所有セッションと計画バンドルの最終更新時刻とともに列挙し、保存先へ未反映の計画を判別できるようにする。\n利用場面: セッション終了時の通知が対象としない、他のセッションが所有する計画と計画の所有記録を持たない計画の滞留を調べるとき。\n対象と出力: `~/.claude/plans`配下を読み取り、標準出力へ1行1レコードのTSVで書く。各行はメイン計画の絶対パス、所有セッション識別子、最終更新時刻をこの順にタブ区切りで並べ、各セルはJSON値ではない。所有記録が無い計画の所有セッションは`なし`と書く。エージェント環境の長い出力は生成側が全量を保存して保存先と行数を返す。走査の前に、古いバージョンが`~/.claude/plans`へ残したレビュー指摘管理表のロックファイルを削除する。計画ファイルは変更しない。\n前提: なし。`~/.claude/plans`が無い場合と対象が無い場合は何も出力しない。\n復元・後始末: 読み取りだけを行うため不要。",
-        "epilog": "実行例:\n\n  atk plans list",
+    "atk wi-processing-lists list": {
+        "summary": "新旧の作業先に残る処理対象WI一覧を表示する",
+        "description": (
+            "新旧の作業先に残る処理対象WI一覧を表示する。"
+            "\n\n目的: まだ保存していない一覧を把握する。"
+            "\n利用場面: 作業中の一覧と所有セッションを確かめるとき。"
+            "\n対象と出力: 絶対パス・所有セッション・最終更新時刻の順でTSVを出力する。"
+            "所有記録が無ければ所有セッションは「なし」、該当する一覧が無ければ空になる。"
+            "\n前提: 旧作業先と新作業先の両方が対象。"
+            "\n復元・後始末: 一覧の本文は変更しない。"
+        ),
+        "epilog": "実行例:\n\n  atk wi-processing-lists list",
     },
     "atk serve": {
-        "summary": "WI・計画・セッションのWebサーバーを起動しログを表示する",
-        "description": "WI・計画・セッションのWebサーバーを起動しログを表示する。\n\n目的: ワークアイテム、計画ファイル、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n利用場面: ユーザーがAWIの投入、編集、採否、計画ファイルとセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。`logs`はuser serviceのjournal直近100行を表示し、`--follow`では追従する。\n前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。参照元も`atk config`の`serve_*`キーで指定し、旧`serve.toml`は自動で移行する。ログ表示にはjournalctlが必要である。\n復元・後始末: 停止はそのプロセスの終了で行う。ブラウザーから行った変更はprivate-notesへcommitする。",
+        "summary": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する",
+        "description": "WI・処理対象WI一覧・セッションのWebサーバーを起動しログを表示する。\n\n目的: ワークアイテム、処理対象WI一覧、セッションをブラウザーから扱うWebサーバーを起動し、運用ログを参照する。\n利用場面: ユーザーがAWIの投入、編集、採否、処理対象WI一覧とセッションの閲覧をブラウザーで行うとき、または障害を調査するとき。\n対象と出力: 通常は指定したホストとポートで待機し、private-notesを読み書きする。`logs`はuser serviceのjournal直近100行を表示し、`--follow`では追従する。\n前提: 待受のホストとポートは、オプション、環境変数`AGENT_TOOLKIT_SERVE_HOST`と`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の`serve_host`・`serve_port`の順に解決する。参照元も`atk config`の`serve_*`キーで指定し、旧`serve.toml`は自動で移行する。ログ表示にはjournalctlが必要である。\n復元・後始末: 停止はそのプロセスの終了で行う。ブラウザーから行った変更はprivate-notesへcommitする。",
         "epilog": "実行例:\n\n  atk serve --port=28766\n  atk serve logs --follow",
     },
     "atk config": {
@@ -690,16 +717,6 @@ HELP["atk worktree-stash"]["description"] += (
     "\nGC保護と回収: saveは退避を共有refでも保護する。"
     "復元後のdropは固有refと対応する共有保護を回収する。update-dotfilesはpull前に旧update-dotfiles退避を保護し、"
     "今回の退避だけ復元成功後に回収する。"
-)
-for _command in ("atk plans checkout", "atk plans commit"):
-    HELP[_command]["description"] += (
-        f"\n計画の現行名: {_plan_locations.PLAN_NAME_FORMAT}。"
-        "保存済み計画は`private-notes/plans/`相対またはそのroot配下の絶対パスで指定できる。"
-    )
-HELP["atk plans commit"]["description"] += "作業中の計画は`~/.claude/plans`直下の名前またはそのroot配下の絶対パスで指定できる。"
-HELP["atk plans checkout"]["description"] = HELP["atk plans checkout"]["description"].replace(
-    "PLAN_FILEは`private-notes/plans/`からの相対パスで指定する。",
-    "PLAN_FILEは`private-notes/plans/`相対またはそのroot配下の絶対パスで指定する。",
 )
 HELP["atk wi show"]["description"] += (
     "\n全文を保存した場合は、保存先・行数・読取に続けて、記入欄がある項目を"

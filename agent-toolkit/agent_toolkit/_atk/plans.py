@@ -51,28 +51,28 @@ def build_parser(parser) -> None:
         required=False,
         show_help_when_missing=True,
     )
-    checkout_parser = _atk_help.add_command(sub, "checkout", **_atk_help.HELP["atk plans checkout"])
+    checkout_parser = _atk_help.add_command(sub, "checkout", **_atk_help.HELP["atk wi-processing-lists checkout"])
     checkout_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
-        help="`private-notes/plans/`相対またはそのroot配下の絶対パス（計画メインファイル・CI対応レビュー指摘管理表）",
+        help="新旧の保存先からの相対パス、または保存先配下の絶対パス",
     )
-    commit_parser = _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk plans commit"])
+    commit_parser = _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk wi-processing-lists commit"])
     commit_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
         help=(
-            f"`~/.claude/plans`直下のメイン計画ファイル名（{_plan_file.PLAN_NAME_FORMAT}）、"
-            "`private-notes/plans/`相対のyyyy/MM/<ファイル名>、これらのroot配下の絶対パス、または"
+            f"作業中の一覧のファイル名（{_plan_file.PLAN_NAME_FORMAT}）、保存先からの相対パス、"
+            "新旧の作業先・保存先配下の絶対パス、または"
             f"{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}。"
         ),
     )
     commit_parser.add_argument(
         "--skip-push",
         action="store_true",
-        help="`private-notes/plans/`へ対象限定commitを作成し、pushは行わない",
+        help="対象限定commitを作成し、pushは行わない",
     )
-    _atk_help.add_command(sub, "list", **_atk_help.HELP["atk plans list"])
+    _atk_help.add_command(sub, "list", **_atk_help.HELP["atk wi-processing-lists list"])
 
 
 def _resolve_progress_source(
