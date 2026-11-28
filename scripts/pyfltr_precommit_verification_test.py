@@ -1,0 +1,518 @@
+import json
+import pathlib
+import subprocess
+from typing import Any
+
+import pyfltr_precommit
+import pytest
+from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
+from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
+
+
+@pytest.mark.parametrize("failure", ["missing-file", "git-listing"])
+def test_consumer_failure_reports_diagnostic_and_retry(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
+) -> None:
+    repository = _repository(tmp_path)
+    monkeypatch.chdir(repository)
+    source = "src/missing.py" if failure == "missing-file" else "src/a.py"
+    diagnostic = source if failure == "missing-file" else "listing-failed"
+    if failure == "git-listing":
+        monkeypatch.setattr(
+            pyfltr_precommit.git_command,
+            "run",
+            lambda *args, **kwargs: subprocess.CompletedProcess([], 1, b"", b"listing-failed"),
+        )
+    assert pyfltr_precommit.main(["--consumer-tests", source]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert diagnostic in captured.err
+    assert "次の操作:" in captured.err
+    assert "--consumer-tests" in captured.err
+
+
+@pytest.mark.parametrize(
+    "targets, expected",
+    [(["src/a.py"], 1), (["src/a.py", "src/consumer_test.py"], 0), (["src"], 0), ([], 0)],
+)
+@pytest.mark.parametrize("options", [["--output-format", "json"], ["--output-format=json"], ["--no-exclude"], []])
+def test_verify_run_discovers_consumers_from_public_argv(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, targets: list[str], expected: int, options: list[str]
+) -> None:
+    repository = _repository(tmp_path)
+    (repository / "src" / "consumer_test.py").write_text("import a as alias\n", encoding="utf-8")
+    commit_all(repository, "consumer")
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=["run", *options, *targets])
+    assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == expected
+
+
+def test_consumer_and_verify_modes_are_exclusive() -> None:
+    with pytest.raises(SystemExit) as exc:
+        pyfltr_precommit.main(["--consumer-tests", "--verify-run", "01RUN"])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("include", [False, True])
+def test_document_consumers_are_required_by_both_verification_operations(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], include: bool
+) -> None:
+    document = "docs/behavior.md"
+    consumer = "reader_test.py"
+    root = init_repository(
+        tmp_path / "repo", files={document: "# 手順", consumer: f"SOURCE = {document!r}"}, commit_message="init"
+    )
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    assert pyfltr_precommit.main(["--consumer-tests", document]) == 0
+    snapshot = json.loads(capsys.readouterr().out)
+    assert len(snapshot["candidates"]) == 1
+    assert snapshot["candidates"][0]["required"] is False
+    review = tmp_path / "review.json"
+    review.write_text(
+        json.dumps(
+            {**snapshot, "decisions": [{"source": document, "test": consumer, "include": True, "reason": "文書を読む"}]}
+        ),
+        encoding="utf-8",
+    )
+    argv = ["run", "--no-always-targets", document, *([consumer] if include else [])]
+    options = ["--consumer-review", str(review)]
+    _install_pyfltr(monkeypatch, root, pytest_started_at=_iso(60), argv=argv)
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(argv), *options]) == int(not include)
+    assert pyfltr_precommit.main(["--verify-run", "01RUN", *options]) == int(not include)
+
+
+@pytest.mark.parametrize("base_given", [False, True], ids=["individual", "composed"])
+def test_scan_contract_required_in_scoped_argv_and_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base_given: bool
+) -> None:
+    source = "pytools/agents_exit_session.py"
+    test = "agent-toolkit/agent_toolkit/warning_actionability_invariant_test.py"
+    other_test = "unrelated_test.py"
+    root = init_repository(
+        tmp_path / "repo", files={source: "before = True\n", test: "", other_test: ""}, commit_message="基点"
+    )
+    base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+    (root / source).rename(root / "changed.py")
+    run_git(root, "add", "-A", "--", source, "changed.py")
+    if base_given:
+        commit_all(root, "候補")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    options = ["--against", base] if base_given else []
+    assert pyfltr_precommit.main(["--consumer-tests", *options, "changed.py"]) == 0
+    candidate = json.loads(capsys.readouterr().out)
+    assert test in {row["test"] for row in candidate["cross_contracts"]}
+    assert pyfltr_precommit.main(["--consumer-tests", *options, source, "changed.py", other_test, test]) == 0
+    more_targets = json.loads(capsys.readouterr().out)
+    assert more_targets["cross_contracts"] == candidate["cross_contracts"]
+    for targets in ([other_test], [other_test, test]):
+        complete = test in targets
+        argv = ["run", "--no-always-targets", "changed.py", *targets]
+        assert pyfltr_precommit.main(["--check-argv", json.dumps(argv), *options]) == int(not complete)
+        if not complete:
+            assert test in capsys.readouterr().err
+        if base_given:
+            _install_pyfltr(monkeypatch, root, pytest_started_at=_iso(60), argv=argv)
+            assert pyfltr_precommit.main(["--verify-run", "01RUN", *options]) == int(not complete)
+
+
+@pytest.mark.parametrize("base_given", [False, True], ids=["individual", "composed"])
+@pytest.mark.parametrize("remap", [False, True], ids=["entry", "registration"])
+def test_registered_local_dispatch_is_required_in_scoped_argv_and_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base_given: bool, remap: bool
+) -> None:
+    registry = "agent-toolkit/agent_toolkit/_atk/run_script.py"
+    package = pathlib.PurePosixPath(registry).parents[1]
+    entry = (package / "old_entry.py").as_posix()
+    other_contracts = (
+        "agent-toolkit/agent_toolkit/hook_budget_test.py",
+        "agent-toolkit/agent_toolkit/atk_help_test.py",
+        "markdown_link_anchor_invariant_test.py",
+    )
+    registration = 'from pathlib import Path\nSCRIPT_PATHS = {"task-name": Path("agent_toolkit/old_entry.py")}\n'
+    imports = "from argparse import Namespace\nfrom agent_toolkit._atk.run_script import dispatch\n"
+    local = imports + '\ndef test_command():\n    args = Namespace(script_name="task-name")\n    assert dispatch(args) == 0\n'
+    inline = imports + '\ndef test_command():\n    assert dispatch(Namespace(script_name="task-name")) == 0\n'
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            registry: registration,
+            entry: "",
+            **dict.fromkeys(other_contracts, ""),
+            entry.replace("old_entry", "new_entry"): "",
+            "inline_test.py": inline,
+            "local_test.py": local,
+            "dynamic_test.py": local.replace('"task-name"', "name()"),
+            "unregistered_test.py": local.replace('"task-name"', '"test-double"'),
+            "unused_test.py": imports,
+        },
+        commit_message="基点",
+    )
+    base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+    source, value = (registry, registration.replace("old_entry", "new_entry")) if remap else (entry, "updated = True\n")
+    (root / source).write_text(value, encoding="utf-8")
+    if base_given:
+        commit_all(root, "候補")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    options = ["--against", base] if base_given else []
+    assert pyfltr_precommit.main(["--consumer-tests", *options, source]) == 0
+    candidate = json.loads(capsys.readouterr().out)
+    assert {row["test"] for row in candidate["cross_contracts"] if row["reason"] == "registered-script:task-name"} == {
+        "inline_test.py",
+        "local_test.py",
+    }
+    review = tmp_path / "consumer-review.json"
+    candidate["decisions"] = [
+        {
+            "source": row["source"],
+            "test": row["test"],
+            "include": False,
+            "reason": "dispatch自体は変わらず、個々の登録コマンドの利用は静的選定で判定する",
+        }
+        for row in candidate["candidates"]
+        if not row["required"]
+    ]
+    review.write_text(json.dumps(candidate), encoding="utf-8")
+    options += ["--consumer-review", str(review)]
+    for extra in ([], ["local_test.py"]):
+        argv = ["run", "--no-always-targets", source, *other_contracts, "inline_test.py", *extra]
+        assert pyfltr_precommit.main(["--check-argv", json.dumps(argv), *options]) == int(not extra)
+        if not extra:
+            assert "local_test.py" in capsys.readouterr().err
+        if base_given:
+            _install_pyfltr(monkeypatch, root, pytest_started_at=_iso(60), argv=argv)
+            assert pyfltr_precommit.main(["--verify-run", "01RUN", *options]) == int(not extra)
+
+
+@pytest.mark.parametrize("include_consumer", [False, True])
+def test_scoped_run_is_only_reusable_for_lane_verification(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, include_consumer: bool
+) -> None:
+    repository = _repository(tmp_path)
+    consumer = "src/consumer_test.py"
+    (repository / consumer).write_text("import a\n", encoding="utf-8")
+    commit_all(repository, "consumer")
+    monkeypatch.chdir(repository)
+    argv = ["run", "--no-always-targets", "src/a.py"]
+    if include_consumer:
+        argv.append(consumer)
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv)
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(argv)]) == int(not include_consumer)
+    assert (pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN").run_id == "01RUN") is include_consumer
+    assert pyfltr_precommit.find_reusable_run(repository, "pyfltr").run_id is None
+
+
+@pytest.mark.parametrize("option", ["--pytest-args=-v", "--pytest-args=-v -rA --maxfail=10", "--only-failed"])
+def test_planned_argv_rejects_same_non_neutral_input_as_verify(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], option: str
+) -> None:
+    repository = _repository(tmp_path)
+    monkeypatch.chdir(repository)
+    planned = ["run", option, "src/a.py"]
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(planned)]) == 1
+    diagnostic = capsys.readouterr().err
+    assert option in diagnostic
+    assert "次の操作:" in diagnostic and "--check-argv" in diagnostic
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=planned)
+    result = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN")
+    assert result.run_id is None
+    assert option in result.reason
+
+
+def test_ambiguous_candidate_proof_is_shared_by_preflight_and_verify(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository = _repository(tmp_path)
+    (repository / "unrelated_test.py").write_text("# a.pyという名称への言及だけ\n", encoding="utf-8")
+    commit_all(repository, "candidate")
+    monkeypatch.chdir(repository)
+    planned = ["run", "src/a.py"]
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(planned)]) == 1
+    snapshot = pyfltr_precommit.consumer_tests(repository, ["src/a.py"])
+    proof = tmp_path / "proof.json"
+    review = {
+        **snapshot,
+        "decisions": [
+            {
+                "source": "src/a.py",
+                "test": "unrelated_test.py",
+                "include": False,
+                "reason": "コメントでのみ名称へ言及し、対象の処理を利用しない",
+            }
+        ],
+    }
+    proof.write_text(json.dumps(review), encoding="utf-8")
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(planned), "--consumer-review", str(proof)]) == 0
+    assert "未確認" in capsys.readouterr().out
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=planned)
+    assert pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", review=review).run_id == "01RUN"
+    (repository / "unrelated_test.py").write_text("# 別の内容でa.pyに言及\n", encoding="utf-8")
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(planned), "--consumer-review", str(proof)]) == 1
+    diagnostic = capsys.readouterr().err
+    assert "次の操作:" in diagnostic and "--consumer-tests" in diagnostic and "--consumer-review" in diagnostic
+
+
+@pytest.mark.parametrize("value", ["{}", "[1]", "null", "invalid"])
+def test_preflight_rejects_invalid_argv_json(value: str) -> None:
+    assert pyfltr_precommit.main(["--check-argv", value]) == 2
+
+
+@pytest.mark.parametrize("planned", [["fast"], ["run", "--commands=ruff-check"], ["run", "--commands", "ruff-check"]])
+def test_preflight_rejects_known_pytest_scope_omissions(planned: list[str]) -> None:
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(planned)]) == 1
+
+
+@pytest.mark.parametrize("scope", ["none", "incomplete", "covering", "scan-incomplete", "scan-covering"])
+def test_integration_cross_contracts_runs_only_uncovered_scope(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scope: str
+) -> None:
+    repository = _repository(tmp_path)
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+    scanning = scope.startswith("scan-")
+    if scanning:
+        (repository / "pytools").mkdir()
+        (repository / "src" / "a.py").rename(repository / "pytools" / "a.py")
+    else:
+        (repository / "src" / "a.py").write_text("child.terminate()\n" if scope != "none" else "x = 2\n", encoding="utf-8")
+    required = (
+        "agent-toolkit/agent_toolkit/warning_actionability_invariant_test.py"
+        if scanning
+        else "subprocess_stop_invariant_test.py"
+    )
+    if scope != "none":
+        (repository / required).parent.mkdir(parents=True, exist_ok=True)
+        (repository / required).touch()
+    commit_all(repository, "合成候補")
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    calls = _install_pyfltr(
+        monkeypatch,
+        repository,
+        pytest_started_at=_iso(60),
+        argv=["run", "--no-always-targets", required if scope.endswith("covering") else "unrelated_test.py"],
+    )
+    native = subprocess.run
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if argv[0] == "pyfltr":
+            calls.append(argv[1:])
+            return subprocess.CompletedProcess(argv, 7)
+        return native(argv, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    incomplete = scope.endswith("incomplete")
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == (7 if incomplete else 0)
+    if scope == "none":
+        assert not calls
+    else:
+        assert any(call[0] == "show-run" for call in calls)
+        assert [call for call in calls if call[0] == "run"] == (
+            [
+                [
+                    "run",
+                    "--no-fix",
+                    "--commands=pytest",
+                    "--no-always-targets",
+                    "--no-exclude",
+                    "--no-quiet",
+                    "--output-format=jsonl",
+                    required,
+                ]
+            ]
+            if incomplete
+            else []
+        )
+
+
+def _override_repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
+    original = "class Base:\n    def request(self, method: str) -> str:\n        return method\n"
+    repository = init_repository(
+        tmp_path / "repo",
+        files={
+            "base.py": original,
+            "proxy_helper.py": (
+                "from base import Base\nclass Proxy(Base):\n    def request(self, method: str) -> str:\n        return method\n"
+            ),
+            "other_test.py": "",
+        },
+    )
+    base = commit_all(repository, "init")
+    (repository / "base.py").write_text(
+        original.replace("method: str)", "method: str, *, quota: bool = False)"), encoding="utf-8"
+    )
+    commit_all(repository, "署名変更の候補")
+    return repository, base
+
+
+@pytest.mark.parametrize(
+    ("targets", "tools", "expect"),
+    [
+        (["other_test.py"], {"pyright": "succeeded"}, False),
+        (["other_test.py", "proxy_helper.py"], {"pyright": "skipped"}, False),
+        (["other_test.py", "proxy_helper.py"], {}, False),
+        (["other_test.py", "proxy_helper.py"], {"pyright": "succeeded"}, True),
+    ],
+)
+def test_verify_run_requires_override_path_and_type_success(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    targets: list[str],
+    tools: dict[str, str],
+    expect: bool,
+) -> None:
+    repository, base = _override_repository(tmp_path)
+    argv = ["run", "--no-always-targets", "--commands=pytest,pyright", *targets]
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv, other_status=tools, run_started_at=_iso(50))
+    assert (pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base).run_id is not None) is expect
+    reused = pyfltr_precommit.find_reusable_run(repository, "pyfltr", cross_required={"pyright": {"proxy_helper.py"}})
+    assert (reused.run_id == "01RUN") is expect
+
+
+def test_integration_runs_override_type_check_even_without_cross_test(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, base = _override_repository(tmp_path)
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60))
+    native = subprocess.run
+    pyfltr_calls = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if argv[0] == "pyfltr":
+            pyfltr_calls.append(argv)
+            return subprocess.CompletedProcess(argv, 7)
+        return native(argv, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == 7
+    assert pyfltr_calls == [
+        [
+            "pyfltr",
+            "run",
+            "--no-fix",
+            "--commands=pyright",
+            "--no-always-targets",
+            "--no-exclude",
+            "--no-quiet",
+            "--output-format=jsonl",
+            "proxy_helper.py",
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("include_reader", "commands", "expected"),
+    [
+        (False, {"pyright": "succeeded"}, 0),
+        (False, {"pyright": "skipped"}, 1),
+        (False, {}, 1),
+        (True, {"pytest": "succeeded", "pyright": "succeeded"}, 0),
+        (True, {"pytest": "skipped", "pyright": "succeeded"}, 1),
+        (True, {"pytest": "succeeded", "pyright": "skipped"}, 1),
+    ],
+)
+def test_new_integration_run_requires_success_of_each_required_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, include_reader: bool, commands: dict[str, str], expected: int
+) -> None:
+    repository, base = _override_repository(tmp_path)
+    if include_reader:
+        (repository / "spec.txt").write_text("新", encoding="utf-8")
+        (repository / "other_test.py").write_text(
+            "from pathlib import Path\ndef test_spec():\n    assert Path('spec.txt').read_text()\n", encoding="utf-8"
+        )
+        commit_all(repository, "直接読む入力を変更")
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    monkeypatch.setattr(pyfltr_precommit, "find_reusable_run", lambda *args, **kwargs: pyfltr_precommit.Reuse(None, ""))
+    native = subprocess.run
+    executed = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if argv[0] == "pyfltr":
+            executed.append(argv)
+            records = [
+                {
+                    "kind": "command",
+                    "command": key,
+                    "status": status,
+                    "files": 2 if key == "pyright" and include_reader else 1,
+                }
+                for key, status in commands.items()
+            ]
+            return subprocess.CompletedProcess(argv, 0, stdout="\n".join(map(json.dumps, records)))
+        return native(argv, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == expected
+    assert [argv[3] for argv in executed] == ["--commands=pyright,pytest" if include_reader else "--commands=pyright"]
+
+
+@pytest.mark.parametrize("include_reader", [False, True])
+@pytest.mark.parametrize("path_expression", ["Path('docs/spec.txt')", "Path(__file__).parent / 'docs/spec.txt'"])
+def test_verify_run_requires_reader_even_when_changed_document_is_not_an_argument(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, include_reader: bool, path_expression: str
+) -> None:
+    reader = "reader_test.py"
+    repository = init_repository(
+        tmp_path / "repo",
+        files={
+            "docs/spec.txt": "前",
+            "other_test.py": "",
+            reader: f"from pathlib import Path\ndef test_spec():\n    assert ({path_expression}).read_text()\n",
+        },
+    )
+    base = commit_all(repository, "init")
+    (repository / "docs/spec.txt").write_text("後", encoding="utf-8")
+    commit_all(repository, "本文を変更")
+    argv = ["run", "--no-always-targets", "--commands=pytest", reader if include_reader else "other_test.py"]
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv)
+    result = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base)
+    reused = pyfltr_precommit.find_reusable_run(repository, "pyfltr", cross_required={"pytest": {reader}})
+    assert (reused.run_id == "01RUN") is include_reader
+    if include_reader:
+        assert result.run_id == "01RUN"
+    else:
+        assert result.run_id is None and reader in result.reason
+
+
+@pytest.mark.parametrize("missing_tool", ["pytest", "pyright", None])
+def test_only_actual_command_targets_count_for_verification_and_integration_reuse(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, missing_tool: str | None
+) -> None:
+    root, base = _override_repository(tmp_path)
+    check = "from pathlib import Path\ndef test_spec():\n    assert Path('spec.txt').read_text()\n"
+    readers = {"first_test.py", "other_test.py"}
+    for path in readers:
+        (root / path).write_text(check, encoding="utf-8")
+    proxy = "proxy_helper.py"
+    (root / "second_proxy.py").write_text(
+        "from base import Base\nclass Second(Base):\n    def request(self, method: str, *, quota: bool = False) -> str:\n"
+        "        return method\n",
+        encoding="utf-8",
+    )
+    (root / "spec.txt").write_text("新", encoding="utf-8")
+    commit_all(root, "派生実装と直接読む試験")
+    typed = {proxy, "second_proxy.py"}
+    effective = {
+        "pytest": sorted(readers - ({"first_test.py"} if missing_tool == "pytest" else set())),
+        "pyright": sorted(typed - ({proxy} if missing_tool == "pyright" else set())),
+    }
+    argv = ["run", "--commands=pytest,pyright", *sorted(readers | typed)]
+    _install_pyfltr(
+        monkeypatch, root, pytest_started_at=_iso(60), argv=argv, other_status={"pyright": "succeeded"}, effective=effective
+    )
+    required = {"pytest": readers, "pyright": typed}
+
+    verified = pyfltr_precommit.find_reusable_run(root, "pyfltr", run_id="01RUN", base=base)
+    reused = pyfltr_precommit.find_reusable_run(root, "pyfltr", cross_required=required)
+
+    if missing_tool is None:
+        assert verified.run_id == reused.run_id == "01RUN"
+    else:
+        missing = "first_test.py" if missing_tool == "pytest" else proxy
+        assert verified.run_id is None and verified.reason == f"指定runの{missing_tool}で未検査の必須対象: {missing}"
+        assert reused.run_id is None
