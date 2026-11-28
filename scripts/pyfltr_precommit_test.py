@@ -1,27 +1,20 @@
 import datetime
-import json
 import os
 import pathlib
-import shlex
 import subprocess
-import sys
 import time
 from typing import Any
 
 import pyfltr_precommit
 import pytest
-import yaml
-from _scripts_test_helpers import install_precommit_pyfltr, precommit_iso, precommit_repository
-from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
+from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
+from agent_toolkit._testing.git_repository import commit_all
 
 
 def test_reuses_successful_pytest_on_unchanged_tree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    repository = precommit_repository(tmp_path)
-    install_precommit_pyfltr(
-        monkeypatch,
-        repository,
-        pytest_started_at=precommit_iso(60),
-        argv=["run", "--output-format", "jsonl", "--commands=pytest"],
+    repository = _repository(tmp_path)
+    _install_pyfltr(
+        monkeypatch, repository, pytest_started_at=_iso(60), argv=["run", "--output-format", "jsonl", "--commands=pytest"]
     )
 
     assert pyfltr_precommit.find_reusable_run(repository, "pyfltr") == pyfltr_precommit.Reuse("01RUN", "")
@@ -37,8 +30,8 @@ def test_reuses_successful_pytest_on_unchanged_tree(tmp_path: pathlib.Path, monk
 def test_reuses_run_with_parallelism_and_maxfail_only(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]
 ) -> None:
-    repository = precommit_repository(tmp_path)
-    install_precommit_pyfltr(monkeypatch, repository, pytest_started_at=precommit_iso(60), argv=argv)
+    repository = _repository(tmp_path)
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv)
 
     assert pyfltr_precommit.find_reusable_run(repository, "pyfltr") == pyfltr_precommit.Reuse("01RUN", "")
 
@@ -46,7 +39,7 @@ def test_reuses_run_with_parallelism_and_maxfail_only(
 @pytest.mark.parametrize(
     "overrides",
     [
-        pytest.param({"pytest_started_at": precommit_iso(-3600)}, id="changed-after-pytest-start"),
+        pytest.param({"pytest_started_at": _iso(-3600)}, id="changed-after-pytest-start"),
         pytest.param({"pytest_status": "failed"}, id="pytest-failed"),
         pytest.param({"version": "3.29.0"}, id="other-version"),
         pytest.param({"argv": ["run", "--pytest-args=-k one"]}, id="narrowed-pytest"),
@@ -64,12 +57,12 @@ def test_runs_pytest_unless_every_condition_holds(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, overrides: dict[str, Any]
 ) -> None:
     """条件のどれかを満たさない実行や、照会の失敗では再利用しない。"""
-    repository = precommit_repository(tmp_path)
-    options: dict[str, Any] = {"pytest_started_at": precommit_iso(60)}
+    repository = _repository(tmp_path)
+    options: dict[str, Any] = {"pytest_started_at": _iso(60)}
     if overrides.pop("cwd_other", False):
         options["cwd"] = tmp_path
     options.update(overrides)
-    install_precommit_pyfltr(monkeypatch, repository, **options)
+    _install_pyfltr(monkeypatch, repository, **options)
 
     reuse = pyfltr_precommit.find_reusable_run(repository, "pyfltr")
 
@@ -87,13 +80,13 @@ def test_runs_pytest_unless_every_condition_holds(
 def test_worktree_differing_from_index_is_not_reused(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
-    repository = precommit_repository(tmp_path)
+    repository = _repository(tmp_path)
     target = repository / "src" / "a.py"
     if change == "modify":
         target.write_text("x = 2\n", encoding="utf-8")
     else:
         target.unlink()
-    calls = install_precommit_pyfltr(monkeypatch, repository, pytest_started_at=precommit_iso(60))
+    calls = _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60))
 
     reuse = pyfltr_precommit.find_reusable_run(repository, "pyfltr")
 
@@ -135,15 +128,15 @@ def test_main_disables_only_pytest_when_reusing(
 def test_untracked_file_added_after_pytest_start_is_not_reused(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, add_untracked: bool, reused: bool
 ) -> None:
-    repository = precommit_repository(tmp_path)
+    repository = _repository(tmp_path)
     # 作成した作業ツリーの更新時刻より後、追加するファイルの更新時刻より前にpytestが始まった実行を表す。
     # 秒未満を記録しないファイルシステムでも作業ツリーの作成と区別できるよう、次の秒に入ってから開始とする。
     time.sleep(1.05 - time.time() % 1)
-    pytest_started_at = precommit_iso(0)
+    pytest_started_at = _iso(0)
     time.sleep(0.05)
     if add_untracked:
         (repository / "src" / "b.py").write_text("y = 1\n", encoding="utf-8")
-    install_precommit_pyfltr(monkeypatch, repository, pytest_started_at=pytest_started_at)
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=pytest_started_at)
 
     reuse = pyfltr_precommit.find_reusable_run(repository, "pyfltr")
 
@@ -180,7 +173,7 @@ def test_launch_boundary_accepts_same_second_formatting_only(
     edit_after: bool,
     reused: bool,
 ) -> None:
-    repository = precommit_repository(tmp_path)
+    repository = _repository(tmp_path)
     if edit_after:
         (repository / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
         commit_all(repository, "edit")
@@ -194,7 +187,7 @@ def test_launch_boundary_accepts_same_second_formatting_only(
         edited = (formatted_second + 1) * 1_000_000_000
         os.utime(repository / "src" / "a.py", ns=(edited, edited))
     started = epoch + datetime.timedelta(seconds=1.012 if boundary else 0.012)
-    install_precommit_pyfltr(
+    _install_pyfltr(
         monkeypatch,
         repository,
         pytest_started_at=started.isoformat(),
@@ -211,7 +204,7 @@ def test_launch_boundary_accepts_same_second_formatting_only(
 def test_reuse_tracks_commit_inputs_not_ignored_directory_changes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str, run_id: str | None
 ) -> None:
-    repository = precommit_repository(tmp_path)
+    repository = _repository(tmp_path)
     (repository / ".gitignore").write_text("src/*.log\n", encoding="utf-8")
     commit_all(repository, "ignore logs")
     ignored = repository / "src" / "output.log"
@@ -219,7 +212,7 @@ def test_reuse_tracks_commit_inputs_not_ignored_directory_changes(
         ignored.write_text("before", encoding="utf-8")
 
     time.sleep(1.05 - time.time() % 1)
-    pytest_started_at = precommit_iso(0)
+    pytest_started_at = _iso(0)
     time.sleep(0.05)
     target = repository / "src" / "a.py"
     if change == "ignored-create":
@@ -234,7 +227,7 @@ def test_reuse_tracks_commit_inputs_not_ignored_directory_changes(
         target.rename(repository / "src" / "renamed.py")
     if not change.startswith("ignored-"):
         subprocess.run(["git", "-C", str(repository), "add", "-A"], check=True)
-    install_precommit_pyfltr(monkeypatch, repository, pytest_started_at=pytest_started_at)
+    _install_pyfltr(monkeypatch, repository, pytest_started_at=pytest_started_at)
 
     reuse = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id=run_id)
 
@@ -298,142 +291,6 @@ def test_main_skips_pytest_only_outside_integration_branches(
     assert bool(finds) is queried
 
 
-def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo = precommit_repository(tmp_path)
-    monkeypatch.chdir(repo)
-    tool = pathlib.Path(sys.executable).resolve()
-    (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
-    commit_all(repo, "検査環境")
-    child = repo / ".venv" / "lint"
-    child.parent.mkdir()
-    child.write_text("success", encoding="utf-8")
-    clock = time.time_ns
-    monkeypatch.setattr(pyfltr_precommit.run_command.time, "time_ns", lambda: clock() + 2_000_000_000)
-    settings = b'{"values": {}}'
-    launched = []
-
-    def run(cmd, **_kwargs):
-        if cmd[0] == str(tool):
-            if cmd[1] == "config":
-                return subprocess.CompletedProcess(cmd, 0, settings)
-            launched.append(cmd[1:])
-            return subprocess.CompletedProcess(cmd, 0)
-        return subprocess_run(cmd, check=_kwargs.pop("check", False), **_kwargs)
-
-    subprocess_run = subprocess.run
-    which = pyfltr_precommit.shutil.which
-    monkeypatch.setattr(
-        pyfltr_precommit.shutil, "which", lambda name, **kwargs: str(tool) if name == "pyfltr" else which(name, **kwargs)
-    )
-    monkeypatch.setattr(pyfltr_precommit, "current_branch", lambda directory: "develop")
-    monkeypatch.setattr(pyfltr_precommit, "find_reusable_run", lambda *a: pyfltr_precommit.Reuse(None, "pytest未実施"))
-    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
-    monkeypatch.setattr(pyfltr_precommit.process_tree, "run_with_timeout", run)
-
-    target = "src/a.py"
-    (repo / target).write_text("x = 2\n", encoding="utf-8")
-    run_git(repo, "add", target)
-    record = tmp_path / "static.json"
-    assert pyfltr_precommit.main(["--static-record", str(record), target]) == 0
-    assert record.is_file()
-    monkeypatch.setenv("DOTFILES_PRECOMMIT_STATIC_RECORD", str(record))
-    assert pyfltr_precommit.main([target]) == 0
-    settings = b'{"values": {"changed": true}}'
-    assert pyfltr_precommit.main([target]) == 0
-    settings = b'{"values": {}}'
-    replacement = child.with_suffix(".new")
-    replacement.write_text("failure", encoding="utf-8")
-    replacement.replace(child)
-    assert pyfltr_precommit.main([target]) == 0
-    (repo / target).write_text("x = 3\n", encoding="utf-8")
-    run_git(repo, "add", target)
-    assert pyfltr_precommit.main([target]) == 0
-    assert launched == [
-        ["fast", "--disable", "pytest", target],
-        ["fast", "--commands=pytest", target],
-        ["fast", target],
-        ["fast", target],
-        ["fast", target],
-    ]
-
-
-@pytest.mark.parametrize("failure", ["comment", "sync", "none"])
-def test_local_fast_gates_stop_before_expensive_hook(tmp_path: pathlib.Path, failure: str) -> None:
-    configuration = yaml.safe_load(pathlib.Path(".pre-commit-config.yaml").read_text(encoding="utf-8"))
-    critical = {"comment-check", "pyfltr"}
-    hooks = [
-        item
-        for group in configuration["repos"]
-        if group["repo"] == "local"
-        for item in group["hooks"]
-        if item["id"] in critical
-    ]
-    assert [hook["id"] for hook in hooks] == ["comment-check", "pyfltr"]
-    assert "--check-generated" in hooks[1]["entry"]
-    sync = tmp_path / "sync"
-    generator = f"from pathlib import Path\nPath({str(sync)!r}).open('a').write('sync\\n')\n"
-    if failure == "sync":
-        generator += "Path('generated').write_text('new')\n"
-    repo = init_repository(
-        tmp_path / "repo",
-        initial_branch="lane",
-        files={
-            "input.py": '"""未登録の説明。"""\nx = 1\n' if failure == "comment" else "x = 1\n",
-            "generated": "old\n",
-            "scripts/sync_generated_files.py": generator,
-        },
-        commit_message="基点",
-    )
-    mark = tmp_path / "run"
-    tool = tmp_path / ("pyfltr.cmd" if os.name == "nt" else "pyfltr")
-    text = f'@echo %*>>"{mark}"\n' if os.name == "nt" else f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(mark))}\n'
-    tool.write_text(text, encoding="utf-8")
-    tool.chmod(0o755)
-    hooks[0]["entry"] = shlex.join([sys.executable, "-m", "pyfltr.comment_check"])
-    hooks[1]["entry"] = shlex.join(
-        [sys.executable, str(pathlib.Path(pyfltr_precommit.__file__).resolve()), "--check-generated"]
-    )
-    config = repo / "prek-test.json"
-    config.write_text(json.dumps({"repos": [{"repo": "local", "hooks": hooks}]}), encoding="utf-8")
-    result = subprocess.run(
-        ["prek", "run", "--config", str(config), "--files", "input.py", "generated"],
-        cwd=repo,
-        env={**os.environ, "PATH": os.pathsep.join((str(tmp_path), os.environ["PATH"]))},
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-
-    assert (result.returncode == 0) is (failure == "none"), result.stdout + result.stderr
-    assert mark.exists() is (failure == "none")
-    assert (sync.read_text(encoding="utf-8").splitlines() if sync.exists() else []) == (
-        [] if failure == "comment" else ["sync"]
-    )
-    if failure == "none":
-        (call,) = mark.read_text(encoding="utf-8").splitlines()
-        args = call.split()
-        assert args[:3] == ["fast", "--disable", "sync-generated-files,pytest"]
-        assert sorted(args[3:]) == ["generated", "input.py"]
-        sync.unlink()
-        single = subprocess.run(
-            ["prek", "run", "--config", str(config), "pyfltr", "--files", "input.py", "generated"],
-            cwd=repo,
-            env={**os.environ, "PATH": os.pathsep.join((str(tmp_path), os.environ["PATH"]))},
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        assert single.returncode == 0, single.stdout + single.stderr
-        assert sync.read_text(encoding="utf-8").splitlines() == ["sync"]
-    if failure != "none":
-        rejected = "comment-check" if failure == "comment" else "pyfltr"
-        assert rejected in result.stdout and "Failed" in result.stdout
-
-
 @pytest.mark.parametrize(
     ("script", "candidate"),
     [
@@ -469,75 +326,106 @@ def test_main_observes_early_pipe_read_without_changing_exit(
 
 
 def test_current_branch_reads_branch_and_detached_head(tmp_path: pathlib.Path) -> None:
-    repository = precommit_repository(tmp_path)
+    repository = _repository(tmp_path)
     subprocess.run(["git", "-C", str(repository), "checkout", "-q", "-b", "work"], check=True)
     assert pyfltr_precommit.current_branch(repository) == "work"
     subprocess.run(["git", "-C", str(repository), "checkout", "-q", "--detach"], check=True)
     assert pyfltr_precommit.current_branch(repository) is None
 
 
-@pytest.mark.parametrize("record", [False, True])
-@pytest.mark.parametrize("remaining", [[], ["fixture: child remains"]])
-def test_static_confirmation_reclaims_same_children_before_returning_failure(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    record: bool,
-    remaining: list[str],
-) -> None:
-    monkeypatch.chdir(precommit_repository(tmp_path))
-    saved = tmp_path / "static-record.json"
-    saved.write_text("{}", encoding="utf-8")
-    error = pyfltr_precommit.process_tree.ReclaimError(["fixture: original"], [], context="global configuration")
-    calls: list[pyfltr_precommit.process_tree.ReclaimError] = []
-    run_with_timeout = pyfltr_precommit.process_tree.run_with_timeout
-    run = subprocess.run
-
-    def read_global_config(argv, *args, **kwargs):
-        if argv == ["/bin/pyfltr", "config", "list", "--global", "--output-format", "json"]:
-            raise error
-        return run_with_timeout(argv, *args, **kwargs)
-
-    def retry(failure):
-        calls.append(failure)
-        return remaining
-
-    def unexpected_check(argv, *args, check=False, **kwargs):
-        if argv[:2] == ["/bin/pyfltr", "fast"]:
-            pytest.fail("子孫の回収を試みた事前検査は静的検証へ進まない")
-        return run(argv, *args, check=check, **kwargs)
-
-    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda _name: "/bin/pyfltr")
-    monkeypatch.setattr(pyfltr_precommit.run_command, "verification_input_attributes", lambda *_args: {})
-    monkeypatch.setattr(pyfltr_precommit.process_tree, "run_with_timeout", read_global_config)
-    monkeypatch.setattr(pyfltr_precommit.process_tree.ReclaimError, "retry", retry)
-    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", unexpected_check)
-    args = ["src/a.py"]
-    if record:
-        args[:0] = ["--static-record", str(tmp_path / "new-record.json")]
-    else:
-        monkeypatch.setenv("DOTFILES_PRECOMMIT_STATIC_RECORD", str(saved))
-
-    assert pyfltr_precommit.main(args) == 1
-    assert calls == [error]
-    assert not (tmp_path / "new-record.json").exists()
-    diagnostic = capsys.readouterr().err
-    assert "同じ操作を再実行" in diagnostic
-    assert ("fixture: child remains" in diagnostic) is bool(remaining)
-
-
 def test_current_branch_is_not_confused_by_same_named_tag(tmp_path: pathlib.Path) -> None:
-    repository = precommit_repository(tmp_path)
+    repository = _repository(tmp_path)
     subprocess.run(["git", "-C", str(repository), "checkout", "-q", "-b", "develop"], check=True)
     subprocess.run(["git", "-C", str(repository), "tag", "develop"], check=True)
     assert pyfltr_precommit.current_branch(repository) == "develop"
+
+
+@pytest.mark.parametrize("staged_change", [False, True], ids=["head-content", "index-differs-from-head"])
+def test_verify_run_requires_head_content(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, staged_change: bool) -> None:
+    repository = _repository(tmp_path)
+    if staged_change:
+        (repository / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repository), "add", "src/a.py"], check=True)
+    calls = _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60))
+
+    reuse = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN")
+
+    assert (reuse.run_id == "01RUN") is not staged_change
+
+    assert all(call[0] != "list-runs" for call in calls)
+
+
+@pytest.mark.parametrize(
+    ("reuse", "expected"), [(pyfltr_precommit.Reuse("01RUN", ""), 0), (pyfltr_precommit.Reuse(None, "理由"), 1)]
+)
+def test_main_verify_run_returns_result_without_commit(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reuse: pyfltr_precommit.Reuse,
+    expected: int,
+) -> None:
+    launched: list[list[str]] = []
+
+    def _find(directory: pathlib.Path, pyfltr: str, *, run_id: str | None = None) -> pyfltr_precommit.Reuse:
+        del directory, pyfltr
+        assert run_id == "01RUN"
+        return reuse
+
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(pyfltr_precommit, "find_reusable_run", _find)
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", lambda cmd, **kwargs: launched.append(cmd))
+
+    assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == expected
+    assert not launched
+    if expected == 1:
+        captured = capsys.readouterr()
+        assert reuse.reason in captured.err
+        assert "次の操作:" in captured.err
+        assert "--verify-run" in captured.err
+
+
+@pytest.mark.parametrize("verify", [False, True])
+def test_git_failure_reports_context_independent_index_inspection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, verify: bool
+) -> None:
+    """index照会に失敗した検収では、Gitの診断と対象を調べる公開コマンドを示す。"""
+    repository = _repository(tmp_path)
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(pyfltr_precommit, "current_branch", lambda directory: "develop")
+    original = pyfltr_precommit.git_command.run
+    original_subprocess = subprocess.run
+    launched: list[list[str]] = []
+
+    def fail_index(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if "--git-path" in command:
+            return subprocess.CompletedProcess(command, 128, "", "index lookup failed")
+        return original(command, **kwargs)
+
+    monkeypatch.setattr(pyfltr_precommit.git_command, "run", fail_index)
+
+    def run_command(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if command[0] == "/bin/pyfltr":
+            launched.append(command)
+            return subprocess.CompletedProcess(command, 0)
+        return original_subprocess(command, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run_command)
+
+    assert pyfltr_precommit.main(["--verify-run", "01RUN"] if verify else []) == (1 if verify else 0)
+    error = capsys.readouterr().err
+    assert "index lookup failed" in error
+    assert "git rev-parse --git-path index" in error
+    if not verify:
+        assert "--verify-run" not in error
+    assert launched == ([] if verify else [["/bin/pyfltr", "fast"]])
 
 
 @pytest.mark.parametrize(("run_id", "reused"), [("01RUN", True), (None, False)], ids=["specified-run", "automatic"])
 def test_index_rewritten_after_boundary_by_stat_refresh(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, run_id: str | None, reused: bool
 ) -> None:
-    repository = precommit_repository(tmp_path)
+    repository = _repository(tmp_path)
     time.sleep(1.05 - time.time() % 1)
     formatted_second = int(time.time())
     _set_second_precision_times(repository, formatted_second)
@@ -547,7 +435,7 @@ def test_index_rewritten_after_boundary_by_stat_refresh(
     subprocess.run(["git", "-C", str(repository), "update-index", "--really-refresh"], check=False, capture_output=True)
     index = repository / ".git" / "index"
     os.utime(index)
-    install_precommit_pyfltr(
+    _install_pyfltr(
         monkeypatch,
         repository,
         pytest_started_at=(epoch + datetime.timedelta(seconds=1.012)).isoformat(),

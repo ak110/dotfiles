@@ -6,7 +6,7 @@ import pathlib
 import re
 import subprocess
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from agent_toolkit._common.markdown_headings import h2_section_bodies
 from agent_toolkit._git import command as git_command
@@ -14,7 +14,7 @@ from agent_toolkit._git import command as git_command
 from pytools._internal import repository_references
 from pytools._internal.common import format_cli_error
 from scripts.verification_scan_rules import required_scan_tests
-from scripts.verification_script_uses import required_script_tests
+from scripts.verification_script_uses import required_override_checks, required_read_tests, required_script_tests
 
 _HELP_TEST = "agent-toolkit/agent_toolkit/atk_help_test.py"
 _LINK_TEST = "markdown_link_anchor_invariant_test.py"
@@ -72,15 +72,23 @@ def _listed_paths(root: pathlib.Path, *args: str) -> set[pathlib.Path]:
     return paths
 
 
-def _scoped_required_tests(
-    root: pathlib.Path, base: str, changes: Mapping[str, str], paths: Iterable[pathlib.Path]
-) -> list[dict[str, str]]:
+class CrossScope(NamedTuple):
+    tests: list[dict[str, str]]
+    type_checks: list[dict[str, str]]
+
+
+def _scoped_contracts(root: pathlib.Path, base: str, changes: Mapping[str, str], paths: Iterable[pathlib.Path]) -> CrossScope:
     if not changes:
-        return []
-    tests = (path for path in paths if _is_test(path) and path.is_file())
+        return CrossScope([], [])
+    python = [path for path in paths if path.is_file()]
+    tests = [path for path in python if _is_test(path)]
     sources = (name for name in changes if not _is_test(pathlib.PurePosixPath(name)))
-    rows = required_scan_tests(changes) + required_script_tests(root, tests, sources, base=base)
-    return [row for row in rows if (root / row["test"]).is_file()]
+    rows = required_read_tests(root, tests, changes) + required_scan_tests(changes)
+    rows += required_script_tests(root, tests, sources, base=base)
+    return CrossScope(
+        [row for row in rows if (root / row["test"]).is_file()],
+        required_override_checks(root, python, changes, base=base),
+    )
 
 
 def _role_generation_python(source: str, entries: set[str]) -> dict[str, str]:
@@ -240,11 +248,13 @@ def _diff_contracts(root: pathlib.Path, base: str, names: Mapping[str, str]) -> 
     return [{"test": test, "reason": reason} for test, reason in sorted(found)]
 
 
-def cross_contracts(root: pathlib.Path, base: str) -> list[dict[str, str]]:
+def cross_scope(root: pathlib.Path, base: str) -> CrossScope:
     changes = _changes(root, base)
     if not changes:
-        return []
-    return _diff_contracts(root, base, changes) + _scoped_required_tests(root, base, changes, _listed_paths(root, "--", "*.py"))
+        return CrossScope([], [])
+    paths = _listed_paths(root, "--", "*.py")
+    scoped = _scoped_contracts(root, base, changes, paths)
+    return CrossScope(_diff_contracts(root, base, changes) + scoped.tests, scoped.type_checks)
 
 
 def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = None) -> dict[str, Any]:
@@ -325,11 +335,13 @@ def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = N
     reference_contracts = _reference_contracts(root, relative_files)
     if base is None:
         selected_cross = [item for item in selected_cross if item["reason"] == "role-document-generation"]
-    selected_cross += _scoped_required_tests(root, base or head_oid, changes, paths)
+    scoped = _scoped_contracts(root, base or head_oid, changes, paths)
+    selected_cross += scoped.tests
     return {
         "head": head_oid,
         **({"base": base} if base is not None else {}),
         **({"cross_contracts": selected_cross} if base is not None or selected_cross else {}),
+        **({"type_checks": scoped.type_checks} if scoped.type_checks else {}),
         "sources": sorted(source.relative_to(root).as_posix() for source in changed),
         "reference_contracts": reference_contracts,
         "candidates": candidates,
