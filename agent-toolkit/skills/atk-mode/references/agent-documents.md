@@ -35,7 +35,7 @@ Claude Codeの`Agent`ツールの委譲先でスキルが使えるかは確か�
 - Claude Code、Codex、Antigravityのメイン: SessionStartのhookが入口の起動を求める1行を出し、圧縮の後の通知が入口と進めていた手順書の読み直しを求める。
 - OpenCodeのメイン（hookとMCPを登録しない）: 導入時に設定の`instructions`へ登録するファイルが、plugin rootの読み替えと、作業の前と圧縮の後に`agent-toolkit-atk-mode`のスキルを読むことを数行で案内する。
 - `agents_server`の委譲先（全modeと全ホスト）: 起動の本文に`playbooks/subagent.md`の内容と役割文書が入る。
-- ホストの組み込み委譲機能の委譲先（`Agent`ツール、Codexの`spawn_agent`）: agent-toolkitの本文は自動では届かないため、委譲元が依頼文で`/atk-mode subagent <役割名>`の起動か役割文書の絶対パスを示す。
+- ホストの組み込み委譲機能の委譲先（`Agent`ツール、Codexの`spawn_agent`）: agent-toolkitの本文は自動では届かないため、委譲元が依頼文で[`/atk-mode subagent <役割名>`](../playbooks/subagent.md)の起動か役割文書の絶対パスを示す。
 - 常駐のAWI処理と`atk run-skill`: 起動入力の本文に、起動する作業と引数を書く。
 
 ### 配送範囲表

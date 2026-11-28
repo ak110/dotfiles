@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
 from agent_toolkit._hooks import rules_context
+
+ENTRY_GUIDANCE_COMMAND = re.compile(r"(?:\$atk-mode|/(?:agent-toolkit:)?atk-mode)[^\S\r\n]+(?P<work>[^\s`\"']+)")
 
 
 @pytest.fixture(autouse=True)
