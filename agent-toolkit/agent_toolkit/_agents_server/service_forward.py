@@ -15,9 +15,16 @@ import uuid
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import service_distribution, service_rpc, service_transport
+from agent_toolkit._agents_server import service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, file_lock, plugin_environment, runtime_environment, windows_job
+from agent_toolkit._common import (
+    delegated_session,
+    file_lock,
+    plugin_environment,
+    runtime_environment,
+    service_distribution,
+    windows_job,
+)
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import read_diagnostic_tail
 from agent_toolkit._common.next_action import report, with_next_action
@@ -46,6 +53,7 @@ def _add_service_diagnostic(error: Exception, directory: pathlib.Path, generatio
 
 
 DEFER_PUBLISH_ENV = "AGENT_TOOLKIT_DEFER_SERVICE_PUBLISH"
+
 
 INHERITED_JOB_WARNING = with_next_action(
     "起動元のWindows Jobは離脱を許可していません。起動元のJobの制限を継承して管理サービスを起動しました。"

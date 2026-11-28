@@ -849,32 +849,41 @@ async def test_update_left_by_exited_generation_is_released_while_monitor_waits_
                 await asyncio.sleep(0.01)
 
 
-@pytest.mark.parametrize("connected", [False, True])
+@pytest.mark.parametrize("outcome", ["connect-failed", "reply-lost", "scope-refused"])
 @pytest.mark.asyncio
 async def test_forwarded_send_message_distinguishes_unsent_from_unknown(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, connected: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     coordinator, session, _backend = _coordinator(tmp_path, monkeypatch, current=False)
     monkeypatch.setattr(coordinator, "_current", lambda: {"generation": "G3", "endpoint": "test", "process": "1:test"})
     peer = Mock()
-    peer.poll.return_value = False
+    peer.poll.return_value = outcome == "scope-refused"
     connect = Mock(return_value=contextlib.nullcontext(peer))
-    if not connected:
+    if outcome == "connect-failed":
         connect.side_effect = ConnectionRefusedError("test: connection refused")
     send = Mock()
     monkeypatch.setattr(service_transport, "connect", connect)
     monkeypatch.setattr(service_transport, "send", send)
     monkeypatch.setattr(service_transport, "disconnect", Mock())
+    monkeypatch.setattr(
+        service_transport,
+        "receive",
+        Mock(return_value={"error": "異なる管理領域", "category": "not_sent", "next_action": "同じ領域へ再接続する"}),
+    )
     params = CallToolRequestParams(name="send_message", arguments={"session_id": session.session_id, "prompt": "続ける"})
     with runtime_environment.bind(CallerContext({}, tmp_path)):
         result = await coordinator.call_tool(None, params)
 
     assert result.is_error
-    if connected:
+    if outcome == "reply-lost":
         send.assert_called_once()
         assert "配送成否は未確定" in result.content[0].text
         assert "再送せず" in result.content[0].text
-    else:
+    elif outcome == "connect-failed":
         send.assert_not_called()
         assert "追送は未配送" in result.content[0].text
         assert "復旧してから" in result.content[0].text
+    else:
+        send.assert_called_once()
+        assert "追送は未配送です: 異なる管理領域" in result.content[0].text
+        assert "次の操作: 同じ領域へ再接続する" in result.content[0].text
