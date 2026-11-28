@@ -184,6 +184,48 @@ async def test_plan_link_resolves_source_before_selecting_file(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("entry_path", ["/plans", "/wi-processing-lists"])
+@pytest.mark.parametrize("base_path", ["", "/atk"])
+async def test_history_restores_the_source_for_same_named_lists(
+    multi_root_harness: _MultiRootHarness, entry_path: str, base_path: str
+) -> None:
+    harness = multi_root_harness
+    page = harness.page
+    await page.set_viewport_size({"width": 390, "height": 844})
+    if base_path:
+        await page.set_extra_http_headers({"X-Forwarded-Prefix": base_path})
+    query = {"host": "browser-multi", "path": "same.md", "source": serve_plans.LEGACY_SOURCE_ID}
+    entry_url = harness.base_url + base_path + entry_path
+    await page.goto(entry_url)
+    heading = page.locator("#preview h1")
+    selected = page.locator('#files .file[aria-current="true"]')
+    list_url = f"{base_path}/wi-processing-lists"
+    legacy_href = f"{list_url}?{urllib.parse.urlencode(query)}"
+    new_href = f"{list_url}?{urllib.parse.urlencode({**query, 'source': serve_plans.NEW_SOURCE_ID})}"
+    await page.locator(f'#files a[href="{legacy_href}"]').click()
+    await playwright.async_api.expect(heading).to_have_text("旧root")
+    await playwright.async_api.expect(selected).to_have_attribute("href", legacy_href)
+    await page.locator("#plans-menu-btn").click()
+    await page.locator(f'#files a[href="{new_href}"]').click()
+    await playwright.async_api.expect(heading).to_have_text("新root")
+    await page.go_back()
+    await playwright.async_api.expect(page).to_have_url(harness.base_url + legacy_href)
+    await playwright.async_api.expect(heading).to_have_text("旧root")
+    await playwright.async_api.expect(selected).to_have_attribute("href", legacy_href)
+    await page.go_back()
+    await playwright.async_api.expect(page).to_have_url(entry_url)
+    await playwright.async_api.expect(page.locator("#plans-app")).to_have_attribute("data-view", "list")
+    await page.go_forward()
+    await playwright.async_api.expect(page).to_have_url(harness.base_url + legacy_href)
+    await playwright.async_api.expect(heading).to_have_text("旧root")
+    await playwright.async_api.expect(page.locator("#plans-app")).to_have_attribute("data-view", "detail")
+    await page.go_forward()
+    await playwright.async_api.expect(page).to_have_url(harness.base_url + new_href)
+    await playwright.async_api.expect(heading).to_have_text("新root")
+    await playwright.async_api.expect(selected).to_have_attribute("href", new_href)
+
+
+@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("select_during_initial_fetch", [False, True])
 async def test_initial_plan_restore_preserves_earlier_selection(
     screen_harness: _ScreenHarness, select_during_initial_fetch: bool

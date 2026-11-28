@@ -182,18 +182,24 @@ def _record_bash_response_state(session_id: str, command: str, tool_response: ob
 
 
 _PLAN_CREATION_SCRIPT_NAME = "create_plan_files.py"
-_PLAN_CREATION_RUN_SCRIPT_PREFIX = ("run-script", "plan-create")
+_PLAN_CREATION_RUN_SCRIPTS = {"wi-processing-list-create", "plan-create"}
 
 
 def _is_plan_creation_invocation(tokens: tuple[str, ...]) -> bool:
+    if "--help" in tokens or "-h" in tokens:
+        return False
     if any(_PLAN_CREATION_SCRIPT_NAME in token for token in tokens):
         return True
-    return is_atk_command(tokens) and tokens[1:3] == _PLAN_CREATION_RUN_SCRIPT_PREFIX
+    return is_atk_command(tokens) and len(tokens) >= 3 and tokens[1] == "run-script" and tokens[2] in _PLAN_CREATION_RUN_SCRIPTS
 
 
 def _record_created_plan_file(session_id: str, segments: list[ExecutionSegment], tool_response: object) -> None:
     if not any(_is_plan_creation_invocation(segment.tokens) for segment in segments):
         return
+    if isinstance(tool_response, dict):
+        if tool_response.get("exit_code", 0) != 0 or tool_response.get("interrupted"):
+            return
+        tool_response = tool_response.get("stdout")
     for text in _response_texts(tool_response):
         for line in text.splitlines():
             candidate = line.strip()
@@ -371,9 +377,9 @@ def _plan_main_path_for(display_path: str) -> str:
 def _plan_file_check_notice(file_path: str, cwd: str) -> str:
     work_dir_option = f" --work-dir {shlex.quote(cwd)}" if cwd else ""
     return _llm_notice(
-        f"計画ファイル{file_path}へ書き込んだ。書き込み後に計画の構造を確かめてください:"
-        f" 起動部分へ`run-script plan-check -- {shlex.quote(file_path)}{work_dir_option}`を続けてください。"
-        "計画の対象リポジトリがこのセッションの作業ディレクトリと異なる場合は、"
+        f"処理対象WI一覧 {file_path} への書き込み後は、一覧の構造を確かめてください:"
+        f" 起動部分へ`run-script wi-processing-list-check -- {shlex.quote(file_path)}{work_dir_option}`を続けてください。"
+        "一覧の対象リポジトリがこのセッションの作業ディレクトリと異なる場合は、"
         "`--work-dir`の値に対象リポジトリの絶対パスを指定してください。",
         tag="notice",
     )

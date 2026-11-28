@@ -86,9 +86,13 @@ function filePageUrl(host, path, source) {
   return `${BASE_PATH}/wi-processing-lists?${fileQuery(host, path, source)}`;
 }
 
+function isPlanPagePath(pathname) {
+  return pathname === `${BASE_PATH}/wi-processing-lists` || pathname === `${BASE_PATH}/plans`;
+}
+
 function fileSelectionFromUrl() {
   const currentLocation = globalThis.location;
-  if (!currentLocation || !["/wi-processing-lists", "/plans"].some(path => currentLocation.pathname === BASE_PATH + path)) return null;
+  if (!currentLocation || !isPlanPagePath(currentLocation.pathname)) return null;
   const query = new URLSearchParams(currentLocation.search);
   const host = query.get("host");
   const path = query.get("path");
@@ -521,14 +525,15 @@ function bindScreenEvents() {
 }
 
 async function restoreFileFromUrl() {
-  if (location.pathname !== `${BASE_PATH}/plans`) return;
+  if (!isPlanPagePath(location.pathname)) return;
   const selection = fileSelectionFromUrl();
   if (!selection) {
     showPlanList({focus: isMobileViewport()});
     return;
   }
   const current = planPreview.selection;
-  if (current.host === selection.host && current.path === selection.path && current.source === selection.source) return;
+  const showingDetail = document.getElementById("plans-app").dataset.view === "detail";
+  if (showingDetail && current.host === selection.host && current.path === selection.path && current.source === selection.source) return;
   await planPreview.openFile(selection.host, selection.path, selection.source);
 }
 
