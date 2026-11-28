@@ -11,12 +11,12 @@ from typing import Never
 import agent_toolkit_bump as bump
 import pytest
 
-from pytools._internal import antigravity_plugin, codex_plugin_manifests
-
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent-toolkit"))
 # pylint: disable=wrong-import-position,import-error
 from agent_toolkit._plan import structure as _plan_format  # noqa: E402
 from agent_toolkit._testing.git_repository import git_output, init_repository  # noqa: E402
+
+from pytools._internal import antigravity_plugin, codex_plugin_manifests
 
 # pylint: enable=wrong-import-position,import-error
 
@@ -439,9 +439,8 @@ class TestPluginSelection:
 
     @pytest.mark.parametrize("name", antigravity_plugin.PLUGIN_NAMES)
     @pytest.mark.parametrize("edited_projection", [False, True], ids=["untouched", "direct-edit"])
-    def test_bump_projects_pending_selected_source(
-        self, tmp_path: pathlib.Path, repo: dict[str, pathlib.Path], name: str, edited_projection: bool
-    ) -> None:
+    @pytest.mark.usefixtures("repo")
+    def test_bump_projects_pending_selected_source(self, tmp_path: pathlib.Path, name: str, edited_projection: bool) -> None:
         init_repository(tmp_path, commit_message="initial")
         codex_plugin_manifests.sync(tmp_path)
         for plugin in antigravity_plugin.PLUGIN_NAMES:
