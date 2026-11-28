@@ -72,6 +72,11 @@ def _workflow_job_names() -> set[str]:
     "evidence",
     [
         "complete",
+        "unexpanded-skipped",
+        "unexpanded-in-progress",
+        "unexpanded-failure",
+        "unexpanded-success",
+        "unknown-skipped",
         "missing",
         "skipped",
         "neutral",
@@ -109,7 +114,19 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         if step := selected.get(job["name"]):
             job["steps"] = [{"name": step, "conclusion": "success"}]
     unix_job = next(job for job in jobs if job["name"] == "test-linux")
-    if evidence == "missing":
+    if evidence.startswith("unexpanded-"):
+        jobs[:] = [job for job in jobs if not job["name"].startswith("statusline-build (")]
+        conclusion = evidence.removeprefix("unexpanded-")
+        jobs.append(
+            {
+                "name": "statusline-build (${{ matrix.os }})",
+                "status": "in_progress" if conclusion == "in-progress" else "completed",
+                "conclusion": None if conclusion == "in-progress" else conclusion,
+            }
+        )
+    elif evidence == "unknown-skipped":
+        jobs.append({"name": "other-build (${{ matrix.os }})", "status": "completed", "conclusion": "skipped"})
+    elif evidence == "missing":
         jobs.remove(unix_job)
     elif evidence in {"skipped", "neutral"}:
         unix_job["conclusion"] = evidence
@@ -135,7 +152,8 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     monkeypatch.setattr(ci_owner, "_second_parent_for_reuse", lambda _sha: second)
     output = _owner_input(tmp_path, monkeypatch, "master-sha")
     ci_owner.main()
-    assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(evidence != 'complete').lower()}"
+    reuses = evidence in {"complete", "unexpanded-skipped"}
+    assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(not reuses).lower()}"
 
 
 def _owner_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sha: str) -> Path:

@@ -316,6 +316,14 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
                 "同じ本文と判定の未送達記録を確認できない。", fix="未送達の通知と同じ本文・判定かを確かめてください。"
             )
         )
+    if (
+        tool_name == ("request_user_input" if is_codex else "AskUserQuestion")
+        and not is_antigravity_payload(payload)
+        and (review := user_facing_checks.recommendation_review(payload, tool_name, tool_input, session_id))
+    ):
+        if not is_codex and (language := user_facing_checks.decide_user_facing_text_tool(payload, tool_name, tool_input).block):
+            return Decision(block=f"{review}\n\n{language}")
+        return Decision(block=review)
     if tool_name in user_facing_checks.USER_FACING_TEXT_TOOL_NAMES:
         return user_facing_checks.decide_user_facing_text_tool(payload, tool_name, tool_input)
     if is_send_to_user_tool(tool_name):

@@ -14,6 +14,7 @@ ALLOWED_BLOCK_HOOKS = {
     "permission_denial_notice": "拒否1件につき質問・報告・終了のいずれかを1回止め、既存の拒否確認手順を示す",
     "delivered_repost_gate": "本文から再掲を除けば通る。Stopは連続遮断の上限で終わる",
     "process_loop_exit_gate": "Stopだけで、stop_hook_activeと連続遮断の上限で終わる",
+    "recommendation_review": "本人へ送る前に確認要否を一度見直し、必要な質問は同じ内容を再発行すれば通る",
     "repository-protection": "認可の境界。登録の編集可否を変えるのはユーザーの判断",
     "response-language": "本文を日本語で書き直せば通る。誤検出は同じ本文の再出力で停止できる",
     "pretooluse": "統合フック。安全・認可・公開契約の判定だけを遮断し、資料の取得の観測に依存する判定は警告にする",

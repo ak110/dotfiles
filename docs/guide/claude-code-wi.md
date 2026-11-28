@@ -86,6 +86,8 @@ atk wi answer <UWIファイル名> '<回答本文>'
 - `atk wi list --status=active`: 現在の項目
 - `atk wi list --status=processable`: 自動処理へ渡せる項目
 - `atk wi list --type=uwi --answered=no`: 未回答のUWI
+- `atk wi grep --summary-only --state=all <語>`: 一致した項目の表題・一致行数・状態を1件1行で表示。
+  本文を比べるには`atk wi show`を使う
 
 ### エージェントが回答・新着AWIを待つ
 

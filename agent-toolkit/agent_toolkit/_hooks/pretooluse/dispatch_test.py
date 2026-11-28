@@ -258,13 +258,92 @@ def _question_decision(tmp_path: pathlib.Path, question: dict, **payload: str) -
 
 
 @pytest.mark.parametrize("codex", [False, True])
-def test_recommendation_passes_first_time(tmp_path: pathlib.Path, codex: bool) -> None:
+def test_recommendation_review_allows_resend(tmp_path: pathlib.Path, codex: bool) -> None:
     question = {"question": "進めてよいですか？", "options": [{"label": "進める", "description": "推奨する案"}]}
     host = {"turn_id": "codex-turn", "tool_name": "request_user_input"} if codex else {}
-    assert not _question_decision(tmp_path, question, **host)
-    assert not _question_decision(tmp_path, question, **host)
-    assert not _question_decision(tmp_path, {**question, "options": [{"label": "進める"}]}, **host)
     assert not _question_decision(tmp_path, question, agent_id="child", **host)
+    reason = _question_decision(tmp_path, question, **host)
+    assert "recommendation_review" in reason
+    assert "確認要否の判定" in reason
+    assert "方針へ書いて" in reason
+    assert "同じ内容を送り直" in reason
+    assert not _question_decision(tmp_path, question, **host)
+    assert "recommendation_review" in _question_decision(
+        tmp_path, {**question, "question": "別の設定でも進めてよいですか？"}, **host
+    )
+    assert not _question_decision(tmp_path, {**question, "options": [{"label": "進める"}]}, **host)
+
+
+@pytest.mark.parametrize("codex", [False, True])
+@pytest.mark.parametrize(
+    "question",
+    [
+        {
+            "header": "過去の決定",
+            "question": "過去のユーザー決定（日付付き）に由来する固定の基準も、今回の見直しの対象に含めますか？",
+            "options": [{"label": "除外する（推奨）"}, {"label": "対象に含める"}],
+        },
+        {
+            "header": "処理中WI",
+            "question": "処理中の作業（自動移行の保留判定）と、自動移行の撤去が重なっています。どう扱いますか？",
+            "options": [
+                {"label": "撤去を後に回す（推奨）"},
+                {"label": "処理中の作業を止めてもらう"},
+                {"label": "撤去は今回見送る"},
+            ],
+        },
+        {
+            "header": "姉妹への適用",
+            "question": (
+                "姉妹プロジェクトへの適用は、公開後に各リポジトリ宛ての「台帳適用」AWIを自動で登録・追記する方式でよいか？"
+            ),
+            "options": [{"label": "自動でAWI化（推奨）"}, {"label": "台帳のみ（現状維持）"}],
+        },
+        {
+            "header": "方針",
+            "question": "送った方針で進めてよいですか？",
+            "options": [{"label": "この方針で進める (Recommended)"}, {"label": "修正して進める"}],
+        },
+        {
+            "header": "遡及の範囲",
+            "question": "すでに反映した姉妹プロジェクトの範囲に含めますか？",
+            "options": [{"label": "新しい変更だけ（推奨）"}, {"label": "反映済みも含める"}],
+        },
+    ],
+    ids=["past-decision", "processing-wi", "sister-project", "old-policy-form", "user-preference"],
+)
+def test_recommended_sync_question_is_blocked_once(tmp_path: pathlib.Path, codex: bool, question: dict) -> None:
+    host = {"turn_id": "codex-turn", "tool_name": "request_user_input"} if codex else {}
+    assert "recommendation_review" in _question_decision(tmp_path, question, **host)
+    assert not _question_decision(tmp_path, question, **host)
+
+
+def test_non_recommended_policy_alignment_and_async_pass(tmp_path: pathlib.Path) -> None:
+    alignment = {
+        "header": "認識合わせ",
+        "question": "CLIと画面を対象に考えています。方向は合っていますか？ 追加の考えはありますか？",
+        "options": [{"label": "合っている"}, {"label": "直したい点・追加の考えがある"}],
+    }
+    assert not _question_decision(tmp_path, alignment)
+    assert not _question_decision(tmp_path, alignment, turn_id="codex-turn", tool_name="request_user_input")
+    assert not _question_decision(
+        tmp_path,
+        {"title": "進めてよいですか？", "options": ["進める（推奨）", "直す"]},
+        turn_id="codex-turn",
+        tool_name="request_user_input_async",
+    )
+
+
+def test_recommendation_and_quoted_english_allow_one_resend(tmp_path: pathlib.Path) -> None:
+    question = {
+        "header": "確認",
+        "question": "下の引用を使いますか？",
+        "options": [{"label": '"Which option should we choose?"', "description": "引用文を使う案（推奨）"}],
+    }
+    reason = _question_decision(tmp_path, question)
+    assert "recommendation_review" in reason
+    assert "日本語で書き直してください" in reason
+    assert not _question_decision(tmp_path, question)
 
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "request_user_input", "request_user_input_async"])
