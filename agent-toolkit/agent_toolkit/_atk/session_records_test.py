@@ -72,7 +72,7 @@ def test_display_keeps_queued_human_caption_at_its_record_line() -> None:
         {"type": "image", "source": {"data": "aW1hZ2U="}, "text": "画像の偽本文"},
         {"type": "text", "text": "説明をして"},
     ]
-    records = [{"type": "queue-operation", "operation": "enqueue", "content": prompt}]
+    records: list[dict[str, object]] = [{"type": "queue-operation", "operation": "enqueue", "content": prompt}]
     records.extend(
         {
             "type": "attachment",

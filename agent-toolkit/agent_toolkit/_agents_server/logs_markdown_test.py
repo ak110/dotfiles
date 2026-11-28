@@ -55,7 +55,7 @@ def test_absorbed_image_caption_appears_once_in_each_view(
         {"type": "text", "text": "説明をして"},
     ]
     content = prompt if array_enqueue else text
-    records = [
+    records: list[dict[str, typing.Any]] = [
         {"type": "queue-operation", "operation": "enqueue", "content": content},
         {"type": "queue-operation", "operation": "remove", "reason": "absorbed_mid_turn", "content": content},
         {"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt, "origin": {"kind": "human"}}},
@@ -92,7 +92,18 @@ def test_matching_text_does_not_hide_other_utterances(tmp_path: pathlib.Path) ->
         },
     }
     assistant = {"type": "assistant", "message": {"content": "確認した"}}
-    records = [enqueue, assistant, remove, attachment, assistant, enqueue, remove, attachment, assistant, enqueue]
+    records: list[dict[str, typing.Any]] = [
+        enqueue,
+        assistant,
+        remove,
+        attachment,
+        assistant,
+        enqueue,
+        remove,
+        attachment,
+        assistant,
+        enqueue,
+    ]
 
     markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
 
