@@ -533,8 +533,8 @@ def _execute(
 def main() -> int:
     parser = argparse.ArgumentParser(description="検証を実行し、終了状態と出力の保存先をJSONで返す。")
     parser.add_argument("--timeout", type=float, default=600, help="実行枠を取得した後の時間上限（秒）。")
-    parser.add_argument("--reuse", type=pathlib.Path, help="以前の同条件の検証結果JSON。")
-    parser.add_argument("command", nargs=argparse.REMAINDER, metavar="ARGV")
+    parser.add_argument("--reuse", type=pathlib.Path, metavar="PATH", help="以前の同条件の検証結果JSON。")
+    parser.add_argument("command", nargs=argparse.REMAINDER, metavar="ARGV", help="-- の後に指定する検証コマンドと引数。")
     args = parser.parse_args()
     argv = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not argv or not 0 < args.timeout <= sys.float_info.max:

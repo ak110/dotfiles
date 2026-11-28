@@ -76,18 +76,29 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--phase-reference",
         type=pathlib.Path,
+        metavar="PATH",
         action="append",
         default=[],
         help="同条件で健全に完了した振り返りのconversation.jsonl。工程内操作の比較基準に使う。",
     )
-    parser.add_argument("--phase-handoff", type=pathlib.Path, action="append", default=[], help="対象の既存の引き継ぎ記録。")
     parser.add_argument(
-        "--phase-run", type=pathlib.Path, action="append", default=[], help="既存の検証record.jsonか実行レビューの状態JSON。"
+        "--phase-handoff", type=pathlib.Path, metavar="PATH", action="append", default=[], help="対象の既存の引き継ぎ記録。"
     )
-    parser.add_argument("--phase-conversation", type=pathlib.Path, action="append", default=[], help="取得済みの会話JSONL。")
+    parser.add_argument(
+        "--phase-run",
+        type=pathlib.Path,
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="既存の検証record.jsonか実行レビューの状態JSON。",
+    )
+    parser.add_argument(
+        "--phase-conversation", type=pathlib.Path, metavar="PATH", action="append", default=[], help="取得済みの会話JSONL。"
+    )
     parser.add_argument(
         "--phase-reference-handoff",
         type=pathlib.Path,
+        metavar="PATH",
         action="append",
         default=[],
         help="同条件で健全に完了した引き継ぎ記録。工程時間の比較基準に使う。",
