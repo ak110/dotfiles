@@ -201,14 +201,20 @@ def test_contentless_remove_keeps_other_pending_delivery(tmp_path: pathlib.Path,
     assert "画像の偽本文" not in markdown
 
 
-def test_identified_contentless_absorption_does_not_block_later_legacy_delivery(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("image_only", [False, True], ids=["with-caption", "image-only"])
+def test_identified_contentless_absorption_does_not_block_later_legacy_delivery(
+    tmp_path: pathlib.Path, *, image_only: bool
+) -> None:
     previous = "本文のない画像を見て"
     later = "後の画像を見て"
     marker = "前の画像への応答"
+    delivery = _image_delivery(previous, 2, delivery_id="first")
+    if image_only:
+        del delivery["attachment"]["prompt"][0]
     records = [
         _enqueue(None, 1),
         _absorb(None, delivery_id="first"),
-        _image_delivery(previous, 2, delivery_id="first"),
+        delivery,
         _enqueue(later, 3),
         {"type": "assistant", "timestamp": "2026-01-01T00:00:04Z", "message": {"content": marker}},
         _absorb(None),
@@ -217,17 +223,21 @@ def test_identified_contentless_absorption_does_not_block_later_legacy_delivery(
 
     markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
 
-    assert [line for line in markdown.splitlines() if line in (previous, later, marker)] == [previous, marker, later]
+    body = [line for line in markdown.splitlines() if line in (previous, later, marker)]
+    assert body == ([marker, later] if image_only else [previous, marker, later])
 
 
-@pytest.mark.parametrize("other_pending", [False, True], ids=["known-drop", "ambiguous-drop"])
-def test_contentless_drop_does_not_hide_earlier_same_text(tmp_path: pathlib.Path, *, other_pending: bool) -> None:
+@pytest.mark.parametrize(
+    ("pending_count", "drop_count"), [(1, 1), (2, 1), (2, 2)], ids=["known-drop", "ambiguous-drop", "all-dropped"]
+)
+def test_contentless_drop_does_not_hide_earlier_same_text(tmp_path: pathlib.Path, pending_count: int, drop_count: int) -> None:
     text = "同じ画像を見て"
     marker = "前の入力と再送の境界"
-    pending = [_enqueue(text, 1), _enqueue("別の入力", 2)] if other_pending else [_enqueue(text, 1)]
+    pending = [_enqueue(text, 1), _enqueue("別の入力", 2)][:pending_count]
+    drops = [{**_absorb(None, delivery_id=f"discarded-{i}"), "reason": "dropped_by_hook"} for i in range(drop_count)]
     records = [
         *pending,
-        {**_absorb(None, delivery_id="discarded"), "reason": "dropped_by_hook"},
+        *drops,
         {"type": "assistant", "timestamp": "2026-01-01T00:00:03Z", "message": {"content": marker}},
         _enqueue(text, 4),
         _absorb(text, delivery_id="later"),
@@ -237,7 +247,7 @@ def test_contentless_drop_does_not_hide_earlier_same_text(tmp_path: pathlib.Path
     markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
 
     body = [line for line in markdown.splitlines() if line in (text, marker)]
-    assert body == ([text, marker, text, text] if other_pending else [text, marker, text])
+    assert body == ([text, marker, text, text] if drop_count < pending_count else [text, marker, text])
 
 
 def test_source_uuid_delivery_is_used_at_most_once(tmp_path: pathlib.Path) -> None:
