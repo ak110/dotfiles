@@ -381,6 +381,11 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
         if scenario == "restart":
             assert code == 2 and "終了42" in stderr
             current = git_repository.git_output(worktree, "rev-parse", "HEAD")
+            assert result["phase"] == "verified" and result["old_head"] == head and result["new_head"] == current
+            assert result["failed_step"] == "verification-0" and result["completed"] == []
+            assert result["record_path"] == record["record_path"] and result["error"] in stderr
+            assert result["results"]["verification-0"]["child_exit_code"] == 42
+            assert "execution_conditions" not in json.dumps(result)
             args = (*_integration_args(record, repo, manifest, current), "--restart-review")
 
             git_repository.run_git(worktree / name, "commit", "--allow-empty", "-m", "別の子HEAD")
@@ -439,10 +444,20 @@ def test_integrate_resume_and_preservation(
         encoding="utf-8",
     )
     args = _integration_args(record, repo, manifest, head)
-    code, _result, stderr = _invoke(capsys, *args)
+    code, result, stderr = _invoke(capsys, *args)
     assert code == 2 and "終了4" in stderr
+    key = "wis:20261023-000000-001.md:0"
+    assert result["phase"] == "git-integrated" and result["failed_step"] == key
+    assert result["completed"] == ["plans:plan.md:0"] and result["error"] in stderr
+    assert result["old_head"] == result["new_head"] == result["integrated_head"] == head
+    assert result["record_path"] == record["record_path"]
+    assert "execution_conditions" not in json.dumps(result) + stderr
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "git-integrated"
+    observed = result["results"][key]
+    assert observed["child_exit_code"] == 4
+    execution = json.loads(pathlib.Path(observed["record_path"]).read_text(encoding="utf-8"))
+    assert stored["integration"]["results"][key]["execution_conditions"] == execution["execution_conditions"]
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert "統合済み" not in selected.read_text(encoding="utf-8")
     permit.touch()
@@ -496,7 +511,7 @@ def test_integrate_observation_and_saved_plan(
             {
                 "plans": [{"name": "plan.md", "commands": [], "saved": str(saved)}],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-                "verification": [],
+                "verification": [[sys.executable, "-c", "print('verified')"]],
             }
         ),
         encoding="utf-8",
@@ -506,6 +521,22 @@ def test_integrate_observation_and_saved_plan(
     assert code == 0 and result["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before
     assert saved.read_text(encoding="utf-8") == "保存済み計画"
+    key = "verification-0"
+    assert key in result["completed"]
+    assert result["old_head"] == before and result["integrated_head"] == before
+    assert result["record_path"] == record["record_path"]
+    observed = result["results"][key]
+    assert observed["child_exit_code"] == 0
+    assert "execution_conditions" not in observed
+    ownership = json.loads(pathlib.Path(result["record_path"]).read_text(encoding="utf-8"))
+    retained = ownership["integration"]["results"][key]
+    execution = json.loads(pathlib.Path(observed["record_path"]).read_text(encoding="utf-8"))
+    assert retained["execution_conditions"] == execution["execution_conditions"]
+    assert execution["execution_conditions"]["environment"]
+    code, listed, stderr = _invoke(capsys, "delete", "--list")
+    assert code == 0, stderr
+    [registered] = listed["records"]
+    assert registered["record"]["integration"]["results"][key] == observed
 
 
 @pytest.mark.cpu_limit(

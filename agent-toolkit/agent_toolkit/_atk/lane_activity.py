@@ -4,7 +4,7 @@ import dataclasses
 import os
 import pathlib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 lazy import psutil
 
@@ -59,18 +59,54 @@ def unreadable_registration_message(path: pathlib.Path) -> str:
     )
 
 
-def running_sessions(worktree: pathlib.Path) -> list[RunningSession]:
+@dataclasses.dataclass(frozen=True)
+class ReadOnlyActivityInspection:
+    owners: dict[pathlib.Path, git_worktrees.Worktree]
+    registry: dict[str, registry_index.Entry]
+    registry_owners: dict[str, git_worktrees.Worktree | None]
+    processes: dict[git_worktrees.Worktree, str]
+
+
+def _owners_by_cwd(
+    registry: dict[str, registry_index.Entry], owners: dict[pathlib.Path, git_worktrees.Worktree]
+) -> dict[str, git_worktrees.Worktree | None]:
+    candidates = {
+        entry.cwd for entry in registry.values() if entry.cwd and (entry.pending or entry.claimed or not entry.released)
+    }
+    return {cwd: git_worktrees.owning_resolved_worktree(pathlib.Path(cwd), owners) for cwd in candidates}
+
+
+def observe_read_only_activity(entries: list[git_worktrees.Worktree]) -> ReadOnlyActivityInspection:
+    owners = git_worktrees.resolve_worktrees(entries)
+    registry = registry_index.entries(state_paths.state_dir())
+    processes: dict[git_worktrees.Worktree, str] = {}
+    for path, reason in _external_process_paths():
+        if (owner := git_worktrees.owning_resolved_worktree(path, owners)) is not None:
+            processes.setdefault(owner, reason)
+    return ReadOnlyActivityInspection(owners, registry, _owners_by_cwd(registry, owners), processes)
+
+
+def running_sessions(worktree: pathlib.Path, *, inspection: ReadOnlyActivityInspection | None = None) -> list[RunningSession]:
     state_root = state_paths.state_dir()
     directory = session_launchers.registry_directory(state_root)
     if not directory.exists():
         return []
-    entries = git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT)
-    resolved = git_worktrees.resolve_worktrees(entries)
+    resolved = (
+        inspection.owners
+        if inspection is not None
+        else git_worktrees.resolve_worktrees(git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT))
+    )
     target = git_worktrees.owning_resolved_worktree(worktree, resolved)
     running: list[RunningSession] = []
 
     for path in _registered_candidates(
-        directory, state_root, resolved, target, include_unreadable=True, relevant=lambda entry: entry.pending or entry.claimed
+        directory,
+        state_root,
+        resolved,
+        target,
+        include_unreadable=True,
+        relevant=lambda entry: entry.pending or entry.claimed,
+        inspection=inspection,
     ):
         try:
             resolution = session_registry.resolve(path.stem, state_root=state_root)
@@ -105,10 +141,12 @@ def _registered_candidates(
     *,
     include_unreadable: bool,
     relevant: Callable[[registry_index.Entry], bool],
+    inspection: ReadOnlyActivityInspection | None = None,
 ) -> list[pathlib.Path]:
-    owners: dict[str, git_worktrees.Worktree | None] = {}
+    owners = inspection.registry_owners if inspection is not None else {}
     candidates: list[pathlib.Path] = []
-    for name, entry in sorted(registry_index.entries(state_root).items()):
+    entries = inspection.registry if inspection is not None else registry_index.entries(state_root)
+    for name, entry in sorted(entries.items()):
         if not session_layout.valid_session_id(name) or include_unreadable and not entry.readable:
             candidates.append(directory / f"{name}.json")
             continue
@@ -154,9 +192,19 @@ def unowned_writers(trees: tuple[pathlib.Path, ...], excluded: frozenset[str]) -
 
 def process_activity(worktree: pathlib.Path) -> str | None:
     entries = git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT)
-
     resolved = git_worktrees.resolve_worktrees(entries)
     target = git_worktrees.owning_resolved_worktree(worktree, resolved)
+    return next(
+        (
+            reason
+            for path, reason in _external_process_paths()
+            if git_worktrees.owning_resolved_worktree(path, resolved) == target
+        ),
+        None,
+    )
+
+
+def _external_process_paths() -> Iterator[tuple[pathlib.Path, str]]:
     username = psutil.Process().username()
     for process in psutil.process_iter(["username"]):
         if process.info["username"] != username:
@@ -167,8 +215,8 @@ def process_activity(worktree: pathlib.Path) -> str | None:
             continue
         except psutil.AccessDenied:
             cwd = None
-        if cwd is not None and git_worktrees.owning_resolved_worktree(cwd, resolved) == target:
-            return f"外部プロセスが使用中: pid={process.pid}"
+        if cwd is not None:
+            yield cwd, f"外部プロセスが使用中: pid={process.pid}"
         # 所属の分からない別プロセスの取得失敗を、当該レーンの保持条件へ広げない。
         try:
             argv = process.cmdline()
@@ -176,18 +224,28 @@ def process_activity(worktree: pathlib.Path) -> str | None:
             continue
         for argument in argv:
             candidate = pathlib.Path(argument.split("=", 1)[-1])
-            if candidate.is_absolute() and git_worktrees.owning_resolved_worktree(candidate, resolved) == target:
-                return f"外部プロセスが資源を参照中: pid={process.pid}"
-    return None
+            if candidate.is_absolute():
+                yield candidate, f"外部プロセスが資源を参照中: pid={process.pid}"
 
 
-def worktree_activity(worktree: pathlib.Path, *, wait_release: bool = True, read_only: bool = False) -> str | None:
+def worktree_activity(
+    worktree: pathlib.Path,
+    *,
+    wait_release: bool = True,
+    read_only: bool = False,
+    inspection: ReadOnlyActivityInspection | None = None,
+) -> str | None:
     state_root = state_paths.state_dir()
     directory = session_launchers.registry_directory(state_root)
     deadline: float | None = None
     released: list[str] = []
-    entries = git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT)
-    resolved = git_worktrees.resolve_worktrees(entries)
+    if inspection is None:
+        entries = git_worktrees.list_worktrees(worktree, timeout=_lane_records.TIMEOUT)
+        resolved = git_worktrees.resolve_worktrees(entries)
+    else:
+        assert read_only
+        resolved = inspection.owners
+        entries = list(resolved.values())
     target = git_worktrees.owning_resolved_worktree(worktree, resolved)
 
     for path in _registered_candidates(
@@ -197,6 +255,7 @@ def worktree_activity(worktree: pathlib.Path, *, wait_release: bool = True, read
         target,
         include_unreadable=False,
         relevant=lambda entry: entry.claimed or not entry.released,
+        inspection=inspection,
     ):
         resolution = session_registry.resolve(path.stem, state_root=state_root)
         info = resolution.resume_info
@@ -226,7 +285,17 @@ def worktree_activity(worktree: pathlib.Path, *, wait_release: bool = True, read
                 return f"session_id={path.stem}: {reason}。{instruction}"
             released.append(path.stem)
 
-    activity = session_activity(worktree) or process_activity(worktree)
+    if inspection is None:
+        activity = session_activity(worktree) or process_activity(worktree)
+    else:
+        running = running_sessions(worktree, inspection=inspection)
+        activity = (
+            f"担当の終了を確認できない: {running[0].session_id}"
+            if running
+            else inspection.processes.get(target)
+            if target is not None
+            else None
+        )
     if activity and released:
         identifiers = ",".join(released)
         return f"{activity}。session_id={identifiers}。agents_serverのstopへ各session_idを渡し、同じlane deleteを再実行する"
