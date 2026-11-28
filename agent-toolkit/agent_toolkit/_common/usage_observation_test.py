@@ -82,7 +82,10 @@ def test_weekly_prediction_does_not_reuse_activity_before_account_switch(tmp_pat
         1000,
         pytest.param(
             10000,
-            marks=pytest.mark.cpu_limit(1.5, reason="実際の保存処理で1万行を用意してから、通常経路のSQLite命令数を測る。"),
+            marks=pytest.mark.cpu_limit(
+                2.5,
+                reason="実際の保存処理で1万行を用意する準備が大半を占める。通常経路の負荷はSQLite命令数の上限で検査する。",
+            ),
         ),
     ],
 )
