@@ -18,6 +18,21 @@ SEND_TO_USER_TOOL_SUFFIX = "__send_to_user"
 """agent-toolkitのMCPが登録する`send_to_user`ツールの名前の末尾。ホストごとの前置名は判定に使わない。"""
 
 
+def queued_prompt_text(prompt: object) -> str | None:
+    if isinstance(prompt, str):
+        return prompt
+    if not isinstance(prompt, list):
+        return None
+    return (
+        "".join(
+            block["text"]
+            for block in prompt
+            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)
+        )
+        or None
+    )
+
+
 def iter_latest_assistant_messages(transcript_path: str) -> collections.abc.Iterator[dict]:
     """直前のアシスタントターンに属するmessage dictを新しい順に生成する。
 

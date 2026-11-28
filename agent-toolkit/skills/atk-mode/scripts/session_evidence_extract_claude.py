@@ -157,13 +157,12 @@ def _claude_entry_events(
     attachment = entry.get("attachment")
     if entry_type == "attachment" and isinstance(attachment, dict):
         origin = attachment.get("origin")
-        prompt = attachment.get("prompt")
         if (
             attachment.get("type") == "queued_command"
             and isinstance(origin, dict)
             and origin.get("kind") == "human"
             and attachment.get("commandMode") != "task-notification"
-            and isinstance(prompt, str)
+            and (prompt := _transcript.queued_prompt_text(attachment.get("prompt"))) is not None
         ):
             event = _event("user", prompt)
             if event:

@@ -19,6 +19,19 @@ if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
 
 
+def _notification_uses_client(message: dict[str, Any]) -> bool:
+    method = message.get("method")
+    if not isinstance(method, str):
+        return False
+    if method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
+        return True
+    if method != "hook/completed":
+        return False
+    params = message.get("params")
+    run = params.get("run") if isinstance(params, dict) else None
+    return isinstance(run, dict) and run.get("eventName") == "preCompact"
+
+
 class CodexClientsMixin:
     """Codex接続の所有と回収。
 
@@ -33,8 +46,7 @@ class CodexClientsMixin:
             raise RuntimeError("サービス実行contextがありません")
 
         async def notification(message: dict) -> None:
-            method = message.get("method")
-            if isinstance(method, str) and (method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION):
+            if _notification_uses_client(message):
                 await self._handle_notification(message, client=client)
             else:
                 await self._handle_notification(message)
@@ -87,8 +99,7 @@ class CodexClientsMixin:
         runtime = service_io.current()
 
         async def on_notification(message: dict[str, Any]) -> None:
-            method = message.get("method")
-            if isinstance(method, str) and (method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION):
+            if _notification_uses_client(message):
                 await self._handle_notification(message, client=client)
             else:
                 await self._handle_notification(message)

@@ -66,6 +66,25 @@ def test_display_distinguishes_plugin_origin_from_human() -> None:
     assert [event.kind for event in events] == ["injected", "user", "user"]
 
 
+def test_display_keeps_queued_human_caption_at_its_record_line() -> None:
+    prompt = [
+        {"type": "text", "text": "画面の"},
+        {"type": "image", "source": {"data": "aW1hZ2U="}, "text": "画像の偽本文"},
+        {"type": "text", "text": "説明をして"},
+    ]
+    records: list[dict[str, object]] = [{"type": "queue-operation", "operation": "enqueue", "content": prompt}]
+    records.extend(
+        {
+            "type": "attachment",
+            "_serve_line": line,
+            "attachment": {"type": "queued_command", "prompt": prompt, "origin": {"kind": origin}},
+        }
+        for line, origin in ((2, "human"), (3, "peer"))
+    )
+    events, _totals = session_record_format.claude_events(records)
+    assert [(event.kind, event.text, event.line, event.ordinal) for event in events] == [("user", "画面の説明をして", 2, 0)]
+
+
 def test_codex_display_distinguishes_startup_notice_from_other_developer_messages() -> None:
     notice = message_format.delegation_notice_text()
     assert notice

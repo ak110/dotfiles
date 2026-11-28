@@ -11,7 +11,9 @@ agent-toolkitの用語の索引である。
 識別子として書く対象（スキル名、コマンド名、ファイル名など）は載せない。
 「指示対象」列は用語を見分ける短い見出し語で、意味は「定義元」列の参照先で確かめる。
 定義元の列は、リポジトリ相対パスか`agent-toolkit:`・`agent-basics:`の形と節名で示す。
-`defined_names_invariant_test.py`が、各行の名前が定義元の文書に実在することを検証する。
+指定した見出しや冒頭に用語が現れることを`defined_names_invariant_test.py`で確かめる。
+節を指定しない行は文書全体が対象となる。
+用語を定義した箇所かどうかは、行を追加・変更する時に参照先を読んで確かめる。
 
 | 名前 | 指示対象 | 定義元 |
 | --- | --- | --- |
@@ -67,7 +69,7 @@ agent-toolkitの用語の索引である。
 | 委譲プロンプト | 委譲の指示 | `agent-toolkit:atk-mode/references/delegation-prompt.md` |
 | エージェント向け文書 | エージェントが直接読み込む文書の種別 | `agent-basics/skills/writing-standards/references/agent-documents-basics.md`冒頭 |
 | 読込表 | 文書内の表 | `agent-basics:writing-standards/references/agent-documents-basics.md`「読込表」 |
-| 配送範囲表 | 文書内の表 | `agent-toolkit:atk-mode/references/agent-documents.md`冒頭 |
+| 配送範囲表 | 文書内の表 | `agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」 |
 | 常時規範 | 規範の種別 | `agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所と配送」 |
 | プロジェクト規範 | 規範の種別 | `agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所と配送」 |
 | プロジェクト方針 | 方針の範囲 | `agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所と配送」 |
