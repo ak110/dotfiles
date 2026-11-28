@@ -9,6 +9,7 @@ import html
 import json
 import os
 import pathlib
+import re
 import shlex
 
 import pytest
@@ -18,8 +19,8 @@ from agent_toolkit._atk.wi import process_loop_identity, process_loop_log, submi
 from agent_toolkit._common import plugin_environment, plugin_roots, session_state, skill_modes, windows_powershell
 from agent_toolkit._hooks import rules_context
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
+from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND, _output, _session_start_length_report
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
-from agent_toolkit._testing.rules_context_support import _output, _session_start_length_report
 
 
 # test-copy-contract: 実際に生成したSubagentStart全出力がホストの文字数上限に収まる容量契約。
@@ -199,12 +200,16 @@ def test_startup_input_is_delivered_only_to_main(source, host, actor, monkeypatc
         # 過去の実行のUWIの照会は開始前の契約であり、終了契約の案内に含めない。
         before, contract = context.split("終了契約", 1)
         assert "作業を始める前" in before and "references/answer-transitions.md" in before
-        assert "playbooks/report-completion.md" in contract and "answer-transitions" not in contract
         guidance = contract.splitlines()[0]
-        assert ("`Read`" in guidance) == (host == "claude")
-        assert ("`Bash`" in guidance) == (host == "claude")
-        assert ("全文" in guidance) == (host == "claude")
-        assert ("`/atk-mode report-completion`" in guidance) == (host == "claude")
+        assert "answer-transitions" not in contract
+        paths = re.findall(r"`([^`]+\.md)`", guidance)
+        assert [pathlib.Path(path) for path in paths] == [rules_context.completion_playbook_path()]
+        assert all(pathlib.Path(path).is_file() for path in paths)
+        for match in ENTRY_GUIDANCE_COMMAND.finditer(guidance):
+            work = match["work"]
+            resolved, _ = skill_modes.resolve_work(skill_modes.ENTRY_SKILL, work)
+            assert resolved != skill_modes.ENTRY_SKILL, work
+        assert "全文" in guidance
     else:
         assert 'kind="startup-input"' not in context
 

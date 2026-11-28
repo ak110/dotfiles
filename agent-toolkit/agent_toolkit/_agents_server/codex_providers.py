@@ -7,18 +7,19 @@ Codex CLI 0.162.0のconfig/read・account/read・account/rateLimits/readの
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import datetime
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from agent_toolkit._agents_server import api_credits, codex_auto_reset, engine_availability
+from agent_toolkit._agents_server import api_credits, codex_auto_reset, codex_quota, engine_availability
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, reset_reservations, usage_refresh
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._common import codex_fast_mode, codex_usage_limit, runtime_environment
+from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, runtime_environment
 
 CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。"
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
@@ -81,6 +82,7 @@ async def select(
     *,
     primary: str | None = None,
     role: str = "delegate",
+    client: Any = None,
 ) -> ProviderSelection:
     """cwdを含むCodex設定と現在の認証種別から、役割の使用順に沿って接続先を選ぶ。
 
@@ -98,9 +100,13 @@ async def select(
     quota_workspace = None
     usage = None
     auth_error = None
+    account_read: codex_quota.Read | None = None
+    tracked = getattr(client, "request_quota", None)
 
     async def read_account(method: str, params: dict[str, Any]) -> dict[str, Any]:
-        result = await request(method, params)
+        nonlocal account_read
+        account_read = await tracked(method, params) if tracked is not None else None
+        result = account_read.result if account_read is not None else await request(method, params)
         value = result.get("account")
         if "account" not in result or (value is not None and not isinstance(value, dict)):
             raise ValueError("Codexの認証応答にアカウントがありません")
@@ -181,24 +187,40 @@ async def select(
     usage_limit_type = None
     usage_limit_resets_at = None
     auto_reset_permitted = False
+    prior_binding = client.quota_binding if tracked is not None else None
+    if tracked is not None:
+        client.quota_binding = None
     if subscription:
+        limits_read = None
         if usage is None:
             try:
-                usage = await request("account/rateLimits/read", {})
+                limits_read = await tracked("account/rateLimits/read", {}) if tracked is not None else None
+                usage = limits_read.result if limits_read is not None else await request("account/rateLimits/read", {})
             except RuntimeError, OSError:
                 usage = {}
 
+        completed = codex_quota.completed_pair(account_read, limits_read)
+        current_pair = completed is not None and completed.generation == client.quota_generation
+        binding = binding_from_reads(account_read, limits_read) if current_pair else None
         active_id = quota_workspace or codex_fast_mode.workspace_id(auth)
         snapshot_id = usage.get("accountId")
         if snapshot_id is None or active_id is not None and snapshot_id == active_id:
-            if quota_workspace is None and usage_refresh.enabled():
+            if (
+                usage
+                and quota_workspace is None
+                and (tracked is None or (current_pair and usage_matches_account(auth, usage)))
+                and usage_refresh.enabled()
+            ):
                 await run_file_operation(
                     usage_refresh.record_codex,
                     usage,
                     account=usage_refresh.codex_account(auth),
                     permission_account=usage_refresh.codex_permission_account(auth),
                     contract=str(account.get("planType") or "") if isinstance(account, dict) else "",
+                    observed_at=completed.observed_at if completed is not None else None,
                 )
+            if binding is not None:
+                await publish_quota_binding(client, binding, prior=prior_binding)
             value = usage.get("ordinaryUsageAllowed")
             allowed = value if isinstance(value, bool) else None
             limit = codex_usage_limit.from_rate_limits(usage.get("rateLimits"))
@@ -225,6 +247,100 @@ async def select(
         quota_workspace,
         auth_observed_at,
     )
+
+
+def binding_from_reads(
+    account_read: codex_quota.Read | None, limits_read: codex_quota.Read | None
+) -> codex_quota.Binding | None:
+    completed = codex_quota.completed_pair(account_read, limits_read)
+    if completed is None or account_read is None or limits_read is None:
+        return None
+    auth, raw = account_read.result, limits_read.result
+    account = auth.get("account")
+    contract = account.get("planType") if isinstance(account, dict) and account.get("type") == "chatgpt" else None
+    if not isinstance(contract, str) or not contract or contract.startswith("unknown"):
+        return None
+    workspace = codex_fast_mode.workspace_id(auth)
+    identity = workspace or usage_refresh.codex_permission_account(auth)
+    if not identity or not usage_matches_account(auth, raw):
+        return None
+    by_id = raw.get("rateLimitsByLimitId")
+    bucket = by_id.get("codex") if isinstance(by_id, dict) else raw.get("rateLimits")
+    if not isinstance(bucket, dict) or bucket.get("planType") not in (None, contract):
+        return None
+    try:
+        weekly = codex_weekly.select_weekly(raw)
+    except ValueError:
+        return None
+    return codex_quota.Binding(identity, contract, completed, weekly.window_id)
+
+
+def usage_matches_account(auth: dict[str, Any], usage: dict[str, Any]) -> bool:
+    identity = codex_fast_mode.workspace_id(auth) or usage_refresh.codex_permission_account(auth)
+    return all(value is None or value == identity for value in (usage.get("accountId"), codex_fast_mode.workspace_id(usage)))
+
+
+async def recover_quota(client: Any, *, timeout: float) -> None:
+    async with asyncio.timeout(timeout):
+        account = await client.request_quota("account/read", {"refreshToken": False})
+        windows = await client.request_quota("account/rateLimits/read", {})
+    binding = binding_from_reads(account, windows)
+    if binding is None or binding.completed.generation != client.quota_generation:
+        return
+    await run_file_operation(
+        usage_refresh.record_codex,
+        windows.result,
+        account=binding.account,
+        contract=binding.contract,
+        permission_account=usage_refresh.codex_permission_account(account.result),
+        observed_at=binding.completed.observed_at,
+    )
+    await publish_quota_binding(client, binding)
+
+
+async def publish_quota_binding(client: Any, binding: codex_quota.Binding, *, prior: codex_quota.Binding | None = None) -> None:
+    if binding.completed.generation != client.quota_generation:
+        return
+    newer = client.quota_binding
+    if newer is not None and newer.completed.sequence > binding.completed.sequence:
+        return
+    since = binding.completed.observed_at
+    for earlier in (prior, newer):
+        if (
+            earlier is not None
+            and earlier.completed.generation == binding.completed.generation
+            and (earlier.account, earlier.contract, earlier.weekly_id) == (binding.account, binding.contract, binding.weekly_id)
+        ):
+            since = min(since, earlier.activity_since if earlier.activity_since is not None else earlier.completed.observed_at)
+    binding = dataclasses.replace(binding, activity_since=since)
+    client.quota_binding = binding
+    pending = tuple(client.quota_pending)
+    client.quota_pending.clear()
+    for observation in pending:
+        if binding.accepts(observation.position) and observation.position.generation == client.quota_generation:
+            await accept_quota_notification(client, binding, observation)
+
+
+async def accept_quota_notification(client: Any, binding: codex_quota.Binding, observation: codex_quota.Notification) -> None:
+    admit = getattr(client, "admit_quota_notification", None)
+    if admit is not None and not await admit(observation.position.generation):
+        return
+    if client.quota_binding is not binding or observation.position.generation != client.quota_generation:
+        return
+    await record_quota_notification(binding, observation)
+
+
+async def record_quota_notification(binding: codex_quota.Binding, observation: codex_quota.Notification) -> None:
+    try:
+        await run_file_operation(
+            usage_refresh.record_codex_notification,
+            observation.params,
+            account=binding.account,
+            contract=binding.contract,
+            observed_at=observation.position.observed_at,
+        )
+    except (OSError, ValueError, OverflowError) as error:
+        _LOG.warning("Codexの利用枠の観測を省略する: %s", error)
 
 
 def fallback_failure(error: Any, *, subscription: bool) -> bool:

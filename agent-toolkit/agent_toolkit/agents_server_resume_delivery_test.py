@@ -5,12 +5,14 @@
 # pylint: disable=protected-access
 
 import asyncio
+import json
 import pathlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from agent_toolkit._agents_server import agents_wait, notice_inbox, notify, shared_roots, wait_run
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
@@ -28,6 +30,53 @@ from agent_toolkit._testing.agents_server_resume_support import (
 )
 from agent_toolkit._testing.agents_server_resume_support import _isolate_session_registry as _isolate_session_registry
 from agent_toolkit._testing.helpers import delivery_payload
+
+
+@pytest.mark.parametrize("recorded", [True, False], ids=["delivery-recorded", "delivery-record-lost"])
+def test_wait_resume_after_notice_output(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    recorded: bool,
+) -> None:
+    body = "同じ待機の通知本文"
+    run_path = tmp_path / "wait.json"
+    stash = run_path.with_suffix("") / "notices"
+    run = wait_run.RunningRun(run_id="wait", targets=["child"])
+    run_path.write_text(run.model_dump_json(), encoding="utf-8")
+    session_registry.publish(
+        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+    )
+    notify.save_notification(body, shared_roots.StatusFileIdentity("root", "child.json", "child"), state_root=tmp_path)
+    notices = notice_inbox.take_notices(
+        "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json", stash_directory=stash
+    )
+    assert len(notices) == 1 and len(list(stash.iterdir())) == 1
+    output = json.dumps({"session_id": "child", "status": "running", "notices": notices}, ensure_ascii=False)
+    write_json = agents_wait._write_json
+
+    def lose_delivery_record(path: pathlib.Path, payload: dict[str, object]) -> None:
+        if payload.get("status") == "foreground-delivered":
+            raise OSError("interrupted after stdout")
+        write_json(path, payload)
+
+    if recorded:
+        assert agents_wait._publish_wait_result(run_path, output, 0, continuable=True) == 0
+        assert isinstance(wait_run.read_run(run_path), wait_run.ForegroundDeliveredRun)
+    else:
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(agents_wait, "_write_json", lose_delivery_record)
+            with pytest.raises(OSError, match="after stdout"):
+                agents_wait._publish_wait_result(run_path, output, 0, continuable=True)
+        assert isinstance(wait_run.read_run(run_path), wait_run.PublishedRun)
+        assert len(list(stash.iterdir())) == 1
+    assert capsys.readouterr().out.count(body) == 1
+
+    assert agents_wait._consume_wait_result(run_path) == (8 if recorded else 0)
+    assert capsys.readouterr().out.count(body) == (0 if recorded else 1)
+    assert not stash.exists()
+    assert agents_wait._consume_wait_result(run_path) == 8
+    assert body not in capsys.readouterr().out
 
 
 @pytest.mark.asyncio

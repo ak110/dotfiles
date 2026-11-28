@@ -39,7 +39,8 @@ CLIは子の正常終了に加え、同じ実行IDと`source=run-skill`・`scope
 upstreamがある場合は実remoteへのpush到達も確かめ、全て成立した場合だけ終了コード0を返す。
 保存未達は終了コード1とし、標準エラーへ診断、ログの所在と次の操作を書く。
 124は時間上限の到達だけに用いる。
-回復時はログの実行IDと対応UWIを確認し、同じ会話を再開してreport-completionで保存する。
+回復時はログの実行IDと対応UWIを確認する。
+未保存なら同じ会話を再開し、完了報告の手順書`agent-toolkit:atk-mode/playbooks/report-completion.md`に従って保存する。
 保存済みならWI保存先のcommit・pushを完了し、次回の実行を待つ。
 過去の実行が投入したUWIは、次回の同じスキルの実行が`source`（`run-skill`）と`scope`（スキル名）で識別して扱う。
 手順は`agent-toolkit/skills/atk-mode/references/answer-transitions.md`「`atk run-skill`の過去の実行のUWI」にある。

@@ -9,7 +9,9 @@ import pytest
 
 from agent_toolkit._agents_server import (
     notice_inbox,
+    notify,
     shared_layout,
+    shared_roots,
 )
 from agent_toolkit._common import session_registry
 
@@ -47,6 +49,33 @@ def test_take_notices_keeps_invalid_values_and_removes_ordered_valid_notices(tmp
         "invalid-sent-at.json",
         "invalid-body.json",
     }
+
+
+def test_waiting_later_delivers_saved_notice_once_to_its_recipient(tmp_path: pathlib.Path) -> None:
+    identity = shared_roots.StatusFileIdentity("root", "child.json", "child")
+    session_registry.publish(
+        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="parent", state_root=tmp_path
+    )
+    notify.save_notification("後から読む内容", identity, state_root=tmp_path)
+    directory = shared_layout.notices_directory("root", tmp_path)
+    saved = tuple(directory.iterdir())
+    assert len(saved) == 1
+    original = saved[0].read_bytes()
+
+    assert not notice_inbox.take_notices(
+        "root", "child", tmp_path, recipient_session_id="other", owner_status_file="other.json"
+    )
+    assert tuple(directory.iterdir()) == saved
+    assert saved[0].read_bytes() == original
+
+    delivered = notice_inbox.take_notices(
+        "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
+    )
+    assert delivered == [{"body": json.loads(original)["body"]}]
+    assert not list(directory.iterdir())
+    assert not notice_inbox.take_notices(
+        "root", "child", tmp_path, recipient_session_id="parent", owner_status_file="parent.json"
+    )
 
 
 def test_wait_round_without_notices_reads_no_status_files(tmp_path: pathlib.Path, monkeypatch) -> None:

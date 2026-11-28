@@ -19,6 +19,11 @@ from agent_toolkit._testing.git_fakes import (  # noqa: E402  # pylint: disable=
     make_git_remote_fake as _make_git_remote_fake,
 )
 
+# pylint: disable-next=unused-import,wrong-import-position
+from agent_toolkit._testing.git_repository import (  # noqa: E402
+    leaf_git_commands,  # noqa: F401
+)
+
 # pylint: disable-next=wrong-import-position,import-error
 from agent_toolkit.atk_test import (  # pylint: disable=wrong-import-position
     _FIXED_TIMESTAMP,
@@ -28,6 +33,11 @@ from agent_toolkit.atk_test import (  # pylint: disable=wrong-import-position
     _write_awi_file,
     _write_uwi_file,
 )  # noqa: E402  # pylint: disable=wrong-import-position
+
+
+@pytest.fixture(autouse=True)
+def _outside_worktree(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.chdir(tmp_path)
 
 
 class TestGrepBasic:
@@ -149,6 +159,7 @@ class TestGrepBasic:
         assert not any(call["cmd"][:2] in (["git", "fetch"], ["git", "merge"]) for call in git_calls)
         assert not capsys.readouterr().err
 
+    @pytest.mark.usefixtures("leaf_git_commands")
     def test_pull_forces_remote_sync_after_recent_sync(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -273,6 +284,7 @@ class TestGrepFilters:
         assert "fb-001.md" in captured.out
         assert f"{_FIXED_TIMESTAMP}-001.md" not in captured.out
 
+    @pytest.mark.usefixtures("leaf_git_commands")
     def test_target_repo_filter_matches_legacy_local_path(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -414,7 +426,8 @@ def _run_wi(
 def _write_output_form_queue(tmp_path: pathlib.Path) -> None:
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "multi.md", body="# 複数行の項目\n\nneedle first\nunrelated\nNeedle second\nneedle third")
-    _write_awi_file(notes, "single.md", body="# 1行の項目\n\nneedle only", source="session-review")
+    processing = _write_awi_file(notes, "single.md", body="# 1行の項目\n\nneedle only", source="session-review")
+    processing.write_text(processing.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
     _write_awi_file(notes, "none.md", body="# 一致しない項目\n\nbar")
     _write_awi_file(notes, "other-repo.md", target_repo="github.com/example/other", body="# 別リポジトリ\n\nneedle")
     _write_uwi_file(notes, f"{_FIXED_TIMESTAMP}-001.md", question="needle unanswered")
@@ -477,7 +490,7 @@ class TestGrepOutputForms:
 
         assert "needle first" not in out
 
-    def test_grep_summary_matches_list_summary(
+    def test_grep_summary_and_state_match_list(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
@@ -486,16 +499,19 @@ class TestGrepOutputForms:
         _write_output_form_queue(tmp_path)
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        code, list_out, _ = _run_wi(["list", "--summary-only", "--state=all", "--target-repo=all"], tmp_path, capsys)
+        code, list_out, _ = _run_wi(["list", "--jsonl", "--state=all", "--target-repo=all"], tmp_path, capsys)
         assert code in (0, None)
-        list_summaries = {record["filename"]: record["summary"] for record in map(json.loads, list_out.splitlines())}
+        listed = {record["filename"]: record for record in map(json.loads, list_out.splitlines())}
         code, out, _ = _run_wi(["grep", "--summary-only", "needle", "--state=all", "--target-repo=all"], tmp_path, capsys)
         assert code == 0
         records = [json.loads(line) for line in out.splitlines()]
         assert len(records) == 6
+        assert {"inbox", "processing", "adopted"} <= {record["state"] for record in records}
         for record in records:
-            assert set(record) == {"filename", "summary", "match_count"}
-            assert record["summary"] == list_summaries[record["filename"]]
+            assert set(record) == {"filename", "summary", "match_count", "state"}
+            entry = listed[record["filename"]]
+            assert record["summary"] == entry["summary"]
+            assert record["state"] == entry["state"]
 
     @pytest.mark.parametrize("option", ["-c", "--count", "-l", "--files-with-matches", "--summary-only"])
     def test_grep_output_form_no_match_exits_1(

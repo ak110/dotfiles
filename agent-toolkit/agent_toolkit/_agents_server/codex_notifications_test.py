@@ -6,16 +6,30 @@ import asyncio
 import json
 import pathlib
 import shlex
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
 
 from agent_toolkit._agents_server import codex as subject
+from agent_toolkit._agents_server import (
+    codex_notifications,
+    codex_providers,
+    codex_quota,
+    codex_reset,
+    codex_rpc,
+    responses,
+    service_io,
+    state,
+    turn_state,
+)
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import plugin_root as plugin_roots
-from agent_toolkit._agents_server import responses, state, turn_state
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._agents_server.codex_manager_contract import CodexManager
+from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._atk import usage_refresh
+from agent_toolkit._common import session_registry, state_paths, usage_observation, usage_settings
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, ServerRequestClient, install_backend
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _InspectableAppServerManager, _item_started
 
@@ -23,6 +37,176 @@ from agent_toolkit._testing.codex_backend_support import _completed_turn, _Inspe
 # pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
+
+
+@pytest.mark.parametrize("stamp", [True, float("nan"), float("inf"), 10**400])
+def test_quota_notification_wire_rejects_invalid_timestamps(stamp: object) -> None:
+    assert codex_quota.Position.from_wire([0, 1, stamp]) is None
+    assert codex_quota.Position.from_wire([0, 1, 100.0]) == codex_quota.Position(0, 1, 100.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("adopted", [False, True])
+@pytest.mark.parametrize("switched", [False, True])
+async def test_quota_read_and_notification_share_origin_order(adopted: bool, switched: bool) -> None:
+    sent: asyncio.Queue[dict] = asyncio.Queue()
+    observed: asyncio.Queue[tuple[dict, Any, bool | None]] = asyncio.Queue()
+    delivering = asyncio.Event()
+    release = asyncio.Event()
+
+    async def drain() -> None:
+        pass
+
+    class Raw(codex_rpc.JsonRpcProcess):
+        async def start(self) -> None:
+            self.process = cast(
+                "asyncio.subprocess.Process",
+                SimpleNamespace(
+                    pid=1, stdin=SimpleNamespace(write=lambda data: sent.put_nowait(json.loads(data)), drain=drain)
+                ),
+            )
+
+        async def close(self) -> list[str]:
+            return []
+
+    async def receive(message: dict) -> None:
+        if message["method"] == "account/rateLimits/updated" and message["params"]["which"] == "old":
+            delivering.set()
+            await release.wait()
+        position = client.quota_notification_position
+        admitted = (
+            await client.admit_quota_notification(position.generation)
+            if message["method"] == "account/rateLimits/updated" and position is not None
+            else None
+        )
+        observed.put_nowait((message, position, admitted))
+
+    async def unexpected(_value: Any) -> None:
+        pytest.fail("合成peerは通知とread応答だけを送る")
+
+    raw: Raw | None = None
+
+    def factory(*callbacks: Any) -> Raw:
+        nonlocal raw
+        raw = Raw(*callbacks)
+        return raw
+
+    broker = ResourceBroker("origin")
+    runtime = service_io.Runtime("origin", {"generation": "origin"}, broker)
+    client = service_io.CodexResource.create(runtime, factory, receive, unexpected, unexpected)
+
+    async def feed(value: dict) -> None:
+        assert raw is not None
+        await raw._dispatch_stdout_line(json.dumps(value).encode())
+
+    async def read(method: str, result: dict) -> Any:
+        request = asyncio.create_task(client.request_quota(method, {}))
+        outgoing = await sent.get()
+        assert outgoing["method"] == method
+        await feed({"id": outgoing["id"], "result": result})
+        return await request
+
+    async with asyncio.timeout(5):
+        await client.start()
+        if adopted:
+            descriptor = await client.detach()
+            client = service_io.CodexResource.attach(runtime, descriptor, receive, unexpected, unexpected)
+        try:
+            auth = await read("account/read", {"account": {"type": "chatgpt", "planType": "pro", "email": "fixture@invalid"}})
+            await feed({"method": "account/rateLimits/updated", "params": {"which": "old"}})
+            await delivering.wait()
+            if switched:
+                await feed({"method": "account/updated", "params": {}})
+            limits = await read("account/rateLimits/read", {"rateLimits": {"limitId": "codex"}})
+            await feed({"method": "account/rateLimits/updated", "params": {"which": "new"}})
+            assert observed.empty()
+            release.set()
+            old_message, old_position, old_admitted = await observed.get()
+            assert old_message["params"]["which"] == "old"
+            assert old_admitted is not switched
+            if switched:
+                change, _pos, _admitted = await observed.get()
+                assert change["method"] == "account/updated"
+            new_message, new_position, new_admitted = await observed.get()
+            assert new_message["params"]["which"] == "new"
+            assert new_admitted is True
+            assert old_position.sequence < limits.completed.sequence < new_position.sequence
+            binding = codex_providers.binding_from_reads(auth, limits)
+            if switched:
+                assert binding is None
+            else:
+                assert binding is not None and binding.accepts(new_position)
+                assert not binding.accepts(old_position)
+        finally:
+            release.set()
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_quota_reconfirmation_is_coalesced_and_preserves_failed_inventory(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(usage_refresh, "enabled", lambda: True)
+    monkeypatch.setattr(codex_reset, "AUTO_RESET_CHECK_INTERVAL", 0.02)
+    usage_settings.record_metadata(
+        "codex",
+        {"account": "fixture", "contract": "pro", "reset_available_count": 1},
+    )
+    before = usage_settings.read_metadata("codex")
+    failed = asyncio.Event()
+    permit = asyncio.Event()
+    calls: list[str] = []
+
+    class Peer:
+        quota_generation = 1
+        quota_pending: list[codex_quota.Notification] = []
+        quota_notification_position = codex_quota.Position(1, 1, before["observed_at"])
+        quota_binding = None
+        quota_retry_task: asyncio.Task[None] | None = None
+        closed = False
+
+        async def request_quota(self, method, _params):
+            calls.append(method)
+            if not permit.is_set():
+                failed.set()
+                raise OSError("合成readの失敗")
+            index = len(calls)
+            result = (
+                {"account": {"type": "chatgpt", "planType": "pro"}, "workspaceRouting": {"chatgptAccountId": "fixture"}}
+                if method == "account/read"
+                else {"rateLimits": {"limitId": "codex"}, "rateLimitResetCredits": {"availableCount": 1}}
+            )
+            return codex_quota.Read(
+                result,
+                codex_quota.Position(1, index - 1, before["observed_at"] + 1),
+                codex_quota.Position(1, index, before["observed_at"] + 1),
+            )
+
+    class Receiver(codex_notifications.CodexNotificationsMixin):
+        _background_tasks: set[asyncio.Task[None]] = set()
+
+        def _client_sessions(self, client):
+            del client  # noqa
+            return [state.SessionState("fixture", str(tmp_path), engine="codex")]
+
+    client, receiver = Peer(), cast(CodexManager, Receiver())
+    message = {"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": {"usedPercent": 42}}}}
+    async with asyncio.timeout(3):
+        for _ in range(12):
+            await receiver._handle_notification(message, client=client)
+        assert not calls and len(receiver._background_tasks) == 1
+        await failed.wait()
+        assert usage_settings.read_metadata("codex") == before
+        permit.set()
+        task = client.quota_retry_task
+        assert task is not None
+        await task
+        assert calls == ["account/read", "account/read", "account/rateLimits/read"]
+        assert client.quota_binding is not None
+        client.quota_notification_position = codex_quota.Position(1, 4, before["observed_at"] + 2)
+        await receiver._handle_notification(message, client=client)
+    assert usage_observation.snapshot()["windows"][0]["used_percent"] == 42
+    assert usage_settings.read_metadata("codex")["reset_available_count"] == 1
 
 
 @pytest.mark.asyncio
