@@ -9,6 +9,7 @@ import re
 import typing
 
 from agent_toolkit._atk import session_record_format
+from agent_toolkit._common.transcript import queued_prompt_text
 
 _TOOL_RESULT_MAX_CHARS = 2000
 
@@ -130,8 +131,9 @@ def _display_records(
     """Markdownの読者に見せるClaude Code記録を選ぶ。"""
     if engine != "claude":
         return records
+    absorbed = _absorbed_enqueues(records)
     selected: list[dict[str, typing.Any]] = []
-    for record in records:
+    for index, record in enumerate(records):
         if record.get("isSidechain") and not is_subagent:
             continue
         if record.get("type") == "user" and record.get("isMeta"):
@@ -140,11 +142,90 @@ def _display_records(
             content = record.get("content")
             if record.get("operation") != "enqueue" or not isinstance(content, str) or content.startswith("<"):
                 continue
-            selected.append({"type": "user", "timestamp": record.get("timestamp"), "message": {"content": content}})
+            if index not in absorbed:
+                selected.append({"type": "user", "timestamp": record.get("timestamp"), "message": {"content": content}})
             continue
         selected.append(record)
     selected.sort(key=lambda item: _optional_text(item.get("timestamp")) or "")
     return selected
+
+
+def _queue_scope(record: dict[str, typing.Any]) -> tuple[str | None, bool]:
+    return _optional_text(record.get("sessionId")), bool(record.get("isSidechain"))
+
+
+def _human_queued_attachment(delivery: dict[str, typing.Any]) -> dict[str, typing.Any] | None:
+    if delivery.get("type") != "attachment":
+        return None
+    attachment = delivery.get("attachment")
+    if not isinstance(attachment, dict) or attachment.get("type") != "queued_command":
+        return None
+    origin = attachment.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") == "human" and attachment.get("commandMode") != "task-notification":
+        return attachment
+    return None
+
+
+def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
+    deliveries: dict[tuple[tuple[str | None, bool], bool, str], list[int]] = {}
+    for index, record in enumerate(records):
+        if (attachment := _human_queued_attachment(record)) is not None:
+            delivery_id = _optional_text(attachment.get("delivery_id"))
+            if identity := delivery_id or _optional_text(attachment.get("source_uuid")):
+                deliveries.setdefault((_queue_scope(record), delivery_id is not None, identity), []).append(index)
+
+    pending: dict[tuple[str | None, bool], list[int]] = {}
+    used_deliveries: set[int] = set()
+    absorbed: set[int] = set()
+    for index, record in enumerate(records):
+        if record.get("type") != "queue-operation":
+            continue
+        scope = _queue_scope(record)
+        queue = pending.setdefault(scope, [])
+        operation = record.get("operation")
+        if operation == "enqueue":
+            queue.append(index)
+            continue
+        if operation not in ("remove", "popAll", "popOne", "dequeue"):
+            continue
+
+        matched_index = None
+        prompt = None
+        delivery_id = _optional_text(record.get("deliveryId"))
+        identity = delivery_id or _optional_text(record.get("commandUuid"))
+        if operation == "remove" and record.get("reason") == "absorbed_mid_turn":
+            if identity is not None:
+                matches = deliveries.get((scope, delivery_id is not None, identity), [])
+                if len(matches) == 1:
+                    matched_index = matches[0]
+            elif index + 1 < len(records) and _queue_scope(records[index + 1]) == scope:
+                matched_index = index + 1
+            if (
+                matched_index is not None
+                and matched_index not in used_deliveries
+                and (attachment := _human_queued_attachment(records[matched_index])) is not None
+                and (identity is not None or not (attachment.get("delivery_id") or attachment.get("source_uuid")))
+            ):
+                prompt = queued_prompt_text(attachment.get("prompt"))
+                used_deliveries.add(matched_index)
+
+        content = record.get("content")
+        if not isinstance(content, (str, list)):
+            queued = [records[queued_index].get("content") for queued_index in queue]
+            candidates = [item for item in queued if prompt is not None and queued_prompt_text(item) == prompt]
+            if identity is not None or len(candidates) != 1 or any(not isinstance(item, (str, list)) for item in queued):
+                queue.clear()
+                continue
+            content = candidates[0]
+
+        for position, queued_index in enumerate(queue):
+            if records[queued_index].get("content") != content:
+                continue
+            queue.pop(position)
+            if isinstance(content, str) and content == prompt and matched_index is not None and queued_index < matched_index:
+                absorbed.add(queued_index)
+            break
+    return absorbed
 
 
 def _render_events(

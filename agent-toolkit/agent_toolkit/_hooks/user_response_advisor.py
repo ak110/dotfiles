@@ -279,8 +279,7 @@ def _input_text(entry: dict) -> str | None:
     if entry.get("type") == "attachment":
         attachment = entry.get("attachment")
         if isinstance(attachment, dict) and attachment.get("type") == "queued_command":
-            prompt = attachment.get("prompt")
-            return prompt if isinstance(prompt, str) else None
+            return transcript.queued_prompt_text(attachment.get("prompt"))
     return None
 
 

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import json
 import pathlib
 import typing
 
+import pytest
+
+from agent_toolkit import atk
 from agent_toolkit._agents_server import logs_markdown
+from agent_toolkit._atk.serve.sessions_models import build_detail
 
 
 def test_parent_filters_sidechain_and_meta_but_keeps_queued_user(tmp_path: pathlib.Path) -> None:
@@ -37,6 +42,170 @@ def test_parent_filters_sidechain_and_meta_but_keeps_queued_user(tmp_path: pathl
     assert "中断された応答" not in markdown
     assert "注入された指示" not in markdown
     assert "内部通知" not in markdown
+
+
+@pytest.mark.parametrize("array_enqueue", [False, True], ids=["text-enqueue", "array-enqueue"])
+def test_absorbed_image_caption_appears_once_in_each_view(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, array_enqueue: bool
+) -> None:
+    text = "画面の説明をして"
+    prompt = [
+        {"type": "text", "text": "画面の"},
+        {"type": "image", "source": {"type": "base64", "data": "aW1hZ2U="}, "text": "画像の偽本文"},
+        {"type": "text", "text": "説明をして"},
+    ]
+    content = prompt if array_enqueue else text
+    records = [
+        {"type": "queue-operation", "operation": "enqueue", "content": content},
+        {"type": "queue-operation", "operation": "remove", "reason": "absorbed_mid_turn", "content": content},
+        {"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt, "origin": {"kind": "human"}}},
+    ]
+    project = tmp_path / "projects" / "sample"
+    project.mkdir(parents=True)
+    (project / "session-1.jsonl").write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+
+    outputs = []
+    for args in ([], ["--verbose"], ["--format", "markdown"]):
+        with pytest.raises(SystemExit, match="^0$"):
+            atk.main(["agents", "logs", "session-1", *args])
+        outputs.append(capsys.readouterr().out)
+    detail = build_detail("claude", records, broken_lines=0, subagents=None, subagents_unavailable=False)
+    outputs.extend(json.dumps(detail[key], ensure_ascii=False) for key in ("events", "conversation"))
+
+    for output in outputs:
+        assert output.count(text) == 1
+        assert "aW1hZ2U=" not in output and "画像の偽本文" not in output
+
+
+def test_matching_text_does_not_hide_other_utterances(tmp_path: pathlib.Path) -> None:
+    text = "もう一度確認して"
+    enqueue = {"type": "queue-operation", "operation": "enqueue", "content": text}
+    remove = {"type": "queue-operation", "operation": "remove", "reason": "absorbed_mid_turn"}
+    attachment = {
+        "type": "attachment",
+        "attachment": {
+            "type": "queued_command",
+            "prompt": [{"type": "text", "text": text}],
+            "origin": {"kind": "human"},
+        },
+    }
+    assistant = {"type": "assistant", "message": {"content": "確認した"}}
+    records = [enqueue, assistant, remove, attachment, assistant, enqueue, remove, attachment, assistant, enqueue]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert markdown.count(text) == 3
+
+
+def _enqueue(content: object, second: int) -> dict[str, typing.Any]:
+    return {
+        "type": "queue-operation",
+        "operation": "enqueue",
+        "content": content,
+        "timestamp": f"2026-01-01T00:00:{second:02d}Z",
+    }
+
+
+def _image_delivery(text: str, second: int, *, origin: str = "human", delivery_id: str | None = None) -> dict[str, typing.Any]:
+    attachment = {
+        "type": "queued_command",
+        "prompt": [{"type": "text", "text": text}, {"type": "image", "text": "画像の偽本文"}],
+        "origin": {"kind": origin},
+    }
+    if delivery_id is not None:
+        attachment["delivery_id"] = delivery_id
+    return {"type": "attachment", "timestamp": f"2026-01-01T00:00:{second:02d}Z", "attachment": attachment}
+
+
+def _absorb(content: object, *, delivery_id: str | None = None) -> dict[str, typing.Any]:
+    record = {"type": "queue-operation", "operation": "remove", "reason": "absorbed_mid_turn", "content": content}
+    if delivery_id is not None:
+        record["deliveryId"] = delivery_id
+    return record
+
+
+@pytest.mark.parametrize("second_text", ["最初の画像を見て", "次の画像を見て"], ids=["same-text", "distinct-text"])
+def test_multiple_pending_image_deliveries(tmp_path: pathlib.Path, second_text: str) -> None:
+    first_text = "最初の画像を見て"
+    records = [
+        _enqueue(first_text, 1),
+        _enqueue(second_text, 2),
+        _absorb(first_text),
+        _image_delivery(first_text, 3),
+        _absorb(second_text),
+        _image_delivery(second_text, 4),
+    ]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert markdown.split("## Human\n\n")[1].split() == [first_text, second_text]
+
+
+def test_image_delivery_keeps_unabsorbed_same_text(tmp_path: pathlib.Path) -> None:
+    text = "もう一度画像を見て"
+    delivered = _image_delivery(text, 4)
+    image_prompt = delivered["attachment"]["prompt"]
+    records = [
+        _enqueue(image_prompt, 1),
+        _enqueue(text, 2),
+        {"type": "assistant", "timestamp": "2026-01-01T00:00:03Z", "message": {"content": "間の応答"}},
+        _absorb(image_prompt),
+        delivered,
+    ]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert [line for line in markdown.splitlines() if line in (text, "間の応答")] == [text, "間の応答", text]
+
+
+def test_batch_absorptions_pair_with_delivery_identity(tmp_path: pathlib.Path) -> None:
+    text = "同じ説明をして"
+    records = [
+        _enqueue(text, 1),
+        _enqueue(text, 2),
+        _absorb(text, delivery_id="first"),
+        _absorb(text, delivery_id="second"),
+        _enqueue(text, 3),
+        _image_delivery(text, 4, delivery_id="second"),
+        _image_delivery(text, 5, delivery_id="first"),
+    ]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert markdown.split("## Human\n\n")[1].split() == [text, text, text]
+
+
+def test_source_uuid_delivery_is_used_at_most_once(tmp_path: pathlib.Path) -> None:
+    text = "同じ説明をして"
+    removal = {**_absorb(text), "commandUuid": "source"}
+    delivery = _image_delivery(text, 3)
+    delivery["attachment"]["source_uuid"] = "source"
+    records = [_enqueue(text, 1), _enqueue(text, 2), removal, removal, delivery]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert markdown.count(text) == 2
+
+
+@pytest.mark.parametrize(
+    ("origin", "delivery_id", "expected_count"),
+    [("human", "different", 2), ("peer", "expected", 1)],
+    ids=["different-delivery", "peer"],
+)
+def test_unrelated_delivery_keeps_enqueue(tmp_path: pathlib.Path, origin: str, delivery_id: str, expected_count: int) -> None:
+    text = "配送前の入力"
+    records = [
+        _enqueue(text, 1),
+        _absorb(text, delivery_id="expected"),
+        _image_delivery(text, 2, origin=origin, delivery_id=delivery_id),
+    ]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert markdown.count(text) == expected_count
+    assert "画像の偽本文" not in markdown
 
 
 def test_separate_assistant_messages_keep_turn_boundary_and_string_result(tmp_path: pathlib.Path) -> None:
