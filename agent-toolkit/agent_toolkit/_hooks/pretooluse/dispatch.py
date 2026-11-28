@@ -131,6 +131,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _warn_windows_drive_letter_path,
 )
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
+    check_shared_stash_creation,
     commit_input_unchanged_by_options,
     commit_requires_preflight,
     duplicate_autosquash_subject,
@@ -349,10 +350,12 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             return dataclasses.replace(launch, block=generic_block)
         return dataclasses.replace(launch, notices=(*launch.notices, generic_notice)) if generic_notice else launch
     if tool_name in _SHELL_TOOL_NAMES:
+        command = tool_input.get("command")
+        if isinstance(command, str) and (message := check_shared_stash_creation(command)) is not None:
+            return Decision(block=message)
         shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()
         if shell.block is not None:
             return shell
-        command = tool_input.get("command")
         if isinstance(command, str) and _writes_model_settings(command):
             if is_codex:
                 return Decision(

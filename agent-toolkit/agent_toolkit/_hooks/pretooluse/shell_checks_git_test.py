@@ -2,6 +2,7 @@
 # pylint: disable=protected-access
 """shell_checks_gitの契約テスト。"""
 
+import json
 import pathlib
 
 import pytest
@@ -120,3 +121,43 @@ def test_fixup_ambiguous_subject_is_blocked_in_the_actual_repository(tmp_path, l
         git_repository.run_git(tmp_path, "commit", "--allow-empty", "-m", "同じ件名")
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": f"{launcher} --fixup=HEAD"}})
     assert "`autosquash`の統合先を一意に決められない" in result.stdout
+
+
+@pytest.mark.parametrize("tool_name", ["Bash", "exec_command", "functions.exec_command"])
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        ("git stash", True),
+        ("git -C '/workspace/old tree' stash -u", True),
+        ("git stash --include-untracked", True),
+        ("git stash push -- README.md", True),
+        ("git stash store example-oid", True),
+        ("git stash save", True),
+        ("git status && git stash -qu", True),
+        ("git stash push -- --help", True),
+        ("git stash list", False),
+        ("git stash show --include-untracked --patch", False),
+        ("git stash apply refs/worktree/owned", False),
+        ("git stash create", False),
+        ("git stash -h", False),
+        ("git stash push --help", False),
+        ("git --help stash", False),
+        ("atk worktree-stash save --label owned", False),
+        ("update-dotfiles", False),
+        ("""printf '%s' 'git stash -u'""", False),
+        ('git stash "$action"', False),
+    ],
+)
+def test_public_shell_blocks_direct_shared_stash_creation(
+    command: str, blocked: bool, tool_name: str, tmp_path: pathlib.Path
+) -> None:
+    payload = {"tool_name": tool_name, "tool_input": {"command": command}, "cwd": str(tmp_path)}
+    if tool_name != "Bash":
+        payload["turn_id"] = "codex-turn"
+    result = _run(payload)
+    assert result.returncode == 0 and not result.stderr
+    decision = json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
+    assert (decision.get("permissionDecision") == "deny") is blocked
+    if blocked:
+        reason = decision["permissionDecisionReason"]
+        assert "一時コミット" in reason and "専用worktree" in reason
