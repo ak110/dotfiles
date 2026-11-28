@@ -10,9 +10,11 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Literal
 
+from agent_toolkit._atk import lane_cleanup
+
 from pytools._internal import antigravity_plugin, codex_plugin_manifests, common
 
-_REPO_ROOT = codex_plugin_manifests.repo_root()
+_REPO_ROOT = Path(__file__).resolve().parents[1]
 _MARKETPLACE_MANIFEST = _REPO_ROOT / ".claude-plugin" / "marketplace.json"
 DEFAULT_PLUGIN = "agent-toolkit"
 """`--plugin`省略時の対象。既存の規範・計画・手順書が`scripts/agent_toolkit_bump.py minor`の形で呼ぶため維持する。"""
@@ -226,6 +228,8 @@ def _replace_output(path: Path, content: bytes, mode: int | None) -> None:
 
 
 def _write_output(rollback: ExitStack, path: Path, content: bytes, mode: int | None = None) -> None:
+    if not path.is_relative_to(_REPO_ROOT) or path.parent.resolve() != path.parent:
+        raise OSError(f"作業ツリー内の通常のパスではない: {path}")
     try:
         metadata = path.lstat()
     except FileNotFoundError:
@@ -245,23 +249,59 @@ def _write_output(rollback: ExitStack, path: Path, content: bytes, mode: int | N
     rollback.callback(_replace_output, path, original, original_mode)
 
 
-def _write_projection_delta(
+def _write_projection(
     rollback: ExitStack,
     projection: Path,
     before: dict[Path, tuple[bytes, int]] | None,
     after: dict[Path, tuple[bytes, int]],
 ) -> None:
+    if before is None:
+        for relative, (content, mode) in after.items():
+            _write_output(rollback, projection / relative, content, mode)
+        return
+
+    marker = lane_cleanup.PROJECTION_MANIFEST
+    fingerprints = lane_cleanup._projection_fingerprints(projection)  # pylint: disable=protected-access  # noqa: SLF001
+    protected = fingerprints is None
     for relative, (content, mode) in after.items():
+        if relative == marker:
+            continue
         path = projection / relative
-        if before is not None:
-            previous = before.get(relative)
-            if (content, mode) == previous:
+        previous = before.get(relative)
+        if path.is_symlink() or path.parent.resolve() != path.parent:
+            protected = True
+            continue
+        if path.is_file():
+            actual = path.read_bytes()
+            if actual == content:
                 continue
-            if relative == codex_plugin_manifests.PROJECTION_MANIFEST and (
-                previous is None or not path.is_file() or path.read_bytes() != previous[0]
+            if (previous is None or actual != previous[0]) and not lane_cleanup._matches_projection_file(  # pylint: disable=protected-access  # noqa: SLF001
+                path, (fingerprints or {}).get(relative.as_posix())
             ):
+                protected = True
                 continue
+            mode = stat.S_IMODE(path.stat().st_mode)
         _write_output(rollback, path, content, mode)
+
+    for key, fingerprint in (fingerprints or {}).items():
+        relative = Path(key)
+        if relative in after:
+            continue
+        path = projection / relative
+        if relative.is_absolute() or ".." in relative.parts or path.parent.resolve() != path.parent:
+            protected = True
+            continue
+        if not lane_cleanup._matches_projection_file(path, fingerprint):  # pylint: disable=protected-access  # noqa: SLF001
+            protected = True
+            continue
+        original = path.read_bytes()
+        mode = stat.S_IMODE(path.stat().st_mode)
+        path.unlink()
+        rollback.callback(_replace_output, path, original, mode)
+
+    marker_path = projection / marker
+    if not protected and marker_path.read_bytes() != after[marker][0]:
+        _write_output(rollback, marker_path, *after[marker])
 
 
 def _update_manifests(target: PluginTarget, new_version: str) -> bool:
@@ -269,7 +309,7 @@ def _update_manifests(target: PluginTarget, new_version: str) -> bool:
     agy = {name: _REPO_ROOT / antigravity_plugin.plugin_directory(name) for name in antigravity_plugin.PLUGIN_NAMES}
     try:
         before = _render_manifests()
-        previous_codex = _render_projection(before) if codex.is_dir() else None
+        previous_codex = _render_projection(before) if target.name == DEFAULT_PLUGIN and codex.is_dir() else None
         previous_agy = {
             name: antigravity_plugin.outputs(_REPO_ROOT, name) if path.is_dir() else None
             for name, path in agy.items()
@@ -286,9 +326,10 @@ def _update_manifests(target: PluginTarget, new_version: str) -> bool:
             for relative, content in after.items():
                 if content != before.get(relative):
                     _write_output(rollback, _REPO_ROOT / relative, content.encode())
-            _write_projection_delta(rollback, codex, previous_codex, _render_projection(after))
+            if target.name == DEFAULT_PLUGIN or not codex.is_dir():
+                _write_projection(rollback, codex, previous_codex, _render_projection(after))
             for name, previous in previous_agy.items():
-                _write_projection_delta(rollback, agy[name], previous, antigravity_plugin.outputs(_REPO_ROOT, name))
+                _write_projection(rollback, agy[name], previous, antigravity_plugin.outputs(_REPO_ROOT, name))
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.CalledProcessError) as error:
             try:
                 rollback.close()

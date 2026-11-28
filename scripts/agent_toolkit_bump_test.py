@@ -1,7 +1,10 @@
 import json
+import os
 import pathlib
 import shutil
+import subprocess
 import sys
+from collections.abc import Callable
 from contextlib import ExitStack
 from typing import Never
 
@@ -370,6 +373,95 @@ class TestPluginSelection:
             "agent-basics": ("1.6.0", "1.6.0"),
             "agent-toolkit": ("2.231.0", "2.231.0"),
         }
+
+    @pytest.mark.parametrize("name", antigravity_plugin.PLUGIN_NAMES)
+    @pytest.mark.parametrize("edited_projection", [False, True], ids=["untouched", "direct-edit"])
+    def test_bump_projects_pending_selected_source(
+        self, tmp_path: pathlib.Path, repo: dict[str, pathlib.Path], name: str, edited_projection: bool
+    ) -> None:
+        init_repository(tmp_path, commit_message="initial")
+        codex_plugin_manifests.sync(tmp_path)
+        for plugin in antigravity_plugin.PLUGIN_NAMES:
+            antigravity_plugin.sync(tmp_path, plugin)
+        other = next(plugin for plugin in antigravity_plugin.PLUGIN_NAMES if plugin != name)
+        nonselected = tmp_path / antigravity_plugin.plugin_directory(other) / "plugin.json"
+        nonselected.write_bytes(nonselected.read_bytes() + b"\n")
+        other_diagnostics = antigravity_plugin.check_diagnostics(tmp_path, other)
+        directories = [tmp_path / antigravity_plugin.plugin_directory(name)]
+        if name == "agent-toolkit":
+            directories.append(tmp_path / codex_plugin_manifests.CODEX_PLUGIN_ROOT_TARGET)
+        protected = [nonselected]
+        if edited_projection:
+            for directory in directories:
+                direct = directory / "LICENSE"
+                direct.write_bytes(b"local projection edit\n")
+                protected.append(direct)
+        original = [(p.read_bytes(), p.stat().st_mtime_ns) for p in protected]
+        (tmp_path / name / "README.md").write_bytes(b"new canonical content\n")
+
+        assert bump.main(["--plugin", name, "patch"]) == 0
+
+        assert all((directory / "README.md").read_bytes() == b"new canonical content\n" for directory in directories)
+        assert [(p.read_bytes(), p.stat().st_mtime_ns) for p in protected] == original
+        assert antigravity_plugin.check_diagnostics(tmp_path, other) == other_diagnostics
+        assert not git_output(tmp_path, "diff", "--cached", "--name-only")
+        if not edited_projection:
+            assert codex_plugin_manifests.check(tmp_path)
+            assert not antigravity_plugin.check_diagnostics(tmp_path, name)
+
+
+@pytest.mark.parametrize("name", antigravity_plugin.PLUGIN_NAMES)
+def test_called_checkout_is_bound_before_writing(
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], name: str
+) -> None:
+    parent = tmp_path / "other-checkout"
+    child = tmp_path / "called-checkout"
+    source = pathlib.Path(bump.__file__).resolve()
+    base = source.parents[1]
+    for root in (parent, child):
+        _make_repo(root)
+        init_repository(root, commit_message="initial")
+        git_output(root, "update-ref", "refs/remotes/origin/develop", "HEAD")
+        codex_plugin_manifests.sync(root)
+        for plugin in antigravity_plugin.PLUGIN_NAMES:
+            antigravity_plugin.sync(root, plugin)
+    shutil.copytree(base / "pytools", parent / "pytools", ignore=shutil.ignore_patterns("__pycache__", "*_test.py"))
+    dependencies = tmp_path / "dependencies"
+    shutil.copytree(
+        base / "agent-toolkit" / "agent_toolkit",
+        dependencies / "agent_toolkit",
+        ignore=shutil.ignore_patterns("__pycache__", "*_test.py"),
+    )
+    script = child / "scripts" / source.name
+    script.parent.mkdir()
+    shutil.copyfile(source, script)
+    snapshot = {p: p.read_bytes() for p in parent.rglob("*.json") if ".git" not in p.relative_to(parent).parts}
+    index = (parent / ".git/index").read_bytes()
+    other = next(plugin for plugin in antigravity_plugin.PLUGIN_NAMES if plugin != name)
+    untouched = child / antigravity_plugin.plugin_directory(other) / "plugin.json"
+    untouched.write_bytes(untouched.read_bytes() + b"\n")
+    original = untouched.read_bytes(), untouched.stat().st_mtime_ns
+    env = {**host_environ(), "PYTHONPATH": os.pathsep.join(map(str, (parent, dependencies))), "PYTHONDONTWRITEBYTECODE": "1"}
+    code = """
+import runpy
+import sys
+from pathlib import Path
+
+ns = runpy.run_path(sys.argv[1])
+root = ns["_REPO_ROOT"]
+assert root == Path.cwd(), f"called checkout: {Path.cwd()}, write root: {root}"
+raise SystemExit(ns["main"](["--plugin", sys.argv[2], "patch"]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(script), name], cwd=child, env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert snapshot == {p: p.read_bytes() for p in snapshot}
+    assert (parent / ".git/index").read_bytes() == index
+    assert (untouched.read_bytes(), untouched.stat().st_mtime_ns) == original
+    assert codex_plugin_manifests.check(child)
+    assert not antigravity_plugin.check_diagnostics(child, name)
+    assert not git_output(child, "diff", "--cached", "--name-only")
 
 
 class TestWriteVersion:
