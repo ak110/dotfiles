@@ -7,12 +7,13 @@ import dataclasses
 import logging
 import types
 import uuid
+from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from typing import Any
 
 import psutil
 
-from agent_toolkit._agents_server import service_rpc, service_transport
+from agent_toolkit._agents_server import codex_quota, service_rpc, service_transport
 from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcResponseError
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import codex_fast_mode, process_tree
@@ -133,6 +134,11 @@ class CodexResource:
         self.process: Any = None
         self.parent_environment: dict[str, str] | None = None
         self._supports_outgoing_speed = False
+        self.quota_notification_position: codex_quota.Position | None = None
+        self.quota_binding: codex_quota.Binding | None = None
+        self.quota_retry_task: asyncio.Task[None] | None = None
+        self.quota_pending: deque[codex_quota.Notification] = deque(maxlen=256)
+        self.quota_generation = 0
 
     @classmethod
     def create(
@@ -151,7 +157,10 @@ class CodexResource:
             await broker.emit(identifier, {"kind": kind, "value": value})
 
         async def notify(message: dict) -> None:
-            await emit("notification", message)
+            if (position := getattr(raw, "quota_notification_position", None)) is not None:
+                await broker.emit(identifier, {"kind": "notification", "value": message, "quota_position": position.wire()})
+            else:
+                await emit("notification", message)
 
         async def requested(message: dict) -> None:
             await emit("server_request", message)
@@ -165,7 +174,16 @@ class CodexResource:
             await raw.start()
             return {"pid": raw.process.pid, "environment": raw.parent_environment}
 
-        async def request(method: str, params: dict | None, ticket: str | None, outgoing_speed: dict | None = None) -> dict:
+        async def quota_generation() -> int | None:
+            return getattr(raw, "quota_generation", None)
+
+        async def request(
+            method: str,
+            params: dict | None,
+            ticket: str | None,
+            outgoing_speed: dict | None = None,
+            quota_generation: int | None = None,
+        ) -> dict:
             outgoing_params = params if params is not None else {}
 
             def sent_tier() -> str | None:
@@ -178,6 +196,18 @@ class CodexResource:
                     controller.record_sent(ticket, sent_tier())
 
             try:
+                if quota_generation is not None:
+                    value = await raw.request_reset(
+                        method, outgoing_params, generation=quota_generation, on_sent_async=publish_sent
+                    )
+                    return {"result": value}
+                if method in codex_quota.QUOTA_READS and hasattr(raw, "request_quota"):
+                    reading = await raw.request_quota(method, params, on_sent_async=publish_sent)
+                    return {
+                        "result": reading.result,
+                        "quota_started": reading.started.wire() if reading.started is not None else None,
+                        "quota_completed": reading.completed.wire() if reading.completed is not None else None,
+                    }
                 if outgoing_speed is None:
                     value = await raw.request(method, params, on_sent_async=publish_sent)
                 else:
@@ -217,6 +247,7 @@ class CodexResource:
             {
                 "start": start,
                 "request": request,
+                "quota_generation": quota_generation,
                 "send": send,
                 "notify": notify_io,
                 "shutdown": shutdown,
@@ -268,6 +299,48 @@ class CodexResource:
         on_sent: Callable[[], None] | None = None,
         outgoing_speed: dict | None = None,
     ) -> dict:
+        response = await self._request(method, params, on_sent=on_sent, outgoing_speed=outgoing_speed)
+        return response["result"]
+
+    async def request_quota(
+        self, method: str, params: dict | None = None, *, on_sent: Callable[[], None] | None = None
+    ) -> codex_quota.Read:
+        response = await self._request(method, params, on_sent=on_sent, outgoing_speed=None)
+        completed = codex_quota.Position.from_wire(response.get("quota_completed"))
+        if completed is not None:
+            self.quota_generation = max(self.quota_generation, completed.generation)
+        return codex_quota.Read(
+            response["result"],
+            codex_quota.Position.from_wire(response.get("quota_started")),
+            completed,
+        )
+
+    async def admit_quota_notification(self, generation: int) -> bool:
+        try:
+            async with asyncio.timeout(5):
+                origin_generation = await self.resource.operation("call", operation="quota_generation", arguments={})
+        except KeyError, OSError, RuntimeError, EOFError:
+            return False
+        if not isinstance(origin_generation, int) or isinstance(origin_generation, bool):
+            return False
+        self.quota_generation = max(self.quota_generation, origin_generation)
+        return generation == origin_generation == self.quota_generation
+
+    async def request_reset(
+        self, method: str, params: dict, *, generation: int, on_sent: Callable[[], None] | None = None
+    ) -> dict:
+        response = await self._request(method, params, on_sent=on_sent, outgoing_speed=None, quota_generation=generation)
+        return response["result"]
+
+    async def _request(
+        self,
+        method: str,
+        params: dict | None,
+        *,
+        on_sent: Callable[[], None] | None,
+        outgoing_speed: dict | None,
+        quota_generation: int | None = None,
+    ) -> dict:
         if outgoing_speed is not None and not self._supports_outgoing_speed:
             if params is None:
                 params = {}
@@ -284,16 +357,18 @@ class CodexResource:
                 on_sent()
 
             self._sent[ticket] = sent
-        arguments = {"method": method, "params": params, "ticket": ticket}
+        arguments: dict[str, Any] = {"method": method, "params": params, "ticket": ticket}
         if outgoing_speed is not None:
             arguments["outgoing_speed"] = outgoing_speed
+        if quota_generation is not None:
+            arguments["quota_generation"] = quota_generation
         try:
             response = await self.resource.operation("call", operation="request", arguments=arguments)
             if ticket is not None:
                 self.record_sent(ticket, response.get("service_tier"))
             if error := response.get("response_error"):
                 raise JsonRpcResponseError(error["method"], error["code"], error["message"], error["data"])
-            return response["result"]
+            return response
         finally:
             if ticket is not None:
                 self._sent.pop(ticket, None)
@@ -354,7 +429,13 @@ class CodexResource:
                     payload = event["payload"]
                     kind, value = payload["kind"], payload["value"]
                     if kind == "notification":
-                        await self._notification(value)
+                        self.quota_notification_position = codex_quota.Position.from_wire(payload.get("quota_position"))
+                        if self.quota_notification_position is not None:
+                            self.quota_generation = max(self.quota_generation, self.quota_notification_position.generation)
+                        try:
+                            await self._notification(value)
+                        finally:
+                            self.quota_notification_position = None
                     elif kind == "server_request":
                         await self._server_request(value)
                     elif kind == "failure":
