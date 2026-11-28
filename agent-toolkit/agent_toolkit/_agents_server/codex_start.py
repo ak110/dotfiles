@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 import typing
 from typing import Any
 
-from agent_toolkit._agents_server import codex_providers, codex_resume_state, session_identity, shared_roots
+from agent_toolkit._agents_server import codex_providers, codex_reset, codex_resume_state, session_identity, shared_roots
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.codex_instructions import (
     _current_service_tier,
@@ -29,12 +30,68 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Resum
 from agent_toolkit._atk import codex_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_usage_limit, startup_features
+from agent_toolkit._common import codex_usage_limit, startup_features, usage_observation, usage_settings
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
+_RECOVERY_OBSERVATION_MAX_AGE = 60.0
+
+
+def _weekly_quota_origin(client: JsonRpcProcess, provider: str | None, resets_at: int | None) -> dict[str, Any] | None:
+    binding = getattr(client, "quota_binding", None)
+    if not provider or resets_at is None or binding is None or not binding.weekly_id:
+        return None
+    if binding.completed.generation != client.quota_generation:
+        return None
+    return {
+        "provider": provider,
+        "account": binding.account,
+        "contract": binding.contract,
+        "weekly_id": binding.weekly_id,
+        "resets_at": resets_at,
+        "observed_at": binding.completed.observed_at,
+    }
+
+
+def _same_recovered_weekly_quota(origin: dict[str, Any], latest: dict[str, Any]) -> bool:
+    if any(origin[key] != latest[key] for key in ("provider", "account", "contract", "weekly_id")):
+        return False
+    old_reset, new_reset = origin["resets_at"], latest["resets_at"]
+    observed = latest["observed_at"]
+    return observed > origin["observed_at"] and codex_providers.same_or_next_week(old_reset, new_reset, observed)
+
+
+def _observed_weekly_quota_recovered(origin: dict[str, Any], now: float) -> bool:
+    account, contract, weekly_id = (origin[key] for key in ("account", "contract", "weekly_id"))
+    short_id = "codex:primary" if weekly_id == "codex:secondary" else "codex:secondary"
+    windows, metadata = usage_observation.read_codex_quota(
+        account, contract, (weekly_id, short_id), context=f"{usage_settings.context_id()}:codex"
+    )
+    weekly, short = windows.get(weekly_id), windows.get(short_id)
+    if weekly is None or short is None or weekly.duration_seconds != 604800 or short.duration_seconds != 18000:
+        return False
+    if weekly.observed_at != short.observed_at or not (0 <= now - weekly.observed_at <= _RECOVERY_OBSERVATION_MAX_AGE):
+        return False
+    if not all(codex_providers.recovered_window(window.used_percent, window.resets_at, now) for window in (weekly, short)):
+        return False
+    metadata_at = metadata.get("observed_at")
+    if (
+        metadata.get("ordinaryUsageAllowed") is not True
+        or metadata.get("spendControlReached") is True
+        or (metadata.get("account"), metadata.get("contract")) != (account, contract)
+        or not isinstance(metadata_at, (int, float))
+        or metadata_at != weekly.observed_at
+    ):
+        return False
+    return _same_recovered_weekly_quota(origin, {**origin, "resets_at": weekly.resets_at, "observed_at": weekly.observed_at})
+
+
+class CodexQuotaUnavailable(StartCandidateUnavailable):
+    def __init__(self, reason: str, next_action: str, origin: dict[str, Any] | None) -> None:
+        super().__init__(reason, next_action=next_action)
+        self.origin = origin
 
 
 class CodexStartMixin:
@@ -42,6 +99,61 @@ class CodexStartMixin:
 
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
+
+    def session_weekly_quota_origin(self: CodexManager, session: SessionState) -> dict[str, Any] | None:
+        client = self._owned_client(session)
+        window = session.error.get("usageLimit") if isinstance(session.error, dict) else None
+        if client is None or not isinstance(window, dict) or window.get("type") != "seven_day":
+            return None
+        raw = window.get("resetsAt")
+        if not isinstance(raw, str):
+            return None
+        try:
+            resets_at = int(usage_settings.deadline(raw))
+        except ValueError, OverflowError:
+            return None
+        return _weekly_quota_origin(client, session.codex_subscription_provider, resets_at)
+
+    async def recovered_weekly_quota(
+        self: CodexManager, origin: dict[str, Any], cwd: str, launch_kind: LaunchKind, model_type: str
+    ) -> bool:
+        if not codex_providers.has_provider_configuration():
+            return False
+        try:
+            role = codex_connection.role_of(model_type)
+            same_provider = next(iter(codex_connection.provider_entries(role)), None) == ("subscription", origin["provider"])
+            async with asyncio.timeout(10), contextlib.AsyncExitStack() as resources:
+                client = None
+                if same_provider:
+                    for identifier, active in self._clients.items():
+                        session = self.sessions.get(identifier)
+                        binding = getattr(active, "quota_binding", None)
+                        if (
+                            session is not None
+                            and session.cwd == cwd
+                            and session.codex_model_provider == origin["provider"]
+                            and binding is not None
+                            and binding.completed.generation == active.quota_generation
+                            and (binding.account, binding.contract, binding.weekly_id)
+                            == (origin["account"], origin["contract"], origin["weekly_id"])
+                        ):
+                            client = active
+                            break
+                    if client is not None:
+                        generation = client.quota_generation
+                        if (
+                            await run_file_operation(_observed_weekly_quota_recovered, origin, time.time())
+                            and generation == client.quota_generation
+                        ):
+                            return True
+                if client is None:
+                    client = await self._ensure_client(launch_kind)
+                    resources.push_async_callback(self._discard_client, client)
+                selection = await codex_providers.select(client.request, cwd, role=role, client=client, check_reset=False)
+                latest = _weekly_quota_origin(client, selection.primary, selection.weekly_resets_at)
+                return selection.ordinary_windows_clear and latest is not None and _same_recovered_weekly_quota(origin, latest)
+        except OSError, RuntimeError, ValueError, KeyError, TypeError:
+            return False
 
     async def start(
         self: CodexManager,
@@ -153,6 +265,8 @@ class CodexStartMixin:
                     selection = await codex_providers.select(client.request, cwd, role=role, client=client)
                     if not codex_providers.has_provider_configuration():
                         selection = None
+                    elif selection.reset_window is not None:
+                        selection = await codex_reset.reset_before_start(client, selection)
                 thread_response = None
                 if selection is not None and (selection.primary or selection.candidates):
                     order = (selection.primary, *selection.candidates)
@@ -176,15 +290,18 @@ class CodexStartMixin:
                             key = _atk_config.connection_order_key("codex", role)
                             # 利用上限は時間の経過で解除され、接続先の設定や認証の欠陥を示さない。
                             # 候補の不成立として返し、同じ起動要求の次の候補へ進める。
-                            raise StartCandidateUnavailable(
+                            raise CodexQuotaUnavailable(
                                 f"Codexの接続を開始していない（provider={selection.primary}）: {skipped}。"
                                 f"使用順`{key}`に他の利用可能な接続先が無い",
-                                next_action=(
+                                (
                                     f"解除予定={resets}まで待って同じ工程名で再試行するか、工程別設定へ他の接続先を加える。"
                                     if resets != "不明"
                                     else "解除時刻は不明のため利用上限の回復を待って同じ工程名で再試行するか、"
                                     "工程別設定へ他の接続先を加える。"
                                 ),
+                                _weekly_quota_origin(client, selection.primary, selection.usage_limit_resets_at)
+                                if selection.usage_limit_type == "seven_day"
+                                else None,
                             )
                         failures.append(f"{selection.primary}: 試していない。{skipped}")
                     for candidate in order:

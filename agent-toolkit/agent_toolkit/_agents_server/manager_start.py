@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import contextvars
 import datetime
+import functools
 import json
 import logging
 import pathlib
@@ -14,6 +15,7 @@ from agent_toolkit._agents_server import (
     admission,
     advice_request,
     backends,
+    engine_availability,
     launch_prompts,
     launch_requests,
     manager_wait,
@@ -55,14 +57,25 @@ from agent_toolkit._common import (
     task_documents,
     usage_settings,
 )
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.plugin_roots import PluginRootError
+lazy from agent_toolkit._agents_server.codex_start import CodexQuotaUnavailable
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 
 START_RESOURCE_GUARD: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
     "START_RESOURCE_GUARD", default=None
+)
+HANDOFF_RESERVE: contextvars.ContextVar[Callable[[str], Awaitable[None]] | None] = contextvars.ContextVar(
+    "HANDOFF_RESERVE", default=None
+)
+HANDOFF_FINISH: contextvars.ContextVar[Callable[[dict[str, Any]], Awaitable[None]] | None] = contextvars.ContextVar(
+    "HANDOFF_FINISH", default=None
+)
+HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
+    "HANDOFF_CANDIDATE", default=None
 )
 
 
@@ -174,7 +187,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         document = str(launch.get("subagent_md_path") or "")
         exec_lane = pathlib.Path(document).name == "exec.subagent.md" and params.get("担当種別") == "レーン担当"
         try:
-            candidates, excluded = await self._resolve_start_candidates(phase, launch_kind=launch_kind, exec_lane=exec_lane)
+            candidates, excluded, _ = await self._resolve_start_candidates(phase, launch_kind=launch_kind, exec_lane=exec_lane)
         except ActionableError:
             return False
         needed = set(candidates) | excluded.keys()
@@ -199,7 +212,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         launch_kind: LaunchKind,
         excluded_candidates: Mapping[ModelCandidate, str] | None = None,
         exec_lane: bool = False,
-    ) -> tuple[list[ModelCandidate], dict[ModelCandidate, str]]:
+    ) -> tuple[list[ModelCandidate], dict[ModelCandidate, str], ModelCandidate]:
         await self._drain_candidate_records()
         try:
             candidates = await run_file_operation(
@@ -209,6 +222,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             )
         except ValueError as error:
             raise ActionableError(str(error), next_action=MODEL_TYPE_NEXT_ACTION) from error
+        preferred = candidates[0] if candidates else None
         unsupported = dict(excluded_candidates or {})
         candidates = [candidate for candidate in candidates if candidate not in unsupported]
         if codex_models.needs_catalog(candidates):
@@ -224,7 +238,10 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                     unsupported[candidate] = catalog_error
                     continue
                 try:
-                    resolved.append(codex_models.resolve_candidate(candidate, catalog))
+                    resolved_candidate = codex_models.resolve_candidate(candidate, catalog)
+                    if candidate == preferred:
+                        preferred = resolved_candidate
+                    resolved.append(resolved_candidate)
                 except codex_models.CatalogResolutionError as error:
                     unsupported[candidate] = str(error)
             candidates = [candidate for candidate in resolved if candidate not in unsupported]
@@ -232,6 +249,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             raise ActionableError(
                 "no model candidates remain: " + "; ".join(unsupported.values()), next_action=MODEL_TYPE_NEXT_ACTION
             )
+        assert preferred is not None
         recorded = await run_file_operation(
             unavailable_candidates.load_unavailable_candidates,
             model_type,
@@ -241,12 +259,14 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         excluded = {
             candidate: recorded[candidate]
             for candidate in candidates
-            if candidate in recorded and backends.excludes_with_recorded_reason(candidate[0], recorded[candidate])
+            if candidate in recorded
+            and backends.excludes_with_recorded_reason(candidate[0], recorded[candidate])
+            and not (candidate[0] == "codex" and engine_availability.codex_quota_exclusion(recorded[candidate]))
         }
         remaining = [item for item in candidates if item not in excluded]
         if not remaining:
-            return candidates, unsupported
-        return remaining, excluded | unsupported
+            return candidates, unsupported, preferred
+        return remaining, excluded | unsupported, preferred
 
     async def start(
         self,
@@ -368,7 +388,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             and role_document.name == "exec.subagent.md"
             and (startup_inputs or {}).get("担当種別") == "レーン担当"
         )
-        candidates, excluded = await self._resolve_start_candidates(
+        candidates, excluded, preferred = await self._resolve_start_candidates(
             model_type,
             launch_kind=launch_kind,
             excluded_candidates=excluded_candidates,
@@ -378,6 +398,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         unavailable_session: SessionState | None = None
         excluded_session_ids: dict[ModelCandidate, str] = {}
         candidate_actions: dict[ModelCandidate, str] = {}
+        preferred_codex_quota: dict[str, Any] | None = None
         display_label = label if label is not None else launch_kind
         parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
         for candidate_index, candidate in enumerate(candidates):
@@ -429,6 +450,8 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                     request_prompt=prompt,
                 )
             except backends.StartCandidateUnavailable as exc:
+                if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
+                    preferred_codex_quota = exc.origin
                 if exc.scope == "launch_engine":
                     excluded.update({item: exc.reason for item in candidates if item[0] == engine})
                     if exc.next_action:
@@ -437,14 +460,15 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                     excluded[candidate] = exc.reason
                     if exc.next_action:
                         candidate_actions[candidate] = exc.next_action
-                    await run_file_operation(
-                        unavailable_candidates.record_unavailable_candidate,
-                        model_type,
-                        launch_kind,
-                        candidate,
-                        exc.reason,
-                        now=datetime.datetime.now(datetime.UTC),
-                    )
+                    if engine != "codex" or not engine_availability.codex_quota_exclusion(exc.reason):
+                        await run_file_operation(
+                            unavailable_candidates.record_unavailable_candidate,
+                            model_type,
+                            launch_kind,
+                            candidate,
+                            exc.reason,
+                            now=datetime.datetime.now(datetime.UTC),
+                        )
                 _LOG.warning(
                     "モデル開始前の起動環境が成立しません: engine=%s model_type=%s launch_kind=%s reason=%s",
                     engine,
@@ -466,7 +490,25 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                 unavailable_session = None
                 _LOG.warning("cli_start_failed engine=%s model_type=%s model=%s reason=%s", engine, model_type, model, reason)
                 continue
+            if record_candidate := HANDOFF_CANDIDATE.get():
+                await record_candidate(session)
             session.engine = engine
+            preferred_reason = excluded.get(preferred)
+            launch_reason = (
+                "preferred"
+                if candidate == preferred
+                else "unknown"
+                if preferred_reason is None
+                else "usage_limit"
+                if preferred[0] == "codex" and engine_availability.codex_quota_exclusion(preferred_reason)
+                else "unavailable"
+            )
+            session.launch_preference = {
+                "preferred": dict(zip(("engine", "model", "effort"), preferred, strict=True)),
+                "reason": launch_reason,
+                **({"detail": redact_secrets(preferred_reason)} if launch_reason != "preferred" and preferred_reason else {}),
+            }
+            session.preferred_codex_quota = preferred_codex_quota if launch_reason == "usage_limit" else None
             session.explicit_role_model = explicit_role_model
             session.task_role = startup_document.name if startup_document is not None else task_role
 
@@ -489,6 +531,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                 "model_type": model_type,
                 "model": model,
                 "effort": effort,
+                "launch_preference": {k: v for k, v in session.launch_preference.items() if k != "detail"},
             }
             response.update(state.fast_mode_fields(session.engine, session.fast_mode))
             diagnostics = session.claude_connection_diagnostics + session.claude_mcp_diagnostics
@@ -541,9 +584,15 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                 return response
             unavailable_response, unavailable_session = response, session
             excluded[candidate] = unavailable_reason
+            if candidate == preferred and engine == "codex" and engine_availability.codex_quota_exclusion(unavailable_reason):
+                read_origin = getattr(self._backend(engine), "session_weekly_quota_origin", None)
+                if callable(read_origin) and isinstance(origin := read_origin(session), dict):
+                    preferred_codex_quota = origin
             if candidate_index + 1 < len(candidates):
                 excluded_session_ids[candidate] = session.session_id
                 await self._abandon_unavailable_session(session)
+                if record_candidate is not None:
+                    await record_candidate(None)
         if unavailable_response is not None:
             assert unavailable_session is not None
             unavailable_response["excluded_candidates"] = excluded_candidate_payload(excluded, excluded_session_ids)
@@ -581,6 +630,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         model_type: str | None = None,
         model_override: str | None = None,
         model_override_evidence: str | None = None,
+        record_only: bool = False,
     ) -> dict[str, Any]:
         current = await self.resolve_handoff_predecessor(session_id)
         predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current
@@ -611,19 +661,32 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                 **({"subagent_md_path": str(document)} if document is not None else {}),
             },
         )
-        if isinstance(current, SessionState):
-            # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
-            await self._backend(current.engine).release_session(current)
         reason = session_handoff.availability_reason(
             predecessor.engine,
             predecessor.status,
             session_handoff.predecessor_error(predecessor),
         )
         candidate = state.selected_candidate(predecessor)
-        excluded = {candidate: reason} if candidate is not None and reason is not None else {}
-        prompt = await run_file_operation(session_handoff.prepare_prompt, predecessor)
+        excluded = (
+            {candidate: reason}
+            if candidate is not None
+            and reason is not None
+            and not (predecessor.engine == "codex" and engine_availability.codex_quota_exclusion(reason))
+            else {}
+        )
+        prepare = (
+            functools.partial(session_handoff.prepare_prompt, record_only=True)
+            if record_only
+            else session_handoff.prepare_prompt
+        )
+        prompt = await run_file_operation(prepare, predecessor)
         if predecessor.launch_kind != "shell":
             prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
+        if reserve := HANDOFF_RESERVE.get():
+            await reserve(predecessor.cwd)
+        if isinstance(current, SessionState):
+            # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
+            await self._backend(current.engine).release_session(current)
         with (
             startup_features.selection(predecessor.startup_profile),
             state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
@@ -641,6 +704,10 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         response["cwd"] = predecessor.cwd
         if warnings:
             response.setdefault("warnings", []).extend(warnings)
+        if finish := HANDOFF_FINISH.get():
+            if response["status"] not in {"running", "completed"} and (failed := self.sessions.get(response["session_id"])):
+                await self._backend(failed.engine).release_session(failed)
+            await finish(response)
         return response
 
     async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:

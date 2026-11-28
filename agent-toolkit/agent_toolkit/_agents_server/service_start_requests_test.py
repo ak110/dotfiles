@@ -9,6 +9,98 @@ from agent_toolkit._common.next_action import ActionableError
 
 
 @pytest.mark.asyncio
+async def test_handoff_reservation_is_atomic_and_status_is_owner_scoped(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "live")
+    first = service_start_requests.StartRequests(tmp_path, "live")
+    second = service_start_requests.StartRequests(tmp_path, "next")
+    predecessor = "old-session"
+    request_id = first.handoff_id(predecessor)
+    query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+
+    async def unexpected_start(_params):
+        pytest.fail("状態照会が起動を実行した")
+
+    reserved = await asyncio.gather(
+        first.reserve_handoff("owner", predecessor, str(tmp_path)),
+        second.reserve_handoff("owner", predecessor, str(tmp_path)),
+        return_exceptions=True,
+    )
+    [record] = [value for value in reserved if isinstance(value, dict)]
+    [duplicate] = [value for value in reserved if isinstance(value, ActionableError)]
+    assert "受付済み" in duplicate.message
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
+    assert (await second.call("owner", query, unexpected_start)).structured_content["request_status"] == "pending"
+    with pytest.raises(ActionableError, match="利用できません"):
+        await second.reserve_handoff("other", predecessor, str(tmp_path))
+    assert (await second.call("other", query, unexpected_start)).structured_content["request_status"] == "not_found"
+
+    await first.update_handoff(predecessor, {**record, "candidate": "new-session"})
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: False)
+    state = (await second.call("owner", query, unexpected_start)).structured_content
+    assert state["request_status"] == "unknown" and state["handoff_candidate"] == "new-session"
+    with pytest.raises(ActionableError, match="受付済み"):
+        await second.reserve_handoff("owner", predecessor, str(tmp_path))
+    with pytest.raises(ActionableError, match="受付済み"):
+        await second.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=request_id)
+
+
+@pytest.mark.asyncio
+async def test_explicit_failed_token_authorizes_exactly_one_new_attempt(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
+    first = service_start_requests.StartRequests(tmp_path, "first")
+    second = service_start_requests.StartRequests(tmp_path, "second")
+    predecessor = "old-session"
+    first_id = first.handoff_id(predecessor)
+    record = await first.reserve_handoff("owner", predecessor, str(tmp_path))
+    with pytest.raises(ActionableError, match="受付済み"):
+        await second.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=first_id)
+    await first.update_handoff(
+        predecessor, {**record, "state": "failed", "diagnostics": [service_start_requests.HANDOFF_FAILED]}
+    )
+    outcomes = await asyncio.gather(
+        first.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=first_id),
+        second.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=first_id),
+        return_exceptions=True,
+    )
+    [retry] = [value for value in outcomes if isinstance(value, dict)]
+    [duplicate] = [value for value in outcomes if isinstance(value, ActionableError)]
+    second_id = second.handoff_id(predecessor, 2)
+    assert retry["attempt"] == 2 and second_id in duplicate.message
+
+    async def unexpected_start(_params):
+        pytest.fail("起動結果の照会が再試行を起動した")
+
+    async def status(request_id):
+        query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
+        return (await second.call("owner", query, unexpected_start)).structured_content["request_status"]
+
+    assert await status(first_id) == "failed"
+    assert await status(second_id) == "pending"
+    await second.update_handoff(
+        predecessor, {**retry, "state": "failed", "diagnostics": [service_start_requests.HANDOFF_FAILED]}
+    )
+    with pytest.raises(ActionableError, match="受付済み"):
+        await second.reserve_handoff("owner", predecessor, str(tmp_path), retry_failed=first_id)
+    assert await status(second_id) == "failed"
+
+
+@pytest.mark.asyncio
+async def test_general_start_submit_still_rejects_handoff(tmp_path):
+    requests = service_start_requests.StartRequests(tmp_path, "live")
+    submit = CallToolRequestParams(
+        name="start_submit",
+        arguments={"request_id": str(uuid.uuid4()), "arguments": {"handoff_from": "old-session"}},
+    )
+
+    async def unexpected_start(_params):
+        pytest.fail("引き継ぎが新規受付を通過した")
+
+    with pytest.raises(ActionableError, match="新規start"):
+        await requests.call("owner", submit, unexpected_start)
+    assert await requests.read_handoff("owner", "old-session") is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("started", [True, False])
 async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, monkeypatch, started):
     monkeypatch.setattr(service_start_requests, "process_alive", lambda process: process == "process")

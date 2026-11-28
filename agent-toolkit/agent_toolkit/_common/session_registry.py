@@ -93,6 +93,10 @@ class LaunchInfo:
     terminal_error: str | None = None
     effort_history: tuple[tuple[str, str, str, str], ...] = ()
     effort_levels: tuple[str, ...] = ()
+    launch_preference: dict[str, Any] | None = None
+    last_model_response_at: str | None = None
+    handoff_predecessor: str | None = None
+    preferred_codex_quota: dict[str, Any] | None = None
 
     @classmethod
     def of(cls, source: object) -> LaunchInfo:
@@ -103,14 +107,26 @@ class LaunchInfo:
         values = {
             field.name: payload[field.name] for field in dataclasses.fields(cls) if isinstance(payload.get(field.name), str)
         }
-        for name in ("followup_prompts", "final_responses", "effort_history", "effort_levels", "explicit_role_model"):
+        for name in (
+            "followup_prompts",
+            "final_responses",
+            "effort_history",
+            "effort_levels",
+            "explicit_role_model",
+            "launch_preference",
+            "preferred_codex_quota",
+        ):
             values.pop(name, None)
         followups = payload.get("followup_prompts", [])
         responses = payload.get("final_responses", [])
         history = payload.get("effort_history", [])
         levels = payload.get("effort_levels", [])
+        preference = payload.get("launch_preference")
+        quota = payload.get("preferred_codex_quota")
         return cls(
             **values,
+            launch_preference=preference if isinstance(preference, dict) else None,
+            preferred_codex_quota=quota if isinstance(quota, dict) else None,
             explicit_role_model=payload["explicit_role_model"]
             if isinstance(payload.get("explicit_role_model"), bool)
             else None,
@@ -419,6 +435,10 @@ def _preserve_launch_info(current: LaunchInfo, previous: LaunchInfo) -> LaunchIn
         final_responses=tuple(responses.items()),
         effort_history=tuple(dict.fromkeys((*previous.effort_history, *current.effort_history))),
         effort_levels=current.effort_levels or previous.effort_levels,
+        launch_preference=previous.launch_preference or current.launch_preference,
+        last_model_response_at=current.last_model_response_at or previous.last_model_response_at,
+        handoff_predecessor=previous.handoff_predecessor or current.handoff_predecessor,
+        preferred_codex_quota=previous.preferred_codex_quota or current.preferred_codex_quota,
     )
 
 

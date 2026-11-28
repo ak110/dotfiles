@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import subprocess
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
@@ -16,6 +18,7 @@ from agent_toolkit._agents_server import (
     codex_resume_state,
     handoff_next_action,
     launch_requests,
+    manager_start,
     mcp_tools,
     model_override,
     record_paths,
@@ -28,6 +31,7 @@ from agent_toolkit._common import delegated_session, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
+    _codex_model_rejected_error,
     _complete,
     _install_backend,
     _manager_with_fake,
@@ -36,6 +40,133 @@ from agent_toolkit._testing.agents_server_support import (
 )
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+@pytest.mark.parametrize(
+    ("launch_kind", "seconds", "record_only"),
+    [("explore", 299, False), ("explore", 300, True), ("explore", None, True), ("delegate", 1, True)],
+)
+def test_claude_cache_boundary_uses_the_model_response(launch_kind, seconds, record_only):
+    now = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    session = state.SessionState(
+        "claude-session",
+        "",
+        engine="claude",
+        launch_kind=launch_kind,
+        updated_at=now.isoformat(),
+        last_model_response_at=(now - datetime.timedelta(seconds=seconds)).isoformat() if seconds is not None else None,
+    )
+    assert session_handoff.cache_window_elapsed(session, now) is record_only
+
+
+@pytest.mark.parametrize("evidence", ["current", "different-worktree", "older"])
+@pytest.mark.asyncio
+async def test_next_turn_uses_confirmed_recovery_not_a_configured_candidate_alone(monkeypatch, tmp_path, evidence):
+    candidates = [("claude", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    async with _manager_with_fake("claude") as (manager, backend):
+        result = await manager.start("execute", "元の作業", str(tmp_path))
+        predecessor = manager.sessions[result["session_id"]]
+        predecessor.model, predecessor.effort = "second", "medium"
+        predecessor.launch_preference = {
+            "preferred": {"engine": "claude", "model": "first", "effort": "high"},
+            "reason": "unavailable",
+        }
+        assert predecessor.started_at is not None
+        observed = datetime.datetime.fromisoformat(predecessor.started_at) + datetime.timedelta(
+            seconds=-1 if evidence == "older" else 1
+        )
+        peer = state.SessionState(
+            "peer",
+            str(tmp_path / "different") if evidence == "different-worktree" else str(tmp_path),
+            model="first",
+            effort="high",
+            engine="claude",
+            model_type="execute",
+            last_model_response_at=observed.isoformat(),
+        )
+        peer.model_output_observed = True
+        manager.sessions[peer.session_id] = peer
+        running = await manager.send_message(predecessor.session_id, "稼働中の訂正")
+        assert running["delivery"] == "steered"
+        _complete(predecessor, message="最新の結果")
+
+        reply = await manager.send_message(predecessor.session_id, "次の仕事")
+        if evidence == "current":
+            assert reply["handoff_reason"] == "preferred_recovered"
+            assert predecessor.followup_prompts == ("稼働中の訂正",)
+            assert backend.send_calls == 1
+        else:
+            assert reply["delivery"] == "reply_started"
+            assert backend.send_calls == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("evidence", "recovered"), [(False, False), (True, False), (True, True)])
+async def test_weekly_fallback_checks_its_own_quota_only_at_continuation(monkeypatch, tmp_path, evidence, recovered):
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "fallback", "high")])
+    async with _manager_with_fake("claude") as (manager, backend):
+        start = await manager.start("execute", "元の作業", str(tmp_path))
+        current = manager.sessions[start["session_id"]]
+        preferred = ("codex", "gpt-6.2-sol", "high")
+        current.launch_preference = {
+            "preferred": dict(zip(("engine", "model", "effort"), preferred, strict=True)),
+            "reason": "usage_limit",
+        }
+        if evidence:
+            current.preferred_codex_quota = {"provider": "openai"}
+        check = AsyncMock(return_value=recovered)
+        previous_backend = manager._backend
+        monkeypatch.setattr(manager, "_resolve_start_candidates", AsyncMock(return_value=([preferred], {}, preferred)))
+        monkeypatch.setattr(
+            manager,
+            "_backend",
+            lambda engine: SimpleNamespace(recovered_weekly_quota=check) if engine == "codex" else previous_backend(engine),
+        )
+        assert (await manager.send_message(current.session_id, "稼働中の訂正"))["delivery"] == "steered"
+        check.assert_not_awaited()
+        _complete(current)
+        reply = await manager.send_message(current.session_id, "次の仕事")
+        assert check.await_count == int(evidence)
+        if recovered:
+            assert reply["delivery"] == "reply_handoff_required" and backend.send_calls == 1
+            assert reply["handoff_reason"] == "preferred_recovered"
+        else:
+            assert reply["delivery"] == "reply_started" and backend.send_calls == 2
+
+
+@pytest.mark.asyncio
+async def test_new_assignment_handoff_leaves_predecessor_input_and_result_untouched(monkeypatch, tmp_path):
+    path = tmp_path / "handoff.md"
+    path.write_text("候補を保存済み。次は検証。", encoding="utf-8")
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kw: [("claude", "sonnet", "medium")])
+    async with _manager_with_fake("claude") as (manager, backend):
+        start = await manager.start("execute", f"元の作業\n引き継ぎ記録先: {path}", str(tmp_path))
+        predecessor = manager.sessions[start["session_id"]]
+        _complete(predecessor, message="前回の応答")
+        response = await manager.send_message(predecessor.session_id, "未配送の新しい仕事", new_assignment=True)
+        assert response["delivery"] == "reply_handoff_required"
+        assert response["handoff_reason"] == "cache_elapsed_or_unknown"
+        assert predecessor.followup_prompts == ()
+        assert predecessor.result_available and not predecessor.result_delivered
+        assert backend.send_calls == 0
+
+        recorded: list[str] = []
+
+        async def record(response):
+            recorded.append(response["session_id"])
+
+        with manager_start.HANDOFF_FINISH.set(record):
+            successor = await manager.start_handoff(response["handoff_from"], record_only=response["handoff_record_only"])
+        assert recorded == [successor["session_id"]]
+        assert successor["session_id"] != predecessor.session_id
+        assert backend.release_calls == [predecessor.session_id]
+        assert str(path) in backend.prompts[-1]
+        assert "前回の応答" not in backend.prompts[-1] and "未配送の新しい仕事" not in backend.prompts[-1]
+        assert (await manager.send_message(successor["session_id"], "未配送の新しい仕事"))["delivery"] in {
+            "steered",
+            "reply_started",
+        }
 
 
 def test_compaction_handoff_keeps_original_and_references_without_accumulating_prompt(
@@ -94,12 +225,14 @@ def _record_extractor(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "write", "shell"])
+@pytest.mark.parametrize("quota", [False, True])
 @pytest.mark.asyncio
 async def test_start_handoff_restores_route_and_excludes_predecessor_after_record_expiry(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     record_extractor: pathlib.Path,
     launch_kind: state.LaunchKind,
+    quota: bool,
 ) -> None:
     """公開start1回から、期限切れの除外記録を参照せず後続候補へ条件と全文を渡す。"""
     del record_extractor
@@ -125,7 +258,8 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
         predecessor = manager.sessions[started["session_id"]]
         _complete(predecessor, message="第1turnの最終応答")
         await manager.send_message(predecessor.session_id, "追送全文")
-        _complete(predecessor, message="中断までの進捗", error={"codexErrorInfo": "usageLimitExceeded"})
+        error = {"codexErrorInfo": "usageLimitExceeded"} if quota else _codex_model_rejected_error()
+        _complete(predecessor, message="中断までの進捗", error=error)
         # 候補除外記録のない状態と、結果回収後を同時に用意する。
         predecessor.result_delivered = True
         response = await mcp_tools.start(handoff_from=predecessor.session_id)
@@ -133,17 +267,17 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
         assert response["session_id"] != predecessor.session_id
         assert response["cwd"] == str(tmp_path)
         assert response["label"] == "担当"
-        assert successor.engine == "claude"
+        assert successor.engine == ("codex" if quota else "claude")
         assert successor.launch_kind == launch_kind
         assert successor.model_type == predecessor.model_type == stage
         assert requested == [stage] * 2
         assert not any(item["scope"] == "model-override" for item in response.get("warnings", []))
-        assert len(first.start_calls) == 1
-        assert len(second.start_calls) == 1
+        assert len(first.start_calls) == (2 if quota else 1)
+        assert len(second.start_calls) == (0 if quota else 1)
         assert "追送全文" in successor.prompt
         assert "第1turnの最終応答" in successor.prompt
         assert "中断までの進捗" in successor.prompt
-        assert ("codex", "first", "medium") in successor.excluded_candidates
+        assert (("codex", "first", "medium") in successor.excluded_candidates) is not quota
 
 
 @pytest.mark.parametrize("extra", [{"cwd": "/repo"}, {"mode": "task"}, {"prompt": "変更"}, {"label": "別名"}])
@@ -429,6 +563,10 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
         model_type="execute",
         prompt="元の起動本文",
         followup_prompts=("追送全文",),
+        launch_preference={
+            "preferred": {"engine": "codex", "model": "model", "effort": "high"},
+            "reason": "preferred",
+        },
         turn_seq=1,
     )
     predecessor.status = "completed"
@@ -469,6 +607,8 @@ async def test_turn_history_survives_collection_release_and_registry_restart(tmp
     assert restored is not None
     assert restored.launch_info == session_registry.LaunchInfo.of(predecessor)
     assert restored.launch_info.final_responses == ((1, "第1turnの応答全文"), (2, "第2turnの応答全文"))
+    assert restored.launch_info.launch_preference == predecessor.launch_preference
+    assert restored.launch_info.last_model_response_at is not None
     assert json.loads(restored.launch_info.terminal_error or "null") == predecessor.error
 
 

@@ -16,12 +16,15 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_cwd
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_transport import process_alive
+from agent_toolkit._agents_server.shared_roots import valid_session_id
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。成否不明の要求を別のIDで起動し直さない"
+_HANDOFF_PREFIX = "handoff-"
+HANDOFF_FAILED = "後任を起動できませんでした"
 
 
 class StartRequests:
@@ -29,6 +32,35 @@ class StartRequests:
         self.directory = directory / "start-requests"
         self.process = process
         self.tasks: set[asyncio.Task[None]] = set()
+
+    @staticmethod
+    def handoff_id(predecessor: str, attempt: int = 1) -> str:
+        if not valid_session_id(predecessor):
+            raise ActionableError("引き継ぎ元のsession IDが不正です", next_action="前任のIDをshowで確認する")
+        return _HANDOFF_PREFIX + predecessor + (f".{attempt}" if attempt > 1 else "")
+
+    async def reserve_handoff(self, owner: str, predecessor: str, cwd: str, *, retry_failed: str | None = None) -> dict:
+        key = self.handoff_id(predecessor)
+        record, created = await run_file_operation(self._reserve, owner, self.directory / key, "handoff", cwd, retry_failed)
+        if not created:
+            request_id = self.handoff_id(predecessor, record.get("attempt", 1))
+            raise ActionableError(
+                f"前任 {predecessor} の引き継ぎは受付済みです。start_statusのrequest_id: {request_id}",
+                next_action="start_statusで照会する。failedを確認し再起動する場合は、同じIDをhandoff_retry_failedへ渡す",
+            )
+        return record
+
+    async def read_handoff(self, owner: str, predecessor: str) -> dict[str, Any] | None:
+        if not valid_session_id(predecessor):
+            return None
+        return await self._owned_record(owner, self.directory / self.handoff_id(predecessor))
+
+    async def _owned_record(self, owner: str, path: pathlib.Path) -> dict[str, Any] | None:
+        record = await run_file_operation(_read, path)
+        return record if record is not None and record["owner"] == owner else None
+
+    async def update_handoff(self, predecessor: str, record: dict[str, Any]) -> None:
+        await run_file_operation(atomic_write, self.directory / self.handoff_id(predecessor), json.dumps(record))
 
     async def call(
         self,
@@ -38,17 +70,29 @@ class StartRequests:
     ) -> CallToolResult:
         inputs = params.arguments or {}
         request_id = inputs.get("request_id")
-        if not isinstance(request_id, str) or not _valid_request_id(request_id):
+        handoff = _handoff_status_id(request_id) if params.name == "start_status" else None
+        if not isinstance(request_id, str) or not (handoff is not None or _valid_request_id(request_id)):
             raise ActionableError("request_idには標準形式のUUID v4が必要です", next_action=_USE_SAME_ID)
         path = self.directory / request_id
         if params.name == "start_status":
             if set(inputs) != {"request_id"}:
                 raise ActionableError("start_statusの引数はrequest_idだけです", next_action=_USE_SAME_ID)
-            record = await run_file_operation(_read, path)
-            return _response(request_id, record if record is not None and record["owner"] == owner else None)
+            if handoff is not None:
+                key, attempt = handoff
+                record = await self._owned_record(owner, self.directory / key)
+                if record is None or attempt > record.get("attempt", 1):
+                    return _response(request_id, None)
+                if attempt < record.get("attempt", 1):
+                    record = {"cwd": record["cwd"], "state": "failed", "diagnostics": [HANDOFF_FAILED]}
+                return _response(request_id, record)
+            return _response(request_id, await self._owned_record(owner, path))
 
         arguments = inputs.get("arguments")
-        if set(inputs) != {"request_id", "arguments"} or not isinstance(arguments, dict) or "handoff_from" in arguments:
+        if (
+            set(inputs) != {"request_id", "arguments"}
+            or not isinstance(arguments, dict)
+            or {"handoff_from", "handoff_retry_failed"}.intersection(arguments)
+        ):
             raise ActionableError(
                 "start_submitにはrequest_idと新規startのargumentsが必要です",
                 next_action="引継ぎには同期のstartを使う。新規起動はstartのスキーマに従ってargumentsを指定する",
@@ -91,19 +135,37 @@ class StartRequests:
         if created:
             await self._run(path, record, params, start)
 
-    def _reserve(self, owner: str, path: pathlib.Path, digest: str, cwd: str) -> tuple[dict, bool]:
+    def _reserve(
+        self, owner: str, path: pathlib.Path, digest: str, cwd: str, retry_failed: str | None = None
+    ) -> tuple[dict, bool]:
         self.directory.mkdir(parents=True, exist_ok=True)
         with (self.directory / "reserve.lock").open("a+", encoding="utf-8") as lock:
             file_lock.acquire_lock(lock)
             try:
                 existing = _read(path)
+                attempt = 1
                 if existing is not None:
                     if existing["owner"] != owner:
                         raise ActionableError("この要求IDは利用できません", next_action="自身で生成した要求IDを指定する")
                     if existing["digest"] != digest:
                         raise ActionableError("同じ要求IDが異なる入力で受付済みです", next_action=_USE_SAME_ID)
-                    return existing, False
-                record = {"owner": owner, "digest": digest, "process": self.process, "state": "pending", "cwd": cwd}
+                    if digest != "handoff" or existing["state"] != "failed" or retry_failed is None:
+                        return existing, False
+                    previous = existing.get("attempt", 1)
+                    if retry_failed != path.name + (f".{previous}" if previous > 1 else ""):
+                        return existing, False
+                    attempt = previous + 1
+                elif retry_failed is not None:
+                    raise ActionableError("失敗を確認した起動要求がありません", next_action="前任のshowで要求IDを照会する")
+                record: dict[str, Any] = {
+                    "owner": owner,
+                    "digest": digest,
+                    "process": self.process,
+                    "state": "pending",
+                    "cwd": cwd,
+                }
+                if digest == "handoff":
+                    record["attempt"] = attempt
                 atomic_write(path, json.dumps(record))
                 return record, True
             finally:
@@ -155,6 +217,20 @@ def _valid_request_id(value: str) -> bool:
     return identifier.version == 4 and str(identifier) == value
 
 
+def _handoff_status_id(value: object) -> tuple[str, int] | None:
+    if not isinstance(value, str) or not value.startswith(_HANDOFF_PREFIX):
+        return None
+    key, dot, number = value.partition(".")
+    if not valid_session_id(key.removeprefix(_HANDOFF_PREFIX)):
+        return None
+    if not dot:
+        return key, 1
+    if not (number.isascii() and number.isdecimal() and number[0] != "0" and len(number) <= 9):
+        return None
+    attempt = int(number)
+    return (key, attempt) if attempt > 1 else None
+
+
 def _read(path: pathlib.Path) -> dict | None:
     try:
         return json.loads(path.read_bytes())
@@ -172,6 +248,8 @@ def _response(request_id: str, record: dict | None) -> CallToolResult:
             state = "unknown"
         value.update(request_status=state, cwd=record["cwd"])
         value.update(record.get("result", {}))
+        if record.get("candidate") is not None and state in {"pending", "unknown"}:
+            value["handoff_candidate"] = record["candidate"]
         if state == "failed":
             value["diagnostics"] = record["diagnostics"]
         elif state == "unknown":
@@ -208,6 +286,6 @@ def register_start_request_tools(mcp: AgentsServerMCP) -> None:
         structured_output=True,
     )
     async def start_status(
-        request_id: Annotated[str, Field(description="呼出元がstart_submitの前に保持したUUID v4（標準形式）")],
+        request_id: Annotated[str, Field(description="start_submitで保持したUUID v4か、前任のshowが返したhandoff_request_id")],
     ) -> dict[str, Any]:
         raise RuntimeError("非同期受付の照会は管理サービス経由の接続で使ってください")

@@ -12,7 +12,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import retained_results, shared_layout, shared_roots, state
+from agent_toolkit._agents_server import retained_results, session_listing, shared_layout, shared_roots, state
 from agent_toolkit._agents_server import status_file as subject
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
@@ -58,6 +58,29 @@ async def test_status_file_includes_updated_at(tmp_path: pathlib.Path) -> None:
 
     assert saved["sessions"][0]["updated_at"] == session.updated_at
     writer.deactivate()
+
+
+@pytest.mark.parametrize("reason", ["preferred", "usage_limit", "unavailable", "unknown"])
+@pytest.mark.asyncio
+async def test_saved_launch_reason_is_used_for_the_status_and_list(tmp_path, reason):
+    session = state.SessionState("session-1", str(tmp_path))
+    session.announced = True
+    if reason != "unknown":
+        session.launch_preference = {"reason": reason, "detail": "詳細でだけ読む"}
+    writer = subject.StatusFileWriter(
+        {session.session_id: session},
+        shared_roots.StatusFileIdentity("root-session", "root.json", None),
+        state_root=tmp_path,
+    )
+    try:
+        writer.activate()
+        [saved] = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
+        now = datetime.datetime.now(datetime.UTC)
+        assert session_listing.session_status(saved, now).launch_reason == reason
+        name = session_listing.session_name(saved)
+        assert name.startswith(f"[{reason}]") and "詳細でだけ読む" not in name
+    finally:
+        writer.deactivate()
 
 
 @pytest.mark.asyncio
