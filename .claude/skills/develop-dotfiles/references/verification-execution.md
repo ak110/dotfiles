@@ -57,8 +57,10 @@ exit "$rc"
    `uv run --frozen python scripts/pyfltr_precommit.py --consumer-tests <変更ファイル...>`で、文書を読む横断試験やhookの入口を経由する試験を含む、根拠付きの候補のJSONを取得する。
    `required=true`の直接importのテストと、`reference_contracts`、`cross_contracts`のテストを引数へ加える。
    残る候補は実際の利用関係から採否を決める。
-   `cross_contracts`は走査範囲、登録済みスクリプトと静的に解決した利用関係、役割文書の入出力などから必要なテストを選ぶ。
-   走査とスクリプト利用の選定は、個別検証ではHEADからの差分と明示した未追跡ファイル、`--against`を渡した時はその基点からの差分を使う。
+   `cross_contracts`は変更した実ファイルを直接読むテスト、共有の走査範囲、スクリプトの利用関係、役割文書の入出力などから必要なテストを選ぶ。
+   基底クラスのメソッド署名が変わった時は、静的にたどれる派生実装を`type_checks`に返す。
+   `type_checks`のパスを対象に加え、`pyright`を実行する。
+   これらの必須対象は、個別検証ではHEADからの差分と明示した未追跡ファイル、`--against`を渡した時はその基点からの差分で決まる。
    commit済みの変更を確かめるには、比較元のOIDを`--against`へ渡す。
    削除・改名の旧パスも含め、検証の引数へ足しただけの試験は変更として扱わない。
    元のJSONを保持し、曖昧な候補ごとに`source`・`test`・`include`（真偽値）・`reason`（空でない文字列）を持つ`decisions`配列を足して検証の証拠へ保存する（手順7の`--consumer-review`へ渡す判定JSON）。
@@ -91,10 +93,10 @@ exit "$rc"
    - 起動の前に`uv run --frozen python scripts/pyfltr_precommit.py --check-argv '<予定argvのJSON配列>' --consumer-review <判定JSONの絶対パス>`で引数と必須の範囲を確かめる。
      argvは`["run", "--no-fix", "--no-always-targets", "--commands=...", "<対象パス>"]`の形とし、曖昧な候補が無ければ`--consumer-review`を省く。
    - 合成版の検証では、最新の統合先をmergeした後、同じ統合先の完全OIDを候補列挙、`--check-argv`、`--verify-run`の`--against`へ渡す。
-     合成後のファイルに対して、候補の`cross_contracts`にある必須試験を実行する。
+     合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`pyright`を実行する。
      統合先が進んだ場合は新しい組で対象を確かめ、入力が変わった証拠だけを取り直す。
-     `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`から必須の横断試験の検証を呼ぶ。
-     合成候補で必要な試験の成功を再利用できなければ該当試験を実行し、失敗ならfast-forwardしない。
+     `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`から必須の横断検証を呼ぶ。
+     合成候補で必要な試験と`pyright`の成功を再利用できなければ該当の検証を実行し、失敗ならfast-forwardしない。
      この自動検証はmanifestの変更範囲検証と最終runの受理を置き換えない。
      担当数にかかわらず、同じ公開候補に複数の群を合わせた場合は合成版として扱う。
      初めの群を取り込む前の統合先の完全OIDを`--against`へ渡し、最終候補の完全HEAD OIDと組にする。

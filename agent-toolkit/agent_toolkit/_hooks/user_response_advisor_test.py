@@ -10,10 +10,16 @@ from agent_toolkit._hooks.notice import notice_cycle, output_text, record_delive
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _HUMAN = {"type": "user", "origin": {"kind": "human"}, "message": {"content": "進捗を報告して"}}
-_QUEUED = {
-    "type": "attachment",
-    "attachment": {"type": "queued_command", "prompt": "進捗を報告して", "origin": {"kind": "human"}},
-}
+
+
+def _queued(prompt: object) -> dict:
+    return {
+        "type": "attachment",
+        "attachment": {"type": "queued_command", "prompt": prompt, "origin": {"kind": "human"}},
+    }
+
+
+_QUEUED = _queued("進捗を報告して")
 
 
 # test-copy-contract: origin無しのコマンド後の応答義務をStopで判定し、前ターンの可視本文の混入を検出する。
@@ -259,10 +265,22 @@ def test_stop_does_not_require_delegate_to_answer_user(
     assert 'source="user_response_advisor"' not in output.get("hookSpecificOutput", {}).get("additionalContext", "")
 
 
-def test_new_human_input_requires_a_new_visible_response(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    output = _stop([_HUMAN, _assistant("前の発話への回答"), _QUEUED, _assistant("…")], tmp_path, capsys)
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "進捗を報告して",
+        [{"type": "text", "text": "画面を説明して"}, {"type": "image", "text": "OK", "source": {"data": "aW1hZ2U="}}],
+    ],
+    ids=["text", "image-caption"],
+)
+def test_new_human_input_requires_a_new_visible_response(
+    prompt: object, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entries = [_HUMAN, _assistant("前の発話への回答"), _queued(prompt), _assistant("…")]
+    output = _stop(entries, tmp_path, capsys)
     assert output.get("decision") != "block"
-    assert 'source="user_response_advisor"' in output["hookSpecificOutput"]["additionalContext"]
+    assert _has_advisor_notice(output)
+    assert not _has_advisor_notice(_stop([*entries, _assistant("今回の回答")], tmp_path, capsys))
 
 
 def test_missing_response_notifies_again_after_resolution_or_new_input(tmp_path, capsys):
