@@ -671,6 +671,13 @@ def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
     repo = _repository(tmp_path)
     monkeypatch.chdir(repo)
     tool = pathlib.Path(sys.executable).resolve()
+    (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
+    commit_all(repo, "検査環境")
+    child = repo / ".venv" / "lint"
+    child.parent.mkdir()
+    child.write_text("success", encoding="utf-8")
+    clock = time.time_ns
+    monkeypatch.setattr(pyfltr_precommit.run_command.time, "time_ns", lambda: clock() + 2_000_000_000)
     settings = b'{"values": {}}'
     launched = []
 
@@ -702,6 +709,10 @@ def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
     settings = b'{"values": {"changed": true}}'
     assert pyfltr_precommit.main([target]) == 0
     settings = b'{"values": {}}'
+    replacement = child.with_suffix(".new")
+    replacement.write_text("failure", encoding="utf-8")
+    replacement.replace(child)
+    assert pyfltr_precommit.main([target]) == 0
     (repo / target).write_text("x = 3\n", encoding="utf-8")
     run_git(repo, "add", target)
     assert pyfltr_precommit.main([target]) == 0
@@ -710,13 +721,14 @@ def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
         ["fast", "--commands=pytest", target],
         ["fast", target],
         ["fast", target],
+        ["fast", target],
     ]
 
 
 @pytest.mark.parametrize("failure", ["comment", "sync", "none"])
 def test_local_fast_gates_stop_before_expensive_hook(tmp_path: pathlib.Path, failure: str) -> None:
     configuration = yaml.safe_load(pathlib.Path(".pre-commit-config.yaml").read_text(encoding="utf-8"))
-    critical = {"comment-check", "sync-generated-files", "pyfltr"}
+    critical = {"comment-check", "pyfltr"}
     hooks = [
         item
         for group in configuration["repos"]
@@ -724,27 +736,37 @@ def test_local_fast_gates_stop_before_expensive_hook(tmp_path: pathlib.Path, fai
         for item in group["hooks"]
         if item["id"] in critical
     ]
-    assert [hook["id"] for hook in hooks] == ["comment-check", "sync-generated-files", "pyfltr"]
+    assert [hook["id"] for hook in hooks] == ["comment-check", "pyfltr"]
+    assert "--check-generated" in hooks[1]["entry"]
+    sync = tmp_path / "sync"
+    generator = f"from pathlib import Path\nPath({str(sync)!r}).open('a').write('sync\\n')\n"
+    if failure == "sync":
+        generator += "Path('generated').write_text('new')\n"
     repo = init_repository(
         tmp_path / "repo",
-        files={"input.py": '"""未登録の説明。"""\nx = 1\n' if failure == "comment" else "x = 1\n", "generated": "old\n"},
+        initial_branch="lane",
+        files={
+            "input.py": '"""未登録の説明。"""\nx = 1\n' if failure == "comment" else "x = 1\n",
+            "generated": "old\n",
+            "scripts/sync_generated_files.py": generator,
+        },
         commit_message="基点",
     )
     mark = tmp_path / "run"
+    tool = tmp_path / ("pyfltr.cmd" if os.name == "nt" else "pyfltr")
+    text = f'@echo %*>>"{mark}"\n' if os.name == "nt" else f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(mark))}\n'
+    tool.write_text(text, encoding="utf-8")
+    tool.chmod(0o755)
     hooks[0]["entry"] = shlex.join([sys.executable, "-m", "pyfltr.comment_check"])
     hooks[1]["entry"] = shlex.join(
-        [sys.executable, "-c", "from pathlib import Path; Path('generated').write_text('new')"]
-        if failure == "sync"
-        else [sys.executable, "-c", "pass"]
-    )
-    hooks[2]["entry"] = shlex.join(
-        [sys.executable, "-c", "from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(mark)]
+        [sys.executable, str(pathlib.Path(pyfltr_precommit.__file__).resolve()), "--check-generated"]
     )
     config = repo / "prek-test.json"
     config.write_text(json.dumps({"repos": [{"repo": "local", "hooks": hooks}]}), encoding="utf-8")
     result = subprocess.run(
         ["prek", "run", "--config", str(config), "--files", "input.py", "generated"],
         cwd=repo,
+        env={**os.environ, "PATH": os.pathsep.join((str(tmp_path), os.environ["PATH"]))},
         capture_output=True,
         text=True,
         timeout=30,
@@ -753,8 +775,28 @@ def test_local_fast_gates_stop_before_expensive_hook(tmp_path: pathlib.Path, fai
 
     assert (result.returncode == 0) is (failure == "none"), result.stdout + result.stderr
     assert mark.exists() is (failure == "none")
+    assert (sync.read_text(encoding="utf-8").splitlines() if sync.exists() else []) == (
+        [] if failure == "comment" else ["sync"]
+    )
+    if failure == "none":
+        (call,) = mark.read_text(encoding="utf-8").splitlines()
+        args = call.split()
+        assert args[:3] == ["fast", "--disable", "sync-generated-files,pytest"]
+        assert sorted(args[3:]) == ["generated", "input.py"]
+        sync.unlink()
+        single = subprocess.run(
+            ["prek", "run", "--config", str(config), "pyfltr", "--files", "input.py", "generated"],
+            cwd=repo,
+            env={**os.environ, "PATH": os.pathsep.join((str(tmp_path), os.environ["PATH"]))},
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert single.returncode == 0, single.stdout + single.stderr
+        assert sync.read_text(encoding="utf-8").splitlines() == ["sync"]
     if failure != "none":
-        rejected = "comment-check" if failure == "comment" else "sync-generated-files"
+        rejected = "comment-check" if failure == "comment" else "pyfltr"
         assert rejected in result.stdout and "Failed" in result.stdout
 
 

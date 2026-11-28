@@ -219,8 +219,9 @@ def integration_command(
 ) -> None:
     if key in state["completed"]:
         return
-    require_slot = key.startswith("verification-") if shared_slot is None else shared_slot
-    observed, code, failure = run_command.execute(argv, cwd, timeout, verification=require_slot)
+    is_verification = key.startswith("verification-")
+    require_slot = is_verification if shared_slot is None else shared_slot
+    observed, code, failure = run_command.execute(argv, cwd, timeout, verification=require_slot, capture_inputs=is_verification)
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed
     if code == 0:

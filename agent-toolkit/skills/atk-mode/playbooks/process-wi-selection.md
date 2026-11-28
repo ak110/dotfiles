@@ -180,11 +180,11 @@
 
 1. 初回取得の候補一覧と割当に必要なWIの本文から、WIごとの割当・書込対象と着手前に必要な先行レーンを決める。
    書式は`agent-toolkit:atk-mode/references/process-wi-selection-format.md`「選定の生成入力」に従う。
-2. 次の操作で同じ対象系統の候補を取得し、割当を確かめて保存する。
+2. 最初に取得した同じ対象系統の候補JSONLを渡し、割当を確かめて保存する。
    WI名を限定する起動は`--wi <WI名>`を反復して渡す。
 
    ```text
-   atk run-script pick-wi-check -- <判断YAML> --generate --output <pick-wi.yaml> --work-dir <対象worktree>
+   atk run-script pick-wi-check -- <判断YAML> --generate --candidate-file <初回の候補JSONL> --output <pick-wi.yaml> --work-dir <対象worktree>
    ```
 
    終了コード0の出力でN・上限・割当・先行の待ちを確認する。

@@ -19,14 +19,6 @@ repos:
         language: system
         types: [python]
         fail_fast: true
-      - id: sync-generated-files
-        name: sync-generated-files
-        entry: uv run --project . --frozen python -E scripts/sync_generated_files.py
-        env:
-          UV_PROJECT_ENVIRONMENT: .venv
-        language: system
-        pass_filenames: false
-        fail_fast: true
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -72,7 +64,7 @@ repos:
       - id: pyfltr
         name: pyfltr
         # 同じ内容で成功済みの`pyfltr run`があればpytestだけを外す（判定は`scripts/pyfltr_precommit.py`の冒頭）。
-        entry: uv run --project . --frozen python scripts/pyfltr_precommit.py
+        entry: uv run --project . --frozen python scripts/pyfltr_precommit.py --check-generated
         env:
           UV_PROJECT_ENVIRONMENT: .venv
         # 対象ファイルが無いときに起動すると、引数なしのpyfltrがリポジトリ全体を検査するため、常時実行にしない。

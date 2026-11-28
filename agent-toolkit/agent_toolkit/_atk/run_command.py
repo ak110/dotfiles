@@ -27,6 +27,8 @@ _EXIT_TIMEOUT = 124
 _EXIT_WRAPPER_FAILURE = 125
 
 _GIT_STATE_TIMEOUT_SECONDS = 30.0
+_VERIFICATION_CACHE_NAMES = frozenset({"__pycache__", ".ruff_cache", ".hypothesis", ".pytest_cache"})
+_VERIFICATION_TREE_NAMES = frozenset({".venv", "node_modules", "agent-toolkit-agy", "agent-toolkit-codex", "agent-basics-agy"})
 # 成功記録の再利用判定で値を比べない環境変数。エージェントの会話・ツール呼び出し・委譲・巡回の識別子と引き継ぎ記録の場所、
 # ホストとのメッセージング、端末・SSH・D-Busのセッション、シェルの作業ディレクトリと階層、
 # miseのセッション差分とshimの起動経路（プロセス番号を含む）は、
@@ -158,6 +160,7 @@ def execute(
     timeout: float | None,
     *,
     verification: bool = False,
+    capture_inputs: bool = True,
 ) -> tuple[dict[str, Any], int, str | None]:
     started = time.monotonic()
     timing: dict[str, Any] = {
@@ -208,7 +211,7 @@ def execute(
             with ownership:
                 command_started = time.monotonic()
                 timing["command_started_at"] = datetime.datetime.now(datetime.UTC).isoformat()
-                observed, code, failure = _execute(argv, cwd, timeout, directory)
+                observed, code, failure = _execute(argv, cwd, timeout, directory, capture_inputs=capture_inputs)
                 timing["command_finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
                 timing["command_elapsed"] = time.monotonic() - command_started
         finally:
@@ -271,9 +274,46 @@ def execution_conditions(environment: dict[str, str] | None = None) -> dict[str,
     }
 
 
-def verification_input_attributes(
-    argv: list[str], cwd: pathlib.Path, *, cache_names: frozenset[str] = frozenset()
-) -> dict[str, list[int]] | None:
+def _input_stat(value: os.stat_result) -> tuple[int, int, int, int, int]:
+    return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
+
+
+def _input_attributes_stable(value: os.stat_result, second: int) -> bool:
+    return not any(
+        stamp % 1_000_000_000 == 0 and stamp // 1_000_000_000 >= second for stamp in (value.st_mtime_ns, value.st_ctime_ns)
+    )
+
+
+def _verification_tree(root: pathlib.Path, second: int) -> str:
+    fingerprint = hashlib.blake2b(digest_size=16)
+    stop_at = time.monotonic() + 10
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        if time.monotonic() > stop_at:
+            raise OSError("検証入力を判定できない")
+        with os.scandir(directory) as entries:
+            for entry in sorted(entries, key=lambda item: item.name):
+                path = pathlib.Path(entry.path)
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name not in _VERIFICATION_CACHE_NAMES:
+                        pending.append(path)
+                    continue
+                stats = [entry.stat(follow_symlinks=False)]
+                if entry.is_symlink():
+                    if path.is_dir() and not path.resolve(strict=True).is_relative_to(root):
+                        raise OSError("別のディレクトリへの参照を確認できない")
+                    if not path.is_dir():
+                        stats.append(entry.stat())
+                if not all(_input_attributes_stable(item, second) for item in stats):
+                    raise OSError("検証入力の時刻を同定できない")
+                fingerprint.update(os.fsencode(path.relative_to(root)))
+                fingerprint.update(b"\0")
+                fingerprint.update(repr(tuple(_input_stat(item) for item in stats)).encode("ascii") + b"\0")
+    return fingerprint.hexdigest()
+
+
+def verification_input_attributes(argv: list[str], cwd: pathlib.Path) -> dict[str, list[int] | str] | None:
     env = dict(os.environ)
     strip_inherited_venv(env)
     search = os.pathsep.join(str(cwd / part) for part in env.get("PATH", os.defpath).split(os.pathsep))
@@ -290,25 +330,26 @@ def verification_input_attributes(
         )
         if ignored.returncode:
             return None
+        current_second = time.time_ns() // 1_000_000_000
+        result: dict[str, list[int] | str] = {}
         inputs = {cwd / executable}
         for name in ignored.stdout.split(b"\0"):
             if not name:
                 continue
-            if name.endswith(b"/"):
-                if pathlib.PurePosixPath(os.fsdecode(name)).name in cache_names:
+            path = cwd / os.fsdecode(name)
+            if name.endswith(b"/") or path.is_dir():
+                if path.name in _VERIFICATION_CACHE_NAMES:
                     continue
-                return None
-            inputs.add(cwd / os.fsdecode(name))
-        result = {}
-        current_second = time.time_ns() // 1_000_000_000
+                if path.name not in _VERIFICATION_TREE_NAMES or path.is_symlink():
+                    return None
+                result[str(path)] = _verification_tree(path.resolve(), current_second)
+                continue
+            inputs.add(path)
         for path in sorted(inputs):
             stat = path.stat()
-            if any(
-                value % 1_000_000_000 == 0 and value // 1_000_000_000 >= current_second
-                for value in (stat.st_mtime_ns, stat.st_ctime_ns)
-            ):
+            if not _input_attributes_stable(stat, current_second):
                 return None
-            result[str(path.resolve())] = [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+            result[str(path.resolve())] = list(_input_stat(stat))
         return result
     except OSError, ValueError, subprocess.SubprocessError:
         return None
@@ -389,13 +430,15 @@ def _execute(
     cwd: pathlib.Path,
     timeout: float | None,
     directory: pathlib.Path,
+    *,
+    capture_inputs: bool,
 ) -> tuple[dict[str, Any], int, str | None]:
     """終了する子プロセスを実行して記録を保存し、表示とは別に結果・終了コード・保存の失敗を返す。"""
     child_env = dict(os.environ)
     strip_inherited_venv(child_env)
     conditions = execution_conditions(child_env)
     git_head, git_status = _git_state(cwd)
-    inputs = verification_input_attributes(argv, cwd) if git_head is not None and git_status == [] else None
+    inputs = verification_input_attributes(argv, cwd) if capture_inputs and git_head is not None and git_status == [] else None
     stdout_path: pathlib.Path | None = None
     stderr_path: pathlib.Path | None = None
     child_exit_code: int | None = None
@@ -468,7 +511,7 @@ def _execute(
         conditions if git_head is not None and git_status == [] and _git_state(cwd) == (git_head, []) else None
     )
     metadata["verification_inputs"] = (
-        inputs if inputs is not None and inputs == verification_input_attributes(argv, cwd) else None
+        inputs if child_exit_code == 0 and inputs is not None and inputs == verification_input_attributes(argv, cwd) else None
     )
     metadata["wrapper_exit_code"] = wrapper_exit_code
     metadata["failure"] = failure

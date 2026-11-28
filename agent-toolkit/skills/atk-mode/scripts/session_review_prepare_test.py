@@ -166,6 +166,21 @@ def test_progress_phase_only_uses_saved_execution_timing(tmp_path: pathlib.Path,
     assert sorted(tmp_path.iterdir()) == [record]
 
 
+@pytest.mark.parametrize("case", ["missing", "unreadable", "wrong-mode"])
+def test_phase_missing_input_has_a_next_action(tmp_path, capsys, case):
+    source = str(tmp_path / "not-found.json")
+    args = {
+        "missing": ["--phase-only"],
+        "unreadable": ["--phase-only", "--phase-run", source],
+        "wrong-mode": ["--transcript", source, "--phase-conversation", source],
+    }[case]
+
+    assert prepare.main(args, now=_FIXED_NOW) == 2
+    reported = capsys.readouterr()
+    assert "次の操作:" in reported.err
+    assert "Traceback" not in reported.err
+
+
 def test_resumed_review_keeps_two_boundaries_and_does_not_commit_interrupted_work(tmp_path, capsys):
     path = tmp_path / "same.jsonl"
     entries = [

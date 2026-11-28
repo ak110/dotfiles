@@ -343,7 +343,9 @@ def procedure(record: dict[str, typing.Any], phase: str) -> None:
         for name, value in fields.items():
             argument = argument.replace("{" + name + "}", value)
         expanded.append(argument)
-    observed, code, failure = run_command.execute(expanded, pathlib.Path(record["repo"]), record["procedure_timeout"])
+    observed, code, failure = run_command.execute(
+        expanded, pathlib.Path(record["repo"]), record["procedure_timeout"], capture_inputs=False
+    )
     record.setdefault("procedure_results", {})[phase] = command_receipt(observed)
     save(pathlib.Path(record["record_path"]), record)
     if code:

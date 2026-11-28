@@ -71,19 +71,6 @@ _REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
 
 _INTEGRATION_BRANCHES = frozenset({"develop", "master", "main"})
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
-_STATIC_CACHE_NAMES = frozenset(
-    {
-        ".venv",
-        "node_modules",
-        "__pycache__",
-        ".ruff_cache",
-        ".hypothesis",
-        ".pytest_cache",
-        "agent-toolkit-agy",
-        "agent-toolkit-codex",
-        "agent-basics-agy",
-    }
-)
 # 試験の対象を変えない引数。これ以外の引数を含む実行は再利用しない。
 # 例: 範囲を変える`--pytest-args`、`--only-failed`、`--disable`。
 _NEUTRAL_FLAGS = frozenset(
@@ -222,12 +209,15 @@ def main(argv: list[str] | None = None) -> int:
         help="commitせずに、指定した実行が現在のHEADの内容で必要なpytestに成功したかを確かめる。"
         "統合する側が、統合入力の作業ツリーでff統合の前に使う。成立すれば終了0、しなければ終了1。",
     )
+    parser.add_argument("--check-generated", action="store_true", help="prekの入口で生成物を確認してから検査する。")
     args = parser.parse_args(argv)
     modes = (args.consumer_tests, args.verify_run, args.check_argv, args.integration_cross_contracts, args.static_record)
     if sum(mode is not None and mode is not False for mode in modes) > 1:
         parser.error(
             "--consumer-tests、--verify-run、--check-argv、--integration-cross-contracts、--static-recordは1つだけ指定する"
         )
+    if args.check_generated and any(mode is not None and mode is not False for mode in modes):
+        parser.error("--check-generatedはprekの対象パスだけとともに指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
         parser.error("--againstには--consumer-tests、--verify-run、--check-argvのいずれかを指定する")
     if args.verification_manages_slot and args.integration_cross_contracts is None:
@@ -285,6 +275,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.static_record is not None:
         return _record_static(pyfltr, args.files, args.static_record)
+    disabled = []
+    if args.check_generated:
+        code = _sync_generated()
+        if code:
+            return code
+        disabled.append("sync-generated-files")
     _observe_pipefail(args.files)
     static_ok = (saved := os.environ.get(_STATIC_RECORD_ENV)) is not None and _has_static_result(pyfltr, args.files, saved)
     branch = current_branch(pathlib.Path.cwd())
@@ -296,17 +292,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         if static_ok:
             return 0
-        return subprocess.run([pyfltr, "fast", "--disable", "pytest", *args.files], check=False).returncode
+        return subprocess.run(
+            [pyfltr, "fast", "--disable", ",".join([*disabled, "pytest"]), *args.files], check=False
+        ).returncode
     try:
         reuse = find_reusable_run(pathlib.Path.cwd(), pyfltr)
     except (KeyError, TypeError, AttributeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         # 照会出力の形式の変化やGitの時間切れで判定できない場合も、pytestを外さない側へ倒す。
         reuse = Reuse(None, f"再利用を判定できない: {type(exc).__name__}: {exc}")
-    extra: list[str] = []
     if reuse.run_id is None:
         print(f"pyfltr-precommit: pytestを含めて実行する（{reuse.reason}）。", file=sys.stderr)
     else:
-        extra = ["--disable", "pytest"]
+        disabled.append("pytest")
         print(
             f"pyfltr-precommit: 同じ内容で成功したrun {reuse.run_id}のpytestを再利用し、pytestを外して実行する。",
             file=sys.stderr,
@@ -315,7 +312,22 @@ def main(argv: list[str] | None = None) -> int:
         if reuse.run_id is not None:
             return 0
         return subprocess.run([pyfltr, "fast", "--commands=pytest", *args.files], check=False).returncode
+    extra = ["--disable", ",".join(disabled)] if disabled else []
     return subprocess.run([pyfltr, "fast", *extra, *args.files], check=False).returncode
+
+
+def _sync_generated() -> int:
+    generated = subprocess.run([sys.executable, "-E", "scripts/sync_generated_files.py"], check=False)
+    if generated.returncode:
+        return generated.returncode
+    status = git_command.run(["diff", "--quiet"], cwd=pathlib.Path.cwd(), timeout=_QUERY_TIMEOUT_SECONDS)
+    if status.returncode:
+        print(
+            "pyfltr-precommit: 生成後の内容がindexと一致しない。"
+            "次の操作: `git diff`で生成物を確認し、意図した生成物をステージしてコミットし直す。",
+            file=sys.stderr,
+        )
+    return status.returncode
 
 
 def _static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
@@ -333,7 +345,7 @@ def _static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
         )
         if untracked.returncode or untracked.stdout:
             return None
-        attributes = run_command.verification_input_attributes([pyfltr], root, cache_names=_STATIC_CACHE_NAMES)
+        attributes = run_command.verification_input_attributes([pyfltr], root)
         if attributes is None:
             return None
         settings = subprocess.run(

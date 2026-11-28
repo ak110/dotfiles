@@ -169,6 +169,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 _MISSING_NEXT_ACTIONS = {
+    "phase": (
+        "`--phase-only`で工程を点検する場合は読み取れる既存記録を"
+        "`--phase-handoff`・`--phase-run`・`--phase-conversation`のいずれかへ指定する。"
+        "通常の準備では`--phase-conversation`を外して再実行する"
+    ),
     "evidence_script": (
         recover_from_failure(
             component="`atk run-script session-review-prepare` の導入",
