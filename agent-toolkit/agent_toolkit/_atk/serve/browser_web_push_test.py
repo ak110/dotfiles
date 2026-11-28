@@ -48,6 +48,7 @@ async def test_web_push_disabled_never_registers_service_worker(screen_harness: 
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(0.8, reason="実ブラウザーでサービスワーカーを登録し、通知の表示と後片付けまで確認する。")
 async def test_worker_displays_notification_without_work_item_page(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
