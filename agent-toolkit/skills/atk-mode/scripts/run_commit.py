@@ -69,6 +69,15 @@ def main(argv: list[str] | None = None) -> int:
         precheck = commit_hook_environment.message_precheck_command(sys.executable, arguments)
         if precheck and (status := process_tree.run_with_timeout(precheck, timeout=min(args.timeout, 15)).returncode):
             return status
+    except process_tree.ReclaimError as error:
+        residual = error.retry()
+        diagnostic = (
+            process_tree.residual_message(residual, context=error.context, retryable=False)
+            if residual
+            else "コミットメッセージの事前検査が中断し、再試行で子孫を回収した"
+        )
+        next_action.report(diagnostic, next_action="事前検査の原因と回収を確認し、同じcommit-with-timeoutを再実行する")
+        return 125
     except subprocess.TimeoutExpired as error:
         next_action.report(
             str(error), next_action="メッセージを確認できる状態に戻し、同じcommit-with-timeoutを再実行してください。"

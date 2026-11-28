@@ -274,6 +274,20 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"pyfltr-precommit: run {args.verify_run}は現在のHEADの内容でpytestに成功している。")
         return 0
+    try:
+        return _run_precommit(pyfltr, args)
+    except process_tree.ReclaimError as error:
+        residual = error.retry()
+        diagnostic = (
+            process_tree.residual_message(residual, context=error.context, retryable=False)
+            if residual
+            else "事前検査が中断し、再試行で子孫を回収した"
+        )
+        print(f"pyfltr-precommit: {diagnostic}。回収を確認してから同じ操作を再実行する。", file=sys.stderr)
+        return 1
+
+
+def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     if args.static_record is not None:
         return _record_static(pyfltr, args.files, args.static_record)
     disabled = []

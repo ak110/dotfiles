@@ -67,6 +67,37 @@ def test_public_commit_rejects_message_before_waiting_for_slot(
     assert "検証枠を待つ前" in capfd.readouterr().err
 
 
+@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.parametrize("remaining", [[], ["fixture: child remains"]])
+def test_precheck_reclaims_same_children_before_returning_failure(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], remaining: list[str]
+) -> None:
+    error = process_tree.ReclaimError(["fixture: original"], [], context="precheck")
+    calls: list[process_tree.ReclaimError] = []
+
+    def precheck(*_args, **_kwargs):
+        raise error
+
+    def retry(failure):
+        calls.append(failure)
+        return remaining
+
+    def unexpected_wait(*_args, **_kwargs):
+        pytest.fail("子孫の回収を試みた事前検査はcommitへ進まない")
+
+    monkeypatch.setattr(commit_hook_environment, "message_precheck_command", lambda *_args: ["precheck"])
+    monkeypatch.setattr(process_tree, "run_with_timeout", precheck)
+    monkeypatch.setattr(process_tree.ReclaimError, "retry", retry)
+    monkeypatch.setattr(execution_slot, "hold", unexpected_wait)
+    args = argparse.Namespace(script_name="commit-with-timeout", script_args=["--timeout", "10", "--", "-m", "確認"])
+
+    assert run_script.dispatch(args) == 125
+    assert calls == [error]
+    diagnostic = capfd.readouterr().err
+    assert "同じcommit-with-timeoutを再実行" in diagnostic
+    assert ("fixture: child remains" in diagnostic) is bool(remaining)
+
+
 def _holds_resources(process: psutil.Process) -> bool:
     try:
         return process.is_running() and process.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
