@@ -89,3 +89,34 @@ def test_handoff_phase_samples_keep_rounds_overlaps_and_missing_boundaries() -> 
             "needs_check": True,
         }
     ]
+
+
+def test_recorded_review_turns_keep_distinct_intervals_from_same_session() -> None:
+    session = "8a223e44-3c95-7b92-9d76-568d2d0575c3"
+
+    def run(turn: int, start: str, end: str) -> dict[str, object]:
+        return {
+            "model_type": "review",
+            "status": "completed",
+            "turn_seq": turn,
+            "session_id": session,
+            "started_at": f"2026-11-29T04:00:{start}Z",
+            "updated_at": f"2026-11-29T04:00:{end}Z",
+        }
+
+    first = run(1, "00", "05")
+    later = run(2, "10", "17")
+    result = phase_costs.handoff_report(
+        {"handoff": f"2026-11-29T04:00:00Z 実行レビュー開始: session {session}"},
+        [],
+        observed_at=datetime.datetime.fromisoformat("2026-11-29T04:00:20Z"),
+        recorded_runs={"first": first, "later": later, "duplicate": later},
+    )
+
+    assert result["by_phase"]["review"]["samples"] == 2
+    assert result["union_seconds"] == 12
+    assert [(item["unit"], item["seconds"]) for item in result["observations"]] == [
+        (session, 5),
+        (f"{session} turn 2", 7),
+    ]
+    assert result["open"] == []

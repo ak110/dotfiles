@@ -222,13 +222,16 @@ def _handoff_interval(
 
 
 def _review_span(run: dict[str, Any]) -> Span | None:
-    if run.get("status") != "completed" or run.get("turn_seq") != 1 or not isinstance(run.get("session_id"), str):
+    turn = run.get("turn_seq")
+    session = run.get("session_id")
+    if run.get("status") != "completed" or type(turn) is not int or turn < 1 or not isinstance(session, str) or not session:
         return None
     start = _timestamp(run.get("started_at"))
     end = _timestamp(run.get("updated_at"))
     if start is None or end is None or start > end:
         return None
-    return Span("review", start, end, "work", run["session_id"])
+    unit = session if turn == 1 else f"{session} turn {turn}"
+    return Span("review", start, end, "work", unit)
 
 
 def handoff_report(
