@@ -94,14 +94,22 @@ def test_bulk_transition_excludes_entries_outside_source_states(
 
 @pytest.mark.parametrize(
     ("action", "upstream"),
-    [
-        ("adopt", "unrelated"),
-        ("reject", "unrelated"),
-        ("return-to-inbox", "unrelated"),
-        ("hold", "unchanged"),
-        ("adopt", "moved"),
-        ("reject", "moved"),
-        ("return-to-inbox", "moved"),
+    [("hold", "unchanged")]
+    + [
+        (action, upstream)
+        for action in ("adopt", "reject", "return-to-inbox")
+        for upstream in (
+            "unrelated",
+            "moved",
+            "processing",
+            "feedback/processing",
+            "tbd/processing",
+            "planning",
+            "feedback/planning",
+            "tbd/planning",
+            "feedback/processing:uwi",
+            "tbd/processing:awi",
+        )
     ],
 )
 def test_owned_bulk_transition_reports_dirty_queue_only_for_candidates(
@@ -116,6 +124,9 @@ def test_owned_bulk_transition_reports_dirty_queue_only_for_candidates(
     owned = path.read_text(encoding="utf-8").replace(
         "\n---\n", "\nprocessing_owner:\n  host: test-host\n  session: queue-owner\n---\n", 1
     )
+    layout, _, explicit_type = upstream.partition(":")
+    if explicit_type == "uwi" or (layout.startswith("tbd/") and not explicit_type):
+        owned = owned.replace("type: awi", "type: uwi")
     path.write_text(owned, encoding="utf-8")
     remote = tmp_path / "origin.git"
     _init_notes_with_origin(notes, remote)
@@ -127,14 +138,18 @@ def test_owned_bulk_transition_reports_dirty_queue_only_for_candidates(
     draft.write_text("未保存の変更", encoding="utf-8")
     head = git_repository.git_output(notes, "rev-parse", "HEAD")
     remote_head = head
-    moved = path.parents[1] / ("01" if path.parent.name != "01" else "02") / path.name
+    alternate_month = "01" if path.parent.name != "01" else "02"
+    legacy = layout.endswith(("processing", "planning"))
+    moved = notes / layout / path.name if legacy else path.parents[1] / alternate_month / path.name
     if upstream != "unchanged":
         other = tmp_path / "other-clone"
         git_repository.run_git(tmp_path, "clone", str(remote), str(other))
-        if upstream == "moved":
+        if legacy or upstream == "moved":
             destination = other / moved.relative_to(notes)
             destination.parent.mkdir(parents=True, exist_ok=True)
             (other / path.relative_to(notes)).rename(destination)
+            if layout.endswith("planning"):
+                destination.write_text(owned.replace("state: processing", "state: planning"), encoding="utf-8")
         else:
             (other / "unrelated.txt").write_text("別の更新", encoding="utf-8")
         remote_head = git_repository.commit_all(other, f"Upstream update: {upstream}")

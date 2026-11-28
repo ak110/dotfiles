@@ -331,6 +331,76 @@ def test_owned_individual_transition_reports_dirty_queue(
     assert git_repository.git_output(remote, "rev-parse", "main") == remote_head
 
 
+@pytest.mark.parametrize("action", ["adopt", "reject", "return-to-inbox", "hold"])
+@pytest.mark.parametrize(
+    "other_state", ["missing", "outside", "upstream-ready", "upstream-added", "planning", "feedback/planning", "tbd/planning"]
+)
+def test_dirty_owned_transition_validates_all_named_inputs(
+    action: str, other_state: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = tmp_path / "notes"
+    owned = _write_awi_file(notes, "owned.md")
+    other_name = "another.md"
+    other = _set_state(_write_awi_file(notes, other_name), "rejected") if other_state in {"outside", "upstream-ready"} else None
+    remote = tmp_path / "origin.git"
+    _init_notes_with_origin(notes, remote)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "queue-owner")
+    monkeypatch.setenv("AI_AGENT", "1")
+    target_repo = "--target-repo=github.com/example/foo"
+    with pytest.raises(SystemExit) as started:
+        atk.main(["wi", "start-processing", owned.name, target_repo], home=tmp_path, now=_FIXED_DT)
+    assert started.value.code == 0
+    capsys.readouterr()
+    head = git_repository.git_output(notes, "rev-parse", "HEAD")
+    remote_head = head
+    upstream_ready = other_state not in {"missing", "outside"}
+    if upstream_ready:
+        peer = tmp_path / "peer"
+        git_repository.run_git(tmp_path, "clone", str(remote), str(peer))
+        if other is None:
+            new_path = _write_awi_file(peer, other_name)
+        else:
+            old_path = peer / other.relative_to(notes)
+            new_path = old_path.parents[1] / ("01" if old_path.parent.name != "01" else "02") / other_name
+            new_path.parent.mkdir(parents=True)
+            old_path.rename(new_path)
+        if other_state.endswith("planning"):
+            legacy_path = peer / other_state / other_name
+            legacy_path.parent.mkdir(parents=True)
+            _set_state(new_path, "planning").rename(legacy_path)
+        else:
+            _set_state(new_path, "processing")
+        remote_head = git_repository.commit_all(peer, "Move the other item and make it eligible")
+        git_repository.run_git(peer, "push")
+
+    draft = notes / "draft.txt"
+    draft.write_text("未保存の変更", encoding="utf-8")
+    before = owned.read_bytes()
+    args = ["wi", action, owned.name, other_name, target_repo]
+    if action == "hold":
+        args.append("--state=processing")
+    with pytest.raises(SystemExit) as result:
+        atk.main(args, home=tmp_path, now=_FIXED_DT)
+
+    failure, next_action = capsys.readouterr().err.splitlines()
+    if upstream_ready:
+        assert result.value.code == 1
+        assert "未保存の変更がある" in failure
+        assert "保存してから同じ操作を実行する" in next_action
+    else:
+        assert result.value.code == 2
+        assert f"に存在しない: {other_name}" in failure
+        assert "ファイル名と保存状態を確認" in next_action
+    assert owned.read_bytes() == before
+    if other is not None:
+        assert entry_state_of(other) == "rejected"
+    assert draft.read_text(encoding="utf-8") == "未保存の変更"
+    assert git_repository.git_output(notes, "status", "--porcelain") == "?? draft.txt"
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == head
+    assert git_repository.git_output(remote, "rev-parse", "main") == remote_head
+
+
 def test_transition_commits_fixed_path(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
