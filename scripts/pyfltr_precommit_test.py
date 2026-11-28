@@ -2,12 +2,15 @@ import datetime
 import json
 import os
 import pathlib
+import shlex
 import subprocess
+import sys
 import time
 from typing import Any
 
 import pyfltr_precommit
 import pytest
+import yaml
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
 
 _VERSION = "3.30.1"
@@ -660,6 +663,99 @@ def test_main_skips_pytest_only_outside_integration_branches(
     assert pyfltr_precommit.main(["src/a.py"]) == 0
     assert launched == [["/bin/pyfltr", "fast", *expected_extra, "src/a.py"]]
     assert bool(finds) is queried
+
+
+def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repository(tmp_path)
+    monkeypatch.chdir(repo)
+    tool = pathlib.Path(sys.executable).resolve()
+    settings = b'{"values": {}}'
+    launched = []
+
+    def run(cmd, **_kwargs):
+        if cmd[0] == str(tool):
+            if cmd[1] == "config":
+                return subprocess.CompletedProcess(cmd, 0, settings)
+            launched.append(cmd[1:])
+            return subprocess.CompletedProcess(cmd, 0)
+        return subprocess_run(cmd, check=_kwargs.pop("check", False), **_kwargs)
+
+    subprocess_run = subprocess.run
+    which = pyfltr_precommit.shutil.which
+    monkeypatch.setattr(
+        pyfltr_precommit.shutil, "which", lambda name, **kwargs: str(tool) if name == "pyfltr" else which(name, **kwargs)
+    )
+    monkeypatch.setattr(pyfltr_precommit, "current_branch", lambda directory: "develop")
+    monkeypatch.setattr(pyfltr_precommit, "find_reusable_run", lambda *a: pyfltr_precommit.Reuse(None, "pytest未実施"))
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+
+    target = "src/a.py"
+    (repo / target).write_text("x = 2\n", encoding="utf-8")
+    run_git(repo, "add", target)
+    record = tmp_path / "static.json"
+    assert pyfltr_precommit.main(["--static-record", str(record), target]) == 0
+    assert record.is_file()
+    monkeypatch.setenv("DOTFILES_PRECOMMIT_STATIC_RECORD", str(record))
+    assert pyfltr_precommit.main([target]) == 0
+    settings = b'{"values": {"changed": true}}'
+    assert pyfltr_precommit.main([target]) == 0
+    settings = b'{"values": {}}'
+    (repo / target).write_text("x = 3\n", encoding="utf-8")
+    run_git(repo, "add", target)
+    assert pyfltr_precommit.main([target]) == 0
+    assert launched == [
+        ["fast", "--disable", "pytest", target],
+        ["fast", "--commands=pytest", target],
+        ["fast", target],
+        ["fast", target],
+    ]
+
+
+@pytest.mark.parametrize("failure", ["comment", "sync", "none"])
+def test_local_fast_gates_stop_before_expensive_hook(tmp_path: pathlib.Path, failure: str) -> None:
+    configuration = yaml.safe_load(pathlib.Path(".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    critical = {"comment-check", "sync-generated-files", "pyfltr"}
+    hooks = [
+        item
+        for group in configuration["repos"]
+        if group["repo"] == "local"
+        for item in group["hooks"]
+        if item["id"] in critical
+    ]
+    assert [hook["id"] for hook in hooks] == ["comment-check", "sync-generated-files", "pyfltr"]
+    repo = init_repository(
+        tmp_path / "repo",
+        files={"input.py": '"""未登録の説明。"""\nx = 1\n' if failure == "comment" else "x = 1\n", "generated": "old\n"},
+        commit_message="基点",
+    )
+    mark = tmp_path / "run"
+    hooks[0]["entry"] = shlex.join([sys.executable, "-m", "pyfltr.comment_check"])
+    hooks[1]["entry"] = shlex.join(
+        [sys.executable, "-c", "from pathlib import Path; Path('generated').write_text('new')"]
+        if failure == "sync"
+        else [sys.executable, "-c", "pass"]
+    )
+    hooks[2]["entry"] = shlex.join(
+        [sys.executable, "-c", "from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(mark)]
+    )
+    config = repo / "prek-test.json"
+    config.write_text(json.dumps({"repos": [{"repo": "local", "hooks": hooks}]}), encoding="utf-8")
+    result = subprocess.run(
+        ["prek", "run", "--config", str(config), "--files", "input.py", "generated"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert (result.returncode == 0) is (failure == "none"), result.stdout + result.stderr
+    assert mark.exists() is (failure == "none")
+    if failure != "none":
+        rejected = "comment-check" if failure == "comment" else "sync-generated-files"
+        assert rejected in result.stdout and "Failed" in result.stdout
 
 
 @pytest.mark.parametrize(

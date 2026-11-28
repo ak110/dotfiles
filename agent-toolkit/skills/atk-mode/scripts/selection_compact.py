@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import typing
+
+from agent_toolkit._plan import selection as _selection
+from selection_contract import check_urgent_candidates, detail_requirement, lane_bound, unfinished_assignment
+
+_LANE_NONE = "なし"
+_STALENESS_KEY = "鮮度"
+
+
+def compact_selection(
+    judgments: object,
+    candidates: list[dict[str, typing.Any]],
+    existing: dict[str, object] | None = None,
+    names: set[str] | None = None,
+) -> tuple[dict[str, object], int]:
+    if not isinstance(judgments, dict) or set(judgments) - {
+        _selection.DECISIONS_KEY,
+        _selection.LANE_OVERLAPS_KEY,
+        _selection.LANE_ORDER_KEY,
+        "公開待ち",
+    }:
+        raise ValueError("判断入力は選定・必要なレーン順序・重なりの判断だけを指定する")
+    source_items = _selection.decisions(judgments)
+    if source_items is None or any(not isinstance(item, dict) for item in source_items):
+        raise ValueError("判断入力の選定はWIごとの写像の列にする")
+    placed = {name: lane for name, lane in unfinished_assignment(existing).items() if lane != _LANE_NONE} if existing else {}
+    facts = {row["filename"]: row for row in candidates}
+    if len(facts) != len(candidates):
+        raise ValueError("対象系統の候補に同じWIが複数ある")
+    waiting = _publication_waits(judgments, facts)
+    scope = (set(facts) if names is None else set(facts) & names) - waiting.keys()
+    while names is not None or waiting:
+        available = scope | (placed.keys() - waiting.keys())
+        remaining = {name for name in scope if set(facts[name].get("prerequisites", [])) <= available}
+        if remaining == scope:
+            break
+        scope = remaining
+    check_urgent_candidates({name: facts[name] for name in scope})
+    selected: dict[str, dict[str, typing.Any]] = {}
+    for item in typing.cast(list[dict[str, typing.Any]], source_items):
+        name = item.get(_selection.WI_KEY)
+        lane = item.get(_selection.LANE_KEY)
+        if not isinstance(name, str) or name not in scope or name in placed or name in selected or not isinstance(lane, str):
+            raise ValueError(f"{name}: 候補範囲・レーン割当・重複を確認する")
+        if _STALENESS_KEY in item or _selection.DETAIL_REQUIREMENT_KEY in item:
+            raise ValueError(f"{name}: 鮮度と詳細化要否は候補原本から得る")
+        selected[name] = {
+            **item,
+            _STALENESS_KEY: facts[name]["staleness"],
+            _selection.DETAIL_REQUIREMENT_KEY: detail_requirement(facts[name]),
+        }
+    allocation = placed | {name: str(item[_selection.LANE_KEY]) for name, item in selected.items()}
+    unassigned: dict[str, list[str]] = {}
+    for name in sorted(scope):
+        prerequisites = facts[name].get("prerequisites", [])
+        active_lanes = {placed[prior] for prior in prerequisites if prior in placed}
+        missing = [prior for prior in prerequisites if prior not in allocation or allocation[prior] == _LANE_NONE]
+        if name not in allocation:
+            if len(active_lanes) > 1 or missing:
+                unassigned[name] = prerequisites
+                continue
+            raise ValueError(f"{name}: 着手できる候補に割当がない")
+        if name in placed:
+            continue
+        lane = allocation[name]
+        if missing or any(allocation[prior] != lane for prior in prerequisites):
+            raise ValueError(f"{name}: 未完の先行WI {prerequisites} と同じレーンの後ろへ置く")
+    indexes = {name: index for index, name in enumerate(selected)}
+    for name, position in indexes.items():
+        if any(indexes.get(prior, -1) >= position for prior in facts[name].get("prerequisites", [])):
+            raise ValueError(f"{name}: 先行WIより後ろへ置く")
+    lanes = set(allocation.values()) - {_LANE_NONE}
+    existing_lanes = set(placed.values())
+    count = len(scope)
+    if lanes - existing_lanes and len(lanes) > lane_bound(count):
+        raise ValueError(f"N={count}、上限B={lane_bound(count)}、実レーン数={len(lanes)}: レーン数が上限を超える")
+    new_lanes = dict.fromkeys(
+        str(item[_selection.LANE_KEY]) for item in selected.values() if item[_selection.LANE_KEY] != _LANE_NONE
+    )
+    orders = judgments.get(_selection.LANE_ORDER_KEY, [])
+    if not isinstance(orders, list) or any(
+        not isinstance(row, dict)
+        or set(row) - {_selection.LANE_KEY, _selection.START_DEPENDENCIES_KEY}
+        or row.get(_selection.LANE_KEY) not in new_lanes
+        for row in orders
+    ):
+        raise ValueError("レーン順序には割当のレーンと着手前に必要なレーンだけを指定する")
+    by_lane = {row[_selection.LANE_KEY]: row for row in orders}
+    if len(by_lane) != len(orders):
+        raise ValueError("レーン順序のレーンが重複している")
+    generated: dict[str, object] = {
+        _selection.DECISIONS_KEY: list(selected.values()),
+        _selection.LANE_ORDER_KEY: [by_lane.get(lane, {_selection.LANE_KEY: lane}) for lane in new_lanes],
+    }
+    if overlaps := judgments.get(_selection.LANE_OVERLAPS_KEY):
+        generated[_selection.LANE_OVERLAPS_KEY] = overlaps
+    if unassigned:
+        generated["未割当"] = unassigned
+    if waiting:
+        generated["公開待ち"] = waiting
+    return generated, count
+
+
+def _publication_waits(judgments: dict[str, typing.Any], candidates: dict[str, dict[str, typing.Any]]) -> dict[str, list[str]]:
+    waiting = judgments.get("公開待ち", {})
+    if not isinstance(waiting, dict):
+        raise ValueError("公開待ちは後続WIから未成立の先行WI一覧への写像で指定する")
+    for name, prerequisites in waiting.items():
+        candidate = candidates.get(name)
+        if (
+            candidate is None
+            or not isinstance(prerequisites, list)
+            or not prerequisites
+            or not all(isinstance(prior, str) for prior in prerequisites)
+            or not set(prerequisites) <= set(candidate.get("depends_on") or candidate.get("prerequisites", ()))
+        ):
+            raise ValueError(f"{name}: 公開待ちには元WIの未成立の依存先だけを指定する")
+    return waiting

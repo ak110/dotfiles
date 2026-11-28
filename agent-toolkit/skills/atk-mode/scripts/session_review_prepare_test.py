@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import pathlib
@@ -99,6 +100,70 @@ def test_agents_session_id_unresolved_returns_next_action(session_id, capsys):
     output = capsys.readouterr()
     assert not output.out
     assert "次の操作:" in output.err and "atk agents show" in output.err
+
+
+def test_prepare_shows_open_phase_and_preserves_completed_samples(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def row(seconds: int, label: str) -> str:
+        return f"{(_FIXED_NOW - datetime.timedelta(seconds=seconds)).isoformat()} {label}: evidence\n"
+
+    transcript = _write_claude_transcript(tmp_path)
+    work = _work_dir(tmp_path)
+    handoff = tmp_path / "active.md"
+    handoff.write_text(
+        row(100, "計画開始") + row(95, "計画検査完了") + row(20, "統合開始"),
+        encoding="utf-8",
+    )
+    reference = tmp_path / "healthy.md"
+    reference.write_text(
+        "".join(row(t, "統合開始") + row(t - 4, "統合完了") for t in (130, 120, 110)),
+        encoding="utf-8",
+    )
+    assert (
+        prepare.main(
+            [
+                "--transcript",
+                str(transcript),
+                "--work-dir",
+                str(work),
+                "--full",
+                "--phase-handoff",
+                str(handoff),
+                "--phase-reference-handoff",
+                str(reference),
+            ],
+            now=_FIXED_NOW,
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    text = pathlib.Path(result["stats_path"]).read_text(encoding="utf-8")
+    assert "終了境界なし: 1件。平常時との比較で要確認: 1件。" in text
+    phase = json.loads((work / "bundle" / "wi-phase-operations.json").read_text(encoding="utf-8"))["phase_intervals"]
+    assert phase["by_phase"]["planning"]["median_seconds"] == 5
+    assert phase["open"][0]["elapsed_seconds"] == 20
+    assert phase["open"][0]["reference_median_seconds"] == 4
+
+
+def test_progress_phase_only_uses_saved_execution_timing(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    record = tmp_path / "record.json"
+    record.write_text(
+        json.dumps(
+            {
+                "wrapper_exit_code": 0,
+                "timing": {"command_started_at": "2026-11-29T04:01:00Z", "command_finished_at": "2026-11-29T04:01:23Z"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert prepare.main(["--phase-only", "--phase-run", str(record)], now=_FIXED_NOW) == 0
+    report = json.loads(capsys.readouterr().out)
+    phase = report["phase_intervals"]
+    assert phase["union_seconds"] == 23
+    assert phase["observations"] == [{"source": str(record), "phase": "verification", "unit": "実行記録", "seconds": 23}]
+    assert "publication" in phase["missing_phases"]
+    assert sorted(tmp_path.iterdir()) == [record]
 
 
 def test_resumed_review_keeps_two_boundaries_and_does_not_commit_interrupted_work(tmp_path, capsys):

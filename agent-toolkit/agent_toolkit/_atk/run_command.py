@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import datetime
 import hashlib
@@ -7,6 +8,7 @@ import json
 import os
 import pathlib
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -269,11 +271,57 @@ def execution_conditions(environment: dict[str, str] | None = None) -> dict[str,
     }
 
 
+def verification_input_attributes(
+    argv: list[str], cwd: pathlib.Path, *, cache_names: frozenset[str] = frozenset()
+) -> dict[str, list[int]] | None:
+    env = dict(os.environ)
+    strip_inherited_venv(env)
+    search = os.pathsep.join(str(cwd / part) for part in env.get("PATH", os.defpath).split(os.pathsep))
+    command = str(cwd / argv[0]) if os.path.dirname(argv[0]) else argv[0]
+    executable = shutil.which(command, path=search)
+    if executable is None:
+        return None
+    try:
+        ignored = _git_command.run(
+            ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+            cwd,
+            capture_output=True,
+            timeout=_GIT_STATE_TIMEOUT_SECONDS,
+        )
+        if ignored.returncode:
+            return None
+        inputs = {cwd / executable}
+        for name in ignored.stdout.split(b"\0"):
+            if not name:
+                continue
+            if name.endswith(b"/"):
+                if pathlib.PurePosixPath(os.fsdecode(name)).name in cache_names:
+                    continue
+                return None
+            inputs.add(cwd / os.fsdecode(name))
+        result = {}
+        current_second = time.time_ns() // 1_000_000_000
+        for path in sorted(inputs):
+            stat = path.stat()
+            if any(
+                value % 1_000_000_000 == 0 and value // 1_000_000_000 >= current_second
+                for value in (stat.st_mtime_ns, stat.st_ctime_ns)
+            ):
+                return None
+            result[str(path.resolve())] = [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+        return result
+    except OSError, ValueError, subprocess.SubprocessError:
+        return None
+
+
 def reusable_success(path: pathlib.Path, argv: list[str], cwd: pathlib.Path) -> dict[str, Any] | None:
     try:
         observed = json.loads(path.read_text(encoding="utf-8"))
         head, status = _git_state(cwd)
         if not isinstance(observed, dict) or head is None or status is None or status:
+            return None
+        inputs = verification_input_attributes(argv, cwd)
+        if inputs is None or observed.get("verification_inputs") != inputs:
             return None
         conditions = execution_conditions()
         previous = observed.get("execution_conditions")
@@ -347,6 +395,7 @@ def _execute(
     strip_inherited_venv(child_env)
     conditions = execution_conditions(child_env)
     git_head, git_status = _git_state(cwd)
+    inputs = verification_input_attributes(argv, cwd) if git_head is not None and git_status == [] else None
     stdout_path: pathlib.Path | None = None
     stderr_path: pathlib.Path | None = None
     child_exit_code: int | None = None
@@ -418,6 +467,9 @@ def _execute(
     metadata["execution_conditions"] = (
         conditions if git_head is not None and git_status == [] and _git_state(cwd) == (git_head, []) else None
     )
+    metadata["verification_inputs"] = (
+        inputs if inputs is not None and inputs == verification_input_attributes(argv, cwd) else None
+    )
     metadata["wrapper_exit_code"] = wrapper_exit_code
     metadata["failure"] = failure
     if directory is not None:
@@ -433,3 +485,36 @@ def _execute(
             metadata["wrapper_exit_code"] = wrapper_exit_code
             metadata["failure"] = failure
     return metadata, wrapper_exit_code, failure
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="検証を実行し、終了状態と出力の保存先をJSONで返す。")
+    parser.add_argument("--timeout", type=float, default=600, help="実行枠を取得した後の時間上限（秒）。")
+    parser.add_argument("--reuse", type=pathlib.Path, help="以前の同条件の検証結果JSON。")
+    parser.add_argument("command", nargs=argparse.REMAINDER, metavar="ARGV")
+    args = parser.parse_args()
+    argv = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not argv or not 0 < args.timeout <= sys.float_info.max:
+        parser.error("時間上限は正の有限の秒数とし、-- の後に実行するargvを指定する")
+    cwd = pathlib.Path.cwd()
+    if args.reuse is not None:
+        path = args.reuse.resolve()
+        saved = reusable_success(path, argv, cwd)
+        if saved is not None:
+            _print_result(saved, reused_from=path)
+            return 0
+    observed, code, _failure = execute(argv, cwd, args.timeout, verification=True)
+    _print_result(observed)
+    return code
+
+
+def _print_result(observed: dict[str, Any], *, reused_from: pathlib.Path | None = None) -> None:
+    fields = ("record_path", "git_head", "git_status", "stdout_path", "stderr_path", "wrapper_exit_code", "failure")
+    result = {key: observed[key] for key in fields}
+    if reused_from is not None:
+        result["reused_from"] = str(reused_from)
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

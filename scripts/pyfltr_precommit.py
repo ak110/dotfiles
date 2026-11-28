@@ -43,6 +43,7 @@ commitまでにこれらを変える操作（`uv sync`など）を実行した�
 
 import argparse
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -53,6 +54,7 @@ import subprocess
 import sys
 import typing
 
+from agent_toolkit._atk import run_command
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
@@ -68,6 +70,20 @@ _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 _REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
 
 _INTEGRATION_BRANCHES = frozenset({"develop", "master", "main"})
+_STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
+_STATIC_CACHE_NAMES = frozenset(
+    {
+        ".venv",
+        "node_modules",
+        "__pycache__",
+        ".ruff_cache",
+        ".hypothesis",
+        ".pytest_cache",
+        "agent-toolkit-agy",
+        "agent-toolkit-codex",
+        "agent-basics-agy",
+    }
+)
 # 試験の対象を変えない引数。これ以外の引数を含む実行は再利用しない。
 # 例: 範囲を変える`--pytest-args`、`--only-failed`、`--disable`。
 _NEUTRAL_FLAGS = frozenset(
@@ -184,6 +200,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*")
     parser.add_argument(
+        "--static-record", type=pathlib.Path, help="指定したステージ済み対象の静的検証を実行し、成功記録を作る。"
+    )
+    parser.add_argument(
+        "--verification-manages-slot",
+        action="store_true",
+        help="横断試験を再実行する時だけ実行枠を取ることを統合側へ示す。",
+    )
+    parser.add_argument(
         "--consumer-tests", action="store_true", help="HEAD・本文ハッシュと、直接import/意味判定要の根拠付き候補をJSONで返す。"
     )
     parser.add_argument("--consumer-review", type=pathlib.Path, help="現在の候補JSONと根拠付きdecisionsを保持した検証証拠。")
@@ -199,11 +223,15 @@ def main(argv: list[str] | None = None) -> int:
         "統合する側が、統合入力の作業ツリーでff統合の前に使う。成立すれば終了0、しなければ終了1。",
     )
     args = parser.parse_args(argv)
-    modes = (args.consumer_tests, args.verify_run, args.check_argv, args.integration_cross_contracts)
+    modes = (args.consumer_tests, args.verify_run, args.check_argv, args.integration_cross_contracts, args.static_record)
     if sum(mode is not None and mode is not False for mode in modes) > 1:
-        parser.error("--consumer-tests、--verify-run、--check-argv、--integration-cross-contractsは併用できない")
+        parser.error(
+            "--consumer-tests、--verify-run、--check-argv、--integration-cross-contracts、--static-recordは1つだけ指定する"
+        )
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
         parser.error("--againstには--consumer-tests、--verify-run、--check-argvのいずれかを指定する")
+    if args.verification_manages_slot and args.integration_cross_contracts is None:
+        parser.error("--verification-manages-slotは--integration-cross-contractsと組で指定する")
     try:
         review = json.loads(args.consumer_review.read_text(encoding="utf-8")) if args.consumer_review is not None else None
     except (OSError, ValueError) as exc:
@@ -255,7 +283,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"pyfltr-precommit: run {args.verify_run}は現在のHEADの内容でpytestに成功している。")
         return 0
+    if args.static_record is not None:
+        return _record_static(pyfltr, args.files, args.static_record)
     _observe_pipefail(args.files)
+    static_ok = (saved := os.environ.get(_STATIC_RECORD_ENV)) is not None and _has_static_result(pyfltr, args.files, saved)
     branch = current_branch(pathlib.Path.cwd())
     if branch is not None and branch not in _INTEGRATION_BRANCHES:
         print(
@@ -263,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
             "統合の前に変更箇所と利用側を含む変更範囲の`pyfltr run`を成功させる。",
             file=sys.stderr,
         )
+        if static_ok:
+            return 0
         return subprocess.run([pyfltr, "fast", "--disable", "pytest", *args.files], check=False).returncode
     try:
         reuse = find_reusable_run(pathlib.Path.cwd(), pyfltr)
@@ -278,7 +311,94 @@ def main(argv: list[str] | None = None) -> int:
             f"pyfltr-precommit: 同じ内容で成功したrun {reuse.run_id}のpytestを再利用し、pytestを外して実行する。",
             file=sys.stderr,
         )
+    if static_ok:
+        if reuse.run_id is not None:
+            return 0
+        return subprocess.run([pyfltr, "fast", "--commands=pytest", *args.files], check=False).returncode
     return subprocess.run([pyfltr, "fast", *extra, *args.files], check=False).returncode
+
+
+def _static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
+    root = pathlib.Path.cwd()
+    env = _static_environment()
+    try:
+        state = git_command.run(["diff", "--quiet"], cwd=root, timeout=_QUERY_TIMEOUT_SECONDS)
+        if state.returncode:
+            return None
+        tree = git_command.run(["write-tree"], cwd=root, capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS)
+        if tree.returncode:
+            return None
+        untracked = git_command.run(
+            ["ls-files", "-z", "--others", "--exclude-standard"], cwd=root, capture_output=True, timeout=_QUERY_TIMEOUT_SECONDS
+        )
+        if untracked.returncode or untracked.stdout:
+            return None
+        attributes = run_command.verification_input_attributes([pyfltr], root, cache_names=_STATIC_CACHE_NAMES)
+        if attributes is None:
+            return None
+        settings = subprocess.run(
+            [pyfltr, "config", "list", "--global", "--output-format", "json"],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            timeout=_QUERY_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if settings.returncode:
+            return None
+        conditions = {key: value for key, value in env.items() if key != "GIT_INDEX_FILE"}
+        return {
+            "tree": tree.stdout.strip(),
+            "files": sorted(files),
+            "inputs": attributes,
+            "global_config": hashlib.sha256(settings.stdout).hexdigest(),
+            "conditions": run_command.execution_conditions(conditions),
+        }
+    except OSError, ValueError, subprocess.SubprocessError:
+        return None
+
+
+def _static_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    env.pop(_STATIC_RECORD_ENV, None)
+    env["PRE_COMMIT"] = "1"
+    env.setdefault("PREK_HOOK_STAGE", "pre-commit")
+    return env
+
+
+def _record_static(pyfltr: str, files: list[str], path: pathlib.Path) -> int:
+    if not files:
+        print("--static-recordには検証する変更パスを指定してください。", file=sys.stderr)
+        return 2
+    before = _static_inputs(pyfltr, files)
+    code = subprocess.run([pyfltr, "fast", "--disable", "pytest", *files], env=_static_environment(), check=False).returncode
+    if code:
+        return code
+    if before is None or before != _static_inputs(pyfltr, files):
+        print("静的検証は成功したが再利用条件を確かめられない。commitでは通常どおり検証する。", file=sys.stderr)
+        return 0
+    try:
+        with path.open("x", encoding="utf-8") as stream:
+            json.dump(before, stream, ensure_ascii=False)
+    except OSError as error:
+        print(f"静的検証の記録を保存できない: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _has_static_result(pyfltr: str, files: list[str], saved: str) -> bool:
+    path = pathlib.Path(saved)
+    if not path.is_absolute():
+        return False
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+        current = _static_inputs(pyfltr, files)
+        matches = current is not None and current == recorded
+    except OSError, ValueError:
+        return False
+    if matches:
+        print(f"pyfltr-precommit: 同じ対象の静的検証を再利用する: {path}", file=sys.stderr)
+    return matches
 
 
 def current_branch(directory: pathlib.Path) -> str | None:

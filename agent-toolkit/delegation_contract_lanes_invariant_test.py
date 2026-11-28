@@ -66,7 +66,7 @@ def test_write_files_contract_reaches_selection_output_and_receipt() -> None:
     selection_text = _selection_documents(plugin_root)
     parent = _selection_procedure(plugin_root)
     output = _selection_format(plugin_root)
-    output_format = output.split("```yaml\n", maxsplit=1)[1].split("```", maxsplit=1)[0]
+    output_format = _documented_selection_output(output)
     fields = re.findall(r"^  ([^\s:]+):", output_format.split("レーンの所要時間:\n", maxsplit=1)[0], flags=re.MULTILINE)
     assert "書込対象" in fields
     assert "公開工程の書込対象" in fields
@@ -118,7 +118,7 @@ def test_observation_resume_record_reaches_selection_lane_and_receipt() -> None:
     assert "`再開区分: 再実装へ戻す`" in _h2_section(finish, "反映後の観測の再開記録")
     assert "atk wi record-observation" in finish and "return-to-inbox" in finish and "--cooldown-until" in finish
 
-    template = _selection_format(plugin_root).split("```yaml\n", maxsplit=1)[1].split("```", maxsplit=1)[0]
+    template = _documented_selection_output(_selection_format(plugin_root))
     resume_line = next(line for line in template.splitlines() if line.startswith("  再開位置:"))
     observation = resume_line.split("観測のみの書式は「", maxsplit=1)[1]
     assert observation.startswith(prefix)
@@ -156,7 +156,7 @@ def test_staged_lane_contract_reaches_selection_and_execution() -> None:
     explanation = (playbooks / "process-wi-selection-explanation.md").read_text(encoding="utf-8")
     lanes = _h2_section((playbooks / "process-wi-lanes.md").read_text(encoding="utf-8"), "レーンと資源")
     assert "  段階:" in selection_text and "  先行レーン:" in selection_text
-    assert "先行統合条件" in parent
+    assert "着手前に必要な先行レーン" in parent
     completion = (plugin_root / "skills/atk-mode/playbooks/process-wi-all-repos-results.md").read_text(encoding="utf-8")
     assert f"`{selection.START_DEPENDENCIES_KEY}`が全て統合済み" in lanes
     assert "`先行レーン`は統合許可の順序に使い、着手を止めない" in lanes
@@ -175,11 +175,15 @@ def test_staged_lane_contract_reaches_selection_and_execution() -> None:
     assert "先行を次の巡回へ回し後段を今回進めると判定した時に" not in lanes
     assert "統合先の最新HEADからworktreeを作成し" in lanes
     output = _selection_format(plugin_root)
-    yaml_block = output.split("```yaml\n", maxsplit=1)[1].split("```", maxsplit=1)[0]
+    yaml_block = _documented_selection_output(output)
     top_fields = set(re.findall(r"^([^\s:]+):", yaml_block, flags=re.MULTILINE))
     assert selection.SINGLE_STAGE_ESTIMATE_KEY not in top_fields
     assert f"  {selection.START_DEPENDENCIES_KEY}:" in yaml_block
-    assert all("`レーンの所要時間`" in content and "`根拠`" in content for content in (parent, explanation))
+    assert "`レーン順序`" in parent and "`先行レーン`" in explanation
+
+
+def _documented_selection_output(output: str) -> str:
+    return _h2_section(output, "選定結果の書式").split("```yaml\n", maxsplit=1)[1].split("```", maxsplit=1)[0]
 
 
 def test_upstream_lane_contract_reaches_generation_receipt_and_dispatch() -> None:

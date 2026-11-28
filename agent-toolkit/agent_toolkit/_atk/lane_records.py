@@ -294,7 +294,31 @@ def persist_observed(record: dict[str, typing.Any], key: str, observed: dict[str
             persisted[field] = str(destination)
     if isinstance(persisted.get("record_path"), str):
         atomic_file.atomic_write(pathlib.Path(persisted["record_path"]), json.dumps(persisted, ensure_ascii=False) + "\n")
-    return persisted
+    return command_receipt(persisted)
+
+
+def integration_receipt(state: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    return {
+        key: state[key] for key in ("phase", "old_head", "new_head", "integrated_head", "finalization_values") if key in state
+    } | {"results": {key: command_receipt(value) for key, value in state.get("results", {}).items() if isinstance(value, dict)}}
+
+
+def command_receipt(observed: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    return {
+        key: observed[key]
+        for key in (
+            "record_path",
+            "stdout_path",
+            "stderr_path",
+            "child_exit_code",
+            "wrapper_exit_code",
+            "timed_out",
+            "signal",
+            "failure",
+            "reused_from",
+        )
+        if key in observed
+    }
 
 
 def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
@@ -320,7 +344,7 @@ def procedure(record: dict[str, typing.Any], phase: str) -> None:
             argument = argument.replace("{" + name + "}", value)
         expanded.append(argument)
     observed, code, failure = run_command.execute(expanded, pathlib.Path(record["repo"]), record["procedure_timeout"])
-    record.setdefault("procedure_results", {})[phase] = observed
+    record.setdefault("procedure_results", {})[phase] = command_receipt(observed)
     save(pathlib.Path(record["record_path"]), record)
     if code:
         raise ValueError(f"{phase}手順が終了{code}: {failure or observed['record_path']}。手順を直して同じ操作を再実行する")
