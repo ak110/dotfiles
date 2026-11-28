@@ -374,6 +374,69 @@ class TestPluginSelection:
             "agent-toolkit": ("2.231.0", "2.231.0"),
         }
 
+    @pytest.mark.skipif(os.name == "nt", reason="Gitの実行ビットを扱う")
+    @pytest.mark.parametrize("name", antigravity_plugin.PLUGIN_NAMES)
+    @pytest.mark.parametrize("change_source", [True, False], ids=["source-mode", "direct-mode"])
+    def test_ambiguous_projection_mode_stops_before_bump(
+        self,
+        tmp_path: pathlib.Path,
+        repo: dict[str, pathlib.Path],
+        capsys: pytest.CaptureFixture[str],
+        name: str,
+        change_source: bool,
+    ) -> None:
+        relative = pathlib.Path("skills/synthetic/example.txt")
+        source = tmp_path / name / relative
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"mode fixture\n")
+        source.chmod(0o644)
+        init_repository(tmp_path, commit_message="initial")
+        codex_plugin_manifests.sync(tmp_path)
+        for plugin in antigravity_plugin.PLUGIN_NAMES:
+            antigravity_plugin.sync(tmp_path, plugin)
+        outputs = [tmp_path / antigravity_plugin.plugin_directory(name) / relative]
+        if name == "agent-toolkit":
+            outputs.append(tmp_path / codex_plugin_manifests.CODEX_PLUGIN_ROOT_TARGET / relative)
+        other = next(plugin for plugin in antigravity_plugin.PLUGIN_NAMES if plugin != name)
+        unrelated = tmp_path / other / ".codex-plugin/plugin.json"
+        if change_source:
+            source.chmod(0o755)
+            git_output(tmp_path, "add", "--", str(source.relative_to(tmp_path)))
+        else:
+            for path in outputs:
+                path.chmod(0o755)
+            unrelated.write_bytes(unrelated.read_bytes() + b"\n")
+        unchanged = [*outputs, unrelated]
+        snapshot = [(p.read_bytes(), p.stat().st_mode, p.stat().st_mtime_ns) for p in unchanged]
+        index = (tmp_path / ".git/index").read_bytes()
+        before = _versions(tmp_path, repo)
+        args = ["--plugin", name, "patch"]
+
+        assert bump.main(args) == 1
+
+        result = capsys.readouterr()
+        assert not result.out
+        assert all(path.relative_to(tmp_path).as_posix() in result.err for path in outputs)
+        assert f"scripts/sync_antigravity_plugin.py --plugin {name}" in result.err
+        assert "同じ採番を再実行" in result.err
+        if not change_source:
+            assert "scripts/sync_codex_plugin_manifests.py`" not in result.err
+        assert _versions(tmp_path, repo) == before
+        assert (tmp_path / ".git/index").read_bytes() == index
+        assert [(p.read_bytes(), p.stat().st_mode, p.stat().st_mtime_ns) for p in unchanged] == snapshot
+
+        if change_source:
+            if name == "agent-toolkit":
+                assert "scripts/sync_codex_plugin_manifests.py`" in result.err
+                codex_plugin_manifests.sync(tmp_path)
+            antigravity_plugin.sync(tmp_path, name)
+            assert bump.main(args) == 0
+            expected = bump.compute_new_version(before[name][0], "patch")
+            assert _versions(tmp_path, repo)[name] == (expected, expected)
+            assert (tmp_path / ".git/index").read_bytes() == index
+            assert codex_plugin_manifests.check(tmp_path)
+            assert not antigravity_plugin.check_diagnostics(tmp_path, name)
+
     @pytest.mark.parametrize("name", antigravity_plugin.PLUGIN_NAMES)
     @pytest.mark.parametrize("edited_projection", [False, True], ids=["untouched", "direct-edit"])
     def test_bump_projects_pending_selected_source(

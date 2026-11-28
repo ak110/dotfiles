@@ -3,6 +3,7 @@ import argparse
 import dataclasses
 import io
 import json
+import os
 import stat
 import subprocess
 import sys
@@ -304,6 +305,58 @@ def _write_projection(
         _write_output(rollback, marker_path, *after[marker])
 
 
+def _mode_conflicts(projection: Path, expected: dict[Path, tuple[bytes, int]] | None) -> tuple[Path, ...]:
+    if os.name == "nt" or expected is None:
+        return ()
+    conflicts = []
+    for relative, (_, mode) in expected.items():
+        path = projection / relative
+        if not path.is_symlink() and path.is_file() and stat.S_IMODE(path.stat().st_mode) != mode:
+            conflicts.append(path.relative_to(_REPO_ROOT))
+    return tuple(sorted(conflicts))
+
+
+def _check_projection_modes(
+    target: str,
+    codex: Path,
+    expected_codex: dict[Path, tuple[bytes, int]] | None,
+    agy: Path,
+    expected_agy: dict[Path, tuple[bytes, int]] | None,
+) -> bool:
+    codex_conflicts = _mode_conflicts(codex, expected_codex)
+    agy_conflicts = _mode_conflicts(agy, expected_agy)
+    if not codex_conflicts and not agy_conflicts:
+        return True
+
+    print("投影のmode差が原本の変更か投影への直編集かを判別できないため、採番を中止しました。", file=sys.stderr)
+    for path in (*codex_conflicts, *agy_conflicts):
+        print(f"mode差: {path.as_posix()}", file=sys.stderr)
+    if agy_conflicts:
+        print(
+            "Antigravityの対象投影を原本どおりに戻す場合は "
+            f"`uv run --frozen python scripts/sync_antigravity_plugin.py --plugin {target}` で同期してください。",
+            file=sys.stderr,
+        )
+    if codex_conflicts:
+        command = "uv run --frozen python scripts/sync_codex_plugin_manifests.py"
+        outside = any(
+            not diagnostic.startswith(f"{codex.name}/") for diagnostic in codex_plugin_manifests.check_diagnostics(_REPO_ROOT)
+        )
+        print(f"Codexの差は `{command} --check` で確認してください。", file=sys.stderr)
+        if outside:
+            print(
+                "対象のローカル投影以外にも差があります。既存差分を保護し、Codexの全体同期は行わないでください。",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"差が対象のローカル投影だけにあり、その投影を原本どおりに戻す場合は `{command}` で同期してください。",
+                file=sys.stderr,
+            )
+    print("mode差が解消したら同じ採番を再実行してください。", file=sys.stderr)
+    return False
+
+
 def _update_manifests(target: PluginTarget, new_version: str) -> bool:
     codex = _REPO_ROOT / codex_plugin_manifests.CODEX_PLUGIN_ROOT_TARGET
     agy = {name: _REPO_ROOT / antigravity_plugin.plugin_directory(name) for name in antigravity_plugin.PLUGIN_NAMES}
@@ -315,6 +368,10 @@ def _update_manifests(target: PluginTarget, new_version: str) -> bool:
             for name, path in agy.items()
             if name == target.name or not path.is_dir()
         }
+        if target.name in agy and not _check_projection_modes(
+            target.name, codex, previous_codex, agy[target.name], previous_agy[target.name]
+        ):
+            return False
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"採番前の派生マニフェストの生成に失敗: {error}。原因を直して同じ採番を再実行してください。", file=sys.stderr)
         return False
