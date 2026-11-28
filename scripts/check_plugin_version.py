@@ -180,7 +180,9 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
             failures.append(
                 f"{name}の配布物に差分があるが版数が{base_version}のまま据え置かれている（{listed}）。"
                 f"基点: {base}。"
-                f"`scripts/agent_toolkit_bump.py --plugin {name} <patch|minor|major>`で版数を更新してから再検査してください。"
+                f"`uv run --frozen python scripts/agent_toolkit_bump.py --plugin {name} <patch|minor|major>` の "
+                "`<patch|minor|major>` を変更に合う種別（修正はpatch、機能追加はminor、明示指定があるときだけmajor）に"
+                "置き換えてリポジトリのルートで実行してください。更新したファイルをコミットしてから再検査してください。"
             )
     return failures
 
