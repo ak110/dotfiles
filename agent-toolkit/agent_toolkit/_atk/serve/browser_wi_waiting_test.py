@@ -9,8 +9,10 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _browser_fixture,
     _browser_harness_fixture,
     _BrowserHarness,
+    _open_filters,
 )
 from agent_toolkit._testing import wi_entry_files
+from agent_toolkit._testing.serve_browser_wi_support import _wait_for_detail_reload_deferred
 
 pytestmark = [pytest.mark.browser]
 
@@ -176,3 +178,180 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
     await expect(page.locator("#answer-input")).to_have_value("入力中の回答")
     await expect(page.get_by_role("button", name="保存せず次へ")).to_be_enabled()
     assert attempts == 3
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("lookup_without_retry", [False, True], ids=["recent-retry", "old-reference"])
+async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
+    browser_harness: _BrowserHarness, lookup_without_retry: bool
+) -> None:
+    harness = browser_harness
+    name = "20200101-010000-001.md" if lookup_without_retry else "20261128-010000-001.md"
+    path = _question(harness.root, name, important=True)
+    page = harness.page
+    await page.goto(harness.base_url + "/")
+    if lookup_without_retry:
+        await page.get_by_role("radio", name="条件検索", exact=True).check()
+        await _open_filters(page)
+        await page.locator("#period-filter").select_option("2w")
+        await page.locator("#answer-filter").select_option("no")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{name}"]').click()
+    await page.get_by_role("button", name="はい", exact=True).click()
+    result_codes: list[int] = []
+
+    async def lose_first_success(route: playwright.async_api.Route) -> None:
+        if result_codes:
+            await route.continue_()
+            return
+        reply = await route.fetch()
+        result_codes.append(reply.status)
+        await route.abort("connectionreset")
+
+    await page.route("**/api/entries/answer", lose_first_success)
+    submit = page.get_by_role("button", name="保存して次へ", exact=True)
+    await submit.click()
+    alert = page.locator("#detail-alert")
+    expect = playwright.async_api.expect
+    await expect(alert).to_contain_text("同じ入力のまま「保存して次へ」")
+    await expect(page.locator("#answer-input")).to_have_value("はい")
+    assert result_codes == [200]
+    saved = path.read_text(encoding="utf-8")
+    assert saved.endswith("はい\n")
+    if lookup_without_retry:
+        link = alert.get_by_role("link", name=name, exact=True)
+        await expect(link).to_have_attribute("href", f"/?filename={name}")
+        await link.press("Enter")
+        reference = page.locator(".wi-reference-dialog[open]")
+        await expect(reference.get_by_text("はい", exact=True)).to_be_visible()
+        await reference.get_by_role("button", name="閉じる", exact=True).click()
+        await expect(link).to_be_focused()
+        await expect(page.locator("#answer-input")).to_have_value("はい")
+        page.once("dialog", lambda dialog: dialog.accept())
+        await page.keyboard.press("Escape")
+        await expect(page.locator("#detail-dialog")).to_be_hidden()
+        await page.get_by_role("radio", name="条件検索", exact=True).check()
+        await expect(page.locator("#period-filter")).to_have_value("2w")
+        await expect(page.locator("#answer-filter")).to_have_value("no")
+    else:
+        await submit.click()
+        await page.wait_for_function(
+            "name => !document.querySelector('#detail-dialog').open || "
+            "document.querySelector('#detail-filename').textContent !== name",
+            arg=name,
+        )
+        if await page.locator("#detail-dialog").is_visible():
+            await page.keyboard.press("Escape")
+
+    assert path.read_text(encoding="utf-8") == saved
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("watch_before_loss", [False, True], ids=["watch-after", "watch-during"])
+async def test_waiting_lost_response_preserves_external_conflict(
+    browser_harness: _BrowserHarness, watch_before_loss: bool
+) -> None:
+    harness = browser_harness
+    path = _question(harness.root, "20200101-010000-001.md", important=True)
+    _question(harness.root, "20200101-010000-002.md")
+    page = harness.page
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{path.name}"]').click()
+    expect = playwright.async_api.expect
+    await expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await page.get_by_role("button", name="はい", exact=True).click()
+    route = "**/api/entries/answer"
+    received: asyncio.Queue[playwright.async_api.Route] = asyncio.Queue()
+    await page.route(route, received.put)
+    submit = page.get_by_role("button", name="保存して次へ", exact=True)
+    await submit.click()
+    pending = await asyncio.wait_for(received.get(), timeout=10)
+    url = pending.request.url
+    submitted = pending.request.post_data_json
+    assert isinstance(submitted, dict)
+    other_answer = {**submitted, "answer": "いいえ"}
+    alert = page.locator("#detail-alert")
+    if not watch_before_loss:
+        await pending.abort("connectionreset")
+        await expect(alert).to_contain_text("保存結果は未確認です")
+    reply = await page.request.post(url, data=other_answer)
+    assert reply.status == 200
+    harness.current_state.publish()
+    if watch_before_loss:
+        await _wait_for_detail_reload_deferred(page)
+        await pending.abort("connectionreset")
+    await expect(submit).to_be_disabled()
+    await expect(alert).to_contain_text("外部で項目が更新されました")
+    await expect(page.locator("#answer-input")).to_have_value("はい")
+    await expect(page.locator("#detail-filename")).to_have_text(path.name)
+    assert path.read_text(encoding="utf-8").endswith("いいえ\n")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(
+    "observation", ["watch-after", "watch-during", "reference-next", "reference-linked-next", "reference-last"]
+)
+async def test_waiting_save_response_lost_then_watch_advances(browser_harness: _BrowserHarness, observation: str) -> None:
+    harness = browser_harness
+    repo = "reference-focus-test"
+    first = _question(harness.root, "20200101-010000-001.md", important=True, repo=repo)
+    second = (
+        None
+        if observation == "reference-last"
+        else _question(harness.root, "20200101-010000-002.md", important=True, repo=repo)
+    )
+    if observation == "reference-linked-next":
+        assert second is not None
+        question = "\n\n".join([*(f"次の問いの段落 {index}" for index in range(40)), first.name])
+        second.write_text(second.read_text(encoding="utf-8").replace("この方針で進めてよいか？", question), encoding="utf-8")
+    page = harness.page
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await page.locator("#waiting-target-filter").select_option(f"github.com/example/{repo}")
+    await page.locator(f'.entry-select[data-key="{first.name}"]').click()
+    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await page.get_by_role("button", name="はい", exact=True).click()
+    codes: list[int] = []
+
+    async def lose_answer(route: playwright.async_api.Route) -> None:
+        reply = await route.fetch()
+        codes.append(reply.status)
+        if observation == "watch-during":
+            harness.current_state.publish()
+            await _wait_for_detail_reload_deferred(page)
+        await route.abort("connectionreset")
+
+    await page.route("**/api/entries/answer", lose_answer)
+    await page.get_by_role("button", name="保存して次へ", exact=True).click()
+    expect = playwright.async_api.expect
+    alert = page.locator("#detail-alert")
+    reference = page.locator(".wi-reference-dialog[open]")
+    if observation != "watch-during":
+        await expect(alert).to_contain_text("保存結果は未確認")
+        if observation.startswith("reference-"):
+            await alert.get_by_role("link", name=first.name, exact=True).press("Enter")
+            await expect(reference.get_by_text("はい", exact=True)).to_be_visible()
+        harness.current_state.publish()
+    if second is None:
+        await expect(page.locator("#detail-dialog")).to_be_hidden()
+        await expect(reference).to_have_count(0)
+        await expect(page.locator("#operation-notice-message")).to_contain_text("未回答は残り0件です")
+        await expect(page.locator("#waiting-target-filter")).to_be_focused()
+    else:
+        await expect(page.locator("#detail-filename")).to_have_text(second.name)
+        if observation in {"reference-next", "reference-linked-next"}:
+            await expect(reference).to_be_visible()
+            if observation == "reference-linked-next":
+                link = page.locator(f'#detail-content a[data-wi-reference-name="{first.name}"]')
+                await expect(link).to_be_attached()
+                await reference.get_by_role("button", name="閉じる", exact=True).click()
+            else:
+                await page.keyboard.press("Escape")
+            await expect(reference).to_have_count(0)
+            await expect(page.locator("#detail-dialog-body")).to_be_focused()
+        await expect(page.locator("#detail-status")).to_have_text(f"{first.name}の入力は保存済みです。")
+        await expect(page.locator("#answer-input")).to_have_value("")
+        assert not second.read_text(encoding="utf-8").endswith("はい\n")
+    assert codes == [200]
+    assert first.read_text(encoding="utf-8").endswith("はい\n")

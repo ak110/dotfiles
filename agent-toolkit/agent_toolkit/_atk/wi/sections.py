@@ -5,29 +5,15 @@
 """
 
 import collections.abc
-import re
 
+from agent_toolkit._atk.wi.constants import WI_TYPE_UWI, normalized_wi_type
+from agent_toolkit._atk.wi.formatters import markdown_body_lines, uwi_question_line
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
-
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
 def _lines(text: str) -> collections.abc.Iterator[tuple[str, bool]]:
     parsed = parse_frontmatter(text)
-    body = parsed[1] if parsed is not None else text
-    fence: str | None = None
-    for line in body.replace("\r\n", "\n").split("\n"):
-        match = _FENCE.match(line)
-        if fence is None and match is not None:
-            fence = match.group(1)
-            yield line, False
-        elif fence is not None:
-            closing = _FENCE.match(line)
-            if closing is not None and closing.group(1)[0] == fence[0] and len(closing.group(1)) >= len(fence):
-                fence = None
-            yield line, False
-        else:
-            yield line, True
+    return markdown_body_lines(parsed[1] if parsed is not None else text)
 
 
 def h2_section_items(text: str) -> list[tuple[str, str]]:
@@ -51,7 +37,10 @@ def h2_sections(text: str) -> dict[str, str]:
 
 
 def title(text: str) -> str:
-    for line, outside in _lines(text):
+    parsed = parse_frontmatter(text)
+    if parsed is not None and normalized_wi_type(parsed[0].get("type")) == WI_TYPE_UWI:
+        return uwi_question_line(parsed[1]).removeprefix("# ").strip()
+    for line, outside in markdown_body_lines(parsed[1] if parsed is not None else text):
         if outside and line.startswith("# "):
             return line[2:].strip()
     question = h2_sections(text).get("質問", "")

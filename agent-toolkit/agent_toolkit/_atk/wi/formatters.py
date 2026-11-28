@@ -1,3 +1,4 @@
+import collections.abc
 import dataclasses
 import json
 import pathlib
@@ -147,15 +148,60 @@ def body_summary(text: str, available_width: int = _SUMMARY_MAX_LEN) -> str:
     return _truncate_summary(first_line, available_width)
 
 
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def markdown_body_lines(body: str, *, skip_html_comments: bool = False) -> collections.abc.Iterator[tuple[str, bool]]:
+    fence: str | None = None
+    comment = False
+    for line in body.replace("\r\n", "\n").split("\n"):
+        if skip_html_comments and fence is None and (comment or line.lstrip().startswith("<!--")):
+            comment = "-->" not in line
+            yield line, False
+            continue
+        match = _FENCE.match(line)
+        if fence is None and match is not None:
+            fence = match.group(1)
+            yield line, False
+        elif fence is not None:
+            if (
+                match is not None
+                and match.group(1)[0] == fence[0]
+                and len(match.group(1)) >= len(fence)
+                and not line[match.end() :].strip(" \t")
+            ):
+                fence = None
+            yield line, False
+        else:
+            yield line, True
+
+
+def uwi_question_line(body: str) -> str:
+    legacy = ""
+    question = False
+    for line, outside in markdown_body_lines(body, skip_html_comments=True):
+        value = line.strip()
+        if not outside or not value or line.startswith(("    ", "\t")):
+            continue
+        if value.startswith("## "):
+            if question:
+                return ""
+            if value == "## 質問":
+                if legacy.startswith("# "):
+                    return legacy
+                question = True
+            continue
+        if question:
+            return value
+        if not legacy:
+            legacy = value
+    return "" if question else legacy
+
+
 def uwi_body_summary(text: str, available_width: int = _SUMMARY_MAX_LEN) -> str:
     parsed = parse_frontmatter(text)
     body = text.removeprefix("\ufeff") if parsed is None else parsed[1]
-    for line in body.splitlines():
-        stripped_line = line.strip()
-        if not stripped_line or stripped_line == "## 質問":
-            continue
-        return _truncate_summary(stripped_line, available_width)
-    return ""
+    return _truncate_summary(uwi_question_line(body), available_width)
 
 
 def shorten_home(path: pathlib.Path, home: pathlib.Path) -> str:
