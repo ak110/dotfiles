@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import datetime
 import html
@@ -166,6 +167,30 @@ def _human_queued_attachment(delivery: dict[str, typing.Any]) -> dict[str, typin
     return None
 
 
+@dataclasses.dataclass
+class _QueueCandidates:
+    enqueues: list[int] = dataclasses.field(default_factory=list)
+    uncertain_removals: list[int] = dataclasses.field(default_factory=list)
+
+    def clear(self) -> None:
+        self.enqueues.clear()
+        self.uncertain_removals.clear()
+
+    def remove_unknown(self, index: int) -> None:
+        if self.enqueues:
+            self.uncertain_removals.append(index)
+            if len(self.enqueues) == len(self.uncertain_removals):
+                self.clear()
+
+    def remove_known(self, position: int) -> None:
+        self.enqueues.pop(position)
+        for count in range(len(self.uncertain_removals), 0, -1):
+            if bisect.bisect_left(self.enqueues, self.uncertain_removals[count - 1]) == count:
+                del self.enqueues[:count]
+                del self.uncertain_removals[:count]
+                break
+
+
 def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
     deliveries: dict[tuple[tuple[str | None, bool], bool, str], list[int]] = {}
     for index, record in enumerate(records):
@@ -174,20 +199,17 @@ def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
             if identity := delivery_id or _optional_text(attachment.get("source_uuid")):
                 deliveries.setdefault((_queue_scope(record), delivery_id is not None, identity), []).append(index)
 
-    pending: dict[tuple[str | None, bool], list[int]] = {}
-    uncertain_removals: dict[tuple[str | None, bool], tuple[int, int]] = {}
+    pending: dict[tuple[str | None, bool], _QueueCandidates] = {}
     used_deliveries: set[int] = set()
     absorbed: set[int] = set()
     for index, record in enumerate(records):
         if record.get("type") != "queue-operation":
             continue
         scope = _queue_scope(record)
-        queue = pending.setdefault(scope, [])
-        last_uncertain_remove, removed_count = uncertain_removals.get(scope, (-1, 0))
-        if removed_count and removed_count >= len(queue):
-            queue.clear()
-            del uncertain_removals[scope]
-            last_uncertain_remove, removed_count = -1, 0
+        state = pending.get(scope)
+        if state is None:
+            pending[scope] = state = _QueueCandidates()
+        queue = state.enqueues
         operation = record.get("operation")
         if operation == "enqueue":
             queue.append(index)
@@ -223,32 +245,31 @@ def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
             if identity is not None and delivered:
                 for position, queued_index in enumerate(queue):
                     if not isinstance(records[queued_index].get("content"), (str, list)):
-                        queue.pop(position)
+                        state.remove_known(position)
                         break
                 continue
             if operation == "remove" and reason == "dropped_by_hook":
-                if len(queue) == 1:
-                    queue.pop()
-                elif queue:
-                    uncertain_removals[scope] = (index, removed_count + 1)
+                state.remove_unknown(index)
                 continue
             queued = [records[queued_index].get("content") for queued_index in queue]
             candidates = [item for item in queued if prompt is not None and queued_prompt_text(item) == prompt]
             if identity is not None or len(candidates) != 1 or any(not isinstance(item, (str, list)) for item in queued):
                 if operation != "remove":
-                    queue.clear()
+                    state.clear()
                 continue
             content = candidates[0]
 
         for position, queued_index in enumerate(queue):
             if records[queued_index].get("content") != content:
                 continue
-            if queued_index < last_uncertain_remove and any(
-                records[other].get("content") == content for other in queue[position + 1 :]
+            if (
+                state.uncertain_removals
+                and queued_index < state.uncertain_removals[-1]
+                and any(records[other].get("content") == content for other in queue[position + 1 :])
             ):
-                uncertain_removals[scope] = (index, removed_count + 1)
+                state.remove_unknown(index)
                 break
-            queue.pop(position)
+            state.remove_known(position)
             if isinstance(content, str) and content == prompt and matched_index is not None and queued_index < matched_index:
                 absorbed.add(queued_index)
             break

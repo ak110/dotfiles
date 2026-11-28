@@ -250,6 +250,36 @@ def test_contentless_drop_does_not_hide_earlier_same_text(tmp_path: pathlib.Path
     assert body == ([text, marker, text, text] if drop_count < pending_count else [text, marker, text])
 
 
+@pytest.mark.parametrize("later_drop", [False, True], ids=["one-cutoff", "two-cutoffs"])
+def test_later_enqueues_do_not_keep_consumed_prefix(tmp_path: pathlib.Path, *, later_drop: bool) -> None:
+    repeated = "同じ画像を見て"
+    other = "前の別画像を見て"
+    marker = "再送の境界"
+    records = [
+        _enqueue(repeated, 1),
+        _enqueue(other, 2),
+        {**_absorb(None, delivery_id="first-drop"), "reason": "dropped_by_hook"},
+        _enqueue("中間の入力1", 3),
+        _enqueue("中間の入力2", 4),
+    ]
+    if later_drop:
+        records.append({**_absorb(None, delivery_id="later-drop"), "reason": "dropped_by_hook"})
+    records.extend(
+        [
+            _absorb(other, delivery_id="other"),
+            _image_delivery(other, 5, delivery_id="other"),
+            {"type": "assistant", "timestamp": "2026-01-01T00:00:06Z", "message": {"content": marker}},
+            _enqueue(repeated, 7),
+            _absorb(repeated, delivery_id="retry"),
+            _image_delivery(repeated, 8, delivery_id="retry"),
+        ]
+    )
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert [line for line in markdown.splitlines() if line in (repeated, other, marker)] == [repeated, other, marker, repeated]
+
+
 def test_source_uuid_delivery_is_used_at_most_once(tmp_path: pathlib.Path) -> None:
     text = "同じ説明をして"
     removal = {**_absorb(text), "commandUuid": "source"}
