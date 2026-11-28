@@ -3,19 +3,15 @@
 """dispatchの契約テスト。"""
 
 import io
-import itertools
 import json
 import pathlib
-import re
-import shlex
 import sys
-from collections.abc import Callable
 
 import pytest
 
 from agent_toolkit import atk, hook
 from agent_toolkit._common import session_state
-from agent_toolkit._hooks.pretooluse import agent_checks, user_facing_checks
+from agent_toolkit._hooks.pretooluse import agent_checks
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing.dispatch_support import _assert_plain_pass
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
@@ -271,378 +267,65 @@ def test_recommendation_passes_first_time(tmp_path: pathlib.Path, codex: bool) -
     assert not _question_decision(tmp_path, question, agent_id="child", **host)
 
 
-_APPROVAL_OPTIONS = [
-    {"label": "この方針で進める", "description": "送った方針のとおりに着手する"},
-    {"label": "修正して進める", "description": "修正点を自由記述で伝える"},
-]
-_APPROVAL = {"header": "方針の承認", "question": "送った2件目の方針で進めてよいですか？", "options": _APPROVAL_OPTIONS}
-
-
-@pytest.mark.parametrize(
-    "question",
-    [
-        {
-            **_APPROVAL,
-            "question": "送った方針で進めてよいですか？",
-            "options": [
-                {"label": "この方針で進める（推奨）", "description": "送った方針のとおりに着手する"},
-                {"label": "Aだけにする", "description": "Bを外す"},
-                _APPROVAL_OPTIONS[1],
-            ],
-        },
-        {
-            **_APPROVAL,
-            "question": "A: bugfixへ実例を載せて既存の失敗例を置き換える、B: 記録の種類を必須にする、"
-            "Cとして1件のAWIで登録する方針で進めてよいですか？",
-        },
-        {**_APPROVAL, "question": "送ったA・Bの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送ったBを外す方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送ったA、Bの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った1.の方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った［Aだけ］の方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った旧版を除くの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った外すの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った廃止しないの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った廃止せずの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った廃止せぬの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った廃止したの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った動けるの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った廃止されるの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送ったできるの方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った［修正版］の方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った修正版、追記の方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った今回分最終版の方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った前回分改訂版の方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "\n送った方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った方針で進めてよいですか？\n"},
-        {**_APPROVAL, "question": "送った\n方針で進めてよいですか？"},
-        {**_APPROVAL, "question": "送った方針で進めてよいですか？\nA: 実例を載せる"},
-        {
-            **_APPROVAL,
-            "options": [_APPROVAL_OPTIONS[0], {"label": "修正して進める", "description": "Bを外し、Aだけを登録する"}],
-        },
-        {**_APPROVAL, "options": [{**_APPROVAL_OPTIONS[0], "label": "この方針で進める (Recommended)"}, _APPROVAL_OPTIONS[1]]},
-        {**_APPROVAL, "multiSelect": True},
-        {**_APPROVAL, "header": "確認", "question": "上の方針（A・B）で進めてよいか？"},
-    ],
-)
-@pytest.mark.parametrize("codex", [False, True])
-def test_policy_approval_accepts_varied_form(tmp_path: pathlib.Path, question: dict, codex: bool) -> None:
-    host = {"turn_id": "codex-turn", "tool_name": "request_user_input"} if codex else {}
-    for _ in range(2):
-        decision = _question_decision(tmp_path, question, **host)
-        assert not decision
-
-
-def test_policy_approval_allows_additional_question(tmp_path: pathlib.Path) -> None:
-    result = _run(
-        {
-            "tool_name": "AskUserQuestion",
-            "session_id": "question-check",
-            "tool_input": {"questions": [_APPROVAL, {"question": "どの系統へ登録しますか？", "options": _APPROVAL_OPTIONS}]},
-        },
-        env_overrides=_plan_file_state_env(tmp_path),
-    )
-    assert result.returncode == 0
-    assert "permissionDecisionReason" not in result.stdout
-
-
-@pytest.mark.parametrize(
-    "modifier",
-    [
-        "",
-        "2件目の",
-        "２回目の",
-        "二十一件目の",
-        "修正版の",
-        "改訂版の",
-        "再送版の",
-        "最新版の",
-        "まとめ版の",
-        "最終版の",
-        "機能廃止の",
-        "初回送付版の",
-        "再送改訂版の",
-        "統合版の",
-        "差し替え版の",
-    ],
-)
-@pytest.mark.parametrize("codex", [False, True])
-def test_fixed_policy_approval_passes_first_time(tmp_path: pathlib.Path, codex: bool, modifier: str) -> None:
-    host = {"turn_id": "codex-turn", "tool_name": "request_user_input"} if codex else {}
-    question = {**_APPROVAL, "question": f"送った{modifier}方針で進めてよいですか？"}
-    assert not _question_decision(tmp_path, question, **host)
-
-
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "request_user_input", "request_user_input_async"])
-@pytest.mark.cpu_limit(1.0, reason="各ホストの公開hook入口と再承認前後の全操作を同一セッションで通す。")
-def test_policy_reapproval_blocks_only_until_new_matching_approval(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tool: str
+@pytest.mark.parametrize("old_wait", [False, True])
+def test_clear_policy_correction_permits_wi_and_commit(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tool: str,
+    old_wait: bool,
 ) -> None:
     monkeypatch.setattr(session_state, "state_path", lambda sid: tmp_path / f"{sid}.json")
-    # 再承認と独立した活動記録が実ホストのプロセス祖先をたどる費用を除く。  pyfltr: allow-comment
     monkeypatch.setattr(hook, "_record_activity", lambda *_args, **_kwargs: None)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
-    private_notes = tmp_path / "notes"
-    dated = private_notes / "2026" / "11"
-    dated.mkdir(parents=True)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(private_notes))
-    for kind, filename in (("awi", "20261126-095854-001.md"), ("uwi", "20261126-095854-002.md")):
-        (dated / filename).write_text(f"---\ntype: {kind}\nstate: inbox\n---\n# 確認\n", encoding="utf-8")
-    approved = "この方針で進める"
-    revise = "大体よいが、入力ごとにAWI相当を作るように修正して"
-    asynchronous = tool == "request_user_input_async"
-    session = "approval"
+    session = "intake-correction"
     host = {} if tool == "AskUserQuestion" else {"turn_id": "codex-turn"}
-    hook_path = pathlib.Path(__file__).resolve().parents[3] / "hooks" / "hooks.codex.json"
-    hooks = json.loads(hook_path.read_text(encoding="utf-8"))["hooks"]
+    shell = "Bash" if not host else "exec_command"
+    question = "送った方針で進めてよいですか？"
+    answer = "適用先をCLIに限定して"
+    if old_wait:
+        session_state.update_state(
+            session, lambda state: state | {"policy_reapproval": {"owner": session, "waits": {"": None}}}
+        )
 
-    def invoke(event: str, name: str, payload: dict) -> None:
-        entry = {"PreToolUse": "pretooluse", "PostToolUse": "posttooluse", "UserPromptSubmit": "user_prompt_submit"}[event]
-        if host and name in {"", tool, "Bash", "mcp__agents_server__send_to_user"}:
-            registered = {
-                shlex.split(handler["command"].split(" || ", 1)[0].split(" && ")[-1])[-1]
-                for group in hooks[event]
-                if re.fullmatch(group.get("matcher", ".*"), name)
-                for handler in group["hooks"]
-            }
-            assert entry in registered
-        with monkeypatch.context() as stdin, io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode())) as stream:
+    def invoke(entry: str, event: str, **payload: object) -> dict:
+        data = {"cwd": str(tmp_path), "session_id": session, "hook_event_name": event, **host, **payload}
+        with monkeypatch.context() as stdin, io.TextIOWrapper(io.BytesIO(json.dumps(data).encode())) as stream:
             stdin.setattr(sys, "stdin", stream)
             assert hook.main([entry]) == 0
+        return json.loads(capsys.readouterr().out or "{}")
 
-    def pre(name: str, body: dict, sid: str = session, **extra: object) -> str:
-        capsys.readouterr()
-        payload = {
-            "cwd": str(tmp_path),
-            "hook_event_name": "PreToolUse",
-            "session_id": sid,
-            "tool_name": name,
-            "tool_input": body,
-            **host,
-            **extra,
-        }
-        invoke("PreToolUse", name, payload)
-        text = capsys.readouterr().out.strip()
-        result = json.loads(text) if text else {}
-        if result.get("decision") == "block":
-            return result["reason"]
-        scoped = result.get("hookSpecificOutput", {})
-        return scoped.get("permissionDecisionReason", "") if scoped.get("permissionDecision") == "deny" else ""
-
-    def prompt(text: str) -> None:
-        invoke(
-            "UserPromptSubmit",
-            "",
-            {
-                "session_id": session,
-                "hook_event_name": "UserPromptSubmit",
-                "prompt": text,
-                **host,
-            },
-        )
-
-    def post(tool_name: str, payload: dict, body: dict, response: dict) -> None:
-        invoke(
-            "PostToolUse",
-            tool_name,
-            {
-                **payload,
-                **host,
-                "session_id": session,
-                "hook_event_name": "PostToolUse",
-                "tool_name": tool_name,
-                "tool_input": body,
-                "tool_response": response,
-            },
-        )
-
-    def ask(call: str, modifier: str = "") -> tuple[dict, dict]:
-        question = f"送った{modifier}方針で進めてよいですか？"
-        options = list(_APPROVAL_OPTIONS)
+    if not old_wait:
+        labels = ["合っている", "直したい点・追加の考えがある"]
         item = (
-            {"title": f"方針の承認：{question}", "options": [option["label"] for option in options]}
-            if asynchronous
-            else {"header": "方針の承認", "question": question, "options": options, "id": "policy"}
-        )
-        payload = {"tool_use_id": call}
-        body = {"questions": [item]}
-        assert not pre(tool, body, **payload)
-        if asynchronous:
-            post(tool, payload, body, {})
-        return payload, body
-
-    def answer(asked: tuple[dict, dict], value: str, *, index: int | float = 0) -> None:
-        payload, body = asked
-        if asynchronous:
-            replies = [{"questionItemId": json.dumps([tool, payload["tool_use_id"], index]), "answer": value}]
-            prompt(f"<send_user_message_question_reply>{json.dumps(replies)}</send_user_message_question_reply>")
-        else:
-            answers = (
-                {"policy": {"answers": [value]}} if tool == "request_user_input" else {body["questions"][0]["question"]: value}
-            )
-            post(tool, payload, body, {"answers": answers})
-
-    def send(message: str, *, ok: bool = True) -> None:
-        post("mcp__agents_server__send_to_user", {}, {"message": message}, {"structuredContent": {"ok": ok}})
-
-    commands = (
-        "git commit -m test",
-        "atk run-script commit-with-timeout -- --timeout=10 -- -m test",
-        "atk wi add --body-file=draft.md",
-        "atk wi edit 20261126-095854-001.md --body-file=draft.md",
-    )
-
-    def blocked(command: str, shell: str = "Bash", sid: str = session, payload: dict | None = None) -> str | None:
-        reason = pre(shell, {"command": command}, sid, **(payload or {}))
-        return reason or None
-
-    malformed = (
-        {"title": "方針の承認：送った方針で進めてよいですか？", "options": []}
-        if asynchronous
-        else {"header": "方針の承認", "options": []}
-    )
-    assert not pre(tool, {"questions": [malformed]})
-
-    ordinary = (
-        {"questions": [{"title": "確認", "options": ["はい"]}]}
-        if asynchronous
-        else {"questions": [{"header": "確認", "question": "確認しますか", "id": "policy", "options": []}]}
-    )
-    assert not pre(tool, ordinary, tool_use_id="ordinary")
-    if asynchronous:
-        post(tool, {"tool_use_id": "ordinary"}, ordinary, {})
-    answer(({"tool_use_id": "ordinary"}, ordinary), revise)
-    assert not blocked(commands[0])
-
-    answer(ask("approval-before"), approved)
-    if asynchronous:
-        answer(({"tool_use_id": "missing"}, {}), revise)
-    assert not blocked(commands[0])
-    answer(ask("choice-two"), "修正して進める")
-    plain_reason = blocked(commands[0])
-    assert plain_reason and "実回答" in plain_reason
-    send("方針（案）")
-    answer(ask("cleared-plain"), approved)
-    answer(ask("revision", "2件目の"), revise)
-    modified_reason = blocked(commands[0])
-    assert modified_reason and "適用対象" in modified_reason and "実回答" in modified_reason
-    for shell in ("Bash", "exec_command", "functions.exec_command"):
-        for command in commands:
-            assert "問い直" in (blocked(command, shell) or "")
-    for command in (
-        "atk wi add --dry-run",
-        "atk wi edit 20261126-095854-001.md --body-file=draft.md --dry-run",
-        "atk wi add --type=uwi",
-        "atk wi edit 20261126-095854-002.md --body-file=draft.md",
-        "atk wi start-processing awi.md",
-    ):
-        assert not blocked(command)
-    assert "方針の修正回答に対する再承認" not in pre("spawn_agent" if host else "Agent", {"prompt": "読み取り"})
-    with monkeypatch.context() as delegated:
-        delegated.setenv("AGENT_TOOLKIT_OWNER_SESSION", session)
-        for command in commands:
-            assert "委譲元" in (blocked(command, sid="started-before") or "")
-    for command in commands:
-        assert "委譲元" in (blocked(command, payload={"agent_id": "child"}) or "")
-    assert not blocked(commands[0], sid="unrelated", payload={"agent_id": "child"})
-    (tmp_path / "copied.json").write_bytes((tmp_path / f"{session}.json").read_bytes())
-    assert not blocked(commands[0], sid="copied")
-    send("方針の改訂内容は定型の見出しなしで説明する。")
-    answer(ask("unrelated"), approved)
-    prompt(approved)
-    assert blocked(commands[0])
-    old = ask("old", "2件目の")
-    answer(ask("new-revision", "2件目の"), revise)
-    answer(old, approved)
-    assert blocked(commands[0])
-    issued = ask("new-approval", "2件目の")
-    if asynchronous:
-        answer(({"tool_use_id": "missing"}, {}), approved)
-        assert blocked(commands[0])
-        for index in (False, 0.0, 1):
-            answer(issued, approved, index=index)
-            assert blocked(commands[0]), (type(index), index)
-    answer(issued, approved)
-    for command in commands:
-        assert not blocked(command)
-
-
-def test_policy_reapproval_bounded_event_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    state: dict = {}
-    session = "bounded"
-    tick = 0
-
-    def update(_session: str, mutate: Callable[[dict], dict | None]) -> bool:
-        return mutate(state) is not None
-
-    def now() -> int:
-        return tick
-
-    checks = user_facing_checks
-    monkeypatch.setattr(checks, "update_state", update)
-    monkeypatch.setattr(checks.time, "time_ns", now)
-    name = "AskUserQuestion"
-    labels = ["この方針で進める", "修正して進める"]
-    modifiers = ("", "2件目の")
-    checked = 0
-    for (revision, approval, delivery), second_wait in itertools.product(itertools.product(modifiers, repeat=3), (False, True)):
-        other = next(modifier for modifier in modifiers if modifier != revision)
-        revision_text = f"送った{revision}方針で進めてよいですか？"
-        approval_text = f"送った{approval}方針で進めてよいですか？"
-
-        def issue(call: str, text: str) -> None:
-            body = {
-                "questions": [
-                    {
-                        "header": "方針の承認",
-                        "question": text,
-                        "options": list(_APPROVAL_OPTIONS),
-                    }
-                ]
+            {"title": question, "options": labels}
+            if tool == "request_user_input_async"
+            else {
+                "header": "認識合わせ",
+                "question": question,
+                "options": [{"label": label} for label in labels],
+                "id": "scope",
             }
-            checks.record_policy_question({"tool_use_id": call}, session, name, body)
+        )
+        asked = {"tool_name": tool, "tool_use_id": "first", "tool_input": {"questions": [item]}}
+        invoke("pretooluse", "PreToolUse", **asked)
+        if tool == "request_user_input_async":
+            invoke("posttooluse", "PostToolUse", **asked, tool_response={})
+            reply = [{"questionItemId": json.dumps([tool, "first", 0]), "answer": answer}]
+            invoke(
+                "user_prompt_submit",
+                "UserPromptSubmit",
+                prompt=f"<send_user_message_question_reply>{json.dumps(reply)}</send_user_message_question_reply>",
+            )
+        else:
+            answers = {"scope": {"answers": [answer]}} if host else {question: answer}
+            invoke("posttooluse", "PostToolUse", **asked, tool_response={"answers": answers})
 
-        def answer(call: str, text: str, value: str) -> None:
-            checks.observe_policy_result({"tool_use_id": call, "tool_response": {"answers": {text: value}}}, session, name, {})
-
-        for order in itertools.permutations(("revise", "deliver", "issue", "approve")):
-            if order.index("issue") > order.index("approve"):
-                continue
-            state.clear()
-            tick = 0
-            issue("revision", revision_text)
-            if second_wait:
-                other_text = f"送った{other}方針で進めてよいですか？"
-                issue("other-revision", other_text)
-                answer("other-revision", other_text, labels[1])
-            for tick, event in enumerate(order, start=1):
-                if event == "revise":
-                    answer("revision", revision_text, labels[1])
-                elif event == "deliver":
-                    checks.observe_policy_result(
-                        {"tool_response": {"ok": True}},
-                        session,
-                        "mcp__agents_server__send_to_user",
-                        {"message": f"方針（案） {delivery}".rstrip()},
-                    )
-                elif event == "issue":
-                    issue("approval", approval_text)
-                else:
-                    answer("approval", approval_text, labels[0])
-                history = order[:tick]
-                expected = "revise" in history and not (
-                    revision == approval
-                    and all(action in history for action in ("revise", "issue", "approve"))
-                    and order.index("revise") < order.index("issue") < order.index("approve")
-                )
-                actual = state[checks._APPROVAL_STATE].get("waits", {})
-                remaining = {revision} if expected else set()
-                if second_wait and not (other == approval and {"issue", "approve"}.issubset(history)):
-                    remaining.add(other)
-                assert set(actual) == remaining, (revision, delivery, approval, history)
-            checked += 1
-    assert checked == 192
+    for command in ("atk wi add --body-file=draft.md", "git commit -m test"):
+        output = invoke("pretooluse", "PreToolUse", tool_name=shell, tool_input={"command": command})
+        assert output.get("decision") != "block", output
+        assert output.get("hookSpecificOutput", {}).get("permissionDecision") != "deny", output
 
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode", "mcp__agents_server__send_to_user"])

@@ -40,6 +40,13 @@ _BOUNDARY_PATH_PATTERN = re.compile(rf'<{AUTO_INSERTED_ELEMENT}\b[^>]*\spath="([
 """`atk-auto`要素の開始タグから`path`属性の値を取り出す。"""
 
 
+def _thread_features(*, managed: bool) -> dict[str, Any]:
+    features: dict[str, Any] = {"context_management": {"experimental_mode": False}}
+    if managed:
+        features["async_compaction"] = False
+    return features
+
+
 async def _current_service_tier(
     request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
     cwd: str,
@@ -208,6 +215,7 @@ class CodexInstructionsMixin:
             parent_environment = dict(runtime_environment.environment())
             inherited_venv.strip_inherited_venv(parent_environment)
         return {
+            "features": _thread_features(managed=True),
             "mcp_servers": {
                 "agents_server": {
                     "command": "uv",
@@ -233,7 +241,7 @@ class CodexInstructionsMixin:
                     "env_vars": list(mcp_environment.runtime_environment_variable_names(parent_environment)),
                     "default_tools_approval_mode": "approve",
                 }
-            }
+            },
         }
 
     @staticmethod
@@ -248,10 +256,9 @@ class CodexInstructionsMixin:
         `thread/start`系リクエストの`config`だけが受理する。
         """
 
-        features: dict[str, Any] = {"context_management": {"experimental_mode": False}}
         config: dict[str, Any] = {
             "bypass_hook_trust": True,
-            "features": features,
+            "features": _thread_features(managed=False),
         }
         if lightweight:
             config["project_doc_max_bytes"] = 0
@@ -268,19 +275,30 @@ class CodexInstructionsMixin:
         # pluginを無効にする探索にも、出力省略の回収案内をPostToolUse（Bash）から届ける。
         # 回収可能な省略を理由に続行不能を返した委譲先に探索担当が含まれていた。資料本文は返さない。
         # shell・writeはpluginのhookをそのまま受けるため、ここで重ねて接続しない。
-        groups = json.loads((root / "hooks/hooks.codex.json").read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
+        groups = json.loads((root / "hooks/hooks.codex.json").read_text(encoding="utf-8"))["hooks"]
         hooks = {
             "PostToolUse": [
                 {
                     "matcher": "Bash",
                     "hooks": [
                         {**handler, "command": handler["command"].replace("${PLUGIN_ROOT}", str(root))}
-                        for group in groups
+                        for group in groups["PostToolUse"]
                         for handler in group["hooks"]
                     ],
                 }
             ],
         }
+        if config.get("features", {}).get("async_compaction") is False and (precompact := groups.get("PreCompact")):
+            hooks["PreCompact"] = [
+                {
+                    **group,
+                    "hooks": [
+                        {**handler, "command": handler["command"].replace("${PLUGIN_ROOT}", str(root))}
+                        for handler in group["hooks"]
+                    ],
+                }
+                for group in precompact
+            ]
         return {
             **config,
             "features": {**config.get("features", {}), "plugins": False, "hooks": True},

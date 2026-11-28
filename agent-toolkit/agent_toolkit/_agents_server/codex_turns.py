@@ -131,6 +131,8 @@ class CodexTurnsMixin:
             client = await self._acquire_owned_client(session.session_id, session.launch_kind)
         self._start_auto_reset_monitor(session, client)
 
+        if session.owner_root_session_id is None:
+            session.owner_root_session_id = self._root_session_id
         await session.attach_executor_async(_client_pid(client))
         provider = session.codex_model_provider or session.codex_state_provider
         subscription: bool | None = await run_file_operation(codex_connection.subscription_provider_for, provider) is not None

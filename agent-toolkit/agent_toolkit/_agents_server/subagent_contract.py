@@ -112,7 +112,9 @@ async def prepare_launch(prompt: str, request: str | pathlib.Path, warnings: lis
         return delegated_session.split_own_contract_notice(prompt)[0]
     notice = auto_message(
         f"{delegated_session.OWN_CONTRACT_LINE_PREFIX}{path}\n"
-        "着手前にこの記録を読み、目的を確かめてください。雛形だけなら示された起動依頼から一度だけ記入してください。",
+        "着手前にこの記録を読み、目的を確かめてください。雛形なら示された起動依頼から一度だけ記入してください。\n"
+        "成果物の編集先が限定されていても、この通知が示す1ファイルに限り、既存の手順で記入・更新してください。"
+        "サーバーが反映した追送の差分は重ねて書かず、実行環境が書き込みを拒否した場合は書き込まないでください。",
         source="agents-server",
         kind=delegated_session.OWN_CONTRACT_KIND,
     )
