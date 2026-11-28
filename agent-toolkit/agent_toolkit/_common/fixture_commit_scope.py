@@ -5,6 +5,7 @@ import os
 import pathlib
 import stat
 from collections.abc import Mapping
+from typing import Literal
 
 import psutil
 
@@ -13,28 +14,36 @@ from agent_toolkit._common import atomic_file, process_identity
 SCOPE_ENV = "AGENT_TOOLKIT_FIXTURE_COMMIT_SCOPE"
 _RUN_RECORD = "fixture-commit-run.json"
 _INIT_RECORD = "agent-toolkit-fixture-init.json"
+REVIEW_HISTORY = "review-history"
+type Workspace = Literal["pytest", "review-history"]
 
 
-def start(directory: pathlib.Path, session_id: str) -> None:
+def start(directory: pathlib.Path, session_id: str, *, workspace: Workspace = "pytest") -> None:
     owner = process_identity.ProcessIdentity.capture(psutil.Process())
-    atomic_file.atomic_write(directory / _RUN_RECORD, json.dumps({"owner": owner.payload(), "session_id": session_id}))
+    atomic_file.atomic_write(
+        directory / _RUN_RECORD,
+        json.dumps({"owner": owner.payload(), "session_id": session_id, "workspace": workspace}),
+    )
 
 
 def end(directory: pathlib.Path) -> None:
     (directory / _RUN_RECORD).unlink(missing_ok=True)
 
 
-def _run_owner(root: pathlib.Path, session_id: str) -> process_identity.ProcessIdentity | None:
+def _active_run(root: pathlib.Path, session_id: str) -> tuple[process_identity.ProcessIdentity, Workspace] | None:
     if not session_id or not root.is_absolute() or root.resolve(strict=True) != root:
         return None
     data = json.loads((root / _RUN_RECORD).read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("session_id") != session_id:
         return None
+    workspace = data.get("workspace")
+    if workspace not in ("pytest", REVIEW_HISTORY):
+        return None
     owner = process_identity.ProcessIdentity.parse(data.get("owner"))
     process = psutil.Process(owner.pid)
     if not owner.matches(process) or process.status() in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
         return None
-    return owner
+    return owner, workspace
 
 
 def session(environment: Mapping[str, str]) -> str:
@@ -46,12 +55,19 @@ def process_scope(environment: Mapping[str, str]) -> pathlib.Path | None:
         return None
     try:
         root = pathlib.Path(value)
-        owner = _run_owner(root, session(environment))
-        if owner is not None and any(owner.matches(parent) for parent in process_identity.parents(psutil.Process())):
-            return root
+        if run := _active_run(root, session(environment)):
+            owner, _ = run
+            if any(owner.matches(parent) for parent in process_identity.parents(psutil.Process())):
+                return root
     except OSError, ValueError, psutil.Error:
         return None
     return None
+
+
+def _in_workspace(root: pathlib.Path, workspace: Workspace, worktree: pathlib.Path) -> bool:
+    if workspace == REVIEW_HISTORY:
+        return worktree == root / REVIEW_HISTORY
+    return worktree.is_relative_to(root / "pytest")
 
 
 def _directory_identity(path: pathlib.Path) -> list[int]:
@@ -64,7 +80,10 @@ def _directory_identity(path: pathlib.Path) -> list[int]:
 def observe_initialization(path: pathlib.Path, cwd: pathlib.Path, environment: Mapping[str, str]) -> None:
     try:
         root = process_scope(environment)
-        if root is None or not cwd.is_relative_to(root / "pytest") or path != cwd / ".git":
+        if root is None or path != cwd / ".git":
+            return
+        run = _active_run(root, session(environment))
+        if run is None or not _in_workspace(root, run[1], cwd):
             return
         identity = _directory_identity(path)
         if (path / "objects").exists() or (path / "commondir").exists() or environment.get("GIT_COMMON_DIR"):
@@ -85,7 +104,8 @@ def initialized_repository(
     environment: Mapping[str, str],
 ) -> bool:
     try:
-        if _run_owner(root, session_id) is None or not worktree.is_relative_to(root / "pytest"):
+        run = _active_run(root, session_id)
+        if run is None or not _in_workspace(root, run[1], worktree):
             return False
         if git_dir != worktree / ".git" or common_dir != git_dir or objects != git_dir / "objects":
             return False

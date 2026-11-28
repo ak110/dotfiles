@@ -469,14 +469,15 @@ def test_claude_session_hooks_require_environment_and_match_child_attribution(
     assert child_trailer in git_output(session.repository, "show", "-s", "--format=%B")
 
 
+@pytest.mark.parametrize("workspace", ("pytest", fixture_commit_scope.REVIEW_HISTORY))
 def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribution(
-    tmp_path: pathlib.Path, claude_session: ClaudeSession
+    tmp_path: pathlib.Path, claude_session: ClaudeSession, workspace: fixture_commit_scope.Workspace
 ) -> None:
     session = claude_session
     scope = (tmp_path / "verification").resolve()
-    fixture = scope / "pytest" / "fixture"
+    fixture = scope / "pytest" / "fixture" if workspace == "pytest" else scope / fixture_commit_scope.REVIEW_HISTORY
     fixture.mkdir(parents=True)
-    fixture_commit_scope.start(scope, "stable")
+    fixture_commit_scope.start(scope, "stable", workspace=workspace)
     environment = {
         **session.environment,
         "CLAUDE_CODE_SESSION_ID": "stable",
@@ -508,3 +509,8 @@ def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribu
         assert git_output(fixture, "rev-parse", "HEAD") == head
     finally:
         fixture_commit_scope.end(scope)
+
+    existing_hook.unlink()
+    expired = _session_git(fixture, session.env_file, environment, *commit)
+    assert expired.returncode != 0 and session.trailer in expired.stderr
+    assert git_output(fixture, "rev-parse", "HEAD") == head

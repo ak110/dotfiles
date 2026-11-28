@@ -21,6 +21,7 @@ SCRIPT_PATHS = {
     "history-compare": pathlib.Path("skills/atk-mode/scripts/compare_history.py"),
     "commit-with-timeout": pathlib.Path("skills/atk-mode/scripts/run_commit.py"),
     "verification": pathlib.Path("agent_toolkit/_atk/verification_runner.py"),
+    "materialize-review-history": pathlib.Path("agent_toolkit/_atk/review_material_history.py"),
     "agent-doc-changes": pathlib.Path("skills/atk-mode/scripts/list_agent_doc_changes.py"),
     "plan-create": pathlib.Path("skills/atk-mode/scripts/create_plan_files.py"),
     "plan-check": pathlib.Path("skills/atk-mode/scripts/check_plan_file.py"),

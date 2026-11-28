@@ -169,7 +169,7 @@ def session_fixture_scope(cwd: pathlib.Path, session_id: str) -> pathlib.Path | 
 
 
 def is_fixture_repository(root: pathlib.Path, cwd: pathlib.Path, session_id: str, environment: dict[str, str]) -> bool:
-    if not cwd.is_relative_to(root / "pytest"):
+    if not cwd.is_relative_to(root):
         return False
     try:
         result = git_command.run(
