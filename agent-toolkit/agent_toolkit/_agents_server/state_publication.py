@@ -187,6 +187,7 @@ def _registration_parameters(self: SessionState) -> dict[str, Any] | None:
     if not (
         registry_state != self._published_registry_state
         or self.turn_seq != self._published_registry_turn_seq
+        or (self.engine == "codex" and (self.turn_id or None) != self._published_registry_turn_id)
         or self.launcher_session_id != self._published_registry_launcher
         or self.fast_mode != self._published_registry_fast_mode
         or self.result_contract_recovery_consumed != self._published_registry_result_contract_recovery_consumed
@@ -237,6 +238,7 @@ def _remember_registration(
     self._published_registry_launcher = parameters["launcher_session_id"]
     self._published_registry_state = parameters["state"]
     self._published_registry_turn_seq = parameters["turn_seq"]
+    self._published_registry_turn_id = parameters["turn_id"]
     self._published_registry_fast_mode = parameters["fast_mode"]
     self._published_registry_result_contract_recovery_consumed = parameters["result_contract_recovery_consumed"]
     self._published_registry_launch_info = parameters["launch_info"]

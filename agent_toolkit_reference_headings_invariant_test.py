@@ -5,7 +5,13 @@ import re
 
 import pytest
 
-from _test_helpers import _PLUGIN_PREFIX, _format_unresolved, _tracked_source_paths, resolve_plugin_reference
+from _test_helpers import (
+    _PLUGIN_PREFIX,
+    _format_unresolved,
+    _tracked_source_paths,
+    markdown_section_body,
+    resolve_plugin_reference,
+)
 
 _NORMATIVE_MARKDOWN_PREFIXES = (
     "agent-basics/skills/",
@@ -96,31 +102,6 @@ def _contextual_targets(root: pathlib.Path, prefix: str, reference: str, name: s
     return found
 
 
-_FENCE_PATTERN = re.compile(r"^\s*(`{3,}|~{3,})")
-_HEADING_LINE_PATTERN = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-
-
-def _section_body(path: pathlib.Path, name: str) -> str:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    headings: list[tuple[int, int, str]] = []
-    fence = ""
-    for index, line in enumerate(lines):
-        if marker := _FENCE_PATTERN.match(line):
-            if not fence:
-                fence = marker[1]
-            elif marker[1][0] == fence[0] and len(marker[1]) >= len(fence):
-                fence = ""
-            continue
-        if not fence and (heading := _HEADING_LINE_PATTERN.match(line)):
-            headings.append((index, len(heading[1]), heading[2]))
-    matches = [position for position, (_, _, title) in enumerate(headings) if title == name]
-    if len(matches) != 1:
-        raise ValueError(f"{path}: 見出し「{name}」が{len(matches)}件ある")
-    start, level, _ = headings[matches[0]]
-    end = next((line for line, depth, _ in headings[matches[0] + 1 :] if depth <= level), len(lines))
-    return "\n".join(lines[start + 1 : end])
-
-
 # 「<節名>」の直後で段落番号により位置を指す記法。節の改訂で番号がずれても検査を通るため失敗にする。
 _PARAGRAPH_NUMBER_PATTERN = re.compile(r"の?(?:第?\d+段落|段落\d+)")
 
@@ -147,7 +128,7 @@ def _missing_named_identifiers(content: str, match: re.Match[str], target: pathl
     if not names:
         return []
     try:
-        body = _section_body(target, match.group("name"))
+        body = markdown_section_body(target.read_text(encoding="utf-8"), match.group("name"))
     except ValueError:
         return []
     return [name for name in names if name not in body]

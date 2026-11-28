@@ -18,7 +18,9 @@ from agent_toolkit._agents_server import (
     codex_providers,
     codex_quota,
     codex_reset,
+    codex_resume_state,
     codex_rpc,
+    handoff_next_action,
     responses,
     service_io,
     state,
@@ -27,6 +29,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.codex_manager_contract import CodexManager
+from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import session_registry, state_paths, usage_observation, usage_settings
@@ -37,6 +40,105 @@ from agent_toolkit._testing.codex_backend_support import _completed_turn, _Inspe
 # pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case", ["handoff", "stale-turn", "different-thread", "other-client", "other-hook", "user-interrupt", "next-turn"]
+)
+async def test_precompact_notification_is_bound_to_owned_thread_and_interrupted_turn(tmp_path: pathlib.Path, case: str) -> None:
+    async with subject.AppServerManager(root_session_id="owner") as manager:
+        session = state.SessionState("owned", str(tmp_path), engine="codex", status="running")
+        session.record_turn_started("current")
+        manager.sessions[session.session_id] = session
+        client = FakeCodexClient()
+        manager._clients[session.session_id] = cast(subject.JsonRpcProcess, client)
+        if case == "handoff":
+            session.codex_live_subagent_thread_ids.add("not-collected")
+        await manager._handle_notification(
+            {
+                "method": "hook/completed",
+                "params": {
+                    "threadId": "elsewhere" if case == "different-thread" else session.session_id,
+                    "turnId": "previous" if case == "stale-turn" else session.turn_id,
+                    "run": {
+                        "eventName": "preCompact",
+                        "handlerType": "command",
+                        "executionMode": "sync",
+                        "scope": "turn",
+                        "status": "stopped",
+                        "entries": [
+                            {
+                                "kind": "stop",
+                                "text": "別の停止" if case == "other-hook" else codex_resume_state.PRECOMPACT_STOP_REASON,
+                            }
+                        ],
+                    },
+                },
+            },
+            client=FakeCodexClient() if case == "other-client" else client,
+        )
+        if case == "user-interrupt":
+            session.interrupt_requested = True
+        if case == "next-turn":
+            session.record_turn_started("next")
+        completion = _completed_turn(session)
+        completion["params"]["turn"]["status"] = "interrupted"
+        await manager._handle_notification(completion)
+        assert session.codex_precompact_turn_id is None
+        if case == "handoff":
+            assert session.result_available and not session.awaiting_auto_resume
+            assert session.status == "failed" and codex_resume_state.precompact_handoff(session.error)
+            assert "not-collected" in str(session.error)
+            action = handoff_next_action.result_next_action(
+                {"status": session.status, "engine": session.engine, "error": session.error, "session_id": session.session_id}
+            )
+            assert action and '"handoff_from": "owned"' in action
+            await manager._handle_notification(completion)
+            assert codex_resume_state.precompact_handoff(session.error)
+        else:
+            assert session.status == "interrupted" and not codex_resume_state.precompact_handoff(session.error)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("response", "diagnostic"),
+    [
+        ({"data": []}, "有効で信頼済みの自動圧縮フックがない"),
+        (JsonRpcResponseError("hooks/list", -32601, "unknown"), "このCodexはフックの照会に対応しない"),
+    ],
+)
+async def test_compaction_diagnostic_without_precompact_notification(
+    caplog: pytest.LogCaptureFixture, response: dict | Exception, diagnostic: str
+) -> None:
+    client = AsyncMock()
+    if isinstance(response, Exception):
+        client.request.side_effect = response
+    else:
+        client.request.return_value = response
+    with caplog.at_level("INFO", logger="agent-toolkit.agents-server.codex"):
+        await codex_notifications._report_compaction_without_handoff(client, "current-thread")
+    client.request.assert_awaited_once_with("hooks/list", {"threadId": "current-thread"})
+    assert "session_id=current-thread" in caplog.text and diagnostic in caplog.text
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_registration_publishes_turn_identity_even_when_turn_sequence_and_status_are_unchanged(
+    tmp_path: pathlib.Path,
+) -> None:
+    session = state.SessionState("owned", str(tmp_path), engine="codex", status="running", publish_registry=True)
+    session.touch()
+    await session.drain_registration()
+    previous = session_registry.resolve(session.session_id)
+    assert previous.resume_info is not None and previous.resume_info.turn_id is None
+    session.record_turn_started("current")
+    session.touch()
+    await session.drain_registration()
+    current = session_registry.resolve(session.session_id)
+    assert current.recorded_turn_seq == previous.recorded_turn_seq
+    assert current.resume_info is not None and current.resume_info.turn_id == "current"
 
 
 @pytest.mark.parametrize("stamp", [True, float("nan"), float("inf"), 10**400])

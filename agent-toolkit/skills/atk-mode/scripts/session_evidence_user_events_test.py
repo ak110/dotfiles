@@ -18,6 +18,35 @@ from agent_toolkit._testing.session_evidence_support import (
 )
 
 
+def test_user_events_includes_queued_image_caption(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    prompt = [
+        {"type": "text", "text": "画面の"},
+        {"type": "image", "source": {"type": "base64", "data": "aW1hZ2U="}, "text": "画像の偽本文"},
+        {"type": "text", "text": "説明をして"},
+    ]
+    transcript = _write_transcript(
+        tmp_path,
+        [
+            timestamped_entry("2026-09-01T00:00:00Z", "最初の依頼"),
+            *[
+                {
+                    "type": "attachment",
+                    "attachment": {"type": "queued_command", "prompt": prompt, "origin": {"kind": origin}},
+                }
+                for origin in ("human", "peer")
+            ],
+        ],
+    )
+
+    assert evidence.main([str(transcript), "--user-events"]) == 0
+
+    raw = capsys.readouterr().out
+    assert "aW1hZ2U=" not in raw and "画像の偽本文" not in raw
+    events = [json.loads(line) for line in raw.splitlines()]
+    assert [(event["line"], event["text"]) for event in events[:-1]] == [(1, "最初の依頼"), (2, "画面の説明をして")]
+    assert events[-1] == {"kind": "summary", "count": 2}
+
+
 @pytest.mark.parametrize("command", ["/compact", "/compact 指示", "/status"])
 @pytest.mark.parametrize("content_array", [False, True])
 def test_plugin_origin_and_human_inputs(

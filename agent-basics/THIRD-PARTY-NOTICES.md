@@ -417,3 +417,36 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Move 37
+
+- 原典: [DannyMac180/skills](https://github.com/DannyMac180/skills/tree/6e6ffc686d7e9d5a181fba61ef7c13af294627ca/move-37)（確認commit `6e6ffc686d7e9d5a181fba61ef7c13af294627ca`）。
+- 取り込んだ資料: `move-37/SKILL.md`。
+- 取り込み先: `skills/writing-standards/references/design-heuristics.md`。
+- 改変: 日本語へ翻訳し、既存の設計判断の基準へ要約・再構成した。
+  選択を求めて毎回停止する手順と独立したスキルの形式は取り込んでいない。
+- 許諾: [MIT License](https://github.com/DannyMac180/skills/blob/6e6ffc686d7e9d5a181fba61ef7c13af294627ca/LICENSE)。
+
+```text
+MIT License
+
+Copyright (c) 2026 Dan McAteer
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

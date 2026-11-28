@@ -255,9 +255,19 @@ async def test_all_start_and_resume_requests_disable_experimental_context_manage
         for _method, params in requests:
             features = params["config"]["features"]
             assert features["context_management"]["experimental_mode"] is False
+            assert features.get("async_compaction") is (False if owner else None)
             if launch_kind == "explore":
                 assert features["plugins"] is False
                 assert features["hooks"] is True
+                precompact = params["config"]["hooks"].get("PreCompact")
+                if owner:
+                    assert len(precompact) == 1
+                    assert precompact[0]["matcher"] == "auto"
+                    command = precompact[0]["hooks"][0]["command"]
+                    assert "agent_toolkit/hook.py precompact" in command
+                    assert "${PLUGIN_ROOT}" not in command
+                else:
+                    assert precompact is None
             else:
                 assert "hooks" not in params["config"]
 

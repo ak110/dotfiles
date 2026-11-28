@@ -175,7 +175,7 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
         (CODEX_PRE_TOOL_USE_COMMAND,),
         output_command=_codex_hook_command("pretooluse"),
         matcher=(
-            r"Bash|Edit|Write|exec_command|functions\.exec_command|spawn_agent|"
+            r"Bash|Edit|Write|exec_command|functions\.exec_command|spawn_agent|^request_user_input$|"
             "mcp__agents_server__start|mcp__agents_server__start_submit|mcp__agents_server__send_message|"
             "mcp__agents_server__send_to_user|mcp__agents_server__send_to_user_preflight|"
             "mcp__agents_server__kill|mcp__agents_server__list|"
@@ -206,7 +206,8 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
     ),
 }
 # InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。
-CODEX_ONLY_HOOKS = {
+CODEX_ONLY_HOOKS: dict[str, list[dict[str, Any]]] = {
+    "PreCompact": [{"matcher": "auto", "hooks": [{"type": "command", "command": _codex_hook_command("precompact")}]}],
     "Interrupt": [{"hooks": [{"type": "command", "command": _codex_hook_command("session_activity")}]}],
 }
 # Codex 0.147.0が発火するhookイベント。handlerを持たないイベントは生成しない。
