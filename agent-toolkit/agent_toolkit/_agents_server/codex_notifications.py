@@ -8,6 +8,9 @@ import typing
 from typing import Any
 
 from agent_toolkit._agents_server import (
+    codex_providers,
+    codex_quota,
+    codex_reset,
     compaction_metrics,
     configured_model,
     context_usage,
@@ -23,7 +26,6 @@ from agent_toolkit._agents_server.codex_protocol import (
     _turn_id_from,
     redact_diagnostic,
 )
-from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState, append_bounded
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_server_tool_result
 from agent_toolkit._atk import usage_refresh
@@ -57,7 +59,7 @@ class CodexNotificationsMixin:
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
 
-    async def _handle_notification(self: CodexManager, message: dict[str, Any]) -> None:
+    async def _handle_notification(self: CodexManager, message: dict[str, Any], *, client: Any = None) -> None:
         """App Server通知をsession状態へ反映する。
 
         Codex CLI 0.153.4では``contextCompaction``の``item/started``と
@@ -69,13 +71,8 @@ class CodexNotificationsMixin:
         params = message.get("params")
         if not isinstance(method, str) or not isinstance(params, dict):
             return
-        if method == "account/rateLimits/updated":
-            if usage_refresh.enabled():
-                try:
-                    # 通知には認証メールがなく、前回の表示用補完は許可の同一性に使わない。 pyfltr: allow-comment
-                    await run_file_operation(usage_refresh.record_codex, params, permission_account="")
-                except (OSError, ValueError, OverflowError) as error:
-                    _LOG.warning("Codexの利用枠の観測を省略する: %s", error)
+        if method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
+            await self._handle_quota_notification(method, params, client)
             return
         thread_id = _thread_id_from(params)
         if method == "thread/tokenUsage/updated":
@@ -300,6 +297,57 @@ class CodexNotificationsMixin:
         if method == "turn/completed":
             self.schedule_archive(session)
         await self._notify_waiters()
+
+    async def _handle_quota_notification(self: CodexManager, method: str, params: dict[str, Any], client: Any) -> None:
+        if client is None or not hasattr(client, "request_quota"):
+            if method == codex_quota.QUOTA_NOTIFICATION and usage_refresh.enabled():
+                _LOG.warning("Codexの利用枠の観測を省略する: 通知の接続を確認できない")
+            return
+        position = client.quota_notification_position
+        binding = client.quota_binding
+        if binding is not None and (position is None or binding.completed.generation < position.generation):
+            client.quota_binding = binding = None
+        if not usage_refresh.enabled():
+            return
+        if binding is not None:
+            if (
+                method == codex_quota.QUOTA_NOTIFICATION
+                and position is not None
+                and binding.accepts(position)
+                and position.generation == client.quota_generation
+            ):
+                await codex_providers.accept_quota_notification(client, binding, codex_quota.Notification(position, params))
+            return
+        if method == codex_quota.QUOTA_NOTIFICATION and position is not None:
+            client.quota_pending.append(codex_quota.Notification(position, params))
+        if client.quota_retry_task is not None and not client.quota_retry_task.done():
+            return
+
+        def still_subscription() -> bool:
+            return (
+                any(
+                    session.codex_model_provider in (None, session.codex_subscription_provider or "openai")
+                    for session in self._client_sessions(client)
+                )
+                and not client.closed
+            )
+
+        if not still_subscription():
+            return
+
+        async def recover() -> None:
+            while client.quota_binding is None and still_subscription():
+                await asyncio.sleep(codex_reset.AUTO_RESET_CHECK_INTERVAL)
+                if client.quota_binding is not None or not still_subscription() or not usage_refresh.enabled():
+                    return
+                try:
+                    await codex_providers.recover_quota(client, timeout=codex_reset.AUTO_RESET_RPC_TIMEOUT)
+                except (RuntimeError, OSError, ValueError, TimeoutError) as error:
+                    _LOG.debug("Codexの利用枠の確認を次の照会へ回す: %s", error)
+
+        task = client.quota_retry_task = asyncio.create_task(recover())
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
 
     async def _handle_server_request(self: CodexManager, message: dict[str, Any], client: Any) -> None:
         """要求を受信した接続（`client`）へ応答し、その接続が所有するsessionだけへ失敗を反映する。"""
