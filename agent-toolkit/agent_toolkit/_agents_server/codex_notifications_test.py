@@ -29,6 +29,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.codex_manager_contract import CodexManager
+from agent_toolkit._agents_server.codex_protocol import JsonRpcResponseError
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import session_registry, state_paths, usage_observation, usage_settings
@@ -98,6 +99,28 @@ async def test_precompact_notification_is_bound_to_owned_thread_and_interrupted_
             assert codex_resume_state.precompact_handoff(session.error)
         else:
             assert session.status == "interrupted" and not codex_resume_state.precompact_handoff(session.error)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("response", "diagnostic"),
+    [
+        ({"data": []}, "有効で信頼済みの自動圧縮フックがない"),
+        (JsonRpcResponseError("hooks/list", -32601, "unknown"), "このCodexはフックの照会に対応しない"),
+    ],
+)
+async def test_compaction_diagnostic_without_precompact_notification(
+    caplog: pytest.LogCaptureFixture, response: dict | Exception, diagnostic: str
+) -> None:
+    client = AsyncMock()
+    if isinstance(response, Exception):
+        client.request.side_effect = response
+    else:
+        client.request.return_value = response
+    with caplog.at_level("INFO", logger="agent-toolkit.agents-server.codex"):
+        await codex_notifications._report_compaction_without_handoff(client, "current-thread")
+    client.request.assert_awaited_once_with("hooks/list", {"threadId": "current-thread"})
+    assert "session_id=current-thread" in caplog.text and diagnostic in caplog.text
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

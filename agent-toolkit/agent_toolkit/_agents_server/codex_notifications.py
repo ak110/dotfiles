@@ -30,6 +30,7 @@ from agent_toolkit._agents_server.codex_protocol import (
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState, append_bounded
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_server_tool_result
 from agent_toolkit._atk import usage_refresh
+from agent_toolkit._common import delegated_session
 from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._common.shell_tokens import is_agents_wait_command
 
@@ -75,6 +76,34 @@ def _stopped_precompact(run: object) -> bool:
             for entry in entries
         )
     )
+
+
+async def _report_compaction_without_handoff(client: Any, session_id: str) -> None:
+    try:
+        async with asyncio.timeout(3):
+            response = await client.request("hooks/list", {"threadId": session_id})
+    except JsonRpcResponseError as error:
+        reason = "このCodexはフックの照会に対応しない" if error.code == -32601 else str(error)
+    except (AppServerError, TimeoutError) as error:
+        reason = f"フックの実効設定を照会できない: {type(error).__name__}"
+    else:
+        groups = response.get("data")
+        if not isinstance(groups, list):
+            reason = "フックの実効設定を取得できない"
+        elif any(
+            hook.get("eventName") == "preCompact"
+            and hook.get("matcher") in (None, "", "auto")
+            and hook.get("enabled") is True
+            and hook.get("trustStatus") in ("trusted", "managed")
+            for group in groups
+            if isinstance(group, dict) and isinstance(group.get("hooks"), list)
+            for hook in group["hooks"]
+            if isinstance(hook, dict)
+        ):
+            reason = "有効な自動圧縮フックで停止しなかった"
+        else:
+            reason = "有効で信頼済みの自動圧縮フックがない"
+    _LOG.info("session_id=%s Codexの圧縮を継続した: %s", session_id, reason)
 
 
 class CodexNotificationsMixin:
@@ -343,6 +372,13 @@ class CodexNotificationsMixin:
                     session.model_output_observed = True
                 if item.get("type") == "fileChange":
                     session.diff_changed = True
+                if (
+                    item.get("type") == "contextCompaction"
+                    and self._root_session_id is not None
+                    and delegated_session.prompt_handoff_path(session.prompt) is not None
+                    and (owned := self._owned_client(session)) is not None
+                ):
+                    self._schedule(_report_compaction_without_handoff(owned, session.session_id))
                 await compaction_metrics.observe_compaction_item(session, method, params)
         elif method == "item/completed":
             item = params.get("item")
