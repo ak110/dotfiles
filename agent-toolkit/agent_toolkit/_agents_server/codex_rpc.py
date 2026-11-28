@@ -15,12 +15,14 @@ import json
 import logging
 import os
 import sys
+import time
 import typing
+from collections import deque
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._agents_server import child_environment, lifetime
+from agent_toolkit._agents_server import child_environment, codex_quota, lifetime
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcResponseError, ResourceReleaseError, _as_text
@@ -84,6 +86,13 @@ class JsonRpcProcess:
         self._reader_task: asyncio.Task[None] | None = None
         self._stderr_task: asyncio.Task[None] | None = None
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
+        self._quota_reads: dict[int, list[codex_quota.Position]] = {}
+        self._quota_generation = 0
+        self._quota_sequence = 0
+        self.quota_notification_position: codex_quota.Position | None = None
+        self.quota_binding: codex_quota.Binding | None = None
+        self.quota_retry_task: asyncio.Task[None] | None = None
+        self.quota_pending: deque[codex_quota.Notification] = deque(maxlen=256)
         self._next_id = 1
         self._write_lock = asyncio.Lock()
         self._closed = False
@@ -202,6 +211,42 @@ class JsonRpcProcess:
             await self.close()
             raise
 
+    def _quota_position(self) -> codex_quota.Position:
+        return codex_quota.Position(self._quota_generation, self._quota_sequence, time.time())
+
+    @property
+    def quota_generation(self) -> int:
+        return self._quota_generation
+
+    async def request_quota(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        on_sent: Callable[[], None] | None = None,
+        on_sent_async: Callable[[], Awaitable[None]] | None = None,
+    ) -> codex_quota.Read:
+        stamps: list[codex_quota.Position] = []
+        result = await self.request(method, params, on_sent=on_sent, on_sent_async=on_sent_async, quota_stamps=stamps)
+        return codex_quota.Read(result, *stamps)
+
+    async def request_reset(
+        self,
+        method: str,
+        params: dict[str, Any],
+        *,
+        generation: int,
+        on_sent: Callable[[], None] | None = None,
+        on_sent_async: Callable[[], Awaitable[None]] | None = None,
+    ) -> dict[str, Any]:
+        @contextlib.contextmanager
+        def same_generation() -> typing.Generator[None]:
+            if self._quota_generation != generation:
+                raise AppServerError("送出直前にCodexアカウントが切り替わった")
+            yield
+
+        return await self.request(method, params, on_sent=on_sent, on_sent_async=on_sent_async, before_send=same_generation)
+
     async def request(
         self,
         method: str,
@@ -210,6 +255,7 @@ class JsonRpcProcess:
         on_sent: Callable[[], None] | None = None,
         on_sent_async: Callable[[], Awaitable[None]] | None = None,
         before_send: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
+        quota_stamps: list[codex_quota.Position] | None = None,
     ) -> dict[str, Any]:
         if self.process is None or self.process.stdin is None:
             raise AppServerError("Codex App Server is not running")
@@ -220,6 +266,9 @@ class JsonRpcProcess:
         loop = asyncio.get_running_loop()
         future: asyncio.Future[dict[str, Any]] = loop.create_future()
         self._pending[request_id] = future
+        if quota_stamps is not None:
+            quota_stamps.append(self._quota_position())
+            self._quota_reads[request_id] = quota_stamps
         try:
             message = {"id": request_id, "method": method, "params": params if params is not None else {}}
             if before_send is None:
@@ -233,6 +282,8 @@ class JsonRpcProcess:
             response = await future
         finally:
             self._pending.pop(request_id, None)
+            if quota_stamps is not None:
+                self._quota_reads.pop(request_id, None)
         if "error" in response:
             error = response.get("error")
             if isinstance(error, dict):
@@ -329,17 +380,32 @@ class JsonRpcProcess:
         else:
             message_type = str(message.get("method", "notification"))
         self._received_message_types[message_type] = self._received_message_types.get(message_type, 0) + 1
+        self._quota_sequence += 1
         if "id" in message and ("result" in message or "error" in message):
             request_id = message.get("id")
-            future = self._pending.get(request_id) if isinstance(request_id, int) else None
+            if not isinstance(request_id, int):
+                return
+            future = self._pending.get(request_id)
             if future is not None and not future.done():
+                if (stamps := self._quota_reads.get(request_id)) is not None:
+                    stamps.append(self._quota_position())
                 future.set_result(message)
             return
         if "id" in message and isinstance(message.get("method"), str):
             await self._on_server_request(message)
             return
         if isinstance(message.get("method"), str):
-            await self._on_notification(message)
+            if message_type in codex_quota.ACCOUNT_CHANGED:
+                self._quota_generation += 1
+                self.quota_binding = None
+            if message_type in codex_quota.ACCOUNT_CHANGED or message_type == codex_quota.QUOTA_NOTIFICATION:
+                self.quota_notification_position = self._quota_position()
+                try:
+                    await self._on_notification(message)
+                finally:
+                    self.quota_notification_position = None
+            else:
+                await self._on_notification(message)
 
     async def _read_stderr(self) -> None:
         assert self.process is not None and self.process.stderr is not None
