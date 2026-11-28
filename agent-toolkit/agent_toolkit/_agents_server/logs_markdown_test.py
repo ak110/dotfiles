@@ -201,6 +201,45 @@ def test_contentless_remove_keeps_other_pending_delivery(tmp_path: pathlib.Path,
     assert "画像の偽本文" not in markdown
 
 
+def test_identified_contentless_absorption_does_not_block_later_legacy_delivery(tmp_path: pathlib.Path) -> None:
+    previous = "本文のない画像を見て"
+    later = "後の画像を見て"
+    marker = "前の画像への応答"
+    records = [
+        _enqueue(None, 1),
+        _absorb(None, delivery_id="first"),
+        _image_delivery(previous, 2, delivery_id="first"),
+        _enqueue(later, 3),
+        {"type": "assistant", "timestamp": "2026-01-01T00:00:04Z", "message": {"content": marker}},
+        _absorb(None),
+        _image_delivery(later, 5),
+    ]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert [line for line in markdown.splitlines() if line in (previous, later, marker)] == [previous, marker, later]
+
+
+@pytest.mark.parametrize("other_pending", [False, True], ids=["known-drop", "ambiguous-drop"])
+def test_contentless_drop_does_not_hide_earlier_same_text(tmp_path: pathlib.Path, *, other_pending: bool) -> None:
+    text = "同じ画像を見て"
+    marker = "前の入力と再送の境界"
+    pending = [_enqueue(text, 1), _enqueue("別の入力", 2)] if other_pending else [_enqueue(text, 1)]
+    records = [
+        *pending,
+        {**_absorb(None, delivery_id="discarded"), "reason": "dropped_by_hook"},
+        {"type": "assistant", "timestamp": "2026-01-01T00:00:03Z", "message": {"content": marker}},
+        _enqueue(text, 4),
+        _absorb(text, delivery_id="later"),
+        _image_delivery(text, 5, delivery_id="later"),
+    ]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    body = [line for line in markdown.splitlines() if line in (text, marker)]
+    assert body == ([text, marker, text, text] if other_pending else [text, marker, text])
+
+
 def test_source_uuid_delivery_is_used_at_most_once(tmp_path: pathlib.Path) -> None:
     text = "同じ説明をして"
     removal = {**_absorb(text), "commandUuid": "source"}

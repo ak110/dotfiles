@@ -175,6 +175,7 @@ def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
                 deliveries.setdefault((_queue_scope(record), delivery_id is not None, identity), []).append(index)
 
     pending: dict[tuple[str | None, bool], list[int]] = {}
+    uncertain_drop: dict[tuple[str | None, bool], int] = {}
     used_deliveries: set[int] = set()
     absorbed: set[int] = set()
     for index, record in enumerate(records):
@@ -191,9 +192,10 @@ def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
 
         matched_index = None
         prompt = None
+        reason = record.get("reason")
         delivery_id = _optional_text(record.get("deliveryId"))
         identity = delivery_id or _optional_text(record.get("commandUuid"))
-        if operation == "remove" and record.get("reason") == "absorbed_mid_turn":
+        if operation == "remove" and reason == "absorbed_mid_turn":
             if identity is not None:
                 matches = deliveries.get((scope, delivery_id is not None, identity), [])
                 if len(matches) == 1:
@@ -211,6 +213,18 @@ def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
 
         content = record.get("content")
         if not isinstance(content, (str, list)):
+            if reason == "absorbed_mid_turn" and identity is not None and prompt is not None:
+                for position, queued_index in enumerate(queue):
+                    if not isinstance(records[queued_index].get("content"), (str, list)):
+                        queue.pop(position)
+                        break
+                continue
+            if operation == "remove" and reason == "dropped_by_hook":
+                if len(queue) == 1:
+                    queue.pop()
+                elif queue:
+                    uncertain_drop[scope] = index
+                continue
             queued = [records[queued_index].get("content") for queued_index in queue]
             candidates = [item for item in queued if prompt is not None and queued_prompt_text(item) == prompt]
             if identity is not None or len(candidates) != 1 or any(not isinstance(item, (str, list)) for item in queued):
@@ -222,6 +236,10 @@ def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
         for position, queued_index in enumerate(queue):
             if records[queued_index].get("content") != content:
                 continue
+            if queued_index < uncertain_drop.get(scope, -1) and any(
+                records[other].get("content") == content for other in queue[position + 1 :]
+            ):
+                break
             queue.pop(position)
             if isinstance(content, str) and content == prompt and matched_index is not None and queued_index < matched_index:
                 absorbed.add(queued_index)
