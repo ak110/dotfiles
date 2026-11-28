@@ -440,10 +440,13 @@ def test_new_integration_run_requires_success_of_each_required_command(
                     "command": key,
                     "status": status,
                     "files": 2 if key == "pyright" and include_reader else 1,
+                    "message": "試験\u2028補足",
                 }
                 for key, status in commands.items()
             ]
-            return subprocess.CompletedProcess(argv, 0, stdout="\n".join(map(json.dumps, records)))
+            return subprocess.CompletedProcess(
+                argv, 0, stdout="\n".join(json.dumps(row, ensure_ascii=False) for row in records)
+            )
         return native(argv, check=kwargs.pop("check", False), **kwargs)
 
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)

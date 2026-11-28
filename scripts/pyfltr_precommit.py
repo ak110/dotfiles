@@ -54,6 +54,7 @@ import sys
 import typing
 from collections.abc import Iterable
 
+from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
@@ -347,7 +348,7 @@ def _run_cross_checks(pyfltr: str, root: pathlib.Path, required: dict[str, set[s
     if result.returncode:
         return result.returncode
     try:
-        rows = [json.loads(line) for line in (result.stdout or "").splitlines()]
+        rows = [json.loads(line) for line in split_lines(result.stdout or "")]
         records = [row for row in rows if row.get("kind") == "command"]
         if missing := required.keys() - _succeeded_commands(records):
             raise ValueError(f"必須コマンドの成功がない: {', '.join(sorted(missing))}")
