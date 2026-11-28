@@ -330,6 +330,26 @@ def test_send_route_spans_turns_and_compaction(entries: list[dict], blocked: boo
         assert "を使える会話で" in str(result["reason"])
 
 
+@pytest.mark.parametrize("sent_in_current_turn", [False, True])
+def test_queued_image_caption_starts_a_distinct_delivery_turn(sent_in_current_turn: bool, tmp_path: pathlib.Path) -> None:
+    queued = {
+        "type": "attachment",
+        "attachment": {
+            "type": "queued_command",
+            "origin": {"kind": "human"},
+            "prompt": [{"type": "text", "text": "この画面は？"}, {"type": "image", "source": {"data": "aW1hZ2U="}}],
+        },
+    }
+    entries = [_HUMAN, _SEND_NOTICE, _SEND, _result(), queued]
+    if sent_in_current_turn:
+        entries.extend([_call(_SEND_TO_USER, "s2", {"message": "画面の説明です。"}), _result("s2")])
+    body = "画面の説明です。"
+    result = _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
+    assert (result.get("decision") == "block") is (not sent_in_current_turn)
+    if not sent_in_current_turn:
+        assert "を使える会話で" in str(result["reason"])
+
+
 def test_repost_after_delivery_in_a_later_turn_does_not_block(tmp_path: pathlib.Path) -> None:
     body = "進捗は順調です。"
     entries = [_HUMAN, _SEND_NOTICE, _text("…"), _TASK_NOTIFICATION, _SEND, _result(), _text(body)]

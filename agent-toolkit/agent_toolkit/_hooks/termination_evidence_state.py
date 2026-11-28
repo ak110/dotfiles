@@ -8,6 +8,7 @@ lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
 lazy from agent_toolkit._common import automated_prompt, runtime_inserted, session_state, skill_modes
+lazy from agent_toolkit._common.transcript import queued_prompt_text
 lazy from agent_toolkit._hooks import agent_id, agents_server_observations, plugin_resources
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 
@@ -202,8 +203,8 @@ def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
         attachment = entry.get("attachment") if isinstance(entry, dict) and entry.get("type") == "attachment" else None
         if not isinstance(attachment, dict) or attachment.get("type") != "queued_command" or entry.get("isSidechain"):
             continue
-        prompt = attachment.get("prompt")
-        if not isinstance(prompt, str) or not prompt:
+        prompt = queued_prompt_text(attachment.get("prompt"))
+        if not prompt:
             continue
         origin = attachment.get("origin")
         human = (
