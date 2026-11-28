@@ -11,8 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._common import session_record_paths
+from agent_toolkit._common.next_action import ActionableError
 
 INCOMPATIBLE_STATE = "threadStateIncompatible"
+PRECOMPACT_HANDOFF = "agentToolkitCodexPreCompactHandoff"
+PRECOMPACT_STOP_REASON = "管理下のCodexの自動圧縮を止めた。書き込みの終了後に後任へ引き継ぐ。"
 WRITER_CONFLICT = "threadWriterConflict"
 WRITER_CONFLICT_NEXT_ACTION = (
     "新しいturnは始まっておらず、要求は未配送である。"
@@ -88,11 +91,37 @@ def validate_resume(
 
 
 def handoff_failure(status: str, error: Any) -> bool:
-    """状態互換性の拒否と、旧版が通信切断として保持した終了を引き継ぎ対象とする。"""
     if status != "failed" or not isinstance(error, dict):
         return False
     message = error.get("message")
-    return error.get("codexErrorInfo") == INCOMPATIBLE_STATE or (
-        isinstance(message, str)
-        and (message.startswith("Codex App Server stopped:") or message.startswith("Codex connection rejected the request"))
+    return (
+        error.get("codexErrorInfo") == INCOMPATIBLE_STATE
+        or precompact_handoff(error)
+        or (
+            isinstance(message, str)
+            and (message.startswith("Codex App Server stopped:") or message.startswith("Codex connection rejected the request"))
+        )
     )
+
+
+def precompact_handoff(error: Any) -> bool:
+    return isinstance(error, dict) and error.get("codexErrorInfo") == PRECOMPACT_HANDOFF
+
+
+def precompact_next_action(session_id: str) -> str:
+    identifier = json.dumps(session_id, ensure_ascii=False)
+    return (
+        f"旧スレッドへ追送せず、前任の書き込みと外部処理の終了を確かめてから"
+        f'`start`へ`{{"handoff_from": {identifier}}}`を渡す。'
+        "起動の成否が不明なら再発行前に最新の所有と起動結果を照合する。"
+    )
+
+
+def require_resumable_after_compaction(session_id: str, error: Any, terminal_error: str | None = None) -> None:
+    if error is None and terminal_error is not None:
+        try:
+            error = json.loads(terminal_error)
+        except ValueError:
+            return
+    if precompact_handoff(error):
+        raise ActionableError(PRECOMPACT_STOP_REASON, next_action=precompact_next_action(session_id))

@@ -1,13 +1,70 @@
-"""組織ガード下でも、原本を参照する短い圧縮要約を依頼する。"""
-
 import json
+import logging
+import os
+import pathlib
+import stat
 
+import psutil
+
+from agent_toolkit._agents_server.codex_resume_state import PRECOMPACT_STOP_REASON
+from agent_toolkit._common import delegated_session, process_identity, session_registry
 from agent_toolkit._common.session_record_paths import find_claude_records
+from agent_toolkit._hooks.host import is_codex_payload
+
+_LOG = logging.getLogger(__name__)
+
+
+def _codex_handoff_ready(payload: dict) -> bool:
+    if payload.get("hook_event_name") != "PreCompact" or payload.get("trigger") != "auto":
+        return False
+    owner = delegated_session.owner_session_id(os.environ)
+    path = delegated_session.handoff_path(os.environ)
+    session_id, turn_id = payload.get("session_id"), payload.get("turn_id")
+    if not owner or not isinstance(session_id, str) or not isinstance(turn_id, str) or not turn_id:
+        return False
+    if path is None:
+        _LOG.warning("Codexの自動圧縮を止めない: 引き継ぎ記録先を確認できない")
+        return False
+    record = session_registry.resolve(session_id)
+    info = record.resume_info
+    if (
+        record.state is not session_registry.Resolution.RUNNING
+        or record.owner_root_session_id != owner
+        or record.owner_process is None
+        or not record.owner_process.exists()
+        or record.resume_pending
+        or info is None
+        or info.engine != "codex"
+        or info.turn_id != turn_id
+        or delegated_session.prompt_handoff_path(info.launch_info.prompt) != path
+        or not record.live_executors
+    ):
+        return False
+    recorded = {item.pid: item for item in record.live_executors}
+    if not any(
+        ancestor.pid in recorded and process_identity.ProcessIdentity.of(ancestor.pid) == recorded[ancestor.pid]
+        for ancestor in process_identity.parents(psutil.Process())
+    ):
+        return False
+    handoff = pathlib.Path(path)
+    if not stat.S_ISREG(handoff.stat().st_mode):
+        return False
+    with handoff.open("rb") as file:
+        return bool(file.read(1))
 
 
 def main(payload_text: str) -> int:
     payload = json.loads(payload_text)
     if not isinstance(payload, dict) or payload.get("agent_id") is not None:
+        return 0
+    if is_codex_payload(payload):
+        try:
+            ready = _codex_handoff_ready(payload)
+        except OSError, ValueError, psutil.Error:
+            _LOG.warning("Codexの自動圧縮を止めない: 管理所有または引き継ぎ記録を確認できない")
+            return 0
+        if ready:
+            print(json.dumps({"continue": False, "stopReason": PRECOMPACT_STOP_REASON}, ensure_ascii=False))
         return 0
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:

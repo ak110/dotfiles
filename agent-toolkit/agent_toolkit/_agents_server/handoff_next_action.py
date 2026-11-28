@@ -25,7 +25,6 @@ def _availability_failure(engine: str, status: str, error: Any) -> bool:
 
 
 def result_next_action(result: Mapping[str, Any]) -> str | None:
-    """可用性失敗とCodexの状態互換性・接続失敗へ、前任IDを使った引き継ぎ起動を案内する。"""
     engine = str(result.get("engine", ""))
     status = str(result.get("status", ""))
     error = result.get("error")
@@ -43,5 +42,7 @@ def result_next_action(result: Mapping[str, Any]) -> str | None:
     session_id = result.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         return None
+    if engine == "codex" and codex_resume_state.precompact_handoff(error):
+        return codex_resume_state.precompact_next_action(session_id)
     identifier = json.dumps(session_id, ensure_ascii=False)
     return f'`start`へ`{{"handoff_from": {identifier}}}`を渡して引き継ぐ。{HANDOFF_MODEL_INPUTS}'

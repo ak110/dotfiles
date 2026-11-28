@@ -8,7 +8,7 @@ import subprocess
 import sys
 from typing import Any
 
-from agent_toolkit._agents_server import backends, handoff_next_action, plugin_root, record_paths
+from agent_toolkit._agents_server import backends, codex_resume_state, handoff_next_action, plugin_root, record_paths
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import delegated_session, plugin_environment, process_tree, runtime_environment
@@ -16,6 +16,13 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 
 result_next_action = handoff_next_action.result_next_action
+
+_HANDOFF_HEADING = "## 前任からの引き継ぎ"
+_FULL_HANDOFF_NOTICE = (
+    "上の起動本文は前任へ配送した原文の記録先行を継続へ更新したものである。"
+    "以下の引き継ぎ節を現在の開始条件として扱い、既存の記録を読む。"
+)
+_COMPACT_HANDOFF_NOTICE = "Codexの自動圧縮前に前任が止まったため、原本を参照して残工程を続ける。"
 
 
 def availability_reason(engine: str, status: str, error: Any) -> str | None:
@@ -49,6 +56,8 @@ def prepare_prompt(session: SessionState | SessionResumeState) -> str:
             f"前任の記録を一意に解決できません: {session.session_id}",
             next_action="`atk agents logs <前任session_id>`で記録の所在を確かめ、解消後に同じ引き継ぎ起動を再発行する",
         )
+    if session.engine == "codex" and codex_resume_state.precompact_handoff(predecessor_error(session)):
+        return _prepare_compact_prompt(session, record.paths[0])
     directory = managed_temp.create_output_temp("session-handoff")
     entry = plugin_root.SERVER_PLUGIN_ROOT / "agent_toolkit" / "atk.py"
     if session.engine in {"agy", "opencode"}:
@@ -139,6 +148,54 @@ def _record_instruction(path: pathlib.Path) -> str:
     )
 
 
+def _continued_prompt(original: str, path: str | None) -> str:
+    if path is None:
+        return original
+    return "\n".join(
+        f"引き継ぎ記録先: {path}（継続）" if line.startswith(("引き継ぎ記録先:", "引き継ぎ記録先：")) else line
+        for line in original.split("\n")
+    )
+
+
+def _prepare_compact_prompt(session: SessionState | SessionResumeState, record: pathlib.Path) -> str:
+    original, _notice = delegated_session.split_own_contract_notice(session.prompt)
+    for notice in (_COMPACT_HANDOFF_NOTICE, _FULL_HANDOFF_NOTICE):
+        original = original.partition(f"\n\n{_HANDOFF_HEADING}\n{notice}")[0]
+    path = delegated_session.prompt_handoff_path(original)
+    try:
+        if path is None or not stat.S_ISREG(pathlib.Path(path).stat().st_mode):
+            raise OSError("引き継ぎ記録の通常ファイルを確認できない")
+        with pathlib.Path(path).open("rb") as handoff:
+            if not handoff.read(1):
+                raise OSError("引き継ぎ記録が空")
+    except OSError as error:
+        raise ActionableError(
+            f"自動圧縮前の引き継ぎ記録を読めません: session_id={session.session_id}, {error}",
+            next_action="前任の記録と確定済みの成果を保持し、引き継ぎ記録を回復してから同じ引き継ぎを発行する",
+        ) from error
+    lines = [
+        _continued_prompt(original, path),
+        "",
+        _HANDOFF_HEADING,
+        _COMPACT_HANDOFF_NOTICE,
+        f"前任session: {session.session_id}",
+        f"引き継ぎ記録: {path}",
+        f"会話の原本: {record.resolve()}",
+        "引き継ぎ記録を最初に読み、最新の追送・認可と終端までの進捗を会話の原本と照合する。"
+        "以前の交代があれば原本内にある参照をたどり、未反映の指示を確かめる。"
+        "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
+        "同じ管理サービスの直属の子は、この起動が委譲元に返った後にMCPの`collect_handoff`で未回収の通知と結果を受け取る。"
+        "回収結果のsession_idに限り`show`と`send_message`を使える。",
+    ]
+    if session.followup_prompts:
+        # Codexの原本に未反映の配送済み追送も後任へ渡す。pyfltr: allow-comment
+        directory = managed_temp.create_output_temp("session-handoff")
+        followups = directory / "followups.json"
+        followups.write_text(json.dumps(session.followup_prompts, ensure_ascii=False), encoding="utf-8")
+        lines.append(f"委譲元からの追送（配送順の原本）: {followups.resolve()}")
+    return "\n".join(lines)
+
+
 def compose_prompt(
     session: SessionState | SessionResumeState,
     conversation: pathlib.Path,
@@ -146,16 +203,11 @@ def compose_prompt(
 ) -> str:
     path = delegated_session.prompt_handoff_path(session.prompt)
     original, _notice = delegated_session.split_own_contract_notice(session.prompt)
-    if path is not None:
-        original = "\n".join(
-            f"引き継ぎ記録先: {path}（継続）" if line.startswith(("引き継ぎ記録先:", "引き継ぎ記録先：")) else line
-            for line in original.split("\n")
-        )
     lines = [
-        original,
+        _continued_prompt(original, path),
         "",
-        "## 前任からの引き継ぎ",
-        "上の起動本文は前任へ配送した原文の記録先行を継続へ更新したものである。以下の引き継ぎ節を現在の開始条件として扱い、既存の記録を読む。",
+        _HANDOFF_HEADING,
+        _FULL_HANDOFF_NOTICE,
     ]
     if path is not None:
         lines += [_record_instruction(pathlib.Path(path))]

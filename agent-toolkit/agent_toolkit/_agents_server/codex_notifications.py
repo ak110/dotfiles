@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import (
     codex_providers,
     codex_quota,
     codex_reset,
+    codex_resume_state,
     compaction_metrics,
     configured_model,
     context_usage,
@@ -51,6 +52,29 @@ _NON_MODEL_OUTPUT_ITEM_TYPES = frozenset({"userMessage", "hookPrompt", "contextC
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
+
+
+def _stopped_precompact(run: object) -> bool:
+    if not isinstance(run, dict):
+        return False
+    fields = {
+        "eventName": "preCompact",
+        "handlerType": "command",
+        "executionMode": "sync",
+        "scope": "turn",
+        "status": "stopped",
+    }
+    entries = run.get("entries")
+    return (
+        all(run.get(key) == value for key, value in fields.items())
+        and isinstance(entries, list)
+        and any(
+            isinstance(entry, dict)
+            and entry.get("kind") == "stop"
+            and entry.get("text") == codex_resume_state.PRECOMPACT_STOP_REASON
+            for entry in entries
+        )
+    )
 
 
 class CodexNotificationsMixin:
@@ -126,6 +150,20 @@ class CodexNotificationsMixin:
         notification_turn_id = self._notification_turn_id(params)
         if notification_turn_id is not None and session.turn_id and notification_turn_id != session.turn_id:
             return
+        if (
+            method == "hook/completed"
+            and self._root_session_id is not None
+            and client is not None
+            and client is self._owned_client(session)
+            and params.get("threadId") == session.session_id
+            and notification_turn_id is not None
+            and notification_turn_id == session.turn_id
+            and not session.turn_completed
+            and not session.interrupt_requested
+            and _stopped_precompact(params.get("run"))
+        ):
+            session.codex_precompact_turn_id = notification_turn_id
+            return
         if method == "error":
             if params.get("willRetry") is True:
                 error = params.get("error")
@@ -166,6 +204,8 @@ class CodexNotificationsMixin:
             if not session.failure_pending_completion:
                 session.status = "running"
         elif method == "turn/completed":
+            if session.turn_completed and codex_resume_state.precompact_handoff(session.error):
+                return
             if isinstance(turn, dict):
                 await self._consume_items(session, turn.get("items"))
             await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
@@ -186,6 +226,21 @@ class CodexNotificationsMixin:
                 error = "turn/completed did not contain turn"
             if status not in TERMINAL_STATUSES:
                 status = "failed"
+            precompact_handoff = (
+                status == "interrupted"
+                and not failure_pending_completion
+                and not session.interrupt_requested
+                and thread_id == session.session_id
+                and notification_turn_id is not None
+                and notification_turn_id == session.codex_precompact_turn_id
+            )
+            session.codex_precompact_turn_id = None
+            if precompact_handoff:
+                status = "failed"
+                error = {
+                    "codexErrorInfo": codex_resume_state.PRECOMPACT_HANDOFF,
+                    "message": codex_resume_state.PRECOMPACT_STOP_REASON,
+                }
 
             changed = (
                 await configured_model.changed_model_error(session)
@@ -215,14 +270,15 @@ class CodexNotificationsMixin:
                 session.codex_attempted_provider_ids = {session.codex_model_provider} if session.codex_model_provider else set()
             result = {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             held_by_result_contract = (
-                changed is None
+                not precompact_handoff
+                and changed is None
                 and session.effort_resume_turn != session.turn_seq
                 and result_contract.hold_invalid_result(session, result, allow_hold=not session.interrupt_requested)
             )
             if not held_by_result_contract:
                 session.status = result["status"]
                 session.error = result["error"]
-            if session.interrupt_requested:
+            if session.interrupt_requested or precompact_handoff:
                 session.clear_hold()
                 unobserved = (
                     session.live_child_session_ids | session.terminal_child_session_ids | session.codex_live_subagent_thread_ids
