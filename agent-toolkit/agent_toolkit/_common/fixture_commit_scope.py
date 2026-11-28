@@ -5,7 +5,7 @@ import os
 import pathlib
 import stat
 from collections.abc import Mapping
-from typing import Literal
+from typing import Final, Literal
 
 import psutil
 
@@ -14,7 +14,7 @@ from agent_toolkit._common import atomic_file, process_identity
 SCOPE_ENV = "AGENT_TOOLKIT_FIXTURE_COMMIT_SCOPE"
 _RUN_RECORD = "fixture-commit-run.json"
 _INIT_RECORD = "agent-toolkit-fixture-init.json"
-REVIEW_HISTORY = "review-history"
+REVIEW_HISTORY: Final = "review-history"
 type Workspace = Literal["pytest", "review-history"]
 
 

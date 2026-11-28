@@ -38,7 +38,8 @@ def _patch_path(path: pathlib.Path) -> pathlib.Path:
 
 
 def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialHistory:
-    patches = (_patch_path(base_diff), _patch_path(change_diff))
+    base_patch = _patch_path(base_diff)
+    change_patch = _patch_path(change_diff)
     environment = dict(os.environ)
     environment.pop(fixture_commit_scope.SCOPE_ENV, None)
     if overrides := [name for name in _REPOSITORY_ENV if name in environment]:
@@ -62,6 +63,11 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
             raise RuntimeError(f"レビュー素材のGit {args[0]}が終了{result.returncode}: {result.stderr.strip()}")
         return result.stdout.strip()
 
+    def commit_patch(patch: pathlib.Path, message: str) -> str:
+        git("apply", "--index", "--", str(patch))
+        git("commit", "-q", "-m", message)
+        return git("rev-parse", "HEAD")
+
     session_id = fixture_commit_scope.session(environment)
     if session_id:
         fixture_commit_scope.start(root, session_id, workspace=fixture_commit_scope.REVIEW_HISTORY)
@@ -82,15 +88,12 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
         if list(map(pathlib.Path, locations)) != expected or any(path.resolve(strict=True) != path for path in expected):
             raise ValueError(f"Gitの実体がレビュー素材の専用リポジトリではない: {repo}")
 
-        revisions = []
-        for patch, message in zip(patches, ("変更前", "変更後"), strict=True):
-            git("apply", "--index", "--", str(patch))
-            git("commit", "-q", "-m", message)
-            revisions.append(git("rev-parse", "HEAD"))
+        base = commit_patch(base_patch, "変更前")
+        head = commit_patch(change_patch, "変更後")
     finally:
         if session_id:
             fixture_commit_scope.end(root)
-    return MaterialHistory(repo, *revisions)
+    return MaterialHistory(repo=repo, base=base, head=head)
 
 
 def main() -> int:
