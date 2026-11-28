@@ -58,6 +58,7 @@ _STASH_IMPLICIT_LONG_OPTIONS = frozenset(
 )
 _STASH_IMPLICIT_SHORT_OPTIONS = re.compile(r"-[auqkpS]+(?:m.*)?|-m.*")
 _GIT_HELP_OPTIONS = frozenset({"-h", "--help"})
+_STASH_LONG_OPTIONS_WITH_VALUE = frozenset({"--message", "--pathspec-from-file"})
 
 
 def _git_global_help(tokens: Sequence[str]) -> bool:
@@ -67,6 +68,32 @@ def _git_global_help(tokens: Sequence[str]) -> bool:
             next(options, None)
         elif token in _GIT_HELP_OPTIONS or token == "--version":
             return True
+    return False
+
+
+def _stash_help_only(arguments: Sequence[str]) -> bool:
+    tokens = iter(arguments)
+    for token in tokens:
+        if token == "--":
+            return False
+        if token in _GIT_HELP_OPTIONS:
+            return True
+        if token.startswith("--"):
+            option, equals, _ = token.partition("=")
+            if option not in _STASH_IMPLICIT_LONG_OPTIONS:
+                return False
+            if option in _STASH_LONG_OPTIONS_WITH_VALUE and not equals:
+                next(tokens, None)
+        elif token.startswith("-"):
+            for index, char in enumerate(token[1:], 1):
+                if char == "h":
+                    return True
+                if char == "m":
+                    if index == len(token) - 1:
+                        next(tokens, None)
+                    break
+                if char not in "auqkpS":
+                    return False
     return False
 
 
@@ -82,13 +109,14 @@ def check_shared_stash_creation(command: str) -> str | None:
         if args:
             first = args[0]
             if first in _STASH_CREATION_COMMANDS:
-                if len(args) > 1 and args[1] in _GIT_HELP_OPTIONS:
-                    continue
+                args = args[1:]
             elif (
                 first != "--"
                 and first.partition("=")[0] not in _STASH_IMPLICIT_LONG_OPTIONS
                 and not _STASH_IMPLICIT_SHORT_OPTIONS.fullmatch(first)
             ):
+                continue
+            if _stash_help_only(args):
                 continue
         return _block_notice(
             "共有のGit stashを作ると、専用worktreeを片付けても他の作業に退避が残ります。",
