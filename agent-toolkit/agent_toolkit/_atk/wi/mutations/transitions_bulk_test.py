@@ -5,9 +5,11 @@ import sys
 import pytest
 
 from agent_toolkit import atk
+from agent_toolkit._atk.wi import processing_owner
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_state_of
-from agent_toolkit._testing.wi_mutations_support import _disable_transition_git
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_mutations_support import _disable_transition_git, _init_notes_with_origin
 from agent_toolkit._testing.wi_mutations_transitions_support import (
     _BulkTtyInput,
     _patch_bulk_git,
@@ -88,6 +90,81 @@ def test_bulk_transition_excludes_entries_outside_source_states(
     output = capsys.readouterr().out
     assert output.startswith("成功: 対象0件のため")
     assert "（変更は無い）" in output
+
+
+@pytest.mark.parametrize(
+    ("action", "upstream"),
+    [
+        ("adopt", "unrelated"),
+        ("reject", "unrelated"),
+        ("return-to-inbox", "unrelated"),
+        ("hold", "unchanged"),
+        ("adopt", "moved"),
+        ("reject", "moved"),
+        ("return-to-inbox", "moved"),
+    ],
+)
+def test_owned_bulk_transition_reports_dirty_queue_only_for_candidates(
+    action: str,
+    upstream: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    path = _write_bulk_entry(notes, "processing", "owned.md")
+    owned = path.read_text(encoding="utf-8").replace(
+        "\n---\n", "\nprocessing_owner:\n  host: test-host\n  session: queue-owner\n---\n", 1
+    )
+    path.write_text(owned, encoding="utf-8")
+    remote = tmp_path / "origin.git"
+    _init_notes_with_origin(notes, remote)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setattr(processing_owner, "current", lambda: processing_owner.Owner("test-host", "queue-owner"))
+
+    draft = notes / "draft.txt"
+    draft.write_text("未保存の変更", encoding="utf-8")
+    head = git_repository.git_output(notes, "rev-parse", "HEAD")
+    remote_head = head
+    moved = path.parents[1] / ("01" if path.parent.name != "01" else "02") / path.name
+    if upstream != "unchanged":
+        other = tmp_path / "other-clone"
+        git_repository.run_git(tmp_path, "clone", str(remote), str(other))
+        if upstream == "moved":
+            destination = other / moved.relative_to(notes)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            (other / path.relative_to(notes)).rename(destination)
+        else:
+            (other / "unrelated.txt").write_text("別の更新", encoding="utf-8")
+        remote_head = git_repository.commit_all(other, f"Upstream update: {upstream}")
+        git_repository.run_git(other, "push")
+    with pytest.raises(SystemExit) as result:
+        atk.main(
+            ["wi", action, "--all", "--target-repo=github.com/example/foo", "--status=all", "--yes"],
+            home=tmp_path,
+            now=_FIXED_DT,
+        )
+
+    out, err = capsys.readouterr()
+    if action == "hold":
+        assert result.value.code == 0
+        assert "成功: 対象0件のため" in out
+        assert "未保存の変更がある" not in err
+    else:
+        assert result.value.code == 1
+        failure, next_action = err.splitlines()
+        assert failure.startswith("失敗: 操作を拒否した: ")
+        assert "未保存の変更がある" in failure
+        assert next_action.startswith("次の操作: ")
+        assert str(notes) in next_action
+        assert " status`" in next_action
+    assert path.read_text(encoding="utf-8") == owned
+    assert not moved.exists()
+    assert draft.read_text(encoding="utf-8") == "未保存の変更"
+    assert git_repository.git_output(notes, "status", "--porcelain") == "?? draft.txt"
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == head
+    assert git_repository.git_output(remote, "rev-parse", "main") == remote_head
 
 
 def test_bulk_transition_requires_yes_in_non_interactive_environment(

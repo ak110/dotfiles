@@ -178,6 +178,7 @@ def pull(
     run_git: _GitRunner = _run_git,
     result_runner: _GitResultRunner = _run_git_result,
     redundant_divergence: _DivergenceRecovery | None = None,
+    before_update: Callable[[], None] | None = None,
 ) -> None:
     """remoteをfetchし、fast-forwardと安全な回復で明示したupstreamへ統合する。"""
     try:
@@ -186,6 +187,7 @@ def pull(
             run_git=run_git,
             result_runner=result_runner,
             redundant_divergence=redundant_divergence,
+            before_update=before_update,
         )
     except subprocess.CalledProcessError as error:
         if not is_reported(error):
@@ -203,6 +205,7 @@ def _pull_impl(
     run_git: _GitRunner,
     result_runner: _GitResultRunner,
     redundant_divergence: _DivergenceRecovery | None,
+    before_update: Callable[[], None] | None = None,
 ) -> None:
     assert_repo_lock_held(private_notes)
     ensure_not_rebasing(private_notes)
@@ -212,6 +215,8 @@ def _pull_impl(
     if is_human_terminal():
         print(f"remoteから取得・統合して同期中: {private_notes}", file=sys.stderr, flush=True)
     run_git(["fetch"], private_notes)
+    if before_update is not None:
+        before_update()
     try:
         run_git(["merge", "--ff-only", "@{u}"], private_notes, forward_error_output=False)
         return

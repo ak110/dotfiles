@@ -1,22 +1,27 @@
 import contextlib
 import datetime
 import pathlib
+import shlex
 import subprocess
+import sys
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._atk.wi import processing_owner
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.constants import BULK_SOURCE_STATES
 from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import entry_path as _test_entry_path
 from agent_toolkit._testing.wi_mutations_support import (
     _disable_convert_git,
     _disable_transition_git,
+    _init_notes_with_origin,
     _write_convert_awi,
     _write_convert_plan,
 )
@@ -230,6 +235,100 @@ def test_agent_rejects_individual_entry_from_forbidden_state(
     assert "ユーザーへ依頼する" in next_actions[0]
     assert "atk wi reject" in next_actions[0]
     assert target.is_file()
+
+
+@pytest.mark.parametrize(
+    ("action", "upstream"),
+    [
+        ("adopt", "unrelated"),
+        ("reject", "unrelated"),
+        ("hold", "unrelated"),
+        ("return-to-inbox", "unrelated"),
+        ("adopt", "new-owner"),
+        ("adopt", "takeover"),
+        ("adopt", "collision"),
+        ("adopt", "unavailable"),
+    ],
+)
+def test_owned_individual_transition_reports_dirty_queue(
+    action: str,
+    upstream: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = tmp_path / "owner's work queue"
+    path = _write_awi_file(notes, "owned.md")
+    remote = tmp_path / "origin.git"
+    _init_notes_with_origin(notes, remote)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "queue-owner")
+    monkeypatch.setenv("AI_AGENT", "1")
+    target_repo = "--target-repo=github.com/example/foo"
+    if upstream != "new-owner":
+        with pytest.raises(SystemExit) as started:
+            atk.main(["wi", "start-processing", path.name, target_repo], home=tmp_path, now=_FIXED_DT)
+        assert started.value.code == 0
+    capsys.readouterr()
+
+    draft = notes / "draft.txt"
+    draft.write_text("未保存の変更", encoding="utf-8")
+    before = path.read_bytes()
+    head = git_repository.git_output(notes, "rev-parse", "HEAD")
+    other = tmp_path / "other-clone"
+    git_repository.run_git(tmp_path, "clone", str(remote), str(other))
+    other_entry = other / path.relative_to(notes)
+    if upstream == "new-owner":
+        _set_state(other_entry, "processing")
+        text = other_entry.read_text(encoding="utf-8")
+        owner = processing_owner.current()
+        assert owner is not None
+        replacement = f"\nprocessing_owner:\n  host: {owner.host}\n  session: {owner.session}\n---\n"
+        other_entry.write_text(text.replace("\n---\n", replacement, 1), encoding="utf-8")
+    elif upstream == "takeover":
+        other_entry.write_text(other_entry.read_text(encoding="utf-8").replace("queue-owner", "new-session"), encoding="utf-8")
+    else:
+        name = "draft.txt" if upstream == "collision" else "unrelated.txt"
+        (other / name).write_text("別の更新", encoding="utf-8")
+    remote_head = git_repository.commit_all(other, f"Upstream update: {upstream}")
+    git_repository.run_git(other, "push")
+    if upstream == "unavailable":
+        git_repository.run_git(notes, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
+    args = ["wi", action, path.name, target_repo]
+    if action == "hold":
+        args.append("--state=processing")
+    with pytest.raises(SystemExit) as result:
+        atk.main(args, home=tmp_path, now=_FIXED_DT)
+
+    assert result.value.code == 1
+    _, err = capsys.readouterr()
+    if upstream in {"unrelated", "new-owner"}:
+        failure, next_action = err.splitlines()
+        assert failure.startswith("失敗: 操作を拒否した: ")
+        assert "未保存の変更があるため担当付きの変更を開始できません" in failure
+        assert next_action.startswith("次の操作: ")
+        if sys.platform == "win32":
+            escaped_path = str(notes).replace("'", "''")
+            assert f"`git -C '{escaped_path}' status`" in next_action
+        else:
+            command = next_action.split("`")[1]
+            assert shlex.split(command) == ["git", "-C", str(notes), "status"]
+        assert "保存してから同じ操作を実行する" in next_action
+    elif upstream == "takeover":
+        assert "remote上の状態または担当が変わりました" in err
+        assert "new-session" in err
+    else:
+        assert err.count("失敗: ") == 1
+        assert err.count("次の操作: ") == 1
+        assert "private-notesのpullに失敗した" in err
+        assert "未保存の変更があるため担当付きの変更を開始できません" not in err
+        if upstream == "collision":
+            assert err.count("draft.txt") == 1
+    assert path.read_bytes() == before
+    assert draft.read_text(encoding="utf-8") == "未保存の変更"
+    assert git_repository.git_output(notes, "status", "--porcelain") == "?? draft.txt"
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == head
+    assert git_repository.git_output(remote, "rev-parse", "main") == remote_head
 
 
 def test_transition_commits_fixed_path(

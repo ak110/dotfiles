@@ -5,12 +5,15 @@ import dataclasses
 import datetime
 import pathlib
 import shlex
+import subprocess
 import sys
 import typing
 import uuid
+from collections.abc import Callable
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.git_sync_diagnostics import GitSyncError, _recovery_command
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import bulk as _bulk
 from agent_toolkit._atk.wi import effect_check as _effect_check
@@ -30,6 +33,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_STATE_REJECTED,
+    WI_STATES,
     WI_TYPE_AWI,
     WI_USER_REMOVABLE_STATES,
     normalized_wi_type,
@@ -46,6 +50,8 @@ from agent_toolkit._atk.wi.repo import (
     verify_target_repo_content,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common.wi_layout import DATED_NAME
+from agent_toolkit._git import command as _git
 
 _AGENT_REMOVE_NEXT_ACTION = "削除はユーザーへ依頼する。不要になった項目なら`atk wi reject`で不採用にする"
 
@@ -369,16 +375,134 @@ def _verify_exit_owner(
     if not current:
         return {}
     has_upstream = _wi_sync.has_remote(private_notes)
-    if skip_push and has_upstream:
+    _verify_exit_actor(current, skip_push=skip_push and has_upstream)
+    try:
+        _wi_sync.ensure_guarded_update_clean(private_notes)
+    except GitSyncError as error:
+        raise _dirty_exit_error(private_notes, error) from error
+    if has_upstream:
+        _owner.verify_upstream(private_notes, current)
+    return current
+
+
+def _verify_exit_actor(owners: dict[pathlib.Path, _owner.Owner], *, skip_push: bool) -> None:
+    if skip_push:
         raise WebInputError(
             "担当付きの項目の終了には送信が必要です。--skip-pushは指定できません",
             next_action="担当の照合と送信を行うには、--skip-pushを外して再実行する",
         )
-    _owner.verify_actor(current, _owner.current())
-    _wi_sync.ensure_guarded_update_clean(private_notes)
-    if has_upstream:
-        _owner.verify_upstream(private_notes, current)
-    return current
+    _owner.verify_actor(owners, _owner.current())
+
+
+def _dirty_exit_error(private_notes: pathlib.Path, error: GitSyncError) -> WebInputError:
+    status = _recovery_command(private_notes.absolute(), "status")
+    return WebInputError(
+        error.reason,
+        next_action=f"{status}で未保存の変更を確認し、保存してから同じ操作を実行する",
+    )
+
+
+def _git_predicate(private_notes: pathlib.Path, args: list[str]) -> bool:
+    result = _git.run(args, private_notes, check=False, capture_output=True, text=True)
+    if result.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+    return result.returncode == 0
+
+
+def _guard_dirty_exit(
+    notes: pathlib.Path,
+    owner_candidates: Callable[[set[pathlib.Path]], dict[pathlib.Path, _owner.Owner]],
+    *,
+    skip_push: bool,
+) -> None:
+    try:
+        _wi_sync.ensure_guarded_update_clean(notes)
+    except GitSyncError as error:
+        if _git_predicate(notes, ["merge-base", "--is-ancestor", "@{u}", "HEAD"]):
+            incoming: set[pathlib.Path] = set()
+        elif _git_predicate(notes, ["merge-base", "--is-ancestor", "HEAD", "@{u}"]):
+            result = _git.run(
+                ["diff", "--name-only", "--no-renames", "-z", "HEAD", "@{u}"],
+                notes,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            incoming = {notes / path for path in result.stdout.split("\0") if path}
+        elif _git_predicate(notes, ["diff", "--quiet", "HEAD", "@{u}"]):
+            incoming = set()
+        else:
+            return
+        owners = owner_candidates(incoming)
+        if not owners:
+            return
+        if incoming:
+            # 先に分かるcheckoutの衝突は、未保存変更だけを理由とする拒否と区別する。  # pyfltr: allow-comment
+            _wi_sync.run_git(["read-tree", "-n", "-m", "-u", "HEAD", "@{u}"], notes)
+        _owner.verify_upstream(notes, owners)
+        _verify_exit_actor(owners, skip_push=skip_push)
+        raise _dirty_exit_error(notes, error) from error
+
+
+def _named_exit_owners(
+    notes: pathlib.Path,
+    names: set[str],
+    local_paths: set[pathlib.Path],
+    prior: dict[pathlib.Path, _owner.Owner],
+    incoming: set[pathlib.Path],
+) -> dict[pathlib.Path, _owner.Owner]:
+    owners = prior.copy()
+    for path in sorted(incoming):
+        parts = path.relative_to(notes).parts
+        is_dated = len(parts) == 3 and len(parts[0]) == 4 and len(parts[1]) == 2 and all(p.isdigit() for p in parts[:2])
+        is_legacy = len(parts) == 2 and parts[0] in WI_STATES
+        if path.name in names and (is_dated or is_legacy):
+            local_paths.add(path)
+    for path in sorted(local_paths - owners.keys()):
+        text = _upstream_entry_text(notes, path)
+        if text is not None and (owner := _owner.from_text(text)) is not None:
+            owners[path] = owner
+    return owners
+
+
+def _upstream_entry_text(notes: pathlib.Path, path: pathlib.Path) -> str | None:
+    result = _git.run(
+        ["show", f"@{{u}}:{path.relative_to(notes).as_posix()}"], notes, check=False, capture_output=True, text=True
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def _confirmed_exit_owners(
+    notes: pathlib.Path, candidates: list[_wi_entries.EntryRecord], incoming: set[pathlib.Path]
+) -> dict[pathlib.Path, _owner.Owner]:
+    owners = {}
+    confirmed: dict[str, dict[str, _owner.Owner]] = {}
+    for path, _, text, _, _ in candidates:
+        if (owner := _owner.from_text(text)) is None:
+            continue
+        confirmed.setdefault(path.name, {})[text] = owner
+        if path not in incoming and path.is_file() and path.read_text(encoding="utf-8") == text:
+            owners[path] = owner
+
+    for path in sorted(incoming):
+        texts = confirmed.get(path.name)
+        if not texts:
+            continue
+        parts = path.relative_to(notes).parts
+        dated = (
+            len(parts) == 3
+            and len(parts[0]) == 4
+            and len(parts[1]) == 2
+            and all(part.isascii() and part.isdecimal() for part in parts[:2])
+            and (DATED_NAME.fullmatch(path.name) is None or parts[:2] == (path.name[:4], path.name[4:6]))
+        )
+        if not dated:
+            continue
+        # 担当付き候補の状態・対象repo・種別は本文で決まり、保存先に依存しない。  # pyfltr: allow-comment
+        text = _upstream_entry_text(notes, path)
+        if text is not None and (owner := texts.get(text)) is not None:
+            owners[path] = owner
+    return owners
 
 
 def transition_entries(
@@ -415,11 +539,24 @@ def transition_entries(
         check_owner = actor_is_agent and action in _owner.EXIT_ACTIONS
         prior: dict[pathlib.Path, _owner.Owner] = {}
         if check_owner:
-            records, _ = _wi_entries.read_named_entries(
-                private_notes, _wi_entries.validate_named_filenames(private_notes, filenames), target_repo=None
-            )
+            names = _wi_entries.validate_named_filenames(private_notes, filenames)
+            records, _ = _wi_entries.read_named_entries(private_notes, names, target_repo=None)
             prior = _owner.snapshot(record[0] for record in records)
-            _wi_sync.synchronize_owner_check(private_notes)
+            if _wi_sync.has_remote(private_notes) and (state == WI_STATE_PROCESSING or (state is None and action != "hold")):
+                normalized_names = {name for _, name in names}
+
+                def before_update() -> None:
+                    _guard_dirty_exit(
+                        private_notes,
+                        lambda incoming: _named_exit_owners(
+                            private_notes, normalized_names, {record[0] for record in records}, prior, incoming
+                        ),
+                        skip_push=skip_push,
+                    )
+
+                _wi_sync.synchronize_owner_check(private_notes, before_update=before_update)
+            else:
+                _wi_sync.synchronize_owner_check(private_notes)
         missing_is_conflict = action == "remove" and expected_content is not None
         paths = _resolve_transition_paths(
             private_notes,
@@ -495,6 +632,11 @@ def _bulk_transition(
     inbox_with_commit: list[str] = []
     actor_is_agent = is_agent_environment()
 
+    def before_owner_update(candidates: list[_wi_entries.EntryRecord]) -> None:
+        _guard_dirty_exit(
+            private_notes, lambda incoming: _confirmed_exit_owners(private_notes, candidates, incoming), skip_push=skip_push
+        )
+
     def apply_fn(notes: pathlib.Path, candidates: list[_wi_entries.EntryRecord]) -> list[str]:
         paths = [entry[0] for entry in candidates]
         guarded = (
@@ -551,6 +693,7 @@ def _bulk_transition(
         source=args.source,
         actor_is_agent=actor_is_agent,
         apply_fn=apply_fn,
+        before_owner_update=before_owner_update,
     )
     if action == "adopt":
         _warn_skipped_processing(inbox_with_commit)

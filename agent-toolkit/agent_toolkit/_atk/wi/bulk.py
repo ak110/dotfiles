@@ -117,7 +117,7 @@ def _remove_candidates(
 def _apply_confirmed_candidates(
     private_notes: pathlib.Path,
     normalized_repos: tuple[str, ...],
-    confirmed: CandidateSnapshot,
+    candidates: list[_wi_entries.EntryRecord],
     *,
     action: str,
     status: Iterable[str],
@@ -126,6 +126,7 @@ def _apply_confirmed_candidates(
     source: Iterable[str] | None,
     actor_is_agent: bool,
     apply_fn: ApplyCandidates,
+    before_owner_update: Callable[[list[_wi_entries.EntryRecord]], None] | None,
 ) -> list[str]:
     """remote同期後の候補を確認済み記録と突合し、内容が変わらない項目だけへ適用する。
 
@@ -134,10 +135,14 @@ def _apply_confirmed_candidates(
     """
     label = BULK_ACTION_LABELS[action]
     source_states = bulk_source_states(action, actor_is_agent=actor_is_agent)
+    confirmed = _snapshot(candidates)
     confirmed_keys = set(confirmed)
     with _wi_sync.repo_lock(private_notes):
         if actor_is_agent and action in _processing_owner.EXIT_ACTIONS:
-            _wi_sync.synchronize_owner_check(private_notes)
+            if before_owner_update is not None and _wi_sync.has_remote(private_notes):
+                _wi_sync.synchronize_owner_check(private_notes, before_update=lambda: before_owner_update(candidates))
+            else:
+                _wi_sync.synchronize_owner_check(private_notes)
         else:
             _wi_sync.pull(private_notes)
         current = _select_candidates(
@@ -180,6 +185,7 @@ def bulk_apply_entries(
     source: Iterable[str] | None,
     actor_is_agent: bool,
     apply_fn: ApplyCandidates,
+    before_owner_update: Callable[[list[_wi_entries.EntryRecord]], None] | None = None,
 ) -> list[str]:
     """対象リポジトリの候補を一覧表示し、確認後に一括でその操作を適用する。
 
@@ -204,7 +210,6 @@ def bulk_apply_entries(
         readiness = _wi_readiness.calculate_readiness(
             private_notes, normalized_repos[0] if len(normalized_repos) == 1 else None
         )
-        confirmed_snapshot = _snapshot(candidates)
 
     if not assume_yes:
         print_entries(candidates, readiness)
@@ -219,7 +224,7 @@ def bulk_apply_entries(
     return _apply_confirmed_candidates(
         private_notes,
         normalized_repos,
-        confirmed_snapshot,
+        candidates,
         action=action,
         status=status,
         entry_type=entry_type,
@@ -227,6 +232,7 @@ def bulk_apply_entries(
         source=source,
         actor_is_agent=actor_is_agent,
         apply_fn=apply_fn,
+        before_owner_update=before_owner_update,
     )
 
 
