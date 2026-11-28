@@ -171,8 +171,15 @@ def _store(windows: list[usage_observation.QuotaWindow], signature: str = "unatt
         _LOG.warning("利用枠の観測を保存できません。config usageで取得状態を確認してください: %s", error)
 
 
-def record_codex(raw: dict[str, Any], *, account: str = "unknown", contract: str = "", permission_account: str = "") -> None:
-    now = time.time()
+def record_codex(
+    raw: dict[str, Any],
+    *,
+    account: str = "unknown",
+    contract: str = "",
+    permission_account: str = "",
+    observed_at: float | None = None,
+) -> None:
+    now = time.time() if observed_at is None else observed_at
     previous = usage_settings.read_metadata("codex")
     routing = raw.get("workspaceRouting")
     routed = routing.get("chatgptAccountId") if isinstance(routing, dict) else None
@@ -188,30 +195,7 @@ def record_codex(raw: dict[str, Any], *, account: str = "unknown", contract: str
     if not contract and previous.get("account") == account:
         contract = previous.get("contract", "")
     contract = contract if contract and not contract.startswith("unknown") else f"unknown:{now}"
-    windows = []
-    for name, bucket in buckets.items():
-        if not isinstance(bucket, dict):
-            continue
-        for label, window in bucket.items():
-            if not isinstance(window, dict) or "usedPercent" not in window:
-                continue
-            windows.append(
-                usage_observation.QuotaWindow(
-                    "codex",
-                    account,
-                    f"{name}:{label}",
-                    _number(window.get("usedPercent"), 100),
-                    _timestamp(window.get("resetsAt")),
-                    now,
-                    scope="all" if name == "codex" else str(bucket.get("limitName") or name),
-                    contract=contract,
-                    limit_name=_text(bucket.get("limitName")) or _text(bucket.get("limitId")) or str(name),
-                    duration_seconds=minutes * 60
-                    if (minutes := _number(window.get("windowDurationMins"))) is not None
-                    else None,
-                )
-            )
-    _store(windows)
+    _store(_codex_windows(buckets, account=account, contract=contract, observed_at=now))
     inventory = raw.get("rateLimitResetCredits")
     additional_usage = default_bucket.get("credits", raw.get("credits"))
     details = inventory.get("credits") if isinstance(inventory, dict) else None
@@ -247,7 +231,55 @@ def record_codex(raw: dict[str, Any], *, account: str = "unknown", contract: str
             else None,
         },
         identified_account=identified,
+        observed_at=now,
     )
+
+
+def record_codex_notification(params: dict[str, Any], *, account: str, contract: str, observed_at: float) -> None:
+    bucket = params.get("rateLimits")
+    if not isinstance(bucket, dict):
+        return
+    limit_id = bucket.get("limitId")
+    if limit_id is not None and (not isinstance(limit_id, str) or not limit_id):
+        return
+    routing = params.get("workspaceRouting")
+    routed = routing.get("chatgptAccountId") if isinstance(routing, dict) else None
+    if (
+        params.get("accountId") not in (None, account)
+        or routed not in (None, account)
+        or bucket.get("planType") not in (None, contract)
+    ):
+        return
+    _store(_codex_windows({limit_id or "codex": bucket}, account=account, contract=contract, observed_at=observed_at))
+
+
+def _codex_windows(
+    buckets: dict[str, Any], *, account: str, contract: str, observed_at: float
+) -> list[usage_observation.QuotaWindow]:
+    windows: list[usage_observation.QuotaWindow] = []
+    for name, bucket in buckets.items():
+        if not isinstance(bucket, dict):
+            continue
+        for label, window in bucket.items():
+            if not isinstance(window, dict) or "usedPercent" not in window:
+                continue
+            windows.append(
+                usage_observation.QuotaWindow(
+                    "codex",
+                    account,
+                    f"{name}:{label}",
+                    _number(window.get("usedPercent"), 100),
+                    _timestamp(window.get("resetsAt")),
+                    observed_at,
+                    scope="all" if name == "codex" else str(bucket.get("limitName") or name),
+                    contract=contract,
+                    limit_name=_text(bucket.get("limitName")) or _text(bucket.get("limitId")) or str(name),
+                    duration_seconds=minutes * 60
+                    if (minutes := _number(window.get("windowDurationMins"))) is not None
+                    else None,
+                )
+            )
+    return windows
 
 
 def _text(value: object) -> str | None:

@@ -145,10 +145,10 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 
 1. 確認するかは`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」で決め、目的と認可の内側で手段だけが残る事項は自分で確定して報告する。
 2. 質問の手段は`agent-toolkit:atk-mode/references/delivery.md`「手段の選択」に従う。
-   - 推奨案を含む問いも「確認要否の判定」で必要性を確かめ、方針の承認は実回答と適用対象を対応付ける。
+   - 推奨案を含む問いも「確認要否の判定」で必要性を確かめ、方針の認識合わせでは実回答と対象を対応付ける。
      特定の見出し・ラベルや修飾の長さだけで送信を拒否しない。
    - Plan modeで同期型の`request_user_input`を使える時は、回答まで待つ。
-   - `request_user_input_async`への後続の回答は元の質問へ対応付け、方針承認の`title`・`options`と修正回答の後の改訂版の届け方は`agent-toolkit:atk-mode/playbooks/request-intake.md`手順7に従う。
+   - `request_user_input_async`への後続の回答は元の質問へ対応付け、方針の認識合わせの問いと修正回答の後に問い直す条件・改訂版の届け方は`agent-toolkit:atk-mode/playbooks/request-intake.md`手順7に従う。
    - 回答と承認の判定は`agent-toolkit:atk-mode/playbooks/confirmation.md`「未確定判断の保留と暫定判断」に従う。
 3. 回答期限の無いDefault modeでは、協調モードの確認を前の段の手段で示して回答を待つ。
    自律モードは期限の無い環境として`agent-toolkit:atk-mode/references/delivery.md`「手段の選択」の表に従い、権限拒否への確認は`agent-toolkit:atk-mode/playbooks/permission-denial.md`に従う。

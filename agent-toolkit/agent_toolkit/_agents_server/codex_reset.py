@@ -9,14 +9,14 @@ import time
 import typing
 from typing import Any
 
-from agent_toolkit._agents_server import codex_auto_reset, resume_waits, turn_state
+from agent_toolkit._agents_server import codex_auto_reset, codex_providers, codex_quota, resume_waits, turn_state
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState, utc_now
 from agent_toolkit._atk import reset_reservations, usage_refresh
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_usage_limit, state_paths, usage_observation, usage_settings
+from agent_toolkit._common import codex_usage_limit, codex_weekly, state_paths, usage_observation, usage_settings
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -162,6 +162,13 @@ class CodexResetMixin:
         if session.usage_limit_resume_at is not None and session.usage_limit_wait_count == 0:
             deadline = min(deadline, session.usage_limit_resume_at)
         permission_check = asyncio.timeout_at(deadline)
+        track = getattr(client, "request_quota", None)
+        initial = getattr(client, "quota_binding", None) if track is not None else None
+        initial_generation = client.quota_generation if track is not None else None
+        account_read: codex_quota.Read | None = None
+        limits_read: codex_quota.Read | None = None
+        confirmed_generation: int | None = None
+        prediction: tuple[float, float | None, float | None] | None = None
 
         def ensure_current_turn() -> None:
             if (
@@ -182,37 +189,71 @@ class CodexResetMixin:
             progress.stage = "応答待ち"
 
         async def request(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            nonlocal account_read, limits_read, confirmed_generation
             progress.method, progress.stage = method, "設定確認"
             if method == "account/rateLimitResetCredit/consume" and not await run_file_operation(codex_auto_reset.enabled):
                 raise AppServerError("確認中にreset許可が変わった")
             ensure_current_turn()
             progress.stage = "送出確認待ち"
+            if track is not None and method in codex_quota.QUOTA_READS:
+                reading = await track(method, params, on_sent=sent)
+                if method == "account/read":
+                    account_read = reading
+                elif confirmed_generation is None:
+                    limits_read = reading
+                    completed = codex_quota.completed_pair(account_read, limits_read)
+                    if (
+                        completed is None
+                        or completed.generation != initial_generation
+                        or completed.generation != client.quota_generation
+                        or account_read is None
+                        or not codex_providers.usage_matches_account(account_read.result, reading.result)
+                    ):
+                        raise AppServerError("正式な照会中にCodexアカウントの同一世代を確認できない")
+                    confirmed_generation = completed.generation
+                return reading.result
+            if track is not None and method == "account/rateLimitResetCredit/consume":
+                if confirmed_generation is None or client.quota_generation != confirmed_generation:
+                    raise AppServerError("送出前にCodexアカウントの同一世代を確認できない")
+                return await client.request_reset(method, params, generation=confirmed_generation, on_sent=sent)
             return await client.request(method, params, on_sent=sent)
+
+        def pace_for_read(selected: codex_weekly.Weekly) -> float | None:
+            if prediction is None or initial is None or selected.window is None:
+                return None
+            official = codex_providers.binding_from_reads(account_read, limits_read)
+            rate, ratio, resets_at = prediction
+            if (
+                official is None
+                or (official.account, official.contract, official.weekly_id)
+                != (initial.account, initial.contract, initial.weekly_id)
+                or selected.window.resetsAt != resets_at
+            ):
+                return None
+            return rate * ratio if ratio is not None else rate
 
         try:
             try:
                 async with permission_check:
                     root = await run_file_operation(state_paths.state_dir)
                     configured = await run_file_operation(codex_auto_reset.enabled)
-                    observed = await run_file_operation(usage_observation.snapshot)
-                    window_rates = observed.get("setting_rates", {}).get(usage_refresh.session_signature(session), {})
-                    weekly_rates = [
-                        window_rates.get(usage_observation.rate_key(usage_observation.QuotaWindow(**window)))
-                        for window in observed.get("windows", [])
-                        if window["engine"] == "codex" and window.get("duration_seconds") == 604800
-                    ]
-                    pace = max((rate for rate in weekly_rates if rate is not None), default=None)
-                    ratio = observed.get("activity_ratio")
-                    if pace is not None and ratio is not None:
-                        pace *= ratio
                     if configured:
+                        if initial is not None and initial.weekly_id and initial.completed.generation == initial_generation:
+                            prediction = await run_file_operation(
+                                usage_observation.weekly_prediction,
+                                account=initial.account,
+                                contract=initial.contract,
+                                window_id=initial.weekly_id,
+                                setting=usage_refresh.session_signature(session),
+                                since=initial.activity_since,
+                            )
                         result = await codex_auto_reset.check_auto_reset(
                             request,
                             state_dir=root,
                             rpc_timeout=AUTO_RESET_RPC_TIMEOUT,
                             configured=configured,
                             active=not session.interrupt_requested,
-                            pace=pace,
+                            pace_for_read=pace_for_read,
                             on_permission_confirmed=permission_confirmed,
                             shared_notes=await run_file_operation(reset_reservations.shared_notes),
                         )

@@ -9,7 +9,7 @@ import pathlib
 import time
 from typing import Any
 
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import state_paths, usage_observation
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
@@ -21,7 +21,10 @@ def context_id() -> str:
 
 
 def read_metadata(engine: str) -> dict[str, Any]:
-    return read_settings().get("metadata", {}).get(f"{context_id()}:{engine}", {})
+    key = f"{context_id()}:{engine}"
+    if engine == "codex" and (metadata := usage_observation.read_codex_metadata(key)) is not None:
+        return metadata
+    return read_settings().get("metadata", {}).get(key, {})
 
 
 def settings_path() -> pathlib.Path:
@@ -60,10 +63,12 @@ def temporary_settings() -> dict[str, str]:
     return values
 
 
-def record_metadata(engine: str, metadata: dict[str, Any], *, identified_account: str = "") -> None:
+def record_metadata(
+    engine: str, metadata: dict[str, Any], *, identified_account: str = "", observed_at: float | None = None
+) -> None:
     """契約から読めた課金・reset情報を残量と分けて表示する。"""
     try:
-        _save_metadata(engine, metadata, identified_account=identified_account)
+        _save_metadata(engine, metadata, identified_account=identified_account, observed_at=observed_at)
     except (OSError, ValueError, KeyError, TypeError) as error:
         logging.getLogger("agent-toolkit.usage").warning(
             "利用枠の付随情報を保存できません。保存先%sの権限と空き容量を確認し、"
@@ -73,7 +78,25 @@ def record_metadata(engine: str, metadata: dict[str, Any], *, identified_account
         )
 
 
-def _save_metadata(engine: str, metadata: dict[str, Any], *, identified_account: str) -> None:
+def _save_metadata(engine: str, metadata: dict[str, Any], *, identified_account: str, observed_at: float | None) -> None:
+    key = f"{context_id()}:{engine}"
+    stamp = time.time() if observed_at is None else observed_at
+    if engine == "codex":
+
+        def update(previous: dict[str, Any]) -> dict[str, Any]:
+            if (recorded := previous.get("observed_at")) is not None and recorded > stamp:
+                return previous
+            if (
+                metadata.get("permission_account") == ""
+                and identified_account
+                and identified_account == metadata.get("account") == previous.get("account")
+                and isinstance(saved := previous.get("permission_account"), str)
+            ):
+                return {**previous, **metadata, "permission_account": saved, "observed_at": stamp}
+            return {**previous, **metadata, "observed_at": stamp}
+
+        usage_observation.update_codex_metadata(key, update)
+        return
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
@@ -81,18 +104,8 @@ def _save_metadata(engine: str, metadata: dict[str, Any], *, identified_account:
         try:
             state = read_settings()
             entries = state.setdefault("metadata", {})
-            key = f"{context_id()}:{engine}"
             previous = entries.get(key, {})
-            if (
-                engine == "codex"
-                and metadata.get("permission_account") == ""
-                and identified_account
-                and identified_account == metadata.get("account") == previous.get("account")
-            ):
-                saved = previous.get("permission_account")
-                if isinstance(saved, str):
-                    metadata = {**metadata, "permission_account": saved}
-            entries[key] = {**previous, **metadata, "observed_at": time.time()}
+            entries[key] = {**previous, **metadata, "observed_at": stamp}
             if len(entries) > 256:
                 state["metadata"] = dict(sorted(entries.items(), key=lambda item: item[1]["observed_at"])[-256:])
             atomic_write(path, json.dumps(state, ensure_ascii=False, allow_nan=False) + "\n")

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from agent_toolkit._agents_server import codex as codex_backend
+from agent_toolkit._agents_server import codex_quota
 
 from pytools._internal import codex_plugin_manifests as subject
 
@@ -219,7 +220,10 @@ class _ProxyCodexClient(codex_backend.JsonRpcProcess):
         on_sent: Callable[[], None] | None = None,
         on_sent_async: Callable[[], Awaitable[None]] | None = None,
         before_send: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
+        quota_stamps: list[codex_quota.Position] | None = None,
     ) -> dict[str, Any]:
         if method == "initialize":
             params = {**(params or {}), "capabilities": {"experimentalApi": True}}
-        return await super().request(method, params, on_sent=on_sent, on_sent_async=on_sent_async, before_send=before_send)
+        return await super().request(
+            method, params, on_sent=on_sent, on_sent_async=on_sent_async, before_send=before_send, quota_stamps=quota_stamps
+        )

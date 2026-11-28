@@ -482,7 +482,9 @@ def _wait_session(
                 _outcome.report_failure(
                     f"報告用UWIのローカル保存を確認できない（ログ: {log_path}）",
                     next_action=(
-                        "ログの実行識別子に対応する報告用UWIを確認し、同じ会話を再開してreport-completionで保存する。"
+                        "ログの実行識別子に対応する報告用UWIを確認する。"
+                        "未保存なら同じ会話を再開し、完了報告の手順書"
+                        "`agent-toolkit:atk-mode/playbooks/report-completion.md`に従って保存する。"
                         "保存済みの場合はWI保存先でcommitを確認して次回の実行を待つ"
                     ),
                 )
