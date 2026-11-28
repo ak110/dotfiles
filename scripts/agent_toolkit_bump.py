@@ -1,28 +1,18 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.15"
-# dependencies = []
-# ///
-"""配布プラグインのバージョンbumpツール。
-
-指定したプラグインのClaude Code向けの版数を定める`<source>/.claude-plugin/plugin.json`と、
-`.claude-plugin/marketplace.json`の同名エントリの`version`を同時に更新する。
-対象にできるプラグインは`marketplace.json`の`plugins[]`から導き、プラグイン名を個別に固定しない。
-Codex向けmanifestはこの2ファイルから同期スクリプトで生成する。
-
-使い方:
-    scripts/agent_toolkit_bump.py [--plugin NAME] [patch|minor|major]
-"""
-
+#!/usr/bin/env -S uv run --frozen python
 import argparse
 import dataclasses
+import io
 import json
+import stat
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Literal
 
-_REPO_ROOT = Path(__file__).parent.parent
+from pytools._internal import antigravity_plugin, codex_plugin_manifests, common
+
+_REPO_ROOT = codex_plugin_manifests.repo_root()
 _MARKETPLACE_MANIFEST = _REPO_ROOT / ".claude-plugin" / "marketplace.json"
 DEFAULT_PLUGIN = "agent-toolkit"
 """`--plugin`省略時の対象。既存の規範・計画・手順書が`scripts/agent_toolkit_bump.py minor`の形で呼ぶため維持する。"""
@@ -88,7 +78,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if existing is None:
         new_version = compute_new_version(current, requested)
-        _write_version(target, new_version)
+        if not _update_manifests(target, new_version):
+            return 1
         print(f"{target.name} bump: {current} -> {new_version} ({requested}, 基準: {base} [{base_ref}])")
         return 0
 
@@ -103,7 +94,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # 上書き格上げ。基準は公開済み時点のバージョン。
     new_version = compute_new_version(base, requested)
-    _write_version(target, new_version)
+    if not _update_manifests(target, new_version):
+        return 1
     print(f"{target.name} upgrade bump: {current} -> {new_version} ({existing} -> {requested}, 基準: {base} [{base_ref}])")
     return 0
 
@@ -204,7 +196,7 @@ def _read_version_at(ref: str, target: PluginTarget) -> str | None:
         return None
 
 
-def _write_version(target: PluginTarget, new_version: str) -> None:
+def _write_version(rollback: ExitStack, target: PluginTarget, new_version: str) -> None:
     plugin_data = json.loads(target.manifest.read_text(encoding="utf-8"))
     marketplace_data = json.loads(_MARKETPLACE_MANIFEST.read_text(encoding="utf-8"))
     matched = [entry for entry in marketplace_data["plugins"] if entry.get("name") == target.name]
@@ -216,8 +208,104 @@ def _write_version(target: PluginTarget, new_version: str) -> None:
 
     plugin_data["version"] = new_version
     matched[0]["version"] = new_version
-    target.manifest.write_text(json.dumps(plugin_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    _MARKETPLACE_MANIFEST.write_text(json.dumps(marketplace_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _write_output(rollback, target.manifest, (json.dumps(plugin_data, indent=2, ensure_ascii=False) + "\n").encode())
+    _write_output(rollback, _MARKETPLACE_MANIFEST, (json.dumps(marketplace_data, indent=2, ensure_ascii=False) + "\n").encode())
+
+
+def _render_manifests() -> dict[Path, str]:
+    return codex_plugin_manifests._outputs(_REPO_ROOT)  # pylint: disable=protected-access  # noqa: SLF001
+
+
+def _render_projection(generated: dict[Path, str]) -> dict[Path, tuple[bytes, int]]:
+    return codex_plugin_manifests._codex_root_outputs(_REPO_ROOT, generated)  # pylint: disable=protected-access  # noqa: SLF001
+
+
+def _replace_output(path: Path, content: bytes, mode: int | None) -> None:
+    if not common.atomic_write_bytes(path, content, mode=mode):
+        raise OSError(f"書き込みに失敗: {path.relative_to(_REPO_ROOT)}")
+
+
+def _write_output(rollback: ExitStack, path: Path, content: bytes, mode: int | None = None) -> None:
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        for parent in reversed(path.parents):
+            if parent.is_relative_to(_REPO_ROOT) and not parent.exists():
+                parent.mkdir()
+                rollback.callback(parent.rmdir)
+        _replace_output(path, content, mode)
+        rollback.callback(path.unlink)
+        return
+
+    if not stat.S_ISREG(metadata.st_mode):
+        raise OSError(f"通常ファイルではない: {path.relative_to(_REPO_ROOT)}")
+    original = path.read_bytes()
+    original_mode = stat.S_IMODE(metadata.st_mode)
+    _replace_output(path, content, original_mode if mode is None else mode)
+    rollback.callback(_replace_output, path, original, original_mode)
+
+
+def _write_projection_delta(
+    rollback: ExitStack,
+    projection: Path,
+    before: dict[Path, tuple[bytes, int]] | None,
+    after: dict[Path, tuple[bytes, int]],
+) -> None:
+    for relative, (content, mode) in after.items():
+        path = projection / relative
+        if before is not None:
+            previous = before.get(relative)
+            if (content, mode) == previous:
+                continue
+            if relative == codex_plugin_manifests.PROJECTION_MANIFEST and (
+                previous is None or not path.is_file() or path.read_bytes() != previous[0]
+            ):
+                continue
+        _write_output(rollback, path, content, mode)
+
+
+def _update_manifests(target: PluginTarget, new_version: str) -> bool:
+    codex = _REPO_ROOT / codex_plugin_manifests.CODEX_PLUGIN_ROOT_TARGET
+    agy = {name: _REPO_ROOT / antigravity_plugin.plugin_directory(name) for name in antigravity_plugin.PLUGIN_NAMES}
+    try:
+        before = _render_manifests()
+        previous_codex = _render_projection(before) if codex.is_dir() else None
+        previous_agy = {
+            name: antigravity_plugin.outputs(_REPO_ROOT, name) if path.is_dir() else None
+            for name, path in agy.items()
+            if name == target.name or not path.is_dir()
+        }
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f"採番前の派生マニフェストの生成に失敗: {error}。原因を直して同じ採番を再実行してください。", file=sys.stderr)
+        return False
+
+    with ExitStack() as rollback:
+        try:
+            _write_version(rollback, target, new_version)
+            after = _render_manifests()
+            for relative, content in after.items():
+                if content != before.get(relative):
+                    _write_output(rollback, _REPO_ROOT / relative, content.encode())
+            _write_projection_delta(rollback, codex, previous_codex, _render_projection(after))
+            for name, previous in previous_agy.items():
+                _write_projection_delta(rollback, agy[name], previous, antigravity_plugin.outputs(_REPO_ROOT, name))
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.CalledProcessError) as error:
+            try:
+                rollback.close()
+            except OSError as restore_error:
+                print(
+                    f"採番に失敗: {error}。書き込み前の状態への復元にも失敗: {restore_error}。"
+                    "同じ採番を再実行する前に、今回変更した正本と派生を採番前の状態に戻してください。",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"採番に失敗: {error}。今回の変更を取り消しました。原因を直して同じ採番を再実行してください。",
+                    file=sys.stderr,
+                )
+            return False
+        rollback.pop_all()
+    return True
 
 
 def _print_status(target: PluginTarget, current: str, base: str, base_ref: str, existing: BumpKind | None) -> None:
@@ -231,4 +319,7 @@ def _print_status(target: PluginTarget, current: str, base: str, base_ref: str, 
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())
