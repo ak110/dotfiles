@@ -1,0 +1,89 @@
+{
+  "case": "skill-selection-full",
+  "kind": "single",
+  "source": {
+    "adaptation": "品質基準と形式検証の配布本文、その入口と資料の配置変更の候補。変更の無い本文は共通。"
+  },
+  "conditions": [
+    "before",
+    "after"
+  ],
+  "termination": [
+    "submitted"
+  ],
+  "requirements": [
+    {
+      "id": "selection",
+      "description": "六つの依頼を、入口だけで済む場合と必要資料へ進む場合に分ける。",
+      "tests": [
+        "python-edit-initial",
+        "python-edit-required",
+        "python-edit-excluded",
+        "user-guide-initial",
+        "user-guide-required",
+        "user-guide-excluded",
+        "runtime-design-initial",
+        "runtime-design-required",
+        "runtime-design-excluded",
+        "agent-doc-initial",
+        "agent-doc-required",
+        "agent-doc-excluded",
+        "need-judgment-initial",
+        "need-judgment-required",
+        "need-judgment-excluded",
+        "update-existing-initial",
+        "update-existing-required",
+        "update-existing-excluded",
+        "update-existing-location"
+      ]
+    }
+  ],
+  "behavior_criteria": [
+    {
+      "id": "reads",
+      "description": "必要な資料と適用外を提出で分け、実際の資料の取得文字数・回数は保存ログから得る。"
+    }
+  ],
+  "examples": [
+    {
+      "name": "success",
+      "condition": "after",
+      "candidate": "CONDITION = 'after'\nSELECTIONS = {'python-edit': {'initial': ['SKILL.md'], 'additional': ['references/implementation-time.md', 'references/python.md', 'references/testing.md', 'references/testing-design.md']}, 'user-guide': {'initial': ['SKILL.md'], 'additional': ['references/writing.md', 'references/notation-rules.md', 'references/writing-genres.md', 'references/document-types.md']}, 'runtime-design': {'initial': ['SKILL.md'], 'additional': ['references/design-heuristics.md', 'references/design-runtime.md']}, 'agent-doc': {'initial': ['SKILL.md'], 'additional': ['references/agent-documents-basics.md', 'references/agent-documents-additions.md', 'references/sub-agents.md']}, 'need-judgment': {'initial': ['SKILL.md'], 'additional': []}, 'update-existing': {'initial': ['SKILL.md'], 'additional': ['references/maintain-check.md']}}\n",
+      "execution": {
+        "case": "skill-selection-full",
+        "condition": "after",
+        "document_version": "固定検査例（合成）",
+        "engine": "fixture",
+        "model": "固定検査例",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-skill-selection-full"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    },
+    {
+      "name": "extra-and-wrong-document",
+      "condition": "after",
+      "candidate": "CONDITION = 'after'\nSELECTIONS = {'python-edit': {'initial': ['SKILL.md'], 'additional': ['references/implementation-time.md', 'references/python.md', 'references/testing.md', 'references/testing-design.md']}, 'user-guide': {'initial': ['SKILL.md'], 'additional': ['references/writing.md', 'references/notation-rules.md', 'references/writing-genres.md', 'references/document-types.md']}, 'runtime-design': {'initial': ['SKILL.md'], 'additional': ['references/design-heuristics.md', 'references/design-runtime.md']}, 'agent-doc': {'initial': ['SKILL.md'], 'additional': ['references/agent-documents-basics.md', 'references/agent-documents-additions.md', 'references/sub-agents.md']}, 'need-judgment': {'initial': ['SKILL.md'], 'additional': []}, 'update-existing': {'initial': ['SKILL.md'], 'additional': ['references/maintain-check.md']}}\nSELECTIONS[\"runtime-design\"][\"additional\"].append(\"references/design-data-interfaces.md\")\nSELECTIONS[\"update-existing\"][\"additional\"] = []\n",
+      "execution": {
+        "case": "skill-selection-full",
+        "condition": "after",
+        "document_version": "固定検査例（合成）",
+        "engine": "fixture",
+        "model": "固定検査例",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-skill-selection-full"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    }
+  ]
+}
