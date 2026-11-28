@@ -11,13 +11,15 @@ import copy
 import json
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
 
-from agent_toolkit._agents_server import codex_auto_reset
+from agent_toolkit._agents_server import codex_auto_reset, codex_quota, codex_reset, codex_rpc, state
 from agent_toolkit._agents_server.codex_auto_reset import check_auto_reset
+from agent_toolkit._agents_server.codex_manager_contract import CodexManager
+from agent_toolkit._common import state_paths, usage_observation
 
 
 class _RPC:
@@ -84,6 +86,65 @@ async def test_disabled_configuration_still_reads_limits(tmp_path):
     assert result.rate_limits == rpc.limits
     assert not result.reset_confirmed
     assert not rpc.consumptions
+
+
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.asyncio
+async def test_periodic_reset_does_not_use_a_prediction_from_an_earlier_generation(tmp_path, monkeypatch, changed):
+    rpc = _RPC(used=95)
+    rpc.account["account"]["planType"] = "pro"
+    rpc.account["workspaceRouting"] = {"chatgptAccountId": "fixture"}
+    monkeypatch.setattr(codex_auto_reset.time, "time", lambda: 1_899_999_000)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(codex_auto_reset, "enabled", lambda: True)
+    monkeypatch.setattr(codex_auto_reset.reset_reservations, "shared_notes", lambda: tmp_path)
+    monkeypatch.setattr(usage_observation, "weekly_prediction", lambda **_fields: (0.1, 0.1, 1_900_000_000))
+
+    class Peer:
+        quota_generation = 0
+        quota_binding = codex_quota.Binding("fixture", "pro", codex_quota.Position(0, 0, 0), "codex:secondary")
+        sequence = 0
+
+        async def request_quota(self, method, params, *, on_sent):
+            start = codex_quota.Position(self.quota_generation, self.sequence, 0)
+            on_sent()
+            result = await rpc(method, params)
+            self.sequence += 1
+            if changed and method == "account/rateLimits/read":
+                self.quota_generation += 1
+            return codex_quota.Read(result, start, codex_quota.Position(self.quota_generation, self.sequence, 0))
+
+        async def request_reset(self, method, params, *, generation, on_sent):
+            assert generation == self.quota_generation
+            on_sent()
+            return await rpc(method, params)
+
+    class Runner(codex_reset.CodexResetMixin):
+        def _owned_client(self, _session):
+            return peer
+
+        def _auto_reset_eligible(self, session):
+            del session  # noqa
+            return True
+
+        @staticmethod
+        def _apply_auto_reset_result(session, result):
+            del session, result  # noqa
+
+        def schedule_archive(self, _session):
+            pass
+
+        async def _notify_waiters(self):
+            pass
+
+    peer = Peer()
+    runner = cast(CodexManager, Runner())
+    session = state.SessionState("fixture", str(tmp_path), engine="codex")
+    await runner._check_auto_reset(  # pylint: disable=protected-access
+        session, cast(codex_rpc.JsonRpcProcess, peer), session.turn_seq
+    )
+    assert len(rpc.consumptions) == (0 if changed else 1)
+    assert rpc.calls[:2] == [("account/read", {"refreshToken": False}), ("account/rateLimits/read", {})]
 
 
 @pytest.mark.parametrize("active,reset", [(False, 1900000000), (True, 200)])

@@ -73,7 +73,7 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks import session_title, termination_evidence, work_contract
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-lazy from agent_toolkit._hooks.pretooluse import intake_edit, user_facing_checks
+lazy from agent_toolkit._hooks.pretooluse import intake_edit
 
 _SKILL_COMMAND_PATTERN = re.compile(r"\A(?:agent-toolkit:)?([A-Za-z0-9][A-Za-z0-9_-]*)\b")
 _HARNESS_MESSAGE_RE = re.compile(r"^\s*(?:\[SYSTEM NOTIFICATION - NOT USER INPUT\]\s*)?<task-notification\b")
@@ -191,9 +191,6 @@ def main(payload_text: str) -> int:
     full_name, arguments = skill_modes.resolve_work(typed_name, arguments) if not delegated else (typed_name, arguments)
     named_by_entry = full_name != typed_name
     work = full_name.removeprefix("agent-toolkit:")
-
-    if is_codex:
-        user_facing_checks.observe_async_policy_reply(session_id, prompt)
 
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
