@@ -1,7 +1,9 @@
 import pathlib
 import tomllib
 
-from agent_toolkit._common import commit_hook_environment
+import pytest
+
+from agent_toolkit._common import commit_hook_environment, fixture_commit_scope
 
 
 def test_merge_codex_config_preserves_other_settings_and_is_idempotent(tmp_path: pathlib.Path) -> None:
@@ -57,3 +59,38 @@ def test_only_git_commit_and_verification_script_retain_fixed_hooks(tmp_path: pa
     assert commit_hook_environment.atk_environment(["run-script", "plan-check"], environment) == {
         "GIT_CONFIG_PARAMETERS": "'color.ui'='never'",
     }
+
+
+@pytest.mark.parametrize("active", (False, True))
+@pytest.mark.parametrize("independent_objects", (False, True))
+@pytest.mark.parametrize("observed_init", (False, True))
+@pytest.mark.parametrize("same_session", (False, True))
+def test_fixture_repository_requires_all_boundary_conditions(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    active: bool,
+    independent_objects: bool,
+    observed_init: bool,
+    same_session: bool,
+) -> None:
+    root = tmp_path.resolve()
+    repository = root / "pytest" / "fixture"
+    git_dir = repository / ".git"
+    git_dir.mkdir(parents=True)
+    session_id = "owner"
+    fixture_commit_scope.start(root, session_id)
+    try:
+        monkeypatch.setattr(fixture_commit_scope, "process_scope", lambda _environment: root)
+        if observed_init:
+            fixture_commit_scope.observe_initialization(git_dir, repository, {})
+        (git_dir / "objects").mkdir()
+        objects = git_dir / "objects" if independent_objects else root / "external-objects"
+        if not active:
+            fixture_commit_scope.end(root)
+
+        accepted = fixture_commit_scope.initialized_repository(
+            root, repository, git_dir, git_dir, objects, session_id if same_session else "other", {}
+        )
+        assert accepted is (active and independent_objects and observed_init and same_session)
+    finally:
+        fixture_commit_scope.end(root)
