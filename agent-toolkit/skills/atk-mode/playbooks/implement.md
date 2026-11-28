@@ -14,7 +14,7 @@ AWIの保存までは`add-awi-by-user`と同じ手順で行う。
 1. `agent-toolkit:atk-mode/playbooks/add-awi-by-user.md`の「手順」と「起草と保存」を、AWIの保存まで行う。
    `agent-toolkit:atk-mode/playbooks/request-intake.md`の手順4〜7を、方針を提示する前に適用する。
    外部資料がある時は手順1の作業契約に記録し、手順5の表を手順6で点検する。
-   方針の承認時のhookが届かない場合も同じ項目を点検し、実行レビューは補完とする。
+   方針は着手前に`request-intake.md`の手順7で確かめ、実行レビューはその点検を補完する。
    同書「セッション境界」の成果物の制限は実装に適用せず、投入中の中止は同節の「中止と再開」に従う。
    新規のAWIは`atk wi add --hold`で保留のまま保存し、既存のAWIを更新する場合は同書の保留を解かずに残す。
 2. 同書「起草と保存」の手順4で投入を1回だけ終える（登録0件なら本書はここで終わる）。
@@ -34,7 +34,7 @@ AWIの保存までは`add-awi-by-user`と同じ手順で行う。
    - 例: `git worktree add -b feat/<短い識別名> <一時ディレクトリ> <完全OID>`。
    - 主作業ツリーは変更せず、対象リポジトリのプロジェクト規範に従って隔離worktree内の環境を準備する（`mise trust`、依存同期など）。
 4. 実装し、変更範囲を検証してcommitする。
-   - 合意済みの方針を変える時は、`agent-toolkit:atk-mode/playbooks/request-intake.md`の手順7の確認条件を変更後の方針に当てはめ、本人の判断が必要なら変更に着手する前に合意を得直す。
+   - 認識合わせの後に方針を変える時は、`agent-toolkit:atk-mode/playbooks/request-intake.md`の手順7で、報告で進める場合、改訂版を確かめる場合、事前に認可を得る場合を分ける。
    - 保留中のAWIを列挙した計画を`agent-toolkit:atk-mode/playbooks/write-plan.md`に従って作る（`source: implement`のAWIは詳細化の対象外で、本文をそのまま実装と実行レビューの基準にする）。
      実行レビュー指摘管理表と対応記録は計画と同じstemに置き、手順7で一時資源を回収する前に`atk plans commit`で計画バンドルを保存する。
    - 実装・テスト・変更範囲の検証（`agent-basics:check-execution`と対象リポジトリの検証規範）を行い、`agent-toolkit:atk-mode/playbooks/commit.md`に従って一時ブランチへcommitする。
