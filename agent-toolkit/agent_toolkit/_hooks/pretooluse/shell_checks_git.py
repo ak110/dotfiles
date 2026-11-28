@@ -119,10 +119,10 @@ def check_shared_stash_creation(command: str) -> str | None:
             if _stash_help_only(args):
                 continue
         return _block_notice(
-            "共有のGit stashを作ると、専用worktreeを片付けても他の作業に退避が残ります。",
+            "`git stash`で作った共有の退避は、専用作業ツリーを片付けてもリポジトリに残ります。",
             fix=(
-                "担当の差分は一時コミットにするか、旧worktreeに残したまま別の専用worktreeへ移ってください。"
-                "認可済みの既存差分の退避・復元には作業用ブランチと退避物の手順に従ってください。"
+                "担当の差分は一時コミットにするか、元の作業ツリーに残したまま別の`専用worktree`へ移ってください。"
+                "認可済みの既存差分の退避・復元には、作業用ブランチと退避物の手順に従ってください。"
             ),
         )
     return None

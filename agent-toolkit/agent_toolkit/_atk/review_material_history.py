@@ -98,13 +98,20 @@ def materialize(base_diff: pathlib.Path, change_diff: pathlib.Path) -> MaterialH
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="基準と変更の差分を独立したレビュー用Gitの2つのcommitへ変換する。")
-    parser.add_argument("base_diff", type=pathlib.Path, help="基準の差分ファイルの絶対パス")
-    parser.add_argument("change_diff", type=pathlib.Path, help="変更の差分ファイルの絶対パス")
+    parser.add_argument("base_diff", type=pathlib.Path, metavar="PATH", help="基準の差分ファイルの絶対パス")
+    parser.add_argument("change_diff", type=pathlib.Path, metavar="PATH", help="変更の差分ファイルの絶対パス")
     args = parser.parse_args()
     try:
         result = materialize(args.base_diff, args.change_diff)
     except (OSError, RuntimeError, ValueError) as error:
-        next_action.report(str(error), next_action="入力差分とGitの診断を確かめ、原因を直してから変換を再実行する")
+        next_action.report(
+            str(error),
+            next_action=(
+                "差分ファイルの絶対パスと診断を確認してください。原因を直したら "
+                "`atk run-script materialize-review-history -- <基準の差分ファイルの絶対パス> "
+                "<変更の差分ファイルの絶対パス>` を実行してください。"
+            ),
+        )
         return 1
     print(json.dumps({"repo": str(result.repo), "base": result.base, "head": result.head}, ensure_ascii=False))
     return 0
