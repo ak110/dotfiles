@@ -214,7 +214,8 @@ def _absorbed_enqueues(records: list[dict[str, typing.Any]]) -> set[int]:
             queued = [records[queued_index].get("content") for queued_index in queue]
             candidates = [item for item in queued if prompt is not None and queued_prompt_text(item) == prompt]
             if identity is not None or len(candidates) != 1 or any(not isinstance(item, (str, list)) for item in queued):
-                queue.clear()
+                if operation != "remove":
+                    queue.clear()
                 continue
             content = candidates[0]
 

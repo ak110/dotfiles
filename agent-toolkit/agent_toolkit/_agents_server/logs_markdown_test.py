@@ -177,6 +177,30 @@ def test_batch_absorptions_pair_with_delivery_identity(tmp_path: pathlib.Path) -
     assert markdown.split("## Human\n\n")[1].split() == [text, text, text]
 
 
+@pytest.mark.parametrize("unknown_first", [True, False], ids=["unknown-first", "known-first"])
+def test_contentless_remove_keeps_other_pending_delivery(tmp_path: pathlib.Path, *, unknown_first: bool) -> None:
+    known_text = "本文のある画像を見て"
+    unknown_text = "本文のない画像を見て"
+    unknown_enqueue = _enqueue(None, 1 if unknown_first else 2)
+    del unknown_enqueue["content"]
+    known_enqueue = _enqueue(known_text, 2 if unknown_first else 1)
+    unknown_remove = _absorb(None, delivery_id="unknown")
+    del unknown_remove["content"]
+    enqueues = [unknown_enqueue, known_enqueue] if unknown_first else [known_enqueue, unknown_enqueue]
+    records = [
+        *enqueues,
+        unknown_remove,
+        _absorb(known_text, delivery_id="known"),
+        _image_delivery(unknown_text, 3, delivery_id="unknown"),
+        _image_delivery(known_text, 4, delivery_id="known"),
+    ]
+
+    markdown = logs_markdown.render_session("claude", records, "session-1", tmp_path / "session-1.jsonl")
+
+    assert [line for line in markdown.splitlines() if line in (unknown_text, known_text)] == [unknown_text, known_text]
+    assert "画像の偽本文" not in markdown
+
+
 def test_source_uuid_delivery_is_used_at_most_once(tmp_path: pathlib.Path) -> None:
     text = "同じ説明をして"
     removal = {**_absorb(text), "commandUuid": "source"}
