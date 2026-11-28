@@ -44,6 +44,20 @@ def _human(text: str) -> dict[str, Any]:
     return {"type": "user", "origin": {"kind": "human"}, "message": {"content": text}}
 
 
+def _queued_image(text: str, *, origin: str | None = "human", image_text: str = "") -> dict[str, Any]:
+    attachment: dict[str, Any] = {
+        "type": "queued_command",
+        "prompt": [
+            {"type": "text", "text": text[:5]},
+            {"type": "image", "source": {"data": "aW1hZ2U="}, "text": image_text},
+            {"type": "text", "text": text[5:]},
+        ],
+    }
+    if origin is not None:
+        attachment["origin"] = {"kind": origin}
+    return {"type": "attachment", "attachment": attachment}
+
+
 def _record(monkeypatch: pytest.MonkeyPatch, manager: Any, path: pathlib.Path, *, engine: str = "claude") -> Mock:
     context = Mock(
         return_value={
@@ -70,7 +84,20 @@ async def _instruction(inputs: dict[str, Any]) -> str:
 
 @pytest.mark.parametrize(
     "invalid",
-    ["implicit", "negative", "mention", "other-session", "other-target", "agent-summary", "expanded", "cancelled"],
+    [
+        "implicit",
+        "negative",
+        "mention",
+        "other-session",
+        "other-target",
+        "agent-summary",
+        "expanded",
+        "cancelled",
+        "cancelled-by-image-caption",
+        "queued-peer",
+        "queued-originless",
+        "queued-image-metadata",
+    ],
 )
 @pytest.mark.asyncio
 async def test_user_override_refuses_nonmatching_evidence(
@@ -105,13 +132,21 @@ async def test_user_override_refuses_nonmatching_evidence(
             inputs["model_type"] += ",codex:unapproved/high"
         elif invalid == "cancelled":
             entries.append(_human("やはり上書きは取り消して、設定を使う。"))
+        elif invalid == "cancelled-by-image-caption":
+            entries.append(_queued_image("やはり上書きは取り消して、設定を使う。"))
+        elif invalid == "queued-peer":
+            entries = [_queued_image(approved, origin="peer")]
+        elif invalid == "queued-originless":
+            entries = [_queued_image(approved, origin=None)]
+        elif invalid == "queued-image-metadata":
+            entries = [_queued_image("", image_text=approved)]
         _save(record, *entries)
         with pytest.raises(ToolError, match="役割起動ではmodel_typeを省き、自由本文では目的に合う工程名"):
             await mcp_tools.mcp.call_tool("start", inputs)
         assert not backend.start_calls
 
 
-@pytest.mark.parametrize("kind", ["session", "codex", "wi", "answer", "plain"])
+@pytest.mark.parametrize("kind", ["session", "queued-image", "codex", "wi", "answer", "plain"])
 @pytest.mark.asyncio
 async def test_public_start_accepts_scoped_human_selection(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, kind: str
@@ -136,6 +171,14 @@ async def test_public_start_accepts_scoped_human_selection(
             if kind == "plain":
                 approved = f"{tmp_path}で{inputs['mode']}の「{inputs['prompt']}」は{_MODEL}で。"
             _save(record, _human(approved))
+        elif kind == "queued-image":
+            _save(
+                record,
+                _human("前の指示"),
+                _queued_image(approved, image_text="別のモデルを使って"),
+                _queued_image("機械入力", origin="peer"),
+            )
+            inputs["model_override_evidence"] = f"session:{_OWNER}:2"
         elif kind == "codex":
             _save(record, {"type": "event_msg", "payload": {"type": "user_message", "message": approved}})
         else:

@@ -7,8 +7,8 @@ import re
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import shared_layout
-from agent_toolkit._common import state_paths
+from agent_toolkit._agents_server import notice_inbox, notify, shared_layout
+from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 
@@ -210,6 +210,38 @@ def test_agents_notify_uses_unique_name(notify_environment: pathlib.Path) -> Non
             atk.main(["agents", "notify", "--body", body])
 
     assert len(list(notify_environment.iterdir())) == 2
+
+
+@pytest.mark.parametrize("retry", [False, True], ids=["no-resend", "resend"])
+def test_saved_notice_survives_lost_success_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, retry: bool
+) -> None:
+    environment = {"AGENT_TOOLKIT_OWNER_SESSION": "root", "CODEX_THREAD_ID": "child"}
+    session_registry.publish(
+        "child", state=session_registry.PublicationState.PENDING_RUNNING, launcher_session_id="root", state_root=tmp_path
+    )
+    body = "受け取った事実を保存"
+
+    def lose_success(_message: str) -> None:
+        raise BrokenPipeError("sender stopped before receiving stdout")
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(notify.outcome, "report_success", lose_success)
+        with pytest.raises(BrokenPipeError, match="before receiving stdout"):
+            notify.send_notification(body, environment=environment, state_root=tmp_path)
+
+    directory = shared_layout.notices_directory("root", tmp_path)
+    assert len(list(directory.iterdir())) == 1
+    if retry:
+        assert notify.send_notification(body, environment=environment, state_root=tmp_path) == 0
+        assert len(list(directory.iterdir())) == 2
+
+    def collect() -> list[dict[str, str]]:
+        return notice_inbox.take_notices("root", "child", tmp_path, recipient_session_id="root", owner_status_file="root.json")
+
+    assert [_notice_body(notice["body"]) for notice in collect()] == [body] * (2 if retry else 1)
+    assert not collect()
+    assert not list(directory.iterdir())
 
 
 def test_agents_notify_rejects_relative_body_file(capsys: pytest.CaptureFixture[str]) -> None:

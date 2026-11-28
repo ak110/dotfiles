@@ -240,7 +240,7 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
     output.add_argument(
         "--summary-only",
         action="store_true",
-        help="一致した項目ごとに`filename`・`summary`・`match_count`を持つ1件1行のJSON Linesを出力する。",
+        help="一致した項目ごとに`filename`・`summary`・`match_count`・`state`を持つ1件1行のJSON Linesを出力する。",
     )
     grep.add_argument(
         "--type", choices=("all", *_wi_constants.WI_TYPES), default="all", help="出力対象種別。省略時は全種別を表示する。"

@@ -8,7 +8,7 @@ import typing
 from collections.abc import Coroutine
 from typing import Any
 
-from agent_toolkit._agents_server import lifetime, service_io, session_errors
+from agent_toolkit._agents_server import codex_quota, lifetime, service_io, session_errors
 from agent_toolkit._agents_server.codex_protocol import AppServerError, ResourceReleaseError
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import finish_task
@@ -17,6 +17,19 @@ from agent_toolkit._common import codex_models
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
+
+
+def _notification_uses_client(message: dict[str, Any]) -> bool:
+    method = message.get("method")
+    if not isinstance(method, str):
+        return False
+    if method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
+        return True
+    if method != "hook/completed":
+        return False
+    params = message.get("params")
+    run = params.get("run") if isinstance(params, dict) else None
+    return isinstance(run, dict) and run.get("eventName") == "preCompact"
 
 
 class CodexClientsMixin:
@@ -33,7 +46,10 @@ class CodexClientsMixin:
             raise RuntimeError("サービス実行contextがありません")
 
         async def notification(message: dict) -> None:
-            await self._handle_notification(message)
+            if _notification_uses_client(message):
+                await self._handle_notification(message, client=client)
+            else:
+                await self._handle_notification(message)
             params = message.get("params")
             if (
                 runtime.started is not None
@@ -83,7 +99,10 @@ class CodexClientsMixin:
         runtime = service_io.current()
 
         async def on_notification(message: dict[str, Any]) -> None:
-            await self._handle_notification(message)
+            if _notification_uses_client(message):
+                await self._handle_notification(message, client=client)
+            else:
+                await self._handle_notification(message)
             params = message.get("params")
             if (
                 runtime is not None

@@ -80,17 +80,37 @@ def test_codex_keeps_multiple_limit_ids_and_account() -> None:
     assert next(window for window in windows if window["window_id"] == "other:secondary")["used_percent"] is None
 
 
-def test_codex_notification_retains_verified_account_and_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_codex_notification_retains_verified_account_and_contract() -> None:
     auth = {"account": {"email": "user@example.test"}, "workspaceRouting": {"chatgptAccountId": "workspace"}}
     usage_refresh.record_codex(
-        {"rateLimits": {"primary": {"usedPercent": 20, "resetsAt": 1000}}},
+        {
+            "rateLimits": {"primary": {"usedPercent": 20, "resetsAt": 1000}},
+            "ordinaryUsageAllowed": False,
+            "rateLimitResetCredits": {"availableCount": 1, "credits": []},
+        },
         account=usage_refresh.codex_account(auth),
         contract="plan",
     )
-    monkeypatch.setattr(usage_refresh.time, "time", lambda: 101.0)
-    usage_refresh.record_codex({"rateLimits": {"primary": {"usedPercent": 21, "resetsAt": 1000}}})
+    before = usage_settings.read_metadata("codex")
+    usage_refresh.record_codex_notification(
+        {"rateLimits": {"primary": {"usedPercent": 21, "resetsAt": 1000}}},
+        account="workspace",
+        contract="plan",
+        observed_at=101,
+    )
+    usage_refresh.record_codex_notification(
+        {"rateLimits": {"limitId": "other", "limitName": "Other", "primary": {"usedPercent": 81}}},
+        account="workspace",
+        contract="plan",
+        observed_at=102,
+    )
     windows = usage_observation.snapshot()["current_windows"]
     assert {(window["account"], window["contract"]) for window in windows} == {("workspace", "plan")}
+    assert [(window["window_id"], window["used_percent"], window["observed_at"]) for window in windows] == [
+        ("codex:primary", 21, 101),
+        ("other:primary", 81, 102),
+    ]
+    assert usage_settings.read_metadata("codex") == before
 
 
 def test_interleaved_windows_use_their_own_activity_interval(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -242,7 +262,7 @@ def test_refresh_uses_explicit_authentication_after_parent_isolation(monkeypatch
 
 
 @pytest.mark.parametrize(
-    ("notification", "keep"),
+    ("next_read", "keep"),
     [
         ({"accountId": "workspace"}, True),
         ({"workspaceRouting": {"chatgptAccountId": "workspace"}}, True),
@@ -252,7 +272,7 @@ def test_refresh_uses_explicit_authentication_after_parent_isolation(monkeypatch
     ],
 )
 @pytest.mark.asyncio
-async def test_codex_permission_account_tracks_identified_account(notification, keep) -> None:
+async def test_codex_permission_account_tracks_identified_account(next_read, keep, tmp_path) -> None:
     async def request(method, _params):
         if method == "account/read":
             return {
@@ -264,12 +284,12 @@ async def test_codex_permission_account_tracks_identified_account(notification, 
     await usage_refresh._codex_usage(request)  # pylint: disable=protected-access
     permission = usage_settings.read_metadata("codex")["permission_account"]
     assert permission == hashlib.sha256(b"user@example.test").hexdigest()
-    assert "user@example.test" not in usage_settings.settings_path().read_text("utf-8")
-    usage_refresh.record_codex(notification)
+    assert b"user@example.test" not in (tmp_path / "usage-observations.sqlite3").read_bytes()
+    usage_refresh.record_codex(next_read)
     assert usage_settings.read_metadata("codex")["permission_account"] == (permission if keep else "")
 
 
-def test_codex_stores_projected_details_and_weekly_selection() -> None:
+def test_codex_stores_projected_details_and_weekly_selection(tmp_path) -> None:
     weekly = {"windowDurationMins": 10080, "usedPercent": 20, "resetsAt": 1000}
     usage_refresh.record_codex(
         {
@@ -297,7 +317,7 @@ def test_codex_stores_projected_details_and_weekly_selection() -> None:
     assert metadata["credits"] == {"hasCredits": True, "unlimited": False, "balance": "1.5"}
     assert metadata["reset_available_count"] == 0
     assert metadata["reset_credit_details"] == [{"resetType": "codexRateLimits", "status": "used"}]
-    assert "private-" not in usage_settings.settings_path().read_text("utf-8")
+    assert b"private-" not in (tmp_path / "usage-observations.sqlite3").read_bytes()
 
 
 def test_weekly_validation_failure_does_not_discard_observation() -> None:

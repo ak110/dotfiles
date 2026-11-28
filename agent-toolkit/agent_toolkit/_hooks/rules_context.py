@@ -161,14 +161,7 @@ def compose_session_start(
                         "\nbatchの起動から保存までは、"
                         "`agent-toolkit:atk-mode/playbooks/review-session-batch.md`を全文読んで従ってください。"
                     )
-                playbook = f"完了報告の手順書`{completion_playbook_path()}`"
-                if host == "claude":
-                    guidance += (
-                        f"\n次の終了契約: {playbook}の全文を`Read`または`Bash`で受け取るか、"
-                        "`/atk-mode report-completion`を起動してください。"
-                    )
-                else:
-                    guidance += f"\n次の終了契約を読んでください: {playbook}"
+                guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
             if not resume_only:
                 parts.append(
                     message_format.auto_message(

@@ -240,6 +240,39 @@ def test_push_reports_output_of_unresolved_first_push(
 
 
 @pytest.mark.usefixtures("remote_sync")
+@pytest.mark.parametrize("remote_accepted", [False, True], ids=["before-acceptance", "response-lost"])
+@REAL_GIT_CPU
+def test_next_sync_keeps_one_update_after_failed_push(tmp_path: pathlib.Path, remote_accepted: bool) -> None:
+    local, _peer = _init_diverged_mq_repos(tmp_path)
+    origin = tmp_path / "origin.git"
+    base = git_repository.git_output(origin, "rev-parse", "refs/heads/main")
+    _finish_entry(local, "2026-08-31T04:00:00Z", note="採用")
+    update = git_repository.git_output(local, "rev-parse", "HEAD")
+    fault = subprocess.CalledProcessError(1, ["git", "push"], stderr="connection closed")
+
+    def push_without_response(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
+        if args != ["push"] or remote_accepted:
+            _atk_git_sync._run_git(args, cwd, forward_error_output=forward_error_output)
+        if args == ["push"]:
+            raise fault
+
+    with _atk_git_sync.repo_lock(local), pytest.raises(subprocess.CalledProcessError) as failed:
+        _atk_git_sync.push_pending_commits(local, run_git=push_without_response)
+
+    assert failed.value is fault
+    assert git_repository.git_output(origin, "rev-parse", "refs/heads/main") == (update if remote_accepted else base)
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == update
+    assert not git_repository.git_output(local, "status", "--porcelain")
+
+    with _atk_git_sync.repo_lock(local):
+        assert _atk_git_sync.push_pending_commits(local) == (0 if remote_accepted else 1)
+
+    assert git_repository.git_output(origin, "rev-list", f"{base}..refs/heads/main").splitlines() == [update]
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == update
+    assert not git_repository.git_output(local, "status", "--porcelain")
+
+
+@pytest.mark.usefixtures("remote_sync")
 def test_pull_suppresses_output_of_recovered_first_merge(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],

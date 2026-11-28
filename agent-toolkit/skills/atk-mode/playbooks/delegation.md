@@ -137,7 +137,7 @@
      直接の`WebFetch`を持たない会話でWebページを読む標準の手段のため、取得にはそのまま使う。
    - ユーザーが明示した場合。
    - 本書「会話を引き継ぐ委譲」でforkを選ぶ場合。
-   組み込みの委譲の依頼文には、`/atk-mode subagent <役割名>`の起動か、`agent-toolkit:atk-mode/playbooks/subagent.md`と役割文書の絶対パスを書く。
+   組み込みの委譲の依頼文には、[`/atk-mode subagent <役割名>`](subagent.md)の起動か、`agent-toolkit:atk-mode/playbooks/subagent.md`と役割文書の絶対パスを書く。
 4. 役割文書を指定する委譲は、委譲元の会話を引き継がない形で起動する。
    Codexで`agents_server`を使えず組み込みの委譲で代える時は、`spawn_agent`に`fork_turns: "none"`を明示する。
 5. 起動時の可用性の障害による候補の切り替えはサーバーに任せる。

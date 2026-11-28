@@ -223,10 +223,13 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
                     escalate_on_repeat=False,
                 )
             )
-        if decision.block is None:
-            user_facing_checks.record_policy_question(payload, session_id, tool_name, tool_input)
-            if not is_codex and tool_name == "Bash" and str(payload.get("tool_use_id", "")).startswith("repl_"):
-                observe_repl_bash(payload)
+        if (
+            decision.block is None
+            and not is_codex
+            and tool_name == "Bash"
+            and str(payload.get("tool_use_id", "")).startswith("repl_")
+        ):
+            observe_repl_bash(payload)
         return _emit(decision, pending_notices, is_codex=is_codex, shell_tool=tool_name in _SHELL_TOOL_NAMES)
 
 
@@ -313,8 +316,14 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
                 "同じ本文と判定の未送達記録を確認できない。", fix="未送達の通知と同じ本文・判定かを確かめてください。"
             )
         )
-    if reapproval_block := user_facing_checks.policy_reapproval_block(payload, tool_name, tool_input, session_id):
-        return Decision(block=reapproval_block)
+    if (
+        tool_name == ("request_user_input" if is_codex else "AskUserQuestion")
+        and not is_antigravity_payload(payload)
+        and (review := user_facing_checks.recommendation_review(payload, tool_name, tool_input, session_id))
+    ):
+        if not is_codex and (language := user_facing_checks.decide_user_facing_text_tool(payload, tool_name, tool_input).block):
+            return Decision(block=f"{review}\n\n{language}")
+        return Decision(block=review)
     if tool_name in user_facing_checks.USER_FACING_TEXT_TOOL_NAMES:
         return user_facing_checks.decide_user_facing_text_tool(payload, tool_name, tool_input)
     if is_send_to_user_tool(tool_name):

@@ -118,13 +118,21 @@ def test_codex_projection_preserves_command_without_replacement() -> None:
 def test_codex_projection_omits_events_without_allowlisted_handler(manifest_root: Path) -> None:
     """許可表に無いイベントはhooks.jsonにあってもCodexへ配布しない。"""
     hooks = json.loads((manifest_root / subject.HOOKS_SOURCE).read_text(encoding="utf-8"))
-    hooks["hooks"]["PreCompact"] = [{"hooks": [{"type": "command", "command": "uv run --no-project --script other.py"}]}]
+    unprojected = [{"hooks": [{"type": "command", "command": "uv run --no-project --script other.py"}]}]
+    hooks["hooks"]["PermissionRequest"] = unprojected
+    hooks["hooks"]["PreCompact"] = unprojected
     (manifest_root / subject.HOOKS_SOURCE).write_text(json.dumps(hooks), encoding="utf-8")
 
     subject.sync(manifest_root)
 
     generated = json.loads((manifest_root / subject.HOOKS_TARGET).read_text(encoding="utf-8"))["hooks"]
-    assert "PreCompact" not in generated
+    assert "PermissionRequest" not in generated
+    assert generated["PreCompact"] == [
+        {
+            "matcher": "auto",
+            "hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "precompact" + subject.HOOK_FAILURE_SUFFIX}],
+        }
+    ]
     assert set(generated) == set(subject.CODEX_HOOK_ALLOWLIST) | set(subject.CODEX_ONLY_HOOKS)
 
 

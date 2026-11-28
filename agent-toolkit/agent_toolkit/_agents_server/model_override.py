@@ -28,6 +28,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text, report_lines
+from agent_toolkit._common.transcript import queued_prompt_text
 
 
 def directive(scope: str, phase: str, model_type: str) -> str:
@@ -59,7 +60,7 @@ def _last_input(records: Iterable[object], engine: str) -> tuple[int, str] | Non
             if not isinstance(item, dict) or not isinstance(item.get("origin"), dict) or item["origin"].get("kind") != "human":
                 continue
             if record.get("type") == "attachment" and item.get("type") == "queued_command":
-                text = item.get("prompt")
+                text = queued_prompt_text(item.get("prompt"))
             elif record.get("type") == "user":
                 message = record.get("message")
                 text = as_text(message.get("content")) if isinstance(message, dict) else None

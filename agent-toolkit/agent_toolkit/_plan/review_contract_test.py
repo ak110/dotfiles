@@ -200,6 +200,44 @@ def test_inline_code_punctuation_is_not_a_requirement_boundary(unit: str, headin
     review_contract.validate_origin_verdicts(result, {_FIRST: original})
 
 
+@pytest.mark.parametrize(
+    ("passage_template", "first", "second", "unit_with_closer"),
+    [
+        (
+            "```text\n{first} {second}\n```",
+            "方針は大体いい気がするけど、見直し自体はこのセッションで全部やるんだよ？",
+            "(add-awi-by-userってそういうものだよね？)",
+            2,
+        ),
+        ("> {first}{second}", "「設定を読む（確認する！）」", "結果を保存する。", 1),
+        ("- {first} {second}", "(Read settings!)", "[Save the result?]", 2),
+        (
+            "{first} {second}",
+            "(example.testのreport.mdとv2.3.1、mode(!)test、``例: `x`? 次!`` を確認する.)",
+            "結果を保存する。",
+            1,
+        ),
+    ],
+    ids=["original-fence", "blockquote", "list", "paragraph"],
+)
+def test_sentence_closers_stay_in_the_verbatim_requirement(
+    passage_template: str, first: str, second: str, unit_with_closer: int
+) -> None:
+    passage = passage_template.format(first=first, second=second)
+    originals = {_FIRST: f"## ユーザー指摘の逐語引用\n\n{passage}\n"}
+    first_row = f"{_FIRST} 原文要求1「{first}」: 達成 — 根拠: 第1の要求を確認した\n"
+    second_row = f"{_FIRST} 原文要求2「{second}」: 達成 — 根拠: 第2の要求を確認した\n"
+    result = first_row + second_row + f"{_FIRST} 引用照合1: 達成 — 根拠: 原文要求1・原文要求2\n"
+    review_contract.validate_origin_verdicts(result, originals)
+
+    with pytest.raises(ValueError, match=r"引用照合1\.2: 原文要求の達成または除外の判定が無い"):
+        review_contract.validate_origin_verdicts(result.replace(second_row, "").replace("・原文要求2", ""), originals)
+
+    unit = (first, second)[unit_with_closer - 1]
+    with pytest.raises(ValueError, match=f"原文要求{unit_with_closer}の逐語・達成判定を照合できない"):
+        review_contract.validate_origin_verdicts(result.replace(f"「{unit}」", f"「{unit[:-1]}」"), originals)
+
+
 @pytest.mark.parametrize("same_block", [True, False])
 def test_duplicate_exclusion_applies_only_to_its_occurrence(*, same_block: bool) -> None:
     unit = "受入時に保存を実行する。"

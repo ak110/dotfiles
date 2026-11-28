@@ -160,7 +160,8 @@
    - `ファイル名`を受け取った要求は新規に保存せず、`atk wi show --pull`で取得した現行本文を改訂して`atk wi edit <ファイル名> --body-file <原稿の絶対パス>`で保存する。
    - 投入は要求ごとに1回だけ行う。
    - 同じリポジトリ・宛先系統・調査基点で同時に確定した複数のAWIは、`--body-file`を反復して1回の`atk wi add`にまとめる（努力目標。commitとpushを1回にするため）。
-   - 同じリポジトリの組では、先行原稿のfrontmatterに`key: prevention`、後続原稿に`needs: [prevention]`、本文の参照に`{{key:prevention}}`の形を使う。
+   - 新規原稿の一括保存で`key`と`needs`を組にして依存を指定するのは、同じリポジトリで`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「AWIの粒度と統合」に従い別件とした組に限る。
+     先行原稿のfrontmatterに`key: prevention`、後続原稿に`needs: [prevention]`、本文の参照に`{{key:prevention}}`の形を使う。
      原稿を手で書き換えず、検収した組を1回の`atk wi add`へ渡す。
      `atk`が正式名へ解決する。
    - 宛先リポジトリが異なる組では、先行項目を先に保存し、後続の本文と依存の指定に正式なファイル名を使う。
