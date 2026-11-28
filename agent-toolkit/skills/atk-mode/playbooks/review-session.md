@@ -237,6 +237,11 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 対象なし・指摘なしでもその結果と範囲、点検または比較した版を記す。
 途中の失敗は対象なし・指摘なしとして報告しない。
 提案があれば識別子（例: `P1`）、観測した劣化・崩れ、是正案を記す。
+境界に原因がある設計の提案例（`github.com/ak110/dotfiles`の`agent-toolkit/agent_toolkit/_atk/`配下）: UWI本文のどの行を問いとするかを、`atk wi`と`atk serve`が別々の規則で選んでいる。
+問いを選ぶ判断は`wi/formatters.py`に戻す。
+これで画面側の`serve/wi_operations.py`の独自抽出を省き、CLIの`--summary-only`の出力形式は保てる。
+互換処理と補償コードの見分け方は`agent-basics:writing-standards/references/design-heuristics.md`「責務帰属（SRP）分析の観点」を参照する。
+
 保存時に `--question-type=choice --choices "推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る"` を指定する。
 提案が無ければ、結果を確認する問いに `--question-type=yes-no` を指定する。
 UWI本文に、巡回がユーザーの実際の回答を読み、選ばれた提案だけをAWIにする手順を書く。
