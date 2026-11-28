@@ -55,6 +55,7 @@ import sys
 import typing
 
 from agent_toolkit._atk import run_command
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
@@ -348,13 +349,12 @@ def _static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
         attributes = run_command.verification_input_attributes([pyfltr], root)
         if attributes is None:
             return None
-        settings = subprocess.run(
+        settings = process_tree.run_with_timeout(
             [pyfltr, "config", "list", "--global", "--output-format", "json"],
             cwd=root,
             env=env,
             capture_output=True,
             timeout=_QUERY_TIMEOUT_SECONDS,
-            check=False,
         )
         if settings.returncode:
             return None

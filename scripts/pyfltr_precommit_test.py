@@ -697,6 +697,7 @@ def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
     monkeypatch.setattr(pyfltr_precommit, "current_branch", lambda directory: "develop")
     monkeypatch.setattr(pyfltr_precommit, "find_reusable_run", lambda *a: pyfltr_precommit.Reuse(None, "pytest未実施"))
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    monkeypatch.setattr(pyfltr_precommit.process_tree, "run_with_timeout", run)
 
     target = "src/a.py"
     (repo / target).write_text("x = 2\n", encoding="utf-8")

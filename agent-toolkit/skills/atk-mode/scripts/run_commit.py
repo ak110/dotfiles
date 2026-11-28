@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     deadline = time.monotonic() + args.timeout
     try:
         precheck = commit_hook_environment.message_precheck_command(sys.executable, arguments)
-        if precheck and (status := subprocess.run(precheck, check=False, timeout=min(args.timeout, 15)).returncode):
+        if precheck and (status := process_tree.run_with_timeout(precheck, timeout=min(args.timeout, 15)).returncode):
             return status
     except subprocess.TimeoutExpired as error:
         next_action.report(
