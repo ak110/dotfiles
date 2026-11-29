@@ -1,0 +1,562 @@
+import datetime
+import json
+from pathlib import Path
+
+import pytest
+
+from agent_toolkit._atk.config_settings import ConfiguredRepository
+from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
+from agent_toolkit._atk.wi.readiness import ReadinessResult
+from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
+from agent_toolkit._hooks import progress_evidence, progress_self_check
+from agent_toolkit._testing import git_repository
+
+
+def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
+    target = "github.com/example/foo"
+    wi = "20261129-022850-001.md"
+    previous, successor = "prior-session", "next-session"
+    source = tmp_path / "work-contract.md"
+
+    def write(**decision):
+        row = {"対象": target, "WI": wi, "旧担当": previous, **decision}
+        source.write_text(f"## 完遂事項\n\n- 移管: {json.dumps(row, ensure_ascii=False)}\n\n## 守る制約\n", encoding="utf-8")
+
+    def details():
+        return progress_self_check.transfers(tmp_path, assigned, frozenset({target}), 1800.0)
+
+    assigned = progress_evidence.Assignments(complete=True, live_sessions=frozenset({previous}))
+    write(新担当=None)
+    assert "未実行" in details()[0]
+    write(新担当=successor, 再確認時刻="1970-01-01T01:00:00+00:00", 待機理由="既存の正式検証が終了するまで")
+    assert "待機中" in details()[0]
+    write(新担当=successor)
+    assigned.live_sessions = frozenset({previous, successor})
+    assert "起動受付のみ" in details()[0]
+    assigned.receipts.add((successor, target, wi))
+    assert "旧担当の終了待ち" in details()[0]
+    assigned.terminal_sessions.add(previous)
+    assigned.live_sessions = frozenset({successor})
+    assert details() == ()
+    assigned.terminal_sessions.clear()
+    assigned.receipts.clear()
+    assigned.live_sessions = None
+    assert "根拠未確認" in details()[0]
+
+
+def test_repository_transfer_uses_the_existing_work_contract_and_each_receipt(tmp_path):
+    decision = tmp_path / "work-contract.md"
+    decision.write_text(
+        "## 完遂事項\n\n- repo-dotfiles-2を終了し、引き継ぎ記録の未完WIで直営レーンを起動する。\n",
+        encoding="utf-8",
+    )
+    target = "github.com/example/foo"
+    previous = "prior-session"
+    items = {(target, "20261129-022850-001.md"), (target, "20261129-022850-002.md")}
+    assigned = progress_evidence.Assignments(
+        complete=True,
+        live_sessions=frozenset({previous}),
+        repository_sessions={"repo-dotfiles-2": {previous}},
+        pending_by_parent={previous: items},
+    )
+
+    def inspect():
+        return progress_self_check.transfers(tmp_path, assigned, frozenset({target}), 3600.0, frozenset(items))
+
+    assert "旧担当が稼働中" in inspect()[0]
+    assigned.live_sessions = frozenset()
+    assert "終了・実受領の根拠未確認" in inspect()[0]
+    assigned.terminal_sessions.add(previous)
+    assert "移管未実行" in inspect()[0] and "実受領を未確認2件" in inspect()[0]
+    assigned.direct_selection.add(min(items))
+    assert "起動受付後の受領待ち1件" in inspect()[0]
+    assigned.direct_receipts.add(min(items))
+    assert "実受領を未確認1件" in inspect()[0]
+    assigned.direct_receipts.update(items)
+    assert not inspect()
+
+
+def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
+    names = tuple(f"20261129-000000-{index:03}.md" for index in range(1, 8))
+    target = "github.com/example/foo"
+    starts = dict(zip(names[:4], (3000.0, 1500.0, 2500.0, 3500.0), strict=True))
+
+    def adopted(name):
+        stamp = datetime.datetime.fromtimestamp(starts[name] + 600, datetime.UTC).isoformat()
+        return Path(name), target, f"## 処理結果\n\n- 処理日時: {stamp}", "adopted", "awi"
+
+    snapshot = RepositorySnapshot(
+        ConfiguredRepository(target, tmp_path, tmp_path / ".git"),
+        (
+            *(adopted(name) for name in names[:3]),
+            *((Path(name), target, "", "processing", "awi") for name in (names[3], names[4], names[6])),
+            (Path(names[5]), target, "", "inbox", "awi"),
+        ),
+        ReadinessResult(ready=names[3:]),
+        tmp_path,
+    )
+    result = progress_self_check.time_overruns(snapshot, starts, {(target, names[4]): 3200.0, (target, names[5]): 1.0}, 4000.0)
+    assert result == (((names[4], 800.0, 600.0, 3, True), (names[5], 3999.0, 600.0, 3, True)), (names[6],))
+    assert progress_self_check.time_overruns(snapshot, None, {}, 4000.0) is None
+
+
+def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp_path, monkeypatch):
+    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    names = [f"20261129-022850-{index:03}.md" for index in range(1, 23)]
+    assigned = progress_evidence.Assignments(complete=True)
+    assigned.targets.add(repo.key)
+    for session, wi in zip(("lane-01", "lane-02"), names, strict=False):
+        assigned.wis.add((repo.key, wi))
+        assigned.receipts.add((session, repo.key, wi))
+        assigned.lane_worktrees[(repo.key, session)] = tmp_path
+    assigned.selection.update((repo.key, name) for name in names[:-1])
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
+
+    def point(*, can_start, full=False):
+        candidates = (*names[:19], names[-1]) if full else names if can_start else names[:-1]
+        scope = RepositorySnapshot(
+            repo,
+            tuple((Path(name), repo.key, "", "inbox", "awi") for name in names),
+            ReadinessResult(ready=tuple(candidates), internal_dependency_waits=() if can_start else (names[-1],)),
+            tmp_path,
+        )
+        snapshot = ProgressWiSnapshot((), (scope,), (repo,))
+        return progress_self_check._point_text("fixture", snapshot, 4000.0, {})
+
+    result = point(can_start=True)
+    assert "配分候補の書込対象未確認1件" in result
+    assert "処理可能な担当なし1件" in result
+    assert "上限を使用中" in point(can_start=True, full=True)
+    assigned.writes.update({(repo.key, name): frozenset() for name in (*names[:2], names[-1])})
+    result = point(can_start=True)
+    assert "稼働2/3レーン、処理可能な担当なし1件" in result
+    assert names[-1] in result
+    assert "稼働2/3レーン" not in point(can_start=False)
+    assigned.writes[(repo.key, names[0])] = frozenset({"shared.py"})
+    assigned.writes[(repo.key, names[-1])] = frozenset({"shared.py"})
+    result = point(can_start=True)
+    assert "稼働中の担当と書込対象が重なるため待機1件" in result
+    assert "処理可能な担当なし1件" in result
+    assert "書込対象が重ならない配分候補" not in result
+
+
+@pytest.mark.parametrize(
+    ("status", "result", "message"),
+    [
+        (0, {"wrapper_exit_code": 0}, None),
+        (7, {"wrapper_exit_code": 7}, "統合検証が失敗"),
+        (124, {"wrapper_exit_code": 124, "timed_out": True}, "統合検証が時間切れ"),
+        (7, {"wrapper_exit_code": 7, "git_head": "b" * 40}, "統合検証の結果未確認"),
+        (7, None, "統合検証の結果未確認"),
+        (None, None, "統合検証の結果未確認"),
+    ],
+)
+def test_verification_uses_current_owned_record(tmp_path, status, result, message):
+    head = "a" * 40
+    path = tmp_path / "record.json"
+    if result is not None:
+        path.write_text(json.dumps({"git_head": head, **result}), encoding="utf-8")
+    receipt = {"record_path": str(path), "child_exit_code": status}
+    if status is not None:
+        receipt["wrapper_exit_code"] = status
+    record = {"integration": {"phase": "verified", "new_head": head, "results": {"verification-project-0": receipt}}}
+    assert progress_evidence._verification_failure(record, tmp_path) == ((head, message) if message else None)
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_unpushed_integration_uses_tracking_ref_not_old_selection_mark(tmp_path):
+    worktree = git_repository.init_repository(
+        tmp_path / "repo", initial_branch="main", origin=str(tmp_path / "remote"), commit_message="先行公開"
+    )
+    ref = "refs/remotes/origin/main"
+    git_repository.run_git(worktree, "update-ref", ref, "HEAD")
+    git_repository.run_git(worktree, "branch", "--set-upstream-to=origin/main", "main")
+    git_repository.run_git(worktree, "commit", "--allow-empty", "-m", "新しい統合")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    repo = ConfiguredRepository("github.com/example/foo", worktree, worktree / ".git")
+    scope = RepositorySnapshot(repo, (), ReadinessResult(), tmp_path)
+    old, new = "20261129-022850-001.md", "20261129-022850-002.md"
+    assigned = progress_evidence.Assignments(
+        integrated_marks={(repo.key, old), (repo.key, new)}, integrations={(repo.key, new): (head, "main")}
+    )
+
+    assert progress_evidence.awaiting_push(scope, assigned, frozenset({old, new})) == (new,)
+    git_repository.run_git(worktree, "update-ref", ref, "HEAD")
+    assert progress_evidence.awaiting_push(scope, assigned, frozenset({old, new})) == ()
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monkeypatch):
+    worktree = git_repository.init_repository(tmp_path / "repo", commit_message="レビュー対象")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    root = tmp_path / "agent"
+    root.mkdir()
+    formal = root / "formal-review.md"
+    formal.write_text(f"レビューHEAD: {head}\n未解決の指摘数: 1\n", encoding="utf-8")
+    monkeypatch.setattr("agent_toolkit._atk.managed_temp.find_session_temp", lambda _session: root)
+    current_lane = ("github.com/example/foo", "lane-01")
+    assigned = progress_evidence.Assignments(lane_worktrees={current_lane: worktree})
+
+    def record(stamp, *, active=False, round_number="2", source=formal, followups=(), body=None):
+        info = ResumeInfo(
+            "codex",
+            str(worktree),
+            None,
+            None,
+            "review",
+            "delegate",
+            1,
+            "running" if active else "completed",
+            LaunchInfo(
+                followup_prompts=followups,
+                final_responses=((1, body if body is not None else f"状態: completed\n正式原本: {source}"),),
+            ),
+            session_updated_at=datetime.datetime.fromtimestamp(stamp, datetime.UTC).isoformat(),
+        )
+        progress_evidence._read_review(assigned, "reviewer", info, {"対象HEAD": head, "round": round_number}, active, 4000.0)
+
+    record(1000.0, round_number="1")
+    assert progress_evidence.review_problems(assigned) == ()
+    record(2000.0)
+    assert progress_evidence.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
+    record(2100.0, active=True, round_number="3")
+    assert progress_evidence.review_problems(assigned) == ()
+
+    git_repository.run_git(worktree, "commit", "--allow-empty", "-m", "再レビュー対象")
+    latest = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    recheck = root / "review-arbitrary-name.md"
+    recheck.write_text(f"レビューHEAD: {latest}\n未解決の指摘数: 1\n", encoding="utf-8")
+    record(2200.0, round_number="1", source=recheck, followups=("再レビューせよ\nround: 2",))
+    assert progress_evidence.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
+    record(2300.0, round_number="3", body=f"レビューHEAD: {latest}\n未解決の指摘数: 2\n")
+    assert progress_evidence.review_problems(assigned) == ((*current_lane, "実行レビュー第3回の未解決2件"),)
+    record(2400.0, round_number="3", body=f"レビューHEAD: {head}\n未解決の指摘数: 2\n")
+    assert progress_evidence.review_problems(assigned) == ()
+
+
+def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch):
+    from agent_toolkit._common import session_record_paths  # pylint: disable=import-outside-toplevel
+
+    first_head = "a" * 40
+    final_head = "b" * 40
+    failed = f"レビューHEAD: {first_head}\n未解決の指摘数: 2"
+    passed = f"レビューHEAD: {final_head}\n未解決の指摘数: 0"
+    record = tmp_path / "review.jsonl"
+    monkeypatch.setattr(session_record_paths, "find_codex_records", lambda _session: (record,))
+    record.write_text(
+        json.dumps(
+            {
+                "timestamp": "1970-01-01T00:50:00+00:00",
+                "type": "response_item",
+                "payload": {
+                    "role": "assistant",
+                    "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": failed}],
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    info = ResumeInfo(
+        "codex",
+        str(tmp_path),
+        None,
+        None,
+        "review",
+        "delegate",
+        3,
+        "completed",
+        LaunchInfo(
+            final_responses=((2, failed), (3, passed)),
+            followup_prompts=(f"再レビューせよ\nround: 3\n対象HEAD: {final_head}",),
+        ),
+        session_updated_at="1970-01-01T01:00:00+00:00",
+    )
+    assigned = progress_evidence.Assignments()
+    progress_evidence._read_review(assigned, "review", info, {"対象HEAD": first_head, "round": "2"}, False, 4000.0)
+    assert assigned.review_failures == {("review", 2): 3000.0}
+    assert assigned.latest_review[tmp_path] == (3600.0, final_head, None)
+    assert not assigned.review_history_missing
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_current_restart_requires_a_committed_current_boundary(tmp_path):
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="隔離したWIキュー")
+    path = notes / "wi.md"
+    body = "## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n"
+    path.write_text(body, encoding="utf-8")
+    git_repository.run_git(notes, "add", "--", path.name)
+    git_repository.run_git(notes, "commit", "-m", "最新の再開区分を保存")
+    boundary = float(git_repository.git_output(notes, "show", "-s", "--format=%ct", "HEAD"))
+
+    assert not progress_self_check.current_restart(notes, path, body, boundary - 1)
+    assert progress_self_check.current_restart(notes, path, body, boundary + 1)
+    assert not progress_self_check.current_restart(notes, path, "## 別の見出し\n", boundary + 1)
+
+
+def test_publication_progress_distinguishes_ci_correction_from_interruption(tmp_path):
+    assignments = progress_evidence.Assignments()
+    correction = "続行できない区分: owner_input\n続行できない理由: CIの修正が必要\nCIの結果: CI修正待ち\n"
+    incomplete = "続行できない区分: external_wait\n続行できない理由: CIが未照会\n"
+    cases = (
+        (1000, 1, correction, None),
+        (1100, 2, correction, "公開CIの修正待ち"),
+        (1200, 2, incomplete, "公開工程が中断。CI・反映の完了と再開位置を確認する"),
+        (1300, 2, "公開完了\n", None),
+    )
+    for stamp, turn, response, expected in cases:
+        info = ResumeInfo(
+            "codex",
+            str(tmp_path),
+            None,
+            None,
+            "execute",
+            "delegate",
+            2,
+            "completed",
+            LaunchInfo(final_responses=((turn, response),)),
+            session_updated_at=datetime.datetime.fromtimestamp(stamp, datetime.UTC).isoformat(),
+        )
+        progress_evidence._publication_result(assignments, info, True, 4000.0)
+        assert assignments.publication_results[tmp_path] == (stamp, expected, None)
+
+
+def test_wi_elapsed_uses_separate_observed_work_sizes(tmp_path):
+    key = "github.com/example/foo"
+    names = [f"20261129-000000-{i:03}.md" for i in range(1, 10)]
+    starts = {name: 100.0 if i < 6 else 1000.0 for i, name in enumerate(names)}
+
+    def row(name, age, state):
+        stamp = datetime.datetime.fromtimestamp(starts[name] + age, datetime.UTC).isoformat()
+        return Path(name), key, f"## 処理結果\n\n- 処理日時: {stamp}", state, "awi"
+
+    records = tuple(row(name, 300 if i < 3 else 1500, "adopted") for i, name in enumerate(names[:6]))
+    pending = tuple(row(name, 0, "processing") for name in names[6:])
+    scope = RepositorySnapshot(
+        ConfiguredRepository(key, tmp_path, tmp_path / ".git"), (*records, *pending), ReadinessResult(), tmp_path
+    )
+    writes = {(key, n): frozenset({"one.py"} if n in (*names[:3], names[6]) else {"one.py", "two.py"}) for n in names[:8]}
+    result = progress_self_check.time_overruns(scope, starts, {}, 1800.0, writes=writes, waiting=frozenset({names[8]}))
+    assert result == (((names[6], 800.0, 300.0, 3, False),), ())
+
+
+@pytest.mark.parametrize("occupied", [False, True])
+def test_verification_slot_evidence_does_not_claim_a_lane_wait(monkeypatch, occupied):
+    from types import SimpleNamespace
+
+    from pyfltr.command import execution_slot
+
+    monkeypatch.setattr(execution_slot, "slot_count", lambda: 2)
+    owners = [SimpleNamespace(is_alive=lambda: True)] * (2 if occupied else 1)
+    monkeypatch.setattr(execution_slot, "read_owners", lambda: owners)
+    message = progress_self_check._verification_capacity()
+    assert ("全2枠の保持を確認" in message) is occupied
+    assert ("個別の待機は未確認" in message) is not occupied
+
+
+def test_owned_plan_assignment_uses_current_related_wis_not_title(tmp_path, monkeypatch):
+    from agent_toolkit._plan import locations, owner_records
+
+    monkeypatch.setattr(locations, "working_plans_root", lambda: tmp_path)
+    lane = tmp_path / "lane"
+    wi = "20261129-111054-001.md"
+    unrelated = "20261129-111054-002.md"
+    current = tmp_path / "plan.md"
+    current.write_text(
+        f"---\nlaunch_route: process-wi\ntarget_repo: {lane.as_posix()}\nrelated_wis:\n  - {wi}\n---\n# {unrelated}\n",
+        encoding="utf-8",
+    )
+    owner_records.write_owner_record(current, session_id="root")
+    assert progress_evidence._owned_plan_wis("root") == ({lane: {wi}}, False)
+    assert progress_evidence._owned_plan_wis("unrelated") == ({}, False)
+    current.write_text("# plan", encoding="utf-8")
+    assert progress_evidence._owned_plan_wis("root") == ({}, True)
+
+
+def test_publication_problem_tracks_the_matched_branch_or_reports_unknown(tmp_path, monkeypatch):
+    a, b = (
+        ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git", branch) for branch in ("develop", "stable")
+    )
+    snapshot = ProgressWiSnapshot(
+        (), tuple(RepositorySnapshot(repo, (), ReadinessResult(), tmp_path) for repo in (a, b)), (a, b)
+    )
+    head = "a" * 40
+    issue = "公開CIの修正待ち"
+    assigned = progress_evidence.Assignments(publication_results={tmp_path: (10.0, issue, head)})
+    monkeypatch.setattr(
+        progress_evidence, "_matches_branch_head", lambda cwd, branch, oid: (cwd, branch, oid) == (tmp_path, "develop", head)
+    )
+    assert progress_evidence.publication_problems(snapshot, assigned) == ((a.key, issue),)
+    assigned.publication_results[tmp_path] = (10.0, issue, None)
+    findings = progress_evidence.publication_problems(snapshot, assigned)
+    assert findings == ((f"{a.key}、{b.key}", f"公開結果の系統を未確認（{issue}）"),)
+
+
+def test_throughput_reads_batched_adoption_and_addition_from_queue_history(tmp_path):
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="隔離したWIキュー")
+    files = [notes / f"2026/11/20261129-123000-{n:03}.md" for n in range(1, 4)]
+    files[0].parent.mkdir(parents=True)
+    for path in files:
+        path.write_text("state: processing\n", encoding="utf-8")
+    git_repository.run_git(notes, "add", "--", "2026")
+    git_repository.run_git(notes, "commit", "-m", "chore: add 3 awi items")
+    for path in files[:2]:
+        path.write_text("state: adopted\n", encoding="utf-8")
+    git_repository.run_git(notes, "commit", "-am", "chore: process 2 entries (adopted)")
+    touched = files[-1]
+    touched.write_text("state: rejected\n", encoding="utf-8")
+    git_repository.run_git(notes, "commit", "-am", "chore: process 1 entry (rejected)")
+    now = float(git_repository.git_output(notes, "show", "-s", "--format=%ct", "HEAD"))
+    summary = progress_self_check._throughput_history(notes, now)
+    assert summary is not None
+    additions, adoptions = summary
+    assert set(additions) == {path.name for path in files}
+    assert set(adoptions) == {path.name for path in files[:2]}
+
+
+def test_throughput_goal_moves_after_two_consecutive_results():
+    first = {"time": 0, "target": ("30", "30", "31", "達成"), "actions": set()}
+    second = {"time": 3600, "target": ("30", "30", "30", "達成"), "actions": set()}
+    assert progress_self_check._throughput_target([first, second], 7199, 36) == (
+        "次回の3時間目標: 36件（前値30件）。",
+        "評価間",
+    )
+    assert progress_self_check._throughput_target([], 7199, 36, previous=3600) == (
+        "3時間目標: 過去の評価を取得できないため未確認。",
+        "未確認",
+    )
+    assert progress_self_check._throughput_target([first, second], 7200, 35) == (
+        "3時間目標: 36件、前値30件、実績35件、未達。",
+        "未達",
+    )
+    third = {"time": 7200, "target": ("36", "30", "35", "未達"), "actions": {"検証"}}
+    fourth = {"time": 10800, "target": ("36", "30", "31", "未達"), "actions": {"割当"}}
+    assert progress_self_check._throughput_target([third, fourth], 14400, 30) == (
+        "3時間目標: 30件、前値30件、実績30件、達成。",
+        "達成",
+    )
+
+
+def test_progress_reports_threshold_boundaries_without_making_missing_history_zero(tmp_path, monkeypatch):
+    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    wi = "20261129-123000-001.md"
+    scope = RepositorySnapshot(repo, ((Path(wi), repo.repo_id, "", "inbox", "awi"),), ReadinessResult(ready=(wi,)), tmp_path)
+    snapshot = ProgressWiSnapshot((), (scope,), (repo,))
+    current = 18000.0
+    assigned = progress_evidence.Assignments(complete=True, selection={(repo.key, wi)})
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
+    monkeypatch.setattr(progress_self_check, "_throughput_history", lambda *_args: None)
+    monkeypatch.setattr(progress_self_check, "_queue_pressure", lambda _now: (2, 5, 899))
+    monkeypatch.setattr(progress_self_check, "_load_pressure", lambda: (7.9, 4))
+    point = progress_self_check._point_text("fixture", snapshot, current, {})
+    assert "adopted 未確認" in point
+    assert "処理可能の残り1件" in point
+    assert "要打ち手:" not in point
+
+    monkeypatch.setattr(progress_self_check, "_queue_pressure", lambda _now: (2, 6, 10))
+    monkeypatch.setattr(progress_self_check, "_load_pressure", lambda: (8.0, 4))
+    assigned.selection.clear()
+    point = progress_self_check._point_text("fixture", snapshot, current, {})
+    assert "検証枠の飽和" in point
+    assert "CPUの飽和" in point
+    assert "担当のいないWI" in point
+
+
+def test_notice_uses_the_interval_before_reserving_the_next_notice(monkeypatch):
+    previous = 2000.0
+    state = {progress_self_check.STATE_KEY: {"main": {"started_at": 100.0, "last_notified_at": previous}}}
+
+    def update(_session, apply):
+        assert apply(state) is state
+        return True
+
+    def see_previous(_session, _actor, _now, context, **_kwargs):
+        assert context[progress_self_check.STATE_KEY]["main"]["last_notified_at"] == previous
+        return "", None
+
+    monkeypatch.setattr(progress_self_check, "update_state", update)
+    monkeypatch.setattr(progress_self_check, "is_main_agent_context", lambda *_args: True)
+    monkeypatch.setattr(progress_self_check, "is_delegated", lambda *_args: False)
+    monkeypatch.setattr(progress_self_check.process_loop_session, "is_identified_process_loop_session", lambda *_args: True)
+    monkeypatch.setattr(progress_self_check, "_new_wi_text", see_previous)
+    result = progress_self_check.claim_notice({"session_id": "fixture"}, now=4700.0)
+    assert result
+    assert state[progress_self_check.STATE_KEY]["main"]["last_notified_at"] == 4700.0
+
+
+def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_path, monkeypatch):
+    from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
+
+    wi = "20261129-022850-001.md"
+    key = "github.com/example/foo"
+    common = tmp_path / ".git"
+    old = progress_evidence._LaneSelection(
+        common,
+        frozenset({wi}),
+        frozenset(),
+        frozenset(),
+        {wi: 1200.0},
+        {},
+        None,
+        {wi: frozenset({"old.py"})},
+    )
+    new = progress_evidence._LaneSelection(common, frozenset(), frozenset(), frozenset(), {}, {}, None, {})
+    old_info = ResumeInfo(
+        "codex",
+        str(tmp_path),
+        None,
+        None,
+        "execute",
+        "delegate",
+        1,
+        "completed",
+        LaunchInfo(task_role="exec.subagent.md"),
+    )
+    live_info = ResumeInfo(
+        "codex",
+        str(tmp_path),
+        None,
+        None,
+        "execute",
+        "delegate",
+        1,
+        "running",
+        LaunchInfo(task_role="exec.subagent.md"),
+    )
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    records = {
+        "old": session_registry.SessionResolution(
+            session_registry.Resolution.TERMINAL, resume_info=old_info, owner_root_session_id="root"
+        ),
+        "new": SimpleNamespace(
+            state=session_registry.Resolution.RUNNING,
+            resume_info=live_info,
+            handoff_info=None,
+            live_executors=(object(),),
+            resume_pending=False,
+            owner_root_session_id="root",
+        ),
+    }
+    monkeypatch.setattr(session_registry, "resolve", records.__getitem__)
+    monkeypatch.setattr(progress_evidence, "_current_lane", lambda info, *_args: old if info is old_info else new)
+    assigned = progress_evidence.Assignments(complete=True)
+    scan = progress_evidence._AssignmentScan(
+        assigned,
+        "root",
+        {"new": None},
+        {wi: [(tmp_path, common, key)]},
+        3600,
+        lambda *_args: None,
+        target_keys=((common, key),),
+    )
+    record = {"owner_agent_id": "main"}
+    progress_evidence._assigned_session(scan, "old", record, tmp_path)
+    progress_evidence._assigned_session(scan, "new", record, tmp_path)
+
+    assert assigned.selection == set()
+    assert assigned.for_wi(key, wi) is False
+    assert assigned.selected_by[(key, wi)] == 1200.0
+    assert assigned.writes[(key, wi)] == frozenset({"old.py"})
+    assert assigned.lane_pending == {(key, "new"): set()}

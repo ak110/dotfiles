@@ -9,13 +9,15 @@
 """
 
 import json
+import re
 from collections.abc import Iterator
 lazy import hashlib
 lazy import os
+lazy import unicodedata
 
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._hooks import notice
-lazy from agent_toolkit._common import session_state, transcript
+lazy from agent_toolkit._common import process_loop_session, session_state, transcript
 lazy from agent_toolkit._common.completion_exit import ui_receipt
 lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
@@ -58,8 +60,8 @@ def send_required(entries: list[dict]) -> bool:
     return False
 
 
-def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
-    calls: dict[str, tuple[int, str]] = {}
+def _send_attempts(entries: list[dict]) -> Iterator[tuple[int, int, str | None, dict, dict]]:
+    calls: dict[str, tuple[int, str | None]] = {}
     for index, entry in enumerate(entries):
         message = entry.get("message")
         blocks = message.get("content") if isinstance(message, dict) else None
@@ -71,20 +73,178 @@ def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
                 and block.get("type") == "tool_use"
                 and is_send_to_user_tool(block.get("name"))
                 and isinstance(identifier := block.get("id"), str)
-                and isinstance(args := block.get("input"), dict)
-                and isinstance(text := args.get("message"), str)
             ):
-                calls[identifier] = index, text
+                args = block.get("input")
+                text = args.get("message") if isinstance(args, dict) else None
+                calls[identifier] = index, text if isinstance(text, str) else None
             elif (
                 entry.get("type") == "user"
                 and block.get("type") == "tool_result"
-                and block.get("is_error") is not True
                 and isinstance(identifier := block.get("tool_use_id"), str)
-                and identifier in calls
+                and (request := calls.pop(identifier, None)) is not None
             ):
-                sent_at, sent_text = calls.pop(identifier)
-                if ui_receipt(entry, block) is not None:
-                    yield sent_at, index, sent_text
+                sent_at, sent_text = request
+                yield sent_at, index, sent_text, entry, block
+
+
+def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
+    for sent, index, text, entry, block in _send_attempts(entries):
+        if text is not None and block.get("is_error") is not True and ui_receipt(entry, block) is not None:
+            yield sent, index, text
+
+
+_PROGRESS_HEADER = '<atk-auto source="progress-self-check" kind="notice">'
+_PROGRESS_BLOCK_SOURCE = "atk-throughput-report"
+_PROGRESS_TAIL_BYTES = 4 * 1024 * 1024
+_ACTION_CATEGORIES = (
+    "レーン数の増減",
+    "割当の寄せ直し",
+    "ffの順番・まとめ方の変更",
+    "検証の再利用・影響範囲への縮小",
+    "担当の起動・回収",
+    "レビューのエスカレーション対応",
+)
+
+
+def _progress_actions(body: str) -> set[str]:
+    actions: set[str] = set()
+    for line in body.splitlines():
+        if not line.startswith("打ち手: "):
+            continue
+        text = unicodedata.normalize("NFKC", line.removeprefix("打ち手: "))
+        category, _, details = text.partition(":")
+        target, separator, change = details.partition(";")
+        old, arrow, new = change.partition("→")
+        if category.strip() not in _ACTION_CATEGORIES or not separator or not arrow:
+            continue
+        subject, before, after = (re.sub(r"\s+", "", value).casefold().strip("。") for value in (target, old, new))
+        if subject and before and after and before != after:
+            actions.add(f"{category.strip()}:{subject};{before}→{after}")
+    return actions
+
+
+def throughput_records(path: object) -> list[dict]:
+    if not isinstance(path, str) or not path:
+        return []
+    try:
+        offset = max(0, os.stat(path).st_size - _PROGRESS_TAIL_BYTES)
+        data = transcript.read_transcript_bytes(path, offset=offset)
+    except OSError, ValueError:
+        return []
+    if data is None:
+        return []
+    entries = []
+    for line in data.split(b"\n")[bool(offset) :]:
+        if not any(
+            marker in line for marker in (b"progress-self-check", b"send_to_user", b"tool_result", b"atk-throughput-report")
+        ):
+            continue
+        try:
+            entry = json.loads(line)
+        except UnicodeError, ValueError:
+            continue
+        if isinstance(entry, dict) and not entry.get("isSidechain"):
+            entries.append(entry)
+    sends = list(delivered_messages(entries))
+    rejections = _report_rejections(entries)
+    records: list[dict] = []
+    for index, entry in enumerate(entries):
+        attachment = entry.get("attachment")
+        if not isinstance(attachment, dict) or attachment.get("type") != "hook_additional_context":
+            continue
+        for text in attachment.get("content") or ():
+            if not isinstance(text, str) or not text.startswith(_PROGRESS_HEADER):
+                continue
+            figures = re.search(r"^WI処理量: (.+?)。", text, re.MULTILINE)
+            checked_at = re.search(r"^点検時刻: (\d+)。", text, re.MULTILINE)
+            if not figures or not checked_at:
+                continue
+            conditions = re.search(r"^要打ち手: (.+?)。", text, re.MULTILINE)
+            target = re.search(
+                r"^3時間目標: (\d+)件、前値(\d+)件、実績(\d+|未確認)件、(達成|未達|未確認)。", text, re.MULTILINE
+            )
+            bottlenecks = re.search(r"^律速の観測: (.+?)。", text, re.MULTILINE)
+            records.append(
+                {
+                    "time": int(checked_at[1]),
+                    "figures": figures[1],
+                    "conditions": set(conditions[1].split("、")) if conditions else set(),
+                    "target": target.groups() if target else None,
+                    "index": index,
+                    "bottlenecks": bottlenecks[1] if bottlenecks else None,
+                }
+            )
+    for i, record in enumerate(records):
+        index = record.pop("index")
+        limit = records[i + 1]["index"] if i + 1 < len(records) else len(entries)
+        report = next((body for request, receipt, body in sends if index < request <= receipt < limit), None)
+        record["reported"] = report is not None
+        record["already_rejected"] = any(index < attempt <= rejected < limit for attempt, rejected in rejections)
+        record["actions"] = _progress_actions(report or "")
+    return records
+
+
+def _report_rejections(entries: list[dict]) -> list[tuple[int, int]]:
+    marker = f'<atk-auto source="{_PROGRESS_BLOCK_SOURCE}" kind="block">'
+    rejected = [
+        (request, index)
+        for request, index, _, _, block in _send_attempts(entries)
+        if block.get("is_error") is True and isinstance(content := block.get("content"), str) and marker in content
+    ]
+    for index, entry in enumerate(entries):
+        attachment = entry.get("attachment")
+        if (
+            isinstance(attachment, dict)
+            and attachment.get("type") == "hook_blocking_error"
+            and attachment.get("hookEvent") == "Stop"
+        ):
+            error = attachment.get("blockingError")
+            error = error.get("message") if isinstance(error, dict) else error
+            if isinstance(error, str) and marker in error:
+                rejected.append((index, index))
+    return rejected
+
+
+def throughput_report_check(payload: dict, message: str) -> tuple[str | None, bool]:
+    session = payload.get("session_id")
+    if not isinstance(session, str) or not process_loop_session.is_identified_process_loop_session(session, os.environ):
+        return None, False
+    checks = throughput_records(payload.get("transcript_path"))
+    if not checks or checks[-1]["reported"]:
+        return None, False
+    return _missing_progress(checks, message), checks[-1]["already_rejected"]
+
+
+def _missing_progress(checks: list[dict], message: str) -> str | None:
+    latest = checks[-1]
+    figures = str(latest["figures"])
+    if figures not in message:
+        return f"進捗点検後の最初の報告に、通知の4件数を入れてください: {figures}"
+    if (bottlenecks := latest.get("bottlenecks")) and bottlenecks not in message:
+        return f"進捗点検で通知した律速の値を入れてください: {bottlenecks}"
+    conditions = latest["conditions"]
+    if not conditions:
+        return None
+    actions = _progress_actions(message)
+    if not actions or any(condition not in message for condition in conditions):
+        choices = "、".join(_ACTION_CATEGORIES)
+        return (
+            f"該当条件（{'、'.join(sorted(conditions))}）と、打ち手を報告してください。"
+            "書式: 打ち手: 分類：対象；変更前→変更後。 "
+            f"分類: {choices}"
+        )
+    for condition in conditions:
+        prior = next(
+            (check for check in reversed(checks[:-1]) if condition != "停滞" or check.get("target")),
+            None,
+        )
+        if prior and condition in prior["conditions"] and actions <= prior["actions"]:
+            return "前の区間と同じ条件が続いています。前の報告とは別の打ち手を実行して1行で報告してください。"
+    return None
+
+
+def throughput_block(reason: str) -> str:
+    return notice.block_formatter(_PROGRESS_BLOCK_SOURCE)(reason, fix="不足した項目を同じ報告に入れてください。")
 
 
 def _latest_delivery_error(entries: list[dict]) -> bool | None:
@@ -313,6 +473,12 @@ def evaluate(
         or not path
     ):
         return "approve", ""
+    last_message = payload.get("last_assistant_message")
+    gap, rejected = throughput_report_check(payload, last_message if isinstance(last_message, str) else "")
+    if gap:
+        if rejected:
+            return "notify_user", "30分点検の未報告: " + gap
+        return "block", throughput_block(gap)
     entries, latest_error = delivery if delivery is not None else current_turn_delivery(path)
     if (
         latest_error is None

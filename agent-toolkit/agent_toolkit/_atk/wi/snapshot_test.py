@@ -14,6 +14,7 @@ from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_a
 
 def test_current_progress_remains_available_without_initial_scope(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes, commit_message="隔離したWIキュー")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
@@ -242,12 +243,16 @@ def test_process_loop_baseline_finds_new_merge_work_item(tmp_path, monkeypatch, 
     with pytest.raises(ActionableError, match="開始時の保存後に内容が変化"):
         listing.progress_new_wis("snapshot-loop")
 
-    def unexpected_sync(_notes):
-        pytest.fail("開始時集合の読取失敗後に同期し直した")
+    sync_checks = []
+
+    def check_sync(path):
+        sync_checks.append(path)
+        return False
 
     with monkeypatch.context() as patch:
-        patch.setattr(listing, "has_remote", unexpected_sync)
+        patch.setattr(listing, "has_remote", check_sync)
         progress = listing.progress_wi_snapshot("snapshot-loop", include_current=True)
+    assert sync_checks == [notes]
     assert progress is not None and progress.new_wis is None
     assert progress.baseline_error == "開始時集合を読めない"
     assert {entry[0].name for entry in progress.repositories[0].candidates} == {before, new}
@@ -356,3 +361,30 @@ def test_first_circuit_list_contract(tmp_path, monkeypatch, configured, explicit
     else:
         assert output.read_text(encoding="utf-8") == "以前の出力"
     assert bool(snapshot.progress_sources(session)) != save_failed
+
+
+def test_point_keeps_available_target_when_another_readiness_fails(tmp_path, monkeypatch):
+    from agent_toolkit._atk.wi import readiness
+
+    notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes, initial_branch="main")
+    name = "20261123-140000-001.md"
+    _write_awi_file(notes, name, source="implement")
+    good = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    bad = config.ConfiguredRepository("github.com/example/bar", tmp_path, tmp_path / ".git")
+    calculate = readiness.calculate_readiness
+    syncs = []
+
+    def partial_readiness(private_notes, target, **kwargs):
+        if target == bad.repo_id:
+            raise OSError("隔離入力の対象だけを読めない")
+        return calculate(private_notes, target, **kwargs)
+
+    monkeypatch.setattr(readiness, "calculate_readiness", partial_readiness)
+    monkeypatch.setattr(listing, "_sync_progress_notes", syncs.append)
+    result = listing.progress_wi_snapshot("missing-baseline", include_current=True, registered=(good, bad), branch_settings={})
+    assert result is not None and result.baseline_error == "開始時集合なし"
+    assert syncs == [notes]
+    available, unavailable = result.repositories
+    assert available.readiness.ready == (name,) and available.problem is None
+    assert unavailable.repository == bad and unavailable.problem == "OSError"

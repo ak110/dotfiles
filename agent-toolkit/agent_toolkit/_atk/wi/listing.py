@@ -61,6 +61,7 @@ class RepositorySnapshot:
     entries: tuple[_wi_entries.EntryRecord, ...]
     readiness: ReadinessResult
     private_notes: pathlib.Path
+    problem: str | None = None
 
     @property
     def candidates(self) -> tuple[_wi_entries.EntryRecord, ...]:
@@ -124,6 +125,7 @@ def configured_repo_snapshot(
     *,
     entries: tuple[_wi_entries.EntryRecord, ...] | None = None,
     branch_settings: _wi_branches.Registry | None = None,
+    partial_results: bool = False,
 ) -> tuple[RepositorySnapshot, ...]:
     targets = _config.resolve_configured_repositories() if repositories is None else repositories
     if not targets:
@@ -132,21 +134,25 @@ def configured_repo_snapshot(
 
     if branch_settings is None:
         branch_settings = _wi_branches.registry() if any(repository.branch is not None for repository in targets) else {}
-    return tuple(
-        RepositorySnapshot(
-            repository,
-            _configured_entries(snapshot, repository, branch_settings, include_broken=index == 0),
-            _wi_readiness.calculate_readiness(
+    results = []
+    without_broken = tuple(entry for entry in snapshot if entry[4] is not None) if len(targets) > 1 else snapshot
+    for index, repository in enumerate(targets):
+        try:
+            entries_for_target = _configured_entries(snapshot, repository, branch_settings, include_broken=index == 0)
+            readiness = _wi_readiness.calculate_readiness(
                 private_notes,
                 repository.repo_id,
-                snapshot=snapshot if index == 0 else tuple(entry for entry in snapshot if entry[4] is not None),
+                snapshot=without_broken if index else snapshot,
                 branch_settings=branch_settings,
                 target_branch=repository.branch,
-            ),
-            private_notes,
-        )
-        for index, repository in enumerate(targets)
-    )
+            )
+        except (OSError, ValueError, ActionableError) as error:
+            if not partial_results:
+                raise
+            results.append(RepositorySnapshot(repository, (), ReadinessResult(), private_notes, type(error).__name__))
+        else:
+            results.append(RepositorySnapshot(repository, entries_for_target, readiness, private_notes))
+    return tuple(results)
 
 
 def selection_target(worktree: pathlib.Path) -> _config.ConfiguredRepository:
@@ -631,6 +637,17 @@ class ProgressWiSnapshot:
     initial_readiness: dict[str, tuple[float, frozenset[str]]] = dataclasses.field(default_factory=dict)
 
 
+def _sync_progress_notes(private_notes: pathlib.Path) -> None:
+    _wi_sync.ensure_mutation_allowed(private_notes)
+    # 点検は操作を止めないよう待機を制限し、分岐時のrebaseと旧形式移行は通常の一覧へ任せる。  # pyfltr: allow-comment
+    with _git_command.timeout_scope(8.0):
+        if has_remote(private_notes):
+            _wi_sync.run_git(["fetch"], private_notes, forward_error_output=False)
+            _wi_sync.run_git(["merge", "--ff-only", "@{u}"], private_notes, forward_error_output=False)
+        elif _git_command.run(["remote"], cwd=private_notes, capture_output=True, check=True).stdout.strip():
+            raise ValueError("private-notesの同期先が設定されていない")
+
+
 def _current_progress(
     private_notes: pathlib.Path,
     registered: tuple[_config.ConfiguredRepository, ...],
@@ -642,7 +659,8 @@ def _current_progress(
         raise ValueError("private-notesを読めない")
     # 開始時集合が欠けても、現在の候補で作り直さない。  # pyfltr: allow-comment
     with _wi_sync.repo_lock(private_notes, timeout=0):
-        snapshots = configured_repo_snapshot(private_notes, registered, branch_settings=branch_settings)
+        _sync_progress_notes(private_notes)
+        snapshots = configured_repo_snapshot(private_notes, registered, branch_settings=branch_settings, partial_results=True)
         return ProgressWiSnapshot(None, snapshots, registered, baseline_error)
 
 
@@ -697,16 +715,37 @@ def progress_wi_snapshot(
                 if scope[0] == repo and (branch is None or scope[1] in (None, branch))
             }
             if not matched:
-                return None
+                if not include_current:
+                    return None
+                return _current_progress(
+                    _private_notes.default_private_notes(),
+                    registered,
+                    baseline_error="開始時集合と対象が一致しない",
+                    branch_settings=branch_settings,
+                )
             selected.update(matched)
         scopes = selected
     notes = {row["notes"] for row in scopes.values()}
     if len(notes) != 1:
+        if include_current:
+            return _current_progress(
+                _private_notes.default_private_notes(),
+                registered,
+                baseline_error="開始時の保存先が一致しない",
+                branch_settings=branch_settings,
+            )
         raise ValueError("開始時の対象と現在の登録が一致しない")
     comparisons = {}
     for scope, row in scopes.items():
         current = {key for key in by_key if key[0] == scope[0] and (scope[1] is None or key[1] == scope[1])}
         if not current:
+            if include_current:
+                return _current_progress(
+                    pathlib.Path(next(iter(notes))),
+                    registered,
+                    baseline_error="開始時の対象と現在の登録が一致しない",
+                    branch_settings=branch_settings,
+                )
             matches = sorted(f"{repo} / {branch or '系統なし'}" for repo, branch in by_key if repo == scope[0])
             raise ActionableError(
                 f"開始時の対象に対応する現在の登録がない: {scope[0]} / {scope[1] or '系統なし'}。"
@@ -740,16 +779,11 @@ def progress_wi_snapshot(
         )
     rows: dict[str, NewWorkItem] = {}
     with _wi_sync.repo_lock(private_notes, timeout=0):
-        _wi_sync.ensure_mutation_allowed(private_notes)
-        # 点検は操作を止めないよう待機を制限し、分岐時のrebaseと旧形式移行は通常の一覧へ任せる。  # pyfltr: allow-comment
-        with _git_command.timeout_scope(8.0):
-            if has_remote(private_notes):
-                _wi_sync.run_git(["fetch"], private_notes, forward_error_output=False)
-                _wi_sync.run_git(["merge", "--ff-only", "@{u}"], private_notes, forward_error_output=False)
-            elif _git_command.run(["remote"], cwd=private_notes, capture_output=True, check=True).stdout.strip():
-                raise ValueError("private-notesの同期先が設定されていない")
+        _sync_progress_notes(private_notes)
         scope_repositories = registered if include_current else tuple(by_key[scope] for scope in comparisons)
-        snapshots = configured_repo_snapshot(private_notes, scope_repositories, branch_settings=branch_settings)
+        snapshots = configured_repo_snapshot(
+            private_notes, scope_repositories, branch_settings=branch_settings, partial_results=include_current
+        )
         started = _wi_snapshot.processing_started(session_id, private_notes)
         for snapshot in snapshots:
             repo = snapshot.repository
@@ -792,5 +826,9 @@ def progress_wi_snapshot(
         and all(isinstance(name, str) for name in names)
     }
     return ProgressWiSnapshot(
-        tuple(rows[name] for name in sorted(rows)), snapshots, registered, initial_readiness=initial_readiness
+        None if not rows and any(snapshot.problem for snapshot in snapshots) else tuple(rows[name] for name in sorted(rows)),
+        snapshots,
+        registered,
+        baseline_error="取得できない対象あり" if any(snapshot.problem for snapshot in snapshots) else None,
+        initial_readiness=initial_readiness,
     )
