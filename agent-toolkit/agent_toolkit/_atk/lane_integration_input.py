@@ -498,5 +498,5 @@ def check_legacy_mapping(state: dict[str, typing.Any], manifest: dict[str, typin
                 f"--previous-head {state['old_head']} --rewrite-map {state.get('rewrite_map', '<保存した対応表>')} "
                 "--completed-step 移行 --result 旧rebaseの対応継承 "
                 "--plan <関係する計画> --handoff <関係する引き継ぎ記録>で全記録を継承し、"
-                "plan-commitsでmanifestを更新して、現在HEADを--reviewed-headへ渡して再開する"
+                "wi-processing-list-commitsでmanifestを更新して、現在HEADを--reviewed-headへ渡して再開する"
             )

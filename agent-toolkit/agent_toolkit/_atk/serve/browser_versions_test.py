@@ -49,4 +49,4 @@ async def test_runtime_warning_displays_versions_and_can_recheck(
         warnings.clear()
         await notice.get_by_role("button", name="バージョンを再確認").click()
         await expect(notice).to_be_hidden()
-        await expect(page.locator("#screen-wi h1")).to_be_focused()
+        await expect(page.get_by_role("main", name="ワークアイテム一覧")).to_be_focused()

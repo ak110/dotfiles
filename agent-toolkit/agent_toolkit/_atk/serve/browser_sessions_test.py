@@ -503,10 +503,10 @@ async def test_touch_session_moves_to_next_user_after_moving_back(screen_harness
         before = await user.bounding_box()
         assert before is not None
         await next_user.tap()
-        after, bar = await user.bounding_box(), await toolbar.bounding_box()
-        assert after is not None and bar is not None
+        after, toolbar_box = await user.bounding_box(), await toolbar.bounding_box()
+        assert after is not None and toolbar_box is not None
         assert after["y"] < before["y"]
-        assert after["y"] >= bar["y"] + bar["height"]
+        assert after["y"] >= toolbar_box["y"] + toolbar_box["height"]
         await playwright.async_api.expect(user).to_be_in_viewport(ratio=1)
     finally:
         await touch.close()
