@@ -271,9 +271,10 @@ def _current_lane(
         and isinstance(branch := record.get("base_branch"), str)
         and branch
     ):
+        processed: list[str] = checked(partial(lane_integration_input.processed_wis, manifest), [])
         integrated_at = {
             name: (head, branch, integration.get("finalization_values", {}).get("completed_at"))
-            for name in checked(partial(lane_integration_input.processed_wis, manifest), [])
+            for name in processed
             if name in integrated
         }
     writes = {
@@ -362,7 +363,8 @@ def assignments(session_id: str, snapshot: ProgressWiSnapshot, state: dict, now:
         for entry in scope.entries:
             by_wi.setdefault(entry[0].name, []).append(identity)
 
-    plans, result.plan_missing = checked(partial(_owned_plan_wis, owned), ({}, True)) if live else ({}, False)
+    missing_plans: tuple[dict[pathlib.Path, set[str]], bool] = ({}, True)
+    plans, result.plan_missing = checked(partial(_owned_plan_wis, owned), missing_plans) if live else ({}, False)
     result.complete = result.complete and not result.plan_missing
     target_keys = tuple((scope.repository.common_dir.resolve(), scope.repository.key) for scope in snapshot.repositories)
     assign = _AssignmentScan(result, owned, live, by_wi, now, cache(_selection_document), plans, target_keys)
@@ -539,7 +541,8 @@ def _assigned_session(
     names = pending | observations | integrated
     handoff = _terminal_handoff(scan, session, info) if terminal and pending else None
     received = _read_receipt(record, session, current, root, names)
-    starts, selected_by = checked(partial(_starts, root, inputs, names, scan.now, integrated=integrated), ({}, {}))
+    missing_starts: tuple[dict[str, tuple[float, bool]], dict[str, float]] = ({}, {})
+    starts, selected_by = checked(partial(_starts, root, inputs, names, scan.now, integrated=integrated), missing_starts)
     selected_by.update(lane.selected_by)
     lane_targets = {
         key for common, key in scan.target_keys if common == lane.common_dir and (not repository or key in repository)
@@ -645,12 +648,14 @@ def _read_review(result: Assignments, session: str, info: ResumeInfo, inputs: di
     expected_head = inputs.get("対象HEAD", "")
     round_number = inputs.get("round", "1")
     rounds = {expected_head: {round_number}}
+    turn_inputs = [(expected_head, round_number)]
     for followup in info.launch_info.followup_prompts:
         lines = followup.partition("\n## 補足\n")[0].splitlines()
         if lines and lines[0] == "再レビューせよ":
             round_number = evidence_field(lines[1:], "round", bullet=False) or ""
             expected_head = evidence_field(lines[1:], "対象HEAD", bullet=False) or expected_head
             rounds.setdefault(expected_head, set()).add(round_number)
+            turn_inputs.append((expected_head, round_number))
     if not active and info.status in {"failed", "interrupted"}:
         problem = "実行レビューの終了を確認（結果なし）"
     history: dict[int, str] = {}
@@ -666,13 +671,19 @@ def _read_review(result: Assignments, session: str, info: ResumeInfo, inputs: di
                 result.review_failures[(session, turn)] = when
         elif remaining and turn < info.turn_seq:
             candidates = rounds.get(reviewed_head, set())
+            if len(turn_inputs) == info.turn_seq == len(info.launch_info.followup_prompts) + 1 and 1 <= turn < info.turn_seq:
+                turn_head, turn_round = turn_inputs[turn - 1]
+                if turn_head == reviewed_head and re.fullmatch(r"[0-9]{1,6}", turn_round):
+                    candidates = {turn_round}
             later = {value for value in candidates if re.fullmatch(r"[0-9]{1,6}", value) and int(value) > 1}
             if later and candidates == later:
                 history[turn] = response.strip()
             elif later or not candidates:
                 result.review_history_missing = True
     if history:
-        timestamps = checked(partial(review_response_times, session, info.engine, set(history.values()), now), {})
+        timestamps: dict[str, float] = checked(
+            partial(review_response_times, session, info.engine, set(history.values()), now), {}
+        )
         for turn, response in history.items():
             if response in timestamps:
                 result.review_failures[(session, turn)] = timestamps[response]

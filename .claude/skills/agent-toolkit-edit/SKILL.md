@@ -10,10 +10,9 @@ description: >
 # agent-toolkit（Agent Plugins・Claude Code・Codex・Antigravity）
 
 `agent-toolkit/`と`agent-basics/`の配布物、`.claude-plugin/marketplace.json`を編集する時の入口である。
-作業から読む資料を下の表で選び、条件が成立した時にその資料を全文読む。
+作業の対象は「作業と資料」、状態とログの所在は「内部仕様の索引」から調べる。
+変更に伴う引き渡しは`references/distribution.md`で採番の要否と公開担当へ渡す値を決める。
 エージェント向け文書の改訂に共通する手順（既存の方針との照合、規範を削除・縮小する時の消失確認など）は`.claude/skills/edit-dotfiles-norms/SKILL.md`が扱う。
-
-配布物の採番の要否、マージ用ブランチの例外、公開への引き渡しは`references/distribution.md`に従う。
 
 ## 作業と資料
 
@@ -27,7 +26,7 @@ description: >
 | hookの実装、登録、判定、通知、出力と、`atk`のサブコマンドと出力を新設・変更する | `references/hooks.md` |
 | 既存のhookの実装、登録、判定を変える計画の採否を決める（実装だけの改修を含む） | 変更するhookの名前と働きを表す語で`git log -i -E --grep=<語>`を検索して同じ原因条件の障害を記したcommit本文を読み、`docs/development/design.md`の索引から選ぶhookの設計記録の該当節を読む。読んだ障害から守る条件を採否と検証へ対応付ける |
 | hook、自動チェック、永続状態、配送経路など新しい仕組みを足す計画を起草する、その変更を実行レビューする | `.claude/skills/edit-dotfiles-norms/SKILL.md` |
-| `agent-toolkit/agent_toolkit/`と`agent-toolkit/scripts/`の配置とimport、起動と依存の準備、toolkitのPython実装、機械チェックスクリプト、常駐CLIの待機と自動起動、MCPサーバーの識別子とツール名、プラグイン内の実行パス、権限設定、計画ファイルの構造定数、`atk serve`の静的資産を新設・変更する | `references/implementation.md` |
+| toolkitのコード、起動・依存、MCPの名前、権限、計画の構造、`atk serve`の共有資産を設計・編集する | `references/implementation.md`の対象の節 |
 | サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | `references/roles.md`。コンテキスト境界の判断は`agent-toolkit:atk-mode/references/agent-documents.md` |
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | `references/agent-documents.md` |
 | 読込表の行を書く・直す | `agent-basics:writing-standards/references/agent-documents-basics.md`「読込表」 |

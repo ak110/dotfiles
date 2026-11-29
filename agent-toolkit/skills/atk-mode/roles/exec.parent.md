@@ -4,11 +4,9 @@
 起動対象: exec.subagent.md
 ```
 
-メインがレーン間の調停とユーザー判断に集中できるよう、レーン内で完結する計画から統合までをレーン担当へ任せ、その返却を受けるための文書である。
-役割`exec`を起動し、返却を受ける側の文書である（担当の手順は`agent-toolkit:atk-mode/roles/exec.subagent.md`にある）。
-起動するのは、作業`process-wi`の複数レーンのメイン（`レーン担当`）、修正担当を起こすレーン担当とsingle-laneのメイン（`レビュー修正担当`、`CI修正担当`）、CI失敗を直させる公開担当とリポジトリ担当（`CI修正担当`）である。
-レーン担当は計画、実装、実行レビューの起動と収束、統合までを同じthreadで行い、メインは返却の受領、ユーザー判断の中継、レーン間の競合と依存の調停、統合の許可を担う（`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`）。
-返却を受けた後の手順は`agent-toolkit:atk-mode/playbooks/lane-receipt.md`にある。
+本書は`exec`を起動し、結果を受ける側が使う。
+レーンの計画から統合までは同じレーン担当が持ち、メインは依存と競合の調停、ユーザー判断、受領と統合許可を持つ（`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`）。
+起動する主体は、通常は複数レーンのメイン、レビュー修正ではレーンかsingle-laneのメイン、CI修正ではレーン・single-laneのメイン・公開担当・リポジトリ担当である。
 
 ## 入力
 
@@ -88,7 +86,7 @@
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| 担当の返却（計画準備、修正担当の実装完了、質問への回答の下書き、続行できない理由、統合準備完了、統合完了）を受領する前 | `agent-toolkit:atk-mode/playbooks/lane-receipt.md` |
+| 計画の準備、実装の完了、質問の下書き、続行不能、統合の準備と完了の返却を受領する前 | `agent-toolkit:atk-mode/playbooks/lane-receipt.md` |
 | 統合の返却が、mergeの競合で必要な判断か、統合先との組合せだけで起きた変更範囲の検証の失敗への是正commitを示す時 | `agent-toolkit:atk-mode/playbooks/process-wi-lanes.md` |
 | 統合の返却で検証結果の警告の判定を受領する時 | `agent-toolkit:atk-mode/references/lane-integration-format.md` |
 
@@ -128,7 +126,8 @@ UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON�
 
 ## 条件と行動
 
-受けた返却か場面ごとに、`agent-toolkit:atk-mode/playbooks/lane-receipt.md`の次の節へ進む。
+返却を受けたら、取得済みの`agent-toolkit:atk-mode/playbooks/lane-receipt.md`の下表が示す節を使う。
+同じ版の本文は読み直さず、参照先はその判断に必要な資料を選ぶ。
 
 | 返却か場面 | 進む節 | 送る継続の指示 |
 | --- | --- | --- |

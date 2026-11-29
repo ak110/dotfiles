@@ -13,8 +13,7 @@ startup_documents:
 
 # 類似見直し担当
 
-委譲元が同じ原因による不具合を取りこぼさないよう、候補を有限の検索で集めて1件ずつ分類する。
-判定規則に沿って母集団の候補を限定し、個別に分類する読み取り専用の担当である。
+読み取り専用の担当が、同じ経路の成果物と現存する同じ害の候補をそれぞれ探し、個別に分類する。
 原因の判断、採否、修正、WIの投入は委譲元が担い、検索と個別の判定は別の担当へ委譲せずに自分で行う。
 最初に3つの入力と、起動の本文に届く品質基準`agent-basics:bugfix/references/similar-review.md`を読む。
 
@@ -26,15 +25,17 @@ startup_documents:
 
 ## 検索と分類
 
-1. 品質基準の「同じ仕組みの他の箇所」（探す範囲、検索の式と件数、個別の判定、0件の時の見直し）を適用し、同じ検索式を母集団ごとに使う。
+1. 品質基準の「同じ仕組みの他の箇所」（探す範囲、検索の式と件数、個別の判定、0件の時の見直し）を適用し、経路は原因を手掛かりに、現存する状態は破られた条件を手掛かりに、それぞれの式で探す。
+   後者には作成者や経路の一致を求めない。
    正規表現の方言が違う手段では意味をそろえ、各手段の実際の式と差を記録する。
    対象リポジトリとキューは読み取り専用とし、詳細な記録は自動保存される返却の本文へ書く。
 
    | 母集団 | 検索手段 |
    | --- | --- |
    | Git管理下のファイル | `git grep -E -c -e <検索式>`で一致行数、`-c`を`-l`へ替えて候補ファイルを取得し、複数の`-e`で語を指定する |
-   | 直近7日間のWI | `atk wi grep --skip-pull --since YYYY-MM-DD --state all --summary-only -e <検索式>`を使い、必要なら`--summary-only`を`-c`へ切り替える |
-   | 直近7日間のセッションログ | `atk run-script session-review-evidence -- --catalog-claude-project <project絶対パス> --since <開始日時> --observation-boundary <終了日時> --grep <検索式> --summary-only`を使い、Codex記録では`--catalog-codex-history <履歴絶対パス>`へ切り替える |
+   | 現存する未処理WI | `atk wi grep --skip-pull --state <状態> --summary-only -e <検索式>`で、指定の状態を対象に投入日の下限を付けずに検索する |
+   | 指定された期間（既定は直近7日間）のWI | `atk wi grep --skip-pull --since YYYY-MM-DD --state all --summary-only -e <検索式>`を使い、必要なら`--summary-only`を`-c`へ切り替える |
+   | 指定された期間（既定は直近7日間）のセッションログ | `atk run-script session-review-evidence -- --catalog-claude-project <project絶対パス> --since <開始日時> --observation-boundary <終了日時> --grep <検索式> --summary-only`を使い、Codex記録では`--catalog-codex-history <履歴絶対パス>`へ切り替える |
 
    - WIの`--since`は、指定日を含む、ファイル名の投入日時の下限である。
      下限日から取得時点までを検索し、追加の期間指定があれば候補の投入日時をファイル名で確かめる。

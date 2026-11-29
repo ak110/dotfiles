@@ -1,8 +1,8 @@
 # 回答済みUWIの扱い
 
-UWIを処理するエージェントが、ユーザーの回答を元の作業へ反映して中断していた作業を再開し、関係の無いセッションが同じ回答を扱って確認の往復を増やさないようにする。
-
-回答が得られたUWIを元の作業へ反映する手順と、`atk run-skill`で起動したセッションが過去の実行で作られたUWIを処理する手順を定める。
+回答を扱う担当は、最初にUWIの所有と対象を確かめる。
+回答を取り込める場合は、回答を元の作業に反映し、UWIを終えて阻害がなくなった工程を再開する。
+`atk run-skill`の保存済み回答は、起動単位が一致する場合だけ取り込む。
 
 ## 回答待ちの再開情報
 
@@ -15,7 +15,7 @@ UWIを処理するエージェントが、ユーザーの回答を元の作業�
 
 処理するUWIは場面で決まる。
 
-- `agent-toolkit:atk-mode`の作業`process-wi`の実行中は`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態と依存」に従う。
+- `agent-toolkit:atk-mode`の作業`process-wi`の実行中は`agent-toolkit:atk-mode/references/wi-state-operations.md`「回答済みUWIの取り込み」に従う。
   回答が得られたUWIは`agent-toolkit:atk-mode/playbooks/process-wi-additions.md`「処理対象WIの追加」へ渡す。
   処理中の主題を保留していたUWIの回答は同じセッションで反映し、保留していた工程を再開する。
   常駐の統括は、それ以外の回答済みUWIも`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で今回追加の可否を判定する。
@@ -25,7 +25,7 @@ UWIを処理するエージェントが、ユーザーの回答を元の作業�
   他セッションのUWIは投入したprocess-wiの実行か次の選定が処理し、無関係なセッションが扱うと余計な確認の往復が生じるためである。
 - ユーザーが現在のセッションで直接回答を伝えたUWIは、明示的な指示として処理する。
 
-標準の2択の事後承認型UWIに肯定の回答が得られた時の遷移は`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態と依存」に従い、同じUWIへの`adopt`の再実行や追加の是正は不要である。
+標準の2択の事後承認型UWIに肯定の回答が得られた時の遷移は`agent-toolkit:atk-mode/references/wi-state-operations.md`「回答済みUWIの取り込み」に従い、同じUWIへの`adopt`の再実行や追加の是正は不要である。
 問題の指摘を含む回答、事前承認型UWIへの回答は、次の手順を一連の作業として順に終える。
 報告用UWIは`agent-toolkit:atk-mode/references/uwi-format.md`「構成」に従い、回答の処理対象から除く。
 
@@ -35,7 +35,7 @@ UWIを処理するエージェントが、ユーザーの回答を元の作業�
    強制同期の後も未回答なら、送信側の同期が終わっていない可能性を考え、後の定期確認の時機に同じ公開操作をもう一度試す。
    回答を取得した後に、事前の暫定の判断との差分を確定する。
 2. 反映を始める前に`atk wi start-processing <UWIファイル名>`でUWIを`processing`へ移し、回答を処理中であることをキューと`atk serve`の画面へ示す。
-   今回の巡回でUWIを`processing`へ移したことを開始結果で確かめた場合は、遷移を繰り返さず、割り当てられた処理担当が回答を反映する。
+   開始結果でUWIを`processing`へ移したことを確認済みなら、割り当てられた処理担当が回答を反映する。
    別の担当が処理中のUWIには着手しない。
    別の担当が先に着手・終了して状態遷移に失敗した場合も、回答を反映しない。
    回答を保存しただけで反映を始めていないUWIは`inbox`のまま残す。

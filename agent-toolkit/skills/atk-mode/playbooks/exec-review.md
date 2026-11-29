@@ -1,16 +1,15 @@
 # 実行レビューの手順
 
-目的: 実装していない実行レビュー担当が要求から期待結果を定めて差分を確かめ、作った者が気付かない欠陥をユーザーへ届く前に止める。
-実行レビュー担当（`agent-toolkit:atk-mode/roles/exec-review.subagent.md`）が起動から返却まで上から実行する手順書である。
-レビューの基準は`agent-basics:review-standards`が定義元で、本書はagent-toolkit固有の差分だけを置く。
-終了条件は、全条件の判定と管理表の検査を終え、役割文書「出力」の形式で返した時点である。
+実装者と別の担当が、要求から定めた期待結果と実物を照合する。
+`agent-basics:review-standards`が合否の基準、本書がagent-toolkitで取得・照合・返却する手順を定める。
+全条件の判定と管理表の検査を終え、`agent-toolkit:atk-mode/roles/exec-review.subagent.md`「出力」で返すまでを担う。
 
 ## 着手時の確認
 
-1. `agent-basics:review-standards`「役割ごとの着手」の独立した検収から始める。
-   差分の前に要求から期待結果を定めるため、`agent-basics:review-standards/references/reviewer.md`と`agent-basics:review-standards/references/reviewer-execution.md`をこの時点で読む。
-   変更成果物にだけ当てる作成規範は`agent-basics:writing-standards`で選ぶ。
-   本文の取得と再利用は`agent-basics:writing-standards/references/read-method.md`に従う。
+1. `agent-basics:review-standards`「役割ごとの着手」の独立検収を選ぶ。
+   差分を見る前に期待を定めるため、`agent-basics:review-standards/references/reviewer.md`と`agent-basics:review-standards/references/reviewer-execution.md`をここで適用する。
+   作成側の基準は`agent-basics:writing-standards`から実際に変わる成果物に合わせて選ぶ。
+   取得済み本文の再利用は`agent-basics:writing-standards/references/read-method.md`に従う。
 2. 起動入力に`全体作業契約`があれば、`agent-toolkit:atk-mode/references/work-contract.md`「工程境界での要求と成果の確認」で読み、判定を自分の記録に残す。
 3. 対象worktreeは`cwd`、リポジトリはGitの共通ディレクトリ、対象HEADは起動入力の`対象HEAD`（省略時は着手時のHEAD）、変更ファイルはその固定版から解決する。
    プロジェクト規範と適用するスキルは対象worktreeと現在のplugin rootから解決する。
@@ -31,7 +30,7 @@
    - `WI`: 要求、完成条件、由来、採否。
 3. 対象WIには受け取ったWI記録と、計画の`related_wis`のWIを含める（`processing`、`adopted`、`rejected`などの状態によらない）。
    計画の由来と採否は再利用し、原文との具体的な反証がある単位だけ根拠を示して訂正する。
-4. 対象WIの本文は、`評価用WI原本`があればその一覧から、無ければ対象worktreeで`atk wi show`で取得する（複数件は`agent-toolkit:atk-mode/references/states-and-dependencies.md`「複数件の`atk wi show`の取得」）。
+4. 対象WIの本文は、`評価用WI原本`があればその一覧から、無ければ対象worktreeで`atk wi show`で取得する（複数件は`agent-toolkit:atk-mode/references/wi-state-operations.md`「複数件の`atk wi show`の取得」）。
    対象WIが全状態の一覧に無い時と指定された保存版を取得できない時は、不足する原本と再開の条件を返す。
    関連するUWIがあれば、その回答を取得してから判定する。
 5. AWIの新旧の形式は`agent-toolkit:atk-mode/references/awi-body.md`「節の構成と分担」で判別して読み、要求単位は`agent-toolkit:atk-mode/references/review-contract.md`「記録する行と要求単位」で切り出す。
@@ -58,12 +57,16 @@
 
 ## 判定の観点と並行する探索
 
+原要求から定めた条項を成果物・運用時の結果と比べる。
+文書の読者適合、差分の再発防止、各条項の達成は並行して確かめるが、最終判定は本担当が統合する。
+
 1. 走査を始める前に、文章成果物があれば本書「読者別探索」を行う。
    起動と終了の観測は`agent-toolkit:atk-mode/playbooks/delegation.md`「実行手段」に従い、`agents_server`が使えないCodexの代替では`fork_turns: "none"`で独立した文脈を保つ。
 2. 各要求単位と変更面を`agent-basics:review-standards/references/reviewer.md`「初回レビュー」の手順で走査し、指摘は同「指摘内容」で書く。
    本書「再発防止観点の確認」も、同じ走査で担当自身が行う。
    追加を求める指摘には、削除・簡素化では要求を満たせない理由を添える。
-   判定は`agent-basics:review-standards/references/reviewer-execution.md`「実行レビューの判定」の各節で行い、計画、WI、CI記録の読み方と語の読み替えは本書「計画と表の優先」「実行レビューの判定」による。
+   判定の基準は`agent-basics:review-standards/references/reviewer-execution.md`「実行レビューの判定」にある。
+   計画、WI、CI記録が根拠になる条件と語の読み替えは本書「計画と表の優先」「実行レビューの判定」で確かめる。
 3. 走査の結果は、観点を1つ終えるごとに`agent-toolkit:atk-mode/references/review-record.md`「走査記録と差分外の不良」の走査記録へ保存する。
 4. 本書「返却前の処理」へ進む。
 
@@ -77,7 +80,7 @@
   実装がWIの条件を満たし計画の条項だけから外れる時は、計画の不備として実装の状態とともに報告する。
 - 完成条件のうち、出所がエージェントの補足であり、`agent-toolkit:atk-mode/references/review-record-verdicts.md`「失効の根拠」が受け入れる判断で否定されたものは、失効として扱い計画との衝突とみなさない。
   否定された範囲を超える条件と、人間由来の条件は通常どおり判定する。
-- 要求の縮小に当たるかは`agent-toolkit:atk-mode/playbooks/confirmation.md`「原文からの具体化を要する軸」で判定する。
+- 要求の縮小に当たるかは`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「原文からの具体化を要する軸」で判定する。
 
 ### WIの完成条件
 

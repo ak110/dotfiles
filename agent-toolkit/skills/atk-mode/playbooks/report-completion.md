@@ -1,9 +1,7 @@
 # 作業完了報告とセッションの完了処理
 
-目的: メインが成果の反映・回収・公開を終えてから事実どおりに報告し、ユーザーが報告だけで結果と残る判断を把握できるようにする。
-成果物の検収を終えたら、最終報告を書く前に本書を読み、反映、回収、判断の保存、公開、報告の確定、報告用UWI、送達と終了を一続きに行う手順書である。
-最後に元要求・成果・未回収対象・本人へ届ける結果を照合し、完了の判定を全文取得の記録で代用しない。
-結果は不都合なものも含めて報告し、`agent-basics:writing-standards/references/quality-principles-facts.md`「結果の返却」に従う。
+成果物を検収したメインは、報告の前に反映・回収・公開の到達点を確かめる。
+現行の要求ごとに実際の結果と残る判断を照合し、本人へ伝える（`agent-basics:writing-standards/references/quality-principles-facts.md`「結果の返却」）。
 
 ## 適用の判定
 
@@ -70,8 +68,8 @@ run-skill起動元による報告の同期検収は、子セッションの終�
    未回収の対象は保持の理由を調べ、認可の範囲で解消できるものは同じ回収操作で再判定する。
    別セッションが現に使う資源は保護し、使用主体、保持理由、次回の再判定を報告する。
    個別UWIが必要な資源には、対象・保持理由・必要な判断か操作・再開条件を書く。
-3. このセッションでユーザーが確定した判断のうち未保存のもの（`agent-toolkit/skills/atk-mode/SKILL.md`「硬い制約」の保存対象）を保存するか、AWIを投入する。
-   保存は`agent-toolkit:atk-mode/playbooks/user-utterance.md`「原文の保持と取り込み」に従う。
+3. ユーザーが確定した継続的な方針・要件のうち未保存のものを保存するか、AWIを投入する。
+   採否と所在は`agent-toolkit:atk-mode/playbooks/main-reporting.md`「目的との一致と方針の保持」、原文の扱いは`agent-toolkit:atk-mode/playbooks/user-utterance.md`「原文の保持と取り込み」に従う。
 4. 協調モードでcommitを作り、確認済みの公開範囲がcommitより先へ及ぶ場合は、`agent-toolkit:atk-mode/playbooks/publish.md`でその範囲の公開を終える。
    `agent-toolkit:atk-mode`の作業`process-wi`と`agent-toolkit:atk-mode`の作業`process-wi single-lane`はそれぞれの工程の中で公開する。
 5. 元の要求が求めた結果を各工程の成果から確かめる。

@@ -1,7 +1,8 @@
 # gv・lcとCI・ビルドの補足
 
-Windows用プロジェクト（gv・lc）をLinuxから扱う注意と、prek・pyfltr・文書lintの呼び出し、CI workflowを編集する時の確認観点である。
-正式な手順と実値は、各リポジトリの`AGENTS.md`、`docs/development/development.md`、`.github/workflows/**`にある。
+個人プロジェクトの開発環境やCIを変える担当は、検証先で使える手段と保つべき共通方式を選ぶ。
+gv・lcをLinuxで扱う時、prek・pyfltr・文書lintを設定する時、workflowを変える時で下の節を使い分ける。
+各リポジトリでの実際の設定と手順は `AGENTS.md`、`docs/development/development.md`、`.github/workflows/**` を確かめる。
 
 ## gv / lc（Windows用プロジェクト）の特殊事情
 

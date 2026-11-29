@@ -1,7 +1,8 @@
 # 役割文書の宣言
 
 `agent-toolkit/skills/atk-mode/roles/`の`<役割名>.parent.md`と`<役割名>.subagent.md`、Claude Codeのサブエージェント定義を作る・改める時の、`agents_server`に固有の宣言と接続である。
-一般の基準は`agent-basics:writing-standards/references/sub-agents.md`にあり、本書は`agents_server`の引数、自動で補う項目、frontmatter、`roles/`と`## 出力`への接続だけを持つ。
+一般の基準は`agent-basics:writing-standards/references/sub-agents.md`に従う。
+呼び出し元を変える時は「起動対象と入力の案内」、委譲先の宣言と追送は「agents_serverのfrontmatter」、後続が読む結果は「返却形式の設計」でそろえる。
 frontmatterのキーと値（`model_type`を含む）、入力名、返却形式は公開契約である。
 変える時は、宣言、本文、呼び出し側の起動・受領の契約を同じ変更でそろえる。
 

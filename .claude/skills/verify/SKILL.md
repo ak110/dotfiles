@@ -11,8 +11,9 @@ description: >
 
 検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
 本書の操作と証拠の保存はLinuxのCLIを対象とする。
-`atk serve`の画面は`develop-dotfiles`の`references/browser.md`、テストの選び方は`develop-dotfiles`の`references/verification.md`「変更範囲の検証の値」が扱う。
-このスキルの生成と保守の手順は`agent-basics:verify-skill`にある。
+CLIを確かめる時は「起動」から「後始末」までと、対象の「機能一覧」を使う。
+画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
+テストの選び方は`develop-dotfiles`の`references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
 以下の`<sandbox>`は`<検証対象のworktree>/.claude/skills/verify/scripts/atk-sandbox.sh`の絶対パス、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
 
@@ -31,9 +32,12 @@ description: >
 
 ## 状態確認
 
-`<sandbox> doctor <S>`を、最初の操作の前と、操作が想定外の結果になった後に実行する。
-`atk info`のplugin rootが検証対象の`agent-toolkit`、`atk config get private_notes`が`<S>/private-notes`、そのoriginが`<S>/notes-remote.git`に全て一致する時だけ成功する。
-失敗した時は操作に進まない（private-notesの解決を誤ると、実ユーザーのprivate-notesへcommitとpushが届く）。
+実ユーザーの記録へのcommitやpushを防ぐため、最初の操作の前と想定外の結果の後に`<sandbox> doctor <S>`を実行する。
+次の3つが全て一致する時だけ操作に進む。
+
+- `atk info`のplugin root: 検証対象の`agent-toolkit`
+- `atk config get private_notes`: `<S>/private-notes`
+- そのorigin: `<S>/notes-remote.git`
 
 ## 操作
 

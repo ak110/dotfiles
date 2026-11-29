@@ -1,11 +1,9 @@
 # 処理対象WI一覧の形式
 
-計画を作る担当と後続の担当が、1つの作業で扱う対象WIを取り違えずに共有し、ユーザーの要求を漏れなく進められるようにするための形式である。
-処理対象WI一覧の構成、凍結、起草の雛形を定める。
-処理対象WI一覧は、1つの作業で扱うWIを列挙する文書である。
-計画の中身（反映内容、原因分析、調査結果、完成条件など）は対象WIの本文に置き、一覧へ書き写さない（作り方は`agent-toolkit:atk-mode/playbooks/write-plan.md`）。
-構成は`atk run-script wi-processing-list-create`、`atk run-script wi-processing-list-check`、`atk wi-processing-lists commit`がこの形式を使う。
-frontmatterと見出しの書式が違う場合は診断が直し方を示す。
+処理対象WI一覧は、後続の担当に対象WIの一覧を渡す索引である。
+実装と検収の基準は各WIの本文、付属の記録は次の表のファイルに置く。
+作成は`agent-toolkit:atk-mode/playbooks/write-plan.md`に従う。
+形式は`atk run-script wi-processing-list-create`、`atk run-script wi-processing-list-check`、`atk wi-processing-lists commit`が使う公開契約であり、診断が修正先を示す。
 
 計画を構成するファイルは次の呼称で区別する。
 

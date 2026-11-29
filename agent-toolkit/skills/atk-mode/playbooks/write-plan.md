@@ -1,12 +1,10 @@
 # 計画の作成
 
-目的: 担当が対象WIを計画に固定し、中断や担当の交代があってもユーザーの要求どおりの実装へ手戻りなく進めるようにする。
-対象リポジトリを変更する作業で、処理対象WI一覧の要否を決め、必要な場合は初版を作って検査し、実装へ引き渡すまでの手順書である。
-方針: 処理対象WI一覧は、1つの作業で扱う対象WIの一覧だけを持つ内部資料であり、ユーザーの承認を求めない。
-実装、実行レビュー、中断後の再開の基準は対象WIの本文であり、WIの本文から実装を始められない入力は、計画を作る前にWIの本文を詳細化する。
-計画の体裁は`atk run-script wi-processing-list-check`の診断に従って直し、体裁の差異は工程を止める理由から外す。
-変更から生じた付帯作業（テスト、直接影響範囲の追随、整理）は、関連する開発と同じ計画、WI、commitで完了する。
-レビューは、実装の後の実行レビューだけで行う。
+対象リポジトリを変える担当が、対象WIの一覧を固定し、担当が替わっても同じ契約で実装・検収できるようにする。
+対象WIの本文から着手できなければ、一覧を作る前に本文を詳細化する。
+処理対象WI一覧は内部の索引であり、承認や独立した計画の審査は求めない。
+構造は`atk run-script wi-processing-list-check`の診断で直し、内容は実装後の実行レビューで確かめる。
+テスト・直接影響範囲の追随・整理の同梱と分離は、[通常commit](commit.md#通常commit)の付帯作業の基準に従う。
 
 調査だけの依頼（成果物の変更、操作、許可のいずれも求めない依頼）は、計画もcommitも作らず、根拠を示した説明か推奨を返して終え、実装や公開へ広げない。
 ファイル操作か`atk`を使えない環境では、計画の原稿だけを返し、作成、検査、保存、実装が未実施であることを書く。
@@ -19,9 +17,9 @@
 | 計画を作る | 本書「進め方」を上から実行する |
 | 計画を作らない（小変更の省略） | 依頼を基準にし、本書「メインによる起動の実装と終了」へ進む |
 | Codexで計画工程へ着手する | 本書「処理対象WI一覧の起草を始める条件」「Plan modeの扱い」を当てる |
-| 計画を書く、進捗を記録する、中断から再開する | `agent-toolkit:atk-mode/references/plan-format.md`を全文読み、該当する規定を適用する |
-| 保持、不変性、完全復元を契約か確認の選択肢へ書く、過去の契約へ戻すか撤去する変更を詳細化する | `agent-toolkit:atk-mode/references/plan-format.md`を全文読み、「保持・不変性・完全復元の契約」「復元・巻き戻し型の変更」に従う |
-| 計画を保存する、計画の名前か付属ファイルの参照を決める | `agent-toolkit:atk-mode/references/plan-storage.md`を全文読み、「名前と保存の契機」に従う |
+| 計画を書く、進捗を記録する、中断から再開する | [処理対象WI一覧の構成](../references/plan-format.md#処理対象wi一覧の構成)。初版は同書の「初回起草の雛形」も使う |
+| 保持・不変性・完全復元を契約や選択肢へ書く、過去の契約へ戻すか撤去する | [処理対象WI一覧の形式](../references/plan-format.md)の「保持・不変性・完全復元の契約」か「復元・巻き戻し型の変更」 |
+| 一覧を保存する、一覧と付属記録の所在を決める | [名前と保存の契機](../references/plan-storage.md#名前と保存の契機) |
 | 公開の使い方が変わるかを判定する | `agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`「使い方が変わる変更」を読む |
 | 保存済みの旧形式の計画を読む、読み取り互換の実装か検査を変える | `agent-toolkit:atk-mode/references/plan-legacy-formats.md`を読む |
 
@@ -63,7 +61,7 @@
 - 詳細化は、add-awi-by-userの起草と同じ調査と判断（`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「起票目的別の調査出口」の手動作成で具体化を求めた要求の水準）で行う。
   本文の書き方は`agent-toolkit:atk-mode/references/awi-body.md`に従う。
   元の要求と`## ユーザー指摘の逐語引用`は保ち、人間由来の要求を縮める時は`agent-toolkit:atk-mode/references/origin-and-approval.md`「承認」に従う。
-  独立した要求は新しいAWIへ分けてinboxへ投入する。
+  追加要求の出所・根拠・採否を区別し、`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「AWIの粒度と統合」で別件となる要求だけを新しいAWIとしてinboxへ投入する。
   詳細化に計画を審査する別工程は設けない。
   ユーザー起点の原文・対象・目的・完成条件を変える場合は、保存前に`wi-saving.md`「原要求の検収結果」を得る。
   詳細化した本文は実行レビューが基準として確かめる。
@@ -72,13 +70,12 @@
   保存の後に中断しても、同じ原稿を再投入すると`atk wi add`が保存済みの1件を示すため、それを使う。
   保存したファイル名は引き継ぎ記録へ残す。
 - 変更が`agent-basics:formal-verification`「当てるかの判定」の対象に触れる時は、同節で判定し、`形式検証の判定:`の行を、詳細化するWIでは`## 調査結果と判断根拠`へ、詳細化しないWIでは引き継ぎ記録へ行頭から書く。
-  `agent-basics:formal-verification/SKILL.md`「当てるかの判定」に従う。
 
 ## 確認と起動経路
 
 確認の要否、手段、UWIへの退避は`agent-toolkit:atk-mode/playbooks/confirmation.md`に従い、入力のWIで確定済みの事項はそのまま使う。
 協調モードのメインは、`agent-toolkit:atk-mode/references/choice-construction.md`「質問ラウンド」でユーザーと認識を合わせてから起草する。
-レーンの起草と待機の区切りは`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`が定める。
+レーンの起草と待機の区切りは`agent-toolkit:atk-mode/playbooks/process-wi-planning.md`が定める。
 
 ## 進め方
 

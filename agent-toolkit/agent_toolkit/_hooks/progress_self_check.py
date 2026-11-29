@@ -249,7 +249,9 @@ def transfers(
             continue
         target, wi, previous, successor = (row.get(key) for key in ("対象", "WI", "旧担当", "新担当"))
         if (
-            not all(isinstance(value, str) for value in (target, wi, previous))
+            not isinstance(target, str)
+            or not isinstance(wi, str)
+            or not isinstance(previous, str)
             or target not in targets
             or not DATED_NAME.fullmatch(wi)
             or previous == successor
@@ -451,11 +453,15 @@ def _backlog_sample(records: list[dict], now: float) -> tuple[int, int] | None:
     return None
 
 
+def _initial_target_pending(records: list[dict], previous: float | None) -> bool:
+    return previous is None or any(row["time"] == int(previous) and row.get("initial_target_pending") for row in records)
+
+
 def _throughput_target(
     records: list[dict], now: float, observed: int | None, *, previous: float | None = None
 ) -> tuple[str, str] | None:
     evaluations = [row for row in records if row["target"] and row["time"] <= now]
-    if not evaluations and previous is not None:
+    if not evaluations and not _initial_target_pending(records, previous):
         return "3時間目標: 過去の評価を取得できないため未確認。", "未確認"
     goal, prior = _INITIAL_TARGET, _INITIAL_TARGET
     if evaluations:
@@ -489,6 +495,7 @@ def _throughput_text(
     records: list[dict],
 ) -> str:
     from collections import defaultdict  # pylint: disable=import-outside-toplevel
+    from functools import partial  # pylint: disable=import-outside-toplevel
 
     from agent_toolkit._hooks.progress_evidence import checked, read_timestamp  # pylint: disable=import-outside-toplevel
 
@@ -510,7 +517,7 @@ def _throughput_text(
         for observed, collected in zip(history, (additions, adopted), strict=True):
             collected.update({name: stamp for name, stamp in observed.items() if name in names})
     integrated = {name: time for (_, name), time in assigned.integration_times.items() if name in observation_wait}
-    handoffs = [checked(lambda stamp=stamp: read_timestamp(stamp, now), None) for stamp in assigned.handoffs.values()]
+    handoffs = [checked(partial(read_timestamp, stamp, now), None) for stamp in assigned.handoffs.values()]
     recent_handoffs = sum(stamp is not None and now - _TARGET_CHECK_INTERVAL < stamp <= now for stamp in handoffs)
     if active and assigned.complete and recent_handoffs >= len(active):
         remarks.add("交代の多発")
@@ -573,7 +580,7 @@ def _point_text(
     transcript_records: list[dict] | None = None,
 ) -> str:
     from datetime import datetime  # pylint: disable=import-outside-toplevel
-    from functools import cache  # pylint: disable=import-outside-toplevel
+    from functools import cache, partial  # pylint: disable=import-outside-toplevel
 
     from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi import constants, headings  # pylint: disable=import-outside-toplevel
@@ -764,7 +771,7 @@ def _point_text(
         details.append(f"{key}: {issue}（{session}）。指摘と現在の修正・検証結果を照合する")
     for (key, session), remaining in assigned.lane_pending.items():
         raw_activity = assigned.last_activity.get(session)
-        activity = progress_evidence.checked(lambda raw=raw_activity: progress_evidence.read_timestamp(raw, now), None)
+        activity = progress_evidence.checked(partial(progress_evidence.read_timestamp, raw_activity, now), None)
         if activity is not None and now - activity >= _WAIT_SECONDS and remaining <= external_waits.get(key, set()):
             remarks.add("遊休")
     stalled = progress_evidence.stalled_lanes(assigned, now, SELF_CHECK_INTERVAL_SECONDS)
@@ -827,14 +834,6 @@ def _verification_capacity() -> str:
     return "共有検証枠の空き・個別の待機は未確認。枠を使わない作業と分けて確かめる"
 
 
-def _unknown_throughput(now: float) -> str:
-    return (
-        "\nWI処理量: adopted 未確認、統合済み（観測待ち）未確認、新規未確認、処理可能の残り未確認。"
-        "\n律速の観測: 検証枠・CPUの1分load・交代・レビュー不合格の集計未確認。"
-        f"\n点検時刻: {int(now)}。"
-    )
-
-
 def _new_wi_text(
     session_id: str,
     recipient: str,
@@ -845,11 +844,24 @@ def _new_wi_text(
     transcript_path: object = None,
 ) -> tuple[str, str | None]:
     from agent_toolkit._atk.wi.listing import progress_wi_snapshot  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks.delivered_repost_gate import throughput_records  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks.delivered_repost_gate import (  # pylint: disable=import-outside-toplevel
+        throughput_records,
+        unavailable_throughput,
+    )
 
     now = time.time() if now is None else now
-    unavailable = _unknown_throughput(now) if include_current else ""
+    unavailable = unavailable_throughput(now) if include_current else ""
     try:
+        if include_current:
+            context = read_state(session_id) if state is None else state
+            entries = context.get(STATE_KEY)
+            entry = entries.get(recipient) if isinstance(entries, dict) else None
+            previous = _number(entry.get("last_notified_at")) if isinstance(entry, dict) else None
+            if isinstance(entry, dict) and previous == _number(entry.get("started_at")):
+                previous = None
+            records = throughput_records(transcript_path)
+            if not any(row["target"] for row in records) and _initial_target_pending(records, previous):
+                unavailable = unavailable_throughput(now, initial_target_pending=True)
         progress = progress_wi_snapshot(session_id, track_merges=True, include_current=include_current)
     except ActionableError as error:
         return f"新着WIは未確認。対象別の進行も未確認。{error.message}" + unavailable, None
@@ -861,22 +873,11 @@ def _new_wi_text(
     if progress is None:
         return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable, None
     try:
-        point_text = ""
-        if include_current:
-            context = read_state(session_id) if state is None else state
-            entries = context.get(STATE_KEY)
-            entry = entries.get(recipient) if isinstance(entries, dict) else None
-            previous = _number(entry.get("last_notified_at")) if isinstance(entry, dict) else None
-            if isinstance(entry, dict) and previous == _number(entry.get("started_at")):
-                previous = None
-            point_text = _point_text(
-                session_id,
-                progress,
-                now,
-                context,
-                previous=previous,
-                transcript_records=throughput_records(transcript_path),
-            )
+        point_text = (
+            _point_text(session_id, progress, now, context, previous=previous, transcript_records=records)
+            if include_current
+            else ""
+        )
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         point_text = f"対象別の進行は未確認（{type(error).__name__}）。" + unavailable
     if (rows := progress.new_wis) is None:

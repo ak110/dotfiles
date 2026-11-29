@@ -1,34 +1,38 @@
 # AGENTS.md: dotfiles
 
 dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなCLIと、Claude Code・Codexで共有するプラグインを提供する。
-スキルや手順の使い方だけを尋ねられたら、案内して終える。
-作業を求められた場合は次の分担で進める。
+使い方だけを尋ねられたら案内して終える。
+作業を求められたら、品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
 
-- 成果物の品質は `agent-basics`、WI・委譲・認可・完了報告の手順は `agent-toolkit` に従う。
-- dotfiles固有の操作は下表から選ぶ。
-  コマンド（`update-dotfiles` など）は本人が自分の環境で使うため、設計・実装・レビューの脅威モデルに同じユーザーの悪意あるプロセスやUACを越える攻撃を含めない。
-- 標準ライブラリだけで済む簡単な確認には `python3`、リポジトリの依存やモジュールを使うなら `uv run --frozen python` で起動する。
-  規範の `python -c` は呼び出し方の例であり、実行ファイル `python` の存在を前提にしない。
+このリポジトリのコマンド（`update-dotfiles`など）は本人が使う道具である。
+設計・実装・レビューでは、同じユーザーの悪意あるプロセスやUACを越える攻撃を脅威モデルに含めない。
+Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロジェクトのモジュールや依存を使うなら `uv run --frozen python` で起動する。
+規範中の `python -c` は呼び方の例であり、実行ファイル `python` の存在を前提にしない。
 
-## 本リポジトリのスキル
+## 変更する対象から選ぶ
 
-`.claude/skills/`配下の、本リポジトリ専用の非配布スキルである。
-変更する対象に合うスキルと、実行する操作に合うスキルを起動する。
-個々の手順は各スキルから選ぶ。
+本リポジトリ専用のスキルは `.claude/skills/` にある。
+まず変更する対象から選ぶ。
+次に、実行する操作に必要なスキルも使う。
 
-| 作業 | スキル |
+| 対象 | スキル |
 | --- | --- |
-| テスト、整形、依存の更新、検証の範囲と実行、作業ツリーの準備、コミットメッセージの方針、ホスト本体のバイナリの検索 | `develop-dotfiles` |
-| 本リポジトリを対象に含むprocess-wiの巡回の所要時間の目標と完了条件 | `develop-dotfiles`の`references/process-wi-duration.md` |
-| `develop`と`master`のリリース運用、周期に沿ったリリースの判定と実施 | `release-dotfiles` |
-| PRのマージ、マージ後のブランチの同期、CIと必要なリリースの検収 | `merge-pr` |
 | `agent-toolkit/`・`agent-basics/`と`.claude-plugin/marketplace.json`の編集、バージョンの更新、権限設定の配置 | `agent-toolkit-edit` |
-| エージェント向け文書の改訂、変更した規範の自セッションへの適用、`プロジェクト規範の指定`、規範の削除・縮小、規範の追従（dotfiles自身・追従台帳・姉妹プロジェクト） | `edit-dotfiles-norms` |
-| ロールとファイル群の対応、配布元と配布先の対応 | `dotfiles-repo-layout` |
+| エージェント向け文書の改訂と追従、自セッションへの適用、`プロジェクト規範の指定` | `edit-dotfiles-norms` |
+| ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装 | `pytools-edit` |
 | LinuxとWindowsのペアファイルの同期 | `sync-platform-pair` |
-| `atk` のCLIを変更し、実際のコマンドで確かめる | `verify` |
 | private-notesのGit同期、WIの操作承認の競合を検証する | Git同期は `git-sync-interleavings`、操作承認は `operation-approval-interleavings` |
+
+## 実行する操作から選ぶ
+
+| 操作 | スキル |
+| --- | --- |
+| 環境・worktreeの準備、依存更新、整形、検証の選定と実行、commit方針、ホスト本体のバイナリの検索 | `develop-dotfiles` |
+| dotfilesを含む `process-wi` の所要目標と完了条件の適用 | `develop-dotfiles` |
+| `atk` のCLIを変更し、実際の操作で確かめる | `verify` |
+| `develop` と `master` のリリース運用、周期に沿った判定と実施 | `release-dotfiles` |
+| PRのマージと、その後のブランチ同期・CI・必要なリリースの検収 | `merge-pr` |
 
 ## 記録の所在
 

@@ -558,7 +558,7 @@ def test_progress_reuses_previous_hourly_goal_and_requires_pressure_values():
     previous = "打ち手: レーン数の増減：dotfiles；２本→３本"
     same = "打ち手: レーン数の増減： DOTFILES ； 2本 → 3本。"
     changed = "打ち手: レーン数の増減：dotfiles；3本→2本"
-    checks = [
+    checks: list[dict] = [
         {"conditions": {"停滞"}, "target": True, "actions": delivered_repost_gate._progress_actions(previous)},
         {"conditions": set(), "target": None, "actions": set()},
         {"conditions": {"停滞"}, "target": True, "figures": counts, "bottlenecks": bottlenecks},

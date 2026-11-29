@@ -9,7 +9,7 @@ description: >
 
 # dotfilesのロールとファイル配置
 
-本リポジトリのファイル群と読み手のロール、配布元と配布先の対応を定める。
+配布する設定・スキル・案内を改める担当は、誰の利用に作用するかと、配布元・配布先の対応を確かめてから原本を変更する。
 エージェント向け規範をどの層・スキルへ置くかは`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`が扱う。
 
 ## ロールとファイル群の対応
@@ -33,7 +33,7 @@ description: >
 | `agent-toolkit/skills/`配下 | 全プロジェクト編集者 | スキルの指示本体 |
 | `agent-basics/README.md` | agent-basicsユーザー | 品質スキルの単独導入と併用の案内 |
 | `agent-toolkit/README.md` | agent-toolkitユーザー | ツールキットの概要・導入・初回操作の案内 |
-| `.chezmoi-source/dot_claude/`配下 | 全プロジェクト編集者・dotfilesユーザー | 常時自動ロードされる行動原則（配布先`~/.claude/`） |
+| `.chezmoi-source/dot_claude/`配下 | 全プロジェクト編集者・dotfilesユーザー | `~/.claude/`へ配る常時規範と、条件に応じて読むスキル・参照資料 |
 | `.chezmoi-source/dot_codex/`配下 | 全プロジェクト編集者 | Codex向けのユーザー設定とClaude Code側原本へのリンク |
 | `docs/guide/claude-code-guide.md`・`docs/guide/codex-guide.md` | agent-toolkitユーザー・dotfilesユーザー | 詳細設定・操作とdotfiles固有の運用の案内 |
 | `.claude/`（リポジトリ直下） | dotfiles編集者 | 本リポジトリ開発時のみ参照されるClaude Codeプロジェクト設定 |

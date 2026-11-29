@@ -1,5 +1,6 @@
 import datetime
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 from agent_toolkit._hooks import progress_evidence, progress_self_check
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 
 def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
@@ -234,30 +236,41 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
     assert progress_evidence.review_problems(assigned) == ()
 
 
-def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("same_head", "initial_round"), [(False, 2), (True, 1), (True, 2)])
+def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, same_head, initial_round):
     from agent_toolkit._common import session_record_paths  # pylint: disable=import-outside-toplevel
 
     first_head = "a" * 40
-    final_head = "b" * 40
+    final_head = first_head if same_head else "b" * 40
+    first = f"レビューHEAD: {first_head}\n未解決の指摘数: 3"
     failed = f"レビューHEAD: {first_head}\n未解決の指摘数: 2"
     passed = f"レビューHEAD: {final_head}\n未解決の指摘数: 0"
     record = tmp_path / "review.jsonl"
     monkeypatch.setattr(session_record_paths, "find_codex_records", lambda _session: (record,))
-    record.write_text(
-        json.dumps(
-            {
-                "timestamp": "1970-01-01T00:50:00+00:00",
-                "type": "response_item",
-                "payload": {
-                    "role": "assistant",
-                    "phase": "final_answer",
-                    "content": [{"type": "output_text", "text": failed}],
-                },
-            }
+
+    def entry(stamp, body):
+        return (
+            json.dumps(
+                {
+                    "timestamp": stamp,
+                    "type": "response_item",
+                    "payload": {
+                        "role": "assistant",
+                        "phase": "final_answer",
+                        "content": [{"type": "output_text", "text": body}],
+                    },
+                }
+            )
+            + "\n"
         )
-        + "\n",
+
+    record.write_text(
+        entry("1970-01-01T00:30:00+00:00", first) + entry("1970-01-01T00:50:00+00:00", failed),
         encoding="utf-8",
     )
+    followups = (f"再レビューせよ\nround: {initial_round + 2}\n対象HEAD: {final_head}",)
+    if same_head:
+        followups = (f"再レビューせよ\nround: {initial_round + 1}\n対象HEAD: {first_head}", *followups)
     info = ResumeInfo(
         "codex",
         str(tmp_path),
@@ -268,14 +281,19 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch):
         3,
         "completed",
         LaunchInfo(
-            final_responses=((2, failed), (3, passed)),
-            followup_prompts=(f"再レビューせよ\nround: 3\n対象HEAD: {final_head}",),
+            final_responses=(((1, first),) if same_head else ()) + ((2, failed), (3, passed)),
+            followup_prompts=followups,
         ),
         session_updated_at="1970-01-01T01:00:00+00:00",
     )
     assigned = progress_evidence.Assignments()
-    progress_evidence._read_review(assigned, "review", info, {"対象HEAD": first_head, "round": "2"}, False, 4000.0)
-    assert assigned.review_failures == {("review", 2): 3000.0}
+    progress_evidence._read_review(
+        assigned, "review", info, {"対象HEAD": first_head, "round": str(initial_round)}, False, 4000.0
+    )
+    expected = {("review", 2): 3000.0}
+    if same_head and initial_round == 2:
+        expected[("review", 1)] = 1800.0
+    assert assigned.review_failures == expected
     assert assigned.latest_review[tmp_path] == (3600.0, final_head, None)
     assert not assigned.review_history_missing
 
@@ -436,6 +454,62 @@ def test_throughput_goal_moves_after_two_consecutive_results():
         "3時間目標: 30件、前値30件、実績30件、達成。",
         "達成",
     )
+
+
+def test_posttooluse_recovers_the_target_after_initial_collection_failure(tmp_path, monkeypatch):
+    from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
+
+    sid = f"self-check-{uuid.uuid4().hex}"
+    path = tmp_path / "session.jsonl"
+    path.write_text("", encoding="utf-8")
+    payload = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Read",
+        "tool_input": {"file_path": str(path)},
+        "tool_response": {},
+        "session_id": sid,
+        "transcript_path": str(path),
+    }
+    interval = progress_self_check.SELF_CHECK_INTERVAL_SECONDS
+    clock = {"now": 10_000.0}
+    monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
+    snapshots = iter((None, None, *([listing.ProgressWiSnapshot((), (), ())] * 5)))
+    monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: next(snapshots))
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: progress_evidence.Assignments(complete=True))
+
+    def notify(step):
+        clock["now"] = 10_000.0 + step * interval
+        result = _run_hook_in_process("posttooluse", payload)
+        assert result.returncode == 0, result.stderr
+        if not result.stdout:
+            return ""
+        return json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
+
+    def save(content):
+        attachment = {"type": "hook_additional_context", "hookEvent": "PostToolUse", "content": [content]}
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"type": "attachment", "attachment": attachment}, ensure_ascii=False) + "\n")
+
+    assert progress_self_check.SOURCE not in notify(0)
+    for check in (1, 2):
+        missing = notify(check)
+        assert "候補取得なし" in missing
+        save(missing)
+
+    recovered = notify(3)
+    assert "3時間目標: 30件、前値30件、実績0件、未達。" in recovered
+    assert "停滞" in recovered.partition("要打ち手: ")[2]
+    save(recovered)
+    assert "3時間目標:" not in (early := notify(4))
+    save(early)
+
+    original = path.read_text(encoding="utf-8")
+    path.write_text("", encoding="utf-8")
+    assert "過去の評価を取得できないため未確認" in notify(5)
+    path.write_text(original, encoding="utf-8")
+    assert "3時間目標: 30件、前値30件、実績0件、未達。" in notify(6)
 
 
 def test_progress_reports_threshold_boundaries_without_making_missing_history_zero(tmp_path, monkeypatch):

@@ -87,31 +87,31 @@ startup_documents:
 
 # レーン実行タスク
 
-レーン担当が、確定したユーザーの要求を各工程で引き継ぎ、検証と独立したレビューを済ませた変更を統合する。
-
-`agent-toolkit:atk-mode`の作業`process-wi`の1つのレーンを、WIの詳細化と計画の作成から統合まで同じthreadで担当する。
-担当種別は`レーン担当`、`レビュー修正担当`、`CI修正担当`のどれかである。
-本書は入力、操作の権限、返却の形式と工程ごとに読む手順書を定め、工程ごとの責務と完了条件は`agent-toolkit:atk-mode/references/workflow-phases.md`にある。
+`レーン担当`は、WIの詳細化から実行レビュー、統合までを同じthreadで担う。
+`レビュー修正担当`と`CI修正担当`は割り当てられた修正を担う。
+入力と書き込み範囲を確かめ、担当種別と工程から使う手順を選ぶ。
+完了条件は[工程の定義](../references/workflow-phases.md)、区切りの結果は本書か該当手順の固定形式を使う。
 
 ## 条件と行動
 
-担当種別と工程が当たる行の資料を、その工程を始める前に全文読む。
+担当種別と工程に当たる行の資料を、工程の前に読む。
+起動時に`process-wi-execution.md`が配送済みなら同じ本文を取り直さず、次の工程に当たる節を使う。
 返す区切りの形式は、読む資料か本書「出力」にある。
 
-| 時点または条件 | 全文読む資料 |
+| 時点または条件 | 読む資料 |
 | --- | --- |
 | `レーン担当`がWIの詳細化、計画の作成、再開、実行レビューの起動と収束、統合の準備を始める前 | `agent-toolkit:atk-mode/playbooks/process-wi-execution.md` |
-| 実装を始める前（`実装開始`の受領後、待機しない`計画検査完了`の通知後、修正の入力の受領後。返す区切りは`実装完了`） | `agent-toolkit:atk-mode/playbooks/implementation.md` |
-| `レビュー修正担当`か同じthreadの`レーン担当`がレビュー指摘を直してGit履歴へ統合する前（返す区切りは`対応完了`） | `agent-toolkit:atk-mode/playbooks/review-fix.md` |
-| `CI修正担当`が`CI記録`の失敗を直す前（前者は節「担当種別ごとの修正」を使い、返す区切りは`実装完了`） | `agent-toolkit:atk-mode/playbooks/review-fix.md`、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md` |
 | 変更範囲の検証が失敗した時（節「レーンの変更範囲の検証の失敗」を使う） | `agent-toolkit:atk-mode/playbooks/process-wi-lanes.md` |
-| 詳細化と計画の作成、実装、修正の着手の前に、作業を内部の担当へ分けるかを決める前 | `agent-toolkit:atk-mode/playbooks/delegation.md` |
+| 詳細化・計画・実装・修正を内部の担当へ分けるかを決める前 | [委譲の条件と行動](../playbooks/delegation.md#条件と行動)から該当する判断 |
 | 計画の起草か実装の途中で、完成条件を対象から外すか変える前（節「完成条件の必要性と変更」を使う） | `agent-toolkit:atk-mode/playbooks/implementation.md` |
 
 ## 読込表
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
+| 実装を始める前（`実装開始`の受領後、待機しない`計画検査完了`の通知後、修正の入力の受領後。返す区切りは`実装完了`） | `agent-toolkit:atk-mode/playbooks/implementation.md` |
+| `レビュー修正担当`か同じthreadの`レーン担当`がレビュー指摘を直してGit履歴へ統合する前（返す区切りは`対応完了`） | `agent-toolkit:atk-mode/playbooks/review-fix.md` |
+| `CI修正担当`が`CI記録`の失敗を直す前（前者は節「担当種別ごとの修正」を使い、返す区切りは`実装完了`） | `agent-toolkit:atk-mode/playbooks/review-fix.md`、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md` |
 | `実装なし`の確定後かレビュー収束後に統合入力を確定するとき、またはメインから統合指示を受領したとき | `agent-toolkit:atk-mode/roles/lane-integration.subagent.md` |
 
 ## 入力
@@ -149,7 +149,7 @@ AWI本文を読んだら、本文が明示する担当とモデルの組を選�
 - `所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`: `レーン担当`の起動では必須で、以後この値を保つ。
   `所有登録`は`atk lane create`の所有登録ファイル（`record_path`）の絶対パスで、開始HEADは同じファイルの`initial_head`から読む。
   統合（`agent-toolkit:atk-mode/roles/lane-integration.subagent.md`）では、`統合開始`で送られないこの4つの値を使う。
-- `上流投入結果`、`先行調査記録`、`再開位置`: `agent-toolkit:atk-mode/playbooks/process-wi-execution.md`の「計画の起草」と「再開」で扱う。
+- `上流投入結果`、`先行調査記録`、`再開位置`: `agent-toolkit:atk-mode/playbooks/process-wi-planning.md`「計画の起草」と、`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「再開」で扱う。
   `先行調査記録`の省略時は先行調査なしとして通常の調査から始める。
 - `環境構築`: `レーン担当が実行`なら、対象リポジトリの開発手順に従って実装の前に環境を作る。
   他の値か指定が無ければ準備済みとして扱い、併記された判定をそのまま使う。
@@ -200,19 +200,20 @@ private-notesの操作は`agent-toolkit:atk-mode/references/states-and-dependenc
 
 ## 処理中の処理対象WIの追加の指示
 
-処理中にWIが追加されたら、進行中の工程を終えてから、同じターンで追加WIの詳細化と計画の作成（`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「詳細化と計画の対象」）へ進む。
-現在の工程の区切りを示す固定形式の行は、追加WIの最初の区切りの本文の先頭に置く。
-`atk agents notify`で送るのは、メインの判断か処置を実際に要する区切り（メインが中継するユーザー判断の確認事項、メインが計画の集合を受領する`計画検査完了`など）に限る。
-確認事項は`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」を事項ごとに適用し、`足りないユーザー固有の値:`と`対案を選ぶ理由:`を示す。
-既存の要求と技術判断から決まる場合は担当が決め、確認事項として送らない。
-現在の区切りがこれに当たる場合は、追加WIへ進む前にその固定形式を送る。
-`実装完了`は、レーン担当自身が実行レビューを起動する入力であり（`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「継続する工程」手順3）、メインへ送らずに実行レビューへ進む。
-メインの指示を待つ`計画作成完了`、`計画なし準備完了`（公開の時点で計画なしで進行中の項目に限る）、`統合準備完了`は、返却値として返して応答を待つ。
-`計画検査完了`に`マージあり`の組があれば、`atk agents notify`で送り、最終応答にせず同じターンで実装へ進む。
-全組`マージなし`なら通知せず最終応答で返し、統合の指示を待つ。
-`agents_server`の委譲先では返却がターンの終了になるため、待機の要らない区切りを返却値で返すと処理が止まる。
-確定した計画は凍結したまま保ち、追加の指示は受領した順に処理する。
-計画を作った区切りごとに、計画の絶対パス、対応するAWI、保存の状態を引き継ぎ記録へ蓄え、統合入力には全ての計画を作った順に渡す。
+進行中の工程を終え、その区切りを追加WIの最初の区切りの先頭に置く。
+同じレーン・threadで追加WIの詳細化と計画へ進む（`agent-toolkit:atk-mode/playbooks/process-wi-planning.md`「詳細化と計画の対象」）。
+先行計画は凍結し、追加指示は受領順に扱う。
+各計画の絶対パス、AWI、保存状態を引き継ぎ記録に蓄え、統合には作成順で全計画を渡す。
+
+| 区切り | 次の操作 |
+| --- | --- |
+| ユーザー判断やメインの処置が必要 | 追加WIより先に固定形式で `atk agents notify` を送る。確認事項は`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」で選び、`足りないユーザー固有の値:`と`対案を選ぶ理由:`を示す。既存の要求・技術判断で決まることは担当が決める |
+| `計画検査完了` | `マージあり`を含めば通知し、最終応答にせず同じターンで実装へ進む。全組`マージなし`なら最終応答で返し統合指示を待つ |
+| `実装完了` | レーン担当自身が独立文脈レビューを起動する。実装だけを委譲された担当は「出力」の形式で返す |
+| メインの指示が必要な `計画作成完了`・`計画なし準備完了`・`統合準備完了` | 最終応答で返して待つ。`計画なし準備完了`は公開時点で計画なしで進行中だった項目に限る |
+
+`agents_server`で最終応答を返すとターンは終わる。
+メインが処置する区切りの通知と、応答待ちの返却を使い分ける。
 
 ## 出力
 

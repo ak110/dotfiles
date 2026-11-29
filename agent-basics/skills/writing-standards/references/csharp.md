@@ -11,11 +11,17 @@ C#のコードとテストを書く時とレビューする時の、プロジェ
   引数なしの`ToUpper()`・`ToLower()`、カルチャを取らない`char.ToUpper`・`char.ToLower`、検索値に`string`を渡し比較方式を省略する`StartsWith`・`EndsWith`・`IndexOf`や`Compare`など、現在のカルチャに依存する形は人が読む文に限る。
 - カルチャ指定と序数比較の漏れを検出するため、CA1304・CA1309・CA1310・CA1311を警告以上で有効にする。
 - 現行の.NET LTS以降を前提にし、`Nullable`と`TreatWarningsAsErrors`を有効にする。
+
+## 非同期処理と例外
+
 - `async void`はWindows FormsとWPFのイベントハンドラーに限り、ハンドラーの中で例外を捕捉する。
 - `ConfigureAwait(false)`はUIに依存しないライブラリ層で付け、`SynchronizationContext`に依存するアプリケーション層（Windows Forms、WPF、Blazorなど）では付けない。
 - 広い例外の捕捉は、フックのコールバック、`WndProc`、ワーカースレッドの最上位などに限る。
   `when`フィルターか、箇所を限った`#pragma warning disable CA1031`と理由のコメントで書く。
 - 再送出は`throw;`で書く（`CA2200`）。
+
+## 信頼境界
+
 - SQLはパラメーター化し（`CA2100`）、外部プロセスは`ProcessStartInfo.ArgumentList`で起動する。
 - 信頼できないXMLは`XmlResolver = null`で読み（`CA3075`）、`BinaryFormatter`の代わりに`System.Text.Json`かMessagePackを使う（`CA2300`）。
 - セキュリティ用途の乱数は`RandomNumberGenerator`で作る（`CA5394`）。

@@ -4,9 +4,8 @@
 起動対象: bulk-replace-review.subagent.md
 ```
 
-一括置換を適用したエージェントが、全ての変更箇所を独立した担当に読ませ、置換で意味の変わった箇所をユーザーの文書へ残さないための文書である。
-`agent-basics:writing-standards/references/notation-rules.md`「表記の一括置換」で置換を適用したエージェントが、変更箇所の全件レビューをこの担当へ渡す時の起動と受領である。
-置換の手順、誤置換時のやり直し、書き直しと検査の実行は同節に従う。
+置換を適用した担当は、意味を変えた箇所が残らないよう、全差分を独立した担当へ渡して検収する。
+起動・受領は本書、置換・書き直し・検査は `agent-basics:writing-standards/references/notation-rules.md`「表記の一括置換」に従う。
 
 ## 運用条件
 

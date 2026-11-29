@@ -96,6 +96,7 @@ def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
 _PROGRESS_HEADER = '<atk-auto source="progress-self-check" kind="notice">'
 _PROGRESS_BLOCK_SOURCE = "atk-throughput-report"
 _PROGRESS_TAIL_BYTES = 4 * 1024 * 1024
+INITIAL_TARGET_PENDING = "3時間目標: 初回の評価待ち。"
 _ACTION_CATEGORIES = (
     "レーン数の増減",
     "割当の寄せ直し",
@@ -104,6 +105,15 @@ _ACTION_CATEGORIES = (
     "担当の起動・回収",
     "レビューのエスカレーション対応",
 )
+
+
+def unavailable_throughput(now: float, *, initial_target_pending: bool = False) -> str:
+    target_line = "\n" + INITIAL_TARGET_PENDING if initial_target_pending else ""
+    return (
+        "\nWI処理量: adopted 未確認、統合済み（観測待ち）未確認、新規未確認、処理可能の残り未確認。"
+        "\n律速の観測: 検証枠・CPUの1分load・交代・レビュー不合格の集計未確認。"
+        f"{target_line}\n点検時刻: {int(now)}。"
+    )
 
 
 def _progress_actions(body: str) -> set[str]:
@@ -170,6 +180,7 @@ def throughput_records(path: object) -> list[dict]:
                     "figures": figures[1],
                     "conditions": set(conditions[1].split("、")) if conditions else set(),
                     "target": target.groups() if target else None,
+                    "initial_target_pending": INITIAL_TARGET_PENDING in text.splitlines(),
                     "index": index,
                     "bottlenecks": bottlenecks[1] if bottlenecks else None,
                 }

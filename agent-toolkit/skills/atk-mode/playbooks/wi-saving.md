@@ -1,9 +1,9 @@
 # WIの保存と取得
 
-目的: 起草した担当がWIを検証して保存し、保存結果を確かめて、後続の担当が本文だけで着手できる項目をキューへ失わずに残す。
-保存済みのWIと回答済みUWIの取得も扱う。
-起草は`agent-toolkit:atk-mode/playbooks/wi-drafting.md`で終えてから本書へ進み、上から実行する。
-報告用UWIは`agent-toolkit:atk-mode/references/report-formats.md`「報告用UWIの確認と保存」に従う。
+後続の担当が受け取れるよう、原稿を検収して保存し、キューへの反映を確かめる。
+通常AWIと一般のUWIは[起草](wi-drafting.md)を終えてから「保存前の確認」→「投入」→「保存結果の検収」へ進む。
+既存項目へ追記する場合は「追記」、保存済みの項目や回答を読む場合は「取得」を使う。
+報告用UWIは[報告用UWIの確認と保存](../references/report-formats.md#報告用uwiの確認と保存)に従う。
 
 保存前に確かめるのは、意味、必要事項、成立性、後続が引き継げることに限り、意味を変えない表現だけの推敲と、そのための再検収は省く。
 根拠は原稿、既存の作業記録、CLIの保存出力を直接参照し、揃っていればその所在だけを渡す。
@@ -38,7 +38,8 @@
    並行して準備した原稿も1件ずつ検証する。
    コマンド、終了コード、出力を証拠に残す。
    dry-runが原稿ごとに保存するユーザー向けの部分（冒頭の抽出）の保存先を、入力原稿と要求の識別子に対応付ける。
-   原稿を変えたらdry-runをやり直し、抽出を更新する。
+   原稿を変えたらdry-runをやり直して抽出を更新する。
+   意味の再検収は手順7で影響する範囲を決める。
    複雑な引用の取り込みには`atk run-script wi-quote-check`を使ってよい。
 4. 本書「投入前の読み直し」で各原稿を読み直し、不備を直して手順3からやり直す。
 5. 調べ残しを片付ける。
@@ -126,7 +127,7 @@
 - 完成条件: `agent-toolkit:atk-mode/references/awi-body-completion.md`「完成条件」に従い、権限・起動条件・待機の手順を調べて同じセッションで確実に観測できる方法を選ぶ。
   人手・後日・配布後の確認を置く場合は、同節の例外に当たる根拠が本文にあるかを確かめる。
 - 具体化の記録: 対象、適用範囲、外部から観測できる結果、除外を新たに具体化した本文は、判定軸と結果を記録の形式で書いている。
-  判定軸は`agent-toolkit:atk-mode/playbooks/confirmation.md`「原文からの具体化を要する軸」、記録の形式は`agent-toolkit:atk-mode/playbooks/user-utterance.md`「原文の保持と取り込み」に従う。
+  判定軸は`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「原文からの具体化を要する軸」、記録の形式は`agent-toolkit:atk-mode/playbooks/user-utterance.md`「原文の保持と取り込み」に従う。
 - 複数リポジトリ: `agent-toolkit:atk-mode/references/cross-repository-submission.md`「独立したAWIへの分割と依存」に従う。
 - UWIの情報: 各情報が`agent-toolkit:atk-mode/references/uwi-format.md`「載せる情報」の基準で必要十分であり、重複しない。
 
@@ -187,7 +188,7 @@
    未プッシュの通知がある場合だけ`atk wi commit`で反映する。
 2. 既存項目の更新で保留（`hold`）にした項目を解除（`unhold`）する。
    専念型では作成主体が保存本文の一致を確かめた後に、付随型では委譲元が保存結果を検収した後に解除する。
-   誤って投入した項目の削除と保留からの終了は、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「保留と本文修正」「終了」に従う。
+   誤って投入した項目の削除と保留からの終了は、`agent-toolkit:atk-mode/references/wi-state-operations.md`「保留と本文修正」「終了」に従う。
 3. 作業中の要求を保存したら、検収した契約の所有者（付随型では委譲元）が`agent-toolkit:atk-mode/references/work-contract.md`「更新する時点」で作業契約を更新する。
 
 ### 取得

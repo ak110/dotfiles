@@ -12,13 +12,20 @@ description: >
 
 # 形式検証
 
-テストは書いた場合だけを確かめ、形式検証は宣言した範囲の全ての場合（モデルの全ての手順の順序、上限までの全ての入力）を確かめる。
-性質ベース試験のように生成した例で反例を探す方法は、全ての場合を確かめないため形式検証と区別し、反例探索として手段の比較に含める。
-本スキルは、検証する箇所とツールを選んで性質を確かめ、次の担当者が再実行と追従に使うプロジェクトのスキルを残す手順と、コードの変更後に検証を追従させる手順を定める。
+検証の担当は、通常の試験では見つけにくい契約違反を調べ、次の担当が再実行できる形で残す。
+形式検証では、モデルの手順の順序や入力の上限など、宣言した範囲の全ての場合を確かめる。
+通常の試験は書いた場合、性質ベース試験などの反例探索は生成した場合の結果として扱い、網羅の保証と分ける。
+
+| 作業 | 先に使う節 |
+| --- | --- |
+| 計画、実行レビュー、不具合の再発防止で手段を選ぶ | 「当てるかの判定」 |
+| 検査の対象と手段を選び、検証を作る | [作成の手順](references/build-check.md#作成の手順) |
+| 新しい検査を保存するか、対象コードの変更へ追従する | [形式検証の保存と追従](references/maintain-check.md) |
+
 検査が働く証拠には原則6（`agent-basics:writing-standards/references/quality-principles-verification.md`）を適用する。
 保証の範囲の言い方には原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）を適用する。
 反例の扱いには原則5（`agent-basics:writing-standards/references/quality-principles-deviation.md`）を適用する。
-使うかどうかはプロジェクトごとに選ぶ。
+導入するかはプロジェクトごとに選ぶ。
 
 ## 当てるかの判定
 
@@ -34,10 +41,3 @@ description: >
 対象コードを検証する既存のスキルがあれば、その再実行と`references/maintain-check.md`「追従の手順」を検証に含める。
 既存のスキルは、frontmatterの`verifies`（`references/maintain-check.md`「生成するスキル」）に対象のパスを持つものと、`verifies`を持たず説明か本文が対象のコードを名指しするものの両方を探す。
 当てると判定したら`references/build-check.md`「作成の手順」へ進む。
-
-## 適用時の資料
-
-| 場面 | 資料 |
-| --- | --- |
-| 形式検証を当てると決めた後、対象・性質・道具を選んで検査を作る | `references/build-check.md` |
-| 新しい検査を再実行するスキルに残す、既存の検査を変更へ追従させる | `references/maintain-check.md` |

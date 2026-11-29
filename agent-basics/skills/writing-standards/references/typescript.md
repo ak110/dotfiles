@@ -9,9 +9,10 @@ Biomeやtypescript-eslintなどの検査が導入されている環境では、�
 
 - 識別子、拡張子、検索キーなど機械向けの大小文字変換には`toLowerCase()`・`toUpperCase()`を使う。
   `toLocaleLowerCase()`・`toLocaleUpperCase()`は人が読む自然言語に限る。
-- 内部で値が無い状態は`undefined`に統一し、外部APIが返す`null`は取り込む時に`?? undefined`で変換する。
-- JSONやデータベースへの保存など、`null`と未設定を区別する外部との境界へ渡す値は`null`のまま保つ。
 - `any`を使わず、型の分からない値は`unknown`で受けて境界で検証して型を付ける（例: `SettingsSchema.parse(value)`）。
+- 内部で値が無い状態は`undefined`に統一する。
+  外部APIが返す`null`は内部へ取り込む時に`?? undefined`で変換する。
+  JSONやDBへの保存など、`null`と未設定を区別する境界へ渡す値は`null`のまま保つ。
 - 型注釈はexportする公開境界と推論で型が読み取れない箇所に限り、他は推論に任せる。
 - 名前の衝突はnamespace import（`import * as X`）かexport側の名前で避け、importの別名は他に手段が無い時だけ使う。
 - 型だけを参照する時は`import type`を使う。

@@ -1,10 +1,8 @@
 # 登録全体のAWI処理
 
-目的: 統括が登録リポジトリごとに担当を決めて結果を検収し、ユーザーが対象ごとに起動しなくても全対象の成果を欠かさず受け取れるようにする。
-登録リポジトリの対象別の配分、候補の受け渡し、担当の検収を扱う。
-連続巡回の随時選定と並行する公開の運用は `agent-toolkit:atk-mode/playbooks/process-loop.md` が定める。
-手動の `process-wi all-repos` は登録対象を1回処理し、結果の検収と報告で終える。
-明示の再開では保存済みの会話と成果を使い、同じ作業をやり直さない。
+統括が対象・系統ごとに候補、作業ツリー、担当を確定し、受け取った成果を検収して公開へ渡す。
+手動の`process-wi all-repos`では登録対象を1回処理して報告する。
+常駐で随時選定と公開を並行する条件は`agent-toolkit:atk-mode/playbooks/process-loop.md`にある。
 
 ## 開始と振り分け
 
@@ -56,8 +54,8 @@
 2. 新規と既存の区別には受け取った`snapshot_file`（初回の取得と同じ全状態・全種別の識別子の集合）を使い、本文を持つ候補一覧とは別に持つ。
    本人再開時も初回の集合を引き継ぎ、欠落か破損があれば原本を回復する。
    候補は取り込み契機ごとに取得し、追加分を選定原本へ追記する。
-   新着と新たに処理可能になった既存WI、内部依存待ちの追加候補の取得・判定は`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従う。
-   常駐の追加・再開候補の確認は、処理済みの対象も含めて`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従う。
+   新着、既存WIの再開、内部依存待ちの追加は`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で判定する。
+   常駐では処理済みの対象も含める。
    既存レーンへ加えられる候補を先に扱い、新設にだけレーン数の空きを求める。
 3. 回答済みのUWI、候補の分類、開始時のCI点検は`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`を使う。
    選定YAMLとNは対象ごとに分け、レーン上限も対象別のNから求める（形式は`agent-toolkit:atk-mode/references/process-wi-selection-format.md`）。
@@ -148,7 +146,7 @@ WI自体の完成とは区別し、先送りした項目・残る条件・解除
 `user_decision`・`authorization`・`inaccessible_input`の不足をユーザーだけが提供できる場合は、統括担当が同じprocess-wiの実行内で処置する。
 
 処置は`agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「採否の確定と終了区分」手順3に従う。
-統括自身か割当先が、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「承認型UWIと元項目」に従う。
+統括自身か割当先が、`agent-toolkit:atk-mode/references/wi-state-operations.md`「承認型UWIと元項目」に従う。
 統括は保存結果を検収する。
 <!-- return-contract:repository-process:end -->
 

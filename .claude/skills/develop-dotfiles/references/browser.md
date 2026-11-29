@@ -4,6 +4,8 @@
 
 ## 画面とブラウザー
 
+### 変更範囲に対応する試験
+
 画面の確認は、目的に合う既存のテストとfixtureを選び、`make test-browser`の準備・起動の条件で実行する。
 期待値・セレクター・起動の実装とテスト名の一覧は、テスト側の定義を基準にする。
 
@@ -17,6 +19,9 @@
   代表操作は選んだテストの入力とassertionへ対応付け、表示だけでなくテストが観測する最終の成果を確かめる。
 - `make setup-browser`（Chromiumとシステム依存パッケージ）と`make setup-pwsh`（Ubuntu/Debian向けPowerShell）は、ユーザーが自分の端末で実行する初期セットアップである。
   エージェントは`make test-browser`の前提の不足を検知したら、システム依存パッケージの導入をユーザーに任せ、不足する前提と未実施の検証項目を報告する。
+
+### 手動で描画を確かめる
+
 - 手動で描画を確認する時は、空の一時ディレクトリを作り、
   `uv run --frozen python -m agent_toolkit._atk.serve.browser_support_test cli <一時領域の絶対パス> --port <空きポート>`で前景起動する。
   試験用のアプリを直接組み立てる場合は`cli`を`fixture`に替える。
@@ -26,8 +31,11 @@
   Web Pushを無効にし、ホストのサービスを操作する週次処理は起動しない。
   試験用アプリは合成のWI・計画・セッション記録と代替操作を使う。
   手動で起動したプロセスは`agent-toolkit:atk-mode/references/operations.md`「待機とバックグラウンド実行」に従い、参照を終えた一時データは`agent-toolkit:atk-mode/playbooks/managed-temp.md`「作業用ディレクトリ」に従う。
-- pytestの末尾またはCIのjob要約の「ブラウザー試験の失敗」で、最初に失敗した段階と保存された証拠を確認する。
-  証拠がある場合は一覧の保存先（CIではブラウザー失敗証拠のartifact）から`failure.txt`と`*-trace.zip`を取得し、`uv run --frozen playwright show-trace <trace.zipの絶対パス>`でTrace Viewerを開く。
-  ローカルの証拠はmanaged-tempの保持期限内に確かめる。
 - 描画結果の確認には、ブラウザー操作ツールのほかに、`pyproject.toml`の依存にあるPlaywrightのPythonパッケージ（`uv run --frozen python`経由）も使える。
   導入済みのブラウザーバイナリは`~/.cache/ms-playwright`で確かめる。
+
+### 失敗時の描画と操作を調べる
+
+- pytestの末尾またはCIのjob要約の「ブラウザー試験の失敗」で、最初に失敗した段階と保存された証拠を確かめる。
+  証拠があれば保存先から`failure.txt`と`*-trace.zip`を取得し、`uv run --frozen playwright show-trace <trace.zipの絶対パス>`でTrace Viewerを開く。
+  CIではブラウザー失敗証拠のartifactから取得し、ローカルの証拠はmanaged-tempの保持期限内に確かめる。
