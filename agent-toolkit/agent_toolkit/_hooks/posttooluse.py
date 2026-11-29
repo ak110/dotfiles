@@ -65,8 +65,10 @@ lazy from agent_toolkit._hooks import persisted_output as _persisted_output
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks import tool_input as _hook_tool_input
 lazy from agent_toolkit._hooks import uwi_completion as _uwi_completion
-lazy from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
+lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
+lazy from agent_toolkit._hooks.background_task_outputs import remember_bash_launch, take_completed_bash_payloads
 lazy from agent_toolkit._hooks.background_tasks_constants import _TASK_STOP_SUCCESS_PREFIX
+lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
@@ -235,7 +237,8 @@ def _parse_hook_payload(payload_text: str) -> tuple[dict, str, str, dict, str, s
         if event_name == "PostToolUse" and tool_name == _ASK_USER_QUESTION_TOOL:
             operation_permissions.observe_answer(payload)
         operation_permissions.observe_result(payload)
-        observe_verification(payload)
+        if not is_background_bash_response(payload):
+            observe_verification(payload)
     if event_name == "PermissionDenied" or (event_name == "PostToolUseFailure" and tool_name not in ATK_SHELL_TOOLS):
         return None
     cwd_raw = payload.get("cwd", "")
@@ -391,12 +394,44 @@ def _observe_bash_tool(payload: dict, session_id: str, tool_input: dict) -> None
         task_id = _structured_background_task_id(payload.get("tool_response"))
     if task_id is not None:
         _record_background_task_id(session_id, task_id)
+        _remember_background_bash_launch(payload, session_id, task_id)
         if is_main_agent_context(payload):
             function_hook_requests.enqueue(session_id, "background_task", {"id": task_id, "command": command})
     response = payload.get("tool_response")
     if not isinstance(response, dict) or not (response.get("exit_code", 0) != 0 or response.get("interrupted")):
         _agents_server_observations.record_wait_observation_attempt(session_id, command, resolve_hook_agent_id(payload))
-    _record_bash_response_state(session_id, command, payload.get("tool_response"))
+    if task_id is None:
+        _record_bash_response_state(session_id, command, payload.get("tool_response"))
+
+
+def _remember_background_bash_launch(payload: dict, session_id: str, task_id: str) -> None:
+    if (
+        resolve_hook_agent_id(payload) == MAIN_AGENT_ID
+        and not is_codex_payload(payload)
+        and not is_antigravity_payload(payload)
+    ):
+        remember_bash_launch(session_id, task_id)
+
+
+def record_delivered_bash_completion(payload: dict) -> list[str]:
+    if resolve_hook_agent_id(payload) != MAIN_AGENT_ID:
+        return []
+    materials: list[str] = []
+    for completion in take_completed_bash_payloads(payload):
+        materials.extend(_observe_bash_completion(completion))
+    return list(dict.fromkeys(materials))
+
+
+def _observe_bash_completion(payload: dict) -> list[str]:
+    session_id = payload["session_id"]
+    tool_input = payload["tool_input"]
+    response = payload["tool_response"]
+    termination_evidence.observe_tool(json.dumps(payload), after=True)
+    observe_verification(payload)
+    if payload["hook_event_name"] == "PostToolUseFailure":
+        return []
+    _record_bash_response_state(session_id, tool_input["command"], response)
+    return review_receipt.observe(payload, session_id, "Bash", tool_input, payload["cwd"])
 
 
 def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: dict, cwd: str, event_name: str) -> list[str]:
@@ -415,6 +450,8 @@ def _observe_tool(payload: dict, session_id: str, tool_name: str, tool_input: di
         )
         if failed_task_id is not None:
             _record_background_task_id(session_id, failed_task_id)
+            if tool_name == "Bash":
+                _remember_background_bash_launch(payload, session_id, failed_task_id)
             if is_main_agent_context(payload) and isinstance(tool_input.get("command"), str):
                 function_hook_requests.enqueue(
                     session_id, "background_task", {"id": failed_task_id, "command": tool_input["command"]}
@@ -524,7 +561,11 @@ def main(payload_text: str) -> int:
             notices.append(_llm_notice(truncated))
         notices.extend(_observe_tool(payload, session_id, tool_name, tool_input, cwd, event_name))
         if event_name == "PostToolUse" and (tool_name in ATK_SHELL_TOOLS or tool_name in {"Read", "Skill"}):
-            review_reads = review_receipt.observe(payload, session_id, tool_name, tool_input, cwd)
+            review_reads = (
+                []
+                if is_background_bash_response(payload)
+                else review_receipt.observe(payload, session_id, tool_name, tool_input, cwd)
+            )
             if review_reads and (payload.get("agent_id") or is_antigravity_payload(payload)):
                 notices.append(
                     _llm_notice(
