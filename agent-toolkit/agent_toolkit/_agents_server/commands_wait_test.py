@@ -24,7 +24,7 @@ from agent_toolkit._agents_server import (
     wait_summary,
 )
 from agent_toolkit._atk import managed_temp, output_file
-from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._common import session_activity, session_registry, session_state, state_paths
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 
 
@@ -76,6 +76,74 @@ def test_recover_published_wait_drops_legacy_review_receipt(
     assert "agent-basics:bugfix/SKILL.md" in output
     assert "レビュー結果を受領しました" not in output
     assert "review-standards" not in output
+
+
+@pytest.mark.parametrize("recover", [False, True])
+@pytest.mark.parametrize("terminal", [False, True])
+def test_delivered_progress_receipt_keeps_only_the_relevant_reference(tmp_path, monkeypatch, capsys, recover, terminal):
+    sid = "main-process-loop"
+    worker = "lane-worker"
+    child = "non-main-child"
+    wi = "20261129-040120-001.md"
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
+    assert session_state.update_state(
+        sid,
+        lambda value: {
+            **value,
+            "agents_server_sessions": {worker: {"owner_agent_id": "main"}, child: {"owner_agent_id": "child"}},
+        },
+    )
+
+    def notice(session, text):
+        return {
+            "session_id": session,
+            "status": "running",
+            "notices": [
+                {"body": f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session}">\n{text}\n</atk-auto>'}
+            ],
+        }
+
+    def run_wait(run_id, rows, *, code=0, restore=False):
+        running = wait_run.RunningRun(run_id=run_id, targets=[worker, child])
+        path = tmp_path / f"{run_id}.json"
+        output = "\n".join(json.dumps(row) for row in rows)
+        turns = {row["session_id"]: 1 for row in rows if row.get("status") == "completed"}
+        if restore:
+            path.write_text(running.publish(output, code, "stdout", result_turns=turns).model_dump_json(), encoding="utf-8")
+            assert "progress_receipt" not in session_state.read_state(sid)["agents_server_sessions"][worker]
+            assert commands.agents_wait._consume_wait_result(path, recipient_session_id=sid) == code
+        else:
+            path.write_text(running.model_dump_json(), encoding="utf-8")
+            assert (
+                commands.agents_wait._publish_wait_result(path, output, code, result_turns=turns, recipient_session_id=sid)
+                == code
+            )
+        return path
+
+    plan = f"計画検査完了  \n計画ファイル: {tmp_path / 'plan.md'}\n統合区分: マージあり\nAWI: {wi}"
+    body_path = tmp_path / "assignment.md"
+    if terminal:
+        body_path.write_text(plan, encoding="utf-8")
+        accepted = {"session_id": worker, "status": "completed", "agent_message_path": str(body_path)}
+    else:
+        accepted = notice(worker, plan)
+    receipt = run_wait("assignment", [accepted, notice(child, plan)], restore=recover)
+    output = capsys.readouterr().out
+    assert "通知本文ファイル:" in output
+    if terminal:
+        assert f"agent_message_path={body_path}" in output
+    delivered = wait_run.read_run(receipt)
+    assert isinstance(delivered, wait_run.ConsumedRun if recover else wait_run.ForegroundDeliveredRun)
+    retained = {
+        worker: {"owner_agent_id": "main", "progress_receipt": {"wis": {wi: str(receipt)}}},
+        child: {"owner_agent_id": "child"},
+    }
+    assert session_state.read_state(sid)["agents_server_sessions"] == retained
+    run_wait("unrelated", [notice(worker, "別作業の進捗")])
+    run_wait("timeout", [notice(worker, plan)], code=3)
+    assert session_state.read_state(sid)["agents_server_sessions"] == retained
 
 
 @pytest.mark.usefixtures("session_environment")

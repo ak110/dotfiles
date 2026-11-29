@@ -298,6 +298,70 @@ def _file_body(name: str) -> str:
     return "\n".join(f"{name}-line-{index}" for index in range(20))
 
 
+def test_digest_distinguishes_delivered_replies_from_attempts_and_clarification(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stamp = "2026-10-19T00:00:00Z"
+    send = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
+    cases = [
+        ("送信成功", send, "回答: 設定の根拠はここにある。", False, "返答の記録あり"),
+        ("送信失敗", send, "送れなかった根拠の説明。", True, "返答の記録なし・送信失敗"),
+        ("送達不明", send, "結果を記録していない送信。", None, "返答は未確認"),
+        ("聞き返し", "AskUserQuestion", "どちらの設定か。", False, "確認中"),
+        ("正式回答待ち", send, "発話の理解: 調査後に正式回答を送る。", False, "一次回答のみ"),
+        ("次回に正式回答", send, "発話の理解: 正式回答は次の返信でお届けします。", False, "一次回答のみ"),
+        ("送達した一次回答", send, "一次回答: 設定はAです。", False, "一次回答のみ"),
+        ("次回に送る約束なし", send, "発話の理解: 正式回答は次の返信では送りません。", False, "返答は未確認"),
+        ("進捗だけ", send, "進捗: 設定を読み取っている。", False, "返答は未確認"),
+        ("送達した待機のみ", send, "結果を待ちます。", False, "返答の記録なし"),
+        ("送達した返答を併記", send, "結果を待ちます。\nただし現在の設定はAです。", False, "返答の記録あり"),
+    ]
+    entries: list[dict[str, Any]] = []
+    expected = {}
+    for index, (question, tool, text, failed, marker) in enumerate(cases):
+        call_id = f"tool-{index}"
+        entries.append(support.timestamped_entry(stamp, question))
+        inputs = {"message": text} if tool == send else {"questions": [{"question": text}]}
+        entries.append(support.claude_call(stamp, call_id, tool, inputs))
+        if failed is not None:
+            result = support.claude_result(stamp, call_id, "" if failed else "成功")
+            result["message"]["content"][0]["is_error"] = failed
+            entries.append(result)
+        expected[question] = marker
+    for question, text, marker in (
+        ("通常発話の待機のみ", "待機中: abc123", "返答の記録なし"),
+        ("組み込み委譲を待機", "待機中: /root/estimate", "返答の記録なし"),
+        ("組み込み委譲の待機と返答", "待機中: /root/estimate\n現在の設定はBです。", "返答の記録あり"),
+        ("通常発話で一次回答", "一次回答: 設定はAです。", "一次回答のみ"),
+        ("通常発話で次の回答を明示", "発話の理解: 正式回答は次の返信でお届けします。", "一次回答のみ"),
+        ("通常発話で確認作業だけ", "進捗: 設定を調べています。", "返答は未確認"),
+        ("通常発話で正式回答", "正式回答: 設定はBです。", "返答の記録あり"),
+        ("通常発話で返答を併記", "作業を続けます。\n現在の設定はBです。", "返答の記録あり"),
+    ):
+        entries.append(support.timestamped_entry(stamp, question))
+        entries.append(
+            {
+                "type": "assistant",
+                "timestamp": stamp,
+                "message": {"role": "assistant", "content": [{"type": "text", "text": text}], "stop_reason": "end_turn"},
+            }
+        )
+        expected[question] = marker
+    path = tmp_path / "77777777-1111-4222-8333-444444444445.jsonl"
+    support.write_jsonl(path, entries)
+    assert (
+        prepare.main(
+            ["--transcript", str(path), "--work-dir", str(_work_dir(tmp_path)), "--conversation-only", "--conversation-digest"],
+            now=_FIXED_NOW,
+        )
+        == 0
+    )
+    document = pathlib.Path(json.loads(capsys.readouterr().out)["conversation_path"]).read_text(encoding="utf-8")
+    assert [line for line in document.splitlines() if line.startswith("- ユーザー:")] == [
+        f"- ユーザー: 【{marker}】{question}" for question, marker in expected.items()
+    ]
+
+
 def test_prepare_omits_tool_result_bodies_in_claude_conversation(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -93,10 +93,14 @@ def test_compact_extracts_original_user_events(
     )
     output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert output.count("session-review-prepare") == 1 and "conversation_path" in output
+    assert "ユーザー発話の返答の印を先に見て" in output
     assert "当初の目的と現行の要求を見失わないよう、作業契約と" in output
     assert not (tmp_path / "compaction-digest").exists()
     body = _prepare_from_notice(output, tmp_path / "manual", capsys).read_text(encoding="utf-8")
-    assert "- ユーザー: 最初の要求を全部保持する\n- ユーザー: 範囲を狭めず例も確認する\n" in body
+    assert [line.split("】", 1)[1] for line in body.splitlines() if line.startswith("- ユーザー: 【返答の記録なし】")] == [
+        "最初の要求を全部保持する",
+        "範囲を狭めず例も確認する",
+    ]
     assert "atk-auto" not in body
 
 
@@ -142,7 +146,7 @@ def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, cap
     context = json.loads(compact.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "目的: 作業を完了する" in context
     body = _prepare_from_notice(context, tmp_path / "manual", capsys).read_text(encoding="utf-8")
-    assert all(f"- ユーザー: {prompt}\n" in body for prompt in instructions)
+    assert all(f"- ユーザー: 【返答の記録なし】{prompt}\n" in body for prompt in instructions)
     # 自然文の採否はエージェントの責務であり、この試験では判定済みの契約を消費側へ渡す。
     contract.write_text(f"目的: 作業を完了する\n現在の指示: {retained}\n", encoding="utf-8")
     restart = run_hook("user_prompt_submit", {"session_id": session, "prompt": "続きを進めて"})

@@ -24,7 +24,7 @@ def test_digest_keeps_user_text_and_shortens_older_assistant_text() -> None:
     )
 
     rows = [line for line in document.splitlines() if line.startswith("- ")]
-    assert rows[0] == "- ユーザー: 最初の 依頼 2行目"
+    assert rows[0] == "- ユーザー: 【返答の記録あり】最初の 依頼 2行目"
     assert rows[1].startswith("- エージェント: 報告") and rows[1].endswith("…") and len(rows[1].encode("utf-8")) < 330
     assert rows[-1] == "- エージェント: 途中経過7"
     assert "Read" not in document and "委譲先の発話" not in document and "2026-01-01" not in document
@@ -50,7 +50,7 @@ def test_digest_drops_oldest_assistant_text_within_budget() -> None:
     assert len(document.encode("utf-8")) <= 4000
     assert meta["omitted_assistant_count"] > 0
     assert f"古いエージェント発話{meta['omitted_assistant_count']}件を省いた" in document
-    assert "- ユーザー: 依頼\n" in document and "- エージェント: 39番目の" in document
+    assert "- ユーザー: 【返答の記録あり】依頼\n" in document and "- エージェント: 39番目の" in document
     assert "- エージェント: 0番目の" not in document
     with pytest.raises(ValueError, match="--conversation-max-bytes"):
         session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=300)
@@ -68,7 +68,7 @@ def test_digest_keeps_long_user_text_while_document_fits() -> None:
         max_bytes=30000,
     )
 
-    assert f"- ユーザー: {long_text}\n" in document
+    assert f"- ユーザー: 【返答の記録あり】{long_text}\n" in document
     assert meta["elided_count"] == 0 and meta["excerpt_count"] == 0
 
 
@@ -80,8 +80,8 @@ def test_digest_elides_middle_of_longest_user_text_over_budget() -> None:
     document, meta = session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=8000)
 
     assert len(document.encode("utf-8")) <= 8000
-    assert "- ユーザー: 短い依頼その1\n" in document and "- ユーザー: 短い依頼その2\n" in document
-    elided = next(line for line in document.splitlines() if line.startswith("- ユーザー: 冒頭の依頼。"))
+    assert "短い依頼その1\n" in document and "短い依頼その2\n" in document
+    elided = next(line for line in document.splitlines() if "】冒頭の依頼。" in line)
     assert elided.endswith("最後の制約: 本番へは反映しない。")
     assert "字を省いた。原文は冒頭のコマンドで照会する）" in elided
     assert meta["elided_count"] == 1 and meta["excerpt_count"] == 1
@@ -113,7 +113,7 @@ def test_digest_elides_only_when_full_text_exceeds_limit(kind: str) -> None:
 
     full, _ = digest(30000)
     size = len(full.encode("utf-8"))
-    assert full.endswith(f": {text}\n")
+    assert full.endswith(f"{text}\n")
     exact, meta = digest(size)
     assert exact == full and meta["elided_count"] == 0
     shorter, meta = digest(size - 1)
@@ -136,7 +136,41 @@ def test_digest_reserves_bytes_only_for_emitted_omission_note() -> None:
     reduced, meta = digest(size - 1)
     assert len(reduced.encode("utf-8")) <= size - 1
     assert meta["omitted_assistant_count"] == 1 and "古いエージェント発話1件を省いた" in reduced
-    assert "- ユーザー: 依頼\n" in reduced and "- エージェント: 1番目の" in reduced
+    assert "- ユーザー: 【返答の記録あり】依頼\n" in reduced and "- エージェント: 1番目の" in reduced
+
+
+def test_digest_keeps_reply_evidence_even_after_omitting_the_reply() -> None:
+    events = [
+        {**_utterance("user", "先に聞いたことは？"), "line": 1},
+        _utterance("assistant", "委譲先の返却", record="claude:child"),
+        {**_utterance("user", "次の依頼"), "line": 3},
+        {**_utterance("assistant", "次の依頼への通常返答"), "line": 4},
+        *[_utterance("assistant", f"{index}番目の" + "経過" * 40) for index in range(35)],
+        {**_utterance("user", "最後に尋ねたことは？"), "line": 40},
+        _utterance("assistant", "…"),
+        _utterance("assistant", "正式回答:"),
+    ]
+
+    document, _ = session_conversation.digest_document(
+        events, main_record="claude:main", detail_command="atk detail", max_bytes=4000
+    )
+
+    assert "【返答の記録なし】先に聞いたことは？" in document
+    assert "【返答の記録あり】次の依頼" in document
+    assert "【返答の記録なし】最後に尋ねたことは？" in document
+    assert not any(term in document for term in ("委譲先の返却", "次の依頼への通常返答"))
+
+
+def test_digest_does_not_confirm_a_reply_from_a_partial_record() -> None:
+    document, _ = session_conversation.digest_document(
+        [_utterance("user", "欠測のある問い合わせ")],
+        main_record=None,
+        detail_command="atk detail",
+        max_bytes=30000,
+        partial=True,
+    )
+
+    assert "【返答は未確認】欠測のある問い合わせ" in document
 
 
 def test_digest_keeps_delegation_request_of_delegated_session() -> None:

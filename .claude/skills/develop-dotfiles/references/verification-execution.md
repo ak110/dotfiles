@@ -60,17 +60,8 @@ exit "$rc"
    commitのhookではコメントと生成物の同期を先に確認し、失敗時は全検証を起動しない。
    静的チェックで修正が見込まれる時は該当チェックを先に実行する。
    最終検証と同じ条件で再利用できる結果まで実行するなら、後続へ引き継ぐargvと成功記録を使う。
-4. commitする内容を確定してから、pytestを含む実行を1回行う。
-   変更予定のない静的チェックを先に行う場合は、commitした内容で次を実行する。
-
-   ```text
-   atk run-script verify-command -- -- uv run --frozen pyfltr run --no-fix --no-always-targets --disable=pytest --output-format=jsonl <対象...>
-   ```
-
-   対象と実効設定が同じ後続工程では、同じargvに `verify-command -- --reuse <record_path> --` を使う。
-   保存した静的チェックの結果を渡す。
-   pytestは同じ対象に `--commands=pytest` で実行する。
-   静的チェックを分けていない時は通常の一括検証を1回行う。
+4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行する。
+   静的チェックを分けた場合、pytestは同じ対象に `--commands=pytest` で実行する。
    失敗を確定したら直して同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更した契約を使うテストを実行する（pyfltr 3.31.0以降）。
    全量は統合後のdevelop CIで実行する。
@@ -110,7 +101,17 @@ exit "$rc"
    commitのhookは`pyfltr fast`を実行し、`develop`・`master`・`main`以外のブランチではpytestを外す。
    統合先のブランチでも、同じ内容でpytestが成功した`pyfltr run`があればpytestを外す（判定の条件は`scripts/pyfltr_precommit.py`の冒頭）。
    統合先のブランチで、pytestを含む実行の後にファイルを変えた場合と、commitしない差分を作業ツリーに残した場合は、hookがpytestを再び実行するため、含めない差分は先に別のcommitへ分けるか作業ツリーから外す。
-7. 統合の準備は手順4までの成功で足り、全量の成功を得るためだけの再実行は不要である（準備の受理は統合の許可であり、最終の検証の成功と分ける）。
+   commit後、初回の実行レビューへ結果を渡す前に、同じ版と対象で必要な型・lintが成功した記録を確かめる。
+   その記録があれば渡す。
+   `pyfltr fast`やpytestだけの成功では代用できない。
+   必要な記録がなければ、追跡ファイルに未commitの差分がない状態で次を実行し、成功記録を渡す。
+
+   ```text
+   uv run --frozen python scripts/pyfltr_precommit.py --review-static <着手時の基点>
+   ```
+
+7. 統合の準備には、手順4の変更範囲の検証と手順6の初回レビューへの引き渡しを使う。
+   全量の成功を得るためだけの再実行は不要である（準備の受理は統合の許可であり、最終の検証の成功と分ける）。
    複数レーンの候補は`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」でまとめる。
    統合する担当は、許可の後に統合先の最新内容へ追随して最終の統合入力を確定し、専用worktreeで`make sync`を実行してから、最終の内容で1回の実行を成功させる。
    定義元の`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」は、条件の一致する成功の集合を合わせることを認める。
@@ -121,6 +122,11 @@ exit "$rc"
      検証対象は`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」「ローカルとCIの分担」に従い、競合解消に関わるテストとdevelop CIが実行しないチェックを含める。
    - 起動の前に`uv run --frozen python scripts/pyfltr_precommit.py --check-argv '<予定argvのJSON配列>' --consumer-review <判定JSONの絶対パス>`で引数と必須の範囲を確かめる。
      argvは`["run", "--no-fix", "--no-always-targets", "--commands=...", "<対象パス>"]`の形とし、曖昧な候補が無ければ`--consumer-review`を省く。
+   - pytestの一時領域を分ける時は、現在のセッションのmanaged-temp直下に`mktemp -d "$session_temp/pytest-verification-XXXXXXXX"`で空の親を作る。
+     その親の直下の`fixtures`を`--pytest-args "--basetemp '$area/fixtures'"`で予定argvと実行の両方へ渡す（`area`は作成した親の絶対パス）。
+     起動時の`PYTEST_ADDOPTS`は空にする。
+     実行ごとに新しい親を使い、`--verify-run`が成功するまで親とその中身を残す。
+     `--verify-run`は予定と実行記録が同じ専用領域を指し、その実行で使われたことも確かめる。
    - 合成版の検証では、最新の統合先をmergeした後、同じ統合先の完全OIDを候補列挙、`--check-argv`、`--verify-run`の`--against`へ渡す。
      合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`pyright`を実行する。
      統合先が進んだ場合は新しい組で対象を確かめ、入力が変わった証拠だけを取り直す。

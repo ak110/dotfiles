@@ -10,7 +10,7 @@ from agent_toolkit._common import completion_exit, session_state
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
 from agent_toolkit._hooks import background_tasks as _background_tasks
-from agent_toolkit._hooks import stop
+from agent_toolkit._hooks import stop, timing
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._testing.helpers import _write_transcript, repl_send_to_user_entries
 
@@ -244,6 +244,7 @@ def _recheck_stop(monkeypatch, tmp_path, *, crons, background_tasks=(), decision
     transcript = _write_transcript(tmp_path, [{"type": "assistant", "message": {"stop_reason": "end_turn", "content": []}}])
     payload = {
         "session_id": "recheck",
+        "hook_event_name": "Stop",
         "transcript_path": str(transcript),
         "background_tasks": list(background_tasks),
         "session_crons": crons,
@@ -257,7 +258,20 @@ _COMMON_CRON = {"id": "c1", "schedule": "*/30 * * * *", "recurring": True, "prom
 
 def test_all_waits_done_collects_common_task_before_turn_ends(monkeypatch, tmp_path):
     """全待機の終了を判定したStopの中で回収を終え、実行中に発火時刻を迎えた発火分がidleで届かないようにする。"""
+    monkeypatch.setattr(timing.managed_temp, "find_session_temp", lambda _session: tmp_path)
     assert _recheck_stop(monkeypatch, tmp_path, crons=[_COMMON_CRON]) == ["periodic_recheck_collect"]
+    rows = [json.loads(line) for line in (tmp_path / "hook-timings.jsonl").read_text(encoding="utf-8").splitlines()]
+    stages = {row["stage"] for row in rows if row["operation"] == "stop" and row["status"] == "ok"}
+    assert {
+        "recheck_verdict",
+        "recheck_verdict_requests",
+        "recheck_verdict_paths",
+        "recheck_verdict_marker",
+        "recheck_verdict_transcript",
+        "recheck_verdict_validate_lines",
+        "recheck_verdict_pending_async",
+        "recheck_verdict_collect",
+    } <= stages
 
 
 @pytest.mark.parametrize(

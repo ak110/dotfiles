@@ -14,7 +14,9 @@ from session_evidence_stats import _claude_call_hint, _codex_call_hint
 _APPLY_PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
 
 
-def _conversation_tool_calls(records: list[_Record], *, compact: bool = False) -> list[dict[str, Any]]:
+def _conversation_tool_calls(
+    records: list[_Record], *, compact: bool = False, include_result_status: bool = False
+) -> list[dict[str, Any]]:
     entries = {record.line: record.entry for record in records}
     events: list[dict[str, Any]] = []
     for record in records:
@@ -66,25 +68,32 @@ def _conversation_tool_calls(records: list[_Record], *, compact: bool = False) -
             }
         )
         if call.result_line is not None:
-            result = (
-                _recorded_result(entries[call.result_line], call.call_id)
-                if compact
-                else _restored_result(entries[call.result_line], call.call_id)
-            )
+            result_entry = entries[call.result_line]
+            result = _recorded_result(result_entry, call.call_id) if compact else _restored_result(result_entry, call.call_id)
             if result is not None:
                 events.append(
                     {
                         "kind": "tool-result",
                         "record": "main",
                         "line": call.result_line,
-                        "timestamp": entries[call.result_line].get("timestamp"),
+                        "timestamp": result_entry.get("timestamp"),
                         "call_id": call.call_id,
                         "tool": call.tool,
                         **_conversation_body(result, compact),
+                        **(_claude_result_status(result_entry, call.call_id) if include_result_status else {}),
                         "input_line": call.line,
                     }
                 )
     return events
+
+
+def _claude_result_status(entry: dict[str, Any], call_id: str | None) -> dict[str, str]:
+    message = entry.get("message")
+    blocks = message.get("content") if isinstance(message, dict) else None
+    for block in blocks if isinstance(blocks, list) else []:
+        if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") == call_id:
+            return {"result_status": "failed" if block.get("is_error") is True else "succeeded"}
+    return {}
 
 
 def _conversation_body(text: str, compact: bool) -> dict[str, Any]:

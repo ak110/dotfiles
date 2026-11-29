@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import pathlib
+import time
 import uuid
 from collections.abc import Callable, Iterable
 
@@ -141,6 +142,7 @@ def record_list_start(
     candidate_list: bool,
     output: pathlib.Path | None,
     configured_output: bool,
+    ready_by_target: dict[str, list[str]] | None = None,
 ) -> bool:
     if not candidate_list and output is None:
         return False
@@ -190,6 +192,7 @@ def record_list_start(
                 "notes": str(private_notes.resolve()),
                 "digest": digest,
                 "unanswered": sorted(unanswered),
+                **({"ready": ready_by_target, "ready_checked_at": time.time()} if ready_by_target is not None else {}),
             }
             atomic_write(directory / "source.json", json.dumps(new_source, ensure_ascii=False).encode())
             session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: str(directory.resolve())})
@@ -281,6 +284,7 @@ def progress_sources(session_id: str) -> dict:
     source = _read_start(directory)
     if source is None:
         return {}
+    ready = source.get("ready")
     return {
         json.dumps([repo, branch]): {
             "repo": repo,
@@ -289,6 +293,8 @@ def progress_sources(session_id: str) -> dict:
             "notes": source["notes"],
             "digest": source["digest"],
             "unanswered": source["unanswered"],
+            "ready_checked_at": source.get("ready_checked_at"),
+            "ready": ready.get(json.dumps([repo, branch])) if isinstance(ready, dict) else None,
         }
         for repo, branch in source["targets"]
     }

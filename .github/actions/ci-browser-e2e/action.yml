@@ -4,18 +4,22 @@ runs:
   using: composite
   steps:
     - name: safe.directory の設定
+      id: safe-directory
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       shell: bash
     - name: ネイティブ依存インストール
+      id: native
       run: |
         set -euo pipefail
         apt-get update
         apt-get install -y --no-install-recommends make
       shell: bash
     - name: Install dependencies
+      id: dependencies
       run: uv sync --all-groups --all-extras
       shell: bash
     - name: Playwright Chromiumの導入
+      id: chromium
       run: make setup-browser
       shell: bash
     - name: ブラウザーE2E
@@ -27,6 +31,7 @@ runs:
           -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin --junitxml="$junit"
       shell: bash
     - name: ブラウザー失敗証拠の保存
+      id: evidence
       if: ${{ failure() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -34,6 +39,7 @@ runs:
         path: ${{ runner.temp }}/browser-failure-*
         if-no-files-found: ignore
     - name: ブラウザーE2EのJUnit XMLを保存
+      id: junit
       if: >-
         ${{ !cancelled() && steps.pytest.outputs.junit != '' &&
             (steps.pytest.outcome == 'success' || steps.pytest.outcome == 'failure') }}
@@ -44,3 +50,32 @@ runs:
         name: browser-e2e-junit
         path: ${{ steps.pytest.outputs.junit }}
         if-no-files-found: ignore
+
+    - name: ブラウザーE2Eの証拠を要約
+      if: ${{ !cancelled() }}
+      continue-on-error: true
+      shell: bash
+      env:
+        SAFE_STATUS: ${{ steps.safe-directory.outcome }}
+        NATIVE_STATUS: ${{ steps.native.outcome }}
+        DEPENDENCY_STATUS: ${{ steps.dependencies.outcome }}
+        CHROMIUM_STATUS: ${{ steps.chromium.outcome }}
+        JUNIT_ID: ${{ steps.junit.outputs.artifact-id }}
+        EVIDENCE_ID: ${{ steps.evidence.outputs.artifact-id }}
+      run: |
+        {
+          printf '### ブラウザーE2Eの成果物\n\n'
+          for check in 'safe.directory の設定' 'ネイティブ依存インストール' '依存の導入' 'Playwright Chromiumの導入'; do
+            case "$check" in
+              'safe.directory の設定') status=$SAFE_STATUS ;;
+              'ネイティブ依存インストール') status=$NATIVE_STATUS ;;
+              '依存の導入') status=$DEPENDENCY_STATUS ;;
+              *) status=$CHROMIUM_STATUS ;;
+            esac
+            if [ "$status" = failure ]; then
+              printf -- '- 試験の開始前に失敗: %s\n' "$check"
+            fi
+          done
+          printf -- '- JUnit XML: %s\n' "$(if [ -n "$JUNIT_ID" ]; then echo 保存済み; else echo 保存なし; fi)"
+          printf -- '- ブラウザー失敗証拠: %s\n' "$(if [ -n "$EVIDENCE_ID" ]; then echo 保存済み; else echo 保存なし; fi)"
+        } >> "$GITHUB_STEP_SUMMARY"
