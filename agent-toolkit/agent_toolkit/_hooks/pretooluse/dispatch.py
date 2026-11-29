@@ -77,6 +77,7 @@ lazy from agent_toolkit._common import delegated_session, send_misdetection, sen
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_effects
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
+lazy from agent_toolkit._common.next_action import recover_from_failure
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
@@ -102,6 +103,7 @@ lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payl
 lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
 lazy from agent_toolkit._hooks.notice import _WARN_TAG, begin_delivery, emit_response, notice_cycle, set_warning_session_id
+lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import commit_identity, intake_edit, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
@@ -182,6 +184,26 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
 
     with notice_cycle(session_id, "pretooluse:" + str(tool_name), _agent_id.resolve_hook_agent_id(payload)):
         pending_notices: list[str] = list(initial_notices)
+        if not is_codex and not is_antigravity_payload(payload):
+            try:
+                if materials := record_delivered_bash_completion(payload):
+                    pending_notices.append(
+                        _llm_notice("レビュー返却を受領した。採否の前に次の資料を読む: " + "、".join(materials))
+                    )
+            except OSError, ValueError, TypeError, KeyError:
+                pending_notices.append(
+                    _llm_notice(
+                        "完了通知の結果を記録できなかった。元の操作の成否とは別の記録失敗である。",
+                        tag="warn",
+                        removable_cause=False,
+                        fix=recover_from_failure(
+                            component="背景Bashの完了記録",
+                            evidence="完了通知の終了状態と保存出力",
+                            first_step="元の結果で成否と必要な出力を確認する",
+                            retry="元の操作は再発行せず、記録だけを回復する",
+                        ),
+                    )
+                )
         user_facing = tool_name == "AskUserQuestion" or is_send_to_user_tool(tool_name)
         if denial_notice := permission_denial_notice.next_notice(payload, session_id, block=user_facing):
             if user_facing:

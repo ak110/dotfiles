@@ -2,6 +2,73 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
+## agent-basics/skills/writing-standards/references/claude-hooks.md：hookスクリプトの基本プロトコル：2026年11月29日
+
+Linux上でClaude Code 2.1.332を起動し、専用設定だけを読み込ませた。
+
+```text
+claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
+  --settings "$D/settings.json" --tools Bash --allowedTools Bash \
+  --output-format stream-json --include-hook-events --verbose
+```
+
+専用の絶対パスを `D` に置き、`mcp.json` は `{"mcpServers":{}}` とする。
+専用設定の `hooks.PostToolUse` と `hooks.PostToolUseFailure` に、次の配列をそれぞれ置く。
+
+```json
+[{"matcher":"Bash","hooks":[{"type":"command","command":"python3 /専用パス/record.py"}]}]
+```
+
+`/専用パス` は `D` の実値に置き換える。
+記録コマンドは標準入力のJSONから`hook_event_name`、`tool_use_id`、`tool_input`、`tool_response`を読み、受信時刻とともに専用のJSON Linesへ追記する。
+配送の比較に使う `prompt_id`、`prompt`、`transcript_path` も存在する場合に記録する。
+`job.py` は引数が `explicit-case` なら4秒後に終了0、`timeout-case` なら4秒後に終了3とする。
+どちらの操作でも終了直前に `record.py` と同じ時計（`time.time_ns()`）で採った時刻と引数を `jobs.jsonl` に追記する。
+標準入力には「次の入力でBashを1回だけ呼び出す」と具体的なJSONを与え、明示指定と時間上限の2回を別々に起動する。
+
+```json
+{"command":"python3 /専用パス/job.py explicit-case","description":"explicit-case","run_in_background":true}
+{"command":"python3 /専用パス/job.py timeout-case","description":"timeout-case","timeout":1000}
+```
+
+`hooks.jsonl` の時刻と `jobs.jsonl` の時刻をケースごとに比較し、応答の `backgroundTaskId` と標準出力の通知のタスクIDが一致することを確かめる。
+通知の `tool_use_id` は起動時のhook入力、`status` と `output_file` は完了通知とその配信記録の両方に同じ値があることを確かめる。
+
+| 移行の契機 | 終了直前の記録より先行した時間 | PostToolUseの結果 | 終了時の観測 |
+| --- | --- | --- | --- |
+| 明示指定 | 4.14秒 | `backgroundTaskId`あり、出力は空・終了コードなし | `completed`、終了0。再発火0件 |
+| 1秒の上限 | 2.05秒 | `backgroundTaskId`と`timedOutAfterMs: 1000`あり、出力は空・終了コードなし | `failed`、終了3。再発火0件 |
+
+両方の完了通知に元と同じ`tool_use_id`、終了状態、出力ファイルがあった。
+配送先を観測する追加試行では`UserPromptSubmit`の記録コマンドも設定する。
+明示指定で失敗するBashを起動し、そのhookの入力の`prompt`から`<tool-use-id>`・`<status>`・`<output-file>`付きの`<task-notification>`を確認した。
+同じ2.1.332で、明示指定と時間上限の2件が近接して終了する試行も行った。
+`UserPromptSubmit`に`source`は無く、後続のセッション記録の`origin.kind: task-notification`でホストの配送を識別できた。
+同じ版で、明示指定のBashを前景の短いBashと重ねると、通知は新規の利用者入力ではなく、実行中のターンの`queued_command`添付として記録された。
+5秒待って終了1を返す背景Bashの直後に12秒待つ前景Bashを起動する。
+`UserPromptSubmit`の`prompt_id`が、セッション記録で直前の利用者行に付く`promptId`と一致するか確かめる。
+添付の`origin.kind`は`task-notification`で、背景Bashの検証失敗を後続の`Stop`で記録できた。
+利用者が手で移す操作とCode ModeのREPL内での発火時点は対象外。
+
+配送を追試する場合は、同じ `record.py` を `hooks.UserPromptSubmit` にも登録する。
+このイベントでは `matcher` を省く。
+別ターン配送は、明示指定のJSONで引数を `timeout-case` に置き換え、Bashを追加で起動せずにターンを終える。
+`prompt` の通知と `transcript_path` が指す記録の利用者行の間で、`prompt_id` と `promptId` の値が一致することを確かめる。
+
+実行中の配送と失敗記録は、通常の候補hookを追加し、`XDG_STATE_HOME` に空の専用ディレクトリを指定して観測する。
+候補側の `agent-toolkit/hooks/hooks.json` にある `PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`UserPromptSubmit`、`Stop` の登録を専用設定へ追加する。
+`${CLAUDE_PLUGIN_ROOT}` は候補の `agent-toolkit` の絶対パスに置き換える。
+観測用のコマンドは各イベントで候補hookとは別に置く。
+実行可能にした `D/pytest` は5秒後に終了1、`D/hold` は12秒後に終了0とする。
+標準入力で次の2入力を順に指定し、ほかのBashを起動せずターンを終えるよう指示する。
+
+```json
+{"command":"/専用パス/pytest sample_test.py","description":"背景で試験を起動する","run_in_background":true}
+{"command":"/専用パス/hold","description":"前景で待機する"}
+```
+
+`queued_command` の起点を `origin.kind` で確認し、`Stop` 後の候補のセッション状態で `verification_bugfix` が親の記録に残ることを確かめる。
+
 ## agent-basics/skills/writing-standards/references/claude-hooks.md：組織向け設定：2026年11月15日
 
 - 観測日: 2026年11月12日までの既存調査と、2026年11月15日の公式資料の確認。
