@@ -1,9 +1,7 @@
-"""`send_to_user`の呼出しと送達後の応答を、同じターンの記録で検査する。  pyfltr: allow-comment
+"""途中の本文の送り方を案内し、30分点検の報告を検査する。  pyfltr: allow-comment
 
-送達に失敗した場合は未表示の情報を通常本文で伝えられる。
-`send_to_user`を使えるメインには、現在の入力に限らず常に`send_to_user`を求める（記録全体に端末modの送達の指定の添付があるかで判定する）。
-入力ごとの指定は圧縮の後や完了通知で始まるターンに添わず、通常本文へ戻る事象が続いたためである（2026-11-22、ユーザー指摘）。
-連続blockの上限は`stop.py`が管理する。
+端末modの送達の案内が記録にある会話では、ツール呼び出しより前に通常本文を置いた場合に通知する。
+最後の回答は、途中の送達の有無や成否に関係なく通常本文で書ける。
 
 委譲先での実行可否: ユーザーへ送達するメインだけを対象とし、サブエージェントと委譲先、`send_to_user`の無いCodexは判定しない。
 """
@@ -29,20 +27,7 @@ lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt, _input_text
 
 _SEND_CONTRACT = '<atk-auto source="send-to-user-contract" kind="notice">'
-_SEND_CALL = "tools['mcp__plugin_agent-toolkit_agents_server__send_to_user']({message})"
-
-_block_notice = notice.block_formatter("delivered_repost_gate")
 _delivery_notice = notice.formatter("delivered_repost_gate")
-
-
-def send_fix() -> str:
-    return (
-        f"必要な項目を同じ本文にそろえ、`REPL`では`await {_SEND_CALL}`、直接呼べる場合は"
-        "`mcp__plugin_agent-toolkit_agents_server__send_to_user`で1回送達してください。"
-        "送達に失敗した場合は診断を解消し、送れていない内容だけを送り直してください。"
-        "同じ入力に対して全項目の送達に成功し、新しい成果もなければ、再送・再掲せず `…` だけで終えてください。"
-        "新しい入力や成果があれば、今回必要な内容だけを送達してください。"
-    )
 
 
 def send_required(entries: list[dict]) -> bool:
@@ -460,15 +445,16 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     if session_state.update_state(session_id, claim):
         return _delivery_notice(
             "送達指定のある会話で、ツール呼び出しと同じ応答に通常本文があります。",
-            fix="次の進捗報告や確認から、通常本文ではなく `send_to_user` を使ってください。",
+            fix=(
+                "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、"
+                "最後の回答は通常のテキストで書いてください。"
+            ),
             subject=response_id,
         )
     return None
 
 
-def evaluate(
-    payload_text: str, *, quiet_intermission: bool = False, delivery: tuple[list[dict], bool | None] | None = None
-) -> tuple[str, str]:
+def evaluate(payload_text: str, *, quiet_intermission: bool = False) -> tuple[str, str]:
     if quiet_intermission:
         return "approve", ""
     resolved = _stop_session.parse_stop_session(payload_text, lambda: None)
@@ -490,15 +476,4 @@ def evaluate(
         if rejected:
             return "notify_user", "30分点検の未報告: " + gap
         return "block", throughput_block(gap)
-    entries, latest_error = delivery if delivery is not None else current_turn_delivery(path)
-    if (
-        latest_error is None
-        and isinstance(last := payload.get("last_assistant_message"), str)
-        and last.replace("…", "").strip()
-        and send_required(entries)
-    ):
-        return "block", _block_notice(
-            "`send_to_user` を使える会話で、このターンに `send_to_user` の結果が無い。通常本文での終了を止めた。",
-            fix=send_fix(),
-        )
     return "approve", ""

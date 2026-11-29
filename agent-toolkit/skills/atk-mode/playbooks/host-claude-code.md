@@ -29,8 +29,7 @@ Claude Code固有のツール、通知、hookを扱う担当が使う。
   MCPの切断でツールを使えない時や旧版で反映を予約できない時は、modの `mcp__agent-toolkit__reconnect_mcp` で対象を再接続する。
   modのない対話会話では `/mcp` を案内する。
 - Windowsで動くBashツールは引用符付きのheredocや単一引用符の中でも`\\`を`\`へ縮めるため、エスケープを含むコードはWriteでmanaged-tempへ保存して実行する。
-- `mcp__plugin_agent-toolkit_agents_server__send_to_user`を使える時は、`agent-toolkit:atk-mode/references/delivery.md`「Claude Codeの本文送信と再送」に従う（地の文はAPIで要約されうる）。
-  最終の完了報告には `kind: "completion"` を指定する。
+- 後にツールを呼ぶ本文は、使える場合は`send_to_user`で送る（[Claude Codeの本文送信と再送](../references/delivery.md#claude-codeの本文送信と再送)）。
 
 ## ユーザー確認（AskUserQuestion）
 
@@ -48,7 +47,8 @@ Claude Code固有のツール、通知、hookを扱う担当が使う。
 
 ## ターンの終え方
 
-- 作業完了報告の確定、送達と別の呼び出しで行う自動終了の要求、通常本文で報告する場合の固定文は`agent-toolkit:atk-mode/playbooks/report-completion.md`「工程」に従う。
+- 最後の回答は通常のテキストで書き、途中で送った本文は繰り返さない。
+  作業完了報告の確定、通常本文の末尾の固定文、送達と別の呼び出しで行う自動終了の要求は`agent-toolkit:atk-mode/playbooks/report-completion.md`「工程」に従う。
 - 確認の前置きを送っただけでターンを閉じず、質問は本書「ユーザー確認（AskUserQuestion）」の手段で尋ねる。
   空の応答は再生成を求められるため、未送達でも伝える内容の無い待機は`…`を返し、ホストの無発話の注意を受けた時も同じ終え方を保つ。
 - process-loopの統括と`atk run-skill`が起動したセッション（最初の入力の`atk-auto`要素の`source`が`process-loop`か`run-skill`）では、担当の工程を終えた時だけ`…`を完了の1文に替え、報告の抜粋や補足は含めない。

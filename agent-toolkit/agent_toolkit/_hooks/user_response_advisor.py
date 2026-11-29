@@ -174,10 +174,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         notice.resolve_notice(session_id, "user_response_advisor", "evaluate", subject="main")
         return "approve", ""
     _stop_session.append_stop_log(session_id, "notify_missing_user_response", {})
-    delivery = "応答本文" if is_codex_payload(payload) else "`send_to_user`（使えない時は応答本文）"
     body = _notice(
         "人間の発話の後に、ユーザーへ届いた応答本文が無い。",
-        fix=f"伝える予定だった回答・判断・確認結果を{delivery}で届けてください。",
+        fix="伝える予定だった回答・判断・確認結果を最後の応答本文に書いてください。",
         removable_cause=True,
         subject=input_subject,
     )

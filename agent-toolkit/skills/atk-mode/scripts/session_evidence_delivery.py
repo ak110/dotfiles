@@ -5,6 +5,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._common.completion_exit import ui_receipt
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from session_evidence_catalog import _catalog_read_item, _catalog_scan
 from session_evidence_extract import (
     _TEXT_LIMIT,
@@ -24,22 +26,23 @@ DELIVERY_CANDIDATE_KINDS = frozenset({"delivery-repost-candidate", "post-deliver
 
 
 def post_delivery_events(timeline: list[dict[str, Any]], collected: list[_CollectedRecord]) -> list[dict[str, Any]]:
-    with_delivery = {
-        record
-        for event in timeline
-        if event.get("delivery") == "send_to_user"
-        and isinstance(record := event.get("record"), str)
-        and isinstance(event.get("delivery_tool_use_id"), str)
-    }
+    with_delivery: dict[str, set[str]] = defaultdict(set)
+    for event in timeline:
+        if (
+            event.get("delivery") == "send_to_user"
+            and isinstance(record := event.get("record"), str)
+            and isinstance(call_id := event.get("delivery_tool_use_id"), str)
+        ):
+            with_delivery[record].add(call_id)
     results = {
-        item.record_id: _result_index(item.records, None)
+        item.record_id: _result_index(item.records, with_delivery[item.record_id], None)
         for item in collected
         if item.runtime == "claude" and item.record_id in with_delivery
     }
     return _response_candidates(timeline, results)
 
 
-def _result_index(records: list[_Record], boundary: datetime.datetime | None) -> dict[str, tuple[int, str]]:
+def _result_index(records: list[_Record], call_ids: set[str], boundary: datetime.datetime | None) -> dict[str, tuple[int, str]]:
     results: dict[str, tuple[int, str]] = {}
     for record in records:
         if record.entry.get("type") != "user" or record.entry.get("isSidechain") is True:
@@ -54,9 +57,9 @@ def _result_index(records: list[_Record], boundary: datetime.datetime | None) ->
                 isinstance(block, dict)
                 and block.get("type") == "tool_result"
                 and isinstance(call_id := block.get("tool_use_id"), str)
-                and call_id
+                and call_id in call_ids
             ):
-                status = "failed" if block.get("is_error") is True else "succeeded"
+                status = "succeeded" if ui_receipt(record.entry, block) is not None else "failed"
                 results.setdefault(call_id, (record.line, status))
     return results
 
@@ -137,7 +140,12 @@ def delivery_events(
             _TEXT_LIMIT.reset(token)
         pending: list[dict[str, Any]] = []
         awaiting_long_text: list[tuple[int, dict[str, Any]]] = []
-        results = _result_index(records, boundary)
+        call_ids = {
+            call_id
+            for event in timeline
+            if event.get("delivery") == "send_to_user" and isinstance(call_id := event.get("delivery_tool_use_id"), str)
+        }
+        results = _result_index(records, call_ids, boundary)
         for event in timeline:
             stamp = _timestamp(event)
             if boundary is not None and stamp is not None and stamp > boundary:
@@ -165,7 +173,7 @@ def delivery_events(
                     events.append(delivery)
                     if status == "succeeded":
                         awaiting_long_text.append((result_line, delivery))
-                    pending.append({"event": event, "delivery": delivery, "grams": _grams(event["text"])})
+                        pending.append({"result_line": result_line, "delivery": delivery, "grams": _grams(event["text"])})
                 continue
             if event.get("delivery") != "text":
                 continue
@@ -192,14 +200,14 @@ def delivery_events(
             for delivery in pending:
                 smaller = min(len(grams), len(delivery["grams"]))
                 common = len(grams & delivery["grams"])
-                if 20 <= smaller <= common * 2:
+                if delivery["result_line"] < event["line"] and 20 <= smaller <= common * 2:
                     events.append(
                         {
                             **event,
                             "kind": "delivery-repost-candidate",
                             "record": item.record_id,
-                            "delivery_line": delivery["event"]["line"],
-                            "delivery_timestamp": delivery["event"].get("timestamp"),
+                            "delivery_line": delivery["delivery"]["line"],
+                            "delivery_timestamp": delivery["delivery"]["timestamp"],
                             "day": delivery["delivery"]["day"],
                             "similarity": common / smaller,
                         }
@@ -240,13 +248,14 @@ def delivery_summary(
     return {
         "kind": "delivery-repost-summary",
         "delivery_count": deliveries,
+        "description": "成功した送達本文と後続本文の一致から再掲の候補を数える。候補が0件でも再掲が無いとは限らない。",
         "candidate_count": candidates,
         "candidate_ratio": candidates / deliveries if deliveries else None,
         "by_day": dict(sorted(by_day.items())),
         "post_delivery_long_text": {
             "description": (
-                f"成功した送達後、次のユーザー入力までの終端本文が{_LONG_TEXT_THRESHOLD}文字を超えた候補。"
-                "翻訳・言い換えの実件数ではない。"
+                f"成功した送達後、次のユーザー入力までの終端本文が{_LONG_TEXT_THRESHOLD}文字を超えた回数。"
+                "正当な最後の回答も含み、再掲の判断には使わない。"
             ),
             "successful_delivery_count": results["succeeded"],
             "candidate_count": long_text_candidates,
@@ -257,7 +266,7 @@ def delivery_summary(
         "post_delivery_response": {
             "description": (
                 "成功した送達後、次のユーザー入力までの通常本文を記録行ごとに数える。"
-                "字面・長さ・言語は条件としない。終了の「…」を除く。内容は未照合。"
+                "終了の「…」を除く。正当な最後の回答も含み、再掲の判断には使わない。"
             ),
             "candidate_count": response_candidates,
             "confirmed_repost_count": 0,
@@ -320,5 +329,5 @@ def _timestamp(event: dict[str, Any]) -> datetime.datetime | None:
 
 
 def _grams(text: str) -> set[str]:
-    normalized = "".join(text.split())
+    normalized = "".join(text.rstrip().removesuffix(COMPLETION_ENDING).split())
     return {normalized[index : index + 4] for index in range(len(normalized) - 3)}
