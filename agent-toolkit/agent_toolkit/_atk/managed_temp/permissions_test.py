@@ -105,12 +105,15 @@ def test_only_permission_failure_after_selection_is_a_candidate(monkeypatch, day
     target.mkdir()
     stamp = (now - datetime.timedelta(days=days)).timestamp()
     os.utime(target, (stamp, stamp))
+    failure = OSError(errno.EIO if failure_site == "other" else errno.EACCES, "injected failure")
 
     def fail(*_args, **_kwargs):
-        raise OSError(errno.EIO if failure_site == "other" else errno.EACCES, "injected failure")
+        raise failure
 
     monkeypatch.setattr(sweep, "_inspect_entry" if failure_site == "inspect" else "_remove", fail)
     result = sweep.sweep_managed_temp(now=now, force=True)
     assert target.exists()
+    expected_failures = ((target, str(failure)),) if days > paths.MAX_AGE_DAYS or failure_site == "inspect" else ()
+    assert result.failed == expected_failures
     expected = (target,) if has_candidate else ()
     assert result.permission_candidates == expected
