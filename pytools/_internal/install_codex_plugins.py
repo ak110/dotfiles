@@ -19,6 +19,7 @@ from agent_toolkit._common import commit_hook_environment, dotfiles_mode, host_h
 
 from pytools._internal import (
     codex_hook_trust,
+    codex_plugin_manifests,
     codex_processes,
     common,
     external_web_guidance,
@@ -308,6 +309,9 @@ def _marketplace_root(data: dict[str, Any], name: str) -> Path | None:
 
 def _migrate_cached_marketplace(root: Path, name: str, registered_root: Path) -> bool:
     """CodexのGit複製を使う既存登録をlocal配布元へ移し、追加失敗時は元の登録を復元する。"""
+    if root.name == codex_plugin_manifests.LOCAL_MARKETPLACE and registered_root == root.parent.resolve():
+        restore = ["plugin", "marketplace", "add", str(registered_root)]
+        return _replace_marketplace(root, name, restore)
     if not registered_root.is_relative_to((_codex_home() / ".tmp" / "marketplaces").resolve()):
         return False
     try:
@@ -329,14 +333,18 @@ def _migrate_cached_marketplace(root: Path, name: str, registered_root: Path) ->
         raise RuntimeError("marketplaceのsparse_pathsが不正なため元の登録を保持した")
     for path in sparse_paths:
         restore.extend(("--sparse", path))
+    return _replace_marketplace(root, name, restore)
+
+
+def _replace_marketplace(root: Path, name: str, restore: list[str]) -> bool:
     if not _command(["plugin", "marketplace", "remove", name]):
-        raise RuntimeError("旧Git marketplaceの登録を変更できなかった。元の登録を確認する")
+        raise RuntimeError("旧marketplaceの登録を変更できなかった。元の登録を確認する")
     if _command(["plugin", "marketplace", "add", str(root)]):
         return True
     if _command(restore):
-        raise RuntimeError("local marketplaceの追加に失敗した。元のGit登録とref・sparse_pathsを復元済み")
+        raise RuntimeError("local marketplaceの追加に失敗した。元の登録を復元済み")
     raise RuntimeError(
-        f"local marketplaceの追加と元のGit登録の復元に失敗した。{_codex_home() / 'config.toml'}のmarketplaces.{name}を復旧する"
+        f"local marketplaceの追加と元の登録の復元に失敗した。{_codex_home() / 'config.toml'}のmarketplaces.{name}を復旧する"
     )
 
 
@@ -821,8 +829,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         root = common.find_dotfiles_root()
         if root is None:
             return _outcome(changed, notices, deferred=unused_deferred)
-        # dotfilesの作業ツリーをmarketplaceとして登録し、その版を期待値にする。単体インストーラー
-        # （`install-claude.sh`・`install-claude.ps1`）は作業ツリーを前提にできないため、GitHubのmarketplaceを使う。
+        root = codex_plugin_manifests.local_marketplace(root)
         targets = tuple(_target(root, name) for name in _MANAGED_PLUGINS)
         if any(target is None for target in targets):
             logger.warning(

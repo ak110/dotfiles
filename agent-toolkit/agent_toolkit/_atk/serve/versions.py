@@ -47,8 +47,7 @@ class VersionCheck:
 def _label(identity: str | None) -> str:
     if identity is None:
         return "取得不能"
-    version, _, generation = identity.partition("/")
-    return f"{version}（世代 {generation[:12]}）" if generation else version
+    return identity.partition("/")[0]
 
 
 def package_checkout() -> pathlib.Path | None:
@@ -111,11 +110,14 @@ def latest_published(repo: pathlib.Path) -> str | None:
 
 
 @functools.lru_cache(maxsize=4)
-def _published_plugin(repo: pathlib.Path, revision: str) -> str:
+def _published_plugin(repo: pathlib.Path, revision: str, development: bool) -> str:
     manifest = json.loads(_git(repo, "show", f"{revision}:{_MANIFEST}"))
     version = _release_version(manifest.get("version")) if isinstance(manifest, dict) else None
     if version is None:
         raise ValueError("agent-toolkitの配布バージョンが不正")
+    if development:
+        count = _git(repo, "rev-list", "--count", revision)
+        version = f"{version}.{count}"
     archive = git_command.run(
         ["archive", revision, _MODULES], repo, capture_output=True, check=True, timeout=5, recover_stale_lock=False
     ).stdout
@@ -143,7 +145,8 @@ def published_plugin(repo: pathlib.Path, revision: str | None) -> str | None:
     if revision is None or full_oid(revision) is None:
         return None
     try:
-        return _published_plugin(repo, revision)
+        branch = _git(repo, "branch", "--show-current")
+        return _published_plugin(repo, revision, branch == "develop")
     except (*_GIT_ERRORS, tarfile.TarError):
         return None
 

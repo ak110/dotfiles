@@ -30,7 +30,6 @@ class TestDefaultSteps:
         "Claude Code CLI の導入と更新": {"mise セットアップ"},
         "OpenCode CLI の導入": {"mise セットアップ", "Codex CLI の導入と更新", "Claude Code CLI の導入と更新"},
         "OpenCode toolkit の同期": {"OpenCode CLI の導入"},
-        "Codex plugin snapshot の生成": {"Claude Code plugin のインストール"},
         "Antigravity plugin の生成と登録": {"Antigravity CLI の導入", "Codex plugin snapshot の生成", "Gemini 設定"},
         "Antigravity Web品質ガイド": {"Antigravity CLI の導入"},
         "Codex plugin のインストール": {
@@ -39,7 +38,7 @@ class TestDefaultSteps:
             "Codex リンクの同期",
             "旧配布物の削除",
         },
-        "Claude Code plugin のインストール": {"Claude Code CLI の導入と更新"},
+        "Claude Code plugin のインストール": {"Claude Code CLI の導入と更新", "Codex plugin snapshot の生成"},
         "Claude Code plugin cache の旧版削除": {"Claude Code plugin のインストール"},
         "agents_serverのuv環境ウォームアップ": {
             "Claude Code plugin のインストール",

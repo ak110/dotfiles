@@ -106,13 +106,26 @@ def test_plugin_version_job_compares_previous_published_commit(workflow_data: di
     ]
     assert len(jobs) == 1
     job = jobs[0]
-    assert job["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/develop'"
+    assert job["if"] == (
+        "(github.event_name == 'pull_request' && github.base_ref == 'master')"
+        " || (github.event_name == 'push' && github.ref == 'refs/heads/master')"
+    )
     checkout = next(step for step in expanded_workflow_steps(job) if str(step.get("uses", "")).startswith("actions/checkout@"))
     assert str(workflow_mapping(checkout["with"])["fetch-depth"]) == "0"
     step = next(step for step in expanded_workflow_steps(job) if step.get("name") == "配布プラグインの版数据置きを検査")
-    assert workflow_mapping(step["env"]) == {"BASE_SHA": "${{ github.event.before }}", "CURRENT_SHA": "${{ github.sha }}"}
+    assert workflow_mapping(step["env"]) == {
+        "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.before }}",
+        "CURRENT_SHA": "${{ github.sha }}",
+    }
     assert step["run"] == "python3 scripts/check_plugin_version.py"
     assert (REPO_ROOT / "scripts" / "check_plugin_version.py").is_file()
+    statusline = workflow_mapping(workflow_jobs(workflow_data)["statusline-version"])
+    assert statusline["needs"] == "plugin-version"
+    assert str(statusline["if"]).startswith("always() && ")
+    gate = expanded_workflow_steps(statusline)[0]
+    assert gate["if"] == "github.event_name == 'pull_request'"
+    assert workflow_mapping(gate["env"])["PLUGIN_VERSION_RESULT"] == "${{ needs.plugin-version.result }}"
+    assert gate["run"] == 'test "$PLUGIN_VERSION_RESULT" = success'
 
 
 def test_python_jobs_separate_responsibilities(workflow_data: dict[str, object]) -> None:

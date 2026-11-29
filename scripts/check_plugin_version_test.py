@@ -46,21 +46,19 @@ def _repository(tmp_path: Path) -> tuple[Path, str]:
     _git(origin, "add", ".")
     _git(origin, "commit", "-m", "initial")
     published = _git(origin, "rev-parse", "HEAD")
+    _git(origin, "branch", "master", published)
     checkout = tmp_path / "checkout"
     _git(tmp_path, "clone", "--branch", "develop", origin.as_uri(), str(checkout))
     return checkout, published
 
 
-def _run(
-    checkout: Path, *, push_input: str | None = None, push_remote: str | None = None, **env: str
-) -> subprocess.CompletedProcess[str]:
+def _run(checkout: Path, *, push_input: str | None = None, **env: str) -> subprocess.CompletedProcess[str]:
     environ = {key: value for key, value in os.environ.items() if key not in {"BASE_SHA", "CURRENT_SHA"}}
     return subprocess.run(
         [
             sys.executable,
             str(_SCRIPT),
             *(["--pre-push"] if push_input is not None else []),
-            *(["origin", push_remote] if push_remote is not None else []),
         ],
         cwd=checkout,
         env={**environ, **env},
@@ -78,7 +76,7 @@ def _commit(checkout: Path) -> str:
     return _git(checkout, "rev-parse", "HEAD")
 
 
-def test_pre_push_checks_develop_destination_and_ignores_worktree(tmp_path: Path) -> None:
+def test_pre_push_checks_master_destination_and_ignores_worktree(tmp_path: Path) -> None:
     checkout, published = _repository(tmp_path)
     _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")
     rejected = _commit(checkout)
@@ -87,24 +85,24 @@ def test_pre_push_checks_develop_destination_and_ignores_worktree(tmp_path: Path
     _write(checkout / ".claude-plugin/marketplace.json", "{}")
     push_input = (
         f"refs/heads/develop {rejected} refs/heads/candidate {published}\n"
-        f"refs/heads/two {rejected} refs/heads/develop {published}\n"
+        f"refs/heads/two {rejected} refs/heads/master {published}\n"
     )
     result = _run(checkout, push_input=push_input, BASE_SHA=accepted, CURRENT_SHA=accepted)
     assert result.returncode == 1
-    assert "refs/heads/develop:" in result.stderr
+    assert "refs/heads/master:" in result.stderr
     assert "refs/heads/candidate:" not in result.stderr
-    result = _run(checkout, push_input=f"refs/heads/two {accepted} refs/heads/develop {published}\n")
+    result = _run(checkout, push_input=f"refs/heads/two {accepted} refs/heads/master {published}\n")
     assert result.returncode == 0, result.stderr
 
 
-def test_bump_and_pre_push_use_the_same_published_develop(
+def test_bump_and_pre_push_use_the_same_published_master(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    checkout, master = _repository(tmp_path)
+    checkout, _published = _repository(tmp_path)
     origin = tmp_path / "origin"
-    _git(origin, "branch", "master", master)
     _set_version(origin, "agent-toolkit", "1.0.1")
     published = _commit(origin)
+    _git(origin, "branch", "-f", "master", published)
     _git(checkout, "fetch", "origin")
     _git(checkout, "remote", "set-head", "origin", "master")
     _git(checkout, "switch", "--no-track", "-c", "candidate", "origin/develop")
@@ -118,17 +116,16 @@ def test_bump_and_pre_push_use_the_same_published_develop(
 
     def pre_push() -> subprocess.CompletedProcess[str]:
         current = _commit(checkout)
-        return _run(checkout, push_input=f"refs/heads/candidate {current} refs/heads/develop {published}\n")
+        return _run(checkout, push_input=f"refs/heads/candidate {current} refs/heads/master {published}\n")
 
     rejected = pre_push()
     assert rejected.returncode == 1, rejected.stderr
-    assert "版数が1.0.1のまま" in rejected.stderr
-    assert f"基点: {published}" in rejected.stderr
+    assert "公開済みの1.0.1を上回っていない" in rejected.stderr
     assert "uv run --frozen python scripts/agent_toolkit_bump.py --plugin agent-toolkit <patch|minor|major>" in rejected.stderr
     assert bump.main(["--plugin", "agent-toolkit", "patch"]) == 0
     output = capsys.readouterr().out
     assert "1.0.1 -> 1.0.2" in output
-    assert "基準: 1.0.1 [refs/remotes/origin/develop]" in output
+    assert "基準: 1.0.1 [refs/remotes/origin/master]" in output
     manifest = checkout / "agent-toolkit/.claude-plugin/plugin.json"
     marketplace = checkout / ".claude-plugin/marketplace.json"
     manifest_snapshot, marketplace_snapshot = manifest.read_bytes(), marketplace.read_bytes()
@@ -145,10 +142,10 @@ def test_bump_and_pre_push_use_the_same_published_develop(
 def test_pre_push_rejects_missing_base_but_accepts_deletion(tmp_path: Path) -> None:
     checkout, published = _repository(tmp_path)
     zero = "0" * len(published)
-    created = _run(checkout, push_input=f"refs/heads/candidate {published} refs/heads/develop {zero}\n")
+    created = _run(checkout, push_input=f"refs/heads/candidate {published} refs/heads/master {zero}\n")
     assert created.returncode == 2
     assert "公開済み基点が無い" in created.stderr
-    deleted = _run(checkout, push_input=f"(delete) {zero} refs/heads/develop {published}\n")
+    deleted = _run(checkout, push_input=f"(delete) {zero} refs/heads/master {published}\n")
     assert deleted.returncode == 0, deleted.stderr
 
 
@@ -158,25 +155,8 @@ def test_pre_push_other_destination_accepts_unbumped_changes(tmp_path: Path, new
     _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")
     current = _commit(checkout)
     remote_oid = "0" * len(published) if new_ref else published
-    result = _run(checkout, push_input=f"refs/heads/develop {current} refs/heads/work {remote_oid}\n")
+    result = _run(checkout, push_input=f"refs/heads/develop {current} refs/heads/develop {remote_oid}\n")
     assert result.returncode == 0, result.stderr
-
-
-def test_new_ref_compares_with_its_published_develop_base(tmp_path: Path) -> None:
-    checkout, published = _repository(tmp_path)
-    remote = (tmp_path / "origin").as_uri()
-    remote_ref = f"refs/heads/develop {'0' * len(published)}"
-
-    def push(current: str) -> subprocess.CompletedProcess[str]:
-        return _run(checkout, push_input=f"refs/heads/candidate {current} {remote_ref}\n", push_remote=remote)
-
-    _write(checkout / "scripts/tool.py", "print(2)\n")
-    assert push(_commit(checkout)).returncode == 0
-    _write(checkout / "agent-toolkit/agent_toolkit/hook.py", "VALUE = 2\n")
-    missing_bump = push(_commit(checkout))
-    assert missing_bump.returncode == 1 and "据え置かれている" in missing_bump.stderr
-    _set_version(checkout, "agent-toolkit", "1.0.1")
-    assert push(_commit(checkout)).returncode == 0
 
 
 @pytest.mark.parametrize(
@@ -194,8 +174,16 @@ def test_held_version_with_distributed_change_fails_in_ci(tmp_path: Path, path: 
     current = _commit(checkout)
     result = _run(checkout, BASE_SHA=published, CURRENT_SHA=current)
     assert result.returncode == 1, result.stderr
-    assert f"{plugin}の配布物に差分があるが版数が1.0.0のまま据え置かれている" in result.stderr
+    assert f"{plugin}の配布物に差分があるが版数が公開済みの1.0.0を上回っていない" in result.stderr
     assert f"scripts/agent_toolkit_bump.py --plugin {plugin}" in result.stderr
+
+
+def test_version_rollback_fails(tmp_path: Path) -> None:
+    checkout, published = _repository(tmp_path)
+    _set_version(checkout, "agent-toolkit", "0.99.0")
+    result = _run(checkout, BASE_SHA=published, CURRENT_SHA=_commit(checkout))
+    assert result.returncode == 1
+    assert "現在: 0.99.0" in result.stderr
 
 
 def test_bumped_version_and_test_only_change_pass(tmp_path: Path) -> None:
@@ -214,8 +202,7 @@ def test_bumped_version_and_test_only_change_pass(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_local_check_compares_upstream_tip_with_worktree(tmp_path: Path) -> None:
-    """BASE_SHAが無いローカル検証は、upstreamの先端とcommit前の作業ツリーを比べる。"""
+def test_local_check_compares_master_tip_with_worktree(tmp_path: Path) -> None:
     checkout, _published = _repository(tmp_path)
     assert _run(checkout).returncode == 0
     untracked = "/".join(("agent-toolkit", "skills", "untracked", "SKILL.md"))
@@ -228,17 +215,17 @@ def test_local_check_compares_upstream_tip_with_worktree(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize(
-    ("base_sha", "upstream", "message"),
+    ("base_sha", "master_exists", "message"),
     [
         ("0" * 40, True, "BASE_SHAが全0のOID"),
         ("not-a-commit", True, "BASE_SHA（not-a-commit）の解決に失敗した"),
-        ("", False, "upstreamが設定されていない"),
+        ("", False, "公開済みmasterの取得に失敗した"),
     ],
 )
-def test_unresolvable_base_is_not_success(tmp_path: Path, base_sha: str, upstream: bool, message: str) -> None:
+def test_unresolvable_base_is_not_success(tmp_path: Path, base_sha: str, master_exists: bool, message: str) -> None:
     checkout, _published = _repository(tmp_path)
-    if not upstream:
-        _git(checkout, "branch", "--unset-upstream")
+    if not master_exists:
+        _git(tmp_path / "origin", "branch", "-D", "master")
     result = _run(checkout, BASE_SHA=base_sha) if base_sha else _run(checkout)
     assert result.returncode == 2
     assert message in result.stderr

@@ -77,10 +77,13 @@ pre-commitの`pyfltr fast`で版数更新前の途中commitを遮断しないよ
 同一repositoryのreleaseおよびnon-release pull requestとfork pull requestが同じ検証対象となり、`rust-lint`というrequired名の重複を生成しない。
 
 agent-toolkitとagent-basicsの版数据置きは`plugin-version` jobが検出し、判定は`scripts/check_plugin_version.py`へ集約してpyfltrのcustom-command`plugin-version`からも呼ぶ。
-両プラグインは`develop`へのpushごとに稼働環境へ導入され、Codexの導入処理は版数の不一致だけで再導入するため、比較基点はpush起点の`github.event.before`（ローカルではupstreamの最新の公開済みcommit）とし、`master`との合流点を使わない。
+CIの比較基点は、`master`向けPRではPRのbase、`master`へのpushでは直前の公開済みcommitとする。
+比較先はPRのマージ候補またはpush後のcommitとする。
+`develop`は公開版数を据え置いたまま、`update-dotfiles`で生成する開発版として導入する。
 `*_test.py`だけの差分を除き、コメント・文書を含むプラグインroot配下の差分を版数更新の対象とする。
 差分の意味（挙動の変化の有無）で対象を絞る案は、文書だけの変更も配布物として稼働環境へ届ける必要があり、機械判定で区別できないため採らない。
-全0のOID、解決できないOID、upstreamの不在は成功扱いにせず終了2とする。
+全0のOID、解決できないOID、比較対象のmasterの不在は成功扱いにせず終了2とする。
 2026年10月31日にhookの不具合修正が版数を据え置いたまま公開され、稼働中のCodexへ届かなかったため加えた。
 pyfltr側は`statusline-version`と同じく通常の実行とfastの対象から外し、浅いcheckoutの`python-lint` jobでは無効にする。
-required checkへは加えず、`develop`へのpushで失敗を可視化する。
+master向けのPRでは必須チェックの`statusline-version`が先に`plugin-version`の合格を確かめる。
+masterへのpushでも`plugin-version`が結果を記録する。

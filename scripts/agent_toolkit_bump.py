@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{target.name} current version: {current}")
         print(
             "基準版を確定できなかったため増分しない。"
-            "`git fetch origin`で公開済みdevelopの追跡refを更新し、対象のplugin.jsonの版数を確認して再実行する。"
+            "`git fetch origin`で公開済みmasterの追跡refを更新し、対象のplugin.jsonの版数を確認して再実行する。"
             "追跡refが無い構成では、上流ブランチまたはorigin/HEADの版数を確認する。",
             file=sys.stderr,
         )
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if BUMP_RANKS[requested] <= BUMP_RANKS[existing]:
         print(
-            f"{target.name}: 既存の未プッシュbump種別（{existing}）が指定種別（{requested}）と同等以上のため何もしない。"
+            f"{target.name}: 公開済みmasterからのbump種別（{existing}）が指定種別（{requested}）と同等以上のため何もしない。"
             "対応不要。"
         )
         print(f"  基準: {base}（{base_ref}）")
@@ -153,21 +153,21 @@ def _read_current_version(target: PluginTarget) -> str:
     return json.loads(target.manifest.read_text(encoding="utf-8"))["version"]
 
 
-_PUBLISHED_DEVELOP_REF = "refs/remotes/origin/develop"
+_PUBLISHED_MASTER_REF = "refs/remotes/origin/master"
 _FALLBACK_BASE_REFS = ("@{u}", "origin/HEAD")
 
 
 def resolve_base_version(target: PluginTarget) -> tuple[str, str] | None:
     """公開済み時点のplugin.jsonから`version`と、取得に使った参照名を返す。  pyfltr: allow-comment
 
-    developへのpush前の検査はリモート先端を基点とする。採番は通信せず、その追跡refを優先する。
+    masterへのpush前の検査はリモート先端を基点とする。採番は通信せず、その追跡refを優先する。
     追跡refが無い場合だけ上流、origin/HEADの順に試す。追跡refの版数が壊れていれば取得不能とする。
     """
-    published = _read_version_at(_PUBLISHED_DEVELOP_REF, target)
+    published = _read_version_at(_PUBLISHED_MASTER_REF, target)
     if published is not None:
-        return published, _PUBLISHED_DEVELOP_REF
+        return published, _PUBLISHED_MASTER_REF
     result = subprocess.run(
-        ["git", "show-ref", "--verify", "--quiet", _PUBLISHED_DEVELOP_REF],
+        ["git", "show-ref", "--verify", "--quiet", _PUBLISHED_MASTER_REF],
         cwd=_REPO_ROOT,
         check=False,
     )

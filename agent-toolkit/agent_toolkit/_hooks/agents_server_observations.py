@@ -751,7 +751,9 @@ def _registered_wait_targets(root_session_id: str, owner_status_file: str) -> se
         return set()
 
 
-def progress_coverage(session_id: str) -> tuple[str | None, dict[str, str | None] | None]:
+def progress_coverage(
+    session_id: str, *, activity: dict[str, str] | None = None
+) -> tuple[str | None, dict[str, str | None] | None]:
     """欠損のない同じルートの表示投影から稼働候補を返す。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server import status_reader  # pylint: disable=import-outside-toplevel
 
@@ -798,6 +800,8 @@ def progress_coverage(session_id: str) -> tuple[str | None, dict[str, str | None
                     if identifier in parents and parents[identifier] != host:
                         return root, None
                     parents[identifier] = host
+                    if activity is not None and isinstance(stamp := row.get("updated_at"), str):
+                        activity[identifier] = stamp
             if len(parents) > 128:
                 return root, None
     except OSError, ValueError, ActionableError:
