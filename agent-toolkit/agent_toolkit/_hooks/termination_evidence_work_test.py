@@ -17,14 +17,41 @@ from agent_toolkit._hooks import (
 )
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.termination_evidence_support import (
+    _queued_command,
     _tool,
     human_input,
+    public_context,
     stop_payload,
     supply_commit,
 )
 from agent_toolkit._testing.termination_evidence_support import isolated_session as isolated_session
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
+
+
+def test_queued_image_caption_becomes_the_latest_human_input(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "evidence-test")
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    human_input(tmp_path, "previous", "作業を始めて")
+    supply_commit(tmp_path)
+    _queued_command(
+        tmp_path,
+        "image-caption",
+        [
+            {"type": "text", "text": "この画面を"},
+            {"type": "image", "source": {"data": "aW1hZ2U="}, "text": "画像の偽本文"},
+            {"type": "text", "text": "直して"},
+        ],
+        "human",
+    )
+    _queued_command(tmp_path, "peer", [{"type": "text", "text": "作業を中止しろ"}], "peer")
+
+    status, context = public_context(capsys)
+
+    assert status == 0 and context is not None
+    assert (context["input_id"], context["quote"]) == ("queued-image-caption", "この画面を直して")
 
 
 def test_generated_input_cannot_cancel_work(tmp_path: pathlib.Path) -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import collections.abc
 import graphlib
 import itertools
+import os
 import pathlib
 import re
 import typing
@@ -25,10 +26,10 @@ from check_selection_common import (
 )
 from check_selection_paths import _covers
 
-_OBSERVATION_PLAN_RE = re.compile(r"計画:\s*([^）]+)")
+_OBSERVATION_PLAN_RE = re.compile(r"計画:\s*(.+?)）?\s*$")
 
 
-_ABSOLUTE_PLAN_RE = re.compile(r"(?<!\S)(/\S+?\.md)(?=$|[\s、。）])")
+_ABSOLUTE_PLAN_RE = re.compile(r"(?:^|(?<=\s))`?((?:/|[A-Za-z]:[/\\]|\\\\)[^`\r\n]+?\.md)(?=$|[`\s、。）])")
 
 
 _NEXT_CORRECTION = (
@@ -61,6 +62,8 @@ _NEXT_LANE_MODEL = "同じレーンの項目の`担当モデル`の`実装担当
 
 
 _NEXT_RESUME_PLAN = "同じ再開計画を指す項目を同じレーンへまとめる"
+
+_NEXT_RESUME_PATH = "再開する処理対象WI一覧の絶対パスと対象WIを確かめる"
 
 
 _NEXT_STAGE_SEQUENCE = "`レーンの所要時間`の`段階`を1から欠番なく連続する値へ直す"
@@ -244,8 +247,8 @@ def _check_lane_models(items: list[dict[str, object]]) -> list[Violation]:
 def _resume_plan_path(value: object) -> str | None:
     if not isinstance(value, str) or not value.strip() or value.strip() in {_LANE_NONE, "計画なし"}:
         return None
-    observation = _OBSERVATION_PLAN_RE.search(value)
-    candidate = observation.group(1).strip() if observation is not None else None
+    observation = _OBSERVATION_PLAN_RE.search(value) if value.startswith("反映後の観測だけが残る") else None
+    candidate = observation.group(1).strip().strip("`") if observation is not None else None
     if candidate == "計画なし":
         return None
     if candidate is None:
@@ -256,13 +259,42 @@ def _resume_plan_path(value: object) -> str | None:
     return candidate
 
 
-def _resume_plan_id(value: object) -> str | None:
+def _resume_plan_reference(value: object) -> tuple[str, pathlib.Path | None] | None:
     candidate = _resume_plan_path(value)
     if candidate is None:
         return None
-    # 通常中断の`~/.claude/plans`と観測のみの`private-notes/plans/`は親ディレクトリが異なるため、
-    # 両方が保持する計画ファイル名を同一計画の識別値にする。
-    return pathlib.PurePosixPath(candidate).name
+    notes = locations.private_notes_root().absolute()
+    path = pathlib.Path(candidate).expanduser()
+    if not path.is_absolute():
+        if pathlib.PureWindowsPath(candidate).is_absolute() or pathlib.PurePosixPath(candidate).is_absolute():
+            return candidate, None
+        portable = candidate.removeprefix(locations.PORTABLE_PLAN_PREFIX)
+        relative = pathlib.PurePosixPath(portable.removeprefix("private-notes/"))
+        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+            raise ValueError(f"再開位置の保存パスが不正です: {candidate}")
+        if relative.parts[0] not in locations.PLAN_DIRECTORIES:
+            relative = pathlib.PurePosixPath(locations.NEW_PLANS_DIRECTORY) / relative
+        path = notes.joinpath(*relative.parts)
+
+    roots = tuple(
+        root
+        for directory in locations.PLAN_DIRECTORIES
+        for root in (locations.working_plans_root().absolute().with_name(directory), notes / directory)
+    )
+    if not any(path.is_relative_to(root) for root in roots):
+        return str(path), None
+    directory, relative_path, saved = locations.locate_plan_input(path, private_notes=notes)
+    if saved:
+        return os.path.normcase(f"{directory}/{relative_path.as_posix()}"), path
+    if path.is_file():
+        portable = locations.to_portable_plan_file(path, private_notes=notes)
+        return os.path.normcase(portable.removeprefix(locations.PORTABLE_PLAN_PREFIX)), path
+    return os.path.normcase(str(path)), path
+
+
+def _resume_plan_id(value: object) -> str | None:
+    reference = _resume_plan_reference(value)
+    return reference[0] if reference is not None else None
 
 
 def _check_resume_plan_lanes(items: list[dict[str, object]]) -> list[Violation]:
@@ -270,29 +302,27 @@ def _check_resume_plan_lanes(items: list[dict[str, object]]) -> list[Violation]:
     errors: list[Violation] = []
     for item in items:
         lane = item.get(_selection.LANE_KEY)
-        plan = _resume_plan_id(item.get("再開位置"))
-        if not isinstance(lane, str) or lane == _LANE_NONE or plan is None:
+        if not isinstance(lane, str) or lane == _LANE_NONE:
             continue
         awi = str(item[_selection.WI_KEY])
-        path_value = _resume_plan_path(item.get("再開位置"))
-        if path_value is not None:
-            path = pathlib.Path(path_value).expanduser().resolve()
-            roots = (locations.working_plans_root().resolve(), locations.new_plans_root().resolve())
-            if any(path.is_relative_to(root) for root in roots):
-                if not path.is_file():
-                    errors.append(Violation(f"再開位置の計画が見つからない: {path}", next_action=_NEXT_RESUME_PLAN))
-                else:
-                    try:
-                        text = path.read_text(encoding="utf-8")
-                    except (OSError, UnicodeError) as error:
-                        errors.append(Violation(f"再開位置の計画を読めない: {path}: {error}", next_action=_NEXT_RESUME_PLAN))
-                    else:
-                        if is_awi_plan(text):
-                            metadata, _errors = parse_plan_metadata(text)
-                            if metadata is None or awi not in {name for name, _summary in metadata.related_wi}:
-                                errors.append(
-                                    Violation(f"再開位置の計画の関連WIにない: {path}: {awi}", next_action=_NEXT_RESUME_PLAN)
-                                )
+        try:
+            reference = _resume_plan_reference(item.get("再開位置"))
+        except (OSError, ValueError) as error:
+            errors.append(Violation(f"再開位置が不正です: {awi}: {error}", next_action=_NEXT_RESUME_PATH))
+            continue
+        if reference is None:
+            continue
+        plan, path = reference
+        if path is not None:
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as error:
+                errors.append(Violation(f"再開位置の記録を読めない: {path}: {error}", next_action=_NEXT_RESUME_PATH))
+            else:
+                if is_awi_plan(text):
+                    metadata, _errors = parse_plan_metadata(text)
+                    if metadata is None or awi not in {name for name, _summary in metadata.related_wi}:
+                        errors.append(Violation(f"再開位置の記録の関連WIにない: {path}: {awi}", next_action=_NEXT_RESUME_PATH))
         previous = assigned.setdefault(plan, (awi, lane))
         if previous[1] != lane:
             errors.append(
@@ -435,7 +465,7 @@ def derive_lane_order(selection: dict[str, object]) -> None:
         rows[lane][_selection.STAGE_KEY] = stages[lane]
         rows[lane][_selection.PRIOR_LANES_KEY] = sorted(dependencies[lane], key=order.__getitem__)
     selection.pop("lane_costs", None)
-    selection[_selection.LANE_COSTS_KEY] = costs
+    selection[_selection.lane_rows_key(selection)] = costs
 
 
 def overlap_wi_pair(left: dict[str, object], right: dict[str, object]) -> tuple[str, ...]:

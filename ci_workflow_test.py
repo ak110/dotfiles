@@ -106,13 +106,26 @@ def test_plugin_version_job_compares_previous_published_commit(workflow_data: di
     ]
     assert len(jobs) == 1
     job = jobs[0]
-    assert job["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/develop'"
+    assert job["if"] == (
+        "(github.event_name == 'pull_request' && github.base_ref == 'master')"
+        " || (github.event_name == 'push' && github.ref == 'refs/heads/master')"
+    )
     checkout = next(step for step in expanded_workflow_steps(job) if str(step.get("uses", "")).startswith("actions/checkout@"))
     assert str(workflow_mapping(checkout["with"])["fetch-depth"]) == "0"
     step = next(step for step in expanded_workflow_steps(job) if step.get("name") == "配布プラグインの版数据置きを検査")
-    assert workflow_mapping(step["env"]) == {"BASE_SHA": "${{ github.event.before }}", "CURRENT_SHA": "${{ github.sha }}"}
+    assert workflow_mapping(step["env"]) == {
+        "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.before }}",
+        "CURRENT_SHA": "${{ github.sha }}",
+    }
     assert step["run"] == "python3 scripts/check_plugin_version.py"
     assert (REPO_ROOT / "scripts" / "check_plugin_version.py").is_file()
+    statusline = workflow_mapping(workflow_jobs(workflow_data)["statusline-version"])
+    assert statusline["needs"] == "plugin-version"
+    assert str(statusline["if"]).startswith("always() && ")
+    gate = expanded_workflow_steps(statusline)[0]
+    assert gate["if"] == "github.event_name == 'pull_request'"
+    assert workflow_mapping(gate["env"])["PLUGIN_VERSION_RESULT"] == "${{ needs.plugin-version.result }}"
+    assert gate["run"] == 'test "$PLUGIN_VERSION_RESULT" = success'
 
 
 def test_python_jobs_separate_responsibilities(workflow_data: dict[str, object]) -> None:
@@ -383,6 +396,8 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert "-p agent_toolkit._testing.pytest_plugin" in command
     assert command.strip().endswith('--junitxml="$junit"')
     assert failure["if"] == "${{ failure() }}"
+    assert failure["id"] == "evidence"
+    assert "continue-on-error" not in failure
     assert workflow_mapping(failure["with"]) == {
         "name": "browser-failure-${{ github.job }}-${{ strategy.job-index }}",
         "path": "${{ runner.temp }}/browser-failure-*",
@@ -400,6 +415,16 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
         "path": "${{ steps.pytest.outputs.junit }}",
         "if-no-files-found": "ignore",
     }
+    summary = steps[pytest_index + 3]
+    assert summary["continue-on-error"] == "true"
+    assert summary["if"] == "${{ !cancelled() }}"
+    values = workflow_mapping(summary["env"])
+    assert values["DEPENDENCY_STATUS"] == "${{ steps.dependencies.outcome }}"
+    assert values["CHROMIUM_STATUS"] == "${{ steps.chromium.outcome }}"
+    assert values["JUNIT_ID"] == "${{ steps.junit.outputs.artifact-id }}"
+    assert values["EVIDENCE_ID"] == "${{ steps.evidence.outputs.artifact-id }}"
+    assert "試験の開始前に失敗" in str(summary["run"])
+    assert '>> "$GITHUB_STEP_SUMMARY"' in str(summary["run"])
 
 
 def test_linux_job_places_temporary_files_on_runner_disk(workflow_data: dict[str, object]) -> None:

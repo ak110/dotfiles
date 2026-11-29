@@ -195,7 +195,8 @@ def compose_session_start(
         parts.append(
             _llm_notice(
                 "その場で回答を求める質問・選択には、ツール一覧にあれば`AskUserQuestion`を使ってください。"
-                "`send_to_user`を使える時は、発話を常に`send_to_user`で送ってください。"
+                "後にツール呼び出しが続く本文は、使える場合は`send_to_user`で送ってください。"
+                "最後の回答は通常のテキストで書き、送った本文を繰り返さないでください。"
             )
         )
     cli = plugin_environment.cli_instructions(plugin_resources.plugin_root())
@@ -318,6 +319,7 @@ def _compaction_notice(session_id: str, transcript_path: object) -> str:
     return (
         f"会話が圧縮された。起動部分へ`{command}`を続けて実行し、"
         f"{purpose}作業契約と、出力のconversation_pathが示す要約ファイルを読んでください。"
+        "ユーザー発話の返答の印を先に見て、残っている応答とその原文を確かめてください。"
         f"上限超過時はコマンドが示す上限で再実行してください。{scope}"
     )
 

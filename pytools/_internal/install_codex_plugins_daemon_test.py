@@ -3,12 +3,14 @@
 
 # pylint: disable=protected-access
 
+import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from pytools._internal import (
+    codex_hook_trust,
     install_codex_plugins,
 )
 from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
@@ -230,6 +232,75 @@ def test_plugin_add_registers_shipped_hooks_without_notice(plugin_env: Path, mon
     assert plugin == "agent-toolkit@ak110-dotfiles"
     assert cache == install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
     assert fingerprint.startswith("sha256:")
+
+
+@pytest.mark.parametrize(
+    ("retained_version", "retained_trusted", "expect_registration", "expect_notice"),
+    [
+        pytest.param("1.2.2", True, True, False, id="upgrade"),
+        pytest.param("1.2.4", True, False, False, id="retained-newer-version"),
+        pytest.param("1.2.4", False, False, True, id="retained-newer-version-needs-trust"),
+    ],
+)
+def test_plugin_add_registers_only_hooks_that_remain_active(
+    plugin_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    retained_version: str,
+    retained_trusted: bool,
+    expect_registration: bool,
+    expect_notice: bool,
+) -> None:
+    plugin_id = "agent-toolkit@ak110-dotfiles"
+    hook_path = "hooks/hooks.codex.json"
+    cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit"
+    source = plugin_env / "agent-toolkit-codex"
+    for root, body in ((source, "{}"), (cache / retained_version, '{"hooks":{}}')):
+        hook = root / hook_path
+        hook.parent.mkdir(parents=True)
+        hook.write_text(body, encoding="utf-8")
+    (source / "agent_toolkit").mkdir()
+    (source / "agent_toolkit/hook.py").write_text("hook", encoding="utf-8")
+    _set_json_responses(
+        monkeypatch, [_local_marketplace(plugin_env), _installed_state(version=retained_version), _installed_state()]
+    )
+
+    def command(args: list[str]) -> bool:
+        if args != ["plugin", "add", plugin_id]:
+            return False
+        shutil.copytree(source, cache / "1.2.3", dirs_exist_ok=True)
+        return True
+
+    registered: dict[str, dict[str, str]] = {}
+
+    def list_hooks(*, registration: tuple[str, Path, str] | None = None) -> dict[str, Any]:
+        active = max(cache.iterdir())
+        fingerprint = codex_hook_trust.bundle_hash(active)
+        assert fingerprint is not None
+        declaration = "sha256:" + "1" * 64
+        trusted = active.name == retained_version and retained_trusted
+        key = f"{plugin_id}:{hook_path}:SessionStart:0:0"
+        entry = _hook_entry(
+            key=key,
+            sourcePath=str(active / hook_path),
+            currentHash=f"{declaration}/{fingerprint}",
+            trustStatus="trusted" if trusted else "modified",
+        )
+        listing = {"data": [{"hooks": [entry]}]}
+        updates = codex_hook_trust.approval_updates(listing, *registration) if registration else None
+        if updates:
+            registered.update(updates)
+            return {"data": []}
+        return listing
+
+    monkeypatch.setattr(install_codex_plugins, "_command", command)
+    monkeypatch.setattr(install_codex_plugins, "_hooks_list", list_hooks)
+
+    outcome = install_codex_plugins.run()
+
+    assert outcome.changed and outcome.failure is None
+    assert (cache / retained_version / hook_path).is_file()
+    assert bool(registered) is expect_registration
+    assert [notice.command for notice in outcome.notices] == (["/hooks"] if expect_notice else [])
 
 
 __all__ = ["plugin_env_fixture"]

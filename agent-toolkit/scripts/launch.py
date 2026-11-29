@@ -106,6 +106,28 @@ def main() -> int:
         if options.persist_claude_env:
             plugin_environment.persist_claude_environment(root, os.environ)
         caller_environment = dict(os.environ)
+        if target == root / _AGENTS_SERVER_TARGET and not options.arguments and not options.prepare:
+            from agent_toolkit._common import service_distribution
+
+            try:
+                published_root = service_distribution.process_loop_mcp_launch_root(root, caller_environment, Path.cwd())
+            except (OSError, ValueError) as error:
+                next_action.report(
+                    str(error),
+                    next_action=(
+                        error.next_action
+                        if isinstance(error, next_action.ActionableError)
+                        else "公開した配布物と管理領域の状態を確かめ、同じ統括の会話でMCPに再接続する"
+                    ),
+                )
+                return 1
+            if published_root != root:
+                caller_environment["CLAUDE_PLUGIN_ROOT"] = str(published_root)
+                arguments = [sys.executable, str(published_root / "scripts" / "launch.py"), str(_AGENTS_SERVER_TARGET)]
+                if os.name == "nt":
+                    return _run_agents_server(arguments, caller_environment, record_diagnostics=False)
+                os.execve(sys.executable, arguments, caller_environment)
+                return 1
         if target == root / "agent_toolkit" / "atk.py":
             from agent_toolkit._common import commit_hook_environment
 

@@ -51,9 +51,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             return "", ""
         if isinstance(transcript, str) and transcript and current_turn_delivery(transcript)[1] is False:
             return "block", _block_notice(
-                "報告は送達済みです。追加の結果がなければ `…` だけで終えてください。",
-                fix="新しい結果があれば、それだけを `send_to_user` で送ってから `…` で終えてください。"
-                "送った内容の翻訳や要約は不要です。",
+                "最後の本文を日本語の説明として判定できないため、終了を止めた。",
+                fix="最後の回答は通常のテキストで日本語に直してください。"
+                "途中で送った内容は翻訳や要約で繰り返さず、引用・入力素材はそのまま残してください。",
             )
     return "block", _block_notice(
         "今回の完了本文を日本語の説明として判定できないため、終了を止めた。"

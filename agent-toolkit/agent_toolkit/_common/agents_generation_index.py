@@ -61,6 +61,12 @@ def save_locked_index(directory: pathlib.Path, data: dict[str, Any]) -> None:
     atomic_write(directory / "generations.json", json.dumps(data, ensure_ascii=False))
 
 
+def current_generation(directory: pathlib.Path) -> dict[str, Any] | None:
+    with locked_index(directory, write=False) as data:
+        entry = data["generations"].get(data["current"])
+        return dict(entry) if entry is not None else None
+
+
 def generation_process_alive(value: object) -> bool:
     if not isinstance(value, str):
         return False

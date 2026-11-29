@@ -110,15 +110,16 @@ def test_dispatch_rejects_writing_table_with_legacy_track(tmp_path: pathlib.Path
     assert path.read_bytes() == original
 
 
+@pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
 def test_cli_rejects_writes_under_saved_plans_root(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    directory: str,
 ) -> None:
-    """保存済み計画の領域の表へのinit・add・respondは表を変えずに失敗し、showは表示する。"""
     private_notes = tmp_path / "private-notes"
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(private_notes))
-    saved_dir = private_notes / "plans" / "2026" / "09"
+    saved_dir = private_notes / directory / "2026" / "09"
     saved_dir.mkdir(parents=True)
     saved = saved_dir / "28-example-1a2b.exec-review.tsv"
     assert table.add(saved, "1", _TRACK, "sample.py:1", "保存済みの指摘") == 0
@@ -133,20 +134,21 @@ def test_cli_rejects_writes_under_saved_plans_root(
     capsys.readouterr()
 
     for argv, checkout in (
-        (["init", str(missing)], "2026/09/28-other-3c4d.md"),
+        (["init", str(missing)], "28-other-3c4d.md"),
         (
             ["add", str(saved), "--round=1", f"--track={_TRACK}", "--level=詳細"]
             + [f"--location-file={location_file}", f"--issue-file={issue_file}"],
-            "2026/09/28-example-1a2b.md",
+            "28-example-1a2b.md",
         ),
-        (["respond", str(saved), "--row-id=1", f"--response-file={response_file}"], "2026/09/28-example-1a2b.md"),
+        (["respond", str(saved), "--row-id=1", f"--response-file={response_file}"], "28-example-1a2b.md"),
     ):
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["review-table", *argv], home=tmp_path)
         assert exc_info.value.code == 1
         error = capsys.readouterr().err
-        assert f"`atk plans checkout {checkout}`" in error
-        assert f"`atk plans commit {checkout}`" in error
+        assert str(saved_dir / checkout) in error
+        assert "atk wi-processing-lists checkout" in error
+        assert "atk wi-processing-lists commit" in error
 
     assert saved.read_bytes() == original
     assert not missing.exists()
@@ -222,7 +224,7 @@ def test_skill_review_table_options_match_accepted_cli_vectors(
         text = named_document(skill_path, plugin_root, "../references/review-record.md")
     else:
         text = "\n" + named_document(skill_path, plugin_root, "../references/review-record-response.md")
-        text = text.split("\n# レビュー指摘管理表への応答\n", 1)[1].split("\n## ", 1)[0]
+        text = text.split("\n# レビュー指摘管理表への応答\n", 1)[1]
     assert marker in text
 
     spans = [
@@ -260,7 +262,7 @@ def test_add_parser_requires_canonical_level(arguments: list[str]) -> None:
 @pytest.mark.parametrize(
     ("subcommand", "arguments", "accepted_options"),
     (
-        ("validate", ["review.tsv", "--round", "1"], ("--allow-unanswered",)),
+        ("validate", ["review.tsv", "--round", "1"], ("--allow-unanswered", "--for-repair")),
         ("init", ["review.tsv", "--track", "plan-review"], ()),
         (
             "add",
@@ -271,6 +273,7 @@ def test_add_parser_requires_canonical_level(arguments: list[str]) -> None:
             "respond",
             ["review.tsv", "--file", "response.txt", "位置", "指摘"],
             (
+                "--decision-file",
                 "--issue-file",
                 "--location-file",
                 "--no-response-reason-file",

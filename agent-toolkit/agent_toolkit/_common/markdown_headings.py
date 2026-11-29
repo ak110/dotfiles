@@ -1,8 +1,37 @@
+from collections.abc import Callable
+from html.parser import HTMLParser
+
 import markdown_it
+from markdown_it.rules_inline import backtick, escape, image, link
+from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 
 _MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
-_LITERAL_BLOCK_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": True, "linkify": False})
+_LITERAL_BLOCK_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": True, "linkify": False, "inline_definitions": True})
+
+
+def _preserve_inline_text(
+    parse: Callable[[StateInline, bool], bool],
+) -> Callable[[StateInline, bool], bool]:
+    def rule(state: StateInline, silent: bool) -> bool:
+        start = state.pos
+        if not parse(state, silent):
+            return False
+        if not silent:
+            if parse in (image, link):
+                start = state.md.helpers.parseLinkLabel(state, start + (parse is image), parse is link) + 1
+            if "<" in state.src[start : state.pos]:
+                state.env["literal_spans"].append((start, state.pos))
+        return True
+
+    return rule
+
+
+_INLINE_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": True, "linkify": False})
+_INLINE_MARKDOWN.inline.ruler.at("backticks", _preserve_inline_text(backtick))
+_INLINE_MARKDOWN.inline.ruler.at("escape", _preserve_inline_text(escape))
+_INLINE_MARKDOWN.inline.ruler.at("link", _preserve_inline_text(link))
+_INLINE_MARKDOWN.inline.ruler.at("image", _preserve_inline_text(image))
 
 
 def normalize_newlines(text: str) -> str:
@@ -10,13 +39,101 @@ def normalize_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def without_literal_blocks(text: str) -> str:
+class _VisibleHtmlLines(HTMLParser):
+    _LITERALS = {"pre", "code", "script", "style"}
+
+    def __init__(self, line_count: int) -> None:
+        super().__init__(convert_charrefs=False)
+        self.lines = [""] * line_count
+        self._literals: list[str] = []
+
+    def in_literal_at(self, line: int) -> bool:
+        position, _ = self.getpos()
+        return bool(self._literals) or position < line
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._LITERALS:
+            self._literals.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._literals and tag == self._literals[-1]:
+            self._literals.pop()
+
+    def feed_markdown_prose(self, text: str) -> None:
+        if "<" not in text or not any(marker in text for marker in ("`", "\\", "](")):
+            self.feed(text)
+            return
+        spans: list[tuple[int, int]] = []
+        _INLINE_MARKDOWN.parseInline(text, {"literal_spans": spans})
+        cursor = 0
+        for start, end in sorted(spans):
+            self.feed(text[cursor:start])
+            literal = text[start:end]
+            self.feed(literal if self._literals else literal.replace("<", "&#60;"))
+            cursor = end
+        self.feed(text[cursor:])
+
+    def handle_charref(self, name: str) -> None:
+        if name == "60":
+            self.handle_data("<")
+
+    def handle_data(self, data: str) -> None:
+        if not self._literals:
+            start, _ = self.getpos()
+            for index, part in enumerate(data.split("\n"), start - 1):
+                if part and index < len(self.lines):
+                    self.lines[index] += part
+
+
+def _visible_html_prose(
+    lines: list[str],
+    literals: list[tuple[int, int]],
+    prose: list[tuple[int, int]],
+) -> list[str]:
+    reader = _VisibleHtmlLines(len(lines))
+    cursor = 0
+    regions = [(start, end, False) for start, end in literals] + [(start, end, True) for start, end in prose]
+    for start, end, visible in sorted(regions, key=lambda region: (region[0], region[2], -region[1])):
+        if end <= cursor:
+            continue
+        start = max(start, cursor)
+        reader.feed("\n".join(lines[cursor:start]) + ("\n" if cursor < start else ""))
+        if visible or reader.in_literal_at(start + 1):
+            reader.feed_markdown_prose("\n".join(lines[start:end]) + "\n")
+        else:
+            reader.feed("\n" * (end - start))
+        cursor = end
+    reader.feed("\n".join(lines[cursor:]))
+    reader.close()
+    visible = reader.lines
+    for token in _MARKDOWN.parse("\n".join(visible)):
+        if token.type == "fence" and token.map is not None:
+            start, end = token.map
+            visible[start:end] = [""] * (end - start)
+    return visible
+
+
+def without_literal_blocks(text: str, *, exclude_html: bool = True) -> str:
     normalized = normalize_newlines(text.removeprefix("\ufeff"))
     lines = normalized.split("\n")
-    for token in _LITERAL_BLOCK_MARKDOWN.parse(normalized):
-        if token.type in {"fence", "code_block", "blockquote_open", "html_block"} and token.map is not None:
-            start, end = token.map
-            lines[start:end] = [""] * (end - start)
+    tokens = _LITERAL_BLOCK_MARKDOWN.parse(normalized)
+    literals = [
+        (token.map[0], token.map[1])
+        for token in tokens
+        if token.map is not None
+        and (
+            token.type in {"fence", "code_block", "blockquote_open"}
+            or (not exclude_html and token.type == "definition")
+            or (exclude_html and token.type == "html_block")
+        )
+    ]
+    if not exclude_html:
+        prose = [
+            (token.map[0], token.map[1]) for token in tokens if token.map is not None and token.type in {"inline", "html_block"}
+        ]
+        return "\n".join(_visible_html_prose(lines, literals, prose))
+    for start, end in literals:
+        lines[start:end] = [""] * (end - start)
     return "\n".join(lines)
 
 

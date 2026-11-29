@@ -175,13 +175,14 @@ def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:
         for text in found
     )
     return _block_notice(
-        f"blocked: 区切り語を引用しないヒアドキュメントの本文にコマンド置換（{shown}）がある。"
+        "blocked: 区切り語を引用しないヒアドキュメントの本文にコマンド置換がある。"
         "`bash`はこの本文を展開し、置換の中のコマンドを実行する。",
         fix=(
             "本文をそのまま書く場合は区切り語を引用してください（`<<'EOF'`）。"
             "置換の結果を本文へ入れる場合は、事前に変数へ代入して本文では`$VAR`で参照してください。"
             "リテラルのバッククォートと`$(`は直前に`\\`を置いてエスケープしてください（「\\`」・「\\$(」）。"
         ),
+        details=f"コマンド置換: {shown}",
     )
 
 

@@ -1,10 +1,10 @@
-"""レビュー指摘管理表の7列TSVを排他更新する。
+"""レビュー指摘管理表の7列TSVを排他更新する。 pyfltr: allow-comment
 
 列とラベルの書式は`review_table_format`、`atk review-table`の引数の解析は`review_table_cli`が扱う。
 
 排他ロックはロックファイルのディレクトリ（`agent_toolkit._common.state_paths.lock_dir`）へ置く。
-表の配置先には`~/.claude/plans`が含まれる。兄弟のロックファイルを生成すると、計画バンドルの回収後も
-ロックだけが`~/.claude/plans`へ残存し、計画の一覧と親ディレクトリの回収を妨げる。
+表と同じディレクトリにロックファイルを生成すると、処理対象WI一覧と付属記録の回収後も
+ロックだけが作業先に残り、一覧と親ディレクトリの回収を妨げる。
 表の本体ファイル自身へのロックには移行できない。更新は一時ファイルの原子的置換で行い、
 置換のたびにinodeが変わるため、本体を開いて取得したロックは後続の更新と同じ実体を指さない。
 """
@@ -19,8 +19,8 @@ from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.review_table_format import (
     _KEY_COLUMN_COUNT,
     _OWN_RECORD_PREFIX,
@@ -52,11 +52,14 @@ from agent_toolkit._atk.review_table_format import (
     _validate_rows,
     bind_recheck,
     carried_issue,
+    decision_content,
     display_row,
     issue_content,
+    issue_with_decision,
     mark_issue,
     reject_recheck_label,
     require_carried_issue,
+    require_decision,
     requires_acceptance_result,
     response_content,
     response_with_history,
@@ -69,10 +72,11 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._plan import locations as _plan_locations
 
 _INPUT_GUIDANCE = (
     "記録済みのレビュー指摘管理表の絶対パス（`.exec-review.tsv`）を確認する。旧名の表も改名せず、そのパスを指定する。"
-    f"CI対応の表を探す場合は`{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}`を確認する。"
+    f"CI対応の表を探す場合は`{CI_REVIEW_TABLE_NAME_FORMAT}`を確認する。"
     "標準入力、パイプおよびプロセス置換は受理しない"
 )
 
@@ -117,6 +121,24 @@ def _path(raw_path: str) -> Path:
     return Path(raw_path).expanduser().resolve()
 
 
+def find_ci_review_table(series_head: str, *, home: Path) -> Path | None:
+    name = f"ci-{series_head}.exec-review.tsv"
+    tables = []
+    for directory in _plan_locations.PLAN_DIRECTORIES:
+        table = _plan_locations.working_lists_root(home, directory) / name
+        try:
+            table.lstat()
+        except FileNotFoundError:
+            continue
+        tables.append(table)
+    if len(tables) > 1:
+        raise _ActionableError(
+            f"同名の作業中のCI対応レビュー指摘管理表があります: {', '.join(map(str, tables))}",
+            next_action="修正系列で使っていた表を確かめ、別の表を作業先の外へ退避してから再レビューを送り直す",
+        )
+    return tables[0] if tables else None
+
+
 def _read_table_text(path: Path) -> str:
     """レビュー指摘管理表の本文をUTF-8で読む。
 
@@ -131,7 +153,7 @@ def _read_table_text(path: Path) -> str:
         raise _ActionableError(f"レビュー指摘管理表を読み込めない: {path}: 通常ファイルではない", next_action=_INPUT_GUIDANCE)
     try:
         return path.read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
         raise _ActionableError(f"レビュー指摘管理表を読み込めない: {path}: {error}", next_action=_INPUT_GUIDANCE) from error
 
 
@@ -150,6 +172,37 @@ def validate(path: str | Path, *, require_responses: bool = True) -> int:
     label = "応答欄を含めて検証した" if require_responses else "構造を検証した"
     _outcome.report_success(f"{label}: {target}（{len(rows)}件）")
     return 0
+
+
+def _is_repair_finding(row: list[str]) -> bool:
+    return row[1] == "exec-review" and not row[2].strip().startswith(_OWN_RECORD_PREFIX)
+
+
+def _require_current_repair_finding(rows: list[list[str]], row: list[str], row_id: int) -> None:
+    if not _is_repair_finding(row):
+        raise _ActionableError(
+            f"{_row_position(row_id)}は実行レビューの指摘ではない",
+            next_action="showで実行レビューの指摘行を確認し、--row-idで指定する",
+        )
+    _require_current_round(rows, row[1], int(_normalized(row[0])))
+
+
+def require_repair_decisions(path: str | Path) -> None:
+    target = _path(str(path))
+    rows = _read(target)
+    _validate_rows(rows)
+    findings = [(row_id, row) for row_id, row in enumerate(rows, start=1) if _is_repair_finding(row)]
+    latest = _current_round(rows, "exec-review")
+    for row_id, row in findings:
+        if int(_normalized(row[0])) != latest or row[5].strip() or row[6].strip():
+            continue
+        try:
+            require_decision(rows, row_id, decision_content(row))
+        except _ActionableError as error:
+            raise _ActionableError(
+                f"修正前の採否を確認できない: {target}・ラウンド{latest}・{error.reason}",
+                next_action=f"{error.next_action}。その後、同じ操作を再実行する",
+            ) from error
 
 
 def _write_atomic(path: Path, rows: list[list[str]]) -> None:
@@ -328,6 +381,8 @@ def respond(
     response: str,
     no_response_reason: str,
     row_id: int | None = None,
+    *,
+    corrected_decision: str | None = None,
 ) -> int:
     target = _path(str(path))
     replacement = response.strip()
@@ -394,11 +449,15 @@ def respond(
         row = rows[matches[0]]
         if replacement and requires_acceptance_result(row):
             _require_labels(replacement, RESPONSE_LABELS, "--response-file")
+        position = matches[0] + 1
+        decision = decision_content(row)
         column = 5 if replacement else 6
-        if _valid_verdicts(rows, matches[0] + 1):
+        if _valid_verdicts(rows, position):
             # レビュー担当が判定した応答は変えない。変えると、古い判定のまま完了として数えられるため。
             # 同じ本文の再記録は、結果の分からない実行の再試行として表を変えずに受け付ける。
-            if response_content(row[column]).strip() != (replacement or reason):
+            if response_content(row[column]).strip() != (replacement or reason) or (
+                corrected_decision is not None and corrected_decision.strip() != decision
+            ):
                 raise _ActionableError(
                     f"{_row_position(matches[0] + 1)}はレビュー担当の有効な判定があり、応答を変更できない",
                     next_action=(
@@ -410,10 +469,41 @@ def respond(
             unchanged.append(True)
             expected.append(row[column])
             return rows
+        final_issue = row[3]
+        if corrected_decision is not None:
+            if not _is_repair_finding(row) or not decision or not (row[5].strip() or row[6].strip()):
+                raise _ActionableError(
+                    f"{_row_position(position)}に訂正する採否と応答の組がない",
+                    next_action=(
+                        "未応答の指摘は、採否だけを先に記録してください。検収後、応答だけを記録してください。"
+                        f"\n入力例: atk review-table respond <表の絶対パス> --row-id {position}"
+                        " --decision-file <採否本文の絶対パス>"
+                    ),
+                )
+            decision = corrected_decision.strip()
+            final_issue = issue_with_decision(row[3], decision)
+        latest_unanswered = (
+            _is_repair_finding(row)
+            and not (row[5].strip() or row[6].strip())
+            and int(_normalized(row[0])) == _current_round(rows, row[1])
+        )
+        if decision or latest_unanswered or corrected_decision is not None:
+            response_argument = ""
+            if corrected_decision is not None:
+                response_argument = (
+                    " --response-file <応答本文>" if replacement else " --no-response-reason-file <対応不要理由本文>"
+                )
+            disposition = require_decision(rows, position, decision, response_argument=response_argument)
+            actual = "採用" if replacement else "移管" if _label_values(reason, "移管先:") else "不採用"
+            if actual != disposition:
+                raise _ActionableError(
+                    f"{_row_position(position)}の応答は記録した採否（{disposition}）と一致しない",
+                    next_action="採否と応答を照合する。記録済みの採否も訂正する場合は--decision-fileと応答を同時に指定する",
+                )
         body = response_with_history(replacement or reason, row[5], row[6])
         expected.append(body)
         updated = [*rows]
-        updated[matches[0]] = [*row[:_KEY_COLUMN_COUNT], row[4], body if replacement else "", "" if replacement else body]
+        updated[matches[0]] = [*row[:3], final_issue, row[4], body if replacement else "", "" if replacement else body]
         return updated
 
     expected: list[str] = []
@@ -447,6 +537,28 @@ def respond(
         _outcome.report_success(f"判定済みの行と同じ応答のため、表を変更しなかった: {target}")
     else:
         _outcome.report_success(f"応答欄を更新した: {target}")
+    return 0
+
+
+def record_decision(path: str | Path, row_id: int, body: str) -> int:
+    target = _path(str(path))
+
+    def update(rows: list[list[str]]) -> list[list[str]]:
+        index = _row_index(row_id, len(rows))
+        row = rows[index]
+        _require_current_repair_finding(rows, row, row_id)
+        if row[5].strip() or row[6].strip():
+            raise _ActionableError(
+                f"{_row_position(row_id)}は応答があるため、採否だけを変更できない",
+                next_action="判定前に訂正する場合は--decision-fileと対応する応答を同時に指定する",
+            )
+        require_decision(rows, row_id, body)
+        updated = rows.copy()
+        updated[index] = [*row[:3], issue_with_decision(row[3], body.strip()), *row[4:]]
+        return updated
+
+    _locked_update(target, update)
+    _outcome.report_success(f"修正前の採否を記録した: {target}・{_row_position(row_id)}")
     return 0
 
 
@@ -651,9 +763,10 @@ def show(
             "本文の取得には--row-idとtsv出力形式が必要である",
             next_action="`atk review-table show <PATH> --row-id <ROW_ID> --field response`で本文を取得する",
         )
-    if field is not None and field not in ("response", "no-response-reason"):
+    if field is not None and field not in ("decision", "response", "no-response-reason"):
         raise _ActionableError(
-            f"本文の列が正規値ではない: {field}", next_action="--fieldにresponseかno-response-reasonを指定する"
+            f"本文の指定が正規値ではない: {field}",
+            next_action="--fieldにdecision、response、no-response-reasonのいずれかを指定する",
         )
     if output_format == "summary":
         if row_id is not None:
@@ -687,7 +800,8 @@ def show(
                 "指定行はtrack・roundの表示条件に一致しない",
                 next_action="--trackと--roundを外して同じ--row-idで再実行する",
             )
-        print(response_content(selected[0][2][COLUMNS.index(field)]), end="")
+        row = selected[0][2]
+        print(decision_content(row) if field == "decision" else response_content(row[COLUMNS.index(field)]), end="")
         return 0
     parsed_rows = [row for _, row in rows]
     if output_format == "tsv":

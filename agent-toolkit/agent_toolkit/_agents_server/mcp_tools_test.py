@@ -48,6 +48,8 @@ def test_public_tools_expose_single_start_with_modes() -> None:
         "model_override",
         "model_override_evidence",
         "handoff_from",
+        "handoff_record_only",
+        "handoff_retry_failed",
         "whole_contract_path",
         "start_observation",
         "startup_profile",
@@ -57,7 +59,8 @@ def test_public_tools_expose_single_start_with_modes() -> None:
     assert properties["mode"]["default"] is None
     assert "whole_contract_pathを渡すと`delegate`" in properties["mode"]["description"]
     assert "required" not in start_tool.parameters
-    for name in properties.keys() - {"cwd", "mode"}:
+    assert properties["handoff_record_only"]["default"] is False
+    for name in properties.keys() - {"cwd", "mode", "handoff_record_only"}:
         assert properties[name]["default"] is None, name
     kill_tool = mcp_tools.mcp._tool_manager.get_tool("kill")
     assert kill_tool is not None
@@ -308,7 +311,17 @@ async def test_success_response_key_sets_for_all_tools(
         drafted = await manager.start_write("起草", str(tmp_path))
         written = await manager.start_write("定型変更", str(tmp_path), model_type="chores")
         shelled = await manager.start_shell("make test", str(tmp_path), "終了状態だけ")
-        start_keys = {"session_id", "status", "label", "engine", "model", "effort", "model_type", "root_session_id"}
+        start_keys = {
+            "session_id",
+            "status",
+            "label",
+            "engine",
+            "model",
+            "effort",
+            "model_type",
+            "root_session_id",
+            "launch_preference",
+        }
         assert started.keys() == start_keys
         assert explored.keys() == start_keys
         assert drafted.keys() == start_keys
@@ -348,7 +361,10 @@ async def test_success_response_key_sets_for_all_tools(
         listed = await manager.list_sessions(include_terminated=True)
         assert listed.keys() == {"sessions", "root_session_id"}
         assert listed["root_session_id"] == "root-session"
-        assert all({"session_id", "status"} <= item.keys() <= LISTED_SESSION_KEYS for item in listed["sessions"])
+        assert all(
+            {"session_id", "status", "launch_preference"} <= item.keys() <= LISTED_SESSION_KEYS | {"launch_preference"}
+            for item in listed["sessions"]
+        )
 
 
 @pytest.mark.asyncio

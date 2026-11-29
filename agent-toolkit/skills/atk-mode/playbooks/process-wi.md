@@ -1,12 +1,10 @@
 # AWIの処理
 
-目的: エージェントがユーザーの登録したAWIを選定から公開まで自律で処理し、ユーザーが判断の要る事項だけに関わって成果を受け取れるようにする。
-`/atk-mode process-wi [single-lane|all-repos] [追加指示]`で始める、対象リポジトリのAWIを選定から計画、実装、レビュー、統合、公開まで処理する作業の入口である。
-この作業は、ユーザーの入力か`atk run-skill`・`atk wi process-loop`の起動入力が名指しした時だけ選び、実行中は自律モードで動く。
-登録リポジトリを継続して処理する時は、`agent-toolkit:atk-mode/playbooks/process-loop.md` から対象ごとの本手順へ進む。
-モードを選び、「条件と手順書」「不変条件」「メインが読む対象の境界」を確認する。
-その後は選んだモードと実際に進む工程の資料を読む。
-採否と公開を終え、「終了」に従って報告するか委譲元へ返す。
+対象リポジトリのAWIを自律モードで選定から公開まで進め、本人にしか決められない事項を本人へ渡す。
+ユーザーの入力か`atk run-skill`・`atk wi process-loop`の起動入力が名指しした時に使う。
+手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`、継続処理の入口は`agent-toolkit:atk-mode/playbooks/process-loop.md`である。
+メインはモードを選び、「不変条件」と「メインが読む対象の境界」を適用する。
+「条件と手順書」は進む工程の索引とする。
 
 ## モードの選択
 
@@ -31,10 +29,10 @@ all-reposではリポジトリごとにモードを決めた時点で、必要�
 | 条件 | 手順書 |
 | --- | --- |
 | WIの選定を始める時、明示された目標から実行する時 | `agent-toolkit:atk-mode/playbooks/process-wi-selection.md` |
-| レーン分け、所要時間の配分、内部担当の同時数と巨大WIを判定する時 | `agent-toolkit:atk-mode/playbooks/process-wi-selection-allocation.md` |
+| レーン分け、内部担当の同時数と巨大WIを判定する時 | `agent-toolkit:atk-mode/playbooks/process-wi-selection-allocation.md` |
 | 選定YAMLを生成する時 | `agent-toolkit:atk-mode/references/process-wi-selection-format.md` |
 | 生成済みの選定YAMLや再開記録を読む時 | `agent-toolkit:atk-mode/references/process-wi-selection-format.md`「欄の意味」 |
-| 所要時間の見込み、初回配分の算定根拠、予測補正を扱う時 | `agent-toolkit:atk-mode/references/process-wi-selection-estimates.md` |
+| 保存済みの旧形式の見込み欄を読む時 | `agent-toolkit:atk-mode/references/process-wi-selection-estimates.md` |
 | 含めた理由、除外した理由、選定の構成を尋ねられた時 | `agent-toolkit:atk-mode/playbooks/process-wi-selection-explanation.md` |
 | 対象がGitHub上にあり、選定の前に監査の要否を決める時 | `agent-toolkit:atk-mode/playbooks/process-wi-review-audit.md` |
 | レーンの専用worktreeを作成・再利用・回収する時、後段レーンの先行調査をする時 | `agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md` |
@@ -72,7 +70,7 @@ all-reposではリポジトリごとにモードを決めた時点で、必要�
 
 ## 不変条件
 
-- 計画ファイルの作成要否は、`agent-toolkit:atk-mode/playbooks/write-plan.md`「計画ファイルの作成要否」の定義を取得してからAWIごとに本文と現物で判定する。
+- 処理対象WI一覧を作る条件は、`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」の定義を取得してからAWIごとに本文と現物で判定する。
   計画が必要な項目は実装前に起草し、追加分は確定済みの計画から分ける。
   計画が不要ならWIを実装とレビューの基準にする。
 - 計画の事前レビューは置かず、実装の後に各計画を最終の実装HEADで、要件と外部仕様の水準の実行レビューで確かめる。
@@ -86,7 +84,7 @@ all-reposではリポジトリごとにモードを決めた時点で、必要�
 - 対象リポジトリへpushするのは公開担当だけとする。
   前回の公開の後に新しい成果を統合した場合は、追加差分で公開担当を起動し直す。
   その時点のベースブランチを通常どおりpushし、pushしたcommitのCIの通過を検収する（`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`「公開状態の検収と再起動」）。
-- 計画ファイルとレビュー指摘管理表は、参照する全ての工程を終えてから片付ける。
+- 処理対象WI一覧とレビュー指摘管理表は、参照する全ての工程を終えてから片付ける。
   レーンの専用branchと専用worktreeは、`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「レーンworktreeの扱い」の時点で、所有登録とGit状態を確かめ直してから回収する。
 - メインの作業ディレクトリが実行環境の隔離worktree（Claude Codeの`EnterWorktree`など）の中にある場合は、専用worktreeの作成と回収が対象リポジトリのGit共通ディレクトリを変えるため、隔離を解いてから次へ進む。
   巡回セッションが用意した統合先worktreeは、レーンの隔離解除の対象から外れる。
@@ -101,8 +99,8 @@ all-reposの統括からリポジトリ担当として候補を受け取った�
 2. 同書「自動コードレビュー監査」で監査の要否を判定して必要な監査を起動し、その終了を待たずにメイン自身が対象を選定して、集合を確定した直後に処理を始める。
    統括から受け取ったリポジトリ担当は初回の候補を使い、選定を別の担当へ委譲することは避ける。
    監査の結果が一部の候補の判断に必要な場合は、その判断だけを待ち、独立した候補の選定と開始できるレーンの起動を進める。
-3. `agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「レーンと資源」に従い、最新の選定要約の着手可能なレーンと起動結果を照合する。
-   初回に加え、選定への追加や先行成果の統合で着手条件が変わったときも、担当がいないレーンの資源を準備し、担当を起動する。
+3. `agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「レーンと資源」に従い、初回と着手条件が変わった時に、選定要約と実際の起動結果を照合する。
+   着手できるレーンに担当がいなければ、資源を準備して起動する。
    frontmatterに`merge_branch`を持つマージ用AWIはレーンを割り当てず、`agent-toolkit:atk-mode/playbooks/implement.md`「マージ用AWIの処理」に従ってメインが直接取り込み、公開工程へ合流する。
    Claude Codeでは、各段階の最初の起動を全て終えてから、同書「各段階の全初期通常レーン起動後の会話圧縮」へ進む。
 4. メインは各レーンからのユーザー判断の通知を中継し、レーン間の書き込み競合と依存を調停する。

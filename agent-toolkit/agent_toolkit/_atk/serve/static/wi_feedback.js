@@ -96,8 +96,10 @@ function restoreRefreshFocus() {
 }
 
 export function clearDialogMessages(dialogName) {
-  // 詳細で次の操作を始めるときは、前の操作の同期未完了の案内を再表示の対象から外す。
-  if (dialogName === 'detail') wiState.syncIncompleteNotice = null;
+  if (dialogName === 'detail') {
+    wiState.syncIncompleteNotice = null;
+    wiState.unconfirmedDetailSave = null;
+  }
   setTextMessage(`${dialogName}-alert`, '');
   setTextMessage(`${dialogName}-status`, '');
 }
@@ -194,23 +196,19 @@ export function firstInvalid(inputs) {
   return invalid;
 }
 
-export async function runPending(key, {container, button, busyLabel}, operation) {
+export async function runPending(key, {container, button}, operation) {
   if (wiState.pendingOperations.has(key)) return undefined;
   wiState.pendingOperations.add(key);
   const controls = Array.from(container.querySelectorAll('input, select, textarea, button'))
     .filter(control => !control.classList.contains('dialog-close'));
   const previous = controls.map(control => control.disabled);
-  const label = button.querySelector('[data-button-label]') ?? button;
-  const originalLabel = label.textContent;
   controls.forEach(control => { control.disabled = true; });
   button.disabled = true;
-  if (busyLabel !== undefined) label.textContent = busyLabel;
   button.classList.add('is-pending');
   button.setAttribute('aria-busy', 'true');
   container.setAttribute('aria-busy', 'true');
   const restorePendingState = () => {
     controls.forEach((control, index) => { control.disabled = previous[index]; });
-    if (busyLabel !== undefined) label.textContent = originalLabel;
     button.classList.remove('is-pending');
     button.setAttribute('aria-busy', 'false');
     container.setAttribute('aria-busy', 'false');

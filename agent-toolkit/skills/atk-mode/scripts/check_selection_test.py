@@ -1,11 +1,17 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
+import json
 import pathlib
 import typing
 
 import check_selection
 import pytest
+import selection_compact
+import selection_contract
 import yaml
+from agent_toolkit._atk.wi.listing import selection_snapshot
+from agent_toolkit._plan import locations
+from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.selection_check_support import _awi, _dispatch, _run, _write_selection
 from agent_toolkit._testing.selection_check_support import fixture_env as fixture_env
 
@@ -313,15 +319,15 @@ def test_rejects_public_write_target_without_repository_rule_section_rationale(
     ("first_resume", "second_resume"),
     [
         (
-            "/home/aki/.claude/plans/05-1200_example.md の実装から再開する",
-            "/home/aki/.claude/plans/05-1200_example.md のレビューから再開する",
+            "{working} の実装から再開する",
+            "{working} のレビューから再開する",
         ),
         (
             "反映後の観測だけが残る（再開記録: AWI本文、計画: private-notes/plans/2026/10/05-1200_example.md）",
             "反映後の観測だけが残る（再開記録: AWI本文、計画: private-notes/plans/2026/10/05-1200_example.md）",
         ),
         (
-            "/home/aki/.claude/plans/05-1200_example.md の実装から再開する",
+            "{working} の実装から再開する",
             "反映後の観測だけが残る（再開記録: AWI本文、計画: private-notes/plans/2026/10/05-1200_example.md）",
         ),
     ],
@@ -330,21 +336,31 @@ def test_rejects_same_resume_plan_in_different_lanes(
     tmp_path: pathlib.Path,
     env: tuple[pathlib.Path, pathlib.Path],
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
     first_resume: str,
     second_resume: str,
 ) -> None:
     repo, notes = env
-    for name in ("a.md", "b.md"):
+    names = ("20261005-120000-001.md", "20261005-120000-002.md")
+    for name in names:
         _awi(notes, name, "反映先のパスを持たない説明。")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    working = locations.legacy_plans_root() / "05-1200_example.md"
+    saved = notes / "plans" / "2026" / "10" / working.name
+    body = plan_fixture.wi_list_plan(repo=repo, related_wi=tuple((name, "") for name in names))
+    for plan in (working, saved):
+        plan.parent.mkdir(parents=True)
+        plan.write_text(body, encoding="utf-8")
+    working.with_suffix(".created.json").write_text('{"date":"2026-10-05"}\n', encoding="utf-8")
     decisions = [
-        {"WI": "a.md", "レーン": "lane-01", "書込対象": [], "再開位置": first_resume},
-        {"WI": "b.md", "レーン": "lane-02", "書込対象": [], "再開位置": second_resume},
+        {"WI": names[0], "レーン": "lane-01", "書込対象": [], "再開位置": first_resume.format(working=working)},
+        {"WI": names[1], "レーン": "lane-02", "書込対象": [], "再開位置": second_resume.format(working=working)},
     ]
 
     assert _run(tmp_path, repo, decisions) == 1
     error = capsys.readouterr().err
     assert "同じ再開計画を別レーンへ割り当てている" in error
-    assert "a.md（lane-01）とb.md（lane-02）" in error
+    assert f"{names[0]}（lane-01）と{names[1]}（lane-02）" in error
 
 
 @pytest.mark.parametrize(
@@ -467,3 +483,144 @@ def test_selection_values_with_yaml_syntax_characters_round_trip(
 
 
 __all__ = ["fixture_env"]
+
+
+def test_compact_selection_keeps_candidate_scope_and_dependency_order(
+    tmp_path: pathlib.Path,
+    env: tuple[pathlib.Path, pathlib.Path],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, notes = env
+    prior, follower, ready = (f"20261129-00000{i}-001.md" for i in range(1, 4))
+    _awi(notes, prior, "先行")
+    _awi(notes, follower, "後続", dependencies=[prior])
+    _awi(notes, ready, "独立")
+    judgment, saved = (tmp_path / name for name in ("judgment.yaml", "selection.yaml"))
+
+    def write(names: list[str]) -> None:
+        judgment.write_text(
+            yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01", "書込対象": []} for name in names]}),
+            encoding="utf-8",
+        )
+
+    argv = (str(judgment), "--generate", "--output", str(saved), "--work-dir", str(repo))
+    write([prior, follower])
+    assert _dispatch(*argv) != 0
+    assert ready in capsys.readouterr().err and not saved.exists()
+    write([follower, prior, ready])
+    assert _dispatch(*argv) != 0
+    assert "先行WIより後ろ" in capsys.readouterr().err
+    write([prior, follower, ready])
+    assert _dispatch(*argv) == 0
+    assert "N=3、上限B=1" in capsys.readouterr().out
+    result = yaml.safe_load(saved.read_text(encoding="utf-8"))
+    assert set(result) == {"選定", "レーン順序"}
+    assert [item["WI"] for item in result["選定"]] == [prior, follower, ready]
+    assert all("実装秒数" not in row and "統合秒数" not in row for row in result["レーン順序"])
+    assert _dispatch(str(saved), "--require-integrated") != 0
+    assert _dispatch(str(saved), "--mark-integrated", "lane-01", "--output", str(saved), "--work-dir", str(repo)) == 0
+    assert _dispatch(str(saved), "--require-integrated") == 0
+    capsys.readouterr()
+    assert _dispatch(str(saved), "--reopen-wi", ready, "--output", str(saved), "--work-dir", str(repo)) == 0
+    assert "N=3、上限B=1" in capsys.readouterr().out
+    assert _dispatch(str(saved), "--require-integrated") != 0
+
+
+def test_compact_counts_a_follower_with_prerequisites_on_two_active_lanes() -> None:
+    names = [f"20261129-040000-{sequence:03}.md" for sequence in range(1, 13)]
+    prior_a, prior_b, follower = names[:3]
+    facts = [
+        {"filename": name, "prerequisites": [prior_a, prior_b] if name == follower else [], "staleness": "ok"} for name in names
+    ]
+    existing: dict[str, object] = {
+        "選定": [{"WI": prior_a, "レーン": "lane-01"}, {"WI": prior_b, "レーン": "lane-02"}],
+        "レーン順序": [{"レーン": "lane-01"}, {"レーン": "lane-02"}],
+    }
+    judgments: dict[str, object] = {"選定": [{"WI": wi, "レーン": "lane-01"} for wi in names[3:]]}
+    compact, count = selection_compact.compact_selection(judgments, facts, existing)
+    assert count == 12 and selection_contract.lane_bound(count) == 2
+    assert compact["未割当"] == {follower: [prior_a, prior_b]}
+    with pytest.raises(ValueError, match="同じレーンの後ろ"):
+        selection_compact.compact_selection(
+            {"選定": [*typing.cast(list, judgments["選定"]), {"WI": follower, "レーン": "lane-01"}]}, facts, existing
+        )
+
+
+def test_scoped_addition_does_not_count_existing_lanes_as_new() -> None:
+    first, second, follower = (f"20261129-040000-{sequence:03}.md" for sequence in range(1, 4))
+    existing: dict[str, object] = {
+        "選定": [{"WI": first, "レーン": "lane-01"}, {"WI": second, "レーン": "lane-02"}],
+        "レーン順序": [{"レーン": "lane-01"}, {"レーン": "lane-02"}],
+    }
+    facts = [
+        {"filename": follower, "prerequisites": [first], "staleness": "ok"},
+        {"filename": first, "prerequisites": [], "staleness": "ok"},
+    ]
+    addition, count = selection_compact.compact_selection(
+        {"選定": [{"WI": follower, "レーン": "lane-01"}]}, facts, existing, {follower}
+    )
+    assert count == 1 and addition["レーン順序"] == [{"レーン": "lane-01"}]
+    facts[0]["prerequisites"] = []
+    with pytest.raises(ValueError, match="レーン数が上限を超える"):
+        selection_compact.compact_selection({"選定": [{"WI": follower, "レーン": "lane-03"}]}, facts, existing, {follower})
+
+
+def test_generation_keeps_the_existing_repository_snapshot_until_addition(
+    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    prior, follower, new = (f"20261129-041000-{sequence:03}.md" for sequence in range(1, 4))
+    _awi(notes, prior, "先行")
+    _awi(notes, follower, "先行の公開後に着手する。", dependencies=[prior])
+    candidate = tmp_path / "candidates.jsonl"
+    candidate.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in selection_snapshot(notes, repo).candidate_records()),
+        encoding="utf-8",
+    )
+    _awi(notes, new, "候補取得後の新着")
+    judgment = tmp_path / "judgment.yaml"
+    judgment.write_text(
+        yaml.safe_dump(
+            {"選定": [{"WI": prior, "レーン": "lane-01", "書込対象": []}], "公開待ち": {follower: [prior]}},
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    saved = tmp_path / "selection.yaml"
+    args = (str(judgment), "--generate", "--output", str(saved), "--work-dir", str(repo))
+    assert _dispatch(*args, "--candidate-file", str(candidate)) == 0
+    assert "N=1、上限B=1" in capsys.readouterr().out
+    data = yaml.safe_load(saved.read_text(encoding="utf-8"))
+    assert data["公開待ち"] == {follower: [prior]}
+    assert [row["WI"] for row in data["選定"]] == [prior]
+    assert _dispatch(*args) != 0
+    assert new in capsys.readouterr().err
+    assert yaml.safe_load(saved.read_text(encoding="utf-8")) == data
+
+
+def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
+    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    prior, follower, other = (f"20261129-042000-{number:03}.md" for number in range(1, 4))
+    _awi(notes, prior, "先行", state="inbox")
+    _awi(notes, follower, "後続", state="inbox", dependencies=[prior])
+    _awi(notes, other, "独立", state="inbox")
+    rows = [
+        {"WI": name, "レーン": lane, "書込対象": [], "鮮度": {"status": "current"}, "詳細化要否": "詳細化あり"}
+        for name, lane in [(prior, "lane-01"), (follower, "lane-01"), (other, "lane-02")]
+    ]
+    selection = {"選定": rows, "レーン順序": [{"レーン": "lane-01"}, {"レーン": "lane-02"}], "追加WI": [prior, follower]}
+    saved = tmp_path / "selection.yaml"
+    saved.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
+    original = saved.read_bytes()
+    args = (str(saved), "--output", str(saved), "--work-dir", str(repo), "--to-lane", "lane-02", "--transfer-wi")
+    for name in (prior, follower):
+        assert _dispatch(*args, name) != 0
+        assert "同じレーンの後ろ" in capsys.readouterr().err
+        assert saved.read_bytes() == original
+    _awi(notes, prior, "先行", state="adopted")
+    (notes / "inbox" / prior).unlink()
+    rows[0]["統合状態"] = "統合済み"
+    saved.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
+    assert _dispatch(*args, follower) == 0, capsys.readouterr().err

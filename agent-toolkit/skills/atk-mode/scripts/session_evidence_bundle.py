@@ -246,6 +246,7 @@ def _conversation_bundle(
     *,
     after: Path | None,
     saved_scope: Path | None,
+    include_reply_evidence: bool = False,
 ) -> tuple[list[dict[str, Any]], int]:
     try:
         if saved_scope is None:
@@ -268,7 +269,7 @@ def _conversation_bundle(
         for item in collected
     ]
     output.extend(_collection_events(collected, [], recoveries=False))
-    output.extend(_conversation_events(incremental, compact=True))
+    output.extend(_conversation_events(incremental, compact=True, include_reply_evidence=include_reply_evidence))
     return [*_unresolved_events(unresolved), *_recovery_events(collected)], 0
 
 

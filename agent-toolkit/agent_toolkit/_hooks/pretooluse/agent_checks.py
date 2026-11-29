@@ -153,7 +153,7 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
     if targets & recorded_ids or has_recent_completion(session_id, targets, now=now):
         return None
     return _block_notice(
-        f"TaskStopの対象{', '.join(sorted(targets))}には、バックグラウンドタスクの所有記録も停滞検知完了記録も無い。",
+        "TaskStopの対象には、バックグラウンドタスクの所有記録も停滞検知完了記録も無い。",
         fix=(
             "自セッションが起動した対象はバックグラウンドタスクの所有記録に一致する識別子を指定してください。"
             "その他の対象は、`active_tool_uses`と`api_error`が無く活動が止まっていることを確かめて停滞を確定し、"
@@ -163,6 +163,7 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
             "--session-id <現在のCLAUDE_CODE_SESSION_ID> --task-id <停止対象の完全なタスクID>`で作成し、"
             "終了コード0を返した対象だけを5分以内に停止してください。"
         ),
+        details="停止対象: " + ", ".join(sorted(targets)),
     )
 
 
@@ -201,18 +202,7 @@ def _record_iss_sidechain_probe(
         pass
 
 
-def _check_agents_server_continuation_target(
-    session_id: str, tool_input: dict, tool_name: str, *, actor: str | None = None
-) -> Decision:
-    """`send_message`・`kill`の対象sessionを、呼出元に保存された絶対cwdで確認する。
-
-    入力形式（`prompt`か`instruction`・`extra_params`か、`session_id`の有無と形式）の受理条件と修正案内は
-    agents_serverのツールが所有し、本関数は判定しない。
-    hookが同じ条件を独立に持つと、ツールが受理する入力形式を追加したときに正当な入力を誤って警告するためである。
-    空でない文字列の`session_id`だけを対象確認へ通し、それ以外はツールの入力検証へ渡す。
-    対象のcwd記録の欠落は所有を確認できないため、入力形式によらず遮断する。
-    通過時の`allow`は出力境界でClaude Codeの強制承認とCodexの通常通過へ変換される。
-    """
+def _check_agents_server_continuation_target(session_id: str, tool_input: dict, *, actor: str | None = None) -> Decision:
     remote_session_id = tool_input.get("session_id")
     if not isinstance(remote_session_id, str) or not remote_session_id:
         return Decision(allow=True)
@@ -221,18 +211,5 @@ def _check_agents_server_continuation_target(
     if record is not None and record.get("recovered_start") is True and record.get("launcher_agent_id") != actor:
         return Decision(
             block=_block_notice("起動を回復した主体と操作の呼出主体が異なる。", fix="起動時の主体から操作してください。")
-        )
-    if _agents_server_observations.session_cwd(state, remote_session_id) is None:
-        display_name = tool_name.rsplit("__", 1)[-1]
-        return Decision(
-            block=_block_notice(
-                f"{display_name}の対象`{remote_session_id}`に対応する絶対`cwd`が保存されていない。",
-                fix=(
-                    f"`agents_server`の`show`へ`session_id={remote_session_id}`を指定して照会してください。"
-                    "起動時の呼出主体が保存され、永続登録の起動元・応答の識別子・絶対`cwd`も確認できた場合だけ、"
-                    "元の操作を再発行してください。起動時の識別子から呼出主体を確認できない場合は、`show`を繰り返しても回復しない。"
-                    "自身が起動していない対象は、所有を確認できるまで操作しないでください。"
-                ),
-            )
         )
     return Decision(allow=True)

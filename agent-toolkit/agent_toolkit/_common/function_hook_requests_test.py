@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 import pytest
 
@@ -113,3 +114,30 @@ def test_cleanup_does_not_collect_session_with_common_prefix():
     assert source.exists() and response.exists()
     requests.cleanup("prefix-S")
     assert not source.exists() and not response.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("accept", [True, False])
+async def test_runtime_acknowledgement_is_left_only_for_an_accepted_receipt(accept: bool) -> None:
+    task = asyncio.create_task(requests.request("runtime", "apply_runtime_changes", {"targets": ["plugins"]}))
+    base = requests.state_path("runtime", "ui-request")
+    while not (paths := list(base.parent.glob(f"{base.stem}-*.txt"))):
+        await asyncio.sleep(0)
+    source = paths[0]
+    pending = json.loads(source.read_text(encoding="utf-8"))
+    assert pending["input"]["receiptProtocol"] == 1
+    response = requests.request_path("runtime", "ui-response", pending["id"])
+    apply_by = time.time() * 1000 + 30_000
+    response.write_text(json.dumps({"id": pending["id"], "ok": accept, "applyBy": apply_by}), encoding="utf-8")
+    if accept:
+        assert (await task)["ok"] is True
+        assert json.loads(response.read_text(encoding="utf-8")) == {
+            "id": pending["id"],
+            "collected": True,
+            "expires": apply_by / 1000,
+        }
+    else:
+        with pytest.raises(requests.HookRequestRejected):
+            await task
+        assert not response.exists()
+    assert not source.exists()

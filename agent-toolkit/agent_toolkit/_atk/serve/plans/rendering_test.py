@@ -12,6 +12,7 @@ from agent_toolkit._atk.serve.plans import local_scan as plans_local_scan
 from agent_toolkit._atk.serve.plans import remote as plans_remote
 from agent_toolkit._atk.serve.plans import views as plans_views
 from agent_toolkit._plan import creation_times as plan_creation_times
+from agent_toolkit._plan import locations as plan_locations
 from agent_toolkit._plan import viewer_files as plan_viewer_files
 from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.serve_plans_support import _context, _failed_ssh, _plan
@@ -139,7 +140,7 @@ async def test_awi_plan_renders_metadata_and_body(tmp_path: pathlib.Path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_wi_list_plan_renders_wi_body_link_and_missing_entry(
+async def test_wi_list_plan_exposes_references_without_reading_wi_bodies(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     notes = tmp_path / "notes"
@@ -152,8 +153,13 @@ async def test_wi_list_plan_renders_wi_body_link_and_missing_entry(
     path = _plan(root, "01-0000_plan.md", content)
     context = _context(root)
 
+    def unexpected_wi_lookup(*_args: object) -> pathlib.Path:
+        pytest.fail("一覧の表示にWI本文は不要")
+
+    monkeypatch.setattr(plan_locations, "find_wi_source", unexpected_wi_lookup)
     html = await plans_views.render_file_html(context, context.hostname, context.roots[0].source_id, path.name)
 
-    assert "対象の本文を表示する。" in html
-    assert f'<a href="./?filename={present}">{present}</a>' in html
-    assert f"{missing}</a></h2><p>このWIの本文を取得できない。" in html
+    assert html.count(f'data-wi-reference="{present}"') == 1
+    assert html.count(f'data-wi-reference="{missing}"') == 1
+    assert "対象の本文を表示する。" not in html
+    assert "このWIの本文を取得できない。" not in html

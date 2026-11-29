@@ -390,7 +390,8 @@ def test_dispatch_reports_saved_relative_path_for_direct_working_plan(
 
     assert result == 0
     assert capsys.readouterr().out == (
-        f"成功: 計画bundleを`private-notes/plans/`へ移動してローカルにcommitした: {year}/{month}/{relative.name}\n"
+        f"成功: 処理対象WI一覧と付属記録を`private-notes/plans/`へ移動してローカルにcommitした: "
+        f"{year}/{month}/{relative.name}\n"
     )
 
 
@@ -462,7 +463,7 @@ def test_commit_plan_rejects_different_saved_content_without_removing_source(tmp
         _atk_plans.commit_plan(notes, relative.as_posix(), home=home)
 
     assert "作業側を退避" in error_info.value.next_action
-    assert "別名の新しい計画" in error_info.value.next_action
+    assert "別名の一覧" in error_info.value.next_action
     assert working.read_text(encoding="utf-8") == "working\n"
     assert saved.read_text(encoding="utf-8") == "saved\n"
 
@@ -481,7 +482,7 @@ def test_commit_saved_bundle_rejects_working_root_residue(tmp_path: pathlib.Path
     with pytest.raises(_wi_web_input.WebInputError, match="同じstemのファイルが残っています") as error_info:
         _atk_plans.commit_plan(notes, relative.as_posix(), home=home)
 
-    assert "別名の新しい計画" in error_info.value.next_action
+    assert "別名の一覧" in error_info.value.next_action
     assert residue.read_text(encoding="utf-8") == "# unsaved residue\n"
     assert saved.read_text(encoding="utf-8") == "# saved main\n"
 

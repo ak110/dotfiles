@@ -16,7 +16,6 @@
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| 設計の判定順（3段判定）に関する判断・作業の前 | `design-heuristics.md` |
-| 変更と検証の範囲に関する判断・作業の前 | `design-heuristics.md` |
+| 設計を判定する前、または変更と検証の範囲を決める前 | `design-heuristics.md` |
 | 文書と既存コードの不一致に関する判断・作業の前 | `investigation.md` |
 | 外部部品のバージョンの追従に関する判断・作業の前 | `dependency-management.md` |

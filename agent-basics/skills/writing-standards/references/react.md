@@ -5,9 +5,13 @@
 
 ## Effectを使う場面
 
-- Effectは、コンポーネントを外部のシステム（ブラウザーAPI、ネットワーク、サードパーティのウィジェット、React以外が管理するDOMなど）と同期させる時に使う。
-- propsやstateから計算できる値は描画中に計算し、ユーザー操作への応答はそのイベントハンドラーで扱う。
-- 個々の場面は、公式ドキュメント「You Might Not Need an Effect」（<https://react.dev/learn/you-might-not-need-an-effect>）の該当する場面と照らして決める。
+| 目的 | 処理の場所 |
+| --- | --- |
+| propsやstateから値を計算する | 描画中 |
+| ユーザー操作に応答する | そのイベントハンドラー |
+| ブラウザーAPI、ネットワーク、第三者のウィジェット、React以外が管理するDOMなどと同期する | Effect |
+
+迷う例は公式ドキュメント「You Might Not Need an Effect」（<https://react.dev/learn/you-might-not-need-an-effect>）の該当場面で確かめる。
 
 ## Effectの関数の名前
 

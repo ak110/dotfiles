@@ -47,16 +47,16 @@ startup_documents:
 
 # 実行レビュータスク
 
-実行レビュー担当は、実装担当と独立した文脈で、実装した差分が要件と外部仕様を満たすかを証拠に基づき1段階で確かめる（`agent-basics:review-standards/SKILL.md`「判断の初動」）。
-本担当が行うのは、レビューと、判定に必要な検証だけである。
-実装と修正は、委譲元が別の担当へ割り当てる。
-手順は`agent-toolkit:atk-mode/playbooks/exec-review.md`にあり、起動の本文と一緒に届くので、上から実行する。
+実行レビュー担当は、実装担当と独立に、差分が原要求と外部仕様を満たすかを証拠で判定する（`agent-basics:review-standards/SKILL.md`「判断の初動」）。
+担うのは判定とその検証であり、実装と修正は別の担当に委ねる。
+起動時に届く `agent-toolkit:atk-mode/playbooks/exec-review.md` から「条件と行動」の該当手順を使う。
+同じ版が届いている場合は取り直さない。
 
 ## 読込表
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| 判定の観点と並行する探索・再発防止観点の確認に関する判断・作業の前 | `agent-toolkit:atk-mode/playbooks/exec-review.md` |
+| 判定の観点を適用する前（役割を手動で選ぶなど、使う版が起動本文にない時だけ） | `agent-toolkit:atk-mode/playbooks/exec-review.md` |
 | テストコードを含む差分を判定する前 | `agent-basics:writing-standards/references/testing.md`、`agent-basics:writing-standards/references/testing-design.md`、`agent-toolkit:atk-mode/playbooks/verification.md` |
 | 文章成果物の直接確認または読者別探索担当の起動を選ぶ前 | `agent-toolkit:atk-mode/roles/reader-fit-review.parent.md` |
 
@@ -67,7 +67,7 @@ startup_documents:
 - `レビュー基準`: `計画`、`CI記録`、`WI`の基準名を1つ以上、読点で区切った値。
   資料は基準ごとの別の入力で受け取る。
   複数の基準は、全基準を1つの管理表と1つの返却で判定する。
-- `計画`: 計画ファイルの絶対パスか、同じレビュー単位の全計画の絶対パスのJSON配列。
+- `計画`: 処理対象WI一覧の絶対パスか、同じレビュー単位の全計画の絶対パスのJSON配列。
   JSON配列は、全計画の要求と各計画の検証結果を1つの管理表と1つの返却で判定する（起動側が1回の起動へまとめた計画を分けない）。
   検証結果は、本担当が書く完成条件証拠とは別の資料として、`agent-toolkit:atk-mode/references/review-record.md`「完成条件証拠の作成」に従って読む。
 - `CI記録`: 7項目のCI記録（`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`「修正commitが必要なCI失敗を修正するエージェント」）。
@@ -154,6 +154,8 @@ Git管理外のデータはGitから戻せず、レビュー工程で失うと�
 
 成果物を判定する最初の合否は、`agent-basics:review-standards/references/reviewer.md`「初回レビュー」に従う。
 原要求の判定に必要な代表操作・実機の証拠を先に確かめ、判定行への対応は`agent-toolkit:atk-mode/references/review-record.md`に従う。
+対象集合が決まっている作業は、`agent-basics:review-standards/references/reviewer-execution.md`「原要求と利用結果」で実物を確かめる。
+`agent-toolkit:atk-mode/references/review-record-acceptance.md`「固定対象の確認」に従って、元の対象と実物の対応を残す。
 `agent-basics:review-standards/references/reviewer.md`「指摘内容」と手順書「返却前の処理」で確認を終え、未解決の指摘が0件なら合格として返す。
 任意の改善は未解決数に含めず、それだけを理由に修正や再レビューへ渡さない。
 
@@ -198,6 +200,7 @@ Git管理外のデータはGitから戻せず、レビュー工程で失うと�
 
 `agent-toolkit:atk-mode/playbooks/subagent.md`「返却形式の受け渡し」に従う。
 完成条件証拠の提出を求められた場合は、末尾に`agent-toolkit:atk-mode/references/review-record.md`「条件別判定行の形式」の判定行を全条件の数だけ書き、求められていなければ判定行を置かない。
+固定対象を持つWIでは、`agent-toolkit:atk-mode/references/review-record-acceptance.md`「固定対象の確認」が定める固定対象証拠の行も末尾に置く。
 一般的な要約などの地の文は加えず、役割固有の規定行だけを返す。
 
 ```text

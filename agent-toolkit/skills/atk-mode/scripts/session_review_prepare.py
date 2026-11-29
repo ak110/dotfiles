@@ -29,7 +29,7 @@ from typing import Any
 import session_conversation
 import session_evidence_execution
 import session_review_evidence
-from agent_toolkit._atk import managed_temp, run_script
+from agent_toolkit._atk import managed_temp, phase_costs, run_script
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import send_misdetection, session_record_paths, session_registry, session_review
@@ -73,8 +73,39 @@ _STATS_MAX_BYTES = 30_000
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--phase-reference",
+        type=pathlib.Path,
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="同条件で健全に完了した振り返りのconversation.jsonl。工程内操作の比較基準に使う。",
+    )
+    parser.add_argument(
+        "--phase-handoff", type=pathlib.Path, metavar="PATH", action="append", default=[], help="対象の既存の引き継ぎ記録。"
+    )
+    parser.add_argument(
+        "--phase-run",
+        type=pathlib.Path,
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="既存の検証record.jsonか実行レビューの状態JSON。",
+    )
+    parser.add_argument(
+        "--phase-conversation", type=pathlib.Path, metavar="PATH", action="append", default=[], help="取得済みの会話JSONL。"
+    )
+    parser.add_argument(
+        "--phase-reference-handoff",
+        type=pathlib.Path,
+        metavar="PATH",
+        action="append",
+        default=[],
+        help="同条件で健全に完了した引き継ぎ記録。工程時間の比較基準に使う。",
+    )
     parser.add_argument("--allow-partial-records", action="store_true", help="欠測付きの正常行を取得する。")
     session = parser.add_mutually_exclusive_group(required=True)
+    session.add_argument("--phase-only", action="store_true", help="取得済み記録で工程だけを集計する。")
     session.add_argument("--transcript", metavar="PATH", help="Claude Codeのtranscriptパス。")
     session.add_argument("--codex-thread-id", metavar="ID", help="Codexのthread ID。")
     parser.add_argument(
@@ -149,6 +180,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 _MISSING_NEXT_ACTIONS = {
+    "phase": (
+        "`--phase-only`で工程を点検する場合は読み取れる既存記録を"
+        "`--phase-handoff`・`--phase-run`・`--phase-conversation`のいずれかへ指定する。"
+        "通常の準備では`--phase-conversation`を外して再実行する"
+    ),
     "evidence_script": (
         recover_from_failure(
             component="`atk run-script session-review-prepare` の導入",
@@ -272,8 +308,37 @@ def _unconfirmed_lines(events: list[dict[str, Any]], recovered: list[dict[str, A
 
 
 @session_evidence_execution.shell_parse_scope()
+def _phase_report(
+    args: argparse.Namespace, conversation: list[dict[str, Any]], observed_at: datetime.datetime
+) -> dict[str, Any]:
+    reference = [event for source in args.phase_reference for event in _read_jsonl(source)]
+    handoffs = {str(path): path.read_text(encoding="utf-8") for path in dict.fromkeys(args.phase_handoff)}
+    closed_reference = [path.read_text(encoding="utf-8") for path in dict.fromkeys(args.phase_reference_handoff)]
+    runs = {str(path): json.loads(path.read_text(encoding="utf-8")) for path in dict.fromkeys(args.phase_run)}
+    if any(not isinstance(run, dict) for run in runs.values()):
+        raise ValueError("--phase-runには検証のJSON objectを指定してください")
+    phase_operations = phase_costs.report(conversation, reference=reference)
+    if handoffs or runs:
+        phase_operations["phase_intervals"] = phase_costs.handoff_report(
+            handoffs, closed_reference, observed_at=observed_at, recorded_runs=runs
+        )
+    return phase_operations
+
+
 def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    if args.phase_only:
+        if not (args.phase_handoff or args.phase_run or args.phase_conversation):
+            return _missing("phase", "--phase-handoff・--phase-run・--phase-conversationで既存の原本を指定する")
+        try:
+            events = [event for source in args.phase_conversation for event in _read_jsonl(source)]
+            summary = _phase_report(args, events, now or datetime.datetime.now(datetime.UTC))
+        except (OSError, ValueError, TypeError) as error:
+            return _missing("phase", f"工程の記録を取得できない: {error}")
+        print(json.dumps(summary, ensure_ascii=False))
+        return 0
+    if args.phase_conversation:
+        return _missing("phase", "--phase-conversationは--phase-onlyと併用する")
     if args.agy_session_id is not None:
         record = session_record_paths.find_session_record(args.agy_session_id)
         if record is None or record.engine != "agy" or len(record.paths) != 1:
@@ -480,6 +545,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
                 main_record=str(main_record) if main_record else None,
                 detail_command=detail_command,
                 max_bytes=conversation_limit,
+                partial=bool(unresolved),
             )
         elif conversation_text is None:
             continue_arguments = ["--transcript", *session_arguments] if transcript_path else list(session_arguments)
@@ -584,6 +650,15 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
     hook_timings_path = bundle_dir / "hook-timings.jsonl"
     hook_timings_path.write_text(json.dumps(hook_timings, ensure_ascii=False) + "\n", encoding="utf-8")
     stats.append(hook_timings)
+    try:
+        phase_operations = _phase_report(args, conversation, datetime.datetime.fromisoformat(observed_at))
+    except (OSError, ValueError) as error:
+        return _missing("bundle", f"工程比較の基準を取得できない: {error}")
+    if phase_operations["by_phase"] or phase_operations["unobserved_calls"] or "phase_intervals" in phase_operations:
+        (bundle_dir / "wi-phase-operations.json").write_text(
+            json.dumps(phase_operations, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        stats.append(phase_operations)
     stats_text = _stats_document(stats) + unconfirmed_text
     claims = send_misdetection.summary(session_id)
     if len((stats_text + claims).encode("utf-8")) <= _STATS_MAX_BYTES:

@@ -12,7 +12,13 @@ from collections.abc import Callable
 
 import pytest
 
-from agent_toolkit._common import commit_hook_environment, host_homes, inherited_venv, plugin_environment
+from agent_toolkit._common import (
+    commit_hook_environment,
+    fixture_commit_scope,
+    host_homes,
+    inherited_venv,
+    plugin_environment,
+)
 from agent_toolkit._common.runtime_identity import RuntimeIdentity, co_author_trailer
 from agent_toolkit._hooks.pretooluse import commit_identity, dispatch
 from agent_toolkit._testing.git_repository import git_output, init_repository, run_git
@@ -381,11 +387,9 @@ def test_claude_session_hooks_preserve_original_and_legacy_hooks(tmp_path: pathl
     legacy, codex = _install_legacy_hosts(session)
     temporary, temporary_env = _start_temporary_session(tmp_path, session)
 
-    head = git_output(session.repository, "rev-parse", "HEAD")
-    bad_commit = ("commit", "--allow-empty", "-m", "帰属がない")
-    blocked = _session_git(session.repository, temporary_env, session.environment, *bad_commit)
-    assert blocked.returncode != 0 and session.trailer in blocked.stderr
-    assert git_output(session.repository, "rev-parse", "HEAD") == head
+    added = _session_git(session.repository, temporary_env, session.environment, "commit", "--allow-empty", "-m", "試験")
+    assert added.returncode == 0 and session.trailer in added.stderr
+    assert git_output(session.repository, "show", "-s", "--format=%B") == f"試験\n\n{session.trailer}"
 
     shutil.rmtree(temporary)
 
@@ -427,11 +431,6 @@ def test_claude_session_hooks_require_environment_and_match_child_attribution(
 ) -> None:
     session = claude_session
     head = git_output(session.repository, "rev-parse", "HEAD")
-    bad_commit = ("commit", "--allow-empty", "-m", "帰属がない")
-    blocked = _session_git(session.repository, session.env_file, session.environment, *bad_commit)
-    assert blocked.returncode != 0 and session.trailer in blocked.stderr
-    assert git_output(session.repository, "rev-parse", "HEAD") == head
-
     for setup in (
         "unset AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT",
         "export AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT=''",
@@ -446,7 +445,7 @@ def test_claude_session_hooks_require_environment_and_match_child_attribution(
     child_trailer = co_author_trailer(RuntimeIdentity("claude", "claude-opus-5-5", "high", "observed"))
     record = {
         "tool_name": "Bash",
-        "tool_input": {"command": f"git commit --allow-empty -m 試験 -m {shlex.quote(child_trailer)}"},
+        "tool_input": {"command": "git commit --allow-empty -m 試験"},
         "cwd": str(session.repository),
         "session_id": "stable",
         "agent_id": "child",
@@ -461,3 +460,60 @@ def test_claude_session_hooks_require_environment_and_match_child_attribution(
     child_commit = _session_git(session.repository, session.env_file, session.environment, command=child_command)
     _assert_session_commit(child_commit, session.distribution)
     assert child_trailer in git_output(session.repository, "show", "-s", "--format=%B")
+
+
+@pytest.mark.parametrize("workspace", ("pytest", fixture_commit_scope.REVIEW_HISTORY))
+def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribution(
+    tmp_path: pathlib.Path, claude_session: ClaudeSession, workspace: fixture_commit_scope.Workspace
+) -> None:
+    session = claude_session
+    scope = (tmp_path / "verification").resolve()
+    fixture = scope / "pytest" / "fixture" if workspace == "pytest" else scope / fixture_commit_scope.REVIEW_HISTORY
+    fixture.mkdir(parents=True)
+    fixture_commit_scope.start(scope, "stable", workspace=workspace)
+    environment = {
+        **session.environment,
+        "CLAUDE_CODE_SESSION_ID": "stable",
+        fixture_commit_scope.SCOPE_ENV: str(scope),
+    }
+    commit = ("commit", "--allow-empty", "-m", "一時データ")
+    try:
+        initialized = _session_git(fixture, session.env_file, environment, "init")
+        assert initialized.returncode == 0, initialized.stderr
+        accepted = _session_git(fixture, session.env_file, environment, *commit)
+        assert accepted.returncode == 0, accepted.stderr
+        assert session.trailer not in git_output(fixture, "show", "-s", "--format=%B")
+        head = git_output(fixture, "rev-parse", "HEAD")
+
+        invalid_message = pathlib.Path(".git/invalid-message")
+        (fixture / invalid_message).write_text("件名\n空行のない本文\n", encoding="utf-8", newline="\n")
+        invalid_commit = ("commit", "--allow-empty", "-F", invalid_message.as_posix())
+        pre_commit = fixture / ".git/hooks/pre-commit"
+        pre_commit.write_text("#!/bin/sh\necho fixture-pre-commit-rejected >&2\nexit 42\n", encoding="utf-8")
+        pre_commit.chmod(0o755)
+        rejected_by_hook = _session_git(fixture, session.env_file, environment, *invalid_commit)
+        assert rejected_by_hook.returncode != 0 and "fixture-pre-commit-rejected" in rejected_by_hook.stderr
+        assert git_output(fixture, "rev-parse", "HEAD") == head
+
+        pre_commit.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        rejected_format = _session_git(fixture, session.env_file, environment, *invalid_commit)
+        assert rejected_format.returncode != 0 and "空行" in rejected_format.stderr
+        assert git_output(fixture, "rev-parse", "HEAD") == head
+
+        ordinary = _session_git(session.repository, session.env_file, environment, *commit)
+        assert ordinary.returncode == 0 and session.trailer in ordinary.stderr
+        assert session.trailer in git_output(session.repository, "show", "-s", "--format=%B")
+
+        existing_hook = fixture / ".git/hooks/commit-msg"
+        existing_hook.write_text("#!/bin/sh\necho fixture-hook-rejected >&2\nexit 41\n", encoding="utf-8")
+        existing_hook.chmod(0o755)
+        forwarded = _session_git(fixture, session.env_file, environment, *commit)
+        assert forwarded.returncode != 0 and "fixture-hook-rejected" in forwarded.stderr
+        assert git_output(fixture, "rev-parse", "HEAD") == head
+    finally:
+        fixture_commit_scope.end(scope)
+
+    existing_hook.unlink()
+    expired = _session_git(fixture, session.env_file, environment, *commit)
+    assert expired.returncode == 0 and session.trailer in expired.stderr
+    assert session.trailer in git_output(fixture, "show", "-s", "--format=%B")

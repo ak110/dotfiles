@@ -17,16 +17,16 @@ writes_worktree: true
 
 # レーン統合タスク
 
-レーンの採否によらず統合と終端の操作を同じ担当がそろえて行い、委譲元がpushと公開へ取り違えなく進めるようにする。
-計画の起草と実装を担当したレーン担当のthreadが、専用branchの統合と作成した計画の最終化を行い、AWIの採否を確定する。
-リモートへのpushは委譲元が担う。
+実装を担当したレーンのthreadは、専用branchの統合、計画の最終化、AWIの採否をそろえて委譲元へ渡す。
+採否で最終化の担当は変わらない。
+リモートへのpushと公開は委譲元が担う。
 入力の意味、`atk lane integrate`の引数とmanifest、計画の最終化、AWI行の終了は`agent-toolkit:atk-mode/references/lane-integration-format.md`にあり、統合の前に全文を読む。
 
 ## 入力
 
 必須の入力は`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`であり、任意の入力は`完成条件証拠`と`プロジェクト固有の公開後の操作の順序`である。
 `所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`、`引き継ぎ記録先`は、レーン担当の起動時に受け取った値を使う（`agent-toolkit:atk-mode/roles/exec.subagent.md`「入力」）。
-各入力の意味と確かめ方は`agent-toolkit:atk-mode/references/lane-integration-format.md`「入力」にある。
+値は上記資料の「入力」で確かめる。
 
 ## 処理
 

@@ -1,11 +1,8 @@
 # レーンの実行
 
-目的: メインが独立したWIを並行するレーンで処理させて統合を検収し、ユーザーへ複数の成果を短い時間で欠かさず届ける。
-選定結果からレーンを作って担当を起動し、計画と統合の準備を受け取り、統合を許可して検収し、失敗から再開してレーンを完了させる手順書である。
-複数レーンで処理するメイン（`/atk-mode process-wi`の複数レーン、all-reposで`lane_limit`が2以上の対象）が使い、入力は`pick-wi-check`が保存した選定結果である。
-レーン担当側の実行は`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`にある。
-統合の入力・manifest・最終化の形式は`agent-toolkit:atk-mode/references/lane-integration-format.md`にある。
-終了条件は、全てのレーンの統合結果の検収、AWIの終了か保留への遷移、計画ファイルの保存を終え、資源を終了時の回収へ渡した時点である。
+メインが`pick-wi-check`の選定結果から専用レーンを起動し、統合・採否を検収する。
+担当側の手順は`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`、統合入力と最終化は`agent-toolkit:atk-mode/references/lane-integration-format.md`にある。
+メインは採否と処理対象WI一覧の保存を検収し、レーンの資源を回収へ渡す。
 
 ## レーンと資源
 
@@ -17,12 +14,12 @@
    要約の「着手条件を満たすレーン」を既存の `start` の成功結果と照合し、担当がいないレーンだけを起動する。
    worktreeの準備は起動成功とみなさず、履歴表示は現在の起動指示に使わない。
    先行工程を正当な理由で次の巡回へ回す場合は、`agent-toolkit:atk-mode/playbooks/process-wi-all-repos-results.md`「結果と終了」の手順10で後続の先行条件を再判定する。
-   先行成果が必要な後段は統合完了まで待つ。
-   成果不要の読み取り専用準備は`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする。
+   先行成果が必要な後段は統合完了まで待つ（`着手前に必要なレーン`）。
    `先行レーン`は統合許可の順序に使い、着手を止めない。
+   成果不要の読み取り専用準備は`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする。
 3. レーンの専用worktree・branch・所有登録の作成・再利用・回収と、`レーン開始時刻`の記録は`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`に従う。
 4. 同じレーンのAWIは選定結果の依存順を守り、依存先から処理する。
-   計画が必要なレーンは原則1つの計画にまとめ、単一の計画では行数の警告を避けられない初回の起草に限り`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「計画の起草」の手順4で分ける。
+   計画が必要なレーンは原則1つの計画にまとめ、単一の計画では行数の警告を避けられない初回の起草に限り`agent-toolkit:atk-mode/playbooks/process-wi-planning.md`「計画の起草」の手順4で分ける。
    依存先の失敗や保留、上流投入の完了待ちで必要な成果が得られなければ後続を依存待ちにし、成果を得てから再開する。
    ユーザーの明示の指示で加わった依存先が既存のレーンにある場合は、`agent-toolkit:atk-mode/playbooks/process-wi-additions.md`「処理中に確定した必須是正レーン」で受け入れられるかを確かめ、同じレーンで受け入れられない項目は待つ。
 5. 稼働中が1レーンになっても、未着手のAWIは同じレーンで続ける（移管には計画の分割と書き込み所有権の移譲が必要であり、`agent-toolkit:atk-mode/references/plan-format.md`の計画凍結に反するため）。
@@ -58,7 +55,6 @@
 
 1. 計画準備の返却の扱いと、待機が要る場合の`実装開始`か`実装なし`の返却は`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「計画準備の受領」に従う。
    実行レビューとユーザビリティレビューの起動、指摘の修正、収束の判定は、レーン担当が`agent-toolkit:atk-mode/playbooks/exec-review-loop.md`で行う。
-   メインは`agent-toolkit:atk-mode/playbooks/lane-receipt.md`の受領を担う。
 2. 実行レビューの前に、取得したバージョン、入力・環境の条件、要求別の観測箇所を`agent-toolkit:atk-mode/playbooks/verification.md`の検証記録へ対応付けさせる（保存済みの結果の適用の可否と追加の観測の範囲は実行レビュー担当が判断する）。
 3. 選定結果の担当モデル、起動側が解決したモデルの候補、終了後の実行ログから観測した実行のidentityを別々の値として比べ、不一致は値と出所を分け、観測できなければ未観測として後続へ渡す。
 4. レーン担当から確認事項や事後承認の対象を受けたら、その時点で根拠と既存の認可を確かめる。
@@ -72,12 +68,12 @@
 
 ## 採否の確定と終了区分
 
-1. 人間由来の要求を全面か部分的に不採用とする場合のレーン担当の判定と通知は`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「計画の起草」に従う。
+1. 人間由来の要求を全面か部分的に不採用とする場合のレーン担当の判定と通知は`agent-toolkit:atk-mode/playbooks/process-wi-planning.md`「計画の起草」に従う。
    メインは除外範囲、原文との差、技術的な理由、代替案を受け取り、部分採用の除外範囲も含めてユーザーへ確認する。
    確認待ちの間も、回答を待たずに進められる他のレーンの作業を続ける。
    計画の確定後の工程では要求の由来を判定し直さず、計画で確定した採否をそのまま使う。
 2. 回答が得られない場合は、`agent-toolkit:atk-mode/playbooks/wi-drafting.md`に従ってUWIを登録する。
-   続けて`agent-toolkit:atk-mode/references/states-and-dependencies.md`「承認型UWIと元項目」に従う。
+   続けて`agent-toolkit:atk-mode/references/wi-state-operations.md`「承認型UWIと元項目」に従う。
    - UWIの本文には、元AWIのファイル名、対象、必要な回答、回答で分かれる結果を書く。
    - 回答後の再開工程は、計画の有無によらず元AWIへ追記する（`agent-toolkit:atk-mode/playbooks/wi-saving.md`「追記」）。
    - 採否は回答を受けてから決める。
@@ -85,7 +81,7 @@
      UWIの保存は観測の完了ではなく、回答の受領時にも元の原本と既存の証拠を比べて各完成条件の結果を確かめてから採否と再開を決める。
    - 同じ実行の中で回答が得られたら、実装開始前ならレーン担当が計画へ、実装着手後ならレビュー指摘管理表へ反映し、同じレーンで採否を確定する。
 3. 各AWIの終了区分を決める。
-   採用・不採用・回答取込・回答待ちの遷移と権限は`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態遷移」「承認型UWIと元項目」「回答済みUWIの取り込み」に従う。
+   採用・不採用・回答取込・回答待ちの遷移と権限は`agent-toolkit:atk-mode/references/wi-state-operations.md`「状態遷移」「承認型UWIと元項目」「回答済みUWIの取り込み」に従う。
    - 外部環境の状態変化や上流の変更を待つ未実装の項目: `agent-toolkit:atk-mode/playbooks/process-wi-observation.md`「延期adoptと反映後の観測」の境界に従ってUWIか依存・冷却を設定し、`inbox`へ戻す。
    - 反映後の観測、公開工程の後の採用指示、バージョンの更新による延期: 同書「延期adoptと反映後の観測」で延期の対象と観測結果を判定し、採否・再開記録・状態を保存する。
 
@@ -103,7 +99,7 @@
    Git統合、全計画の保存、WIの採否の確定、選定の統合状態の更新は、各所有登録から`atk lane integrate`で行う。
    引数とmanifestの作り方は`agent-toolkit:atk-mode/references/lane-integration-format.md`「公開統合操作」に従い、メイン自身が呼ぶ場合も独立文脈のレビューと完成条件の判定を通った同じ入力を使う。
    直列になる更新と先行レーンの待機は`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合の許可」に従う。
-3. 終了コード0、`phase: finalized`、統合結果のOID、計画ファイルの保存、終了対象のAWIの採否の確定を確かめる。
+3. 終了コード0、`phase: finalized`、統合結果のOID、処理対象WI一覧の保存、終了対象のAWIの採否の確定を確かめる。
    `git-integrated`は最終化の途中の状態であり、統合完了とはみなさない。
    `終了しない`項目と延期の対象は採否を確定しない。
    失敗した場合は、同じmanifestとレビュー対象のHEADで、同じ公開操作から未完了の工程を再開する。
@@ -127,15 +123,15 @@
 
 ## 中断レーンの再開
 
-1. `processing`のまま残る項目は、計画に含まれる項目では選定結果の`再開位置`の計画ファイルを使う。
+1. `processing`のまま残る項目は、計画に含まれる項目では選定結果の`再開位置`の処理対象WI一覧を使う。
    - 複数の計画がある場合は、引き継ぎ記録に蓄えた全ての計画、対象AWIの集合、進捗、保存状態を突き合わせてから渡す。
    - 計画に含まれない項目は、引き継ぎ記録のAWIの集合、レビュー指摘管理表、`git merge-base <専用branch> <ベースbranch>`と`git log <その結果>..<専用branch>`のcommit履歴から再開する工程を決め、`再開位置: 計画なし`として渡す。
-   - 計画ファイルか引き継ぎ記録の実在、AWIの集合の一致、専用worktreeの元の所有主体の終了を事前に確かめる。
+   - 処理対象WI一覧か引き継ぎ記録の実在、AWIの集合の一致、専用worktreeの元の所有主体の終了を事前に確かめる。
    - 観測のみの再開位置をそのままレーン担当へ渡し、`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「再開」に従う。
    - 再開するレーンへ回答済みのUWIや、依存の解消・`unhold`で`inbox`へ戻った元の項目を渡す場合は、渡す前に`atk wi show --pull`で状態を照会する。
-     `inbox`の項目は`atk wi start-processing`で`processing`へ移す（`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態と依存」）。
+     `inbox`の項目は`atk wi start-processing`で`processing`へ移す（`agent-toolkit:atk-mode/references/wi-state-operations.md`「状態遷移」）。
 2. 残った専用worktreeとbranchを安全に再利用できる場合は、同じ絶対パス、branch、最新のHEAD、再開位置を新しいレーン担当へ渡す。
-   安全に再利用できなければ、既存の成果を損なわないよう最新のHEADから新しい専用worktreeを作り、移した内容を`atk run-script plan-progress -- <引き継ぎ記録> --handoff`で引き継ぎ記録へ記録する。
+   安全に再利用できなければ、既存の成果を損なわないよう最新のHEADから新しい専用worktreeを作り、移した内容を`atk run-script wi-processing-list-progress -- <引き継ぎ記録> --handoff`で引き継ぎ記録へ記録する。
    未commitの差分は所有と実態を確かめ、権限の範囲で成果を損なわずに戻すか移す作業は自分で行う。
    他者やユーザーの差分の破棄と、所有を確定できない成果を失うおそれのある処置は、`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」に従って事前に認可を求める。
 
@@ -156,7 +152,7 @@
 メインがmerge競合の判断を受け取った場合は、レーン担当が確定できる解消を一律に止めず、必要な判断と解消差分の独立文脈レビューを区別して、次のように扱う。
 
 1. 同じレーン担当のthreadへ競合の解消を指示する（別の修正担当を起こさずに同じ担当で解く）。
-   同じthreadを続けられない場合は、`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`「継続と新規起動」に従い、新しいレーン担当へ`再開位置`として`~/.claude/plans`配下の計画ファイルの絶対パスを渡す。
+   同じthreadを続けられない場合は、`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`「継続と新規起動」に従い、新しいレーン担当へ`再開位置`として処理対象WI一覧の絶対パスを渡す。
 2. レーン担当は本節の手順1〜3を同じthreadで終える。
 3. 新しいHEADで受理した証拠とmanifestを保ち、`agent-toolkit:atk-mode/playbooks/lane-receipt.md`の統合前の検収に従って再開させる。
    既存の実装OIDの書換えや旧新の対応表は求めない。
@@ -190,7 +186,7 @@
 
 ## レーン完了
 
-1. 全てのレーンについて、統合結果の検収、AWIの終了か保留への遷移、計画ファイルの保存を終え、資源を公開単位の検収後か終了時の回収へ渡す。
+1. 全てのレーンについて、統合結果の検収、AWIの終了か保留への遷移、処理対象WI一覧の保存を終え、資源を公開単位の検収後か終了時の回収へ渡す。
    追加した処理対象WIは、元の選定結果へ反映した分だけを含める。
 2. `統合完了`を検収して引き渡したレーンへは、メインの新しい指示なく変更を足さない。
    追加と再統合はメインの指示で行う（検収した成果を後から黙って変えると、検収と公開の前提が崩れるため）。

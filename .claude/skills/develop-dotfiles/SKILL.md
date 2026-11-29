@@ -2,14 +2,11 @@
 name: develop-dotfiles
 user-invocable: false
 description: >
-  dotfilesリポジトリで`make update`・`make test`・`make format`・`make setup-browser`・`make setup-pwsh`・`make test-browser`を
-  実行するとき、pyfltr・MCPの`run`・`pytest`の直接実行を選ぶとき、変更範囲の検証対象を選ぶとき、統合前・公開前・push前の検証を行うとき、
-  専用worktreeや回収予定の検証用複製の環境を準備するとき、mise trustが必要な作業ツリーと状態ディレクトリを扱うとき、専用worktreeの変更を`atk`で動かすとき、
-  画面を実描画で確認するとき、本リポジトリのテスト配置を決めるとき、テストを新規作成・編集・レビューするとき、テストやCIの所要時間を判定するとき、
-  commit typeを判定するとき、コミットメッセージ方針や`.gitmessage`を編集するとき、
-  Claude Code本体やCodex本体のバイナリを検索してホスト機能の挙動を確かめるとき、
-  `/atk-mode review-session`の参照文書の位置を確認するとき、
-  本リポジトリを対象に含むprocess-wiの巡回（all-repos統括を含む）の所要時間目標と完了条件を適用するときに起動する。
+  dotfilesの環境・専用worktree・一時複製・mise状態の準備、変更したatkの起動、依存更新、検証の選定・実行・判定、
+  テストの配置・新設・編集・レビュー、テストとCIの所要、統合・公開・push前検証に使う。
+  makeのupdate・test・format・setup-browser・setup-pwsh・test-browser、pyfltr・MCPのrun・pytestの直接起動、画面の実描画も含む。
+  commit type・メッセージ方針・.gitmessageの編集、Claude Code・Codex本体のバイナリ調査、review-sessionの固有資料の特定、
+  dotfilesを含むprocess-wi（all-repos統括を含む）の所要目標と完了条件の適用時にも使う。
 ---
 
 # dotfilesの開発手順

@@ -73,6 +73,12 @@ _START_FAILED_NEXT_ACTION = "`atk agents wait`で終了時の結果の`error`を
 
 
 REPLY_NEXT_ACTIONS = {
+    "reply_handoff_required": (
+        "前任には未配送。元の入力を保持し、handoff_fromとhandoff_record_onlyで後任を起動する。"
+        "後任のID・起動候補・待機状態を確認できた場合だけ元の入力を後任へ一度配送する。"
+        "起動応答を失ったら、前任のshowが返すhandoff_request_idでstart_statusを照会する。"
+        "pending・unknownの間は再起動も配送もしない。failedを確認し再起動するときは、そのIDをhandoff_retry_failedで指定する"
+    ),
     "reply_failed": "新しいturnを開始できなかった。`atk agents wait`で終了時の結果を受領して原因を確かめてから次の操作を選ぶ",
     "reply_ambiguous": (
         "turnの開始を確定できなかった。`atk agents wait`で状態を確認し、turnが始まっていない場合だけ`send_message`を再送する"
@@ -94,6 +100,8 @@ def listed_public_session(session: dict[str, Any]) -> dict[str, Any]:
         public["api_error"] = session["api_error"]
     if "owner_server_instance" in session:
         public["owner_server_instance"] = session["owner_server_instance"]
+    if "launch_preference" in session:
+        public["launch_preference"] = session["launch_preference"]
     return public
 
 
@@ -117,6 +125,8 @@ def public_start_response(response: Mapping[str, Any]) -> dict[str, Any]:
         public["observed_identity"] = None
     if "root_session_id" in response:
         public["root_session_id"] = response["root_session_id"]
+    if "launch_preference" in response:
+        public["launch_preference"] = response["launch_preference"]
     if response.get("warnings"):
         public["warnings"] = response["warnings"]
     for key in ("admission_wait_seconds", "admission_limit"):
@@ -143,6 +153,14 @@ def public_start_response(response: Mapping[str, Any]) -> dict[str, Any]:
 
 def public_send_message_response(response: Mapping[str, Any], *, recipient: str | None = None) -> dict[str, Any]:
     public: dict[str, Any] = {"delivery": response["delivery"], "label": response["label"]}
+    if response["delivery"] == "reply_handoff_required":
+        return {
+            **public,
+            "handoff_from": response["handoff_from"],
+            "handoff_record_only": response["handoff_record_only"],
+            "handoff_reason": response["handoff_reason"],
+            "next_action": REPLY_NEXT_ACTIONS["reply_handoff_required"],
+        }
     if response.get("warnings"):
         public["warnings"] = response["warnings"]
     if "root_session_id" in response:
@@ -238,6 +256,9 @@ class ManagerResponses(manager_base.ManagerBase):
             "engine": session.engine,
             "model": session.model,
             "effort": session.effort,
+            "launch_preference": {
+                key: value for key, value in (session.launch_preference or {"reason": "unknown"}).items() if key != "detail"
+            },
         }
         if session.started_at is not None:
             listed["started_at"] = session.started_at

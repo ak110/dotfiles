@@ -55,11 +55,16 @@ from agent_toolkit._testing import git_repository as _git_repository
 from agent_toolkit._testing.logging_support import isolated_agents_server_logging
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.wi_mutations_support import _AGENT_ENVIRONMENT_VARIABLES
+from pytools._internal import pytest_verification_area
 
 local_time_jst = session_evidence_support.local_time_jst
 
 _BROWSER_REPORTS = pytest.StashKey[dict[str, pytest.TestReport]]()
 _BROWSER_EVIDENCE = pytest.StashKey[pathlib.Path]()
+_BROWSER_CONTEXTS = pytest.StashKey[int]()
+_BROWSER_SAVE_ERRORS = pytest.StashKey[dict[str, str]]()
+_BROWSER_FAILURES = pytest.StashKey[dict[str, str]]()
+_BROWSER_PHASES = {"setup": "準備", "call": "試験中", "teardown": "後始末"}
 
 
 @pytest.hookimpl(specname="pytest_runtest_protocol", tryfirst=True)
@@ -78,6 +83,12 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_setup(item: pytest.Item) -> Generator[None, object, object]:
+    if _BROWSER_EVIDENCE in item.stash:
+        del item.stash[_BROWSER_EVIDENCE]
+    if _BROWSER_CONTEXTS in item.stash:
+        del item.stash[_BROWSER_CONTEXTS]
+    if _BROWSER_SAVE_ERRORS in item.stash:
+        del item.stash[_BROWSER_SAVE_ERRORS]
     return (yield from pytest_cpu_budget.measure(item, "setup"))
 
 
@@ -113,10 +124,11 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
     before = _tracker_state()
     result = yield
     after = _tracker_state()
+    tracker_failure = None
     if (before[2] and (before[:2] != after[:2] or not after[2])) or (
         after[0] is not None and not after[2] and before[:2] != after[:2]
     ):
-        report = pytest.TestReport(
+        tracker_failure = pytest.TestReport(
             nodeid=item.nodeid,
             location=item.location,
             keywords={},
@@ -126,7 +138,15 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
             sections=(),
             duration=0,
         )
-        item.ihook.pytest_runtest_logreport(report=report)
+        item.ihook.pytest_runtest_logreport(report=tracker_failure)
+    if "browser" in getattr(item, "fixturenames", ()):
+        reports = item.stash.get(_BROWSER_REPORTS, {})
+        if tracker_failure is not None:
+            _collect_browser_failure(item, tracker_failure)
+        elif not any(report.failed for report in reports.values()):
+            item.config.stash.setdefault(_BROWSER_FAILURES, {}).pop(item.nodeid, None)
+            if (evidence := item.stash.get(_BROWSER_EVIDENCE, None)) is not None:
+                shutil.rmtree(evidence, ignore_errors=True)
     return result
 
 
@@ -160,21 +180,72 @@ def pytest_runtest_makereport(
     report = yield
     pytest_cpu_budget.apply_report(item, report)
     assert isinstance(report.when, str)
-    item.stash.setdefault(_BROWSER_REPORTS, {})[report.when] = report
-    if report.when == "teardown" and (evidence := item.stash.get(_BROWSER_EVIDENCE, None)) is not None:
-        failures = [result for result in item.stash[_BROWSER_REPORTS].values() if result.failed]
-        if failures:
-            try:
-                (evidence / "failure.txt").write_text(
-                    item.nodeid + "\n" + "\n".join(str(result.longrepr) for result in failures), encoding="utf-8"
-                )
-            except OSError as error:
-                report.sections.append(("ブラウザー証拠保存", str(error)))
-            if isinstance(terminal := item.config.pluginmanager.getplugin("terminalreporter"), TerminalReporter):
-                terminal.write_line(f"ブラウザー失敗証拠: {evidence}")
-        else:
-            shutil.rmtree(evidence, ignore_errors=True)
+    reports = item.stash.setdefault(_BROWSER_REPORTS, {})
+    reports[report.when] = report
+    if (
+        report.when == "teardown"
+        and "browser" in getattr(item, "fixturenames", ())
+        and any(phase_report.failed for phase_report in reports.values())
+    ):
+        _collect_browser_failure(item)
     return report
+
+
+def _collect_browser_failure(item: pytest.Item, tracker_failure: pytest.TestReport | None = None) -> None:
+    rows = item.config.stash.setdefault(_BROWSER_FAILURES, {})
+    reports = item.stash.get(_BROWSER_REPORTS, {})
+    failures = {
+        label: [reports[phase]] for phase, label in _BROWSER_PHASES.items() if phase in reports and reports[phase].failed
+    }
+    if tracker_failure is not None:
+        failures.setdefault(_BROWSER_PHASES["teardown"], []).append(tracker_failure)
+    evidence = item.stash.get(_BROWSER_EVIDENCE, None)
+    labels = "・".join(failures)
+    first = next(iter(failures))
+    prefix = f"{item.nodeid}: {labels}（最初: {first}）"
+    if evidence is None:
+        rows[item.nodeid] = f"{prefix} / 証拠なし（保存先の作成前に失敗）"
+        return
+
+    errors = item.stash.get(_BROWSER_SAVE_ERRORS, {}).copy()
+    body = "\n".join(
+        f"## {phase}\n" + "\n".join(str(r.longrepr) for r in phase_reports) + "\n" for phase, phase_reports in failures.items()
+    )
+    failure = evidence / "failure.txt"
+    try:
+        failure.write_text(f"{item.nodeid}\n\n{body}", encoding="utf-8")
+    except OSError as error:
+        errors[failure.name] = str(error)
+        if (last_report := reports.get("teardown") or tracker_failure) is not None:
+            last_report.sections.append(("ブラウザー証拠保存", str(error)))
+    contexts = item.stash.get(_BROWSER_CONTEXTS, 0)
+    traces = sum(
+        filename not in errors and (evidence / filename).is_file()
+        for filename in (f"{i}-trace.zip" for i in range(1, contexts + 1))
+    )
+    pngs = sum(path.name not in errors and path.is_file() for path in evidence.glob("*.png"))
+    failure_status = "あり" if failure.name not in errors else "なし"
+    reasons = "；".join(f"{name}: {' '.join(error.splitlines())}" for name, error in errors.items())
+    missing = f" / 証拠の欠落: {reasons}" if reasons else ""
+    rows[item.nodeid] = (
+        f"{prefix} / failure.txt: {failure_status}, trace: {traces}/{contexts}, PNG: {pngs} / {evidence}{missing}"
+    )
+
+
+def pytest_terminal_summary(terminalreporter: TerminalReporter) -> None:
+    rows = terminalreporter.config.stash.get(_BROWSER_FAILURES, {})
+    if not rows:
+        return
+    title = "ブラウザー試験の失敗"
+    terminalreporter.write_sep("=", title)
+    for line in rows.values():
+        terminalreporter.write_line(line)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        try:
+            with pathlib.Path(summary).open("a", encoding="utf-8") as output:
+                output.write(f"### {title}\n\n" + "".join(f"- {line}\n" for line in rows.values()))
+        except OSError as error:
+            terminalreporter.write_line(f"ブラウザー試験のjob要約を書けない: {error}")
 
 
 _PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -347,6 +418,23 @@ def reclaim_stale_pytest_fixtures() -> list[pathlib.Path]:
     return reclaimed
 
 
+def _claim_verification_basetemp(config: pytest.Config) -> None:
+    effective = config.option.basetemp or ""
+    supplied = pytest_verification_area.basetemps(config.invocation_params.args)
+    if not any(pytest_verification_area.reserved(value) for value in [effective, *supplied]):
+        return
+    if (
+        supplied != [effective]
+        or os.environ.get("PYTEST_ADDOPTS", "").strip()
+        or pytest_verification_area.basetemps(config.getini("addopts"))
+    ):
+        raise pytest.UsageError("専用--basetempは設定やPYTEST_ADDOPTSで追加せず、起動引数に1回だけ指定する")
+    try:
+        pytest_verification_area.claim(pytest_verification_area.fixtures(effective))
+    except (ValueError, OSError) as error:
+        raise pytest.UsageError(f"pytestの専用領域を確保できない: {error}") from error
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     """共有検証の所有と一時領域をpytestの寿命へ結び、配布CLIの依存環境の保存先を固定する。
@@ -367,6 +455,8 @@ def pytest_configure(config: pytest.Config) -> None:
     stack = contextlib.ExitStack()
     config.add_cleanup(stack.close)
     worker = hasattr(config, "workerinput")
+    if not worker and config.option.basetemp is not None:
+        _claim_verification_basetemp(config)
     # 最外側のpytestは開始から子孫の回収まで実行枠を保持し、試験の途中では待機者へ譲らない。
     # workerと入れ子の実行は、共有APIが祖先の所有を検証して継承する。
     # 収集だけの実行（`--collect-only`）は試験を実行せず、枠が守る外部ツールも起動しないため、枠を取らない。

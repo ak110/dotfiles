@@ -51,6 +51,7 @@ lazy from agent_toolkit._hooks import busy_loop_guard as _busy_loop_guard
 lazy from agent_toolkit._hooks.background_tasks import active_non_teammate_tasks, pending_async_status
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries, read_stop_transcript, stop_transcript_scope
@@ -59,6 +60,7 @@ lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt
 CHECK_MODULE_NAMES = (
     "delivered_repost_gate",
     "response_language_advisor",
+    "completion_report_gate",
     "busy_loop_guard",
     "run_skill_report_gate",
     "agents_server_session_advisor",
@@ -85,7 +87,10 @@ _CONSECUTIVE_BLOCK_STATE_KEY = "stop_consecutive_block_count"
 
 
 _RECHECK_COLLECT_WAIT_SECONDS = 20
-_RUNTIME_TOOLS = frozenset(prefix + "apply_runtime_changes" for prefix in MCP_NAMESPACES)
+_RUNTIME_TOOLS = frozenset(prefix + "apply_runtime_changes" for prefix in MCP_NAMESPACES) | {
+    "mcp__agent-toolkit__reconnect_mcp"
+}
+_RUNTIME_WAIT_MS = 60_000
 _RUNTIME_RESULT_MARKER = opening_tag(AUTO_INSERTED_ELEMENT, {"source": "runtime-changes", "kind": "notice"})
 
 
@@ -94,43 +99,49 @@ def _set_consecutive_block_count(state: dict, count: int) -> dict:
     return state
 
 
-def _write_recheck_verdict(session_id: str, payload: dict, *, may_collect: bool) -> None:
+def _write_recheck_verdict(session_id: str, payload: dict, stages: timing.Stages, stage: str, *, may_collect: bool) -> None:
     """同じ会話のmodへStopの非同期判定を渡す。サブエージェントとCodexは対象外。"""
     if not session_id or is_codex_payload(payload) or payload.get("agent_id"):
         return
-    cleanup(session_id)
-    tasks = payload.get("background_tasks")
-    if isinstance(tasks, list) and all(
-        isinstance(task, dict) and all(isinstance(task.get(key), str) for key in ("id", "type", "status")) for task in tasks
-    ):
-        enqueue(session_id, "background_snapshot", {"ids": [task["id"] for task in tasks]})
-    paths = function_hook_paths(session_id)
+    with stages.measure(f"{stage}_requests"):
+        cleanup(session_id)
+        tasks = payload.get("background_tasks")
+        if isinstance(tasks, list) and all(
+            isinstance(task, dict) and all(isinstance(task.get(key), str) for key in ("id", "type", "status")) for task in tasks
+        ):
+            enqueue(session_id, "background_snapshot", {"ids": [task["id"] for task in tasks]})
+    with stages.measure(f"{stage}_paths"):
+        paths = function_hook_paths(session_id)
     if paths is None:
         return
     marker, request = paths
     path = request.with_name(f"recheck-{session_id}.txt")
     try:
-        if marker.read_text(encoding="utf-8") != "ready":
-            return
+        with stages.measure(f"{stage}_marker"):
+            if marker.read_text(encoding="utf-8") != "ready":
+                return
         # 先に前回の判定を無効にする。読取失敗や判定例外から全終了を推定しない。
         path.write_text("unknown", encoding="utf-8")
         transcript = payload.get("transcript_path")
         if not may_collect or not isinstance(transcript, str) or not transcript:
             return
-        snapshot = read_stop_transcript(transcript)
+        with stages.measure(f"{stage}_transcript"):
+            snapshot = read_stop_transcript(transcript)
         if snapshot is None:
             return
-        for position, line in enumerate(snapshot.lines):
-            if position not in snapshot.entries_by_line and line.strip() and not isinstance(json.loads(line), dict):
-                return
+        with stages.measure(f"{stage}_validate_lines"):
+            for position, line in enumerate(snapshot.lines):
+                if position not in snapshot.entries_by_line and line.strip() and not isinstance(json.loads(line), dict):
+                    return
         if not snapshot.entries_by_line:
             return
-        status = pending_async_status(
-            transcript,
-            session_id,
-            background_tasks=payload.get("background_tasks"),
-            session_state=read_state(session_id),
-        )
+        with stages.measure(f"{stage}_pending_async"):
+            status = pending_async_status(
+                transcript,
+                session_id,
+                background_tasks=tasks,
+                session_state=read_state(session_id),
+            )
         path.write_text(status, encoding="utf-8")
     except FileNotFoundError:
         return
@@ -138,7 +149,8 @@ def _write_recheck_verdict(session_id: str, payload: dict, *, may_collect: bool)
         append_stop_log(session_id, "periodic_recheck_error", {"error": f"{type(exc).__name__}: {exc}"})
         return
     if status == "complete" and _holds_common_recheck_task(payload.get("session_crons")):
-        _collect_recheck_before_idle(session_id)
+        with stages.measure(f"{stage}_collect"):
+            _collect_recheck_before_idle(session_id)
 
 
 def _completion_verdict(session_id: str, payload: dict, *, allowed: bool) -> None:
@@ -199,6 +211,7 @@ def _runtime_reserved(entries: list[dict]) -> bool:
         -1,
     )
     calls: set[str] = set()
+    now = time.time() * 1000
     for entry, block in completion_exit.conversation_tool_blocks(entries[result_index + 1 :]):
         if (
             block.get("type") == "tool_use"
@@ -211,13 +224,15 @@ def _runtime_reserved(entries: list[dict]) -> bool:
             block.get("type") == "tool_result"
             and isinstance(call := block.get("tool_use_id"), str)
             and call in calls
-            and completion_exit.ui_receipt(entry, block) is not None
+            and (receipt := completion_exit.ui_receipt(entry, block)) is not None
+            and isinstance(apply_by := receipt.get("applyBy"), (float, int))
+            and now < apply_by <= now + _RUNTIME_WAIT_MS
         ):
             return True
     return False
 
 
-def _intermission(payload: dict, session_id: str, delivery: tuple[list[dict], bool | None]) -> bool:
+def _intermission(payload: dict, session_id: str, delivery: tuple[list[dict], bool | None], *, runtime_reserved: bool) -> bool:
     """報告なしで区切り、待機や予約済み反映の後に再開する根拠を返す。 pyfltr: allow-comment"""
     last = payload.get("last_assistant_message")
     if isinstance(last, str) and last.strip() not in ("", "…"):
@@ -238,7 +253,7 @@ def _intermission(payload: dict, session_id: str, delivery: tuple[list[dict], bo
         is_completion(text, None) for _, _, text in delivered_repost_gate.delivered_messages(turn)
     ):
         return False
-    if _runtime_reserved(entries):
+    if runtime_reserved:
         return bool(prompt) and delivery[1] is None
     if delivery[1] is not None:
         return False
@@ -275,22 +290,31 @@ def evaluate(payload_text: str) -> dict[str, object]:
 def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.Stages) -> dict[str, object]:
     codex = is_codex_payload(payload)
     with stages.measure("recheck_reset"):
-        _write_recheck_verdict(session_id, payload, may_collect=False)
+        _write_recheck_verdict(session_id, payload, stages, "recheck_reset", may_collect=False)
 
     source = payload.get("transcript_path")
     delivery = None
     quiet_intermission = False
+    runtime_reserved = False
     if isinstance(source, str) and source and not (codex or is_antigravity_payload(payload)):
+        try:
+            with stages.measure("background_completion"):
+                record_delivered_bash_completion(payload)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            append_stop_log(
+                session_id, "check_error", {"check": "background_completion", "error": f"{type(exc).__name__}: {exc}"}
+            )
         try:
             with stages.measure("current_turn_delivery"):
                 delivery = delivered_repost_gate.current_turn_delivery(source)
             with stages.measure("intermission"):
-                quiet_intermission = _intermission(payload, session_id, delivery)
+                runtime_reserved = not payload.get("agent_id") and _runtime_reserved(delivery[0])
+                quiet_intermission = _intermission(payload, session_id, delivery, runtime_reserved=runtime_reserved)
         except Exception as exc:  # noqa: BLE001 -- 共通証拠の取得失敗で個別の終了判定を失わない
             append_stop_log(session_id, "check_error", {"check": "intermission", "error": f"{type(exc).__name__}: {exc}"})
     entries = delivery[0] if delivery is not None else []
     options: dict[str, dict[str, Any]] = {
-        "delivered_repost_gate": {"quiet_intermission": quiet_intermission, "delivery": delivery},
+        "delivered_repost_gate": {"quiet_intermission": quiet_intermission},
         "agents_server_session_advisor": {"entries": entries},
         "norm_excuse_gate": {"entries": entries},
     }
@@ -303,6 +327,8 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     yield_for_delivery = False
     halt_request: functools.partial[tuple[str, str]] | None = None
     for module_name in CODEX_CHECK_MODULE_NAMES if codex else CHECK_MODULE_NAMES:
+        if module_name == "process_loop_exit_gate" and runtime_reserved:
+            continue
         if module_name == "response_language_advisor" and "delivered_repost_gate" in blocking_checks:
             continue
         try:
@@ -350,6 +376,8 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
                 _write_recheck_verdict(
                     session_id,
                     payload,
+                    stages,
+                    "recheck_verdict",
                     may_collect=result.get("decision") != "block" and not yield_for_delivery and halt_request is None,
                 )
             if prevention_warning and not terminating:

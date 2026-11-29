@@ -27,13 +27,14 @@ def _repo_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pa
     checkout = init_repository(tmp_path / "repo", commit_message="基点")
     hooks = tmp_path / "hook entry's"
     hooks.mkdir()
-    wrapper = hooks / "commit-msg"
     package = pathlib.Path(git_commit_msg.__file__).resolve().parents[2]
     runner = shlex.quote(sys.executable.replace("\\", "/"))
     module = shlex.quote(str(pathlib.Path(git_commit_msg.__file__).resolve().as_posix()))
     directory = shlex.quote(hooks.as_posix())
-    wrapper.write_text(f'#!/bin/sh\nexec {runner} {module} {directory} commit-msg "$PWD" "$@"\n', encoding="utf-8")
-    wrapper.chmod(0o755)
+    for name in ("pre-commit", "commit-msg"):
+        wrapper = hooks / name
+        wrapper.write_text(f'#!/bin/sh\nexec {runner} {module} {directory} {name} "$PWD" "$@"\n', encoding="utf-8")
+        wrapper.chmod(0o755)
     commit_identity.record_commit_observation(
         {"session_id": "session-1", "model": _ID.model, "effort": _ID.effort}, is_codex=True
     )
@@ -74,12 +75,38 @@ def test_passes_or_rejects_same_git_body_in_every_input(repo: pathlib.Path, kind
 
     result = attempt(_BAD)
     assert result.returncode
-    assert "違反が2件" in result.stderr
+    assert "20261126-123456-001.md" in result.stderr
     assert "前段を繰り返さず" in result.stderr
     assert _git(repo, "rev-parse", "HEAD").stdout == head
-    result = attempt(_GOOD)
+    result = attempt("試験")
     assert result.returncode == 0, result.stderr
+    assert result.stderr.count(_TRAILER) == 1
     assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _GOOD
+
+
+@pytest.mark.parametrize("kind", ["message", "file", "stdin"])
+def test_checks_explicit_body_before_expensive_hook(repo: pathlib.Path, kind: str) -> None:
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nprintf 'heavy hook ran\\n' >&2\n", encoding="utf-8")
+    hook.chmod(0o755)
+
+    def attempt(body: str) -> subprocess.CompletedProcess[str]:
+        if kind == "file":
+            message = repo / "message"
+            message.write_text(body, encoding="utf-8")
+            return _git(repo, "commit", "--allow-empty", "-F", str(message))
+        if kind == "stdin":
+            return _git(repo, "commit", "--allow-empty", "-F", "-", stdin=body)
+        return _git(repo, "commit", "--allow-empty", "-m", body)
+
+    rejected = attempt(_BAD)
+    assert rejected.returncode != 0
+    assert "20261126-123456-001.md" in rejected.stderr
+    assert ("heavy hook ran" in rejected.stderr) == (kind == "stdin")
+    accepted = attempt(_GOOD)
+    assert accepted.returncode == 0, accepted.stderr
+    assert accepted.stderr.count("heavy hook ran") == 1
+    assert _TRAILER not in accepted.stderr
 
 
 @pytest.mark.parametrize("status", [0, 42])
@@ -93,7 +120,7 @@ def test_existing_commit_msg_uses_original_config_and_can_rewrite(repo: pathlib.
     hook.write_text(
         "#!/bin/sh\n"
         '[ -n "$1" ] && [ "$(git config --get color.ui)" = never ] || exit 43\n'
-        f"printf '%s\\n' {shlex.quote(_GOOD)} > \"$1\"\n"
+        "printf '%s\\n' 試験 > \"$1\"\n"
         f"{notice}"
         f"exit {status}\n",
         encoding="utf-8",
@@ -108,6 +135,7 @@ def test_existing_commit_msg_uses_original_config_and_can_rewrite(repo: pathlib.
     else:
         assert result.returncode == 0, result.stderr
         assert result.stderr.splitlines().count(warning) == 1
+        assert result.stderr.count(_TRAILER) == 1
         assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _GOOD
 
 
@@ -118,7 +146,7 @@ def test_existing_commit_msg_invalid_rewrite_is_rejected(repo: pathlib.Path) -> 
     head = _git(repo, "rev-parse", "HEAD").stdout
     result = _git(repo, "commit", "--allow-empty", "-m", _GOOD)
     assert result.returncode != 0
-    assert "違反が2件" in result.stderr
+    assert "20261126-123456-001.md" in result.stderr
     assert _git(repo, "rev-parse", "HEAD").stdout == head
 
 
@@ -297,13 +325,40 @@ def test_claude_subagent_uses_own_latest_observation(repo: pathlib.Path, monkeyp
     current = co_author_trailer(RuntimeIdentity("claude", base["model"], "medium", "observed"))
     parent_trailer = co_author_trailer(RuntimeIdentity("claude", base["model"], "low", "observed"))
     result = _git(repo, "commit", "--allow-empty", "-m", "試験", "-m", parent_trailer)
-    assert result.returncode and current in result.stderr
-    assert _git(repo, "commit", "--allow-empty", "-m", "試験", "-m", current).returncode == 0
+    assert result.returncode == 0, result.stderr
+    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"試験\n\n{current}"
     assert child == commit_identity.record_commit_observation({**base, "agent_id": "child", "effort": "high"}, is_codex=False)
     latest = co_author_trailer(RuntimeIdentity("claude", base["model"], "high", "observed"))
     result = _git(repo, "commit", "--allow-empty", "-m", "試験", "-m", current)
-    assert result.returncode and latest in result.stderr
-    assert _git(repo, "commit", "--allow-empty", "-m", "試験", "-m", latest).returncode == 0
+    assert result.returncode == 0, result.stderr
+    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"試験\n\n{latest}"
+
+
+def test_deduplicates_attribution_and_keeps_other_trailers(repo: pathlib.Path) -> None:
+    verified = "Verified-By: pytest"
+    message = f"件名\n\n日本語の本文\n\n{_TRAILER}\n{verified}\nco-authored-by: 別モデル\n  <other@example.com>"
+    result = _git(repo, "commit", "--allow-empty", "-m", message)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count("Co-Authored-By: GPT-6.2 Sol / Medium <noreply@openai.com>") == 1
+    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"件名\n\n日本語の本文\n\n{verified}\n{_TRAILER}"
+
+
+def test_unobserved_agent_commit_is_rejected_even_with_supplied_trailer(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_THREAD_ID", "actor-without-an-observation")
+    head = _git(repo, "rev-parse", "HEAD").stdout
+    result = _git(repo, "commit", "--allow-empty", "-m", _GOOD)
+    assert result.returncode != 0 and "モデルと推論量を観測できず" in result.stderr
+    assert _git(repo, "rev-parse", "HEAD").stdout == head
+    assert (repo / ".git" / "COMMIT_EDITMSG").read_text(encoding="utf-8").strip() == _GOOD
+
+
+def test_automatic_attribution_does_not_make_an_empty_message_valid(repo: pathlib.Path) -> None:
+    head = _git(repo, "rev-parse", "HEAD").stdout
+    result = _git(repo, "commit", "--allow-empty", "-m", "")
+    assert result.returncode != 0 and _TRAILER not in result.stderr
+    assert _git(repo, "rev-parse", "HEAD").stdout == head
 
 
 def test_history_operations_and_human_commit_remain_allowed(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

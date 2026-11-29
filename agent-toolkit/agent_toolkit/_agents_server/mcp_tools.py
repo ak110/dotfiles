@@ -24,58 +24,28 @@ from agent_toolkit._agents_server import (
     launch_requests,
     lifetime,
     logging_config,
-    result_projection,
     send_retry,
     shared_roots,
     state,
     status_file,
-    subagent_contract,
 )
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.launch_requests import task_document_label, task_document_request, validate_start_inputs
-from agent_toolkit._agents_server.manager import DEFAULT_KILL_TIMEOUT, DEFAULT_SEND_MESSAGE_TIMEOUT, AgentsServerManager
-from agent_toolkit._agents_server.manager_start import check_model_override
+from agent_toolkit._agents_server.manager import AgentsServerManager
+from agent_toolkit._agents_server.mcp_session_tools import register_session_tools
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
-from agent_toolkit._agents_server.responses import public_send_message_response, public_start_response
 from agent_toolkit._agents_server.service_start_requests import register_start_request_tools
 from agent_toolkit._agents_server.tool_descriptions import (
-    COMMAND_DESCRIPTION,
-    CWD_DESCRIPTION,
-    EXTRA_PARAMS_DESCRIPTION,
-    HANDOFF_FROM_DESCRIPTION,
     KIND_MCP_INSTRUCTIONS,
-    LABEL_DESCRIPTION,
-    MODE_DESCRIPTION,
-    MODEL_TYPE_DESCRIPTION,
-    PROMPT_DESCRIPTION,
-    SEND_MESSAGE_CONTRACT_CHANGES_DESCRIPTION,
-    SEND_MESSAGE_DESCRIPTION,
-    SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION,
-    SEND_MESSAGE_INSTRUCTION_DESCRIPTION,
-    SEND_MESSAGE_MESSAGE_DESCRIPTION,
-    SEND_MESSAGE_PROMPT_DESCRIPTION,
-    SEND_MESSAGE_TIMEOUT_DESCRIPTION,
-    SESSION_ID_DESCRIPTION,
-    START_DESCRIPTION,
-    SUBAGENT_MD_PATH_DESCRIPTION,
-    SUMMARY_POLICY_DESCRIPTION,
-    WHOLE_CONTRACT_PATH_DESCRIPTION,
-    StartMode,
-    parameter_description,
     schema_text,
 )
 from agent_toolkit._common import (
-    agents_server_tools,
     delegated_session,
     function_hook_requests,
     mcp_environment,
     response_language_check,
     runtime_environment,
     runtime_inserted,
-    session_launchers,
-    session_registry,
-    startup_features,
 )
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common.next_action import ActionableError
@@ -108,8 +78,9 @@ def _manager() -> AgentsServerManager:
 _UI_UNAVAILABLE_NEXT_ACTIONS: dict[str, dict[str, str]] = {
     "apply_runtime_changes": {
         "claude": (
-            "反映は予約されていない。ユーザーへ、agents_server・pyfltrは`/mcp`で対象のMCPサーバーを再接続し、"
-            "pluginsは`/reload-plugins`を実行するよう依頼する。ホストUIの無い実行（`claude -p`など）では次の起動から反映される"
+            "反映は予約されていない。対話版のmodツール `mcp__agent-toolkit__reconnect_mcp` があれば自分でMCPを再接続する。"
+            "なければユーザーに `/mcp` を案内する。"
+            "プラグインは `/reload-plugins` を案内する。ホストUIの無い実行（`claude -p`など）では次の起動から反映される"
         ),
         "codex": (
             "Codexには会話内modが無く、反映を予約できない。"
@@ -151,7 +122,9 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
         elif operation == "send_to_user":
             next_action = _UI_UNAVAILABLE_NEXT_ACTIONS[operation]["claude"]
         elif operation == "apply_runtime_changes":
-            next_action = "再予約も手動反映もせずに現在のターンを終え、先行の予約の結果の通知を待つ"
+            next_action = (
+                "先行の予約があればすぐにターンを終え、結果を待つ。通知を失った場合は、適用状況を確認してから再予約する"
+            )
         else:
             raise
         raise ActionableError(str(error), next_action=next_action) from error
@@ -300,7 +273,8 @@ mcp = AgentsServerMCP(
     "agents_server",
     instructions=schema_text(
         "Codex、Claude、AntigravityまたはOpenCodeの委譲先sessionを非同期に起動・操作する。承認操作は公開しない。\n"
-        "`start`がsessionを開始し、`mode`で`<役割名>.subagent.md`の定型作業（task）、自由本文の委譲（delegate）、"
+        "担当交代は、終了した前任のIDを`start(handoff_from=前任ID)`へ渡す。前任の作業場・依頼・進捗から後任を起動する。\n"
+        "新規起動は`start`の`mode`で`<役割名>.subagent.md`の定型作業（task）、自由本文の委譲（delegate）、"
         "読み取り専用の調査（explore）、確定済みの書込（write）、コマンド実行（shell）を選ぶ。"
         "入力とmodeごとの条件は`start`と各引数の説明が定める。"
         "Codexでは新規起動を`start_submit`で受け付け、同じ要求IDを`start_status`へ渡して起動結果を受け取る。\n"
@@ -318,366 +292,13 @@ mcp = AgentsServerMCP(
 )
 
 
-@mcp.tool(
-    name="start",
-    title="委譲sessionの開始",
-    description=START_DESCRIPTION,
-    annotations=ToolAnnotations(destructive_hint=False),
-    structured_output=True,
+start, send_message, collect_handoff, kill, stop_session, list_sessions, show_session = register_session_tools(
+    # テストはリクエストを処理する前の例外を確かめるため、マネージャーの解決自体を差し替える。 pyfltr: allow-comment
+    mcp,
+    lambda: _manager(),  # pylint: disable=unnecessary-lambda
+    lambda: _SERVICE_MANAGERS,
 )
-async def start(  # noqa: PLR0913 -- 公開入力をmodeごとの平坦な引数として受け取る
-    cwd: Annotated[str | None, Field(description=CWD_DESCRIPTION)] = None,
-    mode: Annotated[StartMode | None, Field(description=MODE_DESCRIPTION)] = None,
-    subagent_md_path: Annotated[str | None, Field(description=SUBAGENT_MD_PATH_DESCRIPTION)] = None,
-    extra_params: Annotated[dict[str, str] | None, Field(description=EXTRA_PARAMS_DESCRIPTION)] = None,
-    prompt: Annotated[str | None, Field(description=PROMPT_DESCRIPTION)] = None,
-    command: Annotated[str | None, Field(description=COMMAND_DESCRIPTION)] = None,
-    summary_policy: Annotated[str | None, Field(description=SUMMARY_POLICY_DESCRIPTION)] = None,
-    label: Annotated[str | None, Field(description=LABEL_DESCRIPTION)] = None,
-    model_type: Annotated[str | None, Field(description=MODEL_TYPE_DESCRIPTION)] = None,
-    handoff_from: Annotated[str | None, Field(description=HANDOFF_FROM_DESCRIPTION)] = None,
-    whole_contract_path: Annotated[str | None, Field(description=WHOLE_CONTRACT_PATH_DESCRIPTION)] = None,
-    *,
-    model_override: Annotated[
-        Literal["user_instruction", "observation", "fallback_failure"] | None,
-        Field(description=parameter_description("候補外の起動は本人指定か、全候補の週間上限を確認した場合に限る。")),
-    ] = None,
-    model_override_evidence: Annotated[
-        str | None,
-        Field(
-            description=parameter_description(
-                "本人指定の所在はsession:<会話ID>:<行番号>、wi:<WI名>、answer:<UWI名>。"
-                "週間上限による代替はphase:<起動した工程名>を渡す。上限はサーバーが確認する。"
-            )
-        ),
-    ] = None,
-    start_observation: Annotated[str | None, Field(description="起動応答を失った場合の回復用。PreToolUseが設定する。")] = None,
-    startup_profile: Annotated[
-        startup_features.StartupProfile | None,
-        Field(description="起動時の追加機能を選ぶ。fullは元の設定を保つ。省略時は役割に応じてlightweightかdefault。"),
-    ] = None,
-) -> dict[str, Any]:
-    """`mode`ごとの入力を確かめ、同じ起動処理へ渡して委譲先turnを開始する。公開説明は`START_DESCRIPTION`が持つ。"""
-    model_type = model_type or None
-    if handoff_from is not None:
-        if startup_profile is not None:
-            raise ValueError("引き継ぎでは元のstartup_profileを使うため指定できない")
-        launch_requests.validate_handoff_inputs(
-            handoff_from,
-            cwd=cwd,
-            mode=mode,
-            subagent_md_path=subagent_md_path,
-            extra_params=extra_params,
-            prompt=prompt,
-            command=command,
-            summary_policy=summary_policy,
-            label=label,
-            model_type=model_type,
-            whole_contract_path=whole_contract_path,
-        )
-        override_args = {"model_override": model_override, "model_override_evidence": model_override_evidence}
-        response = await _manager().start_handoff(
-            handoff_from, model_type=model_type, **{key: value for key, value in override_args.items() if value is not None}
-        )
-        public = public_start_response(response)
-        public["cwd"] = response["cwd"]
-        public["model_type"] = response["model_type"]
-        return public
-    mode = mode or agents_server_tools.default_start_mode(
-        subagent_md_path=subagent_md_path, prompt=prompt, whole_contract_path=whole_contract_path
-    )
-    launch_requests.validate_start_label(label)
-    if cwd is None:
-        launch_requests.require_start_cwd()
-    assert cwd is not None
-    inputs = {
-        "subagent_md_path": subagent_md_path,
-        "extra_params": extra_params,
-        "prompt": prompt,
-        "command": command,
-        "summary_policy": summary_policy,
-        "whole_contract_path": whole_contract_path,
-    }
-    validate_start_inputs(mode, model_type=model_type, **inputs)
-    launch = {**inputs, "cwd": cwd, "mode": mode, "label": label, "startup_profile": startup_profile}
-    effective_type = model_type or agents_server_tools.START_MODE_MODEL_TYPES.get(mode)
-    warnings = (
-        []
-        if mode == "task"
-        else await check_model_override(
-            _manager(),
-            effective_type,
-            reason=model_override,
-            evidence=model_override_evidence,
-            launch=launch,
-            launch_kind=mode,
-            fallback_phase=agents_server_tools.START_MODE_MODEL_TYPES.get(mode),
-        )
-    )
-    with (
-        startup_features.selection(startup_profile),
-        state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
-        session_launchers.START_OBSERVATION.set(session_launchers.valid_start_observation(start_observation)),
-    ):
-        if mode == "task":
-            assert subagent_md_path is not None
-            params = extra_params or {}
-            launcher = await run_file_operation(_manager().launcher_session_id)
-            task_model_type, task_prompt, launch_kind, handoff_path = await run_file_operation(
-                task_document_request,
-                subagent_md_path,
-                params,
-                whole_contract_path=whole_contract_path,
-                launcher_session_id=launcher,
-            )
-            resolved_type = model_type or task_model_type
-            document = launch_requests.resolve_task_document_path(subagent_md_path).resolve()
-            warnings = await check_model_override(
-                _manager(),
-                resolved_type,
-                default_type=task_model_type,
-                reason=model_override,
-                evidence=model_override_evidence,
-                launch={**launch, "subagent_md_path": str(document)},
-                launch_kind=launch_kind,
-            )
-            context = await run_file_operation(_manager().launcher_record_context)
-            task_prompt = launch_requests.with_launcher_record(task_prompt, context)
-            state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None)
-            task_prompt = await subagent_contract.prepare_launch(
-                task_prompt, subagent_contract.task_request(subagent_md_path, params), warnings
-            )
-            response = await _manager().start(
-                resolved_type,
-                task_prompt,
-                cwd,
-                launch_kind=launch_kind,
-                label=label if label is not None else task_document_label(subagent_md_path, params),
-                startup_document=document,
-                explicit_role_model=model_type is not None,
-                startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
-            )
-            if warnings:
-                response.setdefault("warnings", []).extend(warnings)
-            if handoff_path is not None:
-                public = public_start_response(response)
-                public["handoff_record_path"] = str(handoff_path)
-                return public
-        elif mode == "delegate":
-            assert prompt is not None and model_type is not None
-            launcher = await run_file_operation(_manager().launcher_session_id)
-            delegate_prompt, handoff_path = await run_file_operation(
-                launch_requests.delegate_request,
-                prompt,
-                whole_contract_path=whole_contract_path,
-                launcher_session_id=launcher,
-            )
-            delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, prompt, warnings)
-            response = await _manager().start(model_type, delegate_prompt, cwd, label=label)
-            if warnings:
-                response.setdefault("warnings", []).extend(warnings)
-            public = public_start_response(response)
-            public["handoff_record_path"] = str(handoff_path)
-            return public
-        elif mode == "explore":
-            assert prompt is not None
-            delivered = await subagent_contract.prepare_launch(prompt, prompt, warnings)
-            response = await _manager().start_explore(delivered, cwd, label=label, model_type=model_type)
-        elif mode == "write":
-            assert prompt is not None
-            delivered = await subagent_contract.prepare_launch(prompt, prompt, warnings)
-            response = await _manager().start_write(delivered, cwd, label=label, model_type=model_type)
-        else:
-            assert command is not None and summary_policy is not None
-            response = await _manager().start_shell(command, cwd, summary_policy, label=label, model_type=model_type)
-    if mode != "task" and warnings:
-        response.setdefault("warnings", []).extend(warnings)
-    return public_start_response(response)
-
-
 register_start_request_tools(mcp)
-
-
-@mcp.tool(
-    name="send_message",
-    title="委譲sessionへの指示の追送",
-    description=SEND_MESSAGE_DESCRIPTION,
-    annotations=ToolAnnotations(destructive_hint=False),
-    structured_output=True,
-)
-async def send_message(
-    session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
-    prompt: Annotated[str | None, Field(description=SEND_MESSAGE_PROMPT_DESCRIPTION)] = None,
-    timeout: Annotated[float, Field(description=SEND_MESSAGE_TIMEOUT_DESCRIPTION)] = DEFAULT_SEND_MESSAGE_TIMEOUT,
-    instruction: Annotated[str | None, Field(description=SEND_MESSAGE_INSTRUCTION_DESCRIPTION)] = None,
-    extra_params: Annotated[dict[str, str] | None, Field(description=SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION)] = None,
-    message: Annotated[str | None, Field(description=SEND_MESSAGE_MESSAGE_DESCRIPTION)] = None,
-    contract_changes: Annotated[dict[str, str] | None, Field(description=SEND_MESSAGE_CONTRACT_CHANGES_DESCRIPTION)] = None,
-    supplement: Annotated[
-        str | None, Field(description=parameter_description("定型指示にだけ添える説明。名前付き入力と別。"))
-    ] = None,
-) -> dict[str, Any]:
-    if message is not None:
-        if prompt is not None:
-            raise ActionableError(
-                "promptとmessageは同じ本文の別名であり、同時には指定できません。配送していません。",
-                next_action="本文をpromptだけに入れて同じsession_idのsend_messageを再実行する",
-            )
-        prompt = message
-    if instruction is None and extra_params is None and contract_changes is None and supplement is None:
-        response = await _manager().send_message(session_id, prompt, timeout)
-    else:
-        response = await _manager().send_message(
-            session_id,
-            prompt,
-            timeout,
-            instruction=instruction,
-            extra_params=extra_params,
-            supplement=supplement,
-            **({"contract_changes": contract_changes} if contract_changes is not None else {}),
-        )
-    recipient = _manager().launcher_session_id() if response.get("previous_result") else None
-    return public_send_message_response(response, recipient=recipient)
-
-
-@mcp.tool(
-    name="collect_handoff",
-    title="引き継いだ子sessionの通知・結果の回収",
-    description=(
-        "後任が子の作業を起動し直さずに続けられるよう、同じ管理サービスで正式に引き継いだ直属の子だけから通知または終了結果を1件回収する。"
-        "未回収の通知・結果がなければ待機し、上限に達するとrunningを返す。runningなら回収を再発行し、対象なしのexpiredで終える。"
-        "自分で起動した子の回収には従来どおり`atk agents wait`を使う。"
-    ),
-    structured_output=True,
-)
-async def collect_handoff(
-    timeout: Annotated[
-        float,
-        Field(
-            ge=0,
-            le=30,
-            description="呼出し開始から次の照会を待つ期限（秒）。0は1回照会する。排他を伴う読取・回収処理は期限で中断しない。",
-        ),
-    ] = 30,
-) -> dict[str, Any]:
-    if _SERVICE_MANAGERS is None:
-        return {"status": "expired"}
-    deadline = asyncio.get_running_loop().time() + timeout
-    return await _SERVICE_MANAGERS.poll_handoff_children(_manager(), deadline)
-
-
-@mcp.tool(
-    name="kill",
-    title="実行中turnの中断",
-    annotations=ToolAnnotations(destructive_hint=True),
-    structured_output=True,
-)
-async def kill(
-    session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
-    timeout: Annotated[
-        float,
-        Field(
-            description=parameter_description(
-                "中断要求後に終了を待つ上限秒数。省略時は270秒。0を指定すると、中断要求を配送した直後の状態を返す。"
-            )
-        ),
-    ] = DEFAULT_KILL_TIMEOUT,
-    stop: Annotated[
-        bool,
-        Field(description=parameter_description("中断を確認してsessionを破棄する。保持した本文はatk agents waitで回収する。")),
-    ] = False,
-    force: Annotated[bool, Field(description=parameter_description("委譲先CLIと子孫を即時停止し、終了を確認する。"))] = False,
-) -> dict[str, Any]:
-    """実行中turnへ中断を要求し、指定時間まで終了を待つ。
-
-    利用上限の解除待ちのsessionは、中断しなければ解除後に同じsessionで自動的に続行する。
-    `timeout`の省略時は270秒を待機上限とし、`timeout=0`を指定すると、中断要求を配送した直後の状態を返す。
-    timeoutに達した場合もsessionとbackend processは破棄しないため、`atk agents wait`で状態を確認してから次の操作を選ぶ。
-    終了時の結果の保持期限を過ぎたsessionでは中断する実行中turnが無いため、`status`へ`expired`、`kill_requested`へ`false`を設定した応答を返す。
-    `show`の`result_held`が真なら保留を確定し、以後の`send_message`を受け付ける。
-    `stop=True`で未回収の本文を読み手へ残した場合、終了状態と中断情報だけを返す。本文は`atk agents wait`で回収する。
-    `show`の`ownership`が`owner_lost`のsessionでは、登録簿のpidと起動時刻が一致する委譲先CLIだけを停止し、
-    停止を確かめてから`interrupted`を返す。所有していたagents_serverのプロセスは止めない。以後の`send_message`は同じ会話を再開する。
-    """
-    result = (
-        await _manager().kill(session_id, timeout, stop, force=True)
-        if force
-        else await _manager().kill(session_id, timeout, stop)
-    )
-    if result_projection.is_finalized_wait_statement(result) or (
-        not stop and result_projection.has_unobserved_children(result)
-    ):
-        return result_projection.with_result_next_action(result, result.get("label"))
-    return result
-
-
-@mcp.tool(
-    name="stop",
-    title="終了済みsessionの破棄",
-    annotations=ToolAnnotations(destructive_hint=True),
-    structured_output=True,
-)
-async def stop_session(session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)]) -> dict[str, Any]:
-    """再開する予定の無い終了済みsessionを明示的に破棄する。
-
-    statusLineの表示対象と`list`の応答から除き、backendがsession専用に保持する資源を解放する。
-    実行中turnを持つsessionは破棄しない。中断が必要な場合は先に`kill`を発行する。
-    破棄後も同じ`session_id`への`send_message`で会話を暗黙再開できる。
-    成功時は空のオブジェクトを返し、失敗は例外で示す。
-    """
-    return await _manager().stop(session_id)
-
-
-@mcp.tool(
-    name="list",
-    title="委譲sessionの一覧",
-    # 内部で保持期限に達したsessionを失効させるが、保持期限のタイマーが同じ時刻に行う失効を先に反映するだけで、
-    # 呼び出しの有無や回数によって観測できる状態は変わらない。Claude Codeは読み取り専用のツールを、
-    # 実行済みの可能性がある接続断の後も再試行する。
-    annotations=ToolAnnotations(read_only_hint=True),
-    structured_output=True,
-)
-async def list_sessions(
-    include_terminated: Annotated[
-        bool,
-        Field(
-            description=parameter_description(
-                "真のとき、未回収結果を持たない終了済みと`expired`のsessionも返す。除いた件数があるときだけ`omitted`へ返す。"
-            )
-        ),
-    ] = False,
-) -> dict[str, Any]:
-    """保持中のsessionの状態を開始順に返す。
-
-    所有する`root_session_id`を常に返す。
-    各sessionの`session_id`・`status`と現在の`engine`・`model`・`effort`を返す。
-    稼働中のsessionへ最終活動時刻からの経過秒数`seconds_since_activity`を加える。
-    ClaudeとCodexのAPI再試行中は`api_error`に種別、HTTPステータスと経過秒を返す。
-    Claudeの`api_retry`が示す次の再試行予定時刻は`retry_at`へ返す。
-    Claude Codeの利用上限（Weekly limitと5時間）の解除待ちでは`api_error.type`が`usage_limit`となり、
-    種類の`limit_type`と解除予定時刻の`resets_at`も返す。
-    解除待ちのsessionは解除後に同じsessionで作業を続ける。
-    起動条件は`show`で取得する。
-    結果本文は返さないため、終了の観測と結果の受領には`atk agents wait`を使う。
-    表示範囲を指定しない場合は未回収結果を持たない終了済みまたは`expired`のsessionを除き、除いた件数を`omitted`へ返す。
-    全件が必要な場合は`include_terminated`へ真を渡す。除いた件数が0なら`omitted`は省く。
-    保持していた`session_id`を失った場合の回復と、並行する委譲先の残作業の把握へ用いる。
-    照会したサーバーの起動単位を`queried_server_instance`へ、各sessionを所有するサーバーの起動単位を`owner_server_instance`へ返す。
-    共有管理サービスでは退出しておらずプロセスが生存している世代を`server_generations`へ返し、受付中の世代（`current`）と照会した世代（`queried`）を示す。
-    同じ親会話のうち別の世代がまだ所有するsessionも一覧へ含め、応答しなかった世代は`unreachable_generations`へ次の操作（`next_action`）とともに返す。
-    """
-    manager = _manager()
-    response = await manager.list_sessions(include_terminated=include_terminated)
-    response["queried_server_instance"] = session_registry.owner_server_instance()
-    if _SERVICE_MANAGERS is not None:
-        foreign = await _SERVICE_MANAGERS.other_generation_sessions(manager, include_terminated=include_terminated)
-        listed = {item["session_id"] for item in response["sessions"]}
-        response["sessions"].extend(item for item in foreign["sessions"] if item["session_id"] not in listed)
-        if foreign["unreachable"]:
-            response["unreachable_generations"] = foreign["unreachable"]
-    if _SERVICE_MANAGERS is not None and (generations := await _SERVICE_MANAGERS.generations()):
-        response["server_generations"] = generations
-    return response
 
 
 def relay_result(
@@ -700,72 +321,6 @@ def relay_result(
 
 
 @mcp.tool(
-    name="show",
-    title="委譲sessionの詳細",
-    # `list`と同じく、期限に達したsessionの失効を先に反映するだけである。
-    annotations=ToolAnnotations(read_only_hint=True),
-    structured_output=True,
-)
-async def show_session(
-    session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
-    verbose: Annotated[
-        bool,
-        Field(
-            description=parameter_description(
-                "真のとき、engine、model、effort、開始・更新時刻、turn番号および解決可能なroot sessionも返す。"
-            )
-        ),
-    ] = False,
-) -> dict[str, Any]:
-    """1件のsessionについて、文脈復旧またはトラブルシューティング用の詳細を返す。
-
-    `verbose`を指定しない場合は識別名、起動prompt、cwd、種別、model_type、status、結果の有無および進行中の停滞診断を返す。
-    `model_type`は工程別設定の種別名、または起動ツールの`model_type`へ渡した候補列である。
-    停滞診断の`seconds_since_activity`はツール呼び出しを含む最後の活動からの経過秒数であり、停滞の可能性はこの値で判定する。
-    ClaudeとCodexのAPI再試行中は`api_error`に種別、HTTPステータスと経過秒を返す。
-    Claudeの`api_retry`が示す次の再試行予定時刻は`retry_at`へ返す。
-    Claude Codeの利用上限（Weekly limitと5時間）の解除待ちでは`api_error.type`が`usage_limit`となり、
-    種類の`limit_type`と解除予定時刻の`resets_at`も返す。
-    解除待ちのsessionは解除後に同じsessionで作業を続ける。
-    `status`が`running`で未完了のツール呼び出しがある場合は、`active_tool_uses`へ各呼び出しの種別、開始時刻および入力の要約を返す。
-    前回の照会と同じ呼び出しが同じ開始時刻で続いている場合も、長時間のコマンドの実行中として扱う。
-    `status`が`running`で、このsessionが`start`で起動し終了をまだ観測していない子sessionがある場合は、
-    安定した順序の`live_child_sessions`（`session_id`と`cwd`の対）を返す。
-    この一覧は子の終了を観測するまで残るため、子が稼働中である根拠にしない。
-    子の状態は、子の`session_id`を渡した`show`の`status`と`seconds_since_activity`で判定する。
-    `cwd`を解決できない識別子は`live_child_session_ids_without_cwd`へ分けて返し、その識別子へは追送と打ち切りを発行できない。
-    `result_held`が真のsessionは、委譲先のモデルのturnが終わり、
-    バックグラウンドタスクまたは子sessionの終了か利用上限の解除を待って結果を保留している。
-    活動が止まるため`seconds_since_activity`が増えても停滞を意味しない。追跡中のバックグラウンドタスクは`live_background_tasks`
-    （`task_id`・`task_type`・`description`・`seconds_since_start`）で返す。
-    バックグラウンドタスクの後の結果が不要なら`kill`で保留中の結果を受け取れる。
-    完了通知が届かない保留は、背景実行のBashの上限（Claude Codeで環境変数を設定しない場合は2時間）に余裕を加えた期限で打ち切る。
-    子session・バックグラウンドタスクの完了待ちの保留は追送では確定しない。
-    待機表明の保留を確定した結果は`error`の`heldResultFinalized`が真で、再開したturnの結果ではない。
-    残ったバックグラウンドタスクは`unfinishedBackgroundTasks`、子sessionは
-    `unobservedSessions`に識別子を持つ。`unobservedSessions`だけでは保留の確定と区別できない。
-    終了したsessionが空でない`error`を保持する場合は、`error`を返す。失敗の原因と次の操作の判断に使える。
-    共有の登録簿だけから復元したsessionは`error`を保持しないため返さず、原因は`atk agents wait`の終了行で受け取る。
-    ただし所有するagents_serverが終了を公開せずに終了し、turnを実行するプロセスも存在しないsessionは、
-    `status`を`interrupted`とし、`error`の`interruptionReason`が`owner_processes_exited`を示す。
-    所有するagents_serverの停止で中断したturnは`interruptionReason`が`owner_server_stopped`を示す。
-    所有するagents_serverが状態を公開しなくなった後も委譲先CLIが生存するsessionは`status`を`running`とし、
-    `ownership`へ`owner_lost`、`recorded_processes`、`owner_root_session_id`、`stranded_notice_count`と
-    終了を待つか`kill`の後に`send_message`する`next_action`を返す。旧ルートに残った通知は`notices`で返す。
-    中断の`error`は`diagnostics`へ、そのturnを所有したサーバー起動単位の終了診断への参照を持つ。
-    `diagnostics.status`は`collected`（終了の記録あり）、`incomplete`（記録はあるが終了を示す記録が無く原因を判断できない）、
-    `not_collected`（終了診断の導入前の記録）、`missing`、`unreadable`のいずれかで、`next_action`が読み取り操作を示す。
-    過去に中断したturnがあるsessionは、再開・解放の後も`interrupted_turns`へturn番号・理由・`diagnostics`の組を返す。
-    `verbose=True`はengine、model、effort、開始・更新時刻、turn番号および解決可能なroot sessionも加える。
-    `queried_server_instance`は照会を受け付けたサーバーの起動単位、`owner_server_instance`は所有サーバーの起動単位を示す。
-    終了済みなら登録簿に残る最後の所有者を示し、識別できない値はnullとする。生存確認には`list`の世代一覧も使う。
-    終了時の結果本文は返さないため、受領には`atk agents wait`を使う。
-    """
-    await _manager().take_over_orphaned_session(session_id)
-    return await _manager().show_session(session_id, verbose=verbose)
-
-
-@mcp.tool(
     name="send_to_user_preflight",
     title="完了報告の事前確認",
     description="メイン専用。長い完了報告を書く前に引数なしで呼び、未読・未回収を確認する。送信は行わない。",
@@ -783,7 +338,9 @@ async def send_to_user_preflight(
 @mcp.tool(name="send_to_user", title="ユーザー画面への本文表示", annotations=ToolAnnotations(destructive_hint=False))
 async def send_to_user(
     message: Annotated[str | None, Field(description="表示する日本語のMarkdown本文。body_refとは排他的。")] = None,
-    kind: Annotated[str | None, Field(description="最終の完了報告では completion。途中の報告では省略する")] = None,
+    kind: Annotated[
+        str | None, Field(description="後にツール呼び出しが続く完了報告では completion。それ以外は省略する。")
+    ] = None,
     misdetection: Annotated[
         list[dict[str, str]] | None,
         Field(description="誤検出のときだけcheckとreasonを指定する。表示済みの警告にはさらにdelivery_idを指定する。"),
@@ -950,11 +507,19 @@ async def compact_conversation(
     return await _ui_request("compact_conversation", {"resume": resume} if resume else {})
 
 
-@mcp.tool(name="apply_runtime_changes", title="同一会話への変更反映予約", annotations=ToolAnnotations(destructive_hint=False))
+@mcp.tool(
+    name="apply_runtime_changes",
+    title="同一会話への変更反映予約",
+    description=(
+        "メイン専用。プラグインの再読込とMCPの再接続を予約する。"
+        "受理されたら別の作業を始めず、すぐに現在のターンを終える。反映後の通知で同じ会話の作業に戻る。"
+        "受付は反映完了ではない。agents_server再接続で中断した子は既存の復旧経路で再開する。"
+    ),
+    annotations=ToolAnnotations(destructive_hint=False),
+)
 async def apply_runtime_changes(
     targets: Annotated[list[str], Field(min_length=1, description="plugins、agents_server、pyfltrから重複せず指定")],
 ) -> dict[str, Any]:
-    """メイン専用。ターン完了後のプラグイン再読込・MCP再接続を予約する。受付は反映完了ではない。agents_serverの再接続は子の実行中turnを中断し、既存の復旧で同じ会話を再開する。"""
     if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server", "pyfltr"}:
         raise ValueError("targetsはplugins、agents_server、pyfltrから重複せず指定する")
     return await _ui_request("apply_runtime_changes", {"targets": targets})

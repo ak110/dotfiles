@@ -19,6 +19,7 @@ from agent_toolkit._atk.lane_activity import session_activity as _session_activi
 from agent_toolkit._atk.lane_activity import worktree_activity as _worktree_activity
 from agent_toolkit._atk.lane_cleanup import cleanup_session
 from agent_toolkit._atk.lane_create import prepare as _prepare
+from agent_toolkit._atk.lane_integration_input import IntegrationStepError
 from agent_toolkit._atk.lane_integration_input import atk_script as _atk_script
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
@@ -112,10 +113,22 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="append",
         default=None,
         help=(
-            "判定が数える稼働中の担当（両worktreeをcwdとし、書き込む役割か宣言の無い起動）のうち、統合に合意した担当のsession。"
+            "判定が数える稼働中の担当（レーンの作業ツリーをcwdとし、書き込む役割か宣言の無い起動）のうち、統合に合意した担当のsession。"
             "呼出元とその委譲元の連鎖、explore、書き込まない役割の担当は指定しなくても数えない。複数指定可能。"
         ),
     )
+
+
+def _without_execution_conditions(value: object) -> object:
+    if isinstance(value, dict):
+        return {key: _without_execution_conditions(item) for key, item in value.items() if key != "execution_conditions"}
+    if isinstance(value, list):
+        return [_without_execution_conditions(item) for item in value]
+    return value
+
+
+def _print_result(result: object) -> None:
+    print(json.dumps(_without_execution_conditions(result), ensure_ascii=False))
 
 
 def dispatch(args: argparse.Namespace) -> int:
@@ -130,7 +143,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 listed["orphan_candidates"] = _lane_cleanup.classify_orphans(
                     args.repo.resolve(), records["records"], caller=pathlib.Path.cwd()
                 )
-            print(json.dumps(listed, ensure_ascii=False))
+            _print_result(listed)
             return 1 if listed["errors"] else 0
         except (OSError, ValueError) as error:
             outcome.report_failure(str(error), next_action="指定したリポジトリと所有登録の保存先・読取権限を確認する")
@@ -178,7 +191,7 @@ def dispatch(args: argparse.Namespace) -> int:
             if prepare:
                 path_keys = ("record_path", "stdout_path", "stderr_path")
                 shown["prepare"] = {key: prepare[key] for key in path_keys if key in prepare}
-        print(json.dumps(shown, ensure_ascii=False))
+        _print_result(shown)
         if result.get("target_advanced"):
             outcome.report_warning(
                 f"統合先が準備の時点から進んだ: {result['target_advanced']['actual']}", next_action=result["next_action"]
@@ -202,5 +215,7 @@ def dispatch(args: argparse.Namespace) -> int:
         outcome.report_success("レーン資源の操作が完了した", outcome.ResultKind.VALUE_OUTPUT)
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, managed_temp.ManagedTempError) as error:
+        if isinstance(error, IntegrationStepError):
+            _print_result(error.result)
         outcome.report_failure(str(error), next_action="入力と所有記録、残った資源を確認して同じ操作を再実行してください")
         return 2

@@ -386,9 +386,10 @@ if [ -e "$(which code)" ]; then
 fi
 
 if [ -x "$HOME/.local/bin/claude" ]; then
-    # 計画ファイルの確認用コマンド
-    plans() {
-        local private_notes_root
+    # 処理対象WI一覧の確認用コマンド
+    wi-processing-lists() {
+        local private_notes_root root
+        local claude_config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
         local -a plan_roots
         if ! command -v atk >/dev/null 2>&1; then
             return 1
@@ -397,12 +398,12 @@ if [ -x "$HOME/.local/bin/claude" ]; then
             return 1
         fi
         plan_roots=()
-        if [ -d "$private_notes_root/plans" ]; then
-            plan_roots+=("$private_notes_root/plans")
-        fi
-        if [ -d "$HOME/.claude/plans" ]; then
-            plan_roots+=("$HOME/.claude/plans")
-        fi
+        for root in "$private_notes_root/wi-processing-lists" "$claude_config_dir/wi-processing-lists" \
+            "$private_notes_root/plans" "$claude_config_dir/plans"; do
+            if [ -d "$root" ]; then
+                plan_roots+=("$root")
+            fi
+        done
         if [ "${#plan_roots[@]}" -eq 0 ]; then
             return 0
         fi
@@ -412,7 +413,7 @@ if [ -x "$HOME/.local/bin/claude" ]; then
         fi
         # fzfの--bindはexecute()内で${EDITOR:-nvim}を実行時展開させるためシングルクォートを使う
         # shellcheck disable=SC2016
-        find "${plan_roots[@]}" -type f -name '*.md' ! -name '*.detail.md' -printf '%T@\t%TY-%Tm-%Td %TH:%TM\t%P\t%p\n' |
+        find "${plan_roots[@]}" -type f -name '*.md' ! -name '*.detail.md' -printf '%T@\t%TY-%Tm-%Td %TH:%TM\t%p\n' |
             sort \
                 --numeric-sort \
                 --reverse \
@@ -422,11 +423,12 @@ if [ -x "$HOME/.local/bin/claude" ]; then
                 --delimiter=$'\t' \
                 --with-nth=2,3 \
                 --nth=2,3 \
-                --preview='glow --width=127 -- {4}' \
+                --preview='glow --width=127 -- {3}' \
                 --preview-window='bottom,70%,border-top' \
-                --bind='enter:execute(${EDITOR:-nvim} -- {4})'
+                --bind='enter:execute(${EDITOR:-nvim} -- {3})'
         # --width="${FZF_PREVIEW_COLUMNS:-100}" もありだが固定にしちゃう
     }
+    plans() { wi-processing-lists "$@"; }
 fi
 
 # nvm の bash 補完 (対話シェル専用)。

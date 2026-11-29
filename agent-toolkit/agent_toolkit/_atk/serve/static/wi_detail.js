@@ -116,11 +116,11 @@ function renderMetadata(entry, metadata) {
   }
   for (const item of metadataEntries(entry)) {
     const key = item.key;
-    if (key?.type === 'str' && FRONTMATTER_EXCLUDED_KEYS.has(key.value)) continue;
+    if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
     if (key?.type === 'str' && key.value === 'cooldown_until' && entry.cooldown_until) {
       const deadline = formatDateParts(entry.cooldown_until);
       appendMetadataItem(metadata, key.value, `${deadline.date} ${deadline.time} JST`);
-    } else appendMetadataItem(metadata, formatMetadataKey(key), key?.value === 'state' ? stateLabel(item.value) : item.value, entry);
+    } else appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
   }
   const parts = formatDateParts(entry.updated_at);
   appendMetadataItem(metadata, 'updated_at', parts.time ? `${parts.date} ${parts.time}` : parts.date);
@@ -413,6 +413,7 @@ export function closeDetailDialog({updateUrl = true, force = false} = {}) {
   closeDeleteDialog({restoreFocus: false});
   closeDialog(detailDialog, {restoreFocus: false});
   wiState.currentEntry = null;
+  wiState.unconfirmedDetailSave = null;
   wiState.detailOriginKey = '';
   wiState.detailRefreshRequired = false;
   setTextMessage('detail-alert', '');
@@ -514,6 +515,19 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
     resolvedEntry.content !== wiState.currentEntry.content;
   if (byId('delete-dialog').open && deleteEntrySnapshot(resolvedEntry) !== wiState.deleteDialogEntrySnapshot) {
     deleteConfirmationInvalidated = invalidateDeleteConfirmation() || deleteConfirmationInvalidated;
+  }
+  const unconfirmed = wiState.unconfirmedDetailSave;
+  if (unconfirmed?.sessionGeneration === sessionGeneration && unconfirmed.filename === filename) {
+    if (unconfirmed.matchesSaved(resolvedEntry)) {
+      wiState.unconfirmedDetailSave = null;
+      wiState.detailOriginKey = entryKey(resolvedEntry);
+      displayEntry(resolvedEntry);
+      const message = `${filename}の入力は保存済みです。`;
+      if (unconfirmed.onSuccess) await unconfirmed.onSuccess(message);
+      else setTextMessage('detail-status', message);
+      return true;
+    }
+    if (detailChanged) wiState.unconfirmedDetailSave = null;
   }
   const mode = currentDetailMode();
   if (mode === 'user-comment' && detailChanged) {

@@ -9,10 +9,12 @@ import pytest
 from agent_toolkit._common import completion_exit, session_state
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING
+from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, stop, timing
 from agent_toolkit._hooks import background_tasks as _background_tasks
-from agent_toolkit._hooks import stop
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._testing.helpers import _write_transcript, repl_send_to_user_entries
+from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _HOOKS_PATH = pathlib.Path(__file__).resolve().parents[2] / "hooks" / "hooks.json"
 
@@ -244,6 +246,7 @@ def _recheck_stop(monkeypatch, tmp_path, *, crons, background_tasks=(), decision
     transcript = _write_transcript(tmp_path, [{"type": "assistant", "message": {"stop_reason": "end_turn", "content": []}}])
     payload = {
         "session_id": "recheck",
+        "hook_event_name": "Stop",
         "transcript_path": str(transcript),
         "background_tasks": list(background_tasks),
         "session_crons": crons,
@@ -257,7 +260,20 @@ _COMMON_CRON = {"id": "c1", "schedule": "*/30 * * * *", "recurring": True, "prom
 
 def test_all_waits_done_collects_common_task_before_turn_ends(monkeypatch, tmp_path):
     """全待機の終了を判定したStopの中で回収を終え、実行中に発火時刻を迎えた発火分がidleで届かないようにする。"""
+    monkeypatch.setattr(timing.managed_temp, "find_session_temp", lambda _session: tmp_path)
     assert _recheck_stop(monkeypatch, tmp_path, crons=[_COMMON_CRON]) == ["periodic_recheck_collect"]
+    rows = [json.loads(line) for line in (tmp_path / "hook-timings.jsonl").read_text(encoding="utf-8").splitlines()]
+    stages = {row["stage"] for row in rows if row["operation"] == "stop" and row["status"] == "ok"}
+    assert {
+        "recheck_verdict",
+        "recheck_verdict_requests",
+        "recheck_verdict_paths",
+        "recheck_verdict_marker",
+        "recheck_verdict_transcript",
+        "recheck_verdict_validate_lines",
+        "recheck_verdict_pending_async",
+        "recheck_verdict_collect",
+    } <= stages
 
 
 @pytest.mark.parametrize(
@@ -548,6 +564,61 @@ def test_queued_notifications_yield_without_overriding_block(
 
 
 @pytest.mark.parametrize(
+    ("ending", "blocked"),
+    [("", True), (COMPLETION_ENDING, False), (COMPLETION_ENDING + "\n\n", False), (COMPLETION_ENDING + "\n補足", True)],
+)
+def test_stop_checks_completion_ending(ending, blocked):
+    body = "## 作業完了報告\n検証を終えた。\n\n" + ending
+    result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
+    if blocked:
+        assert result["decision"] == "block"
+        assert COMPLETION_ENDING in str(result["reason"])
+    else:
+        assert not result
+
+
+def test_stop_checks_pending_delegation_before_plain_completion(monkeypatch):
+    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: "未回収の担当がいる。")
+    body = "## 作業完了報告\n検証を終えた。\n\n" + COMPLETION_ENDING
+    result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
+    assert result["decision"] == "block"
+    assert "未回収の担当がいる。" in str(result["reason"])
+
+
+@pytest.mark.parametrize("broken", ["delegation", "clock"])
+def test_public_stop_checks_completion_ending_even_if_observation_fails(monkeypatch, broken):
+    def unavailable(*_args):
+        raise PermissionError("試験用の参照障害")
+
+    if broken == "delegation":
+        monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", unavailable)
+    else:
+        monkeypatch.setattr(clock_claims, "warning", unavailable)
+    result = _run_hook_in_process(
+        "stop",
+        {
+            "hook_event_name": "Stop",
+            "session_id": "final-completion",
+            "last_assistant_message": "## 作業完了報告\n検証を終えた。",
+        },
+    )
+    assert result.returncode == 0 and not result.stderr
+    response = json.loads(result.stdout or "{}")
+    assert response.get("decision") == "block"
+    assert "固定文がない" in response["reason"]
+    assert COMPLETION_ENDING in response["reason"]
+
+
+def test_stop_warns_about_unverified_clock_claim_in_plain_completion():
+    body = "## 作業完了報告\ndateで確認: 17時48分\n\n" + COMPLETION_ENDING
+    result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
+    assert "decision" not in result
+    output = result["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    assert "対応する日時取得結果を確認できない" in output["additionalContext"]
+
+
+@pytest.mark.parametrize(
     ("case", "approved"),
     [
         ("clear", True),
@@ -565,7 +636,9 @@ def test_stop_completion_exit_verdict(case, approved, monkeypatch, tmp_path):
     launch = "a" * 32
     monkeypatch.setenv(completion_exit.LAUNCH_ENV, launch)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
+    _replace_checks(
+        monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES if name != "completion_report_gate"}
+    )
     if case == "blocked":
         _replace_checks(monkeypatch, {"run_skill_report_gate": ("block", "作業が残っている")})
     state = completion_exit.state_path(launch, root=tmp_path)
@@ -622,6 +695,7 @@ def test_stop_completion_exit_verdict(case, approved, monkeypatch, tmp_path):
             {
                 "session_id": "stop-completion",
                 "transcript_path": str(transcript),
+                "last_assistant_message": "…",
                 "background_tasks": [{"id": "held", "type": "local_bash", "status": "running"}] if case == "background" else [],
             }
         )

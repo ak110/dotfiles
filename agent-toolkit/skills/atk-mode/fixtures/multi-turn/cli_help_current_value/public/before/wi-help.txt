@@ -1,0 +1,6 @@
+使用法: ./wi-queue wi <コマンド>
+
+実行例:
+
+  ./wi-queue wi list
+  ./wi-queue wi show 20260901-072734-001

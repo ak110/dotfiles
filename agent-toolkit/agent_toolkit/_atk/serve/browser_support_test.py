@@ -30,7 +30,7 @@ from agent_toolkit._common import host_homes, state_paths
 from agent_toolkit._common import private_notes as private_notes_store
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import git_repository, isolation, wi_entry_files
-from agent_toolkit._testing.pytest_plugin import _BROWSER_EVIDENCE
+from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
 _LONG_UNKNOWN_FRONTMATTER_KEY = "unknown_" + "x" * (500 - len("unknown_"))
@@ -327,17 +327,28 @@ async def _browser_fixture(
     async def traced_context(**kwargs: Any) -> playwright.async_api.BrowserContext:
         context = await create_context(**kwargs)
         contexts.append(context)
+        request.node.stash[_BROWSER_CONTEXTS] = len(contexts)
         await context.tracing.start(screenshots=True, snapshots=True, sources=True)
         close = context.close
         index = len(contexts)
 
         async def close_with_evidence(**options: Any) -> None:
+            errors = request.node.stash.setdefault(_BROWSER_SAVE_ERRORS, {})
             try:
                 for number, page in enumerate(context.pages):
-                    with contextlib.suppress(Exception):
-                        await page.screenshot(path=evidence / f"{index}-{number}.png")
-                await context.tracing.stop(path=evidence / f"{index}-trace.zip")
+                    png = f"{index}-{number}.png"
+                    try:
+                        await page.screenshot(path=evidence / png)
+                    except Exception as error:
+                        errors[png] = str(error)
+                trace = f"{index}-trace.zip"
+                try:
+                    await context.tracing.stop(path=evidence / trace)
+                except Exception as error:
+                    errors[trace] = str(error)
+                    request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             except Exception as error:
+                errors["PNG"] = str(error)
                 request.node.add_report_section("teardown", "ブラウザー証拠保存", str(error))
             finally:
                 await close(**options)

@@ -42,6 +42,7 @@ _ALLOWED_BARE_IDENTIFIERS = frozenset(
         "PR",
         "Python",
         "PowerShell",
+        "WI",
         "UWI",
         "AWI",
     }

@@ -1,5 +1,5 @@
 export type BackgroundWait = { id: string; command: string; replExpiresAt?: number };
-export type RuntimeChange = { id: string; targets: string[]; phase: "pending" | "running" | "done"; results: { target: string; text?: string; context?: readonly string[]; ref?: number; error?: string }[]; notified: boolean };
+export type RuntimeChange = { id: string; targets: string[]; applyBy: number; ackFile?: string; turnId?: string; phase: "pending" | "running" | "done"; results: { target: string; text?: string; context?: readonly string[]; ref?: number; error?: string }[] };
 
 declare module "claude-code" {
   interface PluginState {

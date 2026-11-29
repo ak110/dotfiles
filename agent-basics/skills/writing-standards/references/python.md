@@ -1,9 +1,9 @@
 # Python記述スタイル
 
-本書は、Pythonのコードとテスト（pytest）を書く・直す・レビューする時に、一般知識から導けない固有の事実と採る書き方を示す。
-一般知識で導ける作法を書かないのは`agent-basics:writing-standards/references/quality-principles-subtraction.md`の適用である。
-危険な構文を避ける規定は`agent-basics:writing-standards/references/quality-principles-constraints.md`の適用である。
-ruff、pylint、型検査が導入されている環境では、その診断に従う。
+Pythonを書く・直す・レビューする時は「import・型・docstring」を確認し、コードが扱う境界と実行環境から他の節を選ぶ。
+pytestは「テストコード（pytest）」、解析結果への対応は「静的解析の誤検出と抑制」を使う。
+導入済みのruff、pylint、型検査の診断に従う。
+入力検証と安全な構文は検査の導入有無によらず守る（原則4）。
 
 ## 言語スタイル
 
@@ -17,7 +17,8 @@ ruff、pylint、型検査が導入されている環境では、その診断に�
 
 ### 標準ライブラリとログ
 
-- 表形式のデータの処理を新しく選ぶ時は`pandas`より`polars`を選び、既存のプロジェクトでは採用済みのものに合わせる。
+- 表形式の処理に使うライブラリは、データ量と連携先の型からpandas・polarsなどを比べる。
+  既存プロジェクトでは採用済みのものに合わせる。
 - シグネチャの都合で受けるが使わない引数は、関数の先頭で`del xxx # noqa`と書く。
 - `Literal`で分岐する時は、`assert_never`などで全ての場合を網羅したことを確かめる。
 - `subprocess`をテキストモード（`text=True`か`encoding`の指定）で起動すると、Windowsでは入力の`\n`が`\r\n`へ変わる。

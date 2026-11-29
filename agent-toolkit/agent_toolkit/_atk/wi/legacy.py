@@ -34,17 +34,30 @@ _LEGACY_RESERVATION_TYPES = ("feedback", WI_TYPE_AWI)
 """
 
 
-def _with_type_frontmatter(text: str, entry_type: str) -> str | None:
+def legacy_entry_layout(path: pathlib.Path) -> tuple[str, str | None] | None:
+    if path.suffix != ".md":
+        return None
+    parts = path.parts
+    if len(parts) == 2 and parts[0] in WI_STATES:
+        return parts[0], None
+    if len(parts) == 3 and parts[1] in WI_STATES and (entry_type := _LEGACY_TYPE_DIRECTORIES.get(parts[0])) is not None:
+        return parts[1], entry_type
+    return None
+
+
+def migrate_legacy_entry_text(text: str, layout: tuple[str, str | None]) -> str | None:
+    state, entry_type = layout
     parsed = parse_frontmatter(text)
     if parsed is None:
         return None
-    data, body = parsed
-    if data.get("type") is not None:
-        return text
-    ordered = {"target_repo": data["target_repo"]} if "target_repo" in data else {}
-    ordered["type"] = entry_type
-    ordered.update((key, value) for key, value in data.items() if key not in ordered)
-    return serialize_frontmatter(ordered, body)
+    metadata, body = parsed
+    if entry_type is not None and metadata.get("type") is None:
+        ordered = {"target_repo": metadata["target_repo"]} if "target_repo" in metadata else {}
+        ordered["type"] = entry_type
+        ordered.update((key, value) for key, value in metadata.items() if key not in ordered)
+        metadata = ordered
+    metadata["state"] = WI_STATE_PROCESSING if state == WI_STATE_PLANNING else state
+    return serialize_frontmatter(metadata, body)
 
 
 def _plan_legacy_migration(
@@ -64,10 +77,8 @@ def _plan_legacy_migration(
                 continue
             if path.name == ".gitkeep":
                 continue
-            if legacy_dir.name == "editing":
-                errors.append(f"エントリとして解釈できないファイル: {path}")
-                continue
-            if len(relative.parts) != (2 if entry_type is not None else 1) or path.suffix != ".md":
+            layout = legacy_entry_layout(path.relative_to(private_notes))
+            if layout is None:
                 errors.append(f"エントリとして解釈できないファイル: {path}")
                 continue
             try:
@@ -80,16 +91,10 @@ def _plan_legacy_migration(
             if destination.exists() or destination in destinations or destination.name in destination_names:
                 errors.append(f"移行先が既に存在: {destination}")
                 continue
-            text = path.read_text(encoding="utf-8")
-            migrated = _with_type_frontmatter(text, entry_type) if entry_type is not None else text
-            parsed = parse_frontmatter(migrated) if migrated is not None else None
-            if parsed is None:
+            migrated = migrate_legacy_entry_text(path.read_text(encoding="utf-8"), layout)
+            if migrated is None:
                 errors.append(f"frontmatterが不正: {path}")
                 continue
-            metadata, body = parsed
-            state = relative.parts[0] if entry_type is not None else legacy_dir.name
-            metadata["state"] = WI_STATE_PROCESSING if state == WI_STATE_PLANNING else state
-            migrated = serialize_frontmatter(metadata, body)
             destinations.add(destination)
             destination_names.add(destination.name)
             planned.append((path, destination, migrated))

@@ -152,7 +152,7 @@ export async function createEntry(event) {
   let outcome = 'ok';
   try {
     const result = await (runPending('create', {
-      container: byId('create-form'), button: byId('create-submit-button'), busyLabel: '追加中'
+      container: byId('create-form'), button: byId('create-submit-button')
     }, () => api(isBatch ? '/api/entries/batch' : '/api/entries', {
       method: 'POST', body: JSON.stringify(payload), timing: operation.timing
     })));

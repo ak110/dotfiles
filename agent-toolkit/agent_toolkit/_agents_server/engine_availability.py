@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._atk.usage_limit_policy import should_wait
 
 # engineの可用性に起因し、別候補なら結果が変わり得る失敗の識別子。
 # `codex app-server generate-json-schema`が出力する`CodexErrorInfo`列挙のうち、
@@ -56,6 +57,13 @@ def waits_for_usage_limit(error: Mapping[str, Any]) -> bool:
     return isinstance(error.get("usageLimit"), dict)
 
 
+def codex_quota_exclusion(reason: str) -> bool:
+    # 旧版はこの診断文を候補除外として保存していた。pyfltr: allow-comment
+    return reason == "usageLimitExceeded" or (
+        reason.startswith("Codexの接続を開始していない（provider=") and "ordinaryUsageAllowed=false" in reason
+    )
+
+
 def unavailable_api_status(error: Mapping[str, Any]) -> Any:
     """`apiErrorStatus`が可用性の失敗のHTTPステータスであればその値を、そうでなければ`None`を返す。"""
     status = error.get("apiErrorStatus")
@@ -82,16 +90,14 @@ def unavailable_reason(
     api_status_reason: Callable[[Any], str] = str,
     other_reason: Callable[[Mapping[str, Any]], str | None] | None = None,
 ) -> str | None:
-    """失敗で終了したsessionが、engineの可用性を理由に失敗した場合の除外理由を返す。
-
-    `codexErrorInfo`の可用性の区分、利用上限（除外しない）、可用性のHTTPステータスの順に判定する。
-    `api_status_reason`はHTTPステータスから除外理由を求め、`other_reason`はいずれにも当たらない失敗の`error`から
-    engine固有の除外理由を判定する。
-    """
     error = failure_error(session)
     if error is None:
         return None
     reason = error_info_reason(error)
+    if session.engine == "codex" and reason == "usageLimitExceeded":
+        window = error.get("usageLimit")
+        limit_type = window.get("type") if isinstance(window, dict) else None
+        return None if should_wait("codex", limit_type if isinstance(limit_type, str) else None) else reason
     if reason is not None:
         return reason
     if waits_for_usage_limit(error):

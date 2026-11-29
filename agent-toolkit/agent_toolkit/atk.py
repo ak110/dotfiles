@@ -1,24 +1,4 @@
 # PYTHON_ARGCOMPLETE_OK
-"""agent-toolkitプラグイン提供CLI`atk`のPEP 723 entrypoint。
-
-サブコマンド構成は`atk wi <sub>`・`atk plans <sub>`・`atk serve`・`atk config <sub>`・`atk agents <sub>`・
-`atk wait-schedule`・
-`atk worktree-stash <sub>`・`atk review-table <sub>`・
-`atk review-audit <sub>`・`atk run-script <script> -- <引数>`・
-`atk run-skill <スキル名>`形式とする。
-AWIとUWIを平坦なメッセージキューとして扱い、種別はfrontmatterの`type`で識別する。
-
-- config show/get/set/apply-preset: XDG関連パス・モデル設定の確認・変更
-- plans commit/list: 現行計画またはCI対応レビュー指摘管理表の保存と作業中計画の一覧
-- wait-schedule: 公開情報から委譲待機用のcron式と定期再確認のpromptをJSONで出力する
-- agents wait/notify/list/show: 委譲sessionの待機・通知・一覧・詳細表示
-- run-script: plugin内部スクリプトを安定した公開名で実行する
-- run-skill: 定期実行から任意のスキルを自律モードで1回実行する
-
-各サブコマンドの引数の登録と実行は、それぞれのモジュールの`build_parser`と`dispatch`が持つ
-（`atk wi`配下は`agent_toolkit._atk.wi.cli`）。本モジュールは共通の前処理（旧形式の引数の解決、出力の保存、
-managed-tempの掃引）と、サブコマンドの登録表・実行の登録表だけを持つ。
-"""
 
 import argparse
 import dataclasses
@@ -108,6 +88,9 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
     return new_argv, str(candidate_path)
 
 
+_PROCESSING_LIST_COMMAND = "wi-processing-lists"
+
+
 # 関数の参照もlazy importを解決するため、属性へは呼び出し時に触れる。
 # pylint: disable=unnecessary-lambda
 _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None]], ...] = (
@@ -117,7 +100,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("wi", lambda parser: _wi_cli.build_parser(parser)),
     ("run-script", lambda parser: _run_script.build_parser(parser)),
     ("run-skill", lambda parser: _run_skill.build_parser(parser)),
-    ("plans", lambda parser: _plans.build_parser(parser)),
+    (_PROCESSING_LIST_COMMAND, lambda parser: _plans.build_parser(parser)),
     ("serve", lambda parser: _serve_command.build_parser(parser)),
     ("config", lambda parser: _config_cmd.build_parser(parser)),
     ("wait-schedule", lambda parser: _wait_schedule_cmd.build_parser(parser)),
@@ -144,8 +127,11 @@ def _build_parser(command: str | None = None) -> argparse.ArgumentParser:
         show_help_when_missing=True,
     )
     for name, register in _PARSER_REGISTRATIONS:
-        subparser = _atk_help.add_command(top, name, **_atk_help.HELP[f"atk {name}"])
-        if command is None or name == command:
+        if name == _PROCESSING_LIST_COMMAND:
+            subparser = _atk_help.add_command(top, name, aliases=["plans"], **_atk_help.HELP["atk wi-processing-lists"])
+        else:
+            subparser = _atk_help.add_command(top, name, **_atk_help.HELP[f"atk {name}"])
+        if command is None or name == command or (name == _PROCESSING_LIST_COMMAND and command == "plans"):
             register(subparser)
     for name, register in (
         ("review-table", lambda: _review_table_cli.build_parser(top)),
@@ -326,7 +312,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
         refresh=_usage_refresh.ensure_fresh,
         observe_usage=_usage_refresh.refresh_for_display,
     ),
-    "plans": lambda invocation: _plans.dispatch_command(invocation.args, home=invocation.home),
+    _PROCESSING_LIST_COMMAND: lambda invocation: _plans.dispatch_command(invocation.args, home=invocation.home),
     "review-table": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _review_table_cli.dispatch),
     "review-audit": lambda invocation: _cli_support.run_rejecting_value_error(invocation.args, _review_audit.dispatch),
     "wi": lambda invocation: _wi_cli.dispatch(
@@ -355,6 +341,7 @@ def main(
         ("config", "repos"): "list",
         ("wi",): "list",
         ("plans",): "list",
+        (_PROCESSING_LIST_COMMAND,): "list",
         ("agents",): "list",
         ("lane",): "--help",
         ("worktree-stash",): "--help",
@@ -375,6 +362,8 @@ def main(
             main(argv, home=home, now=now, _output_capture_active=True)
         return
     args = parser.parse_args(raw_argv)
+    if args.command == "plans":
+        args.command = _PROCESSING_LIST_COMMAND
     args._saved_show_fields = _saved_show_fields
     if _is_wi_draft_preview(args):
         # 原文のCRLFがWindowsのstdoutでCRCRLFへ変わるため、原稿表示では改行変換を止める。
@@ -447,9 +436,11 @@ def main(
 
 def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
     match args.command:
+        case "wait-schedule":
+            return args.prompt_only
         case "wi":
             return args.wi_subcommand in {"grep", "show", "list"} or _is_wi_draft_preview(args)
-        case "plans":
+        case "wi-processing-lists":
             return args.plans_subcommand == "list"
         case "review-table":
             return args.review_table_subcommand in {"show", "validate"}

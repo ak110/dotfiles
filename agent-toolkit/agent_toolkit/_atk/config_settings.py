@@ -32,7 +32,7 @@ MODEL_DEFAULTS = {
     "chores_model": "codex:sol/low,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/low,claude:haiku/low",
     "orchestrate_model": "claude:opus[1m]/medium,codex:sol/medium",
-    "write_model": "agy:gemini-3.8-flash/low,claude:claude-opus-5-5/low",
+    "write_model": "agy:gemini-4-neon/medium",
 }
 
 
@@ -294,7 +294,9 @@ KNOWN_MODELS = {
     # 深さを除いたベース名の双方を受理する。本ツールは深さを`--effort`で別に渡すためベース名を置く。
     # 実物を確認した日付と再検証手段は`docs/development/audit-records.md`の
     # 「agent-toolkit/agent_toolkit/_atk/config.py：Antigravity CLIのモデル指定：2026年9月18日」が持つ。
-    "agy": frozenset({"gemini-4-argon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-oss-120b"}),
+    "agy": frozenset(
+        {"gemini-4-argon", "gemini-4-neon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-oss-120b"}
+    ),
 }
 
 KNOWN_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
@@ -517,8 +519,8 @@ _SETTING_DESCRIPTIONS = {
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
     "serve_web_push": "WI画面を閉じていてもWeb Push通知を送る",
     "serve_web_push_details": "Web Push通知にWIのタイトルと対象リポジトリを含める",
-    "remote_hosts": "設定・計画・エージェント・セッションのSSH接続先",
-    "serve_plans_root": "計画ファイルのローカル保存先の上書き。空ならprivate-notesのplansと~/.claude/plansの両方",
+    "remote_hosts": "設定・処理対象WI一覧・エージェント・セッションのSSH接続先",
+    "serve_plans_root": "処理対象WI一覧と付属記録の表示先の上書き。既定はprivate-notesとClaudeの設定下にある新旧の保存先",
 }
 
 
@@ -623,9 +625,9 @@ def target_key(repo_id: str, branch: str | None) -> str:
     return repo_id if branch is None else f"{repo_id}@{branch}"
 
 
-def resolve_configured_repositories() -> tuple[ConfiguredRepository, ...]:
+def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | None = None) -> tuple[ConfiguredRepository, ...]:
     try:
-        repositories = repository_settings()
+        repositories = repository_settings() if settings is None else settings
         result = []
         for repo_id, item in repositories.items():
             # pathの無い共有登録は、この端末にcloneを関連付けるまで巡回しない。  # pyfltr: allow-comment
@@ -634,13 +636,13 @@ def resolve_configured_repositories() -> tuple[ConfiguredRepository, ...]:
             location = config_repositories.locate(pathlib.Path(item["path"]))
             if location is None:
                 raise ValueError(f"登録先のGit作業ツリーを解決できない: {item['path']}")
-            settings = config_repositories.branch_settings(item)
-            if settings is None:
+            branches = config_repositories.branch_settings(item)
+            if branches is None:
                 result.append(ConfiguredRepository(repo_id, location.worktree, location.common_dir))
                 continue
             result.extend(
-                ConfiguredRepository(repo_id, location.worktree, location.common_dir, branch, settings.default_branch)
-                for branch in settings.branches
+                ConfiguredRepository(repo_id, location.worktree, location.common_dir, branch, branches.default_branch)
+                for branch in branches.branches
             )
         return tuple(result)
     except (OSError, UnicodeError, ValueError) as error:
@@ -688,11 +690,14 @@ def _merged_repositories(local: object, *, require_complete: str | None = None) 
     return merged
 
 
-def repository_branch_settings() -> dict[str, config_repositories.BranchSettings]:
+def repository_branch_settings(
+    *, settings: dict[str, dict[str, Any]] | None = None
+) -> dict[str, config_repositories.BranchSettings]:
+    repositories = repository_settings(check_paths=False) if settings is None else settings
     return {
-        repo_id: settings
-        for repo_id, item in repository_settings(check_paths=False).items()
-        if (settings := config_repositories.branch_settings(item)) is not None
+        repo_id: branch
+        for repo_id, item in repositories.items()
+        if (branch := config_repositories.branch_settings(item)) is not None
     }
 
 

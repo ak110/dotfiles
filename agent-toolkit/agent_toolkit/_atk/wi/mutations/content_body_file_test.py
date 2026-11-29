@@ -14,6 +14,24 @@ from agent_toolkit._testing.wi_mutations_support import _disable_transition_git,
 from agent_toolkit.atk_test import _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 
+def test_agent_edit_guides_restoring_source(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    item = _write_awi_file(notes, "entry.md", body="編集前", source="add-awi-by-user")
+    original = item.read_bytes()
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    monkeypatch.setenv("AI_AGENT", "1")
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(_edit_body_args(tmp_path, item.name, '---\nsource: ""\n---\n編集後'), home=tmp_path)
+    assert item.read_bytes() == original
+    assert "書式例: `source: add-awi-by-user`" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(_edit_body_args(tmp_path, item.name, "---\nsource: add-awi-by-user\n---\n編集後"), home=tmp_path)
+    assert "編集後" in item.read_text(encoding="utf-8")
+
+
 class TestEditBodyFile:
     @pytest.mark.parametrize("newline", ["\n", "\r\n"])
     def test_body_file_preserves_multiline_content(

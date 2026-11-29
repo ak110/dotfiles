@@ -1,0 +1,237 @@
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import functools
+import hashlib
+import json
+import os
+import pathlib
+import stat
+import time
+from collections.abc import Mapping
+
+from agent_toolkit._common import (
+    agents_generation_index,
+    delegated_session,
+    file_lock,
+    process_loop_session,
+    runtime_environment,
+    state_paths,
+)
+from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._common.windows_elevation import current_process_elevated
+
+SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
+UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
+PROCESS_LOOP_MCP_ROOT_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT"
+_MARKER = ".agent-toolkit-plugin-root.json"
+_EXCLUDED = {".venv", "__pycache__", ".git", ".pytest_cache", ".ruff_cache", "node_modules"}
+
+
+def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
+    with runtime_environment.bind(caller):
+        base = state_paths.state_dir() / "services" / "agents-server"
+    if os.name == "nt":
+        suffix = "elevated" if current_process_elevated() else "standard"
+        return base.with_name(f"{base.name}-{suffix}")
+    return base
+
+
+def _published_mcp_root(root: pathlib.Path, caller: runtime_environment.CallerContext) -> pathlib.Path | None:
+    directory = normal_namespace(caller)
+    current = agents_generation_index.current_generation(directory) if directory.is_dir() else None
+    roots = (current.get("root"),) if current else (caller.environment.get(PROCESS_LOOP_MCP_ROOT_ENV), str(root))
+    for value in dict.fromkeys(value for value in roots if isinstance(value, str)):
+        candidate = pathlib.Path(value)
+        if not candidate.is_absolute():
+            continue
+        candidate = candidate.resolve()
+        if (
+            (candidate / "scripts" / "launch.py").is_file()
+            and (candidate / "agent_toolkit" / "agents_server_mcp.py").is_file()
+            and (candidate / "agent_toolkit" / "_agents_server" / "service.py").is_file()
+            and isolated_scope(directory, candidate) is None
+        ):
+            return candidate
+    return None
+
+
+def _uses_explicit_service_route(environment: Mapping[str, str]) -> bool:
+    return bool(environment.get(SCOPE_ENV) or environment.get(UPDATE_ENV) == "1")
+
+
+def prepare_process_loop_mcp_environment(environment: dict[str, str], cwd: pathlib.Path, *, root: pathlib.Path) -> None:
+    environment.pop(PROCESS_LOOP_MCP_ROOT_ENV, None)
+    if _uses_explicit_service_route(environment):
+        return
+    with contextlib.suppress(OSError, ValueError):
+        if selected := _published_mcp_root(root, runtime_environment.CallerContext(environment, cwd)):
+            environment[PROCESS_LOOP_MCP_ROOT_ENV] = str(selected)
+
+
+def process_loop_mcp_launch_root(root: pathlib.Path, environment: Mapping[str, str], cwd: pathlib.Path) -> pathlib.Path:
+    actual_session = environment.get("CLAUDE_CODE_SESSION_ID")
+    if (
+        not actual_session
+        or _uses_explicit_service_route(environment)
+        or delegated_session.is_delegated(environment)
+        or not process_loop_session.is_identified_process_loop_session(actual_session, environment)
+    ):
+        return root
+    if approved := _published_mcp_root(root, runtime_environment.CallerContext(environment, cwd)):
+        return approved
+    raise ActionableError(
+        "統括のMCPを通常の管理領域へ接続できません。公開済みの配布物を確認できませんでした",
+        next_action="通常の管理領域で正式な配布物を準備・反映し、同じ統括の会話でMCPに再接続する",
+    )
+
+
+def source_root(root: pathlib.Path) -> pathlib.Path:
+    root = root.resolve()
+    seen: set[pathlib.Path] = set()
+    while root not in seen:
+        seen.add(root)
+        try:
+            record = json.loads((root.parent / _MARKER).read_bytes())
+        except FileNotFoundError:
+            return root
+        source = pathlib.Path(record["source"])
+        if record.get("root_name") != root.name or not source.is_absolute():
+            raise ValueError("保持配布物の複製元が不正")
+        root = source.resolve()
+    raise ValueError("保持配布物の複製元が循環")
+
+
+def identity(root: pathlib.Path) -> tuple[str, str]:
+    origin = os.path.normcase(str(source_root(root)))
+    return origin, _content_digest(root)
+
+
+def _stamp(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@dataclasses.dataclass(frozen=True)
+class _Distribution:
+    digest: str
+    directories: dict[pathlib.Path, tuple[int, ...]]
+    files: dict[pathlib.Path, tuple[int, ...]]
+    reusable_after_ns: int
+
+    def reusable(self) -> bool:
+        return time.time_ns() > self.reusable_after_ns and self.unchanged()
+
+    def unchanged(self) -> bool:
+        try:
+            return all(_stamp(path.lstat()) == stamp for path, stamp in self.directories.items()) and all(
+                _stamp(path.stat()) == stamp for path, stamp in self.files.items()
+            )
+        except OSError:
+            return False
+
+
+def _content_digest(root: pathlib.Path) -> str:
+    return _read_distribution(root.resolve()).digest
+
+
+@dataclasses.dataclass
+class _Observation:
+    distribution: _Distribution | None = None
+
+
+@functools.lru_cache(maxsize=16)
+def _cached_observation(_root: pathlib.Path) -> _Observation:
+    return _Observation()
+
+
+def _current_digest(root: pathlib.Path) -> str:
+    cache = _cached_observation(root)
+    observed = cache.distribution
+    if observed is None or not observed.reusable():
+        observed = _read_distribution(root)
+        cache.distribution = observed if time.time_ns() > observed.reusable_after_ns else None
+    return observed.digest
+
+
+def _read_distribution(root: pathlib.Path) -> _Distribution:
+    contents = hashlib.sha256()
+    directories = {}
+    observed_files = {}
+    pending = [root]
+    while pending:
+        folder = pending.pop()
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or folder.is_junction():
+            raise ValueError("配布物のフォルダーにリンクがあるため内容を確定できない")
+        directories[folder] = _stamp(info)
+        folders = []
+        files = []
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                path = folder / entry.name
+                if entry.is_dir():
+                    if entry.name not in _EXCLUDED:
+                        folders.append(path)
+                else:
+                    files.append(path)
+        pending.extend(sorted(folders, reverse=True))
+        for path in sorted(files):
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("配布物の通常ファイル以外の内容は比較できない")
+            observed_files[path] = _stamp(info)
+            contents.update(os.fsencode(path.relative_to(root).as_posix()))
+            contents.update(b"\0")
+            with path.open("rb") as stream:
+                contents.update(hashlib.file_digest(stream, "sha256").digest())
+    second_ns = 1_000_000_000
+    latest_coarse_stamp = max(
+        (
+            value
+            for stamps in (directories, observed_files)
+            for item in stamps.values()
+            for value in item[-2:]
+            if value % second_ns == 0
+        ),
+        default=-second_ns,
+    )
+    result = _Distribution(contents.hexdigest(), directories, observed_files, latest_coarse_stamp + second_ns)
+    if not result.unchanged():
+        raise ValueError("読取中に配布物が変化した")
+    return result
+
+
+def _published(directory: pathlib.Path) -> dict[str, str]:
+    try:
+        data = json.loads((directory / "published-distributions.json").read_bytes())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict) or not all(isinstance(value, str) for value in data.values()):
+        raise ValueError("公開済み配布物の記録が不正")
+    return data
+
+
+def isolated_scope(directory: pathlib.Path, root: pathlib.Path) -> str | None:
+    source = os.path.normcase(str(root.resolve()))
+    try:
+        source = os.path.normcase(str(source_root(root)))
+        expected = _published(directory).get(source)
+        if expected is not None and expected == _current_digest(root.resolve()):
+            return None
+    except OSError, ValueError, TypeError, KeyError:
+        pass
+    return f"distribution:{source}"
+
+
+def publish(directory: pathlib.Path, approved: tuple[str, str]) -> None:
+    source, digest = approved
+    with (directory / "published-distributions.lock").open("a+", encoding="utf-8") as handle:
+        file_lock.acquire_lock(handle)
+        try:
+            entries = _published(directory)
+            entries[source] = digest
+            atomic_write(directory / "published-distributions.json", json.dumps(entries, ensure_ascii=False))
+        finally:
+            file_lock.release_lock(handle)

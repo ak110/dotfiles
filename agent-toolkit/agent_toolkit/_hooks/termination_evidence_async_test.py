@@ -44,7 +44,7 @@ def test_public_wait_decision_uses_cli_lock_after_observation_attempt(
         "tool_name": "Bash",
         "tool_use_id": "wait-test",
         "tool_input": {"command": "atk agents wait", "run_in_background": True},
-        "tool_response": {"stdout": "継続中の待機", "stderr": "", "exit_code": 0},
+        "tool_response": {"backgroundTaskId": "wait-background"},
     }
     with contextlib.redirect_stdout(io.StringIO()):
         assert posttooluse.main(json.dumps(wait)) == 0

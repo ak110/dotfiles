@@ -1,7 +1,8 @@
 # 実装の配置と規約
 
 `agent-toolkit/`の実装モジュール、スクリプト、起動、権限設定、`atk serve`の静的資産を新設・変更する時の、このリポジトリ固有の配置と規約である。
-一般の基準は`agent-basics:writing-standards/references/python.md`、`agent-basics:writing-standards/references/check-script-design.md`などにあり、本書はこのリポジトリでの差分だけを持つ。
+配置・importを決める時は最初の節、ローカルや配布先で起動する時は「起動と依存の準備」を読む。
+挙動を変える時は対象の節で、このリポジトリの公開入口、制約、検査との接続を確かめる。
 
 ## agent_toolkitパッケージの配置と層
 
@@ -39,7 +40,8 @@
 ## 常駐CLIと自動起動の判定入力
 
 常駐のCLI（`atk wi process-loop`など）の待機と期限、hookからの自動起動、外部の返却の受理を実装・変更する時は、局所の処理の成立と、呼び出し元の目的の成立を分けて判定する。
-関数名を禁じる一覧、別の監視プロセス、起動履歴の台帳は設けず、設計の時に次を比べる。
+既存の待機・起動・受理の経路で欠陥を検出して復旧できるかを次の観点で調べる。
+足りない場合だけ、監視や履歴の追加による効果と運用費を比べる。
 
 - 待機と期限: 処理を起こすイベント、期限を延ばして起動を許す業務上の事実（対象への投入など）、待機全体の上限を分ける。
   対象外の入力と途切れない入力列を与えた時に、期限が対象の事実だけで動き、呼び出し元へ戻って開始条件、中断、周期の処理を判定し直せるかを比べる。
@@ -83,7 +85,7 @@
    `docs/development/`の該当する設計資料と`concepts.md`も対象に含む。
    ユーザーの操作か画面の観測結果が変わる時だけ、対応するガイドも直す。
 2. 改める前の名前は読み取りの互換用の構造定数として残し、新規作成と改訂の検証だけでエラーにする。
-3. 現行の必須項目は`agent-toolkit:atk-mode/references/plan-format.md`「計画ファイルの構成」、保存済みの旧形式の読み取りは`agent-toolkit:atk-mode/references/plan-legacy-formats.md`に従う。
+3. 現行の必須項目は`agent-toolkit:atk-mode/references/plan-format.md`「処理対象WI一覧の構成」、保存済みの旧形式の読み取りは`agent-toolkit:atk-mode/references/plan-legacy-formats.md`に従う。
 
 ## atk serveの静的資産
 

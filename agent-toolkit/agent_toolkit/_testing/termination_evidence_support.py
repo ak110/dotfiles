@@ -156,7 +156,7 @@ def public_decision(directory: pathlib.Path, document: dict[str, Any]) -> tuple[
     return status, stderr.getvalue()
 
 
-def _queued_command(directory: pathlib.Path, uuid: str, prompt: str, origin: str) -> None:
+def _queued_command(directory: pathlib.Path, uuid: str, prompt: str | list[dict[str, object]], origin: str) -> None:
     """ターンの途中に届いた入力を、Claude Codeのセッション記録の`queued_command`の形で追記する。"""
     entry = {
         "type": "attachment",

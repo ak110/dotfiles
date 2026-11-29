@@ -4,13 +4,22 @@ import json
 import pathlib
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 
 import pytest
 
 from agent_toolkit._common import session_state
 from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
-from agent_toolkit._hooks import busy_loop_guard, delivered_repost_gate, stop, termination_evidence
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING
+from agent_toolkit._hooks import (
+    busy_loop_guard,
+    delivered_repost_gate,
+    process_loop_exit_gate,
+    run_skill_report_gate,
+    stop,
+    termination_evidence,
+)
 from agent_toolkit._testing.helpers import repl_send_to_user_entries
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
@@ -147,11 +156,7 @@ def test_unchanged_periodic_wait_does_not_repost_previous_correction(tmp_path: p
         last_assistant_message=answer,
         background_tasks=[{"id": "wait-task", "type": "Bash", "status": "running"}],
     )
-    result = stop.evaluate(json.dumps(payload))
-    if answer and answer != "…":
-        assert "delivered_repost_gate" in str(result)
-    else:
-        assert result == {}
+    assert stop.evaluate(json.dumps(payload)) == {}
 
 
 def _send(entries: list[dict], tmp_path: pathlib.Path, message: str, *, repl: bool) -> dict:
@@ -192,10 +197,9 @@ def test_correction_recovery_sends_once(tmp_path: pathlib.Path, repl: bool, warn
     entries.append({"type": "attachment", "attachment": {"commandMode": "task-notification", "prompt": _TASK}})
     assert stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message="…"))) == {}
     entries.append(_human("別の不具合を直して。"))
-    assert (
-        stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message="新しい成果を報告する。")))["decision"]
-        == "block"
-    )
+    body = "新しい成果を報告する。"
+    entries.append({"type": "assistant", "message": {"content": [{"type": "text", "text": body}]}})
+    assert stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message=body))) == {}
 
 
 def _ui_result(call: str, receipt: dict | bool) -> dict:
@@ -259,11 +263,25 @@ def runtime_review_stop(tmp_path: pathlib.Path, receipt: dict, machine: str, *, 
 @pytest.mark.parametrize("ok", [False, True])
 @pytest.mark.parametrize("final", [False, True])
 def test_runtime_receipt_allows_pause_but_not_completion(tmp_path: pathlib.Path, machine: str, ok: bool, final: bool) -> None:
-    result = runtime_review_stop(tmp_path, {"id": "c" * 32, "ok": ok}, machine, final=final)
+    result = runtime_review_stop(
+        tmp_path, {"id": "c" * 32, "ok": ok, "applyBy": time.time() * 1000 + 30_000}, machine, final=final
+    )
     if final:
-        assert "delivered_repost_gate" in str(result)
+        assert "completion_report_gate" in str(result) and COMPLETION_ENDING in str(result)
     else:
         assert result == {}
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_runtime_wait_only_exempts_the_process_loop_exit_gate(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, expired: bool
+) -> None:
+    monkeypatch.setattr(process_loop_exit_gate, "evaluate", lambda _: ("block", "巡回継続の判定"))
+    monkeypatch.setattr(run_skill_report_gate, "evaluate", lambda _: ("block", "別の保護"))
+    when = time.time() * 1000 + (-1 if expired else 30_000)
+    result = runtime_review_stop(tmp_path, {"id": "c" * 32, "ok": True, "applyBy": when}, "periodic")
+    assert ("巡回継続の判定" in str(result)) is expired
+    assert "別の保護" in str(result)
 
 
 @pytest.mark.cpu_limit(1.0, reason="実Stopに続けてClaude CodeのFunction hooks試験用コピーを構成する")
@@ -279,7 +297,7 @@ def test_runtime_stop_then_function_hook(tmp_path: pathlib.Path, host_environ: C
             "agents_serverの再接続は実行中の子turnを中断し、既存の復旧で同じ会話を再開する。"
         ),
     }
-    stop_result = runtime_review_stop(tmp_path, receipt, "periodic")
+    stop_result = runtime_review_stop(tmp_path, {**receipt, "applyBy": time.time() * 1000 + 30_000}, "periodic")
     evidence = {"receipt": receipt, "prompt": PERIODIC_RECHECK_PROMPT, "answer": "…", "output": stop_result}
     source = pathlib.Path(__file__).resolve().parents[2]
     plugin = tmp_path / "agent-toolkit"

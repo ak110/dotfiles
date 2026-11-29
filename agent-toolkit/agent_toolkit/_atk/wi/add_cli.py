@@ -47,16 +47,18 @@ from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
 
+_DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、次回の選定で扱います（next-run）。"
 
-def _require_process_wi_timing(
+
+def _resolve_process_wi_timing(
     args: argparse.Namespace,
     data: dict[str, object],
     target_repo: str | None,
     matches_submit_bindings: Callable[[object, str], bool],
-) -> bool:
+) -> str | None:
     timing = getattr(args, "process_wi_timing", None)
     if args.type != WI_TYPE_AWI:
-        return False
+        return None
     in_process_wi = os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1" or args.source == "process-wi"
     if not in_process_wi and data.get("source") == "process-wi":
         bindings = data.get("wi_submit_bindings")
@@ -65,17 +67,14 @@ def _require_process_wi_timing(
             if isinstance(raw_target_repo, str) and matches_submit_bindings(
                 bindings, resolve_repo_id_or_raise(raw_target_repo)
             ):
-                return False
+                return None
         in_process_wi = True
-    next_action = "--process-wi-timing に this-run（今回）か next-run（次回）を指定して再投入する"
     if in_process_wi and timing is None and getattr(args, "hold", False):
         raise WebInputError(
             "process-wi実行中のAWIは--holdで保存できない",
-            next_action=f"--holdを外し、{next_action}",
+            next_action="--holdを外して再投入する。今回の選定に加える場合は--process-wi-timing this-runを指定する",
         )
-    if in_process_wi and timing is None:
-        raise WebInputError("process-wi実行中のAWI投入には対処の時機が必要", next_action=next_action)
-    return timing == "this-run"
+    return "next-run" if in_process_wi and timing is None else timing
 
 
 def _draft_namespace() -> str | None:
@@ -114,7 +113,7 @@ def cmd_add(
             sys.exit(1)
         messages = [message]
     validation_errors: list[WebInputError] = []
-    join_current = False
+    timings: set[str] = set()
     for message in messages:
         try:
             if is_agent_environment() and _user_comment.has_reserved_heading(message):
@@ -123,7 +122,8 @@ def cmd_add(
                     next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
-            join_current = _require_process_wi_timing(args, frontmatter, target_repo, matches_submit_bindings) or join_current
+            if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, matches_submit_bindings)) is not None:
+                timings.add(timing)
             _require_agent_source(frontmatter, args.source)
             try:
                 require_agent_awi_sections(
@@ -213,6 +213,7 @@ def cmd_add(
     namespace = _draft_namespace()
     initial_state = WI_STATE_HOLD if hold else WI_STATE_INBOX
     detailed = bool(getattr(args, "detailed", False))
+    default_timing = "next-run" in timings and getattr(args, "process_wi_timing", None) is None
     sources = [str(pathlib.Path(path).expanduser().resolve()) for path in body_files] if body_files else ["エディター入力"]
     try:
         if args.dry_run:
@@ -286,6 +287,8 @@ def cmd_add(
             for message in messages:
                 warn_prevention_coverage(message, entry_type=args.type)
             _outcome.report_success("投入前の検証が成立した（--dry-runのため保存していない）")
+            if default_timing:
+                _outcome.report_info(_DEFAULT_TIMING_INFO)
             if args.type == WI_TYPE_AWI:
                 print_deferral_candidates(messages, sources)
             return
@@ -340,9 +343,11 @@ def cmd_add(
     for filename in generated:
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, filename), home)}")
         add.print_entry_details(saved_details[filename])
+    if default_timing:
+        _outcome.report_info(_DEFAULT_TIMING_INFO)
     if args.type == WI_TYPE_AWI:
         print_deferral_candidates(messages, sources)
-    if join_current:
+    if "this-run" in timings:
         print(
             "次の操作: process-wi-additions.mdに従い、pick-wi-check --mergeで選定へ加え、"
             "atk wi start-processingの後に同じ担当へ追送する。",

@@ -37,7 +37,7 @@ from agent_toolkit._agents_server import (
     turn_state,
 )
 from agent_toolkit._agents_server.service_resources import ResourceBroker
-from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
+from agent_toolkit._testing.agents_server_support import FakeBackend, UnavailableStartBackend, install_backend
 
 # reader・所有taskの境界を駆動し、公開start/reply/waitへ結果を渡す。
 # pylint: disable=protected-access
@@ -699,10 +699,13 @@ async def test_service_transfer_during_permission_check_expires_to_weekly_failur
         assert client.turn_count == 1 and not client.consume_started.is_set()
 
         fallback = FakeBackend(owner.sessions, "claude")
+        retry = UnavailableStartBackend(owner.sessions, "codex")
+        install_backend(owner, "codex", retry)
         install_backend(owner, "claude", fallback)
         started = await owner.start_handoff(transferred.session_id)
         assert started["engine"] == "claude"
         assert started["label"] == "delegate"
+        assert retry.start_calls == [("gpt-6-sol", "low", "delegate")]
         assert fallback.start_calls == [("opus", "low", "delegate")]
 
 

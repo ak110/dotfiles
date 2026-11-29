@@ -73,7 +73,7 @@ process.stdout.write(JSON.stringify({
 """
     )
     assert result == {
-        "heading": "採用",
+        "heading": "adopted",
         "metadata": [
             "回答:回答済み",
             "対象リポジトリ:example/repo",
@@ -219,7 +219,7 @@ process.stdout.write(JSON.stringify({
             "state": "processing",
             "focused": "detail-dialog-body",
         },
-        "reopened": {"state": "処理中", "forceVisible": True},
+        "reopened": {"state": "processing", "forceVisible": True},
         "missing": {
             "detailOpen": False,
             "deleteOpen": False,

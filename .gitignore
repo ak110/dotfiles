@@ -15,6 +15,7 @@
 .textlintcache
 /.codex/
 /agent-toolkit-codex/
+/.local-plugin-marketplace/
 /agent-toolkit-agy/
 /agent-toolkit/tsconfig.json
 /agent-basics-agy/

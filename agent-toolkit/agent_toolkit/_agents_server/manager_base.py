@@ -112,7 +112,9 @@ class ManagerBase:
             self.stopped_sessions,
         )
         if self._status_writer is not None:
-            add_touch_listener(self._status_writer.schedule, sessions=self.sessions)
+            add_touch_listener(
+                self._status_writer.schedule, sessions=self.sessions, on_session=self._status_writer.schedule_session
+            )
         add_terminal_listener(self._carry_over_unavailable_candidate)
         add_terminal_listener(self._schedule_session_expiry)
         add_lifecycle_listener(self._record_resources)
@@ -129,6 +131,16 @@ class ManagerBase:
             await self._status_writer.flush_async()
         else:
             await asyncio.gather(*(session.drain_registration() for session in tuple(self.sessions.values())))
+
+    async def save_session_state(self, identifiers: set[str]) -> None:
+        if self._status_writer is not None:
+            await self._status_writer.flush_sessions(identifiers)
+        else:
+            await asyncio.gather(*(self.sessions[key].drain_registration() for key in identifiers if key in self.sessions))
+
+    async def refresh_control_heartbeat(self) -> None:
+        if self._status_writer is not None:
+            await self._status_writer.flush_heartbeat()
 
     def _cancel_expiry_on_start(self, session: SessionState, event: str) -> None:
         """同じsessionで次のturnを始めたら、旧turnの保持期限を取り消す。"""

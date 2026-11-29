@@ -202,7 +202,7 @@ def test_save_refuses_queue_repository_worktree(
     error = capsys.readouterr().err
     assert "private-notes" in error
     assert "次の操作: " in error
-    assert "atk wi・atk plansのコマンドかatk serveの画面" in error
+    assert "atk wi・atk wi-processing-listsのコマンドかatk serveの画面" in error
     assert "atk wi commit" in error
     assert git_repository.run_git(queue_repository, "status", "--short").stdout == queue_status
     assert (
@@ -234,7 +234,7 @@ def test_drop_refuses_queue_repository_worktree(
     error = capsys.readouterr().err
     assert "private-notes" in error
     assert "次の操作: " in error
-    assert "atk wi・atk plansのコマンドかatk serveの画面" in error
+    assert "atk wi・atk wi-processing-listsのコマンドかatk serveの画面" in error
     assert "atk wi commit" in error
     assert git_repository.run_git(queue_repository, "show-ref", "--verify", "--quiet", ref).returncode == 0
     monkeypatch.chdir(target_repository)

@@ -368,5 +368,5 @@ def test_public_add_hold_in_process_wi_guides_to_drop_hold(
     assert finished.value.code == 1
     err = capsys.readouterr().err
     assert "--holdで保存できない" in err
-    assert "--holdを外し" in err
+    assert "--holdを外して再投入" in err
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))

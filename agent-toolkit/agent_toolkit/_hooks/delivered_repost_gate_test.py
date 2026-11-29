@@ -1,5 +1,7 @@
 """送達後の終了応答と、未送達の本文への切替をStop入力で確かめる。"""
 
+# pylint: disable=protected-access
+
 import json
 import pathlib
 
@@ -73,52 +75,15 @@ def _stop(entries: list[dict], tmp_path: pathlib.Path, **extra: object) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("entries", "body", "blocked"),
-    [
-        ([_HUMAN, _SEND_NOTICE], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE, _SEND], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result("other")], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(error=True)], "進捗を報告する。", False),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result()], "…", False),
-        ([_HUMAN], "進捗を報告する。", False),
-        ([_HUMAN, _SEND_NOTICE, _HUMAN], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE, _TASK_NOTIFICATION], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE], "", False),
-        ([_HUMAN, _SEND_NOTICE], "…", False),
-        ([_HUMAN, _SEND_NOTICE, _call("AskUserQuestion", "q", {"questions": [{"question": "どうする？"}]})], "", False),
-        (
-            [_HUMAN, _SEND_NOTICE, _call("AskUserQuestion", "q", {"questions": [{"question": "どうする？"}]})],
-            "通常の本文。",
-            True,
-        ),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(error=True)], "", False),
-    ],
-    ids=[
-        "missing",
-        "pending",
-        "unrelated-result",
-        "failed",
-        "delivered",
-        "no-notice",
-        "later-human",
-        "task-notification",
-        "no-text",
-        "ellipsis",
-        "question",
-        "question-and-body",
-        "failed-no-text",
-    ],
+    "earlier",
+    [[], [_SEND], [_SEND, _result("other")], [_SEND, _result(error=True)], [_SEND, _result()]],
+    ids=["no-send", "no-result", "unrelated-result", "failed-delivery", "successful-delivery"],
 )
-def test_send_route_is_required_by_conversation(entries: list[dict], body: str, blocked: bool, tmp_path: pathlib.Path) -> None:
-    result = _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is blocked
-    if blocked:
-        assert f"tools['{_SEND_TO_USER}']({{message}})" in str(result["reason"])
-
-
-def test_subagent_is_not_required_to_send_to_user(tmp_path: pathlib.Path) -> None:
-    result = _stop([_HUMAN, _SEND_NOTICE, _text("結果。")], tmp_path, agent_id="child", last_assistant_message="結果。")
-    assert result.get("decision") != "block"
+def test_final_text_needs_no_delivery(earlier: list[dict], tmp_path: pathlib.Path) -> None:
+    body = "検証が終わりました。失敗はありません。"
+    work = _call("Bash", "run-test", {"command": "pytest"})
+    entries = [_HUMAN, _SEND_NOTICE, *earlier, work, _result("run-test"), _text(body)]
+    assert _stop(entries, tmp_path, last_assistant_message=body) == {}
 
 
 @pytest.mark.parametrize(
@@ -223,14 +188,6 @@ def test_non_repost_is_not_blocked_after_delivery(body: str, tmp_path: pathlib.P
     assert _stop(entries, tmp_path, last_assistant_message=body).get("decision") != "block"
 
 
-def test_without_successful_delivery_the_body_is_not_judged(tmp_path: pathlib.Path) -> None:
-    """送達が無い、または送達が失敗したターンの本文は再掲に当たらない。"""
-    two = "進捗は順調です。検証も通りました。"
-    assert "decision" not in _stop([_HUMAN, _text(two)], tmp_path)
-    assert "decision" not in _stop([_HUMAN, _SEND, _result(error=True), _text(two)], tmp_path)
-    assert "decision" not in _stop([_HUMAN, _text(two), _SEND, _result()], tmp_path)
-
-
 def test_failed_final_delivery_after_progress_can_fall_back_to_text(tmp_path: pathlib.Path) -> None:
     report = "検証が終わりました。失敗はありません。"
     send = _call(_SEND_TO_USER, "s2", {"message": report})
@@ -245,22 +202,6 @@ def test_failed_final_delivery_after_progress_can_fall_back_to_text(tmp_path: pa
     assert result.get("decision") != "block"
     result = _stop([*failed, _HUMAN, _text(repeated)], tmp_path, last_assistant_message=repeated)
     assert "decision" not in result
-
-
-@pytest.mark.parametrize("name", ["mcp__other__send_to_user", "mcp__agent-toolkit__send_to_user"])
-def test_delivery_is_scoped_to_toolkit_including_resumed_calls(name: str, tmp_path: pathlib.Path) -> None:
-    body = "案内です。"
-    entries = [_HUMAN, _SEND_NOTICE, _call(name, "s1", {"message": body}), _result(), _text(body)]
-    result = _stop(entries, tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is (name == "mcp__other__send_to_user")
-
-
-def test_pending_async_work_and_subagent(tmp_path: pathlib.Path) -> None:
-    body = "進捗は順調です。"
-    entries = [_HUMAN, _SEND_NOTICE, _text(body)]
-    background = [{"id": "b1", "type": "shell", "status": "running", "description": "待機"}]
-    assert _stop(entries, tmp_path, background_tasks=background, last_assistant_message=body)["decision"] == "block"
-    assert _stop(entries, tmp_path, agent_id="child", last_assistant_message=body).get("decision") != "block"
 
 
 @pytest.mark.parametrize("command", ["goal", "restart"])
@@ -281,7 +222,7 @@ def test_originless_command_starts_its_own_delivery_turn(
         entries += [_SEND, _result()]
     body = "進捗は順調です。"
     result = _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is not sent_in_current_turn
+    assert "decision" not in result
 
 
 @pytest.mark.parametrize(
@@ -311,23 +252,36 @@ def test_machine_command_record_does_not_reset_delivery(extra: dict, tmp_path: p
 
 
 @pytest.mark.parametrize(
-    ("entries", "blocked"),
+    "entries",
     [
-        ([_HUMAN, _SEND_NOTICE, _text("…"), _TASK_NOTIFICATION], True),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(), _text("…"), *_COMPACT], True),
-        ([_HUMAN, _text("回答です。"), *_COMPACT, _TASK_NOTIFICATION], False),
-        # 前のターンの送達の成功・失敗は、完了通知で始まる現ターンの送達に数えない。
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(), _text("…"), _TASK_NOTIFICATION], True),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(error=True), _text("失敗の報告。"), _TASK_NOTIFICATION], True),
+        [_HUMAN, _SEND_NOTICE, _text("…"), _TASK_NOTIFICATION],
+        [_HUMAN, _SEND_NOTICE, _SEND, _result(), _text("…"), *_COMPACT],
+        [_HUMAN, _SEND_NOTICE, _SEND, _result(), _text("…"), _TASK_NOTIFICATION],
+        [_HUMAN, _SEND_NOTICE, _SEND, _result(error=True), _text("失敗の報告。"), _TASK_NOTIFICATION],
     ],
-    ids=["task-notification", "after-compaction", "no-notice", "earlier-turn-delivered", "earlier-turn-failed"],
+    ids=["task-notification", "after-compaction", "earlier-turn-delivered", "earlier-turn-failed"],
 )
-def test_send_route_spans_turns_and_compaction(entries: list[dict], blocked: bool, tmp_path: pathlib.Path) -> None:
+def test_final_text_after_notification_or_compaction(entries: list[dict], tmp_path: pathlib.Path) -> None:
     body = "完了した処理を報告する。"
+    assert "decision" not in _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
+
+
+@pytest.mark.parametrize("sent_in_current_turn", [False, True])
+def test_queued_image_caption_starts_a_distinct_delivery_turn(sent_in_current_turn: bool, tmp_path: pathlib.Path) -> None:
+    queued = {
+        "type": "attachment",
+        "attachment": {
+            "type": "queued_command",
+            "origin": {"kind": "human"},
+            "prompt": [{"type": "text", "text": "この画面は？"}, {"type": "image", "source": {"data": "aW1hZ2U="}}],
+        },
+    }
+    entries = [_HUMAN, _SEND_NOTICE, _SEND, _result(), queued]
+    if sent_in_current_turn:
+        entries.extend([_call(_SEND_TO_USER, "s2", {"message": "画面の説明です。"}), _result("s2")])
+    body = "画面の説明です。"
     result = _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is blocked
-    if blocked:
-        assert "を使える会話で" in str(result["reason"])
+    assert "decision" not in result
 
 
 def test_repost_after_delivery_in_a_later_turn_does_not_block(tmp_path: pathlib.Path) -> None:
@@ -372,7 +326,7 @@ def test_pretooluse_notifies_once_per_response(
         output = json.loads(stdout)["hookSpecificOutput"] if stdout else {}
         assert "permissionDecision" not in output
         context = output.get("additionalContext", "")
-        assert ("`send_to_user` を使ってください" in context) is expected
+        assert ("`send_to_user` で送り、最後の回答は通常のテキスト" in context) is expected
         assert body not in context
 
 
@@ -461,3 +415,78 @@ def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
     monkeypatch.setattr(delivered_repost_gate.transcript, "read_transcript_bytes", record_offset)
     assert delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")
     assert len(offsets) == 2 and offsets[0] > 0 and offsets[1] == 0
+
+
+@pytest.mark.parametrize("first_event", ["Stop", "PreToolUse"])
+def test_progress_report_reminds_once_without_blocking_or_editing(tmp_path, monkeypatch, first_event):
+    monkeypatch.setattr(delivered_repost_gate.process_loop_session, "is_identified_process_loop_session", lambda *_args: True)
+    path = tmp_path / "throughput.jsonl"
+    payload = {"transcript_path": str(path), "session_id": "root"}
+    counts = "adopted 1件、統合済み（観測待ち）2件、新規3件、処理可能の残り9件"
+    load = "検証枠の待ち2件、CPUの1分load 6"
+    action = f"{counts}。{load}。検証枠の飽和。\n打ち手: 検証の再利用・影響範囲への縮小：dotfilesの横断検証；再実行→再利用"
+
+    def notice(at):
+        return {
+            "type": "attachment",
+            "attachment": {
+                "type": "hook_additional_context",
+                "hookEvent": "PostToolUse",
+                "content": [
+                    '<atk-auto source="progress-self-check" kind="notice">\n'
+                    f"WI処理量: {counts}。\n律速の観測: {load}。\n点検時刻: {at}。\n要打ち手: 検証枠の飽和。\n</atk-auto>"
+                ],
+            },
+        }
+
+    def write(*entries):
+        path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in entries), encoding="utf-8")
+
+    def stop_context(body):
+        result = stop.evaluate(json.dumps({**payload, "last_assistant_message": body}))
+        assert result.get("decision") != "block"
+        assert result.get("continue") is not False
+        output = result.get("hookSpecificOutput")
+        return output.get("additionalContext", "") if isinstance(output, dict) else ""
+
+    def send_context(body):
+        result = dispatch._decide(payload, _SEND_TO_USER, {"message": body}, "root", is_codex=False)
+        assert result.allow and result.block is None
+        assert result.updated_input is None
+        return result.context or ""
+
+    events = {"Stop": stop_context, "PreToolUse": send_context}
+    first = events.pop(first_event)
+    second = next(iter(events.values()))
+    write(_HUMAN, notice(1800))
+    assert "atk-throughput-report" not in first(action)
+    reminder = first("作業を続けます。")
+    assert 'source="atk-throughput-report" kind="notice"' in reminder
+    assert "次の報告" in reminder and counts in reminder and load in reminder and "打ち手" in reminder
+    assert "atk-throughput-report" not in second("続報です。")
+    assert "atk-throughput-report" not in first("同じ点検についての続報です。")
+
+    sent = _call(_SEND_TO_USER, "s1", {"message": action})
+    receipt = _result(content='{"ok":true}')
+    write(_HUMAN, notice(1800), sent, receipt, notice(3600), sent, _result(error=True))
+    assert "別の打ち手" in second(action)
+    write(_HUMAN, notice(1800), notice(3600), notice(5400), sent, receipt)
+    assert "atk-throughput-report" not in first("送達済みの点検後の続報です。")
+
+
+def test_progress_reuses_previous_hourly_goal_and_requires_pressure_values():
+    counts = "adopted 1件、統合済み（観測待ち）2件、新規0件、処理可能の残り9件"
+    bottlenecks = "検証枠の待ち2件（2枠、最大15分）、CPUの1分load 6（4コア）、交代0件、実行レビュー2回目以降の不合格1件"
+    previous = "打ち手: レーン数の増減：dotfiles；２本→３本"
+    same = "打ち手: レーン数の増減： DOTFILES ； 2本 → 3本。"
+    changed = "打ち手: レーン数の増減：dotfiles；3本→2本"
+    checks: list[dict] = [
+        {"conditions": {"停滞"}, "target": True, "actions": delivered_repost_gate._progress_actions(previous)},
+        {"conditions": set(), "target": None, "actions": set()},
+        {"conditions": {"停滞"}, "target": True, "figures": counts, "bottlenecks": bottlenecks},
+    ]
+    assert "律速" in (delivered_repost_gate._missing_progress(checks, counts) or "")
+    report = f"{counts}。{bottlenecks}。停滞。\n"
+    assert "別の打ち手" in (delivered_repost_gate._missing_progress(checks, report + same) or "")
+    assert "打ち手" in (delivered_repost_gate._missing_progress(checks, report + "打ち手: レーン数の増減：未定") or "")
+    assert delivered_repost_gate._missing_progress(checks, report + changed) is None

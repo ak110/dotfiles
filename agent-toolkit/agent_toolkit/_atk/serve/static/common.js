@@ -1,6 +1,8 @@
 // 3画面（ワークアイテム・計画ファイル・セッション）が同じ役割で使う処理と設定値。
 // 画面ごとの差（取得するAPI、一覧の項目の描画、画面固有の操作）は、各画面が引数の関数として渡す。
 
+import {focusScreenContent} from "./shell.js";
+
 // 要求ごとに変わる値はHTMLへ埋め込んだJSONブロックから読む。資産ファイルは要求ごとに変わらないためである。
 const bootstrap = readBootstrap();
 
@@ -46,7 +48,7 @@ if (bootstrap.runtime_versions === true) {
     }
     list.hidden = !detailsText;
     if (!warnings.length && notice.contains(document.activeElement)) {
-      document.querySelector(`#screen-${CSS.escape(document.body.dataset.screen)} h1`)?.focus();
+      focusScreenContent(document.body.dataset.screen);
     }
     notice.hidden = warnings.length === 0;
     if (!warnings.length) details.open = false;
@@ -113,7 +115,7 @@ function renderUpdateStatus() {
       (origin?.id && document.getElementById(origin.id)) ??
       editor?.querySelectorAll("input, select, textarea, button, summary")[origin.index];
     if (target && !target.closest("[hidden]") && !target.disabled) target.focus();
-    else document.querySelector(`#screen-${CSS.escape(screen)} h1`)?.focus();
+    else focusScreenContent(screen);
   }
   updateStatus.hidden = failures.length === 0;
   const status = updateStatus.querySelector("[role=status]");
@@ -719,4 +721,17 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   const mutation = new MutationObserver(update);
   mutation.observe(observed, {childList: true, subtree: true, characterData: true});
   return update;
+}
+
+export function bindSearchScopeTooltip(search) {
+  const field = search.closest(".browse-search-field");
+  const tooltip = field.querySelector('[role="tooltip"]');
+  const allowTooltip = () => field.removeAttribute("data-dismissed");
+  field.addEventListener("pointerenter", allowTooltip);
+  search.addEventListener("focus", allowTooltip);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !tooltip.getClientRects().length) return;
+    field.setAttribute("data-dismissed", "");
+    if (event.target === search) event.preventDefault();
+  });
 }

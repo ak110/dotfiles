@@ -208,8 +208,9 @@ class _StepSpec:
 
 
 def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
-    """Codex plugin向けの派生manifestを同期する。"""
-    return post_apply_outcome.PostApplyOutcome(changed=codex_plugin_manifests.sync(codex_plugin_manifests.repo_root()))
+    return post_apply_outcome.PostApplyOutcome(
+        changed=codex_plugin_manifests.sync(codex_plugin_manifests.repo_root(), for_install=True)
+    )
 
 
 def _install_antigravity_web_guidance() -> post_apply_outcome.PostApplyOutcome:
@@ -271,10 +272,10 @@ DEFAULT_STEPS: list[_StepSpec] = [
         _CODEX_LOGS, restore_codex_logs.run, after=(_CODEX_LINKS,), platforms=_LINUX, host_resources=True, full_only=True
     ),
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
-    _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI,), full_only=True),
+    _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, full_only=True),
+    _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI, _CODEX_SNAPSHOT), full_only=True),
     # installed_plugins.json が更新後の版を指してから現行版を判定する。
     _StepSpec("Claude Code plugin cache の旧版削除", prune_claude_plugin_cache.run, after=(_CLAUDE_PLUGIN,), full_only=True),
-    _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, after=(_CLAUDE_PLUGIN,), full_only=True),
     # 稼働判定の前にCodex CLI工程とMCP照会を終え、後続のwarmupのCodex照会と重ねない。
     # 診断ログの稼働判定もCodex CLI工程より先に終わるため、この順序を共有する。
     _StepSpec(

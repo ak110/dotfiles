@@ -1,10 +1,9 @@
 # Claude Code・Codex Hook実装ガイドライン
 
-フックを作る担当がホストの入出力に合わせ、ユーザーとエージェントのそれぞれに次の判断に必要な通知を届ける。
-Claude CodeとCodexのhookの入出力、matcher、出力欄、`Stop`・`SubagentStop`、管理環境での実行、子のClaude Codeへの環境変数、auto modeのカスタムルールを扱う。
-hookを新設・変更する時と、ホストの機能の可否や入出力を調べる時に使う。
-ホストの仕様はバージョンで変わるため、原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）に従って入出力を公式資料と観測で確定し、Claude Code固有の上限値と出力契約にはホスト名を書く。
-遮断と警告の判断、エージェント宛ての通知本文は`agent-basics:writing-standards/references/claude-hooks-block-warn.md`が扱う。
+hookの実装・調査では、呼出元のホスト、版、イベント、受信者を決めて、該当する入出力と登録条件を読む。
+版で変わる仕様は、公式資料と観測から確定する（原則3）。
+ホスト固有の上限値と出力契約にはホスト名を書く。
+判定による遮断、警告の選択、通知本文は`claude-hooks-block-warn.md`に従う。
 
 ## 公式リファレンス（Claude Code）
 
@@ -18,6 +17,8 @@ hookを新設・変更する時と、ホストの機能の可否や入出力を�
 
 - Claude: [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)と、同サイトのモデル別ガイド（[Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)、[Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)など。effort、完遂の指示、承認規則、委譲を扱う）を読む。
 - OpenAI: [Prompt engineering](https://platform.openai.com/docs/guides/prompt-engineering)から使うモデルのガイドと推論設定の資料へ進む。
+  [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)はモデルのAPI仕様、[Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices)はGPT-6.2ファミリーの共通の出発点として参照する。
+  Astra固有の観測はSolの結果と区別し、実際に使うSolとホストで効果を確かめる。
   [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)が案内する[Using GPT-6](https://developers.openai.com/api/docs/guides/latest-model#gpt-61-sol)はGPT-6 Astraでの観測に基づくため、Sol固有の仕様と共通の指針を分け、効果は使うモデルと課題で確かめる。
 
 ## hookスクリプトの基本プロトコル
@@ -37,6 +38,12 @@ hookを新設・変更する時と、ホストの機能の可否や入出力を�
 - 同一ターンの本文の可視性: `PreToolUse`の発火時点では、同じターンのテキストブロックは`transcript_path`のJSONLにまだ無いため、同一ターンの本文で判定する処理は他のイベントに置く。
   思考ブロックやツール呼び出しだけのターンも記録されるため、直近の本文を調べる判定はテキストブロックの無いターンを除いて遡る。
 - 発火条件: `PostToolUse`はツールの実行が成功した時だけ発火する。
+  Claude Code 2.1.332のBashでは、`run_in_background`の指定でも時間上限による移行でも、この成功は背景へ移したことを指す。
+  どちらの場合も、移行時の`tool_response`は`backgroundTaskId`を持ち、標準出力・標準エラーは空で終了コードは無かった。
+  ジョブ終了時に`PostToolUse`・`PostToolUseFailure`は再発火しなかった。
+  ユーザーが手で移す場合は発火時点を未確認とする（2.1.292で同形の応答のみ観測）。
+  出力・終了コード・生成ファイルを扱う検査は、背景へ移った応答を未完了として扱い、完了通知の状態と出力ファイルを元の呼び出しに対応付けて検査するか、検査対象外とする。
+  Stopの`background_tasks`には出力も終了コードも無い。
   `PostToolUseFailure`は実行を始めたツールの失敗で発火して`additionalContext`を受け付け、入力検証による拒否と実行前の権限拒否は対象外である。
   `PermissionDenied`はauto modeの拒否だけで発火し（deny規則への一致、手動の拒否、`PreToolUse`の遮断は対象外）、出力は`hookSpecificOutput.retry`だけを受け付けるため回復の案内は別の手段で届ける。
   Claude Code 2.1.331以降の`retry: true`は、ユーザーがその呼び出しを求めた時に限り、モデルに同じ操作の再試行を促す。
@@ -167,7 +174,6 @@ Claude Code 2.1.331の変更で最終応答の記録を待つようになった�
 他の起動形で最終応答が記録済みとは仮定しない。
 `background_tasks`の各要素は`id`、`type`、`status`、`description`を持ち、`type`はタスクを作った機能（`shell`、`subagent`、`monitor`、`workflow`、`teammate`、`cloud session`、`MCP task`）を表す。
 これでセッション全体の完了と、背景処理の完了待ちによる一時停止を区別する。
-`PostToolUse`はバックグラウンド実行へ移った時点で発火し、ジョブの完了時の再発火は公式資料に記載が無い。
 現行のバージョンの入力に`background_tasks`が無ければ本項を失効とし、そのバージョンの観測で改訂する。
 
 可視テキストの判定は、`last_assistant_message`と現行形式の記録からアシスタントの可視テキストだけを取り出して行う。

@@ -1,14 +1,13 @@
 # 実行レビューの契約
 
-実行レビューの起動元が、計画とWIの本文に無い要求と認可をレビュー担当へ漏れなく渡し、ユーザーの要求ごとの合否を独立に判定させるための契約である。
-実行レビューへ渡す`review_contract`の生成、書式、条件表の行の定義である。
-実行レビューの起動元が契約を作る前と、実行レビュー担当が契約と条件表を読んで判定行を作る前、統合を担う担当が条件の番号を突き合わせる前に読む。
-判定行と根拠の形式は`agent-toolkit:atk-mode/references/review-record.md`と`agent-toolkit:atk-mode/references/review-record-verdicts.md`にある。
-指摘管理表の形式は`agent-toolkit:atk-mode/references/review-record-table.md`と`agent-toolkit:atk-mode/references/review-record-response.md`にある。
+起動元は「`review_contract`の生成」で認可と判定対象を定める。
+レビュー担当と統合するレーン担当は「記録する行と要求単位」を使い、同じ条件表で原要求と判定行を照合する。
+結果と根拠は`agent-toolkit:atk-mode/references/review-record.md`と`agent-toolkit:atk-mode/references/review-record-verdicts.md`で扱う。
+指摘管理表の操作は`agent-toolkit:atk-mode/references/review-record-table.md`と`agent-toolkit:atk-mode/references/review-record-response.md`にある。
 
 ## `review_contract`の生成
 
-実行レビューを起動する担当（以下、起動元）が、計画とWIの本文だけではレビュー担当が知り得ない要求と認可を、レビュー単位ごとの条項にして渡す。
+計画とWIの本文だけでは得られない要求と認可を、レビュー単位ごとの条項にする。
 
 1. 作る場面を決める。
    - 複数の計画: レビュー単位ごとに作り、1つの単位に複数の計画を含む時は条項ごとに計画名とAWIを書く。
@@ -43,7 +42,7 @@
 6. 累積差分に別の基準で認可されたcommitがあれば、契約の`## 判定対象外commit`の節に書く。
    外せるのは根拠資料（計画、WI、CI記録）で認可を確かめた範囲だけであり、commitがあることは認可の根拠にならない。
    外した変更も、共通の公開規約・安全性・最終の統合結果への適合はレビューで確かめる。
-   同じリポジトリで複数の計画を扱う時は、全計画の実装commitを含むworktreeで`atk run-script plan-commits -- <計画の絶対パス> --worktree <対象worktreeの絶対パス>`を実行して各計画のcommitを取る。
+   同じリポジトリで複数の計画を扱う時は、全計画の実装commitを含むworktreeで`atk run-script wi-processing-list-commits -- <計画の絶対パス> --worktree <対象worktreeの絶対パス>`を実行して各計画のcommitを取る。
    同じレビュー単位に含めない計画のcommitを判定対象外commitに書き、認可の意味の判断は起動元が行う。
    履歴の書き換えの後は、同じコマンドでOIDを取り直して書き直す。
 7. 起動の前に、全条項に「条項」「内容」「出典」があることと、判定対象外commitの各OIDが`git rev-parse --verify <OID>^{commit}`で解決できることを確かめる。
@@ -105,7 +104,7 @@ commitとWIの識別子は条項の各項目に書き、判定対象外commitが
 | 完成条件の節を持つ旧形式・原文形式のAWI | `## 完成条件`の各条件 | 同じAWIの`## ユーザー指摘の逐語引用`と末尾の`## ユーザーコメント` |
 | 完成条件の節を持たない原文形式のAWI | なし | frontmatterと処理結果を除いた本文 |
 | 回答済みのUWI | なし | `## 回答`に記入された本文（案内、質問文、選択肢、判断材料、処理結果を除く） |
-| 計画ファイル | なし | `ユーザー指示`の行 |
+| 旧形式の計画 | なし | `ユーザー指示`の行 |
 
 原文要求と完成条件の判定順は`agent-basics:review-standards/SKILL.md`「判断の初動」に従う。
 逐語引用とコメントの有効な要求を、`agent-toolkit:atk-mode/references/origin-and-approval.md`「逐語転記」に従って取り出し、重複は同じ判定に対応付ける。

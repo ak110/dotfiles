@@ -289,15 +289,16 @@ class TestAddBodyFile:
 
 
 @pytest.mark.parametrize(
-    ("context", "title", "timing", "accepted"),
+    ("context", "timing", "defaulted"),
     [
-        ("source", "不要な旧レーンを回収する", [], False),
-        ("process-loop", "次回へ送る判断を是正する", [], False),
-        ("frontmatter", "本文で巡回を明示する", [], False),
-        ("source", "今回へ追加する", ["--process-wi-timing", "this-run"], True),
-        ("source", "専用見出しなしで次回へ送る", ["--process-wi-timing", "next-run"], True),
-        ("ordinary", "通常の投入にも今回を指定できる", ["--process-wi-timing", "this-run"], True),
-        ("ordinary", "通常の投入", [], True),
+        ("source", None, True),
+        ("process-loop", None, True),
+        ("frontmatter", None, True),
+        ("source", "this-run", False),
+        ("source", "next-run", False),
+        ("source", "later", False),
+        ("ordinary", "this-run", False),
+        ("ordinary", None, False),
     ],
 )
 def test_process_wi_timing_at_add_boundary(
@@ -305,9 +306,8 @@ def test_process_wi_timing_at_add_boundary(
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
     context: str,
-    title: str,
-    timing: list[str],
-    accepted: bool,
+    timing: str | None,
+    defaulted: bool,
 ) -> None:
     notes = _setup_notes(tmp_path)
     myrepo = tmp_path / "myrepo"
@@ -319,23 +319,27 @@ def test_process_wi_timing_at_add_boundary(
         monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     elif context == "source":
         extra = ["--source", "process-wi"]
-    body = f"# {title}\n\n## 反映内容と反映先\n\n既存の処理結果を今の条件で確かめる。\n"
+    body = "# 既存の処理結果を確認する\n\n## 反映内容と反映先\n\n今の条件で照合する。\n"
     if context == "frontmatter":
         body = f"---\nsource: process-wi\n---\n{body}"
     body_path = tmp_path / "timing.md"
     body_path.write_text(body, encoding="utf-8")
 
+    if timing is not None:
+        extra.extend(["--process-wi-timing", timing])
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "add", str(myrepo), "--body-file", str(body_path), *extra, *timing], home=tmp_path, now=_FIXED_DT)
+        atk.main(["wi", "add", str(myrepo), "--body-file", str(body_path), *extra], home=tmp_path, now=_FIXED_DT)
 
     captured = capsys.readouterr()
     saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-    assert exc_info.value.code == (0 if accepted else 1), captured.err
+    accepted = timing != "later"
+    assert exc_info.value.code == (0 if accepted else 2), captured.err
     assert bool(saved) == accepted
+    assert ("情報:" in captured.out and "next-run" in captured.out) == defaulted
+    assert ("pick-wi-check --merge" in captured.err) == (timing == "this-run")
     if not accepted:
         assert "--process-wi-timing" in captured.err
-    if accepted and "this-run" in timing:
-        assert "pick-wi-check --merge" in captured.err
+    if timing == "this-run":
         assert "start-processing" in captured.err
         assert "担当へ追送" in captured.err
 
@@ -348,25 +352,37 @@ def test_batch_rejects_process_wi_timing(capsys: pytest.CaptureFixture[str], tmp
     assert "--process-wi-timingは--batchと併用できません" in capsys.readouterr().err
 
 
-def test_process_wi_dry_run_requires_the_same_timing_as_save(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    notes = _setup_notes(tmp_path)
+def test_process_wi_dry_run_reports_same_default_as_save(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
     body = tmp_path / "body.md"
     body.write_text("---\nsource: process-wi\n---\n# 見出し\n\n## 反映内容と反映先\n\n前提を確認する。\n", encoding="utf-8")
-    messages = []
-    for options in (["--dry-run"], []):
+    second = tmp_path / "second.md"
+    second.write_text(body.read_text(encoding="utf-8").replace("# 見出し", "# 別の見出し"), encoding="utf-8")
+    notices = []
+    for dry_run in (True, False):
         with pytest.raises(SystemExit) as status:
             atk.main(
-                ["wi", "add", "--target-repo", "github.com/example/repo", "--body-file", str(body), *options],
+                [
+                    "wi",
+                    "add",
+                    "--target-repo",
+                    "github.com/example/repo",
+                    "--body-file",
+                    str(body),
+                    "--body-file",
+                    str(second),
+                    *(["--dry-run"] if dry_run else []),
+                ],
                 home=tmp_path,
                 now=_FIXED_DT,
             )
-        assert status.value.code == 1
-        messages.append(capsys.readouterr().err)
-    assert messages[0] == messages[1]
-    assert "--process-wi-timing" in messages[0]
-    assert not tuple(notes.rglob("*.md"))
+        assert status.value.code == 0
+        captured = capsys.readouterr()
+        (notice,) = [line for line in captured.out.splitlines() if "next-run" in line]
+        notices.append(notice)
+        assert "pick-wi-check --merge" not in captured.err
+        assert len(tuple(notes.rglob("*.md"))) == (0 if dry_run else 2)
+    assert notices[0] == notices[1]
 
 
 @pytest.mark.parametrize(
@@ -438,13 +454,10 @@ def test_process_wi_submission_bindings_at_add_boundary(tmp_path, monkeypatch, c
                 now=_FIXED_DT,
             )
         captured = capsys.readouterr()
-        if case in {"valid", "hold"}:
-            assert status.value.code == 0, captured.err
-            assert "pick-wi-check --merge" not in captured.err
-        else:
-            assert status.value.code == 1
-            assert "--process-wi-timing" in captured.err
-        if options or case not in {"valid", "hold"}:
+        assert status.value.code == 0, captured.err
+        assert "pick-wi-check --merge" not in captured.err
+        assert ("next-run" in captured.out) == (case not in {"valid", "hold"})
+        if options:
             assert not tuple(notes.rglob("*.md"))
         else:
             (saved,) = notes.rglob("*.md")

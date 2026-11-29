@@ -148,6 +148,7 @@ def test_session_start_delegated_requests_reread_only_after_compaction(
     delegated = environment is not None or agent_id is not None
     interactive = host == "claude" and not delegated and not run_skill
     assert ("send_to_user" in output) == interactive
+    assert ("最後の回答は通常のテキスト" in output) == interactive
     assert ("AskUserQuestion" in output) == interactive
     assert ("ユーザー向けの本文は最終応答に書いてください" in output) == (host == "claude" and not delegated and run_skill)
     assert output.count(rules_context.DELEGATED_COMPACT_NOTICE) == (1 if delegated and source == "compact" else 0)

@@ -1,10 +1,8 @@
 # 終了工程の判断の記録
 
-作業を終える担当が終了の判断を記録し、ユーザーが報告の無い終了や未達を完了と誤認しないようにするための手順である。
-作業の対象、本人の中止・置換、待機、実際の失敗と公開範囲の判断を記録する。
-最後に元要求・成果・未回収対象・本人へ届ける結果を照合する。
-完了の判定は手順書の全文取得の記録で代用しない。
-完了報告の要否は`agent-toolkit:atk-mode/playbooks/report-completion.md`「適用の判定」、計画保存の契機は`agent-toolkit:atk-mode/references/plan-storage.md`に従う。
+ターンを終える前に「終了方法の分岐」で、完成、中止・置換、待機、技術的不成立を区別する。
+根拠は元の要求・成果・未回収の対象・報告の送達を直接照合して得る。
+完了報告の要否は`agent-toolkit:atk-mode/playbooks/report-completion.md`「適用の判定」、計画保存の時機は`agent-toolkit:atk-mode/references/plan-storage.md`で決める。
 
 ## 中止・置換・待機・技術的不成立
 
@@ -19,12 +17,9 @@
   中止・置換・開始・再開は人間の元の入力を根拠とするため、`input_id`に値がある場合だけ記録できる。
 - 記録処理は各識別子から本文や応答を読み、由来と対象を確かめる。
   `quote`は省略でき、指定した場合は取得した実体の全文との一致を確かめる。
-- 記録は指定した作業にだけ作用し、ユーザーの割り込みと関係しない他の作業の対象や判断は変えない。
+- 記録は指定した作業にだけ作用する。
 - Stop hookの継続入力や注記はユーザーの元の入力として受理されず、完了を自己申告する記録の操作は無い。
 - 報告用UWIの保存検収は、`agent-toolkit:atk-mode/playbooks/report-completion.md`「工程」の手順6に従う。
-
-ホストの猶予通知で続行が許されている間は、残りの工程を進める。
-ホストが再開を禁じた場合は、現在の状況と再開に必要な操作を`agent-toolkit:atk-mode/playbooks/confirmation.md`に沿ってユーザーへ伝える。
 
 ## 受理する証拠
 
@@ -40,6 +35,7 @@
 利用上限の猶予通知と、ホストによるバックグラウンドコマンドの停止は、技術的不成立に含めない。
 猶予通知を受けた場合は、`agent-toolkit:atk-mode/references/usage-limit.md`に従って同じ工程を続ける。
 ホストが再開を禁じた処理は、再開してよいかをユーザーへ確かめる。
+現在の状況と再開に必要な操作は`agent-toolkit:atk-mode/playbooks/confirmation.md`に沿って伝える。
 確認の手段は`agent-toolkit:atk-mode/references/delivery.md`「手段の選択」で選び、UWIは`wait`の`uwi_file`で記録する。
 ホストの通知による停止は、終了理由の記録の対象外である。
 

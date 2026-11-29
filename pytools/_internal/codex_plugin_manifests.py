@@ -30,6 +30,7 @@ BASICS_PLUGIN_TARGET = Path("agent-basics/.codex-plugin/plugin.json")
 MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 HOOKS_TARGET = Path("agent-toolkit/hooks/hooks.codex.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
+LOCAL_MARKETPLACE = ".local-plugin-marketplace"
 QUALITY_SOURCE = Path("agent-basics/skills/writing-standards/references/writing.md")
 QUALITY_START = "<!-- portable-quality:start -->"
 QUALITY_END = "<!-- portable-quality:end -->"
@@ -482,10 +483,10 @@ def _differences(expected: dict[Path, str], existing: dict[Path, str]) -> tuple[
     return tuple(path for path, _kind in _output_difference_details(expected, existing))
 
 
-def _codex_root_outputs(root: Path, generated: dict[Path, str]) -> dict[Path, tuple[bytes, int]]:
+def _codex_root_outputs(
+    root: Path, generated: dict[Path, str], *, files: dict[Path, tuple[bytes, int]] | None = None
+) -> dict[Path, tuple[bytes, int]]:
     """`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。"""
-    source_root = root / "agent-toolkit"
-    outputs: dict[Path, tuple[bytes, int]] = {}
     codex_plugin = json.loads(generated[PLUGIN_TARGET])
     # `codex plugin add`がsnapshotを置く版付きのplugin root。
     install_root = (
@@ -496,45 +497,100 @@ def _codex_root_outputs(root: Path, generated: dict[Path, str]) -> dict[Path, tu
         / codex_plugin["name"]
         / codex_plugin["version"]
     )
-    generated_by_relative = {
-        path.relative_to("agent-toolkit"): content
-        for path, content in generated.items()
-        if path.is_relative_to("agent-toolkit")
-    }
-    result = subprocess.run(  # noqa: S603
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "agent-toolkit"],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
-    source_paths = (Path(item.decode()) for item in result.stdout.split(b"\0") if item)
-    for source_path in source_paths:
-        source = root / source_path
-        if not source.exists():
-            continue
-        if not source.is_file():
-            raise ValueError(f"Codex plugin原本が通常ファイルではない: {source_path}")
-        relative = source.relative_to(source_root)
-        if relative in CODEX_ROOT_EXCLUDED:
-            continue
-        source_relative = Path("agent-toolkit") / relative
-        if source_relative in OPTIONAL_TARGETS and source_relative not in generated:
-            continue
-        generated_content = generated_by_relative.get(relative)
-        if relative == HOOKS_TARGET.relative_to("agent-toolkit") and generated_content is not None:
-            generated_content = _local_codex_hook_manifest(generated_content)
-        if relative == MCP_CODEX_TARGET.relative_to("agent-toolkit") and generated_content is not None:
-            generated_content = _local_codex_mcp_manifest(generated_content, install_root)
-        content = generated_content.encode() if generated_content is not None else source.read_bytes()
-        outputs[relative] = (content, stat.S_IMODE(source.stat().st_mode))
+    if files is None:
+        files = _plugin_files(root, Path("agent-toolkit"), generated)
+    outputs = {path: item for path, item in files.items() if path not in CODEX_ROOT_EXCLUDED}
+    hooks = HOOKS_TARGET.relative_to("agent-toolkit")
+    if hooks in outputs:
+        outputs[hooks] = (_local_codex_hook_manifest(generated[HOOKS_TARGET]).encode(), outputs[hooks][1])
+    mcp = MCP_CODEX_TARGET.relative_to("agent-toolkit")
+    if mcp in outputs:
+        outputs[mcp] = (_local_codex_mcp_manifest(generated[MCP_CODEX_TARGET], install_root).encode(), outputs[mcp][1])
     outputs[Path("GENERATED.md")] = (CODEX_ROOT_NOTICE.encode(), 0o644)
     outputs[PROJECTION_MANIFEST] = projection_manifest(CODEX_PLUGIN_ROOT_TARGET.name, outputs)
     return outputs
 
 
-def _codex_root_difference_details(root: Path, expected: dict[Path, tuple[bytes, int]]) -> tuple[tuple[Path, str], ...]:
+def _plugin_files(root: Path, source_root: Path, generated: dict[Path, str]) -> dict[Path, tuple[bytes, int]]:
+    result = subprocess.run(  # noqa: S603
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", str(source_root)],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    outputs = {}
+    for path in (Path(item.decode()) for item in result.stdout.split(b"\0") if item):
+        source = root / path
+        if not source.exists():
+            continue
+        if not source.is_file():
+            raise ValueError(f"プラグイン原本が通常ファイルではない: {path}")
+        relative = path.relative_to(source_root)
+        if path in OPTIONAL_TARGETS and path not in generated:
+            continue
+        content = generated[path].encode() if path in generated else source.read_bytes()
+        outputs[relative] = (content, stat.S_IMODE(source.stat().st_mode))
+    return outputs
+
+
+def local_marketplace(root: Path) -> Path:
+    local = root / LOCAL_MARKETPLACE
+    if not local.is_dir():
+        return root
+    if not (local / MARKETPLACE_SOURCE).is_file():
+        raise RuntimeError("ローカル導入用の配布物が未完成です。生成のエラーを解消してupdate-dotfilesを再実行してください")
+    return local
+
+
+def _develop_revision(root: Path) -> str | None:
+    branch = subprocess.run(  # noqa: S603
+        ["git", "branch", "--show-current"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    if branch != "develop":
+        return None
+    return subprocess.run(  # noqa: S603
+        ["git", "rev-list", "--count", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _local_marketplace_outputs(root: Path, generated: dict[Path, str]) -> dict[Path, tuple[bytes, int]]:
+
+    marketplace = _load(root, MARKETPLACE_SOURCE)
+    revision = _develop_revision(root)
+    for entry in marketplace["plugins"]:
+        source = Path(entry["source"])
+        if source not in {Path("agent-toolkit"), Path("agent-basics")}:
+            raise ValueError(f"ローカル配布元が不明: {source}")
+        if revision is not None:
+            version = f"{entry['version']}.{revision}"
+            entry["version"] = version
+            for path in (".codex-plugin/plugin.json", ".claude-plugin/plugin.json", "plugin.json"):
+                manifest = source / path
+                content = json.loads(generated[manifest]) if manifest in generated else _load(root, manifest)
+                content["version"] = version
+                generated[manifest] = json.dumps(content, ensure_ascii=False, indent=2) + "\n"
+    result = {
+        MARKETPLACE_SOURCE: ((json.dumps(marketplace, ensure_ascii=False, indent=2) + "\n").encode(), 0o644),
+        MARKETPLACE_TARGET: (generated[MARKETPLACE_TARGET].encode(), 0o644),
+    }
+    toolkit_files = _plugin_files(root, Path("agent-toolkit"), generated)
+    basics_files = _plugin_files(root, Path("agent-basics"), generated)
+    result.update({Path("agent-toolkit") / path: item for path, item in toolkit_files.items()})
+    result.update({Path("agent-basics") / path: item for path, item in basics_files.items()})
+    result.update(
+        {
+            CODEX_PLUGIN_ROOT_TARGET / path: item
+            for path, item in _codex_root_outputs(root, generated, files=toolkit_files).items()
+        }
+    )
+    return result
+
+
+def _codex_root_difference_details(
+    root: Path, expected: dict[Path, tuple[bytes, int]], *, target: Path = CODEX_PLUGIN_ROOT_TARGET
+) -> tuple[tuple[Path, str], ...]:
     """`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。"""
-    target_root = root / CODEX_PLUGIN_ROOT_TARGET
+    target_root = root / target
     existing = {path.relative_to(target_root) for path in target_root.rglob("*") if path.is_file() or path.is_symlink()}
     differences = []
     for relative in sorted(existing | set(expected), key=str):
@@ -561,13 +617,25 @@ def _codex_root_differences(root: Path, expected: dict[Path, tuple[bytes, int]])
     return tuple(dict.fromkeys(path for path, _kind in _codex_root_difference_details(root, expected)))
 
 
-def _sync_codex_root(root: Path, expected: dict[Path, tuple[bytes, int]]) -> bool:
+def _sync_codex_root(
+    root: Path,
+    expected: dict[Path, tuple[bytes, int]],
+    *,
+    target: Path = CODEX_PLUGIN_ROOT_TARGET,
+    publish_last: Path | None = None,
+) -> bool:
     """`agent-toolkit-codex/`を期待集合へ同期する。"""
-    target_root = root / CODEX_PLUGIN_ROOT_TARGET
-    stale = set(_codex_root_differences(root, expected))
+    target_root = root / target
+    stale = {path for path, _kind in _codex_root_difference_details(root, expected, target=target)}
+    if not stale:
+        return False
+    if publish_last is not None:
+        # 途中で失敗した版をホストへ導入しないよう、公開するmarketplaceを最後に戻す。  pyfltr: allow-comment
+        (target_root / publish_last).unlink(missing_ok=True)
+        stale.add(publish_last)
     for relative in sorted(stale - set(expected), key=str, reverse=True):
         (target_root / relative).unlink()
-    for relative in sorted(stale & set(expected), key=str):
+    for relative in sorted(stale & set(expected), key=lambda path: (path == publish_last, str(path))):
         content, mode = expected[relative]
         target = target_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -582,7 +650,7 @@ def _sync_codex_root(root: Path, expected: dict[Path, tuple[bytes, int]]) -> boo
         for directory in directories:
             with contextlib.suppress(OSError):
                 directory.rmdir()
-    return bool(stale)
+    return True
 
 
 def repo_root() -> Path:
@@ -597,7 +665,7 @@ def repo_root() -> Path:
     return root
 
 
-def sync(root: Path) -> bool:
+def sync(root: Path, *, for_install: bool = False) -> bool:
     """派生JSONを同期し、差分があった場合は`True`を返す。"""
     expected = _outputs(root)
     existing = _existing_outputs(root, expected)
@@ -607,7 +675,15 @@ def sync(root: Path) -> bool:
             raise OSError(f"派生JSONの書き込みに失敗: {path}")
     for path in set(existing) - set(expected):
         (root / path).unlink(missing_ok=True)
-    codex_changed = _sync_codex_root(root, _codex_root_outputs(root, expected))
+    if for_install:
+        codex_changed = _sync_codex_root(
+            root,
+            _local_marketplace_outputs(root, expected),
+            target=Path(LOCAL_MARKETPLACE),
+            publish_last=MARKETPLACE_SOURCE,
+        )
+    else:
+        codex_changed = _sync_codex_root(root, _codex_root_outputs(root, expected))
     return bool(stale) or codex_changed
 
 

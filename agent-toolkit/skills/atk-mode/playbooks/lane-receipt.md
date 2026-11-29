@@ -1,9 +1,8 @@
 # レーンの返却の受領
 
-目的: レーンを起動した側が担当の返却を現物で確かめてから統合を許可し、検証済みの成果だけを主作業ツリーへ取り込む。
-役割`exec`を起動した側が、担当の返却を受領し、統合を許可・指示・受領するまでの手順書である。
-入力と返却の形式は`agent-toolkit:atk-mode/roles/exec.parent.md`にあり、受けた返却に対応する節だけを使う。
-終了条件は、`統合完了`の受領を確定してレーンの資源を回収へ渡した時点（修正担当の返却では、再レビューかCIの確認へ戻った時点）である。
+`exec`を起動した側が返却を原要求と現物で検収し、統合を許可する。
+入力と返却の形式は`agent-toolkit:atk-mode/roles/exec.parent.md`にある。
+受けた返却に対応する節だけを使い、統合完了なら資源の回収へ、修正担当の結果なら再レビューかCIの確認へ渡す。
 
 ## 計画準備の受領
 
@@ -89,10 +88,9 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
 
 ## 統合の許可
 
-複数レーンのメインが、`統合準備完了`を返したレーンを本書「統合キュー」でまとめ、`統合許可`を出す。
-複数レーンで始めた実行では、稼働中のレーンが1つになっても、レーン担当は`統合許可`を受けてから統合する。
-同じ統合先へのレーンの間で直列になるのは、統合先HEADの一致の確認とfast-forwardの短い更新だけである。
-先行レーンに列挙したレーンの`統合完了`は待ち、先行レーンでなければ最終化を待たずに次を許可してよい。
+複数レーンで始めた場合、メインは`統合準備完了`を受けたレーンに`統合許可`を出す（残り1レーンでも同じ）。
+先行レーンの`統合完了`は待つ。
+独立なレーンは他の最終化を待たず許可し、同じ統合先ではHEADの照合とfast-forwardだけを直列にする。
 レーン担当は統合入力を確定し、メインは次の条件を確かめてから受理する。
 
 1. `統合準備完了`を受けたら、次を確かめる。
@@ -149,7 +147,7 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
    - 完成条件証拠: レビュー単位ごとに受理した最後の実行レビューの返却ファイル（`agent_message_path`）と`レビューHEAD`を保つ。
      再レビュー不要の修正で採否を変える条件は、指摘管理表の応答か引き継ぎ記録にある検収済みの修正後証拠も保つ。
      `agent-toolkit:atk-mode/references/lane-integration-format.md`「入力」の`完成条件証拠`の確認をし、欠ければレビューの起動元へ差し戻す。
-     各AWIの全行を`agent-toolkit:atk-mode/references/review-record-acceptance.md`「統合時の完成条件判定」の受理条件で検収する。
+     各AWIの全行を`agent-toolkit:atk-mode/references/review-record-acceptance.md`で検収し、固定対象がある場合は同書「固定対象の確認」の照合を統合の検証へ加える。
      内部の群では、群の局所の判定に加えて`agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「統合とAWI終了」手順1の群間の検収を求める。
    - レビューの収束: 全ての計画が`agent-toolkit:atk-mode/playbooks/exec-review-loop.md`「収束と統合への引渡し」の収束の条件を満たし、返却と走査記録の既存の不良の処置（同書「返却に含まれる既存不良の受領」）も終わっている。
    - 画面差分: あれば`agent-toolkit:atk-mode/roles/usability-review.parent.md`で双方の判定と修正後の描画の証拠を検収する。
@@ -178,16 +176,20 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
    2. `統合後のHEAD`が所有登録の`jq -r '.integration.integrated_head' <record_path>`の完全OIDの先頭と一致する。
       統合先worktreeで`git merge-base --is-ancestor <統合後のHEAD> <統合先branch>`が終了コード0で終わる。
    3. `jq -r '.integration.phase' <record_path>`が`finalized`を返す（`git-integrated`は最終化の途中であり、不成立とする）。
-   4. `保存した計画ファイル`が`計画ファイル名一覧`と順序まで一致し、各計画が`atk plans list`の出力に無く、`atk config get private_notes`が返すrootの`plans/`にある。
+   4. `保存した計画ファイル`が`計画ファイル名一覧`と順序まで一致し、各一覧が `atk wi-processing-lists list` の出力から消えたことを確かめる。
+      保存した一覧は `atk config get private_notes` が返すroot配下にあることを確認する。
+      新規の保存先のディレクトリ名は作業先と同じになる。
+      取得して更新した一覧は取得元に保存される。
    5. `adoptしたWI`、`rejectしたWI`、`終了しない`と延期の項目を、`atk wi show <ファイル名>... --target-repo=<統合先worktree> --skip-pull --summary-only`で1回取得する。
-      取得のしかたは`agent-toolkit:atk-mode/references/states-and-dependencies.md`「複数件の`atk wi show`の取得」に従う。
+      取得のしかたは`agent-toolkit:atk-mode/references/wi-state-operations.md`「複数件の`atk wi show`の取得」に従う。
       採否に応じて`adopted`か`rejected`であり、`終了しない`と延期の項目は元の状態のままである。
    6. `adoptを延期したAWIとcommit`の各commitが、統合先worktreeで`git rev-parse --verify <commit>^{commit}`で解決でき、`git merge-base --is-ancestor <commit> <統合先branch>`が終了コード0で終わる。
    7. `変更したエージェント向け文書`が、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独で実行した結果と一致する（再統合では前回受理した値との和集合と比べる）。
       統合前HEADには所有登録の`jq -r '.integration.new_base // .integration.verified_base' <record_path>`を使う（許可した時点の統合先HEADでは、他のレーンのcommitが範囲に入ることがある）。
 7. 受領条件を満たしたら、意味を確かめる（意味確認）。
    この時点で新たに加わった実測・判断は、本書「実測と判断の検収」で確かめる。
-   1. `adoptしたWI`の実装commitを`atk run-script plan-commits -- <計画の絶対パス> --worktree <統合先worktree>`で取得する（計画が無ければ`--handoff`と`--allowed-awi`で引き継ぎ記録から）。
+   1. `adoptしたWI`の実装commitを`atk run-script wi-processing-list-commits -- <処理対象WI一覧の絶対パス> --worktree <統合先worktree>`で取得する。
+      一覧が無ければ`--handoff`と`--allowed-awi`で指定した引き継ぎ記録から取得する。
       実装commitを持たない項目は、実装差分が無いことを充足の根拠から判断する。
    2. `変更したエージェント向け文書`のうち、現在の担当に関係する既読の文書、残る工程で読む文書、役割や継続中の工程の契約を変える文書を、統合先worktreeから読み直して以後の判断と公開工程へ適用する。
       未配布の採用版は、`agent-toolkit:atk-mode/references/work-contract.md`「記録する内容」「更新する時点」に従う。
@@ -196,7 +198,6 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
    4. 最後の独立したレビューの後に統合中に加わった変更（merge後の検証失敗の是正など）は、変更後のHEADで成功した直接影響範囲の検証と照らし合わせる。
       再レビューを省いた変更では、変えた定義・文言・構成の変更前の値から利用側を自分でたどり、提出された検証範囲と比べる（契約の変更が無ければ繰り返さない）。
 8. 受領を確定する前に、自分の既存の作業記録（引き継ぎ記録、進捗記録、作業契約）から、このレーンかそのWIに関係する未処置の中継（例: 成果物の所在を別のレーンへ伝える）と後続の条件（例: 公開後の観測の再開条件）を探し、ここで実施するか、担当と再開条件を記録してから確定する。
-   統合の検収の成功は記録した義務の完了と別であり、この確認を省いて別のレーンへの中継が漏れた事例がある。
 9. 受領条件か意味確認が成り立たなければ、観測値を同じthreadへ返して是正を求める。
 10. 受領を確定し、消費する工程を終えたら`atk lane delete`でレーンの資源を回収する（`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「レーンworktreeの扱い」）。
     公開工程へは、`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`冒頭の開始条件が成り立ってから進む（再送と是正のレーンも同じ）。

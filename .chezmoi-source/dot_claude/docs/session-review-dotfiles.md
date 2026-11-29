@@ -1,7 +1,8 @@
 # dotfiles環境の振り返り観点
 
-`/atk-mode review-session`の振り返りで、メインが問題の原因と対策を確定する時と、所要時間を分析する時に適用する。
-振り返りの`atk run-script session-review-prepare`が出力するJSONの`reference_document`が、本文書の絶対パスを示す。
+`/atk-mode review-session`でdotfilesの所要、再発、配布物の問題を分析するメインが使う。
+目的は、実際の観測から律速区間と再発の対策を選び、後続のdotfilesの運用を改善することにある。
+所在は `atk run-script session-review-prepare` のJSONの `reference_document` で取得する。
 
 ## セッションの所要時間目標
 
@@ -34,7 +35,10 @@ batchでは、対象にdotfilesの作業が含まれる場合に、再発の記�
 `git -C <dotfilesの作業ツリー> grep -n -E '^ +再発（[0-9]{4}年' <そのcommit>^ -- 'docs/development/incidents*.md'`で事例の再発行だけを列挙し（書式例の`YYYY`の行は一致しない）、各行が属する事例を原因の単位とする。
 新しい行の元の対策が削除前の事例の対策と同じなら、同じ原因として数える。
 削除前に記録済みの再発は新しい記録へ書き直さない（`.claude/skills/edit-dotfiles-norms/references/recurrence-record.md`）ため、同じ再発は新旧の片方だけにある。
-2回以上再発した事例を分析候補にし、`agent-basics:bugfix/references/recurrence.md`「対策を選び直す」に従って、同じ条文や仕組みを維持・修正・撤去する案を比べる。
+2回以上再発した事例を分析候補にする。
+単発の再発は偶然と区別しにくく、通常は原因を掘る費用に見合わない。
+一度の損害が大きいか同条件で続く見込みが高ければ候補に含める。
+`agent-basics:bugfix/references/recurrence.md`「対策を選び直す」で維持・修正・撤去を比べる。
 効果確認が`insufficient`の採用済みAWIは件数に加えず、各`再発`行が指す是正AWIと元のAWIの対応を確かめる材料にだけ使う（同じ再発を二重に数えないため）。
 今回の分析で新たに再発と判定した不具合は、`.claude/skills/edit-dotfiles-norms/references/recurrence-record.md`に従って記録する。
 

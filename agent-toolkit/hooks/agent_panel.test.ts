@@ -1,8 +1,20 @@
 import type { On } from "claude-code";
 import { type Engine, expect, mock, test } from "claude-code/testing";
+import { permissionPrompt } from "./agent_panel.ts";
+import { NOTICE_BODY_CHARS } from "./automated_message.ts";
 
 const amount = { estimated_usd: null, known_usd: 0.49, unknown_responses: 4, incomplete: false };
 const cost = { ...amount, breakdown: { self: amount, claude_subagents: { ...amount, known_usd: 0.1 }, delegates: { ...amount, known_usd: 0.2 } }, pricing: { as_of: "2026-11-11" }, detail_marker: "FULL-COST-DETAIL" };
+
+test("確認の入力が大きい場合も一部を引用せず、元の要求の取得を案内する", () => {
+  const inline = '{"actual_input":"ALL"}';
+  expect(permissionPrompt("request-1", inline)).toContain(inline);
+  const large = "原文".repeat(NOTICE_BODY_CHARS);
+  const reference = permissionPrompt("request-1", large);
+  expect(reference).toContain('{"action":"get","request_id":"request-1"}');
+  expect(reference).toContain("全文を取得できない場合は確認を進めない");
+  expect(reference).not.toContain("原文".repeat(3));
+});
 
 async function panel($: Engine, on: On, initialFailure = false) {
   mock.env(on, { HOME: "/home/tester" });

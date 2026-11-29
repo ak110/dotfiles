@@ -1,14 +1,14 @@
 # dotfilesの検証
 
-dotfilesの変更を、テストの配置から公開前の検証まで確かめる手順書である。
-検証の一般の規則（対象の選び方、成功の再利用、再実行、結果と所要時間の判定）は`agent-basics:check-execution`と`agent-toolkit:atk-mode/playbooks/verification.md`にある。
-本書はdotfilesに固有の値（起動の形、実行枠の数、CIのジョブ、対象のテスト、所要時間の基準値）を持つ。
-`agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
-合否は`agent-basics:check-execution/references/diagnostics.md`「合否の判定」に従う。
+dotfilesで検証する担当は、役割と変更した契約に応じて試験を選ぶ。
+テストを書く時は「テスト配置」、実装・統合時に対象を選ぶ時は「変更範囲の検証の値」、公開担当は「公開前の検証」を使う。
+コマンド、枠の扱い、所要の判定は [検証の実行と所要の基準](verification-execution.md) にある。
+共通の対象選定と再利用は `agent-basics:check-execution`、工程での検証は `agent-toolkit:atk-mode/playbooks/verification.md` に従う。
 
 ## 統合と公開の値
 
-統合の流れは`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」、ローカルとCIの分担は冒頭の参照先に従う。
+統合の流れは `agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」に従う。
+ローカルとCIの分担は `agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
 
 | プロジェクト差分 | dotfilesの値 |
 | --- | --- |
@@ -59,8 +59,11 @@ dotfilesの変更を、テストの配置から公開前の検証まで確かめ
   前提条件と再検証の手順は`docs/development/audit-records-project-verification.md`に記載されている。
   該当節は「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」である。
 - 合成後に必要な横断テストは、`scripts/pyfltr_precommit.py --consumer-tests --against <統合先の完全OID> <変更ファイル...>` の `cross_contracts` を通常の利用側に加える。
+  `type_checks`には署名を変えた基底メソッドを上書きする派生実装のパスが入る。
+  テストの補助ファイルも含め、`pyright`の対象に加える。
   規範の記録と時刻の不変条件、CLI登録・ヘルプ、Markdownの参照、追跡する語句、子プロセスの終了を、該当する差分に限って確かめる。
   リポジトリを走査するテストは、各テストと選定器が共有する走査範囲に変更がある場合に加える。
+  変更した追跡ファイルを直接読むテストは、対象のパスを静的に特定できれば必ず加える。
   スクリプトの登録と静的な呼び出しをたどって解決できる利用側も加える。
   動的な呼び出しは直接影響範囲の調査で補う。
 - コミットフックの実行範囲: `pyfltr fast`は`<ツール名>-fast`がtrueのツールだけを実行し、本リポジトリではpylint・mypy・pyrightなどを含まない。
@@ -111,17 +114,18 @@ dotfilesの変更を、テストの配置から公開前の検証まで確かめ
 
 `make setup` はバージョン検査のGit pre-pushフックを導入する。
 既存の公開用checkoutでは、反映後の最初のpushより先に `make install-plugin-version-hook` で導入する。
-フックは作業ツリーではなく、送信先が `refs/heads/develop` の非削除行の新旧OIDを検査する。
+フックは作業ツリーではなく、送信先が `refs/heads/master` の非削除行の新旧OIDを検査する。
 既存の別のpre-pushフックは上書きしない。
-送信先の `develop` を新設するときは、公開済みdevelopと送るcommitの一意な共通祖先と比べ、基点を特定できない場合は検査を成功扱いにしない。
+送信先の `master` に比較基点が無いときは検査を失敗にする。
 
-1. 統合差分の配布対象ごとに採番の要否を確定し、レーンからの引き渡しと比べる。
-   `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」の手順1の採番をpushの前に適用し、最終の検証のpyfltrへ`--enable=statusline-version`を指定する。
+1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」の手順1に従ってpushの前に採番する。
+   最終の検証のpyfltrへ`--enable=statusline-version`を指定する。
    同チェックは通常は無効のまま保ち、他の全体検証の成功と同チェックの成功を分けて扱う。
-2. 採番と生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」で選び直す。
+2. 必要な生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」で選び直す。
    以降の手順の成功だけを受理の根拠とし、HEADが変わったら影響を受けた検証を選び直す。
    複数群を合わせた候補は、単一レーンでも[検証コマンドの実行](verification-execution.md#検証コマンドの実行)の合成版の手順を使う。
-   候補push前に、記録にあるHEADと基点の完全OIDが送る候補の組と一致し、全ての横断試験が実行・成功したことを検収する。
+   単一の変更でも、公開する候補と比較元の差分から直接読む試験と`pyright`の対象となる派生実装を選ぶ。
+   候補push前に、記録にあるHEADと基点の完全OIDが送る候補の組と一致し、必須の試験と`pyright`が成功したことを検収する。
    予定argvだけ、旧HEAD（内容が同じ場合を含む）、異なる基点、必要な試験の一部だけの結果は受理しない。
    一致する`atk lane integrate`の証拠は再利用する。
    証拠が無いか一致しなければ候補を送らず、同じ組で検証し、失敗は是正後の候補で確かめ直す。
@@ -136,24 +140,20 @@ push前の検証は`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI�
 2. 生成型を前提とする`function-hooks-types`を単独で先に実行する（`uv run --frozen pyfltr run --commands=function-hooks-types`）。
    型が未展開で終了2になったら、本書「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を用意して`FUNCTION_HOOKS_TYPES`で渡し、同じコマンドを再実行する。
 3. CIのpyfltrで無効にしている残りのチェックを実行する。
-   通常の作業ブランチでは次のコマンドを使う。
+   `develop`へのpushでは次のコマンドを使う。
 
    ```bash
-   uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version,plugin-version --enable=statusline-version,plugin-version
+   uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version --enable=statusline-version
    ```
 
-   固定OIDを送る場合は、検証用worktreeのHEADが送る候補の完全OIDと一致し、変更が残っていないことを確かめる。
-   今回の宛先の直前の公開済み完全OIDを`base`、実際に送る候補の完全OIDを`candidate`に置く。
-   候補のupstreamや別の公開先の先端で代用しない。
-   次の2回で3チェックを各1回実行する。
-   固定した2つのOIDは`plugin-version`だけに渡し、`statusline-version`は従来どおり`origin/master`との共通祖先を基点にする。
+   `master`への反映時は公開済み`master`を`base`、反映する候補を`candidate`に置き、プラグインの版数を確かめる。
+   固定OIDで検証する時は、検証用worktreeのHEADが候補に一致し、変更が残っていないことを確認する。
 
    ```bash
-   env -u BASE_SHA -u CURRENT_SHA uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version --enable=statusline-version
    BASE_SHA="$base" CURRENT_SHA="$candidate" uv run --frozen pyfltr run --commands=plugin-version --enable=plugin-version
    ```
 
-   両方の結果を確認してから公開へ進む。
+   検証結果を確かめてから公開へ進む。
 4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、認可済みの候補branchの既存CIで、公開branchへ反映する前にWindows側を確かめる。
    Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:writing-standards/references/testing.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
 
@@ -172,7 +172,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `update-dotfiles-upgrade (windows)`: Windowsでの以前のバージョンからのupdate-dotfilesによる更新の検証。
 - `test-linux`: `install.sh`とchezmoiの実際の適用の確認。
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
-- `plugin-version`: `develop`へのpushで、push前の公開済みcommitとagent-toolkit・agent-basicsの配布物の差分とバージョンを比べる。
+- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインの版数が上がっていることを確かめる。
 - `browser-e2e`: 実際のブラウザーによるE2Eテスト（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が選ぶ。
@@ -201,7 +201,7 @@ LinuxでDockerを使った結果は、Windowsの非昇格更新の証拠にし�
 
 `uv run --no-sync python .claude/skills/develop-dotfiles/scripts/ci_pytest_scope.py toolkit`はCI定義のtoolkitの対象と分割を表示する。
 直下の全件は`root`を指定する。
-CIが履歴を復元して絞る場合は、その履歴を用意した上で`root --impact-base BASE_OID`を`--collect-only`か`--run`と併用する。
+CIが履歴を復元して限定する場合は、その履歴を用意した上で`root --impact-base BASE_OID`を`--collect-only`か`--run`と併用する。
 `--collect-only`でテストIDを取得し、`--run`で同じ対象を実行する。
 CI定義から選定できない時は、パス指定を別に作って同じ範囲と扱わない。
 変更前の文面を使う未変更のテストの候補は、`--old-text-tests <比較元の完全OID>`で取得する。
@@ -213,6 +213,7 @@ CI定義から選定できない時は、パス指定を別に作って同じ範
 
 ## 返す報告に含める項目
 
-実行したコマンドとrun_id・終了コード、選んだ対象と利用側のテスト、verify-runと公開前のチェックの結果、未実施・未確認の範囲とその理由、基準を超えた所要時間とその判断を返す。
+実行したコマンド、run_idと終了コード、対象と利用側のテストを対応付け、`agent-basics:check-execution/references/diagnostics.md`「合否の判定」で確かめる。
+結果にはverify-runと公開前チェックの判定、未実施・未確認の範囲と理由、基準を超えた所要時間とその判断を含める。
 他の担当が後で読む時は、`agent-toolkit:atk-mode/references/report-formats.md`「検証結果と実行記録」に従い、読者が開ける要約か既存の保存出力（`.out`）の所在を添える。
 `.out`に実行の引数や対象版が無ければ、同じ実行について保存したそれらの所在も添える。

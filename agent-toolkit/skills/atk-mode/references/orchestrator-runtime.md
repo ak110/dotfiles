@@ -1,10 +1,8 @@
 # 統括セッションの起動・終了・再開と制御
 
-統括の操作を提案する担当が、ユーザーの意図した会話と残作業を引き継ぐために使う。
-process-loop・run-skillの統括の挙動（起動、turn終了、再開、外からの制御）に関して、案・回答・確認の選択肢を出す前に読む。
-起動形、turn終了とプロセスの終了、再開の契機を分けて判断し、会話の再開と、稼働中のturnへの入力やモデル・effortの変更は、それぞれの公開操作と適用条件で確かめる。
-下表は起動・監督コードから確かめた構成の要約で、コマンドは比較のための抜粋である（認証・権限・出力の引数を省く）。
-実行の手順は各公開コマンドの`--help`を使う。
+統括の操作を提案・回答する前に、起動形、turn終了、プロセスの終了、会話を再開する契機を分けて判断する。
+稼働中の入力・モデル・effortの変更は「外部制御とモデル・effort」で適用条件を選ぶ。
+下表のコマンドは実装から確認した比較用の抜粋であり、実行時は公開コマンドの`--help`を使う。
 実装の所在と設計の経緯は、開発リポジトリの`docs/development/design-process-loop-control.md`、`design-cli-run-skill.md`、`design-agents-runtime-state.md`にある。
 配布環境でこれらが無い場合は、plugin rootの`agent_toolkit/_atk/wi/process_loop*.py`、`agent_toolkit/_atk/run_skill.py`、`agent_toolkit/_agents_server/`と公開ヘルプから確かめる。
 
@@ -22,14 +20,14 @@ process-loop・run-skillの統括の挙動（起動、turn終了、再開、外�
 | ユーザーが直接操作する対話中のメイン | ユーザーが起動引数と入力を選ぶ。統括用ランチャーは適用されない | turn終了後は入力を待つ。統括とrun-skill向けのStop hookの続行判定は働かない | ユーザーの入力とホストの再開操作。Claude Codeの`/restart`・`/update`は同じPID・会話IDで再起動し、modが自身のバックグラウンドwaitを停止した場合だけ自動で続行する |
 
 process-loopとrun-skillは、最初の入力で作業を名指しする。
-process-loopは巡回の手順に従い、反映後の圧縮や入力待ちのためにターンを終えられる。
+process-loopの統括は、反映後の圧縮や入力待ちのためにターンを終えても同じ会話で続ける。
 agents_serverの配送結果と、受信側が本文を読んで処置したことは別々に確かめる。
 長いツール実行の途中へ即座に割り込めるという案は、該当engineの配送条件を確かめてから出す。
 
 ## 対象の分担と単回実行
 
-CLIは対話セッションを起動し、登録リポジトリの巡回はそのセッションで行う。
-巡回の手順は `agent-toolkit:atk-mode/playbooks/process-loop.md`、対象ごとの配分は `agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md` を使う。
+CLIは対話セッションを起動し、そのセッションが複数リポジトリの仕事を進める。
+統括の手順は`agent-toolkit:atk-mode/playbooks/process-loop.md`、対象ごとの配分は`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`を使う。
 `--once`は対話CLIが終了した後に再起動しない指定である。
 Codexの上限を検出した単回実行の終了0はCLIの停止を示す。
 処理の完遂は、統括が保存した対象別の結果と残工程で確かめる。

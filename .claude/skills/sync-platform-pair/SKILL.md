@@ -8,8 +8,8 @@ description: >
 
 # Linux/Windowsペアファイルの編集支援
 
-LinuxとWindowsのペアファイルの片方を編集する時に、両者の動作と意味をそろえる手順である。
-ペアはfrontmatterのファイル名規則で判別し、着手の時点でもう一方のファイルも作業対象に含める。
+片方のOS向けのファイルを変更する担当は、frontmatterのファイル名規則で対応するもう一方を特定してから着手する。
+両方で同じ結果に届くよう実装し、実行できるOSと構文だけを確かめたOSの結果を分ける。
 
 ## 読込表
 
@@ -18,7 +18,7 @@ LinuxとWindowsのペアファイルの片方を編集する時に、両者の�
 | PowerShell（`.ps1`・`.ps1.tmpl`）側を編集する前 | `agent-basics:writing-standards/references/powershell.md` |
 | Bash（`.sh`・`.sh.tmpl`）側を編集する前 | `agent-basics:writing-standards/references/bash.md` |
 
-## 編集の要点
+## 両方へ反映する
 
 1. 実質的な処理の変更は両方のファイルへ入れ、差はプラットフォーム固有の記法と作法だけにとどめる。
    LinuxとWindowsで分岐するコードのテストの書き方は`agent-basics:writing-standards/references/testing.md`に従う。
@@ -26,6 +26,9 @@ LinuxとWindowsのペアファイルの片方を編集する時に、両者の�
    ファイルの種類によっては、OSごとの配布を制御するため`.chezmoiignore`へ除外の設定を足す。
 3. PowerShell側でBOMなしUTF-8のテキストを出す時は`System.Text.UTF8Encoding`のインスタンスを使う（`install-claude.ps1`の`$script:utf8NoBom`）。
 4. `.sh.tmpl`の`set`のオプションは`.chezmoi-source/run_after_post-apply.sh.tmpl`の書き方に合わせる。
-5. 実行できる側のファイルは実際に動かし、直接実行できない側も構文を確かめる。
-   両方のパスを`.claude/skills/develop-dotfiles/references/verification.md`「検証コマンドの実行」の対象を限定した起動の形に渡す。
-6. Windowsの実OS固有の動作と、ローカルの`make test`が実行しないCIジョブは、`.claude/skills/develop-dotfiles/references/verification.md`「push前のチェックとCIだけが実行するチェック」で確かめる。
+
+## OS別に確かめる
+
+実行できる側は実際に動かし、直接実行できない側は構文を確かめる。
+両方のパスを`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の対象を限定した起動の形に渡す。
+Windowsの実OS固有の動作と、ローカルの`make test`が実行しないCIジョブは、`.claude/skills/develop-dotfiles/references/verification.md`「push前のチェックとCIだけが実行するチェック」で確かめる。

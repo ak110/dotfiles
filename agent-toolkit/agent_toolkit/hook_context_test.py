@@ -108,7 +108,7 @@ def test_codex_final_context_spills_whole_notices_and_carries_receipts(monkeypat
     full = saved.read_text(encoding="utf-8")
     assert full.startswith(original)
     assert ("合流後の障害" in full) is failure
-    assert "permissionDecisionReason:\n独立した所有境界" in full
+    assert "独立した所有境界" not in full
     assert session_state.read_state(identifier)["fixture_deliveries"] == {"main": ["source-body"]}
     if not failure:
         repeated = _run_hook_in_process("pretooluse", payload)
@@ -123,7 +123,7 @@ def test_codex_final_context_spills_whole_notices_and_carries_receipts(monkeypat
 def test_context_that_needs_no_spill_preserves_delivery(monkeypatch, codex, subcommand, large):
     module = importlib.import_module(f"agent_toolkit._hooks.{subcommand}")
     identifier = "unchanged-context"
-    original = "資料本文" * (1000 if large else 1)
+    original = "資料本文" * ((warning_context.CODEX_CONTEXT_BYTES // len("資料本文".encode())) + 1 if large else 1)
 
     def handler(_payload, **_kwargs):
         notice.stage_delivery(original, identifier, "fixture_deliveries", "main", "received")

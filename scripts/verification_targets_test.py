@@ -414,11 +414,11 @@ def test_removed_reference_target_requires_reference_check(tmp_path: pathlib.Pat
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
     (root / target).unlink()
     assert {"test": "agent_toolkit_reference_invariant_test.py", "reason": "reference-target-removed"} in (
-        verification_targets.cross_contracts(root, base)
+        verification_targets.cross_scope(root, base).tests
     )
     (root / target).write_text("", encoding="utf-8")
     (root / "notes.txt").write_text("b", encoding="utf-8")
-    assert verification_targets.cross_contracts(root, base) == []
+    assert verification_targets.cross_scope(root, base).tests == []
 
 
 def test_reference_contract_is_required_without_base(tmp_path: pathlib.Path) -> None:
@@ -456,7 +456,7 @@ def test_reference_in_header_like_hunk_line_requires_reference_check(tmp_path: p
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
     (root / "notes.md").write_text(f"{prefix}{prefix} ref {_PLUGIN}:/share/example.md\n", encoding="utf-8")
     assert {"test": "agent_toolkit_reference_invariant_test.py", "reason": "repository-references"} in (
-        verification_targets.cross_contracts(root, base)
+        verification_targets.cross_scope(root, base).tests
     )
 
 
@@ -488,7 +488,7 @@ def test_removed_file_outside_pyright_literal_or_glob_keeps_contracts(tmp_path: 
     )
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
     (root / "generated/output.py").unlink()
-    assert verification_targets.cross_contracts(root, base) == []
+    assert verification_targets.cross_scope(root, base).tests == []
 
 
 @pytest.mark.parametrize("include", [False, True])
@@ -518,3 +518,145 @@ def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathl
     assert with_check["candidates"] == snapshot["candidates"]
     assert required_tests(snapshot, review) == (["agent_toolkit_reference_invariant_test.py"] if include else [])
     assert required_tests(with_check, review) == ["agent_toolkit_reference_invariant_test.py"]
+
+
+def test_static_read_is_required_from_git_diff_not_argv(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = "docs/spec.txt"
+    reader = "checks/reader_test.py"
+    mention = "checks/mention_test.py"
+    other = "checks/other_test.py"
+    head_source = "from pathlib import Path\nROOT = Path(__file__).resolve().parents[1]\n"
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            path: "original",
+            "else/spec.txt": "other",
+            reader: head_source + "def test_input():\n    assert (ROOT / 'docs/spec.txt').read_text() == 'original'\n",
+            mention: "# docs/spec.txt\n",
+            other: head_source + "def test_other():\n    assert (ROOT / 'else/spec.txt').read_bytes()\n",
+        },
+    )
+    base = commit_all(root, "init")
+    (root / path).write_text("changed", encoding="utf-8")
+    expected = [{"test": reader, "reason": "direct-file-read:docs/spec.txt"}]
+    with_source = consumer_tests(root, [path], base=base)
+    assert with_source["cross_contracts"] == consumer_tests(root, [], base=base)["cross_contracts"] == expected
+    assert required_tests(consumer_tests(root, [], base=base)) == [reader]
+    assert {(candidate["test"], candidate["required"]) for candidate in with_source["candidates"]} == {
+        (reader, False),
+        (mention, False),
+        (other, False),
+    }
+    review = {
+        **with_source,
+        "decisions": [
+            {"source": path, "test": p, "include": False, "reason": "説明か同名の別ファイル"} for p in (reader, mention, other)
+        ],
+    }
+    assert required_tests(with_source, review) == [reader]
+    evidence = tmp_path / "consumer-review.json"
+    evidence.write_text(json.dumps(review), encoding="utf-8")
+    monkeypatch.chdir(root)
+    for target, options in ((path, ["--consumer-review", str(evidence)]), (mention, [])):
+        argv = ["run", "--commands=pytest", target]
+        assert precommit_main(["--check-argv", json.dumps(argv), "--against", base, *options]) == 1
+        assert reader in capsys.readouterr().err
+    assert precommit_main(["--check-argv", json.dumps(["run", "--commands=pytest", reader]), "--against", base]) == 0
+
+
+def test_entry_length_check_is_required_when_only_entry_changes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry = "agent-toolkit/skills/atk-mode/SKILL.md"
+    reader = "agent-toolkit/skills/atk_mode_entry_invariant_test.py"
+    root = init_repository(tmp_path / "repo", files={entry: "# 旧版\n", reader: "", "other_test.py": ""})
+    base = commit_all(root, "init")
+    (root / entry).write_text("# 新版\n", encoding="utf-8")
+    assert reader in required_tests(consumer_tests(root, [], base=base))
+    assert reader in {item["test"] for item in verification_targets.cross_scope(root, base).tests}
+    monkeypatch.chdir(root)
+    for path in (entry, "other_test.py"):
+        argv = ["run", "--no-always-targets", "--commands=pytest", path]
+        assert precommit_main(["--check-argv", json.dumps(argv), "--against", base]) == 1
+        assert reader in capsys.readouterr().err
+
+
+def test_fixed_sibling_and_literal_reads_are_required(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = "前"
+    header = "from pathlib import Path\n"
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            "spec.txt": old,
+            "other/spec.txt": "別",
+            "sibling_test.py": header + "def test_spec():\n    assert Path(__file__).with_name('spec.txt').read_text()\n",
+            "literal_test.py": header + "def test_spec():\n    assert Path('spec.txt').read_text()\n",
+            "open_test.py": "def test_spec():\n    with open('spec.txt') as source:\n        assert source.read()\n",
+            "other_test.py": header + "def test_spec():\n    assert Path('other/spec.txt').read_text()\n",
+            "moved_test.py": (
+                header
+                + "INPUT = Path('spec.txt')\n"
+                + "def test_spec(monkeypatch):\n    monkeypatch.chdir('other')\n    assert INPUT.read_text()\n"
+            ),
+            "mention_test.py": 'NOTE = "spec.txt"\n',
+        },
+    )
+    base = commit_all(root, "init")
+    (root / "spec.txt").write_text("後", encoding="utf-8")
+    readers = ["literal_test.py", "open_test.py", "sibling_test.py"]
+    assert required_tests(consumer_tests(root, [], base=base)) == readers
+    assert sorted(row["test"] for row in verification_targets.cross_scope(root, base).tests) == readers
+    monkeypatch.chdir(root)
+    argv = ["run", "--commands=pytest", readers[0]]
+    assert precommit_main(["--check-argv", json.dumps(argv), "--against", base]) == 1
+    diagnostic = capsys.readouterr().err
+    assert all(reader in diagnostic for reader in readers[1:])
+    assert precommit_main(["--check-argv", json.dumps(argv + readers[1:]), "--against", base]) == 0
+
+
+def test_inherited_override_is_required_through_export_alias(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base_file = "pkg/base.py"
+    original = "class Client:\n    async def request(self, meth: str) -> str:\n        return meth\n"
+    updated = original.replace("meth: str)", "meth: str, *, quota: bool = False)")
+    proxy = "pkg/proxy_helper.py"
+    last = "pkg/extension.py"
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            base_file: original,
+            "pkg/__init__.py": "",
+            "pkg/api.py": "from .base import Client as Endpoint\n__all__ = ('Endpoint',)\n",
+            "pkg/branch.py": "from . import api\nclass Middle(api.Endpoint):\n    pass\n",
+            proxy: "from .branch import Middle as Parent\n"
+            "class Proxy(Parent):\n    async def request(self, meth: str) -> str:\n        return meth\n",
+            last: "from . import proxy_helper as ext\n"
+            "class Last(ext.Proxy):\n    async def request(self, meth: str) -> str:\n        return meth\n",
+            "pkg/unrelated.py": "class Client:\n    pass\nclass Other(Client):\n    def request(self):\n        pass\n",
+            "other_test.py": "",
+        },
+    )
+    base = commit_all(root, "init")
+    (root / base_file).write_text(original.replace("return meth", "return meth.upper()"), encoding="utf-8")
+    assert not consumer_tests(root, [], base=base).get("type_checks")
+    (root / base_file).write_text(updated, encoding="utf-8")
+    expected = [{"path": path, "reason": "override:pkg/base.py:Client.request"} for path in sorted([proxy, last])]
+    assert consumer_tests(root, [], base=base)["type_checks"] == expected
+    monkeypatch.chdir(root)
+    for commands, files, error in (
+        ("pytest,pyright", ["other_test.py"], proxy),
+        ("pytest", ["other_test.py", proxy, last], "pyright"),
+        ("pytest,pyright", ["other_test.py", proxy, last], ""),
+    ):
+        argv = ["run", f"--commands={commands}", *files]
+        assert precommit_main(["--check-argv", json.dumps(argv), "--against", base]) == bool(error)
+        stderr = capsys.readouterr().err
+        if error:
+            assert error in stderr
+        else:
+            assert not stderr

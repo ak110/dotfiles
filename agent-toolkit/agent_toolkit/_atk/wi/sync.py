@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._git import command as _git_command
+from agent_toolkit._plan import locations as _plan_locations
 
 _LOCAL_SAVE = contextvars.ContextVar("wi-local-save", default=False)
 
@@ -135,7 +136,7 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
     migrate_legacy_layout(root)
     if _private_notes.private_notes_override() is None and not (home / "private-notes").exists() and _has_no_items(root):
         _outcome.report_warning(
-            f"省略時の保存先へ自動生成したローカル管理用のprivate-notesを使っている（WIと計画は0件）: {root}",
+            f"省略時の保存先へ自動生成したローカル管理用のprivate-notesを使っている（WIと処理対象WI一覧は0件）: {root}",
             next_action="既存のprivate-notesを使う場合は、環境変数AGENT_TOOLKIT_PRIVATE_NOTESへそのパスを設定するか"
             "~/private-notesへ配置して再実行してください。この保存先を使い続ける場合は対応不要で、処理は継続しました。"
             f"AGENT_TOOLKIT_PRIVATE_NOTES={root}を設定すると、この警告は出力されなくなります",
@@ -144,8 +145,6 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
 
 
 def _has_no_items(root: pathlib.Path) -> bool:
-    """年月配置にWIの`.md`が無く、`plans/`にも計画ファイルが無いかを返す。"""
-
     for month in root.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]"):
         try:
             with os.scandir(month) as entries:
@@ -153,8 +152,7 @@ def _has_no_items(root: pathlib.Path) -> bool:
                     return False
         except OSError:
             continue
-    plans = root / "plans"
-    return not plans.is_dir() or next(plans.rglob("*.md"), None) is None
+    return not any(next((root / directory).rglob("*.md"), None) is not None for directory in _plan_locations.PLAN_DIRECTORIES)
 
 
 def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:
@@ -318,7 +316,7 @@ def _redundant_terminal_divergence(private_notes: pathlib.Path) -> bool:
         return False
 
 
-def pull(private_notes: pathlib.Path) -> None:
+def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     """WI保存リポジトリを明示したupstreamへfast-forward同期する。
 
     不変条件表明: `repo_lock`保持下でのみ呼び出す。
@@ -331,7 +329,7 @@ def pull(private_notes: pathlib.Path) -> None:
     if _LOCAL_SAVE.get():
         ensure_mutation_allowed(private_notes)
         return
-    _pull_remote(private_notes)
+    _pull_remote(private_notes, before_update=before_update)
     migrate_legacy_reservations(private_notes)
     _atk_wi_legacy.migrate_legacy_layout(
         private_notes,
@@ -341,13 +339,14 @@ def pull(private_notes: pathlib.Path) -> None:
     )
 
 
-def _pull_remote(private_notes: pathlib.Path) -> None:
+def _pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     """remoteをfetchし、同等終了の安全な回復を含めてupstreamへ統合する。"""
     assert_repo_lock_held(private_notes)
     _atk_git_sync.pull(
         private_notes,
         run_git=run_git,
         redundant_divergence=_redundant_terminal_divergence,
+        before_update=before_update,
     )
 
 
@@ -443,13 +442,16 @@ def commit_and_push(
     )
 
 
-def synchronize_owner_check(private_notes: pathlib.Path) -> None:
+def synchronize_owner_check(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     if not has_remote(private_notes):
         if _git_command.output(["remote"], private_notes):
             _atk_git_sync.require_upstream(private_notes)
         return
     with local_save(False):
-        pull(private_notes)
+        if before_update is None:
+            pull(private_notes)
+        else:
+            pull(private_notes, before_update=before_update)
 
 
 def ensure_guarded_update_clean(private_notes: pathlib.Path) -> None:

@@ -33,18 +33,14 @@ description: >
 
 ## 作業を始める
 
-- コードを書く: 最初の編集前に `references/implementation-time.md` を使う。
-  説明は、名前・型・コード・検査と必要なコメントをQCDで選び、コードの言い換えは書かない。
-  判断や制約の根拠を残す条件は、同資料「コメントの記述粒度」に従う。
-  Pythonの初回編集前には、例外の有無にかかわらず `references/python.md`「import・型・docstring」も使う。
-  コードを書かない場合はこの初動は不要。
-- 文章を書く: 最初に `references/writing.md` で読者・用途・次の行動を決める。
-  文書を作る・直す時は「構成・構造」で置き場所の読み手も確かめる。
-  一時的な返答ならここまでで始め、成果物を作る場合は表記・文書の種類・エージェント向けの条件に該当する資料を「文章」「エージェント向け文書」から選ぶ。
+| 最初の操作 | 判断と資料 |
+| --- | --- |
+| コードの初回編集 | `references/implementation-time.md` で実装基準を選ぶ。理由や制約を残す時は「コメントの記述粒度」に従い、名前・型・コード・検査と必要なコメントを比べる。コードを言い換えるだけのコメントは書かない |
+| Pythonの初回編集 | 上記に加えて、例外の有無にかかわらず `references/python.md`「import・型・docstring」を使う |
+| 文章の起草 | `references/writing.md` で読者・用途・次の行動を決める。一時的な返答はここから書き始める。文書なら同書「構成・構造」で置き場所の読者を確かめ、索引の「文章」「エージェント向け文書」から追加の基準を選ぶ |
 
-名指しされた資料の取得と再利用は`references/read-method.md`に従う。
-複数の仕事を始める時は、それぞれを始める時点で適用する。
-個別の言語・操作・判断の条件に当たらなければ、その資料は取得しない。
+複数の仕事は、それぞれの操作に進む時に該当する資料を使う。
+全文の取得・再利用は`references/read-method.md`に従う。
 
 ## 手順
 
@@ -98,8 +94,8 @@ description: >
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
 | 設計案を選ぶ・比べる・採否を決める時、構成要素・機構・例外・フォールバック・処理を止める判定を加えるか変える時、修正対象の存在意義や責務の配置を点検する時、計画の起草・実装の完了前・実行レビューで変更後の設計品質や累積したファイル構成を評価する時（エージェント向け文書だけの変更を含む）、外部資料（論文、ベンチマーク、他プロジェクトの事例など）に基づく改善案を提案・評価する時 | `references/design-heuristics.md` |
-| 計画ファイルを作成する時と、公開インターフェース（API、CLIのオプション、設定キーと書式、出力形式、Webhook）、エンドユーザー向けのメッセージ、永続データの形式・保持・移行・削除を新設・変更する時（作業項目の起草や対話でその案を示す時点を含む） | `references/design-data-interfaces.md` |
-| 認証・認可、ファイルアップロード、DBのスキーマ・トランザクション・クエリ、DBの更新と外部送信や外部資源との組合せを設計・変更・レビューする時、状態や業務ルールを持つ機能を新設・変更する時と、その不変条件と保証箇所をレビューする時 | `references/design-data-interfaces.md` |
+| 計画ファイルを作る。公開契約・呼び出し元への出力（API、CLI、設定、Webhookなど）、認証・認可・ファイルの受理、永続データ（DB・外部操作との組合せ・保持・移行・削除）、一時状態を含む状態や業務ルールを持つ機能と、その不変条件を設計・変更・レビューする。契約や永続データは対話やWIで案を出す時点も含む。計画を作らず、これらを変えない内部名だけの改名は対象外 | `references/design-data-interfaces.md` |
+| パスキー（WebAuthn）による認証を設計・実装・レビューする時 | `references/webauthn.md` |
 | 並行処理と排他、イベントループ上の処理、複数の主体が同じ保存先へ書く構成、非同期ジョブ・再試行・定期実行・常駐プロセスを設計・変更・レビューする時と、再試行を足す・変える時 | `references/design-runtime.md` |
 | インターネットへ公開するサービスを設計・配置する時（コード変更の有無を問わない）と、公開用の証明書・DNS・リバースプロキシを設定する時 | `references/design-runtime.md` |
 | 入力の大きさ・件数・長さ・同時実行数などの処理量の上限を決める・見直す時（コードを書かない設計・計画・レビューを含む） | `references/implementation-time.md` |
@@ -114,8 +110,7 @@ description: >
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
 | プログラムの出力メッセージ（エラー、警告、ログ、CLIの出力やヘルプなど）を新設・変更する時と、その変更をレビューする時 | `references/program-messages.md` |
-| テスト設計・検証手法を選ぶ時、テストコードを書く時とレビューする時、条件分岐と判定条件を新設・変更する時 | `references/testing.md`、`references/testing-design.md` |
-| テストの網羅範囲の管理方法を設計・変更・レビューする時、画面を操作する探索的な試行の要否を決める時、状態遷移・並行処理・認可の検証を設計する時 | `references/testing.md`、`references/testing-design.md` |
+| 検証手法・網羅範囲を設計・変更・レビューする。テストコードを書く・レビューする。分岐・判定条件を変える。画面の探索的な試行の要否、状態遷移・並行処理・認可の検証を決める | `references/testing.md`、`references/testing-design.md` |
 | 依存パッケージ、コンテナーイメージ、言語処理系、CI・自動ビルドのツールやactionのバージョン指定を選ぶ・変える作業の起草、計画、実装、レビューの時（配布物が渡す`uvx --from`、`dependencies`、`uv run --with`、PEP 723のバージョン指定、Python対応バージョンの追加、pnpmの導入とバージョンの更新を含む） | `references/dependency-management.md` |
 | 自分の配布物のバージョン番号を決める・上げる・レビューする時と、依存先のバージョン番号から互換性を判断する時 | `references/versioning.md` |
 | MCPサーバーまたはホスト登録ツール（Function hooksなど）の説明、引数、応答を設計、実装、変更、レビューする時 | `references/mcp-server-design.md` |
@@ -147,9 +142,9 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| エージェント向け文書（`AGENTS.md`、`CLAUDE.md`、ルール、`SKILL.md`、サブエージェント定義、references、役割文書など）を新設・編集する前 | `references/writing.md`、`references/agent-documents-basics.md` |
+| エージェント向け文書（`AGENTS.md`、`CLAUDE.md`、ルール、`SKILL.md`、サブエージェント定義、references、役割文書など）の変更をWI・計画に起草する時、実際に新設・編集・レビューする前 | `references/writing.md`、`references/agent-documents-basics.md` |
 | 規範を追記・新設・移動する置き場所を決める時、既存の規範・基準・手順で対応済み（被覆済み）かを判定する時（作業項目の起草・計画・レビュー・再発防止策の採否を含む） | `references/agent-documents-basics.md` |
-| 規範の不足や誤適用に対処して規定を足す・改める時（規範の追記を含む変更要求・作業項目・計画の起草と採否を含む）、文書の記述量を点検・削減する時 | `references/agent-documents-additions.md` |
+| 規範の不足や誤適用に対処して規定を足す・改める時（規範の追記を含む変更要求・作業項目・計画の起草、採否とレビューを含む）、文書の記述量を点検・削減する時 | `references/agent-documents-additions.md` |
 | スキル（`SKILL.md`、frontmatter、references）を新設・編集する時 | `references/agent-skills.md` |
 | サブエージェント定義、委譲元の契約文書、委譲先の手順書を新設・編集する時と、サブエージェントが関わる手順を作る・改める時 | `references/sub-agents.md` |
 | hookスクリプトを新設・変更する時（入出力、matcher、環境変数、出力フィールド、`PermissionRequest`・`UserPromptSubmit`・`Stop`・`SubagentStop`、Codexとの差、管理環境での実行）、ホスト機能の可否・入出力契約を調べる時、スキル編集で公式資料を確かめる時、子のClaude Codeへ環境変数を渡す時、モデルの更新で指示文を点検する時、auto modeのカスタムルールを書く・直す時 | `references/claude-hooks.md` |

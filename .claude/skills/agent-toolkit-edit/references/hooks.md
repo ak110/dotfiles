@@ -2,7 +2,7 @@
 
 agent-toolkitの配布物と個人用のhook、`atk`の出力を新設・変更する時の、このリポジトリでの差分の規約である。
 一般の基準は`agent-basics:writing-standards/references/claude-hooks.md`と`agent-basics:writing-standards/references/claude-hooks-block-warn.md`にある。
-本書は、このリポジトリのモジュールとファイルの名前、置き場所、互換の引数、状態の単位だけを持つ。
+配置と起動を変える時は最初の3節、遮断・警告と配送を変える時は「agents_serverのツール呼び出しを判定するhook」から「出力フィールドの使い分け」、CLIの出力を変える時は最後の節を使う。
 
 ## hookスクリプトの基本プロトコル
 
@@ -26,7 +26,6 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 
 - `pytools/claude_hook/pretooluse.py`（個人のhook）は、chezmoiで自分のアカウントの`~/.claude/settings.json`にだけマージされる。
   新しいツール名を対象にする時は、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
-- `agent-toolkit/`（プラグイン）の採番は`distribution.md`「判定基準」に従う。
 - `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
   定義は`agent-basics:writing-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」にある。
   配布先で導入エラーになる配置は新しい配布物に残さず、以前のバージョンの実体の保持か更新時の移行処理で、旧方式の呼び出しを保つ。
@@ -75,7 +74,11 @@ _llm_notice = formatter("myplugin/myhook")
   `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
 - `agent-basics:writing-standards/references/claude-hooks-block-warn.md`「通知本文の整形」は、次の本文にも適用する。
   対象は、TypeScript製のhookの`agent-toolkit/hooks/automated_message.ts`の`automatedMessage`が包む本文と、`agent-toolkit/agent_toolkit/_common/next_action.py`の次の操作である。
-- 閾値と記録先は`agent-toolkit/agent_toolkit/_hooks/notice.py`で管理する。
+- 通知の反復と配送の記録は`agent_toolkit._hooks.notice`で管理する。
+- エージェント宛ての通知は本文3,000文字、1回のhook応答は合計6,000文字以内に収める。
+  ホスト別の上限が厳しければそちらも守る。
+  新しい通知は既存の通知と重複させず、同じ会話で同じ本文を毎回返さない。
+  共通の配送枠に収まる代表例を出力契約のテストに含める。
 
 ## 出力フィールドの使い分け
 

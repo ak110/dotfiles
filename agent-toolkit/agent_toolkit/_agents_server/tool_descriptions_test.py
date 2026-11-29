@@ -75,6 +75,17 @@ async def test_tool_descriptions_fit_claude_code_truncation_and_describe_every_a
 
 
 @pytest.mark.asyncio
+async def test_mcp_introductions_distinguish_handoff_from_fresh_start() -> None:
+    instructions = (mcp_tools.mcp.instructions or "").splitlines()
+    assert any("start(handoff_from=" in line and "依頼" in line and "進捗" in line for line in instructions[1:3])
+    tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
+    intro = (tools["start"].description or "").splitlines()[1]
+    assert '"handoff_from"' in intro and "終了した前任" in intro
+    assert "作業場" in intro and "進捗を復元" in intro
+    assert all(argument in intro for argument in ("cwd", "mode", "label"))
+
+
+@pytest.mark.asyncio
 async def test_shared_mcp_does_not_designate_a_conversation_delivery_tool() -> None:
     tools = {tool.name: tool for tool in await mcp_tools.mcp.list_tools()}
     description = tools["send_to_user"].description
@@ -96,6 +107,7 @@ async def test_tool_input_schema_is_unchanged_by_error_wrapping() -> None:
         "extra_params",
         "message",
         "supplement",
+        "new_assignment",
     }
     assert tools["send_message"].input_schema["required"] == ["session_id"]
     assert "reply_failed" in (tools["send_message"].description or "")

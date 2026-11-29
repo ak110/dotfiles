@@ -11,7 +11,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
 from agent_toolkit._common import next_action
 from agent_toolkit._testing import review_bodies
-from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home
+from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, repair_decision
 
 __all__ = ["_isolated_home"]
 
@@ -128,6 +128,7 @@ def test_respond_reports_decoded_response_and_match(
     path = tmp_path / "review.tsv"
     response = '応答本文へ"二重引用符"と\\逆斜線を含める。\nタブ\tも含める。'
     table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision())
     capsys.readouterr()
 
     assert table.respond(path, "1", _TRACK, "位置", "指摘", review_bodies.response_body(response), "") == 0
@@ -149,6 +150,7 @@ def test_respond_reports_body_mismatch_when_saved_response_is_altered(
     response_file.write_text(response, encoding="utf-8")
     altered_response = "保存後に改変された対応本文"
     table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision())
     capsys.readouterr()
     original_atomic_write = table.atomic_write
 
@@ -192,6 +194,7 @@ def test_respond_reports_body_mismatch_when_saved_no_response_reason_is_altered(
     reason_file.write_text(reason, encoding="utf-8")
     altered_reason = "保存後に改変された対応不要理由"
     table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision("不採用", scope="通常利用での実害"))
     capsys.readouterr()
     original_atomic_write = table.atomic_write
 
@@ -229,6 +232,7 @@ def test_respond_reports_only_decoded_no_response_reason(
     path = tmp_path / "review.tsv"
     reason = '対象外の理由へ"引用符"、\\逆斜線、タブ\tおよび\n改行を含める。'
     table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision("不採用", scope="通常利用での実害"))
     capsys.readouterr()
 
     assert table.respond(path, "1", _TRACK, "位置", "指摘", "", review_bodies.reason_body(reason)) == 0
@@ -247,6 +251,7 @@ def test_saved_body_mismatch_names_show_and_operation_specific_fix(
     table.init(path)
     if operation == "respond":
         table.add(path, "1", _TRACK, "module.py:10", "指摘")
+        table.record_decision(path, 1, repair_decision())
     monkeypatch.setattr(table._body_match, "verdict", lambda _expected, _saved: "不一致")  # pylint: disable=protected-access
 
     with pytest.raises(next_action.ActionableError, match="保存本文が送信元本文と一致しない") as exc_info:

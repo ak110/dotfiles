@@ -114,7 +114,9 @@ def test_integrate_adopts_same_commit_with_literal_or_placeholder(
     if expanded_note:
         assert final["finalization_values"]["completed_at"] in adopted and "{{completed_at}}" not in adopted
     result = final["results"][f"wis:{name}:0"]
-    actual = result["argv"]
+    assert "argv" not in result
+    execution = json.loads(pathlib.Path(result["record_path"]).read_text(encoding="utf-8"))
+    actual = execution["argv"]
     assert actual[actual.index("--commit") + 1] == short
     actual_note = pathlib.Path(actual[actual.index("--note-file") + 1])
     assert actual_note.is_absolute() and actual_note.is_file()
@@ -253,4 +255,4 @@ def test_integrate_validates_adopt_commits_before_git_and_finalization(
     elif case == "missing-effect-reason":
         assert name in stderr and "--effect-check-reason" in stderr
     else:
-        assert name in stderr and "plan-commits" in stderr
+        assert name in stderr and "wi-processing-list-commits" in stderr

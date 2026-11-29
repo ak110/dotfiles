@@ -102,6 +102,9 @@ Modは実行中のOSアカウントの権限で動くため、信頼できるも
 スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照。
 各フックの判定条件とCodexでの対応範囲は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)、Codexでの信頼操作は[Codex利用ガイド](codex-guide.md#フックの信頼確認)を参照。
 
+作業の途中で伝える報告は会話内modが表示し、最後の回答はClaude Codeの通常のテキストとして表示される。
+作業が完了したことは、報告の末尾の「以上で、このセッションの作業は全て終わった」で見分けられる。
+
 会話内の表示を担う `send_to_user` では、エージェントが本文検査の誤検出を申告できる。
 未送達なら同じ本文で再送し、表示済みなら本文を二重に表示せず、対象の警告だけを処置する。
 

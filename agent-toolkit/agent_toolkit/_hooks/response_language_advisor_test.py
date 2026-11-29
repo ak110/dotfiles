@@ -34,7 +34,7 @@ def test_codex_completion_rewrites_explanation_and_preserves_material(entrypoint
     assert isinstance(reason, str)
     for expected in ("基準の기준의所有位置", "日本語で書き直してから停止", "そのまま再出力して停止"):
         assert expected in reason
-    assert "`…`だけ" not in reason
+    assert "…" not in reason
     original_report = payload["last_assistant_message"]
     payload["stop_hook_active"] = True
     assert "decision" not in invoke()
@@ -70,7 +70,7 @@ def test_recovery_preserves_delegated_return_contract(actor, monkeypatch):
         assert (decision, reason) == ("", "")
         return
     assert decision == "block"
-    assert "`…`だけを出力して停止" not in reason
+    assert "…" not in reason
     assert "そのまま再出力して停止" in reason
 
 
@@ -179,7 +179,10 @@ def test_language_notice_recommends_only_unsent_results(tmp_path, monkeypatch, o
     decision, reason = response_language_advisor.evaluate(json.dumps(payload))
     assert decision == "block"
     if outcome == "success":
-        assert all(value in reason for value in ("送達済み", "`…` だけ", "新しい結果", "`send_to_user`"))
-        assert "日本語で書き直して" not in reason and "そのまま再出力" not in reason
+        assert "最後の回答は通常のテキストで日本語に直してください" in reason
+        assert "途中で送った内容は翻訳や要約で繰り返さず" in reason
+        assert "`send_to_user`" not in reason and "…" not in reason
+        payload["last_assistant_message"] = "追加の検証結果を確認しました。"
+        assert response_language_advisor.evaluate(json.dumps(payload)) == ("", "")
     else:
         assert "日本語で書き直して" in reason and "そのまま再出力" in reason

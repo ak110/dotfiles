@@ -62,7 +62,7 @@ def warn_prevention_coverage(body: str, *, original: str | None = None, entry_ty
                 "再発防止を「被覆」とする根拠に、今回の条件を防ぐ対策の所在が見つかりません。",
                 next_action=(
                     "`agent-basics:bugfix/references/prevention.md`「再発防止を採用しない場合」に従い、"
-                    "対策が今回の条件を防ぐことを確かめて所在を示すか、既存対策が効かなかった理由を区分して次の案を比べる"
+                    "対策が今回の条件を防ぐことを確かめて所在を示すか、既存対策で防げなかった理由を区分して次の案を比べる"
                 ),
                 source="prevention_coverage",
             )
@@ -291,15 +291,16 @@ def require_cause_analysis_format(body: str, *, original: str | None = None, ent
     """
     if entry_type == WI_TYPE_UWI or not is_agent_environment():
         return
-    _require_recurrence_record(body, original)
-    section = _headings.last_h2_section_lines(body, _CAUSE_ANALYSIS_HEADING)
+    sections = dict(markdown_headings.h2_section_bodies(body))
+    saved_sections = dict(markdown_headings.h2_section_bodies(original)) if original is not None else None
+    _require_recurrence_record(sections, saved_sections)
+    section = sections.get(_CAUSE_ANALYSIS_HEADING)
     if section is None:
         return
     content = "\n".join(section)
-    if original is not None:
-        saved = _headings.last_h2_section_lines(original, _CAUSE_ANALYSIS_HEADING)
-        if saved is not None and "\n".join(saved).strip() == content.strip():
-            return
+    saved = saved_sections.get(_CAUSE_ANALYSIS_HEADING) if saved_sections is not None else None
+    if saved is not None and "\n".join(saved).strip() == content.strip():
+        return
     if errors := _plan_structure.cause_record_errors(content):
         labels = "・".join(f"`{label}:`" for label in _plan_structure.CAUSE_RECORD_REQUIRED_LABELS)
         raise WebInputError(
@@ -311,25 +312,24 @@ def require_cause_analysis_format(body: str, *, original: str | None = None, ent
         )
 
 
-def _recurrence_sections(body: str) -> tuple[str, str, str]:
+def _recurrence_sections(sections: dict[str, list[str]]) -> tuple[str, str, str]:
     def section(heading: str) -> str:
-        lines = _headings.last_h2_section_lines(body, heading)
-        return "\n".join(lines) if lines is not None else ""
+        return "\n".join(sections.get(heading, ()))
 
     findings = section(_FINDINGS_HEADING)
     records = "\n".join((section(_CAUSE_ANALYSIS_HEADING), findings))
     return section(_plan_structure.REQUEST_H2_QUOTATION), records, findings
 
 
-def _require_recurrence_record(body: str, original: str | None) -> None:
+def _require_recurrence_record(sections: dict[str, list[str]], saved_sections: dict[str, list[str]] | None) -> None:
     """ユーザーの原文が反復に触れる原稿に、前回の対策が防げなかった理由の`再発:`の行があることを確かめる。
 
     再発の指摘を記録せずに保存すると、前回と同じ種類の対策を重ねても検出できない（2026年10月24日以降のcommit 2855件中、
     `再発:`の行を持つものは2件だった）。原因が未確定の原稿は`## 調査結果と判断根拠`に書いた行も数える。
     逐語引用と記録の節が保存済みの本文と変わらない編集（追記など）は、既存の項目を理由に拒否しない。 pyfltr: allow-comment
     """
-    quote, records, findings = _recurrence_sections(body)
-    if original is not None and _recurrence_sections(original) == (quote, records, findings):
+    quote, records, findings = _recurrence_sections(sections)
+    if saved_sections is not None and _recurrence_sections(saved_sections) == (quote, records, findings):
         return
     errors = _plan_structure.recurrence_quote_errors(records, quote) + _plan_structure.findings_recurrence_errors(findings)
     if errors:
@@ -355,7 +355,10 @@ def _require_agent_source(frontmatter: dict[str, object], source: str | None) ->
     if not item_source:
         raise WebInputError(
             "エージェント環境ではsourceの明示が必須です。",
-            next_action="--sourceオプション、または本文先頭のfrontmatterで指定してください。",
+            next_action=(
+                "起票した作業名かスキル名を--sourceか本文先頭のfrontmatterに指定してください。"
+                "例: `--source=add-awi-by-user`。作業名やスキル名が無ければ`--source=agent`"
+            ),
         )
     if item_source == "human":
         raise WebInputError(

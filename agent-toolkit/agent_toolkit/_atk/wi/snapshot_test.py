@@ -6,10 +6,27 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config
-from agent_toolkit._atk.wi import listing, snapshot
+from agent_toolkit._atk.wi import listing, readiness, snapshot
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
+
+
+def test_current_progress_remains_available_without_initial_scope(tmp_path, monkeypatch):
+    notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes, commit_message="隔離したWIキュー")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
+    filename = "20261123-140000-001.md"
+    _write_awi_file(notes, filename, source="implement")
+
+    assert listing.progress_new_wis("no-initial-scope") is None
+    progress = listing.progress_wi_snapshot("no-initial-scope", include_current=True)
+    assert progress is not None and progress.new_wis is None
+    assert progress.registered == (repository,)
+    assert progress.repositories[0].readiness.ready == (filename,)
+    assert snapshot.progress_sources("no-initial-scope") == {}
 
 
 @pytest.mark.parametrize("configured", [False, True])
@@ -170,6 +187,7 @@ def test_list_snapshot_normalizes_repo_and_preserves_broken_entries(
 @pytest.mark.parametrize("configured", [False, True])
 def test_process_loop_baseline_finds_new_merge_work_item(tmp_path, monkeypatch, capsys, configured):
     notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes)
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
@@ -196,19 +214,50 @@ def test_process_loop_baseline_finds_new_merge_work_item(tmp_path, monkeypatch, 
         encoding="utf-8",
     )
     _write_awi_file(notes, outside, target_repo="github.com/example/other", source="implement")
+    cooling = _write_awi_file(notes, "20261123-145959-001.md")
+    cooling.write_text(
+        cooling.read_text(encoding="utf-8").replace(
+            "state: inbox", 'state: processing\ncooldown_until: "2099-01-01T00:00:00+00:00"'
+        ),
+        encoding="utf-8",
+    )
 
     later_baseline = tmp_path / "later-snapshot.json"
     with pytest.raises(SystemExit) as invocation:
         atk.main(["wi", "list", "--skip-pull", "--count", target, "--snapshot-output", str(later_baseline)], home=tmp_path)
     assert invocation.value.code == 0
     capsys.readouterr()
-    assert listing.progress_new_wis("snapshot-loop") == (listing.NewWorkItem(new, "implement", True),)
+    expected = (
+        listing.NewWorkItem(cooling.name, "未指定", False),
+        listing.NewWorkItem(new, "implement", True),
+    )
+    assert listing.progress_new_wis("snapshot-loop") == expected
+    current = listing.progress_wi_snapshot("snapshot-loop", include_current=True)
+    assert current is not None and current.new_wis == expected
+    assert {entry[0].name for entry in current.repositories[0].candidates} == {before, new}
     assert baseline.read_bytes() == original
     assert later_baseline.read_bytes() == original
     (row,) = snapshot.progress_sources("snapshot-loop").values()
-    pathlib.Path(row["path"]).write_text("[]", encoding="utf-8")
+    registered_copy = pathlib.Path(row["path"])
+    registered_copy.write_text("[]", encoding="utf-8")
     with pytest.raises(ActionableError, match="開始時の保存後に内容が変化"):
         listing.progress_new_wis("snapshot-loop")
+
+    sync_checks = []
+
+    def check_sync(path):
+        sync_checks.append(path)
+        return False
+
+    with monkeypatch.context() as patch:
+        patch.setattr(listing, "has_remote", check_sync)
+        progress = listing.progress_wi_snapshot("snapshot-loop", include_current=True)
+    assert sync_checks == [notes]
+    assert progress is not None and progress.new_wis is None
+    assert progress.baseline_error == "開始時集合を読めない"
+    assert {entry[0].name for entry in progress.repositories[0].candidates} == {before, new}
+    assert registered_copy.read_text(encoding="utf-8") == "[]"
+    assert baseline.read_bytes() == original
     with pytest.raises(SystemExit) as rejected:
         atk.main(
             ["wi", "list", "--skip-pull", "--count", target, "--snapshot-output", str(later_baseline)],
@@ -224,6 +273,17 @@ def test_process_loop_progress_reads_new_merge_work_item_from_upstream(tmp_path,
     git_repository.init_repository(notes, initial_branch="main")
     before = "20261123-140000-001.md"
     _write_awi_file(notes, before, source="implement")
+    observation = "20261123-140001-001.md"
+    reopened = "20261123-140002-001.md"
+    quoted = "20261123-140003-001.md"
+    resume = "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る"
+    for name, body in (
+        (observation, resume),
+        (reopened, f"{resume}\n\n## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す"),
+        (quoted, f"```text\n{resume}\n```"),
+    ):
+        entry = _write_awi_file(notes, name, body=body, source="implement")
+        entry.write_text(entry.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
     git_repository.commit_all(notes, "begin")
     git_repository.run_git(notes, "remote", "add", "origin", str(server))
     git_repository.run_git(notes, "push", "-u", "origin", "main")
@@ -240,6 +300,8 @@ def test_process_loop_progress_reads_new_merge_work_item_from_upstream(tmp_path,
         )
     assert invocation.value.code == 0
     capsys.readouterr()
+    other_repo = config.ConfiguredRepository("github.com/example/bar", tmp_path, tmp_path / ".git", "main")
+    monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository, other_repo))
     other = tmp_path / "publisher"
     git_repository.run_git(tmp_path, "clone", "-b", "main", str(server), str(other))
     new = "20261123-145959-001.md"
@@ -249,7 +311,14 @@ def test_process_loop_progress_reads_new_merge_work_item_from_upstream(tmp_path,
     git_repository.commit_all(other, "publish")
     git_repository.run_git(other, "push")
     assert not tuple(notes.rglob(new))
-    assert listing.progress_new_wis("snapshot-remote") == (listing.NewWorkItem(new, "implement", True),)
+    progress = listing.progress_wi_snapshot("snapshot-remote")
+    assert progress is not None
+    assert progress.new_wis == (listing.NewWorkItem(new, "implement", True),)
+    assert progress.registered == (repository, other_repo)
+    (hydrated,) = progress.repositories
+    assert hydrated.repository == repository
+    assert {entry[0].name for entry in hydrated.candidates} == {before, observation, reopened, quoted, new}
+    assert listing.recorded_observation_wis(hydrated) == (observation,)
 
 
 @pytest.mark.parametrize("configured", [False, True])
@@ -292,3 +361,28 @@ def test_first_circuit_list_contract(tmp_path, monkeypatch, configured, explicit
     else:
         assert output.read_text(encoding="utf-8") == "以前の出力"
     assert bool(snapshot.progress_sources(session)) != save_failed
+
+
+def test_point_keeps_available_target_when_another_readiness_fails(tmp_path, monkeypatch):
+    notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes, initial_branch="main")
+    name = "20261123-140000-001.md"
+    _write_awi_file(notes, name, source="implement")
+    good = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    bad = config.ConfiguredRepository("github.com/example/bar", tmp_path, tmp_path / ".git")
+    calculate = readiness.calculate_readiness
+    syncs: list[pathlib.Path] = []
+
+    def partial_readiness(private_notes, target, **kwargs):
+        if target == bad.repo_id:
+            raise OSError("隔離入力の対象だけを読めない")
+        return calculate(private_notes, target, **kwargs)
+
+    monkeypatch.setattr(readiness, "calculate_readiness", partial_readiness)
+    monkeypatch.setattr(listing, "_sync_progress_notes", syncs.append)
+    result = listing.progress_wi_snapshot("missing-baseline", include_current=True, registered=(good, bad), branch_settings={})
+    assert result is not None and result.baseline_error == "開始時集合なし"
+    assert syncs == [notes]
+    available, unavailable = result.repositories
+    assert available.readiness.ready == (name,) and available.problem is None
+    assert unavailable.repository == bad and unavailable.problem == "OSError"

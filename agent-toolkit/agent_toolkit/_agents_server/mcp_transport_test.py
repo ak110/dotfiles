@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
@@ -10,6 +11,7 @@ import json
 import os
 import pathlib
 import queue
+import shutil
 import signal
 import subprocess
 import sys
@@ -33,13 +35,27 @@ from agent_toolkit._agents_server import (
     logging_config,
     mcp_tools,
     mcp_transport,
-    service_distribution,
+    service_forward,
+    service_rpc,
     service_transport,
     session_errors,
+    state,
 )
-from agent_toolkit._common import delegated_session, process_identity, process_tree, runtime_environment, state_paths
+from agent_toolkit._agents_server import service as agents_service
+from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._atk import config as atk_config
+from agent_toolkit._common import (
+    delegated_session,
+    process_identity,
+    process_tree,
+    runtime_environment,
+    service_distribution,
+    state_paths,
+)
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 from agent_toolkit._testing import late_descendant, service_lifetime
+from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend
 from agent_toolkit._testing.agents_server_tool_contract import EXPECTED_TOOL_NAMES
 from agent_toolkit._testing.codex_plugin_support import _stop_mcp_services
 from agent_toolkit._testing.plugin_environment_support import prepare_plugin_environment
@@ -300,6 +316,177 @@ def _launcher_environment(launcher_runtime: pathlib.Path, host_environ: Callable
     return environment
 
 
+@contextlib.asynccontextmanager
+async def _mcp_at(root: pathlib.Path, tmp_path: pathlib.Path, environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
+    parameters = StdioServerParameters(
+        command=sys.executable,
+        args=[str(root / "scripts" / "launch.py"), "agent_toolkit/agents_server_mcp.py"],
+        cwd=tmp_path,
+        env=environment,
+    )
+    async with stdio_client(parameters) as (reader, writer), ClientSession(reader, writer) as client:
+        await client.initialize()
+        yield client
+
+
+@pytest.mark.asyncio
+@pytest.mark.cpu_limit(
+    3.5, reason="実MCPを二世代に接続し、配布物照合と子プロセスへの配送を検証する（Linux並列時のCPU合計3.000秒）"
+)
+async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
+    tmp_path: pathlib.Path,
+    launcher_environment: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parent = "609066e3-b28d-4020-bb9a-836fa2e71dbb"
+    labels = ("existing-child", "lane-11-exec")
+    contract = tmp_path / "whole-work-contract.md"
+    contract.write_text("# 全体作業契約\n\n## 目的\n\n隔離したMCPで既存の担当へ追送する。\n", encoding="utf-8")
+    old_root = _PLUGIN_ROOT
+    new_root = tmp_path / "new-distribution"
+    development = tmp_path / "development"
+    ignored = shutil.ignore_patterns("*_test.py", "__pycache__", ".venv", ".pytest_cache")
+    shutil.copytree(old_root, new_root, ignore=ignored)
+    shutil.copytree(old_root, development, ignore=ignored)
+    metadata_path = new_root / ".claude-plugin" / "plugin.json"
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    major, minor, patch = map(int, metadata["version"].split("."))
+    metadata["version"] = f"{major}.{minor}.{patch + 1}"
+    metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+    environment = {
+        **launcher_environment,
+        "CLAUDE_CODE_SESSION_ID": parent,
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": parent,
+        "XDG_STATE_HOME": str(tmp_path),
+        "LOCALAPPDATA": str(tmp_path),
+    }
+    for name in ("CODEX_THREAD_ID", "VIRTUAL_ENV", "AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION"):
+        environment.pop(name, None)
+    directory = _publish_test_distribution(environment, tmp_path, old_root)
+    service_distribution.prepare_process_loop_mcp_environment(environment, tmp_path, root=old_root)
+    generation, version = service_forward.code_identity(old_root, directory)
+    registry = GenerationRegistry(directory)
+    registry.reserve(generation, old_root, version)
+    real_create = ServiceManagers._create_conversation
+    flags = "import sys\nfor line in sys.stdin: print(line, end='', flush=True)"
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "sonnet", "high")]
+    )
+    with service_lifetime.guard(tmp_path), contextlib.ExitStack() as stack:
+        children = [
+            stack.enter_context(
+                subprocess.Popen(
+                    [sys.executable, "-c", flags],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                )
+            )
+            for _label in labels
+        ]
+        processes: dict[str, subprocess.Popen[str]] = {}
+
+        class EchoBackend(FakeBackend):
+            async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
+                session = await super().start(*args, **kwargs)
+                session.publish_registry = True
+                child = children[len(processes)]
+                processes[session.session_id] = child
+                return session
+
+            async def send_message(self, session: state.SessionState, prompt: str) -> dict[str, Any]:
+                child = processes[session.session_id]
+                assert child.poll() is None and child.stdin is not None
+                child.stdin.write(prompt + "\n")
+                child.stdin.flush()
+                return await super().send_message(session, prompt)
+
+        async def create(
+            managers: ServiceManagers,
+            owner: str,
+            caller: runtime_environment.CallerContext,
+            env: dict[str, str],
+            native_codex: bool,
+        ) -> Conversation:
+            conversation = await real_create(managers, owner, caller, env, native_codex)
+            assert owner == parent
+            _install_backend(conversation.manager, "claude", EchoBackend(conversation.manager.sessions, "claude"))
+            return conversation
+
+        monkeypatch.setattr(ServiceManagers, "_create_conversation", create)
+        stop = asyncio.Event()
+        old = asyncio.create_task(agents_service.run(directory, generation, stop=stop))
+        try:
+            with anyio.fail_after(40):
+                while not (directory / f"{generation}.json").exists():
+                    if old.done():
+                        await old
+                    await asyncio.sleep(0.025)
+                target = service_rpc.discovery(directory, generation)
+                await service_rpc.request(target, "publish", {})
+                identifiers = {}
+                async with _mcp_at(old_root, tmp_path, environment) as client:
+                    for label in labels:
+                        launched = await client.call_tool(
+                            "start",
+                            {
+                                "cwd": str(tmp_path),
+                                "mode": "delegate",
+                                "prompt": "継続する",
+                                "label": label,
+                                "model_type": "chores",
+                                "whole_contract_path": str(contract),
+                            },
+                        )
+                        assert not launched.is_error and launched.structured_content is not None, launched.content
+                        assert launched.structured_content["status"] == "running"
+                        assert launched.structured_content["root_session_id"] == parent
+                        identifiers[label] = launched.structured_content["session_id"]
+                    listed = await client.call_tool("list", {})
+                    assert not listed.is_error and listed.structured_content is not None
+                    assert {row["session_id"] for row in listed.structured_content["sessions"]} == set(identifiers.values())
+
+                service_distribution.publish(directory, service_distribution.identity(new_root))
+                current = await asyncio.to_thread(
+                    service_forward.ensure_service,
+                    runtime_environment.CallerContext(environment, tmp_path),
+                    new_root,
+                    python=pathlib.Path(sys.executable),
+                )
+                assert current["generation"] != generation
+                pids = {key: item.pid for key, item in processes.items()}
+                assert set(pids) == set(identifiers.values()) and all(child.poll() is None for child in children)
+                async with _mcp_at(development, tmp_path, environment) as client:
+                    listed = await client.call_tool("list", {})
+                    assert not listed.is_error and listed.structured_content is not None
+                    rows = listed.structured_content["sessions"]
+                    assert {row["session_id"] for row in rows} == set(identifiers.values())
+                    assert all("operation_unavailable" not in row for row in rows)
+                    for label, identifier in identifiers.items():
+                        shown = await client.call_tool("show", {"session_id": identifier})
+                        assert not shown.is_error and shown.structured_content is not None
+                        assert shown.structured_content["owner_server_instance"] == target["server_instance"]
+                        assert shown.structured_content["queried_server_instance"] == current["server_instance"]
+                        sent = await client.call_tool("send_message", {"session_id": identifier, "prompt": f"{label}へ追送"})
+                        assert not sent.is_error and sent.structured_content is not None, sent.content
+                        assert sent.structured_content["delivery"] == "steered"
+                for label, identifier in identifiers.items():
+                    child = processes[identifier]
+                    assert child.pid == pids[identifier] and child.stdin is not None and child.stdout is not None
+                    child.stdin.close()
+                    received = await asyncio.to_thread(child.stdout.read)
+                    assert received.count(f"{label}へ追送") == 1
+                    assert all(f"{other}へ追送" not in received for other in labels if other != label)
+        finally:
+            for child in children:
+                if child.stdin is not None and not child.stdin.closed:
+                    child.stdin.close()
+            stop.set()
+            await asyncio.wait_for(old, timeout=10)
+
+
 class _LaunchedServer:
     def __init__(
         self,
@@ -448,6 +635,10 @@ class _LaunchedServer:
         assert identity.matches(process) and process.cmdline() == arguments
         return process
 
+    def wait_for_supervisor_exit(self) -> None:
+        supervisor, _, _ = self._services[1]
+        assert not process_tree.wait_until_released([supervisor], timeout=_LAUNCH_TIMEOUT), "supervisorが終了しませんでした"
+
     def wait(self) -> int:
         returncode = self.process.wait(timeout=_LAUNCH_TIMEOUT)
         self.close()
@@ -485,9 +676,8 @@ def test_launcher_records_stdin_close_exit(tmp_path: pathlib.Path, launcher_envi
         assert server.process.wait(timeout=_LAUNCH_TIMEOUT) == 0
         assert server.service_process().is_running()
         # POSIXはgraceful停止、Windowsは強制停止の結果をsupervisorに観測させる。
-        supervisor = server.supervisor_process()
         server.service_process().terminate()
-        assert not process_tree.wait_until_released([supervisor], timeout=_LAUNCH_TIMEOUT)
+        server.wait_for_supervisor_exit()
         assert server.wait() == 0
         events = server.events()
         names = [event["event"] for event in events]
@@ -570,7 +760,8 @@ def test_launcher_preserves_signal_exit_status(
         assert expected == control.process.wait(timeout=_LAUNCH_TIMEOUT)
         assert expected == 128 + signum
         assert server.service_process().is_running() and control.service_process().is_running()
-        assert server.wait() == control.wait()
+        server.service_process().terminate()
+        server.wait_for_supervisor_exit()
         events = server.events()
         exited = next(event for event in events if event["event"] == "process_exited")
         assert exited["returncode"] == 0
@@ -587,6 +778,7 @@ def test_launcher_records_server_kill(tmp_path: pathlib.Path, launcher_environme
         server.service_process().kill()
         assert server.process.stdin is not None
         server.process.stdin.close()
+        server.wait_for_supervisor_exit()
         server.wait()
 
         names = [event["event"] for event in server.events()]

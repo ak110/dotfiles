@@ -820,7 +820,11 @@ def _period_events(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--since", required=True, metavar="DATE", help="今回の期間の開始日時（必須）。時差なしはローカル時刻。")
-    parser.add_argument("--until", metavar="DATE", help="今回の期間の終了日時。省略時は実行時刻。")
+    parser.add_argument(
+        "--until",
+        metavar="DATE",
+        help='今回の期間の終了日時。省略時は実行時刻。直前の同じ長さの期間も period: "previous" の行として出力する。',
+    )
     parser.add_argument(
         "--private-notes",
         type=Path,
@@ -851,10 +855,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         roots = [(args.claude_projects_dir or Path.home() / ".claude" / "projects").expanduser(), *codex_roots]
         tables = (*current.tables, *previous.tables)
+        unique_names = current.unique_names()
         rows_by_table: dict[str, list[str]] = collections.defaultdict(list)
         for table in tables:
-            rows_by_table[table.path.name].extend(_issue_key(review_table_format.issue_content(row)) for _, row in table.rows)
-        models = _table_models([table.path.name for table in tables], roots, rows_by_table)
+            if table.path.name in unique_names:
+                rows_by_table[table.path.name].extend(
+                    _issue_key(review_table_format.issue_content(row)) for _, row in table.rows
+                )
+        models = _table_models(list(rows_by_table), roots, rows_by_table)
     except (ValueError, OSError) as error:
         print(
             json.dumps(

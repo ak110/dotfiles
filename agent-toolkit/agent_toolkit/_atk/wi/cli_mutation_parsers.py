@@ -15,6 +15,11 @@ lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 
+_ORIGIN_REVIEW_HELP = (
+    "原要求の独立検収結果JSONの絶対パス。「全て」などの全称表現は範囲対応へ記録する。"
+    "「とか」「など」「みたいな」だけでは範囲対応を要求しない。"
+)
+
 
 def _add_wi_add_parser(sub: Any) -> None:
     add = _atk_help.add_command(sub, "add", **_atk_help.HELP["atk wi add"])
@@ -28,7 +33,7 @@ def _add_wi_add_parser(sub: Any) -> None:
             "引用符・改行を含む長文をシェルのエスケープを介さずに渡す場合に使う。"
         ),
     )
-    add.add_argument("--origin-review", metavar="PATH", action="append", help="原要求の独立検収結果JSONの絶対パス。")
+    add.add_argument("--origin-review", metavar="PATH", action="append", help=_ORIGIN_REVIEW_HELP)
     placement = add.add_mutually_exclusive_group()
     placement.add_argument(
         "--batch",
@@ -140,16 +145,16 @@ def _add_wi_add_parser(sub: Any) -> None:
         default=None,
         help=(
             "投入元の識別子をfrontmatterのsourceへ記録する。"
-            "エージェントは起動中の作業かスキルの名前（プラグイン接頭辞を除く。"
-            "`/atk-mode add-awi-by-user`なら`add-awi-by-user`）、該当が無い場合はagentを指定する。"
-            "エージェント環境の通常追加ではhumanを拒否する。人間の直接投入ではsourceを省略する。"
+            "エージェント環境の通常追加では、起動中の作業かスキルの名前（プラグイン接頭辞なし）が必須。"
+            "例: --source=add-awi-by-user、該当が無ければ--source=agent。"
+            "エージェント環境ではhumanを拒否する。人間の直接投入ではsourceを省略する。"
             "本文先頭のfrontmatterに source がある場合は本オプションより優先する。"
         ),
     )
     add.add_argument(
         "--process-wi-timing",
         choices=("this-run", "next-run"),
-        help="process-wi実行中のAWIを今回（this-run）か次回（next-run）へ渡す指定。",
+        help="process-wi実行中のAWIを今回（this-run）か次回（next-run）へ渡す指定。省略時は次回扱いと通知する。",
     )
     _arguments.add_target_repo_arg(
         add,
@@ -352,7 +357,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     effect.add_argument("--corrective-awi", help="効果不足の是正先AWIの保存済みファイル名")
     effect.add_argument("--reason", help="判定の理由（pending・not_requiredでは必須）")
     edit = _atk_help.add_command(sub, "edit", **_atk_help.HELP["atk wi edit"])
-    edit.add_argument("--origin-review", metavar="PATH", action="append", help="原要求の独立検収結果JSONの絶対パス。")
+    edit.add_argument("--origin-review", metavar="PATH", action="append", help=_ORIGIN_REVIEW_HELP)
     edit.add_argument(
         "filename",
         metavar="FILENAME",
@@ -371,6 +376,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         help=(
             "UTF-8ファイルの内容を本文として読み込む。"
             "先頭frontmatterで明示したメタデータだけを更新し、未指定メタデータを保持する。"
+            "エージェントはsourceを空にできない。書式例: source: add-awi-by-user。"
         ),
     )
     edit.add_argument(

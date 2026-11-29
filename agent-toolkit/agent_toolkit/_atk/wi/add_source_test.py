@@ -200,7 +200,9 @@ def test_cmd_add_rejects_missing_source_in_agent_environment(
 
     assert exc_info.value.code == 1
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-    assert "--source" in capsys.readouterr().err
+    (guidance,) = [line for line in capsys.readouterr().err.splitlines() if line.startswith("次の操作:")]
+    assert "--source=add-awi-by-user" in guidance
+    assert "--source=agent" in guidance
 
 
 @pytest.mark.parametrize("entry_type", ["awi", "uwi"])

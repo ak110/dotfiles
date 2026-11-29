@@ -1,17 +1,16 @@
 # 定義済みの名前の一覧
 
-名前を使うエージェントが、同じ対象を同じ名前で指し、読み手が対象を取り違えないようにする。
-
-agent-toolkitの用語の索引である。
-既存の対象を名前で指す時と新しい名前を付ける時に読む。
-名前の選び方の基準は`agent-basics:writing-standards/references/defined-names.md`にある。
+agent-toolkitの工程・担当・記録を名前で指す時は、一覧から定義元を確かめる。
+新しく名付ける時は、一覧と既存の実体で重複を確かめ、`agent-basics:writing-standards/references/defined-names.md`で名前を選ぶ。
 
 ## 一覧
 
 識別子として書く対象（スキル名、コマンド名、ファイル名など）は載せない。
 「指示対象」列は用語を見分ける短い見出し語で、意味は「定義元」列の参照先で確かめる。
 定義元の列は、リポジトリ相対パスか`agent-toolkit:`・`agent-basics:`の形と節名で示す。
-`defined_names_invariant_test.py`が、各行の名前が定義元の文書に実在することを検証する。
+指定した見出しや冒頭に用語が現れることを`defined_names_invariant_test.py`で確かめる。
+節を指定しない行は文書全体が対象となる。
+用語を定義した箇所かどうかは、行を追加・変更する時に参照先を読んで確かめる。
 
 | 名前 | 指示対象 | 定義元 |
 | --- | --- | --- |
@@ -67,7 +66,7 @@ agent-toolkitの用語の索引である。
 | 委譲プロンプト | 委譲の指示 | `agent-toolkit:atk-mode/references/delegation-prompt.md` |
 | エージェント向け文書 | エージェントが直接読み込む文書の種別 | `agent-basics/skills/writing-standards/references/agent-documents-basics.md`冒頭 |
 | 読込表 | 文書内の表 | `agent-basics:writing-standards/references/agent-documents-basics.md`「読込表」 |
-| 配送範囲表 | 文書内の表 | `agent-toolkit:atk-mode/references/agent-documents.md`冒頭 |
+| 配送範囲表 | 文書内の表 | `agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」 |
 | 常時規範 | 規範の種別 | `agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所と配送」 |
 | プロジェクト規範 | 規範の種別 | `agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所と配送」 |
 | プロジェクト方針 | 方針の範囲 | `agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所と配送」 |
@@ -78,7 +77,8 @@ agent-toolkitの用語の索引である。
 | セッション記録 | 会話の記録 | `agent-toolkit:atk-mode/references/session-records.md`冒頭 |
 | メイン記録 | 会話の記録 | `agent-toolkit:atk-mode/references/session-records.md`「Claude Codeの記録」 |
 | サブエージェント記録 | 会話の記録 | `agent-toolkit:atk-mode/references/session-records.md`「Claude Codeの記録」 |
-| 計画バンドル | 計画のファイル群 | `agent-toolkit:atk-mode/references/plan-format.md`冒頭 |
-| 計画の所有記録 | 計画の局所状態 | `agent-toolkit:atk-mode/references/plan-storage.md`「計画ファイルの保存と参照」 |
+| 処理対象WI一覧 | 作業で扱うWIを列挙する文書 | `agent-toolkit:atk-mode/references/plan-format.md`冒頭 |
+| 処理対象WI一覧と付属記録 | 一覧と同じstemの記録の一式 | `agent-toolkit:atk-mode/references/plan-format.md`冒頭 |
+| 一覧の所有記録 | 一覧の局所状態 | `agent-toolkit:atk-mode/references/plan-storage.md`「名前と保存の契機」 |
 | バックグラウンドタスク | 非同期の処理 | `agent-toolkit:atk-mode/playbooks/delegation-waiting.md` |
 | バックグラウンドタスクの所有記録 | セッション状態の記録 | `agent-toolkit:atk-mode/playbooks/delegation-waiting.md` |

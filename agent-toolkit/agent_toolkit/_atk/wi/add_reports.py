@@ -340,37 +340,33 @@ def print_draft_openings(
 
 
 DEFERRAL_PATTERN = re.compile(
-    r"確かめて|確認して|比べて|比較して|照合して|計画で|計画工程|実装で|着手時|処理時|処理の時点|扱いを決め"
+    r"確かめ(?:て|る|、)|確認(?:して|する)|比べて|比較して|照合して|"
+    r"計画(?:で|工程|段階)|実装(?:で|時)|着手(?:時|前)|処理(?:時|の時点|の最初)|扱いを決め|"
+    r"と(?:分かったら|判明したら)|であれば[^。]*のまま|未確認(?:であり|のため)"
 )
-"""AWIの本文で、投入前に決められる判断を処理工程へ回す言い回しの候補。
 
-正当な記述（登録時に観測できない事項を待つものなど）にも一致するため、拒否と警告には使わず、
-投入前レビューが行ごとに判定する入力として示すだけにする。
-"""
-
-DEFERRAL_SECTIONS = frozenset({"反映内容と反映先", "完成条件"})
-"""先送りの候補を探す節。処理担当が行う作業と完了の判定を書く節に限り、ユーザーの原文と観測の記録の節は除く。"""
+_DEFERRAL_HEADING = re.compile(r"^ {0,3}#{2,6}[ \t]+.*(?:確かめる対象|確認事項)")
 
 
 def deferral_candidates(message: str) -> list[tuple[int, str]]:
-    """AWIの原稿から先送りの候補の行を、原稿ファイル上の1始まりの行番号と行の本文の組で返す。"""
     normalized = _frontmatter.normalize_newlines(message.removeprefix("\ufeff"))
     parsed = _frontmatter.parse_frontmatter(normalized)
     offset = 0 if parsed is None else normalized[: len(normalized) - len(parsed[1])].count("\n")
-    lines = normalized.split("\n")[offset:]
-    headings = _markdown_headings.top_level_atx_headings("\n".join(lines), 2)
-    candidates: list[tuple[int, str]] = []
+    body = normalized if parsed is None else parsed[1]
+    eligible = _markdown_headings.without_literal_blocks(body, exclude_html=False)
+    lines = eligible.split("\n")
+    markdown = _markdown_headings.without_literal_blocks(body)
+    headings = _markdown_headings.top_level_atx_headings(markdown, 2)
     for index, (token, name) in enumerate(headings):
-        if name.strip() not in DEFERRAL_SECTIONS or token.map is None:
-            continue
-        following = headings[index + 1][0].map if index + 1 < len(headings) else None
-        end = following[0] if following is not None else len(lines)
-        candidates.extend(
-            (offset + number + 1, lines[number].strip())
-            for number in range(token.map[1], end)
-            if DEFERRAL_PATTERN.search(lines[number])
-        )
-    return candidates
+        if name.strip() == "ユーザー指摘の逐語引用" and token.map is not None and lines[token.map[0]].strip():
+            following = headings[index + 1][0].map if index + 1 < len(headings) else None
+            start, end = token.map[0], following[0] if following is not None else len(lines)
+            lines[start:end] = [""] * (end - start)
+    return [
+        (offset + index + 1, line.strip())
+        for index, line in enumerate(lines)
+        if not line.lstrip().startswith(">") and (DEFERRAL_PATTERN.search(line) or _DEFERRAL_HEADING.search(line))
+    ]
 
 
 def print_deferral_candidates(messages: list[str], sources: list[str], *, previous: str | None = None) -> None:

@@ -92,7 +92,11 @@ def test_chained_bash_work_is_attributed_to_cwd_repository(tmp_path, monkeypatch
 @pytest.mark.parametrize("launcher", ["atk", "C:/tools/atk.cmd", r"'C:\tools\atk.cmd'", "atk.py"])
 @pytest.mark.parametrize(
     ("arguments", "label"),
-    [("wi add --type awi --body-file note.md", "WIの保存"), ("run-script plan-create -- --title 計画", "計画の保存")],
+    [
+        ("wi add --type awi --body-file note.md", "WIの保存"),
+        ("run-script plan-create -- --lane lane-01", "処理対象WI一覧の保存"),
+        ("run-script wi-processing-list-create -- --lane lane-01", "処理対象WI一覧の保存"),
+    ],
 )
 def test_atk_launcher_deliverables_are_recorded_for_both_shell_tools(tmp_path, tool, launcher, arguments, label):
     repo = git_repository.init_repository(tmp_path / "repo", files={"README.md": "成果"})
@@ -101,3 +105,19 @@ def test_atk_launcher_deliverables_are_recorded_for_both_shell_tools(tmp_path, t
     works = termination_evidence.session_works({"session_id": "evidence-test"})
     assert len(works) == 1 and label in works[0][1]["deliverables"]
     assert works[0][1]["repositories"] == [str(repo)]
+
+
+@pytest.mark.parametrize("script_name", ["plan-create", "wi-processing-list-create"])
+@pytest.mark.parametrize(("arguments", "exit_code"), [("-- --help", 0), ("-- --lane lane-01", 2)])
+def test_unsaved_processing_lists_are_not_termination_evidence(tmp_path, script_name, arguments, exit_code):
+    repo = git_repository.init_repository(tmp_path / "repo", files={"README.md": "成果"})
+    _tool(
+        repo,
+        "unsaved",
+        "Bash",
+        {"command": f"atk run-script {script_name} {arguments}"},
+        {"exit_code": exit_code},
+        codex=False,
+    )
+    works = termination_evidence.session_works({"session_id": "evidence-test"})
+    assert all("処理対象WI一覧の保存" not in work.get("deliverables", []) for _, work in works)

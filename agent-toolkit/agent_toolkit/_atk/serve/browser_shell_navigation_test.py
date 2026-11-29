@@ -32,7 +32,7 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     await navigation.wait_for(state="visible")
     assert await navigation.locator("a").all_inner_texts() == [
         "ワークアイテム",
-        "計画ファイル",
+        "処理対象WI一覧",
         "セッション",
         "エージェント",
         "利用枠",
@@ -40,10 +40,12 @@ async def test_navigation_switches_screens_in_declared_order(screen_harness: _Sc
     ]
     assert await navigation.locator('a[aria-current="page"]').inner_text() == "ワークアイテム"
 
-    await navigation.get_by_role("link", name="計画ファイル").click()
+    await navigation.get_by_role("link", name="処理対象WI一覧").click()
     await harness.page.locator("#preview h1", has_text="初回").wait_for(state="visible")
-    assert harness.page.url == harness.base_url + "/plans"
-    assert await harness.page.locator('.screen:not([hidden]) nav.app-nav a[aria-current="page"]').inner_text() == "計画ファイル"
+    assert harness.page.url == harness.base_url + "/wi-processing-lists"
+    assert (
+        await harness.page.locator('.screen:not([hidden]) nav.app-nav a[aria-current="page"]').inner_text() == "処理対象WI一覧"
+    )
 
     await harness.page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
     await harness.page.locator("#sessions .session-item").first.wait_for(state="visible")
@@ -61,15 +63,15 @@ async def test_navigation_does_not_reload_document(screen_harness: _ScreenHarnes
     page = harness.page
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list").wait_for(state="visible")
-    screen_urls = [harness.base_url + path for path in ("/", "/plans", "/sessions")]
+    screen_urls = [harness.base_url + path for path in ("/", "/wi-processing-lists", "/sessions")]
 
     await page.evaluate("() => { window.__atkReloadMarker = 'kept'; }")
 
-    await page.locator("nav.app-nav").get_by_role("link", name="計画ファイル").click()
+    await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
     await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
-    assert await page.title() == "計画ファイル - atk serve"
+    assert await page.title() == "処理対象WI一覧 - atk serve"
     assert await page.evaluate("() => window.__atkReloadMarker") == "kept"
-    assert await page.evaluate("() => location.pathname") == "/plans"
+    assert await page.evaluate("() => location.pathname") == "/wi-processing-lists"
 
     await page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
     await page.locator("#sessions .session-item").first.wait_for(state="visible")
@@ -101,7 +103,7 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
         await page.goto(harness.base_url + "/")
         await page.locator('.entry-select[data-key="awi.md"]').click()
         await asyncio.wait_for(delayed.requested.wait(), timeout=5)
-        await page.locator("nav.app-nav").get_by_role("link", name="計画ファイル").click()
+        await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
         await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
         await delayed.finish(page)
         await page.unroute("**/api/entries/awi.md", delayed)
@@ -113,7 +115,8 @@ async def test_delayed_requests_do_not_change_the_visible_screen(
         await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
         await page.locator("#plans-filter").fill("初回")
         await asyncio.wait_for(delayed.requested.wait(), timeout=5)
-        await playwright.async_api.expect(page.locator("#search-status")).to_have_text("検索中")
+        await playwright.async_api.expect(page.get_by_role("progressbar", name="処理対象WI一覧の本文を検索中")).to_be_visible()
+        await playwright.async_api.expect(page.locator("#search-status")).to_be_empty()
         await page.locator("nav.app-nav").get_by_role("link", name="セッション").click()
         await page.locator("#sessions .session-item").first.wait_for(state="visible")
         await delayed.finish(page)
@@ -138,7 +141,7 @@ async def test_back_navigation_restores_previous_screen(screen_harness: _ScreenH
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
 
-    await page.locator("nav.app-nav").get_by_role("link", name="計画ファイル").click()
+    await page.locator("nav.app-nav").get_by_role("link", name="処理対象WI一覧").click()
     await page.locator("#preview h1", has_text="初回").wait_for(state="visible")
 
     await page.go_back()
@@ -166,7 +169,7 @@ async def test_direct_load_of_each_screen(screen_harness: _ScreenHarness) -> Non
             await harness.page.title()
             == {
                 "/": "ワークアイテム - atk serve",
-                "/plans": "計画ファイル - atk serve",
+                "/plans": "処理対象WI一覧 - atk serve",
                 "/sessions": "セッション - atk serve",
                 "/agents": "エージェント - atk serve",
                 "/settings": "設定 - atk serve",
@@ -267,7 +270,6 @@ async def test_slow_work_item_filter_and_plan_preview_show_loading(
 async def test_plan_and_session_sidebars_match_and_session_opens_first_detail(
     screen_harness: _ScreenHarness,
 ) -> None:
-    """計画ファイル画面とセッション画面の左ペインの幅をそろえ、デスクトップの幅ではセッションの先頭の詳細を自動で表示する。"""
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 800})
     await page.goto(screen_harness.base_url + "/plans")
@@ -309,7 +311,7 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
     links = page.locator(".screen:not([hidden]) nav.app-nav a")
 
     direct: dict[str, object] = {}
-    for path in ("/", "/plans", "/agents", "/sessions", "/settings"):
+    for path in ("/", "/wi-processing-lists", "/agents", "/sessions", "/usage", "/settings"):
         await page.goto(screen_harness.base_url + path)
         await links.first.wait_for(state="visible")
         direct[path] = await links.evaluate_all(_NAV_LINK_METRICS)
@@ -319,9 +321,10 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
     clicked: dict[str, object] = {}
     await page.goto(screen_harness.base_url + "/")
     for name, path in (
-        ("計画ファイル", "/plans"),
+        ("処理対象WI一覧", "/wi-processing-lists"),
         ("エージェント", "/agents"),
         ("セッション", "/sessions"),
+        ("利用枠", "/usage"),
         ("設定", "/settings"),
         ("ワークアイテム", "/"),
     ):
@@ -345,6 +348,96 @@ async def test_narrow_navigation_select_changes_screen_without_reload(screen_har
         await playwright.async_api.expect(picker).to_have_value(name)
         await playwright.async_api.expect(page.locator(f"#screen-{name}")).to_be_visible()
         assert await page.evaluate("window.testPageIdentity") == "same-document"
+
+
+@pytest.mark.parametrize(
+    ("path", "screen", "title"),
+    [
+        ("/", "wi", "ワークアイテム"),
+        ("/plans", "plans", "処理対象WI一覧"),
+        ("/sessions", "sessions", "セッション"),
+        ("/agents", "agents", "エージェント"),
+        ("/usage", "usage", "利用枠"),
+        ("/settings", "settings", "設定"),
+    ],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_direct_entry_names_the_current_screen(
+    screen_harness: _ScreenHarness, path: str, screen: str, title: str
+) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + path)
+    section = page.locator(f"#screen-{screen}")
+    header = section.locator(":scope > header")
+    heading = header.get_by_role("heading", level=1)
+    await expect(heading).to_have_text(title)
+    await expect(section.locator('nav.app-nav [aria-current="page"]')).to_have_text(title)
+    await expect(page).to_have_title(f"{title} - atk serve")
+    if screen in {"plans", "sessions"}:
+        await expect(section.get_by_role("searchbox", name=f"{title}を検索")).to_be_visible()
+        await expect(section.locator(".pane-search > label")).to_have_text(f"{title}を検索")
+    assert await heading.evaluate("node => node.getBoundingClientRect().width === 1")
+    if screen == "wi":
+        for width in (390, 320):
+            await page.set_viewport_size({"width": width, "height": 844})
+            await expect(section.get_by_role("combobox", name="画面を切り替える")).to_have_value(screen)
+            assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+
+
+@pytest.mark.parametrize("width", [390, 320])
+@pytest.mark.parametrize(
+    "separate_document",
+    [
+        pytest.param(False, id="same-document"),
+        pytest.param(
+            True,
+            id="separate-document",
+            marks=pytest.mark.cpu_limit(
+                1.0,
+                reason=(
+                    "別文書の起動と履歴の往復で、表示画面と選択欄の一致を観測する。"
+                    "同一文書では代替できず、実測のCPU予算計上は最大0.663秒。"
+                ),
+            ),
+        ),
+    ],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_narrow_navigation_picker_matches_restored_document(
+    screen_harness: _ScreenHarness, width: int, separate_document: bool
+) -> None:
+    page = screen_harness.page
+    picker = page.get_by_role("combobox", name="画面を切り替える")
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage", wait_until="domcontentloaded")
+
+    async def assert_screen(screen: str, title: str) -> None:
+        await page.wait_for_function(
+            """([url, screen, title]) => {
+                const panel = document.getElementById(`screen-${screen}`);
+                return location.href === url && document.title === title && !panel.hidden
+                    && panel.querySelector(".app-nav-picker")?.value === screen;
+            }""",
+            arg=[screen_harness.base_url + f"/{screen}", screen, f"{title} - atk serve"],
+        )
+
+    await assert_screen("usage", "利用枠")
+    await page.evaluate("window.testPageIdentity = 'usage-document'")
+    if separate_document:
+        await page.goto(screen_harness.base_url + "/settings", wait_until="domcontentloaded")
+    else:
+        await page.keyboard.press("Tab")
+        await page.keyboard.press("Tab")
+        await playwright.async_api.expect(picker).to_be_focused()
+        await page.keyboard.press("ArrowDown")
+    await assert_screen("settings", "設定")
+    assert await page.evaluate("window.testPageIdentity") == (None if separate_document else "usage-document")
+
+    await page.go_back(wait_until="domcontentloaded")
+    await assert_screen("usage", "利用枠")
+    await page.go_forward(wait_until="domcontentloaded")
+    await assert_screen("settings", "設定")
 
 
 @pytest.mark.cpu_limit(
@@ -375,24 +468,24 @@ async def test_attached_plan_navigation_is_symmetric(screen_harness: _ScreenHarn
 
     await harness.page.locator('a[data-plan-path="plan.detail.md"]').click()
     await harness.page.get_by_role("heading", name="詳細ページ").wait_for(state="visible")
-    assert await harness.page.title() == "計画ファイル - atk serve"
+    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.bugs.md"]').click()
     await harness.page.get_by_role("heading", name="バグページ").wait_for(state="visible")
-    assert await harness.page.title() == "計画ファイル - atk serve"
+    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.plan-review.tsv"]').click()
     await harness.page.get_by_role("columnheader", name="ラウンド").wait_for(state="visible")
     await harness.page.get_by_role("cell", name="implementation-review").wait_for(state="visible")
-    assert await harness.page.title() == "計画ファイル - atk serve"
+    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.exec-review.tsv"]').click()
     await harness.page.get_by_role("columnheader", name="対応不要理由").wait_for(state="visible")
-    assert await harness.page.title() == "計画ファイル - atk serve"
+    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
 
     await harness.page.locator('a[data-plan-path="plan.md"]').click()
     await harness.page.get_by_role("heading", name="初回").wait_for(state="visible")
-    assert await harness.page.title() == "計画ファイル - atk serve"
+    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
 
 
 @pytest.mark.cpu_limit(

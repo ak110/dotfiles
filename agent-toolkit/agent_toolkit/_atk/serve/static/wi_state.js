@@ -1,11 +1,11 @@
 // WI画面の状態・状態集合と要素の識別。
 // エラー表示は既存のError契約に合わせ、error.messageを直接参照する。
-export const KIND_LABELS = {awi: '作業', uwi: 'ユーザー向け', unknown: '種別不明'};
+export const KIND_LABELS = {awi: 'AWI', uwi: 'UWI', unknown: '種別不明'};
 // 確認状態の値ごとの表示名。キーを持たない項目は表示しない。
 export const STATE_LABELS = {
-  inbox: '受信', processing: '処理中', hold: '保留', adopted: '採用', rejected: '却下',
+  inbox: 'inbox', processing: 'processing', hold: 'hold', adopted: 'adopted', rejected: 'rejected',
   cooldown: '再開待ち', answered: '回答済み', unknown: '不明',
-  active: '未完了', processable: '受信・処理中', all: 'すべて'
+  active: 'active', processable: 'processable', all: 'all'
 };
 export const PROCESSABLE_STATES = new Set(['inbox', 'processing']);
 export const MUTABLE_STATES = new Set(['inbox', 'processing', 'hold']);
@@ -40,6 +40,7 @@ export const wiState = {
   // 詳細の自動再取得が警告欄を消すため、同じ詳細を開いている間だけ再取得後に同じ案内を表示し直す。
   // 詳細を閉じるか別の項目を開くと`detailSessionGeneration`が変わり、案内は表示されなくなる。
   syncIncompleteNotice: null,
+  unconfirmedDetailSave: null,
   // 詳細ダイアログから送信した変更操作の応答を待つ間か、その間に詳細の再読込を保留したか。
   detailMutationPending: false,
   detailReloadDeferred: false,

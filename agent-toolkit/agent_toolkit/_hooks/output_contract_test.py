@@ -14,6 +14,8 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit._common import session_state
+from agent_toolkit._common.persisted_output_reference import CODEX_NOTICE_REFERENCE_PREFIX
+from agent_toolkit._hooks import notice, output_budget
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
 
@@ -43,8 +45,16 @@ _FIXTURES: dict[tuple[str, str], tuple[str, bool]] = {
 }
 
 
-def _registered_hooks() -> set[tuple[str, str]]:
-    manifest = json.loads(_HOOKS_PATH.read_text(encoding="utf-8"))
+_CODEX_FIXTURES = {
+    (event, "rules_context_codex" if command == "rules_context" else command): spec
+    for (event, command), spec in _FIXTURES.items()
+    if event not in {"PostToolUseFailure", "PermissionDenied", "StopFailure", "PermissionRequest"}
+}
+_CODEX_FIXTURES["Interrupt", "session_activity"] = ("empty", False)
+
+
+def _registered_hooks(path: pathlib.Path = _HOOKS_PATH) -> set[tuple[str, str]]:
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     return {
         (event_name, shlex.split(hook["command"].removesuffix(" || exit 1"))[-1])
         for event_name, matcher_groups in manifest["hooks"].items()
@@ -108,18 +118,38 @@ def _build_fixture(
     return payload, env
 
 
-@pytest.mark.parametrize(("event_name", "subcommand"), sorted(_FIXTURES))
+def _assert_context_fits_without_fallback(output: dict) -> None:
+    text = notice.output_text(output)
+    assert len(text) <= output_budget.HOOK_CONTEXT_CHARS
+    assert output_budget.OVER_LIMIT_MARKER not in text
+    assert CODEX_NOTICE_REFERENCE_PREFIX not in text
+
+
+@pytest.mark.parametrize(
+    ("host", "event_name", "subcommand"),
+    [(host, *key) for host, cases in (("claude-code", _FIXTURES), ("codex", _CODEX_FIXTURES)) for key in sorted(cases)],
+)
 @pytest.mark.cpu_limit(
     1.5,
     reason=("登録hook子を1回起動しイベントfixtureと公開Schemaを照合する最小起動（Linux限定再確認のCPU合計最大0.520秒）。"),
 )
 def test_registered_hook_output_matches_event_contract(
+    host: str,
     event_name: str,
     subcommand: str,
     tmp_path: pathlib.Path,
 ) -> None:
-    fixture_name, expects_output = _FIXTURES[(event_name, subcommand)]
+    fixtures = _CODEX_FIXTURES if host == "codex" else _FIXTURES
+    fixture_name, expects_output = fixtures[event_name, subcommand]
     payload, env = _build_fixture(event_name, fixture_name, tmp_path)
+    if host == "codex":
+        payload["turn_id"] = "codex-turn"
+        if event_name == "PreToolUse":
+            payload.update(
+                tool_name="Write", tool_input={"file_path": str(tmp_path / "file"), "content": "test " + chr(0xFFFD)}
+            )
+        elif event_name == "Stop":
+            payload["last_assistant_message"] = "完了しました。"
     result = subprocess.run(
         [sys.executable, str(_HOOK_SCRIPT), subcommand],
         input=json.dumps(payload, ensure_ascii=False),
@@ -133,8 +163,9 @@ def test_registered_hook_output_matches_event_contract(
     assert bool(result.stdout.strip()) is expects_output
     if expects_output:
         output = json.loads(result.stdout)
-        assert validate_hook_output(event_name, output) == []
-        if event_name == "UserPromptSubmit":
+        assert validate_hook_output(event_name, output, host=host) == []
+        _assert_context_fits_without_fallback(output)
+        if event_name == "UserPromptSubmit" and host == "claude-code":
             assert output["hookSpecificOutput"]["sessionTitle"] == "draft"
             assert not (tmp_path / "claude-agent-toolkit-session-title").exists()
 
@@ -419,6 +450,25 @@ def test_stop_records_only_delivered_warnings_and_allows_later_occurrences(tmp_p
         (other, "turn-3", False, False),
         ("次は検査を足して検証します。", "turn-4", False, False),
         (first, "turn-5", False, True),
+        ("今後の受け取りでは、終了行を切らずに全文読みます。", "turn-6", False, True),
+        ("案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-7", False, False),
+        ("表示例を修正しました。別件の待機結果を読み違えた件は今後気を付けます。", "turn-8", False, True),
+        ("表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-9", False, True),
+        (
+            "待機結果とは別に、READMEの表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。",
+            "turn-10",
+            False,
+            True,
+        ),
+        ("- 案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-11", False, False),
+        ("- 今後の受け取りでは、終了行を切らずに全文読みます。", "turn-12", False, True),
+        ("待機結果の表示順を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-13", False, False),
+        (
+            "待機結果の表示を、交代案内が先に出るよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。",
+            "turn-14",
+            False,
+            False,
+        ),
     ):
         if host == "codex":
             payload["turn_id"] = event_id
@@ -458,7 +508,7 @@ def test_stop_records_only_delivered_warnings_and_allows_later_occurrences(tmp_p
     diagnostic = tmp_path / f"claude-agent-toolkit-stop-{payload['session_id']}.log"
     rows = diagnostic.read_text(encoding="utf-8").splitlines() if diagnostic.exists() else []
     events = [row.partition("occurrence=")[2] for row in rows if "decision=codex_stop_warning" in row]
-    assert len(events) == len(set(events)) == (4 if host == "codex" else 0)
+    assert len(events) == len(set(events)) == (9 if host == "codex" else 0)
 
 
 @pytest.mark.parametrize(
@@ -566,8 +616,8 @@ def test_pretooluse_public_entry_returns_host_output(
         payload["tool_name"] = "ExitPlanMode"
         payload["tool_input"] = {"plan": "内容を確認" + chr(0xFFFD) + "してください。"}
     elif scenario == "block":
-        payload["tool_name"] = "mcp__agents_server__kill"
-        payload["tool_input"] = {"session_id": "missing"}
+        payload["tool_name"] = "TaskStop"
+        payload["tool_input"] = {"task_id": "unknown-task"}
     result = subprocess.run(
         [sys.executable, str(_HOOK_SCRIPT), "pretooluse"],
         input=json.dumps(payload, ensure_ascii=False),
@@ -581,11 +631,11 @@ def test_pretooluse_public_entry_returns_host_output(
     assert not result.stderr
     output = json.loads(result.stdout) if result.stdout else {}
     assert not validate_hook_output("PreToolUse", output, host=host)
+    _assert_context_fits_without_fallback(output)
     if scenario == "block":
         specific = output["hookSpecificOutput"]
         assert specific["permissionDecision"] == "deny"
-        assert "cwd" in specific["permissionDecisionReason"]
-        assert "show" in specific["permissionDecisionReason"]
+        assert "unknown-task" in specific["permissionDecisionReason"]
     elif scenario == "warning":
         assert "U+FFFD" in output["hookSpecificOutput"]["additionalContext"]
         assert "permissionDecision" not in output["hookSpecificOutput"]
@@ -600,4 +650,4 @@ def test_pretooluse_public_entry_returns_host_output(
             copy = output["systemMessage"]
             assert copy.startswith('<atk-auto source="pretooluse" kind="')
             assert copy.endswith("</atk-auto>")
-            assert ("cwd" if scenario == "block" else "U+FFFD") in copy
+            assert ("unknown-task" if scenario == "block" else "U+FFFD") in copy

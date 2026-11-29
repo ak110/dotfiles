@@ -9,7 +9,7 @@ export function registerScreen(name, screen) {
 
 function screenNameFromUrl(url) {
   const path = new URL(url, location.href).pathname.replace(/\/$/, "");
-  if (path.endsWith("/plans")) return "plans";
+  if (path.endsWith("/wi-processing-lists") || path.endsWith("/plans")) return "plans";
   if (path.endsWith("/sessions")) return "sessions";
   if (path.endsWith("/agents")) return "agents";
   if (path.endsWith("/usage")) return "usage";
@@ -20,10 +20,16 @@ function screenNameFromUrl(url) {
 const lastScreenUrls = new Map();
 let currentScreenUrl = location.href;
 
-function showScreen(name, focusHeading = false) {
+export function focusScreenContent(name) {
+  const skip = document.getElementById(`screen-${name}`)?.querySelector("a.skip-content");
+  if (skip) document.getElementById(skip.hash.slice(1))?.focus();
+}
+
+function showScreen(name, focusContent = false) {
   currentScreenUrl = location.href;
   document.body.dataset.screen = name;
-  document.title = `${{wi: "ワークアイテム", plans: "計画ファイル", sessions: "セッション", agents: "エージェント", settings: "設定", usage: "利用枠"}[name]} - atk serve`;
+  const panel = document.getElementById(`screen-${name}`);
+  document.title = `${panel.querySelector("h1").textContent} - atk serve`;
   for (const screen of document.querySelectorAll(".screen")) {
     screen.hidden = screen.id !== `screen-${name}`;
   }
@@ -33,7 +39,7 @@ function showScreen(name, focusHeading = false) {
     if (current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (focusHeading) document.querySelector(`#screen-${name} h1`).focus();
+  if (focusContent) focusScreenContent(name);
   document.dispatchEvent(new CustomEvent("atk-screen-change", {detail: name}));
 }
 
@@ -99,6 +105,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const picker = document.createElement("select");
     picker.className = "app-nav-picker";
     picker.setAttribute("aria-label", "画面を切り替える");
+    picker.autocomplete = "off";
     const links = new Map();
     const groups = new Map();
     for (const link of nav.querySelectorAll("a[href]")) {

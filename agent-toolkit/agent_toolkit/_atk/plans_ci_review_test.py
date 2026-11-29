@@ -1,7 +1,6 @@
-"""plans ci reviewの契約を検証する。"""
-
 from __future__ import annotations
 
+import os
 import pathlib
 
 import pytest
@@ -22,6 +21,7 @@ from agent_toolkit._testing.plans_support import (
     _init_remote_notes,
     _isolate_state_directory,
 )
+from agent_toolkit._testing.review_table_support import repair_decision
 
 __all__ = ["_isolate_state_directory"]
 
@@ -31,8 +31,10 @@ __all__ = ["_isolate_state_directory"]
     1.25,
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.607秒。"),
 )
-def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """対応する計画なしの再帰的CI失敗で同じ表を取得、更新、再保存できる。"""
+@pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
+def test_ci_review_table_round_trip_commits_pushes_and_cleans(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, directory: _plan_file.PlanDirectory
+) -> None:
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     remote = tmp_path / "private-notes.git"
@@ -41,7 +43,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.
     first_cause_oid = "0123456"
     second_cause_oid = "89abcde"
     name = f"ci-{first_cause_oid}.exec-review.tsv"
-    working = _plan_file.working_plans_root(home) / name
+    working = home / ".claude" / directory / name
     working.parent.mkdir(parents=True)
     _review_table.init(working)
     _review_table.add(working, "1", "exec-review", "sample.py:1", "初回指摘", "仕様")
@@ -51,17 +53,20 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.
     assert background_sync.run(notes) is True
 
     saved_relative = pathlib.Path("ci") / name
-    saved = _plan_file.new_plans_root(notes) / saved_relative
+    saved = notes / directory / saved_relative
+    other_directory = "plans" if directory == "wi-processing-lists" else "wi-processing-lists"
     assert first["plan_file"] == saved_relative.as_posix()
     assert first["kind"] == "ci-review"
     assert saved.is_file()
     assert not working.exists()
     assert git_repository.run_git(notes, "status", "--short").stdout == ""
     _clone_notes(remote, clone)
-    assert (clone / "plans" / saved_relative).read_bytes() == saved.read_bytes()
+    assert (clone / directory / saved_relative).read_bytes() == saved.read_bytes()
+    assert not (notes / other_directory / saved_relative).exists()
 
     assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working,)
     assert _review_table.validate(working, require_responses=False) == 0
+    _review_table.record_decision(working, 1, repair_decision())
     _review_table.respond(
         working,
         "1",
@@ -79,6 +84,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.
         f"再帰失敗の指摘（原因commit: {second_cause_oid}）",
         "仕様",
     )
+    _review_table.record_decision(working, 2, repair_decision())
     _review_table.respond(
         working,
         "2",
@@ -95,10 +101,11 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.
 
     assert second["plan_file"] == saved_relative.as_posix()
     assert not working.exists()
-    assert _atk_plans._read_checkout_record(pathlib.Path(name)) is None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(name), directory=directory, home=home) is None  # pylint: disable=protected-access
     assert git_repository.run_git(notes, "status", "--short").stdout == ""
     git_repository.run_git(clone, "pull", "--ff-only")
-    assert (clone / "plans" / saved_relative).read_bytes() == saved.read_bytes()
+    assert (clone / directory / saved_relative).read_bytes() == saved.read_bytes()
+    assert not (notes / other_directory / saved_relative).exists()
     assert saved.read_text().count("exec-review") == 2
     assert saved.name == f"ci-{first_cause_oid}.exec-review.tsv"
 
@@ -187,3 +194,59 @@ def test_commit_ci_review_accepts_checked_out_saved_forty_character_name(tmp_pat
     assert saved.read_bytes() != b""
     assert not working.exists()
     assert _atk_plans._read_checkout_record(pathlib.Path(name)) is None  # pylint: disable=protected-access
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_ci_review_edit_returns_to_explicit_new_root(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "notes"
+    home = tmp_path / "home"
+    _init_local_notes(notes)
+    relative = pathlib.Path("ci/ci-0123456.exec-review.tsv")
+    old = notes / "plans" / relative
+    saved = notes / "wi-processing-lists" / relative
+    for path in (old, saved):
+        path.parent.mkdir(parents=True)
+        _review_table.init(path)
+    before = old.read_bytes()
+    with pytest.raises(_wi_web_input.WebInputError, match="同名の保存済み"):
+        _atk_plans.checkout_plan(notes, relative.as_posix(), home=home)
+
+    (working,) = _atk_plans.checkout_plan(notes, str(saved), home=home)
+    assert working == _plan_file.working_plans_root(home).with_name("wi-processing-lists") / saved.name
+    _review_table.add(working, "1", "exec-review", "sample.py:1", "指摘", "仕様")
+    expected = working.read_bytes()
+    saved.write_bytes(before + b"concurrent")
+    with pytest.raises(_wi_web_input.WebInputError, match="取得後に保存元") as conflict:
+        _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+    assert str(working) in conflict.value.next_action
+    assert str(_plan_file.working_plans_root(home) / working.name) not in conflict.value.next_action
+    assert old.read_bytes() == before
+    assert working.read_bytes() == expected
+    saved.write_bytes(before)
+    result = _atk_plans.commit_plan(notes, working.name, home=home, skip_push=True)
+
+    assert result["kind"] == "ci-review"
+    assert result["paths"] == (f"wi-processing-lists/{relative.as_posix()}",)
+    assert saved.read_bytes() == expected
+    assert old.read_bytes() == before
+    assert not working.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windowsでのシンボリックリンク作成には追加権限が要る")
+def test_ci_checkout_does_not_remove_dangling_working_link(tmp_path: pathlib.Path) -> None:
+    notes = tmp_path / "notes"
+    home = tmp_path / "home"
+    _init_local_notes(notes)
+    saved = notes / "wi-processing-lists/ci/ci-0123456.exec-review.tsv"
+    saved.parent.mkdir(parents=True)
+    _review_table.init(saved)
+    working = _plan_file.working_plans_root(home).with_name("wi-processing-lists") / saved.name
+    working.parent.mkdir(parents=True)
+    target = working.with_name("missing")
+    working.symlink_to(target)
+
+    with pytest.raises(_wi_web_input.WebInputError, match="同名ファイル"):
+        _atk_plans.checkout_plan(notes, str(saved), home=home)
+
+    assert working.readlink() == target
+    assert saved.is_file()

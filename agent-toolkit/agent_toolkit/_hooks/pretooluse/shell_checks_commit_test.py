@@ -66,16 +66,6 @@ class TestGitCommitAttribution:
     def test_skips_when_host_identity_is_unobserved(self) -> None:
         assert shell_checks._git_commit_block(shell_checks._git_commit_messages("git commit -m '変更'"), None) is None
 
-    def test_skips_when_commit_attribution_is_explicitly_disabled(self) -> None:
-        assert (
-            shell_checks._git_commit_block(
-                shell_checks._git_commit_messages("git commit -m '変更'"),
-                self._identity,
-                attribution_disabled=True,
-            )
-            is None
-        )
-
 
 class TestGitCommitMessageFormat:
     @pytest.mark.parametrize(
@@ -173,7 +163,7 @@ def test_git_commit_with_work_item_filename_is_blocked_by_public_hook(
 
     reason = _denial_reason(result)
     assert re.search(r"公開するコミットへ作業項目のファイル名を書かないでください", reason)
-    assert "対応記録" in reason and "plan-progress" in reason
+    assert "対応記録" in reason and "wi-processing-list-progress" in reason
     assert "ファイル名を含む行を除いてください" in reason and "全体が実行されていない" in reason
 
 

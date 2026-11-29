@@ -23,7 +23,7 @@ from agent_toolkit._hooks import (
     posttooluse,
     pretooluse,
 )
-from agent_toolkit._hooks.pretooluse import agent_checks
+from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing import agents_server_support
 from agent_toolkit._testing.termination_evidence_support import claude_read_response
 
@@ -598,8 +598,8 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
     )
     session_state.update_state("local", lambda state: {**state, "agents_server_cwd_by_session": {}})
     inputs = {"session_id": "owned-child", "prompt": "続行する"}
-    before = agent_checks._check_agents_server_continuation_target("local", inputs, namespace + operation)  # pylint: disable=protected-access
-    assert before.block is not None
+    before = dispatch._decide_agents_server_tool(payload, namespace + operation, inputs, "local")  # pylint: disable=protected-access
+    assert before.block is None
     assert (
         _hook(
             posttooluse.main,
@@ -624,7 +624,7 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
     assert agents_server_observations.has_pending_owned_observation(saved, "other-observer")
     record = agents_server_observations.session_record(saved, "owned-child")
     assert record is not None and record["launcher_agent_id"] == actor
-    after = agent_checks._check_agents_server_continuation_target("local", inputs, namespace + operation)  # pylint: disable=protected-access
+    after = dispatch._decide_agents_server_tool(payload, namespace + operation, inputs, "local")  # pylint: disable=protected-access
     assert after.allow and after.block is None
 
 
@@ -692,12 +692,12 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
     assert _hook(posttooluse.main, show) == 0
     assert agents_server_observations.session_cwd(session_state.read_state("local"), child) == cwd
     for operation in ("send_message", "kill"):
-        decision = agent_checks._check_agents_server_continuation_target(  # pylint: disable=protected-access
-            "local", {"session_id": child}, "mcp__agents_server__" + operation, actor="agent-a"
+        decision = dispatch._decide_agents_server_tool(  # pylint: disable=protected-access
+            {"agent_id": "agent-a"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
         )
         assert decision.allow and decision.block is None
-        other = agent_checks._check_agents_server_continuation_target(  # pylint: disable=protected-access
-            "local", {"session_id": child}, "mcp__agents_server__" + operation, actor="agent-b"
+        other = dispatch._decide_agents_server_tool(  # pylint: disable=protected-access
+            {"agent_id": "agent-b"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
         )
         assert other.block is not None
 
@@ -706,7 +706,6 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
     "failure", ["foreign", "unknown", "mismatched", "relative", "empty", "other-actor", "missing-actor", "start-timeout"]
 )
 def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
-    """所有不明、応答不一致、不正cwdと別主体のshowでは操作権限を回復しない。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     if failure != "unknown":
         session_registry.publish(
@@ -755,12 +754,10 @@ def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
     )
     assert agents_server_observations.session_cwd(session_state.read_state("local"), "child") is None
     for operation in ("send_message", "kill"):
-        result = agent_checks._check_agents_server_continuation_target(  # pylint: disable=protected-access
-            "local", {"session_id": "child"}, "mcp__agents_server__" + operation
+        result = dispatch._decide_agents_server_tool(  # pylint: disable=protected-access
+            {}, "mcp__agents_server__" + operation, {"session_id": "child"}, "local"
         )
-        assert result.block is not None
-        if failure == "start-timeout":
-            assert "繰り返しても回復しない" in result.block
+        assert result.block is None
 
 
 @pytest.mark.parametrize(

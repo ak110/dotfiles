@@ -423,17 +423,23 @@ def test_integrate_ignores_session_in_nested_lane_worktree(
 @pytest.mark.parametrize("relative", [".", "direct"])
 @pytest.mark.cpu_limit(
     1.5,
-    reason=(
-        "実Gitの統合先/子dirを使う合意外のwriterを検出する代表2条件。同じ最小実境界群の所有CPU観測を基準に、通常上限と分ける。"
-    ),
+    reason=("統合先/子dirをcwdに持つ担当で統合を止めない代表2条件。同じ最小実境界群の所有CPU観測を基準に、通常上限と分ける。"),
 )
-def test_integrate_rejects_session_in_target_outside_nested_worktree(
+def test_integrate_ignores_session_in_target_outside_nested_worktree(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], relative: str
 ) -> None:
-    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
     session_registry.publish("target-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(repo / relative))
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, tmp_path / "unused", record["initial_head"]))
-    assert code == 2 and "現在の書込所有に含まれない担当が稼働中" in stderr
+    handoff = tmp_path / "handoff.md"
+    handoff.touch()
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(
+        json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], "handoff": str(handoff)}),
+        encoding="utf-8",
+    )
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["initial_head"]))
+    assert code == 0 and result["phase"] == "finalized", stderr
 
 
 @pytest.mark.cpu_limit(

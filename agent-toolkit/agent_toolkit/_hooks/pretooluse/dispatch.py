@@ -76,6 +76,7 @@ lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import delegated_session, send_misdetection, send_to_user
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
+lazy from agent_toolkit._common.next_action import recover_from_failure
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
@@ -96,10 +97,12 @@ lazy from agent_toolkit._hooks import (
 )
 lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
+lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
 lazy from agent_toolkit._hooks.notice import _WARN_TAG, begin_delivery, emit_response, notice_cycle, set_warning_session_id
+lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.pretooluse import commit_identity, intake_edit, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
@@ -131,6 +134,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _warn_windows_drive_letter_path,
 )
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
+    check_shared_stash_creation,
     commit_input_unchanged_by_options,
     commit_requires_preflight,
     duplicate_autosquash_subject,
@@ -179,6 +183,26 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
 
     with notice_cycle(session_id, "pretooluse:" + str(tool_name), _agent_id.resolve_hook_agent_id(payload)):
         pending_notices: list[str] = list(initial_notices)
+        if not is_codex and not is_antigravity_payload(payload):
+            try:
+                if materials := record_delivered_bash_completion(payload):
+                    pending_notices.append(
+                        _llm_notice("レビュー返却を受領した。採否の前に次の資料を読む: " + "、".join(materials))
+                    )
+            except OSError, ValueError, TypeError, KeyError:
+                pending_notices.append(
+                    _llm_notice(
+                        "完了通知の結果を記録できなかった。元の操作の成否とは別の記録失敗である。",
+                        tag="warn",
+                        removable_cause=False,
+                        fix=recover_from_failure(
+                            component="背景Bashの完了記録",
+                            evidence="完了通知の終了状態と保存出力",
+                            first_step="元の結果で成否と必要な出力を確認する",
+                            retry="元の操作は再発行せず、記録だけを回復する",
+                        ),
+                    )
+                )
         user_facing = tool_name == "AskUserQuestion" or is_send_to_user_tool(tool_name)
         if denial_notice := permission_denial_notice.next_notice(payload, session_id, block=user_facing):
             if user_facing:
@@ -292,7 +316,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             )
         )
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
-        prerequisite = _completion_prerequisite(payload, session_id)
+        prerequisite = completion_prerequisite(payload, session_id)
         return Decision(block=prerequisite) if prerequisite else Decision(allow=True, updated_input={"checked": True})
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:
@@ -332,7 +356,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         reason = None
         edit_body = True
         if send_to_user.is_completion(message, kind):
-            reason = _completion_prerequisite(payload, session_id)
+            reason = completion_prerequisite(payload, session_id)
             edit_body = reason is None
         if reason is not None:
             return _retry_send(payload, tool_name, tool_input, session_id, reason, edit_body=edit_body)
@@ -340,6 +364,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         message = tool_input.get("message")
         warnings = []
         if is_send_to_user_tool(tool_name) and isinstance(message, str):
+            if reminder := delivered_repost_gate.throughput_report_notice(payload, message):
+                warnings.append(reminder)
             if timing := clock_claims.warning([message], payload, skip_masked=True):
                 warnings.append(timing)
             if warning := warning_for_texts((message,), session_id, event_id=payload.get("tool_use_id")):
@@ -358,10 +384,12 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             return dataclasses.replace(launch, block=generic_block)
         return dataclasses.replace(launch, notices=(*launch.notices, generic_notice)) if generic_notice else launch
     if tool_name in _SHELL_TOOL_NAMES:
+        command = tool_input.get("command")
+        if isinstance(command, str) and (message := check_shared_stash_creation(command)) is not None:
+            return Decision(block=message)
         shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()
         if shell.block is not None:
             return shell
-        command = tool_input.get("command")
         if isinstance(command, str) and _writes_model_settings(command):
             if is_codex:
                 return Decision(
@@ -389,19 +417,6 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _SEARCH_TOOL_NAMES:
         return Decision(notices=notices)
     return dataclasses.replace(_decide_edit_tool(tool_name, tool_input, cwd, payload), notices=notices)
-
-
-def _completion_prerequisite(payload: dict, session_id: str) -> str | None:
-    from agent_toolkit._hooks.agents_server_session_advisor import outstanding_before_completion  # pylint: disable=import-outside-toplevel
-
-    if not session_id:
-        return _block_notice("完了報告の会話を特定できない。", fix="この会話の送達ツールを読み直す。")
-    if pending := outstanding_before_completion(session_id, _agent_id.resolve_hook_agent_id(payload)):
-        return _block_notice(
-            f"完了報告の前に委譲先の結果と続行を確認してください。{pending}",
-            fix="未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
-        )
-    return None
 
 
 def _emit(decision: Decision, pending_notices: list[str], *, is_codex: bool, shell_tool: bool = False) -> int:
@@ -450,9 +465,7 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
     if launch.block is not None:
         return launch
     if tool_name in _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS:
-        return _check_agents_server_continuation_target(
-            session_id, tool_input, tool_name, actor=_agent_id.resolve_hook_agent_id(payload)
-        )
+        return _check_agents_server_continuation_target(session_id, tool_input, actor=_agent_id.resolve_hook_agent_id(payload))
     if tool_name.endswith("__start") and not is_codex_payload(payload):
         updated = start_observation_input(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
         return dataclasses.replace(launch, allow=True, updated_input=updated)
@@ -569,7 +582,9 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         and not any(line.startswith("#") for message in messages for line in message.splitlines())
         and commit_identity.static_commit_body_safe(command, cwd)
     ):
-        checks_attribution = is_codex or not commit_identity.claude_commit_attribution_disabled(cwd)
+        checks_attribution = (preflight or not hook_installed) and (
+            is_codex or not commit_identity.claude_commit_attribution_disabled(cwd)
+        )
         identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if checks_attribution else None
         commit_block = _git_commit_block(messages, identity)
         if commit_block is not None:

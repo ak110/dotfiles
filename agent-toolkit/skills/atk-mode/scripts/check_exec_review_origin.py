@@ -2,25 +2,169 @@
 
 import argparse
 import pathlib
+import re
 import sys
+from collections import Counter, defaultdict
 
+from agent_toolkit._common.markdown_headings import last_h2_section_items
 from agent_toolkit._plan import review_contract
+
+
+def _scope_names(path: pathlib.Path) -> list[str]:
+    names = path.read_text(encoding="utf-8").splitlines()
+    if not names or any(not name.strip() for name in names):
+        raise ValueError(f"{path}: 対象識別子を空行なしで1行に1件指定する")
+    return names
+
+
+def _scope_differences(expected: list[str], observed: list[str]) -> list[str]:
+    before, after = Counter(expected), Counter(observed)
+    return [
+        f"{label} {len(values)}件: {', '.join(sorted(values)[:5])}" + (" ほか" if len(values) > 5 else "")
+        for label, values in (
+            ("元集合に重複", [name for name, count in before.items() if count > 1]),
+            ("実物の対応に重複", [name for name, count in after.items() if count > 1]),
+            ("不足", before.keys() - after.keys()),
+            ("余分", after.keys() - before.keys()),
+        )
+        if values
+    ]
+
+
+def _scope_evidence(result: str, parent: pathlib.Path, names: set[str]) -> dict[str, pathlib.Path]:
+    evidence = {}
+    for line in result.splitlines():
+        name, marker, location = line.partition(" 固定対象証拠: ")
+        if not marker or name not in names:
+            continue
+        path = pathlib.Path(location)
+        if name in evidence or not path.is_absolute() or path.resolve().parent != parent:
+            raise ValueError(f"{name}: 正式な返却と同じディレクトリにある固定対象証拠の絶対パスを1件記す")
+        evidence[name] = path
+    return evidence
+
+
+def _condition_ids(
+    table: str, originals: dict[str, str], paths: dict[str, pathlib.Path], names: list[str]
+) -> dict[str, set[str]]:
+    required = {
+        name: (
+            len(review_contract.completion_conditions(originals[name])),
+            len(last_h2_section_items(originals[name], "反映内容と反映先")),
+        )
+        for name in names
+    }
+    review_contract.validate(table, required, originals=originals, original_paths=paths)
+    result: dict[str, set[str]] = {name: set() for name in names}
+    for name, number, kind, _, _ in review_contract.condition_rows(table):
+        if name in result and kind in {"主要完成状態", "補足条件"}:
+            result[name].add(number)
+    return result
+
+
+def _check_verdicts(name: str, expected: set[str], result: str, *, pending_observation: bool) -> None:
+    pattern = re.compile(rf"{re.escape(name)} 完成条件([^\s:]+): (達成|未達|根拠不足) — 根拠: (\S.*)")
+    verdicts: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for line in result.splitlines():
+        if match := pattern.fullmatch(line):
+            verdicts[match[1]].append((match[2], match[3]))
+    failures = []
+    for number in sorted(expected | verdicts.keys()):
+        received = verdicts.get(number, [])
+        if number not in expected:
+            failures.append(f"完成条件{number}: 条件表にない判定")
+        elif len(received) != 1:
+            failures.append(f"完成条件{number}: 判定が無いか重複している")
+        elif not _acceptable(*received[0], pending_observation=pending_observation):
+            failures.append(f"完成条件{number}: {received[0][0]}")
+    if failures:
+        raise ValueError(f"{name}: " + " / ".join(failures))
+
+
+def _acceptable(verdict: str, evidence: str, *, pending_observation: bool) -> bool:
+    if verdict == "達成":
+        return True
+    # pyfltr: allow-comment — 受領側が認可と実物を判定し、この検査は受理できる判定区分だけを通す。
+    qualifier = re.split(r"[:：\s]", evidence, maxsplit=1)[0]
+    if verdict == "未達":
+        return qualifier == "失効"
+    return qualifier == "任意の判断材料" or (pending_observation and qualifier in {"延期", "公開後"})
+
+
+def _validate_scopes(
+    result: str,
+    parent: pathlib.Path,
+    reviewed_head: str | None,
+    scopes: list[list[str]],
+    conditions: dict[str, set[str]],
+    *,
+    pending_observation: bool,
+) -> None:
+    names = {name for name, _ in scopes}
+    evidence = _scope_evidence(result, parent, names)
+    if names != evidence.keys():
+        raise ValueError("固定対象のWI集合と、返却に記した固定対象証拠のWI集合が一致しない")
+    versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
+    if versions != [reviewed_head]:
+        raise ValueError("返却したレビューHEADが採用に使うレビューHEADと一致しない")
+    differences = []
+    for name, expected in scopes:
+        _check_verdicts(name, conditions[name], result, pending_observation=pending_observation)
+        if failures := _scope_differences(_scope_names(pathlib.Path(expected)), _scope_names(evidence[name])):
+            differences.append(f"{name}: {'、'.join(failures)}")
+    if differences:
+        raise ValueError("固定した対象集合と実物の対応が一致しない: " + " / ".join(differences))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="実行レビューの原文要求の判定を検証する")
     parser.add_argument("result", type=pathlib.Path, metavar="PATH", help="正式な実行レビュー返却の保存ファイル")
-    parser.add_argument("originals", type=pathlib.Path, metavar="PATH", nargs="+", help="全対象AWIの保存本文")
+    parser.add_argument("originals", type=pathlib.Path, metavar="PATH", nargs="+", help="今回確認するAWIの保存本文")
+    parser.add_argument(
+        "--scope",
+        nargs=2,
+        metavar=("WI", "EXPECTED"),
+        action="append",
+        default=[],
+        help="固定対象のWI名と元の対象一覧。実物に対応する一覧は返却の固定対象証拠から読む。",
+    )
+    parser.add_argument("--review-head", help="固定対象の照合時に使う、受理対象のレビューHEAD。")
+    parser.add_argument("--review-contract", type=pathlib.Path, metavar="PATH", help="独立文脈レビューで検収した条件表。")
+    parser.add_argument(
+        "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
+    )
     args = parser.parse_args()
+    if bool(args.scope) != bool(args.review_head) or bool(args.scope) != bool(args.review_contract):
+        parser.error("--scope・--review-head・--review-contractは組み合わせて指定する")
+    if args.pending_observation and not args.scope:
+        parser.error("--pending-observationは固定対象の検査と合わせて指定する")
     try:
-        originals = {path.name: path.read_text(encoding="utf-8") for path in args.originals}
-        if len(originals) != len(args.originals):
+        paths = {path.name: path for path in args.originals}
+        if len(paths) != len(args.originals):
             raise ValueError("同じWI名の原本を複数指定できない")
-        review_contract.validate_origin_verdicts(args.result.read_text(encoding="utf-8"), originals)
+        originals = {name: path.read_text(encoding="utf-8") for name, path in paths.items()}
+        result = args.result.read_text(encoding="utf-8")
+        review_contract.validate_origin_verdicts(result, originals)
+        if args.scope:
+            names = [name for name, _ in args.scope]
+            if any(name not in originals for name in names) or len(names) != len(set(names)):
+                raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
+            table = args.review_contract.read_text(encoding="utf-8")
+            conditions = _condition_ids(table, originals, paths, names)
+            _validate_scopes(
+                result,
+                args.result.resolve().parent,
+                args.review_head,
+                args.scope,
+                conditions,
+                pending_observation=args.pending_observation,
+            )
     except (ValueError, OSError) as error:
         print(f"原文要求の判定を受理できない: {error}", file=sys.stderr)
         return 1
     print("逐語引用の照合行と原文要求行がそろっている")
+    if args.scope:
+        print("固定した元の対象と実物に対応する対象識別子がそろっている")
     return 0
 
 

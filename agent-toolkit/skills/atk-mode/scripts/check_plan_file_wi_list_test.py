@@ -108,7 +108,7 @@ def test_wi_list_plan_rejects_sections(repo: tuple[pathlib.Path, str], tmp_path:
         encoding="utf-8",
     )
     errors, _warnings = check_plan_file.check(plan_path, work_dir, private_notes=_notes(tmp_path))
-    assert any("見出しをH1だけにする" in error for error in errors), errors
+    assert any("見出しはH1だけにする" in error for error in errors), errors
 
 
 @pytest.mark.parametrize("strict", [False, True], ids=["migration-warning", "migration-rejection"])

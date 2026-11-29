@@ -1,21 +1,21 @@
-"""`send_to_user`の呼出しと送達後の応答を、同じターンの記録で検査する。  pyfltr: allow-comment
+"""途中の本文の送り方を案内し、30分点検の報告を検査する。  pyfltr: allow-comment
 
-送達に失敗した場合は未表示の情報を通常本文で伝えられる。
-`send_to_user`を使えるメインには、現在の入力に限らず常に`send_to_user`を求める（記録全体に端末modの送達の指定の添付があるかで判定する）。
-入力ごとの指定は圧縮の後や完了通知で始まるターンに添わず、通常本文へ戻る事象が続いたためである（2026-11-22、ユーザー指摘）。
-連続blockの上限は`stop.py`が管理する。
+端末modの送達の案内が記録にある会話では、ツール呼び出しより前に通常本文を置いた場合に通知する。
+最後の回答は、途中の送達の有無や成否に関係なく通常本文で書ける。
 
 委譲先での実行可否: ユーザーへ送達するメインだけを対象とし、サブエージェントと委譲先、`send_to_user`の無いCodexは判定しない。
 """
 
 import json
+import re
 from collections.abc import Iterator
 lazy import hashlib
 lazy import os
+lazy import unicodedata
 
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._hooks import notice
-lazy from agent_toolkit._common import session_state, transcript
+lazy from agent_toolkit._common import process_loop_session, session_state, transcript
 lazy from agent_toolkit._common.completion_exit import ui_receipt
 lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
@@ -23,24 +23,12 @@ lazy from agent_toolkit._hooks import agent_id
 lazy from agent_toolkit._hooks import stop_session as _stop_session
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt, _input_text
 
 _SEND_CONTRACT = '<atk-auto source="send-to-user-contract" kind="notice">'
-_SEND_CALL = "tools['mcp__plugin_agent-toolkit_agents_server__send_to_user']({message})"
-
-_block_notice = notice.block_formatter("delivered_repost_gate")
 _delivery_notice = notice.formatter("delivered_repost_gate")
-
-
-def send_fix() -> str:
-    return (
-        f"必要な項目を同じ本文にそろえ、`REPL`では`await {_SEND_CALL}`、直接呼べる場合は"
-        "`mcp__plugin_agent-toolkit_agents_server__send_to_user`で1回送達してください。"
-        "送達に失敗した場合は診断を解消し、送れていない内容だけを送り直してください。"
-        "同じ入力に対して全項目の送達に成功し、新しい成果もなければ、再送・再掲せず `…` だけで終えてください。"
-        "新しい入力や成果があれば、今回必要な内容だけを送達してください。"
-    )
 
 
 def send_required(entries: list[dict]) -> bool:
@@ -58,8 +46,8 @@ def send_required(entries: list[dict]) -> bool:
     return False
 
 
-def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
-    calls: dict[str, tuple[int, str]] = {}
+def _send_attempts(entries: list[dict]) -> Iterator[tuple[int, int, str | None, dict, dict]]:
+    calls: dict[str, tuple[int, str | None]] = {}
     for index, entry in enumerate(entries):
         message = entry.get("message")
         blocks = message.get("content") if isinstance(message, dict) else None
@@ -71,20 +59,171 @@ def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
                 and block.get("type") == "tool_use"
                 and is_send_to_user_tool(block.get("name"))
                 and isinstance(identifier := block.get("id"), str)
-                and isinstance(args := block.get("input"), dict)
-                and isinstance(text := args.get("message"), str)
             ):
-                calls[identifier] = index, text
+                args = block.get("input")
+                text = args.get("message") if isinstance(args, dict) else None
+                calls[identifier] = index, text if isinstance(text, str) else None
             elif (
                 entry.get("type") == "user"
                 and block.get("type") == "tool_result"
-                and block.get("is_error") is not True
                 and isinstance(identifier := block.get("tool_use_id"), str)
-                and identifier in calls
+                and (request := calls.pop(identifier, None)) is not None
             ):
-                sent_at, sent_text = calls.pop(identifier)
-                if ui_receipt(entry, block) is not None:
-                    yield sent_at, index, sent_text
+                sent_at, sent_text = request
+                yield sent_at, index, sent_text, entry, block
+
+
+def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
+    for sent, index, text, entry, block in _send_attempts(entries):
+        if text is not None and block.get("is_error") is not True and ui_receipt(entry, block) is not None:
+            yield sent, index, text
+
+
+_PROGRESS_HEADER = '<atk-auto source="progress-self-check" kind="notice">'
+_PROGRESS_TAIL_BYTES = 4 * 1024 * 1024
+INITIAL_TARGET_PENDING = "3時間目標: 初回の評価待ち。"
+_ACTION_CATEGORIES = (
+    "レーン数の増減",
+    "割当の寄せ直し",
+    "ffの順番・まとめ方の変更",
+    "検証の再利用・影響範囲への縮小",
+    "担当の起動・回収",
+    "レビューのエスカレーション対応",
+)
+
+
+def unavailable_throughput(now: float, *, initial_target_pending: bool = False) -> str:
+    target_line = "\n" + INITIAL_TARGET_PENDING if initial_target_pending else ""
+    return (
+        "\nWI処理量: adopted 未確認、統合済み（観測待ち）未確認、新規未確認、処理可能の残り未確認。"
+        "\n律速の観測: 検証枠・CPUの1分load・交代・レビュー不合格の集計未確認。"
+        f"{target_line}\n点検時刻: {int(now)}。"
+    )
+
+
+def _progress_actions(body: str) -> set[str]:
+    actions: set[str] = set()
+    for line in body.splitlines():
+        if not line.startswith("打ち手: "):
+            continue
+        text = unicodedata.normalize("NFKC", line.removeprefix("打ち手: "))
+        category, _, details = text.partition(":")
+        target, separator, change = details.partition(";")
+        old, arrow, new = change.partition("→")
+        if category.strip() not in _ACTION_CATEGORIES or not separator or not arrow:
+            continue
+        subject, before, after = (re.sub(r"\s+", "", value).casefold().strip("。") for value in (target, old, new))
+        if subject and before and after and before != after:
+            actions.add(f"{category.strip()}:{subject};{before}→{after}")
+    return actions
+
+
+def throughput_records(path: object) -> list[dict]:
+    if not isinstance(path, str) or not path:
+        return []
+    try:
+        offset = max(0, os.stat(path).st_size - _PROGRESS_TAIL_BYTES)
+        data = transcript.read_transcript_bytes(path, offset=offset)
+    except OSError, ValueError:
+        return []
+    if data is None:
+        return []
+    entries = []
+    for line in data.split(b"\n")[bool(offset) :]:
+        if not any(marker in line for marker in (b"progress-self-check", b"send_to_user", b"tool_result")):
+            continue
+        try:
+            entry = json.loads(line)
+        except UnicodeError, ValueError:
+            continue
+        if isinstance(entry, dict) and not entry.get("isSidechain"):
+            entries.append(entry)
+    sends = list(delivered_messages(entries))
+    records: list[dict] = []
+    for index, entry in enumerate(entries):
+        attachment = entry.get("attachment")
+        if not isinstance(attachment, dict) or attachment.get("type") != "hook_additional_context":
+            continue
+        for text in attachment.get("content") or ():
+            if not isinstance(text, str) or not text.startswith(_PROGRESS_HEADER):
+                continue
+            figures = re.search(r"^WI処理量: (.+?)。", text, re.MULTILINE)
+            checked_at = re.search(r"^点検時刻: (\d+)。", text, re.MULTILINE)
+            if not figures or not checked_at:
+                continue
+            conditions = re.search(r"^要打ち手: (.+?)。", text, re.MULTILINE)
+            target = re.search(
+                r"^3時間目標: (\d+)件、前値(\d+)件、実績(\d+|未確認)件、(達成|未達|未確認)。", text, re.MULTILINE
+            )
+            bottlenecks = re.search(r"^律速の観測: (.+?)。", text, re.MULTILINE)
+            records.append(
+                {
+                    "time": int(checked_at[1]),
+                    "figures": figures[1],
+                    "conditions": set(conditions[1].split("、")) if conditions else set(),
+                    "target": target.groups() if target else None,
+                    "initial_target_pending": INITIAL_TARGET_PENDING in text.splitlines(),
+                    "index": index,
+                    "bottlenecks": bottlenecks[1] if bottlenecks else None,
+                }
+            )
+    for i, record in enumerate(records):
+        index = record.pop("index")
+        limit = records[i + 1]["index"] if i + 1 < len(records) else len(entries)
+        report = next((body for request, receipt, body in sends if index < request <= receipt < limit), None)
+        record["reported"] = report is not None
+        record["actions"] = _progress_actions(report or "")
+    return records
+
+
+def throughput_report_notice(payload: dict, message: str) -> str | None:
+    session = payload.get("session_id")
+    if not isinstance(session, str) or not process_loop_session.is_identified_process_loop_session(session, os.environ):
+        return None
+    checks = throughput_records(payload.get("transcript_path"))
+    if not checks or checks[-1]["reported"] or not (gap := _missing_progress(checks, message)):
+        return None
+    checked_at = checks[-1]["time"]
+
+    def claim(state: dict) -> dict | None:
+        last = state.get("throughput_report_notified_at")
+        if isinstance(last, int) and last >= checked_at:
+            return None
+        return {**state, "throughput_report_notified_at": checked_at}
+
+    if session_state.update_state(session, claim):
+        return llm_notice(f"次の報告で補ってください。{gap}", "atk-throughput-report", tag="notice")
+    return None
+
+
+def _missing_progress(checks: list[dict], message: str) -> str | None:
+    latest = checks[-1]
+    gaps: list[str] = []
+    figures = str(latest["figures"])
+    if figures not in message:
+        gaps.append(f"進捗点検の4件数: {figures}")
+    if (bottlenecks := latest.get("bottlenecks")) and bottlenecks not in message:
+        gaps.append(f"進捗点検の律速: {bottlenecks}")
+    conditions = latest["conditions"]
+    if not conditions:
+        return "\n".join(gaps) or None
+    actions = _progress_actions(message)
+    if not actions or any(condition not in message for condition in conditions):
+        gaps.append(
+            f"該当条件（{'、'.join(sorted(conditions))}）と、打ち手を報告してください。"
+            "書式: 打ち手: 分類：対象；変更前→変更後。 "
+            f"分類: {'、'.join(_ACTION_CATEGORIES)}"
+        )
+    else:
+        for condition in conditions:
+            prior = next(
+                (check for check in reversed(checks[:-1]) if condition != "停滞" or check.get("target")),
+                None,
+            )
+            if prior and condition in prior["conditions"] and actions <= prior["actions"]:
+                gaps.append("前の区間と同じ条件が続いています。前の報告とは別の打ち手を実行して1行で報告してください。")
+                break
+    return "\n".join(gaps) or None
 
 
 def _latest_delivery_error(entries: list[dict]) -> bool | None:
@@ -289,15 +428,16 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     if session_state.update_state(session_id, claim):
         return _delivery_notice(
             "送達指定のある会話で、ツール呼び出しと同じ応答に通常本文があります。",
-            fix="次の進捗報告や確認から、通常本文ではなく `send_to_user` を使ってください。",
+            fix=(
+                "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、"
+                "最後の回答は通常のテキストで書いてください。"
+            ),
             subject=response_id,
         )
     return None
 
 
-def evaluate(
-    payload_text: str, *, quiet_intermission: bool = False, delivery: tuple[list[dict], bool | None] | None = None
-) -> tuple[str, str]:
+def evaluate(payload_text: str, *, quiet_intermission: bool = False) -> tuple[str, str]:
     if quiet_intermission:
         return "approve", ""
     resolved = _stop_session.parse_stop_session(payload_text, lambda: None)
@@ -313,15 +453,7 @@ def evaluate(
         or not path
     ):
         return "approve", ""
-    entries, latest_error = delivery if delivery is not None else current_turn_delivery(path)
-    if (
-        latest_error is None
-        and isinstance(last := payload.get("last_assistant_message"), str)
-        and last.replace("…", "").strip()
-        and send_required(entries)
-    ):
-        return "block", _block_notice(
-            "`send_to_user` を使える会話で、このターンに `send_to_user` の結果が無い。通常本文での終了を止めた。",
-            fix=send_fix(),
-        )
+    last_message = payload.get("last_assistant_message")
+    if reminder := throughput_report_notice(payload, last_message if isinstance(last_message, str) else ""):
+        return "notify", reminder
     return "approve", ""

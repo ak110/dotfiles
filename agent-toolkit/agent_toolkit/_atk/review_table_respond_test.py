@@ -12,7 +12,7 @@ from agent_toolkit._atk import review_table as table
 from agent_toolkit._atk import review_table_cli, review_table_format
 from agent_toolkit._common import next_action
 from agent_toolkit._testing import review_bodies
-from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, _parser
+from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, _parser, repair_decision
 
 __all__ = ["_isolated_home"]
 
@@ -54,6 +54,7 @@ def test_cell_files_preserve_issue_and_supply_responses(
     assert table.show(path) == 0
     stored = [[json.loads(cell) for cell in line.split("\t")[1:]] for line in capsys.readouterr().out.splitlines()[-1:]][0]
     assert stored[:4] == ["1", _TRACK, location, issue]
+    table.record_decision(path, 1, repair_decision())
 
     respond_args = _parser().parse_args(
         [
@@ -70,6 +71,7 @@ def test_cell_files_preserve_issue_and_supply_responses(
     assert review_table_cli.dispatch(respond_args) == 0
 
     table.add(path, "2", _TRACK, "README.md", "対象外")
+    table.record_decision(path, 2, repair_decision("不採用", scope="通常利用での実害"))
     no_response_args = _parser().parse_args(
         [
             "review-table",
@@ -82,8 +84,11 @@ def test_cell_files_preserve_issue_and_supply_responses(
     )
     assert review_table_cli.dispatch(no_response_args) == 0
     rows = [[json.loads(cell) for cell in line.split("\t")] for line in path.read_text(encoding="utf-8").splitlines()]
-    assert rows[0][:5] == ["1", _TRACK, location, issue + "\n<!-- review-issue-v2:acceptance -->", "詳細"]
-    assert rows[1][:5] == ["2", _TRACK, "README.md", "対象外", ""]
+    assert rows[0][:3] == ["1", _TRACK, location]
+    assert review_table_format.issue_content(rows[0]) == issue
+    assert rows[0][4] == "詳細"
+    assert rows[1][:3] == ["2", _TRACK, "README.md"]
+    assert review_table_format.issue_content(rows[1]) == "対象外" and rows[1][4] == ""
     assert rows[0][6] == rows[1][5] == ""
     assert review_table_format.response_content(rows[0][5]) == response.strip()
     assert review_table_format.response_content(rows[1][6]) == reason.strip()
@@ -171,6 +176,7 @@ def test_respond_reports_decoded_candidates_when_no_partial_key_matches(tmp_path
     candidate_section = message.split("候補行（デコード済み）:\n", maxsplit=1)[1]
     assert encoded_issue not in candidate_section
 
+    table.record_decision(path, 1, repair_decision())
     assert table.respond(path, "1", _TRACK, "module.py:10", issue, review_bodies.response_body("対応した"), "") == 0
     assert table.validate(path) == 0
 
@@ -240,13 +246,17 @@ def test_concurrent_add_and_reordered_response_preserve_rows(tmp_path: pathlib.P
     path.write_text("\n".join(reversed(lines)) + "\n", encoding="utf-8")
 
     target = entries[3]
+    for row_id, row in enumerate(table.read_rows(path), 1):
+        table.record_decision(
+            path, row_id, repair_decision() if row[2] == target[2] else repair_decision("不採用", scope="通常利用での実害")
+        )
     assert table.respond(path, *target, review_bodies.response_body("再現経路を追加"), "") == 0
     for entry in entries:
         if entry != target:
             assert table.respond(path, *entry, "", review_bodies.reason_body("既存契約を維持する")) == 0
     assert table.validate(path) == 0
     rows = [[json.loads(cell) for cell in line.split("\t")] for line in path.read_text(encoding="utf-8").splitlines()]
-    matching = [row for row in rows if row[:4] == list(target)]
+    matching = [row for row in rows if [*row[:3], review_table_format.issue_content(row)] == list(target)]
     (row,) = matching
     assert row[4] == row[6] == ""
     assert review_table_format.response_content(row[5]) == review_bodies.response_body("再現経路を追加")
@@ -260,6 +270,7 @@ def test_response_without_acceptance_is_allowed_only_for_old_issue(
     issue = review_bodies.issue_body("指摘")
     table.add(path, "1", _TRACK, "旧行", issue)
     table.add(path, "1", _TRACK, "新行", review_table_format.mark_issue(issue, _TRACK, "新行"))
+    table.record_decision(path, 1, repair_decision())
     response = tmp_path / "response.txt"
     response.write_text(review_bodies.response_body("修正した", acceptance=acceptance), encoding="utf-8")
     assert (
@@ -277,6 +288,9 @@ def test_response_without_acceptance_is_allowed_only_for_old_issue(
 
     reason = tmp_path / "reason.txt"
     reason.write_text(review_bodies.reason_body("対象外"), encoding="utf-8")
+    decision = repair_decision("不採用").replace("元の要件・完成条件の未達", "追加改善")
+    decision = decision.replace("要求を満たせない", "任意の表示改善に限る")
+    table.record_decision(path, 2, decision)
     assert (
         review_table_cli.dispatch(
             _parser().parse_args(["review-table", "respond", str(path), "--row-id=2", f"--no-response-reason-file={reason}"])

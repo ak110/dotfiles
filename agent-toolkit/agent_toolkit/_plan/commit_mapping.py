@@ -46,7 +46,7 @@ def _fail(reason: str) -> CommitMappingError:
     return CommitMappingError(
         reason,
         next_action="対象の計画または引き継ぎ記録と同じstemの対応記録を確認し、実装担当が不足・不正な対応を補って"
-        "`atk run-script plan-progress`で再記録する",
+        "`atk run-script wi-processing-list-progress`で再記録する",
     )
 
 
@@ -84,7 +84,7 @@ def plan_allowed_wis(content: str, path: pathlib.Path) -> set[str]:
     if metadata is None or errors:
         raise CommitMappingError(
             f"計画の関連WIを確定できません: {path}",
-            next_action="`atk run-script plan-check -- <計画ファイルの絶対パス>`で計画の構造を確かめ、直してから再実行する",
+            next_action="`atk run-script wi-processing-list-check -- <一覧の絶対パス>`で構造を確かめ、直してから再実行する",
         )
     return {wi for wi, _summary in metadata.related_wi}
 
@@ -438,7 +438,7 @@ def rewrite_event(
         if full_old not in mapping:
             raise CommitMappingError(
                 f"履歴変更前の対応がありません: {old}",
-                next_action="範囲全体の対応表は`atk run-script plan-rewrite -- --worktree <対象worktree> "
+                next_action="範囲全体の対応表は`atk run-script wi-processing-list-rewrite -- --worktree <対象worktree> "
                 "--previous-head <最初の書換え前HEAD> --rewrite-map <対応表> --completed-step <工程> --result <結果> "
                 "--plan <計画>`へ渡す。複数の表は書換え順に--rewrite-mapへ反復指定する",
             )

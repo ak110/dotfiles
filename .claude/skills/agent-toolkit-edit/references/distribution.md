@@ -1,48 +1,39 @@
 # 配布への反映
 
-`agent-toolkit/`と`agent-basics/`の配布物を変えてから、バージョンを上げ、生成物をそろえ、公開担当へ渡すまでの手順書である。
+`agent-toolkit/`と`agent-basics/`の配布物を変えた時に、生成物をそろえ、配布先に反映した版を確かめる手順書である。
 対象は`.claude-plugin/marketplace.json`の`plugins[]`に載る各プラグインで、判定と更新はプラグインごとに行う。
 本書の「定義元の2ファイル」は、`<プラグインのディレクトリ>/.claude-plugin/plugin.json`と、`.claude-plugin/marketplace.json`の同名のエントリを指す。
 
-方針は次のとおりである。
-バージョンを据え置くと、`claude plugin update`は更新を配信せず「最新です」と応答し、Codexの導入処理もバージョンの不一致だけで再導入するため、導入済みの配布物が原本と一致しなくなる。
-そのため配布物の差分はバージョンの更新と組にし、公開の前にバージョンと生成物の一致を確かめる（原則4。`agent-basics:writing-standards/references/quality-principles-constraints.md`）。
-生成物は生成元を直して再生成し、手で直さない。
+| 読者・操作 | 本書で使う節 |
+| --- | --- |
+| リリース担当が採番の要否と種別を決める | 「判定基準」 |
+| 公開するCLIを増やす | 「新規CLI公開時の疎通確認」 |
+| 編集した配布物と実行中の版が違うかを調べる | 「worktreeでの編集時の注意」 |
+| 配布物を編集して生成物をそろえる | 「生成物の同期」 |
+| 反映後に使う版を確かめる | 「marketplace管理」。Codexは「Codex導入後のrootの再確認」も使う |
 
 ## 判定基準
+
+公開版のバージョンは、[リリースPRの準備](../../release-dotfiles/SKILL.md#developとmasterのリリース運用)でのみ更新する。
+`develop`では、`update-dotfiles`がコミット数を付けた開発版（例: `2.322.3.123`）をローカル導入用に生成する。
+Claude CodeとCodexはそこから導入し、新しく起動したagents_serverも開発版に対応する保持先を使う。
 
 dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案する時も確認する時も `operate-ak110-projects` の個人プロジェクト共通方針に従う。
 同スキルの `references/release-operations.md`「実施」2を読む。
 プラグインのバージョン付けはSemVerに従わない。
 ほぼ全面的な書き直しや再構築の場合だけMAJORを使い、それ以外は互換性を壊す変更も含めてMINORかPATCHを選ぶ。
 
-プラグインのディレクトリ配下に差分がある変更では、`*_test.py`だけの差分を除き、公開前にバージョンを上げる。
-`implement` のマージ用ブランチではバージョンを上げず、更新種別と根拠をAWIに書く。
-統括は`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」に従い、公開直前にバージョンと生成物の更新を1つのcommitとして検証・統合する。
+公開済みの`master`とリリース候補を比べ、プラグインのディレクトリ配下に配布差分があれば採番の対象とする。
+`*_test.py`だけの差分は除く。
 コメント、docstring、文書、誤字、入出力を変えない内部整理の差分も対象とする。
 `.chezmoi-source/`のchezmoi配布物、`bin/`のCLIラッパー、`scripts/`の補助スクリプトだけの変更は対象外とし、バージョンを据え置く。
-この条件は`scripts/check_plugin_version.py`がCIの`plugin-version` jobとpyfltrの`plugin-version`で検査し、据え置いた差分を失敗にする。
+この条件は`scripts/check_plugin_version.py`がmaster向けPRとmasterへのpushの`plugin-version` job、および手元で明示実行するpyfltrの`plugin-version`で検査し、据え置いた差分を失敗にする。
 
 - PATCH（`+0.0.1`）: 不具合修正、hookの改善、検出の調整、文言の修正、既存の見出しの中での規範の補強などの軽微な変更。
 - MINOR（`+0.1.0`）: 機能の追加、検出範囲の大幅な拡大、`description`の変更、節の新設などの規模の大きい変更。
 - MAJOR（`+1.0.0`）: ユーザーが明示的に指示した場合だけ当てる（`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」）。
 - 現行のバージョンが`major.minor.patch`の3つの数で表せない場合は、プロジェクト固有の対応表かユーザーの明示の指定がある時だけ区分を当てる。
   どちらも無ければバージョンを上げず、判定できないと報告する。
-
-## plan modeでの取り扱い
-
-計画を起草する時は、次を書く。
-
-1. `## 反映内容と反映先`に、変更のあるプラグインごとの更新種別（PATCH、MINOR、MAJOR、`bump不要`）と、本書「判定基準」による根拠を書く。
-   MAJORでは認可の根拠も書く。
-   具体的なバージョンと、既存の更新commitとの統合は`scripts/agent_toolkit_bump.py`に任せる。
-2. バージョンを上げる計画では、差分の有無によらず定義元の2ファイルを変更対象の説明に含める。
-   生成器が整合を保証する派生物（派生マニフェスト、`myprojects-common.md`から生成する`.chezmoi-source/dot_codex/AGENTS.md`など）は変更対象に並べず、正式な生成コマンドと生成結果の一致の確認を引き継ぎ記録に書く。
-3. バージョンの更新の完了条件は、プラグインごとに、公開済みの基準（push済みの最新のplugin manifest）に対して要求した種別以上の更新を含み、定義元の2ファイルと派生マニフェストの`version`が一致していることとする。
-   既存の未pushの更新で条件を満たし、`scripts/agent_toolkit_bump.py`がファイルを変えずに終了コード0で終わった場合も完了とする。
-4. 新しいCLI、コマンド、ラッパースクリプトを公開する計画では、本書「新規CLI公開時の疎通確認」の導入手順を書く。
-5. `agent-toolkit:atk-mode`の作業`process-wi`では、公開担当へ渡す`bump種別`をプラグインごとの区分にする（例: agent-toolkitはminor、agent-basicsはpatch）。
-   公開単位に含むレーンの統合後、通常のレーンで変更のあるプラグインごとに本書「バージョン更新」を1回ずつ行い、統合済みの変更の検証証拠を公開担当へ渡す。
 
 ## 新規CLI公開時の疎通確認
 
@@ -67,43 +58,17 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
    `ps -o lstart=`はロケールで形式が変わるため、比較に使わない。
 4. プロセスが終了済みで実行パスと起動時刻を確かめられない場合は、バージョンの違いを原因と断定せず、現行の配布先で事象が再現するかだけを結論にする。
 
-## バージョン更新
+## 生成物の同期
 
-変更のあるプラグインごとに、pushの前に次の順で進める。
+定義元の2ファイルの`version`と`description`をそろえる（`description`は手で同期する）。
+生成物は直接編集せず、生成元を直して`uv run python scripts/sync_generated_files.py`で一括同期する（詳細は`docs/development/operations.md`）。
+同期後は`manifest_ssot_invariant_test.py`で定義元の一致を確かめる。
 
-1. 本書「判定基準」で種別を決める。
-   `agent-toolkit:atk-mode`の作業`process-wi`では、採番するレーン担当が統括の確定した種別を使う。
-2. 検証の前に`scripts/agent_toolkit_bump.py --plugin <プラグイン名> {patch|minor|major}`を実行する。
-   `--plugin`を省くとagent-toolkitが対象になる。
-3. 定義元の2ファイルの`version`と`description`をそろえる（`description`は手で同期する）。
-   agent-toolkitでは`agent-toolkit/.claude-plugin/plugin.json`とmarketplaceの`name == "agent-toolkit"`が対応し、`manifest_ssot_invariant_test.py`が検証する。
-4. 生成元を直して再生成する。
-   - Agent Pluginsの`plugin.json`・`mcp.json`とCodexのマニフェストは、定義元の2ファイルと`agent-toolkit/.mcp.json`から`scripts/sync_codex_plugin_manifests.py`が生成する。
-     整合は`--check`の終了コード（最新0、不整合1、引数誤用2）で判定する。
-   - Antigravityの`agent-toolkit-agy/`・`agent-basics-agy/`は`scripts/sync_antigravity_plugin.py`が生成し、`post_apply`が`~/.gemini/config/plugins.json`へ登録する。
-     `--plugin agent-basics`で品質プラグインだけを生成できる。
-     元の名前空間と品質本文を保ち、両配布物の長文スキルを同じ短いSKILL.md・全文資料の生成処理へ通す。
-   - 生成物の一括同期は`uv run python scripts/sync_generated_files.py`で行う（`python`の明示が必要である。詳細は`docs/development/operations.md`）。
-5. 本書「plan modeでの取り扱い」の手順3の完了条件と、生成結果の一致を確かめる。
-   続けて`.claude/skills/develop-dotfiles/references/verification.md`「検証コマンドの実行」の特定ファイルに限る形式で、SSOTテストを含む動作検証を行う。
-
-### 未プッシュ範囲での統合
-
-`scripts/agent_toolkit_bump.py`は、未pushのcommitの範囲に指定と同じか上位の種別の更新が既にあれば、何もせずに終わる。
-後続の編集ごとに更新し直す必要は無く、種別を上げる時だけ上位の種別で実行する。
-`git push`の後のcommitは、新しい未pushの範囲として扱う。
-
-## 競合解決と統合後の確認
-
-rebaseやmergeの後は、競合の有無によらず次の順で確かめる。
-
-1. 公開担当は、統合した差分ごとに採番の要否を各定義元で確定し、レーンの引き渡しと比べる。
-   `rust/claude-statusline/`の差分は`.claude/skills/release-dotfiles/SKILL.md`の採番の規定で判定し、`.claude/skills/develop-dotfiles/references/verification.md`「公開前の検証」の`--enable=statusline-version`で最終検証する。
-2. `version`が競合したら、`(major, minor, patch)`の数の組で大きい方を定義元の2ファイルへ反映する。
-   `scripts/sync_codex_plugin_manifests.py`で派生マニフェストを同期し、`--check`の終了コードで整合を判定する。
-3. 公開済みの統合先と定義元の`version`を比べる。
-   未公開のcommitが本書「判定基準」の対象を含み、バージョンが同じ場合は、`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」に従って更新し直す。
-   別の作業が先に同じバージョンへ上げ、競合せずに統合された場合もこれに当たる。
+- Agent Pluginsの`plugin.json`・`mcp.json`とCodexのマニフェストは、定義元の2ファイルと`agent-toolkit/.mcp.json`から`scripts/sync_codex_plugin_manifests.py`が生成する。
+  整合は`--check`の終了コード（最新0、不整合1、引数誤用2）で判定する。
+- Antigravityの`agent-toolkit-agy/`・`agent-basics-agy/`は`scripts/sync_antigravity_plugin.py`が生成し、`post_apply`が`~/.gemini/config/plugins.json`へ登録する。
+  `--plugin agent-basics`で品質プラグインだけを生成できる。
+  元の名前空間と品質本文を保ち、両配布物の長文スキルを同じ短いSKILL.md・全文資料の生成処理へ通す。
 
 ## marketplace管理
 
@@ -140,4 +105,4 @@ Codexプラグインの導入済みのバージョンを変えた後は、導入
 
 ## 返す報告に含める項目
 
-プラグインごとの更新種別と根拠、更新後のバージョン、`--check`と動作検証のコマンドと終了コード、競合後の再比較の結果、反映の予約と確かめた結果を返す。
+実施した同期と検証のコマンド・終了コード、反映を予約した場合はその結果を返す。

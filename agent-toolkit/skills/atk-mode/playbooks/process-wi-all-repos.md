@@ -1,10 +1,8 @@
 # 登録全体のAWI処理
 
-目的: 統括が登録リポジトリごとに担当を決めて結果を検収し、ユーザーが対象ごとに起動しなくても全対象の成果を欠かさず受け取れるようにする。
-登録リポジトリの対象別の配分、候補の受け渡し、担当の検収を扱う。
-連続巡回の随時選定と並行する公開の運用は `agent-toolkit:atk-mode/playbooks/process-loop.md` が定める。
-手動の `process-wi all-repos` は登録対象を1回処理し、結果の検収と報告で終える。
-明示の再開では保存済みの会話と成果を使い、同じ作業をやり直さない。
+統括が対象・系統ごとに候補、作業ツリー、担当を確定し、受け取った成果を検収して公開へ渡す。
+手動の`process-wi all-repos`では登録対象を1回処理して報告する。
+常駐で随時選定と公開を並行する条件は`agent-toolkit:atk-mode/playbooks/process-loop.md`にある。
 
 ## 開始と振り分け
 
@@ -36,7 +34,7 @@
    開始後は[開始後に追加されたWIの確認](process-wi-immediate-fix.md#開始後に追加されたwiの確認)に従い、進捗点検と公開単位の検収のたびに担当の過不足を見直す。
    初回・追加・再開とも、`process-loop`で[後続に使う改善の先行](process-loop.md#後続に使う改善の先行)を選んだ時は、同節で着手できる項目だけを起動・追送する。
    対象ごとに、処理可能で未着手のWIと稼働中の担当に割り当たっていない`processing`のWIの件数を、`atk agents list`と選定原本で確かめた稼働中のリポジトリ担当・レーンの数と比べる。
-   担当のない対象に担当を起動し、担当がいる対象には重複しない未着手WIと引き継げる未完WIを送る。
+   [点検の証拠](../references/progress-evidence.md)で候補を確かめ、担当のない対象の起動と、稼働中の担当への[未着手・引き継ぎWIの重複しない配送](delegation-waiting.md#停滞の検知と巻き取り)に使う。
    前の担当が稼働中と分かっている`processing`は起動・追加に渡さず、その他の担当付き`processing`は[処理対象の決定](process-wi-selection.md#処理対象の決定)に従って `atk wi take-over` で引き継げた項目だけ保存済みの再開位置から続ける。
    `atk agents list`にいないだけでは終了とは判断せず、開始時の集合と有効な選定・所有を保ち、レーン上限は追加時点の算定を使う。
 
@@ -50,14 +48,14 @@
 - 候補と選定の項目は`candidate_file`、`snapshot_file`、`readiness`、`lane_limit`である。
 - 対象別のレーン操作の識別子は`lane_session_id`に置く。
 
-1. 開始時の候補は、本文と鮮度を含む`candidate_file`の原本を再取得せずにそのまま使う。
-   `pick-wi-check --candidate-file`にはその絶対パスを渡し、受け取ったreadinessの診断も含めて着手の可否を判定する。
+1. 開始時の候補には統括が取得した`candidate_file`を使う。
+   `pick-wi-check --generate --candidate-file <candidate_fileの絶対パス>`に同じ対象worktreeを指定する。
    足りない本文と依存先だけを通常のキューのCLIで補う。
 2. 新規と既存の区別には受け取った`snapshot_file`（初回の取得と同じ全状態・全種別の識別子の集合）を使い、本文を持つ候補一覧とは別に持つ。
    本人再開時も初回の集合を引き継ぎ、欠落か破損があれば原本を回復する。
    候補は取り込み契機ごとに取得し、追加分を選定原本へ追記する。
-   新着と新たに処理可能になった既存WI、内部依存待ちの追加候補の取得・判定は`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従う。
-   常駐の追加・再開候補の確認は、処理済みの対象も含めて`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従う。
+   新着、既存WIの再開、内部依存待ちの追加は`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で判定する。
+   常駐では処理済みの対象も含める。
    既存レーンへ加えられる候補を先に扱い、新設にだけレーン数の空きを求める。
 3. 回答済みのUWI、候補の分類、開始時のCI点検は`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`を使う。
    選定YAMLとNは対象ごとに分け、レーン上限も対象別のNから求める（形式は`agent-toolkit:atk-mode/references/process-wi-selection-format.md`）。
@@ -90,10 +88,10 @@
 ### 起動
 
 1. 定型のリポジトリ担当は、agents_serverの`start`をtaskで呼ぶ。
-   `model_type`は指定せず、役割文書の`execute`を使う。
+   `model_type`は省略して役割文書の`execute`を使い、起動応答を[工程別モデル設定](../references/model-settings.md#工程別モデル設定)で検収する。
    本人の今回の指定がCodexに限定する場合に限り、`atk config get execute_model`のCodex候補だけを設定順のまま渡す。
    `model_override=user_instruction`と[本人指定の根拠](../references/model-settings.md#本人指定による上書き)を添え、候補が無ければ起動しない。
-   終了した旧担当へ今回の指定を`send_message`で渡せない時は、同じ指定を`handoff_from`で照合し直し、後任にだけ新しい指示を送る。
+   終了した担当への指示が未配送なら、今回の本人指定を確かめて[後任の起動と子の回収](delegation-recovery.md#後任の起動と子の回収)に従う。
 
    | 引数 | 値 |
    | --- | --- |
@@ -148,7 +146,7 @@ WI自体の完成とは区別し、先送りした項目・残る条件・解除
 `user_decision`・`authorization`・`inaccessible_input`の不足をユーザーだけが提供できる場合は、統括担当が同じprocess-wiの実行内で処置する。
 
 処置は`agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「採否の確定と終了区分」手順3に従う。
-統括自身か割当先が、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「承認型UWIと元項目」に従う。
+統括自身か割当先が、`agent-toolkit:atk-mode/references/wi-state-operations.md`「承認型UWIと元項目」に従う。
 統括は保存結果を検収する。
 <!-- return-contract:repository-process:end -->
 
@@ -185,7 +183,7 @@ WI自体の完成とは区別し、先送りした項目・残る条件・解除
 開始の判定と更新は巡回のセッションで行い、ランチャーは予約を消費して起動する。
 
 予約なしの異常終了で、完了を報告せずに終えた対象は完了扱いにならず、次の統括は残っているレーンの所有登録、準備済みworktree、WIキューの状態から引き継ぐ。
-統括CLIの終了だけで配下の担当の停止を仮定せず、統括が`atk agents list`と実プロセスで配下の担当の生存を確かめ、停止が未確認の担当、未統合のレーン、dirtyなworktreeを保つ。
+統括CLIの終了後は`atk agents list`と実プロセスで配下の生存を確かめ、未統合のレーンとdirtyなworktreeを保った状態で[後任の起動と子の回収](delegation-recovery.md#後任の起動と子の回収)に進む。
 利用上限の時の同じ会話の再開と、予告を受けた統括が先に保存する内容は、`agent-toolkit:atk-mode/references/usage-limit.md`「常駐から起動された統括の保存と再開」に従う。
 
 ## worktreeと資源
@@ -224,7 +222,6 @@ WI自体の完成とは区別し、先送りした項目・残る条件・解除
 5. 稼働中のバージョンを確認し、成功済みの公開・検証を再利用して残工程を続ける。
    dotfilesの公開反映からの再開では、記録したOIDに対して[巡回する](process-loop.md#巡回する)の手順5の検収を終えてから次の公開へ進む。
    再開直後の追加候補の確認には「取得済み候補の受領」を使う。
-   統括とレーンのmanaged-tempおよびworktreeの分離は変えない。
 
 ## 所有・継続・回収
 
@@ -233,8 +230,8 @@ WI自体の完成とは区別し、先送りした項目・残る条件・解除
    自分で調達できる入力の不足はこの回答待ちに含めず、通常の調査と再開へ渡す。
 2. 所有は対象（`target`が示すoriginと系統の組）ごとで、所有待ちや準備失敗の対象を除いて独立した対象の処理を続ける。
    明示resumeと会話選択画面からの再開では、実際のworktreeと残っているwriterを確かめ、対象の所有を確定してから元の作業を続け、選ばれなかった対象へ結果を転用しない。
-3. 「更新のための本人再開」は通常終了に含めない。
-   単回実行、abort・ユーザーの中断、会話を替える交代では、配下のwriterと公開の結果を回収し、通常終了の所有を解放して資源を回収する。
+   リポジトリ担当・レーン担当の交代と同じ管理サービス内の世代移行は、`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`「継続と新規起動」の手順9に従う。
+3. 単回実行、abort・ユーザーの中断、会話を替える交代では、配下のwriterと公開の結果を回収し、通常終了の所有を解放して資源を回収する（「更新のための本人再開」を除く）。
    通常終了では、統括自身も対象への書き込みを終えたことを確かめてから、セッション終了前に所有を解放する。
    対象ごとに `atk lane delete --session-id <レーン所有session> --repo <統合先worktree>` で回収する。
    異常終了で残った資源は、次の統括が本書「worktreeと資源」に従って判定する。

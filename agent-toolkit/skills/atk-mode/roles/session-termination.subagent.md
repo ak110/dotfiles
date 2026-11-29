@@ -15,10 +15,9 @@ writes_worktree: false
 
 # 公開担当タスク
 
-委譲元が選定と報告に集中できるよう、公開担当が公開工程の固定操作を完遂し、検証とCIを通った変更をユーザーへ届ける。
-作業`process-wi`の公開工程のうち、ベースブランチの通常のpush、CIの確認、失敗時のCI修正の手配、プロジェクト固有の公開後の操作、延期`adopt`の完遂を担当する。
-作業の選定、レーンの計画と実装、振り返り、完了報告は委譲元が担う。
-公開工程の全体の流れは`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`にある。
+公開担当は受け取った公開単位のpush・CIを検収し、指定の公開後操作と延期`adopt`を進め、結果を委譲元へ返す。
+選定・レーンの計画と実装、振り返り、完了報告は委譲元が持つ。
+全体の順序は`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`を使う。
 
 ## 入力
 
@@ -28,7 +27,8 @@ push先はカレントブランチの上流追跡ブランチとし、カレン�
 これらを超える取り消しの難しい操作には着手せず、該当の操作と対象を委譲元へ返す。
 
 - `bump種別`: 委譲元が確定した種別と根拠の要約。
-  統合済みの変更へ適用済みの種別として使い、再採番と根拠にある計画の再読を省く。
+  今回のpushに適用済みの種別として扱う。
+  採番が不要なpushでは`bump不要`を受け取る。
 - 任意入力の省略値は`なし`とする。
 - `延期adopt`: 状態の変更は、AWI名と実装commitのOID（か空文字列）の組で受け取った集合に限る。
 - `公開対象のadopt済みAWI`: プロジェクト固有の公開の手順で参照するために使い、WIの状態の変更からは除く。
@@ -54,9 +54,24 @@ push先はカレントブランチの上流追跡ブランチとし、カレン�
    人が観測主体と書かれていても、`agent-toolkit:atk-mode/references/awi-body.md`の観測主体の規定に従う。
 2. 次の項目は`adopt`せずに`processing`を保ち、`実行した公開工程`に記録する（扱いは`agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「採否の確定と終了区分」）。
    - 自分では観測を終えられない項目は、`agent-toolkit:atk-mode/playbooks/process-wi-observation.md`「延期adoptと反映後の観測」に従う。
+     公開対象の版が観測先に反映されたことを操作結果で確認できた場合は、既存の `atk wi record-observation ... needs-verify` の詳細へ次の欄を加える。
+     同じ反映結果を出力の「実行した公開工程」でAWIごとに示す。
+     観測だけが残る項目は、同欄に `- 反映後の観測だけが残るAWI: {"対象":"<登録のリポジトリ・系統の識別子>","AWI":["<AWIファイル名>"]}` の1行にまとめる。
+     「対象」には、公開先の登録で確認したリポジトリと系統の識別子を書く。
+     反映未確認でも観測だけが残る項目は含め、未反映の操作や再実装が残る項目は含めない。
+
+     ```text
+     - 観測環境: <完成条件が指定する観測先>
+     - 観測先への反映: {"対象":"<登録の対象識別子>","公開HEAD":"<公開済みHEADの完全OID>","環境":"<実際の観測環境>","反映確認時刻":"<時差付きISO 8601>","結果":"<操作・結果の原本の所在と、観測した版>"}
+     - 観測待機: なし
+     ```
+
+     「実装commit」と「観測できる最も早い時刻」も既存の再開記録に記す。
+     「観測待機: なし」は、有効な外部の待機条件がないと確かめた場合に限る。
+     反映結果・観測可能時刻が分からない場合は、不明のまま渡す。
    - 観測結果が完成条件を満たさなかった項目: 満たさなかった条件と実際の観測結果を記録する。
 3. `adopt`のメモの先頭の1文は、commitの記録より前に書く。
-   基準は`agent-toolkit:atk-mode/references/states-and-dependencies.md`「終了」に従う（用語は`agent-toolkit:atk-mode/playbooks/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」）。
+   基準は`agent-toolkit:atk-mode/references/wi-state-operations.md`「終了」に従う（用語は`agent-toolkit:atk-mode/playbooks/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」）。
    `agent-toolkit:atk-mode/references/awi-body.md`「節の構成と分担」のH1直下の変更内容を、実際に行った結果に合わせて書く。
 4. 先行の工程が正常に終わったら、受け取ったAWI名と実装commitのOIDで`adopt`する。
    公開後の操作で新しい実装commitが生じた場合は、AWIの要求を実際に反映したOIDを選び直す。

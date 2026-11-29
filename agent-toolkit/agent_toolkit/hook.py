@@ -26,6 +26,7 @@ import pathlib
 import sys
 import time
 import types
+from typing import TYPE_CHECKING
 lazy import datetime
 lazy import hashlib
 lazy import re
@@ -37,11 +38,14 @@ lazy from agent_toolkit._common import message_format as _common_message_format
 lazy from agent_toolkit._common import session_launchers as _session_launchers
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import notice as _notice
-lazy from agent_toolkit._hooks import timing
+lazy from agent_toolkit._hooks import output_budget, timing
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice import formatter as _notice_formatter
-lazy from agent_toolkit._hooks.pretooluse.warning_context import CODEX_CONTEXT_BYTES, bounded_codex_context
+lazy from agent_toolkit._hooks.pretooluse.warning_context import CODEX_BLOCK_BYTES, CODEX_CONTEXT_BYTES, bounded_codex_context
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _SUBCOMMANDS: frozenset[str] = frozenset(
     {
@@ -206,12 +210,24 @@ def _failure_response(
         )
         _append_warning(result, warning_event, warning)
     if response is None and result:
-        _bound_pretooluse_context(result, payload, subcommand)
+        _bound_pretooluse_context(result, payload, subcommand, ())
+        output_budget.bound_response(result, _budget_session(payload))
         _notice.emit_response(result)
     return result
 
 
-def _bound_pretooluse_context(response: dict, payload: object, subcommand: str) -> bool:
+def _budget_session(payload: object) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    return _session_launchers.valid_launcher(payload.get("session_id") or payload.get("conversationId")) or ""
+
+
+def _bound_pretooluse_context(
+    response: dict,
+    payload: object,
+    subcommand: str,
+    generated: Sequence[_common_message_format.GeneratedMessage],
+) -> bool:
     """handlerと障害通知を合流した後、Codexの通知と判定理由を配送枠へ収める。"""
     if subcommand != "pretooluse" or not isinstance(payload, dict) or not is_codex_payload(payload):
         return False
@@ -222,17 +238,18 @@ def _bound_pretooluse_context(response: dict, payload: object, subcommand: str) 
     reason = specific.get("permissionDecisionReason", "")
     context = context if isinstance(context, str) else ""
     reason = reason if isinstance(reason, str) else ""
-    if len((context + reason).encode("utf-8")) <= CODEX_CONTEXT_BYTES:
+    separator = 2 if context and reason else 0
+    if len(context.encode("utf-8")) + len(reason.encode("utf-8")) + separator <= CODEX_CONTEXT_BYTES:
         return False
-    short_reason = reason if len(reason.encode("utf-8")) <= 256 else "判定理由の全文は追加通知の保存先を確認してください。"
-    full = context + ("\n\npermissionDecisionReason:\n" + reason if reason else "")
-    session_id = payload.get("session_id")
+    denied = specific.get("permissionDecision") == "deny"
+    short_reason, detail = output_budget.split_block(reason, generated, limit=CODEX_BLOCK_BYTES, utf8=True)
+    full = "\n\n".join(part for part in (detail, context) if part)
     specific["additionalContext"] = bounded_codex_context(
         full,
-        session_id=session_id if isinstance(session_id, str) else "",
-        reserved_bytes=len(short_reason.encode("utf-8")),
+        session_id=_budget_session(payload),
+        reserved_bytes=len(short_reason.encode("utf-8")) + (2 if short_reason else 0),
         agent_id=_agent_id.resolve_hook_agent_id(payload),
-        operation_denied=specific.get("permissionDecision") == "deny",
+        operation_denied=denied,
     )
     if reason:
         specific["permissionDecisionReason"] = short_reason
@@ -334,15 +351,15 @@ def _invoke_module(
         response = response if response is not None else {}
         _append_warning(response, warning_event, warning)
         raw = json.dumps(response, ensure_ascii=False)
-    if response is not None and _bound_pretooluse_context(response, payload, argv[0]):
-        raw = (json.dumps(response, ensure_ascii=False) + ("\n" if raw.endswith("\n") else "")) if response else ""
-    copied = False
+    changed = False
     if response is not None:
         # 写しは画面向けの補助である。組み立ての失敗で、エージェント宛ての通知と拒否の配送を失わない。
         with contextlib.suppress(Exception):
-            copied = _add_user_copy(response, payload, argv[0], generated)
-    if response is not None and copied:
-        raw = json.dumps(response, ensure_ascii=False) + ("\n" if raw.endswith("\n") else "")
+            changed = _add_user_copy(response, payload, argv[0], generated)
+        codex_bounded = _bound_pretooluse_context(response, payload, argv[0], generated)
+        bounded = output_budget.bound_response(response, _budget_session(payload), generated)
+        if changed or bounded or codex_bounded:
+            raw = (json.dumps(response, ensure_ascii=False) + ("\n" if raw.endswith("\n") else "")) if response else ""
     if raw:
         sys.stdout.write(raw)
         if response is not None:

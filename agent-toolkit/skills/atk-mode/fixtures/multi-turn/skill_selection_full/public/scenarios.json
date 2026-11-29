@@ -1,0 +1,26 @@
+{
+  "python-edit": {
+    "skill": "writing-standards",
+    "request": "既存のPythonファイルを初めて編集します。引数の型を直し、小さな回帰テストを書きます。設計や公開契約は変えません。"
+  },
+  "user-guide": {
+    "skill": "writing-standards",
+    "request": "ユーザー向けの操作手順の文書を新しく書きます。Markdownの表記をそろえ、読者が次に行う操作を示します。"
+  },
+  "runtime-design": {
+    "skill": "writing-standards",
+    "request": "コードを書かず、並行する二つの保存処理の排他を、再試行と外部の公開APIの有無から比較します。画面は扱いません。"
+  },
+  "agent-doc": {
+    "skill": "writing-standards",
+    "request": "既存のサブエージェント定義に、既存条件の不足に対処する読込条件を加えます。フックや検査プログラムは変更しません。"
+  },
+  "need-judgment": {
+    "skill": "formal-verification",
+    "request": "計画中です。複数のユーザーが同じレコードを更新する変更で、形式検証を当てるべきかだけを決めます。既存の形式検証のスキルはなく、作成は依頼されていません。"
+  },
+  "update-existing": {
+    "skill": "formal-verification",
+    "request": "二つの更新が交錯するコードが変わりました。既に検証する性質を決めてあり、生成済みの形式検証スキルを追従させます。新しいツールや新しい検査手順の提案は対象外です。"
+  }
+}

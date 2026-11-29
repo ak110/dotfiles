@@ -16,6 +16,7 @@ LANE_KEY = "レーン"
 WRITE_FILES_KEY = "書込対象"
 PUBLIC_WRITE_FILES_KEY = "公開工程の書込対象"
 EXCLUDED_PATHS_KEY = "書き込まない反映先"
+LANE_ORDER_KEY = "レーン順序"
 LANE_COSTS_KEY = "レーンの所要時間"
 RATIONALE_KEY = "根拠"
 MODEL_TYPES_KEY = "担当モデル"
@@ -149,13 +150,17 @@ def lane_costs(selection: object) -> list[object] | None:
     """レーンの所要時間の列を読み、旧lane_costs・lane・rationaleを現在の欄名へそろえる。"""
     if not isinstance(selection, dict):
         return None
-    items = selection.get(LANE_COSTS_KEY, selection.get("lane_costs"))
+    items = selection.get(LANE_ORDER_KEY, selection.get(LANE_COSTS_KEY, selection.get("lane_costs")))
     if not isinstance(items, list):
         return None
     return [
         _normalize(item, {"lane": LANE_KEY, "rationale": RATIONALE_KEY, "stage": STAGE_KEY, "prior_lanes": PRIOR_LANES_KEY})
         for item in items
     ]
+
+
+def lane_rows_key(selection: dict[str, object]) -> str:
+    return LANE_ORDER_KEY if LANE_ORDER_KEY in selection else LANE_COSTS_KEY
 
 
 def _normalize(item: object, keys: dict[str, str]) -> object:

@@ -1,0 +1,200 @@
+import errno
+import json
+import pathlib
+import re
+
+import pytest
+
+from agent_toolkit._atk import managed_temp
+from agent_toolkit._common import message_format
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING
+from agent_toolkit._common.session_state import read_state
+from agent_toolkit._hooks import agents_server_session_advisor, notice, output_budget, user_prompt_submit
+from agent_toolkit._hooks.message_format import llm_notice
+from agent_toolkit._hooks.pretooluse import dispatch, warning_context
+from agent_toolkit._testing.hook_output_contract import validate_hook_output
+from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
+
+_SESSION = "hook-budget-test"
+
+
+@pytest.fixture(name="spill")
+def _spill(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, condition: str) -> pathlib.Path:
+    directory = tmp_path / ("x" * 2200) if condition == "long-path" else tmp_path
+    monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: directory)
+    if condition == "disk-full":
+
+        def fail_write(*_args, **_kwargs):
+            raise OSError(errno.ENOSPC, "試験用の容量不足")
+
+        monkeypatch.setattr(output_budget, "atomic_write", fail_write)
+        monkeypatch.setattr(warning_context, "atomic_write", fail_write)
+    return tmp_path
+
+
+@pytest.mark.parametrize("codex", [False, True], ids=["claude", "codex"])
+@pytest.mark.parametrize("condition", ["no-session", "disk-full", "long-path", "saved"])
+def test_pretooluse_retains_block_cause_and_recovery(
+    codex: bool, condition: str, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    messages = tuple(f"作業記録 20261130-010101-{index:03d}.md" for index in range(85))
+    monkeypatch.setattr(dispatch, "_git_commit_messages", lambda *_args, **_kwargs: messages)
+    monkeypatch.setattr(dispatch.commit_identity, "commit_hook_installed", lambda **_kwargs: False)
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git commit -m test"},
+        **({} if condition == "no-session" else {"session_id": _SESSION}),
+        **({"turn_id": "turn"} if codex else {}),
+    }
+    result = _run_hook_in_process("pretooluse", payload)
+    assert result.returncode == 0 and not result.stderr
+    response = json.loads(result.stdout)
+    assert validate_hook_output("PreToolUse", response) == []
+    specific = response["hookSpecificOutput"]
+    assert specific.get("permissionDecision") == "deny", result.stdout
+    reason = specific["permissionDecisionReason"]
+    assert "メッセージに違反が85件ある" in reason
+    assert "作業項目のファイル名" in reason
+    assert "同じコマンド全体へ修正を加えて再実行" in reason
+    if not codex:
+        assert "コマンドは全体が実行されていない" in reason
+    text = notice.output_text(response)
+    if codex:
+        assert len(text.encode("utf-8")) <= warning_context.CODEX_CONTEXT_BYTES
+    if condition == "saved":
+        (saved,) = spill.glob("*.md")
+        assert str(saved) in text
+        details = saved.read_text(encoding="utf-8")
+        assert messages[-1].split()[-1] in details
+        assert "同じコマンド全体へ修正を加えて再実行" not in details
+    else:
+        assert not list(spill.glob("*.md"))
+        assert "保存先:" not in text and "退避した本文:" not in text
+        assert "追加通知の保存先を確認" not in text
+
+
+@pytest.mark.parametrize("condition", ["disk-full", "long-path", "saved"])
+def test_stop_retains_completion_block_cause_and_recovery(
+    condition: str, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pending = "未回収: " + ", ".join(f"agent-{index:032d}" for index in range(85))
+    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: pending)
+    payload = {
+        "hook_event_name": "Stop",
+        "session_id": _SESSION,
+        "last_assistant_message": "## 作業完了報告\n検証を終えた。\n\n" + COMPLETION_ENDING,
+    }
+    result = _run_hook_in_process("stop", payload)
+    assert result.returncode == 0 and not result.stderr
+    response = json.loads(result.stdout)
+    assert validate_hook_output("Stop", response) == []
+    assert response["decision"] == "block"
+    reason = response["reason"]
+    assert "委譲先の未回収" in reason
+    assert "`atk agents wait`" in reason
+    if condition == "saved":
+        details = _read_reference(reason)
+        assert pending in details
+        assert "atk agents wait" not in details
+        assert pending not in reason
+    else:
+        assert "退避した本文:" not in reason and not list(spill.glob("*.md"))
+
+
+def test_only_final_reference_is_written_and_reused(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setattr(managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
+    writes: list[pathlib.Path] = []
+    write = output_budget.atomic_write
+
+    def count_write(path: pathlib.Path, body: str) -> None:
+        writes.append(path)
+        write(path, body)
+
+    monkeypatch.setattr(output_budget, "atomic_write", count_write)
+    lengths = (3001, 2200, 2200, 2200)
+    with message_format.record_generated() as generated:
+        texts = [llm_notice(char * length, "fixture") for char, length in zip("甲乙丙丁", lengths, strict=True)]
+    original = "\n\n".join(texts)
+    for _ in range(2):
+        response = {"hookSpecificOutput": {"additionalContext": original}}
+        assert output_budget.bound_response(response, _SESSION, generated)
+        assert _read_reference(notice.output_text(response)) == original
+    (saved,) = tmp_path.glob("*.md")
+    assert writes == [saved]
+
+
+def _read_reference(text: str) -> str:
+    match = re.search(r"`([^`]+hook-context-[0-9a-f]+\.md)`", text)
+    assert match is not None
+    return pathlib.Path(match[1]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("extra_chars", [0, 1])
+def test_public_entry_bounds_notification_body(extra_chars: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    body = "高" * (output_budget.NOTICE_BODY_CHARS + extra_chars)
+    sent: list[str] = []
+
+    def handler(_payload: str) -> int:
+        sent.append(llm_notice(body, "fixture"))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": sent[0]}}))
+        return 0
+
+    monkeypatch.setattr(user_prompt_submit, "main", handler)
+    result = _run_hook_in_process("user_prompt_submit", {"hook_event_name": "UserPromptSubmit", "session_id": _SESSION})
+    assert result.returncode == 0
+    context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+    if extra_chars:
+        assert output_budget.OVER_LIMIT_MARKER in context
+        assert _read_reference(context) == sent[0]
+        assert context.startswith('<atk-auto source="fixture" kind="notice">')
+        assert len(context) < output_budget.NOTICE_BODY_CHARS
+    else:
+        assert context == sent[0]
+
+
+def test_total_limit_across_output_fields_preserves_decision_and_full_text() -> None:
+    with message_format.record_generated() as generated:
+        contexts = [llm_notice(char * 2100, "fixture") for char in "甲乙"]
+        reason = notice.block_formatter("fixture")("処理が残る。", fix="続きを実行する。")
+        detail = llm_notice("丙" * 2100, "fixture")
+    joined = "\n".join(contexts)
+    specific = {"hookEventName": "Stop", "additionalContext": joined}
+    response = {
+        "decision": "block",
+        "reason": reason + "\n\n" + detail,
+        "hookSpecificOutput": specific,
+    }
+    assert len(notice.output_text(response)) > output_budget.HOOK_CONTEXT_CHARS
+    assert output_budget.bound_response(response, _SESSION, generated)
+    assert response["decision"] == "block"
+    assert len(notice.output_text(response)) <= output_budget.HOOK_CONTEXT_CHARS
+    bounded_reason = response["reason"]
+    assert isinstance(bounded_reason, str) and reason in bounded_reason
+    assert _read_reference(bounded_reason) == detail
+    assert _read_reference(specific["additionalContext"]) == joined
+
+
+def test_oversized_delayed_notifications_use_one_reference() -> None:
+    messages = [f"{index}:" + "文" * 2000 for index in range(4)]
+    response = {"injectSteps": [{"ephemeralMessage": item} for item in messages]}
+    assert output_budget.bound_response(response, _SESSION)
+    assert len(response["injectSteps"]) == 1
+    text = notice.output_text(response)
+    assert len(text) <= output_budget.HOOK_CONTEXT_CHARS
+    assert _read_reference(text) == "\n\n".join(messages)
+
+
+@pytest.mark.parametrize("can_save", [True, False])
+def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_save: bool) -> None:
+    notice.begin_delivery()
+    with notice.notice_cycle(_SESSION, "fixture", "main"), message_format.record_generated() as generated:
+        text = notice.formatter("fixture")("原" * (output_budget.NOTICE_BODY_CHARS + 1), repeat_identity="版")
+    response = {"hookSpecificOutput": {"additionalContext": text}}
+    assert output_budget.bound_response(response, _SESSION if can_save else "", generated)
+    context = notice.output_text(response)
+    assert output_budget.OVER_LIMIT_MARKER in context
+    if not can_save:
+        assert "会話ID" in context
+    notice.record_delivery(context)
+    assert bool(read_state(_SESSION).get("notice_fingerprints")) is can_save

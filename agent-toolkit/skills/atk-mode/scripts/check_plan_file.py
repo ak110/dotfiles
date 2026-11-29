@@ -91,13 +91,13 @@ def check_wi_list_plan(text: str, work_dir: pathlib.Path) -> list[str]:
     if len(titles) != 1 or not body.lstrip().startswith("# "):
         errors.append("本文の先頭にH1を1件置く")
     errors.extend(
-        f"WIリスト形式の計画は見出しをH1だけにする: {'#' * heading.level} {heading.text}。計画の中身は対象WIの本文へ書く"
+        f"処理対象WI一覧の見出しはH1だけにする: {'#' * heading.level} {heading.text}。作業の詳細は対象WIの本文へ書く"
         for heading in headings
         if heading.level >= 2
     )
     stray = [line for line in body.splitlines() if line.strip() and not line.startswith("# ")]
     if stray and not any(heading.level >= 2 for heading in headings):
-        errors.append("WIリスト形式の計画はH1の後に本文を置かない。計画の中身は対象WIの本文へ書く")
+        errors.append("処理対象WI一覧はH1の後に本文を置かない。作業の詳細は対象WIの本文へ書く")
     return errors
 
 
@@ -335,10 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         type=pathlib.Path,
         nargs="+",
         metavar="PATH",
-        help=(
-            "検証する計画ファイル（`<計画名>.md`）の絶対パス。初回に分割した計画の集合は全件を並べ、"
-            "各計画の構造と選定レーンへのWIの対応を1回で確かめる"
-        ),
+        help=("処理対象WI一覧の絶対パス。初回に分割した一覧は全件を並べ、各計画の構造と選定レーンへのWIの対応を1回で確かめる"),
     )
     parser.add_argument(
         "--work-dir",
@@ -423,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         _next_action.report(
             f"計画を確認するための入力を読み込めない: {error}",
             next_action=(
-                "計画ファイル（位置引数）と`--prior-plan`へ実在するUTF-8の計画ファイルの絶対パスを、"
+                "位置引数と`--prior-plan`へ実在するUTF-8の一覧の絶対パスを、"
                 "`--selection-file`へメインが保存したYAMLの絶対パスを、`--lane`へ`lane-NN`形式の識別子を渡して再実行する"
             ),
         )
@@ -442,7 +439,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(
             _next_action.next_action_line(
-                "各行が示す規定のとおりに計画ファイルを直し、同じコマンドでもう一度確かめる"
+                "各行の診断に沿って対象を修正し、同じコマンドで確かめる"
                 "（規定は`agent-toolkit:atk-mode/references/plan-format.md`に従う）"
             ),
             file=sys.stderr,

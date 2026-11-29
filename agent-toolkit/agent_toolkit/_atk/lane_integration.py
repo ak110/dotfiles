@@ -63,14 +63,14 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             raise ValueError("統合先branchが所有登録と異なる")
         worktree = _lane_integration_input.assert_integration_tree(record, target, args.target_branch, target_state=False)
         excluded: frozenset[str] = frozenset([session_id, *(args.writer_session or []), *_lane_activity.caller_chain()])
-        writers = _lane_activity.unowned_writers((worktree, target), excluded)
+        writers = _lane_activity.unowned_writers((worktree,), excluded)
         if writers:
             raise ValueError(
                 f"現在の書込所有に含まれない担当が稼働中: {len(writers)}件。"
                 + "; ".join(writer.describe() for writer in writers)
                 + "。各担当の担当範囲と統合への合意を確かめ、合意した担当は--writer-sessionへ反復指定し、"
                 "合意しない担当は終了を待ってから同じlane integrateを再実行する。"
-                "統合先へ書き込まない読み取りだけの補助の担当は、作業ディレクトリを両worktreeの外にして起動し直してもよい"
+                "読み取りだけの補助の担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい"
             )
         manifest = _lane_integration_input.integration_input(args, record)
         if (
@@ -101,7 +101,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             and not _lane_records.selection_state(record)["integrated"]
             and (state["input_digest"] != digest or state.get("selection_integrated", True))
         ):
-            record["previous_integration"] = state
+            record["previous_integration"] = _lane_records.integration_receipt(state)
             state = None
         if state is not None and (
             state["phase"] in {"rebasing", "rebased", "awaiting-validation"}
@@ -119,7 +119,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             if _lane_records.git(worktree, "rev-parse", "HEAD") != reviewed:
                 raise ValueError("再レビューしたHEADが現在HEADと一致しない")
             _lane_records.git(worktree, "merge-base", "--is-ancestor", state.get("new_head", state["old_head"]), reviewed)
-            record["previous_integration"] = state
+            record["previous_integration"] = _lane_records.integration_receipt(state)
             state = None
         if state is not None and state["input_digest"] != digest:
             if args.amend_finalization:
@@ -242,11 +242,8 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                             str(selected),
                             "--mark-integrated",
                             record["lane"],
-                            *(
-                                ("--mark-integrated-wis", json.dumps(processed, ensure_ascii=False))
-                                if "processed_wis" in manifest
-                                else ()
-                            ),
+                            "--mark-integrated-wis",
+                            json.dumps(processed, ensure_ascii=False),
                             "--output",
                             str(selected),
                             "--work-dir",

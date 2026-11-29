@@ -36,7 +36,7 @@ RETURN_CRITERION = (
 )
 
 
-SHORT_NOTICE = "作業の目的と現行の要求を見失わないよう、作業契約の原本を読んでください: "
+SHORT_NOTICE = "作業契約の原本を読み、現行の目的と要求を確認してください: "
 """通知の上限に本文が収まらない場合に、一時領域の通知へ加える所在の1行。"""
 
 
@@ -65,7 +65,7 @@ def record_path(session_id: str) -> pathlib.Path | None:
     return directory / RECORD_NAME if directory is not None else None
 
 
-def observe_input(session_id: str) -> str | None:
+def observe_input(session_id: str) -> tuple[str, str] | None:
     path = record_path(session_id)
     try:
         updated = path.stat().st_mtime if path is not None and path.is_file() else None
@@ -100,12 +100,19 @@ def observe_input(session_id: str) -> str | None:
     if path is None or updated is None:
         return None
     location = short_notice(path)
+    try:
+        with path.open("rb") as file:
+            content = hashlib.file_digest(file, "sha256").hexdigest()
+    except OSError as error:
+        cause = type(error).__name__
+        return location + f"（原本の版を確認できなかった: {cause}）。", f"{path}\n{cause}"
+    version = f"{path}\n{content}"
     if not observed:
-        return location
+        return location, version
     scope = "今回を含む。初回観測より前は不明" if observed["partial"] else "今回を含む"
     return (
-        location + f"\n作業契約の最終更新後の実ユーザー発話: {observed['inputs']}件（{scope}）。"
-        "件数は要求を再確認するための観測値であり、更新漏れの件数ではない。"
+        location + f"\n作業契約の最終更新後の実ユーザー発話: {observed['inputs']}件（{scope}）。更新漏れの件数ではない。",
+        version,
     )
 
 

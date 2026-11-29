@@ -9,7 +9,8 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 
 - 入口の作業process-wi（`/atk-mode process-wi`）→ `process_wi_skill_invoked`
 
-計画の工程の開始（`plan_mode_skill_invoked`）は、全ホストでPostToolUseが`atk run-script plan-create`の成功から記録する。
+計画の工程の開始（`plan_mode_skill_invoked`）は、全ホストでPostToolUseが処理対象WI一覧の作成成功から記録する。
+作成コマンドは`atk run-script wi-processing-list-create`と旧入口を受理する。
 
 セッション名はUserPromptSubmitのコマンドhookが通常状態から設定する。
 
@@ -72,6 +73,7 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
 )
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks import session_title, termination_evidence, work_contract
+lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 lazy from agent_toolkit._hooks.pretooluse import intake_edit
 
@@ -126,15 +128,8 @@ def _emit_hook_output(*, additional_context: str | None, title: str | None = Non
     emit_response({"hookSpecificOutput": hook_specific_output})
 
 
-def _work_contract_notice(session_id: str, body: str) -> str:
-    """作業契約の本文を、実ユーザー入力ごとに届ける。
-
-    同じ本文でも入力ごとに読み直す機会を与えるため、前回の入力で記録した重複抑止を同じ原因だけ解除してから整形する。
-    記録はこの原因の1件だけを保つため、入力が続いても状態は増えない。
-    """
-    resolve_notice(session_id, "user_prompt_submit", "_work_contract_notice")
-
-    return informational(_llm_notice(body))
+def _work_contract_notice(body: str, version: str) -> str:
+    return informational(_llm_notice(body, repeat_identity=version))
 
 
 def _utterance_notice() -> str:
@@ -179,7 +174,6 @@ def main(payload_text: str) -> int:
         return 0
 
     is_codex = is_codex_payload(payload)
-    is_antigravity = is_antigravity_payload(payload)
     delegated = is_delegated(os.environ)
     is_normal_prompt = not _is_machine_injected(payload, prompt)
     command_text = prompt.lstrip(" \t")
@@ -195,7 +189,7 @@ def main(payload_text: str) -> int:
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
     try:
-        if is_normal_prompt and named_by_entry and (is_codex or is_antigravity) and not payload.get("agent_id"):
+        if is_normal_prompt and named_by_entry and not payload.get("agent_id"):
             termination_evidence.observe_user(payload_text, entry_work=work)
         else:
             termination_evidence.observe_user(payload_text)
@@ -225,6 +219,8 @@ def main(payload_text: str) -> int:
     # `<task-notification>`通知がユーザー発話として届く場合だけを防御的に除外し、一般的な入力契約とは扱わない。
     if _is_harness_message(prompt):
         harness_notices: list[str] = list(initial_notices)
+        if not is_codex and not is_antigravity_payload(payload):
+            remember_completion_prompt(payload, prompt)
         if not is_codex_payload(payload):
             harness_notices.append(
                 informational(
@@ -263,10 +259,10 @@ def main(payload_text: str) -> int:
             )
         else:
             if contract_notice is not None:
-                notices.append(_work_contract_notice(session_id, contract_notice))
+                notices.append(_work_contract_notice(*contract_notice))
         notices.extend(content_notices(prompt, "user_prompt_submit"))
         notices.append(_utterance_notice())
-        if (is_codex or is_antigravity) and (boundary := intake_edit.prompt_notice(payload, session_id)):
+        if boundary := intake_edit.prompt_notice(payload, session_id):
             notices.append(boundary)
     if self_check_notice is not None:
         notices.append(self_check_notice)
