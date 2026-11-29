@@ -671,7 +671,8 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
         for index, assignment in enumerate(allocations, start=1):
             if assignment.keys() - selected:
                 errors.append(violation(f"追加時の配分{index}: 選定にないWIがある", next_action=_NEXT_SELECTED_SET))
-            checks.append((f"追加時の配分{index}", len(assignment), set(assignment.values())))
+        if allocations:
+            checks.append((f"追加時の配分{len(allocations)}", len(allocations[-1]), set(allocations[-1].values())))
     else:
         # 旧形式で復元できる累計だけを検査する。新契約で必要な各時点の集合は推測で作らない。  # pyfltr: allow-comment
         cumulative_lanes = set(current.values()) | {
