@@ -59,7 +59,8 @@ async def test_legacy_plugin_root_real_mcp_lifecycle(
     # fixtureは現行の登録済みツールをSDK標準のstdio起動で公開し、旧rootから起動した実プロセスとして残る。
     (source / "agent_toolkit/agents_server_mcp.py").write_text(
         '"""旧stdio入口の試験fixture。現行公開bootstrapは対象外。"""\n'
-        "from agent_toolkit._agents_server import mcp_tools\n"
+        "from agent_toolkit._agents_server import mcp_tools, plugin_root\n"
+        "plugin_root.resolve_stable_plugin_root()\n"
         'mcp_tools.mcp.run(transport="stdio")\n',
         encoding="utf-8",
     )

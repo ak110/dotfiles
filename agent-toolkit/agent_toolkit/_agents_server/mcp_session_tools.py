@@ -7,12 +7,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from agent_toolkit._agents_server import launch_requests, result_projection, state, subagent_contract
+from agent_toolkit._agents_server import result_projection, state, subagent_contract
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.launch_requests import task_document_label, task_document_request, validate_start_inputs
-from agent_toolkit._agents_server.manager import DEFAULT_KILL_TIMEOUT, DEFAULT_SEND_MESSAGE_TIMEOUT, AgentsServerManager
-from agent_toolkit._agents_server.manager_start import HANDOFF_RESERVE, check_model_override
-from agent_toolkit._agents_server.responses import public_send_message_response, public_start_response
 from agent_toolkit._agents_server.tool_descriptions import (
     COMMAND_DESCRIPTION,
     CWD_DESCRIPTION,
@@ -41,6 +37,7 @@ from agent_toolkit._common import agents_server_tools, session_launchers, sessio
 from agent_toolkit._common.next_action import ActionableError
 
 if TYPE_CHECKING:
+    from agent_toolkit._agents_server.manager import AgentsServerManager
     from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
     from agent_toolkit._agents_server.service_context import ServiceManagers
 
@@ -99,6 +96,10 @@ def register_session_tools(
             Field(description="起動時の追加機能を選ぶ。fullは元の設定を保つ。省略時は役割に応じてlightweightかdefault。"),
         ] = None,
     ) -> dict[str, Any]:
+        from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.manager_start import HANDOFF_RESERVE, check_model_override  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.responses import public_start_response  # pylint: disable=import-outside-toplevel
+
         model_type = model_type or None
         if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
             raise ActionableError(
@@ -150,7 +151,7 @@ def register_session_tools(
             "summary_policy": summary_policy,
             "whole_contract_path": whole_contract_path,
         }
-        validate_start_inputs(mode, model_type=model_type, **inputs)
+        launch_requests.validate_start_inputs(mode, model_type=model_type, **inputs)
         launch = {**inputs, "cwd": cwd, "mode": mode, "label": label, "startup_profile": startup_profile}
         effective_type = model_type or agents_server_tools.START_MODE_MODEL_TYPES.get(mode)
         warnings = (
@@ -176,7 +177,7 @@ def register_session_tools(
                 params = extra_params or {}
                 launcher = await run_file_operation(_manager().launcher_session_id)
                 task_model_type, task_prompt, launch_kind, handoff_path = await run_file_operation(
-                    task_document_request,
+                    launch_requests.task_document_request,
                     subagent_md_path,
                     params,
                     whole_contract_path=whole_contract_path,
@@ -204,7 +205,7 @@ def register_session_tools(
                     task_prompt,
                     cwd,
                     launch_kind=launch_kind,
-                    label=label if label is not None else task_document_label(subagent_md_path, params),
+                    label=label if label is not None else launch_requests.task_document_label(subagent_md_path, params),
                     startup_document=document,
                     explicit_role_model=model_type is not None,
                     startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
@@ -265,7 +266,7 @@ def register_session_tools(
     async def send_message(
         session_id: Annotated[str, Field(description=SESSION_ID_DESCRIPTION)],
         prompt: Annotated[str | None, Field(description=SEND_MESSAGE_PROMPT_DESCRIPTION)] = None,
-        timeout: Annotated[float, Field(description=SEND_MESSAGE_TIMEOUT_DESCRIPTION)] = DEFAULT_SEND_MESSAGE_TIMEOUT,
+        timeout: Annotated[float, Field(description=SEND_MESSAGE_TIMEOUT_DESCRIPTION)] = state.DEFAULT_SEND_MESSAGE_TIMEOUT,
         instruction: Annotated[str | None, Field(description=SEND_MESSAGE_INSTRUCTION_DESCRIPTION)] = None,
         extra_params: Annotated[dict[str, str] | None, Field(description=SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION)] = None,
         message: Annotated[str | None, Field(description=SEND_MESSAGE_MESSAGE_DESCRIPTION)] = None,
@@ -278,6 +279,8 @@ def register_session_tools(
             Field(description="終了済みの担当への新しい作業枠の割当ならtrue。前任に配送せず、記録からの引き継ぎを案内する。"),
         ] = False,
     ) -> dict[str, Any]:
+        from agent_toolkit._agents_server.responses import public_send_message_response  # pylint: disable=import-outside-toplevel
+
         if message is not None:
             if prompt is not None:
                 raise ActionableError(
@@ -365,7 +368,7 @@ def register_session_tools(
                     "中断要求後に終了を待つ上限秒数。省略時は270秒。0を指定すると、中断要求を配送した直後の状態を返す。"
                 )
             ),
-        ] = DEFAULT_KILL_TIMEOUT,
+        ] = state.DEFAULT_KILL_TIMEOUT,
         stop: Annotated[
             bool,
             Field(

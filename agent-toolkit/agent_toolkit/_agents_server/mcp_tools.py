@@ -21,7 +21,6 @@ from pydantic import Field
 
 from agent_toolkit._agents_server import (
     child_environment,
-    launch_requests,
     lifetime,
     logging_config,
     send_retry,
@@ -29,9 +28,7 @@ from agent_toolkit._agents_server import (
     state,
     status_file,
 )
-from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.mcp_session_tools import register_session_tools
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_start_requests import register_start_request_tools
@@ -58,10 +55,11 @@ lazy from agent_toolkit._common.operation_approvals import request_display
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 
 if TYPE_CHECKING:
+    from agent_toolkit._agents_server.manager import AgentsServerManager
     from agent_toolkit._agents_server.service_context import ServiceManagers
 
 
-_MANAGER = AgentsServerManager()
+_MANAGER: AgentsServerManager | None = None
 _SERVICE_MANAGERS: ServiceManagers | None = None
 _UI_DELEGATED = delegated_session.is_delegated(os.environ)
 _SELECTED_MANAGER: contextvars.ContextVar[AgentsServerManager | None] = contextvars.ContextVar(
@@ -69,8 +67,17 @@ _SELECTED_MANAGER: contextvars.ContextVar[AgentsServerManager | None] = contextv
 )
 
 
+def _default_manager() -> AgentsServerManager:
+    global _MANAGER  # pylint: disable=global-statement
+    if _MANAGER is None:
+        from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+
+        _MANAGER = AgentsServerManager()
+    return _MANAGER
+
+
 def _manager() -> AgentsServerManager:
-    return _SELECTED_MANAGER.get() or _MANAGER
+    return _SELECTED_MANAGER.get() or _default_manager()
 
 
 # 会話内modが応答しない場合（ホストUIの無い実行、mod未導入、Codex）の、要求とホストごとの回復操作。
@@ -192,6 +199,8 @@ class _RequestManagers:
         self._locks: dict[str, asyncio.Lock] = {}
 
     async def get(self, identifier: str) -> AgentsServerManager:
+        from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+
         async with self._locks.setdefault(identifier, asyncio.Lock()):
             if identifier not in self._managers:
                 # Codexの通常MCP起動には会話IDの環境値が無い。要求のthreadIdを元に既存のrootを確定する。
@@ -216,7 +225,7 @@ async def _mcp_lifespan(_server: MCPServer[None]) -> AsyncGenerator[None]:
         yield
         return
     async with contextlib.AsyncExitStack() as stack:
-        await stack.enter_async_context(_manager_lifespan(_MANAGER))
+        await stack.enter_async_context(_manager_lifespan(_default_manager()))
         token = _REQUEST_MANAGERS.set(_RequestManagers(stack))
         try:
             yield
@@ -255,7 +264,7 @@ async def _manager_scope(params: CallToolRequestParams) -> AsyncGenerator[None]:
         return
     if not isinstance(identifier, str) or not shared_roots.valid_session_id(identifier):
         raise ActionableError("MCP要求のthreadIdが不正", next_action="CodexのバージョンとMCP要求の会話IDを確認して再接続する")
-    if identifier == _MANAGER.launcher_session_id():
+    if identifier == _default_manager().launcher_session_id():
         yield
         return
     pool = _REQUEST_MANAGERS.get()
@@ -532,6 +541,8 @@ def _prepare_child_environment() -> None:
     キーの削除を表現できない。Codex backendのApp Server子プロセスも本プロセスの環境を継承する。
     このため両方の処理を起動する本プロセスの環境を、起動時に1回だけ整える。
     """
+    from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel
+
     launch_requests.capture_handoff_session()
     child_environment.prepare(os.environ)
     _inherited_venv.strip_inherited_venv(os.environ)
@@ -547,6 +558,8 @@ def _configure_logging() -> pathlib.Path:
 
 def check_dependencies() -> int:
     """委譲先の環境を整え、Claude Agent SDKの依存を読み込んでoptionsを構築できることを確かめる。"""
+    from agent_toolkit._agents_server import claude as claude_backend  # pylint: disable=import-outside-toplevel
+
     _prepare_child_environment()
     log_path = _configure_logging()
     _LOG.info("agents_serverを起動します: mode=check-dependencies log=%s", log_path)

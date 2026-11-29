@@ -102,6 +102,7 @@ async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]
                 async with ClientSession(read, write) as client:
                     initialized = await client.initialize()
                     assert initialized.protocol_version == "2025-11-25"
+                    await client.send_ping()
                     path = registry_dir / "generations.json"
                     registry = json.loads(path.read_text(encoding="utf-8"))
                     target = registry["generations"][registry["current"]]
@@ -185,7 +186,7 @@ async def test_registered_tool_processing_exception(monkeypatch: pytest.MonkeyPa
     def fail_list(**_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("injected processing failure")
 
-    monkeypatch.setattr(mcp_tools._MANAGER, "list_sessions", fail_list)
+    monkeypatch.setattr(mcp_tools._default_manager(), "list_sessions", fail_list)
     result = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name="list", arguments={}))
     assert isinstance(result, CallToolResult) and result.is_error
     assert any(

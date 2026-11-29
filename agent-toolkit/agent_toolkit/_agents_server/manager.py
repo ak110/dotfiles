@@ -32,6 +32,8 @@ from agent_toolkit._agents_server.session_errors import (
     SessionOwnerGoneError,
 )
 from agent_toolkit._agents_server.state import (
+    DEFAULT_KILL_TIMEOUT,
+    DEFAULT_SEND_MESSAGE_TIMEOUT,
     SessionResumeState,
     SessionState,
     remove_lifecycle_listener,
@@ -49,12 +51,6 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
-
-
-DEFAULT_KILL_TIMEOUT = 270.0
-
-
-DEFAULT_SEND_MESSAGE_TIMEOUT = 270.0
 
 
 REPLY_DELIVERIES = frozenset({"reply_started", "reply_failed", "reply_ambiguous"})

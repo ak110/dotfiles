@@ -23,6 +23,7 @@ process-loop、レーン操作、配布物保持が共有する状態も、同�
 | 実行主体 | 実体 | 寿命 |
 | --- | --- | --- |
 | MCP転送 | `agents_server_mcp.py`から`_agents_server/service_forward.py`を起動する。stdioと認証済みローカルIPCを中継する | 接続単位。Manager・backend・MCP SDKを読み込まず、接続EOFで会話を閉じない |
+| MCP起動時の発見 | `_agents_server/mcp_discovery.py`。管理サービスの準備中に同じ配布物のMCP初期化とツール定義を返す | 接続準備中だけ。Manager・backendを読み込まず、配布物の保持先を解決したりリースを登録したりしない |
 | 共有管理サービス | `_agents_server/service.py`。公開6操作は既存の`mcp_tools.py`、会話別Managerは`service_context.py`、世代移譲は`service_coordinator.py`が担当する | 同じOSアカウント・状態領域で共有する。会話ごとに環境・cwd・親settings、Manager・root・待機を分ける。effort・release・heartbeatを中央で巡回し、実ホスト死亡はPID起動世代で確認する |
 | `atk`のCLI | `atk agents wait`、`atk agents notify`、`atk agents list`、`atk agents show`、`atk agents logs`、`atk lane create/integrate/delete`など | コマンド呼び出しごとに起動する短命なプロセス。現在のセッション識別子を取得して動作する。レーン操作では既存のセッション登録情報の参照のみを行う |
 | フック | `agent-toolkit/agent_toolkit/_hooks/posttooluse.py`。観測記録の読み書きは`_hooks/agents_server_observations.py`が担当する | ツール実行イベントごとに起動する短命なプロセス。入力JSONから現在のセッション識別子を取得する |
@@ -51,6 +52,7 @@ Windowsの管理領域は、通常権限では`services/agents-server-standard`�
 これはジョブ台帳ではなく、実行の復旧には既存セッション登録簿とbackendの物理記録を使う。
 `startup.lock`・`publish.lock`・`generations.lock`は固定名で保持し、世代ごとの`<generation>.json`にreadyの接続先、`<generation>.stderr.log`に起動診断を置く。
 転送側は世代の識別（`service_forward.code_identity`）の結果を`code-identity/index.json`へ保存し、rootの全モジュールの識別（inode・更新時刻・大きさ）が同じ間はその結果を使う。
+接続切替時に公開済みの受付先が生存していれば、起動候補を計算せず、登録された接続先とプロセス識別を使って再接続する。
 直下の`*.json`は世代の記録だけに使うため、この索引は下位のディレクトリへ置き、壊れた索引は再計算した結果で置き換える。
 認証値はIPCの非永続context内だけで扱い、世代登録・ログ・再開情報へ保存しない。
 Linuxは相互UID、Windowsは現在SIDのDACL・remote拒否とpeer PID世代で相手を認証する。
