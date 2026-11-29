@@ -186,7 +186,7 @@ async def test_registered_tool_processing_exception(monkeypatch: pytest.MonkeyPa
     def fail_list(**_kwargs: Any) -> dict[str, Any]:
         raise RuntimeError("injected processing failure")
 
-    monkeypatch.setattr(mcp_tools._MANAGER, "list_sessions", fail_list)
+    monkeypatch.setattr(mcp_tools._default_manager(), "list_sessions", fail_list)
     result = await mcp_tools.mcp._call_registered_tool(None, CallToolRequestParams(name="list", arguments={}))
     assert isinstance(result, CallToolResult) and result.is_error
     assert any(

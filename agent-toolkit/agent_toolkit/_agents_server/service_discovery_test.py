@@ -1,6 +1,7 @@
 import asyncio
 import json
 import pathlib
+import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from mcp.types import Tool
 from agent_toolkit._agents_server import mcp_tools, service, service_forward, service_transport
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import runtime_environment, service_distribution
+from agent_toolkit._common import plugin_environment, runtime_environment, service_distribution
 
 _INITIALIZE = {
     "protocolVersion": "2025-11-25",
@@ -76,7 +77,9 @@ async def test_stdio_discovery_while_preparing(
     environment = {
         **host_environ(),
         "XDG_STATE_HOME": str(state),
+        "XDG_CACHE_HOME": str(tmp_path / "cache"),
         "PYTHONPATH": str(plugin),
+        plugin_environment.RUNTIME_DATA_ENV: str(tmp_path / "runtime"),
         service_distribution.UPDATE_ENV: "1",
     }
     environment.pop(service_distribution.SCOPE_ENV, None)
@@ -136,7 +139,7 @@ async def test_stdio_discovery_while_preparing(
         if function is service_transport.receive:
             if "method" in result:
                 forwarded.append(result)
-            if result.get("kind") == "redirect_ack":
+            if switching and result.get("kind") == "redirect_ack":
                 acknowledged.set()
         return result
 
@@ -228,8 +231,17 @@ async def test_stdio_discovery_while_preparing(
             assert all("result" in reply and not reply["result"].get("isError") for reply in calls)
             assert initialized["result"]["capabilities"]["tools"]["listChanged"] is True
             if switching:
-                next_generation = "next-generation"
-                registry.reserve(next_generation, plugin, version)
+                next_plugin = tmp_path / "next-plugin"
+                shutil.copytree(plugin / ".claude-plugin", next_plugin / ".claude-plugin")
+                next_package = next_plugin / "agent_toolkit"
+                shutil.copytree(
+                    plugin / "agent_toolkit", next_package, ignore=shutil.ignore_patterns("__pycache__", "*_test.py")
+                )
+                # pyfltr: allow-comment 再接続時に公開先の配布ルートから計算する世代と一致させる。
+                (next_package / "_next_generation.py").touch()
+                next_generation, next_version = service_forward.code_identity(next_plugin, directory)
+                assert next_generation != generation
+                registry.reserve(next_generation, next_plugin, next_version)
                 next_process = await asyncio.create_subprocess_exec(
                     sys.executable,
                     "-m",
@@ -237,11 +249,12 @@ async def test_stdio_discovery_while_preparing(
                     str(directory),
                     next_generation,
                     cwd=tmp_path,
-                    env=environment,
+                    env={**environment, "PYTHONPATH": str(next_plugin)},
                 )
                 next_ready = directory / f"{next_generation}.json"
                 await _wait_for_file(next_ready)
                 record = json.loads(next_ready.read_bytes())
+                assert pathlib.Path(record["root"]) == next_plugin
                 registry.publish(next_generation, endpoint=record["endpoint"], process=record["process"])
                 await asyncio.wait_for(acknowledged.wait(), 5)
                 await send("ping", 7)
@@ -250,6 +263,7 @@ async def test_stdio_discovery_while_preparing(
                     updates.append(reply)
                     reply = await response(5)
                 assert reply == {"jsonrpc": "2.0", "id": 7, "result": {}}
+                assert (current := registry.current()) is not None and current["process"] == record["process"]
                 assert updates == [_TOOLS_CHANGED, _TOOLS_CHANGED]
                 assert [item["method"] for item in forwarded] == [
                     "initialize",

@@ -99,8 +99,9 @@ async def test_mcp_lifespan_persists_activate_and_close_milestones(
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     mcp_tools._configure_logging()
-    monkeypatch.setattr(mcp_tools._MANAGER, "activate_async", AsyncMock())
-    monkeypatch.setattr(mcp_tools._MANAGER, "close", AsyncMock())
+    manager = mcp_tools._default_manager()
+    monkeypatch.setattr(manager, "activate_async", AsyncMock())
+    monkeypatch.setattr(manager, "close", AsyncMock())
 
     async with mcp_tools._mcp_lifespan(mcp_tools.mcp):
         pass
@@ -124,7 +125,7 @@ async def test_mcp_lifespan_persists_activate_failure(
     async def fail_activate() -> None:
         raise RuntimeError("activate failed")
 
-    monkeypatch.setattr(mcp_tools._MANAGER, "activate_async", fail_activate)
+    monkeypatch.setattr(mcp_tools._default_manager(), "activate_async", fail_activate)
 
     with pytest.raises(RuntimeError, match="activate failed"):
         async with mcp_tools._mcp_lifespan(mcp_tools.mcp):
