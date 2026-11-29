@@ -113,7 +113,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         action="append",
         default=None,
         help=(
-            "判定が数える稼働中の担当（両worktreeをcwdとし、書き込む役割か宣言の無い起動）のうち、統合に合意した担当のsession。"
+            "判定が数える稼働中の担当（レーンの作業ツリーをcwdとし、書き込む役割か宣言の無い起動）のうち、統合に合意した担当のsession。"
             "呼出元とその委譲元の連鎖、explore、書き込まない役割の担当は指定しなくても数えない。複数指定可能。"
         ),
     )
