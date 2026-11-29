@@ -114,8 +114,8 @@ CI成功済みの前回の公開の反映が未完了なら、候補や新規差
    手順は`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「WI実装commitの対応の継承」に従い、成功と警告を検収してから公開担当を起動する。
    同じ`atk run-script wi-processing-list-rewrite`の処理が、統合時に採否を確定したAWIの対応commitと件名も新しいcommitへ付け替える。
    通常のレーンの統合はOIDを保つmergeなので、この追随の対象外である。
-7. `agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」に従う。
-   バージョンの更新と生成物の同期は、統括が公開開始の直前に1つのcommitとして検証し`atk lane integrate`で直列統合したうえで、検証証拠を公開担当へ渡す。
+7. 生成物を同期し、リリースの検査がバージョン更新を求める公開先へ出す時だけ、`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」に従って採番する。
+   採番が必要なら、統括が採番と生成物の同期を1つのcommitとして検証し、`atk lane integrate`で直列統合して検証証拠を公開担当へ渡す。
    公開の実行と委譲・検収は`agent-toolkit:atk-mode/roles/session-termination.parent.md`に従う。
    CIの監視で失敗したjobを見たら、全pipelineの終了を待たずに入力SHA・job・診断・残る監視の識別子をCI修正担当へ渡す。
    CI修正担当は、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`「検証またはCIの失敗」に従う。
@@ -181,7 +181,7 @@ CI成功済みの前回の公開の反映が未完了なら、候補や新規差
    その後、状態に応じて次へ進む。
    - 前回pushしたOIDからベースブランチへ新しいcommitが統合された場合（主作業ツリーで直接作った是正commitを含む）: 次の公開単位に含むレーンの統合と検証を確かめ、他のレーンの終了は待たない。
      合成候補の検証証拠は、本書「公開担当の起動と並行工程」と同じ受理条件で最新の候補と照合する。
-     追加差分のbump種別、プロジェクト固有の公開後の操作、延期`adopt`だけを入力に同じ公開手順を実行する。
+     プロジェクト固有の公開後の操作と延期`adopt`を確認し、同じ公開手順を実行する。
      次のpushとそのcommitのCIは`agent-toolkit:atk-mode/roles/session-termination.parent.md`「受領と検収」で確かめる。
    - 新しいcommitが無く、CIが未判定か公開後の操作が未完了の場合: 本書「公開工程の続行不能の回復と再開」に従う。
    - 次の公開単位を待たずにリリースする条件が成立した場合: 統括が点検から対象OIDとCIの成功を対象の公開担当へ渡し、対象プロジェクトの手順でリリースPRの作成または再利用、マージを行わせ、その結果を検収させる。

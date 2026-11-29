@@ -4,14 +4,14 @@ user-invocable: false
 description: >
   `agent-toolkit/`・`agent-basics/`配下のプラグイン（入口`atk-mode`と手順書を含むスキル・サブエージェント・フックスクリプト・marketplace記述）、
   `.claude-plugin/marketplace.json`を編集するときに使う。
-  バージョン更新・marketplace管理、hookと役割文書の規約、内部仕様の資料の索引、レビュー担当の指示・モデル変更時の評価セットの比較と、評価の事例・合成素材の追加を含む。
+  生成物の同期・marketplace管理、hookと役割文書の規約、内部仕様の資料の索引、レビュー担当の指示・モデル変更時の評価セットの比較と、評価の事例・合成素材の追加を含む。
 ---
 
 # agent-toolkit（Agent Plugins・Claude Code・Codex・Antigravity）
 
 `agent-toolkit/`と`agent-basics/`の配布物、`.claude-plugin/marketplace.json`を編集する時の入口である。
 作業の対象は「作業と資料」、状態とログの所在は「内部仕様の索引」から調べる。
-変更に伴う引き渡しは`references/distribution.md`で採番の要否と公開担当へ渡す値を決める。
+配布物の生成と反映は`references/distribution.md`に従う。
 エージェント向け文書の改訂に共通する手順（既存の方針との照合、規範を削除・縮小する時の消失確認など）は`.claude/skills/edit-dotfiles-norms/SKILL.md`が扱う。
 
 ## 作業と資料
@@ -19,10 +19,9 @@ description: >
 | 作業・条件 | 読む資料 |
 | --- | --- |
 | 配布物のコード、文書、コメントを編集・改訂する | スキル`agent-basics:writing-standards`と`agent-basics:review-standards`を起動する |
-| 配布物を変えてから公開担当へ渡すまで（計画への記録、バージョンの判定と更新、生成物の同期、競合時の再採番、marketplaceへの反映、Codexのrootの再確認） | `references/distribution.md` |
+| 配布物を編集して生成物を同期し、導入した版を確かめる | `references/distribution.md` |
 | 作業ツリーで改訂した配布物の挙動を確かめる、hookが新たに操作を止めた | `references/distribution.md`「worktreeでの編集時の注意」 |
 | 新しいCLI、コマンド、ラッパースクリプトを公開する計画を起草する | `references/distribution.md`「新規CLI公開時の疎通確認」 |
-| `agent-toolkit:atk-mode`の作業`process-wi`で公開単位の統合後、push前にバージョンを上げる | `agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`、続けて`references/distribution.md`「バージョン更新」 |
 | hookの実装、登録、判定、通知、出力と、`atk`のサブコマンドと出力を新設・変更する | `references/hooks.md` |
 | 既存のhookの実装、登録、判定を変える計画の採否を決める（実装だけの改修を含む） | 変更するhookの名前と働きを表す語で`git log -i -E --grep=<語>`を検索して同じ原因条件の障害を記したcommit本文を読み、`docs/development/design.md`の索引から選ぶhookの設計記録の該当節を読む。読んだ障害から守る条件を採否と検証へ対応付ける |
 | hook、自動チェック、永続状態、配送経路など新しい仕組みを足す計画を起草する、その変更を実行レビューする | `.claude/skills/edit-dotfiles-norms/SKILL.md` |

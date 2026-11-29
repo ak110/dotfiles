@@ -79,7 +79,8 @@ pre-commitの`pyfltr fast`で版数更新前の途中commitを遮断しないよ
 agent-toolkitとagent-basicsの版数据置きは`plugin-version` jobが検出し、判定は`scripts/check_plugin_version.py`へ集約してpyfltrのcustom-command`plugin-version`からも呼ぶ。
 CIの比較基点は、`master`向けPRではPRのbase、`master`へのpushでは直前の公開済みcommitとする。
 比較先はPRのマージ候補またはpush後のcommitとする。
-`develop`は公開版数を据え置いたまま、`update-dotfiles`で生成する開発版として導入する。
+通常の`develop`へのpushでは公開版数を据え置き、`update-dotfiles`で生成する開発版として導入する。
+版数は[リリースPRの準備](../../.claude/skills/release-dotfiles/SKILL.md#developとmasterのリリース運用)でのみ上げる。
 `*_test.py`だけの差分を除き、コメント・文書を含むプラグインroot配下の差分を版数更新の対象とする。
 差分の意味（挙動の変化の有無）で対象を絞る案は、文書だけの変更も配布物として稼働環境へ届ける必要があり、機械判定で区別できないため採らない。
 全0のOID、解決できないOID、比較対象のmasterの不在は成功扱いにせず終了2とする。

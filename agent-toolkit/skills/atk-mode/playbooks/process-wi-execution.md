@@ -22,9 +22,6 @@ WIの採否・計画・実装・検証・修正・統合を同じthreadでつな
 選定の`書込対象`は初期配分の見込みである。
 WIの要求内で編集先を加える判断と、要求を超える場合の通知は`agent-toolkit:atk-mode/playbooks/implementation.md`「実装」に従う。
 
-公開候補となる変更の採番種別を、プロジェクト規範と`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」で判定する。
-種別と根拠を引き継ぎ記録へ置き、公開単位全体の採番は公開担当に渡す。
-
 ## 継続する工程
 
 計画と実装の品質基準は`agent-basics:writing-standards`、検証単位の選定は`agent-basics:writing-standards/references/testing-design.md`にある。
