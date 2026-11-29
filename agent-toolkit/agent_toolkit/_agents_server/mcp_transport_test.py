@@ -102,6 +102,7 @@ async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]
                 async with ClientSession(read, write) as client:
                     initialized = await client.initialize()
                     assert initialized.protocol_version == "2025-11-25"
+                    await client.send_ping()
                     path = registry_dir / "generations.json"
                     registry = json.loads(path.read_text(encoding="utf-8"))
                     target = registry["generations"][registry["current"]]

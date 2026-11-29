@@ -549,6 +549,7 @@ def test_public_mcp_without_site_packages_reports_missing_service_copy(
                 with anyio.fail_after(45):
                     await client.initialize()
                     assert {"start", "send_to_user"} <= {tool.name for tool in (await client.list_tools()).tools}
+                    await client.send_ping()
                 original = registry.current()
                 assert original is not None
                 root = pathlib.Path(original["root"])

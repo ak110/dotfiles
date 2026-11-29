@@ -390,6 +390,51 @@ def _stalled_response(identifier: str | int, method: str, target: dict, error: s
     }
 
 
+class _StartupDiscovery:
+    def __init__(self, caller: runtime_environment.CallerContext, root: pathlib.Path, python: pathlib.Path) -> None:
+        self._caller = caller
+        self._root = root
+        self._python = python
+        self._process: subprocess.Popen[bytes] | None = None
+        self._io = threading.Lock()
+
+    def start(self) -> bool:
+        if self._process is None:
+            try:
+                self._process = subprocess.Popen(  # pylint: disable=consider-using-with
+                    [str(self._python), "-m", "agent_toolkit._agents_server.mcp_discovery"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    cwd=self._root,
+                    env=plugin_environment.direct_environment(self._root, self._caller.environment),
+                )
+            except OSError:
+                return False
+        return True
+
+    def exchange(self, message: dict) -> dict | None:
+        with self._io:
+            process = self._process
+            assert process is not None and process.stdin is not None and process.stdout is not None
+            try:
+                process.stdin.write(json.dumps(message).encode("utf-8") + b"\n")
+                process.stdin.flush()
+                if "id" not in message:
+                    return {}
+                response = json.loads(process.stdout.readline())
+            except OSError, ValueError:
+                return None
+            return response if isinstance(response, dict) and response.get("id") == message["id"] else None
+
+    def stop_discovery(self) -> None:
+        process = self._process
+        if process is not None:
+            # pyfltr: allow-comment readyの到着時はローカル応答を待たず、進行中の読取を解いて要求を管理サービスへ渡す。
+            process.kill()
+            with self._io, contextlib.suppress(BrokenPipeError), process:
+                pass
+
+
 class _Forwarder:
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self.caller = caller
@@ -405,6 +450,11 @@ class _Forwarder:
         self.target: dict | None = None
         self.sent_at: dict[str | int, float] = {}
         self.abandoned: set[str | int] = set()
+        self.startup_messages: list[tuple[dict, bool]] | None = None
+        self.discovery: _StartupDiscovery | None = None
+        self._discovery_initialized = False
+        self.local_replies: set[str | int] = set()
+        self._flushing = False
         self._output_lock = threading.Lock()
         self._stdin = os.dup(0)
         self.reader = threading.Thread(target=self._read_input, daemon=True)
@@ -452,36 +502,92 @@ class _Forwarder:
                     message = json.loads(line)
                     if not isinstance(message, dict):
                         raise ValueError("MCPメッセージはJSON objectで指定する")
-                    with self.condition:
-                        self.condition.wait_for(lambda: self.peer is not None or self.closed)
-                        if self.closed:
-                            return
-                        method = message.get("method")
-                        if method == "initialize":
-                            self.initialize = message
-                        elif method == "notifications/initialized":
-                            self.initialized = True
-                        if isinstance(method, str) and "id" in message:
-                            self.pending[message["id"]] = method
-                            self.sent_at[message["id"]] = time.monotonic()
-                        peer = self.peer
-                        assert peer is not None
-                        try:
-                            service_transport.send(peer, message)
-                        except OSError:
-                            self.peer = None
+                    self._dispatch(message)
+                    if self.closed:
+                        return
             if buffered.strip():
                 raise ValueError("MCPの最終メッセージが改行で終了していません")
         except Exception as error:
             self.failure = error
         finally:
             with self.condition:
+                self.condition.wait_for(lambda: self.closed or (not self.startup_messages and not self._flushing))
                 self.input_closed = True
                 peer = self.peer
                 self.peer = None
                 self.condition.notify_all()
             if peer is not None:
                 service_transport.disconnect(peer)
+
+    def _dispatch(self, message: dict) -> None:
+        method = message.get("method")
+        with self.condition:
+            if self.closed:
+                return
+            if self.startup_messages is not None:
+                discovery = self.discovery
+                local = (method in ("initialize", "tools/list") and type(message.get("id")) in (str, int)) or (
+                    method == "notifications/initialized" and "id" not in message and self._discovery_initialized
+                )
+                if not (local and discovery is not None and discovery.start()):
+                    self.startup_messages.append((message, False))
+                    return
+            else:
+                self.condition.wait_for(lambda: self.closed or not self._flushing)
+                self._send(message)
+                return
+        assert discovery is not None
+        response = discovery.exchange(message)
+        with self.condition:
+            if self.closed:
+                return
+            # pyfltr: allow-comment ローカル応答の確定よりreadyが先なら、同じ要求を通常どおり転送する。
+            if self.startup_messages is None:
+                self.condition.wait_for(lambda: self.closed or not self._flushing)
+                self._send(message)
+                return
+            if response is None:
+                self.startup_messages.append((message, False))
+                return
+            if method == "initialize" and "result" in response:
+                self._discovery_initialized = True
+                self.startup_messages.append((message, True))
+            elif method == "notifications/initialized":
+                self.startup_messages.append((message, False))
+        if response:
+            self.output(response)
+
+    def _send(self, message: dict, *, already_replied: bool = False) -> None:
+        self.condition.wait_for(lambda: self.peer is not None or self.closed)
+        if self.closed:
+            return
+        method = message.get("method")
+        if method == "initialize":
+            self.initialize = message
+        elif method == "notifications/initialized":
+            self.initialized = True
+        if isinstance(method, str) and "id" in message:
+            if already_replied:
+                self.local_replies.add(message["id"])
+            else:
+                self.pending[message["id"]] = method
+                self.sent_at[message["id"]] = time.monotonic()
+        peer = self.peer
+        assert peer is not None
+        try:
+            service_transport.send(peer, message)
+        except OSError:
+            self.peer = None
+
+    def _flush_startup(self, messages: list[tuple[dict, bool]]) -> None:
+        try:
+            for message, already_replied in messages:
+                with self.condition:
+                    self._send(message, already_replied=already_replied)
+        finally:
+            with self.condition:
+                self._flushing = False
+                self.condition.notify_all()
 
     def attach(self, peer: Any) -> bool:
         service_transport.send(
@@ -496,6 +602,14 @@ class _Forwarder:
         )
         if not peer.poll(30) or service_transport.receive(peer) != {"ready": True, "protocol": 1}:
             raise RuntimeError("管理サービスの接続準備が不正です")
+        with self.condition:
+            startup = self.startup_messages
+            self.startup_messages = None
+            if startup is not None:
+                self._flushing = bool(startup)
+            if self.discovery is not None:
+                self.discovery.stop_discovery()
+                self.discovery = None
         reinitialized = self.initialize is not None
         if self.initialize is not None:
             message = {**self.initialize, "id": "reconnect-" + uuid.uuid4().hex}
@@ -511,6 +625,9 @@ class _Forwarder:
             if self.input_closed:
                 return False
             self.peer = peer
+            if startup:
+                # pyfltr: allow-comment 送信が完了する前でも応答を読み取れるよう、保留分は受信ループと並行して送る。
+                threading.Thread(target=self._flush_startup, args=(startup,), daemon=True).start()
             self.condition.notify_all()
         if reinitialized:
             self.output({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
@@ -529,6 +646,9 @@ class _Forwarder:
                     self.pending.pop(message["id"], None)
                     self.sent_at.pop(message["id"], None)
                     self.progress += 1
+                    if message["id"] in self.local_replies:
+                        self.local_replies.discard(message["id"])
+                        continue
                     if message["id"] in self.abandoned:
                         self.abandoned.discard(message["id"])
                         continue
@@ -544,6 +664,9 @@ class _Forwarder:
             if self.closed:
                 return
             self.closed = True
+            if self.discovery is not None:
+                self.discovery.stop_discovery()
+                self.discovery = None
             peer = self.peer
             self.peer = None
             self.condition.notify_all()
@@ -560,7 +683,6 @@ def forward(
     python: pathlib.Path | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> int:
-    """schemaを定義せず、現行受付への切替と認証済みJSONの中継だけを行う。"""
     root = root or pathlib.Path(__file__).resolve().parents[2]
     # 委譲先との版の差を管理サービスが判定できるよう、接続元のCLIの配布物を渡す。継承した値は上書きする。pyfltr: allow-comment
     caller = runtime_environment.CallerContext(
@@ -588,8 +710,15 @@ def forward(
     signals = (signal.SIGINT,) if os.name == "nt" else (signal.SIGINT, signal.SIGTERM)
     previous_handlers = {signum: signal.signal(signum, stop_forwarder) for signum in signals}
     try:
+        # pyfltr: allow-comment 更新確認では従来どおり、管理サービス自身の初期化・ツール一覧を確かめる。
+        warmup = caller.environment.get(DEFER_PUBLISH_ENV) == "1"
+        if not warmup:
+            bridge.startup_messages = []
+            bridge.discovery = _StartupDiscovery(caller, root, python or pathlib.Path(sys.executable))
+            bridge.reader.start()
         target = ensure_service(caller, root, python=python)
-        bridge.reader.start()
+        if warmup:
+            bridge.reader.start()
         bridge.watchdog.start()
         while True:
             with bridge.condition:
@@ -621,6 +750,7 @@ def forward(
                 bridge.pending.clear()
                 bridge.sent_at.clear()
                 bridge.abandoned.clear()
+                bridge.local_replies.clear()
 
             if unresolved:
                 for identifier, method in unresolved:
