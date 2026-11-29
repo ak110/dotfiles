@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 import pathlib
+import re
 import shlex
 from collections.abc import Iterator
 
@@ -105,8 +106,31 @@ def test_help_examples_match_real_command_parsers() -> None:
     parsers: dict[str, argparse.ArgumentParser] = {}
     for command, parser, _summary in _walk_commands():
         assert parser.epilog is not None
-        for line, example in cli_examples.examples(parser.epilog):
+        for line, example in cli_examples.help_examples(parser.epilog):
             cli_examples.validate_example(example, source=f"{command} --help:{line}", parsers=parsers)
+
+
+def test_help_examples_do_not_use_personal_paths_or_fixed_wi_names() -> None:
+    fixed_wi = re.compile(r"(?<![0-9])[0-9]{8}-[0-9]{6}-[0-9]{3}(?![0-9])")
+    fixed_review_value = re.compile(r"--(?:head|reviewed-head|row-id)(?:=| )(?=[0-9a-f])")
+    for command, parser, _summary in _walk_commands():
+        assert parser.epilog is not None, command
+        for line, example in cli_examples.help_examples(parser.epilog):
+            assert "/home/" not in example and fixed_wi.search(example) is None, (command, line, example)
+            assert "--target-repo=github.com/ak110/" not in example, (command, line, example)
+            assert fixed_review_value.search(example) is None, (command, line, example)
+
+
+def test_synthetic_output_is_not_validated_as_an_example() -> None:
+    epilog = (
+        "実行例:\n\n  atk wi show <WIのファイル名>\n\n"
+        "合成の出力例（現在の値ではない）:\n\n  atk unrelated output\n\n"
+        "実値の取得:\n\n  atk wi list --state=all --summary-only\n"
+    )
+    assert [command for _, command in cli_examples.help_examples(epilog)] == [
+        "atk wi show <WIのファイル名>",
+        "atk wi list --state=all --summary-only",
+    ]
 
 
 def test_help_example_invalid_inputs_are_detected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -481,12 +505,16 @@ def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
     text = "".join(output.out.split())
     assert "初回と再開の両方" in text and "実sessionID全要素" in text
     assert "追加・交代後" in text and "更新後の全要素" in text
-    examples = list(cli_examples.examples(_atk_help.HELP["atk lane integrate"]["epilog"]))
+    examples = [
+        example
+        for _, example in cli_examples.help_examples(_atk_help.HELP["atk lane integrate"]["epilog"])
+        if example.startswith("atk lane integrate ")
+    ]
     assert examples
-    for _line, example in examples:
+    for example in examples:
         parsed = atk._build_parser().parse_args(shlex.split(example)[1:])  # pylint: disable=protected-access
-        assert parsed.session_id == "lane-owner"
-        assert parsed.writer_session == ["agreed-writer-1", "agreed-writer-2"]
+        assert parsed.session_id == "<担当セッションID>"
+        assert parsed.writer_session == ["<合意済み書込担当のセッションID>", "<別の合意済み書込担当のセッションID>"]
 
 
 def test_bulk_transition_commands_accept_the_same_filter_options() -> None:
