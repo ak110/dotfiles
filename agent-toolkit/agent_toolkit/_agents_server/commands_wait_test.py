@@ -640,13 +640,55 @@ def test_wait_summary_shows_error_and_next_action_for_failed_row(tmp_path: pathl
         "agent_message_path": str(body_path),
     }
 
-    terminal_line = wait_summary.render([row]).splitlines()[1]
+    lines = wait_summary.render([row]).splitlines()
+    assert lines[0] == f"次の操作: session_id=session-1 {next_action}"
+    terminal_line = next(line for line in lines if line.startswith("終了行: "))
     assert terminal_line == (
         f"終了行: session_id=session-1 label=WI投入 status=failed agent_message_path={body_path}"
         " engine=codex model=gpt-5.6-sol effort=medium model_type=execute"
         ' error={"codexErrorInfo":"usageLimitExceeded","message":"Your workspace is out of credits. Add credits to continue."}'
         f' next_action="{next_action}"'
     )
+
+
+@pytest.mark.usefixtures("session_environment")
+def test_wait_frontloads_recovery_without_changing_saved_and_terminal_results(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = tmp_path / "body.md"
+    body.write_text("長い本文" * wait_summary.BODY_BUDGET_BYTES, encoding="utf-8")
+    rows: list[dict[str, Any]] = [
+        {
+            "session_id": session_id,
+            "status": status,
+            "label": "長いラベル" * 50,
+            "agent_message_path": str(body),
+            "next_action": action,
+        }
+        for session_id, status, action in (
+            ("session-1", "interrupted", 'start(handoff_from="session-1")'),
+            ("session-2", "failed", 'start(handoff_from="session-2")'),
+            ("session-3", "completed", "レビュー結果を受領しました"),
+        )
+    ]
+    rows[-1]["read_requirements"] = ["reviewee.md"]
+    serialized = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
+    monkeypatch.setattr(commands.agents_wait, "is_agent_environment", lambda: True)
+    commands.agents_wait._print_public(serialized, "stdout")
+    text = capsys.readouterr().out
+    lines = text.splitlines()
+    assert lines[:2] == [f"次の操作: session_id={row['session_id']} {row['next_action']}" for row in rows[:2]]
+    terminal = [line for line in lines if line.startswith("終了行: ")]
+    assert all(row["next_action"] not in line[:200] for row, line in zip(rows, terminal, strict=True))
+    assert "レビュー結果を受領しました" in terminal[-1]
+    assert 'read_requirements=["reviewee.md"]' in terminal[-1]
+    assert "長い本文" not in text
+    assert wait_summary.terminal_session_ids(text) == {row["session_id"] for row in rows}
+
+    monkeypatch.setattr(commands.agents_wait, "is_agent_environment", lambda: False)
+    commands.agents_wait._print_public(serialized, "stdout")
+    human = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["next_action"] for row in human] == [row["next_action"] for row in rows]
 
 
 def test_wait_summary_shows_all_fields_except_body_and_notices() -> None:
