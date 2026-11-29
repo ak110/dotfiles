@@ -148,7 +148,7 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
 
 検証結果は`agent-basics:check-execution/references/diagnostics.md`「読む出力」「ベースコミットと変更行への帰属」に従って判定する。
 
-- 比べるためにコマンドを再実行する場合は、統合先worktreeで該当のコマンドだけを読み取り専用で実行し、統合先で追跡するファイルやbranchを変えない。
+- 比べるためにコマンドを再実行する場合は、統合先worktreeで、該当のコマンドだけを読み取り専用で実行する。
 - 新しい警告は、統合やAWIの採否の確定を止める理由かどうかを意味で判定する。
   警告は`agent-basics:check-execution/references/diagnostics.md`「合否の判定」に従い、統合を止める場合は「続行できない理由」として伝える。
 
