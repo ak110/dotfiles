@@ -466,3 +466,164 @@ async def test_save_failure_message_stays_at_scrolled_dialog_top(browser_harness
     assert metrics["alertBottom"] <= metrics["bodyBottom"]
     await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
     await page.unroute("**/api/entries/long-entry.md", fail_save)
+
+
+@pytest.mark.cpu_limit(1.0, reason="隔離サーバーで応答切断と再読込を一つのブラウザーで検証する。")
+@pytest.mark.parametrize("operation", ["save", "answer", "user-comment"])
+@pytest.mark.parametrize("recovery", ["reload", "retry", "retry-unsent", "watch-during", "watch-after"])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_detail_save_response_lost(browser_harness: _BrowserHarness, operation: str, recovery: str) -> None:
+    harness = browser_harness
+    page = harness.page
+    case = _DETAIL_MUTATION_CASES[operation]
+    path = _entry_path(harness.root, "target.md")
+    initial = _state_text(case.content, case.state)
+    path.write_text(initial, encoding="utf-8")
+    await page.goto(f"{harness.base_url}/?filename=target.md")
+    detail = page.locator("#detail-dialog")
+    await detail.wait_for(state="visible")
+    if case.mode_button is not None:
+        await page.locator(case.mode_button).click()
+    assert case.field is not None
+    marker = "応答を受け取れなかった保存内容"
+    new_value = initial.replace("変更操作の対象", marker) if operation == "save" else marker
+    await page.locator(case.field[0]).fill(new_value)
+
+    requests: list[int | None] = []
+    watcher = recovery.startswith("watch-")
+    if watcher:
+        await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+        await _record_self_write_warnings(page)
+
+    async def lose_first_response(route: playwright.async_api.Route) -> None:
+        if route.request.method != case.method or requests:
+            await route.continue_()
+            return
+        if recovery == "retry-unsent":
+            requests.append(None)
+        else:
+            response = await route.fetch()
+            requests.append(response.status)
+        if recovery == "watch-during":
+            async with page.expect_response(lambda result: "/api/entries?type=" in result.url):
+                harness.current_state.publish()
+            await _wait_for_detail_reload_deferred(page)
+        await route.abort("connectionreset")
+
+    await page.route(case.route, lose_first_response)
+    submit = page.locator(case.submit)
+    await submit.click()
+    alert = detail.locator("#detail-alert")
+    if recovery != "watch-during":
+        await playwright.async_api.expect(alert).to_contain_text("保存結果は未確認です")
+        await playwright.async_api.expect(alert).to_contain_text("同じ入力のまま")
+        link = alert.get_by_role("link", name="target.md", exact=True)
+        await playwright.async_api.expect(link).to_have_attribute("href", "/?filename=target.md")
+        await playwright.async_api.expect(submit).to_be_enabled()
+        await playwright.async_api.expect(page.locator(case.field[0])).to_have_value(new_value)
+        if recovery == "reload":
+            await link.click()
+            reference = page.locator(".wi-reference-dialog[open]")
+            await playwright.async_api.expect(reference).to_contain_text(marker)
+            await reference.get_by_role("button", name="閉じる", exact=True).click()
+            await playwright.async_api.expect(page.locator(case.field[0])).to_have_value(new_value)
+
+    if recovery == "watch-during":
+        await playwright.async_api.expect(detail.locator("#detail-status")).to_contain_text("入力は保存済み")
+    if recovery == "retry-unsent":
+        assert requests == [None]
+        assert path.read_text(encoding="utf-8") == initial
+        await submit.click()
+        await playwright.async_api.expect(detail).to_be_hidden()
+    else:
+        assert requests == [200]
+
+    saved = path.read_text(encoding="utf-8")
+    assert saved.count(marker) == 1
+    assert saved != initial
+
+    if recovery == "retry":
+        async with page.expect_response(
+            lambda result: result.request.method == case.method and result.url.endswith(case.route.removeprefix("**"))
+        ) as retry_response:
+            await submit.click()
+        assert (await retry_response.value).status == 409
+        await playwright.async_api.expect(page.locator("#operation-notice-message")).to_contain_text("入力は保存済み")
+        assert path.read_text(encoding="utf-8") == saved
+    if watcher:
+        if recovery == "watch-after":
+            harness.current_state.publish()
+        await playwright.async_api.expect(detail.locator("#detail-status")).to_contain_text("入力は保存済み")
+        await playwright.async_api.expect(alert).to_be_hidden()
+        await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(marker)
+        assert await page.evaluate("window.__selfWriteWarnings") == []
+
+    await page.reload()
+    row = page.locator('.entry-select[data-key="target.md"]')
+    await playwright.async_api.expect(row).to_be_visible()
+    if operation == "save":
+        await playwright.async_api.expect(row).to_contain_text(marker)
+    elif operation == "answer":
+        await playwright.async_api.expect(row).to_have_attribute("data-unanswered-uwi", "false")
+    else:
+        await playwright.async_api.expect(row).to_contain_text("変更操作の対象")
+    if "filename=target.md" not in page.url:
+        await row.click()
+    await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(marker)
+    assert path.read_text(encoding="utf-8") == saved
+
+
+@pytest.mark.parametrize(
+    ("metadata", "options"),
+    [
+        ("question_type: free-form\n", ()),
+        ("question_type: future-type\n", ()),
+        ("", ()),
+        ("question_type: choice\nchoices: []\n", ()),
+        ("question_type: choice\nchoices: [1, {label: 2}]\n", ()),
+        ("question_type: choice\nchoices: [1, 2]\n", ("1", "2")),
+        ("question_type: yes-no\n", ("はい", "いいえ")),
+    ],
+    ids=["old-free-form", "unknown", "missing", "empty-choices", "invalid-choices", "numeric-labels", "yes-no"],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_uwi_question_heading_and_answer_controls(
+    browser_harness: _BrowserHarness,
+    metadata: str,
+    options: tuple[str, ...],
+) -> None:
+    harness = browser_harness
+    page = harness.page
+    path = _entry_path(harness.root, "target.md")
+    title = "通知の条件を変更するか？"
+    initial = (
+        "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\n"
+        + metadata
+        + "---\n\n## 質問\n\n"
+        + title
+        + "\n\n## 選択肢と帰結\n\n現在の扱いを選ぶ。\n\n## 回答\n\n"
+        + "<!-- ユーザーはこの行以降に回答を追記する -->\n"
+    )
+    path.write_text(initial, encoding="utf-8")
+    await page.goto(f"{harness.base_url}/?filename=target.md")
+    detail = page.locator("#detail-dialog")
+    await detail.wait_for(state="visible")
+    await playwright.async_api.expect(detail.locator("#detail-heading")).to_have_text(title)
+    choices = detail.locator("#answer-choices")
+    field = detail.locator("#answer-input")
+    if options:
+        await playwright.async_api.expect(choices).to_be_visible()
+        await playwright.async_api.expect(choices.get_by_role("button")).to_have_text(list(options))
+        answer = options[0]
+        await choices.get_by_role("button", name=answer, exact=True).click()
+    else:
+        await playwright.async_api.expect(choices).to_be_hidden()
+        answer = "保存する入力"
+        await field.fill(answer)
+    await playwright.async_api.expect(field).to_have_value(answer)
+    assert harness.operations.answer_calls == 0
+    assert path.read_text(encoding="utf-8") == initial
+    await detail.locator("#save-answer-button").click()
+    await playwright.async_api.expect(page.locator("#operation-notice-message")).to_contain_text("回答しました")
+    assert harness.operations.answer_calls == 1
+    assert path.read_text(encoding="utf-8").endswith(answer + "\n")

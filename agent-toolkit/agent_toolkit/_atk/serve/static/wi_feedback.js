@@ -96,8 +96,10 @@ function restoreRefreshFocus() {
 }
 
 export function clearDialogMessages(dialogName) {
-  // 詳細で次の操作を始めるときは、前の操作の同期未完了の案内を再表示の対象から外す。
-  if (dialogName === 'detail') wiState.syncIncompleteNotice = null;
+  if (dialogName === 'detail') {
+    wiState.syncIncompleteNotice = null;
+    wiState.unconfirmedDetailSave = null;
+  }
   setTextMessage(`${dialogName}-alert`, '');
   setTextMessage(`${dialogName}-status`, '');
 }

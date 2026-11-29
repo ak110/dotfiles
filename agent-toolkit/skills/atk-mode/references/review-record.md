@@ -53,6 +53,7 @@
 ブロック全体を`除外`とする場合も各単位に対応を残す。
 受領者は、採用の前に `atk run-script check-exec-review-origin -- <返却の絶対パス> <全対象WIの原本ファイル...>` の終了0と、各行の意味と出所を確かめる。
 本文の保存名はWI名にそろえる。
+固定対象があるWIでは、同じ原本と判定に`agent-toolkit:atk-mode/references/review-record-acceptance.md`「固定対象の確認」の引数も渡す。
 根拠不足・未達・欠落は完成条件の達成で上書きしない。
 
 ## 根拠の書き方

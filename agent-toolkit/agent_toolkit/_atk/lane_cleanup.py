@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import contextlib
 import csv
+import dataclasses
+import functools
 import hashlib
 import json
 import os
@@ -21,6 +24,7 @@ from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import lane_retirement, managed_temp
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common import worktree_hooks
+from agent_toolkit._git import worktrees as git_worktrees
 
 _CACHE_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
 
@@ -270,7 +274,7 @@ def _unowned_data_reason(
                 continue
         return f"Gitの無視対象または新たな変更がある: {blocked}"
     gitdir = pathlib.Path(_lane_records.git(worktree, "rev-parse", "--absolute-git-dir"))
-    if any((gitdir / name).exists() for name in ("rebase-apply", "rebase-merge", "BISECT_START", "sequencer")):
+    if any((gitdir / name).exists() for name in _GIT_OPERATIONS):
         return "worktreeでGit操作が中断中"
     return None
 
@@ -486,6 +490,12 @@ def cleanup_session(
     return result
 
 
+_BRANCH_CONFIG_REASON = (
+    "branch固有の設定があるため回収しない。"
+    "`git config --show-origin --name-only --list`で設定元を確かめ、回収してよいか手動で判断する"
+)
+
+
 def _has_branch_config(repo: pathlib.Path, branch: str) -> bool:
     section = f"branch.{branch}".casefold()
     keys = _lane_records.git(repo, "config", "--includes", "--name-only", "--null", "--list")
@@ -517,10 +527,7 @@ def _orphan_cleanup_input(
             raise ValueError(reason)
     ref = f"refs/heads/{branch}" if branch else "HEAD"
     if branch and (_has_branch_config(repo, branch) or (worktree is not None and _has_branch_config(worktree, branch))):
-        raise ValueError(
-            "branch固有の設定があるため回収しない。"
-            "`git config --show-origin --name-only --list`で設定元を確かめ、回収してよいか手動で判断する"
-        )
+        raise ValueError(_BRANCH_CONFIG_REASON)
     head = _lane_records.git(worktree or repo, "rev-parse", "--verify", ref)
     if worktree is not None and head != _lane_records.git(worktree, "rev-parse", "--verify", "HEAD"):
         raise ValueError("worktreeのHEADがbranchの先端と異なる")
@@ -553,6 +560,84 @@ def _worktree_age(path: str | None, now: float) -> int | None:
     return int(max(0, now - getattr(stat, "st_birthtime", stat.st_mtime)))
 
 
+_GIT_OPERATIONS = ("rebase-apply", "rebase-merge", "BISECT_START", "sequencer")
+
+
+@dataclasses.dataclass(frozen=True)
+class _ReadOnlyOrphanBatch:
+    base: str
+    common: str
+    base_head: str
+    config_sections: frozenset[str]
+    local_config: bool
+    parents: frozenset[pathlib.Path]
+    activity: _lane_activity.ReadOnlyActivityInspection
+
+    @classmethod
+    def observe(cls, repo: pathlib.Path, base: str) -> _ReadOnlyOrphanBatch:
+        keys = _lane_records.git(repo, "config", "--includes", "--name-only", "--null", "--list").casefold().split("\0")
+        local_config = any(key.startswith("includeif.") or key == "extensions.worktreeconfig" for key in keys)
+        activity = _lane_activity.observe_read_only_activity(git_worktrees.list_worktrees(repo, timeout=_lane_records.TIMEOUT))
+        return cls(
+            base,
+            _lane_records.common(repo),
+            _lane_records.git(repo, "rev-parse", "--verify", base),
+            frozenset(key.rpartition(".")[0] for key in keys),
+            local_config,
+            frozenset(parent for path in activity.owners for parent in path.parents),
+            activity,
+        )
+
+    def worktree_head(self, worktree: pathlib.Path, branch: str | None) -> str:
+        registered = self.activity.owners.get(worktree)
+        if registered is None or registered.branch != branch:
+            raise ValueError("worktreeの登録が回収候補と異なる")
+        reply = (worktree / ".git").read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
+        if not reply.startswith("gitdir: "):
+            raise _UseSingleWorktreeInspection
+        gitdir = (worktree / reply.removeprefix("gitdir: ")).resolve()
+        link = (gitdir / "commondir").read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
+        if (gitdir / link).resolve() != pathlib.Path(self.common).resolve():
+            raise ValueError("worktreeのGit共通ディレクトリが異なる")
+        if activity := _lane_activity.worktree_activity(worktree, wait_release=False, read_only=True, inspection=self.activity):
+            raise ValueError(activity)
+        status = _lane_records.git(
+            worktree,
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--ignored=matching",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+            "-z",
+        ).split("\0")
+        if any(entry and not entry.startswith(("# ", "! ")) for entry in status):
+            raise ValueError("未commitまたは未追跡の変更がある")
+        if worktree in self.parents:
+            raise ValueError("別のworktreeを内包するため回収しない")
+        if ignored := next((entry[2:] for entry in status if entry.startswith("! ")), None):
+            raise ValueError(f"Gitの無視対象または新たな変更がある: {ignored}")
+        if any((gitdir / name).exists() for name in _GIT_OPERATIONS):
+            raise ValueError("worktreeでGit操作が中断中")
+        if branch and (
+            f"branch.{branch}".casefold() in self.config_sections
+            or (self.local_config and _has_branch_config(worktree, branch))
+        ):
+            raise ValueError(_BRANCH_CONFIG_REASON)
+        current = next((entry.removeprefix("# branch.head ") for entry in status if entry.startswith("# branch.head ")), None)
+        head = next((entry.removeprefix("# branch.oid ") for entry in status if entry.startswith("# branch.oid ")), None)
+        if current != (branch or "(detached)") or head is None or head == "(initial)":
+            raise _UseSingleWorktreeInspection
+        if branch and f"refs/heads/{branch}" == self.base:
+            raise ValueError("統合先branchは回収しない")
+        return head
+
+
+class _UseSingleWorktreeInspection(Exception):
+    pass
+
+
 def classify_orphans(
     repo: pathlib.Path, registered: list[dict[str, typing.Any]], *, caller: pathlib.Path, now: float | None = None
 ) -> list[dict[str, typing.Any]]:
@@ -561,8 +646,24 @@ def classify_orphans(
         return []
     base_branch = _lane_records.git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     observed_at = time.time() if now is None else now
-    classified = []
-    for candidate in candidates:
+    base = f"refs/heads/{base_branch}"
+    inspection = None
+    if base_branch != "HEAD" and any(candidate["worktree"] and not candidate["reason"] for candidate in candidates):
+        try:
+            inspection = _ReadOnlyOrphanBatch.observe(repo, base)
+        except _lane_records.record_errors():
+            inspection = None
+
+    @functools.cache
+    def absence_reason(head: str) -> str | None:
+        assert inspection is not None
+        try:
+            lane_retirement.prove_heads(repo, head, inspection.base_head)
+        except _lane_records.record_errors() as error:
+            return str(error)
+        return None
+
+    def classify(candidate: dict[str, str | None]) -> dict[str, typing.Any]:
         reason = candidate["reason"]
         age = None
         try:
@@ -570,15 +671,25 @@ def classify_orphans(
             if not reason:
                 if base_branch == "HEAD":
                     raise ValueError("統合先のbranchを確認できない")
-                worktree, ref, _head, _proof = _orphan_cleanup_input(
-                    repo, f"refs/heads/{base_branch}", candidate, read_only=True
-                )
+                if inspection is not None and (path := candidate["worktree"]):
+                    try:
+                        head = inspection.worktree_head(pathlib.Path(path), candidate["branch"])
+                    except _UseSingleWorktreeInspection, OSError:
+                        pass
+                    else:
+                        reason = absence_reason(head)
+                        return {**candidate, "reason": reason, "removable": not reason, "age_seconds": age}
+                worktree, ref, _head, _proof = _orphan_cleanup_input(repo, base, candidate, read_only=True)
                 if worktree is None and (branch := candidate["branch"]):
                     _require_orphan_branch_idle(repo, branch, ref)
         except _lane_records.record_errors() as error:
             reason = reason or str(error)
-        classified.append({**candidate, "reason": reason, "removable": not reason, "age_seconds": age})
-    return classified
+        return {**candidate, "reason": reason, "removable": not reason, "age_seconds": age}
+
+    if inspection is None or len(candidates) < 4:
+        return [classify(candidate) for candidate in candidates]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(classify, candidates))
 
 
 def cleanup_orphans(repo: pathlib.Path, base: str, caller: pathlib.Path) -> dict[str, typing.Any]:

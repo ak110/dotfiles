@@ -101,7 +101,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             and not _lane_records.selection_state(record)["integrated"]
             and (state["input_digest"] != digest or state.get("selection_integrated", True))
         ):
-            record["previous_integration"] = state
+            record["previous_integration"] = _lane_records.integration_receipt(state)
             state = None
         if state is not None and (
             state["phase"] in {"rebasing", "rebased", "awaiting-validation"}
@@ -119,7 +119,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             if _lane_records.git(worktree, "rev-parse", "HEAD") != reviewed:
                 raise ValueError("再レビューしたHEADが現在HEADと一致しない")
             _lane_records.git(worktree, "merge-base", "--is-ancestor", state.get("new_head", state["old_head"]), reviewed)
-            record["previous_integration"] = state
+            record["previous_integration"] = _lane_records.integration_receipt(state)
             state = None
         if state is not None and state["input_digest"] != digest:
             if args.amend_finalization:
@@ -242,11 +242,8 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                             str(selected),
                             "--mark-integrated",
                             record["lane"],
-                            *(
-                                ("--mark-integrated-wis", json.dumps(processed, ensure_ascii=False))
-                                if "processed_wis" in manifest
-                                else ()
-                            ),
+                            "--mark-integrated-wis",
+                            json.dumps(processed, ensure_ascii=False),
                             "--output",
                             str(selected),
                             "--work-dir",
