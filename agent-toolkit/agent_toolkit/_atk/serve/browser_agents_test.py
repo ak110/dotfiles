@@ -183,7 +183,7 @@ async def test_agent_launch_reason_from_saved_sessions(
         await expect(waiting.locator("details[open] > p")).to_contain_text("利用上限の解除待ち")
         await expect(page.locator("#agents-attention")).to_contain_text("利用上限の解除待ち 1件")
         assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
-        record_link = root.get_by_role("link", name="child-unavailable", exact=True)
+        record_link = root.get_by_role("link", name="child-unavailable (claude)", exact=True)
         for width in (360, 768, 1200):
             await page.set_viewport_size({"width": width, "height": 650})
             await record_link.click(trial=True)
