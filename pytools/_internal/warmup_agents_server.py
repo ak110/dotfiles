@@ -19,9 +19,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_toolkit._agents_server import service_distribution, service_forward, service_transport
+from agent_toolkit._agents_server import service_forward, service_transport
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import dotfiles_mode, process_tree, runtime_environment, windows_security
+from agent_toolkit._common import dotfiles_mode, process_tree, runtime_environment, service_distribution, windows_security
 from agent_toolkit._git import command as git
 
 from pytools._internal import (

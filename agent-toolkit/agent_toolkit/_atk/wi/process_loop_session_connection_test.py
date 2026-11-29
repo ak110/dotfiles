@@ -15,7 +15,7 @@ import pytest
 from agent_toolkit._atk import config_env, config_migration, config_settings, lane
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import service_distribution, session_registry
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.process_loop_session_support import (
     _ORIGINAL_CODEX_SESSION,
@@ -26,6 +26,46 @@ from agent_toolkit._testing.process_loop_session_support import (
     _run_claude_session,
 )
 from agent_toolkit._testing.process_loop_session_support import _isolate_process_loop_commands as _isolate_process_loop_commands
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_only_claude_process_loop_launch_passes_the_published_mcp_root(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    engine: str,
+) -> None:
+    setting = service_distribution.PROCESS_LOOP_MCP_ROOT_ENV
+    root = tmp_path / "published"
+    observed = []
+
+    def prepare(environment: dict[str, str], cwd: pathlib.Path, **_kwargs: object) -> None:
+        assert cwd == tmp_path
+        assert environment[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] == "coordinator"
+        environment[setting] = str(root)
+
+    def run(
+        argv: list[str], environment: dict[str, str], cwd: pathlib.Path, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        assert cwd == tmp_path
+        observed.append(environment.get(setting))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(service_distribution, "prepare_process_loop_mcp_environment", prepare)
+    monkeypatch.setattr(_pl_session, "_run_cli_session", run)
+    monkeypatch.setattr(_pl_session, "_publish_session_result", lambda *_args, **_kwargs: None)
+    assert _pl_session._run_started_process_session(  # pylint: disable=protected-access
+        tmp_path,
+        {_pl_env.PROCESS_LOOP_SESSION_ID_ENV: "coordinator", setting: "inherited"},
+        session_argv=[engine],
+        hook_debug_log=None,
+        orchestrator=engine,
+        model="test",
+        effort="high",
+        on_session_finished=lambda _completed: None,
+        on_session_started=None,
+        on_process_started=None,
+    )
+    assert observed == [str(root) if engine == "claude" else None]
 
 
 @pytest.mark.parametrize("resume", [None, "inherit", "legacy"])
