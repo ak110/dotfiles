@@ -746,3 +746,69 @@ async def test_archive_not_requested_when_result_or_child_is_unobserved(
             assert session.error["unobservedSessions"] == ["child-1"]
         assert not backend._archive_tasks
         assert all(method != "thread/archive" for method, _ in client.requests)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("startup", [True, False])
+async def test_mcp_connection_failure_is_reloaded_once_on_the_owner(tmp_path: pathlib.Path, startup: bool) -> None:
+    async with subject.AppServerManager(root_session_id="owner") as manager:
+        session = state.SessionState("owned", str(tmp_path), engine="codex", status="running")
+        manager.sessions[session.session_id] = session
+        client = SimpleNamespace(
+            mcp_recovery=codex_rpc.McpRecovery(),
+            request=AsyncMock(
+                side_effect=[
+                    {"data": [{"name": "agents_server", "runtimeStatus": "failed", "tools": {"list": {}}}]},
+                    {},
+                    {"data": [{"name": "agents_server", "runtimeStatus": "connected"}]},
+                ]
+            ),
+        )
+        failure = (
+            {
+                "method": "mcpServer/startupStatus/updated",
+                "params": {"threadId": "owned", "name": "agents_server", "status": "failed"},
+            }
+            if startup
+            else {
+                "method": "item/completed",
+                "params": {"threadId": "owned", "item": {"type": "mcpToolCall", "server": "agents_server", "status": "failed"}},
+            }
+        )
+        for _ in range(2):
+            await manager._handle_notification(failure, client=client)
+            await asyncio.gather(*manager._background_tasks)
+        assert [(call.args[0], call.args[1]) for call in client.request.await_args_list] == [
+            ("mcpServerStatus/list", {"threadId": "owned", "serverName": "agents_server"}),
+            ("config/mcpServer/reload", {}),
+            ("mcpServerStatus/list", {"threadId": "owned", "serverName": "agents_server"}),
+        ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delayed", [False, True])
+async def test_simultaneous_mcp_failures_recheck_after_the_first_global_reload(
+    monkeypatch: pytest.MonkeyPatch, delayed: bool
+) -> None:
+    recovery = codex_rpc.McpRecovery()
+    reloaded = False
+    calls: list[str] = []
+
+    async def request(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        nonlocal reloaded
+        calls.append(method)
+        await asyncio.sleep(0)
+        if method == "config/mcpServer/reload":
+            reloaded = True
+            return {}
+        return {
+            "data": [{"name": params["serverName"], "runtimeStatus": "connected" if reloaded and not delayed else "failed"}]
+        }
+
+    await asyncio.gather(recovery.queue_reload(request, "shared", "first"), recovery.queue_reload(request, "shared", "second"))
+    assert calls.count("config/mcpServer/reload") == 1
+    if delayed:
+        monkeypatch.setattr(recovery, "_reload_until", 0.0)
+        await recovery.queue_reload(request, "shared", "second")
+        assert calls.count("config/mcpServer/reload") == 2

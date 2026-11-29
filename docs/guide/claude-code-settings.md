@@ -64,7 +64,11 @@ TypeScriptのコンパイラーは最新版を使い、`typescript-lsp`には言
 CLIは`claude --version`で2.1.287以降か確認する。
 旧`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`は不要で、設定更新時に除去する。
 `/plugin`のInstalledタブで読み込まれたModを確認し、個別に無効化できる。
-シェルから更新した後は会話で`/reload-plugins`を実行する。
+agent-toolkitのModを読み込んだ会話では、更新後に `apply_runtime_changes` で再読み込みを予約できる。
+反映の結果は同じ会話に届く。
+Modを読み込んでいない場合は `/reload-plugins` を使う。
+`agents_server` や `pyfltr` への接続が失敗したときはModがあればClaudeが自分で再接続を予約できる。
+Modがなければ `/mcp` を使う。
 `/restart`と`/update`は、委譲先の終了を待つバックグラウンドコマンド`atk agents wait`を実行している場合、自身の会話の待機だけを停止する。
 再起動後は同じ会話で待機と作業を自動で続ける。
 ほかのバックグラウンド処理やCode ModeのREPL内実行は停止せず、実行中はClaude Code本体が再起動を拒否することがある。

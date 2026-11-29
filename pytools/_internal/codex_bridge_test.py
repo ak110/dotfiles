@@ -101,3 +101,62 @@ async def test_recovery_rechecks_user_revision_and_interruption(tmp_path: pathli
     if event in {"turn/interrupt", "thread/unsubscribe"}:
         assert isinstance(bridge.state.conversation, codex_recovery.InterruptedConversation)
     assert bridge.recovery_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["failed", "connected", "authenticationRequired"])
+async def test_mcp_rpc_failure_reloads_only_a_failed_connection(tmp_path: pathlib.Path, status: str) -> None:
+    bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path)
+    bridge.state.observe_client({"id": 1, "method": "thread/start", "params": {}})
+    bridge.state.observe_server(
+        {
+            "id": 1,
+            "result": {
+                "thread": {"id": "thread", "cwd": str(tmp_path)},
+                "approvalPolicy": "never",
+                "sandbox": {"type": "dangerFullAccess"},
+            },
+        }
+    )
+    front = Mock(spec=codex_transport.RpcChannel)
+    back = Mock(spec=codex_transport.RpcChannel)
+    request = AsyncMock(
+        side_effect=[
+            {"data": [{"name": "probe", "runtimeStatus": status, "tools": {"ping": {}}}]},
+            {},
+            {"data": [{"name": "probe", "runtimeStatus": "connected"}]},
+        ]
+    )
+    with pytest.MonkeyPatch.context() as patches:
+        patches.setattr(bridge, "_request", request)
+        await bridge._recover_mcp(front, back, {"result": {"isError": True}}, ("other-thread", "probe"))  # pylint: disable=protected-access
+        await bridge._recover_mcp(front, back, {"result": {"isError": True}}, ("thread", "probe"))  # pylint: disable=protected-access
+    assert [call.args[2:] for call in request.await_args_list] == [
+        ("mcpServerStatus/list", {"threadId": "thread", "serverName": "probe"}),
+        *(
+            [("config/mcpServer/reload", {}), ("mcpServerStatus/list", {"threadId": "thread", "serverName": "probe"})]
+            if status == "failed"
+            else []
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_internal_rpc_forwards_and_consumes_an_inflight_tool_response(tmp_path: pathlib.Path) -> None:
+    bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path)
+    bridge._pending_methods[8] = "mcpServer/tool/call"  # pylint: disable=protected-access
+    bridge._pending_mcp[8] = ("thread", "probe")  # pylint: disable=protected-access
+    front = Mock(spec=codex_transport.RpcChannel)
+    front.send = AsyncMock()
+    back = Mock(spec=codex_transport.RpcChannel)
+    response = {"id": 8, "error": {"code": -32603, "message": "Transport closed"}}
+
+    async def send(message: dict[str, Any]) -> None:
+        back.receive = AsyncMock(side_effect=[response, {"id": message["id"], "result": {"data": []}}])
+
+    back.send = AsyncMock(side_effect=send)
+    assert await bridge._request(front, back, "mcpServerStatus/list", {}) == {"data": []}  # pylint: disable=protected-access
+    front.send.assert_awaited_once_with(response)
+    assert not bridge._pending_methods  # pylint: disable=protected-access
+    assert not bridge._pending_mcp  # pylint: disable=protected-access
+    assert bridge._deferred_mcp.popleft() == (response, ("thread", "probe"))  # pylint: disable=protected-access

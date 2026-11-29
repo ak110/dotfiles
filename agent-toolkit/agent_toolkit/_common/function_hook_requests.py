@@ -106,9 +106,12 @@ class HookRequestRejected(ValueError):
 
 
 async def request(session_id: str, operation: str, inputs: dict[str, Any], *, timeout: float = 10) -> dict[str, Any]:
+    if operation == "apply_runtime_changes":
+        inputs = {**inputs, "receiptProtocol": 1}
     identifier, expires = enqueue(session_id, operation, inputs, timeout=timeout, detached=False)
     source = request_path(session_id, "ui-request", identifier)
     response = request_path(session_id, "ui-response", identifier)
+    collected = False
     try:
         while time.time() < expires:
             try:
@@ -120,11 +123,18 @@ async def request(session_id: str, operation: str, inputs: dict[str, Any], *, ti
                     raise HookRequestRejected(
                         str(result.get("reason", "modがリクエストを拒否した")), resend=result.get("resend") is True
                     )
+                apply_by = result.get("applyBy")
+                if operation == "apply_runtime_changes" and isinstance(apply_by, (int, float)):
+                    now = time.time() * 1000
+                    if now < apply_by <= now + 60_000:
+                        # Modは要求の消失を受付回収とみなさない。肯定応答を読んだ呼出元だけが確定する。 pyfltr: allow-comment
+                        atomic_write(response, json.dumps({"id": identifier, "collected": True, "expires": apply_by / 1000}))
+                        collected = True
                 return result
             await asyncio.sleep(0.1)
         raise TimeoutError("会話内modの確認応答が期限内にない。表示・予約は成功として扱わない。")
     finally:
-        for path in (source, response):
+        for path in (source,) if collected else (source, response):
             with contextlib.suppress(FileNotFoundError):
                 path.unlink()
 

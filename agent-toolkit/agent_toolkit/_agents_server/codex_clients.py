@@ -9,6 +9,7 @@ from collections.abc import Coroutine
 from typing import Any
 
 from agent_toolkit._agents_server import codex_quota, lifetime, service_io, session_errors
+from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS
 from agent_toolkit._agents_server.codex_protocol import AppServerError, ResourceReleaseError
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import finish_task
@@ -23,7 +24,7 @@ def _notification_uses_client(message: dict[str, Any]) -> bool:
     method = message.get("method")
     if not isinstance(method, str):
         return False
-    if method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
+    if method in MCP_NOTIFICATIONS or method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
         return True
     if method != "hook/completed":
         return False
