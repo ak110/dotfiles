@@ -407,7 +407,7 @@ async def test_speech_link_names_the_navigation_on_touch(screen_harness: _Screen
     desktop_link = desktop.get_by_role("link", name="この発話を開く").first
     expect = playwright.async_api.expect
     await expect(desktop_link).to_be_visible()
-    await expect(desktop_link.get_by_text("発話を開く")).to_be_hidden()
+    await expect(desktop_link.get_by_text("開く", exact=True)).to_be_hidden()
 
     browser = desktop.context.browser
     assert browser is not None
@@ -417,12 +417,37 @@ async def test_speech_link_names_the_navigation_on_touch(screen_harness: _Screen
         await page.goto(screen_harness.base_url + "/sessions")
         await page.locator("#sessions .session-item").first.tap()
         link = page.get_by_role("link", name="この発話を開く").first
-        await expect(link.get_by_text("発話を開く")).to_be_visible()
+        await expect(link.get_by_text("開く", exact=True)).to_be_visible()
         target = await link.get_attribute("href")
         assert target
         await link.tap()
         await page.wait_for_url(target)
         await expect(page.locator(".event-linked")).to_be_visible()
+    finally:
+        await touch.close()
+
+
+@pytest.mark.cpu_limit(0.75, reason="タッチ用Chromiumコンテキストで記録を開く")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_harness: _ScreenHarness) -> None:
+    browser = screen_harness.page.context.browser
+    assert browser is not None
+    touch = await browser.new_context(has_touch=True, viewport={"width": 390, "height": 664})
+    try:
+        page = await touch.new_page()
+        await page.goto(screen_harness.base_url + "/sessions")
+        await page.locator('#sessions .session-item[data-engine="codex"]').filter(has_text="other").tap()
+        toolbar = page.locator("#session-reading")
+        previous = toolbar.get_by_role("button", name="前のユーザー発話")
+        following = toolbar.get_by_role("button", name="次のユーザー発話")
+        await playwright.async_api.expect(previous).to_be_visible()
+        await playwright.async_api.expect(following).to_be_visible()
+        first, second = await previous.bounding_box(), await following.bounding_box()
+        assert first is not None and second is not None
+        assert first["y"] == pytest.approx(second["y"], abs=1)
+        assert first["width"] >= 44 and second["width"] >= 44
+        reply = page.locator("#detail .kind-assistant .event-markdown").first
+        await playwright.async_api.expect(reply).to_be_in_viewport(ratio=1)
     finally:
         await touch.close()
 

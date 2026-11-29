@@ -170,12 +170,12 @@
 }
 .browse-icon-action .app-icon { inline-size: 1.125rem; block-size: 1.125rem; }
 @media (hover: none) {
-  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-search > button) {
+  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-search > button, .reading-navigation > button) {
     display: inline-grid;
     inline-size: var(--control-height);
     padding: 0;
   }
-  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-search > button)::after {
+  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-search > button, .reading-navigation > button)::after {
     content: none;
   }
   #copy-btn::after { content: "本文"; }

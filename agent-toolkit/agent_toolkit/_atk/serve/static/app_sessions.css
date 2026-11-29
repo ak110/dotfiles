@@ -530,6 +530,8 @@ body[data-screen="agents"] {
   min-inline-size: 0;
 }
 .reading-search output { white-space: nowrap; }
+.reading-navigation { flex-wrap: nowrap; gap: var(--space-1); }
+.reading-navigation .app-icon { transform: rotate(90deg); }
 .session-detail-meta { margin-block: var(--space-2); overflow-wrap: anywhere; }
 #screen-sessions .event > :is(pre, .event-markdown) {
   border: 0;

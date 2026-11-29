@@ -147,7 +147,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         link.classList.add("browse-icon-action");
         link.dataset.tooltip = "この発話を開く";
         link.setAttribute("aria-label", "この発話を開く");
-        link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="event-link-caption">発話を開く</span>';
+        link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="event-link-caption">開く</span>';
       }
       summary.append(link);
     }

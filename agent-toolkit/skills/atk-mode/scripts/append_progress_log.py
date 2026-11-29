@@ -1,27 +1,3 @@
-"""計画ファイルの進捗ログへ実行時刻を含む1行を追記する。  pyfltr: allow-comment
-
-保存済み計画の領域（private-notesの`plans`配下）の計画は変更せずに失敗する。
-保存済みの一覧と付属記録を更新する場合は、保存元を絶対パスで指定して取得する。取得先の絶対パスで元の保存先へ保存する。
-`--commit`と`--rewrite-map`の対応は、計画（`--handoff`では引き継ぎ記録）と同じディレクトリで同じstemの
-`<stem>.wi-commits.jsonl`へ短縮OIDで記録する。
-旧書式の計画と引き継ぎ記録には、同時に進捗の行を本文へ追記する。
-新書式の計画（frontmatterを持つ計画）は進捗ログを持たないため、本文を変えずに対応だけを記録する。
-
-進捗だけの追記は旧書式の計画Markdownと`--completed-step`・`--result`を渡す。
-commit対応の記録は、`--commit`・`--previous-head`・`--awi`・絶対パスの`--worktree`を渡す。
-旧書式の計画と`--handoff`では`--completed-step`・`--result`も必須とし、新書式の計画では渡しても本文へ書かない。
-`--handoff`は引き継ぎ記録への追記に使う。commit対応の記録・履歴更新では対象集合を`--allowed-awi`で渡す。
-対応の取得は`plan-commits`が行う。
-記録済みcommitへAWIを追加するには、旧OIDを同じOIDへ写す分割指定
-（`{"<旧OID>": [{"commit": "<同じOID>", "awi": [<記録後の全AWI>]}]}`）を`--rewrite-map`へ渡す。
-計画の関連WI（`--handoff`では`--allowed-awi`）に無いAWIは記録を変えずに拒否する。
-引き継ぎ記録へ記録時刻付きの進捗を残す場合は、引き継ぎ記録と`--handoff`、`--completed-step`、`--result`だけを渡す。
-
-記録時刻は書込時点のシステム時計から生成し、時刻を受け取る引数は持たない。
-計画の進捗ログは時差付きの現地時刻、引き継ぎ記録は`Z`付きのUTCで書く。
-証拠から引用する過去の事象の時刻は、出所とともに`--result`へ書き、記録時刻と区別する。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -39,6 +15,28 @@ from agent_toolkit._plan import commit_mapping
 from agent_toolkit._plan import locations as _plan_locations
 from agent_toolkit._plan import structure as _plan_format
 from agent_toolkit._plan.structure.parsing import is_awi_plan
+
+_HELP = """処理対象WI一覧と実装commitの対応を記録する。
+
+保存済みの一覧と付属記録は、保存元の絶対パスを指定して取得してから更新する。
+`--commit`と`--rewrite-map`の対応は、一覧（`--handoff`では引き継ぎ記録）と同じディレクトリで同じstemの
+`<stem>.wi-commits.jsonl`へ短縮OIDで記録する。
+旧書式の計画と引き継ぎ記録には、同時に進捗の行を本文へ追記する。
+
+進捗だけの追記は旧書式の計画Markdownと`--completed-step`・`--result`を渡す。
+commit対応の記録は、`--commit`・`--previous-head`・`--awi`・絶対パスの`--worktree`を渡す。
+旧書式の計画と`--handoff`では`--completed-step`・`--result`も必須。
+`--handoff`は引き継ぎ記録への追記に使う。commit対応の記録・履歴更新では対象集合を`--allowed-awi`で渡す。
+対応の取得には`wi-processing-list-commits`を使う。
+記録済みcommitへAWIを追加するには、旧OIDを同じOIDへ写す分割指定
+（`{"<旧OID>": [{"commit": "<同じOID>", "awi": [<記録後の全AWI>]}]}`）を`--rewrite-map`へ渡す。
+一覧の関連WI（`--handoff`では`--allowed-awi`）に無いAWIは記録を変えずに拒否する。
+引き継ぎ記録へ記録時刻付きの進捗を残す場合は、引き継ぎ記録と`--handoff`、`--completed-step`、`--result`だけを渡す。
+
+記録時刻は書込時点のシステム時計から生成し、時刻を受け取る引数は持たない。
+旧書式の計画の進捗ログは時差付きの現地時刻、引き継ぎ記録は`Z`付きのUTCで書く。
+証拠から引用する過去の事象の時刻は、出所とともに`--result`へ書き、記録時刻と区別する。
+"""
 
 Clock = Callable[[], datetime.datetime]
 
@@ -324,7 +322,7 @@ def _validate_required_inputs(args: argparse.Namespace, parser: argparse.Argumen
 
 def main(argv: list[str] | None = None, *, description: str | None = None, retrieval: bool = False) -> int:
     parser = argparse.ArgumentParser(
-        description=description or __doc__,
+        description=description or _HELP,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         usage="%(prog)s PATH --worktree DIR [--awi WI ...] [--handoff --allowed-awi WI ...]" if retrieval else None,
     )
@@ -332,7 +330,7 @@ def main(argv: list[str] | None = None, *, description: str | None = None, retri
         "plan_file",
         type=pathlib.Path,
         metavar="PATH",
-        help="入力の計画Markdownのパス。--handoffでは引き継ぎ記録Markdown。"
+        help="処理対象WI一覧のパス。--handoffでは引き継ぎ記録。"
         "commit対応は同じstemのJSONLから読み、JSONL自体をこの位置引数には渡さない",
     )
     if retrieval:
@@ -392,11 +390,9 @@ def main(argv: list[str] | None = None, *, description: str | None = None, retri
 def _add_record_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--completed-step",
-        help="完了した工程。旧書式の計画と--handoffでは必須。新書式の計画のcommit対応では本文へ書かない",
+        help="完了した工程。旧書式の計画と--handoffでは必須",
     )
-    parser.add_argument(
-        "--result", help="結果・特記事項。旧書式の計画と--handoffでは必須。新書式の計画のcommit対応では本文へ書かない"
-    )
+    parser.add_argument("--result", help="結果・特記事項。旧書式の計画と--handoffでは必須")
     operation = parser.add_mutually_exclusive_group()
     operation.add_argument(
         "--commit",

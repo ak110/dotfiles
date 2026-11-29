@@ -1,21 +1,3 @@
-"""履歴書換えの旧OIDから新OIDへの対応を、影響する全ての計画と引き継ぎ記録へ1回で追記する。  pyfltr: allow-comment
-
-書換えで検収した範囲全体の対応表（WI対応を持たないcommitを含む）と書換え前のHEADを受け取り、
-書換え前のHEADから到達でき、現在のHEADから到達できないcommitだけを付け替える。
-対象commitを含む記録では、どちらのHEADにも無いOIDを変えずに残し、その件数と値を表示する。
-再試行では、今回の適用イベントまでの履歴が証拠と一致するか調べる。その後の追記も検査し、当時残したOIDは未追記に数えない。
-対象commitの無い記録では、それ以外のどちらのHEADにも無いOIDを過去の書換えの未追記として拒否する。
-作業中・保存済み計画とmanaged-tempから未指定の対象記録を検出し、複数の対応表は書換え順に合成する。
-全ての記録を検証してから書込みを始め、対応表の不足・過去の書換えの未追記・対応表の誤り・保存済み計画のいずれかがあれば
-どの記録も変えずに失敗する。旧書式の計画には進捗ログの1行を、引き継ぎ記録には`<完了した工程>: <結果>`の1行を追記する。
-新書式の計画（frontmatterを持つ計画）は進捗ログを持たないため、本文を変えずに対応の記録だけを更新する。
-
-未指定の対象記録は書込前に全件を示して拒否する。
-示された記録を入力へ加え、保存済みの一覧は`atk wi-processing-lists checkout`で取得する。
-複数の対応表は`--rewrite-map`を書換え順に反復指定し、最初の書換え前HEADを`--previous-head`へ渡す。
-対応表は`history-compare`が生成し、競合解消で内容が変わった旧commitは同コマンドの`--resolved-conflict`へ反復指定する。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -36,6 +18,23 @@ from agent_toolkit._common import private_notes
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._plan import commit_mapping, locations
 from agent_toolkit._plan.structure.parsing import is_awi_plan
+
+_HELP = """履歴書換えの旧OIDから新OIDへの対応を、影響する処理対象WI一覧と引き継ぎ記録へ追記する。
+
+書換えで検収した範囲全体の対応表（WI対応を持たないcommitを含む）と書換え前のHEADを受け取り、
+書換え前のHEADから到達でき、現在のHEADから到達できないcommitだけを付け替える。
+対象commitを含む記録では、どちらのHEADにも無いOIDを変えずに残し、その件数と値を表示する。
+再試行では、今回の適用イベントまでの履歴が証拠と一致するか調べる。その後の追記も検査し、当時残したOIDは未追記に数えない。
+対象commitの無い記録では、それ以外のどちらのHEADにも無いOIDを過去の書換えの未追記として拒否する。
+作業中・保存済みの一覧とmanaged-tempから未指定の対象記録を検出し、複数の対応表は書換え順に合成する。
+全ての記録を検証してから書込みを始め、対応表の不足・過去の書換えの未追記・対応表の誤り・保存済みの一覧のいずれかがあれば
+どの記録も変えずに失敗する。旧書式の計画には進捗ログの1行を、引き継ぎ記録には`<完了した工程>: <結果>`の1行を追記する。
+
+未指定の対象記録は書込前に全件を示して拒否する。
+示された記録を入力へ加え、保存済みの一覧は`atk wi-processing-lists checkout`で取得する。
+複数の対応表は`--rewrite-map`を書換え順に反復指定し、最初の書換え前HEADを`--previous-head`へ渡す。
+対応表は`history-compare`が生成し、競合解消で内容が変わった旧commitは同コマンドの`--resolved-conflict`へ反復指定する。
+"""
 
 _CURRENT_OMISSION_ACTION = (
     "対応表は`atk run-script history-compare -- --operation <rebase|autosquash|amend> --work-dir <worktreeの絶対パス>"
@@ -342,7 +341,7 @@ def _append_record(update: _Update) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         "--worktree", type=pathlib.Path, metavar="DIR", required=True, help="書換え後のHEADを持つ対象worktreeの絶対パス"
     )
@@ -362,12 +361,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--completed-step",
         required=True,
-        help="完了した工程。旧書式の計画と引き継ぎ記録の進捗の行へ書く。新書式の計画の本文へは書かない",
+        help="完了した工程。旧書式の計画と引き継ぎ記録の進捗の行へ書く",
     )
     parser.add_argument(
         "--result",
         required=True,
-        help="結果・特記事項。旧書式の計画と引き継ぎ記録の進捗の行へ書く。新書式の計画の本文へは書かない",
+        help="結果・特記事項。旧書式の計画と引き継ぎ記録の進捗の行へ書く",
     )
     parser.add_argument(
         "--plan", type=pathlib.Path, action="append", default=None, metavar="PATH", help="処理対象WI一覧の絶対パス。反復指定"
@@ -378,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=None,
         metavar="PATH",
-        help="計画なしの引き継ぎ記録の絶対パス。反復指定",
+        help="一覧の代わりに使う引き継ぎ記録の絶対パス。反復指定",
     )
     args = parser.parse_args(argv)
     records = [_Record(path, False) for path in args.plan or []] + [_Record(path, True) for path in args.handoff or []]
