@@ -82,6 +82,7 @@ _SESSION_RECORDS_TEST = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_r
 
 
 _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
+    (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS_TEST): 1,
     (
