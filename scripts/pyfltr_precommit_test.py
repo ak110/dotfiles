@@ -1,6 +1,8 @@
 import datetime
+import json
 import os
 import pathlib
+import shlex
 import subprocess
 import time
 from typing import Any
@@ -8,7 +10,96 @@ from typing import Any
 import pyfltr_precommit
 import pytest
 from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
+from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk.managed_temp import paths, sweep
 from agent_toolkit._testing.git_repository import commit_all
+
+
+@pytest.fixture(name="verification_fixtures")
+def _verification_fixtures(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    monkeypatch.setattr(paths, "temp_root_path", lambda: tmp_path / "managed-temp")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "verification")
+    return managed_temp.create_output_temp("pytest-verification") / "fixtures"
+
+
+@pytest.mark.parametrize(
+    "case", ["valid", "shared", "other-session", "link", "nonempty", "duplicate", "missing", "override", "narrowed"]
+)
+def test_checks_planned_dedicated_basetemp(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, verification_fixtures: pathlib.Path, case: str
+) -> None:
+    repository = _repository(tmp_path)
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    basetemp = verification_fixtures
+    if case == "shared":
+        basetemp = tmp_path / "fixtures"
+    elif case == "other-session":
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "other-session")
+    elif case == "link":
+        if os.name == "nt":
+            pytest.skip("Windows runnerのリンク作成権限を前提にしない")
+        basetemp.symlink_to(tmp_path, target_is_directory=True)
+    elif case == "nonempty":
+        (basetemp.parent / "existing.txt").touch()
+    options = ["--basetemp", str(basetemp)]
+    if case == "duplicate":
+        options += [f"--basetemp={basetemp}"]
+    if case == "missing":
+        options.pop()
+    if case == "narrowed":
+        options += ["-k", "one"]
+    argv = ["run", "--no-fix", "--pytest-args", shlex.join(options)]
+    if case == "override":
+        argv += ["--pytest-args=-n 2"]
+    assert pyfltr_precommit.main(["--check-argv", json.dumps(argv)]) == int(case != "valid")
+    assert not (verification_fixtures.parent / sweep.OWNER_FILE).exists()
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["valid", "different-path", "no-actual-basetemp", "narrowed-actual", "unclaimed", "stale", "failed-run", "missing-tests"],
+)
+def test_reuses_only_the_archived_dedicated_pytest_execution(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, verification_fixtures: pathlib.Path, case: str
+) -> None:
+    repository = _repository(tmp_path)
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    tests = ["src/consumer_test.py", "src/other_test.py"]
+    (repository / tests[0]).write_text("import a\n", encoding="utf-8")
+    (repository / tests[1]).touch()
+    commit_all(repository, "consumer")
+    basetemp = verification_fixtures
+    basetemp.mkdir()
+    if case != "unclaimed":
+        marker = basetemp.parent / sweep.OWNER_FILE
+        marker.write_text(sweep.owner_token(), encoding="ascii")
+        recorded = time.time_ns() + (20 if case == "stale" else 70) * 1_000_000_000
+        os.utime(marker, ns=(recorded, recorded))
+        monkeypatch.setattr(sweep, "owner_alive", lambda _token: False)
+    options = ["--tb=short", "--basetemp", str(basetemp), "-n", "2"]
+    if case == "different-path":
+        options[2] = str(managed_temp.create_output_temp("pytest-verification") / "fixtures")
+    if case == "no-actual-basetemp":
+        del options[1:3]
+    if case == "narrowed-actual":
+        options += ["-k", "one"]
+    calls = _install_pyfltr(
+        monkeypatch,
+        repository,
+        pytest_started_at=_iso(60),
+        argv=["run", "--pytest-args", shlex.join(["--basetemp", str(basetemp), "-n", "2"]), "src/a.py", *tests],
+        pytest_options=options,
+        exit_code=int(case == "failed-run"),
+        effective={"pytest": tests[1:] if case == "missing-tests" else tests},
+    )
+    assert pyfltr_precommit.main(["--verify-run", "01RUN"]) == int(case != "valid")
+    assert sum(command[-1] == "--commands=pytest" for command in calls) == int(case != "failed-run")
+    if case == "valid":
+        assert pyfltr_precommit.find_reusable_run(repository, "pyfltr").run_id == "01RUN"
+    cross = pyfltr_precommit.find_reusable_run(repository, "pyfltr", cross_required={"pytest": set(tests)})
+    assert (cross.run_id == "01RUN") == (case == "valid")
 
 
 def test_reuses_successful_pytest_on_unchanged_tree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
