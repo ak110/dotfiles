@@ -18,6 +18,14 @@ _LAUNCHER = "scripts/launch.py"
 _TARGET = "agent_toolkit/_hooks/git_commit_msg.py"
 _UV_ARGUMENTS = ("run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python")
 
+
+def message_precheck_command(python: str, arguments: Sequence[str]) -> list[str] | None:
+    directory = pathlib.Path(os.environ.get(HOOKS_ENV, ""))
+    if not directory.is_absolute() or not (os.environ.get("CODEX_THREAD_ID") or os.environ.get(CLAUDE_ACTOR_ENV)):
+        return None
+    return [python, "-m", "agent_toolkit._hooks.git_commit_msg", "--precheck-before-slot", "--", *arguments]
+
+
 _HOOKS = (
     "applypatch-msg",
     "pre-applypatch",

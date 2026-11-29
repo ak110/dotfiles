@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -8,6 +9,51 @@ import pytest
 from agent_toolkit._atk import run_command
 from agent_toolkit._common import inherited_venv
 from agent_toolkit._testing import git_repository
+
+
+def test_verify_command_reuses_before_claiming_the_slot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={"input": "same"}, commit_message="基準")
+    output = tmp_path / "output"
+    output.mkdir()
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: output)
+    argv = [sys.executable, "-c", "print(42)"]
+    saved, code, _failure = run_command.execute(argv, repo, 30)
+    assert code == 0
+
+    def unexpected_execution(*args: object, **kwargs: object) -> None:
+        pytest.fail(f"保存結果を利用できる場合は再度実行しない: {args}, {kwargs}")
+
+    monkeypatch.setattr(run_command, "execute", unexpected_execution)
+    monkeypatch.setattr(sys, "argv", ["verify-command", "--reuse", saved["record_path"], "--", *argv])
+    assert run_command.main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["record_path"] == result["reused_from"] == saved["record_path"]
+    assert "execution_conditions" not in result
+
+
+def test_ignored_input_changes_invalidate_clean_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={".gitignore": "local.conf\n"}, commit_message="基準")
+    ignored = repo / "local.conf"
+    ignored.write_text("pass", encoding="utf-8")
+    stable_time = max(ignored.stat().st_mtime_ns, ignored.stat().st_ctime_ns) + 2_000_000_000
+    monkeypatch.setattr(run_command.time, "time_ns", lambda: stable_time)
+    output = tmp_path / "output"
+    output.mkdir()
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: output)
+    argv = [sys.executable, "-c", "import pathlib; raise SystemExit(pathlib.Path('local.conf').read_text() != 'pass')"]
+    observed, code, _ = run_command.execute(argv, repo, 30)
+    assert code == 0
+    record = pathlib.Path(observed["record_path"])
+    assert run_command.reusable_success(record, argv, repo) is not None
+    replacement = tmp_path / "replacement"
+    replacement.write_text("fail", encoding="utf-8")
+    replacement.replace(ignored)
+    assert git_repository.git_output(repo, "status", "--porcelain") == ""
+    assert run_command.reusable_success(record, argv, repo) is None
+    assert subprocess.run(argv, cwd=repo, check=False).returncode == 1
 
 
 @pytest.mark.parametrize(

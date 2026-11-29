@@ -28,6 +28,7 @@
      宛先ブランチは`refs/heads/<ブランチ>`か、宛先に実在し、`/`を含まないブランチ名で指定する。
      系統を登録した宛先では、初回・再検収のどちらも本保存と同じ`--target-branch <系統>`を渡す。
    - 更新は`atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス>`を使う。
+     処理中AWIの初回詳細化では `--detail` を加える。
    - `source`は`agent-toolkit:atk-mode/references/origin-and-approval.md`「由来と`source`」で決め、原稿のfrontmatterに指定済みなら`--source`を省く。
    - UWIの新規では`--type=uwi`と、その問いに必要な回答形式の指定を加える。
    - 作業用の抽出先を固定する場合は`--opening-output <抽出先の絶対パス>`を付け、複数原稿では`--body-file`と同じ順に反復する。

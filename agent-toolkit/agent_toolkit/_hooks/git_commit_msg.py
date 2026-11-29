@@ -8,6 +8,7 @@ import pathlib
 import re
 import stat
 import subprocess
+import sys
 
 import psutil
 
@@ -22,7 +23,7 @@ from agent_toolkit._hooks.pretooluse import commit_identity, shell_checks_git
 _HOOK_NAME = re.compile(r"[a-z][a-z-]*")
 
 
-def _forward_existing(name: str, arguments: list[str], directory: pathlib.Path, original: dict[str, str]) -> tuple[bool, int]:
+def _existing_hook(name: str, directory: pathlib.Path, original: dict[str, str]) -> pathlib.Path | None:
     resolved = git_command.run(["rev-parse", "--git-path", f"hooks/{name}"], env=original, capture_output=True, check=False)
     if resolved.returncode == 0:
         path = pathlib.Path(os.fsdecode(resolved.stdout.rstrip(b"\r\n"))).absolute()
@@ -32,7 +33,12 @@ def _forward_existing(name: str, arguments: list[str], directory: pathlib.Path, 
         if command is None or command[0] != "init" or not git_dir.is_absolute() or not stat.S_ISDIR(git_dir.stat().st_mode):
             resolved.check_returncode()
         path = _initial_hook_path(git_dir, name, original)
-    if path.resolve().parent == directory.resolve() or not _executable_hook(path):
+    return path if path.resolve().parent != directory.resolve() and _executable_hook(path) else None
+
+
+def _forward_existing(name: str, arguments: list[str], directory: pathlib.Path, original: dict[str, str]) -> tuple[bool, int]:
+    path = _existing_hook(name, directory, original)
+    if path is None:
         return False, 0
     return True, subprocess.run(  # noqa: S603
         ["sh", "-c", 'exec "$@"', name, str(path), *arguments],  # noqa: S607
@@ -124,10 +130,8 @@ def _identity_environment() -> tuple[dict[str, str], bool]:
     return {}, False
 
 
-def _validate_message(path: pathlib.Path, original: dict[str, str], *, forwarded: bool) -> int:
-    cleaned = git_command.run(
-        ["stripspace", "--strip-comments"], input=path.read_bytes(), env=original, capture_output=True, check=True
-    )
+def _validate_message(body: bytes, original: dict[str, str], *, stage: str) -> int:
+    cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
     payload, is_codex = _identity_environment()
     if not payload and not (os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.CLAUDE_ACTOR_ENV)):
         return 0
@@ -143,9 +147,8 @@ def _validate_message(path: pathlib.Path, original: dict[str, str], *, forwarded
         identity,
         prepared=True,
     ):
-        status = "既存のcommit-msgは終了0。" if forwarded else "既存のcommit-msgはありません。"
         next_action.report(
-            f"{notice}\n{status}",
+            f"{notice}\n{stage}",
             next_action="上記の指摘に従って本文を直し、commitだけを再実行してください。",
         )
         return 1
@@ -197,9 +200,79 @@ def is_fixture_repository(root: pathlib.Path, cwd: pathlib.Path, session_id: str
     return fixture_commit_scope.initialized_repository(root, worktree, git_dir, common_dir, objects, session_id, environment)
 
 
+def _explicit_message(arguments: tuple[str, ...], original: dict[str, str]) -> bytes | None:
+    options = tuple(shell_checks_git.git_commit_options(arguments))
+    names = {name for name, _ in options}
+    message_options = {"-m", "--message", "-F", "--file"}
+    if names - message_options - {"-q", "--quiet", "-a", "--all", "--allow-empty", "--amend"}:
+        return None
+    if names & {"-m", "--message"}:
+        if names & {"-F", "--file"}:
+            return None
+        messages = [value for name, value in options if name in {"-m", "--message"} and value is not None]
+        return os.fsencode("\n\n".join(messages)) if messages else None
+    paths = [value for name, value in options if name in {"-F", "--file"}]
+    if len(paths) != 1 or paths[0] in (None, "-"):
+        return None
+    assert paths[0] is not None
+    path = pathlib.Path(paths[0])
+    if not path.is_absolute():
+        prefix = original.get("GIT_PREFIX")
+        if prefix is None:
+            return None
+        path = pathlib.Path.cwd() / prefix / path
+    try:
+        return path.read_bytes() if path.is_file() else None
+    except OSError:
+        return None
+
+
+def has_agent_commit_context() -> bool:
+    return bool(os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.CLAUDE_ACTOR_ENV))
+
+
+def precheck_explicit_message(
+    arguments: tuple[str, ...],
+    directory: pathlib.Path,
+    original: dict[str, str],
+    *,
+    stage: str,
+) -> int:
+    body = _explicit_message(arguments, original)
+    if body is None:
+        return 0
+    if any(_existing_hook(name, directory, original) for name in ("prepare-commit-msg", "commit-msg")):
+        return 0
+    return _validate_message(body, original, stage=stage)
+
+
+def precheck_before_slot(arguments: tuple[str, ...]) -> int:
+    hooks = pathlib.Path(os.environ.get(commit_hook_environment.HOOKS_ENV, ""))
+    if not hooks.is_absolute() or not has_agent_commit_context():
+        return 0
+    original = commit_hook_environment.original_environment(hooks, os.environ)
+    inherited_venv.restore_launch_environment(original)
+    prefix = git_command.run(["rev-parse", "--show-prefix"], env=original, capture_output=True, check=False)
+    if prefix.returncode != 0 or prefix.stdout.strip():
+        return 0
+    original["GIT_PREFIX"] = ""
+    return precheck_explicit_message(arguments, hooks, original, stage="検証枠を待つ前に止めた。")
+
+
+def _precheck(directory: pathlib.Path, original: dict[str, str]) -> int:
+    if not has_agent_commit_context():
+        return 0
+    command = _parent_git_command()
+    if command is None or command[0] != "commit":
+        return 0
+    return precheck_explicit_message(command[1], directory, original, stage="既存のpre-commitを実行する前に止めた。")
+
+
 def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     original = commit_hook_environment.original_environment(directory, os.environ)
     inherited_venv.restore_launch_environment(original)
+    if name == "pre-commit" and (failure := _precheck(directory, original)):
+        return failure
     forwarded, status = _forward_existing(name, arguments, directory, original)
     if status:
         return status
@@ -212,10 +285,22 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     command = _parent_git_command()
     if command is None or command[0] != "commit" or not shell_checks_git.is_new_commit_message(command[1]):
         return 0
-    return _validate_message(pathlib.Path(arguments[0]), original, forwarded=forwarded)
+    stage = "既存のcommit-msgは終了0。" if forwarded else "既存のcommit-msgはありません。"
+    return _validate_message(pathlib.Path(arguments[0]).read_bytes(), original, stage=stage)
 
 
 def main() -> int:
+    if sys.argv[1:3] == ["--precheck-before-slot", "--"]:
+        try:
+            return precheck_before_slot(tuple(sys.argv[3:]))
+        except (OSError, subprocess.SubprocessError) as error:
+            next_action.report(
+                str(error),
+                next_action=(
+                    "Gitの設定とメッセージの取得先を確認し、atk run-script commit-with-timeout を同じ引数で実行してください。"
+                ),
+            )
+            return 1
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=pathlib.Path)
     parser.add_argument("hook")

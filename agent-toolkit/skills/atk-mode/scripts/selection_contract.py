@@ -70,6 +70,7 @@ _TOP_LEVEL_KEYS = frozenset(
     {
         _selection.DECISIONS_KEY,
         "decisions",
+        _selection.LANE_ORDER_KEY,
         _selection.LANE_COSTS_KEY,
         "lane_costs",
         _BLOCKERS_KEY,
@@ -83,6 +84,8 @@ _TOP_LEVEL_KEYS = frozenset(
         _selection.ADDED_WIS_KEY,
         _selection.ADDITION_ALLOCATIONS_KEY,
         EXCLUSION_RECORDS_KEY,
+        "未割当",
+        "公開待ち",
     }
 )
 _WRITE_OVERLAP_KEYS = frozenset({"定義1", "定義2", "段階比較"})
@@ -139,7 +142,7 @@ def require_shared_wait_basis(correction: object) -> None:
         )
 
 
-def _check_urgent_candidates(facts: Mapping[str, Mapping[str, typing.Any]]) -> None:
+def check_urgent_candidates(facts: Mapping[str, Mapping[str, typing.Any]]) -> None:
     for name, fact in facts.items():
         if fact.get("priority") == _wi_priority.URGENT:
             reason = fact.get("priority_reason")
@@ -185,7 +188,7 @@ def _confirm_exclusions(
     ):
         raise ValueError("除外候補は候補にある未選定WIだけを重複なく指定する")
     already_processing = {name for name in already_selected if facts.get(name, {}).get("state") == "processing"}
-    _check_urgent_candidates(facts)
+    check_urgent_candidates(facts)
     remaining = _remaining_candidates(facts, selected | already_processing)
     missing = [name for name in remaining if name not in excluded]
     if EXCLUSION_CONFIRMATION_KEY in judgments and not full_candidates:
@@ -240,7 +243,7 @@ def _valid_exclusion_record(record: object) -> bool:
     )
 
 
-def _detail_requirement(metadata: dict[str, typing.Any]) -> str:
+def detail_requirement(metadata: dict[str, typing.Any]) -> str:
     # UWIは本文を置き換えず、回答の反映先のAWIか回答から作るAWIで詳細化する。  # pyfltr: allow-comment
     if metadata.get("type") == "uwi" or not requires_detail_for_plan(metadata.get("source")) or is_detailed(metadata):
         return _selection.DETAIL_NOT_REQUIRED
@@ -254,7 +257,7 @@ def complete_detail_requirements(selection: dict[str, object], read_metadata: Ca
         return
     for item in items:
         if _selection.DETAIL_REQUIREMENT_KEY not in item:
-            item[_selection.DETAIL_REQUIREMENT_KEY] = _detail_requirement(read_metadata(item[_selection.WI_KEY]))
+            item[_selection.DETAIL_REQUIREMENT_KEY] = detail_requirement(read_metadata(item[_selection.WI_KEY]))
     selection.pop("decisions", None)
     selection[_selection.DECISIONS_KEY] = items
 
@@ -311,7 +314,7 @@ def generate_selection(
                 copy.deepcopy(item),
                 **{
                     _STALENESS_KEY: copy.deepcopy(candidate["staleness"]),
-                    _selection.DETAIL_REQUIREMENT_KEY: _detail_requirement(candidate),
+                    _selection.DETAIL_REQUIREMENT_KEY: detail_requirement(candidate),
                 },
             )
         )
@@ -494,6 +497,7 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
                 f"{label}: `{_selection.MODEL_TYPES_KEY}`が担当別のengine:model/effortではない"
                 f"（opencodeはprovider/model@effort）: {model_types!r}"
             )
+    compact = _selection.LANE_ORDER_KEY in selection
     costs = _selection.lane_costs(selection)
     if costs is None:
         errors.append(f"`{_selection.LANE_COSTS_KEY}`の列がない")
@@ -517,7 +521,7 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
             errors.append(f"{label}: `{_selection.START_DEPENDENCIES_KEY}`が重複のない文字列の列ではない: {start!r}")
         elif _selection.PRIOR_LANES_KEY in row and isinstance(prior, list) and any(item not in prior for item in start):
             errors.append(f"{label}: `{_selection.START_DEPENDENCIES_KEY}`は`{_selection.PRIOR_LANES_KEY}`の部分集合にする")
-        for key in (_IMPLEMENTATION_SECONDS_KEY, _INTEGRATION_SECONDS_KEY):
+        for key in () if compact else (_IMPLEMENTATION_SECONDS_KEY, _INTEGRATION_SECONDS_KEY):
             legacy = next(name for name, current in _LEGACY_SECONDS_KEYS.items() if current == key)
             value = row.get(key, row.get(legacy))
             if not is_non_negative_number(value):

@@ -91,11 +91,11 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
         if not handoff.is_absolute() or not handoff.is_file():
             raise ValueError("計画なしでは既存の引き継ぎ記録をhandoffへ絶対パスで指定する")
     expected = set(_lane_records.selection_state(record)["lane_wis"])
-    if expected != {row["name"] for row in manifest["wis"]}:
+    names = {row["name"] for row in manifest["wis"]}
+    if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
         raise ValueError("manifestのWI集合が選定の今回のレーン集合と一致しない")
     if "processed_wis" in manifest:
         processed = manifest["processed_wis"]
-        names = {row["name"] for row in manifest["wis"]}
         if (
             not isinstance(processed, list)
             or not all(isinstance(wi, str) and wi in names for wi in processed)
@@ -123,6 +123,29 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
     if referenced and "lane_started_at" not in manifest:
         raise ValueError("最終化argvが確定値を参照する場合はmanifestのlane_started_atを指定する")
     return manifest
+
+
+def _continues_frozen_wis(
+    args: argparse.Namespace,
+    record: dict[str, typing.Any],
+    manifest: dict[str, typing.Any],
+    names: set[str],
+    expected: set[str],
+) -> bool:
+    integration = record.get("integration") or {}
+    phase = integration.get("phase")
+    if phase not in {"git-integrated", "finalized"}:
+        return False
+    identity = integration["input"]
+    if phase == "finalized" and (
+        integration.get("selection_integrated", True)
+        or manifest != identity["manifest"]
+        or not identity["reviewed_head"].startswith(args.reviewed_head.lower())
+        or args.no_merge != identity["no_merge"]
+    ):
+        return False
+    frozen = identity["manifest"]["wis"]
+    return {row["name"] for row in frozen} == names <= expected
 
 
 REFERENCE = re.compile(r"\{\{([^{}]*)\}\}")
@@ -209,10 +232,13 @@ def integration_command(
     cwd: pathlib.Path,
     *,
     timeout: float | None,
+    shared_slot: bool | None = None,
 ) -> None:
     if key in state["completed"]:
         return
-    observed, code, failure = run_command.execute(argv, cwd, timeout, verification=key.startswith("verification-"))
+    is_verification = key.startswith("verification-")
+    require_slot = is_verification if shared_slot is None else shared_slot
+    observed, code, failure = run_command.execute(argv, cwd, timeout, verification=require_slot, capture_inputs=is_verification)
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed
     if code == 0:
@@ -223,8 +249,8 @@ def integration_command(
         raise IntegrationStepError(message, state, record["record_path"], key)
 
 
-def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[list[str]]:
-    commands: list[list[str]] = []
+def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[tuple[list[str], bool]]:
+    commands: dict[tuple[str, ...], tuple[list[str], bool]] = {}
     for commit in dict.fromkeys((base, candidate)):
         if not _lane_records.git(cwd, "ls-tree", commit, "--", "pyproject.toml"):
             continue
@@ -237,22 +263,23 @@ def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[l
         argv = policy["verification"]
         if not isinstance(argv, list) or not argv or not all(isinstance(value, str) and value for value in argv):
             raise ValueError("lane-integration.verificationは空でない文字列のargv配列で指定する")
-        invocation = [*argv, base]
-        if invocation not in commands:
-            commands.append(invocation)
-    return commands
+        slot_option = "--verification-manages-slot"
+        key = tuple(value for value in argv if value != slot_option)
+        commands[key] = ([*argv, base], slot_option not in argv)
+    return list(commands.values())
 
 
 def verify(
     record: dict[str, typing.Any],
     state: dict[str, typing.Any],
-    argvs: list[list[str]],
+    argvs: typing.Sequence[list[str] | tuple[list[str], bool]],
     cwd: pathlib.Path,
     *,
     prefix: str = "verification",
 ) -> None:
 
-    for index, argv in enumerate(argvs):
+    for index, invocation in enumerate(argvs):
+        argv, shared_slot = invocation if isinstance(invocation, tuple) else (invocation, True)
         key = f"{prefix}-{index}"
         sources = [*state["input"]["manifest"].get("verification_records", [])]
         previous = state.get("results", {}).get(key, {}).get("record_path")
@@ -270,7 +297,15 @@ def verify(
                 break
         else:
             state["completed"] = [value for value in state["completed"] if value != key]
-            integration_command(record, state, key, argv, cwd, timeout=state["input"]["manifest"].get("verification_timeout"))
+            integration_command(
+                record,
+                state,
+                key,
+                argv,
+                cwd,
+                timeout=state["input"]["manifest"].get("verification_timeout"),
+                shared_slot=shared_slot,
+            )
 
 
 def atk_script(*arguments: str) -> list[str]:
