@@ -37,7 +37,7 @@ _RECORD_UNTYPED = _RECORD.replace(plan_fixture.cause_record_line("再発防止")
 _SECTIONS: dict[str, tuple[str, str | None]] = {
     "valid": (_RECORD, None),
     "two_units": (f"### 事象A\n\n{_RECORD}\n\n### 事象B\n\n{_RECORD}", None),
-    "missing_line": (_RECORD_WITHOUT_SPREAD, "`類似見直し:`の行が無い（書く内容: 検索の式と件数"),
+    "missing_line": (_RECORD_WITHOUT_SPREAD, "`類似見直し:`の行が無い（書く内容: 各母集団の検索式と件数"),
     "empty_line": (_RECORD.replace(plan_fixture.cause_record_line("確認"), "- 確認:"), "`確認:`の行に本文が無い"),
     "second_unit_missing": (
         f"### 事象A\n\n{_RECORD}\n\n### 事象B\n\n{_RECORD_WITHOUT_SPREAD}",
