@@ -27,7 +27,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
 from agent_toolkit._common import codex_models, inherited_venv
-from agent_toolkit._testing import git_repository, review_bodies, wi_entry_files
+from agent_toolkit._testing import git_repository, review_bodies, review_table_support, wi_entry_files
 from agent_toolkit._testing import wi_bodies as _wi_bodies
 from agent_toolkit._testing.atk_support import (
     _ATK_PATH,
@@ -481,7 +481,9 @@ def test_first_write_does_not_wait_for_pressure_sweep(
             review_bodies.response_body("修正した"),
             encoding="utf-8",
         )
-        args = ["review-table", "respond", str(target), "--row-id=1", f"--response-file={response}"]
+        decision = tmp_path / "decision.md"
+        decision.write_text(review_table_support.repair_decision(), encoding="utf-8")
+        args = ["review-table", "respond", str(target), "--row-id=1", f"--decision-file={decision}"]
     else:
         target = tmp_path / "plan.md"
         target.write_text("## 進捗ログ\n\n| 日時 | 完了した工程 | 結果・特記事項 |\n| --- | --- | --- |\n", encoding="utf-8")
@@ -518,7 +520,8 @@ sweep._reclaim_space = slow_reclaim
     log = state / ".sweep/last-auto-sweep.log"
     try:
         assert completed.returncode == 0, completed.stderr.decode()
-        assert "修正した" in target.read_text(encoding="utf-8")
+        expected = "元の要件・完成条件の未達" if operation == "respond" else "修正した"
+        assert expected in target.read_text(encoding="utf-8")
         assert "空きが下限" in completed.stderr.decode()
         assert not done.exists(), "CLIが掃引完了後に戻った"
     finally:

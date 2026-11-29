@@ -326,7 +326,7 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         progress_evidence._read_review(
             missing, "review", info, {"対象HEAD": first_head, "round": str(initial_round)}, False, 4000.0
         )
-        assert missing.review_failures == {}
+        assert not missing.review_failures
         assert missing.review_history_missing
 
 
@@ -624,8 +624,6 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
         "running",
         LaunchInfo(task_role="exec.subagent.md"),
     )
-    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-
     records = {
         "old": session_registry.SessionResolution(
             session_registry.Resolution.TERMINAL, resume_info=old_info, owner_root_session_id="root"

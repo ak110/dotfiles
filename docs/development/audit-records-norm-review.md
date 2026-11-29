@@ -179,3 +179,30 @@ Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/
 | Claude Code 2.1.332付記 | 長大なhook遮断・障害ログ → `claude-hooks.md`「出力上限」に反映。保留メッセージと前景fork終了 → `host-claude-code.md` 131–157、`background_tasks_entries.py` 60–67；Code Modeの背景/期限/長いスクリプト/MCP配列/変数復元 → 同76–90、`operations.md` 48–83、`background_tasks.py` 91–119；Artifact公開／外部資料とDesktop/VS Code plan拒否・確認 → `confirmation.md`「認可を要する操作」「事前承認と事後承認」、`host-claude-code.md` 31–55 | 維持。通知は実行完了と検収に分ける。前景forkは背景タスクとみなさず公開結果を待つ。Code Modeは現在のスキーマと回収を使い、再開時の変数保全を仮定しない。Artifact原文読み取りと公開承認、ダイアログの有無と承認の成立を別に保つ。held/foreground、Code Mode各条件、Artifact、Desktop/VS Codeの各承認は未観測。 |
 | Codex 0.170.0付記 | Windows sandbox構成の再実行でACL保持 #60943 → `host-codex.md` 109–115 と `permission-denial.md` 29–35 | 維持。既存のACLの保持は拒否を設定変更で迂回する根拠にはならない。Windows実機の構成再実行は未観測。 |
 | Codex 0.171.0付記 | 子のinterruptで圧縮要約を保持 #61916、Code Modeで子ツールを公開する条件 #61854 → `host-codex.md` 109–125、`delegation-recovery.md` 95–104、`work-contract.md` 163–189 | 維持。中断可能条件は変わらず、要約の保持は証拠回復を不要にしない。公開はモデル/環境ごとに確認しツール名だけを前提にしない。remote子の中断・圧縮・モデル別カタログは未観測。 |
+
+### 2026年11月29日: GPT-6.2 Sol
+
+- 基準モデルは `gpt-6.2-sol`。
+  APIの仕様は [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)、共通の出発点は [Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices)、一般の手法は [Prompt engineering](https://developers.openai.com/api/docs/guides/prompt-engineering) を参照した。
+- Codexでの試行と独立通読の実効モデルはGPT-6.2 Sol / medium。
+  Linuxで確認したCLIは `codex-cli 0.172.0`。
+  一次検索の一部にCodex・GPT-6 Luna / mediumを使った。
+  Astra固有の観測をSolの結果へ読み替えず、Claude Codeの確認済み版は前項の記録を使う。
+- 固定版の430ファイルを、起動時の規範、条件付きのスキル・手順・役割、hookと配送の生成元に分けた。
+  4人が65ファイルを独立に通読し、別の270ファイルは検索一致箇所から判定した。
+  85ファイルは7観点の検索で一致しなかった。
+  初回の目録に含まれなかった10ファイルは、hook・mod、MCP、起動・再開の呼び出しから、モデルへ指示を送る定義元をたどって点検した。
+  検索に一致したテスト、本文を転送するだけの処理、機械的な疎通確認は配送元に数えていない。
+- [対象別の判定](audit-sol-2026-11-29.json) に固定版、検索語、配送先と判定結果を記録した。
+  [見直しの判定](audit-sol-2026-11-29-proposals.json) には、改訂候補52件と現行を維持する判定1件を記録した。
+  改訂候補には、対象、影響、保持する条件を記録した。
+  同じ原因の指摘も含む。
+  優先提案は単独レーンの必須引数、起動済み資料の再取得、外部操作の認可と再開、CIの再現条件など。
+  具体的な採否は別に決める。
+- 2つの架空の場面で、現行と候補を各1回比較した。
+  探索ではどちらも、提示した資料から同じ値を算出し、書き込みは自分で行わないと回答した。
+  単独レーンでは候補だけが `--work-dir` と `--expected-wi` を示した。
+  [判断試行の記録](audit-sol-2026-11-29-trials.md)に、共通の課題、提示本文と差分、実際の回答を保存した。
+  両場面の結果を他の作業の成功率や所要時間へ一般化しない。
+- 規範には [モデル別の公式プロンプトガイド](../../agent-basics/skills/writing-standards/references/claude-hooks.md#モデル別の公式プロンプトガイド) への参照を追記した。
+  候補に挙げた個別の規範や実装は別AWIで扱う。

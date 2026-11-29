@@ -6,6 +6,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 from collections.abc import Mapping
 
@@ -739,15 +740,8 @@ def progress_wi_snapshot(
     for scope, row in scopes.items():
         current = {key for key in by_key if key[0] == scope[0] and (scope[1] is None or key[1] == scope[1])}
         if not current:
-            if include_current:
-                return _current_progress(
-                    pathlib.Path(next(iter(notes))),
-                    registered,
-                    baseline_error="開始時の対象と現在の登録が一致しない",
-                    branch_settings=branch_settings,
-                )
             matches = sorted(f"{repo} / {branch or '系統なし'}" for repo, branch in by_key if repo == scope[0])
-            raise ActionableError(
+            error = ActionableError(
                 f"開始時の対象に対応する現在の登録がない: {scope[0]} / {scope[1] or '系統なし'}。"
                 f"現在の登録: {', '.join(matches) or 'なし'}。",
                 next_action=(
@@ -756,6 +750,20 @@ def progress_wi_snapshot(
                     "開始時集合を現在の集合で置き換えないでください。"
                 ),
             )
+            if not include_current:
+                raise error
+            try:
+                return _current_progress(
+                    pathlib.Path(next(iter(notes))),
+                    registered,
+                    baseline_error=error.message.replace("\n", " "),
+                    branch_settings=branch_settings,
+                )
+            except (OSError, ValueError, subprocess.CalledProcessError) as current_error:
+                raise ActionableError(
+                    f"{error.reason}現在の候補を取得できない（{type(current_error).__name__}）。",
+                    next_action=error.next_action,
+                ) from current_error
         for key in current:
             if targets is None or any(
                 repo == key[0] and (branch is None or branch == key[1] or (scope[1] is None and (repo, branch) not in by_key))
