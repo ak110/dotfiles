@@ -290,5 +290,5 @@ def _check_working_plan_filename(plan_path: pathlib.Path, home: pathlib.Path | s
     try:
         locations.validate_working_plan_relative_path(plan_path.name)
     except ValueError as error:
-        return [f"計画ファイル名が保存工程の受理条件を満たさない: {plan_path.name}: {error}"]
+        return [f"ファイル名が保存工程の受理条件を満たさない: {plan_path.name}: {error}"]
     return []

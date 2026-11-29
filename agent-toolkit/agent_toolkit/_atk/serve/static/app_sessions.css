@@ -82,7 +82,7 @@
   background: var(--color-surface);
 }
 
-#screen-sessions main > :is(.session-identity, .reading-toolbar) { flex: none; }
+#screen-sessions main > :is(.session-identity, .reading-toolbar, .record-context) { flex: none; }
 #session-record-meta p { margin-block: var(--space-2) 0; }
 #session-record-meta p:empty,
 #sessions-selection-status:empty { display: none; }
@@ -505,13 +505,11 @@ body[data-screen="agents"] {
 
 #screen-sessions .reading-toolbar[hidden] { display: none; }
 #screen-sessions .reading-toolbar {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  column-gap: var(--space-4);
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
   background: var(--color-surface);
 }
-.reading-toolbar > details[open] { flex-basis: 100%; }
 .reading-tools, .reading-options {
   display: flex;
   flex-wrap: wrap;
@@ -526,6 +524,12 @@ body[data-screen="agents"] {
   align-items: center;
 }
 .reading-search input { flex: 1 1 10ch; }
+#screen-sessions .reading-tools > .reading-search {
+  flex: 1 1 26ch;
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+}
+.reading-search output { white-space: nowrap; }
 .session-detail-meta { margin-block: var(--space-2); overflow-wrap: anywhere; }
 #screen-sessions .event > :is(pre, .event-markdown) {
   border: 0;
@@ -559,17 +563,7 @@ body[data-screen="agents"] {
 }
 #screen-sessions .event-link { font-size: var(--font-size-secondary); }
 #screen-sessions .reading-toolbar input[type="search"] { min-inline-size: 0; }
-#screen-sessions .event { scroll-margin-block-start: var(--space-2); }
-@media (min-width: 769px) {
-  #screen-sessions .reading-toolbar:not(:has(.record-context[open])) {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 2;
-    max-block-size: 45%;
-    overflow-y: auto;
-  }
-  #screen-sessions main:has(.reading-toolbar:not([hidden], :has(.record-context[open]))) .event { scroll-margin-block-start: calc(var(--reading-height, 0px) + var(--space-2)); }
-}
+#screen-sessions .event { scroll-margin-block-start: calc(var(--reading-height, 0px) + var(--space-2)); }
 #screen-sessions .event-linked, #screen-sessions .event-search-match { outline: 2px solid var(--color-primary); }
 #screen-sessions .event-link { margin-inline-start: auto; flex: none; white-space: nowrap; }
 #screen-sessions .event-link-caption { display: none; }

@@ -370,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
         help="結果・特記事項。旧書式の計画と引き継ぎ記録の進捗の行へ書く。新書式の計画の本文へは書かない",
     )
     parser.add_argument(
-        "--plan", type=pathlib.Path, action="append", default=None, metavar="PATH", help="計画ファイルの絶対パス。反復指定"
+        "--plan", type=pathlib.Path, action="append", default=None, metavar="PATH", help="処理対象WI一覧の絶対パス。反復指定"
     )
     parser.add_argument(
         "--handoff",

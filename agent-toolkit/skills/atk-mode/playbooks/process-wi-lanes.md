@@ -5,7 +5,7 @@
 複数レーンで処理するメイン（`/atk-mode process-wi`の複数レーン、all-reposで`lane_limit`が2以上の対象）が使い、入力は`pick-wi-check`が保存した選定結果である。
 レーン担当側の実行は`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`にある。
 統合の入力・manifest・最終化の形式は`agent-toolkit:atk-mode/references/lane-integration-format.md`にある。
-終了条件は、全てのレーンの統合結果の検収、AWIの終了か保留への遷移、計画ファイルの保存を終え、資源を終了時の回収へ渡した時点である。
+終了条件は、全てのレーンの統合結果の検収、AWIの終了か保留への遷移、処理対象WI一覧の保存を終え、資源を終了時の回収へ渡した時点である。
 
 ## レーンと資源
 
@@ -103,7 +103,7 @@
    Git統合、全計画の保存、WIの採否の確定、選定の統合状態の更新は、各所有登録から`atk lane integrate`で行う。
    引数とmanifestの作り方は`agent-toolkit:atk-mode/references/lane-integration-format.md`「公開統合操作」に従い、メイン自身が呼ぶ場合も独立文脈のレビューと完成条件の判定を通った同じ入力を使う。
    直列になる更新と先行レーンの待機は`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合の許可」に従う。
-3. 終了コード0、`phase: finalized`、統合結果のOID、計画ファイルの保存、終了対象のAWIの採否の確定を確かめる。
+3. 終了コード0、`phase: finalized`、統合結果のOID、処理対象WI一覧の保存、終了対象のAWIの採否の確定を確かめる。
    `git-integrated`は最終化の途中の状態であり、統合完了とはみなさない。
    `終了しない`項目と延期の対象は採否を確定しない。
    失敗した場合は、同じmanifestとレビュー対象のHEADで、同じ公開操作から未完了の工程を再開する。
@@ -127,10 +127,10 @@
 
 ## 中断レーンの再開
 
-1. `processing`のまま残る項目は、計画に含まれる項目では選定結果の`再開位置`の計画ファイルを使う。
+1. `processing`のまま残る項目は、計画に含まれる項目では選定結果の`再開位置`の処理対象WI一覧を使う。
    - 複数の計画がある場合は、引き継ぎ記録に蓄えた全ての計画、対象AWIの集合、進捗、保存状態を突き合わせてから渡す。
    - 計画に含まれない項目は、引き継ぎ記録のAWIの集合、レビュー指摘管理表、`git merge-base <専用branch> <ベースbranch>`と`git log <その結果>..<専用branch>`のcommit履歴から再開する工程を決め、`再開位置: 計画なし`として渡す。
-   - 計画ファイルか引き継ぎ記録の実在、AWIの集合の一致、専用worktreeの元の所有主体の終了を事前に確かめる。
+   - 処理対象WI一覧か引き継ぎ記録の実在、AWIの集合の一致、専用worktreeの元の所有主体の終了を事前に確かめる。
    - 観測のみの再開位置をそのままレーン担当へ渡し、`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「再開」に従う。
    - 再開するレーンへ回答済みのUWIや、依存の解消・`unhold`で`inbox`へ戻った元の項目を渡す場合は、渡す前に`atk wi show --pull`で状態を照会する。
      `inbox`の項目は`atk wi start-processing`で`processing`へ移す（`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態と依存」）。
@@ -190,7 +190,7 @@
 
 ## レーン完了
 
-1. 全てのレーンについて、統合結果の検収、AWIの終了か保留への遷移、計画ファイルの保存を終え、資源を公開単位の検収後か終了時の回収へ渡す。
+1. 全てのレーンについて、統合結果の検収、AWIの終了か保留への遷移、処理対象WI一覧の保存を終え、資源を公開単位の検収後か終了時の回収へ渡す。
    追加した処理対象WIは、元の選定結果へ反映した分だけを含める。
 2. `統合完了`を検収して引き渡したレーンへは、メインの新しい指示なく変更を足さない。
    追加と再統合はメインの指示で行う（検収した成果を後から黙って変えると、検収と公開の前提が崩れるため）。

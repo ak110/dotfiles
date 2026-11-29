@@ -142,10 +142,11 @@ function createFileItem(file) {
   meta.className = "meta pane-item-meta";
   const hostSpan = document.createElement("span");
   hostSpan.className = "host";
+  const originSpan = document.createElement("span");
+  originSpan.className = "file-origin";
   const ctimeSpan = document.createElement("span");
   ctimeSpan.className = "ctime";
-  meta.appendChild(hostSpan);
-  meta.appendChild(ctimeSpan);
+  meta.append(hostSpan, originSpan, ctimeSpan);
   item.appendChild(name);
   item.appendChild(meta);
   item.addEventListener("click", event => {
@@ -160,11 +161,12 @@ function createFileItem(file) {
 function updateFileItem(item, file, duplicate) {
   // 既存ノードのテキスト・クラス・バッジを最新値で上書きする。
   item.className = "file pane-item";
+  item.toggleAttribute("data-duplicate", duplicate);
   if (isSelectedFile(file)) item.setAttribute("aria-current", "true");
   else item.removeAttribute("aria-current");
   item.href = filePageUrl(file.host, file.path, fileSource(file));
   const name = item.querySelector(".name");
-  const filename = file.path.split(/[\\/]/u).at(-1) || file.path;
+  const filename = displayFilename(file);
   const letters = Array.from(filename);
   const suffixLength = 14;
   name.firstElementChild.textContent = letters.slice(0, -suffixLength).join("");
@@ -174,12 +176,18 @@ function updateFileItem(item, file, duplicate) {
     "private-notes-wi-processing-lists": "保存先", "claude-wi-processing-lists": "作業先",
   };
   const origin = duplicate ? sourceLabels[fileSource(file)] || ROOT_DIRS[file.host]?.[fileSource(file)]?.portable_root : "";
-  const host = [file.host, origin].filter(Boolean).join(" · ");
-  item.setAttribute("aria-label", [filename, host, file.ctime].filter(Boolean).join("、"));
+  item.setAttribute("aria-label", [filename, file.host, origin, file.ctime].filter(Boolean).join("、"));
   item.title = file.path;
-  item.querySelector(".host").textContent = host;
+  item.querySelector(".host").textContent = file.host;
+  const originSpan = item.querySelector(".file-origin");
+  originSpan.hidden = !origin;
+  originSpan.textContent = origin || "";
   const ctimeSpan = item.querySelector(".ctime");
   if (ctimeSpan) ctimeSpan.textContent = file.ctime;
+}
+
+function displayFilename(file) {
+  return file.path.split(/[\\/]/u).at(-1) || file.path;
 }
 
 function renderFiles() {
@@ -200,16 +208,15 @@ function renderFiles() {
   }
   const seen = new Set();
   const duplicated = new Set();
-  const identity = file => JSON.stringify([file.host, file.path]);
   for (const file of visibleFiles) {
-    const key = identity(file);
+    const key = displayFilename(file);
     if (seen.has(key)) duplicated.add(key);
     seen.add(key);
   }
   const renderCount = Math.min(visibleLimit, visibleFiles.length);
   renderList(root, visibleFiles.slice(0, renderCount), fileKey, (file, existing) => {
     const item = existing || createFileItem(file);
-    updateFileItem(item, file, duplicated.has(identity(file)));
+    updateFileItem(item, file, duplicated.has(displayFilename(file)));
     return item;
   });
   // 番兵は未描画分が残る場合だけ表示する。`hidden`属性を付ければ`display: none`になり、

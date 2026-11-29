@@ -519,8 +519,8 @@ _SETTING_DESCRIPTIONS = {
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
     "serve_web_push": "WI画面を閉じていてもWeb Push通知を送る",
     "serve_web_push_details": "Web Push通知にWIのタイトルと対象リポジトリを含める",
-    "remote_hosts": "設定・計画・エージェント・セッションのSSH接続先",
-    "serve_plans_root": "計画ファイルのローカル保存先の上書き。空ならprivate-notesのplansと~/.claude/plansの両方",
+    "remote_hosts": "設定・処理対象WI一覧・エージェント・セッションのSSH接続先",
+    "serve_plans_root": "処理対象WI一覧と付属記録の表示先の上書き。既定はprivate-notesとClaudeの設定下の新旧保存先",
 }
 
 

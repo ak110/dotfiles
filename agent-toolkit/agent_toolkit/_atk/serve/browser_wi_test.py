@@ -56,6 +56,8 @@ async def test_effect_check_uses_generic_metadata_display(browser_harness: _Brow
     await page.goto(browser_harness.base_url + "/?filename=" + path.name)
     dialog = page.locator("#detail-dialog")
     await playwright.async_api.expect(dialog).to_be_visible()
+    await playwright.async_api.expect(dialog.locator("#detail-state")).to_have_text("adopted")
+    await playwright.async_api.expect(dialog.locator("#detail-metadata").get_by_text("状態", exact=True)).to_have_count(0)
     await playwright.async_api.expect(dialog.locator("#detail-metadata dt").filter(has_text="effect_check")).to_have_count(1)
     await playwright.async_api.expect(dialog.locator("#detail-metadata dd").filter(has_text="confirmed")).to_have_count(1)
     await playwright.async_api.expect(dialog.locator("#detail-metadata dt").filter(has_text="confirmation")).to_have_count(1)
@@ -217,7 +219,7 @@ async def test_hold_and_rejected_details_offer_recovery_operations(browser_harne
 
     await page.locator('.entry-select[data-key="rejected.md"]').click()
     await playwright.async_api.expect(detail.locator("#readonly-notice")).to_be_hidden()
-    await playwright.async_api.expect(detail.get_by_role("button", name="受信へ戻す", exact=True)).to_be_visible()
+    await playwright.async_api.expect(detail.get_by_role("button", name="inboxへ戻す", exact=True)).to_be_visible()
     await playwright.async_api.expect(detail.locator("#hold-button")).to_be_visible()
 
 
@@ -531,6 +533,8 @@ async def test_wi_references_open_nested_readonly_dialogs(browser_harness: _Brow
     await playwright.async_api.expect(child.get_by_role("heading", name="本文", exact=True)).to_have_count(0)
     preview_metadata = child.locator(".detail-metadata")
     await playwright.async_api.expect(preview_metadata).to_have_css("display", "grid")
+    await playwright.async_api.expect(preview_metadata.get_by_text("状態", exact=True)).to_have_count(0)
+    await playwright.async_api.expect(child.locator(".state-badge")).to_have_text("inbox")
     preview_values = await preview_metadata.text_content()
     parent_rect = await detail.bounding_box()
     child_rect = await child.bounding_box()
@@ -645,7 +649,8 @@ async def test_copy_all_observation_awi_requires_condition_search(browser_harnes
     await expect(page.locator('.entry-select[data-key="awi.md"]')).to_be_visible()
     copy = page.locator("#copy-all-button")
     await copy.click()
-    await expect(page.locator("#copy-all-status")).to_contain_text("件をコピーしました")
+    await expect(copy.locator("use")).to_have_attribute("href", "#icon-check")
+    await expect(page.locator("#copy-all-announcement")).to_contain_text("件をコピーしました")
     normal = await page.evaluate("navigator.clipboard.readText()")
     assert "awi.md" in normal
     for state in ("inbox", "processing"):
@@ -656,7 +661,8 @@ async def test_copy_all_observation_awi_requires_condition_search(browser_harnes
     await page.locator("#state-filter").select_option("processing")
     await expect(page.locator('.entry-select[data-key="observation-processing.md"]')).to_be_visible()
     await copy.click()
-    await expect(page.locator("#copy-all-status")).to_contain_text("件をコピーしました")
+    await expect(copy.locator("use")).to_have_attribute("href", "#icon-check")
+    await expect(page.locator("#copy-all-announcement")).to_contain_text("件をコピーしました")
     searched = await page.evaluate("navigator.clipboard.readText()")
     assert "observation-processing.md" in searched
     assert "observation-inbox.md" not in searched

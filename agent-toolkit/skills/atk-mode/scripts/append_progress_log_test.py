@@ -99,7 +99,10 @@ def test_rejects_invalid_structure_without_changes(tmp_path: pathlib.Path, conte
     assert path.read_bytes() == original
 
     next_action = raised.value.next_action
-    assert "`atk run-script plan-check --" in next_action or "の列）だけの固定表を置いてから再実行する" in next_action
+    assert (
+        "`atk run-script wi-processing-list-check --" in next_action
+        or "の列）だけの固定表を置いてから再実行する" in next_action
+    )
 
 
 @pytest.mark.parametrize("handoff", [False, True])
@@ -269,7 +272,7 @@ def test_cli_structure_error_reports_next_action(tmp_path: pathlib.Path, capsys:
 
     lines = capsys.readouterr().err.splitlines()
     assert lines[0].startswith("進捗ログを更新できません: ")
-    assert lines[1].startswith("次の操作: `atk run-script plan-check --")
+    assert lines[1].startswith("次の操作: `atk run-script wi-processing-list-check --")
 
 
 def test_rejects_non_utf8_without_changes(tmp_path: pathlib.Path) -> None:

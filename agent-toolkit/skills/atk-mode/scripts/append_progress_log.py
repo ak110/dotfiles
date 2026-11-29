@@ -44,7 +44,7 @@ Clock = Callable[[], datetime.datetime]
 
 
 _CHECK_STRUCTURE = (
-    "`atk run-script wi-processing-list-check -- <計画ファイルの絶対パス>`で計画の構造が基準を満たすか確かめ、"
+    "`atk run-script wi-processing-list-check -- <対象ファイルの絶対パス>`で計画の構造が基準を満たすか確かめ、"
     "指摘どおりに直してから再実行する"
 )
 
@@ -102,7 +102,7 @@ def append_progress_log(
         content = original.decode("utf-8")
     except UnicodeDecodeError as error:
         raise ProgressLogError(
-            "計画ファイルをUTF-8として読めません", next_action="計画ファイルをUTF-8で保存し直してから再実行する"
+            "対象ファイルをUTF-8として読めません", next_action="対象ファイルをUTF-8で保存し直してから再実行する"
         ) from error
 
     _reject_awi_plan(content)
@@ -199,8 +199,8 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         directory, relative, saved = _plan_locations.locate_plan_input(read_path, private_notes=notes)
         if directory is None or saved or relative.parent != pathlib.Path():
             raise ProgressLogError(
-                f"計画ファイルが存在しません: {read_path}",
-                next_action="実在する計画ファイルの絶対パスを指定する",
+                f"対象ファイルが存在しません: {read_path}",
+                next_action="実在する対象ファイルの絶対パスを指定する",
             )
         saved_root = _plan_locations.saved_plans_root(notes, directory).resolve()
         candidates = sorted(
@@ -214,7 +214,7 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         if len(candidates) != 1:
             raise ProgressLogError(
                 f"保存済み計画を一意に特定できません（同名={len(candidates)}件）: {read_path.name}",
-                next_action="実在する保存済み計画ファイルの絶対パスを指定する",
+                next_action="実在する保存済みファイルの絶対パスを指定する",
             )
         read_path = candidates[0]
     content = read_path.read_text(encoding="utf-8")

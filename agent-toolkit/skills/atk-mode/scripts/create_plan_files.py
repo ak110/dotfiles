@@ -372,7 +372,7 @@ def create_plan_files(
         finally:
             _file_lock.release_lock(lock_file)
     raise PlanCreationError(
-        f"計画ファイル名の衝突を解消できませんでした（試行回数={max_attempts}）", next_action=_RETRY_NEXT_ACTION
+        f"処理対象WI一覧のファイル名の衝突を解消できませんでした（試行回数={max_attempts}）", next_action=_RETRY_NEXT_ACTION
     )
 
 
@@ -386,19 +386,19 @@ def main(argv: list[str] | None = None) -> int:
         dest="main_source",
         type=pathlib.Path,
         metavar="PATH",
-        help="計画ファイルの本文を保存したファイルのパス（本文そのものは受け取らない）",
+        help="処理対象WI一覧の原稿ファイルのパス（本文は直接指定できない）",
     )
     source_group.add_argument(
         "--source",
         dest="main_source",
         type=pathlib.Path,
         metavar="PATH",
-        help="`--main-source`の別名。計画ファイルの本文を保存したファイルのパス",
+        help="`--main-source`の別名",
     )
     name_group = parser.add_mutually_exclusive_group(required=True)
     name_group.add_argument(
         "--name",
-        help="計画の名称またはdd-HHmm_<名称>形式の完全stem。名称だけの場合はUTCの日時を付ける。",
+        help="処理対象WI一覧の名称またはdd-HHmm_<名称>形式の完全stem。名称だけの場合はUTCの日時を付ける。",
     )
     name_group.add_argument(
         "--lane",
@@ -408,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
         "--private-notes",
         type=pathlib.Path,
         metavar="DIR",
-        help="計画本文が参照する保存済み計画を解決するprivate-notesのパス（省略すると`AGENT_TOOLKIT_PRIVATE_NOTES`、既存の`~/private-notes`、OSのデータディレクトリの順に解決する）",
+        help="原稿の参照先を解決するprivate-notesのパス（省略すると`AGENT_TOOLKIT_PRIVATE_NOTES`、既存の`~/private-notes`、OSのデータディレクトリの順に解決する）",
     )
     parser.add_argument(
         "--home",

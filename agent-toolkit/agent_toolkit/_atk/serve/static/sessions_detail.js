@@ -94,11 +94,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       block.dataset.recordLine = String(event.line);
       block.dataset.recordOrdinal = String(event.ordinal);
     }
-    // 発言と本文のある思考・要約は読む対象として開き、ツールの入出力などは要求された時だけ1項目ずつ展開する。  // pyfltr: allow-comment
-    const hasThinkingText =
-      event.kind === "thinking" && (typeof event.html === "string" || (typeof event.text === "string" && event.text.trim() !== ""));
-    const hasDeveloperText = event.kind === "developer" && typeof event.text === "string" && event.text.trim() !== "" && !event.text.trimStart().startsWith("<atk-auto");
-    block.open = event.kind === "user_report" || event.initial_work === true || event.kind === "user" || event.kind === "assistant" || hasDeveloperText || hasThinkingText;
+    block.open = event.kind === "user_report" || event.initial_work === true || event.kind === "user" || event.kind === "assistant";
     if (!block.open) {
       block.dataset.exclusiveEvent = "true";
     }
@@ -106,7 +102,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const summary = document.createElement("summary");
     const kind = document.createElement("span");
     kind.className = "event-kind status-chip";
-    kind.dataset.state = ({user: "inbox", assistant: "success", tool_call: "warning"})[event.kind] || "";
+    kind.dataset.state = ({user: "inbox", assistant: "success"})[event.kind] || "";
     const delivery = {delivered: "成功", unavailable: "非対応", rejected: "拒否", unknown: "不明"};
     kind.textContent = event.kind === "user_report" ? `ユーザーへの報告（${delivery[event.delivery_status]}）` :
       event.conversationLabel || KIND_LABELS[event.kind] || event.kind;
@@ -558,7 +554,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       empty.textContent = conversationOnly ? "表示できる会話はありません。" : "表示できる発話や操作はありません。";
       detailEl.append(empty);
     }
-    document.getElementById("session-reading").hidden = false;
+    setReadingControlsVisible(true);
     appendEvents(preserved ? preserved.renderLimit : DETAIL_PAGE_SIZE, preserved);
     restoreDetailFocus(preserved?.focus);
     refreshSearch();
@@ -591,7 +587,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   function showDetailFailure(status) {
     setUpdateError("sessions", "detail");
     currentDetail = null;
-    document.getElementById("session-reading").hidden = true;
+    setReadingControlsVisible(false);
     detailEl.replaceChildren();
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");
@@ -657,7 +653,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     setUpdateError("sessions", "cost");
     conversationOnly = new URLSearchParams(location.search).get("view") === "conversation";
     document.getElementById("session-conversation").checked = conversationOnly;
-    document.getElementById("session-reading").hidden = true;
+    setReadingControlsVisible(false);
     recordMeta.open = false;
     onSelect(selected);
     detailEl.replaceChildren();
@@ -714,6 +710,10 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       operation.end(outcome);
     }
   }
+  function setReadingControlsVisible(visible) {
+    document.getElementById("session-reading").hidden = !visible;
+    recordMeta.hidden = !visible;
+  }
   function init() {
     detailEl = document.getElementById("detail");
     detailTitleEl = document.getElementById("detail-title");
@@ -723,7 +723,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailPricingEl = recordMeta.querySelector(".detail-pricing");
     const controls = document.getElementById("session-reading");
     new ResizeObserver(() => detailEl.style.setProperty("--reading-height", `${controls.offsetHeight}px`)).observe(controls);
-    updateScrollEdges = attachScrollEdges(detailScroller(), detailEl.closest("main").querySelector(".detail-toolbar"), detailEl, {
+    updateScrollEdges = attachScrollEdges(detailScroller(), controls.querySelector(".reading-options"), detailEl, {
       icons: true,
       beforeEnd: () => appendEvents(visibleEvents.length),
       hasMore: () => renderLimit < visibleEvents.length,
@@ -750,7 +750,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailUsageEl.textContent = "";
     document.getElementById("session-context").textContent = "";
     detailEl.textContent = message;
-    document.getElementById("session-reading").hidden = true;
+    setReadingControlsVisible(false);
   }
   return {init, clear, openSession, refreshSelectedDetail, isChild: () => parentTrail.length > 0};
 }

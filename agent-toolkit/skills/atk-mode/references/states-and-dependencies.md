@@ -214,7 +214,7 @@ commitやレビュー記録などの詳細は、その1文の後ろに置く。
 
 ## 対象リポジトリとprivate-notesの区別
 
-作業の対象リポジトリと、AWI、UWI、計画ファイルを保管するprivate-notes（`atk config get private_notes`が返すリポジトリ）は区別し、報告でリポジトリのパスや状態を書く時はどちらかを明記する。
+作業の対象リポジトリと、AWI、UWI、処理対象WI一覧を保管するprivate-notes（`atk config get private_notes`が返すリポジトリ）は区別し、報告でリポジトリのパスや状態を書く時はどちらかを明記する。
 
 - 変更対象の特定、差分の確認、commit、変更の退避や巻き戻しは、依頼が指定した対象リポジトリの作業ツリーで行う。
 - private-notesへの変更は、`atk wi`、`atk wi-processing-lists`、`atk serve`を通じて行う。
@@ -226,7 +226,7 @@ commitやレビュー記録などの詳細は、その1文の後ろに置く。
   private-notesは常駐の`atk wi process-loop`、`atk serve`、別のセッションが並行して更新するため、回復手順の範囲でも`atk worktree-stash`、`git stash`、未コミット差分の破棄は行わない。
 - AWIとUWIは、`atk config get private_notes`が返す作業ツリーへ直接投入する。
   別に作った作業ツリーのローカルcommitは、ユーザーと後続のセッションが確認できないままになる。
-- private-notesの未コミット差分（年月ごとの固定ディレクトリのWIや計画ファイルを含む）は`atk wi commit`で確定する。
+- private-notesの未コミット差分（年月ごとの固定ディレクトリのWIや処理対象WI一覧を含む）は`atk wi commit`で確定する。
   作業ツリーがクリーンでないことでコマンドが失敗しても差分を退避せず、同じコマンドで確定するか、差分を持つ別のプロセスの終了を待つ。
 - 委譲先へ伝える「push不可」は対象リポジトリへの`git push`の禁止であり、`atk`がprivate-notesへ内部で行うcommitとpushは対象外である。
 - ユーザーは外部のエディターでキューのファイルを直接編集してよく、生じた未コミットの変更は`atk wi commit`で確定する。

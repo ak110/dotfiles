@@ -118,7 +118,9 @@ def plan_bundle(
     parent = (root / relative_main.parent).resolve(strict=False)
     main = parent / relative_main.name
     if not parent.is_relative_to(root):
-        raise _wi_web_input.WebInputError("計画バンドルがplans root外を指しています", next_action=PLAN_PATH_NEXT_ACTION)
+        raise _wi_web_input.WebInputError(
+            "処理対象WI一覧と付属記録が保存先の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
+        )
     stem = main.stem
     candidates: set[pathlib.Path] = set()
     if main.is_file() and not main.is_symlink():

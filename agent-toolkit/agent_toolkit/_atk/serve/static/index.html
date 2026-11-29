@@ -481,8 +481,8 @@
         <div id="session-reading" class="reading-column reading-toolbar" hidden>
           <div class="reading-tools">
             <div class="reading-search" role="group" aria-label="検索と一致箇所">
-              <label for="session-search">記録内検索</label>
-              <input id="session-search" type="search" name="session-record-search">
+              <label for="session-search" class="visually-hidden">記録内検索</label>
+              <input id="session-search" type="search" name="session-record-search" placeholder="記録内検索">
               <output id="session-search-count" aria-live="polite"></output>
               <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
               <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
@@ -495,14 +495,14 @@
               </div>
             </div>
           </div>
-          <details id="session-record-meta" class="record-context">
-            <summary>記録の詳細</summary>
-            <p id="session-context" class="secondary-text"></p>
-            <p id="detail-usage" class="secondary-text"></p>
-            <div id="session-record-facts" class="session-detail-meta secondary-text"></div>
-            <div class="detail-pricing secondary-text"></div>
-          </details>
         </div>
+        <details id="session-record-meta" class="reading-column record-context" hidden>
+          <summary>記録の詳細</summary>
+          <p id="session-context" class="secondary-text"></p>
+          <p id="detail-usage" class="secondary-text"></p>
+          <div id="session-record-facts" class="session-detail-meta secondary-text"></div>
+          <div class="detail-pricing secondary-text"></div>
+        </details>
         <article id="detail" class="reading-column markdown-body"></article>
       </main>
     </div>
