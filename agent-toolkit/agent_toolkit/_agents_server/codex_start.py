@@ -39,9 +39,17 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 _RECOVERY_OBSERVATION_MAX_AGE = 60.0
 
 
-def _weekly_quota_origin(client: JsonRpcProcess, provider: str | None, resets_at: int | None) -> dict[str, Any] | None:
+def _quota_origin(
+    client: JsonRpcProcess, provider: str | None, resets_at: int | None, limit_type: str | None
+) -> dict[str, Any] | None:
     binding = getattr(client, "quota_binding", None)
-    if not provider or resets_at is None or binding is None or not binding.weekly_id:
+    if (
+        limit_type not in ("seven_day", "five_hour")
+        or not provider
+        or resets_at is None
+        or binding is None
+        or not binding.weekly_id
+    ):
         return None
     if binding.completed.generation != client.quota_generation:
         return None
@@ -52,18 +60,19 @@ def _weekly_quota_origin(client: JsonRpcProcess, provider: str | None, resets_at
         "weekly_id": binding.weekly_id,
         "resets_at": resets_at,
         "observed_at": binding.completed.observed_at,
+        "limit_type": limit_type,
     }
 
 
-def _same_recovered_weekly_quota(origin: dict[str, Any], latest: dict[str, Any]) -> bool:
+def _same_recovered_quota(origin: dict[str, Any], latest: dict[str, Any]) -> bool:
     if any(origin[key] != latest[key] for key in ("provider", "account", "contract", "weekly_id")):
         return False
     old_reset, new_reset = origin["resets_at"], latest["resets_at"]
     observed = latest["observed_at"]
-    return observed > origin["observed_at"] and codex_providers.same_or_next_week(old_reset, new_reset, observed)
+    return observed > origin["observed_at"] and codex_providers.same_or_next_window(old_reset, new_reset, observed)
 
 
-def _observed_weekly_quota_recovered(origin: dict[str, Any], now: float) -> bool:
+def _observed_quota_recovered(origin: dict[str, Any], now: float) -> bool:
     account, contract, weekly_id = (origin[key] for key in ("account", "contract", "weekly_id"))
     short_id = "codex:primary" if weekly_id == "codex:secondary" else "codex:secondary"
     windows, metadata = usage_observation.read_codex_quota(
@@ -72,7 +81,7 @@ def _observed_weekly_quota_recovered(origin: dict[str, Any], now: float) -> bool
     weekly, short = windows.get(weekly_id), windows.get(short_id)
     if weekly is None or short is None or weekly.duration_seconds != 604800 or short.duration_seconds != 18000:
         return False
-    if weekly.observed_at != short.observed_at or not (0 <= now - weekly.observed_at <= _RECOVERY_OBSERVATION_MAX_AGE):
+    if weekly.observed_at != short.observed_at or not 0 <= now - weekly.observed_at <= _RECOVERY_OBSERVATION_MAX_AGE:
         return False
     if not all(codex_providers.recovered_window(window.used_percent, window.resets_at, now) for window in (weekly, short)):
         return False
@@ -85,7 +94,8 @@ def _observed_weekly_quota_recovered(origin: dict[str, Any], now: float) -> bool
         or metadata_at != weekly.observed_at
     ):
         return False
-    return _same_recovered_weekly_quota(origin, {**origin, "resets_at": weekly.resets_at, "observed_at": weekly.observed_at})
+    window = short if origin.get("limit_type") == "five_hour" else weekly
+    return _same_recovered_quota(origin, {**origin, "resets_at": window.resets_at, "observed_at": window.observed_at})
 
 
 class CodexQuotaUnavailable(StartCandidateUnavailable):
@@ -100,10 +110,10 @@ class CodexStartMixin:
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
 
-    def session_weekly_quota_origin(self: CodexManager, session: SessionState) -> dict[str, Any] | None:
+    def session_quota_origin(self: CodexManager, session: SessionState) -> dict[str, Any] | None:
         client = self._owned_client(session)
         window = session.error.get("usageLimit") if isinstance(session.error, dict) else None
-        if client is None or not isinstance(window, dict) or window.get("type") != "seven_day":
+        if client is None or not isinstance(window, dict) or window.get("type") not in ("seven_day", "five_hour"):
             return None
         raw = window.get("resetsAt")
         if not isinstance(raw, str):
@@ -112,9 +122,9 @@ class CodexStartMixin:
             resets_at = int(usage_settings.deadline(raw))
         except ValueError, OverflowError:
             return None
-        return _weekly_quota_origin(client, session.codex_subscription_provider, resets_at)
+        return _quota_origin(client, session.codex_subscription_provider, resets_at, window["type"])
 
-    async def recovered_weekly_quota(
+    async def recovered_quota(
         self: CodexManager, origin: dict[str, Any], cwd: str, launch_kind: LaunchKind, model_type: str
     ) -> bool:
         if not codex_providers.has_provider_configuration():
@@ -142,7 +152,7 @@ class CodexStartMixin:
                     if client is not None:
                         generation = client.quota_generation
                         if (
-                            await run_file_operation(_observed_weekly_quota_recovered, origin, time.time())
+                            await run_file_operation(_observed_quota_recovered, origin, time.time())
                             and generation == client.quota_generation
                         ):
                             return True
@@ -150,8 +160,10 @@ class CodexStartMixin:
                     client = await self._ensure_client(launch_kind)
                     resources.push_async_callback(self._discard_client, client)
                 selection = await codex_providers.select(client.request, cwd, role=role, client=client, check_reset=False)
-                latest = _weekly_quota_origin(client, selection.primary, selection.weekly_resets_at)
-                return selection.ordinary_windows_clear and latest is not None and _same_recovered_weekly_quota(origin, latest)
+                limit_type = origin.get("limit_type", "seven_day")
+                resets_at = selection.short_resets_at if limit_type == "five_hour" else selection.weekly_resets_at
+                latest = _quota_origin(client, selection.primary, resets_at, limit_type)
+                return selection.ordinary_windows_clear and latest is not None and _same_recovered_quota(origin, latest)
         except OSError, RuntimeError, ValueError, KeyError, TypeError:
             return False
 
@@ -299,9 +311,9 @@ class CodexStartMixin:
                                     else "解除時刻は不明のため利用上限の回復を待って同じ工程名で再試行するか、"
                                     "工程別設定へ他の接続先を加える。"
                                 ),
-                                _weekly_quota_origin(client, selection.primary, selection.usage_limit_resets_at)
-                                if selection.usage_limit_type == "seven_day"
-                                else None,
+                                _quota_origin(
+                                    client, selection.primary, selection.usage_limit_resets_at, selection.usage_limit_type
+                                ),
                             )
                         failures.append(f"{selection.primary}: 試していない。{skipped}")
                     for candidate in order:

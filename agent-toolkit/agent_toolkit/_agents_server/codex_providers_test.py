@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit._agents_server import api_credits, codex, codex_auto_reset, codex_providers, codex_quota, codex_start
 from agent_toolkit._atk import codex_connection, config, reset_reservations, usage_refresh
 from agent_toolkit._common import state_paths, usage_observation
-from agent_toolkit._testing.agents_server_support import _manager_with_fake
+from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
     backend_with_client,
@@ -93,8 +93,11 @@ class _ResetStartupClient(ProviderClient):
         return {"outcome": "reset"}
 
 
+@pytest.mark.parametrize(("scenario", "limit_type"), [("exhausted", "seven_day"), ("five-hour-only", "five_hour")])
 @pytest.mark.asyncio
-async def test_fallback_records_the_weekly_origin_without_exposing_account(monkeypatch, tmp_path, provider_environment):
+async def test_fallback_records_the_quota_origin_without_exposing_account(
+    scenario, limit_type, monkeypatch, tmp_path, provider_environment
+):
     del provider_environment
     set_connections(monkeypatch, "subscription")
     monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "never")
@@ -104,7 +107,7 @@ async def test_fallback_records_the_weekly_origin_without_exposing_account(monke
         "parse_unresolved_model_candidates",
         lambda *_a, **_kw: [("codex", "gpt-6.2-sol", "high"), ("claude", "fallback", "medium")],
     )
-    client = _ResetStartupClient("exhausted")
+    client = _ResetStartupClient(scenario)
     async with (
         _manager_with_fake("claude") as (manager, _),
         backend_with_client(monkeypatch, client, root=manager) as backend,
@@ -116,6 +119,7 @@ async def test_fallback_records_the_weekly_origin_without_exposing_account(monke
         assert "current-account" not in repr(result)
         origin = manager.sessions[result["session_id"]].preferred_codex_quota
         assert origin is not None
+        assert origin["limit_type"] == limit_type
         assert (origin["account"], origin["provider"], origin["contract"], origin["weekly_id"], origin["resets_at"]) == (
             "current-account",
             "openai",
@@ -123,6 +127,22 @@ async def test_fallback_records_the_weekly_origin_without_exposing_account(monke
             "codex:secondary",
             client.resets_at,
         )
+        pending = manager.sessions[result["session_id"]]
+        _complete(pending)
+        request_quota = client.request_quota
+
+        async def recovered_request(method, params):
+            read = await request_quota(method, params)
+            if method == "account/rateLimits/read":
+                read.result["ordinaryUsageAllowed"] = True
+                read.result["rateLimits"]["primary"]["usedPercent"] = 10
+                read.result["rateLimits"]["secondary"]["usedPercent"] = 10
+            return read
+
+        monkeypatch.setattr(client, "request_quota", recovered_request)
+        continuation = await manager.send_message(pending.session_id, "残る作業")
+        assert continuation["delivery"] == "reply_handoff_required"
+        assert continuation["handoff_reason"] == "preferred_recovered"
     assert client.consume_count == 0
 
 
@@ -138,11 +158,15 @@ async def test_fallback_records_the_weekly_origin_without_exposing_account(monke
         ("five-hour", False),
         ("wrong-short-window", False),
         ("expired-short-window", False),
+        ("same-short-window", True),
+        ("next-short-window", True),
+        ("premature-short-window", False),
+        ("other-account-short-window", False),
         ("unavailable", False),
     ],
 )
 @pytest.mark.asyncio
-async def test_weekly_recovery_uses_the_exact_subscription_without_consumption(
+async def test_quota_recovery_uses_the_exact_subscription_without_consumption(
     scenario, recovered, monkeypatch, tmp_path, provider_environment
 ):
     del provider_environment
@@ -153,14 +177,14 @@ async def test_weekly_recovery_uses_the_exact_subscription_without_consumption(
             read = await super().request_quota(method, params)
             data = read.result
             if method == "account/read":
-                if scenario == "other-account":
+                if scenario.startswith("other-account"):
                     data["workspaceRouting"]["chatgptAccountId"] = "other"
                 if scenario == "other-contract":
                     data["account"]["planType"] = "plus"
             else:
                 if scenario == "unavailable":
                     raise OSError("rate limits unavailable")
-                if scenario == "other-account":
+                if scenario.startswith("other-account"):
                     data["accountId"] = "other"
                 data["ordinaryUsageAllowed"] = True
                 data["rateLimits"]["secondary"]["usedPercent"] = 10
@@ -179,10 +203,16 @@ async def test_weekly_recovery_uses_the_exact_subscription_without_consumption(
         "contract": "pro",
         "weekly_id": "codex:secondary",
         "observed_at": now - 10,
-        "resets_at": int(now - 1) if scenario == "new-week" else client.resets_at - int(scenario == "future-week"),
+        "resets_at": (
+            int(now - 1)
+            if scenario in {"new-week", "next-short-window"}
+            else client.resets_at - int(scenario in {"future-week", "premature-short-window"})
+        ),
     }
+    if scenario.endswith("short-window") and scenario not in {"wrong-short-window", "expired-short-window"}:
+        origin["limit_type"] = "five_hour"
     async with backend_with_client(monkeypatch, client) as backend:
-        assert await backend.recovered_weekly_quota(origin, str(tmp_path), "delegate", "execute") is recovered
+        assert await backend.recovered_quota(origin, str(tmp_path), "delegate", "execute") is recovered
     assert client.consume_count == 0
     assert [method for method, _ in client.requests].count("account/rateLimits/read") == 1
     assert all(method not in {"thread/start", "turn/start"} for method, _ in client.requests)
@@ -210,12 +240,12 @@ def test_weekly_recovery_cache_uses_paired_fresh_windows(monkeypatch, stamp, cle
     }
     windows = {"codex:primary": short, "codex:secondary": weekly}
     monkeypatch.setattr(usage_observation, "read_codex_quota", lambda *_args, **_kwargs: (windows, metadata))
-    assert codex_start._observed_weekly_quota_recovered(origin, 1000) is clear
+    assert codex_start._observed_quota_recovered(origin, 1000) is clear
     metadata["observed_at"] = stamp - 1
-    assert not codex_start._observed_weekly_quota_recovered(origin, 1000)
+    assert not codex_start._observed_quota_recovered(origin, 1000)
     metadata["observed_at"] = stamp
     windows["codex:primary"] = replace(short, used_percent=100)
-    assert not codex_start._observed_weekly_quota_recovered(origin, 1000)
+    assert not codex_start._observed_quota_recovered(origin, 1000)
 
 
 @pytest.mark.parametrize(

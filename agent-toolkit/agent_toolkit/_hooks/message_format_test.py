@@ -167,8 +167,11 @@ async def test_start_followup_and_auto_resume_generated_deliveries_reach_shared_
     async with manager.AgentsServerManager() as owner:
         bodies: list[str] = []
 
-        async def candidates(*_args: object, **_kwargs: object) -> tuple[list[tuple[str, str, str]], dict]:
-            return [("codex", "gpt-6.1-sol", "medium")], {}
+        async def candidates(
+            *_args: object, **_kwargs: object
+        ) -> tuple[list[tuple[str, str, str]], dict, tuple[str, str, str]]:
+            preferred = ("codex", "gpt-6.1-sol", "medium")
+            return [preferred], {}, preferred
 
         async def initialize(engine: str, body: str, cwd: str, *_args: object, **_kwargs: object) -> SessionState:
             bodies.append(body)

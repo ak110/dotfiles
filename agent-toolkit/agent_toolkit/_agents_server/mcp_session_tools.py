@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from mcp.types import ToolAnnotations
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
     from agent_toolkit._agents_server.service_context import ServiceManagers
 
-_SessionTool = Callable[..., Awaitable[dict[str, Any]]]
+_SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 
 
 def register_session_tools(

@@ -111,7 +111,7 @@ async def reset_before_start(
     if not isinstance(bucket, dict):
         return dataclasses.replace(selection, auto_reset_permitted=False)
     weekly = codex_weekly.select_weekly(fresh_limit).window
-    if weekly is None or not codex_providers.same_or_next_week(selection.reset_window, weekly.resetsAt, fresh_observed_at):
+    if weekly is None or not codex_providers.same_or_next_window(selection.reset_window, weekly.resetsAt, fresh_observed_at):
         return dataclasses.replace(selection, auto_reset_permitted=False)
     limit = codex_usage_limit.from_rate_limits(bucket)
     return dataclasses.replace(

@@ -116,12 +116,12 @@ async def test_weekly_fallback_checks_its_own_quota_only_at_continuation(monkeyp
         if evidence:
             current.preferred_codex_quota = {"provider": "openai"}
         check = AsyncMock(return_value=recovered)
-        previous_backend = manager._backend
+        previous_backend = manager._backend  # noqa: SLF001  # pylint: disable=protected-access
         monkeypatch.setattr(manager, "_resolve_start_candidates", AsyncMock(return_value=([preferred], {}, preferred)))
         monkeypatch.setattr(
             manager,
             "_backend",
-            lambda engine: SimpleNamespace(recovered_weekly_quota=check) if engine == "codex" else previous_backend(engine),
+            lambda engine: SimpleNamespace(recovered_quota=check) if engine == "codex" else previous_backend(engine),
         )
         assert (await manager.send_message(current.session_id, "稼働中の訂正"))["delivery"] == "steered"
         check.assert_not_awaited()

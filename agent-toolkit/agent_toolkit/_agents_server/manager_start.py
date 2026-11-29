@@ -399,6 +399,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         excluded_session_ids: dict[ModelCandidate, str] = {}
         candidate_actions: dict[ModelCandidate, str] = {}
         preferred_codex_quota: dict[str, Any] | None = None
+        uncertain_start = False
         display_label = label if label is not None else launch_kind
         parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
         for candidate_index, candidate in enumerate(candidates):
@@ -451,7 +452,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                 )
             except backends.StartCandidateUnavailable as exc:
                 if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
-                    preferred_codex_quota = exc.origin
+                    preferred_codex_quota = exc.origin  # pylint: disable=no-member
                 if exc.scope == "launch_engine":
                     excluded.update({item: exc.reason for item in candidates if item[0] == engine})
                     if exc.next_action:
@@ -482,6 +483,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             except Exception as exc:
                 if not backend_type.START_FAILURE_EXCLUDES_CANDIDATE:
                     raise
+                uncertain_start = True
                 reason = str(exc) or type(exc).__name__
                 excluded[candidate] = reason
                 if isinstance(exc, ActionableError):
@@ -585,7 +587,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             unavailable_response, unavailable_session = response, session
             excluded[candidate] = unavailable_reason
             if candidate == preferred and engine == "codex" and engine_availability.codex_quota_exclusion(unavailable_reason):
-                read_origin = getattr(self._backend(engine), "session_weekly_quota_origin", None)
+                read_origin = getattr(self._backend(engine), "session_quota_origin", None)
                 if callable(read_origin) and isinstance(origin := read_origin(session), dict):
                     preferred_codex_quota = origin
             if candidate_index + 1 < len(candidates):
@@ -610,6 +612,8 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             )
             unavailable_response["label"] = unavailable_session.label
             return unavailable_response
+        if not uncertain_start and (finish := HANDOFF_FINISH.get()):
+            await finish({"status": "failed"})
         raise ActionableRuntimeError(
             "no available model candidates: "
             f"{model_type}; excluded={excluded_candidate_payload(excluded, excluded_session_ids)}",

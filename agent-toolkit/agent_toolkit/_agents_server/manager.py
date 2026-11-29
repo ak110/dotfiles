@@ -307,7 +307,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             if quota is not None and preferred == previous_head:
                 recover = cast(
                     Callable[[dict[str, Any], str, state.LaunchKind, str], Awaitable[bool]] | None,
-                    getattr(self._backend("codex"), "recovered_weekly_quota", None),
+                    getattr(self._backend("codex"), "recovered_quota", None),
                 )
                 return recover is not None and await recover(quota, current.cwd, current.launch_kind, role)
         return False
