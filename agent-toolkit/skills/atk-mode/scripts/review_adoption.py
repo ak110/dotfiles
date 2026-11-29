@@ -820,7 +820,11 @@ def _period_events(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--since", required=True, metavar="DATE", help="今回の期間の開始日時（必須）。時差なしはローカル時刻。")
-    parser.add_argument("--until", metavar="DATE", help="今回の期間の終了日時。省略時は実行時刻。")
+    parser.add_argument(
+        "--until",
+        metavar="DATE",
+        help='今回の期間の終了日時。省略時は実行時刻。直前の同じ長さの期間も period: "previous" の行として出力する。',
+    )
     parser.add_argument(
         "--private-notes",
         type=Path,

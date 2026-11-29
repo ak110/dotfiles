@@ -93,6 +93,7 @@ def test_intake_repo_edit_notice_once_per_human_input(tmp_path, monkeypatch, cap
 @pytest.mark.parametrize(
     ("host", "entry", "context"),
     [
+        ("claude", "/atk-mode", {}),
         ("codex", "$atk-mode", {"turn_id": "turn"}),
         ("agy", "/atk-mode", {"runtime": "agy"}),
     ],
@@ -112,12 +113,19 @@ def test_named_intake_entry_tracks_human_prompts(tmp_path, monkeypatch, capsys, 
         return capsys.readouterr().out
 
     def patch(turn):
-        payload = {
-            **base,
-            "turn_id": str(turn),
-            "tool_name": "apply_patch",
-            "tool_input": {"command": "*** Begin Patch\n*** Add File: example.txt\n+new\n*** End Patch"},
-        }
+        if host == "claude":
+            payload = {
+                **base,
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(repo / "example.txt"), "content": "new\n"},
+            }
+        else:
+            payload = {
+                **base,
+                "turn_id": str(turn),
+                "tool_name": "apply_patch",
+                "tool_input": {"command": "*** Begin Patch\n*** Add File: example.txt\n+new\n*** End Patch"},
+            }
         assert dispatch.main(json.dumps(payload)) == 0
         return capsys.readouterr().out
 
@@ -125,11 +133,11 @@ def test_named_intake_entry_tracks_human_prompts(tmp_path, monkeypatch, capsys, 
     assert "セッション境界" not in patch(1)
     started = prompt(entry + " add-awi-by-user 登録して", 2)
     assert "セッション境界" in started
-    if host == "codex":
+    if host != "agy":
         assert "セッション境界" in patch(2)
         assert "セッション境界" not in patch(2)
     assert "セッション境界" in prompt("追加の変更をお願いします", 3)
-    if host == "codex":
+    if host != "agy":
         assert "セッション境界" in patch(3)
     assert "セッション境界" not in prompt(entry + " implement", 4, source="agent")
     followed = prompt("もう1件お願いします", 5)
