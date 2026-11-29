@@ -436,6 +436,10 @@ async def test_shared_manager_integrates_codex_start_and_send_message(
             "effort": "high",
             "fast_mode": False,
             "label": "delegate",
+            "launch_preference": {
+                "preferred": {"engine": "codex", "model": "gpt-test", "effort": "high"},
+                "reason": "preferred",
+            },
         }
         steered = await manager.send_message("thread-codex", "追加指示")
         assert steered == {"delivery": "steered", "label": "delegate"}

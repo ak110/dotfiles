@@ -278,6 +278,10 @@ async def test_resumed_session_keeps_every_launch_info_item(
         "followup_prompts": ("先行追送",),
         "final_responses": ((1, "先行応答"),),
         "terminal_error": None,
+        "launch_preference": {"preferred": {"engine": "codex", "model": "first", "effort": "high"}, "reason": "unavailable"},
+        "last_model_response_at": "2026-09-25T21:58:15+00:00",
+        "handoff_predecessor": "previous-session",
+        "preferred_codex_quota": {"limit_type": "five_hour"},
         "effort_levels": ("low", "medium", "high"),
         "effort_history": (("2026-09-25T21:58:14+00:00", "low", "medium", "parent"),),
     }

@@ -51,6 +51,83 @@ def _confirm_usage_limit_wait(session: SessionState) -> None:
     session.touch()
 
 
+async def reset_before_start(
+    client: JsonRpcProcess, selection: codex_providers.ProviderSelection
+) -> codex_providers.ProviderSelection:
+    initial = client.quota_binding
+    if initial is None or initial.weekly_id is None or initial.completed.generation != client.quota_generation:
+        raise AppServerError("Codex起動前の利用枠に対応するアカウントを確認できません")
+    account: codex_quota.Read | None = None
+    fresh_limit: dict[str, Any] | None = None
+    fresh_observed_at: float | None = None
+    generation = initial.completed.generation
+    root = await run_file_operation(state_paths.state_dir)
+
+    async def request(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        nonlocal account, fresh_limit, fresh_observed_at
+        if method == "account/rateLimitResetCredit/consume":
+            if not await run_file_operation(codex_auto_reset.enabled):
+                raise AppServerError("確認中にreset許可が変わった")
+            fresh_limit = None
+            fresh_observed_at = None
+            return await client.request_reset(method, params, generation=generation)
+        reading = await client.request_quota(method, params)
+        if method == "account/read":
+            account = reading
+            return reading.result
+        binding = codex_providers.binding_from_reads(account, reading)
+        if (
+            binding is None
+            or (binding.account, binding.contract, binding.weekly_id, binding.completed.generation)
+            != (initial.account, initial.contract, initial.weekly_id, generation)
+            or client.quota_generation != generation
+        ):
+            raise AppServerError("Codex起動前に照会したアカウント・契約・週次枠が一致しません")
+        fresh_limit = reading.result
+        fresh_observed_at = binding.completed.observed_at
+        return reading.result
+
+    try:
+        async with asyncio.timeout(AUTO_RESET_RPC_TIMEOUT):
+            result = await codex_auto_reset.check_auto_reset(
+                request,
+                state_dir=root,
+                rpc_timeout=AUTO_RESET_RPC_TIMEOUT,
+                configured=await run_file_operation(codex_auto_reset.enabled),
+                shared_notes=await run_file_operation(reset_reservations.shared_notes),
+                required_resets_at=selection.reset_window,
+            )
+            diagnostic = result.diagnostic
+    except (AppServerError, OSError, ValueError, TimeoutError) as error:
+        diagnostic = f"リセット結果を確認できません: {type(error).__name__}"
+    if client.quota_generation != generation:
+        raise AppServerError("Codex起動前にアカウントが切り替わった")
+    if diagnostic:
+        _LOG.info("Codex起動前の自動reset: %s", diagnostic)
+    if fresh_limit is None or fresh_observed_at is None or selection.reset_window is None:
+        return dataclasses.replace(selection, auto_reset_permitted=False)
+    by_id = fresh_limit.get("rateLimitsByLimitId")
+    bucket = by_id.get("codex") if isinstance(by_id, dict) else fresh_limit.get("rateLimits")
+    if not isinstance(bucket, dict):
+        return dataclasses.replace(selection, auto_reset_permitted=False)
+    weekly = codex_weekly.select_weekly(fresh_limit).window
+    if weekly is None or not codex_providers.same_or_next_window(selection.reset_window, weekly.resetsAt, fresh_observed_at):
+        return dataclasses.replace(selection, auto_reset_permitted=False)
+    limit = codex_usage_limit.from_rate_limits(bucket)
+    return dataclasses.replace(
+        selection,
+        ordinary_usage_allowed=(
+            fresh_limit.get("ordinaryUsageAllowed") is not False
+            and fresh_limit.get("spendControlReached") is not True
+            and bucket.get("spendControlReached") is not True
+            and codex_providers.recovered_subscription_windows(bucket, initial.weekly_id, fresh_observed_at)
+        ),
+        usage_limit_type=limit.limit_type if limit.resets_at is not None else selection.usage_limit_type,
+        usage_limit_resets_at=limit.resets_at if limit.resets_at is not None else selection.usage_limit_resets_at,
+        auto_reset_permitted=False,
+    )
+
+
 class CodexResetMixin:
     """Codexの利用上限待機と自動reset。
 

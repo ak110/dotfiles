@@ -71,6 +71,7 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                 },
                 "instruction": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "message": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+                "new_assignment": {"default": False, "type": "boolean"},
                 "prompt": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "session_id": {"type": "string"},
                 "supplement": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
@@ -129,6 +130,8 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                     "default": None,
                 },
                 "handoff_from": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+                "handoff_record_only": {"default": False, "type": "boolean"},
+                "handoff_retry_failed": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "label": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "mode": {
                     "anyOf": [{"enum": ["task", "delegate", "explore", "write", "shell"], "type": "string"}, {"type": "null"}],

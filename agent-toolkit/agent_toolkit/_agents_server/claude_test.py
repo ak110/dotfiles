@@ -351,6 +351,7 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
                 await asyncio.sleep(0.01)
             assert client.disconnected is True
             assert session.session_id not in sessions
+            assert session.last_model_response_at is not None
             assert manager.expired_sessions == {
                 session.session_id: state.SessionResumeState(
                     session_id=session.session_id,
@@ -365,6 +366,7 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
                     created_at=session.created_at,
                     started_at=session.started_at,
                     updated_at=session.updated_at,
+                    last_model_response_at=session.last_model_response_at,
                     turn_seq=session.turn_seq,
                     status="completed",
                     agent_message="状態: completed\n結果: 完了",

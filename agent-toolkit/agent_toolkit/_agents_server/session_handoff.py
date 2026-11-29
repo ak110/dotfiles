@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import shlex
@@ -23,6 +24,22 @@ _FULL_HANDOFF_NOTICE = (
     "以下の引き継ぎ節を現在の開始条件として扱い、既存の記録を読む。"
 )
 _COMPACT_HANDOFF_NOTICE = "Codexの自動圧縮前に前任が止まったため、原本を参照して残工程を続ける。"
+_RECORD_HANDOFF_NOTICE = "前任の引き継ぎ記録から現在の成果と残工程を復元する。"
+
+
+def cache_window_elapsed(session: SessionState | SessionResumeState, now: datetime.datetime) -> bool:
+    lightweight = session.startup_profile == "lightweight" or (
+        session.startup_profile is None and session.launch_kind in {"explore", "write", "shell"}
+    )
+    if session.engine != "claude" or not lightweight:
+        return True
+    if session.last_model_response_at is None:
+        return True
+    try:
+        then = datetime.datetime.fromisoformat(session.last_model_response_at)
+    except ValueError:
+        return True
+    return then.tzinfo is None or now - then >= datetime.timedelta(minutes=5)
 
 
 def availability_reason(engine: str, status: str, error: Any) -> str | None:
@@ -39,7 +56,7 @@ def predecessor_error(session: SessionState | SessionResumeState) -> Any:
     return json.loads(session.terminal_error) if session.terminal_error is not None else None
 
 
-def prepare_prompt(session: SessionState | SessionResumeState) -> str:
+def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: bool = False) -> str:
     """会話の流れを生成し、追送と各turnの最終応答全文を元の起動本文へ加える。
 
     会話が分かる場合はセッションのmanaged-tempの子へ保存し、既存managed-tempと同じ保持期間で掃引される。
@@ -58,7 +75,13 @@ def prepare_prompt(session: SessionState | SessionResumeState) -> str:
                 f"前任のCodexの会話原本を読めません: session_id={session.session_id}",
                 next_action="`atk agents logs <前任session_id>`で記録の所在を確かめ、解消後に同じ引き継ぎ起動を再発行する",
             ) from error
-        return _prepare_compact_prompt(session, rollout)
+        return _prepare_record_prompt(session, rollout, _COMPACT_HANDOFF_NOTICE)
+    if record_only:
+        located = record_paths.find_session_record(session.session_id)
+        record = (
+            located.paths[0] if located is not None and len(located.paths) == 1 and located.engine == session.engine else None
+        )
+        return _prepare_record_prompt(session, record, _RECORD_HANDOFF_NOTICE)
     record = record_paths.find_session_record(session.session_id)
     if record is None or len(record.paths) != 1 or record.engine != session.engine:
         raise ActionableError(
@@ -164,10 +187,10 @@ def _continued_prompt(original: str, path: str | None) -> str:
     )
 
 
-def _prepare_compact_prompt(session: SessionState | SessionResumeState, record: pathlib.Path) -> str:
+def _prepare_record_prompt(session: SessionState | SessionResumeState, record: pathlib.Path | None, notice: str) -> str:
     original, _notice = delegated_session.split_own_contract_notice(session.prompt)
-    for notice in (_COMPACT_HANDOFF_NOTICE, _FULL_HANDOFF_NOTICE):
-        original = original.partition(f"\n\n{_HANDOFF_HEADING}\n{notice}")[0]
+    for preceding in (_COMPACT_HANDOFF_NOTICE, _FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE):
+        original = original.partition(f"\n\n{_HANDOFF_HEADING}\n{preceding}")[0]
     path = delegated_session.prompt_handoff_path(original)
     try:
         if path is None or not stat.S_ISREG(pathlib.Path(path).stat().st_mode):
@@ -177,23 +200,24 @@ def _prepare_compact_prompt(session: SessionState | SessionResumeState, record: 
                 raise OSError("引き継ぎ記録が空")
     except OSError as error:
         raise ActionableError(
-            f"自動圧縮前の引き継ぎ記録を読めません: session_id={session.session_id}, {error}",
+            f"前任の引き継ぎ記録を読めません: session_id={session.session_id}, {error}",
             next_action="前任の記録と確定済みの成果を保持し、引き継ぎ記録を回復してから同じ引き継ぎを発行する",
         ) from error
     lines = [
         _continued_prompt(original, path),
         "",
         _HANDOFF_HEADING,
-        _COMPACT_HANDOFF_NOTICE,
+        notice,
         f"前任session: {session.session_id}",
         f"引き継ぎ記録: {path}",
-        f"会話の原本: {record.resolve()}",
         "引き継ぎ記録を最初に読み、最新の追送・認可と終端までの進捗を会話の原本と照合する。"
         "以前の交代があれば原本内にある参照をたどり、未反映の指示を確かめる。"
         "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
         "同じ管理サービスの直属の子は、この起動が委譲元に返った後にMCPの`collect_handoff`で未回収の通知と結果を受け取る。"
         "回収結果のsession_idに限り`show`と`send_message`を使える。",
     ]
+    if record is not None:
+        lines.append(f"会話の原本: {record.resolve()}")
     if session.followup_prompts:
         # Codexの原本に未反映の配送済み追送も後任へ渡す。pyfltr: allow-comment
         directory = managed_temp.create_output_temp("session-handoff")

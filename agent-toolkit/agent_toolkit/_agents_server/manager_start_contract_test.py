@@ -55,7 +55,8 @@ async def test_execute_default_is_medium_and_recognizes_only_the_exec_lane_role(
             selected = kwargs.get("exec_lane", False)
             assert stage == "execute" and selected is exec_lane
             candidates = atk_config.parse_unresolved_model_candidates(stage, exec_lane=selected)
-            return [(engine, "test", effort) for engine, _, effort in candidates if engine == "codex"], {}
+            codex_candidates = [(engine, "test", effort) for engine, _, effort in candidates if engine == "codex"]
+            return codex_candidates, {}, codex_candidates[0]
 
         agents_server_support.install_backend(current, "codex", ObservedBackend(current.sessions, "codex"))
         monkeypatch.setattr(current, "_startup_documents", lambda *_args: [])
@@ -394,9 +395,9 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
             assert "解除予定=2033-05-18T03:33:20+00:00" in reason
             assert "`codex_worker_connections`に他の利用可能な接続先が無い" in reason
             assert len(selected.start_calls) == 1
-    # 接続先は1件も試さない。保持期間内の2回目は記録済みの理由で除外し、Codexの確認も省く。
-    assert [method for method, _ in clients[0].requests] == ["config/read", "account/read", "account/rateLimits/read"]
-    assert not clients[1].requests
+    quota_checks = ["config/read", "account/read", "account/rateLimits/read"]
+    for client in clients:
+        assert [method for method, _ in client.requests] == quota_checks
 
 
 @pytest.mark.asyncio

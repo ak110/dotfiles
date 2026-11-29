@@ -30,30 +30,25 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.asyncio
-async def test_late_engine_unavailability_carries_over_to_next_start(
+async def test_late_quota_failure_rechecks_first_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """開始確認の上限後に失敗した候補を、同じ起動条件の次回から除外する。"""
     candidates = [("codex", "first", "high"), ("codex", "second", "medium")]
     async with _carry_over_late_unavailability(monkeypatch, tmp_path, candidates) as (manager, available):
         response = await manager.start("plan", "再試行", str(tmp_path))
 
-        assert response["model"] == "second"
-        assert response["effort"] == "medium"
-        assert available.start_calls == [("second", "medium", "delegate")]
+        assert response["model"] == "first"
+        assert response["effort"] == "high"
+        assert available.start_calls == [("first", "high", "delegate")]
 
 
-@pytest.mark.parametrize(
-    ("providers", "expected_model", "expected_effort"), [("", "second", "medium"), ("subscription,payg", "first", "high")]
-)
+@pytest.mark.parametrize("providers", ["", "subscription,payg"])
 @pytest.mark.asyncio
-async def test_carried_over_exclusion_survives_a_successful_start(
+async def test_quota_failure_does_not_poison_the_next_start(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     providers: str,
-    expected_model: str,
-    expected_effort: str,
 ) -> None:
     if providers:
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_CONNECTIONS", providers)
@@ -63,14 +58,9 @@ async def test_carried_over_exclusion_survives_a_successful_start(
         following = await manager.start("plan", "通常起動", str(tmp_path))
 
         for response in (recovered, following):
-            assert response["model"] == expected_model
-            if providers:
-                assert "excluded_candidates" not in response
-            else:
-                assert response["excluded_candidates"] == [
-                    {"engine": "codex", "model": "first", "effort": "high", "reason": "usageLimitExceeded"}
-                ]
-        assert available.start_calls == [(expected_model, expected_effort, "delegate")] * 2
+            assert response["model"] == "first"
+            assert "excluded_candidates" not in response
+        assert available.start_calls == [("first", "high", "delegate")] * 2
 
 
 @pytest.mark.asyncio
@@ -100,7 +90,9 @@ async def test_shell_launch_carries_over_candidate_within_shell_launch_kind(
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     async with server_manager.AgentsServerManager() as manager:
         failure_release = asyncio.Event()
-        delayed = DelayedUnavailableBackend(manager.sessions, "codex", manager._condition, failure_release=failure_release)
+        delayed = DelayedUnavailableBackend(
+            manager.sessions, "codex", manager._condition, error=_codex_model_rejected_error(), failure_release=failure_release
+        )
         _install_backend(manager, "codex", delayed)
 
         await manager.start_shell("make test", str(tmp_path), "終了状態だけ")
@@ -118,16 +110,12 @@ async def test_shell_launch_carries_over_candidate_within_shell_launch_kind(
         assert available.start_calls == [("first", "high", "explore"), ("second", "medium", "shell")]
 
 
-@pytest.mark.parametrize(
-    ("providers", "expected_model", "expected_effort"), [("", "second", "medium"), ("subscription,payg", "first", "high")]
-)
+@pytest.mark.parametrize("providers", ["", "subscription,payg"])
 @pytest.mark.asyncio
-async def test_stop_without_wait_carries_over_unavailable_candidate(
+async def test_stop_without_wait_does_not_skip_the_quota_recheck(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     providers: str,
-    expected_model: str,
-    expected_effort: str,
 ) -> None:
     if providers:
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_CONNECTIONS", providers)
@@ -139,20 +127,16 @@ async def test_stop_without_wait_carries_over_unavailable_candidate(
 
         response = await manager.start("plan", "再試行", str(tmp_path))
 
-        assert response["model"] == expected_model
-        assert available.start_calls == [(expected_model, expected_effort, "delegate")]
-        if providers:
-            assert "excluded_candidates" not in response
-        else:
-            assert response["excluded_candidates"][0]["reason"] == "usageLimitExceeded"
+        assert response["model"] == "first"
+        assert available.start_calls == [("first", "high", "delegate")]
+        assert "excluded_candidates" not in response
 
 
 @pytest.mark.asyncio
-async def test_expired_kill_keeps_carried_over_unavailable_candidate(
+async def test_expired_kill_does_not_skip_the_quota_recheck(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    """期限切れsessionへのkillだけを経た可用性失敗も、次回起動から除外する。"""
     candidates = [("codex", "first", "high"), ("codex", "second", "medium")]
     async with _start_late_unavailability(monkeypatch, tmp_path, candidates) as (manager, failed):
         manager.sessions[failed["session_id"]].retention_deadline = asyncio.get_running_loop().time() - 1
@@ -162,8 +146,77 @@ async def test_expired_kill_keeps_carried_over_unavailable_candidate(
 
         response = await manager.start("plan", "再試行", str(tmp_path))
 
-        assert response["model"] == "second"
-        assert available.start_calls == [("second", "medium", "delegate")]
+        assert response["model"] == "first"
+        assert available.start_calls == [("first", "high", "delegate")]
+
+
+@pytest.mark.parametrize(
+    ("policy", "limit", "expected"),
+    [
+        ("always", "seven_day", "codex"),
+        ("always", None, "codex"),
+        ("five-hour", "five_hour", "codex"),
+        ("five-hour", "seven_day", "claude"),
+        ("five-hour", None, "claude"),
+        ("never", "five_hour", "claude"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_codex_limit_uses_current_wait_policy(monkeypatch, tmp_path, policy, limit, expected):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_USAGE_LIMIT_WAIT", policy)
+    async with _manager_with_fake("claude") as (manager, claude):
+        codex = UnavailableStartBackend(
+            manager.sessions, "codex", error={"codexErrorInfo": "usageLimitExceeded", "usageLimit": {"type": limit}}
+        )
+        _install_backend(manager, "codex", codex)
+        response = await manager.start("plan", "調査", str(tmp_path))
+        assert response["engine"] == expected
+        assert bool(claude.start_calls) == (expected == "claude")
+
+
+@pytest.mark.asyncio
+async def test_old_provider_quota_record_does_not_skip_codex(monkeypatch, tmp_path):
+    candidate = ("codex", "first", "high")
+    candidates = [candidate, ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    unavailable_candidates.record_unavailable_candidate(
+        "plan",
+        "delegate",
+        candidate,
+        "Codexの接続を開始していない（provider=openai）: ordinaryUsageAllowed=false",
+        now=datetime.datetime.now(datetime.UTC),
+    )
+    async with _manager_with_fake("codex") as (manager, backend):
+        response = await manager.start("plan", "調査", str(tmp_path))
+        assert response["engine"] == "codex"
+        assert backend.start_calls == [("first", "high", "delegate")]
+        assert response["launch_preference"] == {
+            "preferred": {"engine": "codex", "model": "first", "effort": "high"},
+            "reason": "preferred",
+        }
+
+
+@pytest.mark.asyncio
+async def test_start_and_show_share_the_preferred_candidate_and_reason(monkeypatch, tmp_path):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    async with _manager_with_fake("claude") as (manager, _claude):
+        backend = UnavailableStartBackend(manager.sessions, "codex", error=_codex_model_rejected_error())
+        _install_backend(manager, "codex", backend)
+        start = await manager.start("plan", "調査", str(tmp_path))
+        [item] = (await manager.list_sessions())["sessions"]
+        show = await manager.show_session(start["session_id"])
+        assert (
+            start["launch_preference"]
+            == item["launch_preference"]
+            == {
+                "preferred": {"engine": "codex", "model": "first", "effort": "high"},
+                "reason": "unavailable",
+            }
+        )
+        assert show["launch_preference"] == {**start["launch_preference"], "detail": "modelRejected"}
 
 
 @pytest.mark.asyncio
