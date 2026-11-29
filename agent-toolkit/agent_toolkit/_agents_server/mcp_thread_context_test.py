@@ -16,6 +16,7 @@ from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, launch_requests, mcp_tools, shared_roots, state, wait_targets
+from agent_toolkit._agents_server import manager as manager_module
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import registry_index, session_registry, state_paths
@@ -69,7 +70,7 @@ def _configured(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> list
         created.append((result, backend))
         return result
 
-    monkeypatch.setattr(mcp_tools, "AgentsServerManager", manager)
+    monkeypatch.setattr(manager_module, "AgentsServerManager", manager)
     monkeypatch.setattr(mcp_tools, "_MANAGER", AgentsServerManager(launcher_environment={}))
     return created
 

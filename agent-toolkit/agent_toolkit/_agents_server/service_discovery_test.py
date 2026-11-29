@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import pathlib
 import sys
 import time
@@ -12,7 +13,7 @@ from mcp.types import Tool
 from agent_toolkit._agents_server import mcp_tools, service, service_forward, service_transport
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import runtime_environment, service_distribution
+from agent_toolkit._common import plugin_environment, runtime_environment, service_distribution
 
 _INITIALIZE = {
     "protocolVersion": "2025-11-25",
@@ -76,7 +77,9 @@ async def test_stdio_discovery_while_preparing(
     environment = {
         **host_environ(),
         "XDG_STATE_HOME": str(state),
+        "XDG_CACHE_HOME": str(tmp_path / "cache"),
         "PYTHONPATH": str(plugin),
+        plugin_environment.RUNTIME_DATA_ENV: str(tmp_path / "runtime"),
         service_distribution.UPDATE_ENV: "1",
     }
     environment.pop(service_distribution.SCOPE_ENV, None)
@@ -136,7 +139,10 @@ async def test_stdio_discovery_while_preparing(
         if function is service_transport.receive:
             if "method" in result:
                 forwarded.append(result)
-            if result.get("kind") == "redirect_ack":
+            if switching and result.get("kind") == "redirect_ack":
+                # pyfltr: allow-comment 旧世代の登録が再接続より先に回収される順序を固定する。
+                registry.retire(generation, service_transport.process_identity(os.getpid()))
+                assert generation not in registry.generations()
                 acknowledged.set()
         return result
 
@@ -250,6 +256,8 @@ async def test_stdio_discovery_while_preparing(
                     updates.append(reply)
                     reply = await response(5)
                 assert reply == {"jsonrpc": "2.0", "id": 7, "result": {}}
+                assert (current := registry.current()) is not None and current["process"] == record["process"]
+                assert generation not in registry.generations()
                 assert updates == [_TOOLS_CHANGED, _TOOLS_CHANGED]
                 assert [item["method"] for item in forwarded] == [
                     "initialize",

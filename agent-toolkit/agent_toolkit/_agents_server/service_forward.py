@@ -155,12 +155,21 @@ def _launch_service(
 
 
 def ensure_service(
-    caller: runtime_environment.CallerContext, root: pathlib.Path, *, python: pathlib.Path | None = None
+    caller: runtime_environment.CallerContext,
+    root: pathlib.Path,
+    *,
+    python: pathlib.Path | None = None,
+    published: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """起動を世代ごとに合流し、MCPの通常導入経路だけでreadyへ到達させる。
 
     呼出元の環境が`DEFER_PUBLISH_ENV`を指定していれば、readyの世代を受付先として公開せずに返す。
     """
+    if published is not None:
+        # pyfltr: allow-comment 旧世代の回収後にコードから候補を求めると、退役済み世代を最新候補にできてしまう。
+        if service_transport.process_alive(published["process"]):
+            return published
+        root = pathlib.Path(published.get("root", root))
     publish = caller.environment.get(DEFER_PUBLISH_ENV) != "1"
     caller = service_transport.plugin_caller(caller, root)
     directory = service_transport.namespace(caller)
@@ -797,7 +806,7 @@ def forward(
                 raise RuntimeError("管理サービスの接続が応答の無いまま繰り返し終了しました")
             previous_reconnect = current["process"]
             previous_progress = bridge.progress
-            target = ensure_service(caller, pathlib.Path(current.get("root", root)), python=python)
+            target = ensure_service(caller, root, python=python, published=current)
     except KeyboardInterrupt:
         return 128 + (received_signal or signal.SIGINT)
     except Exception as error:

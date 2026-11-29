@@ -463,6 +463,9 @@ async def _ensure_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(service_forward.plugin_environment, "prepared_python", launch)
     with pytest.raises(_Launch):
         service_forward.ensure_service(runtime_environment.CallerContext({}, tmp_path), tmp_path)
+    published = {"generation": "G1", "process": _REUSED, "root": str(tmp_path)}
+    with pytest.raises(_Launch):
+        service_forward.ensure_service(runtime_environment.CallerContext({}, tmp_path), tmp_path, published=published)
     request.assert_not_called()
 
 

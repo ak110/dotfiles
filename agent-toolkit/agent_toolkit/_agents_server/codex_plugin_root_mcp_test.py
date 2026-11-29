@@ -88,6 +88,30 @@ def _copy_plugin_distribution(plugin: pathlib.Path, destination: pathlib.Path) -
         shutil.copy2(source, target, follow_symlinks=False)
 
 
+@pytest.mark.asyncio
+async def test_discovery_does_not_retain_versioned_distribution(
+    tmp_path: pathlib.Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    host_environ: Callable[[], dict[str, str]],
+) -> None:
+    plugin = pathlib.Path(__file__).resolve().parents[2]
+    version = json.loads((plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+    source = tmp_path / "distribution" / version
+    _copy_plugin_distribution(plugin, source)
+    environment = _real_mcp_environment(tmp_path, tmp_path_factory, host_environ)
+    parameters = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "agent_toolkit._agents_server.mcp_discovery"],
+        cwd=source,
+        env={**environment, "PYTHONPATH": str(source)},
+    )
+    async with stdio_client(parameters) as streams, ClientSession(*streams) as client:
+        await client.initialize()
+        assert {tool.name for tool in (await client.list_tools()).tools} == EXPECTED_TOOL_NAMES
+    assert not (tmp_path / "runtime-state/agent-toolkit/plugin-root-leases").exists()
+    assert not list(tmp_path.rglob(".agent-toolkit-plugin-root.json"))
+
+
 @pytest.mark.timeout(180)
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("share_package_caches")
@@ -137,6 +161,9 @@ async def test_stable_plugin_root_shared_across_processes(
                     assert initialized.server_info.name == "agents_server"
                     tools = {tool.name for tool in (await client.list_tools()).tools}
                     assert tools == EXPECTED_TOOL_NAMES
+                    if index == 0:
+                        # pyfltr: allow-comment initializeと一覧は公開前にも返るため、実サービスの応答を待ってから登録を読む。
+                        await client.send_ping()
                     clients.append(client)
                     records = [json.loads(path.read_text(encoding="utf-8")) for path in lease_directory.glob("*.json")]
                     leases = [record for record in records if "path" in record]
