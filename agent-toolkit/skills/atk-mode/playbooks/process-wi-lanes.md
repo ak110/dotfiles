@@ -156,7 +156,7 @@
 メインがmerge競合の判断を受け取った場合は、レーン担当が確定できる解消を一律に止めず、必要な判断と解消差分の独立文脈レビューを区別して、次のように扱う。
 
 1. 同じレーン担当のthreadへ競合の解消を指示する（別の修正担当を起こさずに同じ担当で解く）。
-   同じthreadを続けられない場合は、`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`「継続と新規起動」に従い、新しいレーン担当へ`再開位置`として`~/.claude/plans`配下の計画ファイルの絶対パスを渡す。
+   同じthreadを続けられない場合は、`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`「継続と新規起動」に従い、新しいレーン担当へ`再開位置`として処理対象WI一覧の絶対パスを渡す。
 2. レーン担当は本節の手順1〜3を同じthreadで終える。
 3. 新しいHEADで受理した証拠とmanifestを保ち、`agent-toolkit:atk-mode/playbooks/lane-receipt.md`の統合前の検収に従って再開させる。
    既存の実装OIDの書換えや旧新の対応表は求めない。

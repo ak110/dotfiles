@@ -450,6 +450,24 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
         assert first["width"] >= 44 and second["width"] >= 44
         reply = page.locator("#detail .kind-assistant .event-markdown").first
         await playwright.async_api.expect(reply).to_be_in_viewport(ratio=1)
+        search = toolbar.get_by_label("記録内検索")
+        await search.fill("Codex")
+        previous_match = toolbar.get_by_role("button", name="前の一致")
+        next_match = toolbar.get_by_role("button", name="次の一致")
+        await next_match.tap()
+        for match in (previous_match, next_match):
+            box = await match.bounding_box()
+            assert box is not None
+            assert box["width"] >= 44 and box["height"] >= 44
+        await playwright.async_api.expect(search).to_have_value("Codex")
+        assert await search.evaluate("""input => {
+          const style = getComputedStyle(input);
+          const canvas = document.createElement('canvas').getContext('2d');
+          canvas.font = style.font;
+          const textWidth = canvas.measureText(input.value).width;
+          const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
+          return input.clientWidth >= textWidth + padding + parseFloat(style.fontSize);
+        }""")
     finally:
         await touch.close()
 

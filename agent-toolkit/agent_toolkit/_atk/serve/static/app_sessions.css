@@ -524,10 +524,17 @@ body[data-screen="agents"] {
   align-items: center;
 }
 .reading-search input { flex: 1 1 10ch; }
+.reading-search:has(output:not(:empty)) input { min-inline-size: 12ch; }
+.reading-search .browse-icon-action {
+  min-inline-size: var(--control-height);
+}
 #screen-sessions .reading-tools > .reading-search {
   flex: 1 1 20ch;
   flex-wrap: nowrap;
   min-inline-size: 0;
+}
+#screen-sessions .reading-tools > .reading-search:has(output:not(:empty)) {
+  min-inline-size: min-content;
 }
 .reading-search output, .reading-filter, .reading-navigation { white-space: nowrap; }
 .reading-filter {
