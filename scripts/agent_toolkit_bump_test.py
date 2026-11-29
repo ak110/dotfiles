@@ -483,7 +483,7 @@ def test_called_checkout_is_bound_before_writing(
     for root in (parent, child):
         _make_repo(root)
         init_repository(root, commit_message="initial")
-        git_output(root, "update-ref", "refs/remotes/origin/develop", "HEAD")
+        git_output(root, "update-ref", "refs/remotes/origin/master", "HEAD")
         codex_plugin_manifests.sync(root)
         for plugin in antigravity_plugin.PLUGIN_NAMES:
             antigravity_plugin.sync(root, plugin)
@@ -567,7 +567,7 @@ class TestResolveBaseVersion:
     def test_does_not_fall_back_when_published_version_cannot_be_read(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        git_output(tmp_path, "update-ref", "refs/remotes/origin/develop", "HEAD")
+        git_output(tmp_path, "update-ref", "refs/remotes/origin/master", "HEAD")
         monkeypatch.setattr(bump, "_read_version_at", self._fake_reader({"origin/HEAD": "0.9.0"}))
         assert bump.resolve_base_version(self._TARGET) is None
 

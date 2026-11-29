@@ -7,7 +7,7 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import runtime_environment
 
 _GENERATION = re.compile(r"[a-f0-9]{64}")
-_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 
 
 def agents_directory() -> pathlib.Path:

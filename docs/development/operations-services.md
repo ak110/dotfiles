@@ -41,7 +41,8 @@
 1. CIと必要なリリースの検収結果から、ホストが追跡する公開系統の完全OIDを渡す。
    developを追跡するホストには検収済みのdevelop、masterを追跡するホストには検収済みのmasterのOIDを使う。
    主checkoutの現在のHEADでは代用しない。
-   配布物のバージョンは `git show <公開OID>:agent-toolkit/.claude-plugin/plugin.json` の `version` を使い、OIDとともに記録する。
+   配布物の公開版は `git show <公開OID>:agent-toolkit/.claude-plugin/plugin.json` の `version` で確かめる。
+   developではその公開版に、対象コミットまでのコミット数を第4成分として付けた開発版を使う。
 2. 対象ホストで `update-dotfiles` を実行し、成功を確認する。
    稼働中のunitを使うホストでは `systemctl --user restart atk-serve.service` を実行する。
    `systemctl --user show atk-serve.service --property=LoadState --property=ActiveState --property=SubState` で稼働を確認する。

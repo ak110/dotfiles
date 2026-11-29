@@ -199,7 +199,7 @@ overrides = [{ when = "DOTFILES_FILE_LINES_ALL", file-lines-pass-filenames = fal
 # サブプロジェクト基準で解決できなくなる。判定はリポジトリ全体の履歴を使うため分割を無効にする。
 statusline-version-subproject-aware = false
 statusline-version = false
-# 配布プラグインの版数据置き検査は公開担当がpush前のローカル検証で`--enable=plugin-version`を指定して起動する。
+# 配布プラグインの版数検査は公開担当がmasterへの反映前のローカル検証で`--enable=plugin-version`を指定して起動する。
 # 判定はリポジトリ全体の履歴を使うため、サブプロジェクトへの分割を無効にする。
 plugin-version-subproject-aware = false
 plugin-version = false
