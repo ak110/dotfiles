@@ -72,7 +72,7 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
 )
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks import session_title, termination_evidence, work_contract
-lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+lazy from agent_toolkit._hooks.host import is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 lazy from agent_toolkit._hooks.pretooluse import intake_edit
 
 _SKILL_COMMAND_PATTERN = re.compile(r"\A(?:agent-toolkit:)?([A-Za-z0-9][A-Za-z0-9_-]*)\b")
@@ -179,7 +179,6 @@ def main(payload_text: str) -> int:
         return 0
 
     is_codex = is_codex_payload(payload)
-    is_antigravity = is_antigravity_payload(payload)
     delegated = is_delegated(os.environ)
     is_normal_prompt = not _is_machine_injected(payload, prompt)
     command_text = prompt.lstrip(" \t")
@@ -195,7 +194,7 @@ def main(payload_text: str) -> int:
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
     try:
-        if is_normal_prompt and named_by_entry and (is_codex or is_antigravity) and not payload.get("agent_id"):
+        if is_normal_prompt and named_by_entry and not payload.get("agent_id"):
             termination_evidence.observe_user(payload_text, entry_work=work)
         else:
             termination_evidence.observe_user(payload_text)
@@ -266,7 +265,7 @@ def main(payload_text: str) -> int:
                 notices.append(_work_contract_notice(session_id, contract_notice))
         notices.extend(content_notices(prompt, "user_prompt_submit"))
         notices.append(_utterance_notice())
-        if (is_codex or is_antigravity) and (boundary := intake_edit.prompt_notice(payload, session_id)):
+        if boundary := intake_edit.prompt_notice(payload, session_id):
             notices.append(boundary)
     if self_check_notice is not None:
         notices.append(self_check_notice)

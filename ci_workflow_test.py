@@ -383,6 +383,8 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert "-p agent_toolkit._testing.pytest_plugin" in command
     assert command.strip().endswith('--junitxml="$junit"')
     assert failure["if"] == "${{ failure() }}"
+    assert failure["id"] == "evidence"
+    assert "continue-on-error" not in failure
     assert workflow_mapping(failure["with"]) == {
         "name": "browser-failure-${{ github.job }}-${{ strategy.job-index }}",
         "path": "${{ runner.temp }}/browser-failure-*",
@@ -400,6 +402,16 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
         "path": "${{ steps.pytest.outputs.junit }}",
         "if-no-files-found": "ignore",
     }
+    summary = steps[pytest_index + 3]
+    assert summary["continue-on-error"] == "true"
+    assert summary["if"] == "${{ !cancelled() }}"
+    values = workflow_mapping(summary["env"])
+    assert values["DEPENDENCY_STATUS"] == "${{ steps.dependencies.outcome }}"
+    assert values["CHROMIUM_STATUS"] == "${{ steps.chromium.outcome }}"
+    assert values["JUNIT_ID"] == "${{ steps.junit.outputs.artifact-id }}"
+    assert values["EVIDENCE_ID"] == "${{ steps.evidence.outputs.artifact-id }}"
+    assert "試験の開始前に失敗" in str(summary["run"])
+    assert '>> "$GITHUB_STEP_SUMMARY"' in str(summary["run"])
 
 
 def test_linux_job_places_temporary_files_on_runner_disk(workflow_data: dict[str, object]) -> None:

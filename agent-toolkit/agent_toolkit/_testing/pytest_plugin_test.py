@@ -21,6 +21,168 @@ from agent_toolkit._testing.pytest_plugin_support import _config
 # pylint: disable=protected-access
 
 
+def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "conftest.py").write_text(
+        textwrap.dedent("""\
+            from pathlib import Path
+
+            import pytest
+            import pytest_asyncio
+
+            from agent_toolkit._atk.serve.browser_support_test import _browser_fixture as browser
+            from agent_toolkit._testing import pytest_plugin
+
+            class FakeContext:
+                def __init__(self, browser, number):
+                    self.browser = browser
+                    self.number = number
+                    self.tracing = self
+                    self.pages = [self]
+
+                async def start(self, **kwargs):
+                    pass
+
+                def save(self, path):
+                    if self.number == 2 and self.browser.mode in ("call-save-error", "save-only"):
+                        path.write_text("partial")
+                        raise OSError("保存失敗")
+                    path.write_text("complete")
+
+                async def screenshot(self, *, path):
+                    self.save(path)
+
+                async def stop(self, *, path):
+                    self.save(path)
+
+                async def close(self, **kwargs):
+                    self.browser.contexts.remove(self)
+                    if self.number == 2 and self.browser.mode in ("teardown", "both"):
+                        raise RuntimeError("close context")
+
+            class FakeBrowser:
+                def __init__(self, mode):
+                    self.mode = mode
+                    self.contexts = []
+
+                async def new_context(self):
+                    context = FakeContext(self, len(self.contexts) + 1)
+                    self.contexts.append(context)
+                    return context
+
+            @pytest.fixture
+            def shared_serve_browser(mode):
+                if mode == "no-directory":
+                    raise RuntimeError("shared browser startup")
+                return FakeBrowser(mode)
+
+            @pytest.fixture
+            def browser_evidence_root():
+                return Path(__file__).parent
+
+            @pytest_asyncio.fixture(loop_scope="session")
+            async def prepared(browser, mode):
+                await browser.new_context()
+                await browser.new_context()
+                if mode in ("setup", "both"):
+                    raise RuntimeError("create context")
+
+            def pytest_configure():
+                original = Path.write_text
+                checks = iter(range(16))
+
+                def write(path, body, *args, **kwargs):
+                    if path.name == "failure.txt" and "[call-save-error]" in body:
+                        original(path, "partial", *args, **kwargs)
+                        raise OSError("詳細の保存失敗")
+                    return original(path, body, *args, **kwargs)
+
+                Path.write_text = write
+                pytest_plugin._tracker_state = lambda: (42, 1.0, next(checks) != 15)
+            """),
+        encoding="utf-8",
+    )
+    probe = tmp_path / "probe_test.py"
+    probe.write_text(
+        textwrap.dedent("""\
+            import pytest
+
+            @pytest.mark.asyncio(loop_scope="session")
+            @pytest.mark.parametrize("mode", [
+                "no-directory", "setup", "call", "teardown", "both", "call-save-error", "save-only", "tracker",
+            ])
+            async def test_probe(prepared, mode):
+                if mode in ("call", "call-save-error"):
+                    raise RuntimeError("browser operation")
+            """),
+        encoding="utf-8",
+    )
+    summary = tmp_path / "job-summary.md"
+    environment = {
+        **os.environ,
+        "GITHUB_STEP_SUMMARY": str(summary),
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+        "PYFLTR_CACHE_DIR": str(tmp_path / "pyfltr"),
+    }
+    environment.pop("PYTEST_ADDOPTS", None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-rA",
+            "-o",
+            "addopts=",
+            "-p",
+            pytest_plugin.__name__,
+            "-p",
+            "pytest_asyncio.plugin",
+            str(probe),
+        ],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "PASSED probe_test.py::test_probe[save-only]" in result.stdout
+    rows = [line.removeprefix("- ") for line in summary.read_text(encoding="utf-8").splitlines() if line.startswith("- ")]
+    assert len(rows) == 7
+    assert all(row in result.stdout for row in rows)
+    cases = {
+        "no-directory": ("準備", "証拠なし（保存先の作成前に失敗）"),
+        "setup": ("準備", "trace: 2/2, PNG: 2"),
+        "call": ("試験中", "trace: 2/2, PNG: 2"),
+        "teardown": ("後始末", "trace: 2/2, PNG: 2"),
+        "both": ("準備・後始末", "trace: 2/2, PNG: 2"),
+        "call-save-error": ("試験中", "failure.txt: なし, trace: 1/2, PNG: 1"),
+        "tracker": ("後始末", "trace: 2/2, PNG: 2"),
+    }
+    for mode, (phases, evidence) in cases.items():
+        row = next(line for line in rows if f"[{mode}]" in line)
+        assert f"{phases}（最初: {phases.split('・', maxsplit=1)[0]}）" in row and evidence in row
+        if mode == "no-directory":
+            assert len(row.split(" / ")) == 2
+            continue
+        detail_path = pathlib.Path(row.split(" / ")[2]) / "failure.txt"
+        details = detail_path.read_text(encoding="utf-8")
+        if mode == "call-save-error":
+            assert all(
+                reason in row for reason in ("2-0.png: 保存失敗", "2-trace.zip: 保存失敗", "failure.txt: 詳細の保存失敗")
+            )
+            assert details == "partial"
+            assert (detail_path.parent / "2-0.png").read_text(encoding="utf-8") == "partial"
+            assert (detail_path.parent / "2-trace.zip").read_text(encoding="utf-8") == "partial"
+        else:
+            assert [line.removeprefix("## ") for line in details.splitlines() if line.startswith("## ")] == phases.split("・")
+            if mode == "tracker":
+                assert "resource_tracker生存検査" in details
+    assert len(list(tmp_path.glob("browser-failure-*"))) == 6
+
+
 @pytest.mark.parametrize("engine", sorted(backends.SUPPORTED_ENGINES))
 @pytest.mark.asyncio
 async def test_forbid_backend_process_rejects_every_supported_backend(
