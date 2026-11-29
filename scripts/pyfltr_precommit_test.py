@@ -78,13 +78,13 @@ def test_reuses_only_the_archived_dedicated_pytest_execution(
         recorded = time.time_ns() + (20 if case == "stale" else 70) * 1_000_000_000
         os.utime(marker, ns=(recorded, recorded))
         monkeypatch.setattr(sweep, "owner_alive", lambda _token: False)
-    options = ["--tb=short", "--basetemp", str(basetemp), "-n", "2"]
+    options = ["--basetemp", str(basetemp), "-n", "2", "--tb=short"]
     if case == "different-path":
-        options[2] = str(managed_temp.create_output_temp("pytest-verification") / "fixtures")
+        options[1] = str(managed_temp.create_output_temp("pytest-verification") / "fixtures")
     if case == "no-actual-basetemp":
-        del options[1:3]
+        del options[:2]
     if case == "narrowed-actual":
-        options += ["-k", "one"]
+        options[:0] = ["-k", "one"]
     calls = _install_pyfltr(
         monkeypatch,
         repository,

@@ -558,7 +558,7 @@ def _archived_coverage_problem(
 def _archived_basetemp_problem(argv: list[str], record: dict[str, typing.Any], basetemp: pathlib.Path) -> str:
     try:
         options = argv[argv.index("pytest") + 1 :]
-        value = _pytest_basetemp(options[1:] if options[:1] == ["--tb=short"] else options)
+        value = _pytest_basetemp(options[:-1] if options[-1:] == ["--tb=short"] else options)
         if (
             value is not None
             and pytest_verification_area.fixtures(value) == basetemp
@@ -776,9 +776,9 @@ def _run_basetemp(argv: object, *, allow_no_always: bool = False) -> pathlib.Pat
             raise ValueError(f"argv不適合: {token}は試験範囲を変えない引数と確認できない")
     try:
         value = _pytest_basetemp(shlex.split(pytest_args or ""))
-        return None if value is None else pytest_verification_area.fixtures(value)
     except ValueError as error:
-        raise ValueError(f"argv不適合: --pytest-args: {error}") from error
+        raise ValueError(f"argv不適合: --pytest-args={pytest_args}: {error}") from error
+    return None if value is None else pytest_verification_area.fixtures(value)
 
 
 def _required_run_targets(
@@ -844,7 +844,7 @@ def _check_planned_argv(value: str, review: object, *, base: str | None = None) 
             )
         elif reason.startswith("argv不適合: --commands"):
             action = "表示した必須コマンドを--commandsへ加え、run/ciの予定argvを--check-argvへ再度渡す。"
-        elif "--basetemp" in reason:
+        elif reason.startswith("--basetemp"):
             action = (
                 "現在のセッションのmanaged-temp直下に空のpytest-verification-*を作り、その直下のfixturesを1回だけ指定する。"
             )

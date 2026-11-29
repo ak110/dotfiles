@@ -23,7 +23,7 @@ def basetemps(argv: Iterable[str]) -> list[str]:
 
 
 def reserved(path: str) -> bool:
-    return any(part.casefold().startswith(PREFIX) for part in pathlib.Path(path).parts)
+    return any(part.casefold().startswith(PREFIX) for part in pathlib.Path(path).parts[-2:])
 
 
 def fixtures(value: str) -> pathlib.Path:
