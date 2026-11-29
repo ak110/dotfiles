@@ -545,6 +545,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
                 main_record=str(main_record) if main_record else None,
                 detail_command=detail_command,
                 max_bytes=conversation_limit,
+                partial=bool(unresolved),
             )
         elif conversation_text is None:
             continue_arguments = ["--transcript", *session_arguments] if transcript_path else list(session_arguments)

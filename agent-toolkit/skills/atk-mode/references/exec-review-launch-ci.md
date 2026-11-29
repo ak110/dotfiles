@@ -1,6 +1,6 @@
 # `CI記録`だけを基準とする実行レビューの起動
 
-計画がなく、CI失敗の修正だけを独立レビューへ渡す場合の入力である。
+計画がなく、CI失敗の修正だけを独立文脈レビューへ渡す場合の入力である。
 `agent-toolkit:atk-mode/playbooks/exec-review-loop.md`「起動」と`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`「修正系列」手順4を使う。
 
 1. `レビュー基準: CI記録`と、CI記録の7項目、`修正系列の開始時のHEAD`、`原因commitOID`を渡す。

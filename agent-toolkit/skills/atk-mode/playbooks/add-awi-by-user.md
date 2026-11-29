@@ -1,13 +1,7 @@
 # AWI投入
 
 本人が `/atk-mode add-awi-by-user [入力]` を名指しした時に使う。
-起動は登録の認可になる。
-この対話で求められた回答はここで返し、本人にしか決められない判断も済ませる。
 後続の変更やWIへの反映を要する作業は、自律処理の担当が着手できるAWI（エージェントワークアイテム）にする。
-登録・更新は協調モードで行う。
-確認の要否は[確認要否の判定](confirmation.md#確認要否の判定)に従い、投入前レビューの合格後に保存する。
-`atk`・対象リポジトリ・既存キューを読めない時は下書きを返す。
-実装、実装用worktree、`processing`への変更、実装担当の起動は後続の`agent-toolkit:atk-mode`の作業`process-wi`が担う。
 
 ## 読む節
 
@@ -24,12 +18,19 @@
 
 ## 手順
 
+本人が `/atk-mode add-awi-by-user [入力]` を名指ししたことを登録の認可とする。
+登録・更新は協調モードで行う。
+`atk`・対象リポジトリ・既存キューを読めない時は下書きを返す。
+この対話で求められた回答はここで返し、本人にしか決められない判断も済ませる。
+確認の要否は[確認要否の判定](confirmation.md#確認要否の判定)に従い、投入前レビューの合格後に保存する。
+実装、実装用worktree、`processing`への変更、実装担当の起動は後続の`agent-toolkit:atk-mode`の作業`process-wi`が担う。
+
 1. 着手時に、managed-temp直下に現行の作業契約が無ければ、`agent-toolkit:atk-mode/references/work-contract.md`「作成と所有」で作る。
    系統は`agent-toolkit:atk-mode/playbooks/wi-saving.md`「投入」の系統を登録したリポジトリ宛ての段に従って選び、内容から決まらなければ`default_branch`の系統とし、判断を報告に書く。
    `agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
    既存AWIの更新・懸念は、質問や調査の前に`agent-toolkit:atk-mode/references/wi-state-operations.md`「保留と本文修正」で扱う。
 2. `agent-toolkit:atk-mode/playbooks/request-intake.md`の手順で要求を受け付け、方針を確定する。
-   方針は`agent-toolkit:atk-mode/playbooks/wi-drafting-inputs.md`「確定の判定」に従い、投入前の母集団の読み取りと対象別の採否・根拠・変更先・変更内容の確定を、読む量や`wi-drafting.md`の「処理時点の仕分け」を理由に処理担当へ回さない。
+   方針は`agent-toolkit:atk-mode/playbooks/wi-drafting-inputs.md`「確定の判定」に従い、投入前の母集団の読み取りと対象別の採否・根拠・変更先・変更内容の確定を、読む量や後続の仕分けを理由に処理担当へ回さない。
    宛先を決めたら、採否や方針を決めるための最初の現物調査より前に、`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「対象の調査基点」で完全OIDを固定し、保存まで保持する。
    目的の衝突、指定範囲との不一致、認可不足、読みの違いは`agent-toolkit:atk-mode/playbooks/request-intake.md`の手順7で扱う。
    方針を決めた時点で、中心と理由、継続費用を加える対象、除外と理由を一度報告する。

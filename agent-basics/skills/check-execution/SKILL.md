@@ -13,7 +13,7 @@ description: >
 
 # 検証の実行と判定
 
-検証担当は、変更が影響する契約を確かめ、観測から言える合否を利用者へ届ける。
+変更を検証する担当は、変更が影響する契約を確かめ、観測から言える合否をユーザーへ届ける。
 検証の深さは原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）に従う。
 観測で言える範囲は原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）に従う。
 実行は原則7（`agent-basics:writing-standards/references/quality-principles-ownership.md`）に従って回収する。

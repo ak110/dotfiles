@@ -524,6 +524,7 @@ def main(
                 conversation_output,
                 after=Path(args.after) if args.after else None,
                 saved_scope=conversation_scope,
+                include_reply_evidence=conversation_main_only,
             )
         else:
             events, exit_code = _bundle_events(

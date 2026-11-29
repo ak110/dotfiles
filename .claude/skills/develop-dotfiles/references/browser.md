@@ -36,5 +36,6 @@
 
 ### 失敗時の描画と操作を調べる
 
-- ブラウザーテストの失敗出力にある「ブラウザー失敗証拠」の保存先から`failure.txt`と`*-trace.zip`を取得し、`uv run --frozen playwright show-trace <trace.zipの絶対パス>`で標準のTrace Viewerを開く。
+- pytestの末尾またはCIのjob要約の「ブラウザー試験の失敗」で、最初に失敗した段階と保存された証拠を確かめる。
+  証拠があれば保存先から`failure.txt`と`*-trace.zip`を取得し、`uv run --frozen playwright show-trace <trace.zipの絶対パス>`でTrace Viewerを開く。
   CIではブラウザー失敗証拠のartifactから取得し、ローカルの証拠はmanaged-tempの保持期限内に確かめる。

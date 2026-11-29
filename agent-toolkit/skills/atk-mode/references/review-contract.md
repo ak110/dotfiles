@@ -1,7 +1,7 @@
 # 実行レビューの契約
 
 起動元は「`review_contract`の生成」で認可と判定対象を定める。
-レビュー担当と統合担当は「記録する行と要求単位」を使い、同じ条件表で原要求と判定行を照合する。
+レビュー担当と統合するレーン担当は「記録する行と要求単位」を使い、同じ条件表で原要求と判定行を照合する。
 結果と根拠は`agent-toolkit:atk-mode/references/review-record.md`と`agent-toolkit:atk-mode/references/review-record-verdicts.md`で扱う。
 指摘管理表の操作は`agent-toolkit:atk-mode/references/review-record-table.md`と`agent-toolkit:atk-mode/references/review-record-response.md`にある。
 

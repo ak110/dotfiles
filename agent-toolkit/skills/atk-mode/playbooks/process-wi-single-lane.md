@@ -3,7 +3,7 @@
 レーン間の調停を置かず、メインがAWIの選定・実装・採否と公開を担う。
 実行レビューは別の担当が行う。
 `/atk-mode process-wi single-lane`の手動起動と、all-reposの`lane_limit`が1以下の対象で使う。
-キュー、対象worktree、Gitと`atk`のCLI、独立レビューの起動と受領が前提である。
+キュー、対象worktree、Gitと`atk`のCLI、独立文脈レビューの起動と受領が前提である。
 前提がそろわなければ、提示されたWIの要求と計画の原稿を`agent-basics:writing-standards`に従って整える。
 原稿と未実施の工程（実装・実行レビュー・公開）を区別して返し、残る工程は必要な機能がそろうホストへ渡す。
 
