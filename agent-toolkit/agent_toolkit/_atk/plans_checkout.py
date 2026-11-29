@@ -5,9 +5,9 @@ import os
 import pathlib
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
-from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_wi_review
+from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
@@ -39,26 +39,26 @@ def validate_saved_plan_relative_path(plan_file: str) -> pathlib.Path:
 
 def validate_working_ci_review_relative_path(review_table: str) -> pathlib.Path:
     """`~/.claude/plans`直下のCI対応レビュー指摘管理表名を返す。"""
-    next_action = f"{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}の形式で指定し直す"
+    next_action = f"{CI_REVIEW_TABLE_NAME_FORMAT}の形式で指定し直す"
     if "\0" in review_table or "\\" in review_table or "$(" in review_table:
         raise _wi_web_input.WebInputError("CI対応レビュー指摘管理表のパスが不正です", next_action=next_action)
     relative = pathlib.Path(review_table)
     if relative.parent != pathlib.Path() or _plans_bundle.CI_REVIEW_NAME_RE.fullmatch(relative.name) is None:
         raise _wi_web_input.WebInputError(
-            f"CI対応レビュー指摘管理表は{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}で指定してください",
+            f"CI対応レビュー指摘管理表は{CI_REVIEW_TABLE_NAME_FORMAT}で指定してください",
             next_action=next_action,
         )
     return relative
 
 
 def validate_saved_ci_review_relative_path(review_table: str) -> pathlib.Path:
-    next_action = f"ci/{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}の形式で指定し直す"
+    next_action = f"ci/{CI_REVIEW_TABLE_NAME_FORMAT}の形式で指定し直す"
     if "\0" in review_table or "\\" in review_table or "$(" in review_table:
         raise _wi_web_input.WebInputError("CI対応レビュー指摘管理表のパスが不正です", next_action=next_action)
     relative = pathlib.Path(review_table)
     if relative.parent != _plans_bundle.CI_REVIEW_DIRECTORY or _plans_bundle.CI_REVIEW_NAME_RE.fullmatch(relative.name) is None:
         raise _wi_web_input.WebInputError(
-            f"保存済みのCI対応レビュー指摘管理表はci/{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}で指定してください",
+            f"保存済みのCI対応レビュー指摘管理表はci/{CI_REVIEW_TABLE_NAME_FORMAT}で指定してください",
             next_action=next_action,
         )
     return relative

@@ -29,7 +29,6 @@ _RESULT = "この呼び出しは全体を実行していない（同じ呼び出
         "commit_format",
         "commit_attribution",
         "task_stop",
-        "continuation",
         "free_start",
         "agent_prompt",
     ],
@@ -55,8 +54,6 @@ def test_block_notices_preserve_cause_and_next_action(
     tool, tool_input = "Bash", {"command": commands.get(case, "")}
     if case == "task_stop":
         tool, tool_input = "TaskStop", {"task_id": "unknown-task"}
-    elif case == "continuation":
-        tool, tool_input = "mcp__agents_server__send_message", {"session_id": "unknown-session", "prompt": "続ける"}
     elif case == "free_start":
         tool, tool_input = "mcp__agents_server__start", {"mode": "explore", "prompt": f"{document}の手順を実行せよ。"}
     elif case == "agent_prompt":

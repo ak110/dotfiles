@@ -19,8 +19,8 @@ from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
-from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.review_table_format import (
     _KEY_COLUMN_COUNT,
     _OWN_RECORD_PREFIX,
@@ -76,7 +76,7 @@ from agent_toolkit._plan import locations as _plan_locations
 
 _INPUT_GUIDANCE = (
     "記録済みのレビュー指摘管理表の絶対パス（`.exec-review.tsv`）を確認する。旧名の表も改名せず、そのパスを指定する。"
-    f"CI対応の表を探す場合は`{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}`を確認する。"
+    f"CI対応の表を探す場合は`{CI_REVIEW_TABLE_NAME_FORMAT}`を確認する。"
     "標準入力、パイプおよびプロセス置換は受理しない"
 )
 
