@@ -23,7 +23,7 @@ from mcp.shared.message import SessionMessage
 from mcp.types import CallToolRequestParams, JSONRPCMessage
 from pydantic import TypeAdapter
 
-from agent_toolkit._agents_server import logging_config, mcp_tools, mcp_transport, service_io, service_transport
+from agent_toolkit._agents_server import logging_config, mcp_tools, mcp_transport, service_io, service_rpc, service_transport
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
@@ -42,7 +42,6 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
-from agent_toolkit._common.next_action import with_next_action
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _MESSAGE = TypeAdapter(JSONRPCMessage)
@@ -288,17 +287,7 @@ async def _rpc(
             caller_directory = service_transport.namespace(caller).resolve()
             target_directory = coordinator.directory.resolve()
             if caller_directory != target_directory:
-                raise PermissionError(
-                    with_next_action(
-                        "異なる管理領域への転送はできません。要求は未配送です。"
-                        f" 呼出元の管理領域: {caller_directory}。受信側の管理領域: {target_directory}。",
-                        next_action=(
-                            "統括と呼出元のMCPが使う配布物のバージョン・状態ディレクトリ・隔離の設定を比べる。"
-                            "通常の運用では、統括が正式に反映した配布物と同じ管理領域へ再接続してから起動する。"
-                            "隔離実行の場合は、その領域で起動と転送を完結させる"
-                        ),
-                    )
-                )
+                raise service_rpc.scope_mismatch(caller_directory, target_directory)
             params = CallToolRequestParams.model_validate(arguments["params"])
             with runtime_environment.bind(caller):
                 if operation == "owned_call":
@@ -314,6 +303,8 @@ async def _rpc(
         else:
             result = await operations[operation](**arguments)
         response = {"result": result}
+    except service_rpc.RequestNotSentError as error:
+        response = {"error": str(error), "category": "not_sent", "next_action": error.next_action}
     except Exception as error:
         response = {"error": f"{type(error).__name__}: {error}"}
         if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):

@@ -23,7 +23,7 @@ from agent_toolkit._atk.wi import process_loop_control as _control
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_identity as startup_identity
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
-from agent_toolkit._common import antigravity_cli, process_tree, skill_modes
+from agent_toolkit._common import antigravity_cli, process_tree, service_distribution, skill_modes
 from agent_toolkit._common import automated_prompt as _automated_prompt
 from agent_toolkit._common import claude_connection as _claude_settings
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
@@ -458,6 +458,12 @@ def _run_started_process_session(
     _process_loop_log.append("session_start")
     session_started_at = time.monotonic()
     launch_env = _pl_env.session_env(env, orchestrator)
+    if orchestrator == "claude":
+        service_distribution.prepare_process_loop_mcp_environment(
+            launch_env, session_path, root=pathlib.Path(__file__).resolve().parents[3]
+        )
+    else:
+        launch_env.pop(service_distribution.PROCESS_LOOP_MCP_ROOT_ENV, None)
     if (
         on_session_started is not None
         and publish_resume is None

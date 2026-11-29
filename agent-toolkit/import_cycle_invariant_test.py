@@ -16,12 +16,18 @@ _PACKAGE = Path(__file__).with_name("agent_toolkit")
 
 
 _IMPORT_END = re.compile(rb"(?m)^[ \t]*\)[ \t]*(?:#.*)?$")
+_NEXT_DEFINITION = re.compile(rb"(?m)^(?:(?:async[ \t]+def|def|class)[ \t]+|@)")
 _ASCII_IDENTIFIER_BYTES = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
 
 
 def _source_tree(source: bytes, filename: str) -> ast.Module:
-    raw_last_import = source.rfind(b"import")
-    last_import = raw_last_import
+    first_newline = source.find(b"\n")
+    second_newline = source.find(b"\n", first_newline + 1) if first_newline >= 0 else -1
+    prefix_end = second_newline if second_newline >= 0 else len(source)
+    if b"coding" in source[:prefix_end] or b"\r" in source:
+        return ast.parse(source, filename=filename)
+
+    last_import = source.rfind(b"import")
     while last_import >= 0:
         after = last_import + len(b"import")
         if (last_import == 0 or source[last_import - 1] not in _ASCII_IDENTIFIER_BYTES) and (
@@ -29,37 +35,33 @@ def _source_tree(source: bytes, filename: str) -> ast.Module:
         ):
             break
         last_import = source.rfind(b"import", 0, last_import)
-    if last_import >= 0 and last_import != raw_last_import and b"\r" not in source:
-        first_newline = source.find(b"\n")
-        second_newline = source.find(b"\n", first_newline + 1) if first_newline >= 0 else -1
-        prefix_end = second_newline if second_newline >= 0 else len(source)
-        start = source.rfind(b"\n", 0, last_import) + 1
-        if b"coding" not in source[:prefix_end] and source.startswith((b"import", b"from", b"lazy"), start):
-            tree = _parse_to_import(source, filename, last_import)
+    if last_import < 0:
+        return ast.Module(body=[], type_ignores=[])
+
+    start = source.rfind(b"\n", 0, last_import) + 1
+    end = source.find(b"\n", last_import)
+    if end >= 0 and source.startswith((b"import", b"from", b"lazy"), start):
+        closing = _IMPORT_END.search(source, end, end + 700)
+        limit = closing.end() if closing else end
+        try:
+            tree = ast.parse(source[: limit + 1], filename=filename)
+        except SyntaxError:
+            pass
+        else:
             line = source.count(b"\n", 0, last_import) + 1
             if any(
                 isinstance(node, (ast.Import, ast.ImportFrom)) and node.lineno <= line <= (node.end_lineno or node.lineno)
                 for node in tree.body
             ):
                 return tree
-    return _parse_to_import(source, filename, raw_last_import)
 
-
-def _parse_to_import(source: bytes, filename: str, last_import: int) -> ast.Module:
-    if last_import < 0:
-        return ast.Module(body=[], type_ignores=[])
-    end = source.find(b"\n", last_import)
-    if end >= 0:
-        closing = _IMPORT_END.search(source, end, end + 700)
-        if closing:
-            end = closing.end()
-        for limit in (end, source.find(b"\n", end + 700), source.find(b"\n", end + 3000)):
-            if limit < 0:
-                break
-            try:
-                return ast.parse(source[: limit + 1], filename=filename)
-            except SyntaxError:
-                continue
+    # モジュール直下の定義は直前の複合文の節にならないため、その手前までに再束縛が残る。 pyfltr: allow-comment
+    definition = _NEXT_DEFINITION.search(source, end + 1) if end >= 0 else None
+    if definition:
+        try:
+            return ast.parse(source[: definition.start()], filename=filename)
+        except SyntaxError:
+            pass
     return ast.parse(source, filename=filename)
 
 
@@ -326,3 +328,21 @@ def test_source_tree_keeps_later_rebinding_in_loop_with_import() -> None:
     for sample in sources:
         imports = _eager_imports(_source_tree(sample, "<sample>"), {})
         assert [node.names[0].name for node in imports] == ["TYPE_CHECKING", "sample"]
+
+
+@pytest.mark.parametrize("suffix", ["", "\ndef later():\n    pass\n"], ids=["eof", "next-definition"])
+@pytest.mark.parametrize("rebind", [True, False], ids=["rebound", "unchanged"])
+def test_cycle_from_guard_rebound_after_last_import(tmp_path: Path, rebind: bool, suffix: str) -> None:
+    root = tmp_path / "sample"
+    root.mkdir()
+    source = "from typing import TYPE_CHECKING\nfor _ in (0, 1):\n    if TYPE_CHECKING:\n        from . import second\n"
+    tail = "    TYPE_CHECKING = True\n" if rebind else "    pass\n"
+    (root / "first.py").write_text(source + tail + suffix, encoding="utf-8")
+    (root / "second.py").write_text("from . import first\n", encoding="utf-8")
+
+    graph = _sample_dependencies(root)
+    assert graph == {
+        "sample.first": {"sample.second"} if rebind else set(),
+        "sample.second": {"sample.first"},
+    }
+    assert _cycles(graph) == ([["sample.first", "sample.second", "sample.first"]] if rebind else [])

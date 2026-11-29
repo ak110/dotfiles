@@ -81,7 +81,11 @@ function engine(on: On, options: Options): { calls: string[]; writes: Map<string
     if (options.deleteResponse === "error") return { isError: true as const, result: "削除エラー", text: "削除エラー" };
     return { result: { id: e.id } };
   });
-  on("process.run", (_$, e) => { argv.push(e.argv); return { value: { exitCode: 0, stdout: JSON.stringify({ cron: "*/30 * * * *", prompt: COMMON_PROMPT }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }; });
+  on("process.run", (_$, e) => {
+    argv.push(e.argv);
+    const result = e.argv.includes("--prompt-only") ? COMMON_PROMPT : { cron: "*/30 * * * *", prompt: COMMON_PROMPT };
+    return { value: { exitCode: 0, stdout: JSON.stringify(result), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+  });
   on("command.run", (_$, e) => {
     calls.push(`command:${e.command}`);
     if (options.exitThrows) throw new Error("exit failed");
@@ -154,7 +158,7 @@ test("全待機終了の判定は共通promptのtaskだけを一度回収する"
   expect(argv[0]?.slice(0, 8)).toEqual(["uv", "run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python"]);
   expect(argv[0]?.[8]?.endsWith("/scripts/launch.py")).toBe(true);
   expect(argv[0]?.[9]).toBe(argv[0]?.[8]?.replace(/\/scripts\/launch\.py$/, "/agent_toolkit/atk.py"));
-  expect(argv[0]?.slice(10)).toEqual(["wait-schedule"]);
+  expect(argv[0]?.slice(10)).toEqual(["wait-schedule", "--prompt-only"]);
   await $.turn.complete(MAIN_TURN);
   expect(calls).toEqual(["CronList", "CronDelete:common"]);
 });
@@ -303,7 +307,7 @@ test("CronListが公開されても所有taskが無い通常終了は通知を�
 });
 
 // Stopが全待機の終了を判定した時点の回収要求（`periodic_recheck_collect`）を、modの要求処理へ読ませる。
-function collectRequest(on: On, options: { deleteDecision?: "allow" | "deny" } = {}) {
+function collectRequest(on: On, options: { deleteDecision?: "allow" | "deny"; promptOutput?: string } = {}) {
   mock.env(on, { HOME: "/home/tester" });
   const clock = mock.clock(on);
   const id = "c".repeat(32);
@@ -326,7 +330,10 @@ function collectRequest(on: On, options: { deleteDecision?: "allow" | "deny" } =
     return { result: { jobs: [{ id: "common", prompt: COMMON_PROMPT }, { id: "obligation", prompt: COMMON_PROMPT.replace("</atk-auto>", "期限監視\n</atk-auto>") }] } };
   });
   on("tool.call", { tool: "CronDelete" }, (_$, e) => { calls.push(`CronDelete:${e.id}`); return { result: { id: e.id } }; });
-  on("process.run", () => ({ value: { exitCode: 0, stdout: JSON.stringify({ cron: "*/30 * * * *", prompt: COMMON_PROMPT }), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }));
+  on("process.run", (_$, e) => {
+    expect(e.argv.slice(10)).toEqual(["wait-schedule", "--prompt-only"]);
+    return { value: { exitCode: 0, stdout: options.promptOutput ?? JSON.stringify(COMMON_PROMPT), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+  });
   on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
   return { clock, calls, responses, prompts };
 }
@@ -338,6 +345,14 @@ test("Stopの回収要求は共通promptのtaskだけを削除して応答する
   expect(calls).toEqual(["CronList", "CronDelete:common"]);
   expect(responses).toEqual([expect.objectContaining({ ok: true, reason: "" })]);
   expect(prompts).toEqual([]);
+});
+
+test("共通promptの取得に失敗した場合は定期再確認taskを保つ", async ($, on) => {
+  const { clock, calls, responses } = collectRequest(on, { promptOutput: "broken" });
+  await $.turn.start({ text: "作業", turnId: "t1" });
+  await clock.advance(100);
+  expect(calls).toEqual(["CronList"]);
+  expect(responses[0]?.reason).toContain("共通promptの取得失敗");
 });
 
 test("Stopの回収要求で削除できなければ理由を応答へ返し、次のターンを始めない", async ($, on) => {
