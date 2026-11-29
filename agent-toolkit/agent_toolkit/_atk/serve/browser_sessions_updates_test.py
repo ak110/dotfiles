@@ -225,9 +225,11 @@ async def test_session_detail_follows_appended_events_and_keeps_view_state(
         await page.evaluate(_SCROLL_DETAIL_TO_END_JS)
         await playwright.async_api.expect(events).to_have_count(expected)
 
+    await playwright.async_api.expect(events.nth(0)).to_have_attribute("open", "")
+    await playwright.async_api.expect(events.nth(120)).not_to_have_attribute("open", "")
     await events.nth(0).locator("summary").click()
     await events.nth(120).locator("summary").click()
-    await playwright.async_api.expect(events.nth(120)).not_to_have_attribute("open", "")
+    await playwright.async_api.expect(events.nth(120)).to_have_attribute("open", "")
     scroll_top = await page.evaluate(
         "() => { const main = document.querySelector('#screen-sessions main'); main.scrollTop = 1500; return main.scrollTop; }"
     )
@@ -252,7 +254,7 @@ async def test_session_detail_follows_appended_events_and_keeps_view_state(
     await playwright.async_api.expect(summary).to_be_focused()
     await playwright.async_api.expect(events).to_have_count(232)
     assert not await events.nth(0).evaluate("element => element.open")
-    assert not await events.nth(120).evaluate("element => element.open")
+    assert await events.nth(120).evaluate("element => element.open")
     assert await page.evaluate("() => document.querySelector('#screen-sessions main').scrollTop") == scroll_top
     await playwright.async_api.expect(page.get_by_role("button", name=re.compile("新しいイベント"))).to_have_count(0)
     await page.wait_for_function("window.__screenRequests.pending === 0")

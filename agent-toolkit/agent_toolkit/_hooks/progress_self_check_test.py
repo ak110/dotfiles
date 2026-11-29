@@ -429,6 +429,9 @@ def test_process_loop_point_shows_local_candidates_without_initial_scope(tmp_pat
 
     sid = _session_id()
     notes = _setup_notes(tmp_path)
+    from agent_toolkit._testing import git_repository  # pylint: disable=import-outside-toplevel
+
+    git_repository.init_repository(notes, commit_message="隔離したWIキュー")
     _write_awi_file(notes, "20261123-140000-001.md", source="implement")
     repo = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repo,))
@@ -449,6 +452,9 @@ def test_progress_uses_prepared_registration_and_branch_settings_without_reloadi
 
     sid = _session_id()
     notes = _setup_notes(tmp_path)
+    from agent_toolkit._testing import git_repository  # pylint: disable=import-outside-toplevel
+
+    git_repository.init_repository(notes, commit_message="隔離したWIキュー")
     name = "20261123-140000-001.md"
     _write_awi_file(notes, name, source="implement")
     repo_id = "github.com/example/foo"
@@ -508,8 +514,9 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     selection_only = "20261122-140000-001.md"
     deferred = "20261122-140000-002.md"
     waiting = "20261121-120000-001.md"
+    old_mark = "20261122-140000-003.md"
     nested_waiting = "20261126-120000-001.md"
-    for wi in (observation, selection_only, deferred):
+    for wi in (observation, selection_only, deferred, old_mark):
         path = _write_awi_file(notes, wi, source="implement")
         path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
     _write_awi_file(notes, waiting, source="implement")
@@ -593,6 +600,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
 
     rows = [
         {"レーン": "lane-01", "WI": waiting},
+        {"レーン": "lane-01", "WI": old_mark, "統合状態": "統合済み"},
         {"レーン": "lane-01", "WI": selection_only, "再開位置": "反映後の観測だけが残る（計画なし）"},
     ]
     selection, handoff, launch = lane_inputs(sid, scopes[0], rows)
@@ -685,9 +693,18 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     assert f"着手・再開の根拠未確認1件（例 {waiting}）" in first
     assert "反映後観測の根拠未確認" in first
     assert "github.com/example/unregistered" not in first
+    assert f"{old_mark}: 旧統合済み表示と現状を照合（現在の担当・成果を未確認）" in first
     log_start(handoff, "着手待ち", waiting)
     deliver(worker, f"受領WI: {selection_only}")
     deliver(worker, f"計画検査完了\n計画ファイル: {managed / 'plan.md'}\n統合区分: マージあり\nAWI: {waiting}")
+    assert f"{old_mark}: 旧統合済み表示と現状を照合（処理可能・担当なし" in tick()
+    observation_record(old_mark, mode="reimplement")
+    boundary = int(time.time())
+    monkeypatch.setattr(progress_self_check, "current_restart", lambda _notes, _path, _body, at: at >= boundary)
+    assert f"{old_mark}: 旧統合済み表示と現状を照合（再実装が残る" in tick()
+    deliver(worker, f"受領WI: {old_mark}")
+    log_start(handoff, "実再開", old_mark)
+    assert f"{old_mark}: 旧統合済み表示と現状を照合（実再開を確認）" in tick(offset=1)
     git_repository.run_git(repo, "worktree", "add", "--detach", str(orphan), head)
     notice = tick(offset=_INTERVAL + 60)
     assert f"{scopes[0].key} {observation}: 反映後観測の担当なし" in notice
@@ -816,7 +833,15 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     nested_selection.write_text(json.dumps(decision, ensure_ascii=False), encoding="utf-8")
     deliver(nested_id, f"受領WI: {nested_observation}", owner=repository_worker)
     nested_alert = f"{scopes[1].key} {nested_observation}: 反映後観測の担当なし"
-    assert nested_alert not in tick()
+    successor = nested_id + "-next"
+    transfer = json.dumps(
+        {"対象": scopes[1].key, "WI": nested_observation, "旧担当": nested_id, "新担当": successor},
+        ensure_ascii=False,
+    )
+    (managed / "work-contract.md").write_text(f"## 完遂事項\n\n- 移管: {transfer}\n", encoding="utf-8")
+    before_transfer = tick()
+    assert nested_alert not in before_transfer
+    assert "統括が決めた移管（未実行）" in before_transfer
     publish_closed(nested_id, nested_launch)
     child_status = json.loads(child_projection.read_text(encoding="utf-8"))
     child_status["sessions"] = []
@@ -831,7 +856,6 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     observation_record(nested_observation, scope=scopes[1], earliest=future)
     assert nested_alert not in tick()
     observation_record(nested_observation, scope=scopes[1])
-    successor = nested_id + "-next"
     session_registry.publish(
         successor,
         state=session_registry.PublicationState.PENDING_RUNNING,
@@ -852,9 +876,13 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
             "tool_response": {"session_id": successor, "root_session_id": sid, "status": "running", "cwd": str(repo)},
         },
     )
-    assert f"{scopes[1].key}: 反映後観測の根拠未確認1件" in tick()
+    pending_transfer = tick()
+    assert f"{scopes[1].key}: 反映後観測の根拠未確認1件" in pending_transfer
+    assert "統括が決めた移管（起動受付のみ・実受領未確認）" in pending_transfer
     deliver(successor, f"受領WI: {nested_observation}\n受領WI: {nested_waiting}", owner=repository_worker)
-    assert f"{scopes[1].key}: 反映後観測の根拠未確認" not in tick()
+    transferred = tick()
+    assert f"{scopes[1].key}: 反映後観測の根拠未確認" not in transferred
+    assert f"{nested_observation}: 統括が決めた移管" not in transferred
 
     publication_role = "/roles/session-termination.subagent.md"
     publication_checkout = tmp_path / "publisher-worktree"

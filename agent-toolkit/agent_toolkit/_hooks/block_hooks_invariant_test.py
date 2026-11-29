@@ -11,6 +11,7 @@ import re
 from scripts.verification_scan_rules import scan_files
 
 ALLOWED_BLOCK_HOOKS = {
+    "atk-throughput-report": "点検の直後の報告で不足を1回知らせ、同じ点検では再び止めない",
     "permission_denial_notice": "拒否1件につき質問・報告・終了のいずれかを1回止め、既存の拒否確認手順を示す",
     "delivered_repost_gate": "本文から再掲を除けば通る。Stopは連続遮断の上限で終わる",
     "process_loop_exit_gate": "Stopだけで、stop_hook_activeと連続遮断の上限で終わる",

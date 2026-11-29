@@ -201,9 +201,7 @@ def _record_iss_sidechain_probe(
         pass
 
 
-def _check_agents_server_continuation_target(
-    session_id: str, tool_input: dict, tool_name: str, *, actor: str | None = None
-) -> Decision:
+def _check_agents_server_continuation_target(session_id: str, tool_input: dict, *, actor: str | None = None) -> Decision:
     remote_session_id = tool_input.get("session_id")
     if not isinstance(remote_session_id, str) or not remote_session_id:
         return Decision(allow=True)

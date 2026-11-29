@@ -60,7 +60,7 @@ async def test_plan_search_scope_keyboard_and_pointer(screen_harness: _ScreenHar
     await page.set_viewport_size({"width": width, "height": 700})
     await page.goto(screen_harness.base_url + "/wi-processing-lists")
     search = page.get_by_role("searchbox", name="処理対象WI一覧を検索")
-    tooltip = page.get_by_role("tooltip", include_hidden=True)
+    tooltip = page.locator("#screen-plans").get_by_role("tooltip", include_hidden=True)
     expect = playwright.async_api.expect
 
     await expect(tooltip).to_be_hidden()

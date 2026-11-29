@@ -4,10 +4,10 @@ import os
 import pathlib
 
 from agent_toolkit._atk import git_sync as _atk_git_sync
-from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_storage as _plans_storage
+from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.wi import background_sync as _background_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._common.next_action import recover_from_failure
@@ -311,7 +311,7 @@ def commit_ci_review(
                         f"`{working}`を作業先の外へ退避します。"
                         f"`atk wi-processing-lists commit <取得先の絶対パス>`に {working} を指定して取得記録だけを回収します。"
                         "保存済みの表を確認し、退避した内容を残す場合は、"
-                        f"{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}の書式で別の短縮OIDを名前に持つ表として保存します。"
+                        f"{CI_REVIEW_TABLE_NAME_FORMAT}の書式で別の短縮OIDを名前に持つ表として保存します。"
                     ),
                 )
         elif saved_contents and saved_contents != working_contents:
