@@ -13,12 +13,11 @@ description: >
 
 # 検証の実行と判定
 
-変更を検証する担当が影響に合う検証を最後まで実行し、ユーザーが観測に裏付けられた合否を次の判断に使えるようにする。
-変更を検証する担当者が、実行するチェックとテスト、正規の検証コマンド、結果の判定、起動した検証の回収方法を決める手順である。
-成功の主張を観測の範囲に限る点は原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）の適用である。
-検証の深さとコストの比べ方は原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）の適用である。
-起動した検証の終了を回収する点は原則7（`agent-basics:writing-standards/references/quality-principles-ownership.md`）の適用である。
-各ツールの受付形式と出力形式は、ツールのヘルプ、MCPツールのスキーマ、公式ドキュメントで確かめる。
+検証担当は、変更が影響する契約を確かめ、観測から言える合否を利用者へ届ける。
+検証の深さは原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）に従う。
+観測で言える範囲は原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）に従う。
+実行は原則7（`agent-basics:writing-standards/references/quality-principles-ownership.md`）に従って回収する。
+ツールの入出力はヘルプ、MCPのスキーマ、公式文書で確かめる。
 実行環境もチェック用のMCPツールも無い環境では、対象とコマンドの選定と、提示された保存結果の判定までを担い、未実行のチェックを示して返す。
 
 ## 索引
@@ -38,9 +37,9 @@ description: >
 
 ## 実行条件と結果
 
-1. 要求の結果を直接観測できる手段と環境を、`agent-basics:writing-standards/references/testing-design.md`「検証単位の選定」で選ぶ。
-   `agent-basics:check-execution/references/diagnostics.md`「ベースコミットと変更行への帰属」に従う。
-2. 実行するチェックとテストを、実際の差分が変えた契約から`agent-basics:check-execution/references/verification-scope.md`で選ぶ。
+1. 編集に着手する前に、`references/diagnostics.md`「ベースコミットと変更行への帰属」に従って基点を記録する。
+2. 要求を直接観測できる手段と環境を、`agent-basics:writing-standards/references/testing-design.md`「検証単位の選定」で選ぶ。
+   実際の差分が変えた契約に当たるチェックとテストは`references/verification-scope.md`で選ぶ。
 3. 正規の検証コマンドを選ぶ。
    構築・起動・単発実行の個別ツールを直接呼ぶ前に、作業ディレクトリからリポジトリルートまでのタスクランナー定義と、README・プロジェクト規範の案内を確かめる。
    定義の例は`Makefile`、`mise.toml`、`justfile`、`Taskfile.yml`、`package.json`の`scripts`、`pyproject.toml`のタスクで、ツール固有の設定ファイルが無くても起動方法を持つことがある。

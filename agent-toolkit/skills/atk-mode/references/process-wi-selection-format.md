@@ -1,11 +1,9 @@
 # 選定結果の形式
 
-選定のメインが書いた選定結果を後続の担当が同じ意味で読み、ユーザーのAWIを取り違えずに処理できるようにするための形式である。
-作業`process-wi`の選定結果（選定YAML）の欄、省略時の値、欄の意味を定める唯一の定義である。
-選定YAMLは対象リポジトリごとに生成して保存し、all-reposの統括でも、候補とレーンはリポジトリごとの別のYAMLに置く。
-メインは選定と追加の入力を書く時に、レーン担当と公開担当は保存済みの選定結果を読む時に使う。
-選定の手順は`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`に、所要時間の見込みと補正の算定は`agent-toolkit:atk-mode/references/process-wi-selection-estimates.md`にある。
-形の検査は`pick-wi-check`が行い、違反には直し方を`次の操作:`で示すため、本書は検査が判定できない意味と、書く時に決める値を扱う。
+メインは「選定の生成入力」から、保存済みのYAMLを読むレーン担当・公開担当は「欄の意味」から使う。
+候補とレーンは、all-reposでも対象リポジトリと登録系統ごとのYAMLへ置く。
+選定手順は`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`、見込みの算定は`agent-toolkit:atk-mode/references/process-wi-selection-estimates.md`にある。
+`pick-wi-check`の`次の操作:`で書式を直し、意味は元の要求と照合する。
 
 ## 選定結果の書式
 

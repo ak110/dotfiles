@@ -1,15 +1,16 @@
 # 配布する文書の同期と責務の境界
 
-`agent-toolkit/`と`agent-basics/`のエージェント向け文書（ルールファイル、`SKILL.md`、`references/`、`<役割名>.parent.md`、`<役割名>.subagent.md`）を改める時の決まりである。
-扱うのは、作業の分け方、同期の対象と生成物とテスト、`agent-basics`と`agent-toolkit`の責務の境界、監査記録の置き場所である。
+配布する規範を改める担当は、読み手へ届く原本を直し、生成物と検査を追従させる。
+片方のプラグインだけを導入した読者にも、そのプラグインの契約が成り立つよう責務を分ける。
 文書の作り方の一般の基準は`agent-basics:writing-standards/references/agent-documents-basics.md`にある。
 
 ## 付帯作業の扱い
 
-これらの文書は、エンドユーザーへ配る成果物そのものである。
-改訂そのものを目的とする作業は主作業として扱い、目的ごとにcommitとWIを分ける。
-他の機能の開発に伴う改訂と整理は付帯作業として、その開発と同じ計画、WI、commitで終える。
-開発を終えた後の振り返りで独立して見つかった作業だけを、別の作業として切り出す。
+配布する文書もユーザーが使う成果物である。
+改訂そのものが目的なら主作業とし、機能の完成に必要な追従は機能とまとめて検証・公開する。
+独立して検収・公開できる変更は、見つけた時期によらず実装単位を分ける。
+独立した要求を同じWIへ入れるかは`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「AWIの粒度と統合」で決める。
+別件にするなら関連を示す。
 
 ## スキルとサブエージェントの編集
 
@@ -27,7 +28,7 @@
 - `docs/guide/claude-code-models.md`「設定確認」は、ユーザーが実行する確認のコマンド、期待する結果、復旧の手順が変わる時に直す。
 - `.chezmoi-source/dot_codex/AGENTS.md`は、個人用の規範`.chezmoi-source/dot_claude/rules/myprojects-common.md`を`scripts/sync_codex_agents.py`で埋め込んで生成する。
   agent-toolkitの規範は埋め込まない（Codexのメインへは入口`agent-toolkit:atk-mode`がSessionStartのhookの案内で届く）。
-  `uv run python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
+  `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
 - 入口`agent-toolkit/skills/atk-mode/SKILL.md`と`playbooks/subagent.md`の編集は生成物を変えないが、バージョンの更新は必要である。
   各起動の区分へ届く文書は`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」で確かめる。
   `playbooks/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる原本であり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。

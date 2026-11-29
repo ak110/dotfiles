@@ -1,14 +1,13 @@
 # 実行レビューの契約
 
-実行レビューの起動元が、計画とWIの本文に無い要求と認可をレビュー担当へ漏れなく渡し、ユーザーの要求ごとの合否を独立に判定させるための契約である。
-実行レビューへ渡す`review_contract`の生成、書式、条件表の行の定義である。
-実行レビューの起動元が契約を作る前と、実行レビュー担当が契約と条件表を読んで判定行を作る前、統合を担う担当が条件の番号を突き合わせる前に読む。
-判定行と根拠の形式は`agent-toolkit:atk-mode/references/review-record.md`と`agent-toolkit:atk-mode/references/review-record-verdicts.md`にある。
-指摘管理表の形式は`agent-toolkit:atk-mode/references/review-record-table.md`と`agent-toolkit:atk-mode/references/review-record-response.md`にある。
+起動元は「`review_contract`の生成」で認可と判定対象を定める。
+レビュー担当と統合担当は「記録する行と要求単位」を使い、同じ条件表で原要求と判定行を照合する。
+結果と根拠は`agent-toolkit:atk-mode/references/review-record.md`と`agent-toolkit:atk-mode/references/review-record-verdicts.md`で扱う。
+指摘管理表の操作は`agent-toolkit:atk-mode/references/review-record-table.md`と`agent-toolkit:atk-mode/references/review-record-response.md`にある。
 
 ## `review_contract`の生成
 
-実行レビューを起動する担当（以下、起動元）が、計画とWIの本文だけではレビュー担当が知り得ない要求と認可を、レビュー単位ごとの条項にして渡す。
+計画とWIの本文だけでは得られない要求と認可を、レビュー単位ごとの条項にする。
 
 1. 作る場面を決める。
    - 複数の計画: レビュー単位ごとに作り、1つの単位に複数の計画を含む時は条項ごとに計画名とAWIを書く。

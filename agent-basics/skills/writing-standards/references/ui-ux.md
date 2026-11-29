@@ -1,9 +1,8 @@
 # 画面の設計とユーザビリティの検収
 
-画面を作る担当とレビュー担当が使う人の目的と操作から画面を評価し、使う人が必要な操作を見つけて目的を達成できるようにする。
-エンドユーザーが操作する画面を計画、作成、変更、レビューする時の基準を置く。
-原則8（読み手の文脈で書く）、原則3（観測したことだけを事実として言う）、原則6（作る者と確かめる者を分ける）を画面へ適用したものである。
-HTML・CSS・JavaScriptでの実装手段と、コードから判定できる条件は`agent-basics:writing-standards/references/ui-ux-web-rules.md`が扱う。
+画面を計画・作成・レビューする時は、使う人の目的と代表作業から構成、表示する情報、操作を決める（原則8）。
+実装と独立した判定は、実際の描画と操作の証拠を使う（原則3・6）。
+主題別の設計と観測は`ui-ux-topics.md`、Webでコードから判定できる条件は`ui-ux-web-rules.md`にある。
 
 参考資料（frontend-ui-ux-skill、ux-designer-skill、Web Interface Guidelines、Impeccableの画面設計基準）を日本語へ翻訳・再構成した。
 原典と著作権・許諾表示（MIT License、Apache License 2.0）は[第三者表示](../../../THIRD-PARTY-NOTICES.md)にある。
@@ -45,7 +44,7 @@ HTML・CSS・JavaScriptでの実装手段と、コードから判定できる条
 | 主内容・視線：[NN/gの視覚的階層](https://www.nngroup.com/articles/visual-hierarchy-ux-definition/)、[Apple HIGのLayout](https://developer.apple.com/design/human-interface-guidelines/layout) | 大きさ・対比・まとまりで主内容から次の判断へ導く。ナビゲーションで分かる名称や同じ値の再掲より本文・値・操作に面積を使い、意味のある見出しと現在地は保つ | 最初に目が行く内容から次の操作と結果をたどれる。大見出しの重複、補助操作の強調、片側だけに余る空白で主内容が押し出されない |
 | 段階的開示：[NN/gの段階的開示](https://www.nngroup.com/articles/progressive-disclosure/)、[GOV.UK Details](https://design-system.service.gov.uk/components/details/)、[Carbon Disclosures](https://www.carbondesignsystem.com/building-blocks/core/patterns/disclosures) | 低頻度の条件・操作・補足は使う場所から開けるようにし、その面積を常時取らない。通常の判断・危険の回避に必要な情報や有効な条件と解除を隠さない | 閉じた状態で主作業が進み、必要時は入口を見つけて開閉できる。補助の検索欄などが、通常読む内容より画面を占めない |
 | 内容に合う幅：[GOV.UK Layout](https://design-system.service.gov.uk/styles/layout/#screen-size)・[Table](https://design-system.service.gov.uk/components/table/)、[Carbon Data table](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines) | 読み物は行長、比較表は列の整列と必要な幅を優先する。記事の幅や製品固有の寸法を表に流用せず、表に作用する操作はその近くに置く | 通常と長いデータで本文の次行・表の主要列・次の操作を追える。列名・識別に必要な部分は押しつぶされず、補助操作が表より目立たない |
-| 状態と回復：[NN/gのヒューリスティクス 1・3・5・9](https://www.nngroup.com/articles/ten-usability-heuristics/)、[Carbon Inline loading](https://www.carbondesignsystem.com/building-blocks/core/components/inline-loading/guidelines)、[USWDS Alert](https://designsystem.digital.gov/components/alert/#guidance) | 対象近くの進捗・非活性化・結果で伝え、通常の待機に説明文を足さない。部品だけでは不明な差、影響、次の行動は説明する。続行が危険な判断以外は通常の通知で割り込まない | 待機・完了・空・失敗を見分け、必要なら入力を保ったまま回復できる。判断に必要な状態や注意は残す |
+| 状態と回復：[NN/gのヒューリスティクス 1・3・5・9](https://www.nngroup.com/articles/ten-usability-heuristics/)、[Carbon Inline loading](https://www.carbondesignsystem.com/building-blocks/core/components/inline-loading/guidelines)、[USWDS Alert](https://designsystem.digital.gov/components/alert/#guidance) | 対象近くの進捗・非活性化・結果で伝え、通常の待機に説明文を足さない。部品だけでは不明な差、影響、次の行動は説明する。通常の通知は利用を中断しない。続行の危険や期限を逃す損失が中断の負担を上回る時は割り込める | 待機・完了・空・失敗を見分け、必要なら入力を保ったまま回復できる。判断に必要な状態や注意は残す |
 | 通常の表示切替：[W3C APG Tabs](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboard_interaction) | 遅延なく表示できる範囲を先に準備する。適用はWeb規則の「コンテンツ、状態、画面遷移」に従い、ページリンクにタブのロールを強制しない | 準備後の最初の切替と再訪で、背景更新とは別に切替が取得や組み立てを起こして待たせない |
 | 入力とアイコン：[Apple HIGのIcons](https://developer.apple.com/design/human-interface-guidelines/icons)・[macOSの入力](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos)、[WCAG 2.2](https://www.w3.org/TR/WCAG22/)、[ARIA APG Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) | 見慣れた図形で操作と対象を見分けられるなら線幅・大きさ・重さをそろえたアイコンを使う。入力欄の可視ラベルと、文脈で分からない操作を識別できる名前は残す。アクセシブルな名前は、可視の説明を省いても保つ。OS固有の外見は模倣せず、適合条件と実装例を区別する | ポインター・キー・提供する他の入力手段で意味と操作を確かめられる。モーダルを閉じて起点か結果へ戻り、拡大や狭い幅でも操作を失わない |
 
@@ -56,7 +55,8 @@ HTML・CSS・JavaScriptでの実装手段と、コードから判定できる条
 
 画面ごとに、ユーザー、開いた時にする判断、次の行動を一文で定める。
 その判断に最初に必要な見出し・値・本文・主操作のうち、どれを先に見せるかを決め、次に見る項目を読む順に並べる。
-例えば設定では現在の分類と値を先に見せ、出所と形式は値の近くに置くが、同じ強さで表示しない。
+例えば設定では現在の分類と値を先に見せる。
+値の出所や形式は判断が変わる時に限り、値の近くで強調を弱めて示す。
 主役を線で囲んだり色を足したりする前に、補足やナビゲーションの強調を弱め、先頭で競合する操作を分ける。
 
 優先順は、ユーザーの明示の指示、プロジェクトのデザインシステムと慣例、本書「用途と参考例の調査」で調べた類例の共通形、本書の方針の順とする。
@@ -79,7 +79,8 @@ HTML・CSS・JavaScriptでの実装手段と、コードから判定できる条
 
 表示する情報は、エンドユーザーの目的、利用場面、判断、次の操作から選び、タスクのまとまりと思考の順に置く。
 システムが確実に判断できる値や選択（既定値、入力済みの情報から決まる項目など）はエンドユーザーに選ばせたり入力させたりせず、確実に代わりに行える処理（入力途中の保存、入力値の書式の整形など）はエンドユーザーの操作として残さない。
-推測が外れると害がある値は推定値を変更可能な初期値として示す。
+推測値は変更可能な初期値にできる。
+誤ったまま使う影響が大きい場合は候補提示か明示選択にする。
 代わりに行う処理は、エンドユーザーが予測でき、入力・キーボード操作・読み上げを中断せず、取り消せる範囲に限る（入力途中で予告なくフォーカスを移さない。WCAG 2.2 SC 3.2.2 On Input）。
 
 情報の過不足は説明の有無や要素の数ではなくエンドユーザーの判断と操作から評価し、必要な情報の欠落と、判断に寄与しない情報の常時表示を使いやすさの不具合として扱う。
@@ -100,7 +101,9 @@ HTML・CSS・JavaScriptでの実装手段と、コードから判定できる条
 同じ役割の操作を、画面や状態によって別の外見にしない。
 1つの対象を移動する前後の操作は一組だけ置く。
 別の対象（例えば前後の文書と現在の文書内の検索一致）を移動するなら、対象名と配置で区別する。
-見出し・ラベル・状態名にはユーザーが使う言葉を使い、保存形式のキーや列挙値は照合・入力に必要な場合だけ補足に置く。
+見出し・ラベル・状態名には、その利用者が普段使う名前を使う。
+同じ作業をCLIや設定でも行う利用者には、その操作面と同じ識別子・単位・表示形式を使う。
+内部だけのキーや列挙値は、照合・入力に必要な場合だけ示す。
 
 ## 状態と内容
 
@@ -150,7 +153,8 @@ GOV.UKの[Check answers](https://design-system.service.gov.uk/patterns/check-ans
 更新時に編集中の入力を保つ。
 正常時、初回取得中、一時失敗からの自動回復中は取得エラーを表示しない。
 対象が同じなら直前の成功値と編集中の入力を保つ。
-期限付きの取得と間隔を延ばす自動で再試行し、初回と再試行の失敗が続いた時だけ短い案内と同じ対象を再取得する1つの操作を示す。
+回復を見込める失敗だけ、期限を設けて間隔を延ばしながら再試行する。
+再試行で回復しないと確定したら、短い案内と同じ対象を取得し直す操作を1つ示す。
 確定した空や恒久的な制約、保存の成否とは区別する。
 観測元と最後の成功時点を基に、未取得・有効な現在値・前回値を区別する。
 最新でない値を残す場合はその旨と最後に取得できた時刻を対象の近くに示し、意味のある固定区分は鮮度と混同しない。

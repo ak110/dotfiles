@@ -2,7 +2,7 @@
 
 agent-toolkitの配布物と個人用のhook、`atk`の出力を新設・変更する時の、このリポジトリでの差分の規約である。
 一般の基準は`agent-basics:writing-standards/references/claude-hooks.md`と`agent-basics:writing-standards/references/claude-hooks-block-warn.md`にある。
-本書は、このリポジトリのモジュールとファイルの名前、置き場所、互換の引数、状態の単位だけを持つ。
+配置と起動を変える時は最初の3節、遮断・警告と配送を変える時は「agents_serverのツール呼び出しを判定するhook」から「出力フィールドの使い分け」、CLIの出力を変える時は最後の節を使う。
 
 ## hookスクリプトの基本プロトコル
 

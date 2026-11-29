@@ -1,9 +1,7 @@
 # WIとcommitの対応の記録
 
-AWIを完了させるエージェントが、どのcommitがどのWIを実装したかを推測でなく記録から示し、ユーザーと後続の担当が変更の由来を追えるようにする。
-
-WIを実装したcommitとAWIの対応を記録し、取得する定義である。
-履歴の書き換えでOIDが変わった後の引き継ぎは`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「WI実装commitの対応の継承」にある。
+実装側はcommitとWIの対応を記録し、採用側はその記録から該当する実装だけを確定する。
+履歴を書き換える時は`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「WI実装commitの対応の継承」で記録を引き継ぐ。
 対応は、計画（計画が無ければ引き継ぎ記録）と同じディレクトリ、同じファイル幹（stem）の`<stem>.wi-commits.jsonl`だけに記録する。
 書き込みは`atk run-script plan-progress`と`atk run-script plan-rewrite`、読み取りは`atk run-script plan-commits`で行う。
 引数は各コマンドの`--help`で確かめ、計画、引き継ぎ記録、worktree、対応表は絶対パスで、AWIはファイル名で渡す。

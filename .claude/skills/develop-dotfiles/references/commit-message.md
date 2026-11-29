@@ -2,5 +2,5 @@
 
 ## コミットメッセージ方針と.gitmessage
 
-`<plugin root>/skills/atk-mode/references/commit-message.md`に記載されているコミットメッセージ方針と、`.gitmessage`テンプレートは、それぞれ配布される対象範囲が異なる。
-そのため両者の内容は意図的に重複させて管理しており、単一の情報源（SSOT）への一本化は行わない。
+エージェント向けの方針は`<plugin root>/skills/atk-mode/references/commit-message.md`、Gitの入力時に表示する案内は`.gitmessage`に置く。
+配布先が異なり片方だけが届くため、共通の方針を変える時は両方へ反映する。

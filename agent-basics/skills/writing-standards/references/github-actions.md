@@ -1,9 +1,7 @@
 # GitHub Actionsワークフロー記述スタイル
 
-GitHub Actionsのワークフローを書く担当が権限を絞り、検証と公開の順序を定め、ユーザーが検証済みの成果を公開できるようにする。
-GitHub Actionsのワークフローを書く時とレビューする時の、外部actionの固定、権限、公開を伴うステップの順序などの決まりを示す。
-原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）の適用である。
-公開を伴うステップの規定は原則4（`agent-basics:writing-standards/references/quality-principles-constraints.md`）の適用である。
+ワークフローを設計・変更・レビューする時は、守る成果物と公開前に必要な検証を「CIと公開の設計」で決める（原則4・9）。
+変更する操作に応じて、actionの固定、権限と入力の隔離、共有資源の並行制御、公開前の停止条件、シェルの終了結果を確かめる。
 
 ## 基本
 

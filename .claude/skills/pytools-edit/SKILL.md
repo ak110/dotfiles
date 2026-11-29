@@ -9,7 +9,8 @@ description: >
 
 # pytools・scripts・binの編集
 
-本リポジトリのコマンドラインツールと開発スクリプトの配置と実装の規約である。
+コマンドラインツールやスクリプトを改める担当は、誰がどの環境で起動するかから配置と公開範囲を決める。
+実装時は呼び出し元、対象OS、配布した後の終了状態を、本書の対応する規約で確かめる。
 テストの配置と検証の手順は`.claude/skills/develop-dotfiles/SKILL.md`の表から選ぶ。
 
 ## 配置規約
@@ -27,6 +28,8 @@ description: >
 
 ## 実装規約
 
+### 作業ツリーを特定する
+
 - dotfilesの作業ツリーの位置は`pytools._internal.common.find_dotfiles_root()`で取得する（`None`の扱いは呼び出し元が決める）。
   CIとエンドユーザーの環境では作業ツリーが`$HOME`直下とは限らず、階層数による相対解決は構成の変更で壊れるため、`~/dotfiles`の固定パスと`Path(__file__)`からの階層計算は使わない。
   `pytools`をimportできないPEP 723スクリプトだけは`Path(__file__)`を起点にする。
@@ -37,10 +40,19 @@ description: >
 - Claude Codeに依存しない共通処理は`pytools/_internal/common.py`に置く（`find_dotfiles_root()`、`run_subprocess()`、`atomic_write_*()`、`format_cli_error()`など）。
   Claude Code固有の定数と`run_claude()`は`pytools/_internal/claude_common.py`に置く。
   関数を新しく作る前に既存の公開APIを確かめる（努力目標）。
+
+### エンコーディングと失敗時の案内
+
 - `bin/`配下の`*.cmd`はCP932（Shift_JIS）である。
   書き込みツールで編集する時は`agent-basics:writing-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い、ASCII文字だけの修正は`sed -i`で行う。
 - 非ASCII文字を標準出力・標準エラーへ書くPythonのCLIは、開始時に両ストリームを`io.TextIOWrapper`でUTF-8かつ`errors="replace"`に再構成する（英語版Windowsなどで既定の文字コードに依存すると、日本語の出力で停止するため）。
   再構成を通さずに出すログと標準出力の文面は、`str.encode("cp932")`が成功する文字に収める（U+20BB7などの一部の漢字、em dash、en dash、`✓`、`•`は使わない）。
+- 外部コマンドの失敗をエラーメッセージ、例外、警告へ変える時は、`format_cli_error()`の結果（標準エラーと標準出力の併記、両方が空なら終了コード、実行できなければその旨）を含める。
+  終了コードだけでは原因と復旧の操作が伝わらないためである。
+  接続不能などの環境の異常（`systemctl --user`がユーザーマネージャーに接続できない、など）は、対象サービスの状態と区別して環境側の問題として復旧手順を案内する。
+
+### post_applyによる配布・撤去
+
 - `pytools/post_apply.py`の各ステップの`run`は`PostApplyOutcome`だけを返す。
   外部ツールや依存を取得・導入できない場合は警告してスキップし、設定・リンク・配布ファイルの書き換えや撤去ができない場合は失敗の理由と次の操作を返す。
   先行工程で導入できなかったツールが必要な工程もスキップする。
@@ -48,13 +60,13 @@ description: >
   使用中の環境を守るために延期する場合は、利用の終了後に再実行する手段を案内する。
   結果の型は`pytools/_internal/post_apply_outcome.py`、分類の保護は`pytools/post_apply_failure_classification_test.py`にある。
   対象OSは`_StepSpec.platforms`だけで指定する。
-- 外部コマンドの失敗をエラーメッセージ、例外、警告へ変える時は、`format_cli_error()`の結果（標準エラーと標準出力の併記、両方が空なら終了コード、実行できなければその旨）を含める。
-  終了コードだけでは原因と復旧の操作が伝わらないためである。
-  接続不能などの環境の異常（`systemctl --user`がユーザーマネージャーに接続できない、など）は、対象サービスの状態と区別して環境側の問題として復旧手順を案内する。
 - post_applyのステップで外部ツールが無いことを理由にステップ全体を省く場合は、そのツールを同じか先行するステップで自動導入するか、`README.md`に手動の復旧手順を書く（導入先をユーザーが選ぶアプリケーションは除く）。
 - post_applyが配置するファイル（ランチャー、フラグファイル、systemd unitなど）はchezmoiの管理外である。
   配置先を変えたか処理を廃止した場合は、同じ変更で旧パスを`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS`（ユーザーが編集しうるファイルは`_REMOVED_PATHS_IF_CONTENT`）へ登録する。
   撤去テーブル（この2つと`update_claude_settings.py`の除去テーブル）の登録日と6か月後の削除は`.claude/skills/dotfiles-repo-layout/SKILL.md`「ディレクトリ構造に関する注意点」に従う。
   登録日の有無は`pytools/removed_paths_invariant_test.py`が確かめ、期限は定期実行のAudit workflowが14日前から報告する。
+
+### Rustの検証
+
 - 通常の`make test`は`rust/`配下を検証しないため、変えたクレートで`cargo fmt --check`、`cargo clippy`、`cargo test`を実行する（CIでは`rust-lint`ジョブが検証する）。
   クレートのバージョンの更新は`.claude/skills/release-dotfiles/SKILL.md`の手順1に従う。

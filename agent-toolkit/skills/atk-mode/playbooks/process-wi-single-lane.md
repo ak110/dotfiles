@@ -1,12 +1,11 @@
 # AWIの単一レーン処理
 
-目的: メインが対象を1つの流れで完了まで担い、レーン間の調停なしに、ユーザーが承認した成果を公開まで届ける。
-メインエージェントがAWIを取得し、計画、実装、実行レビュー、採否、公開、報告までを1つの流れで自分で行う手順書である。
-`/atk-mode process-wi single-lane`の手動起動と、all-reposで`lane_limit`が1以下の対象を処理するメイン（統括かリポジトリ担当）が使う。
-キューと対象worktreeを読み書きできるファイル操作、Gitと`atk`のCLI、独立したレビュー担当の起動と結果の受領がそろった環境で行う。
-これらが無い環境では、提示されたWIの実施内容と計画の原稿を`agent-basics:writing-standards`に従って整え、未実施の実装・レビュー・公開を明示して、実際の処理はClaude CodeかCodexに任せる。
-終了条件は、全対象の採否と公開を終え、本書「実行順」手順9の保存状態の確認を通して報告か返却を終えた時点である。
-工程ごとの責務と受け渡しは`agent-toolkit:atk-mode/references/workflow-phases.md`、WIの共通の契約は`agent-toolkit:atk-mode/playbooks/wi-drafting.md`にある。
+レーン間の調停を置かず、メインがAWIの選定・実装・採否と公開を担う。
+実行レビューは別の担当が行う。
+`/atk-mode process-wi single-lane`の手動起動と、all-reposの`lane_limit`が1以下の対象で使う。
+キュー、対象worktree、Gitと`atk`のCLI、独立レビューの起動と受領が前提である。
+前提がそろわなければ、提示されたWIの要求と計画の原稿を`agent-basics:writing-standards`に従って整える。
+原稿と未実施の工程（実装・実行レビュー・公開）を区別して返し、残る工程は必要な機能がそろうホストへ渡す。
 
 ## process-wiの規定の読み替え
 
@@ -17,11 +16,9 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
 本書の主作業ツリーでの直接実装と単回の処理対象WI、公開・報告は手動の単回実行へ適用する。
 リポジトリ担当は統合済みの完全OIDとAWIの状態を統括へ返し、公開の直接実行は省く。
 
-複数レーン向けの規定は本処理の間も適用するが、レーン担当・公開担当・専用worktreeを前提とする契約は直接適用せず、同等の工程をメイン自身が担う。
-直接適用しない文書は、レーン担当と公開担当向けの資料（本書が明示的に参照する共通資料は適用する）と、次の役割の文書である。
-
-- レーン担当の起動と実行: `agent-toolkit:atk-mode/roles/exec.parent.md`、`agent-toolkit:atk-mode/roles/exec.subagent.md`。
-- 公開担当の起動と実行: `agent-toolkit:atk-mode/roles/session-termination.parent.md`、`agent-toolkit:atk-mode/roles/session-termination.subagent.md`。
+手動時は主作業ツリーの書き込みと公開をメインが持つ。
+本書から参照した共通手順を使い、レーン担当・公開担当の起動と専用worktreeの手順は省く。
+工程の責務は`agent-toolkit:atk-mode/references/workflow-phases.md`、WIの契約は`agent-toolkit:atk-mode/playbooks/wi-drafting.md`にある。
 
 - メインが`agent-toolkit:atk-mode/playbooks/write-plan.md`に従って計画を作る場合は、ユーザー確認の要否と手段を`agent-toolkit:atk-mode/playbooks/confirmation.md`で選ぶ。
   計画の起草後は本書の実行順へ戻り、主作業ツリーで実装する。
@@ -73,7 +70,7 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
      選定側の随時の確認と30分ごとの点検は`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従い、同じ開始時の集合を保つ。
    - `atk wi show --pull --all --type=uwi --answered=yes --status=processable --target-repo=<対象リポジトリの絶対パス> --target-branch=auto`で回答済みのUWIの本文も取得する。
      `source: run-skill`のUWIも対象にし、扱いは`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`「処理対象の決定」に従う。
-     回答済みのUWIは実装前に`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態と依存」に従って終えるか処理対象へ加える。
+     回答済みのUWIは実装前に`agent-toolkit:atk-mode/references/wi-state-operations.md`「回答済みUWIの取り込み」に従って終えるか処理対象へ加える。
    - 依存が未解決の項目は、依存元のWIがprocessableで同じ`target_repo`を対象とする場合だけ今回の実行に含めて報告する。
      依存元の状態変更や集合からの除外が必要な場合は、`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」で確認の要否を決める。
    - 対象worktreeごとに公開対象とベースブランチを明示し、`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`「処理対象の決定」の開始時のCI点検をする。
@@ -91,7 +88,7 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
 2. `atk wi`の`adopt`や`reject`に`--commit`を渡す場合は`--target-repo`に対象worktreeの絶対パスを、それ以外の操作では保存された`target_repo`を使う。
    Gitの起点の比較、実装、検証、commit、レビューには対応表のworktreeと開始時のHEADを使い、別のworktreeや複製元のHEADで代用しない。
 3. frontmatterに`merge_branch`を持つマージ用AWIは計画・実装・実行レビューを省き、`agent-toolkit:atk-mode/playbooks/implement.md`「マージ用AWIの処理」に従って直接取り込んで終了する。
-   残る項目があれば、対象worktreeごとに`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「詳細化と計画の対象」「計画の起草」で必要な本文だけを詳細化し、計画を作る。
+   残る項目があれば、対象worktreeごとに`agent-toolkit:atk-mode/playbooks/process-wi-planning.md`「詳細化と計画の対象」「計画の起草」で必要な本文だけを詳細化し、計画を作る。
    計画のfrontmatterの`target_repo`と計画構造の自動チェックの`--work-dir`にはそのworktreeを指定し、対応表のそのworktreeの全ての項目を`--expected-wi <WIファイル名>`で繰り返し指定して、実装前に過不足なく一致することを確かめる。
 4. 対応表のworktreeで、計画が列挙したWIの本文の`## 反映内容と反映先`と`## 完成条件`に従って実装する。
    - 本文の節を持つ保存済みの計画では、`agent-toolkit:atk-mode/references/plan-legacy-formats.md`の対応表で節を読み替える。
@@ -110,7 +107,7 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
    修正はメイン自身が行い、同じ開始時のHEADとレビュー指摘管理表を使い続ける。
 7. 完了の判定を引き継ぎ記録へ記録し、各計画の計画構造の自動チェックの成功を確かめてから計画バンドルを保存する。
 8. 採否と公開:
-   - 各WIを`adopt`か`reject`し、`adopt`では`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態と依存」のcommitの対応付けを使う。
+   - 各WIを`adopt`か`reject`し、`adopt`では`agent-toolkit:atk-mode/references/wi-state-operations.md`「終了」のcommitの対応付けを使う。
      採否は公開前に確定し、CIの待機の後へ延ばさない。
    - worktreeごとに`agent-toolkit:atk-mode/playbooks/commit.md`を読み、`agent-toolkit:atk-mode/playbooks/publish.md`に従って公開する。
      複数群を合わせた場合は、初回の候補push前に対象リポジトリの公開前検証に従い、合わせた最終候補に対応する検証証拠をメインが受理する。

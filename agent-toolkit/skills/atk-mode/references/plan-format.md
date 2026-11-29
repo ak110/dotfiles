@@ -1,10 +1,9 @@
 # 計画ファイルの形式
 
-計画を作る担当と後続の担当が、1つの作業で扱う対象WIを取り違えずに共有し、ユーザーの要求を漏れなく進められるようにするための形式である。
-計画ファイルの構成、凍結、初回起草の雛形を定める。
-計画ファイルは、1つの作業で扱う対象WIの一覧だけを持つ文書である。
-計画の中身（反映内容、原因分析、調査結果、完成条件など）は対象WIの本文に置き、計画へ書き写さない（作り方は`agent-toolkit:atk-mode/playbooks/write-plan.md`）。
-構成は`atk run-script plan-create`、`atk run-script plan-check`、`atk plans commit`が前提にする公開契約であり、frontmatterと見出しの書式は検査が判定し、直し方は診断が示す。
+計画ファイルは、後続の担当に対象WIの一覧を渡す索引である。
+実装と検収の基準は各WIの本文、付属の記録は次の表のファイルに置く。
+作成は`agent-toolkit:atk-mode/playbooks/write-plan.md`に従う。
+形式は`atk run-script plan-create`、`atk run-script plan-check`、`atk plans commit`が使う公開契約であり、診断が修正先を示す。
 
 計画を構成するファイルは次の呼称で区別する。
 

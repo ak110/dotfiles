@@ -1,16 +1,13 @@
 # WIの選定
 
-目的: 選定メインが時間目標を配分の目安に使い、処理可能な依頼を全件、依存順に進められるようにする。
-作業`process-wi`のメイン（複数レーンの選定メイン、single-laneのメイン、all-reposのリポジトリ担当）が、WIキューから今回の処理対象を選んで`processing`へ移すまでの手順書である。
-確定するのは、処理対象、依存順、レーン割当と、前回`processing`に残った項目の再開位置である。
-選定は、ユーザーの指定があってもメイン自身が行う。
-計画の起草、実装、採否（`adopt`・`reject`）はレーン担当が行い、不採用と既存実装による充足の確定もレーン担当の計画起草に任せる。
-選定YAMLの書式と欄の意味は`agent-toolkit:atk-mode/references/process-wi-selection-format.md`が定める。
-処理対象WIを含めた理由や除外した理由を尋ねられた時は、`agent-toolkit:atk-mode/playbooks/process-wi-selection-explanation.md`に従う。
+選定メインが処理可能なWIの集合、依存順、レーン割当、未完了の再開位置を確定し、開始対象を`processing`に移す。
+ユーザーが候補を指定した場合も選定はメイン自身が行う。
+規模・分類で本文から決まらない部分だけを調べ、根本原因、実装方式、既存実装で充足するか、採否の確定は計画・実装の担当へ残す。
+選定YAMLの形式は`agent-toolkit:atk-mode/references/process-wi-selection-format.md`にある。
+包含・除外理由を尋ねられた時は`agent-toolkit:atk-mode/playbooks/process-wi-selection-explanation.md`を使う。
 
 方針は次のとおりである。
 監査と追加WIの投入の終了を待たずに、独立した既存候補の選定とレーンの起動を進め、結果が必要な候補だけを待つ。
-規模と分類は本文で確定できない部分だけを限定調査し、根本原因と実装方式はレーンの計画起草へ委ねる。
 レーン数の上限、時間目標、巨大WIの承認は、ユーザーが決めた時間目標の運用である（`agent-toolkit:atk-mode/playbooks/process-wi-selection-allocation.md`）。
 選定確定後の見込みの超過は配分の組み直しで扱い、対象の削減、必要な品質工程の省略、着手した作業の次回送りは手段から外す。
 
@@ -52,7 +49,7 @@
 次の作業、優先度、並行化、局所結果の採否、方針転換、全体の完了はメインが判断する。
 局所担当は割り当てられた設計・実装判断を所有し、メインは全体目的への適合と結果間の矛盾を検収する（独立した評価は実行レビュー担当が行う）。
 反復して試す作業では、効果が無かった変更を取り除いてから次へ進む。
-採否を変える不確実性が残る場合に限り、`agent-basics:writing-standards/references/investigation.md`に従って必要最小限の確認を選ぶ。
+採否、実施順または検証範囲を変えうる不確実性が残れば、`agent-basics:writing-standards/references/investigation.md`に従って必要最小限の確認を選ぶ。
 新しい証拠で前提が崩れた時と、30分点検で残工程の見込みが目標所要時間を超えると分かった時は、`agent-toolkit:atk-mode/playbooks/main-reporting.md`「点検の手順」で構成を更新し、追加分を追加計画と選定の合流へ渡す。
 確定済み計画の凍結と、他の処理対象WIの保持を守る。
 
@@ -126,7 +123,7 @@
      UWI本文の「回答の処理」節と実際の回答に従い、`agent-toolkit:atk-mode/references/answer-transitions.md`「回答後の状態遷移」の手順1〜3を適用する。
      必要な手順を解決できない時は、不足するscopeと必要な資料を`続行できない理由`へ記録する。
    - UWIが元項目を参照している場合は、元項目の状態と`ready`を確かめる。
-     元項目が依存する未回答のUWIが残っていれば、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「回答済みUWIの取り込み」に従い元項目を対象外のまま保つ。
+     元項目が依存する未回答のUWIが残っていれば、`agent-toolkit:atk-mode/references/wi-state-operations.md`「回答済みUWIの取り込み」に従い元項目を対象外のまま保つ。
      元項目が`inbox`で処理候補にある場合と、旧運用で`hold`に置かれ`ready=true`の場合は、処理対象に1回だけ含め、UWIを元項目と同じレーンへ割り当てる。
      それ以外の状態は、不足する状態条件を`続行できない理由`に記録する。
 9. 再開位置を次の基準で決め、選定結果へ記録する（キュー項目は受け取り時の状態のまま保つ）。
@@ -160,7 +157,7 @@
    成功を確かめた遷移は再実行せず、引数にはまだ`processing`でない項目だけを指定する。
    別の会話の`processing_owner`が残る選定済み項目は、レーンへ渡す前に`atk wi take-over <ファイル名>`で担当を引き継ぐ。
    前の担当が稼働中と分かっている項目や、引き継ぎを拒否された項目には着手しない。
-   引き継ぎの条件は`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態遷移」に従う。
+   引き継ぎの条件は`agent-toolkit:atk-mode/references/wi-state-operations.md`「状態遷移」に従う。
    今回の巡回で移したUWIは開始済みの項目として処理担当へ渡し、他の担当が処理中のUWIと区別する。
 6. 部分的な状態の不一致や原因不明の失敗が起きたら、追加の遷移をせずに`続行できない理由`を記録する。
    一括の開始の後に失敗した場合は、次の全条件を確かめる。
@@ -233,7 +230,7 @@
   再開位置が無い項目は、新しく計画を起草する対象とする。
 - 採否: 不採用の決定と既存実装による充足の確定は、レーン担当へ残されている。
 - `続行できない理由`: 根拠を検収し、自分で補える入力と技術的な不足は補って再検査する。
-  ユーザーだけが判断できる事項に限って確認し、回答を得られなければUWIを登録して、回答を要する項目の`depends_on`へ加える（`agent-toolkit:atk-mode/references/states-and-dependencies.md`「承認型UWIと元項目」）。
+  ユーザーだけが判断できる事項に限って確認し、回答を得られなければUWIを登録して、回答を要する項目の`depends_on`へ加える（`agent-toolkit:atk-mode/references/wi-state-operations.md`「承認型UWIと元項目」）。
 
 ## 選定工程の完了
 

@@ -1,9 +1,7 @@
 # ユーザーコメント付きAWIの整理
 
-`/atk-mode process-user-comments [入力]`で始める、`## ユーザーコメント`を持つ未処理のAWIを、対話でコメントを踏まえた本文へ整理し直す作業の手順書である。
-この作業はユーザーの入力が名指しした時だけ選び、協調モードで動く。
-込み入ったコメントを自律モードの処理へそのまま渡すと、質問がUWIで往復しやすい。
-本作業は質問を対話で済ませ、処理担当が本文だけで着手できる状態へ整える。
+ユーザーが`/atk-mode process-user-comments [入力]`を名指しした時は、未処理AWIの`## ユーザーコメント`を対話で確定して本文へ反映する。
+協調モードで、処理担当が再照会せず着手できる状態まで整える。
 
 成果物はWIの更新と登録、保留とその解除、ユーザーが取り下げを明示した項目の不採用に限り、`agent-toolkit:atk-mode/playbooks/add-awi-by-user.md`「セッション境界」を適用する。
 認識合わせは`implement`・`add-awi-by-user`と共通の`agent-toolkit:atk-mode/playbooks/request-intake.md`、起草と保存は`add-awi-by-user`の手順で行い、本書は対象の抽出、保留、コメントの移動だけを定める。
@@ -18,7 +16,7 @@
    抽出結果のファイル名と`target_repo`を対応付けて作業契約へ記録し、以降の`atk wi`の操作には常に`--target-repo <その項目のtarget_repo>`を付ける（本書のコマンドは全てこの形で示す）。
    省略時は現在の作業ツリーのリポジトリだけが対象になるため、別リポジトリの項目にはこの明示が必要になる。
 2. 抽出した対象の全リポジトリを投入先として、`agent-toolkit:atk-mode/playbooks/add-awi-by-user.md`「手順」の1で作業契約を作り、投入作業を記録する。
-3. 調査の前に、抽出した`inbox`の項目をリポジトリごとに`atk wi hold --target-repo <リポジトリ> <ファイル名>...`で保留する（`agent-toolkit:atk-mode/references/states-and-dependencies.md`「保留と本文修正」）。
+3. 調査の前に、抽出した`inbox`の項目をリポジトリごとに`atk wi hold --target-repo <リポジトリ> <ファイル名>...`で保留する（`agent-toolkit:atk-mode/references/wi-state-operations.md`「保留と本文修正」）。
    抽出の後に処理が始まった項目は保留に失敗するため、対象から外して報告し、他の項目と他のリポジトリは続ける（失敗を確かめたら、残りの項目を個別に保留し直す）。
    元から`hold`だった項目は、本作業で保留した項目と区別して作業契約へ記録する。
 4. 認識合わせをする。

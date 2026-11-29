@@ -12,11 +12,9 @@ startup_documents:
 
 # 自動コードレビュー監査担当タスク
 
-自動コードレビュー監査担当が、Copilotの指摘とDependabotのアラートを漏れなく判定して記録し、修正が要る項目をユーザーの成果へ確実に反映させるための文書である。
-対象のGitHubリポジトリで、Copilot由来のレビュー指摘と未判定のDependabotアラートを1回取得して監査し、分類、GitHubへの記録、判定済みの記録までを終える。
-対象リポジトリの追跡対象ファイルとcommit履歴は変えない。
-要修正と判定した項目の是正とAWIへの記録は委譲元が行う。
-手順は`agent-toolkit:atk-mode/playbooks/process-wi-review-audit.md`（起動時に届く）と`agent-toolkit:atk-mode/playbooks/process-wi-dependabot-audit.md`にある。
+監査担当は、対象リポジトリのCopilot指摘と未判定のDependabotアラートを1回取得し、分類からGitHubと判定済みの記録まで終える。
+対象の追跡ファイルと履歴はそのままにし、是正とAWIへの記録は委譲元に渡す。
+まず起動時に届く `agent-toolkit:atk-mode/playbooks/process-wi-review-audit.md` で入力を確定する。
 
 ## 入力
 

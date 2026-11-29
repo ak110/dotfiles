@@ -1,17 +1,15 @@
 # 履歴の変更と復旧
 
-push前のcommitへ修正を統合する（amend、fixup、autosquash、rebase）手順書であり、失敗した時の復旧も扱う。
-方針: 公開済みの履歴を書き換えると、他の作業ツリーやCIが取得した参照を解決できなくなる。
-このため最初にpush済みかを判定し、書き換えの前後を記録と比較で確かめる（原則4、`agent-basics:writing-standards/references/quality-principles-constraints.md`）。
-上から実行する。
-通常のcommitの検証、ステージング、メッセージは`agent-toolkit:atk-mode/playbooks/commit.md`に従う。
-OIDが変わった後のWIとの対応は本書「WI実装commitの対応の継承」で引き継ぐ。
-ホストの通常動作（amendより新しいcommitを足す、など）と衝突する場合も、本書の統合の方針を適用する。
+amend・fixup・autosquash・rebaseで既存の実装commitを変える時は、他の作業ツリーやCIが使う履歴を守るため、先にpush済みかを判定する。
+操作前後の本文と履歴を比べ、OIDが変わればWIとの対応を引き継ぐ。
+通常の検証、ステージング、メッセージは`agent-toolkit:atk-mode/playbooks/commit.md`に従う。
+ホストの通常動作が新規commitの追加を選ぶ場合でも、統合は本書の条件で選ぶ。
 
 ## プッシュ済み判定
 
-1. `git fetch --all --prune`の後に`git for-each-ref --contains=<対象sha> refs/remotes/`を実行する。
-   1行以上出ればいずれかのリモート追跡ブランチから到達できるためpush済み、空ならpush前と判定する。
+1. `git fetch --all --prune`の成功後に`git for-each-ref --contains=<対象sha> refs/remotes/`を実行する。
+   成功した照会に1行以上あればpush済み、空ならpush前と判定する。
+   fetchまたは照会の失敗は判定不能として扱う。
    `git log --decorate`は参照の先端にしか印を付けず祖先を検出できないため、判定に使わない。
 2. amendとfixupの対象はpush前のcommitに限る。
    例外は、`agent-toolkit:atk-mode/references/ci.md`「原因commitへ取り込む区分」の3条件を操作の直前に全て確かめた場合だけである。

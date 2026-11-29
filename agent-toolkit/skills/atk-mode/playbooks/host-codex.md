@@ -1,22 +1,23 @@
 # Codexでの操作
 
-Codexで動くメインと委譲先が、agent-toolkitの手順書をCodexの公開操作で実行するための手順書である。
-方針: Codexのホスト契約（命令階層、ツールの入出力、権限）を前提として守り、手順書が求める結果をCodexの操作で得る。
-ツールの有無、実行の終了、本文の受信は、公開操作の結果で確かめる（原則3、`agent-basics:writing-standards/references/quality-principles-facts.md`）。
-ホストごとの差の一覧は`agent-toolkit:atk-mode/references/hosts.md`にある。
+Codexの命令階層、ツール、権限を前提に、メインと委譲先が所定の結果を得るための手順書である。
+ツールの有無、実行の終了、本文の受信は公開操作の結果で確かめる（原則3）。
+ホスト間の差は[ホストの一覧](../references/hosts.md)を使う。
 
 ## 読む節
 
-本書を全文読み、表で場面に合う節を選んで適用する。
+開始・圧縮後は規範の所在とホストの制約を確かめる。
+他の節は操作の前に該当する行から選ぶ。
 
 | 条件 | 読む節 |
 | --- | --- |
-| 作業の開始、会話の圧縮の後（全主体） | 本書「Codexのplugin root解決」「agent-basicsの資源解決」「Claude Code向けに配置された規範の読込」 |
+| 作業の開始、会話の圧縮の後（全主体） | 「Codexのplugin root解決」「agent-basicsの資源解決」「Claude Code向けに配置された規範の読込」「Codexホスト契約の適用」 |
 | MCPツールやコマンドを呼ぶ、資料を読む、ファイルを編集する（全主体） | 本書「Codex固有の入出力」 |
-| 命令と規範の関係、文脈の切り替え、`list_agents`の状態、第三者への作用（全主体） | 本書「Codexホスト契約の適用」「第三者への作用と認可」 |
+| 第三者へ作用する操作（全主体） | 「第三者への作用と認可」 |
 | 手順書がClaude Codeのツール名を書いている（全主体） | 本書「ツール名の読み替え」 |
 | ユーザーへの途中報告、質問、`final`、セッションの停止（メイン） | 本書「ユーザー確認と終了」「言語」 |
-| 委譲を起動する、委譲や長いコマンドの終了を待つ | 本書「agents_serverの起動」「agents_serverの二層待機」 |
+| 委譲を起動する | 「agents_serverの起動」 |
+| 委譲・長いコマンドを回収する | 「agents_serverの二層待機」 |
 
 ## Codexのplugin root解決
 
@@ -128,7 +129,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 
 ## 第三者への作用と認可
 
-第三者の範囲は`agent-toolkit:atk-mode/playbooks/confirmation.md`「認可を要する操作」の定義に従う。
+第三者の範囲は`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「認可を要する操作」の定義に従う。
 第三者への作用は取り消せない操作として扱う（原則4、`agent-basics:writing-standards/references/quality-principles-constraints.md`）。
 
 1. 依頼、WI、成立済みの承認が明示した対象の外にいる第三者（システム、外部サービス、外部リポジトリ、個人）への作用は、対象と操作を特定した事前承認を得てから行う。
@@ -194,20 +195,20 @@ forkしない時も、委譲先が読む`agent-toolkit:atk-mode/playbooks/subage
 
 ## agents_serverの二層待機
 
-長い終了待ちは、待つ担当と回収時間を決めてから始める。
-待機区間の組み方は`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`「待機区間の構成」に従い、本節はCodexでの回収の操作を定める。
+待機区間は`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`「待機区間の構成」で決める。
+Codexの回収方法は、既に起動した実行と、再開通知が保証されるかで選ぶ。
 
-1. 待つ前に、通知で同じ担当へ再開できるかと、待つ担当の入力費用を確かめる。
-2. Codexの担当が未起動の読み取り専用コマンドの終了だけを待ち、独立した先行作業が無い時は、`mode: shell`の子へ分ける案と総費用で比べる。
-   総費用には起動、引き継ぎ、子の全入出力、検収、再開、非キャッシュ入力、所要時間を含め、子を選んだら結果は完了通知の後に受け取る。
-   子へは、対象の識別子（CIならSHAとbaseline）、コマンド自身の有限の期限、終了コードと両出力の保存先を渡す。
-3. 起動済みのコマンドは、保持したcell IDとsession IDで元の担当が回収し、委譲のために起動し直す誤りを避ける。
-4. 通知による同じ担当の再開の保証が無い最上位と、同じturnでの回収が必要な場合は、次の二層で回収する。
-   - `PostToolUse`のhookがMCPの応答を直接観測できない環境では、起動結果の`root_session_id`を`atk agents wait --root-session-id <値>`へ渡す。
-     非同期起動では`start_status`の`started`応答から取る。
-   - 待機のCLIへタスク固有のtimeoutは渡さず、CLI自身の待機上限で終わって対象が未終了なら、その結果を確かめてから新しい待機を起動する。
-   - 遅れて始まった待機の回収は`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`に従う。
-   - 代替起動、中断、巻き取りは、`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`「後続操作の共通先行条件」を満たした時だけ行う。
+1. 開始済みなら元の担当が保持したcell ID・session IDで回収する。
+   委譲のためにコマンドを起動し直さない。
+2. 未起動の読み取り専用コマンドの終了だけを待ち、先にできる仕事が無ければ、自分で待つ案と`mode: shell`へ分ける案を比較する。
+   起動・引き継ぎ・子の全入出力・検収・再開・非キャッシュ入力と所要時間を含める。
+   子を選んだ時は対象（CIならSHAとbaseline）、有限の期限、終了コードと両出力の保存先を渡し、完了通知後に受領する。
+3. 通知で同じ担当が再開する保証がない最上位、または同じturnで回収する場合は、下の二層で待つ。
+   PostToolUseがMCP応答を直接観測できなければ、起動応答の`root_session_id`を`atk agents wait --root-session-id <値>`へ渡す。
+   非同期起動なら`start_status`の`started`応答から取る。
+4. 待機CLIにタスク固有のtimeoutは渡さず、自身の待機上限で返った時に対象が未終了なら再度待つ。
+   遅れて始まった待機は`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`で回収する。
+   代替起動・中断・巻き取りは`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`「後続操作の共通先行条件」を満たす時だけ行う。
 5. 終了結果だけを待つ例を次に示す。
    `/absolute/path/to/atk`は確かめたCLIの絶対パス、`ROOT_SESSION_ID`は起動応答で保持した値、`CELL_ID`と`SESSION_ID`は各応答の識別子（`SESSION_ID`は整数）へ置き換える。
    `functions.exec`で`atk agents wait`を1回起動し、`Script running with cell ID ...`が返った場合だけ同じ外側のセルを`functions.wait`で回収する。

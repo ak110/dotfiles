@@ -1,14 +1,20 @@
 # 検証の実行と所要の基準
 
+実装・統合・公開を検証する担当が、選定した対象と同じ版で、結果を使える状態にする。
 変更対象から実行するテストを決める時は[検証範囲の定義](verification.md)を使う。
 
 ## 検証コマンドの実行
 
-共有の実行枠の対象は、`make test`、`uv run --frozen pyfltr run`、`git commit`の中の`pyfltr fast`、共通のpytestプラグインを読むpytestである。
-直下の`pyproject.toml`の`addopts`が同プラグインを`-p`で読む。
-`-o addopts=''`でプラグインを外したpytestは、明示的に同じプラグインを指定しない限り枠の対象外となる。
-`make test-browser`は`-p agent_toolkit._testing.pytest_plugin`を指定するため枠を使う。
-枠はホスト全体で2つ（pyfltr 3.30.0以降）で、pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぎ、収集だけのpytest（`--collect-only`）は枠を取らない。
+| 起動 | 共有枠の扱い |
+| --- | --- |
+| `make test`、`uv run --frozen pyfltr run`、`git commit`内の`pyfltr fast` | 使う |
+| 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う |
+| `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
+| `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
+| `--collect-only`のpytest | 使わない |
+
+枠はホスト全体で2つ（pyfltr 3.30.0以降）。
+pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」の形式と3分類に従う。
 Codexでは、共有枠を取る構成のpyfltr検証を、検査の所要にかかわらず初回からCLIで起動する。
 呼出元のmanaged-tempに実行専用のprefixを決め、標準出力・標準エラー・終了コードを別々に残す。
