@@ -85,7 +85,10 @@ _CONSECUTIVE_BLOCK_STATE_KEY = "stop_consecutive_block_count"
 
 
 _RECHECK_COLLECT_WAIT_SECONDS = 20
-_RUNTIME_TOOLS = frozenset(prefix + "apply_runtime_changes" for prefix in MCP_NAMESPACES)
+_RUNTIME_TOOLS = frozenset(prefix + "apply_runtime_changes" for prefix in MCP_NAMESPACES) | {
+    "mcp__agent-toolkit__reconnect_mcp"
+}
+_RUNTIME_WAIT_MS = 60_000
 _RUNTIME_RESULT_MARKER = opening_tag(AUTO_INSERTED_ELEMENT, {"source": "runtime-changes", "kind": "notice"})
 
 
@@ -206,6 +209,7 @@ def _runtime_reserved(entries: list[dict]) -> bool:
         -1,
     )
     calls: set[str] = set()
+    now = time.time() * 1000
     for entry, block in completion_exit.conversation_tool_blocks(entries[result_index + 1 :]):
         if (
             block.get("type") == "tool_use"
@@ -218,13 +222,15 @@ def _runtime_reserved(entries: list[dict]) -> bool:
             block.get("type") == "tool_result"
             and isinstance(call := block.get("tool_use_id"), str)
             and call in calls
-            and completion_exit.ui_receipt(entry, block) is not None
+            and (receipt := completion_exit.ui_receipt(entry, block)) is not None
+            and isinstance(apply_by := receipt.get("applyBy"), (float, int))
+            and now < apply_by <= now + _RUNTIME_WAIT_MS
         ):
             return True
     return False
 
 
-def _intermission(payload: dict, session_id: str, delivery: tuple[list[dict], bool | None]) -> bool:
+def _intermission(payload: dict, session_id: str, delivery: tuple[list[dict], bool | None], *, runtime_reserved: bool) -> bool:
     """報告なしで区切り、待機や予約済み反映の後に再開する根拠を返す。 pyfltr: allow-comment"""
     last = payload.get("last_assistant_message")
     if isinstance(last, str) and last.strip() not in ("", "…"):
@@ -245,7 +251,7 @@ def _intermission(payload: dict, session_id: str, delivery: tuple[list[dict], bo
         is_completion(text, None) for _, _, text in delivered_repost_gate.delivered_messages(turn)
     ):
         return False
-    if _runtime_reserved(entries):
+    if runtime_reserved:
         return bool(prompt) and delivery[1] is None
     if delivery[1] is not None:
         return False
@@ -287,12 +293,14 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     source = payload.get("transcript_path")
     delivery = None
     quiet_intermission = False
+    runtime_reserved = False
     if isinstance(source, str) and source and not (codex or is_antigravity_payload(payload)):
         try:
             with stages.measure("current_turn_delivery"):
                 delivery = delivered_repost_gate.current_turn_delivery(source)
             with stages.measure("intermission"):
-                quiet_intermission = _intermission(payload, session_id, delivery)
+                runtime_reserved = not payload.get("agent_id") and _runtime_reserved(delivery[0])
+                quiet_intermission = _intermission(payload, session_id, delivery, runtime_reserved=runtime_reserved)
         except Exception as exc:  # noqa: BLE001 -- 共通証拠の取得失敗で個別の終了判定を失わない
             append_stop_log(session_id, "check_error", {"check": "intermission", "error": f"{type(exc).__name__}: {exc}"})
     entries = delivery[0] if delivery is not None else []
@@ -310,6 +318,8 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     yield_for_delivery = False
     halt_request: functools.partial[tuple[str, str]] | None = None
     for module_name in CODEX_CHECK_MODULE_NAMES if codex else CHECK_MODULE_NAMES:
+        if module_name == "process_loop_exit_gate" and runtime_reserved:
+            continue
         if module_name == "response_language_advisor" and "delivered_repost_gate" in blocking_checks:
             continue
         try:

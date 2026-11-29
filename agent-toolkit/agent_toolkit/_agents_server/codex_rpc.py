@@ -25,6 +25,7 @@ from typing import Any
 from agent_toolkit._agents_server import child_environment, codex_quota, lifetime
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server import state as shared_state
+from agent_toolkit._agents_server.codex_mcp_recovery import McpRecovery
 from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcResponseError, ResourceReleaseError, _as_text
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
@@ -92,6 +93,7 @@ class JsonRpcProcess:
         self.quota_notification_position: codex_quota.Position | None = None
         self.quota_binding: codex_quota.Binding | None = None
         self.quota_retry_task: asyncio.Task[None] | None = None
+        self.mcp_recovery = McpRecovery()
         self.quota_pending: deque[codex_quota.Notification] = deque(maxlen=256)
         self._next_id = 1
         self._write_lock = asyncio.Lock()

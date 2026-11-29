@@ -24,8 +24,12 @@ POSIXでは配布済みの旧置換リンクだけを確認済みの公式実行
 通常の会話開始・resumeとdaemon復旧の双方で、会話に属するagents_serverの`list`を公開MCP RPCから呼び、モデルの最初のツール要求へ依存せず共通の子孫復旧へ接続する。
 Codex 0.170は`serverName`を省いた照会で設定済みの全MCPを、`threadId`を省いた照会で指定したMCPを新しく起動して破棄する。
 `serverName`を省いていた間は、会話の開始・resume・daemon復旧のたびにagents_serverを含む全MCPが余分に起動していた（2026-11-19、sthenoのCodexのログで観測）。
-agents_serverのMCPが起動に失敗すると、`mcpServerStatus/list`の項目は`list`ツールを持たない。
-Codex本体はMCPの起動失敗を`mcpServer/startupStatus/updated`でTUIへ通知して会話を続けるため、起動管理も子孫の復元だけを見送り、TUIを止めない。
+Codex本体の起動失敗通知とMCPツールの失敗時は、所有するApp Serverへ対象のthreadとサーバー名で `mcpServerStatus/list` を発行する。
+ツール一覧が残っていても接続が失敗し、認証のやり直しが不要なら `config/mcpServer/reload` を予約する。
+復元時の照会で一過性の失敗を見つけた場合も、再接続を試してから子孫の復元可否を決める。
+予約の応答だけでは成功とせず、同じ会話で次のツールが応答できることを確かめる。
+失敗したツール呼び出しは再送しない。
+App Serverを管理していない直接起動で復旧操作が使えない場合は、`codex resume` で同じ会話を開き直す。
 2026-11-19にsthenoで、状態ファイルのACLの破損によりagents_serverが毎回起動に失敗し、起動管理が会話の開始とresumeのたびにTUIを止めていた。
 保存済みIDの再開では、子MCPが起動時に直接親を確定できるよう、`thread/resume`の送信前にhost索引を公開する。
 応答後に公開すると、子MCPが所有rootを直接親として孫の復旧候補を確定してしまう。
