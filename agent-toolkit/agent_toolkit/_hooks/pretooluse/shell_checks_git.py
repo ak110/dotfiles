@@ -41,6 +41,93 @@ _GLOBAL_OPTIONS_POSSIBLY_AFFECTING_MESSAGE: frozenset[str] = frozenset(
 git_subcommand_tokens = _git_subcommand_tokens = git_invocation.git_subcommand_tokens
 
 
+_STASH_CREATION_COMMANDS = frozenset({"push", "save", "store"})
+_STASH_IMPLICIT_LONG_OPTIONS = frozenset(
+    {
+        "--all",
+        "--include-untracked",
+        "--keep-index",
+        "--message",
+        "--no-keep-index",
+        "--patch",
+        "--pathspec-from-file",
+        "--pathspec-file-nul",
+        "--quiet",
+        "--staged",
+    }
+)
+_STASH_IMPLICIT_SHORT_OPTIONS = re.compile(r"-[auqkpS]+(?:m.*)?|-m.*")
+_GIT_HELP_OPTIONS = frozenset({"-h", "--help"})
+_STASH_LONG_OPTIONS_WITH_VALUE = frozenset({"--message", "--pathspec-from-file"})
+
+
+def _git_global_help(tokens: Sequence[str]) -> bool:
+    options = iter(tokens)
+    for token in options:
+        if token in _GLOBAL_OPTIONS_WITH_VALUE:
+            next(options, None)
+        elif token in _GIT_HELP_OPTIONS or token == "--version":
+            return True
+    return False
+
+
+def _stash_help_only(arguments: Sequence[str]) -> bool:
+    tokens = iter(arguments)
+    for token in tokens:
+        if token == "--":
+            return False
+        if token in _GIT_HELP_OPTIONS:
+            return True
+        if token.startswith("--"):
+            option, equals, _ = token.partition("=")
+            if option not in _STASH_IMPLICIT_LONG_OPTIONS:
+                return False
+            if option in _STASH_LONG_OPTIONS_WITH_VALUE and not equals:
+                next(tokens, None)
+        elif token.startswith("-"):
+            for index, char in enumerate(token[1:], 1):
+                if char == "h":
+                    return True
+                if char == "m":
+                    if index == len(token) - 1:
+                        next(tokens, None)
+                    break
+                if char not in "auqkpS":
+                    return False
+    return False
+
+
+def check_shared_stash_creation(command: str) -> str | None:
+    for invocation in extract_bash_invocations(command):
+        segment = invocation.segment
+        call = git_subcommand_tokens(segment)
+        if call is None or call[0] != "stash":
+            continue
+        args = call[1]
+        if _git_global_help(segment.tokens[1 : len(segment.tokens) - len(args) - 1]):
+            continue
+        if args:
+            first = args[0]
+            if first in _STASH_CREATION_COMMANDS:
+                args = args[1:]
+            elif (
+                first != "--"
+                and first.partition("=")[0] not in _STASH_IMPLICIT_LONG_OPTIONS
+                and not _STASH_IMPLICIT_SHORT_OPTIONS.fullmatch(first)
+            ):
+                continue
+            if _stash_help_only(args):
+                continue
+        return _block_notice(
+            "`git stash`で作った共有の退避は、専用作業ツリーを片付けてもリポジトリに残ります。",
+            fix=(
+                "担当の差分は一時コミットにするか、元の作業ツリーに残したまま別の`専用worktree`へ移ってください。"
+                "認可済みの既存差分の退避・復元には、作業用ブランチと退避物の手順に従ってください。"
+            ),
+        )
+    return None
+
+
 _GIT_COMMIT_VALUE_OPTIONS = frozenset(
     {
         "-m",
