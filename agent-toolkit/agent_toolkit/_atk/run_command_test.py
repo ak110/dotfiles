@@ -107,6 +107,38 @@ def test_reuse_requires_unchanged_execution_state(monkeypatch, tmp_path, changed
     assert (reused is not None) == (changed is None)
 
 
+@pytest.mark.parametrize("environment", [".venv", "node_modules"])
+def test_reuse_requires_the_local_tool_runtime(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    repo = git_repository.init_repository(
+        tmp_path / "repo", files={".gitignore": f"{environment}/\n"}, commit_message="初期状態"
+    )
+    child = repo / environment / "tools" / "validate.py"
+    child.parent.mkdir(parents=True)
+    child.write_text("raise SystemExit(0)", encoding="utf-8")
+    clock = time.time_ns
+    monkeypatch.setattr(run_command.time, "time_ns", lambda: clock() + 2_000_000_000)
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    outputs = iter((first, second))
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: next(outputs))
+    argv = [sys.executable, str(child)]
+    observed, code, failure = run_command.execute(argv, repo, 30)
+    assert code == 0 and failure is None
+    assert observed["verification_inputs"] is not None
+    saved = pathlib.Path(observed["record_path"])
+    assert run_command.reusable_success(saved, argv, repo) is not None
+
+    replacement = child.with_suffix(".new")
+    replacement.write_text("raise SystemExit(1)", encoding="utf-8")
+    replacement.replace(child)
+    assert run_command.reusable_success(saved, argv, repo) is None
+    assert run_command.execute(argv, repo, 30)[1] == 1
+
+
 @pytest.mark.usefixtures("leaf_git_commands")
 def test_reuse_rejects_dirty_submodule_and_legacy_clean_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = git_repository.init_repository(tmp_path / "module", files={"tracked": "基準\n"}, commit_message="基準")

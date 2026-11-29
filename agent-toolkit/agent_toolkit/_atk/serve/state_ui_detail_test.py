@@ -2,6 +2,8 @@
 
 import typing
 
+import pytest
+
 from agent_toolkit._testing.serve_support import _run_node_ui
 
 
@@ -318,3 +320,68 @@ process.stdout.write(JSON.stringify({
         "targetInvalid": "true",
         "contentError": "本文が必要です",
     }
+
+
+@pytest.mark.parametrize("operation", ["save", "answer", "user-comment"])
+@pytest.mark.parametrize("next_detail", ["closed", "different", "reopened"])
+def test_confirmation_from_closed_detail_does_not_change_current_input(operation: str, next_detail: str) -> None:
+    result = _run_node_ui(
+        """
+bindEvents();
+const operation = OPERATION;
+const nextDetail = NEXT_DETAIL;
+const first = {kind: operation === 'answer' ? 'uwi' : 'awi', state:'inbox', filename:'a.md',
+  content:'原文a', answer:'', answered:false, question_type:'free-form', user_comment_editable:true,
+  important:false, frontmatter_entries:[]};
+const second = {...first, filename:'b.md', content:'原文b'};
+const input = elements[{save:'edit-content', answer:'answer-input', 'user-comment':'user-comment-input'}[operation]];
+const button = elements[{save:'save-entry-button', answer:'save-answer-button',
+  'user-comment':'save-user-comment-button'}[operation]];
+const save = {save: saveEntry, answer: saveAnswer, 'user-comment': saveUserComment}[operation];
+const openInput = () => {
+  if (operation === 'save') enterEdit();
+  if (operation === 'user-comment') enterUserComment();
+};
+displayEntry(first);
+openDetailDialog(null);
+detailOriginKey = entryKey(first);
+openInput();
+input.value = '最初の入力';
+let release;
+let confirmationStarted = false;
+fetchHandler = async (url, options) => {
+  if (options.method === 'PUT' || options.method === 'POST') {
+    return {ok:false, status:409, json:async () => ({code:'edit_conflict', error:'競合'})};
+  }
+  if (url.endsWith('/a.md') && !confirmationStarted) {
+    confirmationStarted = true;
+    await new Promise(resolve => {release = resolve;});
+    return {ok:true, status:200, json:async () => ({entry:{...first, content:'外部更新'}})};
+  }
+  return {ok:true, status:200, json:async () => ({entry:url.endsWith('/a.md') ? first : second})};
+};
+const saving = save();
+while (!release) await Promise.resolve();
+closeDetailDialog({force:true});
+if (nextDetail !== 'closed') {
+  if (nextDetail === 'reopened') {
+    displayEntry(first);
+    openDetailDialog(null);
+    detailOriginKey = entryKey(first);
+  } else {
+    await selectEntry(second);
+  }
+  openInput();
+  input.value = '新しい入力';
+}
+const snapshot = () => ({entry:currentEntry?.filename ?? null, blocked:detailRefreshRequired, disabled:button.disabled,
+  input:input.value, alert:elements['detail-alert'].textContent, status:elements['detail-status'].textContent,
+  toast:elements['operation-notice-message'].textContent});
+const before = snapshot();
+release();
+await saving;
+process.stdout.write(JSON.stringify({before, after:snapshot()}));
+""".replace("OPERATION", repr(operation)).replace("NEXT_DETAIL", repr(next_detail))
+    )
+    assert result["before"]["entry"] == {"closed": None, "different": "b.md", "reopened": "a.md"}[next_detail]
+    assert result["after"] == result["before"]

@@ -435,7 +435,7 @@ def derive_lane_order(selection: dict[str, object]) -> None:
         rows[lane][_selection.STAGE_KEY] = stages[lane]
         rows[lane][_selection.PRIOR_LANES_KEY] = sorted(dependencies[lane], key=order.__getitem__)
     selection.pop("lane_costs", None)
-    selection[_selection.LANE_COSTS_KEY] = costs
+    selection[_selection.lane_rows_key(selection)] = costs
 
 
 def overlap_wi_pair(left: dict[str, object], right: dict[str, object]) -> tuple[str, ...]:

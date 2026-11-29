@@ -413,6 +413,7 @@ export function closeDetailDialog({updateUrl = true, force = false} = {}) {
   closeDeleteDialog({restoreFocus: false});
   closeDialog(detailDialog, {restoreFocus: false});
   wiState.currentEntry = null;
+  wiState.unconfirmedDetailSave = null;
   wiState.detailOriginKey = '';
   wiState.detailRefreshRequired = false;
   setTextMessage('detail-alert', '');
@@ -514,6 +515,19 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
     resolvedEntry.content !== wiState.currentEntry.content;
   if (byId('delete-dialog').open && deleteEntrySnapshot(resolvedEntry) !== wiState.deleteDialogEntrySnapshot) {
     deleteConfirmationInvalidated = invalidateDeleteConfirmation() || deleteConfirmationInvalidated;
+  }
+  const unconfirmed = wiState.unconfirmedDetailSave;
+  if (unconfirmed?.sessionGeneration === sessionGeneration && unconfirmed.filename === filename) {
+    if (unconfirmed.matchesSaved(resolvedEntry)) {
+      wiState.unconfirmedDetailSave = null;
+      wiState.detailOriginKey = entryKey(resolvedEntry);
+      displayEntry(resolvedEntry);
+      const message = `${filename}の入力は保存済みです。`;
+      if (unconfirmed.onSuccess) await unconfirmed.onSuccess(message);
+      else setTextMessage('detail-status', message);
+      return true;
+    }
+    if (detailChanged) wiState.unconfirmedDetailSave = null;
   }
   const mode = currentDetailMode();
   if (mode === 'user-comment' && detailChanged) {

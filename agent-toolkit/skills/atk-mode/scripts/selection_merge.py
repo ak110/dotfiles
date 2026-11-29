@@ -198,7 +198,7 @@ def _costs(data: dict[str, object]) -> _Rows:
         raise ValueError("所要時間は対象レーンごとに1件を指定する")
     for row in rows:
         for legacy, current in _SECONDS.items():
-            if current not in row:
+            if current not in row and legacy in row:
                 row[current] = row[legacy]
             row.pop(legacy, None)
         if "after_lanes" in row:
@@ -227,9 +227,9 @@ def reopen_wis(existing: dict[str, object], names: list[str], *, new_plan: bool 
         by_wi[name][_selection.INTEGRATION_STATE_KEY] = _selection.NOT_INTEGRATED
         if new_plan:
             by_wi[name]["再開位置"] = "なし"
-    costs = typing.cast(_Rows, result.get(_selection.LANE_COSTS_KEY, result.get("lane_costs")))
+    costs = typing.cast(_Rows, result.get(_selection.lane_rows_key(result), result.get("lane_costs")))
     if not targets <= {lane_of(row) for row in costs}:
-        raise ValueError("再開対象WIの元レーンが所要時間に無い")
+        raise ValueError("再開対象WIの元レーンが保存済み選定に無い")
     for row in costs:
         if lane_of(row) in targets:
             row[_selection.INTEGRATION_STATE_KEY] = _selection.NOT_INTEGRATED
@@ -259,21 +259,24 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
     costs = _costs(result)
     rows = {str(row[_selection.LANE_KEY]): row for row in costs}
     if destination not in rows:
-        raise ValueError(f"移管先レーンが所要時間に無い: {destination}")
+        raise ValueError(f"移管先レーンが保存済み選定に無い: {destination}")
     remains = any(other is not item and other[_selection.LANE_KEY] == source for other in items)
     needed = {source, destination} if remains else {destination}
-    if not isinstance(cost_updates, dict) or set(cost_updates) != needed:
-        raise ValueError(f"費用更新は移管後の最終値を{sorted(needed)}の全てへ指定する")
-    errors = selection_contract.cost_update_errors(cost_updates, needed)
-    if errors:
-        raise ValueError("\n".join(errors))
+    if _selection.LANE_ORDER_KEY not in result:
+        if not isinstance(cost_updates, dict) or set(cost_updates) != needed:
+            raise ValueError(f"旧形式の費用更新は移管後の最終値を{sorted(needed)}の全てへ指定する")
+        errors = selection_contract.cost_update_errors(cost_updates, needed)
+        if errors:
+            raise ValueError("\n".join(errors))
+    elif cost_updates is not None:
+        raise ValueError("現形式の移管に費用更新は要らない")
     _pin_integrated_items(items, _selection.integrated_lanes(result))
     placed = [dict(item) for item in items]
     item[_selection.LANE_KEY] = destination
     item.pop(_selection.INTEGRATION_STATE_KEY, None)
     history = typing.cast(list[str], item.get(_selection.TRANSFERRED_FROM_KEY, []))
     item[_selection.TRANSFERRED_FROM_KEY] = list(dict.fromkeys([*history, source]))
-    for lane, update in typing.cast(dict[str, dict[str, object]], cost_updates).items():
+    for lane, update in typing.cast(dict[str, dict[str, object]], cost_updates or {}).items():
         rows[lane].update(update)
     rows[destination][_selection.INTEGRATION_STATE_KEY] = _selection.NOT_INTEGRATED
     if not remains:
@@ -285,7 +288,7 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
     result.pop("decisions", None)
     result.pop("lane_costs", None)
     result[_selection.DECISIONS_KEY] = items
-    result[_selection.LANE_COSTS_KEY] = costs
+    result[_selection.lane_rows_key(result)] = costs
     errors, models = selection_contract.structure_errors(result)
     if errors or models:
         raise ValueError("\n".join([*models, *errors]))
@@ -384,16 +387,23 @@ def merge_selection(
 ) -> dict[str, object]:
     existing, added = copy.deepcopy(existing), copy.deepcopy(added)
     derive = derive_order and derives_lane_order(added)
+    compact = _selection.LANE_ORDER_KEY in existing
+    if compact != (_selection.LANE_ORDER_KEY in added):
+        raise ValueError("旧形式と現形式の選定を混ぜて追加できない")
     correction_key = _selection.ESTIMATE_CORRECTION_KEY
-    if correction_key not in existing:
-        raise ValueError("既存の選定YAMLに`見込みの補正`がない")
-    correction = typing.cast(dict[str, object], existing[correction_key])
-    additional_correction = typing.cast(dict[str, object], added.get(correction_key, correction))
-    coefficients = _selection.correction_coefficients(correction)
-    if ("係数" in correction) != ("係数" in additional_correction):
-        raise ValueError("既存と追加の`見込みの補正`の形式が異なる。既存と同じ形式で追加分を記録する")
-    if coefficients != _selection.correction_coefficients(additional_correction):
-        raise ValueError("追加YAMLの`見込みの補正`の係数が既存と異なる。同じ工程別係数で追加分を補正する")
+    correction: dict[str, object] = {}
+    additional_correction: dict[str, object] = {}
+    coefficients: tuple[float, ...] = ()
+    if not compact:
+        if correction_key not in existing:
+            raise ValueError("既存の選定YAMLに`見込みの補正`がない")
+        correction = typing.cast(dict[str, object], existing[correction_key])
+        additional_correction = typing.cast(dict[str, object], added.get(correction_key, correction))
+        coefficients = _selection.correction_coefficients(correction)
+        if ("係数" in correction) != ("係数" in additional_correction):
+            raise ValueError("既存と追加の`見込みの補正`の形式が異なる。既存と同じ形式で追加分を記録する")
+        if coefficients != _selection.correction_coefficients(additional_correction):
+            raise ValueError("追加YAMLの`見込みの補正`の係数が既存と異なる。同じ工程別係数で追加分を補正する")
     first, second = _rows(existing), _rows(added)
     names = [str(item[_selection.WI_KEY]) for item in [*first, *second]]
     if len(names) != len(set(names)):
@@ -451,16 +461,17 @@ def merge_selection(
         prior[_selection.INTEGRATION_STATE_KEY] = _selection.NOT_INTEGRATED
         if not derive and prior.get(_selection.STAGE_KEY, 1) != row.get(_selection.STAGE_KEY, 1):
             raise ValueError(f"{lane}: 合流するレーンの段階が異なる。最終割当に合う入力へ直す")
-        for key, raw, coefficient in zip(
-            _SECONDS.values(),
-            (_selection.UNCORRECTED_IMPLEMENTATION_KEY, _selection.UNCORRECTED_INTEGRATION_KEY),
-            coefficients,
-            strict=True,
-        ):
-            if raw not in prior or raw not in row:
-                raise ValueError(f"{lane}: 合流する両行へ`{raw}`を記録する")
-            prior[raw] = typing.cast(float, prior[raw]) + typing.cast(float, row[raw])
-            prior[key] = typing.cast(float, prior[raw]) * coefficient
+        if not compact:
+            for key, raw, coefficient in zip(
+                _SECONDS.values(),
+                (_selection.UNCORRECTED_IMPLEMENTATION_KEY, _selection.UNCORRECTED_INTEGRATION_KEY),
+                coefficients,
+                strict=True,
+            ):
+                if raw not in prior or raw not in row:
+                    raise ValueError(f"{lane}: 合流する両行へ`{raw}`を記録する")
+                prior[raw] = typing.cast(float, prior[raw]) + typing.cast(float, row[raw])
+                prior[key] = typing.cast(float, prior[raw]) * coefficient
         rationale = "\n".join(
             dict.fromkeys(str(item[_selection.RATIONALE_KEY]) for item in (prior, row) if _selection.RATIONALE_KEY in item)
         )
@@ -481,12 +492,17 @@ def merge_selection(
     )
     result: dict[str, object] = {
         _selection.DECISIONS_KEY: [*first, *second],
-        _selection.LANE_COSTS_KEY: list(costs.values()),
-        _selection.LANE_OVERLAPS_KEY: overlaps,
-        "続行できない理由": ["なし"],
-        correction_key: correction,
+        _selection.lane_rows_key(existing): list(costs.values()),
     }
-    if correction_key in added:
+    if overlaps:
+        result[_selection.LANE_OVERLAPS_KEY] = overlaps
+    if compact:
+        for key in ("未割当", "公開待ち"):
+            if waiting := added.get(key):
+                result[key] = waiting
+    else:
+        result.update({"続行できない理由": ["なし"], correction_key: correction})
+    if not compact and correction_key in added:
         correction["参照した記録"] = list(
             dict.fromkeys(
                 typing.cast(list[str], correction["参照した記録"])
@@ -509,10 +525,11 @@ def merge_selection(
         *typing.cast(list[str], existing.get(_selection.ADDED_WIS_KEY, [])),
         *(str(item[_selection.WI_KEY]) for item in second),
     ]
-    result[_selection.ADDITION_ALLOCATIONS_KEY] = [
-        *typing.cast(list[dict[str, str]], existing.get(_selection.ADDITION_ALLOCATIONS_KEY, [])),
-        selection_contract.unfinished_assignment(result),
-    ]
+    if not compact:
+        result[_selection.ADDITION_ALLOCATIONS_KEY] = [
+            *typing.cast(list[dict[str, str]], existing.get(_selection.ADDITION_ALLOCATIONS_KEY, [])),
+            selection_contract.unfinished_assignment(result),
+        ]
 
     if _selection.SINGLE_STAGE_ESTIMATE_KEY in added:
         result[_selection.SINGLE_STAGE_ESTIMATE_KEY] = added[_selection.SINGLE_STAGE_ESTIMATE_KEY]
