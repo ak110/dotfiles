@@ -62,6 +62,7 @@ from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
 from verification_targets import consumer_tests, cross_scope, required_tests, uncovered_tests
+lazy from pyfltr.config.config import load_config
 
 from pytools._internal import pytest_verification_area
 from pytools._internal.common import format_cli_error, run_subprocess
@@ -206,6 +207,11 @@ def main(argv: list[str] | None = None) -> int:
         "--integration-cross-contracts", metavar="OID", help="統合先の完全OIDから必要な横断試験を選び、合成候補で検証する。"
     )
     parser.add_argument(
+        "--review-static",
+        metavar="BASE",
+        help="着手時の版からHEADまでに変わったファイルへ初回実行レビュー前の型・lintを実行する。",
+    )
+    parser.add_argument(
         "--verify-run",
         metavar="RUN_ID",
         help="commitせずに、指定した実行が現在のHEADの内容で必要なpytestに成功したかを確かめる。"
@@ -213,13 +219,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--check-generated", action="store_true", help="prekの入口で生成物を確認してから検査する。")
     args = parser.parse_args(argv)
-    modes = (args.consumer_tests, args.verify_run, args.check_argv, args.integration_cross_contracts, args.static_record)
+    modes = (
+        args.consumer_tests,
+        args.verify_run,
+        args.check_argv,
+        args.integration_cross_contracts,
+        args.static_record,
+        args.review_static,
+    )
     if sum(mode is not None and mode is not False for mode in modes) > 1:
-        parser.error(
-            "--consumer-tests、--verify-run、--check-argv、--integration-cross-contracts、--static-recordは1つだけ指定する"
-        )
+        parser.error("検証方法を同時に指定できない")
     if args.check_generated and any(mode is not None and mode is not False for mode in modes):
         parser.error("--check-generatedはprekの対象パスだけとともに指定する")
+    if args.review_static is not None and (args.files or args.consumer_review is not None):
+        parser.error("--review-staticには着手時の版だけを指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
         parser.error("--againstには--consumer-tests、--verify-run、--check-argvのいずれかを指定する")
     if args.verification_manages_slot and args.integration_cross_contracts is None:
@@ -254,6 +267,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.integration_cross_contracts is not None:
         return _verify_integration_cross_contracts(pyfltr, args.integration_cross_contracts)
+    if args.review_static is not None:
+        try:
+            return _run_review_static(pathlib.Path.cwd(), pyfltr, args.review_static)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            stderr = exc.stderr if isinstance(exc, subprocess.CalledProcessError) else None
+            diagnostic = stderr.decode("utf-8", errors="replace").strip() if isinstance(stderr, bytes) else stderr
+            print(f"初回実行レビュー前の静的検査を実行できない: {diagnostic or exc}", file=sys.stderr)
+            print(
+                "次の操作: 診断に従い、着手時の基点、作業ツリー、pyfltrの設定・実行環境を確認して再実行する。",
+                file=sys.stderr,
+            )
+            return 2
     if args.verify_run is not None:
         try:
             options = {"review": review} if args.consumer_review is not None else {}
@@ -426,6 +451,52 @@ def _has_static_result(pyfltr: str, files: list[str], saved: str) -> bool:
     if matches:
         print(f"pyfltr-precommit: 同じ対象の静的検証を再利用する: {path}", file=sys.stderr)
     return matches
+
+
+def _run_review_static(root: pathlib.Path, executable: str, base: str) -> int:
+    for comparison in ([], ["--cached", "HEAD"]):
+        result = git_command.run(["diff", "--quiet", *comparison, "--"], root, timeout=_QUERY_TIMEOUT_SECONDS)
+        if result.returncode == 1:
+            raise ValueError("追跡ファイルに未commitの差分がある。初回実行レビューへ渡す版を確定してから再実行する")
+        result.check_returncode()
+    commit = (
+        git_command.run(
+            ["rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}"],
+            root,
+            capture_output=True,
+            check=True,
+            timeout=_QUERY_TIMEOUT_SECONDS,
+        )
+        .stdout.strip()
+        .decode("ascii")
+    )
+    changes = git_command.run(
+        ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--diff-filter=AMT", commit, "HEAD", "--"],
+        root,
+        capture_output=True,
+        check=True,
+        timeout=_QUERY_TIMEOUT_SECONDS,
+    ).stdout
+    paths = [str(path) for name in changes.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
+    if not paths:
+        print("初回実行レビュー前の静的検査: 検査対象の変更ファイルなし")
+        return 0
+    config = load_config(config_dir=root)
+    excluded = [name for name, tool in config.commands.items() if tool.type != "linter"]
+    return subprocess.run(
+        [
+            executable,
+            "ci",
+            "--disable",
+            ",".join(excluded),
+            "--no-always-targets",
+            "--output-format=jsonl",
+            "--no-quiet",
+            *paths,
+        ],
+        cwd=root,
+        check=False,
+    ).returncode
 
 
 def current_branch(directory: pathlib.Path) -> str | None:
