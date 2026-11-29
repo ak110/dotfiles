@@ -222,7 +222,7 @@ def test_skill_review_table_options_match_accepted_cli_vectors(
         text = named_document(skill_path, plugin_root, "../references/review-record.md")
     else:
         text = "\n" + named_document(skill_path, plugin_root, "../references/review-record-response.md")
-        text = text.split("\n# レビュー指摘管理表への応答\n", 1)[1].split("\n## ", 1)[0]
+        text = text.split("\n# レビュー指摘管理表への応答\n", 1)[1]
     assert marker in text
 
     spans = [
@@ -260,7 +260,7 @@ def test_add_parser_requires_canonical_level(arguments: list[str]) -> None:
 @pytest.mark.parametrize(
     ("subcommand", "arguments", "accepted_options"),
     (
-        ("validate", ["review.tsv", "--round", "1"], ("--allow-unanswered",)),
+        ("validate", ["review.tsv", "--round", "1"], ("--allow-unanswered", "--for-repair")),
         ("init", ["review.tsv", "--track", "plan-review"], ()),
         (
             "add",
@@ -271,6 +271,7 @@ def test_add_parser_requires_canonical_level(arguments: list[str]) -> None:
             "respond",
             ["review.tsv", "--file", "response.txt", "位置", "指摘"],
             (
+                "--decision-file",
                 "--issue-file",
                 "--location-file",
                 "--no-response-reason-file",

@@ -12,7 +12,7 @@ from agent_toolkit._atk import review_table as table
 from agent_toolkit._atk.review_table_format import response_content
 from agent_toolkit._common import next_action
 from agent_toolkit._testing import review_bodies
-from agent_toolkit._testing.review_table_support import _RESPONSE_WITHOUT_SEARCH, _TRACK, _isolated_home
+from agent_toolkit._testing.review_table_support import _RESPONSE_WITHOUT_SEARCH, _TRACK, _isolated_home, repair_decision
 
 __all__ = ["_isolated_home"]
 
@@ -76,6 +76,7 @@ def test_row_id_diagnostic_guides_response(tmp_path: pathlib.Path, capsys: pytes
         atk.main(["review-table", "show", str(path), "--format=jsonl"], home=tmp_path)
     assert result.value.code == 0
     assert [json.loads(line)["row-id"] for line in capsys.readouterr().out.splitlines()] == [1, 2]
+    table.record_decision(path, 2, repair_decision())
     response = tmp_path / "response.md"
     response.write_text(review_bodies.response_body("修正した"), encoding="utf-8")
     with pytest.raises(SystemExit) as result:
@@ -204,6 +205,7 @@ def test_respond_records_body_with_required_labels(
 ) -> None:
     path = tmp_path / "review.tsv"
     table.add(path, "1", _TRACK, "位置", "指摘")
+    table.record_decision(path, 1, repair_decision() if column == 5 else repair_decision("不採用", scope="通常利用での実害"))
     body_file = tmp_path / "body.md"
     body_file.write_text(body, encoding="utf-8")
     capsys.readouterr()

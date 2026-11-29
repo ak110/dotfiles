@@ -12,6 +12,7 @@ from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import parse_headings
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._atk import review_table
 
 _REQUIRED_INPUT_LINE_FORMAT = (
     "受理する書式: 必須入力の行は`<項目名>:`で始める。"
@@ -78,6 +79,30 @@ def check_declared_inputs(
         )
     _check_explore_materials(task_document, extra_params)
     check_lane_owner_inputs(extra_params)
+    if task_document.name == "exec.subagent.md":
+        role = extra_params.get("担当種別")
+        table = extra_params.get("レビュー指摘管理表")
+        if role == "レビュー修正担当" and table is None:
+            raise ActionableError("レビュー指摘管理表がありません", next_action="現在の管理表を指定してstartを再発行する")
+        if role in ("レビュー修正担当", "CI修正担当") and table is not None:
+            for path in input_file_list("レビュー指摘管理表", table):
+                review_table.require_repair_decisions(path)
+
+
+def input_file_list(name: str, value: str) -> list[pathlib.Path]:
+    guidance = f"{name}に実在するファイルの絶対パス1件か、その非空JSON配列を指定する"
+    try:
+        items = json.loads(value) if value.lstrip().startswith("[") else [value]
+    except json.JSONDecodeError as error:
+        raise ActionableError(f"パス配列入力{name}のJSONを読めません: {value}", next_action=guidance) from error
+    if not isinstance(items, list) or not items:
+        raise ActionableError(f"パス配列入力{name}には空でない配列が必要です: {value}", next_action=guidance)
+    paths: list[pathlib.Path] = []
+    for item in items:
+        if not isinstance(item, str) or not pathlib.Path(item).is_absolute() or not pathlib.Path(item).is_file():
+            raise ActionableError(f"パス配列入力{name}の要素を受理できません: {item!r}", next_action=guidance)
+        paths.append(pathlib.Path(item))
+    return paths
 
 
 def _input_contract_guidance(task_document: pathlib.Path) -> str:

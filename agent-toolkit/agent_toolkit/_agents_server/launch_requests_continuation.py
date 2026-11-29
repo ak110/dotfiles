@@ -7,7 +7,7 @@ import re
 import subprocess
 from collections.abc import Mapping
 
-from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VARIABLE, named_input_lines
+from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VARIABLE, input_file_list, named_input_lines
 from agent_toolkit._common import runtime_environment, task_documents
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._atk import review_table
@@ -128,30 +128,21 @@ def continuation_prompt(
     for name in contract.path_lists:
         if name not in params:
             continue
-        value = params[name]
         try:
-            items = json.loads(value) if value.lstrip().startswith("[") else [value]
-        except json.JSONDecodeError as error:
+            paths = input_file_list(name, params[name])
+        except ActionableError as error:
+            corrected = {
+                **minimal,
+                name: json.dumps([f"<{name}の実在するファイルの絶対パス>"], ensure_ascii=False),
+            }
             raise ActionableError(
-                f"パス配列入力{name}のJSONを読めません: {value}",
-                next_action="最小の再実行形: " + minimal_form,
+                str(error),
+                next_action="実在するファイルの絶対パス1件か、その非空JSON配列を渡す。最小の再実行形: "
+                + json.dumps({"instruction": contract.instruction, "extra_params": corrected}, ensure_ascii=False),
             ) from error
-        if not isinstance(items, list) or not items:
-            raise ActionableError(
-                f"パス配列入力{name}には空でない配列が必要です: {value}",
-                next_action="最小の再実行形: " + minimal_form,
-            )
-        for item in items:
-            if not isinstance(item, str) or not pathlib.Path(item).is_absolute() or not pathlib.Path(item).is_file():
-                corrected = {
-                    **minimal,
-                    name: json.dumps([f"<{name}の実在するファイルの絶対パス>"], ensure_ascii=False),
-                }
-                raise ActionableError(
-                    f"パス配列入力{name}の要素を受理できません: {item!r}",
-                    next_action="実在するファイルの絶対パス1件か、その非空JSON配列を渡す。最小の再実行形: "
-                    + json.dumps({"instruction": contract.instruction, "extra_params": corrected}, ensure_ascii=False),
-                )
+        if contract.instruction == "レビュー指摘の対応をせよ" and name == "レビュー指摘管理表":
+            for path in paths:
+                review_table.require_repair_decisions(path)
     for name in (*contract.paths, *contract.references):
         if name not in params:
             continue

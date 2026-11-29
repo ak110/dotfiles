@@ -9,6 +9,7 @@ from agent_toolkit._agents_server import launch_requests
 from agent_toolkit._atk import review_table, run_script
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._testing import git_repository, review_bodies
+from agent_toolkit._testing.review_table_support import repair_decision
 
 _ROLES_DIR = pathlib.Path(__file__).resolve().parents[3] / "skills" / "atk-mode" / "roles"
 
@@ -135,6 +136,7 @@ def test_continuation_checks_named_launch_inputs(
     assert str(table) in failure["error"]
     assert "atk review-table respond" in failure["next_action"]
 
+    review_table.record_decision(table, 1, repair_decision("不採用", scope="通常利用での実害"))
     review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("対応不要"))
     capsys.readouterr()
     assert _generate(tmp_path, capsys, request) == (0, {"kind": "continuation", "prompt": "再レビューせよ\nround: 3"})
@@ -245,6 +247,7 @@ def test_history_file_uses_saved_cwd_independently_of_caller(
     assert "row-id 1" in failure["error"]
     assert "atk review-table respond" in failure["next_action"]
     assert rejected == [(result, failure)] * 3
+    review_table.record_decision(table, 1, repair_decision("不採用", scope="通常利用での実害"))
     review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("対応不要"))
     capsys.readouterr()
     assert from_all_callers() == [success] * 3
@@ -318,6 +321,7 @@ def test_history_file_cwd_matrix(
         assert str(table) in failure["error"]
         assert "row-id 1" in failure["error"]
         assert "atk review-table respond" in failure["next_action"]
+        review_table.record_decision(table, 1, repair_decision("不採用", scope="通常利用での実害"))
         review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("対応不要"))
         capsys.readouterr()
         assert _generate(tmp_path, capsys, request) == success
@@ -353,7 +357,7 @@ def test_continuation_accepts_all_plan_tables(
     document = _ROLES_DIR / "exec.subagent.md"
     tables = [tmp_path / "計画1.tsv", tmp_path / "計画2 の表.tsv"]
     for table in tables:
-        table.write_text("指摘の記録\n", encoding="utf-8")
+        table.write_text("", encoding="utf-8")
     history = tmp_path / "history.json"
     history.write_text(json.dumps({"prompt": f"{document}の手順を実行せよ。"}), encoding="utf-8")
     value = json.dumps([str(table) for table in tables], ensure_ascii=False) if multiple else str(tables[0])
