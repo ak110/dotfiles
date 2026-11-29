@@ -492,7 +492,9 @@ def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribu
         assert session.trailer not in git_output(fixture, "show", "-s", "--format=%B")
         head = git_output(fixture, "rev-parse", "HEAD")
 
-        invalid_commit = (*commit[:-1], "件名\n空行のない本文")
+        invalid_message = pathlib.Path(".git/invalid-message")
+        (fixture / invalid_message).write_text("件名\n空行のない本文\n", encoding="utf-8", newline="\n")
+        invalid_commit = ("commit", "--allow-empty", "-F", invalid_message.as_posix())
         pre_commit = fixture / ".git/hooks/pre-commit"
         pre_commit.write_text("#!/bin/sh\necho fixture-pre-commit-rejected >&2\nexit 42\n", encoding="utf-8")
         pre_commit.chmod(0o755)
