@@ -24,7 +24,7 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
 8. PermissionDenied: 承認と実入力の一致を確認するため実際の拒否を記録して終了（再試行は実行しない）
 9. この会話が投入したUWIへ新たに付いた回答の通知（全ツール共通）
 10. このセッションで作成または編集した計画ファイル（メイン）の絶対パス蓄積
-    （編集ツールの操作記録と`create_plan_files.py`または`atk run-script plan-create`のBash標準出力）
+    （編集ツールの操作記録と処理対象WI一覧の作成コマンド（旧入口を含む）の標準出力）
 11. `AskUserQuestion`の自由記述の回答へ、UserPromptSubmitと同じ現物確認・内容別の注記を返す (AskUserQuestion)
 12. ホストの上限を超えて退避した出力の抜粋を、未読と保存先、次の操作を示す本文へ置き換える
     `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)

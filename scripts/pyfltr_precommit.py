@@ -43,6 +43,7 @@ commitまでにこれらを変える操作（`uv sync`など）を実行した�
 
 import argparse
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -52,11 +53,15 @@ import shutil
 import subprocess
 import sys
 import typing
+from collections.abc import Iterable
 
+from agent_toolkit._atk import run_command
+from agent_toolkit._common import process_tree
+from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
-from verification_targets import consumer_tests, cross_contracts, required_tests, uncovered_tests
+from verification_targets import consumer_tests, cross_scope, required_tests, uncovered_tests
 
 from pytools._internal.common import format_cli_error, run_subprocess
 
@@ -67,10 +72,10 @@ _QUERY_TIMEOUT_SECONDS = 60
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 _REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
 
+_OVERRIDE_CHECK = "pyright"
 _INTEGRATION_BRANCHES = frozenset({"develop", "master", "main"})
-# 試験の対象を変えない引数。これ以外の引数を含む実行は再利用しない。
-# 例: 範囲を変える`--pytest-args`、`--only-failed`、`--disable`。
-_NEUTRAL_FLAGS = frozenset(
+_STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
+_NON_NARROWING_FLAGS = frozenset(
     {
         "--no-fix",
         "--ui",
@@ -82,6 +87,7 @@ _NEUTRAL_FLAGS = frozenset(
         "--exit-zero-even-if-formatted",
         "--fail-fast",
         "--no-cache",
+        "--no-exclude",
     }
 )
 # 値を取る引数のうち、試験の対象を変えないもの。`--commands`はpytestの成功を別に確かめるため受け入れる。
@@ -184,6 +190,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*")
     parser.add_argument(
+        "--static-record", type=pathlib.Path, help="指定したステージ済み対象の静的検証を実行し、成功記録を作る。"
+    )
+    parser.add_argument(
+        "--verification-manages-slot",
+        action="store_true",
+        help="横断試験を再実行する時だけ実行枠を取ることを統合側へ示す。",
+    )
+    parser.add_argument(
         "--consumer-tests", action="store_true", help="HEAD・本文ハッシュと、直接import/意味判定要の根拠付き候補をJSONで返す。"
     )
     parser.add_argument("--consumer-review", type=pathlib.Path, help="現在の候補JSONと根拠付きdecisionsを保持した検証証拠。")
@@ -198,12 +212,19 @@ def main(argv: list[str] | None = None) -> int:
         help="commitせずに、指定した実行が現在のHEADの内容で必要なpytestに成功したかを確かめる。"
         "統合する側が、統合入力の作業ツリーでff統合の前に使う。成立すれば終了0、しなければ終了1。",
     )
+    parser.add_argument("--check-generated", action="store_true", help="prekの入口で生成物を確認してから検査する。")
     args = parser.parse_args(argv)
-    modes = (args.consumer_tests, args.verify_run, args.check_argv, args.integration_cross_contracts)
+    modes = (args.consumer_tests, args.verify_run, args.check_argv, args.integration_cross_contracts, args.static_record)
     if sum(mode is not None and mode is not False for mode in modes) > 1:
-        parser.error("--consumer-tests、--verify-run、--check-argv、--integration-cross-contractsは併用できない")
+        parser.error(
+            "--consumer-tests、--verify-run、--check-argv、--integration-cross-contracts、--static-recordは1つだけ指定する"
+        )
+    if args.check_generated and any(mode is not None and mode is not False for mode in modes):
+        parser.error("--check-generatedはprekの対象パスだけとともに指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
         parser.error("--againstには--consumer-tests、--verify-run、--check-argvのいずれかを指定する")
+    if args.verification_manages_slot and args.integration_cross_contracts is None:
+        parser.error("--verification-manages-slotは--integration-cross-contractsと組で指定する")
     try:
         review = json.loads(args.consumer_review.read_text(encoding="utf-8")) if args.consumer_review is not None else None
     except (OSError, ValueError) as exc:
@@ -248,14 +269,37 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             print(
-                "次の操作: 診断の原因と対象HEADを確認し、必要な利用側試験を含むpyfltr runを成功させよ。"
+                "次の操作: 対象HEAD、必須のパスとコマンド、除外設定を確認してpyfltr runを成功させる。"
                 "その実行IDを--verify-runへ渡せ。",
                 file=sys.stderr,
             )
             return 1
         print(f"pyfltr-precommit: run {args.verify_run}は現在のHEADの内容でpytestに成功している。")
         return 0
+    try:
+        return _run_precommit(pyfltr, args)
+    except process_tree.ReclaimError as error:
+        residual = error.retry()
+        diagnostic = (
+            process_tree.residual_message(residual, context=error.context, retryable=False)
+            if residual
+            else "事前検査が中断し、再試行で子孫を回収した"
+        )
+        print(f"pyfltr-precommit: {diagnostic}。回収を確認してから同じ操作を再実行する。", file=sys.stderr)
+        return 1
+
+
+def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
+    if args.static_record is not None:
+        return _record_static(pyfltr, args.files, args.static_record)
+    disabled = []
+    if args.check_generated:
+        code = _sync_generated()
+        if code:
+            return code
+        disabled.append("sync-generated-files")
     _observe_pipefail(args.files)
+    static_ok = (saved := os.environ.get(_STATIC_RECORD_ENV)) is not None and _has_static_result(pyfltr, args.files, saved)
     branch = current_branch(pathlib.Path.cwd())
     if branch is not None and branch not in _INTEGRATION_BRANCHES:
         print(
@@ -263,22 +307,126 @@ def main(argv: list[str] | None = None) -> int:
             "統合の前に変更箇所と利用側を含む変更範囲の`pyfltr run`を成功させる。",
             file=sys.stderr,
         )
-        return subprocess.run([pyfltr, "fast", "--disable", "pytest", *args.files], check=False).returncode
+        if static_ok:
+            return 0
+        return subprocess.run(
+            [pyfltr, "fast", "--disable", ",".join([*disabled, "pytest"]), *args.files], check=False
+        ).returncode
     try:
         reuse = find_reusable_run(pathlib.Path.cwd(), pyfltr)
     except (KeyError, TypeError, AttributeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         # 照会出力の形式の変化やGitの時間切れで判定できない場合も、pytestを外さない側へ倒す。
         reuse = Reuse(None, f"再利用を判定できない: {type(exc).__name__}: {exc}")
-    extra: list[str] = []
     if reuse.run_id is None:
         print(f"pyfltr-precommit: pytestを含めて実行する（{reuse.reason}）。", file=sys.stderr)
     else:
-        extra = ["--disable", "pytest"]
+        disabled.append("pytest")
         print(
             f"pyfltr-precommit: 同じ内容で成功したrun {reuse.run_id}のpytestを再利用し、pytestを外して実行する。",
             file=sys.stderr,
         )
+    if static_ok:
+        if reuse.run_id is not None:
+            return 0
+        return subprocess.run([pyfltr, "fast", "--commands=pytest", *args.files], check=False).returncode
+    extra = ["--disable", ",".join(disabled)] if disabled else []
     return subprocess.run([pyfltr, "fast", *extra, *args.files], check=False).returncode
+
+
+def _sync_generated() -> int:
+    generated = subprocess.run([sys.executable, "-E", "scripts/sync_generated_files.py"], check=False)
+    if generated.returncode:
+        return generated.returncode
+    status = git_command.run(["diff", "--quiet"], cwd=pathlib.Path.cwd(), timeout=_QUERY_TIMEOUT_SECONDS)
+    if status.returncode:
+        print(
+            "pyfltr-precommit: 生成後の内容がindexと一致しない。"
+            "次の操作: `git diff`で生成物を確認し、意図した生成物をステージしてコミットし直す。",
+            file=sys.stderr,
+        )
+    return status.returncode
+
+
+def _static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
+    root = pathlib.Path.cwd()
+    env = _static_environment()
+    try:
+        state = git_command.run(["diff", "--quiet"], cwd=root, timeout=_QUERY_TIMEOUT_SECONDS)
+        if state.returncode:
+            return None
+        tree = git_command.run(["write-tree"], cwd=root, capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS)
+        if tree.returncode:
+            return None
+        untracked = git_command.run(
+            ["ls-files", "-z", "--others", "--exclude-standard"], cwd=root, capture_output=True, timeout=_QUERY_TIMEOUT_SECONDS
+        )
+        if untracked.returncode or untracked.stdout:
+            return None
+        attributes = run_command.verification_input_attributes([pyfltr], root)
+        if attributes is None:
+            return None
+        settings = process_tree.run_with_timeout(
+            [pyfltr, "config", "list", "--global", "--output-format", "json"],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            timeout=_QUERY_TIMEOUT_SECONDS,
+        )
+        if settings.returncode:
+            return None
+        conditions = {key: value for key, value in env.items() if key != "GIT_INDEX_FILE"}
+        return {
+            "tree": tree.stdout.strip(),
+            "files": sorted(files),
+            "inputs": attributes,
+            "global_config": hashlib.sha256(settings.stdout).hexdigest(),
+            "conditions": run_command.execution_conditions(conditions),
+        }
+    except OSError, ValueError, subprocess.SubprocessError:
+        return None
+
+
+def _static_environment() -> dict[str, str]:
+    env = dict(os.environ)
+    env.pop(_STATIC_RECORD_ENV, None)
+    env["PRE_COMMIT"] = "1"
+    env.setdefault("PREK_HOOK_STAGE", "pre-commit")
+    return env
+
+
+def _record_static(pyfltr: str, files: list[str], path: pathlib.Path) -> int:
+    if not files:
+        print("--static-recordには検証する変更パスを指定してください。", file=sys.stderr)
+        return 2
+    before = _static_inputs(pyfltr, files)
+    code = subprocess.run([pyfltr, "fast", "--disable", "pytest", *files], env=_static_environment(), check=False).returncode
+    if code:
+        return code
+    if before is None or before != _static_inputs(pyfltr, files):
+        print("静的検証は成功したが再利用条件を確かめられない。commitでは通常どおり検証する。", file=sys.stderr)
+        return 0
+    try:
+        with path.open("x", encoding="utf-8") as stream:
+            json.dump(before, stream, ensure_ascii=False)
+    except OSError as error:
+        print(f"静的検証の記録を保存できない: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _has_static_result(pyfltr: str, files: list[str], saved: str) -> bool:
+    path = pathlib.Path(saved)
+    if not path.is_absolute():
+        return False
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+        current = _static_inputs(pyfltr, files)
+        matches = current is not None and current == recorded
+    except OSError, ValueError:
+        return False
+    if matches:
+        print(f"pyfltr-precommit: 同じ対象の静的検証を再利用する: {path}", file=sys.stderr)
+    return matches
 
 
 def current_branch(directory: pathlib.Path) -> str | None:
@@ -299,19 +447,104 @@ def current_branch(directory: pathlib.Path) -> str | None:
 def _verify_integration_cross_contracts(pyfltr: str, base: str) -> int:
     root = pathlib.Path.cwd()
     try:
-        required = sorted({item["test"] for item in cross_contracts(root, base)})
+        scope = cross_scope(root, base)
+        required = _required_by_command((item["test"] for item in scope.tests), (item["path"] for item in scope.type_checks))
         if not required:
             return 0
-        reuse = find_reusable_run(root, pyfltr, cross_tests=required)
+        reuse = find_reusable_run(root, pyfltr, cross_required=required)
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"横断試験の範囲または実行情報を取得できない: {exc}", file=sys.stderr)
         return 1
     if reuse.run_id is not None:
-        print(f"合成候補の横断試験にrun {reuse.run_id}の成功を再利用する。")
+        print(f"合成候補の横断検証にrun {reuse.run_id}の成功を再利用する。")
         return 0
-    return subprocess.run(
-        [pyfltr, "run", "--no-fix", "--commands=pytest", "--no-always-targets", *required], cwd=root, check=False
-    ).returncode
+    return _run_cross_checks(pyfltr, root, required)
+
+
+def _required_by_command(tests: Iterable[str], typed: Iterable[str]) -> dict[str, set[str]]:
+    return {command: paths for command, paths in (("pytest", set(tests)), (_OVERRIDE_CHECK, set(typed))) if paths}
+
+
+def _succeeded_commands(records: Iterable[dict[str, typing.Any]]) -> set[str]:
+    return {record["command"] for record in records if record.get("status") == "succeeded"}
+
+
+def _run_cross_checks(pyfltr: str, root: pathlib.Path, required: dict[str, set[str]]) -> int:
+    targets = sorted(set().union(*required.values()))
+    result = subprocess.run(
+        [
+            pyfltr,
+            "run",
+            "--no-fix",
+            f"--commands={','.join(sorted(required))}",
+            "--no-always-targets",
+            "--no-exclude",
+            "--no-quiet",
+            "--output-format=jsonl",
+            *[str(root / path) if path.startswith("-") else path for path in targets],
+        ],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if result.stdout:
+        sys.stdout.write(result.stdout)
+    if result.returncode:
+        return result.returncode
+    try:
+        rows = [json.loads(line) for line in split_lines(result.stdout or "")]
+        records = [row for row in rows if row.get("kind") == "command"]
+        if missing := required.keys() - _succeeded_commands(records):
+            raise ValueError(f"必須コマンドの成功がない: {', '.join(sorted(missing))}")
+        # 同じ限定runでもpytestはテスト名に合うファイルだけを受け取る。pyfltr: allow-comment
+        expected = {"pytest": sum(path.endswith("_test.py") for path in targets), _OVERRIDE_CHECK: len(targets)}
+        counts = {row["command"]: row.get("files") for row in records}
+        if partial := [command for command in required if counts[command] != expected[command]]:
+            raise ValueError(f"必須対象をすべて検査していない: {', '.join(partial)}")
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        print(f"合成候補の横断検証の成功を確認できない: {exc}", file=sys.stderr)
+        print("次の操作: 対象パスとツールの除外設定を確認し、同じ候補で横断検証を再実行する。", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _archived_coverage_problem(
+    pyfltr: str, root: pathlib.Path, run_id: str, required: dict[str, set[str]], *, latest: int
+) -> str:
+    if not required:
+        return ""
+    detail = _query_json(
+        pyfltr, root, ["show-run", run_id, "--output-format", "json", f"--commands={','.join(sorted(required))}"]
+    )
+    if isinstance(detail, str):
+        return detail
+    rows = [detail] if len(required) == 1 else detail.get("commands")
+    if not isinstance(rows, list):
+        return "指定runのコマンド別の記録を確認できない"
+    records = {
+        record["command"]: record
+        for row in rows
+        if isinstance(row, dict) and isinstance(record := row.get("command"), dict) and isinstance(record.get("command"), str)
+    }
+    for command, paths in required.items():
+        record = records.get(command, {})
+        argv, count = record.get("commandline"), record.get("files")
+        if (
+            record.get("status") != "succeeded"
+            or _to_ns(record.get("launch_boundary_at") or record.get("started_at")) <= latest
+            or not isinstance(argv, list)
+            or not isinstance(count, int)
+            or not 0 < count < len(argv)
+            or not all(isinstance(path, str) and not path.startswith("-") for path in argv[-count:])
+        ):
+            return f"指定runで{command}の実検査対象と成功を確認できない"
+        # pyfltrはオプションの後へ対象ファイルを追加する。pyfltr: allow-comment
+        actual = {(root / path).resolve() for path in argv[-count:]}
+        if missing := sorted(path for path in paths if root / path not in actual):
+            return f"指定runの{command}で未検査の必須対象: {', '.join(missing)}"
+    return ""
 
 
 def find_reusable_run(
@@ -321,7 +554,7 @@ def find_reusable_run(
     run_id: str | None = None,
     review: object = None,
     base: str | None = None,
-    cross_tests: list[str] | None = None,
+    cross_required: dict[str, set[str]] | None = None,
 ) -> Reuse:
     toplevel = git_command.run(
         ["-C", str(directory), "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
@@ -335,7 +568,7 @@ def find_reusable_run(
         return Reuse(None, "作業ツリーにindexと異なる変更がある")
     if diff.returncode:
         return Reuse(None, f"作業ツリーとindexを比較できない: {format_cli_error(diff)}")
-    exact = run_id is not None or cross_tests is not None
+    exact = run_id is not None or cross_required is not None
     if exact:
         cached = git_command.run(
             ["-C", str(root), "diff", "--cached", "--quiet"], capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
@@ -357,6 +590,7 @@ def find_reusable_run(
         listed = _query_json(pyfltr, root, ["list-runs", "--limit", str(_LIST_LIMIT), "--output-format", "json"])
     if isinstance(listed, str):
         return Reuse(None, listed)
+    commands = {"pytest"} if cross_required is None else set(cross_required)
     candidates = (
         list(listed["runs"])
         if run_id is not None
@@ -364,7 +598,7 @@ def find_reusable_run(
             (
                 run
                 for run in listed.get("runs", [])
-                if _to_ns(run.get("finished_at")) > latest and "pytest" in run.get("commands", [])
+                if _to_ns(run.get("finished_at")) > latest and commands.issubset(run.get("commands", []))
             ),
             key=lambda run: _to_ns(run.get("finished_at")),
             reverse=True,
@@ -391,27 +625,37 @@ def find_reusable_run(
             ):
                 return Reuse(None, "指定runでpytestの成功を確認できない")
 
+        completed = _succeeded_commands(shown.get("commands", []))
         if (
             isinstance(cwd, str)
             and cwd
             and pathlib.Path(cwd).resolve() == root
             and f"pyfltr {meta.get('version')}" == version.stdout.strip()
             and not argv_error
-            and any(
-                command.get("command") == "pytest"
-                and command.get("status") == "succeeded"
-                and _to_ns(command.get("launch_boundary_at") or command.get("started_at")) > latest
-                for command in shown.get("commands", [])
+            and commands <= completed
+            and (
+                any(
+                    command.get("command") == "pytest"
+                    and command.get("status") == "succeeded"
+                    and _to_ns(command.get("launch_boundary_at") or command.get("started_at")) > latest
+                    for command in shown.get("commands", [])
+                )
+                if "pytest" in commands
+                else _to_ns(meta.get("started_at")) > latest
             )
         ):
-            if cross_tests is not None:
+            if cross_required is not None:
                 targets = _argv_targets(archived_argv)
                 if archived_argv[0] == "fast" or (not targets and "--no-always-targets" in archived_argv):
                     continue
-                if uncovered_tests(root, cross_tests, targets):
+                if _archived_coverage_problem(pyfltr, root, run["run_id"], cross_required, latest=latest):
                     continue
-            if run_id is not None and (problem := _coverage_problem(root, meta["argv"], review, base=base)):
-                return Reuse(None, problem)
+            if run_id is not None:
+                required = _required_run_targets(root, archived_argv, review, base=base)
+                if isinstance(required, str):
+                    return Reuse(None, required)
+                if problem := _archived_coverage_problem(pyfltr, root, run["run_id"], required, latest=latest):
+                    return Reuse(None, problem)
             return Reuse(run["run_id"], "")
     return Reuse(None, "現在の内容でpytestが成功した実行が無い")
 
@@ -478,7 +722,7 @@ def argv_problem(argv: object, *, allow_no_always: bool = False) -> str:
         return "argvの先頭はrun、ci、fastのいずれかにする"
     tokens = iter(argv[1:])
     for token in tokens:
-        if token in _NEUTRAL_FLAGS or (allow_no_always and token == "--no-always-targets"):
+        if token in _NON_NARROWING_FLAGS or (allow_no_always and token == "--no-always-targets"):
             continue
         if token in _NEUTRAL_VALUE_OPTIONS:
             if next(tokens, None) is None:
@@ -498,16 +742,21 @@ def argv_problem(argv: object, *, allow_no_always: bool = False) -> str:
     return ""
 
 
-def _coverage_problem(root: pathlib.Path, argv: list[str], review: object, *, base: str | None = None) -> str:
+def _required_run_targets(
+    root: pathlib.Path, argv: list[str], review: object, *, base: str | None = None
+) -> dict[str, set[str]] | str:
     if argv[0] == "fast":
         return "実行範囲不足: fastのpytestは不変条件試験だけなので、最終検証にはrunまたはciを使う"
     tokens = iter(argv[1:])
+    selected = None
     for token in tokens:
         commands = (
             next(tokens, "") if token == "--commands" else token.partition("=")[2] if token.startswith("--commands=") else None
         )
-        if commands is not None and "pytest" not in commands.split(","):
-            return "argv不適合: --commandsにpytestが含まれていない"
+        if commands is not None:
+            selected = set(commands.split(","))
+    if selected is not None and "pytest" not in selected:
+        return "argv不適合: --commandsにpytestが含まれていない"
     targets = _argv_targets(argv)
     sources = [target for target in targets if target.endswith(".py") or (root / target).is_file()]
     try:
@@ -515,8 +764,15 @@ def _coverage_problem(root: pathlib.Path, argv: list[str], review: object, *, ba
         required = required_tests(snapshot, review)
     except ValueError as exc:
         return str(exc)
-    missing = uncovered_tests(root, required, targets)
-    return f"利用試験が不足: {', '.join(missing)}。予定argvへ追加する" if missing else ""
+    typed = sorted({row["path"] for row in snapshot.get("type_checks", [])})
+    if typed:
+        if selected is not None and _OVERRIDE_CHECK not in selected:
+            return f"argv不適合: --commandsに{_OVERRIDE_CHECK}が含まれていない"
+        if missing := uncovered_tests(root, typed, targets):
+            return f"型検査対象の派生クラスが不足: {', '.join(missing)}。予定argvへ追加する"
+    if missing := uncovered_tests(root, required, targets):
+        return f"利用試験が不足: {', '.join(missing)}。予定argvへ追加する"
+    return _required_by_command(required, typed)
 
 
 def _check_planned_argv(value: str, review: object, *, base: str | None = None) -> int:
@@ -526,7 +782,8 @@ def _check_planned_argv(value: str, review: object, *, base: str | None = None) 
             raise ValueError("argvは文字列のJSON配列で指定する")
         reason = argv_problem(planned, allow_no_always=True)
         if not reason:
-            reason = _coverage_problem(pathlib.Path.cwd(), planned, review, base=base)
+            scope = _required_run_targets(pathlib.Path.cwd(), planned, review, base=base)
+            reason = scope if isinstance(scope, str) else ""
     except (ValueError, OSError, SyntaxError, subprocess.TimeoutExpired) as exc:
         print(f"事前確認を確定できない: {exc}", file=sys.stderr)
         print(
@@ -542,6 +799,8 @@ def _check_planned_argv(value: str, review: object, *, base: str | None = None) 
                 "`uv run --frozen python scripts/pyfltr_precommit.py --consumer-tests <変更ファイル...>`で候補を再取得し、"
                 "現行HEADの全曖昧候補へ根拠付きdecisionsを記録して--consumer-reviewへ渡す。"
             )
+        elif reason.startswith("argv不適合: --commands"):
+            action = "表示した必須コマンドを--commandsへ加え、run/ciの予定argvを--check-argvへ再度渡す。"
         elif reason.startswith("argv不適合:"):
             action = "表示した未確認の追加オプションを予定argvから外し、pytestを含むrun/ciの予定argvを--check-argvへ再度渡す。"
         else:

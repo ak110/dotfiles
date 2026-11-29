@@ -46,10 +46,11 @@ export function createPlanPreview({
 
   function planDiagnostic(reason, browser = false) {
     const target = browser ? `${selection.host} / ${planTarget()}` : planTarget();
-    return diagnostic("計画", browser ? "ブラウザー" : selection.host, target, reason);
+    return diagnostic("処理対象WI一覧", browser ? "ブラウザー" : selection.host, target, reason);
   }
 
   function updateCopyPathButton(host, source) {
+    updatePlanIdentity();
     if (!source) {
       // 旧単一root形式との互換。source IDが無い要求では従来のホスト判定を使う。 pyfltr: allow-comment
       document.getElementById("copy-path-btn").disabled = !(host in getRootDirs());
@@ -63,6 +64,9 @@ export function createPlanPreview({
     heading.textContent = selection.host && selection.path
       ? selection.path.split(/[\\/]/u).at(-1) || selection.path
       : "処理対象WI一覧を選ぶ";
+    document.getElementById("plan-source-identity").textContent = selection.host && selection.path
+      ? `${selection.host} · ${planTarget()}`
+      : "";
   }
 
   async function applyPreviewHtml(html, scrollTop, generation) {
@@ -400,7 +404,7 @@ export function createPlanPreview({
       await (navigator.clipboard.writeText(text));
       if (stillSelected()) announceCopy("本文をコピーしました");
     } catch (e) {
-      if (stillSelected()) showCopyError(diagnostic("計画", copying ? "ブラウザー" : host, copying ? `${host} / ${target}` : target, `コピーに失敗しました: ${e.message}`));
+      if (stillSelected()) showCopyError(diagnostic("処理対象WI一覧", copying ? "ブラウザー" : host, copying ? `${host} / ${target}` : target, `コピーに失敗しました: ${e.message}`));
     }
   }
 
@@ -428,7 +432,7 @@ export function createPlanPreview({
       await (navigator.clipboard.writeText(absolutePath));
       if (stillSelected()) announceCopy("パスをコピーしました");
     } catch (e) {
-      if (stillSelected()) showCopyError(diagnostic("計画", "ブラウザー", target, `コピーに失敗しました: ${e.message}`));
+      if (stillSelected()) showCopyError(diagnostic("処理対象WI一覧", "ブラウザー", target, `コピーに失敗しました: ${e.message}`));
     }
   }
 

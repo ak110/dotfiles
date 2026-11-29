@@ -1,8 +1,8 @@
 # 計画の作成
 
 目的: 担当が対象WIを計画に固定し、中断や担当の交代があってもユーザーの要求どおりの実装へ手戻りなく進めるようにする。
-対象リポジトリを変更する作業で、計画ファイルの要否を決め、必要な場合は初版を作って検査し、実装へ引き渡すまでの手順書である。
-方針: 計画ファイルは、1つの作業で扱う対象WIの一覧だけを持つ内部資料であり、ユーザーの承認を求めない。
+対象リポジトリを変更する作業で、処理対象WI一覧の要否を決め、必要な場合は初版を作って検査し、実装へ引き渡すまでの手順書である。
+方針: 処理対象WI一覧は、1つの作業で扱う対象WIの一覧だけを持つ内部資料であり、ユーザーの承認を求めない。
 実装、実行レビュー、中断後の再開の基準は対象WIの本文であり、WIの本文から実装を始められない入力は、計画を作る前にWIの本文を詳細化する。
 計画の体裁は`atk run-script wi-processing-list-check`の診断に従って直し、体裁の差異は工程を止める理由から外す。
 変更から生じた付帯作業（テスト、直接影響範囲の追随、整理）は、関連する開発と同じ計画、WI、commitで完了する。
@@ -15,17 +15,17 @@
 
 | 条件 | 行動 |
 | --- | --- |
-| 対象リポジトリを変更する作業を始める（エージェント向け文書の編集を含む） | 本書「計画ファイルの作成要否」で要否を決める |
+| 対象リポジトリを変更する作業を始める（エージェント向け文書の編集を含む） | 本書「処理対象WI一覧を作る条件」で要否を決める |
 | 計画を作る | 本書「進め方」を上から実行する |
 | 計画を作らない（小変更の省略） | 依頼を基準にし、本書「メインによる起動の実装と終了」へ進む |
-| Codexで計画工程へ着手する | 本書「計画ファイルの起草開始条件」「Plan modeの扱い」を当てる |
+| Codexで計画工程へ着手する | 本書「処理対象WI一覧の起草を始める条件」「Plan modeの扱い」を当てる |
 | 計画を書く、進捗を記録する、中断から再開する | `agent-toolkit:atk-mode/references/plan-format.md`を全文読み、該当する規定を適用する |
 | 保持、不変性、完全復元を契約か確認の選択肢へ書く、過去の契約へ戻すか撤去する変更を詳細化する | `agent-toolkit:atk-mode/references/plan-format.md`を全文読み、「保持・不変性・完全復元の契約」「復元・巻き戻し型の変更」に従う |
-| 計画を保存する、計画の名前か付属ファイルの参照を決める | `agent-toolkit:atk-mode/references/plan-storage.md`を全文読み、「計画ファイルの保存と参照」に従う |
+| 計画を保存する、計画の名前か付属ファイルの参照を決める | `agent-toolkit:atk-mode/references/plan-storage.md`を全文読み、「名前と保存の契機」に従う |
 | 公開の使い方が変わるかを判定する | `agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`「使い方が変わる変更」を読む |
 | 保存済みの旧形式の計画を読む、読み取り互換の実装か検査を変える | `agent-toolkit:atk-mode/references/plan-legacy-formats.md`を読む |
 
-## 計画ファイルの作成要否
+## 処理対象WI一覧を作る条件
 
 リポジトリを変更する作業は、新しく始めるレーンと作業の全てで計画を作る（一覧だけのため費用はほぼ無い）。
 実行レビュー指摘管理表と対応記録は、計画と同じstemに置く。
@@ -85,7 +85,7 @@
 追加の発話かレビュー指摘を受けたら要求と現物を比べ、該当する手順へ戻って検査し直す。
 観測で前提が成り立たなくなった時は、確かめた成果と方針を保って次の確認を選ぶ（`agent-basics:writing-standards/references/investigation.md`「仮説から次の確認を選ぶ」）。
 
-1. 本書「計画ファイルの作成要否」で要否を決める。
+1. 本書「処理対象WI一覧を作る条件」で要否を決める。
    計画を作らない場合は、本書「条件と行動」の該当の行へ進む。
 2. 本書「詳細化」で、一覧に載せるWIを確定し、詳細化が要るWIを詳細化する。
    - 作業種別がバグ対応で、WIの原因分析が無いか直す時は、詳細化の前に`agent-basics:bugfix`「7つの問い」に従い、WIの`## 原因分析`へ書く。
@@ -95,7 +95,7 @@
    方針を確定する前に`agent-basics:writing-standards/references/quality-principles-subtraction.md`「変更の範囲」の既存例と比べ、比較先と結論を詳細化するWIの`## 調査結果と判断根拠`（詳細化しないWIは引き継ぎ記録）へ書く。
    方針や完成条件を良くする見込みがある時は、`agent-toolkit:atk-mode/playbooks/request-intake.md`手順4の一流の専門家の問いも適用し、見込みが無ければ省く。
 4. `agent-toolkit:atk-mode/references/plan-format.md`「初回起草の雛形」へ対象WIを記入し、原稿をmanaged-tempへ保存する。
-   `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --name <名称> --work-dir <対象リポジトリ>`で計画ファイルを作る。
+   `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --name <名称> --work-dir <対象リポジトリ>`で処理対象WI一覧を作る。
    レーン担当は`--name`の代わりに`--lane <レーン識別子>`を渡す（`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`）。
 5. 実装に着手する前に`wi-processing-list-check`を単独で実行し（本書「計画構造の自動チェック」）、終了コード0と警告が無いことを確かめる。
    メインは`--agent-rule-path`と`--handoff-file`を、レーン担当はそれに加えて選定結果とレーン識別子を付ける。
@@ -106,14 +106,14 @@
 | メインによる起動 | 本書「メインによる起動の実装と終了」 |
 | `agent-toolkit:atk-mode`の作業`process-wi`のレーン担当としての起動 | `agent-toolkit:atk-mode/playbooks/process-wi-execution.md`の待機条件と、条件に応じた報告・通知・実装の手順 |
 
-実装に着手した後の本文の凍結と要件判断の記録は、`agent-toolkit:atk-mode/references/plan-format.md`「計画ファイルの構成」に従う。
+実装に着手した後の本文の凍結と要件判断の記録は、`agent-toolkit:atk-mode/references/plan-format.md`「処理対象WI一覧の構成」に従う。
 中断からの再開は、引き継ぎ記録とcommit履歴から最後に完了した工程の次を選ぶ（`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「再開」）。
 
-### 計画ファイルの起草開始条件
+### 処理対象WI一覧の起草を始める条件
 
-計画ファイルの初版は、ホストのPlan modeの有無によらず、関連する調査を終えて未確定の事項を解消した段階で起草する。
+処理対象WI一覧の初版は、ホストのPlan modeの有無によらず、関連する調査を終えて未確定の事項を解消した段階で起草する。
 ユーザーの判断が必要な事項は`agent-toolkit:atk-mode/playbooks/confirmation.md`の手順で確認かUWIへの記録を済ませ、暫定の判断を終えた事項だけを計画に含める。
-Codexの`update_plan`を使う場合は「調査」と「計画ファイル起草」を別のステップにし、調査を`completed`にする時に`explanation`へ確認対象、確認手段、確定事項、未確定事項の有無を書く（努力目標。起草を始めた時点の確認を後から追跡できるようにするため）。
+Codexの`update_plan`を使う場合は「調査」と「処理対象WI一覧の起草」を別のステップにし、調査を`completed`にする時に`explanation`へ確認対象、確認手段、確定事項、未確定事項の有無を書く（努力目標。起草を始めた時点の確認を後から追跡できるようにするため）。
 起草の途中で事実の不足が分かったら、調査へ戻る。
 レビュー指摘への対応と引き継ぎ記録の追記は、この条件の対象外とする。
 
@@ -121,13 +121,13 @@ Codexの`update_plan`を使う場合は「調査」と「計画ファイル起�
 
 Plan modeの状態はターン開始の時点のホストの状態で判定し、切り替えはホストの操作でだけ起きるものとして扱う。
 ネイティブのPlan modeが有効な場合は、ホストが提供する制限、Plan専用の対話、承認後の状態遷移を使い、ファイル変更が遮断される範囲はホストの公開仕様を根拠に書く。
-ネイティブのPlan modeが有効でない場合は、計画ファイル以外のファイルを変更せず、開始と終了を宣言する互換の運用を当てる。
+ネイティブのPlan modeが有効でない場合は、処理対象WI一覧以外のファイルを変更せず、開始と終了を宣言する互換の運用を当てる。
 どちらの場合も、計画の作成に必要な読み取りは行える。
 ネイティブのモードが保証する範囲と互換の運用の範囲は、区別して書く。
 
 ### 計画構造の自動チェック
 
-検査の形は`atk run-script wi-processing-list-check -- --reject-migration-warnings <計画ファイルの絶対パス>`である。
+検査の形は`atk run-script wi-processing-list-check -- --reject-migration-warnings <処理対象WI一覧の絶対パス>`である。
 `--reject-migration-warnings`は新規作成と改訂で付け、保存済みの計画を読むだけの検査では省く（旧形式は移行の警告を出して受け付ける）。
 診断が示す直し方で本文を直し、同じ引数で再実行する。
 WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、`--agent-rule-path` のパスも検査する（選定結果の有無によらない）。
@@ -167,7 +167,7 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
    画面レビューの合格を受理する前に、`類例の比較:`に製品内の同種画面か探索の範囲と外見の判定があることも確かめる。
    レビュー返却の`気付いた改善点:`にある差分外の既存不良も、同じ手順書に沿って処置へ渡す。
    `agent-toolkit:atk-mode/references/workflow-phases.md`「用語」に従う。
-4. 完了判定を引き継ぎ記録へ記録し、`atk wi-processing-lists commit <計画ファイル名>`で計画バンドルを保存する。
+4. 完了判定を引き継ぎ記録へ記録し、`atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
    WIの無い依頼で保存したAWIは`atk wi adopt`で終える。
 5. 合意した公開範囲で`agent-toolkit:atk-mode/playbooks/publish.md`に従って公開する。
    `agent-toolkit:atk-mode/playbooks/report-completion.md`で成果、検証、公開の結果をまとめた作業完了報告を届け、同書の終了処理まで行う。
@@ -175,4 +175,4 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
 
 ## 返す報告に含める項目
 
-計画の要否、詳細化したWIと新しく保存したAWI、計画ファイルの絶対パス、`wi-processing-list-create`と`wi-processing-list-check`の終了コードと警告、確認へ回した事項、メインによる起動では実装、実行レビュー、計画の保存、公開の結果を返す。
+計画の要否、詳細化したWIと新しく保存したAWI、処理対象WI一覧の絶対パス、`wi-processing-list-create`と`wi-processing-list-check`の終了コードと警告、確認へ回した事項、メインによる起動では実装、実行レビュー、計画の保存、公開の結果を返す。

@@ -93,7 +93,7 @@ HELP: dict[str, dict[str, str]] = {
     "atk run-script": {
         "summary": "登録済みplugin内Pythonスクリプトを実行する",
         "description": "登録済みplugin内Pythonスクリプトを実行する。\n\n目的: agent向け補助スクリプトを現在のagent-toolkit環境で実行する。\n利用場面: skillまたは規範が登録名で補助処理を起動するとき。\n対象と出力: 閉じた登録表のscriptだけを実行し、scriptの終了コードをそのまま返す。エージェント環境では、標準出力と標準エラーのそれぞれが`atk --help`の示す長さを超える場合に全量を保存し、標準出力は`保存先:`・`行数:`、標準エラーは`標準エラー保存先:`・`標準エラー行数:`だけを書く。`session-review-evidence`の`--user-events`は逐語引用の出所ファイルとして渡すため、短い標準出力も保存し、続けて`kind`が`user`の行ごとに`発話: record=<record> line=<line> <本文の冒頭（改行を空白へ置き換えた先頭60文字。切り詰めた場合は末尾に`…`）>`を保存ファイルと同じ順で1行ずつ書く（該当が無ければ`発話: 0件`）。`--grep`・`--tool-calls`は長い標準出力を保存した場合だけ、`一致: record=<record> line=<line> kind=<kind> [role=<role>] [tool=<tool>] <本文の冒頭>`を保存順で書く。一致が20件を超える場合は、`一致: 全<N>件`、`内訳:`（kindとrole/tool別の件数）、`記録別:`（件数の多い記録から10記録）の行に続けて先頭20件だけを書き、最後に残り件数と保存先から読む方法を示す。冒頭は改行を空白へ置き換えた先頭160文字で、短縮時は末尾に`…`を付け、該当なしは`一致: 0件`を返す。`--summary-only`と`--fixed-string`は一覧を追加しない。エージェント環境でない場合は両出力をそのまま表示する。\n前提: SCRIPTは公開済みの登録名であること。scriptへ渡す引数は`--`の後へ置く。\n復元・後始末: 対象scriptが定める契約に従う。run-script自身は状態を残さない。",
-        "epilog": "実行例:\n\n  atk run-script plan-check -- /absolute/path/to/plan.md",
+        "epilog": "実行例:\n\n  atk run-script wi-processing-list-check -- /absolute/path/to/wi-list.md",
     },
     "atk run-skill": {
         "summary": "定期実行から任意のスキルを自律モードで1回実行する",
@@ -341,7 +341,7 @@ HELP: dict[str, dict[str, str]] = {
             "一覧と付属記録またはCI対応レビュー指摘管理表をprivate-notesへ保存する。"
             "\n\n目的: 作業中の記録を後から参照できるようにする。"
             "\n利用場面: 実行レビューの収束後やCI対応の記録を保存するとき。"
-            "\n対象と出力: 新規の一覧はwi-processing-lists、取得した一覧は取得元に保存する。"
+            "\n対象と出力: 新規の一覧は作業先と同じ名前の保存先、取得した一覧は取得元に保存する。"
             "CI対応レビュー指摘管理表は保存先のciに置く。対象を限定したcommitとpushを行う。"
             "\n前提: ローカルだけに保存する場合は --skip-push を指定する。"
             "\n復元・後始末: 保存に失敗した場合は作業ファイルを保持する。"
@@ -557,17 +557,17 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk review-table": {
         "summary": "レビュー指摘管理表（7列TSV）を操作する",
-        "description": "レビュー指摘管理表（7列TSV）を操作する。\n\n目的: 実行レビューの指摘、指摘レベル、対応内容を7列のTSVへ排他的に記録し、保存済みの旧形式のレビュー指摘管理表を読み取る。\n利用場面: レビュー担当が指摘を追加するとき。レビューイーが応答を記録するとき。保存済みの旧レビュー結果を参照するとき。\n対象と出力: 現行のレビュー指摘管理表を読み書きし、保存済みの旧形式のレビュー指摘管理表は読み取り専用で扱う。保存済み計画の領域（private-notesの`plans`配下）にある表への`init`・`add`・`respond`は、表を変更せず非0で終了する。この領域の表へ追記する場合は、`atk plans checkout`で`~/.claude/plans`へ取得してから更新し、`atk plans commit`で保存する。サブコマンドを指定しない場合はサブコマンド一覧を標準出力へ書き、何も変更しない。\n前提: 表のパスは呼び出し元が指定する。同時更新は本コマンドが排他制御する。\n復元・後始末: 記録した行の取り消しは、表を保管するリポジトリのGit履歴から行う。",
+        "description": "レビュー指摘管理表（7列TSV）を操作する。\n\n目的: 実行レビューの指摘、指摘レベル、対応内容を7列のTSVへ排他的に記録し、保存済みの旧形式のレビュー指摘管理表を読み取る。\n利用場面: レビュー担当が指摘を追加するとき。レビューイーが応答を記録するとき。保存済みの旧レビュー結果を参照するとき。\n対象と出力: 現行のレビュー指摘管理表を読み書きし、保存済みの旧形式のレビュー指摘管理表は読み取り専用で扱う。private-notesの新旧の保存先にある表は直接更新できない。更新する場合は、`atk wi-processing-lists checkout <保存元の絶対パス>`で取得し、出力された表を更新してから`atk wi-processing-lists commit <取得先の絶対パス>`で保存する。サブコマンドを指定しない場合はサブコマンド一覧を標準出力へ書き、何も変更しない。\n前提: 表のパスは呼び出し元が指定する。同時更新は本コマンドが排他制御する。\n復元・後始末: 記録した行の取り消しは、表を保管するリポジトリのGit履歴から行う。",
         "epilog": "実行例:\n\n  atk review-table show <表のパス>\n\n列は`round`、`track`、`location`、`issue`、`level`、`response`、`no-response-reason`の順とする。対応要否は専用の列を持たず、`response`と`no-response-reason`のどちらが埋まっているかで表す。`level`は空か、`要件`、`仕様`、`詳細`、`実装`のいずれかとする。新しく記録する行では`track`に`exec-review`を指定する。`plan-review`、`implementation-review`、`plan-conformance`および`independent`は保存済みの表の読み取り互換として扱い、`implementation-review`は読み込み時に`exec-review`へ正規化する。保存済みの8列形式は`response-needed`を読み込みの対象から外す。保存済みの7列形式のうち5列目が`yes`・`no`の値域を持つ行は旧形式とみなし、`level`を空として`response-needed`を読み込みの対象から外す。",
     },
     "atk review-table init": {
         "summary": "空のレビュー指摘管理表を作成する",
-        "description": "空のレビュー指摘管理表を作成する。\n\n目的: 行を持たない空の実行レビュー指摘管理表を作成し、作成したパスを標準出力へ書く。\n利用場面: 実行レビューを開始する前に、計画ファイルと同じstemの表、計画の無いWIの直接実装の表、または原因commitに対応する計画がない処理のCI対応レビュー指摘管理表を用意するとき。\n対象と出力: 指定したパスへTSVファイルを作成する。同じパスに表が既にある場合は、何も変更せずに失敗する。\n前提: pathは計画ファイルと同じディレクトリの`<計画stem>.exec-review.tsv`、または`~/.claude/plans`直下の`"
+        "description": "空のレビュー指摘管理表を作成する。\n\n目的: 行を持たない空の実行レビュー指摘管理表を作成し、作成したパスを標準出力へ書く。\n利用場面: 実行レビューを開始する前に、計画ファイルと同じstemの表、計画の無いWIの直接実装の表、または原因commitに対応する計画がない処理のCI対応レビュー指摘管理表を用意するとき。\n対象と出力: 指定したパスへTSVファイルを作成する。同じパスに表が既にある場合は、何も変更せずに失敗する。\n前提: pathは一覧と同じディレクトリにある`<stem>.exec-review.tsv`、または作業先（新規は`$CLAUDE_CONFIG_DIR/wi-processing-lists`）直下の`"
         + WI_REVIEW_TABLE_NAME_FORMAT
         + "`か`"
         + CI_REVIEW_TABLE_NAME_FORMAT
         + "`で指定する。\n復元・後始末: 誤って作成した表は、そのファイルを削除して取り除く。",
-        "epilog": "実行例:\n\n  atk review-table init /home/aki/.claude/plans/2026/09/01-example-1a2b.exec-review.tsv",
+        "epilog": "実行例:\n\n  atk review-table init /home/aki/.claude/wi-processing-lists/01-example-1a2b.exec-review.tsv",
     },
     "atk review-table add": {
         "summary": "レビュー担当の指摘を追加する",
@@ -592,12 +592,12 @@ HELP: dict[str, dict[str, str]] = {
         "各ラベルに書く内容は`agent-toolkit:atk-mode/references/review-record.md`「レビュー指摘管理表への登録」が定める。"
         "不正な入力は表を変更せず終了する。"
         "\n復元・後始末: 追加した行の応答は`atk review-table respond`で更新する。",
-        "epilog": "実行例:\n\n  atk review-table add /home/aki/.claude/plans/2026/09/01-example-1a2b.exec-review.tsv --round=1 --track=exec-review --level=詳細 --location-file=/home/aki/.cache/agent-toolkit/tmp/location.txt --issue-file=/home/aki/.cache/agent-toolkit/tmp/issue.md",
+        "epilog": "実行例:\n\n  atk review-table add /home/aki/.claude/wi-processing-lists/01-example-1a2b.exec-review.tsv --round=1 --track=exec-review --level=詳細 --location-file=/home/aki/.cache/agent-toolkit/tmp/location.txt --issue-file=/home/aki/.cache/agent-toolkit/tmp/issue.md",
     },
     "atk review-table respond": {
         "summary": "レビューイーの応答を更新する",
         "description": "レビューイーの応答を更新する。\n\n目的: `show`が出力した`row-id`で応答対象を一意に指定し、レビューイーの対応内容または対応不要理由を記録する。\n利用場面: 指摘への採否を確定し、`show`で確認した短い`row-id`を使って対応内容か対応不要理由を記録するとき。\n対象と出力: 指定した表をロックして該当する行を更新する。保存済みの表から読み直した対応内容と対応不要理由のうち更新した方が、送信した本文（引き継いだ`再確認:`の行を含む）と一致するかを確かめる。有効な判定（`show --format=summary`が数える`atk review-table recheck`の判定）がある行は応答を変更できず、記録済みと同じ本文の場合だけ表を変更せず終了0とし、それ以外は表を変更せず非0で終了する。有効な判定でない`再確認:`の行は、記録する本文の末尾へ引き継ぐ。不一致では非0で終了し、差異の特定に必要な内容を標準エラーへ書く。特定できる行が無い場合と複数ある場合は失敗する。\n前提: 応答対象は`show`が出力した`row-id`で指定する。従来の`round`、`track`、`location`、`issue`による部分複合キー指定も互換の指定方法として利用できる。本文は対応するファイル指定オプションで渡し、`--response-file`と`--no-response-reason-file`のいずれか一方だけを指定する。`--response-file`の本文は`違反を確認した規定:`・`類似見直し完了件数:`・`採用する修正範囲:`・`採用しない修正方針:`を、`--no-response-reason-file`の本文は`根拠の所在:`・`判断主体:`を、それぞれ行頭に置き、同じ行のラベルの後へ空でない内容を書く。新しい契約で登録したexec-reviewの指摘への`--response-file`には`検収結果:`も必要で、同じ行へ空でない内容を書く。旧行と対応不要理由には求めない。`類似見直し完了件数:`には確かめた箇所の件数を整数で書く。判断主体はメイン・レーン担当・統括・ユーザー・レビュー担当の1値を指定する。移管時は登録済みWIのファイル名を任意の`移管先:`へ1件書く。CLIは形式を検査し、登録確認は記録する担当が行う。ラベルの欠落・空値・重複、不正な判断主体と移管先は表を変更せず非0で終了する。各ラベルに書く内容は`agent-toolkit:atk-mode/references/review-record-response.md`「レビュー指摘管理表への応答」が定める。\n復元・後始末: 誤った更新は、判定の前なら同じコマンドで正しい値へ上書きする。判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが前回のレビューHEADからの修正差分として確かめる。",
-        "epilog": "実行例:\n\n  atk review-table respond /home/aki/.claude/plans/2026/09/01-example-1a2b.exec-review.tsv --row-id=1 --response-file=/home/aki/.cache/agent-toolkit/tmp/response.md",
+        "epilog": "実行例:\n\n  atk review-table respond /home/aki/.claude/wi-processing-lists/01-example-1a2b.exec-review.tsv --row-id=1 --response-file=/home/aki/.cache/agent-toolkit/tmp/response.md",
     },
     "atk review-table show": {
         "summary": "レビュー指摘管理表を表示する",
@@ -622,7 +622,7 @@ HELP: dict[str, dict[str, str]] = {
         "改行・日本語・引用符を保持し、保存JSONの加工を要しない。"
         "対象行が無い場合、summaryは各件数0のJSON、tsvとjsonlは空の出力で終了0となる。\n"
         "復元・後始末: 読み取りだけを行うため不要。",
-        "epilog": "実行例:\n\n  atk review-table show /home/aki/.claude/plans/2026/09/01-example-1a2b.exec-review.tsv",
+        "epilog": "実行例:\n\n  atk review-table show /home/aki/.claude/wi-processing-lists/01-example-1a2b.exec-review.tsv",
     },
     "atk review-table recheck": {
         "summary": "前回の指摘への応答をレビュー担当が確かめた判定を記録する",
@@ -641,14 +641,14 @@ HELP: dict[str, dict[str, str]] = {
         "\n復元・後始末: 誤った判定は、同じ行へ同じroundで正しい判定を再実行して直す。判定の行は追記され、集計は後の行を使う。"
         "そのroundで登録した行が未応答なら、対応不十分・未対応では同じ行を書き換え、完了ではレビュー担当の撤回として対応不要理由を書く。"
         "登録した行が応答済みなら、記録し直しは表を変更せず非0で終了する。前のroundの判定は記録し直せない。別のroundの判定と応答の他の行は残る。",
-        "epilog": "実行例:\n\n  atk review-table recheck /home/aki/.claude/plans/2026/09/01-example-1a2b.exec-review.tsv --row-id=3 --round=2 --verdict=完了\n"
-        "  atk review-table recheck /home/aki/.claude/plans/2026/09/01-example-1a2b.exec-review.tsv --row-id=4 --round=2 --verdict=対応不十分 "
+        "epilog": "実行例:\n\n  atk review-table recheck /home/aki/.claude/wi-processing-lists/01-example-1a2b.exec-review.tsv --row-id=3 --round=2 --verdict=完了\n"
+        "  atk review-table recheck /home/aki/.claude/wi-processing-lists/01-example-1a2b.exec-review.tsv --row-id=4 --round=2 --verdict=対応不十分 "
         "--issue-file=/home/aki/.cache/agent-toolkit/tmp/remaining.md",
     },
     "atk review-table validate": {
         "summary": "レビュー指摘管理表を検証する",
         "description": "レビュー指摘管理表を検証する。\n\n目的: レビュー指摘管理表の列数、複合キー、応答の充足を検証する。\n利用場面: レビューの収束を判定する前に、表の構造と未応答の行を確認するとき。\n対象と出力: 指定した表を読み取り、違反がある場合はその内容を標準エラーへ書いて非0の終了コードを返す。ファイルは変更しない。\n前提: `--allow-unanswered`を指定すると、未応答の行を許容して構造だけを検証する。\n復元・後始末: 読み取りだけを行うため不要。",
-        "epilog": "実行例:\n\n  atk review-table validate /home/aki/.claude/plans/2026/09/01-example-1a2b.exec-review.tsv",
+        "epilog": "実行例:\n\n  atk review-table validate /home/aki/.claude/wi-processing-lists/01-example-1a2b.exec-review.tsv",
     },
     "atk review-audit": {
         "summary": "自動レビューの未処置対象を取得し判定済みの識別子を記録する",

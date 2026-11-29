@@ -1,24 +1,4 @@
 # PYTHON_ARGCOMPLETE_OK
-"""agent-toolkitプラグイン提供CLI`atk`のPEP 723 entrypoint。
-
-サブコマンド構成は`atk wi <sub>`・`atk plans <sub>`・`atk serve`・`atk config <sub>`・`atk agents <sub>`・
-`atk wait-schedule`・
-`atk worktree-stash <sub>`・`atk review-table <sub>`・
-`atk review-audit <sub>`・`atk run-script <script> -- <引数>`・
-`atk run-skill <スキル名>`形式とする。
-AWIとUWIを平坦なメッセージキューとして扱い、種別はfrontmatterの`type`で識別する。
-
-- config show/get/set/apply-preset: XDG関連パス・モデル設定の確認・変更
-- plans commit/list: 現行計画またはCI対応レビュー指摘管理表の保存と作業中計画の一覧
-- wait-schedule: 公開情報から委譲待機用のcron式と定期再確認のpromptをJSONで出力する
-- agents wait/notify/list/show: 委譲sessionの待機・通知・一覧・詳細表示
-- run-script: plugin内部スクリプトを安定した公開名で実行する
-- run-skill: 定期実行から任意のスキルを自律モードで1回実行する
-
-各サブコマンドの引数の登録と実行は、それぞれのモジュールの`build_parser`と`dispatch`が持つ
-（`atk wi`配下は`agent_toolkit._atk.wi.cli`）。本モジュールは共通の前処理（旧形式の引数の解決、出力の保存、
-managed-tempの掃引）と、サブコマンドの登録表・実行の登録表だけを持つ。
-"""
 
 import argparse
 import dataclasses

@@ -295,7 +295,7 @@ export async function loadTargetRepos({timing = {}} = {}) {
     if (wiState.displayMode === 'waiting') {
       const waiting = await api('/api/repos?status=active', {timing});
       if (generation !== wiState.targetRepoRequestGeneration || wiState.displayMode !== 'waiting') return false;
-      replaceOptions(byId('waiting-target-filter'), waiting.repos, 'すべて');
+      replaceOptions(byId('waiting-target-filter'), waiting.repos, '全リポジトリ');
     }
     setUpdateError("wi", "repos");
     wiState.repoCandidates = repos;

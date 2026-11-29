@@ -165,10 +165,9 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
     for refresh in (False, True):
         if refresh:
             await page.get_by_role("button", name="再取得").click()
-        await expect(model.get_by_role("progressbar", name=f"{name}の使用率")).to_be_visible()
-        await expect(model.get_by_text("警告", exact=True)).to_have_count(0)
-        await expect(model.get_by_text("無効", exact=True)).to_have_count(0)
-        await expect(model.get_by_text("利用枠の区分", exact=True)).to_have_count(0)
+        await expect(model).to_have_count(0)
+        unavailable = page.get_by_text("無効 · 提供元の警告あり", exact=True)
+        await expect(unavailable).to_have_count(1)
         await expect(rows.get_by_text("display_name", exact=False)).to_have_count(0)
         await expect(rows.get_by_role("heading", name="週 · 対象不明")).to_be_visible()
         await expect(rows.get_by_role("heading", name="週 · 全体")).to_be_visible()

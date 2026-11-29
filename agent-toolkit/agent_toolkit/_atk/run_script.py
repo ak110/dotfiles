@@ -32,6 +32,7 @@ SCRIPT_PATHS = {
     "wi-processing-list-rewrite": pathlib.Path("skills/atk-mode/scripts/rewrite_plan_commits.py"),
     "plan-rewrite": pathlib.Path("skills/atk-mode/scripts/rewrite_plan_commits.py"),
     "pick-wi-check": pathlib.Path("skills/atk-mode/scripts/check_selection.py"),
+    "verify-command": pathlib.Path("agent_toolkit/_atk/run_command.py"),
     "termination-evidence": pathlib.Path("agent_toolkit/_hooks/termination_evidence.py"),
     "multi-turn-trials": pathlib.Path("skills/atk-mode/scripts/multi_turn_trials.py"),
     "record-stall-detection": pathlib.Path("skills/atk-mode/scripts/record_stall_detection.py"),

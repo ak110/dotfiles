@@ -55,7 +55,7 @@ def build_parser(parser) -> None:
     checkout_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
-        help="新旧の保存先からの相対パス、または保存先配下の絶対パス",
+        help=(f"新旧の保存先からの相対パス（yyyy/MM/{_plan_file.PLAN_NAME_FORMAT}）、または保存先配下の絶対パス"),
     )
     commit_parser = _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk wi-processing-lists commit"])
     commit_parser.add_argument(
@@ -187,13 +187,11 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
     if args.plans_subcommand == "commit":
         result = _plans_commit.commit_plan(private_notes, args.plan_file, home=home, skip_push=args.skip_push)
         action = "ローカルにcommitした"
-        subject = "CI対応レビュー指摘管理表" if result.get("kind") == "ci-review" else "計画bundle"
+        subject = "CI対応レビュー指摘管理表" if result.get("kind") == "ci-review" else "処理対象WI一覧と付属記録"
         paths = result.get("paths")
         directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
         if isinstance(paths, tuple) and paths and str(paths[0]).startswith(f"{_plan_file.WI_PROCESSING_LISTS_DIRECTORY}/"):
             directory = _plan_file.WI_PROCESSING_LISTS_DIRECTORY
-            if subject != "CI対応レビュー指摘管理表":
-                subject = "処理対象WI一覧と付属記録"
         _outcome.report_success(f"{subject}を`private-notes/{directory}/`へ移動して{action}: {result['plan_file']}")
         sync_code = result.get("sync_code")
         return sync_code if isinstance(sync_code, int) else 0
@@ -203,7 +201,8 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
             print(f"{entry['path']}\t{owner}\t{entry['updated_at']}")
         return 0
     raise _wi_web_input.WebInputError(
-        f"未知のplansサブコマンド: {args.plans_subcommand}", next_action="`atk plans --help`で受理するサブコマンドを確認する"
+        f"処理対象WI一覧の未知のサブコマンド: {args.plans_subcommand}",
+        next_action="`atk wi-processing-lists --help`で受理するサブコマンドを確認する",
     )
 
 
@@ -217,10 +216,6 @@ checkout_review = _plans_checkout.checkout_ci_review
 
 
 def dispatch_command(args: argparse.Namespace, *, home: pathlib.Path) -> int:
-    """`atk plans`を実行し、未pushのcommitの通知を反映した終了コードを返す。
-
-    入力と状態のエラーとGit操作の失敗は報告して1を返す。
-    """
     private_notes = _wi_sync.ensure_environment(home)
     try:
         exit_code = dispatch(args, private_notes, home)

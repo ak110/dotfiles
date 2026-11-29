@@ -104,7 +104,8 @@ def test_plan_absolute_path_outside_roots_is_rejected_without_changes(
         atk.main(["plans", operation, str(outside)], home=tmp_path / "home", _output_capture_active=True)
     assert rejected.value.code != 0
     diagnostic = capsys.readouterr().err
-    assert "絶対パス" in diagnostic and "yyyy/MM" in diagnostic and "~/.claude/plans" in diagnostic
+    assert "絶対パス" in diagnostic and "yyyy/MM" in diagnostic
+    assert f"~/.claude/{_plan_file.CREATION_DIRECTORY}" in diagnostic
     assert outside.read_text(encoding="utf-8") == "# 保持\n"
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
     assert not git_repository.git_output(notes, "status", "--short")
@@ -162,7 +163,8 @@ def test_checkout_rejection_reports_recovery_commands(tmp_path: pathlib.Path) ->
 
     message = exc_info.value.message
     assert "\n次の操作: " in message
-    assert f"atk plans commit {main.name}" in exc_info.value.next_action
+    assert "atk wi-processing-lists commit" in exc_info.value.next_action
+    assert str(home / ".claude" / "plans" / main.name) in exc_info.value.next_action
     assert "取得記録を回収" in exc_info.value.next_action
 
 
@@ -224,7 +226,7 @@ def test_commit_rejects_checked_out_plan_when_saved_bundle_changed(
     assert "相違した対象" in str(exc_info.value)
     assert str(working_main) in exc_info.value.next_action
     assert "作業先の外へ退避" in exc_info.value.next_action
-    assert "別名の新しい計画" in exc_info.value.next_action
+    assert "別名の一覧" in exc_info.value.next_action
 
     assert (
         _atk_plans._bundle_contents(  # pylint: disable=protected-access
@@ -297,7 +299,7 @@ def test_commit_rejects_broken_checkout_record_with_recovery_steps(tmp_path: pat
         _atk_plans.commit_plan(notes, relative.name, home=home)
 
     assert str(record) in error_info.value.next_action
-    assert "atk plans checkout" in error_info.value.next_action
+    assert "atk wi-processing-lists checkout" in error_info.value.next_action
 
 
 def test_public_save_all_then_restore_unfinished_plan(

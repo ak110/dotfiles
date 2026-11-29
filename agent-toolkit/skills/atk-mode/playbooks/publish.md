@@ -71,7 +71,7 @@ PRの作成、リリースの作成、タグ付けを依頼が明示した場合
 1. 候補branch、作業branch、履歴を書き換えるpushを含む全てのpushの前に、`agent-toolkit:atk-mode/playbooks/commit.md`と本書を読み、適用してからpushする。
    候補branchのpushを公開工程と別の軽い操作と扱い、手順を読む前にpushした誤りがある。
    読み込みの警告はpushを止めないため、この順序を自分で守る。
-   適用したことを、`atk run-script plan-progress -- <記録先> --handoff --completed-step push前 --result <宛先とcommit>`で引き継ぎ記録へ1行で残す。
+   適用したことを、`atk run-script wi-processing-list-progress -- <記録先> --handoff --completed-step push前 --result <宛先とcommit>`で引き継ぎ記録へ1行で残す。
    どちらも無い作業では、作業完了の報告に含める。
 2. pushの認可（計画に記録された元の要求、確認への回答、委譲の依頼文、ユーザーの直接の指示）が、対象のリポジトリとブランチを含むことを確かめる。
    amendかfixupの直後は、作業ツリーに未commitの差分が無いことも確かめる。

@@ -19,7 +19,7 @@ from agent_toolkit._atk.wi.layout import entry_path, entry_state_of
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._testing import git_repository
 from check_selection_loading import load_inline_addition
-from selection_contract import _detail_requirement, complete_detail_requirements
+from selection_contract import complete_detail_requirements, detail_requirement
 
 
 def _dispatch(*args: str) -> int:
@@ -149,17 +149,17 @@ def test_public_generation_uses_candidate_facts_and_typed_edges_once(
     elif kind == "依存":
         assert generated["depends_on"] == [names[0]] and generated["リポジトリ1"] == "github.com/test/repo"
     else:
-        assert generated["計画1"] == generated["計画2"] == "shared.md"
+        assert generated["計画1"] == generated["計画2"] == "/absolute/plans/shared.md"
 
 
-def test_generated_detail_requirement_uses_source_mark_and_wi_type() -> None:
+def test_generateddetail_requirement_uses_source_mark_and_wi_type() -> None:
     for source in ("add-awi-by-user", "process-user-comments", "implement", "user"):
-        assert _detail_requirement({"type": "awi", "source": source}) == "詳細化なし"
-        assert _detail_requirement({"type": "uwi", "source": source}) == "詳細化なし"
-    assert _detail_requirement({"type": "awi", "source": "human"}) == "詳細化あり"
-    assert _detail_requirement({"type": "awi"}) == "詳細化あり"
-    assert _detail_requirement({"type": "awi", "source": "human", "detailed": True}) == "詳細化なし"
-    assert _detail_requirement({"type": "uwi"}) == "詳細化なし"
+        assert detail_requirement({"type": "awi", "source": source}) == "詳細化なし"
+        assert detail_requirement({"type": "uwi", "source": source}) == "詳細化なし"
+    assert detail_requirement({"type": "awi", "source": "human"}) == "詳細化あり"
+    assert detail_requirement({"type": "awi"}) == "詳細化あり"
+    assert detail_requirement({"type": "awi", "source": "human", "detailed": True}) == "詳細化なし"
+    assert detail_requirement({"type": "uwi"}) == "詳細化なし"
 
 
 def test_public_generation_empty_candidates_and_failure_preserve_destination(

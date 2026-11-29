@@ -14,10 +14,10 @@ CI_REVIEW_DIRECTORY = pathlib.Path("ci")
 
 CI_REVIEW_NAME_RE = re.compile(rf"^ci-[0-9a-f]{{7,64}}{re.escape(_bundle_kinds.EXEC_REVIEW.suffix)}$")
 
-SAVED_BUNDLE_CONFLICT_MESSAGE = "保存先に内容の異なる計画ファイルがあります: {destination}"
+SAVED_BUNDLE_CONFLICT_MESSAGE = "保存先に同名で内容の異なるファイルがあります: {destination}"
 
 SAVED_BUNDLE_CONFLICT_NEXT_ACTION = (
-    "保存済み計画を正とする場合は作業側を退避し、作業側を残す場合は別名の新しい計画として保存してください"
+    "保存済みの一覧を正とする場合は作業側を退避し、作業側を残す場合は別名の一覧として保存してください"
 )
 
 PLAN_PATH_NEXT_ACTION = _plan_file.PLAN_INPUT_NEXT_ACTION
@@ -27,7 +27,7 @@ UNPUSHED_NEXT_ACTION = "commitはローカルに残っている。`atk wi commit
 REPORT_BUG_NEXT_ACTION = recover_from_failure(
     component="計画バンドル",
     evidence="診断と保存原本",
-    first_step="`private-notes/plans/` の配置と、保存元と保存先の状態を確認する",
+    first_step="表示された保存元と保存先の状態を確認する",
     retry="先行操作の反映範囲を確認してから未処理分だけ再試行する",
 )
 
@@ -39,8 +39,8 @@ READBACK_NEXT_ACTION = recover_from_failure(
 )
 
 CHANGED_DURING_SAVE_NEXT_ACTION = (
-    "`private-notes/plans/`への保存とcommitは完了している。"
-    "作業ファイルの変更内容を確認し、反映する場合は同じ`atk plans commit`を再実行する"
+    "保存先への書き込みとcommitは完了している。"
+    "作業ファイルの変更内容を確認し、反映する場合は同じ`atk wi-processing-lists commit`を再実行する"
 )
 
 LOCK_SUFFIX = ".lock"
@@ -152,7 +152,7 @@ def working_plan_bundle(
     parent = (root / relative_main.parent).resolve(strict=False)
     if not parent.is_relative_to(root):
         raise _wi_web_input.WebInputError(
-            "計画作業バンドルが`~/.claude/plans`の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
+            f"一覧や付属記録が作業先（{root}）の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
         )
     main = parent / relative_main.name
     if not main.is_file() or main.is_symlink():
@@ -187,7 +187,7 @@ def saved_plan_bundle(
     parent = (root / relative_main.parent).resolve(strict=False)
     if not parent.is_relative_to(root):
         raise _wi_web_input.WebInputError(
-            "計画保存バンドルが`private-notes/plans/`の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
+            f"一覧や付属記録が保存先（{root}）の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
         )
     main = parent / relative_main.name
     if not main.is_file() or main.is_symlink():
@@ -254,7 +254,7 @@ def saved_source_directory(
 ) -> _plan_file.PlanDirectory:
     if directory is not None:
         return directory
-    matches = [
+    matches: list[_plan_file.PlanDirectory] = [
         candidate
         for candidate in _plan_file.PLAN_DIRECTORIES
         if os.path.lexists(_plan_file.saved_plans_root(notes, candidate) / relative)

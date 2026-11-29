@@ -152,7 +152,7 @@ def test_dispatch_rejects_removed_progress_subcommand(
     notes = tmp_path / "private-notes"
     args = types.SimpleNamespace(plans_subcommand="progress", plan_file="2026/09/09-計画.md")
 
-    with pytest.raises(_wi_web_input.WebInputError, match="未知のplansサブコマンド: progress"):
+    with pytest.raises(_wi_web_input.WebInputError, match="処理対象WI一覧の未知のサブコマンド: progress"):
         _atk_plans.dispatch(args, notes, home)
     assert capsys.readouterr().out == ""
     assert not home.exists()
@@ -189,7 +189,7 @@ def test_progress_rejects_missing_plan_file(tmp_path: pathlib.Path) -> None:
     with pytest.raises(_wi_web_input.WebInputError, match="指定したメイン計画が見つかりません") as error_info:
         _atk_plans.plan_progress(notes, "2026/09/09-不在-a1b5.md", home=home)
 
-    assert "atk plans list" in error_info.value.next_action
+    assert "atk wi-processing-lists list" in error_info.value.next_action
 
 
 @pytest.mark.parametrize(

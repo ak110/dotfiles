@@ -78,7 +78,7 @@
   `CI修正担当`への入力からは`選定結果の出力先ファイル`、`レーン識別子`、`固有指示`、`再開位置`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`を省く。
 
 対象worktree、複製元、プロジェクト規範は担当が`cwd`とGitの状態から特定するので、入力から省く。
-対象リポジトリへのpushは委譲元が担い、private-notesでの`atk plans commit`と`atk wi`による保存・公開はレーン担当が行う。
+対象リポジトリへのpushは委譲元が担い、private-notesでの`atk wi-processing-lists commit`と`atk wi`による保存・公開はレーン担当が行う。
 両者を混同して一律にpushを禁じると、WIの`adopted`・`rejected`だけが未公開のまま残る。
 
 継続の指示は、同じthreadへ`send_message`の`instruction`と名前付きの`extra_params`で送り、その指示に必要な値だけを渡す（初回の入力は担当が保持する）。

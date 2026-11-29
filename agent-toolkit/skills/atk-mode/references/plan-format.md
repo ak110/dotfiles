@@ -15,7 +15,7 @@ frontmatterと見出しの書式が違う場合は診断が直し方を示す。
 | 実行レビュー指摘管理表 | `<計画名>.exec-review.tsv` |
 | 処理対象WI一覧と付属記録 | 一覧、同じstemの実行レビュー指摘管理表とWI実装commitの対応記録（`<計画名>.wi-commits.jsonl`）。旧形式では`<計画名>.bugs.md`も付属する |
 
-## 計画ファイルの構成
+## 処理対象WI一覧の構成
 
 処理対象WI一覧は、frontmatterとH1の主題だけを持ち、H1の後に本文と見出しを置かない。
 
@@ -28,7 +28,6 @@ frontmatterと見出しの書式が違う場合は診断が直し方を示す。
 `wi-processing-list-check` は、一覧のWI本文をprivate-notesから読み、印が必要なAWIの印と、編集するエージェント向け文書のパス（`--agent-rule-path`）を検査する。
 `source: user` には事前の印を求めない。
 変更範囲の検証コマンド、進捗、検証結果、再開の情報、詳細化しないWIの`形式検証の判定:`の行は、引き継ぎ記録へ書く（`agent-toolkit:atk-mode/references/work-contract.md`「引き継ぎ記録」）。
-予測補正記録は対象AWIの本文へ保存する（`agent-toolkit:atk-mode/references/process-wi-selection-estimates.md`「予測補正記録」）。
 WI実装commitの対応は対応記録ファイル（`agent-toolkit:atk-mode/references/commit-wi-records.md`）へ保存する。
 
 実装着手後は、計画に載せたAWIの基準本文を変えない。

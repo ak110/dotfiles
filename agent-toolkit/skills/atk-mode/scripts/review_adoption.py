@@ -851,10 +851,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         roots = [(args.claude_projects_dir or Path.home() / ".claude" / "projects").expanduser(), *codex_roots]
         tables = (*current.tables, *previous.tables)
+        unique_names = current.unique_names()
         rows_by_table: dict[str, list[str]] = collections.defaultdict(list)
         for table in tables:
-            rows_by_table[table.path.name].extend(_issue_key(review_table_format.issue_content(row)) for _, row in table.rows)
-        models = _table_models([table.path.name for table in tables], roots, rows_by_table)
+            if table.path.name in unique_names:
+                rows_by_table[table.path.name].extend(
+                    _issue_key(review_table_format.issue_content(row)) for _, row in table.rows
+                )
+        models = _table_models(list(rows_by_table), roots, rows_by_table)
     except (ValueError, OSError) as error:
         print(
             json.dumps(

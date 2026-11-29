@@ -1,4 +1,4 @@
-import {readFailure} from "./common.js";
+import {bindSearchScopeTooltip, readFailure} from "./common.js";
 // セッション画面。左ペインで保存済み記録を選び、右ペインへ発話を時系列に表示する。
 import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, navigateRelative, renderList, renderWarnings,
@@ -475,6 +475,7 @@ async function init() {
   warningsEl = document.getElementById("warnings");
   detail.init();
   filterEl = document.getElementById("sessions-filter");
+  bindSearchScopeTooltip(filterEl);
   document.addEventListener("atk-screen-change", () => {
     if (document.body.dataset.screen !== "sessions") stopSearchOnLeave();
   });

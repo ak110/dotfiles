@@ -82,6 +82,6 @@ agent-toolkitの用語の索引である。
 | サブエージェント記録 | 会話の記録 | `agent-toolkit:atk-mode/references/session-records.md`「Claude Codeの記録」 |
 | 処理対象WI一覧 | 作業で扱うWIを列挙する文書 | `agent-toolkit:atk-mode/references/plan-format.md`冒頭 |
 | 処理対象WI一覧と付属記録 | 一覧と同じstemの記録の一式 | `agent-toolkit:atk-mode/references/plan-format.md`冒頭 |
-| 一覧の所有記録 | 一覧の局所状態 | `agent-toolkit:atk-mode/references/plan-storage.md`「計画ファイルの保存と参照」 |
+| 一覧の所有記録 | 一覧の局所状態 | `agent-toolkit:atk-mode/references/plan-storage.md`「名前と保存の契機」 |
 | バックグラウンドタスク | 非同期の処理 | `agent-toolkit:atk-mode/playbooks/delegation-waiting.md` |
 | バックグラウンドタスクの所有記録 | セッション状態の記録 | `agent-toolkit:atk-mode/playbooks/delegation-waiting.md` |

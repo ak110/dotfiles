@@ -1,5 +1,3 @@
-"""plans ci reviewの契約を検証する。"""
-
 from __future__ import annotations
 
 import os
@@ -32,8 +30,10 @@ __all__ = ["_isolate_state_directory"]
     1.25,
     reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.607秒。"),
 )
-def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """対応する計画なしの再帰的CI失敗で同じ表を取得、更新、再保存できる。"""
+@pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
+def test_ci_review_table_round_trip_commits_pushes_and_cleans(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, directory: _plan_file.PlanDirectory
+) -> None:
     home = tmp_path / "home"
     notes = tmp_path / "private-notes"
     remote = tmp_path / "private-notes.git"
@@ -42,7 +42,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.
     first_cause_oid = "0123456"
     second_cause_oid = "89abcde"
     name = f"ci-{first_cause_oid}.exec-review.tsv"
-    working = _plan_file.working_plans_root(home) / name
+    working = home / ".claude" / directory / name
     working.parent.mkdir(parents=True)
     _review_table.init(working)
     _review_table.add(working, "1", "exec-review", "sample.py:1", "初回指摘", "仕様")
@@ -52,14 +52,16 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.
     assert background_sync.run(notes) is True
 
     saved_relative = pathlib.Path("ci") / name
-    saved = _plan_file.new_plans_root(notes) / saved_relative
+    saved = notes / directory / saved_relative
+    other_directory = "plans" if directory == "wi-processing-lists" else "wi-processing-lists"
     assert first["plan_file"] == saved_relative.as_posix()
     assert first["kind"] == "ci-review"
     assert saved.is_file()
     assert not working.exists()
     assert git_repository.run_git(notes, "status", "--short").stdout == ""
     _clone_notes(remote, clone)
-    assert (clone / "plans" / saved_relative).read_bytes() == saved.read_bytes()
+    assert (clone / directory / saved_relative).read_bytes() == saved.read_bytes()
+    assert not (notes / other_directory / saved_relative).exists()
 
     assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working,)
     assert _review_table.validate(working, require_responses=False) == 0
@@ -96,10 +98,11 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(tmp_path: pathlib.
 
     assert second["plan_file"] == saved_relative.as_posix()
     assert not working.exists()
-    assert _atk_plans._read_checkout_record(pathlib.Path(name)) is None  # pylint: disable=protected-access
+    assert _atk_plans._read_checkout_record(pathlib.Path(name), directory=directory, home=home) is None  # pylint: disable=protected-access
     assert git_repository.run_git(notes, "status", "--short").stdout == ""
     git_repository.run_git(clone, "pull", "--ff-only")
-    assert (clone / "plans" / saved_relative).read_bytes() == saved.read_bytes()
+    assert (clone / directory / saved_relative).read_bytes() == saved.read_bytes()
+    assert not (notes / other_directory / saved_relative).exists()
     assert saved.read_text().count("exec-review") == 2
     assert saved.name == f"ci-{first_cause_oid}.exec-review.tsv"
 

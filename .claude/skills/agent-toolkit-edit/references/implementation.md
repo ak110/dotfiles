@@ -83,7 +83,7 @@
    `docs/development/`の該当する設計資料と`concepts.md`も対象に含む。
    ユーザーの操作か画面の観測結果が変わる時だけ、対応するガイドも直す。
 2. 改める前の名前は読み取りの互換用の構造定数として残し、新規作成と改訂の検証だけでエラーにする。
-3. 現行の必須項目は`agent-toolkit:atk-mode/references/plan-format.md`「計画ファイルの構成」、保存済みの旧形式の読み取りは`agent-toolkit:atk-mode/references/plan-legacy-formats.md`に従う。
+3. 現行の必須項目は`agent-toolkit:atk-mode/references/plan-format.md`「処理対象WI一覧の構成」、保存済みの旧形式の読み取りは`agent-toolkit:atk-mode/references/plan-legacy-formats.md`に従う。
 
 ## atk serveの静的資産
 

@@ -4,7 +4,7 @@
 処理対象WI一覧と付属記録の名前、置き場所、参照の書き方、保存の契機を定める。
 名前と置き場所は`atk run-script wi-processing-list-create`、`atk run-script wi-processing-list-check`、`atk wi-processing-lists commit`が受理条件を検査し、外れた値は診断が直し方を示す。
 
-## 計画ファイルの保存と参照
+## 名前と保存の契機
 
 stemは次の形にする（`dd`は作成日、`HHmm`は作成時刻）。
 
@@ -13,7 +13,7 @@ stemは次の形にする（`dd`は作成日、`HHmm`は作成時刻）。
 | `agent-toolkit:atk-mode`の作業`process-wi`のレーン | `dd-HHmm_process-wi_レーンNN` |
 | メインによる起動 | `dd-HHmm_<日本語の簡潔な名詞>` |
 
-1. 処理対象WI一覧は、`atk run-script wi-processing-list-create --`で`$CLAUDE_CONFIG_DIR/wi-processing-lists`直下に`<stem>.md`として作る（既定の基点は`~/.claude`）。
+1. 処理対象WI一覧は、`atk run-script wi-processing-list-create --`で`$CLAUDE_CONFIG_DIR/plans`直下に`<stem>.md`として作る（既定の基点は`~/.claude`）。
    レーンは`--lane lane-NN`（2桁のレーン番号）を渡し、日時（実行環境のローカルタイムゾーン）、接頭辞、番号は作成処理が組み立てる。
    メインは`--name <名称>`を渡し、日時の接頭辞が無い名称にはUTCの日時が付き、`dd-HHmm_`で始まる完全なstemはそのまま使われる。
    同じstemがあれば、作成処理が末尾へ`-<小文字16進数4桁>`を付けて作り直す。
@@ -26,7 +26,8 @@ stemは次の形にする（`dd`は作成日、`HHmm`は作成時刻）。
 4. 自分が所有する一覧だけを更新する。
    所有セッションと最終更新時刻は`atk wi-processing-lists list`で確かめ、private-notesの中の一覧は同じコマンド群の取得と保存で更新する。
    計画の節を差し替える時は、行頭から完全に一致する見出し行など一意に特定できる境界を選び、各境界の一致が1件であることを確かめてから置き換える。
-5. 新規の一覧は、実行レビューが収束するまで作業先で更新し、収束したら`atk wi-processing-lists commit <作業ファイルのパス>`で`private-notes/wi-processing-lists/yyyy/MM/`へ保存する。
+5. 一覧は、実行レビューが収束するまで作業先で更新する。
+   収束したら`atk wi-processing-lists commit <作業ファイルのパス>`で、作業先と同じ名前の保存先ディレクトリの年月階層へ保存する。
    計画ファイルと付属ファイルは同じcommitで保存される。
    - `agent-toolkit:atk-mode`の作業`process-wi`のレーンが実行レビューの収束の前に終わる場合も、`agent-toolkit:atk-mode/references/lane-integration-format.md`「計画最終化」に従い、統合の記録を追記した後に1回保存する。
    - 実行レビューを行わない計画（観測だけの再開で取得した計画、「マージなし」の計画）も保存し、観測の完了と`計画検査完了`の通知は保存の契機から外す。
@@ -34,7 +35,9 @@ stemは次の形にする（`dd`は作成日、`HHmm`は作成時刻）。
    - 保存済みの計画をcheckoutして履歴の書き換えに追従させた主体は、その工程の最後に、更新した全ての計画バンドルを`atk wi-processing-lists commit`で保存し直す。
      未完了のWIと延期（adopt）を含む計画も対象にし、終了コード0と、未適用・未完了の警告が無いことを確かめる。
 
-旧作業先は `$CLAUDE_CONFIG_DIR/plans`（既定は `~/.claude/plans`）、旧保存先はprivate-notes直下の `plans/` である。
+読取互換を配布する版では、新規作成・保存に `plans/` を使う。
+常用ホストへの読取互換の反映を確かめた後のリリースで、新規の作業先と保存先を `wi-processing-lists/` へ切り替える。
+取得済みの記録はどちらの根にあっても取得元へ保存し直す。
 private-notesの場所は `atk config get private_notes` で確認できる。
 旧作業先の中断記録と旧保存先の記録は元の場所で扱う。
 保存済みの記録は取得して更新したら、取得元へ保存し直す。

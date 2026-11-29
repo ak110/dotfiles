@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._git import command as _git_command
+from agent_toolkit._plan import locations as _plan_locations
 
 _LOCAL_SAVE = contextvars.ContextVar("wi-local-save", default=False)
 
@@ -144,7 +145,6 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
 
 
 def _has_no_items(root: pathlib.Path) -> bool:
-    """年月配置にWIの`.md`が無く、`plans/`にも計画ファイルが無いかを返す。"""
 
     for month in root.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]"):
         try:
@@ -153,8 +153,7 @@ def _has_no_items(root: pathlib.Path) -> bool:
                     return False
         except OSError:
             continue
-    plans = root / "plans"
-    return not plans.is_dir() or next(plans.rglob("*.md"), None) is None
+    return not any(next((root / directory).rglob("*.md"), None) is not None for directory in _plan_locations.PLAN_DIRECTORIES)
 
 
 def run_git(args: list[str], cwd: pathlib.Path, *, forward_error_output: bool = True) -> None:

@@ -145,7 +145,7 @@ async def test_work_item_copy_failure_survives_screen_switch(screen_harness: _Sc
     notice = page.locator("#operation-notice")
     await playwright.async_api.expect(notice).to_contain_text(f"WI / ブラウザー / {harness.root.parent}")
     await playwright.async_api.expect(notice).to_contain_text(target)
-    await page.locator('#screen-wi nav a[href="/plans"]').click()
+    await page.locator('#screen-wi nav a[href="/wi-processing-lists"]').click()
     await page.locator('#screen-plans nav a[href="/"]').click()
     await playwright.async_api.expect(notice).to_be_visible()
     await playwright.async_api.expect(notice).to_contain_text("書込拒否")
@@ -273,7 +273,6 @@ async def test_copy_all_work_items_reports_empty_and_clipboard_failure(browser_h
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [1366, 390])
 async def test_copy_all_feedback_follows_current_filters(browser_harness: _BrowserHarness, width: int) -> None:
-    """コピーした集合の成功表示を、対象件数が変わった画面に残さない。"""
     harness = browser_harness
     page = harness.page
     for suffix, title in (("first", "コピー状態 一番"), ("second", "コピー状態 二番")):
@@ -316,7 +315,6 @@ async def test_copy_all_feedback_follows_current_filters(browser_harness: _Brows
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_copy_all_delayed_feedback_does_not_return_to_old_filter(browser_harness: _BrowserHarness) -> None:
-    """選択をA→B→Aと戻しても、最初のAの古い成功は再表示しない。"""
     harness = browser_harness
     page = harness.page
     path = _entry_path(harness.root, "copy-delayed.md")

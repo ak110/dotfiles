@@ -45,7 +45,6 @@
       <h2 id="entry-heading" class="visually-hidden">ワークアイテム一覧</h2>
       <div class="entry-heading-meta">
         <span id="entry-count" class="secondary-text"></span>
-        <span id="entry-period" class="secondary-text" hidden></span>
       </div>
       <button id="notification-button" class="button-secondary" type="button" hidden>通知を有効化</button>
       <button id="push-subscribe-button" class="button-secondary" type="button" hidden>閉じていても通知する</button>
@@ -61,15 +60,17 @@
           <label><input id="wi-mode-search" type="radio" name="wi-display-mode" value="search">条件検索</label>
           <label><input id="wi-mode-waiting" type="radio" name="wi-display-mode" value="waiting">判断待ち</label>
         </fieldset>
-        <div id="waiting-filters" hidden>
-          <label for="waiting-target-filter">判断待ちの対象リポジトリ</label>
-          <select id="waiting-target-filter"><option value="">すべて</option></select>
+        <div class="wi-query-input">
+          <div id="waiting-filters" hidden>
+            <label class="visually-hidden" for="waiting-target-filter">判断待ちの対象リポジトリ</label>
+            <select id="waiting-target-filter"><option value="">全リポジトリ</option></select>
+          </div>
+          <search class="wi-query-search">
+            <label for="search-input" class="visually-hidden">検索</label>
+            <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+            <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・出所を検索">
+          </search>
         </div>
-        <search class="wi-query-search">
-          <label for="search-input" class="visually-hidden">検索</label>
-          <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
-          <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・出所を検索">
-        </search>
         <div class="wi-filter-actions">
           <details>
             <summary>検索条件</summary>
@@ -78,9 +79,9 @@
                 <div class="filter-field">
                   <label for="state-filter">状態</label>
                   <select id="state-filter">
-                    <option value="active">未完了</option>
-                    <option value="processable">inbox・processing</option>
-                    <option value="all" selected>すべて</option>
+                    <option value="active">active</option>
+                    <option value="processable">processable</option>
+                    <option value="all" selected>all</option>
                     <option value="inbox">inbox</option>
                     <option value="processing">processing</option>
                     <option value="hold">hold</option>
@@ -152,7 +153,7 @@
       <div id="list-warning-box" class="list-warning notice notice-warning" role="alert" hidden><details id="list-warning-details"><summary id="list-warning-summary"></summary><div id="list-warning" hidden></div></details></div>
       <div class="entry-columns">
         <div class="list-context">
-          <div id="wi-effective-conditions" class="secondary-text" role="status">通常表示: 未完了、直近2週間</div>
+          <div id="wi-effective-conditions" class="secondary-text" role="status">通常表示: active、直近2週間</div>
           <span id="loading-indicator" class="inline-loading" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
         </div>
         <button id="copy-all-button" class="button-text" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg><span>絞り込み結果の全ページをコピー</span></button>
@@ -365,7 +366,7 @@
       <aside id="plans-sidebar" class="pane-sidebar" aria-label="処理対象WI一覧">
         <div class="toolbar pane-search">
           <label for="plans-filter" class="browse-search-label">処理対象WI一覧を検索</label>
-          <div class="plans-search-field">
+          <div class="browse-search-field">
             <input id="plans-filter" type="search" name="plan-search" aria-describedby="plans-filter-scope">
             <span id="plans-filter-scope" role="tooltip">ファイル名・ホスト・本文</span>
           </div>
@@ -382,7 +383,10 @@
       </aside>
       <main class="browse-detail" aria-labelledby="plan-title">
         <div class="reading-column browse-masthead">
-          <h2 id="plan-title" tabindex="-1">処理対象WI一覧を選ぶ</h2>
+          <div class="plan-heading">
+            <h2 id="plan-title" tabindex="-1">処理対象WI一覧を選ぶ</h2>
+            <div id="plan-source-identity" class="secondary-text"></div>
+          </div>
           <div class="detail-toolbar" role="group" aria-label="記録の操作">
             <button id="plans-menu-btn" class="button-secondary browse-list-return" type="button" aria-controls="plans-sidebar">一覧へ</button>
             <span class="detail-navigation" role="group" aria-label="前後の処理対象WI一覧">
@@ -448,11 +452,10 @@
       <aside id="sessions-sidebar" class="pane-sidebar" aria-label="セッション一覧">
         <div class="toolbar pane-search">
           <label for="sessions-filter" class="browse-search-label">セッションを検索</label>
-          <input id="sessions-filter" type="search" name="session-list-search" aria-describedby="sessions-filter-scope">
-          <details class="pane-search-scope">
-            <summary>検索対象</summary>
-            <small id="sessions-filter-scope">発話・作業ディレクトリ・ホスト・識別子・パス・ラベル</small>
-          </details>
+          <div class="browse-search-field">
+            <input id="sessions-filter" type="search" name="session-list-search" aria-describedby="sessions-filter-scope">
+            <span id="sessions-filter-scope" role="tooltip">発話・作業ディレクトリ・ホスト・識別子・パス・ラベル</span>
+          </div>
         </div>
         <p id="sessions-selection-status" class="secondary-text" role="status"></p>
         <div id="warnings" class="notice notice-warning" role="alert" hidden></div>
@@ -476,25 +479,22 @@
           </div>
         </div>
         <div id="session-reading" class="reading-column reading-toolbar" hidden>
-          <details class="reading-controls">
-          <summary>記録内の検索と移動</summary>
-            <div class="reading-tools">
-              <div class="reading-search" role="group" aria-label="検索と一致箇所">
-                <label for="session-search">記録内検索</label>
-                <input id="session-search" type="search" name="session-record-search">
-                <output id="session-search-count" aria-live="polite"></output>
-                <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-                <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-              </div>
-              <div class="reading-options">
-                <label><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
-                  <div class="reading-navigation" role="group" aria-label="ユーザー発話への移動">
-                    <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-                    <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-                  </div>
+          <div class="reading-tools">
+            <div class="reading-search" role="group" aria-label="検索と一致箇所">
+              <label for="session-search">記録内検索</label>
+              <input id="session-search" type="search" name="session-record-search">
+              <output id="session-search-count" aria-live="polite"></output>
+              <button id="session-search-prev" class="button-secondary browse-icon-action" type="button" aria-label="前の一致" data-tooltip="前の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+              <button id="session-search-next" class="button-secondary browse-icon-action" type="button" aria-label="次の一致" data-tooltip="次の一致"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+            </div>
+            <div class="reading-options">
+              <label><input id="session-conversation" type="checkbox"> 会話だけ表示</label>
+              <div class="reading-navigation" role="group" aria-label="ユーザー発話への移動">
+                <button id="session-user-prev" class="button-secondary browse-icon-action" type="button" aria-label="前のユーザー発話" data-tooltip="前のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
+                <button id="session-user-next" class="button-secondary browse-icon-action" type="button" aria-label="次のユーザー発話" data-tooltip="次のユーザー発話"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
               </div>
             </div>
-          </details>
+          </div>
           <details id="session-record-meta" class="record-context">
             <summary>記録の詳細</summary>
             <p id="session-context" class="secondary-text"></p>

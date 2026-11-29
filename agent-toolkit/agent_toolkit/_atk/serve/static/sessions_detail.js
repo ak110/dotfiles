@@ -25,7 +25,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   const RENDER_AHEAD_PX = 400;
 
   let selected = null;
-  let detailEl, detailTitleEl, detailUsageEl, detailPricingEl, recordMeta, recordFacts, readingDisclosure, readingActive;
+  let detailEl, detailTitleEl, detailUsageEl, detailPricingEl, recordMeta, recordFacts;
   function usageText(usage) {
     if (!usage) return "";
     const parts = [];
@@ -459,8 +459,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
   function showSearch(move) {
     const count = document.getElementById("session-search-count");
-    readingActive.textContent = [currentSearch() ? "検索条件あり" : "", conversationOnly ? "会話のみ" : ""]
-      .filter(Boolean).join(" · ");
     count.textContent = currentSearch() ? `${searchPosition + 1} / ${searchMatches.length}件` : "";
     for (const id of ["session-search-prev", "session-search-next"]) document.getElementById(id).disabled = !searchMatches.length;
     CSS.highlights?.delete("session-search");
@@ -528,11 +526,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       const item = document.createElement("span");
       item.textContent = value;
       recordFacts.append(item);
-    }
-    if (detail.session_id) {
-      const id = document.createElement("span");
-      id.textContent = "識別子: " + detail.session_id;
-      recordFacts.append(id);
     }
     renderCost(detail);
 
@@ -665,7 +658,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     conversationOnly = new URLSearchParams(location.search).get("view") === "conversation";
     document.getElementById("session-conversation").checked = conversationOnly;
     document.getElementById("session-reading").hidden = true;
-    readingDisclosure.open = false;
     recordMeta.open = false;
     onSelect(selected);
     detailEl.replaceChildren();
@@ -731,10 +723,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailPricingEl = recordMeta.querySelector(".detail-pricing");
     const controls = document.getElementById("session-reading");
     new ResizeObserver(() => detailEl.style.setProperty("--reading-height", `${controls.offsetHeight}px`)).observe(controls);
-    readingDisclosure = controls.querySelector(".reading-controls");
-    readingActive = document.createElement("span");
-    readingActive.className = "reading-active";
-    readingDisclosure.querySelector("summary").append(readingActive);
     updateScrollEdges = attachScrollEdges(detailScroller(), detailEl.closest("main").querySelector(".detail-toolbar"), detailEl, {
       icons: true,
       beforeEnd: () => appendEvents(visibleEvents.length),

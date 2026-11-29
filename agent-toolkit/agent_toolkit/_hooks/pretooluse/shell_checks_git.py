@@ -277,7 +277,7 @@ def _git_commit_format_violations(messages: Iterable[str]) -> list[tuple[str, st
                 (
                     f"公開するコミットメッセージに作業項目のファイル名（`{match.group()}`）が含まれている。",
                     "公開するコミットへ作業項目のファイル名を書かないでください。実装コミットとAWIの対応は"
-                    "`atk run-script plan-progress`が記録する対応記録ファイル（`<stem>.wi-commits.jsonl`）へ残し、"
+                    "`atk run-script wi-processing-list-progress`で対応記録（`<stem>.wi-commits.jsonl`）へ残し、"
                     "メッセージから作業項目のファイル名を含む行を除いてください。",
                 )
             )

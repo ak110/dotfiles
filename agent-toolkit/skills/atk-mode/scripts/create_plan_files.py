@@ -222,7 +222,7 @@ def _check_structure(
 
     if check_plan_file.detect_plan_format(main_path, main_path.read_text(encoding="utf-8")) != check_plan_file.FORMAT_WI_LIST:
         raise PlanCreationError(
-            "新しく作る計画ファイルは、frontmatter（launch_route・target_repo・related_wis）とH1だけのWIリスト形式で書きます",
+            "処理対象WI一覧にはfrontmatter（launch_route・target_repo・related_wis）とH1だけを書きます",
             next_action=(
                 "agent-toolkit/skills/atk-mode/references/plan-format.md「初回起草の雛形」の構成へ"
                 "本文を書き直し、同じ引数で再実行する"
@@ -377,7 +377,9 @@ def create_plan_files(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="処理対象WI一覧をClaude設定ディレクトリのwi-processing-listsに作成する。")
+    parser = argparse.ArgumentParser(
+        description=f"処理対象WI一覧をClaude設定ディレクトリの{_plan_file.CREATION_DIRECTORY}直下に作成する。"
+    )
     source_group = parser.add_mutually_exclusive_group(required=True)
     source_group.add_argument(
         "--main-source",
@@ -412,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
         "--home",
         type=pathlib.Path,
         metavar="DIR",
-        help="`wi-processing-lists`を置くClaude設定の基点となるホームディレクトリ（省略時は実行ユーザーのホーム）",
+        help="Claude設定の基点となるホームディレクトリ（省略時は実行ユーザーのホーム）",
     )
     parser.add_argument(
         "--work-dir",
@@ -436,15 +438,15 @@ def main(argv: list[str] | None = None) -> int:
             private_notes=args.private_notes,
             home=args.home,
             work_dir=args.work_dir,
-            directory=_plan_file.WI_PROCESSING_LISTS_DIRECTORY,
+            directory=_plan_file.CREATION_DIRECTORY,
             creation_date=creation_date,
         )
     except _next_action.ActionableError as error:
-        _next_action.report(f"計画ファイルを作成できません: {error.reason}", next_action=error.next_action)
+        _next_action.report(f"処理対象WI一覧を作成できません: {error.reason}", next_action=error.next_action)
         return 1
     except (OSError, UnicodeError, TypeError, ValueError) as error:
         _next_action.report(
-            f"計画ファイルを作成できません: {error}",
+            f"処理対象WI一覧を作成できません: {error}",
             next_action="`--name`・`--lane`の値と入力ファイル（UTF-8で読めること）を直し、同じ引数で再実行する",
         )
         return 1

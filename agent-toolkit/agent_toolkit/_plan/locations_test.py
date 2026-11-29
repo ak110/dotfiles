@@ -208,8 +208,9 @@ def test_reject_saved_plans_root_write_guides_checkout_and_commit(tmp_path: path
     with pytest.raises(ActionableError, match="直接更新できない") as error_info:
         _plan_file.reject_saved_plans_root_write(target, private_notes=private_notes)
 
-    assert "atk plans checkout 2026/08/30-計画保存先移行-d4f9.md" in error_info.value.next_action
-    assert "atk plans commit 2026/08/30-計画保存先移行-d4f9.md" in error_info.value.next_action
+    assert "atk wi-processing-lists checkout" in error_info.value.next_action
+    assert "atk wi-processing-lists commit" in error_info.value.next_action
+    assert str(target) in error_info.value.next_action
 
 
 @pytest.mark.parametrize(
@@ -238,6 +239,30 @@ def test_portable_plan_file_round_trips_direct_working_copy(tmp_path: pathlib.Pa
 
     assert _plan_file.to_portable_plan_file(working, private_notes=private_notes, home=home) == portable
     assert _plan_file.resolve_plan_file(portable, private_notes=private_notes, home=home) == working.resolve()
+
+
+@pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
+def test_portable_reference_does_not_substitute_a_same_name_from_another_month(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, directory: str
+) -> None:
+    config = tmp_path / "claude"
+    notes = tmp_path / "notes"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    name = "05-1200_same.md"
+    working = config / directory / name
+    working.parent.mkdir(parents=True)
+    working.write_text("# 2月の対象\n", encoding="utf-8")
+    working.with_suffix(".created.json").write_text('{"date": "2026-02-05"}', encoding="utf-8")
+
+    jan_reference = f"$(atk config get private_notes)/{directory}/2026/01/{name}"
+    feb_reference = f"$(atk config get private_notes)/{directory}/2026/02/{name}"
+    assert _plan_file.resolve_plan_file(jan_reference, private_notes=notes) == notes / directory / "2026/01" / name
+    assert _plan_file.resolve_plan_file(feb_reference, private_notes=notes) == working
+
+    dated = config / directory / "2026/02" / name
+    dated.parent.mkdir(parents=True)
+    dated.write_text("# 取得先\n", encoding="utf-8")
+    assert _plan_file.resolve_plan_file(feb_reference, private_notes=notes) == dated
 
 
 @pytest.mark.parametrize(

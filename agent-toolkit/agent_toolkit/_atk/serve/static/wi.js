@@ -187,11 +187,15 @@ function bindEvents() {
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('clear-filters-button').addEventListener('click', handleClearFilters);
   byId('empty-clear-button').addEventListener('click', () => clearFilters());
+  const filterOptions = document.querySelector('#screen-wi .filters details');
+  const closeFilterOptions = () => { filterOptions.open = false; };
+  byId('wi-mode-normal').addEventListener('click', closeFilterOptions);
   byId('wi-mode-normal').addEventListener('change', () => {
+    closeFilterOptions();
     void handleFilterChange({mode: 'normal'});
   });
   byId('wi-mode-search').addEventListener('change', () => {
-    document.querySelector('#screen-wi .filters details').open = true;
+    filterOptions.open = true;
     void handleFilterChange();
   });
   byId('wi-mode-waiting').addEventListener('change', () => {

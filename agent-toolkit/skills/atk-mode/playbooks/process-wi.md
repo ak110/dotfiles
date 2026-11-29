@@ -31,10 +31,10 @@ all-reposではリポジトリごとにモードを決めた時点で、必要�
 | 条件 | 手順書 |
 | --- | --- |
 | WIの選定を始める時、明示された目標から実行する時 | `agent-toolkit:atk-mode/playbooks/process-wi-selection.md` |
-| レーン分け、所要時間の配分、内部担当の同時数と巨大WIを判定する時 | `agent-toolkit:atk-mode/playbooks/process-wi-selection-allocation.md` |
+| レーン分け、内部担当の同時数と巨大WIを判定する時 | `agent-toolkit:atk-mode/playbooks/process-wi-selection-allocation.md` |
 | 選定YAMLを生成する時 | `agent-toolkit:atk-mode/references/process-wi-selection-format.md` |
 | 生成済みの選定YAMLや再開記録を読む時 | `agent-toolkit:atk-mode/references/process-wi-selection-format.md`「欄の意味」 |
-| 所要時間の見込み、初回配分の算定根拠、予測補正を扱う時 | `agent-toolkit:atk-mode/references/process-wi-selection-estimates.md` |
+| 保存済みの旧形式の見込み欄を読む時 | `agent-toolkit:atk-mode/references/process-wi-selection-estimates.md` |
 | 含めた理由、除外した理由、選定の構成を尋ねられた時 | `agent-toolkit:atk-mode/playbooks/process-wi-selection-explanation.md` |
 | 対象がGitHub上にあり、選定の前に監査の要否を決める時 | `agent-toolkit:atk-mode/playbooks/process-wi-review-audit.md` |
 | レーンの専用worktreeを作成・再利用・回収する時、後段レーンの先行調査をする時 | `agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md` |
@@ -72,7 +72,7 @@ all-reposではリポジトリごとにモードを決めた時点で、必要�
 
 ## 不変条件
 
-- 計画ファイルの作成要否は、`agent-toolkit:atk-mode/playbooks/write-plan.md`「計画ファイルの作成要否」の定義を取得してからAWIごとに本文と現物で判定する。
+- 処理対象WI一覧を作る条件は、`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」の定義を取得してからAWIごとに本文と現物で判定する。
   計画が必要な項目は実装前に起草し、追加分は確定済みの計画から分ける。
   計画が不要ならWIを実装とレビューの基準にする。
 - 計画の事前レビューは置かず、実装の後に各計画を最終の実装HEADで、要件と外部仕様の水準の実行レビューで確かめる。

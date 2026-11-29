@@ -1,7 +1,7 @@
 """計画ファイルの進捗ログへ実行時刻を含む1行を追記する。  pyfltr: allow-comment
 
 保存済み計画の領域（private-notesの`plans`配下）の計画は変更せずに失敗する。
-保存済み計画へ追記する場合は、`atk plans checkout`で`~/.claude/plans`へ取得してから追記し、`atk plans commit`で保存する。
+保存済みの一覧と付属記録を更新する場合は、保存元を絶対パスで指定して取得する。取得先の絶対パスで元の保存先へ保存する。
 `--commit`と`--rewrite-map`の対応は、計画（`--handoff`では引き継ぎ記録）と同じディレクトリで同じstemの
 `<stem>.wi-commits.jsonl`へ短縮OIDで記録する。
 旧書式の計画と引き継ぎ記録には、同時に進捗の行を本文へ追記する。
@@ -44,7 +44,7 @@ Clock = Callable[[], datetime.datetime]
 
 
 _CHECK_STRUCTURE = (
-    "`atk run-script plan-check -- <計画ファイルの絶対パス>`で計画の構造が基準を満たすか確かめ、"
+    "`atk run-script wi-processing-list-check -- <計画ファイルの絶対パス>`で計画の構造が基準を満たすか確かめ、"
     "指摘どおりに直してから再実行する"
 )
 
@@ -234,7 +234,8 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
             if args.awi is None and isinstance(error, commit_mapping.CommitGitError):
                 raise ProgressLogError(
                     error.reason + "。解決できないcommitは別のリポジトリのものである可能性があります",
-                    next_action="`atk run-script plan-commits -- <Markdownの絶対パス> --worktree <対象worktreeの絶対パス> "
+                    next_action="`atk run-script wi-processing-list-commits -- <Markdownの絶対パス> "
+                    "--worktree <対象worktreeの絶対パス> "
                     "--awi <対象AWI>`で再実行する。引き継ぎ記録には--handoffと対象全件の--allowed-awiも指定する。"
                     + error.next_action,
                 ) from error
@@ -243,7 +244,7 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
             raise ProgressLogError(
                 error.reason,
                 next_action="実装差分なしで終了するAWIを除いた対象を--awiで指定して再実行する。"
-                "実装commitを持つ項目は生成側が`atk run-script plan-progress --`で対応記録を補って再取得する",
+                "実装commitを持つ項目は生成側が`atk run-script wi-processing-list-progress --`で対応記録を補って再取得する",
             ) from error
         for wi, commits in result.items():
             print(json.dumps({"awi": wi, "commits": commits}, ensure_ascii=False))
@@ -259,7 +260,7 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
     else:
         parser.error(
             "--awi、--allowed-awi、--previous-headには--commitか--rewrite-mapが必要です。"
-            "対応の取得は`atk run-script plan-commits`で行う"
+            "対応の取得は`atk run-script wi-processing-list-commits`で行う"
         )
         return False
     # 本文を書かない対応の記録にも、保存済み計画の保護を適用する。  # pyfltr: allow-comment
@@ -315,7 +316,8 @@ def _validate_required_inputs(args: argparse.Namespace, parser: argparse.Argumen
             example += " --handoff --allowed-awi <記録の対象AWI>（全件を反復）"
         elif args.handoff:
             example = (
-                "atk run-script plan-progress -- <引き継ぎ記録の絶対パス> --handoff --completed-step <工程> --result <結果>"
+                "atk run-script wi-processing-list-progress -- <引き継ぎ記録の絶対パス> "
+                "--handoff --completed-step <工程> --result <結果>"
             )
         parser.error("不足または不正な必須入力: " + ", ".join(missing) + "\n次の操作: " + example + " で再実行する")
 

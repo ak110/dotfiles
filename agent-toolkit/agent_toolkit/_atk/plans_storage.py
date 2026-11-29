@@ -19,7 +19,6 @@ def copy_working_bundle(
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
     destination_names: Mapping[pathlib.Path, str] | None = None,
 ) -> tuple[tuple[pathlib.Path, ...], dict[pathlib.Path, tuple[tuple[int, int], bytes]]]:
-    """作業バンドルを`private-notes/plans/`へ排他的に複製し、回収用snapshotを返す。"""
     root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
     destination_directory = (root / relative_main.parent).resolve(strict=False)
     if not destination_directory.is_relative_to(root):
@@ -59,7 +58,7 @@ def copy_working_bundle(
                     ) from None
             if destination.read_bytes() != content:
                 raise _wi_web_input.WebInputError(
-                    f"保存した計画ファイルの読戻し内容が一致しません: {destination}",
+                    f"保存したファイルの読戻し内容が一致しません: {destination}",
                     next_action=_plans_bundle.READBACK_NEXT_ACTION,
                 )
         finally:
@@ -150,7 +149,7 @@ def update_saved_bundle(
                 output.write(content)
         if destination.read_bytes() != content:
             raise _wi_web_input.WebInputError(
-                f"保存した計画ファイルの読戻し内容が一致しません: {destination}",
+                f"保存したファイルの読戻し内容が一致しません: {destination}",
                 next_action=_plans_bundle.READBACK_NEXT_ACTION,
             )
     for name, path in saved_by_name.items():

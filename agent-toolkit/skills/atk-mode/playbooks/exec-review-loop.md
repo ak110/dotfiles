@@ -191,7 +191,7 @@ CI修正の系列では、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md
 | 対象リポジトリや配布物のhook・CLI・規範などの既存不良による続行不能 | 担当の回復と欠陥の処置を分け、`agent-toolkit:atk-mode/references/conduct.md`「完遂と先送り」の条件の内側で判定する。process-wi中は`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「即時対応」で時機を決める | 必要 |
 | 同じthreadを続けられない | 後続の担当へ同じ計画ファイル（`~/.claude/plans`配下）、指摘管理表、確定した判断を引き継ぐ。既存不良が原因なら前の行も判定する | 必要 |
 
-「再開位置の記録」が「必要」の事由では、計画があれば`~/.claude/plans`に保ち、`atk run-script plan-progress -- <記録先> --handoff`で引き継ぎ記録へ完了した工程、続行できない理由、再開位置を記録する。
+「再開位置の記録」が「必要」の事由では、計画があれば`~/.claude/plans`に保ち、`atk run-script wi-processing-list-progress -- <記録先> --handoff`で引き継ぎ記録へ完了した工程、続行できない理由、再開位置を記録する。
 別セッションで必要な再開情報は元AWI本文へ追記し、キューの項目は今の状態のまま保つ。
 完成条件の判断をUWIで待つ場合は、`agent-toolkit:atk-mode/playbooks/confirmation.md`「未確定判断の保留と暫定判断」に従って元のAWI全体をそのUWIへの依存で待たせる。
 回答の前に失効を認めて統合へ進めず、この待機は全ての要求を不採用とする`reject`と別に扱う。

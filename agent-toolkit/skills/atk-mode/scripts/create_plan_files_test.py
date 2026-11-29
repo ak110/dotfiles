@@ -76,7 +76,8 @@ def test_created_date_survives_edit_save_checkout_and_resave(
         )
         == 0
     )
-    main = _locations.working_plans_root(home).with_name("wi-processing-lists") / f"{stem}.md"
+    main = _locations.working_plans_root(home) / f"{stem}.md"
+    assert not (main.parent.parent / "wi-processing-lists").exists()
     record = main.with_suffix(".created.json")
     assert json.loads(record.read_text(encoding="utf-8")) == {"date": recorded_date}
     main.write_bytes(main.read_bytes() + "\n追記\n".encode())
@@ -89,14 +90,15 @@ def test_created_date_survives_edit_save_checkout_and_resave(
 
     edited = datetime.datetime(2027, 2, 28, 12).timestamp()
     os.utime(main, (edited, edited))
-    portable = f"$(atk config get private_notes)/wi-processing-lists/{saved_month}/{main.name}"
+    portable = f"$(atk config get private_notes)/plans/{saved_month}/{main.name}"
     assert _locations.to_portable_plan_file(main, private_notes=notes, home=home) == portable
     assert [entry["path"] for entry in _atk_plans.list_working_plans(home)] == [str(main)]
     with pytest.raises(SystemExit) as saved:
         atk.main(["plans", "commit", main.name, "--skip-push"], home=home)
     assert saved.value.code == 0
     assert not record.exists()
-    saved_main = notes / "wi-processing-lists" / saved_month / main.name
+    saved_main = notes / "plans" / saved_month / main.name
+    assert not (notes / "wi-processing-lists").exists()
     assert {path.name: path.read_bytes() for path in saved_main.parent.iterdir()} == contents
     assert _locations.resolve_plan_file(portable, private_notes=notes, home=home) == saved_main
     with pytest.raises(SystemExit) as checked_out:
@@ -397,7 +399,7 @@ def test_cli_rejects_saved_plan_formats(
     )
 
     assert result == 1
-    assert "WIリスト形式" in capsys.readouterr().err
+    assert "処理対象WI一覧にはfrontmatter（launch_route・target_repo・related_wis）とH1だけ" in capsys.readouterr().err
     assert not list((tmp_path / "home").rglob("*.md"))
 
 
@@ -448,7 +450,7 @@ def test_public_plan_create_owner_reaches_listing(
     with pytest.raises(SystemExit) as created:
         atk.main(["run-script", "plan-create", "--", *arguments], home=home)
     assert created.value.code == 0
-    (main,) = _locations.working_plans_root(home).with_name("wi-processing-lists").glob("*_所有会話.md")
+    (main,) = _locations.working_lists_root(home, _locations.CREATION_DIRECTORY).glob("*_所有会話.md")
 
     capsys.readouterr()
     with pytest.raises(SystemExit) as listed:

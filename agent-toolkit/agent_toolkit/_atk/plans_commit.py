@@ -24,10 +24,6 @@ def commit_plan(
     lock_timeout: float | None = None,
     skip_push: bool = False,
 ) -> dict[str, object]:
-    """指定計画bundleを`private-notes/plans/`へ移し、対象限定commitを作成する。
-
-    作業バンドルを回収する時点でその計画の所有記録も回収し、`~/.claude/plans`へ記録だけが残らないようにする。
-    """
     if _bundle_kinds.EXEC_REVIEW.matches(plan_file):
         return commit_ci_review(
             private_notes,
@@ -101,11 +97,11 @@ def commit_plan(
         if residue:
             names = "、".join(path.name for path in residue)
             raise _wi_web_input.WebInputError(
-                f"`~/.claude/plans`直下に保存済み計画バンドルと同じstemのファイルが残っています: {names}。"
+                f"`{working_root}`に保存済みの処理対象WI一覧と同じstemのファイルが残っています: {names}。"
                 "保存先へ反映していないため、この状態では保存を完了できません。",
                 next_action=(
-                    f"`~/.claude/plans`直下の{names}を`~/.claude/plans`の外へ退避し、保存済み計画を正とするか、"
-                    "退避した内容を別名の新しい計画として保存してください。"
+                    f"`{working_root}`にある{names}を作業先の外へ退避し、保存済みの一覧を正とするか、"
+                    "退避した内容を別名の一覧として保存してください。"
                 ),
             )
     if checkout_record is not None:
@@ -118,8 +114,8 @@ def commit_plan(
         raise _wi_web_input.WebInputError(
             f"指定した作業中の計画バンドルが見つかりません: {working_relative}",
             next_action=(
-                "保存済みの場合は`atk plans checkout <private-notes/plans/相対パス>`で取得してください。"
-                "作業中の計画は`atk plans list`で確認できる"
+                "保存済みの場合は`atk wi-processing-lists checkout <保存元の絶対パス>`で取得してください。"
+                "作業中の一覧は`atk wi-processing-lists list`で確認できます。"
             ),
         )
     if checkout_record is None and working_relative is not None and working_bundle:
@@ -145,7 +141,7 @@ def commit_plan(
                     f"取得元の計画バンドルが見つかりません: {relative_main}",
                     next_action=(
                         f"`git -C {private_notes} log -- {directory}/{relative_main.as_posix()}`で"
-                        "保存元の削除・移動を確認する。作業側の内容を残す場合は別名の新しい計画として保存する"
+                        "保存元の削除・移動を確認する。作業側の内容を残す場合は別名の一覧として保存する"
                     ),
                 )
             saved_contents = _plans_storage.bundle_contents(saved_bundle)
@@ -176,9 +172,9 @@ def commit_plan(
                     next_action=(
                         "次の順に実行してください。"
                         f"`{working_root}`の{bundle_names}を作業先の外へ退避します。"
-                        f"`atk plans commit {working_main}`を実行すると、"
+                        f"`atk wi-processing-lists commit <取得先の絶対パス>`に {working_main} を指定すると、"
                         "作業バンドルが不在のため取得記録だけを回収します。"
-                        "保存済み計画を確認し、退避した内容を残す場合は別名の新しい計画として保存します。"
+                        "保存済みの一覧を確認し、退避した内容を残す場合は別名の一覧として保存します。"
                     ),
                 )
             snapshots = _plans_storage.working_snapshots(working_bundle)
@@ -218,7 +214,7 @@ def _commit_directory(
         return directory
     if relative.parent != pathlib.Path():
         return _plans_bundle.saved_source_directory(private_notes, relative, directory)
-    candidates = [
+    candidates: list[_plan_file.PlanDirectory] = [
         candidate
         for candidate in _plan_file.PLAN_DIRECTORIES
         if os.path.lexists(_plan_file.working_lists_root(home, candidate) / relative)
@@ -270,8 +266,8 @@ def commit_ci_review(
         raise _wi_web_input.WebInputError(
             f"指定したCI対応レビュー指摘管理表が見つかりません: {working_relative}",
             next_action=(
-                "`~/.claude/plans`直下の表の名前を確かめて指定し直す。"
-                "保存済みの表は`atk plans checkout ci/<ファイル名>`で取得してから編集する"
+                "作業中の表の絶対パスを確かめて指定し直す。"
+                "保存済みの表は`atk wi-processing-lists checkout <保存元の絶対パス>`で取得してから編集する"
             ),
         )
     snapshots = _plans_storage.working_snapshots((working,))
@@ -313,7 +309,7 @@ def commit_ci_review(
                     next_action=(
                         "次の順に実行してください。"
                         f"`{working}`を作業先の外へ退避します。"
-                        f"`atk plans commit {working}`を実行すると、作業側が不在のため取得記録だけを回収します。"
+                        f"`atk wi-processing-lists commit <取得先の絶対パス>`に {working} を指定して取得記録だけを回収します。"
                         "保存済みの表を確認し、退避した内容を残す場合は、"
                         f"{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}の書式で別の短縮OIDを名前に持つ表として保存します。"
                     ),

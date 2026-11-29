@@ -43,7 +43,7 @@
 6. 累積差分に別の基準で認可されたcommitがあれば、契約の`## 判定対象外commit`の節に書く。
    外せるのは根拠資料（計画、WI、CI記録）で認可を確かめた範囲だけであり、commitがあることは認可の根拠にならない。
    外した変更も、共通の公開規約・安全性・最終の統合結果への適合はレビューで確かめる。
-   同じリポジトリで複数の計画を扱う時は、全計画の実装commitを含むworktreeで`atk run-script plan-commits -- <計画の絶対パス> --worktree <対象worktreeの絶対パス>`を実行して各計画のcommitを取る。
+   同じリポジトリで複数の計画を扱う時は、全計画の実装commitを含むworktreeで`atk run-script wi-processing-list-commits -- <計画の絶対パス> --worktree <対象worktreeの絶対パス>`を実行して各計画のcommitを取る。
    同じレビュー単位に含めない計画のcommitを判定対象外commitに書き、認可の意味の判断は起動元が行う。
    履歴の書き換えの後は、同じコマンドでOIDを取り直して書き直す。
 7. 起動の前に、全条項に「条項」「内容」「出典」があることと、判定対象外commitの各OIDが`git rev-parse --verify <OID>^{commit}`で解決できることを確かめる。

@@ -1,16 +1,3 @@
-"""計画ファイルの保存先（`~/.claude/plans`と`private-notes/plans/`）の解決、参照表記とパスの検証を扱う共通モジュール。
-
-新規計画は`~/.claude/plans/`直下で作業し、実行レビュー完了後は作成日の年月階層を付けて
-private-notesへ移す。計画本文が同じ計画に属する付属ファイルを参照する場合は、固定接頭辞
-`~/.claude/plans/`とファイル名を用い、接頭辞を展開せずその参照を含む計画ファイルの
-ディレクトリを基準に解決する。これにより計画が`~/.claude/plans`と`private-notes/plans/`のどちらにあっても
-同じ参照値が同じ実体を指す。計画の外にあるキューmetadataの`plan_file`は基準となる
-計画ファイルを持たないため、移動後の位置を表す`$(atk config get private_notes)/`を
-固定接頭辞として用いる。既存の日付階層の作業ファイル、計画本文に残る可搬表記および
-過去に保存された絶対パスは読み取り互換として受理する。
-本モジュールはシェルを起動せず、参照値を通常の相対パスとして検証する。
-"""
-
 from __future__ import annotations
 
 import datetime
@@ -34,11 +21,11 @@ PLAN_ADJUNCT_REFERENCE_PREFIX = "~/.claude/plans/"
 """計画本文が同じ計画に属する付属ファイルを参照する固定接頭辞。"""
 
 NEW_PLANS_DIRECTORY: Literal["plans"] = "plans"
-"""既存のprivate-notes直下の計画root名。"""
 
 WI_PROCESSING_LISTS_DIRECTORY: Literal["wi-processing-lists"] = "wi-processing-lists"
 type PlanDirectory = Literal["plans", "wi-processing-lists"]
-PLAN_DIRECTORIES = (NEW_PLANS_DIRECTORY, WI_PROCESSING_LISTS_DIRECTORY)
+CREATION_DIRECTORY: PlanDirectory = NEW_PLANS_DIRECTORY
+PLAN_DIRECTORIES: tuple[PlanDirectory, ...] = (NEW_PLANS_DIRECTORY, WI_PROCESSING_LISTS_DIRECTORY)
 
 _UNRESOLVED_PRIVATE_NOTES_DIRNAME = ".plans-viewer-private-notes-unresolved"
 
@@ -50,16 +37,17 @@ PLAN_NAME_FORMAT = "dd-HHmm_<名称>.md（衝突時は名称の後に-<小文字
 _CURRENT_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<time>[0-9]{4})_(?P<label>.+)\.md\Z")
 _CANONICAL_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<label>.+)-(?P<token>[0-9a-f]{4})\.md\Z")
 _MIGRATED_MAIN_RE = re.compile(r"(?P<day>[0-9]{2})-(?P<legacy_name>.+\.md)\Z")
-_SAVED_PLAN_PATH_NEXT_ACTION = f"`private-notes/plans/`相対のyyyy/MM/{PLAN_NAME_FORMAT}の形式で指定し直す"
-_WORKING_PLAN_PATH_NEXT_ACTION = f"`~/.claude/plans`直下の{PLAN_NAME_FORMAT}の形式で指定し直す"
+_SAVED_PLAN_PATH_NEXT_ACTION = f"保存先からの相対パスをyyyy/MM/{PLAN_NAME_FORMAT}の形式で指定し直す"
+_WORKING_PLAN_PATH_NEXT_ACTION = f"作業先直下の{PLAN_NAME_FORMAT}の形式で指定し直す"
 PLAN_INPUT_NEXT_ACTION = (
-    f"`~/.claude/plans`直下の{PLAN_NAME_FORMAT}、`private-notes/plans/`相対のyyyy/MM/<ファイル名>、"
-    "またはこれらのroot配下の絶対パスで指定し直す。作業中の計画は`atk plans list`で確認できる"
+    f"作業先（既定は`~/.claude/{CREATION_DIRECTORY}`）直下の{PLAN_NAME_FORMAT}、"
+    "保存先からの相対パスyyyy/MM/<ファイル名>、"
+    "または作業先か保存先での絶対パスを指定する。作業中の一覧は`atk wi-processing-lists list`で確認できる"
 )
-_MIGRATED_PLAN_PATH_NEXT_ACTION = "`private-notes/plans/`相対のyyyy/MM/dd-{旧ファイル名}の形式で指定し直す"
+_MIGRATED_PLAN_PATH_NEXT_ACTION = "保存先からの相対パスをyyyy/MM/dd-{旧ファイル名}の形式で指定し直す"
 _PLAN_FILE_VALUE_NEXT_ACTION = (
-    "plan_fileを`$(atk config get private_notes)/plans/yyyy/MM/<ファイル名>`の可搬表記か、"
-    "`private-notes/plans/`または`~/.claude/plans`配下の絶対パスで指定し直す"
+    f"plan_fileを`$(atk config get private_notes)/{CREATION_DIRECTORY}/yyyy/MM/<ファイル名>`の可搬表記か、"
+    "実際の保存先または作業先での絶対パスで指定し直す"
 )
 _ADJUNCT_REFERENCE_NEXT_ACTION = (
     f"計画本文の参照値を`{PLAN_ADJUNCT_REFERENCE_PREFIX}<同じディレクトリのファイル名>`の形式へ直す"
@@ -232,14 +220,13 @@ def validate_plan_relative_path(relative_path: pathlib.Path | str) -> pathlib.Pa
 
 
 def validate_working_plan_relative_path(relative_path: pathlib.Path | str) -> pathlib.Path:
-    """`~/.claude/plans`直下のメイン計画パスを検証して返す。"""
     raw = os.fspath(relative_path)
     if not raw or "$(" in raw or "\x00" in raw or "\\" in raw:
         raise ActionableError("作業中の計画ファイルの相対パスが不正です", next_action=_WORKING_PLAN_PATH_NEXT_ACTION)
     relative = pathlib.PurePosixPath(raw)
     if relative.is_absolute() or len(relative.parts) != 1 or relative.parts[0] in ("", ".", ".."):
         raise ActionableError(
-            "作業中の計画ファイルは`~/.claude/plans`直下のファイル名で指定してください",
+            "作業中の処理対象WI一覧は作業先直下のファイル名で指定してください",
             next_action=_WORKING_PLAN_PATH_NEXT_ACTION,
         )
     filename = relative.name
@@ -402,10 +389,10 @@ def resolve_plan_file(
     allow_legacy_absolute: bool = True,
     allow_working_fallback: bool = True,
 ) -> pathlib.Path:
-    """保存済み計画参照を実ファイルパスへ解決する。
+    """保存済みの参照を実ファイルパスへ解決する。 pyfltr: allow-comment
 
-    portable値はprivate-notes内へ限定する。保存先が存在せず、同じファイル名の
-    直下作業ファイルまたは同じ日付相対パスの作業ファイルが存在する場合は作業実体を返す。過去の絶対パスは
+    portable値はprivate-notes内へ限定する。保存先が存在せず、作業先に同じ年月とファイル名の記録が
+    ある場合は作業実体を返す。同名でも年月の異なる作業ファイルは別記録とする。過去の絶対パスは
     既存データを読むために互換形式として受理する。
     """
     raw = os.fspath(value)
@@ -430,6 +417,13 @@ def resolve_plan_file(
             working_root = _resolve(working_plans.parent) / directory
             if directory == NEW_PLANS_DIRECTORY:
                 working_root = _resolve(working_root)
+            working_candidate = _resolve(working_root.joinpath(*relative.parts[1:]))
+            if working_candidate.exists():
+                if not working_candidate.is_relative_to(working_root):
+                    raise ActionableError(
+                        "計画ファイルの作業パスが指定の作業root外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
+                    )
+                return working_candidate
             if len(relative.parts) == 4:
                 direct_candidate = _resolve(working_root / relative.name)
                 direct_main = main_candidate_path(direct_candidate)
@@ -440,20 +434,14 @@ def resolve_plan_file(
                 except ValueError:
                     pass
                 else:
-                    if direct_candidate.exists():
+                    if direct_candidate.exists() and direct_main.is_file():
                         if not direct_candidate.is_relative_to(working_root):
                             raise ActionableError(
                                 "計画ファイルの作業パスが指定の作業root外を指しています",
                                 next_action=_PLAN_FILE_VALUE_NEXT_ACTION,
                             )
-                        return direct_candidate
-            working_candidate = _resolve(working_root.joinpath(*relative.parts[1:]))
-            if working_candidate.exists():
-                if not working_candidate.is_relative_to(working_root):
-                    raise ActionableError(
-                        "計画ファイルの作業パスが指定の作業root外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
-                    )
-                return working_candidate
+                        if file_birth_date(direct_main).strftime("%Y/%m") == "/".join(relative.parts[1:3]):
+                            return direct_candidate
         return candidate
     if "$(" in raw:
         raise ActionableError(
@@ -477,9 +465,7 @@ def resolve_plan_file(
         return resolved
     if allow_legacy_absolute:
         return resolved
-    raise ActionableError(
-        "plan_fileが許可された`private-notes/plans/`の外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
-    )
+    raise ActionableError("plan_fileが許可された作業先・保存先の外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
 
 
 def reject_saved_plans_root_write(
@@ -487,7 +473,7 @@ def reject_saved_plans_root_write(
     *,
     private_notes: pathlib.Path | str | None = None,
 ) -> None:
-    """保存済み計画rootの配下を指すパスへの直接書込みを`ActionableError`で拒否する。
+    """保存済み計画rootの配下を指すパスへの直接書込みを`ActionableError`で拒否する。 pyfltr: allow-comment
 
     書込補助処理が保存済みのファイルを直接書き換えると、private-notesに所有者のいない未コミット差分が残る。
     """
@@ -514,13 +500,11 @@ def reject_saved_plans_root_write(
         and not checkout.name.startswith("ci-")
     ):
         checkout = checkout.with_name(main_name)
-    if directory == WI_PROCESSING_LISTS_DIRECTORY:
-        next_action = f"{root / checkout}を作業側へ取得し、更新後に取得元へ保存する"
-    else:
-        next_action = (
-            f"`atk plans checkout {checkout}`で`~/.claude/plans`へ取得して更新し、`atk plans commit {checkout}`で保存する"
-        )
-    raise ActionableError(f"保存済み計画の領域（{root}）のファイルは直接更新できない", next_action=next_action)
+    next_action = (
+        f"`atk wi-processing-lists checkout <保存元の絶対パス>`で {root / checkout} を取得する。"
+        "更新後は`atk wi-processing-lists commit <取得先の絶対パス>`で取得元へ保存する"
+    )
+    raise ActionableError(f"保存先（{root}）のファイルは直接更新できない", next_action=next_action)
 
 
 def is_plan_adjunct_reference(value: pathlib.Path | str) -> bool:
@@ -561,7 +545,7 @@ def to_portable_plan_file(
     private_notes: pathlib.Path | str | None = None,
     home: pathlib.Path | str | None = None,
 ) -> str:
-    """保存rootまたは作業root内の絶対パスを、保存rootを識別できる可搬値に変換する。
+    """保存rootまたは作業root内の絶対パスを、保存rootを識別できる可搬値に変換する。 pyfltr: allow-comment
 
     旧直下形式または過去のroot外絶対パスは読み取り互換のため絶対表記を維持する。
     """

@@ -492,7 +492,7 @@ def test_range_map_appends_to_all_records(rebased: _Rebased, capsys: pytest.Capt
         )
         == 1
     )
-    assert "plan-rewrite" in capsys.readouterr().err
+    assert "wi-processing-list-rewrite" in capsys.readouterr().err
     assert _snapshot([rebased.plan, rebased.handoff, rebased.unaffected]) == before
 
     assert rewrite_plan_commits.main(rebased.argv(rewrite)) == 0
@@ -620,7 +620,7 @@ def test_past_append_omission_is_distinguished(rebased: _Rebased, capsys: pytest
     error = capsys.readouterr().err
     assert f"{stale}: 過去の書換えの未追記" in error and rebased.orphan in error
     assert "対応表の不足（" not in error
-    assert "plan-rewrite" in error and "反復指定" in error
+    assert "wi-processing-list-rewrite" in error and "反復指定" in error
     assert _snapshot(records) == before
 
 
@@ -673,7 +673,7 @@ def test_saved_plan_is_rejected(rebased: _Rebased, capsys: pytest.CaptureFixture
     assert rewrite_plan_commits.main([*argv, f"--plan={saved}"]) == 1
 
     error = capsys.readouterr().err
-    assert str(saved) in error and "atk plans checkout" in error
+    assert str(saved) in error and "atk wi-processing-lists checkout" in error
     assert _snapshot(records) == before
 
 
@@ -739,11 +739,11 @@ def test_omitted_record_is_detected_before_any_writes(
     rebased: _Rebased, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], location: str
 ) -> None:
     root = rebased.repo.parent
+    namespace = "wi-processing-lists" if location.startswith("new-") else "plans"
     if location == "handoff":
         directory = managed_temp.create_managed_temp("rewrite-handoff-test")
         omitted = _handoff(directory / "handoff.md")
     else:
-        namespace = "wi-processing-lists" if location.startswith("new-") else "plans"
         if location in {"working", "new-work"}:
             directory = root / "config" / namespace
             monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root / "config"))
@@ -760,7 +760,7 @@ def test_omitted_record_is_detected_before_any_writes(
         flag = "--handoff" if location == "handoff" else "--plan"
         assert rewrite_plan_commits.main(rebased.argv(rebased.range_map("a", "u", "b"), extra=(flag, str(omitted)))) == 0
     else:
-        assert "atk plans checkout" in error
+        assert "atk wi-processing-lists checkout" in error
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root / "checkout-config"))
         notes = root / "private-notes"
         git_repository.init_repository(notes, initial_branch="main")

@@ -338,6 +338,11 @@ function render(payload, reportFailure = false) {
     if (rows.length === 0 && settled) section.append(element("p", "利用枠の観測はありません。"));
     if (rows.length === 0 && refreshUnavailable) section.append(element("p", "利用枠は未取得です。", "secondary-text"));
     for (const window of rows) {
+      if (window.is_active === false) {
+        const status = window.severity === "warning" ? "無効 · 提供元の警告あり" : "無効";
+        addIssue(`${name} · ${quotaName(window)}`, heading.id, status, 2);
+        continue;
+      }
       const id = `usage-${engine}-quota-${encodeURIComponent(JSON.stringify([window.window_id, window.scope]))}`;
       const prediction = predictionFor(window, now);
       section.append(quota(window, now, id, prediction, refreshUnavailable));
@@ -507,13 +512,17 @@ async function updateAntigravity(force) {
         row.append(element("h4", weekly ? "週" : window.name));
         const showRemaining = Number.isFinite(window.remaining_fraction) &&
           (!Number.isFinite(window.resets_at) || window.resets_at > now);
-        const amount = showRemaining ? percent.format(window.remaining_fraction) : "不明";
-        const observed = element("p");
-        observed.append(
-          element("span", "観測残量 ", "secondary-text"),
-          element("span", amount, showRemaining ? (result.stale ? "metric-snapshot-value" : "metric-value") : "metric-unavailable"),
-        );
-        row.append(observed);
+        if (showRemaining) {
+          const reading = element("p");
+          reading.append(
+            element("span", `使用率 ${percent.format(1 - window.remaining_fraction)}`,
+              result.stale ? "metric-snapshot-value" : "metric-value"),
+            element("span", ` · 観測残量 ${percent.format(window.remaining_fraction)}`, "secondary-text"),
+          );
+          row.append(reading);
+        } else {
+          row.append(element("p", "観測残量・使用率とも不明", "metric-unavailable"));
+        }
         const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
         values(row, [[expired ? "前回のリセット予定" : "次回リセット", resetTime(window.resets_at, now)]]);
         group.append(row);

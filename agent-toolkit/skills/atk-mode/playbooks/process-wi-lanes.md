@@ -135,7 +135,7 @@
    - 再開するレーンへ回答済みのUWIや、依存の解消・`unhold`で`inbox`へ戻った元の項目を渡す場合は、渡す前に`atk wi show --pull`で状態を照会する。
      `inbox`の項目は`atk wi start-processing`で`processing`へ移す（`agent-toolkit:atk-mode/references/states-and-dependencies.md`「状態と依存」）。
 2. 残った専用worktreeとbranchを安全に再利用できる場合は、同じ絶対パス、branch、最新のHEAD、再開位置を新しいレーン担当へ渡す。
-   安全に再利用できなければ、既存の成果を損なわないよう最新のHEADから新しい専用worktreeを作り、移した内容を`atk run-script plan-progress -- <引き継ぎ記録> --handoff`で引き継ぎ記録へ記録する。
+   安全に再利用できなければ、既存の成果を損なわないよう最新のHEADから新しい専用worktreeを作り、移した内容を`atk run-script wi-processing-list-progress -- <引き継ぎ記録> --handoff`で引き継ぎ記録へ記録する。
    未commitの差分は所有と実態を確かめ、権限の範囲で成果を損なわずに戻すか移す作業は自分で行う。
    他者やユーザーの差分の破棄と、所有を確定できない成果を失うおそれのある処置は、`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」に従って事前に認可を求める。
 

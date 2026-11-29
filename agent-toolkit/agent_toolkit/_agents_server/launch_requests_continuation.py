@@ -181,14 +181,16 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
         if not first.is_absolute():
             return
         table = first.with_suffix(".exec-review.tsv")
+        try:
+            table.stat()
+        except FileNotFoundError:
+            return
     elif inputs.get("CI記録"):
         oid = _review_series_oid(inputs.get("修正系列の開始時のHEAD", ""), cwd)
-        table = runtime_environment.home() / ".claude" / "plans" / f"ci-{oid}.exec-review.tsv"
+        table = review_table.find_ci_review_table(oid, home=runtime_environment.home())
+        if table is None:
+            return
     else:
-        return
-    try:
-        table.stat()
-    except FileNotFoundError:
         return
     try:
         round_value = int(round_input)

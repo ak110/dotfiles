@@ -1,4 +1,4 @@
-import {readFailure} from "./common.js";
+import {bindSearchScopeTooltip, readFailure} from "./common.js";
 import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, navigateRelative, renderList, renderWarnings,
   resyncWhenVisible, updateNavButtons, timedFetch, beginOperation, notifyDelayMs, attachScrollEdges, recordUpdateSuccess, setUpdateError, createReadRecovery, setDisplayedReadError
@@ -236,7 +236,7 @@ function renderRootWarnings() {
     for (const source of Object.keys(rootStatus[host] || {})) {
       const status = rootStatus[host][source];
       if (status && status.status === "warning" && status.message) {
-        messages.push(diagnostic("計画", host, planPreview.planTarget(host, source, null), "計画rootを利用できません: " + status.message));
+        messages.push(diagnostic("処理対象WI一覧", host, planPreview.planTarget(host, source, null), "保存元を利用できません: " + status.message));
       }
     }
   }
@@ -476,19 +476,6 @@ async function forceResync() {
   await (refreshHostInfo());
   await (refreshRootStatus());
   await (resyncFromServer());
-}
-
-function bindSearchScopeTooltip(search) {
-  const field = search.closest(".plans-search-field");
-  const tooltip = field.querySelector('[role="tooltip"]');
-  const allowTooltip = () => field.removeAttribute("data-dismissed");
-  field.addEventListener("pointerenter", allowTooltip);
-  search.addEventListener("focus", allowTooltip);
-  document.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || !tooltip.getClientRects().length) return;
-    field.setAttribute("data-dismissed", "");
-    if (event.target === search) event.preventDefault();
-  });
 }
 
 function bindScreenEvents() {

@@ -10,7 +10,8 @@
 どの記録も変えずに失敗する。旧書式の計画には進捗ログの1行を、引き継ぎ記録には`<完了した工程>: <結果>`の1行を追記する。
 新書式の計画（frontmatterを持つ計画）は進捗ログを持たないため、本文を変えずに対応の記録だけを更新する。
 
-未指定の対象記録は書込前に全件を示して拒否する。示された記録を入力へ加え、保存済み計画は`atk plans checkout`で取得する。
+未指定の対象記録は書込前に全件を示して拒否する。
+示された記録を入力へ加え、保存済みの一覧は`atk wi-processing-lists checkout`で取得する。
 複数の対応表は`--rewrite-map`を書換え順に反復指定し、最初の書換え前HEADを`--previous-head`へ渡す。
 対応表は`history-compare`が生成し、競合解消で内容が変わった旧commitは同コマンドの`--resolved-conflict`へ反復指定する。
 """
@@ -44,7 +45,8 @@ _CURRENT_OMISSION_ACTION = (
 _PAST_OMISSION_ACTION = (
     "今回の対象commitが無い記録を指定する必要があるか確かめる。過去の書換えを反映する場合は、"
     "当時からの対応表を書換え順に--rewrite-mapへ反復指定し、最初の書換え前HEADを--previous-headへ渡した"
-    "`atk run-script plan-rewrite -- --worktree <対象worktree> --previous-head <最初のHEAD> --rewrite-map <対応表> "
+    "`atk run-script wi-processing-list-rewrite -- --worktree <対象worktree> "
+    "--previous-head <最初のHEAD> --rewrite-map <対応表> "
     "--completed-step <工程> --result <結果> --plan <計画>`で再実行する"
 )
 
@@ -68,7 +70,9 @@ class _Record:
 
 def _missing_records(worktree: pathlib.Path, records: list[_Record], operation: commit_mapping.RewriteOperation) -> list[str]:
     notes = locations.private_notes_root()
-    working = {locations.working_lists_root(None, directory): directory for directory in locations.PLAN_DIRECTORIES}
+    working: dict[pathlib.Path, locations.PlanDirectory] = {
+        locations.working_lists_root(None, directory): directory for directory in locations.PLAN_DIRECTORIES
+    }
     saved = {locations.saved_plans_root(notes, directory).resolve() for directory in locations.PLAN_DIRECTORIES}
     plan_roots = {root.resolve() for root in working} | saved
     roots = [*sorted(plan_roots), *managed_temp.list_managed_temp()]
@@ -104,7 +108,11 @@ def _missing_records(worktree: pathlib.Path, records: list[_Record], operation: 
                 # `_plan_events`が厳密に検証する。ValueErrorは`CommitMappingError`・`UnicodeDecodeError`を含む。
                 continue
             if affected:
-                guidance = "atk plans checkoutで取得して--planへ加える" if root in saved else "--planまたは--handoffへ加える"
+                guidance = (
+                    "atk wi-processing-lists checkoutで取得して--planへ加える"
+                    if root in saved
+                    else "--planまたは--handoffへ加える"
+                )
                 problems.append(
                     f"入力に未指定の記録: {record}: commit={', '.join(affected)}。{guidance}。どの記録も変更していない"
                 )
@@ -385,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             _next_action.report(
                 "\n".join(missing),
-                next_action="未指定の全記録を入力へ加えて再実行する。保存済み計画はatk plans checkoutで取得する",
+                next_action="未指定の全記録を入力へ加えて再実行する。保存済み計画はatk wi-processing-lists checkoutで取得する",
             )
             return 1
         planned, problems, actions = _plan_events(args.worktree, records, operation, args.completed_step, args.result)

@@ -182,6 +182,14 @@ async def test_filter_control_keeps_position_and_closes_when_returning_to_normal
         await page.get_by_label("通常表示", exact=True).check()
         await expect(details).not_to_have_attribute("open", "")
         await expect(page.get_by_label("通常表示", exact=True)).to_be_focused()
+        await summary.press("Enter")
+        await page.locator('label[for="wi-mode-normal"], label:has(#wi-mode-normal)').click()
+        await expect(details).not_to_have_attribute("open", "")
+        await page.get_by_label("判断待ち", exact=True).check()
+        waiting = await summary.bounding_box()
+        assert waiting is not None
+        assert (waiting["x"], waiting["y"]) == pytest.approx((before["x"], before["y"]))
+        await page.get_by_label("通常表示", exact=True).check()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -212,7 +220,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await page.locator(".filters summary").click()
     await page.get_by_role("radio", name="通常表示", exact=True).check()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_have_text("通常表示: 未完了、直近2週間")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_have_text("通常表示: active、直近2週間")
     await page.get_by_role("radio", name="条件検索", exact=True).check()
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
     await page.get_by_role("button", name="今すぐ同期", exact=True).click()
@@ -446,7 +454,7 @@ async def test_period_filter_limits_work_items_to_recent_by_default(browser_harn
     await playwright.async_api.expect(period).to_have_value("all")
     await playwright.async_api.expect(rows.filter(has_text=names[20])).to_have_count(0)
     await playwright.async_api.expect(rows.filter(has_text=names[1])).to_have_count(1)
-    await playwright.async_api.expect(page.locator("#entry-period")).to_have_text("直近2週間に作成")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("直近2週間")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -473,14 +481,13 @@ async def test_empty_list_limited_by_period_offers_all_periods(browser_harness: 
     await page.locator("#state-filter").select_option(state)
     await page.locator("#period-filter").select_option("2w")
     await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
-    await playwright.async_api.expect(page.locator("#entry-period")).to_be_visible()
-    await playwright.async_api.expect(page.locator("#entry-period")).to_have_text("直近2週間に作成")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("直近2週間")
     await page.get_by_role("button", name="全期間を表示").click()
 
     await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text=old_name)).to_have_count(1)
     await playwright.async_api.expect(page.locator("#period-filter")).to_have_value("all")
     await playwright.async_api.expect(page.locator("#state-filter")).to_have_value(state)
-    await playwright.async_api.expect(page.locator("#entry-period")).to_be_hidden()
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("全期間")
 
 
 @pytest.mark.asyncio(loop_scope="session")

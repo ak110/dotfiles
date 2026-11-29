@@ -112,6 +112,7 @@ export function closeWiReferences() {
 
 async function openReferencedWi(filename, origin) {
   const parent = origin.closest('dialog');
+  const parentFilename = parent?.querySelector('#detail-filename')?.textContent;
   const dialog = document.createElement('dialog');
   dialog.className = 'dialog-shell detail-dialog wi-reference-dialog';
   const title = document.createElement('h2');
@@ -161,7 +162,12 @@ async function openReferencedWi(filename, origin) {
     dialog.remove();
     if (!origin.isConnected) {
       const scope = parent ?? document.getElementById(`screen-${document.body.dataset.screen}`);
-      scope?.querySelector(`[data-wi-reference-name="${CSS.escape(filename)}"]`)?.focus({preventScroll: true});
+      const sameParentEntry = parent?.querySelector('#detail-filename')?.textContent === parentFilename;
+      const replacement = sameParentEntry
+        ? scope?.querySelector(`[data-wi-reference-name="${CSS.escape(filename)}"]`)
+        : null;
+      if (replacement) replacement.focus({preventScroll: true});
+      else if (parent?.open) parent.querySelector('.dialog-body')?.focus();
     }
   });
   if (parent) parent.after(dialog);

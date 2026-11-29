@@ -83,7 +83,7 @@ def read_checkout_record(
     working_root = _plan_file.working_lists_root(home, directory)
     next_action = (
         f"`{working_root}`の該当バンドルを作業先の外へ退避してから取得記録{root}を削除し、"
-        f"`atk plans checkout <private-notes/{directory}/を含む保存元の絶対パス>`で再取得する"
+        f"`atk wi-processing-lists checkout <private-notes/{directory}/を含む保存元の絶対パス>`で再取得する"
     )
     if root.is_symlink() or not root.is_dir():
         raise _wi_web_input.WebInputError(f"計画の取得記録が不正です: {root}", next_action=next_action)
@@ -158,7 +158,6 @@ def checkout_plan(
     *,
     home: pathlib.Path | str | None = None,
 ) -> tuple[pathlib.Path, ...]:
-    """保存済み計画バンドルを`~/.claude/plans`へ取得し、取得時点と所有セッションを記録する。"""
     if _bundle_kinds.EXEC_REVIEW.matches(plan_file):
         directory, relative, _saved = _plan_file.locate_plan_input(plan_file, private_notes=private_notes, saved_only=True)
         if plans_wi_review.saved_wi_review(relative):
@@ -173,12 +172,12 @@ def checkout_plan(
         directory = _plans_bundle.saved_source_directory(private_notes, relative_main, directory)
         working_root = _plan_file.working_lists_root(home, directory)
         working_main = working_root / relative_main.name
-        commit_input = working_main.name if directory == _plan_file.NEW_PLANS_DIRECTORY else str(working_main)
         duplicate_error = _wi_web_input.WebInputError(
             f"同じ処理対象WI一覧を取得済みです: {relative_main}",
             next_action=(
                 "作業先に一覧と付属記録があれば、そのまま使ってください。"
-                f"無い場合は、`atk wi-processing-lists commit {commit_input}`で取得記録を回収してください。"
+                "無い場合は、`atk wi-processing-lists commit <取得先の絶対パス>`に"
+                f" {working_main} を指定して取得記録を回収してください。"
             ),
         )
         if checkout_record_root(relative_main, directory=directory).exists():
@@ -247,7 +246,7 @@ def checkout_ci_review(
         if saved.is_symlink() or not saved.is_file():
             raise _wi_web_input.WebInputError(
                 f"指定したCI対応レビュー指摘管理表が見つかりません: {relative}",
-                next_action="`private-notes/plans/`相対のci/ci-{短縮OID}.exec-review.tsvを確かめて指定し直す",
+                next_action="保存したCI対応レビュー指摘管理表の絶対パスか、保存先からの相対パスを指定する",
             )
         if os.path.lexists(working):
             raise _wi_web_input.WebInputError(

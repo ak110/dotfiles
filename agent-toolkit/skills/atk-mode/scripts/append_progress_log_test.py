@@ -324,8 +324,9 @@ def test_main_rejects_saved_plan_root(
 
     error = capsys.readouterr().err
     assert "\n次の操作: " in error
-    assert "`atk plans checkout 2026/09/28-example-1a2b.md`" in error
-    assert "`atk plans commit 2026/09/28-example-1a2b.md`" in error
+    assert "`atk wi-processing-lists checkout <保存元の絶対パス>`" in error
+    assert "`atk wi-processing-lists commit <取得先の絶対パス>`" in error
+    assert str(path) in error
     assert path.read_bytes() == original
 
 
@@ -837,7 +838,7 @@ def test_awi_plan_records_mapping_without_changing_body(
     saved.write_bytes(body)
     capsys.readouterr()
     assert dispatch("plan-progress", saved, "--commit", rewritten, "--previous-head", base, "--awi", wi) == 1
-    assert "`atk plans checkout" in capsys.readouterr().err
+    assert "`atk wi-processing-lists checkout" in capsys.readouterr().err
     assert saved.read_bytes() == body
     assert not saved.with_name(saved.stem + ".wi-commits.jsonl").exists()
     assert dispatch("plan-progress", path, "--completed-step", "工程", "--result", "結果") == 1

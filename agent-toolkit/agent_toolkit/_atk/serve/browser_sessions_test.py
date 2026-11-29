@@ -368,21 +368,21 @@ async def test_session_details_open_developer_by_default(screen_harness: _Screen
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_search_scope_and_metadata_are_keyboard_disclosures(screen_harness: _ScreenHarness) -> None:
+async def test_session_search_scope_follows_focus_and_metadata_can_be_opened(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     expect = playwright.async_api.expect
     scope = page.locator("#sessions-filter-scope")
-    summary = page.locator("#sessions-sidebar .pane-search-scope > summary")
+    search = page.get_by_role("searchbox", name="セッションを検索")
     await expect(scope).to_be_hidden()
     await expect(page.get_by_role("searchbox", name="セッションを検索")).to_have_accessible_description(
         "発話・作業ディレクトリ・ホスト・識別子・パス・ラベル"
     )
-    await summary.focus()
-    await page.keyboard.press("Enter")
+    await search.focus()
     await expect(scope).to_be_visible()
-    await page.keyboard.press("Space")
+    await page.keyboard.press("Escape")
     await expect(scope).to_be_hidden()
+    await expect(search).to_be_focused()
 
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await expect(page.locator("#detail > .event").first).to_be_visible()
@@ -433,8 +433,7 @@ async def test_session_detail_toolbar_scrolls_with_content(screen_harness: _Scre
     )
     toolbar = page.locator("#detail-title")
     reading_toolbar = page.locator("#session-reading")
-    await playwright.async_api.expect(reading_toolbar.get_by_label("記録内検索")).to_be_hidden()
-    await reading_toolbar.locator(".reading-controls > summary").click()
+    await playwright.async_api.expect(reading_toolbar.get_by_label("記録内検索")).to_be_visible()
     before = await toolbar.bounding_box()
     assert before is not None
 
@@ -471,7 +470,6 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     await expect(events.first).to_be_visible()
     assert await events.count() < len(entries)
     await expect(page.get_by_role("button", name="末尾へ", exact=True)).to_be_visible()
-    await page.locator(".reading-controls > summary").click()
     await page.get_by_role("button", name="次のユーザー発話").click()
     await expect(events.last).to_contain_text("目印の検索語")
     await page.get_by_role("button", name="先頭へ", exact=True).click()
@@ -486,7 +484,6 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     await page.goto(link)
     await page.locator("#session-reading").wait_for(state="visible")
     await expect(page.locator("#detail .event-linked")).to_contain_text("目印の検索語")
-    await page.locator(".reading-controls > summary").click()
     await page.get_by_label("会話だけ").check()
     assert "view=conversation" in page.url
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
@@ -516,11 +513,14 @@ async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _Sc
         await page.keyboard.press("Escape")
 
     async def listing(route):
-        await route.fulfill(json={"roots": [{"id": "fixture", "name": filename, "children": []}]})
+        agent = {"id": "fixture", "name": "検証用エージェント", "action": f"{filename} の状態を確認", "children": []}
+        await route.fulfill(json={"roots": [agent]})
 
     await page.route("**/api/agents/list?*", listing)
     await page.goto(screen_harness.base_url + "/agents")
-    await page.locator("#screen-agents").get_by_role("link", name=filename).click()
+    agents = page.locator("#screen-agents")
+    await agents.locator(".agent-action-detail > summary").click()
+    await agents.get_by_role("link", name=filename).click()
     await expect(page.locator(".wi-reference-dialog").first).to_contain_text(filename)
 
 
@@ -738,7 +738,6 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
         await expect(pricing).to_be_in_viewport(ratio=1)
         await page.mouse.move(0, 0)
         await page.screenshot(path=Path(directory) / "002-user-report.png")
-    await page.locator(".reading-controls > summary").click()
     await page.get_by_label("会話だけ").check()
     await expect(report.locator("strong")).to_have_text("報告の本文")
     await expect(result).to_have_count(0)

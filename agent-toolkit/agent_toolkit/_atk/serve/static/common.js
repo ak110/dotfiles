@@ -722,3 +722,16 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   mutation.observe(observed, {childList: true, subtree: true, characterData: true});
   return update;
 }
+
+export function bindSearchScopeTooltip(search) {
+  const field = search.closest(".browse-search-field");
+  const tooltip = field.querySelector('[role="tooltip"]');
+  const allowTooltip = () => field.removeAttribute("data-dismissed");
+  field.addEventListener("pointerenter", allowTooltip);
+  search.addEventListener("focus", allowTooltip);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !tooltip.getClientRects().length) return;
+    field.setAttribute("data-dismissed", "");
+    if (event.target === search) event.preventDefault();
+  });
+}

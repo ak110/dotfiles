@@ -512,22 +512,12 @@ body[data-screen="agents"] {
   background: var(--color-surface);
 }
 .reading-toolbar > details[open] { flex-basis: 100%; }
-.reading-controls > summary {
-  cursor: pointer;
-  color: var(--color-secondary-text);
-  min-block-size: var(--control-height);
-  align-content: center;
-  font-size: var(--font-size-secondary);
-  line-height: var(--line-height-base);
+.reading-tools, .reading-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
-.reading-active:not(:empty) {
-  margin-inline-start: var(--space-2);
-  color: var(--color-primary);
-}
-.reading-tools { display: grid; gap: var(--space-1); padding-block: var(--space-1); }
-.reading-jumps > summary { cursor: pointer; }
-.reading-options { display: flex; gap: var(--space-2) var(--space-3); flex-wrap: wrap; align-items: baseline; }
-.reading-options:has(.reading-jumps[open]) { display: grid; }
 .reading-search:has(output:empty) :is(output, #session-search-prev, #session-search-next) { display: none; }
 .reading-search, .reading-navigation, .session-detail-meta {
   display: flex;
@@ -571,14 +561,14 @@ body[data-screen="agents"] {
 #screen-sessions .reading-toolbar input[type="search"] { min-inline-size: 0; }
 #screen-sessions .event { scroll-margin-block-start: var(--space-2); }
 @media (min-width: 769px) {
-  #screen-sessions .reading-toolbar:has(.reading-controls[open]) {
+  #screen-sessions .reading-toolbar:not(:has(.record-context[open])) {
     position: sticky;
     inset-block-start: 0;
     z-index: 2;
     max-block-size: 45%;
     overflow-y: auto;
   }
-  #screen-sessions main:has(.reading-controls[open]) .event { scroll-margin-block-start: calc(var(--reading-height, 0px) + var(--space-2)); }
+  #screen-sessions main:has(.reading-toolbar:not([hidden], :has(.record-context[open]))) .event { scroll-margin-block-start: calc(var(--reading-height, 0px) + var(--space-2)); }
 }
 #screen-sessions .event-linked, #screen-sessions .event-search-match { outline: 2px solid var(--color-primary); }
 #screen-sessions .event-link { margin-inline-start: auto; flex: none; white-space: nowrap; }

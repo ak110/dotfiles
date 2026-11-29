@@ -79,7 +79,7 @@ async def test_plan_filename_link_supports_get_and_shift_click(screen_harness: _
     assert href is not None
     parsed = urllib.parse.urlsplit(href)
     query = urllib.parse.parse_qs(parsed.query)
-    assert parsed.path == "/plans"
+    assert parsed.path == "/wi-processing-lists"
     assert query["host"] == ["browser-test"]
     assert query["path"] == ["plan.md"]
 
@@ -148,7 +148,7 @@ async def test_selecting_deleted_plan_refreshes_list(screen_harness: _ScreenHarn
     await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text(
         "選択した処理対象WI一覧は見つかりません。一覧を更新しました。"
     )
-    await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text("計画 / browser-test /")
+    await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text("処理対象WI一覧 / browser-test /")
     await playwright.async_api.expect(preview.get_by_role("status")).to_contain_text("plan.md")
     await playwright.async_api.expect(preview.get_by_role("button", name="再読み込み")).to_have_count(0)
     await playwright.async_api.expect(page.locator("#files .file")).to_have_count(0)

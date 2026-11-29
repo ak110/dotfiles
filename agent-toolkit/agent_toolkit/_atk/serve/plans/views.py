@@ -53,6 +53,7 @@ from agent_toolkit._plan.structure.parsing import is_awi_plan, is_wi_list_plan
 from agent_toolkit._plan.viewer_files import (
     LEGACY_SOURCE_ID,
     NEW_SOURCE_ID,
+    WI_LISTS_SAVED_SOURCE_ID,
     RootSpec,
     default_root_specs,
     explicit_root_spec,
@@ -106,7 +107,7 @@ def create_context(
     else:
         root_specs = default_root_specs()
     if not root_specs:
-        raise ValueError("計画ファイルのrootが1つも解決できません")
+        raise ValueError("処理対象WI一覧の参照先がありません")
     resolved_root = root_specs[0].path
     resolved_hostname = hostname if hostname is not None else socket.gethostname()
     remote_host_list = list(remote_hosts) if remote_hosts else []
@@ -149,25 +150,21 @@ async def create_context_async(**kwargs: typing.Any) -> PlansContext:
 
 
 def _oldest_host_per_file(entries: list[FileEntry]) -> list[FileEntry]:
-    """ホスト間で同期されるrootのエントリを、同じ相対パスごとに作成日時が最も古いホストの1件へ絞る。
+    """共有の保存先だけ集約する。 pyfltr: allow-comment
 
-    集約の対象は`NEW_SOURCE_ID`のroot（private-notes配下のplans）に限る。
-    同rootは全環境で同期される場合があり、同一のファイルが各ホストのエントリとして重複する。
-    更新は最初に作成したホストで行われるため、作成日時が最も古いエントリだけを残す。
-    `ctime_epoch`が同値の場合は`host`の昇順で先頭を選び、入力順によらず同じになる決定的な選択にする。
-
-    旧root（`~/.claude/plans`）と設定で明示したrootはホスト間で同期されない。
-    これらは`source_id`と相対パスが同じでもホストごとに別のファイルであるため、集約せず全件を保持する。
+    更新の起点とする作成ホストを残し、新旧の保存先が異なる同名ファイルは区別する。
+    ローカルの作業先と設定した独自の参照先はホスト間で同期される前提がない。
     """
     kept: list[FileEntry] = []
-    oldest: dict[str, FileEntry] = {}
+    oldest: dict[tuple[str, str], FileEntry] = {}
     for entry in entries:
-        if entry.source_id != NEW_SOURCE_ID:
+        if entry.source_id not in (NEW_SOURCE_ID, WI_LISTS_SAVED_SOURCE_ID):
             kept.append(entry)
             continue
-        current = oldest.get(entry.path)
+        key = (entry.source_id, entry.path)
+        current = oldest.get(key)
         if current is None or (entry.ctime_epoch, entry.host) < (current.ctime_epoch, current.host):
-            oldest[entry.path] = entry
+            oldest[key] = entry
     return kept + list(oldest.values())
 
 

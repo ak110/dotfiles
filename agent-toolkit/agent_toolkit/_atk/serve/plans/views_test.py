@@ -209,6 +209,8 @@ def test_synchronized_root_keeps_only_the_oldest_host(tmp_path: pathlib.Path) ->
         [
             entry("a", plans.NEW_SOURCE_ID, "p.md", 200.0),
             entry("b", plans.NEW_SOURCE_ID, "p.md", 100.0),
+            entry("a", plan_viewer_files.WI_LISTS_SAVED_SOURCE_ID, "p.md", 100.0),
+            entry("b", plan_viewer_files.WI_LISTS_SAVED_SOURCE_ID, "p.md", 200.0),
             entry("a", plans.LEGACY_SOURCE_ID, "q.md", 200.0),
             entry("b", plans.LEGACY_SOURCE_ID, "q.md", 100.0),
         ]
@@ -216,6 +218,7 @@ def test_synchronized_root_keeps_only_the_oldest_host(tmp_path: pathlib.Path) ->
 
     assert sorted((item.host, item.source_id) for item in merged) == [
         ("a", plans.LEGACY_SOURCE_ID),
+        ("a", plan_viewer_files.WI_LISTS_SAVED_SOURCE_ID),
         ("b", plans.LEGACY_SOURCE_ID),
         ("b", plans.NEW_SOURCE_ID),
     ]

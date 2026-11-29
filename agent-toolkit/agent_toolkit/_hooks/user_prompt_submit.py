@@ -9,7 +9,8 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 
 - 入口の作業process-wi（`/atk-mode process-wi`）→ `process_wi_skill_invoked`
 
-計画の工程の開始（`plan_mode_skill_invoked`）は、全ホストでPostToolUseが`atk run-script plan-create`の成功から記録する。
+計画の工程の開始（`plan_mode_skill_invoked`）は、全ホストでPostToolUseが処理対象WI一覧の作成成功から記録する。
+作成コマンドは`atk run-script wi-processing-list-create`と旧入口を受理する。
 
 セッション名はUserPromptSubmitのコマンドhookが通常状態から設定する。
 
