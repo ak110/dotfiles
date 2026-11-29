@@ -688,19 +688,11 @@ def _sync_local_plugin(
             raise RuntimeError("Codex plugin addに失敗")
         try:
             _verify_expected_state(plugin_id, version)
-            new_cache = _codex_home() / "plugins" / "cache" / marketplace_name / plugin_name / version
+            new_cache = cache_root / version
             if not toolkit_plugin and not any(path.is_file() for path in (new_cache / "skills").glob("*/SKILL.md")):
                 raise RuntimeError("Codex plugin更新後のskills実体を確認できない")
             if toolkit_plugin and not (new_cache / "agent_toolkit" / "hook.py").is_file():
                 raise RuntimeError("Codex plugin更新後のhook実体を確認できない")
-            if toolkit_plugin:
-                listing = (
-                    _hooks_list(registration=(plugin_id, new_cache, expected_bundle))
-                    if expected_bundle is not None
-                    else _hooks_list()
-                )
-                if _hook_trust_notice_required(listing, plugin_id):
-                    notices.insert(0, _CODEX_HOOK_TRUST_NOTICE)
         finally:
             try:
                 _restore_plugin_caches(cache_root, saved_root, installed_version=version, rollback=False)
@@ -708,6 +700,15 @@ def _sync_local_plugin(
                 raise RuntimeError(
                     f"Codex plugin更新後の旧cache復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
                 ) from error
+        if toolkit_plugin:
+            # Codexは復元した版を現行として選ぶことがある。  # pyfltr: allow-comment
+            listing = (
+                _hooks_list(registration=(plugin_id, new_cache, expected_bundle))
+                if expected_bundle is not None
+                else _hooks_list()
+            )
+            if _hook_trust_notice_required(listing, plugin_id):
+                notices.insert(0, _CODEX_HOOK_TRUST_NOTICE)
     elif toolkit_plugin and _hook_trust_notice_required(_hooks_list(), plugin_id):
         notices.insert(0, _CODEX_HOOK_TRUST_NOTICE)
     removed_legacy_links = _remove_legacy_links(root) if toolkit_plugin else False
