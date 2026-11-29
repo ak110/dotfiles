@@ -1,5 +1,7 @@
 """PreToolUseの警告一覧整形を検証する。"""
 
+import pathlib
+
 import pytest
 
 from agent_toolkit._hooks.message_format import llm_notice
@@ -46,3 +48,24 @@ def test_unavailable_saved_notice_names_read_operation_and_missing_input(tmp_pat
     assert "SKILL.md" not in result
     assert "cat --" not in result and "Get-Content -LiteralPath" not in result
     assert "未配送の通知本文" not in result
+
+
+def test_codex_writes_one_addressable_copy_and_reuses_it(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setattr(warning_context.managed_temp, "resolve_session_temp", lambda _sid: tmp_path)
+    context = "長い通知" * 1000
+    writes: list[pathlib.Path] = []
+    write = warning_context.atomic_write
+
+    def count_write(path: pathlib.Path, body: str) -> None:
+        writes.append(path)
+        write(path, body)
+
+    monkeypatch.setattr(warning_context, "atomic_write", count_write)
+    too_long = warning_context.bounded_codex_context(context, session_id="reuse", reserved_bytes=1900)
+    assert "未配送" in too_long
+    assert not writes
+    first = warning_context.bounded_codex_context(context, session_id="reuse")
+    second = warning_context.bounded_codex_context(context, session_id="reuse")
+    (saved,) = tmp_path.glob("*.md")
+    assert writes == [saved]
+    assert first == second and str(saved) in first

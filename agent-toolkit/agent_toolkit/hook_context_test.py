@@ -108,7 +108,7 @@ def test_codex_final_context_spills_whole_notices_and_carries_receipts(monkeypat
     full = saved.read_text(encoding="utf-8")
     assert full.startswith(original)
     assert ("合流後の障害" in full) is failure
-    assert "permissionDecisionReason:\n独立した所有境界" in full
+    assert "独立した所有境界" not in full
     assert session_state.read_state(identifier)["fixture_deliveries"] == {"main": ["source-body"]}
     if not failure:
         repeated = _run_hook_in_process("pretooluse", payload)

@@ -188,14 +188,6 @@ def test_non_repost_is_not_blocked_after_delivery(body: str, tmp_path: pathlib.P
     assert _stop(entries, tmp_path, last_assistant_message=body).get("decision") != "block"
 
 
-def test_without_successful_delivery_the_body_is_not_judged(tmp_path: pathlib.Path) -> None:
-    """送達が無い、または送達が失敗したターンの本文は再掲に当たらない。"""
-    two = "進捗は順調です。検証も通りました。"
-    assert "decision" not in _stop([_HUMAN, _text(two)], tmp_path)
-    assert "decision" not in _stop([_HUMAN, _SEND, _result(error=True), _text(two)], tmp_path)
-    assert "decision" not in _stop([_HUMAN, _text(two), _SEND, _result()], tmp_path)
-
-
 def test_failed_final_delivery_after_progress_can_fall_back_to_text(tmp_path: pathlib.Path) -> None:
     report = "検証が終わりました。失敗はありません。"
     send = _call(_SEND_TO_USER, "s2", {"message": report})

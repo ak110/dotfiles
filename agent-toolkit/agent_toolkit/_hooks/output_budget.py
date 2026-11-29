@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 lazy import hashlib
+lazy from collections.abc import Callable, Sequence
 
 from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.message_format import llm_notice
@@ -10,69 +11,185 @@ lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common.atomic_file import atomic_write
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from agent_toolkit._common.message_format import GeneratedMessage
 
 NOTICE_BODY_CHARS = 3_000
 HOOK_CONTEXT_CHARS = 6_000
 OVER_LIMIT_MARKER = "hookの出力上限を超過。"
 _REFERENCE_CHARS = 1_000
+_BLOCK_INLINE_LIMIT = 1_000
 
 
-def _reference(full: str, session_id: str) -> tuple[str, bool]:
-    try:
-        if not session_id:
-            return OVER_LIMIT_MARKER + "会話IDが無いため全文を保存できなかった。", False
-        directory = managed_temp.resolve_session_temp(session_id)
-        path = directory / f"hook-context-{hashlib.sha256(full.encode()).hexdigest()}.md"
-        body = OVER_LIMIT_MARKER + f"全文: `{path}`。必要な通知を読むにはこのファイルを開いてください。"
-        if len(body) > _REFERENCE_CHARS:
-            return OVER_LIMIT_MARKER + "全文の保存先パスが長すぎるため参照を返せなかった。", False
-        atomic_write(path, full)
-    except (OSError, ValueError, managed_temp.ManagedTempError) as error:
-        return OVER_LIMIT_MARKER + f"全文を保存できなかった（{type(error).__name__}）。", False
-    return body, True
+def save_if_missing(path: Path, full: str, write: Callable[[Path, str], None]) -> None:
+    if not path.is_file():
+        write(path, full)
 
 
-def _replacement(full: str, session_id: str, *, source: str = "hook", kind: str = "notice") -> str:
-    body, saved = _reference(full, session_id)
-    replacement = llm_notice(body, source, tag=kind)
-    if len(replacement) > _REFERENCE_CHARS:
-        replacement = llm_notice(body, "hook")
-    if saved:
-        notice.transfer_delivery(full, replacement)
-    return replacement
+def _encoded_size(text: str) -> int:
+    return len(text.encode("utf-8"))
 
 
-def _bound_field(text: str, session_id: str, generated: Sequence[GeneratedMessage]) -> str:
-    if len(text) <= NOTICE_BODY_CHARS:
-        return text
+def _reason_and_recovery_excerpt(text: str, limit: int, *, size: Callable[[str], int]) -> str:
+    first, _, rest = text.strip().partition("\n")
+    if first.startswith("<atk-auto "):
+        first, _, rest = rest.partition("\n")
+    tail = rest.rstrip().removesuffix("</atk-auto>").rstrip()
+    _, marker, fix = tail.rpartition("\n次の操作: ")
+    tail = marker.lstrip() + fix if marker else tail.rpartition("\n")[2]
+
+    def prefix(part: str) -> str:
+        while size(part) > limit // 3:
+            part = part[: max(0, len(part) * (limit // 3) // size(part))]
+        return part
+
+    return llm_notice("\n…\n".join(filter(None, (prefix(first), prefix(tail)))), "hook", tag="block")
+
+
+def split_block(
+    text: str, generated: Sequence[GeneratedMessage], *, limit: int = _BLOCK_INLINE_LIMIT, utf8: bool = False
+) -> tuple[str, str]:
+    size = _encoded_size if utf8 else len
+    if size(text) <= limit:
+        return text, ""
     untracked = text
+    blocks = []
     for item in sorted(set(generated), key=lambda item: len(item.text), reverse=True):
         if item.text not in untracked:
             continue
-        if len(item.body) > NOTICE_BODY_CHARS:
-            text = text.replace(item.text, _replacement(item.text, session_id, source=item.source, kind=item.kind))
         untracked = untracked.replace(item.text, "")
+        if item.kind == "block":
+            blocks.append(item.text)
+    blocks.sort(key=text.index)
+    raw_reason = untracked.strip()
+    if not blocks:
+        return _reason_and_recovery_excerpt(raw_reason or text, limit, size=size), text
+
+    inline = []
+    details = text
+    if raw_reason:
+        inline.append(_reason_and_recovery_excerpt(raw_reason, limit // 2, size=size))
+    for block in blocks:
+        if size("\n\n".join([*inline, block])) <= limit:
+            inline.append(block)
+            details = details.replace(block, "")
+    if not inline:
+        return _reason_and_recovery_excerpt(blocks[0], limit, size=size), text
+    return "\n\n".join(inline), details.strip()
+
+
+@dataclass(frozen=True)
+class _Reference:
+    preview: str
+    full: str
+    path: Path
+    source: str
+    kind: str
+
+    def deliver(self) -> str:
+        try:
+            save_if_missing(self.path, self.full, atomic_write)
+        except (OSError, ValueError) as error:
+            return _unavailable(f"詳細を保存できなかった（{type(error).__name__}）。", self.source, self.kind)
+        notice.transfer_delivery(self.full, self.preview)
+        return self.preview
+
+
+def _unavailable(message: str, source: str, kind: str) -> str:
+    return llm_notice(OVER_LIMIT_MARKER + message, source, tag=kind)
+
+
+def _reference(full: str, session_id: str, *, source: str = "hook", kind: str = "notice") -> str | _Reference:
+    if not session_id:
+        return _unavailable("会話IDが無いため詳細を保存できなかった。", source, kind)
+    try:
+        directory = managed_temp.resolve_session_temp(session_id)
+        path = directory / f"hook-context-{hashlib.sha256(full.encode()).hexdigest()}.md"
+    except (OSError, ValueError, managed_temp.ManagedTempError) as error:
+        return _unavailable(f"詳細を保存できなかった（{type(error).__name__}）。", source, kind)
+    preview = llm_notice(
+        OVER_LIMIT_MARKER + f"退避した本文: `{path}`。必要な通知を読むにはこのファイルを開いてください。", source, tag=kind
+    )
+    if len(preview) > _REFERENCE_CHARS:
+        return _unavailable("詳細の保存先パスが長すぎるため参照を返せなかった。", "hook", "notice")
+    return _Reference(preview, full, path, source, kind)
+
+
+def _collapse(
+    text: str, session_id: str, generated: Sequence[GeneratedMessage], *, block: bool = False
+) -> list[str | _Reference]:
+    inline, details = split_block(text, generated) if block else ("", text)
+    parts: list[str | _Reference] = [inline, "\n\n"] if inline and details else [inline] if inline else []
+    if details:
+        parts.append(_reference(details, session_id))
+    return parts
+
+
+def _bound_field(text: str, session_id: str, generated: Sequence[GeneratedMessage], *, block: bool) -> list[str | _Reference]:
+    if len(text) <= NOTICE_BODY_CHARS:
+        return [text]
+    untracked = text
+    oversized = []
+    for item in sorted(set(generated), key=lambda item: len(item.text), reverse=True):
+        if item.text not in untracked:
+            continue
+        untracked = untracked.replace(item.text, "")
+        if len(item.body) > NOTICE_BODY_CHARS:
+            if block and item.kind == "block":
+                return _collapse(text, session_id, generated, block=True)
+            oversized.append(item)
     if len(untracked) > NOTICE_BODY_CHARS:
-        return _replacement(text, session_id)
-    return text
+        return _collapse(text, session_id, generated, block=block)
+    parts: list[str | _Reference] = [text]
+    for item in oversized:
+        reference = _reference(item.text, session_id, source=item.source, kind=item.kind)
+        parts = [piece for part in parts for piece in _replace(part, item.text, reference)]
+    return parts
+
+
+def _replace(part: str | _Reference, text: str, reference: str | _Reference) -> list[str | _Reference]:
+    if not isinstance(part, str) or text not in part:
+        return [part]
+    head, *tail = part.split(text)
+    pieces: list[str | _Reference] = [head]
+    for fragment in tail:
+        pieces.extend((reference, fragment))
+    return pieces
+
+
+def _is_block(response: dict, owner: dict, key: str) -> bool:
+    return (
+        key == "reason"
+        and response.get("decision") in ("block", "deny")
+        or key == "permissionDecisionReason"
+        and owner.get("permissionDecision") == "deny"
+        or key == "message"
+        and owner.get("behavior") == "deny"
+    )
 
 
 def bound_response(response: dict, session_id: str, generated: Sequence[GeneratedMessage] = ()) -> bool:
     fields = list(notice.model_context_fields(response))
-    original = [owner[key] for owner, key in fields]
-    bounded = [_bound_field(value, session_id, generated) for value in original]
-    if len("\n\n".join(bounded)) > HOOK_CONTEXT_CHARS:
-        index = next((i for i, (_, key) in enumerate(fields) if key == "ephemeralMessage"), None)
-        if index is not None:
-            fields[index][0]["ephemeralMessage"] = _replacement("\n\n".join(original[index:]), session_id)
+    originals = [owner[key] for owner, key in fields]
+    blocks = [_is_block(response, owner, key) for owner, key in fields]
+    plans = [_bound_field(text, session_id, generated, block=block) for text, block in zip(originals, blocks, strict=True)]
+    previews = ["".join(part if isinstance(part, str) else part.preview for part in plan) for plan in plans]
+    removed_steps = False
+    if len("\n\n".join(previews)) > HOOK_CONTEXT_CHARS:
+        index = next((i for i, (_, key) in enumerate(fields) if key == "ephemeralMessage"), len(fields))
+        plans = [
+            _collapse(text, session_id, generated, block=block)
+            for text, block in zip(originals[:index], blocks[:index], strict=True)
+        ]
+        if index < len(fields):
+            plans.append(_collapse("\n\n".join(originals[index:]), session_id, generated))
             for owner, key in fields[index + 1 :]:
                 del owner[key]
             response["injectSteps"] = [step for step in response["injectSteps"] if step]
-            fields, original = fields[:index], original[:index]
-        for (owner, key), value in zip(fields, original, strict=True):
-            owner[key] = _replacement(value, session_id, kind="notice" if key == "additionalContext" else "block")
-        return True
+            removed_steps = index + 1 < len(fields)
+            fields = fields[: index + 1]
+    bounded = ["".join(part if isinstance(part, str) else part.deliver() for part in plan) for plan in plans]
     for (owner, key), value in zip(fields, bounded, strict=True):
         owner[key] = value
-    return bounded != original
+    return removed_steps or bounded != originals
