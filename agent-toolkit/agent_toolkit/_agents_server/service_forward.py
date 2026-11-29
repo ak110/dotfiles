@@ -450,10 +450,11 @@ class _Forwarder:
         self.target: dict | None = None
         self.sent_at: dict[str | int, float] = {}
         self.abandoned: set[str | int] = set()
-        self.startup_messages: list[tuple[dict, dict | None]] | None = None
+        self.startup_messages: list[tuple[dict, bool]] | None = None
         self.discovery: _StartupDiscovery | None = None
         self._discovery_initialized = False
-        self.local_replies: dict[str | int, dict] = {}
+        self._discovery_listed = False
+        self.local_replies: set[str | int] = set()
         self._flushing = False
         self._output_lock = threading.Lock()
         self._stdin = os.dup(0)
@@ -461,10 +462,13 @@ class _Forwarder:
         self.watchdog = threading.Thread(target=self._watch, daemon=True)
 
     def output(self, message: dict) -> None:
-
         with self._output_lock:
-            sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
-            sys.stdout.buffer.flush()
+            self._write_output(message)
+
+    @staticmethod
+    def _write_output(message: dict) -> None:
+        sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
+        sys.stdout.buffer.flush()
 
     def _watch(self) -> None:
         """接続先世代が停止・凍結した間の要求を、無期限に待たせず配送未確定として返す。
@@ -525,12 +529,13 @@ class _Forwarder:
             if self.closed:
                 return
             if self.startup_messages is not None:
+                # pyfltr: allow-comment ローカル交換中に準備が終わっても、転送または失敗応答の対象から漏らさない。
+                self.startup_messages.append((message, False))
                 discovery = self.discovery
                 local = (method in ("initialize", "tools/list") and type(message.get("id")) in (str, int)) or (
                     method == "notifications/initialized" and "id" not in message and self._discovery_initialized
                 )
                 if not (local and discovery is not None and discovery.start()):
-                    self.startup_messages.append((message, None))
                     return
             else:
                 self.condition.wait_for(lambda: self.closed or not self._flushing)
@@ -538,25 +543,23 @@ class _Forwarder:
                 return
         assert discovery is not None
         response = discovery.exchange(message)
-        with self.condition:
-            if self.closed:
-                return
-            # pyfltr: allow-comment ローカル応答の確定よりreadyが先なら、同じ要求を通常どおり転送する。
-            if self.startup_messages is None:
-                self.condition.wait_for(lambda: self.closed or not self._flushing)
-                self._send(message)
-                return
-            if response is None or method == "notifications/initialized":
-                self.startup_messages.append((message, None))
-            elif method == "initialize" and "result" in response:
-                self._discovery_initialized = True
-                self.startup_messages.append((message, response))
-            elif method == "tools/list" and "result" in response:
-                self.startup_messages.append(({**message, "id": "startup-tools-" + uuid.uuid4().hex}, response))
-            if response:
-                self.output(response)
+        if not response:
+            return
+        # pyfltr: allow-comment 確定したローカル応答を通知や失敗応答より先に出力する。
+        with self._output_lock:
+            with self.condition:
+                if self.closed or self.startup_messages is None:
+                    return
+                if method == "initialize" and "result" in response:
+                    self._discovery_initialized = True
+                    self.startup_messages[-1] = (message, True)
+                else:
+                    self.startup_messages.pop()
+                    if method == "tools/list":
+                        self._discovery_listed = True
+            self._write_output(response)
 
-    def _send(self, message: dict, *, local_reply: dict | None = None) -> None:
+    def _send(self, message: dict, *, already_replied: bool = False) -> None:
         self.condition.wait_for(lambda: self.peer is not None or self.closed)
         if self.closed:
             return
@@ -566,8 +569,8 @@ class _Forwarder:
         elif method == "notifications/initialized":
             self.initialized = True
         if isinstance(method, str) and "id" in message:
-            if local_reply is not None:
-                self.local_replies[message["id"]] = local_reply
+            if already_replied:
+                self.local_replies.add(message["id"])
             else:
                 self.pending[message["id"]] = method
                 self.sent_at[message["id"]] = time.monotonic()
@@ -578,11 +581,11 @@ class _Forwarder:
         except OSError:
             self.peer = None
 
-    def _flush_startup(self, messages: list[tuple[dict, dict | None]]) -> None:
+    def _flush_startup(self, messages: list[tuple[dict, bool]]) -> None:
         try:
-            for message, local_reply in messages:
+            for message, already_replied in messages:
                 with self.condition:
-                    self._send(message, local_reply=local_reply)
+                    self._send(message, already_replied=already_replied)
         finally:
             with self.condition:
                 self._flushing = False
@@ -592,18 +595,21 @@ class _Forwarder:
         with self.condition:
             startup = self.startup_messages
             self.startup_messages = None
-        for message, local_reply in startup or ():
-            if local_reply is None and "id" in message and isinstance(method := message.get("method"), str):
-                self.output(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": message["id"],
-                        "error": {
-                            "code": -32000,
-                            "message": f"管理サービスの準備に失敗したため、{method} は未送信です。実行していません。",
-                        },
-                    }
-                )
+        if startup is None:
+            return
+        with self._output_lock:
+            for message, already_replied in startup:
+                if not already_replied and "id" in message and isinstance(method := message.get("method"), str):
+                    self._write_output(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": message["id"],
+                            "error": {
+                                "code": -32000,
+                                "message": f"管理サービスの準備に失敗したため、{method} は未送信です。実行していません。",
+                            },
+                        }
+                    )
 
     def attach(self, peer: Any) -> bool:
         service_transport.send(
@@ -621,6 +627,7 @@ class _Forwarder:
         with self.condition:
             startup = self.startup_messages
             self.startup_messages = None
+            listed_locally = startup is not None and self._discovery_listed
             if startup is not None:
                 self._flushing = bool(startup)
             if self.discovery is not None:
@@ -645,7 +652,7 @@ class _Forwarder:
                 # pyfltr: allow-comment 送信が完了する前でも応答を読み取れるよう、保留分は受信ループと並行して送る。
                 threading.Thread(target=self._flush_startup, args=(startup,), daemon=True).start()
             self.condition.notify_all()
-        if reinitialized:
+        if reinitialized or listed_locally:
             self._notify_tools_changed()
         return True
 
@@ -665,16 +672,12 @@ class _Forwarder:
                     self.pending.pop(message["id"], None)
                     self.sent_at.pop(message["id"], None)
                     self.progress += 1
-                    local_reply = self.local_replies.pop(message["id"], None)
+                    if message["id"] in self.local_replies:
+                        self.local_replies.discard(message["id"])
+                        continue
                     if message["id"] in self.abandoned:
                         self.abandoned.discard(message["id"])
                         continue
-                if local_reply is not None:
-                    local_tools = local_reply["result"].get("tools")
-                    remote_tools = message.get("result", {}).get("tools")
-                    if local_tools is not None and remote_tools is not None and remote_tools != local_tools:
-                        self._notify_tools_changed()
-                    continue
             self.output(message)
 
     def detach(self, peer: Any) -> None:

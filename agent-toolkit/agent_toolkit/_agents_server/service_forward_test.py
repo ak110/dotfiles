@@ -52,6 +52,36 @@ def test_plugin_from_any_checkout_reaches_forwarding_with_shared_state(tmp_path,
 # pylint: disable=protected-access
 
 
+def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
+    bridge.startup_messages = []
+    writing, release, stopped = threading.Event(), threading.Event(), threading.Event()
+    reply = {"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}
+    discovery = SimpleNamespace(start=lambda: True, exchange=lambda _message: reply, stop_discovery=stopped.set)
+    monkeypatch.setattr(bridge, "discovery", discovery)
+
+    def blocked_write(_data: bytes) -> None:
+        writing.set()
+        release.wait()
+
+    stdout = SimpleNamespace(buffer=SimpleNamespace(write=blocked_write, flush=lambda: None))
+    monkeypatch.setattr(service_forward, "sys", SimpleNamespace(stdout=stdout))
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    dispatch = threading.Thread(target=bridge._dispatch, args=(request,), daemon=True)
+    dispatch.start()
+    try:
+        assert writing.wait(5)
+        assert bridge.condition.acquire(blocking=False), "stdout出力中に状態ロックが保持されている"
+        bridge.condition.release()
+        bridge.close()
+        assert stopped.is_set()
+    finally:
+        release.set()
+        dispatch.join(5)
+        bridge.close()
+    assert not dispatch.is_alive()
+
+
 def _bridge(monkeypatch: pytest.MonkeyPatch, probe: str | None) -> tuple[service_forward._Forwarder, list[dict]]:
     monkeypatch.setattr(service_forward, "_STALL_SECONDS", 0.05)
     monkeypatch.setattr(service_forward, "_probe", lambda _target: probe)

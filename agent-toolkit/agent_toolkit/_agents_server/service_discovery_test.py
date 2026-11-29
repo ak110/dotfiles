@@ -20,6 +20,33 @@ _INITIALIZE = {
     "clientInfo": {"name": "discovery-test", "version": "1"},
 }
 _CALL = {"name": "list", "arguments": {}}
+_TOOLS_CHANGED = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
+
+_STALL_LOCAL_LIST = """
+import pathlib
+
+from agent_toolkit._agents_server import service_forward
+from agent_toolkit.agents_server_mcp import main
+
+exchange = service_forward._StartupDiscovery.exchange
+
+def stall(discovery, message):
+    if message.get("id") == 6:
+        with discovery._io:
+            pathlib.Path("discovery-in-flight").touch()
+            discovery._process.stdout.readline()
+        return None
+    return exchange(discovery, message)
+
+service_forward._StartupDiscovery.exchange = stall
+raise SystemExit(main())
+"""
+
+
+async def _wait_for_file(path: pathlib.Path) -> None:
+    async with asyncio.timeout(10):
+        while not path.is_file():
+            await asyncio.sleep(0.01)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="専用XDG_STATE_HOMEで実サービスとのローカルソケット接続を検証する")
@@ -31,6 +58,7 @@ _CALL = {"name": "list", "arguments": {}}
         ("publish", "publish-error"),
         ("ready", "invalid-ready"),
         ("ready", "different-generation"),
+        ("ready", "switch-after-ready"),
     ],
 )
 @pytest.mark.asyncio
@@ -58,15 +86,21 @@ async def test_stdio_discovery_while_preparing(
     generation, version = service_forward.code_identity(plugin, directory)
     registry = GenerationRegistry(directory)
     registry.reserve(generation, plugin, version)
-    if outcome == "different-generation":
+    changed = outcome == "different-generation"
+    switching = outcome == "switch-after-ready"
+    failing = outcome in ("publish-error", "invalid-ready")
+    if changed:
         generation = "new-generation"
         registry.reserve(generation, plugin, version)
-        list_tools = mcp_tools.mcp.list_tools
+    list_tools = mcp_tools.mcp.list_tools
+    release_tools, acknowledged = asyncio.Event(), asyncio.Event()
 
-        async def new_tools() -> list[Tool]:
-            return [tool for tool in await list_tools() if tool.name != "start"]
+    async def service_tools() -> list[Tool]:
+        if switching:
+            await release_tools.wait()
+        return [tool for tool in await list_tools() if not changed or tool.name != "start"]
 
-        monkeypatch.setattr(mcp_tools.mcp, "list_tools", new_tools)
+    monkeypatch.setattr(mcp_tools.mcp, "list_tools", service_tools)
 
     stalled, release, stop = asyncio.Event(), asyncio.Event(), asyncio.Event()
     publish = ServiceCoordinator.publish
@@ -92,27 +126,34 @@ async def test_stdio_discovery_while_preparing(
                 await gate()
                 if outcome == "invalid-ready":
                     arguments = ({"ready": False, "protocol": 1}, *arguments[1:])
-            if "protocolVersion" in payload.get("result", {}):
-                initialization.append(payload["result"])
+            result = payload.get("result")
+            if isinstance(result, dict):
+                if "protocolVersion" in result:
+                    initialization.append(result)
+                if changed and payload.get("id") != 5 and "tools" in result:
+                    arguments = ({"jsonrpc": "2.0", "id": payload["id"], "error": {"code": -32603, "message": "test error"}},)
         result = await call(peer, function, *arguments)
-        if function is service_transport.receive and "method" in result:
-            forwarded.append(result)
+        if function is service_transport.receive:
+            if "method" in result:
+                forwarded.append(result)
+            if result.get("kind") == "redirect_ack":
+                acknowledged.set()
         return result
 
     monkeypatch.setattr(ServiceCoordinator, "publish", gated_publish)
     monkeypatch.setattr(service_transport.AsyncPeer, "call", observe_peer)
     serving = asyncio.create_task(service.run(directory, generation, stop=stop))
+    next_process = None
     try:
         ready = directory / f"{generation}.json"
-        async with asyncio.timeout(10):
-            while not ready.is_file():
-                await asyncio.sleep(0.01)
-        if outcome == "different-generation":
+        await _wait_for_file(ready)
+        if changed:
             record = json.loads(ready.read_bytes())
             registry.publish(generation, endpoint=record["endpoint"], process=record["process"])
+        command = ("-c", _STALL_LOCAL_LIST) if failing else (str(plugin / "agent_toolkit" / "agents_server_mcp.py"),)
         process = await asyncio.create_subprocess_exec(
             sys.executable,
-            str(plugin / "agent_toolkit" / "agents_server_mcp.py"),
+            *command,
             cwd=tmp_path,
             env=environment,
             stdin=asyncio.subprocess.PIPE,
@@ -148,17 +189,24 @@ async def test_stdio_discovery_while_preparing(
             assert initialized["id"] == 1
             assert initialized["result"]["serverInfo"]["name"] == "agents_server"
             await send("notifications/initialized")
-            await send("tools/call", 2, _CALL)
-            await send("tools/call", 3, _CALL)
+            if switching:
+                await send("ping", 2)
+                await send("ping", 3)
+            else:
+                await send("tools/call", 2, _CALL)
+                await send("tools/call", 3, _CALL)
             await send("tools/list", 4)
             listed = await response(5)
             assert listed["id"] == 4
             assert listed["result"]["tools"]
             assert not forwarded
 
+            if failing:
+                await send("tools/list", 6)
+                await _wait_for_file(tmp_path / "discovery-in-flight")
             release.set()
-            if outcome in ("publish-error", "invalid-ready"):
-                for identifier in (2, 3):
+            if failing:
+                for identifier in (2, 3, 6):
                     error = await response(5)
                     assert error["id"] == identifier
                     assert "未送信" in error["error"]["message"]
@@ -168,10 +216,9 @@ async def test_stdio_discovery_while_preparing(
                 assert not forwarded
                 return
 
-            calls = []
-            changed = outcome == "different-generation"
-            updates = []
-            for _ in range(3 if changed else 2):
+            calls: list[dict] = []
+            updates: list[dict] = []
+            while len(calls) < 2:
                 reply = await response(5)
                 if "id" in reply:
                     calls.append(reply)
@@ -179,8 +226,41 @@ async def test_stdio_discovery_while_preparing(
                     updates.append(reply)
             assert {reply["id"] for reply in calls} == {2, 3}
             assert all("result" in reply and not reply["result"].get("isError") for reply in calls)
-            assert updates == ([{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}] if changed else [])
             assert initialized["result"]["capabilities"]["tools"]["listChanged"] is True
+            if switching:
+                next_generation = "next-generation"
+                registry.reserve(next_generation, plugin, version)
+                next_process = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "-m",
+                    "agent_toolkit._agents_server.service",
+                    str(directory),
+                    next_generation,
+                    cwd=tmp_path,
+                    env=environment,
+                )
+                next_ready = directory / f"{next_generation}.json"
+                await _wait_for_file(next_ready)
+                record = json.loads(next_ready.read_bytes())
+                registry.publish(next_generation, endpoint=record["endpoint"], process=record["process"])
+                await asyncio.wait_for(acknowledged.wait(), 5)
+                await send("ping", 7)
+                reply = await response(5)
+                while "id" not in reply:
+                    updates.append(reply)
+                    reply = await response(5)
+                assert reply == {"jsonrpc": "2.0", "id": 7, "result": {}}
+                assert updates == [_TOOLS_CHANGED, _TOOLS_CHANGED]
+                assert [item["method"] for item in forwarded] == [
+                    "initialize",
+                    "notifications/initialized",
+                    "ping",
+                    "ping",
+                ]
+                return
+            if not updates:
+                updates.append(await response(5))
+            assert updates == [_TOOLS_CHANGED]
             await send("tools/list", 5)
             remote_listed = await response(5)
             local_tools = listed["result"]["tools"]
@@ -197,12 +277,8 @@ async def test_stdio_discovery_while_preparing(
                 "tools/call",
                 "tools/call",
                 "tools/list",
-                "tools/list",
             ]
-            forwarded_ids = [item.get("id") for item in forwarded]
-            assert forwarded_ids[:4] == [1, None, 2, 3]
-            assert isinstance(forwarded_ids[4], str)
-            assert forwarded_ids[5:] == [5]
+            assert [item.get("id") for item in forwarded] == [1, None, 2, 3, 5]
         finally:
             release.set()
             if process.stdin is not None:
@@ -213,5 +289,13 @@ async def test_stdio_discovery_while_preparing(
                 process.kill()
                 await process.wait()
     finally:
+        release_tools.set()
         stop.set()
+        if next_process is not None and next_process.returncode is None:
+            next_process.terminate()
+            try:
+                await asyncio.wait_for(next_process.wait(), 5)
+            except TimeoutError:
+                next_process.kill()
+                await next_process.wait()
         await serving
