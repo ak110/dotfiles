@@ -28,7 +28,7 @@ const items = elements['detail-metadata'].children.map(item => ({
 process.stdout.write(JSON.stringify({items, heading: elements['detail-state'].textContent}));
 """
     )
-    assert result["heading"] == "受信"
+    assert result["heading"] == "inbox"
     assert [item["label"] for item in result["items"]] == [
         "対象リポジトリ",
         "出所",

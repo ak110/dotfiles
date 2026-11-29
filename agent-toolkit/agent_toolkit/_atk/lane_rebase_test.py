@@ -51,11 +51,13 @@ def test_legacy_rebase_migrates_without_losing_wi_mapping(tmp_path, monkeypatch,
     path.write_text(json.dumps(stored), encoding="utf-8")
     args = _integration_args(record, repo, manifest, head)
     code, _, stderr = _invoke(capsys, *args)
-    assert code == 2 and "plan-rewrite" in stderr
+    assert code == 2, stderr
+    assert "wi-processing-list-rewrite" in stderr
+    assert "wi-processing-list-commits" in stderr
     assert json.loads(path.read_text(encoding="utf-8"))["integration"] == legacy
     _plan_operation(
         capsys,
-        "plan-rewrite",
+        "wi-processing-list-rewrite",
         "--worktree",
         str(tree),
         "--previous-head",
@@ -109,7 +111,9 @@ def test_merge_conflict_resolution_and_wi_assignment(tmp_path, monkeypatch, caps
     (tree / "shared").write_text("両側の成果", encoding="utf-8")
     merged = git_repository.commit_all(tree, "競合解消")
     _record_wi_commit(capsys, handoff, tree, wi, merged, old, step="競合解消", result="両側の要求を保持")
-    output, _ = _plan_operation(capsys, "plan-commits", str(handoff), "--worktree", str(tree), "--handoff", "--allowed-awi", wi)
+    output, _ = _plan_operation(
+        capsys, "wi-processing-list-commits", str(handoff), "--worktree", str(tree), "--handoff", "--allowed-awi", wi
+    )
     commits = json.loads(output)["commits"]
     assert {git_repository.git_output(tree, "rev-parse", oid) for oid in commits} == {old, merged}
     value["wis"] = [{"name": wi, "commit_record": str(handoff), "commands": [_adopt_argv(repo, wi, commits)]}]
