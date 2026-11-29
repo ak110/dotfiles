@@ -1,15 +1,20 @@
+# pylint: disable=protected-access
+
 import datetime
 import json
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from pyfltr.command import execution_slot
 
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._common.session_registry import LaunchInfo, ResumeInfo
 from agent_toolkit._hooks import progress_evidence, progress_self_check
+from agent_toolkit._plan import locations, owner_records
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
@@ -28,18 +33,18 @@ def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
         return progress_self_check.transfers(tmp_path, assigned, frozenset({target}), 1800.0)
 
     assigned = progress_evidence.Assignments(complete=True, live_sessions=frozenset({previous}))
-    write(新担当=None)
+    write(**{"新担当": None})
     assert "未実行" in details()[0]
-    write(新担当=successor, 再確認時刻="1970-01-01T01:00:00+00:00", 待機理由="既存の正式検証が終了するまで")
+    write(**{"新担当": successor, "再確認時刻": "1970-01-01T01:00:00+00:00", "待機理由": "既存の正式検証が終了するまで"})
     assert "待機中" in details()[0]
-    write(新担当=successor)
+    write(**{"新担当": successor})
     assigned.live_sessions = frozenset({previous, successor})
     assert "起動受付のみ" in details()[0]
     assigned.receipts.add((successor, target, wi))
     assert "旧担当の終了待ち" in details()[0]
     assigned.terminal_sessions.add(previous)
     assigned.live_sessions = frozenset({successor})
-    assert details() == ()
+    assert not details()
     assigned.terminal_sessions.clear()
     assigned.receipts.clear()
     assigned.live_sessions = None
@@ -184,7 +189,7 @@ def test_unpushed_integration_uses_tracking_ref_not_old_selection_mark(tmp_path)
 
     assert progress_evidence.awaiting_push(scope, assigned, frozenset({old, new})) == (new,)
     git_repository.run_git(worktree, "update-ref", ref, "HEAD")
-    assert progress_evidence.awaiting_push(scope, assigned, frozenset({old, new})) == ()
+    assert not progress_evidence.awaiting_push(scope, assigned, frozenset({old, new}))
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -218,11 +223,11 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
         progress_evidence._read_review(assigned, "reviewer", info, {"対象HEAD": head, "round": round_number}, active, 4000.0)
 
     record(1000.0, round_number="1")
-    assert progress_evidence.review_problems(assigned) == ()
+    assert not progress_evidence.review_problems(assigned)
     record(2000.0)
     assert progress_evidence.review_problems(assigned) == ((*current_lane, "実行レビュー第2回の未解決1件"),)
     record(2100.0, active=True, round_number="3")
-    assert progress_evidence.review_problems(assigned) == ()
+    assert not progress_evidence.review_problems(assigned)
 
     git_repository.run_git(worktree, "commit", "--allow-empty", "-m", "再レビュー対象")
     latest = git_repository.git_output(worktree, "rev-parse", "HEAD")
@@ -233,17 +238,21 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
     record(2300.0, round_number="3", body=f"レビューHEAD: {latest}\n未解決の指摘数: 2\n")
     assert progress_evidence.review_problems(assigned) == ((*current_lane, "実行レビュー第3回の未解決2件"),)
     record(2400.0, round_number="3", body=f"レビューHEAD: {head}\n未解決の指摘数: 2\n")
-    assert progress_evidence.review_problems(assigned) == ()
+    assert not progress_evidence.review_problems(assigned)
 
 
-@pytest.mark.parametrize(("same_head", "initial_round"), [(False, 2), (True, 1), (True, 2)])
-def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, same_head, initial_round):
+@pytest.mark.parametrize(
+    ("same_head", "initial_round", "supplement"),
+    [(False, 2, False), (True, 1, False), (True, 2, False), (True, 1, True)],
+)
+def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, same_head, initial_round, supplement):
     from agent_toolkit._common import session_record_paths  # pylint: disable=import-outside-toplevel
 
     first_head = "a" * 40
     final_head = first_head if same_head else "b" * 40
-    first = f"レビューHEAD: {first_head}\n未解決の指摘数: 3"
     failed = f"レビューHEAD: {first_head}\n未解決の指摘数: 2"
+    repeated = same_head and initial_round == 2
+    first = failed if repeated else f"レビューHEAD: {first_head}\n未解決の指摘数: 3"
     passed = f"レビューHEAD: {final_head}\n未解決の指摘数: 0"
     record = tmp_path / "review.jsonl"
     monkeypatch.setattr(session_record_paths, "find_codex_records", lambda _session: (record,))
@@ -271,6 +280,11 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
     followups = (f"再レビューせよ\nround: {initial_round + 2}\n対象HEAD: {final_head}",)
     if same_head:
         followups = (f"再レビューせよ\nround: {initial_round + 1}\n対象HEAD: {first_head}", *followups)
+    first_turns = ((1, first),) if same_head else ()
+    if supplement:
+        followups = ("補足: 先ほどの根拠を確認", *followups)
+        first_turns += ((2, "根拠を確認した。"),)
+    failure_turn = 3 if supplement else 2
     info = ResumeInfo(
         "codex",
         str(tmp_path),
@@ -278,10 +292,10 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         None,
         "review",
         "delegate",
-        3,
+        failure_turn + 1,
         "completed",
         LaunchInfo(
-            final_responses=(((1, first),) if same_head else ()) + ((2, failed), (3, passed)),
+            final_responses=first_turns + ((failure_turn, failed), (failure_turn + 1, passed)),
             followup_prompts=followups,
         ),
         session_updated_at="1970-01-01T01:00:00+00:00",
@@ -290,12 +304,21 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
     progress_evidence._read_review(
         assigned, "review", info, {"対象HEAD": first_head, "round": str(initial_round)}, False, 4000.0
     )
-    expected = {("review", 2): 3000.0}
-    if same_head and initial_round == 2:
+    expected = {("review", failure_turn): 3000.0}
+    if repeated:
         expected[("review", 1)] = 1800.0
     assert assigned.review_failures == expected
     assert assigned.latest_review[tmp_path] == (3600.0, final_head, None)
     assert not assigned.review_history_missing
+
+    if repeated:
+        record.write_text(entry("1970-01-01T00:50:00+00:00", failed), encoding="utf-8")
+        missing = progress_evidence.Assignments()
+        progress_evidence._read_review(
+            missing, "review", info, {"対象HEAD": first_head, "round": str(initial_round)}, False, 4000.0
+        )
+        assert missing.review_failures == {}
+        assert missing.review_history_missing
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
@@ -361,10 +384,6 @@ def test_wi_elapsed_uses_separate_observed_work_sizes(tmp_path):
 
 @pytest.mark.parametrize("occupied", [False, True])
 def test_verification_slot_evidence_does_not_claim_a_lane_wait(monkeypatch, occupied):
-    from types import SimpleNamespace
-
-    from pyfltr.command import execution_slot
-
     monkeypatch.setattr(execution_slot, "slot_count", lambda: 2)
     owners = [SimpleNamespace(is_alive=lambda: True)] * (2 if occupied else 1)
     monkeypatch.setattr(execution_slot, "read_owners", lambda: owners)
@@ -374,8 +393,6 @@ def test_verification_slot_evidence_does_not_claim_a_lane_wait(monkeypatch, occu
 
 
 def test_owned_plan_assignment_uses_current_related_wis_not_title(tmp_path, monkeypatch):
-    from agent_toolkit._plan import locations, owner_records
-
     monkeypatch.setattr(locations, "working_plans_root", lambda: tmp_path)
     lane = tmp_path / "lane"
     wi = "20261129-111054-001.md"

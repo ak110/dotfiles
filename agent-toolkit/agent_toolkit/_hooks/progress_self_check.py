@@ -851,6 +851,9 @@ def _new_wi_text(
 
     now = time.time() if now is None else now
     unavailable = unavailable_throughput(now) if include_current else ""
+    context: dict = {}
+    previous: float | None = None
+    records: list[dict] = []
     try:
         if include_current:
             context = read_state(session_id) if state is None else state

@@ -190,7 +190,7 @@ def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] |
     missing = not verification
     for run in verification:
         status = run.get("wrapper_exit_code") if isinstance(run, dict) else None
-        if type(status) is not int:
+        if not isinstance(status, int) or isinstance(status, bool):
             missing = True
             continue
         body = checked(partial(_source, root, run.get("record_path")), "")
@@ -648,17 +648,18 @@ def _read_review(result: Assignments, session: str, info: ResumeInfo, inputs: di
     expected_head = inputs.get("対象HEAD", "")
     round_number = inputs.get("round", "1")
     rounds = {expected_head: {round_number}}
-    turn_inputs = [(expected_head, round_number)]
+    turn_inputs: list[tuple[str, str] | None] = [(expected_head, round_number)]
     for followup in info.launch_info.followup_prompts:
         lines = followup.partition("\n## 補足\n")[0].splitlines()
-        if lines and lines[0] == "再レビューせよ":
+        is_review = bool(lines and lines[0] == "再レビューせよ")
+        if is_review:
             round_number = evidence_field(lines[1:], "round", bullet=False) or ""
             expected_head = evidence_field(lines[1:], "対象HEAD", bullet=False) or expected_head
             rounds.setdefault(expected_head, set()).add(round_number)
-            turn_inputs.append((expected_head, round_number))
+        turn_inputs.append((expected_head, round_number) if is_review else None)
     if not active and info.status in {"failed", "interrupted"}:
         problem = "実行レビューの終了を確認（結果なし）"
-    history: dict[int, str] = {}
+    history: set[int] = set()
     for turn, response in info.launch_info.final_responses:
         fields = _review_fields(session, response)
         if fields is None:
@@ -671,24 +672,20 @@ def _read_review(result: Assignments, session: str, info: ResumeInfo, inputs: di
                 result.review_failures[(session, turn)] = when
         elif remaining and turn < info.turn_seq:
             candidates = rounds.get(reviewed_head, set())
-            if len(turn_inputs) == info.turn_seq == len(info.launch_info.followup_prompts) + 1 and 1 <= turn < info.turn_seq:
-                turn_head, turn_round = turn_inputs[turn - 1]
-                if turn_head == reviewed_head and re.fullmatch(r"[0-9]{1,6}", turn_round):
-                    candidates = {turn_round}
+            if len(turn_inputs) == info.turn_seq and turn > 0:
+                request = turn_inputs[turn - 1]
+                if request is None:
+                    continue
+                candidates = {request[1]} if request[0] == reviewed_head else set()
             later = {value for value in candidates if re.fullmatch(r"[0-9]{1,6}", value) and int(value) > 1}
             if later and candidates == later:
-                history[turn] = response.strip()
+                history.add(turn)
             elif later or not candidates:
                 result.review_history_missing = True
     if history:
-        timestamps: dict[str, float] = checked(
-            partial(review_response_times, session, info.engine, set(history.values()), now), {}
-        )
-        for turn, response in history.items():
-            if response in timestamps:
-                result.review_failures[(session, turn)] = timestamps[response]
-            else:
-                result.review_history_missing = True
+        timestamps = review_response_times(session, info.engine, history, info.launch_info.final_responses, now)
+        result.review_failures.update({(session, turn): timestamps[turn] for turn in history & timestamps.keys()})
+        result.review_history_missing |= not history <= timestamps.keys()
     if previous is None or previous[0] < when:
         result.latest_review[cwd] = (when, expected_head, problem)
 

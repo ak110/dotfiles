@@ -12,14 +12,30 @@ from agent_toolkit._git import command as git
 _MAX_RECORD_BYTES = 512 * 1024
 
 
-def review_response_times(session: str, engine: str, wanted: set[str], now: float) -> dict[str, float]:
+def review_response_times(
+    session: str, engine: str, wanted_turns: set[int], responses: tuple[tuple[int, str], ...], now: float
+) -> dict[int, float]:
+    wanted = {body.strip() for turn, body in responses if turn in wanted_turns}
+    turns: dict[str, set[int]] = {}
+    for turn, body in responses:
+        if (text := body.strip()) in wanted:
+            turns.setdefault(text, set()).add(turn)
+    stamps: dict[str, set[float]] = checked(partial(_review_text_timestamps, session, engine, wanted, now), {})
+    return {
+        turn: stamp
+        for text, expected in turns.items()
+        if len(matches := stamps.get(text, set())) == len(expected)
+        for turn, stamp in zip(sorted(expected), sorted(matches), strict=True)
+    }
+
+
+def _review_text_timestamps(session: str, engine: str, wanted: set[str], now: float) -> dict[str, set[float]]:
     from agent_toolkit._common import session_record_paths  # pylint: disable=import-outside-toplevel
 
     if engine not in {"claude", "codex"}:
         return {}
     locate = session_record_paths.find_codex_records if engine == "codex" else session_record_paths.find_claude_records
-    found: dict[str, float] = {}
-    ambiguous: set[str] = set()
+    found: dict[str, set[float]] = {}
     for path in locate(session):
         with path.open("rb") as stream:
             offset = max(0, path.stat().st_size - _MAX_RECORD_BYTES)
@@ -44,10 +60,8 @@ def review_response_times(session: str, engine: str, wanted: set[str], now: floa
                 ).strip()
                 if text not in wanted or (stamp := checked(partial(read_timestamp, row.get("timestamp"), now), None)) is None:
                     continue
-                if text in found and found[text] != stamp:
-                    ambiguous.add(text)
-                found[text] = stamp
-    return {text: stamp for text, stamp in found.items() if text not in ambiguous}
+                found.setdefault(text, set()).add(stamp)
+    return found
 
 
 def _processing_times(notes: pathlib.Path, now: float) -> dict[str, float] | None:

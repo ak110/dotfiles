@@ -1,5 +1,7 @@
 """送達後の終了応答と、未送達の本文への切替をStop入力で確かめる。"""
 
+# pylint: disable=protected-access
+
 import json
 import pathlib
 

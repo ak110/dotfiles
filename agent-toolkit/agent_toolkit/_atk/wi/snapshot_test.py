@@ -6,7 +6,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config
-from agent_toolkit._atk.wi import listing, snapshot
+from agent_toolkit._atk.wi import listing, readiness, snapshot
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
@@ -364,8 +364,6 @@ def test_first_circuit_list_contract(tmp_path, monkeypatch, configured, explicit
 
 
 def test_point_keeps_available_target_when_another_readiness_fails(tmp_path, monkeypatch):
-    from agent_toolkit._atk.wi import readiness
-
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, initial_branch="main")
     name = "20261123-140000-001.md"
@@ -373,7 +371,7 @@ def test_point_keeps_available_target_when_another_readiness_fails(tmp_path, mon
     good = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     bad = config.ConfiguredRepository("github.com/example/bar", tmp_path, tmp_path / ".git")
     calculate = readiness.calculate_readiness
-    syncs = []
+    syncs: list[pathlib.Path] = []
 
     def partial_readiness(private_notes, target, **kwargs):
         if target == bad.repo_id:
