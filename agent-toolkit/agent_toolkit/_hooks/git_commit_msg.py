@@ -197,7 +197,7 @@ def _correct_attribution(message_path: pathlib.Path, body: bytes, original: dict
             )
             return 1
         message_path.write_bytes(updated.stdout)
-        print(f"コミットの帰属行を自動補正しました: {trailer}", file=sys.stderr)
+        next_action.report(f"コミットの帰属行を自動補正しました: {trailer}", next_action="追加の操作は不要です。")
     return 0
 
 

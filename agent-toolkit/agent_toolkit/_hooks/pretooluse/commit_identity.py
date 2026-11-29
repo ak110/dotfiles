@@ -140,8 +140,8 @@ def commit_trailer_notice(payload: dict, cwd: str, *, is_codex: bool) -> str | N
     if trailer is None:
         return None
     return _llm_notice(
-        f"読取時点に観測したモデルと推論量の帰属行: {trailer}。帰属行の補正は有効なGit hookに任せてください。"
-        "Git hookが無い時は、通常のコミットの直前に現在の観測を確かめて1行入れてください。"
+        f"読取時点に観測したモデルと推論量の帰属行: {trailer}。帰属行の補正は有効なGitのフックに任せてください。"
+        "Gitのフックが無い時は、通常のコミットの直前に現在の観測を確かめて1行入れてください。"
         "明示指定と無効化の方針は`agent-toolkit:atk-mode/references/commit-message.md`「`Co-Authored-By:`」を参照してください。",
         tag="notice",
     )
