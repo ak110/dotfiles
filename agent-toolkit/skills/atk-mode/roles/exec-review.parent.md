@@ -104,6 +104,7 @@
 
 `agent-toolkit:atk-mode/playbooks/subagent.md`「返却形式の受け渡し」に従う。
 完成条件証拠の提出を求められた場合は、末尾に`agent-toolkit:atk-mode/references/review-record.md`「条件別判定行の形式」の判定行を全条件の数だけ書き、求められていなければ判定行を置かない。
+固定対象を持つWIでは、`agent-toolkit:atk-mode/references/review-record-acceptance.md`「固定対象の確認」が定める固定対象証拠の行も末尾に置く。
 一般的な要約などの地の文は加えず、役割固有の規定行だけを返す。
 
 ```text
