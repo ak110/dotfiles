@@ -470,6 +470,9 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
         }""")
         await page.set_viewport_size({"width": 320, "height": 664})
         assert await page.locator("#screen-sessions main").evaluate("main => main.scrollWidth === main.clientWidth")
+        prior, later = await previous_match.bounding_box(), await next_match.bounding_box()
+        assert prior is not None and later is not None
+        assert prior["y"] == pytest.approx(later["y"], abs=1)
     finally:
         await touch.close()
 
