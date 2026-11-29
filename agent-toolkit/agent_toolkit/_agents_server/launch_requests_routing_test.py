@@ -231,6 +231,10 @@ def test_fix_owner_launch_does_not_need_lane_inputs(kind: str, tmp_path: pathlib
         if name not in _LANE_OWNER_INPUTS
     }
     extra_params["担当種別"] = kind
+    if kind == "レビュー修正担当":
+        table = tmp_path / "review.exec-review.tsv"
+        table.write_text("", encoding="utf-8")
+        extra_params["レビュー指摘管理表"] = str(table)
 
     assert launch_requests._validate_required_prompt_inputs(task_document, extra_params) is None
 

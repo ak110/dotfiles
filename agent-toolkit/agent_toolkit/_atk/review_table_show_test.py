@@ -13,7 +13,7 @@ from agent_toolkit._atk import review_table as table
 from agent_toolkit._atk import review_table_format
 from agent_toolkit._common import next_action
 from agent_toolkit._testing import review_bodies
-from agent_toolkit._testing.review_table_support import _COMPAT_TRACK, _TRACK, _isolated_home
+from agent_toolkit._testing.review_table_support import _COMPAT_TRACK, _TRACK, _isolated_home, repair_decision
 
 __all__ = ["_isolated_home"]
 
@@ -68,10 +68,12 @@ def test_public_summary_counts_current_unanswered_rows_without_waiting_for_respo
     path = tmp_path / "plan.exec-review.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, "module.py:10", "再指摘")
+    table.record_decision(path, 1, repair_decision())
     table.respond(path, "1", _TRACK, "module.py:10", "再指摘", review_bodies.response_body("修正済み"), "")
     table.add(path, "1", _TRACK, "module.py:11", "過去の未応答")
     table.add(path, "2", _TRACK, "module.py:10", "再指摘")
     table.add(path, "2", _TRACK, "module.py:20", "対応不要")
+    table.record_decision(path, 4, repair_decision("不採用", scope="通常利用での実害"))
     table.respond(path, "2", _TRACK, "module.py:20", "対応不要", "", review_bodies.reason_body("確定要件と一致する"))
     table.add(path, "2", "independent", "module.py:30", "別track")
     capsys.readouterr()
@@ -136,7 +138,7 @@ def test_respond_matches_compat_track_and_rewrites_all_rows_canonically(tmp_path
     """応答更新は保存済み旧trackへ一致し、同時に全行を正規値へ移行する。"""
     path = tmp_path / "review.tsv"
     rows = (
-        ("1", _COMPAT_TRACK, "module.py:10", "更新対象", "詳細", "", "", ""),
+        ("1", _COMPAT_TRACK, "module.py:10", "更新対象", "詳細", "yes", "旧応答", ""),
         ("1", _COMPAT_TRACK, "module.py:20", "別の指摘", "詳細", "対応済み", ""),
     )
     path.write_text(
@@ -207,7 +209,7 @@ def test_show_jsonl_filters_decoded_rows_by_track(
 
 def test_legacy_seven_columns_are_read_and_rewritten_as_eight_columns(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "review.tsv"
-    legacy = ("1", _TRACK, "位置", "指摘", "", "", "")
+    legacy = ("1", _TRACK, "位置", "指摘", "", "旧応答", "")
     path.write_text("\t".join(json.dumps(value, ensure_ascii=False) for value in legacy) + "\n", encoding="utf-8")
 
     assert table.validate(path, require_responses=False) == 0
@@ -270,6 +272,7 @@ def test_add_accepts_all_level_values_and_respond_preserves_level(tmp_path: path
     path = tmp_path / f"{level}.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, "位置", "指摘", level)
+    table.record_decision(path, 1, repair_decision())
     table.respond(path, "1", _TRACK, "位置", "指摘", review_bodies.response_body("修正した"), "")
     row = [json.loads(cell) for cell in path.read_text(encoding="utf-8").splitlines()[0].split("\t")]
     assert row[4] == level
@@ -348,6 +351,7 @@ def test_public_summary_guides_history_without_deciding_issue_identity(
 ) -> None:
     path = tmp_path / "space dir" / name
     table.add(path, "1", _TRACK, "module.py:10", "完成条件4: 取得失敗時に記録へ進む")
+    table.record_decision(path, 1, repair_decision())
     table.respond(path, "", "", "", "", review_bodies.response_body("初回修正"), "", row_id=1)
     table.add(path, "2", "independent", "module.py:11", "他trackの指摘")
     table.add(path, "2", _TRACK, "module.py:20", "完成条件4: 入力形式が異なる条件で失敗する")

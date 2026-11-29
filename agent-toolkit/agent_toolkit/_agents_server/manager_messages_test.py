@@ -29,6 +29,7 @@ from agent_toolkit._testing.agents_server_support import (
     claude_manager,
     install_backend,
 )
+from agent_toolkit._testing.review_table_support import repair_decision
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -543,6 +544,8 @@ async def test_rereview_delivery_waits_for_previous_findings(
         if case in {"answered", "ci-answered", "old-round"}:
             if case == "old-round":
                 review_table.add(table, "2", "exec-review", "module.py:11", "指摘")
+            row_id = 2 if case == "old-round" else 1
+            review_table.record_decision(table, row_id, repair_decision("不採用", scope="通常利用での実害"))
             review_table.respond(
                 table,
                 "2",

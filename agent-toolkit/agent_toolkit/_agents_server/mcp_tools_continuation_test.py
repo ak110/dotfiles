@@ -12,7 +12,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from agent_toolkit._agents_server import launch_requests, mcp_tools, session_handoff, state
-from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk import managed_temp, review_table, review_table_format
 from agent_toolkit._common import delegated_session
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_mcp_tools_support import _start_exec_review_session, _write_review_plan
@@ -484,9 +484,9 @@ async def test_declared_role_continuations_keep_required_inputs(
 ) -> None:
     table = tmp_path / "review.tsv"
     if params.get("レビュー指摘管理表") in ("@table", "@tables"):
-        table.write_text("指摘の記録\n", encoding="utf-8")
+        table.write_text("", encoding="utf-8")
         other_table = tmp_path / "別計画の review.tsv"
-        other_table.write_text("別計画の指摘\n", encoding="utf-8")
+        other_table.write_text("", encoding="utf-8")
         value = str(table) if params["レビュー指摘管理表"] == "@table" else json.dumps([str(table), str(other_table)])
         params = {**params, "レビュー指摘管理表": value}
     _recording_candidates(monkeypatch)
@@ -554,3 +554,56 @@ async def test_declared_role_continuations_keep_required_inputs(
                 assert "最小の再実行形" in str(raised.value)
                 assert len(backend.prompts) == received
                 assert session.followup_prompts == history
+
+
+@pytest.mark.asyncio
+async def test_repair_request_checks_saved_comparison_before_delivery(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    table = tmp_path / "repair.exec-review.tsv"
+    review_table.add(table, "4", "exec-review", "置換キー", "変更が反映されない", "仕様")
+    review_table.add(table, "5", "exec-review", "配送順", "確定した訂正が配送不明欄に残る", "仕様")
+    base = (
+        "採否: 採用\n判定対象: 元の要件・完成条件の未達\n発生条件と頻度: 合成条件で再現、通常は未計測\n"
+        "最大の影響: 変更が確定しない\n処置量: 条件分岐1件\n"
+        "比較の根拠: 現行の更新と配送履歴を分ける\n同一論点の前回行: 行1"
+    )
+    rows = review_table.read_rows(table)
+    rows[1][3] = review_table_format.issue_with_decision(rows[1][3], base)
+    table.write_text(
+        "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n" for row in rows), encoding="utf-8"
+    )
+    extra = {"レビュー指摘管理表": str(table)}
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        lane_inputs = _observed_input_params("exec.subagent.md", tmp_path)
+        started = await mcp_tools.start(str(tmp_path), subagent_md_path="exec", extra_params=lane_inputs)
+        session = manager.sessions[started["session_id"]]
+        continuation = {"session_id": started["session_id"], "instruction": "レビュー指摘の対応をせよ", "extra_params": extra}
+        recovery = {
+            "cwd": str(tmp_path),
+            "subagent_md_path": "exec",
+            "extra_params": {
+                "担当種別": "レビュー修正担当",
+                "書込担当一覧": lane_inputs["書込担当一覧"],
+                "引き継ぎ記録先": lane_inputs["引き継ぎ記録先"],
+                **extra,
+            },
+        }
+        delivery_count = len(backend.prompts)
+        for tool, params in (("send_message", continuation), ("start", recovery)):
+            with pytest.raises(ToolError, match="維持:"):
+                await mcp_tools.mcp.call_tool(tool, params)
+        assert len(backend.prompts) == delivery_count
+        assert not session.followup_prompts
+        review_table.record_decision(
+            table,
+            2,
+            base + "\n維持: 例外を増やす\n縮小: 確定と更新を分離\n置換: イベント列"
+            "\n保つ要求: 既存の依頼を維持\n方式の結論: 縮小",
+        )
+        await mcp_tools.mcp.call_tool("send_message", continuation)
+        assert str(table) in delivery_payload(backend.prompts[-1])
+        await mcp_tools.mcp.call_tool("start", recovery)
+        assert str(table) in delivery_payload(backend.prompts[-1])
