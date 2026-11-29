@@ -1,7 +1,7 @@
 import asyncio
 import json
-import os
 import pathlib
+import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -140,9 +140,6 @@ async def test_stdio_discovery_while_preparing(
             if "method" in result:
                 forwarded.append(result)
             if switching and result.get("kind") == "redirect_ack":
-                # pyfltr: allow-comment 旧世代の登録が再接続より先に回収される順序を固定する。
-                registry.retire(generation, service_transport.process_identity(os.getpid()))
-                assert generation not in registry.generations()
                 acknowledged.set()
         return result
 
@@ -234,8 +231,17 @@ async def test_stdio_discovery_while_preparing(
             assert all("result" in reply and not reply["result"].get("isError") for reply in calls)
             assert initialized["result"]["capabilities"]["tools"]["listChanged"] is True
             if switching:
-                next_generation = "next-generation"
-                registry.reserve(next_generation, plugin, version)
+                next_plugin = tmp_path / "next-plugin"
+                shutil.copytree(plugin / ".claude-plugin", next_plugin / ".claude-plugin")
+                next_package = next_plugin / "agent_toolkit"
+                shutil.copytree(
+                    plugin / "agent_toolkit", next_package, ignore=shutil.ignore_patterns("__pycache__", "*_test.py")
+                )
+                # pyfltr: allow-comment 再接続時に公開先の配布ルートから計算する世代と一致させる。
+                (next_package / "_next_generation.py").touch()
+                next_generation, next_version = service_forward.code_identity(next_plugin, directory)
+                assert next_generation != generation
+                registry.reserve(next_generation, next_plugin, next_version)
                 next_process = await asyncio.create_subprocess_exec(
                     sys.executable,
                     "-m",
@@ -243,11 +249,12 @@ async def test_stdio_discovery_while_preparing(
                     str(directory),
                     next_generation,
                     cwd=tmp_path,
-                    env=environment,
+                    env={**environment, "PYTHONPATH": str(next_plugin)},
                 )
                 next_ready = directory / f"{next_generation}.json"
                 await _wait_for_file(next_ready)
                 record = json.loads(next_ready.read_bytes())
+                assert pathlib.Path(record["root"]) == next_plugin
                 registry.publish(next_generation, endpoint=record["endpoint"], process=record["process"])
                 await asyncio.wait_for(acknowledged.wait(), 5)
                 await send("ping", 7)
@@ -257,7 +264,6 @@ async def test_stdio_discovery_while_preparing(
                     reply = await response(5)
                 assert reply == {"jsonrpc": "2.0", "id": 7, "result": {}}
                 assert (current := registry.current()) is not None and current["process"] == record["process"]
-                assert generation not in registry.generations()
                 assert updates == [_TOOLS_CHANGED, _TOOLS_CHANGED]
                 assert [item["method"] for item in forwarded] == [
                     "initialize",

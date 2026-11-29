@@ -97,13 +97,14 @@ async def test_discovery_does_not_retain_versioned_distribution(
     plugin = pathlib.Path(__file__).resolve().parents[2]
     version = json.loads((plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
     source = tmp_path / "distribution" / version
-    _copy_plugin_distribution(plugin, source)
+    for directory in (".claude-plugin", "agent_toolkit"):
+        shutil.copytree(plugin / directory, source / directory, ignore=shutil.ignore_patterns("__pycache__", "*_test.py"))
     environment = _real_mcp_environment(tmp_path, tmp_path_factory, host_environ)
     parameters = StdioServerParameters(
         command=sys.executable,
         args=["-m", "agent_toolkit._agents_server.mcp_discovery"],
         cwd=source,
-        env={**environment, "PYTHONPATH": str(source)},
+        env={**environment, "PYTHONPATH": str(source), "PYTHONDONTWRITEBYTECODE": "1"},
     )
     async with stdio_client(parameters) as streams, ClientSession(*streams) as client:
         await client.initialize()
