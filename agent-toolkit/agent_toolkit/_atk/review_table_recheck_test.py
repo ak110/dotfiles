@@ -11,7 +11,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
 from agent_toolkit._atk import review_table_format
 from agent_toolkit._testing import review_bodies
-from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home
+from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, repair_decision
 
 __all__ = ["_isolated_home"]
 
@@ -101,6 +101,8 @@ def test_respond_rejects_fractional_count_and_recheck_label(tmp_path: pathlib.Pa
 def _answered_round_one(path: pathlib.Path) -> None:
     table.add(path, "1", _TRACK, "module.py:10", review_bodies.issue_body("指摘A"), "仕様")
     table.add(path, "1", _TRACK, "module.py:20", review_bodies.issue_body("指摘B"), "仕様")
+    table.record_decision(path, 1, repair_decision())
+    table.record_decision(path, 2, repair_decision("不採用", scope="通常利用での実害"))
     table.respond(path, "", "", "", "", review_bodies.response_body("直した"), "", row_id=1)
     table.respond(path, "", "", "", "", "", review_bodies.reason_body("README.md:10の既存契約"), row_id=2)
 
@@ -183,6 +185,9 @@ def test_recheck_correction_appends_and_reuses_or_withdraws_carried_row(tmp_path
     assert review_table_format.response_state(rows[2]) == "unanswered"
     assert table.summary(path, 2).get("recheck_counts") == {"完了": 0, "対応不十分": 0, "未対応": 1}
 
+    with pytest.raises(ValueError, match="直前ラウンド"):
+        table.record_decision(path, 3, repair_decision())
+    table.record_decision(path, 3, repair_decision(preceding_row=1))
     table.respond(path, "", "", "", "", review_bodies.response_body("残りも直した", acceptance="abc1234で確認"), "", row_id=3)
     saved = path.read_bytes()
     assert _cli_recheck(tmp_path, path, 1, "2", "完了") != 0
@@ -236,6 +241,7 @@ def test_recheck_rejects_round_before_current_round(tmp_path: pathlib.Path) -> N
     assert _cli_recheck(tmp_path, path, 1, "2", "完了") == 0
     assert _cli_recheck(tmp_path, path, 2, "2", "完了") == 0
     table.add(path, "3", _TRACK, "module.py:30", review_bodies.issue_body("指摘C", "新しい変更"), "仕様")
+    table.record_decision(path, 3, repair_decision())
     table.respond(path, "", "", "", "", review_bodies.response_body("直した"), "", row_id=3)
     saved = path.read_bytes()
     assert _cli_recheck(tmp_path, path, 1, "2", "未対応", review_bodies.issue_body("指摘Aの残り")) != 0
@@ -389,6 +395,7 @@ def test_recheck_rejects_rows_outside_previous_answered_findings(tmp_path: pathl
     table.add(path, "1", _TRACK, "担当の記録: 統合時の競合解消", "競合を解消した", "詳細")
     table.respond(path, "", "", "", "", review_bodies.response_body("記録した"), "", row_id=4)
     table.add(path, "2", _TRACK, "module.py:40", review_bodies.issue_body("指摘D", "新しい変更"), "仕様")
+    table.record_decision(path, 5, repair_decision())
     table.respond(path, "", "", "", "", review_bodies.response_body("直した"), "", row_id=5)
     saved = path.read_bytes()
     assert _cli_recheck(tmp_path, path, row_id, round_value, "完了") != 0

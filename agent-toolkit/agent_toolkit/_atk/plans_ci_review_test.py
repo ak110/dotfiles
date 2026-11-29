@@ -21,6 +21,7 @@ from agent_toolkit._testing.plans_support import (
     _init_remote_notes,
     _isolate_state_directory,
 )
+from agent_toolkit._testing.review_table_support import repair_decision
 
 __all__ = ["_isolate_state_directory"]
 
@@ -65,6 +66,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
 
     assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working,)
     assert _review_table.validate(working, require_responses=False) == 0
+    _review_table.record_decision(working, 1, repair_decision())
     _review_table.respond(
         working,
         "1",
@@ -82,6 +84,7 @@ def test_ci_review_table_round_trip_commits_pushes_and_cleans(
         f"再帰失敗の指摘（原因commit: {second_cause_oid}）",
         "仕様",
     )
+    _review_table.record_decision(working, 2, repair_decision())
     _review_table.respond(
         working,
         "2",

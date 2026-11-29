@@ -38,6 +38,7 @@ _RESPOND_NAMESPACE_DEFAULTS = {
     "issue_file": None,
     "response_file": None,
     "no_response_reason_file": None,
+    "decision_file": None,
 }
 
 _CLI_ACCEPTED_CASES = (
@@ -48,6 +49,10 @@ _CLI_ACCEPTED_CASES = (
     (
         ["review-table", "respond", "review.tsv", "--row-id=1", "--response-file=response.txt"],
         {**_RESPOND_NAMESPACE_DEFAULTS, "row_id": 1, "round": None, "track": None, "response_file": "response.txt"},
+    ),
+    (
+        ["review-table", "respond", "review.tsv", "--row-id=1", "--decision-file=decision.txt"],
+        {**_RESPOND_NAMESPACE_DEFAULTS, "row_id": 1, "round": None, "track": None, "decision_file": "decision.txt"},
     ),
     (
         [
@@ -134,6 +139,21 @@ def _parser() -> argparse.ArgumentParser:
     subcommands = parser.add_subparsers(dest="command")
     review_table_cli.build_parser(subcommands)
     return parser
+
+
+def repair_decision(
+    disposition: str = "採用", *, preceding_row: int | None = None, scope: str = "元の要件・完成条件の未達"
+) -> str:
+    related = f"行{preceding_row}" if preceding_row is not None else "なし"
+    basis = (
+        f"採否: {disposition}\n判定対象: {scope}\n発生条件と頻度: 合成条件で1回\n"
+        f"最大の影響: 要求を満たせない\n処置量: 分岐を1か所直す\n比較の根拠: 誤った分岐だけに限定\n同一論点の前回行: {related}"
+    )
+    if preceding_row is None:
+        return basis
+    return basis + (
+        "\n維持: 再試行を足す\n縮小: 一つの分岐にする\n置換: 入力を整理する\n保つ要求: 正常時に同じ結果\n方式の結論: 縮小"
+    )
 
 
 def _invoke_table_operation(operation: str, path: pathlib.Path) -> int:
