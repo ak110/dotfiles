@@ -54,6 +54,8 @@ WIの作成者と起票の契機（`source`）は、個々の要求の出所と�
 - エージェントが投入する項目には`source`を必ず指定する。
   値は、起動中の作業かスキルの名前からプラグイン名の接頭辞を除いたもの（`add-awi-by-user`、`process-wi`など）とし、該当する作業もスキルも無い起票では`agent`とする。
   `/atk-mode add-awi-by-user`の作業は`add-awi-by-user`とする。
+  CLIでの指定例は`--source=add-awi-by-user`、frontmatterでの指定例は`source: add-awi-by-user`。
+  編集時も保存済みの出所を保ち、`source`を空にしない。
 - スキル名が`review-session`の場合、作成するAWIの`source`は保存済み項目と起票経路の表記をそろえるため`session-review`とする。
 - ユーザーの指示に基づいて投入する場合も同じ規則で値を付け、人間由来の範囲は明示的な由来の記載で示す。
 - `atk run-skill`が起動したセッションのUWIでは、`source`を`run-skill`とする。

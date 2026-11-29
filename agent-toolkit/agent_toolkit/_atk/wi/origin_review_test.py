@@ -106,3 +106,53 @@ def test_edit_of_legacy_quoted_draft_rejects_narrowed_title_without_review(
         atk.main([*_edit_body_args(tmp_path, saved.name, narrowed), *(["--dry-run"] if dry_run else [])], home=tmp_path)
     assert "原要求の検収が不成立" in capsys.readouterr().err
     assert saved.read_bytes() == before
+
+
+@pytest.mark.parametrize("operation", ["add", "edit"])
+@pytest.mark.parametrize(
+    ("quote", "required_marker"),
+    [
+        ("設定とか表示を確認して。", None),
+        ("設定などを含む入力を確認して。", None),
+        ("設定画面みたいな画面を確認して。", None),
+        ("どの画面にあるのかも確認して。", None),
+        ("設定とか表示を含めて全部確認して。", "全部"),
+        ("設定などを含めて全て確認して。", "全て"),
+        ("どの画面も確認して。", "どの画面も"),
+    ],
+)
+def test_origin_review_requires_coverage_for_universal_scope_only(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    operation: str,
+    quote: str,
+    required_marker: str | None,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    draft = _DRAFT.split("> ", 1)[0] + f"> {quote}\n"
+    review = _review_file(tmp_path, draft, "missing_coverage")
+    if operation == "add":
+        _patch_cmd_add_operations(monkeypatch)
+        args = _cmd_add_args(tmp_path, draft, source="test")
+        args.origin_review = [str(review)]
+        if required_marker is None:
+            _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        else:
+            with pytest.raises(SystemExit, match="1"):
+                _run_public_add(args, notes, _FIXED_DT, tmp_path)
+            assert not list(notes.rglob("*.md"))
+    else:
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+        saved = _write_awi_file(notes, "legacy.md", body=_DRAFT)
+        before = saved.read_bytes()
+        argv = [*_edit_body_args(tmp_path, saved.name, draft), "--origin-review", str(review)]
+        with pytest.raises(SystemExit) as status:
+            atk.main(argv, home=tmp_path)
+        assert status.value.code == (0 if required_marker is None else 1)
+        if required_marker is None:
+            assert quote in saved.read_text(encoding="utf-8")
+        else:
+            assert saved.read_bytes() == before
+    if required_marker is not None:
+        assert f"原文の範囲語に対応が無い: {required_marker}\n" in capsys.readouterr().err

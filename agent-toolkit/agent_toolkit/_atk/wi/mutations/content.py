@@ -237,8 +237,8 @@ def _require_agent_edit_source(original: str, content: str) -> None:
     raw_source = parsed[0].get("source") if parsed is not None else None
     if not isinstance(raw_source, str) or not raw_source:
         raise WebInputError(
-            "エージェント環境ではsourceの明示が必須です。本文先頭のfrontmatterで`source: <出所>`を指定してください。",
-            next_action="本文先頭のfrontmatterへ`source: <出所>`を追記して再実行する",
+            "エージェント環境ではsourceの明示が必須です。",
+            next_action="本文先頭のfrontmatterで元のsourceを復元してください。書式例: `source: add-awi-by-user`",
         )
     if raw_source == "human" and (stored is None or stored[0].get("source") != "human"):
         raise WebInputError(

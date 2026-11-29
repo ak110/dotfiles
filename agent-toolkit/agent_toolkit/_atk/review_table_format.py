@@ -382,14 +382,18 @@ def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_
         values = _label_values(body, label)
         if len(values) == 1 and values[0]:
             return values[0]
-        raise _ActionableError(f"{_row_position(row_id)}の{label}が1件ないか空である", next_action=next_action)
+        example = "\n入力例: 採否: 採用" if label == "採否:" else ""
+        raise _ActionableError(f"{_row_position(row_id)}の{label}が1件ないか空である", next_action=next_action + example)
 
     disposition = value("採否:")
     if disposition not in ("採用", "不採用", "移管"):
         raise _ActionableError(f"{_row_position(row_id)}の採否が正規値ではない", next_action=next_action)
     scope = value("判定対象:")
     if scope not in ("元の要件・完成条件の未達", "通常利用での実害", "追加改善", "追加要求"):
-        raise _ActionableError(f"{_row_position(row_id)}の判定対象が正規値ではない", next_action=next_action)
+        raise _ActionableError(
+            f"{_row_position(row_id)}の判定対象が正規値ではない",
+            next_action=next_action + "\n入力例: 判定対象: 通常利用での実害",
+        )
     if scope == "元の要件・完成条件の未達" and disposition != "採用":
         raise _ActionableError(f"{_row_position(row_id)}の元の未達は不採用・移管にできない", next_action=next_action)
     added = classification(issue) == "要求追加" or scope == "追加要求"

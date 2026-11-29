@@ -62,7 +62,7 @@ def warn_prevention_coverage(body: str, *, original: str | None = None, entry_ty
                 "再発防止を「被覆」とする根拠に、今回の条件を防ぐ対策の所在が見つかりません。",
                 next_action=(
                     "`agent-basics:bugfix/references/prevention.md`「再発防止を採用しない場合」に従い、"
-                    "対策が今回の条件を防ぐことを確かめて所在を示すか、既存対策が効かなかった理由を区分して次の案を比べる"
+                    "対策が今回の条件を防ぐことを確かめて所在を示すか、既存対策で防げなかった理由を区分して次の案を比べる"
                 ),
                 source="prevention_coverage",
             )
@@ -355,7 +355,10 @@ def _require_agent_source(frontmatter: dict[str, object], source: str | None) ->
     if not item_source:
         raise WebInputError(
             "エージェント環境ではsourceの明示が必須です。",
-            next_action="--sourceオプション、または本文先頭のfrontmatterで指定してください。",
+            next_action=(
+                "起票した作業名かスキル名を--sourceか本文先頭のfrontmatterに指定してください。"
+                "例: `--source=add-awi-by-user`。作業名やスキル名が無ければ`--source=agent`"
+            ),
         )
     if item_source == "human":
         raise WebInputError(

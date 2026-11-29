@@ -474,7 +474,11 @@ def respond(
             if not _is_repair_finding(row) or not decision or not (row[5].strip() or row[6].strip()):
                 raise _ActionableError(
                     f"{_row_position(position)}に訂正する採否と応答の組がない",
-                    next_action="修正に着手する前に--decision-fileだけを記録し、検収後に応答を指定する",
+                    next_action=(
+                        "未応答の指摘は、採否だけを先に記録してください。検収後、応答だけを記録してください。"
+                        f"\n入力例: atk review-table respond <表の絶対パス> --row-id {position}"
+                        " --decision-file <採否本文の絶対パス>"
+                    ),
                 )
             decision = corrected_decision.strip()
             final_issue = issue_with_decision(row[3], decision)

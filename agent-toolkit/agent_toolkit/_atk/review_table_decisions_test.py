@@ -239,3 +239,60 @@ def test_incomplete_decision_guides_retry_for_the_same_operation(
         assert review_table_format.response_content(row[5 if disposition == "採用" else 6]) == body
     else:
         assert row[5:] == ["", ""]
+
+
+@pytest.mark.parametrize(
+    ("wrong_line", "example"),
+    [
+        ("採否:", "採否: 採用"),
+        ("判定対象: 実害あり", "判定対象: 通常利用での実害"),
+    ],
+)
+def test_repair_decision_error_shows_usable_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], wrong_line: str, example: str
+) -> None:
+    path = tmp_path / "current.exec-review.tsv"
+    review_table.add(path, "1", "exec-review", "file.py", "入力が反映されない")
+    before = path.read_bytes()
+    decision = tmp_path / "decision.txt"
+    label = wrong_line.split(":", 1)[0] + ":"
+    complete = repair_decision(scope="通常利用での実害")
+    wrong = "\n".join(wrong_line if line.startswith(label) else line for line in complete.splitlines())
+    decision.write_text(wrong, encoding="utf-8")
+    argv = ["review-table", "respond", str(path), "--row-id=1", "--decision-file", str(decision)]
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(argv, home=tmp_path)
+    assert path.read_bytes() == before
+    (shown_example,) = [
+        line.removeprefix("入力例: ") for line in capsys.readouterr().err.splitlines() if line.startswith("入力例: ")
+    ]
+    assert shown_example == example
+
+    decision.write_text(wrong.replace(wrong_line, shown_example, 1), encoding="utf-8")
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(argv, home=tmp_path)
+    assert review_table_format.decision_content(review_table.read_rows(path)[0]) == complete
+
+
+def test_initial_response_with_decision_guides_two_step_recording(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "current.exec-review.tsv"
+    review_table.add(path, "1", "exec-review", "file.py", "入力が反映されない")
+    before = path.read_bytes()
+    decision = tmp_path / "decision.txt"
+    decision.write_text(repair_decision(), encoding="utf-8")
+    response = tmp_path / "response.txt"
+    response.write_text(review_bodies.response_body("入力を反映した"), encoding="utf-8")
+    base = ["review-table", "respond", str(path), "--row-id", "1"]
+    with pytest.raises(SystemExit, match="1"):
+        atk.main([*base, "--decision-file", str(decision), "--response-file", str(response)], home=tmp_path)
+    diagnostic = capsys.readouterr().err
+    assert path.read_bytes() == before
+    assert "row-id 1に訂正する採否と応答の組がない" in diagnostic
+    assert "入力例: atk review-table respond <表の絶対パス> --row-id 1 --decision-file " in diagnostic
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main([*base, "--decision-file", str(decision)], home=tmp_path)
+    assert review_table.summary(path, 1)["unanswered_count"] == 1
+    with pytest.raises(SystemExit, match="0"):
+        atk.main([*base, "--response-file", str(response)], home=tmp_path)
+    assert review_table.summary(path, 1)["answered_count"] == 1
