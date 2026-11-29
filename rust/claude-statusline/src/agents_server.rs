@@ -35,6 +35,7 @@ struct Session {
     engine: String,
     model: Option<String>,
     effort: Option<String>,
+    launch_reason: &'static str,
     fast_mode: Option<bool>,
     launch_kind: String,
     status: String,

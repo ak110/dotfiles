@@ -19,11 +19,11 @@ from agent_toolkit._testing import cli_examples
 
 
 def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixture[str]) -> None:
-    source = pathlib.Path(__file__).parent / "_agents_server" / "mcp_tools.py"
-    tree = ast.parse(source.read_text(encoding="utf-8"))
+    directory = pathlib.Path(__file__).parent / "_agents_server"
     registered = {
         keyword.value.value
-        for node in ast.walk(tree)
+        for source in ("mcp_tools.py", "mcp_session_tools.py")
+        for node in ast.walk(ast.parse((directory / source).read_text(encoding="utf-8")))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "tool"
         for keyword in node.keywords
         if keyword.arg == "name" and isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)

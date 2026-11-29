@@ -269,6 +269,25 @@ def read_codex_metadata(context: str) -> dict[str, Any] | None:
         return json.loads(row[0]) if row is not None else {}
 
 
+def read_codex_quota(
+    account: str, contract: str, window_ids: tuple[str, str], *, context: str
+) -> tuple[dict[str, QuotaWindow], dict[str, Any]]:
+    root = state_dir()
+    if not _database_path(root).is_file():
+        return {}, {}
+    identities = [_encode(["codex", account, window_id, "all"]) for window_id in window_ids]
+    try:
+        with _database(root, read_only=True) as db:
+            rows = db.execute(
+                "SELECT payload FROM latest WHERE identity IN (?, ?) AND contract=?", (*identities, contract)
+            ).fetchall()
+            metadata = db.execute("SELECT value FROM metadata WHERE context=?", (context,)).fetchone()
+        windows = [QuotaWindow(**json.loads(row[0])["window"]) for row in rows]
+        return {window.window_id: window for window in windows}, json.loads(metadata[0]) if metadata is not None else {}
+    except sqlite3.Error, OSError, KeyError, TypeError, ValueError:
+        return {}, {}
+
+
 def update_codex_metadata(context: str, update: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
     with _writer() as db:
         row = db.execute("SELECT value FROM metadata WHERE context=?", (context,)).fetchone()

@@ -120,7 +120,7 @@ def saved_plan_path(private_notes: pathlib.Path, directory: PlanDirectory, relat
     root = saved_plans_root(private_notes, directory)
     candidate = root / relative
     if not _resolve(candidate.parent).is_relative_to(_resolve(root)):
-        raise ActionableError("保存先が許可された保存root外を指しています", next_action=PLAN_INPUT_NEXT_ACTION)
+        raise ActionableError("保存先が許可されたディレクトリの外を指しています", next_action=PLAN_INPUT_NEXT_ACTION)
     return candidate
 
 
@@ -400,7 +400,9 @@ def resolve_plan_file(
         if not candidate.is_relative_to(notes) or (
             directory in PLAN_DIRECTORIES and not candidate.is_relative_to(notes / directory)
         ):
-            raise ActionableError("可搬パスが指定の保存root外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
+            raise ActionableError(
+                "可搬パスが指定の保存ディレクトリの外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
+            )
         if candidate.exists():
             return candidate
         if allow_working_fallback and directory is not None and directory in PLAN_DIRECTORIES:
@@ -410,7 +412,9 @@ def resolve_plan_file(
             working_candidate = _resolve(working_root.joinpath(*relative.parts[1:]))
             if working_candidate.exists():
                 if not working_candidate.is_relative_to(working_root):
-                    raise ActionableError("作業パスが指定の作業root外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION)
+                    raise ActionableError(
+                        "作業パスが指定の作業ディレクトリの外を指しています", next_action=_PLAN_FILE_VALUE_NEXT_ACTION
+                    )
                 return working_candidate
             if len(relative.parts) == 4:
                 direct_candidate = _resolve(working_root / relative.name)
@@ -425,7 +429,7 @@ def resolve_plan_file(
                     if direct_candidate.exists() and direct_main.is_file():
                         if not direct_candidate.is_relative_to(working_root):
                             raise ActionableError(
-                                "作業パスが指定の作業root外を指しています",
+                                "作業パスが指定の作業ディレクトリの外を指しています",
                                 next_action=_PLAN_FILE_VALUE_NEXT_ACTION,
                             )
                         if file_birth_date(direct_main).strftime("%Y/%m") == "/".join(relative.parts[1:3]):
@@ -531,7 +535,7 @@ def to_portable_plan_file(
     private_notes: pathlib.Path | str | None = None,
     home: pathlib.Path | str | None = None,
 ) -> str:
-    """保存rootまたは作業root内の絶対パスを、保存rootを識別できる可搬値に変換する。 pyfltr: allow-comment
+    """保存先または作業先の下にある絶対パスを、元の保存先を識別できる可搬値に変換する。 pyfltr: allow-comment
 
     旧直下形式または過去のroot外絶対パスは読み取り互換のため絶対表記を維持する。
     """
@@ -552,7 +556,7 @@ def to_portable_plan_file(
         try:
             relative_main = _relative_to(main_candidate, working_root)
             if relative_main is None:
-                raise ValueError("計画メインファイルが作業root外です")
+                raise ValueError("メインファイルが作業ディレクトリの外にあります")
             if len(relative_main.parts) == 1:
                 validate_working_plan_relative_path(relative_main.as_posix())
             else:

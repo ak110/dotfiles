@@ -162,7 +162,7 @@ async def test_plan_link_resolves_source_before_selecting_file(
     if path == "same.md" and not source:
         await playwright.async_api.expect(page.locator("#preview")).to_contain_text("一覧から保存元を選んでください")
         await playwright.async_api.expect(selected).to_have_count(0)
-        for label in ("旧保存先", "旧作業先"):
+        for label in ("従来の保存先", "従来の作業先"):
             origin = items.get_by_text(label, exact=True)
             await playwright.async_api.expect(origin).to_be_visible()
             assert await origin.evaluate("span => span.scrollWidth <= span.clientWidth")

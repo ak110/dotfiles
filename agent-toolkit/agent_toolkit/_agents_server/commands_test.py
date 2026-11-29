@@ -50,6 +50,7 @@ def test_agents_show_selects_one_session(capsys: pytest.CaptureFixture[str]) -> 
     assert payload["engine"] == "codex"
     assert payload["model"] == "model"
     assert payload["effort"] == "medium"
+    assert payload["launch_preference"] == {"reason": "unknown"}
     assert payload["progress"] == "進捗"
     assert {"future_internal", "owner_status_file", "updated_at", "output_updated_at", "seconds_since_output"}.isdisjoint(
         payload

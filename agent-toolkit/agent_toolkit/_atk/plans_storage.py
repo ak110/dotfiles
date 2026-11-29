@@ -23,7 +23,7 @@ def copy_working_bundle(
     destination_directory = (root / relative_main.parent).resolve(strict=False)
     if not destination_directory.is_relative_to(root):
         raise _wi_web_input.WebInputError(
-            "保存先が許可された保存root外を指しています", next_action=_plans_bundle.PLAN_PATH_NEXT_ACTION
+            "保存先が許可されたディレクトリの外を指しています", next_action=_plans_bundle.PLAN_PATH_NEXT_ACTION
         )
     destination_directory.mkdir(parents=True, exist_ok=True)
     snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]] = {}

@@ -18,6 +18,27 @@ from agent_toolkit._agents_server import (
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
+def test_handoff_required_publishes_the_undelivered_instruction_route() -> None:
+    response = responses.public_send_message_response(
+        {
+            "delivery": "reply_handoff_required",
+            "label": "担当",
+            "handoff_from": "predecessor",
+            "handoff_record_only": True,
+            "handoff_reason": "preferred_recovered",
+            "previous_result": {"status": "completed", "agent_message": "前回の結果"},
+        }
+    )
+
+    assert response["handoff_from"] == "predecessor"
+    assert response["handoff_record_only"] is True
+    assert response["handoff_reason"] == "preferred_recovered"
+    assert "未配送" in response["next_action"]
+    assert "start_status" in response["next_action"]
+    assert "handoff_retry_failed" in response["next_action"]
+    assert "previous_result" not in response
+
+
 def test_observed_session_identity_uses_last_identity_from_unique_physical_record(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,

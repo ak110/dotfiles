@@ -11,6 +11,12 @@ const statusLabels = {
   running: "稼働中", terminated: "終了", completed: "完了",
   failed: "失敗", interrupted: "中断", expired: "期限切れ", unknown: "不明",
 };
+const launchLabels = new Map([
+  ["preferred", "優先候補"],
+  ["usage_limit", "利用枠で代替"],
+  ["unavailable", "利用不可で代替"],
+  ["unknown", "起動理由不明"],
+]);
 
 async function fetchJson(url, signal) {
   const response = await recoverRead("agents", BASE_PATH + url, {signal});
@@ -94,6 +100,10 @@ function agentRow(agent, depth) {
     : agent.action;
   const subline = [action, agent.retry_detail, agent.retry_count, agent.record_error].filter(Boolean).join(" · ");
   identity.append(caption);
+  if (depth > 0) {
+    const launchLabel = launchLabels.get(agent.launch_reason) ?? launchLabels.get("unknown");
+    identity.append(agentText("agent-launch-reason secondary-text", launchLabel));
+  }
   if (subline) {
     const details = document.createElement("details");
     details.className = "agent-action-detail";
@@ -112,7 +122,12 @@ function agentRow(agent, depth) {
   const state = statusOf(agent);
   const issues = attentionReasons(agent, state);
   if (issues.length) row.dataset.attention = "";
-  const statusDetail = issues.filter(issue => issue !== "状態不明" && issue !== statusLabels[state]);
+  const statusDetail = issues.filter(issue =>
+    issue !== "状態不明" && issue !== statusLabels[state] &&
+    !(issue === "利用上限の解除待ち" && action?.startsWith("利用上限の解除待ち")) &&
+    !(issue === "再試行" && action?.startsWith("API再試行")) &&
+    !(issue === "記録を開けない" && agent.record_error)
+  );
   for (const [field, label, value] of [
     ["status", "状態", statusLabels[state]],
     ["elapsed", "経過時間", agent.elapsed], ["usage", "コンテキスト", agent.usage],

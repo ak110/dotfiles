@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import logging
-from collections.abc import Mapping
-from typing import Any, Self
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, Self, cast
 
 from agent_toolkit._agents_server import (
     backends,
@@ -17,6 +18,7 @@ from agent_toolkit._agents_server import (
     result_projection,
     resume_waits,
     retained_results,
+    session_handoff,
     state,
     status_file,
     subagent_contract,
@@ -36,7 +38,14 @@ from agent_toolkit._agents_server.state import (
     remove_terminal_listener,
     remove_touch_listener,
 )
-from agent_toolkit._common import process_tree, recorded_process, runtime_environment, session_registry, session_release
+from agent_toolkit._common import (
+    process_tree,
+    recorded_process,
+    runtime_environment,
+    session_registry,
+    session_release,
+    task_documents,
+)
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -122,6 +131,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         extra_params: Mapping[str, str] | None = None,
         contract_changes: Mapping[str, str] | None = None,
         supplement: str | None = None,
+        new_assignment: bool = False,
     ) -> dict[str, Any]:
         if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
             raise ActionableError(
@@ -139,7 +149,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         try:
             async with asyncio.timeout(float(timeout)):
                 return await self._send_message_response(
-                    session_id, prompt, instruction, extra_params, contract_changes, supplement
+                    session_id, prompt, instruction, extra_params, contract_changes, supplement, new_assignment
                 )
         except TimeoutError as exc:
             raise ActionableTimeoutError(
@@ -166,6 +176,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         extra_params: Mapping[str, str] | None,
         contract_changes: Mapping[str, str] | None,
         supplement: str | None,
+        new_assignment: bool,
     ) -> dict[str, Any]:
         await self._drain_diagnostics()
         pending = self._pending_resumes.get(session_id)
@@ -189,6 +200,17 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             supplement=supplement,
             cwd=current.cwd if current is not None else "",
         )
+        if current is not None and pending is None:
+            handoff = await self._continuation_handoff_reason(current, new_assignment=new_assignment)
+            if handoff is not None:
+                validate_prompt(prompt)
+                return {
+                    "delivery": "reply_handoff_required",
+                    "label": current.label,
+                    "handoff_from": session_id,
+                    "handoff_record_only": True,
+                    "handoff_reason": handoff,
+                }
         delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
         response = await self._deliver_message(session_id, delivery_prompt)
         if contract_changes:
@@ -215,6 +237,80 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         if previous:
             response["previous_result"] = dict(previous)
         return self._deliver_notices(response, notices)
+
+    async def _continuation_handoff_reason(
+        self, current: SessionState | SessionResumeState, *, new_assignment: bool
+    ) -> str | None:
+        if current.status != "completed" or (
+            isinstance(current, SessionState) and (not current.result_available or current.live_child_session_ids)
+        ):
+            return None
+        if result_projection.is_finalized_wait_statement({"status": current.status, "error": current.error}):
+            return None
+        if not launch_requests.role_model_was_explicit(current) and await self._preferred_candidate_recovered(current):
+            return "preferred_recovered"
+        if new_assignment:
+            if session_handoff.cache_window_elapsed(current, datetime.datetime.now(datetime.UTC)):
+                return "cache_elapsed_or_unknown"
+            return "new_assignment"
+        return None
+
+    async def _preferred_candidate_recovered(self, current: SessionState | SessionResumeState) -> bool:
+        preference = current.launch_preference or {}
+        expected = preference.get("preferred")
+        reason = preference.get("reason")
+        if (
+            not current.model_type
+            or not isinstance(expected, dict)
+            or reason not in ("preferred", "unavailable", "unknown", "usage_limit")
+        ):
+            return False
+        previous_head = (expected.get("engine"), expected.get("model"), expected.get("effort"))
+        quota = current.preferred_codex_quota if reason == "usage_limit" and previous_head[0] == "codex" else None
+        # 起動側の先頭と現在の役割の先頭が違う場合も、応答の実観測を要する。 pyfltr: allow-comment
+        match_previous_head = reason != "preferred"
+        observations = (
+            []
+            if reason == "usage_limit"
+            else [
+                candidate
+                for candidate in self.sessions.values()
+                if candidate.session_id != current.session_id
+                and candidate.cwd == current.cwd
+                and candidate.launch_kind == current.launch_kind
+                and ((candidate.engine, candidate.model, candidate.effort) == previous_head) == match_previous_head
+                and candidate.model_output_observed
+                and candidate.error is None
+                and candidate.api_error is None
+                and (candidate.last_model_response_at or "") > (current.started_at or "")
+            ]
+        )
+        if not observations and quota is None:
+            return False
+        role = await run_file_operation(launch_requests.current_role_model, current) or current.model_type
+        observed = {
+            (candidate.engine, candidate.model, candidate.effort) for candidate in observations if candidate.model_type == role
+        }
+        if not observed and quota is None:
+            return False
+        document = task_documents.launched_task_document(current.prompt)
+        with contextlib.suppress(ActionableError):
+            _, excluded, preferred = await self._resolve_start_candidates(
+                role,
+                launch_kind=current.launch_kind,
+                exec_lane=document is not None and document.name == "exec.subagent.md",
+            )
+            if preferred in excluded:
+                return False
+            if preferred in observed:
+                return True
+            if quota is not None and preferred == previous_head:
+                recover = cast(
+                    Callable[[dict[str, Any], str, state.LaunchKind, str], Awaitable[bool]] | None,
+                    getattr(self._backend("codex"), "recovered_quota", None),
+                )
+                return recover is not None and await recover(quota, current.cwd, current.launch_kind, role)
+        return False
 
     async def _deliver_message(self, session_id: str, prompt: str) -> dict[str, Any]:
         validate_prompt(prompt)

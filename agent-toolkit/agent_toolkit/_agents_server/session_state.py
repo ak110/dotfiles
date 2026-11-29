@@ -39,6 +39,10 @@ class SessionState:
     model_override_record: str | None = dataclasses.field(default_factory=contracts.MODEL_OVERRIDE_RECORD.get)
     launch_kind: contracts.LaunchKind = "delegate"
     startup_profile: startup_features.StartupProfile | None = dataclasses.field(default_factory=startup_features.requested)
+    launch_preference: dict[str, Any] | None = None
+    last_model_response_at: str | None = None
+    handoff_predecessor: str | None = None
+    preferred_codex_quota: dict[str, Any] | None = None
     reply_start_pending: bool = False
     label: str = ""
     prompt: str = ""
@@ -434,6 +438,10 @@ class SessionState:
         await state_publication.attach_executor_async(self, pid)
 
     def touch(self) -> None:
+        pending = self.pending_result
+        model_result = self.agent_message if self.result_available else pending.get("agent_message") if pending else None
+        if model_result and (not self.final_responses or self.final_responses[-1][0] != self.turn_seq):
+            self.last_model_response_at = contracts.utc_now()
         state_publication.touch(self)
 
     async def drain_registration(self) -> None:

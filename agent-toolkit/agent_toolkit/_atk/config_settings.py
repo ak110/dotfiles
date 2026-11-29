@@ -520,7 +520,7 @@ _SETTING_DESCRIPTIONS = {
     "serve_web_push": "WI画面を閉じていてもWeb Push通知を送る",
     "serve_web_push_details": "Web Push通知にWIのタイトルと対象リポジトリを含める",
     "remote_hosts": "設定・処理対象WI一覧・エージェント・セッションのSSH接続先",
-    "serve_plans_root": "処理対象WI一覧と付属記録の表示先の上書き。既定はprivate-notesとClaudeの設定下の新旧保存先",
+    "serve_plans_root": "処理対象WI一覧と付属記録の表示先の上書き。既定はprivate-notesとClaudeの設定下にある新旧の保存先",
 }
 
 

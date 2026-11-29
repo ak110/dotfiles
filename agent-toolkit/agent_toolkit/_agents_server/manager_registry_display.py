@@ -194,6 +194,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
             "result_available": result_available,
             "queried_server_instance": queried,
             "owner_server_instance": owner,
+            "launch_preference": session.launch_preference or {"reason": "unknown"},
         }
         activity = result_projection.activity_projection(
             updated_at=session.updated_at,

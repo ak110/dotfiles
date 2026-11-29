@@ -172,7 +172,7 @@ function updateFileItem(item, file, duplicate) {
   name.firstElementChild.textContent = letters.slice(0, -suffixLength).join("");
   name.lastElementChild.textContent = letters.slice(-suffixLength).join("");
   const sourceLabels = {
-    "private-notes-plans": "旧保存先", "claude-plans": "旧作業先",
+    "private-notes-plans": "従来の保存先", "claude-plans": "従来の作業先",
     "private-notes-wi-processing-lists": "保存先", "claude-wi-processing-lists": "作業先",
   };
   const origin = duplicate ? sourceLabels[fileSource(file)] || ROOT_DIRS[file.host]?.[fileSource(file)]?.portable_root : "";
