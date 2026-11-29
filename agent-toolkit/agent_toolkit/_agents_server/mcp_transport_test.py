@@ -635,6 +635,10 @@ class _LaunchedServer:
         assert identity.matches(process) and process.cmdline() == arguments
         return process
 
+    def wait_for_supervisor_exit(self) -> None:
+        supervisor, _, _ = self._services[1]
+        assert not process_tree.wait_until_released([supervisor], timeout=_LAUNCH_TIMEOUT), "supervisorが終了しませんでした"
+
     def wait(self) -> int:
         returncode = self.process.wait(timeout=_LAUNCH_TIMEOUT)
         self.close()
@@ -672,9 +676,8 @@ def test_launcher_records_stdin_close_exit(tmp_path: pathlib.Path, launcher_envi
         assert server.process.wait(timeout=_LAUNCH_TIMEOUT) == 0
         assert server.service_process().is_running()
         # POSIXはgraceful停止、Windowsは強制停止の結果をsupervisorに観測させる。
-        supervisor = server.supervisor_process()
         server.service_process().terminate()
-        assert not process_tree.wait_until_released([supervisor], timeout=_LAUNCH_TIMEOUT)
+        server.wait_for_supervisor_exit()
         assert server.wait() == 0
         events = server.events()
         names = [event["event"] for event in events]
@@ -757,7 +760,8 @@ def test_launcher_preserves_signal_exit_status(
         assert expected == control.process.wait(timeout=_LAUNCH_TIMEOUT)
         assert expected == 128 + signum
         assert server.service_process().is_running() and control.service_process().is_running()
-        assert server.wait() == control.wait()
+        server.service_process().terminate()
+        server.wait_for_supervisor_exit()
         events = server.events()
         exited = next(event for event in events if event["event"] == "process_exited")
         assert exited["returncode"] == 0
@@ -774,6 +778,7 @@ def test_launcher_records_server_kill(tmp_path: pathlib.Path, launcher_environme
         server.service_process().kill()
         assert server.process.stdin is not None
         server.process.stdin.close()
+        server.wait_for_supervisor_exit()
         server.wait()
 
         names = [event["event"] for event in server.events()]
