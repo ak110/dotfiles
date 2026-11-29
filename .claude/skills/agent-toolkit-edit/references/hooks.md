@@ -74,7 +74,11 @@ _llm_notice = formatter("myplugin/myhook")
   `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
 - `agent-basics:writing-standards/references/claude-hooks-block-warn.md`「通知本文の整形」は、次の本文にも適用する。
   対象は、TypeScript製のhookの`agent-toolkit/hooks/automated_message.ts`の`automatedMessage`が包む本文と、`agent-toolkit/agent_toolkit/_common/next_action.py`の次の操作である。
-- 閾値と記録先は`agent-toolkit/agent_toolkit/_hooks/notice.py`で管理する。
+- 通知の反復と配送の記録は`agent_toolkit._hooks.notice`で管理する。
+- エージェント宛ての通知は本文3,000文字、1回のhook応答は合計6,000文字以内に収める。
+  ホスト別の上限が厳しければそちらも守る。
+  新しい通知は既存の通知と重複させず、同じ会話で同じ本文を毎回返さない。
+  共通の配送枠に収まる代表例を出力契約のテストに含める。
 
 ## 出力フィールドの使い分け
 

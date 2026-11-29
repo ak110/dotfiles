@@ -33,26 +33,28 @@ def _publish_launch(session_id: str, whole: pathlib.Path, handoff: pathlib.Path 
 
 
 @pytest.mark.parametrize("codex", [False, True])
-def test_each_user_prompt_delivers_contract_metadata(
+def test_user_prompt_delivers_contract_metadata_only_when_version_changes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, codex: bool
 ) -> None:
     path = tmp_path / "work-contract.md"
-    path.write_text("目的: A全体の完了\n要件: Bを保持\n", encoding="utf-8")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
     monkeypatch.setattr(user_prompt_submit.termination_evidence, "observe_user", lambda *_args: None)
     extra = {"turn_id": "turn"} if codex else {}
     session = "contract-body-" + ("codex" if codex else "claude")
-    for count, prompt in enumerate(("Xの出所を教えて。", "状況は？"), start=1):
+    for turn, version in enumerate(("A全体", "A全体", "B全体", "A全体")):
+        path.write_text(f"目的: {version}の完了\n", encoding="utf-8")
         result = run_hook(
-            "user_prompt_submit", {"session_id": session, "hook_event_name": "UserPromptSubmit", "prompt": prompt, **extra}
+            "user_prompt_submit", {"session_id": session, "hook_event_name": "UserPromptSubmit", "prompt": "状況は？", **extra}
         )
         assert result.returncode == 0
-        context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert str(path) in context
-        assert f"作業契約の最終更新後の実ユーザー発話: {count}件" in context
-        assert "目的: A全体の完了" not in context
+        context = (
+            (json.loads(result.stdout) if result.stdout else {}).get("hookSpecificOutput", {}).get("additionalContext", "")
+        )
+        assert (str(path) in context) is (turn != 1)
+        assert ("発話の理解" in context) is (turn == 0)
+        assert f"目的: {version}の完了" not in context
     machine = run_hook(
         "user_prompt_submit",
         {

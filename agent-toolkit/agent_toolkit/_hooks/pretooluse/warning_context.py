@@ -38,7 +38,6 @@ def bounded_codex_context(
     limit = CODEX_CONTEXT_BYTES - reserved_bytes
     if len(encoded) <= limit:
         return context
-    receipts = notice.delivery_receipts(context)
     read_manual = "agent-toolkit:atk-mode/playbooks/managed-temp.md"
     retry = (
         "通知を回復し、元の操作が停止されて未適用を確認できた場合だけ元の操作を再試行してください"
@@ -99,6 +98,5 @@ def bounded_codex_context(
                     )
                 ),
             )
-        for receipt in receipts:
-            notice.stage_delivery(reference, receipt["session_id"], receipt["field"], receipt["key"], receipt["value"])
+        notice.transfer_delivery(context, reference)
         return reference
