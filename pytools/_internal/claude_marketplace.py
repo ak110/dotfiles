@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from pytools._internal import claude_common, common, log_format
+from pytools._internal import claude_common, codex_plugin_manifests, common, log_format
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +50,18 @@ def ensure_marketplace() -> bool:
         return True
     if file_check is False:
         logger.info(log_format.format_status("marketplace", "登録情報の不整合を検出。修復します"))
+        dotfiles_root = common.find_dotfiles_root()
+        if dotfiles_root is not None:
+            local = codex_plugin_manifests.local_marketplace(dotfiles_root)
+            known = _load_known_marketplace_entry()
+            extra = _load_extra_known_marketplace_entry()
+            previous = {"source": "directory", "path": str(dotfiles_root)}
+            current = {"source": "directory", "path": str(local)}
+            if local != dotfiles_root and all(
+                entry is None or entry.get("source") in (previous, current) for entry in (known, extra)
+            ):
+                # Claude Codeは登録のremoveで導入済みpluginも解除する。  pyfltr: allow-comment
+                return _rewrite_known_marketplaces_entry(local) and _rewrite_settings_extra_known_entry(local)
         return repair_marketplace()
 
     # file_check is None: 両ファイルとも未登録。CLI 経路で最終確認したうえで登録する。
@@ -73,6 +85,7 @@ def ensure_marketplace() -> bool:
             extra=log_format.SHOW,
         )
         return False
+    dotfiles_root = codex_plugin_manifests.local_marketplace(dotfiles_root)
     add_result = claude_common.run_claude(
         ["plugin", "marketplace", "add", str(dotfiles_root), "--scope=user"],
         timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
@@ -127,6 +140,7 @@ def repair_marketplace() -> bool:
         return False
 
     claude_common.run_claude(["plugin", "marketplace", "remove", claude_common.MARKETPLACE_NAME])
+    dotfiles_root = codex_plugin_manifests.local_marketplace(dotfiles_root)
     add_result = claude_common.run_claude(
         ["plugin", "marketplace", "add", str(dotfiles_root), "--scope=user"],
         timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
@@ -263,7 +277,7 @@ def _is_entry_healthy(entry: dict[str, object]) -> bool:
     dotfiles_root = common.find_dotfiles_root()
     if dotfiles_root is None:
         return False
-    return source_dict.get("path") == str(dotfiles_root)
+    return source_dict.get("path") == str(codex_plugin_manifests.local_marketplace(dotfiles_root))
 
 
 def _marketplace_already_registered(data: object) -> bool:
