@@ -26,8 +26,42 @@ from agent_toolkit._testing.lane_integration_support import (
 from agent_toolkit._testing.lane_support import _create, _create_args, _create_in, _invoke, _selection
 
 
+def test_project_verification_can_check_saved_success_without_claiming_slot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = '[tool.agent-toolkit.lane-integration]\nverification = ["checker"{}]\n'
+    repo = git_repository.init_repository(tmp_path / "repo", files={"pyproject.toml": policy.format("")}, commit_message="基点")
+    base = git_repository.git_output(repo, "rev-parse", "HEAD")
+    assert lane_integration_input.project_verification(repo, base, base) == [(["checker", base], True)]
+    (repo / "pyproject.toml").write_text(policy.format(', "--verification-manages-slot"'), encoding="utf-8")
+    candidate = git_repository.commit_all(repo, "担当が再実行時に実行枠を取る")
+
+    launches = []
+
+    def command(_record, _state, key, argv, cwd, *, timeout, shared_slot=None):
+        launches.append((key, argv, cwd, timeout, shared_slot))
+
+    monkeypatch.setattr(lane_integration_input, "integration_command", command)
+    required = lane_integration_input.project_verification(repo, base, candidate)
+    assert required == [(["checker", "--verification-manages-slot", base], False)]
+    state = {"input": {"manifest": {}}, "completed": []}
+    lane_integration_input.verify({}, state, required, repo, prefix="verification-project")
+    lane_integration_input.verify({}, state, [["legacy"]], repo)
+    assert launches == [
+        ("verification-project-0", ["checker", "--verification-manages-slot", base], repo, None, False),
+        ("verification-0", ["legacy"], repo, None, True),
+    ]
+
+
 @pytest.mark.parametrize(
-    ("planned", "mixed", "handed_off"), [(False, False, False), (True, False, False), (False, True, False), (True, False, True)]
+    ("planned", "mixed", "handed_off", "late"),
+    [
+        (False, False, False, False),
+        (True, False, False, False),
+        (False, True, False, False),
+        (True, False, True, False),
+        (True, False, False, True),
+    ],
 )
 @pytest.mark.cpu_limit(
     5.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.572秒。"
@@ -39,6 +73,7 @@ def test_integrate_public_lifecycle(
     planned: bool,
     mixed: bool,
     handed_off: bool,
+    late: bool,
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
@@ -87,6 +122,26 @@ def test_integrate_public_lifecycle(
         encoding="utf-8",
     )
     args = _integration_args(record, repo, manifest, head)
+    late_wi = "20261023-000000-004.md"
+    if late:
+
+        def interrupt(_record, state, key, *_args, **_kwargs):
+            assert key.startswith("plans:")
+            assert state["phase"] == "git-integrated"
+            document = yaml.safe_load(selected.read_text(encoding="utf-8"))
+            document["選定"].append(dict(document["選定"][0], WI=late_wi))
+            document["追加WI"] = [late_wi]
+            wi_entry_files.entry_path(notes, late_wi, state="processing").write_bytes(
+                wi_entry_files.entry_path(notes, done, state="processing").read_bytes()
+            )
+            selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+            raise ValueError("選定追加後の中断")
+
+        with monkeypatch.context() as after_git:
+            after_git.setattr(lane_integration_input, "integration_command", interrupt)
+            code, _, stderr = _invoke(capsys, *args)
+        assert code != 0 and "選定追加後の中断" in stderr
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     if handed_off:
         correct = manifest.read_text(encoding="utf-8")
         missing = json.loads(correct)
@@ -118,7 +173,12 @@ def test_integrate_public_lifecycle(
     assert stored.get("previous_integration") == previous
     rows = yaml.safe_load(selected.read_text(encoding="utf-8"))["選定"]
     assert [row["WI"] for row in rows if row.get("統合状態") == "統合済み"] == ([done, pending[1]] if handed_off else [done])
-    assert result["selection_integrated"] is not mixed
+    assert result["selection_integrated"] is not (mixed or late)
+    if late:
+        assert rows[-1]["WI"] == late_wi and "統合状態" not in rows[-1]
+        assert stored["selection"]["processed_wis"] == [done]
+        assert stored["selection"]["lane_wis"] == [done, late_wi]
+        return
     if handed_off:
         assert rows[1]["公開後の観測担当"] == "統括"
         assert "統合状態" not in rows[1]
@@ -381,6 +441,11 @@ def test_integration_distinguishes_own_gitlink_update_from_child_edit(
         if scenario == "restart":
             assert code == 2 and "終了42" in stderr
             current = git_repository.git_output(worktree, "rev-parse", "HEAD")
+            assert result["phase"] == "verified" and result["old_head"] == head and result["new_head"] == current
+            assert result["failed_step"] == "verification-0" and result["completed"] == []
+            assert result["record_path"] == record["record_path"] and result["error"] in stderr
+            assert result["results"]["verification-0"]["child_exit_code"] == 42
+            assert "execution_conditions" not in json.dumps(result)
             args = (*_integration_args(record, repo, manifest, current), "--restart-review")
 
             git_repository.run_git(worktree / name, "commit", "--allow-empty", "-m", "別の子HEAD")
@@ -439,10 +504,21 @@ def test_integrate_resume_and_preservation(
         encoding="utf-8",
     )
     args = _integration_args(record, repo, manifest, head)
-    code, _result, stderr = _invoke(capsys, *args)
+    code, result, stderr = _invoke(capsys, *args)
     assert code == 2 and "終了4" in stderr
+    key = "wis:20261023-000000-001.md:0"
+    assert result["phase"] == "git-integrated" and result["failed_step"] == key
+    assert result["completed"] == ["plans:plan.md:0"] and result["error"] in stderr
+    assert result["old_head"] == result["new_head"] == result["integrated_head"] == head
+    assert result["record_path"] == record["record_path"]
+    assert "execution_conditions" not in json.dumps(result) + stderr
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "git-integrated"
+    observed = result["results"][key]
+    assert observed["child_exit_code"] == 4
+    execution = json.loads(pathlib.Path(observed["record_path"]).read_text(encoding="utf-8"))
+    assert "execution_conditions" not in stored["integration"]["results"][key]
+    assert execution["execution_conditions"]["environment"]
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert "統合済み" not in selected.read_text(encoding="utf-8")
     permit.touch()
@@ -496,7 +572,7 @@ def test_integrate_observation_and_saved_plan(
             {
                 "plans": [{"name": "plan.md", "commands": [], "saved": str(saved)}],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-                "verification": [],
+                "verification": [[sys.executable, "-c", "print('verified')"]],
             }
         ),
         encoding="utf-8",
@@ -506,6 +582,22 @@ def test_integrate_observation_and_saved_plan(
     assert code == 0 and result["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == before
     assert saved.read_text(encoding="utf-8") == "保存済み計画"
+    key = "verification-0"
+    assert key in result["completed"]
+    assert result["old_head"] == before and result["integrated_head"] == before
+    assert result["record_path"] == record["record_path"]
+    observed = result["results"][key]
+    assert observed["child_exit_code"] == 0
+    assert "execution_conditions" not in observed
+    ownership = json.loads(pathlib.Path(result["record_path"]).read_text(encoding="utf-8"))
+    retained = ownership["integration"]["results"][key]
+    execution = json.loads(pathlib.Path(observed["record_path"]).read_text(encoding="utf-8"))
+    assert "execution_conditions" not in retained
+    assert execution["execution_conditions"]["environment"]
+    code, listed, stderr = _invoke(capsys, "delete", "--list")
+    assert code == 0, stderr
+    [registered] = listed["records"]
+    assert registered["record"]["integration"]["results"][key] == observed
 
 
 @pytest.mark.cpu_limit(

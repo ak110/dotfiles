@@ -150,13 +150,11 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     parent_notice = main_agent and not is_delegated(os.environ)
     instruction = _SELF_CHECK_NOTICE_BODY if parent_notice else _DELEGATED_NOTICE_BODY
     previous_text = f"前回の通知から{_format_elapsed(since_notice)}たった。" if since_notice is not None else ""
-    new_wis, wi_snapshot = (
-        _new_wi_text(session_id, agent_id)
-        if main_agent and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
-        else ("", None)
-    )
+    is_process_loop = main_agent and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
+    new_wis, wi_snapshot = _new_wi_text(session_id, agent_id) if is_process_loop else ("", None)
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
-    text = _llm_notice(elapsed_text + previous_text + new_wis + instruction + orphans, tag="notice")
+    phase_instruction = "\n工程の所要と手続きの反復はprocess-loop.mdの30分点検で確かめてください。" if is_process_loop else ""
+    text = _llm_notice(elapsed_text + previous_text + new_wis + instruction + phase_instruction + orphans, tag="notice")
     if text and wi_snapshot is not None:
         _notice.stage_new_wi_preview(text, session_id, agent_id, wi_snapshot)
     return text or None

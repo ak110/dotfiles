@@ -523,6 +523,31 @@ def test_integrated_items_do_not_block_later_operations(
     assert "src/model.py" not in capsys.readouterr().err
 
 
+def test_mark_integrated_does_not_recheck_another_lanes_removed_path(
+    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    path = _integrated_lane_selection(tmp_path, notes)
+    retired = "src/retired.py"
+    (repo / retired).write_text("value = 1\n", encoding="utf-8")
+    git_repository.commit_all(repo, "既存のファイル")
+    selection = yaml.safe_load(path.read_bytes())
+    selection["選定"][1]["書込対象"].append(retired)
+    path.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
+    assert _dispatch(str(path), "--work-dir", str(repo)) == 0
+    (repo / retired).unlink()
+    git_repository.commit_all(repo, "別レーンで廃止")
+    assert _dispatch(str(path), "--work-dir", str(repo)) != 0
+    assert retired in capsys.readouterr().err
+
+    assert _dispatch(str(path), "--mark-integrated", "lane-01", "--output", str(path), "--work-dir", str(repo)) == 0
+    assert retired not in capsys.readouterr().err
+    result = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert result["選定"][0]["統合状態"] == "統合済み"
+    assert result["選定"][1].get("統合状態", "未統合") == "未統合"
+    assert result["選定"][1]["書込対象"] == ["README.md", retired]
+
+
 @pytest.mark.parametrize("source", ["mark-integrated", "lane-row-only", "concurrent"])
 def test_merged_lane_keeps_integrated_items_exempt(
     env: tuple[pathlib.Path, pathlib.Path],

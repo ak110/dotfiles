@@ -33,6 +33,7 @@ def _stats_document(stats: list[dict[str, Any]]) -> str:
     selected.extend(by_kind["cost-metrics-first-pass"])
     selected.extend(by_kind["cost-metrics-week"])
     selected.extend(by_kind["stats-hook-timings"])
+    selected.extend(by_kind["stats-wi-phase-operations"])
     for kind in ("stats-critical-path", "stats-compaction-total"):
         for item in by_kind[kind]:
             row = dict(item)
@@ -205,6 +206,30 @@ def _stats_detail_document(stats: list[dict[str, Any]]) -> str:
                 f"- {row['event'] or 'イベント不明'} / {row['operation']} / {row['stage']}: {row['count']}件、"
                 f"中央値{row['median_seconds']:.6f}秒、合計{row['total_seconds']:.6f}秒"
             )
+    for item in by_kind["stats-wi-phase-operations"]:
+        lines.extend(
+            [
+                "",
+                "## WI処理の工程内操作",
+                "",
+                "- 呼出しと結果が対応した区間を計測。工程全体の経過やWI単位の実績とは区別する。",
+                "- 重複時間を除いた分類済み時間に対する手続きの比率を示す。未分類と外部待ちは分母から外す。",
+                "- 原本: bundle/wi-phase-operations.json",
+                f"- 集計: {json.dumps(item['costs'], ensure_ascii=False)}",
+                f"- 開始・終了の不足: {json.dumps(item['unobserved_calls'], ensure_ascii=False)}",
+            ]
+        )
+        for phase, values in item["by_phase"].items():
+            lines.append(f"- {phase}: {json.dumps(values, ensure_ascii=False)}")
+        if intervals := item.get("phase_intervals"):
+            lines.append(
+                f"- 工程の境界を読んだ記録: {intervals['files']}件。重複を除いた所要: {intervals['union_seconds']}秒。"
+            )
+            for phase, values in intervals["by_phase"].items():
+                lines.append(f"- 工程 {phase}: {json.dumps(values, ensure_ascii=False)}")
+            overdue = [row for row in intervals["open"] if row["needs_check"]]
+            lines.append(f"- 終了境界なし: {len(intervals['open'])}件。平常時との比較で要確認: {len(overdue)}件。")
+            lines.extend(f"- 要確認: {json.dumps(row, ensure_ascii=False)}" for row in overdue)
     for mode in by_kind.get("stats-mode", []):
         lines.append(f"- mode別費用: {json.dumps(mode, ensure_ascii=False)}")
     lines.extend(

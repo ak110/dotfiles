@@ -117,10 +117,10 @@ def test_invariants_reject_reintroduced_records() -> None:
     assert _dual_verification_record_violations(dual)
     assert _dual_verification_record_violations(dual.replace("引き継ぎ記録と進捗ログ", "引き継ぎ記録と\n   進捗ログ"))
 
-    bullet = "- 統合準備完了、統合許可の受領"
-    assert bullet in execution
+    heading = "## 工程の計測と統合準備"
+    assert heading in execution
     handwritten = execution.replace(
-        bullet, "- 秒以下を持つ時差付きの開始・終了と観測元を`結果・特記事項`欄へ保存する。\n" + bullet, 1
+        heading, heading + "\n\n- 秒以下を持つ時差付きの開始・終了と観測元を`結果・特記事項`欄へ保存する。", 1
     )
     assert _handwritten_timing_violations(handwritten)
     assert _handwritten_timing_violations(handwritten.replace("と観測元を`結果", "と観測元を\n  `結果"))

@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane, lane_activity, managed_temp
+from agent_toolkit._atk import agents_exit_session, lane, lane_activity, lane_records, managed_temp
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
@@ -80,6 +80,58 @@ def test_exit_removes_only_disposable_orphan_worktrees(
     kept = {item["worktree"]: item["reason"] for item in after["orphans"]["retained"]}
     assert "未追跡" in kept[str(retained.resolve())]
     assert "ロック" in kept[str(locked.resolve())] and locked.is_dir()
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.cpu_limit(5.0, reason="実Gitの分類を同じworktree集合で2回行い、通知間の状態変更を確かめる。")
+def test_orphan_list_rechecks_each_worktree_without_repeating_status(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, _selected, _registered = _create(tmp_path, monkeypatch, capsys)
+    _published_main(repo)
+    (repo / ".gitignore").write_text("*.local\n", encoding="utf-8")
+    (repo / "tracked.txt").write_text("初期状態\n", encoding="utf-8")
+    git_repository.commit_all(repo, "検査対象の基点")
+    worktrees = {name: repo.parent / name for name in ("clean", "edited", "ignored", "configured", "unmerged")}
+    for name, path in worktrees.items():
+        git_repository.run_git(repo, "worktree", "add", "-b", f"orch/{name}", str(path))
+    git_repository.run_git(repo, "config", "extensions.worktreeConfig", "true")
+    git_repository.run_git(
+        worktrees["configured"], "config", "--worktree", "branch.orch/configured.description", "ローカル設定"
+    )
+    git = lane_records.git
+    status_paths: list[pathlib.Path] = []
+
+    def count_status(path: pathlib.Path, *arguments: str) -> str:
+        if "status" in arguments:
+            status_paths.append(path)
+        return git(path, *arguments)
+
+    monkeypatch.setattr(lane_records, "git", count_status)
+
+    def list_options() -> dict[str, dict[str, Any]]:
+        status_paths.clear()
+        code, listed, stderr = _invoke(capsys, "delete", "--list", "--repo", str(repo))
+        assert code == 0, stderr
+        assert sorted(status_paths) == sorted(path.resolve() for path in worktrees.values())
+        return {item["branch"].removeprefix("orch/"): item for item in listed["orphan_candidates"] if item["branch"]}
+
+    first = list_options()
+    assert all(first[name]["removable"] for name in ("clean", "edited", "ignored", "unmerged"))
+    assert not first["configured"]["removable"] and "branch固有" in first["configured"]["reason"]
+
+    (worktrees["edited"] / "tracked.txt").write_text("未commit\n", encoding="utf-8")
+    note = worktrees["ignored"] / "notes.local"
+    note.write_text("Gitの無視対象\n", encoding="utf-8")
+    (worktrees["unmerged"] / "tracked.txt").write_text("未統合\n", encoding="utf-8")
+    git_repository.commit_all(worktrees["unmerged"], "未統合の変更")
+
+    second = list_options()
+    assert second["clean"]["removable"]
+    assert not second["edited"]["removable"] and "未commit" in second["edited"]["reason"]
+    assert not second["ignored"]["removable"] and "notes.local" in second["ignored"]["reason"]
+    assert not second["unmerged"]["removable"] and "完全な内容一致" in second["unmerged"]["reason"]
+    assert not second["configured"]["removable"] and note.is_file()
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
