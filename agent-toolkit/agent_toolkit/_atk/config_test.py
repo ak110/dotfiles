@@ -619,7 +619,7 @@ class TestConfigSet:
     def test_write_model_candidate_warnings_identify_only_unknown_candidate(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        known = "codex:gpt-6-astra/low"
+        known = "agy:gemini-4-neon/medium"
         unknown = "claude:unknown-model/medium"
 
         assert _main(tmp_path, "config", "set", "write_model", f"{known},{unknown}") == 0

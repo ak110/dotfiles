@@ -35,7 +35,7 @@ _DEFAULTS = {
     "chores_model": "codex:sol/low,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/low,claude:haiku/low",
     "orchestrate_model": "claude:opus[1m]/medium,codex:sol/medium",
-    "write_model": "agy:gemini-3.8-flash/low,claude:claude-opus-5-5/low",
+    "write_model": "agy:gemini-4-neon/medium",
 }
 
 _CONNECTION_KEYS = (
