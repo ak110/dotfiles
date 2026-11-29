@@ -13,6 +13,9 @@ hookの診断計測はセッションのmanaged-tempにある`hook-timings.jsonl
 
 ## 通知反復系
 
+コマンドhookの配送枠を超えたモデル向け通知は、既存のセッション一時領域の`hook-context-<digest>.md`へ保存する（`output_budget.py`）。
+全文を保存した場合だけ元の配送記録を参照へ引き継ぐ。
+
 Codex PreToolUseの長い追加通知は、既存のsession managed-tempへ全文を保存し、短い保存先参照を提示する。
 参照の提示は、元の通知が持つ配送記録（通知反復抑止などの案内済みの記録）を参照の配送へ引き継ぐ（`pretooluse/warning_context.py`）。
 
@@ -25,6 +28,7 @@ Codex PreToolUseの長い追加通知は、既存のsession managed-tempへ全�
   整形時は候補を予約し、最終出力に採用した非空本文だけを`emit_response`・`record_delivery`で記録する。
   破棄・ホスト変換による除去・AGYでの保留では未配送状態を維持する。
   同一条件の通知は初回のみ配信し、対象・原因・対処の変化を新しい通知として扱う。
+  UserPromptSubmitの作業契約案内は、通知本文の発話数ではなく原本のパスと内容で版を区別し、直前に案内した版だけを同じ欄へ記録する。
   `notice_cycle`は未判定条件を保持し、解消を確認した原因だけを`resolve_notice`で解除して再成立時に通知する。
   遮断は実際の操作条件で決め、本キーや旧`warn_notice_counts`の回数だけで昇格させない。
   生存期間はセッション状態ファイルと同一とする

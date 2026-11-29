@@ -29,9 +29,8 @@ _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 _llm_notice = _notice_formatter(SOURCE)
 
 _SELF_CHECK_NOTICE_BODY = (
-    "通知の時刻は点検の結果ではない。"
-    "`main-reporting.md`「進捗点検」に従って、取得済みの完成条件の根拠と残工程を照合してください。"
-    "差がある時だけ既存の記録を更新し、未達と処置を報告してください。"
+    "通知時刻は点検結果ではない。`main-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
+    "差があれば記録を更新して未達と処置を報告してください。"
 )
 _DELEGATED_NOTICE_BODY = (
     "取得済みの完成条件の根拠と残工程を照合してください。"

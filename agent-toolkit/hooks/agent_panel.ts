@@ -1,5 +1,5 @@
 import type { EngineInterface, On, SessionUsage } from "claude-code";
-import { automatedMessage, startNextTurn } from "./automated_message.ts";
+import { automatedMessage, fitsNotice, startNextTurn } from "./automated_message.ts";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 
 const SERVER = "plugin_agent-toolkit_agents_server";
@@ -41,6 +41,13 @@ async function call($: EngineInterface, tool: string, args: Record<string, unkno
   const result = await $.mcp.call(SERVER, tool, args);
   if (result.isError) throw new Error("MCPがエラー応答を返した。接続と入力を確認せよ。");
   return objectOf(JSON.parse(result.content.filter((block) => block.type === "text").map((block) => block.text).join("\n")));
+}
+
+export function permissionPrompt(requestId: string, display: string): string {
+  const instructions = "要求JSON全体を質問本文に逐語で含め、AskUserQuestionでユーザーへ確認せよ。allow_choiceの選択肢と拒否の選択肢を提示し、回答を代筆せず実回答を待て。コード全体・実入力・出所・scopeを省略するな。";
+  const inline = instructions + "\n" + display;
+  const reference = `要求全文は通知の上限を超えた。agents_serverのpermissionsで ${JSON.stringify({ action: "get", request_id: requestId })} を取得し、保留中の要求と既存UWIの回答原文・出所を確認せよ。全文を取得できない場合は確認を進めない。\n` + instructions;
+  return automatedMessage("permissions-panel", "notice", fitsNotice(inline) ? inline : reference);
 }
 
 async function refreshMembers($: EngineInterface, state: Panel): Promise<void> {
@@ -253,7 +260,7 @@ export function register(on: On): void {
           if (state.permissions) state.permissions.pending = state.permissions.pending.map((item) => item.request.request_id === state.permissionId ? { ...item, request: { ...item.request, request_id: newId, scope: state.scope } } : item);
           state.permissionId = newId;
           state.permissionDetail = prepared.display;
-          await startNextTurn($, automatedMessage("permissions-panel", "notice", "次の要求JSON全体を質問本文に逐語で含め、既存AskUserQuestionでユーザーへ確認せよ。allow_choiceの選択肢と拒否の選択肢を提示し、回答を代筆せず実回答を待て。コード全体・実入力・出所・scopeを省略するな。\n" + prepared.display));
+          await startNextTurn($, permissionPrompt(newId, prepared.display));
           state.note = "確認を依頼した。承認や実行の成功は記録していない。";
         } catch (error) { state.note = failure("確認の依頼", error); }
         finally { state.busy = false; $.ui.invalidate("ui.render"); }

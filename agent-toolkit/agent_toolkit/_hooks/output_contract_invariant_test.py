@@ -2,9 +2,11 @@
 
 import ast
 import pathlib
+import re
 
 import pytest
 
+from agent_toolkit._hooks import output_budget
 from agent_toolkit._hooks import output_contract_test as cases
 from agent_toolkit._testing.hook_output_contract import HOOK_OUTPUT_SCHEMAS
 from scripts.verification_scan_rules import scan_files
@@ -16,6 +18,18 @@ def test_fixture_table_covers_every_registered_hook() -> None:
         event_name
         for event_name, _ in cases._registered_hooks()  # pylint: disable=protected-access
     }
+
+
+def test_codex_fixture_table_covers_every_registered_hook() -> None:
+    manifest = pathlib.Path(__file__).resolve().parents[2] / "hooks" / "hooks.codex.json"
+    assert set(cases._CODEX_FIXTURES) == cases._registered_hooks(manifest)  # pylint: disable=protected-access
+
+
+@pytest.mark.parametrize("name", ["NOTICE_BODY_CHARS", "HOOK_CONTEXT_CHARS"])
+def test_function_hook_and_command_hook_limits_match(name: str) -> None:
+    module = pathlib.Path(__file__).resolve().parents[2] / "hooks" / "automated_message.ts"
+    match = re.search(rf"^export const {name} = ([0-9_]+);", module.read_text(encoding="utf-8"), re.MULTILINE)
+    assert match is not None and int(match[1]) == getattr(output_budget, name)
 
 
 def _output_offenders(source: str, path: pathlib.Path) -> list[int]:

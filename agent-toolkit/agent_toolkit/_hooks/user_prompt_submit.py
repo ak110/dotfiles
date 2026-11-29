@@ -128,15 +128,8 @@ def _emit_hook_output(*, additional_context: str | None, title: str | None = Non
     emit_response({"hookSpecificOutput": hook_specific_output})
 
 
-def _work_contract_notice(session_id: str, body: str) -> str:
-    """作業契約の本文を、実ユーザー入力ごとに届ける。
-
-    同じ本文でも入力ごとに読み直す機会を与えるため、前回の入力で記録した重複抑止を同じ原因だけ解除してから整形する。
-    記録はこの原因の1件だけを保つため、入力が続いても状態は増えない。
-    """
-    resolve_notice(session_id, "user_prompt_submit", "_work_contract_notice")
-
-    return informational(_llm_notice(body))
+def _work_contract_notice(body: str, version: str) -> str:
+    return informational(_llm_notice(body, repeat_identity=version))
 
 
 def _utterance_notice() -> str:
@@ -266,7 +259,7 @@ def main(payload_text: str) -> int:
             )
         else:
             if contract_notice is not None:
-                notices.append(_work_contract_notice(session_id, contract_notice))
+                notices.append(_work_contract_notice(*contract_notice))
         notices.extend(content_notices(prompt, "user_prompt_submit"))
         notices.append(_utterance_notice())
         if boundary := intake_edit.prompt_notice(payload, session_id):

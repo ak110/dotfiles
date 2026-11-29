@@ -37,7 +37,7 @@ lazy from agent_toolkit._common import message_format as _common_message_format
 lazy from agent_toolkit._common import session_launchers as _session_launchers
 lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import notice as _notice
-lazy from agent_toolkit._hooks import timing
+lazy from agent_toolkit._hooks import output_budget, timing
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._hooks.pretooluse.warning_context import CODEX_CONTEXT_BYTES, bounded_codex_context
@@ -207,8 +207,15 @@ def _failure_response(
         _append_warning(result, warning_event, warning)
     if response is None and result:
         _bound_pretooluse_context(result, payload, subcommand)
+        output_budget.bound_response(result, _budget_session(payload))
         _notice.emit_response(result)
     return result
+
+
+def _budget_session(payload: object) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    return _session_launchers.valid_launcher(payload.get("session_id") or payload.get("conversationId")) or ""
 
 
 def _bound_pretooluse_context(response: dict, payload: object, subcommand: str) -> bool:
@@ -334,15 +341,15 @@ def _invoke_module(
         response = response if response is not None else {}
         _append_warning(response, warning_event, warning)
         raw = json.dumps(response, ensure_ascii=False)
-    if response is not None and _bound_pretooluse_context(response, payload, argv[0]):
-        raw = (json.dumps(response, ensure_ascii=False) + ("\n" if raw.endswith("\n") else "")) if response else ""
-    copied = False
+    changed = False
     if response is not None:
         # 写しは画面向けの補助である。組み立ての失敗で、エージェント宛ての通知と拒否の配送を失わない。
         with contextlib.suppress(Exception):
-            copied = _add_user_copy(response, payload, argv[0], generated)
-    if response is not None and copied:
-        raw = json.dumps(response, ensure_ascii=False) + ("\n" if raw.endswith("\n") else "")
+            changed = _add_user_copy(response, payload, argv[0], generated)
+        codex_bounded = _bound_pretooluse_context(response, payload, argv[0])
+        bounded = output_budget.bound_response(response, _budget_session(payload), generated)
+        if changed or bounded or codex_bounded:
+            raw = (json.dumps(response, ensure_ascii=False) + ("\n" if raw.endswith("\n") else "")) if response else ""
     if raw:
         sys.stdout.write(raw)
         if response is not None:

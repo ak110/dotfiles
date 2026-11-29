@@ -4,7 +4,7 @@ lazy import contextlib
 lazy import hashlib
 lazy import inspect
 lazy import json
-lazy from collections.abc import Callable, Generator, Sequence
+lazy from collections.abc import Callable, Generator, Iterator, Sequence
 
 lazy from agent_toolkit._atk.wi.formatters import NewWorkItem
 lazy from agent_toolkit._common import message_format as _common_message_format
@@ -63,6 +63,10 @@ def stage_delivery(
 
 def delivery_receipts(text: str) -> list[dict[str, str]]:
     return [dict(item) for item in _delivery_candidates if item["text"] in text]
+
+
+def transfer_delivery(text: str, reference: str) -> None:
+    restore_delivery_receipts([{**receipt, "text": reference} for receipt in delivery_receipts(text)])
 
 
 def restore_delivery_receipts(receipts: object) -> None:
@@ -146,23 +150,26 @@ def stage_new_wi_preview(text: str, session_id: str, recipient: str, snapshot: s
     stage_delivery(text, session_id, _WI_SNAPSHOT_FIELD, recipient, snapshot, replace=True, merge_snapshot=scoped)
 
 
-def output_text(response: dict) -> str:
-    texts: list[str] = []
+def model_context_fields(response: dict) -> Iterator[tuple[dict, str]]:
     specific = response.get("hookSpecificOutput")
     if isinstance(specific, dict):
         for key in ("additionalContext", "permissionDecisionReason"):
             if isinstance(specific.get(key), str):
-                texts.append(specific[key])
-    if response.get("decision") in {"block", "deny", "continue"} and isinstance(response.get("reason"), str):
-        texts.append(response["reason"])
+                yield specific, key
+        decision = specific.get("decision")
+        if isinstance(decision, dict) and decision.get("behavior") == "deny" and isinstance(decision.get("message"), str):
+            yield decision, "message"
+    if response.get("decision") in ("block", "deny", "continue") and isinstance(response.get("reason"), str):
+        yield response, "reason"
     steps = response.get("injectSteps")
     if isinstance(steps, list):
-        texts.extend(
-            step["ephemeralMessage"]
-            for step in steps
-            if isinstance(step, dict) and isinstance(step.get("ephemeralMessage"), str)
-        )
-    return "\n\n".join(texts)
+        for step in steps:
+            if isinstance(step, dict) and isinstance(step.get("ephemeralMessage"), str):
+                yield step, "ephemeralMessage"
+
+
+def output_text(response: dict) -> str:
+    return "\n\n".join(owner[key] for owner, key in model_context_fields(response))
 
 
 def emit_response(response: dict) -> None:
@@ -238,12 +245,13 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     *,
     tag: str = "",
     fingerprint_input: str | None = None,
+    repeat_identity: str | None = None,
 ) -> bool:
     if not session_id:
         return True
     prefix = _warning_context.get("cycle") or f"{hook_id}|main|"
     key = f"{prefix}{hook_id}|{cause}"
-    fields = [body, fix]
+    fields = [body, fix] if repeat_identity is None else [repeat_identity]
     if fingerprint_input is not None:
         fields.append(fingerprint_input)
     fingerprint = hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -252,7 +260,7 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     if isinstance(values, list) and fingerprint in values:
         return False
     text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag)
-    stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint)
+    stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint, replace=repeat_identity is not None)
     return True
 
 
@@ -277,6 +285,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
         escalate_on_repeat: bool = False,
         summary: str | None = None,
         subject: str = "",
+        repeat_identity: str | None = None,
     ) -> str:
         frame = inspect.currentframe()
         caller = frame.f_back if frame is not None else None
@@ -306,6 +315,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
             body,
             fix,
             tag=tag,
+            repeat_identity=repeat_identity,
         ):
             return ""
         return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag)
