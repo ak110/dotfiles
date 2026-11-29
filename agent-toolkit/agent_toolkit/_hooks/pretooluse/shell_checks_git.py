@@ -377,10 +377,8 @@ def _git_commit_format_violations(messages: Iterable[str]) -> list[tuple[str, st
 def _git_commit_attribution_violations(
     messages: Iterable[str],
     identity: RuntimeIdentity | None,
-    *,
-    attribution_disabled: bool = False,
 ) -> list[tuple[str, str]]:
-    if attribution_disabled or identity is None or identity.source != "observed":
+    if identity is None or identity.source != "observed":
         return []
     expected = co_author_trailer(identity)
     for message in messages:
@@ -398,14 +396,13 @@ def _git_commit_attribution_violations(
 
 def _git_commit_block(
     messages: Iterable[str],
-    identity: RuntimeIdentity | None,
+    identity: RuntimeIdentity | None = None,
     *,
-    attribution_disabled: bool = False,
     prepared: bool = False,
 ) -> str | None:
     messages = tuple(messages)
     violations = list(dict.fromkeys(_git_commit_format_violations(messages)))
-    violations += _git_commit_attribution_violations(messages, identity, attribution_disabled=attribution_disabled)
+    violations += _git_commit_attribution_violations(messages, identity)
     if not violations:
         return None
     retry = _COMMIT_MSG_RERUN if prepared else _COMMIT_BLOCK_RERUN

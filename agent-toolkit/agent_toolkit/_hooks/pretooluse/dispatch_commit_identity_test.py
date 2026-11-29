@@ -13,8 +13,7 @@ from agent_toolkit._testing.dispatch_support import _denial_reason, _write_claud
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 
 
-def test_codex_commit_uses_observed_identity_from_hook_payload(capsys: pytest.CaptureFixture[str]) -> None:
-    """Codexの通常commitはhook payloadの観測model・effortに一致するtrailerを要求する。"""
+def test_codex_without_git_hook_checks_commit_attribution(capsys: pytest.CaptureFixture[str]) -> None:
     payload = {
         "tool_name": "Bash",
         "tool_input": {"command": "git commit -m '変更'"},
@@ -25,6 +24,34 @@ def test_codex_commit_uses_observed_identity_from_hook_payload(capsys: pytest.Ca
 
     assert pretooluse.main(json.dumps(payload)) == 0
     assert "Co-Authored-By: GPT-6.1 Sol / Medium <noreply@openai.com>" in _denial_reason(capsys.readouterr())
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        ("git commit -m '変更'", None),
+        ("git commit -m '変更' -m 'Co-Authored-By: Incorrect <other@example.com>'", None),
+        ("git commit -m '変更' -m '20261126-123456-001.md'", "20261126-123456-001.md"),
+        ("git commit -m '変更\n本文'", "空行"),
+        ("git commit --no-verify -m '変更'", "GPT-6.1 Sol / Medium"),
+    ],
+)
+def test_attribution_is_deferred_only_when_git_hook_can_correct_it(
+    command: str, reason: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(commit_identity, "commit_hook_installed", lambda **_: True)
+    monkeypatch.setattr(commit_identity, "static_commit_body_safe", lambda *_: True)
+    payload = {
+        "tool_name": "Bash",
+        "turn_id": "codex-turn",
+        "model": "gpt-6.1-sol",
+        "reasoning_effort": "medium",
+    }
+    decision = pretooluse._decide_bash_tool(payload, {"command": command}, "test-commit", is_codex=True)
+    if reason is None:
+        assert decision.block is None
+    else:
+        assert decision.block is not None and reason in decision.block
 
 
 @pytest.mark.parametrize("extra_payload", [{}, {"turn_id": "codex-turn"}], ids=["claude", "codex"])

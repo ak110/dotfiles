@@ -75,7 +75,6 @@ lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference, r
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import delegated_session, send_misdetection, send_to_user
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
-lazy from agent_toolkit._common.bash_invocations import extract_bash_effects
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
 lazy from agent_toolkit._common.next_action import recover_from_failure
 lazy from agent_toolkit._common.session_state import read_state
@@ -99,7 +98,6 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
 lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite
-lazy from agent_toolkit._hooks.git_commit_msg import is_fixture_repository, session_fixture_scope
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
@@ -355,14 +353,6 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if is_send_to_user_tool(tool_name):
         message = tool_input.get("message")
         kind = tool_input.get("kind")
-        if isinstance(message, str):
-            gap, rejected = delivered_repost_gate.throughput_report_check(payload, message)
-            if gap and not rejected:
-                return _retry_send(payload, tool_name, tool_input, session_id, delivered_repost_gate.throughput_block(gap))
-            if gap:
-                message = f"{message}\n\n30分点検の未報告: {gap}"
-                hydrated = {**tool_input, "message": message}
-                tool_input = hydrated
         reason = None
         edit_body = True
         if send_to_user.is_completion(message, kind):
@@ -374,6 +364,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         message = tool_input.get("message")
         warnings = []
         if is_send_to_user_tool(tool_name) and isinstance(message, str):
+            if reminder := delivered_repost_gate.throughput_report_notice(payload, message):
+                warnings.append(reminder)
             if timing := clock_claims.warning([message], payload, skip_masked=True):
                 warnings.append(timing)
             if warning := warning_for_texts((message,), session_id, event_id=payload.get("tool_use_id")):
@@ -552,25 +544,6 @@ def _commit_actor_input(payload: dict, tool_input: dict, decision: Decision, *, 
     )
 
 
-def _is_fixture_commit(command: str, cwd: str, session_id: str) -> bool:
-    if not session_id or not pathlib.Path(cwd).is_absolute() or not command.lstrip().startswith("git "):
-        return False
-    base = pathlib.Path(cwd)
-    effects = extract_bash_effects(command)
-    if len(effects) != 1:
-        return False
-    invocation = effects[0]
-    if not invocation.execution_known or not invocation.arguments_known or invocation.environment_assignments:
-        return False
-    tokens = invocation.static_tokens
-    if len(tokens) >= 4 and tokens[:2] == ("git", "-C") and tokens[3] == "commit":
-        base /= tokens[2]
-    elif tokens[:2] != ("git", "commit"):
-        return False
-    root = session_fixture_scope(base, session_id)
-    return root is not None and is_fixture_repository(root, base, session_id, dict(os.environ))
-
-
 def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:
     """Bashコマンドの遮断と警告を判定する。
 
@@ -609,12 +582,11 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         and not any(line.startswith("#") for message in messages for line in message.splitlines())
         and commit_identity.static_commit_body_safe(command, cwd)
     ):
-        checks_attribution = is_codex or not commit_identity.claude_commit_attribution_disabled(cwd)
-        identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if checks_attribution else None
-        attribution_disabled = (
-            hook_installed and not preflight and identity is not None and _is_fixture_commit(command, cwd, session_id)
+        checks_attribution = (preflight or not hook_installed) and (
+            is_codex or not commit_identity.claude_commit_attribution_disabled(cwd)
         )
-        commit_block = _git_commit_block(messages, identity, attribution_disabled=attribution_disabled)
+        identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if checks_attribution else None
+        commit_block = _git_commit_block(messages, identity)
         if commit_block is not None:
             return Decision(block=commit_block)
     warnings: list[str] = []
