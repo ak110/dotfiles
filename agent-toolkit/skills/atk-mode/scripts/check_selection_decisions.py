@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import pathlib
 
+from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import selection as _selection
 from check_selection_common import Violation
 from check_selection_paths import _covers, _is_range, _new_file_path, _normalize_candidate
@@ -37,6 +38,8 @@ def check_decision(
     excluded_paths: list[str],
     work_dir: pathlib.Path | None = None,
     derived_new_paths: list[dict[str, str]] | None = None,
+    *,
+    allow_committed_deletions: bool = False,
 ) -> list[Violation]:
     errors: list[Violation] = []
     derived_paths: set[str] = set()
@@ -51,7 +54,9 @@ def check_decision(
             (_selection.PUBLIC_WRITE_FILES_KEY, public_write_files),
         ):
             for entry in entries:
-                failure = _write_path_failure(entry, work_dir, reflected, derived_paths, declared)
+                failure = _write_path_failure(
+                    entry, work_dir, reflected, derived_paths, declared, allow_committed_deletions=allow_committed_deletions
+                )
                 if failure is not None:
                     errors.append(Violation(f"{awi}: `{name}`のパスの不正: {entry}: {failure}", next_action=_NEXT_WRITE_PATH))
     reflected_ranges = [path for path in reflected if _is_range(path)]
@@ -141,7 +146,13 @@ def _derived_record_failures(path: str, scope: str, work_dir: pathlib.Path) -> l
 
 
 def _write_path_failure(
-    entry: str, work_dir: pathlib.Path, reflected: set[str], derived_paths: set[str], declared: set[str]
+    entry: str,
+    work_dir: pathlib.Path,
+    reflected: set[str],
+    derived_paths: set[str],
+    declared: set[str],
+    *,
+    allow_committed_deletions: bool = False,
 ) -> str | None:
     target = work_dir / entry
     if _normalize_candidate(entry) != entry:
@@ -158,4 +169,29 @@ def _write_path_failure(
         return (
             "未作成のパスで、同じWIの`導出した新設先`の記録が不正なため新設先として受理しない（その記録の診断を直す対象とする）"
         )
+    if allow_committed_deletions and not _is_range(entry) and _committed_deletion(work_dir, entry):
+        return None
     return "未作成のパスで、本文の反映先にも`導出した新設先`にも無い"
+
+
+def _committed_deletion(work_dir: pathlib.Path, entry: str) -> bool:
+    try:
+        result = git_command.optional_output(
+            [
+                "--literal-pathspecs",
+                "log",
+                "-1",
+                "--first-parent",
+                "--no-renames",
+                "--format=",
+                "--name-status",
+                "HEAD",
+                "--",
+                entry,
+            ],
+            work_dir,
+            timeout=5,
+        )
+    except OSError:
+        return False
+    return bool(result and result.startswith("D\t") and "\n" not in result)

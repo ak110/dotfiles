@@ -40,6 +40,7 @@ export const wiState = {
   // 詳細の自動再取得が警告欄を消すため、同じ詳細を開いている間だけ再取得後に同じ案内を表示し直す。
   // 詳細を閉じるか別の項目を開くと`detailSessionGeneration`が変わり、案内は表示されなくなる。
   syncIncompleteNotice: null,
+  unconfirmedDetailSave: null,
   // 詳細ダイアログから送信した変更操作の応答を待つ間か、その間に詳細の再読込を保留したか。
   detailMutationPending: false,
   detailReloadDeferred: false,

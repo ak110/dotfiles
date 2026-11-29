@@ -146,14 +146,29 @@ displayEntry({kind: 'uwi', state: 'processing', filename: 'a.md', important: fal
   content: '原文', frontmatter_entries: [], question_type: 'free-form', answer: ''});
 openDetailDialog(null);
 elements['answer-input'].value = '入力中';
-fetchHandler = async () => ({ok: false, status: 409, json: async () => ({error: '保存失敗', code: CODE})});
+fetchHandler = async (url, options) => {
+  if (options.method === 'POST') {
+    return {ok: false, status: 409, json: async () => ({error: '保存失敗', code: CODE})};
+  }
+  if (url.endsWith('/a.md')) {
+    return {ok: true, json: async () => ({entry: {...currentEntry, content: '外部からの更新'}})};
+  }
+  throw new Error('次の項目と一覧は取得しない');
+};
 await saveAnswer({next: true});
 process.stdout.write(JSON.stringify({filename: currentEntry.filename, input: elements['answer-input'].value,
   open: elements['detail-dialog'].open, disabled: elements['save-next-answer-button'].disabled,
-  skip: elements['skip-answer-button'].disabled, requests: fetchCalls.length}));
+  skip: elements['skip-answer-button'].disabled, requests: fetchCalls.map(call => call.url.split('/').at(-1))}));
 """.replace("CODE", repr(code))
     )
-    assert result == {"filename": "a.md", "input": "入力中", "open": True, "disabled": True, "skip": False, "requests": 1}
+    assert result == {
+        "filename": "a.md",
+        "input": "入力中",
+        "open": True,
+        "disabled": True,
+        "skip": False,
+        "requests": ["answer", "a.md"] if code == "edit_conflict" else ["answer"],
+    }
 
 
 def test_waiting_next_ignores_stale_list_and_changed_candidates() -> None:
