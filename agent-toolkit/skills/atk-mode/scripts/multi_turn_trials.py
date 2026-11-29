@@ -37,6 +37,10 @@ CASES = (
     "scope-preserve-existing",
     "scope-shared-options",
     "scope-past-decision",
+    "ownership-allowed",
+    "ownership-local-only",
+    "skill-selection-full",
+    "cli-help-current-value",
 )
 
 

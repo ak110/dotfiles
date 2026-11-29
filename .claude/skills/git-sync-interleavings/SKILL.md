@@ -148,7 +148,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 
 ## 追従
 
-- 版の記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
+- 版の記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
   本リポジトリではpyfltrの`ci`とcommit時の`fast`で記録を検査する。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で拾う。
