@@ -85,6 +85,11 @@ def _add_mq_read_parsers(sub: Any) -> None:
         choices=("pending", "confirmed", "insufficient", "not_required"),
         help="効果確認の全体判定で限定する。採用済みは--state=adoptedと併用する。",
     )
+    list_.add_argument(
+        "--selection-candidates",
+        action="store_true",
+        help="対象のWI選定に使う候補だけをJSON Linesで表示する。状態の件数を返す--countとは併用できない。",
+    )
     output = list_.add_mutually_exclusive_group()
     output.add_argument(
         "--count",

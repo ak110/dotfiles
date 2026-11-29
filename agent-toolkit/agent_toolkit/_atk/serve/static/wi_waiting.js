@@ -68,6 +68,9 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
         applyPagination(payload);
         closeDetailDialog({force: true});
         renderEntries(payload.warnings || []);
+        if (document.activeElement === document.body) {
+          (document.querySelector('.entry-select') ?? byId('waiting-target-filter')).focus();
+        }
         deliverOperationMessage(`${savedMessage}この順番での連続確認は終了しました。未回答は残り${wiState.pagination.total_count}件です。`);
         return;
       }

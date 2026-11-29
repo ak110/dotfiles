@@ -50,8 +50,8 @@
 - 候補と選定の項目は`candidate_file`、`snapshot_file`、`readiness`、`lane_limit`である。
 - 対象別のレーン操作の識別子は`lane_session_id`に置く。
 
-1. 開始時の候補は、本文と鮮度を含む`candidate_file`の原本を再取得せずにそのまま使う。
-   `pick-wi-check --candidate-file`にはその絶対パスを渡し、受け取ったreadinessの診断も含めて着手の可否を判定する。
+1. 開始時の候補には統括が取得した`candidate_file`を使う。
+   `pick-wi-check --generate --candidate-file <candidate_fileの絶対パス>`に同じ対象worktreeを指定する。
    足りない本文と依存先だけを通常のキューのCLIで補う。
 2. 新規と既存の区別には受け取った`snapshot_file`（初回の取得と同じ全状態・全種別の識別子の集合）を使い、本文を持つ候補一覧とは別に持つ。
    本人再開時も初回の集合を引き継ぎ、欠落か破損があれば原本を回復する。
