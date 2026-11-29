@@ -125,16 +125,15 @@ def test_integrate_first_call_accepts_all_agreed_distinct_sessions(
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "書き込む担当を両worktreeから全件診断し、合意した担当を指定した"
+        "書き込む担当をレーンのworktreeから全件診断し、合意した担当を指定した"
         + "再実行で統合へ進む。 実Gitの所有worktreeと保存状態で"
         + "writerの拒否/合意後再開を確認する。Linux同群CPU最大0."
         + "581秒。"
     ),
 )
 @pytest.mark.parametrize("no_merge", [False, True])
-@pytest.mark.parametrize("spread", [False, True])
 def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], spread: bool, no_merge: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_merge: bool
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
@@ -145,10 +144,10 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
     _running("caller", worktree, role="exec", launcher="main")
     _running("main", repo)
     counted = {
-        "exec-writer": repo,
-        "free-writer": worktree if spread else repo,
-        "sibling": repo,
-        "mention": worktree if spread else repo,
+        "exec-writer": worktree,
+        "free-writer": worktree,
+        "sibling": worktree,
+        "mention": worktree,
     }
     _running("exec-writer", counted["exec-writer"], role="exec")
     _running("free-writer", counted["free-writer"])
@@ -157,6 +156,7 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
     _running("agreed", repo, role="exec")
     _running("finished", repo, role="exec", terminal=True)
     _running("elsewhere", nested, role="exec")
+    _running("target-writer", repo, role="exec")
 
     outside = tmp_path / "managed-temp" / "reader"
     outside.mkdir(parents=True)
@@ -175,13 +175,12 @@ def test_integrate_reports_all_unowned_writers_then_resumes_with_agreement(
     assert code == 2
     assert f"現在の書込所有に含まれない担当が稼働中: {len(counted)}件" in stderr
     for session_id, cwd in counted.items():
-        tree = worktree if cwd == worktree else repo.resolve()
         assert f"session_id={session_id}, label={session_id}-label" in stderr
-        assert f"cwd={cwd}, 所属worktree={tree}" in stderr
+        assert f"cwd={cwd}, 所属worktree={worktree}" in stderr
     assert f"役割文書={_role_document('exec')}" in stderr
     assert "--writer-sessionへ反復指定" in stderr
-    assert "作業ディレクトリを両worktreeの外にして起動し直してもよい" in stderr
-    for excluded in ("caller", "main", "agreed", "finished", "elsewhere", "outside-reader"):
+    assert "作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい" in stderr
+    for excluded in ("caller", "main", "agreed", "finished", "elsewhere", "outside-reader", "target-writer"):
         assert f"session_id={excluded}," not in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_head
     assert "統合済み" not in selected.read_text(encoding="utf-8")
