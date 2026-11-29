@@ -802,7 +802,9 @@ async def test_simultaneous_mcp_failures_recheck_after_the_first_global_reload(
         if method == "config/mcpServer/reload":
             reloaded = True
             return {}
-        return {"data": [{"name": params["serverName"], "runtimeStatus": "connected" if reloaded and not delayed else "failed"}]}
+        return {
+            "data": [{"name": params["serverName"], "runtimeStatus": "connected" if reloaded and not delayed else "failed"}]
+        }
 
     await asyncio.gather(recovery.queue_reload(request, "shared", "first"), recovery.queue_reload(request, "shared", "second"))
     assert calls.count("config/mcpServer/reload") == 1
