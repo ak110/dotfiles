@@ -62,7 +62,7 @@ def test_public_commit_rejects_message_before_waiting_for_slot(
         pytest.fail("メッセージの拒否に共有検証枠は不要")
 
     monkeypatch.setattr(execution_slot, "hold", unexpected_wait)
-    args = ["--timeout", "10", "--", "--allow-empty", "-m", "fix: 帰属trailerなし"]
+    args = ["--timeout", "10", "--", "--allow-empty", "-m", "fix: 件名\n本文の前の空行なし"]
     assert run_script.dispatch(argparse.Namespace(script_name="commit-with-timeout", script_args=args)) == 1
     assert "検証枠を待つ前" in capfd.readouterr().err
 
