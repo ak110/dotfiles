@@ -19,18 +19,18 @@ def saved_wi_review(path: pathlib.Path) -> bool:
 def archive_lane_review(initial_head: str, wis: list[str], handoff: pathlib.Path) -> None:
     if not wis:
         return
-    root = locations.working_plans_root()
     first = pathlib.Path(min(wis)).stem
-    tables = []
-    for path in root.glob("wi-*.exec-review.tsv"):
-        match = _NAME.fullmatch(path.name)
-        if match and match[2] == first and initial_head.startswith(match[1]):
-            tables.append(path)
+    tables: list[tuple[locations.PlanDirectory, pathlib.Path]] = [
+        (directory, path)
+        for directory in locations.PLAN_DIRECTORIES
+        for path in locations.working_lists_root(None, directory).glob("wi-*.exec-review.tsv")
+        if (match := _NAME.fullmatch(path.name)) and match[2] == first and initial_head.startswith(match[1])
+    ]
     if not tables:
         return
     if len(tables) != 1:
         raise ValueError(f"保存対象のレビュー表が一意ではありません: {tables}")
-    table = tables[0]
+    directory, table = tables[0]
     record = table.with_name(bundle_kinds.WI_COMMITS.name_for(table.name.removesuffix(bundle_kinds.EXEC_REVIEW.suffix)))
     source_record = record if record.exists() or record.is_symlink() else commit_mapping.mapping_path(handoff)
     sources = (table, source_record) if source_record.exists() or source_record.is_symlink() else (table,)
@@ -44,7 +44,7 @@ def archive_lane_review(initial_head: str, wis: list[str], handoff: pathlib.Path
             git_sync.push_pending_commits(notes)
             git_sync.pull(notes)
         saved, snapshots = plans_storage.copy_working_bundle(
-            notes, relative, sources, destination_names={source_record: record.name}
+            notes, relative, sources, directory=directory, destination_names={source_record: record.name}
         )
         git_sync.commit_and_push(
             notes, f"chore: update WI review {first}", tuple(plans_bundle.as_relative_notes_path(path, notes) for path in saved)
@@ -61,20 +61,16 @@ def archive_lane_review(initial_head: str, wis: list[str], handoff: pathlib.Path
 
 
 def checkout_wi_review(
-    notes: pathlib.Path, relative: pathlib.Path, home: pathlib.Path | str | None
+    notes: pathlib.Path, relative: pathlib.Path, home: pathlib.Path | str | None, *, directory: locations.PlanDirectory | None
 ) -> tuple[pathlib.Path, ...]:
-    saved_root = locations.new_plans_root(notes)
-    saved = saved_root / relative
-    if not saved.resolve().is_relative_to(saved_root.resolve()):
-        raise WebInputError(
-            "レビュー表のパスが`private-notes/plans/`の外です", next_action="保存済みの年月とファイル名を指定する"
-        )
-    record = saved.with_name(bundle_kinds.WI_COMMITS.name_for(saved.name.removesuffix(bundle_kinds.EXEC_REVIEW.suffix)))
-    root = locations.working_plans_root(home)
     with git_sync.repo_lock(notes):
         if git_sync.has_remote(notes):
             git_sync.push_pending_commits(notes)
             git_sync.pull(notes)
+        directory = plans_bundle.saved_source_directory(notes, relative, directory)
+        saved = locations.saved_plan_path(notes, directory, relative)
+        record = saved.with_name(bundle_kinds.WI_COMMITS.name_for(saved.name.removesuffix(bundle_kinds.EXEC_REVIEW.suffix)))
+        root = locations.working_lists_root(home, directory)
         sources = (saved, record) if record.exists() or record.is_symlink() else (saved,)
         if any(path.is_symlink() or not path.is_file() for path in sources):
             raise WebInputError(

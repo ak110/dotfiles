@@ -24,7 +24,7 @@ _EXPECTED: dict[bundle_kinds.BundleKind, _Expected] = {
     bundle_kinds.BUGS: _Expected(f"{_STEM}.bugs.md", f"{_STEM}.md", False, False, True, True),
     bundle_kinds.PLAN_REVIEW: _Expected(f"{_STEM}.plan-review.tsv", f"{_STEM}.md", False, True, True, False),
     bundle_kinds.EXEC_REVIEW: _Expected(f"{_STEM}.exec-review.tsv", f"{_STEM}.md", False, True, True, True),
-    bundle_kinds.WI_COMMITS: _Expected(f"{_STEM}.wi-commits.jsonl", f"{_STEM}.md", False, False, False, True),
+    bundle_kinds.WI_COMMITS: _Expected(f"{_STEM}.wi-commits.jsonl", f"{_STEM}.md", False, False, True, True),
     bundle_kinds.OWNER_RECORD: _Expected(f"{_STEM}.owner.json", f"{_STEM}.md", False, False, False, True),
     bundle_kinds.CREATED_RECORD: _Expected(f"{_STEM}.created.json", f"{_STEM}.md", False, False, False, True),
     bundle_kinds.HANDOFF: _Expected(f"{_STEM}.handoff.md", None, True, True, True, True),
@@ -67,7 +67,7 @@ def test_plan_bundle_kinds_cover_all_suffixes(tmp_path: pathlib.Path) -> None:
 
 
 def test_unknown_names_have_no_kind() -> None:
-    for name in ("note.txt", "p.tsv", "p.json"):
+    for name in ("note.txt", "p.tsv", "p.json", "p.jsonl"):
         assert bundle_kinds.kind_of_name(name) is None
         assert bundle_kinds.main_name_of(name) is None
         assert not bundle_kinds.is_listed_name(name, main_exists=False)

@@ -125,8 +125,11 @@ async def test_session_details_open_the_initial_work_but_not_empty_developer_or_
     await page.locator('#sessions .session-item[data-engine="codex"]').click()
     expect = playwright.async_api.expect
     await expect(page.locator("#detail .event")).to_have_count(4)
-    await expect(page.locator("#detail .kind-developer[open]")).to_contain_text("通常の開発者入力")
-    await expect(page.locator("#detail .kind-developer:not([open])")).to_have_count(1)
+    await expect(page.locator("#detail .kind-developer:not([open])")).to_have_count(2)
+    developer_input = page.get_by_text("通常の開発者入力", exact=True)
+    await expect(developer_input).to_be_hidden()
+    await page.locator("#detail .kind-developer").filter(has_text="通常の開発者入力").locator("summary").click()
+    await expect(developer_input).to_be_visible()
     await expect(page.locator("#detail .kind-injected[open]")).to_contain_text("最初の作業依頼")
     await expect(page.locator("#detail .kind-injected:not([open])")).to_have_count(1)
 
@@ -207,7 +210,7 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
     compacted = harness.page.locator("#detail .kind-compact_boundary")
     assert "開発者" in await developer.locator("summary").inner_text()
     assert "コンテキスト圧縮" in await compacted.locator("summary").inner_text()
-    assert await developer.evaluate("element => element.open")
+    assert not await developer.evaluate("element => element.open")
     assert not await compacted.evaluate("element => element.open")
     assert await harness.page.locator("#detail-title").inner_text() == "Codex"
     await playwright.async_api.expect(harness.page.locator("#session-context")).to_contain_text("browser-test")
@@ -266,10 +269,13 @@ async def test_session_screen_lists_and_renders_both_engines(screen_harness: _Sc
         "inputWhiteSpace": "nowrap",
     }
 
-    assert await harness.page.locator("#detail .kind-thinking").evaluate("element => element.open")
+    thinking = harness.page.locator("#detail .kind-thinking")
+    assert not await thinking.evaluate("element => element.open")
     detail_text = await harness.page.locator("#detail").inner_text()
     assert "Claudeの発話" in detail_text
-    assert "Claudeの思考" in detail_text
+    assert "Claudeの思考" not in detail_text
+    await thinking.locator("summary").click()
+    assert "Claudeの思考" in await thinking.inner_text()
     assert "Bash" in detail_text
     tool_summaries = await harness.page.locator("#detail .kind-tool_call summary").all_inner_texts()
     assert any("Bash" in summary and "ls" in summary and "pwd" not in summary for summary in tool_summaries)
@@ -352,11 +358,11 @@ async def test_runtime_inserted_accordion(screen_harness: _ScreenHarness) -> Non
     codex_injected_section = page.locator("#detail .kind-injected")
     await codex_injected_section.wait_for(state="visible")
     assert not await codex_injected_section.evaluate("element => element.open")
-    assert await page.locator("#detail .kind-developer").evaluate("element => element.open")
+    assert not await page.locator("#detail .kind-developer").evaluate("element => element.open")
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_details_open_developer_by_default(screen_harness: _ScreenHarness) -> None:
+async def test_session_details_open_utterances_before_secondary_events(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="codex"]').click()
@@ -364,25 +370,25 @@ async def test_session_details_open_developer_by_default(screen_harness: _Screen
     for kind in ("user", "assistant", "developer"):
         section = page.locator(f"#detail .kind-{kind}").first
         await section.wait_for(state="visible")
-        assert await section.evaluate("element => element.open")
+        assert (await section.evaluate("element => element.open")) == (kind != "developer")
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_search_scope_and_metadata_are_keyboard_disclosures(screen_harness: _ScreenHarness) -> None:
+async def test_session_search_scope_follows_focus_and_metadata_can_be_opened(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/sessions")
     expect = playwright.async_api.expect
     scope = page.locator("#sessions-filter-scope")
-    summary = page.locator("#sessions-sidebar .pane-search-scope > summary")
+    search = page.get_by_role("searchbox", name="セッションを検索")
     await expect(scope).to_be_hidden()
     await expect(page.get_by_role("searchbox", name="セッションを検索")).to_have_accessible_description(
         "発話・作業ディレクトリ・ホスト・識別子・パス・ラベル"
     )
-    await summary.focus()
-    await page.keyboard.press("Enter")
+    await search.focus()
     await expect(scope).to_be_visible()
-    await page.keyboard.press("Space")
+    await page.keyboard.press("Escape")
     await expect(scope).to_be_hidden()
+    await expect(search).to_be_focused()
 
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await expect(page.locator("#detail > .event").first).to_be_visible()
@@ -401,7 +407,7 @@ async def test_speech_link_names_the_navigation_on_touch(screen_harness: _Screen
     desktop_link = desktop.get_by_role("link", name="この発話を開く").first
     expect = playwright.async_api.expect
     await expect(desktop_link).to_be_visible()
-    await expect(desktop_link.get_by_text("発話を開く")).to_be_hidden()
+    await expect(desktop_link.get_by_text("開く", exact=True)).to_be_hidden()
 
     browser = desktop.context.browser
     assert browser is not None
@@ -411,7 +417,7 @@ async def test_speech_link_names_the_navigation_on_touch(screen_harness: _Screen
         await page.goto(screen_harness.base_url + "/sessions")
         await page.locator("#sessions .session-item").first.tap()
         link = page.get_by_role("link", name="この発話を開く").first
-        await expect(link.get_by_text("発話を開く")).to_be_visible()
+        await expect(link.get_by_text("開く", exact=True)).to_be_visible()
         target = await link.get_attribute("href")
         assert target
         await link.tap()
@@ -421,10 +427,98 @@ async def test_speech_link_names_the_navigation_on_touch(screen_harness: _Screen
         await touch.close()
 
 
+@pytest.mark.cpu_limit(0.75, reason="タッチ用Chromiumコンテキストで記録を開く")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_session_detail_toolbar_scrolls_with_content(screen_harness: _ScreenHarness) -> None:
+async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_harness: _ScreenHarness) -> None:
+    browser = screen_harness.page.context.browser
+    assert browser is not None
+    touch = await browser.new_context(has_touch=True, viewport={"width": 390, "height": 664})
+    try:
+        page = await touch.new_page()
+        await page.goto(screen_harness.base_url + "/sessions")
+        await page.locator('#sessions .session-item[data-engine="codex"]').filter(has_text="other").tap()
+        toolbar = page.locator("#session-reading")
+        navigation = toolbar.get_by_role("group", name="ユーザー発話", exact=True)
+        await playwright.async_api.expect(navigation.get_by_text("ユーザー発話", exact=True)).to_be_visible()
+        previous = navigation.get_by_role("button", name="前のユーザー発話")
+        following = navigation.get_by_role("button", name="次のユーザー発話")
+        await playwright.async_api.expect(previous).to_be_visible()
+        await playwright.async_api.expect(following).to_be_visible()
+        first, second = await previous.bounding_box(), await following.bounding_box()
+        assert first is not None and second is not None
+        assert first["y"] == pytest.approx(second["y"], abs=1)
+        assert first["width"] >= 44 and second["width"] >= 44
+        reply = page.locator("#detail .kind-assistant .event-markdown").first
+        await playwright.async_api.expect(reply).to_be_in_viewport(ratio=1)
+        search = toolbar.get_by_label("記録内検索")
+        await search.fill("Codex")
+        previous_match = toolbar.get_by_role("button", name="前の一致")
+        next_match = toolbar.get_by_role("button", name="次の一致")
+        await next_match.tap()
+        for match in (previous_match, next_match):
+            box = await match.bounding_box()
+            assert box is not None
+            assert box["width"] >= 44 and box["height"] >= 44
+        await playwright.async_api.expect(search).to_have_value("Codex")
+        assert await search.evaluate("""input => {
+          const style = getComputedStyle(input);
+          const canvas = document.createElement('canvas').getContext('2d');
+          canvas.font = style.font;
+          const textWidth = canvas.measureText(input.value).width;
+          const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
+          return input.clientWidth >= textWidth + padding + parseFloat(style.fontSize);
+        }""")
+        await page.set_viewport_size({"width": 320, "height": 664})
+        assert await page.locator("#screen-sessions main").evaluate("main => main.scrollWidth === main.clientWidth")
+        prior, later = await previous_match.bounding_box(), await next_match.bounding_box()
+        assert prior is not None and later is not None
+        assert prior["y"] == pytest.approx(later["y"], abs=1)
+    finally:
+        await touch.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_touch_session_moves_to_next_user_after_moving_back(screen_harness: _ScreenHarness) -> None:
+    (record,) = (screen_harness.root.parent / "codex").rglob("rollout-*.jsonl")
+    with record.open("a", encoding="utf-8") as stream:
+        for turn in range(2, 6):
+            for index, role, text in [(0, "user", "追質問"), (1, "assistant", "確認結果")]:
+                payload = {"type": "message", "role": role, "content": [{"text": f"{text} {turn}"}]}
+                entry = {"type": "response_item", "timestamp": f"2026-09-01T01:01:{2 * turn + index:02}Z", "payload": payload}
+                stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    browser = screen_harness.page.context.browser
+    assert browser is not None
+    touch = await browser.new_context(has_touch=True, viewport={"width": 390, "height": 664})
+    try:
+        page = await touch.new_page()
+        await page.goto(screen_harness.base_url + "/sessions")
+        await page.locator('#sessions .session-item[data-engine="codex"]').filter(has_text="other").tap()
+        toolbar = page.locator("#session-reading")
+        await toolbar.get_by_role("button", name="末尾へ", exact=True).tap()
+        previous = toolbar.get_by_role("button", name="前のユーザー発話")
+        next_user = toolbar.get_by_role("button", name="次のユーザー発話")
+        await previous.tap()
+        await previous.tap()
+        user = page.locator("#detail > .kind-user").filter(has_text="追質問 3")
+        before = await user.bounding_box()
+        assert before is not None
+        await next_user.tap()
+        after, bar = await user.bounding_box(), await toolbar.bounding_box()
+        assert after is not None and bar is not None
+        assert after["y"] < before["y"]
+        assert after["y"] >= bar["y"] + bar["height"]
+        await playwright.async_api.expect(user).to_be_in_viewport(ratio=1)
+    finally:
+        await touch.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(("width", "height"), [(900, 360), (390, 844)])
+async def test_session_detail_keeps_navigation_and_focus_in_view(
+    screen_harness: _ScreenHarness, width: int, height: int
+) -> None:
     page = screen_harness.page
-    await page.set_viewport_size({"width": 900, "height": 360})
+    await page.set_viewport_size({"width": width, "height": height})
     await page.goto(screen_harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').click()
     await page.locator("#detail .event").first.wait_for(state="visible")
@@ -433,8 +527,9 @@ async def test_session_detail_toolbar_scrolls_with_content(screen_harness: _Scre
     )
     toolbar = page.locator("#detail-title")
     reading_toolbar = page.locator("#session-reading")
-    await playwright.async_api.expect(reading_toolbar.get_by_label("記録内検索")).to_be_hidden()
-    await reading_toolbar.locator(".reading-controls > summary").click()
+    search = reading_toolbar.get_by_label("記録内検索")
+    end = reading_toolbar.get_by_role("button", name="末尾へ", exact=True)
+    await playwright.async_api.expect(search).to_be_visible()
     before = await toolbar.bounding_box()
     assert before is not None
 
@@ -446,8 +541,14 @@ async def test_session_detail_toolbar_scrolls_with_content(screen_harness: _Scre
     assert scroll_top > 0
     assert after is not None
     assert after["y"] < before["y"]
-    await playwright.async_api.expect(reading_toolbar.get_by_label("記録内検索")).to_be_in_viewport()
-    await reading_toolbar.get_by_label("記録内検索").fill("確認")
+    await end.press("Enter")
+    await playwright.async_api.expect(end).to_be_focused()
+    await playwright.async_api.expect(end).to_be_in_viewport(ratio=1)
+    await playwright.async_api.expect(search).to_be_in_viewport(ratio=1)
+    await search.fill("Claude")
+    await playwright.async_api.expect(page.locator("#session-search-count")).not_to_be_empty()
+    await reading_toolbar.get_by_role("button", name="先頭へ", exact=True).click()
+    assert await page.locator("#screen-sessions main").evaluate("element => element.scrollTop") == 0
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -470,8 +571,7 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     events = page.locator("#detail > .event")
     await expect(events.first).to_be_visible()
     assert await events.count() < len(entries)
-    await page.locator(".reading-controls > summary").click()
-    await page.locator(".reading-jumps > summary").click()
+    await expect(page.get_by_role("button", name="末尾へ", exact=True)).to_be_visible()
     await page.get_by_role("button", name="次のユーザー発話").click()
     await expect(events.last).to_contain_text("目印の検索語")
     await page.get_by_role("button", name="先頭へ", exact=True).click()
@@ -486,7 +586,6 @@ async def test_long_session_can_search_jump_and_link_without_initially_rendering
     await page.goto(link)
     await page.locator("#session-reading").wait_for(state="visible")
     await expect(page.locator("#detail .event-linked")).to_contain_text("目印の検索語")
-    await page.locator(".reading-controls > summary").click()
     await page.get_by_label("会話だけ").check()
     assert "view=conversation" in page.url
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
@@ -516,11 +615,14 @@ async def test_sessions_and_agents_share_wi_reference_dialog(screen_harness: _Sc
         await page.keyboard.press("Escape")
 
     async def listing(route):
-        await route.fulfill(json={"roots": [{"id": "fixture", "name": filename, "children": []}]})
+        agent = {"id": "fixture", "name": "検証用エージェント", "action": f"{filename} の状態を確認", "children": []}
+        await route.fulfill(json={"roots": [agent]})
 
     await page.route("**/api/agents/list?*", listing)
     await page.goto(screen_harness.base_url + "/agents")
-    await page.locator("#screen-agents").get_by_role("link", name=filename).click()
+    agents = page.locator("#screen-agents")
+    await agents.locator(".agent-action-detail > summary").click()
+    await agents.get_by_role("link", name=filename).click()
     await expect(page.locator(".wi-reference-dialog").first).to_contain_text(filename)
 
 
@@ -738,7 +840,6 @@ async def test_session_report_markdown_and_result_follow_the_view_mode(screen_ha
         await expect(pricing).to_be_in_viewport(ratio=1)
         await page.mouse.move(0, 0)
         await page.screenshot(path=Path(directory) / "002-user-report.png")
-    await page.locator(".reading-controls > summary").click()
     await page.get_by_label("会話だけ").check()
     await expect(report.locator("strong")).to_have_text("報告の本文")
     await expect(result).to_have_count(0)
@@ -816,7 +917,7 @@ async def test_full_text_search_waits_for_explicit_resume_after_screen_switch(
     nav = page.get_by_role("navigation", name="画面")
     try:
         await asyncio.wait_for(noticed.wait(), 5)
-        await nav.get_by_role("link", name="計画ファイル").click()
+        await nav.get_by_role("link", name="処理対象WI一覧").click()
         assert attempts == 1
     finally:
         release.set()
@@ -871,7 +972,7 @@ async def test_session_list_refresh_preserves_interrupted_search(screen_harness:
     status = page.locator("#sessions-search-status")
     await expect(status).to_contain_text("検索できない記録")
     nav = page.get_by_role("navigation", name="画面")
-    await nav.get_by_role("link", name="計画ファイル").click()
+    await nav.get_by_role("link", name="処理対象WI一覧").click()
     await expect(status).to_have_text("検索を中断しました。")
     changed = True
     await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")

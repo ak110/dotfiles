@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit._testing.plan_file_check_support import _TWO_FILE_MIGRATION, _plan, human_new_format_plan
 from agent_toolkit._testing.plan_file_check_support import fixture_repo as fixture_repo
 
-_FILENAME_ERROR_MARKER = "`~/.claude/plans`直下の計画ファイル名が保存工程の受理条件を満たさない"
+_FILENAME_ERROR_MARKER = "ファイル名が保存工程の受理条件を満たさない"
 
 
 @pytest.mark.parametrize(

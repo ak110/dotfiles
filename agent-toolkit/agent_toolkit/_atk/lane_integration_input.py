@@ -433,7 +433,7 @@ def validate_adopt_commits(manifest: dict[str, typing.Any], worktree: pathlib.Pa
             specified = adopted.commit or []
             source = pathlib.Path(row.get("commit_record", ""))
             action = (
-                f"commit_recordのMarkdownを対象に、atk run-script plan-commitsの--worktreeへ{worktree}を指定して"
+                f"commit_recordのMarkdownを対象に、atk run-script wi-processing-list-commitsの--worktreeへ{worktree}を指定して"
                 "現在の一覧を取得しmanifestを作り直す。引き継ぎ記録には--handoffと対象AWI全件の--allowed-awiも指定する"
             )
             if not source.is_absolute() or not source.is_file():
@@ -494,7 +494,7 @@ def check_legacy_mapping(state: dict[str, typing.Any], manifest: dict[str, typin
         if commit_mapping.rewritten_commits(worktree, mapping, state["old_head"]):
             raise ValueError(
                 "旧rebaseのWI対応が未継承。保存した成果・対応表・状態は変更していない。"
-                "atk run-script plan-rewrite -- --worktree <対象worktree> "
+                "atk run-script wi-processing-list-rewrite -- --worktree <対象worktree> "
                 f"--previous-head {state['old_head']} --rewrite-map {state.get('rewrite_map', '<保存した対応表>')} "
                 "--completed-step 移行 --result 旧rebaseの対応継承 "
                 "--plan <関係する計画> --handoff <関係する引き継ぎ記録>で全記録を継承し、"

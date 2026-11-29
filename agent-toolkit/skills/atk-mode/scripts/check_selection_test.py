@@ -10,6 +10,8 @@ import selection_compact
 import selection_contract
 import yaml
 from agent_toolkit._atk.wi.listing import selection_snapshot
+from agent_toolkit._plan import locations
+from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.selection_check_support import _awi, _dispatch, _run, _write_selection
 from agent_toolkit._testing.selection_check_support import fixture_env as fixture_env
 
@@ -317,15 +319,15 @@ def test_rejects_public_write_target_without_repository_rule_section_rationale(
     ("first_resume", "second_resume"),
     [
         (
-            "/home/aki/.claude/plans/05-1200_example.md の実装から再開する",
-            "/home/aki/.claude/plans/05-1200_example.md のレビューから再開する",
+            "{working} の実装から再開する",
+            "{working} のレビューから再開する",
         ),
         (
             "反映後の観測だけが残る（再開記録: AWI本文、計画: private-notes/plans/2026/10/05-1200_example.md）",
             "反映後の観測だけが残る（再開記録: AWI本文、計画: private-notes/plans/2026/10/05-1200_example.md）",
         ),
         (
-            "/home/aki/.claude/plans/05-1200_example.md の実装から再開する",
+            "{working} の実装から再開する",
             "反映後の観測だけが残る（再開記録: AWI本文、計画: private-notes/plans/2026/10/05-1200_example.md）",
         ),
     ],
@@ -334,21 +336,31 @@ def test_rejects_same_resume_plan_in_different_lanes(
     tmp_path: pathlib.Path,
     env: tuple[pathlib.Path, pathlib.Path],
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
     first_resume: str,
     second_resume: str,
 ) -> None:
     repo, notes = env
-    for name in ("a.md", "b.md"):
+    names = ("20261005-120000-001.md", "20261005-120000-002.md")
+    for name in names:
         _awi(notes, name, "反映先のパスを持たない説明。")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    working = locations.legacy_plans_root() / "05-1200_example.md"
+    saved = notes / "plans" / "2026" / "10" / working.name
+    body = plan_fixture.wi_list_plan(repo=repo, related_wi=tuple((name, "") for name in names))
+    for plan in (working, saved):
+        plan.parent.mkdir(parents=True)
+        plan.write_text(body, encoding="utf-8")
+    working.with_suffix(".created.json").write_text('{"date":"2026-10-05"}\n', encoding="utf-8")
     decisions = [
-        {"WI": "a.md", "レーン": "lane-01", "書込対象": [], "再開位置": first_resume},
-        {"WI": "b.md", "レーン": "lane-02", "書込対象": [], "再開位置": second_resume},
+        {"WI": names[0], "レーン": "lane-01", "書込対象": [], "再開位置": first_resume.format(working=working)},
+        {"WI": names[1], "レーン": "lane-02", "書込対象": [], "再開位置": second_resume.format(working=working)},
     ]
 
     assert _run(tmp_path, repo, decisions) == 1
     error = capsys.readouterr().err
     assert "同じ再開計画を別レーンへ割り当てている" in error
-    assert "a.md（lane-01）とb.md（lane-02）" in error
+    assert f"{names[0]}（lane-01）と{names[1]}（lane-02）" in error
 
 
 @pytest.mark.parametrize(

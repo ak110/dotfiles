@@ -24,7 +24,7 @@ def test_lane_planning_document_command_creates_plan_from_another_worktree(
     source = _source(repo, tmp_path)
     guide = pathlib.Path(__file__).resolve().parents[3] / "skills/atk-mode/playbooks/process-wi-planning.md"
     text = section_text(guide, "計画の起草")
-    matched = re.search(r"`(atk run-script plan-create -- [^`]+)`", text)
+    matched = re.search(r"`(atk run-script wi-processing-list-create -- [^`]+)`", text)
     assert matched is not None
     command = matched[1]
     for placeholder, value in {
@@ -55,7 +55,7 @@ def _lane_plan_creation_step() -> str:
     task_path = pathlib.Path(__file__).resolve().parents[3] / "skills/atk-mode/playbooks/process-wi-planning.md"
     content = section_text(task_path, "計画の起草")
     steps = re.split(r"\n(?=\d+\. )", content)
-    matches = [step for step in steps if re.match(r"\d+\. ", step) and "plan-create" in step]
+    matches = [step for step in steps if re.match(r"\d+\. ", step) and "wi-processing-list-create" in step]
     assert len(matches) == 1
     return matches[0]
 

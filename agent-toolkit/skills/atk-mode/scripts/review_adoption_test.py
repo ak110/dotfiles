@@ -181,6 +181,31 @@ def _run(dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]) -
     return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
 
 
+def test_review_adoption_does_not_share_model_between_same_named_tables(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes, _, _ = dataset
+    old = notes / "plans/2026/11/03-0000_known.exec-review.tsv"
+    new = notes / "wi-processing-lists/2026/11" / old.name
+    new.parent.mkdir(parents=True)
+    new.write_text(_row("1", "新根の指摘", "仕様", "修正した", ""), encoding="utf-8")
+    _commit(notes, "2026-11-04T12:00:00+00:00")
+
+    current = next(
+        row for row in _run(dataset, capsys) if row["kind"] == "review-adoption-period" and row["period"] == "current"
+    )
+    assert current["table_count"] == 4
+    assert current["by_model"]["claude:claude-opus-5-5/high"]["tables"] == 1
+    assert current["by_model"]["モデル不明"] == {
+        "adopted": 2,
+        "rejected": 3,
+        "transferred": 1,
+        "unanswered": 1,
+        "tables": 3,
+    }
+    assert {str(old), str(new)} <= set(current["unknown_model_tables"])
+
+
 def test_review_adoption_counts_periods_levels_reasons_and_models(dataset, capsys) -> None:
     events = _run(dataset, capsys)
     periods = {event["period"]: event for event in events if event["kind"] == "review-adoption-period"}

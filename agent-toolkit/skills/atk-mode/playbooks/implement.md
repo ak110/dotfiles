@@ -31,7 +31,8 @@
 4. 実装し、変更範囲を検証してcommitする。
    - 認識合わせの後に方針を変える時は、`agent-toolkit:atk-mode/playbooks/request-intake.md`の手順7で、報告で進める場合、改訂版を確かめる場合、事前に認可を得る場合を分ける。
    - 保留中のAWIを列挙した計画を`agent-toolkit:atk-mode/playbooks/write-plan.md`に従って作る（`source: implement`のAWIは詳細化の対象外で、本文をそのまま実装と実行レビューの基準にする）。
-     実行レビュー指摘管理表と対応記録は計画と同じstemに置き、手順7で一時資源を回収する前に`atk plans commit`で計画バンドルを保存する。
+     実行レビュー指摘管理表と対応記録は処理対象WI一覧と同じstemに置く。
+     手順7で一時資源を回収する前に、`atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
    - 実装・テスト・変更範囲の検証（`agent-basics:check-execution`と対象リポジトリの検証規範）を行い、`agent-toolkit:atk-mode/playbooks/commit.md`に従って一時ブランチへcommitする。
    - 配布物のバージョンはマージ用ブランチで上げない。
      更新が必要な場合は、更新種別と根拠をAWIへ書く。

@@ -34,7 +34,7 @@ def test_awi_plan_rewrites_mapping_without_changing_body(rebased: _Rebased, caps
 
     assert run_script.dispatch(argparse.Namespace(script_name="plan-rewrite", script_args=["--", *saved_argv])) == 1
     error = capsys.readouterr().err
-    assert str(saved) in error and "atk plans checkout" in error
+    assert str(saved) in error and "atk wi-processing-lists checkout" in error
     assert _snapshot(records) == before
 
     saved.unlink()

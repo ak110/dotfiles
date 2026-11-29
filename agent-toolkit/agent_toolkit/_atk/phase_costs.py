@@ -13,7 +13,7 @@ type Purpose = Literal["work", "procedure", "external", "unknown"]
 type Event = Mapping[str, object]
 _PHASE_COMMANDS = (
     ("lane-start", r"\batk lane create\b"),
-    ("planning", r"\batk run-script plan-(?:create|check)\b|\batk wi edit\b[^;\n]*--detail"),
+    ("planning", r"\batk run-script (?:wi-processing-list|plan)-(?:create|check)\b|\batk wi edit\b[^;\n]*--detail"),
     ("implementation", r"\bgit commit\b"),
     ("verification", r"\batk run-script verify-command\b"),
     ("review", r"\batk run-script review-table-(?:create|check)\b"),

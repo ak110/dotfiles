@@ -86,6 +86,15 @@
 #screen-plans .meta .ctime {
   white-space: nowrap;
 }
+#screen-plans .file[data-duplicate] .meta {
+  flex-wrap: wrap;
+  justify-content: start;
+}
+#screen-plans .file[data-duplicate] .meta :is(.host, .file-origin) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#screen-plans .file[data-duplicate] .meta .ctime { margin-inline-start: auto; }
 #screen-plans #plans-selection-status {
   padding: var(--space-row) var(--space-3);
   background: var(--color-primary-quiet);
@@ -109,13 +118,14 @@
   padding-block: var(--space-3) var(--space-2);
   overflow-wrap: anywhere;
 }
-.browse-masthead > h2 {
+.browse-masthead > h2,
+.plan-heading > h2 {
   flex: 1 1 14ch;
   min-inline-size: 0;
   margin-block: 0;
   font-size: var(--font-size-base);
 }
-#screen-plans .browse-masthead > h2 {
+.plan-heading > h2 {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -129,42 +139,14 @@
   }
 }
 .record-context > summary,
-.pane-search-scope > summary {
-  cursor: pointer;
-  color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
-  line-height: var(--line-height-base);
-  min-block-size: var(--control-height);
-  align-content: center;
-}
-.record-context > :not(summary),
-.pane-search-scope > small {
-  overflow-wrap: anywhere;
-}
+.record-context > :not(summary) { overflow-wrap: anywhere; }
 .browse-workspace .pane-search {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   padding-inline: calc(var(--space-4) - var(--space-row)) var(--space-4);
 }
-.pane-search > [role="status"] { grid-column: 1 / -1; }
-.pane-search-scope,
-.browse-masthead > .record-context { position: relative; }
-.pane-search-scope > summary,
-.browse-masthead > .record-context > summary { white-space: nowrap; }
-.pane-search-scope > small,
-.browse-masthead > .record-context > :not(summary) {
-  position: absolute;
-  z-index: 3;
-  inset-block-start: 100%;
-  inset-inline-end: 0;
-  inline-size: min(16rem, calc(100vw - 2 * var(--page-gutter)));
-  box-sizing: border-box;
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
-  background: var(--color-surface);
-  color: var(--color-secondary-text);
-}
+.pane-search > [role="status"],
+#plans-search-loading { grid-column: 1 / -1; }
 @media (min-width: 769px) {
   .browse-workspace .browse-list-return { display: none; }
 }
@@ -188,12 +170,12 @@
 }
 .browse-icon-action .app-icon { inline-size: 1.125rem; block-size: 1.125rem; }
 @media (hover: none) {
-  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-search > button) {
+  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button) {
     display: inline-grid;
     inline-size: var(--control-height);
     padding: 0;
   }
-  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-search > button)::after {
+  .browse-workspace .browse-icon-action:is(.nav-btn, .event-link, .session-tree-toggle, .scroll-edges > button, .reading-matches > button, .reading-navigation > button)::after {
     content: none;
   }
   #copy-btn::after { content: "本文"; }
@@ -234,8 +216,6 @@
   box-sizing: border-box;
   background: var(--color-surface);
 }
-#screen-plans #meta-mobile .meta-path { display: block; }
-#screen-plans #meta-mobile .meta-ctime { margin-inline-start: var(--space-2); }
 #screen-plans #preview {
   padding-block: var(--space-4) var(--space-6);
 }
@@ -341,4 +321,28 @@
     justify-content: flex-start;
     margin-inline-start: 0;
   }
+}
+
+.browse-search-field { position: relative; }
+.browse-search-field > [role="tooltip"] {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-start: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  font-size: var(--font-size-secondary);
+}
+.browse-search-field:not([data-dismissed]):is(:hover, :focus-within) > [role="tooltip"] {
+  display: block;
+}
+
+.plan-heading { flex: 1 1 14ch; min-inline-size: 0; }
+#plan-source-identity { display: none; }
+@media (max-width: 768px) {
+  .plan-heading { flex-basis: 100%; }
+  #plan-source-identity:not(:empty) { display: block; overflow-wrap: anywhere; }
 }

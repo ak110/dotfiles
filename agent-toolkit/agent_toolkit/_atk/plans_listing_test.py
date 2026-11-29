@@ -152,7 +152,7 @@ def test_dispatch_rejects_removed_progress_subcommand(
     notes = tmp_path / "private-notes"
     args = types.SimpleNamespace(plans_subcommand="progress", plan_file="2026/09/09-計画.md")
 
-    with pytest.raises(_wi_web_input.WebInputError, match="未知のplansサブコマンド: progress"):
+    with pytest.raises(_wi_web_input.WebInputError, match="処理対象WI一覧の未知のサブコマンド: progress"):
         _atk_plans.dispatch(args, notes, home)
     assert capsys.readouterr().out == ""
     assert not home.exists()
@@ -189,7 +189,7 @@ def test_progress_rejects_missing_plan_file(tmp_path: pathlib.Path) -> None:
     with pytest.raises(_wi_web_input.WebInputError, match="指定したメイン計画が見つかりません") as error_info:
         _atk_plans.plan_progress(notes, "2026/09/09-不在-a1b5.md", home=home)
 
-    assert "atk plans list" in error_info.value.next_action
+    assert "atk wi-processing-lists list" in error_info.value.next_action
 
 
 @pytest.mark.parametrize(
@@ -211,3 +211,18 @@ def test_progress_rejects_broken_progress_structure(tmp_path: pathlib.Path, cont
 
     with pytest.raises(_wi_web_input.WebInputError, match="進捗ログを読み取れません"):
         _atk_plans.plan_progress(notes, relative.as_posix(), home=home)
+
+
+def test_progress_uses_explicit_new_root_when_both_have_same_plan(tmp_path: pathlib.Path) -> None:
+    home = tmp_path / "home"
+    notes = tmp_path / "notes"
+    relative = pathlib.Path("2026/09/09-進捗-a1b4.md")
+    for directory, step in (("plans", "旧の工程"), ("wi-processing-lists", "新の工程")):
+        path = notes / directory / relative
+        path.parent.mkdir(parents=True)
+        path.write_text(_PROGRESS_PLAN_TEMPLATE.format(rows=f"| 2026-09-09 10:00 | {step} | 観測 |\n"), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="同名の記録"):
+        _atk_plans.plan_progress(notes, relative.as_posix(), home=home)
+    rows = _atk_plans.plan_progress(notes, str(notes / "wi-processing-lists" / relative), home=home)
+    assert [row["completed_step"] for row in rows] == ["新の工程"]

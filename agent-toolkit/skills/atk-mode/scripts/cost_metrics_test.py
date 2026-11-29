@@ -15,7 +15,7 @@ from agent_toolkit._common import session_family
 from agent_toolkit._common.session_family import _load_records_checked, _RecordLoad
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
-from cost_metrics import _scan_sessions, first_pass_metrics
+from cost_metrics import _new_week, _queue_metrics, _scan_sessions, _week, first_pass_metrics
 
 _CHILD = "11111111-1111-4111-8111-111111111111"
 
@@ -243,6 +243,42 @@ def test_review_metrics_exec_review_only(dataset: tuple[Path, Path, Path], capsy
         "five_or_more_ratio": 0.5,
         "without_modification_ratio": 0.5,
     }
+
+
+def test_review_metrics_distinguish_storage_roots(
+    dataset: tuple[Path, Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, _, repo = dataset
+    old = repo / "plans/ci/check.exec-review.tsv"
+    new = repo / "wi-processing-lists/ci/check.exec-review.tsv"
+    new.parent.mkdir(parents=True)
+    row = ["3", "exec-review", "場所", "新根の指摘", "仕様", "修正", ""]
+    new.write_text("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n", encoding="utf-8")
+    _commit(repo, "2026-10-06T13:00:00Z")
+    config = tmp_path / "claude-config"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    for directory, name in (
+        ("plans", old.name),
+        ("wi-processing-lists", new.name),
+        ("wi-processing-lists", "empty.exec-review.tsv"),
+    ):
+        working = config / directory / name
+        working.parent.mkdir(parents=True, exist_ok=True)
+        working.write_text("", encoding="utf-8")
+
+    since = datetime.datetime.fromisoformat("2026-10-06T10:00:00Z")
+    until = datetime.datetime.fromisoformat("2026-10-06T14:00:00Z")
+    week = _new_week(_week(since))
+    ambiguous = {"review_tables": [old.name]}
+    unique = {"review_tables": ["empty.exec-review.tsv"]}
+    week["first_pass"] = [{"stage": "review", "units": [ambiguous, unique]}]
+    coverage = _queue_metrics(repo, {week["week"]: week}, since, until)
+
+    assert week["review"]["table_count"] == 3
+    assert week["review"]["rounds"] == {"0": 1, "1": 0, "2": 0, "3": 1, "4": 0, "5": 1, "6+": 0}
+    assert ambiguous == {"review_tables": [old.name]}
+    assert unique == {"review_tables": ["empty.exec-review.tsv"], "finding_count": 0, "accepted_finding_count": 0}
+    assert coverage["unsaved_table_count"] == 1
 
 
 def _current_adoption(dataset, capsys) -> dict[str, Any]:

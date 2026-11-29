@@ -5,14 +5,14 @@
 
 ## 詳細化と計画の対象
 
-新しく始めるレーンは、レーンの全WI（`再開位置`を持つWIを除く）を列挙した計画を作る（`agent-toolkit:atk-mode/playbooks/write-plan.md`「計画ファイルの作成要否」）。
+新しく始めるレーンは、レーンの全WI（`再開位置`を持つWIを除く）を列挙した計画を作る（`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」）。
 詳細化の要否は、選定結果の各WIの`詳細化要否`（`atk run-script pick-wi-check`が`source`と詳細化済みの印から決めた値）に従い、担当の判断で選定結果の値を変えない。
 印の無い `source: user` のAWIは、旧選定で `詳細化あり` でも、`write-plan.md`「詳細化」に従い本文が十分なら印を保存せずに使う。
 本文を詳細化するAWIは、計画を作る前に本書「計画の起草」の調査で本文を書き直し、`atk wi edit <ファイル名> --body-file <原稿> --detail` で置き換える。
 その他のAWIは本文をそのまま実装と実行レビューの基準にする。
 詳細化しないAWIで、登録の後に現物が変わって本文の前提が成り立たないと分かった時と、人間由来の要求の縮小が必要と分かった時は、採った解釈と採否を引き継ぎ記録（実装の着手後は実行レビュー指摘管理表）へ記録する。
 縮小が必要なら[計画の起草](#計画の起草)の手順2・3に従い、計画の確定前にメインへ通知し、回答を採否へ反映する。
-回答済みUWIの扱いは`write-plan.md`「詳細化」の「回答済みUWIの扱い」に従い、回答から新しく保存したAWIは`plan-check`へ`--added-wi`で渡し、`計画検査完了`の`AWI:`にも含める。
+回答済みUWIの扱いは`write-plan.md`「詳細化」の「回答済みUWIの扱い」に従い、回答から新しく保存したAWIは`wi-processing-list-check`へ`--added-wi`で渡し、`計画検査完了`の`AWI:`にも含める。
 
 1. 実装と統合の根拠として、AWIの集合、最も近い既存の実装（比較先と、合わせる点・違える点の理由）、直接影響範囲、変更範囲の検証コマンド、統合区分（実装する場合は`マージあり`、不要なら`マージなし`）を引き継ぎ記録へ記録する。
 2. ユーザーが報告した不具合を既存の実装で充足済みとする前に、報告された呼び出し手段と操作で対象を実際に動かして期待どおりの結果を確かめ、充足を確かめた実装箇所かcommitと確認の手段を引き継ぎ記録へ書く（コードの読解と既存テストの確認だけでは根拠に足りない）。
@@ -77,13 +77,13 @@
    実装着手後の判断はレビュー指摘管理表へ書く。
 3. 通知した確認事項の回答を全て受け取って採否へ反映するまでは、回答待ちの間も進められる調査と下書きにとどめる。
 4. 変更した本文だけを `atk wi edit <ファイル名> --body-file <原稿> --detail` で保存し、`plan-format.md`「初回起草の雛形」へ対象WIを記入した原稿をmanaged-tempへ置く。
-   計画は`atk run-script plan-create -- --main-source <原稿の絶対パス> --lane <レーン識別子> --work-dir <対象リポジトリ>`で`~/.claude/plans`に作り、stemには同処理が生成した値を使う。
+   `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --lane <レーン識別子> --work-dir <対象リポジトリ>`で処理対象WI一覧を作り、出力された絶対パスを使う。
 5. 編集・新設・移動するエージェント向け文書の集合を確定し、全てのパスをリポジトリ相対パスで、詳細化するWIでは本文へ、詳細化しないWIでは引き継ぎ記録へ書く。
    この集合は、書き込みの認可の境界（WIの要求）の内側で着手時に想定した書き込み先の記録であり、実装中の追加は`agent-toolkit:atk-mode/playbooks/implementation.md`「実装」に従う。
    次のコマンドを単独で実行し、集合の全てのパスを`--agent-rule-path <リポジトリ相対パス>`で繰り返し指定する。
 
    ```text
-   atk run-script plan-check -- --reject-migration-warnings --selection-file <選定結果の出力先ファイル> --lane <レーン識別子> <計画ファイルの絶対パス>
+   atk run-script wi-processing-list-check -- --reject-migration-warnings --selection-file <選定結果の出力先ファイル> --lane <レーン識別子> <処理対象WI一覧の絶対パス>
    ```
 
    - `--selection-file`と`--lane`を渡すと、レーンの全WI（`再開位置`を持つWIを除く）と`--added-wi`の集合と、計画の`related_wis`の一致を確かめる。

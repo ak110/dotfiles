@@ -186,7 +186,7 @@ def test_list_snapshot_normalizes_repo_and_preserves_broken_entries(
 @pytest.mark.parametrize("configured", [False, True])
 def test_process_loop_baseline_finds_new_merge_work_item(tmp_path, monkeypatch, capsys, configured):
     notes = _setup_notes(tmp_path)
-    subprocess.run(["git", "init", "-q", str(notes)], check=True)
+    git_repository.init_repository(notes)
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     repository = config.ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))

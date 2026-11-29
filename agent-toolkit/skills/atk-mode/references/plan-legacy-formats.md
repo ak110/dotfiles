@@ -34,7 +34,7 @@ frontmatter（`launch_route`、`target_repo`、`related_wis`、`work_kind`）と
 
 表付き形式は、2026年11月18日から本形式の廃止までに作った計画である。
 H1と要約、`### 計画メタ情報`、`## 実施内容`、要求を書く節（現行の形式と同じ）、`## 検証`、`## 進捗ログ`の順に並ぶ。
-保存済みの計画の読み取り、`plan-check`（`--reject-migration-warnings`なし）、`atk run-script plan-progress`による進捗ログの追記、対応commitの記録で受け付け、作成済みで実装中の計画はこの形式のまま完了できる。
+保存済みの計画の読み取り、`plan-check`（`--reject-migration-warnings`なし）、`atk run-script wi-processing-list-progress`による進捗ログの追記、対応commitの記録で受け付け、作成済みで実装中の計画はこの形式のまま完了できる。
 
 | 表付き形式の節 | 現行で書く場所（対象WIの本文か引き継ぎ記録） |
 | --- | --- |

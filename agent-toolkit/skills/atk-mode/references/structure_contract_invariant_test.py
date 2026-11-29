@@ -20,7 +20,7 @@ def _documented_plan(repo: pathlib.Path) -> tuple[str, list[str]]:
     ("case", "diagnostic"),
     [
         ("documented", None),
-        ("section", "見出しをH1だけにする"),
+        ("section", "見出しはH1だけにする"),
         ("explanation", "H1の後に本文を置かない"),
     ],
 )
@@ -49,7 +49,8 @@ def test_documented_plan_is_checked_by_public_command(
     before = path.read_bytes()
     result = run_script.dispatch(
         argparse.Namespace(
-            script_name="plan-check", script_args=[str(path), "--work-dir", str(repo), "--reject-migration-warnings"]
+            script_name="wi-processing-list-check",
+            script_args=[str(path), "--work-dir", str(repo), "--reject-migration-warnings"],
         )
     )
     output = capsys.readouterr()

@@ -20,7 +20,7 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
     _serve,
     _write_session_records,
 )
-from agent_toolkit._common import session_activity, session_registry, state_paths
+from agent_toolkit._common import session_activity, session_layout, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import _write_completed_child_result, _write_root_sessions
 
 pytestmark = [pytest.mark.browser]
@@ -81,7 +81,8 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(unsupported.get_by_text("記録を開けない", exact=True)).to_have_count(0)
         await playwright.async_api.expect(page.locator("#agents-attention button:visible")).to_have_count(1)
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
-        record = panel.get_by_role("link", name=session_id, exact=True)
+        await playwright.async_api.expect(panel).not_to_contain_text(session_id)
+        record = panel.get_by_role("link", name="claude", exact=True)
         await record.focus()
         exited.set()
         await playwright.async_api.expect(panel.get_by_text("終了", exact=True)).to_be_visible()
@@ -89,6 +90,107 @@ async def test_agent_record_link_and_independent_remote_failure(
         await record.press("Enter")
         await playwright.async_api.expect(page.locator("#screen-sessions")).to_be_visible()
         await playwright.async_api.expect(page.get_by_text("Claudeの発話", exact=True).first).to_be_visible()
+
+
+@pytest.mark.cpu_limit(0.75, reason="保存状態を実ブラウザーへ通し、4幅のリンク操作と記録本文への遷移を確認する")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_agent_launch_reason_from_saved_sessions(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    state_root = tmp_path / "state" / "agent-toolkit"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
+    root_id = "launch-fixture"
+    started = datetime.datetime.now(datetime.UTC).isoformat()
+    labels = {
+        "preferred": "優先候補",
+        "usage_limit": "利用枠で代替",
+        "unavailable": "利用不可で代替",
+        "unknown": "起動理由不明",
+    }
+    snapshot = {
+        "version": 1,
+        "host_session_id": None,
+        "updated_at": started,
+        "sessions": [
+            {
+                "session_id": f"child-{reason}",
+                "status": "running",
+                "engine": "codex" if reason == "preferred" else "claude",
+                "model": None,
+                "effort": None,
+                "model_type": "execute",
+                "launch_kind": "protocol",
+                "label": f"child-{reason}",
+                "progress": "",
+                "started_at": started,
+                **(
+                    {"launch_preference": {"reason": reason, "detail": "起動診断は詳細表示だけ"}} if reason != "unknown" else {}
+                ),
+                **(
+                    {
+                        "api_error": {
+                            "type": "usage_limit",
+                            "limit_type": "weekly",
+                            "first_at": started,
+                            "count": 1,
+                            "http_status": None,
+                        }
+                    }
+                    if reason == "usage_limit"
+                    else {}
+                ),
+            }
+            for reason in labels
+        ],
+    }
+    directory = session_layout.status_directory(root_id, state_root)
+    directory.mkdir(parents=True)
+    (directory / "root.json").write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
+    record = tmp_path / "claude" / "projects" / "fixture" / "child-unavailable.jsonl"
+    record.parent.mkdir(parents=True)
+    record.write_text(
+        json.dumps({"type": "user", "message": {"content": "委譲先の記録"}, "timestamp": started}, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    app = _browser_app(tmp_path, plans, agent_listing=atk.serve_agent_listing)
+    async with _serve(app, browser) as (_context, page, port):
+        await page.set_viewport_size({"width": 320, "height": 650})
+        async with page.expect_response(re.compile(r"/api/agents/list\?")) as response:
+            await page.goto(f"http://127.0.0.1:{port}/agents")
+        listing = await (await response.value).json()
+        assert {child["id"]: child["launch_reason"] for child in listing["roots"][0]["children"]} == {
+            f"child-{reason}": reason for reason in labels
+        }
+        assert "起動診断は詳細表示だけ" not in json.dumps(listing, ensure_ascii=False)
+        expect = playwright.async_api.expect
+        panel = page.locator("#agents-hosts")
+        root = panel.locator(f'[data-agent-id="{root_id}"]')
+        await expect(root.locator(":scope > .agent-row .agent-launch-reason")).to_have_count(0)
+        for reason, label in labels.items():
+            row = root.locator(f'[data-agent-id="child-{reason}"]')
+            badge = row.locator(".agent-launch-reason")
+            await expect(badge).to_have_text(label)
+            await row.evaluate("element => element.scrollIntoView({block: 'center'})")
+            await expect(badge).to_be_in_viewport(ratio=1)
+            await expect(row.get_by_text("稼働中", exact=True)).to_be_visible()
+        waiting = root.locator('[data-agent-id="child-usage_limit"]')
+        await expect(waiting.locator(".agent-status")).not_to_contain_text("利用上限の解除待ち")
+        await expect(waiting.locator("details > p")).to_be_hidden()
+        await waiting.locator("summary").press("Space")
+        await expect(waiting.locator("details[open] > p")).to_contain_text("利用上限の解除待ち")
+        await expect(page.locator("#agents-attention")).to_contain_text("利用上限の解除待ち 1件")
+        assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+        record_link = root.get_by_role("link", name="child-unavailable (claude)", exact=True)
+        for width in (360, 768, 1200):
+            await page.set_viewport_size({"width": width, "height": 650})
+            await record_link.click(trial=True)
+        await page.set_viewport_size({"width": 320, "height": 650})
+        await record_link.click()
+        await expect(page.locator("#screen-sessions")).to_be_visible()
+        await expect(page.get_by_text("委譲先の記録", exact=True).first).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -251,6 +353,8 @@ async def test_agent_filter_abandons_old_failure(screen_harness: _ScreenHarness)
         await asyncio.wait_for(first.wait(), 5)
         async with page.expect_response(lambda response: "terminated=1" in response.url):
             await page.locator("#agents-terminated").check()
+        await playwright.async_api.expect(page.locator("#agents-overview")).to_be_hidden()
+        await playwright.async_api.expect(page.locator("#agents-hosts")).to_contain_text("稼働中の会話・委譲先はありません。")
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
     finally:
         release.set()
@@ -288,6 +392,10 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     row = panel.locator('[data-agent-id="fixture-root"]')
     await expect(row).to_contain_text("稼働中")
     await expect(banner).to_be_hidden()
+    content = page.locator("#agents-app")
+    await expect(content).to_be_focused(timeout=1000)
+    await page.keyboard.press("Tab")
+    assert await content.evaluate("el => el.contains(document.activeElement)")
 
     roots = None
     await page.clock.fast_forward(2100)
@@ -299,3 +407,38 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     await banner.get_by_role("button", name="再取得").click()
     await expect(row).to_contain_text("完了")
     await expect(banner).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_agent_document_scroll_and_compact_values(screen_harness: _ScreenHarness) -> None:
+    rows = [
+        {
+            "id": f"internal-session-{number}",
+            "name": f"担当{number} (codex:sol/high)",
+            "engine": "codex:sol/high",
+            "status": "running",
+            "elapsed": "13h25m",
+            "usage": "360.9k/36%",
+            "children": [],
+        }
+        for number in range(40)
+    ]
+    page = screen_harness.page
+    await page.route("**/api/agents/list**", lambda route: route.fulfill(json={"roots": rows}))
+    await page.goto(screen_harness.base_url + "/agents")
+    panel = page.locator("#agents-hosts")
+    expect = playwright.async_api.expect
+    await expect(panel.locator(".agent-row")).to_have_count(len(rows))
+    row = panel.locator(".agent-row").first
+    await expect(row.locator(".agent-name")).to_have_text("担当0 (codex:sol/high)")
+    await expect(row).not_to_contain_text("internal-session-0")
+    assert await row.locator(".agent-elapsed .agent-value").inner_text() == "13h25m"
+    assert await row.locator(".agent-usage .agent-value").inner_text() == "360.9k/36%"
+    for width in (1366, 390, 320):
+        await page.set_viewport_size({"width": width, "height": 450})
+        await page.evaluate("window.scrollTo(0, 700)")
+        assert await page.evaluate("window.scrollY") > 0
+        assert await panel.evaluate("node => node.closest('main').scrollTop") == 0
+        assert await row.locator(".agent-status, .agent-status .status-chip, .agent-elapsed, .agent-usage").evaluate_all(
+            "cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth)"
+        )

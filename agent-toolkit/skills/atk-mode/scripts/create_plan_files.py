@@ -1,9 +1,3 @@
-"""計画の手順書`playbooks/write-plan.md`が使う新規計画ファイルの内部作成処理。
-
-このスクリプトは、同じ手順書に従ってmanaged-tempの中へ準備した
-計画ファイルの本文を`~/.claude/plans`へ確定するための内部APIを提供する。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -93,11 +87,11 @@ def named_plan_name(plan_name: str, *, now: datetime.datetime | None = None) -> 
     return f"{current.astimezone(datetime.UTC):%d-%H%M}_{name}"
 
 
-def _resolved_plans_root(home: pathlib.Path | str | None) -> pathlib.Path:
+def _resolved_plans_root(home: pathlib.Path | str | None, directory: _plan_file.PlanDirectory) -> pathlib.Path:
     """`~/.claude/plans`を解決し、`~/.claude`外へのsymlinkを拒否する。"""
     home_path = pathlib.Path(home).expanduser() if home is not None else None
     claude_root = _host_homes.claude_config_dir(home=home_path).resolve(strict=False)
-    plans_root = _plan_file.working_plans_root(home_path).resolve(strict=False)
+    plans_root = _plan_file.working_lists_root(home_path, directory).resolve(strict=False)
     if not plans_root.is_relative_to(claude_root):
         raise PlanCreationError("`~/.claude/plans`が~/.claudeの外を指しています", next_action=_ROOT_NEXT_ACTION)
     return plans_root
@@ -228,7 +222,7 @@ def _check_structure(
 
     if check_plan_file.detect_plan_format(main_path, main_path.read_text(encoding="utf-8")) != check_plan_file.FORMAT_WI_LIST:
         raise PlanCreationError(
-            "新しく作る計画ファイルは、frontmatter（launch_route・target_repo・related_wis）とH1だけのWIリスト形式で書きます",
+            "処理対象WI一覧にはfrontmatter（launch_route・target_repo・related_wis）とH1だけを書きます",
             next_action=(
                 "agent-toolkit/skills/atk-mode/references/plan-format.md「初回起草の雛形」の構成へ"
                 "本文を書き直し、同じ引数で再実行する"
@@ -323,6 +317,7 @@ def create_plan_files(
     private_notes: pathlib.Path | str | None = None,
     home: pathlib.Path | str | None = None,
     work_dir: pathlib.Path | str | None = None,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
     max_attempts: int = _DEFAULT_MAX_ATTEMPTS,
     creation_date: datetime.date | None = None,
 ) -> tuple[pathlib.Path, ...]:
@@ -340,7 +335,7 @@ def create_plan_files(
     if metadata_errors:
         raise PlanCreationError("計画メタ情報を解析できません: " + " / ".join(metadata_errors), next_action=_SOURCE_NEXT_ACTION)
 
-    plans_root = _resolved_plans_root(home)
+    plans_root = _resolved_plans_root(home, directory)
     plans_root.mkdir(parents=True, exist_ok=True)
     _require_plans_root_path(plans_root, plans_root)
     checked_work_dir = pathlib.Path(work_dir or pathlib.Path.cwd()).expanduser().resolve()
@@ -377,31 +372,33 @@ def create_plan_files(
         finally:
             _file_lock.release_lock(lock_file)
     raise PlanCreationError(
-        f"計画ファイル名の衝突を解消できませんでした（試行回数={max_attempts}）", next_action=_RETRY_NEXT_ACTION
+        f"処理対象WI一覧のファイル名の衝突を解消できませんでした（試行回数={max_attempts}）", next_action=_RETRY_NEXT_ACTION
     )
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=f"処理対象WI一覧をClaude設定ディレクトリの{_plan_file.CREATION_DIRECTORY}直下に作成する。"
+    )
     source_group = parser.add_mutually_exclusive_group(required=True)
     source_group.add_argument(
         "--main-source",
         dest="main_source",
         type=pathlib.Path,
         metavar="PATH",
-        help="計画ファイルの本文を保存したファイルのパス（本文そのものは受け取らない）",
+        help="処理対象WI一覧の原稿ファイルのパス（本文は直接指定できない）",
     )
     source_group.add_argument(
         "--source",
         dest="main_source",
         type=pathlib.Path,
         metavar="PATH",
-        help="`--main-source`の別名。計画ファイルの本文を保存したファイルのパス",
+        help="`--main-source`の別名",
     )
     name_group = parser.add_mutually_exclusive_group(required=True)
     name_group.add_argument(
         "--name",
-        help="計画の名称またはdd-HHmm_<名称>形式の完全stem。名称だけの場合はUTCの日時を付ける。",
+        help="処理対象WI一覧の名称またはdd-HHmm_<名称>形式の完全stem。名称だけの場合はUTCの日時を付ける。",
     )
     name_group.add_argument(
         "--lane",
@@ -411,13 +408,13 @@ def main(argv: list[str] | None = None) -> int:
         "--private-notes",
         type=pathlib.Path,
         metavar="DIR",
-        help="計画本文が参照する保存済み計画を解決するprivate-notesのパス（省略すると`AGENT_TOOLKIT_PRIVATE_NOTES`、既存の`~/private-notes`、OSのデータディレクトリの順に解決する）",
+        help="原稿の参照先を解決するprivate-notesのパス（省略すると`AGENT_TOOLKIT_PRIVATE_NOTES`、既存の`~/private-notes`、OSのデータディレクトリの順に解決する）",
     )
     parser.add_argument(
         "--home",
         type=pathlib.Path,
         metavar="DIR",
-        help="`.claude/plans`を置くホームディレクトリのパス（省略すると実行ユーザーのホームを使う）",
+        help="Claude設定の基点となるホームディレクトリ（省略時は実行ユーザーのホーム）",
     )
     parser.add_argument(
         "--work-dir",
@@ -441,14 +438,15 @@ def main(argv: list[str] | None = None) -> int:
             private_notes=args.private_notes,
             home=args.home,
             work_dir=args.work_dir,
+            directory=_plan_file.CREATION_DIRECTORY,
             creation_date=creation_date,
         )
     except _next_action.ActionableError as error:
-        _next_action.report(f"計画ファイルを作成できません: {error.reason}", next_action=error.next_action)
+        _next_action.report(f"処理対象WI一覧を作成できません: {error.reason}", next_action=error.next_action)
         return 1
     except (OSError, UnicodeError, TypeError, ValueError) as error:
         _next_action.report(
-            f"計画ファイルを作成できません: {error}",
+            f"処理対象WI一覧を作成できません: {error}",
             next_action="`--name`・`--lane`の値と入力ファイル（UTF-8で読めること）を直し、同じ引数で再実行する",
         )
         return 1

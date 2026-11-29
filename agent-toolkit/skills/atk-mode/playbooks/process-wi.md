@@ -70,7 +70,7 @@ all-reposではリポジトリごとにモードを決めた時点で、必要�
 
 ## 不変条件
 
-- 計画ファイルの作成要否は、`agent-toolkit:atk-mode/playbooks/write-plan.md`「計画ファイルの作成要否」の定義を取得してからAWIごとに本文と現物で判定する。
+- 処理対象WI一覧を作る条件は、`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」の定義を取得してからAWIごとに本文と現物で判定する。
   計画が必要な項目は実装前に起草し、追加分は確定済みの計画から分ける。
   計画が不要ならWIを実装とレビューの基準にする。
 - 計画の事前レビューは置かず、実装の後に各計画を最終の実装HEADで、要件と外部仕様の水準の実行レビューで確かめる。
@@ -84,7 +84,7 @@ all-reposではリポジトリごとにモードを決めた時点で、必要�
 - 対象リポジトリへpushするのは公開担当だけとする。
   前回の公開の後に新しい成果を統合した場合は、追加差分で公開担当を起動し直す。
   その時点のベースブランチを通常どおりpushし、pushしたcommitのCIの通過を検収する（`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`「公開状態の検収と再起動」）。
-- 計画ファイルとレビュー指摘管理表は、参照する全ての工程を終えてから片付ける。
+- 処理対象WI一覧とレビュー指摘管理表は、参照する全ての工程を終えてから片付ける。
   レーンの専用branchと専用worktreeは、`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「レーンworktreeの扱い」の時点で、所有登録とGit状態を確かめ直してから回収する。
 - メインの作業ディレクトリが実行環境の隔離worktree（Claude Codeの`EnterWorktree`など）の中にある場合は、専用worktreeの作成と回収が対象リポジトリのGit共通ディレクトリを変えるため、隔離を解いてから次へ進む。
   巡回セッションが用意した統合先worktreeは、レーンの隔離解除の対象から外れる。

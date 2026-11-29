@@ -20,7 +20,7 @@
    本文の節を持つ保存済みの計画（前回のAWI書式と旧形式）では計画の本文も契約とし、読み替えは`agent-toolkit:atk-mode/references/plan-legacy-formats.md`に従う。
    WIの説明や例示を成果物へ写す時は、`agent-toolkit:atk-mode/references/awi-body.md`「チェックの対象範囲」に従う。
    エージェントが選んだ設計と検証の手段は、結果・品質・認可・制約を保てば変えてよい。
-   計画の凍結は`agent-toolkit:atk-mode/references/plan-format.md`「計画ファイルの構成」に従う。
+   計画の凍結は`agent-toolkit:atk-mode/references/plan-format.md`「処理対象WI一覧の構成」に従う。
    実装中の同じ計画の中での変更の受入と、統合後に要求が変わったWIの再開は別に扱い、後者は`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「再開」で新しい計画へ切り替える。
 3. `agent-basics:check-execution/references/diagnostics.md`「ベースコミットと変更行への帰属」に従い、ベースコミットを一意な短縮OIDで記録する。
    検証のたびに同書「読む出力」「合否の判定」に従い、結果を`検証結果`と引き継ぎ記録へ書く。
@@ -48,7 +48,7 @@
    生成元を変えたら、生成と配布の手段も合わせて直す。
 9. 要件か外部仕様の水準の技術判断が実装中に生じたら、その時点の結論をレビュー指摘管理表（公開の時点で計画なしで進行中の項目では引き継ぎ記録）へ書いて実装を続ける。
    表へ行を足す時は`agent-toolkit:atk-mode/references/review-record-table.md`「レビュー指摘管理表の共通操作」に従う。
-   WIの本文の前提が現物で成り立たないと分かった時も、本文は置き換えず、採った解釈を同じ表へ記録する（`agent-toolkit:atk-mode/references/plan-format.md`「計画ファイルの構成」の凍結）。
+   WIの本文の前提が現物で成り立たないと分かった時も、本文は置き換えず、採った解釈を同じ表へ記録する（`agent-toolkit:atk-mode/references/plan-format.md`「処理対象WI一覧の構成」の凍結）。
    通知済みの事後承認の対象がレビューの修正で変わったら、変わった内容を同じ通知で送り直す。
    完成条件の除外と変更は本書「完成条件の必要性と変更」で扱う。
 10. ユーザーがAWIの`## ユーザーコメント`かUWIの`## 回答`で処理側へ直接書いた質問（AWI本文へ転記された質問を除く）は、回答の本文と根拠を下書きのファイルへ保存する。

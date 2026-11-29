@@ -51,28 +51,28 @@ def build_parser(parser) -> None:
         required=False,
         show_help_when_missing=True,
     )
-    checkout_parser = _atk_help.add_command(sub, "checkout", **_atk_help.HELP["atk plans checkout"])
+    checkout_parser = _atk_help.add_command(sub, "checkout", **_atk_help.HELP["atk wi-processing-lists checkout"])
     checkout_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
-        help="`private-notes/plans/`相対またはそのroot配下の絶対パス（計画メインファイル・CI対応レビュー指摘管理表）",
+        help=(f"新旧の保存先からの相対パス（yyyy/MM/{_plan_file.PLAN_NAME_FORMAT}）、または保存先配下の絶対パス"),
     )
-    commit_parser = _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk plans commit"])
+    commit_parser = _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk wi-processing-lists commit"])
     commit_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
         help=(
-            f"`~/.claude/plans`直下のメイン計画ファイル名（{_plan_file.PLAN_NAME_FORMAT}）、"
-            "`private-notes/plans/`相対のyyyy/MM/<ファイル名>、これらのroot配下の絶対パス、または"
+            f"作業中の一覧のファイル名（{_plan_file.PLAN_NAME_FORMAT}）、保存先からの相対パス、"
+            "新旧の作業先・保存先配下の絶対パス、または"
             f"{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}。"
         ),
     )
     commit_parser.add_argument(
         "--skip-push",
         action="store_true",
-        help="`private-notes/plans/`へ対象限定commitを作成し、pushは行わない",
+        help="対象限定commitを作成し、pushは行わない",
     )
-    _atk_help.add_command(sub, "list", **_atk_help.HELP["atk plans list"])
+    _atk_help.add_command(sub, "list", **_atk_help.HELP["atk wi-processing-lists list"])
 
 
 def _resolve_progress_source(
@@ -81,28 +81,34 @@ def _resolve_progress_source(
     *,
     home: pathlib.Path | str | None,
 ) -> pathlib.Path:
-    """進捗ログを読む計画ファイル（メイン）の実体を返す。
-
-    `private-notes/plans/`相対で指定した場合は`private-notes/plans/`の実体を先に探し、無い場合だけ同名の作業側の実体を返す。
-    保存済み計画参照の既存の解決規則と同じ順序にそろえる。
-    """
-    working_root = _plan_file.working_plans_root(home)
-    plan_file = _plan_file.resolve_plan_input(plan_file, private_notes=private_notes, home=home).as_posix()
+    directory, relative, _saved = _plan_file.locate_plan_input(plan_file, private_notes=private_notes, home=home)
     try:
-        working_relative = _plan_file.validate_working_plan_relative_path(plan_file)
+        working_relative = _plan_file.validate_working_plan_relative_path(relative)
     except ValueError as working_error:
         try:
-            relative_main = _plans_checkout.validate_saved_plan_relative_path(plan_file)
+            relative_main = _plans_checkout.validate_saved_plan_relative_path(relative.as_posix())
         except _wi_web_input.WebInputError as saved_error:
             raise _wi_web_input.web_input_error_from(
                 working_error, next_action=_plans_bundle.PLAN_PATH_NEXT_ACTION
             ) from saved_error
-        candidates = (_plan_file.new_plans_root(private_notes) / relative_main, working_root / relative_main.name)
+        working_relative = pathlib.Path(relative_main.name)
     else:
-        candidates = (working_root / working_relative,)
-    for candidate in candidates:
-        if candidate.is_file() and not candidate.is_symlink():
-            return candidate
+        relative_main = None
+    if directory is not None:
+        candidates = [pathlib.Path(plan_file).expanduser()]
+    else:
+        candidates = []
+        for candidate in _plan_file.PLAN_DIRECTORIES:
+            saved = _plan_file.saved_plan_path(private_notes, candidate, relative_main) if relative_main else None
+            working = _plan_file.working_lists_root(home, candidate) / working_relative
+            candidates.append(saved if saved is not None and saved.is_file() and not saved.is_symlink() else working)
+    matches = [candidate for candidate in candidates if candidate.is_file() and not candidate.is_symlink()]
+    if len(matches) > 1:
+        raise _wi_web_input.WebInputError(
+            f"同名の記録があります: {relative}", next_action="読み取るファイルの絶対パスを指定してください"
+        )
+    if matches:
+        return matches[0]
     raise _wi_web_input.WebInputError(
         f"指定したメイン計画が見つかりません: {plan_file}", next_action=_plans_bundle.PLAN_PATH_NEXT_ACTION
     )
@@ -135,23 +141,25 @@ def list_working_plans(home: pathlib.Path | str | None = None) -> tuple[dict[str
     最終更新時刻はその計画バンドルの構成ファイルの更新時刻の最大値とする。
     一覧の作成前に、`~/.claude/plans`へ残る孤立したsidecarロックを回収する。
     """
-    root = _plan_file.working_plans_root(home).resolve(strict=False)
-    if not root.is_dir():
-        return ()
-    _remove_legacy_sidecar_locks(root)
     entries: list[dict[str, object]] = []
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink() or not path.is_file() or not _path_kinds.is_plan_main_file(str(path)):
+    for directory in _plan_file.PLAN_DIRECTORIES:
+        root = _plan_file.working_lists_root(home, directory).resolve(strict=False)
+        if not root.is_dir():
             continue
-        bundle = _plans_bundle.working_plan_bundle(home, path.relative_to(root)) or (path,)
-        updated = max(member.stat(follow_symlinks=False).st_mtime for member in bundle)
-        entries.append(
-            {
-                "path": str(path),
-                "owner_session": _owner_records.read_owner_session_id(path),
-                "updated_at": datetime.datetime.fromtimestamp(updated).astimezone().isoformat(),
-            }
-        )
+        if directory == _plan_file.NEW_PLANS_DIRECTORY:
+            _remove_legacy_sidecar_locks(root)
+        for path in sorted(root.rglob("*")):
+            if path.is_symlink() or not path.is_file() or not _path_kinds.is_plan_main_file(str(path), home=home):
+                continue
+            bundle = _plans_bundle.working_plan_bundle(home, path.relative_to(root), directory=directory) or (path,)
+            updated = max(member.stat(follow_symlinks=False).st_mtime for member in bundle)
+            entries.append(
+                {
+                    "path": str(path),
+                    "owner_session": _owner_records.read_owner_session_id(path),
+                    "updated_at": datetime.datetime.fromtimestamp(updated).astimezone().isoformat(),
+                }
+            )
     return tuple(entries)
 
 
@@ -174,13 +182,17 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
     if args.plans_subcommand == "checkout":
         paths = _plans_checkout.checkout_plan(private_notes, args.plan_file, home=home)
         main = next(path for path in paths if path.name == pathlib.Path(args.plan_file).name)
-        _outcome.report_success(f"保存済みバンドルを`~/.claude/plans`へ取得した: {main}")
+        _outcome.report_success(f"保存済みバンドルを取得した: {main}")
         return 0
     if args.plans_subcommand == "commit":
         result = _plans_commit.commit_plan(private_notes, args.plan_file, home=home, skip_push=args.skip_push)
         action = "ローカルにcommitした"
-        subject = "CI対応レビュー指摘管理表" if result.get("kind") == "ci-review" else "計画bundle"
-        _outcome.report_success(f"{subject}を`private-notes/plans/`へ移動して{action}: {result['plan_file']}")
+        subject = "CI対応レビュー指摘管理表" if result.get("kind") == "ci-review" else "処理対象WI一覧と付属記録"
+        paths = result.get("paths")
+        directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
+        if isinstance(paths, tuple) and paths and str(paths[0]).startswith(f"{_plan_file.WI_PROCESSING_LISTS_DIRECTORY}/"):
+            directory = _plan_file.WI_PROCESSING_LISTS_DIRECTORY
+        _outcome.report_success(f"{subject}を`private-notes/{directory}/`へ移動して{action}: {result['plan_file']}")
         sync_code = result.get("sync_code")
         return sync_code if isinstance(sync_code, int) else 0
     if args.plans_subcommand == "list":
@@ -189,7 +201,8 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
             print(f"{entry['path']}\t{owner}\t{entry['updated_at']}")
         return 0
     raise _wi_web_input.WebInputError(
-        f"未知のplansサブコマンド: {args.plans_subcommand}", next_action="`atk plans --help`で受理するサブコマンドを確認する"
+        f"処理対象WI一覧の未知のサブコマンド: {args.plans_subcommand}",
+        next_action="`atk wi-processing-lists --help`で受理するサブコマンドを確認する",
     )
 
 
@@ -203,10 +216,6 @@ checkout_review = _plans_checkout.checkout_ci_review
 
 
 def dispatch_command(args: argparse.Namespace, *, home: pathlib.Path) -> int:
-    """`atk plans`を実行し、未pushのcommitの通知を反映した終了コードを返す。
-
-    入力と状態のエラーとGit操作の失敗は報告して1を返す。
-    """
     private_notes = _wi_sync.ensure_environment(home)
     try:
         exit_code = dispatch(args, private_notes, home)

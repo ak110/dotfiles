@@ -113,7 +113,7 @@ class TestPrivateNotesAutoCreate:
         assert "AGENT_TOOLKIT_PRIVATE_NOTES" in warning and "~/private-notes" in warning
         assert "対応不要" in warning
 
-    @pytest.mark.parametrize("condition", ["override", "home-default", "existing-wi", "existing-plan"])
+    @pytest.mark.parametrize("condition", ["override", "home-default", "existing-wi", "plans", "wi-processing-lists"])
     def test_default_private_notes_warning_conditions(
         self,
         tmp_path: pathlib.Path,
@@ -131,7 +131,8 @@ class TestPrivateNotesAutoCreate:
             _wi_sync.init_local_private_notes_repo(home / "private-notes")
         else:
             root = _wi_sync.ensure_environment(home)
-            target = root / "2026" / "10" / "item.md" if condition == "existing-wi" else root / "plans" / "2026" / "10" / "p.md"
+            directory = root if condition == "existing-wi" else root / condition
+            target = directory / "2026" / "10" / "item.md"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("# 項目\n", encoding="utf-8")
         capfd.readouterr()

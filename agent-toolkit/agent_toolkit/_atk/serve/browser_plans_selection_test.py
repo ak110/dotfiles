@@ -108,6 +108,7 @@ async def test_multiple_roots_keep_selection_search_update_and_copy_portable_pat
                 arg=previous_heading,
             )
         current_heading = await heading.inner_text()
+        await playwright.async_api.expect(harness.page.locator("#plan-source-identity")).to_be_hidden()
         headings.add(current_heading)
         headings_by_index.append(current_heading)
         await harness.page.get_by_role("button", name="パスをコピー").click()
@@ -158,6 +159,14 @@ async def test_plan_link_resolves_source_before_selecting_file(
     }
     items = page.locator("#files .file")
     selected = page.locator('#files .file[aria-current="true"]')
+    if path == "same.md" and not source:
+        await playwright.async_api.expect(page.locator("#preview")).to_contain_text("一覧から保存元を選んでください")
+        await playwright.async_api.expect(selected).to_have_count(0)
+        for label in ("従来の保存先", "従来の作業先"):
+            origin = items.get_by_text(label, exact=True)
+            await playwright.async_api.expect(origin).to_be_visible()
+            assert await origin.evaluate("span => span.scrollWidth <= span.clientWidth")
+        return
     await playwright.async_api.expect(selected).to_have_count(1)
     await playwright.async_api.expect(page.locator("#preview h1")).to_be_visible()
     selected_source = urllib.parse.parse_qs(urllib.parse.urlsplit(page.url).query)["source"][0]
@@ -175,6 +184,52 @@ async def test_plan_link_resolves_source_before_selecting_file(
     root = serve_plans.NEW_PORTABLE_ROOT if selected_source == serve_plans.NEW_SOURCE_ID else serve_plans.LEGACY_PORTABLE_ROOT
     assert await page.evaluate("navigator.clipboard.readText()") == f"{root}/{path}"
     await playwright.async_api.expect(page.locator("#prev-btn:enabled, #next-btn:enabled").first).to_be_enabled()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("entry_path", ["/plans", "/wi-processing-lists"])
+@pytest.mark.parametrize("base_path", ["", "/atk"])
+async def test_history_restores_the_source_for_same_named_lists(
+    multi_root_harness: _MultiRootHarness, entry_path: str, base_path: str
+) -> None:
+    harness = multi_root_harness
+    page = harness.page
+    await page.set_viewport_size({"width": 390, "height": 844})
+    if base_path:
+        await page.set_extra_http_headers({"X-Forwarded-Prefix": base_path})
+    query = {"host": "browser-multi", "path": "same.md", "source": serve_plans.LEGACY_SOURCE_ID}
+    entry_url = harness.base_url + base_path + entry_path
+    await page.goto(entry_url)
+    heading = page.locator("#preview h1")
+    selected = page.locator('#files .file[aria-current="true"]')
+    list_url = f"{base_path}/wi-processing-lists"
+    legacy_href = f"{list_url}?{urllib.parse.urlencode(query)}"
+    new_href = f"{list_url}?{urllib.parse.urlencode({**query, 'source': serve_plans.NEW_SOURCE_ID})}"
+    await page.locator(f'#files a[href="{legacy_href}"]').click()
+    await playwright.async_api.expect(heading).to_have_text("旧root")
+    identity = page.locator("#plan-source-identity")
+    await playwright.async_api.expect(identity).to_be_visible()
+    await playwright.async_api.expect(identity).to_have_text(f"browser-multi · {serve_plans.LEGACY_PORTABLE_ROOT}/same.md")
+    await playwright.async_api.expect(selected).to_have_attribute("href", legacy_href)
+    await page.locator("#plans-menu-btn").click()
+    await page.locator(f'#files a[href="{new_href}"]').click()
+    await playwright.async_api.expect(heading).to_have_text("新root")
+    await playwright.async_api.expect(identity).to_have_text(f"browser-multi · {serve_plans.NEW_PORTABLE_ROOT}/same.md")
+    await page.go_back()
+    await playwright.async_api.expect(page).to_have_url(harness.base_url + legacy_href)
+    await playwright.async_api.expect(heading).to_have_text("旧root")
+    await playwright.async_api.expect(selected).to_have_attribute("href", legacy_href)
+    await page.go_back()
+    await playwright.async_api.expect(page).to_have_url(entry_url)
+    await playwright.async_api.expect(page.locator("#plans-app")).to_have_attribute("data-view", "list")
+    await page.go_forward()
+    await playwright.async_api.expect(page).to_have_url(harness.base_url + legacy_href)
+    await playwright.async_api.expect(heading).to_have_text("旧root")
+    await playwright.async_api.expect(page.locator("#plans-app")).to_have_attribute("data-view", "detail")
+    await page.go_forward()
+    await playwright.async_api.expect(page).to_have_url(harness.base_url + new_href)
+    await playwright.async_api.expect(heading).to_have_text("新root")
+    await playwright.async_api.expect(selected).to_have_attribute("href", new_href)
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -277,7 +332,7 @@ async def test_later_file_selection_wins_when_first_response_arrives_last(
     await harness.page.evaluate(
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
-    await harness.page.wait_for_function("document.title === '計画ファイル - atk serve'")
+    await harness.page.wait_for_function("document.title === '処理対象WI一覧 - atk serve'")
 
     assert await harness.page.get_by_role("heading", name="後の選択").is_visible()
     assert not await harness.page.get_by_role("heading", name="先の選択").is_visible()
@@ -337,7 +392,7 @@ async def test_selection_state_survives_preview_resync(screen_harness: _ScreenHa
         "() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     )
 
-    assert await harness.page.title() == "計画ファイル - atk serve"
+    assert await harness.page.title() == "処理対象WI一覧 - atk serve"
     assert not await harness.page.locator("#copy-btn").is_disabled()
     assert not await harness.page.locator("#copy-path-btn").is_disabled()
     assert await harness.page.locator("#plan-title").text_content() == "second.md"

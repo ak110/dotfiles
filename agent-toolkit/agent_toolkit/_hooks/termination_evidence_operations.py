@@ -25,6 +25,8 @@ lazy from agent_toolkit._hooks.termination_evidence_state import (
 )
 lazy from agent_toolkit._plan.path_kinds import is_plan_main_file
 
+_WI_PROCESSING_LIST_SAVED = "処理対象WI一覧の保存"
+
 
 def _skill_name(value: object) -> str | None:
     if not isinstance(value, str) or not value:
@@ -75,10 +77,10 @@ def _saved_operations(command: str) -> list[str]:
         if is_atk_command(tokens):
             if tokens[1:2] == ["wi"] and tokens[2:3] in (["add"], ["edit"]):
                 saved.append("WIの保存")
-            elif tokens[1:3] == ["run-script", "plan-create"]:
-                saved.append("計画の保存")
+            elif len(tokens) >= 3 and tokens[1] == "run-script" and tokens[2] in {"wi-processing-list-create", "plan-create"}:
+                saved.append(_WI_PROCESSING_LIST_SAVED)
         elif name == "create_plan_files.py":
-            saved.append("計画の保存")
+            saved.append(_WI_PROCESSING_LIST_SAVED)
     return saved
 
 
@@ -157,7 +159,7 @@ def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[
                 )
     operations = _hook_tool_input.parse_operations(tool_name, tool_input, cwd if isinstance(cwd, str) else "")
     if any(operation.exists_after_apply and is_plan_main_file(operation.display_path) for operation in operations or []):
-        labels.append("計画の保存")
+        labels.append(_WI_PROCESSING_LIST_SAVED)
     command = tool_input.get("command")
     if tool_name in ATK_SHELL_TOOLS and isinstance(command, str):
         # Codex・Antigravityはスキルを読取で始めるため、手順書の全文を受け取った読取を起動証拠にする。

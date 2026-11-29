@@ -15,8 +15,14 @@ from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import owner_records as _owner_records
 
 
-def checkout_record_root(relative_main: pathlib.Path) -> pathlib.Path:
-    return _state_paths.state_dir() / "plan-checkouts" / relative_main.stem
+def checkout_record_root(
+    relative_main: pathlib.Path, *, directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
+) -> pathlib.Path:
+    root = _state_paths.state_dir() / "plan-checkouts"
+    # 旧版は従来の取得記録の位置を使う。 pyfltr: allow-comment
+    if directory == _plan_file.WI_PROCESSING_LISTS_DIRECTORY:
+        root /= directory
+    return root / relative_main.stem
 
 
 def validate_saved_plan_relative_path(plan_file: str) -> pathlib.Path:
@@ -64,14 +70,20 @@ def validate_saved_checkout_relative_path(path: str) -> pathlib.Path:
     return validate_saved_plan_relative_path(path)
 
 
-def read_checkout_record(relative_main: pathlib.Path) -> tuple[pathlib.Path, dict[str, bytes]] | None:
-    root = checkout_record_root(relative_main)
+def read_checkout_record(
+    relative_main: pathlib.Path,
+    *,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
+    home: pathlib.Path | str | None = None,
+) -> tuple[pathlib.Path, dict[str, bytes]] | None:
+    root = checkout_record_root(relative_main, directory=directory)
     if not root.exists():
         return None
 
+    working_root = _plan_file.working_lists_root(home, directory)
     next_action = (
-        f"`~/.claude/plans`直下の該当計画バンドルを`~/.claude/plans`の外へ退避してから取得記録{root}を削除し、"
-        "`atk plans checkout <private-notes/plans/相対パス>`で再取得する"
+        f"`{working_root}`の該当バンドルを作業先の外へ退避してから取得記録{root}を削除し、"
+        f"`atk wi-processing-lists checkout <private-notes/{directory}/を含む保存元の絶対パス>`で再取得する"
     )
     if root.is_symlink() or not root.is_dir():
         raise _wi_web_input.WebInputError(f"計画の取得記録が不正です: {root}", next_action=next_action)
@@ -95,8 +107,10 @@ def read_checkout_record(relative_main: pathlib.Path) -> tuple[pathlib.Path, dic
     return recorded_relative, snapshots
 
 
-def remove_checkout_record(relative_main: pathlib.Path) -> None:
-    root = checkout_record_root(relative_main)
+def remove_checkout_record(
+    relative_main: pathlib.Path, *, directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
+) -> None:
+    root = checkout_record_root(relative_main, directory=directory)
     if not root.exists():
         return
     files_root = root / "files"
@@ -116,9 +130,10 @@ def write_checkout_record(
     snapshots: dict[str, bytes],
     *,
     duplicate_error: _wi_web_input.WebInputError,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
 ) -> None:
     """取得元と取得時点のbytesをcheckout記録へ排他的に保存する。"""
-    root = checkout_record_root(relative_main)
+    root = checkout_record_root(relative_main, directory=directory)
     try:
         root.mkdir(parents=True, exist_ok=False)
     except FileExistsError as error:
@@ -133,7 +148,7 @@ def write_checkout_record(
         for name, content in snapshots.items():
             (files_root / name).write_bytes(content)
     except Exception:
-        remove_checkout_record(relative_main)
+        remove_checkout_record(relative_main, directory=directory)
         raise
 
 
@@ -143,32 +158,31 @@ def checkout_plan(
     *,
     home: pathlib.Path | str | None = None,
 ) -> tuple[pathlib.Path, ...]:
-    """保存済み計画バンドルを`~/.claude/plans`へ取得し、取得時点と所有セッションを記録する。"""
     if _bundle_kinds.EXEC_REVIEW.matches(plan_file):
-        relative = _plan_file.resolve_plan_input(plan_file, private_notes=private_notes, home=home, saved_only=True)
+        directory, relative, _saved = _plan_file.locate_plan_input(plan_file, private_notes=private_notes, saved_only=True)
         if plans_wi_review.saved_wi_review(relative):
-            return plans_wi_review.checkout_wi_review(private_notes, relative, home)
+            return plans_wi_review.checkout_wi_review(private_notes, relative, home, directory=directory)
         return checkout_ci_review(private_notes, plan_file, home=home)
-    relative_main = validate_saved_plan_relative_path(
-        _plan_file.resolve_plan_input(plan_file, private_notes=private_notes, home=home, saved_only=True).as_posix()
-    )
-    working_root = _plan_file.working_plans_root(home)
-    working_main = working_root / relative_main.name
-    duplicate_error = _wi_web_input.WebInputError(
-        f"同じ計画を取得済みです: {relative_main}",
-        next_action=(
-            "`~/.claude/plans`直下にその計画バンドルがある場合は、それが取得結果のため再取得は不要です。"
-            "`~/.claude/plans`直下にその計画バンドルが無い場合は、"
-            f"`atk plans commit {working_main.name}`で取得記録を回収してください。"
-        ),
-    )
+    directory, path, _saved = _plan_file.locate_plan_input(plan_file, private_notes=private_notes, saved_only=True)
+    relative_main = validate_saved_plan_relative_path(path.as_posix())
     with _atk_git_sync.repo_lock(private_notes):
-        if checkout_record_root(relative_main).exists():
-            raise duplicate_error
         if _atk_git_sync.has_remote(private_notes):
             _atk_git_sync.push_pending_commits(private_notes)
             _atk_git_sync.pull(private_notes)
-        saved_bundle = _plans_bundle.saved_plan_bundle(private_notes, relative_main)
+        directory = _plans_bundle.saved_source_directory(private_notes, relative_main, directory)
+        working_root = _plan_file.working_lists_root(home, directory)
+        working_main = working_root / relative_main.name
+        duplicate_error = _wi_web_input.WebInputError(
+            f"同じ処理対象WI一覧を取得済みです: {relative_main}",
+            next_action=(
+                "作業先に一覧と付属記録があれば、そのまま使ってください。"
+                "無い場合は、`atk wi-processing-lists commit <取得先の絶対パス>`に"
+                f" {working_main} を指定して取得記録を回収してください。"
+            ),
+        )
+        if checkout_record_root(relative_main, directory=directory).exists():
+            raise duplicate_error
+        saved_bundle = _plans_bundle.saved_plan_bundle(private_notes, relative_main, directory=directory)
         if not saved_bundle:
             raise _wi_web_input.WebInputError(
                 f"指定したメイン計画が見つかりません: {relative_main}",
@@ -179,8 +193,8 @@ def checkout_plan(
         conflicts = tuple(path for path in (*destinations, created_record) if path.exists() or path.is_symlink())
         if conflicts:
             raise _wi_web_input.WebInputError(
-                f"`~/.claude/plans`に同名ファイルがあります: {conflicts[0]}",
-                next_action="`~/.claude/plans`側のファイルを`~/.claude/plans`の外へ退避してから再実行する",
+                f"作業先に同名ファイルがあります: {conflicts[0]}",
+                next_action="表示されたファイルを作業先の外へ退避してから再実行する",
             )
         snapshots = {path.name: path.read_bytes() for path in saved_bundle}
         working_root.mkdir(parents=True, exist_ok=True)
@@ -188,14 +202,14 @@ def checkout_plan(
         try:
             for destination in destinations:
                 descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                copied.append(destination)
                 with os.fdopen(descriptor, "wb") as output:
                     output.write(snapshots[destination.name])
-                copied.append(destination)
             with created_record.open("x", encoding="utf-8") as output:
                 copied.append(created_record)
                 date = f"{relative_main.parts[0]}-{relative_main.parts[1]}-{relative_main.name[:2]}"
                 output.write(json.dumps({"date": date}) + "\n")
-            write_checkout_record(relative_main, snapshots, duplicate_error=duplicate_error)
+            write_checkout_record(relative_main, snapshots, duplicate_error=duplicate_error, directory=directory)
         except Exception:
             for path in copied:
                 path.unlink(missing_ok=True)
@@ -211,41 +225,41 @@ def checkout_ci_review(
     home: pathlib.Path | str | None = None,
 ) -> tuple[pathlib.Path, ...]:
     """保存済みのCI対応レビュー指摘管理表を`~/.claude/plans`へ取得する。"""
-    relative = validate_saved_ci_review_relative_path(
-        _plan_file.resolve_plan_input(review_table, private_notes=private_notes, home=home, saved_only=True).as_posix()
-    )
-    working = _plan_file.working_plans_root(home) / relative.name
-    duplicate_error = _wi_web_input.WebInputError(
-        f"同じCI対応レビュー指摘管理表を取得済みです: {relative}",
-        next_action=(
-            "`~/.claude/plans`直下にその表がある場合は、それが取得結果のため再取得は不要です。"
-            f"`~/.claude/plans`直下にその表が無い場合は、`atk plans commit {working.name}`で取得記録を回収してください。"
-        ),
-    )
+    directory, path, _saved = _plan_file.locate_plan_input(review_table, private_notes=private_notes, saved_only=True)
+    relative = validate_saved_ci_review_relative_path(path.as_posix())
     with _atk_git_sync.repo_lock(private_notes):
-        if checkout_record_root(relative).exists():
-            raise duplicate_error
         if _atk_git_sync.has_remote(private_notes):
             _atk_git_sync.push_pending_commits(private_notes)
             _atk_git_sync.pull(private_notes)
-        saved = _plan_file.new_plans_root(private_notes) / relative
+        directory = _plans_bundle.saved_source_directory(private_notes, relative, directory)
+        working = _plan_file.working_lists_root(home, directory) / relative.name
+        duplicate_error = _wi_web_input.WebInputError(
+            f"同じCI対応レビュー指摘管理表を取得済みです: {relative}",
+            next_action=(
+                "作業先にその表がある場合は、それが取得結果です。"
+                f"無い場合は`atk wi-processing-lists commit {working}`で取得記録を回収してください。"
+            ),
+        )
+        if checkout_record_root(relative, directory=directory).exists():
+            raise duplicate_error
+        saved = _plan_file.saved_plan_path(private_notes, directory, relative)
         if saved.is_symlink() or not saved.is_file():
             raise _wi_web_input.WebInputError(
                 f"指定したCI対応レビュー指摘管理表が見つかりません: {relative}",
-                next_action="`private-notes/plans/`相対のci/ci-{短縮OID}.exec-review.tsvを確かめて指定し直す",
+                next_action="保存したCI対応レビュー指摘管理表の絶対パスか、保存先からの相対パスを指定する",
             )
-        if working.exists():
+        if os.path.lexists(working):
             raise _wi_web_input.WebInputError(
-                f"`~/.claude/plans`に同名ファイルがあります: {working}",
-                next_action="`~/.claude/plans`側のファイルを`~/.claude/plans`の外へ退避してから再実行する",
+                f"作業先に同名ファイルがあります: {working}",
+                next_action="表示されたファイルを作業先の外へ退避してから再実行する",
             )
         content = saved.read_bytes()
         working.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(working, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
-            descriptor = os.open(working, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "wb") as output:
                 output.write(content)
-            write_checkout_record(relative, {relative.name: content}, duplicate_error=duplicate_error)
+            write_checkout_record(relative, {relative.name: content}, duplicate_error=duplicate_error, directory=directory)
         except Exception:
             working.unlink(missing_ok=True)
             raise

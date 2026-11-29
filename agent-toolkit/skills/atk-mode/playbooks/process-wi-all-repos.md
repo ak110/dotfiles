@@ -88,10 +88,10 @@
 ### 起動
 
 1. 定型のリポジトリ担当は、agents_serverの`start`をtaskで呼ぶ。
-   `model_type`は指定せず、役割文書の`execute`を使う。
+   `model_type`は省略して役割文書の`execute`を使い、起動応答を[工程別モデル設定](../references/model-settings.md#工程別モデル設定)で検収する。
    本人の今回の指定がCodexに限定する場合に限り、`atk config get execute_model`のCodex候補だけを設定順のまま渡す。
    `model_override=user_instruction`と[本人指定の根拠](../references/model-settings.md#本人指定による上書き)を添え、候補が無ければ起動しない。
-   終了した旧担当へ今回の指定を`send_message`で渡せない時は、同じ指定を`handoff_from`で照合し直し、後任にだけ新しい指示を送る。
+   終了した担当への指示が未配送なら、今回の本人指定を確かめて[後任の起動と子の回収](delegation-recovery.md#後任の起動と子の回収)に従う。
 
    | 引数 | 値 |
    | --- | --- |
@@ -183,7 +183,7 @@ WI自体の完成とは区別し、先送りした項目・残る条件・解除
 開始の判定と更新は巡回のセッションで行い、ランチャーは予約を消費して起動する。
 
 予約なしの異常終了で、完了を報告せずに終えた対象は完了扱いにならず、次の統括は残っているレーンの所有登録、準備済みworktree、WIキューの状態から引き継ぐ。
-統括CLIの終了だけで配下の担当の停止を仮定せず、統括が`atk agents list`と実プロセスで配下の担当の生存を確かめ、停止が未確認の担当、未統合のレーン、dirtyなworktreeを保つ。
+統括CLIの終了後は`atk agents list`と実プロセスで配下の生存を確かめ、未統合のレーンとdirtyなworktreeを保った状態で[後任の起動と子の回収](delegation-recovery.md#後任の起動と子の回収)に進む。
 利用上限の時の同じ会話の再開と、予告を受けた統括が先に保存する内容は、`agent-toolkit:atk-mode/references/usage-limit.md`「常駐から起動された統括の保存と再開」に従う。
 
 ## worktreeと資源

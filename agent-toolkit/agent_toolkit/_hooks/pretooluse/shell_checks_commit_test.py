@@ -173,7 +173,7 @@ def test_git_commit_with_work_item_filename_is_blocked_by_public_hook(
 
     reason = _denial_reason(result)
     assert re.search(r"公開するコミットへ作業項目のファイル名を書かないでください", reason)
-    assert "対応記録" in reason and "plan-progress" in reason
+    assert "対応記録" in reason and "wi-processing-list-progress" in reason
     assert "ファイル名を含む行を除いてください" in reason and "全体が実行されていない" in reason
 
 

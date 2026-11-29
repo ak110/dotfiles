@@ -22,7 +22,7 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
 
 - メインが`agent-toolkit:atk-mode/playbooks/write-plan.md`に従って計画を作る場合は、ユーザー確認の要否と手段を`agent-toolkit:atk-mode/playbooks/confirmation.md`で選ぶ。
   計画の起草後は本書の実行順へ戻り、主作業ツリーで実装する。
-- 計画のstemは`dd-HHmm_process-wi-single-lane`とし、実行レビューのレビューイーはメインとする。
+- 処理対象WI一覧のstemは`dd-HHmm_process-wi-single-lane`とし、実行レビューのレビューイーはメインとする。
 - Codex環境では、`agent-toolkit:atk-mode/playbooks/write-plan.md`が専用処理に定めるUWIの記録と暫定判断の規則を本処理にも適用する。
 - バージョンは、対象リポジトリのバージョンの採番に関する規範のうち単一worktree向けの一般原則に従い、実装の段階でメインが更新する。
 
@@ -31,7 +31,8 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
 本書「実行順」手順1の対応表へ、各項目の`詳細化要否`（選定と同じく`source`と詳細化済みの印で決まる）を書く。
 `agent-toolkit:atk-mode/playbooks/write-plan.md`「詳細化」に従い、印の無い `source: user` のAWIも、本文が十分ならそのまま計画に載せる。
 同じファイル・節・主題を共有する項目は、`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「継続する工程」の手順2のとおり、まとめて実装・検証する。
-保存済みの対応表をもとに、対象worktreeごとに全ての項目（マージ用AWIを除く）を列挙した1つの計画を作り、計画段階のレビューは省いて実装後の実行レビューで確かめる。
+保存済みの対応表をもとに、対象worktreeごとに全ての項目（マージ用AWIを除く）を列挙した処理対象WI一覧を1つ作る。
+計画段階のレビューは省き、実装後の実行レビューで確かめる。
 対応表のworktreeで実装し、専用worktreeは作らない。
 
 ## 不変条件
@@ -101,7 +102,7 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
      レビュー指摘の修正、CI修正、commit履歴の変更の後も同じ手順に従い、手順8の前に最新の対応を取得して`adopt`へ渡す。
 5. 保存済みの対応表から、対象worktreeに属する全ての項目を導き、1件の実行レビューを起動する。
    全ての対応表の所在と`詳細化要否`は同じ引き継ぎ記録から辿れるように保つ。
-   計画ファイルの絶対パスとそのworktreeの開始時のHEADを委譲プロンプトへ渡す。
+   処理対象WI一覧の絶対パスとそのworktreeの開始時のHEADを委譲プロンプトへ渡す。
    `cwd`、`開始時のHEAD`、レビュー指摘管理表、レビュー基準には同じworktreeの値だけを使う。
 6. worktreeごとに`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「継続する工程」に従って指摘を収束させる。
    修正はメイン自身が行い、同じ開始時のHEADとレビュー指摘管理表を使い続ける。
