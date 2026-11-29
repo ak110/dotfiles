@@ -129,7 +129,7 @@ def main() -> int:
         help="固定対象のWI名と元の対象一覧。実物に対応する一覧は返却の固定対象証拠から読む。",
     )
     parser.add_argument("--review-head", help="固定対象の照合時に使う、受理対象のレビューHEAD。")
-    parser.add_argument("--review-contract", type=pathlib.Path, help="独立文脈レビューで検収した条件表。")
+    parser.add_argument("--review-contract", type=pathlib.Path, metavar="PATH", help="独立文脈レビューで検収した条件表。")
     parser.add_argument(
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
     )
