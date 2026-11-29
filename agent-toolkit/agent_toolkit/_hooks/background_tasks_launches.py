@@ -279,3 +279,13 @@ def _extract_sendmessage_bg_resume_id(message: dict, tool_use_result: object, se
             if isinstance(text, str) and _SENDMESSAGE_BG_RESUME_MARKER in text:
                 return tool_use_id
     return None
+
+
+def is_background_bash_response(payload: dict) -> bool:
+    response = payload.get("tool_response")
+    return (
+        payload.get("tool_name") == "Bash"
+        and isinstance(response, dict)
+        and isinstance(response.get("backgroundTaskId"), str)
+        and bool(response["backgroundTaskId"])
+    )

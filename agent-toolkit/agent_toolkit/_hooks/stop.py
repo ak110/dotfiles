@@ -51,6 +51,7 @@ lazy from agent_toolkit._hooks import busy_loop_guard as _busy_loop_guard
 lazy from agent_toolkit._hooks.background_tasks import active_non_teammate_tasks, pending_async_status
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries, read_stop_transcript, stop_transcript_scope
@@ -295,6 +296,13 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
     quiet_intermission = False
     runtime_reserved = False
     if isinstance(source, str) and source and not (codex or is_antigravity_payload(payload)):
+        try:
+            with stages.measure("background_completion"):
+                record_delivered_bash_completion(payload)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            append_stop_log(
+                session_id, "check_error", {"check": "background_completion", "error": f"{type(exc).__name__}: {exc}"}
+            )
         try:
             with stages.measure("current_turn_delivery"):
                 delivery = delivered_repost_gate.current_turn_delivery(source)

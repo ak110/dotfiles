@@ -11,6 +11,7 @@ lazy from typing import Any
 lazy from agent_toolkit._atk.wi import uwi_scan
 lazy from agent_toolkit._common import automated_prompt, next_action, runtime_inserted, session_state
 lazy from agent_toolkit._hooks import agent_id
+lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.termination_evidence_decisions import record_decision
 lazy from agent_toolkit._hooks.termination_evidence_operations import (
     _hook_tool_input,
@@ -94,6 +95,8 @@ def observe_tool(payload_text: str, *, after: bool) -> None:
     if not isinstance(tool_id, str) or not tool_id:
         return
     response = payload.get("tool_response")
+    if is_background_bash_response(payload):
+        return
     code = response.get("exit_code") if isinstance(response, dict) else None
     failed = payload.get("hook_event_name") == "PostToolUseFailure" or (
         isinstance(code, int) and not isinstance(code, bool) and code != 0

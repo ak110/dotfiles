@@ -38,6 +38,12 @@ hookの実装・調査では、呼出元のホスト、版、イベント、受�
 - 同一ターンの本文の可視性: `PreToolUse`の発火時点では、同じターンのテキストブロックは`transcript_path`のJSONLにまだ無いため、同一ターンの本文で判定する処理は他のイベントに置く。
   思考ブロックやツール呼び出しだけのターンも記録されるため、直近の本文を調べる判定はテキストブロックの無いターンを除いて遡る。
 - 発火条件: `PostToolUse`はツールの実行が成功した時だけ発火する。
+  Claude Code 2.1.332のBashでは、`run_in_background`の指定でも時間上限による移行でも、この成功は背景へ移したことを指す。
+  どちらの場合も、移行時の`tool_response`は`backgroundTaskId`を持ち、標準出力・標準エラーは空で終了コードは無かった。
+  ジョブ終了時に`PostToolUse`・`PostToolUseFailure`は再発火しなかった。
+  ユーザーが手で移す場合は発火時点を未確認とする（2.1.292で同形の応答のみ観測）。
+  出力・終了コード・生成ファイルを扱う検査は、背景へ移った応答を未完了として扱い、完了通知の状態と出力ファイルを元の呼び出しに対応付けて検査するか、検査対象外とする。
+  Stopの`background_tasks`には出力も終了コードも無い。
   `PostToolUseFailure`は実行を始めたツールの失敗で発火して`additionalContext`を受け付け、入力検証による拒否と実行前の権限拒否は対象外である。
   `PermissionDenied`はauto modeの拒否だけで発火し（deny規則への一致、手動の拒否、`PreToolUse`の遮断は対象外）、出力は`hookSpecificOutput.retry`だけを受け付けるため回復の案内は別の手段で届ける。
   Claude Code 2.1.331以降の`retry: true`は、ユーザーがその呼び出しを求めた時に限り、モデルに同じ操作の再試行を促す。
@@ -168,7 +174,6 @@ Claude Code 2.1.331の変更で最終応答の記録を待つようになった�
 他の起動形で最終応答が記録済みとは仮定しない。
 `background_tasks`の各要素は`id`、`type`、`status`、`description`を持ち、`type`はタスクを作った機能（`shell`、`subagent`、`monitor`、`workflow`、`teammate`、`cloud session`、`MCP task`）を表す。
 これでセッション全体の完了と、背景処理の完了待ちによる一時停止を区別する。
-`PostToolUse`はバックグラウンド実行へ移った時点で発火し、ジョブの完了時の再発火は公式資料に記載が無い。
 現行のバージョンの入力に`background_tasks`が無ければ本項を失効とし、そのバージョンの観測で改訂する。
 
 可視テキストの判定は、`last_assistant_message`と現行形式の記録からアシスタントの可視テキストだけを取り出して行う。

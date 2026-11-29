@@ -73,7 +73,8 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
 )
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks import session_title, termination_evidence, work_contract
-lazy from agent_toolkit._hooks.host import is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
+lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 lazy from agent_toolkit._hooks.pretooluse import intake_edit
 
 _SKILL_COMMAND_PATTERN = re.compile(r"\A(?:agent-toolkit:)?([A-Za-z0-9][A-Za-z0-9_-]*)\b")
@@ -225,6 +226,8 @@ def main(payload_text: str) -> int:
     # `<task-notification>`通知がユーザー発話として届く場合だけを防御的に除外し、一般的な入力契約とは扱わない。
     if _is_harness_message(prompt):
         harness_notices: list[str] = list(initial_notices)
+        if not is_codex and not is_antigravity_payload(payload):
+            remember_completion_prompt(payload, prompt)
         if not is_codex_payload(payload):
             harness_notices.append(
                 informational(
