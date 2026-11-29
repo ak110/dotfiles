@@ -468,6 +468,8 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
           const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
           return input.clientWidth >= textWidth + padding + parseFloat(style.fontSize);
         }""")
+        await page.set_viewport_size({"width": 320, "height": 664})
+        assert await page.locator("#screen-sessions main").evaluate("main => main.scrollWidth === main.clientWidth")
     finally:
         await touch.close()
 
