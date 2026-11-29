@@ -8,7 +8,7 @@ _CODEX_EXIT_CODE = re.compile(r"^Process exited with code (\d+)$", re.MULTILINE)
 
 
 _WAIT_ONLY = re.compile(
-    r"(?:待機中: [A-Za-z0-9_-]+|(?:結果|完了|応答|連絡)を待ちます[。.]?|"
+    r"(?:待機中: (?:[A-Za-z0-9_-]+|(?:/[A-Za-z0-9_-]+)+)|(?:結果|完了|応答|連絡)を待ちます[。.]?|"
     r"(?:作業を)?(?:続けます|継続します)[。.]?)"
 )
 
@@ -16,6 +16,10 @@ _STATUS_LINE = re.compile(
     r"(状態|進捗|検証結果|再発防止|次の操作|次の区切り|残作業|別案|処置|原因|残している分|"
     r"問い|要求|上位の対象|lane-[0-9]+(?:（[^）]+）)?)[：:] *[^\s].*"
 )
+
+
+def is_wait_only(text: str) -> bool:
+    return _WAIT_ONLY.fullmatch(text.strip()) is not None
 
 
 def _compact_status_lines(text: str) -> tuple[str, int]:
@@ -69,7 +73,7 @@ def compact_assistant_reports(events: list[dict[str, Any]]) -> tuple[list[dict[s
             reported.pop(record, None)
             kept.append(event)
             continue
-        if _WAIT_ONLY.fullmatch(text.strip()):
+        if is_wait_only(text):
             omitted += 1
             continue
         delivered = event.get("delivery") == "send_to_user"

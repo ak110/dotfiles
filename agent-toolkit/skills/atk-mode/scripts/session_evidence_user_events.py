@@ -165,8 +165,14 @@ def _query_user_events(
     return events
 
 
-def _conversation_events(collected: list[_CollectedRecord], *, compact: bool = False) -> list[dict[str, Any]]:
-    return [event for item in collected for event in _record_conversation_events(item, compact=compact)]
+def _conversation_events(
+    collected: list[_CollectedRecord], *, compact: bool = False, include_reply_evidence: bool = False
+) -> list[dict[str, Any]]:
+    return [
+        event
+        for item in collected
+        for event in _record_conversation_events(item, compact=compact, include_reply_evidence=include_reply_evidence)
+    ]
 
 
 def last_compaction_line(records: list[_Record]) -> int:
@@ -196,7 +202,9 @@ def extract_session_context(path: Path) -> dict[str, Any]:
     }
 
 
-def _record_conversation_events(main_record: _CollectedRecord, *, compact: bool = False) -> list[dict[str, Any]]:
+def _record_conversation_events(
+    main_record: _CollectedRecord, *, compact: bool = False, include_reply_evidence: bool = False
+) -> list[dict[str, Any]]:
     token = _TEXT_LIMIT.set(None)
     try:
         events = _extract_records(main_record.records)
@@ -253,6 +261,12 @@ def _record_conversation_events(main_record: _CollectedRecord, *, compact: bool 
         else:
             continue
         startup = False
+        reply_evidence = {}
+        if include_reply_evidence and role == "assistant":
+            if "phase" in event:
+                reply_evidence["phase"] = event["phase"]
+            if main_record.runtime == "claude" and "delivery" not in event:
+                reply_evidence["handback"] = True
         ordered.append(
             (
                 line,
@@ -265,12 +279,13 @@ def _record_conversation_events(main_record: _CollectedRecord, *, compact: bool 
                     "timestamp": event.get("timestamp"),
                     "text": text,
                     **{field: event[field] for field in ("delivery", "text_length") if field in event},
+                    **reply_evidence,
                 },
             )
         )
     ordered.extend(
         (call["line"], 1 if call["kind"] == "tool-call" else 2, {**call, "record": main_record.record_id})
-        for call in _conversation_tool_calls(main_record.records, compact=compact)
+        for call in _conversation_tool_calls(main_record.records, compact=compact, include_result_status=include_reply_evidence)
     )
     ordered.sort(key=lambda item: (item[0], item[1]))
     return [item for _, _, item in ordered]

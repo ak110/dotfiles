@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import re
 import shlex
 from typing import Any
 
 # pylint: disable-next=useless-import-alias  # 呼び出し元へ互換名を再公開するため。
 from agent_toolkit._common.session_conversation_rows import compact_assistant_reports as compact_assistant_reports
+from agent_toolkit._common.session_conversation_rows import is_wait_only
+from agent_toolkit._common.transcript import SEND_TO_USER_TOOL_SUFFIX
 
 _MIN_RECLAIMED_EXCERPT_BYTES = 96
 
@@ -223,12 +226,114 @@ def _elide_middle(text: str, limit: int) -> str:
     return head + marker.format(len(text) - len(head) - len(tail)) + tail
 
 
+_REPLY_HEADING = re.compile(
+    r"^(?:#{1,6}\s+)?\*{0,2}(正式回答|回答|一次回答|発話の理解|進捗報告|進捗|作業状況)"
+    r"\*{0,2}(?:$|[\n:：])"
+)
+_LATER_FORMAL_REPLY = re.compile(
+    r"正式回答(?:は(?:調査後|確認後|後ほど|次の(?:返信|返答)で(?:お届けします|送ります))|を残す)"
+    r"|(?:調査後|確認後)に正式回答"
+)
+_CLARIFICATION_TOOLS = frozenset({"AskUserQuestion", "ask_question"})
+
+
+def _reply_text_evidence(text: str, *, commentary: bool = False) -> str | None:
+    text = text.strip()
+    if not text.strip(" .。…⋯\n\t") or text.startswith("Message Type: FINAL_ANSWER") or is_wait_only(text):
+        return None
+    heading = _REPLY_HEADING.match(text)
+    if heading and not text[heading.end() :].strip():
+        return None
+    label = heading[1] if heading else ""
+    if label in {"正式回答", "回答"}:
+        return "answered"
+    if label == "一次回答" or (label == "発話の理解" and _LATER_FORMAL_REPLY.search(text)):
+        return "primary"
+    if commentary or label in {"発話の理解", "進捗報告", "進捗", "作業状況"}:
+        return "unknown"
+    return "answered"
+
+
+def _reply_tool_evidence(event: dict[str, Any], outcome: str | None) -> str | None:
+    tool = str(event.get("tool", ""))
+    if tool in _CLARIFICATION_TOOLS:
+        return "clarifying" if outcome == "succeeded" else "unknown" if outcome is None else None
+    if not tool.endswith(SEND_TO_USER_TOOL_SUFFIX):
+        return None
+    if outcome != "succeeded":
+        return "delivery-failed" if outcome == "failed" else "unknown"
+    try:
+        arguments = json.loads(event["text"])
+    except KeyError, TypeError, ValueError:
+        return "unknown"
+    body = arguments.get("message") if isinstance(arguments, dict) else None
+    return _reply_text_evidence(body) if isinstance(body, str) else "unknown"
+
+
+def _reply_label(evidence: set[str], *, partial: bool) -> str:
+    if "answered" in evidence:
+        return "返答の記録あり"
+    if partial:
+        return "返答は未確認"
+    if "primary" in evidence:
+        return "一次回答のみ"
+    if "clarifying" in evidence:
+        return "確認中"
+    if "unknown" in evidence:
+        return "返答は未確認"
+    if "delivery-failed" in evidence:
+        return "返答の記録なし・送信失敗"
+    return "返答の記録なし"
+
+
+def _digest_reply_labels(events: list[dict[str, Any]], *, partial: bool) -> dict[int, str]:
+    users: list[list[int]] = []
+    for index, event in enumerate(events):
+        if event.get("kind") != "utterance" or event.get("role") != "user":
+            continue
+        if (
+            users
+            and index == users[-1][-1] + 1
+            and event.get("line") is not None
+            and event["line"] == events[index - 1].get("line")
+        ):
+            users[-1].append(index)
+        else:
+            users.append([index])
+    results = {
+        (event.get("input_line"), event.get("call_id")): (index, event.get("result_status"))
+        for index, event in enumerate(events)
+        if event.get("kind") == "tool-result" and isinstance(event.get("call_id"), str)
+    }
+    labels: dict[int, str] = {}
+    for group_index, group in enumerate(users):
+        start = group[-1]
+        end = users[group_index + 1][0] if group_index + 1 < len(users) else len(events)
+        evidence: set[str] = set()
+        for event in events[start + 1 : end]:
+            observation = None
+            if event.get("kind") == "utterance" and event.get("role") == "assistant":
+                if event.get("delivery") != "send_to_user" and not event.get("handback"):
+                    observation = _reply_text_evidence(
+                        str(event.get("text") or ""), commentary=event.get("phase") == "commentary"
+                    )
+            elif event.get("kind") == "tool-call":
+                position, outcome = results.get((event.get("line"), event.get("call_id")), (end, None))
+                observation = _reply_tool_evidence(event, outcome if start < position < end else None)
+            if observation is not None:
+                evidence.add(observation)
+        label = _reply_label(evidence, partial=partial)
+        labels.update((id(events[index]), label) for index in group)
+    return labels
+
+
 def digest_document(
     events: list[dict[str, Any]],
     *,
     main_record: str | None,
     detail_command: str,
     max_bytes: int,
+    partial: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """1つの会話の発話と委譲元の依頼を、話者と本文の並びで文書全体のUTF-8予算内に示す。
 
@@ -240,12 +345,12 @@ def digest_document(
     """
     if main_record is None:
         main_record = next((str(event["record"]) for event in events if event.get("record")), None)
+    same_record = [event for event in events if str(event.get("record")) == main_record]
+    reply_labels = _digest_reply_labels(same_record, partial=partial)
     rows = [
         event
-        for event in events
-        if event.get("kind") in {"utterance", "delegation-request"}
-        and str(event.get("record")) == main_record
-        and str(event.get("text", "")).strip()
+        for event in same_record
+        if event.get("kind") in {"utterance", "delegation-request"} and str(event.get("text", "")).strip()
     ]
     rows, compacted = compact_assistant_reports(rows)
     header = (
@@ -253,6 +358,7 @@ def digest_document(
         "この会話の発話を古い順に並べる。ユーザー発話と委譲元の依頼は全文を示す。"
         "文書全体が上限を超える場合だけ、長いものから中ほどを省き、省いた字数をその行に示す。"
         f"エージェントの発話は直近{_DIGEST_RECENT_ASSISTANT}件を長く、それより前を短く示す。ツール呼び出しと結果は含まない。\n"
+        "ユーザー行の印は次のユーザー発話までの記録を示す。内容が問いに答えたことや全論点の解決は原文で確かめる。\n"
         f"原文と前後の操作が必要になったら、`{detail_command}`へ`--fixed-string <本文の一部>`を続けて"
         "一致する記録位置（recordとline）を調べ、`--detail <record>:<line>`を続けて原文を取得する。"
         "要約は原文の改行を空白にしているため、本文の一部には改行を含まない短い語句を選び、一致しなければ別の短い語句で調べ直す。\n\n"
@@ -267,8 +373,11 @@ def digest_document(
     def line(index: int, body: str) -> str:
         if rows[index].get("kind") == "delegation-request":
             label = "委譲元の依頼"
+        elif rows[index].get("role") == "user":
+            label = "ユーザー"
+            body = f"【{reply_labels[id(rows[index])]}】{body}"
         else:
-            label = "ユーザー" if rows[index].get("role") == "user" else "エージェント"
+            label = "エージェント"
         return f"- {label}: {body}\n"
 
     lines = {index: line(index, bodies[index]) for index in (*requests, *users)}
