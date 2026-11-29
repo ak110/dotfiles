@@ -105,32 +105,69 @@ def process_references() -> list[pathlib.Path] | None:
     return references
 
 
-def _git_protected(path: pathlib.Path, root: pathlib.Path) -> tuple[bool, pathlib.Path]:
+def _marker_stamp(metadata: os.stat_result) -> tuple[int, ...]:
+    return metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_mtime_ns, metadata.st_ctime_ns
+
+
+def _empty_marker_stamp(marker: pathlib.Path, metadata: os.stat_result) -> tuple[int, ...] | None:
+    if not stat.S_ISDIR(metadata.st_mode) or paths.is_link(metadata):
+        return None
+    with os.scandir(marker) as entries:
+        if next(entries, None) is not None:
+            return None
+    stamp = _marker_stamp(metadata)
+    if _marker_stamp(marker.lstat()) != stamp:
+        raise OSError(f"確認中にGitの目印が変化した: {marker}")
+    return stamp
+
+
+def _git_protects_candidate(path: pathlib.Path, project: pathlib.Path) -> bool:
+    """外側の Git への探索結果では、内側の壊れた目印を有効とみなさない。 pyfltr: allow-comment"""
+
+    def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        return git_command.run(
+            args,
+            project,
+            capture_output=True,
+            text=True,
+            check=check,
+            timeout=10,
+            recover_stale_lock=False,
+        )
+
+    anchor = run("rev-parse", "--is-inside-work-tree", "--show-prefix")
+    if anchor.stdout != "true\n\n":
+        raise OSError(f"Git作業ツリーの根を確認できない: {project}")
+    relative = str(path.relative_to(project))
+    if run("ls-files", "--", relative).stdout:
+        return True
+    ignored = run("check-ignore", "--quiet", "--", relative, check=False)
+    if ignored.returncode == 1:
+        return True
+    ignored.check_returncode()
+    return False
+
+
+def _git_protected(path: pathlib.Path, root: pathlib.Path) -> tuple[bool, pathlib.Path, dict[pathlib.Path, tuple[int, ...]]]:
     project = path.parent
+    usage_root = project
+    empty_markers: dict[pathlib.Path, tuple[int, ...]] = {}
     while project.is_relative_to(root):
-        if (project / ".git").exists():
-            relative = str(path.relative_to(project))
-            tracked = git_command.run(
-                ["ls-files", "--", relative],
-                project,
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=10,
-            )
-            ignored = git_command.run(
-                ["check-ignore", "--quiet", "--", relative],
-                project,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=10,
-            )
-            return bool(tracked.stdout) or ignored.returncode != 0, project
+        marker = project / ".git"
+        try:
+            metadata = marker.lstat()
+        except FileNotFoundError:
+            metadata = None
+        if metadata is not None and (stamp := _empty_marker_stamp(marker, metadata)) is not None:
+            empty_markers[marker] = stamp
+            usage_root = project
+            metadata = None
+        if metadata is not None:
+            return _git_protects_candidate(path, project), project, empty_markers
         if project == root:
             break
         project = project.parent
-    return False, path.parent
+    return False, usage_root, empty_markers
 
 
 def _transient_error(error: OSError | subprocess.SubprocessError) -> bool:
@@ -188,7 +225,7 @@ def cleanup_regenerable(
                     else:
                         children.append(name)
                     continue
-                protected, usage_root = _git_protected(path, root)
+                protected, usage_root, empty_markers = _git_protected(path, root)
                 reason = None
                 retryable = False
                 if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
@@ -213,12 +250,15 @@ def cleanup_regenerable(
                 if reason:
                     result["retained"].append({"path": str(path), "reason": reason, "retryable": retryable})
                     continue
+                if observe_parent is not None and finish is None:
+                    finish = observe_parent(parent)
+                if any(_empty_marker_stamp(marker, marker.lstat()) != stamp for marker, stamp in empty_markers.items()):
+                    result["retained"].append({"path": str(path), "reason": "確認中にGitの目印が変化した", "retryable": True})
+                    continue
             except (OSError, subprocess.SubprocessError) as error:
                 retain_error(str(path), "再生成物の確認失敗", error)
                 continue
             try:
-                if observe_parent is not None and finish is None:
-                    finish = observe_parent(parent)
                 shutil.rmtree(path)
                 removed_names.add(name)
                 result["removed"].append(str(path))
