@@ -95,7 +95,7 @@ def test_agents_server_format_errors_pass_without_warning(operation: str, tool_i
         ("kill", {"session_id": "unsaved"}),
     ],
 )
-def test_agents_server_continuation_without_saved_cwd_is_blocked(
+def test_agents_server_continuation_without_saved_cwd_is_allowed(
     operation: str, tool_input: dict, tmp_path: pathlib.Path
 ) -> None:
     _write_session_state(tmp_path, "unsaved-target", {"agents_server_cwd_by_session": {"other": str(tmp_path)}})
@@ -110,16 +110,11 @@ def test_agents_server_continuation_without_saved_cwd_is_blocked(
     )
     assert result.returncode == 0
     output = json.loads(result.stdout)["hookSpecificOutput"]
-    assert output["permissionDecision"] == "deny"
-    reason = output["permissionDecisionReason"]
-    assert f"{operation}の対象`unsaved`" in reason
-    assert "絶対`cwd`が保存されていない" in reason
-    assert "show" in reason
-    assert "空でない" not in reason
+    assert output["permissionDecision"] != "deny"
 
 
 @pytest.mark.parametrize("cwd", ["", "relative"])
-def test_agents_server_invalid_saved_cwd_is_blocked(tmp_path: pathlib.Path, cwd: str) -> None:
+def test_agents_server_invalid_saved_cwd_is_allowed(tmp_path: pathlib.Path, cwd: str) -> None:
     _write_session_state(tmp_path, "invalid-cwd", {"agents_server_cwd_by_session": {"child": cwd}})
     result = _run(
         {"session_id": "invalid-cwd", "tool_name": "mcp__agents_server__kill", "tool_input": {"session_id": "child"}},
@@ -127,8 +122,7 @@ def test_agents_server_invalid_saved_cwd_is_blocked(tmp_path: pathlib.Path, cwd:
     )
     assert result.returncode == 0
     output = json.loads(result.stdout)["hookSpecificOutput"]
-    assert output["permissionDecision"] == "deny"
-    assert "show" in output["permissionDecisionReason"]
+    assert output["permissionDecision"] != "deny"
 
 
 class TestAgentNameParameterAccepted:

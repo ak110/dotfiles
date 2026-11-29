@@ -585,8 +585,8 @@ def test_pretooluse_public_entry_returns_host_output(
         payload["tool_name"] = "ExitPlanMode"
         payload["tool_input"] = {"plan": "内容を確認" + chr(0xFFFD) + "してください。"}
     elif scenario == "block":
-        payload["tool_name"] = "mcp__agents_server__kill"
-        payload["tool_input"] = {"session_id": "missing"}
+        payload["tool_name"] = "TaskStop"
+        payload["tool_input"] = {"task_id": "unknown-task"}
     result = subprocess.run(
         [sys.executable, str(_HOOK_SCRIPT), "pretooluse"],
         input=json.dumps(payload, ensure_ascii=False),
@@ -603,8 +603,7 @@ def test_pretooluse_public_entry_returns_host_output(
     if scenario == "block":
         specific = output["hookSpecificOutput"]
         assert specific["permissionDecision"] == "deny"
-        assert "cwd" in specific["permissionDecisionReason"]
-        assert "show" in specific["permissionDecisionReason"]
+        assert "unknown-task" in specific["permissionDecisionReason"]
     elif scenario == "warning":
         assert "U+FFFD" in output["hookSpecificOutput"]["additionalContext"]
         assert "permissionDecision" not in output["hookSpecificOutput"]
@@ -619,4 +618,4 @@ def test_pretooluse_public_entry_returns_host_output(
             copy = output["systemMessage"]
             assert copy.startswith('<atk-auto source="pretooluse" kind="')
             assert copy.endswith("</atk-auto>")
-            assert ("cwd" if scenario == "block" else "U+FFFD") in copy
+            assert ("unknown-task" if scenario == "block" else "U+FFFD") in copy

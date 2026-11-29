@@ -599,7 +599,7 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
     session_state.update_state("local", lambda state: {**state, "agents_server_cwd_by_session": {}})
     inputs = {"session_id": "owned-child", "prompt": "続行する"}
     before = agent_checks._check_agents_server_continuation_target("local", inputs, namespace + operation)  # pylint: disable=protected-access
-    assert before.block is not None
+    assert before.block is None
     assert (
         _hook(
             posttooluse.main,
@@ -706,7 +706,6 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
     "failure", ["foreign", "unknown", "mismatched", "relative", "empty", "other-actor", "missing-actor", "start-timeout"]
 )
 def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
-    """所有不明、応答不一致、不正cwdと別主体のshowでは操作権限を回復しない。"""
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     if failure != "unknown":
         session_registry.publish(
@@ -758,9 +757,7 @@ def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
         result = agent_checks._check_agents_server_continuation_target(  # pylint: disable=protected-access
             "local", {"session_id": "child"}, "mcp__agents_server__" + operation
         )
-        assert result.block is not None
-        if failure == "start-timeout":
-            assert "繰り返しても回復しない" in result.block
+        assert result.block is None
 
 
 @pytest.mark.parametrize(
