@@ -27,13 +27,14 @@ def _repo_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pa
     checkout = init_repository(tmp_path / "repo", commit_message="基点")
     hooks = tmp_path / "hook entry's"
     hooks.mkdir()
-    wrapper = hooks / "commit-msg"
     package = pathlib.Path(git_commit_msg.__file__).resolve().parents[2]
     runner = shlex.quote(sys.executable.replace("\\", "/"))
     module = shlex.quote(str(pathlib.Path(git_commit_msg.__file__).resolve().as_posix()))
     directory = shlex.quote(hooks.as_posix())
-    wrapper.write_text(f'#!/bin/sh\nexec {runner} {module} {directory} commit-msg "$PWD" "$@"\n', encoding="utf-8")
-    wrapper.chmod(0o755)
+    for name in ("pre-commit", "commit-msg"):
+        wrapper = hooks / name
+        wrapper.write_text(f'#!/bin/sh\nexec {runner} {module} {directory} {name} "$PWD" "$@"\n', encoding="utf-8")
+        wrapper.chmod(0o755)
     commit_identity.record_commit_observation(
         {"session_id": "session-1", "model": _ID.model, "effort": _ID.effort}, is_codex=True
     )
@@ -80,6 +81,30 @@ def test_passes_or_rejects_same_git_body_in_every_input(repo: pathlib.Path, kind
     result = attempt(_GOOD)
     assert result.returncode == 0, result.stderr
     assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _GOOD
+
+
+@pytest.mark.parametrize("kind", ["message", "file", "stdin"])
+def test_checks_explicit_body_before_expensive_hook(repo: pathlib.Path, kind: str) -> None:
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nprintf 'heavy hook ran\\n' >&2\n", encoding="utf-8")
+    hook.chmod(0o755)
+
+    def attempt(body: str) -> subprocess.CompletedProcess[str]:
+        if kind == "file":
+            message = repo / "message"
+            message.write_text(body, encoding="utf-8")
+            return _git(repo, "commit", "--allow-empty", "-F", str(message))
+        if kind == "stdin":
+            return _git(repo, "commit", "--allow-empty", "-F", "-", stdin=body)
+        return _git(repo, "commit", "--allow-empty", "-m", body)
+
+    rejected = attempt(_BAD)
+    assert rejected.returncode != 0
+    assert "違反が2件" in rejected.stderr
+    assert ("heavy hook ran" in rejected.stderr) == (kind == "stdin")
+    accepted = attempt(_GOOD)
+    assert accepted.returncode == 0, accepted.stderr
+    assert accepted.stderr.count("heavy hook ran") == 1
 
 
 @pytest.mark.parametrize("status", [0, 42])

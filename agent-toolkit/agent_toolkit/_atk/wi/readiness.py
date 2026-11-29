@@ -12,7 +12,6 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi.constants import (
     WI_PROCESSABLE_STATES,
     WI_STATE_ADOPTED,
-    WI_STATE_PROCESSING,
     WI_STATE_REJECTED,
     WI_STATES,
     WI_TYPE_AWI,
@@ -57,6 +56,7 @@ class ReadinessResult:
     cooldown_values: tuple[tuple[str, str], ...] = ()
     unregistered_branches: tuple[str, ...] = ()
     unanswered_uwi_waits: frozenset[str] = frozenset()
+    internal_prerequisites: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     @functools.cached_property
     def blocked_reasons(self) -> dict[str, str]:
@@ -245,19 +245,15 @@ def _can_become_candidate(entry: QueueEntry) -> bool:
 
 def _internal_dependency_waits(
     wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]],
-    ready_names: set[str],
-    processing_names: set[str],
+    ready: set[tuple[str, str | None]],
 ) -> list[str]:
     internal = set(wait_targets)
 
     def is_candidate(target: QueueEntry) -> bool:
         if not _can_become_candidate(target):
             return False
-        return (
-            target.filename in ready_names
-            or target.filename in processing_names
-            or (target.filename, target.target_repo) in internal
-        )
+        key = (target.filename, target.target_repo)
+        return key in ready or key in internal
 
     changed = True
     while changed:
@@ -428,7 +424,6 @@ def calculate_readiness(
     all_active = tuple(
         _queue_entry(path, repo, text, kind) for path, repo, text, state, kind in snapshot if state in WI_PROCESSABLE_STATES
     )
-    processing_names = {path.name for path, _repo, _text, state, _kind in snapshot if state == WI_STATE_PROCESSING}
     all_dependency_map = {
         entry.filename: _effective_dependencies(entry, resolver_cache) for entry in all_active if not entry.frontmatter_broken
     }
@@ -554,7 +549,7 @@ def calculate_readiness(
     permanently_blocked = set(
         (*broken, *invalid, *self_dependencies, *missing_dependencies, *cyclic, *invalid_cooldowns, *unregistered_branches)
     )
-    ready: list[str] = []
+    ready: set[tuple[str, str | None]] = set()
     blocked: list[str] = []
     unanswered_uwi_waits: set[str] = set()
     internal_wait_targets: dict[tuple[str, str | None], tuple[QueueEntry, ...]] = {}
@@ -586,7 +581,7 @@ def calculate_readiness(
                 not (target.kind == WI_TYPE_UWI and target.uwi_answered is True) for target in waiting_targets
             )
         if not waiting:
-            ready.append(entry.filename)
+            ready.add((entry.filename, entry.target_repo))
             continue
         blocked.append(entry.filename)
         if any(
@@ -594,11 +589,14 @@ def calculate_readiness(
             for target in waiting_targets
         ):
             unanswered_uwi_waits.add(entry.filename)
-        if waiting_targets and all((target.filename, target.target_repo) in target_pairs for target in waiting_targets):
+        if waiting_targets and all(
+            target.target_repo == entry.target_repo and (target.filename, target.target_repo) in target_pairs
+            for target in waiting_targets
+        ):
             internal_wait_targets[(entry.filename, entry.target_repo)] = waiting_targets
-    internal_waits = _internal_dependency_waits(internal_wait_targets, set(ready), processing_names)
+    internal_waits = _internal_dependency_waits(internal_wait_targets, ready)
     return ReadinessResult(
-        ready=tuple(sorted(ready)),
+        ready=tuple(sorted({name for name, _repo in ready})),
         blocked=tuple(sorted(blocked)),
         internal_dependency_waits=tuple(sorted(internal_waits)),
         frontmatter_broken=broken,
@@ -612,4 +610,11 @@ def calculate_readiness(
         cooldown_values=tuple(sorted(cooldown_values.items())),
         unregistered_branches=unregistered_branches,
         unanswered_uwi_waits=frozenset(unanswered_uwi_waits),
+        internal_prerequisites=tuple(
+            sorted(
+                (name, tuple(dict.fromkeys(target.filename for target in targets)))
+                for (name, _repo), targets in internal_wait_targets.items()
+                if name in internal_waits
+            )
+        ),
     )

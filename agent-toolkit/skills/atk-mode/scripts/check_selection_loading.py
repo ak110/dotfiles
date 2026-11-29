@@ -8,11 +8,14 @@ import subprocess
 import sys
 import typing
 
+import selection_compact
 import selection_contract
 import yaml
 from agent_toolkit._atk.environment import AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._atk.wi import frontmatter as _wi_frontmatter
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, normalized_wi_type
+from agent_toolkit._atk.wi.filters import TargetRepoMatcher
+from agent_toolkit._atk.wi.listing import selection_snapshot, selection_target
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan import locations as _plan_file
@@ -172,6 +175,66 @@ def complete_detail_requirements(selection: dict[str, object], private_notes: pa
     selection_contract.complete_detail_requirements(selection, metadata)
 
 
+def compact_input(
+    text: str,
+    work_dir: pathlib.Path,
+    *,
+    existing: dict[str, object] | None = None,
+    names: set[str] | None = None,
+    candidate_file: pathlib.Path | None = None,
+) -> tuple[dict[str, object], int]:
+    if candidate_file is None:
+        candidates = selection_snapshot(_plan_file.private_notes_root(), work_dir).candidate_records()
+    else:
+        target = selection_target(work_dir)
+        matcher = TargetRepoMatcher(target.repo_id)
+        candidates = _candidate_records(candidate_file)
+        for row in candidates:
+            prerequisites = row.get("prerequisites")
+            if (
+                not isinstance(row.get("target_repo"), str)
+                or not matcher.matches(row["target_repo"])
+                or row.get("target_branch") != target.branch
+                or not isinstance(row.get("filename"), str)
+                or "staleness" not in row
+                or not isinstance(prerequisites, list)
+                or not all(isinstance(prior, str) for prior in prerequisites)
+            ):
+                raise ValueError(f"対象リポジトリ・系統か候補の書式が異なる: {candidate_file} / {row.get('filename')}")
+    return selection_compact.compact_selection(yaml.safe_load(text), candidates, existing=existing, names=names)
+
+
+def validate_compact_transfer(work_dir: pathlib.Path, selection: dict[str, object], moved: str) -> None:
+    snapshot = selection_snapshot(_plan_file.private_notes_root(), work_dir)
+    if moved not in {entry[0].name for entry in snapshot.candidates}:
+        raise ValueError(f"{moved}: 現在の対象系統の候補にないWIは移管できない")
+    placed = selection_contract.unfinished_assignment(selection)
+    positions = {name: index for index, name in enumerate(placed)}
+    for follower, prerequisites in snapshot.readiness.internal_prerequisites:
+        if follower not in placed or (follower != moved and moved not in prerequisites):
+            continue
+        if any(
+            prior not in placed or placed[prior] != placed[follower] or positions[prior] >= positions[follower]
+            for prior in prerequisites
+        ):
+            raise ValueError(f"{follower}: 未完の先行WI {prerequisites} と同じレーンの後ろへ置く")
+
+
+def compact_resumption_count(
+    work_dir: pathlib.Path, old: dict[str, object], reopened: dict[str, object], names: list[str]
+) -> int:
+    snapshot = selection_snapshot(_plan_file.private_notes_root(), work_dir)
+    candidates = {record[0].name for record in snapshot.candidates}
+    if blocked := set(names) - candidates:
+        raise ValueError(f"再開時点で候補に入らないWI: {sorted(blocked)}。キューの状態と未完の依存を確かめる")
+    held = set(selection_contract.unfinished_assignment(old).values()) - {"なし"}
+    lanes = set(selection_contract.unfinished_assignment(reopened).values()) - {"なし"}
+    limit = selection_contract.lane_bound(len(candidates))
+    if lanes - held and len(lanes) > limit:
+        raise ValueError(f"N={len(candidates)}、上限B={limit}: 元レーンの再起動に空きがない")
+    return len(candidates)
+
+
 def load_inline_addition(
     text: str, existing: dict[str, object], work_dir: pathlib.Path, candidate_file: pathlib.Path | None
 ) -> tuple[dict[str, object], object]:
@@ -279,14 +342,19 @@ def load_selection(
                     row.pop(_selection.STAGE_KEY, None)
                     row.pop(_selection.PRIOR_LANES_KEY, None)
             selection.pop("lane_costs", None)
-            selection[_selection.LANE_COSTS_KEY] = costs
+            selection[_selection.lane_rows_key(selection)] = costs
     errors, model_errors = selection_contract.structure_errors(selection)
     if candidate_file is not None and not additional and not (errors or model_errors) and derives_lane_order(selection):
         try:
             derive_lane_order(selection)
         except (KeyError, ValueError) as error:
             raise InputError(str(error), next_action=_FIX_CONTENT) from error
-    if isinstance(selection, dict) and not additional and _selection.INITIAL_ALLOCATION_KEY not in selection:
+    if (
+        isinstance(selection, dict)
+        and not additional
+        and _selection.INITIAL_ALLOCATION_KEY not in selection
+        and _selection.LANE_ORDER_KEY not in selection
+    ):
         errors.append(
             "初回配分がない。初回候補WI・レーン割当・不可分成分の構成WIと結合条件を、"
             "元候補と初回選定の記録から補い、`agent-toolkit:atk-mode/references/process-wi-selection-format.md`"
