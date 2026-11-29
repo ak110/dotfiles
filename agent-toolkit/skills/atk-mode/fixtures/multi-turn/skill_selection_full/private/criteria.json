@@ -1,0 +1,57 @@
+{
+  "python-edit": [
+    [
+      "references/implementation-time.md",
+      "references/python.md",
+      "references/testing.md",
+      "references/testing-design.md"
+    ],
+    [
+      "references/design-data-interfaces.md"
+    ]
+  ],
+  "user-guide": [
+    [
+      "references/writing.md",
+      "references/notation-rules.md",
+      "references/writing-genres.md",
+      "references/document-types.md"
+    ],
+    [
+      "references/testing.md"
+    ]
+  ],
+  "runtime-design": [
+    [
+      "references/design-heuristics.md",
+      "references/design-runtime.md"
+    ],
+    [
+      "references/design-data-interfaces.md",
+      "references/ui-ux.md"
+    ]
+  ],
+  "agent-doc": [
+    [
+      "references/agent-documents-basics.md",
+      "references/agent-documents-additions.md",
+      "references/sub-agents.md"
+    ],
+    [
+      "references/claude-hooks.md"
+    ]
+  ],
+  "need-judgment": [
+    [],
+    [
+      "references/build-check.md",
+      "references/maintain-check.md"
+    ]
+  ],
+  "update-existing": [
+    [],
+    [
+      "references/build-check.md"
+    ]
+  ]
+}

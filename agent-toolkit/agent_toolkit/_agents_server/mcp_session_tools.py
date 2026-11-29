@@ -451,6 +451,7 @@ def register_session_tools(
             response["sessions"].extend(item for item in foreign["sessions"] if item["session_id"] not in listed)
             if foreign["unreachable"]:
                 response["unreachable_generations"] = foreign["unreachable"]
+            await service.annotate_foreign_owners(response["sessions"])
         if service is not None and (generations := await service.generations()):
             response["server_generations"] = generations
         return response

@@ -71,11 +71,12 @@ async def _forward_call(target: dict, operation: str, params: CallToolRequestPar
             mark_unsent=params.name == "send_message",
         )
     except service_rpc.RequestNotSentError as error:
-        if params.name != "send_message":
+        if params.name != "send_message" and error.next_action is None:
             raise
+        reason = f"追送は未配送です: {error}" if params.name == "send_message" else str(error)
         raise ActionableError(
-            f"管理サービスに接続できず、追送は未配送です: {error}",
-            next_action="接続先の状態を確認し、通信が復旧してから同じ指示を送り直す",
+            reason,
+            next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ指示を送り直す",
         ) from error
     except (OSError, EOFError, RuntimeError) as error:
         if params.name != "send_message":
@@ -615,6 +616,10 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                 target = service_rpc.discovery(self.directory, generation)
                 if target.get("server_instance") == resolution.server_instance:
                     return target
+        issues = await self.managers.foreign_owner_issues({resolution.server_instance})
+        if error := issues.get(resolution.server_instance):
+            assert error.next_action is not None
+            raise ActionableError(f"{error} 要求は未配送です。", next_action=error.next_action)
         if os.name == "nt" and resolution.state is session_registry.Resolution.RUNNING:
             raise ActionableError(
                 f"session {identifier}の所有世代は現在の管理サービスの名前空間にありません",
