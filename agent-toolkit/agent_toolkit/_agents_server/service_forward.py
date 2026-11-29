@@ -450,10 +450,10 @@ class _Forwarder:
         self.target: dict | None = None
         self.sent_at: dict[str | int, float] = {}
         self.abandoned: set[str | int] = set()
-        self.startup_messages: list[tuple[dict, bool]] | None = None
+        self.startup_messages: list[tuple[dict, dict | None]] | None = None
         self.discovery: _StartupDiscovery | None = None
         self._discovery_initialized = False
-        self.local_replies: set[str | int] = set()
+        self.local_replies: dict[str | int, dict] = {}
         self._flushing = False
         self._output_lock = threading.Lock()
         self._stdin = os.dup(0)
@@ -530,7 +530,7 @@ class _Forwarder:
                     method == "notifications/initialized" and "id" not in message and self._discovery_initialized
                 )
                 if not (local and discovery is not None and discovery.start()):
-                    self.startup_messages.append((message, False))
+                    self.startup_messages.append((message, None))
                     return
             else:
                 self.condition.wait_for(lambda: self.closed or not self._flushing)
@@ -546,18 +546,17 @@ class _Forwarder:
                 self.condition.wait_for(lambda: self.closed or not self._flushing)
                 self._send(message)
                 return
-            if response is None:
-                self.startup_messages.append((message, False))
-                return
-            if method == "initialize" and "result" in response:
+            if response is None or method == "notifications/initialized":
+                self.startup_messages.append((message, None))
+            elif method == "initialize" and "result" in response:
                 self._discovery_initialized = True
-                self.startup_messages.append((message, True))
-            elif method == "notifications/initialized":
-                self.startup_messages.append((message, False))
-        if response:
-            self.output(response)
+                self.startup_messages.append((message, response))
+            elif method == "tools/list" and "result" in response:
+                self.startup_messages.append(({**message, "id": "startup-tools-" + uuid.uuid4().hex}, response))
+            if response:
+                self.output(response)
 
-    def _send(self, message: dict, *, already_replied: bool = False) -> None:
+    def _send(self, message: dict, *, local_reply: dict | None = None) -> None:
         self.condition.wait_for(lambda: self.peer is not None or self.closed)
         if self.closed:
             return
@@ -567,8 +566,8 @@ class _Forwarder:
         elif method == "notifications/initialized":
             self.initialized = True
         if isinstance(method, str) and "id" in message:
-            if already_replied:
-                self.local_replies.add(message["id"])
+            if local_reply is not None:
+                self.local_replies[message["id"]] = local_reply
             else:
                 self.pending[message["id"]] = method
                 self.sent_at[message["id"]] = time.monotonic()
@@ -579,15 +578,32 @@ class _Forwarder:
         except OSError:
             self.peer = None
 
-    def _flush_startup(self, messages: list[tuple[dict, bool]]) -> None:
+    def _flush_startup(self, messages: list[tuple[dict, dict | None]]) -> None:
         try:
-            for message, already_replied in messages:
+            for message, local_reply in messages:
                 with self.condition:
-                    self._send(message, already_replied=already_replied)
+                    self._send(message, local_reply=local_reply)
         finally:
             with self.condition:
                 self._flushing = False
                 self.condition.notify_all()
+
+    def fail_startup(self) -> None:
+        with self.condition:
+            startup = self.startup_messages
+            self.startup_messages = None
+        for message, local_reply in startup or ():
+            if local_reply is None and "id" in message and isinstance(method := message.get("method"), str):
+                self.output(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": message["id"],
+                        "error": {
+                            "code": -32000,
+                            "message": f"管理サービスの準備に失敗したため、{method} は未送信です。実行していません。",
+                        },
+                    }
+                )
 
     def attach(self, peer: Any) -> bool:
         service_transport.send(
@@ -630,8 +646,11 @@ class _Forwarder:
                 threading.Thread(target=self._flush_startup, args=(startup,), daemon=True).start()
             self.condition.notify_all()
         if reinitialized:
-            self.output({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+            self._notify_tools_changed()
         return True
+
+    def _notify_tools_changed(self) -> None:
+        self.output({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 
     def receive(self, peer: Any) -> None:
         while True:
@@ -646,12 +665,16 @@ class _Forwarder:
                     self.pending.pop(message["id"], None)
                     self.sent_at.pop(message["id"], None)
                     self.progress += 1
-                    if message["id"] in self.local_replies:
-                        self.local_replies.discard(message["id"])
-                        continue
+                    local_reply = self.local_replies.pop(message["id"], None)
                     if message["id"] in self.abandoned:
                         self.abandoned.discard(message["id"])
                         continue
+                if local_reply is not None:
+                    local_tools = local_reply["result"].get("tools")
+                    remote_tools = message.get("result", {}).get("tools")
+                    if local_tools is not None and remote_tools is not None and remote_tools != local_tools:
+                        self._notify_tools_changed()
+                    continue
             self.output(message)
 
     def detach(self, peer: Any) -> None:
@@ -774,7 +797,11 @@ def forward(
             target = ensure_service(caller, pathlib.Path(current.get("root", root)), python=python)
     except KeyboardInterrupt:
         return 128 + (received_signal or signal.SIGINT)
-    except (EOFError, OSError, ValueError, RuntimeError) as error:
+    except Exception as error:
+        with contextlib.suppress(OSError):
+            bridge.fail_startup()
+        if not isinstance(error, (EOFError, OSError, ValueError, RuntimeError)):
+            raise
         if target is not None:
             _add_service_diagnostic(error, registry.directory, target["generation"])
         traceback.print_exc()

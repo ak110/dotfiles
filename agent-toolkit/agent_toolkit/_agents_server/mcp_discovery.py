@@ -1,7 +1,7 @@
 import asyncio
 from typing import Any
 
-from mcp.server.lowlevel import Server
+from mcp.server.lowlevel import NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 
 from agent_toolkit._agents_server.mcp_tools import mcp
@@ -14,7 +14,7 @@ async def _run() -> None:
         on_list_tools=mcp._list_registered_tools,  # pylint: disable=protected-access
     )
     async with stdio_server() as (read, write):
-        await server.run(read, write, server.create_initialization_options())
+        await server.run(read, write, server.create_initialization_options(NotificationOptions(tools_changed=True)))
 
 
 if __name__ == "__main__":
