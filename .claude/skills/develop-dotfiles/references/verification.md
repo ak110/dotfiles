@@ -1,14 +1,14 @@
 # dotfilesの検証
 
-dotfilesの変更を、テストの配置から公開前の検証まで確かめる手順書である。
-検証の一般の規則（対象の選び方、成功の再利用、再実行、結果と所要時間の判定）は`agent-basics:check-execution`と`agent-toolkit:atk-mode/playbooks/verification.md`にある。
-本書はdotfilesに固有の値（起動の形、実行枠の数、CIのジョブ、対象のテスト、所要時間の基準値）を持つ。
-`agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
-合否は`agent-basics:check-execution/references/diagnostics.md`「合否の判定」に従う。
+dotfilesで検証する担当は、役割と変更した契約に応じて試験を選ぶ。
+テストを書く時は「テスト配置」、実装・統合時に対象を選ぶ時は「変更範囲の検証の値」、公開担当は「公開前の検証」を使う。
+コマンド、枠の扱い、所要の判定は [検証の実行と所要の基準](verification-execution.md) にある。
+共通の対象選定と再利用は `agent-basics:check-execution`、工程での検証は `agent-toolkit:atk-mode/playbooks/verification.md` に従う。
 
 ## 統合と公開の値
 
-統合の流れは`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」、ローカルとCIの分担は冒頭の参照先に従う。
+統合の流れは `agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」に従う。
+ローカルとCIの分担は `agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
 
 | プロジェクト差分 | dotfilesの値 |
 | --- | --- |
@@ -217,6 +217,7 @@ CI定義から選定できない時は、パス指定を別に作って同じ範
 
 ## 返す報告に含める項目
 
-実行したコマンドとrun_id・終了コード、選んだ対象と利用側のテスト、verify-runと公開前のチェックの結果、未実施・未確認の範囲とその理由、基準を超えた所要時間とその判断を返す。
+実行したコマンド、run_idと終了コード、対象と利用側のテストを対応付け、`agent-basics:check-execution/references/diagnostics.md`「合否の判定」で確かめる。
+結果にはverify-runと公開前チェックの判定、未実施・未確認の範囲と理由、基準を超えた所要時間とその判断を含める。
 他の担当が後で読む時は、`agent-toolkit:atk-mode/references/report-formats.md`「検証結果と実行記録」に従い、読者が開ける要約か既存の保存出力（`.out`）の所在を添える。
 `.out`に実行の引数や対象版が無ければ、同じ実行について保存したそれらの所在も添える。

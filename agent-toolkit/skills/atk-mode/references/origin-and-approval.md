@@ -1,9 +1,13 @@
 # 由来と承認の形式
 
-本書は、WIの要求単位の由来、`source`と`scope`の値、承認として扱う記述、範囲語と程度、ユーザー専用の記入欄、逐語引用を定める。
-いずれも、顧客の言葉を目的から読んで狭めも強めもしない原則1と、観測したことだけを事実として言う原則3の適用である。
-原則の本文は`agent-basics:writing-standards/references/quality-principles-roles.md`と`agent-basics:writing-standards/references/quality-principles-facts.md`にある。
-要求がユーザーの言葉かエージェントの補足かを取り違えると、ユーザーが求めた範囲が処理対象から外れるか、求めていない条件が後続の工程を縛る。
+起草・検収・処理では、本人が求めた範囲とエージェントが補った条件を、要求ごとに原文で分ける（原則1・3）。
+起票経路の`source`や`scope`で個々の要求の由来を決めない。
+
+- 要求と完成条件の出所: 「由来と承認」。
+  除外や外部操作の認可: 「承認」「範囲語と程度」。
+- 登録のメタデータ: 「由来と`source`」。
+  既存のWIの記入欄: 「ユーザー専用の記入欄と是正要求」。
+- 原文を載せるか、処理側で読み直す: 「逐語転記」「逐語引用の対応付け」。
 
 ## 由来と承認
 
@@ -37,10 +41,10 @@ WIの作成者と起票の契機（`source`）は、個々の要求の出所と�
 
 逐語引用から直接導けない対象、範囲、外部から観測される結果を補った時は、引用の外に書いてエージェント由来とする。
 補った内容がエンドユーザーの操作するコマンドや画面の動作を大きく変える時（進行を見る画面を無くす、会話や操作の単位を置き換える、自動で行う範囲を広げるなど）は、保存の前に確認する。
-確認は`agent-toolkit:atk-mode/playbooks/confirmation.md`「認可を要する操作」に従う。
+確認は`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「認可を要する操作」に従う。
 軽微な利便性の向上と、ユーザーが意識していない細部の変更は、エージェントが確定して報告する。
 この確認の承認源は、その変更を示した発話か回答に限る（改善や見直しを広く任せる発話は承認源から外す）。
-自律モードでは事前承認型UWIを保存してそのAWIの`depends_on`へ加える（`agent-toolkit:atk-mode/references/states-and-dependencies.md`「承認型UWIと元項目」）。
+自律モードでは事前承認型UWIを保存してそのAWIの`depends_on`へ加える（`agent-toolkit:atk-mode/references/wi-state-operations.md`「承認型UWIと元項目」）。
 
 ## 由来と`source`
 
@@ -77,7 +81,7 @@ scopeに入れるのはモード語までとし、それ以外の自由記述は
 人間由来の内容を一部でも含む要求単位を、全部または一部不採用とする時は、事前に元の文面との差異、技術的な理由、代替案を示してユーザーの明示的な承認を得る。
 未承認のまま処理を終えると、ユーザーが依頼した範囲が処理対象から失われるためである。
 事後承認の予定、変更を元に戻せること、一部を採用済みであることは、承認の判定材料から外す。
-一部の不採用に当たるかは、要求単位が求める結果で決める（`agent-toolkit:atk-mode/playbooks/confirmation.md`「原文からの具体化を要する軸」）。
+一部の不採用に当たるかは、要求単位が求める結果で決める（`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「原文からの具体化を要する軸」）。
 
 承認として扱うのは、WI本文に記録された人間由来の要求、ユーザーコメント、UWIの回答、対話中の回答に、外部操作、対象、範囲が具体的に書かれている時の、その範囲だけである。
 既存の承認を使う時は、その承認と今回の操作を対象、操作、影響、条件のそれぞれで比べ、全てが一致する範囲に適用する。
@@ -91,14 +95,14 @@ scopeに入れるのはモード語までとし、それ以外の自由記述は
 ## 範囲語と程度
 
 範囲語や開放列挙で示された集合は、`agent-toolkit:atk-mode/playbooks/user-utterance.md`「原文の保持と取り込み」の記録書式で書く。
-集合を狭める縮小に当たるかとその承認は`agent-toolkit:atk-mode/playbooks/confirmation.md`「原文からの具体化を要する軸」に従い、承認を得た除外は出所と除外理由を添えて書く。
+集合を狭める縮小に当たるかとその承認は`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「原文からの具体化を要する軸」に従い、承認を得た除外は出所と除外理由を添えて書く。
 
 「消せるだけ消して」「できる範囲で」のように程度や裁量を含む要求は、対象にする範囲の境界、待機時間や再試行回数、代替手段へ切り替える基準をエージェントが決める（`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」）。
 走査した対象を測った値、観測根拠、QCDで決まる境界は確定し、根拠と除外した対象を完了報告に書く。
-境界の位置、許容できるコスト、手放してよい保護の確認は、`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」で決める。
+QCDで決まらない境界の位置、許容するコスト、手放してよい保護は「確認要否の判定」に従う。
 確認する時は、境界の位置ごとに外部から観測される結果と推奨案を示し、回答をその対象と範囲に適用する。
 範囲語や開放列挙の集合のうち未走査の部分は確認に回さず、走査が技術的に可能な限り最後まで走査する（原則7、`agent-basics:writing-standards/references/quality-principles-ownership.md`）。
-回答が得られない時の保留と終了は、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「承認型UWIと元項目」と「終了」に従う。
+回答が得られない時の保留と終了は、`agent-toolkit:atk-mode/references/wi-state-operations.md`「承認型UWIと元項目」と「終了」に従う。
 
 ## ユーザー専用の記入欄と是正要求
 
@@ -109,7 +113,7 @@ UWIの`## 回答`とAWIの`## ユーザーコメント`は、ユーザーだけ�
 
 記入や回答が、対象WIの前提、対象、方針、採否を否定していれば、ユーザーからの是正要求として扱い、次の順に進める。
 
-1. 対象項目が未終了なら、調査より先に保留する（`agent-toolkit:atk-mode/references/states-and-dependencies.md`「保留と本文修正」）。
+1. 対象項目が未終了なら、調査より先に保留する（`agent-toolkit:atk-mode/references/wi-state-operations.md`「保留と本文修正」）。
 2. `agent-basics:review-standards/references/reviewee.md`「ユーザー指摘の受領」に従って採否を確定する。
 3. `agent-basics:bugfix/SKILL.md`「7つの問い」に従う。
 

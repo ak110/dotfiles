@@ -1,8 +1,7 @@
 # 処理対象WI一覧の保存と参照
 
-計画を保存する担当が規定の名前と場所に置き、後続のセッションと担当が計画と付属ファイルを確実に見つけて作業を引き継げるようにするための定義である。
-処理対象WI一覧と付属記録の名前、置き場所、参照の書き方、保存の契機を定める。
-名前と置き場所は`atk run-script wi-processing-list-create`、`atk run-script wi-processing-list-check`、`atk wi-processing-lists commit`が受理条件を検査し、外れた値は診断が直し方を示す。
+計画の所有者は、起動経路別の名前で作り、付属ファイルとの対応を保って保存する。
+生成・検査・保存には`atk run-script wi-processing-list-create`、`atk run-script wi-processing-list-check`、`atk wi-processing-lists commit`を使い、受理されない名前・配置は診断で直す。
 
 ## 名前と保存の契機
 
@@ -24,7 +23,7 @@ stemは次の形にする（`dd`は作成日、`HHmm`は作成時刻）。
    同じstemの既知の一時ファイル（`.lock`、`.bak`、`.tmp`）は作業環境が回収し、それ以外の同じstemのファイルは保存も削除もされずに残る。
    計画に属さない作業ファイルは、別の名前にしてmanaged-tempへ置く。
 4. 自分が所有する一覧だけを更新する。
-   所有セッションと最終更新時刻は`atk wi-processing-lists list`で確かめ、private-notesの中の一覧は同じコマンド群の取得と保存で更新する。
+   一覧の所有記録（所有セッションと最終更新時刻）は`atk wi-processing-lists list`で確かめ、private-notesの中の一覧は同じコマンド群の取得と保存で更新する。
    計画の節を差し替える時は、行頭から完全に一致する見出し行など一意に特定できる境界を選び、各境界の一致が1件であることを確かめてから置き換える。
 5. 一覧は、実行レビューが収束するまで作業先で更新する。
    収束したら`atk wi-processing-lists commit <作業ファイルのパス>`で、作業先と同じ名前の保存先ディレクトリの年月階層へ保存する。

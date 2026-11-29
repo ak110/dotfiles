@@ -1,18 +1,18 @@
 # Git識別子の扱い
 
-報告、記録、コマンドの操作で使うGit識別子の選び方と、完全なOIDを操作の直前に解決する手順である。
-誤った識別子は、意図しない対象への操作や、存在しない対象の待機につながる。
-識別子は、コマンドの実行結果として得た値をそのまま使い、記憶や推測で組み立てない（原則3、`agent-basics:writing-standards/references/quality-principles-facts.md`）。
+報告で対象を識別する値と、コマンドへ渡す値は用途が違う。
+いずれも実行結果から取り、記憶や推測で組み立てない（`agent-basics:writing-standards/references/quality-principles-facts.md`）。
 
 ## 読み手ごとの識別子
 
-人間向けの記述（報告、記録、成果物）では、日付、件名、ブランチ名、タグ名、PR・MR番号、実行ログのURL、計画名、WIのファイル名、レーンの識別子など、人間が対象を見分けやすい識別子を使う。
-commitの示し方は`agent-basics:writing-standards/references/writing.md`「文章の共通規定」に従う。
+| 使う人・場面 | 渡すもの |
+| --- | --- |
+| 人が変更を見分ける報告・記録・成果物 | 日付と件名、ブランチ・タグ、PR・MR番号、ログURL、計画・WI名、レーン識別子など。commitを示す時は`agent-basics:writing-standards/references/writing.md`「文章の共通規定」に従う |
+| エージェントがcommitを再取得する記録・工程間の受け渡し | `git rev-parse --short=7 <revision>`による7文字以上の一意な短縮OID。完全なOIDは次節で操作時に解決する |
 
-エージェントがcommitを機械的に再取得する記述と、工程の間の受け渡しでは、`git rev-parse --short=7 <revision>`が返す7文字以上の一意な短縮OIDを使い、完全なOIDを引き継がない。
-`--short`だけを指定すると、最小の長さがGitの設定`core.abbrev`に依存する。
-`git rev-parse --short=7`には1回に1件のrevisionだけを渡す（複数を渡すと`fatal: Needed a single revision`で失敗する）。
-revisionのpeel式は全体を1つの引数として渡し、PowerShellでは`git rev-parse --verify 'HEAD^{commit}'`のように単引用符で囲む。
+`--short`だけだと最小長が`core.abbrev`に依存する。
+`git rev-parse --short=7`へは1回に1件のrevisionを渡す（複数では`fatal: Needed a single revision`）。
+peel式は丸ごと1引数にし、PowerShellでは`git rev-parse --verify 'HEAD^{commit}'`のように単引用符で囲む。
 
 ## 完全なOIDの解決
 

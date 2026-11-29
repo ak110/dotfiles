@@ -8,7 +8,7 @@ import re
 from agent_toolkit._agents_server import launch_prompts
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
-from agent_toolkit._testing.normative_contract import REFERENCE, read_table_rows, resolve_reference
+from agent_toolkit._testing.normative_contract import REFERENCE, named_document, read_table_rows, resolve_reference
 
 _LAUNCH_TARGET_PREFIX = "起動対象:"
 
@@ -475,7 +475,9 @@ def _lane_planning_contract(plugin_root: pathlib.Path) -> str:
     """exec.subagent.mdの表で計画の起草の時点に読む行と、その参照先の担当の実行契約をひとつの契約として返す。"""
     executor = task_documents.require_role_document(plugin_root, "exec").read_text(encoding="utf-8")
     entry = next(line for line in executor.splitlines() if line.startswith("|") and "process-wi-execution.md" in line)
-    return entry + "\n" + (plugin_root / "skills/atk-mode/playbooks/process-wi-execution.md").read_text(encoding="utf-8")
+    execution = plugin_root / "skills/atk-mode/playbooks/process-wi-execution.md"
+    planning = named_document(execution, plugin_root, "process-wi-planning.md")
+    return "\n".join((entry, execution.read_text(encoding="utf-8"), planning))
 
 
 # `<役割名>.parent.md`が起動の形を委ねていた旧来の共通節。役割名を本文へ書かず、委譲元に共通節を読ませて

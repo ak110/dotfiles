@@ -33,11 +33,15 @@ continuations:
 対象リポジトリとキューの本文は読み取り専用とし、書き込みは引き継ぎ記録とmanaged-temp内のレビュー用資料に限る。
 開始時に`agent-basics:review-standards`と`agent-toolkit:atk-mode`を起動する。
 レビューは意味と必要事項に限り、表現だけの推敲は対象外とするため、`agent-basics:writing-standards`の起動は省く。
-最初に読む資料は、`agent-toolkit:atk-mode/references/draft-semantic-review.md`と、原稿の種別に対応する形式の定義に限る。
-形式の定義は、通常AWIでは`agent-toolkit:atk-mode/references/awi-body.md`、UWIでは`agent-toolkit:atk-mode/references/uwi-format.md`とし、取得した資料は再利用する。
-`draft-semantic-review.md`は原稿ごとに適用する。
-不具合を起点とする通常AWIと、方針段階で観測された問題への対処や対策を評価する場合は、`agent-basics:bugfix`も起動する。
-他の資料は、その資料の条件に当たる論点が生じた時に取得する。
+
+| 時点・条件 | 読む資料 |
+| --- | --- |
+| 方針・本文の初回 | [WI原稿の意味の確認](../references/draft-semantic-review.md)の「最初の判定」。合格後に該当段階の確認へ進む |
+| 本文の形式を判定 | 通常AWIは[本文の定義](../references/awi-body.md)、UWIは[UWIの形式](../references/uwi-format.md)。同じ資料は各原稿で再利用する |
+| 再判定 | [初回と再判定・差戻し](../references/draft-semantic-review.md#初回と再判定差戻し) |
+| 不具合・観測した問題への対処や対策 | `agent-basics:bugfix` |
+
+他の資料は、条件に当たる論点を確かめる時に読む。
 
 ## 入力
 

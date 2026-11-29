@@ -1,10 +1,15 @@
 # レーン統合の形式
 
-レーン担当とメインが、レーンの変更を漏れなく統合し、計画とAWIの採否を実際の成果どおりに確定して、ユーザーが統合結果を信頼できるようにするための定義である。
-レーンの統合（役割`lane-integration`）の入力、`atk lane integrate`の引数とmanifest、計画の最終化、AWI行の終了を定める唯一の定義である。
-計画と実装を担当したレーン担当のthreadが、専用branchの統合と計画の最終化、AWIの採否の確定に使い、メインが自分でCLIを呼ぶ場合と統合の受領の時も同じ定義を使う。
-リモートへのpushは委譲元が担い、専用worktreeとbranchは統合・最終化の検収と利用の工程の後に`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「レーンworktreeの扱い」に従って回収する。
-手順の流れは`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「継続する工程」の手順5と`agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「統合とAWI終了」にある。
+`atk lane integrate`の入力、manifest、計画の保存とAWIの終了を定義する。
+計画と実装を担ったレーン担当のthreadが実行し、メイン自身の実行と統合結果の受領にも同じ契約を使う。
+
+- 実行する側: 「入力」と「公開統合操作」を使い、実装が無い時は「マージなしの統合」に分岐する。
+  manifestの最終化のargvは「計画最終化」「AWI行の終了」で確定する。
+- 受け取る側: [統合とAWI終了](../playbooks/process-wi-lanes.md#統合とawi終了)の手順で、成果と最終化を確かめる。
+  統合操作の入力・結果は本書の契約と比べる。
+
+pushは委譲元が担う。
+専用worktreeとbranchは検収と利用を終えてから[レーンworktreeの扱い](../playbooks/process-wi-lane-resources.md#レーンworktreeの扱い)で回収する。
 
 ## 入力
 
@@ -186,7 +191,7 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
 採否とcommitを対応付け、`wis`へ渡す終了の操作と延期の項目を確定し、状態の変更は公開統合操作から行う。
 延期の判断と理由は引き継ぎ記録へ保存し、計画か引き継ぎ記録で確定した採否と受け取った終了区分を使う。
 
-- メモの先頭の1文は、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「終了」の基準（用語は[「ユーザーが読む部分の合格基準」](../playbooks/wi-drafting-inputs.md#ユーザーが読む部分の合格基準)）で書く。
+- メモの先頭の1文は、`agent-toolkit:atk-mode/references/wi-state-operations.md`「終了」の基準（用語は[「ユーザーが読む部分の合格基準」](../playbooks/wi-drafting-inputs.md#ユーザーが読む部分の合格基準)）で書く。
   `adopt`では、`agent-toolkit:atk-mode/references/awi-body.md`「節の構成と分担」のH1直下の変更内容を、実際に行った結果に合わせて書く。
   `移管`行を持つ計画のAWIを`adopt`する時は、後続へ分けた要求の単位と移管先の登録済みのWIのファイル名をメモへ書き、行った範囲と分けた範囲を区別する。
 - 採用と充足済みの項目は`atk wi adopt`、不採用の項目は`atk wi reject`で終える。

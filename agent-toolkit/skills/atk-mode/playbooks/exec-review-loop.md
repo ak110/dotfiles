@@ -1,12 +1,16 @@
 # 実行レビューの起動から収束まで
 
-目的: 実装した側が実行レビューの合格まで修正を重ね、検証済みの差分だけを統合へ渡してユーザーへ届ける。
-実装を終えた差分の実行レビューを起動し、返却の受領と修正を経て、統合へ渡せる返却を受理するまでの手順書であり、節の順に実行する。
-使うのは実装した側の起動者で、作業`process-wi`ではレーン担当（single-laneではメイン）、`agent-toolkit:atk-mode/playbooks/write-plan.md`ではメインである。
-CI修正の系列では、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`「修正系列」の手順4の担当が使う。
-複数レーンの実行でメインは実行レビューを起動せず、判断要請への処置、既存不良の処置の時機、統合の許可、最終結果の受領を担う。
-合否は実装していない実行レビュー担当の返却で決め、起動側は返却を現物と突き合わせて受理する（原則6、`agent-basics:writing-standards/references/quality-principles-verification.md`）。
-終了条件は、本書「収束と統合への引渡し」の条件を満たす返却を受理し、受理の記録を引き継ぎ記録へ残した時点である。
+実装した側は実行レビューを起動し、返却と現物を照合する。
+「収束と統合への引渡し」を満たすまで修正し、受理を引き継ぎ記録へ残して統合へ渡す。
+
+| 作業 | 起動する担当 |
+| --- | --- |
+| `process-wi` | 実装レーンの担当。single-laneではメイン |
+| `write-plan` | メイン |
+| CI修正 | `agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`「修正系列」の手順4の担当 |
+
+複数レーンを取りまとめるメインは、判断要請、既存不良への処置時機、統合の許可、最終結果の受領を担う。
+合否を判定するのは実装していないレビュー担当である（`agent-basics:writing-standards/references/quality-principles-verification.md`）。
 
 ## 起動
 
@@ -48,7 +52,7 @@ CI修正の系列では、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md
 6. `agents_server`の`start`を、`cwd`に対象worktreeの絶対パス、`subagent_md_path`に`exec-review`、`extra_params`に手順4の入力を渡して呼ぶ。
    手順2の指定がある場合は`model_type`、`model_override`、`model_override_evidence`を`extra_params`の外に置く。
    通知を変えた差分では、検証記録の最終の配送本文の保存先と入力・版・ホスト・生成元を渡し、レビュー担当が全文を開けることを確かめる（ソースのリテラルや合格の総数で代用しない）。
-7. 画面表示の変更があれば、`agent-toolkit:atk-mode/roles/usability-review.parent.md`でユーザビリティレビュー担当も並行して起動する。
+7. 画面表示の変更があれば、実装の返却の`同種の既存画面`を渡し、`agent-toolkit:atk-mode/roles/usability-review.parent.md`でユーザビリティレビュー担当も並行して起動する。
    文章成果物の読者別探索は`agent-toolkit:atk-mode/roles/reader-fit-review.parent.md`の直接確認の条件、起動単位、入力に従う。
 8. 起動の後もレーンは同じ作業ツリーで別の修正を続けてよい（検証の場所はレビュー担当が決める）。
    渡すWIと、計画の`related_wis`を合わせて対象WI集合と呼び、これが空でないかユーザー指示由来の要求がある時は返却に条件別判定行が出る。
@@ -135,9 +139,9 @@ CI修正の系列では、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md
 
 ## ラウンドの遷移
 
-1. 指摘から修正へ進む前に、本書「レビュー修正」の手順1で採否を確かめる。
-2. 同じレビュー担当へ、同じ`開始時のHEAD`（`CI記録`では`修正系列の開始時のHEAD`）、レビュー基準、指摘管理表を渡して再レビューさせる。
-   契約を更新した場合は本書「レビュー修正」の新版を渡し、それ以外では直前の契約か計画を使う。
+1. 指摘の採否と再レビューの指示は本書「レビュー修正」に従う。
+2. 同じレビュー担当へ、同じ`開始時のHEAD`（`CI記録`では`修正系列の開始時のHEAD`）、レビュー基準、指摘管理表を渡す。
+   契約を更新した場合は新版を渡し、それ以外では直前の契約か計画を使う。
    再レビューの範囲は、前回指摘の修正、前回のレビューHEADから今回のHEADまでの修正差分、変えた識別子と契約の直接影響範囲である（定義元は`agent-basics:review-standards/references/reviewer.md`「再レビューの場合」）。
 3. 本書「完成条件証拠の受領確認」の手順2で保った開始時点とHEADは、rebaseで開始時点が変わっても上書きせず、両方の差分の一致とファイル別の申告を同じ受領確認へ渡す。
    履歴を書き換えた後の開始時点には、書き換え後の対応するOIDを使う。
@@ -209,7 +213,7 @@ CI修正の系列では、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md
 要求の由来と、変える観測の方法や判定の水準の由来を分けて判定し、満たさなければユーザーの判断の記録を探して、無ければユーザーに確認する。
 
 - 変えるか除く部分は、ユーザー自身の指定でなくエージェントの具体化である（明示の由来の要求でも、その目的、対象範囲、期待する結果、明示された検証の水準は保つ）。
-- `agent-toolkit:atk-mode/playbooks/confirmation.md`「認可を要する操作」の「ユーザーが確定した判断の変更」に当たらず、ユーザーにしか決められない値（同書「確認要否の判定」）も要しない。
+- `agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「認可を要する操作」の「ユーザーが確定した判断の変更」に当たらず、ユーザーにしか決められない値（同書「確認要否の判定」）も要しない。
 - 害の大きさに見合う類似見直しの探索と再発防止に必要な結果と品質を保つ（`agent-basics:bugfix/references/similar-review.md`「害が大きい時」、`agent-basics:bugfix/references/prevention.md`「案を比べる」）。
   確認の手段は、同じ水準に届く別の手段へ変えてよい。
 

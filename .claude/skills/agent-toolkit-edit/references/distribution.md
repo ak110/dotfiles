@@ -4,12 +4,17 @@
 対象は`.claude-plugin/marketplace.json`の`plugins[]`に載る各プラグインで、判定と更新はプラグインごとに行う。
 本書の「定義元の2ファイル」は、`<プラグインのディレクトリ>/.claude-plugin/plugin.json`と、`.claude-plugin/marketplace.json`の同名のエントリを指す。
 
-方針は次のとおりである。
-バージョンを据え置くと、`claude plugin update`は更新を配信せず「最新です」と応答し、Codexの導入処理もバージョンの不一致だけで再導入するため、導入済みの配布物が原本と一致しなくなる。
-そのため配布物の差分はバージョンの更新と組にし、公開の前にバージョンと生成物の一致を確かめる（原則4。`agent-basics:writing-standards/references/quality-principles-constraints.md`）。
-生成物は生成元を直して再生成し、手で直さない。
+| 読者・操作 | 本書で使う節 |
+| --- | --- |
+| 起草・実装の担当が採番の要否と種別を決め、計画・公開担当に渡す | 「判定基準」「plan modeでの取り扱い」。公開するCLIを増やす時だけ「新規CLI公開時の疎通確認」 |
+| 編集した配布物と実行中の版が違うかを調べる | 「worktreeでの編集時の注意」 |
+| 公開側が採番・生成・統合する | 「バージョン更新」「競合解決と統合後の確認」 |
+| 反映後に使う版を確かめる | 「marketplace管理」。Codexは「Codex導入後のrootの再確認」も使う |
 
 ## 判定基準
+
+配布側のバージョンが変わらないと、`claude plugin update`もCodexの導入処理も既存の配布物を使い続ける。
+バージョンの更新は公開前に生成と一緒に確かめる（原則4）。
 
 dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案する時も確認する時も `operate-ak110-projects` の個人プロジェクト共通方針に従う。
 同スキルの `references/release-operations.md`「実施」2を読む。
@@ -77,7 +82,7 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
    `--plugin`を省くとagent-toolkitが対象になる。
 3. 定義元の2ファイルの`version`と`description`をそろえる（`description`は手で同期する）。
    agent-toolkitでは`agent-toolkit/.claude-plugin/plugin.json`とmarketplaceの`name == "agent-toolkit"`が対応し、`manifest_ssot_invariant_test.py`が検証する。
-4. 生成元を直して再生成する。
+4. 生成物を直接編集せず、生成元を直して再生成する。
    - Agent Pluginsの`plugin.json`・`mcp.json`とCodexのマニフェストは、定義元の2ファイルと`agent-toolkit/.mcp.json`から`scripts/sync_codex_plugin_manifests.py`が生成する。
      整合は`--check`の終了コード（最新0、不整合1、引数誤用2）で判定する。
    - Antigravityの`agent-toolkit-agy/`・`agent-basics-agy/`は`scripts/sync_antigravity_plugin.py`が生成し、`post_apply`が`~/.gemini/config/plugins.json`へ登録する。

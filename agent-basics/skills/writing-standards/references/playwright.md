@@ -1,9 +1,8 @@
 # Playwrightテスト記述スタイル
 
-Playwrightでテストを書く担当が画面に現れる結果を互いに状態を共有しないテストで確かめ、ユーザーが再現できる操作結果から合否を判断できるようにする。
-対象のバージョン: Playwright Test v1系とPythonのバインディング（公式のベストプラクティス <https://playwright.dev/docs/best-practices>）。
-本書は、Playwrightでブラウザーのテストを書く・直す・レビューする時に、誤りやすい待機と診断の採り方を示す。
-ロケーター、アサーション、隔離の基準はPythonのバインディングにも当てはめ、設定はランナーごとの契約（Playwright TestとPythonで別）に従う。
+Playwright Test v1系とPythonのバインディングで、他のテストと状態を共有せず、画面に現れる操作結果を確かめる。
+対象の要素、待機、隔離は両方に適用し、トレースとCIの設定はランナーごとの節を使う。
+一般の選択は[Playwrightの公式ベストプラクティス](https://playwright.dev/docs/best-practices)に従う。
 
 ## ロケーター戦略
 

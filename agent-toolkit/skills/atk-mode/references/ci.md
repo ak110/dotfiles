@@ -1,11 +1,10 @@
 # CIの判定・待機・失敗の扱い
 
-公開を担当するエージェントが、CIの結果を観測して失敗を直してから完了とし、壊れた変更が公開されたまま残らないようにする。
-
-公開先のCI定義の有無の判定、`wait_ci.py`（`atk run-script wait-ci`）による待機、CIの失敗の証拠の取得と修正の公開を定める。
-`agent-toolkit:atk-mode/playbooks/publish.md`の「push前」「pushと監視」の段から使う。
-CIの失敗は`agent-basics:bugfix`と同スキル`references/ci-failures.md`に従う。
-修正commitが必要なCI失敗の担当と修正系列は、`agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`に従う。
+公開担当は、実際に公開したcommit・宛先のCIを判定する。
+[公開工程](../playbooks/publish.md)のpush前は「公開先に対応するCI定義の判定」と「baselineの作成」、push後は「待機の起動と回収」から「wait_ciの終了コード」を使う。
+同じ条件で結果を受け取る側にも適用する。
+失敗した時だけ「失敗ログとartifactの取得」「選択の流れ」と`agent-basics:bugfix`のCIの手順を使う。
+修正commitの担当と系列は[process-wiのCI修正](../playbooks/process-wi-ci-fix.md)が定める。
 
 ## 公開先に対応するCI定義の判定
 
@@ -58,6 +57,9 @@ CIの実行は「正常」「失敗」「未終了」、登録と照会は「run
    1件の作成が失敗しても、残りの作成を続ける。
 
 `--write-baseline`と`--wait-sha`では、`--repo`（ローカルパスではなく`owner/repo`かホスト名を含むURL）、`--forge <github|gitlab>`、`--ref`、`--source-ref`を全て明示する。
+
+#### 接続先の判定
+
 公開手順以外では、`--forge` の省略時に、ホスト付きの `--repo`、または同じプロジェクトパスに一致するGit remoteとリポジトリ登録の一意なホストからforgeを判定する。
 候補がない場合や複数ホストが一致する場合は、ホスト付きの `--repo` を指定する。
 ホスト名からforgeを判定できない場合は `--forge` も明示する。

@@ -13,16 +13,19 @@
 {{- end -}}
 # ssh-peer-hosts.local.md: 私用2ホストの相互接続
 
-この規範は私用のstheno（Windows）とeuryale（Linux）だけに配布する。
-仕事環境など他の環境には届かず、両ホストで済ませても全環境で完了とは扱わない。
+私用のstheno（Windows）とeuryale（Linux）で、別OSでの調査と認可済みの操作を行う時に使う。
+両ホストでの結果はこの2環境の結果として記録する。
 
 ## 接続
 
-別のホストへは`ssh {{ $peer }}`で、鍵認証により対話なしに接続できる（{{ $peer }}は{{ $peerOs }}）。
-{{ if eq $peer "stheno" }}sthenoにsshで入ったときの既定シェルはcmd.exeである。
-sshのセッションはUACで昇格したトークンで動き、そこで書いたファイルは普段の非昇格のプロセスから読めなくなる。
-ログや設定の読み取りはsshで直接行ってよい。
-`update-dotfiles`、`codex`、`claude`、`uv`、ファイルの作成など状態を書く処理は、`ssh-unelevated stheno <PowerShellスクリプトのファイル>`（省略時は標準入力）で非昇格の権限で実行する（ユーザーがsthenoにログオンしている必要がある）。
+接続先は{{ $peer }}（{{ $peerOs }}）で、`ssh {{ $peer }}` は対話なしの鍵認証を使う。
+{{ if eq $peer "stheno" }}
+- 読み取りは `ssh stheno` で行う。
+  既定シェルはcmd.exeで、UACにより昇格している。
+- `update-dotfiles`、`codex`、`claude`、`uv`、ファイルの作成など状態を書く操作は、`ssh-unelevated stheno <PowerShellスクリプトのファイル>` で非昇格の権限で行う。
+  ユーザーがsthenoにログオンしていることが前提で、スクリプトのファイル名を省くと標準入力を使う。
+  昇格したセッションで作ったファイルは、普段の非昇格のプロセスから読めなくなる。
+
 `update-dotfiles`のような長い処理では`--timeout`（秒）を指定する。
 手元でCtrl-Cしても接続先の処理は上限まで続く。
 詳細は`ssh-unelevated --help`にある。

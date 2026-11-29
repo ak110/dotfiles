@@ -20,8 +20,8 @@
 
 ## プロジェクト間の同期
 
-以下のディレクトリは全て同一作者によるプロジェクトであり、ツールチェインとドキュメント構成を揃える。
-全プロジェクトに反映しうる変更と、姉妹プロジェクト（gv・lcを含む）自体の編集では、`operate-ak110-projects`スキルを使う。
+一覧はツールチェインとドキュメント構成をそろえる同一作者のプロジェクトである。
+全体へ波及しうる変更や姉妹プロジェクト（gv・lcを含む）の編集では、`operate-ak110-projects` で波及先を決める。
 
 ### プロジェクト一覧
 
@@ -36,7 +36,9 @@
 | `~/gv` | Windows用画像ビューアー | Rust | Windows・Linux | Linuxは`mise run setup-linux`でクロスビルド環境を構築し、`mise run test`（コンパイルまで）と`mise run build`を実行できる（LinuxビルドはRAR展開を除外）。文書生成・文書lintでpnpm併用 |
 | `~/lc` | Windows用コマンドラインランチャー | C# (.NET) | Windows・Linux | Linuxは`mise run setup-linux`で環境を構築し、`mise run test`（dotnet-testを除く）と`mise run build`を実行できる。文書生成・文書lintでpnpm併用 |
 
-検証を実行するOSは`atk config repos`の`platforms`で管理する。
+### プロジェクトの範囲と検証先
+
+検証を実行するOSは `atk config repos` の `platforms` で確かめる。
 
 `~/dotfiles`が持つagent-toolkitとagent-basicsは、この一覧の外のエンドユーザーやプロジェクト（業務のプロジェクトなど）へも配布される。
 その規範や機能の要否と適用範囲は、この一覧のプロジェクトに場面があるかだけで判断しない。

@@ -7,12 +7,16 @@ Tailwind CSSで実装する担当がビルドで検出できるクラスとテ�
 
 ## セットアップと設定（v4のCSSファースト設定）
 
-- `tailwind.config.js`を新しく作らず、CSSの`@theme`でデザイントークンを定義する（努力目標。JavaScriptの設定は互換のための`@config`経由でだけ読まれるため）。
-- エントリポイントのCSSでは`@import "tailwindcss";`で読み込む。
-- トークンは`@theme { --color-brand-500: oklch(...); }`のようにCSS変数で定義し、独自のトークンも`--color-*`や`--breakpoint-*`などの公式の名前空間に合わせる。
-- 組み込みのカラーパレットを全て置き換える時は、`--color-*: initial;`で消してから定義する。
-- ダークモードの条件を変える時は`@custom-variant dark (&:where(.dark, .dark *));`でバリアントを定義し直す（v4に`darkMode`の設定キーは無い）。
-- クラス名の接頭辞は`@import "tailwindcss" prefix(tw);`で指定する。
+エントリポイントのCSSで`@import "tailwindcss";`を使う。
+新規の設定では`tailwind.config.js`を作らず、CSSの`@theme`を選ぶ（努力目標）。
+既存のJavaScriptの設定は互換用の`@config`経由でだけ読まれる。
+
+| 変更 | CSSでの指定 |
+| --- | --- |
+| トークンを足す | `@theme { --color-brand-500: oklch(...); }`のように、`--color-*`や`--breakpoint-*`などの名前空間で定義する |
+| 組み込みのカラーパレットを全置換する | `--color-*: initial;`で消してから定義する |
+| ダークモードの条件を変える | `@custom-variant dark (&:where(.dark, .dark *));`で定義し直す。v4には`darkMode`の設定キーがない |
+| クラス名に接頭辞を付ける | `@import "tailwindcss" prefix(tw);`で指定する |
 
 ## ユーティリティファーストの運用原則
 

@@ -22,7 +22,7 @@ def test_lane_planning_document_command_creates_plan_from_another_worktree(
     repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = _source(repo, tmp_path)
-    guide = pathlib.Path(__file__).resolve().parents[3] / "skills/atk-mode/playbooks/process-wi-execution.md"
+    guide = pathlib.Path(__file__).resolve().parents[3] / "skills/atk-mode/playbooks/process-wi-planning.md"
     text = section_text(guide, "計画の起草")
     matched = re.search(r"`(atk run-script wi-processing-list-create -- [^`]+)`", text)
     assert matched is not None
@@ -52,7 +52,7 @@ def repo_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pat
 
 
 def _lane_plan_creation_step() -> str:
-    task_path = pathlib.Path(__file__).resolve().parents[3] / "skills/atk-mode/playbooks/process-wi-execution.md"
+    task_path = pathlib.Path(__file__).resolve().parents[3] / "skills/atk-mode/playbooks/process-wi-planning.md"
     content = section_text(task_path, "計画の起草")
     steps = re.split(r"\n(?=\d+\. )", content)
     matches = [step for step in steps if re.match(r"\d+\. ", step) and "wi-processing-list-create" in step]

@@ -1,10 +1,7 @@
 # 定義済みの名前の一覧
 
-名前を使うエージェントが、同じ対象を同じ名前で指し、読み手が対象を取り違えないようにする。
-
-agent-toolkitの用語の索引である。
-既存の対象を名前で指す時と新しい名前を付ける時に読む。
-名前の選び方の基準は`agent-basics:writing-standards/references/defined-names.md`にある。
+agent-toolkitの工程・担当・記録を名前で指す時は、一覧から定義元を確かめる。
+新しく名付ける時は、一覧と既存の実体で重複を確かめ、`agent-basics:writing-standards/references/defined-names.md`で名前を選ぶ。
 
 ## 一覧
 

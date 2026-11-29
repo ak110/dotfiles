@@ -9,8 +9,9 @@ description: >
 
 # 秘匿値ファイルの取り扱い
 
-作業ツリー外の秘匿値ファイルの読み取りと、作業ツリー外の通常ファイルからの秘匿値の検索で、値を出力・複製しない保護を定める。
-値の出力は取り消せない（トランスクリプトやログに残る）ため、`agent-basics:writing-standards/references/quality-principles-constraints.md`（取り消せないことの前で止まる）の適用である。
+担当は、作業ツリー外の秘匿値を使う操作と、外部ファイルに値が含まれるかを探す操作を分ける。
+どちらも値を出力・複製しない。
+トランスクリプトやログへ残った出力は取り消せないため、`agent-basics:writing-standards/references/quality-principles-constraints.md`の硬い制約として扱う。
 
 ## 適用範囲
 
