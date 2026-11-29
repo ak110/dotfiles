@@ -165,15 +165,29 @@ def test_masked_clock_warning_is_left_to_successful_display():
 
 
 @pytest.mark.parametrize("input_kind", ["message", "body_ref"])
-def test_send_advises_against_skipping_prevention_without_changing_input(monkeypatch, input_kind):
+@pytest.mark.parametrize(
+    "body, warns",
+    [
+        ("既存の条文で足りるため、再発防止のWIは作らない。", True),
+        ("今後の受け取りでは、終了行を切らずに全文読みます。", True),
+        ("表示例を修正しました。別件の待機結果を読み違えた件は今後気を付けます。", True),
+        ("表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", True),
+        ("案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", False),
+        ("待機結果とは別に、READMEの表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", True),
+        ("- 案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", False),
+        ("- 今後の受け取りでは、終了行を切らずに全文読みます。", True),
+        ("待機結果の表示順を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", False),
+        ("待機結果の表示を、交代案内が先に出るよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", False),
+    ],
+)
+def test_send_advises_against_skipping_prevention_without_changing_input(monkeypatch, input_kind, body, warns):
     tool = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
-    body = "既存の条文で足りるため、再発防止のWIは作らない。"
     args = {input_kind: body if input_kind == "message" else "fixture-body-ref"}
     monkeypatch.setattr(pretooluse, "load_body_reference", lambda *_args: body)
     payload = {"session_id": "send-prevention"}
     result = pretooluse._decide(payload, tool, args, "send-prevention", is_codex=False)
     assert result.allow and result.block is None
-    assert '<atk-auto source="norm_excuse_gate" kind="warn">' in (result.context or "")
+    assert ('<atk-auto source="norm_excuse_gate" kind="warn">' in (result.context or "")) == warns
     assert result.updated_input == ({"message": body} if input_kind == "body_ref" else None)
 
 

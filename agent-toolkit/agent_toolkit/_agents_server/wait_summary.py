@@ -37,6 +37,7 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
     notice_session_ids: set[str] = set()
     notice_bodies: list[tuple[str, str]] = []
     terminal_lines: list[tuple[str, tuple[str, str] | None]] = []
+    next_actions: list[str] = []
     for result in rows:
         notices = result.get("notices")
         if isinstance(notices, list) and notices:
@@ -45,7 +46,13 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
             if isinstance(session_id, str):
                 notice_session_ids.add(session_id)
                 notice_bodies.extend(_notice_bodies(session_id, notices))
-        if result.get("status") in state.TERMINAL_STATUSES:
+        status = result.get("status")
+        if status in state.TERMINAL_STATUSES:
+            if status != "completed":
+                action = result.get("next_action")
+                if isinstance(action, str) and action.strip():
+                    operation = " ".join(action.splitlines())
+                    next_actions.append(f"次の操作: session_id={result.get('session_id')} {operation}\n")
             fields = [
                 f"session_id={result.get('session_id')}",
                 f"label={result.get('label') or 'なし'}",
@@ -66,13 +73,14 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
     notice_file_line = f"{notices_reference}\n" if notice_bodies and notices_reference is not None else ""
     # 全文のファイルが無い通知の本文は、他に読む手段が無いため必須として扱う。  # pyfltr: allow-comment
     required_notices = "" if notice_file_line else "".join(_body_block(*entry) for entry in notice_bodies)
+    actions = "".join(next_actions)
     remaining = (
         BODY_BUDGET_BYTES
         - reserved_bytes
-        - _utf8_size(notice_line + notice_file_line + required_notices + terminal_header)
+        - _utf8_size(actions + notice_line + notice_file_line + required_notices + terminal_header)
         - sum(_utf8_size(f"{line}\n") for line, _body in terminal_lines)
     )
-    output = [notice_line, notice_file_line, required_notices]
+    output = [actions, notice_line, notice_file_line, required_notices]
     if notice_file_line:
         for session_id, body in notice_bodies:
             block, remaining = _body_within(session_id, body, remaining)
