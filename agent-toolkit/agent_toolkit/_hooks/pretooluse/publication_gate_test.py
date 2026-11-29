@@ -128,7 +128,7 @@ def test_circuit_resume_uses_legacy_start(tmp_path, monkeypatch, configured, exp
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     repo = "github.com/example/foo"
     repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git")
-    monkeypatch.setattr(config, "resolve_configured_repositories", lambda: (repository,))
+    monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: (repository,))
     session = "legacy-start"
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
@@ -192,7 +192,7 @@ def test_new_wis_survive_branch_registration_during_the_same_conversation(tmp_pa
         for branch in ("develop", "maintenance")
     )
     settings = config_repositories.BranchSettings(("develop", "maintenance"), "develop", {})
-    monkeypatch.setattr(config, "repository_branch_settings", lambda: {repo: settings})
+    monkeypatch.setattr(config, "repository_branch_settings", lambda **_kwargs: {repo: settings})
     names = {"develop": "20261124-085011-001.md", "maintenance": "20261124-085011-002.md"}
     for branch, name in names.items():
         item = _write_awi_file(notes, name)
@@ -221,7 +221,7 @@ def test_removed_branch_is_unobservable_and_cannot_be_acknowledged_as_no_new_wis
     configured = (config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", branch="develop"),)
     monkeypatch.setattr(config, "resolve_configured_repositories", lambda **_kwargs: configured)
     settings = config_repositories.BranchSettings(("develop",), "develop", {})
-    monkeypatch.setattr(config, "repository_branch_settings", lambda: {repo: settings})
+    monkeypatch.setattr(config, "repository_branch_settings", lambda **_kwargs: {repo: settings})
     session = "removed-baseline-branch"
     _register_circuit(tmp_path, monkeypatch, session)
     configured = (config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", branch="maintenance"),)

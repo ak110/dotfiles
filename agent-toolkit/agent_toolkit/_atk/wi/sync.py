@@ -318,7 +318,7 @@ def _redundant_terminal_divergence(private_notes: pathlib.Path) -> bool:
         return False
 
 
-def pull(private_notes: pathlib.Path) -> None:
+def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     """WI保存リポジトリを明示したupstreamへfast-forward同期する。
 
     不変条件表明: `repo_lock`保持下でのみ呼び出す。
@@ -331,7 +331,7 @@ def pull(private_notes: pathlib.Path) -> None:
     if _LOCAL_SAVE.get():
         ensure_mutation_allowed(private_notes)
         return
-    _pull_remote(private_notes)
+    _pull_remote(private_notes, before_update=before_update)
     migrate_legacy_reservations(private_notes)
     _atk_wi_legacy.migrate_legacy_layout(
         private_notes,
@@ -341,13 +341,14 @@ def pull(private_notes: pathlib.Path) -> None:
     )
 
 
-def _pull_remote(private_notes: pathlib.Path) -> None:
+def _pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     """remoteをfetchし、同等終了の安全な回復を含めてupstreamへ統合する。"""
     assert_repo_lock_held(private_notes)
     _atk_git_sync.pull(
         private_notes,
         run_git=run_git,
         redundant_divergence=_redundant_terminal_divergence,
+        before_update=before_update,
     )
 
 
@@ -443,13 +444,16 @@ def commit_and_push(
     )
 
 
-def synchronize_owner_check(private_notes: pathlib.Path) -> None:
+def synchronize_owner_check(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
     if not has_remote(private_notes):
         if _git_command.output(["remote"], private_notes):
             _atk_git_sync.require_upstream(private_notes)
         return
     with local_save(False):
-        pull(private_notes)
+        if before_update is None:
+            pull(private_notes)
+        else:
+            pull(private_notes, before_update=before_update)
 
 
 def ensure_guarded_update_clean(private_notes: pathlib.Path) -> None:

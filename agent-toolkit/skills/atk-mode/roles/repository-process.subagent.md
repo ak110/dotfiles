@@ -61,6 +61,10 @@ writes_worktree: true
 
 ## 処理
 
+常駐の統括からの分担では、候補原本と担当範囲を確認した時点で、実際に受領した対象識別子の一覧を既存の `atk agents notify --body-file` で返す。
+通知本文は `受領対象: ["<target>", "<target>"]` の1行とし、識別子は入力の定義と同じ値を使う。
+候補原本を読めなかった対象は含めず、理由と再開先を通常の返却へ記録する。
+
 1. 受け取った対象ごとに、スキル`agent-toolkit:atk-mode`を作業`process-wi`で起動し、常駐では初回上限が1でも専用レーンで処理し、各取り込み時のCLIの未終了WIベースの上限で増減する。
    手動の単回実行は`lane_limit`が2以上なら複数レーン、1以下ならsingle-laneで処理する。
    受け取った候補の扱いは`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」、担当の分担は同書「担当の役割」に従う。

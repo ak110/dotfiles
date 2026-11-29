@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import pathlib
-import shutil
 import sys
 import time
 import uuid
@@ -25,18 +24,29 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_reader,
+    wait_delivery,
     wait_run,
-    wait_summary,
     wait_targets,
 )
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
+from agent_toolkit._agents_server.wait_delivery import (
+    PRECEDING_WAIT_NEXT_ACTION as _PRECEDING_WAIT_NEXT_ACTION,
+)
+from agent_toolkit._agents_server.wait_delivery import (
+    SAVED_RESULT_NEXT_ACTION as _SAVED_RESULT_NEXT_ACTION,
+)
+from agent_toolkit._agents_server.wait_delivery import BodyFileWriter as _BodyFileWriter
+from agent_toolkit._agents_server.wait_delivery import WaitStateReadError as _WaitStateReadError
+from agent_toolkit._agents_server.wait_delivery import fail as _fail
+from agent_toolkit._agents_server.wait_delivery import public_wait_response as _public_wait_response
+from agent_toolkit._agents_server.wait_delivery import read_run as _read_run
+from agent_toolkit._agents_server.wait_delivery import saved_wait_recovery as _saved_wait_recovery
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_agent_environment, is_human_terminal
-from agent_toolkit._common import delegated_session, private_directory, session_registry
+from agent_toolkit._common import delegated_session, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
-from agent_toolkit._common.json_lines import split_lines
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report, with_next_action
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.wait")
@@ -67,14 +77,6 @@ def _notice_next_action(label: object) -> str:
     )
 
 
-_CONSUMED_NEXT_ACTION = (
-    "結果は別の`atk agents wait`が受領済みのため、その出力を参照する。後続の結果を待つ場合は`atk agents wait`を再実行する"
-)
-_PRECEDING_WAIT_NEXT_ACTION = (
-    "先行するバックグラウンドタスクの保存出力を読み、先行する`atk agents wait`の終了後に再実行する。"
-    "保存出力を受け取れず`run_path`が示されている場合は、"
-    "`jq -r .output -- <run_path>`でrun記録の`output`を読み、その`agent_message_path`から本文を読む"
-)
 _BROKEN_STATE_NEXT_ACTION = recover_from_failure(
     component="待機状態",
     evidence="待機の診断と保存状態",
@@ -88,10 +90,6 @@ _READ_FAILURE_NEXT_ACTION = recover_from_failure(
     retry="結果を読み取れる状態に戻してから`atk agents wait`を再実行してください",
 )
 _ABSENT_TARGETS_NEXT_ACTION = "委譲先を起動してから`atk agents wait`を実行してください。"
-_SAVED_RESULT_NEXT_ACTION = (
-    "`agent_message_paths`にある本文ファイルを読んでください。保存runの終了行は`jq -r .output -- <run_path>`で読める。"
-    "新しい結果の待機が必要な場合だけ`atk agents wait`を実行してください。"
-)
 _IDENTITY_NEXT_ACTION = (
     "MCPの`list`を1回呼び出し、応答の`root_session_id`を`atk agents wait --root-session-id <値>`へ渡して再実行してください。"
 )
@@ -104,36 +102,6 @@ _BODY_FILE_NEXT_ACTION = (
     "回収した結果は退避して保持しているため、managed-tempへ書き込めない原因（容量や権限）を解消してから"
     "`atk agents wait`を再実行し、同じ結果を受け取る"
 )
-_BODY_DIRECTORY_NAME = "agents-wait"
-"""結果本文のファイルを置くディレクトリ名。会話が分かる場合はセッションのmanaged-tempの直下に固定し、後続の入力へパスで渡す。"""
-
-
-class _BodyFileWriter:
-    def __init__(self) -> None:
-        self._directory: pathlib.Path | None = None
-
-    def _resolve_directory(self) -> pathlib.Path:
-        if self._directory is None:
-            session_id = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
-            if session_id:
-                directory = _managed_temp.resolve_session_temp(session_id) / _BODY_DIRECTORY_NAME
-                directory.mkdir(mode=private_directory.MODE, exist_ok=True)
-            else:
-                directory = _managed_temp.create_managed_temp(_BODY_DIRECTORY_NAME)
-            self._directory = directory
-        return self._directory
-
-    def write(self, session_id: str, result: Mapping[str, Any]) -> pathlib.Path:
-        directory = self._resolve_directory()
-        for index in range(1, 10_000):
-            path = directory / (f"{session_id}.md" if index == 1 else f"{session_id}-{index}.md")
-            try:
-                with path.open("x", encoding="utf-8", newline="") as stream:
-                    stream.write(str(result["agent_message"]))
-            except FileExistsError:
-                continue
-            return path
-        raise OSError(f"結果本文のファイル名を確保できない: {directory / session_id}")
 
 
 def _wait_run_directory(root_session_id: str, owner: str, state_root: pathlib.Path | None) -> pathlib.Path:
@@ -145,11 +113,37 @@ def _write_json(path: pathlib.Path, value: Mapping[str, Any]) -> None:
     atomic_write(path, json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n", fsync=True)
 
 
-def _read_run(path: pathlib.Path) -> wait_run.WaitRun | None:
-    try:
-        return wait_run.read_run(path)
-    except (OSError, UnicodeError, ValueError) as error:
-        raise _WaitStateReadError(f"待機の回復用記録を読めません: {path}: {error}") from error
+def _print_public(output: str, stream: str | None, *, run_path: pathlib.Path | None = None) -> list[dict[str, Any]]:
+    return wait_delivery.print_public(output, stream, agent_environment=is_agent_environment, run_path=run_path)
+
+
+def _publish_wait_result(
+    run_path: pathlib.Path,
+    output: str,
+    code: int,
+    *,
+    stream: Literal["stdout", "stderr"] = "stdout",
+    continuable: bool = False,
+    result_turns: dict[str, int] | None = None,
+    recipient_session_id: str | None = None,
+) -> int:
+    return wait_delivery.publish(
+        run_path,
+        output,
+        code,
+        write_record=_write_json,
+        print_output=_print_public,
+        stream=stream,
+        continuable=continuable,
+        result_turns=result_turns,
+        recipient_session_id=recipient_session_id,
+    )
+
+
+def _consume_wait_result(run_path: pathlib.Path, *, recipient_session_id: str | None = None) -> int:
+    return wait_delivery.consume(
+        run_path, write_record=_write_json, print_output=_print_public, recipient_session_id=recipient_session_id
+    )
 
 
 def _read_current(path: pathlib.Path) -> wait_run.CurrentRun | None:
@@ -157,53 +151,6 @@ def _read_current(path: pathlib.Path) -> wait_run.CurrentRun | None:
         return wait_run.read_current(path)
     except (OSError, UnicodeError, ValueError) as error:
         raise _WaitStateReadError(f"待機の回復用記録を読めません: {path}: {error}") from error
-
-
-class _WaitStateReadError(ValueError):
-    pass
-
-
-def _saved_wait_recovery(run_path: pathlib.Path | None) -> dict[str, Any]:
-    if run_path is None:
-        return {"status": "missing"}
-    base: dict[str, Any] = {"run_path": str(run_path.resolve())}
-    try:
-        value = _read_run(run_path)
-    except _WaitStateReadError as error:
-        return {**base, "status": "unreadable", "reason": str(error)}
-    if value is None:
-        return {**base, "status": "missing"}
-    if not isinstance(value, (wait_run.ForegroundDeliveredRun, wait_run.ConsumedRun)):
-        return {**base, "status": "not-delivered"}
-    output = value.output
-    if value.stream != "stdout":
-        return {**base, "status": "no-results"}
-    try:
-        rows = [json.loads(line) for line in split_lines(output) if line.strip()]
-    except json.JSONDecodeError as exc:
-        return {**base, "status": "unreadable", "reason": str(exc)}
-    results = [
-        row
-        for row in rows
-        if isinstance(row, dict)
-        and row.get("status") in {"completed", "failed", "interrupted"}
-        and isinstance(row.get("session_id"), str)
-        and shared_layout.valid_session_id(row["session_id"])
-        and (isinstance(row.get("agent_message_path"), str) or isinstance(row.get("agent_message"), str))
-    ]
-    if not results:
-        return {**base, "status": "no-results"}
-    paths = []
-    for row in results:
-        path = row.get("agent_message_path")
-        if isinstance(path, str) and pathlib.Path(path).is_file():
-            paths.append(path)
-    return {
-        **base,
-        "status": "available",
-        "session_ids": [row["session_id"] for row in results],
-        "agent_message_paths": paths,
-    }
 
 
 def _absent_wait_result(
@@ -240,68 +187,9 @@ def _stashed_wait_targets(run_path: pathlib.Path) -> set[str]:
     return {session_id for session_id in result_ids | notice_ids if shared_layout.valid_session_id(session_id)}
 
 
-def _publish_wait_result(
-    run_path: pathlib.Path,
-    output: str,
-    code: int,
-    *,
-    stream: Literal["stdout", "stderr"] = "stdout",
-    continuable: bool = False,
-    result_turns: dict[str, int] | None = None,
-) -> int:
-    output = _public_wait_output(output, stream)
-    value = _read_run(run_path)
-    if not isinstance(value, wait_run.RunningRun):
-        raise _WaitStateReadError(f"公開する待機runがrunningではありません: {run_path}")
-    published = value.publish(_without_bodies(output, stream), code, stream, result_turns=result_turns)
-    _write_json(run_path, published.model_dump(exclude_unset=True))
-    _print_public(output, stream, run_path=run_path)
-    _write_json(run_path, published.deliver(continuable=continuable).model_dump(exclude_unset=True))
-    _remove_wait_stash(run_path)
-    return code
-
-
-def _remove_wait_stash(run_path: pathlib.Path) -> None:
-    try:
-        shutil.rmtree(run_path.with_suffix(""))
-    except FileNotFoundError:
-        pass
-    except OSError as exc:
-        _LOG.warning("待機の退避物を回収できませんでした: path=%s error=%s", run_path.with_suffix(""), exc)
-
-
-def _consume_wait_result(run_path: pathlib.Path) -> int:
-    value = _read_run(run_path)
-    if value is None:
-        return _fail(f"先行する待機の結果記録を読めません: {run_path}", 8, next_action=_PRECEDING_WAIT_NEXT_ACTION)
-    if isinstance(value, (wait_run.ForegroundDeliveredRun, wait_run.ConsumedRun)):
-        consumed: dict[str, Any] = {"status": "consumed", "run_id": value.run_id, "next_action": _CONSUMED_NEXT_ACTION}
-        recovery = _saved_wait_recovery(run_path)
-        if recovery["status"] == "available":
-            consumed["recovery"] = recovery
-            consumed["next_action"] = _SAVED_RESULT_NEXT_ACTION
-        elif isinstance(value, wait_run.ForegroundDeliveredRun):
-            consumed["recovery"] = recovery
-            consumed["next_action"] = _PRECEDING_WAIT_NEXT_ACTION
-        print(json.dumps(consumed, ensure_ascii=False, separators=(",", ":")))
-        return 8
-    if not isinstance(value, wait_run.PublishedRun):
-        return _fail(f"先行する待機の終了時の結果が公開されていません: {run_path}", 8, next_action=_PRECEDING_WAIT_NEXT_ACTION)
-    _print_public(_public_wait_output(value.output, value.stream), value.stream, run_path=run_path)
-    _write_json(run_path, value.consume().model_dump(exclude_unset=True))
-    _remove_wait_stash(run_path)
-    return value.exit_code
-
-
 def _absent_targets_message(owner_status_file: str) -> str:
     """待機対象の不在を理由とする終了の理由を返す。"""
     return f"待機対象の登録が0件で、保持中のsessionも0件です: owner={owner_status_file}"
-
-
-def _fail(message: str, code: int, *, next_action: str, session_id: str | None = None) -> int:
-    _LOG.info("wait_return reason=abnormal code=%d session_id=%s", code, session_id or "none")
-    report(message, next_action=next_action)
-    return code
 
 
 def _with_result_next_action(result: dict[str, Any]) -> dict[str, Any]:
@@ -568,7 +456,7 @@ def _wait_for_result(
                         _write_json(current_run_path, recorded.model_dump(exclude_unset=True))
                     run_path = current_run_path
                 else:
-                    return _consume_wait_result(current_run_path)
+                    return _consume_wait_result(current_run_path, recipient_session_id=recipient_session_id)
             else:
                 run_id = uuid.uuid4().hex
                 run_path = run_directory / f"{run_id}.json"
@@ -760,7 +648,14 @@ def _wait_for_result(
                         len(collected),
                         ",".join(str(item["session_id"]) for item in collected),
                     )
-                    return _publish_wait_result(run_path, output, 0, continuable=continuable, result_turns=result_turns)
+                    return _publish_wait_result(
+                        run_path,
+                        output,
+                        0,
+                        continuable=continuable,
+                        result_turns=result_turns,
+                        recipient_session_id=recipient_session_id,
+                    )
                 if read_failure is not None:
                     return _publish_wait_result(
                         run_path, with_next_action(read_failure, _READ_FAILURE_NEXT_ACTION), 6, stream="stderr"
@@ -906,86 +801,6 @@ def _read_sessions(path: pathlib.Path) -> list[dict[str, Any]] | None:
     if any(not isinstance(session, dict) or not isinstance(session.get("session_id"), str) for session in sessions):
         return None
     return sessions
-
-
-def _public_wait_output(output: str, stream: str | None) -> str:
-    if stream == "stderr":
-        return output
-    return "\n".join(
-        json.dumps(_public_wait_response(json.loads(line)), ensure_ascii=False, separators=(",", ":"))
-        for line in split_lines(output)
-    )
-
-
-def _without_bodies(output: str, stream: str) -> str:
-    if stream == "stderr":
-        return output
-    rows = [json.loads(line) for line in split_lines(output) if line.strip()]
-    for row in rows:
-        if isinstance(row.get("agent_message_path"), str):
-            row.pop("agent_message", None)
-    return "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
-
-
-def _with_body(row: dict[str, Any]) -> dict[str, Any]:
-    path = row.get("agent_message_path")
-    if "agent_message" in row or not isinstance(path, str):
-        return row
-    try:
-        with pathlib.Path(path).open(encoding="utf-8", newline="") as stream:
-            return {**row, "agent_message": stream.read()}
-    except OSError, UnicodeError:
-        return row
-
-
-def _print_public(output: str, stream: str | None, *, run_path: pathlib.Path | None = None) -> None:
-    """待機結果を前景へ書く。エージェント環境では本文を重ねて保存しないよう、要約を標準出力へ直接書く。
-
-    要約は通知・終了の内訳と上限内の本文を示し、本文ファイルを`agent_message_path`で後続へ渡せるようにする。
-    それ以外の行（`status: running`など）は通知を除いた1行のJSONとして続ける。
-    人の端末では従来どおり本文を含むJSON Linesを書く。
-    """
-    if stream == "stderr":
-        print(output, file=sys.stderr, flush=True)
-        return
-    rows = [_with_body(json.loads(line)) for line in split_lines(output) if line.strip()]
-    if not is_agent_environment():
-        print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows), flush=True)
-        return
-    others = "".join(
-        json.dumps({key: value for key, value in row.items() if key != "notices"}, ensure_ascii=False, separators=(",", ":"))
-        + "\n"
-        for row in rows
-        if row.get("status") not in state.TERMINAL_STATUSES
-    )
-    notices_reference, warning = wait_summary.prepare_notices_reference(rows, _write_notices, run_path)
-    if warning is not None:
-        print(warning, file=sys.stderr, flush=True)
-    summary = wait_summary.render(rows, reserved_bytes=len(others.encode("utf-8")), notices_reference=notices_reference)
-    sys.stdout.write(summary + others)
-    sys.stdout.flush()
-
-
-def _write_notices(text: str) -> pathlib.Path:
-    try:
-        return _BodyFileWriter().write("notices", {"agent_message": text})
-    except _managed_temp.ManagedTempError as error:
-        raise OSError(str(error)) from error
-
-
-def _public_wait_response(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """保存済みの待機行も同じ公開項目へ射影し、古い内部項目を返さない。"""
-    response = result_projection.public_result(payload)
-    for key in ("seconds_since_activity", "agent_message_path"):
-        if key in payload:
-            response[key] = payload[key]
-    if isinstance(payload.get("api_error"), Mapping):
-        response["api_error"] = {
-            key: payload["api_error"][key] for key in result_projection.API_ERROR_PUBLIC_KEYS if key in payload["api_error"]
-        }
-    if payload.get("notices"):
-        response["notices"] = [result_projection.public_notice(notice) for notice in payload["notices"]]
-    return response
 
 
 def _running_response(session_id: str | None, output_activity: Mapping[str, Any]) -> dict[str, Any]:

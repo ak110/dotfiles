@@ -625,9 +625,9 @@ def target_key(repo_id: str, branch: str | None) -> str:
     return repo_id if branch is None else f"{repo_id}@{branch}"
 
 
-def resolve_configured_repositories() -> tuple[ConfiguredRepository, ...]:
+def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | None = None) -> tuple[ConfiguredRepository, ...]:
     try:
-        repositories = repository_settings()
+        repositories = repository_settings() if settings is None else settings
         result = []
         for repo_id, item in repositories.items():
             # pathの無い共有登録は、この端末にcloneを関連付けるまで巡回しない。  # pyfltr: allow-comment
@@ -636,13 +636,13 @@ def resolve_configured_repositories() -> tuple[ConfiguredRepository, ...]:
             location = config_repositories.locate(pathlib.Path(item["path"]))
             if location is None:
                 raise ValueError(f"登録先のGit作業ツリーを解決できない: {item['path']}")
-            settings = config_repositories.branch_settings(item)
-            if settings is None:
+            branches = config_repositories.branch_settings(item)
+            if branches is None:
                 result.append(ConfiguredRepository(repo_id, location.worktree, location.common_dir))
                 continue
             result.extend(
-                ConfiguredRepository(repo_id, location.worktree, location.common_dir, branch, settings.default_branch)
-                for branch in settings.branches
+                ConfiguredRepository(repo_id, location.worktree, location.common_dir, branch, branches.default_branch)
+                for branch in branches.branches
             )
         return tuple(result)
     except (OSError, UnicodeError, ValueError) as error:
@@ -690,11 +690,14 @@ def _merged_repositories(local: object, *, require_complete: str | None = None) 
     return merged
 
 
-def repository_branch_settings() -> dict[str, config_repositories.BranchSettings]:
+def repository_branch_settings(
+    *, settings: dict[str, dict[str, Any]] | None = None
+) -> dict[str, config_repositories.BranchSettings]:
+    repositories = repository_settings(check_paths=False) if settings is None else settings
     return {
-        repo_id: settings
-        for repo_id, item in repository_settings(check_paths=False).items()
-        if (settings := config_repositories.branch_settings(item)) is not None
+        repo_id: branch
+        for repo_id, item in repositories.items()
+        if (branch := config_repositories.branch_settings(item)) is not None
     }
 
 

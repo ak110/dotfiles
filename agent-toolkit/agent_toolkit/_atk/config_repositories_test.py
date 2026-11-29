@@ -70,6 +70,45 @@ def test_migration_preserves_scope_and_conflict(tmp_path: pathlib.Path) -> None:
     assert config_settings.config_file_path().read_bytes() == before
 
 
+def test_supplied_repository_settings_resolve_targets_and_branches_without_saving(tmp_path: pathlib.Path) -> None:
+    repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
+    legacy = git.init_repository(tmp_path / "legacy")
+    repo_id = "example.test/team/repo"
+    _write_config(
+        tmp_path,
+        {
+            "process_loop_repositories": json.dumps([str(legacy)]),
+            "repositories": json.dumps(
+                {
+                    repo_id: {
+                        "edit": "allow",
+                        "path": str(repository),
+                        "process_loop": True,
+                        "branches": ["release", "main"],
+                        "default_branch": "main",
+                    }
+                }
+            ),
+        },
+    )
+    path = config_settings.config_file_path()
+    before = path.read_bytes()
+    settings = config_settings.repository_settings(read_only=True)
+    resolved = config.resolve_configured_repositories(settings=settings)
+    branches = config.repository_branch_settings(settings=settings)
+    assert {(item.key, item.worktree) for item in resolved} == {
+        (f"{repo_id}@release", repository),
+        (f"{repo_id}@main", repository),
+        (str(legacy), legacy),
+    }
+    assert branches[repo_id].branches == ("release", "main")
+    assert branches[repo_id].default_branch == "main"
+    assert path.read_bytes() == before
+    assert config.resolve_configured_repositories() == resolved
+    assert "process_loop_repositories" not in _saved(tmp_path)
+    assert config.repository_branch_settings() == branches
+
+
 def test_repair_missing_process_loop_path(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
     _write_config(
