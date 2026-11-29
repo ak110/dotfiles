@@ -26,7 +26,8 @@ Claude Code固有のツール、通知、hookを扱う担当が使う。
 
 - プラグインの再読み込みと`agents_server`・`pyfltr`のMCP再接続は、メインが`apply_runtime_changes`で予約し、ターンを終えて反映の結果を確認する。
   巡回の統括の反映は、[巡回する](process-loop.md#巡回する)の手順5に従う。
-  ユーザーに操作を頼まず、再接続の予約が失敗した時か接続を失った後に限り`/mcp`での復旧を依頼する。
+  MCPの切断でツールを使えない時や旧版で反映を予約できない時は、modの `mcp__agent-toolkit__reconnect_mcp` で対象を再接続する。
+  modのない対話会話では `/mcp` を案内する。
 - Windowsで動くBashツールは引用符付きのheredocや単一引用符の中でも`\\`を`\`へ縮めるため、エスケープを含むコードはWriteでmanaged-tempへ保存して実行する。
 - `mcp__plugin_agent-toolkit_agents_server__send_to_user`を使える時は、`agent-toolkit:atk-mode/references/delivery.md`「Claude Codeの本文送信と再送」に従う（地の文はAPIで要約されうる）。
   最終の完了報告には `kind: "completion"` を指定する。

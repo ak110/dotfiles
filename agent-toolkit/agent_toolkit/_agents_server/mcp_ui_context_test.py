@@ -206,7 +206,7 @@ async def test_ui_timeout_returns_caller_host_recovery(
     ("operation", "inputs", "expected"),
     [
         ("send_to_user", {"message": "本文"}, "同じ本文を最終応答に書く"),
-        ("apply_runtime_changes", {"targets": ["agents_server"]}, "現在のターンを終え、先行の予約の結果の通知を待つ"),
+        ("apply_runtime_changes", {"targets": ["agents_server"]}, "先行の予約があればすぐにターンを終え、結果を待つ"),
     ],
 )
 async def test_conversation_mod_rejection_returns_operation_recovery(

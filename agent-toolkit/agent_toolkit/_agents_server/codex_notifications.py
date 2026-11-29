@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     wait_output_tracking,
 )
+from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS
 from agent_toolkit._agents_server.codex_protocol import (
     AppServerError,
     JsonRpcResponseError,
@@ -127,6 +128,19 @@ class CodexNotificationsMixin:
         if method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
             await self._handle_quota_notification(method, params, client)
             return
+        if client is not None and method in MCP_NOTIFICATIONS:
+            recovery = getattr(client, "mcp_recovery", None)
+            if recovery is not None and (target := recovery.observe(message)) is not None:
+                # 通知はRPC readerの中で処理する。状態照会の応答を読むreaderを止めない。 pyfltr: allow-comment
+                async def reconnect() -> None:
+                    try:
+                        await recovery.queue_reload(client.request, *target)
+                    except (AppServerError, TimeoutError, OSError) as error:
+                        _LOG.warning("CodexのMCP再接続を予約できない: %s", type(error).__name__)
+
+                task = asyncio.create_task(reconnect())
+                self._background_tasks.add(task)
+                task.add_done_callback(self._background_tasks.discard)
         thread_id = _thread_id_from(params)
         if method == "thread/tokenUsage/updated":
             thread_id = params.get("threadId")

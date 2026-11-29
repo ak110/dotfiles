@@ -8,7 +8,7 @@ import { questionRoute, recoveryRoute } from "./send_to_user.tsx";
 import { register as registerUIRequests } from "./ui_requests.tsx";
 import { register as registerRuntimeRestart } from "./runtime_restart.ts";
 import { register as registerAgentPanel } from "./agent_panel.ts";
-import { register as registerRuntimeChanges } from "./runtime_changes.ts";
+import { register as registerRuntimeChanges, registerRecoveryTool, restoreRuntimeChange } from "./runtime_changes.ts";
 
 const SEND_TO_USER = "mcp__plugin_agent-toolkit_agents_server__send_to_user";
 const GOAL_PROMPT = /^\s*<atk-auto\s(?:[^>]*\s)?kind="goal"/;
@@ -66,13 +66,7 @@ export const register: Register = (on) => {
       await $.command.register({ name: "atk", description: "担当への追送・effort変更・推定費用を表示する", immediate: true });
     }
     const result = await next(e);
-    const change = (await $.state.get({ plugin: "agent-toolkit", key: "runtimeChange" })).value;
-    if (change?.phase === "running" && !change.notified) {
-      await $.state.set({ plugin: "agent-toolkit", key: "runtimeChange" }, { ...change, phase: "done", notified: true });
-      $.clock.after(0, async () => {
-        await startNextTurn($, automatedMessage("runtime-changes", "notice", "変更反映中にmodが再読込された。消費済み操作は再実行しない。再読込前の応答と、未応答の対象を次の記録で確認して続行せよ。再接続・反映の成功を未確認のまま表示するな。\n" + JSON.stringify(change)));
-      });
-    }
+    await restoreRuntimeChange($);
     // `atk agents-exit-session`の終了要求を受け付ける準備ができたことを示す印を書き、前の要求を消費済みにする。
     const sessionId = await $.session.id();
     const configured = await $.env.get("CLAUDE_CONFIG_DIR");
@@ -99,6 +93,7 @@ export const register: Register = (on) => {
       await $.fs.write(request, "consumed");
       await $.fs.write(marker, "ready");
     }
+    if (!usageLimitSession.delegated && (await $.session.surfaces().catch(() => [])).length > 0) await registerRecoveryTool($);
     return result;
   });
   // 前ターンが中断して受渡しを消費できなかった場合も、新ターンへ判定を持ち越さない。
