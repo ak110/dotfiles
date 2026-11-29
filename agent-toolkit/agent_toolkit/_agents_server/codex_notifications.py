@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     resume_waits,
     wait_output_tracking,
 )
+from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS
 from agent_toolkit._agents_server.codex_protocol import (
     AppServerError,
     JsonRpcResponseError,
@@ -112,7 +113,7 @@ class CodexNotificationsMixin:
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
 
-    async def _handle_notification(self: CodexManager, message: dict[str, Any], *, client: Any = None) -> None:
+    async def _handle_notification(self: CodexManager, message: dict[str, Any], *, client: Any = None) -> set[str]:
         """App Server通知をsession状態へ反映する。
 
         Codex CLI 0.153.4では``contextCompaction``の``item/started``と
@@ -120,42 +121,59 @@ class CodexNotificationsMixin:
         監査記録は``docs/development/audit-records.md``の
         「agent-toolkit/agent_toolkit/_agents_server/codex.py：コンパクション計測通知：2026年9月10日」に置く。
         """
+        affected: set[str] = set()
         method = message.get("method")
         params = message.get("params")
         if not isinstance(method, str) or not isinstance(params, dict):
-            return
+            return affected
         if method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
             await self._handle_quota_notification(method, params, client)
-            return
+            return affected
+        if client is not None and method in MCP_NOTIFICATIONS:
+            recovery = getattr(client, "mcp_recovery", None)
+            if recovery is not None and (target := recovery.observe(message)) is not None:
+                # 通知はRPC readerの中で処理する。状態照会の応答を読むreaderを止めない。 pyfltr: allow-comment
+                async def reconnect() -> None:
+                    try:
+                        await recovery.queue_reload(client.request, *target)
+                    except (AppServerError, TimeoutError, OSError) as error:
+                        _LOG.warning("CodexのMCP再接続を予約できない: %s", type(error).__name__)
+
+                task = asyncio.create_task(reconnect())
+                self._background_tasks.add(task)
+                task.add_done_callback(self._background_tasks.discard)
         thread_id = _thread_id_from(params)
         if method == "thread/tokenUsage/updated":
             thread_id = params.get("threadId")
             session = self.sessions.get(thread_id) if isinstance(thread_id, str) else None
             if session is None or session.engine != "codex" or not session.turn_id or params.get("turnId") != session.turn_id:
-                return
+                return affected
             usage = params.get("tokenUsage")
             if not isinstance(usage, dict):
-                return
+                return affected
             last = usage.get("last")
             if isinstance(last, dict):
+                affected.add(session.session_id)
                 context_usage.record_context_usage(session, last.get("totalTokens"), usage.get("modelContextWindow"))
-            return
+            return affected
         if method == "thread/closed":
             close_event = self._resume_close_events.get(_thread_id_from(params) or "")
             if close_event is not None:
                 close_event.set()
                 await self._notify_waiters()
-            return
+            return affected
         if method == "thread/started":
             thread = params.get("thread")
             if isinstance(thread, dict):
                 owner = self._find_thread_owner(thread.get("parentThreadId"))
                 if owner is not None and isinstance(thread.get("id"), str):
+                    affected.add(owner.session_id)
                     owner.codex_subagent_thread_ids.add(thread["id"])
         session = self._find_session(params)
         if session is None:
             owner = self._find_thread_owner(_thread_id_from(params))
             if owner is not None:
+                affected.add(owner.session_id)
                 child_thread_id = _thread_id_from(params)
                 if method == "turn/completed" and isinstance(child_thread_id, str):
                     owner.codex_live_subagent_thread_ids.discard(child_thread_id)
@@ -175,10 +193,11 @@ class CodexNotificationsMixin:
                             source_thread_id=child_thread_id,
                             source_turn_id=self._notification_turn_id(params),
                         )
-            return
+            return affected
         notification_turn_id = self._notification_turn_id(params)
         if notification_turn_id is not None and session.turn_id and notification_turn_id != session.turn_id:
-            return
+            return affected
+        affected.add(session.session_id)
         if (
             method == "hook/completed"
             and self._root_session_id is not None
@@ -193,7 +212,7 @@ class CodexNotificationsMixin:
             run = params.get("run")
             if _stopped_precompact(run):
                 session.codex_precompact_turn_id = notification_turn_id
-                return
+                return affected
             if (
                 isinstance(run, dict)
                 and run.get("eventName") == "preCompact"
@@ -219,7 +238,7 @@ class CodexNotificationsMixin:
                     error_type, status if isinstance(status, int) and not isinstance(status, bool) else None
                 )
                 await self._notify_waiters()
-            return
+            return affected
         item = params.get("item")
         if (
             method
@@ -249,7 +268,7 @@ class CodexNotificationsMixin:
                 session.status = "running"
         elif method == "turn/completed":
             if session.turn_completed and codex_resume_state.precompact_handoff(session.error):
-                return
+                return affected
             if isinstance(turn, dict):
                 await self._consume_items(session, turn.get("items"))
             await wait_output_tracking.consume_agents_wait_background_outputs_async(session)
@@ -306,7 +325,7 @@ class CodexNotificationsMixin:
                     or session.turn_seq != turn_seq
                     or session.turn_completed
                 ):
-                    return
+                    return affected
             session.status = status
             session.error = error
             session.record_turn_completed()
@@ -404,6 +423,7 @@ class CodexNotificationsMixin:
         if method == "turn/completed":
             self.schedule_archive(session)
         await self._notify_waiters()
+        return affected
 
     async def _handle_quota_notification(self: CodexManager, method: str, params: dict[str, Any], client: Any) -> None:
         if client is None or not hasattr(client, "request_quota"):

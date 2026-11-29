@@ -1,12 +1,13 @@
 import json
 import pathlib
 import shutil
+import time
 
 import pytest
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import runtime_environment, service_distribution, state_paths
+from agent_toolkit._common import delegated_session, runtime_environment, service_distribution, state_paths
 from agent_toolkit._common.next_action import ActionableError
 
 
@@ -112,3 +113,64 @@ def test_published_root_hint_does_not_join_another_context(
     state_access = pytest.fail
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_access("通常領域の照合を始めた"))
     assert service_distribution.process_loop_mcp_launch_root(dev, environment, tmp_path) == dev
+
+
+def test_repeated_namespace_checks_do_not_reread_distribution(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    root = _distribution(tmp_path / "published")
+    extra = root / "roles"
+    extra.mkdir()
+    for index in range(12):
+        (extra / f"{index}.md").write_text("role", encoding="utf-8")
+
+    caller = runtime_environment.CallerContext({delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root)}, tmp_path)
+    base = service_distribution.normal_namespace(caller)
+    base.mkdir(parents=True)
+    service_distribution.publish(base, service_distribution.identity(root))
+    reads = []
+    read = service_distribution._read_distribution
+
+    def observe(path):
+        reads.append(path)
+        return read(path)
+
+    monkeypatch.setattr(service_distribution, "_read_distribution", observe)
+    started = time.time_ns()
+    with monkeypatch.context() as clock:
+        clock.setattr(service_distribution.time, "time_ns", lambda: started + 2_000_000_000)
+        for _ in range(10):
+            assert service_transport.namespace(caller) == base
+    assert reads == [root]
+
+    path = extra / "0.md"
+    path.write_text("変更した役割", encoding="utf-8")
+    assert service_transport.namespace(caller) != base
+    assert service_transport.namespace(caller) != base
+
+    path.write_text("role", encoding="utf-8")
+    assert service_transport.namespace(caller) == base
+    (extra / "new.md").write_text("new", encoding="utf-8")
+    assert service_transport.namespace(caller) != base
+
+
+def test_namespace_rechecks_after_coarse_timestamp_settles(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    root = tmp_path / "approved"
+    root.mkdir()
+    path = root / "file"
+    path.write_text("body", encoding="utf-8")
+    caller = runtime_environment.CallerContext({delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root)}, tmp_path)
+    base = service_distribution.normal_namespace(caller)
+    base.mkdir(parents=True)
+    service_distribution.publish(base, service_distribution.identity(root))
+
+    second_ns = 1_000_000_000
+    artificial_second = time.time_ns() // second_ns * second_ns
+    clock = [artificial_second + second_ns // 2]
+    stamp = service_distribution._stamp
+    monkeypatch.setattr(service_distribution, "_stamp", lambda info: (*stamp(info)[:-2], artificial_second, artificial_second))
+    monkeypatch.setattr(service_distribution.time, "time_ns", lambda: clock[0])
+    assert service_transport.namespace(caller) == base
+    path.write_text("edit", encoding="utf-8")
+    clock[0] += second_ns
+    assert service_transport.namespace(caller) != base

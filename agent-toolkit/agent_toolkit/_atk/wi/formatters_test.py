@@ -4,10 +4,6 @@ import pytest
 
 from agent_toolkit._atk.wi import formatters as _formatters  # noqa: E402  # pylint: disable=wrong-import-position
 
-# `parse_alert_keys`のテストは`alerts_test.py`側で公開関数`existing_alert_keys`
-# 経由で行う（private関数直接テストを避けるため。`agent-basics:writing-standards`の
-# `references/testing-design.md`「private関数の直接テスト禁止」節参照）。
-
 
 @pytest.mark.parametrize("kind", ["awi", "uwi"])
 def test_summary_accepts_leading_bom_and_preserves_body_character(kind: str) -> None:

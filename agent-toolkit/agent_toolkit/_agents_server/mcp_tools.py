@@ -78,8 +78,9 @@ def _manager() -> AgentsServerManager:
 _UI_UNAVAILABLE_NEXT_ACTIONS: dict[str, dict[str, str]] = {
     "apply_runtime_changes": {
         "claude": (
-            "反映は予約されていない。ユーザーへ、agents_server・pyfltrは`/mcp`で対象のMCPサーバーを再接続し、"
-            "pluginsは`/reload-plugins`を実行するよう依頼する。ホストUIの無い実行（`claude -p`など）では次の起動から反映される"
+            "反映は予約されていない。対話版のmodツール `mcp__agent-toolkit__reconnect_mcp` があれば自分でMCPを再接続する。"
+            "なければユーザーに `/mcp` を案内する。"
+            "プラグインは `/reload-plugins` を案内する。ホストUIの無い実行（`claude -p`など）では次の起動から反映される"
         ),
         "codex": (
             "Codexには会話内modが無く、反映を予約できない。"
@@ -121,7 +122,9 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
         elif operation == "send_to_user":
             next_action = _UI_UNAVAILABLE_NEXT_ACTIONS[operation]["claude"]
         elif operation == "apply_runtime_changes":
-            next_action = "再予約も手動反映もせずに現在のターンを終え、先行の予約の結果の通知を待つ"
+            next_action = (
+                "先行の予約があればすぐにターンを終え、結果を待つ。通知を失った場合は、適用状況を確認してから再予約する"
+            )
         else:
             raise
         raise ActionableError(str(error), next_action=next_action) from error
@@ -502,11 +505,19 @@ async def compact_conversation(
     return await _ui_request("compact_conversation", {"resume": resume} if resume else {})
 
 
-@mcp.tool(name="apply_runtime_changes", title="同一会話への変更反映予約", annotations=ToolAnnotations(destructive_hint=False))
+@mcp.tool(
+    name="apply_runtime_changes",
+    title="同一会話への変更反映予約",
+    description=(
+        "メイン専用。プラグインの再読込とMCPの再接続を予約する。"
+        "受理されたら別の作業を始めず、すぐに現在のターンを終える。反映後の通知で同じ会話の作業に戻る。"
+        "受付は反映完了ではない。agents_server再接続で中断した子は既存の復旧経路で再開する。"
+    ),
+    annotations=ToolAnnotations(destructive_hint=False),
+)
 async def apply_runtime_changes(
     targets: Annotated[list[str], Field(min_length=1, description="plugins、agents_server、pyfltrから重複せず指定")],
 ) -> dict[str, Any]:
-    """メイン専用。ターン完了後のプラグイン再読込・MCP再接続を予約する。受付は反映完了ではない。agents_serverの再接続は子の実行中turnを中断し、既存の復旧で同じ会話を再開する。"""
     if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server", "pyfltr"}:
         raise ValueError("targetsはplugins、agents_server、pyfltrから重複せず指定する")
     return await _ui_request("apply_runtime_changes", {"targets": targets})

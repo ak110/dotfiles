@@ -9,6 +9,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import run_skill_execution
+from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _hold_route,
@@ -18,7 +19,10 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
 )
 from agent_toolkit._common import automated_prompt, skill_modes
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._testing.serve_browser_sessions_support import _remote_sessions_harness_fixture  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F401  # pylint: disable=unused-import
+    _remote_sessions_harness_fixture,
+    _wait_record_notification,
+)
 
 pytestmark = [
     pytest.mark.browser,
@@ -480,12 +484,14 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
 @pytest.mark.asyncio(loop_scope="session")
 async def test_touch_session_moves_to_next_user_after_moving_back(screen_harness: _ScreenHarness) -> None:
     (record,) = (screen_harness.root.parent / "codex").rglob("rollout-*.jsonl")
+    queue = await serve_sessions.subscribe(screen_harness.sessions_context.state)
     with record.open("a", encoding="utf-8") as stream:
         for turn in range(2, 6):
             for index, role, text in [(0, "user", "追質問"), (1, "assistant", "確認結果")]:
                 payload = {"type": "message", "role": role, "content": [{"text": f"{text} {turn}"}]}
                 entry = {"type": "response_item", "timestamp": f"2026-09-01T01:01:{2 * turn + index:02}Z", "payload": payload}
                 stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    await _wait_record_notification(screen_harness, queue, record)
     browser = screen_harness.page.context.browser
     assert browser is not None
     touch = await browser.new_context(has_touch=True, viewport={"width": 390, "height": 664})

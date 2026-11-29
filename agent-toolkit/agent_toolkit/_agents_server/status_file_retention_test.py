@@ -234,3 +234,42 @@ async def test_writer_ignores_running_descendant_with_expired_heartbeat(tmp_path
 
     assert not _shown_sessions(writer)
     writer.deactivate()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unrelated_count", [4, 16])
+async def test_live_child_check_reuses_unrelated_files(tmp_path, monkeypatch, unrelated_count):
+    parent = _terminal_parent(tmp_path, "completed")
+    parent.retention_deadline = asyncio.get_running_loop().time() - 1
+    running = state.SessionState("running", str(tmp_path), status="running", announced=True)
+    writer = subject.StatusFileWriter(
+        {parent.session_id: parent, running.session_id: running},
+        shared_roots.StatusFileIdentity("root", "root.json", None),
+        state_root=tmp_path,
+    )
+    child = _write_descendant_file(tmp_path, "child.json", "parent", {"grandchild": "running"})
+    for i in range(unrelated_count):
+        _write_descendant_file(tmp_path, f"other-{i}.json", f"other-{i}", {f"leaf-{i}": "running"})
+    stable = subject.time.time_ns() + 2_000_000_000
+    monkeypatch.setattr(subject.time, "time_ns", lambda: stable)
+    await writer.activate_async()
+    loads = []
+    original = subject._load_status_file
+
+    def observe(path):
+        loads.append(path.name)
+        return original(path)
+
+    monkeypatch.setattr(subject, "_load_status_file", observe)
+    try:
+        for i in range(5):
+            running.set_progress(f"進捗{i}")
+            await writer.flush_async()
+        assert not loads
+        assert _shown_sessions(writer)["parent"] == "completed"
+        _write_descendant_file(tmp_path, child.name, "parent", {"grandchild": "completed"})
+        await writer.flush_async()
+        assert loads == [child.name]
+        assert "parent" not in _shown_sessions(writer)
+    finally:
+        await writer.deactivate_async()

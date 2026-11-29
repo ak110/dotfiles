@@ -4,8 +4,9 @@ import { deliveryGuidance, reportWarnings } from "./send_to_user.tsx";
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import { startNextTurn } from "./automated_message.ts";
 import { mountPeriodicRecheck } from "./periodic_recheck.ts";
+import { reserveRuntimeChange } from "./runtime_changes.ts";
 
-type Request = { id: string; operation: string; input: { message?: string; body_ref?: unknown; tool_use_id?: unknown; misdetection_checks?: unknown; targets?: unknown; resume?: unknown; id?: unknown; command?: unknown; ids?: unknown; expires?: unknown }; expires: number; created?: string; detached?: boolean };
+type Request = { id: string; operation: string; input: { message?: string; body_ref?: unknown; tool_use_id?: unknown; misdetection_checks?: unknown; targets?: unknown; receiptProtocol?: unknown; resume?: unknown; id?: unknown; command?: unknown; ids?: unknown; expires?: unknown }; expires: number; created?: string; detached?: boolean };
 import type { BackgroundWait, RuntimeChange } from "./state.d.ts";
 export type { BackgroundWait, RuntimeChange } from "./state.d.ts";
 
@@ -67,6 +68,7 @@ export function register(on: On): void {
             request.id in consumed || name !== `${prefix}${request.id}.txt`) continue;
         await $.state.set({ plugin: "agent-toolkit", key: "uiConsumed" },
           { ...Object.fromEntries(Object.entries(consumed).filter(([, expiry]) => expiry * 1000 > Date.now())), [request.id]: request.expires });
+        const response = responseBase.replace(/\.txt$/, `-${request.id}.txt`);
         let ok = false;
         let interactive: boolean | undefined;
         let version: string | undefined;
@@ -74,6 +76,7 @@ export function register(on: On): void {
         let flagAutoModePresent: boolean | undefined;
         let reason = "未対応の会話操作";
         let warnings: string[] | undefined;
+        let applyBy: number | undefined;
         const skipped = Array.isArray(request.input.misdetection_checks) ? request.input.misdetection_checks : [];
         if (request.operation === "send_to_user" &&
             (typeof request.input.message !== "string" || request.input.body_ref != null)) {
@@ -162,18 +165,18 @@ export function register(on: On): void {
           ok = true;
         } else if (request.operation === "apply_runtime_changes" && Array.isArray(request.input?.targets) &&
                    request.input.targets.length > 0 && request.input.targets.every((target): target is string => typeof target === "string" && ["plugins", "agents_server", "pyfltr"].includes(target)) && new Set(request.input.targets).size === request.input.targets.length) {
-          const pending = (await $.state.get({ plugin: "agent-toolkit", key: "runtimeChange" })).value;
-          if (pending && pending.phase !== "done") reason = "未完了の反映予約がある。";
-          else {
-            await $.state.set({ plugin: "agent-toolkit", key: "runtimeChange" }, { id: request.id, targets: request.input.targets, phase: "pending", results: [], notified: false });
+          if (request.input.receiptProtocol !== 1) {
+            reason = "このMCPは受理確認に対応していないため予約していない。mcp__agent-toolkit__reconnect_mcpでagents_serverを再接続してから予約する。";
+          } else if ((applyBy = await reserveRuntimeChange($, request.id, request.input.targets, response)) === undefined) {
+            reason = "未完了の反映予約がある。";
+          } else {
             ok = true;
             reason = "変更反映を予約した。まだ反映完了ではない。現在のターンを終えて反映結果を待て。" +
               (request.input.targets.includes("agents_server") ? "agents_serverの再接続は実行中の子turnを中断し、既存の復旧で同じ会話を再開する。" : "");
           }
         }
         if (request.expires * 1000 > Date.now() && await $.fs.exists(source)) {
-          const response = responseBase.replace(/\.txt$/, `-${request.id}.txt`);
-          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, expires: request.expires }));
+          await $.fs.write(response, JSON.stringify({ id: request.id, ok, reason, warnings, interactive, version, auto_mode: autoMode, flag_auto_mode_present: flagAutoModePresent, applyBy, expires: request.expires }));
           if (request.operation === "send_to_user" && ok) sendGuidanceDelivered = true;
           if (request.detached) cleanupNeeded = true;
         } else if (request.operation === "periodic_recheck" && reason) {

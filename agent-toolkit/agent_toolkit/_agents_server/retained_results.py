@@ -119,6 +119,8 @@ def mark_published(path: pathlib.Path, end: ResultEnd) -> None:
 
 
 def expose_legacy_slots(directory: pathlib.Path, owner: str, *, sessions: set[str] | None = None) -> None:
+    if not directory.is_dir():
+        return
     for identifier in {result_session_id(entry) for entry in directory.glob("*.*.json")}:
         if identifier is None or (sessions is not None and identifier not in sessions):
             continue

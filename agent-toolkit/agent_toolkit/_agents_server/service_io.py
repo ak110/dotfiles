@@ -19,6 +19,7 @@ from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import codex_fast_mode, process_tree
 
 _LOG = logging.getLogger(__name__)
+_NON_CONTROL_NOTIFICATIONS = codex_quota.ACCOUNT_CHANGED | {codex_quota.QUOTA_NOTIFICATION, "thread/closed"}
 
 
 async def _no_save() -> None:
@@ -37,6 +38,7 @@ class Runtime:
     started: Callable[[Any], None] | None = None
     gate: Any = None
     input_scope: Callable[[Any], contextlib.AbstractAsyncContextManager[bool]] | None = None
+    save_sessions: Callable[[set[str]], Awaitable[None]] | None = None
 
     @property
     def owner(self) -> str:
@@ -79,9 +81,11 @@ def bind(runtime: Runtime) -> Generator[None]:
 
 
 @contextlib.contextmanager
-def save_with(save: Callable[[], Awaitable[None]]) -> Generator[None]:
+def save_with(
+    save: Callable[[], Awaitable[None]], save_sessions: Callable[[set[str]], Awaitable[None]] | None = None
+) -> Generator[None]:
     runtime = current()
-    with bind(dataclasses.replace(runtime, save=save)) if runtime else contextlib.nullcontext():
+    with bind(dataclasses.replace(runtime, save=save, save_sessions=save_sessions)) if runtime else contextlib.nullcontext():
         yield
 
 
@@ -115,7 +119,7 @@ class CodexResource:
     def __init__(
         self,
         resource: Resource,
-        notification: Callable[[dict], Awaitable[None]],
+        notification: Callable[[dict], Awaitable[set[str] | None]],
         server_request: Callable[[dict], Awaitable[None]],
         failure: Callable[[BaseException], Awaitable[None]],
     ) -> None:
@@ -145,7 +149,7 @@ class CodexResource:
         cls,
         runtime: Runtime,
         factory: Callable[..., Any],
-        notification: Callable[[dict], Awaitable[None]],
+        notification: Callable[[dict], Awaitable[set[str] | None]],
         server_request: Callable[[dict], Awaitable[None]],
         failure: Callable[[BaseException], Awaitable[None]],
     ) -> CodexResource:
@@ -423,6 +427,8 @@ class CodexResource:
                 if self._detached:
                     return
                 sequence = self._sequence
+                save_required = False
+                affected: set[str] = set()
                 for event in events:
                     if self._detached:
                         break
@@ -433,7 +439,11 @@ class CodexResource:
                         if self.quota_notification_position is not None:
                             self.quota_generation = max(self.quota_generation, self.quota_notification_position.generation)
                         try:
-                            await self._notification(value)
+                            changed = await self._notification(value)
+                            if changed is not None:
+                                affected.update(changed)
+                            elif value.get("method") not in _NON_CONTROL_NOTIFICATIONS:
+                                save_required = True
                         finally:
                             self.quota_notification_position = None
                     elif kind == "server_request":
@@ -445,9 +455,14 @@ class CodexResource:
                         self.record_sent(value)
                     else:
                         raise ValueError("未対応のApp Server生イベント")
+                    save_required |= kind != "notification"
                     sequence = event["sequence"]
 
-                await self.resource.runtime.save()
+                runtime = self.resource.runtime
+                if save_required or affected and runtime.save_sessions is None:
+                    await runtime.save()
+                elif affected and runtime.save_sessions is not None:
+                    await runtime.save_sessions(affected)
                 self._sequence = sequence
                 await self.resource.operation("acknowledge", sequence=self._sequence)
 
@@ -483,7 +498,7 @@ class CodexResource:
         cls,
         runtime: Runtime,
         descriptor: dict[str, Any],
-        notification: Callable[[dict], Awaitable[None]],
+        notification: Callable[[dict], Awaitable[set[str] | None]],
         server_request: Callable[[dict], Awaitable[None]],
         failure: Callable[[BaseException], Awaitable[None]],
     ) -> CodexResource:

@@ -9,6 +9,7 @@ from collections.abc import Coroutine
 from typing import Any
 
 from agent_toolkit._agents_server import codex_quota, lifetime, service_io, session_errors
+from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS
 from agent_toolkit._agents_server.codex_protocol import AppServerError, ResourceReleaseError
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import finish_task
@@ -23,7 +24,7 @@ def _notification_uses_client(message: dict[str, Any]) -> bool:
     method = message.get("method")
     if not isinstance(method, str):
         return False
-    if method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
+    if method in MCP_NOTIFICATIONS or method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
         return True
     if method != "hook/completed":
         return False
@@ -45,11 +46,11 @@ class CodexClientsMixin:
         if runtime is None:
             raise RuntimeError("サービス実行contextがありません")
 
-        async def notification(message: dict) -> None:
+        async def notification(message: dict) -> set[str]:
             if _notification_uses_client(message):
-                await self._handle_notification(message, client=client)
+                affected = await self._handle_notification(message, client=client)
             else:
-                await self._handle_notification(message)
+                affected = await self._handle_notification(message)
             params = message.get("params")
             if (
                 runtime.started is not None
@@ -67,6 +68,7 @@ class CodexClientsMixin:
                 and session.turn_completed
             ):
                 runtime.boundary(session, client)
+            return affected
 
         async def request(message: dict) -> None:
             await self._handle_server_request(message, client)
@@ -98,11 +100,11 @@ class CodexClientsMixin:
         client: JsonRpcProcess | None = None
         runtime = service_io.current()
 
-        async def on_notification(message: dict[str, Any]) -> None:
+        async def on_notification(message: dict[str, Any]) -> set[str]:
             if _notification_uses_client(message):
-                await self._handle_notification(message, client=client)
+                affected = await self._handle_notification(message, client=client)
             else:
-                await self._handle_notification(message)
+                affected = await self._handle_notification(message)
             params = message.get("params")
             if (
                 runtime is not None
@@ -120,7 +122,7 @@ class CodexClientsMixin:
                 or message.get("method") != "turn/completed"
                 or not isinstance(params, dict)
             ):
-                return
+                return affected
             session = self._find_session(params)
             if (
                 session is not None
@@ -129,6 +131,7 @@ class CodexClientsMixin:
                 and session.turn_completed
             ):
                 runtime.boundary(session, client)
+            return affected
 
         async def on_server_request(message: dict[str, Any]) -> None:
             assert client is not None
