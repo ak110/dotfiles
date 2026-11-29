@@ -212,7 +212,8 @@ async def test_recovered_preference_with_expired_cache_transfers_one_instruction
     service = _coordinator(tmp_path / "services" / "agents-server", target)
     monkeypatch.setattr(service, "_current", lambda: target)
     monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
-    first, second = ("codex", "first", "high"), ("claude", "second", "medium")
+    first: tuple[Literal["codex"], str, str] = ("codex", "first", "high")
+    second: tuple[Literal["claude"], str, str] = ("claude", "second", "medium")
     candidates: list[state.ModelCandidate] = [first, second]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
 
