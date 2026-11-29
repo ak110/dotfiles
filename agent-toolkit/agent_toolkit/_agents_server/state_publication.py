@@ -26,10 +26,15 @@ def remove_lifecycle_listener(listener: Callable[[SessionState, str], None]) -> 
     state._LIFECYCLE_LISTENERS.discard(listener)
 
 
-def add_touch_listener(listener: Callable[[], None], *, sessions: dict[str, SessionState] | None = None) -> None:
+def add_touch_listener(
+    listener: Callable[[], None],
+    *,
+    sessions: dict[str, SessionState] | None = None,
+    on_session: Callable[[str], None] | None = None,
+) -> None:
     state._TOUCH_LISTENERS.add(listener)
     if sessions is not None:
-        state._TOUCH_OWNERS[listener] = sessions
+        state._TOUCH_OWNERS[listener] = sessions, on_session
 
 
 def remove_touch_listener(listener: Callable[[], None]) -> None:
@@ -44,8 +49,13 @@ def add_terminal_listener(listener: Callable[[SessionState], None]) -> None:
 def notify_touch_listeners(session: SessionState | None = None) -> None:
     for listener in tuple(state._TOUCH_LISTENERS):
         owner = state._TOUCH_OWNERS.get(listener)
-        if session is None or owner is None or owner.get(session.session_id) is session:
+        if session is None or owner is None:
             listener()
+        elif owner[0].get(session.session_id) is session:
+            if owner[1] is None:
+                listener()
+            else:
+                owner[1](session.session_id)
 
 
 def remove_terminal_listener(listener: Callable[[SessionState], None]) -> None:

@@ -170,6 +170,9 @@ class StatusFileWriter:
         self._remove_owned_and_expired_files()
         self.flush()
 
+    def schedule_session(self, _identifier: str, /) -> None:
+        self.schedule()
+
     def schedule(self) -> None:
         if not self._active or self._flush_handle is not None:
             return
@@ -186,9 +189,12 @@ class StatusFileWriter:
         self._flush_tasks.add(task)
         task.add_done_callback(self._flush_tasks.discard)
 
+    async def _flush_pending(self) -> None:
+        await self.flush_async()
+
     async def _flush_scheduled_async(self) -> None:
         try:
-            await self.flush_async()
+            await self._flush_pending()
         except OSError:
             _LOG.exception(
                 "予約した共有状態の保存に失敗しました。次の状態更新またはheartbeatで再試行します: writer=%s sessions=%s",
@@ -218,7 +224,7 @@ class StatusFileWriter:
         await run_file_operation(self._remove_owned_and_expired_files)
         await self.flush_async()
 
-    async def flush_sessions(self, _identifiers: set[str]) -> None:
+    async def flush_sessions(self, _identifiers: set[str], /) -> None:
         await self.flush_async()
 
     async def flush_heartbeat(self) -> None:
@@ -879,11 +885,15 @@ def _status_entry(payload: dict[str, Any] | None) -> _ChildFile | None:
             return None
         if heartbeat.tzinfo is None:
             return None
-    return heartbeat, host, [
-        (item["session_id"], item["status"])
-        for item in sessions
-        if isinstance(item, dict) and isinstance(item.get("session_id"), str) and isinstance(item.get("status"), str)
-    ]
+    return (
+        heartbeat,
+        host,
+        [
+            (item["session_id"], item["status"])
+            for item in sessions
+            if isinstance(item, dict) and isinstance(item.get("session_id"), str) and isinstance(item.get("status"), str)
+        ],
+    )
 
 
 def _serialize_session(session: SessionState | SessionResumeState) -> dict[str, Any]:

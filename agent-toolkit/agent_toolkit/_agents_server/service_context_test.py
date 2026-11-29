@@ -154,7 +154,7 @@ async def test_waiting_control_does_not_block_next_session_request(monkeypatch, 
         _apply_effort=AsyncMock(),
         save_control_state=AsyncMock(),
         refresh_control_heartbeat=AsyncMock(),
-            save_session_state=AsyncMock(),
+        save_session_state=AsyncMock(),
         _process_auto_resume=AsyncMock(return_value=False),
     )
     pool = service_context.ServiceManagers(state_root=tmp_path)
@@ -196,7 +196,7 @@ async def test_accepted_effort_is_drained_through_control_save(monkeypatch, tmp_
         _apply_effort=AsyncMock(),
         save_control_state=save,
         refresh_control_heartbeat=AsyncMock(),
-            save_session_state=AsyncMock(),
+        save_session_state=AsyncMock(),
         _process_auto_resume=AsyncMock(return_value=False),
     )
     pool = service_context.ServiceManagers(state_root=tmp_path)

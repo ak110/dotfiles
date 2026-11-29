@@ -112,7 +112,9 @@ class ManagerBase:
             self.stopped_sessions,
         )
         if self._status_writer is not None:
-            add_touch_listener(self._status_writer.schedule, sessions=self.sessions)
+            add_touch_listener(
+                self._status_writer.schedule, sessions=self.sessions, on_session=self._status_writer.schedule_session
+            )
         add_terminal_listener(self._carry_over_unavailable_candidate)
         add_terminal_listener(self._schedule_session_expiry)
         add_lifecycle_listener(self._record_resources)

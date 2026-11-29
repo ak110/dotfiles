@@ -517,10 +517,9 @@ async def test_control_save_snapshots_only_affected_sessions(tmp_path, monkeypat
         for n in range(unchanged_count + 1)
     }
     updated = sessions[f"child-{unchanged_count}"]
-    writer = service_projection.ServiceStatusWriter(
-        sessions, shared_roots.StatusFileIdentity("root", "root.json", None), hub
-    )
+    writer = service_projection.ServiceStatusWriter(sessions, shared_roots.StatusFileIdentity("root", "root.json", None), hub)
     await writer.activate_async()
+    state.add_touch_listener(writer.schedule, sessions=sessions, on_session=writer.schedule_session)
     snapshot = service_state.snapshot
     seen = []
 
@@ -533,17 +532,37 @@ async def test_control_save_snapshots_only_affected_sessions(tmp_path, monkeypat
         for text in ("進捗1", "進捗2", "進捗3"):
             updated.set_progress(text)
             await writer.flush_sessions({updated.session_id})
+        await asyncio.sleep(0)
+        await writer.drain()
         assert seen == [updated.session_id] * 3
         displayed = json.loads(hub.writers["root", "root.json"].path.read_text(encoding="utf-8"))
         assert len(displayed["sessions"]) == unchanged_count + 1
         assert displayed["sessions"][-1]["progress"] == "進捗3"
+
+        first = sessions["child-0"]
+        first.set_progress("別の担当の進捗")
+        updated.set_progress("保存済み")
+        await writer.flush_sessions({updated.session_id})
+        await writer._flush_pending()
+        assert seen[-2:] == [updated.session_id, first.session_id]
     finally:
+        state.remove_touch_listener(writer.schedule)
         await writer.deactivate_async()
 
 
 @pytest.mark.asyncio
-async def test_heartbeat_observes_result_claimed_outside_service(tmp_path):
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_heartbeat_observes_result_claimed_outside_service(tmp_path, monkeypatch, legacy):
     hub = service_projection.ProjectionHub("new", tmp_path / "services" / "agents-server")
+    if legacy:
+        request = hub.request
+
+        async def legacy_request(identity, operation, arguments):
+            if operation == "snapshot":
+                arguments = {key: val for key, val in arguments.items() if key not in ("source_results", "turn_receipts")}
+            return await request(identity, operation, arguments)
+
+        monkeypatch.setattr(hub, "request", legacy_request)
     child = state.SessionState("child", str(tmp_path), engine="codex", announced=True)
     child.status = "completed"
     child.record_turn_completed()
@@ -559,5 +578,7 @@ async def test_heartbeat_observes_result_claimed_outside_service(tmp_path):
         assert not child.result_delivered
         await writer.flush_heartbeat()
         assert child.result_delivered
+        payload = json.loads(hub.writers["root", "root.json"].path.read_text(encoding="utf-8"))
+        assert not payload["sessions"]
     finally:
         await writer.deactivate_async()

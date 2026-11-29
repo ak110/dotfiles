@@ -381,10 +381,26 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
         self._last_snapshot: dict | None = None
         self._last_members: tuple[frozenset[str], ...] | None = None
         self._pending_deliveries: dict[str, tuple[int, str]] = {}
+        self._dirty_sessions: set[str] = set()
+        self._full_flush_pending = False
 
     async def activate_async(self) -> None:
         self._active = True
         await self.flush_async()
+
+    def schedule(self) -> None:
+        self._full_flush_pending = True
+        super().schedule()
+
+    def schedule_session(self, identifier: str, /) -> None:
+        self._dirty_sessions.add(identifier)
+        super().schedule()
+
+    async def _flush_pending(self) -> None:
+        if self._full_flush_pending:
+            await self.flush_async()
+        elif self._dirty_sessions:
+            await self.flush_sessions(set(self._dirty_sessions))
 
     async def flush_heartbeat(self) -> None:
         async with self._write_lock:
@@ -394,18 +410,23 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
                 self._last_snapshot is not None
                 and self._flush_handle is None
                 and not self._flush_tasks
+                and not self._dirty_sessions
+                and not self._full_flush_pending
                 and self._last_members == self._members()
                 and not any(session.registration_pending for session in self.sessions.values())
             ):
-                await self._hub.request(self._identity, "snapshot", self._last_snapshot)
-                await self._observe_deliveries()
+                delivered = await self._observe_deliveries()
+                if delivered:
+                    await self._save_snapshot(delivered)
+                else:
+                    await self._hub.request(self._identity, "snapshot", self._last_snapshot)
                 return
         await self.flush_async()
 
     def _members(self) -> tuple[frozenset[str], ...]:
         return frozenset(self.sessions), frozenset(self._recovering), frozenset(self.expired_sessions)
 
-    async def flush_sessions(self, identifiers: set[str]) -> None:
+    async def flush_sessions(self, identifiers: set[str], /) -> None:
         async with self._write_lock:
             if not self._active:
                 return
@@ -414,7 +435,11 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
                 and self._last_members == self._members()
                 and identifiers <= self.sessions.keys()
             ):
+                self._dirty_sessions.difference_update(identifiers)
                 await self._save_snapshot(identifiers)
+                if not self._dirty_sessions and not self._full_flush_pending and self._flush_handle is not None:
+                    self._flush_handle.cancel()
+                    self._flush_handle = None
                 return
         await self.flush_async()
 
@@ -425,6 +450,8 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
             if self._flush_handle is not None:
                 self._flush_handle.cancel()
                 self._flush_handle = None
+            self._dirty_sessions.clear()
+            self._full_flush_pending = False
             await self._save_snapshot(None)
 
     async def _save_snapshot(self, identifiers: set[str] | None) -> None:
@@ -481,9 +508,11 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
         self._last_members = members
         self._pending_deliveries = pending
         self._admitted = True
-        await self._observe_deliveries(identifiers)
+        for identifier in await self._observe_deliveries(identifiers):
+            self.schedule_session(identifier)
 
-    async def _observe_deliveries(self, identifiers: set[str] | None = None) -> None:
+    async def _observe_deliveries(self, identifiers: set[str] | None = None) -> set[str]:
+        delivered: set[str] = set()
         for identifier, end in tuple(self._pending_deliveries.items()):
             if identifiers is not None and identifier not in identifiers:
                 continue
@@ -495,6 +524,8 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
             if observed == "consumed" and (session.turn_seq, session.finalized_at) == end:
                 session.result_delivered = True
                 self._pending_deliveries.pop(identifier)
+                delivered.add(identifier)
+        return delivered
 
     async def _prepare_result_view(self, item: dict) -> dict:
         session = service_state.restore(item)
@@ -523,6 +554,8 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
         self._active = False
         self._admitted = False
         self._last_snapshot = None
+        self._dirty_sessions.clear()
+        self._full_flush_pending = False
         for handle in (self._flush_handle, self._retention_handle):
             if handle is not None:
                 handle.cancel()

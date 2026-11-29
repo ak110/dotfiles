@@ -87,7 +87,7 @@ TERMINAL_STATUSES = turn_state.TERMINAL_STATUSES
 ModelCandidate = tuple[str, str, str]
 LaunchKind = task_documents.LaunchKind
 _TOUCH_LISTENERS: set[Callable[[], None]] = set()
-_TOUCH_OWNERS: dict[Callable[[], None], dict[str, SessionState]] = {}
+_TOUCH_OWNERS: dict[Callable[[], None], tuple[dict[str, SessionState], Callable[[str], None] | None]] = {}
 _TERMINAL_LISTENERS: set[Callable[[SessionState], None]] = set()
 _LIFECYCLE_LISTENERS: set[Callable[[SessionState, str], None]] = set()
 
