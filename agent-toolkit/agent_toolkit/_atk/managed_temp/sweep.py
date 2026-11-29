@@ -174,20 +174,27 @@ def _inspect_tree(path: pathlib.Path, now_ns: int, times: CleanupTimes) -> tuple
     pending = [path]
     while pending:
         directory = pending.pop()
-        with os.scandir(directory) as children:
+        try:
+            scanned = os.scandir(directory)
+        except FileNotFoundError:
+            if directory == path:
+                raise
+            continue
+        with scanned as children:
             for child in children:
-                metadata = child.stat(follow_symlinks=False)
-                stamp = (
-                    times.activity(pathlib.Path(child.path), metadata, now_ns)
-                    if stat.S_ISDIR(metadata.st_mode) and not paths.is_link(metadata)
-                    else update_time(metadata, now_ns)
-                )
+                child_path = pathlib.Path(child.path)
+                try:
+                    metadata = child.stat(follow_symlinks=False)
+                    is_directory = stat.S_ISDIR(metadata.st_mode) and not paths.is_link(metadata)
+                    stamp = times.activity(child_path, metadata, now_ns) if is_directory else update_time(metadata, now_ns)
+                except FileNotFoundError:
+                    continue
                 latest = max(latest, stamp)
                 size += _allocated_bytes(metadata)
                 if child.name == ".git" and stat.S_ISREG(metadata.st_mode):
-                    registered |= _registered_worktree(pathlib.Path(child.path), path)
-                if stat.S_ISDIR(metadata.st_mode) and not paths.is_link(metadata):
-                    pending.append(pathlib.Path(child.path))
+                    registered |= _registered_worktree(child_path, path)
+                if is_directory:
+                    pending.append(child_path)
     return latest, registered, size
 
 
@@ -200,21 +207,27 @@ def _inspect_under(
         listed = list(children)
     latest = times.activity(current, metadata, now_ns, children=lambda: {entry.name: entry.inode() for entry in listed})
     for child in listed:
-        metadata = child.stat(follow_symlinks=False)
         child_path = current / child.name
-        if child.name == ".git" and stat.S_ISREG(metadata.st_mode):
-            registered |= _registered_worktree(child_path, area)
-        if stat.S_ISDIR(metadata.st_mode) and not paths.is_link(metadata):
-            with permissions.directory(child.name, dir_fd=directory, expected=metadata, display_path=child_path) as nested:
-                nested_latest, nested_registered, nested_size = _inspect_under(
-                    nested, metadata, child_path, area, now_ns, times
+        try:
+            child_metadata = child.stat(follow_symlinks=False)
+            if stat.S_ISDIR(child_metadata.st_mode) and not paths.is_link(child_metadata):
+                with permissions.directory(
+                    child.name, dir_fd=directory, expected=child_metadata, display_path=child_path
+                ) as nested:
+                    child_latest, child_registered, child_size = _inspect_under(
+                        nested, child_metadata, child_path, area, now_ns, times
+                    )
+            else:
+                child_latest = update_time(child_metadata, now_ns)
+                child_registered = (
+                    child.name == ".git" and stat.S_ISREG(child_metadata.st_mode) and _registered_worktree(child_path, area)
                 )
-            latest = max(latest, nested_latest)
-            registered |= nested_registered
-            size += nested_size
-        else:
-            latest = max(latest, update_time(metadata, now_ns))
-            size += _allocated_bytes(metadata)
+                child_size = _allocated_bytes(child_metadata)
+        except FileNotFoundError:
+            continue
+        latest = max(latest, child_latest)
+        registered |= child_registered
+        size += child_size
     return latest, registered, size
 
 
