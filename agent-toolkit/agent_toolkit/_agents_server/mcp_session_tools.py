@@ -273,7 +273,10 @@ def register_session_tools(
         supplement: Annotated[
             str | None, Field(description=parameter_description("定型指示にだけ添える説明。名前付き入力と別。"))
         ] = None,
-        new_assignment: Annotated[bool, Field(description="終了済みの担当への新しい作業枠の割当ならtrue。")] = False,
+        new_assignment: Annotated[
+            bool,
+            Field(description="終了済みの担当への新しい作業枠の割当ならtrue。前任に配送せず、記録からの引き継ぎを案内する。"),
+        ] = False,
     ) -> dict[str, Any]:
         if message is not None:
             if prompt is not None:

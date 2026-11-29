@@ -2,6 +2,7 @@ from __future__ import annotations
 
 # pylint: disable=protected-access
 import asyncio
+import datetime
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,6 +31,102 @@ from agent_toolkit._atk import config
 from agent_toolkit._common import delegated_session, runtime_environment, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake, _write_notice
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "new_assignment", "age", "reason"),
+    [
+        ("same", False, 120, None),
+        ("new", True, 120, "new_assignment"),
+        ("new", True, 360, "cache_elapsed_or_unknown"),
+        ("recovered", False, 120, "preferred_recovered"),
+        ("unobserved", False, 120, None),
+        ("different_worktree", False, 120, None),
+        ("running", False, 120, None),
+        ("explicit", False, 120, None),
+    ],
+)
+async def test_public_continuation_routes_a_new_assignment_or_recovered_preference(
+    tmp_path, monkeypatch, case, new_assignment, age, reason
+):
+    first = ("claude", "first", "high")
+    second = ("claude", "second", "medium")
+    candidates = [second]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    target = {
+        "generation": "current",
+        "server_instance": "isolated",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    async with _manager_with_fake("claude") as (manager, backend):
+        caller = runtime_environment.CallerContext(
+            {"CODEX_THREAD_ID": "parent", "HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path
+        )
+        service.managers.conversations["parent"] = Conversation(manager, caller)
+
+        async def call(name, **arguments):
+            with runtime_environment.bind(caller):
+                return await service.call_tool(None, CallToolRequestParams(name=name, arguments=arguments))
+
+        handoff = tmp_path / "handoff.md"
+        handoff.write_text("検証済みの成果と残る作業", encoding="utf-8")
+        initial = await call("start", mode="explore", prompt=f"元の作業\n引き継ぎ記録先: {handoff}", cwd=str(tmp_path))
+        assert not initial.is_error
+        predecessor = initial.structured_content["session_id"]
+        assert initial.structured_content["launch_preference"]["reason"] == "preferred"
+        old = manager.sessions[predecessor]
+        now = datetime.datetime.now(datetime.UTC)
+        if case != "running":
+            _complete(old, message="前回の結果")
+            old.last_model_response_at = (now - datetime.timedelta(seconds=age)).isoformat()
+        if case == "explicit":
+            old.explicit_role_model = True
+        if case not in {"same", "new"}:
+            candidates[:] = [first, second]
+        if case not in {"same", "new", "unobserved"}:
+            peer = state.SessionState(
+                "peer",
+                str(tmp_path / "other") if case == "different_worktree" else str(tmp_path),
+                engine=first[0],
+                model=first[1],
+                effort=first[2],
+                model_type=old.model_type,
+                launch_kind=old.launch_kind,
+                last_model_response_at=now.isoformat(),
+            )
+            peer.model_output_observed = True
+            manager.sessions[peer.session_id] = peer
+
+        status = await call("send_message", session_id=predecessor, prompt="次の指示", new_assignment=new_assignment)
+        assert not status.is_error
+        reply = status.structured_content
+        if reason is None:
+            assert reply["delivery"] == ("steered" if case == "running" else "reply_started")
+            assert backend.send_calls == len(backend.start_calls) == 1
+            return
+
+        assert reply["delivery"] == "reply_handoff_required"
+        assert reply["handoff_reason"] == reason
+        assert backend.send_calls == 0
+        assert old.result_available and not old.result_delivered and not old.followup_prompts
+        started = await call("start", handoff_from=reply["handoff_from"], handoff_record_only=reply["handoff_record_only"])
+        assert not started.is_error
+        successor = started.structured_content["session_id"]
+        assert successor != predecessor
+        expected = first if case == "recovered" else second
+        actual = started.structured_content["launch_identity"]
+        assert (actual["engine"], actual["model"], actual["effort"]) == expected
+        assert "次の指示" not in backend.prompts[-1]
+        assert (await call("start", handoff_from=predecessor, handoff_record_only=True)).is_error
+        assert (await call("send_message", session_id=predecessor, prompt="次の指示")).is_error
+        assert backend.send_calls == 0 and len(backend.start_calls) == 2
+        sent = await call("send_message", session_id=successor, prompt="次の指示")
+        assert not sent.is_error and backend.send_calls == 1
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

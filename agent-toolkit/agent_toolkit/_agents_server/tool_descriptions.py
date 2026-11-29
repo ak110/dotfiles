@@ -35,7 +35,7 @@ def shell_prompt(command: str, summary_policy: str) -> str:
     return f"次のコマンドを実行し、結果を報告せよ。\n\n実行するコマンド:\n{command}\n\n要約方針:\n{summary_policy}"
 
 
-SEND_MESSAGE_DESCRIPTION = """実行中turnへ追加指示を送り、終了済みなら同じsessionでreplyを開始する。
+SEND_MESSAGE_DESCRIPTION = """実行中turnへ追加指示を送り、終了済みの担当には継続または引き継ぎを案内する。
 
 自由文はprompt、宣言された定型指示はinstructionと必要なextra_paramsで渡す。定型指示にはsupplementを添えられる。
 入力形式が不成立の場合は配送せず、next_actionに同じsessionへの再実行形と、確認できた役割宣言の候補を返す。
@@ -44,7 +44,7 @@ SEND_MESSAGE_DESCRIPTION = """実行中turnへ追加指示を送り、終了済�
 上限に達した場合は配送の成否が確定しないため、`atk agents wait`で状態を確認する。
 Claude・Codexの実行中turnにはsteerする。Antigravity・OpenCodeの実行中turnは受理しない。
 後者は`atk agents wait`で終了を観測して同じsessionへ`send_message`を再送する。
-終了済みturnでは結果回収を前提にせず同じsessionのreplyを開始する。
+同じ仕事の継続では、結果回収を前提にせず同じsessionのreplyを開始する。完了した担当へ別の仕事を割り当てる場合は`new_assignment=true`を指定する。
 子session・背景taskの完了待ちの保留中には待機対象を引き継いで新しいturnを開始し、古い待機表明を結果として返さない。
 保持期限を過ぎた場合と、sessionを所有する実行主体が終了している場合も、保持済みの最小状態から会話を暗黙に再開する。
 応答は`delivery`・担当名`label`と、識別できる場合は`root_session_id`を含む。
@@ -59,6 +59,8 @@ Claude・Codexの実行中turnにはsteerする。Antigravity・OpenCodeの実�
 委譲先が単一の長時間コマンドを実行している間はturnの区切りに達しないため、指示はキューに残る。
 到達は、`show`が返す`seconds_since_activity`と`active_tool_uses`の変化で判定する。
 `reply_started`は終了済みまたは完了待ちで保留中のsessionで新しいturnを開始したことを示す。
+`reply_handoff_required`は前任に未配送で、新規割当や優先候補への復帰のために`handoff_from`で後任を起動する必要があることを示す。
+指示を保持し、後任の起動結果と実候補を確かめてから継続可能な後任へ一度だけ送る。
 `reply_failed`は新しいturnを開始できなかったこと、`reply_ambiguous`は開始の成否を確定できなかったことを示し、
 いずれも`atk agents wait`で状態を確認してから次の操作を選ぶ。
 実行中の担当への訂正は保持したengine・model・effortで継続する。

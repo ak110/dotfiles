@@ -245,55 +245,72 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             isinstance(current, SessionState) and (not current.result_available or current.live_child_session_ids)
         ):
             return None
-        if launch_requests.role_model_was_explicit(current) or result_projection.is_finalized_wait_statement(
-            {"status": current.status, "error": current.error}
-        ):
+        if result_projection.is_finalized_wait_statement({"status": current.status, "error": current.error}):
             return None
+        if not launch_requests.role_model_was_explicit(current) and await self._preferred_candidate_recovered(current):
+            return "preferred_recovered"
+        if new_assignment:
+            if session_handoff.cache_window_elapsed(current, datetime.datetime.now(datetime.UTC)):
+                return "cache_elapsed_or_unknown"
+            return "new_assignment"
+        return None
+
+    async def _preferred_candidate_recovered(self, current: SessionState | SessionResumeState) -> bool:
         preference = current.launch_preference or {}
         expected = preference.get("preferred")
         reason = preference.get("reason")
-        if current.model_type and reason in {"unavailable", "unknown", "usage_limit"} and isinstance(expected, dict):
-            role = await run_file_operation(launch_requests.current_role_model, current) or current.model_type
-            observed = reason != "usage_limit" and any(
-                candidate.session_id != current.session_id
+        if (
+            not current.model_type
+            or not isinstance(expected, dict)
+            or reason not in ("preferred", "unavailable", "unknown", "usage_limit")
+        ):
+            return False
+        previous_head = (expected.get("engine"), expected.get("model"), expected.get("effort"))
+        quota = current.preferred_codex_quota if reason == "usage_limit" and previous_head[0] == "codex" else None
+        # 起動側の先頭と現在の役割の先頭が違う場合も、応答の実観測を要する。 pyfltr: allow-comment
+        match_previous_head = reason != "preferred"
+        observations = (
+            []
+            if reason == "usage_limit"
+            else [
+                candidate
+                for candidate in self.sessions.values()
+                if candidate.session_id != current.session_id
                 and candidate.cwd == current.cwd
                 and candidate.launch_kind == current.launch_kind
-                and candidate.model_type == role
-                and {"engine": candidate.engine, "model": candidate.model, "effort": candidate.effort} == expected
+                and ((candidate.engine, candidate.model, candidate.effort) == previous_head) == match_previous_head
                 and candidate.model_output_observed
                 and candidate.error is None
                 and candidate.api_error is None
                 and (candidate.last_model_response_at or "") > (current.started_at or "")
-                for candidate in self.sessions.values()
+            ]
+        )
+        if not observations and quota is None:
+            return False
+        role = await run_file_operation(launch_requests.current_role_model, current) or current.model_type
+        observed = {
+            (candidate.engine, candidate.model, candidate.effort) for candidate in observations if candidate.model_type == role
+        }
+        if not observed and quota is None:
+            return False
+        document = task_documents.launched_task_document(current.prompt)
+        with contextlib.suppress(ActionableError):
+            _, excluded, preferred = await self._resolve_start_candidates(
+                role,
+                launch_kind=current.launch_kind,
+                exec_lane=document is not None and document.name == "exec.subagent.md",
             )
-            quota = current.preferred_codex_quota if reason == "usage_limit" and expected.get("engine") == "codex" else None
-            if observed or quota is not None:
-                document = task_documents.launched_task_document(current.prompt)
-                with contextlib.suppress(ActionableError):
-                    _, excluded, preferred = await self._resolve_start_candidates(
-                        role,
-                        launch_kind=current.launch_kind,
-                        exec_lane=document is not None and document.name == "exec.subagent.md",
-                    )
-                    if (
-                        preferred not in excluded
-                        and dict(zip(("engine", "model", "effort"), preferred, strict=True)) == expected
-                    ):
-                        if observed:
-                            return "preferred_recovered"
-                        recover = cast(
-                            Callable[[dict[str, Any], str, state.LaunchKind, str], Awaitable[bool]] | None,
-                            getattr(self._backend("codex"), "recovered_weekly_quota", None),
-                        )
-                        if (
-                            recover is not None
-                            and quota is not None
-                            and await recover(quota, current.cwd, current.launch_kind, role)
-                        ):
-                            return "preferred_recovered"
-        if new_assignment and session_handoff.cache_window_elapsed(current, datetime.datetime.now(datetime.UTC)):
-            return "cache_elapsed_or_unknown"
-        return None
+            if preferred in excluded:
+                return False
+            if preferred in observed:
+                return True
+            if quota is not None and preferred == previous_head:
+                recover = cast(
+                    Callable[[dict[str, Any], str, state.LaunchKind, str], Awaitable[bool]] | None,
+                    getattr(self._backend("codex"), "recovered_weekly_quota", None),
+                )
+                return recover is not None and await recover(quota, current.cwd, current.launch_kind, role)
+        return False
 
     async def _deliver_message(self, session_id: str, prompt: str) -> dict[str, Any]:
         validate_prompt(prompt)
