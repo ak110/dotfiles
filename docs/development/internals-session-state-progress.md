@@ -36,6 +36,8 @@
 ## 進捗の点検系
 
 - `progress_self_check`: `_hooks/progress_self_check.py`が、呼出主体（`agent_id`、無ければ`main`）ごとに初回観測の`started_at`と最後の通知生成の`last_notified_at`をepoch秒で保持する。
+- `throughput_report_notified_at`: `_hooks/delivered_repost_gate.py`が、報告の不足を通知した最新の点検時刻をepoch秒で保持する。
+  送信前とStopで共有し、同じ点検で通知を重ねない。
   PostToolUseとUserPromptSubmitが`update_state`で読み書きし、初回観測は記録だけにする。
   実発話・機械注入・PostToolUseを区別せず、`last_notified_at`から1800秒以上たった最初の観測で`source="progress-self-check"`の通知を生成する。
   Claude Codeメインの定期再確認では、発火時刻の揺れを吸収するため期日を60秒早める。

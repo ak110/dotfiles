@@ -425,13 +425,14 @@ def test_pretooluse_falls_back_when_new_delivery_contract_has_no_line_ending(
     assert len(offsets) == 2 and offsets[0] > 0 and offsets[1] == 0
 
 
-def test_progress_report_requires_counts_and_a_new_action_until_delivered(tmp_path, monkeypatch):
+@pytest.mark.parametrize("first_event", ["Stop", "PreToolUse"])
+def test_progress_report_reminds_once_without_blocking_or_editing(tmp_path, monkeypatch, first_event):
     monkeypatch.setattr(delivered_repost_gate.process_loop_session, "is_identified_process_loop_session", lambda *_args: True)
     path = tmp_path / "throughput.jsonl"
     payload = {"transcript_path": str(path), "session_id": "root"}
     counts = "adopted 1件、統合済み（観測待ち）2件、新規3件、処理可能の残り9件"
-    action = f"{counts}。検証枠の飽和。\n打ち手: 検証の再利用・影響範囲への縮小：dotfilesの横断検証；再実行→再利用"
-    changed = f"{counts}。検証枠の飽和。\n打ち手: 割当の寄せ直し：dotfilesのレーン05と07；別々→一つ"
+    load = "検証枠の待ち2件、CPUの1分load 6"
+    action = f"{counts}。{load}。検証枠の飽和。\n打ち手: 検証の再利用・影響範囲への縮小：dotfilesの横断検証；再実行→再利用"
 
     def notice(at):
         return {
@@ -441,7 +442,7 @@ def test_progress_report_requires_counts_and_a_new_action_until_delivered(tmp_pa
                 "hookEvent": "PostToolUse",
                 "content": [
                     '<atk-auto source="progress-self-check" kind="notice">\n'
-                    f"WI処理量: {counts}。\n点検時刻: {at}。\n要打ち手: 検証枠の飽和。\n</atk-auto>"
+                    f"WI処理量: {counts}。\n律速の観測: {load}。\n点検時刻: {at}。\n要打ち手: 検証枠の飽和。\n</atk-auto>"
                 ],
             },
         }
@@ -449,49 +450,36 @@ def test_progress_report_requires_counts_and_a_new_action_until_delivered(tmp_pa
     def write(*entries):
         path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in entries), encoding="utf-8")
 
-    def check(body):
-        return delivered_repost_gate.throughput_report_check(payload, body)[0]
+    def stop_context(body):
+        result = stop.evaluate(json.dumps({**payload, "last_assistant_message": body}))
+        assert result.get("decision") != "block"
+        assert result.get("continue") is not False
+        output = result.get("hookSpecificOutput")
+        return output.get("additionalContext", "") if isinstance(output, dict) else ""
 
-    write(notice(1800))
-    assert "4件数" in (check("進捗を報告する。") or "")
-    assert "打ち手" in (check(counts) or "")
-    assert check(action) is None
+    def send_context(body):
+        result = dispatch._decide(payload, _SEND_TO_USER, {"message": body}, "root", is_codex=False)
+        assert result.allow and result.block is None
+        assert result.updated_input is None
+        return result.context or ""
+
+    events = {"Stop": stop_context, "PreToolUse": send_context}
+    first = events.pop(first_event)
+    second = next(iter(events.values()))
+    write(_HUMAN, notice(1800))
+    assert "atk-throughput-report" not in first(action)
+    reminder = first("作業を続けます。")
+    assert 'source="atk-throughput-report" kind="notice"' in reminder
+    assert "次の報告" in reminder and counts in reminder and load in reminder and "打ち手" in reminder
+    assert "atk-throughput-report" not in second("続報です。")
+    assert "atk-throughput-report" not in first("同じ点検についての続報です。")
+
     sent = _call(_SEND_TO_USER, "s1", {"message": action})
     receipt = _result(content='{"ok":true}')
-    write(notice(1800), sent, _result(error=True))
-    assert check("進捗を報告する。") is not None
-    write(notice(1800), sent, receipt)
-    assert check("次の話題。") is None
-    write(notice(1800), sent, receipt, notice(3600))
-    assert "別の打ち手" in (check(action) or "")
-    assert check(changed) is None
-
-    rejected = delivered_repost_gate.throughput_block(check(action) or "")
-    write(notice(1800), sent, receipt, notice(3600), sent, _result(error=True, content=rejected))
-    gap, prior = delivered_repost_gate.throughput_report_check(payload, action)
-    assert gap and prior
-    write(notice(1800), notice(3600), sent, receipt)
-    assert [row["reported"] for row in delivered_repost_gate.throughput_records(str(path))] == [False, True]
-    write(notice(3600), _call("other", "s1", {}), _result(error=True, content=rejected))
-    assert delivered_repost_gate.throughput_report_check(payload, "")[1] is False
-
-    write(notice(3600))
-    assert delivered_repost_gate.evaluate(json.dumps({**payload, "last_assistant_message": action})) == ("approve", "")
-    decision, why = delivered_repost_gate.evaluate(json.dumps({**payload, "stop_hook_active": True}))
-    assert decision == "block"
-    assert "4件数" in why
-    stop_feedback = {
-        "type": "attachment",
-        "attachment": {"type": "hook_blocking_error", "hookEvent": "Stop", "blockingError": {"message": why}},
-    }
-    write(notice(3600), stop_feedback)
-    decision, why = delivered_repost_gate.evaluate(json.dumps(payload))
-    assert decision == "notify_user"
-    assert "30分点検の未報告" in why
-    first = dispatch._decide(payload, _SEND_TO_USER, {"message": "続報です。"}, "root", is_codex=False)
-    assert first.block is None
-    assert first.updated_input is not None
-    assert "30分点検の未報告" in first.updated_input["message"]
+    write(_HUMAN, notice(1800), sent, receipt, notice(3600), sent, _result(error=True))
+    assert "別の打ち手" in second(action)
+    write(_HUMAN, notice(1800), notice(3600), notice(5400), sent, receipt)
+    assert "atk-throughput-report" not in first("送達済みの点検後の続報です。")
 
 
 def test_progress_reuses_previous_hourly_goal_and_requires_pressure_values():

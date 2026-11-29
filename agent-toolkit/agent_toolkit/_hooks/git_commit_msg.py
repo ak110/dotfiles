@@ -1,4 +1,4 @@
-"""既存のGit hookを先に実行し、新規commitの本文を共通の書式で検査する。pyfltr: allow-comment"""
+"""既存のGit hookを先に実行し、新規commitの本文を検査して帰属を補正する。pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -16,11 +16,13 @@ from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.creation import find_session_temp
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import commit_hook_environment, fixture_commit_scope, inherited_venv, next_action
+from agent_toolkit._common.runtime_identity import co_author_trailer
 from agent_toolkit._common.shell_segments import ExecutionSegment
 from agent_toolkit._git import command as git_command
 from agent_toolkit._hooks.pretooluse import commit_identity, shell_checks_git
 
 _HOOK_NAME = re.compile(r"[a-z][a-z-]*")
+_CO_AUTHOR_LINE = re.compile(rb"^Co-Authored-By[ \t]*:[^\n]*(?:\n[ \t]+[^\s\n][^\n]*)*(?:\n|$)", re.IGNORECASE | re.MULTILINE)
 
 
 def _existing_hook(name: str, directory: pathlib.Path, original: dict[str, str]) -> pathlib.Path | None:
@@ -130,22 +132,12 @@ def _identity_environment() -> tuple[dict[str, str], bool]:
     return {}, False
 
 
-def _validate_message(body: bytes, original: dict[str, str], *, stage: str, defer_fixture: bool = False) -> int:
-    payload, is_codex = _identity_environment()
-    if not payload and not (os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.CLAUDE_ACTOR_ENV)):
+def _validate_message(body: bytes, original: dict[str, str], *, stage: str, message_path: pathlib.Path | None = None) -> int:
+    if not has_agent_commit_context():
         return 0
-    exempt = not is_codex and commit_identity.claude_commit_attribution_disabled(str(pathlib.Path.cwd()))
-    cwd = pathlib.Path.cwd()
-    session_id = fixture_commit_scope.session(original)
-    root = fixture_commit_scope.process_scope(original) or session_fixture_scope(cwd, session_id)
-    fixture = root is not None and is_fixture_repository(root, cwd, session_id, original)
-    if fixture and defer_fixture:
-        return 0
-    identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if not (exempt or fixture) else None
     cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
     if notice := shell_checks_git._git_commit_block(  # noqa: SLF001  # pylint: disable=protected-access
         (cleaned.stdout.decode("utf-8", errors="replace"),),
-        identity,
         prepared=True,
     ):
         next_action.report(
@@ -153,6 +145,59 @@ def _validate_message(body: bytes, original: dict[str, str], *, stage: str, defe
             next_action="上記の指摘に従って本文を直し、commitだけを再実行してください。",
         )
         return 1
+    if message_path is not None and cleaned.stdout:
+        return _correct_attribution(message_path, body, original)
+    return 0
+
+
+def _correct_attribution(message_path: pathlib.Path, body: bytes, original: dict[str, str]) -> int:
+    payload, is_codex = _identity_environment()
+    if not is_codex and commit_identity.claude_commit_attribution_disabled(str(pathlib.Path.cwd())):
+        return 0
+    if _is_fixture_commit(original):
+        return 0
+    identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex)
+    if identity is None:
+        next_action.report(
+            "実行ターンのモデルと推論量を観測できず、通常commitの帰属行を確定できません。",
+            next_action="ホストの実行記録とhookの設定を確認し、帰属を観測できるターンでcommitだけを再実行してください。",
+        )
+        return 1
+    trailer = co_author_trailer(identity)
+    encoded = trailer.encode("utf-8")
+    if trailer.splitlines() != [trailer] or "\0" in trailer:
+        next_action.report(
+            "観測したモデルと推論量から1行の帰属を作れません。",
+            next_action="ホストの実行記録を確認してからcommitだけを再実行してください。",
+        )
+        return 1
+    if [line.rstrip(b"\r\n") for line in _CO_AUTHOR_LINE.findall(body)] != [encoded]:
+        updated = git_command.run(
+            [
+                "interpret-trailers",
+                "--no-divider",
+                "--where",
+                "end",
+                "--if-exists",
+                "add",
+                "--if-missing",
+                "add",
+                "--trailer",
+                trailer,
+            ],
+            input=_CO_AUTHOR_LINE.sub(b"", body),
+            env=original,
+            capture_output=True,
+            check=True,
+        )
+        if [line.rstrip(b"\r\n") for line in _CO_AUTHOR_LINE.findall(updated.stdout)] != [encoded]:
+            next_action.report(
+                "Gitのtrailer設定により、観測した帰属行を本文へ1行だけ追加できません。",
+                next_action="Gitのtrailer設定を確認してからcommitだけを再実行してください。",
+            )
+            return 1
+        message_path.write_bytes(updated.stdout)
+        print(f"コミットの帰属行を自動補正しました: {trailer}", file=sys.stderr)
     return 0
 
 
@@ -201,6 +246,13 @@ def is_fixture_repository(root: pathlib.Path, cwd: pathlib.Path, session_id: str
     return fixture_commit_scope.initialized_repository(root, worktree, git_dir, common_dir, objects, session_id, environment)
 
 
+def _is_fixture_commit(original: dict[str, str]) -> bool:
+    cwd = pathlib.Path.cwd()
+    session_id = fixture_commit_scope.session(original)
+    root = fixture_commit_scope.process_scope(original) or session_fixture_scope(cwd, session_id)
+    return root is not None and is_fixture_repository(root, cwd, session_id, original)
+
+
 def _explicit_message(arguments: tuple[str, ...], original: dict[str, str]) -> bytes | None:
     options = tuple(shell_checks_git.git_commit_options(arguments))
     names = {name for name, _ in options}
@@ -244,7 +296,9 @@ def precheck_explicit_message(
         return 0
     if any(_existing_hook(name, directory, original) for name in ("prepare-commit-msg", "commit-msg")):
         return 0
-    return _validate_message(body, original, stage=stage, defer_fixture=True)
+    if _is_fixture_commit(original):
+        return 0
+    return _validate_message(body, original, stage=stage)
 
 
 def precheck_before_slot(arguments: tuple[str, ...]) -> int:
@@ -287,7 +341,8 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     if command is None or command[0] != "commit" or not shell_checks_git.is_new_commit_message(command[1]):
         return 0
     stage = "既存のcommit-msgは終了0。" if forwarded else "既存のcommit-msgはありません。"
-    return _validate_message(pathlib.Path(arguments[0]).read_bytes(), original, stage=stage)
+    message_path = pathlib.Path(arguments[0])
+    return _validate_message(message_path.read_bytes(), original, stage=stage, message_path=message_path)
 
 
 def main() -> int:

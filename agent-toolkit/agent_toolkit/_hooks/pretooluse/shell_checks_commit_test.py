@@ -66,16 +66,6 @@ class TestGitCommitAttribution:
     def test_skips_when_host_identity_is_unobserved(self) -> None:
         assert shell_checks._git_commit_block(shell_checks._git_commit_messages("git commit -m '変更'"), None) is None
 
-    def test_skips_when_commit_attribution_is_explicitly_disabled(self) -> None:
-        assert (
-            shell_checks._git_commit_block(
-                shell_checks._git_commit_messages("git commit -m '変更'"),
-                self._identity,
-                attribution_disabled=True,
-            )
-            is None
-        )
-
 
 class TestGitCommitMessageFormat:
     @pytest.mark.parametrize(

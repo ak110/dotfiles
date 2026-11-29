@@ -23,6 +23,7 @@ lazy from agent_toolkit._hooks import agent_id
 lazy from agent_toolkit._hooks import stop_session as _stop_session
 lazy from agent_toolkit._hooks.background_tasks_notifications import _delivered_user_body
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt, _input_text
 
@@ -79,7 +80,6 @@ def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
 
 
 _PROGRESS_HEADER = '<atk-auto source="progress-self-check" kind="notice">'
-_PROGRESS_BLOCK_SOURCE = "atk-throughput-report"
 _PROGRESS_TAIL_BYTES = 4 * 1024 * 1024
 INITIAL_TARGET_PENDING = "3時間目標: 初回の評価待ち。"
 _ACTION_CATEGORIES = (
@@ -130,9 +130,7 @@ def throughput_records(path: object) -> list[dict]:
         return []
     entries = []
     for line in data.split(b"\n")[bool(offset) :]:
-        if not any(
-            marker in line for marker in (b"progress-self-check", b"send_to_user", b"tool_result", b"atk-throughput-report")
-        ):
+        if not any(marker in line for marker in (b"progress-self-check", b"send_to_user", b"tool_result")):
             continue
         try:
             entry = json.loads(line)
@@ -141,7 +139,6 @@ def throughput_records(path: object) -> list[dict]:
         if isinstance(entry, dict) and not entry.get("isSidechain"):
             entries.append(entry)
     sends = list(delivered_messages(entries))
-    rejections = _report_rejections(entries)
     records: list[dict] = []
     for index, entry in enumerate(entries):
         attachment = entry.get("attachment")
@@ -175,72 +172,58 @@ def throughput_records(path: object) -> list[dict]:
         limit = records[i + 1]["index"] if i + 1 < len(records) else len(entries)
         report = next((body for request, receipt, body in sends if index < request <= receipt < limit), None)
         record["reported"] = report is not None
-        record["already_rejected"] = any(index < attempt <= rejected < limit for attempt, rejected in rejections)
         record["actions"] = _progress_actions(report or "")
     return records
 
 
-def _report_rejections(entries: list[dict]) -> list[tuple[int, int]]:
-    marker = f'<atk-auto source="{_PROGRESS_BLOCK_SOURCE}" kind="block">'
-    rejected = [
-        (request, index)
-        for request, index, _, _, block in _send_attempts(entries)
-        if block.get("is_error") is True and isinstance(content := block.get("content"), str) and marker in content
-    ]
-    for index, entry in enumerate(entries):
-        attachment = entry.get("attachment")
-        if (
-            isinstance(attachment, dict)
-            and attachment.get("type") == "hook_blocking_error"
-            and attachment.get("hookEvent") == "Stop"
-        ):
-            error = attachment.get("blockingError")
-            error = error.get("message") if isinstance(error, dict) else error
-            if isinstance(error, str) and marker in error:
-                rejected.append((index, index))
-    return rejected
-
-
-def throughput_report_check(payload: dict, message: str) -> tuple[str | None, bool]:
+def throughput_report_notice(payload: dict, message: str) -> str | None:
     session = payload.get("session_id")
     if not isinstance(session, str) or not process_loop_session.is_identified_process_loop_session(session, os.environ):
-        return None, False
+        return None
     checks = throughput_records(payload.get("transcript_path"))
-    if not checks or checks[-1]["reported"]:
-        return None, False
-    return _missing_progress(checks, message), checks[-1]["already_rejected"]
+    if not checks or checks[-1]["reported"] or not (gap := _missing_progress(checks, message)):
+        return None
+    checked_at = checks[-1]["time"]
+
+    def claim(state: dict) -> dict | None:
+        last = state.get("throughput_report_notified_at")
+        if isinstance(last, int) and last >= checked_at:
+            return None
+        return {**state, "throughput_report_notified_at": checked_at}
+
+    if session_state.update_state(session, claim):
+        return llm_notice(f"次の報告で補ってください。{gap}", "atk-throughput-report", tag="notice")
+    return None
 
 
 def _missing_progress(checks: list[dict], message: str) -> str | None:
     latest = checks[-1]
+    gaps: list[str] = []
     figures = str(latest["figures"])
     if figures not in message:
-        return f"進捗点検後の最初の報告に、通知の4件数を入れてください: {figures}"
+        gaps.append(f"進捗点検の4件数: {figures}")
     if (bottlenecks := latest.get("bottlenecks")) and bottlenecks not in message:
-        return f"進捗点検で通知した律速の値を入れてください: {bottlenecks}"
+        gaps.append(f"進捗点検の律速: {bottlenecks}")
     conditions = latest["conditions"]
     if not conditions:
-        return None
+        return "\n".join(gaps) or None
     actions = _progress_actions(message)
     if not actions or any(condition not in message for condition in conditions):
-        choices = "、".join(_ACTION_CATEGORIES)
-        return (
+        gaps.append(
             f"該当条件（{'、'.join(sorted(conditions))}）と、打ち手を報告してください。"
             "書式: 打ち手: 分類：対象；変更前→変更後。 "
-            f"分類: {choices}"
+            f"分類: {'、'.join(_ACTION_CATEGORIES)}"
         )
-    for condition in conditions:
-        prior = next(
-            (check for check in reversed(checks[:-1]) if condition != "停滞" or check.get("target")),
-            None,
-        )
-        if prior and condition in prior["conditions"] and actions <= prior["actions"]:
-            return "前の区間と同じ条件が続いています。前の報告とは別の打ち手を実行して1行で報告してください。"
-    return None
-
-
-def throughput_block(reason: str) -> str:
-    return notice.block_formatter(_PROGRESS_BLOCK_SOURCE)(reason, fix="不足した項目を同じ報告に入れてください。")
+    else:
+        for condition in conditions:
+            prior = next(
+                (check for check in reversed(checks[:-1]) if condition != "停滞" or check.get("target")),
+                None,
+            )
+            if prior and condition in prior["conditions"] and actions <= prior["actions"]:
+                gaps.append("前の区間と同じ条件が続いています。前の報告とは別の打ち手を実行して1行で報告してください。")
+                break
+    return "\n".join(gaps) or None
 
 
 def _latest_delivery_error(entries: list[dict]) -> bool | None:
@@ -471,9 +454,6 @@ def evaluate(payload_text: str, *, quiet_intermission: bool = False) -> tuple[st
     ):
         return "approve", ""
     last_message = payload.get("last_assistant_message")
-    gap, rejected = throughput_report_check(payload, last_message if isinstance(last_message, str) else "")
-    if gap:
-        if rejected:
-            return "notify_user", "30分点検の未報告: " + gap
-        return "block", throughput_block(gap)
+    if reminder := throughput_report_notice(payload, last_message if isinstance(last_message, str) else ""):
+        return "notify", reminder
     return "approve", ""

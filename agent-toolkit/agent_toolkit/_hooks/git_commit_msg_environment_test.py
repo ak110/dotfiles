@@ -387,11 +387,9 @@ def test_claude_session_hooks_preserve_original_and_legacy_hooks(tmp_path: pathl
     legacy, codex = _install_legacy_hosts(session)
     temporary, temporary_env = _start_temporary_session(tmp_path, session)
 
-    head = git_output(session.repository, "rev-parse", "HEAD")
-    bad_commit = ("commit", "--allow-empty", "-m", "帰属がない")
-    blocked = _session_git(session.repository, temporary_env, session.environment, *bad_commit)
-    assert blocked.returncode != 0 and session.trailer in blocked.stderr
-    assert git_output(session.repository, "rev-parse", "HEAD") == head
+    added = _session_git(session.repository, temporary_env, session.environment, "commit", "--allow-empty", "-m", "試験")
+    assert added.returncode == 0 and session.trailer in added.stderr
+    assert git_output(session.repository, "show", "-s", "--format=%B") == f"試験\n\n{session.trailer}"
 
     shutil.rmtree(temporary)
 
@@ -433,11 +431,6 @@ def test_claude_session_hooks_require_environment_and_match_child_attribution(
 ) -> None:
     session = claude_session
     head = git_output(session.repository, "rev-parse", "HEAD")
-    bad_commit = ("commit", "--allow-empty", "-m", "帰属がない")
-    blocked = _session_git(session.repository, session.env_file, session.environment, *bad_commit)
-    assert blocked.returncode != 0 and session.trailer in blocked.stderr
-    assert git_output(session.repository, "rev-parse", "HEAD") == head
-
     for setup in (
         "unset AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT",
         "export AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT=''",
@@ -452,7 +445,7 @@ def test_claude_session_hooks_require_environment_and_match_child_attribution(
     child_trailer = co_author_trailer(RuntimeIdentity("claude", "claude-opus-5-5", "high", "observed"))
     record = {
         "tool_name": "Bash",
-        "tool_input": {"command": f"git commit --allow-empty -m 試験 -m {shlex.quote(child_trailer)}"},
+        "tool_input": {"command": "git commit --allow-empty -m 試験"},
         "cwd": str(session.repository),
         "session_id": "stable",
         "agent_id": "child",
@@ -507,10 +500,9 @@ def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribu
         assert rejected_format.returncode != 0 and "空行" in rejected_format.stderr
         assert git_output(fixture, "rev-parse", "HEAD") == head
 
-        ordinary_head = git_output(session.repository, "rev-parse", "HEAD")
         ordinary = _session_git(session.repository, session.env_file, environment, *commit)
-        assert ordinary.returncode != 0 and session.trailer in ordinary.stderr
-        assert git_output(session.repository, "rev-parse", "HEAD") == ordinary_head
+        assert ordinary.returncode == 0 and session.trailer in ordinary.stderr
+        assert session.trailer in git_output(session.repository, "show", "-s", "--format=%B")
 
         existing_hook = fixture / ".git/hooks/commit-msg"
         existing_hook.write_text("#!/bin/sh\necho fixture-hook-rejected >&2\nexit 41\n", encoding="utf-8")
@@ -523,5 +515,5 @@ def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribu
 
     existing_hook.unlink()
     expired = _session_git(fixture, session.env_file, environment, *commit)
-    assert expired.returncode != 0 and session.trailer in expired.stderr
-    assert git_output(fixture, "rev-parse", "HEAD") == head
+    assert expired.returncode == 0 and session.trailer in expired.stderr
+    assert session.trailer in git_output(fixture, "show", "-s", "--format=%B")
