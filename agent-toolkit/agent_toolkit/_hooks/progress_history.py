@@ -3,13 +3,36 @@ import json
 import os
 import pathlib
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 
 _MAX_RECORD_BYTES = 512 * 1024
+
+
+def evidence_field(lines: Sequence[str], name: str, *, bullet: bool = True) -> str | None:
+    prefix = f"{'- ' if bullet else ''}{name}: "
+    values = [line.removeprefix(prefix).strip() for line in lines if line.startswith(prefix)]
+    return values[0] if len(values) == 1 else None
+
+
+def review_requests(
+    head: str, round_number: str, followups: Sequence[str]
+) -> tuple[dict[str, set[str]], list[tuple[str, str] | None], tuple[str, str]]:
+    rounds = {head: {round_number}}
+    requests: list[tuple[str, str] | None] = [(head, round_number)]
+    for followup in followups:
+        lines = followup.partition("\n## 補足\n")[0].splitlines()
+        if not lines or lines[0] != "再レビューせよ":
+            requests.append(None)
+            continue
+        round_number = evidence_field(lines[1:], "round", bullet=False) or ""
+        head = evidence_field(lines[1:], "対象HEAD", bullet=False) or head
+        rounds.setdefault(head, set()).add(round_number)
+        requests.append((head, round_number))
+    return rounds, requests, (head, round_number)
 
 
 def review_response_times(

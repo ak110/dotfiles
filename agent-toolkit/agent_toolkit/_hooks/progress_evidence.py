@@ -8,14 +8,20 @@ import os
 import pathlib
 import re
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from functools import cache, partial
 from typing import TYPE_CHECKING, Literal
 
 from agent_toolkit._common import json_lines, task_documents
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
-from agent_toolkit._hooks.progress_history import checked, read_timestamp, review_response_times
+from agent_toolkit._hooks.progress_history import (
+    checked,
+    evidence_field,
+    read_timestamp,
+    review_requests,
+    review_response_times,
+)
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
@@ -645,47 +651,49 @@ def _read_review(result: Assignments, session: str, info: ResumeInfo, inputs: di
     if "\n## 前任からの引き継ぎ\n" in info.launch_info.prompt:
         result.handoffs[session] = info.launch_info.created_at
     problem = None
-    expected_head = inputs.get("対象HEAD", "")
-    round_number = inputs.get("round", "1")
-    rounds = {expected_head: {round_number}}
-    turn_inputs: list[tuple[str, str] | None] = [(expected_head, round_number)]
-    for followup in info.launch_info.followup_prompts:
-        lines = followup.partition("\n## 補足\n")[0].splitlines()
-        is_review = bool(lines and lines[0] == "再レビューせよ")
-        if is_review:
-            round_number = evidence_field(lines[1:], "round", bullet=False) or ""
-            expected_head = evidence_field(lines[1:], "対象HEAD", bullet=False) or expected_head
-            rounds.setdefault(expected_head, set()).add(round_number)
-        turn_inputs.append((expected_head, round_number) if is_review else None)
-    if not active and info.status in {"failed", "interrupted"}:
+    rounds, requests, (expected_head, round_number) = review_requests(
+        inputs.get("対象HEAD", ""), inputs.get("round", "1"), info.launch_info.followup_prompts
+    )
+    exact = len(requests) == info.turn_seq
+    latest = max(turn for turn, request in enumerate(requests, 1) if request) if exact else info.turn_seq
+    if latest == info.turn_seq and not active and info.status in {"failed", "interrupted"}:
         problem = "実行レビューの終了を確認（結果なし）"
     history: set[int] = set()
+    earlier_result: tuple[str, str | None] | None = None
     for turn, response in info.launch_info.final_responses:
-        fields = _review_fields(session, response)
-        if fields is None:
+        candidate = requests[turn - 1] if exact and 1 <= turn <= info.turn_seq else None
+        if (exact and candidate is None) or (fields := _review_fields(session, response)) is None:
             continue
         reviewed_head, remaining = fields
+        review_round = candidate[1] if candidate else round_number
+        failure = f"実行レビュー第{review_round}回の未解決{remaining}件"
         if turn == info.turn_seq and not active and info.status == "completed":
             expected_head = reviewed_head
-            if remaining and re.fullmatch(r"[0-9]{1,6}", round_number) and int(round_number) > 1:
-                problem = f"実行レビュー第{round_number}回の未解決{remaining}件"
+            if remaining and re.fullmatch(r"[0-9]{1,6}", review_round) and int(review_round) > 1:
+                problem = failure
                 result.review_failures[(session, turn)] = when
-        elif remaining and turn < info.turn_seq:
-            candidates = rounds.get(reviewed_head, set())
-            if len(turn_inputs) == info.turn_seq and turn > 0:
-                request = turn_inputs[turn - 1]
-                if request is None:
-                    continue
-                candidates = {request[1]} if request[0] == reviewed_head else set()
+        elif turn < info.turn_seq:
+            candidates = (
+                ({review_round} if candidate[0] == reviewed_head else set()) if candidate else rounds.get(reviewed_head, set())
+            )
             later = {value for value in candidates if re.fullmatch(r"[0-9]{1,6}", value) and int(value) > 1}
-            if later and candidates == later:
+            if remaining and later and candidates == later:
                 history.add(turn)
-            elif later or not candidates:
+            elif remaining and (later or not candidates):
                 result.review_history_missing = True
-    if history:
-        timestamps = review_response_times(session, info.engine, history, info.launch_info.final_responses, now)
+            if turn == latest and candidates:
+                earlier_result = reviewed_head, failure if remaining and later else None
+    if history or earlier_result is not None:
+        wanted = history | {latest} if earlier_result is not None else history
+        timestamps = review_response_times(session, info.engine, wanted, info.launch_info.final_responses, now)
         result.review_failures.update({(session, turn): timestamps[turn] for turn in history & timestamps.keys()})
         result.review_history_missing |= not history <= timestamps.keys()
+        if earlier_result is not None and latest in timestamps:
+            when, (expected_head, problem) = timestamps[latest], earlier_result
+        elif latest != info.turn_seq:
+            return
+    elif latest != info.turn_seq:
+        return
     if previous is None or previous[0] < when:
         result.latest_review[cwd] = (when, expected_head, problem)
 
@@ -979,12 +987,6 @@ def reflection(
     if reflected_at is None:
         return None, waiting_flag, None
     return True, waiting_flag, max(reflected_at, wait_until) if wait_until is not None else None
-
-
-def evidence_field(lines: Sequence[str], name: str, *, bullet: bool = True) -> str | None:
-    prefix = f"{'- ' if bullet else ''}{name}: "
-    values = [line.removeprefix(prefix).strip() for line in lines if line.startswith(prefix)]
-    return values[0] if len(values) == 1 else None
 
 
 def read_reflections(scope: RepositorySnapshot, observations: frozenset[str], now: float) -> dict[str, Reflection]:

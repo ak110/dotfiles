@@ -243,7 +243,7 @@ def test_review_health_uses_current_review_result_not_predecessor(tmp_path, monk
 
 @pytest.mark.parametrize(
     ("same_head", "initial_round", "supplement"),
-    [(False, 2, False), (True, 1, False), (True, 2, False), (True, 1, True)],
+    [(False, 2, ""), (True, 1, ""), (True, 2, ""), (True, 1, "between"), (True, 1, "after")],
 )
 def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, same_head, initial_round, supplement):
     from agent_toolkit._common import session_record_paths  # pylint: disable=import-outside-toplevel
@@ -281,10 +281,16 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
     if same_head:
         followups = (f"再レビューせよ\nround: {initial_round + 1}\n対象HEAD: {first_head}", *followups)
     first_turns = ((1, first),) if same_head else ()
-    if supplement:
+    if supplement == "between":
         followups = ("補足: 先ほどの根拠を確認", *followups)
         first_turns += ((2, "根拠を確認した。"),)
-    failure_turn = 3 if supplement else 2
+    failure_turn = 3 if supplement == "between" else 2
+    final_body = passed
+    if supplement == "after":
+        followups = (*followups[:-1], "補足: 先ほどの結論を再掲")
+        final_body = failed
+        with record.open("a", encoding="utf-8") as stream:
+            stream.write(entry("1970-01-01T01:00:00+00:00", final_body))
     info = ResumeInfo(
         "codex",
         str(tmp_path),
@@ -295,7 +301,7 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
         failure_turn + 1,
         "completed",
         LaunchInfo(
-            final_responses=first_turns + ((failure_turn, failed), (failure_turn + 1, passed)),
+            final_responses=first_turns + ((failure_turn, failed), (failure_turn + 1, final_body)),
             followup_prompts=followups,
         ),
         session_updated_at="1970-01-01T01:00:00+00:00",
@@ -308,7 +314,10 @@ def test_review_history_keeps_the_previous_failed_turn(tmp_path, monkeypatch, sa
     if repeated:
         expected[("review", 1)] = 1800.0
     assert assigned.review_failures == expected
-    assert assigned.latest_review[tmp_path] == (3600.0, final_head, None)
+    if supplement == "after":
+        assert assigned.latest_review[tmp_path] == (3000.0, first_head, "実行レビュー第2回の未解決2件")
+    else:
+        assert assigned.latest_review[tmp_path] == (3600.0, final_head, None)
     assert not assigned.review_history_missing
 
     if repeated:
