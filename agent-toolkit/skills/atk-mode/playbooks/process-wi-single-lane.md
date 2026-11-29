@@ -24,7 +24,6 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
   計画の起草後は本書の実行順へ戻り、主作業ツリーで実装する。
 - 処理対象WI一覧のstemは`dd-HHmm_process-wi-single-lane`とし、実行レビューのレビューイーはメインとする。
 - Codex環境では、`agent-toolkit:atk-mode/playbooks/write-plan.md`が専用処理に定めるUWIの記録と暫定判断の規則を本処理にも適用する。
-- バージョンは、対象リポジトリのバージョンの採番に関する規範のうち単一worktree向けの一般原則に従い、実装の段階でメインが更新する。
 
 ## 処理の振り分け
 

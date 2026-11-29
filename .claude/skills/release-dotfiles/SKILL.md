@@ -21,7 +21,7 @@ description: >
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
 通常変更をまとめてPR・CI・同期の固定費を抑えながら、公開済みの変更を`master`で待たせすぎないため、3時間を目安にまとめ、6時間以内にマージする。
 統括が公開単位のCI成功時と30分点検で判定し、公開を委譲する時は、公開担当にCI成功直後の判定と、必要なPRの作成・マージ・検収を割り当てる。
-この範囲に当たらない作業では、リリースPRを手で作り、マージの後は`merge-pr`の手順でブランチの同期、CI、必要なリリースを検収する。
+この範囲に当たらない作業では、手順4で採番してからリリースPRを手で作り、マージの後は`merge-pr`の手順でブランチの同期、CI、必要なリリースを検収する。
 
 1. `develop`へpushする前に、`rust/claude-statusline/`配下の差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`rust/claude-statusline/Cargo.toml`の`version`を上げる。
    `release-statusline.yaml`は差分のあるマージごとに`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
@@ -48,11 +48,16 @@ description: >
    公開担当は対象の差分・CI・緩和策から、未修正の支障、今出す危険、待つ損失を比べ、結論を同じ記録へ残す（`agent-toolkit:atk-mode/references/report-formats.md`「判断の根拠の引き継ぎ」）。
    統括はその根拠で判断・報告し、時間条件への該当やCI未達だけをユーザーへの影響の説明に代えない。
    リリースを見送る場合も、CIが成功した`develop`の公開単位は手順6で反映する。
-`master`へ反映する時に、配布プラグインの採番を済ませる。
-`develop`の配布物に差分があり公開版が上がっていなければ、[配布への反映](../agent-toolkit-edit/references/distribution.md#バージョン更新)に従って採番する。
-採番した候補を`develop`から送る場合は、その候補を検証・公開し、CI成功を確認して手順4へ進む。
+4. `master`向けリリースPRを作る前にだけ、配布プラグインを採番する。
+   通常の`develop`へのpushでは公開版を据え置く。
+   手順2の両OIDの差分から、[配布への反映](../agent-toolkit-edit/references/distribution.md#判定基準)に従って対象と種別を決める。
+   対象のプラグインごとに、`develop`のリリース候補で`uv run --frozen python scripts/agent_toolkit_bump.py --plugin <プラグイン名> <patch|minor|major>`を実行する。
+   公開済み`master`に対して必要な種別以上の更新が候補にあれば、スクリプトは版数を変えない。
+   採番したら[生成物を同期](../agent-toolkit-edit/references/distribution.md#生成物の同期)し、検証してcommitする。
+   その候補を`develop`へpushし、CI成功を確認して手順2の両OIDを取り直す。
+   PRの`plugin-version`が版数の据え置きを検出したら、同じ手順で対象を採番し、候補を更新する。
 
-4. 同じheadとbaseを持つopenなPRを確かめる。
+   同じheadとbaseを持つopenなPRを確かめる。
    照会・作成の直前に手順2の両OIDを確かめ直し、変わっていれば判定し直す。
    PRのheadの完全OIDが判定に使ったCI成功のOIDと一致することをマージへ渡す前に確認する。
    1件なら再利用し、複数なら候補の番号とURLを報告して停止する。

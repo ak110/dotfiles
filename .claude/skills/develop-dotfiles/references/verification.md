@@ -118,10 +118,10 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 既存の別のpre-pushフックは上書きしない。
 送信先の `master` に比較基点が無いときは検査を失敗にする。
 
-1. 統合差分の配布対象ごとに採番の要否を確定し、レーンからの引き渡しと比べる。
-   `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」の手順1の採番をpushの前に適用し、最終の検証のpyfltrへ`--enable=statusline-version`を指定する。
+1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」の手順1に従ってpushの前に採番する。
+   最終の検証のpyfltrへ`--enable=statusline-version`を指定する。
    同チェックは通常は無効のまま保ち、他の全体検証の成功と同チェックの成功を分けて扱う。
-2. 採番と生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」で選び直す。
+2. 必要な生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」で選び直す。
    以降の手順の成功だけを受理の根拠とし、HEADが変わったら影響を受けた検証を選び直す。
    複数群を合わせた候補は、単一レーンでも[検証コマンドの実行](verification-execution.md#検証コマンドの実行)の合成版の手順を使う。
    単一の変更でも、公開する候補と比較元の差分から直接読む試験と`pyright`の対象となる派生実装を選ぶ。
