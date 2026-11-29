@@ -13,6 +13,7 @@ from agent_toolkit import atk
 from agent_toolkit._agents_server import commands as _agents
 from agent_toolkit._atk import worktree_stash as _worktree_stash
 from agent_toolkit._atk.managed_temp import auto_sweep, sweep
+from agent_toolkit._common import periodic_recheck
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._hooks import user_prompt_submit
 from agent_toolkit._testing.atk_support import _FIXED_DT, _isolate_agent_and_managed_temp_environment
@@ -149,6 +150,22 @@ class TestWaitScheduleParser:
         assert buckets == ["main"]
         assert payload["cron"] == "*/3 * * * *"
         assert payload["prompt"].split("\n", 1)[0] == user_prompt_submit.PERIODIC_RECHECK_MARKER
+
+    def test_prompt_only_skips_schedule_resolution_and_sweep(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        def unexpected_schedule(request_bucket: str) -> str:
+            pytest.fail(f"共通promptの取得でcron式を解決した: {request_bucket}")
+
+        def unexpected_sweep(_now: object) -> None:
+            pytest.fail("共通promptの取得でmanaged-tempの掃引を要求した")
+
+        monkeypatch.setattr(_wait_schedule, "get_schedule", unexpected_schedule)
+        monkeypatch.setattr(auto_sweep, "schedule", unexpected_sweep)
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wait-schedule", "--prompt-only"], home=tmp_path)
+        assert exc_info.value.code == 0
+        assert json.loads(capsys.readouterr().out) == periodic_recheck.PERIODIC_RECHECK_PROMPT
 
     @pytest.mark.parametrize("argv", [["wait-schedule"], ["agents", "wait"]])
     def test_requests_background_sweep_before_dispatch(
