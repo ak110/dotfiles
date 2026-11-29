@@ -3,23 +3,15 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""配布プラグインの版数を据え置いたまま配布物を変更した公開を検出する。
+"""masterへの反映で配布プラグインの版数が上がっていることを確かめる。  pyfltr: allow-comment
 
 対象は`.claude-plugin/marketplace.json`の`plugins[]`が`source`で指すプラグイン（agent-toolkit、agent-basics）である。
-Codexの導入処理は版数の不一致だけで再導入するため、版数を据え置いた変更は稼働環境へ届かない。
-そこでプラグインroot配下の差分は、`*_test.py`だけの差分を除き、コメント・docstring・文書・内部整理も含めて
-版数更新を要する変更として扱う。判定基準は`.claude/skills/agent-toolkit-edit/references/distribution.md`「判定基準」と一致させる。
+master向けのPRとmasterへのpushで、配布物に差分があれば公開用の版数が上がっていることを確かめる。
+差分の判定は `.claude/skills/agent-toolkit-edit/references/distribution.md`「判定基準」と一致させる。
 
-CIの`plugin-version` jobと、公開担当がpush前のローカル検証で明示的に有効化するpyfltrの`plugin-version`が呼ぶ。
-
-- 比較基点: 環境変数`BASE_SHA`があればそのcommit（CIではpush前のリモート先端`github.event.before`）。
-  無ければ現在のブランチのupstreamを`git fetch --no-tags`で取得した先端（公開先の最新の公開済みcommit）とする
-- 比較先: 環境変数`CURRENT_SHA`があればそのcommit、無ければ作業ツリー（未commitの変更と未追跡ファイルを含む）とする
-- プラグインごとに、差分があり基点と比較先の`.claude-plugin/plugin.json`の`version`が等しければ失敗とする
-
-`develop`は公開ごとに稼働環境へ導入されるため、masterとの合流点ではなく公開先の直前の公開済みcommitと比べる。
-全0のOID（新規ブランチのpush）、解決できないOID、upstreamの不在、`git`の失敗は成功扱いにせず、
-失敗した操作を標準エラーへ書いて終了コード2で終える。検査を黙って通過させないためである。
+CIでは比較基点を`BASE_SHA`、マージ候補またはpushしたcommitを`CURRENT_SHA`で指定する。
+手元で明示的に検査する場合は、既定でorigin/masterの最新の先端と作業ツリーを比較する。
+pre-pushは宛先がmasterの非削除行だけを、Gitが渡す新旧OIDで検査する。
 """
 
 from __future__ import annotations
@@ -106,19 +98,8 @@ def _base_revision(repo_root: pathlib.Path) -> str:
                 "BASE_SHAへ公開先の直前の公開済みcommitを指定して再実行してください"
             )
         return _commit(repo_root, base_sha, f"BASE_SHA（{base_sha}）の解決")
-    head = _require(_git(repo_root, "symbolic-ref", "--quiet", "HEAD"), "現在のブランチの解決")
-    upstream = _require(
-        _git(repo_root, "for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", head),
-        "upstreamの解決",
-    )
-    remote, _, remote_ref = upstream.partition("\0")
-    if not remote or not remote_ref:
-        raise CheckError(
-            f"{head}にupstreamが設定されていない。`git branch --set-upstream-to=<remote>/<branch>`で公開先を設定するか、"
-            "BASE_SHAへ公開先の最新の公開済みcommitを指定して再実行してください"
-        )
-    _require(_git(repo_root, "fetch", "--no-tags", remote, remote_ref), f"git fetch --no-tags {remote} {remote_ref}")
-    return _commit(repo_root, "FETCH_HEAD", "取得したupstreamの先端の解決")
+    _require(_git(repo_root, "fetch", "--no-tags", "origin", "refs/heads/master"), "公開済みmasterの取得")
+    return _commit(repo_root, "FETCH_HEAD", "取得したmasterの先端の解決")
 
 
 def _changed_files(repo_root: pathlib.Path, base: str, current: str | None, root: str) -> list[str]:
@@ -132,12 +113,19 @@ def _changed_files(repo_root: pathlib.Path, base: str, current: str | None, root
 
 def _version(text: str, source: str) -> str:
     try:
-        return str(json.loads(text)["version"])
+        version = json.loads(text)["version"]
+        if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+            raise ValueError("major.minor.patchの3つの数が必要")
+        return version
     except (ValueError, KeyError, TypeError) as error:
         raise CheckError(
             f"{source}の`version`を読めない: {error}。"
             f"{source}がJSONとして読めて`version`の文字列を持つよう直してから同じ検証コマンドを再実行してください"
         ) from error
+
+
+def _version_numbers(version: str) -> tuple[int, ...]:
+    return tuple(map(int, version.split(".")))
 
 
 def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | None = None) -> list[str]:
@@ -175,11 +163,11 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
             current_version = _version(
                 _require(_git(repo_root, "show", f"{current}:{manifest}"), f"比較先の{manifest}の取得"), manifest
             )
-        if base_version == current_version:
+        if _version_numbers(current_version) <= _version_numbers(base_version):
             listed = "、".join(changed[:5]) + (f"ほか{len(changed) - 5}件" if len(changed) > 5 else "")
             failures.append(
-                f"{name}の配布物に差分があるが版数が{base_version}のまま据え置かれている（{listed}）。"
-                f"基点: {base}。"
+                f"{name}の配布物に差分があるが版数が公開済みの{base_version}を上回っていない"
+                f"（現在: {current_version}、{listed}）。"
                 f"`uv run --frozen python scripts/agent_toolkit_bump.py --plugin {name} <patch|minor|major>` の "
                 "`<patch|minor|major>` を変更に合う種別（修正はpatch、機能追加はminor、明示指定があるときだけmajor）に"
                 "置き換えてリポジトリのルートで実行してください。更新したファイルをコミットしてから再検査してください。"
@@ -187,29 +175,8 @@ def check(repo_root: pathlib.Path, *, base: str | None = None, current: str | No
     return failures
 
 
-def _published_develop(repo_root: pathlib.Path, remote: str | None) -> str:
-    if remote is None:
-        raise CheckError("新規refの公開済み基点が無い。Gitのpre-pushが渡すリモートで検査してください")
-    refs = _require(
-        _git(repo_root, "ls-remote", "--heads", "--", remote, "refs/heads/develop"), "公開先のdevelopの照会"
-    ).splitlines()
-    if len(refs) != 1 or not refs[0].endswith("\trefs/heads/develop"):
-        raise CheckError("公開先にdevelopが無く、新規refの公開済み基点を確定できません")
-    return _commit(repo_root, refs[0].split("\t", 1)[0], "公開先developの解決（未取得なら先にgit fetch）")
-
-
-def _shared_push_base(repo_root: pathlib.Path, published: str, current: str) -> str:
-    bases = _require(
-        _git(repo_root, "merge-base", "--all", published, current), "公開済みdevelopとの共通祖先の解決"
-    ).splitlines()
-    if len(bases) != 1:
-        raise CheckError("公開済みdevelopと新規refの共通祖先を一意に確定できません")
-    return bases[0]
-
-
-def check_push(repo_root: pathlib.Path, lines: Iterable[str], remote: str | None = None) -> list[str]:
+def check_push(repo_root: pathlib.Path, lines: Iterable[str]) -> list[str]:
     failures: list[str] = []
-    published = None
     for line in lines:
         fields = line.split()
         if len(fields) != 4:
@@ -217,11 +184,8 @@ def check_push(repo_root: pathlib.Path, lines: Iterable[str], remote: str | None
         _local_ref, local_oid, remote_ref, remote_oid = fields
         if any(re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", oid) is None for oid in (local_oid, remote_oid)):
             raise CheckError("Gitのpre-push入力に完全なOIDが必要")
-        if remote_ref != "refs/heads/develop" or _ZERO_OID.fullmatch(local_oid):
+        if remote_ref != "refs/heads/master" or _ZERO_OID.fullmatch(local_oid):
             continue
-        if _ZERO_OID.fullmatch(remote_oid):
-            published = published or _published_develop(repo_root, remote)
-            remote_oid = _shared_push_base(repo_root, published, local_oid)
         failures.extend(f"{remote_ref}: {failure}" for failure in check(repo_root, base=remote_oid, current=local_oid))
     return failures
 
@@ -237,11 +201,7 @@ def main() -> int:
             _require(_git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel"), "git rev-parse --show-toplevel")
         )
         arguments = sys.argv[1:]
-        failures = (
-            check_push(repo_root, sys.stdin, arguments[2] if len(arguments) == 3 else None)
-            if arguments[:1] == ["--pre-push"]
-            else check(repo_root)
-        )
+        failures = check_push(repo_root, sys.stdin) if arguments[:1] == ["--pre-push"] else check(repo_root)
     except CheckError as error:
         print(str(error), file=sys.stderr)
         return 2

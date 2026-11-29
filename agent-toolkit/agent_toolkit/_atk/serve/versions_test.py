@@ -109,13 +109,30 @@ def test_agents_digest_matches_published_modules_and_detects_local_changes(publi
     _origin, checkout, published = publication
     root = checkout / "agent-toolkit"
     module = root / "agent_toolkit" / "main.py"
-    version = "1.0.0"
+    version = "1.0.0.1"
     generation = code_digest(version, [(module.relative_to(root), module.read_bytes())])
     expected = versions.published_plugin(checkout, published)
     assert expected == f"{version}/{generation}"
 
     changed_generation = code_digest(version, [(module.relative_to(root), b"locally modified")])
     assert versions.VersionCheck("agents_server", f"{version}/{changed_generation}", expected).status == "mismatch"
+
+
+def test_unbumped_develop_publications_distinguish_runtime_versions(publication):
+    origin, checkout, first = publication
+    previous = versions.published_plugin(checkout, first)
+    assert previous is not None and previous.startswith("1.0.0.1/")
+    git(origin, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "update")
+    git(checkout, "pull", "--ff-only")
+    current = versions.latest_published(checkout)
+    expected = versions.published_plugin(checkout, current)
+    assert expected is not None and expected.startswith("1.0.0.2/")
+    result = versions.VersionCheck("agents_server", previous, expected)
+    assert result.status == "mismatch"
+    assert "稼働バージョン: 1.0.0.1、公開バージョン: 1.0.0.2" in result.message()
+    git(checkout, "switch", "-c", "master")
+    released = versions.published_plugin(checkout, current)
+    assert released is not None and released.startswith("1.0.0/")
 
 
 def test_startup_revision_does_not_identify_dirty_package(publication):

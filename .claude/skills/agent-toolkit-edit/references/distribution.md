@@ -13,20 +13,21 @@
 
 ## 判定基準
 
-配布側のバージョンが変わらないと、`claude plugin update`もCodexの導入処理も既存の配布物を使い続ける。
-バージョンの更新は公開前に生成と一緒に確かめる（原則4）。
+`master`へ反映する時に公開版のバージョンを更新する。
+`develop`では、`update-dotfiles`がコミット数を付けた開発版（例: `2.322.3.123`）をローカル導入用に生成する。
+Claude CodeとCodexはそこから導入し、新しく起動したagents_serverも開発版に対応する保持先を使う。
 
 dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案する時も確認する時も `operate-ak110-projects` の個人プロジェクト共通方針に従う。
 同スキルの `references/release-operations.md`「実施」2を読む。
 プラグインのバージョン付けはSemVerに従わない。
 ほぼ全面的な書き直しや再構築の場合だけMAJORを使い、それ以外は互換性を壊す変更も含めてMINORかPATCHを選ぶ。
 
-プラグインのディレクトリ配下に差分がある変更では、`*_test.py`だけの差分を除き、公開前にバージョンを上げる。
+プラグインのディレクトリ配下に差分がある変更では、`*_test.py`だけの差分を除き、masterへの反映前にバージョンを上げる。
 `implement` のマージ用ブランチではバージョンを上げず、更新種別と根拠をAWIに書く。
-統括は`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」に従い、公開直前にバージョンと生成物の更新を1つのcommitとして検証・統合する。
+統括は`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」に従い、masterへの反映前にバージョンと生成物の更新を1つのcommitとして検証・統合する。
 コメント、docstring、文書、誤字、入出力を変えない内部整理の差分も対象とする。
 `.chezmoi-source/`のchezmoi配布物、`bin/`のCLIラッパー、`scripts/`の補助スクリプトだけの変更は対象外とし、バージョンを据え置く。
-この条件は`scripts/check_plugin_version.py`がCIの`plugin-version` jobとpyfltrの`plugin-version`で検査し、据え置いた差分を失敗にする。
+この条件は`scripts/check_plugin_version.py`がmaster向けPRとmasterへのpushの`plugin-version` job、および手元で明示実行するpyfltrの`plugin-version`で検査し、据え置いた差分を失敗にする。
 
 - PATCH（`+0.0.1`）: 不具合修正、hookの改善、検出の調整、文言の修正、既存の見出しの中での規範の補強などの軽微な変更。
 - MINOR（`+0.1.0`）: 機能の追加、検出範囲の大幅な拡大、`description`の変更、節の新設などの規模の大きい変更。
@@ -74,7 +75,7 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
 
 ## バージョン更新
 
-変更のあるプラグインごとに、pushの前に次の順で進める。
+変更のあるプラグインごとに、masterへの反映前に次の順で進める。
 
 1. 本書「判定基準」で種別を決める。
    `agent-toolkit:atk-mode`の作業`process-wi`では、採番するレーン担当が統括の確定した種別を使う。
@@ -92,11 +93,11 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
 5. 本書「plan modeでの取り扱い」の手順3の完了条件と、生成結果の一致を確かめる。
    続けて`.claude/skills/develop-dotfiles/references/verification.md`「検証コマンドの実行」の特定ファイルに限る形式で、SSOTテストを含む動作検証を行う。
 
-### 未プッシュ範囲での統合
+### リリース前の採番の統合
 
-`scripts/agent_toolkit_bump.py`は、未pushのcommitの範囲に指定と同じか上位の種別の更新が既にあれば、何もせずに終わる。
+`scripts/agent_toolkit_bump.py`は、公開済みmasterより指定と同じか上位の種別の更新が既にあれば、何もせずに終わる。
 後続の編集ごとに更新し直す必要は無く、種別を上げる時だけ上位の種別で実行する。
-`git push`の後のcommitは、新しい未pushの範囲として扱う。
+masterを更新した後は、新しい公開版を基点にする。
 
 ## 競合解決と統合後の確認
 

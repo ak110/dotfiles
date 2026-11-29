@@ -114,9 +114,9 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 
 `make setup` はバージョン検査のGit pre-pushフックを導入する。
 既存の公開用checkoutでは、反映後の最初のpushより先に `make install-plugin-version-hook` で導入する。
-フックは作業ツリーではなく、送信先が `refs/heads/develop` の非削除行の新旧OIDを検査する。
+フックは作業ツリーではなく、送信先が `refs/heads/master` の非削除行の新旧OIDを検査する。
 既存の別のpre-pushフックは上書きしない。
-送信先の `develop` を新設するときは、公開済みdevelopと送るcommitの一意な共通祖先と比べ、基点を特定できない場合は検査を成功扱いにしない。
+送信先の `master` に比較基点が無いときは検査を失敗にする。
 
 1. 統合差分の配布対象ごとに採番の要否を確定し、レーンからの引き渡しと比べる。
    `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」の手順1の採番をpushの前に適用し、最終の検証のpyfltrへ`--enable=statusline-version`を指定する。
@@ -140,24 +140,20 @@ push前の検証は`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI�
 2. 生成型を前提とする`function-hooks-types`を単独で先に実行する（`uv run --frozen pyfltr run --commands=function-hooks-types`）。
    型が未展開で終了2になったら、本書「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を用意して`FUNCTION_HOOKS_TYPES`で渡し、同じコマンドを再実行する。
 3. CIのpyfltrで無効にしている残りのチェックを実行する。
-   通常の作業ブランチでは次のコマンドを使う。
+   `develop`へのpushでは次のコマンドを使う。
 
    ```bash
-   uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version,plugin-version --enable=statusline-version,plugin-version
+   uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version --enable=statusline-version
    ```
 
-   固定OIDを送る場合は、検証用worktreeのHEADが送る候補の完全OIDと一致し、変更が残っていないことを確かめる。
-   今回の宛先の直前の公開済み完全OIDを`base`、実際に送る候補の完全OIDを`candidate`に置く。
-   候補のupstreamや別の公開先の先端で代用しない。
-   次の2回で3チェックを各1回実行する。
-   固定した2つのOIDは`plugin-version`だけに渡し、`statusline-version`は従来どおり`origin/master`との共通祖先を基点にする。
+   `master`への反映時は公開済み`master`を`base`、反映する候補を`candidate`に置き、プラグインの版数を確かめる。
+   固定OIDで検証する時は、検証用worktreeのHEADが候補に一致し、変更が残っていないことを確認する。
 
    ```bash
-   env -u BASE_SHA -u CURRENT_SHA uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version --enable=statusline-version
    BASE_SHA="$base" CURRENT_SHA="$candidate" uv run --frozen pyfltr run --commands=plugin-version --enable=plugin-version
    ```
 
-   両方の結果を確認してから公開へ進む。
+   検証結果を確かめてから公開へ進む。
 4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、認可済みの候補branchの既存CIで、公開branchへ反映する前にWindows側を確かめる。
    Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:writing-standards/references/testing.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
 
@@ -176,7 +172,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `update-dotfiles-upgrade (windows)`: Windowsでの以前のバージョンからのupdate-dotfilesによる更新の検証。
 - `test-linux`: `install.sh`とchezmoiの実際の適用の確認。
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
-- `plugin-version`: `develop`へのpushで、push前の公開済みcommitとagent-toolkit・agent-basicsの配布物の差分とバージョンを比べる。
+- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインの版数が上がっていることを確かめる。
 - `browser-e2e`: 実際のブラウザーによるE2Eテスト（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が選ぶ。
@@ -205,7 +201,7 @@ LinuxでDockerを使った結果は、Windowsの非昇格更新の証拠にし�
 
 `uv run --no-sync python .claude/skills/develop-dotfiles/scripts/ci_pytest_scope.py toolkit`はCI定義のtoolkitの対象と分割を表示する。
 直下の全件は`root`を指定する。
-CIが履歴を復元して絞る場合は、その履歴を用意した上で`root --impact-base BASE_OID`を`--collect-only`か`--run`と併用する。
+CIが履歴を復元して限定する場合は、その履歴を用意した上で`root --impact-base BASE_OID`を`--collect-only`か`--run`と併用する。
 `--collect-only`でテストIDを取得し、`--run`で同じ対象を実行する。
 CI定義から選定できない時は、パス指定を別に作って同じ範囲と扱わない。
 変更前の文面を使う未変更のテストの候補は、`--old-text-tests <比較元の完全OID>`で取得する。

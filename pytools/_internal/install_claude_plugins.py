@@ -18,6 +18,7 @@ from pytools._internal import (
     claude_marketplace,
     claude_plugin_references,
     claude_plugin_settings,
+    codex_plugin_manifests,
     common,
     external_pstack,
     external_web_guidance,
@@ -138,6 +139,7 @@ def _install_plugins(initial_enabled: dict[str, bool]) -> tuple[bool, list[str],
         return external_changed, [], 0, 0, False
 
     # 対象プラグインは marketplace.json の plugins[] 全件から動的に決める。
+    dotfiles_root = codex_plugin_manifests.local_marketplace(dotfiles_root)
     target_versions, deprecated_names = _read_target_info(dotfiles_root)
     if not target_versions and not deprecated_names:
         logger.info(

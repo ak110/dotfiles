@@ -20,6 +20,77 @@ from pytools._internal.codex_plugin_manifests_test_helpers import _quality_root 
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
 
+def test_local_develop_marketplace_uses_commit_count_without_modifying_release_manifest(manifest_root: Path) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.com", *args],
+            cwd=manifest_root,
+            check=True,
+            capture_output=True,
+        )
+
+    def version(path: Path) -> str:
+        return json.loads(path.read_text(encoding="utf-8"))["version"]
+
+    mcp_source = manifest_root / subject.MCP_SOURCE
+    config = json.loads(mcp_source.read_text(encoding="utf-8"))
+    config["mcpServers"]["pyfltr"]["args"].append("${CLAUDE_PLUGIN_ROOT}/scripts/launch.py")
+    mcp_source.write_text(json.dumps(config), encoding="utf-8")
+
+    git("symbolic-ref", "HEAD", "refs/heads/develop")
+    git("add", ".")
+    git("commit", "-m", "初回")
+    assert subject.sync(manifest_root, for_install=True)
+    local = subject.local_marketplace(manifest_root)
+    for path in (subject.PLUGIN_SOURCE, subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json"):
+        assert version(local / path) == "1.2.3.1"
+    for path in (subject.BASICS_PLUGIN_SOURCE, subject.BASICS_PLUGIN_TARGET, subject.BASICS_AGENT_PLUGIN_TARGET):
+        assert version(local / path) == "1.0.0.1"
+    assert version(manifest_root / subject.PLUGIN_SOURCE) == "1.2.3"
+    assert version(manifest_root / subject.BASICS_PLUGIN_TARGET) == "1.0.0"
+    assert not subject.sync(manifest_root, for_install=True)
+
+    changed = Path("agent-toolkit/marker.txt")
+    (manifest_root / changed).write_text("新しい配布物", encoding="utf-8")
+    git("add", str(changed))
+    git("commit", "-m", "版数を変えずに更新")
+    assert subject.sync(manifest_root, for_install=True)
+    assert version(local / subject.PLUGIN_SOURCE) == "1.2.3.2"
+    assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい配布物"
+    mcp = (local / subject.CODEX_PLUGIN_ROOT_TARGET / ".mcp.codex.json").read_text(encoding="utf-8")
+    assert "1.2.3.2" in mcp
+
+    git("branch", "-m", "master")
+    assert subject.sync(manifest_root, for_install=True)
+    assert version(local / subject.PLUGIN_SOURCE) == "1.2.3"
+    assert version(local / subject.CODEX_PLUGIN_ROOT_TARGET / ".codex-plugin/plugin.json") == "1.2.3"
+
+
+def test_local_marketplace_is_not_installed_when_snapshot_write_fails(
+    manifest_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert subject.sync(manifest_root, for_install=True)
+    marker = manifest_root / "agent-toolkit/marker.txt"
+    marker.write_text("新しい配布物", encoding="utf-8")
+    atomic_write = subject.common.atomic_write_bytes
+
+    def fail_snapshot_write(target: Path, content: bytes, *, mode: int, tag: str) -> bool:
+        if target.name == marker.name:
+            return False
+        return atomic_write(target, content, mode=mode, tag=tag)
+
+    with monkeypatch.context() as context:
+        context.setattr(subject.common, "atomic_write_bytes", fail_snapshot_write)
+        with pytest.raises(OSError, match="書き込みに失敗"):
+            subject.sync(manifest_root, for_install=True)
+    with pytest.raises(RuntimeError, match="配布物が未完成"):
+        subject.local_marketplace(manifest_root)
+
+    assert subject.sync(manifest_root, for_install=True)
+    local = subject.local_marketplace(manifest_root)
+    assert (local / subject.CODEX_PLUGIN_ROOT_TARGET / marker.name).read_text(encoding="utf-8") == "新しい配布物"
+
+
 def test_basics_outputs_are_generated_without_claude_dependencies(manifest_root: Path) -> None:
     """basicsはskillsだけを持つAgent Plugins/Codex manifestへ投影する。"""
     basics = _basics_plugin_data()
