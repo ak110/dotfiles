@@ -10,10 +10,11 @@ from agent_toolkit._common import completion_exit, session_state
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
-from agent_toolkit._hooks import agents_server_session_advisor, stop, timing
+from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, stop, timing
 from agent_toolkit._hooks import background_tasks as _background_tasks
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
 from agent_toolkit._testing.helpers import _write_transcript, repl_send_to_user_entries
+from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _HOOKS_PATH = pathlib.Path(__file__).resolve().parents[2] / "hooks" / "hooks.json"
 
@@ -582,6 +583,30 @@ def test_stop_checks_pending_delegation_before_plain_completion(monkeypatch):
     result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
     assert result["decision"] == "block"
     assert "未回収の担当がいる。" in str(result["reason"])
+
+
+@pytest.mark.parametrize("broken", ["delegation", "clock"])
+def test_public_stop_checks_completion_ending_even_if_observation_fails(monkeypatch, broken):
+    def unavailable(*_args):
+        raise PermissionError("試験用の参照障害")
+
+    if broken == "delegation":
+        monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", unavailable)
+    else:
+        monkeypatch.setattr(clock_claims, "warning", unavailable)
+    result = _run_hook_in_process(
+        "stop",
+        {
+            "hook_event_name": "Stop",
+            "session_id": "final-completion",
+            "last_assistant_message": "## 作業完了報告\n検証を終えた。",
+        },
+    )
+    assert result.returncode == 0 and not result.stderr
+    response = json.loads(result.stdout or "{}")
+    assert response.get("decision") == "block"
+    assert "固定文がない" in response["reason"]
+    assert COMPLETION_ENDING in response["reason"]
 
 
 def test_stop_warns_about_unverified_clock_claim_in_plain_completion():

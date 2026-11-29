@@ -153,7 +153,7 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
     if targets & recorded_ids or has_recent_completion(session_id, targets, now=now):
         return None
     return _block_notice(
-        f"TaskStopの対象{', '.join(sorted(targets))}には、バックグラウンドタスクの所有記録も停滞検知完了記録も無い。",
+        "TaskStopの対象には、バックグラウンドタスクの所有記録も停滞検知完了記録も無い。",
         fix=(
             "自セッションが起動した対象はバックグラウンドタスクの所有記録に一致する識別子を指定してください。"
             "その他の対象は、`active_tool_uses`と`api_error`が無く活動が止まっていることを確かめて停滞を確定し、"
@@ -163,6 +163,7 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
             "--session-id <現在のCLAUDE_CODE_SESSION_ID> --task-id <停止対象の完全なタスクID>`で作成し、"
             "終了コード0を返した対象だけを5分以内に停止してください。"
         ),
+        details="停止対象: " + ", ".join(sorted(targets)),
     )
 
 

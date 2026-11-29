@@ -186,8 +186,9 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
                 return _block(restriction[0], fix=restriction[1])
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return _block(
-            f"リポジトリの編集可否を確認できない: {error}",
+            "リポジトリの編集可否を確認できない。",
             fix="`atk config repos list`で設定の診断を確認し、登録を直して再実行してください。",
+            details=str(error),
         )
     return None
 

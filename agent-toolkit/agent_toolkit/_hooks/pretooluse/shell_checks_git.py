@@ -409,9 +409,9 @@ def _git_commit_block(
     if len(violations) == 1:
         return _block_notice(violations[0][0], fix=violations[0][1] + retry)
     return _block_notice(
-        f"`commit`のメッセージに違反が{len(violations)}件ある。"
-        + "".join(f"（{number}）{reason}" for number, (reason, _fix) in enumerate(violations, 1)),
-        fix="".join(f"（{number}）{fix}" for number, (_reason, fix) in enumerate(violations, 1)) + retry,
+        f"`commit`のメッセージに違反が{len(violations)}件ある。{violations[0][0]}",
+        fix=violations[0][1] + retry,
+        details="\n".join(f"（{number}）{reason} {fix}" for number, (reason, fix) in enumerate(violations[1:], 2)),
     )
 
 

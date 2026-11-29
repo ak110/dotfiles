@@ -372,10 +372,11 @@ def forget_resends(session_id: str, actor: str, state_key: str) -> None:
 
 def block_formatter(hook_id: str) -> Callable[..., str]:
 
-    def format_block(body: str, *, fix: str) -> str:
+    def format_block(body: str, *, fix: str, details: str = "") -> str:
         if not fix.strip():
             raise ValueError("block通知のfixは空文字列以外で指定する必要がある")
-        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag="block")
+        reason = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag="block")
+        return f"{reason}\n\n{_message_format.llm_notice(details, hook_id)}" if details else reason
 
     return format_block
 
