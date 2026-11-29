@@ -483,7 +483,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
 
                     await self._recheck_send_epoch(identifier, send_epoch)
 
-                    handoff_record: dict[str, Any] | None = None
+                    handoff_record: dict[str, Any] = {}
 
                     async def reserve_handoff(cwd: str) -> None:
                         nonlocal handoff_record
@@ -503,7 +503,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                     async def record_candidate(candidate: SessionState | None) -> None:
                         if not isinstance(predecessor, str):
                             return
-                        assert handoff_record is not None
+                        assert handoff_record
                         if candidate is None:
                             handoff_record.pop("candidate", None)
                         else:
@@ -512,7 +512,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
                     async def finish_handoff(response: dict[str, Any]) -> None:
-                        assert isinstance(predecessor, str) and handoff_record is not None
+                        assert isinstance(predecessor, str) and handoff_record
                         published = response["status"] in {"running", "completed"}
                         if published:
                             successor = response["session_id"]
@@ -543,7 +543,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                             result = await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
                         else:
                             result = await operation
-                    if handoff_record is not None and isinstance(predecessor, str) and handoff_record["state"] == "pending":
+                    if handoff_record and isinstance(predecessor, str) and handoff_record["state"] == "pending":
                         handoff_record["state"] = "unknown"
                         await self.start_requests.update_handoff(predecessor, handoff_record)
                     if params.name == "show" and isinstance(identifier, str):

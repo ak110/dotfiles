@@ -289,7 +289,10 @@ mcp = AgentsServerMCP(
 
 
 start, send_message, collect_handoff, kill, stop_session, list_sessions, show_session = register_session_tools(
-    mcp, lambda: _manager(), lambda: _SERVICE_MANAGERS
+    # テストはリクエストを処理する前の例外を確かめるため、マネージャーの解決自体を差し替える。 pyfltr: allow-comment
+    mcp,
+    lambda: _manager(),  # pylint: disable=unnecessary-lambda
+    lambda: _SERVICE_MANAGERS,
 )
 register_start_request_tools(mcp)
 

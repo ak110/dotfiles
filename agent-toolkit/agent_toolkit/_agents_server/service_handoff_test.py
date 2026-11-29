@@ -13,6 +13,7 @@ import pytest
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import (
+    launch_requests,
     mcp_tools,
     retained_results,
     service_rpc,
@@ -21,7 +22,9 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
+    turn_state,
 )
+from agent_toolkit._agents_server.codex_start import CodexQuotaUnavailable
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._agents_server.service_force import _pending_launch
@@ -137,8 +140,9 @@ async def test_public_continuation_routes_a_new_assignment_or_recovered_preferen
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("confirmed_failure", [True, False])
-async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypatch, confirmed_failure):
+@pytest.mark.parametrize("stage", ["preflight", "candidate-resolution", "excluded", "transport"])
+async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypatch, stage):
+    confirmed_failure = stage != "transport"
     target = {
         "generation": "current",
         "server_instance": "isolated",
@@ -171,7 +175,11 @@ async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypa
             return candidates, {candidate: "利用不可" for candidate in candidates}, preferred
 
         with monkeypatch.context() as unavailable:
-            if confirmed_failure:
+            if stage == "preflight":
+                unavailable.setattr(launch_requests, "check_plugin_commands", AsyncMock(side_effect=OSError("uv --version")))
+            elif stage == "candidate-resolution":
+                unavailable.setattr(manager, "_resolve_start_candidates", AsyncMock(side_effect=ValueError("候補解決失敗")))
+            elif stage == "excluded":
                 unavailable.setattr(manager, "_resolve_start_candidates", exclude_all)
             else:
                 unavailable.setattr(manager, "_start_until_initialized", AsyncMock(side_effect=OSError("応答を喪失")))
@@ -192,9 +200,9 @@ async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypa
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fallback_again", [False, True])
+@pytest.mark.parametrize("outcome", ["recovered", "overloaded", "waiting"])
 async def test_recovered_preference_with_expired_cache_transfers_one_instruction_and_child_result(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fallback_again: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     target = {
         "generation": "current",
@@ -204,8 +212,8 @@ async def test_recovered_preference_with_expired_cache_transfers_one_instruction
     service = _coordinator(tmp_path / "services" / "agents-server", target)
     monkeypatch.setattr(service, "_current", lambda: target)
     monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
-    first, second = ("claude", "first", "high"), ("claude", "second", "medium")
-    candidates: list[state.ModelCandidate] = [second]
+    first, second = ("codex", "first", "high"), ("claude", "second", "medium")
+    candidates: list[state.ModelCandidate] = [first, second]
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
 
     def conversation(identifier: str, engine: Literal["claude", "codex"]) -> tuple[Conversation, FakeBackend]:
@@ -230,12 +238,34 @@ async def test_recovered_preference_with_expired_cache_transfers_one_instruction
 
     try:
         parent, backend = conversation("parent", "claude")
+        codex = FakeBackend(parent.manager.sessions, "codex")
+        install_backend(parent.manager, "codex", codex)
+        codex_start = codex.start
+        claude_start = backend.start
+        quota = {"provider": "openai", "limit_type": "five_hour", "account": "scope"}
+        recovered = AsyncMock(return_value=True)
+        monkeypatch.setattr(codex, "recovered_quota", recovered, raising=False)
+
+        async def exhausted(*_args: Any, **_kwargs: Any) -> state.SessionState:
+            codex.start_calls.append((first[1], first[2], "explore"))
+            raise CodexQuotaUnavailable("usageLimitExceeded", "利用枠の回復を待つ", quota)
+
+        async def wait_for_reset(*args: Any, **kwargs: Any) -> state.SessionState:
+            session = await claude_start(*args, **kwargs)
+            session.hold_result(turn_state.UsageLimitWait({"status": "running"}, asyncio.get_running_loop().time() + 300))
+            session.record_api_error("usage_limit", None)
+            return session
+
+        monkeypatch.setattr(codex, "start", exhausted)
         handoff = tmp_path / "handoff.md"
         handoff.write_text("検証済みの成果と残る作業", encoding="utf-8")
         initial = await call(parent, "start", mode="explore", prompt=f"作業\n引き継ぎ記録先: {handoff}", cwd=str(tmp_path))
         assert not initial.is_error and initial.structured_content is not None
         predecessor = initial.structured_content["session_id"]
         original = parent.manager.sessions[predecessor]
+        assert original.launch_preference is not None and original.launch_preference["reason"] == "usage_limit"
+        assert original.preferred_codex_quota == quota
+        monkeypatch.setattr(codex, "start", codex_start)
 
         source, _ = conversation(predecessor, "codex")
         candidates[:] = [("codex", "child", "high")]
@@ -248,23 +278,12 @@ async def test_recovered_preference_with_expired_cache_transfers_one_instruction
         now = datetime.datetime.now(datetime.UTC)
         original.last_model_response_at = (now - datetime.timedelta(minutes=10)).isoformat()
         candidates[:] = [first, second]
-        peer = state.SessionState(
-            "peer",
-            str(tmp_path),
-            engine=first[0],
-            model=first[1],
-            effort=first[2],
-            model_type=original.model_type,
-            launch_kind=original.launch_kind,
-            last_model_response_at=now.isoformat(),
-        )
-        peer.model_output_observed = True
-        parent.manager.sessions[peer.session_id] = peer
         prompt = "残工程を進める"
         request = await call(parent, "send_message", session_id=predecessor, prompt=prompt, new_assignment=True)
         assert not request.is_error and request.structured_content is not None
         assert request.structured_content["delivery"] == "reply_handoff_required" and backend.send_calls == 0
         assert request.structured_content["handoff_reason"] == "preferred_recovered"
+        recovered.assert_awaited_once_with(quota, str(tmp_path), original.launch_kind, original.model_type)
 
         resolve = parent.manager._resolve_start_candidates
 
@@ -273,24 +292,44 @@ async def test_recovered_preference_with_expired_cache_transfers_one_instruction
             return available, {**excluded, first: "serverOverloaded"}, preferred
 
         with monkeypatch.context() as race:
-            if fallback_again:
+            if outcome == "overloaded":
                 race.setattr(parent.manager, "_resolve_start_candidates", resolve_after_recovery)
+            if outcome == "waiting":
+                race.setattr(codex, "start", exhausted)
+                race.setattr(backend, "start", wait_for_reset)
             successor = await call(parent, "start", handoff_from=predecessor, handoff_record_only=True)
         assert not successor.is_error and successor.structured_content is not None
         actual = successor.structured_content["launch_identity"]
         identifier = successor.structured_content["session_id"]
         assert identifier != predecessor
-        assert (actual["engine"], actual["model"], actual["effort"]) == (second if fallback_again else first)
-        assert str(handoff) in backend.prompts[-1] and prompt not in backend.prompts[-1]
-        assert "前任の既済みの応答" not in backend.prompts[-1]
+        chosen = first if outcome == "recovered" else second
+        successor_backend = codex if outcome == "recovered" else backend
+        assert (actual["engine"], actual["model"], actual["effort"]) == chosen
+        launch_prompt = successor_backend.prompts[-1]
+        assert str(handoff) in launch_prompt and prompt not in launch_prompt
+        assert "前任の既済みの応答" not in launch_prompt
         assert (await call(parent, "send_message", session_id=predecessor, prompt=prompt)).is_error
-        assert backend.send_calls == 0
-        delivered = await call(parent, "send_message", session_id=identifier, prompt=prompt)
-        assert not delivered.is_error and backend.send_calls == 1
-        assert original.result_available and not original.result_delivered
+        assert backend.send_calls == codex.send_calls == 0
         replacement = parent.manager.sessions[identifier]
+        if outcome == "waiting":
+            assert codex.start_calls == [(first[1], first[2], "explore")] * 2
+            assert replacement.launch_preference is not None and replacement.launch_preference["reason"] == "usage_limit"
+            shown = await call(parent, "show", session_id=identifier)
+            assert shown.structured_content is not None and shown.structured_content["api_error"]["type"] == "usage_limit"
+            assert shown.structured_content["result_held"] is True
+            before = await call(parent, "show", session_id=predecessor)
+            assert before.structured_content is not None and before.structured_content["handoff_successor"] == identifier
+            assert replacement.followup_prompts == () and backend.send_calls == codex.send_calls == 0
+            replacement.clear_hold()
+            replacement.api_error = None
+            ready = await call(parent, "show", session_id=identifier)
+            assert ready.structured_content is not None and "api_error" not in ready.structured_content
+        delivered = await call(parent, "send_message", session_id=identifier, prompt=prompt)
+        assert not delivered.is_error and successor_backend.send_calls == 1
+        assert backend.send_calls + codex.send_calls == 1
+        assert original.result_available and not original.result_delivered
         assert replacement.followup_prompts == (prompt,)
-        receiving, _ = conversation(identifier, "claude")
+        receiving, _ = conversation(identifier, chosen[0])
         collected = await call(receiving, "collect_handoff", timeout=0)
         assert not collected.is_error and collected.structured_content is not None
         assert collected.structured_content["agent_message"] == "子の結果"
