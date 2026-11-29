@@ -2370,20 +2370,6 @@
     "agent-toolkit/agent_toolkit/_atk/codex_connection.py のテスト。": 1,
     "可用性判定へ渡す`-c`の値は、`config.toml`のprovider定義と同じ内容のTOMLとして読める。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/commit.py": {
-    "1候補を起動し、Claudeの待機対象の上限では解除後に同じ会話を続ける。 元の依頼を新しい作業として送り直さず同じ会話を再開するため、拒否より前に行ったstageとcommitを繰り返さない。 待機の回数と総時間に上限を置かない（ユーザー指示）。会話は同じ作業ディレクトリでだけ再開できるため、 呼び出し元は待機の間も`temporary`を保持する。": 1,
-    "ユーザーへ示すエージェントの最終応答を返す。Claudeは構造化出力の`result`イベントから取り出す。": 1,
-    "候補を順に起動し、リポジトリの状態を変えた失敗では再試行しない。": 1,
-    "時間上限なし: 前景でユーザーかエージェントが起動し、共有ロックを保持しない。待つ時間は起動側が決める。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/commit_test.py": {
-    "Claude、Codexの順の候補で`atk commit`を起動する準備をし、リポジトリと待機秒数の記録先を返す。": 1,
-    "commitを開始できない失敗は`git status`での状態確認を案内する。": 1,
-    "stageの後に利用上限で拒否されたClaudeは、解除まで待って同じ会話を続け、Codexを起動せずにcommitを1回だけ作成する。": 1,
-    "失敗行の直後に続く次の操作の行を返す。": 1,
-    "待機対象外の上限では、Git状態を保持したまま次の候補へ進む。": 1,
-    "状態を変えた失敗は状態の確認を、候補の枯渇は候補の追加を案内する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/config.py": {
     "Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。": 1,
     "Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。": 1,
@@ -5123,7 +5109,7 @@
     "Claudeのユーザー・project・local設定の所在を共有する。": 1
   },
   "agent-toolkit/agent_toolkit/_common/claude_usage_limit.py": {
-    "Claude Codeの利用上限を、解除まで待つ対象かどうかで分類する。 agents_server、process-loopの可用性判定と`atk commit`は同じ分類を使う。 Weekly limit（`seven_day`、`seven_day_opus`、`seven_day_sonnet`）と5時間の利用上限（`five_hour`）で 拒否された場合は、通常は解除まで待って同じClaudeで続ける。 agents_serverの委譲先についてユーザーがモデル切替を指示した場合と、工程設定変更後の拒否は、引き継ぎ起動で扱う。 HTTP状態の429・529だけからは種類を判別できないため推定せず、Claudeが出力する利用枠情報だけを根拠にする。": 1,
+    "Claude Codeの利用上限を、解除まで待つ対象かどうかで分類する。 agents_serverとprocess-loopの可用性判定は同じ分類を使う。 Weekly limit（`seven_day`、`seven_day_opus`、`seven_day_sonnet`）と5時間の利用上限（`five_hour`）で 拒否された場合は、通常は解除まで待って同じClaudeで続ける。 agents_serverの委譲先についてユーザーがモデル切替を指示した場合と、工程設定変更後の拒否は、引き継ぎ起動で扱う。 HTTP状態の429・529だけからは種類を判別できないため推定せず、Claudeが出力する利用枠情報だけを根拠にする。": 1,
     "Claudeが報告した利用枠の状態。": 1,
     "SDKのrateLimitTypeに対応する /usage の(kind, scope)。": 1,
     "解除まで待ち続けるため回数と総時間の上限は置かない。間隔は確認の起動費用と解除後の再開の遅れの釣り合いで選ぶ。": 1,

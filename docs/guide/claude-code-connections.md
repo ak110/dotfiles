@@ -18,7 +18,7 @@ provider IDの定義と認証は各端末の`config.toml`と環境変数に置�
 
 `agents_server`の委譲先と、`atk wi process-loop`・all-reposの統括担当（オーケストレーター）は、Claude・Codexのそれぞれで次の3種類の接続を役割ごとの順序で使い分けられる。
 `atk run-skill`のClaude起動も統括担当の使用順を使う。
-ユーザーが直接起動するClaude Code・Codex、組み込みのサブエージェント、Codexの`atk run-skill`、`atk commit`は対象外である。
+ユーザーが直接起動するClaude Code・Codex、組み込みのサブエージェント、Codexの`atk run-skill`は対象外である。
 
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |

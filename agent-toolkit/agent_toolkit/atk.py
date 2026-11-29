@@ -19,7 +19,6 @@ lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
 lazy from agent_toolkit._atk import cli_support as _cli_support
-lazy from agent_toolkit._atk import commit as _commit_cmd  # noqa: E402
 lazy from agent_toolkit._atk import config as _config_cmd  # noqa: E402
 lazy from agent_toolkit._atk import git_sync as _git_sync
 lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
@@ -95,7 +94,6 @@ _PROCESSING_LIST_COMMAND = "wi-processing-lists"
 # pylint: disable=unnecessary-lambda
 _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None]], ...] = (
     ("info", lambda parser: _info.build_parser(parser)),
-    ("commit", lambda parser: _commit_cmd.build_parser(parser)),
     ("setup-project", lambda parser: _setup_project.build_parser(parser)),
     ("wi", lambda parser: _wi_cli.build_parser(parser)),
     ("run-script", lambda parser: _run_script.build_parser(parser)),
@@ -272,7 +270,6 @@ class _Invocation:
 # pylint: disable=unnecessary-lambda
 _EARLY_COMMANDS: dict[str, Callable[[argparse.Namespace], int | None]] = {
     "info": lambda args: _info.dispatch(args),
-    "commit": lambda args: _commit_cmd.dispatch(args),
     "setup-project": lambda args: _setup_project.dispatch(args),
 }
 """managed-tempの掃引と`atk wi`の引数の確定より前に実行するサブコマンド。Noneを返すと終了コードを指定せず戻る。"""

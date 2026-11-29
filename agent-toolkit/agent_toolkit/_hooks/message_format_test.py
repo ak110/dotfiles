@@ -21,7 +21,7 @@ import pytest
 
 from agent_toolkit._agents_server import manager, notify, shared_layout, turn_state
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._atk import commit, run_skill
+from agent_toolkit._atk import run_skill
 from agent_toolkit._atk.run_skill_progress import Progress
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import process_loop_session
@@ -62,25 +62,12 @@ def _assert_machine_boundary(text: str) -> dict[str, str]:
     return attributes
 
 
-def test_process_loop_commit_hook_and_periodic_generators_share_the_receive_contract(
-    tmp_path: pathlib.Path,
+def test_process_loop_hook_and_periodic_generators_share_the_receive_contract(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    commit_body = commit._prompt(  # noqa: SLF001  # pylint: disable=protected-access
-        root=tmp_path,
-        format_instructions="日本語のcommit",
-        staged_stat="",
-        unstaged_stat="",
-        untracked_names=[],
-        amend=False,
-        head_message="",
-        dry_run=True,
-        additional_prompt="ユーザーが書いた追加要求",
-    )
     bodies = [
         process_loop_session.build_process_loop_prompt(),
         process_loop_session._AVAILABILITY_PROBE_PROMPT,  # noqa: SLF001  # pylint: disable=protected-access
-        commit_body,
         llm_notice("定型の通知", "example"),
         llm_notice("別の原因", "another", tag="warn"),
         periodic_recheck.PERIODIC_RECHECK_PROMPT,
