@@ -130,8 +130,7 @@ def _identity_environment() -> tuple[dict[str, str], bool]:
     return {}, False
 
 
-def _validate_message(body: bytes, original: dict[str, str], *, stage: str) -> int:
-    cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
+def _validate_message(body: bytes, original: dict[str, str], *, stage: str, defer_fixture: bool = False) -> int:
     payload, is_codex = _identity_environment()
     if not payload and not (os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.CLAUDE_ACTOR_ENV)):
         return 0
@@ -139,9 +138,11 @@ def _validate_message(body: bytes, original: dict[str, str], *, stage: str) -> i
     cwd = pathlib.Path.cwd()
     session_id = fixture_commit_scope.session(original)
     root = fixture_commit_scope.process_scope(original) or session_fixture_scope(cwd, session_id)
-    if root is not None:
-        exempt = exempt or is_fixture_repository(root, cwd, session_id, original)
-    identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if not exempt else None
+    fixture = root is not None and is_fixture_repository(root, cwd, session_id, original)
+    if fixture and defer_fixture:
+        return 0
+    identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if not (exempt or fixture) else None
+    cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
     if notice := shell_checks_git._git_commit_block(  # noqa: SLF001  # pylint: disable=protected-access
         (cleaned.stdout.decode("utf-8", errors="replace"),),
         identity,
@@ -243,7 +244,7 @@ def precheck_explicit_message(
         return 0
     if any(_existing_hook(name, directory, original) for name in ("prepare-commit-msg", "commit-msg")):
         return 0
-    return _validate_message(body, original, stage=stage)
+    return _validate_message(body, original, stage=stage, defer_fixture=True)
 
 
 def precheck_before_slot(arguments: tuple[str, ...]) -> int:

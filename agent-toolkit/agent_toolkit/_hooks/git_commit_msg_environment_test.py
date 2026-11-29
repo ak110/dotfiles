@@ -492,7 +492,16 @@ def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribu
         assert session.trailer not in git_output(fixture, "show", "-s", "--format=%B")
         head = git_output(fixture, "rev-parse", "HEAD")
 
-        rejected_format = _session_git(fixture, session.env_file, environment, *commit[:-1], "件名\n空行のない本文")
+        invalid_commit = (*commit[:-1], "件名\n空行のない本文")
+        pre_commit = fixture / ".git/hooks/pre-commit"
+        pre_commit.write_text("#!/bin/sh\necho fixture-pre-commit-rejected >&2\nexit 42\n", encoding="utf-8")
+        pre_commit.chmod(0o755)
+        rejected_by_hook = _session_git(fixture, session.env_file, environment, *invalid_commit)
+        assert rejected_by_hook.returncode != 0 and "fixture-pre-commit-rejected" in rejected_by_hook.stderr
+        assert git_output(fixture, "rev-parse", "HEAD") == head
+
+        pre_commit.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        rejected_format = _session_git(fixture, session.env_file, environment, *invalid_commit)
         assert rejected_format.returncode != 0 and "空行" in rejected_format.stderr
         assert git_output(fixture, "rev-parse", "HEAD") == head
 
