@@ -467,8 +467,13 @@ class _Forwarder:
 
     @staticmethod
     def _write_output(message: dict) -> None:
-        sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
-        sys.stdout.buffer.flush()
+        frame = memoryview(json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
+        # pyfltr: allow-comment パイプ待ちのデーモンスレッドに、終了処理が必要とするstdoutのバッファロックを持たせない。
+        while frame:
+            written = os.write(1, frame)
+            if not written:
+                raise OSError("MCP応答をstdoutに書き込めません")
+            frame = frame[written:]
 
     def _watch(self) -> None:
         """接続先世代が停止・凍結した間の要求を、無期限に待たせず配送未確定として返す。
@@ -736,83 +741,84 @@ def forward(
     signals = (signal.SIGINT,) if os.name == "nt" else (signal.SIGINT, signal.SIGTERM)
     previous_handlers = {signum: signal.signal(signum, stop_forwarder) for signum in signals}
     try:
-        # pyfltr: allow-comment 更新確認では従来どおり、管理サービス自身の初期化・ツール一覧を確かめる。
-        warmup = caller.environment.get(DEFER_PUBLISH_ENV) == "1"
-        if not warmup:
-            bridge.startup_messages = []
-            bridge.discovery = _StartupDiscovery(caller, root, python or pathlib.Path(sys.executable))
-            bridge.reader.start()
-        target = ensure_service(caller, root, python=python)
-        if warmup:
-            bridge.reader.start()
-        bridge.watchdog.start()
-        while True:
-            with bridge.condition:
-                bridge.target = target
-            try:
-                with service_transport.connect(target["endpoint"], target["process"]) as peer:
-                    try:
-                        if not bridge.attach(peer):
-                            return 0 if bridge.failure is None else 1
-                        with contextlib.suppress(EOFError, OSError):
-                            bridge.receive(peer)
-                    finally:
-                        bridge.detach(peer)
-            except (EOFError, ConnectionError, FileNotFoundError) as error:
-                current = registry.current()
-                if current is None or current["process"] == target["process"]:
-                    error.add_note(
-                        f"接続準備失敗時の世代: target={target['generation']} process={target['process']} "
-                        f"current={None if current is None else current['generation']}"
-                    )
-                    raise
-            if bridge.input_closed:
-                if bridge.failure is not None:
-                    raise bridge.failure
-                return 0
-            # 監視threadが同じidを配送未確定として返すのと競合しないよう、取り出しと消去をロック下で行う。
-            with bridge.condition:
-                unresolved = tuple(bridge.pending.items())
-                bridge.pending.clear()
-                bridge.sent_at.clear()
-                bridge.abandoned.clear()
-                bridge.local_replies.clear()
+        try:
+            # pyfltr: allow-comment 更新確認では従来どおり、管理サービス自身の初期化・ツール一覧を確かめる。
+            warmup = caller.environment.get(DEFER_PUBLISH_ENV) == "1"
+            if not warmup:
+                bridge.startup_messages = []
+                bridge.discovery = _StartupDiscovery(caller, root, python or pathlib.Path(sys.executable))
+                bridge.reader.start()
+            target = ensure_service(caller, root, python=python)
+            if warmup:
+                bridge.reader.start()
+            bridge.watchdog.start()
+            while True:
+                with bridge.condition:
+                    bridge.target = target
+                try:
+                    with service_transport.connect(target["endpoint"], target["process"]) as peer:
+                        try:
+                            if not bridge.attach(peer):
+                                return 0 if bridge.failure is None else 1
+                            with contextlib.suppress(EOFError, OSError):
+                                bridge.receive(peer)
+                        finally:
+                            bridge.detach(peer)
+                except (EOFError, ConnectionError, FileNotFoundError) as error:
+                    current = registry.current()
+                    if current is None or current["process"] == target["process"]:
+                        error.add_note(
+                            f"接続準備失敗時の世代: target={target['generation']} process={target['process']} "
+                            f"current={None if current is None else current['generation']}"
+                        )
+                        raise
+                if bridge.input_closed:
+                    if bridge.failure is not None:
+                        raise bridge.failure
+                    return 0
+                # 監視threadが同じidを配送未確定として返すのと競合しないよう、取り出しと消去をロック下で行う。
+                with bridge.condition:
+                    unresolved = tuple(bridge.pending.items())
+                    bridge.pending.clear()
+                    bridge.sent_at.clear()
+                    bridge.abandoned.clear()
+                    bridge.local_replies.clear()
 
-            if unresolved:
-                for identifier, method in unresolved:
-                    bridge.output(
-                        {
-                            "jsonrpc": "2.0",
-                            "id": identifier,
-                            "error": {
-                                "code": -32000,
-                                "message": (
-                                    f"{method}の成否を確定できません。再送せず、showと既存記録で状態を確認してください。"
-                                ),
-                            },
-                        }
-                    )
-            current = registry.current()
-            if current is None or (previous_reconnect == current["process"] and previous_progress == bridge.progress):
-                raise RuntimeError("管理サービスの接続が応答の無いまま繰り返し終了しました")
-            previous_reconnect = current["process"]
-            previous_progress = bridge.progress
-            target = ensure_service(caller, pathlib.Path(current.get("root", root)), python=python)
+                if unresolved:
+                    for identifier, method in unresolved:
+                        bridge.output(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": identifier,
+                                "error": {
+                                    "code": -32000,
+                                    "message": (
+                                        f"{method}の成否を確定できません。再送せず、showと既存記録で状態を確認してください。"
+                                    ),
+                                },
+                            }
+                        )
+                current = registry.current()
+                if current is None or (previous_reconnect == current["process"] and previous_progress == bridge.progress):
+                    raise RuntimeError("管理サービスの接続が応答の無いまま繰り返し終了しました")
+                previous_reconnect = current["process"]
+                previous_progress = bridge.progress
+                target = ensure_service(caller, pathlib.Path(current.get("root", root)), python=python)
+        except Exception as error:
+            with contextlib.suppress(OSError):
+                bridge.fail_startup()
+            if not isinstance(error, (EOFError, OSError, ValueError, RuntimeError)):
+                raise
+            if target is not None:
+                _add_service_diagnostic(error, registry.directory, target["generation"])
+            traceback.print_exc()
+            report(
+                str(error),
+                next_action="状態と起動診断を確認し、未確定の操作は再送せず既存登録簿・物理記録で確認してください。",
+            )
+            return 1
     except KeyboardInterrupt:
         return 128 + (received_signal or signal.SIGINT)
-    except Exception as error:
-        with contextlib.suppress(OSError):
-            bridge.fail_startup()
-        if not isinstance(error, (EOFError, OSError, ValueError, RuntimeError)):
-            raise
-        if target is not None:
-            _add_service_diagnostic(error, registry.directory, target["generation"])
-        traceback.print_exc()
-        report(
-            str(error),
-            next_action="状態と起動診断を確認し、未確定の操作は再送せず既存登録簿・物理記録で確認してください。",
-        )
-        return 1
     finally:
         for signum, previous in previous_handlers.items():
             signal.signal(signum, previous)

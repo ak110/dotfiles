@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import pathlib
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -60,12 +62,12 @@ def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest
     discovery = SimpleNamespace(start=lambda: True, exchange=lambda _message: reply, stop_discovery=stopped.set)
     monkeypatch.setattr(bridge, "discovery", discovery)
 
-    def blocked_write(_data: bytes) -> None:
+    def blocked_write(_fd: int, data: memoryview) -> int:
         writing.set()
         release.wait()
+        return len(data)
 
-    stdout = SimpleNamespace(buffer=SimpleNamespace(write=blocked_write, flush=lambda: None))
-    monkeypatch.setattr(service_forward, "sys", SimpleNamespace(stdout=stdout))
+    monkeypatch.setattr(service_forward, "os", SimpleNamespace(close=os.close, write=blocked_write))
     request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     dispatch = threading.Thread(target=bridge._dispatch, args=(request,), daemon=True)
     dispatch.start()
@@ -80,6 +82,142 @@ def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest
         dispatch.join(5)
         bridge.close()
     assert not dispatch.is_alive()
+
+
+_FORWARDER_PROBE = r"""
+import json
+import os
+import pathlib
+import resource
+import subprocess
+import sys
+import threading
+
+from agent_toolkit._agents_server import service_forward
+
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+workdir, mode = pathlib.Path(sys.argv[1]), sys.argv[2]
+dispatched = threading.Event()
+children = []
+spawn = subprocess.Popen
+write_fd = os.write
+dispatch = service_forward._Forwarder._dispatch
+write_output = service_forward._Forwarder._write_output
+close = service_forward._Forwarder.close
+
+def spawn_discovery(command, **kwargs):
+    assert command[-1] == "agent_toolkit._agents_server.mcp_discovery"
+    child = spawn(
+        [sys.executable, "-c",
+         "import json, sys; request = json.loads(sys.stdin.readline()); "
+         "print(json.dumps(dict(id=request['id'], result=json.loads(sys.argv[1]))), flush=True); sys.stdin.read()",
+         json.dumps({"tools": [{"name": "example", "description": "応答\n本文", "inputSchema": {"type": "object"}}]})],
+        **kwargs,
+    )
+    children.append(child)
+    return child
+
+def dispatch_request(self, message):
+    dispatch(self, message)
+    dispatched.set()
+
+def observe_output(message):
+    assert message["id"] == 1
+    assert ("result" in message) == (mode != "startup-error")
+    if mode != "short-write":
+        pending = workdir / "writing.pending"
+        pending.write_text(str(threading.get_native_id()), encoding="ascii")
+        pending.replace(workdir / "writing")
+    write_output(message)
+
+def observe_close(self):
+    close(self)
+    if children and children[0].returncode is not None:
+        (workdir / "discovery-reaped").touch()
+
+def short_write(fd, data):
+    return write_fd(fd, data[:2] if fd == 1 else data)
+
+def prepare(*args, **kwargs):
+    if mode == "discovery":
+        threading.Event().wait()
+    assert dispatched.wait(10)
+    raise RuntimeError("準備失敗")
+
+subprocess.Popen = spawn_discovery
+service_forward._Forwarder._dispatch = dispatch_request
+service_forward._Forwarder._write_output = staticmethod(observe_output)
+service_forward._Forwarder.close = observe_close
+service_forward.ensure_service = prepare
+if mode == "short-write":
+    os.write = short_write
+raise SystemExit(service_forward.forward(environment={"XDG_STATE_HOME": str(workdir)}))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="実パイプの停止試験と同じ子プロセスを使う")
+def test_forward_delivers_utf8_line_across_short_writes(tmp_path: pathlib.Path) -> None:
+    completed = subprocess.run(
+        [sys.executable, "-c", _FORWARDER_PROBE, str(tmp_path), "short-write"],
+        input=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    lines = completed.stdout.splitlines(keepends=True)
+    assert len(lines) == 1 and lines[0].endswith(b"\n"), completed.stderr.decode("utf-8")
+    assert "応答".encode() in lines[0]
+    message = json.loads(lines[0])
+    assert message["id"] == 1 and message["result"]["tools"][0]["description"] == "応答\n本文"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linuxのprocfsでstdoutのパイプ待ちを観測する")
+@pytest.mark.parametrize("mode", ["discovery", "startup-error"])
+def test_sigterm_exits_when_stdout_pipe_is_full(tmp_path: pathlib.Path, mode: str) -> None:
+    import fcntl  # pylint: disable=import-outside-toplevel
+
+    read_fd, write_fd = os.pipe()
+    try:
+        capacity = fcntl.fcntl(write_fd, fcntl.F_GETPIPE_SZ)
+        assert os.write(write_fd, b"x" * capacity) == capacity
+        with (
+            (tmp_path / "forwarder.stderr").open("w+", encoding="utf-8") as stderr,
+            subprocess.Popen(
+                [sys.executable, "-c", _FORWARDER_PROBE, str(tmp_path), mode],
+                stdin=subprocess.PIPE,
+                stdout=write_fd,
+                stderr=stderr,
+            ) as process,
+        ):
+            try:
+                assert process.stdin is not None
+                method = "tools/list" if mode == "discovery" else "tools/call"
+                process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method}).encode("utf-8") + b"\n")
+                process.stdin.flush()
+                deadline = time.monotonic() + 10
+                writing = tmp_path / "writing"
+                while time.monotonic() < deadline and process.poll() is None:
+                    if writing.exists():
+                        tid = writing.read_text(encoding="ascii")
+                        wchan = pathlib.Path(f"/proc/{process.pid}/task/{tid}/wchan")
+                        if wchan.read_text(encoding="ascii") in {"pipe_write", "anon_pipe_write"}:
+                            break
+                    time.sleep(0.01)
+                else:
+                    stderr.seek(0)
+                    pytest.fail(f"待機中のstdout書き込みを確認できませんでした: {stderr.read()}")
+                process.send_signal(signal.SIGTERM)
+                code = process.wait(timeout=10)
+                if mode == "discovery":
+                    assert (tmp_path / "discovery-reaped").exists()
+                stderr.seek(0)
+                assert code == 128 + signal.SIGTERM, stderr.read()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+    finally:
+        os.close(write_fd)
+        os.close(read_fd)
 
 
 def _bridge(monkeypatch: pytest.MonkeyPatch, probe: str | None) -> tuple[service_forward._Forwarder, list[dict]]:
