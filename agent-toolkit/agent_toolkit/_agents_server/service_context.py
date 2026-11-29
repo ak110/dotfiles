@@ -405,7 +405,7 @@ class ServiceManagers:
                             except service_turns.MoveRequired:
                                 pass
                         if heartbeat and not any(identifier in active_controls for identifier in conversation.manager.sessions):
-                            await conversation.manager.save_control_state()
+                            await conversation.manager.refresh_control_heartbeat()
                 if heartbeat:
                     next_heartbeat = asyncio.get_running_loop().time() + status_file.HEARTBEAT_INTERVAL_SECONDS
                 await self._collect_disconnected_conversations()
@@ -475,7 +475,7 @@ class ServiceManagers:
             resources,
             runtime_environment.bind(conversation.caller),
             service_turns.bind(gate) if gate is not None else contextlib.nullcontext(),
-            service_io.save_with(conversation.manager.save_control_state),
+            service_io.save_with(conversation.manager.save_control_state, conversation.manager.save_session_state),
         ):
             yield
 
@@ -584,7 +584,7 @@ class ServiceManagers:
         )
         manager._caller_context = bound
         stack = contextlib.AsyncExitStack()
-        with runtime_environment.bind(bound), service_io.save_with(manager.save_control_state):
+        with runtime_environment.bind(bound), service_io.save_with(manager.save_control_state, manager.save_session_state):
             await stack.enter_async_context(
                 _manager_lifespan(
                     manager,

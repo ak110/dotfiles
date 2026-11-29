@@ -108,6 +108,8 @@ async def test_effort_request_is_consumed_by_its_conversation_only(monkeypatch, 
             _apply_effort=apply,
             _process_auto_resume=AsyncMock(return_value=False),
             save_control_state=AsyncMock(),
+            refresh_control_heartbeat=AsyncMock(),
+            save_session_state=AsyncMock(),
             _service_paused=set(),
         )
         caller = runtime_environment.CallerContext({"HOME": str(tmp_path), "CALLER": marker}, tmp_path)
@@ -151,6 +153,8 @@ async def test_waiting_control_does_not_block_next_session_request(monkeypatch, 
         _effort_catalog=AsyncMock(),
         _apply_effort=AsyncMock(),
         save_control_state=AsyncMock(),
+        refresh_control_heartbeat=AsyncMock(),
+            save_session_state=AsyncMock(),
         _process_auto_resume=AsyncMock(return_value=False),
     )
     pool = service_context.ServiceManagers(state_root=tmp_path)
@@ -191,6 +195,8 @@ async def test_accepted_effort_is_drained_through_control_save(monkeypatch, tmp_
         _effort_catalog=AsyncMock(),
         _apply_effort=AsyncMock(),
         save_control_state=save,
+        refresh_control_heartbeat=AsyncMock(),
+            save_session_state=AsyncMock(),
         _process_auto_resume=AsyncMock(return_value=False),
     )
     pool = service_context.ServiceManagers(state_root=tmp_path)
@@ -319,7 +325,7 @@ async def test_monitor_keeps_saving_state_while_migration_check_fails(monkeypatc
                 return True
             raise RuntimeError("移譲先が応答しない")
 
-        async def save_control_state() -> None:
+        async def refresh_control_heartbeat() -> None:
             saves.append(len(checks))
 
         async def auto_resume(**_kwargs) -> bool:
@@ -327,7 +333,7 @@ async def test_monitor_keeps_saving_state_while_migration_check_fails(monkeypatc
             return False
 
         pool.before_controls = failing_check
-        monkeypatch.setattr(manager, "save_control_state", save_control_state)
+        monkeypatch.setattr(manager, "refresh_control_heartbeat", refresh_control_heartbeat)
         monkeypatch.setattr(manager, "_process_auto_resume", auto_resume)
         with caplog.at_level("INFO", logger=service_context._LOG.name):  # pylint: disable=protected-access
             async with pool:

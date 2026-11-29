@@ -24,6 +24,7 @@ from mcp.types import CallToolRequestParams, JSONRPCMessage
 from pydantic import TypeAdapter
 
 from agent_toolkit._agents_server import logging_config, mcp_tools, mcp_transport, service_io, service_rpc, service_transport
+from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
@@ -182,7 +183,8 @@ async def serve_peer(
         caller = dataclasses.replace(caller, host_process=host, parent_settings=settings or caller.parent_settings)
         connection_id = caller.connection_id
         peer_state.redirect_supported = payload.get("forwarder_protocol") == 1
-        if service_transport.namespace(caller).resolve() != directory.resolve():
+        caller_directory = await run_file_operation(service_transport.namespace, caller)
+        if caller_directory.resolve() != directory.resolve():
             raise PermissionError("異なる状態領域の要求を同じ管理サービスへ渡せません")
         with runtime_environment.bind(caller):
             await owned.call(service_transport.send, {"ready": True, "protocol": 1})
@@ -284,7 +286,7 @@ async def _rpc(
             result = coordinator.owns(arguments["parent"], arguments["session_id"])
         elif operation in {"public_call", "owned_call"} and isinstance(arguments, dict):
             caller = _caller(arguments["caller"], allow_detached=operation == "public_call")
-            caller_directory = service_transport.namespace(caller).resolve()
+            caller_directory = (await run_file_operation(service_transport.namespace, caller)).resolve()
             target_directory = coordinator.directory.resolve()
             if caller_directory != target_directory:
                 raise service_rpc.scope_mismatch(caller_directory, target_directory)

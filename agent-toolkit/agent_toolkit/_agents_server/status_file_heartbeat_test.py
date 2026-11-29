@@ -189,3 +189,34 @@ async def test_nested_writer_preserves_root_file_on_deactivate(tmp_path: pathlib
     assert root_file.exists()
     assert not writer.path.exists()
     assert notice_file.exists()
+
+
+@pytest.mark.asyncio
+async def test_normal_flush_does_not_scan_status_directory(tmp_path, monkeypatch):
+    directory = shared_layout.status_directory("root", tmp_path)
+    child = state.SessionState("child", str(tmp_path), status="running", announced=True)
+    writer = subject.StatusFileWriter(
+        {"child": child}, shared_roots.StatusFileIdentity("root", "root.json", None), state_root=tmp_path
+    )
+    await writer.activate_async()
+    scans = []
+    glob = pathlib.Path.glob
+
+    def observe(path, pattern, **kwargs):
+        if path == directory:
+            scans.append(pattern)
+        return glob(path, pattern, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "glob", observe)
+    try:
+        for _ in range(5):
+            await writer.flush_async()
+        assert scans == []
+        stale = directory / "expired.json"
+        stale.write_text(json.dumps({"heartbeat_at": "2000-01-01T00:00:00Z"}), encoding="utf-8")
+        writer._next_status_sweep = 0.0  # pylint: disable=protected-access
+        await writer.flush_async()
+        assert scans == ["*.json"]
+        assert not stale.exists()
+    finally:
+        await writer.deactivate_async()

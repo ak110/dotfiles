@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import pathlib
+import time
 from typing import Any
 
 from agent_toolkit._agents_server import context_usage, retained_results, status_reader
@@ -49,6 +50,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 _LOG = logging.getLogger("agent-toolkit.agents-server.status-file")
 
 HEARTBEAT_INTERVAL_SECONDS = 30
+_DESCENDANT_RESCAN_SECONDS = 1.0
 HEARTBEAT_EXPIRY_SECONDS = status_reader.HEARTBEAT_EXPIRY_SECONDS
 SHARED_SWEEP_INTERVAL_SECONDS = 24 * 60 * 60
 """起動時の共有状態の期限掃引の間隔。
@@ -92,6 +94,7 @@ class StatusFileWriter:
         state_root: pathlib.Path | None = None,
         aggregate_seconds: float = 1.0,
         expired_sessions: dict[str, SessionResumeState] | None = None,
+        reuse_projection_rows: bool = False,
     ) -> None:
         self._sessions = sessions
         # 回収競合で起動を保留した直接の子。表示だけに使い、登録簿や結果を書かない。
@@ -108,6 +111,11 @@ class StatusFileWriter:
         self._retention_handle: asyncio.TimerHandle | None = None
 
         self._published_results: set[str] = set()
+        self._next_status_sweep = 0.0
+        self._descendants = _DescendantFiles(self._directory)
+        self._rows: dict[str, tuple[SessionState | SessionResumeState, dict[str, Any]]] | None = (
+            {} if reuse_projection_rows else None
+        )
         self._projected_host_session_id: str | None = None
         self._active = False
         self._write_lock = asyncio.Lock()
@@ -160,7 +168,6 @@ class StatusFileWriter:
             _LOG.warning("共有状態の期限掃引を開始できませんでした: error=%s", exc)
         self._active = True
         self._remove_owned_and_expired_files()
-        self._remove_stale_status_files()
         self.flush()
 
     def schedule(self) -> None:
@@ -211,6 +218,12 @@ class StatusFileWriter:
         await run_file_operation(self._remove_owned_and_expired_files)
         await self.flush_async()
 
+    async def flush_sessions(self, _identifiers: set[str]) -> None:
+        await self.flush_async()
+
+    async def flush_heartbeat(self) -> None:
+        await self.flush_async()
+
     async def flush_async(self) -> None:
         async with self._write_lock:
             if not self._active:
@@ -218,7 +231,8 @@ class StatusFileWriter:
             if self._flush_handle is not None:
                 self._flush_handle.cancel()
                 self._flush_handle = None
-            await run_file_operation(self._remove_stale_status_files)
+            if time.monotonic() >= self._next_status_sweep:
+                await run_file_operation(self._remove_stale_status_files)
             for session in tuple(self._sessions.values()):
                 await session.drain_registration()
                 await session.publish_registration_async()
@@ -236,15 +250,19 @@ class StatusFileWriter:
                         self._published_results.discard(session.session_id)
                     elif result_state != "published":
                         await self._write_terminal_result_async(session)
-            live_hosts = await run_file_operation(_live_descendant_hosts, self._directory, self._projection_path)
-            result_states = {key: await self.result_state_async(key) for key in tuple(self._sessions)}
+            live_hosts = (
+                await run_file_operation(self._descendants.live_hosts, self._projection_path)
+                if self._has_ancestors()
+                else set()
+            )
+            result_states = {
+                session.session_id: await self.result_state_async(session.session_id)
+                for session in tuple(self._sessions.values())
+                if session.result_available and not session.result_delivered
+            }
             host_session_id = await self._host_session_id_async()
             visible, now, payload = self._projection(live_hosts, result_states, host_session_id)
-            try:
-                await run_file_operation(atomic_write, self._projection_path, json.dumps(payload, ensure_ascii=False) + "\n")
-            except OSError as error:
-                _LOG.exception("表示用状態の保存に失敗しました: writer=%s sessions=%s", self._path, sorted(self._sessions))
-                raise ProjectionWriteError(str(error)) from error
+            await run_file_operation(self._write_projection, payload)
             self._schedule_retention(visible, now)
 
     async def drain(self, *, cancel_scheduled: bool = False) -> None:
@@ -304,6 +322,11 @@ class StatusFileWriter:
         if self._recovering.pop(identifier, None) is not None:
             self.schedule()
 
+    def _has_ancestors(self) -> bool:
+        return bool(self._expired_sessions) or any(
+            session.retention_deadline is not None or session.result_available for session in self._sessions.values()
+        )
+
     def _projection(
         self,
         live_hosts: set[str] | None = None,
@@ -314,7 +337,7 @@ class StatusFileWriter:
         # 稼働中の子孫を持つsessionは、自身の結果回収と表示期限によらず祖先の行として残す。
         # 結果の再公開や期限の延長はせず、子孫の終了後の次回flushで通常の判定へ戻る。
         if live_hosts is None:
-            live_hosts = _live_descendant_hosts(self._directory, self._projection_path)
+            live_hosts = self._descendants.live_hosts(self._projection_path) if self._has_ancestors() else set()
             host_session_id = self._resolve_host_session_id()
         if result_states is None:
             result_states = {key: self.result_state(key) for key in self._sessions}
@@ -349,13 +372,27 @@ class StatusFileWriter:
             "heartbeat_at": datetime.datetime.now(datetime.UTC).isoformat(),
             "updated_at": _updated_at(visible),
             "writer_process": _writer_process_payload(),
-            "sessions": [_serialize_session(session) for session in visible],
+            "sessions": self._projection_rows(visible),
         }
         return visible, now, payload
 
+    def _projection_rows(self, visible: list[SessionState | SessionResumeState]) -> list[dict[str, Any]]:
+        if self._rows is None:
+            return [_serialize_session(session) for session in visible]
+        rows = {}
+        for session in visible:
+            cached = self._rows.get(session.session_id)
+            rows[session.session_id] = (
+                cached if cached is not None and cached[0] is session else (session, _serialize_session(session))
+            )
+        self._rows = rows
+        return [row for _, row in rows.values()]
+
     def _write_projection(self, payload: dict[str, Any]) -> None:
         try:
+            before = self._descendants.directory_stamp()
             atomic_write(self._projection_path, json.dumps(payload, ensure_ascii=False) + "\n")
+            self._descendants.note_own_write(before)
         except OSError as error:
             _LOG.exception("表示用状態の保存に失敗しました: writer=%s sessions=%s", self._path, sorted(self._sessions))
             raise ProjectionWriteError(str(error)) from error
@@ -677,6 +714,9 @@ class StatusFileWriter:
         return writer_session_id
 
     def _remove_stale_status_files(self) -> None:
+        now = time.monotonic()
+        if now < self._next_status_sweep:
+            return
         cutoff = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=HEARTBEAT_EXPIRY_SECONDS)
         for path in self._directory.glob("*.json"):
             if path == self._projection_path:
@@ -689,6 +729,7 @@ class StatusFileWriter:
                 continue
             if heartbeat is not None and heartbeat.tzinfo is not None and heartbeat < cutoff:
                 path.unlink(missing_ok=True)
+        self._next_status_sweep = now + HEARTBEAT_INTERVAL_SECONDS
 
     def _schedule_retention(self, sessions: list[SessionState | SessionResumeState], now: float) -> None:
         if self._retention_handle is not None:
@@ -730,15 +771,71 @@ def _held_by_other_live_writer(path: pathlib.Path) -> bool:
     return (owner is None or not identity.compatible_with(owner)) and identity.exists()
 
 
-def _live_descendant_hosts(directory: pathlib.Path, own_path: pathlib.Path) -> set[str]:
-    cutoff = datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=HEARTBEAT_EXPIRY_SECONDS)
-    children: dict[str, list[tuple[str, str]]] = {}
-    for path in sorted(directory.glob("*.json")):
-        if path == own_path:
-            continue
-        entry = _read_child_statuses(path, cutoff)
-        if entry is not None:
-            children.setdefault(entry[0], []).extend(entry[1])
+type _ChildFile = tuple[datetime.datetime | None, str | None, list[tuple[str, str]]]
+
+
+def _file_stamp(path: pathlib.Path) -> tuple[int, int, int, int] | None:
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+class _DescendantFiles:
+    def __init__(self, directory: pathlib.Path) -> None:
+        self._directory = directory
+        self._stamp: tuple[int, int, int, int] | None = None
+        self._next_scan = 0.0
+        self._paths: tuple[pathlib.Path, ...] = ()
+        self._observed: dict[pathlib.Path, tuple[tuple[int, int, int, int], _ChildFile | None, int]] = {}
+
+    def directory_stamp(self) -> tuple[int, int, int, int] | None:
+        return _file_stamp(self._directory) if self._next_scan else None
+
+    def note_own_write(self, before: tuple[int, int, int, int] | None) -> None:
+        if before is not None and before == self._stamp:
+            self._stamp = self.directory_stamp()
+
+    def live_hosts(self, own_path: pathlib.Path) -> set[str]:
+        now = time.monotonic()
+        stamp = _file_stamp(self._directory)
+        if stamp != self._stamp or now >= self._next_scan:
+            self._paths = tuple(sorted(self._directory.glob("*.json")))
+            paths = set(self._paths)
+            self._observed = {path: cached for path, cached in self._observed.items() if path in paths}
+            self._stamp = stamp
+            self._next_scan = now + _DESCENDANT_RESCAN_SECONDS
+        cutoff = status_reader.heartbeat_cutoff()
+        now_ns = time.time_ns()
+        children: dict[str, list[tuple[str, str]]] = {}
+        for path in self._paths:
+            if path == own_path:
+                continue
+            file_stamp = _file_stamp(path)
+            if file_stamp is None:
+                self._observed.pop(path, None)
+                continue
+            cached = self._observed.get(path)
+            if cached is not None and cached[0] == file_stamp and (cached[2] == 0 or now_ns < cached[2]):
+                entry = cached[1]
+            else:
+                payload = _load_status_file(path)
+                if payload is None:
+                    self._observed.pop(path, None)
+                    continue
+                entry = _status_entry(payload)
+                sec = 1_000_000_000
+                unstable_until = max((ns + sec for ns in file_stamp[-2:] if ns % sec == 0 and ns + sec > now_ns), default=0)
+                self._observed[path] = file_stamp, entry, unstable_until
+            if entry is not None:
+                heartbeat, host, sessions = entry
+                if host is not None and (heartbeat is None or heartbeat >= cutoff):
+                    children.setdefault(host, []).extend(sessions)
+        return _live_hosts(children)
+
+
+def _live_hosts(children: dict[str, list[tuple[str, str]]]) -> set[str]:
     live: set[str] = set()
     changed = True
     while changed:
@@ -750,30 +847,39 @@ def _live_descendant_hosts(directory: pathlib.Path, own_path: pathlib.Path) -> s
     return live
 
 
-def _read_child_statuses(path: pathlib.Path, cutoff: datetime.datetime) -> tuple[str, list[tuple[str, str]]] | None:
-    entry = _read_live_status_file(path, cutoff)
-    if entry is None or entry[0] is None:
+def _load_status_file(path: pathlib.Path) -> dict[str, Any] | None:
+    try:
+        return status_reader.read_payload(path)
+    except OSError, UnicodeError, ValueError:
         return None
-    return entry[0], entry[1]
 
 
 def _read_live_status_file(path: pathlib.Path, cutoff: datetime.datetime) -> tuple[str | None, list[tuple[str, str]]] | None:
-    try:
-        payload = status_reader.read_payload(path)
-    except OSError, UnicodeError, ValueError:
+    entry = _status_entry(_load_status_file(path))
+    if entry is None or (entry[0] is not None and entry[0] < cutoff):
         return None
-    if not isinstance(payload, dict) or payload.get("version") != 1:
+    return entry[1], entry[2]
+
+
+def _status_entry(payload: dict[str, Any] | None) -> _ChildFile | None:
+    if payload is None or payload.get("version") != 1:
         return None
     host = payload.get("host_session_id")
     sessions = payload.get("sessions")
     if (host is not None and not isinstance(host, str)) or not isinstance(sessions, list):
         return None
-    heartbeat_at = payload.get("heartbeat_at")
-    if heartbeat_at is not None and not isinstance(heartbeat_at, str):
-        return None
-    if not status_reader.heartbeat_is_current(payload, cutoff):
-        return None
-    return host, [
+    heartbeat = None
+    text = payload.get("heartbeat_at")
+    if text is not None:
+        if not isinstance(text, str):
+            return None
+        try:
+            heartbeat = datetime.datetime.fromisoformat(text)
+        except ValueError:
+            return None
+        if heartbeat.tzinfo is None:
+            return None
+    return heartbeat, host, [
         (item["session_id"], item["status"])
         for item in sessions
         if isinstance(item, dict) and isinstance(item.get("session_id"), str) and isinstance(item.get("status"), str)

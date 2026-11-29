@@ -81,6 +81,8 @@ class ProjectionHub:
         self.writers: dict[tuple[str, str], status_file.StatusFileWriter] = {}
         self.groups: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
         self._legacy_slots: dict[tuple[str, str], SlotEnds] = {}
+        self._rendered: dict[tuple[str, str], dict[str, tuple[str, dict, dict]]] = {}
+        self._decoded_expired: dict[tuple[str, str], dict[str, tuple[dict, dict]]] = {}
         self._codec = service_state._StateCodec()
         self._locks: dict[tuple[str, str], asyncio.Lock] = {}
         self._epochs = {name: entry["epoch"] for name, entry in self.registry.generations().items()}
@@ -182,32 +184,48 @@ class ProjectionHub:
                 await run_file_operation(retained_results.mark_published, writer._result_path(identifier), end)
             del self._legacy_slots[key]
         previous = writer.sessions
+        previous_inputs = self._rendered.get(key, {})
+        previous_expired = self._decoded_expired.get(key, {})
         combined: dict[str, state.SessionState] = {}
+        inputs = {}
         expired = {}
+        decoded_expired = {}
         ordered = sorted(self.groups[key].items(), key=lambda item: self._epochs.get(item[0], 0))
-        for _source, group in ordered:
+        observations = {}
+        for source, group in ordered:
+            published = set(group["published"])
             for item in group["sessions"]:
-                fields = group.get("source_results", {}).get(item["session_id"]["value"], {})
-                session = service_state.restore({**item, **fields})
-                prior = previous.get(session.session_id)
-                if prior is not None and (prior.turn_seq, prior.finalized_at) == (
-                    session.turn_seq,
-                    session.finalized_at,
-                ):
-                    session.result_delivered |= prior.result_delivered
-
-                if (
-                    session.result_delivered
-                    and not group.get("turn_receipts")
-                    and await writer.result_state_async(session.session_id, session=session) == "published"
-                ):
-                    session.result_delivered = False
-
-                session.publish_registry = False
-                combined[session.session_id] = session
-                if prior is None and session.session_id in group["published"]:
-                    writer._published_results.add(session.session_id)
-            expired.update(self._codec.decode(group["expired"]))
+                identifier = item["session_id"]["value"]
+                observations[identifier] = source, group, item
+                if identifier not in previous and identifier in published:
+                    writer._published_results.add(identifier)
+            wire = group["expired"]
+            cached = previous_expired.get(source)
+            decoded = cached[1] if cached is not None and cached[0] == wire else self._codec.decode(wire)
+            decoded_expired[source] = wire, decoded
+            expired.update(decoded)
+        for identifier, (source, group, item) in observations.items():
+            fields = group.get("source_results", {}).get(identifier, {})
+            current = source, item, fields
+            prior = previous.get(identifier)
+            if group.get("turn_receipts"):
+                inputs[identifier] = current
+                if prior is not None and previous_inputs.get(identifier) == current:
+                    combined[identifier] = prior
+                    continue
+            session = service_state.restore({**item, **fields})
+            if prior is not None and (prior.turn_seq, prior.finalized_at) == (session.turn_seq, session.finalized_at):
+                session.result_delivered |= prior.result_delivered
+            if (
+                session.result_delivered
+                and not group.get("turn_receipts")
+                and await writer.result_state_async(identifier, session=session) == "published"
+            ):
+                session.result_delivered = False
+            session.publish_registry = False
+            combined[identifier] = session
+        self._rendered[key] = inputs
+        self._decoded_expired[key] = decoded_expired
         writer._sessions = combined
         writer._expired_sessions = expired
         await writer.flush_async()
@@ -291,7 +309,7 @@ class ProjectionHub:
                 raise _RetryProjection
             writer = self.writers.get(key)
             if writer is None:
-                writer = status_file.StatusFileWriter({}, identity, state_root=self.state_root)
+                writer = status_file.StatusFileWriter({}, identity, state_root=self.state_root, reuse_projection_rows=True)
                 if payload["operation"] != "seed" and await run_file_operation(
                     status_file._held_by_other_live_writer,
                     writer.path,
@@ -320,6 +338,8 @@ class ProjectionHub:
                     self.writers.pop(key)
                     self.groups.pop(key)
                     self._legacy_slots.pop(key, None)
+                    self._rendered.pop(key, None)
+                    self._decoded_expired.pop(key, None)
                 else:
                     # 残る世代の観測から、同じロックの中で書き直す。ロックを離してから書くと、その間の保存を古い値へ戻す。
                     await self._render(key)
@@ -358,9 +378,44 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
         super().__init__(sessions, identity, state_root=hub.state_root, **kwargs)
         self._hub = hub
         self._admitted = False
+        self._last_snapshot: dict | None = None
+        self._last_members: tuple[frozenset[str], ...] | None = None
+        self._pending_deliveries: dict[str, tuple[int, str]] = {}
 
     async def activate_async(self) -> None:
         self._active = True
+        await self.flush_async()
+
+    async def flush_heartbeat(self) -> None:
+        async with self._write_lock:
+            if not self._active:
+                return
+            if (
+                self._last_snapshot is not None
+                and self._flush_handle is None
+                and not self._flush_tasks
+                and self._last_members == self._members()
+                and not any(session.registration_pending for session in self.sessions.values())
+            ):
+                await self._hub.request(self._identity, "snapshot", self._last_snapshot)
+                await self._observe_deliveries()
+                return
+        await self.flush_async()
+
+    def _members(self) -> tuple[frozenset[str], ...]:
+        return frozenset(self.sessions), frozenset(self._recovering), frozenset(self.expired_sessions)
+
+    async def flush_sessions(self, identifiers: set[str]) -> None:
+        async with self._write_lock:
+            if not self._active:
+                return
+            if (
+                self._last_snapshot is not None
+                and self._last_members == self._members()
+                and identifiers <= self.sessions.keys()
+            ):
+                await self._save_snapshot(identifiers)
+                return
         await self.flush_async()
 
     async def flush_async(self) -> None:
@@ -370,49 +425,76 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
             if self._flush_handle is not None:
                 self._flush_handle.cancel()
                 self._flush_handle = None
-            waiting = dict(self._recovering)
+            await self._save_snapshot(None)
+
+    async def _save_snapshot(self, identifiers: set[str] | None) -> None:
+        members = self._members()
+        baseline = self._last_snapshot if identifiers is not None else None
+        self._last_snapshot = None
+        waiting = dict(self._recovering)
+        if baseline is None:
             sessions = tuple(self.sessions.values())
-            for session in sessions:
-                await session.drain_registration()
-                await session.publish_registration_async()
-            snapshots = []
+            snapshots = {}
             source_results = {}
-            ends = {}
-            for session in sessions:
-                item = await service_state.snapshot(session)
-                if waiting.pop(session.session_id, None) is not None:
-                    item["announced"] = self._hub._codec.encode(True)
-                snapshots.append(item)
-                if session.finalized_at is not None and (session.result_available or session.result_delivered):
-                    identifier = session.session_id
-                    ends[identifier] = session.turn_seq, session.finalized_at
-                    source_results[identifier] = await self._prepare_result_view(item)
+            pending = {}
+        else:
+            assert identifiers is not None
+            sessions = tuple(self.sessions[key] for key in sorted(identifiers))
+            snapshots = {item["session_id"]["value"]: item for item in baseline["sessions"]}
+            source_results = dict(baseline["source_results"])
+            pending = dict(self._pending_deliveries)
+        for session in sessions:
+            await session.drain_registration()
+            await session.publish_registration_async()
+        for session in sessions:
+            item = await service_state.snapshot(session)
+            identifier = session.session_id
+            if waiting.pop(identifier, None) is not None:
+                item["announced"] = self._hub._codec.encode(True)
+            snapshots[identifier] = item
+            pending.pop(identifier, None)
+            source_results.pop(identifier, None)
+            if session.finalized_at is not None and (session.result_available or session.result_delivered):
+                if not session.result_delivered:
+                    pending[identifier] = session.turn_seq, session.finalized_at
+                source_results[identifier] = await self._prepare_result_view(item)
+        if baseline is None:
             for projection in waiting.values():
-                snapshots.append(await service_state.snapshot(projection))
-            if self._admitted:
-                await run_file_operation(
-                    retained_results.expose_legacy_slots,
-                    shared_layout.results_directory(self.root_session_id, self._state_root),
-                    self._identity.file_name,
-                    sessions=set(self.sessions) | self.expired_sessions.keys(),
-                )
-            await self._hub.request(
-                self._identity,
-                "snapshot",
-                {
-                    "turn_receipts": True,
-                    "source_results": source_results,
-                    "sessions": snapshots,
-                    "expired": self._hub._codec.encode(self.expired_sessions),
-                    "published": [],
-                },
+                snapshots[projection.session_id] = await service_state.snapshot(projection)
+        if self._admitted:
+            directory = shared_layout.results_directory(self.root_session_id, self._state_root)
+            await run_file_operation(
+                retained_results.expose_legacy_slots,
+                directory,
+                self._identity.file_name,
+                sessions=(set(self.sessions) | self.expired_sessions.keys()) if identifiers is None else identifiers,
             )
-            self._admitted = True
-            for identifier, end in ends.items():
-                observed = await run_file_operation(retained_results.result_state, self._result_path(identifier), end)
-                session = self.sessions.get(identifier)
-                if observed == "consumed" and session is not None and (session.turn_seq, session.finalized_at) == end:
-                    session.result_delivered = True
+        payload = {
+            "turn_receipts": True,
+            "source_results": source_results,
+            "sessions": list(snapshots.values()),
+            "expired": self._hub._codec.encode(self.expired_sessions) if baseline is None else baseline["expired"],
+            "published": [],
+        }
+        await self._hub.request(self._identity, "snapshot", payload)
+        self._last_snapshot = payload
+        self._last_members = members
+        self._pending_deliveries = pending
+        self._admitted = True
+        await self._observe_deliveries(identifiers)
+
+    async def _observe_deliveries(self, identifiers: set[str] | None = None) -> None:
+        for identifier, end in tuple(self._pending_deliveries.items()):
+            if identifiers is not None and identifier not in identifiers:
+                continue
+            session = self.sessions.get(identifier)
+            if session is None or (session.turn_seq, session.finalized_at) != end or session.result_delivered:
+                self._pending_deliveries.pop(identifier)
+                continue
+            observed = await run_file_operation(retained_results.result_state, self._result_path(identifier), end)
+            if observed == "consumed" and (session.turn_seq, session.finalized_at) == end:
+                session.result_delivered = True
+                self._pending_deliveries.pop(identifier)
 
     async def _prepare_result_view(self, item: dict) -> dict:
         session = service_state.restore(item)
@@ -440,6 +522,7 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
     async def deactivate_async(self) -> None:
         self._active = False
         self._admitted = False
+        self._last_snapshot = None
         for handle in (self._flush_handle, self._retention_handle):
             if handle is not None:
                 handle.cancel()

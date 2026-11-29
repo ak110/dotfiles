@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
+import functools
 import hashlib
 import json
 import os
 import pathlib
 import stat
+import time
 from collections.abc import Mapping
 
 from agent_toolkit._common import (
@@ -106,26 +109,98 @@ def identity(root: pathlib.Path) -> tuple[str, str]:
     return origin, _content_digest(root)
 
 
+def _stamp(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@dataclasses.dataclass(frozen=True)
+class _Distribution:
+    digest: str
+    directories: dict[pathlib.Path, tuple[int, ...]]
+    files: dict[pathlib.Path, tuple[int, ...]]
+    reusable_after_ns: int
+
+    def reusable(self) -> bool:
+        return time.time_ns() > self.reusable_after_ns and self.unchanged()
+
+    def unchanged(self) -> bool:
+        try:
+            return all(_stamp(path.lstat()) == stamp for path, stamp in self.directories.items()) and all(
+                _stamp(path.stat()) == stamp for path, stamp in self.files.items()
+            )
+        except OSError:
+            return False
+
+
 def _content_digest(root: pathlib.Path) -> str:
+    return _read_distribution(root.resolve()).digest
+
+
+@dataclasses.dataclass
+class _Observation:
+    distribution: _Distribution | None = None
+
+
+@functools.lru_cache(maxsize=16)
+def _cached_observation(_root: pathlib.Path) -> _Observation:
+    return _Observation()
+
+
+def _current_digest(root: pathlib.Path) -> str:
+    cache = _cached_observation(root)
+    observed = cache.distribution
+    if observed is None or not observed.reusable():
+        observed = _read_distribution(root)
+        cache.distribution = observed if time.time_ns() > observed.reusable_after_ns else None
+    return observed.digest
+
+
+def _read_distribution(root: pathlib.Path) -> _Distribution:
     contents = hashlib.sha256()
-    for directory, folders, files in os.walk(root, onerror=_raise):
-        folder = pathlib.Path(directory)
-        folders[:] = sorted(name for name in folders if name not in _EXCLUDED)
-        if any((folder / name).is_symlink() or (folder / name).is_junction() for name in folders):
+    directories = {}
+    observed_files = {}
+    pending = [root]
+    while pending:
+        folder = pending.pop()
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or folder.is_junction():
             raise ValueError("配布物のフォルダーにリンクがあるため内容を確定できない")
-        for name in sorted(files):
-            path = folder / name
-            if not stat.S_ISREG(path.stat().st_mode):
+        directories[folder] = _stamp(info)
+        folders = []
+        files = []
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                path = folder / entry.name
+                if entry.is_dir():
+                    if entry.name not in _EXCLUDED:
+                        folders.append(path)
+                else:
+                    files.append(path)
+        pending.extend(sorted(folders, reverse=True))
+        for path in sorted(files):
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode):
                 raise ValueError("配布物の通常ファイル以外の内容は比較できない")
+            observed_files[path] = _stamp(info)
             contents.update(os.fsencode(path.relative_to(root).as_posix()))
             contents.update(b"\0")
             with path.open("rb") as stream:
                 contents.update(hashlib.file_digest(stream, "sha256").digest())
-    return contents.hexdigest()
-
-
-def _raise(error: OSError) -> None:
-    raise error
+    second_ns = 1_000_000_000
+    latest_coarse_stamp = max(
+        (
+            value
+            for stamps in (directories, observed_files)
+            for item in stamps.values()
+            for value in item[-2:]
+            if value % second_ns == 0
+        ),
+        default=-second_ns,
+    )
+    result = _Distribution(contents.hexdigest(), directories, observed_files, latest_coarse_stamp + second_ns)
+    if not result.unchanged():
+        raise ValueError("読取中に配布物が変化した")
+    return result
 
 
 def _published(directory: pathlib.Path) -> dict[str, str]:
@@ -143,7 +218,7 @@ def isolated_scope(directory: pathlib.Path, root: pathlib.Path) -> str | None:
     try:
         source = os.path.normcase(str(source_root(root)))
         expected = _published(directory).get(source)
-        if expected is not None and expected == _content_digest(root):
+        if expected is not None and expected == _current_digest(root.resolve()):
             return None
     except OSError, ValueError, TypeError, KeyError:
         pass

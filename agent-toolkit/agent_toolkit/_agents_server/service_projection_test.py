@@ -444,3 +444,120 @@ async def test_unadmitted_sender_does_not_publish_its_initial_result(
     with pytest.raises(RuntimeError, match="別のwriter"):
         await writer.activate_async()
     assert not session_layout.results_directory("root", tmp_path).exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unchanged_count", [1, 16])
+async def test_snapshot_restores_only_changed_input(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, unchanged_count: int
+) -> None:
+    hub = service_projection.ProjectionHub("new", tmp_path / "services" / "agents-server")
+    identity = shared_roots.StatusFileIdentity("root", "root.json", None)
+    sessions = [
+        state.SessionState(f"child-{index}", str(tmp_path), engine="codex", announced=True, status="running")
+        for index in range(unchanged_count + 1)
+    ]
+    snapshots = [await service_state.snapshot(session) for session in sessions]
+    payload = {"turn_receipts": True, "sessions": snapshots, "expired": hub._codec.encode({}), "published": []}
+    await hub.request(identity, "snapshot", payload)
+
+    restored = []
+    restore = service_state.restore
+
+    def observe(item: dict) -> state.SessionState:
+        session = restore(item)
+        restored.append(session.session_id)
+        return session
+
+    monkeypatch.setattr(service_state, "restore", observe)
+    await hub.request(identity, "snapshot", payload)
+    for progress in ("作業中", "保存中", "確認中"):
+        sessions[-1].set_progress(progress)
+        payload = {**payload, "sessions": [*snapshots[:-1], await service_state.snapshot(sessions[-1])]}
+        await hub.request(identity, "snapshot", payload)
+    assert restored == [sessions[-1].session_id] * 3
+    observed = json.loads(hub.writers["root", "root.json"].path.read_text(encoding="utf-8"))
+    assert len(observed["sessions"]) == unchanged_count + 1
+    assert observed["sessions"][-1]["progress"] == "確認中"
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_reuses_snapshot_until_state_changes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = state.SessionState("child", str(tmp_path), engine="codex", announced=True, status="running")
+    hub = _Hub(tmp_path, service_state._StateCodec())
+    writer = _writer(hub, {"child": session})
+    await writer.activate_async()
+    snapshot = service_state.snapshot
+    calls = []
+
+    async def observe(value: state.SessionState) -> dict:
+        calls.append(value.session_id)
+        return await snapshot(value)
+
+    monkeypatch.setattr(service_state, "snapshot", observe)
+    try:
+        await writer.flush_heartbeat()
+        assert not calls
+        assert hub.requests[-2][1] == hub.requests[-1][1]
+        session.set_progress("確認中")
+        writer.schedule()
+        await writer.flush_heartbeat()
+        assert calls == ["child"]
+        assert service_state.restore(hub.requests[-1][1]["sessions"][0]).progress == "確認中"
+    finally:
+        await writer.deactivate_async()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unchanged_count", [1, 16])
+async def test_control_save_snapshots_only_affected_sessions(tmp_path, monkeypatch, unchanged_count):
+    hub = service_projection.ProjectionHub("new", tmp_path / "services" / "agents-server")
+    sessions = {
+        f"child-{n}": state.SessionState(f"child-{n}", str(tmp_path), status="running", announced=True)
+        for n in range(unchanged_count + 1)
+    }
+    updated = sessions[f"child-{unchanged_count}"]
+    writer = service_projection.ServiceStatusWriter(
+        sessions, shared_roots.StatusFileIdentity("root", "root.json", None), hub
+    )
+    await writer.activate_async()
+    snapshot = service_state.snapshot
+    seen = []
+
+    async def observe(session):
+        seen.append(session.session_id)
+        return await snapshot(session)
+
+    monkeypatch.setattr(service_state, "snapshot", observe)
+    try:
+        for text in ("進捗1", "進捗2", "進捗3"):
+            updated.set_progress(text)
+            await writer.flush_sessions({updated.session_id})
+        assert seen == [updated.session_id] * 3
+        displayed = json.loads(hub.writers["root", "root.json"].path.read_text(encoding="utf-8"))
+        assert len(displayed["sessions"]) == unchanged_count + 1
+        assert displayed["sessions"][-1]["progress"] == "進捗3"
+    finally:
+        await writer.deactivate_async()
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_observes_result_claimed_outside_service(tmp_path):
+    hub = service_projection.ProjectionHub("new", tmp_path / "services" / "agents-server")
+    child = state.SessionState("child", str(tmp_path), engine="codex", announced=True)
+    child.status = "completed"
+    child.record_turn_completed()
+    child.agent_message = "結果"
+    child.touch()
+    writer = service_projection.ServiceStatusWriter(
+        {"child": child}, shared_roots.StatusFileIdentity("root", "root.json", None), hub
+    )
+    await writer.activate_async()
+    try:
+        result, error = retained_results.take_result("root", "child", "root.json", collector="cli", state_root=tmp_path)
+        assert result is not None and error is None
+        assert not child.result_delivered
+        await writer.flush_heartbeat()
+        assert child.result_delivered
+    finally:
+        await writer.deactivate_async()

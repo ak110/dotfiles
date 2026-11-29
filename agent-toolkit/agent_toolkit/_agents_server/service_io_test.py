@@ -395,3 +395,90 @@ async def test_retained_resource_delivers_each_request_once_across_broker_versio
             await broker.discard(identifier, runtime.owner)
         else:
             assert await client.close() == []
+
+
+@pytest.mark.asyncio
+async def test_quota_only_event_batch_is_acknowledged_without_control_save() -> None:
+    calls = []
+
+    async def save():
+        calls.append("save")
+
+    async def notification(message):
+        calls.append(message["method"])
+
+    async def other(_message):
+        pytest.fail("通知以外のイベントを受信した")
+
+    methods = [
+        ["account/updated", "account/rateLimits/updated"],
+        ["thread/closed"],
+        ["item/started", "account/rateLimits/updated"],
+    ]
+    sequence = 0
+
+    async def operation(name, **arguments):
+        nonlocal sequence
+        if name == "acknowledge":
+            calls.append(arguments["sequence"])
+            return None
+        assert name == "events"
+        if not methods:
+            client._closed = True
+            return []
+        events = []
+        for method in methods.pop(0):
+            sequence += 1
+            events.append({"sequence": sequence, "payload": {"kind": "notification", "value": {"method": method}}})
+        return events
+
+    resource = types.SimpleNamespace(runtime=types.SimpleNamespace(save=save), operation=operation)
+    client = service_io.CodexResource(cast(service_io.Resource, resource), notification, other, other)
+    await client._consume_events()
+    assert calls == [
+        "account/updated",
+        "account/rateLimits/updated",
+        2,
+        "thread/closed",
+        3,
+        "item/started",
+        "account/rateLimits/updated",
+        "save",
+        5,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_event_batch_saves_union_of_affected_sessions_before_ack() -> None:
+    calls = []
+    events = [
+        {"sequence": index, "payload": {"kind": "notification", "value": {"ids": ids}}}
+        for index, ids in enumerate((["first"], [], ["second", "first"]), 1)
+    ]
+
+    async def save():
+        pytest.fail("無関係なセッションを保存した")
+
+    async def save_sessions(identifiers):
+        calls.append(identifiers)
+
+    async def notification(message):
+        return set(message["ids"])
+
+    async def unexpected(_message):
+        pytest.fail("通知以外のイベントを受信した")
+
+    async def operation(name, **arguments):
+        if name == "acknowledge":
+            calls.append(arguments["sequence"])
+            return None
+        if arguments["after_sequence"]:
+            client._closed = True
+            return []
+        return events
+
+    runtime = service_io.Runtime("test", {}, ResourceBroker("test"), save, save_sessions=save_sessions)
+    resource = types.SimpleNamespace(runtime=runtime, operation=operation)
+    client = service_io.CodexResource(cast(service_io.Resource, resource), notification, unexpected, unexpected)
+    await client._consume_events()
+    assert calls == [{"first", "second"}, 3]
