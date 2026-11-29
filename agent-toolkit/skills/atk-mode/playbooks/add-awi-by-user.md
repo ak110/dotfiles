@@ -72,7 +72,8 @@
 質問・異議への応答と、要求の変更として取り込む範囲は`agent-toolkit:atk-mode/playbooks/user-utterance.md`「問い・提案・疑問形の扱い」「割り込み・訂正・中止」に従う。
 
 1. 要求単位へ分ける。
-   文章の書き方への指示と行動の是正も含めて分け、単位ごとに、既存・起草中のAWIへ合流させるか独立した要求にするかを判定する。
+   文章の書き方への指示と行動の是正も含め、要求の単位は区別する。
+   既存・起草中のAWIへの合流と別件の判断は、`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「AWIの粒度と統合」に従う。
    `agent-basics:writing-standards/references/writing.md`「原文の保持」に従う。
    ユーザーが対象と変更を明示した縮小は、原文を記録して反映する。
    縮小の意図・対象が曖昧な時だけ、今の範囲を`共通前提`に示して確認する。
