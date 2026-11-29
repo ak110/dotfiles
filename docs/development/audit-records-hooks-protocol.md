@@ -44,16 +44,16 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 明示指定で失敗するBashを起動し、そのhookの入力の`prompt`から`<tool-use-id>`・`<status>`・`<output-file>`付きの`<task-notification>`を確認した。
 同じ2.1.332で、明示指定と時間上限の2件が近接して終了する試行も行った。
 `UserPromptSubmit`に`source`は無く、後続のセッション記録の`origin.kind: task-notification`でホストの配送を識別できた。
-同じ版で、明示指定のBashを前景の短いBashと重ねると、通知は新規の利用者入力ではなく、実行中のターンの`queued_command`添付として記録された。
+同じ版で、明示指定のBashを前景の短いBashと重ねると、通知は新規のユーザー入力ではなく、実行中のターンの`queued_command`添付として記録された。
 5秒待って終了1を返す背景Bashの直後に12秒待つ前景Bashを起動する。
-`UserPromptSubmit`の`prompt_id`が、セッション記録で直前の利用者行に付く`promptId`と一致するか確かめる。
+`UserPromptSubmit`の`prompt_id`が、セッション記録で直前のユーザー行に付く`promptId`と一致するか確かめる。
 添付の`origin.kind`は`task-notification`で、背景Bashの検証失敗を後続の`Stop`で記録できた。
-利用者が手で移す操作とCode ModeのREPL内での発火時点は対象外。
+ユーザーが手で移す操作とCode ModeのREPL内での発火時点は対象外。
 
 配送を追試する場合は、同じ `record.py` を `hooks.UserPromptSubmit` にも登録する。
 このイベントでは `matcher` を省く。
 別ターン配送は、明示指定のJSONで引数を `timeout-case` に置き換え、Bashを追加で起動せずにターンを終える。
-`prompt` の通知と `transcript_path` が指す記録の利用者行の間で、`prompt_id` と `promptId` の値が一致することを確かめる。
+`prompt` の通知と `transcript_path` が指す記録のユーザー行の間で、`prompt_id` と `promptId` の値が一致することを確かめる。
 
 実行中の配送と失敗記録は、通常の候補hookを追加し、`XDG_STATE_HOME` に空の専用ディレクトリを指定して観測する。
 候補側の `agent-toolkit/hooks/hooks.json` にある `PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`UserPromptSubmit`、`Stop` の登録を専用設定へ追加する。
