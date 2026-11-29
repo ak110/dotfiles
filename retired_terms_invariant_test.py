@@ -163,6 +163,11 @@ _RETIRED_TERMS = (
                 "agent-basics/skills/writing-standards/references/notation-rules.md",
                 "成果物を使う人自身が読むガイドの見出しや案内では「利用者向け」も使える。",
             ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/"
+                "writing-standards/before/references/notation-rules.md.txt",
+                line_exact="成果物を使う人自身が読むガイドの見出しや案内では「利用者向け」も使える。",
+            ),
             _AllowedLocation("docs/development/concepts*.md", "新しい説明文に使わず"),
             _AllowedLocation(
                 "docs/development/concepts*.md",
