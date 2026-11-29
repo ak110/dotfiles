@@ -226,7 +226,10 @@ def _ensure_clean_working_tree() -> None:
         check=True,
     )
     if result.stdout.strip():
-        raise _ReleaserError("未コミットまたは追跡外の変更があります。コミット・stash・削除してから再実行してください。")
+        raise _ReleaserError(
+            "未コミットまたは追跡外の変更があります。"
+            "担当の変更をコミットするか、変更を残したまま別の専用worktreeで再実行してください。"
+        )
 
 
 def _push_to_remote() -> None:

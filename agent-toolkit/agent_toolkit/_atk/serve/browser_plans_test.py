@@ -522,7 +522,7 @@ async def test_plan_collection_failures_show_operation(screen_harness: _ScreenHa
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.cpu_limit(0.75, reason="Chromiumの2つのタブと計画・WI画面の遷移を実サーバーで確認する")
+@pytest.mark.cpu_limit(0.9, reason="別タブの計画参照。準備・所有ワーカー込みの実測で最大0.845秒。")
 async def test_plan_wi_links_open_here_and_support_middle_click(screen_harness: _ScreenHarness) -> None:
     root = screen_harness.root.parent
     filename = "20261011-203736-001.md"

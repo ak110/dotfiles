@@ -75,6 +75,7 @@ lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference, r
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import delegated_session, send_misdetection, send_to_user
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
+lazy from agent_toolkit._common.bash_invocations import extract_bash_effects
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -96,6 +97,7 @@ lazy from agent_toolkit._hooks import (
 )
 lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
+lazy from agent_toolkit._hooks.git_commit_msg import is_fixture_repository, session_fixture_scope
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
@@ -131,6 +133,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _warn_windows_drive_letter_path,
 )
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
+    check_shared_stash_creation,
     commit_input_unchanged_by_options,
     commit_requires_preflight,
     duplicate_autosquash_subject,
@@ -358,10 +361,12 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             return dataclasses.replace(launch, block=generic_block)
         return dataclasses.replace(launch, notices=(*launch.notices, generic_notice)) if generic_notice else launch
     if tool_name in _SHELL_TOOL_NAMES:
+        command = tool_input.get("command")
+        if isinstance(command, str) and (message := check_shared_stash_creation(command)) is not None:
+            return Decision(block=message)
         shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()
         if shell.block is not None:
             return shell
-        command = tool_input.get("command")
         if isinstance(command, str) and _writes_model_settings(command):
             if is_codex:
                 return Decision(
@@ -531,6 +536,25 @@ def _commit_actor_input(payload: dict, tool_input: dict, decision: Decision, *, 
     )
 
 
+def _is_fixture_commit(command: str, cwd: str, session_id: str) -> bool:
+    if not session_id or not pathlib.Path(cwd).is_absolute() or not command.lstrip().startswith("git "):
+        return False
+    base = pathlib.Path(cwd)
+    effects = extract_bash_effects(command)
+    if len(effects) != 1:
+        return False
+    invocation = effects[0]
+    if not invocation.execution_known or not invocation.arguments_known or invocation.environment_assignments:
+        return False
+    tokens = invocation.static_tokens
+    if len(tokens) >= 4 and tokens[:2] == ("git", "-C") and tokens[3] == "commit":
+        base /= tokens[2]
+    elif tokens[:2] != ("git", "commit"):
+        return False
+    root = session_fixture_scope(base, session_id)
+    return root is not None and is_fixture_repository(root, base, session_id, dict(os.environ))
+
+
 def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:
     """Bashコマンドの遮断と警告を判定する。
 
@@ -571,7 +595,10 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     ):
         checks_attribution = is_codex or not commit_identity.claude_commit_attribution_disabled(cwd)
         identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if checks_attribution else None
-        commit_block = _git_commit_block(messages, identity)
+        attribution_disabled = (
+            hook_installed and not preflight and identity is not None and _is_fixture_commit(command, cwd, session_id)
+        )
+        commit_block = _git_commit_block(messages, identity, attribution_disabled=attribution_disabled)
         if commit_block is not None:
             return Decision(block=commit_block)
     warnings: list[str] = []

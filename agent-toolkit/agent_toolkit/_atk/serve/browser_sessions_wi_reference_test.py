@@ -80,6 +80,7 @@ async def _open_reference_in_new_page(page: playwright.async_api.Page, link: pla
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.cpu_limit(0.7, reason="セッション詳細の所有ワーカーと別タブを含む。正常な単独実行で0.634秒。")
 @pytest.mark.parametrize("surface", ["label", "tool_call", "tool_result", "injected", "payload", "delegate", "missing"])
 async def test_session_reference_links_keep_their_own_actions(screen_harness: _ScreenHarness, surface: str) -> None:
     _write_reference(screen_harness)

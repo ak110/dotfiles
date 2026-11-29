@@ -100,9 +100,7 @@ class GenerationRegistry:
 
     def current(self) -> dict[str, Any] | None:
         """現行受付先を読み、接続先の生存・認証は通信境界で確かめる。"""
-        with self._locked(write=False) as data:
-            entry = data["generations"].get(data["current"])
-            return dict(entry) if entry is not None else None
+        return agents_generation_index.current_generation(self.directory)
 
     def restore(self) -> dict[str, Any] | None:
         """受付先のプロセスが終了していれば、生存する最新の公開済み世代へ受付を戻し、戻した後の受付先を返す。

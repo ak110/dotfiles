@@ -1,18 +1,88 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import pathlib
 import stat
+from collections.abc import Mapping
 
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import (
+    agents_generation_index,
+    delegated_session,
+    file_lock,
+    process_loop_session,
+    runtime_environment,
+    state_paths,
+)
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._common.windows_elevation import current_process_elevated
 
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
+PROCESS_LOOP_MCP_ROOT_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT"
 _MARKER = ".agent-toolkit-plugin-root.json"
 _EXCLUDED = {".venv", "__pycache__", ".git", ".pytest_cache", ".ruff_cache", "node_modules"}
+
+
+def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
+    with runtime_environment.bind(caller):
+        base = state_paths.state_dir() / "services" / "agents-server"
+    if os.name == "nt":
+        suffix = "elevated" if current_process_elevated() else "standard"
+        return base.with_name(f"{base.name}-{suffix}")
+    return base
+
+
+def _published_mcp_root(root: pathlib.Path, caller: runtime_environment.CallerContext) -> pathlib.Path | None:
+    directory = normal_namespace(caller)
+    current = agents_generation_index.current_generation(directory) if directory.is_dir() else None
+    roots = (current.get("root"),) if current else (caller.environment.get(PROCESS_LOOP_MCP_ROOT_ENV), str(root))
+    for value in dict.fromkeys(value for value in roots if isinstance(value, str)):
+        candidate = pathlib.Path(value)
+        if not candidate.is_absolute():
+            continue
+        candidate = candidate.resolve()
+        if (
+            (candidate / "scripts" / "launch.py").is_file()
+            and (candidate / "agent_toolkit" / "agents_server_mcp.py").is_file()
+            and (candidate / "agent_toolkit" / "_agents_server" / "service.py").is_file()
+            and isolated_scope(directory, candidate) is None
+        ):
+            return candidate
+    return None
+
+
+def _uses_explicit_service_route(environment: Mapping[str, str]) -> bool:
+    return bool(environment.get(SCOPE_ENV) or environment.get(UPDATE_ENV) == "1")
+
+
+def prepare_process_loop_mcp_environment(environment: dict[str, str], cwd: pathlib.Path, *, root: pathlib.Path) -> None:
+    environment.pop(PROCESS_LOOP_MCP_ROOT_ENV, None)
+    if _uses_explicit_service_route(environment):
+        return
+    with contextlib.suppress(OSError, ValueError):
+        if selected := _published_mcp_root(root, runtime_environment.CallerContext(environment, cwd)):
+            environment[PROCESS_LOOP_MCP_ROOT_ENV] = str(selected)
+
+
+def process_loop_mcp_launch_root(root: pathlib.Path, environment: Mapping[str, str], cwd: pathlib.Path) -> pathlib.Path:
+    actual_session = environment.get("CLAUDE_CODE_SESSION_ID")
+    if (
+        not actual_session
+        or _uses_explicit_service_route(environment)
+        or delegated_session.is_delegated(environment)
+        or not process_loop_session.is_identified_process_loop_session(actual_session, environment)
+    ):
+        return root
+    if approved := _published_mcp_root(root, runtime_environment.CallerContext(environment, cwd)):
+        return approved
+    raise ActionableError(
+        "統括のMCPを通常の管理領域へ接続できません。公開済みの配布物を確認できませんでした",
+        next_action="通常の管理領域で正式な配布物を準備・反映し、同じ統括の会話でMCPに再接続する",
+    )
 
 
 def source_root(root: pathlib.Path) -> pathlib.Path:
