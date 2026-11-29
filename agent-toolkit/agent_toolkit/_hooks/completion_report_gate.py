@@ -1,3 +1,10 @@
+"""通常のテキストで書いた作業完了報告の固定文と、完了前の委譲結果の回収を検査する。  pyfltr: allow-comment
+
+`send_to_user`の`kind: "completion"`で送る完了報告は、送信側のPreToolUseが同じ前提を確かめる。
+
+委譲先での実行可否: ユーザーへ報告するメインだけを対象とし、サブエージェント・委譲先とAntigravityは判定しない。
+"""
+
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING, is_completion
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.host import is_antigravity_payload

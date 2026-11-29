@@ -121,11 +121,11 @@ def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, cap
     contract = tmp_path / "work-contract.md"
     contract.write_text("目的: 作業を完了する\n", encoding="utf-8")
     session = "original-resume"
-    for prompt in instructions:
+    for index, prompt in enumerate(instructions):
         notified = run_hook("user_prompt_submit", {"session_id": session, "prompt": prompt})
         assert notified.returncode == 0
-        context = json.loads(notified.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert work_contract.short_notice(contract) in context
+        context = json.loads(notified.stdout)["hookSpecificOutput"]["additionalContext"] if notified.stdout.strip() else ""
+        assert (work_contract.short_notice(contract) in context) == (index == 0)
         assert "目的: 作業を完了する" not in context
     transcript = tmp_path / "transcript.jsonl"
     transcript.write_text(
