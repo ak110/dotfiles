@@ -20,14 +20,14 @@ import dataclasses
 import functools
 import hashlib
 import json
-import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 from typing import Any
 
-from agent_toolkit._atk import review_table
+from agent_toolkit._atk import review_material_history, review_table
 from agent_toolkit._atk.managed_temp import resources
 from agent_toolkit._atk.wi import add_reports, frontmatter, headings, sync
 from agent_toolkit._atk.wi.constants import normalized_wi_type
@@ -418,18 +418,6 @@ def _saved_inputs(case: _Case, case_dir: pathlib.Path, repos: dict[str, pathlib.
     )
 
 
-_MATERIAL_GIT = (
-    "-c",
-    "user.name=review-eval",
-    "-c",
-    "user.email=review-eval@example.invalid",
-    "-c",
-    "commit.gpgsign=false",
-    "-c",
-    f"core.hooksPath={os.devnull}",
-)
-
-
 def _material_inputs(case: _Case, material: _Material, case_dir: pathlib.Path) -> _Inputs:
     plan_path = material.root / material.plan
     plan_text = plan_path.read_bytes().decode("utf-8")
@@ -439,17 +427,13 @@ def _material_inputs(case: _Case, material: _Material, case_dir: pathlib.Path) -
     texts = {name: (material.root / name).read_bytes().decode("utf-8") for name in sorted(names)}
     _new_case_dir(case_dir)
     repo = case_dir / "repository"
-    repo.mkdir()
-    _git(repo, "init", "-q")
-    oids = []
-    for patch, message in ((material.root / "base.diff", "変更前"), (material.root / material.change, "変更後")):
-        _git(repo, "apply", "--index", str(patch))
-        _git(repo, *_MATERIAL_GIT, "commit", "-q", "--no-verify", "-m", message)
-        oids.append(_git(repo, "rev-parse", "HEAD"))
+    history = review_material_history.materialize(material.root / "base.diff", material.root / material.change)
+    shutil.move(history.repo, repo)
+    history.repo.parent.rmdir()
     return _Inputs(
         repo=repo,
-        base=oids[0],
-        head=oids[1],
+        base=history.base,
+        head=history.head,
         plan_name="plan.md",
         plan_text=plan_text,
         texts=texts,

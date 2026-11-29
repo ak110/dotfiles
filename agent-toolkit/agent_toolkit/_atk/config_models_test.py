@@ -19,6 +19,21 @@ from agent_toolkit._testing.config_support import (
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 
+def test_unset_write_model_displays_and_resolves_default(tmp_path, capsys):
+    assert _main(tmp_path, "config", "get", "write_model") == 0
+    shown = capsys.readouterr()
+    assert shown.out == _DEFAULTS["write_model"] + "\n"
+    assert not shown.err
+
+    assert _main(tmp_path, "config", "list") == 0
+    listed = capsys.readouterr()
+    assert f"write_model {_DEFAULTS['write_model']}" in listed.out.splitlines()
+    assert not listed.err
+
+    assert config_module.resolve_model_candidates("write") == [("agy", "gemini-4-neon", "medium")]
+    assert not _config_file(tmp_path).exists()
+
+
 @pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write"])
 def test_public_model_round_trip_and_environment_precedence(tmp_path, monkeypatch, capsys, stage):
     key = f"{stage}_model"

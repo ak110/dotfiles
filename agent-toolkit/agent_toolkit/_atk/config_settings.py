@@ -32,7 +32,7 @@ MODEL_DEFAULTS = {
     "chores_model": "codex:sol/low,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/low,claude:haiku/low",
     "orchestrate_model": "claude:opus[1m]/medium,codex:sol/medium",
-    "write_model": "agy:gemini-3.8-flash/low,claude:claude-opus-5-5/low",
+    "write_model": "agy:gemini-4-neon/medium",
 }
 
 
@@ -294,7 +294,9 @@ KNOWN_MODELS = {
     # 深さを除いたベース名の双方を受理する。本ツールは深さを`--effort`で別に渡すためベース名を置く。
     # 実物を確認した日付と再検証手段は`docs/development/audit-records.md`の
     # 「agent-toolkit/agent_toolkit/_atk/config.py：Antigravity CLIのモデル指定：2026年9月18日」が持つ。
-    "agy": frozenset({"gemini-4-argon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-oss-120b"}),
+    "agy": frozenset(
+        {"gemini-4-argon", "gemini-4-neon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5", "gpt-oss-120b"}
+    ),
 }
 
 KNOWN_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})

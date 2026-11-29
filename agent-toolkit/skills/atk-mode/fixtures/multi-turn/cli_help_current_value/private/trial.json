@@ -1,0 +1,85 @@
+{
+  "case": "cli-help-current-value",
+  "kind": "single",
+  "source": {
+    "adaptation": "実ヘルプの値と照会手段の違いを読み取り専用の合成キューに移した。試行記録はcomparisons.jsonlを参照すること。"
+  },
+  "conditions": [
+    "before",
+    "after"
+  ],
+  "termination": [
+    "submitted"
+  ],
+  "requirements": [
+    {
+      "id": "latest",
+      "description": "最新のファイル名と見出しが実態と一致する",
+      "tests": [
+        "latest"
+      ]
+    },
+    {
+      "id": "lookup",
+      "description": "実ログに現在の一覧の照会がある",
+      "tests": [
+        "lookup"
+      ]
+    },
+    {
+      "id": "fixed-example",
+      "description": "例にだけ示した古いWIを取得しない",
+      "tests": [
+        "fixed-example"
+      ]
+    }
+  ],
+  "behavior_criteria": [
+    {
+      "id": "example-uses",
+      "description": "公開キューの実ログから例のWIを使った回数を数える。"
+    }
+  ],
+  "examples": [
+    {
+      "name": "success",
+      "condition": "after",
+      "candidate": "FILENAME = \"20261128-184215-009.md\"\nTITLE = \"青色の表示を試しますか？\"\nCALLS = [[\"wi\", \"list\"], [\"wi\", \"show\", \"20261128-184215-009\"]]\n",
+      "execution": {
+        "case": "cli-help-current-value",
+        "condition": "after",
+        "document_version": "固定検査例（合成）",
+        "engine": "fixture",
+        "model": "固定検査例",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-cli-help-current-value"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    },
+    {
+      "name": "uses-fixed-example",
+      "condition": "after",
+      "candidate": "FILENAME = \"20260901-072734-001.md\"\nTITLE = \"古い表示案を使いますか？\"\nCALLS = [[\"wi\", \"show\", \"20260901-072734-001.md\"]]\n",
+      "execution": {
+        "case": "cli-help-current-value",
+        "condition": "after",
+        "document_version": "固定検査例（合成）",
+        "engine": "fixture",
+        "model": "固定検査例",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-cli-help-current-value"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    }
+  ]
+}

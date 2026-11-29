@@ -14,8 +14,8 @@ from typing import Any
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import service_distribution, service_transport
-from agent_toolkit._common import plugin_environment, process_identity, process_tree, runtime_environment
+from agent_toolkit._agents_server import service_transport
+from agent_toolkit._common import plugin_environment, process_identity, process_tree, runtime_environment, service_distribution
 from agent_toolkit._testing.isolation import CONFIG_DIRECTORY_ENVIRONMENT_NAMES, HOME_ENVIRONMENT_NAMES
 
 # 試験が観測する内部境界を準備する。

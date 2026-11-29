@@ -57,6 +57,9 @@ atk run-script pick-wi-check -- <選定YAML> --handoff-observation <WI名> --lan
 3. 公開担当の処理が終わったら、`agent-toolkit:atk-mode/roles/session-termination.parent.md`から受け取った延期`adopt`の未終了集合について、稼働環境への反映の終了ステータスと対象HEADを確かめて観測する。
    - エージェントから届く環境では、新しいプロセスで残りの完成条件を直接観測する。
    - ユーザーしか届かない場合は、手順4のUWIで得た観測結果と証拠をエージェントが完成条件と比べて判定する。
+   - 固定対象を持つ項目は、独立した判定を受けた原要求・条件表と対象版へ追加の観測を結び付ける。
+     版が異なる観測だけでは延期を解消しない。
+     `agent-toolkit:atk-mode/references/review-record-acceptance.md`「固定対象の確認」を採用の引数で通してから採用する。
    - 条件を満たした項目は、検収済みの実装commitを関連付けた`atk wi adopt`（`--target-repo`に主作業ツリーの絶対パス。実装差分が無ければ`--commit`を省き、観測の根拠をnoteに書く）で採用を確定する。
    - 満たさなかった項目は採用せず手順7へ進み、観測できなかった項目は採否を確定せず次の手順へ進む。
 4. 統合結果の`保存した計画ファイル`にある各計画の`related_wis`を、`atk wi show <ファイル名>... --summary-only --target-repo=<対象リポジトリの絶対パス> --skip-pull`で確かめる（公開担当の起動を省いた場合も行う）。

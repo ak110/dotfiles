@@ -64,9 +64,8 @@ WIの種類は `AWI` と `UWI`、状態は `inbox`・`processing` などの識�
 2026-11-26にeuryaleからsthenoへ同じ読み取り専用のホスト名を照会し、SSHでは0.29秒、非昇格の起動では8.28秒だった（各1回）。
 設定取得の時間そのものではないが、非昇格の起動が連続しない間隔として60秒を選んだ。
 
-計画ファイル閲覧の実装は`pytools/claude_plans_viewer/`から`agent-toolkit/agent_toolkit/`配下へ移した。
-閲覧対象の計画ファイルはagent-toolkitが`atk plans`で作成・保管するものであり、閲覧機能だけが個人のdotfilesリポジトリ側に残ると、計画ファイルの書式変更のたびに配布境界をまたいだ2リポジトリの同時更新が必要になる。
-移設後は計画ファイルの生成側と閲覧側が同じ配布物に属する。
+処理対象WI一覧の閲覧機能は`pytools/claude_plans_viewer/`から`agent-toolkit/agent_toolkit/`配下へ移した。
+作成・保存と閲覧を同じ配布物に置くことで、一覧の書式が変わった時も1つの更新で両方へ届く。
 
 移設に伴い、配布物独立性（`agent-toolkit/`配下から`pytools/`を参照しない）を保つため、ファイルロックとwatchdogイベント判定はagent-toolkit側の実装へ置き換えた。
 private-notesの解決は`agent-toolkit/agent_toolkit/_common/private_notes.py`を同一プロセス内で呼び、外部プロセスの起動を伴わない。

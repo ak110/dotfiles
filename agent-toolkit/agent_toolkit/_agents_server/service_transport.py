@@ -16,7 +16,7 @@ from multiprocessing import connection
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
-from agent_toolkit._common import delegated_session, runtime_environment, state_paths
+from agent_toolkit._common import delegated_session, runtime_environment, service_distribution
 
 if TYPE_CHECKING:
     import asyncio
@@ -89,24 +89,11 @@ class _SocketListener:
         self._stream.close()
 
 
-def _state_directory(caller: runtime_environment.CallerContext) -> pathlib.Path:
-    with runtime_environment.bind(caller):
-        return state_paths.state_dir()
-
-
 AUTO_PUBLISH_ENV = "AGENT_TOOLKIT_SERVICE_AUTO_PUBLISH"
 
 
 def namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
-    from agent_toolkit._agents_server import service_distribution
-
-    base = _state_directory(caller) / "services" / "agents-server"
-    if os.name == "nt":
-        from agent_toolkit._agents_server.windows_service_transport import current_process_elevated
-
-        # 従来の共通索引にはどちらの権限の世代も残り得るため、両方を分ける。
-        suffix = "elevated" if current_process_elevated() else "standard"
-        base = base.with_name(f"{base.name}-{suffix}")
+    base = service_distribution.normal_namespace(caller)
     scope = caller.environment.get(service_distribution.SCOPE_ENV)
     root = caller.environment.get(delegated_session.CALLER_PLUGIN_ROOT_ENV)
     if not scope and root and caller.environment.get(service_distribution.UPDATE_ENV) != "1":
@@ -118,8 +105,6 @@ def namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
 
 
 def plugin_caller(caller: runtime_environment.CallerContext, root: pathlib.Path) -> runtime_environment.CallerContext:
-    from agent_toolkit._agents_server import service_distribution
-
     environment = {**caller.environment, delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root)}
     if not environment.get(service_distribution.SCOPE_ENV) and environment.get(service_distribution.UPDATE_ENV) != "1":
         base_caller = dataclasses.replace(caller, environment={**environment, service_distribution.UPDATE_ENV: "1"})
