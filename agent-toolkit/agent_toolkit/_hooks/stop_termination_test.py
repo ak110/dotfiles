@@ -8,6 +8,7 @@ from agent_toolkit._atk.wi import process_loop_control
 from agent_toolkit._atk.wi import process_loop_log as loop_log
 from agent_toolkit._common import session_state
 from agent_toolkit._common.process_loop_session import REPORT_SAVED_AT_KEY
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import background_tasks as _background_tasks
 from agent_toolkit._hooks import stop
 from agent_toolkit._hooks import transcript_scan as _transcript_scan
@@ -363,15 +364,12 @@ def test_process_loop_report_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
     )
     if boundary in {"plain", "saved-only", "ordinary-save"}:
         del records[-2:]
+    plain_report = f"## 作業完了報告\n報告用UWI: {report_name}\n\n{COMPLETION_ENDING}"
     if boundary in {"plain", "ordinary-save"}:
         records.append(
             {
                 "type": "assistant",
-                "message": {
-                    "content": [
-                        {"type": "text", "text": f"報告用UWI: {report_name}\n以上で、このセッションの作業は全て終わった。"}
-                    ]
-                },
+                "message": {"content": [{"type": "text", "text": plain_report}]},
             }
         )
     if boundary == "feedback":
@@ -542,7 +540,12 @@ def test_process_loop_report_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "coordinator")
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     _replace_checks(
-        monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES if name != "process_loop_exit_gate"}
+        monkeypatch,
+        {
+            name: ("approve", "")
+            for name in stop.CHECK_MODULE_NAMES
+            if name not in {"completion_report_gate", "process_loop_exit_gate"}
+        },
     )
 
     abort = tmp_path / "abort"
@@ -552,6 +555,8 @@ def test_process_loop_report_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
     request = process_loop_control.ResumeRequest("request", "id", "coordinator") if boundary == "resume" else None
     monkeypatch.setattr(process_loop_control, "read_resume_request", lambda: request)
     payload: dict[str, object] = {"session_id": "coordinator", "transcript_path": str(path)}
+    if boundary == "plain":
+        payload["last_assistant_message"] = plain_report
     if boundary == "active-agent":
         payload["background_tasks"] = [{"id": "child", "type": "local_agent", "status": "running"}]
     if boundary == "delegate":
@@ -572,5 +577,6 @@ def test_process_loop_report_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
     }:
         assert result.get("decision") == "block"
         assert "atk agents-exit-session" in str(result.get("reason"))
+        assert "completion_report_gate" not in str(result.get("reason"))
     else:
         assert result.get("decision") != "block"

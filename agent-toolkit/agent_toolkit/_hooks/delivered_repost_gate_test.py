@@ -75,52 +75,15 @@ def _stop(entries: list[dict], tmp_path: pathlib.Path, **extra: object) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("entries", "body", "blocked"),
-    [
-        ([_HUMAN, _SEND_NOTICE], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE, _SEND], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result("other")], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(error=True)], "進捗を報告する。", False),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result()], "…", False),
-        ([_HUMAN], "進捗を報告する。", False),
-        ([_HUMAN, _SEND_NOTICE, _HUMAN], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE, _TASK_NOTIFICATION], "進捗を報告する。", True),
-        ([_HUMAN, _SEND_NOTICE], "", False),
-        ([_HUMAN, _SEND_NOTICE], "…", False),
-        ([_HUMAN, _SEND_NOTICE, _call("AskUserQuestion", "q", {"questions": [{"question": "どうする？"}]})], "", False),
-        (
-            [_HUMAN, _SEND_NOTICE, _call("AskUserQuestion", "q", {"questions": [{"question": "どうする？"}]})],
-            "通常の本文。",
-            True,
-        ),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(error=True)], "", False),
-    ],
-    ids=[
-        "missing",
-        "pending",
-        "unrelated-result",
-        "failed",
-        "delivered",
-        "no-notice",
-        "later-human",
-        "task-notification",
-        "no-text",
-        "ellipsis",
-        "question",
-        "question-and-body",
-        "failed-no-text",
-    ],
+    "earlier",
+    [[], [_SEND], [_SEND, _result("other")], [_SEND, _result(error=True)], [_SEND, _result()]],
+    ids=["no-send", "no-result", "unrelated-result", "failed-delivery", "successful-delivery"],
 )
-def test_send_route_is_required_by_conversation(entries: list[dict], body: str, blocked: bool, tmp_path: pathlib.Path) -> None:
-    result = _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is blocked
-    if blocked:
-        assert f"tools['{_SEND_TO_USER}']({{message}})" in str(result["reason"])
-
-
-def test_subagent_is_not_required_to_send_to_user(tmp_path: pathlib.Path) -> None:
-    result = _stop([_HUMAN, _SEND_NOTICE, _text("結果。")], tmp_path, agent_id="child", last_assistant_message="結果。")
-    assert result.get("decision") != "block"
+def test_final_text_needs_no_delivery(earlier: list[dict], tmp_path: pathlib.Path) -> None:
+    body = "検証が終わりました。失敗はありません。"
+    work = _call("Bash", "run-test", {"command": "pytest"})
+    entries = [_HUMAN, _SEND_NOTICE, *earlier, work, _result("run-test"), _text(body)]
+    assert _stop(entries, tmp_path, last_assistant_message=body) == {}
 
 
 @pytest.mark.parametrize(
@@ -249,22 +212,6 @@ def test_failed_final_delivery_after_progress_can_fall_back_to_text(tmp_path: pa
     assert "decision" not in result
 
 
-@pytest.mark.parametrize("name", ["mcp__other__send_to_user", "mcp__agent-toolkit__send_to_user"])
-def test_delivery_is_scoped_to_toolkit_including_resumed_calls(name: str, tmp_path: pathlib.Path) -> None:
-    body = "案内です。"
-    entries = [_HUMAN, _SEND_NOTICE, _call(name, "s1", {"message": body}), _result(), _text(body)]
-    result = _stop(entries, tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is (name == "mcp__other__send_to_user")
-
-
-def test_pending_async_work_and_subagent(tmp_path: pathlib.Path) -> None:
-    body = "進捗は順調です。"
-    entries = [_HUMAN, _SEND_NOTICE, _text(body)]
-    background = [{"id": "b1", "type": "shell", "status": "running", "description": "待機"}]
-    assert _stop(entries, tmp_path, background_tasks=background, last_assistant_message=body)["decision"] == "block"
-    assert _stop(entries, tmp_path, agent_id="child", last_assistant_message=body).get("decision") != "block"
-
-
 @pytest.mark.parametrize("command", ["goal", "restart"])
 @pytest.mark.parametrize("sent_in_current_turn", [False, True])
 def test_originless_command_starts_its_own_delivery_turn(
@@ -283,7 +230,7 @@ def test_originless_command_starts_its_own_delivery_turn(
         entries += [_SEND, _result()]
     body = "進捗は順調です。"
     result = _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is not sent_in_current_turn
+    assert "decision" not in result
 
 
 @pytest.mark.parametrize(
@@ -313,23 +260,18 @@ def test_machine_command_record_does_not_reset_delivery(extra: dict, tmp_path: p
 
 
 @pytest.mark.parametrize(
-    ("entries", "blocked"),
+    "entries",
     [
-        ([_HUMAN, _SEND_NOTICE, _text("…"), _TASK_NOTIFICATION], True),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(), _text("…"), *_COMPACT], True),
-        ([_HUMAN, _text("回答です。"), *_COMPACT, _TASK_NOTIFICATION], False),
-        # 前のターンの送達の成功・失敗は、完了通知で始まる現ターンの送達に数えない。
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(), _text("…"), _TASK_NOTIFICATION], True),
-        ([_HUMAN, _SEND_NOTICE, _SEND, _result(error=True), _text("失敗の報告。"), _TASK_NOTIFICATION], True),
+        [_HUMAN, _SEND_NOTICE, _text("…"), _TASK_NOTIFICATION],
+        [_HUMAN, _SEND_NOTICE, _SEND, _result(), _text("…"), *_COMPACT],
+        [_HUMAN, _SEND_NOTICE, _SEND, _result(), _text("…"), _TASK_NOTIFICATION],
+        [_HUMAN, _SEND_NOTICE, _SEND, _result(error=True), _text("失敗の報告。"), _TASK_NOTIFICATION],
     ],
-    ids=["task-notification", "after-compaction", "no-notice", "earlier-turn-delivered", "earlier-turn-failed"],
+    ids=["task-notification", "after-compaction", "earlier-turn-delivered", "earlier-turn-failed"],
 )
-def test_send_route_spans_turns_and_compaction(entries: list[dict], blocked: bool, tmp_path: pathlib.Path) -> None:
+def test_final_text_after_notification_or_compaction(entries: list[dict], tmp_path: pathlib.Path) -> None:
     body = "完了した処理を報告する。"
-    result = _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is blocked
-    if blocked:
-        assert "を使える会話で" in str(result["reason"])
+    assert "decision" not in _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
 
 
 @pytest.mark.parametrize("sent_in_current_turn", [False, True])
@@ -347,9 +289,7 @@ def test_queued_image_caption_starts_a_distinct_delivery_turn(sent_in_current_tu
         entries.extend([_call(_SEND_TO_USER, "s2", {"message": "画面の説明です。"}), _result("s2")])
     body = "画面の説明です。"
     result = _stop([*entries, _text(body)], tmp_path, last_assistant_message=body)
-    assert (result.get("decision") == "block") is (not sent_in_current_turn)
-    if not sent_in_current_turn:
-        assert "を使える会話で" in str(result["reason"])
+    assert "decision" not in result
 
 
 def test_repost_after_delivery_in_a_later_turn_does_not_block(tmp_path: pathlib.Path) -> None:
@@ -394,7 +334,7 @@ def test_pretooluse_notifies_once_per_response(
         output = json.loads(stdout)["hookSpecificOutput"] if stdout else {}
         assert "permissionDecision" not in output
         context = output.get("additionalContext", "")
-        assert ("`send_to_user` を使ってください" in context) is expected
+        assert ("`send_to_user` で送り、最後の回答は通常のテキスト" in context) is expected
         assert body not in context
 
 

@@ -60,6 +60,7 @@ lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt
 CHECK_MODULE_NAMES = (
     "delivered_repost_gate",
     "response_language_advisor",
+    "completion_report_gate",
     "busy_loop_guard",
     "run_skill_report_gate",
     "agents_server_session_advisor",
@@ -313,7 +314,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             append_stop_log(session_id, "check_error", {"check": "intermission", "error": f"{type(exc).__name__}: {exc}"})
     entries = delivery[0] if delivery is not None else []
     options: dict[str, dict[str, Any]] = {
-        "delivered_repost_gate": {"quiet_intermission": quiet_intermission, "delivery": delivery},
+        "delivered_repost_gate": {"quiet_intermission": quiet_intermission},
         "agents_server_session_advisor": {"entries": entries},
         "norm_excuse_gate": {"entries": entries},
     }

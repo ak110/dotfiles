@@ -195,7 +195,8 @@ def compose_session_start(
         parts.append(
             _llm_notice(
                 "その場で回答を求める質問・選択には、ツール一覧にあれば`AskUserQuestion`を使ってください。"
-                "`send_to_user`を使える時は、発話を常に`send_to_user`で送ってください。"
+                "後にツール呼び出しが続く本文は、使える場合は`send_to_user`で送ってください。"
+                "最後の回答は通常のテキストで書き、送った本文を繰り返さないでください。"
             )
         )
     cli = plugin_environment.cli_instructions(plugin_resources.plugin_root())

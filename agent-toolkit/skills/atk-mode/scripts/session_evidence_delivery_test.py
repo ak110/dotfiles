@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import session_evidence_delivery as delivery
 import session_review_evidence as evidence
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 
 
 def _assistant(blocks: list[dict[str, Any]], *, end: bool = False, **fields: Any) -> dict[str, Any]:
@@ -29,13 +30,22 @@ def _text(text: str, *, end: bool = True, **fields: Any) -> dict[str, Any]:
     return _assistant([{"type": "text", "text": text}], end=end, **fields)
 
 
-def _result(call: str, *, failed: bool = False) -> dict[str, Any]:
+def _result(call: str, *, failed: bool = False, virtual: bool = False) -> dict[str, Any]:
+    receipt = json.dumps({"ok": not failed})
     return {
         "type": "user",
         "message": {
             "role": "user",
-            "content": [{"type": "tool_result", "tool_use_id": call, "is_error": failed, "content": "結果"}],
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": call,
+                    "is_error": failed and not virtual,
+                    "content": "" if virtual else receipt,
+                }
+            ],
         },
+        **({"isVirtual": True, "toolUseResult": receipt} if virtual else {}),
     }
 
 
@@ -63,15 +73,18 @@ def test_delivery_reposts_period_days_and_human_boundary(tmp_path: Path, capsys:
     _write(
         path,
         [
-            _send(body, timestamp="2026-11-10T12:00:00Z"),
+            _send(body, "before", timestamp="2026-11-10T12:00:00Z"),
             human,
             _send(body),
             _send(body, "send-2"),
             auto,
+            _result("send-1"),
+            _result("send-2"),
             _text(body),
             _text(body),
             human,
-            _send(body, timestamp="2026-11-12T01:00:00Z"),
+            _send(body, "next-day", timestamp="2026-11-12T01:00:00Z"),
+            _result("next-day"),
             human,
             _text(body),
             _send(body, isSidechain=True),
@@ -104,7 +117,7 @@ def test_delivery_reposts_period_days_and_human_boundary(tmp_path: Path, capsys:
     }
     matches = [event for event in events if event["kind"] == "delivery-repost-candidate"]
     assert [event["delivery_line"] for event in matches] == [3, 4]
-    assert [event["line"] for event in matches] == [6, 6]
+    assert [event["line"] for event in matches] == [8, 8]
     assert all(event["similarity"] == 1 for event in matches)
 
 
@@ -117,10 +130,44 @@ def test_delivery_repost_length_boundaries(
 ) -> None:
     path = tmp_path / "main.jsonl"
     body = "".join(chr(0x4E00 + i) for i in range(100))
-    _write(path, [_send(body[:delivery_length]), _text(body[:text_length])])
+    _write(path, [_send(body[:delivery_length]), _result("send-1"), _text(body[:text_length])])
     assert evidence.main([str(path), "--delivery-reposts"]) == 0
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert next(event for event in events if event["kind"] == "delivery-repost-summary")["candidate_count"] == expected
+
+
+@pytest.mark.parametrize(
+    ("scenario", "count"),
+    [
+        ("repeated", 1),
+        ("different", 0),
+        ("only-ending", 0),
+        ("failed", 0),
+        ("repl-failed", 0),
+        ("repl-success", 1),
+        ("missing", 0),
+        ("result-after-text", 0),
+    ],
+)
+def test_repost_candidate_requires_success_and_shared_content(tmp_path, capsys, scenario, count):
+    path = tmp_path / "main.jsonl"
+    body = "送" * 60 if scenario == "only-ending" else "".join(chr(0x4E00 + index) for index in range(80))
+    sent = body + "\n" + COMPLETION_ENDING
+    closing = {
+        "different": "別" * 80,
+        "only-ending": "別" * 60 + "\n" + COMPLETION_ENDING,
+    }.get(scenario, sent)
+    result = _result("send-1", failed=scenario in {"failed", "repl-failed"}, virtual=scenario.startswith("repl"))
+    entries = [_send(sent)]
+    if scenario not in {"missing", "result-after-text"}:
+        entries.append(result)
+    entries.append(_text(closing))
+    if scenario == "result-after-text":
+        entries.append(result)
+    _write(path, entries)
+    assert evidence.main([str(path), "--delivery-reposts"]) == 0
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert sum(event["kind"] == "delivery-repost-candidate" for event in events) == count
 
 
 def test_repost_similarity_uses_full_text_and_unique_grams(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -130,6 +177,7 @@ def test_repost_similarity_uses_full_text_and_unique_grams(tmp_path: Path, capsy
         path,
         [
             _send(prefix + "".join(chr(0x6000 + i) for i in range(5000))),
+            _result("send-1"),
             _text(prefix + "".join(chr(0x8000 + i) for i in range(5000))),
         ],
     )
@@ -171,7 +219,7 @@ def test_repost_gram_and_similarity_boundaries(
     other = shared + "".join(chr(0x8000 + i) for i in range(size - common))
     path = tmp_path / "main.jsonl"
 
-    _write(path, [_send(" ".join(body) + "\n" * 30), _text(" ".join(other) + "\n" * 30)])
+    _write(path, [_send(" ".join(body) + "\n" * 30), _result("send-1"), _text(" ".join(other) + "\n" * 30)])
     assert evidence.main([str(path), "--delivery-reposts"]) == 0
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert next(event for event in events if event["kind"] == "delivery-repost-summary")["candidate_count"] == expected
@@ -183,7 +231,7 @@ def test_repost_gram_and_similarity_boundaries(
         {"isMeta": True, "message": {"role": "user", "content": "自動通知"}},
         {"message": {"role": "user", "content": '<atk-auto source="host">通知</atk-auto>'}},
         {"message": {"role": "user", "content": "Stop hook feedback: 自動通知"}},
-        {"message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "send-1", "content": "成功"}]}},
+        _result("send-1"),
     ],
 )
 def test_automatic_inputs_do_not_close_delivery_interval(
@@ -191,7 +239,7 @@ def test_automatic_inputs_do_not_close_delivery_interval(
 ) -> None:
     path = tmp_path / "main.jsonl"
     body = "".join(chr(0x4E00 + i) for i in range(80))
-    _write(path, [_send(body), {"type": "user", **auto}, _text(body)])
+    _write(path, [_send(body), {"type": "user", **auto}, _result("send-1"), _text(body)])
     assert evidence.main([str(path), "--delivery-reposts", "--summary-only"]) == 0
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert not any(event["kind"] == "delivery-repost-candidate" for event in events)
@@ -200,8 +248,8 @@ def test_automatic_inputs_do_not_close_delivery_interval(
 
 def test_delivery_catalog_and_invalid_queries(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     body = "".join(chr(0x4E00 + i) for i in range(80))
-    _write(tmp_path / "first.jsonl", [_send(body), _text(body)])
-    _write(tmp_path / "second.jsonl", [_send(body), _text("…")])
+    _write(tmp_path / "first.jsonl", [_send(body), _result("send-1"), _text(body)])
+    _write(tmp_path / "second.jsonl", [_send(body), _result("send-1"), _text("…")])
     args = [
         "--catalog-claude-project",
         str(tmp_path),

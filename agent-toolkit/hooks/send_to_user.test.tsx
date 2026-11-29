@@ -16,7 +16,9 @@ for (const [surface, delegated, tool, shouldDeliver] of [
     const shown = await $.tool.describe({ tool, ...original, provider: { plugin: "mcp:agents_server", tier: "user" } });
     if (shouldDeliver) {
       expect(shown.isDeferred).toBe(false);
-      for (const purpose of ["メイン", "進捗", "完了報告", "前置き"]) expect(shown.description).toContain(purpose);
+      for (const purpose of ["作業の途中", "そのまま読んでもらう", "最後の回答には使わない", "最後の回答は通常のテキスト", "自動終了", "kind: completion"]) {
+        expect(shown.description).toContain(purpose);
+      }
       expect(shown.description).toMatch(/質問[^。]*ツール一覧[^。]*AskUserQuestion/);
       expect(shown.description).not.toContain("送信済み");
       expect(shown.description).toContain(original.description);
@@ -65,7 +67,9 @@ for (const [surface, delegated, owner, registered, shouldDeliver] of [
         delivered = true;
         expect(context.slice(0, -1)).toEqual(previous ?? []);
         const notice = context.at(-1) ?? "";
-        expect(notice).toMatch(/着手.*進捗.*完了報告.*send_to_user/);
+        expect(notice).toMatch(/ツール呼び出しが続く本文.*send_to_user/);
+        expect(notice).toContain("最後の回答は通常のテキスト");
+        expect(notice).toContain("送った本文は繰り返さない");
         expect(notice).toMatch(/質問.*AskUserQuestion/);
         expect(notice).toContain(tool);
         if (registered) expect(notice).toContain(`await tools['${tool}']({message})`);

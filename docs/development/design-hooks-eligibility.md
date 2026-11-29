@@ -36,6 +36,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `busy_loop_guard.py`・`process_loop_exit_gate.py` | 常駐運用の終了保証、halt・block | 対象の常駐セッションだけで機械的な無進捗と、報告用UWIの保存後の終了操作の有無を扱う。正当な非同期待機を除く。全てのターン終了を止める旧`autonomous_exit.py`は、誤遮断による終了不能、質問の手段が無いホストでの質問不能、完了報告の反復を招くため戻さない。終了漏れ全般への安全網は、ターンに介入しないランチャーの無出力監視が担い、監視を止めうる外部の照会は監視の待機ループから切り離す |
 | `agents_server_session_advisor.py` | 観測支援、notify | 呼出主体の未観測対象だけを知らせ、正常な待機と観測済みの対象を除く |
 | `user_response_advisor.py` | 可視本文の欠落支援、notify | 人間入力ごとに本文の有無を調べる。回答の内容は判定せず、同じ不足の反復を共通noticeで抑止する |
+| `completion_report_gate.py` | 完了報告の固定文と未回収、block | Claude Codeのメインの最後の本文が作業完了報告で、固定文が無いか未回収が残る場合に止める。本文の末尾の修正と結果の回収で解消できる |
 | `queued_notification_advisor.py` | 既存結果の配送、yield・notify | 他のblockが無ければホスト配送へ戻す。blockが残る場合だけ未配送対象の受領を一度案内する |
 | 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:atk-mode/playbooks/confirmation.md`、手段は`agent-toolkit:atk-mode/references/delivery.md`が定める |
 | `subagent_stop_advisor.py` | 返却契約の保護、block | 空の返却で委譲元が成果を失うことを防ぐ。内部返却の言語は判定しない |

@@ -338,7 +338,9 @@ async def send_to_user_preflight(
 @mcp.tool(name="send_to_user", title="ユーザー画面への本文表示", annotations=ToolAnnotations(destructive_hint=False))
 async def send_to_user(
     message: Annotated[str | None, Field(description="表示する日本語のMarkdown本文。body_refとは排他的。")] = None,
-    kind: Annotated[str | None, Field(description="最終の完了報告では completion。途中の報告では省略する")] = None,
+    kind: Annotated[
+        str | None, Field(description="後にツール呼び出しが続く完了報告では completion。それ以外は省略する。")
+    ] = None,
     misdetection: Annotated[
         list[dict[str, str]] | None,
         Field(description="誤検出のときだけcheckとreasonを指定する。表示済みの警告にはさらにdelivery_idを指定する。"),

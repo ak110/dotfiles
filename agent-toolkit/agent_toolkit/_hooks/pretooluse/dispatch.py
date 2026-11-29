@@ -98,6 +98,7 @@ lazy from agent_toolkit._hooks import (
 )
 lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
+lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite
 lazy from agent_toolkit._hooks.git_commit_msg import is_fixture_repository, session_fixture_scope
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
@@ -317,7 +318,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             )
         )
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
-        prerequisite = _completion_prerequisite(payload, session_id)
+        prerequisite = completion_prerequisite(payload, session_id)
         return Decision(block=prerequisite) if prerequisite else Decision(allow=True, updated_input={"checked": True})
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:
@@ -365,7 +366,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         reason = None
         edit_body = True
         if send_to_user.is_completion(message, kind):
-            reason = _completion_prerequisite(payload, session_id)
+            reason = completion_prerequisite(payload, session_id)
             edit_body = reason is None
         if reason is not None:
             return _retry_send(payload, tool_name, tool_input, session_id, reason, edit_body=edit_body)
@@ -424,19 +425,6 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _SEARCH_TOOL_NAMES:
         return Decision(notices=notices)
     return dataclasses.replace(_decide_edit_tool(tool_name, tool_input, cwd, payload), notices=notices)
-
-
-def _completion_prerequisite(payload: dict, session_id: str) -> str | None:
-    from agent_toolkit._hooks.agents_server_session_advisor import outstanding_before_completion  # pylint: disable=import-outside-toplevel
-
-    if not session_id:
-        return _block_notice("完了報告の会話を特定できない。", fix="この会話の送達ツールを読み直す。")
-    if pending := outstanding_before_completion(session_id, _agent_id.resolve_hook_agent_id(payload)):
-        return _block_notice(
-            f"完了報告の前に委譲先の結果と続行を確認してください。{pending}",
-            fix="未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
-        )
-    return None
 
 
 def _emit(decision: Decision, pending_notices: list[str], *, is_codex: bool, shell_tool: bool = False) -> int:

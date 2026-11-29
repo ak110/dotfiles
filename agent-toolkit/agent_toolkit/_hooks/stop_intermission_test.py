@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit._common import session_state
 from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import (
     busy_loop_guard,
     delivered_repost_gate,
@@ -155,11 +156,7 @@ def test_unchanged_periodic_wait_does_not_repost_previous_correction(tmp_path: p
         last_assistant_message=answer,
         background_tasks=[{"id": "wait-task", "type": "Bash", "status": "running"}],
     )
-    result = stop.evaluate(json.dumps(payload))
-    if answer and answer != "…":
-        assert "delivered_repost_gate" in str(result)
-    else:
-        assert result == {}
+    assert stop.evaluate(json.dumps(payload)) == {}
 
 
 def _send(entries: list[dict], tmp_path: pathlib.Path, message: str, *, repl: bool) -> dict:
@@ -200,10 +197,9 @@ def test_correction_recovery_sends_once(tmp_path: pathlib.Path, repl: bool, warn
     entries.append({"type": "attachment", "attachment": {"commandMode": "task-notification", "prompt": _TASK}})
     assert stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message="…"))) == {}
     entries.append(_human("別の不具合を直して。"))
-    assert (
-        stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message="新しい成果を報告する。")))["decision"]
-        == "block"
-    )
+    body = "新しい成果を報告する。"
+    entries.append({"type": "assistant", "message": {"content": [{"type": "text", "text": body}]}})
+    assert stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message=body))) == {}
 
 
 def _ui_result(call: str, receipt: dict | bool) -> dict:
@@ -271,7 +267,7 @@ def test_runtime_receipt_allows_pause_but_not_completion(tmp_path: pathlib.Path,
         tmp_path, {"id": "c" * 32, "ok": ok, "applyBy": time.time() * 1000 + 30_000}, machine, final=final
     )
     if final:
-        assert "delivered_repost_gate" in str(result)
+        assert "completion_report_gate" in str(result) and COMPLETION_ENDING in str(result)
     else:
         assert result == {}
 
