@@ -147,7 +147,8 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 
 自由本文で割り当て済みの実装・修正を委譲する場合は、`start(mode=delegate, model_type=execute)` が `execute_model` を使う。
 レーンの実装は所定の `exec` の役割で起動する。
-`write_model` はユーザーが指定した場合だけ使う。
+`write_model` の既定値は `agy:gemini-4-neon/medium` で、設定済みの値があればそちらを使う。
+執筆モデルを使うのは、ユーザーが指定した場合に限る。
 執筆モデルを使ってほしいと通常の言葉で伝えればよく、後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
 設定した候補を使う場合と、[候補を直接指定する場合の本人確認](../../agent-toolkit/skills/atk-mode/references/model-settings.md#本人指定による上書き)は別の手順である。
 

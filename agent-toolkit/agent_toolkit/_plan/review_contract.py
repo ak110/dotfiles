@@ -95,13 +95,7 @@ def _condition_reference(content: str, original_path: pathlib.Path | None, numbe
     )
 
 
-def validate(
-    text: str,
-    required: Mapping[str, tuple[int, int]],
-    *,
-    originals: Mapping[str, str] | None = None,
-    original_paths: Mapping[str, pathlib.Path] | None = None,
-) -> None:
+def condition_rows(text: str) -> list[list[str]]:
     tokens = MarkdownIt("commonmark").enable("table").parse(text)
     rows: list[list[str]] = []
     row: list[str] | None = None
@@ -122,6 +116,17 @@ def validate(
                 fields = [cells[header.index(column)] for column in columns]
                 rows.append([*(field.strip("`") for field in fields[:3]), *fields[3:]])
             row = None
+    return rows
+
+
+def validate(
+    text: str,
+    required: Mapping[str, tuple[int, int]],
+    *,
+    originals: Mapping[str, str] | None = None,
+    original_paths: Mapping[str, pathlib.Path] | None = None,
+) -> None:
+    rows = condition_rows(text)
     errors: list[str] = []
     for name, (count, reflection_count) in required.items():
         own = [row for row in rows if row[0] == name]
