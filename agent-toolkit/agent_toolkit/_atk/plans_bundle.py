@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 
@@ -13,10 +14,10 @@ CI_REVIEW_DIRECTORY = pathlib.Path("ci")
 
 CI_REVIEW_NAME_RE = re.compile(rf"^ci-[0-9a-f]{{7,64}}{re.escape(_bundle_kinds.EXEC_REVIEW.suffix)}$")
 
-SAVED_BUNDLE_CONFLICT_MESSAGE = "保存先に内容の異なる計画ファイルがあります: {destination}"
+SAVED_BUNDLE_CONFLICT_MESSAGE = "保存先に同名で内容の異なるファイルがあります: {destination}"
 
 SAVED_BUNDLE_CONFLICT_NEXT_ACTION = (
-    "保存済み計画を正とする場合は作業側を退避し、作業側を残す場合は別名の新しい計画として保存してください"
+    "保存済みの一覧を正とする場合は作業側を退避し、作業側を残す場合は別名の一覧として保存してください"
 )
 
 PLAN_PATH_NEXT_ACTION = _plan_file.PLAN_INPUT_NEXT_ACTION
@@ -26,7 +27,7 @@ UNPUSHED_NEXT_ACTION = "commitはローカルに残っている。`atk wi commit
 REPORT_BUG_NEXT_ACTION = recover_from_failure(
     component="計画バンドル",
     evidence="診断と保存原本",
-    first_step="`private-notes/plans/` の配置と、保存元と保存先の状態を確認する",
+    first_step="表示された保存元と保存先の状態を確認する",
     retry="先行操作の反映範囲を確認してから未処理分だけ再試行する",
 )
 
@@ -38,8 +39,8 @@ READBACK_NEXT_ACTION = recover_from_failure(
 )
 
 CHANGED_DURING_SAVE_NEXT_ACTION = (
-    "`private-notes/plans/`への保存とcommitは完了している。"
-    "作業ファイルの変更内容を確認し、反映する場合は同じ`atk plans commit`を再実行する"
+    "保存先への書き込みとcommitは完了している。"
+    "作業ファイルの変更内容を確認し、反映する場合は同じ`atk wi-processing-lists commit`を再実行する"
 )
 
 LOCK_SUFFIX = ".lock"
@@ -107,11 +108,19 @@ def tracked_deleted_paths(private_notes: pathlib.Path) -> set[pathlib.Path]:
     return {private_notes / pathlib.Path(raw.decode("utf-8")) for raw in result.stdout.split(b"\0") if raw}
 
 
-def plan_bundle(private_notes: pathlib.Path, relative_main: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    parent = (private_notes / _plan_file.NEW_PLANS_DIRECTORY / relative_main.parent).resolve(strict=False)
+def plan_bundle(
+    private_notes: pathlib.Path,
+    relative_main: pathlib.Path,
+    *,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
+) -> tuple[pathlib.Path, ...]:
+    root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
+    parent = (root / relative_main.parent).resolve(strict=False)
     main = parent / relative_main.name
-    if not parent.is_relative_to((private_notes / _plan_file.NEW_PLANS_DIRECTORY).resolve(strict=False)):
-        raise _wi_web_input.WebInputError("計画バンドルがplans root外を指しています", next_action=PLAN_PATH_NEXT_ACTION)
+    if not parent.is_relative_to(root):
+        raise _wi_web_input.WebInputError(
+            "処理対象WI一覧と付属記録が保存先の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
+        )
     stem = main.stem
     candidates: set[pathlib.Path] = set()
     if main.is_file() and not main.is_symlink():
@@ -134,13 +143,18 @@ def plan_bundle(private_notes: pathlib.Path, relative_main: pathlib.Path) -> tup
     return tuple(sorted(candidates))
 
 
-def working_plan_bundle(home: pathlib.Path | str | None, relative_main: pathlib.Path) -> tuple[pathlib.Path, ...]:
+def working_plan_bundle(
+    home: pathlib.Path | str | None,
+    relative_main: pathlib.Path,
+    *,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
+) -> tuple[pathlib.Path, ...]:
     """`~/.claude/plans`にある現行形式の計画バンドルを返す。"""
-    root = _plan_file.working_plans_root(home).resolve(strict=False)
+    root = _plan_file.working_lists_root(home, directory).resolve(strict=False)
     parent = (root / relative_main.parent).resolve(strict=False)
     if not parent.is_relative_to(root):
         raise _wi_web_input.WebInputError(
-            "計画作業バンドルが`~/.claude/plans`の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
+            f"一覧や付属記録が作業先（{root}）の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
         )
     main = parent / relative_main.name
     if not main.is_file() or main.is_symlink():
@@ -165,12 +179,17 @@ def current_bundle_contents(contents: dict[str, bytes], main_name: str) -> dict[
     return {name: content for name, content in contents.items() if name in names}
 
 
-def saved_plan_bundle(private_notes: pathlib.Path, relative_main: pathlib.Path) -> tuple[pathlib.Path, ...]:
-    root = _plan_file.new_plans_root(private_notes).resolve(strict=False)
+def saved_plan_bundle(
+    private_notes: pathlib.Path,
+    relative_main: pathlib.Path,
+    *,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
+) -> tuple[pathlib.Path, ...]:
+    root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
     parent = (root / relative_main.parent).resolve(strict=False)
     if not parent.is_relative_to(root):
         raise _wi_web_input.WebInputError(
-            "計画保存バンドルが`private-notes/plans/`の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
+            f"一覧や付属記録が保存先（{root}）の外を指しています", next_action=PLAN_PATH_NEXT_ACTION
         )
     main = parent / relative_main.name
     if not main.is_file() or main.is_symlink():
@@ -192,8 +211,10 @@ def bundle_contents_at_ref(
     private_notes: pathlib.Path,
     relative_main: pathlib.Path,
     ref: str,
+    *,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
 ) -> dict[str, bytes]:
-    relative_parent = pathlib.Path(_plan_file.NEW_PLANS_DIRECTORY) / relative_main.parent
+    relative_parent = pathlib.Path(directory) / relative_main.parent
     result = _git_command.run(
         ["ls-tree", "-rz", "--name-only", ref, "--", relative_parent.as_posix()],
         cwd=private_notes,
@@ -228,3 +249,20 @@ def bundle_contents_at_ref(
             raise _wi_web_input.WebInputError("git showの出力をbytesとして取得できません", next_action=REPORT_BUG_NEXT_ACTION)
         contents[path.name] = content.stdout
     return contents
+
+
+def saved_source_directory(
+    notes: pathlib.Path, relative: pathlib.Path, directory: _plan_file.PlanDirectory | None
+) -> _plan_file.PlanDirectory:
+    if directory is not None:
+        return directory
+    matches: list[_plan_file.PlanDirectory] = [
+        candidate
+        for candidate in _plan_file.PLAN_DIRECTORIES
+        if os.path.lexists(_plan_file.saved_plans_root(notes, candidate) / relative)
+    ]
+    if len(matches) > 1:
+        raise _wi_web_input.WebInputError(
+            f"同名の保存済み記録があります: {relative}", next_action="保存元の絶対パスを指定してください"
+        )
+    return matches[0] if matches else _plan_file.NEW_PLANS_DIRECTORY

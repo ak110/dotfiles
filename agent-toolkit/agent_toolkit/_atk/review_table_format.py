@@ -328,6 +328,27 @@ def classification(issue: str) -> str | None:
 
 
 _ISSUE_MARKER = "\n<!-- review-issue-v2:acceptance -->"
+_DECISION_MARKER = "\n<!-- review-decision:"
+
+
+def _split_decision(issue: str) -> tuple[str, str]:
+    finding, marker, encoded = issue.rpartition(_DECISION_MARKER)
+    if not marker or not encoded.endswith(" -->") or "\n" in encoded:
+        return issue, ""
+    try:
+        decision = json.loads(encoded.removesuffix(" -->"))
+    except ValueError:
+        return issue, ""
+    return (finding, decision) if isinstance(decision, str) else (issue, "")
+
+
+def decision_content(row: list[str]) -> str:
+    return _split_decision(row[3])[1]
+
+
+def issue_with_decision(issue: str, decision: str) -> str:
+    finding, _ = _split_decision(issue)
+    return f"{finding}{_DECISION_MARKER}{_cell(decision)} -->"
 
 
 def _uses_acceptance_contract(track: str, location: str) -> bool:
@@ -341,11 +362,72 @@ def mark_issue(issue: str, track: str, location: str) -> str:
 
 
 def requires_acceptance_result(row: list[str]) -> bool:
-    return _uses_acceptance_contract(_normalize_track(row[1]), row[2]) and row[3].endswith(_ISSUE_MARKER)
+    return _uses_acceptance_contract(_normalize_track(row[1]), row[2]) and _split_decision(row[3])[0].endswith(_ISSUE_MARKER)
 
 
 def issue_content(row: list[str]) -> str:
-    return row[3].removesuffix(_ISSUE_MARKER) if requires_acceptance_result(row) else row[3]
+    issue, _ = _split_decision(row[3])
+    return issue.removesuffix(_ISSUE_MARKER) if _uses_acceptance_contract(_normalize_track(row[1]), row[2]) else issue
+
+
+def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_argument: str = "") -> str:
+    row = rows[row_id - 1]
+    issue = issue_content(row)
+    next_action = (
+        f"`atk review-table respond <表の絶対パス> --row-id {row_id} --decision-file <採否本文>{response_argument}`で補う。"
+        f"記録する値は{_LABEL_DEFINITION}を参照"
+    )
+
+    def value(label: str) -> str:
+        values = _label_values(body, label)
+        if len(values) == 1 and values[0]:
+            return values[0]
+        raise _ActionableError(f"{_row_position(row_id)}の{label}が1件ないか空である", next_action=next_action)
+
+    disposition = value("採否:")
+    if disposition not in ("採用", "不採用", "移管"):
+        raise _ActionableError(f"{_row_position(row_id)}の採否が正規値ではない", next_action=next_action)
+    scope = value("判定対象:")
+    if scope not in ("元の要件・完成条件の未達", "通常利用での実害", "追加改善", "追加要求"):
+        raise _ActionableError(f"{_row_position(row_id)}の判定対象が正規値ではない", next_action=next_action)
+    if scope == "元の要件・完成条件の未達" and disposition != "採用":
+        raise _ActionableError(f"{_row_position(row_id)}の元の未達は不採用・移管にできない", next_action=next_action)
+    added = classification(issue) == "要求追加" or scope == "追加要求"
+    if disposition == "採用" and (added or scope == "追加改善"):
+        raise _ActionableError(f"{_row_position(row_id)}の追加分は元の修正に採用できない", next_action=next_action)
+    for label in ("発生条件と頻度:", "最大の影響:", "処置量:", "比較の根拠:"):
+        value(label)
+
+    related = value("同一論点の前回行:")
+    round_value = int(_normalized(row[0]))
+    origin = carried_origin(issue) if classification(issue) == REREGISTERED_CLASSIFICATION else None
+    preceding_origin = (
+        origin is not None
+        and origin <= len(rows)
+        and int(_normalized(rows[origin - 1][0])) == round_value - 1
+        and rows[origin - 1][1] == row[1]
+    )
+    if related == "なし" and not preceding_origin:
+        return disposition
+    if re.fullmatch(r"行[1-9][0-9]*", related):
+        preceding = next(
+            (other for index, other in enumerate(rows, start=1) if related == f"行{index}"),
+            None,
+        )
+        if (
+            preceding is not None
+            and (not preceding_origin or related == f"行{origin}")
+            and int(_normalized(preceding[0])) == round_value - 1
+            and preceding[1] == row[1]
+            and not preceding[2].strip().startswith(_OWN_RECORD_PREFIX)
+        ):
+            if disposition == "採用":
+                for label in ("維持:", "縮小:", "置換:", "保つ要求:", "方式の結論:"):
+                    value(label)
+            return disposition
+    raise _ActionableError(
+        f"{_row_position(row_id)}の同一論点の前回行が直前ラウンドの指摘を指していない", next_action=next_action
+    )
 
 
 _RESPONSE_MARKER = re.compile(r"<!-- review-response-v2:([0-9a-f]{32}) -->")

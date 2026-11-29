@@ -178,7 +178,10 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
    2. `統合後のHEAD`が所有登録の`jq -r '.integration.integrated_head' <record_path>`の完全OIDの先頭と一致する。
       統合先worktreeで`git merge-base --is-ancestor <統合後のHEAD> <統合先branch>`が終了コード0で終わる。
    3. `jq -r '.integration.phase' <record_path>`が`finalized`を返す（`git-integrated`は最終化の途中であり、不成立とする）。
-   4. `保存した計画ファイル`が`計画ファイル名一覧`と順序まで一致し、各計画が`atk plans list`の出力に無く、`atk config get private_notes`が返すrootの`plans/`にある。
+   4. `保存した計画ファイル`が`計画ファイル名一覧`と順序まで一致し、各一覧が `atk wi-processing-lists list` の出力から消えたことを確かめる。
+      保存した一覧は `atk config get private_notes` が返すroot配下にあることを確認する。
+      新規の保存先のディレクトリ名は作業先と同じになる。
+      取得して更新した一覧は取得元に保存される。
    5. `adoptしたWI`、`rejectしたWI`、`終了しない`と延期の項目を、`atk wi show <ファイル名>... --target-repo=<統合先worktree> --skip-pull --summary-only`で1回取得する。
       取得のしかたは`agent-toolkit:atk-mode/references/states-and-dependencies.md`「複数件の`atk wi show`の取得」に従う。
       採否に応じて`adopted`か`rejected`であり、`終了しない`と延期の項目は元の状態のままである。
@@ -187,7 +190,8 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
       統合前HEADには所有登録の`jq -r '.integration.new_base // .integration.verified_base' <record_path>`を使う（許可した時点の統合先HEADでは、他のレーンのcommitが範囲に入ることがある）。
 7. 受領条件を満たしたら、意味を確かめる（意味確認）。
    この時点で新たに加わった実測・判断は、本書「実測と判断の検収」で確かめる。
-   1. `adoptしたWI`の実装commitを`atk run-script plan-commits -- <計画の絶対パス> --worktree <統合先worktree>`で取得する（計画が無ければ`--handoff`と`--allowed-awi`で引き継ぎ記録から）。
+   1. `adoptしたWI`の実装commitを`atk run-script wi-processing-list-commits -- <処理対象WI一覧の絶対パス> --worktree <統合先worktree>`で取得する。
+      一覧が無ければ`--handoff`と`--allowed-awi`で指定した引き継ぎ記録から取得する。
       実装commitを持たない項目は、実装差分が無いことを充足の根拠から判断する。
    2. `変更したエージェント向け文書`のうち、現在の担当に関係する既読の文書、残る工程で読む文書、役割や継続中の工程の契約を変える文書を、統合先worktreeから読み直して以後の判断と公開工程へ適用する。
       未配布の採用版は、`agent-toolkit:atk-mode/references/work-contract.md`「記録する内容」「更新する時点」に従う。

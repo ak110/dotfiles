@@ -29,6 +29,7 @@ from agent_toolkit._testing.agents_server_support import (
     claude_manager,
     install_backend,
 )
+from agent_toolkit._testing.review_table_support import repair_decision
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -490,6 +491,9 @@ async def test_send_message_includes_stopped_previous_result_regardless_of_deadl
         ("ci-short", True),
         ("ci-long", True),
         ("ci-full", True),
+        ("ci-new", True),
+        ("ci-new-answered", False),
+        ("ci-dual", True),
         ("ci-unresolved", True),
         ("ci-refname", True),
         ("ci-missing", False),
@@ -507,6 +511,7 @@ async def test_rereview_delivery_waits_for_previous_findings(
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     plan = tmp_path / "first plan.md"
     second = tmp_path / "second plan.md"
     role = launch_requests.resolve_task_document_path("exec-review")
@@ -515,10 +520,15 @@ async def test_rereview_delivery_waits_for_previous_findings(
     inputs = f"レビュー基準: 計画\n計画: {plan}"
     table = plan.with_suffix(".exec-review.tsv")
     cwd = tmp_path
+    config = tmp_path / ".claude"
     if case == "plans":
         inputs = f"レビュー基準: 計画\n計画: {json.dumps([str(plan), str(second)])}"
     elif case.startswith("ci-") or case == "direct":
-        plans = tmp_path / ".claude" / "plans"
+        new_directory = case in {"ci-new", "ci-new-answered", "ci-dual"}
+        if new_directory:
+            config = tmp_path / "custom-claude"
+            monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+        plans = config / ("wi-processing-lists" if new_directory else "plans")
         plans.mkdir(parents=True, exist_ok=True)
         if case.startswith("ci-"):
             cwd = git_repository.init_repository(tmp_path / "repo", commit_message="対象の基点")
@@ -530,6 +540,9 @@ async def test_rereview_delivery_waits_for_previous_findings(
                 git_repository.run_git(cwd, "branch", supplied)
             inputs = f"レビュー基準: CI記録\nCI記録: 修正結果\n修正系列の開始時のHEAD: {supplied}"
             table = plans / f"ci-{short}.exec-review.tsv"
+            if case == "ci-dual":
+                old_table = config / "plans" / table.name
+                review_table.init(old_table)
         else:
             inputs = "レビュー基準: WI\nWI記録: 20261127-120000-001.md\n開始時のHEAD: abc1234"
             table = plans / "wi-abc1234-20261127-120000-001.exec-review.tsv"
@@ -540,9 +553,11 @@ async def test_rereview_delivery_waits_for_previous_findings(
         track = "independent" if case == "other-track" else "exec-review"
         location = "担当の記録: 受入結果" if case == "own-record" else "module.py:10"
         review_table.add(table, issue_round, track, location, "指摘", "詳細" if case == "own-record" else "")
-        if case in {"answered", "ci-answered", "old-round"}:
+        if case in {"answered", "ci-answered", "ci-new-answered", "old-round"}:
             if case == "old-round":
                 review_table.add(table, "2", "exec-review", "module.py:11", "指摘")
+            row_id = 2 if case == "old-round" else 1
+            review_table.record_decision(table, row_id, repair_decision("不採用", scope="通常利用での実害"))
             review_table.respond(
                 table,
                 "2",
@@ -557,13 +572,21 @@ async def test_rereview_delivery_waits_for_previous_findings(
         session = await backend.start(prompt, str(cwd), "direct", "high")
         session.prompt = prompt
         if rejected:
-            expected = "解決できないため再レビューは未配送" if invalid_oid else "未応答"
+            if invalid_oid:
+                expected = "解決できないため再レビューは未配送"
+            elif case == "ci-dual":
+                expected = "同名の作業中のCI対応レビュー指摘管理表"
+            else:
+                expected = "未応答"
             with pytest.raises(ActionableError, match=expected) as error:
                 await manager.send_message(session.session_id, instruction="再レビューせよ", extra_params={"round": "3"})
             if not invalid_oid:
                 assert str(table) in error.value.message
-                assert "row-id 1" in error.value.message
-                assert "atk review-table" in error.value.message
+                if case == "ci-dual":
+                    assert str(config / "plans" / table.name) in error.value.message
+                else:
+                    assert "row-id 1" in error.value.message
+                    assert "atk review-table" in error.value.message
             assert backend.send_calls == 0
         else:
             await manager.send_message(session.session_id, instruction="再レビューせよ", extra_params={"round": "3"})

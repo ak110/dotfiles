@@ -167,7 +167,7 @@ async def test_plan_links_checks_independent_attachments_concurrently(
         plan_rel: str,
     ) -> bool:
         started.append(plan_rel)
-        if len(started) == 4:
+        if len(started) == 5:
             all_started.set()
         await all_started.wait()
         return True
@@ -176,8 +176,8 @@ async def test_plan_links_checks_independent_attachments_concurrently(
 
     html = await asyncio.wait_for(views.plan_links_html(context, "local-host", plans.NEW_SOURCE_ID, "a.md"), 1)
 
-    assert len(started) == 4
-    assert html.count("data-plan-path") == 4
+    assert len(started) == 5
+    assert html.count("data-plan-path") == 5
 
 
 @pytest.mark.parametrize("rel", ["../outside.md", "a/../../outside.md", "/etc/passwd.md"])
@@ -209,6 +209,8 @@ def test_synchronized_root_keeps_only_the_oldest_host(tmp_path: pathlib.Path) ->
         [
             entry("a", plans.NEW_SOURCE_ID, "p.md", 200.0),
             entry("b", plans.NEW_SOURCE_ID, "p.md", 100.0),
+            entry("a", plan_viewer_files.WI_LISTS_SAVED_SOURCE_ID, "p.md", 100.0),
+            entry("b", plan_viewer_files.WI_LISTS_SAVED_SOURCE_ID, "p.md", 200.0),
             entry("a", plans.LEGACY_SOURCE_ID, "q.md", 200.0),
             entry("b", plans.LEGACY_SOURCE_ID, "q.md", 100.0),
         ]
@@ -216,6 +218,7 @@ def test_synchronized_root_keeps_only_the_oldest_host(tmp_path: pathlib.Path) ->
 
     assert sorted((item.host, item.source_id) for item in merged) == [
         ("a", plans.LEGACY_SOURCE_ID),
+        ("a", plan_viewer_files.WI_LISTS_SAVED_SOURCE_ID),
         ("b", plans.LEGACY_SOURCE_ID),
         ("b", plans.NEW_SOURCE_ID),
     ]

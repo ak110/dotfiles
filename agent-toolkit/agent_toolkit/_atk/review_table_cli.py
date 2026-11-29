@@ -12,6 +12,8 @@ from agent_toolkit._atk.review_table import (
     add,
     init,
     recheck,
+    record_decision,
+    require_repair_decisions,
     respond,
     show,
     validate,
@@ -193,6 +195,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         _add_cell_options(respond_parser, name, description)
     _add_cell_options(respond_parser, "response", "対応要とした指摘へ記録する対応内容")
     _add_cell_options(respond_parser, "no-response-reason", "対応不要とした指摘へ記録する理由")
+    _add_cell_options(respond_parser, "decision", "修正前に記録する採否本文（--row-idで行を指定する）")
     recheck_parser = _atk_help.add_command(
         sub,
         "recheck",
@@ -225,8 +228,8 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     )
     show_parser.add_argument(
         "--field",
-        choices=("response", "no-response-reason"),
-        help="--row-idの行の指定列をデコード済み全文で表示する。tsv出力形式で使う。",
+        choices=("decision", "response", "no-response-reason"),
+        help="--row-idの行の採否・対応内容・対応不要理由のいずれかをデコード済み全文で表示する。tsv出力形式で使う。",
     )
     show_parser.add_argument(
         "--track",
@@ -251,10 +254,16 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         "recheck_pending_count、判定別のrecheck_countsも返す。",
     )
     validate_parser = _atk_help.add_command(sub, "validate", **_atk_help.HELP["atk review-table validate"])
-    validate_parser.add_argument(
+    validate_mode = validate_parser.add_mutually_exclusive_group()
+    validate_mode.add_argument(
         "--allow-unanswered",
         action="store_true",
         help=f"未応答行を許容し、{_COLUMN_COUNT}列と複合キーなどの構造だけを検証する。",
+    )
+    validate_mode.add_argument(
+        "--for-repair",
+        action="store_true",
+        help="修正着手前に、現在のラウンドの未応答指摘に記録した採否と方式の比較を検証する。",
     )
     validate_parser.add_argument("path", help=path_help)
 
@@ -267,6 +276,9 @@ def dispatch(args: argparse.Namespace) -> int:
     if command == "show":
         return show(args.path, args.track, args.format, args.round, row_id=args.row_id, field=args.field)
     if command == "validate":
+        if args.for_repair:
+            require_repair_decisions(args.path)
+            return 0
         return validate(args.path, require_responses=not args.allow_unanswered)
     if command == "add":
         _require_writable_exec_review(args.path)
@@ -301,6 +313,16 @@ def dispatch(args: argparse.Namespace) -> int:
                 "応答する行が指定されていない",
                 next_action="--row-id・--round・--track・--location-file・--issue-fileのいずれかで行を指定する",
             )
+        decision = None
+        if args.decision_file is not None:
+            if args.row_id is None:
+                raise _ActionableError(
+                    "採否の記録には--row-idが必要である",
+                    next_action="--row-idと--decision-fileを指定する",
+                )
+            decision = _cell_value(args, "decision")
+            if args.response_file is None and args.no_response_reason_file is None:
+                return record_decision(args.path, args.row_id, decision)
         return respond(
             args.path,
             round_value,
@@ -310,6 +332,7 @@ def dispatch(args: argparse.Namespace) -> int:
             _cell_value(args, "response"),
             _cell_value(args, "no_response_reason"),
             args.row_id,
+            corrected_decision=decision,
         )
     raise ValueError(f"未知のreview-tableサブコマンド: {command}")
 

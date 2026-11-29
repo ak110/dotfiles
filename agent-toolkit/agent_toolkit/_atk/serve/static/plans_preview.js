@@ -19,7 +19,7 @@ export function createPlanPreview({
   // CDNが応答を返さないと読込は完了も失敗もせず、プレビューが描画中のまま戻らない。上限を過ぎたら図の位置へエラーを表示する。 pyfltr: allow-comment
   const MERMAID_LOAD_TIMEOUT_MS = 30000;
   const PREVIEW_LOADING_DELAY_MS = 500;
-  const MISSING_SELECTION_MESSAGE = "選択した計画ファイルは移動または削除されたため表示できません。一覧を更新しました。";
+  const MISSING_SELECTION_MESSAGE = "選択した処理対象WI一覧は見つかりません。一覧を更新しました。";
   let previewGeneration = 0;
   let previewLoadingTimer = null;
   let copyStatusTimer = null;
@@ -46,10 +46,11 @@ export function createPlanPreview({
 
   function planDiagnostic(reason, browser = false) {
     const target = browser ? `${selection.host} / ${planTarget()}` : planTarget();
-    return diagnostic("計画", browser ? "ブラウザー" : selection.host, target, reason);
+    return diagnostic("処理対象WI一覧", browser ? "ブラウザー" : selection.host, target, reason);
   }
 
   function updateCopyPathButton(host, source) {
+    updatePlanIdentity();
     if (!source) {
       // 旧単一root形式との互換。source IDが無い要求では従来のホスト判定を使う。 pyfltr: allow-comment
       document.getElementById("copy-path-btn").disabled = !(host in getRootDirs());
@@ -59,28 +60,13 @@ export function createPlanPreview({
   }
 
   function updatePlanIdentity() {
-    const block = document.getElementById("meta-mobile");
     const heading = document.getElementById("plan-title");
-    const context = document.getElementById("plan-context");
-    context.hidden = !selection.host || !selection.path;
-    if (!selection.host || !selection.path) {
-      heading.textContent = "計画を選ぶ";
-      block.textContent = "";
-      return;
-    }
-    const selected = getFiles().find(f => f.host === selection.host && fileSource(f) === selection.source && f.path === selection.path);
-    block.replaceChildren();
-    const hostSpan = document.createElement("span");
-    hostSpan.className = "meta-host";
-    hostSpan.textContent = selection.host;
-    const ctimeSpan = document.createElement("span");
-    ctimeSpan.className = "meta-ctime";
-    ctimeSpan.textContent = selected ? selected.ctime : "";
-    const pathSpan = document.createElement("span");
-    pathSpan.className = "meta-path";
-    heading.textContent = selection.path.split(/[\\/]/u).at(-1) || selection.path;
-    pathSpan.textContent = selection.path;
-    block.append(pathSpan, hostSpan, ctimeSpan);
+    heading.textContent = selection.host && selection.path
+      ? selection.path.split(/[\\/]/u).at(-1) || selection.path
+      : "処理対象WI一覧を選ぶ";
+    document.getElementById("plan-source-identity").textContent = selection.host && selection.path
+      ? `${selection.host} · ${planTarget()}`
+      : "";
   }
 
   async function applyPreviewHtml(html, scrollTop, generation) {
@@ -240,14 +226,14 @@ export function createPlanPreview({
 
   function showPreviewError(retry, code = 503) {
     if (readFailure(code) === "temporary") {
-      setDisplayedReadError("plans", "preview", "計画の本文を取得できません。", retry);
+      setDisplayedReadError("plans", "preview", "処理対象WI一覧の本文を取得できません。", retry);
       return;
     }
     setUpdateError("plans", "preview");
     document.getElementById("preview").replaceChildren();
     appliedPreviewHtml = null;
     const status = document.getElementById("plans-selection-status");
-    status.textContent = code === 403 ? "計画の本文を読む権限がありません。" : "計画の本文を取得できません。";
+    status.textContent = code === 403 ? "処理対象WI一覧の本文を読む権限がありません。" : "処理対象WI一覧の本文を取得できません。";
     status.hidden = false;
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");
@@ -276,16 +262,15 @@ export function createPlanPreview({
   }
 
   // 一覧の項目は外部操作（計画の保存による別rootへの移動や削除）で消え得る。同じ対象へは再試行しない。 pyfltr: allow-comment
-  function showMissingSelection() {
+  function showMissingSelection(message = planDiagnostic(MISSING_SELECTION_MESSAGE), clearUrl = true) {
     setUpdateError("plans", "preview");
-    const message = planDiagnostic(MISSING_SELECTION_MESSAGE);
     selection.host = null;
     selection.source = "";
     selection.path = null;
     announceCopy();
     document.getElementById("copy-btn").disabled = true;
     document.getElementById("copy-path-btn").disabled = true;
-    if (fileSelectionFromUrl()) history.replaceState({atkPlan: true}, "", `${BASE_PATH}/plans`);
+    if (clearUrl && fileSelectionFromUrl()) history.replaceState({atkPlan: true}, "", `${BASE_PATH}/wi-processing-lists`);
     const preview = document.getElementById("preview");
     preview.replaceChildren();
     appliedPreviewHtml = null;
@@ -336,7 +321,6 @@ export function createPlanPreview({
     if (host !== selection.host || path !== selection.path || (source || "") !== selection.source) {
       setUpdateError("plans", "preview");
       announceCopy();
-      document.getElementById("plan-context").open = false;
       document.getElementById("preview").replaceChildren();
       document.getElementById("preview").classList.remove("review-preview");
       appliedPreviewHtml = null;
@@ -347,10 +331,15 @@ export function createPlanPreview({
     const sidebarStatus = document.getElementById("plans-selection-status");
     sidebarStatus.hidden = true;
     sidebarStatus.textContent = "";
-    const selected = source
-      ? getFiles().find(f => f.host === host && fileSource(f) === selection.source && f.path === path)
-      : getFiles().find(f => f.host === host && f.path === path);
-    if (selected) selection.source = fileSource(selected);
+    const candidates = getFiles().filter(f => f.host === host && f.path === path);
+    if (!source && candidates.length > 1) {
+      const generation = ++previewGeneration;
+      endPreviewLoading(generation);
+      showMissingSelection("同名の一覧があります。一覧から保存元を選んでください。", false);
+      renderFiles();
+      return;
+    }
+    if (!source && candidates.length === 1) selection.source = fileSource(candidates[0]);
     if (fileSelectionFromUrl()) {
       history.replaceState({atkPlan: true}, "", filePageUrl(host, path, selection.source));
     }
@@ -415,7 +404,7 @@ export function createPlanPreview({
       await (navigator.clipboard.writeText(text));
       if (stillSelected()) announceCopy("本文をコピーしました");
     } catch (e) {
-      if (stillSelected()) showCopyError(diagnostic("計画", copying ? "ブラウザー" : host, copying ? `${host} / ${target}` : target, `コピーに失敗しました: ${e.message}`));
+      if (stillSelected()) showCopyError(diagnostic("処理対象WI一覧", copying ? "ブラウザー" : host, copying ? `${host} / ${target}` : target, `コピーに失敗しました: ${e.message}`));
     }
   }
 
@@ -443,7 +432,7 @@ export function createPlanPreview({
       await (navigator.clipboard.writeText(absolutePath));
       if (stillSelected()) announceCopy("パスをコピーしました");
     } catch (e) {
-      if (stillSelected()) showCopyError(diagnostic("計画", "ブラウザー", target, `コピーに失敗しました: ${e.message}`));
+      if (stillSelected()) showCopyError(diagnostic("処理対象WI一覧", "ブラウザー", target, `コピーに失敗しました: ${e.message}`));
     }
   }
 

@@ -271,6 +271,45 @@ def test_saved_lane_unproven_assignment(tmp_path: Path, capsys: pytest.CaptureFi
     assert event["assigned_record_rates"] is None
 
 
+@pytest.mark.parametrize("source", ["absolute", "portable", "working"])
+def test_saved_lane_assignment_distinguishes_storage_roots(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    cwd = (tmp_path / "work" / "lane-01").as_posix()
+    wi = "20261115-000000-001"
+    stem = "15-0000_lane.md"
+    branch = "process-wi-024abbfe-5000-4000-8000-000000000001-lane-01"
+    progress = f"| 2026-11-15 00:00 | 実装commit | worktree={cwd}、branch={branch}。 |"
+    old = _plan(tmp_path, stem, cwd, [wi], progress)
+    new = tmp_path / "wi-processing-lists" / "2026" / "11" / stem
+    new.parent.mkdir(parents=True)
+    new.write_text(
+        old.read_text(encoding="utf-8")
+        if source == "working"
+        else f"---\nlaunch_route: process-wi\ntarget_repo: {cwd}\nrelated_wis: [{wi}.md]\n---\n# 処理対象WI一覧\n",
+        encoding="utf-8",
+    )
+    args = ["--stats", "--saved-plan", str(old), "--saved-plan", str(new)]
+    expected = {}
+    for index, path in enumerate((old, new)):
+        directory = path.parts[-4]
+        reference = {
+            "absolute": path.as_posix(),
+            "portable": f"$(atk config get private_notes)/{directory}/2026/11/{stem}",
+            "working": f"C:\\Users\\agent\\.claude\\{directory}\\{stem}",
+        }[source]
+        rollout = tmp_path / f"lane-{index}.jsonl"
+        _rollout(rollout, cwd, task=_task(reference, f"{wi}.md"), branch=branch)
+        args += ["--saved-rollout", str(rollout)]
+        expected[str(path)] = [str(rollout)]
+
+    assert evidence.main(args) == 0
+    (event,) = read_jsonl(capsys)
+    assert event["paired_rollouts"] == expected
+    assert not event["unpaired_plans"]
+    assert event["assigned_record_rates"]["wi_count"] == 2
+
+
 @pytest.mark.parametrize("pause", [0, 60])
 def test_saved_lane_recorded_work_excludes_breaks(tmp_path: Path, capsys: pytest.CaptureFixture[str], pause: int) -> None:
     hour = 9 + pause // 60

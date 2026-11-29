@@ -13,7 +13,7 @@ from agent_toolkit._atk import review_table as table
 from agent_toolkit._atk.review_table_format import response_content
 from agent_toolkit._common import next_action
 from agent_toolkit._testing import review_bodies
-from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home
+from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, repair_decision
 
 __all__ = ["_isolated_home"]
 
@@ -63,10 +63,12 @@ def test_same_composite_key_can_be_represented_again_in_a_later_round(tmp_path: 
     path = tmp_path / "review.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, *key)
-    table.add(path, "2", _TRACK, *key)
     assert table.validate(path, require_responses=False) == 0
 
+    table.record_decision(path, 1, repair_decision())
     table.respond(path, "1", _TRACK, *key, review_bodies.response_body("初回修正を追加"), "")
+    table.add(path, "2", _TRACK, *key)
+    table.record_decision(path, 2, repair_decision(preceding_row=1))
     table.respond(path, "2", _TRACK, *key, review_bodies.response_body("残る違反を再修正"), "")
     assert table.validate(path) == 0
 
@@ -108,8 +110,10 @@ def test_initial_review_can_validate_structure_before_response_and_strict_after_
     with pytest.raises(ValueError, match="未応答"):
         table.validate(path)
 
+    table.record_decision(path, 1, repair_decision())
     table.respond(path, "1", _TRACK, "module.py:10", "修正が必要", review_bodies.response_body("条件を追加した"), "")
     assert table.validate(path, require_responses=False) == 0
+    table.record_decision(path, 2, repair_decision("不採用", scope="通常利用での実害"))
     table.respond(path, "1", _TRACK, "README.md", "説明が不足", "", review_bodies.reason_body("既存契約を維持する"))
     assert table.validate(path) == 0
 
@@ -118,9 +122,11 @@ def test_respond_updates_only_reviewee_columns(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "review.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, "module.py:10", "修正が必要")
+    table.record_decision(path, 1, repair_decision())
+    original_key = table.read_rows(path)[0][:5]
     table.respond(path, "1", _TRACK, "module.py:10", "修正が必要", review_bodies.response_body("条件を追加した"), "")
     row = [json.loads(cell) for cell in path.read_text(encoding="utf-8").splitlines()[0].split("\t")]
-    assert row[:5] == ["1", _TRACK, "module.py:10", "修正が必要", ""]
+    assert row[:5] == original_key
     assert response_content(row[5]) == review_bodies.response_body("条件を追加した") and row[6] == ""
     table.validate(path)
 
@@ -146,9 +152,11 @@ def test_respond_no_requires_reason_and_clears_response(tmp_path: pathlib.Path) 
     path = tmp_path / "review.tsv"
     table.init(path)
     table.add(path, "1", _TRACK, "hook", "対象外")
+    table.record_decision(path, 1, repair_decision("不採用", scope="通常利用での実害"))
+    original_key = table.read_rows(path)[0][:5]
     table.respond(path, "1", _TRACK, "hook", "対象外", "", review_bodies.reason_body("以前の契約を保持"))
     row = [json.loads(cell) for cell in path.read_text(encoding="utf-8").splitlines()[0].split("\t")]
-    assert row[:6] == ["1", _TRACK, "hook", "対象外", "", ""]
+    assert row[:5] == original_key and row[5] == ""
     assert response_content(row[6]) == review_bodies.reason_body("以前の契約を保持")
     table.validate(path)
 

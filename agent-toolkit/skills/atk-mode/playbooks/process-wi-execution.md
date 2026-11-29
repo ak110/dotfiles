@@ -74,7 +74,7 @@
 
 ## 詳細化と計画の対象
 
-新しく始めるレーンは、レーンの全WI（`再開位置`を持つWIを除く）を列挙した計画を作る（`agent-toolkit:atk-mode/playbooks/write-plan.md`「計画ファイルの作成要否」）。
+新しく始めるレーンは、レーンの全WI（`再開位置`を持つWIを除く）を列挙した計画を作る（`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」）。
 詳細化の要否は、選定結果の各WIの`詳細化要否`（`atk run-script pick-wi-check`が`source`と詳細化済みの印から決めた値）に従い、担当の判断で選定結果の値を変えない。
 印の無い `source: user` のAWIは、旧選定で `詳細化あり` でも、`write-plan.md`「詳細化」に従い本文が十分なら印を保存せずに使う。
 本文を詳細化するAWIは、計画を作る前に本書「計画の起草」の調査で本文を書き直し、`atk wi edit <ファイル名> --body-file <原稿> --detail` で置き換える。
@@ -145,13 +145,13 @@
    実装着手後の判断はレビュー指摘管理表へ書く。
 3. 通知した確認事項の回答を全て受け取って採否へ反映するまでは、回答待ちの間も進められる調査と下書きにとどめる。
 4. 変更した本文だけを `atk wi edit <ファイル名> --body-file <原稿> --detail` で保存し、`plan-format.md`「初回起草の雛形」へ対象WIを記入した原稿をmanaged-tempへ置く。
-   計画は`atk run-script plan-create -- --main-source <原稿の絶対パス> --lane <レーン識別子> --work-dir <対象リポジトリ>`で`~/.claude/plans`に作り、stemには同処理が生成した値を使う。
+   `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --lane <レーン識別子> --work-dir <対象リポジトリ>`で処理対象WI一覧を作り、出力された絶対パスを使う。
 5. 編集・新設・移動するエージェント向け文書の集合を確定し、全てのパスをリポジトリ相対パスで、詳細化するWIでは本文へ、詳細化しないWIでは引き継ぎ記録へ書く。
    この集合は、書き込みの認可の境界（WIの要求）の内側で着手時に想定した書き込み先の記録であり、実装中の追加は`agent-toolkit:atk-mode/playbooks/implementation.md`「実装」に従う。
    次のコマンドを単独で実行し、集合の全てのパスを`--agent-rule-path <リポジトリ相対パス>`で繰り返し指定する。
 
    ```text
-   atk run-script plan-check -- --reject-migration-warnings --selection-file <選定結果の出力先ファイル> --lane <レーン識別子> <計画ファイルの絶対パス>
+   atk run-script wi-processing-list-check -- --reject-migration-warnings --selection-file <選定結果の出力先ファイル> --lane <レーン識別子> <処理対象WI一覧の絶対パス>
    ```
 
    - `--selection-file`と`--lane`を渡すと、レーンの全WI（`再開位置`を持つWIを除く）と`--added-wi`の集合と、計画の`related_wis`の一致を確かめる。
@@ -195,7 +195,7 @@ AWI: <AWIファイル名のASCIIカンマ区切り>
 旧計画と対応commitは保ち、旧計画を共有する今回対象外のWIの採否と結果もそのまま保つ。
 残っていた観測のみの再開は旧計画を引き継ぎ、次の凍結と代行の条件を適用する。
 
-再開位置が計画ファイルの絶対パスの場合は、`related_wis`の各WIの本文と、同じstemのレビュー指摘管理表の応答を読み、進捗は引き継ぎ記録とcommit履歴から得る。
+再開位置が処理対象WI一覧の絶対パスの場合は、`related_wis`の各WIの本文と、一覧と同じディレクトリ・stemのレビュー指摘管理表の応答を読み、進捗は引き継ぎ記録とcommit履歴から得る。
 本文の節を持つ保存済みの計画（前回のAWI書式と旧形式）では、`agent-toolkit:atk-mode/references/plan-legacy-formats.md`の対応表で節を読み替え、`## 進捗ログ`があればその最終行も使う。
 WIか計画の本文と管理表の応答が一致しない場合は管理表の応答を現在の確定情報とし、最後に完了した工程の次から既存の計画を引き継いで再開する。
 
@@ -205,12 +205,13 @@ WIか計画の本文と管理表の応答が一致しない場合は管理表の
 選定結果の`再開位置`が`反映後の観測だけが残る`で始まる項目と、引き継ぎ記録（旧形式の計画では進捗ログの最終行）が「反映後の観測だけが残る」を示す再開では、既存の実装commitを実装し直さずに観測だけを行う。
 
 1. AWI本文末尾の`## 反映後の観測の再開記録`を、`agent-toolkit:atk-mode/playbooks/process-wi-observation.md`「反映後の観測の再開記録」の書式で読む。
-   `~/.claude/plans`に該当の計画が無ければ`atk plans checkout <private-notes/plans/からの相対パス>`で取得する。
+   既に取得した実体が無ければ`atk wi-processing-lists checkout <保存元の絶対パス>`で取得し、出力された絶対パスを使う。
+   保存元の解決は同書「反映後の観測の再開記録」に従い、別の保存先の同名ファイルを使わない。
    起動条件が足りないか変わっている場合は、`agent-toolkit:atk-mode/playbooks/process-wi-observation.md`「延期adoptと反映後の観測」に従って実際の実装や設定から補い、実行できることを確定してから認可と操作を判断する。
 2. 残りの完成条件を記録された手順で新しいプロセスから観測し、結果と報告時点からの差を引き継ぎ記録へ追記する。
    引き継ぎ記録には、観測のみの再開であること、取得した計画のパス、元の専用worktreeの回収の状況も書く。
    `計画なし`の項目は、再開記録の`実装commit`を検収済みの実装として引き継ぐ。
-   取得した計画は`atk plans commit`で保存せずに`~/.claude/plans`に保ち、保存は`agent-toolkit:atk-mode/references/lane-integration-format.md`「計画最終化」で1回だけ行う。
+   取得した一覧と付属記録は取得先に保ち、保存は`agent-toolkit:atk-mode/references/lane-integration-format.md`「計画最終化」で1回だけ行う。
 3. 観測で完成条件を満たさなかった場合は、未達の条件、操作と結果、観測ログの保存先を引き継ぎ記録と返却へ書く。
    同じ巡回での再開と外部の前提で進められない場合の終了区分は、`agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「採否の確定と終了区分」に従う。
 4. 直接観測できない場合は、足りない反映の状態と観測の手段を確かめる。
@@ -245,4 +246,4 @@ WIか計画の本文と管理表の応答が一致しない場合は管理表の
 統合完了の後も同じthreadで追加の指示を受け付け、資源は`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`に従って扱い、追加時は保存済みの成果から環境を作り直す。
 未統合の差分、dirtyな状態、稼働中の状態、所有主体が不明な成果物は保つ。
 
-返す報告に含める項目: 詳細化したWIと回答から新しく保存したAWI、計画ファイルと検査の結果、実装と検証の結果、実行レビューの結果、統合の結果（`phase: finalized`の確認）、残工程と再開先。
+返す報告に含める項目: 詳細化したWIと回答から新しく保存したAWI、処理対象WI一覧と検査の結果、実装と検証の結果、実行レビューの結果、統合の結果（`phase: finalized`の確認）、残工程と再開先。

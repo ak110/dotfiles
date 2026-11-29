@@ -10,7 +10,7 @@ WI処理の工程や運用に関わる問題の原因分析と対策、運用工
 
 | 利用形態 | 起動主体と公開操作 | 処理の責務 |
 | --- | --- | --- |
-| 対話型 | ユーザーがエージェントへ直接依頼する | エージェントが依頼を処理する。計画の要否は`agent-toolkit:atk-mode/playbooks/write-plan.md`「計画ファイルの作成要否」、確認の要否は`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」で決める |
+| 対話型 | ユーザーがエージェントへ直接依頼する | エージェントが依頼を処理する。計画の要否は`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」、確認の要否は`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」で決める |
 | 即時実装型 | ユーザーが`/atk-mode implement`を起動する | 対話セッションで隔離worktreeを作って実装・検証・実行レビューを完了し、一時リモートブランチをpushしてマージ用AWIを登録する。統合と公開は`process-wi`がレーンを作らず直接処理する |
 | コメント整理型 | ユーザーが`/atk-mode process-user-comments`を起動する | ユーザーコメント付きの未処理AWIを保留し、対話で質問を済ませて本文へ整理し直し、コメントを本文の逐語引用へ移して保留を解く。込み入ったコメントを自律型へそのまま渡すとUWIの往復が増える時に使う |
 | 自律型 | ユーザーが`atk wi process-loop`を起動する | process-loopは統括CLIの起動・再開と終了の監督だけを担う。常駐する統括セッションが対象確認・待機・処理・公開・反映・報告を担う |
@@ -115,7 +115,7 @@ agent-toolkitが使う作業用の文書は、次の定義に従う。
 | 文書 | 形式の定義 |
 | --- | --- |
 | AWI・UWI（ユーザーと実行担当が要求と確認事項を共有する） | `agent-toolkit:atk-mode/references/awi-body.md`、`agent-toolkit:atk-mode/references/uwi-format.md` |
-| 計画ファイル | `agent-toolkit:atk-mode/references/plan-format.md` |
+| 処理対象WI一覧 | `agent-toolkit:atk-mode/references/plan-format.md` |
 | 実行レビュー指摘管理表（実装担当とレビュー担当が是正の状況を共有する） | `agent-basics:review-standards`、`agent-toolkit:atk-mode/references/review-record-table.md` |
 | コミットメッセージ | `agent-toolkit:atk-mode/references/commit-message.md` |
 | PR・MRの説明、Release本文 | `agent-basics:writing-standards/references/writing-genres.md`「判断と行動を求める記述」。投稿の前は`agent-toolkit:atk-mode/playbooks/review-external-writes.md` |

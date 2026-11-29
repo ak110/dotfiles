@@ -120,6 +120,7 @@ async def check_auto_reset(
     pace_for_read: Callable[[codex_weekly.Weekly], float | None] | None = None,
     on_permission_confirmed: Callable[[], None] | None = None,
     shared_notes: Path | None = None,
+    required_resets_at: int | None = None,
 ) -> AutoResetResult:
     """1回の確認を行う。消費確定後の再取得失敗は成功と利用枠未確認を分けて返す。  pyfltr: allow-comment
 
@@ -145,6 +146,8 @@ async def check_auto_reset(
         weekly = selected.window
         if weekly is None:
             return AutoResetResult(rate_limits=raw, diagnostic=selected.diagnostic)
+        if required_resets_at is not None and weekly.resetsAt != required_resets_at:
+            return AutoResetResult(rate_limits=raw, diagnostic="起動前の確認中に週次枠が切り替わった")
         if pace_for_read is not None:
             pace = pace_for_read(selected)
         if not email or not email.strip():
@@ -155,6 +158,8 @@ async def check_auto_reset(
         path = root / f"{identity}.json"
         previous = await run_file_operation(_read_attempt, path)
         same_window = previous is not None and previous.resets_at == weekly.resetsAt
+        if required_resets_at is not None and previous is not None and previous.status == "pending" and not same_window:
+            return AutoResetResult(rate_limits=raw, diagnostic="起動前の対象週次枠と未確定のreset予約が一致しない")
         if same_window and previous is not None and previous.status == "success":
             return AutoResetResult(reset_confirmed=True, rate_limits=raw, diagnostic="同じweekly窓のresetは成功確認済み")
         if not configured or shared_notes is None:

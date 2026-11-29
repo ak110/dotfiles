@@ -58,6 +58,18 @@ def test_reference_is_never_replaced_by_current_slow_operations() -> None:
     assert not insufficient["review"]
 
 
+def test_planning_observes_current_and_legacy_wi_list_commands() -> None:
+    events = [
+        *_operation("a", 1, "atk run-script wi-processing-list-create -- --name example", 0, 3),
+        *_operation("a", 3, "atk run-script plan-check -- /example.md", 4, 6),
+    ]
+
+    result = phase_costs.report(events)
+
+    assert result["costs"]["classified_seconds"] == 5
+    assert "planning" in result["by_phase"]
+
+
 def test_handoff_phase_samples_keep_rounds_overlaps_and_missing_boundaries() -> None:
     lane_a = """2026-11-29T04:00:00Z 実行レビュー起動 [round 1]: accepted
 2026-11-29T04:00:08Z 実行レビュー起動 [round 2]: accepted

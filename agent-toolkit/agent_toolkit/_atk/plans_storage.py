@@ -16,10 +16,15 @@ def copy_working_bundle(
     relative_main: pathlib.Path,
     working_bundle: tuple[pathlib.Path, ...],
     *,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
     destination_names: Mapping[pathlib.Path, str] | None = None,
 ) -> tuple[tuple[pathlib.Path, ...], dict[pathlib.Path, tuple[tuple[int, int], bytes]]]:
-    """作業バンドルを`private-notes/plans/`へ排他的に複製し、回収用snapshotを返す。"""
-    destination_directory = _plan_file.new_plans_root(private_notes) / relative_main.parent
+    root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
+    destination_directory = (root / relative_main.parent).resolve(strict=False)
+    if not destination_directory.is_relative_to(root):
+        raise _wi_web_input.WebInputError(
+            "保存先が許可されたディレクトリの外を指しています", next_action=_plans_bundle.PLAN_PATH_NEXT_ACTION
+        )
     destination_directory.mkdir(parents=True, exist_ok=True)
     snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]] = {}
     destinations: list[pathlib.Path] = []
@@ -53,7 +58,7 @@ def copy_working_bundle(
                     ) from None
             if destination.read_bytes() != content:
                 raise _wi_web_input.WebInputError(
-                    f"保存した計画ファイルの読戻し内容が一致しません: {destination}",
+                    f"保存したファイルの読戻し内容が一致しません: {destination}",
                     next_action=_plans_bundle.READBACK_NEXT_ACTION,
                 )
         finally:
@@ -67,7 +72,7 @@ def remove_finalized_working_bundle(
     snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
     destinations: tuple[pathlib.Path, ...],
     relative_main: pathlib.Path,
-    home: pathlib.Path | str | None,
+    working_root: pathlib.Path,
 ) -> None:
     for source in working_bundle:
         identity, content = snapshots[source]
@@ -82,7 +87,7 @@ def remove_finalized_working_bundle(
     for source in ordered_sources:
         finalize_plan_file(source, destination_by_name[source.name], snapshots[source][1])
     _plans_bundle.remove_working_residue(working_bundle[0].parent / relative_main.name)
-    root = _plan_file.working_plans_root(home).resolve(strict=False)
+    root = working_root.resolve(strict=False)
     for directory in (working_bundle[0].parent, working_bundle[0].parent.parent):
         if directory != root and directory.is_relative_to(root):
             try:
@@ -144,7 +149,7 @@ def update_saved_bundle(
                 output.write(content)
         if destination.read_bytes() != content:
             raise _wi_web_input.WebInputError(
-                f"保存した計画ファイルの読戻し内容が一致しません: {destination}",
+                f"保存したファイルの読戻し内容が一致しません: {destination}",
                 next_action=_plans_bundle.READBACK_NEXT_ACTION,
             )
     for name, path in saved_by_name.items():

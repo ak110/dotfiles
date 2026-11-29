@@ -107,9 +107,16 @@ def test_named_staleness_does_not_scan_on_missing_or_invalid_name(
     assert name in captured.err and "次の操作:" in captured.err
 
 
-@pytest.mark.parametrize("queue_size", [0, 2, 40])
-def test_named_staleness_stops_default_storage_check_at_first_wi(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], queue_size: int
+@pytest.mark.parametrize(
+    ("queue_size", "list_root"),
+    [(0, None), (2, None), (40, None), (0, "plans"), (0, "wi-processing-lists")],
+)
+def test_named_staleness_stops_default_storage_check_at_first_record(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    queue_size: int,
+    list_root: str | None,
 ) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_PRIVATE_NOTES", raising=False)
     data = tmp_path / "default-storage"
@@ -118,6 +125,10 @@ def test_named_staleness_stops_default_storage_check_at_first_wi(
     names = [f"20260101-{index:06d}-001.md" for index in range(max(queue_size, 2))]
     month = entry_path(notes, names[0]).parent
     month.mkdir(parents=True)
+    if list_root is not None:
+        list_path = notes / list_root / "2026" / "01" / "01-0000_fixture.md"
+        list_path.parent.mkdir(parents=True)
+        list_path.write_text("# fixture\n", encoding="utf-8")
     for name in names[:queue_size]:
         (month / name).write_text(
             "---\nstate: processing\ntarget_repo: github.com/example/stale\ntype: awi\n---\n\n# item\n", encoding="utf-8"
@@ -152,11 +163,11 @@ def test_named_staleness_stops_default_storage_check_at_first_wi(
         assert result.value.code == 0
         assert len(scanned) == 1 and scanned[0] in names
         assert [json.loads(line)["filename"] for line in captured.out.splitlines()] == names[:2]
-        assert "WIと計画は0件" not in captured.err
+        assert "WIと処理対象WI一覧は0件" not in captured.err
     else:
         assert result.value.code == 1
         assert not scanned and not captured.out
-        assert "WIと計画は0件" in captured.err
+        assert ("WIと処理対象WI一覧は0件" in captured.err) == (list_root is None)
 
 
 @pytest.mark.parametrize(

@@ -62,6 +62,37 @@ def test_handoff_keeps_observation_out_of_lane_integration(
     assert document["レーンの所要時間"][0]["統合状態"] == "統合済み"
 
 
+@pytest.mark.parametrize("legacy_reference", ["2026/10", "private-notes/plans/2026/10"])
+def test_observation_resume_uses_recorded_saved_source(
+    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], legacy_reference: str
+) -> None:
+    repo, notes = env
+    old_wi, new_wi = "20261005-120000-001.md", "20261005-120000-002.md"
+    filename = "05-1200_same name）.md"
+    for directory, name in (("plans", old_wi), ("wi-processing-lists", new_wi)):
+        _awi(notes, name, "反映後の挙動を確かめる。")
+        saved = notes / directory / "2026" / "10" / filename
+        saved.parent.mkdir(parents=True)
+        saved.write_text(plan_fixture.wi_list_plan(repo=repo, related_wi=((name, ""),)), encoding="utf-8")
+    old_resume = f"反映後の観測だけが残る（再開記録: AWI本文、計画: {legacy_reference}/{filename}）"
+    new_resume = f"反映後の観測だけが残る（再開記録: AWI本文、計画: wi-processing-lists/2026/10/{filename}）"
+    decisions = [
+        {"WI": old_wi, "レーン": "lane-01", "書込対象": [], "再開位置": old_resume},
+        {"WI": new_wi, "レーン": "lane-02", "書込対象": [], "再開位置": new_resume},
+    ]
+    source = tmp_path / "mixed.yaml"
+    costs = [{"レーン": "lane-01"}, {"レーン": "lane-02"}]
+    _write_selection(source, decisions, costs)
+    assert _dispatch(str(source), "--work-dir", str(repo)) == 0, capsys.readouterr().err
+    capsys.readouterr()
+
+    decisions[0]["再開位置"] = new_resume
+    _write_selection(source, decisions, costs)
+    assert _dispatch(str(source), "--work-dir", str(repo)) == 1
+    new_source = notes / "wi-processing-lists" / "2026" / "10" / filename
+    assert f"再開位置の記録の関連WIにない: {new_source}: {old_wi}" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("owner_mode", ["ambient", "automatic", "explicit"])
 def test_handoff_survives_unavailable_selection(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], owner_mode: str
@@ -749,12 +780,14 @@ def test_changed_requirement_finalizes_new_plan_in_current_worktree(
     assert _dispatch(str(selected), "--reopen-wi", wi, "--new-plan", "--output", str(selected), "--work-dir", str(repo)) == 0
     capsys.readouterr()
     worktree = pathlib.Path(record["worktree"])
-    plan = locations.working_plans_root(pathlib.Path.home()) / "15-1400_requirement-change.md"
+    plan = locations.working_lists_root(pathlib.Path.home(), locations.WI_PROCESSING_LISTS_DIRECTORY) / (
+        "15-1400_requirement-change.md"
+    )
     plan.parent.mkdir(parents=True, exist_ok=True)
     plan.write_text(plan_fixture.eight_section_plan(repo=worktree), encoding="utf-8")
-    _plan_operation(capsys, "plan-check", "--reject-migration-warnings", "--work-dir", str(worktree), str(plan))
+    _plan_operation(capsys, "wi-processing-list-check", "--reject-migration-warnings", "--work-dir", str(worktree), str(plan))
 
-    _plan_operation(capsys, "plan-check", "--work-dir", str(repo), str(plan), expected=1)
+    _plan_operation(capsys, "wi-processing-list-check", "--work-dir", str(repo), str(plan), expected=1)
     (worktree / "changed.txt").write_text("要求変更の実装", encoding="utf-8")
     head = git_repository.commit_all(worktree, "要求変更を実装")
     handoff = tmp_path / "handoff.md"
@@ -778,7 +811,14 @@ def test_changed_requirement_finalizes_new_plan_in_current_worktree(
                     {
                         "name": plan.name,
                         "commands": [
-                            [sys.executable, str(pathlib.Path(atk.__file__)), "plans", "commit", str(plan), "--skip-push"]
+                            [
+                                sys.executable,
+                                str(pathlib.Path(atk.__file__)),
+                                "wi-processing-lists",
+                                "commit",
+                                str(plan),
+                                "--skip-push",
+                            ]
                         ],
                     },
                 ],
@@ -797,7 +837,7 @@ def test_changed_requirement_finalizes_new_plan_in_current_worktree(
     assert old.read_bytes() == old_before and other_source.read_bytes() == other_before
     assert not (tmp_path / "reclaimed-worktree").exists()
     assert not plan.exists()
-    assert list((notes / "plans").rglob(plan.name))
+    assert list((notes / "wi-processing-lists").rglob(plan.name))
     assert "state: adopted" in source.read_text(encoding="utf-8")
 
 

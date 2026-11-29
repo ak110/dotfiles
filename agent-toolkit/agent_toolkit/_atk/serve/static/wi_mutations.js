@@ -179,7 +179,7 @@ export async function saveEntry() {
   clearDialogMessages('detail');
   try {
     await (runDetailMutation('save', {
-      container: byId('detail-shell'), button: byId('save-entry-button'), busyLabel: '保存中'
+      container: byId('detail-shell'), button: byId('save-entry-button')
     }, timing => api(path, {method: 'PUT', body: JSON.stringify(payload), timing}),
     `${key}を保存しました。`, null, matchesSaved));
   } catch (error) {
@@ -208,7 +208,7 @@ export async function toggleImportant() {
   clearDialogMessages('detail');
   try {
     await runDetailMutation('important', {
-      container: byId('detail-shell'), button: byId('important-button'), busyLabel: '保存中'
+      container: byId('detail-shell'), button: byId('important-button')
     }, timing => api('/api/entries/important', {method: 'POST', body: JSON.stringify(payload), timing}), `${key}を${label}しました。`);
   } catch (error) {
     deliverOperationMessage(mutationFailureMessage(key, `${key}を${label}できませんでした。 ${error.message}`, error), true);
@@ -252,7 +252,7 @@ export async function saveAnswer({next = false} = {}) {
   if (advance) wiState.waitingAdvancePending = true;
   try {
     await (runDetailMutation('answer', {
-      container: byId('detail-shell'), button: byId(advance ? 'save-next-answer-button' : 'save-answer-button'), busyLabel: '保存中'
+      container: byId('detail-shell'), button: byId(advance ? 'save-next-answer-button' : 'save-answer-button')
     }, timing => api('/api/entries/answer', {method: 'POST', body: JSON.stringify(payload), timing}), result =>
       result.state === 'adopted' ? `${key}の回答を保存し、採用済み（adopted）へ移しました。` : `${key}へ回答しました。`,
     showNext, matchesSaved));
@@ -305,7 +305,7 @@ export async function saveUserComment() {
   clearDialogMessages('detail');
   try {
     await (runDetailMutation('user-comment', {
-      container: byId('detail-shell'), button: byId('save-user-comment-button'), busyLabel: '保存中'
+      container: byId('detail-shell'), button: byId('save-user-comment-button')
     }, timing => api('/api/entries/user-comment', {method: 'POST', body: JSON.stringify(payload), timing}),
     savedMessage, null, matchesSaved));
   } catch (error) {
@@ -340,8 +340,7 @@ export async function transitionDetail(action) {
   try {
     await (runDetailMutation(`transition-${action}`, {
       container: byId('detail-shell'),
-      button: byId(action === 'adopt' || action === 'reject' ? `confirm-${action}-button` : `${action}-button`),
-      busyLabel: '処理中'
+      button: byId(action === 'adopt' || action === 'reject' ? `confirm-${action}-button` : `${action}-button`)
     }, timing => api(`/api/entries/${action}`, {method: 'POST', body: JSON.stringify(payload), timing}), `${key}を${completedAction}。`));
   } catch (error) {
     deliverOperationMessage(`${key}を処理できませんでした。 ${error.message}`, true);
@@ -382,7 +381,7 @@ export async function deleteEntry(event) {
   clearDialogMessages('delete');
   try {
     await (runDetailMutation('delete', {
-      container: byId('delete-form'), button: byId('delete-submit-button'), busyLabel: '削除中'
+      container: byId('delete-form'), button: byId('delete-submit-button')
     }, timing => api('/api/entries/remove', {method: 'POST', body: JSON.stringify(payload), timing}), `${key}を削除しました。`));
   } catch (error) {
     const failure = `${key}を削除できませんでした。 ${error.message}`;

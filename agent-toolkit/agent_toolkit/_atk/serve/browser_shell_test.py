@@ -153,7 +153,7 @@ async def test_switching_and_revisiting_screens_keeps_the_prepared_views(
     expect = playwright.async_api.expect
     await _open_screen(harness, "wi")
     targets = (
-        ("plans", "計画ファイル", "#preview :text-is('本文-初回')"),
+        ("plans", "処理対象WI一覧", "#preview :text-is('本文-初回')"),
         ("sessions", "セッション", "#detail .event-kind"),
         ("agents", "エージェント", "#agents-hosts section"),
         ("usage", "利用枠", "#usage-content .metric-section"),

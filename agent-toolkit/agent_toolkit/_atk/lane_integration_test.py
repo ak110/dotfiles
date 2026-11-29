@@ -99,7 +99,8 @@ def test_integrate_public_lifecycle(
     handoff = tmp_path / "handoff.md"
     handoff.write_text("検収済み採否と完成条件", encoding="utf-8")
     notes = selected.parent / "notes"
-    tables = locations.working_plans_root()
+    directory = locations.WI_PROCESSING_LISTS_DIRECTORY if mixed else locations.NEW_PLANS_DIRECTORY
+    tables = locations.working_lists_root(None, directory)
     review = tables / f"wi-{record['initial_head'][:8]}-{pathlib.Path(done).stem}.exec-review.tsv"
     if not planned:
         git_repository.init_repository(notes, commit_message="初期状態")
@@ -157,11 +158,11 @@ def test_integrate_public_lifecycle(
     assert (repo / "feature.txt").read_text(encoding="utf-8") == "成果"
     assert saved.exists() is planned
     if not planned:
-        [stored_review] = list((notes / "plans").glob("*/*/*.exec-review.tsv"))
+        [stored_review] = list((notes / directory).glob("*/*/*.exec-review.tsv"))
         assert stored_review.name == review.name
         assert git_repository.git_output(notes, "show", f"HEAD:{stored_review.relative_to(notes).as_posix()}") == "確認済み"
         assert not review.exists()
-        retrieved = plans_checkout.checkout_plan(notes, stored_review.relative_to(notes / "plans").as_posix())
+        retrieved = plans_checkout.checkout_plan(notes, str(stored_review))
         assert [path.read_text(encoding="utf-8") for path in retrieved] == ["確認済み\n", "{}\n"]
         for path in retrieved:
             path.unlink()

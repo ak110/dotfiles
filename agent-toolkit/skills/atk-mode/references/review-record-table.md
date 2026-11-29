@@ -5,7 +5,7 @@
 ## レビュー指摘管理表の共通操作
 
 レビュー指摘管理表は、指摘の追加と応答の記録を全て`atk review-table`で行うヘッダーの無いTSVである（列と出力の形式は`atk review-table --help`）。
-CI対応レビュー指摘管理表は、計画ファイルの無いCI失敗への対応でレビュー指摘を記録する表（`ci-<OID>.exec-review.tsv`）である。
+CI対応レビュー指摘管理表は、処理対象WI一覧の無いCI失敗への対応でレビュー指摘を記録する表（`ci-<OID>.exec-review.tsv`）である。
 `atk review-table init`直後の0バイトのファイルは指摘0件の表であり、ヘッダーや仮の行を足さない。
 
 レビュー担当の指摘でない行を担当が自分で足す時は、指摘箇所を`担当の記録:`で書き始めて対象を続ける。
@@ -15,10 +15,15 @@ CI対応レビュー指摘管理表は、計画ファイルの無いCI失敗へ�
 
 1回の実行レビューでは1つの指摘管理表を使い、レビュー基準に応じて次の名前と置き場所にする（短縮OIDは`git rev-parse --short=7 <revision>`の出力をそのまま使う7文字以上の一意な値）。
 
-- 基準に`計画`を含む: 計画ファイルと同じディレクトリの`<計画stem>.exec-review.tsv`（複数の計画を含むレビュー単位では作成順で最初の計画のstem）。
-- 基準が`WI`だけの直接実装: 初回は`~/.claude/plans/wi-<処理開始時点の短縮OID>-<先頭WIのstem>.exec-review.tsv`（ファイル名の昇順で最初の対象WIから`.md`を除く）とし、過去の表の読み取りや再レビューでは旧名を含め記録済みのパスを使う。
+- 基準に`計画`を含む: 処理対象WI一覧と同じディレクトリの`<一覧のstem>.exec-review.tsv`（一覧を複数含むレビュー単位では作成順で最初の一覧のstem）。
+- 基準が`WI`だけの直接実装: 初回の保存先は`$CLAUDE_CONFIG_DIR/plans/wi-<処理開始時点の短縮OID>-<先頭WIのstem>.exec-review.tsv`。
+  設定ディレクトリの既定は`~/.claude`。
+  ファイル名の昇順で最初の対象WIから`.md`を除いた値を使う。
+  過去の表の取得や再レビューでは記録済みの実パスを使う。
   直接実装は、計画なしで進行中の既存レーンと計画を省いた小変更に限る。
-- 基準に`計画`を含まず`CI記録`を含む、公開工程のCI失敗の修正（`WI`との併用を含む）: `~/.claude/plans/ci-<修正系列の開始時のHEADの短縮OID>.exec-review.tsv`。
+- 基準に`計画`を含まず`CI記録`を含む、公開工程のCI失敗の修正（`WI`との併用を含む）: `$CLAUDE_CONFIG_DIR/plans/ci-<修正系列の開始時のHEADの短縮OID>.exec-review.tsv`（設定ディレクトリの既定は`~/.claude`）。
+  継続時は修正系列に記録した実パスを使う。
+  旧作業先の`plans`にある表もその場で更新する。
 
 レビュー担当は最初に読む前に表の有無を確かめ、初回のレビューで無い時だけ`atk review-table init <表の絶対パス>`で作る。
 起動元は表を作らずにレビュー担当を起動する。
@@ -29,7 +34,10 @@ CI対応レビュー指摘管理表は、計画ファイルの無いCI失敗へ�
 表はレビュー基準に応じて次のとおり扱う。
 
 - 基準が`WI`だけ: 最終化まで保持する。
-  レーンの統合では、`atk lane integrate`の最終化が表と対応記録を`private-notes/plans/`の年月の階層へ保存して作業用の表を除き、`atk plans checkout`で取得できる。
+  レーンの統合では、`atk lane integrate`の最終化が表と対応記録を、実表の作業先に対応する`private-notes/wi-processing-lists/`または旧`private-notes/plans/`の年月の階層へ保存して作業用の表を除く。
+  `atk wi-processing-lists checkout <保存元の絶対パス>`で取得する。
   直接実装では、受領確認と意味の検収を終えた後に、private-notesへ保存せずに削除する。
-- 基準に`計画`を含む: 計画を管理する担当が、計画バンドルと一緒に`agent-toolkit:atk-mode/references/plan-storage.md`「計画ファイルの保存と参照」で保存する。
+- 基準に`計画`を含む: 一覧を管理する担当が、一覧の付属記録として`agent-toolkit:atk-mode/references/plan-storage.md`に従って保存する。
 - 基準に`計画`を含まず`CI記録`を含む: `agent-toolkit:atk-mode/playbooks/process-wi-ci-fix.md`「修正系列」に従って修正系列の単位で引き継ぎ、同節の手順6で保存する（`process-wi`の公開工程では公開担当が行う）。
+  新規の表は作業先と同じ名前の保存先ディレクトリの`ci/`に置く。
+取得した表は取得元へ戻す。

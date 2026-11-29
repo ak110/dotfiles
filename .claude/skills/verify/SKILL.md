@@ -109,18 +109,23 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 10. `<sandbox> run <S> remote-body git -C <S>/notes-remote.git show HEAD:<年>/<月>/<WI名>`を実行する。
    `state: adopted`と、`## 処理結果`の下に`メモ: 検証で採用`がある。
 
-### 計画の保存と取得
+### 処理対象WI一覧の作成・保存・取得
 
-作業中の計画を`atk plans commit`でprivate-notesへ保存し、`atk plans checkout`で取り出す。
+作業先は`<S>/home/.claude/plans`とする。
 
-1. `<S>/home/.claude/plans/19-1030_verify-sample.md`へH1と本文を持つ計画を書き、比べるための写しを`<S>/work/plan-original.md`に置く。
-2. `<sandbox> run <S> plan-commit atk plans commit 19-1030_verify-sample.md`を実行する。
+1. `<S>/work/list-source.md`にfrontmatterとH1だけの原稿を置く。
+   frontmatterは`launch_route: implement`、`target_repo: <S>/private-notes`、`related_wis: []`とし、`<S>`を隔離領域の絶対パスに替える。
+   `<sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes`で作成する。
+   出力された絶対パスを`<一覧>`として、`<sandbox> run <S> list-check atk run-script wi-processing-list-check -- <一覧> --work-dir <S>/private-notes`を実行する。
+   検査は終了コード0になる。
+   内容を比べるため、一覧の写しを`<S>/work/list-original.md`に置く。
+2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。
    `成功:`の行に保存先`<年>/<月>/19-1030_verify-sample.md`が出る。
-   `<sandbox> run <S> plan-dir ls -A <S>/home/.claude/plans`の出力は空になる。
-3. `<sandbox> run <S> plan-checkout atk plans checkout <年>/<月>/19-1030_verify-sample.md`を実行する。
-   `成功:`の行に`<S>/home/.claude/plans/19-1030_verify-sample.md`が出る。
-   `<sandbox> run <S> plan-diff diff -- <S>/work/plan-original.md <S>/home/.claude/plans/19-1030_verify-sample.md`は出力なしで終了コード0になる。
-4. `<sandbox> run <S> plan-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/<年>/<月>/19-1030_verify-sample.md`を足している。
+   作業先の一覧は回収される。
+3. `<sandbox> run <S> list-checkout atk wi-processing-lists checkout <年>/<月>/19-1030_verify-sample.md`を実行する。
+   `成功:`の行に取得先の絶対パスが出る。
+   `<sandbox> run <S> list-diff diff -- <S>/work/list-original.md <取得先>`は出力なしで終了コード0になる。
+4. `<sandbox> run <S> list-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/<年>/<月>/19-1030_verify-sample.md`を足している。
 
 ### 設定の取得と変更
 
@@ -137,6 +142,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 - ホストのディスクの空きが容量の10%を割ると、`atk`が標準エラーへ空きの警告を書く。
   隔離した一時rootの使用量とは無関係のため、機能の失敗と区別する。
-- 計画は`~/.claude/plans`を読み書きするため、ホームを隔離しない実行は実ユーザーの計画に触れる。
+- ホームを隔離する。
+  取得・保存はホーム配下の新旧の作業先を読み書きする。
 - 委譲を起動する機能（`atk agents`、`atk commit`、`atk run-skill`、`atk wi process-loop`）は隔離したホームに資格情報が無いため対象外とする。
 - Windowsの`atk.cmd`は対象外とする。
