@@ -455,9 +455,7 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
     if launch.block is not None:
         return launch
     if tool_name in _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS:
-        return _check_agents_server_continuation_target(
-            session_id, tool_input, tool_name, actor=_agent_id.resolve_hook_agent_id(payload)
-        )
+        return _check_agents_server_continuation_target(session_id, tool_input, actor=_agent_id.resolve_hook_agent_id(payload))
     if tool_name.endswith("__start") and not is_codex_payload(payload):
         updated = start_observation_input(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
         return dataclasses.replace(launch, allow=True, updated_input=updated)

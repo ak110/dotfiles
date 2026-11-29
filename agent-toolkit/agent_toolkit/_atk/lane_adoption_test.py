@@ -255,4 +255,4 @@ def test_integrate_validates_adopt_commits_before_git_and_finalization(
     elif case == "missing-effect-reason":
         assert name in stderr and "--effect-check-reason" in stderr
     else:
-        assert name in stderr and "plan-commits" in stderr
+        assert name in stderr and "wi-processing-list-commits" in stderr

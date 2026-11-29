@@ -14,6 +14,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_commit as _plans_commit
+from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.plans_bundle import CHANGED_DURING_SAVE_NEXT_ACTION as _CHANGED_DURING_SAVE_NEXT_ACTION
 from agent_toolkit._atk.plans_bundle import saved_plan_bundle as _saved_plan_bundle
 from agent_toolkit._atk.plans_checkout import checkout_plan
@@ -64,7 +65,7 @@ def build_parser(parser) -> None:
         help=(
             f"作業中の一覧のファイル名（{_plan_file.PLAN_NAME_FORMAT}）、保存先からの相対パス、"
             "新旧の作業先・保存先配下の絶対パス、または"
-            f"{_atk_help.CI_REVIEW_TABLE_NAME_FORMAT}。"
+            f"{CI_REVIEW_TABLE_NAME_FORMAT}。"
         ),
     )
     commit_parser.add_argument(

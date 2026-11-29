@@ -381,4 +381,4 @@ def test_plan_allowed_wis_rejects_plan_without_metadata(tmp_path: pathlib.Path) 
     with pytest.raises(commit_mapping.CommitMappingError) as error:
         commit_mapping.plan_allowed_wis("# 計画\n\n## 概要\n", path)
     assert str(path) in error.value.reason
-    assert "plan-check" in error.value.next_action
+    assert "wi-processing-list-check" in error.value.next_action
