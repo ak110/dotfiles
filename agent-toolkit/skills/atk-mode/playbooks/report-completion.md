@@ -66,7 +66,8 @@ run-skill起動元による報告の同期検収は、子セッションの終�
    通常終了では`atk agents-exit-session`が回収し、統括は登録外資源の統合先worktreeが1つに確定していれば`--repo <統合先worktree>`を渡す。
    巡回の回収は`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「レーンworktreeの扱い」に従う。
    未回収の対象は保持の理由を調べ、認可の範囲で解消できるものは同じ回収操作で再判定する。
-   別セッションが現に使う資源は保護し、使用主体、保持理由、次回の再判定を報告する。
+   別セッションが使う資源は保護し、使用主体・保持理由・再判定の条件を回収の記録に残す。
+   報告には、判断・操作が残る資源の所在と次の手順を書く。
    個別UWIが必要な資源には、対象・保持理由・必要な判断か操作・再開条件を書く。
 3. ユーザーが確定した継続的な方針・要件のうち未保存のものを保存するか、AWIを投入する。
    採否と所在は`agent-toolkit:atk-mode/playbooks/main-reporting.md`「目的との一致と方針の保持」、原文の扱いは`agent-toolkit:atk-mode/playbooks/user-utterance.md`「原文の保持と取り込み」に従う。

@@ -242,7 +242,7 @@ async def test_settings_temporary_preset_repository_and_array_operations(
     await temporary.get_by_role("button", name="一時指定を保存").click()
     key = page.locator('[data-setting="codex_fast_mode"]')
     await playwright.async_api.expect(key).to_contain_text("実効値: 高速")
-    await playwright.async_api.expect(key).to_contain_text("出所: 一時指定")
+    await playwright.async_api.expect(key).to_contain_text("設定値のソース: 一時指定")
     await temporary.get_by_role("button", name="一時指定を全解除").click()
     await playwright.async_api.expect(key).to_contain_text("実効値: 自動判定")
 

@@ -311,7 +311,7 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
     links = page.locator(".screen:not([hidden]) nav.app-nav a")
 
     direct: dict[str, object] = {}
-    for path in ("/", "/plans", "/agents", "/sessions", "/settings"):
+    for path in ("/", "/wi-processing-lists", "/agents", "/sessions", "/usage", "/settings"):
         await page.goto(screen_harness.base_url + path)
         await links.first.wait_for(state="visible")
         direct[path] = await links.evaluate_all(_NAV_LINK_METRICS)
@@ -324,6 +324,7 @@ async def test_navigation_links_match_on_all_screens(screen_harness: _ScreenHarn
         ("処理対象WI一覧", "/wi-processing-lists"),
         ("エージェント", "/agents"),
         ("セッション", "/sessions"),
+        ("利用枠", "/usage"),
         ("設定", "/settings"),
         ("ワークアイテム", "/"),
     ):

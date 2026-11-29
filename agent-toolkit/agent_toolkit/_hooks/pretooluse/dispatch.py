@@ -332,6 +332,14 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if is_send_to_user_tool(tool_name):
         message = tool_input.get("message")
         kind = tool_input.get("kind")
+        if isinstance(message, str):
+            gap, rejected = delivered_repost_gate.throughput_report_check(payload, message)
+            if gap and not rejected:
+                return _retry_send(payload, tool_name, tool_input, session_id, delivered_repost_gate.throughput_block(gap))
+            if gap:
+                message = f"{message}\n\n30分点検の未報告: {gap}"
+                hydrated = {**tool_input, "message": message}
+                tool_input = hydrated
         reason = None
         edit_body = True
         if send_to_user.is_completion(message, kind):
@@ -455,9 +463,7 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
     if launch.block is not None:
         return launch
     if tool_name in _AGENTS_SERVER_SEND_TOOLS | _AGENTS_SERVER_KILL_TOOLS:
-        return _check_agents_server_continuation_target(
-            session_id, tool_input, tool_name, actor=_agent_id.resolve_hook_agent_id(payload)
-        )
+        return _check_agents_server_continuation_target(session_id, tool_input, actor=_agent_id.resolve_hook_agent_id(payload))
     if tool_name.endswith("__start") and not is_codex_payload(payload):
         updated = start_observation_input(session_id, tool_input, _agent_id.resolve_hook_agent_id(payload))
         return dataclasses.replace(launch, allow=True, updated_input=updated)
