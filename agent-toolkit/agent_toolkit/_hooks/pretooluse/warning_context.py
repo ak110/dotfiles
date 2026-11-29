@@ -8,10 +8,10 @@ lazy import hashlib
 
 from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common.persisted_output_reference import CODEX_NOTICE_REFERENCE_PREFIX
-from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._hooks import notice, output_budget
+lazy from agent_toolkit._hooks.message_format import llm_notice
 
 _COUNT_HEADER_RE = re.compile(r"\A警告: \d+件\n\n")
 _NOTICE_PREFIX_RE = re.compile(rf'(?m)^<(?:{_message_format.AUTO_ELEMENT_NAME_PATTERN})\b[^>]*\bkind="warn"[^>]*>')
