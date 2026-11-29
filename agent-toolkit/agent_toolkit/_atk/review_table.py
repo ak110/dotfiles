@@ -1,10 +1,10 @@
-"""レビュー指摘管理表の7列TSVを排他更新する。
+"""レビュー指摘管理表の7列TSVを排他更新する。 pyfltr: allow-comment
 
 列とラベルの書式は`review_table_format`、`atk review-table`の引数の解析は`review_table_cli`が扱う。
 
 排他ロックはロックファイルのディレクトリ（`agent_toolkit._common.state_paths.lock_dir`）へ置く。
-表の配置先には`~/.claude/plans`が含まれる。兄弟のロックファイルを生成すると、計画バンドルの回収後も
-ロックだけが`~/.claude/plans`へ残存し、計画の一覧と親ディレクトリの回収を妨げる。
+表と同じディレクトリにロックファイルを生成すると、処理対象WI一覧と付属記録の回収後も
+ロックだけが作業先に残り、一覧と親ディレクトリの回収を妨げる。
 表の本体ファイル自身へのロックには移行できない。更新は一時ファイルの原子的置換で行い、
 置換のたびにinodeが変わるため、本体を開いて取得したロックは後続の更新と同じ実体を指さない。
 """
@@ -72,6 +72,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._plan import locations as _plan_locations
 
 _INPUT_GUIDANCE = (
     "記録済みのレビュー指摘管理表の絶対パス（`.exec-review.tsv`）を確認する。旧名の表も改名せず、そのパスを指定する。"
@@ -118,6 +119,24 @@ class _Summary(TypedDict):
 
 def _path(raw_path: str) -> Path:
     return Path(raw_path).expanduser().resolve()
+
+
+def find_ci_review_table(series_head: str, *, home: Path) -> Path | None:
+    name = f"ci-{series_head}.exec-review.tsv"
+    tables = []
+    for directory in _plan_locations.PLAN_DIRECTORIES:
+        table = _plan_locations.working_lists_root(home, directory) / name
+        try:
+            table.lstat()
+        except FileNotFoundError:
+            continue
+        tables.append(table)
+    if len(tables) > 1:
+        raise _ActionableError(
+            f"同名の作業中のCI対応レビュー指摘管理表があります: {', '.join(map(str, tables))}",
+            next_action="修正系列で使っていた表を確かめ、別の表を作業先の外へ退避してから再レビューを送り直す",
+        )
+    return tables[0] if tables else None
 
 
 def _read_table_text(path: Path) -> str:

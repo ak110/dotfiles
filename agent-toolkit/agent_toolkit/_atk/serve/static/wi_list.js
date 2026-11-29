@@ -8,7 +8,7 @@ import {
   reloadFromExternalChange
 } from "./wi.js";
 import {
-  buildQuery, renderEntries, setDisplayMode
+  buildQuery, renderEntries, setDisplayMode, updateCopyAllScope
 } from "./wi_list_render.js";
 import {
   api, setGlobalError
@@ -129,9 +129,30 @@ export function applyPagination(payload) {
 let listScope;
 let repoScope;
 
+function listViewportShift(control, scrollArea, margin = 0) {
+  const bounds = control.getBoundingClientRect();
+  const viewport = scrollArea.getBoundingClientRect();
+  const top = bounds.top - margin - viewport.top;
+  return top < 0 ? Math.floor(top) : Math.max(0, Math.ceil(bounds.bottom + margin - viewport.bottom));
+}
+
+function reportTemporaryListError() {
+  const origin = document.activeElement;
+  const scrollArea = origin?.id === 'empty-clear-button' && origin.closest('.wi-screen-scroll');
+  const wasInView = scrollArea && listViewportShift(origin, scrollArea) === 0;
+  setDisplayedReadError("wi", "list", "WI一覧を取得できません。", () => loadEntries({announce: true}));
+  if (wasInView && document.activeElement === origin) {
+    const style = getComputedStyle(origin);
+    const margin = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+    const shift = listViewportShift(origin, scrollArea, margin);
+    if (shift) scrollArea.scrollBy({top: shift, behavior: 'instant'});
+  }
+}
+
 export async function loadEntries({announce = false, showLoading = true, timing = {}} = {}) {
   wiState.pendingListAnnouncement = wiState.pendingListAnnouncement || announce;
   const query = buildQuery(wiState.currentPage);
+  updateCopyAllScope(query);
   if (listScope !== query.toString()) setUpdateError("wi", "list");
   listScope = query.toString();
   const generation = ++wiState.listRequestGeneration;
@@ -158,7 +179,7 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       if (generation === wiState.listRequestGeneration) {
         wiState.pendingListAnnouncement = false;
         if (readFailure(error.status) !== "temporary") setGlobalError(error.message);
-        else setDisplayedReadError("wi", "list", "WI一覧を取得できません。", () => loadEntries({announce: true}));
+        else reportTemporaryListError();
       }
       return wiState.entries;
     }
@@ -274,7 +295,7 @@ export async function loadTargetRepos({timing = {}} = {}) {
     if (wiState.displayMode === 'waiting') {
       const waiting = await api('/api/repos?status=active', {timing});
       if (generation !== wiState.targetRepoRequestGeneration || wiState.displayMode !== 'waiting') return false;
-      replaceOptions(byId('waiting-target-filter'), waiting.repos, 'すべて');
+      replaceOptions(byId('waiting-target-filter'), waiting.repos, '全リポジトリ');
     }
     setUpdateError("wi", "repos");
     wiState.repoCandidates = repos;

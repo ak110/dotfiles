@@ -71,7 +71,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly).to_contain_text("使用率・残りとも不明")
+        await expect(weekly).to_contain_text("観測残量・使用率とも不明")
         await expect(weekly).to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
@@ -111,7 +111,7 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
     inventory = page.locator("dl > div").filter(has=page.get_by_text("在庫", exact=True))
     balance = page.locator("dl > div").filter(has=page.get_by_text("クレジット残高", exact=True))
     await expect(inventory.locator("dd")).to_have_text("0回")
-    await expect(balance.locator("dd")).to_have_text("0")
+    await expect(balance).to_have_count(0)
     await expect(page.get_by_text("Codexの利用枠 · 使用済み", exact=True)).to_be_visible()
     await expect(page.get_by_text("Codexの利用枠 · 利用可能", exact=True)).to_be_visible()
     for label, value in (("通常利用", "利用不可"), ("支出上限", "到達"), ("上限に達した枠", "週")):
@@ -122,7 +122,7 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
     await expect(inventory).to_have_count(0)
     await expect(balance).to_have_count(0)
     missing = page.get_by_text("未取得: 在庫", exact=False)
-    await expect(missing).to_contain_text("クレジット残高")
+    await expect(missing).not_to_contain_text("クレジット残高")
 
 
 @pytest.mark.cpu_limit(0.75, reason="更新操作で複数モデルとClaudeの各状態を実ブラウザーで照合する。CI実測は0.509秒。")
@@ -165,10 +165,9 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
     for refresh in (False, True):
         if refresh:
             await page.get_by_role("button", name="再取得").click()
-        await expect(model.get_by_role("progressbar", name=f"{name}の使用率")).to_be_visible()
-        await expect(model.get_by_text("警告", exact=True)).to_be_visible()
-        await expect(model.get_by_text("無効", exact=True)).to_be_visible()
-        await expect(model.get_by_text("利用枠の区分", exact=True)).to_have_count(0)
+        await expect(model).to_have_count(0)
+        unavailable = page.get_by_text("無効 · 提供元の警告あり", exact=True)
+        await expect(unavailable).to_have_count(1)
         await expect(rows.get_by_text("display_name", exact=False)).to_have_count(0)
         await expect(rows.get_by_role("heading", name="週 · 対象不明")).to_be_visible()
         await expect(rows.get_by_role("heading", name="週 · 全体")).to_be_visible()

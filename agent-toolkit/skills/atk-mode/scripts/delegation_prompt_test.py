@@ -167,15 +167,18 @@ def test_continuation_rejects_extra_text_on_launch_heading(tmp_path: pathlib.Pat
 
 
 @pytest.mark.parametrize("registry", [False, True])
+@pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
 def test_continuation_resolves_ci_table_in_target_repository(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, registry: bool
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, registry: bool, directory: str
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    config = tmp_path / "custom-claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
     repo = git_repository.init_repository(tmp_path / "対象", commit_message="対象の基点")
     full = git_repository.git_output(repo, "rev-parse", "HEAD")
     short = git_repository.git_output(repo, "rev-parse", "--short=7", "HEAD")
-    table = tmp_path / ".claude" / "plans" / f"ci-{short}.exec-review.tsv"
+    table = config / directory / f"ci-{short}.exec-review.tsv"
     table.parent.mkdir(parents=True)
     review_table.init(table)
     review_table.add(table, "2", "exec-review", "module.py:10", "指摘")

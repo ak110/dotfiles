@@ -59,23 +59,7 @@
   min-inline-size: 0;
 }
 
-.agent-display-name,
-.agent-caption .agent-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.agent-caption .agent-display-name {
-  flex: 0 0 auto;
-  max-inline-size: 70%;
-  font-weight: var(--weight-label);
-}
-
-#agents-app .agent-caption .agent-name {
-  flex: 0 1 auto;
-  color: var(--color-secondary-text);
-  font-weight: normal;
-}
+#agents-app .agent-name { min-inline-size: 0; overflow-wrap: anywhere; }
 
 #agents-app .agent-identity { grid-template-rows: auto; }
 .agent-action-detail { min-inline-size: 0; }
@@ -85,6 +69,9 @@
   vertical-align: bottom;
   max-inline-size: calc(100% - var(--space-4));
 }
+
+.agent-action-detail:not([open]) .agent-action-collapse,
+.agent-action-detail[open] .agent-action { display: none; }
 
 .agent-action-detail p {
   overflow-wrap: anywhere;

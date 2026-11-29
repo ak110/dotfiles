@@ -8,8 +8,8 @@
 レビュー指摘の原文・個別採否・対応内容はレビュー指摘管理表が定め、計画には起草中の経緯を残さない。
 同一の事実、数値または要約は1箇所で定義し、節間では必要な場合だけ参照する。
 
-保存の契機に達した時点で、所有主体が計画stemのバンドルを`atk plans commit`へ渡す。
-契機は起動形態ごとに`agent-toolkit/skills/atk-mode/references/plan-storage.md`の`## 計画ファイルの保存と参照`が定め、本節は保存の契機を再掲しない。
+保存の契機に達した時点で、所有主体が計画stemのバンドルを`atk wi-processing-lists commit`へ渡す。
+契機は起動形態ごとに`agent-toolkit/skills/atk-mode/references/plan-storage.md`の`## 名前と保存の契機`が定め、本節は保存の契機を再掲しない。
 同コマンドはprivate-notesへ移動して対象限定のローカルcommitを確定し、作業側を回収する。
 送信は裏の同期に任せる。
 `--skip-push`はその呼び出しから裏の同期を起動しない。
@@ -17,10 +17,11 @@
 送信の失敗はprivate-notesの同期状態として知らせる。
 修正系列を始めた時点のHEADの7文字以上の一意な短縮OIDを`修正系列の開始時のHEAD`とし、同じ再帰的CI失敗処理では原因commitが変わっても同じCI対応レビュー指摘管理表を継続する。
 
-保存済み計画へ追記する手段は、`atk plans checkout`で`~/.claude/plans`へ取得して更新し、`atk plans commit`で保存し直す手順に限る。
+保存済みの一覧や付属記録は、`atk wi-processing-lists checkout <保存元の絶対パス>`で取得して更新する。
+出力された取得先の絶対パスを`atk wi-processing-lists commit`へ渡し、元の保存先へ保存し直す。
 現行の計画は進捗ログを持たず工程は引き継ぎ記録へ書くため、計画の進捗ログへの追記は旧形式の計画に限る。
-書き込み先が`private-notes/plans/`（`new_plans_root()`）の配下にある場合、`plan-progress`と`atk review-table`の`init`・`add`・`respond`はファイルを変更せず非0で終了し、この手順を案内する。
-これらの補助処理は指定されたファイルを書き換えるだけでcommitしないため、`private-notes/plans/`へ直接書き込むとprivate-notesに所有者のいない未コミット差分が残る。
+書き込み先がprivate-notesの新旧の保存先にある場合、`wi-processing-list-progress`と`atk review-table`の更新操作はファイルを変更せず非0で終了し、この手順を案内する。
+これらの補助処理は指定されたファイルを書き換えるだけでcommitしないため、保存先へ直接書き込むとprivate-notesに所有者のいない未コミット差分が残る。
 公開工程のCI修正担当が保存済み計画へ進捗ログを追記し、その差分が2日間残った事例がある。
 書込みの時点で拒否することで、規定の違反を後続主体の偶然の観測に頼らず、その場の失敗として示す。
 
@@ -29,7 +30,7 @@ private-notes内で計画作成ロックとレビュー指摘管理表のロッ�
 これにより、排他制御用ファイルをGitの統合対象から除外しながら、各ロック生成箇所へ除外規則を複製せず、既存の`.gitignore`内容を保持する。
 
 この保存契約の目的は、可変な作業ファイルをprivate-notesから分離し、複数環境で同じ永続参照を利用しながら、必要なレビューが収束した計画だけをGit履歴へ残すことである。
-知識境界は`private-notes/plans/`と可搬表記の解決を`agent-toolkit/agent_toolkit/_plan/locations.py`が担う。
+新旧の保存先と可搬表記の解決は`agent-toolkit/agent_toolkit/_plan/locations.py`が担う。
 ロック除外の内容生成と更新は`agent-toolkit/agent_toolkit/_common/file_lock.py`、計画作成と計画構造の自動チェックの接続はwrite-planが担う。
 操作許可と早期警告は各フック、エンドユーザー向けの操作説明は本リポジトリのガイドへ分ける。
 作成時からprivate-notesへ置く案は、並行レーンの未コミット差分を共有Git状態へ混在させるため採用しない。

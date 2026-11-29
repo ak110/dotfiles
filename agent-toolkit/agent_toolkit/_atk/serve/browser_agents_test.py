@@ -81,7 +81,8 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(unsupported.get_by_text("記録を開けない", exact=True)).to_have_count(0)
         await playwright.async_api.expect(page.locator("#agents-attention button:visible")).to_have_count(1)
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
-        record = panel.get_by_role("link", name=session_id, exact=True)
+        await playwright.async_api.expect(panel).not_to_contain_text(session_id)
+        record = panel.get_by_role("link", name="claude", exact=True)
         await record.focus()
         exited.set()
         await playwright.async_api.expect(panel.get_by_text("終了", exact=True)).to_be_visible()
@@ -172,7 +173,7 @@ async def test_agent_launch_reason_from_saved_sessions(
             row = root.locator(f'[data-agent-id="child-{reason}"]')
             badge = row.locator(".agent-launch-reason")
             await expect(badge).to_have_text(label)
-            await badge.scroll_into_view_if_needed()
+            await row.evaluate("element => element.scrollIntoView({block: 'center'})")
             await expect(badge).to_be_in_viewport(ratio=1)
             await expect(row.get_by_text("稼働中", exact=True)).to_be_visible()
         waiting = root.locator('[data-agent-id="child-usage_limit"]')
@@ -182,7 +183,7 @@ async def test_agent_launch_reason_from_saved_sessions(
         await expect(waiting.locator("details[open] > p")).to_contain_text("利用上限の解除待ち")
         await expect(page.locator("#agents-attention")).to_contain_text("利用上限の解除待ち 1件")
         assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
-        record_link = root.get_by_role("link", name="child-unavailable", exact=True)
+        record_link = root.get_by_role("link", name="child-unavailable (claude)", exact=True)
         for width in (360, 768, 1200):
             await page.set_viewport_size({"width": width, "height": 650})
             await record_link.click(trial=True)
@@ -352,6 +353,8 @@ async def test_agent_filter_abandons_old_failure(screen_harness: _ScreenHarness)
         await asyncio.wait_for(first.wait(), 5)
         async with page.expect_response(lambda response: "terminated=1" in response.url):
             await page.locator("#agents-terminated").check()
+        await playwright.async_api.expect(page.locator("#agents-overview")).to_be_hidden()
+        await playwright.async_api.expect(page.locator("#agents-hosts")).to_contain_text("稼働中の会話・委譲先はありません。")
         await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
     finally:
         release.set()
@@ -389,6 +392,10 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     row = panel.locator('[data-agent-id="fixture-root"]')
     await expect(row).to_contain_text("稼働中")
     await expect(banner).to_be_hidden()
+    content = page.locator("#agents-app")
+    await expect(content).to_be_focused(timeout=1000)
+    await page.keyboard.press("Tab")
+    assert await content.evaluate("el => el.contains(document.activeElement)")
 
     roots = None
     await page.clock.fast_forward(2100)
@@ -400,3 +407,38 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     await banner.get_by_role("button", name="再取得").click()
     await expect(row).to_contain_text("完了")
     await expect(banner).to_be_hidden()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_agent_document_scroll_and_compact_values(screen_harness: _ScreenHarness) -> None:
+    rows = [
+        {
+            "id": f"internal-session-{number}",
+            "name": f"担当{number} (codex:sol/high)",
+            "engine": "codex:sol/high",
+            "status": "running",
+            "elapsed": "13h25m",
+            "usage": "360.9k/36%",
+            "children": [],
+        }
+        for number in range(40)
+    ]
+    page = screen_harness.page
+    await page.route("**/api/agents/list**", lambda route: route.fulfill(json={"roots": rows}))
+    await page.goto(screen_harness.base_url + "/agents")
+    panel = page.locator("#agents-hosts")
+    expect = playwright.async_api.expect
+    await expect(panel.locator(".agent-row")).to_have_count(len(rows))
+    row = panel.locator(".agent-row").first
+    await expect(row.locator(".agent-name")).to_have_text("担当0 (codex:sol/high)")
+    await expect(row).not_to_contain_text("internal-session-0")
+    assert await row.locator(".agent-elapsed .agent-value").inner_text() == "13h25m"
+    assert await row.locator(".agent-usage .agent-value").inner_text() == "360.9k/36%"
+    for width in (1366, 390, 320):
+        await page.set_viewport_size({"width": width, "height": 450})
+        await page.evaluate("window.scrollTo(0, 700)")
+        assert await page.evaluate("window.scrollY") > 0
+        assert await panel.evaluate("node => node.closest('main').scrollTop") == 0
+        assert await row.locator(".agent-status, .agent-status .status-chip, .agent-elapsed, .agent-usage").evaluate_all(
+            "cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth)"
+        )

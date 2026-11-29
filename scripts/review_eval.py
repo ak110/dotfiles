@@ -194,7 +194,10 @@ def _commit_range(commits_path: pathlib.Path) -> tuple[str, str]:
         except ValueError as error:
             raise ActionableError(
                 f"commitの対応記録を読み込めない: {commits_path}: {error}",
-                next_action=f"`atk plans checkout`で{commits_path.name}の保存版を取り直すか、評価セットの`plan`の値を確かめる",
+                next_action=(
+                    f"`atk wi-processing-lists checkout`で{commits_path.name}の保存版を取り直すか、"
+                    "評価セットの`plan`の値を確かめる"
+                ),
             ) from error
         if "commits" in record:
             order.extend(record["commits"])

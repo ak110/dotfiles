@@ -1,19 +1,18 @@
 # 規範の層と置き場所の地図
 
-本書は、本リポジトリ（dotfiles）でエージェント向け文書を追記・新設・移動するエージェントが、置き場所を層から順に選ぶための一覧である。
-選び方の手順は`agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」が定め、本書はその手順が使う層の一覧を持つ。
-各スキルの責務は、そのスキルの`description`と冒頭の責務文が定め、本書へ再掲しない。
-各層の本文が実際にどの起動区分へ届くかは`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」で確かめる。
+dotfilesの規範を追記・新設・移動する担当は、読み手と読む時点に合う層を本書から選ぶ。
+選び方は `agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」を使う。
+実際に届く起動区分は `agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」で確かめる。
+層を選んだら、スキルの `description` と冒頭で文書の責務を確かめる。
 
 ## 層の一覧
 
 上の行ほど読む主体が広く、読む契機が早い。
 起動時に読む対象は、その起動契約と読込表の「起動時」の行が定める。
-置き場所は`agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」に従う。
 
 | 層 | 所在 | 読む主体 | 読む契機 | 置く内容 | 置かない内容 |
 | --- | --- | --- | --- | --- | --- |
-| 入口 | `agent-toolkit/skills/atk-mode/SKILL.md` | agent-toolkitを導入した環境の全メイン | 作業の前と会話の圧縮の後（SessionStartのhookの案内。OpenCodeは設定の`instructions`の案内） | 全ての作業に当てはまる原則の要旨、硬い制約、ユーザーの方針、作業と手順書の表 | 1つの作業だけの手順、形式の定義（上限は5,000トークン。`agent-documents-additions.md`「常時規範への追記条件」） |
+| 入口 | `agent-toolkit/skills/atk-mode/SKILL.md` | agent-toolkitを導入した環境の全メイン | 作業の前と会話の圧縮後（SessionStartの案内。OpenCodeは `instructions`） | 原則の要旨、硬い制約、ユーザーの方針、作業と手順書の表 | 1つの作業の手順、形式の定義。配送上限は `agent-toolkit:atk-mode/references/agent-documents.md`「置き場所と配送」で確かめる |
 | 委譲先の入口 | `agent-toolkit/skills/atk-mode/playbooks/subagent.md` | 全ての委譲先 | `agents_server`の起動の本文（全mode）。`Agent`ツールの委譲先はSubagentStartの通知の案内で読む | 委譲先に共通の制約、委譲元と双方が守る受け渡し（状態行、続行不能の区分、通知）、起動の種類ごとの権限 | 役割固有の手順（役割文書へ置く） |
 | 手順書 | `agent-toolkit/skills/atk-mode/playbooks/`（ホスト固有の操作は`host-*.md`） | 入口の表の条件に当たったエージェント | 入口の「作業と手順書」の条件が成立した時 | 1つの作業の流れ（メインの報告と点検、委譲の起動・待機・受領・復旧、commitなど） | 全ての作業に当てはまる決まり（入口へ置く）、形式の定義 |
 | 形式の定義と細則 | `agent-toolkit/skills/atk-mode/references/`（特定の判断だけに必要な細則は`conduct.md`） | 手順書の段が指したエージェント | 手順書の段が指した時 | 1主題の形式の定義、入口と原則で言えない特定の判断の細則 | 作業の流れ（手順書へ置く） |

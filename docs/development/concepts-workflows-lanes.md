@@ -85,7 +85,7 @@ WIの選定・追加・状態管理と本文の受け渡しの方針は、[WI選
 協調モードではユーザーがエージェントへ直接依頼し、`agent-toolkit:atk-mode/playbooks/write-plan.md`の要否をエージェントが判断する。
 
 - リポジトリを変更する作業は、新しく始めるレーンと作業の全てで計画を作り、計画はfrontmatter（`launch_route`、`target_repo`、`related_wis`）とH1だけを持つ（2026年11月26日のユーザー指示「計画ファイルは対象WIのリストだけにする」）。
-  例外は、WIの無い協調モードの小変更で`agent-toolkit:atk-mode/playbooks/write-plan.md`「計画ファイルの作成要否」の省略条件に当たる依頼であり、計画もAWIも作らない（同日の承認済みの方針で従来の省略を保った）。
+  例外は、WIの無い協調モードの小変更で`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」の省略条件に当たる依頼であり、計画もAWIも作らない（同日の承認済みの方針で従来の省略を保った）。
   `source`が`add-awi-by-user`・`process-user-comments`・`implement`のAWIは本文をそのまま実装する。
   同日の判断では、それ以外のAWIは計画を作る時点で同じ粒度へ詳細化して置き換えるとした。
   現在は `source: user` の本文が十分なら印なしで計画に載せ、本文を具体化する場合だけ `atk wi edit --detail` で保存する。

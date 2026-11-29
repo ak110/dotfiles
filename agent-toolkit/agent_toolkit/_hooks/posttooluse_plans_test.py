@@ -169,8 +169,8 @@ class TestPlanFilePostWriteNotice:
         assert result.returncode == 0
         payload = json.loads(result.stdout)
         message = payload["hookSpecificOutput"]["additionalContext"]
-        assert "書き込み後に計画の構造を確かめ" in message
-        assert "run-script plan-check --" in message
+        assert "処理対象WI一覧" in message
+        assert "run-script wi-processing-list-check --" in message
         assert auto_message_opening_attributes(message)["source"] == "posttooluse"
 
     def test_plan_file_write_notice_is_executable_as_written(self, tmp_path: pathlib.Path) -> None:
@@ -191,8 +191,15 @@ class TestPlanFilePostWriteNotice:
         assert result.returncode == 0
         message = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
         assert "CLAUDE_PLUGIN_ROOT" not in message
-        command = next(part for part in message.split("`") if part.startswith("run-script plan-check --"))
-        assert shlex.split(command) == ["run-script", "plan-check", "--", str(plan_path), "--work-dir", str(work_dir)]
+        command = next(part for part in message.split("`") if part.startswith("run-script wi-processing-list-check --"))
+        assert shlex.split(command) == [
+            "run-script",
+            "wi-processing-list-check",
+            "--",
+            str(plan_path),
+            "--work-dir",
+            str(work_dir),
+        ]
 
         assert f"--work-dir {shlex.quote(str(work_dir))}" in message
 

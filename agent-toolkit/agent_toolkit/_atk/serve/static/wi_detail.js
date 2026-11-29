@@ -116,11 +116,11 @@ function renderMetadata(entry, metadata) {
   }
   for (const item of metadataEntries(entry)) {
     const key = item.key;
-    if (key?.type === 'str' && FRONTMATTER_EXCLUDED_KEYS.has(key.value)) continue;
+    if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
     if (key?.type === 'str' && key.value === 'cooldown_until' && entry.cooldown_until) {
       const deadline = formatDateParts(entry.cooldown_until);
       appendMetadataItem(metadata, key.value, `${deadline.date} ${deadline.time} JST`);
-    } else appendMetadataItem(metadata, formatMetadataKey(key), key?.value === 'state' ? stateLabel(item.value) : item.value, entry);
+    } else appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
   }
   const parts = formatDateParts(entry.updated_at);
   appendMetadataItem(metadata, 'updated_at', parts.time ? `${parts.date} ${parts.time}` : parts.date);

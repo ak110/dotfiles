@@ -1,9 +1,9 @@
 # 確認と報告の送達
 
-メインエージェントが、ユーザーの判断が必要な確認と報告を見落とされない手段で届け、判断に関係しない実況でユーザーの注意を奪わないようにする。
-
-ユーザーへの確認と報告を届ける手段と保存先、認識合わせの手順、自動生成する本文の標識、進捗点検の通知の扱いを定める。
-確認するかの判定は`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」が定め、本書はその後の届け方を扱う。
+メインは、[確認の要否](../playbooks/confirmation.md#確認要否の判定)を決めてから「手段の選択」で確認や報告を届ける。
+知りたい情報と要る判断を伝え、操作の実況は省く。
+個別依頼を残す時は「個別UWI」、解消しない認識の差には「認識合わせ」を使う。
+通知の標識を作る側と、起動・点検の通知を受け取る側は末尾の該当節を使う。
 
 ## 手段の選択
 
@@ -11,7 +11,7 @@
 回答を求める質問・選択の手段は表の確認の行で選ぶ。
 
 - Claude Codeは、`send_to_user`を使える時は常に`send_to_user`で届ける（`agent-toolkit:atk-mode/playbooks/host-claude-code.md`「ツールの入出力」）。
-- Codexは途中経過を`commentary`、通常の最終応答を必要なツール処理の後の`final`で届ける（`agent-toolkit:atk-mode/playbooks/host-codex.md`「Codexホスト契約の適用」）。
+- Codexは途中経過を`commentary`、通常の最終応答を必要なツール処理の後の`final`で届ける（[ユーザー確認と終了](../playbooks/host-codex.md#ユーザー確認と終了)）。
   ホスト本体を停止する場合の報告には`commentary`を使い、順序は`agent-toolkit:atk-mode/playbooks/report-completion.md`「工程」に従う。
 - 成果作業では、`agent-toolkit:atk-mode/playbooks/report-completion.md`で確定した作業完了報告の本文をそのまま使う。
   自律モードの完了報告は、報告用UWIの保存とファイル名の応答を`agent-toolkit:atk-mode/playbooks/report-completion.md`「工程」に従って行う。
@@ -78,14 +78,15 @@ REPLでは `await` で成否を確かめ、ツール名だけが表示された�
 - ユーザーの判断・資料・認可・操作が次の作業に必要な未完了事項は、必要と確定した時点で個別UWIへ保存し、保存の成功を確かめてから所在を案内する（同じ依頼の既存UWIは再利用する）。
   未確認の範囲だけでは依頼せず、エージェントが再試行・対処できる未達と、自ら確定した技術判断は、回答を求める理由にしない。
   回答を待たずに確定できる作業は続け、関連作業の完了後に必要な事項は、その完了工程でのUWI登録を記録する。
-  会話中の確認で回答を得た事項と、在席中に直接案内して完了を確かめた本人の準備（`agent-toolkit:atk-mode/playbooks/confirmation.md`「本人にしかできない準備の先行依頼」）は対象外とする。
+  会話中の確認で回答を得た事項と、在席中に直接案内して完了を確かめた本人の準備（`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「本人にしかできない準備の先行依頼」）は対象外とする。
 - `agent-toolkit:atk-mode/references/conduct.md`「作業中に見つけた資格情報」の報告対象は、所在ごとに1件の報告用UWIを登録する。
   報告対象の値は、ユーザーが問題ないと判断して置いたものとして報告だけで扱う。
   所在は`agent-toolkit:atk-mode/references/uwi-format.md`「載せる情報」の表記に揃え、同じファイルの値は1件にまとめる。
   投入の前に、所在を固定文字列として`atk wi grep --summary-only -F --type=uwi --state=all --target-repo=all -- '<所在>'`で探し、同じ所在の報告があれば、発見の手法・作業リポジトリ・状態が違っても重ねない。
   無ければ、発見時の作業リポジトリへ報告用UWIとして登録する。
 
-報告にはUWIの所在だけを書き、判断や行動を求める依頼の見出しは省く。
+保存後の報告にはUWIの所在だけを示す。
+判断や行動を求める本文は個別UWIに置く。
 
 ### 報告用UWIに含めるもの
 

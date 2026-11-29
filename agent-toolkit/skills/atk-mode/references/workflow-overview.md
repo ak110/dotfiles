@@ -1,16 +1,14 @@
 # WI処理の運用概要
 
-WI処理を分析・変更・説明する担当が全体像を把握し、1つの工程の変更でユーザーの作業の流れを壊さないようにするための資料である。
-複数のセッションとユーザーの操作にまたがるWI処理の全体像である。
-WI処理の工程や運用に関わる問題の原因分析と対策、運用工程や自動化の変更計画、ユーザーへの運用説明の前に読む。
-各工程の入力と出口は`agent-toolkit:atk-mode/references/workflow-phases.md`、各工程の手順は`agent-toolkit:atk-mode`の作業`process-wi`と`agent-toolkit:atk-mode`の手順書が定める。
-キュー、process-loop、レーンの現物を照会・操作できない環境では、机上の説明と実際の設定・状態の変更を分けて扱う。
+運用の説明・分析・設計では、誰が起動し、誰が結果を受け取るかを本書で確認する。
+工程別の入力と出口は`agent-toolkit:atk-mode/references/workflow-phases.md`、実行は`agent-toolkit:atk-mode`の作業別手順へ進む。
+運用上の説明と、実際の設定・状態を観測か変更した結果は分けて伝える。
 
 ## 利用形態と起動主体
 
 | 利用形態 | 起動主体と公開操作 | 処理の責務 |
 | --- | --- | --- |
-| 対話型 | ユーザーがエージェントへ直接依頼する | エージェントが依頼を処理する。計画の要否は`agent-toolkit:atk-mode/playbooks/write-plan.md`「計画ファイルの作成要否」、確認の要否は`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」で決める |
+| 対話型 | ユーザーがエージェントへ直接依頼する | エージェントが依頼を処理する。計画の要否は`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」、確認の要否は`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」で決める |
 | 即時実装型 | ユーザーが`/atk-mode implement`を起動する | 対話セッションで隔離worktreeを作って実装・検証・実行レビューを完了し、一時リモートブランチをpushしてマージ用AWIを登録する。統合と公開は`process-wi`がレーンを作らず直接処理する |
 | コメント整理型 | ユーザーが`/atk-mode process-user-comments`を起動する | ユーザーコメント付きの未処理AWIを保留し、対話で質問を済ませて本文へ整理し直し、コメントを本文の逐語引用へ移して保留を解く。込み入ったコメントを自律型へそのまま渡すとUWIの往復が増える時に使う |
 | 自律型 | ユーザーが`atk wi process-loop`を起動する | process-loopは統括CLIの起動・再開と終了の監督だけを担う。常駐する統括セッションが対象確認・待機・処理・公開・反映・報告を担う |
@@ -97,9 +95,9 @@ metaと外部情報の調査（`review-session research`）は、日曜14時の�
 ## 運用変更を検討する観点
 
 process-loopとprocess-wiは、品質を保って単位時間あたりに処理するWI数で評価する。
-選定・着手・公開・稼働中のバージョンの切り替えは別の判断である。
-新着の着手を早める区切りと、読込・検証・CI・反映・再起動をまとめる利点を比べる。
-セッションを終了しても、独立したWIの完了や公開後の反映まで達したとは扱わない。
+選定、着手、公開、稼働中のバージョンの切り替えは別の観測で判定する。
+新着の着手を早める案と、読込・検証・CI・反映・再起動をまとめる案を比べる。
+WIの完了と反映は、セッションの終了ではなく各工程の結果で確かめる。
 
 自動化の新設と運用の変更では、起動の契機、読み書きする状態とその所有者、実行環境、起動と制御、結果の観測を一続きに検討する。
 成功・失敗・ユーザー判断待ちでどう終わり、何を契機にどの処理を再開するかを、判断結果を保持する既存の仕組みへ対応付ける。
@@ -115,7 +113,7 @@ agent-toolkitが使う作業用の文書は、次の定義に従う。
 | 文書 | 形式の定義 |
 | --- | --- |
 | AWI・UWI（ユーザーと実行担当が要求と確認事項を共有する） | `agent-toolkit:atk-mode/references/awi-body.md`、`agent-toolkit:atk-mode/references/uwi-format.md` |
-| 計画ファイル | `agent-toolkit:atk-mode/references/plan-format.md` |
+| 処理対象WI一覧 | `agent-toolkit:atk-mode/references/plan-format.md` |
 | 実行レビュー指摘管理表（実装担当とレビュー担当が是正の状況を共有する） | `agent-basics:review-standards`、`agent-toolkit:atk-mode/references/review-record-table.md` |
 | コミットメッセージ | `agent-toolkit:atk-mode/references/commit-message.md` |
 | PR・MRの説明、Release本文 | `agent-basics:writing-standards/references/writing-genres.md`「判断と行動を求める記述」。投稿の前は`agent-toolkit:atk-mode/playbooks/review-external-writes.md` |

@@ -260,6 +260,7 @@ def json_no_store(payload: typing.Any) -> quart.Response:
 def register_plan_routes(app: quart.Quart, context: serve_plans.PlansContext) -> None:
 
     @app.get("/plans")
+    @app.get("/wi-processing-lists")
     async def plans_index() -> quart.Response:
         base_path = safe_base_path(quart.request.root_path)
         body = render_index(context, base_path, "plans")

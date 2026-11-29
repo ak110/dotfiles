@@ -149,7 +149,7 @@ def test_public_generation_uses_candidate_facts_and_typed_edges_once(
     elif kind == "依存":
         assert generated["depends_on"] == [names[0]] and generated["リポジトリ1"] == "github.com/test/repo"
     else:
-        assert generated["計画1"] == generated["計画2"] == "shared.md"
+        assert generated["計画1"] == generated["計画2"] == "/absolute/plans/shared.md"
 
 
 def test_generateddetail_requirement_uses_source_mark_and_wi_type() -> None:

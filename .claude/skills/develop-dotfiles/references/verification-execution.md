@@ -1,25 +1,22 @@
 # 検証の実行と所要の基準
 
+実装・統合・公開を検証する担当が、選定した対象と同じ版で、結果を使える状態にする。
 変更対象から実行するテストを決める時は[検証範囲の定義](verification.md)を使う。
 
 ## 検証コマンドの実行
 
-共有の実行枠の対象は、`make test`、`uv run --frozen pyfltr run`、`git commit`の中の`pyfltr fast`、共通のpytestプラグインを読むpytestである。
-直下の`pyproject.toml`の`addopts`が同プラグインを`-p`で読む。
-`-o addopts=''`でプラグインを外したpytestは、明示的に同じプラグインを指定しない限り枠の対象外となる。
-`make test-browser`は`-p agent_toolkit._testing.pytest_plugin`を指定するため枠を使う。
-レーンの実ブラウザー受入は、変更した操作・共通部品の利用側に関わるファイルかpytestのnode IDを指定する。
-ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
+| 起動 | 共有枠の扱い |
+| --- | --- |
+| `make test`、`uv run --frozen pyfltr run`、`git commit`内の`pyfltr fast` | 使う |
+| 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う |
+| `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
+| `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
+| `--collect-only`のpytest | 使わない |
 
-```text
-env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin -m browser <ファイルかnode ID...>
-```
+枠はホスト全体で2つ（pyfltr 3.30.0以降）。
+pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 
-初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
-レーンは選んだ試験を実ブラウザーで実行し、全量はCIに任せる。
-
-枠はホスト全体で2つ（pyfltr 3.30.0以降）で、pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぎ、収集だけのpytest（`--collect-only`）は枠を取らない。
-シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」の形式と3分類に従う。
+シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」に従う。
 Codexでは、共有枠を取る構成のpyfltr検証を、検査の所要にかかわらず初回からCLIで起動する。
 呼出元のmanaged-tempに実行専用のprefixを決め、標準出力・標準エラー・終了コードを別々に残す。
 次は同じ実行の起動応答を失っても結果を読み直せるBashの例である。
@@ -27,7 +24,7 @@ Codexでは、共有枠を取る構成のpyfltr検証を、検査の所要にか
 ```bash
 prefix=/absolute/managed-temp/unique-verification
 rc=0
-uv run --frozen pyfltr run --output-format=jsonl "$@" > "$prefix.out" 2> "$prefix.err" || rc=$?
+atk run-script verification -- run --output-format=jsonl "$@" > "$prefix.out" 2> "$prefix.err" || rc=$?
 printf '%s\n' "$rc" > "$prefix.exit.pending"
 mv -- "$prefix.exit.pending" "$prefix.exit"
 exit "$rc"
@@ -192,6 +189,18 @@ exit "$rc"
    少数の独立した失敗を1回で集めつつ、共通の準備の不具合で全テストが失敗した時の出力を有限に抑えるためである（失敗が10件に達すると打ち切られ、未実行のテストが残ることがある。xdistの実行中のテストにより最終の失敗数は10件を超えうる）。
    対象の選定は`agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
    `addopts`の値5、限定の検証と失敗箇所の再確認、`make test`の通常の起動、CIの`--maxfail=0`、時間の上限はそのまま使う。
+
+### レーンのブラウザー受入
+
+レーンの実ブラウザー受入は、変更した操作・共通部品の利用側に関わるファイルかpytestのnode IDを指定する。
+ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
+
+```text
+env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin -m browser <ファイルかnode ID...>
+```
+
+初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
+レーンは選んだ試験を実ブラウザーで実行し、全量はCIに任せる。
 
 ## テストとCIの所要基準
 

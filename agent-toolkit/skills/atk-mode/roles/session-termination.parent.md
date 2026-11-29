@@ -4,9 +4,12 @@
 起動対象: session-termination.subagent.md
 ```
 
-選定とレーンを担う主体が公開の固定操作を公開担当へ任せても自分で行っても、検証とCIを通った変更だけをユーザーへ公開できるようにするための文書である。
-作業`process-wi`の公開工程で、統括が直接実行する場合と、公開担当へ委譲して検収する場合に適用する。
-公開工程の流れは`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`に、委譲先の手順は`agent-toolkit:atk-mode/roles/session-termination.subagent.md`にある。
+公開を扱うメインは、[process-wiの公開工程](../playbooks/process-wi-publishing.md)で選んだ単位を「起動前の前提」「渡す入力」で確定する。
+変更・検証・認可の条件は直接実行と委譲で共通とし、読む契約と受領の工程は分ける。
+
+- 常駐では「起動方法」から公開担当を起動し、「受領と検収」で公開したcommitと残る操作を確かめる。
+- 手動の単回実行は「直接実行」を通常とする。
+  委譲を選んだ時だけ「起動方法」「受領と検収」を使う。
 
 ## 起動前の前提
 
@@ -58,9 +61,9 @@
 
 ## 直接実行
 
-| 時点または条件 | 全文読む資料 |
+| 時点または条件 | 読む資料 |
 | --- | --- |
-| 公開工程を直接実行する前 | `agent-toolkit:atk-mode/roles/session-termination.subagent.md` |
+| 公開工程を直接実行する前 | [公開担当の操作](session-termination.subagent.md)の「入力」から「延期adoptの終了」までと出力の公開結果 |
 
 1. 常駐では統括が対象ごとに公開担当を起動し、リポジトリ担当は実装と統合を続ける。
    手動の単回実行は、計画と既決のbump判断を保ってメインが直接実行することを通常とする。

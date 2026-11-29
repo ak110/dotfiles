@@ -1,8 +1,8 @@
 # 待機の異常
 
-委譲元が、待機の異常でも委譲先の結果を取りこぼさず、同じ結果の二重受領や回収されないセッションを残さずに作業を続けるための資料である。
-`atk agents wait`の終了コード、待機を開始できない場合、ホストによる待機の停止、役割資源のバージョンの違いへの対処を定める。
-平常の待機と停滞は`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`、MCPサーバーの再起動からの回復は`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`が扱う。
+委譲元は、異常が起きた境界が、待機の起動、待機の実行、管理サービス、役割資源のどこかで節を選ぶ。
+担当のIDと保存済みの結果を保ち、未回収と再配送を区別して回収する。
+平常時は`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`、MCPサーバー再起動後の継続は`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`を使う。
 
 ## 終了コードと呼び出しの失敗
 

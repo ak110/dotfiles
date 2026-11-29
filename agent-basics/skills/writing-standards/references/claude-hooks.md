@@ -1,10 +1,9 @@
 # Claude Code・Codex Hook実装ガイドライン
 
-フックを作る担当がホストの入出力に合わせ、ユーザーとエージェントのそれぞれに次の判断に必要な通知を届ける。
-Claude CodeとCodexのhookの入出力、matcher、出力欄、`Stop`・`SubagentStop`、管理環境での実行、子のClaude Codeへの環境変数、auto modeのカスタムルールを扱う。
-hookを新設・変更する時と、ホストの機能の可否や入出力を調べる時に使う。
-ホストの仕様はバージョンで変わるため、原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）に従って入出力を公式資料と観測で確定し、Claude Code固有の上限値と出力契約にはホスト名を書く。
-遮断と警告の判断、エージェント宛ての通知本文は`agent-basics:writing-standards/references/claude-hooks-block-warn.md`が扱う。
+hookの実装・調査では、呼出元のホスト、版、イベント、受信者を決めて、該当する入出力と登録条件を読む。
+版で変わる仕様は、公式資料と観測から確定する（原則3）。
+ホスト固有の上限値と出力契約にはホスト名を書く。
+判定による遮断、警告の選択、通知本文は`claude-hooks-block-warn.md`に従う。
 
 ## 公式リファレンス（Claude Code）
 

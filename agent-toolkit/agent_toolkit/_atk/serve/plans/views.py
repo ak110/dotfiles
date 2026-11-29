@@ -13,7 +13,6 @@ import pathlib
 import socket
 import threading
 import typing
-import urllib.parse
 
 import markdown_it
 import markdown_it.renderer
@@ -48,13 +47,13 @@ from agent_toolkit._common import watch_observer as _watch_observer
 from agent_toolkit._common.async_operations import run_sync_operation
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
-from agent_toolkit._plan import locations as _plan_locations
 from agent_toolkit._plan.creation_times import cleanup_creation_time_temporaries
 from agent_toolkit._plan.structure import parse_plan_metadata
-from agent_toolkit._plan.structure.parsing import BOM, is_awi_plan, is_wi_list_plan
+from agent_toolkit._plan.structure.parsing import is_awi_plan, is_wi_list_plan
 from agent_toolkit._plan.viewer_files import (
     LEGACY_SOURCE_ID,
     NEW_SOURCE_ID,
+    WI_LISTS_SAVED_SOURCE_ID,
     RootSpec,
     default_root_specs,
     explicit_root_spec,
@@ -108,7 +107,7 @@ def create_context(
     else:
         root_specs = default_root_specs()
     if not root_specs:
-        raise ValueError("計画ファイルのrootが1つも解決できません")
+        raise ValueError("処理対象WI一覧の参照先がありません")
     resolved_root = root_specs[0].path
     resolved_hostname = hostname if hostname is not None else socket.gethostname()
     remote_host_list = list(remote_hosts) if remote_hosts else []
@@ -151,25 +150,21 @@ async def create_context_async(**kwargs: typing.Any) -> PlansContext:
 
 
 def _oldest_host_per_file(entries: list[FileEntry]) -> list[FileEntry]:
-    """ホスト間で同期されるrootのエントリを、同じ相対パスごとに作成日時が最も古いホストの1件へ絞る。
+    """共有の保存先だけ集約する。 pyfltr: allow-comment
 
-    集約の対象は`NEW_SOURCE_ID`のroot（private-notes配下のplans）に限る。
-    同rootは全環境で同期される場合があり、同一のファイルが各ホストのエントリとして重複する。
-    更新は最初に作成したホストで行われるため、作成日時が最も古いエントリだけを残す。
-    `ctime_epoch`が同値の場合は`host`の昇順で先頭を選び、入力順によらず同じになる決定的な選択にする。
-
-    旧root（`~/.claude/plans`）と設定で明示したrootはホスト間で同期されない。
-    これらは`source_id`と相対パスが同じでもホストごとに別のファイルであるため、集約せず全件を保持する。
+    更新の起点とする作成ホストを残し、新旧の保存先が異なる同名ファイルは区別する。
+    ローカルの作業先と設定した独自の参照先はホスト間で同期される前提がない。
     """
     kept: list[FileEntry] = []
-    oldest: dict[str, FileEntry] = {}
+    oldest: dict[tuple[str, str], FileEntry] = {}
     for entry in entries:
-        if entry.source_id != NEW_SOURCE_ID:
+        if entry.source_id not in (NEW_SOURCE_ID, WI_LISTS_SAVED_SOURCE_ID):
             kept.append(entry)
             continue
-        current = oldest.get(entry.path)
+        key = (entry.source_id, entry.path)
+        current = oldest.get(key)
         if current is None or (entry.ctime_epoch, entry.host) < (current.ctime_epoch, current.host):
-            oldest[entry.path] = entry
+            oldest[key] = entry
     return kept + list(oldest.values())
 
 
@@ -441,52 +436,19 @@ def _awi_plan_html(text: str, body_html: str) -> str:
     return f"<dl>{fields}</dl>{body_html}"
 
 
-def _listed_wi_texts(text: str) -> list[tuple[str, str | None]]:
-    metadata, _errors = parse_plan_metadata(text)
-    if metadata is None:
-        return []
-    try:
-        root = _plan_locations.private_notes_root()
-    except OSError, ValueError:
-        return [(name, None) for name, _summary in metadata.related_wi]
-    results: list[tuple[str, str | None]] = []
-    for name, _summary in metadata.related_wi:
-        try:
-            source = _plan_locations.find_wi_source(name, root)
-            results.append((name, source.read_text(encoding="utf-8", errors="replace") if source is not None else None))
-        except OSError, ValueError:
-            results.append((name, None))
-    return results
-
-
-def _wi_list_plan_html(text: str, wis: list[tuple[str, str | None]], renderer: markdown_it.MarkdownIt) -> str:
-    parts = [_awi_plan_html(text, "")]
-    for name, wi_text in wis:
-        escaped = html_lib.escape(name)
-        query = html_lib.escape(urllib.parse.urlencode({"filename": name}), quote=True)
-        link = f'<a href="./?{query}">{escaped}</a>'
-        if wi_text is None:
-            parts.append(f'<section class="plan-wi"><h2>{link}</h2><p>このWIの本文を取得できない。</p></section>')
-            continue
-        parsed = parse_frontmatter(normalize_newlines(wi_text.lstrip(BOM)))
-        body = parsed[1] if parsed is not None else wi_text
-        parts.append(f'<section class="plan-wi"><h2>{link}</h2>{markdown_to_html(body, renderer)}</section>')
-    return "".join(parts)
-
-
 async def render_file_html(context: PlansContext, host: str, source_id: str, rel: str) -> str:
     text = await resolve_text(context, host, source_id, rel)
 
-    wis = await asyncio.to_thread(_listed_wi_texts, text) if is_wi_list_plan(text) else []
-    digest_source = text + "".join(f"\0{name}\0{wi_text}" for name, wi_text in wis)
-    digest = hashlib.sha256(digest_source.encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     cache_key: MarkdownCacheKey = (host, source_id, rel, digest)
     rendered = context.markdown_cache.get(cache_key)
     if rendered is None:
         if is_review_table_path(rel):
             rendered = review_table_html(text)
+        elif _bundle_kinds.WI_COMMITS.matches(rel):
+            rendered = f"<pre>{html_lib.escape(text)}</pre>\n"
         elif is_wi_list_plan(text):
-            rendered = _wi_list_plan_html(text, wis, context.renderer)
+            rendered = _awi_plan_html(text, "")
         elif is_awi_plan(text):
             parsed = parse_frontmatter(normalize_newlines(text.lstrip("\ufeff")))
             assert parsed is not None

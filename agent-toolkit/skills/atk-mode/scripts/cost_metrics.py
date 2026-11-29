@@ -22,6 +22,7 @@ from agent_toolkit._common import host_homes, model_pricing, private_notes, sess
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_family import _scan_record_metadata
 from agent_toolkit._git import command as git_command
+from agent_toolkit._plan import locations
 from session_evidence_catalog import _workflow_evidence
 from session_evidence_extract import _CollectedRecord, _load_records, _parse_timestamp, _Record, _Runtime
 from session_evidence_hook_notices import _hook_notice_events
@@ -123,6 +124,10 @@ class SavedReviewTables:
     unreadable: int
     without_history: int
 
+    def unique_names(self) -> set[str]:
+        counts = collections.Counter(path.name for path in self.all_paths)
+        return {name for name, count in counts.items() if count == 1}
+
 
 def saved_review_tables(
     repo: Path, history: list[tuple[str, str, datetime.datetime]], since: datetime.datetime, until: datetime.datetime
@@ -130,7 +135,11 @@ def saved_review_tables(
     first_additions: dict[str, datetime.datetime] = {}
     for path, _commit, timestamp in history:
         first_additions.setdefault(path, timestamp)
-    paths = sorted((repo / "plans").rglob("*.exec-review.tsv"))
+    paths = sorted(
+        path
+        for directory in locations.PLAN_DIRECTORIES
+        for path in locations.saved_plans_root(repo, directory).rglob("*.exec-review.tsv")
+    )
     tables: list[SavedReviewTable] = []
     unreadable = 0
     without_history = 0
@@ -200,7 +209,8 @@ def _queue_metrics(
         weeks[week]["adopted_awi_count"] = len(names)
 
     saved = saved_review_tables(repo, history, since, until)
-    by_name = {table.path.name: table for table in saved.tables}
+    unique_saved_names = saved.unique_names()
+    by_name = {table.path.name: table for table in saved.tables if table.path.name in unique_saved_names}
     for week in weeks.values():
         for quality in week["first_pass"]:
             if quality["stage"] != "review":
@@ -226,8 +236,12 @@ def _queue_metrics(
             level = row[4] or "未記録"
             review["levels"][level] = review["levels"].get(level, 0) + 1
             review["without_modification_count"] += review_table_format.response_state(row) == "rejected"
-    saved_names = {path.name for path in saved.all_paths}
-    unsaved = sum(path.name not in saved_names for path in (Path.home() / ".claude" / "plans").glob("*.exec-review.tsv"))
+    saved_names = {(path.relative_to(repo).parts[0], path.name) for path in saved.all_paths}
+    unsaved = sum(
+        (directory, path.name) not in saved_names
+        for directory in locations.PLAN_DIRECTORIES
+        for path in locations.working_lists_root(None, directory).glob("*.exec-review.tsv")
+    )
     return {
         "unreadable_table_count": saved.unreadable,
         "tables_without_history_count": saved.without_history,

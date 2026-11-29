@@ -145,7 +145,7 @@ def test_public_plan_commits_defaults_to_all_allowed_wis(
     result = capsys.readouterr()
     if missing_mapping:
         assert wis[1] in result.err
-        assert "--awi" in result.err and "plan-progress" in result.err
+        assert "--awi" in result.err and "wi-processing-list-progress" in result.err
         assert "実装差分なし" in result.err
     else:
         implicit = [json.loads(line) for line in result.out.splitlines()]

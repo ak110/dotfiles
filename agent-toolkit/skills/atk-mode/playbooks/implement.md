@@ -1,20 +1,15 @@
 # 即時実装とマージ用AWIの投入
 
-目的: メインが対話の中で実装と独立したレビューまでを済ませ、ユーザーが急ぐ変更を早く確かめられるようにしつつ、統合と公開は巡回と競合させずに確実に届ける。
-`/atk-mode implement [入力]`で始める作業の手順書である。
-この作業はユーザーの入力が名指しした時だけ選び、協調モードで動く。
-AWIの保存までは`add-awi-by-user`と同じ手順で行う。
-対話セッション内の隔離worktreeで実装、検証、独立文脈レビューまで終え、AWIは保留のまま保つ。
-投入前レビューの結果を待つ間に、隔離worktreeの作成と実装を並行して進めてよい（方針は着手前の合意で定まっており、レビューの修正は実装へ反映する）。
-最後にブランチをpushし、AWIをマージ用へ更新して保留を解く。
-主作業ツリーへのマージ、ベースブランチへのpush、CIの監視、リリースは、稼働中の`process-loop`と競合しないよう後続の`process-wi`へ任せる。
+ユーザーが`/atk-mode implement [入力]`を名指しした時に協調モードで実装する。
+メインは保留中のAWIを基準に隔離worktreeで実装・検証し、独立したレビューを受ける。
+検収済みの一時ブランチのpushとマージ用AWIの保留解除までを担当する。
+主作業ツリーへの取り込みと公開は、稼働中の`process-loop`と競合しないよう、後段の「マージ用AWIの処理」へ渡す。
 
 ## 手順
 
 1. `agent-toolkit:atk-mode/playbooks/add-awi-by-user.md`の「手順」と「起草と保存」を、AWIの保存まで行う。
-   `agent-toolkit:atk-mode/playbooks/request-intake.md`の手順4〜7を、方針を提示する前に適用する。
-   外部資料がある時は手順1の作業契約に記録し、手順5の表を手順6で点検する。
-   方針は着手前に`request-intake.md`の手順7で確かめ、実行レビューはその点検を補完する。
+   `agent-toolkit:atk-mode/playbooks/request-intake.md`で外部資料の記録、方針案の点検と着手前の認識合わせを行う。
+   実行レビューは実装後の点検であり、認識合わせに代えない。
    同書「セッション境界」の成果物の制限は実装に適用せず、投入中の中止は同節の「中止と再開」に従う。
    新規のAWIは`atk wi add --hold`で保留のまま保存し、既存のAWIを更新する場合は同書の保留を解かずに残す。
 2. 同書「起草と保存」の手順4で投入を1回だけ終える（登録0件なら本書はここで終わる）。
@@ -36,7 +31,8 @@ AWIの保存までは`add-awi-by-user`と同じ手順で行う。
 4. 実装し、変更範囲を検証してcommitする。
    - 認識合わせの後に方針を変える時は、`agent-toolkit:atk-mode/playbooks/request-intake.md`の手順7で、報告で進める場合、改訂版を確かめる場合、事前に認可を得る場合を分ける。
    - 保留中のAWIを列挙した計画を`agent-toolkit:atk-mode/playbooks/write-plan.md`に従って作る（`source: implement`のAWIは詳細化の対象外で、本文をそのまま実装と実行レビューの基準にする）。
-     実行レビュー指摘管理表と対応記録は計画と同じstemに置き、手順7で一時資源を回収する前に`atk plans commit`で計画バンドルを保存する。
+     実行レビュー指摘管理表と対応記録は処理対象WI一覧と同じstemに置く。
+     手順7で一時資源を回収する前に、`atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
    - 実装・テスト・変更範囲の検証（`agent-basics:check-execution`と対象リポジトリの検証規範）を行い、`agent-toolkit:atk-mode/playbooks/commit.md`に従って一時ブランチへcommitする。
    - 配布物のバージョンはマージ用ブランチで上げない。
      更新が必要な場合は、更新種別と根拠をAWIへ書く。
@@ -59,7 +55,7 @@ AWIの保存までは`add-awi-by-user`と同じ手順で行う。
    - CI非対象とCLIが確定した場合は、同じ完全OIDの同等検証と独立文脈レビューを終えてから保存する。
      証拠の書式は `atk wi verify-merge --help` に従う。
    - 本文は`agent-toolkit:atk-mode/references/awi-body.md`の形式を保ち、`## 反映内容と反映先`へ変更ファイル・変更内容・バージョン更新の要否と、必要なら更新種別と根拠を、`## 調査結果と判断根拠`へ検証コマンドと結果および実行レビューの収束結果を書く。
-   - `agent-toolkit:atk-mode/references/states-and-dependencies.md`「保留と本文修正」に従う。
+   - `agent-toolkit:atk-mode/references/wi-state-operations.md`「保留と本文修正」に従う。
    - 採否を終え、`commit.md`「作業用ブランチと退避物の扱い」で移行済みと必要な証拠を確かめた後、`git worktree remove <隔離worktree>`、一時ディレクトリの削除、`git branch -D <一時ブランチ名>`でローカルの一時資源を回収する。
 8. 完了を報告する。
    - `agent-toolkit:atk-mode/playbooks/report-completion.md`に従い、マージ用AWIのファイル名、pushしたブランチ名とcommit OID、検証と実行レビューの結果、回収した一時資源を報告する。

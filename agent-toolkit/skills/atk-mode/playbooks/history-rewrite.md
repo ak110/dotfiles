@@ -1,17 +1,15 @@
 # 履歴の変更と復旧
 
-push前のcommitへ修正を統合する（amend、fixup、autosquash、rebase）手順書であり、失敗した時の復旧も扱う。
-方針: 公開済みの履歴を書き換えると、他の作業ツリーやCIが取得した参照を解決できなくなる。
-このため最初にpush済みかを判定し、書き換えの前後を記録と比較で確かめる（原則4、`agent-basics:writing-standards/references/quality-principles-constraints.md`）。
-上から実行する。
-通常のcommitの検証、ステージング、メッセージは`agent-toolkit:atk-mode/playbooks/commit.md`に従う。
-OIDが変わった後のWIとの対応は本書「WI実装commitの対応の継承」で引き継ぐ。
-ホストの通常動作（amendより新しいcommitを足す、など）と衝突する場合も、本書の統合の方針を適用する。
+amend・fixup・autosquash・rebaseで既存の実装commitを変える時は、他の作業ツリーやCIが使う履歴を守るため、先にpush済みかを判定する。
+操作前後の本文と履歴を比べ、OIDが変わればWIとの対応を引き継ぐ。
+通常の検証、ステージング、メッセージは`agent-toolkit:atk-mode/playbooks/commit.md`に従う。
+ホストの通常動作が新規commitの追加を選ぶ場合でも、統合は本書の条件で選ぶ。
 
 ## プッシュ済み判定
 
-1. `git fetch --all --prune`の後に`git for-each-ref --contains=<対象sha> refs/remotes/`を実行する。
-   1行以上出ればいずれかのリモート追跡ブランチから到達できるためpush済み、空ならpush前と判定する。
+1. `git fetch --all --prune`の成功後に`git for-each-ref --contains=<対象sha> refs/remotes/`を実行する。
+   成功した照会に1行以上あればpush済み、空ならpush前と判定する。
+   fetchまたは照会の失敗は判定不能として扱う。
    `git log --decorate`は参照の先端にしか印を付けず祖先を検出できないため、判定に使わない。
 2. amendとfixupの対象はpush前のcommitに限る。
    例外は、`agent-toolkit:atk-mode/references/ci.md`「原因commitへ取り込む区分」の3条件を操作の直前に全て確かめた場合だけである。
@@ -165,7 +163,7 @@ amend、fixup、rebase、commitの分割などでWI実装commitのOIDが変わ�
    書き換えを繰り返す間は、毎回同じ記録の集合を渡す。
 
    ```text
-   atk run-script plan-rewrite -- --worktree <worktree> --previous-head <書換え前のHEAD> --rewrite-map <対応表のJSONファイルの絶対パス> --completed-step <工程> --result <結果> --plan <計画>... --handoff <引き継ぎ記録>...
+   atk run-script wi-processing-list-rewrite -- --worktree <worktree> --previous-head <書換え前のHEAD> --rewrite-map <対応表のJSONファイルの絶対パス> --completed-step <工程> --result <結果> --plan <計画>... --handoff <引き継ぎ記録>...
    ```
 
    - 書換え前のHEADに含まれ、今のHEADに無いOIDだけを付け替える。
@@ -180,13 +178,14 @@ amend、fixup、rebase、commitの分割などでWI実装commitのOIDが変わ�
    - 複数の対応表は書き換えた順に`--rewrite-map`を反復指定し、合成後のOIDが今のHEADの履歴に含まれることを確かめる。
    - 同コマンドは、渡した記録に対応する`adopted`のAWIの`## 処理結果`にあるcommitのOIDと件名も更新し、private-notesへ保存する。
      保存に失敗すると非0で終わるため、同期と保存のエラーを除いてから同じ引数で再実行する。
-   - 1つの記録だけを更新する場合は、`atk run-script plan-progress`の`--rewrite-map`を使う。
+   - 1つの記録だけを更新する場合は、`atk run-script wi-processing-list-progress`の`--rewrite-map`を使う。
 3. 検証の結果を引き継ぐ。
    再レビューを頼む時は、対応表を`rewrite_map`として実行レビューの担当へ渡し、新しいHEADで完了の条件を判定し直させる。
    OIDの対応だけで、前の検証の結果を新しい版へ流用しない。
    変更の内容や条件が結果に影響する検証だけをやり直し、影響しない項目には取得時のHEADと省いた理由を書く。
-4. `atk plans checkout`で取得した保存済みの計画を履歴に追随させた担当は、工程の最後に、更新した全ての計画バンドル（未完了のWIや延期したadoptを含む計画も含む）を`atk plans commit`で保存し、終了コードと警告で正常な終了を確かめる。
-   保存の時機は`agent-toolkit:atk-mode/references/plan-storage.md`「計画ファイルの保存と参照」に従う。
+4. 取得した処理対象WI一覧を履歴に追随させた担当は、工程の最後に更新した全ての一覧と付属記録を`atk wi-processing-lists commit`で保存する。
+   未完了のWIや延期したadoptを含む一覧も保存し、終了コードと警告で正常な終了を確かめる。
+   保存の時機は`agent-toolkit:atk-mode/references/plan-storage.md`「名前と保存の契機」に従う。
 
 ## 返す報告に含める項目
 

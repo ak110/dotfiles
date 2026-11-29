@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import time
 
 import pytest
 
@@ -143,13 +144,67 @@ def test_usage_refresh_displays_observed_quota_and_reset_inventory(
     monkeypatch.setattr(usage_refresh, "ensure_fresh", refresh)
     assert _main(tmp_path, "config", "usage", "--refresh") == 0
     lines = capsys.readouterr().out
-    assert "観測残量=80%" in lines and "回復=" in lines and "最終観測=" in lines
-    assert "Codex reset在庫: 2" in lines
+    assert "観測残量=80%" in lines and "次回リセット=" in lines and "枠の観測=" in lines
+    assert "Codex リセット権 在庫: 2回" in lines
     assert _main(tmp_path, "config", "usage", "--json") == 0
     details = json.loads(capsys.readouterr().out)
     assert "selection" not in details
     assert details["usage"]["windows"][0]["resets_at"] == 1000
     assert details["metadata"]["codex"]["reset_available_count"] == 2
+
+
+@pytest.mark.parametrize("tz", ["UTC", "Asia/Tokyo"])
+def test_human_usage_report_matches_normalized_display_without_changing_json(tmp_path, monkeypatch, capsys, tz):
+    usage_settings.record_metadata("claude", {"account": "example-claude", "contract": "plan"})
+    usage_settings.record_metadata("codex", {"account": "example-codex", "contract": "plan"})
+    window = usage_observation.QuotaWindow
+    usage_observation.observe(
+        [
+            window("codex", "example-codex", "codex:secondary", 80.5, 3000, 100, contract="plan", duration_seconds=604800),
+            window("claude", "example-claude", "weekly_all", 32, 2000, 50, contract="plan"),
+            window("codex", "example-codex", "codex:primary", 10, 1000, 100, contract="plan", duration_seconds=18000),
+        ],
+        setting_signature="contrast",
+        active_seconds=0,
+    )
+    usage_observation.observe(
+        [window("claude", "example-claude", "weekly_all", None, 2000, 100, contract="plan")],
+        setting_signature="contrast",
+        active_seconds=0,
+    )
+    settings = {"refresh_context": usage_settings.context_id(), "refresh_failures": ["Claude: 接続できない"]}
+    monkeypatch.setattr(config_usage, "read_settings", lambda: settings)
+    try:
+        with monkeypatch.context() as environment:
+            environment.setenv("TZ", tz)
+            if hasattr(time, "tzset"):
+                time.tzset()
+            assert _main(tmp_path, "config", "usage") == 0
+    finally:
+        if hasattr(time, "tzset"):
+            time.tzset()
+    report = capsys.readouterr().out
+    observations = [line for line in report.splitlines() if "観測残量=" in line]
+    assert [line.split(": ")[0] for line in observations] == [
+        "Claude · 週 · 全体",
+        "Codex · 5時間 · 第1枠",
+        "Codex · 週 · 第2枠",
+    ]
+    assert "観測残量=68%、次回リセット=1970/01/01(木) 09:33 JST" in observations[0]
+    assert "前回の使用率の観測=1970/01/01(木) 09:00 JST" in observations[0]
+    assert "観測残量=90%、次回リセット=1970/01/01(木) 09:16 JST" in observations[1]
+    assert "観測残量=19.5%、次回リセット=1970/01/01(木) 09:50 JST" in observations[2]
+    assert "取得失敗: Claude: 接続できない" in report
+
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["refresh_failures"] == ["Claude: 接続できない"]
+    stored = payload["usage"]["windows"]
+    assert {(item["window_id"], item["used_percent"], item["resets_at"]) for item in stored} == {
+        ("weekly_all", None, 2000),
+        ("codex:primary", 10, 1000),
+        ("codex:secondary", 80.5, 3000),
+    }
 
 
 @pytest.mark.parametrize(

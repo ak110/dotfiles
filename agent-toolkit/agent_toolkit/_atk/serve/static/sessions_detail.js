@@ -25,7 +25,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   const RENDER_AHEAD_PX = 400;
 
   let selected = null;
-  let detailEl, detailTitleEl, detailUsageEl, detailPricingEl, recordMeta, recordFacts, readingDisclosure, readingActive;
+  let detailEl, detailTitleEl, detailUsageEl, detailPricingEl, recordMeta, recordFacts;
   function usageText(usage) {
     if (!usage) return "";
     const parts = [];
@@ -94,11 +94,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       block.dataset.recordLine = String(event.line);
       block.dataset.recordOrdinal = String(event.ordinal);
     }
-    // 発言と本文のある思考・要約は読む対象として開き、ツールの入出力などは要求された時だけ1項目ずつ展開する。  // pyfltr: allow-comment
-    const hasThinkingText =
-      event.kind === "thinking" && (typeof event.html === "string" || (typeof event.text === "string" && event.text.trim() !== ""));
-    const hasDeveloperText = event.kind === "developer" && typeof event.text === "string" && event.text.trim() !== "" && !event.text.trimStart().startsWith("<atk-auto");
-    block.open = event.kind === "user_report" || event.initial_work === true || event.kind === "user" || event.kind === "assistant" || hasDeveloperText || hasThinkingText;
+    block.open = event.kind === "user_report" || event.initial_work === true || event.kind === "user" || event.kind === "assistant";
     if (!block.open) {
       block.dataset.exclusiveEvent = "true";
     }
@@ -106,7 +102,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const summary = document.createElement("summary");
     const kind = document.createElement("span");
     kind.className = "event-kind status-chip";
-    kind.dataset.state = ({user: "inbox", assistant: "success", tool_call: "warning"})[event.kind] || "";
+    kind.dataset.state = ({user: "inbox", assistant: "success"})[event.kind] || "";
     const delivery = {delivered: "成功", unavailable: "非対応", rejected: "拒否", unknown: "不明"};
     kind.textContent = event.kind === "user_report" ? `ユーザーへの報告（${delivery[event.delivery_status]}）` :
       event.conversationLabel || KIND_LABELS[event.kind] || event.kind;
@@ -151,7 +147,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
         link.classList.add("browse-icon-action");
         link.dataset.tooltip = "この発話を開く";
         link.setAttribute("aria-label", "この発話を開く");
-        link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="event-link-caption">発話を開く</span>';
+        link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="event-link-caption">開く</span>';
       }
       summary.append(link);
     }
@@ -421,10 +417,14 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     updateScrollEdges();
   }
   function currentPosition() {
-    const scrollerTop = detailScroller().getBoundingClientRect().top;
-    const top = Math.max(scrollerTop, document.getElementById("session-reading").getBoundingClientRect().bottom);
-    return [...detailEl.querySelectorAll(":scope > [data-event-index]")]
-      .find(block => block.getBoundingClientRect().bottom > top)?.dataset.eventIndex ?? 0;
+    const blocks = [...detailEl.querySelectorAll(":scope > [data-event-index]")];
+    if (!blocks.length) return 0;
+    const scroller = detailScroller();
+    const scrollerTop = scroller.getBoundingClientRect().top + scroller.clientTop;
+    const toolbarBottom = document.getElementById("session-reading").getBoundingClientRect().bottom;
+    const landingMargin = Number.parseFloat(getComputedStyle(blocks[0]).scrollMarginBlockStart);
+    const top = Math.ceil(Math.max(toolbarBottom, scrollerTop + landingMargin));
+    return blocks.find(block => block.getBoundingClientRect().bottom > top)?.dataset.eventIndex ?? 0;
   }
   function moveToEvent(index) {
     const position = visibleEvents.findIndex(item => item.index === index ||
@@ -459,8 +459,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
   function showSearch(move) {
     const count = document.getElementById("session-search-count");
-    readingActive.textContent = [currentSearch() ? "検索中" : "", conversationOnly ? "会話のみ" : ""]
-      .filter(Boolean).join(" · ");
     count.textContent = currentSearch() ? `${searchPosition + 1} / ${searchMatches.length}件` : "";
     for (const id of ["session-search-prev", "session-search-next"]) document.getElementById(id).disabled = !searchMatches.length;
     CSS.highlights?.delete("session-search");
@@ -529,11 +527,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       item.textContent = value;
       recordFacts.append(item);
     }
-    if (detail.session_id) {
-      const id = document.createElement("span");
-      id.textContent = "識別子: " + detail.session_id;
-      recordFacts.append(id);
-    }
     renderCost(detail);
 
     if (Array.isArray(detail.subagents) && detail.subagents.length > 0) {
@@ -565,7 +558,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       empty.textContent = conversationOnly ? "表示できる会話はありません。" : "表示できる発話や操作はありません。";
       detailEl.append(empty);
     }
-    document.getElementById("session-reading").hidden = false;
+    setReadingControlsVisible(true);
     appendEvents(preserved ? preserved.renderLimit : DETAIL_PAGE_SIZE, preserved);
     restoreDetailFocus(preserved?.focus);
     refreshSearch();
@@ -598,7 +591,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   function showDetailFailure(status) {
     setUpdateError("sessions", "detail");
     currentDetail = null;
-    document.getElementById("session-reading").hidden = true;
+    setReadingControlsVisible(false);
     detailEl.replaceChildren();
     const alert = document.createElement("p");
     alert.setAttribute("role", "status");
@@ -664,8 +657,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     setUpdateError("sessions", "cost");
     conversationOnly = new URLSearchParams(location.search).get("view") === "conversation";
     document.getElementById("session-conversation").checked = conversationOnly;
-    document.getElementById("session-reading").hidden = true;
-    readingDisclosure.open = false;
+    setReadingControlsVisible(false);
     recordMeta.open = false;
     onSelect(selected);
     detailEl.replaceChildren();
@@ -675,10 +667,10 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailUsageEl.textContent = "";
     detailScroller().scrollTop = 0;
     if (focusDetail && matchMedia("(max-width: 768px)").matches) detailTitleEl.focus();
-    const pendingStatus = document.createElement("p");
+    const pendingStatus = document.createElement("div");
     pendingStatus.className = "inline-loading";
-    pendingStatus.setAttribute("role", "status");
-    pendingStatus.textContent = "記録を読み込み中…";
+    pendingStatus.setAttribute("role", "progressbar");
+    pendingStatus.setAttribute("aria-label", "記録を読み込み中");
     detailEl.append(pendingStatus);
     const query = new URLSearchParams({ host, engine, path });
     const generation = ++detailGeneration;
@@ -722,6 +714,10 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       operation.end(outcome);
     }
   }
+  function setReadingControlsVisible(visible) {
+    document.getElementById("session-reading").hidden = !visible;
+    recordMeta.hidden = !visible;
+  }
   function init() {
     detailEl = document.getElementById("detail");
     detailTitleEl = document.getElementById("detail-title");
@@ -731,11 +727,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailPricingEl = recordMeta.querySelector(".detail-pricing");
     const controls = document.getElementById("session-reading");
     new ResizeObserver(() => detailEl.style.setProperty("--reading-height", `${controls.offsetHeight}px`)).observe(controls);
-    readingDisclosure = controls.querySelector(".reading-controls");
-    readingActive = document.createElement("span");
-    readingActive.className = "reading-active";
-    readingDisclosure.querySelector("summary").append(readingActive);
-    updateScrollEdges = attachScrollEdges(detailScroller(), controls.querySelector(".reading-navigation"), detailEl, {
+    updateScrollEdges = attachScrollEdges(detailScroller(), controls.querySelector(".reading-options"), detailEl, {
       icons: true,
       beforeEnd: () => appendEvents(visibleEvents.length),
       hasMore: () => renderLimit < visibleEvents.length,
@@ -762,7 +754,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailUsageEl.textContent = "";
     document.getElementById("session-context").textContent = "";
     detailEl.textContent = message;
-    document.getElementById("session-reading").hidden = true;
+    setReadingControlsVisible(false);
   }
   return {init, clear, openSession, refreshSelectedDetail, isChild: () => parentTrail.length > 0};
 }

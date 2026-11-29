@@ -112,7 +112,7 @@ def test_cli_reports_missing_completion_once(repo: tuple[pathlib.Path, str]) -> 
     assert len(diagnostics) == 1, diagnostics
     assert "`## 完了条件`は1件必要" in diagnostics[0]
     assert result.stderr.splitlines()[-1].startswith("次の操作: ")
-    assert "同じコマンドでもう一度確かめる" in result.stderr.splitlines()[-1]
+    assert "同じコマンドで確かめる" in result.stderr.splitlines()[-1]
 
 
 def test_cli_warns_for_legacy_materials_without_changing_exit_code(repo: tuple[pathlib.Path, str]) -> None:

@@ -1,8 +1,7 @@
 # エージェント向け文書の置き場所と配送
 
-agent-toolkitの文書を書くエージェントが、置いた規範を必要とする各起動区分のエージェントへ確実に届け、受け取る側が自分に向けた規範を見落とさないようにする。
-
-agent-toolkitのエージェント向け文書を置く場所と、各起動区分のエージェントへ届く経路を定める。
+agent-toolkitの文書を改める担当は、誰がいつ使う規範かを定め、置き場所と起動時の配送をここで照合する。
+条件付きの規範は、使う判断に入る前に届くことを確かめる。
 作り方の基準は`agent-basics:writing-standards/references/agent-documents-basics.md`にある。
 スキルの基準は`agent-basics:writing-standards/references/agent-skills.md`、役割文書とサブエージェント定義の基準は`agent-basics:writing-standards/references/sub-agents.md`にある。
 本書は、それらへagent-toolkitが加える差分（置き場所、配送、スキルの実装、委譲先の文脈）だけを持つ。
@@ -25,7 +24,6 @@ agent-toolkitの規範は、全エージェントへ常に読み込ませるフ�
   全ての作業の読む量が増えるため、常に読み込ませるファイルの新設と、hookの通知への規範の本文の差し込みは避ける。
 - 委譲元と委譲先の双方が守る受け渡し（状態行、続行不能の区分、通知、追加報告の行）は`playbooks/subagent.md`に置き、役割文書には役割に固有の結果欄と差分だけを書く。
 - hookの通知、CLIの次の操作、MCPのツールの説明文に書くのは、検出した事実と求める操作だけとする。
-- dotfilesで規範を編集する時の層の地図は`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`にある。
 
 ### 入口を届ける経路
 

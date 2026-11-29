@@ -10,11 +10,10 @@ description: >
 
 # 敵対的レビュー
 
-系統の異なる複数のモデルに変更か設計を壊させ、実行で確認でき、再実行でも再現した指摘だけを残す。
-用途は設計に異論がある変更と、重要な変更の出荷前である。
-全ての変更へは課さず、プロジェクトの通常のレビューへ追加して行う。
-原則6（`agent-basics:writing-standards/references/quality-principles-verification.md`）の適用である。
-指摘の根拠は原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）に従う。
+設計に異論がある変更や重要な変更の出荷前に、通常のレビューに加えて使う。
+複数の提供元のモデルへ別々に調べさせ、レビューを主催する担当が再実行して確認した失敗だけを報告する。
+検証は作成から独立させる（原則6、`agent-basics:writing-standards/references/quality-principles-verification.md`）。
+根拠は観測で示す（原則3、`agent-basics:writing-standards/references/quality-principles-facts.md`）。
 
 ## 手順
 

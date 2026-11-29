@@ -11,8 +11,9 @@ description: >
 
 検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
 本書の操作と証拠の保存はLinuxのCLIを対象とする。
-`atk serve`の画面は`develop-dotfiles`の`references/browser.md`、テストの選び方は`develop-dotfiles`の`references/verification.md`「変更範囲の検証の値」が扱う。
-このスキルの生成と保守の手順は`agent-basics:verify-skill`にある。
+CLIを確かめる時は「起動」から「後始末」までと、対象の「機能一覧」を使う。
+画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
+テストの選び方は`develop-dotfiles`の`references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
 以下の`<sandbox>`は`<検証対象のworktree>/.claude/skills/verify/scripts/atk-sandbox.sh`の絶対パス、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
 
@@ -31,9 +32,12 @@ description: >
 
 ## 状態確認
 
-`<sandbox> doctor <S>`を、最初の操作の前と、操作が想定外の結果になった後に実行する。
-`atk info`のplugin rootが検証対象の`agent-toolkit`、`atk config get private_notes`が`<S>/private-notes`、そのoriginが`<S>/notes-remote.git`に全て一致する時だけ成功する。
-失敗した時は操作に進まない（private-notesの解決を誤ると、実ユーザーのprivate-notesへcommitとpushが届く）。
+実ユーザーの記録へのcommitやpushを防ぐため、最初の操作の前と想定外の結果の後に`<sandbox> doctor <S>`を実行する。
+次の3つが全て一致する時だけ操作に進む。
+
+- `atk info`のplugin root: 検証対象の`agent-toolkit`
+- `atk config get private_notes`: `<S>/private-notes`
+- そのorigin: `<S>/notes-remote.git`
 
 ## 操作
 
@@ -109,18 +113,23 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 10. `<sandbox> run <S> remote-body git -C <S>/notes-remote.git show HEAD:<年>/<月>/<WI名>`を実行する。
    `state: adopted`と、`## 処理結果`の下に`メモ: 検証で採用`がある。
 
-### 計画の保存と取得
+### 処理対象WI一覧の作成・保存・取得
 
-作業中の計画を`atk plans commit`でprivate-notesへ保存し、`atk plans checkout`で取り出す。
+作業先は`<S>/home/.claude/plans`とする。
 
-1. `<S>/home/.claude/plans/19-1030_verify-sample.md`へH1と本文を持つ計画を書き、比べるための写しを`<S>/work/plan-original.md`に置く。
-2. `<sandbox> run <S> plan-commit atk plans commit 19-1030_verify-sample.md`を実行する。
+1. `<S>/work/list-source.md`にfrontmatterとH1だけの原稿を置く。
+   frontmatterは`launch_route: implement`、`target_repo: <S>/private-notes`、`related_wis: []`とし、`<S>`を隔離領域の絶対パスに替える。
+   `<sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes`で作成する。
+   出力された絶対パスを`<一覧>`として、`<sandbox> run <S> list-check atk run-script wi-processing-list-check -- <一覧> --work-dir <S>/private-notes`を実行する。
+   検査は終了コード0になる。
+   内容を比べるため、一覧の写しを`<S>/work/list-original.md`に置く。
+2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。
    `成功:`の行に保存先`<年>/<月>/19-1030_verify-sample.md`が出る。
-   `<sandbox> run <S> plan-dir ls -A <S>/home/.claude/plans`の出力は空になる。
-3. `<sandbox> run <S> plan-checkout atk plans checkout <年>/<月>/19-1030_verify-sample.md`を実行する。
-   `成功:`の行に`<S>/home/.claude/plans/19-1030_verify-sample.md`が出る。
-   `<sandbox> run <S> plan-diff diff -- <S>/work/plan-original.md <S>/home/.claude/plans/19-1030_verify-sample.md`は出力なしで終了コード0になる。
-4. `<sandbox> run <S> plan-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/<年>/<月>/19-1030_verify-sample.md`を足している。
+   作業先の一覧は回収される。
+3. `<sandbox> run <S> list-checkout atk wi-processing-lists checkout <年>/<月>/19-1030_verify-sample.md`を実行する。
+   `成功:`の行に取得先の絶対パスが出る。
+   `<sandbox> run <S> list-diff diff -- <S>/work/list-original.md <取得先>`は出力なしで終了コード0になる。
+4. `<sandbox> run <S> list-remote-log git -C <S>/notes-remote.git log --stat -1`の出力で、`plans/<年>/<月>/19-1030_verify-sample.md`を足している。
 
 ### 設定の取得と変更
 
@@ -137,6 +146,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 - ホストのディスクの空きが容量の10%を割ると、`atk`が標準エラーへ空きの警告を書く。
   隔離した一時rootの使用量とは無関係のため、機能の失敗と区別する。
-- 計画は`~/.claude/plans`を読み書きするため、ホームを隔離しない実行は実ユーザーの計画に触れる。
+- ホームを隔離する。
+  取得・保存はホーム配下の新旧の作業先を読み書きする。
 - 委譲を起動する機能（`atk agents`、`atk commit`、`atk run-skill`、`atk wi process-loop`）は隔離したホームに資格情報が無いため対象外とする。
 - Windowsの`atk.cmd`は対象外とする。

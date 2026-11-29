@@ -1,10 +1,15 @@
 # レーン統合の形式
 
-レーン担当とメインが、レーンの変更を漏れなく統合し、計画とAWIの採否を実際の成果どおりに確定して、ユーザーが統合結果を信頼できるようにするための定義である。
-レーンの統合（役割`lane-integration`）の入力、`atk lane integrate`の引数とmanifest、計画の最終化、AWI行の終了を定める唯一の定義である。
-計画と実装を担当したレーン担当のthreadが、専用branchの統合と計画の最終化、AWIの採否の確定に使い、メインが自分でCLIを呼ぶ場合と統合の受領の時も同じ定義を使う。
-リモートへのpushは委譲元が担い、専用worktreeとbranchは統合・最終化の検収と利用の工程の後に`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「レーンworktreeの扱い」に従って回収する。
-手順の流れは`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「継続する工程」の手順5と`agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「統合とAWI終了」にある。
+`atk lane integrate`の入力、manifest、計画の保存とAWIの終了を定義する。
+計画と実装を担ったレーン担当のthreadが実行し、メイン自身の実行と統合結果の受領にも同じ契約を使う。
+
+- 実行する側: 「入力」と「公開統合操作」を使い、実装が無い時は「マージなしの統合」に分岐する。
+  manifestの最終化のargvは「計画最終化」「AWI行の終了」で確定する。
+- 受け取る側: [統合とAWI終了](../playbooks/process-wi-lanes.md#統合とawi終了)の手順で、成果と最終化を確かめる。
+  統合操作の入力・結果は本書の契約と比べる。
+
+pushは委譲元が担う。
+専用worktreeとbranchは検収と利用を終えてから[レーンworktreeの扱い](../playbooks/process-wi-lane-resources.md#レーンworktreeの扱い)で回収する。
 
 ## 入力
 
@@ -162,7 +167,7 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
 各操作は公開統合操作から実行され、成功した操作と保存先は所有登録に保たれる。
 
 1. 受理済みの完成条件証拠があれば、返却ファイルの絶対パスを`受理済みの完成条件証拠`として引き継ぎ記録に記録する（後続のレビューが参照する）。
-2. 計画の有無によらず、統合区分、統合先branch、`統合後のHEAD`、実行レビューの収束状況、AWIの終了前の状態とレーンの稼働を引き継ぎ記録へ追記する（`atk run-script plan-progress -- <記録先> --handoff`）。
+2. 計画の有無によらず、統合区分、統合先branch、`統合後のHEAD`、実行レビューの収束状況、AWIの終了前の状態とレーンの稼働を引き継ぎ記録へ追記する（`atk run-script wi-processing-list-progress -- <記録先> --handoff`）。
    時刻と稼働秒数の原本は所有登録の`finalization_values`と統合の出力とする。
    後続工程は原本を参照する。
 3. `計画ファイル名一覧`が`[]`なら計画の確認・保存を省き、`保存した計画ファイル`に`[]`を返す（公開の時点で計画なしで進行中のレーンに限る。その実行レビュー指摘管理表と対応記録は、`atk lane integrate`が最終化で保存する）。
@@ -172,11 +177,13 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
    - 操作する場所は`target_repo`が示す専用worktreeとする。
      既に回収済みの場合は、引き継ぎ記録から「反映後の観測のみを行う再開」と「旧worktreeの回収」を確かめられ、保存時点の本文から変更が無い（旧形式の進捗ログへの追記を除く）場合だけ、現在の専用worktreeで続ける。
      それ以外はfrontmatterを書き換えずに「続行できない理由」を返す。
-   - `~/.claude/plans`に無い未保存の計画は、保存状態と所在を引き継ぎ記録に書き、必要なら`atk plans checkout <private-notes/plans/からの相対パス>`で取得する。
-   - 専用worktreeをcwdとして`atk run-script plan-check -- --reject-migration-warnings --work-dir <target_repo> <計画ファイルの絶対パス>`を単独で実行する。
+   - 作業先に処理対象WI一覧が無い場合は、保存状態と所在を引き継ぎ記録に書く。
+     保存済みなら`atk wi-processing-lists checkout <保存元の絶対パス>`で取得し、出力された一覧の絶対パスを使う。
+   - 専用worktreeをcwdとして`atk run-script wi-processing-list-check -- --reject-migration-warnings --work-dir <target_repo> <計画ファイルの絶対パス>`を単独で実行する。
      終了コード0で警告が無いことを確かめる（観測のみの再開で本文の凍結を確かめた計画は、保存時に検査を通っているため省く）。
      旧形式の計画は`--reject-migration-warnings`を付けずに実行し、移行の警告の他に診断が無いことを確かめる。
-   - 計画ごとに`atk plans commit <計画ファイル名>`を単独で実行する（保存の成否は所有登録と保存先の`plans/`の実在を原本とする）。
+   - 計画ごとに`atk wi-processing-lists commit <一覧の絶対パス>`を単独で実行する。
+     所有登録と出力が示す保存先の実体で成否を確かめる。
      途中で失敗した場合は、所有登録と保存先から保存済みと未保存の計画を分けて伝え、`統合完了`は全ての計画の保存を終えてから返す。
 
 ## AWI行の終了
@@ -184,7 +191,7 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
 採否とcommitを対応付け、`wis`へ渡す終了の操作と延期の項目を確定し、状態の変更は公開統合操作から行う。
 延期の判断と理由は引き継ぎ記録へ保存し、計画か引き継ぎ記録で確定した採否と受け取った終了区分を使う。
 
-- メモの先頭の1文は、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「終了」の基準（用語は[「ユーザーが読む部分の合格基準」](../playbooks/wi-drafting-inputs.md#ユーザーが読む部分の合格基準)）で書く。
+- メモの先頭の1文は、`agent-toolkit:atk-mode/references/wi-state-operations.md`「終了」の基準（用語は[「ユーザーが読む部分の合格基準」](../playbooks/wi-drafting-inputs.md#ユーザーが読む部分の合格基準)）で書く。
   `adopt`では、`agent-toolkit:atk-mode/references/awi-body.md`「節の構成と分担」のH1直下の変更内容を、実際に行った結果に合わせて書く。
   `移管`行を持つ計画のAWIを`adopt`する時は、後続へ分けた要求の単位と移管先の登録済みのWIのファイル名をメモへ書き、行った範囲と分けた範囲を区別する。
 - 採用と充足済みの項目は`atk wi adopt`、不採用の項目は`atk wi reject`で終える。

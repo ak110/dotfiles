@@ -1,11 +1,10 @@
 # セッション記録のMarkdown出力
 
-目的: エージェントが会話の記録を読めるMarkdownへ出力し、ユーザーが後から会話を読み返し共有できるようにする。
-Claude Code・Codexのセッション記録（「会話ログ」「セッション履歴」）をMarkdownへ出力・保存する依頼で使う手順書である。
-記録ファイルへのアクセスと`atk`コマンドが必要である。
-使えない環境では、ユーザーが提示した会話の本文だけをMarkdownへ整形し、情報の出所をその提示の範囲に限る。
+Claude Code・Codexの会話を、ユーザーが読み返し共有できるMarkdownとして保存する時に使う。
+記録を取得でき、`atk`が使える場合は次の手順へ進む。
+どちらかが使えなければ、ユーザーが提示した本文だけを整形し、その本文が出所であることを示す。
 
-1. 対象を決める。
+1. 出力の対象を識別する。
    現在の会話は、Claude Codeのメインでは、SessionStartの通知にある「この会話のセッションID」を使う（`agent-toolkit:atk-mode/playbooks/host-claude-code.md`「自身の会話の記録」）。
    Claude Codeのメイン以外では環境変数`CLAUDE_CODE_SESSION_ID`、Codexでは`CODEX_THREAD_ID`を使う。
    ほかの会話は、セッション識別子、`--project-dir`、`--all`のいずれかで指定する。

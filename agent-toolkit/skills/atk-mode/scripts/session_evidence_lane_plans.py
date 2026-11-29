@@ -5,9 +5,10 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from agent_toolkit._common import task_documents
+from agent_toolkit._common import host_homes, task_documents
 from agent_toolkit._common.runtime_inserted import is_runtime_inserted_text
 from agent_toolkit._common.session_family import _codex_text_blocks
+from agent_toolkit._plan import locations
 from agent_toolkit._plan.structure.constants import PLAN_QUEUE_ID_PATTERN
 from session_evidence_user_events import _delegation_request
 
@@ -40,15 +41,21 @@ class SavedPlan:
             return False
 
         key = self.path.parts[-4:]
-        if len(key) == 4 and key[0] == "plans" and re.fullmatch(r"\d{4}/\d{2}", "/".join(key[1:3])):
-            if reference == PurePosixPath(self.path.as_posix()):
-                return True
-            if reference.parts[-4:] == key and reference.parts[-5:-4] in {
-                ("private-notes",),
-                ("$(atk config get private_notes)",),
-            }:
-                return True
-        return reference.parent.parts[-2:] == (".claude", "plans") and self.branch is not None and self.branch == branch
+        if len(key) != 4 or key[0] not in locations.PLAN_DIRECTORIES or not re.fullmatch(r"\d{4}/\d{2}", "/".join(key[1:3])):
+            return False
+        if reference == PurePosixPath(self.path.as_posix()) or (
+            reference.parts[-4:] == key
+            and reference.parts[-5:-4] in {("private-notes",), (locations.PORTABLE_PLAN_PREFIX.rstrip("/"),)}
+        ):
+            return True
+        return (
+            self.branch is not None
+            and self.branch == branch
+            and (
+                reference.parent.parts[-2:] == (".claude", key[0])
+                or reference.parent == PurePosixPath(host_homes.claude_config_dir().as_posix()) / key[0]
+            )
+        )
 
 
 type Assignment = tuple[str | None, frozenset[str]]

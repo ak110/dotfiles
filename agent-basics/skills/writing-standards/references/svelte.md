@@ -22,13 +22,16 @@ Svelteで実装する担当が状態の保有範囲と描画の境界を定め�
 
 ## SvelteKitのload関数
 
-- データベースやファイルを扱う処理はserver load（`+page.server.ts`、`+layout.server.ts`）に置く。
-  universal load（`+page.ts`、`+layout.ts`）はブラウザーでも実行されるため、公開してよい情報だけを扱う。
+| 処理・情報 | 置く場所 |
+| --- | --- |
+| データベースやファイルを扱う読み込み | server load（`+page.server.ts`、`+layout.server.ts`） |
+| ブラウザーでも実行する読み込み | universal load（`+page.ts`、`+layout.ts`）。公開してよい情報だけ |
+| フォームの送信とデータ変更 | form actions（`+page.server.ts`の`actions`）を優先 |
+| APIキーなどの秘匿値 | サーバー専用モジュール（`+page.server.ts`、`+layout.server.ts`、`+server.ts`、サーバーフック、`$lib/server`の下）だけ |
+
 - 同じルートにserver loadとuniversal loadがある時は、server loadの戻り値がuniversal loadの引数`data`になる。
-- フォームの送信とデータの変更はform actions（`+page.server.ts`の`actions`）を優先する。
 - CSRFの防御は組み込みのOrigin検査が有効な時に働き、`kit.csrf.trustedOrigins`に`"*"`を含める（SvelteKit 3。2系では`csrf.checkOrigin: false`）と全面的に無効になる。
   無効にする時は代わりの防御を置き、プロキシ経由のOriginの不一致はアダプターの`ORIGIN`設定か`Sec-Fetch-Site`による判定で解決する。
-- APIキーなどの秘匿値は、サーバー専用のモジュール（`+page.server.ts`、`+layout.server.ts`、`+server.ts`、サーバーフック、`$lib/server`の下）だけで扱う。
 
 ## SSR前提の実装
 

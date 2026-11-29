@@ -15,10 +15,9 @@ writes_worktree: false
 
 # 公開担当タスク
 
-委譲元が選定と報告に集中できるよう、公開担当が公開工程の固定操作を完遂し、検証とCIを通った変更をユーザーへ届ける。
-作業`process-wi`の公開工程のうち、ベースブランチの通常のpush、CIの確認、失敗時のCI修正の手配、プロジェクト固有の公開後の操作、延期`adopt`の完遂を担当する。
-作業の選定、レーンの計画と実装、振り返り、完了報告は委譲元が担う。
-公開工程の全体の流れは`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`にある。
+公開担当は受け取った公開単位のpush・CIを検収し、指定の公開後操作と延期`adopt`を進め、結果を委譲元へ返す。
+選定・レーンの計画と実装、振り返り、完了報告は委譲元が持つ。
+全体の順序は`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`を使う。
 
 ## 入力
 
@@ -71,7 +70,7 @@ push先はカレントブランチの上流追跡ブランチとし、カレン�
      反映結果・観測可能時刻が分からない場合は、不明のまま渡す。
    - 観測結果が完成条件を満たさなかった項目: 満たさなかった条件と実際の観測結果を記録する。
 3. `adopt`のメモの先頭の1文は、commitの記録より前に書く。
-   基準は`agent-toolkit:atk-mode/references/states-and-dependencies.md`「終了」に従う（用語は`agent-toolkit:atk-mode/playbooks/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」）。
+   基準は`agent-toolkit:atk-mode/references/wi-state-operations.md`「終了」に従う（用語は`agent-toolkit:atk-mode/playbooks/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」）。
    `agent-toolkit:atk-mode/references/awi-body.md`「節の構成と分担」のH1直下の変更内容を、実際に行った結果に合わせて書く。
 4. 先行の工程が正常に終わったら、受け取ったAWI名と実装commitのOIDで`adopt`する。
    公開後の操作で新しい実装commitが生じた場合は、AWIの要求を実際に反映したOIDを選び直す。
