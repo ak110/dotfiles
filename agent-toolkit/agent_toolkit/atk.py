@@ -436,6 +436,8 @@ def main(
 
 def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
     match args.command:
+        case "wait-schedule":
+            return args.prompt_only
         case "wi":
             return args.wi_subcommand in {"grep", "show", "list"} or _is_wi_draft_preview(args)
         case "wi-processing-lists":
