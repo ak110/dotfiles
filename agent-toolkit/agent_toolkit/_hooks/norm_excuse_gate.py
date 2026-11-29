@@ -37,15 +37,48 @@ _DISMISSAL = (
 _FREEFORM_EXCUSE_RE = re.compile(
     rf"(?:{_RULE_EXISTS}|(?:守れ|守られ|従え)ていなかっただけ)[^。！？!?\n]*?{_DISMISSAL}"
     rf"|{_DISMISSAL}。[ \t]*{_RULE_EXISTS}(?:ため|から)だ"
-    rf"|今後[ \t]*気を[ \t]*[付つ]けます(?![、, \t]*(?:とは|だけでは|では|という|と言))"
+    r"|今後[ \t]*気を[ \t]*[付つ]けます(?![、, \t]*(?:とは|だけでは|では|という|と言))"
 )
+_WAIT_INTENTION_RE = re.compile(
+    r"(?:今後|以後)の(?:受け取り|受領|結果確認)では[、, \t]*"
+    r"(?:終了行|待機結果|出力)(?:を|は)(?:切らずに|省略せずに?)[ \t]*全文(?:を)?(?:読み|確認し)ます(?=[。.!?！？]|$)"
+)
+_WAIT_ACTION_RE = re.compile(
+    r"(?:(?:(?:待機結果|終了行)(?:の(?:出力|表示|案内)順?)?|交代の案内|次の操作)を[、, \t]*"
+    r"(?:[^、,。！？!?を\n]{1,40}よう(?:に)?[、, \t]*)?"
+    r"(?:修正|変更|追加|更新|置換)しました"
+    r"|(?:案内|次の操作)を先頭(?:に|へ)(?:出す|表示する)よう(?:修正|変更)しました"
+    r"|(?:応急処置として)?保存runの全文を再取得しました"
+    r"|停止した[^。！？\n]{1,50}の後任を(?:起動|再開)しました"
+    r"|(?:AWI|担当|lane-[0-9]+)[^。！？\n]{1,60}へ再発防止を(?:引き継ぎ|依頼)ました)[。！？!?]?"
+)
+_LIST_MARKER_RE = re.compile(r"(?:[-+*]|[0-9]+[.)])[ \t]+")
 _KAGI_QUOTE_RE = re.compile(r"「[^「」\n]*」|『[^『』\n]*』")
+
+
+def _wait_intention_without_reported_action(text: str) -> str | None:
+    if not _WAIT_INTENTION_RE.search(text):
+        return None
+    for paragraph in re.split(r"\n[ \t]*\n", text):
+        previous = ""
+        for sentence in re.split(r"(?<=[。！？!?])|\n", paragraph):
+            sentence = sentence.strip()
+            if not sentence:
+                continue
+            if marker := _LIST_MARKER_RE.match(sentence):
+                sentence = sentence[marker.end() :]
+                previous = ""
+            match = _WAIT_INTENTION_RE.search(sentence)
+            if match and (match.start() or not _WAIT_ACTION_RE.fullmatch(previous)):
+                return match.group(0)
+            previous = sentence
+    return None
 
 
 def find_excuse(text: str) -> str | None:
     unquoted = _KAGI_QUOTE_RE.sub(" ", QUOTED_MATERIAL_RE.sub(" ", text))
     match = EXCUSE_RE.search(unquoted) or _FREEFORM_EXCUSE_RE.search(unquoted)
-    return match.group(0) if match else None
+    return match.group(0) if match else _wait_intention_without_reported_action(unquoted)
 
 
 def warning_for_texts(texts: Iterable[str], session_id: str = "", *, event_id: object = None) -> str:
@@ -57,10 +90,10 @@ def warning_for_texts(texts: Iterable[str], session_id: str = "", *, event_id: o
         return ""
     return _warning(
         f"再発防止を見送る報告に当たりうる句「{phrase}」があります。"
-        "既に規範があったことは、今回の条件を防げる根拠になりません。",
+        "同じ害を防ぐ処置、既存対策で防げる根拠、または担当への引き継ぎを示してください。",
         fix=(
-            "次の操作: `agent-basics:bugfix/references/prevention.md`「再発防止を採用しない場合」に従い、"
-            "既存対策が効かなかった理由を区分し、文言・出し方の修正と仕組みの変更を比べてください。"
+            "次の操作: `agent-basics:bugfix`を起動し、同スキルの「7つの問い」に従って、"
+            "既存対策が防げなかった理由を区分し、文言・出し方の修正と仕組みの変更を比べてください。"
             "引用漏れなど実際の見送りでなければ、本文を変える必要はありません。"
         ),
         cause=_CAUSE,

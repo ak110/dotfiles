@@ -419,6 +419,25 @@ def test_stop_records_only_delivered_warnings_and_allows_later_occurrences(tmp_p
         (other, "turn-3", False, False),
         ("次は検査を足して検証します。", "turn-4", False, False),
         (first, "turn-5", False, True),
+        ("今後の受け取りでは、終了行を切らずに全文読みます。", "turn-6", False, True),
+        ("案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-7", False, False),
+        ("表示例を修正しました。別件の待機結果を読み違えた件は今後気を付けます。", "turn-8", False, True),
+        ("表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-9", False, True),
+        (
+            "待機結果とは別に、READMEの表示例を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。",
+            "turn-10",
+            False,
+            True,
+        ),
+        ("- 案内を先頭に表示するよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-11", False, False),
+        ("- 今後の受け取りでは、終了行を切らずに全文読みます。", "turn-12", False, True),
+        ("待機結果の表示順を修正しました。今後の受け取りでは、終了行を切らずに全文読みます。", "turn-13", False, False),
+        (
+            "待機結果の表示を、交代案内が先に出るよう修正しました。今後の受け取りでは、終了行を切らずに全文読みます。",
+            "turn-14",
+            False,
+            False,
+        ),
     ):
         if host == "codex":
             payload["turn_id"] = event_id
@@ -458,7 +477,7 @@ def test_stop_records_only_delivered_warnings_and_allows_later_occurrences(tmp_p
     diagnostic = tmp_path / f"claude-agent-toolkit-stop-{payload['session_id']}.log"
     rows = diagnostic.read_text(encoding="utf-8").splitlines() if diagnostic.exists() else []
     events = [row.partition("occurrence=")[2] for row in rows if "decision=codex_stop_warning" in row]
-    assert len(events) == len(set(events)) == (4 if host == "codex" else 0)
+    assert len(events) == len(set(events)) == (9 if host == "codex" else 0)
 
 
 @pytest.mark.parametrize(

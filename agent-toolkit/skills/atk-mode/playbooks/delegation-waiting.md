@@ -88,8 +88,8 @@ Codexの非同期起動は、受付の`request_id`では終了を待てない。
 
 ## `atk agents wait`の応答の扱い
 
-1. 行の形式と待機の成立の判定は`atk agents wait --help`が定める。
-   回収行の依頼は`label`で判別し、失敗の行は`error`と`next_action`に従う。
+1. `atk agents wait --help`の行の形式と待機の成立条件に従い、先頭の`次の操作:`を同じ行の`session_id`と組にして読む。
+   回収行は`label`で、保存runは`session_id`で依頼を識別し、該当する`error`と`next_action`を全文から読む。
    既回収の`awaiting_reply`行は`session_id`で依頼を識別し、結果の再回収をせず`next_action`に従う。
 2. 本文は終了行の`agent_message_path`のファイルにある。
    要約に本文が無い時、後のターンで読み直す時、他の担当へ渡す時は、このファイルを直接読む。

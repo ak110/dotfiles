@@ -293,10 +293,10 @@ START_MODE_EXAMPLES = {
 # modeごとの入力と委譲先へ届く内容は`mode`の引数説明へ置く。
 START_DESCRIPTION = "\n".join(
     (
-        "委譲先sessionを開始し、`mode`で入力と起動条件を選ぶ。"
-        '引き継ぎ起動は`{"handoff_from": "<終了した前任session_id>"}`を渡し、'
-        + HANDOFF_MODEL_INPUTS
-        + "通常起動の入力は混ぜない。",
+        '担当交代は`{"handoff_from": "<終了した前任session_id>"}`を渡す。'
+        "前任の役割・作業場・起動時の依頼を引き継ぎ、会話と記録から進捗を復元する。"
+        "前任の終了と書き込みの解放を確かめ、`cwd`・`mode`・`label`など通常起動の入力は省く。" + HANDOFF_MODEL_INPUTS,
+        "新規起動は`mode`で入力と起動条件を選ぶ。",
         "返した`session_id`の終了と結果本文は、引数なしの単独コマンド`atk agents wait`で受け取る。"
         "waitは`session_id`を引数に取らず、登録済みの全sessionの終了を待つ。結果が不要なら`kill`で破棄する。",
         "",
