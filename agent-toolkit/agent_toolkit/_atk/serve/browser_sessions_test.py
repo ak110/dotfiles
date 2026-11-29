@@ -438,8 +438,10 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
         await page.goto(screen_harness.base_url + "/sessions")
         await page.locator('#sessions .session-item[data-engine="codex"]').filter(has_text="other").tap()
         toolbar = page.locator("#session-reading")
-        previous = toolbar.get_by_role("button", name="前のユーザー発話")
-        following = toolbar.get_by_role("button", name="次のユーザー発話")
+        navigation = toolbar.get_by_role("group", name="ユーザー発話", exact=True)
+        await playwright.async_api.expect(navigation.get_by_text("ユーザー発話", exact=True)).to_be_visible()
+        previous = navigation.get_by_role("button", name="前のユーザー発話")
+        following = navigation.get_by_role("button", name="次のユーザー発話")
         await playwright.async_api.expect(previous).to_be_visible()
         await playwright.async_api.expect(following).to_be_visible()
         first, second = await previous.bounding_box(), await following.bounding_box()
@@ -448,6 +450,41 @@ async def test_touch_session_user_navigation_does_not_cover_the_reply(screen_har
         assert first["width"] >= 44 and second["width"] >= 44
         reply = page.locator("#detail .kind-assistant .event-markdown").first
         await playwright.async_api.expect(reply).to_be_in_viewport(ratio=1)
+    finally:
+        await touch.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_touch_session_moves_to_next_user_after_moving_back(screen_harness: _ScreenHarness) -> None:
+    (record,) = (screen_harness.root.parent / "codex").rglob("rollout-*.jsonl")
+    with record.open("a", encoding="utf-8") as stream:
+        for turn in range(2, 6):
+            for index, role, text in [(0, "user", "追質問"), (1, "assistant", "確認結果")]:
+                payload = {"type": "message", "role": role, "content": [{"text": f"{text} {turn}"}]}
+                entry = {"type": "response_item", "timestamp": f"2026-09-01T01:01:{2 * turn + index:02}Z", "payload": payload}
+                stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    browser = screen_harness.page.context.browser
+    assert browser is not None
+    touch = await browser.new_context(has_touch=True, viewport={"width": 390, "height": 664})
+    try:
+        page = await touch.new_page()
+        await page.goto(screen_harness.base_url + "/sessions")
+        await page.locator('#sessions .session-item[data-engine="codex"]').filter(has_text="other").tap()
+        toolbar = page.locator("#session-reading")
+        await toolbar.get_by_role("button", name="末尾へ", exact=True).tap()
+        previous = toolbar.get_by_role("button", name="前のユーザー発話")
+        next_user = toolbar.get_by_role("button", name="次のユーザー発話")
+        await previous.tap()
+        await previous.tap()
+        user = page.locator("#detail > .kind-user").filter(has_text="追質問 3")
+        before = await user.bounding_box()
+        assert before is not None
+        await next_user.tap()
+        after, bar = await user.bounding_box(), await toolbar.bounding_box()
+        assert after is not None and bar is not None
+        assert after["y"] < before["y"]
+        assert after["y"] >= bar["y"] + bar["height"]
+        await playwright.async_api.expect(user).to_be_in_viewport(ratio=1)
     finally:
         await touch.close()
 

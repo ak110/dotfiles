@@ -525,12 +525,18 @@ body[data-screen="agents"] {
 }
 .reading-search input { flex: 1 1 10ch; }
 #screen-sessions .reading-tools > .reading-search {
-  flex: 1 1 26ch;
+  flex: 1 1 20ch;
   flex-wrap: nowrap;
   min-inline-size: 0;
 }
-.reading-search output { white-space: nowrap; }
+.reading-search output, .reading-filter, .reading-navigation { white-space: nowrap; }
+.reading-filter {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+}
 .reading-navigation { flex-wrap: nowrap; gap: var(--space-1); }
+.reading-navigation > span { font-size: var(--font-size-secondary); }
 .reading-navigation .app-icon { transform: rotate(90deg); }
 .session-detail-meta { margin-block: var(--space-2); overflow-wrap: anywhere; }
 #screen-sessions .event > :is(pre, .event-markdown) {

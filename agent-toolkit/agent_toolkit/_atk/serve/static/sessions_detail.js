@@ -417,10 +417,14 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     updateScrollEdges();
   }
   function currentPosition() {
-    const scrollerTop = detailScroller().getBoundingClientRect().top;
-    const top = Math.max(scrollerTop, document.getElementById("session-reading").getBoundingClientRect().bottom);
-    return [...detailEl.querySelectorAll(":scope > [data-event-index]")]
-      .find(block => block.getBoundingClientRect().bottom > top)?.dataset.eventIndex ?? 0;
+    const blocks = [...detailEl.querySelectorAll(":scope > [data-event-index]")];
+    if (!blocks.length) return 0;
+    const scroller = detailScroller();
+    const scrollerTop = scroller.getBoundingClientRect().top + scroller.clientTop;
+    const toolbarBottom = document.getElementById("session-reading").getBoundingClientRect().bottom;
+    const landingMargin = Number.parseFloat(getComputedStyle(blocks[0]).scrollMarginBlockStart);
+    const top = Math.ceil(Math.max(toolbarBottom, scrollerTop + landingMargin));
+    return blocks.find(block => block.getBoundingClientRect().bottom > top)?.dataset.eventIndex ?? 0;
   }
   function moveToEvent(index) {
     const position = visibleEvents.findIndex(item => item.index === index ||
