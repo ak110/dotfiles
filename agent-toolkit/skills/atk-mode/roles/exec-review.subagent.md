@@ -154,6 +154,8 @@ Git管理外のデータはGitから戻せず、レビュー工程で失うと�
 
 成果物を判定する最初の合否は、`agent-basics:review-standards/references/reviewer.md`「初回レビュー」に従う。
 原要求の判定に必要な代表操作・実機の証拠を先に確かめ、判定行への対応は`agent-toolkit:atk-mode/references/review-record.md`に従う。
+対象集合が決まっている作業は、`agent-basics:review-standards/references/reviewer-execution.md`「原要求と利用結果」で実物を確かめる。
+`agent-toolkit:atk-mode/references/review-record-acceptance.md`「固定対象の確認」に従って、元の対象と実物の対応を残す。
 `agent-basics:review-standards/references/reviewer.md`「指摘内容」と手順書「返却前の処理」で確認を終え、未解決の指摘が0件なら合格として返す。
 任意の改善は未解決数に含めず、それだけを理由に修正や再レビューへ渡さない。
 
@@ -198,6 +200,7 @@ Git管理外のデータはGitから戻せず、レビュー工程で失うと�
 
 `agent-toolkit:atk-mode/playbooks/subagent.md`「返却形式の受け渡し」に従う。
 完成条件証拠の提出を求められた場合は、末尾に`agent-toolkit:atk-mode/references/review-record.md`「条件別判定行の形式」の判定行を全条件の数だけ書き、求められていなければ判定行を置かない。
+固定対象を持つWIでは、`agent-toolkit:atk-mode/references/review-record-acceptance.md`「固定対象の確認」が定める固定対象証拠の行も末尾に置く。
 一般的な要約などの地の文は加えず、役割固有の規定行だけを返す。
 
 ```text
