@@ -19,8 +19,8 @@ from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pyl
 )
 from agent_toolkit._common import automated_prompt, skill_modes
 from agent_toolkit._common.message_format import auto_message
-from agent_toolkit._testing.serve_browser_sessions_support import (
-    _remote_sessions_harness_fixture,  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F401  # pylint: disable=unused-import
+    _remote_sessions_harness_fixture,
     _wait_record_notification,
 )
 

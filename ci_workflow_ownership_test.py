@@ -100,10 +100,10 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                 assert step.get("if") == expected, step
 
     version = _statusline_job(workflow_data)
-    assert "needs" not in version
+    assert "common-ci-owner" not in str(version.get("needs", ""))
     assert version["if"] == (
-        "(github.event_name == 'pull_request' && github.base_ref == 'master') || "
-        "(github.event_name == 'push' && github.ref == 'refs/heads/develop')"
+        "always() && ((github.event_name == 'pull_request' && github.base_ref == 'master') || "
+        "(github.event_name == 'push' && github.ref == 'refs/heads/develop'))"
     )
     assert workflow_data["concurrency"] == {
         "group": (
