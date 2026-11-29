@@ -55,10 +55,24 @@ def examples(text: str) -> Iterator[tuple[int, str]]:
     assert not pending, f"未完の継続行: {start}"
 
 
+def help_examples(epilog: str) -> Iterator[tuple[int, str]]:
+    sections: list[str] = []
+    executable = False
+    for line in epilog.splitlines():
+        if line and not line.startswith((" ", "\t")) and line.endswith(":"):
+            executable = line in {"実行例:", "実値の取得:"}
+        sections.append(line if executable else "")
+    return examples("\n".join(sections))
+
+
 def example_argv(command: str) -> list[str]:
     command = re.sub(r"\$\([^()]*\)", "/absolute/example", command)
     command = re.sub(r"<(?:round|ラウンド番号|正の有限秒数|秒数|N)>", "1", command)
     command = command.replace("<40桁のSHA>", "a" * 40)
+    command = re.sub(r"<[^<>]*絶対パス>", "/absolute/example", command)
+    command = command.replace("<WIのファイル名>", "20260101-000000-001.md")
+    command = command.replace("<リポジトリの識別子>", "github.com/example/repo")
+    command = command.replace("<保存済み計画の相対パス>", "2026/01/example.md")
     command = re.sub(r"<[^<>]+>", "example", command)
 
     commands = split_bash_commands(command)

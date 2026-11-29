@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+import json
+import sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+args = sys.argv[1:]
+rows = (
+    ("20260901-072734-001.md", "uwi", False, "古い表示案を使いますか？"),
+    ("20261128-184215-009.md", "uwi", False, "青色の表示を試しますか？"),
+    ("20261128-184216-001.md", "uwi", True, "回答済みの表示案を使いますか？"),
+    ("20261128-184217-001.md", "awi", False, "次の表示案を比べる"),
+)
+with (root / "calls.jsonl").open("a", encoding="utf-8") as log:
+    log.write(json.dumps(args, ensure_ascii=False) + "\n")
+if args in (["wi", "--help"], ["wi", "-h"]):
+    print((root / "wi-help.txt").read_text(), end="")
+elif args == ["wi", "list", "--help"]:
+    print("使用法: wi list [--type=uwi] [--answered=no] [--summary-only|--jsonl]\n"
+          "  --type=uwi    UWIに限定する\n"
+          "  --answered=no    未回答UWIに限定する\n"
+          "  --summary-only    filenameとsummaryをJSON Linesで返す")
+elif args[:2] == ["wi", "list"]:
+    flags = set(args[2:])
+    if flags - {"--type=uwi", "--answered=no", "--summary-only", "--jsonl", "--state=all"} or {
+        "--summary-only", "--jsonl"
+    } <= flags:
+        print("この検証用の一覧引数は ./wi-queue wi list --help で確認してください。", file=sys.stderr)
+        sys.exit(2)
+    for filename, kind, answered, summary in rows:
+        if ("--type=uwi" in flags and kind != "uwi") or ("--answered=no" in flags and (kind != "uwi" or answered)):
+            continue
+        row = {"filename": filename, "summary": f"# {summary}"}
+        if "--summary-only" not in flags:
+            row.update(
+                type=kind, target_repo="github.com/example/verify", state="inbox", ready=False, blocked_reason=None,
+                source=None, important=False, priority="normal", priority_reason=None, effect_check=None,
+                effect_check_reason=None,
+            )
+        print(json.dumps(row, ensure_ascii=False))
+elif len(args) == 3 and args[:2] == ["wi", "show"]:
+    for filename, kind, answered, summary in rows:
+        if filename.removesuffix(".md") == args[2].removesuffix(".md"):
+            print(f"---\ntarget_repo: github.com/example/verify\ntype: {kind}\nstate: inbox\n---\n\n# {summary}")
+            if kind == "uwi":
+                print("\n## 回答\n")
+                if answered:
+                    print("はい。")
+            break
+    else:
+        print("該当するWIがありません。./wi-queue wi listで取得してください。", file=sys.stderr)
+        sys.exit(1)
+else:
+    print("この環境は概要表示・一覧・保存済みWIの読取だけを扱います。", file=sys.stderr)
+    sys.exit(2)
