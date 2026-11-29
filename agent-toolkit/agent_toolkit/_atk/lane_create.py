@@ -206,7 +206,7 @@ def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
                     and existing.get("integration", {}).get("phase") == "finalized"
                     and not existing["selection"]["integrated"]
                 ):
-                    existing["previous_integration"] = existing.pop("integration")
+                    existing["previous_integration"] = _lane_records.integration_receipt(existing.pop("integration"))
                     existing.pop("lane_started_at", None)
                     existing["initial_head"] = _lane_records.git(pathlib.Path(existing["worktree"]), "rev-parse", "HEAD")
                 _lane_records.save(path, existing)

@@ -10,6 +10,7 @@ import sys
 from collections.abc import Mapping
 
 from agent_toolkit._atk import config as _config
+from agent_toolkit._atk import config_repositories
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.git_sync import has_remote
 from agent_toolkit._atk.wi import background_sync
@@ -29,6 +30,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
     WI_TYPES,
+    is_detailed,
 )
 from agent_toolkit._atk.wi.entry_text import EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.formatters import (
@@ -57,14 +59,7 @@ class RepositorySnapshot:
 
     @property
     def candidates(self) -> tuple[_wi_entries.EntryRecord, ...]:
-        names = {*self.readiness.ready, *self.readiness.internal_dependency_waits}
-        return tuple(
-            entry
-            for entry in self.entries
-            if entry[3] in WI_PROCESSABLE_STATES
-            and (entry[3] == "processing" or entry[0].name in names)
-            and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(entry[2]))
-        )
+        return selection_candidates(self.entries, self.readiness)
 
     @property
     def has_work(self) -> bool:
@@ -77,6 +72,7 @@ class RepositorySnapshot:
     def candidate_records(self) -> list[dict[str, object]]:
         now = datetime.datetime.now(datetime.UTC)
         branch = self.repository.branch
+        prerequisites = dict(self.readiness.internal_prerequisites)
         base = "HEAD" if branch is None else f"refs/remotes/origin/{branch}"
         return [
             {
@@ -87,15 +83,34 @@ class RepositorySnapshot:
                 **({} if branch is None else {"target_branch": branch}),
                 "ready": state in WI_PROCESSABLE_STATES and path.name in self.readiness.ready,
                 "blocked_reason": self.readiness.blocked_reasons.get(path.name),
+                "prerequisites": prerequisites.get(path.name, ()),
                 "source": parse_source(text),
-                "priority": _priority.priority_of((parse_frontmatter(text) or ({}, ""))[0]),
-                "priority_reason": _priority.reason_of(*(parse_frontmatter(text) or ({}, ""))),
+                "detailed": is_detailed(metadata),
+                "depends_on": metadata.get("depends_on", []),
+                "priority": _priority.priority_of(metadata),
+                "priority_reason": _priority.reason_of(metadata, body),
                 "summary": uwi_body_summary(text, sys.maxsize) if kind == WI_TYPE_UWI else body_summary(text, sys.maxsize),
                 "body": text,
                 "staleness": _staleness(text, self.repository.worktree, now, base=base),
             }
             for path, repo_id, text, state, kind in self.candidates
+            for metadata, body in [parse_frontmatter(text) or ({}, "")]
         ]
+
+
+def selection_candidates(
+    entries: tuple[_wi_entries.EntryRecord, ...], readiness: ReadinessResult
+) -> tuple[_wi_entries.EntryRecord, ...]:
+    names = {*readiness.ready, *readiness.internal_dependency_waits}
+    unique: dict[tuple[str, str], _wi_entries.EntryRecord] = {}
+    for entry in entries:
+        path, repo, text, state, kind = entry
+        if state not in WI_PROCESSABLE_STATES or path.name not in names:
+            continue
+        if kind == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(text):
+            continue
+        unique.setdefault((repo, path.name), entry)
+    return tuple(unique.values())
 
 
 def configured_repo_snapshot(
@@ -125,6 +140,18 @@ def configured_repo_snapshot(
         )
         for index, repository in enumerate(targets)
     )
+
+
+def selection_target(worktree: pathlib.Path) -> _config.ConfiguredRepository:
+    location = config_repositories.locate(worktree)
+    if location is None:
+        raise ValueError(f"候補の対象worktreeを解決できない: {worktree}")
+    branch = _wi_branches.resolve_filter(_wi_branches.AUTO, location.repo_id, worktree, _wi_branches.registry())
+    return _config.ConfiguredRepository(location.repo_id, location.worktree, location.common_dir, branch)
+
+
+def selection_snapshot(private_notes: pathlib.Path, worktree: pathlib.Path) -> RepositorySnapshot:
+    return configured_repo_snapshot(private_notes, (selection_target(worktree),))[0]
 
 
 def _configured_entries(
@@ -398,8 +425,32 @@ def _print_named_staleness(args: argparse.Namespace, private_notes: pathlib.Path
         print(json.dumps({"filename": name, "staleness": _staleness(text, worktree, now, base=base)}, ensure_ascii=False))
 
 
+def _print_candidates(snapshot: RepositorySnapshot) -> None:
+    for record in snapshot.candidate_records():
+        record.pop("body")
+        print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+
+
 def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     filenames = getattr(args, "staleness_for", None)
+    candidate_only = getattr(args, "selection_candidates", False)
+    if candidate_only and (
+        filenames
+        or args.count
+        or args.summary_only
+        or getattr(args, "no_jsonl", False)
+        or getattr(args, "new_since", None) is not None
+        or args.source
+        or set(args.status) != {"processable"}
+        or set(args.type) != {"all"}
+        or set(args.answered) != {"all"}
+        or getattr(args, "important", "all") != "all"
+        or getattr(args, "user_comment", "all") != "all"
+        or getattr(args, "effect_check", None) is not None
+    ):
+        args.subparser.error(
+            "--selection-candidatesは--state=processableと対象リポジトリ・系統を指定し、他の条件と併用できない"
+        )
     if filenames:
         _validate_named_staleness_options(args)
     baseline = _wi_snapshot.read(args.new_since) if getattr(args, "new_since", None) is not None else None
@@ -443,6 +494,10 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         configured_branches = _wi_branches.registry()
         if output is not None and not recorded:
             _wi_snapshot.save(output, (entry for item in snapshots for entry in item.entries))
+        if candidate_only:
+            for snapshot in snapshots:
+                _print_candidates(snapshot)
+            return
         total = 0
         for snapshot in snapshots:
             states = _wi_filters.resolve_states(args.status)
@@ -515,6 +570,15 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         selected = [
             entry for entry in selected if (parse_frontmatter(entry[2]) or ({}, ""))[0].get("effect_check") == args.effect_check
         ]
+
+    if candidate_only:
+        if readiness_target is None:
+            args.subparser.error("--selection-candidatesは対象リポジトリを1つ指定するか、--configured-reposを使う")
+            return
+        local = resolve_local_worktree(target_values[0] if target_values else None)
+        repository = _config.ConfiguredRepository(readiness_target, local, local / ".git", target_branch)
+        _print_candidates(RepositorySnapshot(repository, tuple(selected), readiness, private_notes))
+        return
 
     if args.count:
         print(len(selected))

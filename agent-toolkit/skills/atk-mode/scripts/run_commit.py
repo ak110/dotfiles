@@ -13,7 +13,7 @@ import time
 from collections.abc import Generator
 
 import psutil
-from agent_toolkit._common import next_action, process_tree
+from agent_toolkit._common import commit_hook_environment, next_action, process_tree
 from agent_toolkit._git import command as git_command
 from pyfltr.command import execution_slot
 
@@ -64,9 +64,32 @@ def main(argv: list[str] | None = None) -> int:
     if os.name != "posix":
         parser.error("この中断・退避復元の実行方法はPOSIX専用。Windowsでは確認済みのホスト実行手段を使う")
     arguments = args.commit_args[1:] if args.commit_args[:1] == ["--"] else args.commit_args
+    deadline = time.monotonic() + args.timeout
+    try:
+        precheck = commit_hook_environment.message_precheck_command(sys.executable, arguments)
+        if precheck and (status := process_tree.run_with_timeout(precheck, timeout=min(args.timeout, 15)).returncode):
+            return status
+    except process_tree.ReclaimError as error:
+        residual = error.retry()
+        diagnostic = (
+            process_tree.residual_message(residual, context=error.context, retryable=False)
+            if residual
+            else "コミットメッセージの事前検査が中断し、再試行で子孫を回収した"
+        )
+        next_action.report(diagnostic, next_action="事前検査の原因と回収を確認し、同じcommit-with-timeoutを再実行する")
+        return 125
+    except subprocess.TimeoutExpired as error:
+        next_action.report(
+            str(error), next_action="メッセージを確認できる状態に戻し、同じcommit-with-timeoutを再実行してください。"
+        )
+        return 124
+    except OSError as error:
+        next_action.report(
+            str(error), next_action="Gitの設定とメッセージの取得先を確認し、同じcommit-with-timeoutを再実行してください。"
+        )
+        return 1
     previous = signal.signal(signal.SIGTERM, _term_as_interrupt)
 
-    deadline = time.monotonic() + args.timeout
     try:
         with (
             execution_slot.hold(label="git commit", should_abort=lambda: time.monotonic() >= deadline),
