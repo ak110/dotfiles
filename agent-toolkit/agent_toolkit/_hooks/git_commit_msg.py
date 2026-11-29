@@ -212,11 +212,11 @@ def _explicit_message(arguments: tuple[str, ...], original: dict[str, str]) -> b
             return None
         messages = [value for name, value in options if name in {"-m", "--message"} and value is not None]
         return os.fsencode("\n\n".join(messages)) if messages else None
-    paths = [value for name, value in options if name in {"-F", "--file"}]
-    if len(paths) != 1 or paths[0] in (None, "-"):
+    message_files = [value for name, value in options if name in {"-F", "--file"}]
+    if len(message_files) != 1 or message_files[0] in (None, "-"):
         return None
-    assert paths[0] is not None
-    path = pathlib.Path(paths[0])
+    assert message_files[0] is not None
+    path = pathlib.Path(message_files[0])
     if not path.is_absolute():
         prefix = original.get("GIT_PREFIX")
         if prefix is None:
