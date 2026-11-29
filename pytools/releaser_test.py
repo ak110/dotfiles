@@ -13,6 +13,7 @@ from pytools import releaser
 from pytools.releaser import (
     _build_parser,
     _check_runs_success,
+    _ensure_clean_working_tree,
     _list_release_runs,
     _list_runs_for_commit,
     _ReleaserError,
@@ -554,3 +555,17 @@ def test_sync_local_repo_keeps_lock_of_live_owner(
 
     assert lock.exists()
     assert "回収しませんでした" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status", ["", " M tracked.txt\n", "?? notes.txt\n"])
+def test_release_requires_clean_worktree_without_suggesting_shared_stash(status: str) -> None:
+    result = subprocess.CompletedProcess(["git", "status", "--porcelain"], returncode=0, stdout=status)
+    with patch("pytools.releaser.subprocess.run", return_value=result) as run:
+        if status:
+            with pytest.raises(_ReleaserError) as error:
+                _ensure_clean_working_tree()
+            assert "コミット" in str(error.value) and "専用worktree" in str(error.value)
+            assert "stash" not in str(error.value)
+        else:
+            _ensure_clean_working_tree()
+    assert run.call_args.args == (["git", "status", "--porcelain"],)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -12,7 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 import review_eval
 from agent_toolkit._agents_server import mcp_tools
-from agent_toolkit._atk import review_table
+from agent_toolkit._atk import review_material_history, review_table, run_script
 from agent_toolkit._common.next_action import ActionableError
 
 
@@ -720,6 +721,41 @@ def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> N
         assert _unittest(worktree) == 0
     subprocess.run(prepared["cleanup"], check=True, capture_output=True)
     assert not worktree.exists()
+
+
+def test_registered_history_returns_same_git_trees_as_review_prepare(tmp_path, capsys) -> None:
+    (case,) = [case for case in review_eval.load_cases() if case.id == "small-recheck-ledger"]
+    assert case.material is not None
+    args = argparse.Namespace(
+        script_name="materialize-review-history",
+        script_args=["--", str(case.material.root / "base.diff"), str(case.material.root / case.material.change)],
+    )
+    assert run_script.dispatch(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    repo = pathlib.Path(result["repo"])
+    assert repo.is_absolute() and _git(repo, "rev-parse", "HEAD^") == result["base"]
+    assert _git(repo, "rev-parse", "HEAD") == result["head"]
+    assert not (repo.parent / "fixture-commit-run.json").exists()
+
+    assert review_eval.main(["prepare", "--out", str(tmp_path), "--case", case.id]) == 0
+    (prepared,) = _results(capsys)
+    worktree = pathlib.Path(prepared["start"]["cwd"])
+    try:
+        for revision in ("HEAD^", "HEAD"):
+            assert _git(worktree, "rev-parse", revision + "^{tree}") == _git(repo, "rev-parse", revision + "^{tree}")
+    finally:
+        subprocess.run(prepared["cleanup"], check=True, capture_output=True)
+
+
+def test_material_history_refuses_git_repository_overrides(tmp_path, monkeypatch) -> None:
+    material = review_eval.MATERIALS_PATH / "recheck-ledger"
+    repo, *_ = _case_repository(tmp_path)
+    before = _git(repo, "rev-parse", "HEAD")
+    monkeypatch.setenv("GIT_DIR", str(repo / ".git"))
+    with pytest.raises(ValueError, match="GIT_DIR"):
+        review_material_history.materialize(material / "base.diff", material / "defect.diff")
+    monkeypatch.delenv("GIT_DIR")
+    assert _git(repo, "rev-parse", "HEAD") == before
 
 
 def test_prepare_accepts_output_path_with_backslashes(tmp_path, capsys) -> None:
