@@ -195,7 +195,11 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
         _add_cell_options(respond_parser, name, description)
     _add_cell_options(respond_parser, "response", "対応要とした指摘へ記録する対応内容")
     _add_cell_options(respond_parser, "no-response-reason", "対応不要とした指摘へ記録する理由")
-    _add_cell_options(respond_parser, "decision", "修正前に記録する採否本文（--row-idで行を指定する）")
+    _add_cell_options(
+        respond_parser,
+        "decision",
+        "修正前に単独で記録する採否本文（--row-idで行を指定する。行の例: 採否: 採用、判定対象: 通常利用での実害）",
+    )
     recheck_parser = _atk_help.add_command(
         sub,
         "recheck",

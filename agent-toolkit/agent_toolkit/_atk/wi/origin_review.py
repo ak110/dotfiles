@@ -13,8 +13,8 @@ from agent_toolkit._plan.structure import REQUEST_H2_QUOTATION
 
 _NEXT = "独立した検収者が原文とこの版の原稿を照合し、合格した検収結果の絶対パスを--origin-reviewへ指定する"
 _SCOPE_WORD = re.compile(
-    r"その他もろもろ|その他諸々|などを含む|(?<!何)(?<!なん)とか|全体的に|すべて|全て|あらゆる|全部|一切"
-    r"|全レビュー|全画面|全件|全工程|全項目"
+    r"全体的に|すべて|全て|あらゆる|全部|一切|全レビュー|全画面|全件|全工程|全項目"
+    r"|どの[一-龯々ァ-ヶーA-Za-z0-9]+も"
 )
 _ORIGIN_HEADINGS = (REQUEST_H2_QUOTATION, "ユーザーコメント")
 _REVIEW_HEADINGS = (REQUEST_H2_QUOTATION, "反映内容と反映先", "完成条件")
