@@ -12,11 +12,24 @@ from agent_toolkit._agents_server.session_errors import DelegateBackendError
 
 
 class RequestNotSentError(OSError):
-    pass
+    def __init__(self, reason: str, *, next_action: str | None = None) -> None:
+        super().__init__(reason)
+        self.next_action = next_action
+
+
+def scope_mismatch(caller_directory: pathlib.Path, owner_directory: pathlib.Path) -> RequestNotSentError:
+    return RequestNotSentError(
+        f"異なる管理領域への転送はできません。呼出元の管理領域: {caller_directory}。所有側の管理領域: {owner_directory}。",
+        next_action=(
+            "宛先を起動した統括の配布物と管理領域を確認し、同じ領域へ再接続する。Windowsでは通常起動と昇格起動をそろえる"
+        ),
+    )
 
 
 def _result(response: dict[str, Any]) -> Any:
     if "error" in response:
+        if response.get("category") == "not_sent":
+            raise RequestNotSentError(response["error"], next_action=response.get("next_action"))
         kind = DelegateBackendError if response.get("category") == "backend" else RuntimeError
         raise kind(response["error"])
     return response["result"]

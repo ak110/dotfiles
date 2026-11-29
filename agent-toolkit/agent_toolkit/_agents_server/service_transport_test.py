@@ -24,18 +24,19 @@ from agent_toolkit._agents_server import (
     plugin_root,
     service,
     service_context,
-    service_distribution,
     service_forward,
     service_io,
     service_rpc,
     service_transport,
     windows_service_transport,
 )
+from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_coordinator_test import _coordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_projection import ProjectionHub
 from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
-from agent_toolkit._common import delegated_session, runtime_environment
+from agent_toolkit._agents_server.state import SessionResumeState
+from agent_toolkit._common import delegated_session, runtime_environment, service_distribution, session_registry
 
 
 @pytest.mark.asyncio
@@ -77,10 +78,90 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
         assert "異なる管理領域への転送はできません" in response["error"]
         assert str(service_transport.namespace(caller)) in response["error"]
         assert str(normal) in response["error"]
-        assert "次の操作:" in response["error"]
+        assert response["category"] == "not_sent"
+        assert "同じ領域へ再接続" in response["next_action"]
+        with pytest.raises(service_rpc.RequestNotSentError) as rejected:
+            service_rpc._result(response)
+        assert rejected.value.next_action == response["next_action"]
     else:
         start.assert_awaited_once()
         assert "error" not in response
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner_state", ["running", "retired", "exited"])
+async def test_list_show_and_send_explain_the_same_foreign_management_scope(tmp_path, monkeypatch, owner_state):
+    current = tmp_path / "services" / "agents-server"
+    foreign = current.with_name("agents-server-isolated-" + "a" * 64)
+    registry = GenerationRegistry(foreign)
+    (tmp_path / "other").mkdir()
+    registry.reserve("other", tmp_path / "other", "2.320.0")
+    foreign_process = "12:foreign-start"
+    registry.publish("other", endpoint="foreign", process=foreign_process, server_instance="foreign-instance")
+    if owner_state == "retired":
+        registry.reserve("new", tmp_path / "new", "2.320.1")
+        registry.publish("new", endpoint="new", process="13:new-start")
+        registry.retire("other", foreign_process)
+        assert registry.generations()["other"]["retired"]
+    coordinator, session, _backend = _coordinator(current, monkeypatch)
+    monkeypatch.setattr(
+        service_transport, "process_alive", lambda process: process == foreign_process and owner_state != "exited"
+    )
+    managers = coordinator.managers
+    managers._projections = ProjectionHub("G3", current)
+    manager = AgentsServerManager(None)
+    managers.conversations["parent"].manager = manager
+    resume = SessionResumeState(session.session_id, str(tmp_path), None, None, "codex", status="completed")
+    manager.expired_sessions[session.session_id] = resume
+    monkeypatch.setattr(manager, "_refresh_resume_state", AsyncMock(return_value=resume))
+    monkeypatch.setattr(
+        session_registry,
+        "resolve",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            server_instance="foreign-instance",
+            recorded_turn_seq=None,
+            interrupted_turns=(),
+            state=session_registry.Resolution.TERMINAL,
+        ),
+    )
+    local_send = AsyncMock(return_value={"delivery": "reply_started", "label": "引継ぎ"})
+    monkeypatch.setattr(manager, "send_message", local_send)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", managers)
+    monkeypatch.setattr(mcp_tools, "_manager", lambda: manager)
+
+    @contextlib.asynccontextmanager
+    async def scope(*_args, **_kwargs):
+        yield manager
+
+    monkeypatch.setattr(managers, "scope", scope)
+    remote = AsyncMock()
+    monkeypatch.setattr(service_rpc, "request", remote)
+    with runtime_environment.bind(runtime_environment.CallerContext({}, tmp_path)):
+        listed = await mcp_tools.list_sessions(include_terminated=True)
+        shown = await coordinator.call_tool(
+            None, CallToolRequestParams(name="show", arguments={"session_id": session.session_id})
+        )
+        sent = await coordinator.call_tool(
+            None,
+            CallToolRequestParams(name="send_message", arguments={"session_id": session.session_id, "prompt": "継続"}),
+        )
+    remote.assert_not_awaited()
+    if owner_state != "running":
+        assert "operation_unavailable" not in listed["sessions"][0]
+        assert not shown.is_error and shown.structured_content is not None
+        assert shown.structured_content["status"] == "completed"
+        assert not sent.is_error and sent.structured_content is not None
+        assert sent.structured_content["delivery"] == "reply_started"
+        local_send.assert_awaited_once()
+        return
+    diagnosis = listed["sessions"][0]["operation_unavailable"]
+    assert str(current) in diagnosis["reason"] and str(foreign) in diagnosis["reason"]
+    for response in (shown, sent):
+        assert response.is_error
+        assert diagnosis["reason"] in response.content[0].text
+        assert diagnosis["next_action"] in response.content[0].text
+    assert "未配送" in sent.content[0].text and "未確定" not in sent.content[0].text
+    local_send.assert_not_awaited()
 
 
 def test_windows_owner_token_selects_distinct_registry_and_pipe(monkeypatch, tmp_path):
@@ -88,9 +169,10 @@ def test_windows_owner_token_selects_distinct_registry_and_pipe(monkeypatch, tmp
         {"USERPROFILE": str(tmp_path), "LOCALAPPDATA": str(tmp_path), "HOME": str(tmp_path)}, tmp_path
     )
     monkeypatch.setattr(service_transport, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(windows_service_transport, "current_process_elevated", lambda: False)
+    monkeypatch.setattr(service_distribution, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(service_distribution, "current_process_elevated", lambda: False)
     standard = service_transport.namespace(caller)
-    monkeypatch.setattr(windows_service_transport, "current_process_elevated", lambda: True)
+    monkeypatch.setattr(service_distribution, "current_process_elevated", lambda: True)
     elevated = service_transport.namespace(caller)
     assert standard.name == "agents-server-standard" and elevated.name == "agents-server-elevated"
     assert standard.parent == elevated.parent
@@ -417,6 +499,15 @@ async def _publish_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
     request.assert_not_called()
 
 
+async def _foreign_owner_scopes(tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
+    current = tmp_path / "agents-server"
+    foreign = current.with_name("agents-server-isolated-" + "a" * 64)
+    registry = GenerationRegistry(foreign)
+    registry.reserve("G0", tmp_path, "1.0.0")
+    registry.publish("G0", endpoint="G0", process=_REUSED, server_instance="foreign-owner")
+    assert await asyncio.to_thread(service_context._foreign_owner_scopes, current, {"foreign-owner"}) == {}
+
+
 _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
     "service_coordinator.ServiceCoordinator.publish": _publish,
     "service_coordinator.ServiceCoordinator._commit": _commit,
@@ -426,6 +517,7 @@ _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch]
     "service_session_control.ServiceSessionControl._owns": _owns,
     "service_coordinator.ServiceCoordinator._supervise": _supervise,
     "service_context.ServiceManagers.generations": _generations,
+    "service_context._foreign_owner_scopes": _foreign_owner_scopes,
     "service_io.CodexResource._close": _close,
     "service_forward.ensure_service": _ensure_service,
     "service_forward.publish_service": _publish_service,

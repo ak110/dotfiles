@@ -7,16 +7,19 @@ import contextlib
 import dataclasses
 import logging
 import pathlib
+import re
 import types
 import uuid
 import weakref
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from typing import Any
 
 from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import (
     effort_control,
     service_io,
+    service_rpc,
     service_transport,
     service_turns,
     shared_roots,
@@ -26,11 +29,44 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.mcp_tools import _manager_lifespan
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_projection import ProjectionHub, ServiceStatusWriter
-from agent_toolkit._common import effort_requests, process_identity, runtime_environment, session_release
+from agent_toolkit._common import effort_requests, process_identity, runtime_environment, session_registry, session_release
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
+_NAMESPACE_NAME = re.compile(r"agents-server(?:-(?:standard|elevated))?(?:-isolated-[0-9a-f]{64})?")
+
+
+def _foreign_owner_scopes(directory: pathlib.Path, instances: set[str]) -> dict[str, pathlib.Path]:
+    known = {
+        owner
+        for row in GenerationRegistry(directory).generations().values()
+        if isinstance((owner := row.get("server_instance")), str)
+    }
+    pending = instances - known
+    if not pending:
+        return {}
+    matches = {}
+    for sibling in directory.parent.iterdir():
+        if sibling == directory or not _NAMESPACE_NAME.fullmatch(sibling.name):
+            continue
+        if not (sibling / "generations.json").is_file():
+            continue
+        with contextlib.suppress(OSError, ValueError):
+            for entry in GenerationRegistry(sibling).generations().values():
+                if (
+                    isinstance((owner := entry.get("server_instance")), str)
+                    and owner in pending
+                    and entry.get("ready")
+                    and not entry.get("retired")
+                    and service_transport.process_alive(entry.get("process"))
+                ):
+                    matches[owner] = sibling
+                    pending.remove(owner)
+        if not pending:
+            break
+    return matches
 
 
 @dataclasses.dataclass
@@ -83,6 +119,26 @@ class ServiceManagers:
             for name, entry in sorted(entries.items(), key=lambda item: item[1].get("epoch", 0))
             if not entry.get("retired") and ("process" not in entry or service_transport.process_alive(entry["process"]))
         ]
+
+    async def foreign_owner_issues(self, instances: set[str]) -> dict[str, service_rpc.RequestNotSentError]:
+        if not instances or self._projections is None:
+            return {}
+        directory = self._projections.registry.directory
+        scopes = await run_file_operation(_foreign_owner_scopes, directory, instances)
+        return {owner: service_rpc.scope_mismatch(directory, scope) for owner, scope in scopes.items()}
+
+    async def annotate_foreign_owners(self, sessions: list[dict[str, Any]]) -> None:
+        queried = session_registry.owner_server_instance()
+        owners = {
+            owner
+            for session in sessions
+            if isinstance((owner := session.get("owner_server_instance")), str) and owner != queried
+        }
+        if issues := await self.foreign_owner_issues(owners):
+            for session in sessions:
+                owner = session.get("owner_server_instance")
+                if isinstance(owner, str) and (error := issues.get(owner)):
+                    session["operation_unavailable"] = {"reason": str(error), "next_action": error.next_action}
 
     async def __aenter__(self) -> ServiceManagers:
         self._monitor_task = asyncio.create_task(self._monitor())
