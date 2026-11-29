@@ -128,7 +128,7 @@ def test_repeated_namespace_checks_do_not_reread_distribution(tmp_path, monkeypa
     base.mkdir(parents=True)
     service_distribution.publish(base, service_distribution.identity(root))
     reads = []
-    read = service_distribution._read_distribution
+    read = service_distribution._read_distribution  # pylint: disable=protected-access
 
     def observe(path):
         reads.append(path)
@@ -167,7 +167,7 @@ def test_namespace_rechecks_after_coarse_timestamp_settles(tmp_path, monkeypatch
     second_ns = 1_000_000_000
     artificial_second = time.time_ns() // second_ns * second_ns
     clock = [artificial_second + second_ns // 2]
-    stamp = service_distribution._stamp
+    stamp = service_distribution._stamp  # pylint: disable=protected-access
     monkeypatch.setattr(service_distribution, "_stamp", lambda info: (*stamp(info)[:-2], artificial_second, artificial_second))
     monkeypatch.setattr(service_distribution.time, "time_ns", lambda: clock[0])
     assert service_transport.namespace(caller) == base

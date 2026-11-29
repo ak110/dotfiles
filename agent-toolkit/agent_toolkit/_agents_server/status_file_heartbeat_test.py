@@ -211,7 +211,7 @@ async def test_normal_flush_does_not_scan_status_directory(tmp_path, monkeypatch
     try:
         for _ in range(5):
             await writer.flush_async()
-        assert scans == []
+        assert not scans
         stale = directory / "expired.json"
         stale.write_text(json.dumps({"heartbeat_at": "2000-01-01T00:00:00Z"}), encoding="utf-8")
         writer._next_status_sweep = 0.0  # pylint: disable=protected-access

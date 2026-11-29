@@ -458,7 +458,12 @@ async def test_snapshot_restores_only_changed_input(
         for index in range(unchanged_count + 1)
     ]
     snapshots = [await service_state.snapshot(session) for session in sessions]
-    payload = {"turn_receipts": True, "sessions": snapshots, "expired": hub._codec.encode({}), "published": []}
+    payload = {
+        "turn_receipts": True,
+        "sessions": snapshots,
+        "expired": hub._codec.encode({}),  # pylint: disable=protected-access
+        "published": [],
+    }
     await hub.request(identity, "snapshot", payload)
 
     restored = []
@@ -484,7 +489,7 @@ async def test_snapshot_restores_only_changed_input(
 @pytest.mark.asyncio
 async def test_heartbeat_reuses_snapshot_until_state_changes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session = state.SessionState("child", str(tmp_path), engine="codex", announced=True, status="running")
-    hub = _Hub(tmp_path, service_state._StateCodec())
+    hub = _Hub(tmp_path, service_state._StateCodec())  # pylint: disable=protected-access
     writer = _writer(hub, {"child": session})
     await writer.activate_async()
     snapshot = service_state.snapshot
@@ -543,7 +548,7 @@ async def test_control_save_snapshots_only_affected_sessions(tmp_path, monkeypat
         first.set_progress("別の担当の進捗")
         updated.set_progress("保存済み")
         await writer.flush_sessions({updated.session_id})
-        await writer._flush_pending()
+        await writer._flush_pending()  # pylint: disable=protected-access
         assert seen[-2:] == [updated.session_id, first.session_id]
     finally:
         state.remove_touch_listener(writer.schedule)

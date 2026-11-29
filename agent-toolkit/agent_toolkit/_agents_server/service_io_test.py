@@ -424,7 +424,7 @@ async def test_quota_only_event_batch_is_acknowledged_without_control_save() -> 
             return None
         assert name == "events"
         if not methods:
-            client._closed = True
+            client._closed = True  # pylint: disable=protected-access
             return []
         events = []
         for method in methods.pop(0):
@@ -434,7 +434,7 @@ async def test_quota_only_event_batch_is_acknowledged_without_control_save() -> 
 
     resource = types.SimpleNamespace(runtime=types.SimpleNamespace(save=save), operation=operation)
     client = service_io.CodexResource(cast(service_io.Resource, resource), notification, other, other)
-    await client._consume_events()
+    await client._consume_events()  # pylint: disable=protected-access
     assert calls == [
         "account/updated",
         "account/rateLimits/updated",
@@ -473,12 +473,12 @@ async def test_event_batch_saves_union_of_affected_sessions_before_ack() -> None
             calls.append(arguments["sequence"])
             return None
         if arguments["after_sequence"]:
-            client._closed = True
+            client._closed = True  # pylint: disable=protected-access
             return []
         return events
 
     runtime = service_io.Runtime("test", {}, ResourceBroker("test"), save, save_sessions=save_sessions)
     resource = types.SimpleNamespace(runtime=runtime, operation=operation)
     client = service_io.CodexResource(cast(service_io.Resource, resource), notification, unexpected, unexpected)
-    await client._consume_events()
+    await client._consume_events()  # pylint: disable=protected-access
     assert calls == [{"first", "second"}, 3]

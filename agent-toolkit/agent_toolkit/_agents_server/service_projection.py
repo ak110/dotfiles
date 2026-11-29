@@ -188,7 +188,7 @@ class ProjectionHub:
         previous_expired = self._decoded_expired.get(key, {})
         combined: dict[str, state.SessionState] = {}
         inputs = {}
-        expired = {}
+        expired: dict[str, state.SessionResumeState] = {}
         decoded_expired = {}
         ordered = sorted(self.groups[key].items(), key=lambda item: self._epochs.get(item[0], 0))
         observations = {}

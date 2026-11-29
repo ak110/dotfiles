@@ -820,7 +820,7 @@ async def test_update_left_by_exited_generation_is_released_while_monitor_waits_
         expired_sessions={},
         _backends={},
         _service_paused=set(),
-        save_control_state=lambda: save("heartbeat"),
+        refresh_control_heartbeat=lambda: save("heartbeat"),
         stop=stop,
         _process_auto_resume=AsyncMock(return_value=False),
     )
