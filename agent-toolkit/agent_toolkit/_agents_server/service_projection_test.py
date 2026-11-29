@@ -582,3 +582,37 @@ async def test_heartbeat_observes_result_claimed_outside_service(tmp_path, monke
         assert not payload["sessions"]
     finally:
         await writer.deactivate_async()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unrelated_count", [4, 16])
+async def test_running_snapshot_does_not_enumerate_old_result_slots(tmp_path, monkeypatch, unrelated_count):
+    hub = service_projection.ProjectionHub("new", tmp_path / "services" / "agents-server")
+    session = state.SessionState("active", str(tmp_path), status="running", announced=True)
+    writer = service_projection.ServiceStatusWriter(
+        {"active": session}, shared_roots.StatusFileIdentity("root", "root.json", None), hub
+    )
+    directory = service_projection.shared_layout.results_directory("root", tmp_path)
+    directory.mkdir(parents=True)
+    for n in range(unrelated_count):
+        (directory / f"held-{n}.1-test.json").write_text(
+            '{"owner_status_file": "other.json", "status": "completed"}', encoding="utf-8"
+        )
+    await writer.activate_async()
+    await writer.flush_sessions({"active"})
+    glob = pathlib.Path.glob
+    enumerations = []
+
+    def observe(path, pattern, **kwargs):
+        if path == directory:
+            enumerations.append(pattern)
+        return glob(path, pattern, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "glob", observe)
+    try:
+        for n in range(5):
+            session.set_progress(f"進捗{n}")
+            await writer.flush_sessions({"active"})
+        assert not enumerations
+    finally:
+        await writer.deactivate_async()

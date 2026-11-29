@@ -489,13 +489,7 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
             for projection in waiting.values():
                 snapshots[projection.session_id] = await service_state.snapshot(projection)
         if self._admitted:
-            directory = shared_layout.results_directory(self.root_session_id, self._state_root)
-            await run_file_operation(
-                retained_results.expose_legacy_slots,
-                directory,
-                self._identity.file_name,
-                sessions=(set(self.sessions) | self.expired_sessions.keys()) if identifiers is None else identifiers,
-            )
+            await run_file_operation(self._expose_legacy_slots, set(self.sessions) | self.expired_sessions.keys())
         payload = {
             "turn_receipts": True,
             "source_results": source_results,

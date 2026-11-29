@@ -112,6 +112,8 @@ class StatusFileWriter:
 
         self._published_results: set[str] = set()
         self._next_status_sweep = 0.0
+        self._next_legacy_slot_scan = 0.0
+        self._legacy_slot_directory_stamp: tuple[int, int, int, int] | None = None
         self._descendants = _DescendantFiles(self._directory)
         self._rows: dict[str, tuple[SessionState | SessionResumeState, dict[str, Any]]] | None = (
             {} if reuse_projection_rows else None
@@ -436,10 +438,18 @@ class StatusFileWriter:
             ):
                 await self._write_terminal_result_async(session)
 
-    def _expose_legacy_slots(self) -> None:
-        retained_results.expose_legacy_slots(
-            results_directory(self.root_session_id, self._state_root), self._identity.file_name
-        )
+    def _expose_legacy_slots(self, sessions: set[str] | None = None) -> None:
+        directory = results_directory(self.root_session_id, self._state_root)
+        stamp = _file_stamp(directory)
+        if stamp is None:
+            self._legacy_slot_directory_stamp = None
+            return
+        now = time.monotonic()
+        if stamp == self._legacy_slot_directory_stamp and now < self._next_legacy_slot_scan:
+            return
+        retained_results.expose_legacy_slots(directory, self._identity.file_name, sessions=sessions)
+        self._legacy_slot_directory_stamp = _file_stamp(directory)
+        self._next_legacy_slot_scan = now + _DESCENDANT_RESCAN_SECONDS
 
     def _result_path(self, session_id: str) -> pathlib.Path:
         if not valid_session_id(session_id):
