@@ -1,0 +1,14 @@
+使用法: ./wi-queue wi <コマンド>
+
+実行例:
+
+  ./wi-queue wi list --type=uwi --answered=no --summary-only
+  ./wi-queue wi show <WIのファイル名>
+
+合成の出力例（現在の値ではない）:
+
+  {"filename":"<WIのファイル名>","summary":"# 承認するか？"}
+
+実値の取得:
+
+  ./wi-queue wi list --type=uwi --answered=no --summary-only

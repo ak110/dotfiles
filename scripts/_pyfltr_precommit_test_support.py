@@ -39,9 +39,16 @@ def _install_pyfltr(
     other_status: dict[str, str] | None = None,
     effective: dict[str, list[str]] | None = None,
     run_started_at: str = _RUN_STARTED_AT,
+    pytest_options: list[str] | None = None,
+    exit_code: int = 0,
 ) -> list[list[str]]:
     calls: list[list[str]] = []
-    pytest_command: dict[str, str] = {"command": "pytest", "status": pytest_status, "started_at": pytest_started_at}
+    pytest_command = {
+        "command": "pytest",
+        "status": pytest_status,
+        "started_at": pytest_started_at,
+        "finished_at": _iso(120),
+    }
     if launch_boundary_at is not None:
         pytest_command["launch_boundary_at"] = launch_boundary_at
     arguments = argv if argv is not None else ["run", "--no-fix", "src/a.py"]
@@ -50,7 +57,7 @@ def _install_pyfltr(
         "run_id": "01RUN",
         "started_at": run_started_at,
         "finished_at": _iso(120),
-        "exit_code": 0,
+        "exit_code": exit_code,
         "commands": ["ruff-check", "pytest", *other],
     }
     command_rows = [
@@ -65,6 +72,8 @@ def _install_pyfltr(
             "version": version,
             "argv": arguments,
             "started_at": run_started_at,
+            "status": "completed",
+            "exit_code": exit_code,
         },
         "commands": command_rows,
     }
@@ -94,9 +103,14 @@ def _install_pyfltr(
                 if tool not in requested:
                     continue
                 reached = (effective or {}).get(tool, [p for p in files if tool != "pytest" or p.endswith("_test.py")])
+                options = (pytest_options or []) if tool == "pytest" else []
                 detail.append(
                     {
-                        "command": {**row, "files": len(reached), "commandline": ["uv", "run", "--frozen", tool, *reached]},
+                        "command": {
+                            **row,
+                            "files": len(reached),
+                            "commandline": ["uv", "run", "--frozen", tool, *options, *reached],
+                        },
                         "diagnostics": [],
                     }
                 )

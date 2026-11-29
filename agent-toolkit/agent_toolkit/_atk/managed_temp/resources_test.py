@@ -134,6 +134,7 @@ def test_uncertain_git_marker_never_uses_outer_ignore(
     (project / ".gitignore").write_text("/trial/cache/\n", encoding="ascii")
     target = _tagged_cache(project / "trial" / "cache")
     marker = target.parent / ".git"
+    git_calls: list[tuple[str, pathlib.Path]] = []
     if state in {"dangling-link", "link-to-empty"}:
         destination = tmp_path / "not-git"
         if state == "link-to-empty":
@@ -148,8 +149,20 @@ def test_uncertain_git_marker_never_uses_outer_ignore(
     elif state == "dubious-owner":
         git_command.run(["init", "--quiet"], target.parent, check=True)
         (target.parent / ".gitignore").write_text("/cache/\n", encoding="ascii")
-        monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
-        monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+        run_git = git_command.run
+
+        def dubious_owner(args, cwd, **kwargs):
+            git_calls.append((args[0], cwd))
+            if args[0] == "rev-parse" and cwd == target.parent:
+                result = subprocess.CompletedProcess(
+                    args, 128, "", f"fatal: detected dubious ownership in repository at '{cwd}'"
+                )
+                if kwargs.get("check"):
+                    result.check_returncode()
+                return result
+            return run_git(args, cwd, **kwargs)
+
+        monkeypatch.setattr(git_command, "run", dubious_owner)
     else:
         marker.mkdir()
         if state == "broken-directory":
@@ -171,6 +184,8 @@ def test_uncertain_git_marker_never_uses_outer_ignore(
     assert len(result["retained"]) == 1
     retained = result["retained"][0]
     assert retained["path"] == str(target) and retained["retryable"] and retained["failed"]
+    if state == "dubious-owner":
+        assert git_calls == [("rev-parse", target.parent)]
 
 
 @pytest.mark.parametrize("change", ["fill", "replace"])

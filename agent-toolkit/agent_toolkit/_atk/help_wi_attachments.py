@@ -9,7 +9,10 @@ ATTACHMENT_HELP = {
             "前提: WIは保存済みで、添付はサイズ上限内であること。秘匿値を含むテキストは受け付けない。\n"
             "復元・後始末: `atk wi detach`で添付を削除できる。削除後もGitの履歴に残り、累計使用量は減らない。"
         ),
-        "epilog": "実行例:\n\n  atk wi attach 20260901-072734-001.md evidence.png check.txt",
+        "epilog": (
+            "実行例:\n\n  atk wi attach <WIのファイル名> evidence.png check.txt\n\n"
+            "実値の取得:\n\n  atk wi list --state=all --summary-only"
+        ),
     },
     "atk wi attachments": {
         "summary": "WIの添付ファイルを一覧表示する",
@@ -21,7 +24,7 @@ ATTACHMENT_HELP = {
             "前提: 指定したWIが保存済みであること。\n"
             "復元・後始末: この一覧表示では添付を変更しない。"
         ),
-        "epilog": "実行例:\n\n  atk wi attachments 20260901-072734-001.md",
+        "epilog": "実行例:\n\n  atk wi attachments <WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi detach": {
         "summary": "WIの添付ファイルを削除する",
@@ -33,6 +36,10 @@ ATTACHMENT_HELP = {
             "前提: WIが保存済みであること。添付名には相対パスではなくファイル名を指定する。\n"
             "復元・後始末: 削除前のファイルはGitの履歴から取得できる。履歴に残るため、累計使用量は減らない。"
         ),
-        "epilog": "実行例:\n\n  atk wi detach 20260901-072734-001.md evidence.png",
+        "epilog": (
+            "実行例:\n\n  atk wi detach <WIのファイル名> evidence.png\n\n"
+            "実値の取得:\n\n  atk wi list --state=all --summary-only"
+            "\n  atk wi attachments <WIのファイル名>"
+        ),
     },
 }

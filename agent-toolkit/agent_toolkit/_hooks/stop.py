@@ -94,43 +94,49 @@ def _set_consecutive_block_count(state: dict, count: int) -> dict:
     return state
 
 
-def _write_recheck_verdict(session_id: str, payload: dict, *, may_collect: bool) -> None:
+def _write_recheck_verdict(session_id: str, payload: dict, stages: timing.Stages, stage: str, *, may_collect: bool) -> None:
     """同じ会話のmodへStopの非同期判定を渡す。サブエージェントとCodexは対象外。"""
     if not session_id or is_codex_payload(payload) or payload.get("agent_id"):
         return
-    cleanup(session_id)
-    tasks = payload.get("background_tasks")
-    if isinstance(tasks, list) and all(
-        isinstance(task, dict) and all(isinstance(task.get(key), str) for key in ("id", "type", "status")) for task in tasks
-    ):
-        enqueue(session_id, "background_snapshot", {"ids": [task["id"] for task in tasks]})
-    paths = function_hook_paths(session_id)
+    with stages.measure(f"{stage}_requests"):
+        cleanup(session_id)
+        tasks = payload.get("background_tasks")
+        if isinstance(tasks, list) and all(
+            isinstance(task, dict) and all(isinstance(task.get(key), str) for key in ("id", "type", "status")) for task in tasks
+        ):
+            enqueue(session_id, "background_snapshot", {"ids": [task["id"] for task in tasks]})
+    with stages.measure(f"{stage}_paths"):
+        paths = function_hook_paths(session_id)
     if paths is None:
         return
     marker, request = paths
     path = request.with_name(f"recheck-{session_id}.txt")
     try:
-        if marker.read_text(encoding="utf-8") != "ready":
-            return
+        with stages.measure(f"{stage}_marker"):
+            if marker.read_text(encoding="utf-8") != "ready":
+                return
         # 先に前回の判定を無効にする。読取失敗や判定例外から全終了を推定しない。
         path.write_text("unknown", encoding="utf-8")
         transcript = payload.get("transcript_path")
         if not may_collect or not isinstance(transcript, str) or not transcript:
             return
-        snapshot = read_stop_transcript(transcript)
+        with stages.measure(f"{stage}_transcript"):
+            snapshot = read_stop_transcript(transcript)
         if snapshot is None:
             return
-        for position, line in enumerate(snapshot.lines):
-            if position not in snapshot.entries_by_line and line.strip() and not isinstance(json.loads(line), dict):
-                return
+        with stages.measure(f"{stage}_validate_lines"):
+            for position, line in enumerate(snapshot.lines):
+                if position not in snapshot.entries_by_line and line.strip() and not isinstance(json.loads(line), dict):
+                    return
         if not snapshot.entries_by_line:
             return
-        status = pending_async_status(
-            transcript,
-            session_id,
-            background_tasks=payload.get("background_tasks"),
-            session_state=read_state(session_id),
-        )
+        with stages.measure(f"{stage}_pending_async"):
+            status = pending_async_status(
+                transcript,
+                session_id,
+                background_tasks=tasks,
+                session_state=read_state(session_id),
+            )
         path.write_text(status, encoding="utf-8")
     except FileNotFoundError:
         return
@@ -138,7 +144,8 @@ def _write_recheck_verdict(session_id: str, payload: dict, *, may_collect: bool)
         append_stop_log(session_id, "periodic_recheck_error", {"error": f"{type(exc).__name__}: {exc}"})
         return
     if status == "complete" and _holds_common_recheck_task(payload.get("session_crons")):
-        _collect_recheck_before_idle(session_id)
+        with stages.measure(f"{stage}_collect"):
+            _collect_recheck_before_idle(session_id)
 
 
 def _completion_verdict(session_id: str, payload: dict, *, allowed: bool) -> None:
@@ -275,7 +282,7 @@ def evaluate(payload_text: str) -> dict[str, object]:
 def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.Stages) -> dict[str, object]:
     codex = is_codex_payload(payload)
     with stages.measure("recheck_reset"):
-        _write_recheck_verdict(session_id, payload, may_collect=False)
+        _write_recheck_verdict(session_id, payload, stages, "recheck_reset", may_collect=False)
 
     source = payload.get("transcript_path")
     delivery = None
@@ -350,6 +357,8 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
                 _write_recheck_verdict(
                     session_id,
                     payload,
+                    stages,
+                    "recheck_verdict",
                     may_collect=result.get("decision") != "block" and not yield_for_delivery and halt_request is None,
                 )
             if prevention_warning and not terminating:

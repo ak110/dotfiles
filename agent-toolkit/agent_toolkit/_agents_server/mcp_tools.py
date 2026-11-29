@@ -675,6 +675,7 @@ async def list_sessions(
         response["sessions"].extend(item for item in foreign["sessions"] if item["session_id"] not in listed)
         if foreign["unreachable"]:
             response["unreachable_generations"] = foreign["unreachable"]
+        await _SERVICE_MANAGERS.annotate_foreign_owners(response["sessions"])
     if _SERVICE_MANAGERS is not None and (generations := await _SERVICE_MANAGERS.generations()):
         response["server_generations"] = generations
     return response

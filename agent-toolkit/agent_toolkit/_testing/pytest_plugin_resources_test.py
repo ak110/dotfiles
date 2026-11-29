@@ -25,6 +25,54 @@ from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 # pylint: disable=protected-access
 
 
+def test_dedicated_basetemp_survives_pytest_but_cannot_be_used_twice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
+    monkeypatch.setenv(cache_variable, str(tmp_path / "private-cache"))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "dedicated-pytest")
+    basetemp = managed_temp.create_output_temp("pytest-verification") / "fixtures"
+    other = managed_temp.create_managed_temp("pytest-fixtures")
+    (other / sweep.OWNER_FILE).write_text("2147483647", encoding="ascii")
+    protected_file = other / "untouched"
+    protected_file.write_text("別の実行", encoding="utf-8")
+    (tmp_path / "probe_test.py").write_text(
+        f"def test_probe(tmp_path):\n    assert str(tmp_path.parent) == {str(basetemp)!r}\n    (tmp_path / 'ran').touch()\n",
+        encoding="utf-8",
+    )
+    result = _run_child_pytest(tmp_path, f"--basetemp={basetemp}", "probe_test.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    (made,) = {path.resolve() for path in basetemp.glob("*/ran")}
+    mark = basetemp.parent / sweep.OWNER_FILE
+    assert not sweep.owner_alive(mark.read_text(encoding="ascii"))
+
+    refused = _run_child_pytest(tmp_path, "--basetemp", str(basetemp), "probe_test.py")
+    assert refused.returncode == pytest.ExitCode.USAGE_ERROR, refused.stdout + refused.stderr
+    assert "空の専用領域" in refused.stderr
+    assert made.exists()
+    assert protected_file.read_text(encoding="utf-8") == "別の実行"
+
+
+def test_dedicated_basetemp_does_not_initialize_an_overriding_path(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
+    monkeypatch.setenv(cache_variable, str(tmp_path / "private-cache"))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "dedicated-pytest")
+    basetemp = managed_temp.create_output_temp("pytest-verification") / "fixtures"
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    protected_file = shared / "keep"
+    protected_file.touch()
+    (tmp_path / "probe_test.py").write_text("def test_probe(tmp_path):\n    pass\n", encoding="utf-8")
+    result = _run_child_pytest(tmp_path, f"--basetemp={basetemp}", "--basetemp", str(shared), "probe_test.py")
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR, result.stdout + result.stderr
+    assert "起動引数に1回だけ" in result.stderr
+    assert protected_file.exists()
+    assert not basetemp.exists()
+    assert not (basetemp.parent / sweep.OWNER_FILE).exists()
+
+
 def test_release_keeps_interpreter_resource_tracker(tmp_path: pathlib.Path) -> None:
     evidence = tmp_path / "evidence.json"
     (tmp_path / "tracker_test.py").write_text(

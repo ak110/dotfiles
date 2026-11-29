@@ -55,6 +55,7 @@ from agent_toolkit._testing import git_repository as _git_repository
 from agent_toolkit._testing.logging_support import isolated_agents_server_logging
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.wi_mutations_support import _AGENT_ENVIRONMENT_VARIABLES
+from pytools._internal import pytest_verification_area
 
 local_time_jst = session_evidence_support.local_time_jst
 
@@ -347,6 +348,23 @@ def reclaim_stale_pytest_fixtures() -> list[pathlib.Path]:
     return reclaimed
 
 
+def _claim_verification_basetemp(config: pytest.Config) -> None:
+    effective = config.option.basetemp or ""
+    supplied = pytest_verification_area.basetemps(config.invocation_params.args)
+    if not any(pytest_verification_area.reserved(value) for value in [effective, *supplied]):
+        return
+    if (
+        supplied != [effective]
+        or os.environ.get("PYTEST_ADDOPTS", "").strip()
+        or pytest_verification_area.basetemps(config.getini("addopts"))
+    ):
+        raise pytest.UsageError("専用--basetempは設定やPYTEST_ADDOPTSで追加せず、起動引数に1回だけ指定する")
+    try:
+        pytest_verification_area.claim(pytest_verification_area.fixtures(effective))
+    except (ValueError, OSError) as error:
+        raise pytest.UsageError(f"pytestの専用領域を確保できない: {error}") from error
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     """共有検証の所有と一時領域をpytestの寿命へ結び、配布CLIの依存環境の保存先を固定する。
@@ -367,6 +385,8 @@ def pytest_configure(config: pytest.Config) -> None:
     stack = contextlib.ExitStack()
     config.add_cleanup(stack.close)
     worker = hasattr(config, "workerinput")
+    if not worker and config.option.basetemp is not None:
+        _claim_verification_basetemp(config)
     # 最外側のpytestは開始から子孫の回収まで実行枠を保持し、試験の途中では待機者へ譲らない。
     # workerと入れ子の実行は、共有APIが祖先の所有を検証して継承する。
     # 収集だけの実行（`--collect-only`）は試験を実行せず、枠が守る外部ツールも起動しないため、枠を取らない。

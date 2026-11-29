@@ -223,7 +223,15 @@ Codexの中断と代替起動は`agent-toolkit:atk-mode/playbooks/delegation-rec
    継続か新規起動かの判断と、停止や反復の原因になった既存の不良の処置は、`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`で行う。
    停滞を確定して止める時は、対象ごとに根拠を記録してから止める。
    Claude Codeでは`atk run-script record-stall-detection -- --session-id <現在のCLAUDE_CODE_SESSION_ID> --task-id <停止対象の完全なタスクID>`が記録を作り、終了コード0を返した対象だけを止められる。
-8. `kill`か`send_message`の配送が再発行しても確定しない時は、同じ前提で再発行を重ねず、`show`の`owner_server_instance`と`queried_server_instance`を比べる。
+8. 単発・一括とも`send_message`の応答で宛先ごとの受付結果を確かめる。
+   `steered`はキューへの受付、`reply_started`は返信turnの開始を示す。
+   どちらも再送しない。
+   到達の確認が必要なら`show`の`seconds_since_activity`・`active_tool_uses`の変化や受信側の記録を確かめる。
+   配送前の拒否や`reply_failed`は確定未配送、`reply_ambiguous`や応答喪失は成否不明とする。
+   `kill`か`send_message`の成否が不明なら再送せず、`show`の`owner_server_instance`と`queried_server_instance`を比べ、必要なら受信側の記録を見る。
+   一覧の`operation_unavailable`は現在の接続では操作できない理由と回復操作を示す。
+   統括は確定未配送と成否不明の宛先を、診断と次の操作とともに既存の進捗点検に残す。
+   確定未配送の宛先だけを、原因の解消後に再送できる。
    `show`や`list`も応答しなければ、照会を待つ代わりに`agent-toolkit:atk-mode/references/delegation-wait-anomalies.md`「管理サービスへの操作が応答しない場合」へ進む。
    - 別の世代かプロセスが所有していれば、その世代の退出か移譲を待つか、所有プロセスを処置する。
      処置の前に、委譲先が保存した成果（引き継ぎ記録、結果ファイル、作業ツリーの差分）の所在を確かめて保全する。
