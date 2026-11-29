@@ -86,6 +86,7 @@
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
+| 計画の準備、実装の完了、質問の下書き、続行不能、統合の準備と完了の返却を受領する前 | `agent-toolkit:atk-mode/playbooks/lane-receipt.md` |
 | 統合の返却が、mergeの競合で必要な判断か、統合先との組合せだけで起きた変更範囲の検証の失敗への是正commitを示す時 | `agent-toolkit:atk-mode/playbooks/process-wi-lanes.md` |
 | 統合の返却で検証結果の警告の判定を受領する時 | `agent-toolkit:atk-mode/references/lane-integration-format.md` |
 
@@ -125,7 +126,8 @@ UWI保存状況: <原稿の絶対パスと保存済みUWI名を対にしたJSON�
 
 ## 条件と行動
 
-返却を受けたら、`agent-toolkit:atk-mode/playbooks/lane-receipt.md`の下表が示す節と、その判断に必要な参照先だけを読む。
+返却を受けたら、取得済みの`agent-toolkit:atk-mode/playbooks/lane-receipt.md`の下表が示す節を使う。
+同じ版の本文は読み直さず、参照先はその判断に必要な資料を選ぶ。
 
 | 返却か場面 | 進む節 | 送る継続の指示 |
 | --- | --- | --- |

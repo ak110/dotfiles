@@ -49,6 +49,7 @@
 | 差分外の不良を受領して対処時機を決める前 | `agent-toolkit:atk-mode/playbooks/delegation-receiving.md` |
 | process-wi中に差分外の既存不良や正式改善AWIを受領した時 | `agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md` |
 
+- 初回の起動前に、実装担当はプロジェクトが変更範囲に求める型・lintを済ませ、対象版の検証結果を渡す。
 - レビューの後にHEADが変わった時は`agent-toolkit:atk-mode/references/exec-review-head-update.md`を読む。
 - `review_contract`の生成は`agent-toolkit:atk-mode/references/review-contract.md`、判定行の形式は`agent-toolkit:atk-mode/references/review-record.md`にある。
 - 指摘管理表のパス・保存・操作は`agent-toolkit:atk-mode/references/review-record-table.md`にある。
