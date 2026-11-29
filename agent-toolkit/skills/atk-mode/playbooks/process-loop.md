@@ -22,6 +22,10 @@
    省略された場合は失敗なしとは判定せず、手動の確認で代用しない。
    新たに保存したWIもキューの確認に含める。
    常駐では候補の有無にかかわらず、30分点検の時機に達したら待機の前に[継続中の公開と更新](../references/orchestrator-runtime.md#継続中の公開と更新)に従って点検する。
+   既存の引き継ぎがあれば、`atk run-script session-review-prepare -- --phase-only --phase-handoff <記録>`で工程の所要を点検する。
+   検証の実行記録と各回の終了時のレビュー状態JSONは`--phase-run`、比較できる健全な記録は`--phase-reference-handoff`で渡す。
+   レビューの状態は`agents_server`の`show(verbose=True)`から、開始・更新時刻とturn番号を含む結果を使う。
+   終了の記録がない工程は担当の状態と外部待ちを読み、続行が止まっていれば回復を先に行う。
    次の公開単位が無くても、同節のリリース判定から対象プロジェクトの手順へ進む。
    ホスト本体のバージョンと稼働開始からの経過時間も手順5の条件で点検し、公開の有無によらず本人再開を判定する。
    期限前に終了する時の引き継ぎは、`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`「公開状態の検収と再起動」に従う。

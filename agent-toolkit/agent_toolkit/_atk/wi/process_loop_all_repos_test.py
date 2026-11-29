@@ -109,9 +109,14 @@ def test_processing_candidates_and_lane_limit(tmp_path: pathlib.Path, monkeypatc
     one = repositories[0]
     two = repositories[1]
     _write(notes, "external.md", two.repo_id)
-    for number in range(10):
-        _write(notes, f"processing-{number:02}.md", one.repo_id, state="processing", extra="depends_on: [external.md]\n")
-    _write(notes, "blocked-inbox.md", one.repo_id, extra="depends_on: [external.md]\n")
+    for number in range(8):
+        _write(notes, f"ready-{number:02}.md", one.repo_id, state="processing")
+    _write(notes, "external-processing.md", one.repo_id, state="processing", extra="depends_on: [external.md]\n")
+    _write(notes, "external-descendant.md", one.repo_id, extra="depends_on: [external-processing.md]\n")
+    _write(notes, "cooldown-processing.md", one.repo_id, state="processing", extra="cooldown_until: '2099-01-01T00:00:00Z'\n")
+    _write(notes, "cooldown-descendant.md", one.repo_id, extra="depends_on: [cooldown-processing.md]\n")
+    _write(notes, "internal-processing.md", one.repo_id, state="processing", extra="depends_on: [ready-00.md]\n")
+    _write(notes, "internal-descendant.md", one.repo_id, extra="depends_on: [internal-processing.md]\n")
     run_skill = notes / "processing" / "run-skill.md"
     run_skill.write_text(
         f"---\ntype: uwi\ntarget_repo: {one.repo_id}\nsource: run-skill\n"
@@ -123,12 +128,14 @@ def test_processing_candidates_and_lane_limit(tmp_path: pathlib.Path, monkeypatc
     assert snapshot.lane_limit == 2
     records = snapshot.candidate_records()
     assert len(records) == 11
-    assert "run-skill.md" in {record["filename"] for record in records}
+    assert {record["filename"] for record in records} == {
+        "run-skill.md",
+        "internal-processing.md",
+        "internal-descendant.md",
+        *(f"ready-{number:02}.md" for number in range(8)),
+    }
     assert all(
         {"filename", "target_repo", "ready", "blocked_reason", "source", "summary", "body", "staleness"} <= record.keys()
         for record in records
     )
-    assert (
-        next(record for record in records if record["filename"] == "processing-00.md")["blocked_reason"]
-        == "dependency-unmet-external"
-    )
+    assert snapshot.readiness.internal_dependency_waits == ("internal-descendant.md", "internal-processing.md")

@@ -34,7 +34,7 @@
    開始後は[開始後に追加されたWIの確認](process-wi-immediate-fix.md#開始後に追加されたwiの確認)に従い、進捗点検と公開単位の検収のたびに担当の過不足を見直す。
    初回・追加・再開とも、`process-loop`で[後続に使う改善の先行](process-loop.md#後続に使う改善の先行)を選んだ時は、同節で着手できる項目だけを起動・追送する。
    対象ごとに、処理可能で未着手のWIと稼働中の担当に割り当たっていない`processing`のWIの件数を、`atk agents list`と選定原本で確かめた稼働中のリポジトリ担当・レーンの数と比べる。
-   担当のない対象に担当を起動し、担当がいる対象には重複しない未着手WIと引き継げる未完WIを送る。
+   担当のない対象は担当を起動し、稼働中の担当には未着手WIと引き継げる未完WIを[宛先ごとの配送結果を確かめる手順](delegation-waiting.md#停滞の検知と巻き取り)で重複なく送る。
    前の担当が稼働中と分かっている`processing`は起動・追加に渡さず、その他の担当付き`processing`は[処理対象の決定](process-wi-selection.md#処理対象の決定)に従って `atk wi take-over` で引き継げた項目だけ保存済みの再開位置から続ける。
    `atk agents list`にいないだけでは終了とは判断せず、開始時の集合と有効な選定・所有を保ち、レーン上限は追加時点の算定を使う。
 
@@ -48,8 +48,8 @@
 - 候補と選定の項目は`candidate_file`、`snapshot_file`、`readiness`、`lane_limit`である。
 - 対象別のレーン操作の識別子は`lane_session_id`に置く。
 
-1. 開始時の候補は、本文と鮮度を含む`candidate_file`の原本を再取得せずにそのまま使う。
-   `pick-wi-check --candidate-file`にはその絶対パスを渡し、受け取ったreadinessの診断も含めて着手の可否を判定する。
+1. 開始時の候補には統括が取得した`candidate_file`を使う。
+   `pick-wi-check --generate --candidate-file <candidate_fileの絶対パス>`に同じ対象worktreeを指定する。
    足りない本文と依存先だけを通常のキューのCLIで補う。
 2. 新規と既存の区別には受け取った`snapshot_file`（初回の取得と同じ全状態・全種別の識別子の集合）を使い、本文を持つ候補一覧とは別に持つ。
    本人再開時も初回の集合を引き継ぎ、欠落か破損があれば原本を回復する。

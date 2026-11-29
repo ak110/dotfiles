@@ -15,7 +15,8 @@
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
-シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」の形式と3分類に従う。
+
+シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」に従う。
 Codexでは、共有枠を取る構成のpyfltr検証を、検査の所要にかかわらず初回からCLIで起動する。
 呼出元のmanaged-tempに実行専用のprefixを決め、標準出力・標準エラー・終了コードを別々に残す。
 次は同じ実行の起動応答を失っても結果を読み直せるBashの例である。
@@ -23,7 +24,7 @@ Codexでは、共有枠を取る構成のpyfltr検証を、検査の所要にか
 ```bash
 prefix=/absolute/managed-temp/unique-verification
 rc=0
-uv run --frozen pyfltr run --output-format=jsonl "$@" > "$prefix.out" 2> "$prefix.err" || rc=$?
+atk run-script verification -- run --output-format=jsonl "$@" > "$prefix.out" 2> "$prefix.err" || rc=$?
 printf '%s\n' "$rc" > "$prefix.exit.pending"
 mv -- "$prefix.exit.pending" "$prefix.exit"
 exit "$rc"
@@ -52,11 +53,21 @@ exit "$rc"
    検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他へ展開する。
    `uv run --frozen pyfltr run --no-fix --commands=comment-check <代表ファイルの絶対パス>`。
    対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する。
-   通常の静的チェックをpytestより先に通す。
-   `uv run --frozen pyfltr run --disable pytest <対象ファイルの絶対パス>`を失敗が無くなるまで直し、再実行は`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」に従う。
-   pyfltrは1回の実行の間ずっと枠を持つため、静的チェックで失敗する実行にpytestを含めると枠を数分ずつ無駄に占める（2026年11月12日の同時数12では、失敗した`pyfltr run`18件のうち12件が静的チェックだけの失敗で、その12件でもpytestが流れていた）。
+   変更したPythonファイルのコメントは重い検証やcommitの前に `uv run --frozen python -m pyfltr.comment_check <変更したPythonファイル...>` で確かめる。
+   commitのhookではコメントと生成物の同期を先に確認し、失敗時は全検証を起動しない。
+   静的チェックで修正が見込まれる時は該当チェックを先に実行する。
+   最終検証と同じ条件で再利用できる結果まで実行するなら、後続へ引き継ぐargvと成功記録を使う。
 4. commitする内容を確定してから、pytestを含む実行を1回行う。
-   上記の条件でMCPの`run`へパスを渡すかCLIで起動し、`--commands`は指定しない。
+   変更予定のない静的チェックを先に行う場合は、commitした内容で次を実行する。
+
+   ```text
+   atk run-script verify-command -- -- uv run --frozen pyfltr run --no-fix --no-always-targets --disable=pytest --output-format=jsonl <対象...>
+   ```
+
+   対象と実効設定が同じ後続工程では、同じargvに `verify-command -- --reuse <record_path> --` を使う。
+   保存した静的チェックの結果を渡す。
+   pytestは同じ対象に `--commands=pytest` で実行する。
+   静的チェックを分けていない時は通常の一括検証を1回行う。
    失敗を確定したら直して同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更した契約を使うテストを実行する（pyfltr 3.31.0以降）。
    全量は統合後のdevelop CIで実行する。
@@ -84,6 +95,15 @@ exit "$rc"
      `hypothesis` は後続の引数をpytestへ渡す。
      既存の出力へ記録を後付けせず、直接起動の出力や生成後に編集したものは保持する。
 6. commitする。
+   ステージ済みの変更を先にhookと同じ条件で静的検証する時は、次の操作で結果を保持する。
+
+   ```text
+   UV_PROJECT_ENVIRONMENT=.venv uv run --frozen python scripts/pyfltr_precommit.py --static-record <managed-tempの記録先> <ステージ済みの対象...>
+   ```
+
+   commitの環境変数 `DOTFILES_PRECOMMIT_STATIC_RECORD` に保存された絶対パスを渡す。
+   indexの内容・パス・実効設定が一致する場合は確かめた静的検証だけを外し、必要なpytestを行う。
+   コメントと生成物の先行確認は保つ。
    commitのhookは`pyfltr fast`を実行し、`develop`・`master`・`main`以外のブランチではpytestを外す。
    統合先のブランチでも、同じ内容でpytestが成功した`pyfltr run`があればpytestを外す（判定の条件は`scripts/pyfltr_precommit.py`の冒頭）。
    統合先のブランチで、pytestを含む実行の後にファイルを変えた場合と、commitしない差分を作業ツリーに残した場合は、hookがpytestを再び実行するため、含めない差分は先に別のcommitへ分けるか作業ツリーから外す。
@@ -98,6 +118,11 @@ exit "$rc"
      検証対象は`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」「ローカルとCIの分担」に従い、競合解消に関わるテストとdevelop CIが実行しないチェックを含める。
    - 起動の前に`uv run --frozen python scripts/pyfltr_precommit.py --check-argv '<予定argvのJSON配列>' --consumer-review <判定JSONの絶対パス>`で引数と必須の範囲を確かめる。
      argvは`["run", "--no-fix", "--no-always-targets", "--commands=...", "<対象パス>"]`の形とし、曖昧な候補が無ければ`--consumer-review`を省く。
+   - pytestの一時領域を分ける時は、現在のセッションのmanaged-temp直下に`mktemp -d "$session_temp/pytest-verification-XXXXXXXX"`で空の親を作る。
+     その親の直下の`fixtures`を`--pytest-args "--basetemp '$area/fixtures'"`で予定argvと実行の両方へ渡す（`area`は作成した親の絶対パス）。
+     起動時の`PYTEST_ADDOPTS`は空にする。
+     実行ごとに新しい親を使い、`--verify-run`が成功するまで親とその中身を残す。
+     `--verify-run`は予定と実行記録が同じ専用領域を指し、その実行で使われたことも確かめる。
    - 合成版の検証では、最新の統合先をmergeした後、同じ統合先の完全OIDを候補列挙、`--check-argv`、`--verify-run`の`--against`へ渡す。
      合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`pyright`を実行する。
      統合先が進んだ場合は新しい組で対象を確かめ、入力が変わった証拠だけを取り直す。
@@ -163,6 +188,18 @@ exit "$rc"
    少数の独立した失敗を1回で集めつつ、共通の準備の不具合で全テストが失敗した時の出力を有限に抑えるためである（失敗が10件に達すると打ち切られ、未実行のテストが残ることがある。xdistの実行中のテストにより最終の失敗数は10件を超えうる）。
    対象の選定は`agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
    `addopts`の値5、限定の検証と失敗箇所の再確認、`make test`の通常の起動、CIの`--maxfail=0`、時間の上限はそのまま使う。
+
+### レーンのブラウザー受入
+
+レーンの実ブラウザー受入は、変更した操作・共通部品の利用側に関わるファイルかpytestのnode IDを指定する。
+ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
+
+```text
+env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin -m browser <ファイルかnode ID...>
+```
+
+初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
+レーンは選んだ試験を実ブラウザーで実行し、全量はCIに任せる。
 
 ## テストとCIの所要基準
 

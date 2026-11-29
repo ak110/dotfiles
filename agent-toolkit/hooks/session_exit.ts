@@ -1,7 +1,7 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface, On } from "claude-code";
 import { automatedMessage, changedWarning, startNextTurn } from "./automated_message.ts";
-import { isMarked, mountPeriodicRecheck, parseCronJobs, parseSchedule } from "./periodic_recheck.ts";
+import { isMarked, mountPeriodicRecheck, parseCronJobs } from "./periodic_recheck.ts";
 
 const SESSION_ID = /^[A-Za-z0-9_-]+$/;
 
@@ -71,13 +71,8 @@ export async function collectCommonTasks($: EngineInterface): Promise<string | n
     if (listed.isError === true) return cleanupWarning(`CronList: ${listed.text ?? "一覧取得エラー"}`);
     const marked = parseCronJobs(listed.result).filter((job) => job.durable !== true && isMarked(job.prompt));
     if (marked.length === 0) return null;
-    const root = $.plugin.root;
-    const schedule = await $.process.run(
-      pluginLaunchCommand(root, "agent_toolkit/atk.py", ["wait-schedule"]),
-      { timeoutMs: 60_000 },
-    );
-    const common = schedule.exitCode === 0 ? parseSchedule(schedule.stdout) : undefined;
-    if (!common) return cleanupWarning(`共通promptの取得失敗: ${schedule.stderr.trim() || schedule.exitCode}`);
+    const common = await readCommonPrompt($);
+    if (common.prompt === undefined) return cleanupWarning(`共通promptの取得失敗: ${common.error}`);
     const failures: string[] = [];
     for (const job of marked) {
       if (job.prompt !== common.prompt) continue;
@@ -142,12 +137,23 @@ async function hasOtherCrons($: EngineInterface): Promise<boolean> {
   if (listed.deny !== undefined || listed.isError === true) return true;
   const jobs = parseCronJobs(listed.result).filter((job) => job.durable !== true);
   if (!jobs.length) return false;
-  const schedule = await $.process.run(
-    pluginLaunchCommand($.plugin.root, "agent_toolkit/atk.py", ["wait-schedule"]),
+  const { prompt } = await readCommonPrompt($);
+  return prompt === undefined || jobs.some((job) => job.prompt !== prompt);
+}
+
+async function readCommonPrompt($: EngineInterface): Promise<{ prompt: string } | { prompt?: undefined; error: string }> {
+  const result = await $.process.run(
+    pluginLaunchCommand($.plugin.root, "agent_toolkit/atk.py", ["wait-schedule", "--prompt-only"]),
     { timeoutMs: 60_000 },
   );
-  const common = schedule.exitCode === 0 && !schedule.isStdoutTruncated ? parseSchedule(schedule.stdout) : undefined;
-  return !common || jobs.some((job) => job.prompt !== common.prompt);
+  if (result.exitCode !== 0) return { error: result.stderr.trim() || String(result.exitCode) };
+  if (!result.isStdoutTruncated) {
+    try {
+      const prompt: unknown = JSON.parse(result.stdout);
+      if (typeof prompt === "string" && isMarked(prompt)) return { prompt };
+    } catch {}
+  }
+  return { error: "有効な共通promptが返らなかった" };
 }
 
 async function completeAndExit(

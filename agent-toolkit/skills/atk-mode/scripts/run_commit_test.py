@@ -11,8 +11,10 @@ import psutil
 import pytest
 import yaml
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import commit_hook_environment, process_tree
+from agent_toolkit._hooks.pretooluse import commit_identity
 from agent_toolkit._testing import git_repository
+from pyfltr.command import execution_slot
 
 
 @pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
@@ -37,6 +39,63 @@ def test_public_commit_forwards_git_exit_code(tmp_path: pathlib.Path, monkeypatc
     assert marker.read_text(encoding="utf-8") == "rejected"
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     assert git_repository.git_output(repo, "show", ":tracked") == "changed"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+def test_public_commit_rejects_message_before_waiting_for_slot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", files={"tracked": "base"}, commit_message="基点")
+    hooks = tmp_path / "atk-hooks"
+    hooks.mkdir()
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("CODEX_THREAD_ID", "commit-slot-test")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv(commit_hook_environment.HOOKS_ENV, str(hooks))
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", commit_hook_environment.config_parameter(hooks))
+    monkeypatch.delenv(commit_hook_environment.CLAUDE_ACTOR_ENV, raising=False)
+    commit_identity.record_commit_observation(
+        {"session_id": "commit-slot-test", "model": "gpt-6.2-sol", "effort": "medium"}, is_codex=True
+    )
+
+    def unexpected_wait(*_args, **_kwargs):
+        pytest.fail("メッセージの拒否に共有検証枠は不要")
+
+    monkeypatch.setattr(execution_slot, "hold", unexpected_wait)
+    args = ["--timeout", "10", "--", "--allow-empty", "-m", "fix: 帰属trailerなし"]
+    assert run_script.dispatch(argparse.Namespace(script_name="commit-with-timeout", script_args=args)) == 1
+    assert "検証枠を待つ前" in capfd.readouterr().err
+
+
+@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.parametrize("remaining", [[], ["fixture: child remains"]])
+def test_precheck_reclaims_same_children_before_returning_failure(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], remaining: list[str]
+) -> None:
+    error = process_tree.ReclaimError(["fixture: original"], [], context="precheck")
+    calls: list[process_tree.ReclaimError] = []
+
+    def precheck(*_args, **_kwargs):
+        raise error
+
+    def retry(failure):
+        calls.append(failure)
+        return remaining
+
+    def unexpected_wait(*_args, **_kwargs):
+        pytest.fail("子孫の回収を試みた事前検査はcommitへ進まない")
+
+    monkeypatch.setattr(commit_hook_environment, "message_precheck_command", lambda *_args: ["precheck"])
+    monkeypatch.setattr(process_tree, "run_with_timeout", precheck)
+    monkeypatch.setattr(process_tree.ReclaimError, "retry", retry)
+    monkeypatch.setattr(execution_slot, "hold", unexpected_wait)
+    args = argparse.Namespace(script_name="commit-with-timeout", script_args=["--timeout", "10", "--", "-m", "確認"])
+
+    assert run_script.dispatch(args) == 125
+    assert calls == [error]
+    diagnostic = capfd.readouterr().err
+    assert "同じcommit-with-timeoutを再実行" in diagnostic
+    assert ("fixture: child remains" in diagnostic) is bool(remaining)
 
 
 def _holds_resources(process: psutil.Process) -> bool:

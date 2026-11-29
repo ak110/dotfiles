@@ -26,7 +26,6 @@
 `plan-check` は、一覧のWI本文をprivate-notesから読み、印が必要なAWIの印と、編集するエージェント向け文書のパス（`--agent-rule-path`）を検査する。
 `source: user` には事前の印を求めない。
 変更範囲の検証コマンド、進捗、検証結果、再開の情報、詳細化しないWIの`形式検証の判定:`の行は、引き継ぎ記録へ書く（`agent-toolkit:atk-mode/references/work-contract.md`「引き継ぎ記録」）。
-予測補正記録は対象AWIの本文へ保存する（`agent-toolkit:atk-mode/references/process-wi-selection-estimates.md`「予測補正記録」）。
 WI実装commitの対応は対応記録ファイル（`agent-toolkit:atk-mode/references/commit-wi-records.md`）へ保存する。
 
 実装着手後は、計画に載せたAWIの基準本文を変えない。

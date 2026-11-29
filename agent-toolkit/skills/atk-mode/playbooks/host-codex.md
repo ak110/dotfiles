@@ -102,7 +102,10 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 2. PowerShellでは標準出力も`[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)`でUTF-8にする。
    同じコマンドで続けて`[Console]::Write((Get-Content -LiteralPath '<絶対パス>' -Raw -Encoding utf8 -ErrorAction Stop))`を実行して全文を読む。
    行範囲は同じ出力設定で`-Raw`を外し、`Get-Content`の結果を`Select-Object -Skip <開始行-1> -First <行数> | ForEach-Object { [Console]::WriteLine($_) }`に渡す。
-3. 内側・外側の出力枠は資料とツールの制約に合わせる。
+3. 全文を読む前にファイルの大きさを確かめ、内側の`exec_command`の`max_output_tokens`と外側の`functions.exec`の出力上限の両方に収まる単位で読む。
+   UTF-8で約30KBまでの規範ファイル1件なら、内外とも10,000トークンを目安にする。
+   合計が両方に収まると判断できない複数のファイルを1回の`cat`に連結しない。
+   1ファイルでも収まらない時は、`agent-basics:writing-standards/references/read-method.md`の分割取得に従い、まだ受け取っていない行範囲だけを取る。
 4. 本文を受け取ったかは、実際に受信した範囲を要求と比べて決める。
    外側の`functions.exec`だけで起きた出力の省略は、内側の`exec_command`のPostToolUseでは捕捉されない。
    hookの通知の有無、内側の実行結果、コマンド文字列、終了コードは、本文を受け取った証明から外す。

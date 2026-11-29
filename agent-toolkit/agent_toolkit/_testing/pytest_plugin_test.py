@@ -151,8 +151,9 @@ def test_pytest_owns_fixture_directory_and_reclaims_children(tmp_path: pathlib.P
     argv = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-o", "addopts=", "-p", pytest_plugin.__name__]
     if mode == "xdist":
         argv.extend(["-p", "xdist.plugin", "-n", "2"])
-    explicit = tmp_path / "caller-owned"
+    explicit = tmp_path / "pytest-verification-outer" / "fixtures" / "caller-owned"
     if mode == "explicit":
+        explicit.parent.mkdir(parents=True)
         argv.extend(["--basetemp", str(explicit)])
     result = subprocess.run(
         [*argv, "--junitxml", str(tmp_path / "junit.xml"), str(probe)],

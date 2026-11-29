@@ -1,8 +1,9 @@
 # 選定の所要見込みと補正
 
-選定メインは全候補を保ったまま、配分上限、全工程の所要見込み、時間目標との比較を決める。
-実績を記録する担当は「予測補正記録」を使い、後続の選定は「見込みの補正の算出」で実測を使う。
-欄と省略の扱いは`agent-toolkit:atk-mode/references/process-wi-selection-format.md`にある。
+この資料は旧形式の選定・予測補正の履歴を読むために使う。
+新しい選定、追加、最終化では秒数や補正を計算・転記しない。
+
+欄の形と省略規則は`agent-toolkit:atk-mode/references/process-wi-selection-format.md`「選定結果の書式」にある。
 
 ## 全工程と通常対象の算定
 
