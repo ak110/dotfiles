@@ -813,10 +813,11 @@ class _DescendantFiles:
         if before is not None and before == self._stamp:
             self._stamp = self.directory_stamp()
 
-    def live_hosts(self, own_path: pathlib.Path) -> set[str]:
+    def live_hosts(self, own_path: pathlib.Path, *, refresh_paths: bool = False) -> set[str]:
         now = time.monotonic()
         stamp = _file_stamp(self._directory)
-        if stamp != self._stamp or now >= self._next_scan:
+        listed = refresh_paths or stamp != self._stamp or now >= self._next_scan
+        if listed:
             self._paths = tuple(sorted(self._directory.glob("*.json")))
             paths = set(self._paths)
             self._observed = {path: cached for path, cached in self._observed.items() if path in paths}
@@ -825,12 +826,13 @@ class _DescendantFiles:
         cutoff = status_reader.heartbeat_cutoff()
         now_ns = time.time_ns()
         children: dict[str, list[tuple[str, str]]] = {}
+        topology_changed = False
         for path in self._paths:
             if path == own_path:
                 continue
             file_stamp = _file_stamp(path)
             if file_stamp is None:
-                self._observed.pop(path, None)
+                topology_changed |= self._observed.pop(path, None) is not None
                 continue
             cached = self._observed.get(path)
             if cached is not None and cached[0] == file_stamp and (cached[2] == 0 or now_ns < cached[2]):
@@ -841,6 +843,9 @@ class _DescendantFiles:
                     self._observed.pop(path, None)
                     continue
                 entry = _status_entry(payload)
+                before = cached[1][1:] if cached is not None and cached[1] is not None else None
+                after = entry[1:] if entry is not None else None
+                topology_changed |= before != after
                 sec = 1_000_000_000
                 unstable_until = max((ns + sec for ns in file_stamp[-2:] if ns % sec == 0 and ns + sec > now_ns), default=0)
                 self._observed[path] = file_stamp, entry, unstable_until
@@ -848,6 +853,8 @@ class _DescendantFiles:
                 heartbeat, host, sessions = entry
                 if host is not None and (heartbeat is None or heartbeat >= cutoff):
                     children.setdefault(host, []).extend(sessions)
+        if topology_changed and not listed:
+            return self.live_hosts(own_path, refresh_paths=True)
         return _live_hosts(children)
 
 
