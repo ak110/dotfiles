@@ -7,6 +7,7 @@ from typing import Any
 
 from agent_toolkit._atk import wait_ci_forge
 from agent_toolkit._atk.wait_ci_records import RunListError
+from agent_toolkit._common import process_tree
 
 _MAX_JOBS = 3
 _MAX_NAMES = 10
@@ -27,7 +28,7 @@ def failed_names(log: str) -> list[str]:
 def _github_log(location: str, job: Mapping[str, Any], timeout: float) -> str:
     target = wait_ci_forge._parse_repository(location)  # pylint: disable=protected-access
     repo = target.project_path if target.hostname in (None, "github.com") else f"{target.hostname}/{target.project_path}"
-    result = subprocess.run(
+    result = process_tree.run_with_timeout(
         ["gh", "run", "view", "--repo", repo, "--job", str(job["databaseId"]), "--log-failed"],
         capture_output=True,
         timeout=timeout,
@@ -61,7 +62,7 @@ def describe(
         for job in failed_jobs[:_MAX_JOBS]:
             try:
                 tests.extend(name for name in failed_names(_github_log(location, job, timeout)) if name not in tests)
-            except OSError, subprocess.SubprocessError, KeyError:
+            except OSError, subprocess.SubprocessError, KeyError, process_tree.ReclaimError:
                 continue
     if tests:
         omitted = len(tests) - _MAX_NAMES
