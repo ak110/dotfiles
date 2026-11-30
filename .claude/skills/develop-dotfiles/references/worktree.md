@@ -7,7 +7,7 @@
 1. 恒久的な作業ツリーと、検証後に回収する複製を分ける。
    - 回収予定の検証用複製は、managed-tempの一時ルート直下に`mktemp -d '<一時ルート>/<用途>-XXXXXXXX'`で作った領域へ`git worktree add --detach`で作る。
      通常のファイルコピーで複製すると、内部の`.claude/worktrees/`や`.venv`まで実容量で複製してしまう。
-   - 一時複製でWindowsの更新を最後まで試す場合は、[Windowsの更新を最後まで試す](verification.md#windowsの更新を最後まで試す)を使う。
+   - 一時複製でWindowsの更新を最後まで試す場合は、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「Windowsの更新を最後まで試す」を使う。
    - 回収予定の領域ではローカルの依存の同期だけを行い、Git hookとテンプレートは既存の設定を使う。
      共有CLIの導入元と共通のGit設定は、領域の回収後も残す必要がある。
      そのため`mise run bootstrap`、`mise bootstrap`、`make setup`、`uv tool install --editable`、`prek install`、`git config --local commit.template`は恒久的に使う作業ツリーの初期設定に限る。
@@ -37,4 +37,4 @@
    - worktreeのコードから`agents_server`を直接起動する確認では、起動元とその子に専用の状態領域を渡す。
      Linuxは`XDG_STATE_HOME`、Windowsは`LOCALAPPDATA`を`managed-temp`内の専用ディレクトリの絶対パスに設定する。
      通常の委譲の世代登録簿を使わない。
-5. 作業を終え、起動したプロセスが終了したら、`git worktree remove`と`rm -r -- <作成した絶対パス>`で一時領域を回収する（原則7、`agent-basics:writing-standards/references/quality-principles-ownership.md`）。
+5. 作業を終え、起動したプロセスが終了したら、`git worktree remove`と`rm -r -- <作成した絶対パス>`で一時領域を回収する（原則7、`agent-basics:quality-principles/references/ownership.md`）。

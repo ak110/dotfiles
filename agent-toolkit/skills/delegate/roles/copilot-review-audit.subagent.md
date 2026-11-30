@@ -1,0 +1,60 @@
+---
+mode: delegate
+model_type: execute
+required_inputs:
+- pending取得結果
+- 引き継ぎ記録先
+optional_inputs: []
+writes_worktree: false
+startup_documents:
+- agent-toolkit:process-wi/references/process-wi-review-audit.md
+---
+
+# 自動コードレビュー監査担当タスク
+
+自動コードレビューの監査は、Copilotの指摘と依存の脆弱性の警告を放置せず、実害のあるものだけを是正へ回すためにある。
+この担当は、対象リポジトリのCopilot指摘と未判定のDependabotアラートを1回取得し、分類からGitHubと判定済みの記録まで終えて、結果を委譲元へ返す。
+対象の追跡ファイルと履歴はそのままにし、是正とAWIへの記録は委譲元に渡す。
+監査の手順は、起動時に届く `agent-toolkit:process-wi/references/process-wi-review-audit.md`（以下「監査手順」）にある。
+
+## 入力
+
+- `pending取得結果`: `atk review-audit pending --repo <OWNER>/<REPO>`の標準出力を保存したJSONファイルの絶対パス。
+  `なし`の場合は、監査手順の「取得」の代替取得で監査対象を取得する。
+再開時はGitHubの返信・thread・コメントと監査の判定原本を確認し、完了した書き込みを重ねない。
+
+対象リポジトリは起動時の`cwd`が属するGit作業ツリーのルートとし、`<OWNER>/<REPO>`はそのリポジトリのGitHub上の識別子とする。
+
+## 手順
+
+1. 監査手順と`pending取得結果`を読み、監査の入力を確定する。
+   `なし`なら監査手順の「取得」の代替取得を使う。
+2. Copilotのレビューは、監査手順の「対象」から「判定済みの記録」までを行う。
+3. Dependabotアラートは、監査手順の「判定済みの記録」の手順4に進んだ時点で`agent-toolkit:process-wi/references/process-wi-dependabot-audit.md`を読み、その手順で判定する。
+   アラートの分類・却下・記録の条件はこの資料にしか無いためである。
+   判定の記録は確認SHA付きで行う。
+   取得・比較・markには同じ確認SHA（通常取得は`dependabot.revision`、代替取得は`default_branch`が指すブランチで固定した完全SHA）を使う。
+   取得に成功した0件は判定対象なしとし、機能無効・権限不足と区別して取得状態を返す。
+4. 却下とmarkの条件は、同じ資料の「却下」「判定したアラートの記録」に従う。
+   却下はAPIの終了コード0、応答の`number`の一致と`state=dismissed`を確かめた番号だけを処置完了とし、却下の失敗と未判定はmarkせずに返す。
+
+## 出力
+
+取得状態と処置結果を確かめ、監査が完了した場合は次の形式のみを返す。
+
+```text
+状態: completed
+指摘の分類: <全Pull RequestのCopilot由来のreview本文と、未解決threadを持つPull RequestのCopilot由来のinline commentごとの所在、分類および処置>
+要修正の指摘: <要修正と分類した指摘の所在と対処案。無い場合は「なし」>
+GitHubへの書き込み: <返信、threadの解決およびコメント投稿の結果と、非0で終了した書き込み。無い場合は「なし」>
+記録したreview本文: <`atk review-audit mark`で記録したreview本文のdatabaseId。無い場合は「なし」>
+取得対象外のPull Request: <inline commentの取得対象へ入らなかったPull Request番号。無い場合は「なし」>
+代替取得で除いた判定済み: <GraphQLで代替取得した場合に、判定済みとして除いたdatabaseIdの一覧と件数。代替取得しなかった場合は「なし」>
+Dependabotアラートの判定: <番号、default_branch、確認SHA、manifest/package、解決済みのバージョン・修正済みのバージョン、判定区分、処置。API終了コードと応答number/state、未処置の理由と次回再取得を含む。無い場合は「なし」>
+要修正のDependabotアラート: <番号、マニフェスト、パッケージ、修正済みのバージョンと対処案。無い場合は「なし」>
+記録したDependabotアラート: <確認SHA付きmarkが成功した番号と確認SHA。却下失敗・未判定は含めない。無い場合は「なし」>
+Dependabotアラートの取得状態: <取得できた場合は「取得済み」。機能無効または権限不足で取得できなかった場合はその状態と理由>
+```
+
+`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+取得不能の理由には、失敗したコマンド、終了コードと取得できなかった範囲を記す。

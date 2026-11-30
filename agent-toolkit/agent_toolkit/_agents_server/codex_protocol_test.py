@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex, manager
 from agent_toolkit._testing.agents_server_support import install_backend
-from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client
+from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
 # 公開start/waitを実行するため、実backendをテスト用RPCへ接続する。
 # pylint: disable=protected-access
@@ -39,6 +39,8 @@ def test_jsonrpc_diagnostic_redacts_encoded_credentials(info):
 async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, provider_environment, caplog, stage, rpc):
     """合成した拒否のcode・原因を保ち、全記録経路から認証値を取り除く。"""
     del provider_environment
+    if stage == "thread/resume":
+        set_connections(monkeypatch, "credits,subscription,payg")
 
     secrets = [
         "synthetic-bearer-value",

@@ -23,6 +23,12 @@ Codexの非対話起動は`/goal`の行を通常の入力として残し目標�
 この終了分岐を保持しつつ、恒久的な細則はスキルへ集約し、目的文の反復評価と二重保守を抑える。
 未完了で終えた実行は報告保存の同期確認だけを満たし、振り返りbatchの分析成功の検収（`run_skill_batch.py`）と`finish`の保留は従来どおりである。
 
+見つからないスキル名は、モデル候補の決定（codexのモデル一覧の取得を含む）、可用性判定、子セッションの起動より前に失敗させ、近い名前の候補か探す場所を示す（`run_skill_lookup.py`）。
+ホストは無いスキルを指定されても起動して利用枠を消費し、振り返りのスキル（`review-session`）の改名前の名前でも起動した（2026年11月30日の観測）。
+判定はプロジェクトとユーザーの`skills/`と、agent-toolkitと同じ階層にあるプラグインの`skills/`を見る。
+それ以外の導入のプラグインは置き場所をホストへ問い合わせないと分からないため、誤って止めないよう判定しない。
+再開と`atk wi submit`の起動（同名のスキルを持たない作業名を渡す）は判定しない。
+
 子セッションへはprocess-loop用の環境印（`AGENT_TOOLKIT_PROCESS_LOOP_SESSION`と`AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID`）を渡さない。
 印はStopで`atk agents-exit-session`の実行記録を求めるhookを有効にし、そのコマンドは対話型のCLI本体だけを停止対象とするため、最終応答で終わる非対話セッションが時間上限まで終われなくなる。
 起動元がprocess-loopの子でも印を除く。
@@ -34,16 +40,16 @@ Codexの非対話起動は`/goal`の行を通常の入力として残し目標�
 候補判定時のCodex上限は次の候補を先に試し、全候補失敗かつ上限失敗がある場合だけ最も早い解除予定まで待って先頭から判定し直す。
 上限判定は共通層、同じ会話の再開はrun-skill、候補判定はorchestratorが所有する。
 
-報告用UWIの本文作成と内容の十分性の判断は、セッション内の`agent-toolkit:atk-mode/playbooks/report-completion.md`が所有する。
+報告用UWIの本文作成と内容の十分性の判断は、セッション内の`agent-toolkit:report-to-user/SKILL.md`が所有する。
 CLIは子の正常終了に加え、同じ実行IDと`source=run-skill`・`scope=<スキル名>`・`run_skill_report=true`を持つUWI本文のcommitを確かめる。
 upstreamがある場合は実remoteへのpush到達も確かめ、全て成立した場合だけ終了コード0を返す。
 保存未達は終了コード1とし、標準エラーへ診断、ログの所在と次の操作を書く。
 124は時間上限の到達だけに用いる。
 回復時はログの実行IDと対応UWIを確認する。
-未保存なら同じ会話を再開し、完了報告の手順書`agent-toolkit:atk-mode/playbooks/report-completion.md`に従って保存する。
+未保存なら同じ会話を再開し、完了報告の手順書`agent-toolkit:report-to-user/SKILL.md`に従って保存する。
 保存済みならWI保存先のcommit・pushを完了し、次回の実行を待つ。
 過去の実行が投入したUWIは、次回の同じスキルの実行が`source`（`run-skill`）と`scope`（スキル名）で識別して扱う。
-手順は`agent-toolkit/skills/atk-mode/references/answer-transitions.md`「`atk run-skill`の過去の実行のUWI」にある。
+手順は`agent-toolkit/skills/manage-wi/references/answer-transitions.md`「`atk run-skill`の過去の実行のUWI」にある。
 識別には既存のfrontmatterを使い、新しい状態や起動経路は加えない。
 実行ごとのログは状態ディレクトリの`run-skill/`へ置き、各実行の開始時に最終更新から30日を超えたものを削除する。
 数日に1回の起動で同じ組の直近約10回分を調べられる長さとした。

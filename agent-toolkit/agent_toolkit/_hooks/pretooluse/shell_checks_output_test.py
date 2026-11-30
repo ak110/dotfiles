@@ -62,7 +62,7 @@ class TestBashOptionAfterTerminator:
         "command",
         [
             "rg -n -- '-foo' path",
-            "rg -l -F --glob '*.md' -- 'オプション終端' agent-toolkit/skills/atk-mode/playbooks",
+            "rg -l -F --glob '*.md' -- 'オプション終端' docs/development",
             "grep -rn -- '--all' docs",
             "git log --oneline -- path",
             "git diff --stat -- a.py b.py",

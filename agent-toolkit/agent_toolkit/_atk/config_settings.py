@@ -13,7 +13,15 @@ from typing import Any
 
 lazy import platformdirs
 
-from agent_toolkit._common import codex_models, env_values, file_lock, private_notes, runtime_environment, weekly_work
+from agent_toolkit._common import (
+    codex_models,
+    env_values,
+    file_lock,
+    payg_budget,
+    private_notes,
+    runtime_environment,
+    weekly_work,
+)
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.usage_settings import validate_permissions
@@ -21,51 +29,89 @@ lazy from agent_toolkit._atk import config_repositories
 
 CONFIG_FILENAME = "config.json"
 
-MODEL_TYPES = ("execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write")
+MODEL_TYPES = ("execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "cli", "write")
 
 """工程ごとに直接解決するモデル候補列の種別。"""
 
 MODEL_DEFAULTS = {
-    "execute_model": "codex:sol/medium,claude:opus[1m]/medium",
+    "execute_model": "codex:sol/high,claude:opus[1m]/medium",
     "review_model": "codex:sol/medium,claude:sonnet[1m]/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium",
-    "chores_model": "codex:sol/low,claude:sonnet[1m]/low",
-    "chores_fast_model": "codex:luna/low,claude:haiku/low",
-    "orchestrate_model": "claude:opus[1m]/medium,codex:sol/medium",
+    "chores_model": "codex:sol/medium,claude:sonnet[1m]/low",
+    "chores_fast_model": "codex:luna/medium,claude:haiku/low",
+    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
+    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
+PRESET_MODEL_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
 
-PRESET_MODELS = {
+PRESET_ENGINE_PREFERENCE: dict[str, dict[str, str]] = {
     "codex-balanced": {
-        **{key: value for key, value in MODEL_DEFAULTS.items() if key != "write_model"},
-        "execute_model": "claude:opus[1m]/medium,codex:sol/medium",
+        "execute_model": "claude",
+        "review_model": "codex",
+        "review_fast_model": "codex",
+        "chores_model": "codex",
+        "chores_fast_model": "codex",
+        "orchestrate_model": "codex",
+        "cli_model": "claude",
     },
     "codex-near-primary": {
-        **{key: value for key, value in MODEL_DEFAULTS.items() if key != "write_model"},
-        "execute_model": "codex:sol/medium,claude:opus[1m]/medium",
+        "execute_model": "codex",
+        "review_model": "codex",
+        "review_fast_model": "codex",
+        "chores_model": "codex",
+        "chores_fast_model": "codex",
+        "orchestrate_model": "codex",
+        "cli_model": "claude",
     },
     "codex-primary": {
-        **{key: value for key, value in MODEL_DEFAULTS.items() if key != "write_model"},
-        "execute_model": "codex:sol/medium,claude:opus[1m]/medium",
-        "orchestrate_model": "codex:sol/medium,claude:opus[1m]/medium",
+        "execute_model": "codex",
+        "review_model": "codex",
+        "review_fast_model": "codex",
+        "chores_model": "codex",
+        "chores_fast_model": "codex",
+        "orchestrate_model": "codex",
+        "cli_model": "codex",
     },
     "claude-balanced": {
-        **{key: value for key, value in MODEL_DEFAULTS.items() if key != "write_model"},
-        "execute_model": "claude:opus[1m]/medium,codex:sol/medium",
-        "chores_model": "claude:sonnet[1m]/low,codex:sol/low",
-        "chores_fast_model": "claude:haiku/low,codex:luna/low",
+        "execute_model": "claude",
+        "review_model": "codex",
+        "review_fast_model": "codex",
+        "chores_model": "claude",
+        "chores_fast_model": "claude",
+        "orchestrate_model": "claude",
+        "cli_model": "claude",
     },
     "claude-primary": {
-        **{key: value for key, value in MODEL_DEFAULTS.items() if key != "write_model"},
-        "execute_model": "claude:opus[1m]/medium,codex:sol/medium",
-        "review_model": "claude:sonnet[1m]/medium,codex:sol/medium",
-        "review_fast_model": "claude:haiku/medium,codex:luna/medium",
-        "chores_model": "claude:sonnet[1m]/low,codex:sol/low",
-        "chores_fast_model": "claude:haiku/low,codex:luna/low",
+        "execute_model": "claude",
+        "review_model": "claude",
+        "review_fast_model": "claude",
+        "chores_model": "claude",
+        "chores_fast_model": "claude",
+        "orchestrate_model": "claude",
+        "cli_model": "claude",
     },
 }
 
+
+def reorder_candidates_for_engine(candidates: str, preferred_engine: str) -> str:
+    parts = [part.strip() for part in candidates.split(",") if part.strip()]
+    prefix = f"{preferred_engine}:"
+    preferred = [part for part in parts if part.startswith(prefix)]
+    others = [part for part in parts if not part.startswith(prefix)]
+    return ",".join([*preferred, *others])
+
+
+def preset_models(preset: str, current: Mapping[str, str] | None = None) -> dict[str, str]:
+    preferences = PRESET_ENGINE_PREFERENCE[preset]
+    base = MODEL_DEFAULTS if current is None else current
+    return {
+        key: reorder_candidates_for_engine(base.get(key, MODEL_DEFAULTS[key]), engine) for key, engine in preferences.items()
+    }
+
+
+PRESET_MODELS: dict[str, dict[str, str]] = {preset: preset_models(preset) for preset in PRESET_ENGINE_PREFERENCE}
 
 APPLY_PRESET_SHOW = "show"
 
@@ -93,34 +139,12 @@ SERVE_KEY_DEFAULTS = {
 SERVE_PATH_KEYS = frozenset({"serve_plans_root"})
 
 SERVE_HOSTS_KEYS = frozenset({"remote_hosts"})
-LEGACY_REMOTE_HOSTS_KEYS = ("serve_plans_remote_hosts", "serve_sessions_remote_hosts")
-RETIRED_SERVE_HOME_KEYS = ("serve_sessions_claude_home", "serve_sessions_codex_home")
-
-SERVE_CONFIG_ENV = "AGENT_TOOLKIT_SERVE_CONFIG"
-
-"""旧`serve.toml`の場所を指定していた環境変数。統合後は自動移行の移行元を示す。"""
-
-# 旧`serve.toml`の位置（節名とキー）と移行先のキー。
-LEGACY_SERVE_KEYS = {
-    (None, "host"): "serve_host",
-    (None, "port"): "serve_port",
-    ("plans", "root"): "serve_plans_root",
-    ("plans", "remote_hosts"): "remote_hosts",
-    ("sessions", "remote_hosts"): "remote_hosts",
-}
 
 CONNECTION_KINDS = ("subscription", "credits", "payg")
 
-"""接続の種別。サブスクリプション、有限のAPIクレジット、従量課金APIの順に並べる。"""
-
-# 接続の認証の所在（種別ごとに1キー）と、役割別の使用順。`payg`は追加料金が発生するため、使用順の初期値へ含めない。
 CONNECTION_DEFAULTS = {
-    "claude_orchestrator_connections": "subscription,credits",
-    "claude_worker_connections": "credits,subscription",
     "codex_credits_provider": "",
     "codex_payg_provider": "",
-    "codex_orchestrator_connections": "subscription,credits",
-    "codex_worker_connections": "credits,subscription",
 }
 
 PATH_KEYS = SERVE_PATH_KEYS
@@ -128,7 +152,6 @@ ARRAY_KEYS = SERVE_HOSTS_KEYS
 
 PROVIDER_KEYS = frozenset({"codex_credits_provider", "codex_payg_provider"})
 
-CONNECTION_ORDER_KEYS = frozenset(key for key in CONNECTION_DEFAULTS if key.endswith("_connections"))
 SHARED_SETTINGS_FILENAME = "atk-config.json"
 SHARED_SETTINGS_MIGRATION_MESSAGE = "chore: migrate shared agent settings"
 
@@ -157,6 +180,9 @@ MUTABLE_KEY_DEFAULTS = {
     **CONNECTION_DEFAULTS,
     "claude_credits_env": "",
     "claude_payg_env": "",
+    "payg_weekly_budget_usd": "0",
+    "claude_worker_quota_guard": "true",
+    "claude_code_mode": "true",
     "weekly_research_x_env": "",
     "claude_usage_limit_wait": "five-hour",
     "claude_stop_bell": "false",
@@ -195,88 +221,9 @@ SHARED_SETTING_KEYS = frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.key
 
 SHARED_FILE_KEYS = SHARED_SETTING_KEYS | SPLIT_SETTING_KEYS | {LEGACY_RESET_PERMISSIONS}
 
-# 旧接続設定キーと移行先。保存値は読込時に移行先へ移し、環境変数とget・setでは移行先を示して拒否する。
-RETIRED_CONNECTION_KEYS = {
-    "claude_api_env_file": ("claude_credits_env", "claude_payg_env"),
-    "claude_orchestrator_api_only": ("claude_orchestrator_connections",),
-    "claude_worker_api_first": ("claude_worker_connections",),
-    "claude_api_mode": ("claude_orchestrator_connections", "claude_worker_connections"),
-    "codex_model_providers": (
-        "codex_credits_provider",
-        "codex_payg_provider",
-        "codex_orchestrator_connections",
-        "codex_worker_connections",
-    ),
-}
-
 CLAUDE_ENV_FILENAMES = {"credits": "claude-credits.env", "payg": "claude-payg.env"}
-X_ENV_FILENAME = "x-api.env"
 X_MAX_POSTS = 100
 X_MAX_USERS = 20
-
-RETIRED_FIXED_KEYS = {
-    "claude_credits_env_file": CLAUDE_ENV_FILENAMES["credits"],
-    "claude_payg_env_file": CLAUDE_ENV_FILENAMES["payg"],
-    "weekly_research_x_env_file": X_ENV_FILENAME,
-    "weekly_research_x_max_posts": f"1回あたり{X_MAX_POSTS}投稿",
-    "weekly_research_x_max_users": f"1回あたり{X_MAX_USERS}ユーザー",
-    "usage_activity_mode": "観測に基づく自動補正",
-    "claude_reset_inventory": "`atk config usage --set-claude-reset-inventory`",
-}
-
-
-RETIRED_RESEARCH_KEYS = {
-    "weekly_research_repos": "`atk config repos`",
-    "weekly_research_x_accounts": "`atk run-script research-sources -- --add-account=<アカウント>`",
-    "weekly_research_x_queries": "`atk run-script research-sources -- --add-query=<検索語>`",
-}
-
-
-CLAUDE_RETIRED_CONNECTION_KEYS = (
-    "claude_api_env_file",
-    "claude_orchestrator_api_only",
-    "claude_worker_api_first",
-    "claude_api_mode",
-)
-
-
-LEGACY_TIER_DEFAULTS = {
-    "claude_high_tier_model": "opus[1m]/medium",
-    "claude_medium_tier_model": "sonnet[1m]/medium",
-    "claude_low_tier_model": "haiku/medium",
-    "codex_high_tier_model": "sol/medium",
-    "codex_medium_tier_model": "sol/medium",
-    "codex_low_tier_model": "luna/medium",
-    "opencode_high_tier_model": "",
-    "opencode_medium_tier_model": "",
-    "opencode_low_tier_model": "",
-}
-
-LEGACY_ENGINE_DEFAULTS = {
-    "base_engine": "codex,claude",
-    "execute_engine": "claude,codex",
-    "review_engine": "codex,claude",
-    "chores_engine": "codex,claude",
-    "orchestrate_engine": "claude,codex",
-}
-
-RETIRED_MODEL_KEYS = frozenset(
-    {
-        *LEGACY_TIER_DEFAULTS,
-        *LEGACY_ENGINE_DEFAULTS,
-        "execute_fast_model",
-        "execute_review_model",
-        "explore_model",
-        "explore_fast_model",
-        "pick_wi_model",
-        "plan_model",
-        "plan_review_model",
-        "session_review_model",
-        "high_tier_model",
-        "medium_tier_model",
-        "low_tier_model",
-    }
-)
 
 STAGE_MODEL_PATTERN = re.compile(r"^(?:claude|codex|agy):[^/:,，\s]+(?:/[^/:,，\s]+)?$")
 
@@ -385,8 +332,9 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
         if path.is_symlink():
             raise ValueError("シンボリックリンクは使えません")
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or data.keys() - SHARED_FILE_KEYS:
+        if not isinstance(data, dict):
             raise ValueError("共有する設定キーだけをJSON objectで指定してください")
+        data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
         for key, value in data.items():
             if not isinstance(value, str):
                 raise ValueError(f"{key}は文字列で指定してください")
@@ -396,6 +344,8 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
                 validate_mutable_setting(key, value)
     except FileNotFoundError:
         return {}
+    except _next_action.ActionableError:
+        raise
     except (OSError, ValueError) as error:
         raise _next_action.ActionableError(
             f"共有設定ファイル{path}を読めない: {error}",
@@ -430,17 +380,7 @@ def config_env_name(key: str) -> str:
 
 
 def config_environment_variable_names() -> tuple[str, ...]:
-    keys = (
-        *MUTABLE_KEY_DEFAULTS,
-        *LEGACY_REMOTE_HOSTS_KEYS,
-        *RETIRED_CONNECTION_KEYS,
-        *RETIRED_RESEARCH_KEYS,
-        *(key for key in RETIRED_FIXED_KEYS if key != "usage_activity_mode"),
-        *sorted(RETIRED_MODEL_KEYS),
-        "process_loop_repositories",
-        "usage_auto_allocation",
-    )
-    return tuple(config_env_name(key) for key in keys)
+    return tuple(config_env_name(key) for key in MUTABLE_KEY_DEFAULTS)
 
 
 def validate_stage_model_candidates(value: str) -> None:
@@ -454,13 +394,6 @@ def validate_stage_model_candidates(value: str) -> None:
             "受理可能書式: <claude|codex|agy>:<model>[/<effort>]、"
             "opencode:<provider>/<model>[@<effort>]（複数候補はASCIIカンマ区切り）"
         )
-
-
-def parse_engine_order(value: str) -> tuple[str, ...]:
-    engines = tuple(value.split(","))
-    if any(engine not in {"claude", "codex", "opencode"} for engine in engines) or len(set(engines)) != len(engines):
-        raise ValueError("受理可能書式: codex・claude・opencodeを重複なしで並べたASCIIカンマ区切り")
-    return engines
 
 
 def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
@@ -483,6 +416,8 @@ SETTING_CHOICES = {
     "dotfiles_mode": ("full", "minimal"),
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
     "claude_stop_bell": ("true", "false"),
+    "claude_worker_quota_guard": ("true", "false"),
+    "claude_code_mode": ("true", "false"),
     "codex_usage_limit_wait": ("never", "five-hour", "always"),
     "codex_fast_mode": ("auto", "true", "false"),
     "session_review_auto_start": ("true", "false"),
@@ -495,17 +430,17 @@ _SETTING_DESCRIPTIONS = {
     "review_fast_model": "一括置換後レビューを担当するモデル候補",
     "chores_model": "補助作業を担当するモデル候補",
     "chores_fast_model": "軽量な補助作業を担当するモデル候補",
-    "orchestrate_model": "統括を担当するモデル候補",
+    "orchestrate_model": "process-loop以外の統括とrun-skillを担当するモデル候補",
+    "cli_model": "process-loopの統括CLIを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
     "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
     "codex_auto_reset": "共有予約で排他してCodexのリセット権を自動で使う",
-    "claude_auto_reset": "Claudeのリセット権を手動で使う目安を表示する",
+    "claude_auto_reset": "Claudeのリセット権を手動で使う目安をatk config usageで示す",
     "codex_credits_provider": "Codexの有限クレジット用provider ID",
     "codex_payg_provider": "Codexの従量課金用provider ID",
-    "claude_orchestrator_connections": "Claudeの統括で試す接続順",
-    "claude_worker_connections": "Claudeの委譲先で試す接続順",
-    "codex_orchestrator_connections": "Codexの統括で試す接続順",
-    "codex_worker_connections": "Codexの委譲先で試す接続順",
+    "payg_weekly_budget_usd": "従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "claude_worker_quota_guard": "Claudeの週次枠が上限に達する見込みのとき新規Claude委譲起動を警告付きで抑制する",
+    "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "claude_stop_bell": "Claude Codeで応答が終わり入力待ちになったときにベルを鳴らすか",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
@@ -533,10 +468,10 @@ def setting_format(key: str) -> str:
         return ", ".join(SETTING_CHOICES[key])
     if key in MODEL_DEFAULTS:
         standard = "<claude|codex|agy>:<model>[/<effort>]"
-        opencode = "" if key == "orchestrate_model" else " または opencode:<provider>/<model>[@<effort>]"
+        opencode = "" if key in {"orchestrate_model", "cli_model"} else " または opencode:<provider>/<model>[@<effort>]"
         return f"{standard}{opencode}。候補はASCIIカンマ区切り。effortを省略するとmedium"
-    if key in CONNECTION_ORDER_KEYS:
-        return f"{', '.join(CONNECTION_KINDS)}から使用順にカンマで区切る"
+    if key == "payg_weekly_budget_usd":
+        return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
     if key in PATH_KEYS:
         return "パス1つ、または未指定を表す空文字列"
     if key in PROVIDER_KEYS:
@@ -555,10 +490,7 @@ def setting_format(key: str) -> str:
 
 def setting_description(key: str) -> str:
     if key in env_values.SETTING_FILES:
-        return (
-            "全ホストで共有する接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は伏せ字で表示する。"
-            f"旧{key}_fileと{env_values.SETTING_FILES[key]}は初回に取り込み、元ファイルを.importedへ退避する。"
-        )
+        return "全ホストで共有する接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は伏せ字で表示する。"
     return _SETTING_DESCRIPTIONS.get(key, key)
 
 
@@ -568,14 +500,14 @@ def validate_mutable_setting(key: str, value: str) -> None:
     elif key in SETTING_CHOICES:
         if value not in SETTING_CHOICES[key]:
             raise ValueError(f"受理可能値: {setting_format(key)}")
+    elif key == "payg_weekly_budget_usd":
+        payg_budget.parse_budget(value)
     elif key in WI_ATTACHMENT_LIMIT_DEFAULTS:
         if not value.isdecimal() or len(value) > 9 or int(value) < 1:
             raise ValueError("1から999999999までの整数（MiB）で指定する")
     elif key in PROVIDER_KEYS:
         if any(char.isspace() or char == "," for char in value):
             raise ValueError("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
-    elif key in CONNECTION_ORDER_KEYS:
-        parse_connection_order(value)
     elif key == "serve_host":
         if not value.strip():
             raise ValueError("待受ホストを空でない文字列で指定する")
@@ -598,8 +530,10 @@ def validate_mutable_setting(key: str, value: str) -> None:
         parse_agents_concurrency(value)
     elif key in MODEL_DEFAULTS:
         validate_stage_model_candidates(value)
-        if key == "orchestrate_model" and any(candidate.startswith("opencode:") for candidate in value.split(",")):
-            raise ValueError("受理可能書式: orchestrate_modelはclaude、codex、agyの候補だけをASCIIカンマ区切りで指定する")
+        if key in {"orchestrate_model", "cli_model"} and any(
+            candidate.startswith("opencode:") for candidate in value.split(",")
+        ):
+            raise ValueError(f"受理可能書式: {key}はclaude、codex、agyの候補だけをASCIIカンマ区切りで指定する")
     else:
         validate_stage_model_candidates(value)
 
@@ -652,15 +586,8 @@ def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | Non
         ) from error
 
 
-def repository_settings(*, check_paths: bool = True, read_only: bool = False) -> dict[str, dict[str, Any]]:
-    check_repository_environment()
+def repository_settings(*, check_paths: bool = True) -> dict[str, dict[str, Any]]:
     data = load_config_strict()
-    # repositoryを読む主体にはモデル移行を依存させず、同じ初回読取で旧repository登録だけを移す。
-    # config CLIの既存の全設定移行もconfig_repositories.migrateを使い、移行規則は一か所に保つ。
-    migrated = config_repositories.migrate(data)
-    if migrated != data and not read_only:
-        save_config(migrated)
-    data = migrated
     explicit = runtime_environment.environment().get(config_env_name("repositories"))
     if explicit:
         return config_repositories.parse(explicit, check_paths=check_paths)
@@ -701,14 +628,6 @@ def repository_branch_settings(
     }
 
 
-def check_repository_environment() -> None:
-    if runtime_environment.environment().get(config_env_name("process_loop_repositories")):
-        raise _next_action.ActionableError(
-            "廃止した環境変数AGENT_TOOLKIT_CONFIG_PROCESS_LOOP_REPOSITORIESが設定されている",
-            next_action="旧環境変数を解除し、`atk config repos add REPO --edit allow --path PATH --process-loop`で登録する",
-        )
-
-
 def parse_remote_hosts(value: str) -> tuple[str, ...]:
     try:
         hosts = json.loads(value)
@@ -729,33 +648,6 @@ def parse_string_list(value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(item.strip() for item in items))
 
 
-def parse_codex_provider_candidates(value: str) -> tuple[str, ...]:
-    """旧設定`codex_model_providers`の接続先IDを空白除去・順序保持で読み、同じIDは一度だけ返す。"""
-    if not value.strip():
-        return ()
-    providers = tuple(part.strip() for part in value.split(","))
-    if any(not provider or any(char.isspace() for char in provider) for provider in providers):
-        raise ValueError("受理可能書式: 空文字列、またはprovider IDのASCIIカンマ区切り（空要素は不可）")
-    return tuple(dict.fromkeys(providers))
-
-
-def parse_connection_order(value: str) -> tuple[str, ...]:
-    kinds = tuple(part.strip() for part in value.split(","))
-    if not value.strip() or any(kind not in CONNECTION_KINDS for kind in kinds) or len(set(kinds)) != len(kinds):
-        raise ValueError("受理可能書式: subscription・credits・paygを重複なしで1つ以上並べたASCIIカンマ区切り")
-    return kinds
-
-
-def build_connection_order_key(engine: str, role: str) -> str:
-    if engine not in {"claude", "codex"}:
-        raise KeyError(engine)
-    return f"{engine}_{'orchestrator' if role == 'orchestrator' else 'worker'}_connections"
-
-
-def connection_order_key(engine: str, role: str) -> str:
-    return build_connection_order_key(engine, role)
-
-
 def mutable_setting_default(key: str) -> str:
     return MUTABLE_KEY_DEFAULTS[key]
 
@@ -773,7 +665,7 @@ def raw_mutable_setting(
     if explicit and key not in AUTO_RESET_KEYS:
         return explicit
     if local is None:
-        local = load_config()
+        local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:
         return json.dumps(_merged_repositories(local.get(key, "{}")), ensure_ascii=False)
     if key in env_values.SETTING_FILES:
@@ -796,6 +688,6 @@ def normalize_setting(key: str, value: str) -> str:
         return config_repositories.normalize_path(value)
     if key == "repositories":
         return json.dumps(config_repositories.parse_local(value), ensure_ascii=False)
-    if key in CONNECTION_ORDER_KEYS:
-        return ",".join(parse_connection_order(value))
+    if key == "payg_weekly_budget_usd":
+        return payg_budget.normalize_budget(value)
     return value

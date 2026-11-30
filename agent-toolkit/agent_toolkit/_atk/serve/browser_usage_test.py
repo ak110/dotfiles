@@ -149,7 +149,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
     assert _main(tmp_path, "config", "usage") == 0
     report = capsys.readouterr().out
-    cli = re.findall(r"^(.+): 観測残量=(.+)、次回リセット=(.+)、ペース=", report, flags=re.MULTILINE)
+    cli = re.findall(r"^(.+): 観測残量=([^、]+)、次回リセット=([^、]+)、", report, flags=re.MULTILINE)
     assert len(cli) == 3, report
 
     page = screen_harness.page

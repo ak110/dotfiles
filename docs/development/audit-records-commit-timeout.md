@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/atk-mode/playbooks/commit.md：hookの打ち切りと退避の復元：2026年11月10日
+## agent-toolkit/skills/commit-changes/SKILL.md：hookの打ち切りと退避の復元：2026年11月10日
 
 - 観測日: 2026年11月10日。
 - 確認版: Linux、Python 3.15.2、pytest 9.2.0、prek 0.5.9、agent-toolkitの作業ツリー版。
@@ -10,7 +10,7 @@
   実pyfltrとの境界は、隔離Git・独立したpyfltrキャッシュ・ローカルprek hookを用意し、`*_test.py`の検証子から別セッションの子を起動して同じ2終了経路を観測する。
   親終了時の所有子孫の状態、退避復元と次の検証の完了を別々に確認し、観測側の後始末による回収を製品の回収成功へ数えない。
 
-## agent-toolkit/skills/atk-mode/playbooks/commit.md：hookの打ち切りと退避の復元：2026年11月11日
+## agent-toolkit/skills/commit-changes/SKILL.md：hookの打ち切りと退避の復元：2026年11月11日
 
 - 観測日: 2026年11月11日。
 - 確認版: Linux、Claude Code（モデルclaude-fable-5-2のセッション）、prek 0.5.9、agent-toolkitの作業ツリー版。

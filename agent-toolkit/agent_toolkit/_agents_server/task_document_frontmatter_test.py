@@ -13,7 +13,7 @@ def _document(tmp_path: Path, name: str, settings: dict) -> Path:
     manifest = tmp_path / ".claude-plugin/plugin.json"
     manifest.parent.mkdir(exist_ok=True)
     manifest.write_text(json.dumps({"name": "agent-toolkit"}), encoding="utf-8")
-    path = tmp_path / "skills" / "atk-mode" / "roles" / f"{name}.subagent.md"
+    path = task_documents.role_document_directory(tmp_path) / f"{name}.subagent.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         "---\n"

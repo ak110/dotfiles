@@ -170,6 +170,8 @@ def test_window_budget_and_long_locator(tmp_path: pathlib.Path, capsys: pytest.C
         "3000呼出し/1000途中発話と委譲を公開prepare/detailへ渡し、全期間と詳細の両方を検証する（Linux CI CPU合計最大6.157秒）。"
     ),
 )
+# 長いセッションの記録を扱うため、負荷に応じて所要が伸びる。  # pyfltr: allow-comment
+@pytest.mark.timeout(60)
 def test_long_session_overview_covers_whole_period(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], *, conversation_only: bool
 ) -> None:

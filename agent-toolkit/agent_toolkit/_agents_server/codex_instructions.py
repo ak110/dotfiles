@@ -151,7 +151,7 @@ def _developer_instructions(launch_kind: LaunchKind) -> str:
         "\nWebFetch・WebSearchは、公開されているCodexのWeb機能へ読み替える。"
         "同名ツールを必須とせず、明示された手段の限定と権限拒否は保つ。"
         "Web機能自体が無い場合は、その不足を返す。"
-        "根拠: skills/atk-mode/playbooks/host-codex.md「ツール名の読み替え」。"
+        "根拠: skills/host-codex/SKILL.md「ツール名の読み替え」。"
         if launch_kind == "explore"
         else ""
     )

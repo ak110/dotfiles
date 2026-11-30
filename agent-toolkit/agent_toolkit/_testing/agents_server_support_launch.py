@@ -14,6 +14,7 @@ import pytest
 from agent_toolkit._agents_server import launch_requests, mcp_tools
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._common import task_documents
 from agent_toolkit._testing.agents_server_support_backends import DelayedUnavailableBackend
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend
 
@@ -36,7 +37,7 @@ def _write_declared_task_document(tmp_path: pathlib.Path, input_block: str) -> p
     manifest = plugin_root / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    task_document = plugin_root / "skills" / "atk-mode" / "roles" / "declared.subagent.md"
+    task_document = task_documents.role_document_directory(plugin_root) / "declared.subagent.md"
     task_document.parent.mkdir(parents=True)
     if "作業ツリーへの書込: " not in input_block:
         input_block += "\n作業ツリーへの書込: あり"

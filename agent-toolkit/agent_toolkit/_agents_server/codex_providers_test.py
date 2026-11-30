@@ -253,15 +253,15 @@ def test_weekly_recovery_cache_uses_paired_fresh_windows(monkeypatch, stamp, cle
     [
         ("reset", 1, "openai"),
         ("five-hour", 1, "openai"),
-        ("five-hour-only", 0, "paid-a"),
-        ("denied", 0, "paid-a"),
-        ("no-credit", 0, "paid-a"),
-        ("other-account", 0, "paid-a"),
-        ("other-week", 0, "paid-a"),
-        ("pending-old-week", 0, "paid-a"),
-        ("consume-lost", 1, "paid-a"),
-        ("later-week-after-consume", 1, "paid-a"),
-        ("reread-lost", 1, "paid-a"),
+        ("five-hour-only", 0, "paid-b"),
+        ("denied", 0, "paid-b"),
+        ("no-credit", 0, "paid-b"),
+        ("other-account", 0, "paid-b"),
+        ("other-week", 0, "paid-b"),
+        ("pending-old-week", 0, "paid-b"),
+        ("consume-lost", 1, "paid-b"),
+        ("later-week-after-consume", 1, "paid-b"),
+        ("reread-lost", 1, "paid-b"),
     ],
 )
 @pytest.mark.asyncio
@@ -340,7 +340,7 @@ async def test_parallel_starts_share_the_existing_reset_lock(monkeypatch, tmp_pa
         await first.consume_started.wait()
         try:
             competing = await second_backend.start("並行", str(tmp_path))
-            assert competing.codex_model_provider == "paid-a"
+            assert competing.codex_model_provider == "paid-b"
             assert second.consume_count == 0
         finally:
             first.release_consume.set()
@@ -353,10 +353,10 @@ async def test_parallel_starts_share_the_existing_reset_lock(monkeypatch, tmp_pa
     ("primary", "account", "allowed", "expected"),
     [
         ("openai", "chatgpt", True, "openai"),
-        ("openai", "chatgpt", False, "paid-a"),
+        ("openai", "chatgpt", False, "paid-b"),
         ("openai", "chatgpt", None, "openai"),
-        ("paid-b", "chatgpt", False, "paid-b"),
-        ("openai", "apiKey", False, "paid-a"),
+        ("paid-a", "chatgpt", False, "paid-a"),
+        ("openai", "apiKey", False, "paid-b"),
     ],
 )
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])
@@ -366,7 +366,7 @@ async def test_provider_environment_start(
     del provider_environment
     client = ProviderClient()
     client.primary, client.account_type, client.allowed = primary, account, allowed
-    set_connections(monkeypatch, "payg,subscription,credits" if primary == "paid-b" else "subscription,credits,payg")
+    set_connections(monkeypatch, "credits,subscription,payg" if primary == "paid-a" else "subscription,payg")
     async with backend_with_client(monkeypatch, client) as backend:
         session = await backend.start("元の作業", str(tmp_path), None, None, launch_kind=launch_kind)
         assert session.codex_model_provider == expected
@@ -376,7 +376,7 @@ async def test_provider_environment_start(
             assert not any(method == "account/rateLimits/read" for method, _ in client.requests)
         if primary == "openai" and account == "chatgpt" and allowed is False:
             assert not any(method == "thread/resume" for method, _ in client.requests)
-            assert [params["modelProvider"] for method, params in client.requests if method == "thread/start"] == ["paid-a"]
+            assert [params["modelProvider"] for method, params in client.requests if method == "thread/start"] == ["paid-b"]
 
 
 @pytest.mark.asyncio
@@ -396,7 +396,7 @@ async def test_provider_recovery_current_account(tmp_path, provider_environment,
     client.allowed, client.snapshot_id, client.usage_error = allowed, snapshot, failure
     selection = await codex_providers.select(client.request, str(tmp_path))
     assert selection.ordinary_usage_allowed is expected
-    assert selection.candidates == ("paid-a", "paid-b")
+    assert selection.candidates == ("paid-b",)
 
 
 @pytest.mark.asyncio
@@ -451,22 +451,21 @@ async def test_provider_order_overrides_codex_default(monkeypatch, tmp_path, pro
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
         response = await backend.send_message(session, "続き")
         assert response["delivery"] == "reply_started"
-        assert client.connection == "paid-a"
+        assert client.connection == "paid-b"
         assert session.session_id == "thread-codex"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("next_order", "expected"), [("credits,subscription,payg", "openai"), ("payg,credits", "paid-b")])
-async def test_api_primary_uses_ordered_api_candidates(monkeypatch, tmp_path, provider_environment, next_order, expected):
-    """先頭のクレジットで失敗が確定した場合は、現在の使用順でクレジット以外の最初の候補へ同じ会話を移す。"""
+@pytest.mark.parametrize(("account_type", "expected"), [("chatgpt", "openai"), ("apiKey", "paid-b")])
+async def test_api_primary_uses_ordered_api_candidates(monkeypatch, tmp_path, provider_environment, account_type, expected):
     del provider_environment
     set_connections(monkeypatch, "credits,subscription,payg")
     client = ProviderClient()
+    client.account_type = account_type
     async with backend_with_client(monkeypatch, client) as backend:
         session = await backend.start("API優先の作業", str(tmp_path))
         assert client.connection == "paid-a" and session.codex_subscription_provider is None
         assert not any(method == "account/rateLimits/read" for method, _ in client.requests)
-        set_connections(monkeypatch, next_order)
         await complete(backend, session, {"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}}})
         assert session.codex_provider_resume_pending
         response = await backend.send_message(session, "続き")
@@ -481,6 +480,7 @@ async def test_api_primary_start_rejection_is_finite(monkeypatch, tmp_path, prov
 
     set_connections(monkeypatch, order, payg="paid-b" if order == "credits,payg" else "missing")
     client = ProviderClient()
+    client.account_type = "apiKey"
     client.reject.add("paid-a")
     async with backend_with_client(monkeypatch, client) as backend:
         if order == "credits":
@@ -516,7 +516,7 @@ async def test_usage_limit_without_other_connection_is_candidate_unavailable(mon
         "上限種別=seven_day",
         "解除予定=1970-01-01T00:00:01+00:00",
         "`codex_usage_limit_wait`=five-hour",
-        "`codex_worker_connections`に他の利用可能な接続先が無い",
+        "他に利用可能なCodex接続先が無い",
     ):
         assert expected in error.reason
     assert "rejected" not in error.reason
@@ -555,13 +555,13 @@ async def test_start_abandonment_other_than_usage_limit_stays_error(
     started = [params["modelProvider"] for method, params in client.requests if method == "thread/start"]
     if branch == "all_rejected":
         assert raised.type is codex.AppServerError
-        assert started == ["paid-a", "paid-b"]
+        assert started == ["paid-b"]
         for provider in started:
             assert f'{provider}: code=-32600: thread/start: model is not accepted (codexErrorInfo="unauthorized")' in message
         assert "openai: 試していない" in message and "上限種別=seven_day" in message
         assert "private-value" not in message and "providerDetails" not in message
         assert (
-            "Codex接続先の開始が拒否されました: provider=paid-a code=-32600 reason=thread/start: model is not accepted"
+            "Codex接続先の開始が拒否されました: provider=paid-b code=-32600 reason=thread/start: model is not accepted"
             ' codexErrorInfo="unauthorized"'
         ) in caplog.text
         assert "private-value" not in caplog.text
@@ -607,7 +607,7 @@ async def test_payg_is_selected_only_when_listed(monkeypatch, tmp_path, provider
     selection = await codex_providers.select(client.request, str(tmp_path))
     assert (selection.primary, selection.candidates) == ("openai", ())
     client.account_type = "apiKey"
-    with pytest.raises(ValueError, match="codex_worker_connections"):
+    with pytest.raises(ValueError, match="payg_weekly_budget_usd"):
         await codex_providers.select(client.request, str(tmp_path))
 
 

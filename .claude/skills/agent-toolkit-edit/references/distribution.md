@@ -14,12 +14,12 @@
 
 ## 判定基準
 
-公開版のバージョンは、[リリースPRの準備](../../release-dotfiles/SKILL.md#developとmasterのリリース運用)でのみ更新する。
+公開版のバージョンは、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」でのみ更新する。
 `develop`では、`update-dotfiles`がコミット数を付けた開発版（例: `2.322.3.123`）をローカル導入用に生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverも開発版に対応する保持先を使う。
 
 dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案する時も確認する時も `operate-ak110-projects` の個人プロジェクト共通方針に従う。
-同スキルの `references/release-operations.md`「実施」2を読む。
+`operate-ak110-projects/references/release-operations.md`「実施」2を読む。
 プラグインのバージョン付けはSemVerに従わない。
 ほぼ全面的な書き直しや再構築の場合だけMAJORを使い、それ以外は互換性を壊す変更も含めてMINORかPATCHを選ぶ。
 
@@ -31,7 +31,7 @@ dotfilesの配布プラグインは、リリースworkflowの有無にかかわ�
 
 - PATCH（`+0.0.1`）: 不具合修正、hookの改善、検出の調整、文言の修正、既存の見出しの中での規範の補強などの軽微な変更。
 - MINOR（`+0.1.0`）: 機能の追加、検出範囲の大幅な拡大、`description`の変更、節の新設などの規模の大きい変更。
-- MAJOR（`+1.0.0`）: ユーザーが明示的に指示した場合だけ当てる（`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」）。
+- MAJOR（`+1.0.0`）: ユーザーが明示的に指示した場合だけ当てる（`agent-toolkit:publish-changes/SKILL.md`「バージョンと生成物」）。
 - 現行のバージョンが`major.minor.patch`の3つの数で表せない場合は、プロジェクト固有の対応表かユーザーの明示の指定がある時だけ区分を当てる。
   どちらも無ければバージョンを上げず、判定できないと報告する。
 
@@ -80,7 +80,7 @@ hookが新たに操作を止めた時と、修正の後も同じ事象が出る�
    - `setup_codex_links`で、Codex向けのdotfiles固有のスキルと`docs`へのシンボリックリンクを作る。
    - Codexのmarketplaceを登録し、プラグインの導入と更新を終える。
 2. Claude Codeを再起動するか、`/reload-plugins`を実行する。
-   巡回の統括は再起動せず、`agent-toolkit:atk-mode/playbooks/process-loop.md`「巡回する」の手順5の反映を使う。
+   巡回の統括は再起動せず、`agent-toolkit:process-loop/SKILL.md`「巡回する」の手順5の反映を使う。
    対話のメインは、`mcp__plugin_agent-toolkit_agents_server__apply_runtime_changes`の`targets`へ`plugins`と`agents_server`から必要な対象を指定して反映を予約できる。
    予約した後は今のターンを終え、プラグインの再読み込みとMCPの再接続の結果を確かめる。
    再起動と反映の受付を完了と扱わず、確かめていない操作を自動で繰り返さない。
@@ -94,7 +94,7 @@ Codexのhook定義は、`pytools/_internal/codex_plugin_manifests.py`がイベ�
 
 Codexプラグインの導入済みのバージョンを変えた後は、導入済みのバージョンの混在を防ぐため、次の処理で使う資源を次の順で確定する。
 
-1. 保持していたrootの情報を捨て、`agent-toolkit:atk-mode/playbooks/host-codex.md`「Codexのplugin root解決」のmarketplaceを限った照会と抽出で解決し直す。
+1. 保持していたrootの情報を捨て、`agent-toolkit:host-codex/SKILL.md`「Codexのplugin root解決」のmarketplaceを限った照会と抽出で解決し直す。
    marketplaceは`ak110-dotfiles`とし、`installed`から`pluginId == "agent-toolkit@ak110-dotfiles"`を1つに特定する。
    起動通知の変更前のrootは、導入済みのバージョンを変える前の処理だけに使う。
 2. 新しいバージョンのplugin cache directoryの中のroot、`skills/`、実行するスクリプトの実在と、manifestの`version`と導入済みのバージョンの一致を確かめてから使う。

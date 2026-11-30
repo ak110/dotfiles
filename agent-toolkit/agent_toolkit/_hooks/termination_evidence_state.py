@@ -7,7 +7,7 @@ import pathlib
 lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
-lazy from agent_toolkit._common import automated_prompt, runtime_inserted, session_state, skill_modes
+lazy from agent_toolkit._common import automated_prompt, runtime_inserted, session_state
 lazy from agent_toolkit._common.transcript import queued_prompt_text
 lazy from agent_toolkit._hooks import agent_id, agents_server_observations, plugin_resources
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
@@ -15,25 +15,22 @@ lazy from agent_toolkit._hooks.stop_session import append_stop_log
 STATE_KEY = "termination_evidence"
 
 
-COMPLETION_PLAYBOOK = "playbooks/report-completion.md"
-
-
 TARGET_ENTRY_WORKS = ("add-awi-by-user", "implement", "process-user-comments", "process-wi")
 
 
 """入口`atk-mode`の作業のうち、開始した時点で成果作業となる名前。適用条件は完了報告の手順書「適用の判定」に従う。
 
-入口の起動の引数の先頭語か、手順書`playbooks/<名前>.md`の読取（スキルを読取で始めるホスト）で開始を観測する。
+同名スキルか入口の起動の引数の先頭語、またはスキル本文`skills/<名前>/SKILL.md`の読取（スキルを読取で始めるホスト）で開始を観測する。
 開始の記録は終了時の報告の要求に使い、認可には使わない。
 """
 
 
 def completion_playbook_path() -> pathlib.Path:
-    return plugin_resources.skill_document_path(skill_modes.ENTRY_SKILL, COMPLETION_PLAYBOOK)
+    return plugin_resources.skill_document_path("report-to-user/SKILL.md")
 
 
 def termination_evidence_reference() -> str:
-    return f"`{plugin_resources.skill_document_path(skill_modes.ENTRY_SKILL, 'references/termination-evidence.md')}`"
+    return f"`{plugin_resources.skill_document_path('report-to-user/references/termination-evidence.md')}`"
 
 
 class _FailureEvidenceError(ValueError):
@@ -217,6 +214,27 @@ def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
         reference = f"queued-{uuid}" if isinstance(uuid, str) and uuid else f"queued-{offset}"
         _store_input(data, reference, prompt, human=human, offset=offset)
     data["queued_offset"] = position
+
+
+NAMED_WORK_KEY = "named_work"
+"""本人が明示の起動で最後に名指しした入口の作業を保持する鍵。
+
+`entry_work`はエージェントによる対象スキルの起動でも上書きされる（`implement`の手順が`add-awi-by-user`を使うなど）。
+本人の名指しだけを根拠に作業を判定する処理はこちらを使う。  pyfltr: allow-comment
+"""
+
+
+def named_work(state: dict[str, Any], session_id: str) -> str | None:
+    """本人が明示の起動（`/atk-mode <作業>`か`/<作業>`）で最後に名指しした作業を返す。
+
+    別の作業を明示の起動で名指しするたびに上書きされるため、起動なしの発話や回答が続いても同じ作業の続きとして扱う。
+    記録が無い会話、別の会話や旧版の記録では`None`を返す。  pyfltr: allow-comment
+    """
+    data = state.get(STATE_KEY)
+    if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
+        return None
+    work = data.get(NAMED_WORK_KEY)
+    return work if isinstance(work, str) else None
 
 
 def _session_works(state: dict[str, Any], session_id: str) -> dict[str, Any]:

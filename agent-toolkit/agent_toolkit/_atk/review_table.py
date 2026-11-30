@@ -55,6 +55,7 @@ from agent_toolkit._atk.review_table_format import (
     decision_content,
     display_row,
     issue_content,
+    issue_digest,
     issue_with_decision,
     mark_issue,
     reject_recheck_label,
@@ -343,7 +344,9 @@ def _add_rows(target: Path, additions: list[list[str]]) -> int:
             )
 
     rows = _locked_update(target, updater, verify=verify)
-    _outcome.report_success(f"指摘行を{len(additions)}件追加した: {target}（{len(rows)}件）")
+    saved_by_key = {_key(row): row for row in rows}
+    digests = ",".join(issue_digest(issue_content(saved_by_key[_key(row)])) for row in additions)
+    _outcome.report_success(f"指摘行を{len(additions)}件追加した: {target}（{len(rows)}件、照合値: {digests}）")
     return 0
 
 
@@ -584,7 +587,7 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
             ),
         )
     round_number = int(normalized_round)
-    recorded: list[tuple[int, str, str]] = []
+    recorded: list[tuple[int, str, str, int | None]] = []
 
     def updater(rows: list[list[str]]) -> list[list[str]]:
         index = _row_index(row_id, len(rows))
@@ -631,14 +634,18 @@ def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remai
             block += f" 行{carried_id}"
         receipt = bind_recheck(block, row_id, row[column])
         updated[index][column] = f"{row[column]}\n{receipt}"
-        recorded.append((column, receipt, block))
+        recorded.append((column, receipt, block, None if verdict == RECHECK_DONE else carried_id))
         return updated
 
     _locked_update(target, updater)
-    saved = _read(target)[row_id - 1]
+    saved_rows = _read(target)
+    saved = saved_rows[row_id - 1]
     if not recorded or not saved[recorded[0][0]].endswith(recorded[0][1]):
         raise _ActionableError(f"再確認の保存を確認できない: {target}", next_action=_SAVED_UNRESOLVED_NEXT_ACTION)
-    _outcome.report_success(f"再確認を記録した: {target}（{_row_position(row_id)}、{recorded[0][2]}）")
+    carried_digest = (
+        f"、照合値: {issue_digest(issue_content(saved_rows[recorded[0][3] - 1]))}" if recorded[0][3] is not None else ""
+    )
+    _outcome.report_success(f"再確認を記録した: {target}（{_row_position(row_id)}、{recorded[0][2]}{carried_digest}）")
     return 0
 
 
@@ -742,7 +749,7 @@ def summary(path: str | Path, round_value: int, *, track: str = "exec-review") -
         )
         result["repetition_guidance"] = (
             "過去の指摘・応答と今回の指摘を読み、"
-            "agent-toolkit/skills/atk-mode/playbooks/exec-review-loop.md「反復原因の判定」と"
+            "agent-toolkit/skills/exec-review/SKILL.md「反復原因の判定」と"
             "agent-basics/skills/review-standards/references/reviewee.md「同じ指摘の反復」に従い、"
             "違反規定と発生条件を比較して反復原因を判定する"
         )

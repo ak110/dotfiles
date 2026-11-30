@@ -38,6 +38,7 @@ SCRIPT_PATHS = {
     "session-review-evidence": pathlib.Path("skills/atk-mode/scripts/session_review_evidence.py"),
     "warning-count": pathlib.Path("skills/atk-mode/scripts/session_evidence_warn.py"),
     "continuation-count": pathlib.Path("skills/atk-mode/scripts/session_evidence_continuations.py"),
+    "fix-rework": pathlib.Path("skills/atk-mode/scripts/fix_rework_by_model.py"),
     "session-review-prepare": pathlib.Path("skills/atk-mode/scripts/session_review_prepare.py"),
     "session-review-state": pathlib.Path("skills/atk-mode/scripts/session_review_state.py"),
     "research-sources": pathlib.Path("skills/atk-mode/scripts/research_sources.py"),

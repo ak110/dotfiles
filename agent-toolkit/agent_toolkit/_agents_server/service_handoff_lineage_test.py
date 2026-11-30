@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+# pylint: disable=protected-access
+import os
+import uuid
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from mcp.types import CallToolRequestParams, CallToolResult
+
+from agent_toolkit._agents_server import mcp_tools, service_transport, state
+from agent_toolkit._agents_server.manager import AgentsServerManager
+from agent_toolkit._agents_server.service_context import Conversation
+from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
+from agent_toolkit._agents_server.service_publication_test import _coordinator
+from agent_toolkit._atk import config
+from agent_toolkit._common import runtime_environment, state_paths
+from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
+
+_REJECTED = "前任を起動した会話と一致せず"
+
+Call = Callable[..., Awaitable[CallToolResult]]
+
+
+class _RegisteredBackend(FakeBackend):
+    async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
+        session = await super().start(*args, **kwargs)
+        del self.sessions[session.session_id]
+        session.session_id = str(uuid.uuid4())
+        session.publish_registry = True
+        self.sessions[session.session_id] = session
+        return session
+
+
+class _Service:
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.tmp_path = tmp_path
+        self.monkeypatch = monkeypatch
+        self.target = {
+            "generation": "current",
+            "server_instance": "isolated",
+            "process": service_transport.process_identity(os.getpid()),
+        }
+        with runtime_environment.bind(self.caller("probe")):
+            self.directory = state_paths.state_dir() / "services" / "agents-server"
+        self.backends: dict[str, _RegisteredBackend] = {}
+        self.calls: dict[str, Call] = {}
+        self.service = self._start()
+
+    def caller(self, identifier: str) -> runtime_environment.CallerContext:
+        return runtime_environment.CallerContext(
+            {"CODEX_THREAD_ID": identifier, "HOME": str(self.tmp_path), "USERPROFILE": str(self.tmp_path)}, self.tmp_path
+        )
+
+    def _start(self) -> ServiceCoordinator:
+        service = _coordinator(self.directory, self.target)
+        self.monkeypatch.setattr(service, "_current", lambda: self.target)
+        self.monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+        return service
+
+    def restart(self) -> None:
+        managers = {key: item.manager for key, item in self.service.managers.conversations.items()}
+        self.service = self._start()
+        for key, manager in managers.items():
+            self.service.managers.conversations[key] = Conversation(manager, self.caller(key))
+
+    def join(self, identifier: str) -> Call:
+        with runtime_environment.bind(self.caller(identifier)):
+            manager = AgentsServerManager()
+        backend = _RegisteredBackend(manager.sessions, "claude", "reply_started")
+        install_backend(manager, "claude", backend)
+        self.backends[identifier] = backend
+        self.service.managers.conversations[identifier] = Conversation(manager, self.caller(identifier))
+
+        async def call(name: str, **arguments: Any) -> CallToolResult:
+            with runtime_environment.bind(self.caller(identifier)):
+                result = await self.service.call_tool(None, CallToolRequestParams(name=name, arguments=arguments))
+            assert isinstance(result, CallToolResult)
+            return result
+
+        self.calls[identifier] = call
+        return call
+
+    def manager(self, identifier: str) -> AgentsServerManager:
+        return self.service.managers.conversations[identifier].manager
+
+    async def close(self) -> None:
+        for item in self.service.managers.conversations.values():
+            await item.manager.close()
+
+
+@pytest_asyncio.fixture(name="service")
+async def _service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[_Service]:
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "first", "high")])
+    service = _Service(tmp_path, monkeypatch)
+    try:
+        yield service
+    finally:
+        await service.close()
+
+
+async def _start(call: Call, service: _Service, owner: str, prompt: str) -> str:
+    record = service.tmp_path / f"handoff-{prompt}.md"
+    record.write_text("検証済みの成果と残る作業", encoding="utf-8")
+    started = await call("start", mode="explore", prompt=f"{prompt}\n引き継ぎ記録先: {record}", cwd=str(service.tmp_path))
+    assert not started.is_error, started.content
+    session_id = started.structured_content["session_id"]
+    session = service.manager(owner).sessions[session_id]
+    with runtime_environment.bind(service.caller(owner)):
+        _complete(session)
+        await session.drain_registration()
+    return session_id
+
+
+async def _launch_lineage(service: _Service, *, retried: bool) -> tuple[str, str, str]:
+    root = service.join("root")
+    parent = await _start(root, service, "root", "親")
+    parent_call = service.join(parent)
+    child = await _start(parent_call, service, parent, "子")
+    handoff = {"handoff_from": parent, "handoff_record_only": True}
+    if retried:
+        manager = service.manager("root")
+        resolve = manager._resolve_start_candidates
+
+        async def exclude_all(*args: Any, **kwargs: Any) -> Any:
+            candidates, _, preferred = await resolve(*args, **kwargs)
+            return candidates, dict.fromkeys(candidates, "利用不可"), preferred
+
+        with pytest.MonkeyPatch.context() as unavailable:
+            unavailable.setattr(manager, "_resolve_start_candidates", exclude_all)
+            assert (await root("start", **handoff)).is_error
+        request_id = (await root("show", session_id=parent)).structured_content["handoff_request_id"]
+        assert (await root("start_status", request_id=request_id)).structured_content["request_status"] == "failed"
+        handoff["handoff_retry_failed"] = request_id
+    started = await root("start", **handoff)
+    assert not started.is_error, started.content
+    successor = started.structured_content["session_id"]
+    service.join(successor)
+    return successor, parent, child
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retried", [False, True], ids=["first-attempt", "retried"])
+@pytest.mark.parametrize("restarted", [False, True], ids=["same-service", "restarted"])
+async def test_successor_of_handed_off_parent_takes_over_its_child(service: _Service, retried: bool, restarted: bool) -> None:
+    successor, _parent, child = await _launch_lineage(service, retried=retried)
+    unrelated = service.join("unrelated")
+    if restarted:
+        service.restart()
+    refused = await unrelated("start", handoff_from=child, handoff_record_only=True)
+    assert refused.is_error and _REJECTED in str(refused.content)
+    assert not service.backends["unrelated"].start_calls
+    accepted = await service.calls[successor]("start", handoff_from=child, handoff_record_only=True)
+    assert not accepted.is_error, accepted.content
+    assert accepted.structured_content["session_id"] in service.manager(successor).sessions
+    assert len(service.backends[successor].start_calls) == 1
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content", ["[", "[]"], ids=["invalid-json", "not-object"])
+async def test_broken_handoff_record_rejects_without_leaking(service: _Service, content: str) -> None:
+    successor, parent, child = await _launch_lineage(service, retried=False)
+    record = service.service.start_requests.directory / service.service.start_requests.handoff_id(parent)
+    record.write_text(content, encoding="utf-8")
+    refused = await service.calls[successor]("start", handoff_from=child, handoff_record_only=True)
+    assert refused.is_error and _REJECTED in str(refused.content)

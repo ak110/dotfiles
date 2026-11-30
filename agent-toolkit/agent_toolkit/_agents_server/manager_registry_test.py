@@ -176,7 +176,7 @@ async def test_list_sessions_projects_all_retention_states_in_start_order(tmp_pa
 
         assert [session["session_id"] for session in response["sessions"]] == ["expired", "duplicate", "pending"]
         assert all({"session_id", "status"} <= set(session) <= LISTED_SESSION_KEYS for session in response["sessions"])
-        assert [session["launch_preference"] for session in response["sessions"]] == [{"reason": "unknown"}] * 3
+        assert all("launch_preference" not in session for session in response["sessions"])
         assert response["sessions"][0]["status"] == "expired"
         assert response["sessions"][1]["status"] == "running"
         assert response["sessions"][2]["status"] == "running"

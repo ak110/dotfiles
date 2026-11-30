@@ -13,9 +13,8 @@
     - 同じ後処理が`pytools/_internal/setup_atk_serve.py`の`_SERVE_SETTINGS`（`serve_host`と両画面の`remote_hosts`）を統一設定へ保存し、
       値を変えた場合はサービスを再起動する。
       この3キーは`update-dotfiles`ごとに宣言値へ戻り、他のキーと他用途の設定は保持する
-    - 以前chezmoiが配布した`~/.config/agent-toolkit/serve.toml`は配布を止めた後も残り、`atk serve`の起動時の自動移行が
-      `serve.toml.migrated`へ改名する。
-      移行前の値を失わないよう、`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS`による一括削除の対象にしない
+    - 以前chezmoiが配布した`~/.config/agent-toolkit/serve.toml`は配布を止めた後も残るが、`atk`はもう読まない。
+      ユーザーが独自に書き足した値を失わないよう、`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS`による一括削除の対象にしない
 - unitは`Environment=PATH`で`~/.local/bin`を先頭に置き、miseのshimより実体を持つコマンドを優先する。
   `ExecStart`を絶対パスで書いても、起動されたプログラムが実行ファイル名で解決する外部コマンドには及ばないためである
 - Web UIはサービス専用ランチャー`~/.local/bin/atk-serve`を経由して起動する
@@ -50,7 +49,7 @@ developへのpushだけの公開単位では、巡回は反映しない。
    unitが未導入なら新設しない。
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 3. プラグインとMCPを読み込み直し、agents_serverの新しい受付世代を起動する。
-   巡回の統括は `process-loop.md` の手順5で同じ会話を再開してから次を実行する。
+   巡回の統括は `agent-toolkit:process-loop` の手順5で同じ会話を再開してから次を実行する。
    `atk serve versions --published <そのホスト向け公開OID>` が、対象サービスの全てで一致を返すことを確かめる。
    サービスを導入していないホストではそのサービスだけを `--skip-serve` または `--skip-agents-server` で外す。
    照会に失敗しただけのサービスは外さない。

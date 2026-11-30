@@ -115,7 +115,7 @@ async def test_start_warns_and_continues_without_required_input_marker(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """必須入力名を取得できない`<役割名>.subagent.md`は警告してbackendを起動する。"""
-    task_document = tmp_path / "skills" / "atk-mode" / "roles" / "task.subagent.md"
+    task_document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     (tmp_path / ".claude-plugin").mkdir(parents=True)
     (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
     task_document.parent.mkdir(parents=True)
@@ -199,7 +199,7 @@ async def test_start_validates_required_input_for_task_document_from_other_plugi
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task_document = tmp_path / "plugin" / "skills" / "atk-mode" / "roles" / "task.subagent.md"
+    task_document = task_documents.role_document_directory(tmp_path / "plugin") / "task.subagent.md"
     manifest = task_documents.document_plugin_root(task_document) / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
@@ -226,7 +226,7 @@ async def test_start_accepts_task_document_path_with_spaces(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task_document = tmp_path / "plugin root" / "skills" / "atk-mode" / "roles" / "task.subagent.md"
+    task_document = task_documents.role_document_directory(tmp_path / "plugin root") / "task.subagent.md"
     manifest = task_documents.document_plugin_root(task_document) / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
@@ -253,12 +253,12 @@ async def test_start_expands_plugin_root_variable_in_task_document(
 ) -> None:
     """startは`<役割名>.subagent.md`の本文のプラグインルート変数を、そのファイルが属するプラグインルートへ展開して配送する。"""
     plugin_root = tmp_path / "plugin root"
-    task_document = plugin_root / "skills" / "atk-mode" / "roles" / "task.subagent.md"
+    task_document = task_documents.role_document_directory(plugin_root) / "task.subagent.md"
     manifest = plugin_root / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
     task_document.parent.mkdir(parents=True)
-    task_document.write_text("手順: `${CLAUDE_PLUGIN_ROOT}/skills/atk-mode/roles/other.parent.md`を読む。\n", encoding="utf-8")
+    task_document.write_text("手順: `${CLAUDE_PLUGIN_ROOT}/skills/sample/SKILL.md`を読む。\n", encoding="utf-8")
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "session", "status": "running", "label": "担当"}))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     monkeypatch.setitem(launch_requests._TASK_MODEL_TYPES, task_document.name, "execute")
@@ -266,7 +266,7 @@ async def test_start_expands_plugin_root_variable_in_task_document(
     await mcp_tools.start(str(tmp_path), subagent_md_path=str(task_document), extra_params={"補足": "${CLAUDE_PLUGIN_ROOT}"})
 
     prompt = manager.start.await_args.args[1]
-    assert f"`{plugin_root.resolve()}/skills/atk-mode/roles/other.parent.md`を読む。" in prompt
+    assert f"`{plugin_root.resolve()}/skills/sample/SKILL.md`を読む。" in prompt
 
     assert task_documents.task_prompt_inputs(prompt)["補足"] == "${CLAUDE_PLUGIN_ROOT}"
 
@@ -276,7 +276,7 @@ async def test_start_rejects_task_document_that_cannot_be_read(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    task_document = tmp_path / "plugin" / "skills" / "atk-mode" / "roles" / "task.subagent.md"
+    task_document = task_documents.role_document_directory(tmp_path / "plugin") / "task.subagent.md"
     manifest = task_documents.document_plugin_root(task_document) / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
@@ -308,7 +308,7 @@ async def test_start_rejects_task_document_that_cannot_be_read(
 
 
 def test_start_rejects_task_document_without_plugin_manifest(tmp_path: pathlib.Path) -> None:
-    task_document = tmp_path / "skills" / "atk-mode" / "roles" / "task.subagent.md"
+    task_document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     task_document.parent.mkdir(parents=True)
     task_document.write_text("## 入力\n", encoding="utf-8")
 
@@ -318,7 +318,7 @@ def test_start_rejects_task_document_without_plugin_manifest(tmp_path: pathlib.P
 
 
 def test_start_rejects_task_document_for_other_plugin_manifest(tmp_path: pathlib.Path) -> None:
-    task_document = tmp_path / "plugin" / "skills" / "atk-mode" / "roles" / "task.subagent.md"
+    task_document = task_documents.role_document_directory(tmp_path / "plugin") / "task.subagent.md"
     manifest = task_documents.document_plugin_root(task_document) / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name":"other-plugin"}', encoding="utf-8")

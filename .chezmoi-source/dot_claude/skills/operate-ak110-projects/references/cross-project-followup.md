@@ -14,7 +14,7 @@
 
 各プロジェクトの`pyproject.toml`、`.textlintrc.yaml`、`.markdownlint-cli2.yaml`、`.pre-commit-config.yaml`、`.github/workflows/`配下を推奨ガイドにそろえる。
 
-1. lint違反への対応と推奨設定の緩和は、`agent-basics:writing-standards/references/implementation-time.md`「lintと機械チェック」で決める。
+1. lint違反への対応と推奨設定の緩和は、`agent-basics:coding-standards/references/implementation-time.md`「lintと機械チェック」で決める。
    設定の緩和は以後の違反も検出できなくなるため、根本原因を直すか、必要な行だけを除外するのを基本とする。
    ルールが方針と合わず誤検出を繰り返す場合は、原因の修正・行単位の無視・設定変更を品質と維持費で比べる。
 2. 推奨から外れる設定を入れる時は、その箇所に理由のコメントを書く。

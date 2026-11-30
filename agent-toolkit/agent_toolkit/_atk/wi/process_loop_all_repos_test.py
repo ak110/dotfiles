@@ -42,7 +42,8 @@ def test_configured_scope(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
 
     path = config._config_file_path()  # noqa: SLF001  # pylint: disable=protected-access
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"process_loop_repositories": json.dumps([str(one), str(clone), str(two)])}), encoding="utf-8")
+    entry = {"edit": "allow", "process_loop": True}
+    path.write_text(json.dumps({"repositories": json.dumps({str(one): entry, str(two): entry})}), encoding="utf-8")
     args = argparse.Namespace(config_subcommand="show")
     assert config.dispatch(args, tmp_path) == 0
     repositories = config.resolve_configured_repositories()
@@ -51,7 +52,8 @@ def test_configured_scope(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     assert config.dispatch(args, tmp_path) == 0
     assert not config.resolve_configured_repositories()
     missing = {"example.test/team/one": {"edit": "allow", "path": str(tmp_path / "missing"), "process_loop": True}}
-    for invalid in ('{"repo": 1}', "broken", '["relative"]', json.dumps(missing)):
+    duplicated = json.dumps({str(one): entry, str(clone): entry})
+    for invalid in ('{"repo": 1}', "broken", '["relative"]', json.dumps(missing), duplicated):
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", invalid)
         with pytest.raises(ValueError, match=".+"):
             config.resolve_configured_repositories()

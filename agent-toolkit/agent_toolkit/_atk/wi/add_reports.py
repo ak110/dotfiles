@@ -1,11 +1,14 @@
 """run-skill報告の同期確認と、原稿冒頭の比較・表示、先送りの候補の表示。"""
 
+import contextlib
 import dataclasses
+import io
 import pathlib
 import re
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Generator
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import output_file as _output_file
@@ -337,6 +340,35 @@ def print_draft_openings(
         print(f"原稿: {source}\n冒頭保存先: {path}\n冒頭文字数: {len(opening)}\n冒頭本文:")
         sys.stdout.write(opening)
         print("\n冒頭本文終了")
+
+
+@contextlib.contextmanager
+def saving_dry_run_output() -> Generator[None]:
+    """dry-runの1回の実行が標準出力へ書く内容を1つのファイルへ保存し、標準出力の最後に保存先を示す。
+
+    レビュー担当へ先送りの候補を含む出力をファイルで渡せるよう、呼び出し元にリダイレクトさせずに保存する。
+    保存を終えてから標準出力へ書くため、保存に失敗した実行は表示を有効な結果として残さずに非0で終了する。
+    検証の失敗など本体が正常に終わらなかった時は、保存せずに受け取った出力をそのまま標準出力へ書く。
+    pyfltr: allow-comment
+    """
+    buffer = io.StringIO(newline="")
+    try:
+        with contextlib.redirect_stdout(buffer):
+            yield
+    except BaseException:
+        sys.stdout.write(buffer.getvalue())
+        raise
+    text = buffer.getvalue()
+    try:
+        path = _output_file.save_text(text, lambda: create_output_temp("wi-draft"), filename="dry-run-output.txt")
+    except (OSError, ManagedTempError) as error:
+        _outcome.report_failure(
+            f"dry-runの出力の一時保存に失敗したため、検証結果を表示しない: {error}",
+            next_action="managed-tempの権限・空き容量を確認し、同じ原稿でdry-runを再実行する",
+        )
+        sys.exit(1)
+    sys.stdout.write(text)
+    print(f"出力保存先: {path}")
 
 
 DEFERRAL_PATTERN = re.compile(

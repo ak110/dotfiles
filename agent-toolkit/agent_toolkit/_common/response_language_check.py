@@ -50,7 +50,7 @@ _MACHINE_IDENTIFIER_PATTERN = re.compile(
 )
 
 # 機械可読な返却行。小文字のsnake_case識別子だけの行と、その識別子をキーとする`<キー>: <値>`行を対象とする。
-# 委譲先の入口（`atk-mode`の`playbooks/subagent.md`「返却と終了」）は、委譲先がチェックポイントまたは
+# 委譲先の入口（`agent-toolkit:delegate/references/subagent.md`「返却と終了」）は、委譲先がチェックポイントまたは
 # 完了報告でターンを終える場合に指定形式の文面だけを出力し地の文を加えないことを求める。
 # これらの形式のうち英字だけで構成される行（`status: checkpoint`などのcheckpointブロック、
 # 英字の欄名で返す旧形式の返却、`condition_not_met`のような結果値の単独行）は、地の文へ残すと英語応答と判定され、

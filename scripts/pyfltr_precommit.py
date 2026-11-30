@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -32,6 +33,14 @@ _SHOW_LIMIT = 5
 _QUERY_TIMEOUT_SECONDS = 60
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 _REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
+_SHARDS_SCRIPT = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / ".claude"
+    / "skills"
+    / "develop-dotfiles"
+    / "scripts"
+    / "full_pytest_shards.py"
+)
 
 _OVERRIDE_CHECK = "ty"
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
@@ -176,6 +185,13 @@ def main(argv: list[str] | None = None) -> int:
         help="commitせずに、指定した実行が現在のHEADの内容で必要なpytestに成功したかを確かめる。"
         "統合する側が、統合入力の作業ツリーでff統合の前に使う。成立すれば終了0、しなければ終了1。",
     )
+    parser.add_argument(
+        "--pytest-shards",
+        type=pathlib.Path,
+        metavar="RECORD_DIR",
+        help="--verify-runと組で、pytestを`--disable=pytest`で除いたrunのpytestの成功を、"
+        "full_pytest_shards.pyの保存先の判定と現在の入力との一致で確かめる。",
+    )
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
     args = parser.parse_args(argv)
     modes = (
@@ -196,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--review-staticには着手時の版だけを指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
         parser.error("--againstには--consumer-tests、--verify-run、--check-argvのいずれかを指定する")
+    if args.pytest_shards is not None and args.verify_run is None:
+        parser.error("--pytest-shardsは--verify-runと組で指定する")
     if args.verification_manages_slot and args.integration_cross_contracts is None:
         parser.error("--verification-manages-slotは--integration-cross-contractsと組で指定する")
     try:
@@ -245,8 +263,10 @@ def main(argv: list[str] | None = None) -> int:
             options = {"review": review} if args.consumer_review is not None else {}
             if args.against is not None:
                 options["base"] = args.against
+            if args.pytest_shards is not None:
+                options["shards"] = args.pytest_shards
             verified = find_reusable_run(pathlib.Path.cwd(), pyfltr, run_id=args.verify_run, **options)
-        except (KeyError, TypeError, AttributeError, ValueError, OSError, SyntaxError, subprocess.TimeoutExpired) as exc:
+        except (KeyError, TypeError, AttributeError, ValueError, OSError, SyntaxError, subprocess.SubprocessError) as exc:
             verified = Reuse(None, f"判定できない: {type(exc).__name__}: {exc}")
         if verified.run_id is None:
             print(
@@ -255,10 +275,21 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(
                 "次の操作: 対象HEAD、必須のパスとコマンド、除外設定を確認してpyfltr runを成功させる。"
-                "その実行IDを--verify-runへ渡せ。",
+                "その実行IDを--verify-runへ渡せ。"
+                + (
+                    "分割実行の記録が不足か不一致なら、同じ保存先でfull_pytest_shards.pyを再実行して残りの分割を完了させる。"
+                    if args.pytest_shards is not None
+                    else ""
+                ),
                 file=sys.stderr,
             )
             return 1
+        if args.pytest_shards is not None:
+            print(
+                f"pyfltr-precommit: run {args.verify_run}と分割実行{args.pytest_shards}で、"
+                "現在のHEADの内容のpytestを含む検証に成功している。"
+            )
+            return 0
         print(f"pyfltr-precommit: run {args.verify_run}は現在のHEADの内容でpytestに成功している。")
         return 0
     try:
@@ -558,9 +589,12 @@ def find_reusable_run(
     review: object = None,
     base: str | None = None,
     cross_required: dict[str, set[str]] | None = None,
+    shards: pathlib.Path | None = None,
 ) -> Reuse:
     if run_id is None and cross_required is None:
         raise ValueError("run IDか、統合候補の必須検証を指定する")
+    if shards is not None and run_id is None:
+        raise ValueError("分割実行の保存先はrun IDと組で指定する")
     toplevel = git_command.run(
         ["-C", str(directory), "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
     )
@@ -593,7 +627,8 @@ def find_reusable_run(
         listed = _query_json(pyfltr, root, ["list-runs", "--limit", str(_LIST_LIMIT), "--output-format", "json"])
     if isinstance(listed, str):
         return Reuse(None, listed)
-    commands = {"pytest"} if cross_required is None else set(cross_required)
+    # 分割実行と組にする時は、runのpytestを求めず保存先の判定で置き換える。  pyfltr: allow-comment
+    commands = set(cross_required) if cross_required is not None else set() if shards is not None else {"pytest"}
     candidates = (
         list(listed["runs"])
         if run_id is not None
@@ -617,7 +652,7 @@ def find_reusable_run(
         basetemp = None
         argv_error = ""
         try:
-            basetemp = _run_basetemp(archived_argv)
+            basetemp = _run_basetemp(archived_argv, disable_pytest=shards is not None)
         except ValueError as exc:
             argv_error = str(exc)
         if basetemp is not None and (meta.get("status") != "completed" or meta.get("exit_code") != 0):
@@ -629,7 +664,10 @@ def find_reusable_run(
                 return Reuse(None, "pyfltrの版が現在と一致しない")
             if argv_error:
                 return Reuse(None, argv_error)
-            if not any(
+            if shards is not None:
+                if meta.get("status") != "completed" or meta.get("exit_code") != 0:
+                    return Reuse(None, "指定runが成功していない")
+            elif not any(
                 command.get("command") == "pytest" and command.get("status") == "succeeded"
                 for command in shown.get("commands", [])
             ):
@@ -660,9 +698,13 @@ def find_reusable_run(
                 if archived_argv[0] == "fast" or (not targets and "--no-always-targets" in archived_argv):
                     continue
             if run_id is not None:
-                required = _required_run_targets(root, archived_argv, review, base=base)
+                required = _required_run_targets(root, archived_argv, review, base=base, pytest_external=shards is not None)
                 if isinstance(required, str):
                     return Reuse(None, required)
+                if shards is not None:
+                    required = dict(required)
+                    if problem := _shards_problem(root, shards, archived_argv, required.pop("pytest", set())):
+                        return Reuse(None, problem)
             if problem := _archived_coverage_problem(pyfltr, root, run["run_id"], required, latest=latest, basetemp=basetemp):
                 if run_id is not None:
                     return Reuse(None, problem)
@@ -715,7 +757,7 @@ def _query_json(pyfltr: str, root: pathlib.Path, arguments: list[str]) -> dict[s
     return parsed
 
 
-def _run_basetemp(argv: object) -> pathlib.Path | None:
+def _run_basetemp(argv: object, *, disable_pytest: bool = False) -> pathlib.Path | None:
     if not isinstance(argv, list) or any(not isinstance(token, str) for token in argv):
         raise ValueError("argvが文字列配列でない")
     if not argv or argv[0] not in _REUSABLE_SUBCOMMANDS:
@@ -730,6 +772,8 @@ def _run_basetemp(argv: object) -> pathlib.Path | None:
                 raise ValueError(f"argv不適合: {token}の値が無い")
             continue
         if token.split("=", 1)[0] in _NEUTRAL_VALUE_OPTIONS and "=" in token:
+            continue
+        if disable_pytest and token == "--disable=pytest":
             continue
         name, separator, value = token.partition("=")
         if name == "--pytest-args":
@@ -749,7 +793,7 @@ def _run_basetemp(argv: object) -> pathlib.Path | None:
 
 
 def _required_run_targets(
-    root: pathlib.Path, argv: list[str], review: object, *, base: str | None = None
+    root: pathlib.Path, argv: list[str], review: object, *, base: str | None = None, pytest_external: bool = False
 ) -> dict[str, set[str]] | str:
     if argv[0] == "fast":
         return "実行範囲不足: fastのpytestは不変条件試験だけなので、最終検証にはrunまたはciを使う"
@@ -761,7 +805,7 @@ def _required_run_targets(
         )
         if commands is not None:
             selected = set(commands.split(","))
-    if selected is not None and "pytest" not in selected:
+    if selected is not None and "pytest" not in selected and not pytest_external:
         return "argv不適合: --commandsにpytestが含まれていない"
     targets = _argv_targets(argv)
     sources = [target for target in targets if target.endswith(".py") or (root / target).is_file()]
@@ -776,9 +820,41 @@ def _required_run_targets(
             return f"argv不適合: --commandsに{_OVERRIDE_CHECK}が含まれていない"
         if missing := uncovered_tests(root, typed, targets):
             return f"型検査対象の派生クラスが不足: {', '.join(missing)}。予定argvへ追加する"
-    if missing := uncovered_tests(root, required, targets):
+    if not pytest_external and (missing := uncovered_tests(root, required, targets)):
         return f"利用試験が不足: {', '.join(missing)}。予定argvへ追加する"
     return _required_by_command(required, typed)
+
+
+def _shards_problem(root: pathlib.Path, record: pathlib.Path, argv: list[str], required: set[str]) -> str:
+    spec = importlib.util.spec_from_file_location("full_pytest_shards", _SHARDS_SCRIPT)
+    if spec is None or spec.loader is None:
+        return f"分割実行のスクリプトを読み込めない: {_SHARDS_SCRIPT}"
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    report = module.recorded_report(root, record.resolve())
+    if report.get("status") != "passed":
+        detail = {key: value for key, value in report.items() if key not in {"conditions", "collected"} and value}
+        return f"分割実行の判定が成功でない: {json.dumps(detail, ensure_ascii=False)}"
+    conditions = report["conditions"]
+    if conditions["targets"]:
+        return "分割実行が全量でない: 対象を限定している"
+    try:
+        if _pytest_basetemp(conditions["pytest_args"]) is not None:
+            raise ValueError("--basetempは分割実行では使わない")
+    except ValueError as error:
+        return f"分割実行の追加引数が不適合: {shlex.join(conditions['pytest_args'])}: {error}"
+    tokens = iter(argv[1:])
+    for token in tokens:
+        name, separator, value = token.partition("=")
+        if (
+            name == "--pytest-args"
+            and shlex.split((value if separator else next(tokens, None)) or "") != conditions["pytest_args"]
+        ):
+            return "runの--pytest-argsが分割実行の追加引数と一致しない"
+    collected = {nodeid.split("::", 1)[0] for nodeid in report["collected"]}
+    if missing := sorted(required - collected):
+        return f"分割実行で未収集の必須試験: {', '.join(missing)}"
+    return ""
 
 
 def _check_planned_argv(value: str, review: object, *, base: str | None = None) -> int:

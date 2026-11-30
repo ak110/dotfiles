@@ -51,12 +51,22 @@ def _run_preflight_command(command: tuple[str, ...], cwd: str) -> tuple[str, str
     return None
 
 
-def require_working_directory(cwd: str) -> None:
-    if not pathlib.Path(cwd).is_dir():
-        raise ActionableError(
-            f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={cwd}",
-            next_action="作業ディレクトリを同じパスへ復元してから再実行する。復元しない場合は既存のディレクトリを`cwd`に指定して新しく起動する",
+def require_working_directory(cwd: str, session_id: str | None = None) -> None:
+    if pathlib.Path(cwd).is_dir():
+        return
+    next_action = (
+        "作業ディレクトリを同じパスへ復元してから再実行する。復元しない場合は既存のディレクトリを`cwd`に指定して新しく起動する"
+    )
+    if session_id is not None:
+        next_action = (
+            f"作業ディレクトリを同じパスへ復元してから再実行する。復元しない場合は`start`へ`handoff_from`に`{session_id}`、"
+            "`cwd`に存在する新しい作業ディレクトリの絶対パスを渡し、前任の記録と進捗を引き継いだ後任で続ける"
+            "（前任の会話そのものは新しい場所では再開しない）"
         )
+    raise ActionableError(
+        f"委譲先の作業ディレクトリが存在しないため委譲先を起動しない: cwd={cwd}",
+        next_action=next_action,
+    )
 
 
 def _check_plugin_commands_sync(cwd: str) -> None:

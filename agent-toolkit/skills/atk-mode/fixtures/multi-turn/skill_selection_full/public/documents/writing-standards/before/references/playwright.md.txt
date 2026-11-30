@@ -27,7 +27,7 @@ Playwrightでテストを書く担当が画面に現れる結果を互いに状�
 本節のトレースの採取と再試行は、その調査のデータを集める手段である。
 
 - Playwright Testでは`retries`をCIでだけ有効にし（ローカルは0）、目的をトレースの採取に限る。
-- あわせて`failOnFlakyTests`（CLIでは`--fail-on-flaky-tests`）を有効にし、再試行で成功したテストも`agent-basics:writing-standards/references/testing.md`「失敗テストの除外による回避禁止」に従って根本原因を直す。
+- あわせて`failOnFlakyTests`（CLIでは`--fail-on-flaky-tests`）を有効にし、再試行で成功したテストも`agent-basics:testing-standards/references/testing.md`「失敗テストの除外による回避禁止」に従って根本原因を直す。
 - `trace: 'on-first-retry'`を指定し、CIの失敗はトレースビューアーで調べる。
 
 Pythonのpytest-playwrightの標準のfixtureでは、同プラグインの`--tracing=retain-on-failure`と出力先を使う。

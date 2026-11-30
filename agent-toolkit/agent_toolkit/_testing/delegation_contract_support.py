@@ -8,7 +8,11 @@ import re
 from agent_toolkit._agents_server import launch_prompts
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
-from agent_toolkit._testing.normative_contract import REFERENCE, named_document, read_table_rows, resolve_reference
+from agent_toolkit._testing.normative_contract import (
+    REFERENCE,
+    read_trigger_rows,
+    resolve_reference,
+)
 
 _LAUNCH_TARGET_PREFIX = "起動対象:"
 
@@ -244,7 +248,7 @@ _READ_TABLE_SUBAGENT_PATTERN = re.compile(_ROLE_DIRECTORY_PATTERN + r"/([A-Za-z0
 
 
 def _read_table_subagents(recipient: pathlib.Path, launched: set[str] | None = None) -> list[str]:
-    """`<役割名>.subagent.md`の読込表が読ませる他の`<役割名>.subagent.md`のファイル名を返す。
+    """`<役割名>.subagent.md`の読込表と読む時機の箇条が読ませる他の`<役割名>.subagent.md`のファイル名を返す。
 
     起動された委譲先が工程の途中で読む文書（統合の指示で読む`lane-integration.subagent.md`など）は、
     `start`で起動されないため起動対象に挙げない。その指示を送る委譲元は、起動した委譲先の委譲元である。
@@ -253,9 +257,10 @@ def _read_table_subagents(recipient: pathlib.Path, launched: set[str] | None = N
     plugin_root = task_documents.document_plugin_root(recipient)
     declared = [
         path.name
-        for _condition, cell in read_table_rows(content)
+        for _condition, cell in read_trigger_rows(content)
         for reference in REFERENCE.findall(cell)
         if (path := resolve_reference(reference.partition("#")[0], recipient, plugin_root)).name.endswith(".subagent.md")
+        and path.is_file()
     ]
     if "\n## 読込表\n" not in content:
         return [name for name in declared if name != recipient.name and name not in (launched or set())]
@@ -325,7 +330,7 @@ def _contract_errors(plugin_root: pathlib.Path) -> list[str]:
         table = _h2_section(content, "読込表") if "\n## 読込表\n" in content else ""
         declared = {
             resolve_reference(reference.partition("#")[0], recipient, plugin_root).name
-            for _condition, cell in read_table_rows(content)
+            for _condition, cell in read_trigger_rows(content)
             for reference in REFERENCE.findall(cell)
         }
         for line in content.splitlines():
@@ -471,15 +476,6 @@ def _h2_section(content: str, heading: str) -> str:
     return content.split(f"\n## {heading}\n", maxsplit=1)[1].split("\n## ", maxsplit=1)[0]
 
 
-def _lane_planning_contract(plugin_root: pathlib.Path) -> str:
-    """exec.subagent.mdの表で計画の起草の時点に読む行と、その参照先の担当の実行契約をひとつの契約として返す。"""
-    executor = task_documents.require_role_document(plugin_root, "exec").read_text(encoding="utf-8")
-    entry = next(line for line in executor.splitlines() if line.startswith("|") and "process-wi-execution.md" in line)
-    execution = plugin_root / "skills/atk-mode/playbooks/process-wi-execution.md"
-    planning = named_document(execution, plugin_root, "process-wi-planning.md")
-    return "\n".join((entry, execution.read_text(encoding="utf-8"), planning))
-
-
 # `<役割名>.parent.md`が起動の形を委ねていた旧来の共通節。役割名を本文へ書かず、委譲元に共通節を読ませて
 # plugin rootから絶対パスを組み立てさせる形であり、現行の`<役割名>.parent.md`には現れない。
 _RETIRED_LAUNCH_DELEGATION = "「`<役割名>.subagent.md`を指定する起動」"
@@ -503,20 +499,3 @@ def _launch_role_errors(plugin_root: pathlib.Path) -> list[str]:
         if _RETIRED_LAUNCH_DELEGATION in content:
             errors.append(f"起動の形を共通節へ委ねている: {parent.name}")
     return errors
-
-
-def _selection_procedure(plugin_root: pathlib.Path) -> str:
-    playbooks = plugin_root / "skills/atk-mode/playbooks"
-    names = ("process-wi-selection.md", "process-wi-selection-allocation.md", "process-wi-additions.md")
-    return "\n".join((playbooks / name).read_text(encoding="utf-8") for name in names)
-
-
-def _selection_format(plugin_root: pathlib.Path) -> str:
-    references = plugin_root / "skills/atk-mode/references"
-    names = ("process-wi-selection-format.md", "process-wi-selection-fields.md")
-    return "\n".join((references / name).read_text(encoding="utf-8") for name in names)
-
-
-def _selection_documents(plugin_root: pathlib.Path) -> str:
-    """書式と手順を使う契約の確認へ両定義を渡す。"""
-    return _selection_procedure(plugin_root) + "\n" + _selection_format(plugin_root)

@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.browser]
 async def test_periodic_settings_reads_neither_refresh_usage_nor_replace_a_draft(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, can_observe: bool
 ) -> None:
-    snapshot = config.settings_snapshot(tmp_path, read_only=True)
+    snapshot = config.settings_snapshot(tmp_path)
     started = asyncio.Event()
     release = asyncio.Event()
     finished = asyncio.Event()

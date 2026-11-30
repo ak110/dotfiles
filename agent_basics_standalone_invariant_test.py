@@ -20,9 +20,16 @@ _SKILLS = _BASICS / "skills"
 _DISTRIBUTED_DOCUMENTS = scan_files(__file__, "distributed")
 
 
+_TOOLKIT_SKILLS = sorted(
+    path.parent.name
+    for path in scan_files(__file__, "toolkit-skills")
+    if path.parent.parent == _REPO_ROOT / "agent-toolkit/skills"
+)
 _TOOLKIT_DEPENDENCIES = {
     "agent-toolkitの名前空間": re.compile(r"agent-toolkit:"),
-    "agent-toolkitの共有文書": re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/skills/atk-mode/"),
+    "agent-toolkitの共有文書": re.compile(
+        r"\$\{CLAUDE_PLUGIN_ROOT\}/skills/(?:" + "|".join(map(re.escape, _TOOLKIT_SKILLS)) + r")/"
+    ),
     "atkコマンド": re.compile(r"(?<![\w./-])atk(?=[\s`])"),
     "atk-autoの標識": re.compile(r"atk-auto"),
     "agent-toolkitのMCPツール": re.compile(r"agents_server|mcp__plugin_agent-toolkit"),
@@ -41,21 +48,14 @@ def _toolkit_dependencies(path: pathlib.Path) -> list[str]:
 
 
 def _unresolved_references(path: pathlib.Path, skills: pathlib.Path) -> list[str]:
-    """資料を指すMarkdownのパスのうち、agent-basicsの中に実体が無いものを返す。
-
-    「`agent-basics:bugfix`の`references/x.md`」や「同スキルの`references/x.md`」のように
-    スキル名を文脈で示す参照があるため、配布物内のいずれかのスキルの同じ相対位置に実体があれば解決済みとする。
-    """
     distribution = skills.parent.resolve()
-    skill_dirs = [entry for entry in skills.iterdir() if entry.is_dir()]
-    owner = next(parent for parent in path.parents if parent.parent == skills)
     unresolved: list[str] = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         for match in _PATH_SPAN.finditer(line):
             value = match[1] or match[2]
             if any(char in value for char in "<*{$ ") or value.startswith(("http://", "https://")):
                 continue
-            if value in _PROJECT_FILES:
+            if value in _PROJECT_FILES or value == "SKILL.md":
                 continue
             # 公式ドキュメントのURL配下のページ名を列挙する行は、外部の資料を指す。
             if "/" not in value and "https://" in line:
@@ -64,9 +64,7 @@ def _unresolved_references(path: pathlib.Path, skills: pathlib.Path) -> list[str
                 rest = value.removeprefix("agent-basics:")
                 candidates = [skills / rest] if "/" in rest else [skills / rest / "SKILL.md"]
             else:
-                candidates = [path.parent / value, owner / value, skills / value]
-                candidates += [directory / value for directory in skill_dirs]
-                candidates += [directory / "references" / value for directory in skill_dirs]
+                candidates = [path.parent / value] if value.startswith("../") else []
             # Claude Code・Codexともプラグインのルート（skillsの親）全体を配布するため、
             # ルート直下の第三者表示なども配布物に含める。
             targets = [candidate.resolve() for candidate in candidates]
@@ -107,24 +105,6 @@ def test_agent_basics_references_resolve_inside_distribution() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("reference", "conditions"),
-    [
-        ("gitlab-ci.md", ("編集", "確認", "参照")),
-        ("pytilpack.md", ("読み書き", "参照", "新しく実装する")),
-    ],
-)
-def test_technical_materials_keep_read_only_decision_triggers(reference: str, conditions: tuple[str, ...]) -> None:
-    text = (_SKILLS / "writing-standards/SKILL.md").read_text(encoding="utf-8")
-    rows = [line for line in text.splitlines() if line.startswith("|") and f"`references/{reference}`" in line]
-    assert rows
-
-    judgments = [row for row in rows if "| 操作 |" not in row and "| 起動時 |" not in row]
-    assert any(all(condition in row for condition in conditions) for row in judgments)
-    description = text.split("---", 2)[1]
-    assert all(condition in description for condition in conditions)
-
-
 @pytest.mark.parametrize("skill", BASICS_SEARCH_SKILLS)
 def test_search_skills_are_only_published_from_basics(skill: str) -> None:
     assert (_SKILLS / skill / "SKILL.md").is_file()
@@ -155,7 +135,7 @@ def test_reading_tables_are_not_split_into_other_files() -> None:
     ("line", "expected"),
     [
         ("詳細は`agent-toolkit:atk-mode`に従う。", "agent-toolkitの名前空間"),
-        ("`${CLAUDE_PLUGIN_ROOT}/skills/atk-mode/roles/exec.subagent.md`を読む。", "agent-toolkitの共有文書"),
+        (f"`${{CLAUDE_PLUGIN_ROOT}}/skills/{_TOOLKIT_SKILLS[0]}/SKILL.md`を読む。", "agent-toolkitの共有文書"),
         ("`atk wi show`で取得する。", "atkコマンド"),
         ("全体を`atk-auto`要素で囲む。", "atk-autoの標識"),
         ("`agents_server`の`start`で起動する。", "agent-toolkitのMCPツール"),
@@ -177,13 +157,14 @@ def test_reference_outside_distribution_is_detected(tmp_path: pathlib.Path) -> N
     (skills / "sample/references/rule.md").write_text("# 基準\n", encoding="utf-8")
     path = skills / "sample/SKILL.md"
     path.write_text(
-        "# 例\n\n`references/rule.md`と`docs/development/audit-records.md`と"
+        "# 例\n\n`agent-basics:sample/references/rule.md`と`references/rule.md`と`docs/development/audit-records.md`と"
         "`docs/development/audit-records-search.md`と`AGENTS.md`に従い、"
-        "`skills/atk-mode/roles/exec.subagent.md`を読む。\n",
+        "`skills/sample-toolkit/roles/exec.subagent.md`を読む。\n",
         encoding="utf-8",
     )
     assert _unresolved_references(path, skills) == [
+        f"{path}:3: references/rule.md: 資料が見つからない。単体配布の現行パスへ置き換える",
         f"{path}:3: docs/development/audit-records.md: 配布物の外を指す。単体配布の中から読める資料へ置き換える",
         f"{path}:3: docs/development/audit-records-search.md: 資料が見つからない。単体配布の現行パスへ置き換える",
-        f"{path}:3: skills/atk-mode/roles/exec.subagent.md: 資料が見つからない。単体配布の現行パスへ置き換える",
+        f"{path}:3: skills/sample-toolkit/roles/exec.subagent.md: 資料が見つからない。単体配布の現行パスへ置き換える",
     ]

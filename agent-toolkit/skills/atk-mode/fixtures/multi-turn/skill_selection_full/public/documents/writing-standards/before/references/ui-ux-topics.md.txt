@@ -104,7 +104,7 @@ Carbonの[Empty states](https://www.carbondesignsystem.com/building-blocks/core/
 
 任意の同意は未選択で始め、同意と拒否を同等に見つけやすくし、拒否を責める文言や過度な引き留めを避ける。
 解約や退会は登録と同程度に到達しやすく置き、実行前に結果、使えなくなる機能、必要なバックアップを示す。
-不特定のエンドユーザーへ公開するサービスで定期課金や操作の記録への同意を扱う時は、`agent-basics:writing-standards/references/public-service-obligations.md`「義務の種類ごとの設計指針」にも従う。
+不特定のエンドユーザーへ公開するサービスで定期課金や操作の記録への同意を扱う時は、`agent-basics:design-standards/references/public-service-obligations.md`「義務の種類ごとの設計指針」にも従う。
 
 ### 多言語表示
 
@@ -127,7 +127,7 @@ Carbonの[Empty states](https://www.carbondesignsystem.com/building-blocks/core/
 個別操作の計測だけではINPの適合を判定しない。
 Web性能を改善・設計・レビューする時は、本番相当のbuildかpreviewで、主要な利用経路と遅い画面の変更前後を測る。
 端末、回線、データ量、キャッシュの初期状態をそろえ、利用実態に応じて低性能の端末や低速の回線も選び、揺らぎが採否を左右する場合は反復して代表値を使う。
-機能とデータの正しさとアクセシビリティを保ち、実測した律速の箇所から`agent-basics:writing-standards/references/ui-ux-web-rules.md`「アニメーション、画像、パフォーマンス」の改善候補を選ぶ。
+機能とデータの正しさとアクセシビリティを保ち、実測した律速の箇所から`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`「アニメーション、画像、パフォーマンス」の改善候補を選ぶ。
 
 **Windowsネイティブ**: [WCAG2ICT](https://www.w3.org/TR/wcag2ict/)を参考に、キーボードだけの操作とフォーカス、OSの拡大率（DPI）とハイコントラスト、UI Automationで公開されるコントロールの名前・役割・状態、Narratorでの読み上げを確かめる。
 
@@ -148,7 +148,7 @@ Webの数値の一次資料:
 
 ## 完了前の実描画確認
 
-機能の正しさ（受入シナリオの期待結果、データの反映、操作の成否）は、`agent-basics:writing-standards/references/testing-design.md`「検証単位の選定」で選んだ層の自動テストで確かめる。
+機能の正しさ（受入シナリオの期待結果、データの反映、操作の成否）は、`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」で選んだ層の自動テストで確かめる。
 実描画では、自動テストで判定しにくい使いやすさと見た目の違和感を確かめる。
 実装担当は変更した状態と代表作業に限定して次の順に自己点検し、網羅的な観点は独立したユーザビリティレビュー（`agent-basics:review-standards/references/reviewer-usability.md`「ユーザビリティレビューの判定」）が担う。
 

@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import pathlib
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import state as contracts  # pylint: disable=cyclic-import
 from agent_toolkit._agents_server import state_publication, turn_state
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
 from agent_toolkit._common import claude_usage_limit, session_registry, startup_features
+
+
+@dataclasses.dataclass(frozen=True)
+class StartRequest:
+    prompt: str
+    startup_document: pathlib.Path | None
+    startup_inputs: Mapping[str, str] | None
 
 
 @dataclasses.dataclass
@@ -48,6 +56,10 @@ class SessionState:
     prompt: str = ""
     explicit_role_model: bool | None = None
     task_role: str | None = None
+    start_request: StartRequest | None = dataclasses.field(default=None, repr=False)
+    unstarted_switch_attempted: bool = False
+    unstarted_switch_excluded: dict[contracts.ModelCandidate, str] = dataclasses.field(default_factory=dict, repr=False)
+    switched_from_candidates: list[dict[str, Any]] | None = dataclasses.field(default=None, repr=False)
     followup_prompts: tuple[str, ...] = ()
     final_responses: tuple[tuple[int, str], ...] = ()
     terminal_error: str | None = None
@@ -273,6 +285,22 @@ class SessionState:
     @property
     def terminal(self) -> bool:
         return self.status in contracts.TERMINAL_STATUSES
+
+    @property
+    def has_started_work(self) -> bool:
+        return bool(
+            self.model_output_observed
+            or self.turn_seq > 1
+            or self.diff_changed
+            or self.plan
+            or self.agent_message
+            or self.followup_prompts
+            or self.live_tasks
+            or self.live_child_session_ids
+            or self.terminal_child_session_ids
+            or self.pending_tool_uses
+            or self.codex_subagent_thread_ids
+        )
 
     @property
     def result_available(self) -> bool:

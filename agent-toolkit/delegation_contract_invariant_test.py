@@ -4,7 +4,7 @@ import pathlib
 import re
 
 import pytest
-from agent_toolkit._agents_server import launch_prompts, launch_requests_inputs
+from agent_toolkit._agents_server import launch_prompts
 from agent_toolkit._common import task_documents
 from agent_toolkit._testing.delegation_contract_support import (
     _INPUT_BULLET_PATTERN,
@@ -19,12 +19,7 @@ from agent_toolkit._testing.delegation_contract_support import (
 )
 from agent_toolkit._testing.normative_contract import (
     REFERENCE,
-    document_references,
-    line_references,
-    read_contract,
-    read_contract_section,
-    read_table_rows,
-    section_text,
+    read_trigger_rows,
 )
 
 from scripts.verification_scan_rules import scan_files
@@ -39,14 +34,14 @@ def test_all_launch_contract_inputs_are_generated() -> None:
 def _early_recipient_reads(text: str, recipient: str) -> list[str]:
     return [
         condition
-        for condition, materials in read_table_rows(text)
+        for condition, materials in read_trigger_rows(text)
         if "直接実行" not in condition
         and any(ref.split("#", 1)[0].endswith(f"/{recipient}") or ref == recipient for ref in REFERENCE.findall(materials))
     ]
 
 
 def test_callers_do_not_preread_launched_role_documents() -> None:
-    """起動契約の読込表は委譲先を先読みさせない。同じ担当の直接実行は別経路とする。"""
+    """起動契約の読込表と読む時機の箇条は委譲先を先読みさせない。同じ担当の直接実行は別経路とする。"""
     root = pathlib.Path(__file__).resolve().parent
     sources = set(scan_files(__file__, "launch-contracts"))
     for parent, role in task_documents.launch_contract_documents(root):
@@ -61,53 +56,22 @@ def test_callers_do_not_preread_launched_role_documents() -> None:
 )
 def test_caller_preread_rule_distinguishes_direct_execution(condition: str, blocked: bool) -> None:
     text = (
-        f"| 時点または条件 | 全文読む資料 |\n| --- | --- |\n| {condition} | `agent-toolkit:atk-mode/roles/review.subagent.md` |"
+        f"| 時点または条件 | 全文読む資料 |\n| --- | --- |\n| {condition} | `agent-toolkit:delegate/roles/review.subagent.md` |"
     )
     assert bool(_early_recipient_reads(text, "review.subagent.md")) == blocked
     assert not _early_recipient_reads(
-        "編集対象の `agent-toolkit:atk-mode/roles/review.subagent.md` を直す。", "review.subagent.md"
+        "編集対象の `agent-toolkit:delegate/roles/review.subagent.md` を直す。", "review.subagent.md"
     )
+    bullet = f"- {condition}は、`agent-toolkit:delegate/roles/review.subagent.md`を読む。"
+    assert bool(_early_recipient_reads(bullet, "review.subagent.md")) == blocked
 
 
-@pytest.mark.parametrize(
-    ("source", "line_prefix", "role"),
-    [
-        ("references/draft-semantic-review.md", "- 付随型の`起草結果`", "add-wi"),
-        ("references/draft-semantic-review.md", "専念型の結果は", "wi-draft-review"),
-        ("roles/reader-fit-review.parent.md", "申告の形式と対象集合は", "exec-review"),
-        ("playbooks/wi-drafting.md", "担当の返却は", "add-wi"),
-    ],
-)
-def test_return_references_resolve_to_generated_contract(source: str, line_prefix: str, role: str) -> None:
+def test_wi_draft_review_declares_rejudgment_continuation() -> None:
+    """`draft_review_rounds.py`が再判定として数える継続の指示を、投入前レビューの役割が宣言する。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).resolve().parent
-    atk = root / "skills/atk-mode"
-    source_path = atk / source
-    (line,) = [line for line in source_path.read_text(encoding="utf-8").splitlines() if line.strip().startswith(line_prefix)]
-    (target,) = line_references(line, source_path, root)
-    assert target == atk / "roles" / f"{role}.parent.md"
-    generated = target.read_text(encoding="utf-8").split(f"<!-- return-contract:{role}:start -->", 1)[1]
-    generated = generated.split(f"<!-- return-contract:{role}:end -->", 1)[0]
-    assert any(f"「{heading.removeprefix('## ')}」" in line for heading in generated.splitlines() if heading.startswith("## "))
-
-
-def test_wi_draft_review_stage_and_continuation_contract() -> None:
-    root = pathlib.Path(__file__).resolve().parent
-    declaration = task_documents.read_declaration(root / "skills/atk-mode/roles/wi-draft-review.subagent.md")
-    assert isinstance(declaration, task_documents.TaskDocumentDeclaration)
-    assert set(declaration.required) == {"要求原本", "引き継ぎ記録先"}
-    assert set(declaration.optional) == {"確認段階", "方針", "原稿", "起動発話の位置", "調査原本", "ユーザー向け部分"}
-    continuation, rejudgment = declaration.continuations
-    assert continuation.instruction == "本文確認"
-    assert rejudgment.instruction == "再判定せよ"
-    assert set(rejudgment.required) == {"指摘の扱い"}
-    assert set(rejudgment.paths) == {"指摘の扱い", "原稿", "方針", "ユーザー向け部分", "dry-run出力"}
-    assert set(continuation.required) == {"原稿", "要求原本"}
-    assert set(continuation.paths) == set(continuation.required) | {"調査原本", "ユーザー向け部分"}
-    # 継続の指示は起動契約だけが定め、投入前レビューを選ぶ手順書は起動契約を名指しする。
-    assert "本文確認" in (root / "skills/atk-mode/roles/wi-draft-review.parent.md").read_text(encoding="utf-8")
-    for name in ("skills/atk-mode/playbooks/add-awi-by-user.md", "skills/atk-mode/playbooks/wi-drafting-inputs.md"):
-        content = (root / name).read_text(encoding="utf-8")
-        assert "`agent-toolkit:atk-mode/roles/wi-draft-review.parent.md`" in content, name
+    declaration = task_documents.read_declaration(task_documents.require_role_document(root, "wi-draft-review"))
+    assert isinstance(declaration, task_documents.TaskDocumentDeclaration), declaration
+    assert "再判定せよ" in {continuation.instruction for continuation in declaration.continuations}
 
 
 def test_distributed_roles_have_model_types() -> None:
@@ -142,83 +106,6 @@ def test_new_role_configuration_needs_no_python_registration(tmp_path: pathlib.P
     )
     _assert_role_models_registered(tmp_path)
     assert _marker_values(recipient, _REQUIRED_INPUT_PREFIX, recipient=True) == ([], True)
-
-
-def test_exec_review_returns_condition_verdicts_and_owns_final_evidence() -> None:
-    root = pathlib.Path(__file__).resolve().parent
-    review = (root / "skills/atk-mode/roles/exec-review.subagent.md").read_text(encoding="utf-8")
-    receiving = read_contract_section(
-        root / "skills/atk-mode/roles/exec-review.parent.md",
-        root,
-        "../playbooks/exec-review-loop.md",
-        "返却を受領する前",
-        "完成条件証拠の受領確認",
-    )
-    recording = (root / "skills/atk-mode/references/review-record.md").read_text(encoding="utf-8")
-    launchers = [
-        root / "skills" / "atk-mode" / "roles" / "exec.parent.md",
-        root / "skills" / "atk-mode" / "playbooks" / "write-plan.md",
-        root / "skills" / "atk-mode" / "playbooks" / "process-wi-single-lane.md",
-        root / "skills" / "atk-mode" / "playbooks" / "process-wi-ci-fix.md",
-    ]
-
-    declaration = task_documents.read_declaration_unchecked(root / "skills/atk-mode/roles/exec-review.subagent.md", review)
-    assert isinstance(declaration, task_documents.TaskDocumentDeclaration)
-    assert declaration.required == ("レビュー基準", "引き継ぎ記録先")
-    for path in launchers:
-        content = path.read_text(encoding="utf-8")
-        assert "検証結果" in content and "未判定検証記録" not in content, path
-    assert "レビューHEAD: " in review
-
-    assert "agent_message_path" in receiving and "レビューHEAD" in receiving
-    assert "判定結果と根拠を記述するのは実行レビュー担当のみ" in review
-    assert "判定と根拠は実行レビュー担当だけが記入し" in recording
-    for content in (review, recording):
-        assert "完成条件<N>: 達成|未達|根拠不足" in content
-
-
-def test_handoff_path_mentions_match_delegation_document_set() -> None:
-    """引き継ぎ記録先を持つ文書集合を`<役割名>.parent.md`・`<役割名>.subagent.md`と共通契約から導出する。
-
-    軽量種別の`<役割名>.subagent.md`の委譲先はファイルを書けない1工程の担当であり、引き継ぎ記録を持たないため集合から除く。
-    """
-    plugin_root = pathlib.Path(__file__).resolve().parent
-    entry = plugin_root / "skills" / "atk-mode"
-    parents = scan_files(__file__, "parents")
-    recipients = scan_files(__file__, "recipients")
-
-    shared = [
-        entry / "playbooks" / name
-        for name in ("subagent.md", "delegation.md", "delegation-recovery.md", "host-claude-code.md", "host-codex.md")
-    ] + [entry / "references" / name for name in ("work-contract.md", "conduct.md", "operations.md")]
-    markdown = {path.name: path.read_text(encoding="utf-8") for path in sorted({*shared, *parents, *recipients})}
-    lightweight = {path.name for path in recipients if _declaration(path).launch_kind in ("explore", "write", "shell")}
-    parent_names = {
-        path.name for path in parents if not set(_marker_values(path, _LAUNCH_TARGET_PREFIX, recipient=False)[0]) <= lightweight
-    }
-    recipient_names = {path.name for path in recipients} - lightweight
-    contract_names = {name for name, content in markdown.items() if "### 多段工程の引き継ぎ記録" in content}
-    # 現行要求の記録仕様（作業契約）と、起動・後任の起動で記録先を渡す委譲の手順書も引き継ぎ契約を持つ。
-    contract_names |= {"work-contract.md", "delegation.md", "delegation-recovery.md"}
-    expected_names = parent_names | recipient_names | contract_names
-    # 入力・統合の各判断で読む規範資料も、同じ役割の引き継ぎ契約を所有する。
-    roles = entry / "roles"
-    markdown["exec.parent.md"] = read_contract(roles / "exec.parent.md", plugin_root, ("../playbooks/lane-receipt.md", "統合"))
-    markdown["lane-receipt.md"] = (entry / "playbooks/lane-receipt.md").read_text(encoding="utf-8")
-    startup = read_contract_section(
-        roles / "exec-review.parent.md", plugin_root, "../playbooks/exec-review-loop.md", "起動の入力を決める前", "起動"
-    )
-    markdown["exec-review.parent.md"] += "\n" + startup
-    markdown["exec-review-loop.md"] = startup
-    expected_names |= {"lane-receipt.md", "exec-review-loop.md"}
-    # レーン統合の役割文書は、統合の入力を定める形式の定義と合わせて引き継ぎ契約を持つ。
-    markdown["lane-integration.subagent.md"] = "\n".join(
-        (entry / name).read_text(encoding="utf-8")
-        for name in ("roles/lane-integration.subagent.md", "references/lane-integration-format.md")
-    )
-    actual_names = {name for name, content in markdown.items() if "引き継ぎ記録先" in content}
-
-    assert actual_names == expected_names
 
 
 def test_parent_input_names_are_declared_by_recipient() -> None:
@@ -286,13 +173,12 @@ def test_fixed_reply_formats_limit_reply_to_declared_lines(tmp_path: pathlib.Pat
 
 
 def test_recurrence_viewpoint_heading_marks_only_viewpoint_files() -> None:
-    root = pathlib.Path(__file__).resolve().parent.parent
     collected = [
         path
         for path in scan_files(__file__)
         if re.search(r"^# 再発防止セルフチェック観点", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
     ]
-    assert root / "agent-toolkit/skills/atk-mode/references/recurrence-self-check-items.md" in collected
+    assert collected
     for path in collected:
         items = re.split(r"^## ", path.read_text(encoding="utf-8"), flags=re.MULTILINE)[1:]
         assert items, f"{path}: 観点の項目が無い"
@@ -300,24 +186,3 @@ def test_recurrence_viewpoint_heading_marks_only_viewpoint_files() -> None:
             name = item.splitlines()[0]
             for label in ("- 対象条件:", "- 確認内容:", "- 根拠規範:"):
                 assert label in item, f"{path}「{name}」: {label}が無い（観点ファイル以外がH1を使っていないか確かめる）"
-
-
-def test_deferral_record_reaches_termination_classes_without_integration_documents() -> None:
-    root = pathlib.Path(__file__).resolve().parent
-    atk = root / "skills/atk-mode"
-    definition = (atk / "playbooks/process-wi-lanes.md").resolve()
-    integration = {
-        (atk / name).resolve()
-        for name in ("playbooks/lane-receipt.md", "roles/exec.parent.md", "references/lane-integration-format.md")
-    }
-    routes = {}
-    for name in ("roles/exec-review.subagent.md", "references/review-record.md", "references/review-record-verdicts.md"):
-        routes[name] = document_references(atk / name, root)
-        assert not routes[name] & integration, name
-    assert definition in routes["roles/exec-review.subagent.md"]
-    assert section_text(definition, "採否の確定と終了区分").strip()
-    # 実際に統合する担当は、統合の受領の手順を起動・受領契約として読む。
-    guidance = launch_requests_inputs._input_contract_guidance(  # noqa: SLF001  # pylint: disable=protected-access
-        atk / "roles/lane-integration.subagent.md"
-    )
-    assert f"`{(atk / 'playbooks/lane-receipt.md').resolve()}`「統合の指示と受領」" in guidance

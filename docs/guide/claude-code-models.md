@@ -80,17 +80,15 @@ atk config set review_model agy:gemini-4-argon/medium
 atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonnet/medium
 ```
 
-`atk config show`は通信や設定の移行をせず、現在値を一覧する。
-旧設定からも読み取りだけで移行後の値を求め、確定できない項目だけを省いて原因と次の操作を示す。
-`atk config get <キー>`は値を返す前に、旧キーの置換と保存や旧`serve.toml`の改名など、必要な設定ファイルを移行する。
+`atk config show`は通信をせず、現在値を一覧する。
+設定ファイルにある知らないキー（廃止したキーを含む）は、読み込み時に無視する。
 端末で `codex_fast_mode` が `auto` の場合、`atk config show` はこのホストでの最後の委譲起動時の速度、時刻、理由、判定の出所を標準エラーに表示する。
 `atk serve` の設定画面でも、選んだホストの起動時判定を現在の設定値と分けて表示する。
 記録がなければその旨を表示する。
 自動判定は契約の取得に失敗すると再試行し、同じワークスペースと接続を確認できる短時間に限って直前の成功判定を使う。
 `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`の環境変数を設定すると保存値より優先する。
 保存済みのモデル候補は初期値を変えても書き換えない。
-以前の設定キー`usage_auto_allocation`は`atk config get`での移行時に削除する。
-環境変数で指定している場合は解除する。
+以前の設定キー`usage_auto_allocation`は使われないため、環境変数で指定している場合は解除する。
 
 一時指定は通常設定に1つの上書きを重ねる。
 次は書式例であり、モデルIDは使用するホストが受理するものを指定する。
@@ -150,18 +148,21 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 `write_model` の既定値は `agy:gemini-4-neon/medium` で、設定済みの値があればそちらを使う。
 執筆モデルを使うのは、ユーザーが指定した場合に限る。
 執筆モデルを使ってほしいと通常の言葉で伝えればよく、後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
-設定した候補を使う場合と、[候補を直接指定する場合の本人確認](../../agent-toolkit/skills/atk-mode/references/model-settings.md#本人指定による上書き)は別の手順である。
+設定した候補を使う場合と、[候補を直接指定する場合の本人確認](../../agent-toolkit/skills/delegate/references/model-settings.md#本人指定による上書き)は別の手順である。
 
-`atk config apply-preset <名前>`は`write_model`を除く6工程を一括で設定する。
-引数を省くか`show`を指定すると、各プリセットの内容を保存せずに表示する。
+`atk config apply-preset <名前>`は、`write_model`を除く7工程について、現在の各`*_model`に定義されたモデル名・effortを保ったままエンジンの並び順だけを一括で切り替える。
+引数を省くか`show`を指定すると、各プリセットの並び替え結果を保存せずに表示する。
 
-| プリセット | 初期値から変更する工程 |
-| --- | --- |
-| `codex-balanced` | executeを`claude:opus[1m]/medium,codex:sol/medium`へ変更 |
-| `codex-near-primary` | 初期値と同一 |
-| `codex-primary` | orchestrateを`codex:sol/medium,claude:opus[1m]/medium`へ変更 |
-| `claude-balanced` | executeを`claude:opus[1m]/medium,codex:sol/medium`、choresを`claude:sonnet[1m]/low,codex:sol/low`、chores_fastを`claude:haiku/low,codex:luna/low`へ変更 |
-| `claude-primary` | executeを`claude:opus[1m]/medium,codex:sol/medium`、reviewを`claude:sonnet[1m]/medium,codex:sol/medium`、review_fastを`claude:haiku/medium,codex:luna/medium`、choresを`claude:sonnet[1m]/low,codex:sol/low`、chores_fastを`claude:haiku/low,codex:luna/low`へ変更 |
+普段は`codex-near-primary`（初期値と同じ）を使い、Claudeに余裕がある時は`codex-balanced`、さらに余裕があれば`claude-balanced`・`claude-primary`、Claudeが尽きた時は`codex-primary`を選ぶ。
+`execute`は次のレーンから、`orchestrate`は担当が起動し直した時から効く。
+
+| プリセット | execute | orchestrate | cli | chores・chores_fast | review・review_fast |
+| --- | --- | --- | --- | --- | --- |
+| `codex-primary` | Codex | Codex | Codex | Codex | Codex |
+| `codex-near-primary`（初期値と同じ） | Codex | Codex | Claude | Codex | Codex |
+| `codex-balanced` | Claude | Codex | Claude | Codex | Codex |
+| `claude-balanced` | Claude | Claude | Claude | Claude | Codex |
+| `claude-primary` | Claude | Claude | Claude | Claude | Claude |
 
 その他の主な設定は次のとおりである。
 
@@ -169,9 +170,11 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 | --- | --- |
 | `codex_fast_mode` | 初期値は`auto`。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
-| `claude_*_connections`・`codex_*_connections`ほか | Claude・Codexのサブスクリプション・APIクレジット・従量課金APIの使い分け。設定は[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照 |
+| `payg_weekly_budget_usd` | 従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定する |
+| `claude_worker_quota_guard` | 初期値は`true`。Claudeの週次全体枠が上限に達する見込みの時、新規Claudeサブスク委譲起動を警告付きで抑制する |
+| `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
-未設定の環境では、executeを`codex:sol/medium,claude:opus[1m]/medium`の順に試す。
+未設定の環境では、executeは`codex:sol/high,claude:opus[1m]/medium`、cliは`claude:opus[1m]/medium,codex:sol/high`の順に試す。
 以前に保存した候補列はそのまま使う。
 
 同じprivate-notesを同期する環境では、工程別モデル、`codex_fast_mode`、リセット設定を共有する。
@@ -179,7 +182,7 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 ファイルの場所と共有設定から解決したキーは`atk config show`の標準エラーで確認できる。
 リセット設定以外を特定のホストだけ変える場合は、`atk config temporary`か`AGENT_TOOLKIT_CONFIG_<KEY>`を使う。
 共有する値は、安全に確定できる分を起動や保存時に移す。
-端末と共有先で異なる保存値の扱いは[共有設定への移行](claude-code-settings.md#共有設定への移行)を参照。
+未知キーや重複保存の扱いは[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)を参照。
 `set`で保存済みでも上書き元の案内が出たときは、その設定を解除して`get`で確かめる。
 
 初期設定ではCodexの5時間枠の解除を待つ。

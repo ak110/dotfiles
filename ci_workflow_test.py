@@ -157,11 +157,30 @@ def test_python_jobs_separate_responsibilities(workflow_data: dict[str, object])
     assert cached == ["python-lint"]
 
 
+def test_pyfltr_failures_are_annotated(workflow_data: dict[str, object]) -> None:
+    checked = 0
+    for name, job in workflow_jobs(workflow_data).items():
+        # pytest直下はpyfltrを通らない経路も持つため、JUnit XMLから注釈を作る。  pyfltr: allow-comment
+        if name == "pytest-root":
+            continue
+        steps = workflow_steps(workflow_mapping(job))
+        for index, step in enumerate(steps):
+            command = str(step.get("run", ""))
+            if "pyfltr ci" not in command:
+                continue
+            assert '--output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"' in command, step
+            annotate = steps[index + 1]
+            assert annotate["run"] == 'uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"'
+            assert annotate["if"] == f"${{{{ failure() && steps.{step['id']}.outcome == 'failure' }}}}"
+            checked += 1
+    assert checked == 3
+
+
 def test_pylint_checks_cycles_in_one_unpartitioned_job(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["pylint"])
     assert "strategy" not in job
     (step,) = (step for step in workflow_steps(job) if "pyfltr ci" in str(step.get("run", "")))
-    assert step["run"] == "pyfltr ci --commands=pylint"
+    assert step["run"] == 'pyfltr ci --commands=pylint --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"'
     assert step["if"] == _OWNS
 
     tools = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
@@ -339,7 +358,8 @@ def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object]
     assert command.index('echo "junit=$junit"') < command.index("--junitxml=")
     assert ('--junitxml="$junit"' if scope == "直下" else "--junitxml=$junit ") in command
     assert pytest_step["id"] == "pytest"
-    upload = steps[pytest_index + 1]
+    annotate, upload = steps[pytest_index + 1 : pytest_index + 3]
+    assert "scripts/ci_annotations.py" in str(annotate["run"])
     assert str(upload["uses"]).startswith("actions/upload-artifact@")
     assert upload["if"] == _JUNIT_UPLOAD
     assert "continue-on-error" not in pytest_step and "continue-on-error" not in upload

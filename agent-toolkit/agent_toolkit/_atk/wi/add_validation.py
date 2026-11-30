@@ -175,7 +175,7 @@ _FINDINGS_HEADING = "調査結果と判断根拠"
 
 
 def parse_entry_message(message: str, *, entry_type: str) -> tuple[dict[str, object], str]:
-    """先頭frontmatterと論理本文を返し、`agent-toolkit:atk-mode/references/awi-body.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。"""
+    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。"""
     frontmatter, body = _parse_leading_frontmatter(_frontmatter.normalize_newlines(message))
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(_EMPTY_AWI_ERROR, next_action=_EMPTY_AWI_NEXT_ACTION)
@@ -210,7 +210,7 @@ def warn_agent_awi_sections(
     required = "、".join(_plan_structure.REQUEST_H2_REQUIRED)
     outcome.report_warning(
         "。".join(problems)
-        + f"。`agent-toolkit:atk-mode/references/awi-body.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
+        + f"。`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
         + f"{required}を必須とすること、"
         + "設置した節には本文を書くことを定めます。",
         next_action=(f"本文のH2を{order}の順に並べ、{required}へ本文を書く。設置した節にも本文を書く"),
@@ -277,7 +277,7 @@ def _warn_recurrence_record(
             "原因分析の書式が不正です: " + "。".join(errors),
             strict=strict,
             next_action=(
-                "前回の対策の所在と種類を`agent-basics:bugfix`の`references/recurrence.md`に従って調べ、"
+                "前回の対策の所在と種類を`agent-basics:bugfix/references/recurrence.md`に従って調べ、"
                 "`## 原因分析`か`## 調査結果と判断根拠`に区分の語で始まる`再発:`の行を置く"
             ),
         )

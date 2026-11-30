@@ -188,6 +188,5 @@ LISTED_SESSION_KEYS = frozenset(
         "updated_at",
         "seconds_since_activity",
         "owner_server_instance",
-        "launch_preference",
     }
 )

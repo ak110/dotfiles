@@ -11,7 +11,7 @@ from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._testing import git_repository, review_bodies
 from agent_toolkit._testing.review_table_support import repair_decision
 
-_ROLES_DIR = pathlib.Path(__file__).resolve().parents[3] / "skills" / "atk-mode" / "roles"
+_ROLES_DIR = task_documents.role_document_directory(pathlib.Path(__file__).resolve().parents[3])
 
 
 def _generate(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], request: dict) -> tuple[int, dict]:

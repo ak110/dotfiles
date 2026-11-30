@@ -4,13 +4,15 @@ from agent_toolkit._plan import structure
 
 pytestmark = pytest.mark.windows
 
+# 判定は配置の型だけを見るため、実在しない架空のスキルで型ごとに確かめる。
+_BASICS = "agent-basics"
+
 
 @pytest.mark.parametrize(
     "path",
     [
-        "agent-basics/skills/writing-standards/SKILL.md",
-        "agent-basics/skills/writing-standards/references/python.md",
-        "agent-basics/skills/review-standards/references/reviewer.md",
+        f"{_BASICS}/skills/example/SKILL.md",
+        f"{_BASICS}/skills/example/references/guide.md",
     ],
 )
 def test_quality_documents_are_agent_doc_targets(path: str) -> None:

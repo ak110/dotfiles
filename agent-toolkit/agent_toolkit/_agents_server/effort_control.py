@@ -57,8 +57,8 @@ async def _process_session(
             record = json.loads(await run_file_operation(record_path.read_text, encoding="utf-8"))
             if not isinstance(record, dict) or not effort_requests.authorized(actor, session.session_id, record):
                 raise ValueError("effortを変更できるのは自身と直接の親だけ")
-            if session.launch_kind != "delegate" or session.model_type == "orchestrate":
-                raise ValueError("effort操作はorchestrateを除くtask/delegateだけが対象")
+            if session.launch_kind != "delegate" or session.model_type == "cli":
+                raise ValueError("effort操作はcli（process-loop統括）を除くtask/delegateだけが対象")
             levels = session.effort_levels
             if not levels:
                 async with asyncio.timeout(max(0.0, payload["deadline"] - time.monotonic())):

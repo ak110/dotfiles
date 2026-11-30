@@ -16,7 +16,7 @@
 
 ## 2. 厳しすぎるチェック（フェイルオープン原則）
 
-- 遮断（`block`・`deny`）の成立条件は`agent-basics:writing-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従い、実害のある安全・認可・データ整合性・公開契約の境界に限る。
+- 遮断（`block`・`deny`）の成立条件は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従い、実害のある安全・認可・データ整合性・公開契約の境界に限る。
 - 実行経路やホストの差（`codex exec`・Antigravity・hook無効経路など）で観測記録が欠損・取得不能なときは、安全側へ倒して止めず（fail-closed禁止）、警告またはそのまま許可するフェイルオープンとする。
 - 遮断条件を増減する時は、`agent-toolkit/agent_toolkit/_hooks/block_hooks_invariant_test.py`のモジュール一覧だけでなく、統合hook `pretooluse` 内の個別遮断一覧も更新し、レビューで妥当性と解消手段を確かめる。
 - 少数ファイルの静的検査など短い処理は、重い検証の共有待機枠の外で実行する。
@@ -41,6 +41,6 @@
 ## 5. 過剰出力とトークン消費
 
 - hookの通常パスでは、初回または状態が変化した時に限って案内を返す。
-- エージェント宛てのhook出力は`references/hooks.md`「通知本文の整形」の出力上限と共通の`output_budget`を通す。
+- エージェント宛てのhook出力は`.claude/skills/agent-toolkit-edit/references/hooks.md`「通知本文の整形」の出力上限と共通の`output_budget`を通す。
   異常や遮断の無い通常発火の出力文字数は最小限に抑え、`agent-toolkit/agent_toolkit/_hooks/output_budget_test.py`で監視する。
 - `atk`の機械向け出力は、受け取るエージェントが次の判断に使う行だけを出す。

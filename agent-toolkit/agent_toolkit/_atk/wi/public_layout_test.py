@@ -1,12 +1,12 @@
 import json
-import os
 import pathlib
 import re
-import subprocess
-import sys
+from collections.abc import Callable
+from typing import NamedTuple
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._atk.wi import constants, entries
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
@@ -14,27 +14,31 @@ from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 _REPO = "github.com/example/repo"
 
 
-def _run(notes: pathlib.Path, *arguments: str, expected: int = 0) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        [sys.executable, "-m", "agent_toolkit.atk", "wi", *arguments],
-        cwd=notes.parent,
-        env={**os.environ, "AGENT_TOOLKIT_PRIVATE_NOTES": str(notes)},
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-        check=False,
-    )
-    assert result.returncode == expected, result.stdout + result.stderr
-    assert "Traceback" not in result.stderr
-    return result
+class _Result(NamedTuple):
+    stdout: str
+    stderr: str
 
 
-def test_public_transitions_keep_one_dated_file(tmp_path: pathlib.Path) -> None:
+@pytest.fixture(name="run")
+def _run_fixture(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Callable[..., _Result]:
+    def run(notes: pathlib.Path, *arguments: str, expected: int = 0) -> _Result:
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+        monkeypatch.chdir(notes.parent)
+        capsys.readouterr()
+        with pytest.raises(SystemExit) as exit_info:
+            atk.main(["wi", *arguments])
+        captured = capsys.readouterr()
+        assert exit_info.value.code == expected, captured.out + captured.err
+        return _Result(captured.out, captured.err)
+
+    return run
+
+
+def test_public_transitions_keep_one_dated_file(tmp_path: pathlib.Path, run: Callable[..., _Result]) -> None:
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
     body = tmp_path / "body.md"
     body.write_text(AGENT_AWI_BODY, encoding="utf-8")
-    _run(notes, "add", "--source=agent", f"--target-repo={_REPO}", "--body-file", str(body))
+    run(notes, "add", "--source=agent", f"--target-repo={_REPO}", "--body-file", str(body))
     paths = list(entries.iter_entry_paths(notes))
     assert len(paths) == 1
     path = paths[0]
@@ -49,7 +53,7 @@ def test_public_transitions_keep_one_dated_file(tmp_path: pathlib.Path) -> None:
         ("reject", "rejected", ["--note=不採用"]),
         ("return-to-inbox", "inbox", ["--state=rejected"]),
     ):
-        _run(notes, action, filename, *flags, f"--target-repo={_REPO}")
+        run(notes, action, filename, *flags, f"--target-repo={_REPO}")
         assert list(entries.iter_entry_paths(notes)) == [path]
         assert entries.entry_state_of(path) == state
         assert not any((notes / previous).exists() for previous in constants.WI_STATES)
@@ -64,7 +68,9 @@ def _selected(notes: pathlib.Path, state: str) -> set[str]:
     }
 
 
-def test_public_startup_migrates_all_states_and_keeps_history_and_selection(tmp_path: pathlib.Path) -> None:
+def test_public_startup_migrates_all_states_and_keeps_history_and_selection(
+    tmp_path: pathlib.Path, run: Callable[..., _Result]
+) -> None:
     names = {state: f"20261020-120000-{number:03d}.md" for number, state in enumerate(constants.WI_STATES, 1)}
     files = {
         f"{state}/{name}": f"---\ntype: awi\ntarget_repo: {_REPO}\n---\n\n# 移行対象\n" + "保存する本文\n" * 20
@@ -78,7 +84,7 @@ def test_public_startup_migrates_all_states_and_keeps_history_and_selection(tmp_
     original_head = git_repository.git_output(notes, "rev-parse", "HEAD")
 
     before = {state: _selected(notes, state) for state in constants.WI_STATES}
-    _run(notes, "list", "--state=all", "--jsonl", "--skip-pull", f"--target-repo={_REPO}")
+    run(notes, "list", "--state=all", "--jsonl", "--skip-pull", f"--target-repo={_REPO}")
     assert git_repository.git_output(notes, "rev-list", "--count", "HEAD") == "2"
     assert not any((notes / state).exists() for state in (*constants.WI_STATES, "tbd", "feedback"))
     for state, name in [*names.items(), ("inbox", old_question), ("hold", old_feedback)]:
@@ -88,23 +94,27 @@ def test_public_startup_migrates_all_states_and_keeps_history_and_selection(tmp_
         assert original_head in history.splitlines()
     for state in constants.WI_STATES:
         expected = before[state] | {"inbox": {old_question}, "hold": {old_feedback}}.get(state, set())
-        common = [f"--state={state}", "--skip-pull", f"--target-repo={_REPO}"]
-        listed = _run(notes, "list", "--jsonl", *common)
-        assert {json.loads(line)["filename"] for line in listed.stdout.splitlines()} == expected
-        shown = _run(notes, "show", "--all", "--summary-only", *common)
-        assert set(re.findall(r"^### (\S+\.md) \[", shown.stdout, re.MULTILINE)) == expected
-        found = _run(notes, "grep", "-l", "-F", "移行対象", *common)
-        assert set(found.stdout.splitlines()) == expected
+        assert _selected(notes, state) == expected
+    everything = set(names.values()) | {old_question, old_feedback}
+    common = ["--state=all", "--skip-pull", f"--target-repo={_REPO}"]
+    listed = run(notes, "list", "--jsonl", *common)
+    assert {json.loads(line)["filename"] for line in listed.stdout.splitlines()} == everything
+    shown = run(notes, "show", "--all", "--summary-only", *common)
+    assert set(re.findall(r"^### (\S+\.md) \[", shown.stdout, re.MULTILINE)) == everything
+    found = run(notes, "grep", "-l", "-F", "移行対象", *common)
+    assert set(found.stdout.splitlines()) == everything
     late = notes / "inbox" / "20261020-120000-008.md"
     late.parent.mkdir()
     late.write_text(f"---\ntype: awi\ntarget_repo: {_REPO}\n---\n\n# 旧版の遅着\n", encoding="utf-8")
-    _run(notes, "list", "--state=all", "--jsonl", "--skip-pull", f"--target-repo={_REPO}")
+    run(notes, "list", "--state=all", "--jsonl", "--skip-pull", f"--target-repo={_REPO}")
     assert not late.exists()
     assert (notes / "2026" / "10" / late.name).exists()
 
 
 @pytest.mark.parametrize("problem", ["collision", "frontmatter"])
-def test_public_migration_reports_every_problem_without_partial_changes(tmp_path: pathlib.Path, problem: str) -> None:
+def test_public_migration_reports_every_problem_without_partial_changes(
+    tmp_path: pathlib.Path, problem: str, run: Callable[..., _Result]
+) -> None:
     names = [f"20261020-120000-{number:03d}.md" for number in range(1, 4)]
     content = f"---\ntype: awi\ntarget_repo: {_REPO}\n---\n\n# 要求\n"
     files = {f"inbox/{name}": content for name in names}
@@ -116,7 +126,7 @@ def test_public_migration_reports_every_problem_without_partial_changes(tmp_path
     notes = git_repository.init_repository(tmp_path / "notes", files=files, commit_message="問題を含む旧配置")
     before = {path.relative_to(notes): path.read_bytes() for path in notes.rglob("*.md")}
     head = git_repository.git_output(notes, "rev-parse", "HEAD")
-    result = _run(notes, "list", "--state=all", "--skip-pull", f"--target-repo={_REPO}", expected=2)
+    result = run(notes, "list", "--state=all", "--skip-pull", f"--target-repo={_REPO}", expected=2)
     assert all(name in result.stderr for name in names[1:])
     assert {path.relative_to(notes): path.read_bytes() for path in notes.rglob("*.md")} == before
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == head

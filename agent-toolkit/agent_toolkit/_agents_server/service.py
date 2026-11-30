@@ -49,6 +49,7 @@ from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _MESSAGE = TypeAdapter(JSONRPCMessage)
 _IDLE_SECONDS = 5 * 60
+_HOST_EXECUTABLES = frozenset({"codex", "claude", "agy", "antigravity", "opencode", "gemini"})
 
 
 @dataclasses.dataclass
@@ -141,8 +142,9 @@ def _host(peer_pid: int) -> tuple[dict | None, str | None]:
     """uv等の中間親を越え、認証した転送側の祖先CLIだけを所有主体として観測する。"""
     try:
         for process in process_identity.parents(psutil.Process(peer_pid)):
-            executable = pathlib.Path(process.exe()).name.lower().removesuffix(".exe")
-            if executable not in {"codex", "claude", "agy", "antigravity", "opencode", "gemini"}:
+            # pyfltr: allow-comment ネイティブ版Claude Codeは実行ファイル名が版番号のため、プロセス名でも判定する。
+            names = {pathlib.Path(process.exe()).name, process.name()}
+            if not any(name.lower().removesuffix(".exe") in _HOST_EXECUTABLES for name in names):
                 continue
             arguments = process.cmdline()
             settings = None

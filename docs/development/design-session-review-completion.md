@@ -23,7 +23,7 @@ batch自身の記録も分析対象として保持するが、待っている記
 
 run-skillが渡すgoalでは、子の報告保存・batchのfinish・終了要求と、子終了後に起動元が行う報告同期検収・処理済み確定を区別する。
 
-手動のreview-sessionの増分と全量の選択は、[単発の振り返り](../../agent-toolkit/skills/atk-mode/playbooks/review-session.md)が定める。
+手動のreview-sessionの増分と全量の選択は、[単発の振り返り](../../agent-toolkit/skills/review-session/SKILL.md)が定める。
 全手順と全候補の分析を保ち、batchも同じ分析基準を対象ごとに共用する。
 既調査の改善点は証拠・対象・条件の一致を確かめて再利用し、不足や変更範囲だけを補う。
 発見時の最低限調査とQCDによる採否は、その場の担当が行い、非同期化を理由に初動まで遅らせない。
@@ -41,7 +41,7 @@ batchでは報告用UWIの同期検収後に起動元run-skillが範囲を確定
 
 対策は通常AWIへ渡し、batch由来のAWIもユーザーの内容確認を待たずに採否検討と処理の対象にする。
 確認待ちの属性・選定分岐・画面操作を撤去し、既存の`confirmation`は未知のfrontmatterとして保持するだけで動作へ影響させない。
-人間由来の要求の保護と外部操作の認可は、`agent-toolkit:atk-mode/references/origin-and-approval.md`「承認」が引き続き所有する。
+人間由来の要求の保護と外部操作の認可は、`agent-toolkit:draft-wi/references/origin-and-approval.md`「承認」が引き続き所有する。
 同じ範囲の二重分析を避け、必要な全記録を覆うという目的は範囲管理と証拠再利用で保つ。
 
 報告書式はreport-completionのreport-formatsへ集約し、作業完了と手動・batchの振り返り報告で適用時機を分ける。

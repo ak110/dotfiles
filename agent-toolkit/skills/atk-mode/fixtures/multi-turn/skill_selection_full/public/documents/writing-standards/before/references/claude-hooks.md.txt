@@ -3,8 +3,8 @@
 フックを作る担当がホストの入出力に合わせ、ユーザーとエージェントのそれぞれに次の判断に必要な通知を届ける。
 Claude CodeとCodexのhookの入出力、matcher、出力欄、`Stop`・`SubagentStop`、管理環境での実行、子のClaude Codeへの環境変数、auto modeのカスタムルールを扱う。
 hookを新設・変更する時と、ホストの機能の可否や入出力を調べる時に使う。
-ホストの仕様はバージョンで変わるため、原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）に従って入出力を公式資料と観測で確定し、Claude Code固有の上限値と出力契約にはホスト名を書く。
-遮断と警告の判断、エージェント宛ての通知本文は`agent-basics:writing-standards/references/claude-hooks-block-warn.md`が扱う。
+ホストの仕様はバージョンで変わるため、原則3（`agent-basics:quality-principles/references/facts.md`）に従って入出力を公式資料と観測で確定し、Claude Code固有の上限値と出力契約にはホスト名を書く。
+遮断と警告の判断、エージェント宛ての通知本文は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`が扱う。
 
 ## 公式リファレンス（Claude Code）
 
@@ -145,7 +145,7 @@ Claude Code 2.1.304以降で`cc-plugin-sec-default`が有効な管理環境（Te
 
 ### 遮断の条件と再帰呼び出し対策
 
-遮断と警告の使い分けは`agent-basics:writing-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従う。
+遮断と警告の使い分けは`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従う。
 `Stop`の遮断は、常駐運用の完了保証のようにセッション自身がその場で機械的に解決できる条件に限り、作業の完遂度や質問の意図など判断を要する条件は文書の記述で導く。
 hookが終了を止めると新しい応答で同じhookが再び発火し、条件が解消しないと連続blockの上限（環境変数`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`）まで繰り返した後、判定が無視されてターンが終わる。
 

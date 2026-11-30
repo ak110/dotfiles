@@ -1,0 +1,247 @@
+import pathlib
+from collections.abc import Callable
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk.wi import add as wi_add
+from agent_toolkit._atk.wi import add_cli, layout
+from agent_toolkit._testing import git_repository
+from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
+
+_NOTE = "登録時に照合しなかった変更:"
+_FILES = {
+    "docs/guide.md": "手引き\n",
+    "src/app.py": "print('app')\n",
+    "src/lib/util.py": "VALUE = 1\n",
+    "src/libx.py": "VALUE = 2\n",
+    "old.md": "旧文書\n",
+}
+
+
+class _Destination:
+    def __init__(self, tmp_path: pathlib.Path) -> None:
+        self.repo = git_repository.init_repository(
+            tmp_path / "repo", initial_branch="main", files=_FILES, commit_message="base"
+        )
+        self.base = git_repository.git_output(self.repo, "rev-parse", "HEAD")
+        git_repository.run_git(self.repo, "remote", "add", "origin", "https://github.com/example/draft-base.git")
+        git_repository.run_git(self.repo, "config", "branch.main.remote", "origin")
+        git_repository.run_git(self.repo, "config", "branch.main.merge", "refs/heads/main")
+        git_repository.run_git(self.repo, "update-ref", "refs/remotes/origin/main", self.base)
+        self.upstream = tmp_path / "upstream"
+        git_repository.run_git(self.repo, "worktree", "add", "--detach", str(self.upstream), self.base)
+
+    def advance(self, change: Callable[[pathlib.Path], None], message: str = "upstream") -> str:
+        change(self.upstream)
+        latest = git_repository.commit_all(self.upstream, message)
+        git_repository.run_git(self.repo, "update-ref", "refs/remotes/origin/main", latest)
+        return latest
+
+
+def _write(relative: str, content: str = "変更\n") -> Callable[[pathlib.Path], None]:
+    def change(root: pathlib.Path) -> None:
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_text(content, encoding="utf-8")
+
+    return change
+
+
+def _rename(source: str, destination: str) -> Callable[[pathlib.Path], None]:
+    def change(root: pathlib.Path) -> None:
+        git_repository.run_git(root, "mv", source, destination)
+
+    return change
+
+
+def _body(reference: str) -> str:
+    return f"# 参照した文書を直す\n\n## 反映内容と反映先\n\n{reference}を更新する。\n"
+
+
+@pytest.fixture(name="destination")
+def _destination_fixture(tmp_path: pathlib.Path) -> _Destination:
+    git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
+    return _Destination(tmp_path)
+
+
+def _add(tmp_path: pathlib.Path, destination: _Destination, *bodies: str, options: tuple[str, ...] = ()) -> int:
+    argv = ["wi", "add", "--target-repo", str(destination.repo), "--source", "human"]
+    for index, body in enumerate(bodies):
+        path = tmp_path / f"body-{index}.md"
+        path.write_text(body, encoding="utf-8")
+        argv.extend(("--body-file", str(path)))
+    with pytest.raises(SystemExit) as status:
+        atk.main([*argv, "--draft-base", "main", destination.base, *options], home=tmp_path, now=_FIXED_DT)
+    assert isinstance(status.value.code, int)
+    return status.value.code
+
+
+def _saved(tmp_path: pathlib.Path) -> list[str]:
+    return [path.read_text(encoding="utf-8") for path in layout.iter_entry_paths(tmp_path / "private-notes")]
+
+
+def test_equal_basis_is_accepted_without_note(tmp_path, capsys, destination):
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--dry-run",)) == 0
+    assert _NOTE not in capsys.readouterr().out
+    assert _add(tmp_path, destination, _body("`src/app.py`")) == 0
+    (saved,) = _saved(tmp_path)
+    assert f"target_commit: {destination.base}" in saved
+    assert _NOTE not in saved
+
+
+@pytest.mark.parametrize(
+    ("reference", "changes"),
+    [
+        ("`src/app.py`", [_write("docs/guide.md")]),
+        ("`src/lib`", [_write("src/libx.py"), _write("docs/guide.md")]),
+        ("src/lib/ と old.md", [_write("docs/guide.md"), _rename("src/app.py", "src/main.py")]),
+    ],
+    ids=["unrelated", "similar-name", "two-commits"],
+)
+def test_advanced_basis_without_overlap_is_accepted_with_note(tmp_path, capsys, destination, reference, changes):
+    latest = [destination.advance(change, f"upstream {index}") for index, change in enumerate(changes)][-1]
+    changed = git_repository.git_output(destination.repo, "diff", "--no-renames", "--name-only", destination.base, latest)
+
+    assert _add(tmp_path, destination, _body(reference), options=("--dry-run",)) == 0
+    preview = capsys.readouterr()
+    assert "情報: 起草の基点は取得済みの宛先ref" in preview.out
+    assert f"{len(changes)}件のコミット" in preview.out
+    assert _NOTE in preview.out
+    assert not _saved(tmp_path)
+
+    assert _add(tmp_path, destination, _body(reference)) == 0
+    output = capsys.readouterr()
+    assert "情報: 起草の基点は取得済みの宛先ref" in output.out
+    (saved,) = _saved(tmp_path)
+    assert f"target_commit: {destination.base}" in saved
+    assert latest not in saved
+    assert f"{_NOTE} 起草の基点から取得済みの宛先refの先端までの{len(changes)}件のコミット" in saved
+    assert "処理担当は着手前に" in saved
+    for path in changed.splitlines():
+        assert f"  - `{path}`" in saved
+        assert f"    - `{path}`" in preview.out
+
+
+@pytest.mark.parametrize(
+    ("reference", "change", "overlapped"),
+    [
+        ("`src/app.py`", _write("src/app.py"), ["src/app.py"]),
+        ("新設する`src/new.py`", _write("src/new.py"), ["src/new.py"]),
+        ("`old.md`", _rename("old.md", "docs/old.md"), ["old.md"]),
+        ("`docs/old.md`（無いことを確かめた）", _rename("old.md", "docs/old.md"), ["docs/old.md"]),
+        ("`src/lib/`", _write("src/lib/util.py"), ["src/lib/util.py"]),
+    ],
+    ids=["modified", "added", "renamed-old", "renamed-new", "directory"],
+)
+def test_advanced_basis_with_overlap_is_rejected(tmp_path, capsys, destination, reference, change, overlapped):
+    destination.advance(change)
+    for options in (("--dry-run",), ()):
+        assert _add(tmp_path, destination, _body(reference), options=options) == 1
+        err = capsys.readouterr().err
+        assert "原稿の参照するパスを変えた" in err
+        assert "1件目の原稿: " + "、".join(overlapped) in err
+        assert "重なったファイルを先端の版で読み直して原稿を直し" in err
+    assert not _saved(tmp_path)
+
+
+def test_overlap_is_judged_per_draft(tmp_path, capsys, destination):
+    destination.advance(_write("src/app.py"))
+    assert _add(tmp_path, destination, _body("`docs/guide.md`"), _body("`src/app.py`"), options=("--dry-run",)) == 1
+    err = capsys.readouterr().err
+    assert "2件目の原稿: src/app.py" in err
+    assert "1件目の原稿" not in err
+
+
+def test_body_without_repository_path_is_rejected(tmp_path, capsys, destination):
+    destination.advance(_write("docs/guide.md"))
+    body = "# 名前だけで参照する\n\n## 反映内容と反映先\n\n`atk wi add`の`refs/remotes/origin/main`と照合する and/or を直す。\n"
+    for options in (("--dry-run",), ()):
+        assert _add(tmp_path, destination, body, options=options) == 1
+        err = capsys.readouterr().err
+        assert "1件目の原稿の本文にリポジトリ相対パスが無く" in err
+        assert "上流があれば取得し" in err
+        assert "重なったファイル" not in err
+    assert not _saved(tmp_path)
+
+
+def test_basis_not_ancestor_is_rejected(tmp_path, capsys, destination):
+    git_repository.run_git(destination.upstream, "checkout", "--quiet", "--orphan", "other")
+    destination.advance(_write("docs/guide.md"))
+    assert _add(tmp_path, destination, _body("`src/app.py`")) == 1
+    err = capsys.readouterr().err
+    assert "起草の基点が取得済みの宛先refの祖先でない" in err
+    assert "上流があれば取得し" in err
+    assert not _saved(tmp_path)
+
+
+def test_advance_after_dry_run_is_rechecked_on_save(tmp_path, capsys, destination):
+    destination.advance(_write("docs/guide.md"))
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--dry-run",)) == 0
+    capsys.readouterr()
+    destination.advance(_write("src/app.py"), "second")
+    assert _add(tmp_path, destination, _body("`src/app.py`")) == 1
+    err = capsys.readouterr().err
+    assert "2件のコミットが、原稿の参照するパスを変えた" in err
+    assert "1件目の原稿: src/app.py" in err
+    assert not _saved(tmp_path)
+
+
+_FINDINGS = "## 調査結果と判断根拠"
+_COMPLETION = "## 完成条件\n\n1. 文書が直っている。\n"
+_QUOTE = "## ユーザー指摘の逐語引用\n\n```text\n## 調査結果と判断根拠 はここに置かない\n```\n"
+_HEAD = "# 参照した文書を直す\n\nH1直下の説明。\n\n## 反映内容と反映先\n\n`src/app.py`を更新する。\n\n"
+
+
+_ADDED = f"- {_NOTE} 起草の基点から"
+_NEW_SECTION = f"`src/app.py`を更新する。\n\n{_FINDINGS}\n\n{_ADDED}"
+
+
+@pytest.mark.parametrize(
+    ("body", "before", "after"),
+    [
+        (
+            _HEAD + f"{_FINDINGS}\n\n- 既存の根拠。\n\n" + _COMPLETION + "\n" + _QUOTE,
+            f"{_FINDINGS}\n\n- 既存の根拠。\n{_ADDED}",
+            "`docs/guide.md`\n\n## 完成条件",
+        ),
+        (_HEAD + _COMPLETION + "\n" + _QUOTE, _NEW_SECTION, "`docs/guide.md`\n\n## 完成条件"),
+        (_HEAD + _QUOTE, _NEW_SECTION, "`docs/guide.md`\n\n## ユーザー指摘の逐語引用"),
+        (_HEAD.rstrip("\n") + "\n", _NEW_SECTION, "`docs/guide.md`\n"),
+    ],
+    ids=["findings", "completion", "quote", "none"],
+)
+def test_note_follows_section_order(tmp_path, capsys, destination, body, before, after):
+    destination.advance(_write("docs/guide.md"))
+    assert _add(tmp_path, destination, body, options=("--dry-run",)) == 0
+    marker = "登録時に照合しなかった変更を書き添えた本文（1件目の原稿）:\n"
+    preview = "\n".join(line.removeprefix("    ") for line in capsys.readouterr().out.split(marker, 1)[1].splitlines())
+    assert _add(tmp_path, destination, body) == 0
+    (saved,) = _saved(tmp_path)
+    for text in (saved, preview):
+        assert _HEAD.split("## 反映内容と反映先", 1)[0] + "## 反映内容と反映先" in text
+        assert text.count(_NOTE) == 1
+        assert before in text
+        assert text.index(before) < text.index(after, text.index(_NOTE))
+        if _QUOTE in body:
+            assert _QUOTE.rstrip("\n") in text
+    assert saved.endswith(after) if after == "`docs/guide.md`\n" else True
+
+
+@pytest.fixture(name="namespace")
+def _namespace(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "work-contract.md").touch()
+    monkeypatch.setattr(wi_add, "resolve_submitter_session", lambda: "draft-test")
+    monkeypatch.setattr(add_cli.managed_temp, "find_session_temp", lambda _: work)
+
+
+@pytest.mark.usefixtures("namespace")
+def test_retry_with_only_basis_result_changed_is_not_saved_again(tmp_path, capsys, destination):
+    assert _add(tmp_path, destination, _body("`src/app.py`")) == 0
+    destination.advance(_write("docs/guide.md"))
+    capsys.readouterr()
+    assert _add(tmp_path, destination, _body("`src/app.py`")) == 0
+    assert "同じ原稿は登録済みのため再登録しなかった" in capsys.readouterr().err
+    (saved,) = _saved(tmp_path)
+    assert _NOTE not in saved

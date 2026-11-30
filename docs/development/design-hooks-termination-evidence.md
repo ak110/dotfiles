@@ -7,7 +7,7 @@
 終了工程では、元要求・成果・未回収対象・本人へ届ける結果をメインが照合する。
 完了報告の手順書を全文取得した事実は、その工程の完遂や送達を証明しない。
 このため、全文取得のdigest・圧縮後の読込状態・読まないための省略資格と、Stopでの読込・計画保存の案内は持たない。
-規範の読込時機は`agent-toolkit:atk-mode/playbooks/report-completion.md`、計画保存の契機は`agent-toolkit:atk-mode/references/plan-storage.md`が定める。
+規範の読込時機は`agent-toolkit:report-to-user/SKILL.md`、計画保存の契機は`agent-toolkit:write-plan/references/plan-storage.md`が定める。
 
 `termination_evidence`は成果作業の対象、本人の中止・置換、待機、実際の失敗と公開範囲の判断を保持する。
 private-notesとGitリポジトリ外の書き込みは成果作業の編集へ含めない。
@@ -46,7 +46,7 @@ Stopでは次の起動形の報告保存を確認する。
 
 非対話の`claude -p`はバックグラウンドタスクの完了通知で同じ会話が再開する（`audit-records-hooks-lifecycle.md`の2026年10月10日の実機観測）。
 非同期処理または未回収の結果が残る間は`is_pending_async_work`で判定を保留し、再開後のStopで改めて確認する。
-Codexの最上位には背景の完了通知で会話が再開する待機が無く、結果は同じターンの中で回収する規範である（`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`「待機区間の構成」）。
+Codexの最上位には背景の完了通知で会話が再開する待機が無く、結果は同じターンの中で回収する規範である（`agent-toolkit:delegate/references/delegation-waiting.md`「待機区間の構成」）。
 
 以前のStopは証拠が足りない場合にターンの続行を求めた。
 現在は未確認の報告、未完了の終了工程、無進捗を警告し、それらを理由にターンを続行したり常駐を終了したりしない。

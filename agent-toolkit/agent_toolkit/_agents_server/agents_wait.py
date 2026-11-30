@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from agent_toolkit._agents_server import (
     continuation_wait,
+    handoff_next_action,
     logging_config,
     notice_inbox,
     owner_lost,
@@ -69,7 +70,9 @@ def _notice_next_action(label: object) -> str:
     if not isinstance(label, str) or not label.endswith(result_projection.REVIEW_LABEL_SUFFIX):
         return _NOTICE_NEXT_ACTION
     receipt = (
-        "`reader-fit-review.parent.md`「受領」" if label.endswith("reader-fit-review") else "同スキルの`references/reviewee.md`"
+        "`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「受領」"
+        if label.endswith("reader-fit-review")
+        else "`agent-basics:review-standards/references/reviewee.md`"
     )
     return (
         f"{_NOTICE_NEXT_ACTION}\n通知が指摘を含む場合は、採否を確定する前に`agent-basics:review-standards`を起動し、"
@@ -192,13 +195,18 @@ def _absent_targets_message(owner_status_file: str) -> str:
     return f"待機対象の登録が0件で、保持中のsessionも0件です: owner={owner_status_file}"
 
 
-def _with_result_next_action(result: dict[str, Any]) -> dict[str, Any]:
-    """委譲先が失敗または中断で終了した結果へ、受領した主体の次の操作を加える。"""
+def _with_result_next_action(result: dict[str, Any], state_root: pathlib.Path | None = None) -> dict[str, Any]:
+    """委譲先が失敗または中断で終了した結果へ、受領した主体の次の操作を加える。  pyfltr: allow-comment
+
+    後任が確定した前任の結果は、本文を保ったまま既存の後任を示し、継続や引き継ぎの案内を出さない。
+    """
     result = result_projection.with_result_next_action(result, result.get("label"))
+    if (successor := handoff_next_action.successor_next_action(result.get("session_id"), state_root)) is not None:
+        return result_projection.append_result_next_action(result, successor)
     if (status := result.get("status")) == "failed" and not result_projection.child_completion_next_action(result):
         result = result_projection.append_result_next_action(
             result,
-            session_handoff.result_next_action(result) or _FAILED_RESULT_NEXT_ACTION,
+            session_handoff.result_next_action(result, state_root=state_root) or _FAILED_RESULT_NEXT_ACTION,
         )
     elif status == "interrupted":
         result = result_projection.append_result_next_action(result, _INTERRUPTED_RESULT_NEXT_ACTION)
@@ -617,7 +625,7 @@ def _wait_for_result(
                         if notices:
                             result["notices"] = notices
                         result = result_projection.concise_review_receipt(
-                            _with_result_next_action(result), recipient_session_id
+                            _with_result_next_action(result, state_root), recipient_session_id
                         )
                         seconds = continuation_wait.continuation_wait_seconds(session_id, state_root=state_root)
                         if seconds is not None:

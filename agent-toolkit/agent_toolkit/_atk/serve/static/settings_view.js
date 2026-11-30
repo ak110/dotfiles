@@ -5,11 +5,12 @@ const resetSettings = new Set(["usage_reset_permissions", "codex_auto_reset", "c
 const SETTING_NAMES = {
   execute_model: "実装のモデル", review_model: "レビューのモデル", review_fast_model: "一括置換後レビューのモデル",
   chores_model: "補助作業のモデル", chores_fast_model: "軽量な補助作業のモデル",
-  orchestrate_model: "統括のモデル", write_model: "文書執筆のモデル",
+  orchestrate_model: "process-loop以外の統括とrun-skillのモデル", cli_model: "process-loop統括CLIのモデル", write_model: "文書執筆のモデル",
   codex_fast_mode: "Codexの高速モード",
   codex_credits_provider: "Codexの有限クレジットの接続先", codex_payg_provider: "Codexの従量課金の接続先",
-  claude_orchestrator_connections: "Claudeの統括で使う接続順", claude_worker_connections: "Claudeの委譲先で使う接続順",
-  codex_orchestrator_connections: "Codexの統括で使う接続順", codex_worker_connections: "Codexの委譲先で使う接続順",
+  payg_weekly_budget_usd: "従量課金APIの週次予算上限（USD）",
+  claude_worker_quota_guard: "Claude週次枠ひっ迫時の新規委譲保護",
+  claude_code_mode: "対話Claude CodeのCode Mode",
   claude_usage_limit_wait: "Claudeの利用枠の待機条件", codex_usage_limit_wait: "Codexの利用枠の待機条件",
   session_review_auto_start: "会話の振り返りを自動で開始", weekly_research_x_api: "調査で有償のX APIを使用",
   dotfiles_mode: "dotfilesの配布範囲", agents_concurrency: "委譲先の同時実行数",
@@ -65,7 +66,7 @@ export function savedSettingMessage(payload, before, after) {
 
 export function createSettingsView({
   content, shared, comparison, hostPicker, navigation, state,
-  operate, saveShared, migrateShared, selectHost, filterSettings, updateUnsaved, updateWriteControls, setWriteUnavailable,
+  operate, saveShared, selectHost, filterSettings, updateUnsaved, updateWriteControls, setWriteUnavailable,
   rememberSettingFocus, restoreSettingFocus, editorFields,
 }) {
   let fieldCount = 0;
@@ -113,7 +114,6 @@ export function createSettingsView({
 
   const categoryPicker = document.getElementById("settings-group-picker");
   const categoryLinks = document.getElementById("settings-group-links");
-  const migrationShortcut = document.getElementById("settings-migration-shortcut");
 
   const compactCategories = matchMedia("(max-width: 48rem)");
   compactCategories.addEventListener("change", () => updateCategories());
@@ -122,16 +122,8 @@ export function createSettingsView({
   function updateCategories() {
     categoryPicker.replaceChildren(...(compactCategories.matches ? categoryOptions : []));
     categoryPicker.value = currentCategory;
-    migrationShortcut.hidden = !compactCategories.matches || currentCategory === "migration" ||
-      !categoryLinks.querySelector("[data-needs-choice]");
   }
   categoryPicker.addEventListener("change", () => chooseGroup(categoryPicker.value));
-  migrationShortcut.addEventListener("click", () => {
-    chooseGroup("migration");
-    const heading = document.querySelector("#settings-group-migration h3");
-    heading.tabIndex = -1;
-    heading.focus();
-  });
 
   function chooseGroup(id) {
     state.activeGroup = id;
@@ -325,130 +317,19 @@ export function createSettingsView({
     parent.append(box);
   }
 
-  function shownValue(value) {
-    if (value == null) return "未保存";
-    return typeof value === "string" ? value : JSON.stringify(value);
-  }
-
-  // 画面の定期更新で描き直しても、確認済みの差と選択を残す。 pyfltr: allow-comment
-  const migrationPlans = new Map();
-  function migrationPanel(parent, data) {
-    const migration = data.shared_migration;
-    const available = migration?.plan;
-    const pending = migration?.pending ??
-      Object.entries(data.settings).filter(([, item]) => item.migration_pending).map(([key]) => key);
-    const host = state.host;
-    if (!available && !pending.length && !migration?.sync_failed) {
-      migrationPlans.delete(host);
-      return false;
-    }
-    const target = element("div");
-    target.dataset.sharedMigration = "";
-    parent.append(target);
-    if (migration?.sync_failed) {
-      target.append(element("p", "共有先を確認できません。確認できていない値は端末に残っています。", "notice notice-warning"));
-      if (!available) return true;
-    }
-    if (!available) {
-      target.append(element("p", "この端末のatkは旧バージョンです。設定の競合を解決するにはatkを更新してください。"));
-      return true;
-    }
-    if (data.shared_identity && state.localData?.shared_identity && data.shared_identity !== state.localData.shared_identity) {
-      target.append(element("p", "ここで選んだ値は、この端末の共有先に保存します。"));
-    }
-    if (migrationPlans.get(host)?.plan.revision !== available.revision) {
-      migrationPlans.set(host, {plan: available, choices: {}});
-    }
-    const output = settingResult();
-    target.append(output);
-    renderPlan(target, migrationPlans.get(host), data, output);
-    return true;
-  }
-
-  function migrationItemName(item) {
-    if (item.repo) {
-      const names = {edit: "編集可否", platforms: "検証OS", branches: "作業する系統", github_issues: "GitHubの取り込み"};
-      const field = item.fields?.[0];
-      return field ? `${item.repo} · ${displayName(names, field)}` : item.repo;
-    }
-    const names = {codex_connections: "Codexの接続順と接続先", claude_connections: "Claudeの接続順"};
-    return Object.hasOwn(names, item.key) ? names[item.key] : settingName(item.key);
-  }
-
-  function migrationRepair(item, data) {
-    if (item.repo || item.key === "repositories") {
-      return "この端末のconfig.jsonで、リポジトリの登録を修正してください。";
-    }
-    if ((item.fields ?? [item.key]).some(key => data.settings[key]?.invalid_local)) {
-      return "まずこの端末のconfig.jsonで無効な値だけを修正してください。";
-    }
-    return "共有先のatk-config.jsonで、エラーに示された保存値を確認してください。";
-  }
-
-  function renderPlan(target, {plan, choices}, data, output) {
-    target.querySelector("[data-migration-plan]")?.remove();
-    const box = element("form");
-    box.dataset.migrationPlan = "";
-    box.setAttribute("aria-label", "共有設定の選択");
-    for (const item of plan.items.filter(item => item.kind === "different")) {
-      const group = element("fieldset");
-      group.append(element("legend", migrationItemName(item)));
-      for (const [choice, label, value] of [
-        ["local", "この端末の値", item.local], ["shared", "共有の値", item.shared ?? item.shared_effective],
-      ]) {
-        const wrapper = element("label", "", "settings-migration-option");
-        const radio = element("input");
-        radio.type = "radio";
-        radio.name = `migration-${item.key}`;
-        radio.dataset.migrationFocus = `${item.key}:${choice}`;
-        radio.value = choice;
-        radio.required = true;
-        radio.checked = choices[item.key] === choice;
-        radio.addEventListener("change", () => { choices[item.key] = choice; });
-        wrapper.append(radio, element("span", `${label}: ${shownValue(value)}`));
-        group.append(wrapper);
-      }
-      if (item.loosens_edit) group.append(element("p", "共有の値はこの端末の編集制限より緩い値です。", "notice notice-warning"));
-      box.append(group);
-    }
-    if (plan.required.length) box.append(element("p", "選んだ値は同じ共有先を使う全ての端末に反映されます。"));
-    for (const item of plan.items.filter(item => item.error)) {
-      box.append(element("p", `${migrationItemName(item)}: ${item.error} ${migrationRepair(item, data)}`, "notice notice-warning"));
-    }
-    if (plan.required.length) {
-      const apply = element("button", "選んだ値を保存", "button-primary");
-      apply.type = "submit";
-      apply.dataset.migrationFocus = "save";
-      const wait = element("p", "最新の共有設定を確認できるまで保存できません。", "notice");
-      wait.id = "settings-migration-wait";
-      wait.dataset.migrationWait = "";
-      wait.hidden = true;
-      box.append(wait);
-      box.addEventListener("submit", async event => {
-        event.preventDefault();
-        if (apply.getAttribute("aria-disabled") === "true" || plan.required.some(key => !choices[key])) return;
-        await performAction(apply, () => migrateShared({action: "apply", revision: plan.revision, choices}, output));
-      });
-      const actions = element("div", "", "form-actions");
-      actions.append(apply);
-      box.append(actions);
-    }
-    target.insertBefore(box, output);
-  }
-
   function sameSharedSetting(data, key) {
     const here = state.localData?.settings[key];
     const there = data.settings?.[key];
     return Boolean(state.localData?.shared_identity && data.shared_identity === state.localData.shared_identity &&
-      here?.shared && !here.migration_pending && there?.shared && !there.migration_pending);
+      here?.shared && there?.shared);
   }
 
   function groupId(key) {
     return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
       key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
       (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-      key === "repositories" ? "repos" : /usage|reset/.test(key) ? "usage" :
-      /connections|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
+      key === "repositories" ? "repos" : /usage|reset|quota_guard/.test(key) ? "usage" :
+      /payg_weekly_budget|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
   }
 
   function orderedSettings(settings) {
@@ -633,7 +514,7 @@ export function createSettingsView({
       heading.scope = "row";
       if (different) heading.append(" ", element("span", "相違あり", "status-chip"));
       row.append(heading);
-      for (const [index, value] of values.entries()) {
+      for (const value of values) {
         const cell = row.insertCell();
         const displayed = value ? comparisonValue(key, value.setting, value.info) : "共有設定を使用";
         for (const [part, segment] of displayed.split(/(?<=[,/])/u).entries()) {
@@ -667,7 +548,6 @@ export function createSettingsView({
   function renderHost(data) {
     const root = document.createDocumentFragment();
     const groups = {
-      migration: section(root, "共有設定の選択", "claude-code-settings.md#共有設定への移行"),
       models: section(root, "工程別モデル", "claude-code-models.md#工程別モデル設定"),
       connections: section(root, "接続・資格情報", "claude-code-connections.md#接続の使い分け"),
       usage: section(root, "利用枠", "claude-code-models.md#利用枠とリセット設定"),
@@ -683,7 +563,6 @@ export function createSettingsView({
       candidates.append(element("p", `${engine}: ${models.join(", ")}`));
     }
     if (data.model_candidates) groups.models.append(candidates);
-    if (data.loadingHost || !migrationPanel(groups.migration, data)) groups.migration.remove();
     for (const warning of data.provider_warnings ?? []) {
       groups.connections.append(element("p", `${state.host || "ローカル"}: ${warning.message}`, "notice notice-warning"));
     }
@@ -700,7 +579,7 @@ export function createSettingsView({
     }
     for (const [key, value] of orderedSettings(data.paths)) scopes[groupId(key)].append(element("p", `${key}: ${value}`));
     for (const [repo, attributes] of Object.entries(data.repositories ?? {})) {
-      if (!attributes.path && data.shared_migration && /^[^/]+\/[^/]/.test(repo) && !repo.startsWith("/")) {
+      if (!attributes.path && /^[^/]+\/[^/]/.test(repo) && !repo.startsWith("/")) {
         const missing = element("p", `${repo}: この端末には未登録。atk config repos set ${repo} --path <clone>`);
         missing.dataset.repositoryUnlinked = repo;
         groups.repos.append(missing);
@@ -741,7 +620,6 @@ export function createSettingsView({
       const control = button(group.querySelector("h3").textContent, () => chooseGroup(id));
       control.classList.add("choice-button");
       control.dataset.group = id;
-      control.toggleAttribute("data-needs-choice", id === "migration" && Boolean(data.shared_migration?.plan?.required?.length));
       control.setAttribute("aria-controls", group.id);
       categoryLinks.append(control);
     }

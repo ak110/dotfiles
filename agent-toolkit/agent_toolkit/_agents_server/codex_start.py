@@ -299,12 +299,11 @@ class CodexStartMixin:
                             "はこの上限の解除を待たない"
                         )
                         if not order:
-                            key = _atk_config.connection_order_key("codex", role)
                             # 利用上限は時間の経過で解除され、接続先の設定や認証の欠陥を示さない。
                             # 候補の不成立として返し、同じ起動要求の次の候補へ進める。
                             raise CodexQuotaUnavailable(
                                 f"Codexの接続を開始していない（provider={selection.primary}）: {skipped}。"
-                                f"使用順`{key}`に他の利用可能な接続先が無い",
+                                "他に利用可能なCodex接続先が無い",
                                 (
                                     f"解除予定={resets}まで待って同じ工程名で再試行するか、工程別設定へ他の接続先を加える。"
                                     if resets != "不明"

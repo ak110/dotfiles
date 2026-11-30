@@ -4,7 +4,7 @@
 
 - 置き場所はプロジェクトのスキルの置き場所（Claude Codeでは`.claude/skills/<領域の名前>/SKILL.md`）とし、frontmatterに領域の名前と使う時点を書く。
   名前を`verify`や`verify-`で始めない（`agent-basics:verify-skill`が生成する、アプリを操作する手順のスキルの名前である）。
-- 本文には`agent-basics:writing-standards/references/testing.md`「状態遷移の性質確認」が挙げる対応（性質と影響、実装のファイル・関数・共有状態、仮定と探索範囲、1手順に当たる原子的な操作、再実行の方法、実装に一致した版の根拠）を書く。
+- 本文には`agent-basics:testing-standards/references/testing.md`「状態遷移の性質確認」が挙げる対応（性質と影響、実装のファイル・関数・共有状態、仮定と探索範囲、1手順に当たる原子的な操作、再実行の方法、実装に一致した版の根拠）を書く。
 - 版の根拠は、検証が現在のコードを記述すると確かめた後にだけ進め、次のどちらかで記録する。
   - プロジェクトがpyfltrの形式検証の記録の検査（`verifies`と`verified-digest`の2キー）を使う場合は、frontmatterへ`verifies`（検証が対象とするファイルのリポジトリ相対パスかglobの配列）を書く。
     検証を実行して性質を確かめた後に、`pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を書く。

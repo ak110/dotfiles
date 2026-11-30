@@ -45,7 +45,7 @@
 - 当てはまる条件: 自動テストを持つ
 - 適用方法:
   - 各テストの主張・実行経路・期待値の出所を比較し、該当処理だけを外す変異で識別力を確かめ、公開操作の入力や競合を制御する補助を用意する
-  - ツールで変異を作る場合は`agent-basics:writing-standards/references/testing.md`に従い、対象と対応テストの範囲を指定して生存変異を全件分類する
+  - ツールで変異を作る場合は`agent-basics:testing-standards/references/testing.md`に従い、対象と対応テストの範囲を指定して生存変異を全件分類する
 - 参照先: `github.com/ak110/pytilpack`の`tests/functools_test.py`と、`github.com/ak110/gv`の`src/image/exif_reader.rs`・`src/test_helpers.rs`
 - 適用済みの見分け方: テストが対象の製品処理を呼び、契約由来の期待値を持ち、主張する処理だけの退行で失敗し、名前と実際の検証内容が一致する
 
@@ -124,7 +124,7 @@
 - 当てはまる条件: パスや識別子など機械向けの値の比較に、現在のロケールに依存する大文字小文字変換を使っている
 - 適用方法: 対象の文字に必要な比較規則を選び、表示用の言語処理と分ける。
   例えばJavaScriptでASCIIのパスを照合する箇所ではロケールに依存しない変換を使い、トルコ語の環境で `FILE.txt` を `file` で検索できることをテストする
-- 参照先: `github.com/ak110/dotfiles` の `pytools/dirsize_browser_test.py` と `agent-basics/skills/writing-standards/references/typescript.md`
+- 参照先: `github.com/ak110/dotfiles` の `pytools/dirsize_browser_test.py` と `agent-basics/skills/coding-standards/references/typescript.md`
 - 適用済みの見分け方: 機械向けの値の比較規則がユーザーのロケールに左右されず、規則が異なるロケールで同じ検索結果をテストできる
 
 ## 起動時の循環importを静的に確認する
@@ -150,7 +150,7 @@
   画面がないプロジェクトは非該当とする
 - 適用方法: 同じ入力で通常操作・待機・完了・失敗の実画面を確認し、部品や配置で伝わる内容は文章で繰り返さない。
   変更した場合は同じ操作と状態で実描画の前後を比べ、操作・入力の名前、例外と回復、色以外の手掛かり、支援技術の名前と状態通知が保たれることを確かめる
-- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/writing-standards/references/ui-ux.md`「操作と情報」「状態と内容」
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/ui-ux-standards/references/ui-ux.md`「操作と情報」「状態と内容」
 - 適用済みの見分け方: 現行の画面・操作で不要な説明がなく、判断や操作に必要な情報が保たれていれば適用済みとする。
   不要な説明か必要な情報の欠落があれば未適用、実画面や必要な状態を確認できなければ判定不能とし、台帳への登録や規範の更新だけでは適用済みにしない
 
@@ -189,6 +189,6 @@
 - 当てはまる条件: 自前でWebAuthnの登録・認証を受け付ける。
   外部IdPへの委任だけなら対象外
 - 適用方法: 通常登録・追加・自動作成・認証・管理・復旧を分け、各操作のセッションと対象アカウント、単回のchallenge、受理するorigin・RP ID・署名方式・UVの条件を設定と検証処理で照合する
-- 参照先: `agent-basics:writing-standards/references/webauthn.md`
+- 参照先: `agent-basics:design-standards/references/webauthn.md`
 - 適用済みの見分け方: 各経路に必要な検証を現物で確認でき、失効した鍵や端末紛失から正しい所有者が復旧できる。
   条件付き登録に限った例外は通常登録・認証には適用されない

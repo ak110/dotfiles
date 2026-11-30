@@ -1,6 +1,6 @@
 """計画ファイルの見出し、固定H3および表の行名を定める構造定数と、固定H2の別名の解決。
 
-`agent-toolkit/skills/atk-mode/references/plan-format.md`は、本モジュールの構造定数から導いた受理形式を記述する。
+`agent-toolkit/skills/write-plan/references/plan-format.md`は、本モジュールの構造定数から導いた受理形式を記述する。
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ REQUEST_H2_ORDER: tuple[str, ...] = (
 )
 """要求を書く節のH2と並び順。通常AWIの本文と、計画ファイルの要求を書く部分が共有する。
 
-定義元は`agent-toolkit:atk-mode/references/awi-body.md`「通常AWIの本文」で、節を変える改訂では本定数も同じ変更で更新する。
+定義元は`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」で、節を変える改訂では本定数も同じ変更で更新する。
 """
 
 REQUEST_H2_REQUIRED: tuple[str, ...] = (REQUEST_H2_REQUEST,)
@@ -422,7 +422,7 @@ CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
     "再発防止": (
         "対策の種類の語で始め、採用する策と変える成果物、同じ害への既存の対策を探した検索の結果。"
         "採らない場合は区分名と理由、"
-        "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（`references/prevention.md`「`再発防止:`の行」）"
+        "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（書き方は`agent-basics:bugfix/references/prevention.md`にある）"
     ),
     "確認": "直ったことを確かめた方法と結果",
 }
@@ -436,7 +436,7 @@ CAUSE_RECORD_OPTIONAL_LABELS: dict[str, str] = {
 }
 """条件が成立した時だけ加える行の行頭語と、その行に書く内容。
 
-書く内容の定義元は`agent-basics:bugfix`の`references/recurrence.md`である。
+書く内容の定義元は`agent-basics:bugfix/references/recurrence.md`である。
 """
 
 PLAN_PERMANENCE_TABLE_HEADER: tuple[str, ...] = ("知見", "出所", "反映先", "根拠")

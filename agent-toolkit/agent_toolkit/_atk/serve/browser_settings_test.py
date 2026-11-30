@@ -57,7 +57,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             ],
         ),
         ("工程別モデル", "models", ["execute_model", "codex_fast_mode", "agents_concurrency"]),
-        ("接続・資格情報", "connections", ["claude_worker_connections", "claude_credits_env", "codex_credits_provider"]),
+        ("接続・資格情報", "connections", ["payg_weekly_budget_usd", "claude_credits_env", "codex_credits_provider"]),
     ):
         if mobile:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -666,7 +666,7 @@ async def test_saved_settings_are_not_reported_as_failed_when_readback_fails(
 async def test_selected_legacy_host_explanation_survives_an_unrelated_connection_failure(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda *, read_only=False: ("offline", "legacy"))
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("offline", "legacy"))
 
     def snapshot(host, *, read_only):
         assert read_only

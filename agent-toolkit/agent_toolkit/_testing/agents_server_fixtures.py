@@ -76,7 +76,7 @@ def _configure_provider_environment(monkeypatch):
     # ルートロガーを準備する前に読むと、全試験の出力へDEBUGログが混ざる。使う時点で読む。
     from agent_toolkit._testing.codex_provider_support import set_connections  # pylint: disable=import-outside-toplevel
 
-    set_connections(monkeypatch, "subscription,credits,payg")
+    set_connections(monkeypatch, "subscription,payg")
     monkeypatch.setenv("TEST_PROVIDER_KEY", "isolated-fake-api-key")
     monkeypatch.delenv("UNSET_PROVIDER_KEY", raising=False)
 

@@ -26,6 +26,8 @@ def test_session_environment_inputs_are_isolated() -> None:
     pattern = re.compile(
         r"AGENT_TOOLKIT_[A-Z_]*(?:SESSION|DELEGATED|HANDOFF)[A-Z_]*"
         r"|AGENT_TOOLKIT_(?:COMMIT_HOOKS|RUN_SKILL_ID)"
+        r"|AGENT_TOOLKIT_(?:AGENTS_SERVICE_SCOPE|CALLER_PLUGIN_ROOT|SERVICE_AUTO_PUBLISH)"
+        r"|AGENT_TOOLKIT_(?:AGENTS_SERVER_LAUNCH_RECORD|COMPLETION_LAUNCH_ID)"
         r"|CLAUDE_CODE_SESSION_ID|CLAUDE_ENV_FILE|CODEX_(?:THREAD|SESSION)_ID"
     )
     names: dict[str, list[str]] = {}

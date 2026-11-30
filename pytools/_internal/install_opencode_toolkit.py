@@ -114,7 +114,7 @@ def sync(root: Path, destination: Path) -> bool:
                 data = _skill_body(source, plugin).encode("utf-8") if relative == Path("SKILL.md") else source.read_bytes()
                 expected[target / relative] = data
             expected[marker] = plugin.encode("utf-8")
-    if not (root / "agent-toolkit" / "skills" / "atk-mode" / "SKILL.md").is_file():
+    if not (root / "agent-toolkit/skills/atk-mode/SKILL.md").is_file():
         raise ValueError("agent-toolkitの入口のスキル`atk-mode`が配布元に見つからない")
     rules = destination / "agent-toolkit.md"
     if rules.is_file() and not rules.read_text(encoding="utf-8").startswith(_BEGIN + "\n"):

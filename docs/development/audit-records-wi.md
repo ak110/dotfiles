@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/atk-mode/roles/add-wi.parent.md：渡す入力：2026年10月7日
+## agent-toolkit/skills/delegate/roles/add-wi.parent.md：渡す入力：2026年10月7日
 
 Claude Code 2.1.292のセッションで、要求本文を`extra_params`へ埋め込んだ`agents_server`の`start`が、ホストのJSON解析で拒否された。
 リポジトリ外のセッション記録の`__unparsedToolInput.raw`には文字列中の未エスケープの改行と閉じていない末尾があり、ツール結果に`InputValidationError`と`could not be parsed as JSON`が残る。
@@ -13,18 +13,18 @@ Claude Code 2.1.292のセッションで、要求本文を`extra_params`へ埋�
 
 再検証では、値に生の改行を含み末尾の引用符を閉じていないJSON文字列を標準のJSONパーサーへ渡すと解析エラーになり、正しくエスケープした同じ本文は解析できることを比べる。
 不正入力をホストへ再送する必要はない。
-現行版でのファイル入力は、公開された`start`のスキーマと`add-wi.parent.md`の入力契約を確認し、要求・共通入力をmanaged-tempへ保存して絶対パスを渡し、起動の終了状態と担当が取得した内容を原文と比べる。
+現行版でのファイル入力は、公開された`start`のスキーマと`agent-toolkit:delegate/roles/add-wi.parent.md`の入力契約を確認し、要求・共通入力をmanaged-tempへ保存して絶対パスを渡し、起動の終了状態と担当が取得した内容を原文と比べる。
 
-## agent-toolkit/skills/atk-mode/playbooks/process-wi-selection-allocation.md：調査とレーン分け：2026年8月31日
+## agent-toolkit/skills/process-wi/references/process-wi-selection-allocation.md：調査とレーン分け：2026年8月31日
 
 2026年8月31日から9月2日までの5セッションの観測で、出力トークン量はレーン数へほぼ比例し、レーン数を増やしたセッションで所要時間が短くなる傾向は観測されなかった。
 
-## agent-toolkit/skills/atk-mode/playbooks/process-wi-lanes.md：統合とAWI終了：2026年9月3日
+## agent-toolkit/skills/process-wi/references/process-wi-lanes.md：統合とAWI終了：2026年9月3日
 
 2026年9月3日にgit version 2.43.0で、upstreamを設定した専用branchをローカルの`develop`へ統合した直後に`branch -d`が未統合として拒否されることを確認した。
 再検証は`git branch -vv`で追跡先を確認して同じ状態の`branch -d`の終了コードを観測する。
 
-## agent-toolkit/skills/atk-mode/references/review-record-table.md：レビュー指摘管理表の共通操作：2026年10月8日
+## agent-toolkit/skills/exec-review/references/review-record-table.md：レビュー指摘管理表の共通操作：2026年10月8日
 
 agent-toolkit 2.199.0の基準commitは2026年10月8日「Merge pull request #147 from ak110/develop」、`3b3932b5`で、review-table実装の差分は無い。
 公開CLIで、通常名と`ci-3b3932b.exec-review.tsv`の表をそれぞれ`atk review-table init <パス>`で作成した。
@@ -35,7 +35,7 @@ agent-toolkit 2.199.0の基準commitは2026年10月8日「Merge pull request #14
 再検証ではmanaged-tempへ異なる通常名とCI名のパスを用意し、前記のinit、バイト数確認、validateを順に実行する。
 列の順序と旧形式の読み取り互換は`atk review-table --help`で確認する。
 
-## agent-toolkit/skills/atk-mode/playbooks/process-wi-selection-allocation.md：内部担当の同時数と巨大WIの判定：2026年11月12日
+## agent-toolkit/skills/process-wi/references/process-wi-selection-allocation.md：内部担当の同時数と巨大WIの判定：2026年11月12日
 
 Linux、Python 3.15.2、6論理CPUの環境で、起動材料検査、接続環境、ログ回転、終了検収、記録索引、部分取得、規範点検、実機hookの8代表群を隔離して観測した。
 実装とレビューの合計同時数は4、重い検証はホスト共通の2枠とした。
@@ -112,7 +112,7 @@ C8の集計は、実行ごとの記録（`pyfltr list-runs`と`show-run`）か�
 前提失敗や品質の往復を除外せず、代表外の全規範点検・別ホスト・実機・公開CI・後始末を含む次回全量の経路へ対応付ける。
 未確認工程は0秒や成功へ置換せず、下限計算と実行可能な上側の予測を区別する。
 
-## agent-toolkit/skills/atk-mode/playbooks/process-wi-selection-allocation.md：調査とレーン分け：2026年11月17日
+## agent-toolkit/skills/process-wi/references/process-wi-selection-allocation.md：調査とレーン分け：2026年11月17日
 
 効率化の仕組みの棚卸し（2026年11月10日統合）より後の巡回について、巡回の集合JSONと結果ファイル（`~/.local/state/agent-toolkit/process-loop-ownership/rounds/`）の更新時刻と結果の本文から集計した。
 所要は集合JSONの作成から結果ファイルの最終更新までで、公開・後始末を含む。

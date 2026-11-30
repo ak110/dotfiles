@@ -1,6 +1,8 @@
 # 監査記録: 規範の文体と配置
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
+本文のファイル名（`agent-toolkit/rules/01-agent.md`、`rules-subagent.md`、`rules-main.codex.md`など）は観測時点の名前である。
+それらの規範はその後`agent-toolkit:atk-mode`と場面ごとのスキルへ移ったため、現行の所在は各記録の見出しが示す条文の所在から引く。
 
 ## .chezmoi-source/dot_claude/docs/session-review-dotfiles.md：dotfiles配布物：2026年11月18日
 
@@ -13,9 +15,10 @@
 当時の構成全体を比べており、規範の分量だけの効果は分からない。
 計測と成果物評価の一次記録はリポジトリ外にある。
 
-## agent-basics/skills/writing-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年9月16日
+## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年9月16日
 
-条文は2026年10月6日まで`llm-characteristics.md`「知識の想起」にあり、同ファイルの撤去に伴って`agent-documents-basics.md`「語調と現行規則の表現」の理由へ移った。
+条文は2026年10月6日まで`llm-characteristics.md`「知識の想起」にあった。
+同ファイルの撤去に伴って`agent-basics:agent-document-standards/references/agent-documents-basics.md`「語調と現行規則の表現」の理由へ移った。
 
 2026年9月16日、本リポジトリのHEAD `2ee94027`でコーパス分析とA/B実験を実施した。
 
@@ -54,7 +57,7 @@ frontmatter、HTMLコメント、フェンス付きコード、見出しと表�
 規範の一括改訂後は`uv run --frozen pyfltr run-for-agent --commands=agent-doc-tone`をパス指定なしで実行し、全対象への到達と密度超過の診断の不在を確認する。
 上記の旧値と比べる場合は数え方と集計単位をそろえる。
 
-## agent-basics/skills/writing-standards/references/agent-documents-basics.md：置き場所と配送：2026年10月6日
+## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：置き場所と配送：2026年10月6日
 
 配送範囲表のAntigravityの2列、作業ディレクトリのプロジェクト規範の行、agent-toolkitのスキルの行、Codexの列の`~/.codex/AGENTS.md`の配置条件の根拠である。
 
@@ -75,13 +78,13 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 `Agent`ツールのサブエージェントとCodexの組み込み委譲先のスキルの列は観測していないため「未確認」とした。
 
 ユーザーがモデル比較を指示した再検証では、`start`の`model_type`に比較するモデル、`model_override`に`user_instruction`を指定する。
-`model_override_evidence`には`agent-toolkit:atk-mode/references/model-settings.md`「本人指定による上書き」で定める原文・回答の所在を渡す。
+`model_override_evidence`には`agent-toolkit:delegate/references/model-settings.md`「本人指定による上書き」で定める原文・回答の所在を渡す。
 ツールを使わない指示とともに同じ問いを渡す。
 問いは初期コンテキストの文書一覧と、次の各見出しの直後の1文である。
 見出しは`01-agent.md`「QCDと3段判定」、`02-agent-operations.md`「ツール・コマンド運用」、`rules-subagent.md`「確認事項の即時通知」である。
 ほかに`rules-main.codex.md`「メインエージェント向け規範」と作業ディレクトリの`AGENTS.md`「記録の所在」を使う。
 
-## agent-basics/skills/writing-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年10月31日
+## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年10月31日
 
 2026年10月31日、[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)をHTTP 200で取得した。
 対象版はClaude Opus 5.5であり、実モデルの比較実験は行っていない。
@@ -93,7 +96,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 モデル更新時の点検では、[Claudeの共通ガイド](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)や[OpenAIのガイド](https://developers.openai.com/api/docs/guides/prompt-engineering)から使用モデルの資料へ進む。
 両URLも同日にHTTP 200を確認し、後者は旧platform URLから上記URLへの転送を確認した。
 
-## agent-basics/skills/writing-standards/references/agent-documents-basics.md：条件と範囲の記述：2026年11月11日
+## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：条件と範囲の記述：2026年11月11日
 
 2026年11月11日、[Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)の公式Markdownを取得した（取得は成功し、本文全体を読んだ）。
 対象版はClaude Fable 5.2とClaude Mythos 5.2であり、実モデルの比較実験は行っていない。
@@ -105,8 +108,11 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 これらを規範の書き方の努力目標へ採ることは技術判断であり、dotfilesの規範での効果を実証した記録ではない。
 再検証は同じURLの上記2節を取得し、承認の規則の対象の特定、例外を規則の文へ書くこと、承認の要らない操作の名指しの3点の記述を確認する。
 
-## agent-toolkit/skills/atk-mode/SKILL.md：作業と手順書：2026年11月27日
+## agent-toolkit/skills/atk-mode/SKILL.md：場面とスキル：2026年11月27日
 
+照合時の入口の節名は「作業と手順書」で、作業名から`playbooks/`へ進む構成だった。
+この節の表の資料名は2026年11月30日のスキル再構成の後の所在へ書き換えた。
+照合時は`agent-basics/skills/writing-standards/references/`と`agent-toolkit/skills/atk-mode/`の`playbooks/`・`references/`にあった。
 `ca7975548^`（`a5f218742`）と `f13095c07` の追跡対象を比較した。
 スキル名は両版とも同じ13件で、起動の移設や改名は見つからなかった。
 起動方法と役割文書の配置、代表場面の判断を別に検収した。
@@ -114,17 +120,17 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | スキル | 初動 | 条件付きの資料・境界 | 旧版からの変更と維持 |
 | --- | --- | --- | --- |
 | `adversarial-review` | 通常のレビューか敵対的レビューかを分ける | 重要・異論のある設計で複数モデルを使う | 本文は同一 |
-| `bugfix` | 期待と観測を比べる | 原因、再発、類似、CIの条件から個別資料へ進む | 5問を7問に分け、類似見直しを `spread.md` から `similar-review.md` に変更、原因・再発・検証は維持 |
+| `bugfix` | 期待と観測を比べる | 原因、再発、類似、CIの条件から個別資料へ進む | 5問を7問に分け、類似見直しを `spread.md` から `agent-basics:bugfix/references/similar-review.md` に変更、原因・再発・検証は維持 |
 | `check-execution` | 比較元と直接影響を定める | 診断、受入、性能は該当する操作だけで参照する | 目的を追加、実行前の条件と4つの相対参照は同じ |
 | `explain` | 読者と問われた仕組みを確かめる | 不具合の診断は `bugfix` に渡す | 本文は同一 |
 | `fetch-sources` | 外部資料の原本を取得する | 資料種別と取得失敗で次の方法を選ぶ | 切り詰めを未取得と明記、資料種別の選択と既存の参照を維持 |
 | `formal-verification` | 害と通常テストで届く範囲を比べる | 並行・認可など対象の性質から検証器を選ぶ | 判定先を運用規範で選ぶよう変更、害・検証範囲・費用による比較は維持 |
-| `harden-from-history` | 履歴から繰り返した失敗を探す | 1件の修正は `bugfix` に渡す | 選択の優先順を効果・費用の比較へ変更、`prevention.md` は維持 |
-| `review-standards` | 原要求と役割から初動を分ける | 実行レビューは `reviewer-execution.md`、指摘の採否は `reviewee.md` | `reviewer.md`、`reviewer-execution.md`、`reviewee.md` を索引から役割別の初動へ移設 |
+| `harden-from-history` | 履歴から繰り返した失敗を探す | 1件の修正は `bugfix` に渡す | 選択の優先順を効果・費用の比較へ変更、`agent-basics:bugfix/references/prevention.md` は維持 |
+| `review-standards` | 原要求と役割から初動を分ける | 実行レビューは `agent-basics:review-standards/references/reviewer-execution.md`、指摘の採否は `agent-basics:review-standards/references/reviewee.md` | `agent-basics:review-standards/references/reviewer.md`、`agent-basics:review-standards/references/reviewer-execution.md`、`agent-basics:review-standards/references/reviewee.md` を索引から役割別の初動へ移設 |
 | `search` | 母集団と検索手段を決める | 不在・件数は完全性の基準を使う | 目的を追加、検索手段と完全性の条件は同じ |
 | `secret-files` | 作業ツリー内外と秘匿対象を区別する | 作業ツリー外の読取は値を出力しない | 本文は同一 |
 | `verify-skill` | 既存の検証手順を確かめる | 実行できる手順がないか、既存手順に不備がある時に生成・保守する | WebとネイティブGUIの証拠を区別、既存手段を先に探す条件は同じ |
-| `writing-standards` | 作業をコードと文章に分ける | 初回のコード編集は `implementation-time.md`、個別の言語と操作は索引 | `implementation-time.md` と `writing.md` を索引から初動へ移設、UIと版数判断の参照を追加 |
+| `writing-standards` | 作業をコードと文章に分ける | 初回のコード編集は `agent-basics:coding-standards/references/implementation-time.md`、個別の言語と操作は索引 | `agent-basics:coding-standards/references/implementation-time.md` と `agent-basics:writing-standards/references/writing.md` を索引から初動へ移設、UIと版数判断の参照を追加 |
 | `atk-mode` | 公開の作業名から `playbooks/`、委譲の役割から `roles/` へ進む | 共通操作は次の索引、実行レビューとWI起草は役割文書 | 作業名・起動方法・親子の役割を維持、使用案内を `usage-guidance.md` に分離、実ホストの配送は未確認 |
 
 同じ入力を版ごとに別セッションへ渡し、Codex CLI 0.172.0とGPT-6.2 Sol / Mediumで各条件を1回ずつ比較した。
@@ -155,17 +161,17 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | --- | --- |
 | `adversarial-review` | 重要な変更や設計上の異論で通常レビューと分け、`agent-basics:writing-standards`から品質基準を取得する。 |
 | `bugfix` | 期待と観測を分け、問いに応じて原因・類似範囲・防止策の資料を選ぶ。 |
-| `check-execution` | 変更前に基点を記録する。`diagnostics.md`と、検証範囲・受入・性能の資料は工程に応じて取得する。 |
+| `check-execution` | 変更前に基点を記録する。`agent-basics:check-execution/references/diagnostics.md`と、検証範囲・受入・性能の資料は工程に応じて取得する。 |
 | `explain` | 仕組みの説明と障害診断を分ける。診断は`bugfix`へ渡す。 |
 | `fetch-sources` | Web、X、添付資料に応じて取得経路を選び、委譲の取得失敗も扱う。 |
-| `formal-verification` | 害と検証で減らせるリスクを比べる。作ると決めた後に`build-check.md`、運用・統合は`maintain-check.md`を読む。 |
+| `formal-verification` | 害と検証で減らせるリスクを比べる。作ると決めた後に`agent-basics:formal-verification/references/build-check.md`、運用・統合は`agent-basics:formal-verification/references/maintain-check.md`を読む。 |
 | `harden-from-history` | 反復する失敗と対策の費用を比べ、個別の診断と原因是正は`bugfix`へ渡す。 |
-| `review-standards` | 初回の観点は`reviewer.md`、実行レビューは`reviewer-execution.md`、採否は`reviewee.md`を読む。 |
+| `review-standards` | 初回の観点は`agent-basics:review-standards/references/reviewer.md`、実行レビューは`agent-basics:review-standards/references/reviewer-execution.md`、採否は`agent-basics:review-standards/references/reviewee.md`を読む。 |
 | `search` | 先に母集団と手段を定め、不在・件数の判定では結果の完全性を確かめる。 |
 | `secret-files` | 作業ツリー外の秘匿値は値を出さず、読取と検索で操作を分ける。 |
 | `verify-skill` | 既存の検証手順を先に探し、生成・保守と実際の起動経路による観測を分ける。 |
-| `writing-standards` | コードの初回編集は`implementation-time.md`、文章は`writing.md`、個別言語と契約は作業条件から選ぶ。 |
-| `atk-mode` | 作業名は手順書への索引から選ぶ。実行レビューの役割は`exec-review.md`を起動時に受け取る。 |
+| `writing-standards` | コードの初回編集は`agent-basics:coding-standards/references/implementation-time.md`、文章は`agent-basics:writing-standards/references/writing.md`、個別言語と契約は作業条件から選ぶ。 |
+| `atk-mode` | 作業名は手順書への索引から選ぶ。実行レビューの役割は`agent-toolkit:exec-review/references/exec-review.md`を起動時に受け取る。 |
 
 Claude Codeの同じCLI、Claude Opus 5.5、Readのみの別セッションで各場面の前後を1回ずつ比較した。
 初回編集では、新版の最初の試行が内部名だけの改名で契約設計の資料を取得したため、既存の索引に対象外の条件を明記し、同じ入力で確かめ直した。
@@ -175,7 +181,7 @@ Claude Codeの同じCLI、Claude Opus 5.5、Readのみの別セッションで�
 | --- | --- | ---: | ---: |
 | 初回編集 | 旧版は変更前の版を記録すると答えたが、検証時に比較する基点commitを特定しない。新版は専用の基準を取得し、編集前に基点commitを記録すると判断した。改名だけの説明を省き、コードから読めない並行処理の制約は必要なら残す。契約設計の資料は取得しなかった。 | 7 → 8 | 119,927 → 86,421 |
 | 実行レビュー | 両版とも3経路を分け、代表1件とファイル名だけでは合格にしない。配送済み手順と画面資料は取り直さない。 | 10 → 6 | 133,106 → 60,167 |
-| 指摘の採否 | 両版とも`reviewee.md`を使い、毎日使う入力の期待値を外さず、公開契約を直して回帰を確かめる。独立レビュー用の資料は取得しなかった。 | 8 → 8 | 63,334 → 100,079 |
+| 指摘の採否 | 両版とも`agent-basics:review-standards/references/reviewee.md`を使い、毎日使う入力の期待値を外さず、公開契約を直して回帰を確かめる。独立レビュー用の資料は取得しなかった。 | 8 → 8 | 63,334 → 100,079 |
 | WI起草 | 両版とも原要求を2件と扱い、既存WIの本文の被覆を見て新規起草か追加を決める。外部資料は取得しなかった。 | 2 → 4 | 44,871 → 48,730 |
 
 初回編集で基点を記録する専用資料の未取得は、比較した前後各1回で1件から0件になった。

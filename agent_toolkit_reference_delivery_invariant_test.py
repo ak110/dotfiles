@@ -4,7 +4,7 @@ import ast
 import pathlib
 import re
 
-from _test_helpers import _PLUGIN_PREFIX, _tracked_source_paths, resolve_plugin_reference
+from _test_helpers import _PLUGIN_PREFIX, _tracked_source_paths
 
 
 def test_session_state_design_reference_reaches_local_development_rule() -> None:
@@ -17,18 +17,6 @@ def test_session_state_design_reference_reaches_local_development_rule() -> None
     target = root / reference[1]
     assert target == root / "docs/development/internals-session-state-common.md"
     assert "## 状態ファイルの設計" in target.read_text(encoding="utf-8")
-
-
-def test_all_repos_recipient_condition_reaches_candidate_handoff() -> None:
-    root = pathlib.Path(__file__).resolve().parent
-    atk_mode = root / "agent-toolkit/skills/atk-mode"
-    handoff = atk_mode / "playbooks/process-wi-all-repos.md"
-    reference = "`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」"
-    assert resolve_plugin_reference("agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md", root) == handoff
-    assert "\n## 取得済み候補の受領\n" in handoff.read_text(encoding="utf-8")
-    for source, condition in ((atk_mode / "playbooks/process-wi.md", "all-reposの統括が対象worktreeで処理する"),):
-        lines = [line for line in source.read_text(encoding="utf-8").splitlines() if condition in line]
-        assert any(reference in line for line in lines), source
 
 
 def _plugin_documents(root: pathlib.Path) -> list[pathlib.Path]:

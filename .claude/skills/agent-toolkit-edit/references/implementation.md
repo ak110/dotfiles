@@ -19,7 +19,7 @@
 - モジュール名は、所属を表す接頭辞を除いて、組み込みの名前と標準ライブラリのトップレベル名に重ねない。
 - テストの配置は`.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」に従う。
 - agent-toolkitの中でGitを起動する時は`agent_toolkit._git.command.run`を使う（`text=True`で渡した文字列の`input`も、UTF-8のバイト列として子プロセスへ渡る）。
-- 構造化文書の共通判定は`agent-toolkit/agent_toolkit/_plan/structure/`にあり、成果物契約は`agent-toolkit/skills/atk-mode/references/plan-format.md`が定める。
+- 構造化文書の共通判定は`agent-toolkit/agent_toolkit/_plan/structure/`にあり、成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`が定める。
   判定の追加では、見出しの親子と重複、コードブロック、段落と表の構文境界を共通のテスト入力へ加える。
 
 ## 起動と依存の準備
@@ -75,7 +75,7 @@
   読み取り専用のコマンドには、引数を指定しない`Bash`の許可ルールを使う。
 - 秘匿ファイルの読み取りを禁じる`permissions.deny`は共通の配布原本に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
   ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、全てのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
-  globの一致の仕方は`agent-basics:writing-standards/references/claude-hooks.md`「PermissionRequest」にある。
+  globの一致の仕方は`agent-basics:agent-document-standards/references/claude-hooks.md`「PermissionRequest」にある。
 - プラグインの有効化は、永続の設定ファイルへの追記だけで済む時は`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。
   反映の前にCLIの操作が必要なプラグインだけを、`pytools/_internal/install_claude_plugins.py`のautoの一覧に入れる。
 
@@ -84,11 +84,11 @@
 計画ファイルの見出し、固定のH3、表の行名は、`agent-toolkit/agent_toolkit/_plan/structure/constants.py`の構造定数で定める。
 
 1. 改める時は構造定数を変え、同じ名前を使う文書を同じ変更でそろえる。
-   対象は`agent-toolkit/skills/atk-mode/references/plan-format.md`と、`agent-toolkit/skills/atk-mode/roles/`の`<役割名>.subagent.md`である。
+   対象は`agent-toolkit/skills/write-plan/references/plan-format.md`と、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`である。
    `docs/development/`の該当する設計資料と`concepts.md`も対象に含む。
    ユーザーの操作か画面の観測結果が変わる時だけ、対応するガイドも直す。
 2. 改める前の名前は読み取りの互換用の構造定数として残し、新規作成と改訂の検証だけでエラーにする。
-3. 現行の必須項目は`agent-toolkit:atk-mode/references/plan-format.md`「処理対象WI一覧の構成」、保存済みの旧形式の読み取りは`agent-toolkit:atk-mode/references/plan-legacy-formats.md`に従う。
+3. 現行の必須項目は`agent-toolkit:write-plan/references/plan-format.md`「処理対象WI一覧の構成」、保存済みの旧形式の読み取りは`agent-toolkit:write-plan/references/plan-legacy-formats.md`に従う。
 
 ## atk serveの静的資産
 

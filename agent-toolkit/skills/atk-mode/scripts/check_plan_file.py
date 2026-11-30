@@ -440,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             _next_action.next_action_line(
                 "各行の診断に沿って対象を修正し、同じコマンドで確かめる"
-                "（規定は`agent-toolkit:atk-mode/references/plan-format.md`に従う）"
+                "（規定は`agent-toolkit:write-plan/references/plan-format.md`に従う）"
             ),
             file=sys.stderr,
         )

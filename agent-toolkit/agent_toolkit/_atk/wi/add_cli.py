@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi.add_reports import (
     compare_draft_openings,
     print_deferral_candidates,
     print_draft_openings,
+    saving_dry_run_output,
 )
 from agent_toolkit._atk.wi.add_validation import (
     _EMPTY_AWI_ERROR,
@@ -89,6 +90,26 @@ def cmd_add(
     *,
     matches_submit_bindings: Callable[[object, str], bool],
     prepare_storage: Callable[[], pathlib.Path] | None = None,
+) -> None:
+    with saving_dry_run_output() if args.dry_run else contextlib.nullcontext():
+        _cmd_add(
+            args,
+            private_notes,
+            now,
+            home,
+            matches_submit_bindings=matches_submit_bindings,
+            prepare_storage=prepare_storage,
+        )
+
+
+def _cmd_add(
+    args: argparse.Namespace,
+    private_notes: pathlib.Path,
+    now: datetime.datetime,
+    home: pathlib.Path,
+    *,
+    matches_submit_bindings: Callable[[object, str], bool],
+    prepare_storage: Callable[[], pathlib.Path] | None,
 ) -> None:
     body_files = getattr(args, "body_file", None)
     hold = bool(getattr(args, "hold", False))
@@ -225,9 +246,10 @@ def cmd_add(
                     validate_retrospective_report(
                         private_notes, body, {"scope": add.item_scope(frontmatter, args.scope), "target_repo": item_repo}
                     )
+            advance = None
             if draft_basis is not None:
                 _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, resolved_branch)
-                draft_basis.verify(resolved_branch)
+                advance = draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
             preview_retries = (
                 namespace is not None
                 and args.type == WI_TYPE_AWI
@@ -272,6 +294,11 @@ def cmd_add(
             )
             for key, name in key_names.items():
                 print(f"  原稿キー: {key} → {name}")
+            if advance is not None and args.type == WI_TYPE_AWI:
+                for index, (_, body) in enumerate(parsed_messages):
+                    print(f"  登録時に照合しなかった変更を書き添えた本文（{index + 1}件目の原稿）:")
+                    for line in advance.annotate(body).strip("\n").split("\n"):
+                        print(f"    {line}" if line else "")
             for message in messages:
                 warn_prevention_coverage(message, entry_type=args.type)
             _outcome.report_success("投入前の検証が成立した（--dry-runのため保存していない）")
@@ -340,7 +367,7 @@ def cmd_add(
         print_deferral_candidates(messages, sources)
     if "this-run" in timings:
         print(
-            "次の操作: process-wi-additions.mdに従い、pick-wi-check --mergeで選定へ加え、"
+            "次の操作: `agent-toolkit:process-wi/references/process-wi-additions.md`に従い、pick-wi-check --mergeで選定へ加え、"
             "atk wi start-processingの後に同じ担当へ追送する。",
             file=sys.stderr,
         )

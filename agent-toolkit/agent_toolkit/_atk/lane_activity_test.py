@@ -19,6 +19,7 @@ from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk.wi import process_loop_session
 from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
 from agent_toolkit._testing import git_repository, isolation
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection, _legacy
@@ -648,6 +649,11 @@ async def test_lane_releases_retained_executor_through_owner_monitor(
         assert packet["session_id"] == retained.session_id
         assert retained.wait_result() == 0
         assert json.loads(capsys.readouterr().out)["agent_message"] == "回収後も受領する結果"
+        if entrypoint in {"delete", "cli"}:
+            with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as missing:
+                await retained.resume("再開")
+            assert f"`handoff_from`に`{retained.session_id}`" in missing.value.next_action
+            pathlib.Path(record["worktree"]).mkdir(parents=True)
         resumed = await retained.resume("再開")
         assert resumed["delivery"] == "reply_started"
 

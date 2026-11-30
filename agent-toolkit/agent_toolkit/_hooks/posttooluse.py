@@ -30,6 +30,8 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
     `updatedToolOutput` (Bash / PowerShell。`persisted_output`が判定する)
 13. 一定間隔ごとの進捗のセルフチェック通知（全ツール共通。`progress_self_check`が判定する）
 14. Codexが省略した出力へ、省略を回収する操作の通知 (Bash。`codex_truncation`が判定する)
+15. 作業`implement`で`source: implement`のAWIの保留を解いた直後に、完了報告の残りの工程の案内
+    (Bash・PowerShell。`implement_completion`が判定する)
 """
 
 import json
@@ -55,6 +57,7 @@ lazy from agent_toolkit._hooks import background_tasks as _background_tasks
 lazy from agent_toolkit._hooks import (
     clock_claims,
     codex_truncation,
+    implement_completion,
     permission_denial_notice,
     process_wi_notifications,
     review_receipt,
@@ -87,7 +90,7 @@ def _executable_name(token: str) -> str:
 
 
 VERIFICATION_NOTICE_BODY = (
-    "応答の前に、`agent-toolkit:atk-mode/playbooks/user-utterance.md`"
+    "応答の前に、`agent-toolkit:interpret-user-input/SKILL.md`"
     "「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
 )
 """ユーザーが書いた文の内容を現物で確かめる手順の所在を示す注記の本文。
@@ -111,7 +114,7 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
         return None
     body = (
         "「発話の理解」では、対象の全体と例示を分けて示してください。"
-        "`agent-toolkit:atk-mode/playbooks/user-utterance.md`"
+        "`agent-toolkit:interpret-user-input/SKILL.md`"
         "「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。"
         "明示された限定は保ち、例示以外の候補を探してから範囲を確定してください。"
     )
@@ -129,8 +132,8 @@ def content_notices(prompt: str, source: str, *, subject: str = "") -> list[str]
 
 
 UTTERANCE_UNDERSTANDING_NOTICE_BODY = (
-    "調査より先に、`agent-toolkit:atk-mode`「ユーザーの方針」の「発話の理解」を伝えてください。"
-    "送達は`agent-toolkit:atk-mode/references/delivery.md`「手段の選択」に従ってください。"
+    "調査より先に「発話の理解」を伝えてください。"
+    "送達は`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」に従ってください。"
 )
 
 
@@ -566,6 +569,8 @@ def main(payload_text: str) -> int:
         ):
             notices.append(_llm_notice(truncated))
         notices.extend(_observe_tool(payload, session_id, tool_name, tool_input, cwd, event_name))
+        if implement_body := implement_completion.notice_body(payload, session_id, tool_name, tool_input, event_name):
+            notices.append(_llm_notice(implement_body, tag="notice"))
         if event_name == "PostToolUse" and (tool_name in ATK_SHELL_TOOLS or tool_name in {"Read", "Skill"}):
             review_reads = (
                 []

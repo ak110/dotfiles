@@ -599,11 +599,11 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
             if arguments[0] == "chezmoi":
                 (home / "dotfiles").mkdir()
                 config.parent.mkdir(parents=True, exist_ok=True)
-                config.write_text('{"language": "ja"}', encoding="utf-8")
+                config.write_text('{"serve_port": "3000"}', encoding="utf-8")
             else:
                 checkout = (home / "dotfiles").resolve()
                 settings = json.loads(config.read_text(encoding="utf-8"))
-                assert settings["language"] == "ja"
+                assert settings["serve_port"] == "3000"
                 assert json.loads(settings["repositories"]) == {
                     "github.com/ak110/dotfiles": {"path": str(checkout), "edit": "allow"}
                 }

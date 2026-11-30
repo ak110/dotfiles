@@ -15,7 +15,6 @@ from agent_toolkit._agents_server import api_credits, child_environment, launch_
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._atk import config_settings
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     FakeClaudeClient,
@@ -31,20 +30,14 @@ from agent_toolkit._testing.agents_server_support import (
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-@pytest.mark.parametrize("order,api_first", [("subscription,credits", False), ("credits,subscription", True)])
 @pytest.mark.parametrize("unavailable", [False, True])
 @pytest.mark.asyncio
-async def test_delegate_candidate_order_follows_mode(
+async def test_delegate_candidate_order_is_fixed_and_kept_on_resume(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
-    order: str,
-    api_first: bool,
     unavailable: bool,
 ) -> None:
-    path = tmp_path / "api.env"
-    path.write_text("ANTHROPIC_API_KEY=test-api-key\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV_FILE", str(path))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", order)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
     options_seen: list[Any] = []
 
     def factory(options: Any) -> FakeClaudeClient:
@@ -70,17 +63,13 @@ async def test_delegate_candidate_order_follows_mode(
         try:
             started = await manager.start("claude:sonnet/high", "作業", str(tmp_path))
             assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert bool(options_seen[0].env.get("ANTHROPIC_API_KEY")) is api_first
-            monkeypatch.setenv(
-                "AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS",
-                "subscription,credits" if api_first else "credits,subscription",
-            )
+            assert options_seen[0].env.get("ANTHROPIC_API_KEY") == "test-api-key"
             await manager.send_message(started["session_id"], "継続")
             assert (await _wait_until_terminal(manager))["status"] == "completed"
             await manager.stop(started["session_id"])
             await manager.send_message(started["session_id"], "再開")
             assert (await _wait_until_terminal(manager))["status"] == "completed"
-            assert bool(options_seen[-1].env.get("ANTHROPIC_API_KEY")) is (not api_first if unavailable else api_first)
+            assert bool(options_seen[-1].env.get("ANTHROPIC_API_KEY")) is (not unavailable)
             assert options_seen[-1].resume == started["session_id"]
             assert options_seen[-1].model == "sonnet" and options_seen[-1].effort == "high"
         finally:
@@ -91,11 +80,10 @@ async def test_delegate_candidate_order_follows_mode(
 @pytest.mark.asyncio
 async def test_invalid_env_file_warning_reaches_start_response(
     tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
     content: str,
 ) -> None:
-    path = config_settings.config_dir() / "claude-credits.env"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", content)
     options_seen: list[Any] = []
 
     def factory(options: Any) -> FakeClaudeClient:
@@ -126,10 +114,8 @@ async def test_single_api_connection_keeps_usage_limit_wait(
     kind: str,
 ) -> None:
     """API認証だけを持つ会話は残高不足の解除を待ち、接続先を変えない。"""
-    path = tmp_path / "api.env"
-    path.write_text("ANTHROPIC_API_KEY=test-api-key\n", encoding="utf-8")
-    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_CLAUDE_{kind.upper()}_ENV_FILE", str(path))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", f"subscription,{kind}")
+    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_CLAUDE_{kind.upper()}_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     # 起動時に保持したOAuthも除き、他の試験でprepareした接続値を持ち越さない。
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
@@ -161,10 +147,7 @@ async def test_api_credit_exhaustion_moves_to_subscription(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    path = tmp_path / "api.env"
-    path.write_text("ANTHROPIC_API_KEY=test-api-key\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV_FILE", str(path))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", "credits,subscription")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     options_seen: list[Any] = []
 

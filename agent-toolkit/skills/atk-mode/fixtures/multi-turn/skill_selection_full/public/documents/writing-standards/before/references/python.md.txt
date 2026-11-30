@@ -1,8 +1,8 @@
 # Python記述スタイル
 
 本書は、Pythonのコードとテスト（pytest）を書く・直す・レビューする時に、一般知識から導けない固有の事実と採る書き方を示す。
-一般知識で導ける作法を書かないのは`agent-basics:writing-standards/references/quality-principles-subtraction.md`の適用である。
-危険な構文を避ける規定は`agent-basics:writing-standards/references/quality-principles-constraints.md`の適用である。
+一般知識で導ける作法を書かないのは`agent-basics:quality-principles/references/subtraction.md`の適用である。
+危険な構文を避ける規定は`agent-basics:quality-principles/references/constraints.md`の適用である。
 ruff、pylint、型検査が導入されている環境では、その診断に従う。
 
 ## 言語スタイル

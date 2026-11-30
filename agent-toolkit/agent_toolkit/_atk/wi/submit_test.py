@@ -48,7 +48,7 @@ from agent_toolkit._common import private_notes
 startup = json.loads(os.environ["AGENT_TOOLKIT_SESSION_START_INPUT"])
 path = pathlib.Path(re.search(r"独立WI受付: (.*?)。", startup["arguments"]).group(1))
 playbook = pathlib.Path(re.search(r"手順書: (.*?)。", startup["arguments"]).group(1))
-assert playbook.is_absolute() and playbook.parts[-4:] == ("skills", "atk-mode", "playbooks", "wi-submission.md")
+assert playbook.is_absolute() and playbook.as_posix().endswith("/" + submit._PLAYBOOK.as_posix())
 assert startup["skill"] == submit.SKILL and startup["accepted_scopes"] == [submit.SKILL]
 assert "同名のスキルは起動しない。入口のスキル`agent-toolkit:atk-mode`を起動し" in sys.argv[-1]
 run = json.loads(path.read_text(encoding="utf-8"))
@@ -164,7 +164,15 @@ def _wait_receipt(identifier: str) -> dict[str, Any]:
         ".869秒）。"
     ),
 )
+@pytest.mark.timeout(60)
 def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatch, capsys, host_environ, batched, remote):
+    """親と配布物が消えた後も、独立した実子が完了・再送ticketの同一性・同期を保って終える。  pyfltr: allow-comment
+
+    配布物の複製からuvで実子の実行環境を用意し、shebangと独立セッションの実境界を越えた実プロセスの連鎖を確かめる。
+    プロセス内の呼び出しへ置き換えると確かめる境界が変わるため、実プロセスのまま個別の時間上限を設ける。
+    負荷平均3の6コアで単独4.6〜6.1秒かかり、負荷平均12〜15では数倍に伸びて全体の10秒上限を超えた。
+    この上限はCIで延ばした全体の上限（PYTEST_TIMEOUT）よりも優先されるため、遅いCIの共有ランナーにも足りる値とする。
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     engine = bin_dir / "claude"
@@ -786,6 +794,7 @@ def test_stable_cwd_keeps_run_skill_exclusion_for_same_repository(tmp_path, monk
     args = argparse.Namespace(
         skill=submit.SKILL,
         args=None,
+        launch=submit._LAUNCH,  # pylint: disable=protected-access
         target_repo=_REQUEST["target_repo"],
         work_dir=str(stable),
         timeout=1,
@@ -820,6 +829,7 @@ def test_run_skill_log_sweep_keeps_submission_until_completed_retention(tmp_path
     args = argparse.Namespace(
         skill=submit.SKILL,
         args=None,
+        launch=submit._LAUNCH,  # pylint: disable=protected-access
         target_repo=_REQUEST["target_repo"],
         work_dir=str(stable),
         timeout=1,

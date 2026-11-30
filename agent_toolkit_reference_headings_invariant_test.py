@@ -36,6 +36,14 @@ _HEADING_SYMBOL_REFERENCE_PATTERN = re.compile(
 )
 
 
+_SKILL_DOCUMENT_PATTERN = re.compile(rf"(?P<plugin>{re.escape(_PLUGIN_PREFIX)}|agent-basics|\.claude)/skills/(?P<skill>[^/]+)/")
+
+
+_QUALIFIED_SKILL_SECTION_PATTERN = re.compile(
+    rf"`(?P<plugin>{re.escape(_PLUGIN_PREFIX)}|agent-basics):(?P<skill>[A-Za-z0-9_-]+)`の?「(?P<name>[^」\n]+)」"
+)
+
+
 _EXTENDED_HEADING_REFERENCE_DOCS = re.compile(r"docs/development/(?:design[^/]*|architecture|operations)\.md")
 
 
@@ -84,24 +92,6 @@ def _resolve_heading_reference_target(
     return None, len(suffix_matches) > 1
 
 
-_QUALIFIED_SKILL_PATTERN = re.compile(rf"`(?P<plugin>{_PLUGIN_PREFIX}|agent-basics):(?P<skill>[A-Za-z0-9_-]+)`")
-
-
-def _contextual_targets(root: pathlib.Path, prefix: str, reference: str, name: str) -> set[pathlib.Path]:
-    """同じ行で参照より前に名指ししたスキルの配下で、相対パスの参照を解決し、節名を含む実体を返す。
-
-    「`agent-basics:bugfix`を起動し、同スキルの`SKILL.md`「…」」のように、直前に名指ししたスキルの資料を指す記法を扱う。
-    """
-    if reference.startswith(("/", "agent-toolkit:", "agent-basics:", "${")):
-        return set()
-    found = set()
-    for match in _QUALIFIED_SKILL_PATTERN.finditer(prefix):
-        candidate = root / match.group("plugin") / "skills" / match.group("skill") / reference
-        if candidate.is_file() and name in candidate.read_text(encoding="utf-8"):
-            found.add(candidate)
-    return found
-
-
 # 「<節名>」の直後で段落番号により位置を指す記法。節の改訂で番号がずれても検査を通るため失敗にする。
 _PARAGRAPH_NUMBER_PATTERN = re.compile(r"の?(?:第?\d+段落|段落\d+)")
 
@@ -134,6 +124,52 @@ def _missing_named_identifiers(content: str, match: re.Match[str], target: pathl
     return [name for name in names if name not in body]
 
 
+def _skill_documents(markdown_paths: list[pathlib.Path]) -> dict[tuple[str, str], list[pathlib.Path]]:
+    documents: dict[tuple[str, str], list[pathlib.Path]] = {}
+    for path in markdown_paths:
+        match = _SKILL_DOCUMENT_PATTERN.match(path.as_posix())
+        if match:
+            documents.setdefault((match.group("plugin"), match.group("skill")), []).append(path)
+    return documents
+
+
+def _unresolved_pathless_section_references(
+    root: pathlib.Path,
+    source: pathlib.Path,
+    content: str,
+    documents: dict[tuple[str, str], list[pathlib.Path]],
+) -> list[tuple[str, pathlib.Path]]:
+    """パスを持たない「<スキル名>の「節名」」と「`<plugin>:<skill>`「節名」」の参照先を確かめる。  pyfltr: allow-comment
+
+    参照先のスキルの.mdのどれかに、節名の見出しか本文の文字列があれば合格とする。
+    「節名」の直前にパス（`*.md`）がある参照は、パス付きの検査が扱うので対象に入れない。
+    スキル名の直前で除く文字は英数字と記号に限る。`\\w`は日本語の文字も含み、助詞の直後のスキル名を拾えなくなるため。
+    """
+    skill_names = sorted({skill for _, skill in documents}, key=len, reverse=True)
+    found: list[tuple[str, str | None, str, str]] = [
+        (match.group(0), match.group("plugin"), match.group("skill"), match.group("name"))
+        for match in _QUALIFIED_SKILL_SECTION_PATTERN.finditer(content)
+    ]
+    if skill_names:
+        skills = "|".join(map(re.escape, skill_names))
+        pattern = re.compile(rf"(?<![A-Za-z0-9_/.`:-])`?(?P<skill>{skills})`?の「(?P<name>[^」\n]+)」")
+        found.extend((match.group(0), None, match.group("skill"), match.group("name")) for match in pattern.finditer(content))
+    unresolved: list[tuple[str, pathlib.Path]] = []
+    for _, plugin, skill, name in found:
+        reference = f"{plugin}:{skill}「{name}」" if plugin else f"{skill}の「{name}」"
+        targets = [
+            path
+            for (target_plugin, target_skill), paths in documents.items()
+            if target_skill == skill and (plugin is None or target_plugin == plugin)
+            for path in paths
+        ]
+        if not targets:
+            unresolved.append((f"{reference}（スキルが存在しない）", source))
+        elif not any(name in (root / path).read_text(encoding="utf-8") for path in targets):
+            unresolved.append((reference, source))
+    return unresolved
+
+
 def _unresolved_heading_references(
     root: pathlib.Path,
     sources: list[pathlib.Path],
@@ -145,19 +181,15 @@ def _unresolved_heading_references(
     節名の後に段落番号で位置を指すこと、参照より前の同じ文で名指しした識別子が参照先の節に無いことである。
     """
     unresolved: list[tuple[str, pathlib.Path]] = []
+    documents = _skill_documents(markdown_paths)
     for source in sources:
         content = (root / source).read_text(encoding="utf-8")
+        unresolved.extend(_unresolved_pathless_section_references(root, source, content, documents))
         matches = [*_HEADING_REFERENCE_PATTERN.finditer(content), *_HEADING_SYMBOL_REFERENCE_PATTERN.finditer(content)]
         for match in matches:
             target, ambiguous = _resolve_heading_reference_target(
                 root, source, match.group("skill"), match.group("path"), markdown_paths, match.group("plugin")
             )
-            line_start = content.rfind("\n", 0, match.start()) + 1
-            contextual = _contextual_targets(
-                root, content[line_start : match.start()], match.group("path"), match.group("name")
-            )
-            if len(contextual) == 1:
-                target = contextual.pop()
             reference = f"{match.group('path')}「{match.group('name')}」"
             if target is None:
                 if ambiguous:
@@ -219,7 +251,7 @@ def test_heading_symbol_reference_fails_after_heading_removal(tmp_path: pathlib.
     assert _unresolved_heading_references(tmp_path, [source], markdown_paths) == [("docs/standard.md「消えた節」", source)]
 
 
-def test_heading_reference_keeps_same_skill_context(tmp_path: pathlib.Path) -> None:
+def test_heading_reference_without_skill_name_is_not_resolved_from_context(tmp_path: pathlib.Path) -> None:
     root = tmp_path / "agent-basics/skills"
     manifest = root.parent / ".claude-plugin/plugin.json"
     manifest.parent.mkdir(parents=True)
@@ -227,13 +259,15 @@ def test_heading_reference_keeps_same_skill_context(tmp_path: pathlib.Path) -> N
     bugfix = root / "bugfix/SKILL.md"
     bugfix.parent.mkdir(parents=True)
     bugfix.write_text("# 不具合\n## 所要の原因調査\n基準\n", encoding="utf-8")
-    source = pathlib.Path("agent-toolkit/skills/atk-mode/playbooks/review-fix.md")
+    source = pathlib.Path("agent-toolkit/skills/sample/references/review-fix.md")
     (tmp_path / source).parent.mkdir(parents=True)
     (tmp_path / source).parent.parent.joinpath("SKILL.md").write_text("# レビュー\n", encoding="utf-8")
     (tmp_path / source).write_text(
         "`agent-basics:bugfix`を起動し、同スキルの`SKILL.md`「所要の原因調査」へ渡す。\n", encoding="utf-8"
     )
-    assert not _unresolved_heading_references(tmp_path, [source], [bugfix.relative_to(tmp_path), source])
+    assert _unresolved_heading_references(tmp_path, [source], [bugfix.relative_to(tmp_path), source]) == [
+        ("SKILL.md「所要の原因調査」", source)
+    ]
 
 
 def test_extended_heading_reference_sources_exclude_tests_and_records() -> None:
@@ -356,4 +390,41 @@ def test_named_identifier_must_exist_in_referenced_section(tmp_path: pathlib.Pat
 
     assert _unresolved_heading_references(tmp_path, [source], [target.relative_to(tmp_path), source]) == [
         ("docs/integration.md「履歴統合」（`guard_value`が参照先の節に無い）", source)
+    ]
+
+
+def test_pathless_section_reference_must_exist_in_skill(tmp_path: pathlib.Path) -> None:
+    """パスを持たない2つの形は節名の不在を名指しで報告し、パス付きの参照は報告しない。  pyfltr: allow-comment"""
+    documents = {
+        "agent-basics/skills/bugfix/SKILL.md": "# 不具合\n",
+        "agent-basics/skills/bugfix/references/cause.md": "## 所要の原因調査\n",
+        f"{_PLUGIN_PREFIX}/skills/delegate/SKILL.md": "# 委譲\n",
+    }
+    for relative, text in documents.items():
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_text(text, encoding="utf-8")
+    source = pathlib.Path(_PLUGIN_PREFIX, "skills", "delegate", "SKILL.md")
+    (tmp_path / source).write_text(
+        "\n".join(
+            [
+                "bugfixの「所要の原因調査」と`agent-basics:bugfix`「所要の原因調査」は通る。",
+                "bugfixの「消えた節」を読む。",
+                "本節はbugfixの「助詞の後の消えた節」に従う。",
+                "`agent-basics:bugfix`「消えた節」を読む。",
+                "`agent-basics:bugfix`の`references/cause.md`「消えた節」は既存の検査の対象で、ここでは報告しない。",
+                "`agent-basics:nothing`「節」を読む。",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    markdown_paths = [pathlib.Path(relative) for relative in documents]
+
+    assert _unresolved_pathless_section_references(
+        tmp_path, source, (tmp_path / source).read_text(encoding="utf-8"), _skill_documents(markdown_paths)
+    ) == [
+        ("agent-basics:bugfix「消えた節」", source),
+        ("agent-basics:nothing「節」（スキルが存在しない）", source),
+        ("bugfixの「消えた節」", source),
+        ("bugfixの「助詞の後の消えた節」", source),
     ]

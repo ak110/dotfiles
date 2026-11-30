@@ -54,7 +54,7 @@ def test_missing_or_invalid_worktree_write_is_a_format_violation(tmp_path: pathl
 
 @pytest.mark.parametrize("references_first", [False, True])
 def test_launched_task_document_round_trips_the_task_header(tmp_path: pathlib.Path, references_first: bool) -> None:
-    document = tmp_path / "skills" / "atk-mode" / "roles" / "exec.subagent.md"
+    document = task_documents.role_document_directory(tmp_path) / "exec.subagent.md"
     prompt = task_documents.task_prompt_header(document) + (
         "\n本文\n入力:\n対象: 内容"
         if references_first
@@ -82,10 +82,10 @@ def test_task_prompt_inputs_preserves_old_and_front_loaded_inputs(legacy: bool) 
 @pytest.mark.parametrize(
     "first_line",
     [
-        "次の文書を読んで比べよ: /plugin/skills/atk-mode/roles/exec.subagent.md",
-        "/plugin/skills/atk-mode/roles/exec.subagent.md の手順を実行せよ。",
-        "次の文書の手順を実行せよ（出所: skills/atk-mode/roles/exec.subagent.md）。",
-        "次の文書の手順を実行せよ（出所: /plugin/skills/atk-mode/roles/README.md）。",
+        "次の文書を読んで比べよ: /plugin/skills/sample/roles/exec.subagent.md",
+        "/plugin/skills/sample/roles/exec.subagent.md の手順を実行せよ。",
+        "次の文書の手順を実行せよ（出所: skills/sample/roles/exec.subagent.md）。",
+        "次の文書の手順を実行せよ（出所: /plugin/skills/sample/roles/README.md）。",
     ],
 )
 def test_launched_task_document_ignores_other_first_lines(first_line: str) -> None:

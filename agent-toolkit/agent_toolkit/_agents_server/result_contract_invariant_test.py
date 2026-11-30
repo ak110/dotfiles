@@ -4,13 +4,15 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._agents_server import launch_prompts
 from agent_toolkit._agents_server.result_contract_test import _reader_fit_reason, _reader_fit_session
+from agent_toolkit._common import task_documents
 
 
 @pytest.mark.parametrize("multiline", [False, True])
 def test_reader_fit_accepts_both_layouts_of_role_template_fields(tmp_path: pathlib.Path, multiline: bool) -> None:
     session, target = _reader_fit_session(tmp_path)
-    role = pathlib.Path(__file__).resolve().parents[2] / "skills/atk-mode/roles/reader-fit-review.subagent.md"
+    role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "reader-fit-review")
     template = role.read_text(encoding="utf-8").split("- 成果物: <絶対パス>\n", 1)[1]
     fields = [line.split(":", 1)[0].strip() for line in template.splitlines()[:4]]
     values = {"完了状態": "completed", "比較資料": "新規・全文", "判定": "指摘なし", "根拠": "本文と実装を照合済み"}

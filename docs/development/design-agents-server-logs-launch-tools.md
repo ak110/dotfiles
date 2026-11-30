@@ -37,7 +37,7 @@ Antigravity CLI内部の会話DBは未公開protobufのため、記録の入力�
 新しい保存モードや探索側の書き込み許可は加えず、既存のmodeを選ぶ説明で誤った保存依頼を防ぐ。
 説明本文はClaude Codeが初期送信で切り詰める4,096文字以内に保ち、必須入力を持つ例を残したまま省略可能なlabelの例示を減らす。
 ツール検索で後から読む説明の上限16,384文字も同時に満たすため、検索の有無で説明を変えない。
-上限の版と典拠は[audit-records.md](audit-records.md)「agent-basics/skills/writing-standards/references/mcp-server-design.md：ホスト固有の条件：2026年10月13日」にある。
+上限の版と典拠は[audit-records.md](audit-records.md)「agent-basics/skills/design-standards/references/mcp-server-design.md：ホスト固有の条件：2026年10月13日」にある。
 `mode`ごとの必須・禁止は引数を選ぶ時点にも必要なため、`start`の説明の表と引数の説明の双方に同じ条件を示す。
 引数の意味と書式を`instructions`へ委ねる参照は置かない。
 ホストが`instructions`を切り詰めた場合や、ツールの遅延読み込みでスキーマだけを取得した場合に、委譲元が引数を判断できなくなるためである。

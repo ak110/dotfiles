@@ -16,6 +16,6 @@ Python系のチェック設定は[リポジトリ直下の設定](../../pyprojec
 
 `subproject-exclude`で分割そのものを外す案は、サブプロジェクト側のチェックが直下の環境で動き、サブプロジェクトの設定を使えなくなるため採らない。
 
-レビュー限定基準の定義と索引は`agent-basics`の`writing-standards/references/review-only-criteria.md`に置く。
+レビュー限定基準の定義と索引は`agent-basics`の`agent-basics:review-standards/references/review-only-criteria.md`に置く。
 品質基準を所有する`agent-basics`へ定義を集約し、工程を扱う`agent-toolkit`の文書はその定義を参照する。
 toolkitからbasicsへの一方向の依存を保つことで、品質基準の改訂が工程文書との循環参照を生まず、作成とレビューの両方が同じ定義を適用できる。

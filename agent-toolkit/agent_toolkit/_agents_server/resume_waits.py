@@ -302,7 +302,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         clear_usage_limit_wait(session)
         return False
     original_error = result.get("error")
-    role = session.claude_role or ("orchestrator" if session.model_type == "orchestrate" else "delegate")
+    role = session.claude_role or ("orchestrator" if session.model_type == "cli" else "delegate")
     reason = "authentication" if auth_error else "api_credits" if credit_error else "usage_limit"
     if current == "credits" and credit_shortage:
         # 同じプロセスで後から起動する委譲先がクレジットで同じ失敗を繰り返さないよう、観測を一定時間共有する。

@@ -49,7 +49,7 @@ const {button, element, renderComparison, renderHost, renderShared, renderShared
     get activeGroup() { return activeGroup; },
     set activeGroup(value) { activeGroup = value; },
   },
-  operate, saveShared, migrateShared, selectHost, filterSettings, updateUnsaved, updateWriteControls, setWriteUnavailable,
+  operate, saveShared, selectHost, filterSettings, updateUnsaved, updateWriteControls, setWriteUnavailable,
   rememberSettingFocus, restoreSettingFocus, editorFields,
 });
 
@@ -125,7 +125,6 @@ function revealSettingResult(output, message, stayedAtOrigin, failed = false) {
 
 function rememberSettingFocus(active) {
   if (navigation.contains(active)) return {group: active.dataset.group};
-  if (content.contains(active) && active.dataset.migrationFocus) return {migration: active.dataset.migrationFocus};
   const editor = active.closest("[data-editor]");
   const label = active.labels?.[0]?.textContent;
   if (!editor || !content.contains(active)) return null;
@@ -147,11 +146,6 @@ function rememberSettingFocus(active) {
 
 function restoreSettingFocus(focus) {
   if (!focus) return;
-  if (focus.migration) {
-    const target = content.querySelector(`[data-migration-focus="${CSS.escape(focus.migration)}"]`);
-    if (target && !target.closest("[hidden]")) target.focus({preventScroll: true});
-    return;
-  }
   if (focus.group) {
     navigation.querySelector(`[data-group="${CSS.escape(focus.group)}"]`)?.focus({preventScroll: true});
     return;
@@ -274,41 +268,6 @@ function restoreEditors(drafts, editorKey) {
     if (editor.dataset.editor === editorKey) savedEditor = editor;
   }
   return savedEditor;
-}
-
-async function migrateShared(payload, output) {
-  if (busy || loading || staleSnapshotHost === host || migrationReadFailed) return null;
-  busy = true;
-  hostPicker.disabled = true;
-  const stopSaving = startSaving();
-  updateWriteControls();
-  const target = host;
-  status.textContent = "";
-  output.textContent = "";
-  try {
-    const query = target ? "?" + new URLSearchParams({host: target}) : "";
-    const response = await fetch(BASE_PATH + "/api/settings/shared-migration" + query, {
-      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error([data.error, data.next_action].filter(Boolean).join(" "));
-    status.textContent = "";
-    if (payload.action !== "apply") return data;
-    busy = false;
-    await loadHost();
-    const message = "選んだ値を共有先に保存しました。";
-    revealSettingResult(null, message, true);
-    return null;
-  } catch (error) {
-    status.textContent = "";
-    revealSettingResult(output, error.message, true, true);
-    return null;
-  } finally {
-    stopSaving();
-    busy = false;
-    hostPicker.disabled = false;
-    updateWriteControls();
-  }
 }
 
 async function saveShared(payload, output) {
@@ -527,23 +486,11 @@ function setWriteUnavailable(control, unavailable) {
   syncWriteControl(control);
 }
 
-let migrationReadFailed = false;
-
 function updateWriteControls() {
   for (const control of content.querySelectorAll("[data-observed-deadline]")) {
     control.toggleAttribute("data-write-blocked", Boolean(host) && (loading || staleSnapshotHost === host));
     syncWriteControl(control);
   }
-  const awaitingMigrationRead = loading || migrationReadFailed || staleSnapshotHost === host;
-  for (const control of content.querySelectorAll("[data-shared-migration] button")) {
-    control.disabled = control.hasAttribute("data-saving");
-    if (busy || awaitingMigrationRead) control.setAttribute("aria-disabled", "true");
-    else control.removeAttribute("aria-disabled");
-    if (awaitingMigrationRead) control.setAttribute("aria-describedby", "settings-migration-wait");
-    else control.removeAttribute("aria-describedby");
-  }
-  const migrationWait = content.querySelector("[data-migration-wait]");
-  if (migrationWait) migrationWait.hidden = !awaitingMigrationRead;
   for (const control of content.querySelectorAll("button:not([data-conflict-action])")) {
     if (control.hasAttribute("data-local-edit") && !inSharedScope(control)) continue;
     const editor = control.closest("[data-editor]");
@@ -633,7 +580,6 @@ function applyHostSnapshot(data, previous, drafts) {
   updateUnsaved();
   scroll.scrollTop = scrollTop;
   staleSnapshotHost = undefined;
-  migrationReadFailed = false;
   loading = false;
   updateWriteControls();
   restoreSettingFocus(focus);
@@ -714,7 +660,6 @@ async function loadHost(background = false, retry = false) {
   } catch (error) {
     if (generation !== loadGeneration) return;
     if (host) staleSnapshotHost = host;
-    migrationReadFailed = true;
     loading = Boolean(host) && Boolean(displayedData);
     renderFastStart(displayedData, true);
     hostProgress.hidden = true;

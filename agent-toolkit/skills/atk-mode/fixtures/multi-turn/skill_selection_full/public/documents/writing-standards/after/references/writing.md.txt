@@ -2,8 +2,8 @@
 
 文章を書く担当が読み手の状況に合わせて内容と順序を決め、読み手が重要な内容を把握して次の行動を選べるようにする。
 人間とエージェントが読む文章（文書、README、コメント、作業項目の本文、委譲の依頼文、報告、コミットメッセージなど）を書く時と直す時の共通の規定である。
-原則8（`agent-basics:writing-standards/references/quality-principles-readers.md`）を文章へ当てはめ、原則から導けない規定と原則だけでは外れやすい場面を書く。
-`agent-basics:writing-standards/references/quality-principles-facts.md`「結果の返却」に従う。
+原則8（`agent-basics:quality-principles/references/readers.md`）を文章へ当てはめ、原則から導けない規定と原則だけでは外れやすい場面を書く。
+`agent-basics:quality-principles/references/facts.md`「結果の返却」に従う。
 
 ## 文章の共通規定
 
@@ -48,10 +48,10 @@
 - 条件分岐に応じて語句を組み立てる文章（CLIの状態表示、ログ、生成するプロンプトなど）は、分岐ごとの完成した出力を1つの文として通読し、主語、目的語、述語の対応を確かめる
 - 主体、前提条件、適用範囲、確度は文が成り立つ根拠に合わせ、「〜の場合」「〜に限り」などの限定は文の成立に要る範囲で書き、要求と認可の範囲は書く前に確定する。
   観測した事例の対象、工程、識別子、原因の分類は、それだけでは限定を設ける根拠にならない。
-  完成後に限定を反証する時は`agent-basics:writing-standards/references/review-only-criteria.md`「限定の反証」に従う
+  完成後に限定を反証する時は`agent-basics:review-standards/references/review-only-criteria.md`「限定の反証」に従う
 - 対象を指す名前は`agent-basics:writing-standards/references/defined-names.md`「名前の出所」と「命名の方針」に従う。
   新しい概念は文書の中で定義してから使い、別の文書の節名、用語、略号を引く時は、同じ文か同じ段落・項目の冒頭で文書名を示す。
-  完成後に名前の定義元と参照可能性を確かめる時は`agent-basics:writing-standards/references/review-only-criteria.md`「名前の到達性」に従う
+  完成後に名前の定義元と参照可能性を確かめる時は`agent-basics:review-standards/references/review-only-criteria.md`「名前の到達性」に従う
 - 完成したら、各記述が読者の判断、操作、再取得に役立つか、識別子の粒度が読者に合うかを通読し、節をまたぐ不要な重複を削る。
   必須の構造、要件の原文、根拠、適用範囲の具体例は保つ
 
@@ -66,7 +66,7 @@
 - 人間やエージェントへの出力は、結果の要点と次の操作を先に示して同種の結果の反復をまとめ、詳細な診断はログなどから参照できる形で保つ
 - 見出しの構成は、見出しを設けない構成、並列の見出し、階層の見出しのうち最も簡潔なものを選び、構成や書式が指定された文書ではその指定に従う
 - 見出しは本文が答える内容が一目で分かる簡潔な語にし、階層は3段階（`##`、`###`、`####`）程度までにする。
-  完成後に見出しと本文の対応を確かめる時は`agent-basics:writing-standards/references/review-only-criteria.md`「見出しと本文の対応」に従う
+  完成後に見出しと本文の対応を確かめる時は`agent-basics:review-standards/references/review-only-criteria.md`「見出しと本文の対応」に従う
 - 関連の強い内容は近くにまとめ、後の節を指す記述（前方参照）は段落か節の末尾に置く
 - 見出しと各段落の先頭文を順に読めば要旨と論理の流れが分かるように並べ、同じ話題へ戻る構成を避ける。
   長い文章では、見出しと先頭文で説明の順序を確かめる。
@@ -164,11 +164,11 @@
 - 開発者向けの文章: 前提知識を共有する開発者を想定して初歩的な解説と識別子の細かな説明を省き、設計の理由と実装上の注意点を中心に書く
 - エージェント向け文書: 形式的な前置き、自己紹介、書き手の主観的な解説を省き、エージェントの判断に要る情報だけを書く
   - 要求は主体、対象、動作と拘束力が分かる直接の指示を先に書く。
-    条件、禁止、理由を整理する時は`agent-basics:writing-standards/references/agent-documents-basics.md`「条件と範囲の記述」と「語調と現行規則の表現」に従う
+    条件、禁止、理由を整理する時は`agent-basics:agent-document-standards/references/agent-documents-basics.md`「条件と範囲の記述」と「語調と現行規則の表現」に従う
   - 箇条書きでは体言止めの列挙を使ってよい
   - 一般知識は守る価値、判断の観点、想起の手掛かりになる代表語で示す。
     具体的に書くのは、学習データから推測できない事実（固有のパス、コマンド、規約、観測した環境に固有の注意、知識のカットオフ後の仕様変更など）と硬い制約である。
-    硬い制約の区分は原則4の`agent-basics:writing-standards/references/quality-principles-constraints.md`「規定の区分と標示」にある
+    硬い制約の区分は原則4の`agent-basics:quality-principles/references/constraints.md`「規定の区分と標示」にある
   - 分量は手掛かりが足りず観点を想起できない危険と、手段や例を書きすぎて思考がその例に固定される危険を比べて決め、文字数や例の件数だけで決める状態を避ける
   - 手順には目的、守る価値、硬い制約、固有の事実、目的や価値を示しても過去に判断を誤った箇所を書き、常識や文脈で判断できる進め方は読み手に委ねる。
     細かな手順を足すかは、判断の自由度と読込の費用への影響も比べて決める

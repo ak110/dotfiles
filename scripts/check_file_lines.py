@@ -76,7 +76,7 @@ def check_repository(directory: pathlib.Path, files: list[pathlib.Path] | None =
             )
             if lines > limit:
                 diagnostics.append(
-                    f"{relative}:1: {lines}行が上限{limit}行を超えている。次の操作: "
+                    f"{relative}:1: error: {lines}行が上限{limit}行を超えている。次の操作: "
                     f"分割・統合・削除で整理後の行数{after}行以下にする。数行の削除で上限以下へ戻さない。"
                 )
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:

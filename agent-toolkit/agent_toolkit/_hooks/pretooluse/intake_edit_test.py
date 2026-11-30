@@ -26,8 +26,8 @@ def test_intake_repo_edit_notice_once_per_human_input(tmp_path, monkeypatch, cap
     git_command.run(["add", "--", tracked.name], cwd=repo, check=True)
     base = {"session_id": "intake-test", "cwd": str(repo), "transcript_path": str(trace)}
 
-    def prompt(text, **extra):
-        termination_evidence.observe_user(json.dumps({**base, "prompt": text, **extra}))
+    def prompt(text, work=None, **extra):
+        termination_evidence.observe_user(json.dumps({**base, "prompt": text, **extra}), entry_work=work)
 
     def start(work):
         termination_evidence.observe_tool(
@@ -68,8 +68,7 @@ def test_intake_repo_edit_notice_once_per_human_input(tmp_path, monkeypatch, cap
         assert result.get("permissionDecision") != "deny"
         return result.get("additionalContext", "")
 
-    prompt("要求を登録して")
-    start("add-awi-by-user")
+    prompt("要求を登録して", work="add-awi-by-user")
     assert "セッション境界" not in edit(tmp_path / "draft.md")
     assert "セッション境界" not in edit(agent_id="child")
     context = edit(tracked)
@@ -85,9 +84,12 @@ def test_intake_repo_edit_notice_once_per_human_input(tmp_path, monkeypatch, cap
     prompt("別の要求を登録して")
     assert "セッション境界" in edit()
     for work in ("implement", "process-wi"):
-        prompt("別の作業を開始して")
-        start(work)
+        prompt("別の作業を開始して", work=work)
         assert "セッション境界" not in edit()
+    # implementの手順1でエージェントが起草のスキルを起動しても、本人が名指しした作業は替わらない。 pyfltr: allow-comment
+    prompt("実装して", work="implement")
+    start("add-awi-by-user")
+    assert "セッション境界" not in edit(tracked)
 
 
 @pytest.mark.parametrize(

@@ -91,15 +91,15 @@ async def test_codex_usage_wait_policy_selects_same_session_or_api(
         assert session.codex_provider_resume_pending is not waits
         assert not backend._archive_tasks
         assert (await backend.send_message(session, "残る工程を続ける"))["delivery"] == "reply_started"
-        assert client.connection == ("openai" if waits else "paid-a")
+        assert client.connection == ("openai" if waits else "paid-b")
 
 
 @pytest.mark.parametrize(
     ("policy", "minutes", "expected"),
     [
-        ("never", 300, "paid-a"),
+        ("never", 300, "paid-b"),
         ("five-hour", 300, "openai"),
-        ("five-hour", 10080, "paid-a"),
+        ("five-hour", 10080, "paid-b"),
         ("always", None, "openai"),
     ],
 )
@@ -123,11 +123,10 @@ async def test_orchestrator_role_uses_its_order_and_does_not_switch_on_failure(m
     """統括担当は統括担当の使用順で起動し、利用上限などの失敗では会話の中で次の候補へ切り替えない。"""
     del provider_environment
     set_connections(monkeypatch, "credits,subscription")
-    monkeypatch.setenv(config._config_env_name("codex_orchestrator_connections"), "subscription,credits")
     monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "never")
     client = ProviderClient()
     async with backend_with_client(monkeypatch, client) as backend:
-        session = await backend.start("統括の作業", str(tmp_path), model_type="orchestrate")
+        session = await backend.start("統括の作業", str(tmp_path), model_type="cli")
         assert session.codex_model_provider == "openai"
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
         assert not session.codex_provider_resume_pending

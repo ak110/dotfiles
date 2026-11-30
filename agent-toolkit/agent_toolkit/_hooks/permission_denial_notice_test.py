@@ -33,7 +33,7 @@ def test_denied_repl_provides_approval_guidance_before_next_user_facing_call(tmp
     output = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]
     assert output.get("permissionDecision") != "deny"
     guidance = output["additionalContext"]
-    assert "permission-denial.md" in guidance and "共通判断" in guidance and "具体的な承認" in guidance
+    assert "handle-permission-denial/SKILL.md" in guidance and "共通判断" in guidance and "具体的な承認" in guidance
     assert "同じ操作を再試行せず" in guidance and "拒否の事実と偽陽性の根拠" in guidance
     assert "偽陽性として実行を承認する" in guidance
     assert "該当の操作を撤回する" in guidance

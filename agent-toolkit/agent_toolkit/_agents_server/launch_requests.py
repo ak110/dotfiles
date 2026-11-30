@@ -152,12 +152,13 @@ def require_start_cwd() -> None:
 
 
 def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
-    mixed = sorted(name for name, value in inputs.items() if value is not None and name != "model_type")
+    mixed = sorted(name for name, value in inputs.items() if value is not None and name not in {"model_type", "cwd"})
     if not handoff_from.strip() or mixed:
         raise ActionableError(
             f"handoff_fromの引き継ぎに前任IDとモデル指定以外の入力を混ぜません。混在した入力: {', '.join(mixed) or 'なし'}。",
             next_action=(
-                "`start`の`handoff_from`へ前任session_idを渡し、cwdやmodeなど通常起動の引数を省く。" + HANDOFF_MODEL_INPUTS
+                "`start`の`handoff_from`へ前任session_idを渡し、modeなど通常起動の引数を省く。"
+                "作業ディレクトリを変える時だけ`cwd`を添える。" + HANDOFF_MODEL_INPUTS
             ),
         )
 
@@ -165,7 +166,7 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
 def validate_model_type_for_mode(mode: str, model_type: Any) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
-    reserved = {"orchestrate"} if mode == "delegate" else {"execute", "orchestrate"}
+    reserved = {"cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
     if model_type.strip() not in reserved:
         return
     raise ActionableError(
@@ -386,8 +387,7 @@ def current_role_model(session: SessionState | SessionResumeState, *, include_ex
 async def reject_stale_role_reply(session: SessionState | SessionResumeState) -> None:
     if session.status != "completed":
         return
-    original = task_documents.launched_task_document(session.prompt)
-    if original is None:
+    if task_documents.launched_task_document(session.prompt) is None:
         return
     current = await run_file_operation(current_role_model, session, include_explicit=True)
     reason = "現在の役割の工程を確認できない" if current is None else None
@@ -396,7 +396,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
             reason = f"役割のmodel_typeが{session.model_type}から{current}へ変更された"
         else:
             try:
-                if not await run_file_operation(_role_reply_matches, session, original, current):
+                if not await run_file_operation(_role_reply_matches, session, current):
                     reason = f"終了した担当のモデルが現行の工程{current}の候補に含まれない"
             except (OSError, ValueError, RuntimeError) as error:
                 reason = f"現行の工程{current}と起動情報を比較できない: {error}"
@@ -419,9 +419,9 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
         )
 
 
-def _role_reply_matches(session: SessionState | SessionResumeState, role: pathlib.Path, phase: str) -> bool:
+def _role_reply_matches(session: SessionState | SessionResumeState, phase: str) -> bool:
     try:
-        if _configured_role_contains(session, role, phase):
+        if _configured_role_contains(session, phase):
             return True
     except OSError, ValueError, RuntimeError:
         if model_override.wi_reply_matches(session, phase):
@@ -430,14 +430,13 @@ def _role_reply_matches(session: SessionState | SessionResumeState, role: pathli
     return model_override.wi_reply_matches(session, phase)
 
 
-def _configured_role_contains(session: SessionState | SessionResumeState, role: pathlib.Path, phase: str) -> bool:
+def _configured_role_contains(session: SessionState | SessionResumeState, phase: str) -> bool:
     if session.model is None or session.effort is None:
         raise ValueError("終了した担当のモデルまたはeffortが記録されていない")
     identities = {(session.engine, session.model, session.effort)}
     if session.effort_history and (initial := session.effort_history[0][1]):
         identities.add((session.engine, session.model, initial))
-    exec_lane = role.name == "exec.subagent.md" and "担当種別: レーン担当" in session.prompt.splitlines()
-    configured = _atk_config.parse_unresolved_model_candidates(phase, exec_lane=exec_lane)
+    configured = _atk_config.parse_unresolved_model_candidates(phase)
     same_engine = [item for item in configured if item[0] == session.engine]
     if identities.intersection(same_engine):
         return True
@@ -580,7 +579,7 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
             f"whole_contract_pathの全体作業契約を使えません: {value}: {reason}。委譲先は起動していない。",
             next_action=(
                 "既存の全体作業契約の絶対パスを`whole_contract_path`へ指定するか、"
-                "`skills/atk-mode/references/work-contract.md`に従い、目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`start`を再発行する"
+                "`skills/work-contract/SKILL.md`に従い、目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`start`を再発行する"
             ),
         )
     return path
@@ -611,7 +610,7 @@ def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id
             f"全体作業契約が未作成です: {expected}。"
             "委譲先が作業が長引いた時や圧縮の後に目的を見失わないよう、契約の無い起動は拒否する。委譲先は起動していない。",
             next_action=(
-                "`skills/atk-mode/references/work-contract.md`に従い、目的・完遂事項・守る制約を期待パスへ記録して`start`を再発行する。"
+                "`skills/work-contract/SKILL.md`に従い、目的・完遂事項・守る制約を期待パスへ記録して`start`を再発行する。"
                 f"別の記録を使う場合は{_WHOLE_CONTRACT_REISSUE}"
             ),
         )
@@ -641,7 +640,7 @@ def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
         record_line + "継続なら既存の引き継ぎ記録を読む。原本から戻せない再開情報がなければファイルを作らない。"
-        f"{root / 'skills/atk-mode/references/work-contract.md'}「引き継ぎ記録」に従う。",
+        f"{root / 'skills/work-contract/SKILL.md'}「引き継ぎ記録」に従う。",
         source="agents-server",
         kind="work-contract",
     )

@@ -60,19 +60,23 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "宛先のrefs/heads/<ブランチ>か、宛先に実在する / を含まないブランチ名と、調査で固定した完全OID。"
             "取得済みの宛先refと照合する。"
+            "宛先refが基点から進んだ時は、その間に変わったパスと原稿ごとの本文が挙げるリポジトリ相対パスが重ならなければ受け付け、"
+            "照合しなかった変更を本文の「調査結果と判断根拠」へ書き添える。"
         ),
     )
     add.add_argument(
         "--force",
         action="store_true",
-        help="--draft-baseの基点が取得済みの宛先refと一致しない場合に、警告にして基点のまま保存する。",
+        help="--draft-baseの照合（祖先でない、参照パスとの重なり、参照パスの欠落）で拒否する場合に、警告にして基点のまま保存する。",
     )
     add.add_argument(
         "--dry-run",
         action="store_true",
         help=(
             "本文と引数の検証だけを行い、private-notes、remoteおよび対象リポジトリのいずれも変更せずに終了する。"
-            "検証が成立しない場合は終了コード1で終わる。--batchとは併用できない。"
+            "原稿ごとの冒頭抜粋を標準出力とmanaged-tempへ出し、AWIでは先送りの候補を標準出力へ示す。"
+            "その実行の標準出力の全体（複数原稿でも1ファイル）をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
+            "検証が成立しない場合と、冒頭・出力の保存に失敗した場合は終了コード1で終わる。--batchとは併用できない。"
         ),
     )
     add.add_argument(
@@ -411,7 +415,9 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         action="store_true",
         help=(
             "FILENAMEと--body-fileによる本文置換を保存と同じ検証にかけ、保存せずに結果を返す。"
-            "private-notesとremoteを変えない。--append・--cooldown-untilとは併用できない。"
+            "private-notesとremoteを変えない。"
+            "その実行の標準出力の全体をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
+            "保存に失敗した場合は非0で終了する。--append・--cooldown-untilとは併用できない。"
         ),
     )
     _arguments.add_target_repo_arg(edit, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")

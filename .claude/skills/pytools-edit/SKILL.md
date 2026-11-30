@@ -24,7 +24,7 @@ description: >
   配布用wheelは`pytools`だけを含むため、`pytools`がimportしてよいのは`pytools`の中だけである。
 - 単純なコマンドラッパーは`scripts/new_bin_cmd.py <name> <command...>`で`bin/<name>`と`bin/<name>.cmd`の対を生成する。
 - 起動頻度の高いフックやstatusline相当のスクリプトは、Windowsでの`uv run`の起動の費用を考え、ネイティブバイナリ化を第一候補にする（先例は`rust/claude-statusline/`）。
-- `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:writing-standards/references/rust.md`に従う。
+- `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:coding-standards/references/rust.md`に従う。
 
 ## 実装規約
 
@@ -44,7 +44,7 @@ description: >
 ### エンコーディングと失敗時の案内
 
 - `bin/`配下の`*.cmd`はCP932（Shift_JIS）である。
-  書き込みツールで編集する時は`agent-basics:writing-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い、ASCII文字だけの修正は`sed -i`で行う。
+  書き込みツールで編集する時は`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い、ASCII文字だけの修正は`sed -i`で行う。
 - 非ASCII文字を標準出力・標準エラーへ書くPythonのCLIは、開始時に両ストリームを`io.TextIOWrapper`でUTF-8かつ`errors="replace"`に再構成する（英語版Windowsなどで既定の文字コードに依存すると、日本語の出力で停止するため）。
   再構成を通さずに出すログと標準出力の文面は、`str.encode("cp932")`が成功する文字に収める（U+20BB7などの一部の漢字、em dash、en dash、`✓`、`•`は使わない）。
 - 外部コマンドの失敗をエラーメッセージ、例外、警告へ変える時は、`format_cli_error()`の結果（標準エラーと標準出力の併記、両方が空なら終了コード、実行できなければその旨）を含める。

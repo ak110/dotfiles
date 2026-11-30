@@ -42,7 +42,7 @@ def decide_user_facing_text_tool(payload: dict, tool_name: str, tool_input: dict
     fields = _user_facing_text_fields(tool_name, tool_input)
     warnings = [warning for warning in (_warn_mojibake(tool_name, fields),) if warning is not None]
     for name, text in fields:
-        # `host-claude-code.md`「ユーザー確認（AskUserQuestion）」が求める選択肢の固定表記。  # pyfltr: allow-comment
+        # `agent-toolkit:host-claude-code/SKILL.md`「ユーザー確認（AskUserQuestion）」の固定表記。  # pyfltr: allow-comment
         # 本文・説明の英語判定と文字化け判定には、この除外を適用しない。  # pyfltr: allow-comment
         if tool_name == "AskUserQuestion" and name.endswith(".label"):
             text = text.removesuffix("(Recommended)").rstrip()

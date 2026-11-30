@@ -112,10 +112,7 @@ class ClaudeServerManager(ClaudeStream):
         """
 
         def api_status_reason(status: Any) -> str:
-            if status != 429:
-                return str(status)
-            limit_type = session.usage_limit.limit_type if session.usage_limit is not None else None
-            return f"429:{limit_type or 'rate_limit'}"
+            return str(status) if status != 429 else engine_availability.usage_limit_reason(session)
 
         return engine_availability.unavailable_reason(session, api_status_reason=api_status_reason)
 
@@ -136,7 +133,7 @@ class ClaudeServerManager(ClaudeStream):
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
     ) -> SessionState:
-        role = "orchestrator" if model_type == "orchestrate" else "delegate"
+        role = "orchestrator" if model_type == "cli" else "delegate"
         choices = claude_connection.candidates(role, env=child_environment.inherited())
         failures = list(choices.diagnostics)
         connections = choices.connections
@@ -220,7 +217,7 @@ class ClaudeServerManager(ClaudeStream):
                 isolation_env_files,
             ),
             role=(existing_session.claude_role if existing_session else None)
-            or ("orchestrator" if model_type == "orchestrate" else "delegate"),
+            or ("orchestrator" if model_type == "cli" else "delegate"),
             env=child_environment.inherited(),
         )
         connection_kind = selected_connection.kind
@@ -240,7 +237,7 @@ class ClaudeServerManager(ClaudeStream):
             if isinstance(prompt, ChildCompletionPrompt):
                 prompt.child_delivery.reply_key = (existing_session.turn_seq, existing_session.started_at)
         selected = connection_kind
-        role = "orchestrator" if model_type == "orchestrate" else "delegate"
+        role = "orchestrator" if model_type == "cli" else "delegate"
         _LOG.info("claude_connection_attempt connection=%s role=%s resumed=true", selected, role)
         try:
             session = await self._start_owned_task(
@@ -296,7 +293,7 @@ class ClaudeServerManager(ClaudeStream):
         if connection_kind == "subscription" and not isolation_env_files:
             isolation_env_files = claude_connection.apply_current_settings(
                 connection_settings.Connection(connection_kind),
-                role="orchestrator" if model_type == "orchestrate" else "delegate",
+                role="orchestrator" if model_type == "cli" else "delegate",
                 env=child_environment.inherited(),
             ).isolation_env_files
         debug_file = await run_file_operation(_prepare_debug_file, launch_kind)
@@ -447,7 +444,7 @@ class ClaudeServerManager(ClaudeStream):
             previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None
             await self._resume_next_turn(session, prompt, **extra)
             return {"delivery": "reply_started", "previous_result": previous}
-        role = session.claude_role or ("orchestrator" if session.model_type == "orchestrate" else "delegate")
+        role = session.claude_role or ("orchestrator" if session.model_type == "cli" else "delegate")
 
         if (session.terminal or held_without_pending) and claude_connection.outside_order(session.claude_connection, role):
             previous = session.previous_result() if session.terminal and not session.awaiting_auto_resume else None

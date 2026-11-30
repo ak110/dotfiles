@@ -300,12 +300,24 @@ def _run_completion_launcher(command: list[str], wrapper: str, home: pathlib.Pat
                 print("このセッションの完了報告:")
                 print(message)
                 resume = f"{wrapper} --resume {session}"
-                setting = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1"
                 print("同じ起動方法で再開:")
-                print(f'cmd /d /c "set {setting}&& {resume}"' if os_name == "nt" else f"{setting} {resume}")
+                if _claude_code_mode_enabled():
+                    setting = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1"
+                    print(f'cmd /d /c "set {setting}&& {resume}"' if os_name == "nt" else f"{setting} {resume}")
+                else:
+                    print(resume)
         except OSError:
             pass
     return status if os_name == "nt" or status >= 0 else 128 - status
+
+
+def _claude_code_mode_enabled() -> bool:
+    try:
+        from agent_toolkit._atk import config as atk_config  # pylint: disable=import-outside-toplevel
+
+        return atk_config.resolve_mutable_setting("claude_code_mode") != "false"
+    except Exception:  # pylint: disable=broad-exception-caught
+        return True
 
 
 def _run_model(
@@ -337,6 +349,8 @@ def _run_model(
     del which
     if command_name == "claude" and _has_claude_model(argv):
         model_args = tuple(option for option in model_args if not option.startswith("--model="))
+    if command_name == "claude" and not _claude_code_mode_enabled():
+        os.environ["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] = "0"
     if command_name == "claude" and not full and _claude_conversation(argv):
         model_args = _claude_startup_arguments(model_args)
     if family is not None:

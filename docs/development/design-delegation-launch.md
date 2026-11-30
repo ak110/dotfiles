@@ -7,7 +7,7 @@
 
 呼び元は共有する起動契約または単一呼び元へ統合した契約から入力を決め、起動準備のための`.subagent.md`本文取得を禁止する。
 agents_serverが起動設定と必須入力を解決し、呼び元の文脈へ委譲先の手順を重複して読み込む必要を除く。
-起動時の規範は`agent-toolkit:atk-mode/playbooks/delegation.md`「送信」が定める。
+起動時の規範は`agent-toolkit:delegate/SKILL.md`「送信」が定める。
 編集、自身が受領した定義の確認、返却後の出力契約の検収は目的を区別して保持する。
 違反の検出は既存のreview-sessionの記録収集・必須候補と、原記録に基づく分類へ接続する。
 毎読取時に目的を判定して遮断する案は、編集や検収にも判定負担を課すため採らない。
@@ -18,7 +18,7 @@ agents_serverが起動設定と必須入力を解決し、呼び元の文脈へ�
 撤去の根拠は、警告の後の操作を記録から分類した結果である（2026年11月11日08時までの`~/.claude/projects`と`~/.codex/sessions`。hookの出力として記録された警告だけを数えた）。
 推測の経路の警告は全22回で、起動契約への切替は0回、正当な読取が11回、手順書でない資料への誤警告が11回だった。
 読取先が確定する経路の警告283回のうち新しい順に40回を分類すると、起動契約への切替が2回、正当な読取（編集、検収、起草・原因分析・レビュー、自身の工程の確認）が35回、警告の後もそのまま読んで起動した例が3回だった。
-役割文書（`.subagent.md`・`.parent.md`）は`atk-mode`スキルの配下（`skills/atk-mode/roles/`）に置く。
+役割文書（`.subagent.md`・`.parent.md`）は`delegate`スキルの配下（`skills/delegate/roles/`）に置く。
 スキルの配下だけを配置するホスト（OpenCode）へ`share/`が届かないため、2026年11月に`share/`から移した。
 移行の途中は両方を解決し、`share/`が空になった後に古い置き場所の解決を外した。
 
@@ -34,7 +34,7 @@ agents_serverが起動設定と必須入力を解決し、呼び元の文脈へ�
 委譲元は起動契約を全文読んだ直後に読込表をたどるため、時点を限らない定型の条件で手順書を挙げると、禁止と逆の読み取りを起動のたびに促す（2026年10月24日に2件の起動で観測した）。
 返却形式の検収は生成配置された契約を使い、固有手順の検収だけを必要な時点の読み込み行として残す。
 `agents_server`が起動時に確かめる必須入力の確認も起動契約から外し、起動契約に固有の確認（基準ごとの追加入力、パスの実在、対象リポジトリの一致）だけを委譲元に求める。
-この読込表の書き方を確かめたテストは、読込表の解析器とともに2026年11月20日に撤去した（削除前の撤去台帳`docs/development/removed-mechanisms-hooks.md`）。
+この読込表の書き方を確かめたテストは、読込表の解析器とともに2026年11月20日に撤去した（削除前の撤去台帳`docs/development/removed-mechanisms-hooks.md`。読み方は[索引](index.md)）。
 
 ## 役割起動の作業指示と参照資料
 
@@ -43,7 +43,7 @@ agents_serverが起動設定と必須入力を解決し、呼び元の文脈へ�
 サーバーが補完した引き継ぎ記録先も冒頭の入力へ含める。
 入力値の各行は既存の名前付き入力形式で字下げし、自由な値に含まれる見出しから挿入位置を推測しない。
 先頭識別行は役割の復元、継続、hook、振り返りの既存読み取りと共通なので変更しない。
-送信の規範は`agent-toolkit/skills/atk-mode/references/delegation-prompt.md`「委譲プロンプトの構成」が所有する。
+送信の規範は`agent-toolkit/skills/delegate/references/delegation-prompt.md`「委譲プロンプトの構成」が所有する。
 
 規範本文を削る案は、今回の作業指示の配置を明確にする要求と異なるため採らない。
 
@@ -51,7 +51,7 @@ agents_serverが起動設定と必須入力を解決し、呼び元の文脈へ�
 
 目的は広域検索、全体テスト、大量のログ取得で、後続判断に必要な終了状態と要約を取得することである。
 直接実行で保存結果を分割取得する案と、軽量担当へ実行と観測をまとめる案を総費用で比較する。
-構造の理由は、規範本体を`agent-toolkit:atk-mode/playbooks/delegation.md`「実行手段」へ1条だけ置き、分離の実体を`agents_server`の`start`の`shell`へ集約する点にある。
+構造の理由は、規範本体を`agent-toolkit:delegate/SKILL.md`「実行手段」へ1条だけ置き、分離の実体を`agents_server`の`start`の`shell`へ集約する点にある。
 委譲を起動する主体はメインか委譲先かによらず同じ手順書を読むため、担当別の`<役割名>.subagent.md`へ同じ規範を複製しない。
 判断理由は実行環境の能力によらず分離を成立させることにある。
 スキル形式では起動条件がfrontmatterの値で決まるため、規範の読み込みを避ける意図で指定した値が後続の編集で反転し得る。
@@ -69,7 +69,7 @@ Codex 0.151.0はスキルのfrontmatterの`context: fork`を分離コンテキ�
 調査の結論だけを得る読み取り専用の探索委譲は、本節の分離実行とは目的が異なる。
 探索委譲は所在の特定と候補の列挙を分担する。
 いずれも文脈温存だけでは分担せず、起動・初回読込・圧縮後再読・検収の費用を、並行性や軽量モデルの利益と比較する。
-知識境界として、1件の探索を自ら行うかを決める量の目安はagents_serverのserver instructionsが持ち、作業全体の分業は`agent-toolkit:atk-mode/playbooks/delegation.md`「要否判定」「委譲単位の確定」が定める。
+知識境界として、1件の探索を自ら行うかを決める量の目安はagents_serverのserver instructionsが持ち、作業全体の分業は`agent-toolkit:delegate/SKILL.md`「要否判定」「委譲単位の確定」が定める。
 仕様・挙動を確定する段階では対象ファイルの全体読解を維持する。
 却下した代替案は、本節の分離手段へ探索委譲を併記する案である。
 同じ場面で2つの分離手段が並び、選択基準が目的から手段の一覧へ移るため採用しない。
@@ -81,22 +81,23 @@ Codex 0.151.0はスキルのfrontmatterの`context: fork`を分離コンテキ�
 組み込み委譲の要求JSONは公開生成CLIのヘルプが形式を所有し、親契約は役割固有の入力名と値を所有する。
 
 委譲の分担は、各工程の調査・判断の所有者を1つにし、次の担当へ確定した成果と原本の所在を渡す形にそろえる。
-基準は`agent-basics:writing-standards`の`references/sub-agents.md`と`agent-basics:writing-standards/references/design-heuristics.md`「案の採否と実施順の判定」にある。
+基準は`agent-basics:agent-document-standards/references/sub-agents.md`と`agent-basics:design-standards/references/design-evaluation.md`「案の採否と実施順の判定」にある。
 工程ごとの対応は次のとおりである。
 
 - 選定理由への質問: 選定したメインが保存済みの選定結果と判断から答える。
-  説明担当は撤去し、未取得の事実の収集だけを読み取り専用の探索へ渡す（`agent-toolkit/skills/atk-mode/playbooks/process-wi-selection-explanation.md`）
+  説明担当は撤去し、未取得の事実の収集だけを読み取り専用の探索へ渡す（`agent-toolkit/skills/process-wi/references/process-wi-selection-explanation.md`）
 - WI投入: 委譲元の初動は投入先と要求の範囲の確定に必要な観測に限り、原因・対策・類似見直しの確定はWI投入担当が所有する。
-  付随型の原稿返却、委譲元の意味の検収、保存開始の二段階と、専念型の投入前レビューは保つ（`agent-toolkit/skills/atk-mode/roles/add-wi.parent.md`）
+  付随型の原稿返却、委譲元の意味の検収、保存開始の二段階と、専念型の投入前レビューは保つ（`agent-toolkit/skills/delegate/roles/add-wi.parent.md`）
 - レーン: レーン数によらず各レーンの同じ担当が計画・実装・実行レビューの調整・指摘対応を続ける。
-  メインは選定、レーン間の書き込み競合と依存の調停、ユーザー判断の中継、主作業ツリーへの統合の許可と最終結果の検収を所有する（`agent-toolkit/skills/atk-mode/playbooks/process-wi-execution.md`）
+  メインは選定、レーン間の書き込み競合と依存の調停、ユーザー判断の中継、主作業ツリーへの統合の許可と最終結果の検収を所有する（`agent-toolkit/skills/process-wi/references/process-wi-execution.md`）
 - 探索・原因分析・単純作業: 作業の細分化と起動単位の数を区別し、同じ背景と実行条件を使う確定済みの作業は1件の起動へまとめる。
   調査担当は詳細な分析を保存原本へ置き、結論と原本の所在を返す。
-  定義は`agent-toolkit/skills/atk-mode/playbooks/delegation.md`「委譲単位の確定」と`agent-toolkit/skills/atk-mode/roles/defect-investigation.subagent.md`にある
-- 保存済み結果の受け渡し: `atk agents wait`の`agent_message_path`、CLIの保存先、MCPの結果の保存ファイルは、パスのまま次の消費者へ渡す（`agent-toolkit:atk-mode/playbooks/delegation-receiving.md`「受領後の扱い」）
+  定義は`agent-toolkit/skills/delegate/SKILL.md`「委譲単位の確定」と`agent-toolkit/skills/delegate/roles/defect-investigation.subagent.md`にある
+- 保存済み結果の受け渡し: `atk agents wait`の`agent_message_path`、CLIの保存先、MCPの結果の保存ファイルは、パスのまま次の消費者へ渡す。
+  定義は`agent-toolkit:delegate/references/delegation-receiving.md`「受領後の扱い」にある
 - 公開とCI: 計画と版数判断を保持するメインの直接公開を通常とする。
   既決判断をそのまま使い、単一writer、CI修正担当、実行レビュー、公開後操作を保持する。
-  独立並行やモデルの使い分けの利益が総費用を上回る場合だけ公開担当へ委譲する（`agent-toolkit/skills/atk-mode/roles/session-termination.parent.md`「直接実行」）。
+  独立並行やモデルの使い分けの利益が総費用を上回る場合だけ公開担当へ委譲する（`agent-toolkit/skills/delegate/roles/session-termination.parent.md`「直接実行」）。
   公開担当の独立性自体はレビューではないため、常時分離する案は採らない
 - 振り返り: `/atk-mode review-session`はメインが全体像の把握と最終判断を担い、費用確認で親子の重複と機械的な転記を最初に判定する。
   読み取り専用の分担から全文の再調査を組み立て直す受け渡しは採らない

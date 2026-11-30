@@ -87,6 +87,8 @@ def _saved_operations(command: str) -> list[str]:
 # 読取の`tool_response`の形とStopの出力契約の監査記録は`docs/development/audit-records.md`の
 # 「agent-toolkit/agent_toolkit/_hooks/termination_evidence.py：終了工程の証拠のStop判定：2026年10月3日」にある。
 def _started_work(skill: object, arguments: object) -> str | None:
+    if _skill_name(skill) in TARGET_ENTRY_WORKS:
+        return _skill_name(skill)
     if _skill_name(skill) == skill_modes.ENTRY_SKILL:
         work = (arguments.split() or [""])[0] if isinstance(arguments, str) else ""
         return work if work in TARGET_ENTRY_WORKS else None
@@ -100,9 +102,9 @@ def _start_label(work: str) -> str:
 
 def _read_work(path: pathlib.Path) -> str | None:
     parts = path.parts
-    if len(parts) < 4 or parts[-4:-1] != ("skills", skill_modes.ENTRY_SKILL, "playbooks") or not path.is_file():
+    if len(parts) < 3 or parts[-3] != "skills" or parts[-1] != "SKILL.md" or not path.is_file():
         return None
-    return next((work for work in TARGET_ENTRY_WORKS if parts[-1] == f"{work}.md"), None)
+    return parts[-2] if parts[-2] in TARGET_ENTRY_WORKS else None
 
 
 def _read_works(invocation: shell_cwd.BashInvocation, cwd: shell_cwd.CwdResolution, response: str) -> list[str]:

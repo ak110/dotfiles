@@ -7,8 +7,11 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._agents_server import shared_layout
+from agent_toolkit._common import session_registry
 
 HEARTBEAT_EXPIRY_SECONDS = 120
+_ACTIVE_STATUSES = frozenset({"starting", "running"})
+_END_STATUSES = frozenset({"completed", "failed", "interrupted"})
 
 
 @dataclasses.dataclass
@@ -58,6 +61,40 @@ def ownerless_root_session_ids(exclude: str | None, state_root: pathlib.Path | N
     ]
 
 
+def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.Path | None = None) -> str | None:
+    """登録簿が同じか後のturnの確定済み終端か解放を示す時、その終了状態を返す。 pyfltr: allow-comment
+
+    投影の稼働行は書込主体が消えると更新されずに残るため、行ごとに登録簿の記録と突き合わせる。
+    再開予約中、終了の推定（記録プロセスの不在）、読めない・未登録の記録、前のturnの終端は終端と判定しない。
+    稼働中の担当と正当な後続turnを稼働中のまま残すためである。
+    """
+    try:
+        resolution = session_registry.resolve(session_id, state_root=state_root)
+    except OSError, ValueError:
+        return None
+    if resolution.resume_pending:
+        return None
+    if resolution.state is session_registry.Resolution.TERMINAL and not resolution.inferred_terminal:
+        info = resolution.resume_info
+    elif resolution.state is session_registry.Resolution.RELEASED:
+        info = resolution.resume_info or resolution.handoff_info
+    else:
+        return None
+    recorded = resolution.recorded_turn_seq
+    if recorded is None and info is not None:
+        recorded = info.turn_seq
+    row_turn = turn_seq if isinstance(turn_seq, int) and not isinstance(turn_seq, bool) else None
+    if row_turn is None:
+        # turnを持たない旧形式の行は、後続turnの公開で上書きされない解放だけで終端と判定する。 pyfltr: allow-comment
+        if resolution.state is not session_registry.Resolution.RELEASED:
+            return None
+    elif recorded is not None and recorded < row_turn:
+        return None
+    if info is not None and info.status in _END_STATUSES:
+        return info.status
+    return "interrupted"
+
+
 def read_payload(path: pathlib.Path) -> dict[str, Any]:
     payload: Any = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
@@ -71,7 +108,10 @@ def load_root(
     *,
     cutoff: datetime.datetime | None = None,
 ) -> SessionSnapshot:
-    """同じrootの状態を更新時刻で重複排除し、欠損のある観測には取得失敗を添える。"""
+    """同じrootの状態を更新時刻で重複排除し、欠損のある観測には取得失敗を添える。 pyfltr: allow-comment
+
+    稼働中の行は`registry_end_status`で登録簿と突き合わせ、確定した終端・解放があればその状態へ置き換える。
+    """
     snapshot = SessionSnapshot()
     if cutoff is None:
         cutoff = heartbeat_cutoff()
@@ -114,4 +154,11 @@ def load_root(
             previous = snapshot.sessions.get(session_id)
             if previous is None or str(previous.get("updated_at", "")) <= str(session.get("updated_at", "")):
                 snapshot.sessions[session_id] = session
+    for session_id, session in snapshot.sessions.items():
+        if session.get("status") in _ACTIVE_STATUSES and (
+            end := registry_end_status(session_id, session.get("turn_seq"), state_root)
+        ):
+            # 行は残し、所有する状態ファイルと委譲元の識別を結果・通知の回収経路に保つ。 pyfltr: allow-comment
+            session["status"] = end
+            session["registry_superseded"] = True
     return snapshot

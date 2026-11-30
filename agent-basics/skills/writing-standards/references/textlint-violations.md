@@ -1,7 +1,7 @@
 # 文章チェックと診断
 
 まず「チェックの対象範囲」で文章と原文の扱いを決める。
-textlintなどを実行する時は「文章チェックの一括実行」、診断を直す時は該当する修正方針を使う（原則9）。
+textlintなどを実行する時は「文章チェックの一括実行」、診断を直す時は該当する修正方針を使う（診断は逸脱として扱う。原則5）。
 意味と契約が保たれたかは、診断が消えたことと分け、書いた者とは別の担当が原文と照らして確かめる（原則6）。
 
 ## チェックの対象範囲
@@ -48,12 +48,12 @@ pyfltrと表記のチェッカーを導入したプロジェクトでは、次�
 
 ## textlint指摘への修正方針
 
-- 診断への対応は`agent-basics:bugfix/SKILL.md`「初回の軽微な診断」に従う。
+- 診断への対応はbugfixの初回の軽微な診断に従う。
 - 1対1の表記変更と、限られた候補から選べる反復表現は`agent-basics:writing-standards/references/notation-rules.md`「表記の一括置換」の手順で候補を試し、変えた文を全てレビューする。
 - それ以外の指摘では語句だけを置き換えず、文全体を自然な日本語へ組み立て直す（コメント、docstring、表示メッセージ、プロンプトへ注入する文を含む）。
 - `textlint --fix`の自動修正が多くの箇所に及んだら、修正後の差分をレビューする。
-- `.textlintrc.yaml`の`allows`へ登録するのは、緩和が妥当と判断した語に限る（判断は`agent-basics:writing-standards/references/implementation-time.md`「緩和判断のフレーム」）。
-- 書き直しで意味や契約が変わる場合は`agent-basics:writing-standards/references/quality-principles-roles.md`「要件と認可」に従い、指摘の多さや難しさを理由に対応の範囲を狭めない。
+- `.textlintrc.yaml`の`allows`へ登録するのは、緩和が妥当と判断した語に限る（判断は`agent-basics:coding-standards/references/implementation-time.md`「緩和判断のフレーム」）。
+- 書き直しで意味や契約が変わる場合は原則1に従い、指摘の多さや難しさを理由に対応の範囲を狭めない。
 
 ### 典型パターン
 
@@ -101,7 +101,7 @@ pyfltrと表記のチェッカーを導入したプロジェクトでは、次�
 ## typosの誤検出への対処
 
 typosは`text`コードブロックの中もチェックするため、固有名詞や末尾を省いたファイル名で誤検出しやすい。
-対処はチェックの緩和に当たるため、`agent-basics:writing-standards/references/implementation-time.md`「緩和判断のフレーム」に従う。
+対処はチェックの緩和に当たるため、`agent-basics:coding-standards/references/implementation-time.md`「緩和判断のフレーム」に従う。
 
 - 固有名詞や意味のある語は除外語へ登録する（`pyproject.toml`の`[tool.typos.default.extend-words]`、`.typos.toml`では`[default.extend-words]`）。
 - 変更や破棄を前提とする識別子（自動生成の名前、テスト用のダミー値など）は`XXX`などへ置き換え、元の意図を注釈で書く。

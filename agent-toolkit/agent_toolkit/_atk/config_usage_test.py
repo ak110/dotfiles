@@ -12,8 +12,6 @@ from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
     _main,
-    _saved,
-    _write_config,
 )
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -42,16 +40,16 @@ def test_temporary_reports_changed_deadline_for_other_active_keys(tmp_path, monk
     monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
     command = ("config", "temporary", "set")
     old, new = "2098-05-01T12:00:00+09:00", "2099-06-01T12:00:00+09:00"
-    assert _main(tmp_path, *command, "claude_worker_connections", "payg", "--until", old) == 0
+    assert _main(tmp_path, *command, "payg_weekly_budget_usd", "unlimited", "--until", old) == 0
     assert "期限を変更" not in capsys.readouterr().out
     assert _main(tmp_path, *command, "codex_fast_mode", "false", "--until", new) == 0
     shown = capsys.readouterr().out
-    assert f"{old} → {new}" in shown and "対象: claude_worker_connections" in shown
+    assert f"{old} → {new}" in shown and "対象: payg_weekly_budget_usd" in shown
     assert _main(tmp_path, *command, "codex_fast_mode", "true", "--until", new) == 0
     assert "期限を変更" not in capsys.readouterr().out
     assert _main(tmp_path, *command, "codex_fast_mode", "false") == 0
     shown = capsys.readouterr().out
-    assert f"{new} → 明示解除まで" in shown and "対象: claude_worker_connections" in shown
+    assert f"{new} → 明示解除まで" in shown and "対象: payg_weekly_budget_usd" in shown
 
 
 @pytest.mark.parametrize(
@@ -219,30 +217,6 @@ def test_invalid_temporary_input_does_not_save(tmp_path: pathlib.Path, key: str,
     assert not config_usage.temporary_settings()
 
 
-def test_legacy_inventory_migrates_without_granting_permission(tmp_path, capsys):
-    inventory = [
-        {
-            "id": "right",
-            "engine": "claude",
-            "account": "account",
-            "scope": "all",
-            "count": 2,
-            "from": "1970-01-01T00:00:00+00:00",
-            "until": "1970-01-01T00:10:00+00:00",
-        },
-    ]
-    _write_config(tmp_path, {"claude_reset_inventory": json.dumps(inventory)})
-    assert _main(tmp_path, "config", "usage", "--json") == 0
-    result = json.loads(capsys.readouterr().out)
-    assert result["claude_reset_inventory"] == inventory
-    assert not result["claude_reset_advice"][0]["recommended"]
-    assert _saved(tmp_path) == {}
-    assert _main(tmp_path, "config", "usage", "--set-claude-reset-inventory", "[]") == 0
-    capsys.readouterr()
-    assert _main(tmp_path, "config", "usage", "--json") == 0
-    assert json.loads(capsys.readouterr().out)["claude_reset_inventory"] == []
-
-
 def test_set_with_temporary_value_requires_no_resave_after_clearing_one_key(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -303,3 +277,23 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
     assert set(snapshot["usage"][0]) == legacy_fields
     assert snapshot["reset_editor"]["accounts"]["codex"]["account"] == "fixture-permission-account"
     assert snapshot["reset_editor"]["windows"][0]["limit_name"] == "fixture-plan"
+
+
+def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_toolkit._common import payg_budget  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "25")
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda **_kwargs: 7.5)
+    assert _main(tmp_path, "config", "usage") == 0
+    text = capsys.readouterr().out
+    assert "従量課金 週次予算" in text
+    assert "$7.50" in text and "$25.00" in text and "$17.50" in text
+
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["payg_budget"]["budget_usd"] == 25.0
+    assert payload["payg_budget"]["used_usd"] == 7.5
+    assert payload["payg_budget"]["remaining_usd"] == 17.5
+    assert payload["payg_budget"]["allowed"] is True

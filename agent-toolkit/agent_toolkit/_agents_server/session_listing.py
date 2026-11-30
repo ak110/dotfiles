@@ -78,7 +78,7 @@ def serve_agent_listing(*, include_terminated: bool) -> list[dict[str, Any]]:
                     "id": session["session_id"],
                     "engine": session.get("engine"),
                     "depth": len(branches),
-                    "name": session_name(session, include_preference=False),
+                    "name": session_name(session),
                     "running": session.get("status") == "running",
                     **dataclasses.asdict(session_status(session, now)),
                 }
@@ -94,8 +94,7 @@ def serve_agent_listing(*, include_terminated: bool) -> list[dict[str, Any]]:
                     "effort": info.effort,
                     "launch_kind": info.launch_kind,
                     "fast_mode": info.fast_mode,
-                },
-                include_preference=False,
+                }
             )
             root["elapsed"] = _elapsed(info.started_at, now)
         roots.append({"id": root_id, **root, "children": children, "root": True})
@@ -120,7 +119,7 @@ def _append_children(
         _append_children(children, session_id, path, attached, rows)
 
 
-def session_name(session: Mapping[str, Any], *, include_preference: bool = True) -> str:
+def session_name(session: Mapping[str, Any]) -> str:
     label = session.get("label") or session.get("launch_kind") or "session"
     engine = session.get("engine") or ""
     model = session.get("model") or ""
@@ -135,14 +134,7 @@ def session_name(session: Mapping[str, Any], *, include_preference: bool = True)
         detail = f"{engine}{speed}"
     else:
         detail = str(session.get("model_type") or "")
-    name = f"{label} ({detail})" if detail else str(label)
-    return f"[{_launch_reason(session)}] {name}" if include_preference else name
-
-
-def _launch_reason(session: Mapping[str, Any]) -> str:
-    preference = session.get("launch_preference")
-    reason = preference.get("reason") if isinstance(preference, dict) else None
-    return reason if reason in ("preferred", "usage_limit", "unavailable") else "unknown"
+    return f"{label} ({detail})" if detail else str(label)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -153,7 +145,6 @@ class SessionStatus:
     usage: str | None
     retry_detail: str | None = None
     retry_count: str | None = None
-    launch_reason: str = "unknown"
 
 
 def session_status(session: Mapping[str, Any], now: datetime.datetime) -> SessionStatus:
@@ -179,9 +170,7 @@ def session_status(session: Mapping[str, Any], now: datetime.datetime) -> Sessio
             retry_count = f"{api_error['count']}回"
     else:
         description = str(session.get("last_action") or session.get("progress") or "")
-    return SessionStatus(
-        " ".join(description.split()), status, elapsed, tokens, retry_detail, retry_count, _launch_reason(session)
-    )
+    return SessionStatus(" ".join(description.split()), status, elapsed, tokens, retry_detail, retry_count)
 
 
 def status_parts(session: Mapping[str, Any], now: datetime.datetime) -> tuple[str, str]:

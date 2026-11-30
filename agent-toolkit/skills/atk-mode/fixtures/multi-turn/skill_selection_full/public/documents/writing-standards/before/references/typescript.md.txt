@@ -2,7 +2,7 @@
 
 TypeScriptで実装する担当が型と非同期処理の契約をコードに表し、ユーザーが実行時の振る舞いを確かめながら保守できるようにする。
 本書は、TypeScriptのコードとテストを書く・直す時に、一般的な作法だけでは決まらない固有の書き方を示す。
-一般知識で導ける作法を書かないのは`agent-basics:writing-standards/references/quality-principles-subtraction.md`の適用である。
+一般知識で導ける作法を書かないのは`agent-basics:quality-principles/references/subtraction.md`の適用である。
 Biomeやtypescript-eslintなどの検査が導入されている環境では、その診断に従う。
 
 ## 言語スタイル
@@ -16,7 +16,7 @@ Biomeやtypescript-eslintなどの検査が導入されている環境では、�
 - 名前の衝突はnamespace import（`import * as X`）かexport側の名前で避け、importの別名は他に手段が無い時だけ使う。
 - 型だけを参照する時は`import type`を使う。
 - オブジェクトのプロパティはドット記法で参照し、値の出どころを明示する。
-  Svelteの`$props()`の分割代入による宣言は例外とする（`agent-basics:writing-standards/references/svelte.md`「runesの使い分け」）。
+  Svelteの`$props()`の分割代入による宣言は例外とする（`agent-basics:coding-standards/references/svelte.md`「runesの使い分け」）。
 - 配列の変換と抽出はfor文より`map`、`filter`、`flatMap`を使い、`filter`には型ガードを付けて後続の推論を保つ。
   順に`await`するループなど、for文でしか書けない処理は例外とする。
 

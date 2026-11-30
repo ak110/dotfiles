@@ -30,7 +30,7 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
     if (
         session.model is None
         or model_type is None
-        or model_type == "orchestrate"
+        or model_type == "cli"
         or f"{model_type}_model" not in config_settings.MODEL_DEFAULTS
     ):
         return None

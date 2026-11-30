@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import pathlib
 import subprocess
@@ -534,13 +535,15 @@ def _reject_frozen_hold_edit(path: pathlib.Path, message: str | None) -> None:
     parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
     if parsed is None or _constants.normalized_wi_type(parsed[0].get("type")) != WI_TYPE_AWI:
         return
-    if is_detailed(parsed[0]):
-        reason = "保留中の詳細化済みのAWIは計画の基準に使うため"
-    elif parsed[0].get("source") == "implement" and not _is_merge_update(message):
+    if parsed[0].get("source") == "implement":
+        if _is_merge_update(message):
+            return
         reason = (
             "implementの保留AWIは実行レビューの収束まで計画の基準に使い、"
             "マージ用への更新（merge_branchの追加）だけを受け付けるため"
         )
+    elif is_detailed(parsed[0]):
+        reason = "保留中の詳細化済みのAWIは計画の基準に使うため"
     else:
         return
     _outcome.report_failure(
@@ -578,6 +581,11 @@ def _print_cooldown_result(content: str) -> None:
 
 
 def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+    with _add.saving_dry_run_output() if args.dry_run else contextlib.nullcontext():
+        _cmd_edit(args, private_notes)
+
+
+def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if args.dry_run:
         if args.append or args.cooldown_until is not None:
             args.subparser.error("--dry-runは--appendおよび--cooldown-untilと併用できません。")

@@ -462,7 +462,7 @@ def main(repo: pathlib.Path | None = None) -> int:
     assert target is not None
     next_action = (
         "ターンを終えると/exitでセッションを終了する。これ以上ツールを呼ばず、"
-        "完了報告の手順書`agent-toolkit:atk-mode/playbooks/report-completion.md`の工程7に従い、"
+        "完了報告の手順書`agent-toolkit:report-to-user/SKILL.md`の工程7に従い、"
         "送達済み本文を再掲せずターンを終えよ。"
     )
     _outcome.report_success(

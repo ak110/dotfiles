@@ -15,7 +15,7 @@ worktreeの作成前と再利用前に、`.claude/worktrees/`がGitの無視対�
 解決した上流ブランチはfetch・rebaseの内部だけで使用し、対象リポジトリごとに異なる公開先をセッションのプロンプトへ推測注入しない。
 公開操作と公開先の判断は、その運用を所有する主体へ委ねる。
 
-並行worktreeでの通常の作業退避は、[作業用ブランチと退避物の扱い](../../agent-toolkit/skills/atk-mode/playbooks/commit.md#作業用ブランチと退避物の扱い)に従う。
+並行worktreeでの通常の作業退避は、[作業用ブランチと退避物の扱い](../../agent-toolkit/skills/commit-changes/SKILL.md#作業用ブランチと退避物の扱い)に従う。
 `atk worktree-stash`は認可済みの保存・復元に使う。
 固有refだけでは別worktreeのGCから到達できないため、共有する`refs/atk/worktree-stash/`配下へ同じOIDを保護する。
 固定ロックファイルを削除しないのは、次回も同じinodeを排他対象として再利用するためである。

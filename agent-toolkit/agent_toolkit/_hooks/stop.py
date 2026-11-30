@@ -336,7 +336,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
 
 def _waits_for_input(session_id: str, payload: dict) -> bool:
     try:
-        if resolve_mutable_setting("claude_stop_bell", read_only=True) != "true":
+        if resolve_mutable_setting("claude_stop_bell") != "true":
             return False
         if is_process_loop_session(session_id, os.environ):
             return False

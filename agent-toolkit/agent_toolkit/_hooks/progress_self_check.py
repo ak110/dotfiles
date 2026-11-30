@@ -29,7 +29,7 @@ _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 _llm_notice = _notice_formatter(SOURCE)
 
 _SELF_CHECK_NOTICE_BODY = (
-    "通知時刻は点検結果ではない。`main-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
+    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/main-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
     "差があれば記録を更新して未達と処置を報告してください。"
 )
 _DELEGATED_NOTICE_BODY = "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
@@ -509,7 +509,7 @@ def _throughput_text(
     target_text = "\n" + target[0] if target else ""
     backlog_text = (
         f"\n点検時刻: {int(now)}。"
-        "\n点検の契約は`progress-evidence.md`「処理量と打ち手」。最初の報告に4件数と律速の値を入れ、該当時は打ち手を記す。"
+        "\n点検の契約は`agent-toolkit:process-wi/references/progress-evidence.md`「処理量と打ち手」。最初の報告に4件数と律速の値を入れ、該当時は打ち手を記す。"
     )
     triggers = f"\n要打ち手: {'、'.join(sorted(remarks))}。" if remarks else ""
     return (
@@ -746,7 +746,7 @@ def _point_text(
         throughput
         + f"\n対象別の進行点検（{checked}、{len(progress.repositories)}対象）: "
         + "。\n".join(details)
-        + "。 観測は`process-wi-observation.md`へ、担当・着手は選定と実受領の照合へ戻る。"
+        + "。 観測は`agent-toolkit:process-wi/references/process-wi-observation.md`へ、担当・着手は選定と実受領の照合へ戻る。"
     )
 
 
@@ -874,7 +874,7 @@ def _orphan_worktree_notice(cwd: object, now: float) -> str:
     if retained:
         lines.append(
             f"24時間を過ぎた保持候補 {len(retained)}件: {'、'.join(retained)}。"
-            "`process-wi-lane-resources.md`「レーンworktreeの扱い」手順2で理由と内容を調べ、回収か保持かを決める。"
+            "`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」手順2で理由と内容を調べ、回収か保持かを決める。"
         )
     return "".join(f"\n{line}" for line in lines)
 
@@ -937,7 +937,11 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         else ("", None)
     )
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
-    phase_instruction = "\n工程の所要と手続きの反復はprocess-loop.mdの30分点検で確かめてください。" if is_process_loop else ""
+    phase_instruction = (
+        "\n工程の所要と手続きの反復は`agent-toolkit:process-loop/SKILL.md`の30分点検で確かめてください。"
+        if is_process_loop
+        else ""
+    )
     substance = new_wis + instruction + phase_instruction + orphans
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(elapsed_text + previous_text + substance, tag="notice", repeat_identity=substance)

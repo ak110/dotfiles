@@ -3,16 +3,19 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
+from agent_toolkit import atk
 from agent_toolkit._atk import run_script
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, review_bodies
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from review_adoption import _confirmed_free_review_tables, _table_models
 
-_ROLE_PROMPT = "出所: /plugin/agent-toolkit/skills/atk-mode/roles/exec-review.subagent.md"
+_ROLE_PROMPT = "出所: /plugin/agent-toolkit/skills/delegate/roles/exec-review.subagent.md"
 
 _LEGACY_ROLE_PROMPT = "出所: /plugin/agent-toolkit/share/exec-review.subagent.md"
 
@@ -67,7 +70,7 @@ def test_free_review_uses_own_successful_add_and_formal_result(tmp_path: Path) -
         final=notice.replace("own", "other"),
         model="gpt-6.1-sol",
     )
-    assert _table_models([table], [tmp_path]) == {table: "codex:gpt-6.2-sol/medium"}
+    assert _table_models([table], [tmp_path])[0] == {table: "codex:gpt-6.2-sol/medium"}
 
 
 def _row(round_value: str, issue: str, level: str, response: str, reason: str, *, location: str = "file.py") -> str:
@@ -204,6 +207,7 @@ def test_review_adoption_does_not_share_model_between_same_named_tables(
         "tables": 3,
     }
     assert {str(old), str(new)} <= set(current["unknown_model_tables"])
+    assert current["unknown_model_reasons"][str(old)] == current["unknown_model_reasons"][str(new)] == "同じ名前の表が複数ある"
 
 
 def test_review_adoption_counts_periods_levels_reasons_and_models(dataset, capsys) -> None:
@@ -243,6 +247,13 @@ def test_review_adoption_counts_periods_levels_reasons_and_models(dataset, capsy
     }
     notes, _, _ = dataset
     assert current["unknown_model_tables"] == [str(notes / "plans/2026/11/03-0001_unknown.exec-review.tsv")]
+    assert current["unknown_model_reasons"] == {
+        str(notes / "plans/2026/11/03-0001_unknown.exec-review.tsv"): "登録を確かめられる担当の記録が無い"
+    }
+    previous = periods["previous"]
+    assert previous["unknown_model_tables"]
+    assert list(previous["unknown_model_reasons"]) == previous["unknown_model_tables"]
+    assert set(previous["unknown_model_reasons"].values()) == {"登録を確かめられる担当の記録が無い"}
     assert current["excluded_judgment_count"] == 8
     assert current["excluded_judgments"] == [
         {"table": str(notes / "plans/2026/11" / name), "row": number}
@@ -501,6 +512,11 @@ def test_adoption_attributes_a_copied_table_from_successful_own_registration(dat
         unmatched,
         read_only,
     }
+    assert {Path(path).name: reason for path, reason in current["unknown_model_reasons"].items()} == {
+        "03-0001_unknown.exec-review.tsv": "登録を確かめられる担当の記録が無い",
+        unmatched: "一部の行が一致しない",
+        read_only: "登録を確かめられる担当の記録が無い",
+    }
 
 
 def test_body_evidence_requires_one_record_for_every_row(tmp_path: Path) -> None:
@@ -510,9 +526,20 @@ def test_body_evidence_requires_one_record_for_every_row(tmp_path: Path) -> None
         "unique.exec-review.tsv": ["先の指摘"],
         "ambiguous.exec-review.tsv": ["重複"],
         "mixed.exec-review.tsv": ["先の指摘", "後の指摘"],
+        "partial.exec-review.tsv": ["先の指摘", "記録に無い指摘"],
+        "missing.exec-review.tsv": ["記録に無い指摘"],
         "empty.exec-review.tsv": [],
     }
-    assert _table_models(list(rows), [tmp_path], rows) == {"unique.exec-review.tsv": "codex:gpt-6.2-sol/high"}
+    assert _table_models(list(rows), [tmp_path], rows) == (
+        {"unique.exec-review.tsv": "codex:gpt-6.2-sol/high"},
+        {
+            "ambiguous.exec-review.tsv": "本文が複数の記録に一致する",
+            "mixed.exec-review.tsv": "行の登録が複数の記録に分かれる",
+            "partial.exec-review.tsv": "一部の行が一致しない",
+            "missing.exec-review.tsv": "登録を確かめられる担当の記録が無い",
+            "empty.exec-review.tsv": "登録を確かめられる担当の記録が無い",
+        },
+    )
 
 
 def test_batch_and_recheck_can_use_recorded_write_inputs(tmp_path: Path) -> None:
@@ -547,7 +574,7 @@ atk review-table add "$P" --round 1 --track exec-review --items-file "$M/items.j
         ],
         "wrong-origin.exec-review.tsv": [f"区分: 前回から残存\n元の指摘: 行1\n{carried}"],
     }
-    assert _table_models(list(rows), [tmp_path], rows) == {"official.exec-review.tsv": "codex:gpt-6.2-sol/high"}
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {"official.exec-review.tsv": "codex:gpt-6.2-sol/high"}
 
 
 def test_registration_does_not_reuse_content_at_another_path_or_after_overwrite(tmp_path: Path) -> None:
@@ -563,7 +590,7 @@ def test_registration_does_not_reuse_content_at_another_path_or_after_overwrite(
         ],
     )
     rows = {"official.exec-review.tsv": ["以前の本文"]}
-    assert _table_models(list(rows), [tmp_path], rows) == {}
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {}
 
 
 @pytest.mark.parametrize(("prefix", "suffix"), [("false && ", ""), ("if false; then ", "fi\n")])
@@ -578,7 +605,7 @@ def test_registration_ignores_an_unexecuted_conditional_heredoc(tmp_path: Path, 
     receipt = "成功: 指摘行を1件追加した: /scratch/draft.exec-review.tsv（1件）"
     _body_review(tmp_path / "rollout-writer.jsonl", [_shell_event(source, receipt)])
     rows = {"official.exec-review.tsv": ["実際にはこの本文を書いていない"]}
-    assert _table_models(list(rows), [tmp_path], rows) == {}
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {}
 
 
 @pytest.mark.parametrize("path", ["/scratch/dir/../issue.md", "/scratch/./issue.md", "//scratch/issue.md"])
@@ -596,7 +623,7 @@ def test_registration_rejects_stale_body_after_alias_overwrite(tmp_path: Path, p
         ],
     )
     rows = {"official.exec-review.tsv": ["上書き前の本文"]}
-    assert _table_models(list(rows), [tmp_path], rows) == {}
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {}
 
 
 @pytest.mark.parametrize("diagnostic", ["", "Traceback (most recent call last):\nPermissionError: write blocked\n"])
@@ -613,7 +640,7 @@ atk review-table add /scratch/draft.exec-review.tsv --round 1 --track exec-revie
     receipt = "成功: 指摘行を1件追加した: /scratch/draft.exec-review.tsv（1件）"
     _body_review(tmp_path / "rollout-writer.jsonl", [_shell_event(source, diagnostic + receipt)])
     rows = {"official.exec-review.tsv": ["別の内容を登録した"]}
-    assert _table_models(list(rows), [tmp_path], rows) == {}
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {}
 
 
 @pytest.mark.parametrize("redirect", ["", " 2>/dev/null"])
@@ -628,7 +655,7 @@ def test_later_read_cannot_supply_the_registration_receipt(tmp_path: Path, redir
         tmp_path / "rollout-writer.jsonl", [_written_file("/scratch/issue.md", "未登録の本文"), _shell_event(source, receipt)]
     )
     rows = {"official.exec-review.tsv": ["未登録の本文"]}
-    assert _table_models(list(rows), [tmp_path], rows) == {}
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {}
 
 
 @pytest.mark.parametrize("case", ["failed-before-summary", "failed-after-summary", "succeeded-before-summary"])
@@ -662,7 +689,7 @@ PYTHON
     )
     rows = {"new.exec-review.tsv": ["今回の本文"], "stale.exec-review.tsv": ["以前の本文"]}
     expected = {"new.exec-review.tsv": "codex:gpt-6.2-sol/high"} if case == "succeeded-before-summary" else {}
-    assert _table_models(list(rows), [tmp_path], rows) == expected
+    assert _table_models(list(rows), [tmp_path], rows)[0] == expected
 
 
 def test_ambiguous_file_change_path_invalidates_without_adding_an_alias(tmp_path: Path) -> None:
@@ -679,7 +706,7 @@ def test_ambiguous_file_change_path_invalidates_without_adding_an_alias(tmp_path
         ],
     )
     rows = {"new.exec-review.tsv": ["今回の本文"], "stale.exec-review.tsv": ["以前の本文"]}
-    assert _table_models(list(rows), [tmp_path], rows) == {}
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {}
 
 
 def test_windows_cwd_does_not_merge_unc_and_posix_looking_paths_for_invalidation(tmp_path: Path) -> None:
@@ -698,4 +725,122 @@ def test_windows_cwd_does_not_merge_unc_and_posix_looking_paths_for_invalidation
         ],
     )
     rows = {"official.exec-review.tsv": ["既知の本文"]}
-    assert _table_models(list(rows), [tmp_path], rows) == {"official.exec-review.tsv": "codex:gpt-6.2-sol/high"}
+    assert _table_models(list(rows), [tmp_path], rows)[0] == {"official.exec-review.tsv": "codex:gpt-6.2-sol/high"}
+
+
+@pytest.mark.parametrize("with_digest", [True, False])
+def test_receipt_digest_attributes_expanded_bodies_registered_to_a_draft_and_copied(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], with_digest: bool
+) -> None:
+    """本文を変数展開・f-string・sed -iで作って一時表へ登録し、計画の表へ複製しても、受領行の照合値で帰属する。
+
+    照合値の無い旧形式の受領行（修正前のCLIの記録）では、同じ記録でもモデル不明のまま残る。
+    pyfltr: allow-comment
+    """
+    notes, claude, codex = dataset
+    work = notes.parent / "scratch"
+    work.mkdir()
+    location = work / "location.txt"
+    location.write_text("file.py", encoding="utf-8")
+    issue_file, items_file = work / "issue.md", work / "items.json"
+    expanded = review_bodies.issue_body("要約: /scratch/work の一覧に出ない")
+    formatted = [review_bodies.issue_body(f"要約: 対象{index}が欠ける") for index in (1, 2)]
+    edited = review_bodies.issue_body("要約: 置換後の本文")
+    claude_body = review_bodies.issue_body("要約: Claudeの担当が登録した")
+
+    def add(table: Path, *options: str) -> str:
+        with pytest.raises(SystemExit) as returned:
+            atk.main(["review-table", "add", str(table), "--round=1", "--track=exec-review", *options], home=notes.parent)
+        assert returned.value.code == 0
+        receipt = capsys.readouterr().out.rstrip("\n")
+        return receipt if with_digest else re.sub(r"、照合値: [0-9a-f,]+", "", receipt)
+
+    draft, claude_draft = work / "draft.exec-review.tsv", work / "claude.exec-review.tsv"
+    single = (f"--location-file={location}", f"--issue-file={issue_file}")
+    issue_file.write_text(expanded, encoding="utf-8")
+    receipts = [add(draft, *single)]
+    items_file.write_text(json.dumps([{"location": "file.py", "issue": body} for body in formatted]), encoding="utf-8")
+    receipts.append(add(draft, f"--items-file={items_file}"))
+    issue_file.write_text(edited, encoding="utf-8")
+    receipts.append(add(draft, *single))
+    issue_file.write_text(claude_body, encoding="utf-8")
+    claude_receipt = add(claude_draft, *single)
+
+    plans = notes / "plans/2026/11"
+    copied, claude_copied = plans / "03-0201_copied.exec-review.tsv", plans / "03-0202_claude.exec-review.tsv"
+    shutil.copyfile(draft, copied)
+    shutil.copyfile(claude_draft, claude_copied)
+    _commit(notes, "2026-11-04T12:00:00+00:00")
+
+    add_command = "atk review-table add /scratch/draft.exec-review.tsv --round 1 --track exec-review "
+    single_command = add_command + "--location-file /scratch/location --issue-file /scratch/issue.md"
+    expanded_source = (
+        "M=/scratch/work\ncat >/scratch/issue.md <<EOF\n" + expanded.replace("/scratch/work", "$M") + "\nEOF\n" + single_command
+    )
+    formatted_source = (
+        "python3 - <<'PY'\nimport json, pathlib\n"
+        'items = [{"location": "file.py", "issue": f"要約: 対象{i}が欠ける\\n類似見直し完了件数: 3\\n'
+        '検収: 修正後の版で該当箇所の契約を確かめる"} for i in (1, 2)]\n'
+        'pathlib.Path("/scratch/items.json").write_text(json.dumps(items))\nPY\n'
+        + add_command
+        + "--items-file /scratch/items.json"
+    )
+    edited_source = (
+        "cat >/scratch/issue.md <<'EOF'\n"
+        + edited.replace("置換後", "置換前")
+        + "\nEOF\nsed -i 's/置換前/置換後/' /scratch/issue.md\n"
+        + single_command
+    )
+    _body_review(
+        codex / "rollout-reviewer.jsonl",
+        [
+            _shell_event(source, receipt)
+            for source, receipt in zip((expanded_source, formatted_source, edited_source), receipts, strict=True)
+        ],
+    )
+    _body_review(
+        codex / "rollout-lane.jsonl",
+        [_shell_event('python3 -c \'import shutil; shutil.copy("/scratch/draft.exec-review.tsv", "/plans/x")\'', "")],
+        marked=False,
+        model="gpt-6.1-sol",
+    )
+    command = "M=$(cat /scratch/summary)\natk review-table add /scratch/claude.exec-review.tsv --round 1 --track exec-review"
+    write_jsonl(
+        claude / "p/reviewer.jsonl",
+        [
+            {"type": "user", "message": {"role": "user", "content": _ROLE_PROMPT}},
+            {
+                "type": "assistant",
+                "effort": "high",
+                "message": {
+                    "role": "assistant",
+                    "model": "claude-sonnet-5",
+                    "content": [{"type": "tool_use", "id": "add", "name": "Bash", "input": {"command": command}}],
+                },
+            },
+            {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "add", "content": claude_receipt, "is_error": False}],
+                },
+            },
+        ],
+    )
+
+    current = next(event for event in _run(dataset, capsys) if event.get("period") == "current")
+    unknown = {Path(path).name: reason for path, reason in current["unknown_model_reasons"].items()}
+    if with_digest:
+        assert current["by_model"]["codex:gpt-6.2-sol/high"] == {
+            "adopted": 0,
+            "rejected": 0,
+            "transferred": 0,
+            "unanswered": 4,
+            "tables": 1,
+        }
+        assert current["by_model"]["claude:claude-sonnet-5/high"]["tables"] == 1
+        assert "codex:gpt-6.1-sol/high" not in current["by_model"]
+        assert copied.name not in unknown
+        assert claude_copied.name not in unknown
+    else:
+        assert unknown[copied.name] == unknown[claude_copied.name] == "登録を確かめられる担当の記録が無い"

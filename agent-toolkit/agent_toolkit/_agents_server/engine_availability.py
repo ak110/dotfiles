@@ -64,6 +64,13 @@ def codex_quota_exclusion(reason: str) -> bool:
     )
 
 
+def usage_limit_reason(session: SessionState) -> str:
+    if session.engine == "codex":
+        return "usageLimitExceeded"
+    limit_type = session.usage_limit.limit_type if session.usage_limit is not None else None
+    return f"429:{limit_type or 'rate_limit'}"
+
+
 def unavailable_api_status(error: Mapping[str, Any]) -> Any:
     """`apiErrorStatus`が可用性の失敗のHTTPステータスであればその値を、そうでなければ`None`を返す。"""
     status = error.get("apiErrorStatus")

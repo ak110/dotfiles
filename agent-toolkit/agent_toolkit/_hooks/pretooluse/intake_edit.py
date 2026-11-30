@@ -15,21 +15,15 @@ lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 _WORK = "add-awi-by-user"
 _SEEN_INPUT = "intake_edit_notice_input"
 _BOUNDARY = (
-    "`add-awi-by-user.md`「セッション境界」の例外か、ユーザーが今回の要求で実施を明示した変更かを"
+    "`agent-toolkit:add-awi-by-user/SKILL.md`「セッション境界」の例外か、ユーザーが今回の要求で実施を明示した変更かを"
     "確かめてください。どちらでもなければAWIとして起草し、明示があればその要求を作業契約へ記録してから進めてください。"
 )
 
 
 def _active(state: dict, session_id: str) -> dict | None:
-    data = state.get(termination_evidence_state.STATE_KEY)
-    if (
-        isinstance(data, dict)
-        and data.get("session_id") == session_id
-        and data.get("version") == 1
-        and data.get("entry_work") == _WORK
-    ):
-        return data
-    return None
+    if termination_evidence_state.named_work(state, session_id) != _WORK:
+        return None
+    return state[termination_evidence_state.STATE_KEY]
 
 
 def _target(paths: list[str]) -> pathlib.Path | None:

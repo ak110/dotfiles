@@ -3,11 +3,11 @@
 ## モデルとホストの更新時の点検
 
 規範を編集する作業の開始時に、自分のモデルIDとホスト（Claude Code、Codex）のバージョンを、`docs/development/audit-records.md`の最新の「規範の点検記録」と比べる。
-公式ガイドが`agent-basics:writing-standards/references/claude-hooks.md`に挙がっていることは、点検済みの根拠にしない。
+公式ガイドが`agent-basics:agent-document-standards/references/claude-hooks.md`に挙がっていることは、点検済みの根拠にしない。
 
 ### モデルIDの記録がない時
 
-同じモデルの未終了の点検AWIがなければ、規範全体の点検（`agent-toolkit:atk-mode/playbooks/refine-prompt.md`「文書の点検」）を求めるAWIを登録する。
+同じモデルの未終了の点検AWIがなければ、規範全体の点検（`agent-toolkit:refine-prompt/SKILL.md`「文書の点検」）を求めるAWIを登録する。
 モデルの公式ガイドを基準にする。
 モデル別のガイドがなければ提供元の一般ガイドを使い、点検記録へその旨を書く。
 モデル別ガイドが存在するのに同手順書の資料一覧に無ければ、追加をAWIに含める。

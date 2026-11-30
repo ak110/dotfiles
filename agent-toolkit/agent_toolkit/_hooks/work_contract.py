@@ -31,7 +31,7 @@ Claude Codeは`additionalContext`を10,000文字で保存先とプレビュー�
 RETURN_CRITERION = (
     "要求・制約・訂正を含む発話を受けたら、成果物を編集する前に、作業が長引いても目的を見失わないよう、作業契約の「目的」「完遂事項」「守る制約」の該当箇所へ反映してください。"
     "質問、状況照会、継続だけなら更新しない。"
-    "要求の統合・回答後の再開・完了判断は、`agent-toolkit/skills/atk-mode/references/work-contract.md`"
+    "要求の統合・回答後の再開・完了判断は、`agent-toolkit/skills/work-contract/SKILL.md`"
     "「追加入力の統合」「更新する時点」「工程境界での要求と成果の確認」に従ってください。"
 )
 
@@ -223,7 +223,7 @@ def notice(session_id: str, *, budget: int = NOTICE_BODY_LIMIT) -> str | None:
         return (
             f"現行の作業契約は通知の上限{budget}文字を超える。`{path}`を読み、現在の目的・要件を確かめてください。"
             "発話の転記、時刻、経緯、完了した要求、保存済みのAWIへ移した要求が残っていれば、"
-            "`agent-toolkit:atk-mode/references/work-contract.md`「更新する時点」に従って現在の目的・要件だけに書き直してください。"
+            "`agent-toolkit:work-contract/SKILL.md`「更新する時点」に従って現在の目的・要件だけに書き直してください。"
             f"{RETURN_CRITERION}"
         )
     return f"現行の作業契約（機械生成の参照資料。原本: `{path}`）:\n{body}\n\n{RETURN_CRITERION}"

@@ -82,7 +82,7 @@ def test_compaction_delivers_the_contract_body(
     assert "目的: A全体" in output
     context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
     assert "「更新する時点」" in context
-    assert "`agent-toolkit/skills/atk-mode/references/work-contract.md`「追加入力の統合」" in context
+    assert "`agent-toolkit/skills/work-contract/SKILL.md`「追加入力の統合」" in context
 
 
 @pytest.mark.parametrize("initial_prompt", [None, "調査を進めて", '<atk-auto source="process-loop">/goal 作業</atk-auto>'])

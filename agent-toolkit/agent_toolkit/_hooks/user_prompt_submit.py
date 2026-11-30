@@ -15,7 +15,7 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 セッション名はUserPromptSubmitのコマンドhookが通常状態から設定する。
 
 例示の語（「例えば」「たとえば」「例として」）を含む実ユーザー発話では、経過時間と状態によらず、
-`agent-toolkit:atk-mode/playbooks/user-utterance.md`「原文の保持と取り込み」の所在を示し、
+`agent-toolkit:interpret-user-input/SKILL.md`「原文の保持と取り込み」の所在を示し、
 原文の対象と例示の関係を判断させる。調査を求める語（「確認」「調査」「見直」など）も含む発話では、
 調査を分担するかの比較も求める。判定はコードブロック、インラインコードおよび
 引用行を除いた本文の部分文字列の一致だけで行い、範囲語の有無は判定に含めない（範囲語は「など」「とか」のような
@@ -157,7 +157,7 @@ def _entry_work_notice(session_id: str, full_name: str, arguments: str | None) -
     return informational(
         _llm_notice(
             f"起動入力の先頭の語 `{work}` は作業の指定である。"
-            f"`agent-toolkit:atk-mode/playbooks/{work}.md` を読み、その手順に従ってください。"
+            f"スキル`agent-toolkit:{work}`を起動し、その手順に従ってください。"
             f"{mode_notice}指定の後ろにある本文だけを入力として扱ってください。"
         )
     )
@@ -193,12 +193,14 @@ def main(payload_text: str) -> int:
     full_name, arguments = skill_modes.resolve_work(typed_name, arguments) if not delegated else (typed_name, arguments)
     named_by_entry = full_name != typed_name
     work = full_name.removeprefix("agent-toolkit:")
+    # 入口を介さない`/<作業>`の直接の起動も、本人が作業を名指しした入力として記録する。 pyfltr: allow-comment
+    named_work = work if named_by_entry else None if delegated else skill_modes.entry_work(typed_name)
 
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
     try:
-        if is_normal_prompt and named_by_entry and not payload.get("agent_id"):
-            termination_evidence.observe_user(payload_text, entry_work=work)
+        if is_normal_prompt and named_work is not None and not payload.get("agent_id"):
+            termination_evidence.observe_user(payload_text, entry_work=named_work)
         else:
             termination_evidence.observe_user(payload_text)
     except (OSError, ValueError, TypeError, KeyError) as error:

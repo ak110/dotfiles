@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import (
     agents_wait,
     backends,
     codex,
+    launch_prompts,
     launch_requests,
     manager,
     mcp_tools,
@@ -33,17 +34,15 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.parametrize(
-    ("role", "category", "exec_lane"),
+    ("role", "category"),
     [
-        ("exec.subagent.md", "レーン担当", True),
-        ("exec.subagent.md", "CI修正担当", False),
-        ("add-wi.subagent.md", "レーン担当", False),
+        ("exec.subagent.md", "レーン担当"),
+        ("exec.subagent.md", "CI修正担当"),
+        ("add-wi.subagent.md", "レーン担当"),
     ],
 )
 @pytest.mark.asyncio
-async def test_execute_default_is_medium_and_recognizes_only_the_exec_lane_role(
-    tmp_path, monkeypatch, role, category, exec_lane
-):
+async def test_execute_default_uses_high_effort_for_codex(tmp_path, monkeypatch, role, category):
     async def check_plugin_commands(_cwd):
         return None
 
@@ -51,10 +50,9 @@ async def test_execute_default_is_medium_and_recognizes_only_the_exec_lane_role(
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", raising=False)
     async with manager.AgentsServerManager(None) as current:
 
-        async def codex_candidate(stage, **kwargs):
-            selected = kwargs.get("exec_lane", False)
-            assert stage == "execute" and selected is exec_lane
-            candidates = atk_config.parse_unresolved_model_candidates(stage, exec_lane=selected)
+        async def codex_candidate(stage, **_kwargs):
+            assert stage == "execute"
+            candidates = atk_config.parse_unresolved_model_candidates(stage)
             codex_candidates = [(engine, "test", effort) for engine, _, effort in candidates if engine == "codex"]
             return codex_candidates, {}, codex_candidates[0]
 
@@ -69,7 +67,7 @@ async def test_execute_default_is_medium_and_recognizes_only_the_exec_lane_role(
             startup_inputs={"担当種別": category},
         )
         assert response["engine"] == "codex"
-        assert current.sessions[response["session_id"]].effort == "medium"
+        assert current.sessions[response["session_id"]].effort == "high"
 
 
 @pytest.mark.parametrize("first_engine,selected_engine", [("codex", "claude"), ("claude", "codex")])
@@ -102,7 +100,7 @@ async def test_advice_request_notice_follows_selected_candidate(tmp_path, first_
         assert (completion in selected.prompts[0]) is (selected_engine == "codex")
         assert response["engine"] == selected_engine
         if selected_engine != "codex":
-            assert "agent-toolkit:atk-mode/playbooks/advice-request.md" in selected.prompts[0]
+            assert launch_prompts.ADVICE_REQUEST_NOTICE in selected.prompts[0]
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
@@ -327,6 +325,8 @@ async def _start_execute_task(cwd: pathlib.Path) -> dict[str, Any]:
 @pytest.mark.asyncio
 async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """全候補が型付きの事前判定で不成立のとき、候補ごとの理由と次の操作を公開startの失敗で返す。"""
+    monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")  # pylint: disable=protected-access
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
     async with manager.AgentsServerManager(None) as current:
         probes = {engine: UnavailableProbeBackend(current.sessions, engine) for engine in ("codex", "claude")}
@@ -370,7 +370,8 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Codexが利用上限で試す接続先を持たない起動は、次のengineの候補で起動し、除外の理由と解除予定を応答へ載せる。"""
-    monkeypatch.setenv(atk_config._config_env_name("codex_worker_connections"), "subscription")  # pylint: disable=protected-access
+    monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")  # pylint: disable=protected-access
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
     clients: list[_UsageLimitedCodexClient] = []
     for _ in range(2):
@@ -393,7 +394,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
             reason = excluded[0]["reason"]
             assert "利用上限" in reason and "上限種別=seven_day" in reason
             assert "解除予定=2033-05-18T03:33:20+00:00" in reason
-            assert "`codex_worker_connections`に他の利用可能な接続先が無い" in reason
+            assert "他に利用可能なCodex接続先が無い" in reason
             assert len(selected.start_calls) == 1
     quota_checks = ["config/read", "account/read", "account/rateLimits/read"]
     for client in clients:

@@ -71,7 +71,7 @@ def test_reader_fit_result_reads_front_loaded_and_legacy_targets(tmp_path: pathl
 def _reader_fit_session(tmp_path: pathlib.Path) -> tuple[state.SessionState, str]:
     target = tmp_path / "対象.md"
     target.write_text("# 対象\n本文\n", encoding="utf-8")
-    role = pathlib.Path(__file__).resolve().parents[2] / "skills/atk-mode/roles/reader-fit-review.subagent.md"
+    role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "reader-fit-review")
     _, prompt, kind, _ = launch_requests.task_document_request(
         str(role),
         {

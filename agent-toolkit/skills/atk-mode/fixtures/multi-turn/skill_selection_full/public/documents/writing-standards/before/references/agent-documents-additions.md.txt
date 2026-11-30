@@ -2,8 +2,8 @@
 
 規範を改訂する担当が判断に必要な目的と条件を保ち、読み手のエージェントが作業に合う規定を選んでユーザーの意図に沿って動けるようにする。
 本書は、規範の不足や誤適用に対処してエージェント向け文書の規定を足す・改める時と、文書の記述量を点検・削減する時の基準である。
-主に原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）の適用である。
-費用の比べ方は原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）に従う。
+主に原則9（`agent-basics:quality-principles/references/subtraction.md`）の適用である。
+費用の比べ方は原則2（`agent-basics:quality-principles/references/qcd.md`）に従う。
 問題への対処として規定を足す・改める前に、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
 
 ## 規範追記時の判定
@@ -18,14 +18,14 @@
 
 仕組みで同じ行動を確実かつ低費用に守れると確認できた場合は、重複する散文を削る。
 判断基準と実行できない時の必要な案内は保つ。
-改善の投資先は`agent-basics:writing-standards/references/design-heuristics.md`「設計案の予備選別」の順に比べる。
-改訂案が将来増やす作業量と保守の費用は、採用の前に`agent-basics:writing-standards/references/design-heuristics.md`「案の採否と実施順の判定」で比べる。
+改善の投資先は`agent-basics:design-standards/references/design-heuristics.md`「設計案の予備選別」の順に比べる。
+改訂案が将来増やす作業量と保守の費用は、採用の前に`agent-basics:design-standards/references/design-heuristics.md`「案の採否と実施順の判定」で比べる。
 規範・警告・hook・検査・CLIの判定などが行動を起こす条件を新設・変更する時は、その条件が必要な対応を促す場面と、不要な読込・警告・確認・停止を繰り返す場面を挙げる。
 見逃しの不利益と誤適用の継続費用を同じ比較に含め、必要な品質を保つ適用の境界を採用の前に決める。
-進行を止める判定（遮断、終了コード1、保存の拒否など）は、`agent-basics:writing-standards/references/design-heuristics.md`「進行を止める判定の条件」も満たす。
+進行を止める判定（遮断、終了コード1、保存の拒否など）は、`agent-basics:design-standards/references/design-heuristics.md`「進行を止める判定の条件」も満たす。
 規範案では、一般知識は価値・観点・代表語・短い確認項目で想起させ、固有のパス・公開契約・認可の条件と硬い制約は具体的に残す。
 成果物への記載を義務付ける条文は、その記載を読む主体と利用目的を同じ条文に書き、示せない場合は作成者が対象を確かめる記述にとどめる。
-規範の置き場所は`agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」に従う。
+規範の置き場所は`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」に従う。
 
 ### 専門分野の規範を設計する
 
@@ -63,7 +63,7 @@
   削除する時は、削除条件の文面に加え、対象の節・警告の種類・実際に観測された値が削除後も必要な状態を満たすかを確かめ、同じ粒度で比べられなければ規範を残して条件の記述を直す。
 - 品質要件は、生成側（起草と実装の完了条件）と検出側（レビューの観点、自動チェック）の双方へ同時に足す（努力目標）。
   再発防止のセルフチェック観点が`agent-basics:bugfix/references/prevention.md`「差分を契機にする確認項目」に当たる場合だけは、検出側に置く。
-- 複数の対象の調査と起草は、同じ担当が似た対象から順に処理して知見を再利用する構成を初期案とし、分担は`agent-basics:writing-standards/references/design-heuristics.md`「案の採否と実施順の判定」に従って選ぶ。
+- 複数の対象の調査と起草は、同じ担当が似た対象から順に処理して知見を再利用する構成を初期案とし、分担は`agent-basics:design-standards/references/design-heuristics.md`「案の採否と実施順の判定」に従って選ぶ。
   成果物の作成担当と文脈を共有しない担当によるレビューと、書込の所有権に基づく分担は保つ。
 - 計画やレビューの契約に詳細（実装の順序・作業単位の分割・個別のコマンドなど）を書くのは、既存の規範や確定した外部仕様から一意に導けない場合と、誤ると安全性・データ保全・公開契約・権限の境界を損なう場合に限る。
 
@@ -81,7 +81,7 @@
   品質に影響する問題への対処として規定を足した場合は、努力目標の標示によらず、既存の対象の修正範囲と完了を同スキルの問い5と問い7（確認）で決める。
 - 同じ事象に相反する判断を下す条文は、同じ変更で書き換えるか優先順位を明示して解消し、別リポジトリの所管ならその担当へ変更を引き継ぐ。
 - 規定を新設・強化した場合は、努力目標かを問わず、その規定が適用される既存の成果物（追加の前に作られ、追加後も使われるものを含む）も確かめる。
-  根拠は原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）にある。
+  根拠は原則9（`agent-basics:quality-principles/references/subtraction.md`）にある。
   作業権限の範囲内の違反はそのセッションで直し、範囲外は担当へ引き継ぐ。
 
 ## 文書記述量の管理
@@ -99,7 +99,7 @@
 採否を決める読者へ、提案ごとに対象ファイル・該当の文言・観点・根拠・行動への影響・具体的な修正案を示す。
 修正案で承認範囲や権限が広がるかも示し、広がる提案は必要な承認を得てから適用する。
 比べていない削減の候補は仮説として分け、点検だけを依頼された場合は提案の一覧を返して終える。
-重複した文を圧縮・削除する時も、各文書の冒頭の目的（`agent-basics:writing-standards/references/agent-documents-basics.md`「冒頭の責務と目的」）は判断に要る記述として残し、全体の量を理由に削らない。
+重複した文を圧縮・削除する時も、各文書の冒頭の目的（`agent-basics:agent-document-standards/references/agent-documents-basics.md`「冒頭の責務と目的」）は判断に要る記述として残し、全体の量を理由に削らない。
 
 ### 記述量の水準
 
@@ -108,7 +108,7 @@
 読込の負担は、変更が増減させる常時の配送と、影響する作業で条件が成立して実際に読む範囲を分けて比べる。
 常時の配送を増やす変更や、変更前から読む作業を含めて実際に読む範囲を広げる変更は、その作業の判断や操作に必要かを見直す。
 上限以下のファイルでは、行数の測定・見積もり・記録・削減を省く。
-上限を超えた時の整理は`agent-basics:writing-standards/references/implementation-time.md`「lintと機械チェック」に従い、整理後の水準は常時の合否の上限とは別に扱う。
+上限を超えた時の整理は`agent-basics:coding-standards/references/implementation-time.md`「lintと機械チェック」に従い、整理後の水準は常時の合否の上限とは別に扱う。
 容量のための移設でも、必須の意味・認可・公開契約・起動時の説明・判断の前に全文を読める状態を保ち、読みにくい圧縮を避ける。
 
 ### 必要な場面へ移す
@@ -127,7 +127,7 @@
 
 ### 削減の判定根拠
 
-簡略化・統合・移設では、配置や形式が利用側の判断で果たす機能（同時の比較・区別・実行の契機・責務）が、変更後の利用場面で保たれるかを`agent-basics:writing-standards/references/design-heuristics.md`「設計品質の劣化確認」で判定する。
+簡略化・統合・移設では、配置や形式が利用側の判断で果たす機能（同時の比較・区別・実行の契機・責務）が、変更後の利用場面で保たれるかを`agent-basics:design-standards/references/design-heuristics.md`「設計品質の劣化確認」で判定する。
 別の節に同じ情報があるだけの場合は、機能を保った根拠から除く。
 大きな削減では、削る前・削った後・対象の文書なしの3条件を、課題・初期状態・モデル・effort・起動の引数・評価基準をそろえて新しい文脈で試す（努力目標。費用がかかるため）。
 試した場合は、削った後が要件の充足と判断の内容の両方で同等以上の時だけ採用し、文書なしでも同等だった記述は、課題がその状況を含むことを確かめて削除の候補にする。

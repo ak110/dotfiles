@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import launch_requests, mcp_tools, model_override, tool_descriptions
 from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 from agent_toolkit._testing.agents_server_support import (
     _MODE_INPUT_CASES,
@@ -251,8 +252,8 @@ async def test_start_rejects_missing_and_mixed_mode_inputs_before_creating_sessi
 @pytest.mark.parametrize(
     ("mode", "model_type"),
     [
-        ("delegate", "orchestrate"),
-        *((mode, model) for mode in ("explore", "write", "shell") for model in ("execute", " execute ", "orchestrate")),
+        ("delegate", "cli"),
+        *((mode, model) for mode in ("explore", "write", "shell") for model in ("execute", " execute ", "orchestrate", "cli")),
     ],
 )
 @pytest.mark.asyncio
@@ -412,7 +413,7 @@ async def test_start_uses_configured_write_without_model_override(
     manifest = tmp_path / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir()
     manifest.write_text('{"name": "agent-toolkit"}', encoding="utf-8")
-    task = tmp_path / "skills" / "atk-mode" / "roles" / "draft.subagent.md"
+    task = task_documents.role_document_directory(tmp_path) / "draft.subagent.md"
     task.parent.mkdir(parents=True)
     task.write_text(
         "---\nmode: write\nmodel_type: write\nusage: chores\n"

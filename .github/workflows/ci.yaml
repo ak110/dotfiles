@@ -370,11 +370,17 @@ jobs:
           native: 'true'
         if: needs.common-ci-owner.outputs.owns == 'true'
       - name: Python 3.15 pytest以外の検査
+        id: pyfltr
         if: needs.common-ci-owner.outputs.owns == 'true'
         env:
           CLAUDE_SETTINGS_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
           DOTFILES_FILE_LINES_ALL: "1"
-        run: pyfltr ci --disable=pylint,pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types
+        # テキストの要約は標準出力に保ち、注釈の入力をJSONLでファイルへ書く。
+        run: pyfltr ci --disable=pylint,pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
+      - name: 失敗した検査を注釈に出す
+        # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
+        if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}
+        run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci
@@ -409,8 +415,13 @@ jobs:
           native: 'false'
         if: needs.common-ci-owner.outputs.owns == 'true'
       - name: Python 3.15 循環import検査
+        id: pyfltr
         if: needs.common-ci-owner.outputs.owns == 'true'
-        run: pyfltr ci --commands=pylint
+        run: pyfltr ci --commands=pylint --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl"
+      - name: 失敗した検査を注釈に出す
+        # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
+        if: ${{ failure() && steps.pyfltr.outcome == 'failure' }}
+        run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci
@@ -508,6 +519,12 @@ jobs:
           if [[ "$baseline" == true && -s .testscope/map.json && -s .testscope/pyfltr.json ]]; then
             echo "impact_baseline=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: 失敗した試験を注釈に出す
+        # pyfltrを通らない経路もあるため、両経路で書くJUnit XMLから注釈を作る。
+        if: ${{ failure() && steps.pytest.outcome == 'failure' && steps.pytest.outputs.junit != '' }}
+        env:
+          JUNIT: ${{ steps.pytest.outputs.junit }}
+        run: uv run --frozen python scripts/ci_annotations.py junit "$JUNIT"
       - name: pytest 直下のJUnit XMLを保存
         # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
         if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.junit != '' }}
@@ -576,7 +593,12 @@ jobs:
             echo "artifact=pytest-toolkit-junit-$shard"
           } >> "$GITHUB_OUTPUT"
           # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のjobが担うため、常時対象の追加を外す。
-          pyfltr ci --no-always-targets --commands=pytest --pytest-args="-v --maxfail=0 --junitxml=$junit --test-shard=$TEST_SHARD" agent-toolkit
+          pyfltr ci --no-always-targets --commands=pytest --pytest-args="-v --maxfail=0 --junitxml=$junit --test-shard=$TEST_SHARD" \
+            --output-format=jsonl --output-file="$RUNNER_TEMP/pyfltr.jsonl" agent-toolkit
+      - name: 失敗した検査を注釈に出す
+        # runの概要へ失敗した検査と箇所を出し、ログの末尾を読まずに原因を特定できるようにする。
+        if: ${{ failure() && steps.pytest.outcome == 'failure' }}
+        run: uv run --frozen python scripts/ci_annotations.py pyfltr "$RUNNER_TEMP/pyfltr.jsonl"
       - name: pytest toolkitのJUnit XMLを保存
         # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
         if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.junit != '' }}

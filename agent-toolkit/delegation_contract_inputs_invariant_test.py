@@ -185,7 +185,7 @@ def test_recipient_read_by_launched_recipient_is_assigned_and_needs_parent_input
     task.write_text(
         task.read_text(encoding="utf-8")
         + "\n## 読込表\n\n| 時点 | 資料 |\n| --- | --- |\n"
-        + "| 統合の指示 | `${CLAUDE_PLUGIN_ROOT}/skills/atk-mode/roles/merge.subagent.md` |\n",
+        + f"| 統合の指示 | `${{CLAUDE_PLUGIN_ROOT}}/{task_documents.ROLE_DOCUMENT_DIRECTORY}/merge.subagent.md` |\n",
         encoding="utf-8",
     )
     (roles / "merge.subagent.md").write_text(
@@ -397,12 +397,13 @@ def test_delegated_launch_parent_must_be_in_read_table(tmp_path: pathlib.Path) -
     roles = _write_pair(tmp_path, parent_body=_parent_body())
     recipient = roles / "task.subagent.md"
     original = recipient.read_text(encoding="utf-8")
-    instruction = "\n## 探索\n\n`${CLAUDE_PLUGIN_ROOT}/skills/atk-mode/roles/task.parent.md`に従って担当を起動する。\n"
+    parent = f"`${{CLAUDE_PLUGIN_ROOT}}/{task_documents.ROLE_DOCUMENT_DIRECTORY}/task.parent.md`"
+    instruction = f"\n## 探索\n\n{parent}に従って担当を起動する。\n"
     recipient.write_text(original + instruction, encoding="utf-8")
     error = "起動手順の読込が欠けている: task.subagent.md -> task.parent.md"
     assert error in _contract_errors(tmp_path)
     recipient.write_text(
-        original + "\n## 読込表\n\n| 起動前 | `${CLAUDE_PLUGIN_ROOT}/skills/atk-mode/roles/task.parent.md` |\n" + instruction,
+        original + f"\n## 読込表\n\n| 起動前 | {parent} |\n" + instruction,
         encoding="utf-8",
     )
     assert error not in _contract_errors(tmp_path)
@@ -465,7 +466,7 @@ def test_startup_inputs_named_by_documents_are_declared() -> None:
         ("メインが準備済みの資源記録と統合先のworktreeを初回の起動時に渡す。", "入力名（バッククォート）で書いていない"),
         ("メインが`統合先worktree`を初回の起動時に渡す。", "`統合先worktree`はexecの入力宣言に無い"),
         ("メインが`担当種別`を初回の起動時に渡す。", None),
-        ("`レーン開始時刻`は`agent-toolkit:atk-mode/roles/lane-integration.subagent.md`の起動時に受け取った値を使う。", None),
+        ("`レーン開始時刻`は`agent-toolkit:delegate/roles/lane-integration.subagent.md`の起動時に受け取った値を使う。", None),
         ("`選定結果`は条件が成立した時に読む。", None),
     ],
 )

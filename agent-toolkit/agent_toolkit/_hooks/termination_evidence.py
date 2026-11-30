@@ -19,6 +19,7 @@ lazy from agent_toolkit._hooks.termination_evidence_operations import (
     published_git_operations,
 )
 lazy from agent_toolkit._hooks.termination_evidence_state import (
+    NAMED_WORK_KEY,
     STATE_KEY,
     _compact,
     _current_work,
@@ -80,6 +81,7 @@ def observe_user(payload_text: str, *, entry_work: str | None = None) -> None:
         _store_input(data, reference, prompt, human=human, offset=_position(payload))
         if human and entry_work is not None:
             data["entry_work"] = entry_work
+            data[NAMED_WORK_KEY] = entry_work
         _compact(data)
         return state
 

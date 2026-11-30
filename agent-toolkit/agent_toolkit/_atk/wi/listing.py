@@ -691,7 +691,7 @@ def progress_wi_snapshot(
     if not saved and not include_current:
         return None
     if include_current and (registered is None or branch_settings is None):
-        settings = _config_settings.repository_settings(read_only=True)
+        settings = _config_settings.repository_settings()
         if registered is None:
             registered = _config.resolve_configured_repositories(settings=settings)
         if branch_settings is None:

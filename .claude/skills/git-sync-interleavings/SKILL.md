@@ -1,5 +1,5 @@
 ---
-verified-digest: 9aa6c7922bb821516c1ca41f630bc142b9d311d2298f2ad437488dbe60b5ad31
+verified-digest: 6b250a8b8c9558aaafcb0b311c40d100ae84518207b36b19ea223adaefaeb23f
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -27,7 +27,7 @@ verifies:
 
 ## 実行
 
-裏の同期の停止位置を固定した補助試験も行う。
+裏の同期（`wi/background_sync.py`のworkerが、WIの操作とは別にremoteと受信・送信する処理）の停止位置を固定した補助試験も行う。
 この試験だけで網羅検査を代用しない。
 
 ```bash
@@ -49,6 +49,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   既知かどうかは手順の列ではなく性質名で判定し、`separate-clones`の「性質1（操作の終了時）」の違反は数えて続ける。
   変数が無ければ全て`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
 - 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
+  改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」が定める。
   シナリオを2つのプロセスへ分けて同時に起動すると、実時間は約8分になる。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、違反した性質、終了状態の分布、性質ごとの最初の反例（主体ごとの手順の列）である。
@@ -61,7 +62,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   共有しないcloneへの操作と、ロックの保持者のそのcloneへの操作は止めずに続けて実行する。
   配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無の照会も停止の対象外とする。
   ロックの外の操作は性質「共有cloneの操作はロックの内側」の違反として記録する。
-- sleep setは別の資源への操作やremoteの読み取り同士の重複探索を省く。
+- sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やremoteの読み取り同士の重複探索を省く。
   参照を変えなかった`push`は実行後に読み取りとして報告し、分岐点に戻るときの判定には実行前の操作種別を使う。
   等価と記された実行も最後まで進め、性質を判定して順序数に含める。
   workerを含む時は、remoteへの操作と共有cloneへの操作を独立とせずに列挙する。
@@ -76,8 +77,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   明示同期も同じGit同期と排他の関数を使う。
 - 対象の関数は次のとおりである。
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`_recover_matching_tree_divergence`、`_recover_redundant_divergence`、`ensure_not_rebasing`。
+  - `git_sync.py`のrebaseを担う`_rebase_onto_upstream`と`continue_shared_settings_rebase`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`_redundant_terminal_divergence`。
   - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の統合、確定したOIDの送信。
+- 項目はWIのファイルで、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
+  その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、pushは参照を1回で更新する。
   参照のロックの競合による失敗、通信・認証の失敗と時間切れ、ロックの待機上限、操作の途中のプロセスの停止は範囲外とする。
   更新回数の上限を超える継続的な書き込みと、Windowsでのプロセス起動の違いも範囲外とする。
@@ -99,7 +103,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 ## シナリオと結果
 
 2026年11月19日の結果（同期したcommitで実行）。
-主体A・B・Dは`atk`の更新、Cは別ホストのcommitで、`x`・`y`・`z`はcloneの名前である。
+主体A・B・Dは`atk`の更新（DはAと同じcloneを使う3つ目の主体）、Cは別ホストのcommitで、`x`・`y`・`z`はcloneの名前である。
 
 | シナリオ（テストのID） | 主体と項目 | 順序 | 所要時間 | 結果 |
 | --- | --- | ---: | ---: | --- |
@@ -160,6 +164,8 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
     この性質を加える前の検査は、この変異でも`conflict`の403通り全てで違反なしと判定した。
     この変異は複製の代わりに、読み込んだ`git_sync`の2つの関数だけを変異後の定義へ差し替えるpytestのプラグインで適用した。
   - 変異を戻した複製は、worktreeと同じ内容であることを`diff`で確かめ、`shared-clone`で元の結果（17通り、違反なし）へ戻った。
+- 2026年12月1日に、共有設定の合成を加えた`git_sync.py`・`background_sync.py`で全シナリオを実行し、性質は全て成立した（`separate-clones`の既知の反例を除く）。
+  一時複製の`config_shared_merge.continue_rebase`を、共有設定に限らず全ての競合を載せ直すcommit側で解決するよう変異させると、`conflict`の10通り目で性質2（内容の衝突で止まる）が破れた。
 - workerの場合は一時複製の`background_sync.py`のrebaseに`-Xtheirs`を加えた。
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。

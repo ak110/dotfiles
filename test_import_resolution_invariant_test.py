@@ -13,6 +13,7 @@ import pytest
 from scripts.verification_scan_rules import local_import_exists, scan_files
 
 _ROOT = pathlib.Path(__file__).resolve().parent
+_SHARDS = 4
 
 
 @functools.cache
@@ -26,6 +27,15 @@ def _installed_search_path() -> tuple[str, ...]:
         encoding="utf-8",
     )
     return tuple(json.loads(result.stdout))
+
+
+@functools.cache
+def _tracked_tests() -> tuple[pathlib.Path, ...]:
+    return tuple(scan_files(__file__))
+
+
+def _shard(tests: tuple[pathlib.Path, ...], shard: int) -> list[pathlib.Path]:
+    return list(tests[shard::_SHARDS])
 
 
 def _ordinary_imports(tree: ast.Module) -> set[str]:
@@ -71,15 +81,30 @@ def _violations(root: pathlib.Path, tests: list[pathlib.Path], search_path: tupl
 
 
 @pytest.mark.cpu_limit(
-    9.5, reason="全追跡試験のASTと導入済み検索パスを照合し、実行組合せ依存のimportを検出する（Linux CI CPU4.422秒）"
+    2.0,
+    reason=(
+        "追跡試験の1/4のASTと導入済み検索パスを照合し、実行組合せ依存のimportを検出する全量検査の1片"
+        "（分割前の全体でLinux CI CPU4.422秒）"
+    ),
 )
-def test_tracked_tests_resolve_imports_without_run_state() -> None:
-    violations = _violations(_ROOT, scan_files(__file__), _installed_search_path())
+@pytest.mark.parametrize("shard", range(_SHARDS))
+def test_tracked_tests_resolve_imports_without_run_state(shard: int) -> None:
+    """追跡試験を分けた1片を検査する。判定はファイルごとに閉じる。  pyfltr: allow-comment
+
+    全量を1つの試験で解析すると単独で6.5〜12秒かかり、負荷下で10秒の上限を超えた。
+    """
+    violations = _violations(_ROOT, _shard(_tracked_tests(), shard), _installed_search_path())
     assert not violations, (
         "別ディレクトリのモジュールを裸の名前でimportしている。"
         "次の操作: 公開されたCLI（`agent_toolkit._atk.run_script.dispatch`など）経由で呼ぶか、"
         "テスト自身で`sys.path`へ対象ディレクトリを明示的に加える: " + ", ".join(violations)
     )
+
+
+def test_shards_cover_every_tracked_test() -> None:
+    tests = _tracked_tests()
+    assigned = [test for shard in range(_SHARDS) for test in _shard(tests, shard)]
+    assert sorted(assigned) == sorted(tests), "分割のどのケースにも入らないか、複数のケースに入るファイルがある"
 
 
 def test_cross_directory_import_is_reported(tmp_path: pathlib.Path) -> None:

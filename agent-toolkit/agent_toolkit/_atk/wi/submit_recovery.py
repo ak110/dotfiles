@@ -30,7 +30,7 @@ def save(notes: pathlib.Path, run: dict[str, Any], path: pathlib.Path) -> None:
         f"`atk wi submit --resume {identifier}`で同じ実行を再開し、完了と報告の同期を確かめる。\n"
         "確認UWIが未回答なら、その回答と解除条件を満たしてから再開する。\n"
         "元会話や残時間が不足する場合の引き継ぎは、"
-        "`agent-toolkit:atk-mode/playbooks/wi-submission.md`「失敗・再開・保持」に従う。\n\n"
+        "`agent-toolkit:draft-wi/references/wi-submission.md`「失敗・再開・保持」に従う。\n\n"
         "## 完成条件\n\n"
         "受付の全要求の処置と報告の同期が完了するか、未完了の要求と保存済みWIを"
         "引き継いだ担当・再開時機が確定し、ユーザー固有の判断だけが確認UWIに残っている。\n"

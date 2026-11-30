@@ -1,6 +1,6 @@
 # agents_serverの共有状態と読み書きの担当：セッション登録と再開・解放
 
-会話の少量取得の基準は`agent-toolkit:atk-mode/references/work-contract.md`「会話の少量取得」にある。
+会話の少量取得の基準は`agent-toolkit:work-contract/SKILL.md`「会話の少量取得」にある。
 
 ## セッション登録と再開・解放
 
@@ -26,7 +26,7 @@ raw資源の生成元は受付先の変更で書き換えない。
 | 記録済み実行の停止で回収できなかった所有対象と回収（親による待機）を確認できなかった直接の子（それぞれPIDと起動時刻）、生成停止を確認できなかった理由 | `<状態ディレクトリ>/recorded-process-reclaim/<起点のpid>-<起点の起動時刻>.json` | `recorded_process.stop_recorded_executor`（同じ起点の再停止で回収を再試行）、`session_registry.resolve`（記録した対象が残る委譲先CLIか未確認の理由を持つ記録を生存中として扱い、終了の推定を止める。回収待ちの直接の子はzombie表示でも同じPID世代が残る間は残るとみなす）、`run_skill_state.RecordWriter.finish`（回収待ちが残る間は実行記録のPID世代を消さず、`atk run-skill --resume`の再試行へ渡す） | `recorded_process.stop_recorded_executor`が残存・未確認の時に保存し、`atk run-skill`が起動した子を直接停止して回収できなかった時は`recorded_process.retain_unreclaimed`が同じ形式で保存する。残存は回収を確認した時と記録した対象が全て終了していた時に削除する。回収待ちの直接の子は、強制終了の後に同じPID世代の消滅を確かめるまで残す。生成停止を確認できなかった理由は再試行で解消しないため、運用者がこの実行の残存プロセスが無いことを確かめてから記録を削除するまで残す。書込は`reclaim_records`が原子的に行う |
 | マシン全体の同時稼働数の上限による起動待ちと許可直後の起動（依頼したプロセスのPID、委譲元`host_session_id`、待機の更新時刻または許可時刻） | `<状態ディレクトリ>/admission/<依頼時刻>-<pid>-<uuid>.json`と排他用の`.lock` | `_agents_server/admission.py`（`start`と止まったsessionを動かす追送の待機）、進捗点検hook（作業中の数と起動待ちの表示） | `admission.acquire`が依頼時に作成し、待機中は照会ごとに更新して許可時に許可時刻へ書き換える。起動処理の終了時に削除する。依頼プロセスの消失、30秒更新の無い待機、60秒を過ぎた許可は照会側が削除して枠を解放する。作業中の数は各ルートの状態ファイルの`starting`・`running`から、`atk agents wait`の待機run（ルートの`wait-results/<状態ファイル名>/`）が実行中の委譲元と子の起動の許可を待っている委譲元を除いて数える。上限は許可時点で判定し、許可後に依頼元が作業を続ける場合の依頼元1件あたり最大1の一時超過を許容する |
 | 登録簿と結果待ちの記録の派生値（委譲元、cwd、起動単位、保留・再開予約・解放の真偽、未回収の対象） | `<状態ディレクトリ>/agents-server/sessions-index.json`と`wait-results-index.json` | `_common/registry_index.py`（子・子孫・保留の照会、掃引の保護、レーンの使用判定） | 照会した各プロセスが、識別（inode・更新時刻・大きさ）か派生値を計算するコードの版が変わったファイルだけを解析し直して全体を置き換える。書込から2秒以内のファイルは保存しない。再生成できる値であり、壊れた索引と別のコードの索引は使わない |
-| 終了済み委譲sessionの解放要求と結果 | `<状態ディレクトリ>/agents-server/sessions/<uuid>.release-request`、結果確定後は`.release-request-result` | レーン回収CLIと所有MCPサーバー | CLIが要求IDを保存し、所有MCPが終了状態と所有関係を再確認して結果保持付きの停止を実行する。結果は同じ要求記録へ保存し、待機終了とは独立した期限掃引で回収する。旧版の結果は同じIDの`.release-response`を使う |
+| 終了済み委譲sessionの解放要求と結果 | `<状態ディレクトリ>/agents-server/sessions/<uuid>.release-request`、結果確定後は`.release-request-result` | レーン回収CLIと所有MCPサーバー | CLIが要求IDを保存し、所有MCPが終了状態と所有関係を再確認して結果保持付きの停止を実行する。結果は同じ要求記録へ保存し、待機終了とは独立した期限掃引で回収する。結果の無いまま期限から60秒を過ぎた要求は、全ての所有MCPが巡回で読み直し続けないよう、読んだ所有MCPが削除する。旧版の結果は同じIDの`.release-response`を使う |
 
 | 対象 | モジュール |
 | --- | --- |
@@ -85,13 +85,14 @@ MCPサーバーのメモリー上の値を正とし、状態ファイルやセ�
 プロンプト送信前の事前確認処理や委譲プロンプト生成CLIも、既存の`prompt`や`followup_prompts`を参照して、今回の入力がエージェントの役割宣言に沿っているかを検証する。
 CLIは登録済みのセッション情報や既存の起動・ログ記録への参照を利用し、既存の保存先へ情報を集約する。
 参照先のパスの内容が更新された場合でも、その時点で必要な入力を保持する。
-`handoff_from`を指定して起動した場合は、前任の作業ディレクトリ（cwd）と後任に適用したモデル種別（model_type）をレスポンスに含める。
+`handoff_from`を指定して起動した場合は、後任の作業ディレクトリ（cwd）と後任に適用したモデル種別（model_type）をレスポンスに含める。
+cwdは`cwd`の指定があればその場所、なければ前任の作業ディレクトリである。
 前任の起動で候補列を直接指定していた場合、その値は省略時に継承しない。
 PostToolUseフックはこの引き継ぎ起動時に限りレスポンスから両方の値を取得し、後任エージェントの待機対象とタスク種別を記録する。
 通常の起動時には、指定された入力のcwdとmodel_typeを検証して受け付ける。
 引き継ぎに必要な会話ログの抽出には、`atk run-script session-review-prepare`の`--conversation-only`オプションを使用する。
 指定した記録から会話のbundleを生成し、候補文書、比較資料、統計データの生成とfailure ledgerの更新を省く。
-少量表示と保存済みbundleからの継続取得は、`agent-toolkit:atk-mode/references/work-contract.md`「会話の少量取得」に従う。
+少量表示と保存済みbundleからの継続取得は、`agent-toolkit:work-contract/SKILL.md`「会話の少量取得」に従う。
 生成されたログデータの保存期間は、managed-tempの保持期限に従う。
 
 - 外部所有の復元状態は`ManagerRegistry`の`_RegistryResumeState`として管理し、各利用側は共通の`_refresh_resume_state`を呼び出して共有登録情報の最新ターンと状態を再確認する。

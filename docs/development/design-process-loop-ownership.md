@@ -7,7 +7,7 @@
 2026年11月22日（commit `dfe757772`）に`atk wi process-loop`を統括セッションの起動・再開だけに限定し、manifest、所有記録、無進捗記録、`previous`の受け渡しと、統括の結果を読む処理を撤去した。
 同23日に、統括へ結果ファイル（`result_file`）と`writer_sessions`を書かせる手順も撤去した（読み手の無い書込みがエージェントの出力トークンを浪費していたため）。
 統括は対象別の状態と残工程を成果の報告にまとめ、専用の結果ファイルへは保存しない。
-常駐の現行手順は[process-loop](../../agent-toolkit/skills/atk-mode/playbooks/process-loop.md)が持つ。
+常駐の現行手順は[process-loop](../../agent-toolkit/skills/process-loop/SKILL.md)が持つ。
 選定は起動直後・レーンの統合や完了で枠が空いた時・新着WI通知・30分点検で行い、レーン数はCLIの未終了WIベースの上限で増減する。
 2026年11月30日に中間層の`repository-process`（リポジトリ担当）を撤去した（統括から見てレーンが孫エージェントになり管理と監視が煩雑になるため）。
 統括が対象・系統ごとに直接選定し、レーン（`exec`）と公開担当を起動・受領する。
@@ -55,7 +55,7 @@ Git統合だけ済んだgit-integratedも未完了であり、integration.phase�
 所有記録の4段階の型を汎用化したライブラリーや、全工程を写す新しい台帳は設けない。
 
 撤去前は開始責務がschedulerと重複するため、LLM統括の中で対象別の開始gateや更新処理を再実装する案を採用しなかった。
-現行の統括は`agent-toolkit/skills/atk-mode/playbooks/process-loop.md`に従って開始判断と更新を担う。
+現行の統括は`agent-toolkit/skills/process-loop/SKILL.md`に従って開始判断と更新を担う。
 所要時間は各WIの選定（取り込み）から、そのWIを含む公開の反映検収まで記録する。
 
 ## リポジトリと系統の組

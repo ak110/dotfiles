@@ -228,7 +228,7 @@ async def test_quota_reconfirmation_is_coalesced_and_preserves_failed_inventory(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("output_type", ["reasoning", "agentMessage"])
+@pytest.mark.parametrize("output_type", ["reasoning", "agentMessage", "commandExecution", "mcpToolCall", "fileChange"])
 async def test_model_output_is_observed_only_after_non_input_item(tmp_path: pathlib.Path, output_type: str) -> None:
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
     async with _InspectableAppServerManager({session.session_id: session}) as manager:

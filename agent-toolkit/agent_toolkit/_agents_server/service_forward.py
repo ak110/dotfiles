@@ -538,7 +538,13 @@ class _Forwarder:
         with self.condition:
             if self.closed:
                 return
-            if self.startup_messages is not None:
+            discovery = None
+            unsupported = (
+                self.startup_messages is not None and method == "server/discover" and type(message.get("id")) in (str, int)
+            )
+            if unsupported:
+                pass
+            elif self.startup_messages is not None:
                 # pyfltr: allow-comment ローカル交換中に準備が終わっても、転送または失敗応答の対象から漏らさない。
                 self.startup_messages.append((message, False))
                 discovery = self.discovery
@@ -551,6 +557,10 @@ class _Forwarder:
                 self.condition.wait_for(lambda: self.closed or not self._flushing)
                 self._send(message)
                 return
+        if unsupported:
+            # pyfltr: allow-comment 準備中のローカル応答は旧時代のinitializeだけなので、discoverも旧時代の接続として拒否する。
+            self.output({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "Method not found"}})
+            return
         assert discovery is not None
         response = discovery.exchange(message)
         if not response:

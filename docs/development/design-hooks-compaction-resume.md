@@ -10,7 +10,7 @@
 Codexにはこのmodを配らない。
 turn実行中の予約はturn完了へ持ち越す。
 自動圧縮の発動条件はホストの設定に従い、バックグラウンド待機からは予約しない。
-状態保存と通知後の復元は`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`が所有する。
+状態保存と通知後の復元は`agent-toolkit:delegate/references/delegation-waiting.md`が所有する。
 2026年10月9日のcommand.run方式の観測は監査記録へ保持し、現在の公開APIとturn間の契約は同月23日の記録へ分ける。
 終了要求へ混ぜる案は、再予約できる圧縮とセッションを終える操作の寿命が異なるため採らない。
 対話UIと非対話の結果、ホスト版と再検証手段はaudit-records.mdの会話圧縮予約の項に保持する。
@@ -63,7 +63,7 @@ Remote Controlを無効にする案はユーザーの遠隔操作を失わせる
 再検証ではStopFailureの`rate_limit`からメインだけが再開要求を作ることを`agent-toolkit/agent_toolkit/_hooks/stopfailure_notifier_test.py`で確かめる。
 要求の消費と予約は`agent-toolkit/hooks/usage_limit_resume.test.ts`で偽の使用率・時計・turnを与え、猶予後のturn完了、予定時刻不明、既再開、委譲先除外と表示回収を分けて確かめる。
 実上限時の`percentUsed`と、猶予後の打切り時のStopFailure発火は観測しておらず、予約の永続化は検証の範囲に含めない。
-Remote Control接続での猶予通知と解除後のturnの対応付けは[audit-records-usage-limit.md](audit-records-usage-limit.md)「agent-toolkit/skills/atk-mode/references/usage-limit.md：利用上限の予告・猶予通知への対応：2026年10月14日」にある。
+Remote Control接続での猶予通知と解除後のturnの対応付けは[audit-records-usage-limit.md](audit-records-usage-limit.md)「agent-toolkit/skills/report-to-user/references/usage-limit.md：利用上限の予告・猶予通知への対応：2026年10月14日」にある。
 
 ## ユーザーの要求と見直しの基準
 

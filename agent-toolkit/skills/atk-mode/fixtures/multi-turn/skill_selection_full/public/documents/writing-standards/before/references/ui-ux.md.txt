@@ -3,14 +3,14 @@
 画面を作る担当とレビュー担当が使う人の目的と操作から画面を評価し、使う人が必要な操作を見つけて目的を達成できるようにする。
 エンドユーザーが操作する画面を計画、作成、変更、レビューする時の基準を置く。
 原則8（読み手の文脈で書く）、原則3（観測したことだけを事実として言う）、原則6（作る者と確かめる者を分ける）を画面へ適用したものである。
-HTML・CSS・JavaScriptでの実装手段と、コードから判定できる条件は`agent-basics:writing-standards/references/ui-ux-web-rules.md`が扱う。
+HTML・CSS・JavaScriptでの実装手段と、コードから判定できる条件は`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`が扱う。
 
 参考資料（frontend-ui-ux-skill、ux-designer-skill、Web Interface Guidelines、Impeccableの画面設計基準）を日本語へ翻訳・再構成した。
 原典と著作権・許諾表示（MIT License、Apache License 2.0）は[第三者表示](../../../THIRD-PARTY-NOTICES.md)にある。
 
 ## 用途と参考例の調査
 
-画面の目的と必要な成果は、使う人、利用場面、次の行動から`agent-basics:writing-standards/references/design-heuristics.md`「設計の判定順」で確定する。
+画面の目的と必要な成果は、使う人、利用場面、次の行動から`agent-basics:design-standards/references/design-heuristics.md`「設計の判定順」で確定する。
 業務操作の画面は操作の一貫性と、文字を縮めずに得られる情報密度、読み物は行長と見出しの構造を重視し、宣伝や作品の提示は目的に合う表現を強めてよい。
 
 - 既存画面の追加・変更は、着手前に同じ役割の画面と共通スタイル（色・余白・文字のトークン、部品）を調べ、それを使って組む。

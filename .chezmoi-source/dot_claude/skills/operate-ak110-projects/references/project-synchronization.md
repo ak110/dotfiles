@@ -30,8 +30,8 @@
    - 新設オプションを指定しない時の動作で、個別の設定が不要になるか
 
    上流での吸収を選んだら、上流リポジトリ宛てのAWIを1件投入し、未投入の配布案は取り下げ、適用済みの個別の設定は別の削除対象として扱う。
-7. 追従提案を、同じセッションで波及先ごとのAWIとして`agent-toolkit:atk-mode/playbooks/wi-drafting.md`の手順で投入する。
-   複数のリポジトリへの投入は`agent-toolkit:atk-mode/references/cross-repository-submission.md`に従う。
+7. 追従提案を、同じセッションで波及先ごとのAWIとして`agent-toolkit:draft-wi/SKILL.md`の手順で投入する。
+   複数のリポジトリへの投入は`agent-toolkit:draft-wi/references/cross-repository-submission.md`に従う。
    - 各提案の関連情報に、更新元のリポジトリ名とcommitを書く。
    - 追従提案の本文には、起点の変更と追従する目的を書く。
      共通CI方式の決定に基づく提案は、その決定への参照も書く。

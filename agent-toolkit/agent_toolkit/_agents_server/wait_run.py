@@ -168,7 +168,7 @@ def add_first_review_reply_actions(
             results[index] = result_projection.append_result_next_action(
                 result,
                 f"同じレビュー担当の前回の返却（本文: {previous}）を受領済みで、今回はその後の返却である。"
-                "前回と今回の指摘を原因と害で対応付け、`reviewee.md`「方式見直しと再レビュー」手順11の条件に当たるかを判定してから"
+                "前回と今回の指摘を原因と害で対応付け、`agent-basics:review-standards/references/reviewee.md`「方式見直しと再レビュー」手順11の条件に当たるかを判定してから"
                 "修正を依頼する。この行は、論点の再発や再レビューの要否を判定したものではない。",
             )
 

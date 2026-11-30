@@ -147,7 +147,7 @@ def test_cli_from_subdirectory(tmp_path: pathlib.Path, host_environ) -> None:
         timeout=60,
     )
     assert result.returncode == 1
-    assert result.stdout.startswith("root.md:1: 251行が上限250行")
+    assert result.stdout.startswith("root.md:1: error: 251行が上限250行")
     assert not result.stderr
 
 

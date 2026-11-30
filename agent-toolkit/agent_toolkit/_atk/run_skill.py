@@ -7,7 +7,7 @@ cron、systemd timer、Windowsのタスクスケジューラーなど端末を�
 モデル候補の解決、可用性判定と利用上限の待機は`atk wi process-loop`と同じ`orchestrator`の関数を呼ぶ。
 子セッションには`atk wi process-loop`用の環境印を渡さない。その印は対話型のCLI本体を停止させる終了工程を
 Stopの条件にするhookを有効にし、自ら最終応答で終わる非対話セッションを時間上限まで終われなくするためである。
-報告用UWIはセッション内で入口`atk-mode`の完了報告の手順書（`playbooks/report-completion.md`）に従って作成し、
+報告用UWIはセッション内で完了報告の手順書（`agent-toolkit:report-to-user/SKILL.md`）に従って作成し、
 本コマンドは後処理で報告を作成しない。
 """
 
@@ -32,7 +32,7 @@ lazy import filelock
 
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk import run_skill_isolation, usage_limit_policy
+from agent_toolkit._atk import run_skill_isolation, run_skill_lookup, usage_limit_policy
 from agent_toolkit._atk.run_skill_execution import (
     TIMEOUT_EXIT_CODE,
     USAGE_LIMIT_PAUSE_EXIT_CODE,
@@ -278,18 +278,6 @@ def _dispatch_with_log(
             next_action=f"--timeoutを省略して{DEFAULT_TIMEOUT_SECONDS}秒とするか、正の秒数を指定する",
         )
     notes = getattr(args, "isolated_private_notes", None)
-    try:
-        candidates: list[tuple[str, str, str]] = (
-            [(record.engine, record.model, record.effort)]
-            if record is not None
-            else _orchestrator.resolve_specs(
-                rerun_action="`atk run-skill`を再実行する",
-                raise_error=True,
-                **({"required_engine": "claude"} if notes is not None else {}),
-            )
-        )
-    except ActionableError as error:
-        return _log_preflight_failure(args, log, "model-config", str(error), next_action=error.next_action)
     work_dir = getattr(args, "work_dir", None)
     if record is not None:
         repo_root = record.work_dir
@@ -315,6 +303,24 @@ def _dispatch_with_log(
         args.target_repo = resolve_repo_id_or_raise(args.target_repo)
     else:
         repo_root = _resolve_repo_root(resolve_local_worktree(args.target_repo))
+    # 再開と`atk wi submit`の`launch`（同名のスキルが無い作業名）は確かめない。  # pyfltr: allow-comment
+    # モデル候補の決定はcodexを起動しうるため、スキル名の判定を先に行う。  # pyfltr: allow-comment
+    if record is None and getattr(args, "launch", None) is None:
+        missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
+        if missing is not None:
+            return _log_preflight_failure(args, log, "unknown-skill", missing[0], next_action=missing[1])
+    try:
+        candidates: list[tuple[str, str, str]] = (
+            [(record.engine, record.model, record.effort)]
+            if record is not None
+            else _orchestrator.resolve_specs(
+                rerun_action="`atk run-skill`を再実行する",
+                raise_error=True,
+                **({"required_engine": "claude"} if notes is not None else {}),
+            )
+        )
+    except ActionableError as error:
+        return _log_preflight_failure(args, log, "model-config", str(error), next_action=error.next_action)
     if notes is not None:
         if not candidates or any(engine != "claude" for engine, _, _ in candidates):
             return _log_preflight_failure(
@@ -556,7 +562,7 @@ def _wait_session(
                     next_action=(
                         "ログの実行識別子に対応する報告用UWIを確認する。"
                         "未保存なら同じ会話を再開し、完了報告の手順書"
-                        "`agent-toolkit:atk-mode/playbooks/report-completion.md`に従って保存する。"
+                        "`agent-toolkit:report-to-user/SKILL.md`に従って保存する。"
                         "保存済みの場合はWI保存先でcommitを確認して次回の実行を待つ"
                     ),
                 )

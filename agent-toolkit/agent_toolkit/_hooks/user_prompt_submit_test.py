@@ -150,7 +150,7 @@ class TestUserConfirmationSkillPrompt:
     """
 
     _SKILL = "agent-toolkit:atk-mode"
-    _DOCUMENT = "atk-mode/playbooks/confirmation.md"
+    _DOCUMENT = "confirm-with-user/SKILL.md"
 
     @staticmethod
     def _session_start(
@@ -259,7 +259,7 @@ class TestUserConfirmationSkillPrompt:
         )
         assert generated.returncode == 0, generated.stderr
         assert generated.stdout.startswith('<atk-auto source="usage-limit-resume" kind="notice">\n')
-        document = _SCRIPTS_DIR.parent / "skills/atk-mode/references/usage-limit.md"
+        document = _SCRIPTS_DIR.parent / "skills/report-to-user/references/usage-limit.md"
         assert document.is_file()
         assert json.dumps(str(document), ensure_ascii=False) in generated.stdout
         self._session_start("startup", tmp_path)
@@ -352,7 +352,7 @@ class TestMachineInjectedTurn:
         result = _run({"session_id": sid, "prompt": "実際の依頼"}, state_dir=tmp_path)
         assert result.returncode == 0, result.stderr
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] if result.stdout else ""
-        assert "atk-mode/playbooks/confirmation.md" not in context
+        assert "confirm-with-user/SKILL.md" not in context
         assert "cat --" not in context and "Get-Content" not in context
         assert _EXPECTED_VERIFICATION_NOTICE_BODY not in context
 
@@ -417,7 +417,7 @@ def test_entry_work_notice(tmp_path, prompt, host_fields, work, mode):
         return
     (notice,) = notices
     assert f"`{work}`" in notice
-    assert f"playbooks/{work}.md" in notice
+    assert f"スキル`agent-toolkit:{work}`を起動" in notice
     if mode is not None:
         assert f"`{mode}`" in notice
     assert "前に" not in notice
@@ -432,7 +432,7 @@ def test_entry_work_notice_repeats_in_same_session(tmp_path, command, host_field
         )
         assert result.returncode == 0
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert any("`implement`" in body and "playbooks/implement.md" in body for body in _notice_bodies(context))
+        assert any("スキル`agent-toolkit:implement`を起動" in body for body in _notice_bodies(context))
 
 
 class TestNonMatchingPrompts:
@@ -595,8 +595,10 @@ def test_feedback_rule_is_delivered_once_per_context(tmp_path: pathlib.Path, hos
             continue
         assert "場合だけ" not in context
         assert "調査より先に" in context
-        assert "伝えてください" in context and "`agent-toolkit:atk-mode/references/delivery.md`「手段の選択」" in context
-        assert "`agent-toolkit:atk-mode`「ユーザーの方針」の「発話の理解」" in context
+        assert (
+            "伝えてください" in context and "`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」" in context
+        )
+        assert "調査より先に「発話の理解」を伝えてください。" in context
         assert prompt not in context
 
 
@@ -630,7 +632,7 @@ class TestExampleScopeNotice:
         "例えばアプリ呼び出しの分がチャット画面の消費CRのバッジに表示されないとか？\n"
         "（報告者の勘違いの可能性もあるのでそれも含めて調査して。）"
     )
-    _UTTERANCE_PATH = _SCRIPTS_DIR.parent / "skills" / "atk-mode" / "playbooks" / "user-utterance.md"
+    _UTTERANCE = "interpret-user-input/SKILL.md"
 
     @classmethod
     def _example_bodies(cls, result: subprocess.CompletedProcess[str]) -> list[str]:
@@ -638,7 +640,7 @@ class TestExampleScopeNotice:
         if not result.stdout:
             return []
         context = json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
-        return [body for body in _notice_bodies(context) if "playbooks/user-utterance.md" in body] if context else []
+        return [body for body in _notice_bodies(context) if cls._UTTERANCE in body] if context else []
 
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     def test_example_with_investigation_request_receives_notice(self, tmp_path: pathlib.Path, host_fields: dict) -> None:
@@ -739,7 +741,7 @@ class TestExampleScopeNotice:
         output = json.loads(result.stdout)
         bodies = _notice_bodies(output["hookSpecificOutput"]["additionalContext"])
         assert len(bodies) == 2
-        assert "playbooks/user-utterance.md" in bodies[0]
+        assert self._UTTERANCE in bodies[0]
         assert "発話の理解" in bodies[1]
 
 

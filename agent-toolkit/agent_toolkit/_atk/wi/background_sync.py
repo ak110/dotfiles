@@ -138,6 +138,8 @@ def _rebase(notes: pathlib.Path, status: pathlib.Path, upstream: str, last_fetch
     except subprocess.CalledProcessError:
         if not git_sync.is_rebase_in_progress(notes):
             raise
+        if git_sync.continue_shared_settings_rebase(notes):
+            return True
         _report(status, "recovery-required", last_fetch=last_fetch, reason="private-notesのrebaseを完了できない")
         return False
     return True

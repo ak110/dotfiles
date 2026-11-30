@@ -1,11 +1,21 @@
 from __future__ import annotations
 
 import json
+import pathlib
 from typing import Any
 
 import pytest
 
-from agent_toolkit._agents_server import handoff_next_action, session_handoff
+from agent_toolkit._agents_server import (
+    agents_wait,
+    handoff_next_action,
+    retained_results,
+    session_handoff,
+    shared_layout,
+    state,
+)
+from agent_toolkit._agents_server.manager import AgentsServerManager
+from agent_toolkit._common import session_registry, state_paths
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex", "agy", "opencode", "unknown"])
@@ -67,3 +77,94 @@ def test_result_guidance_omits_handoff_without_predecessor_id(session_id: Any) -
     if session_id is not None:
         result["session_id"] = session_id
     assert handoff_next_action.result_next_action(result) is None
+
+
+def _record_successor(predecessor: str, successor: str, state_root: pathlib.Path | None) -> None:
+    session_registry.publish(
+        predecessor, state=session_registry.PublicationState.RESULT_FAILED, engine="codex", turn_seq=1, state_root=state_root
+    )
+    assert session_registry.claim_handoff(predecessor, state_root=state_root) == ("claimed", None)
+    assert session_registry.finish_handoff(predecessor, successor, state_root=state_root) == successor
+
+
+def _assert_successor_guidance(action: str | None) -> None:
+    assert action is not None
+    assert "successor" in action and "引き継ぎ済み" in action
+    assert "handoff_from" not in action and "send_message" not in action
+
+
+def test_result_guidance_points_to_registered_successor(tmp_path: pathlib.Path) -> None:
+    """後任の確定前は初回の引き継ぎを、確定後は同じ前任から起動し直さず既存の後任を案内する。  pyfltr: allow-comment
+
+    2026-11-29、後任の起動後に回収した前任の終了結果が引き継ぎを案内し、同じ前任から後任が2件起動した。
+    """
+    result = {
+        "session_id": "predecessor",
+        "engine": "codex",
+        "status": "failed",
+        "error": {"message": "Codex connection rejected the request"},
+    }
+    before = handoff_next_action.result_next_action(result, state_root=tmp_path)
+    assert before is not None and '"handoff_from": "predecessor"' in before
+    _record_successor("predecessor", "successor", tmp_path)
+    _assert_successor_guidance(handoff_next_action.result_next_action(result, state_root=tmp_path))
+
+
+@pytest.mark.parametrize("status", ["failed", "interrupted", "completed"])
+def test_wait_collection_keeps_body_and_points_to_registered_successor(tmp_path: pathlib.Path, status: str) -> None:
+    """`atk agents wait`が回収する前任の結果は、本文を保ったまま後任の確定前後で次の操作だけを変える。  pyfltr: allow-comment"""
+    result = {"session_id": "predecessor", "status": status, "agent_message": "前任の返却"}
+    before = agents_wait._with_result_next_action(dict(result), tmp_path)
+    assert before["agent_message"] == "前任の返却"
+    assert "引き継ぎ済み" not in before.get("next_action", "")
+    _record_successor("predecessor", "successor", tmp_path)
+    after = agents_wait._with_result_next_action(dict(result), tmp_path)
+    assert after["agent_message"] == "前任の返却" and after["status"] == status
+    _assert_successor_guidance(after["next_action"])
+
+
+def test_retained_and_restored_results_point_to_registered_successor(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """退避結果と管理サービスの復元結果も、前任の登録から同じ判定を得る。  pyfltr: allow-comment"""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    state_root = state_paths.state_dir()
+    path = shared_layout.results_directory("root", state_root) / "predecessor.json"
+    finalized_at = "2026-11-29T03:00:00Z"
+    error = {"message": "Codex connection rejected the request"}
+    body = {
+        "session_id": "predecessor",
+        "engine": "codex",
+        "status": "failed",
+        "agent_message": "前任の返却",
+        "error": error,
+        "finalized_at": finalized_at,
+    }
+    resume_state = state.SessionResumeState(
+        "predecessor",
+        str(tmp_path),
+        None,
+        None,
+        engine="codex",
+        status="failed",
+        agent_message="前任の返却",
+        error=error,
+        finalized_at=finalized_at,
+        turn_seq=1,
+    )
+
+    def collect(turn_seq: int) -> tuple[dict[str, Any], dict[str, Any]]:
+        retained_results.publish_result(path, {**body, "turn_seq": turn_seq})
+        taken, error = retained_results.take_result("root", "predecessor", "root.json", collector="test", state_root=state_root)
+        assert error is None and taken is not None
+        restored = AgentsServerManager._stopped_result_response(resume_state)
+        assert restored is not None
+        return taken, restored
+
+    for before in collect(1):
+        assert before["agent_message"] == "前任の返却"
+        assert '"handoff_from": "predecessor"' in before["next_action"]
+    _record_successor("predecessor", "successor", None)
+    for after in collect(2):
+        assert after["agent_message"] == "前任の返却"
+        _assert_successor_guidance(after["next_action"])

@@ -15,13 +15,13 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| PowerShell（`.ps1`・`.ps1.tmpl`）側を編集する前 | `agent-basics:writing-standards/references/powershell.md` |
-| Bash（`.sh`・`.sh.tmpl`）側を編集する前 | `agent-basics:writing-standards/references/bash.md` |
+| PowerShell（`.ps1`・`.ps1.tmpl`）側を編集する前 | `agent-basics:coding-standards/references/powershell.md` |
+| Bash（`.sh`・`.sh.tmpl`）側を編集する前 | `agent-basics:coding-standards/references/bash.md` |
 
 ## 両方へ反映する
 
 1. 実質的な処理の変更は両方のファイルへ入れ、差はプラットフォーム固有の記法と作法だけにとどめる。
-   LinuxとWindowsで分岐するコードのテストの書き方は`agent-basics:writing-standards/references/testing.md`に従う。
+   LinuxとWindowsで分岐するコードのテストの書き方は`agent-basics:testing-standards/references/testing.md`に従う。
 2. 新しいペアを作る時は両方のOS向けのファイルを同時に足す。
    ファイルの種類によっては、OSごとの配布を制御するため`.chezmoiignore`へ除外の設定を足す。
 3. PowerShell側でBOMなしUTF-8のテキストを出す時は`System.Text.UTF8Encoding`のインスタンスを使う（`install-claude.ps1`の`$script:utf8NoBom`）。
@@ -31,4 +31,4 @@ description: >
 
 実行できる側は実際に動かし、直接実行できない側は構文を確かめる。
 両方のパスを`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の対象を限定した起動の形に渡す。
-Windowsの実OS固有の動作と、ローカルの`make test`が実行しないCIジョブは、`.claude/skills/develop-dotfiles/references/verification.md`「push前のチェックとCIだけが実行するチェック」で確かめる。
+Windowsの実OS固有の動作と、ローカルの`make test`が実行しないCIジョブは、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」で確かめる。

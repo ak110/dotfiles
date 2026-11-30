@@ -23,6 +23,8 @@ _STATUSES = frozenset({"starting", "running", "completed", "failed", "interrupte
 ReleaseReason = Literal["retention_expired", "stopped"]
 _RELEASE_REASONS: frozenset[str] = frozenset({"retention_expired", "stopped"})
 LAUNCHER_KEY = _session_launchers.LAUNCHER_KEY
+HANDOFF_SUCCESSOR_KEY = "handoff_successor"
+HandoffClaim = Literal["claimed", "started", "busy", "unregistered"]
 InterruptionReason = Literal["owner_processes_exited", "owner_server_stopped"]
 OWNER_PROCESSES_EXITED: InterruptionReason = "owner_processes_exited"
 OWNER_SERVER_STOPPED: InterruptionReason = "owner_server_stopped"
@@ -413,6 +415,8 @@ def publish(
         observation = prior.get(key) or _session_launchers.valid_start_observation(start_observation)
         if observation is not None:
             payload[key] = observation
+        if isinstance(handoff := prior.get(HANDOFF_SUCCESSOR_KEY), dict):
+            payload[HANDOFF_SUCCESSOR_KEY] = handoff
         atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n")
 
 
@@ -733,8 +737,83 @@ def release(
             payload["interrupted_turns"] = _interrupted_turns_payload(turns)
         if launcher is not None:
             payload[LAUNCHER_KEY] = launcher
+        if isinstance(handoff := prior_payload.get(HANDOFF_SUCCESSOR_KEY), dict):
+            payload[HANDOFF_SUCCESSOR_KEY] = handoff
         atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n")
         return True
+
+
+def handoff_successor(session_id: str, *, state_root: pathlib.Path | None = None) -> str | None:
+    """前任の登録から、起動を確定した後任のIDを返す。予約中・未記録・読めない登録は後任なしとする。  pyfltr: allow-comment"""
+    _validate_session_id(session_id)
+    return _started_successor(_read_payload(registry_directory(state_root) / f"{session_id}.json"))
+
+
+def claim_handoff(predecessor: str, *, state_root: pathlib.Path | None = None) -> tuple[HandoffClaim, str | None]:
+    """同じ前任の後任起動を1件に限る予約を取る。  pyfltr: allow-comment
+
+    確定済みなら`("started", 後任ID)`、別のプロセスが予約中なら`("busy", None)`を返す。
+    登録の無い前任は記録先が無いため`("unregistered", None)`を返し、予約しない。
+    予約は起動中に登録ロックを保持せずに直列化するためのもので、予約したプロセスが消失すれば次の要求が取り直せる。
+    予約と確定は前任の登録に置き、公開・解放で登録を置き換えても引き継ぐため、管理サービスの名前空間をまたいで同じ判定になる。
+    2026-11-29、交代の確定を会話のメモリーだけで判定していたため、同じ前任から後任が2件起動した。
+    """
+    _validate_session_id(predecessor)
+    with registry_lock(predecessor, state_root=state_root):
+        path = registry_directory(state_root) / f"{predecessor}.json"
+        payload = _read_payload(path)
+        if not payload:
+            return "unregistered", None
+        if (successor := _started_successor(payload)) is not None:
+            return "started", successor
+        current = payload.get(HANDOFF_SUCCESSOR_KEY)
+        if isinstance(current, dict) and any(process.exists() for process in _recorded_processes(current)):
+            return "busy", None
+        process = owner_process()
+        payload[HANDOFF_SUCCESSOR_KEY] = {
+            "state": "pending",
+            "processes": [process_payload(process)] if process is not None else [],
+            "updated_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        }
+        atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
+        return "claimed", None
+
+
+def finish_handoff(predecessor: str, successor: str | None, *, state_root: pathlib.Path | None = None) -> str | None:
+    """予約の結果を前任の登録へ記録し、確定した後任のIDを返す。  pyfltr: allow-comment
+
+    `successor`が`None`なら、後任を起動しなかった失敗として予約を外し、次の要求に起動を許す。
+    先に確定した後任があればそれを保ち、そのIDを返す。
+    """
+    _validate_session_id(predecessor)
+    if successor is not None:
+        _validate_session_id(successor)
+    with registry_lock(predecessor, state_root=state_root):
+        path = registry_directory(state_root) / f"{predecessor}.json"
+        payload = _read_payload(path)
+        if not payload:
+            return successor
+        if (existing := _started_successor(payload)) is not None:
+            return existing
+        if successor is None:
+            if payload.pop(HANDOFF_SUCCESSOR_KEY, None) is not None:
+                atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
+            return None
+        payload[HANDOFF_SUCCESSOR_KEY] = {
+            "state": "started",
+            "session_id": successor,
+            "updated_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        }
+        atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
+        return successor
+
+
+def _started_successor(payload: dict[str, Any]) -> str | None:
+    entry = payload.get(HANDOFF_SUCCESSOR_KEY)
+    if not isinstance(entry, dict) or entry.get("state") != "started":
+        return None
+    successor = entry.get("session_id")
+    return successor if isinstance(successor, str) and _SESSION_ID_PATTERN.fullmatch(successor) else None
 
 
 def record_interrupted_turn(
@@ -905,6 +984,6 @@ def _resume_info(payload: dict[str, Any]) -> ResumeInfo | None:
         claude_role=payload.get("claude_role")
         if payload.get("claude_role") in {"orchestrator", "delegate"}
         else "orchestrator"
-        if payload.get("model_type") == "orchestrate"
+        if payload.get("model_type") == "cli"
         else "delegate",
     )

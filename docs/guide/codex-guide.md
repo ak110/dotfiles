@@ -17,7 +17,7 @@ agent-toolkitの規範は`AGENTS.md`へ埋め込まず、SessionStartフック�
 起動・停止・再開などの操作は[agent-toolkit導入ガイド](claude-code-workflows.md#推奨ワークフロー)と共通である。
 
 ```bash
-atk config set orchestrate_model codex:sol/medium,claude:opus[1m]/medium
+atk config set cli_model codex:sol/high,claude:opus[1m]/medium
 atk wi process-loop
 ```
 
@@ -142,7 +142,7 @@ CodexのStopフックは説明言語だけを判定し、完了報告の起動�
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先と、Codexで動く`atk wi process-loop`の統括担当は、サブスクリプション・APIクレジット・従量課金APIを役割ごとの使用順で使い分けられる。
+`agents_server`のCodex委譲先と、Codexで動く`atk wi process-loop`の統括担当は、サブスクリプション・APIクレジット・従量課金APIを役割ごとの固定の使用順で使い分ける。
 使用順と設定例は、Claudeと共通の[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照する。
 本節はCodex固有のprovider定義だけを扱う。
 

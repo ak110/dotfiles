@@ -2,8 +2,8 @@
 
 コードを実装する担当が既存の構造と契約を読んで必要な範囲を変更し、ユーザーが現在の機能を保った保守しやすい成果を得られるようにする。
 コードを編集する時の読解、書き方、データ、資源、セキュリティとエラー処理、コメント、lintの基準を定める。
-主に原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）を実装へ適用する。
-セキュリティ、資源、エラー処理の節は原則4（`agent-basics:writing-standards/references/quality-principles-constraints.md`）の適用である。
+主に原則9（`agent-basics:quality-principles/references/subtraction.md`）を実装へ適用する。
+セキュリティ、資源、エラー処理の節は原則4（`agent-basics:quality-principles/references/constraints.md`）の適用である。
 
 ## 編集前の読解
 
@@ -28,7 +28,7 @@
 
 - 1か所からしか呼ばない補助関数は、先回りで切り出さずに呼び出し箇所へ書く。
   再利用される処理、複雑な境界を隠す処理、実在の概念を名指しして呼出側を読みやすくする処理は切り出してよい。
-  同じ理由で変更される重複の共通化は、`agent-basics:writing-standards/references/design-heuristics.md`「責務帰属（SRP）分析の観点」に従う。
+  同じ理由で変更される重複の共通化は、`agent-basics:design-standards/references/design-heuristics.md`「責務帰属（SRP）分析の観点」に従う。
 - 検証や補足の分岐が多い関数は、主処理を正常系の流れとして書き、補助関数を主処理の後ろに置く。
 - returnで抜けた後のelseを省いて分岐を平らにし、条件で値を変えるだけの再代入は三項演算子やif式による1回の束縛にする。
 - 一度しか使わない値は、変数名が単位、役割、判定の意図を式以上に加える時だけ変数にし、それ以外は使う箇所に式を書く。
@@ -46,8 +46,8 @@
 
 ## データと計算
 
-- 計算と外部入出力を分ける関数境界は、`agent-basics:writing-standards/references/design-heuristics.md`「責務帰属（SRP）分析の観点」に従う。
-- 状態の表現と所有者: 排他的な段階を型へまとめる条件は `agent-basics:writing-standards/references/design-data-interfaces.md`「状態と業務ルールの条件」に従う。
+- 計算と外部入出力を分ける関数境界は、`agent-basics:design-standards/references/design-heuristics.md`「責務帰属（SRP）分析の観点」に従う。
+- 状態の表現と所有者: 排他的な段階を型へまとめる条件は `agent-basics:design-standards/references/design-data-interfaces.md`「状態と業務ルールの条件」に従う。
   型に閉じるデータと更新の契機を確かめ、他の段階からの参照や所有者以外からの直接の書き換えを除く。
   独立した軸は別の状態として保ち、OS、ファイル、外部サービスなど別の主体が一次の状態を持つ値は、その主体から読む。
   型の明示と、並行更新や複数資源の原子性は別の問題として扱い、遷移条件の検査と更新は同じ排他の範囲で行う。
@@ -113,7 +113,7 @@
   縮退では主機能の入力、必要な成果、安全性、所有権を保ち、使えない補助機能を明示して無効にし、所有する資源を回収する。
   縮退は回復に含め、不可欠な処理の不正やプログラムの欠陥を隠す用途は対象から除く。
 - 失敗の種類に合う回復（一時障害の解消を待つ、引数を直す、必要な資料を取得するなど）を選び、権限の拒否は必要な認可の手続きへ渡す。
-- 再試行を足す・変える時は`agent-basics:writing-standards/references/design-runtime.md`「非同期ジョブ・リトライ設計」に従う。
+- 再試行を足す・変える時は`agent-basics:design-standards/references/design-runtime.md`「非同期ジョブ・リトライ設計」に従う。
 - 終了処理の待ちがタイムアウトした時は、その例外を捕捉して強制終了と資源の回収を終えてから、本来の失敗の原因を報告する。
   同じ終了待ちが複数箇所にある時は、停止・待機・回収を1つの関数にまとめる（終了処理の例外が本来のエラーを上書きすると、呼出側が原因を判別できなくなる）。
 - 外部の状態の取得失敗を理由に安全側の結論（中止や延期）を採用する処理では、保護する対象への権限、所有、境界の条件から判断に要る母集団を先に確定し、その母集団の取得失敗だけを根拠にする。
@@ -157,7 +157,7 @@
 
 ## lintと機械チェック
 
-lintの指摘への対応は原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）で決め、抑制を採用するかもエージェントが技術判断として確定する。
+lintの指摘への対応は原則2（`agent-basics:quality-principles/references/qcd.md`）で決め、抑制を採用するかもエージェントが技術判断として確定する。
 診断への対応は`agent-basics:bugfix/SKILL.md`「初回の軽微な診断」に従う。
 
 - 正当な指摘はコードを直して解消する。

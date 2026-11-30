@@ -1,5 +1,6 @@
 """run-skillのセッションの報告保存Stopフックの判定を検証する。"""
 
+import datetime
 import json
 import pathlib
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk.wi import add as wi_add
+from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import mcp_environment
 from agent_toolkit._hooks import run_skill_report_gate
 from agent_toolkit._testing import git_repository
@@ -162,3 +164,25 @@ def test_judges_saved_report_by_scope_of_startup_input(
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
 
     assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == decision
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_approves_report_saved_without_mark(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv(run_skill_report_gate.RUN_ID_ENV, _RUN_ID)
+    monkeypatch.setenv(mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"source": "run-skill", "skill": _SKILL}))
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    wi_add.add_entries(
+        notes,
+        messages=["# 報告: 処理結果\n\n確認した。"],
+        target_repo="github.com/test/package",
+        source="run-skill",
+        now=datetime.datetime.now(datetime.UTC),
+        storage=wi_sync.Storage(local_only=True),
+        entry_type="uwi",
+        scope=_SKILL,
+        question_type="report",
+    )
+
+    assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == "approve"

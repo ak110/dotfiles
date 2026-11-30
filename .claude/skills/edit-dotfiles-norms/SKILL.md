@@ -18,12 +18,12 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 
 | 作業・条件 | 読む資料 |
 | --- | --- |
-| 成果物の品質基準を新設・強化する変更の追従（起草・実装・実行レビュー・採用） | `references/norm-followup.md` |
-| 規範を追記・新設・移動する置き場所を選ぶ、置き場所を実行レビューで判定する | `references/norm-layer-map.md`と`agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」 |
-| 不具合の原因が過去の対策と同じかを分類する、同じ原因と判定して記録する | `references/recurrence-record.md` |
-| 規範を編集する作業を始める（モデルIDとホストのバージョンの点検） | `references/model-host-audit.md` |
-| `agent-toolkit:atk-mode`の作業`process-wi`の選定工程でAWIごとの`プロジェクト規範の指定`を書く | `references/project-norm-designation.md` |
-| 確認するかを決める | `agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」 |
+| 成果物の品質基準を新設・強化する変更の追従（起草・実装・実行レビュー・採用） | `.claude/skills/edit-dotfiles-norms/references/norm-followup.md` |
+| 規範を追記・新設・移動する置き場所を選ぶ、置き場所を実行レビューで判定する | `.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`と`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」 |
+| 不具合の原因が過去の対策と同じかを分類する、同じ原因と判定して記録する | `.claude/skills/edit-dotfiles-norms/references/recurrence-record.md` |
+| 規範を編集する作業を始める（モデルIDとホストのバージョンの点検） | `.claude/skills/edit-dotfiles-norms/references/model-host-audit.md` |
+| `agent-toolkit:atk-mode`の作業`process-wi`の選定工程でAWIごとの`プロジェクト規範の指定`を書く | `.claude/skills/edit-dotfiles-norms/references/project-norm-designation.md` |
+| 確認するかを決める | `agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」 |
 
 ## 読込表
 
@@ -48,7 +48,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 6. 規範の節の内容を変える時は、ファイル名と節名を個別の固定文字列で`docs/development/`から検索し、その節を現行規定の所在として挙げる記録も同じ変更で直す。
    編集の過程で新たな障害が起きたか方針が確定した場合は、対応する記録を直す。
 7. 工程の担当（その工程を実行する主体）を移す時は、工程名（`実行レビュー`、`実装完了`など）を固定文字列で`agent-toolkit/`、`agent-basics/`、`.claude/skills/`から全件検索し、主体を述べる全ての箇所（例示、別の役割の手順、受領の手順を含む）を新しい担当へそろえる。
-8. 品質規範の改訂後の見直しを姉妹プロジェクトへ広げると判断したら、`operate-ak110-projects`の`references/project-synchronization.md`「台帳への追記」に進む。
+8. 品質規範の改訂後の見直しを姉妹プロジェクトへ広げると判断したら、`operate-ak110-projects/references/project-synchronization.md`「台帳への追記」に進む。
 
 ## 変更した規範の自セッション適用
 
@@ -65,9 +65,9 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 2. 変更が確定した時点から、作業ツリーの最新内容を自分の判断に適用する。
    まだ読み込んでいない変更は `Skill` や `${CLAUDE_PLUGIN_ROOT}` からは届かず、新設したスキルは `Unknown skill` になる。
    適用する本文は作業ツリーの原本を絶対パスで読む。
-   会話圧縮後の取得は`agent-basics:writing-standards/references/read-method.md`「読込表の読み方」に従う。
+   会話圧縮後の取得は`agent-basics:writing-standards/references/read-method.md`「読む条件の当てはめ方」に従う。
 3. 影響を受ける委譲先へ、原本の絶対パス、適用する節、版（commit。未commitならその旨と確定時刻）を伝え、委譲先自身が判断の前に読む。
-   未配布の採用版がメインや配下の判断を変える場合は、`agent-toolkit:atk-mode/references/work-contract.md`「記録する内容」に従って全体の作業契約へ残す。
+   未配布の採用版がメインや配下の判断を変える場合は、`agent-toolkit:work-contract/SKILL.md`「記録する内容」に従って全体の作業契約へ残す。
    委譲先は全体の記録を編集せず、委譲元へ渡す。
 4. 呼び出し元の起動・受領契約と、その`起動対象:`に指定した`<役割名>.subagent.md`は、同じplugin rootから対で適用する。
    入力宣言と起動設定が呼び出し元の値の確定・検収と整合する版だけを使う。
@@ -76,7 +76,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
    `targets`へ`plugins`、`agents_server`、`pyfltr`から必要なものを指定し、ターン終了後の反映結果を確かめてから新しい動作を使う。
    agents_serverの再接続は実行中の委譲先のturnを中断し、既存の復旧で同じ会話を再開する。
    権限設定と、この操作の反映対象に無いスクリプトは、この操作だけで反映済みと扱わない。
-   委譲先が現行のplugin rootから解決して実行する資源の不具合を直した場合は、`agent-toolkit:atk-mode/references/delegation-prompt.md`の`是正済み資源:`の行で作業ツリー側の絶対パスを渡す。
+   委譲先が現行のplugin rootから解決して実行する資源の不具合を直した場合は、`agent-toolkit:delegate/references/delegation-prompt.md`の`是正済み資源:`の行で作業ツリー側の絶対パスを渡す。
 6. 変更後の規範に従うと作業を完遂できないと分かったら、その変更の設計の見直しを優先する。
    見直しの間も確定済みの採用版を保ち、修正版を確定してから作業契約の指定と配下への案内を直す。
 
@@ -95,10 +95,10 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
      誤検出・形式的な懸念で止めず、安全性・信頼性・互換性や公開契約の変更はまずプロダクトの価値とQCDで比べる。
    - ユーザーが決めた方針: `docs/development/concepts.md`の決定の要旨とその本文、WIの逐語の要求。
    - 公開契約: スキルと作業の名前、`atk`のコマンドと出力、MCPのツール名、WIの本文形式とfrontmatter、役割文書の入力名と返却形式。
-   - 文書の目的: 各文書の冒頭で、主体とユーザーにとって守る結果を述べた目的文（`agent-basics:writing-standards/references/agent-documents-basics.md`「冒頭の責務と目的」）。
+   - 文書の目的: 各文書の冒頭で、主体とユーザーにとって守る結果を述べた目的文（`agent-basics:agent-document-standards/references/agent-documents-basics.md`「冒頭の責務と目的」）。
      重複を圧縮しても意味を残す。
 2. 4種以外の削除・縮小は、記述の由来にかかわらず、失われる価値と読み込み・保守の費用を目的とQCDで比べてエージェントが確定する。
-   上位の原則（`agent-basics:writing-standards/references/quality-principles.md`）から導ける細則、同じ規則の再掲、検査・CLI・hookと実際の適用範囲が重複し、削除でQCDが改善する規則の文章は削る。
+   上位の原則（`agent-basics:quality-principles/SKILL.md`）から導ける細則、同じ規則の再掲、検査・CLI・hookと実際の適用範囲が重複し、削除でQCDが改善する規則の文章は削る。
    削ると過去の誤りの再発が見込まれる保護は短く残す。
    条文ごとの由来の調査、統合先との対応付け、削除理由の記録は行わない。
 3. 削除・縮小の方針と理由は、領域（スキル、手順書のまとまり）の単位でcommit本文に書く。
@@ -113,7 +113,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
    2026年11月20日の作り替え（commit `bc4d3d889`）で、hook通知の処置規則が「方針の衝突時」に読む資料へ移り、通知を受けた時点で読まれずに無視が再発した。
 6. 編集前に確認するのは、ユーザーの決定や明示した要求を失う場合と、エンドユーザーが観測する結果や認可・安全性の境界を変える場合だけとする。
    ユーザーの要求を保ったまま、エージェントが要求を広げて足した手段を削る場合は確認しない。
-   確認の要否と手段は`agent-toolkit:atk-mode/playbooks/confirmation.md`「確認要否の判定」に従う。
+   確認の要否と手段は`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」に従う。
 7. 削った規範に起因する誤りが再発した場合は、削除・読込時機・誘導入力を確かめ、規範の修正・復元と検査や型への移行をQCDで比べて選ぶ。
    失敗例を残すかも同じ比較で決める。
 
@@ -124,7 +124,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 1. 仕組みの働き（何を補う・何を代替するか）を表す語で`git log -i -E --grep=<語>`を検索し、撤去を記したcommit本文を探す（名前や名目は導入のたびに変わるため）。
    2026年11月22日より前の撤去は、削除前の台帳にもある（`git log -1 --format=%H --diff-filter=D -- docs/development/removed-mechanisms.md`で得たcommitの親から`git show`で、索引と主題別の分割先を読む）。
    導入前に検討して却下しただけの案は撤去の記録に載らないため、同じ語で`docs/development/design*.md`の却下案の記述も検索する。
-2. 一致する項目があれば、過去の状態へ戻す提案として扱う（`agent-toolkit:atk-mode/references/awi-body.md`「配置規約と導入目的の調査」と同じ扱い）。
+2. 一致する項目があれば、過去の状態へ戻す提案として扱う（`agent-toolkit:draft-wi/references/awi-body.md`「配置規約と導入目的の調査」と同じ扱い）。
    一致した記録が示す方針の所在の本文と比べ、撤去の理由を新しい案で満たせるかを確定してから進める。
 3. 検索に使った語、一致した項目、判断を計画の記録（実行レビューでは走査記録）へ残す。
 4. 仕組みを撤去する変更では、そのcommit本文に`撤去:`で始まる行で働きを書き、理由の要約、方針の所在、再導入の条件を続ける。

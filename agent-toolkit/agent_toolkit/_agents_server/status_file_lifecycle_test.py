@@ -20,7 +20,6 @@ from agent_toolkit._agents_server import (
     turn_state,
     unavailable_candidates,
 )
-from agent_toolkit._atk import config_settings as atk_config
 from agent_toolkit._common import atomic_file, session_registry, state_paths
 from agent_toolkit._testing.agents_server_support import FakeBackend, FakeCodexClient, _complete, install_backend
 from agent_toolkit._testing.status_file_checkpoints import (
@@ -61,7 +60,7 @@ async def test_checkpoint_observes_notification_when_its_wakeup_races_timeout(
 
 
 @pytest.mark.parametrize("winerror", [5, 32])
-@pytest.mark.parametrize("route", ["alias-start", "alias-resume", "candidate", "wait-target", "release", "config"])
+@pytest.mark.parametrize("route", ["alias-start", "alias-resume", "candidate", "wait-target", "release"])
 @pytest.mark.asyncio
 async def test_auxiliary_save_retry_runs_outside_loop(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, winerror: int, route: str
@@ -87,12 +86,6 @@ async def test_auxiliary_save_retry_runs_outside_loop(
                 session.record_turn_completed()
                 session.touch()
                 await session.drain_registration()
-            config_path = tmp_path / "legacy-config.json"
-            if route == "config":
-                config_path.write_text(
-                    json.dumps({"execute_engine": "claude", "claude_high_tier_model": "test/medium"}), encoding="utf-8"
-                )
-                monkeypatch.setattr(atk_config, "config_file_path", lambda: config_path)
             replace = atomic_file.os.replace
             attempts: list[str] = []
             delays: list[float] = []
@@ -106,8 +99,6 @@ async def test_auxiliary_save_retry_runs_outside_loop(
                     return target == unavailable_candidates.unavailable_candidates_path(tmp_path)
                 if route == "wait-target":
                     return target == shared_layout.wait_targets_directory("root", "root.json", tmp_path) / "claude-session.json"
-                if route == "config":
-                    return target == config_path
                 return target == session_registry.registry_directory(tmp_path) / "claude-session.json"
 
             def fail_then_replace(source: str, target: pathlib.Path, **_kwargs: Any) -> None:
@@ -148,13 +139,9 @@ async def test_auxiliary_save_retry_runs_outside_loop(
                     monkeypatch.setattr(status_file, "atomic_write", reject_projection)
                     started = await owner.start("claude:test/medium", "処理", str(tmp_path))
                     assert {warning["scope"] for warning in started["persistence_warnings"]} == {"projection"}
-                elif route == "release":
+                else:
                     await owner.stop("claude-session")
                     assert session_registry.resolve("claude-session").state is session_registry.Resolution.RELEASED
-                else:
-                    started = await owner.start("execute", "処理", str(tmp_path))
-                    assert started["session_id"] == "claude-session"
-                    assert "claude_high_tier_model" not in json.loads(config_path.read_text(encoding="utf-8"))
                 assert 1 < len(attempts) < 20
                 assert delays and all(delay > 0 for delay in delays)
                 assert saved

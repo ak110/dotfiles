@@ -303,7 +303,7 @@ def test_pull_suppresses_output_of_recovered_first_merge(
         _atk_git_sync.pull(repo, run_git=run_git, result_runner=result_runner)
 
     assert (["merge", "--ff-only", "@{u}"], False) in calls
-    assert calls[-1] == (["-c", "submodule.recurse=false", "rebase", "@{u}"], True)
+    assert calls[-1] == (["-c", "submodule.recurse=false", "rebase", "@{u}"], False)
     assert capsys.readouterr().err == ""
 
 

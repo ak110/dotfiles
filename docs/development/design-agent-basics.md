@@ -10,7 +10,7 @@ agent-basicsはコード・設計・テスト・レビュー・文章の品質�
 品質判断ではbasicsのスキルを直接起動する。
 toolkitの入口`agent-toolkit:atk-mode`と手順書が、運用を開始する時点で必要な運用資料を読み込む。
 
-配送範囲はtoolkitの`atk-mode/references/agent-documents.md`、セッション記録はreview-session、内部フラグとhookの実装仕様は開発専用のagent-toolkit-editが所有する。
+配送範囲はtoolkitの`agent-toolkit:atk-mode/references/agent-documents.md`、セッション記録はreview-session、内部フラグとhookの実装仕様は開発専用のagent-toolkit-editが所有する。
 混在する文書では、品質を判断する条件と、委譲・表の保存・工程遷移を分ける。
 basics単独のエンドユーザーには、プロジェクトが採用する認可と作業手順を適用する。
 toolkit併用時には、toolkitが自身の運用契約を適用してから、各品質スキルの条件付き資料へ進む。
@@ -38,7 +38,8 @@ GitLab CIとpytilpackの技術資料、検索と秘匿値ファイルの作法�
 
 ## 指示の直接化と判断理由の配置
 
-実行指針は`agent-basics/skills/writing-standards/references/agent-documents-basics.md`「条件と範囲の記述」「語調と現行規則の表現」が所有し、`writing.md`のエージェント向け文書の項から参照する。
+実行指針は`agent-basics/skills/agent-document-standards/references/agent-documents-basics.md`「条件と範囲の記述」「語調と現行規則の表現」が所有する。
+`agent-basics:writing-standards/references/writing.md`のエージェント向け文書の項は、この実行指針を参照する。
 主体・対象・動作を先に示し、選択や例外の判定に使う理由は指示の近くに残す。
 長い裏付けと構成の採用理由を開発資料へ分け、単独導入に必要な説明はbasics内に保つ。
 

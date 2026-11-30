@@ -1,25 +1,27 @@
 # dotfilesの検証
 
 dotfilesで検証する担当は、役割と変更した契約に応じて試験を選ぶ。
-テストを書く時は「テスト配置」、実装・統合時に対象を選ぶ時は「変更範囲の検証の値」、公開担当は「公開前の検証」を使う。
-コマンド、枠の扱い、所要の判定は [検証の実行と所要の基準](verification-execution.md) にある。
-共通の対象選定と再利用は `agent-basics:check-execution`、工程での検証は `agent-toolkit:atk-mode/playbooks/verification.md` に従う。
+これにより、変更が壊しうる契約を、全体の試験を実行せずに統合前に検出する。
+テストを書く時は「テスト配置」、実装・統合時に対象を選ぶ時は「変更範囲の検証の値」を使う。
+統合の最終検証と公開前の検証は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
+コマンド、枠の扱い、所要の判定は `.claude/skills/develop-dotfiles/references/verification-execution.md` にある。
+共通の対象選定と再利用は `agent-basics:check-execution`、工程での検証は `agent-toolkit:verify-changes/SKILL.md` に従う。
 
 ## 統合と公開の値
 
-統合の流れは `agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」に従う。
+統合の流れは `agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」に従う。
 ローカルとCIの分担は `agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
 
 | プロジェクト差分 | dotfilesの値 |
 | --- | --- |
-| 検証コマンド | [検証コマンドの実行](verification-execution.md#検証コマンドの実行)の変更パスと直接の利用側を指定したpyfltr |
-| CIの所要時間 | [テストとCIの所要基準](verification-execution.md#テストとciの所要基準)の10分の改善判断値 |
+| 検証コマンド | `.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の変更パスと直接の利用側を指定したpyfltr |
+| CIの所要時間 | `.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」の10分の改善判断値 |
 | リリース方式 | 通常のdevelopへのpushと全体CI、`release-dotfiles`によるCI成功済みPRのmasterへのマージ |
 | まとめる上限 | 共通の既定値を使う |
 
 ## テスト配置
 
-テストの要否は`agent-basics:writing-standards/references/testing.md`、期待値の出所と検証単位は`agent-basics:writing-standards/references/testing-design.md`に従う。
+テストの要否は`agent-basics:testing-standards/references/testing.md`、期待値の出所と検証単位は`agent-basics:testing-standards/references/testing-design.md`に従う。
 本節は配置と隔離の決まりを持つ。
 
 - テストは対象の近くに置く。
@@ -55,7 +57,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 - 横断テスト: 全量を確認する`pyfltr`の実行には`pytest-always-targets`で横断テストが加わり、`agent-toolkit/`を含むリポジトリ全体を直下の仮想環境で1回に実行する。
   保存した出力のpytestの終了状態と収集件数を確かめて、横断検証の結果に充てる。
   横断テストだけを実行する形は`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）である。
-  レーンの限定実行は、[検証コマンドの実行](verification-execution.md#検証コマンドの実行)の条件に従い、変更が直接影響する横断テストを指定する。
+  レーンの限定実行は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の条件に従い、変更が直接影響する横断テストを指定する。
   直接pytestで切り分ける場合も、同じ影響範囲のテストを指定する。
   前提条件と再検証の手順は`docs/development/audit-records-project-verification.md`に記載されている。
   該当節は「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」である。
@@ -104,100 +106,15 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
   Dockerが必要で、1バージョンあたり約1分かかる。
   再検証の記録は`docs/development/audit-records-project-verification.md`にある。
   該当節は「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月18日」である。
-- Windowsの実装・fixtureを変え、Linuxで同じ境界を観測できない場合は、本書「push前のチェックとCIだけが実行するチェック」の手順4へ進む。
+- Windowsの実装・fixtureを変え、Linuxで同じ境界を観測できない場合は、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「push前のチェックとCIだけが実行するチェック」の手順4へ進む。
 
 ## 検証コマンドの実行
 
-[検証コマンドの実行](verification-execution.md#検証コマンドの実行)へ進む。
-
-## 公開前の検証
-
-`make setup` はバージョン検査のGit pre-pushフックを導入する。
-既存の公開用checkoutでは、反映後の最初のpushより先に `make install-plugin-version-hook` で導入する。
-フックは作業ツリーではなく、送信先が `refs/heads/master` の非削除行の新旧OIDを検査する。
-既存の別のpre-pushフックは上書きしない。
-送信先の `master` に比較基点が無いときは検査を失敗にする。
-
-1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」の手順1に従ってpushの前に採番する。
-   最終の検証のpyfltrへ`--enable=statusline-version`を指定する。
-   同チェックは通常は無効のまま保ち、他の全体検証の成功と同チェックの成功を分けて扱う。
-2. 必要な生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」で選び直す。
-   以降の手順の成功だけを受理の根拠とし、HEADが変わったら影響を受けた検証を選び直す。
-   複数群を合わせた候補は、単一レーンでも[検証コマンドの実行](verification-execution.md#検証コマンドの実行)の合成版の手順を使う。
-   単一の変更でも、公開する候補と比較元の差分から直接読む試験と`ty`の対象となる派生実装を選ぶ。
-   候補push前に、記録にあるHEADと基点の完全OIDが送る候補の組と一致し、必須の試験と`ty`が成功したことを検収する。
-   予定argvだけ、旧HEAD（内容が同じ場合を含む）、異なる基点、必要な試験の一部だけの結果は受理しない。
-   一致する`atk lane integrate`の証拠は再利用する。
-   証拠が無いか一致しなければ候補を送らず、同じ組で検証し、失敗は是正後の候補で確かめ直す。
-3. 本書「push前のチェックとCIだけが実行するチェック」の手順を実行する。
-4. ローカルの全体検証が必要と判定した場合は、`make sync`の後に`uv run --frozen pyfltr run --no-fix --pytest-args='--maxfail=10'`を実行する（打ち切りの件数は[検証コマンドの実行](verification-execution.md#検証コマンドの実行)の手順8）。
-
-## push前のチェックとCIだけが実行するチェック
-
-push前の検証は`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」に従う。
-
-1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
-2. 生成型を前提とする`function-hooks-types`を単独で先に実行する（`uv run --frozen pyfltr run --commands=function-hooks-types`）。
-   型が未展開で終了2になったら、本書「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を用意して`FUNCTION_HOOKS_TYPES`で渡し、同じコマンドを再実行する。
-3. CIのpyfltrで無効にしている残りのチェックを実行する。
-   `develop`へのpushでは次のコマンドを使う。
-
-   ```bash
-   uv run --frozen pyfltr run --commands=claude-plugin-validate,statusline-version --enable=statusline-version
-   ```
-
-   `master`への反映時は公開済み`master`を`base`、反映する候補を`candidate`に置き、プラグインの版数を確かめる。
-   固定OIDで検証する時は、検証用worktreeのHEADが候補に一致し、変更が残っていないことを確認する。
-
-   ```bash
-   BASE_SHA="$base" CURRENT_SHA="$candidate" uv run --frozen pyfltr run --commands=plugin-version --enable=plugin-version
-   ```
-
-   検証結果を確かめてから公開へ進む。
-4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、認可済みの候補branchの既存CIで、公開branchへ反映する前にWindows側を確かめる。
-   Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:writing-standards/references/testing.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
-
-CIの`python-lint (3.15)`は循環importを調べるジョブとその他のlintを実行するジョブの両方が成功したときに成功する。
-`pyfltr ci --commands=pylint`は全対象をまとめてPylintに渡し、循環importだけを調べる。
-`make test`も同じPylint設定を使い、`make format`（`pyfltr fast`）はPylintを実行しない。
-その他は`pyfltr ci --disable=pylint,pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`で実行する。
-Pythonの型は`ty`と`mypy`で確かめる。
-Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で3分割した`pytest-toolkit (3.15, 1/3)`〜`(3.15, 3/3)`が担う。
-必須checkの`pytest-toolkit (3.15)`が全分割の成功を集約する。
-これらは最低Git 2.34.1で、skills配下と横断不変条件も含めて各テストを1回実行する。
-これらと次のジョブはローカルの`make test`の実行の外にある。
-
-- `test-windows (tests)`: Windows実機でのWindows固有のテスト、Codex統合、公開ランチャーの動作確認。
-  Windows固有のテストは`windows` markerで選ばれるため、Windows実機で確かめるテストはCI定義でなくテスト側へmarkerを付ける。
-- `test-windows (install)`: Windows実機での`install.ps1`による初回導入、既存設定のバックアップ、主要ファイルの確認。
-  必須checkの`test-windows`がこの2つのjobの成功を集約する。
-- `update-dotfiles-upgrade (windows)`: Windowsでの以前のバージョンからのupdate-dotfilesによる更新の検証。
-- `test-linux`: `install.sh`とchezmoiの実際の適用の確認。
-- `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
-- `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインの版数が上がっていることを確かめる。
-- `browser-e2e`: 実ブラウザーE2Eの2分割の結果を集約する必須check（ローカルでは`make test-browser`）。
-
-通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が選ぶ。
-Rustとfixtureの変更は`rust-lint`、Pythonとserveの変更は`browser-e2e`を実行し、文書だけの変更では両方を省く。
-共有設定、未知の変更、比較不能、初回push、`master`・`develop`へのpushは両方を実行する。
-選ばずに成功とした結果と判定の失敗・出力の欠落を分け、必須check名と失敗の伝播を保つ。
-Pythonのpytest・lint、完全導入と更新の検証には領域の選択を当てない。
-
-## Windowsの更新を最後まで試す
-
-修正を含む一時複製で `update-dotfiles` を最後まで試す場合は、修正のcommitを認可済みの候補branchへ反映し、そのcommitのCI `update-dotfiles-upgrade (windows)` を使う。
-使い捨てのGitHub-hosted Windows runnerで対象checkoutのHEADへ更新し、ジョブが省略されず成功したことを確認する。
-特定の起動条件が必要なら、同種の使い捨てrunnerで更新を起動する前にその条件の成立を確認する。
-使い捨てrunnerか必要な起動条件を確認できない場合は、起動を見送る。
-成否を問わずrunnerの破棄で終え、普段の環境への再適用は後始末に使わない。
-
-普段のWindowsで、一時複製や別HOMEだけを用意して全工程を起動しない。
-chezmoiの設定・適用先だけでなく、WinGetなどのユーザー単位の状態も共有し得る。
-LinuxでDockerを使った結果は、Windowsの非昇格更新の証拠にしない。
+`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」へ進む。
 
 ## テストとCIの所要基準
 
-[テストとCIの所要基準](verification-execution.md#テストとciの所要基準)で判定する。
+`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」で判定する。
 
 ### CIと同じpytestの対象を選ぶ
 
@@ -208,6 +125,25 @@ CIが履歴を復元して限定する場合は、その履歴を用意した上
 CI定義から選定できない時は、パス指定を別に作って同じ範囲と扱わない。
 変更前の文面を使う未変更のテストの候補は、`--old-text-tests <比較元の完全OID>`で取得する。
 候補の有無は構成した文面まで見た証拠にならないため、必要なCIの対象を引き続き検証する。
+
+### ローカル全量のpytestの分割実行
+
+ローカルで全量のpytestが必要な場合は、`make sync`の後に次の形で実行する。
+
+```bash
+uv run --frozen python .claude/skills/develop-dotfiles/scripts/full_pytest_shards.py --record-dir <managed-tempの保存先>
+```
+
+分割なしの収集と、`--test-shard`による既定4分割の`pyfltr run --no-fix --commands=pytest`を順に実行し、各単位の出力と結果を保存先へ単位ごとに残す。
+pytestの時間の上限は分割ごとに掛かり、各分割の既定の追加引数は`--maxfail=10`である。
+同じ保存先で再実行すると、HEAD、未commitの差分、未追跡ファイル、分割数、追加引数、環境変数`PYTEST_ADDOPTS`が同じで成功した単位を再利用し、打ち切られた単位と失敗した単位だけを実行する。
+同じ保存先へ同時に2つ実行しない。
+全単位がそろうと、収集した全試験と各分割で実行した試験を比べ、どの分割にも入らない試験（`missing`）、重複、未実行、失敗から合否を決めて最終行のJSONに出す。
+終了コードは成功が0、失敗か未完了が1で、未完了の場合は`rerun`に再実行する単位が出る。
+保存済みの結果の判定だけを見る場合は`--no-run`を付ける。
+保存先は最後に実行した条件（HEAD、分割数、追加引数、対象）を`conditions.json`へ残す。
+統合の最終検証では、保存先を`scripts/pyfltr_precommit.py`の`--verify-run`へ`--pytest-shards <保存先>`で渡して受理の証拠にする。
+手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」の手順2にある。
 
 ### pytest分割の所要記録更新
 
@@ -228,5 +164,5 @@ python3 scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2
 
 実行したコマンド、run_idと終了コード、対象と利用側のテストを対応付け、`agent-basics:check-execution/references/diagnostics.md`「合否の判定」で確かめる。
 結果にはverify-runと公開前チェックの判定、未実施・未確認の範囲と理由、基準を超えた所要時間とその判断を含める。
-他の担当が後で読む時は、`agent-toolkit:atk-mode/references/report-formats.md`「検証結果と実行記録」に従い、読者が開ける要約か既存の保存出力（`.out`）の所在を添える。
+他の担当が後で読む時は、`agent-toolkit:report-to-user/references/report-formats.md`「検証結果と実行記録」に従い、読者が開ける要約か既存の保存出力（`.out`）の所在を添える。
 `.out`に実行の引数や対象版が無ければ、同じ実行について保存したそれらの所在も添える。

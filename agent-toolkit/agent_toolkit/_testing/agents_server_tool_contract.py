@@ -126,6 +126,7 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "input_schema": {
             "$defs": {"StartupProfile": {"enum": ["lightweight", "default", "full"], "type": "string"}},
             "properties": {
+                "claude_quota_override": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "command": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "cwd": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "extra_params": {

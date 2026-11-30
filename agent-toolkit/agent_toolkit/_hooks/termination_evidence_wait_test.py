@@ -7,8 +7,8 @@ import pathlib
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._atk.wi import entries, uwi_scan
-from agent_toolkit._atk.wi.public_layout_test import _run
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks import termination_evidence
 from agent_toolkit._testing import git_repository
@@ -18,7 +18,17 @@ from agent_toolkit._testing.termination_evidence_support import public_decision,
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
 
-def test_monthly_waiting_uwi_public_command(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _run_wi(capsys: pytest.CaptureFixture[str], *arguments: str) -> None:
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exit_info:
+        atk.main(["wi", *arguments])
+    captured = capsys.readouterr()
+    assert exit_info.value.code == 0, captured.out + captured.err
+
+
+def test_monthly_waiting_uwi_public_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """公開保存の年月UWIを待機判断と走査で共有し、回答後は残工程へ戻る。"""
     repo_id = "github.com/example/repo"
     notes = git_repository.init_repository(tmp_path / "notes", commit_message="初期状態")
@@ -28,8 +38,8 @@ def test_monthly_waiting_uwi_public_command(tmp_path: pathlib.Path, monkeypatch:
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     body = tmp_path / "question.md"
     body.write_text("今回の変更を公開してよいか。\n", encoding="utf-8")
-    _run(
-        notes,
+    _run_wi(
+        capsys,
         "add",
         "--type=uwi",
         "--question-type=yes-no",
@@ -53,7 +63,7 @@ def test_monthly_waiting_uwi_public_command(tmp_path: pathlib.Path, monkeypatch:
     }
     for state in ("inbox", "processing"):
         if state == "processing":
-            _run(notes, "start-processing", question.name, f"--target-repo={repo_id}")
+            _run_wi(capsys, "start-processing", question.name, f"--target-repo={repo_id}")
         status, reason = public_decision(tmp_path, document)
         assert status == 0, reason
         assert not termination_evidence.pending_work(json.loads(stop_payload(tmp_path, "回答を待つ。")))

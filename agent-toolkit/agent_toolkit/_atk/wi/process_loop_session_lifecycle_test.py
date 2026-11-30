@@ -41,10 +41,10 @@ def test_process_loop_restarts_limited_claude_after_owned_exit(
     host_environ: Callable[[], dict[str, str]],
     hold: bool,
 ) -> None:
-    api = tmp_path / "payg.env"
-    api.write_text("ANTHROPIC_API_KEY=test-key\nANTHROPIC_BASE_URL=https://payg.example.test\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV_FILE", str(api))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "subscription,payg")
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=test-key\nANTHROPIC_BASE_URL=https://payg.example.test\n"
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     binary = tmp_path / "claude"
     binary.write_text(
         f"#!{sys.executable}\n"

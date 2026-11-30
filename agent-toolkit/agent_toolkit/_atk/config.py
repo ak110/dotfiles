@@ -11,15 +11,14 @@ from typing import Any, cast
 lazy import platformdirs
 
 from agent_toolkit._atk import config_env, config_repositories_cli, config_shared_migration, config_usage
-from agent_toolkit._atk import config_migration as _config_migration
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk.config_migration import migrate_serve_settings
 from agent_toolkit._atk.config_resolution import (
     connection_order,
     connections_configured,
     mutable_setting_source,
+    payg_budget_status,
     resolve_mutable_setting,
 )
 from agent_toolkit._atk.config_settings import (
@@ -28,7 +27,6 @@ from agent_toolkit._atk.config_settings import (
     ConfiguredRepository,
     atomic_write,
     config_environment_variable_names,
-    connection_order_key,
     mutable_setting_default,
     parse_remote_hosts,
     process_loop_configuration_path,
@@ -38,7 +36,6 @@ from agent_toolkit._atk.config_settings import (
     target_key,
 )
 from agent_toolkit._atk.config_settings import MUTABLE_KEY_DEFAULTS as _MUTABLE_KEY_DEFAULTS
-from agent_toolkit._atk.config_settings import RETIRED_CONNECTION_KEYS as _RETIRED_CONNECTION_KEYS
 from agent_toolkit._atk.config_settings import config_env_name as _config_env_name
 from agent_toolkit._atk.config_settings import config_file_path as _config_file_path
 from agent_toolkit._atk.environment import is_human_terminal
@@ -62,17 +59,15 @@ __all__ = [
     "ConfiguredRepository",
     "MODEL_TYPES",
     "_MUTABLE_KEY_DEFAULTS",
-    "_RETIRED_CONNECTION_KEYS",
     "_config_env_name",
     "_config_file_path",
     "atomic_write",
     "config_environment_variable_names",
     "connection_order",
-    "connection_order_key",
     "connections_configured",
-    "migrate_serve_settings",
     "mutable_setting_default",
     "parse_remote_hosts",
+    "payg_budget_status",
     "process_loop_configuration_path",
     "repository_branch_settings",
     "resolve_configured_repositories",
@@ -99,11 +94,8 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     shared = {key: value for key, value in updates.items() if key in _config_settings.SHARED_SETTING_KEYS}
     path = config_shared_migration.shared_write_path() if shared else None
     shared_changed = env_changed
-    if path is not None:
-        saved = _config_settings.load_config_strict()
-        shared = {key: value for key, value in shared.items() if not _invalid_saved_value(key, saved)}
-        if shared:
-            shared_changed = _save_shared_settings(path, shared) or shared_changed
+    if path is not None and shared:
+        shared_changed = _save_shared_settings(path, shared) or shared_changed
         updates = {key: value for key, value in updates.items() if key not in shared}
     if not updates:
         return shared_changed
@@ -117,41 +109,28 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     return True
 
 
-def _invalid_saved_value(key: str, saved: dict[str, Any]) -> bool:
-    if key not in saved:
-        return False
-    value = saved[key]
-    if key in _config_settings.AUTO_RESET_KEYS:
-        return False
-    if not isinstance(value, str):
-        return True
-    try:
-        _config_settings.validate_mutable_setting(key, value)
-    except ValueError:
-        return True
-    return False
-
-
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
-    return config_shared_migration.update_shared_settings(path, lambda current: current | updates, touched=set(updates))
+    return config_shared_migration.update_shared_settings(path, lambda current: current | updates)
 
 
-def resolved_settings(home: pathlib.Path, *, read_only: bool = False) -> dict[str, str]:
-    _config_migration.check_legacy_environment()
-    if not read_only:
-        _config_migration.migrate_legacy_settings()
-        _config_migration.migrate_serve_settings()
+def resolved_settings(home: pathlib.Path) -> dict[str, str]:
     return {
         **_setting_paths(home),
-        **{
-            key: env_values.public(key, resolve_mutable_setting(key, read_only=True))
-            for key in _config_settings.MUTABLE_KEY_DEFAULTS
-        },
+        **{key: env_values.public(key, resolve_mutable_setting(key)) for key in _config_settings.MUTABLE_KEY_DEFAULTS},
     }
 
 
+def _warn_private_notes_typo() -> None:
+    wrong_private_notes = _config_settings.config_env_name("private_notes")
+    if wrong_private_notes in runtime_environment.environment():
+        _outcome.report_warning(
+            f"{wrong_private_notes}は保存先の指定に使われません",
+            next_action=f"{_private_notes.PRIVATE_NOTES_ENV}を使い、`atk config get private_notes`で保存先を確認してください",
+        )
+
+
 def _setting_paths(home: pathlib.Path) -> dict[str, str]:
-    _config_migration.warn_private_notes_typo()
+    _warn_private_notes_typo()
     # Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。
     return {
         "config_dir": str(_config_settings.config_dir()),
@@ -188,14 +167,14 @@ def _stage_model_candidate_warnings(key: str, value: str) -> list[str]:
 def _cmd_config_show(home: pathlib.Path) -> int:
     human = is_human_terminal()
     stored = _config_settings.load_config_strict()
-    local, errors = _config_migration.preview_local_settings(stored)
+    local = _config_settings.local_setting_strings(stored)
+    shared_path = _config_settings.shared_settings_path()
+    shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
     settings = _setting_paths(home)
     incomplete = False
     for key in _MUTABLE_KEY_DEFAULTS:
         try:
-            settings[key] = env_values.public(
-                key, resolve_mutable_setting(key, read_only=True, local=local, local_error=errors.get(key))
-            )
+            settings[key] = env_values.public(key, resolve_mutable_setting(key, local=local, shared=shared))
         except ValueError as error:
             incomplete = True
             action = (
@@ -203,19 +182,10 @@ def _cmd_config_show(home: pathlib.Path) -> int:
                 if isinstance(error, _next_action.ActionableError)
                 else f"設定ファイルで{key}に関係する値を直して一覧を再表示する"
             )
-            if error is errors.get(key) and isinstance(error, _next_action.ActionableError):
-                action += "。設定を変更するコマンドは、旧キーの置換と設定の保存を行うことがある"
             _outcome.report_warning(f"{key}の実効値を表示できない: {error}", next_action=action)
-    for error in dict.fromkeys(error for key, error in errors.items() if key not in _MUTABLE_KEY_DEFAULTS):
-        incomplete = True
-        action = (
-            error.next_action if isinstance(error, _next_action.ActionableError) else "該当する旧環境変数を解除して再実行する"
-        )
-        _outcome.report_warning(str(error), next_action=action)
     for key, value in settings.items():
         print(f"{key} {value}")
-    if (path := _config_settings.shared_settings_path()) is not None:
-        shared = _config_settings.load_shared_settings(path)
+    if shared_path is not None:
         temporary = usage_settings.temporary_settings()
         active = [
             key
@@ -225,18 +195,9 @@ def _cmd_config_show(home: pathlib.Path) -> int:
             and key not in temporary
             and not runtime_environment.environment().get(_config_env_name(key))
         ]
-        print(f"共有設定ファイル: {path}", file=sys.stderr)
+        print(f"共有設定ファイル: {shared_path}", file=sys.stderr)
         if active:
             print("共有設定から解決したキー: " + "、".join(active), file=sys.stderr)
-        if git_sync.has_remote(path.parent):
-            plan = config_shared_migration.preview(stored, path, shared)
-            if plan["required"]:
-                print(
-                    "残す共有設定を選ぶ: " + "、".join(plan["required"]) + f"。{config_shared_migration.NEXT_ACTION}。",
-                    file=sys.stderr,
-                )
-            if plan["invalid"]:
-                print("共有できない値: " + "、".join(plan["invalid"]), file=sys.stderr)
     if human and settings.get("codex_fast_mode") == "auto":
         print(_auto_fast_report(), file=sys.stderr)
     return 2 if incomplete else 0
@@ -262,67 +223,6 @@ def _auto_fast_report() -> str:
     if start is None:
         return "Codex自動速度: 起動時判定の記録なし"
     return f"Codex自動速度: 最後の起動時判定 {start['speed']}（{start['source']}） — {start['at']}、{start['reason']}"
-
-
-def _print_shared_value(key: str, label: str, value: Any) -> None:
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    text = env_values.public(key, text)
-    if key in _config_settings.MODEL_DEFAULTS:
-        text = text.replace(",", ",\n      ")
-    print(f"  {label}: {text}")
-
-
-def _print_shared_comparison(plan: dict[str, Any]) -> None:
-    print("共有設定の比較")
-    print("初回: 共有設定ファイルがない" if plan["initial"] else "既存の共有設定ファイルと比較")
-    labels = {"equal": "一致", "different": "要選択", "local_only": "自動で共有", "invalid": "値が不正"}
-    for item in plan["items"]:
-        key = item["key"]
-        print(f"\n{item['label']}（{labels[item['kind']]}）")
-        _print_shared_value(key, "この端末の値", item["local"])
-        shared = item["shared"]
-        if shared is None:
-            shared = "未保存" if item["shared_effective"] is None else f"未保存（初期値 {item['shared_effective']}）"
-        _print_shared_value(key, "共有の値", shared)
-        if item["error"]:
-            print(f"  この端末の値は移行できない: {item['error']}")
-        if item["kind"] == "different":
-            print(f"    --keep-local {key} / --keep-shared {key}")
-    if not plan["pending"]:
-        print("\n移行するローカル共有設定はない。適用は不要。")
-        return
-    if plan["invalid"]:
-        print("\n不正な値は移さず端末に残す。")
-        if not any(item["kind"] != "invalid" for item in plan["items"]):
-            return
-    print("\n環境変数や一時指定があれば、移行後もその値が優先される。")
-    command = f"atk config migrate-shared --apply {plan['revision']}"
-    command += "".join(f" --keep-shared {key}" for key in plan["required"])
-    print("通常の起動・保存でも確定できる値を移す。今すぐCLIで適用する場合は次を実行する。")
-    print(f"  {command}")
-    if plan["required"]:
-        print("この端末の値を残すキーだけ --keep-shared を --keep-local に変える。選んだ値は他の端末にも同期する。")
-
-
-def _migrate_shared_settings(args: argparse.Namespace) -> None:
-    if args.json and args.apply is not None:
-        raise ValueError("--jsonは比較だけの実行で指定する")
-    keep_local, keep_shared = args.keep_local, args.keep_shared
-    choices = dict.fromkeys(keep_local, "local") | dict.fromkeys(keep_shared, "shared")
-    if len(choices) != len(keep_local) + len(keep_shared) or (choices and args.apply is None):
-        raise ValueError("選択は重複させず、--applyと併用してください")
-    if args.apply is None:
-        plan = config_shared_migration.compare()
-        if args.json or not is_human_terminal(sys.stdout):
-            print(json.dumps(plan, ensure_ascii=False))
-        else:
-            _print_shared_comparison(plan)
-        return
-    moved = config_shared_migration.apply(args.apply, cast(dict[str, config_shared_migration.Choice], choices))
-    if not moved:
-        _outcome.report_success("移行するローカル共有設定はない")
-        return
-    _outcome.report_success(f"共有設定への移行を確認した: {moved}件")
 
 
 def _report_candidate_warnings(warnings: list[str]) -> None:
@@ -359,45 +259,42 @@ def _shared_settings_identity(path: pathlib.Path) -> str | None:
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
-def settings_snapshot(home: pathlib.Path, *, read_only: bool = False) -> dict[str, Any]:
-    _config_migration.check_legacy_environment()
-    if not read_only:
-        _config_migration.migrate_legacy_settings()
-        _config_migration.migrate_serve_settings()
+def _current_model_values(*, local: dict[str, str] | None = None, shared: dict[str, str] | None = None) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for key in _config_settings.PRESET_MODEL_KEYS:
+        try:
+            values[key] = resolve_mutable_setting(key, local=local, shared=shared)
+        except ValueError:
+            values[key] = _config_settings.MODEL_DEFAULTS[key]
+    return values
+
+
+def resolved_presets(*, local: dict[str, str] | None = None, shared: dict[str, str] | None = None) -> dict[str, dict[str, str]]:
+    current = _current_model_values(local=local, shared=shared)
+    return {preset: _config_settings.preset_models(preset, current) for preset in _config_settings.PRESET_ENGINE_PREFERENCE}
+
+
+def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     stored = _config_settings.load_config_strict()
-    saved = _config_settings.local_setting_strings(stored)
-    local, errors = _config_migration.preview_local_settings(saved)
+    local = _config_settings.local_setting_strings(stored)
     shared_path = _config_settings.shared_settings_path()
     shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
     shared_sync = shared_path is not None and git_sync.has_remote(shared_path.parent)
     temporary = usage_settings.temporary_settings()
-    plan = config_shared_migration.preview(stored, shared_path, shared) if shared_path is not None and shared_sync else None
-    migration_pending = (
-        {
-            "repositories" if item.get("repo") else key
-            for item in plan["items"]
-            if item["kind"] in ("different", "invalid")
-            for key in (item["fields"] or (item["key"],))
-        }
-        if plan
-        else set()
-    )
     settings = {}
     for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
         shared_key = key in env_values.SETTING_FILES or shared_sync and key in _config_settings.SHARED_SETTING_KEYS
         failure = None
         try:
-            effective = resolve_mutable_setting(
-                key, read_only=True, local=local, local_error=errors.get(key), shared=shared, temporary=temporary
-            )
+            effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
         except ValueError as error:
             effective = None
             failure = f"{key}の設定値を読めない: {error}"
             if isinstance(error, _next_action.ActionableError):
                 failure += f"。次の操作: {error.next_action}"
-        source = _mutable_source(key, saved, shared, temporary, shared_target=shared_key)
+        source = _mutable_source(key, local, shared, temporary)
         description = _config_settings.setting_description(key)
-        saved_value = shared.get(key, default) if shared_key else saved.get(key, default)
+        saved_value = shared.get(key, default) if shared_key else local.get(key, default)
         settings[key] = {
             "effective": env_values.public(key, effective) if isinstance(effective, str) else effective,
             **({"error": failure} if failure else {}),
@@ -406,14 +303,11 @@ def settings_snapshot(home: pathlib.Path, *, read_only: bool = False) -> dict[st
             "source": source,
             "shared": shared_key,
             "shared_sync": shared_key and shared_sync,
-            "migration_pending": key in migration_pending,
-            "invalid_local": shared_key and key in migration_pending and _invalid_saved_value(key, stored),
             "description": description,
             **(
                 {
                     "environment": True,
                     "storage": str(config_env.path()),
-                    "import_status": config_env.migration_status(key, local),
                 }
                 if key in env_values.SETTING_FILES
                 else {}
@@ -428,22 +322,16 @@ def settings_snapshot(home: pathlib.Path, *, read_only: bool = False) -> dict[st
     state = usage_settings.read_settings()
     windows = config_usage.profile_windows(usage)
     repositories = settings["repositories"]["effective"]
+    budget = payg_budget_status(include_usage_when_disabled=True)
     return {
         "settings": settings,
         "codex_fast_start": _fast_start_snapshot(),
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _setting_paths(home),
-        "presets": _config_settings.PRESET_MODELS,
+        "presets": resolved_presets(local=local, shared=shared),
         "temporary": {"values": temporary, "until": state.get("until")},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
-        "shared_migration": {
-            "format": config_shared_migration.FORMAT,
-            "sync_failed": shared_path is not None and config_shared_migration.startup_sync_failed(shared_path),
-            "pending": plan["required"] if plan else [],
-            "plan": {**plan, "items": [item for item in plan["items"] if item["kind"] in ("different", "invalid")]}
-            if plan and (plan["required"] or plan["invalid"])
-            else None,
-        },
+        "payg_budget": budget.to_json(),
         "provider_warnings": codex_provider_check.provider_warnings(
             {
                 key: value
@@ -471,16 +359,14 @@ def operation_text(payload: dict[str, Any], name: str, *, optional: bool = False
 
 def update_settings(payload: dict[str, Any]) -> None:
     action = payload.get("action")
-    _config_migration.migrate_serve_settings()
-    _config_migration.migrate_legacy_settings()
     if action == "temporary-clear":
         config_usage.update_temporary(None, None, None)
         return
     if action == "preset":
         preset = operation_text(payload, "preset")
-        if preset not in _config_settings.PRESET_MODELS:
+        if preset not in _config_settings.PRESET_ENGINE_PREFERENCE:
             raise ValueError("登録済みのプリセットを選んでください")
-        save_mutable_settings(_config_settings.PRESET_MODELS[preset])
+        save_mutable_settings(_config_settings.preset_models(preset, _current_model_values()))
         return
     if action == "repo":
         operation = operation_text(payload, "operation")
@@ -520,39 +406,13 @@ def update_settings(payload: dict[str, Any]) -> None:
         raise ValueError("設定の操作が不正です")
 
 
-def _legacy_key_guidance(keys: list[str]) -> str:
-    guidance = ""
-    if "process_loop_repositories" in keys:
-        guidance += "。process_loop_repositoriesは廃止した。`atk config repos`でrepositoriesを変更する"
-    if "usage_reset_permissions" in keys:
-        guidance += "。旧リセット許可を自動移行しない。全端末の更新後に利用枠の新設定を明示する"
-    if "usage_auto_allocation" in keys:
-        guidance += "。usage_auto_allocationは廃止した。候補順は工程別の`*_model`キーで指定する"
-    if any(key in _config_settings.LEGACY_REMOTE_HOSTS_KEYS for key in keys):
-        guidance += "。計画用とセッション用のSSH接続先はremote_hostsへ統合した"
-    if any(key in _config_settings.RETIRED_SERVE_HOME_KEYS for key in keys):
-        guidance += "。セッションの参照先はCLAUDE_CONFIG_DIRまたはCODEX_HOMEで指定する"
-    if any(key in _config_settings.RETIRED_MODEL_KEYS for key in keys):
-        guidance += "。旧モデル設定キーは廃止した。対応する工程別の`*_model`キーを指定する"
-    for key in keys:
-        if key in _config_settings.RETIRED_FIXED_KEYS:
-            guidance += f"。旧設定キー{key}は廃止した: {_config_settings.RETIRED_FIXED_KEYS[key]}"
-            if key.removesuffix("_file") in env_values.SETTING_FILES:
-                guidance += f"。移行先は共有設定{key.removesuffix('_file')}"
-        if key in _config_settings.RETIRED_RESEARCH_KEYS:
-            guidance += f"。旧調査設定キー{key}は廃止した。変更先: {_config_settings.RETIRED_RESEARCH_KEYS[key]}"
-        if key in _config_settings.RETIRED_CONNECTION_KEYS:
-            guidance += f"。旧接続設定キー{key}は廃止した。移行先: {', '.join(_config_settings.RETIRED_CONNECTION_KEYS[key])}"
-    return guidance
-
-
 def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
     requested_keys = cast(list[str], args.key)
     settings = resolved_settings(home)
     unknown_keys = [key for key in requested_keys if key not in settings]
     if unknown_keys:
         _outcome.report_failure(
-            f"未知の設定キーを指定した: {', '.join(unknown_keys)}{_legacy_key_guidance(unknown_keys)}",
+            f"未知の設定キーを指定した: {', '.join(unknown_keys)}",
             next_action=f"利用可能なキーから選び直す: {', '.join(settings)}",
         )
         sys.exit(2)
@@ -563,7 +423,7 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
 def _cmd_config_set(args: argparse.Namespace) -> None:
     if args.key not in _config_settings.MUTABLE_KEY_DEFAULTS:
         _outcome.report_failure(
-            f"変更できない設定キーを指定した: {args.key}{_legacy_key_guidance([args.key])}",
+            f"変更できない設定キーを指定した: {args.key}",
             next_action=f"変更可能なキーから選び直す: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}",
         )
         sys.exit(2)
@@ -575,20 +435,9 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
             next_action=f"受理可能書式の値で`atk config set {args.key} <VALUE>`を再実行する",
         )
         sys.exit(2)
-    shared_target = args.key in _config_settings.SHARED_SETTING_KEYS and config_shared_migration.shared_write_path() is not None
     _report_candidate_warnings(_stage_model_candidate_warnings(args.key, args.value))
-
-    _config_migration.migrate_serve_settings()
     value = _config_settings.normalize_setting(args.key, args.value)
-    if args.key in env_values.SETTING_FILES or args.key in _config_settings.AUTO_RESET_KEYS:
-        save_mutable_settings({args.key: value})
-    elif not shared_target:
-        path = _config_settings.config_file_path()
-        with _config_settings.local_config_lock(path):
-            config = _config_migration.plan_legacy_migration(_config_settings.load_config_strict(), updates={args.key: value})
-            _config_settings.write_config_locked(path, config)
-    else:
-        save_mutable_settings({args.key: value})
+    save_mutable_settings({args.key: value})
     _verify_saved_setting(args.key, value)
     _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}")
 
@@ -605,12 +454,9 @@ def _verify_saved_setting(key: str, value: str) -> None:
     local = _config_settings.load_config()
     path = _config_settings.shared_settings_path()
     shared = _config_settings.load_shared_settings(path) if path is not None else {}
-    shared_target = key in _config_settings.SHARED_SETTING_KEYS and config_shared_migration.shared_write_path() is not None
-    source = _mutable_source(key, local, shared, usage_settings.temporary_settings(), shared_target=shared_target)
+    source = _mutable_source(key, local, shared, usage_settings.temporary_settings())
     if source == "一時指定":
         next_action = f"atk config temporary clear {key}で一時指定を解除して、atk config get {key}で確かめる"
-    elif source == "移行前のローカル保存値":
-        next_action = f"{_config_file_path()}の設定を確認する。{config_shared_migration.NEXT_ACTION}"
     elif source.startswith(_config_settings.CONFIG_ENV_PREFIX):
         next_action = f"環境変数{source}を解除し、atk config get {key}で確かめる"
     else:
@@ -620,39 +466,23 @@ def _verify_saved_setting(key: str, value: str) -> None:
     )
 
 
-def _mutable_source(
-    key: str, local: dict[str, Any], shared: dict[str, str], temporary: dict[str, str], *, shared_target: bool
-) -> str:
+def _mutable_source(key: str, local: dict[str, Any], shared: dict[str, str], temporary: dict[str, str]) -> str:
     if key in _config_settings.AUTO_RESET_KEYS:
-        return mutable_setting_source(
-            key, environment_source="", temporary={}, local=local, shared=shared, shared_target=shared_target
-        )
+        return mutable_setting_source(key, environment_source="", temporary={}, local=local, shared=shared)
     env = _config_settings.config_env_name(key)
-    source = (
-        _config_migration.remote_hosts_environment()[1]
-        if key == "remote_hosts"
-        else env
-        if runtime_environment.environment().get(env)
-        else ""
-    )
-    return mutable_setting_source(
-        key, environment_source=source, temporary=temporary, local=local, shared=shared, shared_target=shared_target
-    )
+    source = env if runtime_environment.environment().get(env) else ""
+    return mutable_setting_source(key, environment_source=source, temporary=temporary, local=local, shared=shared)
 
 
 def _cmd_config_apply_preset(args: argparse.Namespace) -> None:
     if args.preset in (None, _config_settings.APPLY_PRESET_SHOW):
-        for preset, preset_settings in _config_settings.PRESET_MODELS.items():
+        for preset, preset_settings in resolved_presets().items():
             print(f"{preset}:")
             for key, value in preset_settings.items():
                 print(f"  {key}: {value}")
         return
-    settings = _config_settings.PRESET_MODELS[args.preset]
-    if config_shared_migration.shared_write_path() is None:
-        config = _config_migration.plan_legacy_migration(_config_settings.load_config(), updates=settings)
-        _config_settings.save_config(config)
-    else:
-        save_mutable_settings(settings)
+    settings = _config_settings.preset_models(args.preset, _current_model_values())
+    save_mutable_settings(settings)
     _outcome.report_success(f"工程別モデル設定をpreset「{args.preset}」で一括保存した: {len(settings)}件")
     for key, value in settings.items():
         print(f"{key}: {value}")
@@ -677,14 +507,10 @@ def parse_stage_model_candidates(value: str) -> list[tuple[str, str, str]]:
     ]
 
 
-def parse_unresolved_model_candidates(model_type: str, *, exec_lane: bool = False) -> list[tuple[str, str, str]]:
+def parse_unresolved_model_candidates(model_type: str) -> list[tuple[str, str, str]]:
     if model_type in _config_settings.MODEL_TYPES:
         key = f"{model_type}_model"
-        if exec_lane and model_type == "execute":
-            fallback = _config_settings.MODEL_DEFAULTS[key].replace("codex:sol/low", "codex:sol/medium")
-            value = resolve_mutable_setting(key, fallback=fallback)
-        else:
-            value = resolve_mutable_setting(key)
+        value = resolve_mutable_setting(key)
         return parse_stage_model_candidates(value)
     try:
         return parse_stage_model_candidates(model_type)
@@ -719,18 +545,13 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     for name in ("snapshot", "update"):
         parser = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk config {name}"])
         if name == "snapshot":
-            parser.add_argument("--read-only", action="store_true", help="設定を移行または保存せずに読み取る。")
+            parser.add_argument("--read-only", action="store_true", help="設定を変更または保存せずに読み取る。")
             parser.add_argument("--observe-usage", action="store_true", help="読み取り専用で利用枠の観測も更新する。")
     for name in ("add", "remove"):
         array = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk config {name}"])
         array.add_argument("key", metavar="KEY", help="JSON配列型の設定キー。")
         array.add_argument("value", metavar="VALUE", help="追加・削除する要素1件。")
     config_repositories_cli.build_parser(sub)
-    migrate = _atk_help.add_command(sub, "migrate-shared", **_atk_help.HELP["atk config migrate-shared"])
-    migrate.add_argument("--json", action="store_true", help="比較の結果をJSONで表示する")
-    migrate.add_argument("--apply", metavar="REVISION", help="比較で得たリビジョンを指定して適用する。")
-    migrate.add_argument("--keep-local", action="append", default=[], metavar="KEY", help="手元の値を全ホストで使う。")
-    migrate.add_argument("--keep-shared", action="append", default=[], metavar="KEY", help="共有側の値を使う。")
     get = _atk_help.add_command(sub, "get", **_atk_help.HELP["atk config get"])
     get.add_argument("key", metavar="KEY", nargs="+", help="取得する1件以上のキー（config showの出力キーと同一）。")
     set_ = _atk_help.add_command(sub, "set", **_atk_help.HELP["atk config set"])
@@ -740,7 +561,7 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     apply_preset.add_argument(
         "preset",
         nargs="?",
-        choices=(_config_settings.APPLY_PRESET_SHOW, *_config_settings.PRESET_MODELS),
+        choices=(_config_settings.APPLY_PRESET_SHOW, *_config_settings.PRESET_ENGINE_PREFERENCE),
         help=f"適用するプリセット名。`{_config_settings.APPLY_PRESET_SHOW}`または省略で全プリセットの値を保存せずに表示する。",
     )
 
@@ -755,8 +576,6 @@ def dispatch(
     sub = getattr(args, "config_subcommand", None) or "show"
     try:
         if sub in {"usage", "temporary"}:
-            _config_migration.check_legacy_environment()
-            _config_migration.migrate_legacy_settings()
             config_usage.dispatch(args, resolve=resolve_mutable_setting, refresh=refresh)
         elif sub in {"show", "list"}:
             return _cmd_config_show(home)
@@ -767,15 +586,13 @@ def dispatch(
                     raise ValueError("--observe-usageには--read-onlyが必要です")
                 if observe_usage is not None:
                     observe_usage()
-            print(json.dumps(settings_snapshot(home, read_only=read_only)))
+            print(json.dumps(settings_snapshot(home)))
         elif sub == "update":
             payload = json.load(sys.stdin.buffer)
             if not isinstance(payload, dict):
                 raise ValueError("標準入力に設定操作のJSONオブジェクトを指定してください")
             update_settings(payload)
             _outcome.report_success("設定操作を適用した")
-        elif sub == "migrate-shared":
-            _migrate_shared_settings(args)
         elif sub == "get":
             _cmd_config_get(args, home)
         elif sub == "apply-preset":
@@ -800,8 +617,6 @@ def dispatch(
 def array_setting_update(key: str, item: str, *, remove: bool) -> str | None:
     if key not in _config_settings.ARRAY_KEYS:
         raise ValueError(f"{key}は配列型の設定ではない。単一値の設定には`atk config set`を使う")
-    _config_migration.migrate_serve_settings()
-    _config_migration.migrate_legacy_settings()
     stored = _config_settings.load_config_strict()
     value = stored.get(key, _config_settings.mutable_setting_default(key))
     if not isinstance(value, str):

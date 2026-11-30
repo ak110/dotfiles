@@ -104,7 +104,10 @@ def _add_draft_comparison_arg(parser: argparse.ArgumentParser) -> None:
         "--opening-output",
         metavar="PATH",
         action="append",
-        help="--dry-runの冒頭抜粋を指定先に保存する。複数原稿では--body-fileと同じ件数・順序で反復指定する。",
+        help=(
+            "--dry-runの冒頭抜粋を指定先に保存する。複数原稿では--body-fileと同じ件数・順序で反復指定する。"
+            "標準出力の全体の保存先（「出力保存先:」）は変えない。"
+        ),
     )
     parser.add_argument(
         "--compare-opening-file",

@@ -1,7 +1,7 @@
 # React記述スタイル
 
 本書は、関数コンポーネントとHooksで書くReactのコードで、Effect（`useEffect`）を使うかと書き方を決める時に読む。
-要らないEffectを足さないのは`agent-basics:writing-standards/references/quality-principles-subtraction.md`の適用である。
+要らないEffectを足さないのは`agent-basics:quality-principles/references/subtraction.md`の適用である。
 
 ## Effectを使う場面
 

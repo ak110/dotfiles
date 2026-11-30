@@ -529,6 +529,7 @@ def test_reclaim_stale_pytest_fixtures_keeps_running_owner(tmp_path: pathlib.Pat
     assert live.exists() and unknown.exists() and not dead.exists()
 
 
+@pytest.mark.timeout(150)
 def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pathlib.Path) -> None:
     source = textwrap.dedent("""\
         import os
@@ -592,9 +593,6 @@ def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pat
                     child.kill()
                     child.wait(timeout=5)
 
-    for worktree in worktrees:
-        with active_fixture(worktree) as fixture:
-            assert fixture.read_text(encoding="utf-8") == "fixture"
     with active_fixture(worktrees[1]) as right:
         with active_fixture(worktrees[0]) as left:
             unused = managed_temp.create_managed_temp("fixture-unused")

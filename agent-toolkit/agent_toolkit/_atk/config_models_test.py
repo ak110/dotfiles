@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from agent_toolkit._atk import config as config_module
+from agent_toolkit._atk import config_settings
 from agent_toolkit._common import codex_models
 from agent_toolkit._testing.config_support import (
     _DEFAULTS,
@@ -67,19 +68,9 @@ def test_public_model_round_trip_and_environment_precedence(tmp_path, monkeypatc
 @pytest.mark.parametrize(
     "preset", ["codex-balanced", "codex-near-primary", "codex-primary", "claude-balanced", "claude-primary"]
 )
-def test_presets_save_exact_six_stage_values_and_preserve_write(tmp_path, capsys, preset):
-    expected = {key: value for key, value in _DEFAULTS.items() if key != "write_model"}
-    if preset in {"codex-balanced", "claude-balanced", "claude-primary"}:
-        expected["execute_model"] = "claude:opus[1m]/medium,codex:sol/medium"
-    if preset == "codex-primary":
-        expected["orchestrate_model"] = "codex:sol/medium,claude:opus[1m]/medium"
-    if preset.startswith("claude-"):
-        expected["chores_model"] = "claude:sonnet[1m]/low,codex:sol/low"
-        expected["chores_fast_model"] = "claude:haiku/low,codex:luna/low"
-    if preset == "claude-primary":
-        expected["review_model"] = "claude:sonnet[1m]/medium,codex:sol/medium"
-        expected["review_fast_model"] = "claude:haiku/medium,codex:luna/medium"
-    kept = {"write_model": "agy:gemini-4-argon/high", "codex_fast_mode": "true", "other_setting": "keep"}
+def test_presets_save_exact_seven_stage_values_and_preserve_write(tmp_path, capsys, preset):
+    expected = config_settings.preset_models(preset)
+    kept = {"write_model": "agy:gemini-4-argon/high", "codex_fast_mode": "true", "dotfiles_mode": "minimal"}
     _write_config(tmp_path, kept)
     assert _main(tmp_path, "config", "apply-preset", preset) == 0
     assert not capsys.readouterr().err
@@ -88,11 +79,31 @@ def test_presets_save_exact_six_stage_values_and_preserve_write(tmp_path, capsys
     assert capsys.readouterr().out.splitlines() == list(expected.values())
 
 
+def test_preset_preserves_custom_model_names_and_efforts(tmp_path, capsys):
+    _write_config(
+        tmp_path,
+        {
+            "execute_model": "codex:astra/xhigh,claude:opus/high",
+            "cli_model": "claude:sonnet/low,codex:sol/medium",
+        },
+    )
+    assert _main(tmp_path, "config", "apply-preset", "claude-primary") == 0
+    capsys.readouterr()
+    saved = _saved(tmp_path)
+    assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh"
+    assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
+    assert _main(tmp_path, "config", "apply-preset", "codex-primary") == 0
+    capsys.readouterr()
+    saved = _saved(tmp_path)
+    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
+    assert saved["cli_model"] == "codex:sol/medium,claude:sonnet/low"
+
+
 @pytest.mark.parametrize("arguments", [[], ["show"]])
 @pytest.mark.parametrize("exists", [False, True])
 def test_preset_listing_never_writes_settings(tmp_path, capsys, arguments, exists):
     if exists:
-        _write_config(tmp_path, {"claude_low_tier_model": "haiku"})
+        _write_config(tmp_path, {"codex_fast_mode": "true"})
     before = _config_file(tmp_path).read_bytes() if exists else None
     assert _main(tmp_path, "config", "apply-preset", *arguments) == 0
     shown = capsys.readouterr()
@@ -172,16 +183,15 @@ def test_direct_candidates_preserve_order_and_bypass_saved_settings(tmp_path):
     assert path.read_bytes() == before
 
 
-def test_execute_uses_medium_by_default_but_keeps_explicit_candidates(tmp_path, monkeypatch):
+def test_execute_uses_high_by_default_but_keeps_explicit_candidates(tmp_path, monkeypatch):
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", raising=False)
     parse = config_module.parse_unresolved_model_candidates
-    assert ("codex", "sol", "medium") in parse("execute", exec_lane=True)
-    assert ("codex", "sol", "medium") in parse("execute")
-    assert parse("codex:sol/low", exec_lane=True) == [("codex", "sol", "low")]
-    _write_config(tmp_path, {"execute_model": "codex:sol/high"})
-    assert parse("execute", exec_lane=True) == [("codex", "sol", "high")]
+    assert ("codex", "sol", "high") in parse("execute")
+    assert parse("codex:sol/low") == [("codex", "sol", "low")]
+    _write_config(tmp_path, {"execute_model": "codex:sol/medium"})
+    assert parse("execute") == [("codex", "sol", "medium")]
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:sol/low")
-    assert parse("execute", exec_lane=True) == [("codex", "sol", "low")]
+    assert parse("execute") == [("codex", "sol", "low")]
 
 
 def test_family_catalog_tracks_latest_without_rewriting_saved_value(tmp_path, monkeypatch, capsys):
@@ -213,7 +223,7 @@ def test_show_and_guidance_preserve_engineering_key_order(tmp_path, capsys):
     assert _main(tmp_path, "config", "show") == 0
     output = capsys.readouterr().out
     keys = [line.partition(" ")[0] for line in output.splitlines()]
-    assert keys[:11] == ["config_dir", "state_dir", "data_dir", "private_notes", *_DEFAULTS]
+    assert keys[:12] == ["config_dir", "state_dir", "data_dir", "private_notes", *_DEFAULTS]
     assert not _config_file(tmp_path).exists()
     assert _main(tmp_path, "config", "set", "missing-key", "x") == 2
     error = capsys.readouterr().err

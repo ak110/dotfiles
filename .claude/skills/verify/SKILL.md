@@ -5,6 +5,7 @@ description: >
   証拠を取って後始末する手順と機能一覧。
   `atk`のCLIの挙動（`agent-toolkit/agent_toolkit/_atk/`など）を変えた後、commit前に変えた機能を実際に動かして確かめる時に使う。
   CLIを使わないhook・MCP・画面の確認は、既存の隔離手順へ案内する。
+  スキルや役割文書を移動・改名した後に、委譲先の起動本文とhookの案内が指す参照の実在を確かめる時にも使う。
 ---
 
 # dotfilesの`atk` CLIの検証
@@ -13,14 +14,14 @@ description: >
 本書の操作と証拠の保存はLinuxのCLIを対象とする。
 CLIを確かめる時は「起動」から「後始末」までと、対象の「機能一覧」を使う。
 画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
-テストの選び方は`develop-dotfiles`の`references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
+テストの選び方は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
 以下の`<sandbox>`は`<検証対象のworktree>/.claude/skills/verify/scripts/atk-sandbox.sh`の絶対パス、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
 
 ## 起動
 
 1. `<S>`と`<E>`を作る。
-   `<S>`はGitのリポジトリを含むため、`agent-toolkit:atk-mode/playbooks/managed-temp.md`「一時root直下に作成する領域」のとおり、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
+   `<S>`はGitのリポジトリを含むため、`agent-toolkit:run-commands/references/managed-temp.md`「一時root直下に作成する領域」のとおり、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
    `<E>`は後始末の後も読むため、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. `<sandbox> setup <S> <E>`を実行する。
    `<S>`に、隔離したホームとXDGの各ディレクトリ、private-notesとその送り先の裸のリポジトリ、git設定、検証対象の`agent-toolkit/scripts/atk`を指す`atk`を作る。
@@ -73,9 +74,10 @@ CLI以外を確かめる場合は、次の表のうち該当する入口で、�
 | 機能 | 隔離した代表操作と期待結果 |
 | --- | --- |
 | CLI | 以下のWI・計画・設定を操作し、結果と保存先を比べる |
-| `atk serve` | [画面とブラウザー](../develop-dotfiles/references/browser.md#画面とブラウザー)の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
+| `atk serve` | `.claude/skills/develop-dotfiles/references/browser.md`「画面とブラウザー」の一時データでWIを保存し、画面と保存本文が一致することを確かめる |
 | hook | `<sandbox> run <S> hook env AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START=false uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py agent_toolkit/hook.py rules_context_codex < <S>/work/hook-input.json`で隔離したSessionStart入力を渡し、終了0と通知JSONを確かめる |
 | MCP | 下記の隔離したstdioのテストで、公開ランチャーの応答と転送・管理サービスの回収を確かめる |
+| 委譲先の起動本文とhookの案内の参照 | 下記「委譲先の起動本文とhookの案内の参照の確認」で本文を採取し、不成立の参照が0件であることを確かめる |
 
 MCPの代表操作は、リポジトリルートで次を実行する。
 
@@ -87,6 +89,43 @@ uv run --frozen pytest agent-toolkit/agent_toolkit/_agents_server/mcp_transport_
 モデルや業務ツールの実行はこのテストの対象外とする。
 
 hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`session_id`、`cwd`として`<S>/work`を持つJSONオブジェクトを使う。
+
+### 委譲先の起動本文とhookの案内の参照の確認
+
+スキル・参照資料・役割文書の移動、改名、節名の変更の後に行う。
+起動本文と案内は実装が組み立てるため、組み立て後に残る古い参照は原本の検索では見つからない。
+採取は`scripts/capture_startup_bodies.py`が行い、子のCLIだけを偽物に置き換えて本文の組み立ては実装のまま通す。
+対象は次の3つである。
+
+- hook: SessionStartのClaude Codeの`startup`・`compact`とCodexの`startup`、UserPromptSubmitの代表発話
+- `atk run-skill`: 目的文と、その起動入力で始めたSessionStart（claude・codex）
+- agents_serverの公開`start`: 全役割のtask起動と`delegate`・`explore`・`write`（claude・codex）
+
+隔離はagent-toolkitのpytestのfixtureが行うため、`<sandbox>`の準備は要らない。
+
+1. 結果の置き場所`<B>`を、セッションのmanaged-tempの中に`mktemp -d`で作る。
+2. 検証対象のworktreeのルートで`VERIFY_OUT=<B> uv run --frozen pytest -p no:cacheprovider .claude/skills/verify/scripts/capture_startup_bodies.py`を実行する。
+   名前が`*_test.py`でないため、通常のpytestの収集とCIの対象にならず、ファイルを明示した時だけ実行される。
+3. 全件が成功し、不成立の参照が0件であることを確かめる。
+   失敗した試験は、不成立の参照を`NOFILE`（ファイルが無い）、`NOSECTION`（見出しが無い）、`NOITEM`（「節」の「項目」の項目が節の見出しにも箇条にも無い）、`NOPATH`（絶対パスが無い）の一覧で示す。
+   本文ごとの採取結果は`<B>/<名前>.txt`、検査結果は`<B>/<名前>.refcheck.txt`にある。
+4. 不成立の参照は原本か組み立ての実装を直し、同じコマンドで0件になるまで繰り返す。
+
+参照の実在は、検証対象のworktreeの`agent-toolkit/`・`agent-basics/`の原本で判定する。
+絶対パスは、worktree、pytestの一時領域、ホームの配下だけを調べる。
+次は不成立に数えず、`.refcheck.txt`に`EXCLUDED`の行で示す。
+
+- 未作成の引き継ぎ記録先（`（新規）`を伴うパス）。
+  委譲先が初めて書く時に作られる。
+- `atk run-skill`の起動入力の行。
+  受理する作業名の一覧（旧い名前を含む）で、参照でない。
+- Codexの起動本文に埋め込まれる`~/.claude/rules`の本文。
+  実行ホストの配布状態に依存し、検証対象の原本でない。
+  pytestの隔離ではホームが空のため通常は現れない。
+
+試験の一時パスは試験の終了で消えるため、参照の判定は各試験の中で行う。
+確認を終えたら`rm -r -- <B>`で`<B>`を消す。
+pytestの一時領域は、プラグインが作成プロセスの終了後に回収する。
 
 ### WIの投入から採用まで
 

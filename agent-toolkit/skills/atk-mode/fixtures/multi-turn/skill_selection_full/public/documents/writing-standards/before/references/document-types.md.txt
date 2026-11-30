@@ -1,7 +1,7 @@
 # 文書の役割と種類
 
 文書を作る時と、情報をどの文書へ書き分けるかを決める時に、読者と役割から文書の種類を選ぶ。
-原則8（`agent-basics:writing-standards/references/quality-principles-readers.md`）の適用である。
+原則8（`agent-basics:quality-principles/references/readers.md`）の適用である。
 情報をどの文書へ書き分けるかは、`agent-basics:writing-standards/references/writing.md`「文章の共通規定」の「情報を追加する前の判断」で決める。
 
 ## 文書ごとの読者と内容

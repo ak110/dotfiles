@@ -1,0 +1,152 @@
+# 登録全体のAWI処理
+
+統括が対象・系統ごとに候補、作業ツリー、担当を確定し、受け取った成果を検収して公開へ渡す。
+手動の`process-wi all-repos`では登録対象を1回処理して報告する。
+常駐で随時選定と公開を並行する条件はprocess-loopが定める。
+
+## 開始と振り分け
+
+1. 統括は「登録集合」から対象と系統を確定する。
+   同じ会話の再開では、取得済みの対象一覧・候補・所有を再利用する。
+   初回は各対象の登録元を直接編集せず、「worktreeと資源」で残存登録と稼働中のwriterを調べる。
+   同じ対象と系統を使用中なら保留し、空いている対象は固有手順か既存のWorktreeCreateで系統の先端から専用作業ツリーを準備する。
+2. 今回の起動または再開へ引き継いだ未検収のupdate-dotfiles実行がある場合だけ、`agent-toolkit:process-wi/references/process-wi-selection.md`「直前の同期結果の検分」の更新ログの確認を、選定と担当の起動と並行して始める。
+   対象が複数でも同じ更新の実行の確認は1つにまとめる。
+3. 取り込み契機ごとに、統括が全対象で共通の `atk wi pull` を1回行う。
+   その後、対象ごとの一覧では `--pull` の代わりに `--skip-pull` を指定し、同じ取得結果を使う。
+   起動直後の初回は対象の作業ツリーで`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」の初回取得を`--jsonl`で行う。
+   候補の出力と開始時集合は、それぞれ`candidate_file`と`snapshot_file`へ保存する。
+   開始条件の診断と対象ごとの候補・作業ツリーを `repositories` の順序付きJSON配列へ記録する。
+   各対象の書き込み担当を重ねず、選定から検収まで同じ作業ツリーを使う。
+   `lane_session_id`は対象・系統ごとに別の識別子を初回に割り当て、既存の所有から再開する時はその値を保ち、レーン操作の`--session-id`へ明示する。
+4. 対象worktreeの作業に入る前に、その対象の`AGENTS.md`、`CLAUDE.md`、作業に関わるプロジェクトスキルの実在する`SKILL.md`を絶対パスで読んで適用する。
+   ホームなどプロジェクト外のcwdでは、対象のプロジェクトスキルを明示的に読み込み、通常のプロジェクトhookが担う確認を自分で行う。
+   WorktreeCreateとWorktreeRemoveは、対象の設定を読む既存の`atk`操作で実行する。
+5. 統括は全対象の配分、選定結果と成果の検収、公開・CI・報告を所有し、対象数にかかわらず各対象・系統のレーン（`exec`）と公開担当を直接起動・管理する。
+6. 各対象は、process-wiの「実行順」に従い、対象ごとの専用レーンで処理し、取り込み時のCLIの上限で増減する。
+   取得した候補・readiness・対象worktree・対象別の`lane_session_id`を使う。
+   計画・実行レビューは対象worktreeごとに分け、開始時のCI点検、監査、UWIも対象ごとに行う。
+   公開・CI・リリース・延期adoptは統括の別の流れで、対象ごとに公開担当を起動して行う。
+7. 開始後は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従い、進捗点検と公開単位の検収のたびにレーンの過不足を見直す。
+   初回・追加・再開とも、process-loopで「後続に使う改善の先行」を選んだ時は、同節で着手できる項目だけを起動・追送する。
+   対象ごとに、処理可能で未着手のWIと稼働中のレーンに割り当たっていない`processing`のWIの件数を、`atk agents list`と選定原本で確かめた稼働中のレーンの数と比べる。
+   `agent-toolkit:process-wi/references/progress-evidence.md`の点検の証拠で候補を確かめ、空き枠への新規レーン起動と、稼働中のレーンへの未着手・引き継ぎWIの重複しない配送（delegateの「停滞の検知と巻き取り」）に使う。
+   稼働中のレーンが担当している`processing`は起動・追加に渡さず、その他の`processing`は保存済みの再開位置から続ける。
+   `atk agents list`にいないだけでは終了とは判断せず、開始時の集合と有効な選定・所有を保ち、レーン上限は追加時点の算定を使う。
+
+## 取得済み候補の受領
+
+`repositories`は対象別のオブジェクトの配列である。
+
+- 各要素は`target_repo`、登録元の`registered_worktree`、準備済みの`worktree`、`common_dir`を持つ。
+- 識別子`target`も常に持ち、系統を登録したリポジトリでは`<target_repo>@<系統>`、それ以外では`target_repo`と同じ値である。
+  系統を登録したリポジトリの対象は、処理する系統`target_branch`と、系統を省略したWIの宛先の系統`default_branch`も持ち、process-wiの「系統を登録したリポジトリ」に従って処理する。
+- 候補と選定の項目は`candidate_file`、`snapshot_file`、`readiness`、`lane_limit`である。
+- 対象別のレーン操作の識別子は`lane_session_id`に置く。
+
+1. 開始時の候補には統括が取得した`candidate_file`を使う。
+   `pick-wi-check --generate --candidate-file <candidate_fileの絶対パス>`に同じ対象worktreeを指定する。
+   足りない本文と依存先だけを通常のキューのCLIで補う。
+2. 新規と既存の区別には取得した`snapshot_file`（初回の取得と同じ全状態・全種別の識別子の集合）を使い、本文を持つ候補一覧とは別に持つ。
+   本人再開時も初回の集合を引き継ぎ、欠落か破損があれば原本を回復する。
+   候補は取り込み契機ごとに取得し、追加分を選定原本へ追記する。
+   新着、既存WIの再開、内部依存待ちの追加は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で判定する。
+   常駐では処理済みの対象も含める。
+   既存レーンへ加えられる候補を先に扱い、新設にだけレーン数の空きを求める。
+3. 回答済みのUWI、候補の分類、開始時のCI点検は`agent-toolkit:process-wi/references/process-wi-selection.md`を使う。
+   選定YAMLとNは対象ごとに分け、レーン上限も対象別のNから求める（形式は`agent-toolkit:process-wi/references/process-wi-selection-format.md`）。
+4. 候補が1件であることと、その候補に着手できることは別に確かめる。
+   取得した候補・readiness・対象別の選定・`lane_session_id`の対応を保ち、直接起動したレーン担当の終了を統括の終了確認と回収で確かめる。
+
+## 担当の役割
+
+統括は受け取った全対象を判断・確認し、直接起動したレーンと公開担当の結果を検収して完了を報告する。
+統括はレーン上限、共有の検証能力、各対象に固有の終了条件を守る。
+
+1. 要求の中の追加ファイルの編集はレーン担当の判断に任せ、重なりを理由とする事前通知や選定記録の更新は省く。
+   競合は`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」に従う。
+2. 統括は対象ごとに選定とレーン配分を確定し、各レーン担当（`exec`）へ実装・実行レビュー・統合を委譲して統合結果を受け取る。
+   統括はレーン担当の返却が示す判断と根拠を`agent-toolkit:process-wi/references/lane-receipt.md`「実測と判断の検収」で検収する。
+3. レーン担当が稼働中は所有を移さず、未割当の仕事だけを「開始と振り分け」の見直しへ渡す。
+   終了済みのレーン担当の再開は、同じ対象・所有を確認し、既存の終了観測と所有の移譲を経てから行う。
+4. 配下のレーン担当の確認事項・担当外の発見・改善点は統括へ届く。
+   手動の単回実行では実行全体で1件にまとめる。
+   配下の担当は祖先の対話CLIを終える`atk agents-exit-session`を呼ばず、返却と終了観測を統括へ渡す。
+   統括は対象別の結果を確定し、巡回を続ける場合は随時取り込みと並行する公開へ戻る。
+5. 統括は、自分が観測した不良・是正要求・改善点と、配下の担当からの報告へ、即時対応の対処時機の判定（`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」）を適用する。
+   - 受け取った時に処置の根拠と残る前提を検収し、独立した別要求はその時点から起草を進める（投入準備の前倒しは`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」）。
+   - 委譲先が不要・担当外とした事象も、統括が根拠と保つべき成果を確かめて処置を決める。
+   - 今回追加とした正式改善AWIは対象の担当へ渡し、保存済みの正式名、選定への追加、担当への追送を確かめる。
+   - 最小の直接修正の担当・基点・時機は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「レーンの変更範囲へ加える修正の認可」で決め、統合済みの対象の独立した修正をレーンへ繰り返し加えない。
+   - 回避と正式対応AWIだけの報告では、残る工程か次のセッションで同じ停止が起きない根拠を確かめ、根拠が無ければ書き込みを担う配下の担当へ直接の修正を指示して検証結果を受け取る。
+6. 配下の担当を待つ間の進捗点検では、delegateの「成果物側の観測」に従い、活動の有無と、工程の所要・反復の妥当性を分けて判断する。
+
+## 登録集合
+
+登録集合は、`atk config repos`の`repositories`のうち`process_loop`が有効な項目のローカルworktreeで決まる。
+直接編集は`edit=allow`のリポジトリだけで行い、`awi`・`deny`・未登録は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「レーンの変更範囲へ加える修正の認可」の扱いに従う。
+検証OSの選定はprocess-wiの「検証環境」に従い、登録した`platforms`を各担当へ引き継ぐ。
+登録の変更は次回の取得から反映され、処理中の集合は取得時点のまま保たれる。
+開始の判定と更新は巡回のセッションで行い、ランチャー（統括を起動する`atk wi process-loop`）は`resume`で登録された再開の予約を消費して起動する。
+
+予約なしの異常終了で、完了を報告せずに終えた対象は完了扱いにならず、次の統括は残っているレーンの所有登録、準備済みworktree、WIキューの状態から引き継ぐ。
+統括CLIの終了後は`atk agents list`と実プロセスで配下の生存を確かめ、未統合のレーンとdirtyなworktreeを保った状態でdelegateの「後任の起動と子の回収」に進む。
+利用上限の時の同じ会話の再開と、予告を受けた統括が先に保存する内容は、report-to-userの「常駐から起動された統括の保存と再開」に従う。
+
+## worktreeと資源
+
+再開では既存の作業ツリーと未完了の成果を再利用する。
+対象の準備前に、`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」の手順1・2で、前回の残存資源を回収する。
+配下のレーンは`agent-toolkit:process-wi/references/process-wi-lanes.md`の公開`atk`操作で作り、対象別の`lane_session_id`を保つ。
+準備・統合・実行レビューは同書と`exec`の役割文書（委譲元向け）へ、公開とCIの検収は`agent-toolkit:process-wi/references/process-wi-publishing.md`へつなぐ。
+
+## 更新のための本人再開
+
+30分点検は、統括が`agent-toolkit:process-loop/references/orchestrator-runtime.md`「継続中の公開と更新」に従って30分ごとに行う点検である。
+本人再開は30分点検で導入済みのホスト本体が稼働中のバージョンより新しい場合、反映後も`atk serve versions --published <公開OID>`が一致しない場合、稼働開始から20時間を経過した場合に行う。
+統括が自分の会話IDを予約し、配下のレーンを稼働させたまま次の手順で再開する。
+それ以外は反映結果と稼働中のバージョンの一致を確かめ、同じ会話で続ける。
+プラグインの公開・再読み込みとホスト本体のバージョンの切り替えは別に判定する。
+
+対象は、`atk agents-exit-session` で終了できるClaudeの統括（OSを問わない）と、Linuxの対話端末で動くCodex・Antigravityの統括である。
+それ以外では `unsupported` で統括は終了しない。
+従来どおり配下writerへ保存して終えるよう引き継ぎ、終了を観測してからユーザーの操作か既存の手段で終了する。
+
+1. 統括が直接行う統合・pushの原子的な操作を終えた区切りで直ちに本人再開する。
+   レーンと公開担当はagents_serverで動き続けるため、公開・CI検収や配下の終了を待たない。
+2. `atk wi process-loop resume <自分の会話ID>` の受理を確認してから `atk agents-exit-session` を実行する。
+   完了報告は作らない。
+   配下のwriterの終了を求めず、通常終了の所有解放と実行中・未統合のレーン資源の回収は行わない。
+3. 同じ会話IDで再開したら、work-contractの「圧縮と再開の後の復元」に従う。
+   起動入力・会話と選定原本から初回の `repositories` と候補・開始時集合を取得する。
+   `agent-toolkit:process-wi/references/process-wi-lanes.md`「各段階の全初期通常レーン起動後の会話圧縮」の復元手順で担当と待機対象を復元する。
+   到着済みの上り通知と未受領の結果を回収し、結果のない稼働中レーンは待機対象に残す。
+   まだ結果がなければここで待たず、選定へ進む。
+   状態確認・中断・追送には既存の `show`・`kill`・`send_message` を使う。
+   AntigravityとOpenCodeのレーンへの追送はturn終了後に行う。
+4. 稼働中のバージョンを確認し、成功済みの公開・検証を再利用して残工程を続ける。
+   dotfilesの公開反映からの再開では、公開操作の原本が示すOIDに対してprocess-loopの「巡回する」の手順5の検収を終えてから次の公開へ進む。
+   再開直後の追加候補の確認には「取得済み候補の受領」を使う。
+
+## 所有・継続・回収
+
+1. 担当を起動する前に、WIキューと依存の状態から、ユーザーだけが出せる入力の不足で`blocked`となったAWIの現状を確かめる。
+   未回答のUWIへの依存が未登録なら、`agent-toolkit:process-wi/references/process-wi-lanes.md`「採否の確定と終了区分」手順3のUWIの保存・依存の登録・`inbox`への差し戻しを先に行う。
+   自分で調達できる入力の不足はこの回答待ちに含めず、通常の調査と再開へ渡す。
+2. 所有は対象（`target`が示すoriginと系統の組）ごとで、所有待ちや準備失敗の対象を除いて独立した対象の処理を続ける。
+   明示resumeと会話選択画面からの再開では、実際のworktreeと残っているwriterを確かめ、対象の所有を確定してから元の作業を続け、選ばれなかった対象へ結果を転用しない。
+   レーン担当の交代と同じ管理サービス内の世代移行は、delegateの「継続と新規起動」の手順9に従う。
+3. 単回実行、abort・ユーザーの中断、会話を替える交代では、配下のwriterと公開の結果を回収し、通常終了の所有を解放して資源を回収する（「更新のための本人再開」を除く）。
+   通常終了では、統括自身も対象への書き込みを終えたことを確かめてから、セッション終了前に所有を解放する。
+   対象ごとに `atk lane delete --session-id <レーン所有session> --repo <統合先worktree>` で回収する。
+   異常終了で残った資源は、次の統括が「worktreeと資源」に従って判定する。
+   完成結果とwriterの停止を確認した通常の終了では、選定が未統合でもbranchの変更が統合先にあれば回収する。
+   続行予定、停止が未確認、dirty、使用中、未取込み、回収失敗の資源は保持する。
+   回収の結果と理由をログへ残し、理由を解消したら`agent-toolkit:process-wi/references/process-wi-lane-resources.md`に従って元の判定モードで再試行する。
+   候補の原本と再開情報は検収まで保つ。
+4. `abort`、`abort-cancel`、`status`、`instruct`、`instruct-cancel`、`resume`、`resume-cancel`はOSアカウントごとに保たれる。
+   `abort`と未消費の`instruct`は、稼働中の巡回会話へ次のツール実行後の通知として届く。
+   `instruct`は本文を届けた時点で消費され、そのメインが現在の会話で対象に関係する部分を適用する。
+   稼働中の巡回会話へ未配送の指示は、次に実際に起動する1会話へ渡る。
+
+返す報告に含める項目: 対象ごとの担当の割当と理由、受領した返却、`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`が定める結果と終了の項目。

@@ -285,7 +285,7 @@ async def take_for_response(
                 _warn_unreadable(message)
             if (end := result_end(entry[1])) is not None:
                 mark_published(path, end)
-            return entry[0], _public_payload(entry[1])
+            return entry[0], _public_payload(entry[1], state_root)
 
         try:
             entry = await run_file_operation(prepare)
@@ -411,7 +411,7 @@ def take_result(
                 if unchanged:
                     source.unlink()
                     _LOG.info("result_deleted session_id=%s writer=%s collector=%s", session_id, owner_status_file, collector)
-        return _public_payload(payload), None
+        return _public_payload(payload, state_root), None
 
 
 def stashed_result_turn(path: pathlib.Path) -> int | None:
@@ -423,7 +423,7 @@ def stashed_result_turn(path: pathlib.Path) -> int | None:
     return end[0] if end is not None else None
 
 
-def _public_payload(payload: dict[str, Any]) -> dict[str, Any]:
+def _public_payload(payload: dict[str, Any], state_root: pathlib.Path | None) -> dict[str, Any]:
     from agent_toolkit._agents_server import handoff_next_action  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     session = payload.get("session")
@@ -431,7 +431,7 @@ def _public_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if isinstance(label, str) and label:
         payload["label"] = label
     result = with_result_next_action(public_result(payload), label)
-    next_action = handoff_next_action.result_next_action(result)
+    next_action = handoff_next_action.result_next_action(result, state_root=state_root)
     if next_action is not None:
         result = append_result_next_action(result, next_action)
     return result

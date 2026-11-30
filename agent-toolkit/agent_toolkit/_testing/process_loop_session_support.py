@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import codex_connection as _codex_connection
+from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
@@ -44,10 +45,14 @@ def _connection_launch(
     monkeypatch: pytest.MonkeyPatch,
     order: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    api = tmp_path / "api.env"
-    api.write_text("ANTHROPIC_API_KEY=selected-test-key\nANTHROPIC_BASE_URL=https://api.example.test\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV_FILE", str(api))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", order)
+    _atk_config.save_mutable_settings(
+        {
+            "claude_payg_env": "ANTHROPIC_API_KEY=selected-test-key\nANTHROPIC_BASE_URL=https://api.example.test\n",
+            "payg_weekly_budget_usd": "unlimited" if "payg" in order else "0",
+        }
+    )
+    if order == "payg":
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-test-key")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "parent-test-token")
     observed: dict[str, Any] = {}
@@ -75,8 +80,9 @@ def _configure_codex_orchestrator(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
         encoding="utf-8",
     )
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", "codex:gpt-6-luna/medium")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "my-credits")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_ORCHESTRATOR_CONNECTIONS", order)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "my-credits" if "credits" in order else "")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "my-payg" if "payg" in order else "unused-payg")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited" if "payg" in order else "0")
     return {**os.environ, "CODEX_HOME": str(codex_home)}
 
 

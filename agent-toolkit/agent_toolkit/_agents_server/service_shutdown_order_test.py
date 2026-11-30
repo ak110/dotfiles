@@ -5,6 +5,8 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
@@ -140,20 +142,9 @@ async def test_unpublished_candidate_expiry_respects_explicit_deferral(tmp_path:
         await asyncio.gather(serving, return_exceptions=True)
 
 
-@pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
-def test_idle_service_exits_and_next_mcp_restarts_it(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool
-) -> None:
-    state_root = tmp_path / "state"
-    environment = {**os.environ, "XDG_STATE_HOME": str(state_root), "LOCALAPPDATA": str(state_root)}
-    if isolated:
-        environment[service_distribution.SCOPE_ENV] = "idle-test"
-    else:
-        environment[service_distribution.UPDATE_ENV] = "1"
-        environment.pop(service_distribution.SCOPE_ENV, None)
-    environment.pop(service_forward.DEFER_PUBLISH_ENV, None)
-    caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="idle-test")
-    directory = service_transport.namespace(caller)
+def _launchable_source(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, setup: str = ""
+) -> tuple[pathlib.Path, pathlib.Path, list[subprocess.Popen[Any]]]:
     source = tmp_path / "source"
     retained = tmp_path / "retained" / source.name
     retained.mkdir(parents=True)
@@ -172,6 +163,7 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
         "from agent_toolkit._agents_server import service\n"
         f"service.__file__ = {str(retained / 'agent_toolkit' / '_agents_server' / 'service.py')!r}\n"
         "service._IDLE_SECONDS = 1.0\n"
+        f"{setup}\n"
         "sys.argv = [sys.argv[0], *sys.argv[-2:]]\n"
         "raise SystemExit(service.main())\n",
         encoding="utf-8",
@@ -188,6 +180,24 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
         return process
 
     monkeypatch.setattr(service_forward, "_launch_service", record_launch)
+    return source, retained, processes
+
+
+@pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
+def test_idle_service_exits_and_next_mcp_restarts_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool
+) -> None:
+    state_root = tmp_path / "state"
+    environment = {**os.environ, "XDG_STATE_HOME": str(state_root), "LOCALAPPDATA": str(state_root)}
+    if isolated:
+        environment[service_distribution.SCOPE_ENV] = "idle-test"
+    else:
+        environment[service_distribution.UPDATE_ENV] = "1"
+        environment.pop(service_distribution.SCOPE_ENV, None)
+    environment.pop(service_forward.DEFER_PUBLISH_ENV, None)
+    caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="idle-test")
+    directory = service_transport.namespace(caller)
+    source, retained, processes = _launchable_source(tmp_path, monkeypatch)
     with service_lifetime.guard(state_root):
         first = service_forward.ensure_service(caller, source)
         assert pathlib.Path(first["root"]) == retained
@@ -240,6 +250,92 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
         assert second["generation"] == first["generation"] and second["process"] != first["process"]
         assert service_rpc.request_sync(second, "ping", {}, timeout=5) == {"generation": "G1"}
         assert processes[1].wait(timeout=6) == 0
+
+
+# pyfltr: allow-comment 終了済みの委譲の結果だけを保持する会話を、実際の委譲を起動せずに作る。
+_EXPIRED_CONVERSATION = """
+from agent_toolkit._agents_server import service_context, state_resume
+_create = service_context.ServiceManagers._create_conversation
+async def _create_with_expired(self, identifier, *args):
+    conversation = await _create(self, identifier, *args)
+    conversation.manager.expired_sessions["expired-child"] = state_resume.SessionResumeState(
+        "expired-child", conversation.caller.cwd.as_posix(), None, None, "claude"
+    )
+    return conversation
+service_context.ServiceManagers._create_conversation = _create_with_expired
+"""
+
+# pyfltr: allow-comment ネイティブ版Claude Codeのように、実行ファイル名と異なるプロセス名`claude`で動くホストCLIを再現する。
+_HOST = "import subprocess, sys\nraise SystemExit(subprocess.run(sys.argv[1:], check=False).returncode)\n"
+
+_CLIENT = """
+import json, sys
+from agent_toolkit._agents_server import service_transport
+spec = json.loads(sys.argv[1])
+with service_transport.connect(spec["endpoint"], spec["process"]) as peer:
+    service_transport.send(
+        peer, {"environment": spec["environment"], "cwd": spec["cwd"], "connection_id": "retained-host"}
+    )
+    assert peer.poll(10) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+    service_transport.send(peer, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": spec["initialize"]})
+    assert peer.poll(10) and service_transport.receive(peer)["id"] == 1
+    service_transport.send(peer, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+    service_transport.send(
+        peer, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list", "arguments": {}}}
+    )
+    assert peer.poll(30)
+    reply = service_transport.receive(peer)
+    assert reply["id"] == 2 and "result" in reply, reply
+"""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="実行ファイル名とプロセス名が異なるホストCLIはシンボリックリンクで再現する")
+def test_idle_service_exits_after_host_cli_of_retained_conversation_exits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-01、終了済みの委譲だけを保持する会話が残り、隔離名前空間の管理サービスが利用後3時間以上終了しなかった。
+
+    ネイティブ版Claude Codeは実行ファイル名が版番号のため、ホストCLIを観測できず、会話の回収条件
+    （ホストCLIの終了）が成立しなかった。 pyfltr: allow-comment
+    """
+    state_root = tmp_path / "state"
+    environment = {
+        **os.environ,
+        "XDG_STATE_HOME": str(state_root),
+        "LOCALAPPDATA": str(state_root),
+        service_distribution.SCOPE_ENV: "idle-test",
+        "CLAUDE_CODE_SESSION_ID": str(uuid.uuid4()),
+    }
+    environment.pop(service_forward.DEFER_PUBLISH_ENV, None)
+    caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="idle-test")
+    source, _retained, processes = _launchable_source(tmp_path, monkeypatch, setup=_EXPIRED_CONVERSATION)
+    host = tmp_path / "bin" / "claude"
+    host.parent.mkdir()
+    host.symlink_to(sys.executable)
+    client = tmp_path / "client.py"
+    client.write_text(_CLIENT, encoding="utf-8")
+    code = pathlib.Path(service.__file__).resolve().parents[2]
+    with service_lifetime.guard(state_root):
+        target = service_forward.ensure_service(caller, source)
+        spec = {
+            "endpoint": target["endpoint"],
+            "process": target["process"],
+            "environment": environment,
+            "cwd": str(tmp_path),
+            "initialize": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "idle-test", "version": "1"},
+            },
+        }
+        completed = subprocess.run(
+            [str(host), "-c", _HOST, sys.executable, str(client), json.dumps(spec)],
+            env={**environment, "PYTHONPATH": str(code)},
+            check=False,
+            timeout=60,
+        )
+        assert completed.returncode == 0
+        assert processes[0].wait(timeout=15) == 0
 
 
 @pytest.mark.asyncio

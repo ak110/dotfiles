@@ -1,13 +1,13 @@
 # 遮断・警告フックの成立条件と設計の型
 
 hookで遮断・警告・通知を置くかの判断、遮断と警告の選択、発火対象と設計の型、エージェント宛ての通知の本文を定め、hookの判定や通知を新設・変更・レビューする時に使う。
-取り消せない害だけを止める原則4（`agent-basics:writing-standards/references/quality-principles-constraints.md`）の適用である。
-足す前に既存の仕組みを使う原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）にも従う。
+取り消せない害だけを止める原則4（`agent-basics:quality-principles/references/constraints.md`）の適用である。
+足す前に既存の仕組みを使う原則9（`agent-basics:quality-principles/references/subtraction.md`）にも従う。
 hook、検査、CLIの判定では、解消手段を伴わない遮断、既存の機構で得られる判定の自作、迂回の抑止自体を目的とする検査を避ける。
 
 ## 遮断・警告フックの成立条件
 
-遮断・警告のhookを置くかは、`agent-basics:writing-standards/references/quality-principles-qcd.md`「QCD」に従い、導入と運用の費用と、防げる手戻りの便益を比べて決める。
+遮断・警告のhookを置くかは、`agent-basics:quality-principles/references/qcd.md`「QCD」に従い、導入と運用の費用と、防げる手戻りの便益を比べて決める。
 
 - 増やしすぎの防止: 誤検出で正当な操作を止める危険、発火ごとのトークンと時間、判定の保守費用が便益を上回るなら設置を見送る。
   誤検出は、同じ操作やターンの終わり方を正当と認める規範と判定条件を突き合わせて評価し、`Stop`では対象エージェントの正常なターン終了の規範を確かめる。
@@ -26,7 +26,7 @@ hook、検査、CLIの判定では、解消手段を伴わない遮断、既存�
 通知の解消手順にエージェント自身の判断を求める時は、検出した箇所、判断の基準、基準を満たさない時に入力や本文を変えずにそのまま続ける操作を示す。
 同じ条件を実行基盤や他の共通hookが既に判定している時は、検査を足さずに既存の判定を使う（基準のわずかな差が予期しない誤遮断を生む）。
 条件を満たさない既存のhookは、機械的に確定できる判定へ直すか、文書の規範へ移してhookを撤去する。
-遮断する条件そのものは`agent-basics:writing-standards/references/design-heuristics.md`「進行を止める判定の条件」に従う。
+遮断する条件そのものは`agent-basics:design-standards/references/design-heuristics.md`「進行を止める判定の条件」に従う。
 ユーザーが直接読む文章（`AskUserQuestion`の質問・見出し・選択肢、`ExitPlanMode`の計画など）には、ファイルへ書かない操作でもファイル編集と同じ本文の検査を当てる。
 
 - Bashのコマンドの判定は、コマンド文字列を分割・字句解析し、対象のコマンドが実際の実行位置にある時だけ発火させる（検索語や引数に名前が出ただけの読取の誤検出を防ぐ）。
@@ -65,7 +65,7 @@ hook、検査、CLIの判定では、解消手段を伴わない遮断、既存�
   引用や入力素材を含む本文を拒否した時は該当の欄と日本語への書き直しを案内し、素材を除いた説明が基準に合う場合だけ、同じ主体が同じツール・同じ入力を再発行して回復できるようにする。
 
 この基準は`PreToolUse`、`PostToolUse`、`Stop`、`SubagentStop`の遮断に適用する。
-`Stop`・`SubagentStop`では`agent-basics:writing-standards/references/claude-hooks.md`「遮断の条件と再帰呼び出し対策」も適用する。
+`Stop`・`SubagentStop`では`agent-basics:agent-document-standards/references/claude-hooks.md`「遮断の条件と再帰呼び出し対策」も適用する。
 `PreToolUse`の正常な拒否は、終了コード0と`hookSpecificOutput.permissionDecision: "deny"`で返し、空でない`permissionDecisionReason`に理由を入れる。
 付随の通知は`additionalContext`へ分け、起動障害を吸収する登録コマンドの処理を保つ。
 判定ごとの条件と結果はコードとテストで確かめられる形にする。
@@ -86,7 +86,7 @@ hook、検査、CLIの判定では、解消手段を伴わない遮断、既存�
 
 通知が指示する対処を特定のエージェントの種別や作業ツリーの種別だけが実行できる時は、その種別を発火条件に含める（含めないと、権限や資源の所有を持たないエージェントが差し戻されるだけの工程が発火ごとに生じる）。
 エージェントの種別はhookの入力の`agent_id`か委譲先のセッションの環境変数から、作業ツリーの種別はGitへの問い合わせで確かめ、特定できない時は通知を出す。
-`Stop`・`SubagentStop`の委譲先での発火は`agent-basics:writing-standards/references/claude-hooks.md`「委譲先での発火」に従う。
+`Stop`・`SubagentStop`の委譲先での発火は`agent-basics:agent-document-standards/references/claude-hooks.md`「委譲先での発火」に従う。
 
 ## 設計の型
 
@@ -115,7 +115,7 @@ Claude CodeとCodexの両方に対応するhookは、ホスト固有の入力と
 
 hookなどの生成元がエージェントへ直接渡す出力（`reason`、`additionalContext`、終了コード2の標準エラー出力など）は日本語で書く（他の言語の文が会話に入ると後のモデルの応答言語が影響を受ける）。
 原本ファイル（`CLAUDE.md`など）の章名、節名、キーワードは、名前の変更へ追従しやすいよう原本の表記どおりに引用する。
-通知で次の行動を案内する時は、`agent-basics:writing-standards/references/mcp-server-design.md`「応答」の、後続の場面を覆う規則と規範への整合の基準を当てる。
+通知で次の行動を案内する時は、`agent-basics:design-standards/references/mcp-server-design.md`「応答」の、後続の場面を覆う規則と規範への整合の基準を当てる。
 
 ### エージェント宛てメッセージの標識
 
@@ -126,7 +126,7 @@ hookなどの生成元がエージェントへ直接渡す出力（`reason`、`a
 ### 通知本文の整形
 
 本節は、遮断（`block`）、問題への対処を促す警告（`warn`）、発話ごとに届ける定型の通知（`notice`）の本文を定め、解消方法を指定する引数を`fix`と呼ぶ。
-通知は原則8（`agent-basics:writing-standards/references/quality-principles-readers.md`）を受信者に適用し、その時点で受信者が知っていることから、検出した事実、必要な判断、最初の操作だけを短く書く。
+通知は原則8（`agent-basics:quality-principles/references/readers.md`）を受信者に適用し、その時点で受信者が知っていることから、検出した事実、必要な判断、最初の操作だけを短く書く。
 要否・時機・本文・文体は一体で設計し、不要な通知は撤去し、必要な通知は本文と時機を直す。
 次の点で外れやすい。
 
@@ -134,7 +134,7 @@ hookなどの生成元がエージェントへ直接渡す出力（`reason`、`a
 - 受信者が知らない出来事（会話の圧縮、別の主体の処理、生成元の内部状態など）は先に述べ、求める行動は対象と操作が具体的に分かる丁寧な指示形（「〜を取得してください」「〜を確認してください」「〜しないでください」など）で書く。
   受信者が既に行ったつもりの操作を求める時は、足りなかった点を示す。
 - 事実と理由は平叙文のまま保ち、大文字・感嘆符・「必ず」「絶対」などの強調を増やす案は無視への対策から除く。
-- 通知本文の判断手順と条件は、`agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」に従う。
+- 通知本文の判断手順と条件は、`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」に従う。
   同時に届く通知と常時配送される規範の間では、同じ情報と指示をまとめる。
 - 内部で抽出した未確定の条件の候補は今回の判断に要ると確認できたものに限り、資料の案内は確定した未取得の資料に限る。
 

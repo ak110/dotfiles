@@ -10,10 +10,11 @@ WI・委譲・承認・記録・工程管理はagent-toolkitが担い、toolkit�
 規範をどちらのプラグインに置くかは、次の基準で決める（2026年10月28日のユーザー回答）。
 
 - agent-basics: 成果物（報告・回答を含む）と判断の品質基準を置く。
-  作る（writing-standards）、確かめる（check-execution）、評価する（review-standards）、原因を分析する（bugfix）を扱い、ユーザー入力を判断材料としてどう評価するかも含む
+  品質原則（quality-principles）、作る（文章はwriting-standards、コードや設計などは主題ごとの基準のスキル）、確かめる（check-execution）、評価する（review-standards）、原因を分析する（bugfix）を扱う。
+  ユーザー入力を判断材料としてどう評価するかも含む
 - agent-toolkit: ユーザーとのやり取りの作法（確認の要否・時機・出し方、応答の順序や態度）と、作業の進め方（WI、委譲、認可、公開、振り返り、ツール運用）を置く
 - 迷ったときは「ユーザーや工程がなくても、成果物や判断の良し悪しを決める規定か」を問い、決めるならagent-basicsに置く
 
-この基準により、原因分析・レビュー・文書作成の場面での確認と応答の作法はagent-toolkitの`atk-mode`の入口と手順書に置く。
-手順書は`agent-toolkit:atk-mode/playbooks/confirmation.md`と`agent-toolkit:atk-mode/playbooks/user-utterance.md`である。
+この基準により、原因分析・レビュー・文書作成の場面での確認と応答の作法はagent-toolkitの入口`atk-mode`と場面ごとのスキルに置く。
+そのスキルは`agent-toolkit:confirm-with-user/SKILL.md`と`agent-toolkit:interpret-user-input/SKILL.md`である。
 報告・回答の正確さと、ユーザー入力を判断材料として検証する基準はagent-basicsの`review-standards`と`writing-standards`に置く。

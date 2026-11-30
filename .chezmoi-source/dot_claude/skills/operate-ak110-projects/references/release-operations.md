@@ -8,7 +8,7 @@
 
 「前提」の属性表の7プロジェクトで、協調モードの変更の依頼に公開範囲の指定が無ければ、ユーザーの恒常的な認可に基づき公開まで進める。
 公開範囲の明示の指定がある場合は、その指定を優先する。
-公開は`agent-toolkit:atk-mode/playbooks/commit.md`と`agent-toolkit:atk-mode/playbooks/publish.md`の手順でpushとCI成功まで検収する。
+公開は`agent-toolkit:commit-changes/SKILL.md`と`agent-toolkit:publish-changes/SKILL.md`の手順でpushとCI成功まで検収する。
 `dotfiles`は`release-dotfiles`の条件に従ってリリースPRの作成・マージ・検収まで、`smpr`はpushとCI成功まで進める。
 属性表のリリース対象の5プロジェクトは、本書「判定」で必要な場合だけリリースする。
 
@@ -29,7 +29,7 @@ CI成功、既存の手順の安全確認、配備後のhealthcheckと結果の�
 ## 実施時機と前提
 
 1. 一連の作業の公開（pushとCI成功）が終わった時点で、リリースの要否を判定する。
-   `agent-toolkit:atk-mode`の作業`process-wi`では、公開担当の返却の後に`agent-toolkit:atk-mode/playbooks/publish.md`「公開状態の4項目」の成立を確かめ、`agent-toolkit:atk-mode/playbooks/report-completion.md`を読む前に判定する。
+   `agent-toolkit:atk-mode`の作業`process-wi`では、公開担当の返却の後に`agent-toolkit:publish-changes/SKILL.md`「公開状態の4項目」の成立を確かめ、`agent-toolkit:report-to-user/SKILL.md`を読む前に判定する。
 2. ローカルのベースbranchがリポジトリのdefault branchであり、未pushのcommitと未commitの変更が無いことを確かめる。
    成り立たない場合はリリースせず、その理由を完了の報告へ含める。
    `releaser`は未pushのcommitをpushするため、この前提でpushの所有者を保つ。

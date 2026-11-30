@@ -87,10 +87,17 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
         else:
             assert "if" not in job
             # JUnit XMLの保存だけは、pytestの失敗後も実行するため所有条件へ継続条件を加える。
-            for step in real:
+            for index, step in enumerate(real):
                 action = str(step.get("uses", ""))
                 expected = _JUNIT_UPLOAD if "upload-artifact@" in action else _OWNS
-                if job_name == "pytest-root":
+                command = str(step.get("run", ""))
+                if "scripts/ci_annotations.py" in command:
+                    # 失敗の注釈は、所有条件で実行した直前の検査が失敗した時だけ出す。  pyfltr: allow-comment
+                    checked = real[index - 1]
+                    assert checked.get("if") == _OWNS, checked
+                    junit = " && steps.pytest.outputs.junit != ''" if " junit " in command else ""
+                    expected = f"${{{{ failure() && steps.{checked['id']}.outcome == 'failure'{junit} }}}}"
+                elif job_name == "pytest-root":
                     if step.get("id") == "impact-history":
                         expected += (
                             " && github.event_name == 'push'"

@@ -29,8 +29,8 @@
   起動手段・ツール・実行順・同時実行の禁止を名指しするなら、
   指定した手段でなければ性質を満たせない根拠を併記する（2026年9月、ユーザー指示。
   目的に合致しない厳しすぎる制約を手順へ書かないことと、既存の同種の制約も是正することの2点を受領した）
-- `agent-basics:writing-standards`の`references/implementation-time.md`が持つ言語横断の標準ツールの表は現行のまま維持する。
-  同`references/ui-ux-web-rules.md`が定めるCDNフレームワークの採否判断も維持する。
+- `agent-basics:coding-standards/references/implementation-time.md`が持つ言語横断の標準ツールの表は現行のまま維持する。
+  `agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`が定めるCDNフレームワークの採否判断も維持する。
   採用は、ユーザー指定、既存デザインシステムとの統一、実装・保守費用の明確な改善がある場合に選べる条件付きの選択である。
   （2026年9月16日、ユーザー回答。全文見直しが同じ2件を繰り返し検出する事態を避けるために記録する。
   当時の記録は常用の方式を維持する内容だったが、cf7aeb122で標準のHTML/CSS/JavaScriptを軸とする条件付きの選択へ改めた）
@@ -53,7 +53,7 @@
   同じ指示で既存のエージェント向け文書全体の手順記述を削減した。
   2026年10月12日、ユーザーは誤りの観測後に再発防止策として追加しようとした細目もこの方針に該当すると指摘した。
   再発防止策を選ぶ場面でも、読み手が目的と常識から判断できる事項は条文を追加しない。
-  現行の規定は`agent-basics:bugfix`の`SKILL.md`「原因分析の品質確認」にある
+  現行の規定は`agent-basics:bugfix/references/prevention.md`「案を比べる」にある
 
 - 工程・レビュー・検証・判定・担当などの名前はその場で作成せず、定義して統一する（2026年10月2日、ユーザー指示）。
   方針は次の7点とする。
@@ -69,9 +69,9 @@
   「実在する名前が無い対象は説明で書く」規定は名前が要らない対象に適用し、繰り返し参照する工程などの名前ではこの方針を優先する
 - エージェントが特定の場面で従う手順は、スキルの手順書へ置く（2026年9月25日のユーザー指示。当時は常時規範の短い箇条と`share/`の長文を組み合わせていた）。
   現行の置き場所の表は`.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`「層の一覧」にある。
-  表を使う選び方は`agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」が定める
+  表を使う選び方は`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」が定める
 - 明示的な手動起動を前提としないスキルは`user-invocable: false`とする
-- 指示文の評価（`agent-toolkit:atk-mode/playbooks/refine-prompt.md`）は、エージェントが必要な場面で自分から使う内部の手順とする。
+- 指示文の評価（`agent-toolkit:refine-prompt/SKILL.md`）は、エージェントが必要な場面で自分から使う内部の手順とする。
   2026年11月10日のユーザー指示「ユーザーが手動起動するのではなく、モデルが規範見直し時に自動的に呼び出す内部的なスキルにした方がいい」と確認回答による。
   契機は、スキルや役割文書の新設時、指示と挙動の食い違いの調査で改訂が必要と確定した時、モデルまたはホストの更新時の3つで、ユーザーは「規範の改訂すべて」を選ばなかった。
   ユーザーは、重い作業は本当に必要な時だけ行うことと、`agent-basics:writing-standards`との重複の整理も求めた。

@@ -24,7 +24,7 @@ _FIX_PRIVATE_NOTES = "`atk config get private_notes`が返す場所が実在し�
 
 
 _FIX_CONTENT = (
-    "選定結果の該当する欄を`agent-toolkit:atk-mode/references/process-wi-selection-format.md`「選定結果の書式」の"
+    "選定結果の該当する欄を`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定結果の書式」の"
     "欄名と型へ直してから、同じコマンドを再実行する"
 )
 

@@ -600,7 +600,7 @@ class TestAgentTaskLaunchIndependence:
         assert result.returncode == 0
         specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
         assert specific.get("permissionDecision") != "deny"
-        assert "playbooks/delegation.md" not in result.stderr
+        assert "delegate/SKILL.md" not in result.stderr
 
     @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
     @pytest.mark.cpu_limit(
@@ -652,7 +652,7 @@ def test_generic_agent_starts_on_first_call(tmp_path: pathlib.Path, tool_name: s
 
 
 class TestWorkflowSkillInvocation:
-    """工程のスキルの起動が、委譲の手順書（`atk-mode`の`playbooks/delegation.md`）の状態記録または事前案内を発生させないことを確認する。"""
+    """工程のスキルの起動が、委譲の手順書（`agent-toolkit:delegate/SKILL.md`）の状態記録または事前案内を発生させないことを確認する。"""
 
     @pytest.mark.parametrize(
         "skill_name",
@@ -677,7 +677,7 @@ class TestWorkflowSkillInvocation:
             env_overrides=_plan_file_state_env(tmp_path),
         )
         assert result.returncode == 0
-        assert "playbooks/delegation.md" not in _additional_context(result)
+        assert "delegate/SKILL.md" not in _additional_context(result)
 
     def test_no_notice_for_other_skill(self, tmp_path: pathlib.Path) -> None:
         result = _run_after_skill_acquisition(
@@ -703,7 +703,7 @@ class TestWorkflowSkillInvocation:
             env_overrides=_plan_file_state_env(tmp_path),
         )
         assert result.returncode == 0
-        assert "playbooks/delegation.md" not in _additional_context(result)
+        assert "delegate/SKILL.md" not in _additional_context(result)
 
     def test_agent_launch_after_workflow_skill_is_allowed(self, tmp_path: pathlib.Path) -> None:
         env = _plan_file_state_env(tmp_path)
@@ -724,11 +724,11 @@ class TestWorkflowSkillInvocation:
             env_overrides=env,
         )
         assert skill_result.returncode == 0, skill_result.stderr
-        assert "playbooks/delegation.md" not in _additional_context(skill_result)
+        assert "delegate/SKILL.md" not in _additional_context(skill_result)
         assert agent_result.returncode == 0
         specific = json.loads(agent_result.stdout).get("hookSpecificOutput", {}) if agent_result.stdout else {}
         assert specific.get("permissionDecision") != "deny"
-        assert "playbooks/delegation.md" not in agent_result.stderr
+        assert "delegate/SKILL.md" not in agent_result.stderr
 
 
 @pytest.mark.parametrize(

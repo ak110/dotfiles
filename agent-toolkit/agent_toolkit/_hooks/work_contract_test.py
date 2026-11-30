@@ -12,6 +12,8 @@ from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import delegated_session, message_format, session_registry
 from agent_toolkit._hooks import work_contract
 
+_WORK_CONTRACT_SKILL = "agent-toolkit/skills/work-contract/SKILL.md"
+
 
 def test_delegated_reread_resolves_the_path_delivered_at_start(monkeypatch: pytest.MonkeyPatch) -> None:
     path = managed_temp.create_managed_temp("work-contract") / "work-contract.md"
@@ -52,7 +54,7 @@ def test_oversized_contract_falls_back_to_location(tmp_path: pathlib.Path, monke
     assert all(heading in notice for heading in ("目的", "完遂事項", "守る制約"))
     assert "質問、状況照会、継続だけなら更新しない" in notice
     assert "「更新する時点」" in notice
-    assert "agent-toolkit/skills/atk-mode/references/work-contract.md" in notice
+    assert _WORK_CONTRACT_SKILL in notice
     assert "cat --" not in notice and "Get-Content" not in notice
 
 
@@ -64,7 +66,7 @@ def test_unreadable_contract_reports_diagnostic(tmp_path: pathlib.Path, monkeypa
     assert notice is not None and "現行の作業契約を読めない（UnicodeDecodeError" in notice
     assert str(path) in notice
     assert "「更新する時点」" in notice
-    assert "agent-toolkit/skills/atk-mode/references/work-contract.md" in notice
+    assert _WORK_CONTRACT_SKILL in notice
     assert "cat --" not in notice and "Get-Content" not in notice
 
 

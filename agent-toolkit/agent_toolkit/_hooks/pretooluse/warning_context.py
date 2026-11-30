@@ -40,7 +40,7 @@ def bounded_codex_context(
     limit = CODEX_CONTEXT_BYTES - reserved_bytes
     if len(encoded) <= limit:
         return context
-    read_manual = "agent-toolkit:atk-mode/playbooks/managed-temp.md"
+    read_manual = "agent-toolkit:run-commands/references/managed-temp.md"
     retry = (
         "元の操作の未適用を確認できた場合だけ再試行してください。"
         if operation_denied

@@ -95,10 +95,20 @@ def register_session_tools(
             startup_features.StartupProfile | None,
             Field(description="起動時の追加機能を選ぶ。fullは元の設定を保つ。省略時は役割に応じてlightweightかdefault。"),
         ] = None,
+        claude_quota_override: Annotated[
+            str | None,
+            Field(description="Claude週次枠の保護ガードが抑制した際、緊急のバグ修正などで続行する理由を明示して起動する。"),
+        ] = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel
-        from agent_toolkit._agents_server.manager_start import HANDOFF_RESERVE, check_model_override  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.manager_start import (  # pylint: disable=import-outside-toplevel
+            CLAUDE_QUOTA_OVERRIDE,
+            HANDOFF_RESERVE,
+            check_model_override,
+        )
         from agent_toolkit._agents_server.responses import public_start_response  # pylint: disable=import-outside-toplevel
+
+        CLAUDE_QUOTA_OVERRIDE.set(claude_quota_override)
 
         model_type = model_type or None
         if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
@@ -129,6 +139,8 @@ def register_session_tools(
                 override_args["model_override_evidence"] = model_override_evidence
             if handoff_record_only:
                 override_args["record_only"] = True
+            if cwd is not None:
+                override_args["cwd"] = cwd
             response = await _manager().start_handoff(handoff_from, model_type=model_type, **override_args)
             public = public_start_response(response)
             public["cwd"] = response["cwd"]
@@ -251,6 +263,7 @@ def register_session_tools(
         model_override: str
         model_override_evidence: str
         record_only: bool
+        cwd: str
 
     class _ReplyOptions(TypedDict, total=False):
         contract_changes: dict[str, str]

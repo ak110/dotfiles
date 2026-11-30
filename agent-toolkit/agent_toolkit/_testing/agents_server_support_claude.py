@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit._agents_server import claude as claude_backend
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._atk import config_settings
+from agent_toolkit._atk import config_env
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, install_backend
 
 
@@ -396,22 +396,9 @@ async def _usage_limited_manager(
         yield manager, client, codex
 
 
-_CLAUDE_CONNECTION_ENVIRONMENT = (
-    "AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS",
-    "AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS",
-)
-
-
 def configure_claude_payg(
-    monkeypatch: pytest.MonkeyPatch, env_file: str, *, orchestrator: str = "payg", worker: str = "subscription,payg"
-) -> pathlib.Path:
-    for name in _CLAUDE_CONNECTION_ENVIRONMENT:
-        monkeypatch.delenv(name, raising=False)
-    fixed = config_settings.config_dir() / config_settings.CLAUDE_ENV_FILENAMES["payg"]
-    if not env_file:
-        return fixed
-    fixed.parent.mkdir(parents=True, exist_ok=True)
-    fixed.write_bytes(pathlib.Path(env_file).read_bytes())
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", orchestrator)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", worker)
-    return fixed
+    monkeypatch: pytest.MonkeyPatch, content: str = "ANTHROPIC_API_KEY=fixture\n", *, budget: str = "unlimited"
+) -> str:
+    _atk_config.save_mutable_settings({"claude_payg_env": content})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", budget)
+    return config_env.reference("claude_payg_env")

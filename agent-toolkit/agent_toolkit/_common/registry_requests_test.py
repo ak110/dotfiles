@@ -109,7 +109,7 @@ def test_completion_stays_with_request_even_after_waiting_ends(tmp_path, kind):
     old_response = request.with_suffix(f".{kind}-response")
     registry_requests.write_request(request, {"version": 1, "deadline": time.monotonic() + 60})
     assert registry_requests.pending_payload(request, old_response) is not None
-    registry_requests.write_request(request, {"version": 1, "deadline": 0})
+    registry_requests.write_request(request, {"version": 1, "deadline": time.monotonic() - 1})
     assert registry_requests.pending_payload(request, old_response) is None
 
     registry_requests.respond(request, old_response, {"observed": "完了"})
@@ -118,6 +118,18 @@ def test_completion_stays_with_request_even_after_waiting_ends(tmp_path, kind):
     assert text is not None and json.loads(text) == {"observed": "完了"} and denial is None
     registry_requests.respond(request, old_response, {"observed": "別の結果"})
     assert registry_requests.read_result(request, old_response) == (text, None)
+
+
+@pytest.mark.parametrize("kind", ["effort", "release"])
+def test_request_is_removed_once_past_deadline_and_retention(tmp_path, kind):
+    request = tmp_path / f"token.{kind}-request"
+    response = request.with_suffix(f".{kind}-response")
+    registry_requests.write_request(request, {"version": 1, "deadline": time.monotonic() - 1})
+    assert registry_requests.pending_payload(request, response) is None
+    assert request.exists()
+    registry_requests.write_request(request, {"version": 1, "deadline": time.monotonic() - 3600})
+    assert registry_requests.pending_payload(request, response) is None
+    assert not request.exists()
 
 
 def test_request_accepts_legacy_result_and_legacy_sender_still_gets_result(tmp_path):

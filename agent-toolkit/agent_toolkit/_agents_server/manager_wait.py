@@ -33,6 +33,9 @@ def _wait_event(session_id: str, response: dict[str, Any], *, inherited: bool) -
 class ManagerWait(manager_recovery.ManagerRecovery):
     """保持するsessionの終了と保持期限内の結果を待ち、到着した結果と通知を返す。"""
 
+    async def switch_unstarted_candidate(self, session: SessionState) -> bool:
+        return False
+
     async def _resolve_wait_timeout(self, request_bucket: str) -> float:
         """bucketごとに省略時に使う待機上限を導出し、同じbucketの以降の呼び出しへ再利用する。
 
@@ -128,7 +131,7 @@ class ManagerWait(manager_recovery.ManagerRecovery):
         完了通知で同じセッションへ再開できる待機は、対象の種類・件数によらず、
         `atk agents wait`をホストのバックグラウンドタスクとして起動する。
         通知による再開が無い環境では、委譲元は公開された待機手段で終了を確定する。
-        起動と回収は`atk-mode`の`playbooks/delegation-waiting.md`「待機区間の構成」に従う。
+        起動と回収は`agent-toolkit:delegate/references/delegation-waiting.md`「待機区間の構成」に従う。
         委譲先がバックグラウンドタスクを残してturnを終えた場合は、同じsessionを一度だけ自動的に再開し、再開したturnの終了まで待つ。
         委譲元はバックグラウンドタスクの完了後に`send_message`で再開を指示しない。
         終了前に`status: running`が返った場合は、本ツールを再発行して待機を継続する。
@@ -184,6 +187,15 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                 await self._drain_candidate_records()
                 if self._status_writer is not None:
                     await self._status_writer.drain()
+            if not inherited:
+                switched = False
+                for session_id in ordered_ids:
+                    failed = self.sessions.get(session_id)
+                    if failed is not None and failed.result_available and not failed.result_delivered:
+                        switched = await self.switch_unstarted_candidate(failed) or switched
+                if switched:
+                    ordered_ids = self._wait_target_ids()
+                    continue
             async with contextlib.nullcontext() if inherited else self._condition:
                 if not inherited and (
                     self._candidate_tasks or any(session.registration_pending for session in self.sessions.values())

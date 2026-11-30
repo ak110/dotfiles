@@ -69,9 +69,9 @@ async def test_cli_without_conversation_environment_resolves_only_own_executor(e
         effort_requests.request("up", None, {"AGENT_TOOLKIT_OWNER_SESSION": "unrelated-root"})
 
 
-def _session():
+def _session(cwd="/work"):
     session_registry.declare_effort_receiver()
-    session = SessionState(session_id="child", cwd="/work", model="test-model", effort="low", model_type="review", turn_seq=1)
+    session = SessionState(session_id="child", cwd=cwd, model="test-model", effort="low", model_type="review", turn_seq=1)
     session.publish_registry = True
     session.launcher_session_id = "parent"
     session.publish_registration()
@@ -189,7 +189,7 @@ def test_cli_refuses_nonowners_before_writing_request(actor):
 
 @pytest.mark.parametrize(
     ("launch_kind", "model_type"),
-    [("explore", "chores"), ("shell", "chores"), ("write", "write"), ("delegate", "orchestrate")],
+    [("explore", "chores"), ("shell", "chores"), ("write", "write"), ("delegate", "cli")],
 )
 @pytest.mark.asyncio
 async def test_owner_revalidates_launch_scope(launch_kind, model_type):
@@ -371,8 +371,8 @@ print(pid)
 
 
 @pytest.mark.asyncio
-async def test_completed_child_parent_change_is_used_by_next_turn(monkeypatch):
-    session = _session()
+async def test_completed_child_parent_change_is_used_by_next_turn(monkeypatch, tmp_path):
+    session = _session(str(tmp_path))
     session.status = "completed"
     session.record_turn_completed()
     session.publish_registration()

@@ -8,7 +8,7 @@
   chores_fastとwriteもlowで開始し、review系とorchestrateはmediumとする。
   保存済みの設定を開始値として優先する。
   orchestrate・対話中のメイン・軽量起動は操作対象から除く。
-  規範の受信量で変更を1回案内する仕組み（2026年11月11日のユーザー指示）は、受信の記録とともに2026年11月20日に撤去した（削除前の撤去台帳`docs/development/removed-mechanisms-hooks.md`）。
+  規範の受信量で変更を1回案内する仕組み（2026年11月11日のユーザー指示）は、受信の記録とともに2026年11月20日に撤去した（削除前の撤去台帳`docs/development/removed-mechanisms-hooks.md`。読み方は[索引](index.md)）。
 
 - Codexのサブエージェントのモデルと推論量は指定せず、指定がない場合にCodexが選ぶ値を使う
   （2026年8月、ユーザー指示。上書きするよりCodexの選ぶ値の方が動作が安定するとの実運用判断による）。
@@ -72,8 +72,8 @@
 - 環境識別子を受け取れない`agents_server`のMCPプロセスは、プロセス専用の会話ルートを所有する。
   公開startとlistが返すルートをPostToolUseが現在会話のaliasへ結び、CLIは直接解決したルートと確認済みaliasだけを読む。
   全ルート走査は会話境界を越えるため採用しない（2026年9月22日、ユーザー指示）。
-- `agents_server`経由の起動では各起動種別の固定指示（`agent-toolkit/skills/atk-mode/playbooks/subagent.md`から切り出した起動の本文）が担保し、起動文へは書かない。
-- `agent-toolkit/skills/atk-mode/playbooks/main-reporting.md`「ユーザー向け発話ルール」はメインエージェントの発話だけを対象とし、サブエージェントの出力へ適用しない。
+- `agents_server`経由の起動では各起動種別の固定指示（`agent-toolkit/skills/delegate/references/subagent.md`から切り出した起動の本文）が担保し、起動文へは書かない。
+- `agent-toolkit/skills/report-to-user/references/main-reporting.md`「ユーザー向け発話ルール」はメインエージェントの発話だけを対象とし、サブエージェントの出力へ適用しない。
 - サブエージェント全般で重複を避ける方針の維持は、`review-session`の費用確認で確かめる。
 - 所有する委譲先のcwd記録が欠けた場合は、成功したshowの対象ID・絶対cwdと永続登録の起動元会話・起動時主体を照合して回復する。
   showのrootや変更可能なタスク所有者だけで所有を判断しない。

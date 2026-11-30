@@ -201,7 +201,7 @@ def test_delegate_prompt_carries_language_condition(tmp_path: pathlib.Path, monk
     """通常委譲の本文先頭に、言語条件を含む委譲先の通知と起動の本文が届く。
 
     Antigravityはプロジェクト規範を読み込まないため、起動の本文に無いと委譲先へ言語の定めが届かない。
-    言語条件の文言は原本（`playbooks/subagent.md`「委譲を受けた担当であることの通知」）が持つため、節の到達で確かめる。
+    言語条件の文言は原本（`agent-toolkit:delegate/references/subagent.md`「委譲を受けた担当であることの通知」）が持つため、節の到達で確かめる。
     """
     fake = _install_fake_agy(tmp_path, monkeypatch)
     captured = tmp_path / "prompt.txt"

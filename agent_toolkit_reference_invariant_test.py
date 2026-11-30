@@ -5,6 +5,7 @@ import hashlib
 import json
 import pathlib
 import re
+from collections.abc import Iterator
 
 import pytest
 from agent_toolkit._common import skill_modes
@@ -19,19 +20,12 @@ _PYTHON_PATH_PATTERN = repository_references.PYTHON_PATH_PATTERN
 
 
 _ATK_MODE_RETIRED_SKILLS = (
-    "add-awi-by-user",
     "wi-standards",
     "user-confirmation-and-report",
-    "write-plan",
     "commit",
     "report-completion",
     "workflow-overview",
     "managed-temp",
-    "process-wi",
-    "review-session",
-    "refine-prompt",
-    "review-external-writes",
-    "export-session",
     "delegation",
 )
 
@@ -77,9 +71,6 @@ _DESIGN_HOSTS_AUTHORIZATION = pathlib.Path("docs/development/design-hosts-author
 _SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_records.py")
 
 
-_SESSION_RECORDS_TEST = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_records_test.py")
-
-
 _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (
@@ -98,8 +89,19 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/commit-wi-records.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/atk-mode/playbooks/usage-guidance.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/atk-mode/references/conduct.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/atk-mode/references/defined-names.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
-    (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS_TEST): 1,
     (
         f"{_PLUGIN_PREFIX}:process-wi-all-repos",
         pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_evidence_candidates_users.py"),
@@ -109,45 +111,15 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
     (
         f"{_PLUGIN_PREFIX}:session-review",
-        pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/run_skill_scope_invariant_test.py"),
+        pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
     ): 2,
     (
         f"{_PLUGIN_PREFIX}:session-review-batch",
-        pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/run_skill_scope_invariant_test.py"),
-    ): 1,
-    (
-        f"{_PLUGIN_PREFIX}:session-review",
-        pathlib.Path("agent-toolkit/skills/atk-mode/references/answer-transitions.md"),
-    ): 2,
-    (
-        f"{_PLUGIN_PREFIX}:session-review-batch",
-        pathlib.Path("agent-toolkit/skills/atk-mode/references/answer-transitions.md"),
+        pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
     ): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS): 1,
-    (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS_TEST): 2,
-    (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
-    (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/constants.py")): 2,
-    (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/skills/atk-mode/references/origin-and-approval.md")): 6,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/atk-mode/references/origin-and-approval.md")): 4,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/atk-mode/playbooks/report-completion.md")): 1,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/atk-mode/playbooks/review-session-batch.md")): 2,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/atk-mode/references/review-session-cost.md")): 1,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("docs/guide/claude-code-guide.md")): 1,
     (f"{_PLUGIN_PREFIX}:wi-standards", pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/submit.py")): 1,
-    (f"{_PLUGIN_PREFIX}:add-awi-by-user", pathlib.Path("agent-toolkit/skills/atk-mode/scripts/wi_quote_check_test.py")): 2,
-    (
-        f"{_PLUGIN_PREFIX}:add-awi-by-user",
-        pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_evidence_user_events_test.py"),
-    ): 4,
-    (
-        f"{_PLUGIN_PREFIX}:write-plan",
-        pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_review_evidence_user_events_test.py"),
-    ): 2,
-    (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_testing/plan_fixture.py")): 5,
-    (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_plan/structure/constants_test.py")): 1,
-    (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_hooks/posttooluse_skills_test.py")): 1,
-    (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py")): 2,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _CONCEPTS_CONFIRMATION_DECISIONS): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION): 2,
 }
@@ -215,22 +187,29 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     ]
     location = f"{source}:" + (f"{','.join(lines)}:" if lines else "")
     if _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
-        return f"{location} 廃止したスキル参照 {reference}。agent-toolkit:atk-mode/SKILL.mdの手順の索引から移設先を選ぶ。"
+        return f"{location} 廃止したスキル参照 {reference}。agent-toolkit:atk-mode/SKILL.md「場面とスキル」から移設先を選ぶ。"
     if reference == f"{_PLUGIN_PREFIX}/share/session-conversation-extraction.md":
-        return (
-            f"{location} 廃止した参照 {reference}。"
-            "agent-toolkit:atk-mode/references/work-contract.md「会話の少量取得」へ置き換える。"
-        )
+        return f"{location} 廃止した参照 {reference}。agent-toolkit:work-contract/SKILL.md「会話の少量取得」へ置き換える。"
     return f"{location} 参照先が存在しない: {reference}。現行のパスへ置き換える。"
 
 
+_REFERENCE_SHARDS = 4
+
+
 @pytest.mark.cpu_limit(
-    4.5, reason="配布規範の全参照を実ファイルへ解決し、欠落と曖昧さを検出する全量検査が必要（Linux CI CPU2.004秒）"
+    2.0, reason="配布規範の全参照の1/4を実ファイルへ解決し、欠落と曖昧さを検出する全量検査の1片（全体でLinux CI CPU2.004秒）"
 )
-def test_agent_toolkit_references_resolve() -> None:
+@pytest.mark.parametrize("shard", range(_REFERENCE_SHARDS))
+def test_agent_toolkit_references_resolve(shard: int) -> None:
+    """追跡する全ファイルの参照が実在する資源へ解決する。参照元を分けた1片を検査する。  pyfltr: allow-comment
+
+    全量を1つの試験で検査すると約1,300のテストのAST解析で単独3〜4秒かかり、負荷下で10秒の上限を超えた。
+    既知の失効参照の数を含めて判定は参照元のファイルごとに閉じるため、参照元を分けても検査する内容は変わらない。
+    """
     root = pathlib.Path(__file__).resolve().parent
-    sources = _tracked_source_paths(root)
-    assert any(path.parts[0] == ".claude" for path in sources)
+    all_sources = _tracked_source_paths(root)
+    assert any(path.parts[0] == ".claude" for path in all_sources)
+    sources = all_sources[shard::_REFERENCE_SHARDS]
     unresolved = [
         _reference_diagnostic(root, source, reference)
         for reference, source in dict.fromkeys(_unresolved_references(root, sources))
@@ -263,7 +242,7 @@ def test_moved_root_resource_names_its_replacement(tmp_path: pathlib.Path) -> No
     assert _unresolved_references(tmp_path, [source]) == [(reference, source)]
     diagnostic = _reference_diagnostic(tmp_path, source, reference)
     assert diagnostic.startswith(f"{source}:3: 廃止した参照 {reference}。")
-    assert "work-contract.md「会話の少量取得」へ置き換える" in diagnostic
+    assert "work-contract/SKILL.md「会話の少量取得」へ置き換える" in diagnostic
 
 
 def test_existing_references_resolve(tmp_path: pathlib.Path) -> None:
@@ -346,7 +325,7 @@ def test_python_reference_templates_and_globs_are_ignored(tmp_path: pathlib.Path
 
 
 def _known_legacy_references() -> dict[pathlib.Path, list[str]]:
-    sources = (_SESSION_RECORDS, _SESSION_RECORDS_TEST)
+    sources = (_SESSION_RECORDS,)
     by_source: dict[pathlib.Path, list[str]] = {source: [] for source in sources}
     for (reference, source), count in _ALLOWED_UNRESOLVED_REFERENCE_COUNTS.items():
         if source in by_source:
@@ -377,6 +356,29 @@ def test_known_legacy_references_require_exact_counts(tmp_path: pathlib.Path) ->
         target.write_text("\n".join(references), encoding="utf-8")
 
 
+def _is_test_code(relative: pathlib.Path) -> bool:
+    return relative.suffix == ".py" and (relative.name.endswith("_test.py") or "_testing" in relative.parts)
+
+
+def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """入れ子の文を全て返す。docstringを持つ定義は文にしか現れないため、式の部分木は辿らない。  pyfltr: allow-comment"""
+    for node in body:
+        yield node
+        for field in ("body", "orelse", "finalbody"):
+            yield from _statements(getattr(node, field, []))
+        for clause in (*getattr(node, "handlers", []), *getattr(node, "cases", [])):
+            yield from _statements(clause.body)
+
+
+def _docstrings(content: str) -> str:
+    module = ast.parse(content)
+    return "\n".join(
+        ast.get_docstring(node) or ""
+        for node in (module, *_statements(module.body))
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    )
+
+
 def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list[tuple[str, pathlib.Path]]:
     references: list[tuple[str, pathlib.Path]] = []
     for relative in sources:
@@ -384,6 +386,9 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
         if relative == pathlib.Path("agent-toolkit/agent_toolkit/_testing/test_durations.json"):
             continue
         content = (root / relative).read_text(encoding="utf-8")
+        if _is_test_code(relative):
+            # テストは架空の配置を作るため、本文のパスは検査せず、説明（docstring）の参照だけを検査する。
+            content = _docstrings(content)
         is_fixed_audit = relative in _FIXED_AUDIT_PATH_DIGESTS
         if not is_fixed_audit and _PLUGIN_PREFIX not in content:
             continue
@@ -399,14 +404,7 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
             )
         else:
             references.extend((path, relative) for path in paths)
-            qualified_text = content
-            if relative.name.endswith("_test.py") and _QUALIFIED_RESOURCE_PATTERN.search(content):
-                qualified_text = "\n".join(
-                    ast.get_docstring(node) or ""
-                    for node in ast.walk(ast.parse(content))
-                    if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                )
-            for match in _QUALIFIED_RESOURCE_PATTERN.finditer(qualified_text):
+            for match in _QUALIFIED_RESOURCE_PATTERN.finditer(content):
                 resource = match[1]
                 prefix = _PLUGIN_PREFIX if resource.startswith("/") else f"{_PLUGIN_PREFIX}/skills"
                 references.append((f"{prefix}/{resource.lstrip('/')}", relative))

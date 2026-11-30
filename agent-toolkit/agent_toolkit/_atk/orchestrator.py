@@ -121,11 +121,18 @@ def child_env(*, drop: Iterable[str] = ()) -> dict[str, str]:
     return env
 
 
-def session_env(env: dict[str, str], orchestrator: str, *, platform: str = os.name) -> dict[str, str]:
-    """セッション専用の環境を返し、Claudeの監視設定とWindows Codexのbash互換層を加える。"""
+def session_env(
+    env: dict[str, str],
+    orchestrator: str,
+    *,
+    platform: str = os.name,
+    claude_connection_kind: str | None = None,
+) -> dict[str, str]:
     result = env.copy()
     if orchestrator == "claude":
         result["CLAUDE_CODE_RETRY_WATCHDOG"] = "1"
+        if claude_connection_kind == "payg" or _config.resolve_mutable_setting("claude_code_mode") == "false":
+            result["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] = "0"
     if platform == "nt" and orchestrator == "codex":
         shim_dir = pathlib.Path(__file__).resolve().parents[1] / "windows-shims"
         inherited_path = result.get("PATH", "")
@@ -134,22 +141,22 @@ def session_env(env: dict[str, str], orchestrator: str, *, platform: str = os.na
 
 
 def resolve_specs(
-    *, rerun_action: str, raise_error: bool = False, required_engine: str | None = None
+    *,
+    rerun_action: str,
+    raise_error: bool = False,
+    model_type: str = "orchestrate",
+    required_engine: str | None = None,
 ) -> list[tuple[str, str, str]]:
-    """orchestrate用途のengine順とhigh段位のモデル設定を候補ごとの(orchestrator, model, effort)として返す。
-
-    設定値の書式不正、旧モデル設定の移行の停止、旧環境変数の残存の場合は修正手順を案内してexit 2で終了する。
-    effort未指定は`medium`を補完する。`rerun_action`は候補を変えた後に行う操作の案内とする。
-    """
+    key = f"{model_type}_model"
     try:
-        candidates = _config.parse_unresolved_model_candidates("orchestrate")
+        candidates = _config.parse_unresolved_model_candidates(model_type)
         if required_engine is not None and any(engine != required_engine for engine, _, _ in candidates):
             raise _next_action.ActionableError(
                 "観測用run-skillの候補に、隔離先を実子へ引き継げないホストが含まれている",
                 next_action="試行用のモデル設定でClaude Codeの候補だけを指定する",
             )
     except _next_action.ActionableError as error:
-        message = f"orchestrateのモデル設定を読めません。{error}"
+        message = f"{model_type}のモデル設定を読めません。{error}"
         if raise_error:
             raise _next_action.ActionableError(message, next_action=error.next_action) from error
         _next_action.report(message, next_action=error.next_action)
@@ -157,10 +164,8 @@ def resolve_specs(
     try:
         return _config.resolve_catalog(candidates)
     except ValueError as error:
-        message = f"orchestrateのCodexモデル解決に失敗しました（候補: {_format_candidates(candidates)}）。{error}"
-        next_action = (
-            f"`codex`へのログインを確認するか、`atk config set orchestrate_model <候補列>`で候補を変えてから{rerun_action}"
-        )
+        message = f"{model_type}のCodexモデル解決に失敗しました（候補: {_format_candidates(candidates)}）。{error}"
+        next_action = f"`codex`へのログインを確認するか、`atk config set {key} <候補列>`で候補を変えてから{rerun_action}"
         if raise_error:
             raise _next_action.ActionableError(message, next_action=next_action) from error
         _next_action.report(message, next_action=next_action)

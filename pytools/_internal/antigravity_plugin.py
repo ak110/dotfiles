@@ -20,7 +20,7 @@ UPDATED_NOTICE = "Antigravityのプラグインを更新しました。新しい
 EVENTS = ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop")
 _SOURCE_DIRECTORIES = ("skills", "agents", "agent_toolkit", "scripts")
 # 役割文書の置き場所。agent-toolkitの`task_documents.ROLE_DOCUMENT_DIRECTORY`と同じ値を保つ（試験が確かめる）。
-ROLE_DOCUMENT_DIRECTORY = "skills/atk-mode/roles"
+ROLE_DOCUMENT_DIRECTORY = "skills/delegate/roles"
 _EXCLUDED = frozenset({"__pycache__", ".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 
 

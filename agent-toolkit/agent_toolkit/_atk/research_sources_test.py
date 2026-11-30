@@ -103,7 +103,7 @@ def _subscriptions(**changes):
 def _x_settings(monkeypatch, tmp_path):
     env_file = tmp_path / "x-api.env"
     env_file.write_text(f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV_FILE", str(env_file))
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
     _subscriptions(accounts=["poteto", "mattpocockuk"])
     _subscriptions(queries=["claude code hooks"])
     return env_file

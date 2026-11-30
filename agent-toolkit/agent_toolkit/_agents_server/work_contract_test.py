@@ -16,6 +16,9 @@ from agent_toolkit._common.next_action import ActionableError
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
+# 本番は委譲先へ全体作業契約の手順書を、役割のplugin rootからのこの相対パスで示す（`launch_requests.handoff_notice`）。
+_WORK_CONTRACT_PROCEDURE = "skills/work-contract/SKILL.md"
+
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 @pytest.mark.asyncio
@@ -75,9 +78,9 @@ def test_normal_task_gets_one_record_path(
     handoff_input: str | None,
 ) -> None:
     root = tmp_path / "retained-plugin"
-    document = root / "skills/atk-mode/roles/task.subagent.md"
+    document = task_documents.role_document_directory(root) / "task.subagent.md"
     document.parent.mkdir(parents=True)
-    references = [root / "skills/atk-mode/references/work-contract.md"]
+    references = [root / _WORK_CONTRACT_PROCEDURE]
     for reference in references:
         reference.parent.mkdir(parents=True, exist_ok=True)
         reference.write_text(f"資料本文: {reference.name}\n", encoding="utf-8")
@@ -128,12 +131,11 @@ async def test_delegate_preserves_original_and_returns_same_record(
     assert delivered.startswith(original + "\n\n")
     assert f"引き継ぎ記録先: {path}（新規）" in delivered
     assert response["handoff_record_path"] == str(path)
-    for relative in ("skills/atk-mode/references/work-contract.md",):
-        reference = plugin_root.SERVER_PLUGIN_ROOT / relative
-        assert reference.is_absolute() and reference.is_file()
-        assert reference.parent != tmp_path
-        assert delivered.count(str(reference)) == 1
-        assert reference.read_text(encoding="utf-8") not in delivered
+    reference = plugin_root.SERVER_PLUGIN_ROOT / _WORK_CONTRACT_PROCEDURE
+    assert reference.is_absolute() and reference.is_file()
+    assert reference.parent != tmp_path
+    assert delivered.count(str(reference)) == 1
+    assert reference.read_text(encoding="utf-8") not in delivered
     assert not path.exists()
 
 
@@ -203,7 +205,7 @@ async def test_lightweight_task_does_not_deliver_contract_materials(
     prompt = call.args[1]
     assert "引き継ぎ記録先:" not in prompt
     assert "全体作業契約:" not in prompt
-    assert "skills/atk-mode/references/work-contract.md" not in prompt
+    assert _WORK_CONTRACT_PROCEDURE not in prompt
 
 
 @pytest.mark.parametrize("target", ["explore", "write", "shell", "handoff"])

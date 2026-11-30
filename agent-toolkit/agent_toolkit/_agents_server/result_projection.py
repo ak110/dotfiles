@@ -23,7 +23,7 @@ REVIEW_LABEL_SUFFIX = "-review"
 
 REVIEW_RESULT_NEXT_ACTION = (
     "レビュー結果を受領しました。採否を確定する前に`agent-basics:review-standards`を起動し、"
-    "同スキルの`references/reviewee.md`に従ってください。"
+    "`agent-basics:review-standards/references/reviewee.md`に従ってください。"
     "見送りの根拠にする場合は、合意を示すユーザー発話を特定してください。"
 )
 
@@ -36,12 +36,12 @@ READER_FIT_REVIEW_RESULT_NEXT_ACTION = (
 
 _REVIEW_STANDARDS_DOCUMENT = "agent-basics:review-standards/SKILL.md"
 _REVIEWEE_DOCUMENT = "agent-basics:review-standards/references/reviewee.md"
-_READER_FIT_RECEIPT_DOCUMENT = "agent-toolkit:atk-mode/roles/reader-fit-review.parent.md#「受領」"
+_READER_FIT_RECEIPT_DOCUMENT = "agent-toolkit:delegate/roles/reader-fit-review.parent.md#「受領」"
 _REVIEW_RECEIPT_DOCUMENTS = frozenset((_REVIEW_STANDARDS_DOCUMENT, _REVIEWEE_DOCUMENT, _READER_FIT_RECEIPT_DOCUMENT))
 _REVIEW_RECEIPT_SHORT = "結果と根拠を照合し、指摘の採否を確定してください。"
 _LEGACY_REVIEW_RECEIPT = (
     "レビューの指摘を受領した。採否を確定する前に`agent-basics:review-standards`を起動し、"
-    "同スキルの`references/reviewee.md`に従って採否と修正を確定する。"
+    "`agent-basics:review-standards/references/reviewee.md`に従って採否と修正を確定する。"
     "ユーザーの合意を見送りの根拠にする場合は、合意を示すユーザー発話を特定してから根拠にする",
     "読者別探索の指摘を受領した。採否を確定する前に`agent-basics:review-standards`を起動し、"
     "`reader-fit-review.parent.md`「受領」に従って、指摘ごとの採否と根拠を確定する",
@@ -49,9 +49,10 @@ _LEGACY_REVIEW_RECEIPT = (
 FULL_REVIEW_RECEIPT_ACTIONS = frozenset(
     (REVIEW_RESULT_NEXT_ACTION, READER_FIT_REVIEW_RESULT_NEXT_ACTION, *_LEGACY_REVIEW_RECEIPT)
 )
-_LANE_RECEIPT_DOCUMENT = "agent-toolkit:atk-mode/playbooks/lane-receipt.md#「実測と判断の検収」"
+_LANE_RECEIPT_DOCUMENT = "agent-toolkit:process-wi/references/lane-receipt.md#「実測と判断の検収」"
 _LANE_RECEIPT_ACTION = (
-    "`lane-receipt.md`「実測と判断の検収」を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。"
+    "`agent-toolkit:process-wi/references/lane-receipt.md`「実測と判断の検収」を読み、"
+    "担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。"
 )
 
 
@@ -184,7 +185,7 @@ def result_guidance(result: Mapping[str, Any], label: str | None) -> list[tuple[
         )
     if isinstance(message, str) and runtime_inserted.reported_improvement_lines(message):
         guidance.append(
-            (improvement_result_next_action(), ("agent-toolkit:atk-mode/playbooks/delegation-receiving.md#「受領後の扱い」",))
+            (improvement_result_next_action(), ("agent-toolkit:delegate/references/delegation-receiving.md#「受領後の扱い」",))
         )
     return guidance
 

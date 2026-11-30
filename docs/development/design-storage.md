@@ -5,7 +5,7 @@
 
 ## managed-temp
 
-一時ファイルの配置、個別領域の作成および回収に実行時に適用する規範は、[`agent-toolkit:atk-mode/playbooks/managed-temp.md`](../../agent-toolkit/skills/atk-mode/playbooks/managed-temp.md)が定める。
+一時ファイルの配置、個別領域の作成および回収に実行時に適用する規範は、[`agent-toolkit:run-commands/references/managed-temp.md`](../../agent-toolkit/skills/run-commands/references/managed-temp.md)が定める。
 
 エージェントの一時領域は、一時root（POSIXはXDGのユーザーキャッシュ配下の`agent-toolkit/managed-temp`、Windowsは`LOCALAPPDATA`配下）の直下の実体だけで管理する。
 `atk`自身が作成する保存物（長い出力、待機の本文、handoff、レーンの回収結果、plugin-rootの複製など）は内部の`agent_toolkit._atk.managed_temp`が作成し、包含判定付きの削除で回収する。
@@ -112,7 +112,7 @@ venv・node_modules・targetは再生成入力と形式を、専用キャッシ�
 
 ## MQ管理リポジトリの分岐回復
 
-private-notesのGit操作と分岐回復に実行時に適用する規範は、[`agent-toolkit:atk-mode/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」](../../agent-toolkit/skills/atk-mode/references/states-and-dependencies.md)が定める。
+private-notesのGit操作と分岐回復に実行時に適用する規範は、[`agent-toolkit:manage-wi/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」](../../agent-toolkit/skills/manage-wi/references/states-and-dependencies.md)が定める。
 
 通常のWI保存はローカルcommitまでで結果を返し、裏の同期が受信し、統合して送信する。
 受信中は追跡refではなく同期専用refへ取り込み、実際に作業ツリーや履歴を変える区間でprivate-notesのロックを保持する。
@@ -157,6 +157,12 @@ rebaseはローカルcommitを保持したままpullとpushの回復手順を
 dirtyな場合はrebaseせず、従来どおり分岐と手動回復手順を報告する。
 rebaseの競合時も自動解決せず、
 中間状態とabortを含む復旧手順を報告する。
+例外として、共有設定`atk-config.json`の競合だけは、載せ直すcommitが変えたキーをupstreamの内容へ適用して続ける。
+同じキーを双方が別の値へ変えていた場合はupstreamの値を残し、キー名だけを警告する。
+同期先へ届かない間に積んだ共有設定のcommitは、JSONの隣り合う行を変えただけでも行単位では競合し、
+その間はrebaseの途中で止まって共有設定を読めなくなるためである。
+他のファイルも同時に競合した場合は共有設定だけを合成して止まり、残りは従来の復旧手順に委ねる。
+旧版が共有設定だけの競合で止めたrebaseも、ロックを保持した次の同期で同じく合成して終える。
 常駐ループはrebase中間状態を捕捉し、復旧手順を表示して待機を継続する。
 
 同じマシンの同期とWeb・`atk wi`の更新は共通ロックで直列化し、Webの更新はロックを最大30秒待つ。
@@ -169,7 +175,7 @@ Webは`RebaseInProgressError`を例外の型ごとの共通ハンドラでHTTP 4
 
 全cloneを束縛する永続ロックやleaseは、任意のcloneを確実に包含できず、別の状態管理と障害回復を増やすため採用しない。
 無条件のrebaseは未コミット変更を巻き込み得るため、無条件のresetは同等と証明できないローカルcommitを失うため採用しない。
-競合の自動解決方針も、ユーザーの変更内容を一般のGit同期層が判断できないため採用しない。
+競合の自動解決方針も、ユーザーの変更内容を一般のGit同期層が判断できないため、キー単位の構造が定まった共有設定を除いて採用しない。
 処理日時の廃止は保存データの外部可視仕様を変え、分岐一般の診断手順も回復しないため採用しない。
 警告だけを追加する案は、安全に同等と証明できる観測済みの重複した採否確定まで手動作業として残すため採用しない。
 

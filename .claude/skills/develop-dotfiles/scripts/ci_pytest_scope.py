@@ -44,6 +44,8 @@ def _root_scope(body):
 
 def _toolkit_scope(body, job):
     command = _command(body, "pyfltr ci ")
+    if len(command) == 8 and command[5] == "--output-format=jsonl" and command[6].startswith("--output-file="):
+        del command[5:7]
     if len(command) != 6 or command[:4] != ["pyfltr", "ci", "--no-always-targets", "--commands=pytest"]:
         raise ValueError("toolkit の pyfltr の形式が未対応")
     target = PurePosixPath(command[5])

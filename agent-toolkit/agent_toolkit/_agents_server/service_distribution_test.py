@@ -1,4 +1,6 @@
+import hashlib
 import json
+import os
 import pathlib
 import shutil
 import time
@@ -182,3 +184,40 @@ def test_namespace_rechecks_after_coarse_timestamp_settles(tmp_path, monkeypatch
     path.write_text("edit", encoding="utf-8")
     clock[0] += second_ns
     assert service_transport.namespace(caller) != base
+
+
+_OLD_NS = 1_000_000_000_000_000_000
+
+
+def test_generated_directories_do_not_invalidate_observed_distribution(tmp_path):
+    root = _distribution(tmp_path / "published")
+    observed = service_distribution._read_distribution(root)  # pylint: disable=protected-access
+    cache = root / "agent_toolkit" / "__pycache__"
+    cache.mkdir()
+    (cache / "service.cpython-315.pyc").write_bytes(b"compiled")
+    os.utime(root / "agent_toolkit", ns=(_OLD_NS, _OLD_NS))
+    assert observed.unchanged()
+    assert service_distribution._read_distribution(root).digest == observed.digest  # pylint: disable=protected-access
+    (root / "agent_toolkit" / "added.py").write_text("added", encoding="utf-8")
+    os.utime(root / "agent_toolkit", ns=(_OLD_NS, _OLD_NS))
+    assert not observed.unchanged()
+    assert [item.split(" ")[0] for item in observed.changes()] == [str(root / "agent_toolkit")]
+
+
+def test_change_during_read_names_the_changed_paths(tmp_path, monkeypatch):
+    root = _distribution(tmp_path / "published")
+    digest = hashlib.file_digest
+    changed: list[pathlib.Path] = []
+
+    def change_while_reading(stream, algorithm):
+        if not changed:
+            folder = pathlib.Path(stream.name).parent
+            (folder / "added.py").write_text("added", encoding="utf-8")
+            os.utime(folder, ns=(_OLD_NS, _OLD_NS))
+            changed.append(folder)
+        return digest(stream, algorithm)
+
+    monkeypatch.setattr(service_distribution.hashlib, "file_digest", change_while_reading)
+    with pytest.raises(ValueError, match="読取中に配布物が変化した") as error:
+        service_distribution._read_distribution(root)  # pylint: disable=protected-access
+    assert str(changed[0]) in str(error.value)

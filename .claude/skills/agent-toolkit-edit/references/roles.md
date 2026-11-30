@@ -1,7 +1,7 @@
 # 役割文書の宣言
 
-`agent-toolkit/skills/atk-mode/roles/`の`<役割名>.parent.md`と`<役割名>.subagent.md`、Claude Codeのサブエージェント定義を作る・改める時の、`agents_server`に固有の宣言と接続である。
-一般の基準は`agent-basics:writing-standards/references/sub-agents.md`に従う。
+`agent-toolkit/skills/delegate/roles/`の`<役割名>.parent.md`と`<役割名>.subagent.md`、Claude Codeのサブエージェント定義を作る・改める時の、`agents_server`に固有の宣言と接続である。
+一般の基準は`agent-basics:agent-document-standards/references/sub-agents.md`に従う。
 呼び出し元を変える時は「起動対象と入力の案内」、委譲先の宣言と追送は「agents_serverのfrontmatter」、後続が読む結果は「返却形式の設計」でそろえる。
 frontmatterのキーと値（`model_type`を含む）、入力名、返却形式は公開契約である。
 変える時は、宣言、本文、呼び出し側の起動・受領の契約を同じ変更でそろえる。
@@ -10,7 +10,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 
 - `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`subagent_md_path`、`extra_params`、`mode`、`model_type`）へ渡す役割固有の値を書き、`subagent_md_path`には役割名を指定する。
   共通の起動と省略値は次の定義元に従う。
-  定義元は`agent-toolkit:atk-mode/playbooks/delegation.md`「`<役割名>.parent.md`を持つ委譲の起動」である。
+  定義元は`agent-toolkit:delegate/SKILL.md`「`<役割名>.parent.md`を持つ委譲の起動」である。
 - 委譲先の恒常の手順がClaude Codeの`agents/`に定義済みの時は、`<役割名>.parent.md`だけを置き、`起動対象:`の行にその定義のスコープ付きの識別子を書く。
   入力名は、Claude Code用のfrontmatterとは別に、定義本文の`## 入力`のtextコードブロックで`必須入力名: 対象, 観点`のようにASCIIカンマ区切りで宣言する。
   `roles/*.subagent.md`では、本書「agents_serverのfrontmatter」の`required_inputs`を使う。
@@ -20,7 +20,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 ## 返却形式の設計
 
 - 役割固有の返却形式の定義元は、`roles/<役割名>.subagent.md`の`## 出力`である。
-- 完了、続行不能、通知、追加の報告の共通の返却契約と、省略できる行の扱いは、`agent-toolkit:atk-mode/playbooks/subagent.md`「返却形式の受け渡し」が持つ。
+- 完了、続行不能、通知、追加の報告の共通の返却契約と、省略できる行の扱いは、`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」が持つ。
   同節は軽量の起動にも自動で届く。
 
 ## agents_serverのfrontmatter
@@ -49,7 +49,7 @@ continuations:
 | キー | 値と意味 |
 | --- | --- |
 | `mode` | `delegate`・`explore`・`shell`・`write`のいずれか。後の3種は同名のmodeの軽量な起動条件を使う |
-| `model_type` | `execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`。起動時の上書きは `agent-toolkit:atk-mode/references/model-settings.md`「工程別モデル設定」の条件に従う |
+| `model_type` | `execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`write`。起動時の上書きは `agent-toolkit:delegate/references/model-settings.md`「工程別モデル設定」の条件に従う |
 | `required_inputs` | 全ての受領条件で必須の入力名の配列 |
 | `optional_inputs` | 任意か条件付きで必要な入力名の配列。条件は本文の`## 入力`へ書く |
 | `writes_worktree` | 起動cwdの作業ツリーへ書く役割は`true`、書き込み先をその外へ限った役割は`false` |
@@ -87,7 +87,7 @@ continuations:
   本文のデータは役割ごとの契約で渡す。
 - `condition`で条件付きの必須値を定めた時は、送る側が対象の工程と履歴から要否を判定する。
 - サーバーと生成CLIは、この宣言から、必須の入力の欠落、宣言外の入力、パスの欄への説明文の混入などを検査する。
-  プロンプトの生成と配送は`agent-toolkit:atk-mode/references/delegation-prompt.md`「委譲プロンプトの構成」に従う。
+  プロンプトの生成と配送は`agent-toolkit:delegate/references/delegation-prompt.md`「委譲プロンプトの構成」に従う。
 
 ## 起動対象と入力の案内
 

@@ -1,14 +1,3 @@
-"""Codex会話の役割と設定から、接続の種別とprovider IDの候補を決める。
-
-接続はサブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別で、
-`subscription`はprovider `openai`をChatGPTログインで使う場合だけを指す。`credits`と`payg`は`config.toml`の
-`model_providers`に定義したprovider ID（`openai`も可）を`codex_credits_provider`・`codex_payg_provider`で指定する。
-役割ごとの使用順は`codex_orchestrator_connections`・`codex_worker_connections`が持つ。
-4キーのどれも設定していない環境は、`config.toml`の通常設定に従い代替試行しない。
-
-provider定義と認証はCodexが持ち、本モジュールは種別とprovider IDの対応だけを扱う。
-"""
-
 from __future__ import annotations
 
 import json
@@ -39,12 +28,11 @@ _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def managed() -> bool:
-    """Codexの接続を設定で管理するか（provider 2つと使用順2つのいずれかを設定したか）を返す。"""
     return config.connections_configured("codex")
 
 
 def role_of(model_type: str | None) -> str:
-    return "orchestrator" if model_type == "orchestrate" else "delegate"
+    return "orchestrator" if model_type == "cli" else "delegate"
 
 
 def _api_providers() -> dict[str, str]:
@@ -58,11 +46,6 @@ def _api_providers() -> dict[str, str]:
 
 
 def provider_entries(role: str) -> tuple[tuple[str, str], ...]:
-    """役割の使用順のうち、providerを特定できる種別を`(種別, provider ID)`の順序で返す。
-
-    `subscription`は`openai`に対応させ、provider IDを設定していないAPI種別は診断なしで除く。
-    アカウント種別と認証の有無は呼び出し側が評価する。
-    """
     api = _api_providers()
     entries: list[tuple[str, str]] = []
     for kind in config.connection_order("codex", role):
@@ -112,10 +95,6 @@ def chatgpt_login(env: Mapping[str, str]) -> bool:
 
 
 def orchestrator_providers(env: Mapping[str, str]) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
-    """`codex` CLIで起動する統括担当の候補`(種別, provider ID)`と、除いた候補の診断を返す。
-
-    `subscription`はChatGPTログインの場合だけ候補にする。API種別の認証は可用性判定の起動で確かめる。
-    """
     entries = provider_entries("orchestrator")
     if not any(kind == "subscription" for kind, _ in entries) or chatgpt_login(env):
         return entries, ()
@@ -128,12 +107,6 @@ def provider_arguments(provider: str) -> list[str]:
 
 
 def probe_definition_arguments(provider: str, env: Mapping[str, str]) -> list[str]:
-    """`config.toml`を読まない可用性判定へ、本起動と同じprovider定義を渡す`-c`オプションを返す。
-
-    可用性判定は`--ignore-user-config`で起動するため、`config.toml`にだけ定義したproviderは判定で解決できない。
-    本起動が読む`config.toml`の`model_providers.<ID>`をそのまま渡し、判定と本起動で同じ定義を評価させる。
-    定義が無いID（組み込みのprovider）と、読めない`config.toml`では何も加えない。
-    """
     path = host_homes.codex_home(env) / "config.toml"
     try:
         loaded = tomllib.loads(path.read_text(encoding="utf-8"))

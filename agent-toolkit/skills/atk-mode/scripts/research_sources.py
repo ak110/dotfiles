@@ -14,7 +14,7 @@ import os
 import subprocess
 import sys
 
-from agent_toolkit._atk import config_migration, research_sources, research_subscriptions, weekly_schedule
+from agent_toolkit._atk import research_sources, research_subscriptions, weekly_schedule
 from agent_toolkit._common.next_action import ActionableError
 
 
@@ -75,7 +75,6 @@ def _run(
     audit: bool,
 ) -> dict[str, object]:
     if add or remove:
-        config_migration.migrate_legacy_settings()
         return {"x_subscriptions": research_subscriptions.update(add=add, remove=remove)}
     if audit:
         _, candidates = research_sources.subscription_evidence(

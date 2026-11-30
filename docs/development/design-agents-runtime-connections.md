@@ -17,7 +17,7 @@ process-loopとrun-skillは上限で中断した旧CLIの終了を確認し、�
 process-loopのStopFailure要求は再評価の契機として使い、要求ファイルだけから上限種別を推定しない。
 modの予約と起動側の再開が競合しないよう、process-loopとrun-skillの会話は起動側が再開を所有する。
 
-委譲先の使用順でAPIを先頭に置く設定では、API残高が不足している間に起動する新しい委譲先が毎回APIで失敗し、サブスクリプションへの切替と再開の往復を繰り返していた。
+委譲先の使用順でAPI（`credits`）が先頭にあると、API残高が不足している間に起動する新しい委譲先が毎回APIで失敗し、サブスクリプションへの切替と再開の往復を繰り返していた。
 そこで`credits`接続のturnが残高不足で失敗した時刻をagents_serverのプロセス内メモリーへエンジン別に記録し（`_agents_server/api_credits.py`）、1時間以内に起動する委譲先では`credits`候補を使用順の後ろへ回す。
 候補からは外さず、オーケストレーターの使用順と利用上限の切替は変えない。
 Codexも失敗した候補から次へ移る同じ構造を持つため、同じ並べ替えを適用する。
@@ -33,10 +33,10 @@ Claude SDKの初期化応答がMCP接続失敗を示す場合、新規起動・�
 `test_mcp_reconnect_is_once_per_new_and_resumed_process`と`test_slow_mcp_recovery_keeps_start_budget_and_updates_show`を実行する。
 このテストはテストダブルによる契約の検証であり、実Claude CLIと外部MCPサーバーの接続障害は再現していない。
 
-Codexの接続先は、役割別の使用順（`codex_orchestrator_connections`・`codex_worker_connections`）と種別ごとのprovider IDから決める。
+Codexの接続先は、役割別の固定接続順、`payg_weekly_budget_usd`、および種別ごとのprovider IDから決める。
 委譲先は待機対象外のサブスク利用上限とAPIの不受理で、状態互換性を確認して使用順の次の候補へ同じ会話を移す。
 統括担当は会話の中で切り替えない。
-4キーのどれも設定しない場合はCodex通常設定に従い代替試行しない。
+`codex_credits_provider`・`codex_payg_provider`のどちらも設定しない場合はCodex通常設定に従い代替試行しない。
 `codex` CLIで起動するprocess-loopの統括担当は、可用性判定（`--ignore-user-config`を付けた`codex exec`）をproviderごとに行う。
 可用性判定は`config.toml`を読まないため、本起動が読む`config.toml`の`model_providers.<ID>`の定義を`-c`で同じ判定へ渡し、判定と本起動で同じ定義を評価させる。
 判定だけ`--ignore-user-config`を外す案は、ユーザー設定のMCPやrulesを判定へ持ち込むため採らない。

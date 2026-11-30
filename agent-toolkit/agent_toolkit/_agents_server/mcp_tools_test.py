@@ -53,6 +53,7 @@ def test_public_tools_expose_single_start_with_modes() -> None:
         "whole_contract_path",
         "start_observation",
         "startup_profile",
+        "claude_quota_override",
     }
     assert {"engine", "model", "effort"}.isdisjoint(properties)
     assert tuple(properties["mode"]["anyOf"][0]["enum"]) == tool_names.START_MODES
@@ -362,7 +363,7 @@ async def test_success_response_key_sets_for_all_tools(
         assert listed.keys() == {"sessions", "root_session_id"}
         assert listed["root_session_id"] == "root-session"
         assert all(
-            {"session_id", "status", "launch_preference"} <= item.keys() <= LISTED_SESSION_KEYS | {"launch_preference"}
+            {"session_id", "status"} <= item.keys() <= LISTED_SESSION_KEYS and "launch_preference" not in item
             for item in listed["sessions"]
         )
 

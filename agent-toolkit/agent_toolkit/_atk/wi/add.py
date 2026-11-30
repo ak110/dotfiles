@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Generator, Iterable
 
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk import run_skill_isolation
+from agent_toolkit._atk import run_skill_isolation, run_skill_state
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi.add_reports import (
     has_synced_run_report,
     print_deferral_candidates,
     print_draft_openings,
+    saving_dry_run_output,
 )
 from agent_toolkit._atk.wi.add_validation import (
     _RESERVED_FRONTMATTER_KEYS,
@@ -52,6 +53,7 @@ from agent_toolkit._common import uwi_watch as _uwi_watch
 from agent_toolkit._plan import owner_records as _owner_records
 
 _WEEKLY_SLOT = weekly_work.SLOT_PATTERN
+_AUTO_REPORT_MARK_DETAIL = "run_skill_report_auto"
 
 
 def _active_batch() -> tuple[session_review.BatchWriter, session_review.ReviewBatch] | None:
@@ -84,13 +86,17 @@ def _track_batch_report_save(
     source: str | None,
     scope: str | None,
     parsed_messages: list[tuple[dict[str, object], str]],
+    question_type: str | None = None,
 ) -> Generator[None]:
     active = None
     if entry_type == WI_TYPE_UWI:
         for data, _ in parsed_messages:
             if (
                 data.get("source", source) == "run-skill"
-                and data.get("run_skill_report") == "true"
+                and (
+                    data.get("run_skill_report") == "true"
+                    or needs_run_skill_report_mark(data, source=source, question_type=question_type)
+                )
                 and (active := _active_report_batch(item_scope(data, scope))) is not None
             ):
                 break
@@ -154,10 +160,27 @@ def validate_report_destination(
             )
 
 
+def needs_run_skill_report_mark(data: dict[str, object], *, source: str | None, question_type: str | None) -> bool:
+    """run-skillの実行中に新しく保存する報告用UWIで、本文に`run_skill_report`が無いかを返す。  pyfltr: allow-comment
+
+    印の要否は実行中か、`source`、確認の種類から機械的に決まるため、担当の書き忘れをCLIが補う。
+    本文の明示値は`false`も含めて優先する。
+    """
+    kind = question_type if question_type is not None else data.get("question_type")
+    return (
+        "run_skill_report" not in data
+        and bool(os.environ.get(run_skill_state.RUN_ID_ENV))
+        and _item_source(data, source) == "run-skill"
+        and kind == QUESTION_TYPE_REPORT
+    )
+
+
 def run_report_metadata(
     data: dict[str, object], *, question_type: str | None = None, scope: str | None = None, new_report: bool = False
 ) -> dict[str, object]:
     raw_scope = scope if scope is not None else data.get("scope")
+    if new_report and needs_run_skill_report_mark(data, source=None, question_type=question_type):
+        data = {**data, "run_skill_report": "true"}
     if (
         new_report
         and data.get("source") == "run-skill"
@@ -167,7 +190,7 @@ def run_report_metadata(
         return {**data, "run_skill_run_id": active[1].run_id}
     if data.get("run_skill_run_id"):
         return data
-    run_id = os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID")
+    run_id = os.environ.get(run_skill_state.RUN_ID_ENV)
     if not run_id:
         return data
     if data.get("run_skill_report") == "true":
@@ -241,6 +264,8 @@ def print_entry_details(details: dict[str, object | None]) -> None:
         else "なし"
     )
     print(f"    extra_frontmatter: {rendered_extra_frontmatter}")
+    if details.get(_AUTO_REPORT_MARK_DETAIL):
+        print("    run_skill_report: 本文に無いため、run-skillの実行中の報告として自動で付けた")
 
 
 def normalize_dependencies(values: list[str] | None, inbox_dir: pathlib.Path) -> tuple[str, ...]:
@@ -296,6 +321,8 @@ def add_entries_locked(
     detailed: bool = False,
     draft_namespace: str | None = None,
     dry_run: bool = False,
+    auto_marked: set[str] | None = None,
+    annotate: Callable[[str], str] | None = None,
 ) -> list[tuple[str, str]]:
     """取得済みrepoロック内でエントリを書き込み、生成ファイル名と確定本文の組を返す。  pyfltr: allow-comment
 
@@ -304,6 +331,8 @@ def add_entries_locked(
     `item_branches`は呼び出し元が検証済みの各メッセージの宛先の系統で、`target_commit`はその系統が
     `target_commit_branch`と一致する項目にだけ記録する。
     `dry_run`では保存用データで再投入を照合し、ファイルを書かない。
+    `auto_marked`には、`run_skill_report`の印をCLIが補った項目のファイル名を加える。
+    `annotate`はAWIの本文へ再投入の照合の後で適用し、照合しなかった変更などの確認事項を書き添える。
     """
     effective_branches: list[str | None] = [None for _ in parsed_messages] if item_branches is None else item_branches
     effective_repair_targets: list[str | None] = [None for _ in parsed_messages] if repair_targets is None else repair_targets
@@ -366,6 +395,10 @@ def add_entries_locked(
                 frontmatter_data[key] = frontmatter[key]
         effective_scope = item_scope(frontmatter, scope)
         if entry_type == WI_TYPE_UWI:
+            if auto_marked is not None and needs_run_skill_report_mark(
+                frontmatter_data, source=None, question_type=question_type
+            ):
+                auto_marked.add(filename)
             frontmatter_data = run_report_metadata(
                 frontmatter_data, question_type=question_type, scope=effective_scope, new_report=True
             )
@@ -402,6 +435,8 @@ def add_entries_locked(
                     continue
                 registered_retries[fingerprint] = filename
                 frontmatter_data[_add_drafts.RETRY_FINGERPRINT] = fingerprint
+            if annotate is not None:
+                logical_body = annotate(logical_body)
         if dry_run:
             continue
         content = _frontmatter.normalize_newlines(_frontmatter.serialize_frontmatter(frontmatter_data, logical_body))
@@ -459,6 +494,7 @@ def add_entries(
     `detailed`はAWIへ詳細化済みの印（`detailed: true`）を付け、計画を作る時点の詳細化の対象から外す。
     """
     started_at = time.time()
+    auto_marked: set[str] = set()
     if question_type == QUESTION_TYPE_REPORT and initial_state == WI_STATE_INBOX:
         initial_state = WI_STATE_ADOPTED
     choices = normalize_choices(choices)
@@ -489,11 +525,12 @@ def add_entries(
     if prepare_storage is not None:
         private_notes = prepare_storage()
     with (
-        _track_batch_report_save(private_notes, entry_type, source, scope, parsed_messages),
+        _track_batch_report_save(private_notes, entry_type, source, scope, parsed_messages, question_type),
         storage.mutation(private_notes) as mutation,
     ):
-        if draft_basis is not None:
-            draft_basis.verify(target_commit_branch)
+        advance = (
+            draft_basis.verify(target_commit_branch, [body for _, body in parsed_messages]) if draft_basis is not None else None
+        )
         insertions = None
         if resolve_draft_links:
             insertions, _ = _add_drafts.prepare(
@@ -534,6 +571,8 @@ def add_entries(
             insertions=insertions,
             detailed=detailed,
             draft_namespace=draft_namespace if resolve_draft_links else None,
+            auto_marked=auto_marked,
+            annotate=advance.annotate if advance is not None else None,
         )
         generated = [filename for filename, _content in written]
         if not generated:
@@ -547,7 +586,10 @@ def add_entries(
             saved_details.update(
                 (
                     filename,
-                    read_saved_entry_details(_wi_entries.entry_path(private_notes, filename), expected_body=content),
+                    {
+                        **read_saved_entry_details(_wi_entries.entry_path(private_notes, filename), expected_body=content),
+                        _AUTO_REPORT_MARK_DETAIL: filename in auto_marked,
+                    },
                 )
                 for filename, content in written
             )
@@ -633,6 +675,7 @@ __all__ = [
     "resolve_add_target",
     "parse_entry_message",
     "print_draft_openings",
+    "saving_dry_run_output",
     "print_deferral_candidates",
     "compare_draft_openings",
     "_parse_leading_frontmatter",

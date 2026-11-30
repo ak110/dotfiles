@@ -128,11 +128,13 @@ async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tm
     if primary == "openai":
         set_connections(monkeypatch, "subscription,payg")
     else:
-        set_connections(monkeypatch, "payg,credits", credits_provider="paid-b", payg="paid-a")
+        set_connections(monkeypatch, "credits,payg", credits_provider="paid-a", payg="paid-b")
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     record = tmp_path / "rollout.jsonl"
     client = ProviderClient()
     client.primary = primary
+    if primary == "paid-a":
+        client.account_type = "apiKey"
     client.rollout_path = record
     original_request = client.request
     starts = 0
@@ -144,7 +146,7 @@ async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tm
             starts += 1
             if starts > 1:
                 response["thread"]["id"] = "successor-thread"
-        if method == "turn/start" and client.connection != primary:
+        if method == "turn/start" and (params or {}).get("threadId") != "successor-thread" and client.connection != primary:
             pytest.fail("互換性の無い接続先が元threadの状態を消費した")
         return response
 
@@ -252,7 +254,7 @@ async def test_opaque_state_created_after_safe_switch_resumes_on_selected_connec
         write_resume_rollout(record, session.session_id, "openai", None)
         await complete(backend, session, {"codexErrorInfo": "usageLimitExceeded"})
         assert (await backend.send_message(session, "継続"))["delivery"] == "reply_started"
-        assert session.codex_state_provider == "paid-a"
+        assert session.codex_state_provider == "paid-b"
         await complete(backend, session)
         original = write_resume_rollout(
             record, session.session_id, "openai", {"type": "reasoning", "encrypted_content": "fake-api-state"}
@@ -267,7 +269,7 @@ async def test_opaque_state_created_after_safe_switch_resumes_on_selected_connec
             model_provider=info.codex_model_provider,
             state_provider=info.codex_state_provider,
         )
-        assert resumed.status == "running" and client.connection == "paid-a"
+        assert resumed.status == "running" and client.connection == "paid-b"
         assert record.read_bytes() == original
 
 

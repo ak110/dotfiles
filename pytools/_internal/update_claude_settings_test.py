@@ -589,3 +589,12 @@ def test_run_rejects_edit_after_merging(tmp_path: Path, monkeypatch: pytest.Monk
     assert not outcome.changed and outcome.failure is not None
     assert path.read_text(encoding="utf-8") == edited
     assert not list(tmp_path.glob("settings.json.*.tmp"))
+
+
+def test_claude_code_mode_false_sets_env_zero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CODE_MODE", "false")
+    path = _setup_run_paths(tmp_path, monkeypatch, {"env": {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"}})
+    outcome = mod.run()
+    assert outcome.failure is None
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["env"]["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] == "0"

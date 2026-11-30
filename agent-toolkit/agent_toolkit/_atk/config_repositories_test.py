@@ -53,31 +53,12 @@ def test_local_and_worktree_identity(tmp_path: pathlib.Path, monkeypatch: pytest
     assert config_repositories.identifier(str(linked))[0] == "example.test/team/repo"
 
 
-def test_migration_preserves_scope_and_conflict(tmp_path: pathlib.Path) -> None:
-    one = git.init_repository(tmp_path / "one", origin="https://example.test/team/one.git")
-    clone = git.init_repository(tmp_path / "clone", origin="git@example.test:team/one.git")
-    two = git.init_repository(tmp_path / "two")
-    legacy = {"process_loop_repositories": json.dumps([str(one), str(clone), str(two)]), "other": "keep"}
-    _write_config(tmp_path, legacy)
-    result = config.resolve_configured_repositories()
-    assert [(item.repo_id, item.worktree) for item in result] == [("example.test/team/one", one), (str(two), two)]
-    assert "process_loop_repositories" not in _saved(tmp_path)
-    assert _saved(tmp_path)["other"] == "keep"
-    _write_config(tmp_path, {**legacy, "repositories": json.dumps({"example.test/team/one": {"edit": "deny"}})})
-    before = config_settings.config_file_path().read_bytes()
-    with pytest.raises(ValueError, match="不整合"):
-        config.resolve_configured_repositories()
-    assert config_settings.config_file_path().read_bytes() == before
-
-
 def test_supplied_repository_settings_resolve_targets_and_branches_without_saving(tmp_path: pathlib.Path) -> None:
     repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
-    legacy = git.init_repository(tmp_path / "legacy")
     repo_id = "example.test/team/repo"
     _write_config(
         tmp_path,
         {
-            "process_loop_repositories": json.dumps([str(legacy)]),
             "repositories": json.dumps(
                 {
                     repo_id: {
@@ -93,19 +74,17 @@ def test_supplied_repository_settings_resolve_targets_and_branches_without_savin
     )
     path = config_settings.config_file_path()
     before = path.read_bytes()
-    settings = config_settings.repository_settings(read_only=True)
+    settings = config_settings.repository_settings()
     resolved = config.resolve_configured_repositories(settings=settings)
     branches = config.repository_branch_settings(settings=settings)
     assert {(item.key, item.worktree) for item in resolved} == {
         (f"{repo_id}@release", repository),
         (f"{repo_id}@main", repository),
-        (str(legacy), legacy),
     }
     assert branches[repo_id].branches == ("release", "main")
     assert branches[repo_id].default_branch == "main"
     assert path.read_bytes() == before
     assert config.resolve_configured_repositories() == resolved
-    assert "process_loop_repositories" not in _saved(tmp_path)
     assert config.repository_branch_settings() == branches
 
 
@@ -131,30 +110,6 @@ def test_repair_missing_process_loop_path(tmp_path: pathlib.Path, capsys: pytest
     assert config.resolve_configured_repositories()[0].worktree == repository
     assert _main(tmp_path, "config", "repos", "set", "example.test/team/repo", "--no-process-loop", "--path", "") == 0
     assert "path" not in json.loads(_saved(tmp_path)["repositories"])["example.test/team/repo"]
-
-
-def test_repository_read_preserves_unrelated_legacy_migration(tmp_path: pathlib.Path) -> None:
-    repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
-    (tmp_path / "old.env").write_text("ANTHROPIC_API_KEY=fixture\n", encoding="utf-8")
-    _write_config(
-        tmp_path,
-        {
-            "process_loop_repositories": json.dumps([str(repository)]),
-            "claude_api_env_file": str(tmp_path / "old.env"),
-            "other_setting": "keep",
-        },
-    )
-    assert config_settings.repository_settings()["example.test/team/repo"]["process_loop"] is True
-    stored = _saved(tmp_path)
-    assert "process_loop_repositories" not in stored
-    assert stored["claude_api_env_file"] == str(tmp_path / "old.env")
-    assert _main(tmp_path, "config", "get", "repositories") == 0
-    stored = _saved(tmp_path)
-    assert "claude_api_env_file" not in stored
-    assert (tmp_path / "config" / "claude-payg.env.imported").is_file()
-    assert config.resolve_mutable_setting("claude_payg_env") == "ANTHROPIC_API_KEY=fixture"
-    assert "claude_payg_env_file" not in stored
-    assert stored["other_setting"] == "keep"
 
 
 @pytest.mark.parametrize(

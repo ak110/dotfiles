@@ -127,9 +127,15 @@ def _stamp(info: os.stat_result) -> tuple[int, ...]:
 
 
 @dataclasses.dataclass(frozen=True)
+class _Directory:
+    stamp: tuple[int, ...]
+    entries: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True)
 class _Distribution:
     digest: str
-    directories: dict[pathlib.Path, tuple[int, ...]]
+    directories: dict[pathlib.Path, _Directory]
     files: dict[pathlib.Path, tuple[int, ...]]
     reusable_after_ns: int
 
@@ -137,12 +143,37 @@ class _Distribution:
         return time.time_ns() > self.reusable_after_ns and self.unchanged()
 
     def unchanged(self) -> bool:
-        try:
-            return all(_stamp(path.lstat()) == stamp for path, stamp in self.directories.items()) and all(
-                _stamp(path.stat()) == stamp for path, stamp in self.files.items()
-            )
-        except OSError:
-            return False
+        return not self.changes(limit=1)
+
+    def changes(self, *, limit: int = 8) -> list[str]:
+        found: list[str] = []
+        for path, directory in self.directories.items():
+            try:
+                info = path.lstat()
+                if _stamp(info) != directory.stamp and (
+                    _stamp(info)[:3] != directory.stamp[:3] or _entries(path) != directory.entries
+                ):
+                    found.append(f"{path} (フォルダーの構成)")
+            except OSError as error:
+                found.append(f"{path} (フォルダーを確認できない: {error.__class__.__name__})")
+            if len(found) >= limit:
+                return found
+        for path, stamp in self.files.items():
+            try:
+                if _stamp(path.stat()) != stamp:
+                    found.append(f"{path} (ファイルの内容・時刻)")
+            except OSError as error:
+                found.append(f"{path} (ファイルを確認できない: {error.__class__.__name__})")
+            if len(found) >= limit:
+                return found
+        return found
+
+
+def _entries(folder: pathlib.Path) -> tuple[str, ...]:
+    with os.scandir(folder) as entries:
+        return tuple(
+            sorted(f"{'d' if entry.is_dir() else 'f'}:{entry.name}" for entry in entries if entry.name not in _EXCLUDED)
+        )
 
 
 def _content_digest(root: pathlib.Path) -> str:
@@ -178,17 +209,20 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
         info = folder.lstat()
         if not stat.S_ISDIR(info.st_mode) or folder.is_junction():
             raise ValueError("配布物のフォルダーにリンクがあるため内容を確定できない")
-        directories[folder] = _stamp(info)
         folders = []
         files = []
+        names = []
         with os.scandir(folder) as entries:
             for entry in entries:
                 path = folder / entry.name
                 if entry.is_dir():
                     if entry.name not in _EXCLUDED:
                         folders.append(path)
+                        names.append(f"d:{entry.name}")
                 else:
                     files.append(path)
+                    names.append(f"f:{entry.name}")
+        directories[folder] = _Directory(_stamp(info), tuple(sorted(names)))
         pending.extend(sorted(folders, reverse=True))
         for path in sorted(files):
             info = path.stat()
@@ -203,8 +237,7 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
     latest_coarse_stamp = max(
         (
             value
-            for stamps in (directories, observed_files)
-            for item in stamps.values()
+            for item in (*(directory.stamp for directory in directories.values()), *observed_files.values())
             for value in item[-2:]
             if value % second_ns == 0
         ),
@@ -212,7 +245,7 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
     )
     result = _Distribution(contents.hexdigest(), directories, observed_files, latest_coarse_stamp + second_ns)
     if not result.unchanged():
-        raise ValueError("読取中に配布物が変化した")
+        raise ValueError("読取中に配布物が変化した: " + "、".join(result.changes()))
     return result
 
 

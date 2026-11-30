@@ -26,7 +26,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._atk import config
-from agent_toolkit._common import delegated_session, session_registry
+from agent_toolkit._common import delegated_session, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -299,7 +299,7 @@ async def test_start_handoff_restores_route_and_excludes_predecessor_after_recor
         assert (("codex", "first", "medium") in successor.excluded_candidates) is not quota
 
 
-@pytest.mark.parametrize("extra", [{"cwd": "/repo"}, {"mode": "task"}, {"prompt": "変更"}, {"label": "別名"}])
+@pytest.mark.parametrize("extra", [{"mode": "task"}, {"prompt": "変更"}, {"label": "別名"}])
 @pytest.mark.asyncio
 async def test_public_start_rejects_mixed_handoff_inputs(extra: dict[str, str]) -> None:
     with pytest.raises(ToolError, match="handoff_from"):
@@ -715,7 +715,7 @@ async def test_handoff_uses_current_write_without_model_override(
     require = Mock(side_effect=AssertionError("設定済みの工程を本人発話と照合した"))
     monkeypatch.setattr(model_override, "require", require)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "codex:drafting/medium")
-    document = tmp_path / "skills" / "atk-mode" / "roles" / "draft.subagent.md"
+    document = task_documents.role_document_directory(tmp_path) / "draft.subagent.md"
     if role:
         manifest = tmp_path / ".claude-plugin" / "plugin.json"
         manifest.parent.mkdir()
@@ -751,3 +751,35 @@ async def test_handoff_uses_current_write_without_model_override(
         assert "warnings" not in response.structured_content
         assert backend.start_calls == [("drafting", "medium", "write"), ("revised-drafting", "high", "write")]
         require.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_missing_session_cwd_is_reported_for_send_message_and_handoff_uses_new_cwd(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path
+) -> None:
+    del record_extractor
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:before/medium")
+    old = tmp_path / "old"
+    new = tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    async with _manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        started = await manager.start("execute", "起動の全要件", str(old))
+        previous = manager.sessions[started["session_id"]]
+        _complete(previous, message="確定済み成果と残工程")
+        sends = backend.send_calls
+        old.rmdir()
+        with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as sent:
+            await manager.send_message(previous.session_id, "再依頼")
+        assert "handoff_from" in sent.value.next_action and "cwd" in sent.value.next_action
+        assert backend.send_calls == sends
+        with pytest.raises(ActionableError, match="作業ディレクトリが存在しない") as handoff:
+            await mcp_tools.start(handoff_from=previous.session_id)
+        assert "cwd" in handoff.value.next_action
+        with pytest.raises(ActionableError, match="cwd is not an existing directory"):
+            await mcp_tools.start(handoff_from=previous.session_id, cwd=str(old))
+        response = await mcp_tools.start(handoff_from=previous.session_id, cwd=str(new))
+        successor = manager.sessions[response["session_id"]]
+        assert response["cwd"] == successor.cwd == str(new)
+        assert "起動の全要件" in successor.prompt and "確定済み成果と残工程" in successor.prompt

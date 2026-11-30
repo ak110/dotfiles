@@ -134,8 +134,6 @@ async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.parametrize("broken", ["codex:astra/medium", "codex:sol/xhigh"])
 @pytest.mark.parametrize("matching_first", [False, True])
 def test_available_role_candidate_survives_other_catalog_failure(monkeypatch, tmp_path, broken, matching_first):
-    role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "exec.subagent.md")
-    assert role is not None
     active = "codex:sol/medium"
     candidates = [active, broken] if matching_first else [broken, active]
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", ",".join(candidates))
@@ -145,10 +143,10 @@ def test_available_role_candidate_survives_other_catalog_failure(monkeypatch, tm
         lambda: [{"model": "gpt-6.2-sol", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}],
     )
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", model="gpt-6.2-sol", effort="medium")
-    assert launch_requests._configured_role_contains(session, role, "execute")
+    assert launch_requests._configured_role_contains(session, "execute")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", broken)
     with pytest.raises(ValueError, match="系列|effort"):
-        launch_requests._configured_role_contains(session, role, "execute")
+        launch_requests._configured_role_contains(session, "execute")
 
 
 @pytest.mark.asyncio

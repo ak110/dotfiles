@@ -122,21 +122,21 @@ def test_windows_locking_processes_classify_and_record_restart_state(
     text = _read(WINDOWS_TEMPLATE)
     prologue = text[text.index("$originalOutputEncoding = [Console]::OutputEncoding") : text.index("try {")]
     output_helper = str(REPO_ROOT / "libexec/uv_output.ps1").replace("'", "''")
-    state = str(tmp_path / "state").replace("'", "''")
     classifier = (WINDOWS_TEMPLATE.parent.parent / "libexec/locking_process.ps1").read_text(encoding="utf-8-sig")
     start = text.index("if ($needsReinstall) {")
     end = text.index("\n\n# post-apply 配下の出力", start)
     process_handling = text[start:end]
 
-    def run_scenario(
+    def write_scenario(
         name: str,
         fixtures: str,
         setup: str,
         body: str,
         result_expression: str,
         unavailable: bool = False,
-    ) -> tuple[dict[str, object], list[str]]:
+    ) -> Path:
         script = tmp_path / f"{name}.ps1"
+        state = str(tmp_path / "state" / name).replace("'", "''")
         script.write_text(
             """Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -174,22 +174,10 @@ function Start-Sleep {
             "foreach ($p in $Processes) { Stop-Process -Id $p.ProcessId } }\n" + "\n" + body + "\n" + result_expression,
             encoding="utf-8-sig",
         )
-        completed = subprocess.run(
-            [powershell, "-NoProfile", "-NonInteractive", "-File", str(script)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
+        return script
 
-        assert completed.returncode == 0, completed.stderr or completed.stdout
-        output = completed.stdout.splitlines()
-        details = tmp_path / "state/agent-toolkit/uv-pytools-check.log"
-        assert "更新対象の使用中プロセス:" not in completed.stdout + completed.stderr
-        return json.loads(output[-1]), details.read_text(encoding="utf-8").splitlines()[1:]
-
-    def run_reinstall_scenario(name: str, fixtures: str, unavailable: bool = False) -> tuple[dict[str, object], list[str]]:
-        return run_scenario(
+    def write_reinstall_scenario(name: str, fixtures: str, unavailable: bool) -> Path:
+        return write_scenario(
             name,
             fixtures,
             """$needsReinstall = $true
@@ -214,9 +202,36 @@ $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = ''
             unavailable=unavailable,
         )
 
-    unavailable, _ = run_reinstall_scenario("inventory-unavailable", "", unavailable=True)
-    assert unavailable["ReinstallDeferred"] is True
-    assert not unavailable["Stopped"]
+    def run_reinstall_scenarios(
+        definitions: dict[str, tuple[str, bool]],
+    ) -> dict[str, tuple[dict[str, object], list[str]]]:
+        scripts = {name: write_reinstall_scenario(name, *definition) for name, definition in definitions.items()}
+        runner = tmp_path / "run-scenarios.ps1"
+        runner.write_text(
+            "foreach ($path in @("
+            + ",".join("'" + str(script).replace("'", "''") + "'" for script in scripts.values())
+            + ")) {\n& $path\nWrite-Output '##END'\n}\n",
+            encoding="utf-8-sig",
+        )
+        completed = subprocess.run(
+            [powershell, "-NoProfile", "-NonInteractive", "-File", str(runner)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr or completed.stdout
+        assert "更新対象の使用中プロセス:" not in completed.stdout + completed.stderr
+        outputs = completed.stdout.split("##END")[:-1]
+        assert len(outputs) == len(scripts), completed.stdout + completed.stderr
+        results = {}
+        for name, output in zip(scripts, outputs, strict=True):
+            details = tmp_path / "state" / name / "agent-toolkit/uv-pytools-check.log"
+            results[name] = (
+                json.loads(output.strip().splitlines()[-1]),
+                details.read_text(encoding="utf-8").splitlines()[1:],
+            )
+        return results
 
     distributed_fixture = """    [pscustomobject]@{
         ProcessId = 1
@@ -225,17 +240,6 @@ $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = ''
         CommandLine = 'dotfiles-media-remote.exe serve'
     }
 """
-    distributed_exe, distributed_output = run_reinstall_scenario("distributed-media-remote", distributed_fixture)
-    assert distributed_exe == {
-        "Locking": [1],
-        "Restorable": [1],
-        "Unrestorable": [],
-        "Stopped": [1],
-        "MediaRemoteWasRunning": True,
-        "ReinstallDeferred": False,
-        "GetCimCalls": 1,
-    }
-    assert "  [pytools] 更新対象の使用中プロセス: 候補1件 再起動可1件 再起動不可0件" in distributed_output
 
     mixed_fixture = """    [pscustomobject]@{
         ProcessId = 2
@@ -256,7 +260,41 @@ $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = ''
         CommandLine = 'unknown.exe'
     }
 """
-    mixed, mixed_output = run_reinstall_scenario("mixed-locking-processes", mixed_fixture)
+
+    command_line_only_fixture = """    [pscustomobject]@{
+        ProcessId = 5
+        Name = 'pythonw.exe'
+        ExecutablePath = $null
+        CommandLine = 'pythonw.exe -m pytools.media_remote serve'
+    }
+"""
+
+    results = run_reinstall_scenarios(
+        {
+            "inventory-unavailable": ("", True),
+            "distributed-media-remote": (distributed_fixture, False),
+            "mixed-locking-processes": (mixed_fixture, False),
+            "command-line-only-media-remote": (command_line_only_fixture, False),
+            "no-locking-processes": ("", False),
+        }
+    )
+    unavailable, _ = results["inventory-unavailable"]
+    assert unavailable["ReinstallDeferred"] is True
+    assert not unavailable["Stopped"]
+
+    distributed_exe, distributed_output = results["distributed-media-remote"]
+    assert distributed_exe == {
+        "Locking": [1],
+        "Restorable": [1],
+        "Unrestorable": [],
+        "Stopped": [1],
+        "MediaRemoteWasRunning": True,
+        "ReinstallDeferred": False,
+        "GetCimCalls": 1,
+    }
+    assert "  [pytools] 更新対象の使用中プロセス: 候補1件 再起動可1件 再起動不可0件" in distributed_output
+
+    mixed, mixed_output = results["mixed-locking-processes"]
     assert mixed == {
         "Locking": [2, 3, 4],
         "Restorable": [2, 3],
@@ -268,16 +306,7 @@ $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = ''
     }
     assert "  [pytools] 更新対象の使用中プロセス: 候補3件 再起動可2件 再起動不可1件" in mixed_output
 
-    command_line_only_fixture = """    [pscustomobject]@{
-        ProcessId = 5
-        Name = 'pythonw.exe'
-        ExecutablePath = $null
-        CommandLine = 'pythonw.exe -m pytools.media_remote serve'
-    }
-"""
-    command_line_only, command_line_only_output = run_reinstall_scenario(
-        "command-line-only-media-remote", command_line_only_fixture
-    )
+    command_line_only, command_line_only_output = results["command-line-only-media-remote"]
     assert command_line_only == {
         "Locking": [5],
         "Restorable": [5],
@@ -289,7 +318,7 @@ $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = ''
     }
     assert "  [pytools] 更新対象の使用中プロセス: 候補1件 再起動可1件 再起動不可0件" in command_line_only_output
 
-    empty, empty_output = run_reinstall_scenario("no-locking-processes", "")
+    empty, empty_output = results["no-locking-processes"]
     assert empty == {
         "Locking": [],
         "Restorable": [],
@@ -345,6 +374,15 @@ def test_linux_install_failure_preserves_hash_and_continues() -> None:
     assert install < hash_write < failure
     assert 'DOTFILES_PYTOOLS_INSTALL_STATE="failed"' in text[hash_write:failure]
     assert "export DOTFILES_PYTOOLS_INSTALL_STATE DOTFILES_PYTOOLS_INSTALL_DETAIL" in text[failure:]
+
+
+def _split_runs(marker: re.Pattern[str], text: str) -> list[tuple[str, str, str, str]]:
+    runs = []
+    position = 0
+    for found in marker.finditer(text):
+        runs.append((text[position : found.start()], found.group(1), found.group(2), found.group(3)))
+        position = found.end()
+    return runs
 
 
 @pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が必要")
@@ -484,7 +522,13 @@ public class Program {
         powershell_stub.write_text("#!/usr/bin/env bash\necho 'info: Checking for updates...'\n", encoding="utf-8")
         powershell_stub.chmod(0o755)
     driver = tmp_path / "driver.ps1"
-    command = "arbitrary-python" if blocked else "pytools.media_remote"
+    commands = (
+        ["arbitrary-python", "arbitrary-python", "pytools.media_remote"]
+        if blocked and not up_to_date
+        else ["arbitrary-python" if blocked else "pytools.media_remote"]
+    )
+    environment["DEFERRED_STATE"] = str(tmp_path / "state/agent-toolkit/python-upgrade-deferred.txt")
+    command_list = ",".join(f"'{command}'" for command in commands)
     # POSIXでWin32 Jobを模擬せず呼ばない。段APIの契約を実native Processで検証し、Windowsでは実Jobを使う。
     posix_stage = POSIX_UPDATE_STAGE_JOB if os.name != "nt" else ""
     driver.write_text(
@@ -498,11 +542,18 @@ public class Program {
         "function global:Get-CimInstance { param([string]$ClassName, [int]$OperationTimeoutSec)\n"
         "if ($env:CIM_FAIL -eq '1') { throw 'inventory unavailable' }\n"
         "[pscustomobject]@{ ProcessId=101; ParentProcessId=0; Name='python.exe'; "
-        f"ExecutablePath='C:\\appdata\\uv\\python\\cpython-3.15.2\\python.exe'; CommandLine='{command}' }}\n"
+        "ExecutablePath='C:\\appdata\\uv\\python\\cpython-3.15.2\\python.exe'; CommandLine=$global:BootstrapCommand }\n"
         "}\n"
         'function global:Stop-Process { param([int]$Id,[switch]$Force) Add-Content $env:BOOTSTRAP_LOG "stop:$Id" }\n'
         "Write-Output ('bootstrap powershell: ' + (Get-Command powershell.exe -CommandType Application).Source)\n"
-        "& $env:BOOTSTRAP_SCRIPT $env:BOOTSTRAP_UV\nexit $LASTEXITCODE\n",
+        f"foreach ($command in @({command_list})) {{\n"
+        "$global:BootstrapCommand = $command\n"
+        "& $env:BOOTSTRAP_SCRIPT $env:BOOTSTRAP_UV\n"
+        "$code = $LASTEXITCODE\n"
+        "$kept = '-'\n"
+        "if ([IO.File]::Exists($env:DEFERRED_STATE)) { $kept = [IO.File]::ReadAllText($env:DEFERRED_STATE).Trim() }\n"
+        '[Console]::Error.WriteLine("##RUN $code $kept $([IO.File]::Exists($env:BOOTSTRAP_LOG))")\n'
+        "}\nexit $code\n",
         encoding="utf-8-sig",
     )
 
@@ -522,6 +573,9 @@ public class Program {
         deferred.write_text("9", encoding="utf-8")
     result = invoke()
     assert result.returncode == (1 if missing else 0), result.stderr + result.stdout
+    marker = re.compile(r"##RUN (-?\d+) (\S+) (True|False)\r?\n")
+    runs = [(text, int(code), kept, logged == "True") for text, code, kept, logged in _split_runs(marker, result.stderr)]
+    assert len(runs) == len(commands), result.stderr
     assert "Checking for updates" not in result.stdout + result.stderr
     assert "Checking for updates" in (deferred.parent / "uv-uvの自己更新.log").read_text(encoding="utf-8")
     if not blocked and not inventory_error:
@@ -544,17 +598,18 @@ public class Program {
         assert "見送り" not in result.stderr, result.stderr
         assert not deferred.exists()
     elif blocked:
-        assert not log.exists()
-        assert "連続1回" in result.stderr
-        assert "PID=101" in result.stderr
-        assert "連続2回" in invoke().stderr
-        assert deferred.read_text(encoding="utf-8-sig").strip() == "2"
-        driver.write_text(
-            driver.read_text(encoding="utf-8-sig").replace("arbitrary-python", "pytools.media_remote"), encoding="utf-8-sig"
-        )
-        recovered = invoke()
-        assert recovered.returncode == 0, recovered.stderr
-        assert not deferred.exists()
+        (
+            (first, _, _, first_logged),
+            (second, _, second_state, second_logged),
+            (recovered, recovered_code, recovered_state, _),
+        ) = runs
+        assert not first_logged and not second_logged
+        assert "連続1回" in first
+        assert "PID=101" in first
+        assert "連続2回" in second
+        assert second_state == "2"
+        assert recovered_code == 0, recovered
+        assert recovered_state == "-"
     elif inventory_error:
         assert not log.exists()
         assert "inventory unavailable" in result.stderr

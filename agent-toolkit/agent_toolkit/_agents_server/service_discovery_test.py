@@ -62,7 +62,7 @@ async def _wait_for_file(path: pathlib.Path) -> None:
     ],
 )
 @pytest.mark.asyncio
-@pytest.mark.timeout(45)
+@pytest.mark.timeout(75)
 async def test_stdio_discovery_while_preparing(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -247,7 +247,12 @@ async def test_stdio_discovery_while_preparing(
                     env={**environment, "PYTHONPATH": str(next_plugin)},
                 )
                 next_ready = directory / f"{next_generation}.json"
-                await _wait_for_file(next_ready)
+                # pyfltr: allow-comment 新しいプロセスの起動はコンパイルを含み、CIでは10秒を超えた。
+                async with asyncio.timeout(40):
+                    while not next_ready.is_file():
+                        code = next_process.returncode
+                        assert code is None, f"次世代の管理サービスが公開記録の前に終了した（終了コード {code}）"
+                        await asyncio.sleep(0.01)
                 record = json.loads(next_ready.read_bytes())
                 assert pathlib.Path(record["root"]) == next_plugin
                 registry.publish(next_generation, endpoint=record["endpoint"], process=record["process"])

@@ -104,11 +104,14 @@ class ProviderClient(FakeCodexClient):
         return result
 
 
-def set_connections(monkeypatch, order: str, *, credits_provider: str = "paid-a", payg: str = "paid-b") -> None:
-    """Codexの接続設定を、クレジット・従量課金のproviderと委譲先の使用順で与える。"""
-    monkeypatch.setenv(config._config_env_name("codex_credits_provider"), credits_provider)
-    monkeypatch.setenv(config._config_env_name("codex_payg_provider"), payg)
-    monkeypatch.setenv(config._config_env_name("codex_worker_connections"), order)
+def set_connections(
+    monkeypatch, order: str = "credits,subscription,payg", *, credits_provider: str = "paid-a", payg: str = "paid-b"
+) -> None:
+    kinds = {part.strip() for part in order.split(",") if part.strip()}
+    monkeypatch.setenv(config._config_env_name("codex_credits_provider"), credits_provider if "credits" in kinds else "")
+    payg_value = payg if "payg" in kinds else ("unused-payg" if kinds == {"subscription"} else "")
+    monkeypatch.setenv(config._config_env_name("codex_payg_provider"), payg_value)
+    monkeypatch.setenv(config._config_env_name("payg_weekly_budget_usd"), "unlimited" if "payg" in kinds else "0")
 
 
 def clear_connections(monkeypatch) -> None:
@@ -172,6 +175,5 @@ def write_resume_rollout(path: pathlib.Path, identifier: str, provider: str | No
 _CODEX_CONNECTION_KEYS = (
     "codex_credits_provider",
     "codex_payg_provider",
-    "codex_orchestrator_connections",
-    "codex_worker_connections",
+    "payg_weekly_budget_usd",
 )

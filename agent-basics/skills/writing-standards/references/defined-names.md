@@ -30,8 +30,7 @@
 2. 一般的な語（独立、root、固定、管理など）へ文脈独自の特殊な意味を持たせることと、違う概念へ紛らわしい似た名前を付けることを避ける。
 3. 識別子（スキル名、コマンド名、ファイル名、定数名など）が在る対象は、日本語の説明的な別名を作らずに識別子を書く。
 4. ユーザーが指定した名前と、画面の表示などエンドユーザーの目に触れる名前は保つ。
-5. 適用範囲や境界が曖昧な名前は、元の要求と既存の定義を確かめてから`agent-basics:writing-standards/references/quality-principles-roles.md`「要件と認可」を当てはめる。
-   `agent-basics:writing-standards/references/quality-principles-roles.md`「役割分担」に従う。
+5. 適用範囲や境界が曖昧な名前は、元の要求と既存の定義を確かめてから原則1を当てはめる。
 6. 返却の形式の項目名も日本語で付ける。
 7. 名前を保つ根拠に、使用頻度の高さや過去の定義の存在だけを使わない。
 
@@ -78,4 +77,4 @@
 
 | 名前 | 定義元 | 定義 |
 | --- | --- | --- |
-| レビュー限定基準 | `agent-basics:writing-standards/references/review-only-criteria.md` | 成果物へ適用する正式な品質基準のうち、完成後の詳細な確認を初回レビューが担う区分 |
+| レビュー限定基準 | `agent-basics:review-standards/references/review-only-criteria.md` | 成果物へ適用する正式な品質基準のうち、完成後の詳細な確認を初回レビューが担う区分 |

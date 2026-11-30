@@ -209,6 +209,9 @@ def test_main_draft_output_preserves_large_raw_text(
         line.removeprefix("冒頭保存先: ") for line in actual.decode("utf-8").splitlines() if line.startswith("冒頭保存先: ")
     )
     assert pathlib.Path(saved).read_bytes() == opening.encode("utf-8")
+    shown, _, last = actual.removesuffix(b"\n").rpartition(b"\n")
+    assert last.startswith("出力保存先: ".encode())
+    assert pathlib.Path(last.decode("utf-8").removeprefix("出力保存先: ")).read_bytes() == shown + b"\n"
     assert draft.read_bytes() == body.encode("utf-8")
     assert entry.read_bytes() == original
 

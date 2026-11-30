@@ -300,13 +300,25 @@ def _platform_overrides(base_path: Path, *, platform: str | None = None) -> list
     return [override] if override.exists() else []
 
 
+def _claude_code_mode_enabled() -> bool:
+    try:
+        from agent_toolkit._atk import config as atk_config  # pylint: disable=import-outside-toplevel
+
+        return atk_config.resolve_mutable_setting("claude_code_mode") != "false"
+    except Exception:  # pylint: disable=broad-exception-caught
+        return True
+
+
 def effective_managed_settings(base: dict, overrides: list[dict]) -> dict:
     managed = copy.deepcopy(base)
     for override in overrides:
         _merge(managed, override)
-    if not sys.platform.startswith("linux") and isinstance(env := managed.get("env"), dict):
-        # POSIX上書きはmacOSにも適用するが、Stopベルの既定値はLinuxだけへ配布する。  # pyfltr: allow-comment
-        if _STOP_BELL_ENV in env:
+    if isinstance(env := managed.get("env"), dict):
+        if "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" in env and not _claude_code_mode_enabled():
+            managed["env"] = {**env, "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"}
+            env = managed["env"]
+        if not sys.platform.startswith("linux") and _STOP_BELL_ENV in env:
+            # POSIX上書きはmacOSにも適用するが、Stopベルの既定値はLinuxだけへ配布する。  # pyfltr: allow-comment
             if remaining := {key: value for key, value in env.items() if key != _STOP_BELL_ENV}:
                 managed["env"] = remaining
             else:

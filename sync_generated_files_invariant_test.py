@@ -3,22 +3,26 @@
 import pathlib
 import tomllib
 
+from scripts.verification_scan_rules import scan_files
+
+# Codex plugin manifest生成器が入力にするのは、skills直下とスキルの2階層目までのファイルである。
+_SKILLS_DEPTHS = frozenset({3, 4, 5})
+
 
 def test_sync_targets_cover_agent_toolkit_skills() -> None:
-    """skillsの各実在階層と、Codex向け`AGENTS.md`の生成元を生成同期の起動対象に含める。"""
+    """skillsの実在する全ファイル（2階層目まで）と、Codex向け`AGENTS.md`の生成元を生成同期の起動対象に含める。"""
     root = pathlib.Path(__file__).resolve().parent
     config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     targets = config["tool"]["pyfltr"]["custom-commands"]["sync-generated-files"]["targets"]
-    representatives = (
+    tracked = [path.relative_to(root) for path in scan_files(__file__)]
+    skills = [path for path in tracked if len(path.parts) in _SKILLS_DEPTHS]
+    assert skills
+    others = (
         pathlib.Path(".chezmoi-source/dot_claude/rules/myprojects-common.md"),
-        pathlib.Path("agent-toolkit/skills/atk-mode/playbooks/process-wi.md"),
-        pathlib.Path("agent-toolkit/skills/atk-mode/references/plan-format.md"),
         pathlib.Path("agent-toolkit/delegation_contract_invariant_test.py"),
-        pathlib.Path("agent-toolkit/skills/skill_interfaces_invariant_test.py"),
-        pathlib.Path("agent-toolkit/skills/atk-mode/references/session_review_contract_invariant_test.py"),
-        pathlib.Path("agent-toolkit/skills/atk-mode/references/history_rewrite_invariant_test.py"),
         pathlib.Path("agent-toolkit/task_documents_invariant_test.py"),
         pathlib.Path("agent-toolkit/hooks/rules_context_registration_invariant_test.py"),
     )
 
-    assert all(any(path.match(pattern) for pattern in targets) for path in representatives)
+    uncovered = [path.as_posix() for path in (*skills, *others) if not any(path.match(pattern) for pattern in targets)]
+    assert not uncovered, "\n".join(uncovered)

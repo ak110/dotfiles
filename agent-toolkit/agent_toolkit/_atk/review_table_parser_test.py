@@ -15,7 +15,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
 from agent_toolkit._atk import review_table_cli
 from agent_toolkit._common import next_action
-from agent_toolkit._testing.normative_contract import named_document
 from agent_toolkit._testing.review_table_support import (
     _CLI_ACCEPTED_CASES,
     _TRACK,
@@ -208,8 +207,8 @@ def test_skill_review_table_commands_reject_incomplete_or_unsupported_forms(argv
 @pytest.mark.parametrize(
     ("relative_path", "marker", "subcommand"),
     (
-        ("skills/atk-mode/playbooks/exec-review.md", "`atk review-table add", "add"),
-        ("skills/atk-mode/playbooks/review-fix.md", "応答の記録は、`atk review-table respond", "respond"),
+        ("exec-review/references/review-record.md", "`atk review-table add", "add"),
+        ("exec-review/references/review-record-response.md", "応答の記録は、`atk review-table respond", "respond"),
     ),
 )
 def test_skill_review_table_options_match_accepted_cli_vectors(
@@ -217,14 +216,8 @@ def test_skill_review_table_options_match_accepted_cli_vectors(
     marker: str,
     subcommand: str,
 ) -> None:
-    """スキル本文のオプション集合を受理ケースの仕様集合へ固定する。"""
-    plugin_root = pathlib.Path(__file__).parents[2]
-    skill_path = plugin_root / relative_path
-    if subcommand == "add":
-        text = named_document(skill_path, plugin_root, "../references/review-record.md")
-    else:
-        text = "\n" + named_document(skill_path, plugin_root, "../references/review-record-response.md")
-        text = text.split("\n# レビュー指摘管理表への応答\n", 1)[1]
+    """記録の手順書が書くオプション集合を、CLIの受理ケースの仕様集合へ固定する。"""
+    text = (pathlib.Path(__file__).parents[2] / "skills" / relative_path).read_text(encoding="utf-8")
     assert marker in text
 
     spans = [

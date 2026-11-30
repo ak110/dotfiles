@@ -277,9 +277,7 @@ function renderResetSetting(parent, engine, setting) {
       const updated = await request("/api/usage/reset-setting", {engine, enabled});
       resetWrites.set(engine, {message: "保存しました。"});
       resetDrafts.delete(engine);
-      data = {...(data ?? updated), reset_settings: {...data?.reset_settings, [engine]: updated.reset_settings[engine]},
-        ...(engine === "claude" || updated.observation_error ?
-          {claude_reset_recommended: updated.claude_reset_recommended} : {})};
+      data = {...(data ?? updated), reset_settings: {...data?.reset_settings, [engine]: updated.reset_settings[engine]}};
       if (updated.observation_error) {
         setDisplayedReadError("usage", "refresh", updated.observation_error, () => update(false), () => updateProviders(true));
       }
@@ -362,7 +360,6 @@ function render(payload, reportFailure = false) {
     recoveryHeading.tabIndex = -1;
     recovery.append(recoveryHeading);
     if (engine === "claude") {
-      recovery.append(element("p", "在庫は手入力の値です。自動消費は未対応です。リセット権は公式の利用状況画面で手動で使います。"));
       if (!payload.claude_inventory.length) recovery.append(element("p", "登録した在庫はありません。"));
       for (const right of payload.claude_inventory) {
         const name = claudeResetScopeName(right.scope, payload.windows);
@@ -386,11 +383,6 @@ function render(payload, reportFailure = false) {
       }
     } else if (refreshUnavailable) recovery.append(element("p", "在庫は未取得です。", "secondary-text"));
     renderResetSetting(recovery, engine, payload.reset_settings?.[engine]);
-    if (engine === "claude" && payload.claude_reset_recommended) {
-      const recommendation = element("p", "対象枠の使用率が高いため、利用可能なリセット権を手動で使うことを検討してください。");
-      recommendation.append(" ", link("Claudeの利用状況画面を開く", url.claude));
-      recovery.append(recommendation);
-    }
     if (engine === "claude") {
       recovery.append(element("h4", "追加利用", "section-heading"));
       extra(recovery, metadata);

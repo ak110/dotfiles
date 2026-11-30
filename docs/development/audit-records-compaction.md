@@ -75,7 +75,7 @@ modの全136件は成功した。
   `claude plugin test agent-toolkit`で手動予約の成功、自動再開の明示指定、skipと例外を確認する。
   通常の作業会話へ検証用の圧縮を送らない。
 
-## agent-toolkit/skills/atk-mode/playbooks/process-loop.md：中断と再開：2026年11月25日
+## agent-toolkit/skills/process-loop/SKILL.md：中断と再開：2026年11月25日
 
 - 確認版: Claude Code 2.1.332。
   合成した隔離会話で `atk wi process-loop resume <ID>` と `atk wi process-loop --once` を実行した。
