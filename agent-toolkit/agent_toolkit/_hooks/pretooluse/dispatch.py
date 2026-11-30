@@ -34,7 +34,7 @@ Bash:
 - パターン一致によるプロセス終了（`pkill`・`killall`等）の遮断 (block)
 - 読取の引数・診断破棄、atk出力の接続とwaitの背景化の警告 (warn)
 - 未完了のバックグラウンドタスクが書き込む出力ファイルの読取の警告 (warn)
-- commitメッセージの規則（`atk-mode`の`references/commit-message.md`）の読取時に、観測した帰属行を先行配送 (warn)
+- commitメッセージの書式違反の遮断 (block)
 
 TaskStop:
 
@@ -66,14 +66,13 @@ from __future__ import annotations
 
 import json
 import os
-import pathlib
 import re
 lazy import dataclasses
 
 lazy from agent_toolkit._atk.config_settings import APPLY_PRESET_SHOW, CONNECTION_ORDER_KEYS, MODEL_DEFAULTS
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference, resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
-lazy from agent_toolkit._common import delegated_session, send_misdetection, send_to_user
+lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_misdetection, send_to_user
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
 lazy from agent_toolkit._common.next_action import recover_from_failure
@@ -103,7 +102,7 @@ lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
 lazy from agent_toolkit._hooks.notice import _WARN_TAG, begin_delivery, emit_response, notice_cycle, set_warning_session_id
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
-lazy from agent_toolkit._hooks.pretooluse import commit_identity, intake_edit, user_facing_checks
+lazy from agent_toolkit._hooks.pretooluse import intake_edit, user_facing_checks
 lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_KILL_TOOLS,
     _AGENTS_SERVER_SEND_TOOLS,
@@ -118,7 +117,6 @@ lazy from agent_toolkit._hooks.pretooluse.content_checks import (
     _collect_edit_operation_warnings,
 )
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
-lazy from agent_toolkit._hooks.pretooluse.large_reads import bash_read_paths
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _check_bash_atk_output_loss,
@@ -138,6 +136,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     commit_input_unchanged_by_options,
     commit_requires_preflight,
     duplicate_autosquash_subject,
+    static_commit_body_safe,
 )
 lazy from agent_toolkit._hooks.pretooluse.task_document_launch import AGENT_TOOL_NAMES, check_task_document_launch
 lazy from agent_toolkit._hooks.pretooluse.warning_context import (
@@ -398,25 +397,14 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
                 )
             return dataclasses.replace(shell, ask="モデル・接続設定または一時指定の変更を許可しますか。")
         if tool_name == "Bash":
-            return _commit_actor_input(payload, tool_input, shell, is_codex=is_codex)
-        if is_codex and commit_identity.commit_hook_installed(is_codex=is_codex):
-            commit_identity.record_commit_observation(payload, is_codex=True)
+            return shell
     if tool_name == "TaskStop":
         return Decision(block=_check_task_stop(session_id, tool_input))
     cwd_raw = payload.get("cwd", "")
     cwd = cwd_raw if isinstance(cwd_raw, str) else ""
-    notices: tuple[str, ...] = ()
-    file_path = tool_input.get("file_path")
-    if (
-        tool_name == "Read"
-        and isinstance(file_path, str)
-        and commit_identity.reads_commit_message_rules((pathlib.Path(cwd, file_path),))
-        and (trailer_notice := commit_identity.commit_trailer_notice(payload, cwd, is_codex=is_codex))
-    ):
-        notices += (trailer_notice,)
     if tool_name in _SEARCH_TOOL_NAMES:
-        return Decision(notices=notices)
-    return dataclasses.replace(_decide_edit_tool(tool_name, tool_input, cwd, payload), notices=notices)
+        return Decision()
+    return _decide_edit_tool(tool_name, tool_input, cwd, payload)
 
 
 def _emit(decision: Decision, pending_notices: list[str], *, is_codex: bool, shell_tool: bool = False) -> int:
@@ -439,7 +427,7 @@ def _emit(decision: Decision, pending_notices: list[str], *, is_codex: bool, she
         hook_output["permissionDecision"] = "ask"
         hook_output["permissionDecisionReason"] = decision.ask
     else:
-        if force_allow or decision.updated_input is not None and not decision.keep_host_permission_check:
+        if force_allow or decision.updated_input is not None:
             hook_output["permissionDecision"] = "allow"
         if decision.updated_input is not None:
             hook_output["updatedInput"] = decision.updated_input
@@ -525,25 +513,6 @@ def _protect_config_update(command: str) -> bool:
     return action != "set" or not isinstance(key, str) or key in MODEL_DEFAULTS or key in CONNECTION_ORDER_KEYS
 
 
-def _commit_actor_input(payload: dict, tool_input: dict, decision: Decision, *, is_codex: bool) -> Decision:
-    command = tool_input.get("command")
-    if (
-        not isinstance(command, str)
-        or is_antigravity_payload(payload)
-        or not commit_identity.commit_hook_installed(is_codex=is_codex)
-    ):
-        return decision
-    actor = commit_identity.record_commit_observation(payload, is_codex=is_codex)
-    if is_codex or actor is None or "agent_id" not in payload:
-        return decision
-    prefix = f"export AGENT_TOOLKIT_COMMIT_CLAUDE_ACTOR={actor}\n"
-    if command.startswith(prefix):
-        return decision
-    return dataclasses.replace(
-        decision, updated_input={**tool_input, "command": prefix + command}, keep_host_permission_check=True
-    )
-
-
 def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:
     """Bashコマンドの遮断と警告を判定する。
 
@@ -568,25 +537,21 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     if duplicate_subject := duplicate_autosquash_subject(command, cwd):
         return Decision(block=duplicate_subject)
     messages = tuple(_git_commit_messages(command, cwd=cwd))
-    hook_installed = not is_antigravity_payload(payload) and commit_identity.commit_hook_installed(is_codex=is_codex)
+    hook_installed = not is_antigravity_payload(payload) and commit_hook_environment.commit_hook_installed(is_codex=is_codex)
     preflight = hook_installed and commit_requires_preflight(command)
     if preflight and (not messages or not commit_input_unchanged_by_options(command)):
         return Decision(
             block="Git hookを外す場合は、確定した本文を`-m`または保存済みファイルの`-F`で指定して、"
-            "commitの前に同じ書式と帰属の検査を受けてください。"
+            "commitの前に同じ書式検査を受けてください。"
         )
     if messages and (
         preflight
         or not hook_installed
         or commit_input_unchanged_by_options(command)
         and not any(line.startswith("#") for message in messages for line in message.splitlines())
-        and commit_identity.static_commit_body_safe(command, cwd)
+        and static_commit_body_safe(command, cwd)
     ):
-        checks_attribution = (preflight or not hook_installed) and (
-            is_codex or not commit_identity.claude_commit_attribution_disabled(cwd)
-        )
-        identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex) if checks_attribution else None
-        commit_block = _git_commit_block(messages, identity)
+        commit_block = _git_commit_block(messages)
         if commit_block is not None:
             return Decision(block=commit_block)
     warnings: list[str] = []
@@ -622,10 +587,6 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
                     escalate_on_repeat=False,
                 )
             )
-    if commit_identity.reads_commit_message_rules(
-        path for paths in bash_read_paths(command, cwd, include_partial=True) for path in paths
-    ) and (trailer_notice := commit_identity.commit_trailer_notice(payload, cwd, is_codex=is_codex)):
-        warnings.append(trailer_notice)
     return Decision(context=format_warning_context(warnings) if warnings else None)
 
 

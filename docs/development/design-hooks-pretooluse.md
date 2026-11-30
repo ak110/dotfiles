@@ -2,48 +2,20 @@
 
 [設計記録の索引](design.md)
 
-## commitメッセージの空行と帰属trailerの確認
+## commitメッセージの書式検査
 
 通常のcommitで最終メッセージを確定できる場合は、件名と本文の間の空行を確認する。
 2行目が空行でない複数行メッセージを遮断し、件名の直後へ空行を加える操作を案内する。
 件名だけの入力と正しい空行は許可する。
-identityの不在と帰属設定の無効化は書式チェックを免除しない。
 reuse・reedit・amendのno-edit・fixup・squashと、ファイルや実行位置から本文を確定できない入力は既存の対象外条件を保つ。
-非commit、対象外、本文不明の場合は帰属用identity・transcript・設定を取得しない。
-必要な通常commitだけで帰属設定と観測identityを使う。
-Git hookが使える場合はPreToolUseと検証枠を待つ前の検査で書式だけを確認し、帰属の判定と補正は`commit-msg`へ任せる。
-Git hookが使えない場合の事前検査では、書式と帰属行の違反を集めて1回の遮断へ並べる。
+Git hookが使える場合は、本文が変わらないと確定できる時だけPreToolUseと検証枠を待つ前に検査し、`commit-msg`では既存hookが成功した後の本文を検査する。
+Git hookが使えない場合も、PreToolUseで内容を確定できる本文は書式違反を集めて1回の遮断へ並べる。
 PreToolUseの遮断通知はBashのコマンド全体（連結した`git add`などを含む）が未実行であることを示す。
 最初の違反だけを返すと残りの違反で再び遮断され、commitだけを直した再実行は前段の欠落で失敗するためである（2026年11月9日に2セッションで観測した）。
 `-C`・`--git-dir`・`--work-tree`の値は対象リポジトリと実行位置だけを変えるため、展開を含んでもcommitを検査し、実行位置を不明として相対パスの本文だけを読まない。
 `-c`など、メッセージに作用しうる大域オプションの値の未知語では従来どおり検査しない。
 値を取る大域オプションの分類はテストが全要素について強制する。
-以前は`commit`より前の語の未知語で一律に検査を外し、`git -C $R commit`の帰属行の欠落と作業項目のファイル名を遮断できなかった。
-通常のBash呼び出しごとにcommit用の記録を走査する案は、対象外の入力にも同じ取得費用を課すため採らない。
-
-全ホストで`atk-mode/references/commit-message.md`を実際に読む操作（Bashの読み取りと、Claude Codeの`Read`）へ、既存の観測identityと`co_author_trailer`で求めた帰属行を先に届ける。
-`dispatch.py`が確定したファイル引数の末尾と実在を確認するため、plugin rootや配布先の違いを許容し、引用・検索・別資料には配送しない。
-読取は許可し、モデルと推論量を観測できない場合は設定や起動候補から補わない。
-先行配送は読取時点の観測であり、最終的な帰属にはcommitを実行するターンの値を使う。
-2026年11月までは、Claude Codeでスキル`commit`の`Skill`の起動が完了した時点にもPostToolUseが帰属行を示していた。
-スキルを`atk-mode`の手順書へ移したため、この経路を外し、`commit-message.md`の読み取りへ一本化した。
-観測できない場合と帰属行を無効にした設定では示さない。
-常時読み込む規範へ要件を置く案は全セッションの読み込み量を増やし、`updatedInput`で行を加える案は`-F`やheredocの本文を書き換える範囲が広いため採らない。
-
-Claude Codeは`attribution.commit`の`{model}`と`{effort}`を置き換えないため、誤った帰属行がpushまで残ることがあった（2026年10月6日に4件のcommitで推論量の欠落と誤りを観測。対策は`6c7f04a6a`）。
-観測できた行を通知してcommitを差し戻す方法は、不足が機械的に補えるのに再実行が必要だった。
-`commit-msg`では既存hookの成功後にGitが渡す本文ファイルを検査し、書式に問題がなければ不一致・欠落・重複を観測に対応する1行へ補正する。
-補正時だけ標準エラーへ通知を1行出す。
-帰属を決められない場合は推測で補わず、commitを止める。
-Claude Codeの期待値は、推論量をhook入力の`effort.level`、モデルを記録の`message.model`の最後の観測値から求める。
-hook入力が`agent_id`を持つ場合はsubagentの記録（`<session_id>/subagents/agent-<agent_id>.jsonl`）のモデルを使う。
-PreToolUseの事前検査では`-m`、`-F -`・`--file=-`へ同じコマンドのheredocで渡した本文、`-F <path>`で指定した存在するファイルを読む。
-エージェントのcommitの多くは`-F -`のheredocで作成されるためである。
-Claude Codeではフックから観測できるuser・project・local設定を優先順位どおり解決する。
-最上位の`attribution.commit`が空文字なら、明示的な帰属無効化として確認しない。
-`--amend --no-edit`、fixup、検索・引用中の文字列、人間がagent session外で実行するcommit、入力を確定できない呼び出しも対象外とする。
-
-managed settingsの`attribution.sessionUrl`と`attribution.pr`は設定せず、Claude Codeの既定動作を変えない。
+以前は`commit`より前の語の未知語で一律に検査を外し、`git -C $R commit`の作業項目のファイル名を遮断できなかった。
 
 ## 委譲手段の選択と待機の装着の手掛かり
 

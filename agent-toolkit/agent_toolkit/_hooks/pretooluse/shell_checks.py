@@ -13,7 +13,6 @@ lazy from agent_toolkit._common.bash_invocations import (
     heredoc_command_substitutions,
     is_read_predicate,
 )
-lazy from agent_toolkit._common.runtime_identity import RuntimeIdentity, co_author_trailer
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
@@ -44,7 +43,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
 )
 
 __all__ = [
-    "RuntimeIdentity",
     "_GIT_GREP_PATTERN_FILE_OPTIONS",
     "_GIT_GREP_PATTERN_OPTIONS",
     "_GIT_GREP_VALUED_OPTIONS",
@@ -59,7 +57,6 @@ __all__ = [
     "_git_subcommand_tokens",
     "_warn_container_root_bind_mount",
     "_warn_git_rev_parse_short_multiple",
-    "co_author_trailer",
     "git_commit_options",
     "git_subcommand_tokens",
 ]

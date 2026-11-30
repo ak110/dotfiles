@@ -4,38 +4,55 @@
 
 import json
 import pathlib
+import shlex
 
 import pytest
 
-from agent_toolkit._hooks.pretooluse import commit_identity
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
-from agent_toolkit._testing.dispatch_support import _claude_commit_hook_payload, _denial_reason
+from agent_toolkit._testing.dispatch_support import _denial_reason
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 
-_LOW_TRAILER = "Co-Authored-By: Claude Opus 5.5 / Low <noreply@anthropic.com>"
+
+def _claude_commit_hook_payload(tmp_path: pathlib.Path, command: str) -> dict[str, object]:
+    return {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)}
 
 
 def test_claude_commit_block_lists_all_violations_for_variable_repository_path(
     capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
 ) -> None:
-    command = 'R=/repo; git -C $R add -- a.md && git -C $R commit -q -m "fix: 変更\n\n20261109-105107-001.md"'
+    command = 'R=/repo; git -C $R add -- a.md && git -C $R commit -q -m "fix: 変更\n20261109-105107-001.md"'
 
     assert pretooluse.main(json.dumps(_claude_commit_hook_payload(tmp_path, command))) == 0
 
     reason = _denial_reason(capsys.readouterr())
     assert "20261109-105107-001.md" in reason
-    assert _LOW_TRAILER in reason
+    assert "空行" in reason
     assert "全体が実行されていない" in reason
     assert "同じコマンド全体へ修正を加えて再実行してください" in reason
 
 
-def test_claude_commit_blocks_missing_trailer_for_quoted_variable_repository_path(
-    capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+@pytest.mark.parametrize(
+    ("message", "blocked"),
+    [
+        ("件名", False),
+        ("件名\n\nCo-Authored-By: 手書きの著者 <noreply@example.com>", False),
+        ("件名\n本文", True),
+    ],
+)
+@pytest.mark.parametrize("hook_installed", [False, True])
+def test_commit_preflight_checks_format_only(
+    monkeypatch: pytest.MonkeyPatch, message: str, blocked: bool, hook_installed: bool
 ) -> None:
-    payload = _claude_commit_hook_payload(tmp_path, "git -C \"$R\" commit -q -m 'fix: 変更'")
+    monkeypatch.setattr(pretooluse.commit_hook_environment, "commit_hook_installed", lambda **_: hook_installed)
+    command = f"git commit --no-verify -m {shlex.quote(message)}"
+    payload = {"turn_id": "codex-turn", "model": "gpt-6.1-sol", "reasoning_effort": "medium"}
 
-    assert pretooluse.main(json.dumps(payload)) == 0
-    assert _LOW_TRAILER in _denial_reason(capsys.readouterr())
+    decision = pretooluse._decide_bash_tool(payload, {"command": command}, "", is_codex=True)
+
+    if blocked:
+        assert decision.block is not None and "空行" in decision.block
+    else:
+        assert decision.block is None
 
 
 @pytest.mark.parametrize(
@@ -53,20 +70,4 @@ def test_claude_commit_does_not_judge_unresolved_message_inputs(
 
     assert pretooluse.main(json.dumps(_claude_commit_hook_payload(tmp_path, command))) == 0
     reason = _denial_reason(capsys.readouterr())
-    assert "Co-Authored-By" not in reason
     assert "コミット先のリポジトリを解決できない" in reason
-
-
-def test_observed_commit_trailer_matches_the_line_required_by_commit_check(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    payload = _claude_commit_hook_payload(tmp_path, "git commit -m 'fix: 変更'")
-    # 設定の探索先を試験のディレクトリへ固定する。実行環境の値が残ると、試験が置く設定を読まない。
-    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
-
-    assert commit_identity.observed_commit_trailer(payload, str(tmp_path), is_codex=False) == _LOW_TRAILER
-    assert commit_identity.observed_commit_trailer({"cwd": str(tmp_path)}, str(tmp_path), is_codex=False) is None
-
-    (tmp_path / ".claude").mkdir()
-    (tmp_path / ".claude/settings.json").write_text('{"attribution":{"commit":""}}', encoding="utf-8")
-    assert commit_identity.observed_commit_trailer(payload, str(tmp_path), is_codex=False) is None

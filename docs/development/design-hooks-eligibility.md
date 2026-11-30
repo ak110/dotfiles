@@ -21,12 +21,12 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `pretooluse/agent_checks.py` TaskStop・継続対象 | 実害保護、block | 起動と所有を確かめられない対象の停止・追送を防ぐ。対象IDと記録を照合する |
 | `pretooluse/agent_checks.py` 組み込みの汎用Agent定義の起動 | 明らかな行動誤りの是正、block（同じ入力の再発行は通す） | 工程別設定と終了観測の外で委譲が行われることを防ぐ。軽量起動の委譲先、`fork`、専用定義と、Webページの取得に使う`web-fetch`は対象外とする。経緯は「委譲手段の選択と待機の装着の手掛かり」にある |
 | `pretooluse/shell_checks.py` heredoc置換・pattern kill | 実害保護、block | 文書の文字列が意図しないコマンドとして実行されることと、所有外プロセスの終了を防ぐ |
-| 同 Git commitの形式・帰属 | 公開契約の保護 | 書式違反はblock。帰属行は`commit-msg`で補正し、Git hookが使えない場合は従来の事前検査を行う |
+| 同 Git commitの書式 | 公開契約の保護 | 確定できる本文の書式違反はblock。Git hookが使える場合は既存hookの後も検査する |
 | 同 終端後option・atk出力接続・読み取り述語stderr・rev-parse | 回復可能な支援、warn | 失敗や結果誤認の原因と正しい入力を一度示す。実害保護へ一般化しない |
 | 同 WindowsのPATH | 回復可能な支援、warn | Windows上のClaude CodeのBashに限り、ドライブ文字の分断を案内する |
 | `pretooluse/task_document_launch.py` | 入力契約の保護と起動支援 | 定型起動の必須入力の欠落はblock。自由本文の起動形式と宣言外の説明はwarn。コンテキストへの取込みだけを実害としない |
 | `pretooluse/content_checks.py` | 回復可能な支援、warn | 文字化け、ツール境界タグ、PowerShellの改行、lockfile・manifestを対象とし、再編集・再生成を案内する |
-| `pretooluse/dispatch.py` 背景出力・帰属行 | 関連操作の支援・配送 | 途中出力の取扱いと、`commit-message.md`の読み取り時点（Claude Codeの`Read`を含む）に観測した帰属行を共通noticeで通知する |
+| `pretooluse/dispatch.py` 背景出力 | 関連操作の支援 | 途中出力の取扱いを案内する |
 | `work_contract.py` 委譲先の全体作業契約 | 関連操作の支援、warn | 起動時に入れた版から原本が更新された時に、更新後の版ごと主体ごとに1回案内する。本文の配送と遮断はしない |
 | `posttooluse.py` | 観測・配送・出力の変換 | 所有と成果作業の対象を記録し、計画構造、回答UWI、Codexが省略した出力の回収（`codex_truncation.py`）の案内を共通noticeへ集約する。退避出力の置換は結果取得先を保つ。`send_to_user`で送達した報告への警告は、MCPが呼出しごとに預けた分を同じ呼出しの添付として届ける（`_common/sent_warnings.py`） |
 | `bugfix_gate.py` | 実失敗の観測支援、warn | 検証・CIの実失敗を主体ごとに一度案内する。起動・分類・報告書式を送達とStopの資格にしない |

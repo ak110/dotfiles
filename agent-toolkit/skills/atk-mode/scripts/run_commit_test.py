@@ -12,7 +12,6 @@ import pytest
 import yaml
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import commit_hook_environment, process_tree
-from agent_toolkit._hooks.pretooluse import commit_identity
 from agent_toolkit._testing import git_repository
 from pyfltr.command import execution_slot
 
@@ -49,14 +48,8 @@ def test_public_commit_rejects_message_before_waiting_for_slot(
     hooks = tmp_path / "atk-hooks"
     hooks.mkdir()
     monkeypatch.chdir(repo)
-    monkeypatch.setenv("CODEX_THREAD_ID", "commit-slot-test")
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv(commit_hook_environment.HOOKS_ENV, str(hooks))
     monkeypatch.setenv("GIT_CONFIG_PARAMETERS", commit_hook_environment.config_parameter(hooks))
-    monkeypatch.delenv(commit_hook_environment.CLAUDE_ACTOR_ENV, raising=False)
-    commit_identity.record_commit_observation(
-        {"session_id": "commit-slot-test", "model": "gpt-6.2-sol", "effort": "medium"}, is_codex=True
-    )
 
     def unexpected_wait(*_args, **_kwargs):
         pytest.fail("メッセージの拒否に共有検証枠は不要")

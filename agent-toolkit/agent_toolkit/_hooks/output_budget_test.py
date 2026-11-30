@@ -39,7 +39,7 @@ def test_pretooluse_retains_block_cause_and_recovery(
 ) -> None:
     messages = tuple(f"作業記録 20261130-010101-{index:03d}.md" for index in range(85))
     monkeypatch.setattr(dispatch, "_git_commit_messages", lambda *_args, **_kwargs: messages)
-    monkeypatch.setattr(dispatch.commit_identity, "commit_hook_installed", lambda **_kwargs: False)
+    monkeypatch.setattr(dispatch.commit_hook_environment, "commit_hook_installed", lambda **_kwargs: False)
     payload = {
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",

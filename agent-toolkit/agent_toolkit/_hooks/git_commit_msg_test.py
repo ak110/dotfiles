@@ -7,19 +7,16 @@ import sys
 import pytest
 
 from agent_toolkit._common import commit_hook_environment
-from agent_toolkit._common.runtime_identity import RuntimeIdentity, co_author_trailer
 from agent_toolkit._git import command as git_command
 from agent_toolkit._hooks import git_commit_msg
-from agent_toolkit._hooks.pretooluse import commit_identity
 from agent_toolkit._hooks.pretooluse.shell_checks_git import commit_input_unchanged_by_options
 from agent_toolkit._testing.git_repository import init_repository
 
 pytestmark = pytest.mark.windows
 
 _BAD = "試験\n\n20261126-123456-001.md"
-_ID = RuntimeIdentity("codex", "gpt-6.2-sol", "medium", "observed")
-_TRAILER = co_author_trailer(_ID)
-_GOOD = f"試験\n\n{_TRAILER}"
+_TRAILER = "Co-Authored-By: テスト用モデル <noreply@example.com>"
+_GOOD = "試験"
 
 
 @pytest.fixture(name="repo")
@@ -35,11 +32,6 @@ def _repo_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pa
         wrapper = hooks / name
         wrapper.write_text(f'#!/bin/sh\nexec {runner} {module} {directory} {name} "$PWD" "$@"\n', encoding="utf-8")
         wrapper.chmod(0o755)
-    commit_identity.record_commit_observation(
-        {"session_id": "session-1", "model": _ID.model, "effort": _ID.effort}, is_codex=True
-    )
-    monkeypatch.setenv("CODEX_THREAD_ID", "session-1")
-    monkeypatch.delenv(commit_hook_environment.CLAUDE_ACTOR_ENV, raising=False)
     monkeypatch.setenv(commit_hook_environment.HOOKS_ENV, str(hooks))
     monkeypatch.setenv("PYTHONPATH", str(package))
     monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'color.ui'='never' " + commit_hook_environment.config_parameter(hooks))
@@ -78,9 +70,9 @@ def test_passes_or_rejects_same_git_body_in_every_input(repo: pathlib.Path, kind
     assert "20261126-123456-001.md" in result.stderr
     assert "前段を繰り返さず" in result.stderr
     assert _git(repo, "rev-parse", "HEAD").stdout == head
-    result = attempt("試験")
+    result = attempt(_GOOD)
     assert result.returncode == 0, result.stderr
-    assert result.stderr.count(_TRAILER) == 1
+    assert not result.stderr
     assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _GOOD
 
 
@@ -106,7 +98,6 @@ def test_checks_explicit_body_before_expensive_hook(repo: pathlib.Path, kind: st
     accepted = attempt(_GOOD)
     assert accepted.returncode == 0, accepted.stderr
     assert accepted.stderr.count("heavy hook ran") == 1
-    assert _TRAILER not in accepted.stderr
 
 
 @pytest.mark.parametrize("status", [0, 42])
@@ -135,7 +126,6 @@ def test_existing_commit_msg_uses_original_config_and_can_rewrite(repo: pathlib.
     else:
         assert result.returncode == 0, result.stderr
         assert result.stderr.splitlines().count(warning) == 1
-        assert result.stderr.count(_TRAILER) == 1
         assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _GOOD
 
 
@@ -316,57 +306,29 @@ def test_auto_comment_selection_is_not_available_to_commit_msg(repo: pathlib.Pat
     assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == message
 
 
-def test_claude_subagent_uses_own_latest_observation(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    base = {"session_id": "claude-1", "model": "claude-opus-5-5", "effort": "low"}
-    parent = commit_identity.record_commit_observation(base, is_codex=False)
-    child = commit_identity.record_commit_observation({**base, "agent_id": "child", "effort": "medium"}, is_codex=False)
-    assert parent is not None and child is not None and parent != child
-    monkeypatch.setenv(commit_hook_environment.CLAUDE_ACTOR_ENV, child)
-    current = co_author_trailer(RuntimeIdentity("claude", base["model"], "medium", "observed"))
-    parent_trailer = co_author_trailer(RuntimeIdentity("claude", base["model"], "low", "observed"))
-    result = _git(repo, "commit", "--allow-empty", "-m", "試験", "-m", parent_trailer)
+def test_leaves_all_explicit_trailers_unchanged(repo: pathlib.Path) -> None:
+    body = f"{_GOOD}\n\n本文\n\n{_TRAILER}\nVerified-By: pytest\nCo-Authored-By: 別の著者 <other@example.com>"
+    result = _git(repo, "commit", "--allow-empty", "-m", body)
     assert result.returncode == 0, result.stderr
-    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"試験\n\n{current}"
-    assert child == commit_identity.record_commit_observation({**base, "agent_id": "child", "effort": "high"}, is_codex=False)
-    latest = co_author_trailer(RuntimeIdentity("claude", base["model"], "high", "observed"))
-    result = _git(repo, "commit", "--allow-empty", "-m", "試験", "-m", current)
-    assert result.returncode == 0, result.stderr
-    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"試験\n\n{latest}"
+    assert not result.stderr
+    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == body
 
 
-def test_deduplicates_attribution_and_keeps_other_trailers(repo: pathlib.Path) -> None:
-    verified = "Verified-By: pytest"
-    message = f"件名\n\n日本語の本文\n\n{_TRAILER}\n{verified}\nco-authored-by: 別モデル\n  <other@example.com>"
-    result = _git(repo, "commit", "--allow-empty", "-m", message)
-    assert result.returncode == 0, result.stderr
-    assert result.stderr.count("Co-Authored-By: GPT-6.2 Sol / Medium <noreply@openai.com>") == 1
-    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"件名\n\n日本語の本文\n\n{verified}\n{_TRAILER}"
-
-
-def test_unobserved_agent_commit_keeps_message_and_warns(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CODEX_THREAD_ID", "actor-without-an-observation")
-    head = _git(repo, "rev-parse", "HEAD").stdout
-    result = _git(repo, "commit", "--allow-empty", "-m", _GOOD)
-    assert result.returncode == 0, result.stderr
-    assert "モデルと推論量を観測できない" in result.stderr
-    assert _git(repo, "rev-parse", "HEAD").stdout != head
-    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == _GOOD
-
-
-def test_automatic_attribution_does_not_make_an_empty_message_valid(repo: pathlib.Path) -> None:
+def test_empty_commit_message_is_rejected(repo: pathlib.Path) -> None:
     head = _git(repo, "rev-parse", "HEAD").stdout
     result = _git(repo, "commit", "--allow-empty", "-m", "")
-    assert result.returncode != 0 and _TRAILER not in result.stderr
+    assert result.returncode != 0
     assert _git(repo, "rev-parse", "HEAD").stdout == head
 
 
 def test_history_operations_and_human_commit_remain_allowed(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _git(repo, "commit", "--allow-empty", "--amend", "--no-edit").returncode == 0
-    monkeypatch.delenv("CODEX_THREAD_ID")
+    monkeypatch.delenv(commit_hook_environment.HOOKS_ENV)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     assert _git(repo, "commit", "--allow-empty", "-m", _BAD).returncode == 0
 
 
-def test_product_generated_commit_does_not_apply_agent_authorship(repo: pathlib.Path) -> None:
+def test_product_generated_commit_uses_original_hook_environment(repo: pathlib.Path) -> None:
     inherited = dict(os.environ)
     clean = commit_hook_environment.atk_environment(["wi", "sync"], inherited)
     assert commit_hook_environment.atk_environment(["run-script", "commit-with-timeout"], inherited) is inherited
@@ -382,7 +344,7 @@ def test_git_can_add_valid_trailer_not_known_to_pretooluse(repo: pathlib.Path) -
     assert not commit_input_unchanged_by_options(f"{direct} --trailer {shlex.quote(_TRAILER)}")
     result = _git(repo, "commit", "--allow-empty", "-m", "試験", "--trailer", _TRAILER)
     assert result.returncode == 0, result.stderr
-    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == _GOOD
+    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"{_GOOD}\n\n{_TRAILER}"
 
 
 def test_existing_hook_receives_stdin(repo: pathlib.Path) -> None:

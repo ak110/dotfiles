@@ -332,6 +332,13 @@ def _updated_settings_data(
     _strip_managed_hooks(data, managed)
     _strip_removed_env_keys(data, removed_env_keys)
     _strip_removed_keys(data, removed_keys)
+    if (
+        isinstance(attribution := data.get("attribution"), dict)
+        and attribution.get("commit") == "Co-Authored-By: {model} / {effort} <noreply@anthropic.com>"
+    ):
+        del attribution["commit"]
+        if not attribution:
+            del data["attribution"]
     _strip_removed_list_items(data, removed_list_item_substrings)
     _strip_stale_labeled_list_items(data, managed, stale_labeled_list_paths)
     if (

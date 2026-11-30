@@ -73,7 +73,6 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
 1. POSIXのホストでhookを伴う`git commit`は、`atk run-script commit-with-timeout -- --timeout <秒> -- <git commitの引数>`で時間の上限を設けて実行する。
    `--`の後には`commit`を書かず、引数だけを渡す（例: `atk run-script commit-with-timeout -- --timeout 560 -- -m '<本文>'`）。
    本文には`-m`か`-F <ファイル>`を使うと、確定した文面の書式を検証枠への待機より前に確認できる。
-   帰属行の補正は、エディターや既存hookが本文を変える場合も、完成した文面を受け取る`commit-msg`で行う。
    `--timeout`は実行枠の順番待ちを含むコマンド全体の上限であり、ホストがコマンドを止める上限より先に達する値にする。
    Claude Codeでは`Bash`の`run_in_background: true`で起動し、`Bash`の`timeout`を`--timeout`より長く、バックグラウンド実行の最大値（7,200,000ミリ秒）以下にする。
    フォアグラウンドで実行する場合は、`--timeout`をフォアグラウンドの`timeout`の最大値（600,000ミリ秒）より短くする。

@@ -160,7 +160,7 @@ turnの予算・時間・ツールの回数枠の自己推定は根拠になら�
   別の主体の差分が自分の契約へ影響するかは実際の差分で判定する。
 - エージェント向け文書（`AGENTS.md`、`CLAUDE.md`、`.claude/rules/`、`agent-toolkit/`配下）の編集・新設・移動は、依頼文か追送の名指し先に限る。
   `process-wi`のレーンと内部担当は、担当WIの要求内のファイルを名指しとし、計画外の追加は`agent-toolkit:atk-mode/playbooks/implementation.md`「実装」に従う。
-- 通常のcommitを許可された担当は、初回の通常commitの直前に`agent-toolkit:atk-mode/references/commit-message.md`「`Co-Authored-By:`」を読み、帰属の指定と現ターンで観測された帰属行を確かめる。
+- 通常のcommitを許可された担当は、初回の通常commitの直前に`agent-toolkit:atk-mode/references/commit-message.md`を読む。
 - Git作業ツリーの外に実体があるユーザーの認証情報ファイル（`~/.aws/credentials`など）は元の場所のまま参照し、複製、移動、別の領域への保存は禁止する。
   複製は委譲の信頼境界を越え、異常終了の時に複製物が残るためであり、認証を伴う操作が通常の手順で成立しない時は委譲元へ差し戻す。
 - 変更の退避には一時的なcommitを使い、`git stash`は禁止する。

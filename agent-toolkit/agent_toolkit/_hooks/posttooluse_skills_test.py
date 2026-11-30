@@ -13,34 +13,16 @@ from agent_toolkit._testing.posttooluse_support import _run
 
 
 class TestRetiredSkillInvocation:
-    """廃止したスキル名の起動を、計画の工程の開始と帰属行の配送の契機にしない。
-
-    計画の工程の開始は`atk run-script plan-create`の成功（`posttooluse_plan_create_test.py`）、
-    帰属行は`atk-mode`の`references/commit-message.md`の読取（`dispatch_commit_identity_test.py`）が契機である。
-    """
-
     @pytest.mark.parametrize(
         "tool_input",
         [
             {"skill": "agent-toolkit:write-plan"},
             {"skill": "write-plan"},
             {"skill": "agent-toolkit:atk-mode", "args": "write-plan"},
-            {"skill": "agent-toolkit:commit"},
         ],
     )
-    def test_skill_invocation_neither_starts_plan_nor_delivers_trailer(
-        self, tmp_path: pathlib.Path, tool_input: dict[str, str]
-    ) -> None:
+    def test_retired_skill_invocation_does_not_start_plan(self, tmp_path: pathlib.Path, tool_input: dict[str, str]) -> None:
         sid = "retired-skill"
-        transcript = tmp_path / "project-records" / f"{sid}.jsonl"
-        transcript.parent.mkdir(parents=True)
-        line = {
-            "type": "assistant",
-            "version": "2.1.291",
-            "effort": "medium",
-            "message": {"model": "claude-opus-5-5", "role": "assistant", "content": [{"type": "text", "text": "応答"}]},
-        }
-        transcript.write_text(json.dumps(line) + "\n", encoding="utf-8")
         result = _run(
             {
                 "session_id": sid,
@@ -48,14 +30,11 @@ class TestRetiredSkillInvocation:
                 "tool_name": "Skill",
                 "tool_input": tool_input,
                 "cwd": str(tmp_path),
-                "effort": {"level": "low"},
-                "transcript_path": str(transcript),
             },
             state_dir=tmp_path,
             home_dir=tmp_path,
         )
         assert result.returncode == 0, result.stderr
-        assert "Co-Authored-By:" not in result.stdout
         assert _read_state(tmp_path, sid).get("plan_mode_skill_invoked") is not True
 
 
