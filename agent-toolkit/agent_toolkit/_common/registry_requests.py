@@ -19,6 +19,9 @@ _TRUSTED_AGE_NS = 2_000_000_000
 
 _LISTINGS: dict[str, tuple[tuple[int, int], tuple[str, ...]]] = {}
 
+# pyfltr: allow-comment 所有側は期限の直前に受理した要求へ期限の直後に結果を書くため、期限後もこの間は残す。
+_EXPIRED_RETENTION_SECONDS = 60.0
+
 
 def request_paths(directory: pathlib.Path, suffix: str) -> list[pathlib.Path]:
     started = time.time_ns()
@@ -87,7 +90,14 @@ def pending_payload(path: pathlib.Path, response: pathlib.Path) -> dict[str, Any
                 path.replace(_result_path(path))
         return None
     deadline = packet.get("deadline")
-    if not isinstance(deadline, (float, int)) or deadline <= time.monotonic():
+    if not isinstance(deadline, (float, int)):
+        return None
+    now = time.monotonic()
+    if deadline <= now:
+        if deadline <= now - _EXPIRED_RETENTION_SECONDS:
+            # pyfltr: allow-comment 要求側は期限で待機を終えている。全ての管理サービスの巡回が毎秒読み直さないよう削除する。
+            with contextlib.suppress(OSError):
+                path.unlink()
         return None
     return packet
 
