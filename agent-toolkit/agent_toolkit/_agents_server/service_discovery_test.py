@@ -43,8 +43,8 @@ raise SystemExit(main())
 """
 
 
-async def _wait_for_file(path: pathlib.Path) -> None:
-    async with asyncio.timeout(10):
+async def _wait_for_file(path: pathlib.Path, seconds: float = 10) -> None:
+    async with asyncio.timeout(seconds):
         while not path.is_file():
             await asyncio.sleep(0.01)
 
@@ -62,7 +62,7 @@ async def _wait_for_file(path: pathlib.Path) -> None:
     ],
 )
 @pytest.mark.asyncio
-@pytest.mark.timeout(45)
+@pytest.mark.timeout(75)
 async def test_stdio_discovery_while_preparing(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -247,7 +247,8 @@ async def test_stdio_discovery_while_preparing(
                     env={**environment, "PYTHONPATH": str(next_plugin)},
                 )
                 next_ready = directory / f"{next_generation}.json"
-                await _wait_for_file(next_ready)
+                # pyfltr: allow-comment 複製はバイトコードを持たず、起動時に全体をコンパイルする。CIでは10秒を超えた。
+                await _wait_for_file(next_ready, 40)
                 record = json.loads(next_ready.read_bytes())
                 assert pathlib.Path(record["root"]) == next_plugin
                 registry.publish(next_generation, endpoint=record["endpoint"], process=record["process"])
