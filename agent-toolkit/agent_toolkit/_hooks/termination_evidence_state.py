@@ -216,6 +216,27 @@ def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
     data["queued_offset"] = position
 
 
+NAMED_WORK_KEY = "named_work"
+"""本人が明示の起動で最後に名指しした入口の作業を保持する鍵。
+
+`entry_work`はエージェントによる対象スキルの起動でも上書きされる（`implement`の手順が`add-awi-by-user`を使うなど）。
+本人の名指しだけを根拠に作業を判定する処理はこちらを使う。  pyfltr: allow-comment
+"""
+
+
+def named_work(state: dict[str, Any], session_id: str) -> str | None:
+    """本人が明示の起動（`/atk-mode <作業>`か`/<作業>`）で最後に名指しした作業を返す。
+
+    別の作業を明示の起動で名指しするたびに上書きされるため、起動なしの発話や回答が続いても同じ作業の続きとして扱う。
+    記録が無い会話、別の会話や旧版の記録では`None`を返す。  pyfltr: allow-comment
+    """
+    data = state.get(STATE_KEY)
+    if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
+        return None
+    work = data.get(NAMED_WORK_KEY)
+    return work if isinstance(work, str) else None
+
+
 def _session_works(state: dict[str, Any], session_id: str) -> dict[str, Any]:
     data = state.get(STATE_KEY)
     if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
