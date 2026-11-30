@@ -94,6 +94,10 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/quality-standards.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/atk-mode/references/commit-wi-records.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS_TEST): 1,
     (
