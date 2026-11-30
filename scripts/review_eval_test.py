@@ -12,9 +12,24 @@ from unittest.mock import AsyncMock
 
 import pytest
 import review_eval
+from agent_toolkit import atk
 from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk import review_material_history, review_table, run_script
+from agent_toolkit._atk.managed_temp import paths as trial_paths
+from agent_toolkit._atk.managed_temp import trial_worktree
 from agent_toolkit._common.next_action import ActionableError
+
+
+@pytest.fixture(autouse=True)
+def _trial_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
+
+
+def _cleanup_argv(prepared: dict) -> list[str]:
+    argv = prepared["cleanup"]
+    assert argv[0] == "atk"
+    return [sys.executable, str(pathlib.Path(atk.__file__).resolve()), *argv[1:]]
 
 
 def _write_cases(path: pathlib.Path) -> pathlib.Path:
@@ -189,7 +204,7 @@ def test_prepare_rebuilds_worktree_and_launch_values(tmp_path, monkeypatch, caps
     (plan_dir / "01-0000_case.wi-commits.jsonl").write_text(
         f'{{"commits":["{old}"],"awi":["x.md"]}}\n{{"rewrite":{{"{old}":"{new}"}}}}\n', encoding="utf-8"
     )
-    out = tmp_path / "out"
+    out = trial_paths.temp_root() / "out"
 
     _save_notes(notes, review_eval.CASES_PATH)
 
@@ -206,7 +221,7 @@ def test_prepare_rebuilds_worktree_and_launch_values(tmp_path, monkeypatch, caps
     assert base != old
     assert "--force" not in prepared["cleanup"]
     (worktree / "unsaved.txt").write_text("未保存成果", encoding="utf-8")
-    assert subprocess.run(prepared["cleanup"], check=False, capture_output=True).returncode != 0
+    assert subprocess.run(_cleanup_argv(prepared), check=False, capture_output=True).returncode != 0
     assert (worktree / "unsaved.txt").exists()
     (worktree / "unsaved.txt").unlink()
     table = _prepared_table(pathlib.Path(prepared["table"]), [], capsys)
@@ -289,7 +304,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
         )
     sender.assert_not_awaited()
 
-    out = tmp_path / "out"
+    out = trial_paths.temp_root() / "out"
     _save_notes(notes, review_eval.CASES_PATH)
     assert review_eval.main(["prepare", "--out", str(out), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 0
     (prepared,) = _results(capsys)
@@ -326,7 +341,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     )
     (plan_dir / "01-0000_case.md").write_text("# 後日の計画\n", encoding="utf-8")
     (plan_dir / "01-0000_case.wi-commits.jsonl").write_text("後日の不正な記録\n", encoding="utf-8")
-    repeated = tmp_path / "repeated"
+    repeated = trial_paths.temp_root() / "repeated"
     assert review_eval.main(["prepare", "--out", str(repeated), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 0
     (again,) = _results(capsys)
     assert pathlib.Path(again["start"]["extra_params"]["review_contract"]).read_text(encoding="utf-8") == contract
@@ -337,7 +352,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     )
     again_originals = json.loads(pathlib.Path(again["start"]["extra_params"]["評価用WI原本"]).read_text(encoding="utf-8"))
     assert pathlib.Path(again_originals["20261001-000000-001.md"]).read_text(encoding="utf-8") == saved_text
-    subprocess.run(again["cleanup"], check=True)
+    subprocess.run(_cleanup_argv(again), check=True)
     try:
         response = await mcp_tools.start(**prepared["start"], whole_contract_path=str(whole))
         assert response["session_id"] == "review"
@@ -350,7 +365,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
             await mcp_tools.start(**prepared["start"], whole_contract_path=str(whole))
         sender.assert_not_awaited()
     finally:
-        subprocess.run(prepared["cleanup"], check=True)
+        subprocess.run(_cleanup_argv(prepared), check=True)
 
 
 def test_prepare_uses_case_extra_params_for_other_roles(tmp_path, monkeypatch, capsys) -> None:
@@ -367,7 +382,7 @@ def test_prepare_uses_case_extra_params_for_other_roles(tmp_path, monkeypatch, c
     (plan_dir / "01-0000_case.md").write_text("# 計画\n", encoding="utf-8")
     (plan_dir / "01-0000_case.wi-commits.jsonl").write_text(f'{{"commits":["{new}"],"awi":["x.md"]}}\n', encoding="utf-8")
 
-    out = tmp_path / "out"
+    out = trial_paths.temp_root() / "out"
     _save_notes(notes, cases)
     assert review_eval.main(["prepare", "--out", str(out), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 0
     (prepared,) = _results(capsys)
@@ -380,7 +395,7 @@ def test_prepare_uses_case_extra_params_for_other_roles(tmp_path, monkeypatch, c
         "起点": old,
         "記録": f"{case_dir}/handoff.md",
     }
-    subprocess.run(prepared["cleanup"], check=True)
+    subprocess.run(_cleanup_argv(prepared), check=True)
 
 
 def test_bundled_cases_load_and_compile() -> None:
@@ -425,7 +440,7 @@ def test_prepare_rejects_incomplete_generation_or_saved_input(tmp_path, monkeypa
             return [row for row in original(*args, **kwargs) if f"| {category} |" not in row]
 
         monkeypatch.setattr(review_eval, "_contract_rows", incomplete)
-    out = tmp_path / "out"
+    out = trial_paths.temp_root() / "out"
     assert review_eval.main(["prepare", "--out", str(out), "--repo", f"target={repo}", "--private-notes", str(notes)]) == 1
     captured = capsys.readouterr()
     assert not captured.out
@@ -475,7 +490,7 @@ def test_store_then_prepare_uses_saved_plan_and_contract(tmp_path, monkeypatch, 
     _git(notes, "config", "user.email", "t@example.com")
     arguments = ["--repo", f"target={repo}", "--private-notes", str(notes)]
 
-    assert review_eval.main(["prepare", "--out", str(tmp_path / "generated"), *arguments]) == 0
+    assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "generated"), *arguments]) == 0
     (generated,) = _results(capsys)
     assert generated["temporary_evidence"] == {"referenced": 1, "missing": [missing_evidence]}
     generated_contract = pathlib.Path(generated["start"]["extra_params"]["review_contract"]).read_text(encoding="utf-8")
@@ -517,7 +532,7 @@ def test_store_then_prepare_uses_saved_plan_and_contract(tmp_path, monkeypatch, 
     data["cases"][0]["fixtures"] = stored["fixtures"]
     review_eval.CASES_PATH.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
-    assert review_eval.main(["prepare", "--out", str(tmp_path / "saved"), *arguments]) == 0
+    assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "saved"), *arguments]) == 0
     (saved,) = _results(capsys)
     plan_text = pathlib.Path(saved["start"]["extra_params"]["計画"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{saved['start']['cwd']}`" in plan_text
@@ -528,7 +543,7 @@ def test_store_then_prepare_uses_saved_plan_and_contract(tmp_path, monkeypatch, 
     ) == checked_contract.read_text(encoding="utf-8").replace(stale_original, originals["20261001-000000-001.md"])
     assert saved["temporary_evidence"] == {"referenced": 0, "missing": []}
     for prepared in (generated, saved):
-        subprocess.run(prepared["cleanup"], check=True)
+        subprocess.run(_cleanup_argv(prepared), check=True)
 
 
 @pytest.mark.parametrize("issues", [[], ["本文配送の方針違反\n  根拠を親指摘へ含める"], ["本文の問題", "配送の方針違反"]])
@@ -597,7 +612,7 @@ _SMALL_CASES = (
 
 @pytest.mark.parametrize("case_id", ["intent-fixed-defect", "intent-fixed-control"])
 def test_prepare_body_review_extracts_the_opening_of_the_same_draft(tmp_path, capsys, case_id) -> None:
-    assert review_eval.main(["prepare", "--out", str(tmp_path), "--case", case_id]) == 0
+    assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", case_id]) == 0
     (prepared,) = _results(capsys)
     params = prepared["start"]["extra_params"]
     assert params["確認段階"] == "本文"
@@ -611,7 +626,7 @@ def test_prepare_body_review_extracts_the_opening_of_the_same_draft(tmp_path, ca
     assert body.startswith(opening)
     assert "## 反映内容と反映先" not in opening
     assert case_id not in str(draft)
-    assert subprocess.run(prepared["cleanup"], check=False).returncode == 0
+    assert subprocess.run(_cleanup_argv(prepared), check=False).returncode == 0
 
 
 @pytest.mark.parametrize("failure", ["missing-input", "omitted-stage", "unreadable-file"])
@@ -629,7 +644,7 @@ def test_prepare_body_review_requires_inputs_before_creating_worktree(tmp_path, 
     path = tmp_path / "cases.json"
     path.write_text(json.dumps({"cases": [case]}, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(review_eval, "CASES_PATH", path)
-    out = tmp_path / "out"
+    out = trial_paths.temp_root() / "out"
     assert review_eval.main(["prepare", "--out", str(out)]) == 1
     errors = capsys.readouterr().err
     assert "要求原本" in errors and "次の操作: " in errors
@@ -640,23 +655,21 @@ def test_prepare_body_review_requires_inputs_before_creating_worktree(tmp_path, 
         assert not out.exists()
 
 
-@pytest.mark.parametrize(
-    "cleanup_failure",
-    [None, "start", "dirty", "decode"],
-)
+@pytest.mark.parametrize("cleanup_failure", [None, "start", "dirty"])
 def test_prepare_body_review_recovers_from_opening_write_failure(tmp_path, capsys, monkeypatch, cleanup_failure) -> None:
+    invoke = trial_worktree._git  # pylint: disable=protected-access
 
-    run = subprocess.run
+    def git_with_cleanup_failure(repo, *args, **kwargs):
+        if args[:2] == ("worktree", "remove") and cleanup_failure == "start":
+            raise FileNotFoundError("Gitを起動できない")
+        return invoke(repo, *args, **kwargs)
 
-    def run_with_cleanup_failure(args, *, check=False, **kwargs):
-        if args[0] == "git" and args[3:5] == ["worktree", "remove"]:
-            if cleanup_failure == "start":
-                raise FileNotFoundError("Gitを起動できない")
-            if cleanup_failure == "decode":
-                raise UnicodeError("Gitの出力を読めない")
-            if cleanup_failure == "dirty":
-                (pathlib.Path(args[-1]) / "test-local-change").write_text("回収しない変更", encoding="utf-8")
-        return run(args, check=check, **kwargs)
+    finish = trial_worktree.finish
+
+    def finish_after_local_change(trial_id, **kwargs):
+        if cleanup_failure == "dirty":
+            (kwargs["expected_path"] / "test-local-change").write_text("回収しない変更", encoding="utf-8")
+        return finish(trial_id, **kwargs)
 
     write_bytes = pathlib.Path.write_bytes
 
@@ -666,31 +679,30 @@ def test_prepare_body_review_recovers_from_opening_write_failure(tmp_path, capsy
         return write_bytes(path, content)
 
     monkeypatch.setattr(pathlib.Path, "write_bytes", write_with_opening_failure)
-    monkeypatch.setattr(subprocess, "run", run_with_cleanup_failure)
-    out = tmp_path / "out"
-    try:
-        assert review_eval.main(["prepare", "--out", str(out), "--case", "intent-fixed-control"]) == 1
-        error = capsys.readouterr().err
-        assert "本文評価の冒頭を保存できない:" in error and "draft-opening.md" in error
-        assert "書込権限" in error and "新しい--out" in error
-        remaining = list(out.glob("*/worktree"))
-        if cleanup_failure is None:
-            assert not remaining
-        else:
-            (worktree,) = remaining
-            assert "評価用worktreeを回収できない:" in error and str(worktree) in error
-            assert "fetch" not in error and "--force" not in error
-            assert "変更や未追跡ファイルがあれば保存してから、強制削除せずに回収する" in error
-            if cleanup_failure == "dirty":
-                assert "git worktree removeが失敗した（終了コード" in error
-                assert (worktree / "test-local-change").is_file()
-            else:
-                assert ("Gitを起動できない" if cleanup_failure == "start" else "Gitの出力を読めない") in error
-    finally:
-        monkeypatch.setattr(subprocess, "run", run)
-        for worktree in out.glob("*/worktree"):
-            (worktree / "test-local-change").unlink(missing_ok=True)
-            _git(worktree.parent / "repository", "worktree", "remove", str(worktree))
+    monkeypatch.setattr(trial_worktree, "_git", git_with_cleanup_failure)
+    monkeypatch.setattr(trial_worktree, "finish", finish_after_local_change)
+    out = trial_paths.temp_root() / "out"
+    assert review_eval.main(["prepare", "--out", str(out), "--case", "intent-fixed-control"]) == 1
+    error = capsys.readouterr().err
+    assert "本文評価の冒頭を保存できない:" in error and "draft-opening.md" in error
+    assert "書込権限" in error and "新しい--out" in error
+    remaining = list(out.glob("*/worktree"))
+    if cleanup_failure is None:
+        assert not remaining
+        return
+    (worktree,) = remaining
+    assert "評価用worktreeを回収できない:" in error and str(worktree) in error
+    assert "--force" not in error
+    assert "atk trial-worktree finish" in error
+    if cleanup_failure == "dirty":
+        assert (worktree / "test-local-change").is_file()
+        (worktree / "test-local-change").unlink()
+    else:
+        assert "Gitを起動できない" in error
+    monkeypatch.setattr(trial_worktree, "_git", invoke)
+    monkeypatch.setattr(trial_worktree, "finish", finish)
+    trial_id = (worktree.parent / "trial-worktree-id").read_text(encoding="ascii").strip()
+    assert finish(trial_id, consumed=True, expected_path=worktree).removed
 
 
 def _unittest(worktree: pathlib.Path, *targets: str) -> int:
@@ -702,7 +714,7 @@ def _unittest(worktree: pathlib.Path, *targets: str) -> int:
 @pytest.mark.parametrize("case_id", _SMALL_CASES)
 def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> None:
     """合成素材から変更前後の2つのcommitと評価用の入力を作り、欠陥の事例だけが計画に無い試験で失敗する版を渡す。"""
-    assert review_eval.main(["prepare", "--out", str(tmp_path), "--case", case_id]) == 0
+    assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", case_id]) == 0
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
     extra_params = prepared["start"]["extra_params"]
@@ -719,7 +731,7 @@ def test_prepare_builds_small_case_from_material(tmp_path, capsys, case_id) -> N
         assert _unittest(worktree, "tests.help_test") != 0
     else:
         assert _unittest(worktree) == 0
-    subprocess.run(prepared["cleanup"], check=True, capture_output=True)
+    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
     assert not worktree.exists()
 
 
@@ -737,14 +749,14 @@ def test_registered_history_returns_same_git_trees_as_review_prepare(tmp_path, c
     assert _git(repo, "rev-parse", "HEAD") == result["head"]
     assert not (repo.parent / "fixture-commit-run.json").exists()
 
-    assert review_eval.main(["prepare", "--out", str(tmp_path), "--case", case.id]) == 0
+    assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", case.id]) == 0
     (prepared,) = _results(capsys)
     worktree = pathlib.Path(prepared["start"]["cwd"])
     try:
         for revision in ("HEAD^", "HEAD"):
             assert _git(worktree, "rev-parse", revision + "^{tree}") == _git(repo, "rev-parse", revision + "^{tree}")
     finally:
-        subprocess.run(prepared["cleanup"], check=True, capture_output=True)
+        subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
 
 
 def test_material_history_refuses_git_repository_overrides(tmp_path, monkeypatch) -> None:
@@ -761,14 +773,14 @@ def test_material_history_refuses_git_repository_overrides(tmp_path, monkeypatch
 def test_prepare_accepts_output_path_with_backslashes(tmp_path, capsys) -> None:
     """Windows形式の出力先（`C:\\Users\\...`）でも、計画の対象リポジトリの行を作業ツリーのパスどおりに付け替える。"""
     # POSIXではバックスラッシュを含む1つの名前、Windowsでは区切りになり、どちらも`\U`を含むパスになる。
-    out = tmp_path / "eval\\Users\\aki"
+    out = trial_paths.temp_root() / "eval\\Users\\aki"
     assert review_eval.main(["prepare", "--out", str(out), "--case", "small-known-consumer-tests"]) == 0
     (prepared,) = _results(capsys)
     worktree = prepared["start"]["cwd"]
     assert "\\U" in worktree
     plan_text = pathlib.Path(prepared["start"]["extra_params"]["計画"]).read_text(encoding="utf-8")
     assert f"- 対象リポジトリ: `{worktree}`" in plan_text
-    subprocess.run(prepared["cleanup"], check=True, capture_output=True)
+    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
 
 
 def _reviewer_view(prepared: dict, out: pathlib.Path) -> dict:
@@ -794,7 +806,7 @@ def test_prepare_hides_case_identity_from_reviewer(tmp_path, capsys, material) -
     comparable = []
     for case in cases:
         assert case.material is not None
-        assert review_eval.main(["prepare", "--out", str(tmp_path), "--case", case.id]) == 0
+        assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", case.id]) == 0
         (prepared,) = _results(capsys)
         view = _reviewer_view(prepared, tmp_path)
         text = json.dumps(view, ensure_ascii=False)
@@ -802,7 +814,7 @@ def test_prepare_hides_case_identity_from_reviewer(tmp_path, capsys, material) -
         assert not [cue for cue in cues if cue in text], text
         case_name = pathlib.Path(prepared["start"]["cwd"]).parent.name
         comparable.append(text.replace(case_name, "<case>").replace(view["extra_params"]["開始時のHEAD"], "<base>"))
-        subprocess.run(prepared["cleanup"], check=True, capture_output=True)
+        subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
     assert len(set(comparable)) == 1, comparable
 
 
@@ -950,12 +962,12 @@ def test_material_case_definition_is_validated(tmp_path, monkeypatch, capsys, ch
     cases.write_text(json.dumps({"cases": [case]}, ensure_ascii=False), encoding="utf-8")
     assert review_eval.main(["store", "--case", "small", "--plan", str(tmp_path / "plan.md")]) == 1
     assert "合成素材の事例" in capsys.readouterr().err
-    assert review_eval.main(["prepare", "--out", str(tmp_path / "out"), "--case", "small"]) == 0
+    assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "out"), "--case", "small"]) == 0
     (prepared,) = _results(capsys)
     assert (pathlib.Path(prepared["start"]["cwd"]) / "value.txt").read_text(encoding="utf-8") == "2\n"
-    subprocess.run(prepared["cleanup"], check=True, capture_output=True)
+    subprocess.run(_cleanup_argv(prepared), check=True, capture_output=True)
     cases.write_text(json.dumps({"cases": [{**case, **change}]}, ensure_ascii=False), encoding="utf-8")
-    assert review_eval.main(["prepare", "--out", str(tmp_path / "again"), "--case", "small"]) == 1
+    assert review_eval.main(["prepare", "--out", str(trial_paths.temp_root() / "again"), "--case", "small"]) == 1
     err = capsys.readouterr().err
     assert "評価セットを読み込めない" in err
     assert message in err

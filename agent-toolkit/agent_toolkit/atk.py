@@ -39,6 +39,7 @@ lazy from agent_toolkit._atk import wait_schedule as _wait_schedule_cmd
 lazy from agent_toolkit._atk import weekly_command as _weekly_cmd
 lazy from agent_toolkit._atk import worktree_stash as _worktree_stash  # noqa: E402
 lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
+lazy from agent_toolkit._atk.managed_temp import trial_worktree as _trial_worktree
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
@@ -107,6 +108,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("agents-exit-session", lambda parser: _agents_exit_session.build_parser(parser)),
     ("lane", lambda parser: _lane.build_parser(parser)),
     ("worktree-stash", lambda parser: _worktree_stash.build_parser(parser, command_dest="worktree_stash_subcommand")),
+    ("trial-worktree", lambda parser: _trial_worktree.build_parser(parser)),
 )
 """トップレベルのサブコマンドと引数を登録する関数の対応。`review-table`・`review-audit`は自身でサブコマンドを登録する。"""
 # pylint: enable=unnecessary-lambda
@@ -303,6 +305,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
         command_dest="worktree_stash_subcommand",
         private_notes=_private_notes.default_private_notes(invocation.home),
     ),
+    "trial-worktree": lambda invocation: _trial_worktree.dispatch(invocation.args),
     "config": lambda invocation: _config_cmd.dispatch(
         invocation.args,
         invocation.home,
@@ -342,6 +345,7 @@ def main(
         ("agents",): "list",
         ("lane",): "--help",
         ("worktree-stash",): "--help",
+        ("trial-worktree",): "--help",
         ("review-table",): "--help",
         ("review-audit",): "--help",
     }
