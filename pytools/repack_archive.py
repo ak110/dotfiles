@@ -1,6 +1,7 @@
 # PYTHON_ARGCOMPLETE_OK
 
 import argparse
+import contextlib
 import fnmatch
 import functools
 import logging
@@ -11,6 +12,8 @@ import shutil
 import sys
 import typing
 import zipfile
+lazy import concurrent.futures
+lazy import multiprocessing
 
 import pydantic
 from agent_toolkit._common import private_directory
@@ -104,16 +107,62 @@ class _CompiledRules:
         self.conditional_ignore_dirs = conditional_ignore_dirs
         self.rename_rules = rename_rules
 
-    def should_ignore_entry(self, entry_path: str) -> bool:
-        parts = pathlib.PurePosixPath(entry_path).parts
-        basename = parts[-1] if parts else ""
-        return bool(
-            not entry_path.endswith("/") and any(fnmatch.fnmatch(basename, pattern) for pattern in self.ignore_file_patterns)
-        )
+    def should_ignore_file(self, basename: str) -> bool:
+        return any(fnmatch.fnmatch(basename, pattern) for pattern in self.ignore_file_patterns)
 
-    def should_ignore_path(self, path: pathlib.Path, *, root: pathlib.Path) -> bool:
-        rel = path.relative_to(root)
-        return path.is_file() and any(fnmatch.fnmatch(rel.name, pattern) for pattern in self.ignore_file_patterns)
+    def excluded_directories(self, entries: typing.Iterable[tuple[pathlib.PurePath, bool]]) -> set[pathlib.PurePath]:
+        if not self.ignore_dir_patterns and not self.conditional_ignore_dirs:
+            return set()
+
+        directories: set[pathlib.PurePath] = set()
+        file_parents: set[pathlib.PurePath] = set()
+        for path, is_dir in entries:
+            directory = path if is_dir else path.parent
+            if not is_dir:
+                file_parents.add(directory)
+            while directory.name and directory not in directories:
+                directories.add(directory)
+                directory = directory.parent
+
+        excluded: set[pathlib.PurePath] = set()
+        if self.conditional_ignore_dirs:
+            siblings: dict[pathlib.PurePath, list[pathlib.PurePath]] = {}
+            for directory in directories:
+                siblings.setdefault(directory.parent, []).append(directory)
+            excluded = {
+                directory
+                for group in siblings.values()
+                for directory in group
+                if any(
+                    pattern.search(directory.name)
+                    and any(other != directory and condition.search(other.name) for other in group)
+                    for pattern, condition in self.conditional_ignore_dirs
+                )
+            }
+
+        # ファイルを持つ枝の共通祖先は平坦化で消えるため、無条件の除外名でも内容を残す。  # pyfltr: allow-comment
+        wrapper: pathlib.PurePath | None = None
+        if self.ignore_dir_patterns:
+            for directory in file_parents:
+                if _under_excluded(directory, excluded):
+                    continue
+                if wrapper is None:
+                    wrapper = directory
+                while not directory.is_relative_to(wrapper):
+                    wrapper = wrapper.parent
+        if wrapper is not None:
+            excluded.update(
+                directory
+                for directory in directories
+                if directory != wrapper
+                and directory.is_relative_to(wrapper)
+                and any(pattern.search(directory.name) for pattern in self.ignore_dir_patterns)
+            )
+        return excluded
+
+
+def _under_excluded(directory: pathlib.PurePath, excluded: set[pathlib.PurePath]) -> bool:
+    return bool(excluded) and (directory in excluded or any(parent in excluded for parent in directory.parents))
 
 
 def main(args: argparse.Namespace | None = None) -> None:
@@ -128,30 +177,46 @@ def main(args: argparse.Namespace | None = None) -> None:
     compiled = _compile_rules(config, config_path.parent if config_path else pathlib.Path.cwd())
 
     _preflight_check(targets, compiled=compiled, backup_dir=args.backup_dir)
+    parallel = args.jobs > 1 and len(targets) > 1 and not args.dry_run
+    if parallel:
+        _check_parallel_paths(targets, compiled, args.backup_dir)
+    run_target = functools.partial(
+        _run_target,
+        config=config,
+        compiled=compiled,
+        backup_dir_override=args.backup_dir,
+        dry_run=args.dry_run,
+    )
+    results: typing.Iterable[tuple[str | None, list[EntryFailure]]]
+    if parallel:
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=min(args.jobs, len(targets)),
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=setup_logging,
+            initargs=(args.verbose,),
+        ) as pool:
+            results = list(pool.map(run_target, targets))
+    else:
+        results = map(run_target, targets)
 
     failed_targets: list[tuple[pathlib.Path, str]] = []
     failed_entries: list[tuple[pathlib.Path, str, EntrySeverity, str]] = []
-    for target in targets:
-        try:
-            entry_failures = _process_target(
-                target,
-                config=config,
-                compiled=compiled,
-                backup_dir_override=args.backup_dir,
-                no_trash=args.no_trash,
-                dry_run=args.dry_run,
-            )
-        except Exception as e:  # noqa: BLE001
-            logger.exception(
-                (
-                    "%s: 処理失敗。"
-                    "後続ターゲットは続行します。"
-                    "原本とバックアップの所在・以下の原因を確認し、修正後にこのターゲットだけでrepack-archiveを再実行してください。"
-                ),
-                target,
-            )
-            failed_targets.append((target, str(e)))
+    for target, (failure, entry_failures) in zip(targets, results, strict=True):
+        if failure is not None:
+            failed_targets.append((target, failure))
             continue
+        if not args.no_trash and not args.dry_run:
+            backup_root = _backup_root(target, args.backup_dir)
+            # 別のバックアップ先でも、ごみ箱で同じ名前を割り当てると原本が上書きされる。  # pyfltr: allow-comment
+            try:
+                _trash_backup(backup_root / target.name, entry_failures)
+            except Exception as error:  # noqa: BLE001
+                _log_target_failure(target)
+                failed_targets.append((target, str(error)))
+                continue
+            with contextlib.suppress(OSError):
+                backup_root.rmdir()
+        logger.info("")
         for entry_path, severity, error in entry_failures:
             failed_entries.append((target, entry_path, severity, error))
 
@@ -280,13 +345,49 @@ def _preflight_check(targets: list[pathlib.Path], *, compiled: _CompiledRules, b
             )
         seen_stems[stem_path] = target
 
-        bk_root = backup_dir if backup_dir is not None else target.parent / _BACKUP_DIR_NAME
+        bk_root = _backup_root(target, backup_dir)
         bk_entry = bk_root / target.name
         if bk_entry.exists():
             raise FileExistsError(
                 f"バックアップ先が既に存在します: {bk_entry}。"
                 f"既存バックアップを退避するか、-bで衝突しない別のバックアップディレクトリを指定してください。"
             )
+
+
+def _backup_root(target: pathlib.Path, override: pathlib.Path | None) -> pathlib.Path:
+    return target.parent / _BACKUP_DIR_NAME if override is None else override
+
+
+def _check_parallel_paths(targets: list[pathlib.Path], compiled: _CompiledRules, backup_dir: pathlib.Path | None) -> None:
+    exclusive: dict[pathlib.Path, pathlib.Path] = {}
+    ancestors: dict[pathlib.Path, pathlib.Path] = {}
+    for target in targets:
+        stem = _output_stem(target, rename_rules=compiled.rename_rules)
+        temporary_zip = target.parent / f"{stem}.zip.tmp"
+        if temporary_zip.exists() or temporary_zip.is_symlink():
+            raise FileExistsError(
+                f"並列処理で使う一時ZIPが既に存在します: {temporary_zip}。"
+                "既存ファイルを確認してから別の場所へ退避し、再実行してください。"
+            )
+        claimed = {
+            target,
+            (target.parent / f"{stem}.zip").resolve(),
+            temporary_zip.resolve(),
+            (_backup_root(target, backup_dir) / target.name).resolve(),
+        }
+        for path in claimed:
+            other = exclusive.get(path) or ancestors.get(path)
+            if other is None:
+                other = next((exclusive[parent] for parent in path.parents if parent in exclusive), None)
+            if other is not None:
+                raise ValueError(
+                    f"並列処理の対象パスが重なります: {other} と {target} ({path})。"
+                    "入力を分けるか、出力名やバックアップ先を変更してください。"
+                )
+        for path in claimed:
+            exclusive[path] = target
+            for parent in path.parents:
+                ancestors[parent] = target
 
 
 def _output_stem(target: pathlib.Path, *, rename_rules: list[rename.RenameRule] | None = None) -> str:
@@ -307,13 +408,41 @@ def _output_stem(target: pathlib.Path, *, rename_rules: list[rename.RenameRule] 
     return base_stem
 
 
+def _run_target(
+    target: pathlib.Path,
+    *,
+    config: RepackConfig,
+    compiled: _CompiledRules,
+    backup_dir_override: pathlib.Path | None,
+    dry_run: bool,
+) -> tuple[str | None, list[EntryFailure]]:
+    try:
+        return None, _process_target(
+            target,
+            config=config,
+            compiled=compiled,
+            backup_dir_override=backup_dir_override,
+            dry_run=dry_run,
+        )
+    except Exception as error:  # noqa: BLE001
+        _log_target_failure(target)
+        return str(error), []
+
+
+def _log_target_failure(target: pathlib.Path) -> None:
+    logger.exception(
+        "%s: 処理失敗。後続ターゲットは続行します。"
+        "原本とバックアップの所在・以下の原因を確認し、修正後にこのターゲットだけでrepack-archiveを再実行してください。",
+        target,
+    )
+
+
 def _process_target(
     target: pathlib.Path,
     *,
     config: RepackConfig,
     compiled: _CompiledRules,
     backup_dir_override: pathlib.Path | None,
-    no_trash: bool,
     dry_run: bool,
 ) -> list[EntryFailure]:
     """1 つの TARGET を処理する。失敗時は作業ディレクトリを削除し原本を戻す。
@@ -336,7 +465,7 @@ def _process_target(
     is_archive = target.is_file()
     is_pdf = is_archive and target.suffix.lower() == ".pdf"
 
-    bk_root = backup_dir_override if backup_dir_override is not None else parent / _BACKUP_DIR_NAME
+    bk_root = _backup_root(target, backup_dir_override)
     bk_entry = bk_root / target.name
     if not dry_run:
         bk_root.mkdir(parents=True, exist_ok=True)
@@ -374,10 +503,6 @@ def _process_target(
             else:
                 entry_failures.extend(_copy_filtered(source_for_extract, work_dir, compiled))
 
-        removed_conditionally = False
-        if not dry_run:
-            removed_conditionally = _remove_conditionally_ignored_directories(work_dir, compiled)
-
         # 4. 画像変換 (rename_rules はアーカイブ内エントリへ適用しない)
         if not dry_run:
             result = imageconverter.convert_directory(
@@ -396,10 +521,6 @@ def _process_target(
 
         if not dry_run:
             _flatten_single_root(work_dir)
-            removed_directories = _remove_ignored_directories(work_dir, compiled)
-            _flatten_single_root(work_dir)
-            if (removed_directories or removed_conditionally) and not any(work_dir.iterdir()):
-                raise ValueError("対象ファイルが0件のためスキップします")
 
         # 6. 無圧縮 ZIP 作成 (出力 stem は rename_rules 適用後)
         zip_path = parent / f"{stem}.zip"
@@ -421,37 +542,30 @@ def _process_target(
     if not dry_run and work_dir is not None:
         shutil.rmtree(work_dir, ignore_errors=True)
 
-    # 8. バックアップのゴミ箱送り (警告/失敗があれば欠落の可能性があるため原本を保持する)
-    if not dry_run and not no_trash:
-        if entry_failures:
-            logger.warning(
-                (
-                    "エントリ警告/失敗が %d 件あったためバックアップを保持する: %s。"
-                    "出力ZIPと原本を比較し、欠損がなければこのバックアップを手動で削除できます。"
-                ),
-                len(entry_failures),
-                bk_entry,
-            )
-        else:
-            try:
-                send2trash.send2trash(str(bk_entry))
-                logger.info("trash: %s", bk_entry)
-            except OSError as e:
-                logger.warning(
-                    ("ゴミ箱送り失敗: %s (%s)。出力ZIPの内容を確認し、不要ならこのバックアップを手動で削除してください。"),
-                    bk_entry,
-                    e,
-                )
-
-    if not dry_run and not no_trash and bk_root.exists():
-        try:
-            if not any(bk_root.iterdir()):
-                bk_root.rmdir()
-        except OSError:
-            pass
-
-    logger.info("")
     return entry_failures
+
+
+def _trash_backup(backup: pathlib.Path, failures: list[EntryFailure]) -> None:
+    if failures:
+        logger.warning(
+            (
+                "エントリ警告/失敗が %d 件あったためバックアップを保持する: %s。"
+                "出力ZIPと原本を比較し、欠損がなければこのバックアップを手動で削除できます。"
+            ),
+            len(failures),
+            backup,
+        )
+        return
+
+    try:
+        send2trash.send2trash(str(backup))
+        logger.info("trash: %s", backup)
+    except OSError as error:
+        logger.warning(
+            "ゴミ箱送り失敗: %s (%s)。出力ZIPの内容を確認し、不要ならこのバックアップを手動で削除してください。",
+            backup,
+            error,
+        )
 
 
 def _check_truncated_zip(target: pathlib.Path) -> None:
@@ -587,8 +701,27 @@ def _prepare_archive_entry(
             entry_path,
         )
         return None
-    ignore_path = normalized + "/" if is_dir else normalized
-    return None if compiled.should_ignore_entry(ignore_path) else normalized
+    if not is_dir and compiled.should_ignore_file(pathlib.PurePosixPath(normalized).name):
+        return None
+    return normalized
+
+
+def _archive_filter_entries(
+    entries: typing.Iterable[tuple[str, bool]], compiled: _CompiledRules
+) -> typing.Iterator[tuple[pathlib.PurePath, bool]]:
+    for name, is_dir in entries:
+        normalized = name.rstrip("/") if is_dir else name
+        if normalized and pytilpack.zipfile.is_safe_relative_path(normalized):
+            path = pathlib.PurePath(normalized)
+            if is_dir or not compiled.should_ignore_file(path.name):
+                yield path, is_dir
+
+
+def _excluded_entry(normalized: str, *, is_dir: bool, excluded: set[pathlib.PurePath]) -> bool:
+    if not excluded:
+        return False
+    path = pathlib.PurePath(normalized)
+    return _under_excluded(path if is_dir else path.parent, excluded)
 
 
 def _record_extraction_failure(archive: pathlib.Path, entry_path: str, error: OSError, failures: list[EntryFailure]) -> None:
@@ -626,25 +759,24 @@ def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledR
     """
     dest.mkdir(parents=True, exist_ok=True)
     failures: list[EntryFailure] = []
-    target_count = 0
+    target_count = file_count = 0
     with zipfile.ZipFile(archive) as zf:
-        infos = list(
-            natsort.natsorted(
-                zf.infolist(),
-                key=lambda i: pytilpack.zipfile.decode_zipinfo_filename(i) or "￿",
-            )
+        infos = [(info, pytilpack.zipfile.decode_zipinfo_filename(info) or "") for info in zf.infolist()]
+        infos = list(natsort.natsorted(infos, key=lambda item: item[1] or "￿"))
+        excluded = compiled.excluded_directories(
+            _archive_filter_entries(((name, info.is_dir() or name.endswith("/")) for info, name in infos), compiled)
         )
         with tqdm.tqdm(total=len(infos), desc="extract", unit="file", ascii=True, ncols=100) as pbar:
-            for info in infos:
+            for info, entry_path in infos:
                 pbar.update(1)
-                entry_path = pytilpack.zipfile.decode_zipinfo_filename(info)
                 if not entry_path:
                     continue
                 is_dir = info.is_dir() or entry_path.endswith("/")
                 normalized = _prepare_archive_entry(archive, entry_path, is_dir=is_dir, compiled=compiled, failures=failures)
-                if normalized is None:
+                if normalized is None or _excluded_entry(normalized, is_dir=is_dir, excluded=excluded):
                     continue
                 target_count += 1
+                file_count += not is_dir
                 try:
                     out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                     if out_path is None:
@@ -653,7 +785,7 @@ def _extract_zip(archive: pathlib.Path, dest: pathlib.Path, compiled: _CompiledR
                         shutil.copyfileobj(src, fp)
                 except OSError as e:
                     _record_extraction_failure(archive, entry_path, e, failures)
-    if target_count == 0:
+    if target_count == 0 or (excluded and file_count == 0):
         raise ValueError("対象ファイルが0件のためスキップします")
     return failures
 
@@ -674,11 +806,21 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
     libarchive = _load_libarchive()
     count = 0
     with libarchive.file_reader(str(archive)) as reader:
-        for _ in reader:
-            count += 1
+
+        def names() -> typing.Iterator[tuple[str, bool]]:
+            nonlocal count
+            for entry in reader:
+                count += 1
+                yield entry.pathname or "", entry.isdir
+
+        if compiled.ignore_dir_patterns or compiled.conditional_ignore_dirs:
+            excluded = compiled.excluded_directories(_archive_filter_entries(names(), compiled))
+        else:
+            count = sum(1 for _ in reader)
+            excluded = set()
     dest.mkdir(parents=True, exist_ok=True)
     failures: list[EntryFailure] = []
-    target_count = 0
+    target_count = file_count = 0
     with (
         tqdm.tqdm(total=count, desc="extract", unit="file", ascii=True, ncols=100) as pbar,
         libarchive.file_reader(str(archive)) as reader,
@@ -690,9 +832,10 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
                 continue
             is_dir = entry.isdir
             normalized = _prepare_archive_entry(archive, entry_path, is_dir=is_dir, compiled=compiled, failures=failures)
-            if normalized is None:
+            if normalized is None or _excluded_entry(normalized, is_dir=is_dir, excluded=excluded):
                 continue
             target_count += 1
+            file_count += not is_dir
             try:
                 out_path = _create_extraction_path(dest, normalized, is_dir=is_dir)
                 if out_path is None:
@@ -702,7 +845,7 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
                         fp.write(block)
             except OSError as e:
                 _record_extraction_failure(archive, entry_path, e, failures)
-    if target_count == 0:
+    if target_count == 0 or (excluded and file_count == 0):
         raise ValueError("対象ファイルが0件のためスキップします")
     return failures
 
@@ -716,20 +859,25 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
     """
     dest.mkdir(parents=True, exist_ok=True)
     failures: list[EntryFailure] = []
-    target_count = 0
-    items = list(natsort.natsorted(src.rglob("*"), key=lambda p: p.relative_to(src).as_posix()))
-    for item in items:
-        if compiled.should_ignore_path(item, root=src):
+    target_count = file_count = 0
+    candidates = [
+        (item.relative_to(src), item.is_dir())
+        for item in src.rglob("*")
+        if item.is_dir() or (item.is_file() and not compiled.should_ignore_file(item.name))
+    ]
+    excluded = compiled.excluded_directories(iter(candidates))
+    for rel, is_dir in natsort.natsorted(candidates, key=lambda item: item[0].as_posix()):
+        if _under_excluded(rel if is_dir else rel.parent, excluded):
             continue
         target_count += 1
-        rel = item.relative_to(src)
+        file_count += not is_dir
         try:
             target = dest / rel
-            if item.is_dir():
+            if is_dir:
                 target.mkdir(parents=True, exist_ok=True)
-            elif item.is_file():
+            else:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, target)
+                shutil.copy2(src / rel, target)
         except OSError as e:
             failures.append((rel.as_posix(), "error", str(e)))
             logger.warning(
@@ -742,45 +890,9 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
                 rel,
                 e,
             )
-    if target_count == 0:
+    if target_count == 0 or (excluded and file_count == 0):
         raise ValueError("対象ファイルが0件のためスキップします")
     return failures
-
-
-def _remove_conditionally_ignored_directories(work_dir: pathlib.Path, compiled: _CompiledRules) -> bool:
-    if not compiled.conditional_ignore_dirs:
-        return False
-    siblings: dict[pathlib.Path, list[pathlib.Path]] = {}
-    for path in work_dir.rglob("*"):
-        if path.is_dir():
-            siblings.setdefault(path.parent, []).append(path)
-
-    selected = {
-        path
-        for directories in siblings.values()
-        for path in directories
-        if any(
-            pattern.search(path.name) and any(other != path and condition.search(other.name) for other in directories)
-            for pattern, condition in compiled.conditional_ignore_dirs
-        )
-    }
-    for path in sorted(selected, key=lambda item: len(item.parts), reverse=True):
-        shutil.rmtree(path)
-    return bool(selected)
-
-
-def _remove_ignored_directories(work_dir: pathlib.Path, compiled: _CompiledRules) -> bool:
-    candidates = sorted(
-        (path for path in work_dir.rglob("*") if path.is_dir()),
-        key=lambda path: len(path.parts),
-        reverse=True,
-    )
-    removed = False
-    for path in candidates:
-        if any(pattern.search(path.name) for pattern in compiled.ignore_dir_patterns):
-            shutil.rmtree(path)
-            removed = True
-    return removed
 
 
 def _flatten_single_root(work_dir: pathlib.Path) -> None:

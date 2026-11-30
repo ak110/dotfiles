@@ -1,7 +1,11 @@
 # pylint: disable=protected-access
 
+import contextlib
 import pathlib
+import subprocess
 import sys
+import types
+import typing
 import zipfile
 
 import pytest
@@ -47,6 +51,19 @@ class TestConditionalDirectoryExclusion:
             encoding="utf-8",
         )
 
+        create_path = repack_archive._create_extraction_path
+        copy_file = repack_archive.shutil.copy2
+
+        def check_extraction(dest: pathlib.Path, normalized: str, *, is_dir: bool) -> pathlib.Path | None:
+            assert normalized not in {"series/one/JpG/drop.txt", "raw/drop.txt", "trash/drop.txt"}
+            return create_path(dest, normalized, is_dir=is_dir)
+
+        def check_copy(source_path: pathlib.Path, dest: pathlib.Path) -> str | pathlib.Path:
+            assert source_path.name != "drop.txt"
+            return copy_file(source_path, dest)
+
+        monkeypatch.setattr(repack_archive, "_create_extraction_path", check_extraction)
+        monkeypatch.setattr(repack_archive.shutil, "copy2", check_copy)
         assert _run_main(monkeypatch, ["--no-trash", "--config", str(config), str(source)]) == 0
         assert _zip_entries(tmp_path / "book.zip") == {
             "cover.txt",
@@ -467,3 +484,106 @@ class TestProcessDirectory:
         assert exit_code == 0
         assert len(trashed) == 1
         assert trashed[0].endswith("book")
+
+
+class TestParallelTargets:
+    def test_parallel_cli_continues_after_failed_target(self, tmp_path: pathlib.Path) -> None:
+        first = tmp_path / "first.cbz"
+        second = tmp_path / "second.cbz"
+        broken = tmp_path / "broken.cbz"
+        _make_zip(first, {"first.txt": b"first"})
+        _make_tar(second, {"second.txt": b"second"})
+        original = b"PK\x03\x04truncated"
+        broken.write_bytes(original)
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytools._internal.repack_archive_cli",
+                "--jobs",
+                "2",
+                "--no-trash",
+                str(first),
+                str(broken),
+                str(second),
+            ],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+
+        assert result.returncode == 1, result.stderr.decode(errors="replace")
+        assert broken.read_bytes() == original
+        assert _zip_entries(tmp_path / "first.zip") == {"first.txt"}
+        assert _zip_entries(tmp_path / "second.zip") == {"second.txt"}
+        assert (tmp_path / "bk" / first.name).is_file()
+        assert (tmp_path / "bk" / second.name).is_file()
+
+    def test_parallel_sends_same_basename_backups_to_trash_in_caller(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sources = [tmp_path / folder / "book.cbz" for folder in ("one", "two")]
+        backups = []
+        for source in sources:
+            source.parent.mkdir()
+            _make_zip(source, {"keep.txt": source.parent.name.encode()})
+            backups.append(source.parent / "bk" / source.name)
+        received: list[pathlib.Path] = []
+        in_worker = False
+
+        def run_workers(
+            worker: typing.Callable[[pathlib.Path], object], targets: list[pathlib.Path]
+        ) -> typing.Iterator[object]:
+            nonlocal in_worker
+            for target in targets:
+                in_worker = True
+                try:
+                    result = worker(target)
+                finally:
+                    in_worker = False
+                yield result
+
+        @contextlib.contextmanager
+        def pool(**_kwargs: object) -> typing.Generator[types.SimpleNamespace]:
+            yield types.SimpleNamespace(map=run_workers)
+
+        def trash_in_caller(path: str) -> None:
+            assert not in_worker
+            received.append(pathlib.Path(path))
+            assert all(backup.is_file() for backup in backups)
+
+        monkeypatch.setattr(repack_archive.concurrent.futures, "ProcessPoolExecutor", pool)
+        monkeypatch.setattr(repack_archive.send2trash, "send2trash", trash_in_caller)
+
+        assert _run_main(monkeypatch, ["--jobs", "2", *map(str, sources)]) == 0
+
+        assert received == backups
+        for original, backup in zip(sources, backups, strict=True):
+            with zipfile.ZipFile(backup) as zf, zipfile.ZipFile(original.with_suffix(".zip")) as output:
+                expected = original.parent.name.encode()
+                assert zf.read("keep.txt") == expected
+                assert output.read("keep.txt") == expected
+
+    def test_shared_backup_path_collision_rejected_before_moving_targets(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first = tmp_path / "one" / "book.cbz"
+        second = tmp_path / "two" / "book.cbz"
+        for target in (first, second):
+            target.parent.mkdir()
+            _make_zip(target, {"keep.txt": b"keep"})
+        backup = tmp_path / "backup"
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["repack-archive", "--jobs", "2", "--backup-dir", str(backup), str(first), str(second)],
+        )
+
+        with pytest.raises(ValueError, match="並列処理の対象パスが重なります"):
+            repack_archive.main()
+
+        assert not backup.exists()
+        for target in (first, second):
+            assert _zip_entries(target) == {"keep.txt"}
+            assert not target.with_suffix(".zip").exists()
