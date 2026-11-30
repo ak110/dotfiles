@@ -58,9 +58,12 @@ WIの要求内で編集先を加える判断と、要求を超える場合の通
 5. 統合の準備と最終化: 実装を伴う対象は実行レビューの受理の後に、実装やマージを伴わない対象は採否の確定の後に、本手順を行う。
    - レーン専用の資源を使う場合は、`agent-toolkit:atk-mode/roles/exec.parent.md`と`agent-toolkit:atk-mode/playbooks/lane-receipt.md`の検収に、完成条件証拠の受領時の受理記録を使う。
      完成条件の意味の検収は`agent-toolkit:atk-mode/references/review-record-acceptance.md`に従い、変更の影響を受ける条件と未検収の部分だけに行う。
-   - `agent-toolkit:atk-mode/roles/lane-integration.subagent.md`の契約に従い、検収済みのHEAD、全計画、WI、採否、受理した返却ファイルと`レビューHEAD`の組から統合入力を確定する。
-   - 複数レーンの実行では、統合入力を確定した後に`agent-toolkit:atk-mode/roles/exec.subagent.md`「出力」の`UWI保存状況`を含む`統合準備完了`を返す。
+   - `agent-toolkit:atk-mode/roles/lane-integration.subagent.md`の契約に従い、検収済みのHEAD、全計画、WI、採否、受理した返却ファイルと`レビューHEAD`の組から統合の準備をする。
+   - 複数レーンの実行では、準備を終えた後に`agent-toolkit:atk-mode/roles/exec.subagent.md`「出力」の`UWI保存状況`を含む`統合準備完了`を返す。
      該当する回答と事後承認についてメインのUWIの保存とファイル名を受け取り、`統合許可`を受けてから統合へ進む（依存の条件とUWIの保存をメインが確かめるため。統合先のHEADの更新は`atk lane integrate`が1レーンずつに限る）。
+   - 統合候補を受理するための最終検証は、実行レビューと必要な修正確認が収束し、その経路で必要な統合許可、最新の統合先への追随、プロジェクト固有の準備がそろってから、確定した統合入力で実行する。
+     検証の範囲と受理条件は`agent-toolkit:atk-mode/references/lane-integration-format.md`の`verification`とプロジェクト規範に従う。
+     検証に失敗するか統合入力が変わったら、影響を受ける成功を使わず、既存の再確認と再レビューの要否判定へ戻る。
    - `atk lane integrate`で統合、計画の保存、WIの終了処理を最終化し、`phase: finalized`を確かめてから通常の`統合完了`の形式だけをメインへ返す。
      `git-integrated`は最終化の途中の段階であり、計画の保存とWIの採否まで終えた`finalized`で完了とする。
    - 対象worktreeへ直接実装している場合は、既存の受領の確認を終えた後に呼び出し側の計画の保存、WIの終了、公開工程へ戻る。
@@ -126,7 +129,7 @@ WIか計画の本文と管理表の応答が一致しない場合は管理表の
 検証の枠取得待ちと本体は実行記録・pyfltrの公開timingを使い、全体時間からの引き算で求めない。
 並行区間の重なりと未観測を分け、最長経路と直列の統合・待ちを確かめる。
 
-統合許可を待つ間に、受理したレビューHEAD、全ての計画とWI、検証のargv、適格な成功のrecord、最終化のargvを既存のmanifestへ準備する。
+統合許可を待つ間に、受理したレビューHEAD、全ての計画とWI、検証のargv、既にある適格な成功記録、最終化のargvを既存のmanifestへ準備する。
 共有hookなど複数のレーンの進行を妨げる不良は、解除に必要な最小範囲の修正を呼び出し側の即時対応の契約へ渡し、同じレーンに属する無関係な全作業の終了と束ねて待たせない。
 独立文脈レビュー、所有、必須の検証は保つ。
 
