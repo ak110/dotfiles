@@ -1,0 +1,477 @@
+import datetime
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+from agent_toolkit import atk
+from agent_toolkit._atk import lane_activity, managed_temp
+from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_worktree
+from agent_toolkit._common import process_identity
+from agent_toolkit._git import worktrees
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.git_repository import leaf_git_commands  # noqa: F401  # pylint: disable=unused-import
+
+pytestmark = [pytest.mark.windows, pytest.mark.usefixtures("leaf_git_commands")]
+
+
+class _Interrupted(Exception):
+    pass
+
+
+@pytest.fixture(autouse=True, name="scan_processes")
+def _scan_processes(monkeypatch: pytest.MonkeyPatch):
+    original = lane_activity._external_process_paths  # pylint: disable=protected-access
+    monkeypatch.setattr(lane_activity, "_external_process_paths", lambda: iter(()))
+    return original
+
+
+@pytest.fixture(name="repo")
+def _repo(tmp_path: pathlib.Path) -> pathlib.Path:
+    return git_repository.init_repository(
+        tmp_path / "repo",
+        initial_branch="main",
+        files={"tracked.txt": "initial\n", ".gitignore": "*.ignored\n"},
+        commit_message="initial",
+    )
+
+
+def _target(name: str = "trial") -> pathlib.Path:
+    return paths.temp_root() / name
+
+
+def _retry() -> list[trial_worktree.Result]:
+    root, state = paths.temp_root(), paths.state_root()
+    with sweep_lock.sweep_access(root, state) as acquired:
+        assert acquired
+        return trial_worktree.retry_locked(state)
+
+
+def _one_retry() -> trial_worktree.Result:
+    results = _retry()
+    assert len(results) == 1
+    return results[0]
+
+
+def _assert_removed(repo: pathlib.Path, trial: trial_worktree.Trial) -> None:
+    assert not os.path.lexists(trial.path)
+    assert all(entry.path != trial.path for entry in worktrees.list_worktrees(repo))
+    if trial.ref:
+        assert git_repository.run_git(repo, "show-ref", "--verify", "--quiet", trial.ref, check=False).returncode == 1
+
+
+def _interrupt_after(monkeypatch: pytest.MonkeyPatch, verb: str) -> None:
+    invoke = trial_worktree._git  # pylint: disable=protected-access
+
+    def interrupt_after(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
+        result = invoke(repo, *args, allowed=allowed)
+        if args[:2] == ("worktree", verb):
+            raise _Interrupted(verb)
+        return result
+
+    monkeypatch.setattr(trial_worktree, "_git", interrupt_after)
+
+
+@pytest.mark.parametrize(("branch", "hold"), [(False, False), (True, False), (True, True)])
+def test_interrupted_creation_recovers_only_the_unfinished_trial(repo, monkeypatch, branch, hold):
+    owner: process_identity.ProcessIdentity | None = None
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as process:
+        try:
+            owner = process_identity.ProcessIdentity.of(process.pid)
+            assert owner is not None and owner.exists()
+            with monkeypatch.context() as patch:
+                _interrupt_after(patch, "add")
+                with pytest.raises(_Interrupted, match="add"):
+                    trial_worktree.create(repo, _target(), branch=branch, owner=owner, hold=hold)
+            assert not _retry()[0].removed
+        finally:
+            process.terminate()
+    assert owner is not None and not owner.exists()
+    assert _target() in trial_worktree.protected_paths(paths.state_root())
+    assert _retry() == [trial_worktree.Result(_target(), True)]
+    assert not _target().exists()
+    assert git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/main"
+    assert [entry.path for entry in worktrees.list_worktrees(repo)] == [repo]
+    assert not _retry()
+
+
+def test_retry_does_not_remove_replacement_worktree_without_registration_proof(repo, monkeypatch):
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as owner:
+        try:
+            identity = process_identity.ProcessIdentity.of(owner.pid)
+            assert identity is not None
+            with monkeypatch.context() as patch:
+                _interrupt_after(patch, "add")
+                with pytest.raises(_Interrupted):
+                    trial_worktree.create(repo, _target(), owner=identity)
+        finally:
+            owner.terminate()
+    git_repository.run_git(repo, "worktree", "unlock", str(_target()))
+    git_repository.run_git(repo, "worktree", "remove", str(_target()))
+    git_repository.run_git(repo, "worktree", "add", "--detach", str(_target()))
+    outcome = _one_retry()
+    assert not outcome.removed and "証拠" in outcome.reason
+    assert _target().is_dir()
+    assert _target() in trial_worktree.protected_paths(paths.state_root())
+
+
+def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(repo, monkeypatch):
+    target = _target()
+    invoke = trial_worktree._git  # pylint: disable=protected-access
+
+    def interrupt_before_add(path, *args, **kwargs):
+        if args[:2] == ("worktree", "add"):
+            raise _Interrupted
+        return invoke(path, *args, **kwargs)
+
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as owner:
+        try:
+            identity = process_identity.ProcessIdentity.of(owner.pid)
+            assert identity is not None
+            with monkeypatch.context() as patch:
+                patch.setattr(trial_worktree, "_git", interrupt_before_add)
+                with pytest.raises(_Interrupted):
+                    trial_worktree.create(repo, target, branch=True, hold=True, owner=identity)
+        finally:
+            owner.terminate()
+
+    refs = git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads/atk-trial/")
+    assert refs and not target.exists()
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_activity, "_external_process_paths", lambda: iter([(target, "作成中のGit子プロセス")]))
+        result = _one_retry()
+        assert not result.removed and "Git子プロセス" in result.reason
+        assert git_repository.git_output(repo, "rev-parse", refs) == git_repository.git_output(repo, "rev-parse", "main")
+    assert _retry() == [trial_worktree.Result(target, True)]
+    assert not git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads/atk-trial/")
+
+
+def test_ref_checkpoint_retries_without_removing_other_worktrees(repo, monkeypatch):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    ref = trial.ref
+    assert ref is not None
+    oid = git_repository.git_output(repo, "rev-parse", ref)
+    with monkeypatch.context() as patch:
+        _interrupt_after(patch, "remove")
+        with pytest.raises(_Interrupted, match="remove"):
+            trial_worktree.finish(trial.id)
+    assert not trial.path.exists()
+    assert git_repository.git_output(repo, "rev-parse", ref) == oid
+    other = _target("other")
+    git_repository.run_git(repo, "worktree", "add", str(other), ref.removeprefix("refs/heads/"))
+    result = _one_retry()
+    assert not result.removed and "使用" in result.reason
+    assert other.is_dir()
+    assert git_repository.git_output(repo, "rev-parse", ref) == oid
+    git_repository.run_git(repo, "worktree", "remove", str(other))
+    assert _retry() == [trial_worktree.Result(trial.path, True)]
+    _assert_removed(repo, trial)
+    assert not _retry()
+
+
+def test_ref_checkpoint_preserves_a_ref_changed_after_remove(repo, monkeypatch):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    ref = trial.ref
+    assert ref is not None
+    with monkeypatch.context() as patch:
+        _interrupt_after(patch, "remove")
+        with pytest.raises(_Interrupted):
+            trial_worktree.finish(trial.id)
+    new_commit = git_repository.commit_all(repo, "mainの後発コミット")
+    git_repository.run_git(repo, "update-ref", ref, new_commit)
+    result = _one_retry()
+    assert not result.removed and "OID" in result.reason
+    assert git_repository.git_output(repo, "rev-parse", ref) == new_commit
+    assert git_repository.git_output(repo, "rev-parse", "main") == new_commit
+
+
+def test_ref_checkpoint_preserves_detached_rebase_using_the_ref(repo, monkeypatch):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    ref = trial.ref
+    assert ref is not None
+    (trial.path / "tracked.txt").write_text("試行の変更\n", encoding="utf-8")
+    synthetic = git_repository.commit_all(trial.path, "試行の変更")
+    (repo / "tracked.txt").write_text("本流の変更\n", encoding="utf-8")
+    git_repository.commit_all(repo, "本流の変更")
+    with monkeypatch.context() as patch:
+        _interrupt_after(patch, "remove")
+        with pytest.raises(_Interrupted):
+            trial_worktree.finish(trial.id, discard=True)
+    other = _target("rebasing")
+    git_repository.run_git(repo, "worktree", "add", str(other), ref.removeprefix("refs/heads/"))
+    assert git_repository.run_git(other, "rebase", "main", check=False).returncode == 1
+    assert git_repository.run_git(other, "symbolic-ref", "--quiet", "HEAD", check=False).returncode == 1
+    result = _one_retry()
+    assert not result.removed and "Git操作中" in result.reason
+    assert git_repository.git_output(repo, "rev-parse", ref) == synthetic
+    git_repository.run_git(other, "rebase", "--abort")
+    git_repository.run_git(repo, "worktree", "remove", str(other))
+    assert _retry() == [trial_worktree.Result(trial.path, True)]
+    _assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize(
+    ("kind", "discard"),
+    [
+        ("tracked", False),
+        ("untracked", False),
+        ("empty", False),
+        ("nested", True),
+        ("lock", True),
+        ("index-lock", True),
+        ("assume-unchanged", True),
+        ("shared", True),
+    ],
+)
+def test_preserves_unknown_or_protected_work_even_on_explicit_finish(repo, kind, discard):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    target = trial.path
+    assert trial.ref is not None
+    tracked = target / "tracked.txt"
+    if kind == "tracked":
+        tracked.write_text("残す変更", encoding="utf-8")
+    elif kind == "untracked":
+        (target / "untracked.txt").write_text("残す変更", encoding="utf-8")
+    elif kind == "empty":
+        (target / "new-empty").mkdir()
+    elif kind == "nested":
+        git_repository.init_repository(target / "nested", commit_message="別の履歴")
+    elif kind == "lock":
+        git_repository.run_git(repo, "worktree", "lock", str(target))
+    elif kind == "index-lock":
+        path = pathlib.Path(git_repository.git_output(target, "rev-parse", "--absolute-git-dir"))
+        (path / "index.lock").touch()
+    elif kind == "shared":
+        git_repository.run_git(repo, "symbolic-ref", "refs/heads/shared", trial.ref)
+    else:
+        tracked.write_text("隠れた変更", encoding="utf-8")
+        git_repository.run_git(target, "update-index", "--assume-unchanged", "tracked.txt")
+    result = trial_worktree.finish(trial.id, discard=discard)
+    assert not result.removed, result
+    assert target.is_dir()
+    assert git_repository.git_output(repo, "rev-parse", trial.ref) == git_repository.git_output(repo, "rev-parse", "main")
+    if kind in {"tracked", "assume-unchanged"}:
+        assert tracked.read_text(encoding="utf-8").endswith("変更")
+
+
+@pytest.mark.parametrize("branch", [False, True])
+def test_finish_removes_clean_trial_but_not_main_or_unregistered_worktree(repo, branch):
+    unrelated = _target("unregistered")
+    git_repository.run_git(repo, "worktree", "add", "--detach", str(unrelated))
+    initial = git_repository.git_output(repo, "rev-parse", "main")
+    trial = trial_worktree.create(repo, _target("空白を含む trial"), branch=branch)
+    assert trial_worktree.finish(trial.id).removed
+    _assert_removed(repo, trial)
+    assert git_repository.git_output(repo, "rev-parse", "main") == initial
+    assert sorted(entry.path for entry in worktrees.list_worktrees(repo)) == sorted([repo, unrelated])
+
+
+@pytest.mark.parametrize("later_change", [False, True])
+def test_discard_records_exact_synthetic_and_tracked_state(repo, monkeypatch, later_change):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    assert trial.ref is not None
+    synthetic = git_repository.commit_all(trial.path, "未統合の合成コミット")
+    tracked = trial.path / "tracked.txt"
+    tracked.write_text("合成コミットに続く差分", encoding="utf-8")
+    with monkeypatch.context() as patch:
+        invoke = trial_worktree._git  # pylint: disable=protected-access
+
+        def interrupt_before(path, *args, **kwargs):
+            if args[:2] == ("worktree", "remove"):
+                raise _Interrupted
+            return invoke(path, *args, **kwargs)
+
+        patch.setattr(trial_worktree, "_git", interrupt_before)
+        with pytest.raises(_Interrupted):
+            trial_worktree.finish(trial.id, discard=True)
+    if later_change:
+        tracked.write_text("後発の変更", encoding="utf-8")
+        result = trial_worktree.finish(trial.id, discard=True)
+        assert not result.removed and "処分状態" in result.reason
+        assert tracked.read_text(encoding="utf-8") == "後発の変更"
+        assert git_repository.git_output(repo, "rev-parse", trial.ref) == synthetic
+        assert not _retry()[0].removed
+    else:
+        assert _retry() == [trial_worktree.Result(trial.path, True)]
+        _assert_removed(repo, trial)
+
+
+@pytest.mark.cpu_limit(1.3, reason="同じ試行をcwdにする実OSプロセスを走査し、離脱後の再試行と対比する")
+def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes, monkeypatch):
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as consumer:
+        try:
+            identity = process_identity.ProcessIdentity.of(consumer.pid)
+            assert identity is not None
+            trial = trial_worktree.create(repo, _target(), hold=True, consumers=(identity,))
+            assert "所有" in _retry()[0].reason
+            assert "消費" in trial_worktree.finish(trial.id).reason
+            assert "消費プロセス" in trial_worktree.finish(trial.id, consumed=True).reason
+            assert trial.path.is_dir()
+        finally:
+            consumer.terminate()
+    with monkeypatch.context() as patch:
+        patch.setattr(lane_activity, "_external_process_paths", scan_processes)
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=trial.path) as reader:
+            try:
+                assert "使用中" in _retry()[0].reason
+            finally:
+                reader.terminate()
+    assert _retry() == [trial_worktree.Result(trial.path, True)]
+
+
+def test_explicit_hold_survives_owner_exit(repo):
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as owner:
+        try:
+            identity = process_identity.ProcessIdentity.of(owner.pid)
+            assert identity is not None
+            trial = trial_worktree.create(repo, _target(), hold=True, owner=identity)
+            assert "所有" in trial_worktree.finish(trial.id, consumed=True).reason
+        finally:
+            owner.terminate()
+    assert "消費完了" in _retry()[0].reason
+    assert trial_worktree.finish(trial.id, consumed=True).removed
+    _assert_removed(repo, trial)
+
+
+def test_mismatched_expected_path_does_not_release_either_trial(repo):
+    first = trial_worktree.create(repo, _target("first"), hold=True)
+    second = trial_worktree.create(repo, _target("second"), hold=True)
+    rejected = trial_worktree.finish(first.id, expected_path=second.path, consumed=True, discard=True)
+    assert not rejected.removed and "期待した試行パス" in rejected.reason
+    assert first.path.is_dir() and second.path.is_dir()
+    assert not trial_worktree.finish(first.id, expected_path=first.path).removed
+    assert trial_worktree.finish(first.id, expected_path=first.path, consumed=True).removed
+    assert second.path.is_dir()
+
+
+def test_ignored_outputs_are_discarded_but_untracked_needs_explicit_discard(repo):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    (trial.path / "build.ignored").write_text("生成物", encoding="utf-8")
+    (trial.path / "cache").mkdir()
+    (trial.path / "cache" / "nested.ignored").write_text("生成物", encoding="utf-8")
+    assert trial_worktree.finish(trial.id).removed
+    _assert_removed(repo, trial)
+
+    kept = trial_worktree.create(repo, _target("kept"))
+    (kept.path / "note.txt").write_text("試験の入力", encoding="utf-8")
+    (kept.path / "empty").mkdir()
+    assert not trial_worktree.finish(kept.id).removed
+    assert (kept.path / "note.txt").is_file()
+    assert not _one_retry().removed
+    assert trial_worktree.finish(kept.id, discard=True).removed
+    _assert_removed(repo, kept)
+
+
+def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(repo, monkeypatch):
+    now = datetime.datetime.now(datetime.UTC)
+    monkeypatch.setattr(resources, "process_references", lambda: [])
+    lane = repo.parent / "lane-body"
+    git_repository.run_git(repo, "worktree", "add", "-b", "lane-branch", str(lane))
+    (lane / "tracked.txt").write_text("レーン本体の未統合の変更\n", encoding="utf-8")
+    lane_commit = git_repository.commit_all(lane, "レーン本体の未統合コミット")
+    main_head = git_repository.git_output(repo, "rev-parse", "main")
+    area = managed_temp.resolve_session_temp("trial-owner")
+    owners = []
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
+        identity = process_identity.ProcessIdentity.of(owner.pid)
+        assert identity is not None
+        finished = trial_worktree.create(repo, area / "finished", branch=True, owner=identity)
+        (finished.path / "build.ignored").write_text("生成物", encoding="utf-8")
+        held = trial_worktree.create(repo, area / "held", owner=identity, hold=True)
+        owners.append(identity)
+        owner.communicate(timeout=10)
+    (area / sweep.OWNER_FILE).write_text(str(owners[0].pid), encoding="ascii")
+
+    def age() -> None:
+        stamp = (now - datetime.timedelta(days=3)).timestamp()
+        for item in [*area.rglob("*"), area]:
+            os.utime(item, (stamp, stamp), follow_symlinks=False)
+
+    age()
+    result = managed_temp.sweep_managed_temp(now=now, force=True)
+
+    assert not result.failed
+    assert finished.path in result.deleted and held.path not in result.deleted
+    _assert_removed(repo, finished)
+    assert held.path.is_dir()
+    age()
+    assert not managed_temp.sweep_managed_temp(now=now, force=True).deleted
+    assert held.path.is_dir()
+    assert trial_worktree.finish(held.id, consumed=True, expected_path=held.path).removed
+    _assert_removed(repo, held)
+    assert git_repository.git_output(repo, "rev-parse", "main") == main_head
+    assert git_repository.git_output(repo, "rev-parse", "lane-branch") == lane_commit
+    assert sorted(entry.path for entry in worktrees.list_worktrees(repo)) == sorted([repo, lane])
+    assert not _retry()
+
+
+def test_cli_creates_and_finishes_trial_owned_by_given_process(repo, capsys):
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
+        target = _target("cli")
+        with pytest.raises(SystemExit, match="0"):
+            atk.main(["trial-worktree", "create", str(target), "--repo", str(repo), "--owner-pid", str(owner.pid)])
+        created = json.loads(capsys.readouterr().out)
+        assert created["path"] == str(target) and created["ref"] is None
+        assert git_repository.git_output(target, "rev-parse", "HEAD") == git_repository.git_output(repo, "rev-parse", "main")
+        with pytest.raises(SystemExit) as rejected:
+            atk.main(["trial-worktree", "finish", created["id"], "--expected-path", str(target)])
+        assert rejected.value.code == 1
+        assert "所有プロセス" in json.loads(capsys.readouterr().out)["reason"]
+        owner.communicate(timeout=10)
+    with pytest.raises(SystemExit) as finished:
+        atk.main(["trial-worktree", "finish", created["id"], "--expected-path", str(target)])
+    assert finished.value.code == 0
+    assert json.loads(capsys.readouterr().out)["removed"]
+    assert not target.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクの作成に権限が要る")
+def test_discard_removes_dependency_links_without_touching_their_targets(repo, tmp_path):
+    dependencies = tmp_path / "target-venv"
+    dependencies.mkdir()
+    (dependencies / "installed.txt").write_text("対象worktreeの依存", encoding="utf-8")
+    trial = trial_worktree.create(repo, _target())
+    (trial.path / ".venv").symlink_to(dependencies, target_is_directory=True)
+    assert trial_worktree.finish(trial.id, discard=True).removed
+    _assert_removed(repo, trial)
+    assert (dependencies / "installed.txt").read_text(encoding="utf-8") == "対象worktreeの依存"
+
+
+def test_sweep_skips_trials_when_lane_dependencies_are_unavailable(repo, monkeypatch):
+    trial = trial_worktree.create(repo, _target())
+
+    def missing_dependency(_state_root):
+        raise ImportError("yaml")
+
+    monkeypatch.setattr(trial_worktree, "retry_locked", missing_dependency)
+    result = managed_temp.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC), force=True)
+    assert not result.failed and trial.path not in result.deleted
+    assert trial.path.is_dir()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIXのシェルから起動する")
+def test_cli_finish_ignores_its_own_launcher_arguments_and_unrelated_rebase_marks(repo):
+    other = _target("other")
+    git_repository.run_git(repo, "worktree", "add", "--detach", str(other))
+    other_admin = pathlib.Path(git_repository.git_output(other, "rev-parse", "--absolute-git-dir"))
+    (other_admin / "REBASE_HEAD").write_text(git_repository.git_output(repo, "rev-parse", "main") + "\n", encoding="ascii")
+    trial = trial_worktree.create(repo, _target("launched"), branch=True)
+    runner = (
+        "import pathlib, sys\n"
+        "from agent_toolkit._atk.managed_temp import paths\n"
+        "paths._temp_root_path = lambda: pathlib.Path(sys.argv[1])\n"
+        "paths._state_root_path = lambda: pathlib.Path(sys.argv[2])\n"
+        "from agent_toolkit import atk\n"
+        "atk.main(sys.argv[3:])\n"
+    )
+    script = paths.temp_root() / "finish-runner.py"
+    script.write_text(runner, encoding="utf-8")
+    arguments = [str(paths.temp_root()), str(paths.state_root()), "trial-worktree", "finish", trial.id]
+    launcher = ["sh", "-c", '"$@"; exit $?', "sh", sys.executable, str(script), *arguments, "--expected-path", str(trial.path)]
+    finished = subprocess.run(launcher, check=False, capture_output=True, text=True, encoding="utf-8")
+    assert finished.returncode == 0, finished.stdout + finished.stderr
+    _assert_removed(repo, trial)
+    assert other.is_dir()
