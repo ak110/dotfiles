@@ -330,7 +330,7 @@ class ServiceCoordinator(ServiceSessionControl):
                             client = self._client(backend, session.session_id)
                             self.boundary(session, client)
             if update.aborted.is_set():
-                # pyfltr: allow-comment 静止の後の段の間に取り消された準備は、公開元へ成功を返すと公開と静止の解除が重なる。
+                # pyfltr: allow-comment 静止後の段で取り消した準備が成功を返すと、公開と静止の解除が重なる。
                 raise RuntimeError(
                     "更新の準備中に終了要求か公開元の取消を受けたため準備を取り消しました。旧世代が受付を続けます"
                 )
