@@ -17,7 +17,7 @@ agent-toolkitの規範は`AGENTS.md`へ埋め込まず、SessionStartフック�
 起動・停止・再開などの操作は[agent-toolkit導入ガイド](claude-code-workflows.md#推奨ワークフロー)と共通である。
 
 ```bash
-atk config set orchestrate_model codex:sol/medium,claude:opus[1m]/medium
+atk config set cli_model codex:sol/high,claude:opus[1m]/medium
 atk wi process-loop
 ```
 

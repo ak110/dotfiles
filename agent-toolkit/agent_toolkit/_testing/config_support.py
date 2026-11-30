@@ -29,22 +29,22 @@ def _recovery_old_values(*, multiple=False):
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
 _DEFAULTS = {
-    "execute_model": "codex:sol/medium,claude:opus[1m]/medium",
+    "execute_model": "codex:sol/high,claude:opus[1m]/medium",
     "review_model": "codex:sol/medium,claude:sonnet[1m]/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium",
-    "chores_model": "codex:sol/low,claude:sonnet[1m]/low",
-    "chores_fast_model": "codex:luna/low,claude:haiku/low",
-    "orchestrate_model": "claude:opus[1m]/medium,codex:sol/medium",
+    "chores_model": "codex:sol/medium,claude:sonnet[1m]/low",
+    "chores_fast_model": "codex:luna/medium,claude:haiku/low",
+    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
+    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
 _CONNECTION_KEYS = (
-    "claude_orchestrator_connections",
-    "claude_worker_connections",
     "codex_credits_provider",
     "codex_payg_provider",
-    "codex_orchestrator_connections",
-    "codex_worker_connections",
+    "payg_weekly_budget_usd",
+    "claude_worker_quota_guard",
+    "claude_code_mode",
 )
 
 
@@ -62,7 +62,10 @@ def _isolate_platformdirs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
         codex_models,
         "list_models",
         lambda: [
-            {"model": "gpt-6-sol", "supportedReasoningEfforts": [{"reasoningEffort": value} for value in ("low", "medium")]},
+            {
+                "model": "gpt-6-sol",
+                "supportedReasoningEfforts": [{"reasoningEffort": value} for value in ("low", "medium", "high")],
+            },
             {
                 "model": "gpt-6-luna",
                 "supportedReasoningEfforts": [{"reasoningEffort": effort} for effort in ("low", "medium", "xhigh")],

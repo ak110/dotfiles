@@ -200,7 +200,7 @@ class ClaudeStream(ClaudeTurns):
                 result_contract_recovery_consumed=result_contract_recovery_consumed,
                 claude_api_env_file=api_env_file or None,
                 claude_connection=connection_kind,
-                claude_role="orchestrator" if model_type == "orchestrate" else "delegate",
+                claude_role="orchestrator" if model_type == "cli" else "delegate",
             )
             session.claude_connection = connection_kind
             session.claude_api_env_file = api_env_file

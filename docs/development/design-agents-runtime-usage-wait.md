@@ -51,7 +51,7 @@ MCPの常駐監視は解除予定時刻に同じsessionへ継続を送り、再�
 HTTP状態の429だけでは利用上限と流量制限を区別できないため、利用枠情報と待機方針で判定する。
 過負荷の有限再試行と、利用上限の解除予定時刻までの待機は別々に管理する。
 Claudeの接続候補は`_atk/claude_connection.py`へ集約し、認証の所在と役割別の使用順を分離する。
-共有設定の`claude_credits_env`・`claude_payg_env`に認証を置き、`claude_orchestrator_connections`・`claude_worker_connections`で使用順を指定する。
+共有設定の`claude_credits_env`・`claude_payg_env`に認証を置き、役割別の固定接続順と`payg_weekly_budget_usd`で選択する。
 組み合わせで意味が決まっていた旧キーは、設定読み込み時に1回だけ新キーへ移して削除する（2026年10月29日、ユーザー回答）。
 固定名を経て共有設定へ移す2キーでは、環境変数で指定した旧パスも移行する。
 固定ファイルは初回に共有設定へ取り込み、成功後は`.imported`へ退避する。

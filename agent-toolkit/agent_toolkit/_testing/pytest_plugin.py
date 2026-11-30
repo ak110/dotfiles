@@ -36,7 +36,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._common import codex_models, plugin_environment, process_tree
+from agent_toolkit._common import codex_models, payg_budget, plugin_environment, process_tree
 from agent_toolkit._common import wait_schedule as _wait_schedule
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._hooks import notice
@@ -641,6 +641,13 @@ def _reset_api_credit_observations(request: pytest.FixtureRequest, monkeypatch: 
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
     monkeypatch.setattr(api_credits, "_observations", {})
+
+
+@pytest.fixture(autouse=True)
+def _reset_payg_spend_cache(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if not request.path.is_relative_to(_PACKAGE_ROOT):
+        return
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
 
 
 @pytest.fixture(autouse=True)

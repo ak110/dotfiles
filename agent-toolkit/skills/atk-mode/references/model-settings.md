@@ -23,15 +23,16 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 
 | `model_type` | 対応する工程・役割 |
 | --- | --- |
-| `execute` | WI選定、レーン分け、計画、実装と修正（割り当て済みの範囲なら自由本文の`delegate`も可）、原因分析、観点選定、候補判定、結論の統合。`exec`・`add-wi`・`copilot-review-audit`・`defect-investigation`・`lane-integration`・`repository-process`・`session-termination` |
+| `execute` | WI選定、レーン分け、計画、実装と修正（割り当て済みの範囲なら自由本文の`delegate`も可）、原因分析、観点選定、候補判定、結論の統合。`exec`・`add-wi`・`copilot-review-audit`・`defect-investigation`・`lane-integration`・`session-termination` |
 | `chores` | 定型の追随作業、中規模の読み取り・要約・走査。`refine-prompt`の省略時 |
 | `chores_fast` | 定型走査、軽微な作業、コマンド実行。自由本文の`explore`・`shell`の省略時 |
 | `review` | 実行レビュー、ユーザビリティレビュー、投入前レビュー。`exec-review`・`usability-review`・`wi-draft-review` |
 | `review_fast` | 小規模レビュー。`bulk-replace-review`・`external-write-review`・`reader-fit-review` |
-| `orchestrate` | 最上位の統括、process-loopの新規セッション、run-skill |
+| `orchestrate` | リポジトリ単位の進行担当（`repository-process`）と`atk run-skill` |
+| `cli` | `atk wi process-loop`の統括CLIセッション専用 |
 | `write` | ユーザーが指定した場合の文章起草。軽量mode `write`の省略時 |
 
-設定は`execute_model`、`review_model`、`review_fast_model`、`chores_model`、`chores_fast_model`、`orchestrate_model`、`write_model`の7つのキーで、個別に変えられる。
+設定は`execute_model`、`review_model`、`review_fast_model`、`chores_model`、`chores_fast_model`、`orchestrate_model`、`cli_model`、`write_model`の8つのキーで、個別に変えられる。
 `model_type`を省いた時は、`explore`・`shell`は`chores_fast`、`write`は`write`、`task`は役割文書のfrontmatterの工程を使う。
 `delegate`では`model_type`を必ず指定する。
 候補列を直接指定した起動は保存済みの設定を読まず、起動区分は`mode`（`task`では役割文書の`mode`）のまま変わらない。
@@ -76,13 +77,16 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 - 後任の起動時に優先候補が利用できなければ、工程の候補選択で再代替する。
   前任の状態から後任の候補や完了を推測しない。
   試行の照会、失効、子の結果は[後任の起動と子の回収](../playbooks/delegation-recovery.md#後任の起動と子の回収)で扱う。
+- 作業の進行や優先順位を見積もる時は、`atk config usage`（または`--json`）で各利用枠のリセットまでの見込みと今週の従量課金使用額・残額を確認できる。
+- `claude_worker_quota_guard`が有効でClaude週次全体枠が上限に達する見込みの時、新規Claudeサブスクリプション委譲は抑制される。
+  緊急のバグ修正などで今すぐClaude委譲を続行すべきと判断した場合に限り、`start`の`claude_quota_override`へ具体的な理由を渡して続行する。
 
 ### 本人指定による上書き
 
 - 起動予定の対象・工程・候補を変えずに `model_override=user_instruction` を付け、`model_override_evidence` に次のいずれかの所在を渡す。
   要約や引用を引数に書いても認可にならない。
   - `session:<会話ID>:<JSONLの行番号>`: 呼び出し元かその親の最後の本人発話。
-    リポジトリ担当だけをCodexにする指定では、現行の`execute_model`のCodex候補を設定順のまま渡し、対応する本人の発話を指定する。
+    リポジトリ担当だけをCodexにする指定では、現行の`orchestrate_model`のCodex候補を設定順のまま渡し、対応する本人の発話を指定する。
     前任の指定を引き継ぎの認可に流用しない。
   - `wi:<WI名>`: 今回のリポジトリで呼び出し元かその親が処理中のWIの `ユーザーコメント`。
     起動入力の選定結果かレビュー基準で、そのWIだけを役割に割り当てる。
@@ -102,8 +106,8 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 - 候補列は`<claude|codex|agy>:<model>[/<effort>]`か`opencode:<provider>/<model>[@<effort>]`をASCIIのカンマで区切って書き、先頭から試す。
   effortを省くと`medium`になる。
 - 現在の値は`atk config show`か`atk config get <キー>...`、プリセットは`atk config apply-preset show`で表示する（初期値は`codex-near-primary`と同じ）。
-  `atk config apply-preset <名前>`は`write_model`を残して他の6つのキーを更新する。
-- モデル・接続順を変更する`atk config set`、`apply-preset <名前>`、一時指定の保存・解除、および同じ書き込みを行う`atk config update`は、ユーザーが変更を指示した時だけ実行する。
+  `atk config apply-preset <名前>`は`write_model`を除く7キーについて、現在のモデル名・effortを保ったままエンジン順だけを一括で並べ替える。
+- モデル・従量課金予算・保護ガード・Code Modeを変更する`atk config set`、`apply-preset <名前>`、一時指定の保存・解除、および同じ書き込みを行う`atk config update`は、ユーザーが変更を指示した時だけ実行する。
   Claude Codeでは操作の直前に確認し、確認を出せないホストではユーザー本人に端末か設定画面での操作を依頼する。
   エージェントによる`atk config update`で事前に入力を判別できない場合も、保護対象の書き込みを見逃さないよう同じ扱いとする。
 - 環境変数`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`が空でない間は、保存値よりその値を使う。
@@ -150,7 +154,7 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 ## 同じ会話のeffortの上げ下げ
 
 `atk agents effort up|down [子のsession_id]`は、通常の委譲（`task`・`delegate`）の担当自身か直接の親が、次のturnのeffortを1段変える。
-`orchestrate`、対話中のメイン、軽量起動（`explore`・`shell`・`write`）は対象外で、保存された工程の設定は変わらない。
+`cli`、対話中のメイン、軽量起動（`explore`・`shell`・`write`）は対象外で、保存された工程の設定は変わらない。
 適用の時点と端の扱いは`atk agents effort --help`が示す。
 
 - 担当は、判断の複雑さと検証結果から推論量の不足の具体的な根拠を記録してから上げる。

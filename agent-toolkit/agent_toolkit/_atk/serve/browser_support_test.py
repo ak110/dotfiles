@@ -18,7 +18,7 @@ import pytest
 import pytest_asyncio
 
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._atk import config_migration, config_settings, usage_refresh
+from agent_toolkit._atk import config_settings, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, entry_index, timings, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
@@ -530,7 +530,6 @@ def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]
         {
             "home": home,
             "設定": config_settings.config_file_path(),
-            "旧設定": config_migration.legacy_serve_config_path(),
             "状態": state,
             "WI": notes,
             "WI設定": notes / ".git" / "config",

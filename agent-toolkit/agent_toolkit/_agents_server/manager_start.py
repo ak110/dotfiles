@@ -48,6 +48,7 @@ from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._agents_server.tool_descriptions import shell_prompt
+from agent_toolkit._atk import claude_connection as _claude_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import (
     codex_models,
@@ -55,6 +56,8 @@ from agent_toolkit._common import (
     startup_documents,
     startup_features,
     task_documents,
+    usage_forecast,
+    usage_observation,
     usage_settings,
 )
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -77,6 +80,46 @@ HANDOFF_FINISH: contextvars.ContextVar[Callable[[dict[str, Any]], Awaitable[None
 HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
     "HANDOFF_CANDIDATE", default=None
 )
+CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
+
+
+def _check_claude_worker_quota_guard(model_type: str) -> None:
+    override = CLAUDE_QUOTA_OVERRIDE.get()
+    if override and override.strip():
+        _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
+        return
+    if _atk_config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
+        return
+    if _claude_connection.managed():
+        role = "orchestrator" if model_type == "cli" else "delegate"
+        available = _claude_connection.candidates(role).connections
+        if not available or available[0].kind != "subscription":
+            return
+    try:
+        observed = usage_observation.snapshot(include_history=False)
+        profile = usage_settings.read_metadata("claude")
+    except OSError, ValueError:
+        return
+    window = usage_forecast.claude_weekly_window(observed, profile)
+    if window is None:
+        return
+    prediction = usage_forecast.forecast(window)
+    if prediction.kind not in {"exhausted", "reached"}:
+        return
+    used = window.get("used_percent")
+    used_text = f"{used:g}%" if isinstance(used, (int, float)) else "不明"
+    reset_text = usage_forecast.format_jst(window.get("resets_at"))
+    forecast_text = usage_forecast.format_forecast_ja(prediction)
+    raise backends.StartCandidateUnavailable(
+        f"Claude週次枠の保護ガードにより新規Claudeサブスク委譲を抑制した（使用率={used_text}、見込み={forecast_text}、次回リセット={reset_text}）",
+        next_action=(
+            "急ぎでない作業は別エンジン候補またはリセット後へ回す。"
+            "緊急のバグ修正など今すぐClaudeで続行する必要があると判断した場合は、"
+            '`start`へ`claude_quota_override="<理由>"`を渡して再実行するか、'
+            "`atk config temporary set claude_worker_quota_guard false`で一時解除する。"
+        ),
+        scope="launch_engine",
+    )
 
 
 async def _finish_unstarted_handoff() -> None:
@@ -174,7 +217,7 @@ async def check_model_override(
             phase not in _atk_config.MODEL_TYPES
             or phase is None
             or (requested_phase is not None and requested_phase != phase)
-            or (known_phase is None and phase in {"orchestrate", "write"})
+            or (known_phase is None and phase in {"cli", "write"})
             or not await manager.has_weekly_limit_for_all(phase, launch_kind, launch)
         ):
             raise ActionableError(
@@ -198,11 +241,8 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         return self.launcher_record_context(), self._state_root()
 
     async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: Mapping[str, Any]) -> bool:
-        params = launch.get("extra_params") or {}
-        document = str(launch.get("subagent_md_path") or "")
-        exec_lane = pathlib.Path(document).name == "exec.subagent.md" and params.get("担当種別") == "レーン担当"
         try:
-            candidates, excluded, _ = await self._resolve_start_candidates(phase, launch_kind=launch_kind, exec_lane=exec_lane)
+            candidates, excluded, _ = await self._resolve_start_candidates(phase, launch_kind=launch_kind)
         except ActionableError:
             return False
         needed = set(candidates) | excluded.keys()
@@ -226,14 +266,12 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         *,
         launch_kind: LaunchKind,
         excluded_candidates: Mapping[ModelCandidate, str] | None = None,
-        exec_lane: bool = False,
     ) -> tuple[list[ModelCandidate], dict[ModelCandidate, str], ModelCandidate]:
         await self._drain_candidate_records()
         try:
             candidates = await run_file_operation(
                 _atk_config.parse_unresolved_model_candidates,
                 model_type,
-                exec_lane=exec_lane,
             )
         except ValueError as error:
             raise ActionableError(str(error), next_action=MODEL_TYPE_NEXT_ACTION) from error
@@ -400,16 +438,10 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             startup_features.effective(launch_kind)
             await launch_requests.check_plugin_commands(cwd)
             role_document = startup_document or task_documents.launched_task_document(prompt)
-            exec_lane = (
-                role_document is not None
-                and role_document.name == "exec.subagent.md"
-                and (startup_inputs or {}).get("担当種別") == "レーン担当"
-            )
             candidates, excluded, preferred = await self._resolve_start_candidates(
                 model_type,
                 launch_kind=launch_kind,
                 excluded_candidates=excluded_candidates,
-                exec_lane=exec_lane,
             )
         unavailable_response: dict[str, Any] | None = None
         unavailable_session: SessionState | None = None
@@ -458,6 +490,8 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                     _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
                     continue
             try:
+                if engine == "claude":
+                    await run_file_operation(_check_claude_worker_quota_guard, model_type)
                 session = await self._start_until_initialized(
                     engine,
                     delivery_body,

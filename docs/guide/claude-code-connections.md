@@ -32,12 +32,17 @@ Claudeの認証には[種別ごとのenvファイル](#認証の用意)を用意
 | キー | 内容 | 初期値 |
 | --- | --- | --- |
 | `codex_credits_provider`・`codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義したprovider ID（`openai`も指定できる） | 空 |
-| `claude_orchestrator_connections`・`codex_orchestrator_connections` | 統括担当の使用順 | `subscription,credits` |
-| `claude_worker_connections`・`codex_worker_connections` | 委譲先の使用順 | `credits,subscription` |
+| `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（KEY=VALUE） | 空 |
+| `payg_weekly_budget_usd` | 従量課金APIの週次上限（USD。`0`で禁止、数値で週次上限、`unlimited`で無制限） | `0` |
 
-使用順は種別名を重複なしでカンマ区切りに並べ、先頭から評価する。
-認証を設定していない種別は候補から除くため、使える接続が1〜2種類の環境でも同じ使用順のまま使える。
-従量課金は追加料金が発生するため初期値の使用順に含めず、使用順へ`payg`を書いた役割だけが使う。
+接続の使用順は役割別の固定規約とする（認証を設定していない種別は自動で除く）。
+
+- 委譲先: `credits` → `subscription` →（`payg_weekly_budget_usd`の予算内なら）`payg`。
+- 統括担当: `subscription` →（Codexのみ）`credits` →（予算内なら）`payg`。
+  ただし週次枠の使用率が90%以上にひっ迫している間は`payg`を先頭にする。
+
+従量課金は`payg_weekly_budget_usd`へ正の数値または`unlimited`を設定した環境だけで使う。
+今週（月曜0:00 JST起点）の推定使用額が上限に達すると、新規の`payg`起動とフォールバックを自動で抑止する。
 
 - エンジンごとに使用順を設定せず、API認証も用意していない場合は、親の環境変数と通常の認証（ClaudeはAPIキー・Bedrock・Vertexなど、Codexは`config.toml`の通常設定）をそのまま使い、別の接続へ切り替えない。
 - 接続を設定していて、ある役割で使える接続が1つも無い場合は、原因と設定方法を表示して起動を止める。
@@ -75,19 +80,17 @@ Codexの会話は移った接続を使い続け、新しい会話だけを使用
 共有にする値は、安全に確定できる分を起動や保存時に移す。
 接続順とCodexの接続先IDをまとめて判断する必要がある場合は、残す値を設定画面で選ぶ。
 ほかの共有設定は保存できる。
-移行の手順は[共有設定への移行](claude-code-settings.md#共有設定への移行)を参照。
+未知キーや重複保存の扱いは[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)を参照。
 
 `set` で保存した値が環境変数や一時指定に覆われると、設定元と解除方法を案内して非0で終わる。
 覆っている設定を解除すれば再保存せずに `get` で保存値を確かめられる。
 
 ### 緊急時だけ従量課金を許可する
 
-通常は`credits,subscription`を使い、追加支出が必要なときだけ接続使用順と上限待機方針を一時指定する。
+通常は`payg_weekly_budget_usd=0`（または仕事環境の上限額）を使い、緊急に追加支出が必要なときだけ一時指定で上限を緩める。
 
 ```sh
-atk config temporary set claude_worker_connections credits,subscription,payg
-atk config temporary set codex_worker_connections credits,subscription,payg
-atk config temporary set claude_orchestrator_connections subscription,payg
+atk config temporary set payg_weekly_budget_usd unlimited
 atk config temporary set claude_usage_limit_wait never
 atk config temporary set codex_usage_limit_wait never
 atk config temporary show

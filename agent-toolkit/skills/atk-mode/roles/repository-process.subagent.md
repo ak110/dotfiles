@@ -1,6 +1,6 @@
 ---
 mode: delegate
-model_type: execute
+model_type: orchestrate
 result_heads:
 - "状態: incomplete"
 - "状態: pending"

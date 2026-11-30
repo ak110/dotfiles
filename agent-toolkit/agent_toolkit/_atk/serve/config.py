@@ -1,15 +1,7 @@
-"""`atk serve`の設定を解決する。
-
-AWI・計画ファイル・セッションの3画面が必要とする値を`atk config`の統一設定（`serve_*`キー）から解決する。
-旧`serve.toml`が残っていれば、解決の前に統一設定へ移行する（`agent_toolkit._atk.config.migrate_serve_settings`）。
-"""
-
 import dataclasses
 import os
 
 from agent_toolkit._atk import config as _config
-from agent_toolkit._atk import config_migration, outcome
-from agent_toolkit._common.next_action import ActionableError
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,11 +35,6 @@ def resolve_config(*, host: str | None = None, port: int | None = None) -> Serve
 
     `atk config`の実効値は環境変数`AGENT_TOOLKIT_CONFIG_SERVE_*`、保存値、省略時の値の順に決まる。
     """
-    _config.migrate_serve_settings()
-    try:
-        config_migration.migrate_legacy_settings()
-    except ActionableError as error:
-        outcome.report_warning(str(error), next_action=error.next_action)
     resolved_host = host
     if resolved_host is None:
         resolved_host = os.environ.get("AGENT_TOOLKIT_SERVE_HOST") or _config.resolve_mutable_setting(

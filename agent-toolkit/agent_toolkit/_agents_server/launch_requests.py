@@ -165,7 +165,7 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
 def validate_model_type_for_mode(mode: str, model_type: Any) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
-    reserved = {"orchestrate"} if mode == "delegate" else {"execute", "orchestrate"}
+    reserved = {"cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
     if model_type.strip() not in reserved:
         return
     raise ActionableError(
@@ -436,8 +436,8 @@ def _configured_role_contains(session: SessionState | SessionResumeState, role: 
     identities = {(session.engine, session.model, session.effort)}
     if session.effort_history and (initial := session.effort_history[0][1]):
         identities.add((session.engine, session.model, initial))
-    exec_lane = role.name == "exec.subagent.md" and "担当種別: レーン担当" in session.prompt.splitlines()
-    configured = _atk_config.parse_unresolved_model_candidates(phase, exec_lane=exec_lane)
+    del role
+    configured = _atk_config.parse_unresolved_model_candidates(phase)
     same_engine = [item for item in configured if item[0] == session.engine]
     if identities.intersection(same_engine):
         return True

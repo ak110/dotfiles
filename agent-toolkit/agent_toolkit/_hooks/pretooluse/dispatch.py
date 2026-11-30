@@ -66,7 +66,7 @@ import os
 import re
 lazy import dataclasses
 
-lazy from agent_toolkit._atk.config_settings import APPLY_PRESET_SHOW, CONNECTION_ORDER_KEYS, MODEL_DEFAULTS
+lazy from agent_toolkit._atk.config_settings import APPLY_PRESET_SHOW, MODEL_DEFAULTS
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
@@ -145,6 +145,7 @@ lazy from agent_toolkit._hooks.pretooluse.warning_context import (
     format_warning_context,
 )
 
+_PROTECTED_POLICY_KEYS = frozenset({"payg_weekly_budget_usd", "claude_worker_quota_guard", "claude_code_mode"})
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
 _SHELL_TOOL_NAMES: frozenset[str] = frozenset({"Bash", "PowerShell", "exec_command", "functions.exec_command"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(
@@ -457,7 +458,7 @@ def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
         if (
             arguments[:1] == ("set",)
             and len(arguments) > 1
-            and (arguments[1] in MODEL_DEFAULTS or arguments[1] in CONNECTION_ORDER_KEYS)
+            and (arguments[1] in MODEL_DEFAULTS or arguments[1] in _PROTECTED_POLICY_KEYS)
         ):
             return True
         if arguments[:1] == ("update",) and (len(segments) != 1 or _protect_config_update(command)):
@@ -486,7 +487,7 @@ def _protect_config_update(command: str) -> bool:
     if action in ("repo", "array-add", "array-remove"):
         return False
     key = operation.get("key")
-    return action != "set" or not isinstance(key, str) or key in MODEL_DEFAULTS or key in CONNECTION_ORDER_KEYS
+    return action != "set" or not isinstance(key, str) or key in MODEL_DEFAULTS or key in _PROTECTED_POLICY_KEYS
 
 
 def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:

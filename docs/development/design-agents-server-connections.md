@@ -5,7 +5,7 @@
 ## 起動候補と観測identity
 
 Codexの接続先は工程別モデル候補と別に扱う。
-役割別の使用順（`codex_orchestrator_connections`・`codex_worker_connections`）と種別ごとのprovider IDが、主接続先と後続の順を持つ。
+役割別の固定接続順、`payg_weekly_budget_usd`、および種別ごとのprovider IDが、主接続先と後続の順を持つ。
 provider IDは`codex_credits_provider`・`codex_payg_provider`が持ち、`subscription`は`openai`とする。
 種別とprovider IDの対応は`_atk/codex_connection.py`が設定から解決し、クレジットと従量課金へ同じIDを設定することは拒否する。
 保持したproviderから種別を一意に判定するためである。
@@ -65,7 +65,7 @@ SDKの環境継承と親settingsの認証設定を保ち、認証検出で起動
 接続情報もAPIパスも持たない旧形式の登録は同じ通常の認証解決で読む。
 接続を管理し始めた後は、これらの会話も使用順の種別ではないため次の継続で使用順の先頭の利用可能な候補へ移す。
 以下の役割別接続管理はいずれかのキーを設定した環境に適用する。
-委譲先は`claude_worker_connections`（既定`credits,subscription`）、`orchestrate`用途はオーケストレーターとして`claude_orchestrator_connections`（既定`subscription,credits`）の順に、認証のある種別を使う。
+委譲先は固定順（`credits`→`subscription`→予算内の`payg`）、`cli`用途はオーケストレーターとして固定順（`subscription`→予算内の`payg`。週次枠90%以上のひっ迫時は予算内の`payg`が先頭）の順に、認証のある種別を使う。
 使える候補が無い場合は起動を止める。
 空か無効なAPI環境ファイルは候補から除き、非空の無効パスを修正操作とともに返す。
 通常の委譲先は起動前の利用不能や利用枠・API残高の不足で使用順の次の接続へ進み、同じsession ID・model・effortで継続する。

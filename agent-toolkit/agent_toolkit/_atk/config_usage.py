@@ -14,19 +14,32 @@ from typing import Any
 
 from agent_toolkit._atk import config_settings, help_text
 from agent_toolkit._atk.environment import is_human_terminal
-from agent_toolkit._common import claude_usage_limit, registry_index, session_registry, usage_observation, usage_settings
+from agent_toolkit._common import (
+    claude_usage_limit,
+    payg_budget,
+    registry_index,
+    session_registry,
+    usage_forecast,
+    usage_observation,
+    usage_settings,
+)
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
 
-MODEL_ORDER_POLICY = "候補は工程別モデル設定の順に試す。利用枠の観測は残量表示とreset判断に使い、候補の順序は変更しない。"
+MODEL_ORDER_POLICY = (
+    "候補は工程別モデル設定の順に試す。"
+    "利用枠の観測は残量・見込み表示、Claude委譲保護、reset判断に使い、候補の順序は変更しない。"
+)
 
 
 def allowed_temporary_key(key: str) -> bool:
     return key in {
         *config_settings.MODEL_DEFAULTS,
-        *config_settings.CONNECTION_ORDER_KEYS,
+        "payg_weekly_budget_usd",
+        "claude_worker_quota_guard",
+        "claude_code_mode",
         "codex_fast_mode",
         "claude_usage_limit_wait",
         "codex_usage_limit_wait",
@@ -364,9 +377,11 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         basis = f"、前回の使用率の観測={_report_time(sampled)}{age}" if used is not None and stale else ""
         observation = f"、枠の観測={_report_time(observed_at)}" if not basis or sampled != observed_at else ""
         reset_label = "前回のリセット予定" if expired else "次回リセット"
+        prediction = usage_forecast.forecast(window, now=now)
+        forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
-            f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_report_time(resets)}、"
-            f"ペース={pace_text}{observation}{basis}"
+            f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_report_time(resets)}"
+            f"{forecast_note}、ペース={pace_text}{observation}{basis}"
         )
 
 
@@ -414,6 +429,11 @@ def dispatch(
     reset_advice = claude_manual_reset_advice(
         claude_rights, display_windows(visible_windows), enabled=resolve("claude_auto_reset") == "true", now=time.time()
     )
+    budget = payg_budget.check_payg_budget(
+        resolve("payg_weekly_budget_usd"),
+        codex_payg_provider=resolve("codex_payg_provider"),
+        include_usage_when_disabled=True,
+    )
     if not args.json:
         print(MODEL_ORDER_POLICY)
         for engine in ("claude", "codex"):
@@ -423,6 +443,16 @@ def dispatch(
             settings.get("refresh_failures", []) if settings.get("refresh_context") == usage_settings.context_id() else []
         )
         _quota_report(observed, visible_windows, failures)
+        if budget.unlimited:
+            print(f"従量課金 週次予算: 無制限（今週の推定使用額=${budget.used_usd:.2f}）")
+        elif budget.budget_usd is not None and budget.budget_usd > 0:
+            remaining = budget.remaining_usd or 0.0
+            print(
+                f"従量課金 週次予算: 上限=${budget.budget_usd:.2f}、今週の推定使用額=${budget.used_usd:.2f}、"
+                f"残額=${remaining:.2f}（月曜0:00 JST起点）"
+            )
+        else:
+            print("従量課金 週次予算: 禁止（0）")
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
@@ -474,6 +504,8 @@ def dispatch(
                 "refresh_failures": settings.get("refresh_failures", []),
                 "running_sessions": running,
                 "application_boundary": "稼働中のturnは終了させず、次の新規起動・継続境界で実効候補を適用",
+                "payg_budget": budget.to_json(),
+                "claude_worker_quota_guard": resolve("claude_worker_quota_guard") == "true",
                 "claude_reset_inventory": claude_rights,
                 "claude_reset_advice": reset_advice,
             },

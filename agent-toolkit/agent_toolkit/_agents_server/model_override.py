@@ -126,13 +126,13 @@ _REPOSITORY_CODEX = re.compile(
 
 
 def _repository_codex_selection(model_type: str, phase: str, launch: Mapping[str, Any]) -> bool:
-    if phase != "execute" or pathlib.Path(launch.get("subagent_md_path") or "").name != "repository-process.subagent.md":
+    if phase != "orchestrate" or pathlib.Path(launch.get("subagent_md_path") or "").name != "repository-process.subagent.md":
         return False
     if launch["mode"] not in {"task", "handoff"}:
         return False
     try:
         requested = _atk_config.parse_stage_model_candidates(model_type)
-        codex = [item for item in _atk_config.parse_unresolved_model_candidates("execute") if item[0] == "codex"]
+        codex = [item for item in _atk_config.parse_unresolved_model_candidates("orchestrate") if item[0] == "codex"]
     except ValueError:
         return False
     return bool(codex) and requested == codex

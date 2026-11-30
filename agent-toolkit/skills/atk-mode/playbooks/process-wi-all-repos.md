@@ -88,7 +88,7 @@
 
 1. 定型のリポジトリ担当は、agents_serverの`start`をtaskで呼ぶ。
    `model_type`は省略して役割文書の`execute`を使い、起動応答を[工程別モデル設定](../references/model-settings.md#工程別モデル設定)で検収する。
-   本人の今回の指定がCodexに限定する場合に限り、`atk config get execute_model`のCodex候補だけを設定順のまま渡す。
+   本人の今回の指定がCodexに限定する場合に限り、`atk config get orchestrate_model`のCodex候補だけを設定順のまま渡す。
    `model_override=user_instruction`と[本人指定の根拠](../references/model-settings.md#本人指定による上書き)を添え、候補が無ければ起動しない。
    終了した担当への指示が未配送なら、今回の本人指定を確かめて[後任の起動と子の回収](delegation-recovery.md#後任の起動と子の回収)に従う。
 
