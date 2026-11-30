@@ -243,10 +243,36 @@ def test_list_summary_only_outputs_filename_and_summary(
     assert exc_info.value.code == 0
     captured = capsys.readouterr()
     assert [json.loads(line) for line in captured.out.splitlines()] == [
-        {"filename": "a-uwi.md", "summary": "UWIの質問"},
-        {"filename": "z-awi.md", "summary": "AWIの要約"},
+        {"filename": "a-uwi.md", "processing_owner": None, "summary": "UWIの質問"},
+        {"filename": "z-awi.md", "processing_owner": None, "summary": "AWIの要約"},
     ]
     assert not captured.err
+
+
+def test_list_owner_filters_processing_entries_and_shows_owner(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    notes = _setup_notes(tmp_path)
+    directory = notes / "2026" / "10"
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, session in (("a-awi.md", "abc123"), ("b-awi.md", "xyz789")):
+        (directory / name).write_text(
+            f"---\nstate: processing\ntarget_repo: github.com/example/foo\ntype: awi\n"
+            f"processing_owner:\n  host: h\n  session: {session}\n---\n\n{name}\n",
+            encoding="utf-8",
+        )
+    _write_awi_file(notes, "c-awi.md", body="担当なし")
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    for option, expected in (("--summary-only", ["a-awi.md"]), ("--jsonl", ["a-awi.md"])):
+        with pytest.raises(SystemExit) as exc_info:
+            atk.main(["wi", "list", "--state=all", "--owner=abc", option, "--skip-pull"], home=tmp_path)
+        assert exc_info.value.code == 0
+        rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        assert [row["filename"] for row in rows] == expected
+        assert rows[0]["processing_owner"] == "h/abc123"
 
 
 @pytest.mark.parametrize("other_output", ["--count", "--jsonl"])

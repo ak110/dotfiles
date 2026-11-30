@@ -6,8 +6,8 @@ import pathlib
 import socket
 from collections.abc import Iterable
 
-from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._atk.wi.constants import WI_STATE_PROCESSING
+from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import process_identity, session_activity, session_state
 from agent_toolkit._git import command as git
@@ -60,7 +60,7 @@ def _stop_status(session: str) -> str:
 
 
 def from_text(text: str) -> Owner | None:
-    parsed = frontmatter.parse_frontmatter(text)
+    parsed = parse_frontmatter(text)
     if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING or KEY not in parsed[0]:
         return None
     raw = parsed[0][KEY]
@@ -73,6 +73,14 @@ def from_text(text: str) -> Owner | None:
     ):
         return Owner(host, session)
     raise WebInputError("処理中の担当の記録が不正です", next_action="保存済みWIのprocessing_ownerを確認する")
+
+
+def label_of(text: str) -> str | None:
+    try:
+        owner = from_text(text)
+    except WebInputError:
+        return None
+    return None if owner is None else str(owner)
 
 
 def snapshot(paths: Iterable[pathlib.Path]) -> dict[pathlib.Path, Owner]:
