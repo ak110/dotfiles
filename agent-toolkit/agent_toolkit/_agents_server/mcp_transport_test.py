@@ -47,6 +47,7 @@ from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._common import (
     delegated_session,
+    plugin_environment,
     process_identity,
     process_tree,
     runtime_environment,
@@ -346,9 +347,12 @@ async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
     old_root = _PLUGIN_ROOT
     new_root = tmp_path / "new-distribution"
     development = tmp_path / "development"
-    ignored = shutil.ignore_patterns("*_test.py", "__pycache__", ".venv", ".pytest_cache")
+    ignored = shutil.ignore_patterns("*_test.py", "__pycache__", ".venv", ".pytest_cache", plugin_environment.LAUNCH_UV_CACHE)
     shutil.copytree(old_root, new_root, ignore=ignored)
     shutil.copytree(old_root, development, ignore=ignored)
+    cache = new_root / plugin_environment.LAUNCH_UV_CACHE
+    cache.mkdir()
+    (cache / "CACHEDIR.TAG").write_text("起動時に作られたキャッシュ", encoding="utf-8")
     metadata_path = new_root / ".claude-plugin" / "plugin.json"
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     major, minor, patch = map(int, metadata["version"].split("."))

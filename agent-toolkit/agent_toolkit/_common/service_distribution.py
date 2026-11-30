@@ -15,6 +15,7 @@ from agent_toolkit._common import (
     agents_generation_index,
     delegated_session,
     file_lock,
+    plugin_environment,
     process_loop_session,
     runtime_environment,
     state_paths,
@@ -27,7 +28,15 @@ SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 PROCESS_LOOP_MCP_ROOT_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT"
 _MARKER = ".agent-toolkit-plugin-root.json"
-_EXCLUDED = {".venv", "__pycache__", ".git", ".pytest_cache", ".ruff_cache", "node_modules"}
+_EXCLUDED = {
+    ".venv",
+    "__pycache__",
+    ".git",
+    ".pytest_cache",
+    ".ruff_cache",
+    "node_modules",
+    plugin_environment.LAUNCH_UV_CACHE,
+}
 
 
 def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
