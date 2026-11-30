@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -466,6 +468,101 @@ def test_code_version_follows_transitive_script_imports(tmp_path):
     detail.write_text("value = 2\n", encoding="utf-8")
     version.cache_clear()
     assert version("entry", script_root=tmp_path) != first
+
+
+@pytest.fixture(name="copied_sources")
+def _copied_sources(tmp_path, monkeypatch):
+    root = tmp_path / "sources"
+    ignore = shutil.ignore_patterns("__pycache__")
+    package = Path(draft_review_rounds.derived_index.__file__).resolve().parents[1]
+    shutil.copytree(package, root / "agent_toolkit", ignore=ignore)
+    shutil.copytree(draft_review_rounds._SCRIPT_ROOT, root / "scripts", ignore=ignore)  # pylint: disable=protected-access
+    monkeypatch.setattr(draft_review_rounds.derived_index, "_PACKAGE_ROOT", root)
+    monkeypatch.setattr(draft_review_rounds, "_SCRIPT_ROOT", root / "scripts")
+    draft_review_rounds.derived_index.code_version.cache_clear()
+    yield root
+    draft_review_rounds.derived_index.code_version.cache_clear()
+
+
+def _append(path: Path, text: str) -> None:
+    with path.open("a", encoding="utf-8") as file:
+        file.write(text)
+    draft_review_rounds.derived_index.code_version.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "unrelated",
+    [
+        "agent_toolkit/_atk/help_text.py",
+        "agent_toolkit/_atk/wi/add.py",
+        "agent_toolkit/_agents_server/tool_descriptions.py",
+        "agent_toolkit/_agents_server/state.py",
+        "scripts/review_second_round.py",
+    ],
+)
+def test_index_reuses_values_after_unrelated_code_changes(tmp_path, capsys, copied_sources, unrelated):
+    log = _Log(tmp_path / "records" / "source.jsonl")
+    log.path.parent.mkdir()
+    log.start("reviewer", subagent_md_path=_ROLE)
+    log.wait("reviewer", _judgment("/draft.md", "合格"))
+    expected = log.collect()
+    os.utime(log.path, (1, 1))
+    index = tmp_path / "index.json"
+    assert draft_review_rounds.collect([log.path], index=index) == expected
+    assert "解析=1件、再利用=0件" in capsys.readouterr().err
+    _append(copied_sources / unrelated, "\n# 抽出に使わない変更\n")
+    assert draft_review_rounds.collect([log.path], index=index) == expected
+    assert "解析=0件、再利用=1件" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "related",
+    [
+        "scripts/draft_review_rounds.py",
+        "scripts/session_evidence_extract.py",
+        "scripts/session_evidence_tool_calls_records.py",
+        "scripts/session_evidence_extract_common.py",
+        "agent_toolkit/_common/agy_records.py",
+        "agent_toolkit/_common/runtime_inserted.py",
+    ],
+)
+def test_index_reparses_records_after_extraction_code_changes(tmp_path, capsys, copied_sources, related):
+    log = _Log(tmp_path / "records" / "source.jsonl")
+    log.path.parent.mkdir()
+    log.start("reviewer", subagent_md_path=_ROLE)
+    log.wait("reviewer", _judgment("/draft.md", "合格"))
+    expected = log.collect()
+    os.utime(log.path, (1, 1))
+    index = tmp_path / "index.json"
+    assert draft_review_rounds.collect([log.path], index=index) == expected
+    capsys.readouterr()
+    _append(copied_sources / related, "\n# 抽出に使う変更\n")
+    assert draft_review_rounds.collect([log.path], index=index) == expected
+    assert "解析=1件、再利用=0件" in capsys.readouterr().err
+
+
+def test_index_version_tracks_every_import_used_for_extraction():
+    """本モジュールのimportを加えたら、抽出に使うかを判定してこの一覧と`_index_version`を直す。
+
+    抽出に使うスクリプトは`_EXTRACTION_SCRIPTS`へ、値だけを使う定数は`_index_version`の定数へ加える。
+    抽出に使わないものだけを`unused`へ加える。pyfltr: allow-comment
+    """
+    tree = ast.parse(Path(draft_review_rounds.__file__).read_text(encoding="utf-8"))
+    imported = {
+        f"{node.module}.{alias.name}" if isinstance(node, ast.ImportFrom) else alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom) and (not isinstance(node, ast.ImportFrom) or node.module)
+        for alias in node.names
+    }
+    local = {
+        name
+        for name in imported
+        if name.startswith("agent_toolkit.") or (draft_review_rounds._SCRIPT_ROOT / f"{name.split('.')[0]}.py").is_file()  # pylint: disable=protected-access
+    }
+    constants = {"agent_toolkit._agents_server.wait_summary", "agent_toolkit._common.agents_server_tools.MCP_NAMESPACES"}
+    unused = {"agent_toolkit._common.derived_index", "agent_toolkit._common.state_paths"}
+    scripts = {name for name in local if name.split(".")[0] in draft_review_rounds._EXTRACTION_SCRIPTS}  # pylint: disable=protected-access
+    assert local - scripts == constants | unused
 
 
 def test_index_retries_only_unreadable_records(tmp_path, monkeypatch, capsys):

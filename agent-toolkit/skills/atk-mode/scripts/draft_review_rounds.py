@@ -404,6 +404,27 @@ def _extract(path: Path) -> _Record | None:
 
 _INDEX_MAX_BYTES = 64 * 1024 * 1024
 _CHECKPOINT_RECORDS = 256
+_SCRIPT_ROOT = Path(__file__).resolve().parent
+_EXTRACTION_SCRIPTS = ("session_evidence_extract", "session_evidence_tool_calls_records")
+
+
+def _index_version() -> str:
+    """派生索引の版を、記録ごとの抽出の結果を左右するソースと定数だけから求める。
+
+    本モジュールの推移的なimportを全て辿ると、`wait_summary`などを経て抽出に使わない約200モジュールが入り、
+    関係の無い変更のたびに全記録を解析し直すことになる。そこで、本モジュール、記録の読み取りと呼出しの復元に使う
+    `_EXTRACTION_SCRIPTS`の推移的なimport、抽出が値だけを使う定数を版に入れる。
+    importを加える時の判定は`draft_review_rounds_test`の一覧で強制する。pyfltr: allow-comment
+    """
+    constants = [
+        wait_summary.TERMINAL_LINE_PREFIX,
+        wait_summary.WAIT_BODY_START_PREFIX,
+        wait_summary.WAIT_BODY_END_PREFIX,
+        list(MCP_NAMESPACES),
+    ]
+    own = hashlib.sha256((_SCRIPT_ROOT / Path(__file__).name).read_bytes()).hexdigest()
+    scripts = [derived_index.code_version(name, script_root=_SCRIPT_ROOT) for name in _EXTRACTION_SCRIPTS]
+    return _hash_text(json.dumps([own, constants, scripts], ensure_ascii=False))
 
 
 def _encode(record: _Record) -> list[Any]:
@@ -500,7 +521,7 @@ def _indexed_records(paths: list[Path], index: Path) -> dict[str, _Record]:
             if (record := _extract(path)) is not None:
                 unlisted[str(path)] = record
     checkpoint = derived_index.Checkpoint(every=_CHECKPOINT_RECORDS, max_bytes=_INDEX_MAX_BYTES)
-    code = derived_index.code_version(__name__, script_root=Path(__file__).resolve().parent)
+    code = _index_version()
     index.parent.mkdir(parents=True, exist_ok=True)
     with filelock.FileLock(index.with_suffix(".lock"), timeout=3):
         records = derived_index.refreshed(
