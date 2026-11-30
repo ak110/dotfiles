@@ -332,6 +332,7 @@ def _assert_session_commit(result: subprocess.CompletedProcess[str], root: pathl
     assert output.index("local-hook") < output.index(root.name)
 
 
+@pytest.mark.timeout(90)
 def test_temporary_claude_distribution_does_not_replace_other_sessions_hooks(
     tmp_path: pathlib.Path, claude_session: ClaudeSession
 ) -> None:
