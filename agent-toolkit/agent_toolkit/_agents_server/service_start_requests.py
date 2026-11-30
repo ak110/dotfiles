@@ -27,6 +27,13 @@ _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
 
 
+def handoff_completed_error(predecessor: str, successor: str) -> ActionableError:
+    return ActionableError(
+        f"前任 {predecessor} は後任 {successor} へ引き継ぎ済みです",
+        next_action=f"同じ前任から後任を起動し直さない。`show` に後任 {successor} を指定し、同じ後任の作業を確認する",
+    )
+
+
 class StartRequests:
     def __init__(self, directory: pathlib.Path, process: str) -> None:
         self.directory = directory / "start-requests"
@@ -43,6 +50,10 @@ class StartRequests:
         key = self.handoff_id(predecessor)
         record, created = await run_file_operation(self._reserve, owner, self.directory / key, "handoff", cwd, retry_failed)
         if not created:
+            result = record.get("result")
+            successor = result.get("session_id") if record.get("state") == "started" and isinstance(result, dict) else None
+            if isinstance(successor, str):
+                raise handoff_completed_error(predecessor, successor)
             request_id = self.handoff_id(predecessor, record.get("attempt", 1))
             raise ActionableError(
                 f"前任 {predecessor} の引き継ぎは受付済みです。start_statusのrequest_id: {request_id}",

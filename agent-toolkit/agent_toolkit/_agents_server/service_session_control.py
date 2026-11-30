@@ -25,7 +25,7 @@ from agent_toolkit._agents_server.service_force import (
     _record_launch_failure,
 )
 from agent_toolkit._agents_server.service_session_move import ServiceSessionMove, _caller_payload, _restore_caller
-from agent_toolkit._agents_server.service_start_requests import HANDOFF_FAILED, StartRequests
+from agent_toolkit._agents_server.service_start_requests import HANDOFF_FAILED, StartRequests, handoff_completed_error
 from agent_toolkit._common import runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 
@@ -40,7 +40,9 @@ _RESULT = TypeAdapter(CallToolResult | InputRequiredResult)
 _OWNER_PROBE_SECONDS = 10.0
 
 
-def _show_handoff(result: Any, origin: Conversation, identifier: str, attempt: dict[str, Any] | None) -> Any:
+def _show_handoff(
+    result: Any, origin: Conversation, identifier: str, attempt: dict[str, Any] | None, registered: str | None = None
+) -> Any:
     if not isinstance(result, CallToolResult) or result.is_error or result.structured_content is None:
         return result
     public = dict(result.structured_content)
@@ -50,6 +52,8 @@ def _show_handoff(result: Any, origin: Conversation, identifier: str, attempt: d
             public["handoff_successor"] = attempt["result"]["session_id"]
         elif attempt.get("candidate") is not None:
             public["handoff_candidate"] = attempt["candidate"]
+    if registered is not None:
+        public["handoff_successor"] = registered
     if (successor := origin.handoff_successors.get(identifier)) is not None:
         public["handoff_successor"] = successor
     if attempt is None and "handoff_successor" not in public and "handoff_candidate" not in public:
@@ -312,6 +316,11 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                 else None
             )
             state_root = self.directory.parent.parent
+            registered = (
+                await run_file_operation(session_registry.handoff_successor, identifier, state_root=state_root)
+                if params.name == "show" and isinstance(identifier, str) and session_launchers.valid_launcher(identifier)
+                else None
+            )
             launcher = manager.launcher_session_id() or parent
             launch_ticket: pathlib.Path | None = None
             epoch: dict[str, str] | None = None
@@ -351,7 +360,9 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                         result = mcp_tools.relay_result(
                             params.name, _RESULT.validate_python(value["result"]), owner, self.target
                         )
-                        return _show_handoff(result, origin, identifier, attempt) if params.name == "show" else result
+                        return (
+                            _show_handoff(result, origin, identifier, attempt, registered) if params.name == "show" else result
+                        )
                     try:
                         moved = await service_rpc.request(owner, "move", {"session_id": identifier})
                     except (RuntimeError, OSError, EOFError, TimeoutError) as error:
@@ -402,16 +413,13 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                 selected = mcp_tools._SELECTED_MANAGER.set(manager)
                 try:
                     shown = await mcp_tools.mcp._call_registered_tool(context, params)
-                    return _show_handoff(shown, origin, identifier, attempt)
+                    return _show_handoff(shown, origin, identifier, attempt, registered)
                 finally:
                     mcp_tools._SELECTED_MANAGER.reset(selected)
             lock_scope = lock if lock is not None and force_id is None else contextlib.nullcontext()
             async with lock_scope:
                 if isinstance(predecessor, str) and (existing := origin.handoff_successors.get(predecessor)) is not None:
-                    raise ActionableError(
-                        f"前任 {predecessor} は後任 {existing} へ引き継ぎ済みです",
-                        next_action=f"`show` に後任 {existing} を指定し、同じ後任の作業を確認する",
-                    )
+                    raise handoff_completed_error(predecessor, existing)
                 if isinstance(identifier, str):
                     if identifier in self._pending_restores or identifier in self._uncertain:
                         raise ActionableError(
@@ -497,10 +505,28 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                                     "前任を起動した会話と一致せず、引き継ぎは未受付です",
                                     next_action="前任を所有する会話から引き継いでください",
                                 )
-                        retry = arguments.get("handoff_retry_failed")
-                        handoff_record = await self.start_requests.reserve_handoff(
-                            parent, predecessor, cwd, retry_failed=retry if isinstance(retry, str) else None
+                        # pyfltr: allow-comment -- 起動元の認可を経た後にだけ既存の後任を示す。
+                        claim, existing = await run_file_operation(
+                            session_registry.claim_handoff, predecessor, state_root=state_root
                         )
+                        if existing is not None:
+                            raise handoff_completed_error(predecessor, existing)
+                        if claim == "busy":
+                            raise ActionableError(
+                                f"前任 {predecessor} の後任を別の要求が起動中です",
+                                next_action="同じ前任から重ねて起動しない。`show`で前任を照会し、後任の確定を待つ",
+                            )
+                        retry = arguments.get("handoff_retry_failed")
+                        try:
+                            handoff_record = await self.start_requests.reserve_handoff(
+                                parent, predecessor, cwd, retry_failed=retry if isinstance(retry, str) else None
+                            )
+                        except BaseException:
+                            if claim == "claimed":
+                                await run_file_operation(
+                                    session_registry.finish_handoff, predecessor, None, state_root=state_root
+                                )
+                            raise
 
                     async def record_candidate(candidate: SessionState | None) -> None:
                         if not isinstance(predecessor, str):
@@ -516,6 +542,13 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                     async def finish_handoff(response: dict[str, Any]) -> None:
                         assert isinstance(predecessor, str) and handoff_record
                         published = response["status"] in {"running", "completed"}
+                        if published or response["status"] == "failed":
+                            await run_file_operation(
+                                session_registry.finish_handoff,
+                                predecessor,
+                                response["session_id"] if published else None,
+                                state_root=state_root,
+                            )
                         if published:
                             successor = response["session_id"]
                             origin.started_children.add(successor)
@@ -549,7 +582,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                         handoff_record["state"] = "unknown"
                         await self.start_requests.update_handoff(predecessor, handoff_record)
                     if params.name == "show" and isinstance(identifier, str):
-                        return _show_handoff(result, origin, identifier, attempt)
+                        return _show_handoff(result, origin, identifier, attempt, registered)
                     if params.name == "start" and isinstance(result, CallToolResult) and not result.is_error:
                         details = result.structured_content or {}
                         successor = details.get("session_id")
@@ -561,6 +594,9 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                                 and predecessor not in origin.handoff_successors
                                 and details.get("status") in {"running", "completed"}
                             ):
+                                await run_file_operation(
+                                    session_registry.finish_handoff, predecessor, successor, state_root=state_root
+                                )
                                 self.managers.publish_handoff_children(origin, predecessor, successor, prepared)
                     if (
                         force_id is not None

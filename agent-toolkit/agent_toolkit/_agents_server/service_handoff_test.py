@@ -168,6 +168,10 @@ async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypa
         assert not initial.is_error
         predecessor = initial.structured_content["session_id"]
         _complete(manager.sessions[predecessor])
+        state_root = service.directory.parent.parent
+        session_registry.publish(
+            predecessor, state=session_registry.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=state_root
+        )
         resolve = manager._resolve_start_candidates
 
         async def exclude_all(*args, **kwargs):
@@ -196,6 +200,8 @@ async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypa
         assert started.is_error is not confirmed_failure
         assert (await call("start", **retry)).is_error
         assert len(backend.start_calls) == 1 + int(confirmed_failure)
+        registered = session_registry.handoff_successor(predecessor, state_root=state_root)
+        assert registered == (started.structured_content["session_id"] if confirmed_failure else None)
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
