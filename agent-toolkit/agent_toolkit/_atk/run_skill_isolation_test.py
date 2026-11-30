@@ -191,11 +191,9 @@ def test_observation_keeps_destination_when_claude_switches_connection(
     tmp_path: pathlib.Path, engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = git_repository.init_repository(tmp_path / "observation")
-    api = tmp_path / "payg.env"
-    api.write_text("ANTHROPIC_API_KEY=payg-test-key\n", encoding="utf-8")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "subscription-test")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV_FILE", str(api))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "subscription,payg")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-test-key\n")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
     monkeypatch.setenv("FAKE_CONNECTION_LIMIT", "1")
     code, _, error = _run(

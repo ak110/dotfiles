@@ -155,7 +155,7 @@ atk config repos set github.com/example/project --path ~/project
 
 cloneのoriginが登録と違う場合は関連付けない。
 新しく関連付けた端末で巡回するには `--process-loop` を指定する。
-既存の端末の巡回有無は移行で変わらない。
+既存の端末の巡回有無はこの関連付けで変わらない。
 pathの無い登録は`atk config repos list`に「この端末には未登録」と表示され、その端末では巡回しない。
 originが無くパスでしか識別できない登録は、端末側だけに残る。
 

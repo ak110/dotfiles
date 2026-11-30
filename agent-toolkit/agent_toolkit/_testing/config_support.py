@@ -96,23 +96,7 @@ def _saved(tmp_path: pathlib.Path) -> dict[str, str]:
     return json.loads(_config_file(tmp_path).read_text(encoding="utf-8"))
 
 
-_SERVE_TOML = (
-    'host = "toml-host"\n'
-    "port = 3000\n"
-    "\n"
-    "[plans]\n"
-    'root = "/srv/plans"\n'
-    'remote_hosts = ["remote-host", "stheno"]\n'
-    "\n"
-    "[sessions]\n"
-    'claude_home = "/srv/claude"\n'
-    'codex_home = "/srv/codex"\n'
-    'remote_hosts = ["remote-host"]\n'
-)
-
-
 @pytest.fixture(name="_isolate_serve_environment")
 def _isolate_serve_environment_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
-    """旧`serve.toml`の指定と`atk serve`の待受の上書きを実環境から隔離する。"""
-    for name in ("AGENT_TOOLKIT_SERVE_CONFIG", "AGENT_TOOLKIT_SERVE_HOST", "AGENT_TOOLKIT_SERVE_PORT"):
+    for name in ("AGENT_TOOLKIT_SERVE_HOST", "AGENT_TOOLKIT_SERVE_PORT"):
         monkeypatch.delenv(name, raising=False)

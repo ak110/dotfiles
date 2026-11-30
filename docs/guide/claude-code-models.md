@@ -80,16 +80,15 @@ atk config set review_model agy:gemini-4-argon/medium
 atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonnet/medium
 ```
 
-`atk config show`は通信や設定の移行をせず、現在値を一覧する。
-旧設定からも読み取りだけで移行後の値を求め、確定できない項目だけを省いて原因と次の操作を示す。
-`atk config get <キー>`は値を返す前に、旧キーの置換と保存や旧`serve.toml`の改名など、必要な設定ファイルを移行する。
+`atk config show`は通信をせず、現在値を一覧する。
+設定ファイルに受理しないキー（廃止したキーを含む）があると、読み込みを止めて該当キーと直し方を示す。
 端末で `codex_fast_mode` が `auto` の場合、`atk config show` はこのホストでの最後の委譲起動時の速度、時刻、理由、判定の出所を標準エラーに表示する。
 `atk serve` の設定画面でも、選んだホストの起動時判定を現在の設定値と分けて表示する。
 記録がなければその旨を表示する。
 自動判定は契約の取得に失敗すると再試行し、同じワークスペースと接続を確認できる短時間に限って直前の成功判定を使う。
 `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`の環境変数を設定すると保存値より優先する。
 保存済みのモデル候補は初期値を変えても書き換えない。
-以前の設定キー`usage_auto_allocation`は`atk config get`での移行時に削除する。
+以前の設定キー`usage_auto_allocation`が残っていると読み込みを止めるため、設定ファイルから消す。
 環境変数で指定している場合は解除する。
 
 一時指定は通常設定に1つの上書きを重ねる。

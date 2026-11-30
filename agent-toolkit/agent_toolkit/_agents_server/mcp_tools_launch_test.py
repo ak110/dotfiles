@@ -251,8 +251,8 @@ async def test_start_rejects_missing_and_mixed_mode_inputs_before_creating_sessi
 @pytest.mark.parametrize(
     ("mode", "model_type"),
     [
-        ("delegate", "orchestrate"),
-        *((mode, model) for mode in ("explore", "write", "shell") for model in ("execute", " execute ", "orchestrate")),
+        ("delegate", "cli"),
+        *((mode, model) for mode in ("explore", "write", "shell") for model in ("execute", " execute ", "orchestrate", "cli")),
     ],
 )
 @pytest.mark.asyncio

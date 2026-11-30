@@ -189,7 +189,7 @@ def test_cli_refuses_nonowners_before_writing_request(actor):
 
 @pytest.mark.parametrize(
     ("launch_kind", "model_type"),
-    [("explore", "chores"), ("shell", "chores"), ("write", "write"), ("delegate", "orchestrate")],
+    [("explore", "chores"), ("shell", "chores"), ("write", "write"), ("delegate", "cli")],
 )
 @pytest.mark.asyncio
 async def test_owner_revalidates_launch_scope(launch_kind, model_type):

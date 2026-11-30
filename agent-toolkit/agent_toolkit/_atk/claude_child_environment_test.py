@@ -92,27 +92,13 @@ def test_cli_descendants_receive_only_configured_empty_keys(
 
 
 @pytest.mark.parametrize("role", ["delegate", "orchestrator"])
-@pytest.mark.parametrize("content", [None, "", "# empty\n", "invalid", "ANTHROPIC_API_KEY=\n", "ANTHROPIC_API_KEY=key\n"])
-def test_api_only_has_no_implicit_authentication(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, role: str, content: str | None
-) -> None:
-    """親認証があっても、従量課金だけの使用順はAPI設定だけを候補にする。"""
-    api = tmp_path / "api.env"
-    if content is not None:
-        api.write_text(content)
-    order = (
-        "AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS"
-        if role == "orchestrator"
-        else "AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS"
-    )
-    monkeypatch.setenv(order, "payg")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV_FILE", str(api) if content is not None else "")
-    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "parent-oauth")
+@pytest.mark.parametrize("content", ["# empty\n", "invalid", "ANTHROPIC_API_KEY=\n", "ANTHROPIC_API_KEY=key\n"])
+def test_api_only_has_no_implicit_authentication(monkeypatch: pytest.MonkeyPatch, role: str, content: str) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", content)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-api")
-    if content == "invalid":
-        with pytest.raises(ValueError, match="共有設定へ取り込めない"):
-            claude_connection.candidates(role)
-        return
     choices = claude_connection.candidates(role)
     if content == "ANTHROPIC_API_KEY=key\n":
         assert [value.kind for value in choices.connections] == ["payg"]
@@ -122,10 +108,12 @@ def test_api_only_has_no_implicit_authentication(
 
 
 @pytest.mark.parametrize("route", ["probe", "session"])
-def test_explicit_subscription_without_api_file_reaches_cli_isolated(
+def test_subscription_with_disallowed_payg_reaches_cli_isolated(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "subscription")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-key")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", raising=False)
     monkeypatch.setattr(orchestrator, "_probe_model", lambda *_args, **_kwargs: "model")
     observed: list[dict[str, str]] = []
 

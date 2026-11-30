@@ -86,7 +86,7 @@ def _remote_snapshot(
     platform = _ssh(host, "uname -s")
     if platform.returncode == 255:
         raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
-    # pyfltr: allow-comment snapshotと旧版showは旧設定を移行するため、OSを判別してから実行する。
+    # pyfltr: allow-comment 接続先が旧版ならsnapshot・showが旧設定を移行して書き込むため、OSを判別してから実行する。
     runner: _ConfigRunner = (
         _ssh
         if platform.returncode == 0 and platform.stdout.strip() in {b"Linux", b"Darwin", b"FreeBSD", b"OpenBSD", b"NetBSD"}

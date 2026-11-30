@@ -23,7 +23,7 @@ from agent_toolkit._testing.serve_cli_support import _unused_local_port
 
 
 def test_config_precedence_and_platform_ports(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    for name in ("AGENT_TOOLKIT_SERVE_HOST", "AGENT_TOOLKIT_SERVE_PORT", "AGENT_TOOLKIT_SERVE_CONFIG"):
+    for name in ("AGENT_TOOLKIT_SERVE_HOST", "AGENT_TOOLKIT_SERVE_PORT"):
         monkeypatch.delenv(name, raising=False)
     for key in ("SERVE_HOST", "SERVE_PORT"):
         monkeypatch.delenv(f"AGENT_TOOLKIT_CONFIG_{key}", raising=False)

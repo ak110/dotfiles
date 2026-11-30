@@ -146,10 +146,6 @@ def outside_order(kind: str | None, role: str) -> bool:
     return (kind == "inherit" or kind in CONNECTION_KINDS) and kind not in connection_order("claude", role)
 
 
-def order_includes(kind: str, role: str) -> bool:
-    return not managed() or kind in connection_order("claude", role)
-
-
 def apply_current_settings(
     connection: Connection, *, role: str = "delegate", env: Mapping[str, str] | None = None, cli: bool = False
 ) -> Connection:

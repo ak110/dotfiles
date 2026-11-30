@@ -39,7 +39,6 @@ from agent_toolkit._agents_server.file_operations import finish_task, run_file_o
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.session_errors import SessionOwnerGoneError
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState
-from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import claude_usage_limit, process_tree
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.claude")
@@ -205,8 +204,6 @@ class ClaudeStream(ClaudeTurns):
             session.claude_connection = connection_kind
             session.claude_api_env_file = api_env_file
 
-            if not claude_connection.order_includes("subscription", session.claude_role or "delegate"):
-                session.claude_subscription_retry_at = None
             self.sessions[session_id] = session
             session.claude_mcp_diagnostics = ()
             diagnostic.mcp_recovery_task = asyncio.create_task(self._recover_mcp_connections(client, data, session))
