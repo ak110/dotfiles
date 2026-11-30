@@ -101,9 +101,8 @@
 
 - エージェントが起草した条件: `agent-toolkit:atk-mode/references/origin-and-approval.md`「由来と承認」で項目ごとの出所を確かめる。
   `agent-toolkit:atk-mode/playbooks/exec-review-loop.md`「技術判断で外せる完成条件」の境界の内側なら、レーン担当が対象から外す。
-  対象AWI、旧条件と除外の範囲、判断主体、理由、保つ目的・明示の要求・必要な品質、根拠を、計画の記録とAWIの処理結果へ残す。
-  計画の確定後は本文を凍結したまま、引き継ぎ記録、レビュー指摘管理表、実行レビューの`review_contract`へ書く。
-  `review_contract`には、レビューと統合が旧条件を追跡できるよう、条件の番号と判断の記録の所在を含める。
+  対象AWI、旧条件と除外の範囲、判断主体、理由、保つ要求と根拠を、レビュー指摘管理表（計画前なら計画の記録）の1か所へ残す。
+  `review_contract`やAWIの処理結果には、条件番号とその記録の所在だけを指し、同じ本文を転記しない。
   ユーザーの判断や結果の評価を変える除外は、報告用UWIに載せる判断と根拠としてメインへ渡す。
 - 人間由来の条件: 外さずに、`agent-toolkit:atk-mode/references/origin-and-approval.md`「由来と承認」に従ってユーザー確認へ回す。
 
