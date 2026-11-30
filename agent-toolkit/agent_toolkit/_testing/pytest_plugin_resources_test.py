@@ -231,6 +231,7 @@ def test_pytest_notifies_once_while_waiting_for_slot_held_by_other_process(tmp_p
     assert "待機時間は試験の処理時間に含まれない" in errors
 
 
+@pytest.mark.timeout(120)
 @pytest.mark.parametrize("mode", ["weighted", "unknown", "empty", "missing", "invalid"])
 def test_test_shards_partition_collected_tests_across_runs(tmp_path: pathlib.Path, mode: str) -> None:
     (tmp_path / "shard_test.py").write_text(
