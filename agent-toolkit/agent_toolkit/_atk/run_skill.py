@@ -32,7 +32,7 @@ lazy import filelock
 
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk import run_skill_isolation, usage_limit_policy
+from agent_toolkit._atk import run_skill_isolation, run_skill_lookup, usage_limit_policy
 from agent_toolkit._atk.run_skill_execution import (
     TIMEOUT_EXIT_CODE,
     USAGE_LIMIT_PAUSE_EXIT_CODE,
@@ -330,6 +330,11 @@ def _dispatch_with_log(
             return _log_preflight_failure(
                 args, log, "isolation-cwd", str(error), next_action="試行領域内の作業ディレクトリを指定する"
             )
+    # 再開と`atk wi submit`の`launch`（同名のスキルが無い作業名）は確かめない。  # pyfltr: allow-comment
+    if record is None and getattr(args, "launch", None) is None:
+        missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
+        if missing is not None:
+            return _log_preflight_failure(args, log, "unknown-skill", missing[0], next_action=missing[1])
     _write_header(log, repo_root=repo_root, args=args)
     try:
         _remove_expired_logs(_state_paths.state_dir() / _LOG_DIRNAME, now=time.time())

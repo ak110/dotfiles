@@ -788,6 +788,7 @@ def test_stable_cwd_keeps_run_skill_exclusion_for_same_repository(tmp_path, monk
     args = argparse.Namespace(
         skill=submit.SKILL,
         args=None,
+        launch=submit._LAUNCH,  # pylint: disable=protected-access
         target_repo=_REQUEST["target_repo"],
         work_dir=str(stable),
         timeout=1,
@@ -822,6 +823,7 @@ def test_run_skill_log_sweep_keeps_submission_until_completed_retention(tmp_path
     args = argparse.Namespace(
         skill=submit.SKILL,
         args=None,
+        launch=submit._LAUNCH,  # pylint: disable=protected-access
         target_repo=_REQUEST["target_repo"],
         work_dir=str(stable),
         timeout=1,
