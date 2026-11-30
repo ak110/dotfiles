@@ -349,6 +349,7 @@ _QUEUE_MULTIPLIER = 3
 _WAIT_SECONDS = 15 * 60
 _CPU_MULTIPLIER = 2
 _OVERRUN_MULTIPLIER = 2
+_OVERRUN_LISTED = 3
 
 
 def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
@@ -643,14 +644,16 @@ def _point_text(
                 overdue, unknown = overruns
                 if unknown:
                     details.append(f"{key}: 経過の起点または見込み未確認{len(unknown)}件（例 {unknown[0]}）")
-                for wi, elapsed, expected, samples, fallback in overdue:
-                    if elapsed > expected * _OVERRUN_MULTIPLIER:
-                        remarks.add("見込み超過")
+                if any(elapsed > expected * _OVERRUN_MULTIPLIER for _, elapsed, expected, _, _ in overdue):
+                    remarks.add("見込み超過")
+                for wi, elapsed, expected, samples, fallback in sorted(overdue, key=lambda item: -item[1])[:_OVERRUN_LISTED]:
                     since = "確認できた選定時点から少なくとも" if fallback else "processingから"
+                    text = f"採用{samples}件の中央値{_format_elapsed(expected)}"
                     details.append(
-                        f"{key} {wi}: 見込み超過（{since}{_format_elapsed(elapsed)}、"
-                        f"採用{samples}件の中央値{_format_elapsed(expected)}）。レーンの現物を確認する"
+                        f"{key} {wi}: 見込み超過（{since}{_format_elapsed(elapsed)}、{text}）。レーンの現物を確認する"
                     )
+                if len(overdue) > _OVERRUN_LISTED:
+                    details.append(f"{key}: 見込み超過は計{len(overdue)}件（上位{_OVERRUN_LISTED}件のみ表示）")
         old_marks = {wi for target, wi in assigned.integrated_marks if target == key}
         current = {
             entry[0].name: (entry[0], entry[2])
