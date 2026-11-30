@@ -772,7 +772,11 @@ def start_cache_maintenance() -> int:
     uvの整理は他のuvプロセスの使用中はロック待ちの上限まで待ち、全消去はキャッシュの量に比例する時間かかる。
     更新とprocess-loopをその間止めないよう、端末・出力・所有groupから切り離して起動し、結果は永続ログと記録へ残す。
     """
-    command = [sys.executable, "-m", "pytools.post_apply", "--internal-uv-cache-maintenance"]
+    return start_detached_post_apply("--internal-uv-cache-maintenance")
+
+
+def start_detached_post_apply(option: str) -> int:
+    command = [sys.executable, "-m", "pytools.post_apply", option]
     attempts: list[dict[str, Any]] = [{"start_new_session": True}]
     if os.name == "nt":
         flags = windows_job.HIDDEN_DETACHED_CREATIONFLAGS
@@ -795,8 +799,9 @@ def start_cache_maintenance() -> int:
             continue
         if refused:
             logger.warning(
-                "prune: 起動元のWindows Jobが離脱を許可しないため、離脱せずにキャッシュ整理の独立プロセスを開始した。"
-                "起動元のJobが終了すると整理も止まり、次の更新で再試行する"
+                "prune: 起動元のWindows Jobが離脱を許可しないため、離脱せずに独立プロセス（%s）を開始した。"
+                "起動元のJobが終了するとその処理も止まり、次の更新で再試行する",
+                option,
             )
 
         threading.Thread(target=process.wait, daemon=True).start()

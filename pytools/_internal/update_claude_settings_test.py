@@ -315,7 +315,7 @@ class TestJsoncCommentPreservation:
         assert mod.run().changed
         settings = json.loads(path.read_text(encoding="utf-8"))
         days = settings.pop("cleanupPeriodDays")
-        assert isinstance(days, int) and days == 180
+        assert isinstance(days, int) and days == 60
         if previous is not None:
             settings["cleanupPeriodDays"] = previous
         prefix = '/* { "cleanupPeriodDays": 10 } */\n'
@@ -329,7 +329,7 @@ class TestJsoncCommentPreservation:
         text = path.read_text(encoding="utf-8-sig")
         assert prefix in text
         assert theme in text
-        assert pytilpack.jsonc.loads(text) == {**settings, "theme": "dark", "cleanupPeriodDays": 180}
+        assert pytilpack.jsonc.loads(text) == {**settings, "theme": "dark", "cleanupPeriodDays": 60}
         assert not mod.run().changed
         assert path.read_bytes() == written
 
@@ -414,7 +414,7 @@ class TestJsoncCommentPreservation:
         assert "/* テーマを保つ */" in saved
         assert pytilpack.jsonc.loads(saved) == {
             **settings,
-            "cleanupPeriodDays": 180,
+            "cleanupPeriodDays": 60,
             "awaySummaryEnabled": False,
             "bashOutputMaxChars": 62000,
         }
