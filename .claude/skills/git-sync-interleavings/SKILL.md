@@ -1,5 +1,5 @@
 ---
-verified-digest: 2e0e4ce2f87aefd343498212087d105ce3b4c07703ec69b526e5441c2793af12
+verified-digest: 6b250a8b8c9558aaafcb0b311c40d100ae84518207b36b19ea223adaefaeb23f
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -76,8 +76,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   明示同期も同じGit同期と排他の関数を使う。
 - 対象の関数は次のとおりである。
   - `git_sync.py`の`repo_lock`、`pull`、`push_pending_commits`、`commit_and_push`、`_recover_matching_tree_divergence`、`_recover_redundant_divergence`、`ensure_not_rebasing`。
+  - `git_sync.py`のrebaseを担う`_rebase_onto_upstream`と`continue_shared_settings_rebase`。
   - `wi/sync.py`の`Storage.mutation`、`pull`、`push_pending_commits`、`_redundant_terminal_divergence`。
   - `wi/background_sync.py`の`run`、同期専用refへの受信、排他中の統合、確定したOIDの送信。
+- 項目はWIのファイルで、共有設定`atk-config.json`の競合をキー単位で合成する処理（`config_shared_merge.py`）は列挙しない。
+  その合成は`config_shared_merge_test.py`が実Gitの順序を固定した試験で確かめる。
 - 前提: Gitの1回の起動は、他の主体の起動が割り込まずに終わる1手順で、pushは参照を1回で更新する。
   参照のロックの競合による失敗、通信・認証の失敗と時間切れ、ロックの待機上限、操作の途中のプロセスの停止は範囲外とする。
   更新回数の上限を超える継続的な書き込みと、Windowsでのプロセス起動の違いも範囲外とする。
@@ -160,6 +163,8 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
     この性質を加える前の検査は、この変異でも`conflict`の403通り全てで違反なしと判定した。
     この変異は複製の代わりに、読み込んだ`git_sync`の2つの関数だけを変異後の定義へ差し替えるpytestのプラグインで適用した。
   - 変異を戻した複製は、worktreeと同じ内容であることを`diff`で確かめ、`shared-clone`で元の結果（17通り、違反なし）へ戻った。
+- 2026年12月1日に、共有設定の合成を加えた`git_sync.py`・`background_sync.py`で全シナリオを実行し、性質は全て成立した（`separate-clones`の既知の反例を除く）。
+  一時複製の`config_shared_merge.continue_rebase`を、共有設定に限らず全ての競合を載せ直すcommit側で解決するよう変異させると、`conflict`の10通り目で性質2（内容の衝突で止まる）が破れた。
 - workerの場合は一時複製の`background_sync.py`のrebaseに`-Xtheirs`を加えた。
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。

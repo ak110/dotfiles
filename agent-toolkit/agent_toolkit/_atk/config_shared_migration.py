@@ -38,13 +38,13 @@ def commit_values(path: pathlib.Path, values: dict[str, str], message: str) -> N
 def _sync(notes: pathlib.Path, path: pathlib.Path, *, allow_offline: bool = False) -> bool:
     del path
     wi_sync.ensure_mutation_allowed(notes)
-    try:
-        wi_sync.run_git(["fetch"], notes)
-    except subprocess.SubprocessError:
-        if not allow_offline:
-            raise
-        return False
-    wi_sync.run_git(["merge", "--ff-only", "@{u}"], notes)
+    if allow_offline:
+        try:
+            wi_sync.run_git(["fetch"], notes)
+        except subprocess.SubprocessError:
+            return False
+    # 共有先へ届かない間に残したcommitがあれば、共有先の上へ載せ直して共有設定をキー単位で合成する。  pyfltr: allow-comment
+    git_sync.pull(notes, run_git=wi_sync.run_git)
     return True
 
 
