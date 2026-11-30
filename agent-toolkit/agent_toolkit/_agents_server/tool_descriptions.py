@@ -41,7 +41,8 @@ SEND_MESSAGE_DESCRIPTION = """実行中turnへ追加指示を送り、終了済�
 入力形式が不成立の場合は配送せず、next_actionに同じsessionへの再実行形と、確認できた役割宣言の候補を返す。
 
 `timeout`の省略時は270秒を待機上限とする。待つのは継続要求の配送結果が確定するまでとする。委譲先の応答生成の完了は待たない。
-上限に達した場合は配送の成否が確定しないため、`atk agents wait`で状態を確認する。
+保持中の終了済み担当への追送が起動枠を待つ間に上限に達した場合は、未配送なので同じ指示を再送できる。
+それ以外の期限切れでは配送の成否が確定しないため、`atk agents wait`で状態を確認する。
 Claude・Codexの実行中turnにはsteerする。Antigravity・OpenCodeの実行中turnは受理しない。
 後者は`atk agents wait`で終了を観測して同じsessionへ`send_message`を再送する。
 同じ仕事の継続では、結果回収を前提にせず同じsessionのreplyを開始する。完了した担当へ別の仕事を割り当てる場合は`new_assignment=true`を指定する。
