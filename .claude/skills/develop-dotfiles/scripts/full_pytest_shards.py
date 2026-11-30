@@ -23,6 +23,7 @@ _ROOT = Path(__file__).resolve().parents[4]
 _PLUGIN = "full_pytest_shards_record"
 _RECORD_ENV = "FULL_PYTEST_SHARDS_RECORD"
 _COLLECTION = "collection"
+_CONDITIONS = "conditions.json"
 
 
 def fingerprint(root: Path, count: int, pytest_args: list[str], targets: list[str]) -> str:
@@ -44,6 +45,12 @@ def fingerprint(root: Path, count: int, pytest_args: list[str], targets: list[st
     conditions = [sys.version, os.environ.get("PYTEST_ADDOPTS"), count, pytest_args, targets]
     add(json.dumps(conditions, ensure_ascii=False).encode())
     return digest.hexdigest()
+
+
+def _head(root: Path) -> str:
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, check=True, text=True, timeout=60
+    ).stdout.strip()
 
 
 def unit_names(count: int) -> list[str]:
@@ -91,6 +98,41 @@ def compose(reference: list[str], shards: dict[str, dict]) -> dict:
     }
     report["status"] = "failed" if any(report.values()) else "passed"
     return report
+
+
+def judge(units: dict[str, dict | None]) -> dict:
+    collection = units[_COLLECTION]
+    if collection is not None and collection["exit_code"] != 0:
+        return {"status": "failed", "failed_shards": [_COLLECTION]}
+    incomplete = sorted(name for name, unit in units.items() if unit is None)
+    if collection is None or incomplete:
+        return {"status": "incomplete", "rerun": incomplete}
+    shards = {name: unit for name, unit in units.items() if name != _COLLECTION and unit is not None}
+    return {**compose(collection["selected"], shards), "tests": len(collection["selected"])}
+
+
+def recorded_report(root: Path, record: Path) -> dict:
+    # 受理の確認は`--no-run`と同じ判定を、保存先へ最後に実行した条件で行う。  pyfltr: allow-comment
+    conditions = _read_json(record / _CONDITIONS)
+    if not isinstance(conditions, dict):
+        return {"status": "incomplete", "reason": f"{record / _CONDITIONS}を読めない"}
+    count, pytest_args, targets = conditions.get("shards"), conditions.get("pytest_args"), conditions.get("targets")
+    if (
+        not isinstance(count, int)
+        or count < 1
+        or not isinstance(pytest_args, list)
+        or not isinstance(targets, list)
+        or not all(isinstance(value, str) for value in (*pytest_args, *targets))
+    ):
+        return {"status": "incomplete", "reason": "記録した実行条件の形式が不正"}
+    head = _head(root)
+    if conditions.get("head") != head:
+        return {"status": "incomplete", "reason": f"記録のHEAD {conditions.get('head')}が現在のHEAD {head}と異なる"}
+    key = fingerprint(root, count, pytest_args, targets)
+    units = {name: load_unit(record / name, key) for name in unit_names(count)}
+    report = judge(units)
+    collection = units[_COLLECTION]
+    return {**report, "conditions": conditions, "collected": collection["selected"] if collection is not None else []}
 
 
 def _environment(directory: Path) -> dict[str, str]:
@@ -172,9 +214,14 @@ def main(argv: list[str] | None = None) -> int:
     pytest_args = shlex.split(args.pytest_args)
     try:
         key = fingerprint(root, args.shards, pytest_args, args.targets)
+        head = _head(root)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"再利用の条件を確定できない: {error}", file=sys.stderr)
         return 2
+    if not args.no_run:
+        record.mkdir(parents=True, exist_ok=True)
+        conditions = {"head": head, "shards": args.shards, "pytest_args": pytest_args, "targets": args.targets}
+        (record / _CONDITIONS).write_text(json.dumps(conditions, ensure_ascii=False), encoding="utf-8")
     units: dict[str, dict | None] = {}
     for name in unit_names(args.shards):
         directory = record / name
@@ -193,17 +240,8 @@ def main(argv: list[str] | None = None) -> int:
         if unit is not None:
             summary |= {field: unit[field] for field in ("exit_code", "run_id", "elapsed")} | {"tests": len(unit["selected"])}
         print(json.dumps(summary, ensure_ascii=False), flush=True)
-    collection = units[_COLLECTION]
-    if collection is not None and collection["exit_code"] != 0:
-        print(json.dumps({"status": "failed", "failed_shards": [_COLLECTION]}, ensure_ascii=False))
-        return 1
-    incomplete = sorted(name for name, unit in units.items() if unit is None)
-    if collection is None or incomplete:
-        print(json.dumps({"status": "incomplete", "rerun": incomplete}, ensure_ascii=False))
-        return 1
-    shards = {name: unit for name, unit in units.items() if name != _COLLECTION and unit is not None}
-    report = compose(collection["selected"], shards)
-    print(json.dumps({**report, "tests": len(collection["selected"])}, ensure_ascii=False))
+    report = judge(units)
+    print(json.dumps(report, ensure_ascii=False))
     return 0 if report["status"] == "passed" else 1
 
 

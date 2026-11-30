@@ -141,6 +141,9 @@ pytestの時間の上限は分割ごとに掛かり、各分割の既定の追�
 全単位がそろうと、収集した全試験と各分割で実行した試験を比べ、どの分割にも入らない試験（`missing`）、重複、未実行、失敗から合否を決めて最終行のJSONに出す。
 終了コードは成功が0、失敗か未完了が1で、未完了の場合は`rerun`に再実行する単位が出る。
 保存済みの結果の判定だけを見る場合は`--no-run`を付ける。
+保存先は最後に実行した条件（HEAD、分割数、追加引数、対象）を`conditions.json`へ残す。
+統合の最終検証では、保存先を`scripts/pyfltr_precommit.py`の`--verify-run`へ`--pytest-shards <保存先>`で渡して受理の証拠にする。
+手順は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合の最終検証」の手順2にある。
 
 ### pytest分割の所要記録更新
 
