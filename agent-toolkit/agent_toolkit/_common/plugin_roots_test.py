@@ -349,3 +349,10 @@ async def test_resolution_scope_keeps_concurrent_requests_separate_and_rechecks_
         with pytest.raises(plugin_roots.PluginRootError, match="実体またはskills"):
             plugin_roots.resolve_plugin_root("agent-basics", toolkit, "claude", tmp_path)
     assert calls == roots
+
+
+def test_host_json_reports_missing_working_directory(tmp_path):
+    missing = tmp_path / "gone"
+    with pytest.raises(plugin_roots.PluginRootError, match="作業ディレクトリが無い") as caught:
+        plugin_roots._host_json("claude", ["claude", "plugin", "list", "--json"], missing)
+    assert str(missing) in str(caught.value) and "handoff_from" in str(caught.value)

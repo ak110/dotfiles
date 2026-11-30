@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import datetime
 import logging
+import pathlib
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Self, cast
 
@@ -26,6 +27,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.launch_requests import wrap_delivery_body
+from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
 from agent_toolkit._agents_server.session_errors import (
     KILL_NOT_DELIVERED_NEXT_ACTION,
     ActionableTimeoutError,
@@ -212,6 +214,8 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                     "handoff_record_only": True,
                     "handoff_reason": handoff,
                 }
+        if current is not None and pathlib.PurePath(current.cwd).is_absolute():
+            require_working_directory(current.cwd, session_id)
         delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
         response = await self._deliver_message(session_id, delivery_prompt)
         if contract_changes:

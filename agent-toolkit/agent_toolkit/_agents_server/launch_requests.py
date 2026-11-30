@@ -152,12 +152,13 @@ def require_start_cwd() -> None:
 
 
 def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
-    mixed = sorted(name for name, value in inputs.items() if value is not None and name != "model_type")
+    mixed = sorted(name for name, value in inputs.items() if value is not None and name not in {"model_type", "cwd"})
     if not handoff_from.strip() or mixed:
         raise ActionableError(
             f"handoff_fromの引き継ぎに前任IDとモデル指定以外の入力を混ぜません。混在した入力: {', '.join(mixed) or 'なし'}。",
             next_action=(
-                "`start`の`handoff_from`へ前任session_idを渡し、cwdやmodeなど通常起動の引数を省く。" + HANDOFF_MODEL_INPUTS
+                "`start`の`handoff_from`へ前任session_idを渡し、modeなど通常起動の引数を省く。"
+                "作業ディレクトリを変える時だけ`cwd`を添える。" + HANDOFF_MODEL_INPUTS
             ),
         )
 
