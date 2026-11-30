@@ -48,7 +48,6 @@ async def test_usage_reset_settings_save_explicitly_and_read_back(screen_harness
     await page.reload()
     await expect(checkbox).to_be_checked()
     assert config_settings.load_config()[key] == "true"
-    await expect(page.get_by_text("自動消費は未対応です。", exact=False)).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -86,7 +85,6 @@ async def test_saved_setting_stays_saved_when_observation_needs_retry(screen_har
         lambda route: route.fulfill(
             json={
                 "reset_settings": {"codex": {"enabled": True}},
-                "claude_reset_recommended": False,
                 "observation_error": "利用枠を読み取れません。利用枠の観測を再取得してください。",
             }
         ),

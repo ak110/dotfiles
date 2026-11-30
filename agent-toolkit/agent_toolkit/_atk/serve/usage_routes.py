@@ -68,15 +68,6 @@ def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
             for engine, fields in _METADATA_FIELDS.items()
         },
         "reset_settings": reset_settings,
-        "claude_reset_recommended": any(
-            advice["recommended"]
-            for advice in config_usage.claude_manual_reset_advice(
-                state.get("claude_reset_inventory", []),
-                windows,
-                enabled=reset_settings["claude"]["enabled"] is True,
-                now=now,
-            )
-        ),
         "claude_inventory": [
             {key: entry[key] for key in ("scope", "count", "until")} for entry in state.get("claude_reset_inventory", [])
         ],
@@ -172,7 +163,6 @@ def register_usage_routes(app: quart.Quart) -> None:
             return json_no_store(
                 {
                     "reset_settings": {engine: {"enabled": payload["enabled"]}},
-                    "claude_reset_recommended": False,
                     "observation_error": "利用枠を読み取れません。利用枠の観測を再取得してください。",
                 }
             )
