@@ -86,10 +86,10 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
     for argv in commands:
         if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
             raise ValueError("各操作は空でない文字列のargv配列で指定する")
-    if not manifest["plans"]:
-        handoff = pathlib.Path(manifest.get("handoff", ""))
-        if not handoff.is_absolute() or not handoff.is_file():
-            raise ValueError("計画なしでは既存の引き継ぎ記録をhandoffへ絶対パスで指定する")
+    if not manifest["plans"] and "handoff" in manifest:
+        handoff = manifest["handoff"]
+        if not isinstance(handoff, str) or not pathlib.Path(handoff).is_absolute():
+            raise ValueError("handoffを指定する場合は絶対パスで指定する")
     expected = set(_lane_records.selection_state(record)["lane_wis"])
     names = {row["name"] for row in manifest["wis"]}
     if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
@@ -436,13 +436,17 @@ def validate_adopt_commits(manifest: dict[str, typing.Any], worktree: pathlib.Pa
                 f"commit_recordのMarkdownを対象に、atk run-script wi-processing-list-commitsの--worktreeへ{worktree}を指定して"
                 "現在の一覧を取得しmanifestを作り直す。引き継ぎ記録には--handoffと対象AWI全件の--allowed-awiも指定する"
             )
-            if not source.is_absolute() or not source.is_file():
+            planned = source.name in {plan["name"] for plan in manifest["plans"]}
+            no_commits = not manifest["plans"] and row.get("no_merge") and not specified
+            if not source.is_absolute() or not (
+                source.is_file() or (not planned and (no_commits or commit_mapping.mapping_path(source).is_file()))
+            ):
                 raise ValueError(f"{row['name']}: commit_recordへ計画か引き継ぎ記録Markdownの絶対パスを指定し、{action}")
             try:
-                content = source.read_text(encoding="utf-8")
+                content = source.read_text(encoding="utf-8") if planned else commit_mapping.handoff_content(source)
                 events = commit_mapping.read_events(source, content)
                 allowed = {row["name"]}
-                if source.name in {plan["name"] for plan in manifest["plans"]}:
+                if planned:
                     allowed = commit_mapping.plan_allowed_wis(content, source)
                 else:
                     for event in events:
@@ -484,7 +488,14 @@ def check_legacy_mapping(state: dict[str, typing.Any], manifest: dict[str, typin
         sources.add(manifest["handoff"])
     for source in sorted(sources):
         path = pathlib.Path(source)
-        events = commit_mapping.read_events(path, path.read_text(encoding="utf-8"))
+        if not path.is_file() and not commit_mapping.mapping_path(path).is_file():
+            raise ValueError(f"旧rebaseのWI対応の原本を確認できない: {path}")
+        content = (
+            path.read_text(encoding="utf-8")
+            if path.name in {plan["name"] for plan in manifest["plans"]}
+            else commit_mapping.handoff_content(path)
+        )
+        events = commit_mapping.read_events(path, content)
         names = {
             name for event in events if isinstance(values := event.get("awi"), list) for name in values if isinstance(name, str)
         }

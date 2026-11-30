@@ -32,10 +32,7 @@ _SELF_CHECK_NOTICE_BODY = (
     "通知時刻は点検結果ではない。`main-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
     "差があれば記録を更新して未達と処置を報告してください。"
 )
-_DELEGATED_NOTICE_BODY = (
-    "取得済みの完成条件の根拠と残工程を照合してください。"
-    "差・未達があれば既存の引き継ぎ記録を更新し、委譲元の判断が必要な差は直上へ通知してください。"
-)
+_DELEGATED_NOTICE_BODY = "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 
 
 type CheckStatus = Literal["clear", "waiting", "unknown", "action"]

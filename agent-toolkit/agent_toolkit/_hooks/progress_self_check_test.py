@@ -212,7 +212,8 @@ def test_received_check_notice_does_not_block_a_report_without_time_estimate(too
 
 def test_in_process_subagent_notice_does_not_require_user_report() -> None:
     generated = _due_notice(_session_id(), agent="subagent-1")
-    assert "既存の引き継ぎ記録" in generated
+    assert "委譲元の判断が必要な差は直上へ通知" in generated
+    assert "引き継ぎ記録" not in generated
     assert "完了見込み" not in generated
 
 

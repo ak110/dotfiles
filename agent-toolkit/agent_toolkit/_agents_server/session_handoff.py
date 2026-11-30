@@ -25,6 +25,7 @@ _FULL_HANDOFF_NOTICE = (
 )
 _COMPACT_HANDOFF_NOTICE = "Codexの自動圧縮前に前任が止まったため、原本を参照して残工程を続ける。"
 _RECORD_HANDOFF_NOTICE = "前任の引き継ぎ記録から現在の成果と残工程を復元する。"
+_CONVERSATION_HANDOFF_NOTICE = "前任の会話原本から現在の成果と残工程を復元する。"
 
 
 def cache_window_elapsed(session: SessionState | SessionResumeState, now: datetime.datetime) -> bool:
@@ -189,15 +190,23 @@ def _continued_prompt(original: str, path: str | None) -> str:
 
 def _prepare_record_prompt(session: SessionState | SessionResumeState, record: pathlib.Path | None, notice: str) -> str:
     original, _notice = delegated_session.split_own_contract_notice(session.prompt)
-    for preceding in (_COMPACT_HANDOFF_NOTICE, _FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE):
+    for preceding in (_COMPACT_HANDOFF_NOTICE, _FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE, _CONVERSATION_HANDOFF_NOTICE):
         original = original.partition(f"\n\n{_HANDOFF_HEADING}\n{preceding}")[0]
     path = delegated_session.prompt_handoff_path(original)
+    handoff = pathlib.Path(path) if path is not None else None
+    has_handoff = False
     try:
-        if path is None or not stat.S_ISREG(pathlib.Path(path).stat().st_mode):
-            raise OSError("引き継ぎ記録の通常ファイルを確認できない")
-        with pathlib.Path(path).open("rb") as handoff:
-            if not handoff.read(1):
-                raise OSError("引き継ぎ記録が空")
+        if handoff is not None:
+            try:
+                if not stat.S_ISREG(handoff.stat().st_mode):
+                    raise OSError("引き継ぎ記録の通常ファイルを確認できない")
+                with handoff.open("rb") as stream:
+                    has_handoff = bool(stream.read(1))
+            except FileNotFoundError:
+                if handoff.is_symlink():
+                    raise
+        if not has_handoff and (record is None or not record.is_file()):
+            raise OSError("引き継ぎ記録と会話原本のどちらも確認できない")
     except OSError as error:
         raise ActionableError(
             f"前任の引き継ぎ記録を読めません: session_id={session.session_id}, {error}",
@@ -207,10 +216,13 @@ def _prepare_record_prompt(session: SessionState | SessionResumeState, record: p
         _continued_prompt(original, path),
         "",
         _HANDOFF_HEADING,
-        notice,
+        _CONVERSATION_HANDOFF_NOTICE if not has_handoff and notice == _RECORD_HANDOFF_NOTICE else notice,
         f"前任session: {session.session_id}",
-        f"引き継ぎ記録: {path}",
-        "引き継ぎ記録を最初に読み、最新の追送・認可と終端までの進捗を会話の原本と照合する。"
+    ]
+    if has_handoff:
+        lines.append(f"引き継ぎ記録: {path}")
+    lines += [
+        "会話の原本と利用できる引き継ぎ記録から、最新の追送・認可と終端までの進捗を確かめる。"
         "以前の交代があれば原本内にある参照をたどり、未反映の指示を確かめる。"
         "過去の手順を繰り返さず、現物と保存済み検証から最初の未完工程を選ぶ。",
         "同じ管理サービスの直属の子は、この起動が委譲元に返った後にMCPの`collect_handoff`で未回収の通知と結果を受け取る。"

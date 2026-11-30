@@ -20,14 +20,17 @@ from agent_toolkit._testing.lane_integration_support import (
 from agent_toolkit._testing.lane_support import _create, _invoke
 
 
-@pytest.mark.parametrize("phase", ["rebasing", "rebased", "awaiting-validation", "verified"])
+@pytest.mark.parametrize(
+    ("phase", "legacy_body"),
+    [("rebasing", True), ("rebased", False), ("awaiting-validation", True), ("verified", False)],
+)
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
         "実Gitの履歴・所有作業先・公開CLIでしか判定できない状態を最小構成" + "で確認する。同群Linux CI所有CPU最大0.547秒。"
     ),
 )
-def test_legacy_rebase_migrates_without_losing_wi_mapping(tmp_path, monkeypatch, capsys, phase):
+def test_legacy_rebase_migrates_without_losing_wi_mapping(tmp_path, monkeypatch, capsys, phase, legacy_body):
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
     tree = pathlib.Path(record["worktree"])
@@ -38,6 +41,13 @@ def test_legacy_rebase_migrates_without_losing_wi_mapping(tmp_path, monkeypatch,
     value = json.loads(manifest.read_text(encoding="utf-8"))
     handoff = pathlib.Path(value["handoff"])
     _record_wi_commit(capsys, handoff, tree, wi, old, record["initial_head"], step="実装", result="成果")
+    sidecar = commit_mapping.mapping_path(handoff)
+    if legacy_body:
+        [event] = commit_mapping.file_events(sidecar)
+        handoff.write_text(commit_mapping.encode_event(event) + "\n", encoding="utf-8")
+        sidecar.unlink()
+    else:
+        handoff.unlink()
     (repo / "upstream").write_text("先行成果", encoding="utf-8")
     base = git_repository.commit_all(repo, "先行成果")
     git_repository.run_git(tree, "rebase", base)
@@ -55,6 +65,13 @@ def test_legacy_rebase_migrates_without_losing_wi_mapping(tmp_path, monkeypatch,
     assert "wi-processing-list-rewrite" in stderr
     assert "wi-processing-list-commits" in stderr
     assert json.loads(path.read_text(encoding="utf-8"))["integration"] == legacy
+    if phase == "verified":
+        original = sidecar.with_suffix(".bak")
+        sidecar.rename(original)
+        code, _, stderr = _invoke(capsys, *args)
+        assert code == 2 and "WI対応の原本を確認できない" in stderr
+        assert json.loads(path.read_text(encoding="utf-8"))["integration"] == legacy
+        original.rename(sidecar)
     _plan_operation(
         capsys,
         "wi-processing-list-rewrite",
@@ -74,7 +91,8 @@ def test_legacy_rebase_migrates_without_losing_wi_mapping(tmp_path, monkeypatch,
     code, final, stderr = _invoke(capsys, *args)
     assert code == 0 and final["phase"] == "finalized", stderr
     assert json.loads(path.read_text(encoding="utf-8"))["previous_integration"] == legacy
-    events = commit_mapping.read_events(handoff, handoff.read_text(encoding="utf-8"))
+    assert handoff.is_file() is legacy_body
+    events = commit_mapping.read_events(handoff, commit_mapping.handoff_content(handoff))
     assert commit_mapping.get_commits(tree, events, [wi], {wi}) == {
         wi: [git_repository.git_output(tree, "rev-parse", "--short=7", head)]
     }
@@ -111,6 +129,8 @@ def test_merge_conflict_resolution_and_wi_assignment(tmp_path, monkeypatch, caps
     (tree / "shared").write_text("両側の成果", encoding="utf-8")
     merged = git_repository.commit_all(tree, "競合解消")
     _record_wi_commit(capsys, handoff, tree, wi, merged, old, step="競合解消", result="両側の要求を保持")
+    if advance:
+        handoff.unlink()
     output, _ = _plan_operation(
         capsys, "wi-processing-list-commits", str(handoff), "--worktree", str(tree), "--handoff", "--allowed-awi", wi
     )

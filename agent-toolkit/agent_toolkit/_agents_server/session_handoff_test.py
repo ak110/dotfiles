@@ -42,6 +42,28 @@ from agent_toolkit._testing.agents_server_support import (
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
+@pytest.mark.parametrize("has_handoff", [False, True])
+def test_record_only_handoff_uses_the_conversation_and_any_unique_recovery_input(tmp_path, monkeypatch, has_handoff):
+    record = tmp_path / "conversation.jsonl"
+    record.write_text("{}\n", encoding="utf-8")
+    handoff = tmp_path / "handoff.md"
+    if has_handoff:
+        handoff.write_text("会話にない実行識別子", encoding="utf-8")
+    monkeypatch.setattr(record_paths, "find_session_record", lambda _: SimpleNamespace(paths=(record,), engine="claude"))
+    session = state.SessionState(
+        "previous",
+        str(tmp_path),
+        engine="claude",
+        model_type="execute",
+        prompt=f"元の依頼\n引き継ぎ記録先: {handoff}（新規）",
+    )
+    prompt = session_handoff.prepare_prompt(session, record_only=True)
+    assert f"会話の原本: {record}" in prompt
+    assert f"引き継ぎ記録先: {handoff}（継続）" in prompt
+    assert (f"引き継ぎ記録: {handoff}" in prompt) is has_handoff
+    assert handoff.is_file() is has_handoff
+
+
 @pytest.mark.parametrize(
     ("launch_kind", "seconds", "record_only"),
     [("explore", 299, False), ("explore", 300, True), ("explore", None, True), ("delegate", 1, True)],

@@ -24,7 +24,7 @@ def _codex_handoff_ready(payload: dict) -> bool:
     if not owner or not isinstance(session_id, str) or not isinstance(turn_id, str) or not turn_id:
         return False
     if path is None:
-        raise ValueError("引き継ぎ記録先を確認できない")
+        return False
     record = session_registry.resolve(session_id)
     info = record.resume_info
     if (
@@ -47,7 +47,11 @@ def _codex_handoff_ready(payload: dict) -> bool:
     ):
         return False
     handoff = Path(path)
-    if not stat.S_ISREG(handoff.stat().st_mode):
+    try:
+        mode = handoff.stat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode):
         raise ValueError("引き継ぎ記録が通常ファイルではない")
     with handoff.open("rb") as file:
         if not file.read(1):
