@@ -1,5 +1,5 @@
 ---
-verified-digest: d7a428f4401fbb4fd7ba7b80dee74bc8ae7a4361614c4264bad7d1fcbbd0ef35
+verified-digest: 9aa6c7922bb821516c1ca41f630bc142b9d311d2298f2ad437488dbe60b5ad31
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -42,7 +42,7 @@ workerの最初の受信・送信を一時停止し、通信中に別の主体�
 別の停止位置、継続的な書き込み、プロセス停止、認証失敗、Windowsでの子プロセス起動順は列挙しない。
 
 ```bash
-cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
+cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider -p no:timeout agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py
 ```
 
 - 値を`first`にすると、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
