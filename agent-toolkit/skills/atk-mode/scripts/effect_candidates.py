@@ -13,7 +13,7 @@ from pathlib import Path
 
 from agent_toolkit._atk.config_settings import repository_settings
 from agent_toolkit._common import host_homes, private_notes, session_record_paths
-from agent_toolkit._common.session_family import _codex_text_blocks, _load_records, _record_timestamp
+from agent_toolkit._common.session_family import _codex_text_blocks, _load_records, _record_timestamp, _text_blocks
 from effect_candidate_classification import Observation, Release, Result, classify
 from effect_candidate_queue import pending
 from effect_record_observations import RecordEvent, Runtime, observations
@@ -39,6 +39,22 @@ def _version_report(
     return Runtime(package[0], matches[0], str(package[1]))
 
 
+def _claude_notices(entry: Mapping[str, object]) -> list[str]:
+    """Claude Codeは実行環境の通知を、user型の本文とhookの追加文脈として記録する。
+
+    ツールの結果は記録の本文を表示しうるため、通知として読まない。pyfltr: allow-comment
+    """
+    if entry.get("type") == "user" and isinstance(message := entry.get("message"), dict):
+        return _text_blocks(message.get("content"))
+    attachment = entry.get("attachment")
+    if entry.get("type") != "attachment" or not isinstance(attachment, dict):
+        return []
+    if attachment.get("type") != "hook_additional_context":
+        return []
+    content = attachment.get("content")
+    return [content] if isinstance(content, str) else [text for text in content or () if isinstance(text, str)]
+
+
 def _read_paths(file: Path, tagged: Mapping[str, tuple[str, Path]]) -> Iterator[RecordEvent]:
     records = _load_records(str(file)) or []
     calls = collections.defaultdict(list)
@@ -57,6 +73,7 @@ def _read_paths(file: Path, tagged: Mapping[str, tuple[str, Path]]) -> Iterator[
         payload = entry.get("payload", {})
         if isinstance(payload, dict) and payload.get("role") in {"developer", "system"}:
             texts.extend(_codex_text_blocks(payload.get("content")))
+        texts.extend(_claude_notices(entry))
         for call in calls[row.line]:
             name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
             arguments = _recorded_input(entry, call.call_id)

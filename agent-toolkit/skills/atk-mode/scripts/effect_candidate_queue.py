@@ -37,7 +37,10 @@ def _delivered(path: str) -> bool:
     """配布先で読まれない試験と開発記録の変更を、稼働の判定から外す。pyfltr: allow-comment"""
     name = path.rsplit("/", 1)[-1]
     return not (
-        path.startswith("docs/development/") or name == "conftest.py" or name.endswith("_test.py") or name.startswith("test_")
+        path.startswith("docs/development/")
+        or name == "conftest.py"
+        or name.endswith("_test.py")
+        or (name.startswith("test_") and name.endswith(".py"))
     )
 
 

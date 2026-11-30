@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 from pathlib import Path
 
 import pytest
 from agent_toolkit._atk import config_settings, run_script
 from agent_toolkit._testing import git_repository
+from effect_candidate_classification import Change, Observation, Release, classify
+from effect_candidate_queue import _delivered
 
 _PLUGIN = "github.com/example/dotfiles"
 _TAGGED = "github.com/example/utility"
@@ -67,6 +70,108 @@ def _tool(moment: str, name: str, arguments: dict, call_id: str) -> dict:
             "call_id": call_id,
         },
     }
+
+
+def _claude_user(moment: str, content: str | list) -> dict:
+    return {"timestamp": moment, "type": "user", "message": {"role": "user", "content": content}}
+
+
+def _claude_hook(moment: str, text: str) -> dict:
+    return {
+        "timestamp": moment,
+        "type": "attachment",
+        "attachment": {"type": "hook_additional_context", "content": [text], "hookEvent": "SessionStart"},
+    }
+
+
+def _claude_read(moment: str, path: str) -> dict:
+    return {
+        "timestamp": moment,
+        "type": "assistant",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": "read", "name": "Read", "input": {"file_path": path}}],
+        },
+    }
+
+
+def test_reads_runtime_versions_from_claude_code_records(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, queue = tmp_path / "dotfiles", tmp_path / "private-notes"
+    git_repository.init_repository(repo, initial_branch="main")
+    manifest = ".claude-plugin/marketplace.json"
+    base = _commit(repo, {manifest: _marketplace("1.0.0"), "agent-toolkit/changed.py": "before"})
+    fixed = _commit(repo, {"agent-toolkit/changed.py": "after"})
+    public = _commit(repo, {manifest: _marketplace("1.1.0")})
+    git_repository.git_output(repo, "update-ref", "refs/remotes/origin/main", public)
+    git_repository.git_output(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    item = _wi(queue, 1, _PLUGIN, base, fixed)
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_: {_PLUGIN: {"path": str(repo)}})
+    record = tmp_path / "session.jsonl"
+    root = "/cache/agents-server-plugin-root-shared-abc/1.1.0"
+    notice = f'<atk-auto kind="cli-runtime">\n起動部分: {root}/scripts/atk\n</atk-auto>'
+    retention = _claude_user("2026-11-27T00:00:00Z", "agent-basics plugin root: /installed/agent-basics/7.0.0")
+    read = _claude_read("2026-11-29T00:01:00Z", f"{root}/changed.py")
+
+    def classify_record(*events: dict) -> tuple[str, str]:
+        _write(record, "".join(json.dumps(event) + "\n" for event in events))
+        args = ["--", "--since", _SINCE, "--until", _UNTIL, "--private-notes", str(queue), "--record", str(record)]
+        assert run_script.dispatch(argparse.Namespace(script_name="effect-candidates", script_args=args)) == 0
+        found = json.loads(capsys.readouterr().out.splitlines()[0])
+        assert found["name"] == item.name
+        return found["state"], found["reason"]
+
+    observable = ("観測可能", "稼働中の適用候補あり")
+    text_block = [{"type": "text", "text": notice}]
+    assert classify_record(retention, _claude_user("2026-11-29T00:00:00Z", notice), read) == observable
+    assert classify_record(retention, _claude_user("2026-11-29T00:00:00Z", text_block), read) == observable
+    assert classify_record(retention, _claude_hook("2026-11-29T00:00:00Z", notice), read) == observable
+    shown_in_tool_result = [{"type": "tool_result", "tool_use_id": "grep", "content": notice}]
+    assert classify_record(retention, _claude_user("2026-11-29T00:00:00Z", shown_in_tool_result), read) == (
+        "記録不明",
+        "実行時の版不明: agent-toolkit",
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "delivered"),
+    [
+        ("agent-toolkit/scripts/test_runner.sh", True),
+        ("agent-toolkit/scripts/runner.py", True),
+        ("agent-toolkit/scripts/test_runner.py", False),
+        ("agent-toolkit/scripts/runner_test.py", False),
+        ("agent-toolkit/conftest.py", False),
+        ("docs/development/notes.md", False),
+    ],
+)
+def test_only_test_modules_and_development_records_are_undelivered(path: str, delivered: bool) -> None:
+    assert _delivered(path) is delivered
+
+
+def test_newer_version_without_the_change_is_not_treated_as_running_it() -> None:
+    moment = datetime.datetime(2026, 11, 29, tzinfo=datetime.UTC)
+    published = Release("1.1.0", "with-fix", moment)
+    unrelated = Release("2.0.0", "without-fix", moment)
+    releases = {"repo:utility": (Release("1.0.0", "before", moment), published, unrelated)}
+
+    def run(version: str) -> tuple[str, str, tuple[Release, ...]]:
+        seen = {"repo:utility": (Observation(moment, version, "repo:utility", "record:1", "tool.py"),)}
+        result = classify(
+            "item",
+            moment - datetime.timedelta(days=1),
+            [Change("repo:utility", frozenset({"fix"}), frozenset({"tool.py"}))],
+            releases,
+            seen,
+            retains_period=True,
+            includes=lambda commit, release: commit == "fix" and release == "with-fix",
+        )
+        return result.state, result.reason, result.releases
+
+    assert run("2.0.0") == ("配布未確認", "旧版稼働: repo:utility", (published,))
+    assert run("1.1.0") == ("観測可能", "稼働中の適用候補あり", (published,))
 
 
 def test_reads_effect_candidates_without_changing_the_queue_or_history(

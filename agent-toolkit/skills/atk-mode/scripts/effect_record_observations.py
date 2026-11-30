@@ -18,6 +18,7 @@ _PLUGIN_CALL = re.compile(
     rf"agents-server-plugin-root-shared-[A-Za-z0-9_-]+)[/\\](?P<version>{_VERSION}))"
     r"(?P<rest>[/\\].+)$"
 )
+_LAUNCHER = re.compile(r"起動部分:[ \t]*(?P<path>(?:[A-Za-z]:[/\\]|/)[^<>\r\n]*?)[ \t]*$", re.MULTILINE)
 _SKILL = re.compile(r"(?P<package>agent-toolkit|agent-basics):(?P<name>[A-Za-z0-9_-]+)\Z")
 
 
@@ -70,6 +71,9 @@ def observations(
         changes = list(event.reported_runtime)
         for body in event.runtime_announcements:
             changes.extend(_runtime(match) for match in _PLUGIN_ROOT.finditer(body))
+            for notice in _LAUNCHER.finditer(body):
+                if (found := _PLUGIN_CALL.fullmatch(notice["path"])) is not None:
+                    changes.append(_runtime(found))
         operated = list(event.operated_paths)
         for operand in event.invoked_plugins:
             if (found := _PLUGIN_CALL.fullmatch(operand)) is not None:
