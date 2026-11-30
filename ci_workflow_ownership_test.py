@@ -58,7 +58,8 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
         "pytest-toolkit",
         "pytest-toolkit-result",
         "python-lint-result",
-        "browser-e2e",
+        "browser-e2e-shards",
+        "browser-e2e-result",
         "rust-lint",
     }
     owner = workflow_mapping(workflow_jobs(workflow_data)["common-ci-owner"])
@@ -80,7 +81,7 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
         marker, *real = steps
         assert marker["if"] == "needs.common-ci-owner.outputs.owns == 'false'"
         assert workflow_mapping(marker["env"])["OWNER_REASON"] == "${{ needs.common-ci-owner.outputs.reason }}"
-        if job_name in {"rust-lint", "browser-e2e"}:
+        if job_name in {"rust-lint", "browser-e2e-shards"}:
             assert job["if"] == "${{ !cancelled() }}"
             assert real[-1]["if"] == "steps.selection.outputs.selected == 'true'"
         else:
@@ -379,7 +380,7 @@ def test_ci_scope_runs_real_workflow_selection(
     )
 
 
-@pytest.mark.parametrize("job_name", ["rust-lint", "browser-e2e"])
+@pytest.mark.parametrize("job_name", ["rust-lint", "browser-e2e-shards"])
 @pytest.mark.parametrize(
     ("owns", "owner_result", "selected", "expected_exit"),
     [

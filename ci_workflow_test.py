@@ -204,14 +204,23 @@ def test_pylint_partitions_file_checks_and_propagates_failures(workflow_data: di
 
 
 @pytest.mark.parametrize(
-    "job_name,dependencies", [("pytest-toolkit-result", ["pytest-toolkit"]), ("python-lint-result", ["python-lint", "pylint"])]
+    "job_name,dependencies",
+    [
+        ("pytest-toolkit-result", ["pytest-toolkit"]),
+        ("python-lint-result", ["python-lint", "pylint"]),
+        ("browser-e2e-result", ["browser-e2e-shards"]),
+    ],
 )
 def test_required_results_use_needs(workflow_data: dict[str, object], job_name: str, dependencies: list[str]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
     assert job["needs"] == ["common-ci-owner", *dependencies]
     assert job["if"] == "${{ !cancelled() }}"
     step = workflow_steps(job)[-1]
-    assert workflow_mapping(step["env"])["NEEDS"] == "${{ toJSON(needs) }}"
+    assert workflow_mapping(step["env"]) == {
+        "OWNS": "${{ needs.common-ci-owner.outputs.owns }}",
+        "OWNER_REASON": "${{ needs.common-ci-owner.outputs.reason }}",
+        "NEEDS": "${{ toJSON(needs) }}",
+    }
     assert step["run"] == "python3 scripts/ci_result.py"
 
 
@@ -274,7 +283,7 @@ def test_required_check_display_names(workflow_data: dict[str, object]) -> None:
         "pytest-root": "pytest (3.15)",
         "pytest-toolkit-result": "pytest-toolkit (3.15)",
         "rust-lint": "rust-lint",
-        "browser-e2e": "browser-e2e",
+        "browser-e2e-result": "browser-e2e",
         "update-dotfiles-upgrade-windows": "update-dotfiles-upgrade (windows)",
     }.items():
         assert workflow_mapping(jobs[key])["name"] == (
@@ -380,21 +389,26 @@ def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object]
 
 
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:
-    job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e"])
+    job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
+    assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/2", "2/2"]}}
     steps = expanded_workflow_steps(job)
     e2e = next(step for step in steps if step.get("uses") == "./.github/actions/ci-browser-e2e")
     assert e2e["if"] == "steps.selection.outputs.selected == 'true'"
+    assert e2e["with"] == {"shard": "${{ matrix.shard }}"}
     names = [step.get("name") for step in steps]
     pytest_index = names.index("ブラウザーE2E")
     pytest_step, failure, upload = steps[pytest_index : pytest_index + 3]
     assert pytest_step["id"] == "pytest"
+    assert pytest_step["env"] == {"TEST_SHARD": "${{ inputs.shard }}"}
     assert "continue-on-error" not in pytest_step
     command = str(pytest_step["run"])
-    assert 'junit="$RUNNER_TEMP/browser-e2e-junit.xml"' in command
+    assert 'shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"' in command
+    assert 'artifact="browser-e2e-junit-$shard"' in command
+    assert 'junit="$RUNNER_TEMP/$artifact.xml"' in command
     assert '>> "$GITHUB_OUTPUT"' in command
     assert command.index('>> "$GITHUB_OUTPUT"') < command.index("--junitxml=")
     assert "-p agent_toolkit._testing.pytest_plugin" in command
-    assert command.strip().endswith('--junitxml="$junit"')
+    assert command.strip().endswith('--junitxml="$junit" --test-shard="$TEST_SHARD"')
     assert failure["if"] == "${{ failure() }}"
     assert failure["id"] == "evidence"
     assert "continue-on-error" not in failure
@@ -411,7 +425,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     )
     assert upload["continue-on-error"] == "true"
     assert workflow_mapping(upload["with"]) == {
-        "name": "browser-e2e-junit",
+        "name": "${{ steps.pytest.outputs.artifact }}",
         "path": "${{ steps.pytest.outputs.junit }}",
         "if-no-files-found": "ignore",
     }

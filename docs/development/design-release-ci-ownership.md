@@ -42,9 +42,9 @@ job-level条件を使うと条件が偽のjobがmatrix展開前にskipされ、j
 pull requestの`GITHUB_SHA`はrunnerがcheckoutするtest merge commitを示すが、check runの`head_sha`はstatusを関連付けるpull request head commitを示すため、両者を同一視しない。
 `master`が`develop`の祖先であり、release merge commitのtreeが`develop` headのtreeと同一になるrelease invariantを、共通CIの実処理を`develop`の`push` runへ帰属させる根拠とする。
 
-実ブラウザーE2Eは、共通`python-lint`から分離した`browser-e2e` jobが所有する。
-分離により、`python-lint (3.15)`からChromiumの導入とE2Eの実行時間を外したうえで、最新のPythonでのE2E実行を維持する。
-`browser-e2e`は他の共通jobと同じ非所有markerの構成を採用し、required checkへ加えることでE2Eの失敗がマージを遮断する状態を保つ。
+実ブラウザーE2Eは、共通`python-lint`とは別に、試験所要に基づく2分割を並行実行する。
+必須checkの`browser-e2e`は両方の結果を集約し、片方でも失敗・取消なら成功としない。
+非所有runでは`browser-e2e (non-owner)`を表示し、所有runの必須checkを代替しない。
 
 Windowsの旧版更新検証は`update-dotfiles-upgrade (windows)`が所有する。
 Windows固有pytest、Codex統合、公開ランチャーは`test-windows (tests)`、通常profileへの初回導入（chezmoi適用とpost-apply）の確認は`test-windows (install)`が所有する。
