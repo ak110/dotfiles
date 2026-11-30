@@ -1,7 +1,7 @@
 # 委譲の保守資料
 
 委譲の仕組みを保守する人だけが使う事実をまとめる。
-エージェントが作業中に読む規範（`agent-toolkit:atk-mode/references/model-settings.md`など）からは外している。
+エージェントが作業中に読む規範（`agent-toolkit:delegate/references/model-settings.md`など）からは外している。
 設計の理由は[OpenCode CLI backend](design-agents-server-opencode.md)と[工程別モデル設定と待機](design-workflow-models-waiting.md)にある。
 
 ## OpenCodeのターン起動

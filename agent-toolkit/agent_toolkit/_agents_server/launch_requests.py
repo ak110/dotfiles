@@ -578,7 +578,7 @@ def _explicit_whole_contract(value: str) -> pathlib.Path:
             f"whole_contract_pathの全体作業契約を使えません: {value}: {reason}。委譲先は起動していない。",
             next_action=(
                 "既存の全体作業契約の絶対パスを`whole_contract_path`へ指定するか、"
-                "`skills/atk-mode/references/work-contract.md`に従い、目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`start`を再発行する"
+                "`skills/work-contract/SKILL.md`に従い、目的・完遂事項・守る制約をそのパスへ記録して同じ入力で`start`を再発行する"
             ),
         )
     return path
@@ -609,7 +609,7 @@ def _resolve_whole_contract(whole_contract_path: str | None, launcher_session_id
             f"全体作業契約が未作成です: {expected}。"
             "委譲先が作業が長引いた時や圧縮の後に目的を見失わないよう、契約の無い起動は拒否する。委譲先は起動していない。",
             next_action=(
-                "`skills/atk-mode/references/work-contract.md`に従い、目的・完遂事項・守る制約を期待パスへ記録して`start`を再発行する。"
+                "`skills/work-contract/SKILL.md`に従い、目的・完遂事項・守る制約を期待パスへ記録して`start`を再発行する。"
                 f"別の記録を使う場合は{_WHOLE_CONTRACT_REISSUE}"
             ),
         )
@@ -639,7 +639,7 @@ def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
         record_line + "継続なら既存の引き継ぎ記録を読む。原本から戻せない再開情報がなければファイルを作らない。"
-        f"{root / 'skills/atk-mode/references/work-contract.md'}「引き継ぎ記録」に従う。",
+        f"{root / 'skills/work-contract/SKILL.md'}「引き継ぎ記録」に従う。",
         source="agents-server",
         kind="work-contract",
     )

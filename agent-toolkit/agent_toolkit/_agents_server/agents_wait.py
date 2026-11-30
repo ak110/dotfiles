@@ -69,7 +69,9 @@ def _notice_next_action(label: object) -> str:
     if not isinstance(label, str) or not label.endswith(result_projection.REVIEW_LABEL_SUFFIX):
         return _NOTICE_NEXT_ACTION
     receipt = (
-        "`reader-fit-review.parent.md`「受領」" if label.endswith("reader-fit-review") else "同スキルの`references/reviewee.md`"
+        "`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「受領」"
+        if label.endswith("reader-fit-review")
+        else "`agent-basics:review-standards/references/reviewee.md`"
     )
     return (
         f"{_NOTICE_NEXT_ACTION}\n通知が指摘を含む場合は、採否を確定する前に`agent-basics:review-standards`を起動し、"

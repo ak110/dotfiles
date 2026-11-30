@@ -115,7 +115,7 @@ def test_unread_evidence_warns_without_blocking(tmp_path, capsys):
 
 
 def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, capsys):
-    from agent_toolkit._hooks import plugin_resources, termination_evidence  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import termination_evidence, termination_evidence_state  # pylint: disable=import-outside-toplevel
     from agent_toolkit._testing.termination_evidence_support import claude_read_response  # pylint: disable=import-outside-toplevel
 
     trace = tmp_path / "trace.jsonl"
@@ -131,7 +131,7 @@ def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, c
     }
     termination_evidence.observe_tool(json.dumps(start), after=False)
     termination_evidence.observe_tool(json.dumps({**start, "tool_response": "起動"}), after=True)
-    playbook = plugin_resources.skill_document_path("atk-mode", "playbooks/report-completion.md")
+    playbook = termination_evidence_state.completion_playbook_path()
     read = {**base, "tool_name": "Read", "tool_use_id": "read", "tool_input": {"file_path": str(playbook)}}
     termination_evidence.observe_tool(json.dumps(read), after=False)
     termination_evidence.observe_tool(json.dumps({**read, "tool_response": claude_read_response(playbook)}), after=True)
@@ -186,10 +186,9 @@ def test_completion_report_warns_about_pending_work_and_unread_output(tmp_path, 
 @pytest.mark.parametrize("host", [{}, {"agent_id": "reviewee-child"}, {"runtime": "agy"}])
 def test_review_update_requires_documents_from_wait_envelope(tmp_path, capsys, envelope, host):
     root = tmp_path / "agent-basics"
-    skill = root / "skills" / "review-standards"
-    (skill / "references").mkdir(parents=True)
+    subject = root / "skills/review-standards/references/reviewee.md"
+    subject.parent.mkdir(parents=True)
     (root / "plugin.json").write_text('{"name":"agent-basics"}', encoding="utf-8")
-    subject = skill / "references" / "reviewee.md"
     subject.write_text("レビューの本文\n", encoding="utf-8")
     required = ["agent-basics:review-standards/SKILL.md", "agent-basics:review-standards/references/reviewee.md"]
     end = f"終了行: session_id=proof label=test-review status=completed read_requirements={json.dumps(required)}"

@@ -7,19 +7,19 @@
 Codexのコマンド回収は、外側の`functions.exec`のcellと内側の`exec_command`のsessionを別の実行識別子として扱う。
 返却本文とともに`exit_code`と`session_id`を保持し、cellは`functions.wait`、sessionは`write_stdin`で同じ起動の終了まで回収する。
 `session_id`がある間に同じ待機コマンドを再発行すると、先行実行を回収する前に次の待機も開始するため採用しない。
-契約の定義元は`agent-toolkit/skills/atk-mode/playbooks/host-codex.md`「Codex固有の入出力」へ集約する。
+契約の定義元は`agent-toolkit/skills/host-codex/SKILL.md`「Codex固有の入出力」へ集約する。
 
 hook・MCP定義などホスト別に明確に分離された資源を除き、Claude CodeとCodexに共通するルール・スキルは`agent-toolkit/`の共有原本で定義する。
 Codexだけの公開能力との差分は上書きとして置き、共通の入口と手順書へCodex固有の条件を持ち込まない。
-Codexに固有の操作は、全主体向けとメイン向けを`agent-toolkit/skills/atk-mode/playbooks/host-codex.md`の1ファイルへ置き、冒頭の「読む節」の表が条件と主体ごとに読む節を選ばせる。
+Codexに固有の操作は、全主体向けとメイン向けを`agent-toolkit/skills/host-codex/SKILL.md`の1ファイルへ置き、冒頭の「読む節」の表が条件と主体ごとに読む節を選ばせる。
 本文を自動では配らず読む主体が節を選ぶため、メイン向けの節を同じファイルへ置いても委譲先へは届かない。
-ホスト間の差の一覧は`agent-toolkit/skills/atk-mode/references/hosts.md`にある。
+ホスト間の差の一覧は`agent-toolkit/skills/run-commands/references/hosts.md`にある。
 Codex基礎指示の上書きは、確認・待機・並列化・ツール利用前説明のホスト契約をCodex側へ閉じ込め、Claude Codeの共通契約を変更しない。
 Codexの委譲は、`spawn_agent`・`send_message`・`followup_task`・`wait_agent`・`interrupt_agent`を使うネイティブ方式とagents_server方式を分ける。
-ネイティブ方式では`fork_turns`が選ぶ会話履歴、worktreeの`AGENTS.md`、`SubagentStart` hookが所在を示す`playbooks/subagent.md`を独立した入力とする。
-agents_serverの委譲は`_agents_server/launch_prompts.py`が同じ`playbooks/subagent.md`から切り出した節を起動の本文として配送する。
+ネイティブ方式では`fork_turns`が選ぶ会話履歴、worktreeの`AGENTS.md`、`SubagentStart` hookが所在を示す`agent-toolkit:delegate/references/subagent.md`を独立した入力とする。
+agents_serverの委譲は`_agents_server/launch_prompts.py`が同じ`agent-toolkit:delegate/references/subagent.md`から切り出した節を起動の本文として配送する。
 各起動区分の委譲先へ届く規範は`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」が示す。
-Claude Codeに固有の操作は`playbooks/host-claude-code.md`へ置き、Codexの主体には読ませない。
+Claude Codeに固有の操作は`agent-toolkit/skills/host-claude-code/`へ置き、Codexの主体には読ませない。
 この境界をhookの実起動、agents_serverのprompt構成、Codex manifestの生成テストで確認し、規範本文を方式ごとに複製しない。
 生成物は手編集せず、原本と正式生成器を更新して同期する。
 

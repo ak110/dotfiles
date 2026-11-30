@@ -1,4 +1,4 @@
-"""`references/ci.md`が示すwait_ciの起動例を、wait_ciの引数解析へ通す不変条件テスト。
+"""手順書が示すwait_ciの起動例を、wait_ciの引数解析へ通す不変条件テスト。
 
 手順書の起動例とスクリプトの引数定義は別々に編集されるため、一方だけを変えると手順どおりの起動が失敗する。
 """
@@ -16,8 +16,7 @@ from unittest import mock
 import pytest
 
 from agent_toolkit import wait_ci
-
-_DOCUMENT = pathlib.Path(__file__).resolve().parents[1] / "skills/atk-mode/references/ci.md"
+from scripts.verification_scan_rules import scan_files
 
 
 class _ParsedExample(Exception):
@@ -25,9 +24,14 @@ class _ParsedExample(Exception):
 
 
 def _documented_wait_ci_examples() -> list[str]:
-    """`references/ci.md`が示す`atk run-script wait-ci --`の起動例を、行の継続を結合して返す。"""
-    text = re.sub(r"\\\n\s*", " ", _DOCUMENT.read_text(encoding="utf-8"))
-    examples = re.findall(r"atk run-script wait-ci -- [^`\n]+", text)
+    """全スキルの文書が示す`atk run-script wait-ci --`の起動例を、行の継続を結合して返す。"""
+    examples = [
+        example
+        for document in scan_files(__file__)
+        for example in re.findall(
+            r"atk run-script wait-ci -- [^`\n]+", re.sub(r"\\\n\s*", " ", document.read_text(encoding="utf-8"))
+        )
+    ]
     # `--help`の案内は受理形式の確認手段であり、待機・baseline作成の起動例ではない。
     return [example for example in examples if "--help" not in example.split()]
 

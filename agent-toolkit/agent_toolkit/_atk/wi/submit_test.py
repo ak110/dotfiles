@@ -48,7 +48,7 @@ from agent_toolkit._common import private_notes
 startup = json.loads(os.environ["AGENT_TOOLKIT_SESSION_START_INPUT"])
 path = pathlib.Path(re.search(r"独立WI受付: (.*?)。", startup["arguments"]).group(1))
 playbook = pathlib.Path(re.search(r"手順書: (.*?)。", startup["arguments"]).group(1))
-assert playbook.is_absolute() and playbook.parts[-4:] == ("skills", "atk-mode", "playbooks", "wi-submission.md")
+assert playbook.is_absolute() and playbook.as_posix().endswith("/" + submit._PLAYBOOK.as_posix())
 assert startup["skill"] == submit.SKILL and startup["accepted_scopes"] == [submit.SKILL]
 assert "同名のスキルは起動しない。入口のスキル`agent-toolkit:atk-mode`を起動し" in sys.argv[-1]
 run = json.loads(path.read_text(encoding="utf-8"))

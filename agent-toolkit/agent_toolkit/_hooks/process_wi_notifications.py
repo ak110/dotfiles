@@ -196,7 +196,7 @@ def build_notice(session_id: str) -> str | None:
 
     return (
         "WIキューに変化があった: " + "、".join(result.values()) + "。"
-        "`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従って着手の時機を判断してください。"
+        "`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従って着手の時機を判断してください。"
     )
 
 

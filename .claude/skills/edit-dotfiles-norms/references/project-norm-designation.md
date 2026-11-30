@@ -3,7 +3,7 @@
 ## メインが書くプロジェクト規範の指定
 
 `process-wi`の選定を担当するメインは、レーンが同じ版の規範を使えるようにAWIごとの`プロジェクト規範の指定`を作る。
-`agent-toolkit/skills/atk-mode/references/process-wi-selection-format.md`の形式で、作業ツリー原本の絶対パス、使う節、版を渡す。
+`agent-toolkit/skills/process-wi/references/process-wi-selection-format.md`の形式で、作業ツリー原本の絶対パス、使う節、版を渡す。
 レーンの担当自身が判断前にその原本を読む。
 
 ### 指定を決める
@@ -19,7 +19,7 @@
   `docs/development/concepts.md`の全文を読む。
   さらに`concepts.md`の該当する決定は見出しから本文へ進み、変更対象の名前で`git log --grep`を検索して同じ害の再発を防ぐ条件をcommit本文から読む。
   読んだ成果は、`.claude/skills/edit-dotfiles-norms/SKILL.md`「既存の方針との照合」が定める守る条件と今回の採否・検証の対応として残す。
-- `references/norm-followup.md`「対象の判定」と「工程と担当」に従い、規範の追従の対象をAWI本文から判定する。
+- `.claude/skills/edit-dotfiles-norms/references/norm-followup.md`「対象の判定」と「工程と担当」に従い、規範の追従の対象をAWI本文から判定する。
   選定時に対象か未判断なら、同資料が指定する公開後の操作の順序を選定に残す。
 
 ### レーンへ渡す

@@ -7,7 +7,7 @@ import pathlib
 lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
-lazy from agent_toolkit._common import automated_prompt, runtime_inserted, session_state, skill_modes
+lazy from agent_toolkit._common import automated_prompt, runtime_inserted, session_state
 lazy from agent_toolkit._common.transcript import queued_prompt_text
 lazy from agent_toolkit._hooks import agent_id, agents_server_observations, plugin_resources
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
@@ -15,25 +15,22 @@ lazy from agent_toolkit._hooks.stop_session import append_stop_log
 STATE_KEY = "termination_evidence"
 
 
-COMPLETION_PLAYBOOK = "playbooks/report-completion.md"
-
-
 TARGET_ENTRY_WORKS = ("add-awi-by-user", "implement", "process-user-comments", "process-wi")
 
 
 """入口`atk-mode`の作業のうち、開始した時点で成果作業となる名前。適用条件は完了報告の手順書「適用の判定」に従う。
 
-入口の起動の引数の先頭語か、手順書`playbooks/<名前>.md`の読取（スキルを読取で始めるホスト）で開始を観測する。
+同名スキルか入口の起動の引数の先頭語、またはスキル本文`skills/<名前>/SKILL.md`の読取（スキルを読取で始めるホスト）で開始を観測する。
 開始の記録は終了時の報告の要求に使い、認可には使わない。
 """
 
 
 def completion_playbook_path() -> pathlib.Path:
-    return plugin_resources.skill_document_path(skill_modes.ENTRY_SKILL, COMPLETION_PLAYBOOK)
+    return plugin_resources.skill_document_path("report-to-user/SKILL.md")
 
 
 def termination_evidence_reference() -> str:
-    return f"`{plugin_resources.skill_document_path(skill_modes.ENTRY_SKILL, 'references/termination-evidence.md')}`"
+    return f"`{plugin_resources.skill_document_path('report-to-user/references/termination-evidence.md')}`"
 
 
 class _FailureEvidenceError(ValueError):

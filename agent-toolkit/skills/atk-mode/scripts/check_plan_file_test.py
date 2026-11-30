@@ -270,7 +270,7 @@ def test_resolves_plugin_resources_outside_plugin_worktree(repo: tuple[pathlib.P
     work_dir, base = repo
     content = _plan(work_dir, base).replace(
         "対象の構造を更新する。",
-        "`agent-toolkit:atk-mode`を起動し、`agent-toolkit:atk-mode/playbooks/delegation.md`の実行手段の選択に従う。",
+        "`agent-toolkit:atk-mode`を起動し、`agent-toolkit:atk-mode/SKILL.md`の地図に従う。",
     )
     errors, _warnings = _check(work_dir, content)
     assert not errors, errors
@@ -278,7 +278,7 @@ def test_resolves_plugin_resources_outside_plugin_worktree(repo: tuple[pathlib.P
 
 def test_resolves_project_local_skill_from_worktree(repo: tuple[pathlib.Path, str]) -> None:
     work_dir, base = repo
-    skill = work_dir / ".claude" / "skills" / "local-skill" / "SKILL.md"
+    skill = work_dir / ".claude/skills/local-skill/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("# local\n", encoding="utf-8")
     content = _plan(work_dir, base).replace("対象の構造を更新する。", "スキル`local-skill`を起動する。")

@@ -12,20 +12,20 @@ description: >
 
 # 形式検証
 
-検証の担当は、通常の試験では見つけにくい契約違反を調べ、次の担当が再実行できる形で残す。
+このスキルは、通常の試験では見つけにくい契約違反を、宣言した範囲の全ての場合で確かめる検査（有界の網羅検査、モデル検査、証明）にかけ、次の担当が再実行できるプロジェクトのスキルとして残す手順を示す。
 形式検証では、モデルの手順の順序や入力の上限など、宣言した範囲の全ての場合を確かめる。
 通常の試験は書いた場合、性質ベース試験などの反例探索は生成した場合の結果として扱い、網羅の保証と分ける。
-
-| 作業 | 先に使う節 |
-| --- | --- |
-| 計画、実行レビュー、不具合の再発防止で手段を選ぶ | 「当てるかの判定」 |
-| 検査の対象と手段を選び、検証を作る | [作成の手順](references/build-check.md#作成の手順) |
-| 新しい検査を保存するか、対象コードの変更へ追従する | [形式検証の保存と追従](references/maintain-check.md) |
-
-検査が働く証拠には原則6（`agent-basics:writing-standards/references/quality-principles-verification.md`）を適用する。
-保証の範囲の言い方には原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）を適用する。
-反例の扱いには原則5（`agent-basics:writing-standards/references/quality-principles-deviation.md`）を適用する。
 導入するかはプロジェクトごとに選ぶ。
+
+検査が働く証拠には原則6、保証の範囲の言い方には原則3、反例の扱いには原則5を適用する。
+
+作業に応じて次の順に使う。
+
+- 計画、実行レビュー、不具合の再発防止で手段を選ぶ時は、本書「当てるかの判定」から始める。
+- 検査の対象と手段を選び、検証を作る時は、`agent-basics:formal-verification/references/build-check.md`を全文読み、「作成の手順」に沿って進める。
+  対象と道具の選び方、設計のモデルと実装の対応、作成の手順がそこにある。
+- 新しい検査を保存する時と、対象コードの変更へ追従する時は、`agent-basics:formal-verification/references/maintain-check.md`を全文読む。
+  生成するスキルの形（frontmatterの`verifies`を含む）と追従の手順がそこにある。
 
 ## 当てるかの判定
 
@@ -38,6 +38,7 @@ description: >
 判定は、破れた時の害、通常のテストで届くか、検査の作成と再実行の費用で比べ、結論と理由を`形式検証の判定: <当てる|当てない>（理由）`の1行で残す。
 特定の語の有無を適用・不適用の根拠にしない。
 記載先は、作業の運用規範が判定の記載先を定めていればそれに従い、定めていなければ変更内容を書いた計画か作業項目の本文（どちらにも書けない時は処理記録）とする。
-対象コードを検証する既存のスキルがあれば、その再実行と`references/maintain-check.md`「追従の手順」を検証に含める。
-既存のスキルは、frontmatterの`verifies`（`references/maintain-check.md`「生成するスキル」）に対象のパスを持つものと、`verifies`を持たず説明か本文が対象のコードを名指しするものの両方を探す。
-当てると判定したら`references/build-check.md`「作成の手順」へ進む。
+対象コードを検証する既存のスキルがあれば、その再実行と`agent-basics:formal-verification/references/maintain-check.md`「追従の手順」を検証に含める。
+既存のスキルは、frontmatterの`verifies`（`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」）に対象のパスを持つものを探す。
+`verifies`を持たず説明か本文が対象のコードを名指しするスキルも、あわせて探す。
+当てると判定したら`agent-basics:formal-verification/references/build-check.md`「作成の手順」へ進む。

@@ -6,13 +6,14 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Literal
 
+from agent_toolkit._common import task_documents
 from agent_toolkit._git import command as git_command
 
 from pytools._internal.common import find_dotfiles_root
 
 _TOOLKIT = "agent-toolkit/agent_toolkit"
 _HOOKS = f"{_TOOLKIT}/_hooks"
-_ROLES = "agent-toolkit/skills/atk-mode/roles"
+_ROLES = f"agent-toolkit/{task_documents.ROLE_DOCUMENT_DIRECTORY}"
 _DOC_ROOTS = ("agent-basics", "agent-toolkit", ".claude/skills")
 _NAME_CHANGES = frozenset({"A", "D", "T"})
 BASICS_SEARCH_SKILLS = ("search", "secret-files")
@@ -116,6 +117,7 @@ SCANS: dict[str, dict[str, Scan]] = {
         "scripts": Scan(("agent-toolkit/scripts",), recursive=False),
         "editing-skill": Scan((".claude/skills/agent-toolkit-edit",), ("*.md",)),
     },
+    f"{_TOOLKIT}/wait_ci_invariant_test.py": {"source": Scan(("agent-toolkit/skills",), ("*.md",))},
     "agent-toolkit/import_cycle_invariant_test.py": {"source": Scan((_TOOLKIT,), ("*.py",), ("*_test.py", "conftest.py"))},
     "agent-toolkit/json_lines_invariant_test.py": {
         "source": Scan(("",), ("*.py",), ("*_test.py", "test_*.py", "conftest.py"), ("_testing", "tests"), mode="tracked"),
@@ -138,7 +140,9 @@ SCANS: dict[str, dict[str, Scan]] = {
             _DOC_ROOTS, ("*-delivery-*.md",), mode="tracked-and-untracked", names_only=True, name_regex=r".*-delivery-\d+\.md"
         ),
         "search-skills": Scan(tuple(f"agent-toolkit/skills/{skill}" for skill in BASICS_SEARCH_SKILLS), names_only=True),
+        "toolkit-skills": Scan(("agent-toolkit/skills",), ("SKILL.md",)),
     },
+    "defined_names_invariant_test.py": {"skills": Scan(("agent-toolkit/skills",), ("*.md",))},
     "markdown_link_anchor_invariant_test.py": {"source": Scan(names=("*.md",), mode="tracked")},
     "pytest_fixture_registration_invariant_test.py": {
         "names": Scan(names=("*conftest.py",), mode="tracked-and-untracked", names_only=True),
@@ -157,6 +161,17 @@ SCANS: dict[str, dict[str, Scan]] = {
         "source": Scan(names=("*_test.py", "*conftest.py"), mode="tracked"),
         "imports": Scan(names_only=True, module_entries=True),
     },
+    "custom_linters_invariant_test.py": {
+        "source": Scan(
+            ("agent-toolkit", ".chezmoi-source/dot_claude", ".claude/skills"), ("*.md", "*_test.py"), mode="tracked"
+        ),
+        "root": Scan(names=("AGENTS.md",), recursive=False, mode="tracked"),
+    },
+    "norm_size_budget_invariant_test.py": {
+        "source": Scan(("agent-toolkit/skills",), ("*.md",)),
+        "all-repos": Scan(("agent-toolkit/skills",), ("*all-repos*.md",)),
+    },
+    "sync_generated_files_invariant_test.py": {"source": Scan(("agent-toolkit/skills",), mode="tracked")},
     "scripts/verification_scan_rules_test.py": {
         "source": Scan(
             names=("*_test.py", "test_*.py"), excluded_directories=("agent-toolkit-codex",), mode="tracked-and-untracked"

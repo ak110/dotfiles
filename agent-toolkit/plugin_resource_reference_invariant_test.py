@@ -70,23 +70,23 @@ def test_plugin_root_references_resolve() -> None:
 
 
 def test_unresolved_reference_is_reported(tmp_path: pathlib.Path) -> None:
-    present = tmp_path / "skills/atk-mode/roles/present.subagent.md"
+    present = tmp_path / "skills/sample/references/present.md"
     present.parent.mkdir(parents=True)
     present.write_text("存在する\n", encoding="utf-8")
     source = tmp_path / "references.md"
     source.write_text(
-        f"{_PREFIX}skills/atk-mode/roles/present.subagent.md\n{_PREFIX}skills/atk-mode/roles/missing.subagent.md\n",
+        f"{_PREFIX}skills/sample/references/present.md\n{_PREFIX}skills/sample/references/missing.md\n",
         encoding="utf-8",
     )
 
     assert _collect_references(tmp_path) == [
-        ("skills/atk-mode/roles/present.subagent.md", pathlib.Path("references.md")),
-        ("skills/atk-mode/roles/missing.subagent.md", pathlib.Path("references.md")),
+        ("skills/sample/references/present.md", pathlib.Path("references.md")),
+        ("skills/sample/references/missing.md", pathlib.Path("references.md")),
     ]
     unresolved = _unresolved_references(tmp_path)
-    assert unresolved == [("skills/atk-mode/roles/missing.subagent.md", pathlib.Path("references.md"))]
+    assert unresolved == [("skills/sample/references/missing.md", pathlib.Path("references.md"))]
     formatted = _format_unresolved(tmp_path, unresolved)
-    assert "skills/atk-mode/roles/missing.subagent.md" in formatted
+    assert "skills/sample/references/missing.md" in formatted
     assert "references.md" in formatted
     assert "参照先が存在しない" in formatted
 
@@ -103,7 +103,7 @@ def test_existing_resource_outside_plugin_is_rejected(tmp_path: pathlib.Path) ->
 
 
 def test_test_files_are_excluded_from_references(tmp_path: pathlib.Path) -> None:
-    missing = f"{_PREFIX}skills/atk-mode/roles/missing.subagent.md\n"
+    missing = f"{_PREFIX}skills/sample/references/missing.md\n"
     (tmp_path / "hooks").mkdir()
     (tmp_path / "hooks" / "entry_test.py").write_text(f'PROMPT = "{missing.strip()}"\n', encoding="utf-8")
     (tmp_path / "conftest.py").write_text(f'PROMPT = "{missing.strip()}"\n', encoding="utf-8")
@@ -111,6 +111,6 @@ def test_test_files_are_excluded_from_references(tmp_path: pathlib.Path) -> None
     (tmp_path / "skill.md").write_text(missing, encoding="utf-8")
 
     assert _collect_references(tmp_path) == [
-        ("skills/atk-mode/roles/missing.subagent.md", pathlib.Path("hooks/entry.py")),
-        ("skills/atk-mode/roles/missing.subagent.md", pathlib.Path("skill.md")),
+        ("skills/sample/references/missing.md", pathlib.Path("hooks/entry.py")),
+        ("skills/sample/references/missing.md", pathlib.Path("skill.md")),
     ]

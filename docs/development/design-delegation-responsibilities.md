@@ -7,10 +7,10 @@
 実行レビュー担当が、通常の走査の中で具体的な再発防止観点も適用する。
 作成者と実行レビュー担当の独立は保ち、各ラウンドで別の担当へ渡して同じ差分を読ませる工程は撤去した。
 
-観点は`agent-toolkit/skills/atk-mode/references/recurrence-self-check-items.md`と、H1宣言を持つプロジェクトの追跡Markdownから収集する。
+観点は`agent-toolkit/skills/exec-review/references/recurrence-self-check-items.md`と、H1宣言を持つプロジェクトの追跡Markdownから収集する。
 配置ディレクトリを前提とする収集は、各プロジェクトの配置変更のたびに同期が必要になるため採用しない。
 原本を持つリポジトリでは対象版の原本を使い、配布版との重複を除く。
-dotfiles固有の項目が生じた時点の配置先は`.claude/skills/develop-dotfiles/references/recurrence-self-check-items.md`とする。
+dotfiles固有の項目が生じた時点で、develop-dotfilesスキルのreferencesへ同じ名前の資料を新しく置く。
 
 品質定義はagent-basicsが所有し、作成側は原則で作成し、初回の実行レビューがレビュー限定基準の詳細点検を担う。
 
@@ -29,7 +29,7 @@ dotfiles固有の項目が生じた時点の配置先は`.claude/skills/develop-
 all-reposの統括は登録集合の取得、対象別の配分、選定結果・公開・CIの検収を担う。
 対象数にかかわらず統括が各対象・系統を選定し、レーン（`exec`）と公開担当を直接起動する。
 レーン上限と選定YAML、候補・所有・writer・公開結果を対象別に保ち、統括は各対象の準備済みworktreeとプロジェクト規範を使用する。
-取得と開始条件の共有は[design-process-loop-ownership.md](design-process-loop-ownership.md)、実行契約は[`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`](../../agent-toolkit/skills/atk-mode/playbooks/process-wi-all-repos.md)に置く。
+取得と開始条件の共有は[design-process-loop-ownership.md](design-process-loop-ownership.md)、実行契約は[`agent-toolkit:process-wi/references/process-wi-all-repos.md`](../../agent-toolkit/skills/process-wi/references/process-wi-all-repos.md)に置く。
 
 メインはキュー、ユーザー合意、公開認可、要求と調査対象、確定済み計画ならびに実装結果を知り、工程全体の完了を所有する。
 メインは要求を再定義せず、各担当の起動、同一threadの継続および工程遷移を自ら制御する。

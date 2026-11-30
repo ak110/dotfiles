@@ -100,7 +100,7 @@ async def test_start_rejects_prompt_missing_required_input(
     tmp_path: pathlib.Path,
 ) -> None:
     """startは`<役割名>.subagent.md`の必須入力が欠けた委譲プロンプトをbackendへ渡さない。"""
-    task_document = tmp_path / "skills" / "atk-mode" / "roles" / "task.subagent.md"
+    task_document = task_documents.role_document_directory(tmp_path) / "task.subagent.md"
     (tmp_path / ".claude-plugin").mkdir(parents=True)
     (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
     task_document.parent.mkdir(parents=True)
@@ -178,11 +178,8 @@ async def test_start_input_rejection_points_to_owning_contract(
     """公開startの入力拒否から同じ版の説明節へ到達でき、解決失敗でも元の不備を保つ。"""
     source = launch_requests.plugin_root.SERVER_PLUGIN_ROOT
     root = source
-    contract_relative = {
-        "exec": pathlib.Path("skills/atk-mode/roles/exec.parent.md"),
-        "add-wi": pathlib.Path("skills/atk-mode/roles/add-wi.parent.md"),
-    }[role]
     role_relative = task_documents.require_role_document(source, role).relative_to(source)
+    contract_relative = role_relative.with_name(f"{role}.parent.md")
     if placement != "current":
         root = tmp_path / "other-plugin"
         for relative in (pathlib.Path(".claude-plugin/plugin.json"), role_relative):
@@ -238,7 +235,7 @@ async def test_start_input_rejection_points_to_owning_contract(
     ("document", "extra_params", "operation"),
     [
         ("relative.subagent.md", {}, "task"),
-        ("/nonexistent/skills/atk-mode/roles/missing.subagent.md", {}, "task"),
+        ("/nonexistent/missing.subagent.md", {}, "task"),
         ("exec.subagent.md", {"不正 な名前": "値"}, "空白"),
     ],
     ids=["relative-path", "missing-file", "invalid-input-name"],
@@ -335,7 +332,7 @@ async def test_start_reports_missing_model_type_declaration_as_defect(
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     (tmp_path / ".claude-plugin").mkdir()
     (tmp_path / ".claude-plugin/plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    task_document = tmp_path / "skills/atk-mode/roles/exec.subagent.md"
+    task_document = task_documents.role_document_directory(tmp_path) / "exec.subagent.md"
     task_document.parent.mkdir(parents=True)
     task_document.write_text(
         "---\nmode: explore\nusage: chores\nrequired_inputs: []\nwrites_worktree: false\n---\n# タスク\n",

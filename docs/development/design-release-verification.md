@@ -18,7 +18,7 @@ CIが無い、または公開先でCIが実行されない場合の全体検証�
 この値は同条件の新旧対照ではなく、統合のたびに繰り返していた作業の変更前の所要として保持する。
 限定した検証への変更後の所要時間は統合が終わってから観測し、短縮を仮定した値は置かない。
 CI定義の判定は、承認済み公開先のforge・repositoryと対象commitに対応する定義を使う。
-共通の判断は`agent-toolkit:atk-mode/references/ci.md`「公開先に対応するCI定義の判定」が持ち、publishと公開担当の生成側・メインの受理側が参照する。
+共通の判断は`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」が持ち、publishと公開担当の生成側・メインの受理側が参照する。
 GitHubではworkflow直下のYAML blobを候補とし、READMEや入れ子のYAMLは数えない。
 GitLabでは有効project設定が選ぶ独自CI設定と継承するAuto DevOpsも判定する。
 別forgeの定義を合計する案は、混在forkで実行されない定義をCIありの根拠にするため採らない。
@@ -31,7 +31,7 @@ GitLabの標準ファイルだけで不在を決める案も、別projectや外�
 `wait_ci.py`の非成功終了は保持し、監視の終了を公開工程の正常完了へ読み替えない。
 CIと同じチェックをpushの前に重ねると、重複する検証の所要時間だけCIの開始が遅くなる。
 一方、CIが実行しないチェックまでCIへ委ねると、その種類の失敗が公開後まで残る。
-レーンの変更範囲の検証は、変更を読む側のテストを機構の類型で集める一般則（`agent-basics:check-execution`の`references/verification-scope.md`）で選ぶ。
+レーンの変更範囲の検証は、変更を読む側のテストを機構の類型で集める一般則（`agent-basics:check-execution/references/verification-scope.md`）で選ぶ。
 確定的な回帰をpush前に止める役割はこの対象選定が担い、プロジェクト側は類型ごとの値（マーカー名、コマンド、パス）だけを持つ。
 対象選定をプロジェクト固有の規定へ事象ごとに追加する運用では、表面構造が異なる次の事象を毎回被覆できなかった。
 pushの前に実行したチェックが失敗した場合はCI修正と同じ手順へ進み、pushとCIの往復を経ずに修正する。

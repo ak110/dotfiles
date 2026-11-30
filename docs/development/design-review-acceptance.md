@@ -6,11 +6,11 @@
 
 画面の実装では、同じ対象HEADで独立したユーザビリティレビューと実行レビューを並列に始める。
 ユーザビリティレビューは画面を描画・操作し、自動テストでは合否を判定できない使いやすさ（表示の意味が伝わるか、配置、文言、操作の分かりやすさ、狭幅・拡大・キーボード操作時の到達性など）を判定する。
-完成条件の期待結果との一致のような機能の正しさは`writing-standards/references/testing-design.md`「検証単位の選定」で選んだ層の自動テストが担い、実行レビューが提出された検証記録を差分と比べて確かめる。
+完成条件の期待結果との一致のような機能の正しさは`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」で選んだ層の自動テストが担い、実行レビューが提出された検証記録を差分と比べて確かめる。
 初回UX担当は原要求と変更前の通常利用から開始状態と代表作業を独立に選び、実装テストの開始状態・経路・結果と照合する。
 機能の合否を重複判定することと、未到達の経路を成功扱いせず引き継ぐことを区別する。
 両者の観測は互いの完了を入力に必要としないため、修正後も同じHEADで並列に再判定し、統合前に両方の収束を確認する。
-ユーザビリティレビューの`usability-review.parent.md`と`usability-review.subagent.md`は起動と返却の手順だけを持つ。
+ユーザビリティレビューの`agent-toolkit:delegate/roles/usability-review.parent.md`と`agent-toolkit:delegate/roles/usability-review.subagent.md`は起動と返却の手順だけを持つ。
 
 却下した代替案は、ユーザビリティレビューが完成条件の期待結果との一致も描画で確かめる方式である。
 委譲元が計画の期待結果を主要シナリオとして渡すと、E2Eテストと同じ確認を重ねるだけになり、自動テストでは判定できない使いやすさを評価する工程が残らないため採用しない。
@@ -18,7 +18,7 @@
 ## 完成条件の判定と受領
 
 完成条件をすべて満たしてもユーザーの依頼が残る場合に採用しないよう、原要求を先に実物と比べる。
-原文要求行の判定と除外の扱いは[実行レビューの契約](../../agent-toolkit/skills/atk-mode/references/review-contract.md#記録する行と要求単位)、委譲の除外対象を変更・再実行していないことの確認は[委譲の受領](../../agent-toolkit/skills/atk-mode/playbooks/delegation-receiving.md#終了と報告内容の確認)が定める。
+原文要求行の判定と除外の扱いは[実行レビューの契約](../../agent-toolkit/skills/exec-review/references/review-contract.md#記録する行と要求単位)、委譲の除外対象を変更・再実行していないことの確認は[委譲の受領](../../agent-toolkit/skills/delegate/references/delegation-receiving.md#終了と報告内容の確認)が定める。
 
 新形式AWIの条件表は反映内容の最上位項目ごとに主要完成状態を持ち、出典の`反映内容N`で原文へ対応付ける。
 起動時検査は各項目の被覆を確かめ、レビュー担当は項目内の具体的な成果も原文と読み比べる。

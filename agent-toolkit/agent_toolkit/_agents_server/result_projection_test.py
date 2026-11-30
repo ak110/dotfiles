@@ -21,7 +21,7 @@ def test_repeated_result_keeps_improvement_original_but_not_full_instructions() 
     assert repeated["agent_message"] == message
     assert len(repeated["next_action"]) < 120
     assert repeated["next_action"].count("受領後の扱い") == 1
-    assert repeated["read_requirements"] == ["agent-toolkit:atk-mode/playbooks/delegation-receiving.md#「受領後の扱い」"]
+    assert repeated["read_requirements"] == ["agent-toolkit:delegate/references/delegation-receiving.md#「受領後の扱い」"]
 
 
 def test_review_wait_statement_does_not_request_review_receipt() -> None:
@@ -62,10 +62,8 @@ def test_lane_completion_guidance_is_specific_to_lane_executors(label: str) -> N
         {"status": "completed", "agent_message": "続行できない区分: owner_input"}, label
     )
     if label.endswith("-exec"):
-        assert result["next_action"] == (
-            "`lane-receipt.md`「実測と判断の検収」を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。"
-        )
-        assert result["read_requirements"] == ["agent-toolkit:atk-mode/playbooks/lane-receipt.md#「実測と判断の検収」"]
+        assert result["next_action"] == result_projection._LANE_RECEIPT_ACTION
+        assert result["read_requirements"] == [result_projection._LANE_RECEIPT_DOCUMENT]
     else:
         assert "実測と判断の検収" not in result.get("next_action", "")
         if label.endswith("-review"):

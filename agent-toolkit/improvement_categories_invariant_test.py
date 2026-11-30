@@ -3,7 +3,6 @@ import pathlib
 import re
 
 import pytest
-from agent_toolkit._testing.normative_contract import read_contract
 
 _ROOT = pathlib.Path(__file__).parent
 
@@ -26,7 +25,7 @@ def _sender_categories(text: str) -> dict[str, set[str]]:
 def _assert_categories_match(sender: str, rules: str, prevention: str) -> None:
     checks = _sender_categories(sender)
     assert set(checks) == {"不要", "予定"}
-    assert checks["不要"] == _status_categories(rules, "不要") == _bullet_categories(prevention)
+    assert checks["不要"] == _bullet_categories(prevention)
     assert checks["予定"] == _status_categories(rules, "予定")
     advisor = (_ROOT / "agent_toolkit/_hooks/improvement_status_advisor.py").read_text(encoding="utf-8")
     categories = next(
@@ -47,13 +46,8 @@ def _section(path: pathlib.Path, heading: str) -> str:
 @pytest.fixture(name="definitions", scope="module")
 def _definitions() -> tuple[str, str, str]:
     sender = (_ROOT / "hooks/send_to_user.tsx").read_text(encoding="utf-8")
-    rules = _section(_ROOT / "skills/atk-mode/playbooks/main-reporting.md", "進捗報告")
-    prevention = read_contract(
-        _ROOT.parent / "agent-basics/skills/bugfix/SKILL.md",
-        _ROOT,
-        ("references/prevention.md", "再発防止を検討する"),
-    )
-
+    rules = _section(_ROOT / "skills/report-to-user/references/main-reporting.md", "進捗報告")
+    prevention = (_ROOT.parent / "agent-basics/skills/bugfix/references/prevention.md").read_text(encoding="utf-8")
     prevention = prevention.split("理由を次の区分名で始める。", 1)[1].split("\n## ", 1)[0]
     return sender, rules, prevention
 
@@ -62,7 +56,7 @@ def test_improvement_category_definitions_agree(definitions: tuple[str, str, str
     _assert_categories_match(*definitions)
 
 
-@pytest.mark.parametrize(("index", "old"), [(0, "非欠陥"), (0, "認可待ち"), (1, "非欠陥"), (1, "認可待ち"), (2, "非欠陥")])
+@pytest.mark.parametrize(("index", "old"), [(0, "非欠陥"), (0, "認可待ち"), (1, "認可待ち"), (2, "非欠陥")])
 def test_category_rename_is_detected(definitions: tuple[str, str, str], index: int, old: str) -> None:
     modified = list(definitions)
     assert old in modified[index]

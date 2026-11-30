@@ -10,6 +10,7 @@ import re
 
 import pytest
 
+from agent_toolkit._common import task_documents
 from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._hooks.pretooluse.decision import Decision
@@ -35,7 +36,7 @@ _RESULT = "この呼び出しは全体を実行していない（同じ呼び出
 def test_block_notices_preserve_cause_and_next_action(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], codex: bool, case: str
 ) -> None:
-    document = tmp_path / "plugin/skills/atk-mode/roles/sample.subagent.md"
+    document = task_documents.role_document_directory(tmp_path / "plugin") / "sample.subagent.md"
     document.parent.mkdir(parents=True)
     manifest = tmp_path / "plugin/.claude-plugin/plugin.json"
     manifest.parent.mkdir()

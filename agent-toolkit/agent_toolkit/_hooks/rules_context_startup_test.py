@@ -17,10 +17,16 @@ import pytest
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.wi import process_loop_identity, process_loop_log, submit
 from agent_toolkit._common import plugin_environment, plugin_roots, session_state, skill_modes, windows_powershell
-from agent_toolkit._hooks import rules_context
+from agent_toolkit._hooks import plugin_resources, rules_context, termination_evidence_state
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import ENTRY_GUIDANCE_COMMAND, _output, _session_start_length_report
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
+
+_ANSWER_TRANSITIONS = "manage-wi/references/answer-transitions.md"
+# 完了報告の手順書の所在は本番の定義から取り、plugin rootの違いに依らないよう相対部分で照合する。
+_COMPLETION_PLAYBOOK = (
+    termination_evidence_state.completion_playbook_path().relative_to(plugin_resources.plugin_root()).as_posix()
+)
 
 
 # test-copy-contract: 実際に生成したSubagentStart全出力がホストの文字数上限に収まる容量契約。
@@ -167,7 +173,7 @@ def test_direct_hooks_deliver_cli_when_bash_environment_file_is_unavailable(
     assert notified_entry == entry
     assert plugin_root == rules_context.PLUGIN_ROOT
     basics = plugin_roots.resolve_plugin_root("agent-basics", plugin_root)
-    skill = basics / "skills" / "writing-standards" / "SKILL.md"
+    skill = basics / "skills/writing-standards/SKILL.md"
     assert skill.is_file()
     assert "name: writing-standards" in skill.read_text(encoding="utf-8")
     if windows:
@@ -221,7 +227,7 @@ def test_startup_input_is_delivered_only_to_main(source, host, actor, monkeypatc
         assert "&lt;/atk-auto&gt;" in encoded
         # 過去の実行のUWIの照会は開始前の契約であり、終了契約の案内に含めない。
         before, contract = context.split("終了契約", 1)
-        assert "作業を始める前" in before and "references/answer-transitions.md" in before
+        assert "作業を始める前" in before and _ANSWER_TRANSITIONS in before
         guidance = contract.splitlines()[0]
         assert "answer-transitions" not in contract
         paths = re.findall(r"`([^`]+\.md)`", guidance)
@@ -253,7 +259,7 @@ def test_large_startup_input_keeps_all_data_within_hook_cap(tmp_path, monkeypatc
     path = tmp_path / "startup-input.json"
     assert str(path) in context
     assert json.loads(path.read_text(encoding="utf-8")) == data
-    assert "references/answer-transitions.md" in context and "playbooks/report-completion.md" in context
+    assert _ANSWER_TRANSITIONS in context and _COMPLETION_PLAYBOOK in context
 
 
 @pytest.mark.parametrize("skill", ["agent-toolkit:review-session", skill_modes.PROCESS_WI, submit.SKILL])
@@ -264,7 +270,7 @@ def test_startup_input_does_not_inject_launch(skill, monkeypatch, capsys):
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     context = _output(capsys)
     assert "指定スキルを起動し" not in context and "目的文が示す始め方" not in context
-    assert "playbooks/report-completion.md" in context.split("終了契約", 1)[1]
+    assert _COMPLETION_PLAYBOOK in context.split("終了契約", 1)[1]
 
 
 def test_process_loop_startup_points_to_result_contract(monkeypatch, capsys):
@@ -273,7 +279,7 @@ def test_process_loop_startup_points_to_result_contract(monkeypatch, capsys):
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     contract = _output(capsys).split("終了契約", 1)[1]
-    assert "`agent-toolkit:atk-mode/playbooks/process-wi-all-repos-results.md`「結果と終了」" in contract
+    assert "`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`「結果と終了」" in contract
     assert "指定スキルを起動し" not in contract
 
 
@@ -368,5 +374,5 @@ def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, c
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     before, contract = _output(capsys).split("終了契約", 1)
-    assert "references/answer-transitions.md" in before and "playbooks/review-session-batch.md" in before
-    assert "playbooks/report-completion.md" in contract and "batch.md" not in contract
+    assert _ANSWER_TRANSITIONS in before and "review-session/references/review-session-batch.md" in before
+    assert _COMPLETION_PLAYBOOK in contract and "batch.md" not in contract

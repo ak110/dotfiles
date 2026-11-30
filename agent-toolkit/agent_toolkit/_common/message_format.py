@@ -86,7 +86,7 @@ def has_delegation_launch_prompt(text: str) -> bool:
 
 @functools.cache
 def delegation_notice_text() -> str | None:
-    playbook = pathlib.Path(__file__).resolve().parents[2] / "skills" / "atk-mode" / "playbooks" / "subagent.md"
+    playbook = pathlib.Path(__file__).resolve().parents[2] / "skills/delegate/references/subagent.md"
     try:
         text = playbook.read_text(encoding="utf-8")
     except OSError, UnicodeError:

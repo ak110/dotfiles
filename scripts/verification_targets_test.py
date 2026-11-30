@@ -5,6 +5,7 @@ import sys
 
 import pytest
 import verification_targets
+from agent_toolkit._common import task_documents
 from agent_toolkit._testing.git_repository import commit_all, init_repository
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -200,11 +201,25 @@ def test_integration_argv_covers_cross_contracts_even_if_sources_are_omitted(
             {"task_documents_invariant_test.py"},
         ),
         (
-            f"{_PLUGIN}/skills/atk-mode/roles/example.subagent.md",
+            f"{_PLUGIN}/{task_documents.ROLE_DOCUMENT_DIRECTORY}/example.subagent.md",
             "# Example\n\n## 出力\n\n- 前\n",
             "# Example\n\n## 出力\n\n- 後\n",
             "role-document-generation",
             {"task_documents_invariant_test.py"},
+        ),
+        (
+            "agent-basics/skills/quality-principles/references/facts.md",
+            "# 事実\n\n## 結果の返却\n\n前\n\n## 他\n\n同じ\n",
+            "# 事実\n\n## 結果の返却\n\n後\n\n## 他\n\n同じ\n",
+            "role-document-generation",
+            {"task_documents_invariant_test.py"},
+        ),
+        (
+            "agent-basics/skills/quality-principles/references/facts.md",
+            "# 事実\n\n## 結果の返却\n\n同じ\n\n## 他\n\n前\n",
+            "# 事実\n\n## 結果の返却\n\n同じ\n\n## 他\n\n後\n",
+            "role-document-generation",
+            set(),
         ),
     ],
 )

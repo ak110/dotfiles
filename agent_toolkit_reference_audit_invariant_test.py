@@ -10,9 +10,9 @@ from _test_helpers import _AUDIT_RECORDS, _SOURCE_SUFFIXES, _tracked_source_path
 # 監査記録の見出しを、索引元の条文またはコードが同じ文字列で指すことを検査する。
 # 索引元は、テスト（`*_test.py`）と`docs/`配下を除く追跡ファイルと、見出しのファイル部分が指すファイル自身とする。
 # テスト、設計記録と判定台帳は見出しを索引元として持たずに引用するため、そこにだけ現れる見出しは参照元を持たない。
-# 入口`atk-mode`の規範（`SKILL.md`、`playbooks/`、`references/`、`roles/`）は作業のたびに読む。
+# agent-toolkitのスキルの規範（各スキルの`SKILL.md`、`references/`、`roles/`）は作業のたびに読む。
 # そのため条文へ索引の文を置かず、見出しそのものを索引とする。
-# ファイル部分が入口の規範を指す見出しは、そのファイルに節名と同じ見出しがあることでも参照ありとする。
+# ファイル部分がスキルの規範を指す見出しは、そのファイルに節名と同じ見出しがあることでも参照ありとする。
 # agent-basicsの配布物はagent-basicsユーザーにも配り、配布物の外の記録を指すとリンク切れになる。
 # そのため条文へ索引の文を置かず、ファイルに節名と同じ見出しがあることでも参照ありとする。
 _AUDIT_HEADING_PATTERN = re.compile(r"^## (?P<heading>.+)$", re.MULTILINE)
@@ -38,17 +38,14 @@ def _reference_text(root: pathlib.Path, source: pathlib.Path) -> str:
 
 
 def _is_rule_document(path: pathlib.Path) -> bool:
-    """入口`atk-mode`の規範（`SKILL.md`、`playbooks/`、`references/`、`roles/`のMarkdown）のパスかを返す。
+    """agent-toolkitのスキルの規範（各スキルの`SKILL.md`、`references/`、`roles/`のMarkdown）のパスかを返す。
 
     規範へ監査記録の索引の文を置くと、作業のたびに読む量が増えるため、見出しのファイルと節の実在で判定する。
     """
-    if path.suffix != ".md":
+    parts = path.parts
+    if path.suffix != ".md" or parts[:2] != ("agent-toolkit", "skills") or len(parts) < 4:
         return False
-    value = path.as_posix()
-    base = "agent-toolkit/skills/atk-mode/"
-    return value == base + "SKILL.md" or (
-        value.startswith(base) and path.parent.as_posix().removeprefix(base) in {"playbooks", "references", "roles"}
-    )
+    return (len(parts) == 4 and parts[3] == "SKILL.md") or (len(parts) == 5 and parts[3] in {"references", "roles"})
 
 
 def _is_standalone_document(path: pathlib.Path) -> bool:
@@ -116,7 +113,7 @@ def test_audit_record_headings_are_referenced() -> None:
     root = pathlib.Path(__file__).resolve().parent
     unreferenced = _unreferenced_audit_headings(root, _tracked_source_paths(root, _SOURCE_SUFFIXES | {".ts", ".tsx"}))
     assert not unreferenced, (
-        "参照元を持たない監査記録の見出し（入口atk-modeの規範とagent-basicsの配布物を指す見出しは条文へ索引の文を置かず、見出しのファイルと節名を条文の現在の所在へ直す。"
+        "参照元を持たない監査記録の見出し（agent-toolkitのスキルの規範とagent-basicsの配布物を指す見出しは条文へ索引の文を置かず、見出しのファイルと節名を条文の現在の所在へ直す。"
         "それ以外は索引元へ索引の1文を置くか、索引先の無い記録を削除する）:\n" + "\n".join(unreferenced)
     )
 
@@ -179,9 +176,9 @@ def test_unreferenced_audit_heading_detector_ignores_tests_and_docs(tmp_path: pa
 
 
 def test_rule_audit_heading_requires_existing_section(tmp_path: pathlib.Path) -> None:
-    skill = "agent-toolkit/skills/atk-mode"
-    existing = f"{skill}/playbooks/a.md：節A：2026年1月1日"
-    renamed = f"{skill}/playbooks/a.md：消えた節：2026年1月2日"
+    skill = "agent-toolkit/skills/sample"
+    existing = f"{skill}/references/a.md：節A：2026年1月1日"
+    renamed = f"{skill}/references/a.md：消えた節：2026年1月2日"
     entry_existing = f"{skill}/SKILL.md：節B：2026年1月3日"
     missing_file = f"{skill}/references/gone.md：節C：2026年1月4日"
     audit = tmp_path / _AUDIT_RECORDS
@@ -192,7 +189,7 @@ def test_rule_audit_heading_requires_existing_section(tmp_path: pathlib.Path) ->
         encoding="utf-8",
     )
     files = {
-        pathlib.Path(skill, "playbooks/a.md"): "# 規範\n\n## 上位\n\n### 節A\n\n本文。\n",
+        pathlib.Path(skill, "references/a.md"): "# 規範\n\n## 上位\n\n### 節A\n\n本文。\n",
         pathlib.Path(skill, "SKILL.md"): "# 規範\n\n## 節B\n\n本文。\n",
         pathlib.Path("tool.py"): f"# 監査記録は「{missing_file}」にある。\n",
     }
@@ -229,7 +226,7 @@ def test_standalone_audit_heading_is_indexed_by_existing_section(tmp_path: pathl
     existing = "agent-basics/skills/a/references/x.md：節A：2026年1月1日"
     whole = "agent-basics/skills/a/references/x.md：文書X：2026年1月2日"
     renamed = "agent-basics/skills/a/references/x.md：消えた節：2026年1月3日"
-    other = "agent-toolkit/skills/b/references/y.md：節B：2026年1月4日"
+    other = "agent-toolkit/skills/b/fixtures/y.md：節B：2026年1月4日"
     audit = tmp_path / _AUDIT_RECORDS
     audit.parent.mkdir(parents=True)
     audit.write_text(
@@ -238,7 +235,7 @@ def test_standalone_audit_heading_is_indexed_by_existing_section(tmp_path: pathl
     )
     files = {
         pathlib.Path("agent-basics/skills/a/references/x.md"): "# 文書X\n\n## 節A\n\n本文。\n",
-        pathlib.Path("agent-toolkit/skills/b/references/y.md"): "# 文書Y\n\n## 節B\n\n本文。\n",
+        pathlib.Path("agent-toolkit/skills/b/fixtures/y.md"): "# 文書Y\n\n## 節B\n\n本文。\n",
     }
     for path, content in files.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)

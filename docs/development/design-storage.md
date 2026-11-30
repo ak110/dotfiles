@@ -5,7 +5,7 @@
 
 ## managed-temp
 
-一時ファイルの配置、個別領域の作成および回収に実行時に適用する規範は、[`agent-toolkit:atk-mode/playbooks/managed-temp.md`](../../agent-toolkit/skills/atk-mode/playbooks/managed-temp.md)が定める。
+一時ファイルの配置、個別領域の作成および回収に実行時に適用する規範は、[`agent-toolkit:run-commands/references/managed-temp.md`](../../agent-toolkit/skills/run-commands/references/managed-temp.md)が定める。
 
 エージェントの一時領域は、一時root（POSIXはXDGのユーザーキャッシュ配下の`agent-toolkit/managed-temp`、Windowsは`LOCALAPPDATA`配下）の直下の実体だけで管理する。
 `atk`自身が作成する保存物（長い出力、待機の本文、handoff、レーンの回収結果、plugin-rootの複製など）は内部の`agent_toolkit._atk.managed_temp`が作成し、包含判定付きの削除で回収する。
@@ -112,7 +112,7 @@ venv・node_modules・targetは再生成入力と形式を、専用キャッシ�
 
 ## MQ管理リポジトリの分岐回復
 
-private-notesのGit操作と分岐回復に実行時に適用する規範は、[`agent-toolkit:atk-mode/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」](../../agent-toolkit/skills/atk-mode/references/states-and-dependencies.md)が定める。
+private-notesのGit操作と分岐回復に実行時に適用する規範は、[`agent-toolkit:manage-wi/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」](../../agent-toolkit/skills/manage-wi/references/states-and-dependencies.md)が定める。
 
 通常のWI保存はローカルcommitまでで結果を返し、裏の同期が受信し、統合して送信する。
 受信中は追跡refではなく同期専用refへ取り込み、実際に作業ツリーや履歴を変える区間でprivate-notesのロックを保持する。

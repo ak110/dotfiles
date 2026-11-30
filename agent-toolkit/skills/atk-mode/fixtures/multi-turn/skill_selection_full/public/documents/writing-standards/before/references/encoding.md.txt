@@ -2,7 +2,7 @@
 
 文字コードを扱う担当が入出力の形式を確かめ、ユーザーが環境をまたいで文書とファイル名を元の意味のまま扱えるようにする。
 WindowsとLinuxが混在する日本語の環境で文字コードと改行を扱う時（入出力、ZIP、Unicodeの正規化、書込ツールでの編集）の、一般知識から導けない誤りやすい点と避け方を示す。
-原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）の適用である。
+原則9（`agent-basics:quality-principles/references/subtraction.md`）の適用である。
 
 ## 基本原則
 
@@ -41,7 +41,7 @@ ISO-2022-JPはASCII互換のバイト列で、UTF-8の厳格なデコードで�
 ## 書込ツールの改行・BOM保全
 
 CRLF、BOM付き、UTF-8以外のファイルを書込ツールで正しく作成・編集する手順を「書込ツールの改行・BOM保全」と呼ぶ。
-`Edit`と`Write`に要る読取の状態は、`agent-basics:writing-standards/references/file-editing.md`「ファイル更新時の編集ツールの前提」に従う。
+`Edit`と`Write`に要る読取の状態は、`agent-basics:coding-standards/references/file-editing.md`「ファイル更新時の編集ツールの前提」に従う。
 
 - Claude Codeの`Read`、`Edit`、`Write`はUTF-8を前提にし、CP932などのファイルはUTF-8へ変換してから扱う。
 - `Edit`は既存ファイルのCRLFとUTF-8のBOMを保つため、既存ファイルの更新には`Edit`を使う。

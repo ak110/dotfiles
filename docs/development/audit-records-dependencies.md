@@ -2,14 +2,14 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/writing-standards/references/dependency-management.md：公開待機設定：2026年9月16日
+## agent-basics/skills/coding-standards/references/dependency-management.md：公開待機設定：2026年9月16日
 
 2026年9月16日、公開直後の新バージョンを待つ目安1日の典拠を確認した。
 `.chezmoi-source/dot_config/uv/uv.toml`は`exclude-newer = "1 day"`を持ち、同ファイルのコメントが公開後24時間未満のパッケージを除外する目的を示す。
 再検証は同ファイルから`exclude-newer`の値を取得する。
 この設定値が変わったときに再検証する。
 
-## agent-basics/skills/writing-standards/references/dependency-management.md：pnpm：2026年9月16日
+## agent-basics/skills/coding-standards/references/dependency-management.md：pnpm：2026年9月16日
 
 2026年9月16日、pnpm 11.25.0とnpm 11.19.0で検証した。
 環境変数`NPM_CONFIG_REGISTRY`へ`https://example.invalid/`を与えて`pnpm config get registry`を実行すると`https://registry.npmjs.org/`を返した。
@@ -18,7 +18,7 @@
 両ツールから実効のレジストリー設定を取得し、環境変数が反映されるか比べる。
 再検証の契機はpnpmまたはnpmの更改とする。
 
-## agent-basics/skills/writing-standards/references/dependency-management.md：pnpm：2026年11月6日
+## agent-basics/skills/coding-standards/references/dependency-management.md：pnpm：2026年11月6日
 
 - 観測日: 2026年11月6日。
 - 観測した版数: pnpm 12.16.1、切替先12.15.0・12.18.0、Node.js 24.22.2、Linux x64。
@@ -33,7 +33,7 @@
   `packageManager`の`+sha512.<hash>`を除去する挙動は[pnpm 12.18.0のパーサー](https://github.com/pnpm/pnpm/blob/v12.18.0/pnpm/crates/cli/src/cli_args/package_manager.rs)と[pin処理](https://github.com/pnpm/pnpm/blob/v12.18.0/pnpm/crates/cli/src/engine_pm/pin.rs)を照合する。
   pnpmの版管理・署名検証・公開待機の仕様が変わったときに再検証する。
 
-## agent-basics/skills/writing-standards/references/dependency-management.md：対応するPythonのバージョンの追加：2026年10月10日
+## agent-basics/skills/coding-standards/references/dependency-management.md：対応するPythonのバージョンの追加：2026年10月10日
 
 2026年10月10日の入力WIが保持する観測では、[pytilpackのCI run 38024857168・job 114133431911](https://github.com/ak110/pytilpack/actions/runs/38024857168/job/114133431911)が依存同期の終了1を記録した。
 停止した条件はcommit `1de178d2e7fb7e7cbf12135db690ae4a4c31b797`、CPython 3.15.0rc3、pydantic-core 2.46.5のsdistビルドとリンカー`cc`不在である。

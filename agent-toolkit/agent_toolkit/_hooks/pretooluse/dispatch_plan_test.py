@@ -21,7 +21,7 @@ from agent_toolkit._testing.pretooluse_support import (
 class TestAtkContractBeforeQuestion:
     """`atk`サブコマンドを主題とする確認を遮断しない。
 
-    受理形式の事前確認は入口の運用の規定（`atk-mode`の`references/operations.md`）が定め、
+    受理形式の事前確認は入口の運用の規定（`agent-toolkit:run-commands/SKILL.md`）が定め、
     hookの遮断では強制しない。
     """
 

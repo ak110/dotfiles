@@ -1,4 +1,4 @@
-"""読取案内（探索の起動の本文の`launch_prompts.EXPLORE_CAPABILITIES`と`atk-mode`の`playbooks/host-codex.md`）の
+"""読取案内（探索の起動の本文の`launch_prompts.EXPLORE_CAPABILITIES`と`agent-toolkit:host-codex/SKILL.md`）の
 行範囲読取がWindowsで成立することを確かめる。
 
 シェルを指定しないコマンドがPowerShellで動くなら、日本語と空白を含む絶対パスの指定行を`Get-Content`で読み、

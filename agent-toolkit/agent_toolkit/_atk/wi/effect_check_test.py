@@ -88,7 +88,7 @@ def _effect_repository(
     worktree = git_repository.init_repository(
         tmp_path / "repo",
         origin="https://github.com/example/repo.git",
-        files={"agent-toolkit/skills/a/playbooks/a.md": "規範A", "agent-toolkit/skills/b/SKILL.md": "規範B", "app.py": "pass"},
+        files={"agent-toolkit/skills/a/references/a.md": "規範A", "agent-toolkit/skills/b/SKILL.md": "規範B", "app.py": "pass"},
         commit_message="試験用の規範変更",
     )
     oid = git_repository.git_output(worktree, "rev-parse", "HEAD")
@@ -146,13 +146,13 @@ def test_public_effect_check_partial_then_complete_preserves_original(
 ) -> None:
     notes, worktree, path = effect_repository
     original = path.read_text(encoding="utf-8")
-    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/playbooks/a.md", "confirmed") == 0
+    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/references/a.md", "confirmed") == 0
     result = capsys.readouterr().out.splitlines()
     assert result[0].startswith("成功: ")
     assert result[1:] == [str(path)]
     partial = path.read_text(encoding="utf-8")
     assert "effect_check: pending" in partial
-    assert list(effect_check.checked_files(partial)) == ["agent-toolkit/skills/a/playbooks/a.md"]
+    assert list(effect_check.checked_files(partial)) == ["agent-toolkit/skills/a/references/a.md"]
     assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/b/SKILL.md", "confirmed") == 0
     assert "effect_check: pending" in path.read_text(encoding="utf-8")
     assert _invoke(notes, worktree, path.name, "app.py", "confirmed") == 0
@@ -182,14 +182,14 @@ def test_public_effect_insufficient_requires_saved_corrective_awi(
 ) -> None:
     notes, worktree, path = effect_repository
     original = path.read_bytes()
-    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/playbooks/a.md", "insufficient") != 0
+    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/references/a.md", "insufficient") != 0
     assert path.read_bytes() == original
     assert (
         _invoke(
             notes,
             worktree,
             path.name,
-            "agent-toolkit/skills/a/playbooks/a.md",
+            "agent-toolkit/skills/a/references/a.md",
             "insufficient",
             "--corrective-awi",
             "missing.md",
@@ -202,7 +202,7 @@ def test_public_effect_insufficient_requires_saved_corrective_awi(
             notes,
             worktree,
             path.name,
-            "agent-toolkit/skills/a/playbooks/a.md",
+            "agent-toolkit/skills/a/references/a.md",
             "insufficient",
             "--corrective-awi",
             "corrective.md",
@@ -215,7 +215,7 @@ def test_public_effect_insufficient_requires_saved_corrective_awi(
 
 
 @pytest.mark.parametrize(
-    "file", ["../rules/a.md", "/etc/passwd", "agent-toolkit/skills/a/playbooks/missing.md", "agent-toolkit//rules/a.md"]
+    "file", ["../rules/a.md", "/etc/passwd", "agent-toolkit/skills/a/references/missing.md", "agent-toolkit//rules/a.md"]
 )
 def test_public_effect_rejects_invalid_file_without_writing(
     effect_repository: tuple[pathlib.Path, pathlib.Path, pathlib.Path], file: str
@@ -241,21 +241,21 @@ def test_public_effect_rejects_invalid_values(
 ) -> None:
     notes, worktree, path = effect_repository
     original = path.read_bytes()
-    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/playbooks/a.md", "confirmed", *extra) != 0
+    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/references/a.md", "confirmed", *extra) != 0
     assert path.read_bytes() == original
 
 
 @pytest.mark.cpu_limit(1.5, reason="実Gitに部分確認を保存した後の重複拒否で、元記録の非上書きを確かめる。所有CPU最大0.672秒。")
 def test_public_effect_rejects_duplicate_file(effect_repository: tuple[pathlib.Path, pathlib.Path, pathlib.Path]) -> None:
     notes, worktree, path = effect_repository
-    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/playbooks/a.md", "confirmed") == 0
+    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/references/a.md", "confirmed") == 0
     original = path.read_bytes()
     assert (
         _invoke(
             notes,
             worktree,
             path.name,
-            "agent-toolkit/skills/a/playbooks/a.md",
+            "agent-toolkit/skills/a/references/a.md",
             "insufficient",
             "--corrective-awi",
             "corrective.md",
@@ -274,7 +274,7 @@ def test_public_effect_rejects_unadopted_and_ordinary_edit(
     effect_repository: tuple[pathlib.Path, pathlib.Path, pathlib.Path], tmp_path: pathlib.Path
 ) -> None:
     notes, worktree, path = effect_repository
-    assert _invoke(notes, worktree, "corrective.md", "agent-toolkit/skills/a/playbooks/a.md", "confirmed") != 0
+    assert _invoke(notes, worktree, "corrective.md", "agent-toolkit/skills/a/references/a.md", "confirmed") != 0
     body = tmp_path / "body.md"
     body.write_text("上書き", encoding="utf-8")
     original = path.read_bytes()
@@ -521,7 +521,7 @@ def test_public_effect_whole_item_verdicts_without_file(
     effect_repository: tuple[pathlib.Path, pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes, worktree, path = effect_repository
-    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/playbooks/a.md", "confirmed") == 0
+    assert _invoke(notes, worktree, path.name, "agent-toolkit/skills/a/references/a.md", "confirmed") == 0
     assert _invoke(notes, worktree, path.name, None, "insufficient") != 0
     assert (
         _invoke(
@@ -540,7 +540,7 @@ def test_public_effect_whole_item_verdicts_without_file(
     saved = path.read_text(encoding="utf-8")
     parsed = frontmatter.parse_frontmatter(saved)
     assert parsed is not None and parsed[0]["effect_check"] == "insufficient"
-    assert list(effect_check.checked_files(saved)) == ["agent-toolkit/skills/a/playbooks/a.md"]
+    assert list(effect_check.checked_files(saved)) == ["agent-toolkit/skills/a/references/a.md"]
     overall = json.loads(effect_check.result_values(saved, "効果確認全体")[-1])
     assert overall == {
         "checked_on": "2026-10-31",

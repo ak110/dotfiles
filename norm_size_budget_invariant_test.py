@@ -1,40 +1,14 @@
 import pathlib
 import re
 
+from scripts.verification_scan_rules import scan_files
+
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent
-_ATK_MODE = _REPO_ROOT / "agent-toolkit/skills/atk-mode"
-_ALL_REPOS_DOCS = (
-    "playbooks/process-wi-all-repos.md",
-    "playbooks/process-wi-all-repos-results.md",
-    "references/usage-limit.md",
-)
-_EXECUTION_DOC = "playbooks/process-wi-execution.md"
 _RESULT_FILE_TOKENS = ("result_file", "結果JSON", "writer_sessions")
 _OBSOLETE_RESULT_SUBJECT = re.compile(r"(?:(?:各対象|対象別|対象ごと)の(?:処理)?結果|再開先を結果ファイル)")
 _DUAL_RECORD = re.compile(r"(引き継ぎ記録|進捗ログ)(と|および|及び|、)(既存の|計画の)?(引き継ぎ記録|進捗ログ)")
 _SUBSECOND_TERMS = ("秒以下", "開始・終了", "開始と終了")
 _TIMING_EXCEPTIONS = ("旧形式", "計画が無い", "計画なし", "境界と離れ", "境界から離れ", "計画前")
-
-
-def _section(text: str, heading: str) -> str:
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        match = re.match(r"(#+) (.+)$", line)
-        if match and match.group(2).strip() == heading:
-            level = len(match.group(1))
-            body: list[str] = []
-            for rest in lines[index + 1 :]:
-                next_match = re.match(r"(#+) ", rest)
-                if next_match and len(next_match.group(1)) <= level:
-                    break
-                body.append(rest)
-            return "\n".join(body)
-    return ""
-
-
-def _numbered_step(section: str, number: int) -> str:
-    match = re.search(rf"^{number}\. .*?(?=^{number + 1}\. |\Z)", section, re.MULTILINE | re.DOTALL)
-    return match.group(0) if match else ""
 
 
 def _result_file_violations(text: str) -> list[str]:
@@ -57,14 +31,12 @@ def _sentences(text: str) -> list[str]:
 
 
 def _dual_verification_record_violations(text: str) -> list[str]:
-    step = _numbered_step(_section(text, "継続する工程"), 2)
-    return [sentence for sentence in _sentences(step) if "検証結果" in sentence and _DUAL_RECORD.search(sentence)]
+    return [sentence for sentence in _sentences(text) if "検証結果" in sentence and _DUAL_RECORD.search(sentence)]
 
 
 def _handwritten_timing_violations(text: str) -> list[str]:
-    section = _section(text, "工程の計測と統合準備")
     violations = []
-    for sentence in _sentences(section):
+    for sentence in _sentences(text):
         if "結果・特記事項" not in sentence or not any(term in sentence for term in _SUBSECOND_TERMS):
             continue
         limited = ("だけ" in sentence or "のみ" in sentence) and any(scope in sentence for scope in _TIMING_EXCEPTIONS)
@@ -73,52 +45,59 @@ def _handwritten_timing_violations(text: str) -> list[str]:
     return violations
 
 
-def _read(relative: str) -> str:
-    return (_ATK_MODE / relative).read_text(encoding="utf-8")
+def _skill_documents() -> list[pathlib.Path]:
+    return scan_files(__file__)
+
+
+def _all_repos_documents() -> list[pathlib.Path]:
+    return scan_files(__file__, "all-repos")
 
 
 # test-copy-contract: testerは文書に書かれた永続化の契約を直接確認する。
 def test_all_repos_has_no_unread_result_file() -> None:
-    for relative in _ALL_REPOS_DOCS:
-        assert not _result_file_violations(_read(relative)), (
-            f"{relative}に読み手のいない結果ファイルの書込要求が戻った。対象別の結果は完了報告へ書く。"
+    documents = _all_repos_documents()
+    assert documents
+    for path in documents:
+        assert not _result_file_violations(path.read_text(encoding="utf-8")), (
+            f"{path}に読み手のいない結果ファイルの書込要求が戻った。対象別の結果は完了報告へ書く。"
         )
 
 
-def test_execution_records_verification_once() -> None:
-    text = _read(_EXECUTION_DOC)
-    assert _numbered_step(_section(text, "継続する工程"), 2), "process-wi-executionの手順2が見つからない。"
-    assert not _dual_verification_record_violations(text), (
-        "手順2で検証結果を引き継ぎ記録と進捗ログへ重ねて記録する要求が戻った。記録先は1か所にする。"
+def test_skills_record_verification_once() -> None:
+    violations = [
+        f"{path}: {sentence}"
+        for path in _skill_documents()
+        for sentence in _dual_verification_record_violations(path.read_text(encoding="utf-8"))
+    ]
+    assert not violations, "検証結果を引き継ぎ記録と進捗ログへ重ねて記録する要求が戻った。記録先は1か所にする。\n" + "\n".join(
+        violations
     )
 
 
-def test_execution_timing_has_no_handwritten_subsecond_times() -> None:
-    text = _read(_EXECUTION_DOC)
-    assert _section(text, "工程の計測と統合準備"), "process-wi-executionの工程計測の節が見つからない。"
-    assert not _handwritten_timing_violations(text), (
-        "新形式の計画の結果・特記事項欄へ秒以下の開始・終了を手書きする要求が戻った。日時セルの時刻を使う。"
+def test_skills_have_no_handwritten_subsecond_times() -> None:
+    violations = [
+        f"{path}: {sentence}"
+        for path in _skill_documents()
+        for sentence in _handwritten_timing_violations(path.read_text(encoding="utf-8"))
+    ]
+    assert not violations, (
+        "新形式の計画の結果・特記事項欄へ秒以下の開始・終了を手書きする要求が戻った。日時セルの時刻を使う。\n"
+        + "\n".join(violations)
     )
 
 
 def test_invariants_reject_reintroduced_records() -> None:
-    results = _read("playbooks/process-wi-all-repos-results.md")
-    assert _result_file_violations(results + "\n結果を`result_file`へUTF-8のJSONで保存する。\n")
+    assert _result_file_violations("結果を`result_file`へUTF-8のJSONで保存する。\n")
     assert _result_file_violations("対象別の結果を管理下の一時領域の結果ファイルへUTF-8のJSONで保存する。")
     assert not _result_file_violations("初回取得の結果は、候補と開始時集合に分け、それぞれのファイルへ保存する。")
     assert not _result_file_violations("候補取得の結果ファイル（candidate_file）と開始時集合（snapshot_file）を保存する。")
     assert _result_file_violations("各対象の処理結果を完了報告へ書き、管理下の一時領域の結果ファイルへUTF-8のJSONで保存する。")
 
-    execution = _read(_EXECUTION_DOC)
     dual = "## 継続する工程\n\n2. 実装: `検証結果`を引き継ぎ記録と進捗ログへ記録する。\n"
     assert _dual_verification_record_violations(dual)
     assert _dual_verification_record_violations(dual.replace("引き継ぎ記録と進捗ログ", "引き継ぎ記録と\n   進捗ログ"))
 
-    heading = "## 工程の計測と統合準備"
-    assert heading in execution
-    handwritten = execution.replace(
-        heading, heading + "\n\n- 秒以下を持つ時差付きの開始・終了と観測元を`結果・特記事項`欄へ保存する。", 1
-    )
+    handwritten = "## 工程の計測と統合準備\n\n- 秒以下を持つ時差付きの開始・終了と観測元を`結果・特記事項`欄へ保存する。"
     assert _handwritten_timing_violations(handwritten)
     assert _handwritten_timing_violations(handwritten.replace("と観測元を`結果", "と観測元を\n  `結果"))
 

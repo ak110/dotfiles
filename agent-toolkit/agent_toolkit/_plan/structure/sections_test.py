@@ -446,9 +446,9 @@ title: x
 def test_agent_document_target_paths() -> None:
     assert _plan_format.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/SKILL.md")
     assert _plan_format.is_agent_doc_target_file("agent-toolkit/agents/example.md")
-    assert _plan_format.is_agent_doc_target_file("agent-toolkit/skills/atk-mode/roles/exec.subagent.md")
+    assert _plan_format.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/roles/exec.subagent.md")
     assert not _plan_format.is_agent_doc_target_file("agent-toolkit/share/plan-review.parent.md")
-    assert _plan_format.is_agent_doc_target_file("agent-toolkit/skills/atk-mode/playbooks/review-fix.md")
+    assert _plan_format.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/references/review-fix.md")
     assert not _plan_format.is_agent_doc_target_file("pytools/example.py")
 
 
@@ -461,10 +461,10 @@ def test_agent_document_target_covers_every_layer_and_kind(layer: str, kind_path
     """ルール・SKILL.md・references・サブエージェント定義を、配布物と任意プロジェクトの両層で判定する。
 
     ある種類を片方の層へだけ加えると、レーン統合の`agent_rule_changes`に他方の層の同じ種類が含まれなくなる。
-    配布物は常時の規範を持たず、規範を入口のスキルの手順書（`playbooks/`）へ置くため、配布物の層ではその所在で判定する。
+    配布物は常時の規範を持たず、規範をスキルの役割文書（`roles/`）などへ置くため、配布物の層ではその所在で判定する。
     """
     if layer == _TOOLKIT_PREFIX and kind_path.startswith("rules/"):
-        kind_path = f"skills/atk-mode/playbooks/{kind_path.removeprefix('rules/')}"
+        kind_path = f"skills/example/roles/{kind_path.removeprefix('rules/')}"
     assert _plan_format.is_agent_doc_target_file(f"{layer}/{kind_path}")
 
 

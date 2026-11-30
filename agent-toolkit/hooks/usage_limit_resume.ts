@@ -18,7 +18,7 @@ function resumePrompt(root: string, source: string, cause: string): string {
     source,
     "notice",
     `${cause}による中断後、このターンを自動的に開始した。` +
-    `${JSON.stringify(`${root}/skills/atk-mode/references/usage-limit.md`)}を読み、` +
+    `${JSON.stringify(`${root}/skills/report-to-user/references/usage-limit.md`)}を読み、` +
       "同書に従って再開情報を取得し、最初の未完了工程から続けよ。" +
       "未完了の作業が無い場合、既に続行済みの場合、ユーザーが中止を指示している場合は、何もせず終えよ。",
   );

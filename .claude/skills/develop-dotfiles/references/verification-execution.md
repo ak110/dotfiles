@@ -1,7 +1,7 @@
 # 検証の実行と所要の基準
 
 実装・統合・公開を検証する担当が、選定した対象と同じ版で、結果を使える状態にする。
-変更対象から実行するテストを決める時は[検証範囲の定義](verification.md)を使う。
+変更対象から実行するテストを決める時は`.claude/skills/develop-dotfiles/references/verification.md`を使う。
 
 ## 検証コマンドの実行
 
@@ -17,7 +17,7 @@
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 
-シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」に従う。
+シェルからの起動は`agent-toolkit:verify-changes/SKILL.md`「統合実行ツール経由の起動」に従う。
 Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収できるように次の起動形を使う。
 呼出元のmanaged-tempに実行専用のprefixを決め、標準出力・標準エラー・終了コードを別々に残す。
 次は同じ実行の起動応答を失っても結果を読み直せるBashの例である。
@@ -40,7 +40,7 @@ exit "$rc"
 まず既存の実行記録の再利用と代表対象での比較を選び、全量でしか判断できない比較だけを、自分の巡回の必須検証と重ならない時間帯に置き、比較を繰り返す場合はその時間帯で直列に実行する。
 受入に必要な検証は直列化せず、枠の数・検査対象・成否条件は変えない。
 
-1. 対象を[verification.md](verification.md#変更範囲の検証の値)「変更範囲の検証の値」で確定する。
+1. 対象を`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」で確定する。
    `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は同じ仮想環境のパスでは直列に実行し、並行する場合は別の仮想環境のパスを指定する。
 2. 修正の条件を選ぶ。
    自動修正は`make format`（`uv run --frozen pyfltr fast`）、調査と計測は`--no-fix`を使う。
@@ -73,7 +73,7 @@ exit "$rc"
    commit済みの変更を確かめるには、比較元のOIDを`--against`へ渡す。
    削除・改名の旧パスも含め、検証の引数へ足しただけの試験は変更として扱わない。
    元のJSONを保持し、曖昧な候補ごとに`source`・`test`・`include`（真偽値）・`reason`（空でない文字列）を持つ`decisions`配列を足して検証の証拠へ保存する（手順7の`--consumer-review`へ渡す判定JSON）。
-   候補に出ない不変条件試験、動的な呼び出し、設定の移行、通知の旧期待値、CLI全体の一覧は、[verification.md](verification.md#変更範囲の検証の値)「変更範囲の検証の値」の探索で補う。
+   候補に出ない不変条件試験、動的な呼び出し、設定の移行、通知の旧期待値、CLI全体の一覧は、`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」の探索で補う。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗したテストだけは`--only-failed --from-run <初回のrun_id>`で実行する。
      `--from-run`を省いた`--only-failed`は他の作業ツリーを含むホスト全体の直近の実行を参照し、それに失敗が無ければ何も実行せずに終了0となり、自分の失敗が残っていても成功として報告される。
@@ -109,7 +109,7 @@ exit "$rc"
 
 7. 統合の準備には、手順4の変更範囲の検証と手順6の初回レビューへの引き渡しを使う。
    全量の成功を得るためだけの再実行は不要である（準備の受理は統合の許可であり、最終の検証の成功と分ける）。
-   複数レーンの候補は`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」でまとめる。
+   複数レーンの候補は`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」でまとめる。
    統合する担当は、許可の後に統合先の最新内容へ追随して最終の統合入力を確定し、専用worktreeで`make sync`を実行してから、最終の内容で1回の実行を成功させる。
    定義元の`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」は、条件の一致する成功の集合を合わせることを認める。
    dotfilesの統合前の最終確認はこれより厳しい追加の条件とし、最終の内容での単一の実行に限る。
@@ -204,7 +204,7 @@ env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v 
 
 ## テストとCIの所要基準
 
-段階の選び方と超過時の検討は`agent-basics:writing-standards/references/testing.md`「速度」に従い、本節はdotfilesの値を持つ。
+段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「速度」に従い、本節はdotfilesの値を持つ。
 所要時間の比べ方は`agent-basics:check-execution/references/diagnostics.md`「読む出力」に従う。
 
 | 必要な仕事 | テスト本体の改善判断値 |
@@ -242,4 +242,4 @@ CI workflowの全体の改善判断値は、対象HEADの実行開始から必�
 60 runに正常完了が無いか少ないジョブは、それより前の同じ定義の正常完了で補い、補った範囲を変更記録に残す。
 ジョブの構成を変えた場合と律速の処理を短縮した場合は、変更後の正常完了の実績から算出し直す。
 
-pytestの分割間で所要に偏りがあれば[所要記録を更新する](verification.md#pytest分割の所要記録更新)。
+pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles/references/verification.md`「pytest分割の所要記録更新」。

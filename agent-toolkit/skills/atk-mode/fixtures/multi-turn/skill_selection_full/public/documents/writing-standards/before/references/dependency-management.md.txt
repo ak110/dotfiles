@@ -2,8 +2,8 @@
 
 依存パッケージ、コンテナーイメージ、言語処理系、CIや自動ビルドが取得するツールとaction（以下、外部部品）のバージョンの選び方と更新、公開待機、ロックファイル、配布物の検証を定める。
 最新バージョンへの追従とサプライチェーンの保護を両立させる。
-原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）の適用として、既存の更新の仕組みを使う。
-原則4（`agent-basics:writing-standards/references/quality-principles-constraints.md`）の適用として、配布物とエンドユーザーの環境を保護する。
+原則9（`agent-basics:quality-principles/references/subtraction.md`）の適用として、既存の更新の仕組みを使う。
+原則4（`agent-basics:quality-principles/references/constraints.md`）の適用として、配布物とエンドユーザーの環境を保護する。
 
 ## 外部部品のバージョンの追従
 

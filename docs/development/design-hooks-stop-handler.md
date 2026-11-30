@@ -9,7 +9,7 @@ Stopの登録は共通ハンドラー1件とする。
 通常の応答や終了は止めない。
 明示された終了要求では、報告の配送と未回収の作業を既存の終了処理で確かめる。
 
-質問の意味と確認手段は`agent-toolkit:atk-mode/playbooks/confirmation.md`と`agent-toolkit:atk-mode/references/delivery.md`へ委ねる。
+質問の意味と確認手段は`agent-toolkit:confirm-with-user/SKILL.md`と`agent-toolkit:confirm-with-user/references/delivery.md`へ委ねる。
 `user_response_advisor.py`は最新の人間の発話の後に可視の本文が無い終了を通知する。
 セッション記録では通常のテキストの回答と`send_to_user`の本文を数え、失敗した送達は除く。
 回答が質問に答えているかは判断せず、同じターンで本文を出力すれば解除できる。

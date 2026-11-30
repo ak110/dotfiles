@@ -8,7 +8,7 @@
 
 dotfilesリポジトリ内のagent-toolkit規範文書は、agent-toolkitユーザーへ届く成果物そのものを構成する。
 改訂自体を求められた場合は主作業として扱う。
-独立した要求を同じWIにまとめるかは`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「AWIの粒度と統合」で決め、commitは実装単位で分ける。
+独立した要求を同じWIにまとめるかは`agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」で決め、commitは実装単位で分ける。
 agent-toolkitのコードのリファクタリング、テスト、CIおよびコメントの整備には一般則を適用する。
 例外は規範文書だけを主作業とするユーザーの判断に基づく。
 2026年10月5日のユーザー指示（本節の冒頭の段落）が、まとめる義務を設けない扱いと、他の開発が必要にした規範文書の改訂を主作業とする扱いを置き換えた。

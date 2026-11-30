@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import h2_section_bodies
 from agent_toolkit._git import command as git_command
 
@@ -149,6 +150,9 @@ class _RoleStartupDiagnostics(ast.NodeTransformer):
         return node
 
 
+_RESULT_CONTRACT_SOURCE = "agent-basics/skills/quality-principles/references/facts.md"
+
+
 def _role_generation_source(name: str, source: str) -> object:
     if name in _ROLE_GENERATORS:
         entries = _ROLE_GENERATORS[name]
@@ -156,7 +160,7 @@ def _role_generation_source(name: str, source: str) -> object:
     if name.endswith(".subagent.md"):
         header = source.split("\n---\n", 1)[0] if source.startswith("---\n") else ""
         return header, [body for title, body in h2_section_bodies(source) if title in {"入力", "出力"}]
-    if name.endswith("/quality-principles-facts.md"):
+    if name == _RESULT_CONTRACT_SOURCE:
         return [body for title, body in h2_section_bodies(source) if title == "結果の返却"]
     return [
         line for line in source.splitlines() if line.startswith(("起動対象: ", "<!-- input-contract:", "<!-- return-contract:"))
@@ -165,9 +169,9 @@ def _role_generation_source(name: str, source: str) -> object:
 
 def _changes_role_generation(root: pathlib.Path, base: str, name: str, change: str) -> bool:
     if name not in _ROLE_GENERATORS and not (
-        name.startswith("agent-toolkit/skills/atk-mode/roles/")
+        name.startswith(f"agent-toolkit/{task_documents.ROLE_DOCUMENT_DIRECTORY}/")
         and name.endswith(".subagent.md")
-        or name == "agent-basics/skills/writing-standards/references/quality-principles-facts.md"
+        or name == _RESULT_CONTRACT_SOURCE
     ):
         return (
             name.startswith("agent-toolkit/skills/")

@@ -19,7 +19,7 @@ UWI終了の判断基準は`agent-basics:bugfix`が定める。
 段階を表の行名へ展開する案は、段階との対応が行名の接頭辞にしか現れず、到達した段階を構造から判定できないため採らなかった。
 形を変えずに記載内容の説明を詳しくする案は、記載基準の不明瞭さを説明の追加で解消できるという前提が、同じ欠陥を生んだ形の前提と同じであるため採らなかった。
 
-類似見直しで履歴を遡る期間（直近7日間）は`agent-basics:bugfix`の`references/similar-review.md`「同じ仕組みの他の箇所」へ置き、記録と返却は`類似見直し:`の行と調査担当の`類似見直し:`欄へ収める。
+類似見直しで履歴を遡る期間（直近7日間）は`agent-basics:bugfix/references/similar-review.md`「同じ仕組みの他の箇所」へ置き、記録と返却は`類似見直し:`の行と調査担当の`類似見直し:`欄へ収める。
 期間は母集団の範囲を決める判断であり、呼び出し側の工程ごとに定めると適用条件が一致しなくなるためである。
 
 欄を増やさないのは、期間と見直し対象外とした範囲が母集団の根拠と同じ記録に属するためである。
@@ -51,7 +51,7 @@ review threadは解決状態を持つが、inline commentもreview threadも伴�
 対象リポジトリ配下へ置く案は、監査が成果物を変更するため採用しない。
 private-notesへ置く案は、監査のたびにキュー操作とリモート同期が増えるため採用しない。
 
-知識境界として、記録の有無を判定へ反映する手順は`agent-toolkit/skills/atk-mode/playbooks/process-wi-review-audit.md`が持つ。
+知識境界として、記録の有無を判定へ反映する手順は`agent-toolkit/skills/process-wi/references/process-wi-review-audit.md`が持つ。
 全Pull Requestのreviewとreview threadをpagination終端まで取得し、判定済みreviewを除いた結果を構造化して返す。
 未判定reviewと未解決のCopilot由来thread、未判定のDependabotアラートがいずれも0件なら、`process-wi`は高コストの監査担当を起動しない。
 `merge-pr`も対象PRが含まれなければ取得と判定を省く。
@@ -65,7 +65,7 @@ private-notesへ置く案は、監査のたびにキュー操作とリモート�
 目的は判定の妥当性をユーザーと後続のセッションがGitHubのPull Request画面だけで確認できるようにすることである。
 構造の理由は、分類と根拠を保持する主体を、判定を再導出できる索引である`review-audit.json`と、人間向けの基準となる記録であるGitHubの本文へ分けた点にある。
 未解決のreview threadへは`addPullRequestReviewThreadReply`で分類と根拠を返信してから`resolveReviewThread`で解決し、threadを伴わないreview本文へは`gh pr comment`で投稿する。
-知識境界として、書き込みの手順と承認の扱いは`agent-toolkit/skills/atk-mode/playbooks/process-wi-review-audit.md`が持つ。
+知識境界として、書き込みの手順と承認の扱いは`agent-toolkit/skills/process-wi/references/process-wi-review-audit.md`が持つ。
 `dismissPullRequestReview`で分類を残す案は、Copilotのreviewが`COMMENTED`状態で到着し、`dismissPullRequestReview`が`COMMENTED`状態を受理しないため採用しない。
 `resolveReviewThread`の`resolutionReason`で分類を保持する案は、読み取り型`PullRequestReviewThread`が`resolutionReason`を返さず、後続のセッションが機械的に取得できないため採用しない。
 

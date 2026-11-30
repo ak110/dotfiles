@@ -148,7 +148,7 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 `write_model` の既定値は `agy:gemini-4-neon/medium` で、設定済みの値があればそちらを使う。
 執筆モデルを使うのは、ユーザーが指定した場合に限る。
 執筆モデルを使ってほしいと通常の言葉で伝えればよく、後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
-設定した候補を使う場合と、[候補を直接指定する場合の本人確認](../../agent-toolkit/skills/atk-mode/references/model-settings.md#本人指定による上書き)は別の手順である。
+設定した候補を使う場合と、[候補を直接指定する場合の本人確認](../../agent-toolkit/skills/delegate/references/model-settings.md#本人指定による上書き)は別の手順である。
 
 `atk config apply-preset <名前>`は、`write_model`を除く7工程について、現在の各`*_model`に定義されたモデル名・effortを保ったままエンジンの並び順だけを一括で切り替える。
 引数を省くか`show`を指定すると、各プリセットの並び替え結果を保存せずに表示する。

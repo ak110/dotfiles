@@ -1,11 +1,11 @@
 import pathlib
 import re
 
-from markdown_it import MarkdownIt
-
 from agent_toolkit._common.markdown_headings import parse_headings
 
 REFERENCE = re.compile(r"`([^`]+\.md(?:#[^`]*)?)`")
+_LIST_ITEM = re.compile(r"^\s*(?:[-*]|\d+\.)\s+(?P<body>.+)$")
+_CONDITION_TAIL = re.compile(r"(?:には|では|は|に)?[、,]?\s*$")
 
 
 def read_table_rows(text: str) -> list[tuple[str, str]]:
@@ -23,6 +23,25 @@ def read_table_rows(text: str) -> list[tuple[str, str]]:
     return rows
 
 
+def read_trigger_rows(text: str) -> list[tuple[str, str]]:
+    """読込表の行と、読む時機と資料のパスを1行に書いた箇条を、（条件, 資料）の組で返す。  pyfltr: allow-comment
+
+    箇条は資料のパスを持つ行だけを対象にし、条件は最初の資料のパスより前の文（末尾の助詞と読点を除く）とする。
+    資料の欄には箇条の本文全体を返す。
+    """
+    rows = read_table_rows(text)
+    for line in text.splitlines():
+        item = _LIST_ITEM.match(line)
+        if item is None or line.lstrip().startswith("|"):
+            continue
+        body = item["body"]
+        reference = REFERENCE.search(body)
+        if reference is None:
+            continue
+        rows.append((_CONDITION_TAIL.sub("", body[: reference.start()]), body))
+    return rows
+
+
 def resolve_reference(reference: str, source: pathlib.Path, plugin_root: pathlib.Path) -> pathlib.Path:
     plugin, separator, rest = reference.partition(":")
     if not separator:
@@ -33,16 +52,17 @@ def resolve_reference(reference: str, source: pathlib.Path, plugin_root: pathlib
 
 
 def read_contract(source: pathlib.Path, plugin_root: pathlib.Path, *materials: tuple[str, str]) -> str:
-    """指定した条件・資料の行が入口の読込表にあることを確かめ、入口と選択した全文だけを返す。
+    """入口の読込表の行か読む時機の箇条が指定の条件で資料を指すことを確かめ、入口と資料の全文を返す。  pyfltr: allow-comment
 
+    資料は`agent-toolkit:<スキル>/<相対パス>`の形で指定し、スキルの移動を参照の一括置換だけで追従できるようにする。
     呼出側が検証する判断単位を列挙する。参照先の再帰探索や全規範の連結は行わない。
     節（`#見出し`）を指す参照は資料の全文の経路に数えない。
     """
     text = source.read_text(encoding="utf-8")
-    rows = read_table_rows(text)
+    rows = read_trigger_rows(text)
     bodies = [text]
-    for relative, condition in materials:
-        target = (source.parent / relative).resolve()
+    for material, condition in materials:
+        target = resolve_reference(material, source, plugin_root)
         routes = [
             cell
             for row_condition, cell in rows
@@ -72,52 +92,3 @@ def section_text(path: pathlib.Path, heading: str) -> str:
     start, level = found[0]
     end = next((line for line, other, _name in headings if line > start and other <= level), None)
     return "\n".join(text.splitlines()[start + 1 : end])
-
-
-def read_contract_section(source: pathlib.Path, plugin_root: pathlib.Path, relative: str, condition: str, heading: str) -> str:
-    """操作の条件が名指しした資料の節だけを、親契約の表から取得する。"""
-    target = (source.parent / relative).resolve()
-    try:
-        section = section_text(source, "条件と行動")
-    except AssertionError as error:
-        raise AssertionError(f"{error}\n次の操作: 親契約に「条件と行動」の見出しを1つ置く") from error
-    lines = section.splitlines()
-    routes = 0
-    for token in MarkdownIt().enable("table").parse(section):
-        if token.type != "tr_open" or token.map is None:
-            continue
-        _, row_condition, cell, *_ = lines[token.map[0]].split("|")
-        if condition not in row_condition:
-            continue
-        for match in REFERENCE.finditer(cell):
-            if resolve_reference(match.group(1), source, plugin_root) == target and cell[match.end() :].startswith(
-                f"「{heading}」"
-            ):
-                routes += 1
-    if routes != 1:
-        action = "条件の行に資料と節を指定する" if routes == 0 else "重複する経路を1行にまとめる"
-        raise AssertionError(
-            f"条件別の節の取得経路が{routes}件: {source} -> {target}「{heading}」: {condition}\n"
-            f"次の操作: 親契約の読込表で、{action}"
-        )
-    try:
-        return section_text(target, heading)
-    except AssertionError as error:
-        raise AssertionError(f"{error}\n次の操作: 親契約の読込表の参照を実在する一意の節へ直す") from error
-
-
-def line_references(line: str, source: pathlib.Path, plugin_root: pathlib.Path) -> list[pathlib.Path]:
-    return [resolve_reference(reference.partition("#")[0], source, plugin_root) for reference in REFERENCE.findall(line)]
-
-
-def document_references(source: pathlib.Path, plugin_root: pathlib.Path) -> set[pathlib.Path]:
-    return {
-        path for line in source.read_text(encoding="utf-8").splitlines() for path in line_references(line, source, plugin_root)
-    }
-
-
-def named_document(source: pathlib.Path, plugin_root: pathlib.Path, relative: str) -> str:
-    """`source`の本文が名指しする資料（`source`からの相対パス）の全文を返す。名指しが無ければ失敗する。"""
-    target = (source.parent / relative).resolve()
-    assert target in document_references(source, plugin_root), f"本文が名指ししない: {source} -> {target}"
-    return target.read_text(encoding="utf-8")

@@ -20,9 +20,16 @@ _SKILLS = _BASICS / "skills"
 _DISTRIBUTED_DOCUMENTS = scan_files(__file__, "distributed")
 
 
+_TOOLKIT_SKILLS = sorted(
+    path.parent.name
+    for path in scan_files(__file__, "toolkit-skills")
+    if path.parent.parent == _REPO_ROOT / "agent-toolkit/skills"
+)
 _TOOLKIT_DEPENDENCIES = {
     "agent-toolkitの名前空間": re.compile(r"agent-toolkit:"),
-    "agent-toolkitの共有文書": re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/skills/atk-mode/"),
+    "agent-toolkitの共有文書": re.compile(
+        r"\$\{CLAUDE_PLUGIN_ROOT\}/skills/(?:" + "|".join(map(re.escape, _TOOLKIT_SKILLS)) + r")/"
+    ),
     "atkコマンド": re.compile(r"(?<![\w./-])atk(?=[\s`])"),
     "atk-autoの標識": re.compile(r"atk-auto"),
     "agent-toolkitのMCPツール": re.compile(r"agents_server|mcp__plugin_agent-toolkit"),
@@ -107,24 +114,6 @@ def test_agent_basics_references_resolve_inside_distribution() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("reference", "conditions"),
-    [
-        ("gitlab-ci.md", ("編集", "確認", "参照")),
-        ("pytilpack.md", ("読み書き", "参照", "新しく実装する")),
-    ],
-)
-def test_technical_materials_keep_read_only_decision_triggers(reference: str, conditions: tuple[str, ...]) -> None:
-    text = (_SKILLS / "writing-standards/SKILL.md").read_text(encoding="utf-8")
-    rows = [line for line in text.splitlines() if line.startswith("|") and f"`references/{reference}`" in line]
-    assert rows
-
-    judgments = [row for row in rows if "| 操作 |" not in row and "| 起動時 |" not in row]
-    assert any(all(condition in row for condition in conditions) for row in judgments)
-    description = text.split("---", 2)[1]
-    assert all(condition in description for condition in conditions)
-
-
 @pytest.mark.parametrize("skill", BASICS_SEARCH_SKILLS)
 def test_search_skills_are_only_published_from_basics(skill: str) -> None:
     assert (_SKILLS / skill / "SKILL.md").is_file()
@@ -155,7 +144,7 @@ def test_reading_tables_are_not_split_into_other_files() -> None:
     ("line", "expected"),
     [
         ("詳細は`agent-toolkit:atk-mode`に従う。", "agent-toolkitの名前空間"),
-        ("`${CLAUDE_PLUGIN_ROOT}/skills/atk-mode/roles/exec.subagent.md`を読む。", "agent-toolkitの共有文書"),
+        (f"`${{CLAUDE_PLUGIN_ROOT}}/skills/{_TOOLKIT_SKILLS[0]}/SKILL.md`を読む。", "agent-toolkitの共有文書"),
         ("`atk wi show`で取得する。", "atkコマンド"),
         ("全体を`atk-auto`要素で囲む。", "atk-autoの標識"),
         ("`agents_server`の`start`で起動する。", "agent-toolkitのMCPツール"),
@@ -179,11 +168,11 @@ def test_reference_outside_distribution_is_detected(tmp_path: pathlib.Path) -> N
     path.write_text(
         "# 例\n\n`references/rule.md`と`docs/development/audit-records.md`と"
         "`docs/development/audit-records-search.md`と`AGENTS.md`に従い、"
-        "`skills/atk-mode/roles/exec.subagent.md`を読む。\n",
+        "`skills/sample-toolkit/roles/exec.subagent.md`を読む。\n",
         encoding="utf-8",
     )
     assert _unresolved_references(path, skills) == [
         f"{path}:3: docs/development/audit-records.md: 配布物の外を指す。単体配布の中から読める資料へ置き換える",
         f"{path}:3: docs/development/audit-records-search.md: 資料が見つからない。単体配布の現行パスへ置き換える",
-        f"{path}:3: skills/atk-mode/roles/exec.subagent.md: 資料が見つからない。単体配布の現行パスへ置き換える",
+        f"{path}:3: skills/sample-toolkit/roles/exec.subagent.md: 資料が見つからない。単体配布の現行パスへ置き換える",
     ]

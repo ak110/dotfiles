@@ -48,7 +48,7 @@ class _RetiredTerm:
 
 # 命名の是正で撤去した語のうち、旧形式を読む互換の実装や外部の固定文言として残す箇所。
 _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
-    "証拠行": (_AllowedLocation("agent-toolkit/skills/atk-mode/roles/exec-review.subagent.md", "`証拠行`"),),
+    "証拠行": (_AllowedLocation("agent-toolkit/skills/delegate/roles/exec-review.subagent.md", "`証拠行`"),),
     "計画レビュー": (
         # 旧形式の計画と付属の旧レビュー表を読む互換の実装とそのテスト
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/*.py"),
@@ -60,7 +60,7 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
         # 旧形式の計画を読む構造定数と、その互換を確かめるテスト、旧形式の基準文書
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/constants.py"),
         _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/references_test.py"),
-        _AllowedLocation("agent-toolkit/skills/atk-mode/references/plan-legacy-formats.md"),
+        _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md"),
     ),
     "基準コミット": (
         # 旧形式の計画の別名を読む互換の実装とそのテスト
@@ -98,7 +98,7 @@ _REPORT_DIRECTION_TERM = "ユーザー報告"
 
 _ENDING_TERM_ALLOWED = (
     _AllowedLocation("retired_terms_invariant_test.py"),
-    _AllowedLocation("agent-toolkit/skills/atk-mode/references/plan-legacy-formats.md"),
+    _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md"),
     _AllowedLocation("docs/development/concepts*.md", "旧記録の読み替え:"),
     _AllowedLocation(
         "docs/development/concepts*.md",
@@ -137,8 +137,8 @@ _RETIRED_TERMS = (
             # 旧形式の計画を読むための構造定数（`PLAN_LEGACY_*`）
             _AllowedLocation("agent-toolkit/agent_toolkit/_plan/structure/constants.py"),
             # 既存計画の旧名を読み取り互換として受理することを説明する文
-            _AllowedLocation("agent-toolkit/skills/atk-mode/references/plan-format.md", "読み取り互換"),
-            _AllowedLocation("agent-toolkit/skills/atk-mode/references/plan-legacy-formats.md"),
+            _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-format.md", "読み取り互換"),
+            _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md"),
             # 旧形式の計画を読む互換のテスト
             _AllowedLocation("*_test.py"),
         ),
@@ -157,7 +157,7 @@ _RETIRED_TERMS = (
             _AllowedLocation("*_test.py", "利用者合意"),
             _AllowedLocation("*_test.py", "利用者指示"),
             _AllowedLocation("*_test.py", "利用者と入口"),
-            _AllowedLocation("agent-toolkit/skills/atk-mode/references/plan-legacy-formats.md", "利用者と入口"),
+            _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md", "利用者と入口"),
             _AllowedLocation("scripts/check_agent_doc_tone.py", "利用者と入口"),
             _AllowedLocation(
                 "agent-basics/skills/writing-standards/references/notation-rules.md",
@@ -248,8 +248,8 @@ _RETIRED_TERMS = (
             ),
         )
         for term, replacement, extra_allowed in (
-            ("確認スキル", "`agent-toolkit:atk-mode/playbooks/confirmation.md`", ()),
-            ("委譲スキル", "委譲の手順書（`agent-toolkit:atk-mode/playbooks/delegation.md`）", ()),
+            ("確認スキル", "`agent-toolkit:confirm-with-user/SKILL.md`", ()),
+            ("委譲スキル", "委譲の手順書（`agent-toolkit:delegate/SKILL.md`）", ()),
             ("工程スキル", "委譲の手順書以外の手順書など、指す範囲を説明する句", ()),
             ("自律終了スキル", "`atk agents-exit-session`の起動記録", ()),
             ("終了スキル", "`atk agents-exit-session`、または終了工程", ()),
@@ -264,7 +264,7 @@ _RETIRED_TERMS = (
             ),
             ("実行レビュー証拠", "実行レビューの入力`完成条件証拠`", ()),
             # 定義元に無い局所名を、担当が定義元の検索語として使い調査を中断した（2026年10月6日に是正）。
-            # 定義元は`agent-toolkit/skills/atk-mode/references/awi-body.md`「通常AWIの本文」の説明とする。
+            # 定義元は`agent-toolkit/skills/draft-wi/references/awi-body.md`「通常AWIの本文」の説明とする。
             (
                 "要求対応表",
                 "引用した原文の要求単位ごとの反映先を、内容の説明か引用位置への参照で対応付けることを述べる説明",
@@ -274,7 +274,7 @@ _RETIRED_TERMS = (
         )
     ),
     # 規範を横断して使う定義の無い名前と別名（2026年10月2日にユーザーが命名の方針を確定して是正）。
-    # 置き換え先と定義は`agent-toolkit:atk-mode/references/defined-names.md`を正とする。
+    # 置き換え先と定義は`agent-toolkit:atk-mode/SKILL.md`「用語」を正とする。
     # 日付付きの経緯記録は当時の名前のまま残す。
     *(
         _RetiredTerm(
@@ -318,9 +318,9 @@ _RETIRED_TERMS = (
             ("独立レビュー", "独立文脈レビュー"),
             ("通常完了の返却形式", "入力名`通常完了の報告様式`"),
             ("英語検知通知", "「`response_language_check`の通知」"),
-            ("投入前チェック", "「`agent-toolkit:atk-mode/playbooks/wi-saving.md`「投入前の読み直し」」"),
-            ("レビュー調整", "「`skills/atk-mode/playbooks/exec-review-loop.md`の手順」"),
-            ("調整手順", "「`skills/atk-mode/playbooks/exec-review-loop.md`の手順」"),
+            ("投入前チェック", "「`agent-toolkit:draft-wi/references/wi-saving.md`「投入前の読み直し」」"),
+            ("レビュー調整", "「`skills/exec-review/SKILL.md`の手順」"),
+            ("調整手順", "「`skills/exec-review/SKILL.md`の手順」"),
             ("読者ごとの探索担当", "読者別探索担当"),
             ("振り返り担当", "現行の主体（メイン）"),
             ("Challenger", "前提を疑う観点"),
@@ -330,8 +330,8 @@ _RETIRED_TERMS = (
             ("非再現時の判断", "外部の既存挙動の再現観測が再現しない場合の扱い"),
             ("計画実装", "「実行」工程または`exec.subagent.md`の手順"),
             ("計画レビュー", "実行レビュー（計画のレビュー工程は廃止）"),
-            ("調整担当", "`skills/atk-mode/playbooks/exec-review-loop.md`の手順を行う主体"),
-            ("調整主体", "`skills/atk-mode/playbooks/exec-review-loop.md`の手順を行う主体"),
+            ("調整担当", "`skills/exec-review/SKILL.md`の手順を行う主体"),
+            ("調整主体", "`skills/exec-review/SKILL.md`の手順を行う主体"),
             ("固有の終端工程", "プロジェクト固有の公開後の操作"),
             # 文書・規範・契約・条件の名前
             ("規範文書", "エージェント向け文書"),
@@ -344,11 +344,11 @@ _RETIRED_TERMS = (
             ("執筆規範", "作成規範"),
             ("違反契約", "「違反した規定」"),
             ("計画契約", "「対応する計画」"),
-            ("一般継続契約", "「`agent-toolkit:atk-mode/playbooks/delegation-recovery.md`「継続と新規起動」の規定」"),
+            ("一般継続契約", "「`agent-toolkit:delegate/references/delegation-recovery.md`「継続と新規起動」の規定」"),
             ("変更契約", "「変更した契約」"),
             ("実行時固有契約", "「実行ホスト別の参照資料の規定」"),
             ("失敗契約", "「失敗した検証が確かめる契約」"),
-            ("CI失敗契約", "「`agent-toolkit:atk-mode/references/ci.md`の規定」"),
+            ("CI失敗契約", "「`agent-toolkit:publish-changes/references/ci.md`の規定」"),
             ("回答欄契約", "「references/uwi-format.mdが定める質問と回答欄の書式」"),
             ("質問・回答欄契約", "「references/uwi-format.mdが定める質問と回答欄の書式」"),
             ("外部可視結果", "外部可視の結果"),
@@ -356,7 +356,7 @@ _RETIRED_TERMS = (
             ("履歴書換え契約", "「history-rewrite.mdの規定」"),
             ("原因分析契約", "「agent-basics:bugfixの入口の条件」"),
             ("延期`adopt`契約", "「lane-integration.subagent.mdの延期adoptの条件」"),
-            ("本文契約", "「`agent-toolkit:atk-mode/references/awi-body.md`「通常AWIの本文」の要件」"),
+            ("本文契約", "「`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」の要件」"),
             ("process-wi契約", "「process-wiの規定の読み替え」"),
             ("分割規範", "「host-codex.md「Codex固有の入出力」の分割取得の規定」"),
             ("公開契約基準", "説明へ"),
@@ -372,8 +372,8 @@ _RETIRED_TERMS = (
             ("原因欄", "「`原因:`の行」"),
             ("実施記録", "検証記録"),
             ("引継ぎ記録", "引き継ぎ記録"),
-            ("固定報告", "「`agent-toolkit:atk-mode/playbooks/report-completion.md`の完了報告」"),
-            ("固定完了報告", "「`agent-toolkit:atk-mode/playbooks/report-completion.md`の完了報告」"),
+            ("固定報告", "「`agent-toolkit:report-to-user/SKILL.md`の完了報告」"),
+            ("固定完了報告", "「`agent-toolkit:report-to-user/SKILL.md`の完了報告」"),
             ("品質想起通知", "なし（常時規範の廃止とともに撤去）"),
             ("完了値", "返却値"),
             ("固定された返却値", "返却値"),
@@ -469,12 +469,12 @@ _RETIRED_TERMS = (
             ("管理CLI", "コマンド名"),
             ("リモート補助処理", "`atk_serve_*_remote_helper.py`"),
             ("スキル補助処理", "ファイル名"),
-            ("計画ファイル基準", "`agent-toolkit:atk-mode/references/plan-format.md`"),
+            ("計画ファイル基準", "`agent-toolkit:write-plan/references/plan-format.md`"),
             ("鮮度情報", "選定結果の欄`鮮度`または`atk wi list`の`staleness`"),
             ("境界標識", "`atk-auto`"),
             ("AWI処理スキル", "`agent-toolkit:atk-mode`の作業`process-wi`"),
-            ("認識合わせスキル", "`agent-toolkit:atk-mode/references/delivery.md`「認識合わせ」"),
-            ("即時報告", "即時通知（`agent-toolkit/skills/atk-mode/playbooks/subagent.md`「確認事項の即時通知」）"),
+            ("認識合わせスキル", "`agent-toolkit:confirm-with-user/references/delivery.md`「認識合わせ」"),
+            ("即時報告", "即時通知（`agent-toolkit/skills/delegate/references/subagent.md`「確認事項の即時通知」）"),
             ("編集スキル", "スキル名"),
             ("担当スキル", "個別のスキル名"),
             ("外部依存未達", "`dependency-unmet-external`"),
@@ -491,7 +491,7 @@ _RETIRED_TERMS = (
         )
     ),
     # 委譲先の返却形式の状態値（2026年10月6日に廃止）。続行不能は`続行できない理由:`の行だけで表す。
-    # 定義は`agent-toolkit/skills/atk-mode/playbooks/subagent.md`「返却形式の受け渡し」を正とする。
+    # 定義は`agent-toolkit/skills/delegate/references/subagent.md`「返却形式の受け渡し」を正とする。
     _RetiredTerm(
         term="needs_escalation",
         replacement="`続行できない理由:`の行（地の文では「続行できない理由を返す」）",
@@ -523,7 +523,7 @@ _RETIRED_TERMS = (
     ),
     # 報告の向きを示さない呼称。「ユーザー」と「報告」を直結した語はユーザーへ届ける報告と
     # ユーザーから寄せられた報告のどちらにも読めるため使わない。
-    # 定義は`agent-toolkit/skills/atk-mode/playbooks/main-reporting.md`「ユーザー向け発話ルール」を正とする。
+    # 定義は`agent-toolkit/skills/report-to-user/references/main-reporting.md`「ユーザー向け発話ルール」を正とする。
     _RetiredTerm(
         term=_REPORT_DIRECTION_TERM,
         replacement="ユーザーへの報告、またはユーザーからの報告",
@@ -598,7 +598,7 @@ def test_retired_term_outside_allowed_location_is_reported(tmp_path: pathlib.Pat
         tmp_path,
         {
             ".claude/skills/example/SKILL.md": "# 例\n\nレーンの近接検証へテストを含める。\n",
-            "agent-toolkit/skills/atk-mode/references/plan-format.md": "近接検証の1行表を使う。\n",
+            "agent-toolkit/skills/write-plan/references/plan-format.md": "近接検証の1行表を使う。\n",
         },
     )
 
@@ -606,7 +606,7 @@ def test_retired_term_outside_allowed_location_is_reported(tmp_path: pathlib.Pat
 
     assert violations == [
         ".claude/skills/example/SKILL.md:3: 撤去した名称「近接検証」が残っている。正式名「変更範囲の検証」へ置き換える",
-        "agent-toolkit/skills/atk-mode/references/plan-format.md:1: "
+        "agent-toolkit/skills/write-plan/references/plan-format.md:1: "
         "撤去した名称「近接検証」が残っている。正式名「変更範囲の検証」へ置き換える",
     ]
 
@@ -646,8 +646,8 @@ def test_retired_term_in_allowed_locations_is_accepted(tmp_path: pathlib.Path) -
         tmp_path,
         {
             "agent-toolkit/agent_toolkit/_plan/structure/constants.py": 'LEGACY = ("近接検証",)\n',
-            "agent-toolkit/skills/atk-mode/references/plan-format.md": ("旧名「近接検証」の表は読み取り互換で受理する。\n"),
-            "agent-toolkit/skills/atk-mode/references/plan-legacy-formats.md": "- `近接検証`列\n",
+            "agent-toolkit/skills/write-plan/references/plan-format.md": ("旧名「近接検証」の表は読み取り互換で受理する。\n"),
+            "agent-toolkit/skills/write-plan/references/plan-legacy-formats.md": "- `近接検証`列\n",
             "agent-toolkit/agent_toolkit/_plan/structure/parsing_test.py": 'LEGACY = "近接検証"\n',
         },
     )

@@ -7,7 +7,7 @@ cron、systemd timer、Windowsのタスクスケジューラーなど端末を�
 モデル候補の解決、可用性判定と利用上限の待機は`atk wi process-loop`と同じ`orchestrator`の関数を呼ぶ。
 子セッションには`atk wi process-loop`用の環境印を渡さない。その印は対話型のCLI本体を停止させる終了工程を
 Stopの条件にするhookを有効にし、自ら最終応答で終わる非対話セッションを時間上限まで終われなくするためである。
-報告用UWIはセッション内で入口`atk-mode`の完了報告の手順書（`playbooks/report-completion.md`）に従って作成し、
+報告用UWIはセッション内で完了報告の手順書（`agent-toolkit:report-to-user/SKILL.md`）に従って作成し、
 本コマンドは後処理で報告を作成しない。
 """
 
@@ -562,7 +562,7 @@ def _wait_session(
                     next_action=(
                         "ログの実行識別子に対応する報告用UWIを確認する。"
                         "未保存なら同じ会話を再開し、完了報告の手順書"
-                        "`agent-toolkit:atk-mode/playbooks/report-completion.md`に従って保存する。"
+                        "`agent-toolkit:report-to-user/SKILL.md`に従って保存する。"
                         "保存済みの場合はWI保存先でcommitを確認して次回の実行を待つ"
                     ),
                 )

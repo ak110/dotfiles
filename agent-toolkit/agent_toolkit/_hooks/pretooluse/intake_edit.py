@@ -15,7 +15,7 @@ lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 _WORK = "add-awi-by-user"
 _SEEN_INPUT = "intake_edit_notice_input"
 _BOUNDARY = (
-    "`add-awi-by-user.md`「セッション境界」の例外か、ユーザーが今回の要求で実施を明示した変更かを"
+    "`agent-toolkit:add-awi-by-user/SKILL.md`「セッション境界」の例外か、ユーザーが今回の要求で実施を明示した変更かを"
     "確かめてください。どちらでもなければAWIとして起草し、明示があればその要求を作業契約へ記録してから進めてください。"
 )
 

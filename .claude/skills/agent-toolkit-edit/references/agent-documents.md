@@ -2,19 +2,19 @@
 
 配布する規範を改める担当は、読み手へ届く原本を直し、生成物と検査を追従させる。
 片方のプラグインだけを導入した読者にも、そのプラグインの契約が成り立つよう責務を分ける。
-文書の作り方の一般の基準は`agent-basics:writing-standards/references/agent-documents-basics.md`にある。
+文書の作り方の一般の基準は`agent-basics:agent-document-standards/references/agent-documents-basics.md`にある。
 
 ## 付帯作業の扱い
 
 配布する文書もユーザーが使う成果物である。
 改訂そのものが目的なら主作業とし、機能の完成に必要な追従は機能とまとめて検証・公開する。
 独立して検収・公開できる変更は、見つけた時期によらず実装単位を分ける。
-独立した要求を同じWIへ入れるかは`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「AWIの粒度と統合」で決める。
+独立した要求を同じWIへ入れるかは`agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」で決める。
 別件にするなら関連を示す。
 
 ## スキルとサブエージェントの編集
 
-- 実行レビューの契約を変える時は、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:atk-mode/playbooks/write-plan.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
+- 実行レビューの契約を変える時は、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:write-plan/SKILL.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
 - process-wiのモード固有の資料は、共通の契約を参照して読み替えを定義する。
   共通の側の工程はモード固有の資料に依存させず、起動時に引数に合う資料を選ぶ。
 
@@ -29,9 +29,9 @@
 - `.chezmoi-source/dot_codex/AGENTS.md`は、個人用の規範`.chezmoi-source/dot_claude/rules/myprojects-common.md`を`scripts/sync_codex_agents.py`で埋め込んで生成する。
   agent-toolkitの規範は埋め込まない（Codexのメインへは入口`agent-toolkit:atk-mode`がSessionStartのhookの案内で届く）。
   `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
-- 入口`agent-toolkit/skills/atk-mode/SKILL.md`と`playbooks/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
+- 入口`agent-toolkit/skills/atk-mode/SKILL.md`と`agent-toolkit/skills/delegate/references/subagent.md`の編集は生成物を変えないが、リリース時の採番の対象となる。
   各起動の区分へ届く文書は`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」で確かめる。
-  `playbooks/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる原本であり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。
+  `agent-toolkit/skills/delegate/references/subagent.md`は、`agents_server`が全modeの委譲先の起動の本文へ組み立てる原本であり、`Agent`ツールの委譲先はSubagentStartの通知の案内で読む。
 - 読込表は各文書の本文の表に置く。
   読込表の別ファイル化の再発は`agent_basics_standalone_invariant_test.py`が検出する。
 
@@ -40,7 +40,7 @@
 成果物の品質基準は`agent-basics/skills/`へ置き、toolkitの側からは品質のスキルと自身の運用の契約を参照する。
 常駐のhook、MCP、ホームディレクトリ向けの運用の規範は、toolkitの側に置く。
 basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で、掲載の原本は同じmarketplaceのagent-basicsのエントリである。
-`version`と`description`の同期は`references/distribution.md`「生成物の同期」に従う。
+`version`と`description`の同期は`.claude/skills/agent-toolkit-edit/references/distribution.md`「生成物の同期」に従う。
 toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェストへ複製しない。
 
 `agent-basics/`の文書を編集した時は、agent-basicsだけを導入したエージェントを読者として、単体で使えることを確かめる。

@@ -49,7 +49,7 @@ developへのpushだけの公開単位では、巡回は反映しない。
    unitが未導入なら新設しない。
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 3. プラグインとMCPを読み込み直し、agents_serverの新しい受付世代を起動する。
-   巡回の統括は `process-loop.md` の手順5で同じ会話を再開してから次を実行する。
+   巡回の統括は `agent-toolkit:process-loop` の手順5で同じ会話を再開してから次を実行する。
    `atk serve versions --published <そのホスト向け公開OID>` が、対象サービスの全てで一致を返すことを確かめる。
    サービスを導入していないホストではそのサービスだけを `--skip-serve` または `--skip-agents-server` で外す。
    照会に失敗しただけのサービスは外さない。

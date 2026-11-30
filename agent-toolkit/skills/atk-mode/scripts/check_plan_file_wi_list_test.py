@@ -29,9 +29,7 @@ def _notes(tmp_path: pathlib.Path) -> pathlib.Path:
         _USER: "type: awi\nsource: user",
     }
     for name, metadata in entries.items():
-        body = (
-            "# 要求\n\n## 調査結果と判断根拠\n\n`agent-toolkit/skills/atk-mode/playbooks/write-plan.md`の並行する更新を扱う。\n"
-        )
+        body = "# 要求\n\n## 調査結果と判断根拠\n\n`agent-toolkit/skills/sample/SKILL.md`の並行する更新を扱う。\n"
         (processing / name).write_text(f"---\n{metadata}\n---\n{body}", encoding="utf-8")
     return notes
 
@@ -69,7 +67,7 @@ def test_absent_entry_is_reported(repo: tuple[pathlib.Path, str], tmp_path: path
 
 @pytest.mark.parametrize(
     ("path", "accepted"),
-    [("agent-toolkit/skills/atk-mode/playbooks/write-plan.md", True), ("agent-toolkit/skills/atk-mode/SKILL.md", False)],
+    [("agent-toolkit/skills/sample/SKILL.md", True), ("agent-toolkit/skills/other/SKILL.md", False)],
 )
 def test_agent_rule_paths_are_matched_against_wi_bodies(
     repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, path: str, accepted: bool
@@ -82,7 +80,7 @@ def test_agent_rule_path_of_undetailed_wi_is_accepted_from_handoff(
     repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path
 ) -> None:
     # 詳細化しないWIは本文を置き換えられないため、編集するパスは引き継ぎ記録で受け付ける。  # pyfltr: allow-comment
-    path = "agent-toolkit/skills/atk-mode/SKILL.md"
+    path = "agent-toolkit/skills/other/SKILL.md"
     errors, _warnings = _check(repo, tmp_path, (_EXEMPT,), agent_rule_paths=(path,), handoff_texts=(f"- 編集: `{path}`\n",))
     assert not any(path in error for error in errors), errors
 

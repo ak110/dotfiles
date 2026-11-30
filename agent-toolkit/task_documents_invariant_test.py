@@ -9,7 +9,7 @@ from agent_toolkit._common import task_documents
 from agent_toolkit._testing.task_document_contract import validate_frontmatter
 
 _PLUGIN_ROOT = Path(__file__).resolve().parent
-_ROLES_DIR = _PLUGIN_ROOT / "skills" / "atk-mode" / "roles"
+_ROLES_DIR = task_documents.role_document_directory(_PLUGIN_ROOT)
 
 
 @pytest.mark.parametrize("path", task_documents.role_documents(_PLUGIN_ROOT), ids=lambda path: path.name)

@@ -2,9 +2,9 @@
 
 テストコードの作成・レビュー、検証手法の選択、条件分岐や判定条件の新設・変更に使う。
 重要な契約の破れを安定して検出するため、試験の要否、検証の層と手段、安定性と速度を判断する。
-検証の独立には原則6（`agent-basics:writing-standards/references/quality-principles-verification.md`）を適用する。
-保証の範囲の言い方には原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）を適用する。
-試験の費用には原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）を適用する。
+検証の独立には原則6（`agent-basics:quality-principles/references/verification.md`）を適用する。
+保証の範囲の言い方には原則3（`agent-basics:quality-principles/references/facts.md`）を適用する。
+試験の費用には原則2（`agent-basics:quality-principles/references/qcd.md`）を適用する。
 本書で既存の試験を消す・置き換える・統合する全ての規定は、`testing-design.md`「削除・統合の類型」の保護対象に適用しない。
 
 ## 試験を書く前の確認
@@ -71,7 +71,7 @@ OSごとの値の解決はヘルパーへ集約して判定値を引数で受け
 
 失敗している試験を通すための対症療法（試験ケースの削除、`skip`・`skipif`・`xfail`などの追加、検証データの縮小、期待値を失敗出力へ書き換えることを含むアサーションの緩和、再試行回数の引き上げ）を避ける。
 診断への対応は`agent-basics:bugfix/SKILL.md`「初回の軽微な診断」に従う。
-試験そのものが不要かは失敗を通す目的と切り離して`agent-basics:writing-standards/references/design-heuristics.md`「存在意義の点検」で判定し、撤去は同節の認可に従って撤去したことと根拠を報告する。
+試験そのものが不要かは失敗を通す目的と切り離して`agent-basics:design-standards/references/design-heuristics.md`「存在意義の点検」で判定し、撤去は同節の認可に従って撤去したことと根拠を報告する。
 実行ごとに結果が変わる試験は、本書「安定性: flakyテスト防止」に従って決定論的に動くよう直す。
 
 ## 状態遷移の性質確認

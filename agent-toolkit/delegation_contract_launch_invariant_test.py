@@ -10,6 +10,8 @@ from agent_toolkit._testing.delegation_contract_support import (
     _write_pair,
 )
 
+from scripts.sync_generated_files import RETURN_TARGETS
+
 
 def test_parent_launch_sections_name_subagent_role() -> None:
     """配布する全ての`<役割名>.parent.md`が、起動を述べる節で`subagent_md_path`へ渡す役割名を書く。"""
@@ -36,25 +38,10 @@ def test_parent_launch_section_without_role_is_reported(tmp_path: pathlib.Path) 
 
 
 # test-copy-contract: 生成器が読書きする返却契約のstart/end保存標識を一意に保ち、委譲先本文の先読みを防ぐ。
-@pytest.mark.parametrize(
-    "relative,role",
-    [
-        ("skills/atk-mode/roles/exec.parent.md", "exec"),
-        ("skills/atk-mode/playbooks/lane-receipt.md", "lane-integration"),
-        ("skills/atk-mode/roles/exec-review.parent.md", "exec-review"),
-        ("skills/atk-mode/roles/reader-fit-review.parent.md", "reader-fit-review"),
-        ("skills/atk-mode/roles/wi-draft-review.parent.md", "wi-draft-review"),
-        ("skills/atk-mode/roles/add-wi.parent.md", "add-wi"),
-        ("skills/atk-mode/playbooks/process-wi-review-audit.md", "copilot-review-audit"),
-        ("skills/atk-mode/playbooks/refine-prompt.md", "refine-prompt"),
-        ("skills/atk-mode/playbooks/review-external-writes.md", "external-write-review"),
-        ("skills/atk-mode/playbooks/investigation-delegation.md", "defect-investigation"),
-    ],
-)
-def test_caller_owns_generated_return_contract_boundary(relative: str, role: str) -> None:
+@pytest.mark.parametrize(("role", "relative"), [(role, relative) for role, relative, _title, _level in RETURN_TARGETS])
+def test_caller_owns_generated_return_contract_boundary(role: str, relative: str) -> None:
     """呼出側の返却契約を生成配置し、形式確認のための他担当全文読込を求めない。"""
-    root = pathlib.Path(__file__).resolve().parent
-    content = (root / relative).read_text(encoding="utf-8")
+    content = (pathlib.Path(__file__).resolve().parent / relative).read_text(encoding="utf-8")
     assert content.count(f"<!-- return-contract:{role}:start -->") == 1
     assert content.count(f"<!-- return-contract:{role}:end -->") == 1
     for line in content.splitlines():

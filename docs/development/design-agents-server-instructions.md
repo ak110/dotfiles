@@ -4,7 +4,7 @@
 
 ## 委譲先への指示と起動時の規範
 
-委譲先の起動の本文は`agent-toolkit/skills/atk-mode/playbooks/subagent.md`を共通原本とし、返却とエスカレーションは同書「返却形式の受け渡し」が定める。
+委譲先の起動の本文は`agent-toolkit/skills/delegate/references/subagent.md`を共通原本とし、返却とエスカレーションは同書「返却形式の受け渡し」が定める。
 `agent_toolkit/_agents_server/launch_prompts.py`が原本から見出しと標識で節を切り出し、通常起動は役割ごとの節を除いた全文と「通常の委譲」、軽量起動は通知・硬い制約・役割の節と標識で囲んだ返却の決まりだけを受け取り、開始・再開で同じ契約を使う。
 全文を軽量起動へ戻す案は無関係な工程とスキル参照を増やし、短節を別の文書に写す案は同じ契約の保守箇所を増やすため採らない。
 
@@ -23,7 +23,7 @@ pluginの安全境界と読めた必須入力宣言に対する実際の値欠�
 旧形式の宣言の不在または読取不能は警告として委譲を継続する。
 新形式のfrontmatterを読めない場合は診断して終了する。
 読めた宣言に対しては、必須入力名と任意入力名のいずれにも無い項目名も拒否する。
-待機と再開の方針は採用したbackendの能力に従ってサーバーが`playbooks/subagent.md`から切り出した起動の本文で伝えるため、委譲元が渡す共通入力は持たない。
+待機と再開の方針は採用したbackendの能力に従ってサーバーが`agent-toolkit:delegate/references/subagent.md`から切り出した起動の本文で伝えるため、委譲元が渡す共通入力は持たない。
 例外として、必須入力の`引き継ぎ記録先`を省略した場合は拒否しない。
 サーバーが委譲元のセッションのmanaged-tempの直下に`（新規）`の記録先を用意し、委譲プロンプトへ加えて応答の`handoff_record_path`で返す。
 値は委譲元の判断を含まず一意に決まる一方、固有の入力の組み立てに埋もれて渡し忘れられ、拒否と`start`の再発行の往復が繰り返されたためである。
@@ -58,7 +58,7 @@ Markdownのコードと引用の構造は既存のmarkdown-itで読み、会話�
 両backendは委譲先の実行主体へ、自身が委譲先であることを示す指示を起動時に渡す。
 公開schemaの確認は[audit-records.md](audit-records.md)「agent-toolkit/agent_toolkit/_agents_server/launch_prompts.py：委譲先のベース指示：2026年10月23日」にある。
 ベース指示は委譲元への返却、担当範囲、実装と調査の品質を定める。
-起動時はベース指示とは別に、[委譲先の入口](../../agent-toolkit/skills/atk-mode/playbooks/subagent.md#硬い制約)の「硬い制約」を全起動区分に届ける。
+起動時はベース指示とは別に、[委譲先の入口](../../agent-toolkit/skills/delegate/references/subagent.md#硬い制約)の「硬い制約」を全起動区分に届ける。
 人間との対話やworktree・PR作成を既定動作にする組み込みのメイン用指示は、委譲先の役割に適合しないため置き換える。
 規範の内容と優先順位は既存の配送と各規範が所有する。
 Codex backendは、ユーザーが`~/.claude/rules/`配下（サブディレクトリを含む）に置いた`*.md`の本文も、全launch kindの`developerInstructions`へ連結する。
@@ -67,7 +67,7 @@ Codex backendは、ユーザーが`~/.claude/rules/`配下（サブディレク�
 重複を除く規則は、ファイル先頭の`atk-auto`要素の`path`属性と同じ値の`atk-auto`要素をCodexが読む全体指示ファイル（`CODEX_HOME`が設定済みなら`$CODEX_HOME/AGENTS.md`、未設定なら`~/.codex/AGENTS.md`）が持つファイルを除くことである。
 ファイル名を列挙しないため、ホストごとに置くファイルが増えても追随を要さない。
 全体指示ファイルが無い環境では除外が0件になる。
-Codexのメインとネイティブのサブエージェントへは、同じ集合を`agent-toolkit:atk-mode/playbooks/host-codex.md`「Claude Code向けに配置された規範の読込」の読み込み指示で届ける。
+Codexのメインとネイティブのサブエージェントへは、同じ集合を`agent-toolkit:host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」の読み込み指示で届ける。
 この連結は`agents_server`の委譲先へ届ける手段として併用する。
 参照先は`design-hosts-rules-delivery.md`「ルールの配置と配送」である。
 却下した代替案は、委譲元が委譲プロンプトで規範の所在を渡す契約と、ファイルのパスだけを列挙して委譲先に読ませる案である。
@@ -75,7 +75,7 @@ Codexのメインとネイティブのサブエージェントへは、同じ集
 後者は規範の取得と読了の確認を各委譲先へ委ねるため採らない。
 Antigravityの委譲先は読込元（`~/.gemini/GEMINI.md`）へ本規則が当てはまらないため対象外とし、ユーザーの規範は起動・再開の指示で届ける（`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」）。
 
-知識境界として、実行主体が委譲先として従う規範は`agent-toolkit/skills/atk-mode/playbooks/subagent.md`と役割文書が持ち、本節は委譲先がこれらの規範を適用できる状態を起動時に成立させる手段だけを扱う。
+知識境界として、実行主体が委譲先として従う規範は`agent-toolkit/skills/delegate/references/subagent.md`と役割文書が持ち、本節は委譲先がこれらの規範を適用できる状態を起動時に成立させる手段だけを扱う。
 
 却下した代替案は、委譲プロンプトへ役割の明示を義務付ける規範だけを置く案と、委譲先セッションの環境変数の印を実行主体へ読ませる案である。
 前者は委譲元が記述を欠くと成立せず、役割を明示しない単発の委譲で自己申告の誤りを観測した。

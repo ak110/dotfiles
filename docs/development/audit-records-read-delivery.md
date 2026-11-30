@@ -2,15 +2,15 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/atk-mode/playbooks/host-codex.md：Codex固有の入出力：2026年10月30日
+## agent-toolkit/skills/host-codex/SKILL.md：Codex固有の入出力：2026年10月30日
 
 省略時の回復の現行契約と、撤去した取得量の推定の経緯を指す。
 以下の9月29日の測定は、撤去済みの容量警告の判断根拠として残すものであり、48KiBを現行の読み取り可否の基準にはしない。
 
 2026年9月29日、tiktoken 0.14.0のo200k_baseで`agent-toolkit/skills/`・`share/`・`rules/`配下のMarkdownを数えた。
-分割前の最大の文書`agent-toolkit/skills/atk-mode/playbooks/wi-drafting.md`（60,005バイト）は16,945トークンだった。
-分割後の137件では、最大が13,176トークン（`skills/atk-mode/references/plan-format.md`、45,749バイト）だった。
-1トークンあたりバイト数の最小は3.10（`skills/atk-mode/references/plan-legacy-formats.md`）だった。
+分割前の最大の文書`agent-toolkit/skills/draft-wi/SKILL.md`（60,005バイト）は16,945トークンだった。
+分割後の137件では、最大が13,176トークン（`skills/write-plan/references/plan-format.md`、45,749バイト）だった。
+1トークンあたりバイト数の最小は3.10（`skills/write-plan/references/plan-legacy-formats.md`）だった。
 配布設定`share/codex_config.toml`（当時は`scripts/codex_config.toml`）の`tool_output_token_limit`は20000である。
 20,000トークンと3.10バイトの積は約62,000バイトであり、実行セルが本文へ付加する分の余裕を取って閾値を48KiB（49,152バイト）とした。
 48KiBの文書は最悪の比率でも約15,900トークンで、上限に対して約4,000トークンの余裕が残る。

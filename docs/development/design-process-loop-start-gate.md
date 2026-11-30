@@ -1,7 +1,7 @@
 # 開始前の活動猶予とUWI回答待ちの設計記録
 
 commit `dfe757772`（2026年11月22日）で撤去した設計の経緯である。
-現行の開始判断は`agent-toolkit/skills/atk-mode/playbooks/process-loop.md`が定める。
+現行の開始判断は`agent-toolkit/skills/process-loop/SKILL.md`が定める。
 
 [設計記録の索引](design.md)
 
@@ -18,7 +18,7 @@ holdとrun-skillを抑止へ含めることと処理候補へ含めることは�
 活動猶予の目的は、ユーザーが投入中のWIの到着を待ってから処理対象を再評価することである。
 このため理由にする活動は、実行中の`agent-toolkit:atk-mode`の作業`add-awi-by-user`の会話とその委譲先のうち、確定した投入先が対象リポジトリ集合（登録集合）と交わるものに限る。
 完了時の `end` と中止時の `end --abort` は投入属性を取り除く。
-指摘の処置は `add-awi-by-user.md` の終了前確認で原本を使って確かめる。
+指摘の処置は `agent-toolkit:add-awi-by-user` の終了前確認で原本を使って確かめる。
 起動cwdから投入先を推定する案は、別リポジトリから投入する会話を誤判定するため採らない。
 同じリポジトリの通常の協調作業、process-wi、review-session、別リポジトリへの投入、会話を持たない補助プロセスは理由にしない。
 作業ツリーの競合は猶予では防がず、巡回の担当が所有状態を別に確かめる。

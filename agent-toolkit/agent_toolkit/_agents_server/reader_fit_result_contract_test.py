@@ -9,9 +9,9 @@ from typing import Any
 import claude_agent_sdk
 import pytest
 
-from agent_toolkit._agents_server import claude, launch_requests, manager, result_contract, state
+from agent_toolkit._agents_server import claude, launch_prompts, launch_requests, manager, result_contract, state
 from agent_toolkit._atk import config
-from agent_toolkit._common import delegated_session
+from agent_toolkit._common import delegated_session, task_documents
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     QueueClaudeClient,
@@ -25,7 +25,7 @@ def _reader_request(tmp_path):
     paths = [str(tmp_path / name) for name in ("first.md", "second.md")]
     for path in paths:
         pathlib.Path(path).write_text("# 対象\n本文\n", encoding="utf-8")
-    role = pathlib.Path(__file__).resolve().parents[2] / "skills/atk-mode/roles/reader-fit-review.subagent.md"
+    role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "reader-fit-review")
     _, prompt, kind, _ = launch_requests.task_document_request(
         str(role),
         {

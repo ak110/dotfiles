@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
+from agent_toolkit._atk import review_table_format
 from agent_toolkit._atk.review_table_format import response_content
 from agent_toolkit._common import next_action
 from agent_toolkit._testing import review_bodies
@@ -188,7 +189,7 @@ def test_respond_rejects_body_without_required_labels_and_keeps_table(
     error = capsys.readouterr().err
     assert error.startswith("失敗: ")
     assert f"{option}の本文に必須ラベルが無いか、ラベルの後の記述が空である: {missing}\n" in error
-    assert "`agent-toolkit:atk-mode/references/review-record-response.md`「レビュー指摘管理表への応答」" in error
+    assert review_table_format._LABEL_DEFINITION in error  # pylint: disable=protected-access
     assert ("修正漏れを減らす" in error) is ("類似見直し完了件数:" in missing)
     assert path.read_text(encoding="utf-8") == before
 

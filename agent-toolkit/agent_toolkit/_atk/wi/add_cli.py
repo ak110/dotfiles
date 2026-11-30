@@ -340,7 +340,7 @@ def cmd_add(
         print_deferral_candidates(messages, sources)
     if "this-run" in timings:
         print(
-            "次の操作: process-wi-additions.mdに従い、pick-wi-check --mergeで選定へ加え、"
+            "次の操作: `agent-toolkit:process-wi/references/process-wi-additions.md`に従い、pick-wi-check --mergeで選定へ加え、"
             "atk wi start-processingの後に同じ担当へ追送する。",
             file=sys.stderr,
         )

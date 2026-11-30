@@ -15,17 +15,33 @@ from agent_toolkit._testing.launch_requests_support import _prepare_exec_review_
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
-_BASICS = SERVER_PLUGIN_ROOT.parent / "agent-basics" / "skills"
-_ATK_MODE = SERVER_PLUGIN_ROOT / "skills" / "atk-mode"
-_ON_DEMAND_BODIES = (
-    _BASICS / "writing-standards/references/quality-principles.md",
-    _BASICS / "writing-standards/references/quality-principles-facts.md",
-    _ATK_MODE / "references/work-contract.md",
-)
+_PLUGINS_PARENT = SERVER_PLUGIN_ROOT.parent
 
 
 def _body(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8").rstrip("\n")
+
+
+def _declared_documents(role: str) -> dict[pathlib.Path, task_documents.StartupDocument]:
+    """役割文書の`startup_documents`が宣言した資料を、このリポジトリの実体のパスで返す。"""
+    declaration = task_documents.read_declaration(task_documents.require_role_document(SERVER_PLUGIN_ROOT, role))
+    assert isinstance(declaration, task_documents.TaskDocumentDeclaration)
+    documents: dict[pathlib.Path, task_documents.StartupDocument] = {}
+    for document in declaration.startup_documents:
+        plugin, _, rest = document.reference.partition(":")
+        documents[_PLUGINS_PARENT / plugin / "skills" / rest] = document
+    return documents
+
+
+def _assert_only_declared_bodies(prompt: str, delivered: set[pathlib.Path]) -> None:
+    """宣言して届けた資料の全文だけが本文に入り、他のスキル資料の全文は入らない。"""
+    for path in delivered:
+        assert _body(path) in prompt, path
+    roles = task_documents.role_document_directory(SERVER_PLUGIN_ROOT)
+    for plugin in ("agent-toolkit", "agent-basics"):
+        for path in (_PLUGINS_PARENT / plugin / "skills").rglob("*.md"):
+            if path not in delivered and path.parent != roles:
+                assert _body(path) not in prompt, path
 
 
 async def _delivered(
@@ -52,12 +68,10 @@ async def test_role_launch_delivers_contract_and_declared_document(
     """通常の委譲の役割には、全体作業契約と役割が宣言した手順書の全文が届く。"""
     _prepare_exec_review_plan(tmp_path)
     prompt = await _delivered(monkeypatch, tmp_path, "exec-review")
-    assert startup_documents.delivered_versions(prompt).keys() == {
-        tmp_path / "work-contract.md",
-        _ATK_MODE / "playbooks/exec-review.md",
-    }
-    assert _body(_ATK_MODE / "playbooks/exec-review.md") in prompt
-    assert not any(_body(path) in prompt for path in _ON_DEMAND_BODIES)
+    declared = set(_declared_documents("exec-review"))
+    assert declared
+    assert startup_documents.delivered_versions(prompt).keys() == {tmp_path / "work-contract.md", *declared}
+    _assert_only_declared_bodies(prompt, declared)
 
 
 @pytest.mark.parametrize(("kind", "delivered"), [("レーン担当", True), ("CI修正担当", False)])
@@ -67,7 +81,10 @@ async def test_conditional_document_follows_launch_input(
 ) -> None:
     params = _observed_input_params("exec.subagent.md", tmp_path) | {"担当種別": kind}
     prompt = await _delivered(monkeypatch, tmp_path, "exec", params)
-    assert (_body(_ATK_MODE / "playbooks/process-wi-execution.md") in prompt) is delivered
+    conditional = {path for path, document in _declared_documents("exec").items() if document.when}
+    assert conditional
+    for path in conditional:
+        assert (_body(path) in prompt) is delivered
 
 
 @pytest.mark.asyncio
@@ -76,14 +93,15 @@ async def test_lightweight_role_receives_only_its_declared_documents(
 ) -> None:
     params = {"判定規則": "固定文字列の一致", "母集団": "agent-toolkit/skills配下の.md", "判定基準": "同じ誤りの再発"}
     prompt = await _delivered(monkeypatch, tmp_path, "similar-review", params)
-    assert _body(_BASICS / "bugfix/references/similar-review.md") in prompt
-    assert not any(_body(path) in prompt for path in _ON_DEMAND_BODIES)
+    declared = set(_declared_documents("similar-review"))
+    assert declared
+    _assert_only_declared_bodies(prompt, declared)
 
 
 def _role_plugin(root: pathlib.Path, startup: str) -> pathlib.Path:
     (root / ".claude-plugin").mkdir(parents=True)
     (root / ".claude-plugin/plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    role = root / "skills/atk-mode/roles/probe.subagent.md"
+    role = task_documents.role_document_directory(root) / "probe.subagent.md"
     role.parent.mkdir(parents=True)
     role.write_text(
         "---\nmode: delegate\nmodel_type: chores\nrequired_inputs:\n- 対象\noptional_inputs: []\n"
@@ -95,9 +113,9 @@ def _role_plugin(root: pathlib.Path, startup: str) -> pathlib.Path:
 
 @pytest.mark.asyncio
 async def test_revised_document_is_delivered_on_next_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:atk-mode/playbooks/probe.md\n")
-    playbook = role.parents[1] / "playbooks/probe.md"
-    playbook.parent.mkdir()
+    role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:sample/references/probe.md\n")
+    playbook = tmp_path / "plugin/skills/sample/references/probe.md"
+    playbook.parent.mkdir(parents=True)
     playbook.write_text("# 確認の手順\n\n改訂前の手順。\n", encoding="utf-8")
     first = await _delivered(monkeypatch, tmp_path, str(role), {"対象": "値"})
     playbook.write_text("# 確認の手順\n\n改訂後の手順。\n", encoding="utf-8")
@@ -110,7 +128,7 @@ async def test_revised_document_is_delivered_on_next_launch(monkeypatch: pytest.
 @pytest.mark.asyncio
 async def test_missing_declared_document_rejects_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """宣言した資料が実在しない役割は、委譲先を起動せずに失敗する。"""
-    role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:atk-mode/playbooks/absent.md\n")
+    role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:sample/references/absent.md\n")
     with pytest.raises(Exception, match="absent.md"):
         await _delivered(monkeypatch, tmp_path, str(role), {"対象": "値"})
 
@@ -121,7 +139,7 @@ def test_missing_document_in_selected_installation_names_repair(
     """Claude Codeの導入一覧から選んだ導入先に資料が欠けていれば、同じscopeの導入を修復する操作を示して失敗する。"""
     toolkit = tmp_path / "cache/mine/agent-toolkit/9"
     basics = tmp_path / "basics"
-    (basics / "skills/writing-standards/references").mkdir(parents=True)
+    (basics / "skills/sample/references").mkdir(parents=True)
     executable = tmp_path / "claude"
     executable.touch()
     monkeypatch.setattr(shutil, "which", lambda *_args, **_kwargs: str(executable))
@@ -141,18 +159,18 @@ def test_missing_document_in_selected_installation_names_repair(
         plugin_roots.plugin_resolution_scope(),
         pytest.raises(plugin_roots.PluginRootError, match="claude plugin update agent-basics@mine --scope user"),
     ):
-        startup_documents.resolve("agent-basics:writing-standards/references/quality-principles.md", toolkit, project=tmp_path)
+        startup_documents.resolve("agent-basics:sample/SKILL.md", toolkit, project=tmp_path)
 
 
 @pytest.mark.parametrize(
     "startup",
     [
-        "startup_documents: agent-toolkit:atk-mode/playbooks/probe.md\n",
-        "startup_documents:\n- playbooks/probe.md\n",
-        "startup_documents:\n- other-plugin:atk-mode/playbooks/probe.md\n",
-        "startup_documents:\n- document: agent-toolkit:atk-mode/playbooks/probe.md\n  when:\n    宣言外: 値\n",
-        "startup_documents:\n- document: agent-toolkit:atk-mode/playbooks/probe.md\n  when: 対象\n",
-        "startup_documents:\n- document: agent-toolkit:atk-mode/playbooks/probe.md\n  extra: 値\n",
+        "startup_documents: agent-toolkit:sample/references/probe.md\n",
+        "startup_documents:\n- references/probe.md\n",
+        "startup_documents:\n- other-plugin:sample/references/probe.md\n",
+        "startup_documents:\n- document: agent-toolkit:sample/references/probe.md\n  when:\n    宣言外: 値\n",
+        "startup_documents:\n- document: agent-toolkit:sample/references/probe.md\n  when: 対象\n",
+        "startup_documents:\n- document: agent-toolkit:sample/references/probe.md\n  extra: 値\n",
     ],
 )
 def test_malformed_startup_documents_are_rejected(tmp_path: pathlib.Path, startup: str) -> None:

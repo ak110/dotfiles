@@ -37,17 +37,17 @@ def plugin_root() -> pathlib.Path:
     return root.resolve()
 
 
-def skill_document_path(skill_name: str, relative_path: str) -> pathlib.Path:
-    return plugin_root() / "skills" / skill_name / relative_path
+def skill_document_path(skill_path: str) -> pathlib.Path:
+    return plugin_root() / "skills" / skill_path
 
 
-def skill_reference(skill_name: str, relative_path: str) -> str:
-    """スキル配下の資料を、スキル名と絶対パスの併記で返す。
+def skill_reference(skill_path: str) -> str:
+    """スキル配下の資料を、`agent-toolkit:<スキル名>/<相対パス>`と絶対パスの併記で返す。
 
-    plugin rootから解決した実体が存在しない場合はスキル名と相対パスだけを返し、
+    plugin rootから解決した実体が存在しない場合は修飾形だけを返し、
     配布形態が異なる実行環境でも従来の本文へ戻る。
     """
-    resolved = skill_document_path(skill_name, relative_path)
+    resolved = skill_document_path(skill_path)
     if not resolved.exists():
-        return f"`agent-toolkit:{skill_name}`の`{relative_path}`"
-    return f"`agent-toolkit:{skill_name}`の`{relative_path}`（`{resolved}`）"
+        return f"`agent-toolkit:{skill_path}`"
+    return f"`agent-toolkit:{skill_path}`（`{resolved}`）"

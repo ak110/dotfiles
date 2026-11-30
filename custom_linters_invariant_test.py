@@ -3,11 +3,13 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pyfltr.command.targets
 import pyfltr.config.config
 import pytest
+
+from scripts.verification_scan_rules import scan_files
 
 REPO_ROOT = Path(__file__).resolve().parent
 
@@ -69,27 +71,37 @@ def test_custom_command_error_patterns_capture_severity() -> None:
     )
 
 
-# 各rootについて、母集団に実在する全ての深さの代表を1件ずつ挙げる。
 # agent-doc-toneの対象は欠けても失敗として現れにくい。pyfltrはtargetsとパスの一致をpathlib.Path.matchで判定して
 # `**`を任意階層として扱わず、サブプロジェクト配下を別設定で実行し、symlink越しに同一実体へ
 # 到達する2つのパスのうち片方だけを残す。いずれが崩れてもlinterは登録されたまま成功し続ける。
-AGENT_DOC_TONE_REPRESENTATIVES = (
+# 代表を個々のファイル名で固定すると、資料の移動・削除のたびにこの表を直すことになるため、形だけを固定する。
+AGENT_DOC_TONE_SHAPES = (
     "AGENTS.md",
-    "agent-toolkit/skills/atk-mode/roles/add-wi.parent.md",
-    "agent-toolkit/skills/atk-mode/playbooks/add-awi-by-user.md",
-    "agent-toolkit/skills/atk-mode/references/ci.md",
-    ".chezmoi-source/dot_claude/docs/session-review-dotfiles.md",
-    ".chezmoi-source/dot_claude/skills/operate-ak110-projects/SKILL.md",
-    ".chezmoi-source/dot_claude/skills/operate-ak110-projects/references/doc-structure.md",
-    ".claude/skills/agent-toolkit-edit/SKILL.md",
-    ".claude/skills/agent-toolkit-edit/references/distribution.md",
-    "agent-toolkit/delegation_contract_invariant_test.py",
-    "agent-toolkit/skills/skill_interfaces_invariant_test.py",
-    "agent-toolkit/skills/atk-mode/references/session_review_contract_invariant_test.py",
-    "agent-toolkit/skills/atk-mode/references/history_rewrite_invariant_test.py",
-    "agent-toolkit/task_documents_invariant_test.py",
-    "agent-toolkit/hooks/rules_context_registration_invariant_test.py",
+    "agent-toolkit/skills/*/roles/*.parent.md",
+    "agent-toolkit/skills/*/SKILL.md",
+    "agent-toolkit/skills/*/references/*.md",
+    ".chezmoi-source/dot_claude/docs/*.md",
+    ".chezmoi-source/dot_claude/skills/*/SKILL.md",
+    ".chezmoi-source/dot_claude/skills/*/references/*.md",
+    ".claude/skills/*/SKILL.md",
+    ".claude/skills/*/references/*.md",
+    "agent-toolkit/*_test.py",
+    "agent-toolkit/skills/*_test.py",
+    "agent-toolkit/skills/*/references/*_test.py",
+    "agent-toolkit/hooks/*_test.py",
 )
+
+
+def _agent_doc_tone_representatives() -> list[str]:
+    scanned = [*scan_files(__file__, "root"), *scan_files(__file__)]
+    tracked = [path.relative_to(REPO_ROOT).as_posix() for path in scanned]
+    representatives = []
+    for shape in AGENT_DOC_TONE_SHAPES:
+        depth = len(PurePosixPath(shape).parts)
+        matches = [path for path in tracked if len(PurePosixPath(path).parts) == depth and PurePosixPath(path).match(shape)]
+        assert matches, f"形に合う追跡ファイルが無い: {shape}"
+        representatives.append(matches[0])
+    return representatives
 
 
 @pytest.mark.cpu_limit(
@@ -100,11 +112,12 @@ def test_agent_doc_tone_covers_every_population_root() -> None:
     globs = pyproject["tool"]["pyfltr"]["custom-commands"]["agent-doc-tone"]["targets"]
     config = pyfltr.config.config.load_config(config_dir=REPO_ROOT)
 
-    representatives = [Path(relative) for relative in AGENT_DOC_TONE_REPRESENTATIVES]
+    relatives = _agent_doc_tone_representatives()
+    representatives = [Path(relative) for relative in relatives]
     all_files = pyfltr.command.targets.expand_all_files(representatives, config=config, start_cwd=REPO_ROOT)
     reached = {(REPO_ROOT / path).resolve() for path in pyfltr.command.targets.filter_by_globs(all_files, globs)}
 
-    for relative in AGENT_DOC_TONE_REPRESENTATIVES:
+    for relative in relatives:
         path = REPO_ROOT / relative
         assert path.is_file(), relative
         assert path.resolve() in reached, relative

@@ -11,6 +11,7 @@ import sys
 from agent_toolkit import hook as _hook
 from agent_toolkit._common import message_format as _message_format
 from agent_toolkit._common import persisted_output_reference
+from agent_toolkit._common import task_documents as _task_documents
 from agent_toolkit._common.session_state import state_path
 from agent_toolkit._testing import git_repository
 
@@ -26,7 +27,7 @@ _MARKETPLACE_MANIFEST = pathlib.Path(__file__).resolve().parents[3] / ".claude-p
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-_ROLES_DIR = _PLUGIN_ROOT / "skills" / "atk-mode" / "roles"
+_ROLES_DIR = _task_documents.role_document_directory(_PLUGIN_ROOT)
 
 
 _SECRETS_COPY_GUIDANCE = "Bashの`cp`で原本を複製"

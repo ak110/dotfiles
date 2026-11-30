@@ -11,7 +11,7 @@
 回答済みUWIは一覧に残し、作業を伴う回答は同じレーンの元のAWIへ反映するか、元のAWIを持たない時だけ詳細化済みのAWIを保留で保存して一覧へ加える。
 WIの無い協調モードの依頼も、同じ粒度のAWIを保留で保存して一覧に載せる。
 process-wiでは`pick-wi-check`が選定結果の各WIへ`詳細化要否`を付け、`plan-check` は一覧のWI本文を読み、印が必要な出所に限って詳細化済みかを検査する。
-入力にWIが無い作業でも、`agent-toolkit:atk-mode/playbooks/write-plan.md`「処理対象WI一覧を作る条件」の省略条件に当たる変更では計画もAWIも作らない。
+入力にWIが無い作業でも、`agent-toolkit:write-plan/SKILL.md`「処理対象WI一覧を作る条件」の省略条件に当たる変更では計画もAWIも作らない。
 省略条件は、バグ対応以外で、既存の値か文字列の差し替えだけで完結し、保存する継続的な方針も見直す既存箇所も構造上生じないことである。
 2026年11月26日のユーザー指示は、計画ファイルを対象WIのリストだけにし、add-awi-by-userで作っていないWIは計画を作る時点で詳細化して置き換えるというものだった。
 
@@ -34,14 +34,14 @@ process-wiでは`pick-wi-check`が選定結果の各WIへ`詳細化要否`を付
 実績は既存の実行記録を参照する。
 前回これらの欄を残した理由は`atk lane integrate`が検証コマンドと採否を読むためと、中断後の再開のためだった。
 統合はmanifestを使い、再開は引き継ぎ記録とcommit履歴で行える。
-保存済みのAWI書式、表付き形式と更に古い形式は、読み取り、`plan-check`、進捗ログの追記、対応commitの記録で受け付ける（`plan-legacy-formats.md`）。
+保存済みのAWI書式、表付き形式と更に古い形式は、読み取り、`plan-check`、進捗ログの追記、対応commitの記録で受け付ける（`agent-toolkit:write-plan/references/plan-legacy-formats.md`）。
 例外なく作成する案は版数などの機械的な差し替えに検討を強いる。
 従来の複数基準を併存させる案は判断の所有者を分散させるため採用しない。
-レーン担当は初版の起草前に`plan-format.md`を全文読む。
+レーン担当は初版の起草前に`agent-toolkit:write-plan/references/plan-format.md`を全文読む。
 
 計画ファイル固有の要件の追加先は同書へ置く。
-要求の書き方の定義元は[計画ファイルの体裁の扱い](concepts-workflows-lanes.md#計画ファイルの体裁の扱い)のとおり`awi-body.md`とその条件別資料の1か所である。
-対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`writing-standards/references/testing-design.md`が所有する。
+要求の書き方の定義元は[計画ファイルの体裁の扱い](concepts-workflows-lanes.md#計画ファイルの体裁の扱い)のとおり`agent-toolkit:draft-wi/references/awi-body.md`とその条件別資料の1か所である。
+対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`agent-basics:testing-standards/references/testing-design.md`が所有する。
 利用目的と後続行動を入口からの操作と期待結果の対応付けへ含め、要求の字面と内部構造だけで期待結果が決まることを防ぐ。
 別の台帳や専用評価工程を設ける案は、既存の計画・実装・レビューで判断を共有できるため採らない。
 凍結済み計画の書き換えを要件にしない。
@@ -50,9 +50,10 @@ process-wiでは`pick-wi-check`が選定結果の各WIへ`詳細化要否`を付
 明示要件との差を管理する確認状態を新しい表で永続化する案は、既存の確認済み回答とレビュー完了時の判定で要件を満たし、状態の二重管理と別の失敗要因を増やすため採用しない。
 
 知識境界は次のとおり分ける。
-`plan-format.md`、`plan-storage.md`、`plan-legacy-formats.md`は作成された計画が満たす成果物要件だけを持つ。
-要求の書き方は`awi-body.md`とその条件別資料が持ち、計画ファイルの基準へ再掲しない。
-`agent-toolkit:atk-mode/playbooks/write-plan.md`は調査から起動形態ごとの終了までの工程制御だけを持ち、成果物契約は作成基準を参照する。
+`agent-toolkit:write-plan/references/plan-format.md`と`agent-toolkit:write-plan/references/plan-storage.md`は、作成された計画が満たす成果物要件だけを持つ。
+`agent-toolkit:write-plan/references/plan-legacy-formats.md`も同じく、成果物要件だけを持つ。
+要求の書き方は`agent-toolkit:draft-wi/references/awi-body.md`とその条件別資料が持ち、計画ファイルの基準へ再掲しない。
+`agent-toolkit:write-plan/SKILL.md`は調査から起動形態ごとの終了までの工程制御だけを持ち、成果物契約は作成基準を参照する。
 起動主体は渡す資源の絶対パスを工程の開始時に1回解決し、同じ工程では同じ値を使う。
 解決した資源が実在しなくなった場合は、担当が差し戻し、起動主体が資源を利用する工程を終了する。
 plugin導入版の更新は稼働中のセッションへ反映されず、同一セッション内で現行の版を取得する手段がないためである。
@@ -60,7 +61,7 @@ plugin導入版の更新は稼働中のセッションへ反映されず、同�
 
 新しい計画は本文を持たず、ユーザーの発言は対象WIの`## ユーザー指摘の逐語引用`へ書き、起草中の経緯は残さない。
 
-作成基準を独立スキルとして新設する案は、計画ファイルが`agent-toolkit:atk-mode/playbooks/write-plan.md`経由でのみ作成されて自動発火の利益が無く、
+作成基準を独立スキルとして新設する案は、計画ファイルが`agent-toolkit:write-plan/SKILL.md`経由でのみ作成されて自動発火の利益が無く、
 スキル一覧のdescriptionが恒常的にコンテキストを消費するため採用しない。
 検出側だけにある要件をレビュー担当の`<役割名>.subagent.md`へ最小追記する案は、完成条件と点検リストの二重管理が残り、
 将来の要件追加で同じ非対称が再発するため採用しない。

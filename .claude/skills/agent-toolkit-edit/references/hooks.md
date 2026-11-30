@@ -1,17 +1,17 @@
 # hookの実装の規約
 
 agent-toolkitの配布物と個人用のhook、`atk`の出力を新設・変更する時の、このリポジトリでの差分の規約である。
-一般の基準は`agent-basics:writing-standards/references/claude-hooks.md`と`agent-basics:writing-standards/references/claude-hooks-block-warn.md`にある。
+一般の基準は`agent-basics:agent-document-standards/references/claude-hooks.md`と`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`にある。
 配置と起動を変える時は最初の3節、遮断・警告と配送を変える時は「agents_serverのツール呼び出しを判定するhook」から「出力フィールドの使い分け」、CLIの出力を変える時は最後の節を使う。
 
 ## hookスクリプトの基本プロトコル
 
 - `SessionStart`は`agents_server`の委譲先でも発火し、`SubagentStart`は`Agent`ツールのサブエージェントの起動時だけ発火する。
 - `agent-toolkit/agent_toolkit/_hooks/rules_context.py`は、`SessionStart`で委譲先を判別してメイン向けの案内を除く。
-  `SubagentStart`では、委譲先の入口`agent-toolkit/skills/atk-mode/playbooks/subagent.md`を読む指示と`atk`の所在を足す。
+  `SubagentStart`では、委譲先の入口`agent-toolkit/skills/delegate/references/subagent.md`を読む指示と`atk`の所在を足す。
   両通知の内容は上記の案内と警告に限る。
   委譲先の判別には環境変数`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`を使う。
-- `Stop`と`SubagentStop`の判別は`agent-toolkit:atk-mode/playbooks/host-claude-code.md`「委譲先での発火」に従う。
+- `Stop`と`SubagentStop`の判別は`agent-toolkit:host-claude-code/SKILL.md`「委譲先での発火」に従う。
 
 ## 同期hookの所要
 
@@ -27,7 +27,7 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 - `pytools/claude_hook/pretooluse.py`（個人のhook）は、chezmoiで自分のアカウントの`~/.claude/settings.json`にだけマージされる。
   新しいツール名を対象にする時は、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
 - `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
-  定義は`agent-basics:writing-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」にある。
+  定義は`agent-basics:agent-document-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」にある。
   配布先で導入エラーになる配置は新しい配布物に残さず、以前のバージョンの実体の保持か更新時の移行処理で、旧方式の呼び出しを保つ。
 - 同じイベントへhookを足す時のエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
   入力契約の違いなどで統合が難しい時は、理由を書いてエントリを分ける。
@@ -49,11 +49,11 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 ## 複数hook共存時の識別子
 
 `atk-auto`のタグの`source`属性には、agent-toolkit由来のメッセージなら接頭辞を付けない生成元名を、それ以外の生成元なら`<所有者>/<生成元>`の形を書く。
-XMLタグの境界と属性の書き方は`agent-basics:writing-standards/references/claude-hooks-block-warn.md`「エージェント宛てメッセージの標識」に従う。
+XMLタグの境界と属性の書き方は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「エージェント宛てメッセージの標識」に従う。
 
 ## 遮断と警告の選択
 
-遮断か警告か、反復の通知の抑え方は`agent-basics:writing-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」が定め、本リポジトリの実装は次のとおりである。
+遮断か警告か、反復の通知の抑え方は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」が定め、本リポジトリの実装は次のとおりである。
 
 - 反復の抑止は`agent_toolkit._hooks.notice`の`formatter`と`warning_formatter`が行い、単位は同じ会話、呼び出し主体、操作範囲である。
 - 既存の呼び出し元が渡す`removable_cause`、`escalate_on_repeat`、`summary`は、入力の受理形式を保つために受け付けるが、回数の通知と遮断への格上げの判定には使わない。
@@ -72,7 +72,7 @@ _llm_notice = formatter("myplugin/myhook")
 
 - block通知は`block_formatter`、warn通知は`formatter`か`warning_formatter`で作り、解消の手段を本文へ混ぜずに`fix`引数へ渡す。
   `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
-- `agent-basics:writing-standards/references/claude-hooks-block-warn.md`「通知本文の整形」は、次の本文にも適用する。
+- `agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「通知本文の整形」は、次の本文にも適用する。
   対象は、TypeScript製のhookの`agent-toolkit/hooks/automated_message.ts`の`automatedMessage`が包む本文と、`agent-toolkit/agent_toolkit/_common/next_action.py`の次の操作である。
 - 通知の反復と配送の記録は`agent_toolkit._hooks.notice`で管理する。
 - エージェント宛ての通知は本文3,000文字、1回のhook応答は合計6,000文字以内に収める。
@@ -96,7 +96,7 @@ _llm_notice = formatter("myplugin/myhook")
 
 ### 委譲先で配送本文を検証する
 
-ホストを起動せず、[develop-dotfilesのテスト配置](../../develop-dotfiles/references/verification.md#テスト配置)の `isolated_development_state(root)` 内で `user_prompt_submit` に合成JSONを渡す。
+ホストを起動せず、`.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」の `isolated_development_state(root)` 内で `user_prompt_submit` に合成JSONを渡す。
 通常発話の対照は子から `AGENT_TOOLKIT_OWNER_SESSION` を除いて `AGENT_TOOLKIT_DELEGATED_SESSION=0`、委譲先の対照は別の隔離先で `AGENT_TOOLKIT_DELEGATED_SESSION=1` とする。
 各回の標準出力・標準エラー・終了コードを分けて保存し、通常発話向けの注記が通常発話の対照だけに現れることを確かめる。
 

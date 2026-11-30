@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     claude_settings,
     cli_turn,
     codex,
+    launch_prompts,
     manager,
     manager_resume,
     manager_start,
@@ -24,13 +25,16 @@ from agent_toolkit._agents_server import (
     state,
     tool_descriptions,
 )
-from agent_toolkit._common import plugin_roots, session_registry
+from agent_toolkit._common import plugin_roots, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import FakeBackend, install_backend
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 _ENGINES = ("claude", "codex", "agy", "opencode")
+# 試験用のagent-basicsの資料。実在のスキルとは無関係な架空の配置にし、実際のスキルの移動から切り離す。
+_MATERIAL_SKILL = "skills/sample-standards/SKILL.md"
+_REQUIRED_MATERIAL = "skills/sample-standards/references/required.md"
 _CANDIDATES = {
     "claude": "claude:test/medium",
     "codex": "codex:gpt-6-sol/medium",
@@ -109,23 +113,21 @@ class ResourceInventory:
 def _resources(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ResourceInventory:
     source = plugin_root.SERVER_PLUGIN_ROOT
     toolkit = tmp_path / "held/toolkit-2.248.0"
-    for directory in ("skills/atk-mode/playbooks", "skills/atk-mode/roles", "scripts", ".claude-plugin"):
-        (toolkit / directory).mkdir(parents=True, exist_ok=True)
-    (toolkit / "skills/atk-mode/references").mkdir(parents=True)
+    task_documents.role_document_directory(toolkit).mkdir(parents=True)
     for relative in (
         ".claude-plugin/plugin.json",
         ".mcp.json",
-        "skills/atk-mode/playbooks/subagent.md",
-        "skills/atk-mode/references/work-contract.md",
+        launch_prompts.SUBAGENT_PLAYBOOK.relative_to(source).as_posix(),
         "scripts/atk",
         "scripts/atk.cmd",
         "scripts/atk.ps1",
     ):
+        (toolkit / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / relative, toolkit / relative)
-    task = toolkit / "skills/atk-mode/roles/resource-probe.subagent.md"
+    task = task_documents.role_document_directory(toolkit) / "resource-probe.subagent.md"
     task.write_text(
         "---\nmode: delegate\nmodel_type: chores\nrequired_inputs: []\noptional_inputs: []\nwrites_worktree: true\n"
-        "startup_documents:\n- agent-basics:writing-standards/references/writing.md\n---\n"
+        f"startup_documents:\n- agent-basics:{_REQUIRED_MATERIAL.removeprefix('skills/')}\n---\n"
         "# 資料配送確認担当\n\n受領した品質資料を参照する。\n",
         encoding="utf-8",
     )
@@ -136,10 +138,10 @@ def _resources(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Resou
         for host in _ENGINES:
             for generation in (1, 2):
                 root = inventory.basics(host, project, generation)
-                material = root / "skills/writing-standards/SKILL.md"
+                material = root / _MATERIAL_SKILL
                 material.parent.mkdir(parents=True)
                 material.write_text(f"# 品質基準\n{host}/{project.name}/{generation}\n", encoding="utf-8")
-                required = material.parent / "references/writing.md"
+                required = root / _REQUIRED_MATERIAL
                 required.parent.mkdir()
                 required.write_text(f"# 必読資料\n{host}/{project.name}/{generation}の必読本文\n", encoding="utf-8")
                 manifest = root / ("plugin.json" if host == "agy" else ".claude-plugin/plugin.json")
@@ -227,7 +229,7 @@ def _assert_resources(body: str, resources: ResourceInventory, host: str, projec
     assert body.count(f"agent-toolkit plugin root: {toolkit}\n") == 1
     assert body.count(f"agent-basics plugin root: {basics}\n") == 1
     assert "`agent-basics:`" in body and "`agent-toolkit:`" in body
-    assert (basics / "skills/writing-standards/SKILL.md").read_text(encoding="utf-8") == (
+    assert (basics / _MATERIAL_SKILL).read_text(encoding="utf-8") == (
         f"# 品質基準\n{host}/{project.name}/{resources.generation}\n"
     )
     assert (host, project) in resources.calls
@@ -246,7 +248,7 @@ async def _start(
     if mode == "task":
         return await mcp_tools.start(
             cwd=str(project),
-            subagent_md_path=str(resources.toolkit / "skills/atk-mode/roles/resource-probe.subagent.md"),
+            subagent_md_path=str(task_documents.role_document_directory(resources.toolkit) / "resource-probe.subagent.md"),
             extra_params={},
             whole_contract_path=str(whole),
         )
@@ -380,10 +382,9 @@ def _stale_claude_installation(
     user = resources.basics("claude", resources.root / "project-a")
     stale = resources.root / "installed/claude/stale/1.18.0/agent-basics"
     for root in (user, stale):
-        references = root / "skills/writing-standards/references"
-        references.mkdir(parents=True, exist_ok=True)
-        (root / "skills/writing-standards/SKILL.md").write_text("# 品質基準\n", encoding="utf-8")
-        (references / "writing.md").write_text(f"# 必読資料\n{root.parent.name}の必読本文\n", encoding="utf-8")
+        (root / _REQUIRED_MATERIAL).parent.mkdir(parents=True, exist_ok=True)
+        (root / _MATERIAL_SKILL).write_text("# 品質基準\n", encoding="utf-8")
+        (root / _REQUIRED_MATERIAL).write_text(f"# 必読資料\n{root.parent.name}の必読本文\n", encoding="utf-8")
         (root / ".claude-plugin").mkdir(exist_ok=True)
         (root / ".claude-plugin/plugin.json").write_text(json.dumps({"name": "agent-basics"}), encoding="utf-8")
     (stale / missing).unlink()
@@ -418,7 +419,7 @@ async def test_role_start_names_incomplete_selected_installation(
     resources: ResourceInventory, monkeypatch: pytest.MonkeyPatch, shared_folder: bool
 ) -> None:
     project = resources.root / "project-a"
-    missing = "skills/writing-standards/references/writing.md"
+    missing = _REQUIRED_MATERIAL
     stale, user = _stale_claude_installation(resources, monkeypatch, missing, project, shared_folder=shared_folder)
     async with manager.AgentsServerManager(None) as current:
         backend = ResourceBackend(current.sessions, "claude")
@@ -450,9 +451,7 @@ async def test_role_start_names_incomplete_selected_installation(
 async def test_role_start_ignores_stale_installation_of_other_project(
     resources: ResourceInventory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _stale, user = _stale_claude_installation(
-        resources, monkeypatch, "skills/writing-standards/references/writing.md", resources.root / "project-a"
-    )
+    _stale, user = _stale_claude_installation(resources, monkeypatch, _REQUIRED_MATERIAL, resources.root / "project-a")
     async with manager.AgentsServerManager(None) as current:
         backend = ResourceBackend(current.sessions, "claude")
         install_backend(current, "claude", backend)

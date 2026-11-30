@@ -15,17 +15,15 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import manager, mcp_tools, shared_layout, shared_roots, status_file
 from agent_toolkit._agents_server import state as server_state
-from agent_toolkit._common import atomic_file, session_registry, session_state, state_paths
+from agent_toolkit._common import atomic_file, session_registry, session_state, state_paths, task_documents
 from agent_toolkit._hooks import (
     agents_server_observations,
     agents_server_session_advisor,
-    plugin_resources,
     posttooluse,
     pretooluse,
 )
 from agent_toolkit._hooks.pretooluse import dispatch
 from agent_toolkit._testing import agents_server_support
-from agent_toolkit._testing.termination_evidence_support import claude_read_response
 
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
@@ -102,17 +100,6 @@ def _hook(hook: Callable[[str], int], payload: dict[str, Any]) -> int:
         return hook(json.dumps(payload, ensure_ascii=False))
 
 
-def _acquire_delegation(payload: dict[str, Any]) -> None:
-    playbook = plugin_resources.skill_document_path("atk-mode", "playbooks/delegation.md")
-    read = {
-        "session_id": payload["session_id"],
-        "tool_name": "Read",
-        "tool_input": {"file_path": str(playbook)},
-        "tool_response": claude_read_response(playbook),
-    }
-    assert _hook(posttooluse.main, {"hook_event_name": "PostToolUse", **read}) == 0
-
-
 @pytest.mark.asyncio
 async def test_projection_probe_preparation_failure_closes_manager(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -179,8 +166,6 @@ async def test_public_start_after_projection_failure_reaches_hook_records_and_se
                 "cwd": str(tmp_path),
                 "tool_input": start_input,
             }
-            assert _hook(pretooluse.main, payload) == 0
-            _acquire_delegation(payload)
             assert _hook(pretooluse.main, payload) == 0
             assert _hook(posttooluse.main, {**payload, "tool_response": {"structuredContent": started}}) == 0
 
@@ -413,7 +398,11 @@ def test_root_alias_uses_explicit_response_without_scanning_other_roots(
         ("start", {"mode": "explore", "prompt": "調べる", "cwd": "/tmp/x"}, "chores_fast"),
         ("start", {"mode": "explore", "prompt": "調べる", "cwd": "/tmp/x", "model_type": "review"}, "review"),
         ("start", {"mode": "delegate", "prompt": "調べる", "cwd": "/tmp/x", "model_type": "execute"}, "execute"),
-        ("start", {"subagent_md_path": "/plugin/skills/atk-mode/roles/exec.subagent.md", "cwd": "/tmp/x"}, "execute"),
+        (
+            "start",
+            {"subagent_md_path": f"/plugin/{task_documents.ROLE_DOCUMENT_DIRECTORY}/exec.subagent.md", "cwd": "/tmp/x"},
+            "execute",
+        ),
         ("start", {"model_type": "review"}, "review"),
         ("start", {"mode": "unknown", "prompt": "調べる"}, None),
         ("start_write", {"prompt": "起草する", "cwd": "/tmp/x"}, "write"),
@@ -437,7 +426,7 @@ def test_new_role_model_type_comes_from_same_declaration_as_server(tmp_path: pat
     manifest = tmp_path / ".claude-plugin/plugin.json"
     manifest.parent.mkdir()
     manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    document = tmp_path / "skills/atk-mode/roles/new-check.subagent.md"
+    document = task_documents.role_document_directory(tmp_path) / "new-check.subagent.md"
     document.parent.mkdir(parents=True)
     document.write_text(
         "---\nmode: explore\nmodel_type: chores_fast\nusage: chores\n"
@@ -518,8 +507,6 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
             "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_message",
             "tool_input": {"session_id": successor, "prompt": "残工程を続ける"},
         }
-        assert _hook(pretooluse.main, send) == 0
-        _acquire_delegation(send)
         assert _hook(pretooluse.main, send) == 0
         assert (await mcp_tools.send_message(successor, "残工程を続ける"))["delivery"] == "steered"
         assert backend.send_calls == 1
@@ -643,7 +630,6 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
         "tool_name": "mcp__agents_server__start",
         "tool_input": {"cwd": cwd, "mode": "delegate", "prompt": "処理", "model_type": "chores"},
     }
-    _acquire_delegation(start)
     with contextlib.redirect_stdout(io.StringIO()) as output:
         assert pretooluse.main(json.dumps(start, ensure_ascii=False)) == 0
     launch = json.loads(output.getvalue())["hookSpecificOutput"]["updatedInput"]

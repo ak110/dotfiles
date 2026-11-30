@@ -26,7 +26,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._atk import config
-from agent_toolkit._common import delegated_session, session_registry
+from agent_toolkit._common import delegated_session, session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -715,7 +715,7 @@ async def test_handoff_uses_current_write_without_model_override(
     require = Mock(side_effect=AssertionError("設定済みの工程を本人発話と照合した"))
     monkeypatch.setattr(model_override, "require", require)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "codex:drafting/medium")
-    document = tmp_path / "skills" / "atk-mode" / "roles" / "draft.subagent.md"
+    document = task_documents.role_document_directory(tmp_path) / "draft.subagent.md"
     if role:
         manifest = tmp_path / ".claude-plugin" / "plugin.json"
         manifest.parent.mkdir()

@@ -78,7 +78,7 @@ class TestPs1EolCheck:
         assert "`LF`だけの内容" in context
         assert "`UTF-8`の`BOM`が失われて日本語が文字化け" in context
         assert "*.ps1 text eol=crlf" in context
-        assert "`agent-basics:writing-standards`の`references/encoding.md`「書込ツールの改行・BOM保全」に従い" in context
+        assert "`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い" in context
         assert "既存ファイルには`Edit`ツールを使" in context
 
     def test_ps1_tmpl_edit_with_lf_only_allowed(self, tmp_path):

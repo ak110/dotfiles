@@ -8,7 +8,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 誤検出、発火ごとのトークンと実行時間、保守費用が便益に見合わないチェックは置かず、明らかなエージェントの行動誤りを入力から機械的に判定でき費用が小さいチェックは、元へ戻せる誤りを防ぐものでも置く。
 不可逆な操作の防止、データ破損の防止、常駐運用の終了保証は、1回の発火でも結果が残るため置く理由になる。
 規範の配送と権限の自動許可も、発火・重複・受信量・再取得と保守の費用を比較する。
-現行の規定は`agent-basics/skills/writing-standards/references/claude-hooks-block-warn.md`「遮断・警告フックの成立条件」にある。
+現行の規定は`agent-basics/skills/agent-document-standards/references/claude-hooks-block-warn.md`「遮断・警告フックの成立条件」にある。
 
 操作の後に対象の公開仕様が定める手段で元の状態へ戻せないことを不可逆と呼ぶ。
 操作の種類の名前や過去の分類表の語に頼らず、その手段の有無を公開仕様で確かめて判定する。
@@ -37,7 +37,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `user_response_advisor.py` | 可視本文の欠落支援、notify | 人間入力ごとに本文の有無を調べる。回答の内容は判定せず、同じ不足の反復を共通noticeで抑止する |
 | `completion_report_gate.py` | warn | 完了報告で未回収の委譲結果を知らせる |
 | `queued_notification_advisor.py` | warn | 未配送対象の受領を一度案内し、通常の終了は止めない |
-| 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:atk-mode/playbooks/confirmation.md`、手段は`agent-toolkit:atk-mode/references/delivery.md`が定める |
+| 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:confirm-with-user/SKILL.md`、手段は`agent-toolkit:confirm-with-user/references/delivery.md`が定める |
 | `subagent_stop_advisor.py` | warn | 空の返却を知らせる。内部返却の言語は判定しない |
 | `permissionrequest.py` | 権限応答 | Claude Codeの設定済みの自動許可を返す。新たな遮断・反復通知を持たない |
 | `session_end_cleanup.py`・`session_activity.py`・`stopfailure_notifier.py` | 記録と回収 | 状態の寿命、活動、API失敗を記録する。StopFailureは出力で遮断・通知できず、利用上限の再開予約だけを既存modへ渡す |
@@ -55,12 +55,12 @@ TSの反復抑止は既存modの寿命に合わせたMapを使う。
 
 UserPromptSubmitの180秒ごとの固定手順の再配送は撤去した。
 新しい発話の意味を判断する必要性と、同じ一般手順の再注入が必要なことは別であり、定期再注入の追加便益を示す観測を欠いたためである。
-一般手順は`agent-toolkit:atk-mode/playbooks/user-utterance.md`の既存規範へ保持する。
+一般手順は`agent-toolkit:interpret-user-input/SKILL.md`の既存規範へ保持する。
 
 ### 事前に防ぐ型と遮断後に対処する型
 
 blockとwarnは、実行主体が操作の前に条件を満たす事前に防ぐ型と、hookが判定を担い通知が解消手段を示す遮断後に対処する型に分け、費用の小さい型を選ぶ。
-規定の本文は`agent-basics/skills/writing-standards/references/claude-hooks-block-warn.md`にある。
+規定の本文は`agent-basics/skills/agent-document-standards/references/claude-hooks-block-warn.md`にある。
 事前に防ぐ型の費用は、対象の操作のたびに規範が求める事前工程の呼び出しの合計である。
 遮断後に対処する型の費用は、実際の遮断回数に、遮断された呼び出しと通知に従った取得の分を掛けた量である。
 CodexのBash全文取得は、閾値が出力上限から導かれていなかった間、SKILL.mdなどを読む前に`wc -l`・`wc -c`で行数と容量を測る事前工程を操作のたびに生んでいた。
@@ -94,4 +94,4 @@ hookの静的な解析はシェル構文、作業ディレクトリの遷移、�
 
 2026年10月1日、3日、5日および6日の各節が維持するとした「規範の想起を目的とするチェックをhookに置かない」方針は、この旧基準（元へ戻せない結果を防ぐものだけを残す）から導かれた。
 旧基準は2026年10月2日のユーザー指示で現行の費用比較へ改められた。
-以後の採否は`agent-basics:writing-standards`の`agent-basics:writing-standards/references/claude-hooks-block-warn.md`「遮断・警告フックの成立条件」で判定する。
+以後の採否は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断・警告フックの成立条件」で判定する。

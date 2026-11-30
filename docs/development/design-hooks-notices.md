@@ -10,7 +10,7 @@ Claude Codeのメインへ返す`SessionStart`の通知へ、入力の`session_i
 `startup`・`resume`・`clear`・`compact`・`fork`の各入力で現行の値を通知し、managed-tempの作成の成否と独立に結合する。
 入力に無い値は推測で補わず、既存の取得手段として`CLAUDE_CODE_SESSION_ID`と`session-review-evidence --claude-session-id`を案内する。
 委譲先とCodexは対象外とし、委譲先自身の会話と委譲元から受け取る証拠の識別子を混同させない。
-取得元の規範は`agent-toolkit/skills/atk-mode/playbooks/host-claude-code.md`「自身の会話の記録」に集約し、記録を使う消費文書は同節を参照する。
+取得元の規範は`agent-toolkit/skills/host-claude-code/SKILL.md`「自身の会話の記録」に集約し、記録を使う消費文書は同節を参照する。
 入力の記録パスが実在しない場合は、同じsession IDのメイン記録を既存の解決処理で1件へ定める。
 開始時と別のディレクトリでの再開により入力が実在しないパスを示した観測へ対応する。
 入力項目とmatcherの典拠は公式の[Hooks reference](https://code.claude.com/docs/en/hooks)「Common input fields」「SessionStart」で、2026年10月13日にClaude Code 2.1.296の環境で確かめた。
@@ -90,7 +90,7 @@ Stopでは途中の送達の有無で最後の回答を止めない。
 時刻が必要な時は、受領側が観測する。
 現在時刻は`date`で得る。
 過去のツール操作（`send_to_user`による送信など）の時刻は、`atk run-script session-review-evidence -- <会話の記録> --tool-calls`で記録位置を探し、`--detail <record>:<line>`で記録時刻を引く。
-ユーザー発話の記録位置は`--user-events`で探す（`agent-toolkit:atk-mode/references/session-records.md`「本文の検索」）。
+ユーザー発話の記録位置は`--user-events`で探す（`agent-toolkit:review-session/references/session-records.md`「本文の検索」）。
 どれも記録の時刻であり、元の受付や表示の時刻そのものではない。
 作業契約のファイルの更新時刻はこの記録時刻とは別の値であり、要る時はファイルの更新時刻を見る。
 バックグラウンドタスク完了の自動通知で始まったターンの定型案内（`_hooks/user_prompt_submit.py`）は、完了通知のたびに同じ文面が出る。

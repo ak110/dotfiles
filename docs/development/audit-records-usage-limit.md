@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/atk-mode/references/usage-limit.md：利用上限の予告・猶予通知への対応：2026年10月14日
+## agent-toolkit/skills/report-to-user/references/usage-limit.md：利用上限の予告・猶予通知への対応：2026年10月14日
 
 - 観測日: 2026年10月14日（起草時の観測報告に基づく記録）
 - 観測した版数: Claude Code 2.1.299
@@ -32,7 +32,7 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
 元のtranscriptの絶対パスが分かる場合は、`--claude-session-id`の指定を`--transcript '<transcriptの絶対パス>'`へ置き換えられる。
 引数の定義と記録が見つからない場合の診断は`atk run-script session-review-evidence -- --help`で確認する。
 
-## agent-toolkit/skills/atk-mode/playbooks/process-wi-all-repos.md：登録集合：2026年11月12日
+## agent-toolkit/skills/process-wi/references/process-wi-all-repos.md：登録集合：2026年11月12日
 
 - 観測日: 2026年11月12日
 - 観測した版数: agent-toolkit 2.257.0、実装commit 784f3126c
@@ -41,4 +41,4 @@ atk run-script session-review-evidence -- --claude-session-id '<対象session ID
   `process_loop_session_lifecycle_test.py`の停止・再開の合成プロセス試験も参照する。
   稼働中のprocess-loopのargvにはresume指定が無い通常起動を観測した。
   実稼働中の統括を停止する実験と自然発生する利用上限からの復帰は実施していない
-- 現行版の巡回の終了前検収は`agent-toolkit/skills/atk-mode/playbooks/process-wi-all-repos-results.md`「結果と終了」、CLIの起動・終了と再開予約は`_atk/wi/process_loop.py`の`_run_loop`で確かめる
+- 現行版の巡回の終了前検収は`agent-toolkit/skills/process-wi/references/process-wi-all-repos-results.md`「結果と終了」、CLIの起動・終了と再開予約は`_atk/wi/process_loop.py`の`_run_loop`で確かめる

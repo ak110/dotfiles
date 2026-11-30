@@ -23,12 +23,12 @@ WI処理の運用形態、登録と回答、振り返りからの投入の流れ
 省略時の値と行が無い場合の解釈は`<役割名>.subagent.md`が定め、`<役割名>.parent.md`はその省略時の値と異なる場合だけ送信する。
 この分離は値の二重所有を避けるための契約であり、`start`の`cwd`や委譲先がGitから得る値を送信一覧へ再掲しない。
 
-委譲の継続可否条件は`agent-toolkit/skills/atk-mode/playbooks/delegation-recovery.md`「継続と新規起動」だけで定め、他の文書へ再掲しない。
-`agent-toolkit/skills/atk-mode/roles/exec.parent.md`は工程順と渡す入力だけを定め、判定条件は同節を参照する。
+委譲の継続可否条件は`agent-toolkit/skills/delegate/references/delegation-recovery.md`「継続と新規起動」だけで定め、他の文書へ再掲しない。
+`agent-toolkit/skills/delegate/roles/exec.parent.md`は工程順と渡す入力だけを定め、判定条件は同節を参照する。
 同じ判定条件を複数の文書へ複製した結果、暫定修正で1文書だけが旧規定のまま残り、実装担当が矛盾を報告する事象が発生したためである。
 
-サブエージェントを起動する手順は、`<役割名>.parent.md`と`<役割名>.subagent.md`のペアへ分け、委譲先の所在にかかわらず`agent-toolkit/skills/atk-mode/roles/`へ置く。
-複数の手順書から同じ役割を起動する場合も、いずれの委譲元も`agent-toolkit:atk-mode/roles/<ファイル名>`という同じ形式で参照先を解決できる。
+サブエージェントを起動する手順は、`<役割名>.parent.md`と`<役割名>.subagent.md`のペアへ分け、委譲先の所在にかかわらず`agent-toolkit/skills/delegate/roles/`へ置く。
+複数の手順書から同じ役割を起動する場合も、いずれの委譲元も`agent-toolkit:delegate/roles/<ファイル名>`という同じ形式で参照先を解決できる。
 `<役割名>.parent.md`は起動手順、渡す入力、受領する報告と検収条件だけを持ち、委譲先固有の作業手順を複製しない。
 `<役割名>.subagent.md`は責務、入力、実行手順および出力形式だけを持ち、委譲元の割当・認可判断を複製しない。
 却下した代替案は、`<役割名>.subagent.md`を各スキルの`references/`配下へ置く案である。
@@ -41,7 +41,7 @@ WI処理の運用形態、登録と回答、振り返りからの投入の流れ
 同じ規範本文を複数の資料へ複製することになり、定義の単一性を失うためである。
 
 失敗・拒否・上限超過・遮断のときだけ実行する回復手順は異常が起きたときに読み手へ届く手段へ置く。
-異常の有無にかかわらず全文を読む文書には起動契機だけを残す（`../../agent-basics/skills/writing-standards/references/agent-documents-additions.md`「失敗時の回復手順」）。
+異常の有無にかかわらず全文を読む文書には起動契機だけを残す（`../../agent-basics/skills/agent-document-standards/references/agent-documents-additions.md`「失敗時の回復手順」）。
 この配置の根拠は常時の文脈に置いた失敗の教訓が平常時の成績を下げるという報告である。
 論文arXiv 2610.02994は、失敗の教訓を常時の文脈から除くとWebShopとMind2Web Replayの成績が上がったと報告する。
 評価したモデルはQwen3.5-9BとGPT-OSS-120Bに限られるため、規範側は努力目標として扱う。
@@ -50,11 +50,11 @@ WI処理の運用形態、登録と回答、振り返りからの投入の流れ
 
 作業ツリー内のファイルは通常の手段で扱い、外部の認証情報を参照する場合は実体の位置で内外を判定する。
 実行時に必要な場面を各スキルの`description`で示す。
-手順本文は入口`agent-toolkit:atk-mode`の表から選ぶ手順書と場面別スキルにまとめ、作業に要らない長文を読む工程を減らす。
+手順本文は場面別のスキルにまとめ、作業に要らない長文を読む工程を減らす。
 委譲の親子契約は前節の境界に従って`roles/`へ置く。
-入口の表が操作・判断の条件ごとに読む手順書を示し、スキル起動は`description`から判定する。
+入口`agent-toolkit:atk-mode`のスキルの地図が場面ごとに動くスキルを示し、スキル起動は`description`から判定する。
 
-第三者が読む外部サービスへ起草した文面を投稿する前には`agent-toolkit:atk-mode/playbooks/review-external-writes.md`を用いる。
+第三者が読む外部サービスへ起草した文面を投稿する前には`agent-toolkit:review-external-writes/SKILL.md`を用いる。
 本人が外部サービスへ提出する申請・規約上の申告の文面も、本人へ渡す前に同じ手順で確かめる（主体・処理の場所・送り先・保持の記述が実際の運用と違う申請文を、2回訂正してから渡した事例による）。
 投稿する主体が文面、投稿先、目的と根拠の所在を確定し、読み取り専用の投稿前レビュー担当へ文脈を持たない読者の観点で内容の確認を依頼する。
 投稿前レビュー担当は文面の採否と投稿認可を持たず、投稿主体が指摘を反映して送信する。

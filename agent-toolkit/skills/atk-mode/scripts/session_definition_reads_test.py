@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 import session_review_prepare as prepare
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import state_paths, task_documents
 from agent_toolkit._testing import session_evidence_support as support
 
 _ROLE_PATH = "/plugin/share/reader-fit-review.subagent.md"
@@ -765,7 +765,7 @@ _POSSIBLE_DEFINITION_READS = [
     "cat /p/**",
     "cat $HOME/share/*",
     "cat agent-toolkit/share/*",
-    "cat agent-toolkit/skills/atk-mode/roles/*",
+    f"cat agent-toolkit/{task_documents.ROLE_DOCUMENT_DIRECTORY}/*",
     "f=$(ls share/*); cat $f",
     'while read f; do cat "$f"; done < list',
     "cat $f; f=a.md",
@@ -779,7 +779,7 @@ _POSSIBLE_DEFINITION_READS = [
     'cat "$ROLE_PATH"',
     "cat docs/$f.md",
     "cat $(resolve /p/x.subagent.md)",
-    'cat "$W/agent-toolkit/skills/atk-mode/roles/add-wi.subagent.md"',
+    f'cat "$W/agent-toolkit/{task_documents.ROLE_DOCUMENT_DIRECTORY}/add-wi.subagent.md"',
     'x=$(cat "$f")',
     'env -u X cat "$f"',
     "$CAT /p/x.subagent.md",

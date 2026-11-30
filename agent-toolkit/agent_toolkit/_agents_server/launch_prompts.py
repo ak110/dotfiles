@@ -1,4 +1,4 @@
-"""委譲先へ渡す起動の本文を`skills/atk-mode/playbooks/subagent.md`から切り出し、起動条件ごとに組み立てる。"""
+"""委譲先へ渡す起動の本文を`skills/delegate/references/subagent.md`から切り出し、起動条件ごとに組み立てる。"""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ TASK_MODEL_TYPES = {
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-SUBAGENT_PLAYBOOK = PLUGIN_ROOT / "skills" / "atk-mode" / "playbooks" / "subagent.md"
+SUBAGENT_PLAYBOOK = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 """全modeと全backendの起動の本文の原本。見出しと標識で節を切り出す。"""
 
 
@@ -201,7 +201,7 @@ def auto_resume_notice() -> str:
 
 ADVICE_REQUEST_NOTICE = _normative(
     "この委譲先は、自分を起動した直上の委譲元へ技術的な助言を依頼できる。\n"
-    "助言依頼を出す条件と手順は`agent-toolkit:atk-mode/playbooks/advice-request.md`にある。"
+    "助言依頼を出す条件と手順は`agent-toolkit:delegate/references/advice-request.md`にある。"
     "助言依頼を検討するときに、この資料の全文を読め。",
     kind="advice-request",
 )

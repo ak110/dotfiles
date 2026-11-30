@@ -15,9 +15,9 @@ description: >
 テストは書いた場合だけを確かめ、形式検証は宣言した範囲の全ての場合（モデルの全ての手順の順序、上限までの全ての入力）を確かめる。
 性質ベース試験のように生成した例で反例を探す方法は、全ての場合を確かめないため形式検証と区別し、反例探索として手段の比較に含める。
 本スキルは、検証する箇所とツールを選んで性質を確かめ、次の担当者が再実行と追従に使うプロジェクトのスキルを残す手順と、コードの変更後に検証を追従させる手順を定める。
-検査が働く証拠には原則6（`agent-basics:writing-standards/references/quality-principles-verification.md`）を適用する。
-保証の範囲の言い方には原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）を適用する。
-反例の扱いには原則5（`agent-basics:writing-standards/references/quality-principles-deviation.md`）を適用する。
+検査が働く証拠には原則6（`agent-basics:quality-principles/references/verification.md`）を適用する。
+保証の範囲の言い方には原則3（`agent-basics:quality-principles/references/facts.md`）を適用する。
+反例の扱いには原則5（`agent-basics:quality-principles/references/deviation.md`）を適用する。
 使うかどうかはプロジェクトごとに選ぶ。
 
 ## 当てるかの判定

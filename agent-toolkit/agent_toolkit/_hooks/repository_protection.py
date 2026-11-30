@@ -30,13 +30,13 @@ def _guidance(repo_id: str, edit: str | None) -> str:
     quoted = shlex.quote(repo_id)
     if edit == "awi":
         return (
-            "直接編集せず、`agent-toolkit:atk-mode/playbooks/wi-drafting.md`を全文読んでください。"
+            "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。"
             f"同書の手順に従い、対象リポジトリに`{repo_id}`を指定してAWIを投入してください（cloneは不要）。"
         )
     if edit == "deny":
         return "編集せず、必要な変更をユーザーへ報告してください。"
     return (
-        "未登録のため、`agent-toolkit:atk-mode/playbooks/confirmation.md`"
+        "未登録のため、`agent-toolkit:confirm-with-user/SKILL.md`"
         f"「未登録リポジトリの編集」に従って登録を確認してください。"
         f"承認後に`atk config repos add {quoted} --edit allow`を実行してください。"
     )

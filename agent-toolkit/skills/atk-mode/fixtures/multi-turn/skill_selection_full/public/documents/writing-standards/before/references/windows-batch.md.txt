@@ -2,7 +2,7 @@
 
 Windowsのバッチファイルを書く担当が文字コードと改行を対象環境に合わせ、ユーザーが互換性を要する環境で意図どおりに処理を実行できるようにする。
 cmd.exeで実行するバッチファイル（`.cmd`、`.bat`）を作る時と編集する時の、採用の判断と文字コード・改行の扱いを示す。
-原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）の適用として、cmd.exeに固有の決まりだけを置く。
+原則9（`agent-basics:quality-principles/references/subtraction.md`）の適用として、cmd.exeに固有の決まりだけを置く。
 
 ## 基本構造
 
@@ -14,6 +14,6 @@ cmd.exeで実行するバッチファイル（`.cmd`、`.bat`）を作る時と�
 
 - ファイルはCP932で書く。
   cmd.exeはシステムのACP（日本語のWindowsではCP932）で解析し、`chcp 65001`はコンソールの入出力のコードページだけを変える。
-- 読み書きは`agent-basics:writing-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い、`iconv`の文字コード名は`cp932`にする。
+- 読み書きは`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い、`iconv`の文字コード名は`cp932`にする。
 - `git show`もCP932のバイト列をそのまま出すため、文字化けの回避には使えない。
 - 改行はCRLFにし、`.gitattributes`で`*.cmd text eol=crlf`を指定する。
