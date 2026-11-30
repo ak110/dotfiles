@@ -17,6 +17,8 @@ import sys
 import typing
 import xml.etree.ElementTree as ET
 
+from agent_toolkit._common.json_lines import split_lines
+
 # GitHubは1ステップあたりerrorの注釈を10件まで概要に表示し、超えた分を捨てる。  pyfltr: allow-comment
 MAX_ANNOTATIONS = 10
 MESSAGE_MAX_LINES = 5
@@ -58,7 +60,7 @@ def _limit(summaries: list[str], details: list[str]) -> list[str]:
 
 
 def from_pyfltr_jsonl(text: str) -> list[str]:
-    records = [json.loads(line) for line in text.splitlines() if line.strip()]
+    records = [json.loads(line) for line in split_lines(text) if line.strip()]
     failed = [r for r in records if r.get("kind") == "command" and r.get("status") in _FAILED_STATUSES]
     failed_names = {r["command"] for r in failed}
     details_by_command: dict[str, list[tuple[bool, str]]] = {name: [] for name in failed_names}
