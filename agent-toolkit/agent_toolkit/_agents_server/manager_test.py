@@ -38,6 +38,7 @@ async def test_context_releases_resources_on_every_exit(
         _atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "model", "high")]
     )
     expected = contextlib.nullcontext() if outcome == "success" else pytest.raises(RuntimeError, match="寿命の試験")
+    manager = monitor = heartbeat = None
     with expected:
         async with server_manager.AgentsServerManager(writer) as manager:
             backend = FakeBackend(manager.sessions, "codex")
@@ -57,6 +58,7 @@ async def test_context_releases_resources_on_every_exit(
     assert heartbeat is not None and heartbeat.done()
     assert not writer.path.exists()
     assert writer.schedule not in state._TOUCH_LISTENERS
+    assert manager is not None
     assert manager._record_resources not in state._LIFECYCLE_LISTENERS
 
 

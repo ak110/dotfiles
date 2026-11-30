@@ -459,7 +459,7 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
         super()._check_value(action, value)
 
     @typing.override
-    def parse_known_args(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]  # ty: ignore[incompatible-method-override]
+    def parse_known_args(  # type: ignore[override]  # ty: ignore[incompatible-method-override]
         self,
         args: Sequence[str] | None = None,
         namespace: argparse.Namespace | None = None,
