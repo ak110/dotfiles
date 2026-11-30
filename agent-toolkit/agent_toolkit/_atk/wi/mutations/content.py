@@ -772,6 +772,7 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             _require_unchanged_draft_retry_fingerprint(original, edited)
             if not is_uwi:
                 _require_interactive_awi_metadata(original, edited)
+            verify_target_repo_content(path, edited, normalized_target_repo, edited=True)
         edited = _normalize_agent_edit_source(original, edited)
         invalidate_repo_bound_metadata(original, edited)
         if message is not None or tmp_path is not None:
@@ -797,7 +798,6 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if args.dry_run:
         assert message is not None
         assert args.body_file is not None
-        verify_target_repo_content(path, edited, normalized_target_repo, edited=True)
         try:
             _add.print_draft_openings(
                 [message],

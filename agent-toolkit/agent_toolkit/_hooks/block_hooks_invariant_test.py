@@ -7,7 +7,6 @@
 """
 
 import ast
-import pathlib
 import re
 
 from scripts.verification_scan_rules import scan_files
@@ -36,11 +35,8 @@ def test_block_hooks_are_listed() -> None:
 
 
 def test_pretooluse_block_functions_are_listed() -> None:
-    pretooluse_dir = pathlib.Path(__file__).resolve().parent / "pretooluse"
     found: set[tuple[str, str]] = set()
-    for path in sorted(pretooluse_dir.glob("*.py")):
-        if path.name.endswith("_test.py"):
-            continue
+    for path in scan_files(__file__, "pretooluse"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(

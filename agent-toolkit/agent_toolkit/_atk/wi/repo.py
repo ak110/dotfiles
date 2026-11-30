@@ -293,7 +293,6 @@ def edit_entry(
             content_validator(previous, content)
         if content_transformer is not None:
             content = content_transformer(previous, content)
-        verify_target_repo_content(path, content, normalized_target_repo, edited=True)
         if content_validator is not None:
             content_validator(previous, content)
         if finalized_content is not None:
