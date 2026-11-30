@@ -268,6 +268,9 @@ def test_session_start_guides_main_to_entry_with_one_line(
     )
     for notice in (rules_context.ENTRY_START_NOTICE, rules_context.ENTRY_COMPACT_NOTICE):
         assert output.count(notice) == (1 if notice == expected else 0)
+    reading_guidance = ("両方の出力上限", "連結せず", "未取得の範囲だけ")
+    for requirement in reading_guidance:
+        assert (requirement in output) is (expected is not None and host == "codex")
     if expected is None:
         return
     assert "\n" not in expected and "agent-toolkit:atk-mode" in expected
