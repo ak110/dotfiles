@@ -41,6 +41,6 @@
 ## 5. 過剰出力とトークン消費
 
 - hookの通常パスでは、初回または状態が変化した時に限って案内を返す。
-- エージェント宛てのhook出力は`references/hooks.md`「通知本文の整形」の出力上限と共通の`output_budget`を通す。
+- エージェント宛てのhook出力は`.claude/skills/agent-toolkit-edit/references/hooks.md`「通知本文の整形」の出力上限と共通の`output_budget`を通す。
   異常や遮断の無い通常発火の出力文字数は最小限に抑え、`agent-toolkit/agent_toolkit/_hooks/output_budget_test.py`で監視する。
 - `atk`の機械向け出力は、受け取るエージェントが次の判断に使う行だけを出す。

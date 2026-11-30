@@ -5,11 +5,11 @@
 
 - 実行する側: 「入力」と「公開統合操作」を使い、実装が無い時は「マージなしの統合」に分岐する。
   manifestの最終化のargvは「計画最終化」「AWI行の終了」で確定する。
-- 受け取る側: `process-wi-lanes.md`「統合とAWI終了」の手順で、成果と最終化を確かめる。
+- 受け取る側: `agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」の手順で、成果と最終化を確かめる。
   統合操作の入力・結果はこの資料の契約と比べる。
 
 pushは委譲元が担う。
-専用worktreeとbranchは検収と利用を終えてから`process-wi-lane-resources.md`「レーンworktreeの扱い」で回収する。
+専用worktreeとbranchは検収と利用を終えてから`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」で回収する。
 
 ## 入力
 
@@ -38,13 +38,13 @@ pushは委譲元が担う。
 
 `計画ファイル名一覧`と`完成条件証拠`は全ての計画の分を一度に受け取る配列であり、レビュー単位ごとの成果物の受け渡しはexec-reviewの計画ごとの起動の規定に従う。
 書き込み先は指定された統合先worktreeとする。
-延期の対象（判定の基準は`process-wi-lanes.md`「採否の確定と終了区分」）は統合時に採否を確定せず、`adoptを延期したAWIとcommit`として公開担当へ渡す。
-バージョンの更新による延期は、`process-wi-observation.md`「延期adoptと反映後の観測」に従う。
+延期の対象（判定の基準は`agent-toolkit:process-wi/references/process-wi-lanes.md`「採否の確定と終了区分」）は統合時に採否を確定せず、`adoptを延期したAWIとcommit`として公開担当へ渡す。
+バージョンの更新による延期は、`agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」に従う。
 
 ## 公開統合操作
 
 単一担当の実行契約で実行レビューを受理したレーン担当が統合入力を確定し、本節の操作へ進む（初期選定が複数レーンなら`統合許可`を受けてから進む）。
-レーン担当は`exec`の役割文書（委譲元向け）と`lane-receipt.md`の統合前の検収に受領時の受理記録を使い、レビューの収束、対象のHEAD、採否を確かめてから操作する。
+レーン担当は`exec`の役割文書（委譲元向け）と`agent-toolkit:process-wi/references/lane-receipt.md`の統合前の検収に受領時の受理記録を使い、レビューの収束、対象のHEAD、採否を確かめてから操作する。
 完成条件証拠は、exec-reviewの受理記録の検収基準の受理記録の再利用の条件に従い、変更の影響を受ける条件と未検収の部分だけを検収する。
 全ての計画と今回のWI群、確定した採否と延期を順序付きのmanifestへ保存し、Gitの所有確認、merge、再検証、fast-forward、最終化、選定の統合状態の更新を次の公開操作で行う。
 
@@ -126,7 +126,7 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
 
 ### マージありの統合
 
-複数レーンをまとめる場合は`lane-receipt.md`「統合キュー」を適用し、合成候補の検証と各レーンの最終化を分ける。
+複数レーンをまとめる場合は`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」を適用し、合成候補の検証と各レーンの最終化を分ける。
 
 レビュー済みの成果を保って統合し、mergeの結果を検収して最終化する（診断は「検証結果の警告の判定」で判定する）。
 
@@ -140,7 +140,7 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
    分岐している場合は、レーンworktreeで最新の統合先を通常のmergeで取り込み、既存の実装のOIDを保つ。
    mergeと検証は統合先の排他の外で行い、短い排他の中で準備時の統合先HEADとの一致を確かめてffする。
 5. 統合先が進んだ場合は変更されずに`target_advanced`と終了1が返るので、現在のHEADを`--reviewed-head`へ渡し、`--restart-review`で追加のmergeと検証へ戻る。
-   競合した場合と検証が失敗した場合は、`process-wi-lanes.md`「mergeの競合」「統合後の変更範囲の検証の失敗」へ進む。
+   競合した場合と検証が失敗した場合は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「mergeの競合」「統合後の変更範囲の検証の失敗」へ進む。
 6. Git統合の後は、同じ入力で未完了の計画の保存、WIの終了、選定の更新だけを再開し、未完了の最終化のargvだけを補う場合は`--amend-finalization`を使う。
    通常の統合では旧新のOIDの対応表を作らず、計画と完了済みのWIのIDも更新しない。
    既存の旧方式の途中の記録は`previous_integration`へ保ち、現在の保存済みのHEADを新方式の起点にする。

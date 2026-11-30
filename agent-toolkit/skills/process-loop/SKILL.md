@@ -10,7 +10,7 @@ description: >
 このスキルは、統括が登録リポジトリのWIを巡回して処理し続け、公開・CI検収・利用環境への反映までを同じ会話で回す手順を示す。
 ユーザーか`atk wi process-loop`が名指しした時に使い、対象ごとの選定から公開まではprocess-wiで進める。
 起動・再起動と制御はCLIが担い、統括は以下で候補・担当・公開の結果を確かめる。
-統括の起動形、turn終了、プロセスの終了、再開の契機、稼働中の外部制御を説明・提案・変更する時は、`references/orchestrator-runtime.md`を全文読む。
+統括の起動形、turn終了、プロセスの終了、再開の契機、稼働中の外部制御を説明・提案・変更する時は、`agent-toolkit:process-loop/references/orchestrator-runtime.md`を全文読む。
 engineと起動形ごとに挙動が異なり、本文だけでは取り違えるためである。
 
 ## 巡回する
@@ -31,7 +31,7 @@ engineと起動形ごとに挙動が異なり、本文だけでは取り違え�
    コマンド側で同じ登録の確認間隔（`--alert-interval`、既定1800秒）と`--no-alerts`を判定する。
    省略された場合は失敗なしとは判定せず、手動の確認で代用しない。
    新たに保存したWIもキューの確認に含める。
-   常駐では候補の有無にかかわらず、30分点検の時機に達したら待機の前に`references/orchestrator-runtime.md`「継続中の公開と更新」に従って点検する。
+   常駐では候補の有無にかかわらず、30分点検の時機に達したら待機の前に`agent-toolkit:process-loop/references/orchestrator-runtime.md`「継続中の公開と更新」に従って点検する。
    既存の引き継ぎがあれば、`atk run-script session-review-prepare -- --phase-only --phase-handoff <記録>`で工程の所要を点検する。
    検証の実行記録と各回の終了時のレビュー状態JSONは`--phase-run`、比較できる健全な記録は`--phase-reference-handoff`で渡す。
    レビューの状態は`agents_server`の`show(verbose=True)`から、開始・更新時刻とturn番号を含む結果を使う。

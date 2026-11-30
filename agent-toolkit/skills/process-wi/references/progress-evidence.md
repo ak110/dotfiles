@@ -22,8 +22,8 @@
   専用レーンは所有登録と選定を比べる。
   参照の欠落、判定できない役割・後任、状態の失効・読取上限は未確認とする。
 
-観測の担当・待機・採否は`process-wi-observation.md`「延期adoptと反映後の観測」で決める。
-担当の不足と着手の遅れは`process-wi-all-repos.md`「開始と振り分け」で扱う。
+観測の担当・待機・採否は`agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」で決める。
+担当の不足と着手の遅れは`agent-toolkit:process-wi/references/process-wi-all-repos.md`「開始と振り分け」で扱う。
 
 ## 着手・再開の記録
 
@@ -69,7 +69,7 @@
 統括は枠を必要としない作業を先に進められるか確かめる。
 
 統合の最終化記録にそのWIがあり、統合先について前回取得した追跡先にその変更が含まれていない時は、公開担当の進行を照合する。
-追跡先に含まれるだけではCI・リリース・利用環境への反映を確定せず、`process-wi-publishing.md`「公開状態の検収と再起動」へ渡す。
+追跡先に含まれるだけではCI・リリース・利用環境への反映を確定せず、`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」へ渡す。
 
 現行候補の統合検証、レーンの完了返却、公開担当のCI・反映の中断は、同じ対象の正式な結果から読み取る。
 実行レビューは、現行のレーンの対象版に対応する最新の返却本文か正式原本を使う。

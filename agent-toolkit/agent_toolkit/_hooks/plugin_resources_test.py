@@ -11,9 +11,9 @@ from agent_toolkit._hooks import plugin_resources
 
 def test_skill_reference_includes_an_existing_absolute_path(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(delegated_session.PLUGIN_ROOT_ENV, raising=False)
-    reference = plugin_resources.skill_reference("atk-mode", "SKILL.md")
+    reference = plugin_resources.skill_reference("atk-mode/SKILL.md")
 
-    assert "`agent-toolkit:atk-mode`の`SKILL.md`" in reference
+    assert reference.startswith("`agent-toolkit:atk-mode/SKILL.md`（`")
     quoted = reference.split("（`", 1)[1].removesuffix("`）")
     assert pathlib.Path(quoted).is_absolute()
     assert pathlib.Path(quoted).is_file()
@@ -21,9 +21,9 @@ def test_skill_reference_includes_an_existing_absolute_path(monkeypatch: pytest.
 
 def test_skill_reference_omits_the_path_when_the_resource_is_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(delegated_session.PLUGIN_ROOT_ENV, raising=False)
-    reference = plugin_resources.skill_reference("atk-mode", "references/absent.md")
+    reference = plugin_resources.skill_reference("atk-mode/references/absent.md")
 
-    assert reference == "`agent-toolkit:atk-mode`の`references/absent.md`"
+    assert reference == "`agent-toolkit:atk-mode/references/absent.md`"
 
 
 @pytest.mark.parametrize("value", ["", "relative", "/missing-plugin-root", "wrong-plugin"])
@@ -38,4 +38,4 @@ def test_explicit_invalid_root_is_diagnosed_without_fallback(
         value = str(root)
     monkeypatch.setenv(delegated_session.PLUGIN_ROOT_ENV, value)
     with pytest.raises(PluginRootError, match="資料rootが不正"):
-        plugin_resources.skill_reference("search", "SKILL.md")
+        plugin_resources.skill_reference("search/SKILL.md")

@@ -6,7 +6,7 @@ GitHub Copilotの指摘とDependabotのアラートを、選定と並行して�
 
 - 選定メイン: 未判定を数え、必要なら起動する。
   「自動コードレビュー監査担当の起動と受領」までを使い、要修正を同じセッションで直すかAWIへ渡すかを確定して終える。
-- 監査担当: 「対象」から「判定済みの記録」、`process-wi-dependabot-audit.md`のDependabotアラートと「監査担当の返却契約」を使う。
+- 監査担当: 「対象」から「判定済みの記録」、`agent-toolkit:process-wi/references/process-wi-dependabot-audit.md`のDependabotアラートと「監査担当の返却契約」を使う。
   Git追跡ファイルと履歴は読み取り専用。
   外部への書き込みはこの資料とDependabotの手順に定めた返信・投稿・解決・却下に限る。
 
@@ -16,10 +16,10 @@ GitHub Copilotの指摘とDependabotのアラートを、選定と並行して�
    終了コード0で`counts.reviews`、`counts.threads`、`counts.dependabot`がいずれも0なら監査担当は起動せず、3つの件数を監査を省いた根拠として完了報告へ引き継ぐ。
    1件以上ある場合、終了コードが0以外の場合、JSONや件数を解釈できない場合は、「自動コードレビュー監査担当の起動と受領」で監査担当を起動し、選定と並行して実行する。
    `dependabot.status`が`disabled`か`unauthorized`なら、その状態を完了報告へ引き継ぐ。
-   監査の処置と公開工程の開始の関係は`process-wi-publishing.md`の冒頭にあり、新しく届いたレビューは次回の監査で扱う。
+   監査の処置と公開工程の開始の関係は`agent-toolkit:process-wi/references/process-wi-publishing.md`の冒頭にあり、新しく届いたレビューは次回の監査で扱う。
 2. `atk wi process-loop`は、キューが空でも未判定のDependabotアラートがあれば、AWIを起票せずに`process-wi`を起動する。
-   この場合の候補0件の選定結果は正常として保存し、レーンを起動せずに監査の対応を確定して、`process-wi-publishing.md`「公開対象が無い場合の短絡」を経て終える。
-   修正が必要な項目を同じセッションで直す場合は`process-wi-immediate-fix.md`「即時対応の手順」に従う。
+   この場合の候補0件の選定結果は正常として保存し、レーンを起動せずに監査の対応を確定して、`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開対象が無い場合の短絡」を経て終える。
+   修正が必要な項目を同じセッションで直す場合は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応の手順」に従う。
 
 ## 自動コードレビュー監査担当の起動と受領
 
@@ -216,7 +216,7 @@ Dependabotアラートの取得状態: <取得できた場合は「取得済み�
 3. 判定の記録の読み書きは必ず`atk review-audit`を通す（保存のパスと形式はこのコマンドの仕様に従う）。
    記録先は対象リポジトリの外の状態ディレクトリであり、成果物を変更しない制約の対象の外にある。
    成果物の変更で再判定が必要な指摘は、新しいレビューが別のdatabaseIdで届くため、既存の記録を消さずに再判定の対象になる。
-4. Copilotのレビューの監査を終えたら、同じ実行で`process-wi-dependabot-audit.md`「Dependabotアラート」へ進む。
+4. Copilotのレビューの監査を終えたら、同じ実行で`agent-toolkit:process-wi/references/process-wi-dependabot-audit.md`「Dependabotアラート」へ進む。
 
 返す報告に含める項目: 監査担当は「監査担当の返却契約」の形式で返す。
 選定メインは、監査を省いた根拠の3つの件数か受領した返却と、要修正の項目の処置（今回の修正かAWI）を完了報告へ含める。

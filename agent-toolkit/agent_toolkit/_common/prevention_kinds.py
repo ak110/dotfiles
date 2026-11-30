@@ -1,6 +1,6 @@
 """`再発防止:`の行の先頭に置く対策の種類の語と、その判定。  pyfltr: allow-comment
 
-語の定義元は`agent-basics:bugfix`の`references/prevention.md`「`再発防止:`の行」である。
+語の定義元は`agent-basics:bugfix/references/prevention.md`「`再発防止:`の行」である。
 AWIの原因分析の保存時の検査（`_plan/structure/sections_bugs.py`）で使う。
 """
 
@@ -27,7 +27,7 @@ KINDS_GUIDANCE = (
     + "・".join(f"`{kind}`" for kind in NOT_ADOPTED_KINDS)
     + f"、調査へ引き継ぐ場合は`{UNRESOLVED_KIND}`で始める。"
     "複数の策は`自動検出: <策>。文書: <策>`のように策ごとに語を置く"
-    "（定義元は`agent-basics:bugfix`の`references/prevention.md`「`再発防止:`の行」）"
+    "（定義元は`agent-basics:bugfix/references/prevention.md`「`再発防止:`の行」）"
 )
 
 
@@ -38,7 +38,7 @@ def starts_with_kind(text: str) -> bool:
 RECURRENCE_KINDS = ("未適用", "範囲不足", "効果不足", "読込喪失", "削除", "未配布", "誘発入力")
 """`再発:`の行の先頭に置く、前回の対策が防げなかった理由の区分。
 
-定義元は`agent-basics:bugfix`の`references/recurrence.md`「`再発:`の行」。 pyfltr: allow-comment
+定義元は`agent-basics:bugfix/references/recurrence.md`「`再発:`の行」。 pyfltr: allow-comment
 """
 
 RECURRENCE_NOT_APPLICABLE = "該当なし"
@@ -55,7 +55,7 @@ RECURRENCE_GUIDANCE = (
     + "・".join(f"`{kind}`" for kind in RECURRENCE_KINDS)
     + "のどれかで始め、前回の対策が無い時と、引用が同じ問題の反復を述べていない時は"
     + f"`{RECURRENCE_NOT_APPLICABLE}`で始めて根拠を書く"
-    "（定義元は`agent-basics:bugfix`の`references/recurrence.md`「`再発:`の行」）"
+    "（定義元は`agent-basics:bugfix/references/recurrence.md`「`再発:`の行」）"
 )
 
 

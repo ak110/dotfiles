@@ -3,13 +3,13 @@
 hookの実装・調査では、呼出元のホスト、版、イベント、受信者を決めて、該当する入出力と登録条件を読む。
 版で変わる仕様は、公式資料と観測から確定する（原則3）。
 ホスト固有の上限値と出力契約にはホスト名を書く。
-判定による遮断、警告の選択、通知本文は`claude-hooks-block-warn.md`に従う。
+判定による遮断、警告の選択、通知本文は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`に従う。
 
 ## 公式リファレンス（Claude Code）
 
 一次資料は、公式マーケットプレイス（`anthropics/claude-plugins-official`）の`skill-creator:skill-creator`と`plugin-dev`のスキル、Claude Codeの公式ドキュメント、Codexの<https://learn.chatgpt.com/docs/hooks>である。
 両プラグインは有効化しなくても`~/.claude/plugins/marketplaces/claude-plugins-official/plugins/<プラグイン名>/`から読め、そこに無い仕様と手元の認識と違う点は公式ドキュメントで確かめる。
-公式ドキュメントは`https://code.claude.com/docs/ja/`の各ページ（`hooks.md`、`skills.md`など）で、他のページは索引`https://code.claude.com/docs/llms.txt`の英語版URLの`/en/`を`/ja/`に替えて読む。
+公式ドキュメントは`https://code.claude.com/docs/ja/`の各ページ（hooksやskillsの頁など）で、他のページは索引`https://code.claude.com/docs/llms.txt`の英語版URLの`/en/`を`/ja/`に替えて読む。
 
 ## モデル別の公式プロンプトガイド
 
@@ -152,7 +152,7 @@ Claude Code 2.1.304以降で`cc-plugin-sec-default`が有効な管理環境（Te
 
 ### 遮断の条件と再帰呼び出し対策
 
-遮断と警告の使い分けは`claude-hooks-block-warn.md`「遮断と警告の選択」に従う。
+遮断と警告の使い分けは`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従う。
 `Stop`と`SubagentStop`では、報告の書式・未回収結果・言語などの診断を警告し、通常の終了や応答の配送を止めない。
 委譲先からの返却が空なら、その事実を委譲元へ知らせる。
 

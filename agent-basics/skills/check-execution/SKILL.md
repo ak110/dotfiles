@@ -25,16 +25,16 @@ description: >
 次の条件が成立したら、判断や操作の前にその資料を全文読む。
 条件が成立しない資料は読まない。
 
-- 検証で実行するチェックとテストを選ぶ前と、保存済みの成功を再利用するか再実行するかを決める前は、`references/verification-scope.md`を読む。
+- 検証で実行するチェックとテストを選ぶ前と、保存済みの成功を再利用するか再実行するかを決める前は、`agent-basics:check-execution/references/verification-scope.md`を読む。
   計画の検証コマンドを書く時、計画・前回の実行・CIの記録にある検証コマンドを再利用する時、実行レビューで直接影響範囲を求める時も含む。
   ローカルとCIの分担、直接影響範囲の類型、再実行の条件がそこにある。
-- 実装に着手する直前（ベースコミットを記録する時点）と、テスト・検証・CIの結果を成功時も含めて判定する前は、`references/diagnostics.md`を読む。
+- 実装に着手する直前（ベースコミットを記録する時点）と、テスト・検証・CIの結果を成功時も含めて判定する前は、`agent-basics:check-execution/references/diagnostics.md`を読む。
   警告の帰属と、個別と全体の所要時間の比較も含む。
   変更で生じた失敗と既存の問題を分ける基点の記録、読む出力、合否の判定がそこにある。
-- 受入シナリオ検証の前は、`references/acceptance-scenarios.md`を読む。
+- 受入シナリオ検証の前は、`agent-basics:check-execution/references/acceptance-scenarios.md`を読む。
   エージェント向け文書の試行、操作・故障注入・自動終了の失敗が使う資源の所有者と共有範囲の判定、本番の起動単位からの公開前の観測も含む。
   共有資源を壊さずに試す手順がそこにある。
-- 速度や資源使用量を測る前と、測った数値で採否を決める・報告する前は、`references/performance.md`を読む。
+- 速度や資源使用量を測る前と、測った数値で採否を決める・報告する前は、`agent-basics:check-execution/references/performance.md`を読む。
   測る価値の判定と、比較の条件のそろえ方がそこにある。
 - 要求の結果を観測する手段と環境を選ぶ前は、`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」を読む。
   testing-standardsはテストを書く時に起動するため、テストを書かない検証ではこの節に届かず、観測の境界を誤って保証を広げるからである。
@@ -43,9 +43,9 @@ description: >
 
 ## 実行条件と結果
 
-1. 編集に着手する前に、`references/diagnostics.md`「ベースコミットと変更行への帰属」に従って基点を記録する。
+1. 編集に着手する前に、`agent-basics:check-execution/references/diagnostics.md`「ベースコミットと変更行への帰属」に従って基点を記録する。
 2. 要求を直接観測できる手段と環境を、「資料を読む時機」の検証単位の選定で選ぶ。
-   実際の差分が変えた契約に当たるチェックとテストは`references/verification-scope.md`で選ぶ。
+   実際の差分が変えた契約に当たるチェックとテストは`agent-basics:check-execution/references/verification-scope.md`で選ぶ。
 3. 正規の検証コマンドを選ぶ。
    構築・起動・単発実行の個別ツールを直接呼ぶ前に、作業ディレクトリからリポジトリルートまでのタスクランナー定義と、README・プロジェクト規範の案内を確かめる。
    定義の例は`Makefile`、`mise.toml`、`justfile`、`Taskfile.yml`、`package.json`の`scripts`、`pyproject.toml`のタスクで、ツール固有の設定ファイルが無くても起動方法を持つことがある。
@@ -55,11 +55,11 @@ description: >
 4. 保存の前に、公開仕様から、テストの完全名と個別結果を取得できる出力形式と対象範囲を選ぶ。
    人向けの本文表示と、構造化された診断情報の取得は用途を分ける。
 5. 本書「長いコマンドの起動と回収」に従って実行する。
-6. 結果を`references/diagnostics.md`「読む出力」「合否の判定」で判定する。
+6. 結果を`agent-basics:check-execution/references/diagnostics.md`「読む出力」「合否の判定」で判定する。
 7. 要求ごとに、成功、失敗、未実施、観測不能を分け、成功以外は理由、試した手段、残る限界を既存の検証記録へ残して返す。
    実行や結果の保存ができない環境では、対象と手順、未実行の範囲を整理して返す。
    記録を生成する前に実行基盤が失敗した時は、既存の実行ログを使い、検証手段の改善に必要な情報を保つ。
-8. 修正の後は、結果が変わりうる範囲だけを`references/verification-scope.md`「実行条件と再実行」に従って再実行する。
+8. 修正の後は、結果が変わりうる範囲だけを`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」に従って再実行する。
 
 返す報告に含める項目: 実行したコマンドと検証したcommit、要求ごとの状態、判定に使った出力の所在、再利用した成功と再実行の範囲、所要時間の比較結果。
 

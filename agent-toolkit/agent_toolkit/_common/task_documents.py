@@ -59,7 +59,7 @@ WHOLE_CONTRACT_PREPARATION = (
 ROLE_DOCUMENT_DIRECTORY = "skills/delegate/roles"
 """役割文書と起動・受領契約（`<役割名>.parent.md`）を置く、plugin rootからの相対ディレクトリ。
 
-スキルの配下だけを配置するホストへも役割文書を届けるため、入口スキル`atk-mode`の配下に置く。
+スキルの配下だけを配置するホストへも役割文書を届けるため、委譲を扱うスキル`delegate`の配下に置く。
 """
 _ROLE_DOCUMENT_PARTS = tuple(ROLE_DOCUMENT_DIRECTORY.split("/"))
 

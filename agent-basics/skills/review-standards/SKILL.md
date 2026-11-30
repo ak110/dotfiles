@@ -7,8 +7,8 @@ description: >
   レビュー担当、レビューイーとなる計画担当や実装担当、メインエージェントのいずれも起動する。
 # 編集時の注意点:
 # 本体は目的、役割ごとの資料の選び方、番号付きの手順、両役割に共通する契約だけを持つ。
-# レビュー担当の手順はreferences/reviewer.md、実行レビューの判定はreferences/reviewer-execution.md、
-# 指摘の採否はreferences/reviewee.mdが定める。本文から別の本文の全文を読ませる連鎖を作らない。
+# レビュー担当の手順は`agent-basics:review-standards/references/reviewer.md`、実行レビューの判定は`agent-basics:review-standards/references/reviewer-execution.md`、
+# 指摘の採否は`agent-basics:review-standards/references/reviewee.md`が定める。本文から別の本文の全文を読ませる連鎖を作らない。
 ---
 
 # review-standards
@@ -28,6 +28,8 @@ description: >
 - 指摘を受けた側は、採否を確かめたうえで、指摘全体と変更全体を見直し、原則として2回目で合格できるよう、必要な修正をまとめて行う。
   修正を分けて返すと、起動・読込・検証の費用が往復のたびに増える。
   大幅な作り直しを要する指摘は例外だが、その水準の不足は提出前の自己検収で見つける。
+- レビューイーは指摘ごとに採否と理由を記録する。
+  記録は修正の収束の判定と、採らなかった指摘からレビューと規範の不具合を探す振り返りに使われる。
 - 2回目以降のレビューで指摘が残る、または新しく出るのは、要件が変わった場合を除き、修正の不足・不正確さか、レビューの不足・不正確さのどちらか（または両方）である。
   出た時点でどちらの欠陥かを特定し、その原因を処置する（レビュー担当は再レビューの手順で、レビューイーは同じ指摘の反復の手順で特定する）。
 
@@ -50,15 +52,15 @@ bugfixで期待と原因を確かめ、design-standardsの「設計の判定順�
 
 役割を決めたら、次の資料を判断の前に全文読む。
 
-- 差分の独立した検収と、提案・自分の判断・他の担当の出力の点検では、提出物を読む前に`references/reviewer.md`を読み、「初回レビュー」で原要求の対象と期待する結果を定める。
+- 差分の独立した検収と、提案・自分の判断・他の担当の出力の点検では、提出物を読む前に`agent-basics:review-standards/references/reviewer.md`を読み、「初回レビュー」で原要求の対象と期待する結果を定める。
   提出物を先に読むと、期待する結果が提出物に引きずられるためである。
-- 実装後の独立した検収（実行レビュー）では、加えて`references/reviewer-execution.md`を読む。
+- 実装後の独立した検収（実行レビュー）では、加えて`agent-basics:review-standards/references/reviewer-execution.md`を読む。
   要求と実際の観測の照合と、指摘の9種類の分類がそこにあるためである。
-- 指摘・是正・発見・外部資料に基づく提案の採否を決める時は、`references/reviewee.md`を読む。
+- 指摘・是正・発見・外部資料に基づく提案の採否を決める時は、`agent-basics:review-standards/references/reviewee.md`を読む。
   事象、提案された手段、本人の判断を分け、元の要件と根拠から採否を決め、権限の範囲で直して検証する手順がそこにあるためである。
-- 画面のユーザビリティを判定する前は、`references/reviewer-usability.md`を読む。
+- 画面のユーザビリティを判定する前は、`agent-basics:review-standards/references/reviewer-usability.md`を読む。
   変更後の画面を実際に描画・操作して判定する手順がそこにあるためである。
-- 初回レビューで作成規範を点検する時、指摘がレビュー限定基準に言及した時、独立したレビューを経ずに成果物を完成させる時は、`references/review-only-criteria.md`を読む。
+- 初回レビューで作成規範を点検する時、指摘がレビュー限定基準に言及した時、独立したレビューを経ずに成果物を完成させる時は、`agent-basics:review-standards/references/review-only-criteria.md`を読む。
   作成者が毎回は通読しない基準を、レビューか完成時の自己点検で当てるためである。
 - ロゴ、ワードマーク、ブランドマークとそのアイコン展開をレビューする時は、ui-ux-standardsのロゴの品質基準を使う。
 - 設計に異論がある変更か重要な変更の出荷前に、通常のレビューに加えて複数のモデルに壊させる時は、adversarial-reviewを使う。
@@ -105,7 +107,7 @@ agent-basicsの品質基準のうち該当するスキルと、対象リポジ�
 変更要求・方針・作業項目・計画を検収する時は、その文書自体と、要求が変更する成果物の双方にそれぞれの作成規範を適用する。
 規範の追記案は、案が成立するかと追記自体が必要かを分け、既存の記述の削除・集約で目的を満たせるかを採用前に判断する（agent-document-standardsの「規範追記時の判定」）。
 エージェント向け文書の変更案にも、agent-document-standardsの基準を起草・編集と同じ条件で適用する。
-レビュー担当は初回レビューで作成規範と`references/review-only-criteria.md`を一括して適用し、レビューイーは指摘が同資料に言及した時に全文を読み、言及された基準を適用する。
+レビュー担当は初回レビューで作成規範と`agent-basics:review-standards/references/review-only-criteria.md`を一括して適用し、レビューイーは指摘が同資料に言及した時に全文を読み、言及された基準を適用する。
 
 ## 実害の判定
 

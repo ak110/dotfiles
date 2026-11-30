@@ -5,12 +5,12 @@
 ユーザーが候補を指定した場合も、選定はメイン自身が行う。
 規模や分類で本文から決まらないことだけを調べる。
 根本原因、計画と実装方式、既存実装での充足、採否は実行側の担当が決める。
-選定YAMLの書式と欄の意味は`process-wi-selection-format.md`にある。
-包含・除外理由を尋ねられた時は`process-wi-selection-explanation.md`を使う。
+選定YAMLの書式と欄の意味は`agent-toolkit:process-wi/references/process-wi-selection-format.md`にある。
+包含・除外理由を尋ねられた時は`agent-toolkit:process-wi/references/process-wi-selection-explanation.md`を使う。
 
 方針は次のとおりである。
 監査と追加WIの投入の終了を待たずに、独立した既存候補の選定とレーンの起動を進め、結果が必要な候補だけを待つ。
-レーン数の上限、時間目標、巨大WIの承認は、ユーザーが決めた時間目標の運用である（`process-wi-selection-allocation.md`）。
+レーン数の上限、時間目標、巨大WIの承認は、ユーザーが決めた時間目標の運用である（`agent-toolkit:process-wi/references/process-wi-selection-allocation.md`）。
 配分は着手可能性、成果の依存と書込競合で決める。
 工程の遅れには実績を使って対処する。
 
@@ -28,14 +28,14 @@
    更新実行を特定できない範囲は未確認として記録する。
    独立した選定とレーン起動を検分の終了まで待たせず、成立性に関わる失敗だけを手順2の判断へ渡す。
 4. 警告は正常な案内、安全な保留、是正が必要な不良へ分類し、対象範囲・分類・処置を既存の進捗記録に残す。
-   不良は`process-wi-immediate-fix.md`「即時対応」とWI投入へ、本人の信頼登録などを要する事項はユーザー確認へ渡す。
+   不良は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」とWI投入へ、本人の信頼登録などを要する事項はユーザー確認へ渡す。
    各レーンへは必要な検分結果を共有し、当回のログの取得と確認は1担当へ集約する。
 
 ## 自動コードレビュー監査
 
-対象リポジトリがGitHub上にある場合は、選定を始める前に未判定（pending）の有無を確かめ、必要な監査を`process-wi-review-audit.md`「自動コードレビュー監査担当の起動と受領」に従って起動する。
+対象リポジトリがGitHub上にある場合は、選定を始める前に未判定（pending）の有無を確かめ、必要な監査を`agent-toolkit:process-wi/references/process-wi-review-audit.md`「自動コードレビュー監査担当の起動と受領」に従って起動する。
 監査の終了と追加WIの投入の完了は、独立した既存候補の選定・レーン起動と並行して待つ。
-同じ実行へ追加するWIは、保存結果の正式なファイル名を受領した直後に`process-wi-additions.md`「処理対象WIの追加」へ渡す。
+同じ実行へ追加するWIは、保存結果の正式なファイル名を受領した直後に`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」へ渡す。
 
 ## 明示された目標からの実行
 
@@ -64,7 +64,7 @@
 ## 対象と保存先
 
 1. 対象リポジトリと規範はメインの作業ディレクトリから解決し、選定結果はmanaged-temp直下の`pick-wi.yaml`へ保存する。
-2. `atk lane delete --list`で前回の残存登録と回収結果を確かめ、所有と稼働状態に応じた再判定と再開を`process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」へ渡す。
+2. `atk lane delete --list`で前回の残存登録と回収結果を確かめ、所有と稼働状態に応じた再判定と再開を`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」へ渡す。
 3. レーン識別子は手順2の処置の後に決める。
    新しいレーンには`lane-01`から空いている最小の番号を使い、回収できない登録が作成先を占有している番号は避ける。
    同じ実行への追加選定では、使っている番号とWIの対応を保つ。
@@ -76,14 +76,14 @@
 
 1. 公開対象のリポジトリとベースブランチを明示し、対象forgeの実際のCI状況を確かめる（開始時のCI点検）。
    GitHubでは公開時の検収対象のワークフローごとの直近のrunを、GitLabではベースブランチの直近のパイプラインの識別子、対象SHA、状態、URLを取得する。
-   失敗した実行はジョブとログまで取得し、原因と残工程への影響を評価して、今回の差分と無関係でも`process-wi-immediate-fix.md`「即時対応」へ渡す。
+   失敗した実行はジョブとログまで取得し、原因と残工程への影響を評価して、今回の差分と無関係でも`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」へ渡す。
    CIの状態はpublish-changesのCIの判定（「公開先に対応するCI定義の判定」「CI通過の判定」）で区別し、ログの取得権限は実際に取得して確かめる。
    未終了と実行未登録は、失敗を示す証拠を得てから既存不具合かを判断する。
    認証、ネットワーク、CLIの不備、対象解決の失敗は技術的に回復できるものを回復し、資格情報の準備などユーザーだけが対応できる事項はconfirm-with-userに従って確認し、待たずに進められる作業を続ける。
 2. 通常起動では、次のコマンドで初回の一覧を取得し、全状態・全種別の識別子集合（開始時集合JSON）を新着確認と再開へ引き継ぐ。
-   新着不良・マージ用AWIは`process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で今回の対象と進捗へ対応付け、担当済みの成果を回収する。
+   新着不良・マージ用AWIは`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で今回の対象と進捗へ対応付け、担当済みの成果を回収する。
    常駐では随時点検し、新着の存在だけで公開を止めない。
-   all-reposの統括は、取得した`candidate_file`の保存原本と`readiness`を初回の取得結果として扱う（`process-wi-all-repos.md`「取得済み候補の受領」）。
+   all-reposの統括は、取得した`candidate_file`の保存原本と`readiness`を初回の取得結果として扱う（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「取得済み候補の受領」）。
 
    ```text
    atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --pull --snapshot-output <開始時集合JSONの絶対パス>
@@ -147,7 +147,7 @@
 
 ## レーン分け
 
-調査、分類、レーン分け、内部担当の同時数、上流投入、プロジェクト規範の指定は、`process-wi-selection-allocation.md`の各節を上から実行する。
+調査、分類、レーン分け、内部担当の同時数、上流投入、プロジェクト規範の指定は、`agent-toolkit:process-wi/references/process-wi-selection-allocation.md`の各節を上から実行する。
 
 ## 集合確定直後の処理開始
 
@@ -180,7 +180,7 @@
 ## 保存後のチェック
 
 1. 初回取得の候補一覧と割当に必要なWIの本文から、WIごとの割当・書込対象と着手前に必要な先行レーンを決める。
-   書式は`process-wi-selection-format.md`「選定の生成入力」に従う。
+   書式は`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定の生成入力」に従う。
 2. 最初に取得した同じ対象系統の候補JSONLを渡し、割当を確かめて保存する。
    WI名を限定する起動は`--wi <WI名>`を反復して渡す。
 
@@ -195,7 +195,7 @@
 
 ## 保存後の意味検収
 
-追加選定の入力と保存は`process-wi-additions.md`「処理対象WIの追加」に従う。
+追加選定の入力と保存は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」に従う。
 
 終了コード0は、構文と書き込み予定・レーン関係の機械的な確認だけを示す。
 初回、修正後、追加選定のいずれでも、選定YAMLと元のWI本文（AWIも`atk wi show`で取得する）を読み、次を確かめる。
@@ -208,7 +208,7 @@
 - `導出した新設先`: 要求と配置根拠が元本文と限定調査の現物に対応し、要求範囲を満たす具体化になっている。
 - 重なり: 同じ段階の未統合レーンで共通パスを持つ組は、双方の変更定義が意味上独立している（記録は`レーン間の重なり`の`共通パス`、`レーン1の定義`、`レーン2の定義`、`判定`）。
   別段階では書き込み予定の重複が`先行レーン`へ直接か推移的に反映されている。
-  着手条件と統合順の区別は、`process-wi-selection-format.md`の`レーン順序`に従う。
+  着手条件と統合順の区別は、`agent-toolkit:process-wi/references/process-wi-selection-format.md`の`レーン順序`に従う。
 - 依存と上限: 先行が同一レーンなら後続をその後へ置く。
   複数の稼働レーンを待つ後続は候補数に残し、先行の完了後に再選定する。
   機械算定の候補を既存と新規の割当、先行待ちの未割当と比較する。
@@ -217,7 +217,7 @@
 - `プロジェクト規範の指定`: 指定されたファイルが実在し読み取れる（資料を読んだかの確認は使うレーン担当が行う）。
 - 再開位置: 再開位置が設定されており、その値が`計画なし`でも`反映後の観測だけが残る`で始まる値でもない項目については、作業先の一覧の絶対パスがあり、その`related_wis`（旧形式では`関連WI`）に対象AWIが含まれる。
   `計画なし`の項目は、対象AWIの専用branchかレビュー指摘管理表が残っている。
-  `反映後の観測だけが残る`で始まる値は、AWI本文の末尾の`## 反映後の観測の再開記録`（`process-wi-observation.md`「延期adoptと反映後の観測」が追記する）の`再開区分`が`反映後の観測だけが残る`である項目だけに認め、前述の計画ファイルの確認に代えて、該当節の`計画`と再開位置の`計画:`の一致を確かめる。
+  `反映後の観測だけが残る`で始まる値は、AWI本文の末尾の`## 反映後の観測の再開記録`（`agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」が追記する）の`再開区分`が`反映後の観測だけが残る`である項目だけに認め、前述の計画ファイルの確認に代えて、該当節の`計画`と再開位置の`計画:`の一致を確かめる。
   `計画なし`以外なら同書「反映後の観測の再開記録」の手順で保存元を解決し、対象の実在と`related_wis`（旧形式では`関連WI`）を確かめる。
   再開位置が無い項目は、新しく計画を起草する対象とする。
 - 採否: 不採用の決定と既存実装による充足の確定は、レーン担当へ残されている。

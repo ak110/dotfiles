@@ -3,7 +3,8 @@
 この資料は`atk agents wait`の異常終了、待機を開始できない場合、背景待機の停止、管理サービスの無応答、役割資源のバージョンの相違への対処を示す。
 委譲元は、異常が起きた境界が、待機の起動、待機の実行、管理サービス、役割資源のどこかで節を選ぶ。
 担当のIDと保存済みの結果を保ち、未回収と再配送を区別して回収する。
-平常時は待機の資料（delegation-waiting.md）、MCPサーバー再起動後の継続は継続と復旧の資料（delegation-recovery.md）を使う。
+平常時は待機の資料（`agent-toolkit:delegate/references/delegation-waiting.md`）を使う。
+MCPサーバー再起動後の継続は継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）を使う。
 
 ## 終了コードと呼び出しの失敗
 

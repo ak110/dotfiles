@@ -20,9 +20,10 @@
    管理表を使わない調査の比較と採否は既存の引き継ぎ記録か応答の下書きに残す。
 4. 再レビューでは、個別修正に着手する前にexec-reviewの「反復原因の判定」を行う。
    同じ指摘の反復はreview-standardsのレビューイーの手順で扱い、方式見直しの契機は同じ手順の手順11で判定する。
-5. 実行レビューの初回と再レビューのどちらでも、`review-record-response.md`に従って修正前の採否を記録し、`atk review-table validate <表の絶対パス> --for-repair` で確かめる。
+5. 実行レビューの初回と再レビューのどちらでも、`agent-toolkit:exec-review/references/review-record-response.md`に従って修正前の採否を記録する。
+   記録は`atk review-table validate <表の絶対パス> --for-repair` で確かめる。
    記録が不足していたら該当行で補い、検査が通ってから採用した指摘だけに着手する。
-6. 類似見直しの検索と個別判定を専用の担当へ渡す時は役割`similar-review`で起動し、受け取った結果からの原因の判断と採否は自分が持つ。
+6. 類似見直しの検索と個別判定を専用の担当へ渡す時は役割`similar-review`で起動する。
 7. 採用した指摘とCI記録の失敗はprocess-wiの実装の手順で直してテストし、返却は本書「完了報告」で行う。
    修正の方針で新しい操作・機構・副作用を採用する前に、process-wiの計画準備の受領が挙げる禁止条件と突き合わせる。
    担当種別ごとに次を加える。
@@ -96,14 +97,14 @@
 
 ## 実行レビュー反復での記録
 
-採用した指摘の `検収:` を修正後のHEADで実行し、管理表の応答に `検収結果:` を記録する（`review-record-response.md`）。
+採用した指摘の `検収:` を修正後のHEADで実行し、管理表の応答に `検収結果:` を記録する（`agent-toolkit:exec-review/references/review-record-response.md`）。
 履歴統合でHEADを変えた時は、結果が適用できることを確かめ、履歴統合後の短縮OIDを応答へ反映する。
 
 レビューイーは指摘管理表に登録された全ての指摘に、採否、根拠、対応、検証の証拠を応答として記録する。
 委譲元は`atk review-table show <表の絶対パス> --format=summary --round <対応したround>`の`unanswered_count`が0件であることを確かめる。
 再レビューの要否は指摘の応答とは別に扱う。
 
-応答は`atk review-table respond`で、`review-record-response.md`「レビュー指摘管理表への応答」の操作とラベルに従って記録する。
+応答は`atk review-table respond`で、`agent-toolkit:exec-review/references/review-record-response.md`「レビュー指摘管理表への応答」の操作とラベルに従って記録する。
 
 ## 完了報告
 

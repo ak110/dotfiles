@@ -13,7 +13,7 @@ Claude Code 2.1.292のセッションで、要求本文を`extra_params`へ埋�
 
 再検証では、値に生の改行を含み末尾の引用符を閉じていないJSON文字列を標準のJSONパーサーへ渡すと解析エラーになり、正しくエスケープした同じ本文は解析できることを比べる。
 不正入力をホストへ再送する必要はない。
-現行版でのファイル入力は、公開された`start`のスキーマと`add-wi.parent.md`の入力契約を確認し、要求・共通入力をmanaged-tempへ保存して絶対パスを渡し、起動の終了状態と担当が取得した内容を原文と比べる。
+現行版でのファイル入力は、公開された`start`のスキーマと`agent-toolkit:delegate/roles/add-wi.parent.md`の入力契約を確認し、要求・共通入力をmanaged-tempへ保存して絶対パスを渡し、起動の終了状態と担当が取得した内容を原文と比べる。
 
 ## agent-toolkit/skills/process-wi/references/process-wi-selection-allocation.md：調査とレーン分け：2026年8月31日
 

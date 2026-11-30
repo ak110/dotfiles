@@ -16,27 +16,27 @@ description: >
 
 ## 資料を読む時機
 
-- 起草を始める時は`references/wi-drafting-inputs.md`を読む。
+- 起草を始める時は`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`を読む。
   投入条件、前提と観測の確かめ方、要件と委譲元の判断の分け方、確定の判定、検収の構成の選び方がそこにあり、手順1〜4・6・7の基準になるため。
-- 原因、変更する定義の所有者、対象集合の採否、実現方式を決める時は`references/drafting-decisions.md`を読む。
+- 原因、変更する定義の所有者、対象集合の採否、実現方式を決める時は`agent-toolkit:draft-wi/references/drafting-decisions.md`を読む。
   原因を推測のまま対策を選ぶ誤りと、既存の判断や方針と一致しない案の採用を防ぐ条件がそこにあるため。
-- 通常AWIの本文を書く時は`references/awi-body.md`を、完成条件を書く時は`references/awi-body-completion.md`を読む。
+- 通常AWIの本文を書く時は`agent-toolkit:draft-wi/references/awi-body.md`を、完成条件を書く時は`agent-toolkit:draft-wi/references/awi-body-completion.md`を読む。
   節の構成と分担、直接影響範囲の探し方、完成条件の必要性と観測の基準がそこにあるため。
-- 質問のUWIを書く時は`references/uwi-format.md`を読む。
+- 質問のUWIを書く時は`agent-toolkit:draft-wi/references/uwi-format.md`を読む。
   ユーザーが他のファイルを開かずに回答できる構成と、載せる情報の基準がそこにあるため。
-- 要求や完成条件の出所、承認、`source`、逐語転記、ユーザー専用の記入欄を扱う時は`references/origin-and-approval.md`を読む。
+- 要求や完成条件の出所、承認、`source`、逐語転記、ユーザー専用の記入欄を扱う時は`agent-toolkit:draft-wi/references/origin-and-approval.md`を読む。
   本人が求めた範囲とエージェントが補った条件を原文で分けないと、補った条件を要件として保存してしまうため。
-- 観測した不具合の原因分析をWIへ記録する時は`references/analysis-records.md`を読む。
+- 観測した不具合の原因分析をWIへ記録する時は`agent-toolkit:draft-wi/references/analysis-records.md`を読む。
   バグ単位の分け方と記録先がそこにあるため。
-- 宛先リポジトリが複数ある時は`references/cross-repository-submission.md`を読む。
+- 宛先リポジトリが複数ある時は`agent-toolkit:draft-wi/references/cross-repository-submission.md`を読む。
   代表AWI、依存、移管の手順がそこにあるため。
-- 原稿を保存する前後は`references/wi-saving.md`を読む。
+- 原稿を保存する前後は`agent-toolkit:draft-wi/references/wi-saving.md`を読む。
   dry-run、原要求の検収結果、投入前の読み直し、保存結果の検収の順序と`atk`の引数（公開契約）がそこにあるため。
-- 保存前に原稿の意味を検収する時（付随型の委譲元、専念型の投入前レビュー担当、直接起草するメイン）は`references/draft-semantic-review.md`を読む。
+- 保存前に原稿の意味を検収する時（付随型の委譲元、専念型の投入前レビュー担当、直接起草するメイン）は`agent-toolkit:draft-wi/references/draft-semantic-review.md`を読む。
   起草者から独立して原要求の充足を判定する順序と差戻しの基準がそこにあるため。
-- WI投入担当（`add-wi`）へ要求を渡す委譲元は、起動の前に`references/add-wi-inputs.md`を読む。
+- WI投入担当（`add-wi`）へ要求を渡す委譲元は、起動の前に`agent-toolkit:draft-wi/references/add-wi-inputs.md`を読む。
   起動前の前提と入力欄の定義がそこにあり、担当もその定義で受領するため。
-- `atk wi submit`で投入を移管する時と、独立した投入セッションを務める時は`references/wi-submission.md`を読む。
+- `atk wi submit`で投入を移管する時と、独立した投入セッションを務める時は`agent-toolkit:draft-wi/references/wi-submission.md`を読む。
   受付と取り込み完了の区別、失敗時の再開がそこにあるため。
 
 ## 手順
@@ -48,7 +48,7 @@ description: >
 5. 原因と変更する定義の所有者、対象集合の採否、実現方式を決め、1つの案にする。
 6. 本文を起草する。
 7. 確定を判定し、検収の構成（直接起草か独立した検収か）を選ぶ。
-8. `references/wi-saving.md`の手順で保存する。
+8. `agent-toolkit:draft-wi/references/wi-saving.md`の手順で保存する。
 
 ## 起票目的別の調査出口
 
@@ -72,7 +72,7 @@ description: >
 軽い引き継ぎは、元作業の実装、検証、必要な公開と公開後の操作が完了し、完了報告・終了処理の段階以降に初めて分かった独立した問題に使える。
 問題を観測したメインが通常AWIとして直接起草・保存し、原因の確定、対策の選定、広い類似調査、別の起票担当、独立した投入前レビューは登録の条件から外す。
 本文には、観測した事実と期待との差、発生条件と影響、対象、再取得できる証拠（原記録、診断、実行の識別子）、実施済みの処置、未確定の事項と次に調べる問いを判明した範囲で短く書き、原因の候補は仮説と明記する。
-保存の前に、メイン自身が適用条件、意味、必要な情報と証拠の保存を確かめ、`references/wi-saving.md`の保存前の確認を経て、保存の成功を検収する。
+保存の前に、メイン自身が適用条件、意味、必要な情報と証拠の保存を確かめ、`agent-toolkit:draft-wi/references/wi-saving.md`の保存前の確認を経て、保存の成功を検収する。
 元作業の未達、今回の変更の不良、未回収の実行、進行中の被害への応急処置と証拠の保全は軽い引き継ぎにせずその場で対処し、条件を満たさない問題は即時対応か通常の起票へ戻す。
 工程が進んだことを理由に、既知の未完了事項を新しく見つけた独立の問題へ分類し直さない。
 後続の`process-wi`は原因分析から実装と検証までを担い、調査の未完了だけを起票の不備とはせず、確定済みの事実・処置・ユーザー判断を再利用し、引き継ぎの保存、元作業の完了、問題自体の解消を分けて報告する。
@@ -91,7 +91,7 @@ description: >
 
 新しい通常AWIを起草する前に、要求の名称と主題（外部資料が起点なら資料と実装の名前も）で全状態の既存WIを検索し、本文を読んで比べる。
 起点がユーザーの持ち込んだ新しい主題でも、類似の見直しで見つけた独立の別件でも同じく検索し、既存AWIの更新の依頼では指定された項目を取得して比べる。
-ユーザー自身が要求単位を書いた原稿の整形投入、UWI、移行と復元の作業は対象外とし、回答済みUWIとの整合確認は種別によらず保存前の確認（`references/wi-saving.md`の手順2）で行う。
+ユーザー自身が要求単位を書いた原稿の整形投入、UWI、移行と復元の作業は対象外とし、回答済みUWIとの整合確認は種別によらず保存前の確認（`agent-toolkit:draft-wi/references/wi-saving.md`の手順2）で行う。
 
 ```sh
 atk wi grep --summary-only --state=all --target-repo=<対象リポジトリの絶対パス> --skip-pull -F -- '<語>'
@@ -126,7 +126,7 @@ atk wi grep --summary-only --state=all --target-repo=<対象リポジトリの�
    手順1でまとめる編集対象の重なりがなく、試験や公開案内も共有しない場合は、独立した段階を依存付きの別件にできる。
    その場合も、先行だけの公開で利用でき、各段階を個別に採否・撤回できることが必要である。
 3. 宛先が違う、相手が`processing`などで本文を置き換えられない、または急がない改善と束ねると現に害のある修正や優先度の高い要求が遅れる場合は、1・2に当たる組でも分ける。
-   宛先が違う場合は`references/cross-repository-submission.md`の「独立したAWIへの分割と依存」に従う。
+   宛先が違う場合は`agent-toolkit:draft-wi/references/cross-repository-submission.md`の「独立したAWIへの分割と依存」に従う。
    分けた要求に依存があれば`--depends-on`で指定する。
 4. 重なりも一緒に完成させる必要もない要求は別件にする。
    再発防止と類似見直しの成果も1〜3で判断する。
@@ -136,7 +136,7 @@ atk wi grep --summary-only --state=all --target-repo=<対象リポジトリの�
 本文は対象と目的で組み直し、要求ごとの節で出所、採否、完成条件を判別できるようにする。
 ユーザーの逐語引用は全て保つ。
 結果が競合したら統合前に解消し、技術で決まらない選択は本人に確かめる。
-バグ単位は`references/analysis-records.md`の「バグ単位の分け方」で分ける。
+バグ単位は`agent-toolkit:draft-wi/references/analysis-records.md`の「バグ単位の分け方」で分ける。
 
 既存AWIの更新では、原文・確認回答・起票時の観測から、既存の各成果と追加する各成果の対応先を確かめる。
 明示の指示や認可で変わる部分を分け、主体・行為・適用条件・結果を保てる根拠を既存の成立性の証拠へ残す。

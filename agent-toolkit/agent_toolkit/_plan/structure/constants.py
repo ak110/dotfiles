@@ -422,7 +422,7 @@ CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
     "再発防止": (
         "対策の種類の語で始め、採用する策と変える成果物、同じ害への既存の対策を探した検索の結果。"
         "採らない場合は区分名と理由、"
-        "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（書き方は`references/prevention.md`にある）"
+        "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（書き方は`agent-basics:bugfix/references/prevention.md`にある）"
     ),
     "確認": "直ったことを確かめた方法と結果",
 }
@@ -436,7 +436,7 @@ CAUSE_RECORD_OPTIONAL_LABELS: dict[str, str] = {
 }
 """条件が成立した時だけ加える行の行頭語と、その行に書く内容。
 
-書く内容の定義元は`agent-basics:bugfix`の`references/recurrence.md`である。
+書く内容の定義元は`agent-basics:bugfix/references/recurrence.md`である。
 """
 
 PLAN_PERMANENCE_TABLE_HEADER: tuple[str, ...] = ("知見", "出所", "反映先", "根拠")

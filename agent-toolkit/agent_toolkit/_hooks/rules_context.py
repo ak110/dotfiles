@@ -77,7 +77,7 @@ BACKGROUND_TASKS_DISABLED_NOTICE = (
 """
 
 PLUGIN_ROOT = plugin_resources.plugin_root()
-SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills" / "delegate" / "references" / "subagent.md"
+SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 """委譲先の入口。`agents_server`が起動の本文を切り出す原本と同じファイルである。"""
 SUBAGENT_ENTRY_NOTICE = f"委譲を受けた担当である。作業の前に、委譲先の入口`{SUBAGENT_PLAYBOOK_PATH}`を全文読んでください。"
 """起動の本文を受け取らない委譲先（ホストの組み込みの委譲機能で起動した担当）へ、入口の所在を示す1行。"""

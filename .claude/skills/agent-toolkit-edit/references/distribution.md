@@ -14,12 +14,12 @@
 
 ## 判定基準
 
-公開版のバージョンは、[リリースPRの準備](../../release-dotfiles/SKILL.md#developとmasterのリリース運用)でのみ更新する。
+公開版のバージョンは、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」でのみ更新する。
 `develop`では、`update-dotfiles`がコミット数を付けた開発版（例: `2.322.3.123`）をローカル導入用に生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverも開発版に対応する保持先を使う。
 
 dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案する時も確認する時も `operate-ak110-projects` の個人プロジェクト共通方針に従う。
-同スキルの `references/release-operations.md`「実施」2を読む。
+`operate-ak110-projects/references/release-operations.md`「実施」2を読む。
 プラグインのバージョン付けはSemVerに従わない。
 ほぼ全面的な書き直しや再構築の場合だけMAJORを使い、それ以外は互換性を壊す変更も含めてMINORかPATCHを選ぶ。
 

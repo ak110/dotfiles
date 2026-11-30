@@ -18,11 +18,11 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 
 | 作業・条件 | 読む資料 |
 | --- | --- |
-| 成果物の品質基準を新設・強化する変更の追従（起草・実装・実行レビュー・採用） | `references/norm-followup.md` |
-| 規範を追記・新設・移動する置き場所を選ぶ、置き場所を実行レビューで判定する | `references/norm-layer-map.md`と`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」 |
-| 不具合の原因が過去の対策と同じかを分類する、同じ原因と判定して記録する | `references/recurrence-record.md` |
-| 規範を編集する作業を始める（モデルIDとホストのバージョンの点検） | `references/model-host-audit.md` |
-| `agent-toolkit:atk-mode`の作業`process-wi`の選定工程でAWIごとの`プロジェクト規範の指定`を書く | `references/project-norm-designation.md` |
+| 成果物の品質基準を新設・強化する変更の追従（起草・実装・実行レビュー・採用） | `.claude/skills/edit-dotfiles-norms/references/norm-followup.md` |
+| 規範を追記・新設・移動する置き場所を選ぶ、置き場所を実行レビューで判定する | `.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`と`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」 |
+| 不具合の原因が過去の対策と同じかを分類する、同じ原因と判定して記録する | `.claude/skills/edit-dotfiles-norms/references/recurrence-record.md` |
+| 規範を編集する作業を始める（モデルIDとホストのバージョンの点検） | `.claude/skills/edit-dotfiles-norms/references/model-host-audit.md` |
+| `agent-toolkit:atk-mode`の作業`process-wi`の選定工程でAWIごとの`プロジェクト規範の指定`を書く | `.claude/skills/edit-dotfiles-norms/references/project-norm-designation.md` |
 | 確認するかを決める | `agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」 |
 
 ## 読込表
@@ -48,7 +48,7 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 6. 規範の節の内容を変える時は、ファイル名と節名を個別の固定文字列で`docs/development/`から検索し、その節を現行規定の所在として挙げる記録も同じ変更で直す。
    編集の過程で新たな障害が起きたか方針が確定した場合は、対応する記録を直す。
 7. 工程の担当（その工程を実行する主体）を移す時は、工程名（`実行レビュー`、`実装完了`など）を固定文字列で`agent-toolkit/`、`agent-basics/`、`.claude/skills/`から全件検索し、主体を述べる全ての箇所（例示、別の役割の手順、受領の手順を含む）を新しい担当へそろえる。
-8. 品質規範の改訂後の見直しを姉妹プロジェクトへ広げると判断したら、`operate-ak110-projects`の`references/project-synchronization.md`「台帳への追記」に進む。
+8. 品質規範の改訂後の見直しを姉妹プロジェクトへ広げると判断したら、`operate-ak110-projects/references/project-synchronization.md`「台帳への追記」に進む。
 
 ## 変更した規範の自セッション適用
 

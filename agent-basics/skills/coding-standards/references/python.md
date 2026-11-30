@@ -10,7 +10,7 @@ pytestは「テストコード（pytest）」、解析結果への対応は「�
 ### import・型・docstring
 
 - docstringは原則として省く。
-  パッケージとして配布するライブラリの公開APIは、`implementation-time.md`「コメントの記述粒度」のライブラリユーザー向け説明の例外に従う。
+  パッケージとして配布するライブラリの公開APIは、`agent-basics:coding-standards/references/implementation-time.md`「コメントの記述粒度」のライブラリユーザー向け説明の例外に従う。
   `__doc__`、`inspect.getdoc()`、引数を省いた `@mcp.tool()` などが参照する場合は、明示の引数へ移すか必要な部分だけを残す。
 - `import`は可能な限り`import xxx`の形で最上部に書き、`as`の別名は定着した略称（`np`など）、名前の衝突の回避、互換APIへの差し替えに限る。
 - `@typing.final`のメソッドはサブクラスの都合で外さず、差は抽象メソッドへの委譲などで吸収する。

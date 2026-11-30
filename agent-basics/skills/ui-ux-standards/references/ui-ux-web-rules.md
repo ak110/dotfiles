@@ -2,7 +2,8 @@
 
 Web画面・単体HTMLの実装とレビューで、変更する操作・表示をコードから点検する。
 採用技術は「Web技術の選択」（原則9）、性能は計測結果に対応する箇所（原則3）で決める。
-操作結果は`testing-design.md`「検証単位の選定」のテスト、使いやすさは`ui-ux-topics.md`「完了前の実描画確認」で判定する。
+操作結果は`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」のテストで判定する。
+使いやすさは`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「完了前の実描画確認」で判定する。
 参考資料（[Vercel Web Interface Guidelinesの取得時点の原文](https://github.com/vercel-labs/web-interface-guidelines/blob/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1/command.md)、Impeccableの操作とコンポーネントの基準）を日本語へ再構成し、英語の表記に固有の規則を除いた。
 原典と著作権・許諾表示（MIT License、Apache License 2.0）は[第三者表示](../../../THIRD-PARTY-NOTICES.md)にある。
 
@@ -59,10 +60,10 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
 
 ## アニメーション、画像、パフォーマンス
 
-- 設計は`ui-ux.md`「画面の動き」に従い、Webでは動き軽減を`prefers-reduced-motion`メディア特性で判定し、動かすプロパティは`transform`と`opacity`を優先する
+- 設計は`agent-basics:ui-ux-standards/references/ui-ux.md`「画面の動き」に従い、Webでは動き軽減を`prefers-reduced-motion`メディア特性で判定し、動かすプロパティは`transform`と`opacity`を優先する
 - 画像には幅と高さを指定してCLSを防ぎ、仮想スクロールの採否は件数ではなく実際の描画負荷で決める
 
-改善候補は、`ui-ux-topics.md`「アクセシビリティと性能」の同じ条件での測定から、実測した問題に作用するものだけを採用する。
+改善候補は、`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「アクセシビリティと性能」の同じ条件での測定から、実測した問題に作用するものだけを採用する。
 配信からデータの取得・処理まで同じ利用経路をたどり、遅延・転送量・実行回数への寄与と、運用の負担・データの整合性を比べる。
 
 - 配信量と初期表示: 画像の寸法・形式・優先度、フォントの種類とウェイト、第三者スクリプトの要否と起動の時機、bundleの内訳と遅延
@@ -109,7 +110,7 @@ Webシステムの一部として動くHTML（テンプレートやコンポー�
 例えば設定の引き継ぎを解説する原稿では、「旧設定を読み込んでから保存する。保存後の設定は古いバージョンでは開けない」を本文に置き、「保存形式の違い」の補足だけを展開要素へ移す。
 図あり版では読み込みから保存への流れを本文の後に図で示し、図なし版では同じ本文から補足へ進む。
 両版とも「要点と制約 → 補足」の順にたどれ、補足を閉じたまま操作できるようにする。
-`ui-ux-topics.md`「完了前の実描画確認」では、幅320pxでもこの順で必要情報に到達でき、読み上げ順が成立し、展開要素をキーボードとタッチで開閉できることを確かめる。
+`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「完了前の実描画確認」では、幅320pxでもこの順で必要情報に到達でき、読み上げ順が成立し、展開要素をキーボードとタッチで開閉できることを確かめる。
 
 ### 技術選択の指針
 

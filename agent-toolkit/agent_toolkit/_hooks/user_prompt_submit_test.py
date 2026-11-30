@@ -632,7 +632,7 @@ class TestExampleScopeNotice:
         "例えばアプリ呼び出しの分がチャット画面の消費CRのバッジに表示されないとか？\n"
         "（報告者の勘違いの可能性もあるのでそれも含めて調査して。）"
     )
-    _UTTERANCE_PATH = _SCRIPTS_DIR.parent / "skills" / "interpret-user-input" / "SKILL.md"
+    _UTTERANCE = "interpret-user-input/SKILL.md"
 
     @classmethod
     def _example_bodies(cls, result: subprocess.CompletedProcess[str]) -> list[str]:
@@ -640,7 +640,7 @@ class TestExampleScopeNotice:
         if not result.stdout:
             return []
         context = json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
-        return [body for body in _notice_bodies(context) if "interpret-user-input/SKILL.md" in body] if context else []
+        return [body for body in _notice_bodies(context) if cls._UTTERANCE in body] if context else []
 
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     def test_example_with_investigation_request_receives_notice(self, tmp_path: pathlib.Path, host_fields: dict) -> None:
@@ -741,7 +741,7 @@ class TestExampleScopeNotice:
         output = json.loads(result.stdout)
         bodies = _notice_bodies(output["hookSpecificOutput"]["additionalContext"])
         assert len(bodies) == 2
-        assert "interpret-user-input/SKILL.md" in bodies[0]
+        assert self._UTTERANCE in bodies[0]
         assert "発話の理解" in bodies[1]
 
 

@@ -3,8 +3,8 @@
 対象WIの採否・割当の説明はメインエージェント自身が担当する。
 尋ねられたら、選定を確定した時の結果と判断の根拠で答える。
 確定した集合とレーン割当を保って元の工程へ戻る。
-選定結果の欄の意味は`process-wi-selection-format.md`にある。
-段階の算出は`process-wi-selection-estimates.md`にある。
+選定結果の欄の意味は`agent-toolkit:process-wi/references/process-wi-selection-format.md`にある。
+段階の算出は`agent-toolkit:process-wi/references/process-wi-selection-estimates.md`にある。
 
 ## 回答の材料
 

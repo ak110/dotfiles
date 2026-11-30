@@ -11,11 +11,11 @@ agent-toolkitの規範は、全エージェントへ常に読み込ませるフ�
 
 | 内容 | 置き場所 | 読む契機 |
 | --- | --- | --- |
-| 全ての判断に当てはまる原則の中身、硬い制約、ユーザーの方針、用語集、場面とスキルの地図 | 入口の`atk-mode/SKILL.md`（圧縮の後に付け直される範囲。Claude Codeは約2万文字で切る） | 作業の前と会話の圧縮の後に起動し、以後は常に文脈にある |
+| 全ての判断に当てはまる原則の中身、硬い制約、ユーザーの方針、用語集、場面とスキルの地図 | 入口の`agent-toolkit:atk-mode/SKILL.md`（圧縮の後に付け直される範囲。Claude Codeは約2万文字で切る） | 作業の前と会話の圧縮の後に起動し、以後は常に文脈にある |
 | 1つの場面の手順（ユーザーへの確認と報告、委譲の起動・待機・受領・復旧、commitなど） | その場面を起動条件とする独立したスキルの`<スキル名>/SKILL.md` | descriptionの起動条件が成立した時 |
 | スキルの中で途中の条件が成立した時だけ使う詳細 | そのスキルの`<スキル名>/references/` | 本文が読む時機と理由を示した条件が成立した時 |
 | ホストに固有の操作 | host-claude-codeとhost-codex（差の一覧はrun-commandsが持つ） | そのホストで操作する時 |
-| 委譲先に共通の制約と返却の決まり（委譲先の入口） | `delegate/references/subagent.md` | 委譲先の起動の本文として届く |
+| 委譲先に共通の制約と返却の決まり（委譲先の入口） | `agent-toolkit:delegate/references/subagent.md` | 委譲先の起動の本文として届く |
 | 役割ごとの作業と返却形式、委譲元の起動と検収 | `delegate/roles/<役割名>.subagent.md`、`delegate/roles/<役割名>.parent.md` | 前者は起動の本文として届き、後者は委譲元が起動の前に読む |
 | 実装者だけが使う仕組みの内部の仕様 | リポジトリの`docs/development/` | 配布しない |
 
@@ -33,7 +33,7 @@ Claude Codeの`Agent`ツールの委譲先でスキルが使えるかは確か�
 - OpenCodeのメイン（hookとMCPを登録しない）: 導入時に設定の`instructions`へ登録するファイルが、plugin rootの読み替えと、作業の前と圧縮の後に`agent-toolkit-atk-mode`のスキルを読むことを数行で案内する。
 - `agents_server`の委譲先（全modeと全ホスト）: 起動の本文に委譲先の入口の内容と役割文書が入る。
 - ホストの組み込み委譲機能の委譲先（`Agent`ツール、Codexの`spawn_agent`）: agent-toolkitの本文は自動では届かない。
-  委譲元が依頼文で、委譲先の入口（delegateスキルの`references/subagent.md`）と役割文書の絶対パスを示す。
+  委譲元が依頼文で、委譲先の入口（delegateスキルの`agent-toolkit:delegate/references/subagent.md`）と役割文書の絶対パスを示す。
   Claude Codeでは`SubagentStart`のhookも委譲先の入口の所在を届ける。
 - 常駐のAWI処理と`atk run-skill`: 起動入力の本文に、起動する作業と引数を書く。
 
@@ -47,7 +47,7 @@ Claude Codeの`Agent`ツールの委譲先でスキルが使えるかは確か�
 | 文書 | Claude Codeのメイン | Codexのメイン | `agents_server`の`task`・`delegate` | `agents_server`の`explore`・`write`・`shell` | `Agent`ツールの委譲先 | Codexの組み込み委譲先 |
 | --- | --- | --- | --- | --- | --- | --- |
 | agent-toolkitのスキル（入口を含む） | 届く | 届く | 届く（Antigravityは有効なプラグインから。OpenCodeは自動登録せず、plugin rootの`skills/`から明示的に読む） | Claudeは届かない（`skills=[]`）。Codexは`write`・`shell`だけ（`explore`はプラグイン無効）。Antigravityは届く | 未確認 | 未確認 |
-| 委譲先の入口と役割文書 | 届かない | 届かない | 起動の本文 | 起動の本文（`subagent.md`の通知、「硬い制約」、役割の節、「返却形式の受け渡し」） | 依頼文の指示で読む | 依頼文の指示で読む |
+| 委譲先の入口と役割文書 | 届かない | 届かない | 起動の本文 | 起動の本文（`agent-toolkit:delegate/references/subagent.md`の通知、「硬い制約」、役割の節、「返却形式の受け渡し」） | 依頼文の指示で読む | 依頼文の指示で読む |
 | ユーザーが`~/.claude/rules/`に置いた規範 | 届く（ユーザー規範） | host-codexの読み込み指示（直下の`*.local.md`だけ） | Claudeはユーザー設定の読み込み元、Codexはdeveloper指示、Antigravityは起動・再開の指示、OpenCodeは指示の先頭 | 同左 | 親のメモリー階層（組み込みの`Explore`・`Plan`を除く） | host-codexの読み込み指示（直下の`*.local.md`だけ） |
 | 作業ディレクトリのプロジェクト規範（`AGENTS.md`など） | 届く | 届く | Claude、Codex、Antigravityは届く。OpenCodeは未確認 | Claudeは届かない。Codexは届かない（`project_doc_max_bytes=0`）。Antigravityは届く。OpenCodeは未確認 | 届く（組み込みの`Explore`・`Plan`を除く） | 届く |
 
@@ -84,5 +84,5 @@ agent-toolkitのスキルを書く時の差分である。
 - 会話履歴を継ぐforkは例外であり、選び方と起動はdelegate、Codexの`fork_turns`の指定はhost-codexに従う。
   役割文書を渡す起動は、会話履歴を継がない独立した文脈で行う。
 - 会話履歴、プロジェクトの`AGENTS.md`、hookの通知に規範が含まれる場合も、委譲先に共通の決まりは起動の本文で届ける。
-  委譲先に共通の決まりの原本は委譲先の入口（`delegate/references/subagent.md`）の1つであり、`agents_server`の全modeとCodexとOpenCodeの起動へ同じ原本から届ける。
+  委譲先に共通の決まりの原本は委譲先の入口（`agent-toolkit:delegate/references/subagent.md`）の1つであり、`agents_server`の全modeとCodexとOpenCodeの起動へ同じ原本から届ける。
 - Claude Codeに固有の委譲先向けの記述は、Claude Codeの委譲先だけへ届ける。

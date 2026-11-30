@@ -12,7 +12,7 @@ amend・fixup・autosquash・rebaseで既存の実装commitを変える時は、
    fetchまたは照会の失敗は判定不能として扱う。
    `git log --decorate`は参照の先端にしか印を付けず祖先を検出できないため、判定に使わない。
 2. amendとfixupの対象はpush前のcommitに限る。
-   例外は、publish-changesの`references/ci.md`「原因commitへ取り込む区分」の3条件を操作の直前に全て確かめた場合だけである。
+   例外は、publish-changesの`agent-toolkit:publish-changes/references/ci.md`「原因commitへ取り込む区分」の3条件を操作の直前に全て確かめた場合だけである。
    3条件は共有履歴の書き換えを許す安全境界なので、記憶で判定せず条文を開いて確かめる。
 
 ## 修正方法の選択
@@ -98,7 +98,7 @@ push前で1人の担当が専有する作業ツリーでは、本書「プッシ
 
 ## 失敗時の扱い
 
-`pre_fixup`、`fixup`、`autosquash`、`amend`の各phase名と、続行できない理由を返す形式は、exec-reviewの`references/review-fix.md`「レビュー修正の履歴統合」の実装担当の契約に従う。
+`pre_fixup`、`fixup`、`autosquash`、`amend`の各phase名と、続行できない理由を返す形式は、exec-reviewの`agent-toolkit:exec-review/references/review-fix.md`「レビュー修正の履歴統合」の実装担当の契約に従う。
 この契約を受け取っていない担当は、観測した事実をそのまま委譲元へ報告する。
 
 1. 操作前後の履歴、index、作業ツリーを比べ、変更済みの範囲、差分がどの成果に属するか、公開済みかを確かめる。

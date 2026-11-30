@@ -12,6 +12,7 @@ startup_documents:
 
 # 自動コードレビュー監査担当タスク
 
+自動コードレビューの監査は、Copilotの指摘と依存の脆弱性の警告を放置せず、実害のあるものだけを是正へ回すためにある。
 この担当は、対象リポジトリのCopilot指摘と未判定のDependabotアラートを1回取得し、分類からGitHubと判定済みの記録まで終えて、結果を委譲元へ返す。
 対象の追跡ファイルと履歴はそのままにし、是正とAWIへの記録は委譲元に渡す。
 監査の手順は、起動時に届く `agent-toolkit:process-wi/references/process-wi-review-audit.md`（以下「監査手順」）にある。

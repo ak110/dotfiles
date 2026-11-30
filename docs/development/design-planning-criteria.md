@@ -34,14 +34,14 @@ process-wiでは`pick-wi-check`が選定結果の各WIへ`詳細化要否`を付
 実績は既存の実行記録を参照する。
 前回これらの欄を残した理由は`atk lane integrate`が検証コマンドと採否を読むためと、中断後の再開のためだった。
 統合はmanifestを使い、再開は引き継ぎ記録とcommit履歴で行える。
-保存済みのAWI書式、表付き形式と更に古い形式は、読み取り、`plan-check`、進捗ログの追記、対応commitの記録で受け付ける（`plan-legacy-formats.md`）。
+保存済みのAWI書式、表付き形式と更に古い形式は、読み取り、`plan-check`、進捗ログの追記、対応commitの記録で受け付ける（`agent-toolkit:write-plan/references/plan-legacy-formats.md`）。
 例外なく作成する案は版数などの機械的な差し替えに検討を強いる。
 従来の複数基準を併存させる案は判断の所有者を分散させるため採用しない。
-レーン担当は初版の起草前に`plan-format.md`を全文読む。
+レーン担当は初版の起草前に`agent-toolkit:write-plan/references/plan-format.md`を全文読む。
 
 計画ファイル固有の要件の追加先は同書へ置く。
-要求の書き方の定義元は[計画ファイルの体裁の扱い](concepts-workflows-lanes.md#計画ファイルの体裁の扱い)のとおり`awi-body.md`とその条件別資料の1か所である。
-対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`testing-standards/references/testing-design.md`が所有する。
+要求の書き方の定義元は[計画ファイルの体裁の扱い](concepts-workflows-lanes.md#計画ファイルの体裁の扱い)のとおり`agent-toolkit:draft-wi/references/awi-body.md`とその条件別資料の1か所である。
+対象WIの`## 完成条件`（入口からの操作と期待結果）を実装前の具体化と自己検収の比較元にし、試験選定は`agent-basics:testing-standards/references/testing-design.md`が所有する。
 利用目的と後続行動を入口からの操作と期待結果の対応付けへ含め、要求の字面と内部構造だけで期待結果が決まることを防ぐ。
 別の台帳や専用評価工程を設ける案は、既存の計画・実装・レビューで判断を共有できるため採らない。
 凍結済み計画の書き換えを要件にしない。
@@ -50,8 +50,9 @@ process-wiでは`pick-wi-check`が選定結果の各WIへ`詳細化要否`を付
 明示要件との差を管理する確認状態を新しい表で永続化する案は、既存の確認済み回答とレビュー完了時の判定で要件を満たし、状態の二重管理と別の失敗要因を増やすため採用しない。
 
 知識境界は次のとおり分ける。
-`plan-format.md`、`plan-storage.md`、`plan-legacy-formats.md`は作成された計画が満たす成果物要件だけを持つ。
-要求の書き方は`awi-body.md`とその条件別資料が持ち、計画ファイルの基準へ再掲しない。
+`agent-toolkit:write-plan/references/plan-format.md`と`agent-toolkit:write-plan/references/plan-storage.md`は、作成された計画が満たす成果物要件だけを持つ。
+`agent-toolkit:write-plan/references/plan-legacy-formats.md`も同じく、成果物要件だけを持つ。
+要求の書き方は`agent-toolkit:draft-wi/references/awi-body.md`とその条件別資料が持ち、計画ファイルの基準へ再掲しない。
 `agent-toolkit:write-plan/SKILL.md`は調査から起動形態ごとの終了までの工程制御だけを持ち、成果物契約は作成基準を参照する。
 起動主体は渡す資源の絶対パスを工程の開始時に1回解決し、同じ工程では同じ値を使う。
 解決した資源が実在しなくなった場合は、担当が差し戻し、起動主体が資源を利用する工程を終了する。

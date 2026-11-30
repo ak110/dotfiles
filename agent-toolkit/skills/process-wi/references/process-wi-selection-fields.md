@@ -14,7 +14,7 @@ WI本文、作業を伴うUWIの回答、参照された手順書と限定調査
 `レーン`が`なし`の項目も行を残して`[]`とする。
 
 `書込対象`は初期配分と段階の見積もりに使い、開始後の編集認可はWIの要求を境界とする。
-要求内の追加編集は`implementation.md`「実装」に従い、選定YAMLへの反映を省いて進める。
+要求内の追加編集は`agent-toolkit:process-wi/references/implementation.md`「実装」に従い、選定YAMLへの反映を省いて進める。
 初期配分の見積もりを直す場合は、次の操作で追加・全体チェック・保存を1回で行う。
 
 ```text
@@ -61,7 +61,7 @@ atk run-script pick-wi-check -- <選定YAML> --extend-write-targets <追加YAML>
 `レーンの所要時間`の行の`根拠`には比較した各案の補正後の秒数か、成立しない案の理由がある。
 `全工程の見込み`を持つ旧形式の要約では`全工程の壁時計見込み秒数`と`通常対象の完了見込み秒数`を別に出す。
 
-`見込みの補正`と各レーンの補正前の秒数は、`process-wi-selection-estimates.md`「見込みの補正の算出」で求める。
+`見込みの補正`と各レーンの補正前の秒数は、`agent-toolkit:process-wi/references/process-wi-selection-estimates.md`「見込みの補正の算出」で求める。
 `共有待ちの算定`は、参照した記録から測った値を`実測`、測っていない値を`推定`とする。
 
 `--work-dir`の`pyproject.toml`の`[tool.agent-toolkit.pick-wi-check]`に`target-seconds`（bool以外の正の有限数）がある場合、その値が1回の処理の目標所要秒数となる。
@@ -80,7 +80,7 @@ atk run-script pick-wi-check -- <選定YAML> --extend-write-targets <追加YAML>
 今回処置した項目だけを`統合済み`にし、全項目が統合済みになった時にだけレーンの行も`統合済み`にする。
 既存の先行順序の根拠には、保存済みの統合済み項目との重なりも使う。
 新たな先行指定を求めるのは未統合項目同士に重なりがある場合だけとする。
-資源操作の入力と再開の手順は`process-wi-lanes.md`「統合とAWI終了」にある。
+資源操作の入力と再開の手順は`agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」にある。
 統合済みの相手の詳細記録は省略でき、その相手だけと重なるレーンは同じ段階のまま先行指定なしで開始できる。
 追加WIが既存レーンへ合流した場合は、合流先のレーン行を未統合に戻し、既存項目は統合済みのまま追加項目を未統合とする。
 現形式では追加先のレーン名を直接指定する。
@@ -98,7 +98,7 @@ atk run-script pick-wi-check -- <選定YAML> --extend-write-targets <追加YAML>
 
 ## 選定の生成入力
 
-通常の生成と追加の入力は`process-wi-selection-format.md`「選定の生成入力」（現形式）に従う。
+通常の生成と追加の入力は`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定の生成入力」（現形式）に従う。
 以下は旧形式の保存済み選定へ追加する場合の説明である。
 旧形式の意味判断YAMLには、`選定`、`レーンの所要時間`と、必要な比較値、重なり、続行できない理由を書く。
 各項目の`WI`、`レーン`、`書込対象`、分類、担当モデル、配置根拠、見込み時間、プロジェクト規範の指定はメインが確定する。
@@ -149,7 +149,7 @@ atk run-script pick-wi-check -- <選定YAML> --extend-write-targets <追加YAML>
 
 ## 共通の読取りと重なり
 
-選定結果を読む全ての主体は、`process-wi-selection-format.md`「選定結果の書式」の欄名、省略時の値、省略規則に従う。
+選定結果を読む全ての主体は、`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定結果の書式」の欄名、省略時の値、省略規則に従う。
 英字の旧欄名（`decisions`、`awi`、`lane`、`write_files`など）で書かれた既存の選定結果は、対応する日本語の欄名と同じ意味で読む。
 
 公開工程の規範根拠は「書き込み予定とその変更」に従って専用の欄に置く。
@@ -171,4 +171,4 @@ atk run-script pick-wi-check -- <選定YAML> --extend-write-targets <追加YAML>
 旧形式の詳細記録も読み取れる。
 追加選定では、新旧の組と追加どうしの組のうち必要なものだけを追加側へ記録し、既存の記録を保つ。
 既存レーンへ合流する追加WIと他の既存レーンのWIの組も新旧の組であり、既存の記録はこの組を判定していないため追加側へ記録する。
-追加先のレーン名は`process-wi-additions.md`「処理対象WIの追加」の操作へ直接渡す。
+追加先のレーン名は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」の操作へ直接渡す。

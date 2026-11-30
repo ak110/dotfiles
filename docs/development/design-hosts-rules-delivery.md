@@ -9,9 +9,9 @@ agent-toolkitの規範は、全エージェントへ常に読み込ませるフ�
 委譲先に共通の制約と返却の決まりは`agent-toolkit/skills/delegate/references/subagent.md`に置く。
 置き場所と読む契機の表と、起動区分ごとの配送範囲表は`agent-toolkit/skills/atk-mode/references/agent-documents.md`が持つ。
 
-`SessionStart`フックは、メインへ入口の起動を求める1行だけを出し、委譲先へは圧縮の後に`delegate/references/subagent.md`と役割文書の読み直しを求める1行だけを出す。
-`SubagentStart`フックは、全ホストで`delegate/references/subagent.md`の絶対パスを示す1行を出す。
-`agents_server`の委譲先は、`agent_toolkit/_agents_server/launch_prompts.py`が`delegate/references/subagent.md`から見出しと標識で切り出した節を起動の本文として受け取る。
+`SessionStart`フックは、メインへ入口の起動を求める1行だけを出し、委譲先へは圧縮の後に`agent-toolkit:delegate/references/subagent.md`と役割文書の読み直しを求める1行だけを出す。
+`SubagentStart`フックは、全ホストで`agent-toolkit:delegate/references/subagent.md`の絶対パスを示す1行を出す。
+`agents_server`の委譲先は、`agent_toolkit/_agents_server/launch_prompts.py`が`agent-toolkit:delegate/references/subagent.md`から見出しと標識で切り出した節を起動の本文として受け取る。
 起動の本文には、通常の委譲で使う全体作業契約と、役割文書が宣言した資料の全文も入る（[読込表と起動時の配送](read-triggers-contract.md)「起動時の配送」）。
 委譲先の判定は`agent_toolkit/_common/delegated_session.py`が持ち、`AGENT_TOOLKIT_DELEGATED_SESSION`が`1`の場合と`AGENT_TOOLKIT_OWNER_SESSION`が設定されている場合を`agents_server`の子とする。
 後者を併用するのは、Codex backendがstatusline表示の判定のために子のApp Serverから前者を除くためである。

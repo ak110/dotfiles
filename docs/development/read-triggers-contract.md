@@ -33,7 +33,7 @@ hookと`agents_server`は読込表を解析せず、条件の判定と資料の�
   参照は`<plugin名>:<スキル名>/<相対パス>.md`の形とする。
   `when`は宣言済みの入力名と文字列の値の組であり、起動の入力が全ての組と一致する時だけ資料を入れる。
   解析は`agent-toolkit/agent_toolkit/_common/task_documents.py`の`parse_startup_documents`が行い、形式の誤りは起動前に拒否する。
-- 読込表の読み方は列名から分かるため、`read-method.md`は一律に入れない。
+- 読込表の読み方は列名から分かるため、`agent-basics:writing-standards/references/read-method.md`は一律に入れない。
 - 全体作業契約は、起動の入力が示す記録の全文を同じ形式で入れる（`agent-toolkit/agent_toolkit/_agents_server/launch_requests.py`の`whole_contract_reference`）。
 
 ### 本文の形式

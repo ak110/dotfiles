@@ -3,7 +3,7 @@
 この資料はmanifestで固定した非活動セッションをまとめて振り返り、重複する原因を1つの対策へまとめるbatchの手順を示す。
 起動を求める対話側は「起動」、起動入力を受け取った担当は「分析と保存」へ進む。
 batch担当は対象別の分析、AWI、報告用UWI、分析完了の記録までを担い、処理済み範囲の確定は起動元が担う（「状態定義」）。
-対象別の判断は、同じスキルのreview-session-analysis.mdの工程2〜5の基準を使う。
+対象別の判断は、同じスキルの`agent-toolkit:review-session/references/review-session-analysis.md`の工程2〜5の基準を使う。
 
 ## 起動
 
@@ -40,7 +40,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    済んだ分析はやり直さない。
    作業契約の「確定した判断」に今回使う分析記録の絶対パスを書く。
    圧縮後は通知が示す未完了の対象と、記録の未確定の集計から続ける。
-2. 未完了の対象ごとにreview-session-analysis.mdの工程2〜4を行う。
+2. 未完了の対象ごとに`agent-toolkit:review-session/references/review-session-analysis.md`の工程2〜4を行う。
    記録にある各対象の`conversation_path`を通読し、`reference_document`があれば読む。
    同じ原因をセッション横断で整理し、対象IDと候補IDの組で出典を保つ。
    対象の行に結論と状態（途中・完了。指摘なしも完了）を書いてから、次の対象の`conversation_path`を読む。
@@ -86,14 +86,14 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    未確定の方式を採用済みと書かず、投入前レビューでは観測事実から調査の対象と到達点を定められるかを確かめる。
    draft-wiの「直接起草と独立した検収の選択」に従い、役割文書`wi-draft-review`の投入前レビューを経て保存する。
    原因分析を含む原稿の独立した検収は省かない。
-   全対象の分析と横断の整理の後に全要求を予告し、合格した原稿を保存する（review-session-analysis.mdの「工程5」）。
+   全対象の分析と横断の整理の後に全要求を予告し、合格した原稿を保存する（`agent-toolkit:review-session/references/review-session-analysis.md`の「工程5」）。
    起票時の`source`には`session-review`を指定する。
    処理担当は同書「工程5」に従い、要求・完成条件の各項目の出所と採否の根拠を確かめる。
-   所要時間の目標、計測の起点と終点、超過の分析は、同じスキルのreview-session-cost.mdの「所要時間の分析と改善」にあるbatchの定義に従う。
+   所要時間の目標、計測の起点と終点、超過の分析は、同じスキルの`agent-toolkit:review-session/references/review-session-cost.md`の「所要時間の分析と改善」にあるbatchの定義に従う。
 4. 対象一覧、登録したAWI、見送り、費用確認を対象IDと対応付けて報告の本文を確定する。
    部分分析の対象は、その限界と、欠測の記録ID・物理行・件数も同じ本文に書く。
 5. batchのメインがreport-to-userの工程で、結果を報告用UWI 1件へ保存する。
-   本文は同じスキルのreport-formats-retrospective.mdにある振り返り結果報告の書式で書く。
+   本文は同じスキルの`agent-toolkit:review-session/references/report-formats-retrospective.md`にある振り返り結果報告の書式で書く。
    `source`は`run-skill`、scopeは`agent-toolkit:review-session batch`、本文のfrontmatterは`run_skill_report: true`とし、手順1の報告先を`--target-repo`へ明示する。
    同一実行の報告があれば同じUWIを更新して1件に保ち、完了報告をやり直す場合もこの報告を再利用する。
    同書の終了処理へ進む前に報告の保存を検収し、次の操作で分析の完了を記録する。

@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
+from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import h2_section_bodies
 from agent_toolkit._git import command as git_command
 
@@ -165,7 +166,7 @@ def _role_generation_source(name: str, source: str) -> object:
 
 def _changes_role_generation(root: pathlib.Path, base: str, name: str, change: str) -> bool:
     if name not in _ROLE_GENERATORS and not (
-        name.startswith("agent-toolkit/skills/delegate/roles/")
+        name.startswith(f"agent-toolkit/{task_documents.ROLE_DOCUMENT_DIRECTORY}/")
         and name.endswith(".subagent.md")
         or name == "agent-basics/skills/quality-principles/references/facts.md"
     ):

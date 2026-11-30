@@ -16,9 +16,10 @@ description: >
 
 次の条件が成り立ったら、判断や操作の前にその資料の全文を読む。
 
-- テストコードを書く・レビューする時、検証の手法と網羅範囲を設計・変更・レビューする時、分岐や判定の条件を変える時は、`references/testing.md` と `references/testing-design.md` の両方を読む。
+- テストコードを書く・レビューする時、検証の手法と網羅範囲を設計・変更・レビューする時、分岐や判定の条件を変える時は、`agent-basics:testing-standards/references/testing.md` を読む。
+  同じ場面では `agent-basics:testing-standards/references/testing-design.md` もあわせて読む。
   画面の探索的な試行の要否と、状態遷移・並行処理・認可の検証を決める時も同じである。
-  `testing.md` は試験を書く前の確認、分岐条件の裏付け、失敗と不安定の扱いを、`testing-design.md` は検証単位の選定、期待値の出所、試験の削除・統合を持ち、片方だけでは判断がそろわないため。
-- `@playwright/test`・`playwright`（Playwright Test v1系とPythonバインディング）を使うテストを書く・直す時は、`references/playwright.md` も読む。
+  `agent-basics:testing-standards/references/testing.md` は試験を書く前の確認、分岐条件の裏付け、失敗と不安定の扱いを、`agent-basics:testing-standards/references/testing-design.md` は検証単位の選定、期待値の出所、試験の削除・統合を持ち、片方だけでは判断がそろわないため。
+- `@playwright/test`・`playwright`（Playwright Test v1系とPythonバインディング）を使うテストを書く・直す時は、`agent-basics:testing-standards/references/playwright.md` も読む。
 
 テストを実行して合否を判定する手順はcheck-execution、失敗の原因を調べる手順はbugfixが持つ。

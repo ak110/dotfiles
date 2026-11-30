@@ -446,9 +446,9 @@ title: x
 def test_agent_document_target_paths() -> None:
     assert _plan_format.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/SKILL.md")
     assert _plan_format.is_agent_doc_target_file("agent-toolkit/agents/example.md")
-    assert _plan_format.is_agent_doc_target_file("agent-toolkit/skills/delegate/roles/exec.subagent.md")
+    assert _plan_format.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/roles/exec.subagent.md")
     assert not _plan_format.is_agent_doc_target_file("agent-toolkit/share/plan-review.parent.md")
-    assert _plan_format.is_agent_doc_target_file("agent-toolkit/skills/exec-review/references/review-fix.md")
+    assert _plan_format.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/references/review-fix.md")
     assert not _plan_format.is_agent_doc_target_file("pytools/example.py")
 
 
@@ -464,7 +464,7 @@ def test_agent_document_target_covers_every_layer_and_kind(layer: str, kind_path
     配布物は常時の規範を持たず、規範を入口のスキルの手順書（`playbooks/`）へ置くため、配布物の層ではその所在で判定する。
     """
     if layer == _TOOLKIT_PREFIX and kind_path.startswith("rules/"):
-        kind_path = f"skills/atk-mode/playbooks/{kind_path.removeprefix('rules/')}"
+        kind_path = f"skills/example/playbooks/{kind_path.removeprefix('rules/')}"
     assert _plan_format.is_agent_doc_target_file(f"{layer}/{kind_path}")
 
 

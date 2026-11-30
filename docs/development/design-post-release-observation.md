@@ -6,7 +6,8 @@
 項目をinboxへ戻すと計画からやり直すため、観測だけが残る項目には計画の有無によらず再開区分・実装commit・残る完成条件・観測手段・観測できる最も早い時刻を持つ再開記録をAWI本文へ追記し、次の実行のメインがその最後の記録から観測のみの再開位置を返す。
 計画を持たない項目は引き継ぎ記録が次のセッションへ届かず、AWI本文だけが再開の手掛かりを運べるためである。
 観測できる時刻が先の項目は再処理抑制期限を付けてinboxへ戻し、時刻が不明な項目はprocessingを維持する。
-再開位置は計画の有無によらずAWI本文の再開記録から読む（`process-wi-execution.md`「再開」、`process-wi-observation.md`「反映後の観測の再開記録」）。
+再開位置は計画の有無によらずAWI本文の再開記録から読む。
+読み方は`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」と`agent-toolkit:process-wi/references/process-wi-observation.md`「反映後の観測の再開記録」に従う。
 計画を持つ項目は、必要な時に保存済みの一覧を`atk wi-processing-lists checkout <保存元の絶対パス>`で取得し、出力された絶対パスを使う。
 再開記録の項目は同節に従い、計画の保存先か「計画なし」も記す。
 process-wiの次の実行は実装を重ねず、新プロセスでの観測結果だけを終了へ渡す。

@@ -10,7 +10,7 @@
 観点は`agent-toolkit/skills/exec-review/references/recurrence-self-check-items.md`と、H1宣言を持つプロジェクトの追跡Markdownから収集する。
 配置ディレクトリを前提とする収集は、各プロジェクトの配置変更のたびに同期が必要になるため採用しない。
 原本を持つリポジトリでは対象版の原本を使い、配布版との重複を除く。
-dotfiles固有の項目が生じた時点の配置先は`.claude/skills/develop-dotfiles/references/recurrence-self-check-items.md`とする。
+dotfiles固有の項目が生じた時点で、develop-dotfilesスキルのreferencesへ同じ名前の資料を新しく置く。
 
 品質定義はagent-basicsが所有し、作成側は原則で作成し、初回の実行レビューがレビュー限定基準の詳細点検を担う。
 

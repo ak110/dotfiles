@@ -12,6 +12,6 @@ Windowsのスクリプトを書く担当は、まずPowerShellで必要な環境
 
 - ファイルはCP932で書く。
   cmd.exeはシステムのACP（日本語のWindowsではCP932）で解析し、`chcp 65001`はコンソールの入出力のコードページだけを変える。
-- 読み書きは`encoding.md`「書込ツールの改行・BOM保全」に従い、`iconv`の文字コード名は`cp932`にする。
+- 読み書きは`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い、`iconv`の文字コード名は`cp932`にする。
 - `git show`もCP932のバイト列をそのまま出すため、文字化けの回避には使えない。
 - 改行はCRLFにし、`.gitattributes`で`*.cmd text eol=crlf`を指定する。

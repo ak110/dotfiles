@@ -15,11 +15,11 @@ amend・rebaseなどの履歴の書き換えと、コミットメッセージ・
 当てはまる場面の項目だけを行う。
 
 - 通常のcommit（mergeの競合解消、cherry-pick、revertを含む）は、本書「通常commit」から上から行う。
-- amend、fixup、autosquash、rebaseをする時と、commitがpush済みかを判定する時は、`references/history-rewrite.md`を上から行う。
+- amend、fixup、autosquash、rebaseをする時と、commitがpush済みかを判定する時は、`agent-toolkit:commit-changes/references/history-rewrite.md`を上から行う。
   push済みの判定と統合先の選び方、autosquashの制約がそこにあり、誤ると共有履歴を壊すため。
-- コミットメッセージを書く時（計画やPRの説明へ書くメッセージ案を含む）は、`references/commit-message.md`に従う。
+- コミットメッセージを書く時（計画やPRの説明へ書くメッセージ案を含む）は、`agent-toolkit:commit-changes/references/commit-message.md`に従う。
   typeと`!`の選び方がそこにあるため。
-- Git識別子を報告や記録に書く時と、worktreeや別のリポジトリを指定して操作する時は、`references/git-identifier.md`に従う。
+- Git識別子を報告や記録に書く時と、worktreeや別のリポジトリを指定して操作する時は、`agent-toolkit:commit-changes/references/git-identifier.md`に従う。
   読み手ごとに渡す識別子と、操作時の解決方法がそこにあるため。
 - commitの前の検証は、本書「commitとフックの検証」で選ぶ。
 - 既存の未commitの差分を不採用として捨てる時、一時ブランチや退避物を消す時、委譲先の報告が退避の識別子か複製のパスを示した時は、本書「作業用ブランチと退避物の扱い」に従う。
@@ -43,7 +43,7 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
    サブエージェントは、明示的な許可か、役割`exec`の役割文書（委譲先向け）の手順がある時だけcommitする。
    `git push`は、委譲先へ明示的に指示した場合を除いて委譲元が行う。
 3. 本書「commitの実行前確認」を行う。
-4. メッセージを`references/commit-message.md`に従って書く。
+4. メッセージを`agent-toolkit:commit-changes/references/commit-message.md`に従って書く。
    WIを実装したcommitには、末尾に`WI: <WIファイル名>`の行を付ける（複数WIなら1行ずつ）。
    対応するcommitは`git log --grep "WI: <ファイル名>"`で引く。
    本書「hookの打ち切りと退避の復元」の形でcommitする。

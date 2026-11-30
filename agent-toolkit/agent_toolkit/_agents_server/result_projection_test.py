@@ -62,10 +62,8 @@ def test_lane_completion_guidance_is_specific_to_lane_executors(label: str) -> N
         {"status": "completed", "agent_message": "続行できない区分: owner_input"}, label
     )
     if label.endswith("-exec"):
-        assert result["next_action"] == (
-            "`lane-receipt.md`「実測と判断の検収」を読み、担当の結論が原要求・証拠・現行の方針に合うか確かめてから受理・報告する。"
-        )
-        assert result["read_requirements"] == ["agent-toolkit:process-wi/references/lane-receipt.md#「実測と判断の検収」"]
+        assert result["next_action"] == result_projection._LANE_RECEIPT_ACTION
+        assert result["read_requirements"] == [result_projection._LANE_RECEIPT_DOCUMENT]
     else:
         assert "実測と判断の検収" not in result.get("next_action", "")
         if label.endswith("-review"):

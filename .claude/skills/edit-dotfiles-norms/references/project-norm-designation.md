@@ -19,7 +19,7 @@
   `docs/development/concepts.md`の全文を読む。
   さらに`concepts.md`の該当する決定は見出しから本文へ進み、変更対象の名前で`git log --grep`を検索して同じ害の再発を防ぐ条件をcommit本文から読む。
   読んだ成果は、`.claude/skills/edit-dotfiles-norms/SKILL.md`「既存の方針との照合」が定める守る条件と今回の採否・検証の対応として残す。
-- `references/norm-followup.md`「対象の判定」と「工程と担当」に従い、規範の追従の対象をAWI本文から判定する。
+- `.claude/skills/edit-dotfiles-norms/references/norm-followup.md`「対象の判定」と「工程と担当」に従い、規範の追従の対象をAWI本文から判定する。
   選定時に対象か未判断なら、同資料が指定する公開後の操作の順序を選定に残す。
 
 ### レーンへ渡す

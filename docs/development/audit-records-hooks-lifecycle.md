@@ -38,7 +38,9 @@ Stopの応答だけやホストのtask_notificationだけを、モデルによ�
 Stopで報告の不足を判定する変更（2026年10月4日「fix: 残る報告工程と未発話の報告で停止しないようStopで検出する」、`4862700e1`）の要求を起草した時点で、両ホストの公式Hooks仕様のStopとPostToolUseを確認した。
 資料はCodexが<https://learn.chatgpt.com/docs/hooks>、Claude Codeが<https://code.claude.com/docs/en/hooks>である。
 両ホストのStopは`last_assistant_message`を供給し、`decision: "block"`と`reason`で同じターンを継続する。
-CodexのStopは`hookSpecificOutput`を受理せず、CodexのPostToolUseのBashの`tool_response`は終了コードを含まない出力文字列である（`claude-hooks.md`の既存記録と同じ）。
+CodexのStopは`hookSpecificOutput`を受理しない。
+CodexのPostToolUseのBashの`tool_response`は、終了コードを含まない出力文字列である。
+どちらも`agent-basics:agent-document-standards/references/claude-hooks.md`の既存記録と同じである。
 実装時の作業ホストはcodex-cli 0.160.0とClaude Code 2.1.288である。
 確認した範囲は判定器の契約テストまでである。
 対象は`termination_evidence_test.py`と、受理した報告本文の送達比較の判定である（送達比較は試験ごと2026年10月4日の`fbdcadb56`で撤去した）。

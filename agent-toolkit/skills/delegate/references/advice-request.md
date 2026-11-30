@@ -9,7 +9,7 @@
 
 起動の本文に`atk-auto`要素の`kind="advice-request"`の通知を受け取った委譲先だけが、助言依頼を出せる。
 通知の有無は、`agents_server`が委譲元と委譲先の実モデルの組から決める。
-通知が無い委譲先は本書を使わず、委譲先向けの共通規範（subagent.md）の「確認事項の即時通知」と返却形式だけを使う。
+通知が無い委譲先は本書を使わず、委譲先向けの共通規範（`agent-toolkit:delegate/references/subagent.md`）の「確認事項の即時通知」と返却形式だけを使う。
 
 ## 助言依頼を出す時機
 
@@ -54,7 +54,8 @@
    出力の`conversation_path`が抜粋の保存先で、件数とバイトの上限はwork-contractスキルの「会話の少量取得」で指定する。
    依頼の内容は委譲元が持っているため、記録の全文は読まず、足りない箇所だけを`atk agents show`などで補う。
 2. 助言を返すか担当を巻き取るかを選ぶ。
-   基準は継続と復旧の資料（delegation-recovery.md）の「継続と新規起動」と、待機の資料（delegation-waiting.md）の「停滞の検知と巻き取り」にある。
+   基準は継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）の「継続と新規起動」にある。
+   待機の資料（`agent-toolkit:delegate/references/delegation-waiting.md`）の「停滞の検知と巻き取り」も基準とする。
 3. 助言を返す時は、`agents_server`の`send_message`で同じsessionへ送る。
    決めたい事項への結論と根拠を書き、委譲先が持たない事実（上位の要求、他の担当の成果など）があれば添える。
 4. 委譲先が助言と矛盾する観測を返したら、その観測を確かめてから助言を改める。

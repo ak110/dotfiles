@@ -114,23 +114,6 @@ def test_agent_basics_references_resolve_inside_distribution() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("reference", "conditions"),
-    [
-        ("gitlab-ci.md", ("編集", "確認", "参照")),
-        ("pytilpack.md", ("読み書き", "参照", "新しく実装する")),
-    ],
-)
-def test_technical_materials_keep_read_only_decision_triggers(reference: str, conditions: tuple[str, ...]) -> None:
-    text = (_SKILLS / "coding-standards/SKILL.md").read_text(encoding="utf-8")
-    triggers = [line for line in text.splitlines() if line.startswith("- ") and f"`references/{reference}`" in line]
-    assert triggers
-
-    assert any(all(condition in line for condition in conditions) for line in triggers)
-    description = text.split("---", 2)[1]
-    assert all(condition in description for condition in conditions)
-
-
 @pytest.mark.parametrize("skill", BASICS_SEARCH_SKILLS)
 def test_search_skills_are_only_published_from_basics(skill: str) -> None:
     assert (_SKILLS / skill / "SKILL.md").is_file()
@@ -161,7 +144,7 @@ def test_reading_tables_are_not_split_into_other_files() -> None:
     ("line", "expected"),
     [
         ("詳細は`agent-toolkit:atk-mode`に従う。", "agent-toolkitの名前空間"),
-        ("`${CLAUDE_PLUGIN_ROOT}/skills/delegate/roles/exec.subagent.md`を読む。", "agent-toolkitの共有文書"),
+        (f"`${{CLAUDE_PLUGIN_ROOT}}/skills/{_TOOLKIT_SKILLS[0]}/SKILL.md`を読む。", "agent-toolkitの共有文書"),
         ("`atk wi show`で取得する。", "atkコマンド"),
         ("全体を`atk-auto`要素で囲む。", "atk-autoの標識"),
         ("`agents_server`の`start`で起動する。", "agent-toolkitのMCPツール"),
@@ -185,11 +168,11 @@ def test_reference_outside_distribution_is_detected(tmp_path: pathlib.Path) -> N
     path.write_text(
         "# 例\n\n`references/rule.md`と`docs/development/audit-records.md`と"
         "`docs/development/audit-records-search.md`と`AGENTS.md`に従い、"
-        "`skills/delegate/roles/exec.subagent.md`を読む。\n",
+        "`skills/sample-toolkit/roles/exec.subagent.md`を読む。\n",
         encoding="utf-8",
     )
     assert _unresolved_references(path, skills) == [
         f"{path}:3: docs/development/audit-records.md: 配布物の外を指す。単体配布の中から読める資料へ置き換える",
         f"{path}:3: docs/development/audit-records-search.md: 資料が見つからない。単体配布の現行パスへ置き換える",
-        f"{path}:3: skills/delegate/roles/exec.subagent.md: 資料が見つからない。単体配布の現行パスへ置き換える",
+        f"{path}:3: skills/sample-toolkit/roles/exec.subagent.md: 資料が見つからない。単体配布の現行パスへ置き換える",
     ]

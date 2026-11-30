@@ -6,7 +6,7 @@ import pytest
 from agent_toolkit._atk import run_script
 from agent_toolkit._testing import git_repository
 
-_PLAN_FORMAT = pathlib.Path(__file__).resolve().with_name("plan-format.md")
+_PLAN_FORMAT = run_script.PLUGIN_ROOT / "skills/write-plan/references/plan-format.md"
 
 
 def _documented_plan(repo: pathlib.Path) -> tuple[str, list[str]]:

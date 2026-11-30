@@ -32,7 +32,7 @@
 - 過去のbugfixへのユーザーの言及は作り替えを縛る条件から外し、過去の問題の再発を防ぐ結果は保つ。
 - 規範や計画に書いてあることで充足とせず、実際に有効に機能しているかを確かめる。
   修正のたびに、文言・出し方と検査・構造の効果・弊害・費用を比べる（2026年11月17日のユーザー指示）。
-  再発防止は`prevention.md`「案を比べる」に従い、差分を契機にする確認項目も、文言・出し方や仕組みと同じ軸で比べる。
+  再発防止は`agent-basics:bugfix/references/prevention.md`「案を比べる」に従い、差分を契機にする確認項目も、文言・出し方や仕組みと同じ軸で比べる。
 - 逸脱を報告する前に、今回の事象へbugfixを適用する。
   以前に本文を読んだことは、今回の適用の代わりにならない（2026年11月16日のユーザー指示「問題が起きたなら必ずbugfixスキルで対策・再発防止して」）。
 
@@ -55,7 +55,7 @@
 採用後の効果を判定済みの記録を読み比べると、判断時に文書を思い出すことに頼る型が効果不足の例に繰り返し現れた。
 母集団は調査期間内の判定済みの記録に限り、元の記録はリポジトリ外にある。
 
-- `prevention.md`に、効果不足の型と代わりに選ぶ型を実例の対で置く。
+- `agent-basics:bugfix/references/prevention.md`に、効果不足の型と代わりに選ぶ型を実例の対で置く。
 - `再発防止:`の行は対策の種類の語で始める。
   AWIの原因分析は保存時に検査し、報告の対策の妥当性は意味と根拠で判断する。
   自然文の言い回しを理由にした送達・終了の拒否は行わない。
@@ -65,7 +65,9 @@
 bugfixの`SKILL.md`と確認観点を変える時は、`.claude/skills/agent-toolkit-edit/references/agent-documents.md`「agent-basicsとの責務境界」の確認（確認観点の末尾の失敗例を変更後の本文へ当てる）を行う。
 
 - `SKILL.md`は7つの問い（期待、原因、対策、回帰防止、類似見直し、再発防止、確認）だけで実施できる短い手順とする。
-  確認観点は、条件が成立した時だけ読む6本の資料（`premises.md`、`causes.md`、`similar-review.md`、`recurrence.md`、`prevention.md`、`ci-failures.md`）へ外に出す
+  確認観点は、条件が成立した時だけ読む6本の資料へ外に出す。
+  資料の前半は`agent-basics:bugfix/references/premises.md`、`agent-basics:bugfix/references/causes.md`、`agent-basics:bugfix/references/similar-review.md`である。
+  後半は`agent-basics:bugfix/references/recurrence.md`、`agent-basics:bugfix/references/prevention.md`、`agent-basics:bugfix/references/ci-failures.md`である。
 
 ### 是正を受けたターンの送達と終了
 
@@ -143,5 +145,6 @@ bugfixの`SKILL.md`と確認観点を変える時は、`.claude/skills/agent-too
 
 規範（基準、規約、手順）を足す変更では、同じ変更で既存の成果物から新しい規範への違反を探して直す。
 実行時の規定は`agent-basics:quality-principles/references/subtraction.md`（原則9）にある。
-努力目標の規定を新しく書く記述にだけ適用するとしていた例外（`quality-principles-constraints.md`「規定の区分と標示」、`agent-documents-additions.md`「既存対象への波及」）は、同じ日に撤去した。
+努力目標の規定を新しく書く記述にだけ適用するとしていた例外は、同じ日に撤去した。
+この例外は`quality-principles-constraints.md`「規定の区分と標示」と`agent-basics:agent-document-standards/references/agent-documents-additions.md`「既存対象への波及」にあった。
 履歴から繰り返す誤りを洗い出す手順は`agent-basics:harden-from-history`にあり、各段の対策で既存の同じ型の誤りも直す。

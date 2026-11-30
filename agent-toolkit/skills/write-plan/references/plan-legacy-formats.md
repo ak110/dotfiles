@@ -2,7 +2,7 @@
 
 保存済みの計画は「旧形式の判別」から、該当する節・列・IDを読む。
 受け付ける更新は各形式の節に従う。
-新しい計画はplan-format.mdの現行の形式（frontmatterとH1だけ）で作る。
+新しい計画は`agent-toolkit:write-plan/references/plan-format.md`の現行の形式（frontmatterとH1だけ）で作る。
 読み取りで受け付ける値は`agent_toolkit/_plan/structure/constants.py`の読み取り互換用の定数にあり、`plan-check`は旧形式を処理したうえで現行の形式への移行を促す警告を出す。
 
 既存の計画の旧表記は、後方互換のためそのまま受け付ける。

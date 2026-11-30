@@ -1,8 +1,8 @@
 # 振り返りの一次選別
 
 この資料は振り返りの担当が候補と通読で見つけた事象を、欠陥、費用の改善、正常な操作に分ける基準を示す。
-同じスキルのreview-session-analysis.mdの工程3で使う。
-本書の送り先の「原因と対策」「規範の未適用と目的逸脱」は、review-session-analysis.mdの節を指す。
+同じスキルの`agent-toolkit:review-session/references/review-session-analysis.md`の工程3で使う。
+本書の送り先の「原因と対策」「規範の未適用と目的逸脱」は、`agent-toolkit:review-session/references/review-session-analysis.md`の節を指す。
 
 ## 一次選別
 

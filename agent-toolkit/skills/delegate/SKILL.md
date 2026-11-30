@@ -24,18 +24,18 @@ description: >
 役割文書を持つ委譲は、呼び出し元の起動契約（`<役割名>.parent.md`か呼び出し元の手順書の節）と「`<役割名>.parent.md`を持つ委譲の起動」に従う。
 起動済みの担当の待機・受領・継続だけを行う時は、次の該当する資料へ直接進む。
 
-- 稼働中の委譲先へ追送する時と、依頼文や`引き継ぎ記録先`の行を書く時は、references/delegation-prompt.mdを読む。
+- 稼働中の委譲先へ追送する時と、依頼文や`引き継ぎ記録先`の行を書く時は、`agent-toolkit:delegate/references/delegation-prompt.md`を読む。
   依頼文へ入れてよい要素と重ねて書かない要素の区別、行の形式がそこにあるため。
-- 委譲先のモデルとeffortを選ぶ時と、成果が受入れ基準に届かずモデルかeffortを変える時は、references/model-settings.mdを読む。
+- 委譲先のモデルとeffortを選ぶ時と、成果が受入れ基準に届かずモデルかeffortを変える時は、`agent-toolkit:delegate/references/model-settings.md`を読む。
   工程ごとの設定、本人指定による上書き、引き上げの順がそこにあるため。
-- 完了通知を処理する、待機区間を組む、待機と停滞を判定する時と、待機を開始できないか`atk agents wait`が異常の終了コードで終わった時は、references/delegation-waiting.mdを読む（異常の時はそこから待機の異常の資料へ進む）。
-- 委譲先の完了報告を受領して検収する時と、`気付いた改善点:`を中継する時は、references/delegation-receiving.mdを読む。
-- 既存の担当の継続・交代・再起動、可用性の障害による代替起動、`agents_server`のMCPサーバーの再起動の時と、委譲済みの要求を自分で読む・調べる・回答する前は、references/delegation-recovery.mdを読む（元の担当へ戻すかをそこで決めるため）。
-- 起動結果を失った時、Codex CLIを直接起動する時、会話を引き継ぐforkを選ぶ時は、references/delegation-start-recovery.mdを読む。
-- 委譲先から`助言依頼:`で始まる通知を受けた時と、委譲先として助言を求める時は、references/advice-request.mdを読む。
-- 事象単位の調査を委譲する時と、コンテキスト消費が大きい調査を切り出す時は、references/investigation-delegation.mdを読む。
-- 直接連絡できない別セッションと共有資源の作業を申し送る時は、references/shared-resource-handoff.mdを読む。
-- 自分が委譲先として起動された時は、references/subagent.mdに従う。
+- 完了通知を処理する、待機区間を組む、待機と停滞を判定する時と、待機を開始できないか`atk agents wait`が異常の終了コードで終わった時は、`agent-toolkit:delegate/references/delegation-waiting.md`を読む（異常はそこから先へ進む）。
+- 委譲先の完了報告を受領して検収する時と、`気付いた改善点:`を中継する時は、`agent-toolkit:delegate/references/delegation-receiving.md`を読む。
+- 既存の担当の継続・交代・再起動、可用性の障害による代替起動、`agents_server`の再起動の時と、委譲済みの要求を自分で読む・調べる・回答する前は、`agent-toolkit:delegate/references/delegation-recovery.md`で元の担当へ戻すかを決める。
+- 起動結果を失った時、Codex CLIを直接起動する時、会話を引き継ぐforkを選ぶ時は、`agent-toolkit:delegate/references/delegation-start-recovery.md`を読む。
+- 委譲先から`助言依頼:`で始まる通知を受けた時と、委譲先として助言を求める時は、`agent-toolkit:delegate/references/advice-request.md`を読む。
+- 事象単位の調査を委譲する時と、コンテキスト消費が大きい調査を切り出す時は、`agent-toolkit:delegate/references/investigation-delegation.md`を読む。
+- 直接連絡できない別セッションと共有資源の作業を申し送る時は、`agent-toolkit:delegate/references/shared-resource-handoff.md`を読む。
+- 自分が委譲先として起動された時は、`agent-toolkit:delegate/references/subagent.md`に従う。
 
 - Claude Codeで`Agent`ツールかバックグラウンドタスクを起動する、定期の再確認を設定する、Code Modeでツールを探す時はhost-claude-code、Codexで委譲・待機・状態確認・中断に着手する時はhost-codexに従う。
 - ホストごとの違い（Claude Code、Codex、Antigravity、OpenCode）を比べる時はrun-commandsで確かめる。
@@ -145,12 +145,12 @@ description: >
    Codexで`agents_server`を使えず組み込みの委譲で代える時は、`spawn_agent`に`fork_turns: "none"`を明示する。
 5. 起動時の可用性の障害による候補の切り替えはサーバーに任せる。
    実行中の担当は、経過時間や無応答の長さだけを理由に置き換えず、終了まで観測を続ける。
-6. 通常の委譲が使えず認可の範囲でCodex CLIを直接使う場合は、references/delegation-start-recovery.mdの非対話の直接起動に従う。
+6. 通常の委譲が使えず認可の範囲でCodex CLIを直接使う場合は、`agent-toolkit:delegate/references/delegation-start-recovery.md`の非対話の直接起動に従う。
 
 ### 会話を引き継ぐ委譲
 
 独立文脈レビューでは、委譲元の会話を引き継がず、原要求と成果物を渡す。
-それ以外でforkを選ぶ前に、references/delegation-start-recovery.mdの「会話を引き継ぐ起動」の適用条件を全て満たすか確かめる。
+それ以外でforkを選ぶ前に、`agent-toolkit:delegate/references/delegation-start-recovery.md`の「会話を引き継ぐ起動」の適用条件を全て満たすか確かめる。
 
 ## 送信
 
@@ -175,7 +175,7 @@ description: >
 4. 本書「実行手段」で手段と`mode`を、工程別モデル設定で工程を決め、役割起動では`model_type`を省く。
    設定済みの`write`は今回の執筆に使うようユーザーが指示した場合だけ選び、候補列の直接指定や役割の別工程への上書きは本人指定による上書きの手順に従う。
 5. 書き込みを伴う時は、本書「作業ツリーの保護」で書き込み先と主体を確定する。
-6. 依頼文をreferences/delegation-prompt.mdの「委譲プロンプトの構成」で組み、入れる要素を同書「入力の適格性と追送」で選ぶ。
+6. 依頼文を`agent-toolkit:delegate/references/delegation-prompt.md`の「委譲プロンプトの構成」で組み、入れる要素を同書「入力の適格性と追送」で選ぶ。
    役割文書を持つ委譲は本書「`<役割名>.parent.md`を持つ委譲の起動」に従う。
 7. 引数、省略時の値、応答の項目を、起動の直前にMCPツールのスキーマで確かめ、`start`を1回発行する。
    Codexで新規起動する場合は、ここで決めた引数をhost-codexの非同期受付（`start_submit`と`start_status`）へ渡す。

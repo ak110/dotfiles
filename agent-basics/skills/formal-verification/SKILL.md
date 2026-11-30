@@ -22,9 +22,9 @@ description: >
 作業に応じて次の順に使う。
 
 - 計画、実行レビュー、不具合の再発防止で手段を選ぶ時は、本書「当てるかの判定」から始める。
-- 検査の対象と手段を選び、検証を作る時は、`references/build-check.md`を全文読み、「作成の手順」に沿って進める。
+- 検査の対象と手段を選び、検証を作る時は、`agent-basics:formal-verification/references/build-check.md`を全文読み、「作成の手順」に沿って進める。
   対象と道具の選び方、設計のモデルと実装の対応、作成の手順がそこにある。
-- 新しい検査を保存する時と、対象コードの変更へ追従する時は、`references/maintain-check.md`を全文読む。
+- 新しい検査を保存する時と、対象コードの変更へ追従する時は、`agent-basics:formal-verification/references/maintain-check.md`を全文読む。
   生成するスキルの形（frontmatterの`verifies`を含む）と追従の手順がそこにある。
 
 ## 当てるかの判定
@@ -38,6 +38,7 @@ description: >
 判定は、破れた時の害、通常のテストで届くか、検査の作成と再実行の費用で比べ、結論と理由を`形式検証の判定: <当てる|当てない>（理由）`の1行で残す。
 特定の語の有無を適用・不適用の根拠にしない。
 記載先は、作業の運用規範が判定の記載先を定めていればそれに従い、定めていなければ変更内容を書いた計画か作業項目の本文（どちらにも書けない時は処理記録）とする。
-対象コードを検証する既存のスキルがあれば、その再実行と`references/maintain-check.md`「追従の手順」を検証に含める。
-既存のスキルは、frontmatterの`verifies`（`references/maintain-check.md`「生成するスキル」）に対象のパスを持つものと、`verifies`を持たず説明か本文が対象のコードを名指しするものの両方を探す。
-当てると判定したら`references/build-check.md`「作成の手順」へ進む。
+対象コードを検証する既存のスキルがあれば、その再実行と`agent-basics:formal-verification/references/maintain-check.md`「追従の手順」を検証に含める。
+既存のスキルは、frontmatterの`verifies`（`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」）に対象のパスを持つものを探す。
+`verifies`を持たず説明か本文が対象のコードを名指しするスキルも、あわせて探す。
+当てると判定したら`agent-basics:formal-verification/references/build-check.md`「作成の手順」へ進む。

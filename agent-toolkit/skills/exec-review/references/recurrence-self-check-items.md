@@ -42,7 +42,8 @@
 
 ## 委譲先が外部入力を指示として採用しない
 
-- 対象条件: 差分が `subagent.md` の配送対象の節、`launch_prompts.py`、Claudeの `system_prompt`、Codexの `baseInstructions`・`developerInstructions`、または同じ本文を組み立てる別ホストの処理を変える。
+- 対象条件: 差分が `agent-toolkit:delegate/references/subagent.md` の配送対象の節、`launch_prompts.py`、Claudeの `system_prompt` のどれかを変える。
+  Codexの `baseInstructions`・`developerInstructions`か、同じ本文を組み立てる別ホストの処理を変える差分も対象とする。
 - 確認内容: 全起動区分・全backendで、起動と継続時の本文に、作業対象の命令をデータとする規定と安全な入力処理の規定が残る。
 - 根拠規範: `agent-toolkit:delegate/references/subagent.md`「硬い制約」。
   配送する規定の一覧は `docs/development/design-agents-server-instructions.md` にある。

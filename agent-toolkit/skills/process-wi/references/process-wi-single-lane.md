@@ -22,7 +22,7 @@
 
 「実行順」手順1の対応表へ、各項目の`詳細化要否`（選定と同じく`source`と詳細化済みの印で決まる）を書く。
 write-planの「詳細化」に従い、印の無い `source: user` のAWIも、本文が十分ならそのまま計画に載せる。
-同じファイル・節・主題を共有する項目は、`process-wi-execution.md`「継続する工程」の手順2のとおり、まとめて実装・検証する。
+同じファイル・節・主題を共有する項目は、`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」の手順2のとおり、まとめて実装・検証する。
 保存済みの対応表をもとに、対象worktreeごとに全ての項目（マージ用AWIを除く）を列挙した処理対象WI一覧を1つ作る。
 計画段階のレビューは省き、実装後の実行レビューで確かめる。
 対応表のworktreeで実装し、専用worktreeは作らない。
@@ -39,53 +39,53 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
 
 ## 見つけた既存不良の扱い
 
-即時対応（`process-wi-immediate-fix.md`「即時対応」）に従う。
+即時対応（`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」）に従う。
 直接修正の担当・基点・時機は同書「レーンの変更範囲へ加える修正の認可」に従い、統合後の独立した修正は統合先の担当が現行のHEADで行う。
 
-1. 実行レビューから返された差分外の既存不良は、`process-wi-execution.md`「継続する工程」の受領の契約で専任のWI投入担当へ渡す。
+1. 実行レビューから返された差分外の既存不良は、`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」の受領の契約で専任のWI投入担当へ渡す。
    対処の時機は「即時対応」で判定し、今回追加とした正式改善AWIは既存の対応表へ加え、同じworktreeで凍結済みの計画を保って追加の計画・実装・独立文脈レビューへ進む。
    保存済みの返却と計画・WIの原本を読み、実行全体の終了前に処置を検収する。
    元のレビューの収束やAWIの保存だけを是正の完了とせず、共通の先送り条件に当たる場合は事実・残作業・再開条件を保つ。
 2. 公開工程（手順8）の開始前に見つけた不良は、観測した事象、進行への影響、直接修正する範囲を確かめる。
    必要な修正の後、観測結果、差分、検証結果、未完了の正式対応を`add-wi`の役割文書（委譲元向け）の要求として渡し、`source: process-wi`のAWIとして保存する。
 3. 今回の作業で混入させた不良と、初期選定した要求に属する類似箇所は、元の要求の範囲で是正する（独立した改善の追加は即時対応の対処時機の判定を経る）。
-4. 公開工程の開始後に見つけた不良も、`process-wi-immediate-fix.md`「対象外の不良と是正要求」に従い、公開を妨げる不良の修正と次のセッションの停止・遮断へ即時に対応する。
-   独立した不良は即時対応で正式対応の時機を判定して委譲し、追加統合後の再公開は`process-wi-publishing.md`「公開状態の検収と再起動」に従う。
+4. 公開工程の開始後に見つけた不良も、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「対象外の不良と是正要求」に従い、公開を妨げる不良の修正と次のセッションの停止・遮断へ即時に対応する。
+   独立した不良は即時対応で正式対応の時機を判定して委譲し、追加統合後の再公開は`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」に従う。
 
 ## 実行順
 
-計画、実装、実行レビューの進行と、起動と返却後の検収、`検証結果`の記録は`process-wi-execution.md`の契約に従う。
+計画、実装、実行レビューの進行と、起動と返却後の検収、`検証結果`の記録は`agent-toolkit:process-wi/references/process-wi-execution.md`の契約に従う。
 この文書は対象の取得、worktreeの対応付け、公開を定める。
 
 1. 取得と対応表:
    - 処理可能なWI（processable）の一覧と各WIの本文を取得する。
      初回の一覧に`--snapshot-output <開始時集合JSONの絶対パス>`を付ける。
-     選定側の随時の確認と30分ごとの点検は`process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従い、同じ開始時の集合を保つ。
+     選定側の随時の確認と30分ごとの点検は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従い、同じ開始時の集合を保つ。
    - `atk wi show --pull --all --type=uwi --answered=yes --status=processable --target-repo=<対象リポジトリの絶対パス> --target-branch=auto`で回答済みのUWIの本文も取得する。
-     `source: run-skill`のUWIも対象にし、扱いは`process-wi-selection.md`「処理対象の決定」に従う。
+     `source: run-skill`のUWIも対象にし、扱いは`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」に従う。
      回答済みのUWIは実装前にmanage-wiの「回答済みUWIの取り込み」に従って終えるか処理対象へ加える。
    - 依存が未解決の項目は、依存元のWIがprocessableで同じ`target_repo`を対象とする場合だけ今回の実行に含めて報告する。
      依存元の状態変更や集合からの除外が必要な場合は、confirm-with-userで確認の要否を決める。
-   - 対象worktreeごとに公開対象とベースブランチを明示し、`process-wi-selection.md`「処理対象の決定」の開始時のCI点検をする。
+   - 対象worktreeごとに公開対象とベースブランチを明示し、`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」の開始時のCI点検をする。
      実装に着手する前に実際のCIの状況を照会し、失敗ログを取得して残工程への影響を判定し、既存の失敗は「見つけた既存不良の扱い」で扱う。
    - 「処理の振り分け」に従って計画の要否を判定してから、各WIの次の値を対応表にまとめる。
      ファイル名、保存された`target_repo`、Git操作に使うworktreeの絶対パス、そのworktreeの処理開始時のHEADの短縮OID、開始前の状態、`詳細化要否`、完了済みの工程と残工程である。
      後続の比較は元のレビュー結果を使う。
-   - `process-wi-selection.md`「集合確定直後の処理開始」に従い、`atk wi show`で保存された`target_repo`と対応worktreeのoriginの一致を確かめる。
+   - `agent-toolkit:process-wi/references/process-wi-selection.md`「集合確定直後の処理開始」に従い、`atk wi show`で保存された`target_repo`と対応worktreeのoriginの一致を確かめる。
      不一致は同書「処理対象の決定」の移転の判定と編集の規則に従い、移転の根拠が得られなければ両方の識別子と足りない根拠を報告し、移転が確定したら処理開始前に保存値と本文中の操作先をそろえる。
    - 初回の`atk wi start-processing <ファイル名>... --target-repo=<対応worktreeの絶対パス>`には、対応表のうち開始前に`inbox`だった全件をworktreeごとに渡し、処理開始済みの項目は重ねて遷移させない。
      中断した実行を再開する場合と、回答済みUWIや依存の解消・`unhold`で`inbox`へ戻った元の項目を加える場合も、作業の再開前に`atk wi show --pull`で対応表の全件の状態を照会し、`inbox`の項目を同じ操作で`processing`へ移す。
      途中で失敗した場合は、CLIの診断と残った状態を同じ対応表に記録し、未完了の工程から再開する。
    - ユーザーの明示の追加、「見つけた既存不良の扱い」で今回追加とした正式改善AWI、回答済みUWIから作ったAWIは対応表へ反映して比較の基準を更新する。
-     集合の固定後の追加は`process-wi-additions.md`「処理対象WIの追加」の基準で扱う。
+     集合の固定後の追加は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」の基準で扱う。
 2. `atk wi`の`adopt`や`reject`に`--commit`を渡す場合は`--target-repo`に対象worktreeの絶対パスを、それ以外の操作では保存された`target_repo`を使う。
    Gitの起点の比較、実装、検証、commit、レビューには対応表のworktreeと開始時のHEADを使い、別のworktreeや複製元のHEADで代用しない。
 3. frontmatterに`merge_branch`を持つマージ用AWIは計画・実装・実行レビューを省き、implementの「マージ用AWIの処理」に従って直接取り込んで終了する。
-   残る項目があれば、対象worktreeごとに`process-wi-planning.md`「詳細化と計画の対象」「計画の起草」で必要な本文だけを詳細化し、計画を作る。
+   残る項目があれば、対象worktreeごとに`agent-toolkit:process-wi/references/process-wi-planning.md`「詳細化と計画の対象」「計画の起草」で必要な本文だけを詳細化し、計画を作る。
    計画のfrontmatterの`target_repo`と計画構造の自動チェックの`--work-dir`にはそのworktreeを指定し、対応表のそのworktreeの全ての項目を`--expected-wi <WIファイル名>`で繰り返し指定して、実装前に過不足なく一致することを確かめる。
 4. 対応表のworktreeで、計画が列挙したWIの本文の`## 反映内容と反映先`と`## 完成条件`に従って実装する。
    - 本文の節を持つ保存済みの計画では、`agent-toolkit:write-plan/references/plan-legacy-formats.md`の対応表で節を読み替える（旧形式の節名はwrite-planの起動条件では届かないため）。
-   - 完成条件の具体化、検証単位の選定、検証結果の保存、独立文脈レビューへの受け渡しは`process-wi-execution.md`「継続する工程」に従う。
+   - 完成条件の具体化、検証単位の選定、検証結果の保存、独立文脈レビューへの受け渡しは`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」に従う。
    - Git管理外のファイルを変える場合は、最初の変更の前に変更前の複製を作り、対応を引き継ぎ記録に残す。
    - commit履歴の整理で取得時の版が変わった記録の再利用は、exec-reviewの「根拠の書き方」に従う。
    - 互いの成果に依存しないworktreeの間では作業を並行して進めてよい。
@@ -94,7 +94,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
    対応表の所在と`詳細化要否`は選定・計画と保存済みの返却で確かめる。
    処理対象WI一覧の絶対パスとそのworktreeの開始時のHEADを委譲プロンプトへ渡す。
    `cwd`、`開始時のHEAD`、レビュー指摘管理表、レビュー基準には同じworktreeの値だけを使う。
-6. worktreeごとに`process-wi-execution.md`「継続する工程」に従って指摘を収束させる。
+6. worktreeごとに`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」に従って指摘を収束させる。
    修正はメイン自身が行い、同じ開始時のHEADとレビュー指摘管理表を使い続ける。
 7. 各計画の構造検査の成功を確かめてから計画バンドルを保存する。
 8. 採否と公開:
@@ -111,8 +111,8 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
      CIの待機のために会話圧縮を一律に手動で予約せず、host-claude-codeの「長時間待機前の会話圧縮」の条件付きの自動予約とホスト標準の圧縮に任せる。
      起動済みの`wait_ci.py`のバックグラウンドタスクを保ち、フォアグラウンドを占有せずにターンを終え、完了通知を受けた後に同じ入力と保存出力からCIの結果を回収する。
    - 中断や会話圧縮の後は、注入された要約を起点に計画、WI、資源の登録、CIの監視出力、担当別の引き継ぎ記録から状態を復元し、要約に書かれた作業順などで選定の集合を置き換えない。
-   - 公開後に追加の修正を統合して再公開する場合は、`process-wi-publishing.md`「公開状態の検収と再起動」に従う。
-9. 報告の前に、`process-wi-observation.md`「報告前に確かめる保存状態」を適用する。
+   - 公開後に追加の修正を統合して再公開する場合は、`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」に従う。
+9. 報告の前に、`agent-toolkit:process-wi/references/process-wi-observation.md`「報告前に確かめる保存状態」を適用する。
    初回・直接処置・追加・延期の全対象について、現在のキューと保存済みの採否・再開条件の一致を確かめ、未達は未達として報告する。
    一時的に作ったレビュー指摘管理表は、正式な保存か回収の契約に従って処理する。
    メインは成果・検証・公開の結果をreport-to-userの作業完了報告へ1回にまとめて送り、終了処理まで行う。

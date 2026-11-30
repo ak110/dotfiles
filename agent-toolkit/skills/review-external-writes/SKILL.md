@@ -41,7 +41,7 @@ description: >
 
 <!-- input-contract:external-write-review:end -->
 
-レビュー担当の観点は役割文書`external-write-review.subagent.md`が定める（起動の前に読まない）。
+レビュー担当の観点は役割文書`agent-toolkit:delegate/roles/external-write-review.subagent.md`が定める（起動の前に読まない）。
 
 ### 起動
 

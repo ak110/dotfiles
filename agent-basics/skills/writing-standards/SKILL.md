@@ -20,7 +20,7 @@ description: >
 
 ## 書き始める
 
-返答や文章を書く時は、最初に `references/writing.md` を読み、読者・用途・次の行動を決める。
+返答や文章を書く時は、最初に `agent-basics:writing-standards/references/writing.md` を読み、読者・用途・次の行動を決める。
 一時的な返答もここから書き始め、同じ会話で読んだ版は読み直さずに使う。
 文書を書く時は、同書の「構成・構造」で置き場所の読者を確かめてから、下の資料から追加の基準を選ぶ。
 
@@ -41,29 +41,33 @@ description: >
 次の条件が成り立ったら、判断や操作の前にその資料の全文を読む。
 複数の仕事を抱える時は、それぞれの操作へ進む時に該当する資料を読む。
 
-- 人間が読む成果物を書く・直す時、日本語やMarkdownの表記を直す時、多数の箇所の語句を一括置換する時は、`references/notation-rules.md` も読む。
+- 人間が読む成果物を書く・直す時、日本語やMarkdownの表記を直す時、多数の箇所の語句を一括置換する時は、`agent-basics:writing-standards/references/notation-rules.md` も読む。
   表記の規則と一括置換の手順がそこにあるため。
-- 文書の一部の節でも、利点や訴求を伝える記述、操作手順や技術の説明、読者に判断・決定・行動を求める記述、体験や感想、スライド、特定の相手へ送るメール・チャット・依頼文、調査や実験の結果、脚本・台本を書く時は、`references/writing-genres.md` を読む。
+- 利点や訴求を伝える記述、操作手順や技術の説明、読者に判断・決定・行動を求める記述、体験や感想を書く時は、文書の一部の節でも`agent-basics:writing-standards/references/writing-genres.md` を読む。
+  スライド、特定の相手へ送るメール・チャット・依頼文、調査や実験の結果、脚本・台本を書く時も、一部の節であっても同じ資料を読む。
   利点を伝える記述には「メリット」節、導入の勧め、紹介・宣伝文を含み、判断を求める記述には変更の説明、障害報告、提案、議事録、規程、作業項目を含む。
   用途ごとの構成と書き方がそこにあり、文書全体の種類だけで選ぶと必要な基準を読まずに済ませてしまうため。
-- ユーザーの入力素材（背景を説明しながらの指示、原文、引用）を文章へ取り込む時と、原文を書き直す時も、`references/writing-genres.md` を読む。
+- ユーザーの入力素材（背景を説明しながらの指示、原文、引用）を文章へ取り込む時と、原文を書き直す時も、`agent-basics:writing-standards/references/writing-genres.md` を読む。
   原文の意味を保つ比べ方がそこにあるため。
-- 情報をどの文書へ書き分けるか、文書の種類と役割を選ぶ時、設計の記録（ADRを含む）を作成・変更・レビューする時は、`references/document-types.md` を読む。
-  ADRを書く・改稿する・レビューする時は、加えて `references/adr.md` を読む。
-- 新しい概念名・識別子・工程や担当の名前・画面の表示名を付ける時、既存の対象を名前で指す時、造語や独自の言い換えを避ける時、同名・同種の対象が複数の主体・プロジェクト・変更前後にまたがる記述をする時は、`references/defined-names.md` を読む。
+- 情報をどの文書へ書き分けるか、文書の種類と役割を選ぶ時、設計の記録（ADRを含む）を作成・変更・レビューする時は、`agent-basics:writing-standards/references/document-types.md` を読む。
+  ADRを書く・改稿する・レビューする時は、加えて `agent-basics:writing-standards/references/adr.md` を読む。
+- 新しい概念名・識別子・工程や担当の名前・画面の表示名を付ける時と、既存の対象を名前で指す時は、`agent-basics:writing-standards/references/defined-names.md` を読む。
+  造語や独自の言い換えを避ける時と、同名・同種の対象が複数の主体・プロジェクト・変更前後にまたがる記述をする時も、同じ資料を読む。
   名前の出所と用語対応表の書き方がそこにあるため。
-- 文章チェック（textlint、markdownlint、口語表現、ダッシュ記号、typos）の対象・実行方法を選ぶ時、実行する時、診断へ対応する時、文の書き直しを委ねる時と受け取る時は、`references/textlint-violations.md` を読む。
-- 文の口調を書き換える処置を選ぶ時（口語表現の警告、textlintのAI文体の指摘を含む）は、`references/tone-examples.md` の例を読む。
-- プログラムの出力メッセージ（エラー、警告、ログ、CLIの出力やヘルプ、hookなどがエージェントへ渡す通知）を新設・変更・レビューする時は、`references/program-messages.md` を読む。
+- 文章チェック（textlint、markdownlint、口語表現、ダッシュ記号、typos）の対象・実行方法を選ぶ時、実行する時、診断へ対応する時は、`agent-basics:writing-standards/references/textlint-violations.md` を読む。
+  文の書き直しを委ねる時と受け取る時も、同じ資料を読む。
+- 文の口調を書き換える処置を選ぶ時（口語表現の警告、textlintのAI文体の指摘を含む）は、`agent-basics:writing-standards/references/tone-examples.md` の例を読む。
+- プログラムの出力メッセージ（エラー、警告、ログ、CLIの出力やヘルプ、hookなどがエージェントへ渡す通知）を新設・変更・レビューする時は、`agent-basics:writing-standards/references/program-messages.md` を読む。
   受信側が次の判断に使う内容と書き方がそこにあるため。
-- 成果物、報告、回答、委譲の依頼文へ事実の主張を書く時と、その裏付けを調べる時は、`references/investigation.md` を読む。
+- 成果物、報告、回答、委譲の依頼文へ事実の主張を書く時と、その裏付けを調べる時は、`agent-basics:writing-standards/references/investigation.md` を読む。
   実行・測定・検証の結果を報告・判定する時（エージェントCLIや共有状態を扱うツールを検証で起動する時、性能を測る時を含む）も同じである。
   根拠と主張の一致、調査の進め方、測定の条件がそこにあるため。
-- 観測で前提が崩れて次の確認を選ぶ時、経験を保存・再利用する時、観測に基づいてエージェント向け文書の技術的な条文を新設・改訂する時、プロジェクトの文書と既存コードの規約が違う時も、`references/investigation.md` を読む。
+- 観測で前提が崩れて次の確認を選ぶ時、経験を保存・再利用する時、観測に基づいてエージェント向け文書の技術的な条文を新設・改訂する時も、`agent-basics:writing-standards/references/investigation.md` を読む。
+  プロジェクトの文書と既存コードの規約が違う時も、同じ資料を読む。
 - 成果物、作業記録、WI、報告に時刻（現在時刻、過去の出来事の時刻、将来の予定時刻）を書く前は、`agent-basics:quality-principles/references/facts.md` の「現在時刻と過去の時刻」を読む。
   時刻の観測と表記の細則は原則3の本文だけでは足りないため。
-- 共有Office文書を編集する前は、`references/shared-office-documents.md` を読む。
-- スキルや規範の資料を分割して取得する時、取得済みの資料を再利用してよいか決める時、圧縮の後に読み直す資料を選ぶ時は、`references/read-method.md` を読む。
+- 共有Office文書を編集する前は、`agent-basics:writing-standards/references/shared-office-documents.md` を読む。
+- スキルや規範の資料を分割して取得する時、取得済みの資料を再利用してよいか決める時、圧縮の後に読み直す資料を選ぶ時は、`agent-basics:writing-standards/references/read-method.md` を読む。
 
 外部資料の本文・日時・添付画像を取得する時と、外部資料を成果物の根拠に使う前は、fetch-sourcesを起動する。
 レビューと指摘の採否はreview-standardsが扱う。

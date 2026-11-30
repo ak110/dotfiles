@@ -14,14 +14,14 @@ commit・採番からpush、CI、配布までのうち、実施する範囲も�
 CIと公開は、それぞれの終了を決める主体から成功を確認する（原則3）。
 監視が終わっただけでは成功と判定しない。
 
-- 協調モードで公開範囲をユーザーに確かめる時は、`references/publish-scope.md`を読む。
+- 協調モードで公開範囲をユーザーに確かめる時は、`agent-toolkit:publish-changes/references/publish-scope.md`を読む。
   確認の対象外になる依頼と、過去の判断を再利用できる条件がそこにあるため。
-- push前のCI定義の判定とbaselineの作成、push後のCIの待機、CIの失敗の扱いは`references/ci.md`にある。
+- push前のCI定義の判定とbaselineの作成、push後のCIの待機、CIの失敗の扱いは`agent-toolkit:publish-changes/references/ci.md`にある。
   本文の各手順が指す節を、その手順を実行する時に読む。
 
 ## 公開範囲
 
-協調モードの公開範囲の選択肢は`references/publish-scope.md`「公開範囲の確認」が定める。
+協調モードの公開範囲の選択肢は`agent-toolkit:publish-changes/references/publish-scope.md`「公開範囲の確認」が定める。
 各範囲で実施する工程は次のとおりである。
 
 | 範囲 | 実施する工程 |
@@ -56,7 +56,7 @@ process-wi（`single-lane`を含む）では、process-wiが定める自律モ�
 1. 検証範囲と成功の再利用はcheck-executionで決める。
    公開候補を送る直前のバージョンと、最初の取り込み前の基点で対象を選び直す。
 2. CIが実行しないチェックの範囲はプロジェクト規範に従い、明文が無ければCIの実行設定、有効なチェック、参照設定、実行環境を比べて特定する。
-   範囲が不明な場合とCI定義が無い場合（`references/ci.md`「公開先に対応するCI定義の判定」）は、タスクランナーの全体検証をpush前に1回実行する。
+   範囲が不明な場合とCI定義が無い場合（`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」）は、タスクランナーの全体検証をpush前に1回実行する。
    「ローカル全体検証成功」と「CI未判定」は区別して保持する。
    CI固有のOS、言語のバージョン、実機など、手元で再現できない条件へ変更が及ぶ場合は、CIの完了まで待つ。
 3. push前のチェックの前に、ロックファイルの変更の有無によらず、対象リポジトリの開発手順が定める環境の同期を毎回実行し、仮想環境をロックファイルの依存とCIのPythonのバージョンへ一致させる。
@@ -97,7 +97,7 @@ process-wi（`single-lane`を含む）では、process-wiが定める自律モ�
    - dry-runが成功し、出力の全てのstatus lineが承認済みのremoteと宛先へのrefspecを示す時だけ、その方法でpushする。
      拒否か失敗が予定されるref、未承認のremoteか宛先を含む時は、pushを中止する。
 5. CIの通過を判定するかを決める。
-   CI定義の有無は`references/ci.md`「公開先に対応するCI定義の判定」で確定する。
+   CI定義の有無は`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」で確定する。
    委譲元が「本セッション内ではCI通過を判定しない」と明示した場合と、CI定義が無いと確定した場合は、baselineと監視を省く。
    判定する場合は、同書「baselineの作成」でpush前にbaselineを作る。
 
@@ -132,7 +132,7 @@ CIと実行レビューはそれぞれの条件で行う。
 
 1. 引数なしの方式では`git push`を単独で実行し、引数を明示する方式では、成功したdry-runのコマンドラインから`--dry-run --porcelain`を除いた同じ引数でpushする。
 2. 作業refの先行CI（process-wiのCI修正の修正系列）の結果は、検証したSHA、ref、ジョブの範囲だけに適用し、正式公開のrefのcheck集合は別に検収する。
-3. push後は、`references/ci.md`「CIの待機」でCIを待ち、CI定義なしとCI実行対象外は同書「公開先に対応するCI定義の判定」で受理する。
+3. push後は、`agent-toolkit:publish-changes/references/ci.md`「CIの待機」でCIを待ち、CI定義なしとCI実行対象外は同書「公開先に対応するCI定義の判定」で受理する。
    常駐では監視中も選定・レーン・統合を続け、失敗を見たら通常の修正レーンへ渡して次のpushに入れる。
    失敗は同書「選択の流れ」で扱う。
 4. CIを照会できない時は、完了したpushと公開状態を保ち、本書「公開工程の続行不能からの再開」へ進む。
@@ -224,7 +224,7 @@ CI定義の判定、baselineの作成、push後の監視、公開後の操作が
    元の担当のセッションがあれば回答を届け、無ければ再開記録から未完了の工程のみを再開する。
    すでに成功しているバージョン更新、push、公開後操作を重複して実行しない。
    process-wiでの元項目の取り込みは、manage-wiの回答済みUWIの取り込みに従う。
-7. 独立した有効な証拠でCI定義の不在を確定できた場合は、`references/ci.md`「公開先に対応するCI定義の判定」へ戻る。
+7. 独立した有効な証拠でCI定義の不在を確定できた場合は、`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」へ戻る。
    ローカル全体検証の失敗は、独立した未完了の事項として是正する。
 
 ## 返す報告に含める項目

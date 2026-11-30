@@ -14,10 +14,11 @@ plugin rootの解決、規範の読込、MCPとコマンドの呼び方、ユー
 
 ## 読む時機
 
-- 作業の開始時と会話の圧縮の後は、全ての主体が本書「Codexのplugin root解決」「agent-basicsの資源解決」「Claude Code向けに配置された規範の読込」を行い、`references/host-contract.md`の「Codexホスト契約の適用」を読む。
+- 作業の開始時と会話の圧縮の後は、全ての主体が本書「Codexのplugin root解決」「agent-basicsの資源解決」「Claude Code向けに配置された規範の読込」を行う。
+  続けて`agent-toolkit:host-codex/references/host-contract.md`の「Codexホスト契約の適用」を読む。
   Codexでは規範の本文がhookからも`AGENTS.md`からも届かず、命令階層と作業予算の扱いを誤ると担当内の工程を止めるため。
 - MCPツールやコマンドを呼ぶ時、資料を読む時、ファイルを編集する時は、本書「Codex固有の入出力」を使う。
-- 第三者へ作用する操作の前は、`references/host-contract.md`の「第三者への作用と認可」を読む。
+- 第三者へ作用する操作の前は、`agent-toolkit:host-codex/references/host-contract.md`の「第三者への作用と認可」を読む。
   承認に数えない回答と身元の扱いがそこにあり、読まずに進めると取り消せない外部への作用を起こすため。
 - 手順書がClaude Codeのツール名を書いている時は、本書「ツール名の読み替え」を使う。
 - メインがユーザーへ途中報告・質問・`final`を届ける時とセッションを止める時は、本書「ユーザー確認と終了」「言語」を使う。

@@ -10,7 +10,6 @@ from agent_toolkit._common import task_documents
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._testing.normative_contract import (
     REFERENCE,
-    named_document,
     read_trigger_rows,
     resolve_reference,
 )
@@ -477,19 +476,6 @@ def _h2_section(content: str, heading: str) -> str:
     return content.split(f"\n## {heading}\n", maxsplit=1)[1].split("\n## ", maxsplit=1)[0]
 
 
-def _lane_planning_contract(plugin_root: pathlib.Path) -> str:
-    """exec.subagent.mdで計画の起草の前に読む箇条と、その参照先の担当の実行契約をひとつの契約として返す。"""
-    executor = task_documents.require_role_document(plugin_root, "exec").read_text(encoding="utf-8")
-    entry = next(
-        body
-        for condition, body in read_trigger_rows(executor)
-        if "計画の作成" in condition and "process-wi-execution.md" in body
-    )
-    execution = plugin_root / "skills/process-wi/references/process-wi-execution.md"
-    planning = named_document(execution, plugin_root, "process-wi-planning.md")
-    return "\n".join((entry, execution.read_text(encoding="utf-8"), planning))
-
-
 # `<役割名>.parent.md`が起動の形を委ねていた旧来の共通節。役割名を本文へ書かず、委譲元に共通節を読ませて
 # plugin rootから絶対パスを組み立てさせる形であり、現行の`<役割名>.parent.md`には現れない。
 _RETIRED_LAUNCH_DELEGATION = "「`<役割名>.subagent.md`を指定する起動」"
@@ -513,20 +499,3 @@ def _launch_role_errors(plugin_root: pathlib.Path) -> list[str]:
         if _RETIRED_LAUNCH_DELEGATION in content:
             errors.append(f"起動の形を共通節へ委ねている: {parent.name}")
     return errors
-
-
-def _selection_procedure(plugin_root: pathlib.Path) -> str:
-    playbooks = plugin_root / "skills/process-wi/references"
-    names = ("process-wi-selection.md", "process-wi-selection-allocation.md", "process-wi-additions.md")
-    return "\n".join((playbooks / name).read_text(encoding="utf-8") for name in names)
-
-
-def _selection_format(plugin_root: pathlib.Path) -> str:
-    references = plugin_root / "skills/process-wi/references"
-    names = ("process-wi-selection-format.md", "process-wi-selection-fields.md")
-    return "\n".join((references / name).read_text(encoding="utf-8") for name in names)
-
-
-def _selection_documents(plugin_root: pathlib.Path) -> str:
-    """書式と手順を使う契約の確認へ両定義を渡す。"""
-    return _selection_procedure(plugin_root) + "\n" + _selection_format(plugin_root)

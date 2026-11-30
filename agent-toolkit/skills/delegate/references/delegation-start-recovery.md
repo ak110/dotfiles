@@ -6,11 +6,11 @@
 
 ## Codexのagents_server起動
 
-1. `agents_server`の`start`はネイティブの委譲とは別の仕組みで、モデルの指定はモデル設定の資料（model-settings.md）の「工程別モデル設定」に従う。
+1. `agents_server`の`start`はネイティブの委譲とは別の仕組みで、モデルの指定はモデル設定の資料（`agent-toolkit:delegate/references/model-settings.md`）の「工程別モデル設定」に従う。
 2. `engine=claude`の指定は`spawn_agent`へ置き換えず、`agents_server`から起動し、候補列を渡す場合は手順1の資料に従って上書きの区分と根拠を付ける。
    指定のengineを実行する手段が無い時は、未完了として返すか、続行できない理由を報告する。
 3. 起動の入力（通常の起動の`whole_contract_path`を含む）と依頼文は、本スキルの「送信」に従う。
-   起動後のturnが可用性のエラーで終わった時は、継続と復旧の資料（delegation-recovery.md）の引き継ぎ起動に従う。
+   起動後のturnが可用性のエラーで終わった時は、継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）の引き継ぎ起動に従う。
 4. 新規起動では、送信前にUUID v4を生成・保持し、`start_submit`へ`request_id`と、同期の`start`へ渡すはずの`arguments`（絶対`cwd`を含む）を指定する。
    引き継ぎの`handoff_from`には従来の`start`を使う。
 5. 受付応答を受け取れなかった場合も、まず保持した`request_id`を`start_status`へ渡す。

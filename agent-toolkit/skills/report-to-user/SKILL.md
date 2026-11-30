@@ -13,13 +13,14 @@ description: >
 
 ## 資料を読む時機
 
-- 途中経過を送る時、進捗点検の通知（`source="progress-self-check"`）を受けた時、作業中に改善点や逸脱を見つけた時、停止の回避策を確定した時、ユーザー向けの発話を書く時は、`references/main-reporting.md`の該当する節に従う。
+- 途中経過を送る時、進捗点検の通知（`source="progress-self-check"`）を受けた時、作業中に改善点や逸脱を見つけた時は、`agent-toolkit:report-to-user/references/main-reporting.md`の該当する節に従う。
+  停止の回避策を確定した時と、ユーザー向けの発話を書く時も、同じ資料の該当する節に従う。
   途中報告の書式、AWI化ステータスの区分、点検の手順がそこにあるため。
-- 協調モードの作業完了報告、自律モードの報告用UWI、検証結果の書き方を確定する時は、`references/report-formats.md`を読む。
+- 協調モードの作業完了報告、自律モードの報告用UWI、検証結果の書き方を確定する時は、`agent-toolkit:report-to-user/references/report-formats.md`を読む。
   見出しの構成と各欄の適用条件、報告用UWIの保存手順がそこにあるため。
-- 中止・置換・待機・技術的不成立でターンを終える時は、`references/termination-evidence.md`に従って判断を記録する。
+- 中止・置換・待機・技術的不成立でターンを終える時は、`agent-toolkit:report-to-user/references/termination-evidence.md`に従って判断を記録する。
   記録コマンドが受理する証拠の条件がそこにあるため。
-- 利用上限の予告・猶予通知を受けた時と、上限による停止から再開する時は、`references/usage-limit.md`に従う。
+- 利用上限の予告・猶予通知を受けた時と、上限による停止から再開する時は、`agent-toolkit:report-to-user/references/usage-limit.md`に従う。
   通知の後も工程を続ける条件と、自動再開の対象がそこにあるため。
 - 振り返り結果報告とAWI投入結果報告はreview-sessionの書式で書く。
   独立したWI投入を受け付けて投入元の終了を判定する時は、draft-wiの受付票の手順に従う。
@@ -78,13 +79,13 @@ run-skill起動元による報告の同期検収は、子セッションの終�
    報告には、判断・操作が残る資源の所在と次の手順を書く。
    個別UWIが必要な資源には、対象・保持理由・必要な判断か操作・再開条件を書く。
 3. ユーザーが確定した継続的な方針・要件のうち未保存のものを保存するか、AWIを投入する。
-   採否と所在は`references/main-reporting.md`「目的との一致と方針の保持」で決め、原文はinterpret-user-inputの「原文の保持と取り込み」のとおり保つ。
+   採否と所在は`agent-toolkit:report-to-user/references/main-reporting.md`「目的との一致と方針の保持」で決め、原文はinterpret-user-inputの「原文の保持と取り込み」のとおり保つ。
 4. 協調モードでcommitを作り、確認済みの公開範囲がcommitより先へ及ぶ場合は、publish-changesでその範囲の公開を終える。
    作業`process-wi`と`process-wi single-lane`はそれぞれの工程の中で公開する。
 5. 元の要求が求めた結果を各工程の成果から確かめる。
    是正を受けた場合は、作業契約の完遂事項と既存の変更・検証記録を見て、原因・対策・確認の根拠がそろっているかを確かめ、対策はbugfixの「案を比べる」で比べる。
    確認できない分は未達として、何を確かめれば再開できるかを示す。
-   協調モードの本文は`references/report-formats.md`「作業完了報告のフォーマット」で確定する。
+   協調モードの本文は`agent-toolkit:report-to-user/references/report-formats.md`「作業完了報告のフォーマット」で確定する。
    公開・反映・回収は、依頼の結果や次の行動に関わる到達点と、未実施なら必要だった操作・理由を報告する。
    publish-changesの「取り消せない影響の確認」で3点を確かめた単位は、公開の返却と証拠の原本を使う。
    対象のcommitを特定できる版・PR・タグなどと3点を、既存の報告項目に2〜4行で示す。
@@ -95,8 +96,8 @@ run-skill起動元による報告の同期検収は、子セッションの終�
    今回のAWI投入、再利用した既存項目、不要の判断と比べて、各対象について`済`とWIファイル名か、`不要`と理由を同じ作業記録へ追記する。
    確定できない対象は、不足する判断・認可・入力か具体的な競合と、再開の条件を作業記録に残し、報告の未達へ書く。
    会話圧縮や担当交代の後も同じ作業記録から復元し、`済`の対象へAWIを重ねて投入しない。
-   改善点の調査と是正は`references/main-reporting.md`「作業中の改善点の報告」が定める。
-6. 自律モードでは、作業結果を`references/report-formats.md`「報告用UWIのフォーマット」「報告用UWIの確認と保存」に従って保存する。
+   改善点の調査と是正は`agent-toolkit:report-to-user/references/main-reporting.md`「作業中の改善点の報告」が定める。
+6. 自律モードでは、作業結果を`agent-toolkit:report-to-user/references/report-formats.md`「報告用UWIのフォーマット」「報告用UWIの確認と保存」に従って保存する。
    常駐のprocess-loopでは前回報告以降に公開・反映・必要なリリースまで届いた成果を、dotfilesはリリースごと、リリース周期の無いリポジトリは公開ごとに1件へまとめる。
    判断が必要な事項と未達は随時UWIで届ける。
    それ以外はセッションにつき1件とする。
@@ -130,7 +131,7 @@ run-skill起動元による報告の同期検収は、子セッションの終�
    以上で、このセッションの作業は全て終わった。
    ```
 
-   回答や委譲結果の待機、中止・置換、技術的不成立は通常の完了と分け、残工程と再開の条件を報告し、`references/termination-evidence.md`に従って記録する。
+   回答や委譲結果の待機、中止・置換、技術的不成立は通常の完了と分け、残工程と再開の条件を報告し、`agent-toolkit:report-to-user/references/termination-evidence.md`に従って記録する。
    送達の失敗、実害を防ぐStop hookの遮断、新しいユーザーの指示は、それぞれの回復・続行の手順へ進む。
    送達後に実際の新しい問題が分かった場合は、その問題を調べて処置し、条件が変わった分だけ再検証する（check-execution）。
    自律モードでは報告用UWIを更新し、協調モードではユーザーの判断や次の操作を変える訂正だけを届ける。
@@ -153,5 +154,5 @@ run-skill起動元による報告の同期検収は、子セッションの終�
 委譲先が反映した場合は、上の結果を委譲元へ返す。
 本節を読むことは、報告や終了をその担当へ加える認可にはならない。
 
-返す報告: 協調モードでは作業完了報告（`references/report-formats.md`の書式）、自律モードでは保存した報告用UWIのファイル名。
+返す報告: 協調モードでは作業完了報告（`agent-toolkit:report-to-user/references/report-formats.md`の書式）、自律モードでは保存した報告用UWIのファイル名。
 各モードの送達と終了の順は本書「工程」に従う。

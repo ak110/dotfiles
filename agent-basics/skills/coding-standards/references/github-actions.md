@@ -38,7 +38,7 @@
 
 - 取り消せない変更や公開のステップ（タグのpush、PyPIへの公開、レジストリへのpush、GitHub Releaseの作成など）の前に事前検証を置き、失敗したら後続を止める。
 - 破壊的なステップが複数ある時は、復旧の費用が高いものを後ろに置く（例: PyPIへの公開はDockerイメージのビルドより後）。
-- リリース直後に自分のパッケージを解決できない時は、`dependency-management.md`「公開待機設定」の対処に従う。
+- リリース直後に自分のパッケージを解決できない時は、`agent-basics:coding-standards/references/dependency-management.md`「公開待機設定」の対処に従う。
 
 ## トリガーと出力
 
@@ -47,4 +47,4 @@
   `shell: bash`は`-e`により捕捉していない失敗で停止する。
   期待する非0終了は対象コマンドごとに条件式などで捕捉し、期待値と比較する。
   複数コマンドで`set +e`が必要ならその区間に限り、終了状態を判定して元の設定に戻す。
-  後段が入力を打ち切るパイプは`bash.md`「基本」に従う。
+  後段が入力を打ち切るパイプは`agent-basics:coding-standards/references/bash.md`「基本」に従う。

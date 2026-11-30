@@ -21,7 +21,7 @@
    稼働中は同じ`session_id`へ`send_message(session_id, prompt, timeout)`を送る。
    完了済みなら起動時と今回の工程の`model_type`が一致することも確かめる。
    サーバーは選んだengine、model、現在のeffortを保持するため、可用性による候補の切替や候補列の設定変更の後も同じ担当を続けられる。
-   effortだけを変える時はモデル設定の資料（model-settings.md）の「同じ会話のeffortの上げ下げ」に従い、同じ識別子を続ける。
+   effortだけを変える時はモデル設定の資料（`agent-toolkit:delegate/references/model-settings.md`）の「同じ会話のeffortの上げ下げ」に従い、同じ識別子を続ける。
    サーバーは実行中のターンへのsteer、終了後のreply、保持期限を過ぎた後の再開を選ぶため、管理元のプロセスが終わっていても継続できる。
 3. 次の場合は、検収済みの状態を渡して新しいsessionを起動する。
    - `model_type`が一致しない、担当かタスクが変わる、処理が中断された、完了通知を配送できない、前提が無効になった。
@@ -73,7 +73,7 @@
      現在の役割設定へ戻すには、役割の工程名を明示する。
    - 起動結果か`show`で後任のID、作業ツリー、役割を確かめ、後任のIDを追送と待機に使う。
      応答を失ったら`list(include_terminated=true)`と`show`で前任との対応と所有を照会し、未起動を確認できた場合だけ再発行する。
-     未回収の子の通知と結果は、待機の資料（delegation-waiting.md）の「待機手段の選択」にある引き継いだ子の手段で後任が回収する。
+     未回収の子の通知と結果は、待機の資料（`agent-toolkit:delegate/references/delegation-waiting.md`）の「待機手段の選択」にある引き継いだ子の手段で後任が回収する。
    - 引き継ぎ記録が無くても会話原本から復元する。
      前任を一意に復元できない時は診断で所在を確認し、回復できなければ確認した資料と残工程を通常の`start`へ渡す。
      ホスト組み込みの担当や別の管理領域で既存の前任を引けない時も、同じ復元手段を使う。
@@ -188,7 +188,7 @@ Codexで元担当（同じ作業のために起動済みの委譲先）を扱う
 5. 構成を変えず、同じ工程の利用可能な候補から代替を選ぶ。
    `Agent`ツールでは、候補を設定の順で確かめ、呼べないengineは利用不能として扱う。
    設定内に候補が残らず、手順1の例外も成立しない場合は、利用できない理由を返す。
-6. `Agent`ツールの後任の入力は、依頼文の資料（delegation-prompt.md）の「引き継ぎ記録先」に従い、前任の起動時の本文とともに渡す。
+6. `Agent`ツールの後任の入力は、依頼文の資料（`agent-toolkit:delegate/references/delegation-prompt.md`）の「引き継ぎ記録先」に従い、前任の起動時の本文とともに渡す。
    `atk run-script session-review-prepare`が生成した`conversation.md`を読み、引き継ぎ記録と合わせて確定事項と残る工程を戻し、追加の入力と各ターンの最終応答は全文を渡す。
    詳細は`atk run-script session-review-evidence -- --codex-thread-id <id>`か`--claude-session-id <id>`に`--detail <記録位置>`を付けて照会する。
    コマンドを実行できない後任へは記録ファイルの絶対パスを渡し、Antigravityの前任は`atk agents logs <session_id> --format markdown`の出力を渡す。

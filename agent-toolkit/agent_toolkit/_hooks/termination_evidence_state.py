@@ -15,9 +15,6 @@ lazy from agent_toolkit._hooks.stop_session import append_stop_log
 STATE_KEY = "termination_evidence"
 
 
-COMPLETION_SKILL = "report-to-user"
-
-
 TARGET_ENTRY_WORKS = ("add-awi-by-user", "implement", "process-user-comments", "process-wi")
 
 
@@ -29,11 +26,11 @@ TARGET_ENTRY_WORKS = ("add-awi-by-user", "implement", "process-user-comments", "
 
 
 def completion_playbook_path() -> pathlib.Path:
-    return plugin_resources.skill_document_path(COMPLETION_SKILL, "SKILL.md")
+    return plugin_resources.skill_document_path("report-to-user/SKILL.md")
 
 
 def termination_evidence_reference() -> str:
-    return f"`{plugin_resources.skill_document_path(COMPLETION_SKILL, 'references/termination-evidence.md')}`"
+    return f"`{plugin_resources.skill_document_path('report-to-user/references/termination-evidence.md')}`"
 
 
 class _FailureEvidenceError(ValueError):

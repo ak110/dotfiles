@@ -271,7 +271,8 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> str | None:
                 "未公開の履歴に同じ件名のコミットがあり、`autosquash`の統合先を一意に決められない。",
                 tag="warn",
                 removable_cause=True,
-                fix=action + " history-rewrite.md「fixupの実行上の制約」を参照してください。",
+                fix=action
+                + " `agent-toolkit:commit-changes/references/history-rewrite.md`「fixupの実行上の制約」を参照してください。",
             )
     return None
 

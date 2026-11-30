@@ -17,20 +17,20 @@ WIの採否・計画・実装・検証・修正・統合を同じthreadでつな
 選定上の分類は要求の採否を決めない。
 鮮度・省略値・担当モデルの不一致はメインへ返す。
 作成・統合・回収はlane CLIの責務で、`atk lane create`の所有登録を使う。
-書き込みの境界は`process-wi-lane-resources.md`「書き込み所有権とレーンの境界」に従う。
+書き込みの境界は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」に従う。
 
 選定の`書込対象`は初期配分の見込みである。
-WIの要求内で編集先を加える判断と、要求を超える場合の通知は`implementation.md`「実装」に従う。
+WIの要求内で編集先を加える判断と、要求を超える場合の通知は`agent-toolkit:process-wi/references/implementation.md`「実装」に従う。
 
 ## 継続する工程
 
 計画と実装の品質基準はwriting-standards、検証単位の選定はtesting-standardsが扱う。
-同じ担当の中でも、実装の成果に依存する工程と独立した準備の順を分け、`process-wi-planning.md`「計画の起草」の準備の判断を適用する。
+同じ担当の中でも、実装の成果に依存する工程と独立した準備の順を分け、`agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」の準備の判断を適用する。
 全ての残工程と後続の未確定事項を点検し、独立した準備は、元の担当、検証・レビュー待ちの活用、読み取り専用の分担をdelegateの「要否判定」で比べて進める。
 同じ計画の一体性と書き込みの所有権、先行成果を使う受入確認は保つ。
-担当は`lane-receipt.md`「実測と判断の検収」に従って、実装やマージを行わない場合も原本を返す。
+担当は`agent-toolkit:process-wi/references/lane-receipt.md`「実測と判断の検収」に従って、実装やマージを行わない場合も原本を返す。
 
-1. 詳細化と計画: `process-wi-planning.md`「詳細化と計画の対象」で、必要なWIを詳細化する。
+1. 詳細化と計画: `agent-toolkit:process-wi/references/process-wi-planning.md`「詳細化と計画の対象」で、必要なWIを詳細化する。
    同書「計画の起草」で対象WIを列挙した計画の作成・自己監査・計画構造の自動チェックを終える。
    既に`再開位置`を持つAWIは「再開」から始める。
    採否の判定と既存の認可への適合は自分で検収する。
@@ -39,9 +39,9 @@ WIの要求内で編集先を加える判断と、要求を超える場合の通
 2. 実装: 公開された呼び出し手段、入力・初期状態、期待結果、検出したい失敗を実装前に定める（受入シナリオ。check-executionが扱う）。
    同じファイル・節・主題を変えるAWIは調査・編集・検証・レビューをまとめ、commitは実装単位で切る。
    - 実行単位、受入確認と通常検証の使い分け、起動形はverify-changesで決める。
-     規範の試行・検証資源の分離・常駐サービスの公開前観測はatk-modeの`references/workflow-phases.md`で該当する条件を使う。
-   - レーンで試験用のComposeや一時コンテナーを使うなら、起動前に`process-wi-lane-resources.md`「試験用コンテナーの引き継ぎ」で対象の識別と回収方法を記録する。
-   - `implementation.md`で実装、自己検収、commitを終える。
+     規範の試行・検証資源の分離・常駐サービスの公開前観測はatk-modeの`agent-toolkit:atk-mode/references/workflow-phases.md`で該当する条件を使う。
+   - レーンで試験用のComposeや一時コンテナーを使うなら、起動前に`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「試験用コンテナーの引き継ぎ」で対象の識別と回収方法を記録する。
+   - `agent-toolkit:process-wi/references/implementation.md`で実装、自己検収、commitを終える。
      レビュー修正にも同じ手順を使う。
      不具合は同じ入力で再現してから直す。
      `検証結果`は原本を参照し、残工程があれば担当と再開先を返す。
@@ -55,13 +55,13 @@ WIの要求内で編集先を加える判断と、要求を超える場合の通
    事後承認はレビューの収束後かつ統合前の内容で発行し、レーン担当はメインから保存結果を受け取る。
    作業中の通常の問い合わせや状況確認には次の応答で答えて元の工程へ戻り、WIへ直接書かれた質問への回答用のUWIは呼び出し側の収束後の保存手順で保存する。
 5. 統合の準備と最終化: 実装を伴う対象は実行レビューの受理の後に、実装やマージを伴わない対象は採否の確定の後に、本手順を行う。
-   - レーン専用の資源を使う場合は、`exec`の役割文書（委譲元向け）と`lane-receipt.md`の検収に、完成条件証拠の受領時の受理記録を使う。
+   - レーン専用の資源を使う場合は、`exec`の役割文書（委譲元向け）と`agent-toolkit:process-wi/references/lane-receipt.md`の検収に、完成条件証拠の受領時の受理記録を使う。
      完成条件の意味の検収はexec-reviewの受理記録の検収基準に従い、変更の影響を受ける条件と未検収の部分だけに行う。
    - `lane-integration`の役割文書（委譲先向け）の契約に従い、検収済みのHEAD、全計画、WI、採否、受理した返却ファイルと`レビューHEAD`の組から統合の準備をする。
    - 複数レーンの実行では、準備を終えた後に`exec`の役割文書（委譲先向け）の「出力」の`UWI保存状況`を含む`統合準備完了`を返す。
      該当する回答と事後承認についてメインのUWIの保存とファイル名を受け取り、`統合許可`を受けてから統合へ進む（依存の条件とUWIの保存をメインが確かめるため。統合先のHEADの更新は`atk lane integrate`が1レーンずつに限る）。
    - 統合候補を受理するための最終検証は、実行レビューと必要な修正確認が収束し、その経路で必要な統合許可、最新の統合先への追随、プロジェクト固有の準備がそろってから、確定した統合入力で実行する。
-     検証の範囲と受理条件は`lane-integration-format.md`の`verification`とプロジェクト規範に従う。
+     検証の範囲と受理条件は`agent-toolkit:process-wi/references/lane-integration-format.md`の`verification`とプロジェクト規範に従う。
      検証に失敗するか統合入力が変わったら、影響を受ける成功を使わず、既存の再確認と再レビューの要否判定へ戻る。
    - `atk lane integrate`で統合、計画の保存、WIの終了処理を最終化し、`phase: finalized`を確かめてから通常の`統合完了`の形式だけをメインへ返す。
      `git-integrated`は最終化の途中の段階であり、計画の保存とWIの採否まで終えた`finalized`で完了とする。
@@ -75,15 +75,15 @@ WIの要求内で編集先を加える判断と、要求を超える場合の通
 
 ## 詳細化と計画の対象
 
-`process-wi-planning.md`「詳細化と計画の対象」を使う。
+`agent-toolkit:process-wi/references/process-wi-planning.md`「詳細化と計画の対象」を使う。
 
 ## 計画の起草
 
-`process-wi-planning.md`「計画の起草」を使う。
+`agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」を使う。
 
 ## 計画検査完了の通知
 
-`process-wi-planning.md`「計画検査完了の通知」を使う。
+`agent-toolkit:process-wi/references/process-wi-planning.md`「計画検査完了の通知」を使う。
 
 ## 再開
 
@@ -102,29 +102,30 @@ WIか計画の本文と管理表の応答が一致しない場合は管理表の
 
 選定結果の`再開位置`が`反映後の観測だけが残る`で始まる項目と、引き継ぎ記録（旧形式の計画では進捗ログの最終行）が「反映後の観測だけが残る」を示す再開では、既存の実装commitを実装し直さずに観測だけを行う。
 
-1. AWI本文末尾の`## 反映後の観測の再開記録`を、`process-wi-observation.md`「反映後の観測の再開記録」の書式で読む。
+1. AWI本文末尾の`## 反映後の観測の再開記録`を、`agent-toolkit:process-wi/references/process-wi-observation.md`「反映後の観測の再開記録」の書式で読む。
    既に取得した実体が無ければ`atk wi-processing-lists checkout <保存元の絶対パス>`で取得し、出力された絶対パスを使う。
    保存元の解決は同書「反映後の観測の再開記録」に従い、別の保存先の同名ファイルを使わない。
-   起動条件が足りないか変わっている場合は、`process-wi-observation.md`「延期adoptと反映後の観測」に従って実際の実装や設定から補い、実行できることを確定してから認可と操作を判断する。
+   起動条件が足りないか変わっている場合は、`agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」に従って実際の実装や設定から補い、実行できることを確定してから認可と操作を判断する。
 2. 残りの完成条件を記録された手順で新しいプロセスから観測する。
    `計画なし`の項目は、再開記録の`実装commit`を検収済みの実装として引き継ぐ。
-   取得した一覧と付属記録は取得先に保ち、保存は`lane-integration-format.md`「計画最終化」で1回だけ行う。
+   取得した一覧と付属記録は取得先に保ち、保存は`agent-toolkit:process-wi/references/lane-integration-format.md`「計画最終化」で1回だけ行う。
 3. 観測で完成条件を満たさなかった場合は、未達の条件と観測ログの所在を返す。
-   同じ巡回での再開と外部の前提で進められない場合の終了区分は、`process-wi-lanes.md`「採否の確定と終了区分」に従う。
+   同じ巡回での再開と外部の前提で進められない場合の終了区分は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「採否の確定と終了区分」に従う。
 4. 直接観測できない場合は、足りない反映の状態と観測の手段を確かめる。
    残ったプロセスや環境の状態が妨げる場合は、生成元、起動元、起動の契機を実態（親子関係、起動時刻、ログ、実装など）から調べ、OSのユーザー名だけを生成元の根拠にしない。
    不足を「続行できない理由」として委譲元へ伝え、手順5へ進まずにその観測を保留し、必要な入力と反映の状態がそろったら手順1から再開する。
 5. 直接観測した結果を点検した場合だけ、その組を`マージなし`とする（計画なしなら`計画ファイル: なし`）。
-   追加WIの残工程を続け、全組の実装の要否を確定してから`process-wi-planning.md`「計画検査完了の通知」の分岐に従う。
+   追加WIの残工程を続け、全組の実装の要否を確定してから`agent-toolkit:process-wi/references/process-wi-planning.md`「計画検査完了の通知」の分岐に従う。
 
 ## 工程の計測と統合準備
 
 工程の所要は計画、実行、担当の受領、Git統合、公開の既存の結果から得る。
-通常の常駐点検は`progress-evidence.md`「着手・再開の記録」を使う。
+通常の常駐点検は`agent-toolkit:process-wi/references/progress-evidence.md`「着手・再開の記録」を使う。
 
 原本から取れない必要な境界だけ、観測元と時差付きのISO 8601の時刻を工程の記録に残す。
 統合は`atk lane integrate`の出力、許可待ちはやり取りを使う。
-レーン担当は初回起動時の`レーン開始時刻`をmanifestの`lane_started_at`へ渡し、稼働秒数は`lane-integration-format.md`「公開統合操作」の`{{lane_seconds}}`（所有登録の`finalization_values`）から得る。
+レーン担当は初回起動時の`レーン開始時刻`をmanifestの`lane_started_at`へ渡す。
+稼働秒数は`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」の`{{lane_seconds}}`（所有登録の`finalization_values`）から得る。
 検証の枠取得待ちと本体は実行記録・pyfltrの公開timingを使い、全体時間からの引き算で求めない。
 並行区間の重なりと未観測を分け、最長経路と直列の統合・待ちを確かめる。
 
@@ -140,7 +141,7 @@ WIか計画の本文と管理表の応答が一致しない場合は管理表の
 作業が中断された場合は、資源記録と引き継ぎ記録から未完了の工程へ戻り、完了済みの最終化を繰り返さない。
 メインは、追加や中断からの再開でも定型の工程の調整を引き取らない（手動起動、process-loop、all-reposにも同じ契約を適用する）。
 複数レーンで始めた実行は、稼働中のレーンが途中で1つになっても、`統合許可`を得てから統合する。
-統合完了の後も同じthreadで追加の指示を受け付け、資源は`process-wi-lane-resources.md`に従って扱い、追加時は保存済みの成果から環境を作り直す。
+統合完了の後も同じthreadで追加の指示を受け付け、資源は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`に従って扱い、追加時は保存済みの成果から環境を作り直す。
 未統合の差分、dirtyな状態、稼働中の状態、所有主体が不明な成果物は保つ。
 
 返す報告に含める項目: 詳細化したWIと回答から新しく保存したAWI、処理対象WI一覧と検査の結果、実装と検証の結果、実行レビューの結果、統合の結果（`phase: finalized`の確認）、残工程と再開先。

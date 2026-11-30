@@ -40,7 +40,7 @@ TASK_MODEL_TYPES = {
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-SUBAGENT_PLAYBOOK = PLUGIN_ROOT / "skills" / "delegate" / "references" / "subagent.md"
+SUBAGENT_PLAYBOOK = PLUGIN_ROOT / "skills/delegate/references/subagent.md"
 """全modeと全backendの起動の本文の原本。見出しと標識で節を切り出す。"""
 
 

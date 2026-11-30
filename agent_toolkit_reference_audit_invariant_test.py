@@ -176,7 +176,7 @@ def test_unreferenced_audit_heading_detector_ignores_tests_and_docs(tmp_path: pa
 
 
 def test_rule_audit_heading_requires_existing_section(tmp_path: pathlib.Path) -> None:
-    skill = "agent-toolkit/skills/delegate"
+    skill = "agent-toolkit/skills/sample"
     existing = f"{skill}/references/a.md：節A：2026年1月1日"
     renamed = f"{skill}/references/a.md：消えた節：2026年1月2日"
     entry_existing = f"{skill}/SKILL.md：節B：2026年1月3日"

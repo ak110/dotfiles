@@ -51,9 +51,9 @@ batchは同じ判断材料と区分を報告用UWIの1件へ集約し、対象ID
 - `候補`: `candidate_total`と、`candidate_counts`の種別ごとの件数（`atk run-script session-review-evidence`による除外の後）。
   0件なら`0件`だけを書く。
 - `所要時間`: `elapsed_seconds`（セッションの最初の記録から準備の時点までの秒数）。
-  目標値、計測区間、用途はreview-session-cost.mdの「所要時間の分析と改善」に従い、目標との差は時間改善案が必須かの判断に使う。
+  目標値、計測区間、用途は`agent-toolkit:review-session/references/review-session-cost.md`の「所要時間の分析と改善」に従い、目標との差は時間改善案が必須かの判断に使う。
   所要時間以外の欠陥に対する処置、調査、対策の採否とは分ける。
-- `費用確認`: review-session-cost.mdの「コストの無駄の確認」の比較結果を毎回1行で書く。
+- `費用確認`: `agent-toolkit:review-session/references/review-session-cost.md`の「コストの無駄の確認」の比較結果を毎回1行で書く。
   現状維持を選んだ場合も、成果、実際の作業量、品質を保つ対案と比べた結論を書く。
 - `改善見込み`: 同じ比較結果から、時間改善案の合計短縮見込み、改善後の所要時間、目標値との差、超過時の律速区間をここ1か所にまとめる（各AWIにはその案に固有の値だけを書く）。
 
@@ -71,7 +71,7 @@ batchは同じ判断材料と区分を報告用UWIの1件へ集約し、対象ID
   振り返りは回ごとに別のセッションで行い、前の回が書いた再開の条件を次の回は読まない。
   後の振り返りで同じ事象が起きるのを待つ理由は認めない。
   確認済みの欠陥で原因か方式だけが未確定なら、調査へつないで上の欄に書く。
-- 見送りの根拠は、review-session-analysis.mdの「原因と対策」の成果と費用の比較から書き、欠陥の有無の結論と費用対効果による採否を分ける。
+- 見送りの根拠は、`agent-toolkit:review-session/references/review-session-analysis.md`の「原因と対策」の成果と費用の比較から書き、欠陥の有無の結論と費用対効果による採否を分ける。
   正常終了、規範どおり、回復済みという分類だけで根拠に代えない。
 - 候補一覧の候補に対応する行は、行末の括弧に候補ID（`c0006`の形。複数は読点で区切る）を書く。
 - ローカルな終了操作とその訂正・続行のうち、共通判定の`non-changing-request`で除外した事象は、候補一覧に残っていても報告から除く（`mandatory_candidates`の報告義務より優先し、問題、見送りの理由、除外の理由も書かない）。
@@ -82,7 +82,7 @@ batchは同じ判断材料と区分を報告用UWIの1件へ集約し、対象ID
 - `definition-read-unresolved`は全ての検出箇所、`definition-body-read`は準備が`launch_check`を`suspected`とした箇所について、取得の有無、目的、成否を個別に書く。
   根拠が足りない箇所は、元の入力、結果の箇所、未確定の理由と対応付けて`未確定`に残す。
   起動準備の読み込みと確認を終えた箇所は`### 確定した問題と対策`に書き、原因、対策、保存先の対応を示す。
-  分類の判定はreview-session-triage.mdの「定義本文の読込の判定」に従う。
+  分類の判定は`agent-toolkit:review-session/references/review-session-triage.md`の「定義本文の読込の判定」に従う。
   編集作業、自分が受け取った定義、返却後の検収は、根拠を添えた`definition-read-context`の`判定済み`行にする。
   未分類か証拠不足で欠陥の有無を確定できないものは`未確定`とする。
   欠陥が確定していれば、単発やコストだけで処置を見送らず、調査か対策へつなぐ。
@@ -94,7 +94,7 @@ batchは同じ判断材料と区分を報告用UWIの1件へ集約し、対象ID
 
 手動で依頼された振り返りが中断・失敗した場合は、次の書式で届ける。
 通常作業で同期の振り返りをしないことは正常な扱いとし、未達と理由の報告の対象から外す。
-batchの失敗の報告はreview-session-batch.mdの「分析と保存」に従う。
+batchの失敗の報告は`agent-toolkit:review-session/references/review-session-batch.md`の「分析と保存」に従う。
 
 ```text
 ## 振り返り結果報告

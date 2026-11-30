@@ -12,9 +12,10 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 
 次の場面では、このスキルのreferencesを読む。
 
-- 依存や`cooldown_until`を設定する時、着手できない項目の待ち方を決める時、一覧の状態名や優先区分を読む時、対象リポジトリとprivate-notesを操作する時は、`references/states-and-dependencies.md`を読む。
+- 依存や`cooldown_until`を設定する時、着手できない項目の待ち方を決める時、一覧の状態名や優先区分を読む時は、`agent-toolkit:manage-wi/references/states-and-dependencies.md`を読む。
+  対象リポジトリとprivate-notesを操作する時も、同じ資料を読む。
   待ち方の分類、依存を設定してよい条件、private-notesで行ってよい`git`操作と委譲先の反映の手順が本書に無いためである。
-- UWIの回答を取得して元の作業へ反映する時、回答待ちの再開情報を残す時、`atk run-skill`の過去の実行が投入したUWIを扱う時は、`references/answer-transitions.md`を読む。
+- UWIの回答を取得して元の作業へ反映する時、回答待ちの再開情報を残す時、`atk run-skill`の過去の実行が投入したUWIを扱う時は、`agent-toolkit:manage-wi/references/answer-transitions.md`を読む。
   回答を処理してよいセッションの範囲と、反映から元の作業の再開までの順序がそこにあるためである。
 
 ## 状態遷移
@@ -110,7 +111,7 @@ process-wiの効果確認の引数は、実装commit付きAWIの`adopt`に限る
 
 `rejected`は、全ての要求単位の不採用が確定した時に限る。
 項目ごとに、エージェント由来の要求には技術的な根拠、人間由来か出所不明の要求にはユーザーの明示的な承認を要する。
-技術的な失敗、情報の不足、外部条件の成立待ち、計画の不備では`active`のまま保ち、`references/states-and-dependencies.md`の「着手不能要因の分類」で待ち方を決める。
+技術的な失敗、情報の不足、外部条件の成立待ち、計画の不備では`active`のまま保ち、`agent-toolkit:manage-wi/references/states-and-dependencies.md`の「着手不能要因の分類」で待ち方を決める。
 不採用の確認の回答を待つ項目は、採用できる範囲を含んでいても分割せず、全体を確認のUWIへの依存で待たせる（本書「承認型UWIと元項目」）。
 技術的に解消できない問題と続けられない理由は、未達事項として記録する。
 

@@ -8,9 +8,10 @@
 - 待機を始める時と待機手段を選ぶ時は、「待機手段の選択」から上から実行する。
 - `atk agents wait`が返った時は「`atk agents wait`の応答の扱い」、待機だけを理由にターンを終える時と完了通知でターンが始まった時は「完了通知を待ってターンを終える場合」を使う。
 - CI、デプロイ、ユーザーの回答など外部の状態を待つ時は「外部サービスの状態変化を待つ場合」、完了通知が届かない時と委譲先の活動の観測値が変わらない時は「停滞の検知と巻き取り」を使う。
-- `atk agents wait`が0と3以外で終わった時、待機の起動が拒否された時、ホストがバックグラウンド待機を止めた時、起動前にバージョンの不一致が示された時は、待機の異常の資料（delegation-wait-anomalies.md）を読む。
+- `atk agents wait`が0と3以外で終わった時と、待機の起動が拒否された時は、待機の異常の資料（`agent-toolkit:delegate/references/delegation-wait-anomalies.md`）を読む。
+  ホストがバックグラウンド待機を止めた時と、起動前にバージョンの不一致が示された時も、同じ資料を読む。
   終了コードごとの対処と再試行の条件がそこにあるため。
-- MCPサーバーが再起動した時と、`show`が`ownership: owner_lost`を示した時は、継続と復旧の資料（delegation-recovery.md）の「MCPサーバーの再起動後」を使う。
+- MCPサーバーが再起動した時と、`show`が`ownership: owner_lost`を示した時は、継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）の「MCPサーバーの再起動後」を使う。
 - Claude Code固有の操作（バックグラウンド実行の起動形、定期の再確認、完了通知の中継、Code Mode）はhost-claude-code、Codex固有の操作（cell IDとsession IDの回収、二層待機、実行中の担当への後続操作）はhost-codexに従う。
 
 ## 待機手段の選択
@@ -90,8 +91,8 @@ host-codexスキルの「agents_serverの起動」で`started`の`session_id`を
    待機の経過と処置の記録から、処置済みの通知の再表示と確認できたら、処置を繰り返さない。
    別に届いた通知は、本文が同じでも新しい通知として扱う。
    見分けがつかなければ通知を保持し、依頼と処置の記録から必要と分かった操作だけを行い、要否が分からない操作は繰り返さない。
-   `助言依頼:`で始まる通知は助言の資料（advice-request.md）の受領の手順で扱う。
-5. 終了行は完了報告として扱い、そのセッションを未終了の対象から外して受領の資料（delegation-receiving.md）の手順で受領する。
+   `助言依頼:`で始まる通知は助言の資料（`agent-toolkit:delegate/references/advice-request.md`）の受領の手順で扱う。
+5. 終了行は完了報告として扱い、そのセッションを未終了の対象から外して受領の資料（`agent-toolkit:delegate/references/delegation-receiving.md`）の手順で受領する。
    返った結果はその場で処理し、残るセッションは`atk agents wait`を再発行して待つ。
    全件の終了まで戻らないループやスクリプトで待機を包まない。
 6. 回収は結果と通知の削除を伴うため、バックグラウンドへ移った後も含めて、同じ結果を得る待機を重ねて発行しない。

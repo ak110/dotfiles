@@ -1,9 +1,9 @@
 # 処理中の追加と上流投入
 
 選定メインが追加・再開・移管を選定YAMLに反映し、対象の担当へ引き渡す。
-追加の時機は`process-wi-immediate-fix.md`で先に判定する。
+追加の時機は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`で先に判定する。
 追加候補は本人の明示、回答済みUWIと元項目、明示された目標に必要な作業、処理中に加えると判定した正式改善AWIである。
-選定YAMLの書式は`process-wi-selection-format.md`で確認する。
+選定YAMLの書式は`agent-toolkit:process-wi/references/process-wi-selection-format.md`で確認する。
 同じ主題の追加指示、必須是正、上流投入は該当する節へ進む。
 中継した統括も是正結果を検収する。
 
@@ -14,10 +14,10 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
 長い先頭項目と並行して処理する分は、初期選定の下限まで先頭から選ぶ。
 開始後の追加は次の手順で判断し、着手済みの項目の完遂は保つ。
 
-1. 追加の操作の前に`process-wi-immediate-fix.md`「即時対応」に従う。
+1. 追加の操作の前に`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」に従う。
    追加の承認前に、delegateの受領後の扱いにある前提・削減・採否の基準に従う。
    混入した不良は元の要求で是正し、独立した既存不良は即時対応の要否を判定する。
-   本節の操作は、同節で今回の正式改善と確定したAWI、明示の追加、`process-wi-selection.md`「明示された目標からの実行」で必要と確定した作業に使う。
+   本節の操作は、同節で今回の正式改善と確定したAWI、明示の追加、`agent-toolkit:process-wi/references/process-wi-selection.md`「明示された目標からの実行」で必要と確定した作業に使う。
 2. ユーザーが実行中にキュー操作（UWIへの回答、AWIの投入）を伝えたら、可否を問い直さずに同じ実行への追加指示として扱う。
    追加を明示した項目と伝えられた項目を候補差分とし、UWIは投入元のセッションを問わない。
    UWIの指定がなければ、次のコマンドで処理対象外の回答済みかつ未終了のUWIを全て取得する。
@@ -26,19 +26,19 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
    atk wi show --all --type=uwi --answered=yes --status=processable --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --pull
    ```
 
-   取得した本文は`process-wi-selection.md`「処理対象の決定」の回答済みUWIと元項目の扱いで分類する。
+   取得した本文は`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」の回答済みUWIと元項目の扱いで分類する。
 3. 同じ実行へ加えるために起草・投入したAWIは、投入を他の担当へ委譲した場合も、保存後の正式なファイル名を受け取った直後に候補差分へ含める。
    ユーザーが伝えた個別のUWIとAWIは`atk wi show <WIファイル名> --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --pull`で取得する。
    強制同期の後も未回答、項目の不在、更新前の内容のいずれかなら、draft-wiの投入と取得にある再取得の条件を適用する。
    回答を確かめたUWIは、manage-wiの回答済みUWIの状態遷移へ渡す。
    ユーザーが名指したWIは、追加の指示と対象が確定した直後に候補差分へ含める。
    いずれも他の要求の起草・検収・保存の完了を待たずに手順4か5へ進む。
-   目標から具体化した必要作業と、`process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で今回追加と判定した項目を除き、伝えられていない新規項目と次回向けの振り返りAWIは次回へ残す。
+   目標から具体化した必要作業と、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で今回追加と判定した項目を除き、伝えられていない新規項目と次回向けの振り返りAWIは次回へ残す。
    `ready`一覧は初期選定のまま保ち、新着の確認には同節の処理可能WIの一覧を使う。
    この発話の解釈の規則はこの節が定め、他の文書はこの節を参照する。
 4. 初期選定中に受け取った場合は、開始時の候補との集合和（同じ名前は1回）を同じ出力先へ保存し、選定、競合の確認、未遷移分だけの処理開始、最新の保存後チェックをやり直す。
    初回の集合の情報も合流先で保つ。
-5. 選定完了後の候補差分は、`process-wi-selection.md`「処理対象の決定」と同じ一覧取得・候補判定で作る。
+5. 選定完了後の候補差分は、`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」と同じ一覧取得・候補判定で作る。
    現在の候補は初回のコマンドから`--snapshot-output`を外して同期・取得し、JSONLの原本を保存する。
    既存項目の変化も調べるために`--new-since`も使わない。
    正規化した対象リポジトリとWIファイル名の組で現在の担当・選定記録と比べ、担当中の項目は重複させない。
@@ -47,7 +47,8 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
    外部の依存先などを待つ項目は割り当てない。
    追加分のWIと割当を意味判断YAMLへ書く。
    次に、初期選定と同じ基準を適用する。
-   基準は`process-wi-selection.md`「処理対象の決定」と`process-wi-selection-allocation.md`「調査とレーン分け」にある。
+   基準は`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」にある。
+   `agent-toolkit:process-wi/references/process-wi-selection-allocation.md`「調査とレーン分け」も基準とする。
    分類、規範の指定、再開位置、書込対象の重複、処理開始、集合の一致を確定し、担当と作業資源は次の2段で決める。
    1. 担当（レーン担当、メインの直接作業、別のサブエージェント）と資源（既存レーンへの合流、専用worktreeを要しない作業）の組を、品質・費用・時間の順に比べる。
       列挙外の手段も同じ比較に含め、認可・書き込み所有権と同じ再開計画の不可分性を守る。
@@ -67,7 +68,7 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
    新設が必要で追加時点のCLIの算定上限に空きがなければinboxに残す。
    新設が妥当なら同じ追加操作で指定し、追加後の上限と再開計画の不可分性を検査する。
 
-   追加処理の前に、検収済みレーンの統合状態が`process-wi-lanes.md`「統合とAWI終了」の公開操作で保存されていることを確かめる。
+   追加処理の前に、検収済みレーンの統合状態が`agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」の公開操作で保存されていることを確かめる。
    統合後に要求・完成条件が変わった既存WIは、「既存WIの再開」の`--reopen-wi`へ`--new-plan`を加え、対象だけの再開位置を`なし`へ戻して元レーンの新計画で扱う。
    再開対象外のWIの状態と保存済みの配分履歴は保つ。
    観測だけが残った再開には`--new-plan`を付けず、凍結した計画を使う。
@@ -79,7 +80,7 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
    atk run-script pick-wi-check -- <既存選定YAML> --merge - --candidate-file <追加の候補JSONL> --output <元の選定結果の出力先ファイル> --work-dir <対象リポジトリの絶対パス>
    ```
 
-   旧形式を引き継いで追加する場合だけ、`process-wi-selection-fields.md`「選定の生成入力」の旧形式を使う。
+   旧形式を引き継いで追加する場合だけ、`agent-toolkit:process-wi/references/process-wi-selection-fields.md`「選定の生成入力」の旧形式を使う。
 
 7. この統合操作は、全体チェックが成功した時だけ元の選定YAMLを更新し、項目の書き換えはこの操作を通じて行う。
    既存の重なりの記録は、合流前の既存WIどうしの組だけを判定したものとして扱う。
@@ -88,9 +89,9 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
    保存先、追加したWIと追加後のN・上限Bは成功時の出力で確かめる。
    保存後は元担当へ追送し、新設したレーンは先行条件に従って既存のレーン資源の手順で起動する。
    必須是正は「処理中に確定した必須是正レーン」で検収まで続ける。
-8. 確定した集合と準備済みの作業ツリーは、通常レーンの数にかかわらず`process-wi-execution.md`の単一担当の実行契約へ渡す。
+8. 確定した集合と準備済みの作業ツリーは、通常レーンの数にかかわらず`agent-toolkit:process-wi/references/process-wi-execution.md`の単一担当の実行契約へ渡す。
    追加WIは手順5で選んだ担当と資源へ渡し、初期選定で確定した工程調整の担当体制を保つ。
-   通常のレーン担当以外が行う場合も、選定の所属レーンと、`process-wi-lane-resources.md`「書き込み所有権とレーンの境界」、実行レビュー、統合とWI終了の契約に従う。
+   通常のレーン担当以外が行う場合も、選定の所属レーンと、`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」、実行レビュー、統合とWI終了の契約に従う。
 
 ### 既存WIの再開
 
@@ -114,7 +115,7 @@ atk run-script pick-wi-check -- <選定YAMLの絶対パス> --transfer-wi <追�
 ```
 
 初回の割当、統合済み、凍結した再開計画を持つWIは移せないため、元のレーンで扱う。
-旧形式の時間欄を持つ選定の移管だけは、`--lane-cost-updates`で移管元と移管先の配分を更新する（`process-wi-selection-fields.md`「旧形式の所要と配分」）。
+旧形式の時間欄を持つ選定の移管だけは、`--lane-cost-updates`で移管元と移管先の配分を更新する（`agent-toolkit:process-wi/references/process-wi-selection-fields.md`「旧形式の所要と配分」）。
 既存の`レーン間の重なり`のうち、重なるWIの組がそのまま写る記録は移管先へ付け替わり、組が変わる記録は除かれる。
 移管で新たに別レーンへ分かれた未記録の組（移管元に残るWIとの組など）や除かれた組があると、全体検査が記録不足として拒否し、選定YAMLを変えずに終わる。
 回復は、同じ呼び出しへ`--extend-write-targets`を加え、移管後のレーンの定義で記録し直す（記録する組とレーン名は診断文が示す）。
@@ -127,8 +128,8 @@ atk run-script pick-wi-check -- <選定YAMLの絶対パス> --transfer-wi <追�
 ## 処理中に確定した必須是正レーン
 
 1. 処理中に加えた対象WIは、「処理対象WIの追加」で分類と処理開始の手続きを終えてから、本節の基準でレーンへ割り当てる。
-   受け入れるのは、明示の追加と、目標の明示がある実行で`process-wi-selection.md`「明示された目標からの実行」で具体化した必要作業である。
-   通常のキュー処理では、`process-wi-immediate-fix.md`「即時対応」で今回追加と判定した正式改善AWI（最小修正の後に残る正式対応AWIを含む）も受け入れる。
+   受け入れるのは、明示の追加と、目標の明示がある実行で`agent-toolkit:process-wi/references/process-wi-selection.md`「明示された目標からの実行」で具体化した必要作業である。
+   通常のキュー処理では、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」で今回追加と判定した正式改善AWI（最小修正の後に残る正式対応AWIを含む）も受け入れる。
    未回答のUWI、未確定の要求、これらに当たらない新規の到着項目は次回へ残す。
 2. 追加した項目は、「処理対象WIの追加」手順5の2段で担当と資源の組を決めてから、次の割り当てと統合の手順を当てはめる。
    上限は追加時点の候補から求める。
@@ -144,9 +145,9 @@ atk run-script pick-wi-check -- <選定YAMLの絶対パス> --transfer-wi <追�
    合流先のレーンは未統合へ戻り、追加の無い他のレーン、所属WI、初回の登録情報は保たれる。
 4. 割り当て先のレーンが統合済みでも、同じ`atk lane create`を実行する。
    資源が残っていれば、所有登録とGit登録の一致を確かめて、返された同じworktreeとbranchへ加える。
-   回収済みなら、保存したcommit・計画・引き継ぎで作り直した環境へ加える（`process-wi-lane-resources.md`「レーンworktreeの扱い」）。
+   回収済みなら、保存したcommit・計画・引き継ぎで作り直した環境へ加える（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」）。
    既存WIの再開も同じ元レーンへ戻し、createが反映した最新の統合先の先端を基点に、再開の理由と残る完成条件を同じ担当へ渡す。
-   保存済み計画の統合後の要求の変更は`process-wi-execution.md`「再開」で新しい計画へ切り替え、観測だけなら旧計画を保つ。
+   保存済み計画の統合後の要求の変更は`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」で新しい計画へ切り替え、観測だけなら旧計画を保つ。
    指示は同じ担当のスレッドへ送る。
    登録情報と実態が一致しなければ途中の成果を保ち、回復に必要な事実を報告する。
    合流先のレーンは未統合へ戻るため、セッションの終了時でも再統合が終わるまで資源を保つ。
@@ -176,21 +177,22 @@ atk run-script pick-wi-check -- <選定YAMLの絶対パス> --transfer-wi <追�
    メインは認可の管理、全体の調整、検収を担い、メイン自身が調べて文脈を持つ主題は渡し直さずに修正まで行ってよい。
    書き込み先は次のとおりとし、書き込み主体の交代はdelegateの作業ツリーの保護に従う。
    - レーンに割り当てていない主題: 「処理対象WIの追加」手順5で担当と資源を比べ、ファイルを変える場合は選定の所属レーンの専用worktreeで直す。
-     主作業ツリーへの統合とWI終了には、`lane-receipt.md`「統合の許可」と`process-wi-lanes.md`「統合とAWI終了」の条件をそのまま適用する。
-     最小限の直接修正は`process-wi-immediate-fix.md`「即時対応の手順」に従う。
+     主作業ツリーへの統合とWI終了には、`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」の条件をそのまま適用する。
+     `agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」の条件も、そのまま適用する。
+     最小限の直接修正は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応の手順」に従う。
    - レーンの主題: レーン担当へ追加の指示として返すことを基本とする。
      レーン担当の終了を確かめた後は、メインがそのレーンの専用worktreeを引き取ってよい。
      引き取ったら`exec`の役割文書（委譲元向け）の入力`書込担当一覧`を更新し、統合には同じ役割文書の「統合の指示と受領」の検収条件をメイン自身がCLIを実行する場合として適用する。
 2. 実行中にユーザーから追加の指示があれば、既存の処理条件と比べて採否を決めた差分だけを処理条件へ反映する。
    比較と採否はexec-reviewの担当種別ごとの修正、範囲と論理関係の解釈はinterpret-user-inputの原文の保持と取り込みに従う。
-   公開工程に入る前に届いた直接の実装要求も、同じ主題である限り処理を続けるための追加条件として扱い、公開工程の開始後に届いた指示は`process-wi-immediate-fix.md`「対象外の不良と是正要求」で扱う。
+   公開工程に入る前に届いた直接の実装要求も、同じ主題である限り処理を続けるための追加条件として扱い、公開工程の開始後に届いた指示は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「対象外の不良と是正要求」で扱う。
    主題の継続は元の要求・現物・既存の認可で判定し、変更前に確認するかどうかはconfirm-with-userで決める。
 3. 追加の指示で既存の要件が変わる場合は、変更前の要件で作業ツリーの外へ作った成果物（キューの項目、IssueやMRの本文など）を確かめ、終了・改訂・取り消しなどの方針を決めて追送の指示に含める。
    方針をユーザーへ確認するかどうかはconfirm-with-userで決める。
    作業ツリーの状態に関係なく編集できる外部の成果物はメインが中継に合わせて直し、作業ツリーの中の差分はレーン担当が計画と実装で追随させる（メインが専用worktreeを引き取った場合はメインが追随させる）。
 4. 追送の指示にはdelegateの入力の適格性と追送の規則を適用し、採用した要件の差分と外部の成果物の処置だけを渡す。
    commitの分け方、検証の手順、pushの判断など、レーン担当の規範で決める手段は含めない。
-   レーン担当は`process-wi-execution.md`の該当する工程へ戻る。
+   レーン担当は`agent-toolkit:process-wi/references/process-wi-execution.md`の該当する工程へ戻る。
 
 ## 上流投入
 

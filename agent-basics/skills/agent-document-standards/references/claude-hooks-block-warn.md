@@ -57,7 +57,7 @@ hook、検査、CLIの判定や通知を新設・変更・レビューする時�
 記述言語についても警告し、すでに送達した本文の再出力は求めない。
 
 この基準は`PreToolUse`、`PostToolUse`、`Stop`、`SubagentStop`の遮断に適用する。
-`Stop`・`SubagentStop`では`claude-hooks.md`「遮断の条件と再帰呼び出し対策」も適用する。
+`Stop`・`SubagentStop`では`agent-basics:agent-document-standards/references/claude-hooks.md`「遮断の条件と再帰呼び出し対策」も適用する。
 `PreToolUse`の正常な拒否は、終了コード0と`hookSpecificOutput.permissionDecision: "deny"`で返し、空でない`permissionDecisionReason`に理由を入れる。
 付随の通知は`additionalContext`へ分け、起動障害を吸収する登録コマンドの処理を保つ。
 判定ごとの条件と結果はコードとテストで確かめられる形にする。
@@ -78,7 +78,7 @@ hook、検査、CLIの判定や通知を新設・変更・レビューする時�
 
 通知が指示する対処を特定のエージェントの種別や作業ツリーの種別だけが実行できる時は、その種別を発火条件に含める（含めないと、権限や資源の所有を持たないエージェントが差し戻されるだけの工程が発火ごとに生じる）。
 エージェントの種別はhookの入力の`agent_id`か委譲先のセッションの環境変数から、作業ツリーの種別はGitへの問い合わせで確かめ、特定できない時は通知を出す。
-`Stop`・`SubagentStop`の委譲先での発火は`claude-hooks.md`「委譲先での発火」に従う。
+`Stop`・`SubagentStop`の委譲先での発火は`agent-basics:agent-document-standards/references/claude-hooks.md`「委譲先での発火」に従う。
 
 ## 設計の型
 
@@ -126,7 +126,7 @@ hookなどの生成元がエージェントへ直接渡す出力（`reason`、`a
 - 受信者が知らない出来事（会話の圧縮、別の主体の処理、生成元の内部状態など）は先に述べ、求める行動は対象と操作が具体的に分かる丁寧な指示形（「〜を取得してください」「〜を確認してください」「〜しないでください」など）で書く。
   受信者が既に行ったつもりの操作を求める時は、足りなかった点を示す。
 - 事実と理由は平叙文のまま保ち、大文字・感嘆符・「必ず」「絶対」などの強調を増やす案は無視への対策から除く。
-- 通知本文の判断手順と条件は、`agent-documents-basics.md`「置き場所の選定」に従う。
+- 通知本文の判断手順と条件は、`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」に従う。
   同時に届く通知と常時配送される規範の間では、同じ情報と指示をまとめる。
 - 内部で抽出した未確定の条件の候補は今回の判断に要ると確認できたものに限り、資料の案内は確定した未取得の資料に限る。
 

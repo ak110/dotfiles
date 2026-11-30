@@ -40,7 +40,7 @@ ISO-2022-JPはASCII互換のバイト列で、UTF-8の厳格なデコードで�
 ## 書込ツールの改行・BOM保全
 
 CRLF、BOM付き、UTF-8以外のファイルを書込ツールで正しく作成・編集する手順を「書込ツールの改行・BOM保全」と呼ぶ。
-`Edit`と`Write`に要る読取の状態は、`file-editing.md`「ファイル更新時の編集ツールの前提」に従う。
+`Edit`と`Write`に要る読取の状態は、`agent-basics:coding-standards/references/file-editing.md`「ファイル更新時の編集ツールの前提」に従う。
 
 - Claude Codeの`Read`、`Edit`、`Write`はUTF-8を前提にし、CP932などのファイルはUTF-8へ変換してから扱う。
 - `Edit`は既存ファイルのCRLFとUTF-8のBOMを保つため、既存ファイルの更新には`Edit`を使う。

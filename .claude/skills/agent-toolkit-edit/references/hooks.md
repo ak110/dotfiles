@@ -96,7 +96,7 @@ _llm_notice = formatter("myplugin/myhook")
 
 ### 委譲先で配送本文を検証する
 
-ホストを起動せず、[develop-dotfilesのテスト配置](../../develop-dotfiles/references/verification.md#テスト配置)の `isolated_development_state(root)` 内で `user_prompt_submit` に合成JSONを渡す。
+ホストを起動せず、`.claude/skills/develop-dotfiles/references/verification.md`「テスト配置」の `isolated_development_state(root)` 内で `user_prompt_submit` に合成JSONを渡す。
 通常発話の対照は子から `AGENT_TOOLKIT_OWNER_SESSION` を除いて `AGENT_TOOLKIT_DELEGATED_SESSION=0`、委譲先の対照は別の隔離先で `AGENT_TOOLKIT_DELEGATED_SESSION=1` とする。
 各回の標準出力・標準エラー・終了コードを分けて保存し、通常発話向けの注記が通常発話の対照だけに現れることを確かめる。
 

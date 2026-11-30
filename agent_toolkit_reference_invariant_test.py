@@ -70,9 +70,6 @@ _DESIGN_HOSTS_AUTHORIZATION = pathlib.Path("docs/development/design-hosts-author
 _SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_records.py")
 
 
-_SESSION_RECORDS_TEST = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_records_test.py")
-
-
 _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (
@@ -104,7 +101,6 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
-    (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS_TEST): 1,
     (
         f"{_PLUGIN_PREFIX}:process-wi-all-repos",
         pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_evidence_candidates_users.py"),
@@ -112,14 +108,6 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/session_review.py")): 1,
     (f"{_PLUGIN_PREFIX}:session-review", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 2,
     (f"{_PLUGIN_PREFIX}:session-review-batch", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
-    (
-        f"{_PLUGIN_PREFIX}:session-review",
-        pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/run_skill_scope_invariant_test.py"),
-    ): 2,
-    (
-        f"{_PLUGIN_PREFIX}:session-review-batch",
-        pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/run_skill_scope_invariant_test.py"),
-    ): 1,
     (
         f"{_PLUGIN_PREFIX}:session-review",
         pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
@@ -130,7 +118,6 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     ): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS): 1,
-    (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS_TEST): 2,
     (f"{_PLUGIN_PREFIX}:wi-standards", pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/submit.py")): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _CONCEPTS_CONFIRMATION_DECISIONS): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION): 2,
@@ -327,7 +314,7 @@ def test_python_reference_templates_and_globs_are_ignored(tmp_path: pathlib.Path
 
 
 def _known_legacy_references() -> dict[pathlib.Path, list[str]]:
-    sources = (_SESSION_RECORDS, _SESSION_RECORDS_TEST)
+    sources = (_SESSION_RECORDS,)
     by_source: dict[pathlib.Path, list[str]] = {source: [] for source in sources}
     for (reference, source), count in _ALLOWED_UNRESOLVED_REFERENCE_COUNTS.items():
         if source in by_source:
@@ -358,6 +345,18 @@ def test_known_legacy_references_require_exact_counts(tmp_path: pathlib.Path) ->
         target.write_text("\n".join(references), encoding="utf-8")
 
 
+def _is_test_code(relative: pathlib.Path) -> bool:
+    return relative.suffix == ".py" and (relative.name.endswith("_test.py") or "_testing" in relative.parts)
+
+
+def _docstrings(content: str) -> str:
+    return "\n".join(
+        ast.get_docstring(node) or ""
+        for node in ast.walk(ast.parse(content))
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    )
+
+
 def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list[tuple[str, pathlib.Path]]:
     references: list[tuple[str, pathlib.Path]] = []
     for relative in sources:
@@ -365,6 +364,9 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
         if relative == pathlib.Path("agent-toolkit/agent_toolkit/_testing/test_durations.json"):
             continue
         content = (root / relative).read_text(encoding="utf-8")
+        if _is_test_code(relative):
+            # テストは架空の配置を作るため、本文のパスは検査せず、説明（docstring）の参照だけを検査する。
+            content = _docstrings(content)
         is_fixed_audit = relative in _FIXED_AUDIT_PATH_DIGESTS
         if not is_fixed_audit and _PLUGIN_PREFIX not in content:
             continue
@@ -380,14 +382,7 @@ def _collect_references(root: pathlib.Path, sources: list[pathlib.Path]) -> list
             )
         else:
             references.extend((path, relative) for path in paths)
-            qualified_text = content
-            if relative.name.endswith("_test.py") and _QUALIFIED_RESOURCE_PATTERN.search(content):
-                qualified_text = "\n".join(
-                    ast.get_docstring(node) or ""
-                    for node in ast.walk(ast.parse(content))
-                    if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                )
-            for match in _QUALIFIED_RESOURCE_PATTERN.finditer(qualified_text):
+            for match in _QUALIFIED_RESOURCE_PATTERN.finditer(content):
                 resource = match[1]
                 prefix = _PLUGIN_PREFIX if resource.startswith("/") else f"{_PLUGIN_PREFIX}/skills"
                 references.append((f"{prefix}/{resource.lstrip('/')}", relative))

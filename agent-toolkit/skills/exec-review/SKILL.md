@@ -17,9 +17,9 @@ description: >
 
 各担当が読む資料は次のとおりである。
 
-- レビュー担当として起動されたら、references/exec-review.mdの手順で要求と実物を照合して返す。
+- レビュー担当として起動されたら、`agent-toolkit:exec-review/references/exec-review.md`の手順で要求と実物を照合して返す。
   期待の決め方、判定行と指摘の記録、返却前の処理がそこにあるため。
-- 指摘かCI失敗を直す担当は、着手前にreferences/review-fix.mdを読む。
+- 指摘かCI失敗を直す担当は、着手前に`agent-toolkit:exec-review/references/review-fix.md`を読む。
   採否の記録、履歴の統合、返却の形式がそこにあるため。
 
 ## 起動
@@ -36,10 +36,10 @@ description: >
    指定のある場合は`model_override=user_instruction`と、delegateのモデル選択が本人指定による上書きに求める原文・回答の所在を`model_override_evidence`へ渡す。
 3. 単一計画の初回でない起動は、起動方法ごとの次の資料を読んでから入力を決める。
    起動方法ごとに渡す入力と表の引き継ぎ方が違うため。
-   - 内部の群は`references/exec-review-launch-groups.md`を読む。
-   - 複数の計画は`references/exec-review-launch-plans.md`を読む。
-   - `CI記録`だけの基準は`references/exec-review-launch-ci.md`を読む。
-   - 引き継ぎ再レビューは`references/exec-review-launch-handover.md`を読む。
+   - 内部の群は`agent-toolkit:exec-review/references/exec-review-launch-groups.md`を読む。
+   - 複数の計画は`agent-toolkit:exec-review/references/exec-review-launch-plans.md`を読む。
+   - `CI記録`だけの基準は`agent-toolkit:exec-review/references/exec-review-launch-ci.md`を読む。
+   - 引き継ぎ再レビューは`agent-toolkit:exec-review/references/exec-review-launch-handover.md`を読む。
      契約を作り直す時は、直前の契約か初回の計画を基準にし、方式見直しで確定した境界が未反映なら管理表の応答から要求と認可を確かめて加える。
 4. 入力を次の表で決める（入力名は役割`exec-review`の委譲元向け役割文書の「入力」にある）。
 
@@ -52,7 +52,7 @@ description: >
    | `対象HEAD` | 起動の直前に対象worktreeで`git rev-parse HEAD`を実行して得た完全OID |
    | `引き継ぎ記録先` | delegate の委譲文の作り方で決める |
    | `検証結果の返却原本` | 初回・引き継ぎ再レビューとも、手順1で確かめた実在する絶対パス1件か複数件のJSON配列。引き継ぎ記録から検証結果を読める場合は省く |
-   | `review_contract` | 複数の計画、計画外の条項、新形式AWIのどれかがあれば`references/review-contract.md`「`review_contract`の生成」で作り、初回から渡す |
+   | `review_contract` | 複数の計画、計画外の条項、新形式AWIのどれかがあれば`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」で作り、初回から渡す |
    | `レーン識別子` | 特定のレーンの作業なら渡し、セッション識別名を`<レーン識別子>-exec-review`とする |
    | `受理済みの完成条件証拠` | 引き継ぎ記録にある受理済みの返却ファイルのうち後続の担当が読めるものの絶対パス。無ければ`なし` |
    | `レビュー種別`、`round` | 初回は省く。再レビューは本書「ラウンド番号の保持先」の値を`round: <ラウンド番号>`で渡す |
@@ -85,15 +85,15 @@ description: >
    Git管理下の対象は、`git diff --name-only --diff-filter=d <レビュー開始時点> <レビューHEAD> -- '*.md' '*.md.tmpl'`から`review_contract`で判定対象外としたcommitだけによる変更を除いて求める。
 5. 未解決の指摘が1件以上なら、本書「レビュー修正」へ進む。
 6. 未解決の指摘が0件なら、対象WI集合の本文を取得する。
-   `references/review-record.md`「条件別判定行の形式」の原文要求と引用照合を先に検収し、合格しなければ受理せず、不足の補完か実装の修正に戻る。
-   続いて`references/review-record-acceptance.md`「統合時の完成条件判定」で全ての判定行を検収する。
+   `agent-toolkit:exec-review/references/review-record.md`「条件別判定行の形式」の原文要求と引用照合を先に検収し、合格しなければ受理せず、不足の補完か実装の修正に戻る。
+   続いて`agent-toolkit:exec-review/references/review-record-acceptance.md`「統合時の完成条件判定」で全ての判定行を検収する。
    `達成`行は所在と観測内容の組に加え、指定の記録とcommitの差分（`git show <レビューHEAD>:<パス>`）を実際に読んで確かめる。
    実物で不足を確認した条件は実装へ戻し、証拠だけ不足する条件は観測を補う。
    再レビューでは更新した書類だけでなく、新しい版の実物で未達が解消したことを確かめる。
    組を欠く`達成`行と、条件文の文末だけを変えた定型句の`達成`行は、件数とHEADが一致していても同じ担当へ差し戻す。
    `失効`の行とレーン担当による条件の除外は、本書「技術判断で外せる完成条件」の境界と、要求の取り下げか不採用の根拠との対応を本文で確かめ（`review_contract`の記述だけをユーザーの判断の代わりにしない）、足りなければ本書「エスカレーションの事由別の扱い」で差し戻す。
 7. 後続で必要な`受理済みの完成条件証拠`には、その回で受理した保存済み返却のパスを使う。
-8. HEADが変わったら`references/exec-review-head-update.md`で影響を調べ、必要と明示された範囲だけを再レビューする。
+8. HEADが変わったら`agent-toolkit:exec-review/references/exec-review-head-update.md`で影響を調べ、必要と明示された範囲だけを再レビューする。
 
 ## 返却に含まれる既存不良の受領
 
@@ -111,9 +111,9 @@ description: >
 
 ## レビュー修正
 
-修正と、その採否、方針、検収は対象worktreeの書き込み所有者が持つ（手順は`references/review-fix.md`）。
+修正と、その採否、方針、検収は対象worktreeの書き込み所有者が持つ（手順は`agent-toolkit:exec-review/references/review-fix.md`）。
 
-1. 修正依頼・着手の前に、書き込み所有者が`references/review-record-response.md`の修正前の採否を記録する。
+1. 修正依頼・着手の前に、書き込み所有者が`agent-toolkit:exec-review/references/review-record-response.md`の修正前の採否を記録する。
    指摘全体と修正範囲全体を照合し、正しい指摘を同じ修正で扱う。
    再レビューでは本書「反復原因の判定」も行う。
    同じWI・変更範囲の統合入力で2回目以降のレビューが不合格になったら、本書「エスカレーションの事由別の扱い」の該当行に従って一度統括へ返す。
@@ -137,7 +137,7 @@ description: >
    - 計画・CI記録の既存の表は、配送時にも直前の対象行に未応答がないことを確認する。
    - 方式の見直しで守る挙動と許容する挙動を決めた時は、起動側が管理表の応答を要求と認可に照らして確かめ、`review_contract`へ反映する。
    - 開始時からの累積差分に別の計画の認可commitがあれば、判定対象外commitを最新のOIDへ更新する。
-   - 契約を更新する時は`references/review-contract.md`「`review_contract`の生成」に従い、初回の条項を保つ。
+   - 契約を更新する時は`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」に従い、初回の条項を保つ。
      初回が計画だけの時も契約を作り、更新をまとめた新版を`review_contract: <絶対パス>`で渡す。
    - 手順「起動」の1で返却を原本とした場合は、今回の`対象HEAD`に対応する`検証結果の返却原本`を`extra_params`に渡す。
      引き継ぎ記録から読める場合は省く。
@@ -195,9 +195,9 @@ description: >
 
 1. 次の全てを満たした時に収束とする。
    - 初回レビューは全て完了し、レビュー担当が要とした範囲の独立確認と、不要とした範囲の修正後の検証がそろっている。
-   - 元のWI全体の条件別判定が`references/review-record-acceptance.md`「統合時の完成条件判定」の受理条件を満たす。
+   - 元のWI全体の条件別判定が`agent-toolkit:exec-review/references/review-record-acceptance.md`「統合時の完成条件判定」の受理条件を満たす。
    - 全ての指摘管理表の未解決の指摘が0件である。
-2. 指摘管理表は`references/review-record-table.md`「レビュー指摘管理表の保存」に従って保存するか削除する。
+2. 指摘管理表は`agent-toolkit:exec-review/references/review-record-table.md`「レビュー指摘管理表の保存」に従って保存するか削除する。
 3. 統合は実行レビューの受理の後に行い、複数レーンの実行では`統合準備完了`を返して、メインから`統合許可`を受けてから統合へ進む（process-wiの統合の許可）。
    `process-wi`の最終検証は、process-wiの「継続する工程」で行う。
 
@@ -239,7 +239,7 @@ description: >
 目的の達成に不要なエージェント起草の条件は、レーン担当が上の境界を確かめて除き、判断を記録して報告する。
 それ以外の変更と除外の判断要請はメインが判定し、統合の時にもメインが記録と境界を確かめる。
 判断の本文はprocess-wiの「完成条件の必要性と変更」に従いレビュー指摘管理表（計画前なら計画の記録）の1か所へ残し、`review_contract`やAWIの処理結果からは条件番号と所在だけを指す。
-対話の中の判断を根拠にする時は、`references/review-record-verdicts.md`「失効の根拠」の会話の証拠（発話の逐語と、同じ発話の反復と区別できる時点と文脈）を、その証拠を使う担当へ渡す。
+対話の中の判断を根拠にする時は、`agent-toolkit:exec-review/references/review-record-verdicts.md`「失効の根拠」の会話の証拠（発話の逐語と、同じ発話の反復と区別できる時点と文脈）を、その証拠を使う担当へ渡す。
 メインは出所の抽出の完了を待たずに回答を返す。
 
 返す報告に含める項目: 起動した実行レビューとレビュー基準、受理した返却のパスと`レビューHEAD`、ラウンドごとの未解決件数、再レビューを省いた計画と理由、受領した既存不良と投入したWI、エスカレーションの処置と確認した事項、統合入力HEAD。

@@ -1,6 +1,6 @@
 # Dependabotアラートの監査
 
-`process-wi-review-audit.md`の監査担当は、Copilotのレビューと同じ実行で、公開ブランチの同じ確認SHAを使って各Dependabotアラートを判定する。
+`agent-toolkit:process-wi/references/process-wi-review-audit.md`の監査担当は、Copilotのレビューと同じ実行で、公開ブランチの同じ確認SHAを使って各Dependabotアラートを判定する。
 変更できるのは「却下」に当たるアラートの状態だけである。
 判定した各番号の処置と記録がそろったら、未処置の番号・理由とともに返す。
 
@@ -86,4 +86,4 @@
    却下の失敗・未判定の番号は未markのまま残し、単一・all-reposとも既存のアラートの確認間隔で起動し直す。
    要修正の是正かAWIへの記録は委譲元が判断する。
 
-返す報告に含める項目: `process-wi-review-audit.md`「監査担当の返却契約」のDependabotの各行。
+返す報告に含める項目: `agent-toolkit:process-wi/references/process-wi-review-audit.md`「監査担当の返却契約」のDependabotの各行。

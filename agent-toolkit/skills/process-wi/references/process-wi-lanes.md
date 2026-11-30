@@ -1,32 +1,33 @@
 # レーンの実行
 
 この手順書は、メインが`pick-wi-check`の選定結果から専用レーンを起動し、統合・採否を検収する手順を定める。
-レーン担当側の手順は`process-wi-execution.md`、統合入力と最終化は`lane-integration-format.md`にある。
+レーン担当側の手順は`agent-toolkit:process-wi/references/process-wi-execution.md`、統合入力と最終化は`agent-toolkit:process-wi/references/lane-integration-format.md`にある。
 メインは採否と処理対象WI一覧の保存を検収し、レーンの資源を回収へ渡す。
 
 ## レーンと資源
 
-1. 目標から始める判断は`process-wi-selection.md`「明示された目標からの実行」に従う。
+1. 目標から始める判断は`agent-toolkit:process-wi/references/process-wi-selection.md`「明示された目標からの実行」に従う。
 2. 選定結果の`着手前に必要なレーン`が全て統合済みのレーンを、統合先の最新HEADからworktreeを作成し、段階をまたいで並行に起動する。
    process-loopで「後続に使う改善の先行」を選んだ時は、独立に起動できるレーンのうち、起動順が許すものだけを起動する。
    この欄が無いか空のレーンにも、着手に必要な先行成果はない。
    初回・選定への追加・先行成果の統合後は、最新の選定を `atk run-script pick-wi-check` で確認する。
    要約の「着手条件を満たすレーン」を既存の `start` の成功結果と照合し、担当がいないレーンだけを起動する。
    worktreeの準備は起動成功とみなさず、履歴表示は現在の起動指示に使わない。
-   先行工程を正当な理由で次の巡回へ回す場合は、`process-wi-all-repos-results.md`「結果と終了」の手順10で後続の先行条件を再判定する。
+   先行工程を正当な理由で次の巡回へ回す場合は、`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`「結果と終了」の手順10で後続の先行条件を再判定する。
    先行成果が必要な後段は統合完了まで待つ（`着手前に必要なレーン`）。
    `先行レーン`は統合許可の順序に使い、着手を止めない。
-   成果不要の読み取り専用準備は`process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする。
-3. レーンの専用worktree・branch・所有登録の作成・再利用・回収と、`レーン開始時刻`の記録は`process-wi-lane-resources.md`に従う。
+   成果不要の読み取り専用準備は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする。
+3. レーンの専用worktree・branch・所有登録の作成・再利用・回収と、`レーン開始時刻`の記録は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`に従う。
 4. 同じレーンのAWIは選定結果の依存順を守り、依存先から処理する。
-   計画が必要なレーンは原則1つの計画にまとめ、単一の計画では行数の警告を避けられない初回の起草に限り`process-wi-planning.md`「計画の起草」の手順4で分ける。
+   計画が必要なレーンは原則1つの計画にまとめ、単一の計画では行数の警告を避けられない初回の起草に限り`agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」の手順4で分ける。
    依存先の失敗や保留、上流投入の完了待ちで必要な成果が得られなければ後続を依存待ちにし、成果を得てから再開する。
-   ユーザーの明示の指示で加わった依存先が既存のレーンにある場合は、`process-wi-additions.md`「処理中に確定した必須是正レーン」で受け入れられるかを確かめ、同じレーンで受け入れられない項目は待つ。
+   ユーザーの明示の指示で加わった依存先が既存のレーンにある場合は、`agent-toolkit:process-wi/references/process-wi-additions.md`「処理中に確定した必須是正レーン」で受け入れられるかを確かめ、同じレーンで受け入れられない項目は待つ。
 5. 稼働中が1レーンになっても、未着手のAWIは同じレーンで続ける（移管には計画の分割と書き込み所有権の移譲が必要であり、write-planが定める計画凍結に反するため）。
    単独稼働の短縮は選定時の段階設計で図る。
 6. レーン担当を起動する時は、`exec`の役割文書が定める入力を渡し、担当の境界も確かめられる既存の`選定結果の出力先ファイル`を渡す。
    - 境界や先行条件を更新した場合は、関係する担当へ既存の追送の経路で更新した選定結果の所在と差分を渡す（既存の追送で足り、専用の同期状態や常時のポーリングは不要である）。
-   - `所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`は初回の起動の入力で渡し、起動の直後に追送しない（`レーン開始時刻`の記録は`process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」手順6）。
+   - `所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`は初回の起動の入力で渡し、起動の直後に追送しない。
+     `レーン開始時刻`は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」手順6に従って記録する。
    - 初回の起動時の各AWIの再開位置は選定結果から読ませ、担当全体の`再開位置`は中断した同じ担当を再開する場合だけ渡す。
    - 各WIの`担当モデル.実装担当`がユーザー由来なら、同じレーンの`start`へ`model_type`として渡す。
      指定のある場合は`model_override=user_instruction`と、delegateのモデル選択（本人指定による上書き）が定める原文・回答の所在を`model_override_evidence`へ渡す。
@@ -35,8 +36,8 @@
      担当が自分のIDを加えるので、起動の結果の`session_id`は自分の記録の一覧へ加えるだけで追送しない。
      担当の交代・再開・追送の時は一覧を更新して渡す。
      一覧と対象worktreeの対応は選定と所有登録から取得する。
-7. 準備した専用worktreeと処理対象WIを各1名のレーン担当へ渡し、レーン数によらず`process-wi-execution.md`を適用させる。
-   工程の境界も同じ契約で続け、メインは`lane-receipt.md`「統合の許可」に従って統合許可を送る。
+7. 準備した専用worktreeと処理対象WIを各1名のレーン担当へ渡し、レーン数によらず`agent-toolkit:process-wi/references/process-wi-execution.md`を適用させる。
+   工程の境界も同じ契約で続け、メインは`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」に従って統合許可を送る。
 
 ## 各段階の全初期通常レーン起動後の会話圧縮
 
@@ -51,9 +52,9 @@
 
 ## 実装とレビュー
 
-実行レビューを起動するのはレーン担当自身であり、メインは`lane-receipt.md`の受領と検収を担う。
+実行レビューを起動するのはレーン担当自身であり、メインは`agent-toolkit:process-wi/references/lane-receipt.md`の受領と検収を担う。
 
-1. 計画準備の返却の扱いと、待機が要る場合の`実装開始`か`実装なし`の返却は`lane-receipt.md`「計画準備の受領」に従う。
+1. 計画準備の返却の扱いと、待機が要る場合の`実装開始`か`実装なし`の返却は`agent-toolkit:process-wi/references/lane-receipt.md`「計画準備の受領」に従う。
    実行レビューとユーザビリティレビューの起動、指摘の修正、収束の判定は、レーン担当がexec-reviewで行う。
 2. 実行レビューの前に、取得したバージョン、入力・環境の条件、要求別の観測箇所をverify-changesの検証記録へ対応付けさせる（保存済みの結果の適用の可否と追加の観測の範囲は実行レビュー担当が判断する）。
 3. 選定結果の担当モデル、起動側が解決したモデルの候補、終了後の実行ログから観測した実行のidentityを別々の値として比べ、不一致は値と出所を分け、観測できなければ未観測として後続へ渡す。
@@ -68,7 +69,7 @@
 
 ## 採否の確定と終了区分
 
-1. 人間由来の要求を全面か部分的に不採用とする場合のレーン担当の判定と通知は`process-wi-planning.md`「計画の起草」に従う。
+1. 人間由来の要求を全面か部分的に不採用とする場合のレーン担当の判定と通知は`agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」に従う。
    メインは除外範囲、原文との差、技術的な理由、代替案を受け取り、部分採用の除外範囲も含めてユーザーへ確認する。
    確認待ちの間も、回答を待たずに進められる他のレーンの作業を続ける。
    計画の確定後の工程では要求の由来を判定し直さず、計画で確定した採否をそのまま使う。
@@ -81,33 +82,33 @@
    - 同じ実行の中で回答が得られたら、実装開始前ならレーン担当が計画へ、実装着手後ならレビュー指摘管理表へ反映し、同じレーンで採否を確定する。
 3. 各AWIの終了区分を決める。
    採用・不採用・回答取込・回答待ちの遷移と権限は、manage-wiの状態遷移、承認型UWIと元項目、回答済みUWIの取り込みの規定に従う。
-   - 外部環境の状態変化や上流の変更を待つ未実装の項目: `process-wi-observation.md`「延期adoptと反映後の観測」の境界に従ってUWIか依存・冷却を設定し、`inbox`へ戻す。
-   - 反映後の観測、公開工程の後の採用指示、バージョンの更新による延期: `process-wi-observation.md`「延期adoptと反映後の観測」で延期の対象と観測結果を判定し、採否・再開記録・状態を保存する。
+   - 外部環境の状態変化や上流の変更を待つ未実装の項目: `agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」の境界に従ってUWIか依存・冷却を設定し、`inbox`へ戻す。
+   - 反映後の観測、公開工程の後の採用指示、バージョンの更新による延期: `agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」で延期の対象と観測結果を判定し、採否・再開記録・状態を保存する。
 
 ## 統合とAWI終了
 
 1. 統合前の確認は、exec-reviewの統合時の完成条件判定で行う。
    レーン担当が完遂できる未達は、delegateの受領の検収として同じ担当へ戻す。
-   レーン担当へ任せる統合の指示と、メイン自身がCLIを実行する場合の検収は`exec`の役割文書と`lane-receipt.md`に従う。
-   内部の群の焦点の検証は`implementation.md`「実装」に従う。
+   レーン担当へ任せる統合の指示と、メイン自身がCLIを実行する場合の検収は`exec`の役割文書と`agent-toolkit:process-wi/references/lane-receipt.md`に従う。
+   内部の群の焦点の検証は`agent-toolkit:process-wi/references/implementation.md`「実装」に従う。
    内部の群の独立文脈レビューは、exec-reviewの内部の群の起動手順に従う。
    レーン担当は群の保存が終わった順にレビューを始め、全群の完了を待つ一斉の初回レビューは避ける。
    共有実行枠（verify-changesの統合実行ツール経由の起動）へ群ごとに早く投入し、群別の対象の和集合と元WIの全条件の対応を保つ。
    受理済みの同じ本文・環境・契約の結果は再利用し、全群の取り込み後に群間の契約、共有の生成物、組合せの差分と未達条件を検収してから統合入力を確定する。
-2. 統合待ちの集約と失敗時の切り分けは`lane-receipt.md`「統合キュー」に従う。
+2. 統合待ちの集約と失敗時の切り分けは`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」に従う。
    Git統合、全計画の保存、WIの採否の確定、選定の統合状態の更新は、各所有登録から`atk lane integrate`で行う。
    小さな単独のレーンで、統合の委譲とmanifestの作成が作業より重い時は、統括が直接mergeして`atk wi adopt`してよい。
    独立文脈のレビューとCIの検収は省かない。
-   引数とmanifestの作り方は`lane-integration-format.md`「公開統合操作」に従い、メイン自身が呼ぶ場合も独立文脈のレビューと完成条件の判定を通った同じ入力を使う。
-   直列になる更新と先行レーンの待機は`lane-receipt.md`「統合の許可」に従う。
+   引数とmanifestの作り方は`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」に従い、メイン自身が呼ぶ場合も独立文脈のレビューと完成条件の判定を通った同じ入力を使う。
+   直列になる更新と先行レーンの待機は`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」に従う。
 3. 終了コード0、`phase: finalized`、統合結果のOID、処理対象WI一覧の保存、終了対象のAWIの採否の確定を確かめる。
    `git-integrated`は最終化の途中の状態であり、統合完了とはみなさない。
    `終了しない`項目と延期の対象は採否を確定しない。
    失敗した場合は、同じmanifestとレビュー対象のHEADで、同じ公開操作から未完了の工程を再開する。
 4. 統合前の稼働の判定では、所有セッション、合意済みの`書込担当一覧`、統合を呼ぶ担当の委譲元の連鎖を共通の認可の集合とする。
-   合意済みの担当は`--writer-session`で指定する（`lane-integration-format.md`「公開統合操作」）。
+   合意済みの担当は`--writer-session`で指定する（`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」）。
    完了済みのレーンと所属WIの記録は、追加の作業に備えて保つ。
-5. 資源は`process-wi-lane-resources.md`「レーンworktreeの扱い」に従い、ターンごとの`SessionEnd`では回収しない。
+5. 資源は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」に従い、ターンごとの`SessionEnd`では回収しない。
    未統合、dirty、稼働中、状態不明、途中で失敗した対象は、理由と残る操作を回収対象の外へ保存し、再実行では残りから再開する。
    セッションのmanaged-tempと証拠のファイルは専用worktreeの中に置かない（回収の対象から外すため）。
    統合済みの判定を確かめてからbranchを`-D`で削除するのは、通常の`-d`がupstreamを基準に判定し、push前のローカル統合を未統合として削除を拒否するためである。
@@ -128,7 +129,7 @@
    - 複数の計画があれば、選定・計画と保存済みの返却を照合して全計画を渡す。
    - 計画に含まれない項目は、選定、レビュー指摘管理表、専用branchの分岐後のcommitから再開する工程を決め、`再開位置: 計画なし`として渡す。
    - 選定とAWI集合の一致、専用worktreeの元の所有主体の終了を事前に確かめる。
-   - 観測のみの再開位置をそのままレーン担当へ渡し、`process-wi-execution.md`「再開」に従う。
+   - 観測のみの再開位置をそのままレーン担当へ渡し、`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」に従う。
    - 再開するレーンへ回答済みのUWIや、依存の解消・`unhold`で`inbox`へ戻った元の項目を渡す場合は、渡す前に`atk wi show --pull`で状態を照会する。
      `inbox`の項目は`atk wi start-processing`で`processing`へ移す（manage-wiの状態遷移）。
 2. 残った専用worktreeとbranchを安全に再利用できる場合は、同じ絶対パス、branch、最新のHEAD、再開位置を新しいレーン担当へ渡す。
@@ -138,7 +139,7 @@
 
 ## mergeの競合
 
-レーン担当が、`lane-integration-format.md`「マージありの統合」でmergeが競合で止まった時の手順である。
+レーン担当が、`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」でmergeが競合で止まった時の手順である。
 
 1. 専用worktreeの両親のOID、競合したパス、両側の要求と解消の方針を確かめる。
    所有する要求の範囲で解消できれば同じレーン担当が続け、追加の判断か認可が必要な単位だけを委譲元へ返す（対象worktreeとmerge進行中の状態と必要な判断を伝え、未保存の成果は保つ）。
@@ -154,7 +155,7 @@
 1. 同じレーン担当のthreadへ競合の解消を指示する（別の修正担当を起こさずに同じ担当で解く）。
    同じthreadを続けられない場合は、delegateの継続と新規起動の判断に従い、新しいレーン担当へ`再開位置`として処理対象WI一覧の絶対パスを渡す。
 2. レーン担当はこの節の最初の手順1〜3を同じthreadで終える。
-3. 新しいHEADで受理した証拠とmanifestを保ち、`lane-receipt.md`の統合前の検収に従って再開させる。
+3. 新しいHEADで受理した証拠とmanifestを保ち、`agent-toolkit:process-wi/references/lane-receipt.md`の統合前の検収に従って再開させる。
    既存の実装OIDの書換えや旧新の対応表は求めない。
 
 ## 統合後の変更範囲の検証の失敗
@@ -164,13 +165,13 @@
 1. レビュー済みのHEADでは再現せず、統合先との組み合わせでだけ起きた失敗: 失敗した検証が確かめる契約の送信側・受信側・実装・テストを整理し、専用worktreeに是正commitを作る。
    是正で変えた定義・文言・構成・実行前提の変更前の値を固定文字列で探し、それを消費する実装・検査・テストを変更範囲の検証の対象へ戻す（範囲の決め方はcheck-executionが持つ）。
    是正前のHEADで得た成功は是正の検証に使わず、是正後のHEADで、check-executionの実行条件と再実行、合否の判定に従う。
-   commitと検証の証拠（警告の判定の根拠を含む）を「続行できない理由」としてメインへ返し、再指示を受けたら`lane-integration-format.md`「マージありの統合」へ戻る。
+   commitと検証の証拠（警告の判定の根拠を含む）を「続行できない理由」としてメインへ返し、再指示を受けたら`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」へ戻る。
 2. 是正対象の失敗がレーンの変更と同じ原因を持つ場合: 是正の範囲と完了の判定はbugfixの問い5（類似見直し）と問い7（確認）に従い、認可範囲外の対象を含めば次の手順で伝える。
 3. レビュー済みHEADで再現する失敗: コマンドと出力を保持し、bugfixで調査・認可内の是正後に手順1と同じ方法で検証する。
    認可外・未回復分の影響・試行・再開条件だけを `続行できない理由:` に書く。
 
 メインが是正commitを受け取った場合は、失敗した検証が対象とする契約（送信側・受信側・実装・テスト）の差分と、再検証の終了コードを確かめる。
-警告はレーン担当が`lane-integration-format.md`「検証結果の警告の判定」で行った判定と根拠を受け入れ、処理の成立に影響しない既存の警告だけを理由に再度の受理確認を求めない。
+警告はレーン担当が`agent-toolkit:process-wi/references/lane-integration-format.md`「検証結果の警告の判定」で行った判定と根拠を受け入れ、処理の成立に影響しない既存の警告だけを理由に再度の受理確認を求めない。
 確かめたHEADを明記して同じthreadへ統合の再開を指示し、契約外の差分や検証の不足があれば不足箇所を伝えて修正を求める。
 
 ## レーンの変更範囲の検証の失敗
@@ -192,6 +193,6 @@ bugfixに従い、比較の検証で失敗の原因の所在を特定してか�
    追加と再統合はメインの指示で行う（検収した成果を後から黙って変えると、検収と公開の前提が崩れるため）。
 3. 最終の `統合完了` を検収し、その担当を再開しないと決めたら、担当の `session_id` を指定してagents_serverの `stop` で破棄する。
    計画作成や統合準備などの中間返却では破棄しない。
-4. 公開工程へは、`process-wi-publishing.md`冒頭の開始条件が成り立ってから進む。
+4. 公開工程へは、`agent-toolkit:process-wi/references/process-wi-publishing.md`冒頭の開始条件が成り立ってから進む。
 
 返す報告に含める項目: レーンごとの統合結果（`phase: finalized`と統合後のHEAD）、採否と延期、保存した計画、回収と保持の結果、残工程と再開先。

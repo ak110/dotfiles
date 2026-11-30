@@ -2,7 +2,7 @@
 
 画面を計画・作成・レビューする時は、使う人の目的と代表作業から構成、表示する情報、操作を決める（原則8）。
 実装と独立した判定は、実際の描画と操作の証拠を使う（原則3・6）。
-主題別の設計と観測は`ui-ux-topics.md`、Webでコードから判定できる条件は`ui-ux-web-rules.md`にある。
+主題別の設計と観測は`agent-basics:ui-ux-standards/references/ui-ux-topics.md`、Webでコードから判定できる条件は`agent-basics:ui-ux-standards/references/ui-ux-web-rules.md`にある。
 
 参考資料（frontend-ui-ux-skill、ux-designer-skill、Web Interface Guidelines、Impeccableの画面設計基準）を日本語へ翻訳・再構成した。
 原典と著作権・許諾表示（MIT License、Apache License 2.0）は[第三者表示](../../../THIRD-PARTY-NOTICES.md)にある。
@@ -188,4 +188,4 @@ GOV.UKの[Check answers](https://design-system.service.gov.uk/patterns/check-ans
 - 必要な要素だけを動かして描画負荷を抑え、ちらつき・配置のずれ・はみ出しを起こさない。
 - OSの動き軽減設定に従い、設定時は装飾の動きを止め、状態を伝える動きも移動や拡大を伴わない表現（即時の切替、短いフェードなど）へ置き換える。
 
-画面の主題別の基準、アクセシビリティ、完了前の確認は`ui-ux-topics.md`にある。
+画面の主題別の基準、アクセシビリティ、完了前の確認は`agent-basics:ui-ux-standards/references/ui-ux-topics.md`にある。

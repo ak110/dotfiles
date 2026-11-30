@@ -8,7 +8,7 @@ Codexではhost-codexのツール名の読み替えを使う。
 
 | 項目 | Claude Code | Codex | Antigravity | OpenCode |
 | --- | --- | --- | --- | --- |
-| `atk-mode`の届き方 | SessionStartの1行の通知でスキル`agent-toolkit:atk-mode`を起動する | SessionStartの1行の通知で`<plugin root>/skills/atk-mode/SKILL.md`を全文読む（host-codex） | SessionStartの1行の通知でスキルを起動する。長い`SKILL.md`は本文を各スキルの`references/antigravity-full-instructions.md`へ分けて配置する | 設定の`instructions`へ登録した数行の案内でスキル`agent-toolkit-atk-mode`を読む |
+| `atk-mode`の届き方 | SessionStartの1行の通知でスキル`agent-toolkit:atk-mode`を起動する | SessionStartの1行の通知で`<plugin root>/skills/atk-mode/SKILL.md`を全文読む（host-codex） | SessionStartの1行の通知でスキルを起動する。長い`SKILL.md`は本文を各スキルの`<スキル名>/references/antigravity-full-instructions.md`へ分けて配置する | 設定の`instructions`へ登録した数行の案内でスキル`agent-toolkit-atk-mode`を読む |
 | 会話の圧縮の後 | SessionStart（`compact`）の通知で`atk-mode`を起動し直す（host-claude-code） | SessionStart（`compact`）の通知で`atk-mode`を読み直す | 未確認 | `instructions`の案内が圧縮の後の読み直しを求める |
 | `agents_server`の委譲先への届き方 | 起動の本文（委譲先の入口と役割文書） | 同左 | 同左 | 同左 |
 | 組み込みの委譲 | `Agent`ツール。SubagentStartの通知で委譲先の入口を読む（host-claude-code） | `spawn_agent`（host-codex） | 生成した`agents/<役割名>.md`が役割文書を読ませる | agent-toolkitは定義を配らない |
