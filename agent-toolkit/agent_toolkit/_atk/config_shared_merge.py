@@ -1,0 +1,125 @@
+"""private-notesのrebaseで競合した共有設定（`atk-config.json`）をキー単位で合成する。
+
+共有先へ届かない間にcommitした共有設定は、復帰後の同期で共有先の上へ載せ直す。
+JSONの行単位の比較では、別々のキーの変更でも隣り合う行なら競合するため、
+載せ直すcommitが変えたキーだけを共有先の内容へ適用する。
+同じキーを双方が別の値へ変えていた場合は、先に共有先へ届いた値を採用する。
+他の環境が既に読んだ値を、後から届いた変更で覆さないためである。
+採用しなかったキーは名前だけを警告で示し、資格情報を含み得る値は出力しない。  pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import subprocess
+from collections.abc import Callable
+from typing import Any
+
+from agent_toolkit._atk import outcome
+from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME as FILENAME
+from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._git import command as git_command
+
+_REPOSITORIES = "repositories"
+_MISSING = object()
+
+
+def merge(base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """`theirs`が`base`から変えたキーを`ours`へ適用し、合成結果と`ours`の値を残したキーを返す。  pyfltr: allow-comment"""
+    merged = dict(ours)
+    kept: list[str] = []
+    for key in sorted(base.keys() | theirs.keys()):
+        old, new, current = base.get(key, _MISSING), theirs.get(key, _MISSING), ours.get(key, _MISSING)
+        if new in (old, current):
+            continue
+        if current == old:
+            _assign(merged, key, new)
+        elif key == _REPOSITORIES and all(isinstance(value, str) for value in (old, new, current)):
+            repositories, kept_ids = _merge_repositories(old, current, new)
+            if repositories is None:
+                kept.append(key)
+                continue
+            merged[key] = repositories
+            kept.extend(f"{key}.{repo_id}" for repo_id in kept_ids)
+        else:
+            kept.append(key)
+    return merged, kept
+
+
+def _assign(target: dict[str, Any], key: str, value: object) -> None:
+    if value is _MISSING:
+        target.pop(key, None)
+    else:
+        target[key] = value
+
+
+def _merge_repositories(base: object, ours: object, theirs: object) -> tuple[str | None, list[str]]:
+    """リポジトリの登録はJSON文字列の1キーに入るため、リポジトリ単位で合成する。  pyfltr: allow-comment"""
+    try:
+        parsed = [json.loads(str(value or "{}")) for value in (base, ours, theirs)]
+    except json.JSONDecodeError:
+        return None, []
+    if not all(isinstance(value, dict) for value in parsed):
+        return None, []
+    merged, kept = merge(*parsed)
+    return json.dumps(merged, ensure_ascii=False, sort_keys=True), kept
+
+
+def _stage(notes: pathlib.Path, number: int) -> dict[str, Any] | None:
+    result = git_command.run(["show", f":{number}:{FILENAME}"], cwd=notes, check=False, capture_output=True, text=True)
+    if result.returncode != 0:
+        return {} if number == 1 else None
+    try:
+        value = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _conflicts(notes: pathlib.Path) -> list[str] | None:
+    result = git_command.run(
+        ["diff", "--name-only", "--diff-filter=U", "-z"], cwd=notes, check=False, capture_output=True, text=True
+    )
+    return None if result.returncode != 0 else [name for name in result.stdout.split("\0") if name]
+
+
+def _resolve(notes: pathlib.Path) -> bool:
+    stages = [_stage(notes, number) for number in (1, 2, 3)]
+    if any(stage is None for stage in stages):
+        return False
+    base, ours, theirs = (stage or {} for stage in stages)
+    # rebase中のoursは載せ直す先（共有先の内容）、theirsは載せ直すこの環境のcommitである。  pyfltr: allow-comment
+    merged, kept = merge(base, ours, theirs)
+    atomic_write(notes / FILENAME, json.dumps(merged, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    git_command.run(["add", "--", FILENAME], cwd=notes, check=True, capture_output=True)
+    if kept:
+        outcome.report_warning(
+            f"共有設定{notes / FILENAME}で、この環境が送信前に変えた次のキーは、共有先で先に変わっていた値を採用した: "
+            + "、".join(kept),
+            next_action="この環境で変えた値を使う場合は、`atk config set <キー> <値>`で設定し直す",
+        )
+    return True
+
+
+def continue_rebase(notes: pathlib.Path, *, rebasing: Callable[[pathlib.Path], bool]) -> bool:
+    """rebaseの競合が共有設定だけなら合成して続け、rebaseを終えたかを返す。
+
+    他のファイルも競合している場合は、共有設定だけを合成して止まる。
+    rebaseの途中でも共有設定を読めるようにし、残る競合は呼び出し元の手順で解消させる。  pyfltr: allow-comment
+    """
+    while rebasing(notes):
+        conflicts = _conflicts(notes)
+        if not conflicts or FILENAME not in conflicts or not _resolve(notes) or len(conflicts) > 1:
+            return False
+        try:
+            git_command.run(
+                ["-c", "core.editor=true", "-c", "submodule.recurse=false", "rebase", "--continue"],
+                cwd=notes,
+                check=True,
+                capture_output=True,
+            )
+        except subprocess.CalledProcessError:
+            if not _conflicts(notes):
+                return False
+    return True
