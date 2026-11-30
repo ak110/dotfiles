@@ -2,7 +2,8 @@
 name: commit-changes
 user-invocable: false
 description: >
-  commitを作る時、作業用ブランチと退避物を扱う時、amend・rebaseなどで履歴を書き換える時に使う。
+  commitを作る時、作業用ブランチと退避物を扱う時、未commitの差分を破棄する時、
+  amend・rebaseなどで履歴を書き換える時に使う。
 ---
 
 # commitの作成

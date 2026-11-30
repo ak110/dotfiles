@@ -194,9 +194,9 @@ agent-toolkitの文書は次の語をこの意味で使う。
   WIの状態・依存・回答を扱う: manage-wi
 - 検証して証拠を残す: verify-changes。
   実行レビューを起動・受領する: exec-review
-- commitする、履歴を書き換える: commit-changes。
+- commitする、履歴を書き換える、未commitの差分を破棄する: commit-changes。
   push・公開・CIを扱う: publish-changes
-- コマンドを実行・待機する、一時ファイルを置く: run-commands
+- コマンドを実行・待機する、一時ファイルを置く、設定領域（`/etc`など）を変更する前に退避する: run-commands
 - 外部へ投稿する前: review-external-writes。
   指示文を評価する: refine-prompt
 - Claude Code固有の操作: host-claude-code。
@@ -210,7 +210,7 @@ agent-toolkitの文書は次の語をこの意味で使う。
 内部専用で直接起動できないスキルは、「〜に従って〜して」という依頼の例を示す。
 
 WIの工程は、起草、計画、実行、実行レビューである。
-その入出力と、工程を変える時の全体像は`agent-toolkit:atk-mode/references/workflow-overview.md`と`agent-toolkit:atk-mode/references/workflow-phases.md`にある。
+その入出力と、工程・運用を説明する時と変える時の全体像は`agent-toolkit:atk-mode/references/workflow-overview.md`と`agent-toolkit:atk-mode/references/workflow-phases.md`にある。
 agent-toolkitの文書の置き場所と、委譲先へ届く範囲を変える時は`agent-toolkit:atk-mode/references/agent-documents.md`を読む。
 
 ## 報告項目
