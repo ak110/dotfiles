@@ -13,6 +13,7 @@ from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 from agent_toolkit._atk import lane_create as _lane_create
 from agent_toolkit._atk import lane_integration as _lane_integration
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk import trial_worktree as _trial_worktree
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.lane_activity import process_activity as _process_activity
 from agent_toolkit._atk.lane_activity import session_activity as _session_activity
@@ -24,7 +25,6 @@ from agent_toolkit._atk.lane_integration_input import atk_script as _atk_script
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
-from agent_toolkit._atk.managed_temp import trial_worktree as _trial_worktree
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 

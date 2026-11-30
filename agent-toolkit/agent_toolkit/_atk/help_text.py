@@ -238,8 +238,8 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk trial-worktree create": {
         "summary": "試行用worktreeを作成して所有者と処分条件を登録する",
-        "description": "試行用worktreeを作成して所有者と処分条件を登録する。\n\n目的: Gitの共通ディレクトリ、作成先、初期OID、専用ref、所有者を、worktreeの作成前に登録する。\n利用場面: レビュー対象HEADや測定用の基点を、元のworktreeを変えずに取り出すとき。\n対象と出力: --branchを指定すると専用ローカルブランチrefs/heads/atk-trial/<id>を作り、省略するとdetachedで作る。id・path・refをJSONで返す。\n前提: 作成先はmanaged-temp内の未存在のパスで、親ディレクトリが存在すること。別のworktreeや既存の試行と重ねない。\n復元・後始末: 使い終えたらfinishで回収する。作成の途中で中断した場合も、登録から作成した範囲だけを再試行で回収する。",
-        "epilog": "実行例:\n\n  atk trial-worktree create <managed-temp内の絶対パス> --repo <元のworktree> --base <完全OID>\n  atk trial-worktree create <managed-temp内の絶対パス> --branch --hold",
+        "description": "試行用worktreeを作成して所有者と処分条件を登録する。\n\n目的: Gitの共通ディレクトリ、作成先、初期OID、専用ref、所有者を、worktreeの作成前に登録する。\n利用場面: レビュー対象HEADや測定用の基点を、元のworktreeを変えずに取り出すとき。\n対象と出力: --branchを指定すると専用ローカルブランチrefs/heads/atk-trial/<id>を作り、省略するとdetachedで作る。--discardを指定すると、finishを経ずに残った場合も試行内の変更を捨てて回収してよいと登録する。id・path・refをJSONで返す。\n前提: 作成先はmanaged-temp内の未存在のパスで、親ディレクトリが存在すること。別のworktreeや既存の試行と重ねない。\n復元・後始末: 使い終えたらfinishで回収する。作成の途中で中断した場合も、登録から作成した範囲だけを再試行で回収する。",
+        "epilog": "実行例:\n\n  atk trial-worktree create <managed-temp内の絶対パス> --repo <元のworktree> --base <完全OID>\n  atk trial-worktree create <managed-temp内の絶対パス> --branch --hold\n  atk trial-worktree create <managed-temp内の絶対パス> --base <完全OID> --discard",
     },
     "atk trial-worktree finish": {
         "summary": "試行用worktreeの使用を終え、処分条件を満たせば回収する",

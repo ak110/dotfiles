@@ -25,7 +25,7 @@ import typing
 
 import psutil
 
-from agent_toolkit._atk.managed_temp import creation, git_cleanup, paths, permissions, resources
+from agent_toolkit._atk.managed_temp import creation, git_cleanup, paths, permissions, resources, trial_registry
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
 from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_tree
@@ -826,7 +826,13 @@ def automatic_sweep_status(now: datetime.datetime) -> tuple[bool, bool]:
 
 
 @plugin_root_leases.reuse_process_observation()
-def sweep_managed_temp(*, now: datetime.datetime, max_age_days: int = paths.MAX_AGE_DAYS, force: bool = False) -> SweepResult:
+def sweep_managed_temp(
+    *,
+    now: datetime.datetime,
+    max_age_days: int = paths.MAX_AGE_DAYS,
+    force: bool = False,
+    retry_trials: typing.Callable[[pathlib.Path], list[pathlib.Path]] | None = None,
+) -> SweepResult:
     """一時root直下で配下を含む最終更新から`max_age_days`を超えた対象を削除し、削除結果と失敗を返す。
 
     通常ファイルも同じ期限の対象とする。外部gitdirと逆参照が一致する登録済みworktree、
@@ -855,13 +861,21 @@ def sweep_managed_temp(*, now: datetime.datetime, max_age_days: int = paths.MAX_
                 cutoff_ns,
                 daily=not caches_only and (force or _sweep_due(state_root, now_ns)),
                 caches_only=caches_only,
+                retry_trials=retry_trials,
             )
     except OSError as error:
         return SweepResult([], ((pathlib.Path(error.filename or state_root), _failure_reason(error)),))
 
 
 def _sweep_locked(
-    temp_root: pathlib.Path, state_root: pathlib.Path, now_ns: int, cutoff_ns: int, *, daily: bool, caches_only: bool
+    temp_root: pathlib.Path,
+    state_root: pathlib.Path,
+    now_ns: int,
+    cutoff_ns: int,
+    *,
+    daily: bool,
+    caches_only: bool,
+    retry_trials: typing.Callable[[pathlib.Path], list[pathlib.Path]] | None = None,
 ) -> SweepResult:
     pressure_due = _sweep_due(state_root, now_ns, record_name=_PRESSURE_RECORD_NAME, interval_ns=_PRESSURE_INTERVAL_NS)
     if not daily and not pressure_due:
@@ -878,7 +892,7 @@ def _sweep_locked(
     deleted: list[pathlib.Path] = []
     failed: list[tuple[pathlib.Path, str]] = []
     permission_candidates: list[pathlib.Path] = []
-    trials = _retry_trials(state_root, deleted, failed)
+    trials = trial_registry.sweep_trials(state_root, retry_trials, deleted, failed)
     if daily:
         _daily_sweep(
             temp_root, state_root, now_ns, cutoff_ns, protected_sessions, times, deleted, failed, permission_candidates, trials
@@ -909,16 +923,6 @@ def _sweep_locked(
     still_failed = {path for path, _reason in failed}
     candidates = tuple(path for path in permission_candidates if path in still_failed)
     return SweepResult(deleted, tuple(failed), pressure, candidates)
-
-
-def _retry_trials(
-    state_root: pathlib.Path, deleted: list[pathlib.Path], failed: list[tuple[pathlib.Path, str]]
-) -> frozenset[pathlib.Path] | None:
-    try:
-        from agent_toolkit._atk.managed_temp import trial_worktree  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    except ImportError:
-        return None
-    return trial_worktree.sweep_locked(state_root, deleted, failed)
 
 
 def _daily_sweep(
