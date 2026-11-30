@@ -1,5 +1,4 @@
 import asyncio
-import datetime
 import json
 import pathlib
 import shutil
@@ -53,7 +52,6 @@ async def test_reset_setting_reports_save_separately_from_observation(usage_clie
     payload = await saved.get_json()
     assert payload["reset_settings"] == {engine: {"enabled": enabled}}
     assert "再取得" in payload["observation_error"]
-    assert payload["claude_reset_recommended"] is False
     assert config.resolve_mutable_setting(key) == str(enabled).lower()
 
 
@@ -83,64 +81,6 @@ async def test_usage_api_only_exposes_public_reset_credit_fields(usage_client) -
     assert payload["metadata"]["codex"]["reset_credit_details"] == [{"status": "used", "resetType": "codexRateLimits"}]
     for private in ("private-reset-marker", "private-unknown-marker", "private-account-marker"):
         assert private not in await response.get_data(as_text=True)
-
-
-@pytest.mark.asyncio
-async def test_claude_manual_recommendation_requires_enabled_matching_live_inventory(
-    usage_client, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    now = 2000000000
-    monkeypatch.setattr(usage_refresh.time, "time", lambda: now)
-    usage_settings.record_metadata("claude", {"account": "fixture-claude", "contract": "max"})
-    scope = {"model": {"display_name": "Opus"}, "surface": "CLI"}
-    usage_refresh.record_claude_report(
-        {"rate_limits": {"limits": [{"kind": "weekly_scoped", "scope": scope, "percent": 95, "resets_at": now + 3600}]}},
-        contract="max",
-    )
-    enabled = False
-    resolve = config.resolve_mutable_setting
-    monkeypatch.setattr(
-        config, "resolve_mutable_setting", lambda key: str(enabled).lower() if key == "claude_auto_reset" else resolve(key)
-    )
-
-    original_scope = json.dumps(scope, sort_keys=True)
-
-    def save_right(*, account="fixture-claude", scope_name=original_scope, ends=now + 1800):
-        usage_settings.save_claude_reset_inventory(
-            json.dumps(
-                [
-                    {
-                        "id": "fixture-right",
-                        "engine": "claude",
-                        "account": account,
-                        "scope": scope_name,
-                        "count": 1,
-                        "from": datetime.datetime.fromtimestamp(now - 600, datetime.UTC).isoformat(),
-                        "until": datetime.datetime.fromtimestamp(ends, datetime.UTC).isoformat(),
-                    }
-                ]
-            )
-        )
-
-    async def recommended() -> bool:
-        response = await usage_client.get("/api/usage")
-        assert response.status_code == 200
-        body = await response.get_json()
-        [window] = body["windows"]
-        assert window["used_percent"] == 95
-        assert body["claude_inventory"][0]["count"] == 1
-        return body["claude_reset_recommended"]
-
-    save_right()
-    assert await recommended() is False
-    enabled = True
-    assert await recommended() is True
-    save_right(scope_name="model:sonnet")
-    assert await recommended() is False
-    save_right(account="unrelated-claude")
-    assert await recommended() is False
-    save_right(ends=now)
-    assert await recommended() is False
 
 
 @pytest.mark.asyncio

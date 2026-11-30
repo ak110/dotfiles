@@ -183,16 +183,6 @@ fn build_prompt_cache_segment(cache: &Value, now_seconds: Option<f64>) -> Option
     } else {
         parts.push("直近未使用".into());
     }
-    if let Some(causes) = cache["last_miss_cause"]["causes"].as_array() {
-        let names: Vec<_> = causes
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))
-            .collect();
-        if !names.is_empty() {
-            parts.push(format!("前回ミス: {}", names.join(", ")));
-        }
-    }
     Some(parts.join(" "))
 }
 
@@ -359,13 +349,11 @@ mod tests {
             "warm": true,
             "expires_at": 125.0,
             "hit_ratio": 0.906,
-            "recache_tokens_if_cold": 45000,
-            "last_miss_cause": {"causes": ["tools_changed", "likely_server_side"]}
+            "recache_tokens_if_cold": 45000
         });
         let warm = build_prompt_cache_segment(&cache, Some(100.0)).unwrap();
         assert!(warm.contains("91%"));
         assert!(warm.contains("残り0分25秒"));
-        assert!(warm.contains("tools_changed, likely_server_side"));
         assert!(!warm.contains("再作成"));
         cache["warm"] = false.into();
         let expired = build_prompt_cache_segment(&cache, Some(130.0)).unwrap();
@@ -373,12 +361,10 @@ mod tests {
         assert!(expired.contains("45.0k"));
         cache["hit_ratio"] = Value::Null;
         cache["recache_tokens_if_cold"] = Value::Null;
-        cache["last_miss_cause"] = Value::Null;
         let expired_without_details = build_prompt_cache_segment(&cache, Some(130.0)).unwrap();
         assert!(expired_without_details.contains("期限切れ"));
         assert!(!expired_without_details.contains('%'));
         assert!(!expired_without_details.contains("再作成"));
-        assert!(!expired_without_details.contains("前回ミス"));
         cache["expires_at"] = Value::Null;
         let unreported = build_prompt_cache_segment(&cache, Some(130.0)).unwrap();
         assert!(unreported.contains("直近未使用"));

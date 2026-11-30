@@ -212,22 +212,30 @@ def test_cli_usage_recommends_only_manual_claude_reset_when_enabled(tmp_path, ca
         },
         contract="max",
     )
-    usage_settings.save_claude_reset_inventory(
-        json.dumps(
-            [
-                {
-                    "id": "cli-right",
-                    "engine": "claude",
-                    "account": "cli-claude",
-                    "scope": "model:opus",
-                    "count": 1,
-                    "from": datetime.datetime.fromtimestamp(now - 600, datetime.UTC).isoformat(),
-                    "until": datetime.datetime.fromtimestamp(now + 1800, datetime.UTC).isoformat(),
-                }
-            ]
-        )
-    )
 
+    def save_right(*, account="cli-claude", scope="model:opus", ends=now + 1800):
+        usage_settings.save_claude_reset_inventory(
+            json.dumps(
+                [
+                    {
+                        "id": "cli-right",
+                        "engine": "claude",
+                        "account": account,
+                        "scope": scope,
+                        "count": 1,
+                        "from": datetime.datetime.fromtimestamp(now - 600, datetime.UTC).isoformat(),
+                        "until": datetime.datetime.fromtimestamp(ends, datetime.UTC).isoformat(),
+                    }
+                ]
+            )
+        )
+
+    def recommended() -> bool:
+        assert _main(tmp_path, "config", "usage", "--json") == 0
+        [right] = json.loads(capsys.readouterr().out)["claude_reset_advice"]
+        return right["recommended"]
+
+    save_right()
     for enabled in (False, True):
         assert _main(tmp_path, "config", "set", "claude_auto_reset", str(enabled).lower()) == 0
         capsys.readouterr()
@@ -239,6 +247,13 @@ def test_cli_usage_recommends_only_manual_claude_reset_when_enabled(tmp_path, ca
         [right] = json.loads(capsys.readouterr().out)["claude_reset_advice"]
         assert right["recommended"] is enabled
         assert "手動消費後" in right["action"]
+
+    save_right(scope="model:sonnet")
+    assert recommended() is False
+    save_right(account="unrelated-claude")
+    assert recommended() is False
+    save_right(ends=now)
+    assert recommended() is False
 
 
 @pytest.mark.parametrize("key", ["codex_auto_reset", "claude_auto_reset"])

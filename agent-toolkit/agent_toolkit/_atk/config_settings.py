@@ -435,7 +435,7 @@ _SETTING_DESCRIPTIONS = {
     "write_model": "文書執筆を担当するモデル候補",
     "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
     "codex_auto_reset": "共有予約で排他してCodexのリセット権を自動で使う",
-    "claude_auto_reset": "Claudeのリセット権を手動で使う目安を表示する",
+    "claude_auto_reset": "Claudeのリセット権を手動で使う目安をatk config usageで示す",
     "codex_credits_provider": "Codexの有限クレジット用provider ID",
     "codex_payg_provider": "Codexの従量課金用provider ID",
     "payg_weekly_budget_usd": "従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
