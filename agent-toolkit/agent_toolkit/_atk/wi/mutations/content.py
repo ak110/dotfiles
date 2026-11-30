@@ -417,7 +417,10 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
         if reserved_key in updates and (reserved_key not in stored_data or updates[reserved_key] != stored_data[reserved_key]):
             raise WebInputError(
                 f"{reserved_key}は予約キーのため atk wi edit では指定できません",
-                next_action=reserved_next_action,
+                next_action=(
+                    f"{reserved_next_action}。frontmatterには変更する欄（merge_commitなど）だけを書く。"
+                    "予約キーは保存済みと同じ値なら残してよい"
+                ),
             )
     updated_data = {**stored_data, **updates}
     if entry_type == WI_TYPE_UWI:
@@ -560,6 +563,11 @@ def _reject_agent_processing_edit(
             next_action="処理中の担当の会話から再実行するか、担当へ原稿を渡して保存を依頼する",
         )
         sys.exit(2)
+    if _is_merge_update(message):
+        # マージ用のOID更新だけは、担当の会話なら処理中のまま受け付ける。保留と解除の往復を要さない。  # pyfltr: allow-comment
+        owner = _processing_owner.from_text(path.read_text(encoding="utf-8"))
+        if owner is not None and owner == _processing_owner.current():
+            return
     _outcome.report_failure(
         f"processingの項目はエージェント環境から編集できない: {path.name}。"
         "処理中の要求を書き換えると、処理しているセッションが扱う要求の内容が途中で変わる",

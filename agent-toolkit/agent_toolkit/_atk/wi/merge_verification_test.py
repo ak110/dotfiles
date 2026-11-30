@@ -215,3 +215,44 @@ def test_gitlab_merge_gate_preserves_observed_pipeline_source(monkeypatch, sourc
     else:
         with pytest.raises(ActionableError, match="CIが未確認"):
             merge_verification.check(body)
+
+
+def test_failed_ci_reports_failed_jobs_and_tests_without_the_full_log(monkeypatch):
+    run = {
+        "databaseId": 7,
+        "headSha": _COMMIT,
+        "status": "completed",
+        "conclusion": "failure",
+        "event": "push",
+        "workflowName": "CI",
+    }
+    jobs = [
+        {"name": "lint", "status": "completed", "conclusion": "success", "databaseId": 1},
+        {"name": "pytest (3.15)", "status": "completed", "conclusion": "failure", "databaseId": 2},
+    ]
+    log = (
+        "2026-11-30T00:00:00Z setup\n"
+        "pytest\tRun\tFAILED agent_toolkit/a_test.py::test_slow - Timeout >30.0s\n"
+        "pytest\tRun\tFAILED agent_toolkit/a_test.py::test_slow - Timeout >30.0s\n"
+        '{"kind":"command","command":"mypy","status":"failed","rc":1}\n' + "cleanup noise\n" * 1000
+    )
+    requested = []
+
+    def fake_run(command, **_kwargs):
+        requested.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout=log.encode(), stderr=b"")
+
+    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [run])
+    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: jobs)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(ActionableError) as failure:
+        merge_verification.check(_body(), expected_head=_COMMIT)
+
+    message = str(failure.value)
+    assert "失敗したジョブ: pytest (3.15)" in message
+    assert "lint" not in message
+    assert "失敗した試験・コマンド: agent_toolkit/a_test.py::test_slow, mypy" in message
+    assert message.count("test_slow") == 1
+    assert len(message) < 400
+    assert requested == [["gh", "run", "view", "--repo", "example/test", "--job", "2", "--log-failed"]]

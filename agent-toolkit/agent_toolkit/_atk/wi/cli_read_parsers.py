@@ -81,6 +81,11 @@ def _add_mq_read_parsers(sub: Any) -> None:
         ),
     )
     list_.add_argument(
+        "--owner",
+        metavar="PREFIX",
+        help="processingの担当（host/session）で限定する。sessionまたは全体の前方一致。担当の無い項目は除く。",
+    )
+    list_.add_argument(
         "--effect-check",
         choices=("pending", "confirmed", "insufficient", "not_required"),
         help="効果確認の全体判定で限定する。採用済みは--state=adoptedと併用する。",

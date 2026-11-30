@@ -236,6 +236,30 @@ def test_delete_retains_resources_and_explains_retry_after_ignore_check_failure(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.usefixtures("idle_lane")
+@pytest.mark.cpu_limit(4.0, reason="実Gitで2本のレーンを作り、公開CLIで1本だけの回収を確かめる。")
+def test_delete_with_lane_touches_only_that_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, first = _create(tmp_path, monkeypatch, capsys)
+    code, second, stderr = _invoke(
+        capsys,
+        "create", "--repo", str(repo), "--base-branch", "main", "--lane", "lane-02", "--selection-file", str(selected),
+    )  # fmt: skip
+    assert code == 0, stderr
+
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 0, stderr
+    assert deleted["removed"] == ["lane-01"]
+    assert not pathlib.Path(first["record_path"]).exists()
+    assert pathlib.Path(second["record_path"]).exists()
+    assert pathlib.Path(second["worktree"]).exists()
+    code, _out, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+    assert code == 2
+    assert "lane-01" in stderr
+
+
 @pytest.mark.cpu_limit(
     2.0,
     reason=(

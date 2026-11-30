@@ -38,6 +38,7 @@ _LEGACY_JSON_KEYS = {
     "blocked_reason",
     "source",
     "important",
+    "processing_owner",
     "priority",
     "priority_reason",
     "effect_check",

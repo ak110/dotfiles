@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 
 from agent_toolkit._atk import outcome, wait_ci_forge, wait_ci_polling
-from agent_toolkit._atk.wi import frontmatter, sync
+from agent_toolkit._atk.wi import frontmatter, merge_ci_failures, sync
 from agent_toolkit._atk.wi.mutations.targets import resolve_editable_targets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
@@ -230,7 +230,9 @@ def _check_ci(repository: str, branch: str, sha: str, workflow: str) -> str | No
             raise ActionableError(f"対象OID {sha} のpush CIが未確認", next_action=_RETRY)
         if any(run.get("status") != "completed" or run.get("conclusion") != "success" for run in runs):
             states = ", ".join(f"{run['databaseId']}:{run.get('status')}/{run.get('conclusion')}" for run in runs)
-            raise ActionableError(f"対象OID {sha} のCIが成功していない: {states}", next_action=_RETRY)
+            jobs_of = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
+            detail = merge_ci_failures.describe(forge, location, runs, jobs_of, _TIMEOUT)
+            raise ActionableError(f"対象OID {sha} のCIが成功していない: {states}{detail}", next_action=_RETRY)
         jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
         if not all(_configured_checks_executed(jobs(location, run, _TIMEOUT), dotfiles=dotfiles) for run in runs):
             raise ActionableError(f"対象OID {sha} の実ジョブの成功を確認できない", next_action=_RETRY)

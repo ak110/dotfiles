@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 
+from agent_toolkit._atk.wi import processing_owner as _processing_owner
 from agent_toolkit._atk.wi import user_comment as _wi_user_comment
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi.constants import WI_ACTIVE_STATES, WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_UWI
@@ -56,6 +57,13 @@ def source_matches_any(entry_source: str | None, filter_values: str | Iterable[s
     if filter_values is None:
         return True
     return any(source_matches(entry_source, value) for value in _values(filter_values))
+
+
+def owner_matches(text: str, prefix: str | None) -> bool:
+    if prefix is None:
+        return True
+    label = _processing_owner.label_of(text)
+    return label is not None and (label.startswith(prefix) or label.partition("/")[2].startswith(prefix))
 
 
 def is_important(text: str) -> bool:
