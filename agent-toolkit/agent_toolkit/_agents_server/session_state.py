@@ -58,6 +58,7 @@ class SessionState:
     task_role: str | None = None
     start_request: StartRequest | None = dataclasses.field(default=None, repr=False)
     unstarted_switch_attempted: bool = False
+    unstarted_switch_excluded: dict[contracts.ModelCandidate, str] = dataclasses.field(default_factory=dict, repr=False)
     switched_from_candidates: list[dict[str, Any]] | None = dataclasses.field(default=None, repr=False)
     followup_prompts: tuple[str, ...] = ()
     final_responses: tuple[tuple[int, str], ...] = ()

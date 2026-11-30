@@ -502,3 +502,29 @@ async def test_changed_model_failure_after_running_start_with_work_keeps_handoff
         assert result["session_id"] == started["session_id"]
         assert result["error"]["configuredModelChanged"] is True
         assert not claude.start_calls
+
+
+@pytest.mark.asyncio
+async def test_changed_model_failure_on_every_candidate_stops_after_each_candidate_once(monkeypatch, tmp_path):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    async with server_manager.AgentsServerManager() as manager:
+        release = asyncio.Event()
+        codex = _LateChangedBackend(
+            manager.sessions, "codex", manager._condition, error=_CHANGED_MODEL_ERROR, failure_release=release
+        )
+        claude = _LateChangedBackend(
+            manager.sessions, "claude", manager._condition, error=_CHANGED_MODEL_ERROR, failure_release=release
+        )
+        _install_backend(manager, "codex", codex)
+        _install_backend(manager, "claude", claude)
+        manager._wait_timeouts["main"] = 5
+        started = await manager.start("plan", "調査", str(tmp_path))
+        assert started["status"] == "running" and started["engine"] == "codex"
+        release.set()
+        async with asyncio.timeout(10):
+            result = await manager.wait()
+        assert result["status"] == "failed"
+        assert result["error"]["configuredModelChanged"] is True
+        assert len(codex.start_calls) + len(claude.start_calls) <= len(candidates)
