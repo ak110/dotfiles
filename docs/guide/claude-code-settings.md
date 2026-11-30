@@ -165,3 +165,4 @@ originが無くパスでしか識別できない登録は、端末側だけに�
 廃止されたキーや未知のキーが`config.json`か`atk-config.json`に残っていても、読み込み時に無視する。
 共有設定キーがローカルの`config.json`にもある場合は、ローカルの値を使う。
 共有設定の値を使うには、ローカルの`config.json`から該当キーを消す。
+例外として、認証などのenvの値を持つキー（`claude_credits_env`、`claude_payg_env`、`weekly_research_x_env`）は、共有設定の値を先に使う。
