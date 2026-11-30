@@ -254,6 +254,7 @@ class ManagerResponses(manager_base.ManagerBase):
             "engine": session.engine,
             "model": session.model,
             "effort": session.effort,
+            "turn_seq": session.turn_seq,
         }
         if session.started_at is not None:
             listed["started_at"] = session.started_at
