@@ -54,6 +54,7 @@ class _Update:
     publisher: dict
     frozen: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     aborted: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
+    expired: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     committed: asyncio.Future[dict] = dataclasses.field(default_factory=lambda: asyncio.get_running_loop().create_future())
     released: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
 
@@ -328,6 +329,11 @@ class ServiceCoordinator(ServiceSessionControl):
                             backend: Any = conversation.manager._backends.get(session.engine)
                             client = self._client(backend, session.session_id)
                             self.boundary(session, client)
+            if update.aborted.is_set():
+                # pyfltr: allow-comment 静止の後の段の間に取り消された準備は、公開元へ成功を返すと公開と静止の解除が重なる。
+                raise RuntimeError(
+                    "更新の準備中に終了要求か公開元の取消を受けたため準備を取り消しました。旧世代が受付を続けます"
+                )
         finally:
             update.frozen.set()
         return self.projections.inventory()
@@ -339,15 +345,16 @@ class ServiceCoordinator(ServiceSessionControl):
         取り消した準備は監督が静止を解き、待っていた後続の起動を旧世代で受け付ける。
         """
         freezing = asyncio.ensure_future(self.gate.freeze(token))
-        aborting = asyncio.ensure_future(update.aborted.wait())
+        stopping = (asyncio.ensure_future(update.aborted.wait()), asyncio.ensure_future(update.expired.wait()))
+        deadline = asyncio.get_running_loop().call_later(_FREEZE_SECONDS, update.expired.set)
         try:
-            done, _pending = await asyncio.wait(
-                (freezing, aborting), timeout=_FREEZE_SECONDS, return_when=asyncio.FIRST_COMPLETED
-            )
+            await asyncio.wait((freezing, *stopping), return_when=asyncio.FIRST_COMPLETED)
         finally:
-            aborting.cancel()
-            await asyncio.gather(aborting, return_exceptions=True)
-        if freezing in done and not update.aborted.is_set():
+            deadline.cancel()
+            for waiter in stopping:
+                waiter.cancel()
+            await asyncio.gather(*stopping, return_exceptions=True)
+        if freezing.done() and not update.aborted.is_set() and not update.expired.is_set():
             freezing.result()
             return
         freezing.cancel()
@@ -402,7 +409,9 @@ class ServiceCoordinator(ServiceSessionControl):
                 and service_transport.process_alive(update.publisher["process"])
                 and not self._superseded()
             ):
-                await asyncio.wait((update.committed, aborting), timeout=_PUBLISHER_PROBE_SECONDS)
+                await asyncio.wait(
+                    (update.committed, aborting), timeout=_PUBLISHER_PROBE_SECONDS, return_when=asyncio.FIRST_COMPLETED
+                )
             aborting.cancel()
             await update.frozen.wait()
             if update.committed.done():
