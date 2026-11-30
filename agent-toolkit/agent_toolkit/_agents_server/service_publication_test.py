@@ -826,7 +826,6 @@ async def _publish_across_expiry(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
     processes: list[subprocess.Popen] = []
     stop = asyncio.Event()
     serving = None
-    # pyfltr: allow-comment 2子で準備期限を共有し、発見の10秒と2子の回収の最大10秒をpytestの60秒より前に残す。
     startup_deadline = asyncio.get_running_loop().time() + _GENERATION_READY_TIMEOUT
     try:
         old = await _launch_previous_generation(

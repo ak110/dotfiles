@@ -21,7 +21,6 @@ pytestmark = [pytest.mark.windows, pytest.mark.skipif(sys.platform != "win32", r
 _EXPECTED = ["二行目 日本語", "三行目"]
 # 1試験で起動する子シェル全体の上限。負荷の高いWindows CIではPowerShellの1回の起動が10秒を超えたことがあるため、
 # 起動ごとに固定の上限を置かず、試験の残り時間を各起動へ割り当てる。
-# pytestのテスト単位の上限（`--timeout=60`）より先に子の停止を検出して診断を残せる値にする。
 _TEST_BUDGET = 50
 # 案内の`Get-Content`の行範囲読取。PowerShellがパイプへ書く文字コードは案内の対象外のホスト側の設定であり、
 # 本文の比較のために出力の文字コードだけをUTF-8へそろえる。
