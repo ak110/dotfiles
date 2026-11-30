@@ -84,6 +84,31 @@ def test_close_reaps_discovery_while_local_stdout_is_blocked(monkeypatch: pytest
     assert not dispatch.is_alive()
 
 
+def test_discover_during_startup_is_rejected_locally_to_keep_the_legacy_era(monkeypatch: pytest.MonkeyPatch) -> None:
+    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
+    bridge.startup_messages = []
+    outputs: list[dict] = []
+    monkeypatch.setattr(bridge, "output", outputs.append)
+    monkeypatch.setattr(bridge, "_write_output", outputs.append)
+    initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+    reply = {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18"}}
+    discovery = SimpleNamespace(start=lambda: True, exchange=lambda _message: reply, stop_discovery=lambda: None)
+    monkeypatch.setattr(bridge, "discovery", discovery)
+    discover = {"jsonrpc": "2.0", "id": 2, "method": "server/discover"}
+    try:
+        bridge._dispatch(discover)
+        bridge._dispatch(initialize)
+        bridge._dispatch({**discover, "id": 3})
+        assert outputs == [
+            {"jsonrpc": "2.0", "id": 2, "error": {"code": -32601, "message": "Method not found"}},
+            reply,
+            {"jsonrpc": "2.0", "id": 3, "error": {"code": -32601, "message": "Method not found"}},
+        ]
+        assert [message["method"] for message, _replied in bridge.startup_messages or []] == ["initialize"]
+    finally:
+        os.close(bridge._stdin)
+
+
 _FORWARDER_PROBE = r"""
 import json
 import os
