@@ -92,7 +92,7 @@ CLIは全件の入力を検証してから同じロックの中で保存する�
 6. 報告を同期する。
    finishの保存後、同じ`run_id`の作業完了報告をreport-to-userの手順で1件だけ同期する。
    未完了を含む場合も、今回の処置結果と、残る確認UWIと解除の条件を同じ報告へ書く。
-   報告は`source: run-skill`、`scope`（`atk run-skill`がこのセッションで起動したスキルの名前）、`run_skill_report: true`、自動で取得される`run_skill_run_id`で識別される。
+   報告は`source: run-skill`と`scope`（`atk run-skill`がこのセッションで起動したスキルの名前）で識別され、`run_skill_report: true`と`run_skill_run_id`は`atk wi add`が補う。
    再開した時は`--show`の`report_files`で既存の報告を取得し、`atk wi edit`で同じ報告を更新する。
    保存の応答を失った場合も、`report_files`が示す既存の報告の同期を再開し、報告を新たに登録し直さない。
    監督が正式なWIの実在、全要求の処置、報告の同期を確かめた時点で完了となる。
