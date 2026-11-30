@@ -69,6 +69,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument("--session-id", help="所有session。省略すると実行環境から解決する。")
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
     delete_parser.add_argument("--session-id", help="回収する所有session。省略すると実行環境から解決する。")
+    delete_parser.add_argument("--lane", help="回収する1本のlane-NN。省略すると所有sessionの全登録を回収する。")
     delete_parser.add_argument("--list", action="store_true", help="全sessionの登録と前回結果を読み、削除しない。")
     delete_parser.add_argument("--repo", type=pathlib.Path, help="登録外資源を調べる対象。回収時は統合先worktreeを指定する。")
     delete_parser.add_argument(
@@ -178,8 +179,15 @@ def dispatch(args: argparse.Namespace) -> int:
             if repo is not None:
                 repo = repo.resolve()
                 base = base or _lane_records.git(repo, "symbolic-ref", "--short", "HEAD")
-            result = _lane_cleanup.cleanup_session(session_id, retire_integrated=retire or finished_session)
-            if repo is not None and base is not None:
+            only = None
+            if args.lane:
+                if not _lane_records.LANE.fullmatch(args.lane):
+                    raise ValueError("レーンはlane-NNで指定する")
+                only = _lane_records.session_directory(session_id) / f"{args.lane}.json"
+                if not only.is_file():
+                    raise ValueError(f"指定したレーンの登録が無い: {args.lane}")
+            result = _lane_cleanup.cleanup_session(session_id, only=only, retire_integrated=retire or finished_session)
+            if repo is not None and base is not None and only is None:
                 result["orphans"] = _lane_cleanup.cleanup_orphans(repo, f"refs/heads/{base}", caller)
                 if result.get("result_path"):
                     _lane_records.save(pathlib.Path(result["result_path"]), result)
