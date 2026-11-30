@@ -26,7 +26,7 @@ process-wiでは`pick-wi-check`が選定結果の各WIへ`詳細化要否`を付
 - 詳細化した内容を計画側に持ち、WIは要約だけにする案: 情報の二重化が残る。
 - 選定時にメインが詳細化する案: 直列のメインに集中し、レーンで並行できる調査を失う。
 
-詳細化はprocessingのAWIの本文を置き換えるため、2026年9月8日の決定（処理中の要求の書き換えを拒否する）の例外として、処理中の担当自身による着手前の1回だけを`atk wi edit --detail`で受け付ける（[`atk`の出力と操作](concepts-workflows.md#atkの出力と操作)）。
+詳細化は`atk wi edit --detail`で保存する（[`atk`の出力と操作](concepts-workflows.md#atkの出力と操作)）。
 実装着手後は基準本文を変えず、実行レビューは実装と同じ版を読む。
 `plan-check` の読取検査と `atk wi edit --detail` の保存検査は別である。
 

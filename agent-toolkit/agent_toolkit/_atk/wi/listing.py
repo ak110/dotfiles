@@ -22,7 +22,6 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import headings as _wi_headings
 from agent_toolkit._atk.wi import priority as _priority
-from agent_toolkit._atk.wi import processing_owner as _processing_owner
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import snapshot as _wi_snapshot
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -322,7 +321,6 @@ def _print_json_entries(
             "blocked_reason": reason,
             "source": parse_source(text),
             "important": _wi_filters.is_important(text),
-            "processing_owner": _processing_owner.label_of(text),
             "priority": _priority.priority_of(metadata),
             "priority_reason": _priority.reason_of(metadata, body),
             "effect_check": (parse_frontmatter(text) or ({}, ""))[0].get("effect_check"),
@@ -342,7 +340,7 @@ def _print_json_entries(
 def _print_summary_entries(selected: list[_wi_entries.EntryRecord]) -> None:
     for path, _, text, _, entry_type in sorted(selected, key=lambda entry: entry[0].name):
         summary = uwi_body_summary(text, sys.maxsize) if entry_type == WI_TYPE_UWI else body_summary(text, sys.maxsize)
-        record = {"filename": path.name, "processing_owner": _processing_owner.label_of(text), "summary": summary}
+        record = {"filename": path.name, "summary": summary}
         print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -399,7 +397,6 @@ def _validate_named_staleness_options(args: argparse.Namespace) -> None:
                 "with_staleness",
                 "target_branch",
                 "effect_check",
-                "owner",
                 "source",
             )
         )
@@ -537,7 +534,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 and _wi_filters.source_matches_any(parse_source(entry[2]), args.source)
                 and _wi_filters.important_matches(entry[2], getattr(args, "important", "all"))
                 and _wi_filters.user_comment_matches(entry[2], getattr(args, "user_comment", "all"))
-                and _wi_filters.owner_matches(entry[2], getattr(args, "owner", None))
                 and (
                     getattr(args, "effect_check", None) is None
                     or (parse_frontmatter(entry[2]) or ({}, ""))[0].get("effect_check") == args.effect_check
@@ -595,9 +591,6 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         selected = [
             entry for entry in selected if (parse_frontmatter(entry[2]) or ({}, ""))[0].get("effect_check") == args.effect_check
         ]
-
-    if getattr(args, "owner", None) is not None:
-        selected = [entry for entry in selected if _wi_filters.owner_matches(entry[2], args.owner)]
 
     if candidate_only:
         if readiness_target is None:

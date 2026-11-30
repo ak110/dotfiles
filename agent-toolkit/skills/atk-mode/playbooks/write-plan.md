@@ -65,7 +65,7 @@
   詳細化に計画を審査する別工程は設けない。
   ユーザー起点の原文・対象・目的・完成条件を変える場合は、保存前に`wi-saving.md`「原要求の検収結果」を得る。
   詳細化した本文は実行レビューが基準として確かめる。
-- `atk wi edit --detail`は、`processing_owner`と同じ会話から、印を持たず、`source` が `add-awi-by-user`・`process-user-comments`・`implement` でないAWIへ1回だけ受け付ける（委譲先のレーン担当は委譲元の会話に解決される）。
+- `atk wi edit --detail`は、印を持たず、`source` が `add-awi-by-user`・`process-user-comments`・`implement` でないAWIへ受け付ける。
 - 新しく保存するAWIの原稿にはfrontmatterの`proposal_id`を付ける（回答から作るAWIは`answer/<UWIのファイル名>`、協調モードの依頼は`implement/<会話の識別子>/<連番>`）。
   保存の後に中断しても、同じ原稿を再投入すると`atk wi add`が保存済みの1件を示すため、それを使う。
 - 変更が`agent-basics:formal-verification`「当てるかの判定」の対象に触れる時は、同節で判定し、`形式検証の判定:`の行を、詳細化するWIでは`## 調査結果と判断根拠`へ、詳細化しないWIでは引き継ぎ記録へ行頭から書く。

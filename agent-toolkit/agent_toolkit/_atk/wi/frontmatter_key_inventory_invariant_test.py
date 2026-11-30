@@ -30,7 +30,6 @@ _FIELD_USES = {
     "priority_release": ("priority.reason_of", "旧形式の緊急化の解除条件を読む。手入力しない"),
     "draft_retry_fingerprint": ("add_drafts.registered_retries", "作業契約ごとに同じAWIの再投入を照合する。手入力しない"),
     "proposal_fingerprint": ("add_draftsの重複検査", "登録済み原稿との内容の一致を照合する。手入力しない"),
-    "processing_owner": ("transitionsの担当照合", "処理中の担当を識別し、旧担当の終了操作を拒否する。手入力しない"),
     "proposal_id": ("addの重複検査", "同じ提案の再投入を防ぐ識別子を指定する"),
     "question_type": ("uwiの回答形式処理", "問いの回答方式を決める"),
     "queue_schedule": ("readinessの旧スケジュール読取", "旧形式の再開期限を維持する。手入力しない"),

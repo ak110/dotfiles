@@ -30,9 +30,8 @@
 WI実装commitの対応は対応記録ファイル（`agent-toolkit:atk-mode/references/commit-wi-records.md`）へ保存する。
 
 実装着手後は、計画に載せたAWIの基準本文を変えない。
-エージェント環境の `atk wi edit` はprocessingの項目の通常の本文置換を拒否し、所有者による着手前の詳細化は `write-plan.md`「詳細化」の条件で受け付ける。
+エージェント環境の `atk wi edit` は、保留中の詳細化済みAWIとimplementが保留で保存したAWIの本文置換を拒否する。
 この検査は計画の有無を使わない。
-保留中の詳細化済みAWIとimplementが保留で保存したAWIの本文置換も拒否する。
 implementのAWIは、`merge_branch`と`merge_commit`を加えるマージ用への更新（`agent-toolkit:atk-mode/playbooks/implement.md`手順7、実行レビューの収束後）だけを受け付ける。
 実装中に確定した要件の変更と、記述の不整合に採った解釈は、実行レビュー指摘管理表へ記録する（基準を直すと実行レビューの指摘になり、不要な往復が生じるため）。
 凍結の後は、既存のレビュー指摘管理表と`review_contract`の原本を保持する。

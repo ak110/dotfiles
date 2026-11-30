@@ -261,7 +261,7 @@ class TestEditBodyFile:
         assert unheld.value.code == 0
         assert "変更後" in (_fixed_path(notes, "fb-001.md")).read_text(encoding="utf-8")
 
-    def test_agent_environment_rejects_processing_body_replacement(
+    def test_agent_environment_can_replace_processing_body(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
@@ -279,14 +279,10 @@ class TestEditBodyFile:
         with pytest.raises(SystemExit) as exc_info:
             atk.main(_edit_body_args(tmp_path, "fb-001.md", "編集後"), home=tmp_path)
 
-        assert exc_info.value.code == 2
-        failure, next_action = capsys.readouterr().err.splitlines()
-        assert failure.startswith("失敗: processingの項目はエージェント環境から編集できない: fb-001.md")
-
-        assert next_action.startswith("次の操作: ")
-        assert "atk wi add" in next_action
-        assert "atk wi edit --append" in next_action
-        assert path.read_text(encoding="utf-8") == original
+        assert (exc_info.value.code or 0) == 0
+        saved = path.read_text(encoding="utf-8")
+        assert "編集後" in saved
+        assert original != saved
 
     def test_agent_environment_can_append_to_processing(
         self,
