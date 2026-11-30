@@ -414,10 +414,11 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         "--dry-run",
         action="store_true",
         help=(
-            "FILENAMEと--body-fileによる本文置換を保存と同じ検証にかけ、保存せずに結果を返す。"
-            "private-notesとremoteを変えない。"
+            "FILENAMEと--body-fileによる本文置換または追記（--append）を保存と同じ検証にかけ、保存せずに結果を返す。"
+            "private-notesとremoteを変えず、更新同期（pull）もしない。"
+            "追記では手元の現在の本文に保存と同じ位置で挿入し、追記原稿と挿入される追記本文を標準出力に示す。"
             "その実行の標準出力の全体をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
-            "保存に失敗した場合は非0で終了する。--append・--cooldown-untilとは併用できない。"
+            "保存に失敗した場合は非0で終了する。--cooldown-untilとは併用できない。"
         ),
     )
     _arguments.add_target_repo_arg(edit, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")

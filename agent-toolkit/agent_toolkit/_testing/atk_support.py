@@ -187,7 +187,14 @@ _SYNC_MUTATION_ENTRIES = ("wi start-processing", "plans commit")
 
 """終了時に未pushを判定する操作のコマンド。`wi start-processing`は代役が実際にcommitし、送信を試みる。"""
 
-_NON_SAVING_ENTRIES = ("add --dry-run", "edit --dry-run", "edit without diff", "answer without target", "check-alerts")
+_NON_SAVING_ENTRIES = (
+    "add --dry-run",
+    "edit --dry-run",
+    "edit --append --dry-run",
+    "edit without diff",
+    "answer without target",
+    "check-alerts",
+)
 
 """commitも未pushの送信も試みずに成功で終わる`atk wi`の操作。"""
 
@@ -226,6 +233,19 @@ def _prepare_non_saving_operation(
     if entry == "edit --dry-run":
         body.write_text(f"{_wi_bodies.AGENT_AWI_BODY}\n追記\n", encoding="utf-8")
         return ["wi", "edit", _EDIT_TARGET, "--dry-run", "--target-repo", _EDIT_TARGET_REPO, "--body-file", str(body)]
+    if entry == "edit --append --dry-run":
+        body.write_text("## 補足\n\n追記\n", encoding="utf-8")
+        return [
+            "wi",
+            "edit",
+            _EDIT_TARGET,
+            "--append",
+            "--dry-run",
+            "--target-repo",
+            _EDIT_TARGET_REPO,
+            "--body-file",
+            str(body),
+        ]
     if entry == "edit without diff":
         body.write_text(f"{_wi_bodies.AGENT_AWI_BODY}\n", encoding="utf-8")
         return ["wi", "edit", _EDIT_TARGET, "--target-repo", _EDIT_TARGET_REPO, "--body-file", str(body)]

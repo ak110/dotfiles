@@ -338,6 +338,7 @@ class TestAppendEdit:
             storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
             expected_content: bytes | None = None,
             finalized_content: dict[str, str] | None = None,
+            dry_run: bool = False,
         ) -> bool:
             path.write_bytes(path.read_bytes() + "競合側の変更".encode())
             return original_append(
@@ -349,6 +350,7 @@ class TestAppendEdit:
                 storage=storage,
                 expected_content=expected_content,
                 finalized_content=finalized_content,
+                dry_run=dry_run,
             )
 
         monkeypatch.setattr(mutation_content, "append_entry_content", conflict)

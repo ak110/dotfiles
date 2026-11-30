@@ -155,8 +155,8 @@ def test_edit_dry_run_matches_save_judgement(
 @pytest.mark.parametrize(
     "extra",
     [
-        ["--dry-run", "--append"],
         ["--dry-run", "--cooldown-until", "2026-10-08T00:00:00+09:00"],
+        ["--dry-run", "--append", "--opening-output", "opening.md"],
     ],
 )
 def test_edit_dry_run_rejects_unsupported_combinations(
@@ -178,3 +178,123 @@ def test_edit_dry_run_rejects_unsupported_combinations(
         assert "--dry-run" in capsys.readouterr().err
     assert path.read_bytes() == original
     assert not [call for call in calls if {"commit", "push"} & set(call["cmd"])]
+
+
+_APPEND_DRY_RUN_SUCCESS = "成功: 追記前の検証が成立した（--dry-runのため保存していない）"
+_APPEND_BODY = (
+    "# AWI\n\n## 完成条件\n\n- 反映先は計画で決める。\n\n## 処理結果\n\n- 既存の結果\n\n## ユーザーコメント\n\n保持する"
+)
+_APPEND_DRAFT = "## 追加の完成条件\n\n- 手順は計画で決める。\n"
+
+
+def _setup_append_queue(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path]:
+    notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    for name in ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT"):
+        monkeypatch.delenv(name, raising=False)
+    _write_awi_file(notes, "append.md", body=_APPEND_BODY, source="test")
+    _write_uwi_entry(notes, "question.md")
+    _git_output(notes, "add", ".")
+    _git_output(notes, "-c", "user.name=atk-test", "-c", "user.email=atk-test@example.invalid", "commit", "-m", "wi")
+    _git_output(notes, "push", "origin", "main")
+    return notes, tmp_path / "origin.git"
+
+
+def _push_remote_only_change(tmp_path: pathlib.Path, origin: pathlib.Path) -> str:
+    clone = tmp_path / "other-clone"
+    subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+    (clone / "remote-only.txt").write_text("remote\n", encoding="utf-8")
+    _git_output(clone, "add", ".")
+    _git_output(clone, "-c", "user.name=atk-test", "-c", "user.email=atk-test@example.invalid", "commit", "-m", "remote")
+    _git_output(clone, "push", "origin", "HEAD:main")
+    return _git_output(origin, "rev-parse", "main")
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.cpu_limit(2.0, reason="実Gitの隔離キューで、検証と保存を通常操作・エージェント操作の両方で照合する結合境界。")
+@pytest.mark.parametrize("agent_environment", [False, True])
+def test_append_dry_run_matches_save_without_sync(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    agent_environment: bool,
+) -> None:
+    notes, origin = _setup_append_queue(tmp_path, monkeypatch)
+    if agent_environment:
+        monkeypatch.setenv("AI_AGENT", "1")
+    path = _fixed_path(notes, "append.md")
+    remote_head = _push_remote_only_change(tmp_path, origin)
+    before = (_git_output(notes, "rev-parse", "HEAD"), path.read_bytes())
+    argv = [*_edit_body_args(tmp_path, "append.md", _APPEND_DRAFT, append=True), "--target-repo=github.com/example/foo"]
+    draft_path = pathlib.Path(argv[argv.index("--body-file") + 1]).resolve()
+
+    with pytest.raises(SystemExit) as dry_run:
+        atk.main([*argv, "--dry-run"], home=tmp_path)
+    raw = capsys.readouterr()
+    code, error, dry_output = dry_run.value.code, raw.err, raw.out.splitlines()
+
+    assert code == 0, error
+    assert f"{_APPEND_DRY_RUN_SUCCESS}: append.md" in dry_output
+    assert f"追記原稿: {draft_path}" in dry_output
+    assert (_git_output(notes, "rev-parse", "HEAD"), path.read_bytes()) == before
+    assert _git_output(origin, "rev-parse", "main") == remote_head
+    assert _git_output(notes, "status", "--porcelain=v1") == ""
+    assert not (notes / "remote-only.txt").exists()
+    inserted = raw.out.split("挿入される追記本文（append.md）:\n", 1)[1].split("\n追記本文の終わり\n", 1)[0]
+    dry_candidates = [line for line in dry_output if line.startswith("情報: 先送りの候補 ")]
+
+    code, error, saved_output = _run_edit(tmp_path, argv, capsys)
+
+    assert code == 0, error
+    saved = path.read_text(encoding="utf-8")
+    original = before[1].decode("utf-8")
+    assert saved.count(inserted) == 1
+    assert saved.replace(inserted, "", 1) == original
+    assert dry_candidates == [line for line in saved_output if line.startswith("情報: 先送りの候補 ")]
+    assert dry_candidates == [
+        f"情報: 先送りの候補 {saved.splitlines().index('- 手順は計画で決める。') + 1}行目: - 手順は計画で決める。"
+    ]
+    assert saved.endswith("## ユーザーコメント\n\n保持する\n")
+    assert "- 既存の結果" in saved
+    if agent_environment:
+        assert saved.index("- 既存の結果") < saved.index("## 追加の完成条件") < saved.index("## ユーザーコメント")
+    else:
+        assert saved.index("## 追加の完成条件") < saved.index("## 処理結果")
+
+
+@pytest.mark.parametrize(
+    ("filename", "draft", "target_repo", "expected_code"),
+    [
+        ("append.md", _APPEND_DRAFT, "github.com/example/other", 2),
+        ("question.md", _APPEND_DRAFT, "github.com/example/foo", 1),
+        ("append.md", "## ユーザーコメント\n\n書き換え\n", "github.com/example/foo", 1),
+        ("missing.md", _APPEND_DRAFT, "github.com/example/foo", 2),
+    ],
+)
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.cpu_limit(2.0, reason="実Gitの隔離キューで、検証と保存の拒否を照合する結合境界。")
+def test_append_dry_run_rejects_like_save(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    filename: str,
+    draft: str,
+    target_repo: str,
+    expected_code: int,
+) -> None:
+    notes, origin = _setup_append_queue(tmp_path, monkeypatch)
+    monkeypatch.setenv("AI_AGENT", "1")
+    snapshot = {path: path.read_bytes() for path in notes.rglob("*.md")}
+    heads = (_git_output(notes, "rev-parse", "HEAD"), _git_output(origin, "rev-parse", "main"))
+    argv = [*_edit_body_args(tmp_path, filename, draft, append=True), f"--target-repo={target_repo}"]
+
+    results = []
+    for extra in (["--dry-run"], []):
+        code, error, _output = _run_edit(tmp_path, [*argv, *extra], capsys)
+        results.append(code)
+        assert "次の操作: " in error
+        assert {path: path.read_bytes() for path in notes.rglob("*.md")} == snapshot
+        assert (_git_output(notes, "rev-parse", "HEAD"), _git_output(origin, "rev-parse", "main")) == heads
+        assert _git_output(notes, "status", "--porcelain=v1") == ""
+
+    assert results == [expected_code, expected_code]
