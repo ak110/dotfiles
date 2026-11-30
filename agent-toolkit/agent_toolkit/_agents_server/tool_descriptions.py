@@ -106,7 +106,7 @@ StartMode = Literal["task", "delegate", "explore", "write", "shell"]
 
 
 CWD_DESCRIPTION = parameter_description(
-    "通常起動の全modeで必須。handoff_from指定時は省略する。委譲先の作業ディレクトリで、shellではコマンドを実行するディレクトリとなる。既存ディレクトリの絶対パスを渡す。"
+    "通常起動の全modeで必須。handoff_from指定時は、前任と別の作業ディレクトリで続ける場合だけ渡す。委譲先の作業ディレクトリで、shellではコマンドを実行するディレクトリとなる。既存ディレクトリの絶対パスを渡す。"
 )
 
 
@@ -119,6 +119,7 @@ HANDOFF_MODEL_INPUTS = (
 
 HANDOFF_FROM_DESCRIPTION = parameter_description(
     "終了した前任のsession_id。model_typeに後任の工程名を指定できる。直接指定にはmodel_overrideとmodel_override_evidenceも渡す。"
+    "前任の作業ディレクトリが無い時や別の場所で続ける時は、存在するディレクトリの絶対パスをcwdへ渡す（省略時は前任のcwd）。"
     "前任が候補列で起動した場合はmodel_typeを省略できない。用途・cwd・label・起動本文と進捗を復元して後任を起動する。"
     "可用性失敗の前任候補は保持期限にかかわらず除外する。実行中の前任は終了を待つかkillしてから指定する。"
     "応答のsession_idは後任であり、atk agents waitの待機対象になる。"

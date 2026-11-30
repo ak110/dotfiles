@@ -43,6 +43,7 @@ from agent_toolkit._agents_server.launch_requests import (
     shell_default_label,
     wrap_delivery_body,
 )
+from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionInitializationTimeoutError
@@ -688,10 +689,16 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         model_override: str | None = None,
         model_override_evidence: str | None = None,
         record_only: bool = False,
+        cwd: str | None = None,
     ) -> dict[str, Any]:
         current = await self.resolve_handoff_predecessor(session_id)
         predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current
         assert predecessor.model_type is not None
+        if cwd is None:
+            require_working_directory(predecessor.cwd, session_id)
+            cwd = predecessor.cwd
+        else:
+            validate_cwd(cwd)
         document = task_documents.launched_task_document(predecessor.prompt)
         role_type = await run_file_operation(launch_requests.current_role_model, predecessor, include_explicit=True)
         previous_phase = predecessor.model_type if predecessor.model_type in _atk_config.MODEL_TYPES else None
@@ -712,7 +719,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             wi_task=_model_override.wi_task_context(predecessor, role_type) if role_type is not None else None,
             launch={
                 "mode": "handoff",
-                "cwd": predecessor.cwd,
+                "cwd": cwd,
                 "handoff_from": predecessor.session_id,
                 "label": predecessor.label or None,
                 **({"subagent_md_path": str(document)} if document is not None else {}),
@@ -740,7 +747,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         if predecessor.launch_kind != "shell":
             prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
         if reserve := HANDOFF_RESERVE.get():
-            await reserve(predecessor.cwd)
+            await reserve(cwd)
         async with _confirm_prelaunch_failure():
             if isinstance(current, SessionState):
                 # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
@@ -752,14 +759,14 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             response = await self._start_with_admission(
                 successor_type,
                 prompt,
-                predecessor.cwd,
+                cwd,
                 launch_kind=predecessor.launch_kind,
                 label=predecessor.label or None,
                 excluded_candidates=excluded,
                 explicit_role_model=model_type is not None or launch_requests.role_model_was_explicit(predecessor),
                 task_role=predecessor.task_role,
             )
-        response["cwd"] = predecessor.cwd
+        response["cwd"] = cwd
         if warnings:
             response.setdefault("warnings", []).extend(warnings)
         if finish := HANDOFF_FINISH.get():
