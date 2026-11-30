@@ -6,6 +6,8 @@
 各項目の値は、スキルや資料の可否に依存しない解消の操作を書く。
 """
 
+import ast
+import pathlib
 import re
 
 from scripts.verification_scan_rules import scan_files
@@ -13,6 +15,13 @@ from scripts.verification_scan_rules import scan_files
 ALLOWED_BLOCK_HOOKS = {
     "repository-protection": "認可の境界。登録の編集可否を変えるのはユーザーの判断",
     "pretooluse": "統合フック。安全・認可・公開契約の判定だけを遮断し、資料の取得の観測に依存する判定は警告にする",
+}
+
+ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
+    ("agent_checks", "_check_task_stop"): "所有・停滞検知記録の無いTaskStopを遮断し他者のタスクを守る",
+    ("agent_checks", "_check_agents_server_continuation_target"): "起動を回復した主体と異なる主体からの操作を遮断する",
+    ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
+    ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
 }
 
 
@@ -24,3 +33,21 @@ def test_block_hooks_are_listed() -> None:
             constant = re.search(rf"^{name}\s*=\s*\"([^\"]+)\"", text, re.MULTILINE) if name else None
             found.add(literal or (constant.group(1) if constant else name))
     assert found == set(ALLOWED_BLOCK_HOOKS), "遮断するhookを増減する時は条件を確かめて一覧を更新する"
+
+
+def test_pretooluse_block_functions_are_listed() -> None:
+    pretooluse_dir = pathlib.Path(__file__).resolve().parent / "pretooluse"
+    found: set[tuple[str, str]] = set()
+    for path in sorted(pretooluse_dir.glob("*.py")):
+        if path.name.endswith("_test.py"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+                isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id == "_block_notice"
+                for child in ast.walk(node)
+            ):
+                found.add((path.stem, node.name))
+    assert found == set(ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS), (
+        "pretooluse内の遮断分岐を増減する時は実害・フェイルオープン・解消操作を確かめて一覧を更新する"
+    )

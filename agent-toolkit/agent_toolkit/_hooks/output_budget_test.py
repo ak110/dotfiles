@@ -176,3 +176,56 @@ def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_s
         assert "会話ID" in context
     notice.record_delivery(context)
     assert bool(read_state(_SESSION).get("notice_fingerprints")) is can_save
+
+
+@pytest.mark.parametrize(
+    ("subcommand", "payload", "max_chars"),
+    [
+        (
+            "rules_context",
+            {"session_id": _SESSION, "hook_event_name": "SessionStart", "source": "startup"},
+            2_000,
+        ),
+        (
+            "user_prompt_submit",
+            {"session_id": _SESSION, "hook_event_name": "UserPromptSubmit", "prompt": "hello"},
+            600,
+        ),
+        (
+            "pretooluse",
+            {"session_id": _SESSION, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}},
+            0,
+        ),
+        (
+            "posttooluse",
+            {
+                "session_id": _SESSION,
+                "hook_event_name": "PostToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "ls"},
+                "tool_response": {"stdout": "a", "stderr": "", "interrupted": False},
+            },
+            0,
+        ),
+        (
+            "stop",
+            {
+                "session_id": _SESSION,
+                "hook_event_name": "Stop",
+                "last_assistant_message": "確認しました。",
+                "stop_hook_active": False,
+            },
+            10,
+        ),
+    ],
+    ids=["session_start", "user_prompt_submit", "pretooluse", "posttooluse", "stop"],
+)
+def test_normal_hook_invocations_stay_within_output_budget(
+    tmp_path: pathlib.Path, subcommand: str, payload: dict[str, object], max_chars: int
+) -> None:
+    full_payload = {"cwd": str(tmp_path), "transcript_path": str(tmp_path / "none.jsonl"), **payload}
+    result = _run_hook_in_process(subcommand, full_payload)
+    assert result.returncode == 0
+    assert len(result.stdout.strip()) <= max_chars, (
+        f"{subcommand}の通常出力が{len(result.stdout.strip())}文字で予算{max_chars}文字を超えた"
+    )
