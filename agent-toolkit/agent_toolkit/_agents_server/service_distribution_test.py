@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import delegated_session, runtime_environment, service_distribution, state_paths
+from agent_toolkit._common import delegated_session, plugin_environment, runtime_environment, service_distribution, state_paths
 from agent_toolkit._common.next_action import ActionableError
 
 
@@ -80,6 +80,14 @@ def test_process_loop_reconnect_uses_new_approved_distribution(
     registry.publish("current", endpoint="current-endpoint", process="1:start")
     service_distribution.publish(directory, service_distribution.identity(new))
 
+    cache = new / plugin_environment.LAUNCH_UV_CACHE
+    cache.mkdir()
+    cached_file = cache / "CACHEDIR.TAG"
+    cached_file.write_text("起動時に作られたキャッシュ", encoding="utf-8")
+    assert service_distribution.process_loop_mcp_launch_root(dev, active_parent, tmp_path) == new
+    cached_file.write_text("起動で更新されたキャッシュ", encoding="utf-8")
+    assert service_distribution.process_loop_mcp_launch_root(dev, active_parent, tmp_path) == new
+    shutil.rmtree(cache)
     assert service_distribution.process_loop_mcp_launch_root(dev, active_parent, tmp_path) == new
     (new / "scripts" / "launch.py").write_text("公開後の書き換え", encoding="utf-8")
     with pytest.raises(ActionableError, match="公開済みの配布物を確認できません"):
