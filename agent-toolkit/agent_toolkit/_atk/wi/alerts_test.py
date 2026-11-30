@@ -847,6 +847,8 @@ def test_alert_log_guidance_uses_shared_commands(monkeypatch: pytest.MonkeyPatch
 
 @pytest.mark.usefixtures("api_branch_heads")
 @pytest.mark.parametrize("selection", ["identifier", "ssh", "environment", "explicit", "override"])
+# 実際のCLIを起動するため、負荷に応じて所要が伸びる。  # pyfltr: allow-comment
+@pytest.mark.timeout(60)
 def test_real_glab_resolves_configuration_through_ci_and_failure_logs(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
