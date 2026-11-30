@@ -107,6 +107,25 @@ def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
     assert progress_self_check.time_overruns(snapshot, None, {}, 4000.0) is None
 
 
+def test_overrun_warning_lists_only_the_top_wis(tmp_path, monkeypatch):
+    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    names = [f"20261129-022850-{index:03}.md" for index in range(1, 21)]
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: progress_evidence.Assignments(complete=True))
+    overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(names))
+    monkeypatch.setattr(progress_self_check, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
+    scope = RepositorySnapshot(
+        repo,
+        tuple((Path(name), repo.key, "", "processing", "awi") for name in names),
+        ReadinessResult(),
+        tmp_path,
+    )
+    result = progress_self_check._point_text("fixture", ProgressWiSnapshot((), (scope,), (repo,)), 90000.0, {})
+    assert result.count("見込み超過（") == progress_self_check._OVERRUN_LISTED
+    assert names[-1] in result
+    assert names[0] not in result
+    assert "見込み超過は計20件" in result
+
+
 def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp_path, monkeypatch):
     repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
     names = [f"20261129-022850-{index:03}.md" for index in range(1, 23)]
