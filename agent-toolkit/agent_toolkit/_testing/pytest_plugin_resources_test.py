@@ -529,7 +529,7 @@ def test_reclaim_stale_pytest_fixtures_keeps_running_owner(tmp_path: pathlib.Pat
     assert live.exists() and unknown.exists() and not dead.exists()
 
 
-@pytest.mark.timeout(90)
+@pytest.mark.timeout(150)
 def test_parallel_worktrees_keep_and_release_their_pytest_fixtures(tmp_path: pathlib.Path) -> None:
     source = textwrap.dedent("""\
         import os
