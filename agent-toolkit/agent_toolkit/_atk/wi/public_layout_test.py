@@ -88,13 +88,15 @@ def test_public_startup_migrates_all_states_and_keeps_history_and_selection(tmp_
         assert original_head in history.splitlines()
     for state in constants.WI_STATES:
         expected = before[state] | {"inbox": {old_question}, "hold": {old_feedback}}.get(state, set())
-        common = [f"--state={state}", "--skip-pull", f"--target-repo={_REPO}"]
-        listed = _run(notes, "list", "--jsonl", *common)
-        assert {json.loads(line)["filename"] for line in listed.stdout.splitlines()} == expected
-        shown = _run(notes, "show", "--all", "--summary-only", *common)
-        assert set(re.findall(r"^### (\S+\.md) \[", shown.stdout, re.MULTILINE)) == expected
-        found = _run(notes, "grep", "-l", "-F", "移行対象", *common)
-        assert set(found.stdout.splitlines()) == expected
+        assert _selected(notes, state) == expected
+    everything = set(names.values()) | {old_question, old_feedback}
+    common = ["--state=all", "--skip-pull", f"--target-repo={_REPO}"]
+    listed = _run(notes, "list", "--jsonl", *common)
+    assert {json.loads(line)["filename"] for line in listed.stdout.splitlines()} == everything
+    shown = _run(notes, "show", "--all", "--summary-only", *common)
+    assert set(re.findall(r"^### (\S+\.md) \[", shown.stdout, re.MULTILINE)) == everything
+    found = _run(notes, "grep", "-l", "-F", "移行対象", *common)
+    assert set(found.stdout.splitlines()) == everything
     late = notes / "inbox" / "20261020-120000-008.md"
     late.parent.mkdir()
     late.write_text(f"---\ntype: awi\ntarget_repo: {_REPO}\n---\n\n# 旧版の遅着\n", encoding="utf-8")
