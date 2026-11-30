@@ -20,7 +20,11 @@ from pytools._internal.common import atomic_write_text
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 QUALITY_SOURCE = "agent-basics/skills/quality-principles/references/{key}.md"
-QUALITY_TARGETS = (("agent-toolkit/skills/delegate/references/subagent.md", "result", "結果の返却", 2),)
+QUALITY_TARGETS = (
+    ("agent-toolkit/skills/delegate/references/subagent.md", "result", "結果の返却", 2),
+    ("agent-toolkit/skills/atk-mode/SKILL.md", "principles", "9つの原則", 2),
+)
+QUALITY_SKILL = "agent-basics/skills/quality-principles/SKILL.md"
 GENERATORS = (
     "scripts/sync_codex_plugin_manifests.py",
     "scripts/gen_completions.py",
@@ -167,7 +171,7 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
     """
     updated: dict[Path, str] = {}
     for relative, key, title, target_level in QUALITY_TARGETS:
-        source_path = QUALITY_SOURCE.format(key="facts" if key == "result" else key)
+        source_path = QUALITY_SKILL if key == "principles" else QUALITY_SOURCE.format(key="facts" if key == "result" else key)
         source = (root / source_path).read_text(encoding="utf-8")
         sections: dict[str, tuple[int, str]] = {}
         headings = list(re.finditer(r"^(#{2,}) (.+)$", source, re.MULTILINE))
