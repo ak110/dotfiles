@@ -487,39 +487,29 @@ def _process_target(
         else:
             work_dir = private_directory.make_temporary(parent, _WORKDIR_PREFIX)
 
-        if is_pdf:
-            if dry_run:
-                logger.info("[dry-run] render pdf %s -> %s", source_for_extract, work_dir)
-            else:
-                _render_pdf(source_for_extract, work_dir, config.image)
-        elif is_archive:
-            if dry_run:
-                logger.info("[dry-run] extract %s -> %s", source_for_extract, work_dir)
-            else:
-                entry_failures.extend(_extract_archive(source_for_extract, work_dir, compiled))
+        if dry_run:
+            label = "render pdf" if is_pdf else "extract" if is_archive else "copy filtered"
+            logger.info("[dry-run] %s %s -> %s", label, source_for_extract, work_dir)
         else:
-            if dry_run:
-                logger.info("[dry-run] copy filtered %s -> %s", source_for_extract, work_dir)
-            else:
-                entry_failures.extend(_copy_filtered(source_for_extract, work_dir, compiled))
-
-        # 4. 画像変換 (rename_rules はアーカイブ内エントリへ適用しない)
-        if not dry_run:
-            result = imageconverter.convert_directory(
-                work_dir,
-                output_type=config.image.output_type,
-                max_width=config.image.max_width,
-                max_height=config.image.max_height,
-                jpeg_quality=config.image.jpeg_quality,
-                repack_png=config.image.repack_png,
-                remove_failed=True,
-                log_root=target.parent,
+            entry_failures.extend(
+                _fill_work_dir(source_for_extract, work_dir, compiled, config, is_pdf=is_pdf, is_archive=is_archive)
             )
-            for path, severity, msg in result.events:
-                rel_path = path.relative_to(work_dir).as_posix()
-                entry_failures.append((rel_path, severity, msg))
-
-        if not dry_run:
+            entry_failures.extend(_convert_work_dir(work_dir, config, log_root=target.parent))
+            if compiled.ignore_dir_patterns and not is_pdf and not any(p.is_file() for p in work_dir.rglob("*")):
+                # 保持側が展開・変換の失敗で全て消えると、除外名の枝は単独ラッパーとして残る。  # pyfltr: allow-comment
+                # 名前だけの早期除外では判定できないため、この時だけ全体を展開してから除く。  # pyfltr: allow-comment
+                deferred = _CompiledRules(
+                    compiled.ignore_file_patterns, [], compiled.conditional_ignore_dirs, compiled.rename_rules
+                )
+                entry_failures = _fill_work_dir(
+                    source_for_extract, work_dir, deferred, config, is_pdf=False, is_archive=is_archive
+                )
+                entry_failures.extend(_convert_work_dir(work_dir, config, log_root=target.parent))
+                _flatten_single_root(work_dir)
+                if _remove_ignored_directories(work_dir, compiled):
+                    _flatten_single_root(work_dir)
+                    if not any(work_dir.iterdir()):
+                        raise ValueError("対象ファイルが0件のためスキップします")
             _flatten_single_root(work_dir)
 
         # 6. 無圧縮 ZIP 作成 (出力 stem は rename_rules 適用後)
@@ -543,6 +533,38 @@ def _process_target(
         shutil.rmtree(work_dir, ignore_errors=True)
 
     return entry_failures
+
+
+def _fill_work_dir(
+    source: pathlib.Path,
+    work_dir: pathlib.Path,
+    compiled: _CompiledRules,
+    config: RepackConfig,
+    *,
+    is_pdf: bool,
+    is_archive: bool,
+) -> list[EntryFailure]:
+    if is_pdf:
+        _render_pdf(source, work_dir, config.image)
+        return []
+    if is_archive:
+        return _extract_archive(source, work_dir, compiled)
+    return _copy_filtered(source, work_dir, compiled)
+
+
+def _convert_work_dir(work_dir: pathlib.Path, config: RepackConfig, *, log_root: pathlib.Path) -> list[EntryFailure]:
+    # 4. 画像変換 (rename_rules はアーカイブ内エントリへ適用しない)
+    result = imageconverter.convert_directory(
+        work_dir,
+        output_type=config.image.output_type,
+        max_width=config.image.max_width,
+        max_height=config.image.max_height,
+        jpeg_quality=config.image.jpeg_quality,
+        repack_png=config.image.repack_png,
+        remove_failed=True,
+        log_root=log_root,
+    )
+    return [(path.relative_to(work_dir).as_posix(), severity, msg) for path, severity, msg in result.events]
 
 
 def _trash_backup(backup: pathlib.Path, failures: list[EntryFailure]) -> None:
@@ -893,6 +915,20 @@ def _copy_filtered(src: pathlib.Path, dest: pathlib.Path, compiled: _CompiledRul
     if target_count == 0 or (excluded and file_count == 0):
         raise ValueError("対象ファイルが0件のためスキップします")
     return failures
+
+
+def _remove_ignored_directories(work_dir: pathlib.Path, compiled: _CompiledRules) -> bool:
+    candidates = sorted(
+        (path for path in work_dir.rglob("*") if path.is_dir()),
+        key=lambda path: len(path.parts),
+        reverse=True,
+    )
+    removed = False
+    for path in candidates:
+        if any(pattern.search(path.name) for pattern in compiled.ignore_dir_patterns):
+            shutil.rmtree(path)
+            removed = True
+    return removed
 
 
 def _flatten_single_root(work_dir: pathlib.Path) -> None:
