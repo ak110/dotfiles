@@ -646,15 +646,13 @@ def test_public_pending_update_keeps_sources_and_start_version(effect_repository
     assert effect_check.pending_reason(path.read_text(encoding="utf-8")) == "監視終了の根拠"
 
 
-@pytest.mark.parametrize("bulk", [False, True])
 def test_implemented_awi_validates_all_targets_before_adopting(
     effect_repository: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
-    bulk: bool,
 ) -> None:
     notes, worktree, _path = effect_repository
     write_uwi(notes, "answer.md", state="inbox", answer="回答済み")
     write_awi(notes, "implemented.md", state="inbox")
-    selection = ["--all", "--yes", "--skip-pull"] if bulk else ["answer.md", "implemented.md"]
+    selection = ["answer.md", "implemented.md"]
     paths = [entry_path(notes, filename) for filename in ("answer.md", "implemented.md")]
     before = [path.read_bytes() for path in paths]
     oid = git_repository.git_output(worktree, "rev-parse", "HEAD")
@@ -665,3 +663,27 @@ def test_implemented_awi_validates_all_targets_before_adopting(
         )
     assert finished.value.code == 1
     assert [path.read_bytes() for path in paths] == before
+
+
+def test_public_effect_check_defaults_worktree_to_cwd_and_checked_on_to_today(
+    effect_repository: tuple[pathlib.Path, pathlib.Path, pathlib.Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes, worktree, path = effect_repository
+    monkeypatch.chdir(worktree)
+    with pytest.raises(SystemExit) as finished:
+        atk.main(
+            [
+                "wi",
+                "effect-check",
+                path.name,
+                "--verdict",
+                "pending",
+                "--review-record",
+                "claude:session:42",
+                "--reason",
+                "適用機会なし",
+            ],
+            home=notes.parent,
+        )
+    assert finished.value.code == 0
+    assert f'"checked_on": "{datetime.date.today().isoformat()}"' in path.read_text(encoding="utf-8")

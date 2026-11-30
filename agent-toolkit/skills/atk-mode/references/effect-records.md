@@ -40,13 +40,15 @@
 保存には次の操作を使う。
 
 ```text
-atk wi effect-check <ファイル名> --worktree <対象worktreeの絶対パス> --verdict confirmed --checked-on <YYYY-MM-DD> --review-record <振り返りの記録位置> --reason <判定の根拠>
+atk wi effect-check <ファイル名> --worktree <対象worktreeの絶対パス> --verdict confirmed --review-record <振り返りの記録位置> --reason <判定の根拠>
 ```
 
 - `insufficient`では`--corrective-awi <保存済み是正AWIファイル名>`を加える。
 - 変更ファイルごとに保存する時は`--file <変更ファイルのリポジトリ相対パス>`を加える。
 - 全体の確認待ちと確認不要は`--file`を省き、`--verdict pending`か`--verdict not_required`と`--reason <空でない1行の理由>`を指定する。
-  `--worktree`、`--checked-on`、`--review-record`も同じく指定する。
+  `--worktree`、`--review-record`も同じく指定する。
+- `--checked-on <YYYY-MM-DD>`は判定日が実行日と異なる時だけ指定する。
+  省略時は実行日（ローカル日付）を保存する。
 - 同じ判定と理由を保存する対象は、`atk wi effect-check <ファイル名> [<ファイル名> ...]`でまとめて指定でき、commitとpushは1回にまとまる。
   途中の保存やcommitに失敗した時は、同じ引数で再実行する。
 

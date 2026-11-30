@@ -48,7 +48,7 @@ def _update_target(
 
 def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
     for path in (args.record, args.manifest, args.target_worktree):
-        if not path.is_absolute():
+        if path is not None and not path.is_absolute():
             raise ValueError("record・manifest・target-worktreeは絶対パスで指定する")
     path = args.record.resolve()
     if path.parent != _lane_records.session_directory(session_id) or not _lane_records.LANE.fullmatch(path.stem):
@@ -58,7 +58,8 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         record = json.loads(path.read_text(encoding="utf-8"))
         if record["session_id"] != session_id or record["record_path"] != str(path):
             raise ValueError("統合するレーンの書込所有を確認できない")
-        target = args.target_worktree.resolve()
+        args.target_branch = args.target_branch or record["base_branch"]
+        target = (args.target_worktree or pathlib.Path(record["repo"])).resolve()
         if args.target_branch != record["base_branch"]:
             raise ValueError("統合先branchが所有登録と異なる")
         worktree = _lane_integration_input.assert_integration_tree(record, target, args.target_branch, target_state=False)

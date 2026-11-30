@@ -67,47 +67,6 @@ def build_parser(mq: argparse.ArgumentParser) -> None:
     merge.add_argument("--head", required=True, metavar="OID", help="取込み候補の取得済み完全OID")
 
 
-_BULK_TRANSITION_SUBCOMMANDS = (
-    "start-processing",
-    "hold",
-    "unhold",
-    "return-to-inbox",
-    "adopt",
-    "reject",
-    "rm",
-)
-
-"""`--all`とフィルター系引数を受理する状態遷移サブコマンド。"""
-
-
-def _validate_bulk_transition_args(args: argparse.Namespace) -> None:
-    """状態遷移サブコマンドの個別指定と一括指定が排他的であることを検証する。"""
-    if args.command != "wi" or args.wi_subcommand not in _BULK_TRANSITION_SUBCOMMANDS:
-        return
-    if args.all:
-        if args.filenames:
-            args.subparser.error("FILENAMEと--allは同時に指定できません。")
-        if args.target_repo is None:
-            args.subparser.error(
-                "--allの対象リポジトリを確定できません。"
-                "カレントディレクトリを対象リポジトリの作業ツリーへ移すか、--target-repoを指定してください。"
-            )
-        if getattr(args, "state", None) is not None:
-            args.subparser.error("--stateは--allと併用できません。")
-        if getattr(args, "if_inbox", False):
-            args.subparser.error("--if-inboxは--allと併用できません。")
-        return
-    if not args.filenames:
-        args.subparser.error("対象のFILENAME、または--allを指定してください。")
-    if args.yes:
-        args.subparser.error("--yesは--allとともに指定してください。")
-    if args.skip_pull:
-        args.subparser.error("--skip-pullは--allとともに指定してください。")
-    non_all_filters = args.type != ["all"] or args.status != ["active"] or args.answered != ["all"] or args.source is not None
-    if non_all_filters:
-        args.subparser.error("--type・--status・--answered・--sourceは--allとともに指定してください。")
-
-
 def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.command != "wi" or not hasattr(args, "target_repo"):
         return
@@ -135,7 +94,7 @@ def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentP
 
 
 def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
-    if args.command != "wi" or args.wi_subcommand not in {"list", "show", *_BULK_TRANSITION_SUBCOMMANDS}:
+    if args.command != "wi" or args.wi_subcommand not in {"list", "show"}:
         return
     args.type = args.type or ["all"]
     args.status = args.status or ["active"]
@@ -256,8 +215,7 @@ def _validate_uwi_add_args(args: argparse.Namespace) -> None:
 
 
 def validate_args(args: argparse.Namespace) -> None:
-    """一括指定の排他と`atk wi add`の引数の組み合わせを検証する。managed-tempの掃引の後に呼ぶ。"""
-    _validate_bulk_transition_args(args)
+    """`atk wi add`・`edit`の引数の組み合わせを検証する。managed-tempの掃引の後に呼ぶ。 pyfltr: allow-comment"""
     if args.wi_subcommand in ("add", "edit") and args.opening_output is not None and not args.dry_run:
         args.subparser.error("--opening-outputは--dry-runでのみ指定できます。")
 

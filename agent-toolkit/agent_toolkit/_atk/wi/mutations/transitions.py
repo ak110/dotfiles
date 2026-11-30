@@ -11,7 +11,6 @@ import uuid
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import attachments as _attachments
-from agent_toolkit._atk.wi import bulk as _bulk
 from agent_toolkit._atk.wi import effect_check as _effect_check
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -256,89 +255,6 @@ def _single_target_repo(target_repo: str | typing.Iterable[str] | None) -> str |
     return values[0] if len(values) == 1 else None
 
 
-def _bulk_transition(
-    args: argparse.Namespace,
-    private_notes: pathlib.Path,
-    now: datetime.datetime,
-    *,
-    action: str,
-) -> list[str]:
-    note = getattr(args, "note", None)
-    commit = getattr(args, "commit", None)
-    skip_push = getattr(args, "skip_push", False)
-    cooldown_days = getattr(args, "cooldown_days", None)
-    local_worktree = candidate_local_worktree(_single_target_repo(args.target_repo)) if commit is not None else None
-    inbox_with_commit: list[str] = []
-    actor_is_agent = is_agent_environment()
-
-    def before_owner_update(candidates: list[_wi_entries.EntryRecord]) -> None:
-        _preflight.guard_confirmed_exit(private_notes, candidates, skip_push=skip_push)
-
-    def apply_fn(notes: pathlib.Path, candidates: list[_wi_entries.EntryRecord]) -> list[str]:
-        paths = [entry[0] for entry in candidates]
-        guarded = (
-            _preflight.verify_exit_owner(notes, paths, skip_push=skip_push)
-            if actor_is_agent and action in _owner.EXIT_ACTIONS
-            else {}
-        )
-        # 個別指定と同じ内容検証を適用の直前へ置く。`--cooldown-days`の対象種別の制約もここが判定する。
-        # processing状態の保護は候補の確認時に`bulk`が判定済みのため、ここでは再判定しない。
-        _preflight.validate_transition_targets(
-            paths,
-            action=action,
-            target_repo=args.target_repo,
-            expected_content=None,
-            cooldown_days=cooldown_days,
-            force=True,
-        )
-        commit_values = commit_values_by_path(paths, commit, local_worktree)
-        inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
-        _apply_transition(
-            notes,
-            paths,
-            action=action,
-            now=now,
-            note=note,
-            commit_values=commit_values,
-            cooldown_days=cooldown_days,
-            effect_check=getattr(args, "effect_check", None),
-            effect_check_reason=getattr(args, "effect_check_reason", None),
-            processing_owner=_owner.current() if actor_is_agent and action == "start-processing" else None,
-        )
-        message = _transition_commit_message(action, len(paths), note)
-        changed = [str(path.relative_to(notes)) for path in paths]
-        if guarded:
-            _wi_sync.commit_guarded(notes, message, changed, lambda: _owner.verify_upstream(notes, guarded))
-        else:
-            _wi_sync.commit_and_push(
-                notes,
-                message,
-                changed,
-                skip_push=skip_push,
-                **({"exclusive_claim": True} if action == "start-processing" else {}),
-            )
-        return [path.name for path in paths]
-
-    filenames = _bulk.bulk_apply_entries(
-        private_notes,
-        action=action,
-        target_repo=args.target_repo,
-        assume_yes=args.yes,
-        force=getattr(args, "force", False),
-        skip_pull=args.skip_pull,
-        status=args.status,
-        entry_type=args.type,
-        answered=args.answered,
-        source=args.source,
-        actor_is_agent=actor_is_agent,
-        apply_fn=apply_fn,
-        before_owner_update=before_owner_update,
-    )
-    if action == "adopt":
-        _warn_skipped_processing(inbox_with_commit)
-    return filenames
-
-
 def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> None:
     if not is_agent_environment():
         return
@@ -355,14 +271,6 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> No
 
 
 def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="adopt")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をadoptedへ移した")
-            for filename in filenames:
-                print(_wi_entries.entry_path(private_notes, filename))
-            _report_user_fields(private_notes, filenames)
-        return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "adopt")
     local_worktree = candidate_local_worktree(_single_target_repo(args.target_repo)) if args.commit is not None else None
     inbox_with_commit: list[str] = []
@@ -389,14 +297,6 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
 
 
 def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="reject")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
-            for filename in filenames:
-                print(_wi_entries.entry_path(private_notes, filename))
-            _report_user_fields(private_notes, filenames)
-        return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "reject")
     local_worktree = candidate_local_worktree(_single_target_repo(args.target_repo)) if args.commit is not None else None
     filenames = transition_entries(
@@ -419,13 +319,6 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
 
 
 def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="start-processing")
-        if filenames:
-            _wi_snapshot.remember_processing_started(private_notes, filenames)
-            _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames)
-        return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "start-processing")
     filenames = transition_entries(
         private_notes,
@@ -491,12 +384,6 @@ def cmd_take_over(args: argparse.Namespace, private_notes: pathlib.Path) -> None
 
 
 def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="hold")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をholdへ移した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames)
-        return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "hold")
     filenames = transition_entries(
         private_notes,
@@ -512,12 +399,6 @@ def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetim
 
 
 def cmd_unhold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="unhold")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をholdからinboxへ戻した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames)
-        return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "unhold")
     filenames = transition_entries(
         private_notes,
@@ -537,12 +418,6 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
     （`agent-toolkit:atk-mode/playbooks/process-wi-additions.md`「処理対象WIの追加」参照）。
     位置引数の重複は`_wi_filenames.dedup_positional_filenames`で除去し、除去件数が0より大きい場合は警告する。
     """
-    if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="return-to-inbox")
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
-            _report_user_fields(private_notes, filenames)
-        return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "return-to-inbox")
     filenames = transition_entries(
         private_notes,
@@ -559,24 +434,6 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
 
 
 def cmd_rm(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
-    if args.all:
-        filenames = _bulk.remove_all_entries(
-            private_notes,
-            target_repo=args.target_repo,
-            assume_yes=args.yes,
-            force=args.force,
-            note=args.note,
-            skip_pull=args.skip_pull,
-            status=args.status,
-            entry_type=args.type,
-            answered=args.answered,
-            source=args.source,
-            actor_is_agent=is_agent_environment(),
-        )
-        if filenames:
-            _outcome.report_success(f"{len(filenames)}件を削除した: {', '.join(filenames)}")
-        return
-
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "rm")
     filenames = transition_entries(
         private_notes,

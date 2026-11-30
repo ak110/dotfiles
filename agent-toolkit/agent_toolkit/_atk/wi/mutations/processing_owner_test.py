@@ -279,9 +279,8 @@ def test_owned_transition_checks_latest_owner_before_retry(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.parametrize("bulk", [False, True])
 def test_agent_exit_checks_owner_added_since_local_read(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bulk: bool
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
     name = "stale.md"
@@ -299,12 +298,8 @@ def test_agent_exit_checks_owner_added_since_local_read(
     assert _metadata(notes, name)["state"] == "inbox"
     capsys.readouterr()
     _actor(monkeypatch, notes, "other-agent")
-    if bulk:
-        assert _run(tmp_path, "adopt", "--all", "--yes", "--skip-pull") == 0
-        assert "確認後に変更されたため" in capsys.readouterr().out
-    else:
-        assert _run(tmp_path, "adopt", name) == 1
-        assert "upstream-owner" in capsys.readouterr().err
+    assert _run(tmp_path, "adopt", name) == 1
+    assert "upstream-owner" in capsys.readouterr().err
 
     assert _metadata(notes, name)["state"] == "processing"
     assert _metadata(notes, name)["processing_owner"] == _metadata(clone, name)["processing_owner"]
