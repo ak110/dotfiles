@@ -130,7 +130,7 @@ def test_load_root_resolves_stale_running_rows_without_dropping_owner(state_root
 
     listed = session_listing.list_groups(human=False, root_session_id=_ROOT, include_terminated=False)
     shown = {session["session_id"]: session for _root, rows in listed for session in rows}
-    # 解放済みの担当は一覧から消え、同名の稼働中の担当、新しいturn、未回収の終端結果は残る。 pyfltr: allow-comment
+    # 解放済みの担当は一覧から消え、同名の稼働中の担当、新しいturn、未回収の終了時の結果は残る。 pyfltr: allow-comment
     assert set(shown) == {_SAME_LABEL_LIVE, "next-turn", "finished-unread"}
     assert shown["finished-unread"]["result_available"] is True
     assert shown["finished-unread"]["status"] == "completed"
