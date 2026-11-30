@@ -224,7 +224,7 @@
 
 ## [managed-temp](concepts-dependencies-temp.md#managed-temp)
 
-- 一時領域は`mktemp -d`で作成し`rm -r --`で回収し、`atk managed-temp`を持たない。
+- 一時領域は`mktemp -d`で作成し`rm -r --`で回収し、`atk managed-temp`を持たない（試行用のworktreeと専用ブランチだけは`atk trial-worktree`で所有と処分条件を登録して作り、回収する）。
 
 ## [秘匿値とworktree](concepts-secrets.md#秘匿値とworktree)
 
