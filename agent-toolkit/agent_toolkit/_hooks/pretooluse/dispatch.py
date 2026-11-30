@@ -111,7 +111,6 @@ lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _check_agents_server_continuation_target,
     _check_generic_agent_launch,
     _check_task_stop,
-    _record_iss_sidechain_probe,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
     _check_lockfiles,
@@ -454,7 +453,6 @@ def _emit(decision: Decision, pending_notices: list[str], *, is_codex: bool, she
 
 
 def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> Decision:
-    _record_iss_sidechain_probe(session_id, tool_name, payload)
     if tool_name.endswith("__start_submit"):
         arguments = tool_input.get("arguments")
         return dataclasses.replace(

@@ -4,20 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import pathlib
-lazy import datetime
 lazy import hashlib
-lazy import re
-lazy import tempfile
 lazy import time
 
 from agent_toolkit._agents_server import (
     tool_names as _agents_server_tool_names,
 )
 lazy from agent_toolkit._common import delegated_session as _delegated_session
-lazy from agent_toolkit._common.file_lock import (
-    locked_rotate_and_append as _locked_rotate_and_append,
-)
 lazy from agent_toolkit._common.session_state import (
     read_state,
     update_state,
@@ -165,41 +158,6 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
         ),
         details="停止対象: " + ", ".join(sorted(targets)),
     )
-
-
-# --- Codex App Server: isSidechainプローブ ---
-
-
-def _record_iss_sidechain_probe(
-    session_id: str,
-    tool_name: str,
-    payload: dict,
-) -> None:
-    """多重ネスト構成でのisSidechain実値採取用のデバッグログ記録。  pyfltr: allow-comment
-
-    暫定機構: fb7 の実サンプル採取が目的。
-    十分なサンプルが集まり代替判定機構が実装された時点で本ヘルパーは削除する。
-    ログ出力先はtempfile.gettempdir()起点でsession_id単位に分離する
-    （`session_record_paths.stop_log_path`の先例に揃える）。
-    ローテーションと追記は`_file_lock.locked_rotate_and_append`へ委譲する。
-    """
-    try:
-        log_dir = pathlib.Path(tempfile.gettempdir())
-        safe_session_id = re.sub(r"[^A-Za-z0-9_-]", "_", session_id or "unknown")
-        log_path = log_dir / f"claude-agent-toolkit-issidechain-{safe_session_id}.log"
-        state = read_state(session_id) if session_id else {}
-        entry = {
-            "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
-            "session_id": session_id,
-            "tool_name": tool_name,
-            "isSidechain": payload.get("isSidechain"),
-            "transcript_path": payload.get("transcript_path"),
-            "cwd": payload.get("cwd"),
-            "current_plan_file_path": state.get("current_plan_file_path") if isinstance(state, dict) else None,
-        }
-        _locked_rotate_and_append(log_path, json.dumps(entry, ensure_ascii=False) + "\n", 1_000_000)
-    except OSError:
-        pass
 
 
 def _check_agents_server_continuation_target(session_id: str, tool_input: dict, *, actor: str | None = None) -> Decision:
