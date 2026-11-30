@@ -347,3 +347,44 @@ async def test_monitor_keeps_saving_state_while_migration_check_fails(monkeypatc
     assert len(failures) == 1
     assert "server_generations" in failures[0].getMessage() and "次の巡回" in failures[0].getMessage()
     assert any("連続失敗2回" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_monitor_stops_reading_release_request_past_deadline(monkeypatch, tmp_path):
+    """2026-12-01、5〜8日前に期限を過ぎた解放要求8件を、全ての管理サービスが毎秒読み直していた。 pyfltr: allow-comment"""
+    from agent_toolkit._common import registry_requests  # pylint: disable=import-outside-toplevel
+
+    directory = session_registry.registry_directory(tmp_path)
+    directory.mkdir(parents=True)
+    expired = [directory / f"{index:032x}.release-request" for index in range(8)]
+    for path in expired:
+        registry_requests.write_request(
+            path,
+            {
+                "version": 1,
+                "session_id": "expired-child",
+                "deadline": time.monotonic() - 3600,
+                "owner": {"pid": 1, "create_time": 0.0},
+            },
+        )
+    reads: list[pathlib.Path] = []
+    ticks: list[int] = []
+    original_payload = registry_requests.pending_payload
+    original_pending = session_release.pending
+
+    def counted_payload(path, response):
+        reads.append(path)
+        return original_payload(path, response)
+
+    def counted_pending(state_root=None):
+        ticks.append(1)
+        return original_pending(state_root)
+
+    monkeypatch.setattr(registry_requests, "pending_payload", counted_payload)
+    monkeypatch.setattr(session_release, "pending", counted_pending)
+    async with service_context.ServiceManagers(state_root=tmp_path):
+        async with asyncio.timeout(10):
+            while len(ticks) < 3:
+                await asyncio.sleep(0.05)
+    assert sorted(reads) == expired
+    assert not any(path.exists() for path in expired)
