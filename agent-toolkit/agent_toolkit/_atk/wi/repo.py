@@ -314,6 +314,39 @@ def edit_entry(
     return True
 
 
+def _check_append_snapshot(
+    path: pathlib.Path,
+    *,
+    previous_bytes: bytes,
+    content: bytes,
+    target_repo: str | None,
+    expected_content: bytes | None,
+    content_validator: typing.Callable[[str, str], None] | None = None,
+    finalized_content: dict[str, str] | None = None,
+) -> bool:
+    previous = _frontmatter.decode_entry_text(previous_bytes)
+    updated = _frontmatter.decode_entry_text(content)
+    normalized_target_repo = resolve_repo_id(target_repo) if target_repo is not None else None
+    verify_target_repo_content(path, previous, normalized_target_repo)
+    if expected_content is not None and previous_bytes != expected_content:
+        raise RuntimeError("編集中に他プロセスが対象を変更しました")
+    if content_validator is not None:
+        content_validator(previous, updated)
+    if finalized_content is not None:
+        finalized_content["content"] = updated
+    if previous_bytes == content:
+        return False
+    previous_type = _wi_entries.entry_type_of(path, previous)
+    new_type = parse_type(updated)
+    if new_type != previous_type:
+        _outcome.report_failure(
+            f"typeは変更も欠落もできない（現在値: {previous_type}）: {path.name}",
+            next_action="frontmatterのtypeを元の値へ戻して再実行する",
+        )
+        sys.exit(2)
+    return True
+
+
 def append_entry(
     private_notes: pathlib.Path,
     *,
@@ -326,36 +359,33 @@ def append_entry(
     commit_message: str,
     content_validator: typing.Callable[[str, str], None] | None = None,
     finalized_content: dict[str, str] | None = None,
+    dry_run: bool = False,
 ) -> bool:
     """AWI本文をraw bytesのまま追記し、競合を検出してcommitまで行う。
 
     `finalized_content`を渡した場合は、追記後の確定本文を`content`キーへ格納する。
     """
-    with storage.mutation(private_notes) as mutation:
-        path = _entry_in_directory(private_notes, directory, filename)
+
+    def check(path: pathlib.Path) -> bool:
         if not path.is_file():
             raise FileNotFoundError(filename)
-        previous_bytes = path.read_bytes()
-        previous = _frontmatter.decode_entry_text(previous_bytes)
-        updated = _frontmatter.decode_entry_text(content)
-        normalized_target_repo = resolve_repo_id(target_repo) if target_repo is not None else None
-        verify_target_repo_content(path, previous, normalized_target_repo)
-        if expected_content is not None and previous_bytes != expected_content:
-            raise RuntimeError("編集中に他プロセスが対象を変更しました")
-        if content_validator is not None:
-            content_validator(previous, updated)
-        if finalized_content is not None:
-            finalized_content["content"] = updated
-        if previous_bytes == content:
+        return _check_append_snapshot(
+            path,
+            previous_bytes=path.read_bytes(),
+            content=content,
+            target_repo=target_repo,
+            expected_content=expected_content,
+            content_validator=content_validator,
+            finalized_content=finalized_content,
+        )
+
+    if dry_run:
+        check(_entry_in_directory(private_notes, directory, filename))
+        return False
+    with storage.mutation(private_notes) as mutation:
+        path = _entry_in_directory(private_notes, directory, filename)
+        if not check(path):
             return False
-        previous_type = _wi_entries.entry_type_of(path, previous)
-        new_type = parse_type(updated)
-        if new_type != previous_type:
-            _outcome.report_failure(
-                f"typeは変更も欠落もできない（現在値: {previous_type}）: {filename}",
-                next_action="frontmatterのtypeを元の値へ戻して再実行する",
-            )
-            sys.exit(2)
         path.write_bytes(content)
         mutation.commit(commit_message, [str(path.relative_to(private_notes))])
     return True

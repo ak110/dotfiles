@@ -29,6 +29,9 @@
      系統を登録した宛先では、初回・再検収のどちらも本保存と同じ`--target-branch <系統>`を渡す。
    - 更新は`atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス>`を使う。
      処理中AWIの初回詳細化では`--detail`を加える。
+   - 既存AWIへの追記は`atk wi edit <ファイル名> --append --dry-run --body-file <追記原稿の絶対パス> --target-repo <対象リポジトリ>`を使う。
+     元の本文と手作業で合成して置換として検証しない。
+     冒頭の抽出は出ず、追記原稿の所在と実際に挿入される追記本文が出るので、それを抽出の代わりに後続の検収へ渡す。
    - `source`は`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と`source`」で決め、原稿のfrontmatterに指定済みなら`--source`を省く。
    - UWIの新規では`--type=uwi`と、その問いに必要な回答形式の指定を加える。
    - 作業用の抽出先を固定する場合は`--opening-output <抽出先の絶対パス>`を付け、複数原稿では`--body-file`と同じ順に反復する。
@@ -144,6 +147,8 @@
 ## 追記
 
 元AWIへの追記は`atk wi edit <元AWIのファイル名> --append --body-file <絶対パス> --target-repo=<対象リポジトリ>`で行う。
+保存前の検証は、同じ引数に`--dry-run`を加えて本書「保存前の確認」の手順3で行う。
+検証は手元の現在の本文を使い、更新同期をしないため、本保存の時点で他の変更が入っていれば挿入位置が変わりうる。
 
 ## 投入と取得
 
