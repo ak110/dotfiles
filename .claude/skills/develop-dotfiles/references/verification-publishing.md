@@ -110,8 +110,9 @@
    一致する`atk lane integrate`の証拠は再利用する。
    証拠が無いか一致しなければ候補を送らず、同じ組で検証し、失敗は是正後の候補で確かめ直す。
 3. 本書「push前のチェックとCIだけが実行するチェック」の手順を実行する。
-4. ローカルの全体検証が必要と判定した場合は、`make sync`の後に`uv run --frozen pyfltr run --no-fix --pytest-args='--maxfail=10'`を実行する。
-   打ち切りの件数は本書「統合の最終検証」の手順2に従う。
+4. ローカルの全体検証が必要と判定した場合は、`make sync`の後にpytest以外を`uv run --frozen pyfltr run --no-fix --disable=pytest`で実行する。
+   pytestは全量が1回の時間の上限内に終わらないため、`.claude/skills/develop-dotfiles/references/verification.md`「ローカル全量のpytestの分割実行」で実行する。
+   打ち切りの件数は本書「統合の最終検証」の手順2に従う（分割の既定の追加引数が同じ値である）。
 
 ## push前のチェックとCIだけが実行するチェック
 
