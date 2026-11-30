@@ -161,6 +161,7 @@ def _unresolved_pathless_section_references(
 
     参照先のスキルの.mdのどれかに、節名の見出しか本文の文字列があれば合格とする。
     「節名」の直前にパス（`*.md`）がある参照は、パス付きの検査が扱うので対象に入れない。
+    スキル名の直前で除く文字は英数字と記号に限る。`\\w`は日本語の文字も含み、助詞の直後のスキル名を拾えなくなるため。
     """
     skill_names = sorted({skill for _, skill in documents}, key=len, reverse=True)
     found: list[tuple[str, str | None, str, str]] = [
@@ -168,7 +169,8 @@ def _unresolved_pathless_section_references(
         for match in _QUALIFIED_SKILL_SECTION_PATTERN.finditer(content)
     ]
     if skill_names:
-        pattern = re.compile(rf"(?<![\w/.`:-])`?(?P<skill>{'|'.join(map(re.escape, skill_names))})`?の「(?P<name>[^」\n]+)」")
+        skills = "|".join(map(re.escape, skill_names))
+        pattern = re.compile(rf"(?<![A-Za-z0-9_/.`:-])`?(?P<skill>{skills})`?の「(?P<name>[^」\n]+)」")
         found.extend((match.group(0), None, match.group("skill"), match.group("name")) for match in pattern.finditer(content))
     unresolved: list[tuple[str, pathlib.Path]] = []
     for _, plugin, skill, name in found:
@@ -429,6 +431,7 @@ def test_pathless_section_reference_must_exist_in_skill(tmp_path: pathlib.Path) 
             [
                 "bugfixの「所要の原因調査」と`agent-basics:bugfix`「所要の原因調査」は通る。",
                 "bugfixの「消えた節」を読む。",
+                "本節はbugfixの「助詞の後の消えた節」に従う。",
                 "`agent-basics:bugfix`「消えた節」を読む。",
                 "`agent-basics:bugfix`の`references/cause.md`「消えた節」は既存の検査の対象で、ここでは報告しない。",
                 "`agent-basics:nothing`「節」を読む。",
@@ -445,4 +448,5 @@ def test_pathless_section_reference_must_exist_in_skill(tmp_path: pathlib.Path) 
         ("agent-basics:bugfix「消えた節」", source),
         ("agent-basics:nothing「節」（スキルが存在しない）", source),
         ("bugfixの「消えた節」", source),
+        ("bugfixの「助詞の後の消えた節」", source),
     ]
