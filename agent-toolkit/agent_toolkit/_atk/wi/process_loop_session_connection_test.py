@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import config_env, config_migration, config_settings, lane
+from agent_toolkit._atk import config, config_env, config_settings, lane
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import service_distribution, session_registry
@@ -113,10 +113,7 @@ def test_unconfigured_process_session_preserves_parent_auth(
 def test_invalid_env_file_warning_reaches_process_loop_stderr(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], content: str
 ) -> None:
-    path = config_settings.config_dir() / "claude-payg.env"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "subscription,payg")
+    config.save_mutable_settings({"claude_payg_env": content, "payg_weekly_budget_usd": "unlimited"})
     observed: dict[str, Any] = {}
 
     def launch(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
@@ -161,9 +158,8 @@ def test_orchestrator_resume_probe_keeps_selected_connection(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    path = config_settings.config_dir() / "claude-payg.env"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("ANTHROPIC_API_KEY=selected-key\n", encoding="utf-8")
+    config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=selected-key\n"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     session_registry.publish(
         "resume-api",
         state=session_registry.PublicationState.RESULT_COMPLETED,
@@ -171,18 +167,16 @@ def test_orchestrator_resume_probe_keeps_selected_connection(
         model="sonnet",
         effort="high",
         cwd=str(tmp_path),
-        claude_api_env_file=str(path),
+        claude_api_env_file=str(config_settings.config_dir() / config_settings.CLAUDE_ENV_FILENAMES["payg"]),
         claude_connection="api",
         claude_role="orchestrator",
     )
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "subscription,payg")
     observed: list[dict[str, Any]] = []
 
     def probe(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         observed.append(kwargs["env"])
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    config_migration.migrate_legacy_settings()
     monkeypatch.setattr(subprocess, "run", probe)
     candidate = ("claude", "sonnet", "high")
     selected = _pl_session.select_available_orchestrator(
@@ -277,10 +271,8 @@ def test_codex_orchestrator_resume_keeps_saved_provider_until_removed_from_order
 def test_limited_claude_probe_selects_next_connection_for_same_session_launch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, resume: bool
 ) -> None:
-    api = tmp_path / "payg.env"
-    api.write_text("ANTHROPIC_API_KEY=selected-test-key\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV_FILE", str(api))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "subscription,payg")
+    config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=selected-test-key\n"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     if resume:
         session_registry.publish(
             "saved-claude",
@@ -319,7 +311,6 @@ def test_limited_claude_probe_selects_next_connection_for_same_session_launch(
         assert str(config_env.path()) in settings["apiKeyHelper"]
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    config_migration.migrate_legacy_settings()
     monkeypatch.setattr(subprocess, "run", run)
     env = dict(os.environ)
     engine, model, effort, provider, connection = _pl_session.select_available_orchestrator(
@@ -345,7 +336,7 @@ def test_limited_claude_probe_selects_next_connection_for_same_session_launch(
     assert len(launched) == 1
     if resume:
         assert "--resume=saved-claude" in launched[0]
-    assert env.get("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS") == "subscription,payg"
+    assert env.get("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD") == "unlimited"
 
 
 @pytest.mark.parametrize("binary", [False, True])

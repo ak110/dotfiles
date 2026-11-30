@@ -195,7 +195,7 @@ def test_background_snapshot_never_falls_back_to_legacy_reads(monkeypatch, suppo
 @pytest.mark.asyncio
 async def test_opening_settings_prefetches_unselected_hosts_without_migrating_them(monkeypatch):
     calls = []
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda *, read_only=False: ("current", "legacy"))
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("current", "legacy"))
     monkeypatch.setattr(settings_routes.config, "settings_snapshot", lambda *_args, **_kwargs: {"settings": {}})
 
     def run(command, **_kwargs):
@@ -244,7 +244,7 @@ async def test_selection_joins_one_read_and_rejects_saving_the_previous_snapshot
     loop = asyncio.get_running_loop()
     reads: list[str] = []
     updates: list[dict] = []
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda *, read_only=False: (host,))
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
 
     def snapshot(target, *, read_only):
         assert read_only

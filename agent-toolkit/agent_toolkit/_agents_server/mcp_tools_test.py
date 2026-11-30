@@ -53,6 +53,7 @@ def test_public_tools_expose_single_start_with_modes() -> None:
         "whole_contract_path",
         "start_observation",
         "startup_profile",
+        "claude_quota_override",
     }
     assert {"engine", "model", "effort"}.isdisjoint(properties)
     assert tuple(properties["mode"]["anyOf"][0]["enum"]) == tool_names.START_MODES

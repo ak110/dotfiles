@@ -1,75 +1,48 @@
 # 接続の設定例
 
-以下の組み合わせは、`atk serve`の「設定」の「接続」でも保存できる。
+以下の設定は、`atk serve`の「設定」の「接続・資格情報」でも保存できる。
 
 接続種別の準備は[接続の使い分け](claude-code-connections.md)を参照。
 
 ## 設定例
 
-各例のコードブロックは、そのまま貼り付けて実行すると両エンジンの接続設定6キーを全て保存する。
-Claudeは使う種別の固定名のenvファイルを用意する。
-Codexのprovider IDは自身の定義に合わせ、使わない種別には空文字列を保存する。
-
-サブスクリプションだけを使う環境では、次のとおり設定する。
-両エンジンとも統括担当と委譲先はサブスクリプションだけを使い、親の環境変数にあるAPIキーなどは使わない。
-
-```bash
-atk config set claude_orchestrator_connections subscription
-atk config set claude_worker_connections subscription
-atk config set codex_credits_provider ''
-atk config set codex_payg_provider ''
-atk config set codex_orchestrator_connections subscription
-atk config set codex_worker_connections subscription
-```
-
-サブスクリプションとAPIクレジットを使う環境では、次のとおり設定する。
-委譲先はAPIクレジット、サブスクリプションの順に使う。
-統括担当はサブスクリプション、APIクレジットの順に使う（Claudeの`atk wi process-loop`はAPIクレジットを使えないためサブスクリプションだけを使う）。
-
-```bash
-atk config set claude_orchestrator_connections subscription,credits
-atk config set claude_worker_connections credits,subscription
-atk config set codex_credits_provider my-credits
-atk config set codex_payg_provider ''
-atk config set codex_orchestrator_connections subscription,credits
-atk config set codex_worker_connections credits,subscription
-```
-
-サブスクリプションと従量課金APIを使う環境では、次のとおり設定する。
-統括担当と委譲先はサブスクリプションを先に使い、利用上限に達した委譲先と、サブスクリプションを使えない統括担当だけが従量課金APIを使う。
-
-```bash
-atk config set claude_orchestrator_connections subscription,payg
-atk config set claude_worker_connections subscription,payg
-atk config set codex_credits_provider ''
-atk config set codex_payg_provider my-payg
-atk config set codex_orchestrator_connections subscription,payg
-atk config set codex_worker_connections subscription,payg
-```
-
-3種類すべてを使う環境では、次のとおり設定する。
+接続の使用順は役割ごとに固定されている。
 委譲先はAPIクレジット、サブスクリプション、従量課金APIの順に使う。
-統括担当はサブスクリプション、APIクレジット、従量課金APIの順に使う（Claudeの`atk wi process-loop`はAPIクレジットを使わない）。
+統括担当はサブスクリプションを優先し、週次枠が90%以上にひっ迫した時または上限到達時だけ予算内の従量課金APIを先頭にする（Codex統括は通常時にAPIクレジットも候補に入る）。
+
+従量課金APIは`payg_weekly_budget_usd`が`0`（既定）の間は使わない。
+仕事環境などでClaude CodeのCode Modeを無効にしたい場合は`claude_code_mode`を`false`にする。
+
+サブスクリプションだけを使う環境では、既定のままでよい。
+Codexのprovider IDを空にし、従量課金予算を`0`にする。
 
 ```bash
-atk config set claude_orchestrator_connections subscription,credits,payg
-atk config set claude_worker_connections credits,subscription,payg
+atk config set codex_credits_provider ''
+atk config set codex_payg_provider ''
+atk config set payg_weekly_budget_usd 0
+```
+
+サブスクリプションとAPIクレジットを使う環境（私用環境など）では、Claudeの`claude_credits_env`またはCodexの`codex_credits_provider`を設定する。
+
+```bash
+atk config set codex_credits_provider my-credits
+atk config set codex_payg_provider ''
+atk config set payg_weekly_budget_usd 0
+```
+
+サブスクリプション・APIクレジットに加えて週次上限付きで従量課金APIを使う環境（仕事環境など）では、従量課金の接続設定と週次予算（USD）を設定する。
+
+```bash
 atk config set codex_credits_provider my-credits
 atk config set codex_payg_provider my-payg
-atk config set codex_orchestrator_connections subscription,credits,payg
-atk config set codex_worker_connections credits,subscription,payg
+atk config set payg_weekly_budget_usd 20
+atk config set claude_code_mode false
 ```
 
-APIだけを使う環境では、次のとおり設定する。
-両エンジンとも統括担当と委譲先は従量課金APIだけを使い、使用中の会話も次の継続から従量課金APIへ移る。
+従量課金APIに週次上限を設けない場合は`payg_weekly_budget_usd`に`unlimited`を設定する。
 
 ```bash
-atk config set claude_orchestrator_connections payg
-atk config set claude_worker_connections payg
-atk config set codex_credits_provider ''
-atk config set codex_payg_provider my-payg
-atk config set codex_orchestrator_connections payg
-atk config set codex_worker_connections payg
+atk config set payg_weekly_budget_usd unlimited
 ```
 
-設定した値は`atk config show`で確かめる。
+設定した値は`atk config show`、利用枠の見込みと今週の従量課金使用額は`atk config usage`で確かめる。

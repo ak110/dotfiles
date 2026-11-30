@@ -372,34 +372,3 @@ def _parse_item(
         if location is None or location.repo_id != repo_id:
             raise ValueError(f"{key}のprocess-loop対象には同じrepositoryの実在するworktreeのpathが必要")
     return item
-
-
-def migrate(config: dict[str, Any]) -> dict[str, Any]:
-    """旧パス配列を同じ処理対象のallow登録へ移す。競合時は元の設定を保持する。"""
-    if "process_loop_repositories" not in config:
-        return config
-    try:
-        paths = json.loads(config["process_loop_repositories"])
-        if not isinstance(paths, list) or any(not isinstance(path, str) or not path for path in paths):
-            raise ValueError("旧設定は空でないパスのJSON配列が必要")
-        repositories = parse(config.get("repositories", "{}"))
-        for path in paths:
-            repo_id, worktree = identifier(path)
-            if worktree is None:
-                raise ValueError(f"旧登録先のworktreeを解決できない: {path}")
-            if repo_id in repositories:
-                current = repositories[repo_id]
-                location = locate(pathlib.Path(current.get("path", ""))) if current.get("path") else None
-                if current["edit"] != "allow" or not current["process_loop"] or location is None or location.repo_id != repo_id:
-                    raise ValueError(f"新しい登録と旧登録が不整合: {repo_id}")
-                continue
-            repositories[repo_id] = {"edit": "allow", "path": worktree, "process_loop": True, "platforms": ["linux", "windows"]}
-    except (TypeError, ValueError, OSError) as error:
-        raise ValueError(
-            f"repository設定を移行できない: {error}。"
-            "config.jsonのrepositoriesとprocess_loop_repositoriesを同じ対象へ直して再実行する"
-        ) from error
-    return {
-        **{key: value for key, value in config.items() if key != "process_loop_repositories"},
-        "repositories": json.dumps(repositories, ensure_ascii=False),
-    }

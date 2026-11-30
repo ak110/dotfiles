@@ -905,6 +905,6 @@ def _resume_info(payload: dict[str, Any]) -> ResumeInfo | None:
         claude_role=payload.get("claude_role")
         if payload.get("claude_role") in {"orchestrator", "delegate"}
         else "orchestrator"
-        if payload.get("model_type") == "orchestrate"
+        if payload.get("model_type") == "cli"
         else "delegate",
     )

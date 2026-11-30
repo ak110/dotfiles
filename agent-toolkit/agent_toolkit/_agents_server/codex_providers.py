@@ -18,7 +18,6 @@ from agent_toolkit._agents_server import api_credits, codex_auto_reset, codex_qu
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, reset_reservations, usage_refresh
-from agent_toolkit._atk import config as atk_config
 from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, runtime_environment
 
 CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。"
@@ -206,11 +205,10 @@ async def select(
             available.append(candidate)
     if primary is None:
         if not available:
-            key = atk_config.connection_order_key("codex", role)
             raise ValueError(
-                "Codexの使用順に利用可能な接続がありません。"
+                "Codexの利用可能な接続がありません。"
                 + "".join(f"{message}。" for message in diagnostics)
-                + f"`atk config set {key} <種別列>`と各種別のprovider設定・認証を確認する"
+                + "`codex_credits_provider`・`codex_payg_provider`・`payg_weekly_budget_usd`と認証を確認する"
             )
         selected = available[0]
         remainder = available[1:]

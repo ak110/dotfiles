@@ -291,7 +291,6 @@
     "claudeのcontinuationの契約を検証する。": 1,
     "message streamの例外と同じ待機バッチに入った継続要求を、所有タスクの終了として解決する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "接続を設定で管理し始めると、`inherit`で始めた会話は次のturnを使用順の先頭の接続の新しいCLIで始める。": 1,
     "旧CLIを止めた会話への再送は、所有タスクの無い会話の再開として同じく作業ディレクトリの不在を返す。": 1,
     "次のturnを新しいCLIで始める追送は、作業ディレクトリ（回収済みのworktree）が無ければ会話を変えずに失敗を返す。 再送しても、前のturnの終了状態・turn番号・結果の受領状態と登録簿の記録は変わらず、未受領の結果は 別プロセスの`atk agents wait`で受け取れる。作業ディレクトリを戻せば同じ会話の次のturnを始められ、 受け取り済みの前の結果は追送の`previous_result`で再び返さない。": 1
   },
@@ -747,7 +746,6 @@
     "Codexの通常接続がAPIでも、明示した接続先列の先頭にあるサブスクリプションで開始する。": 1,
     "Codex接続先の選定と起動を検証する。": 1,
     "使える種別が1つ・2つ・3つの環境で、同じ使用順のまま未設定の種別だけを除く。": 1,
-    "先頭のクレジットで失敗が確定した場合は、現在の使用順でクレジット以外の最初の候補へ同じ会話を移す。": 1,
     "公開結果とRPCの内部状態を比較する。": 1,
     "接続先の拒否と応答の契約違反は、次のengineへ進める型にせず原因を保ったエラーで返す。": 1,
     "記録済みの理由は保持期間の間、Codexの確認を省いて次の候補から始める根拠になる。": 1
@@ -952,7 +950,6 @@
     "応答喪失時にも重複送信せず、失敗はsessionに残して親へ返す。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/effort_control_test.py": {
-    "Windowsの一時的な共有拒否が、応答の最初の読取や要求側の後始末で一度起きても、effortの適用結果を成功として返す。 要求側を応答の最初の読取の直前で止め、所有側が適用と応答の公開を終えてから読ませる。": 1,
     "pytest workerの監視スレッドとロックを継承しない、新しいPythonで実forkする。": 1,
     "to_threadの取消だけでは同期CLIは止まらないため、有限期限の終了まで回収する。": 1,
     "応答の読取拒否が期限まで続けば、期限切れに応答のパスと最後のOSエラーを加え、現在値の確認と再送しない案内を残す。": 1
@@ -1369,7 +1366,6 @@
     "明示rootを受け取る最上位CLIの入力とし、主体不明の委譲先へ読み替えない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/manager_start.py": {
-    "マシン全体の同時稼働数の上限に空きが出るまで待ってから起動する。 待った場合は待機秒数と上限の由来を応答へ加え、依頼側が既存の起動結果から待ちを知れるようにする。": 1,
     "モデル設定の候補を先頭から試し、起動できたturnを返す。 `model_type`は工程別設定または直接指定された候補列を表す。 起動直後にengineの可用性を理由として終了した候補とagyの失敗候補を 除外集合へ加えて次候補へ進む。Claudeの依存読込失敗も型付きの候補不成立として扱う。 engine共通能力の不成立は同じ要求内の同engine候補を全て除外し、永続記録へ渡さない。 Claude/Codexで候補を変えても結果が変わらない失敗は、そのまま委譲元へ返す。 候補を除外して後続の候補で成立した場合は、除外した候補と除外の根拠を応答へ加える。": 1,
     "初期化の上限超過だけを同じ候補で再試行し、全試行の超過を例外で確定する。 上限超過はbackendがそのsessionの資源を解放してから返るため、再試行は新しい起動として成立する。 上限超過が続けば例外を上位へ返し、engineごとの候補切替条件を適用する。": 1,
     "次候補へ進む前に、可用性の失敗で終了したsessionの全資源を解放する。": 1,
@@ -1387,7 +1383,6 @@
     "全候補が型付きの事前判定で不成立のとき、候補ごとの理由と次の操作を公開startの失敗で返す。": 1,
     "公開startから候補切替、起動済みsessionの追送、taskの記録配送へつながる契約を検証する。": 1,
     "指定先への置換だけを、Windowsの継続するアクセス拒否として共通保存の置換段階で失敗させる。": 1,
-    "接続先は1件も試さない。保持期間内の2回目は記録済みの理由で除外し、Codexの確認も省く。": 1,
     "終了時の表示保存が失敗しても、終了時の結果を残したうえで書込主体の後始末まで進む。": 1,
     "表示保存の継続失敗後も、公開応答のIDを同じsend_messageへ使える。": 1,
     "表示射影を一度も保存できない書込主体でも、起動結果・待機登録・終了本文の回収が同じsessionへ届く。 root以外の書込主体（入れ子の委譲）と、応答前に終了したsessionの双方で、 公開応答のID・cwd・委譲元と、CLI待機の登録と終了時の結果を表示ファイルから独立して扱えることを確かめる。": 1,
@@ -1445,7 +1440,6 @@
     "配送済みの完了sessionだけが残る待機は終了し、本文を再配送しない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/mcp_environment_test.py": {
-    "旧接続設定キーの環境変数は子へ渡し、移行先を示す拒否を子でも保つ。": 1,
     "環境変数名の列挙は環境変数の値に左右されず、接頭辞だけが一致する未公開の名前や認証用の名前を含めない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/mcp_thread_context_test.py": {
@@ -1500,9 +1494,7 @@
     "killで保留を打ち切って受け取る待機表明にも、再開結果でないことを案内する。": 1,
     "mcp_toolsの基本動作の契約を検証する。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
-    "全modeの公開`start`の応答が、起動したsessionの保持する担当名を`label`で返す。 応答に担当名が無いか別のsessionの値を返すと、複数の委譲先を起動した委譲元が`session_id`と担当を対応付けられず、 追送を別の担当へ送る。明示・省略・空白の指定、taskの引き継ぎ記録付き応答、候補の切替と起動直後の失敗を含める。": 1,
-    "公開`send_message`の応答が、配送した宛先sessionの担当名を`label`で返す。 実行中turnへのsteer、終了後のreply、保持期限の経過後と破棄後の再開の各配送で、 宛先以外のsessionや追送本文から担当名を返すと、委譲元は誤送を応答から検出できない。": 1,
-    "起動直後に失敗で終了した応答だけが、結果の受領と別候補での再起動を`next_action`で示す。": 1
+    "公開`send_message`の応答が、配送した宛先sessionの担当名を`label`で返す。 実行中turnへのsteer、終了後のreply、保持期限の経過後と破棄後の再開の各配送で、 宛先以外のsessionや追送本文から担当名を返すと、委譲元は誤送を応答から検出できない。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/mcp_transport.py": {
     "Claude Agent SDKの例外（CLIの未導入、接続失敗、プロセス異常）はbackendが包まずに届くため、型の所属で同じ分類にする。": 1,
@@ -1703,7 +1695,6 @@
     "並行会話とバックグラウンドtask・同期workerで環境の帰属を保つ。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/runtime_isolation_test.py": {
-    "使用順に他の接続が無いため、API失敗でもサブスクリプションへ移らない。": 1,
     "接続と記録先の起動契約を、backendから子環境への受け渡しで検証する。": 1,
     "起動失敗までの試験で使う非同期受信先。": 1
   },
@@ -2315,30 +2306,17 @@
     "正当なコードスパンとコードブロック内の禁止文字は除外する。": 1,
     "閉じ候補行が情報文字列を伴う場合は閉じフェンスと認識せず、フェンス内側のまま扱う。 開始フェンスと同種・同長以上のマーカーでも、末尾に情報文字列（`text`等）が 付いている行はMarkdown仕様上の閉じフェンスではない。閉じ判定を誤ると、 本来フェンス内側にある禁止文字を誤って地の文として検出してしまう。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/claude_child_environment_test.py": {
-    "親認証があっても、従量課金だけの使用順はAPI設定だけを候補にする。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/claude_connection.py": {
     "API接続のenvファイルが値を持つ必要がある、認証または接続方式の変数。": 1,
-    "Claudeの接続を設定で管理するか（認証キー2つと使用順2つのいずれかを設定したか）を返す。": 1,
-    "Claude会話の役割と利用可能な認証から、接続候補と隔離した環境を決める。 接続はサブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別で、 認証の所在を種別ごとの設定キー、役割ごとの使用順を`claude_orchestrator_connections`・`claude_worker_connections`が持つ。 認証キーと使用順のどれも設定していない環境は、親環境と通常の認証解決を引き継ぐ`inherit`接続だけを使う。": 1,
     "`claude` CLIで起動する会話から`credits`を除いたことを示す診断。": 1,
     "サブスクリプションの起動環境からは、設定したAPI環境ファイルが与える変数も除く。": 1,
-    "保持した接続の種別が、管理中の使用順に含まれないかを返す。 接続を管理する前に開始した`inherit`の会話も使用順の種別ではないため対象にし、旧`api-only`と統括担当の接続固定が `inherit`の会話を次の継続で移していた挙動を保つ。接続を管理しない環境では対象にしない。": 1,
-    "役割の使用順を先頭から評価し、認証のある種別だけを候補として返す。 認証キーを設定していない種別は診断なしで除き、設定したのに使えない種別は修正方法を診断へ出して除く。 `cli`は`claude` CLIで起動する会話を表し、APIクレジットの対象外のため`credits`を除く。": 1,
-    "継続・再開する会話の保持した接続へ、現在の設定を適用した接続を返す。 保持した種別が現在の使用順に含まれない場合は、使用順の先頭の利用可能な候補へ移す。 含まれる場合は保持した接続を使い続け、subscriptionには現在のAPI環境ファイルの隔離キーを補う。": 1,
     "認証も接続方式も持たないファイル（空、コメントだけ、キーが空の値）では、API接続がサブスクリプションの認証を": 1,
     "隔離した上で認証に失敗するため、読めない場合と同じく候補から除く。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/claude_connection_test.py": {
-    "3種別を並べた使用順から、認証を設定していない種別を診断なしで除く。": 1,
-    "Claudeの接続設定とサブスクリプションの認証を環境変数で与える。": 1,
-    "`claude` CLIで起動する統括担当はクレジットを除いて診断を出し、SDKの会話はクレジットを使う。": 1,
     "argvの準備が失敗した場合も、後続が回収できない設定ファイルを残さない。": 1,
     "ファイル保存とKeychainをCLIが解決するmacOSのログインを認証ありとして扱う。": 1,
-    "使える種別が1つ・2つ・3つの環境で、同じ使用順のまま未設定の種別だけが除かれる。": 1,
     "役割別接続の選択と、認証環境を持たない候補の除外を検証する。": 1,
-    "認証キーと使用順のどれも設定していない環境は、親環境を引き継ぐ接続だけを返す。": 1,
     "起動前のログ失敗でも、作成済みの対話起動設定を回収する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/cli_support.py": {
@@ -2350,15 +2328,10 @@
   },
   "agent-toolkit/agent_toolkit/_atk/codex_connection.py": {
     "ChatGPTログイン以外のアカウントでsubscriptionを除いたことを示す診断。": 1,
-    "Codexの接続を設定で管理するか（provider 2つと使用順2つのいずれかを設定したか）を返す。": 1,
-    "Codex会話の役割と設定から、接続の種別とprovider IDの候補を決める。 接続はサブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別で、 `subscription`はprovider `openai`をChatGPTログインで使う場合だけを指す。`credits`と`payg`は`config.toml`の `model_providers`に定義したprovider ID（`openai`も可）を`codex_credits_provider`・`codex_payg_provider`で指定する。 役割ごとの使用順は`codex_orchestrator_connections`・`codex_worker_connections`が持つ。 4キーのどれも設定していない環境は、`config.toml`の通常設定に従い代替試行しない。 provider定義と認証はCodexが持ち、本モジュールは種別とprovider IDの対応だけを扱う。": 1,
     "`codex login status`がChatGPTログインを示す出力（Codex CLI 0.165.0の本体文字列で確認）。": 1,
     "`codex login status`の公開出力から、有効なアカウントがChatGPTログインかを返す。": 1,
-    "`codex` CLIで起動する統括担当の候補`(種別, provider ID)`と、除いた候補の診断を返す。 `subscription`はChatGPTログインの場合だけ候補にする。API種別の認証は可用性判定の起動で確かめる。": 1,
     "`codex`へproviderを選ばせる公開オプション`-c model_provider=<ID>`を返す。": 1,
-    "`config.toml`を読まない可用性判定へ、本起動と同じprovider定義を渡す`-c`オプションを返す。 可用性判定は`--ignore-user-config`で起動するため、`config.toml`にだけ定義したproviderは判定で解決できない。 本起動が読む`config.toml`の`model_providers.<ID>`をそのまま渡し、判定と本起動で同じ定義を評価させる。 定義が無いID（組み込みのprovider）と、読めない`config.toml`では何も加えない。": 1,
-    "サブスクリプション（ChatGPTログイン）で使うprovider ID。": 1,
-    "役割の使用順のうち、providerを特定できる種別を`(種別, provider ID)`の順序で返す。 `subscription`は`openai`に対応させ、provider IDを設定していないAPI種別は診断なしで除く。 アカウント種別と認証の有無は呼び出し側が評価する。": 1
+    "サブスクリプション（ChatGPTログイン）で使うprovider ID。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/codex_connection_test.py": {
     "`codex login status`の公開出力がChatGPTログインを示す場合だけ真を返す。": 1,
@@ -2374,60 +2347,32 @@
     "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_connections_test.py": {
-    "config connectionsの契約を検証する。": 1,
-    "この環境の保存値（統括担当サブスク固定・委譲先API優先）。": 1,
-    "空の資格情報ディレクトリを使うファイル認証の分岐で、OSのKeychainと実CLIを呼ばずに確認する。": 1,
-    "親にAPI認証だけがある場合、公開保存したサブスクリプションだけの使用順はログインの復旧操作を返す。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/config_migration.py": {
-    "新しいCodexのキーを明示保存する場合は、移行できない旧設定もその保存で置き換える。": 1,
-    "旧Claude接続設定の保存値から、移行先のキーと値を返す。 旧実効方針が`api-credits`（委譲先API優先）ならenvファイルをクレジット、それ以外（`pay-as-you-go`・`api-only`）なら 従量課金へ移す。旧キーの組み合わせが表した役割別の方針を、移した種別を使う使用順へ書き換える。 envファイルが無い場合はAPIの種別を使用順から除き、それで空になる役割は書かずに初期値を使わせる。": 1,
-    "旧`codex_model_providers`の保存値から、移行先のキーと値を返す。 `openai`はサブスクリプション、それ以外のprovider IDは1つに限り従量課金へ移し、元の順序の種別列を両役割へ書く。 アカウント種別は参照しない。`openai`以外が2つ以上ある場合は移行先を一意に決められないため`ActionableError`を送出する。": 1,
-    "旧`serve.toml`の値を統一設定へ移行し、旧ファイルを`<旧ファイル名>.migrated`へ改名する。 統一設定に既にあるキーは上書きせず、無いキーだけを補う。改名後は移行元が無くなるため、 再実行しても移行済みの値を旧ファイルで上書きしない。読めない・形式不正・保存失敗・改名失敗では 旧ファイルと統一設定の既存内容を変えずに`ActionableError`を送出し、直して再実行できる状態を保つ （改名だけが失敗した場合は保存済みの値を保ち、再実行で改名だけを行う）。": 1,
-    "旧`serve.toml`の内容を移行先のキーと保存形式の値へ変換する。未知キーと型不正は`ValueError`を送出する。": 1,
-    "旧`serve.toml`の場所を返す。`AGENT_TOOLKIT_SERVE_CONFIG`があればその値、無ければ設定ディレクトリの`serve.toml`。": 1,
-    "旧モデル設定と旧接続設定の保存値を移行先へ一括移行する。環境変数は保存しない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/config_migration_test.py": {
-    "config migrationの契約を検証する。": 1
+    "config connectionsの契約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_models_test.py": {
     "config modelsの契約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_repositories.py": {
     "originなしのlinked worktreeも、共通ディレクトリに属する元repositoryへそろえる。": 1,
-    "旧パス配列を同じ処理対象のallow登録へ移す。競合時は元の設定を保持する。": 1,
     "未指定の空文字を保ち、パスをcwd起点の絶対パスへ揃える。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_repositories_test.py": {
     "専用操作と同じ検証を全体setに適用し、失敗時には保存しない。": 1,
     "重複成功・不在失敗・非配列拒否と、全パス設定の正規化を確認する。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/config_resolution.py": {
-    "エンジンの認証キー2つと使用順2つのいずれかを、環境変数か保存値で設定しているかを返す。 どれも設定していない環境は、接続を管理せず親環境と通常の認証解決を引き継ぐ。 使用順には初期値があるため、実効値ではなく明示の有無で判定する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/config_serve_test.py": {
-    "config serveの契約を検証する。": 1,
-    "統一設定の保存に失敗した場合は旧ファイルと統一設定を変えずに診断し、再実行できる状態を保つ。": 1
+    "config serveの契約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_settings.py": {
     "Antigravity CLIの`--model`は、`agy models`が返す推論の深さ込みの完全スラッグと、": 1,
     "IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を": 1,
     "Windowsだけ別の番号にして衝突を避ける。": 1,
     "agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。": 1,
-    "config CLIの既存の全設定移行もconfig_repositories.migrateを使い、移行規則は一か所に保つ。": 1,
     "platformdirsの設定ディレクトリ解決規約に従い、設定ファイル配置ディレクトリを返す。 `appauthor=False`はWindowsでappnameが二重階層になる挙動を防ぐ。": 1,
-    "repositoryを読む主体にはモデル移行を依存させず、同じ初回読取で旧repository登録だけを移す。": 1,
     "「agent-toolkit/agent_toolkit/_atk/config.py：Antigravity CLIのモデル指定：2026年9月18日」が持つ。": 1,
     "変更可能な設定の検証前の値を、環境変数、保存値、初期値の順に解決して返す。未知のキーは`KeyError`を送出する。": 1,
     "実物を確認した日付と再検証手段は`docs/development/audit-records.md`の": 1,
     "工程ごとに直接解決するモデル候補列の種別。": 1,
-    "接続の種別。サブスクリプション、有限のAPIクレジット、従量課金APIの順に並べる。": 1,
-    "接続の認証の所在（種別ごとに1キー）と、役割別の使用順。`payg`は追加料金が発生するため、使用順の初期値へ含めない。": 1,
-    "旧`serve.toml`の位置（節名とキー）と移行先のキー。": 1,
-    "旧`serve.toml`の場所を指定していた環境変数。統合後は自動移行の移行元を示す。": 1,
-    "旧接続設定キーと移行先。保存値は読込時に移行先へ移し、環境変数とget・setでは移行先を示して拒否する。": 1,
-    "旧設定`codex_model_providers`の接続先IDを空白除去・順序保持で読み、同じIDは一度だけ返す。": 1,
     "未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。": 1,
     "検証済みの値を保存・表示する正規形へ揃える。": 1,
     "深さを除いたベース名の双方を受理する。本ツールは深さを`--effort`で別に渡すためベース名を置く。": 1
@@ -2546,9 +2491,7 @@
     "実Gitの3構成で、公開CLIの保存、同期結果、注記、remoteへの到達を確かめる。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/help_text.py": {
-    "CI対応レビュー指摘管理表の名前の書式。保存済みの表は`ci/`を前置する。 ヘルプと、表の名前が書式に合わないときのエラー文と次の操作は、表の名前の書式をこの定義から組み立てて案内する。": 1,
     "Claude・Codexの接続の使い分けの説明と条件ごとの設定例を載せたガイドの節。 ガイドはプラグインの配布物に含まれないため、リポジトリの`master`ブランチの公開URLを案内する。": 1,
-    "`--all`とフィルター系引数を`atk wi rm`と同じ形式で受理する状態遷移コマンド。": 1,
     "`atk config`と`atk config set`のヘルプへ載せる案内行。": 1,
     "`atk`のコマンド木へサブコマンドの登録をこのモジュールだけで行う。 親の一覧へ表示する要約と、そのコマンド自身の`--help`へ表示する説明の双方を必須入力とする。 argparseは追加設定が無ければ前者だけを設定でき、各コマンドの`--help`が自分の目的、対象、前提、後始末を 示さない状態を許すため、登録する際に双方を要求する。 定型の見出しと組み込みヘルプの説明も日本語へそろえ、折り返しでは識別子を分割しない。": 1
   },
@@ -2799,12 +2742,9 @@
     "Claude Codeの`/exit`による終了は0、Function hooksが無い場合のSIGTERMによる終了は残りの値で正常終了とする。": 1,
     "Codexがexit-sessionスキル経由で終了する場合のOS別正常終了集合。": 1,
     "Codexの候補で順に可用性を判定するprovider ID。空の場合はproviderを指定せず`config.toml`の通常設定に従う。": 1,
-    "orchestrate用途のengine順とhigh段位のモデル設定を候補ごとの(orchestrator, model, effort)として返す。 設定値の書式不正、旧モデル設定の移行の停止、旧環境変数の残存の場合は修正手順を案内してexit 2で終了する。 effort未指定は`medium`を補完する。`rerun_action`は候補を変えた後に行う操作の案内とする。": 1,
     "process-loopが起動した会話の会話ID。": 1,
     "process-loopが起動した会話を識別する環境印。": 1,
-    "process-loopのランチャーが作成する再起動要求の受け渡しファイルのパスを保持する環境変数。 受け渡しファイルはprocess-loopの実体プロセス専用であり、起動するセッションへ引き継ぐと、 その子孫が同じファイルへ再起動対象を書き込みうる。": 1,
     "process-loopの再開対象が既に選んだ接続。新規起動では役割別候補を解決する。": 1,
-    "セッション専用の環境を返し、Claudeの監視設定とWindows Codexのbash互換層を加える。": 1,
     "モデル候補の可用性判定の時間上限。 無人のprocess-loopが結果を待つため有限にする。利用上限で再試行を待ち続けるCLIを、起動できない候補と同じく 次の候補へ進める値として決めた（実測に基づく値ではない）。": 1,
     "候補を先頭から事前に試し、最初に可用な3つ組と、Codexで判定したprovider IDを返す。 `context.codex_providers`を渡したCodexの候補は、providerごとに使用順で判定し、最初に成功したproviderを返す。 engine別の設定が待機対象とする上限では解除後に候補を試し直す。 Codexの上限は次候補を先に試し、全候補失敗時に最も早い解除まで待って先頭から判定する。 待機の回数と総時間に上限を置かない。上限を含まない全候補の失敗は`NoAvailableCandidateError`を送出する。": 1,
     "全ての候補の可用性判定に失敗したことを表す。最後に失敗した候補の内容を持つ。": 1,
@@ -3379,9 +3319,7 @@
   },
   "agent-toolkit/agent_toolkit/_atk/serve/config.py": {
     "CLI、`AGENT_TOOLKIT_SERVE_HOST`・`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の実効値の順で設定を解決する。 `atk config`の実効値は環境変数`AGENT_TOOLKIT_CONFIG_SERVE_*`、保存値、省略時の値の順に決まる。": 1,
-    "`atk serve`の設定を解決する。 AWI・計画ファイル・セッションの3画面が必要とする値を`atk config`の統一設定（`serve_*`キー）から解決する。 旧`serve.toml`が残っていれば、解決の前に統一設定へ移行する（`agent_toolkit._atk.config.migrate_serve_settings`）。": 1,
-    "未指定時はprivate-notes配下のplansと`~/.claude/plans`の2つのrootを用いる。": 1,
-    "未指定時はそれぞれClaude Codeの設定ディレクトリとCodexのホーム（`agent_toolkit._common.host_homes`）を用いる。": 1
+    "未指定時はprivate-notes配下のplansと`~/.claude/plans`の2つのrootを用いる。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/serve/config_detail_test.py": {
     "OS読取り失敗だけを警告へ分離し、種別不明のMarkdownは一覧へ残す。": 1
@@ -4562,8 +4500,7 @@
   "agent-toolkit/agent_toolkit/_atk/wi/listing.py": {
     "`plan`区分は、廃止した計画ファイル付きの型で保存された終了済み項目を表示で見分けるための読取互換である。": 1,
     "target_commit以後に12時間以上経過したcommitがあるかを返す。 `base`は比較先のrevisionで、系統を持つ項目ではその系統のリモートブランチを渡す。 履歴は項目の`target_repo`に対応するローカル作業ツリーで調べる。 frontmatterの`target_repo`は正規化リモートURLであり`git -C`へ渡せないため、引数を作業ツリーのパスに限る。 対応する作業ツリーが無い場合は`git`を起動せず`local-worktree-unavailable`を返し、 作業ツリーで`git rev-list`が失敗した場合（`target_commit`が履歴に無い場合など）の`history-unavailable`と区別する。": 1,
-    "指定名照会で使わない一覧条件を同期前に拒む。": 1,
-    "項目の具体的なblocked理由を安定した識別子で返す。 依存の未充足は、未終了の依存先が全て`--target-repo`の`processable`集合の内側にあるかで 2値へ分ける。未終了の依存先を持たないblockedは、その集合の内側にある項目が終了しても解除されないため 外側として返す。この対応が一致しなくなると、時間経過だけで解除される待機が内側として返り、 そのprocess-wiの実行で着手できない項目が選定の候補へ入る。": 1
+    "指定名照会で使わない一覧条件を同期前に拒む。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/listing_filters_test.py": {
     "target-repo・source・type・status・answeredの同時指定がAND条件で対象を限定する。 `--answered`はAWIを無条件除外する仕様（`_answered_matches`が`entry_type != WI_TYPE_UWI`時に `False`を返す）のため、`--answered=no`とtype不一致（awi）を1回の呼び出しで同時に指定すると type条件の除外効果がanswered条件の除外効果と区別できなくなる。 target-repo・source・type・statusの4条件は`--answered=all`（無効化）の下で検証し、 answered条件は同一の4条件（uwiのみ）を満たすエントリ同士の回答有無差分で別途検証する。": 1
@@ -6648,7 +6585,6 @@
     "PreToolUseの判定1件の結果。 各判定は結果をこの値で返し、標準出力・標準エラーと終了コードへの変換はPreToolUseのエントリーポイント（`dispatch.main`）だけが行う。 判定が出力を直接書くと、エントリーポイントが保留している通知（応答言語の警告など）との結合や順序を判定ごとに再現することになる。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch.py": {
-    "Bashコマンドの遮断と警告を判定する。 Codexの大量読取の警告、引用符なしheredoc本文の置換の遮断、パターン一致によるプロセス終了の遮断、 自身に一致する`pgrep -f`の遮断、未起動のスキルの操作の警告、 未完了のバックグラウンドタスクが書き込む出力ファイルの読取の警告を扱う。 遮断の判定は警告の判定より前に行い、遮断した呼び出しでは警告の記録（文脈ごとに1回の警告など）を進めない。": 1,
     "Code Modeも個々のMCP呼出しをこの設定hookへ通す。MCP起動環境には無い組込みagent_idもここで判定する。": 1,
     "Codexは入力書換えを伴うallowだけを受理する。通常通過の権限判定はホストへ委ねる。": 1,
     "エントリポイント。 exit code契約: - exit 0: 通過（違反なし / スキップ対象ツール / 想定外入力 / warnのみ） - exit 0 + permissionDecision=deny: 正常な拒否（専用の理由欄で返す） 予期せぬ例外は0にフォールバックする（pluginのhookが破損して編集できなくなることを避けるため）。 各判定は結果を`Decision`で返し、標準出力・標準エラーへの書き込みは本関数と`_emit`だけが行う。": 1,
@@ -6974,8 +6910,7 @@
   "agent-toolkit/agent_toolkit/_hooks/stop.py": {
     "先に前回の判定を無効にする。読取失敗や判定例外から全終了を推定しない。": 1,
     "全待機の終了を判定したStopの中で、modに共通promptの定期再確認taskを回収させる。 Claude Codeはターンの実行中に発火時刻を迎えたcronを保留し、ターンの終了直後のidleで発火させる。 ターンの終了後（`turn.complete`）の回収はこの発火に間に合わず、確認する対象の無いターンが1回始まる。 Stopが終わるまでターンはidleにならないため、Stopの中で回収を終えればこの発火は起きない。 削除できなかった場合は、`turn.complete`の回収が再評価して警告を届ける。": 1,
-    "同じ会話のmodへStopの非同期判定を渡す。サブエージェントとCodexは対象外。": 1,
-    "継続を返すときに、agents_serverの委譲先へ委譲元が受け取る本文の範囲を1回だけ伝える。 継続を起こす判定は`CHECK_MODULE_NAMES`とCodex用の組に分かれるため、各判定ではなく集約側で添える。": 1
+    "同じ会話のmodへStopの非同期判定を渡す。サブエージェントとCodexは対象外。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/stop_invariant_test.py": {
     "Stop・SubagentStopへ登録した判定モジュールが、docstringに委譲先での実行可否を記載していることを検証する。": 1
@@ -7500,7 +7435,6 @@
     "Claude SDKの部分出力イベントの偽型。": 1,
     "Claude SDKを再現する共有クライアントと利用上限の補助。": 1,
     "ClaudeSDKClientの最小互換。": 1,
-    "Claudeの従量課金APIのenvファイルと役割別の使用順を環境変数で与える。 使用順の省略時は、統括担当をAPIだけ、委譲先をサブスクリプション、APIの順にする。 `env_file`が空文字列の場合は接続設定を全て外し、親環境を引き継ぐ`inherit`接続にする。": 1,
     "テストでは共有状態とバックエンドの内部境界も直接検証する。": 1,
     "保留したClaude queryを持つ再開テストの共通入力を作成する。": 1,
     "先頭のClaude候補が利用上限で拒否され、後続にCodex候補を持つ起動条件のManagerを返す。": 1,
@@ -7629,13 +7563,9 @@
     "隔離HOMEでもテストを動かしているPythonを公開ランチャーから解決し、環境ごとの再取得を避ける。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/codex_provider_support.py": {
-    "Codexの接続設定を、クレジット・従量課金のproviderと委譲先の使用順で与える。": 1,
     "Codexの接続設定を全て外し、config.tomlの通常設定へ戻す。": 1,
     "Codex接続先の試験でRPCと保存会話を準備する。": 1,
     "公開操作へ渡す状態とRPC応答を準備する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_testing/config_support.py": {
-    "旧`serve.toml`の指定と`atk serve`の待受の上書きを実環境から隔離する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/cpu_accounting.py": {
     "各段階で使う試験の所有者を、同期処理と非同期taskへ伝える。": 1
@@ -12422,7 +12352,6 @@
     "agent-basics・agent-toolkitを無効にしpstackを有効にしてClaude Codeを起動する。": 1,
     "claude.aiのアカウントから同期された写し（`@synced`）は、同名の`@ak110-dotfiles`を無効にすると": 1,
     "poteto-modeではagent-basics・agent-toolkitを無効にし、pstackを有効にする。": 1,
-    "モデルごとに決めた引数を付けてClaude CodeまたはCodexを起動する。": 1,
     "代わりに読み込まれるため、併せて無効にする。": 1,
     "公式app-serverは--profileを受理しない。通常起動にはそのまま渡し、一覧で別条件のモデルを選ばない。": 1,
     "公式導入先を優先し、実行名を保ったCLIのパスを返す。": 1

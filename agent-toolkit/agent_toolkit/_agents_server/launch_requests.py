@@ -165,7 +165,7 @@ def validate_handoff_inputs(handoff_from: str, **inputs: Any) -> None:
 def validate_model_type_for_mode(mode: str, model_type: Any) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
-    reserved = {"orchestrate"} if mode == "delegate" else {"execute", "orchestrate"}
+    reserved = {"cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
     if model_type.strip() not in reserved:
         return
     raise ActionableError(
@@ -386,8 +386,7 @@ def current_role_model(session: SessionState | SessionResumeState, *, include_ex
 async def reject_stale_role_reply(session: SessionState | SessionResumeState) -> None:
     if session.status != "completed":
         return
-    original = task_documents.launched_task_document(session.prompt)
-    if original is None:
+    if task_documents.launched_task_document(session.prompt) is None:
         return
     current = await run_file_operation(current_role_model, session, include_explicit=True)
     reason = "現在の役割の工程を確認できない" if current is None else None
@@ -396,7 +395,7 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
             reason = f"役割のmodel_typeが{session.model_type}から{current}へ変更された"
         else:
             try:
-                if not await run_file_operation(_role_reply_matches, session, original, current):
+                if not await run_file_operation(_role_reply_matches, session, current):
                     reason = f"終了した担当のモデルが現行の工程{current}の候補に含まれない"
             except (OSError, ValueError, RuntimeError) as error:
                 reason = f"現行の工程{current}と起動情報を比較できない: {error}"
@@ -419,9 +418,9 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
         )
 
 
-def _role_reply_matches(session: SessionState | SessionResumeState, role: pathlib.Path, phase: str) -> bool:
+def _role_reply_matches(session: SessionState | SessionResumeState, phase: str) -> bool:
     try:
-        if _configured_role_contains(session, role, phase):
+        if _configured_role_contains(session, phase):
             return True
     except OSError, ValueError, RuntimeError:
         if model_override.wi_reply_matches(session, phase):
@@ -430,14 +429,13 @@ def _role_reply_matches(session: SessionState | SessionResumeState, role: pathli
     return model_override.wi_reply_matches(session, phase)
 
 
-def _configured_role_contains(session: SessionState | SessionResumeState, role: pathlib.Path, phase: str) -> bool:
+def _configured_role_contains(session: SessionState | SessionResumeState, phase: str) -> bool:
     if session.model is None or session.effort is None:
         raise ValueError("終了した担当のモデルまたはeffortが記録されていない")
     identities = {(session.engine, session.model, session.effort)}
     if session.effort_history and (initial := session.effort_history[0][1]):
         identities.add((session.engine, session.model, initial))
-    exec_lane = role.name == "exec.subagent.md" and "担当種別: レーン担当" in session.prompt.splitlines()
-    configured = _atk_config.parse_unresolved_model_candidates(phase, exec_lane=exec_lane)
+    configured = _atk_config.parse_unresolved_model_candidates(phase)
     same_engine = [item for item in configured if item[0] == session.engine]
     if identities.intersection(same_engine):
         return True

@@ -15,7 +15,6 @@ import psutil
 
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
-from agent_toolkit._atk import config as _config
 from agent_toolkit._atk import managed_temp, usage_limit_policy, usage_refresh
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.wi import process_loop_compaction as _compaction
@@ -59,7 +58,7 @@ def build_process_loop_prompt() -> str:
 
 
 def resolve_orchestrator_specs() -> list[tuple[str, str, str]]:
-    return _orchestrator.resolve_specs(rerun_action="process-loopを再起動する")
+    return _orchestrator.resolve_specs(rerun_action="process-loopを再起動する", model_type="cli")
 
 
 def build_resume_prompt() -> str:
@@ -135,11 +134,10 @@ def _codex_orchestrator_providers(
     for diagnostic in diagnostics:
         print(diagnostic, file=sys.stderr)
     if not entries:
-        key = _config.connection_order_key("codex", "orchestrator")
         raise ValueError(
             "Codexの統括担当に使える接続がありません。"
             + "".join(f"{message}。" for message in diagnostics)
-            + f"`atk config set {key} <種別列>`と各種別のprovider設定を確認する"
+            + "`codex_credits_provider`・`codex_payg_provider`・`payg_weekly_budget_usd`の設定を確認する"
         )
     return tuple(provider for _, provider in entries)
 
@@ -241,7 +239,7 @@ def _build_session_argv(
                     model=model,
                     effort=effort,
                     turn_seq=info.turn_seq + 1 if info is not None else 1,
-                    model_type="orchestrate",
+                    model_type="cli",
                     claude_api_env_file=connection.api_env_file,
                     claude_connection=connection.kind,
                     claude_role="orchestrator",
@@ -457,7 +455,11 @@ def _run_started_process_session(
         print(f"Claude hook診断ログ: {hook_debug_log}")
     _process_loop_log.append("session_start")
     session_started_at = time.monotonic()
-    launch_env = _pl_env.session_env(env, orchestrator)
+    launch_env = _pl_env.session_env(
+        env,
+        orchestrator,
+        claude_connection_kind=claude_connection.kind if claude_connection is not None else None,
+    )
     if orchestrator == "claude":
         service_distribution.prepare_process_loop_mcp_environment(
             launch_env, session_path, root=pathlib.Path(__file__).resolve().parents[3]
@@ -532,7 +534,7 @@ def _publish_session_result(
             cwd=str(session_path),
             model=model,
             effort=effort,
-            model_type="orchestrate",
+            model_type="cli",
             turn_seq=info.turn_seq,
             claude_api_env_file=info.claude_api_env_file,
             claude_connection=info.claude_connection,
@@ -556,7 +558,7 @@ def _attach_orchestrator_child(identifier: str, child: _registry.ProcessIdentity
         model=info.model,
         effort=info.effort,
         turn_seq=info.turn_seq,
-        model_type="orchestrate",
+        model_type="cli",
         claude_api_env_file=info.claude_api_env_file,
         claude_connection=info.claude_connection,
         claude_role="orchestrator",
@@ -834,7 +836,7 @@ def _run_cli_session(
                             model=model,
                             effort=effort,
                             cwd=captured["cwd"] if captured is not None else str(cwd),
-                            model_type="orchestrate",
+                            model_type="cli",
                             claude_api_env_file=claude_connection.api_env_file if claude_connection is not None else None,
                             claude_connection=claude_connection.kind if claude_connection is not None else None,
                             claude_role="orchestrator" if orchestrator == "claude" else None,

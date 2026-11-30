@@ -22,6 +22,7 @@ from contextlib import redirect_stdout
 import pytest
 
 from agent_toolkit._atk import (
+    config,
     config_env,
     config_settings,
     research_sources,
@@ -202,9 +203,7 @@ def _entries() -> list[tuple[dict[str, object], str]]:
 @pytest.mark.parametrize(("proposals", "question_type"), [(True, "choice"), (False, "post-approval")])
 def test_manual_research_saves_one_result_without_full_text(flow, capsys, x_key, proposals, question_type):
     if x_key:
-        path = config_settings.config_dir() / "x-api.env"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}\n", encoding="utf-8")
+        config.save_mutable_settings({"weekly_research_x_env": f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}"})
     flow.proposals = proposals
     assert _manual(flow.work_dir) == 0
     assert flow.runs == ["research@2026-11-22"]

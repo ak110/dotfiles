@@ -182,9 +182,7 @@ async def test_weekly_retry_continues_same_session_on_api(
             raise OSError("観測先へ保存できない")
 
         monkeypatch.setattr(usage_refresh, "record_claude_event", fail_observation)
-    api = tmp_path / "api.env"
-    api.write_text("ANTHROPIC_API_KEY=fixture\n", encoding="utf-8")
-    configure_claude_payg(monkeypatch, str(api))
+    configure_claude_payg(monkeypatch)
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
@@ -240,9 +238,7 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
-    api = tmp_path / "api.env"
-    api.write_text("ANTHROPIC_API_KEY=fixture\n", encoding="utf-8")
-    configure_claude_payg(monkeypatch, str(api))
+    configure_claude_payg(monkeypatch)
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     request = "一覧の素材を完成させてから、配布用の索引を作る"
@@ -404,9 +400,7 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
     switch_fails: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """接続交換中の停止は同じ所有境界で受け付け、交換の失敗は元の拒否とともに公開する。"""
-    api = tmp_path / "api.env"
-    api.write_text("ANTHROPIC_API_KEY=fixture\n", encoding="utf-8")
-    configure_claude_payg(monkeypatch, str(api))
+    configure_claude_payg(monkeypatch)
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)

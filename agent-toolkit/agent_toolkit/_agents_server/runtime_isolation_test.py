@@ -37,9 +37,9 @@ async def _ignore_message(_value: dict[str, Any]) -> None:
 async def test_sdk_child_environment(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, kind: str, configured: bool
 ) -> None:
-    api = tmp_path / "api.env"
-    api.write_text("ANTHROPIC_API_KEY=api-key\nAWS_PROFILE=api-profile\nCUSTOM_CONNECTION=api-value\n")
-    configure_claude_payg(monkeypatch, str(api))
+    api = configure_claude_payg(
+        monkeypatch, "ANTHROPIC_API_KEY=api-key\nAWS_PROFILE=api-profile\nCUSTOM_CONNECTION=api-value\n"
+    )
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "user"))
     if configured:
         (tmp_path / "user").mkdir()
@@ -49,7 +49,7 @@ async def test_sdk_child_environment(
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth")
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     child_environment.prepare(os.environ)
-    selected = claude_connection.Connection(kind, str(api) if kind == "payg" else None, (str(api),))
+    selected = claude_connection.Connection(kind, api if kind == "payg" else None, (api,))
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: claude_connection.Candidates((selected,)))
     effective: list[dict[str, str]] = []
 
@@ -78,15 +78,15 @@ async def test_sdk_child_environment(
         assert values["CUSTOM_CONNECTION"] == "parent-value"
 
 
-@pytest.mark.parametrize("initial", ["subscription", "inherit"])
+@pytest.mark.parametrize("initial", ["credits", "inherit"])
 @pytest.mark.parametrize("cold", [False, True])
 @pytest.mark.asyncio
 async def test_api_only_continues_same_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, initial: str, cold: bool
 ) -> None:
-    api = tmp_path / "api.env"
-    api.write_text("ANTHROPIC_API_KEY=api-key\n")
-    configure_claude_payg(monkeypatch, str(api), worker="payg")
+    configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=api-key\n")
+    monkeypatch.setattr(child_environment, "_INHERITED", {})
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     options: list[Any] = []
 
     def factory(value: Any) -> QueueClaudeClient:
@@ -97,7 +97,6 @@ async def test_api_only_continues_same_conversation(
 
     async with claude.ClaudeServerManager(client_factory=factory) as backend:
         old = state.SessionState("existing", str(tmp_path), engine="claude", claude_connection=initial)
-        old.claude_subscription_retry_at = 0
         old.prompt = "元の目的"
         with contextlib.closing(state.ResumePrompt("同じ文脈で続行")) as prompt:
             resumed = await backend.resume(
@@ -110,12 +109,10 @@ async def test_api_only_continues_same_conversation(
         assert resumed.session_id == "existing"
         assert resumed.claude_connection == "payg"
         assert resumed.claude_api_env_file == config_env.reference("claude_payg_env")
-        assert resumed.claude_subscription_retry_at is None
         assert options[0].resume == "existing"
         assert options[0].env["ANTHROPIC_API_KEY"] == "api-key"
         resumed.usage_limit = UsageLimitState("rejected", "five_hour", None)
         result: dict[str, Any] = {"status": "failed", "error": {"apiErrorStatus": 429}, "agent_message": ""}
-        # 使用順に他の接続が無いため、API失敗でもサブスクリプションへ移らない。
         resume_waits.begin_usage_limit_wait(resumed, result)
         assert not resumed.claude_api_resume_pending
         assert resumed.claude_connection == "payg"
@@ -147,7 +144,6 @@ async def test_handoff_path_reaches_both_backends(tmp_path: pathlib.Path, monkey
         prompt = session_handoff.compose_prompt(previous, tmp_path / "conversation.md", ())
     if record != "none":
         assert sum(line.startswith("引き継ぎ記録先:") for line in prompt.splitlines()) == 1
-    configure_claude_payg(monkeypatch, "")
     monkeypatch.setattr(
         claude_options,
         "_parent_settings",
@@ -180,9 +176,7 @@ async def test_handoff_path_reaches_both_backends(tmp_path: pathlib.Path, monkey
 
 @pytest.mark.asyncio
 async def test_codex_receives_original_connection_values(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    api = tmp_path / "api.env"
-    api.write_text("CUSTOM_CONNECTION=api\nAWS_PROFILE=api-profile\n")
-    configure_claude_payg(monkeypatch, str(api))
+    configure_claude_payg(monkeypatch, "CUSTOM_CONNECTION=api\nAWS_PROFILE=api-profile\n")
     monkeypatch.setenv("AWS_PROFILE", "original-profile")
     monkeypatch.setenv("CUSTOM_CONNECTION", "original-option")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "original-oauth")

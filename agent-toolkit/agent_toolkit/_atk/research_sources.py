@@ -26,7 +26,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-from agent_toolkit._atk import config, config_migration, config_settings, research_subscriptions, weekly_schedule
+from agent_toolkit._atk import config, config_settings, research_subscriptions, weekly_schedule
 from agent_toolkit._atk.wi import layout, sync
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common import env_values, session_review
@@ -605,7 +605,6 @@ _NORM_PATHS = (
 
 
 def repositories() -> dict[str, dict[str, Any]]:
-    config_migration.migrate_legacy_settings()
     return config_settings.repository_settings(check_paths=False)
 
 

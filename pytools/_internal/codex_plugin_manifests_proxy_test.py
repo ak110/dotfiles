@@ -183,7 +183,7 @@ async def test_codex_stdio_inherits_proxy_environment(
         "AGENT_TOOLKIT_PRIVATE_NOTES": str(tmp_path / "notes"),
         "CLAUDE_CONFIG_DIR": str(tmp_path / "claude"),
         "CODEX_HOME": str(codex_home),
-        "AGENT_TOOLKIT_CONFIG_BASE_ENGINE": "codex",
+        "AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD": "0",
         "ANTHROPIC_AUTH_TOKEN": "synthetic-auth-token",
         "ANTHROPIC_AWS_BASE_URL": "https://synthetic.invalid",
         "ANTHROPIC_AWS_WORKSPACE_ID": "synthetic-workspace",

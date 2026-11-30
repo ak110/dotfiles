@@ -21,7 +21,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import ResumePrompt
-from agent_toolkit._atk import config, config_env
+from agent_toolkit._atk import config, config_env, config_resolution
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -47,9 +47,7 @@ async def test_subscription_launch_drops_parent_api_auth(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """親の環境変数と親settingsにあるAPI認証を遮断し、OAuth接続を保持する。"""
-    api = tmp_path / "api.env"
-    api.write_text("ANTHROPIC_API_KEY=configured-key\n", encoding="utf-8")
-    configure_claude_payg(monkeypatch, str(api))
+    configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=configured-key\n")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-key")
     monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "parent-token")
     monkeypatch.setattr(
@@ -84,8 +82,7 @@ async def test_subscription_launch_drops_parent_api_auth(
 async def test_explicit_subscription_orchestrator_without_api_file_isolates_sdk_auth(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    configure_claude_payg(monkeypatch, "")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "subscription")
+    configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=unused-api\n", budget="0")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-api")
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     child_environment.prepare(os.environ)
@@ -111,7 +108,7 @@ async def test_explicit_subscription_orchestrator_without_api_file_isolates_sdk_
         )
 
     async with claude.ClaudeServerManager(client_factory=factory) as backend:
-        session = await backend.start("作業", str(tmp_path), model_type="orchestrate")
+        session = await backend.start("作業", str(tmp_path), model_type="cli")
         assert session.claude_connection == "subscription"
         assert environments[0].get("CLAUDE_CODE_OAUTH_TOKEN") == "test-subscription"
         assert not environments[0].get("ANTHROPIC_API_KEY")
@@ -127,12 +124,9 @@ async def test_explicit_subscription_orchestrator_reselects_same_conversation(
 ) -> None:
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-api")
-    configure_claude_payg(monkeypatch, "")
     if initial == "payg":
-        path = tmp_path / "api.env"
-        path.write_text("ANTHROPIC_API_KEY=selected-api\n", encoding="utf-8")
-        configure_claude_payg(monkeypatch, str(path))
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "payg")
+        configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=selected-api\n")
+        monkeypatch.setattr(config_resolution, "_orchestrator_weekly_high_utilization", lambda _engine: True)
     child_environment.prepare(os.environ)
     seen: list[Any] = []
     environments: list[dict[str, str]] = []
@@ -145,12 +139,11 @@ async def test_explicit_subscription_orchestrator_reselects_same_conversation(
         )
 
     async with claude.ClaudeServerManager(client_factory=factory) as backend:
-        session = await backend.start("当初の要求", str(tmp_path), model_type="orchestrate")
+        session = await backend.start("当初の要求", str(tmp_path), model_type="cli")
         await _until(lambda: session.terminal)
         assert session.claude_connection == initial
         assert environments[0].get("ANTHROPIC_API_KEY") == ("selected-api" if initial == "payg" else "parent-api")
-        configure_claude_payg(monkeypatch, "")
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS", "subscription")
+        configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=selected-api\n", budget="0")
         await backend.send_message(session, "次の作業")
         await _until(lambda: session.terminal)
         assert len(seen) == 2
@@ -161,7 +154,7 @@ async def test_explicit_subscription_orchestrator_reselects_same_conversation(
     async with claude.ClaudeServerManager(client_factory=factory) as backend:
         with contextlib.closing(ResumePrompt("保存後の作業")) as prompt:
             restored = await backend.resume(
-                session.session_id, prompt, str(tmp_path), model_type="orchestrate", existing_session=session
+                session.session_id, prompt, str(tmp_path), model_type="cli", existing_session=session
             )
         assert restored.session_id == session.session_id
         assert restored.claude_connection == "subscription"
@@ -175,7 +168,6 @@ async def test_unconfigured_start_and_cold_resume_preserve_parent_auth(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """公開startと保存済み会話の再開で、APIキー・Bedrock・親settingsの認証を引き継ぐ。"""
-    configure_claude_payg(monkeypatch, "")
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-key")
     monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
@@ -228,9 +220,7 @@ async def test_usage_limit_api_migration_and_cold_resume(
     launch_kind: Any,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    env_file = tmp_path / "api.env"
-    env_file.write_text("# 接続\nexport ANTHROPIC_AUTH_TOKEN='dummy-secret'\nCUSTOM_API_NAME=\"one=two\"\n", encoding="utf-8")
-    configure_claude_payg(monkeypatch, str(env_file))
+    configure_claude_payg(monkeypatch, "# 接続\nexport ANTHROPIC_AUTH_TOKEN='dummy-secret'\nCUSTOM_API_NAME=\"one=two\"\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     options_seen: list[Any] = []
     settings_seen: list[str] = []
@@ -302,8 +292,6 @@ async def test_usage_limit_api_migration_and_cold_resume(
         assert "dummy-secret" not in shown and "claude_api_env_file" not in shown
         public = json.dumps([result, (await manager.list_sessions(include_terminated=True))], ensure_ascii=False)
         assert "dummy-secret" not in public and "claude_api_env_file" not in public
-        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_ORCHESTRATOR_CONNECTIONS")
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", "credits,subscription,payg")
         await manager.send_message("api-session", "追送")
         assert session.claude_connection == "payg"
         assert (await terminal(manager, "api-session"))["status"] == "completed"
@@ -371,9 +359,7 @@ async def test_api_migration_holds_result_until_old_connection_closes(
 ) -> None:
     """常駐監視が旧接続の切断を待つ間も、公開waitへ中断前の失敗を渡さない。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "never")
-    env_file = tmp_path / "api.env"
-    env_file.write_text("ANTHROPIC_API_KEY=dummy\n", encoding="utf-8")
-    configure_claude_payg(monkeypatch, str(env_file))
+    configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=dummy\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     disconnecting = asyncio.Event()
     release = asyncio.Event()
@@ -420,9 +406,7 @@ async def test_api_migration_holds_result_until_old_connection_closes(
 def _pay_as_you_go_with_clock(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     """`pay-as-you-go`の両認証環境と、解除予定時刻の判定が読む差し替え可能な時刻を用意する。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "never")
-    env_file = tmp_path / "api.env"
-    env_file.write_text("ANTHROPIC_AUTH_TOKEN=dummy-secret\n", encoding="utf-8")
-    configure_claude_payg(monkeypatch, str(env_file))
+    configure_claude_payg(monkeypatch, "ANTHROPIC_AUTH_TOKEN=dummy-secret\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     clock = {"now": 1_000_000.0}
     fake_time = types.SimpleNamespace(time=lambda: clock["now"])

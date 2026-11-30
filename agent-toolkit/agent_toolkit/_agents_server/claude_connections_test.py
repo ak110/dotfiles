@@ -22,7 +22,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import claude_connection, config, config_settings
+from agent_toolkit._atk import claude_connection, config
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -65,11 +65,9 @@ async def test_public_wi_owner_prefers_subscription_with_both_authentications(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, route: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     """両認証があり委譲先をサブスクリプション優先にしたWI担当は公開startからbase・上位・subscriptionで起動する。"""
-    path = tmp_path / "api.env"
     secret = "test-api-value-not-for-logs"
-    path.write_text(f"ANTHROPIC_API_KEY={secret}\nCUSTOM_CONNECTION={secret}\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV_FILE", str(path))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", "subscription,payg")
+    config.save_mutable_settings({"claude_payg_env": f"ANTHROPIC_API_KEY={secret}\nCUSTOM_CONNECTION={secret}\n"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:opus/high")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", "codex:gpt-6-sol/medium")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-value-not-for-logs")
@@ -269,10 +267,8 @@ def test_payg_rejection_after_successful_turn_moves_to_next_connection(
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_api_recovery_uses_preserved_oauth(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """SDK継承環境からOAuthを外した後も、回復候補の認証判定は保持値を使う。"""
-    path = tmp_path / "payg.env"
-    path.write_text("ANTHROPIC_API_KEY=synthetic-api\nPAYG_ONLY=synthetic\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV_FILE", str(path))
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", "payg,subscription")
+    config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=synthetic-api\nPAYG_ONLY=synthetic\n"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-oauth")
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     child_environment.prepare(os.environ)
@@ -314,7 +310,7 @@ def test_only_api_credit_shortage_is_shared_across_new_delegates(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("model_type", "reordered"), [(None, True), ("orchestrate", False)])
+@pytest.mark.parametrize(("model_type", "reordered"), [(None, True), ("cli", False)])
 async def test_new_delegate_starts_from_subscription_while_credit_shortage_is_shared(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, model_type: str | None, reordered: bool
 ) -> None:
@@ -433,14 +429,14 @@ async def test_mcp_reconnect_is_once_per_new_and_resumed_process(
 async def test_subscription_sdk_and_settings_isolate_custom_api_keys_on_resume(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, launch_kind: state.LaunchKind, injection: str
 ) -> None:
-    root = config_settings.config_dir()
-    root.mkdir(parents=True, exist_ok=True)
-    path = root / "claude-credits.env"
-    path.write_text(
-        "CUSTOM_CONNECTION=api-only\nAWS_PROFILE=api-profile\nANTHROPIC_DEFAULT_SONNET_MODEL=api-model\n", encoding="utf-8"
+    config.save_mutable_settings(
+        {
+            "claude_credits_env": (
+                "CUSTOM_CONNECTION=api-only\nAWS_PROFILE=api-profile\nANTHROPIC_DEFAULT_SONNET_MODEL=api-model\n"
+            ),
+            "claude_payg_env": "PAYG_ONLY=payg-endpoint\n",
+        }
     )
-    payg_path = root / "claude-payg.env"
-    payg_path.write_text("PAYG_ONLY=payg-endpoint\n", encoding="utf-8")
     connection = claude_connection.Connection("subscription", isolation_env_files=claude_connection.isolation_env_files())
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: claude_connection.Candidates((connection,)))
     keys = ("CUSTOM_CONNECTION", "AWS_PROFILE", "ANTHROPIC_DEFAULT_SONNET_MODEL", "PAYG_ONLY")

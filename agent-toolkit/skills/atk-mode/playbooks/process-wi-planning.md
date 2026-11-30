@@ -48,7 +48,7 @@
      AWI本文の`## 調査結果と判断根拠`に結論がある観点は、結論の前提（目的、現在の方針、利用条件）が今も一致し、記述との明白な食い違いが無ければ比べ直さない。
      前提が変わった観点と、エージェントが加えた手段・検証は、必要性を現在の方針で判定してから詳細化するWIの完成条件や検証へ写す。
      プロジェクト規範が指定する方針・障害の記録を読んだ成果は、守る条件と今回の採否・検証の対応として判断の根拠へ残す（記録の名前や取得済みであることは根拠にしない）。
-     `agent-basics:writing-standards/references/design-heuristics.md`「設計品質の劣化確認」は常に行い、評価の条件は`agent-toolkit:atk-mode/references/awi-body.md`「既存箇所の見直し」に従う。
+     `agent-basics:writing-standards/references/design-evaluation.md`「設計品質の劣化確認」は常に行い、評価の条件は`agent-toolkit:atk-mode/references/awi-body.md`「既存箇所の見直し」に従う。
      不具合対策では、`agent-basics:review-standards/references/reviewer.md`「初回レビュー」手順4の「前提を疑う観点」に従い、観測された害の解消策と呼び出し側の修正案も比べる（基準は`agent-toolkit:atk-mode/playbooks/exec-review.md`）。
    - `選定`の各項目の`鮮度`が`notice`であることだけを理由に作業を止めない。
      現行の内容との不一致、既存の実装による充足済み、巻き戻しの危険のどれかを確かめた項目に限って関連の履歴を調べ、確認の条件、調べた履歴、採否への影響を`## 調査結果と判断根拠`へ残す。

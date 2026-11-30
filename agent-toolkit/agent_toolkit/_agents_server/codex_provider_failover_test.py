@@ -16,7 +16,13 @@ from agent_toolkit._agents_server.state_resume import fast_mode_fields
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import codex_fast_mode
 from agent_toolkit._testing.agents_server_support import install_backend
-from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, complete, fail_subscription
+from agent_toolkit._testing.codex_provider_support import (
+    ProviderClient,
+    backend_with_client,
+    complete,
+    fail_subscription,
+    set_connections,
+)
 
 # 公開結果とRPCの内部状態を比較する。
 # pylint: disable=protected-access
@@ -27,6 +33,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monkeypatch, tmp_path, provider_environment, caplog):
     del provider_environment
+    set_connections(monkeypatch, "credits,subscription,payg")
     caplog.set_level(logging.INFO, logger="agent-toolkit.agents-server.codex")
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
@@ -37,12 +44,12 @@ async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monke
 
             async def request(method, params=None, **kwargs):
                 if method == "turn/start":
-                    raise codex.JsonRpcResponseError(
-                        method,
-                        -32600,
-                        "payg provider refused the turn",
-                        {"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}}},
+                    info = (
+                        "usageLimitExceeded"
+                        if client.connection == "openai"
+                        else {"httpConnectionFailed": {"httpStatusCode": 401}}
                     )
+                    raise codex.JsonRpcResponseError(method, -32600, "payg provider refused the turn", {"codexErrorInfo": info})
                 return await original_request(method, params, **kwargs)
 
             monkeypatch.setattr(client, "request", request)
@@ -78,6 +85,7 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
 ):
     """RPC拒否を実監視から継続し、各API候補を一度だけ試して安全な終了を回収する。"""
     del provider_environment
+    set_connections(monkeypatch, "credits,subscription,payg")
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
         client.allowed = subscription
@@ -114,7 +122,7 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
                 root._wait_timeouts["main"] = 3
                 result = await asyncio.wait_for(root.wait(), 5)
                 assert result["status"] == "failed"
-                assert attempted_turns == (["openai", "paid-a", "paid-b"] if subscription else ["paid-a", "paid-b"])
+                assert attempted_turns == ["paid-a", "openai", "paid-b"]
                 session = root.sessions["thread-codex"]
                 assert not session.codex_provider_resume_pending
                 assert not session.awaiting_auto_resume and session.pending_result is None
@@ -149,7 +157,6 @@ async def test_provider_failover_sequence(monkeypatch, tmp_path, provider_enviro
         return result
 
     monkeypatch.setattr(client, "request", business_request)
-    client.reject.add("paid-a")
     caplog.set_level("INFO", logger="agent-toolkit.agents-server.codex")
     async with backend_with_client(monkeypatch, client) as backend:
         session = await fail_subscription(backend, tmp_path)
@@ -160,11 +167,7 @@ async def test_provider_failover_sequence(monkeypatch, tmp_path, provider_enviro
         response = await backend.send_message(session, codex_providers.CONTINUE_PROMPT)
         assert response["delivery"] == "reply_started"
         resumes = [params["modelProvider"] for method, params in client.requests if method == "thread/resume"]
-        assert resumes == ["paid-a", "paid-b"]
-        assert (
-            f"Codex接続先の再開が拒否されました: session_id={session.session_id} provider=paid-a"
-            " code=-32600 reason=thread/resume: model is not accepted"
-        ) in caplog.text
+        assert resumes == ["paid-b"]
         assert session.codex_model_provider == "paid-b"
         assert fast_mode_fields(session.engine, session.fast_mode) == {"fast_mode": False}
         assert json.loads(usage_refresh.session_signature(session))[3] is False
@@ -210,7 +213,7 @@ async def test_resume_confirmation_mismatch_prevents_turn(monkeypatch, tmp_path,
         assert response["delivery"] == ("reply_ambiguous" if ambiguous else "reply_failed")
         turns = len([1 for method, _ in client.requests if method == "turn/start"])
         assert turns == (2 if ambiguous else 1)
-        assert session.codex_model_provider == ("paid-a" if ambiguous else "openai")
+        assert session.codex_model_provider == ("paid-b" if ambiguous else "openai")
         if ambiguous:
             assert session.turn_start_ambiguous
             assert not await backend._switch_provider(session, client)
@@ -319,9 +322,9 @@ async def test_provider_failover_result_collection(monkeypatch, tmp_path, provid
                 assert result["status"] == "completed"
                 assert result["agent_message"] == "状態: completed\n結果: 継続後の結果"
                 public = json.dumps([started, result, (await root.list_sessions()), (await root.show_session("thread-codex"))])
-                assert "paid-a" not in public and "codex_model_provider" not in public
+                assert "paid-b" not in public and "codex_model_provider" not in public
                 assert "isolated-fake-api-key" not in caplog.text
-                assert "provider=paid-a" in caplog.text
+                assert "provider=paid-b" in caplog.text
                 assert len([1 for method, _ in client.requests if method == "thread/start"]) == 1
             finally:
                 read_release.set()
@@ -345,7 +348,7 @@ async def test_provider_transition_preserves_pending_children(monkeypatch, tmp_p
         response = await backend.send_message(session, codex_providers.CONTINUE_PROMPT)
         assert response["delivery"] == "reply_started"
         assert session.live_child_session_ids == {"child-thread"}
-        assert session.codex_model_provider == "paid-a"
+        assert session.codex_model_provider == "paid-b"
         assert not session.codex_provider_resume_pending
 
 
@@ -354,6 +357,7 @@ async def test_provider_transition_preserves_pending_children(monkeypatch, tmp_p
 async def test_turn_start_failure_keeps_provider_details_private(monkeypatch, tmp_path, provider_environment, subscription):
     """構造化された失敗情報から有限回の継続を判定し、追加の接続先情報は公開結果へ入れない。"""
     del provider_environment
+    set_connections(monkeypatch, "credits,subscription,payg")
     client = ProviderClient()
     client.allowed = subscription
     original_request = client.request

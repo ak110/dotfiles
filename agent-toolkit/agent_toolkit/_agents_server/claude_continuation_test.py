@@ -674,8 +674,8 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
         if received:
             assert await _cli_wait(manager) == [("completed", "状態: completed\n結果: 初回完了")]
             await manager.save_control_state()
-        # 接続を設定で管理し始めると、`inherit`で始めた会話は次のturnを使用順の先頭の接続の新しいCLIで始める。
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_CONNECTIONS", "subscription")
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=test-api-key")
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
         workdir.rmdir()
 
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない"):

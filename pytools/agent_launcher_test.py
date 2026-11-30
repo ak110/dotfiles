@@ -770,3 +770,23 @@ def test_each_value_option_before_a_claude_management_command_excludes_launch(pr
     assert agent_launcher._can_retain_claude_output([*prefix, "hello"], lambda _: True) == (
         prefix[0] not in {"--cloud", "--environment"}
     )
+
+
+def test_claude_code_mode_disabled_sets_env_zero(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CODE_MODE", "false")
+    monkeypatch.delenv("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE", raising=False)
+    command_path = tmp_path / "claude"
+
+    def execv(_path: str, _arguments: list[str]) -> NoReturn:
+        assert os.environ.get("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE") == "0"
+        raise SystemExit(0)
+
+    monkeypatch.setattr(agent_launcher.os, "execv", execv)
+    with pytest.raises(SystemExit, match="0"):
+        agent_launcher.main_opus(
+            [],
+            os_name="posix",
+            home=tmp_path,
+            resolve=lambda _name, _preferred: command_path,
+            run=lambda _: pytest.fail("子プロセスは起動されない"),
+        )

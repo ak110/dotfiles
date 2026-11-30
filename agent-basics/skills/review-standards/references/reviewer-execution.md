@@ -114,4 +114,4 @@
 6. 要求の達成に不要な機能、抽象化、互換手段、状態、または運用負担を追加している
 7. 適用中の作成規範またはプロジェクト規範に違反しており、自動チェックでは検出できない
 8. 既存の利用シナリオまたは直接影響範囲の契約を破っている
-9. 変更によって成果物群の設計品質が変更前よりも劣化している（`agent-basics:writing-standards/references/design-heuristics.md`「設計品質の劣化確認」の観点で判定する）
+9. 変更によって成果物群の設計品質が変更前よりも劣化している（`agent-basics:writing-standards/references/design-evaluation.md`「設計品質の劣化確認」の観点で判定する）

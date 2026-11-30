@@ -155,7 +155,7 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
      不具合は該当する入力で再現させてから直し、レビュー指摘の修正でも同じにする。
    - Gitの管理対象外のファイルを変える場合は、最初の変更の前に複製を作り、元と複製の対応を引き継ぎ記録へ記録する。
    - 各完成条件を確かめ、`検証結果`は`agent-toolkit:atk-mode/playbooks/verification.md`「完成条件証拠の検証記録」の形で返す。
-   - 最後の実装commitの前に、差分を`agent-basics:writing-standards/references/design-heuristics.md`「設計品質の劣化確認」で評価し、劣化を直して観点ごとの結論を`検証結果`へ書く。
+   - 最後の実装commitの前に、差分を`agent-basics:writing-standards/references/design-evaluation.md`「設計品質の劣化確認」で評価し、劣化を直して観点ごとの結論を`検証結果`へ書く。
    - 計画時に決めた検証コマンドがGit差分と直接影響範囲を覆うことを確かめ、対象の作業ツリーで実行してcommitする。
 2. `agent-toolkit:atk-mode/roles/exec-review.parent.md`に従って実行レビューを起動し、結果を受領する。
    指摘は自ら直し、修正commitの履歴の統合は`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「修正方法の選択」に従う。

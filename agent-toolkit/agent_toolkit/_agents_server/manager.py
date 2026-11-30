@@ -47,7 +47,6 @@ from agent_toolkit._common import (
     runtime_environment,
     session_registry,
     session_release,
-    task_documents,
 )
 from agent_toolkit._common.next_action import ActionableError
 
@@ -295,12 +294,10 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         }
         if not observed and quota is None:
             return False
-        document = task_documents.launched_task_document(current.prompt)
         with contextlib.suppress(ActionableError):
             _, excluded, preferred = await self._resolve_start_candidates(
                 role,
                 launch_kind=current.launch_kind,
-                exec_lane=document is not None and document.name == "exec.subagent.md",
             )
             if preferred in excluded:
                 return False
