@@ -69,7 +69,7 @@ setup-browser: check-worktree-venv
 	uv run playwright install --with-deps chromium
 
 # Ubuntu/Debian へ pwsh + PSScriptAnalyzer を一括インストールする。
-# prek の PSScriptAnalyzer / chezmoi template check (.ps1.tmpl) を
+# pyfltrのPSScriptAnalyzerとchezmoiテンプレート検査を
 # ローカルでも実行可能にするための開発者向けターゲット。
 setup-pwsh:
 	sudo apt-get update

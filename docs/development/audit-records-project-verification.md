@@ -10,7 +10,8 @@ pyfltr 3.20.0の`pytest-fast-targets`へ`*_invariant_test.py`を指定した。
 その後、fastがマーカーを選択に使わないため、マーカーを撤去してファイル名だけで識別する形にした。
 撤去後の確認では、fastのpytestが受け取ったファイルは33件で、`git ls-files`が返す`*_invariant_test.py`の33件と一致した。
 
-再検証はrootで次を個別に実行する。
+現在、commitではpytestを実行しない。
+横断テストの収集範囲はrootで次を実行して確かめる。
 
 ```sh
 git ls-files -- '*_invariant_test.py'
@@ -25,8 +26,7 @@ uv run --frozen prek run pyfltr --files docs/development/design.md
 各行のファイルへsubprojectのディレクトリ（`.`はroot）を前置した集合が、fastのpytestが受け取ったファイルの集合である。
 この集合が`git ls-files`の一覧と一致し、通常の動作テストのファイルを含まないことを確認する。
 件数だけを比べると、対象のファイルが別のファイルへ置き換わった場合を見逃すため、集合を比べる。
-Markdownだけを渡したprekのhookからpytestが起動し、不変条件の失敗が同じhookの失敗へ届くことも確かめる。
-rebaseで組み合わせが変わった場合は、commit時の成功だけで判定せず、同じfastのpytestを統合前に再実行する。
+同じMarkdownだけを渡したprekのhookからはpytestが起動しないことを確かめる。
 
 ## .claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月18日
 

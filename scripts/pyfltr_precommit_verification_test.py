@@ -188,7 +188,7 @@ def test_registered_local_dispatch_is_required_in_scoped_argv_and_run(
 
 
 @pytest.mark.parametrize("include_consumer", [False, True])
-def test_scoped_run_is_only_reusable_for_lane_verification(
+def test_scoped_run_covers_required_consumers(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, include_consumer: bool
 ) -> None:
     repository = _repository(tmp_path)
@@ -202,7 +202,6 @@ def test_scoped_run_is_only_reusable_for_lane_verification(
     _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv)
     assert pyfltr_precommit.main(["--check-argv", json.dumps(argv)]) == int(not include_consumer)
     assert (pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN").run_id == "01RUN") is include_consumer
-    assert pyfltr_precommit.find_reusable_run(repository, "pyfltr").run_id is None
 
 
 @pytest.mark.parametrize("option", ["--pytest-args=-v", "--pytest-args=-v -rA --maxfail=10", "--only-failed"])

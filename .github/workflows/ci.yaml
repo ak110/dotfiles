@@ -369,7 +369,6 @@ jobs:
       - name: Python 3.15 pytest以外の検査
         if: needs.common-ci-owner.outputs.owns == 'true'
         env:
-          SKIP: cargo-fmt,cargo-clippy
           CLAUDE_SETTINGS_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
           DOTFILES_FILE_LINES_ALL: "1"
         run: pyfltr ci --disable=pylint,pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types
