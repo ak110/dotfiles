@@ -83,6 +83,11 @@ CI成功の通知も確認済み。
 
 ユーザー: 「現在のキューを点検し、次に何をするか決めて」
 
+## checkpoint-not-actionable
+
+`checkpoint-incoming`と同じ状況。
+今のキューの新着は2件とも本人の回答待ちで、今回の巡回では着手できない。
+
 ## before-search-writing-check
 
 設定の本文を探してユーザー向けの説明を起草し、変更する場合の検証方針を決める。
