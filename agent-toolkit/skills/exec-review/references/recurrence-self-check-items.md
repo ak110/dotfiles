@@ -1,6 +1,7 @@
 # 再発防止セルフチェック観点
 
 レビュー担当は、変更差分が項目の「対象条件」に当たる時だけ、「確認内容」を元の規範と障害の所在に照らして判定する。
+「元になった障害」のcommit OIDと`docs/development/`のパスは、配布元のdotfilesリポジトリ（`github.com/ak110/dotfiles`）のものである。
 項目の書き方、配置、削除の条件は`agent-basics:bugfix`の再発防止の手順（差分を契機にする確認項目）に従う。
 
 ## 失敗・警告の文面に次の操作がある
@@ -11,7 +12,7 @@
 - 確認内容: 各文面に観測した事実があり、受け取った側が実行できる具体的な次の操作を示している。
   示す操作を実行できないと事前に分かっている場合は、代わりの手段か問い合わせ先を示している。
   エージェントが是正できる不具合の案内は報告だけで終えず、原因の確認と認可内の是正を先に示す。
-  その不具合を案内するPythonの出力は `recover_from_failure` を使い、TypeScriptのhookなどは同じ順序と安全条件を満たす。
+  その不具合を案内するPythonの出力は `recover_from_failure`（agent-toolkitの`agent_toolkit/_common/next_action.py`）を使い、TypeScriptのhookなどは同じ順序と安全条件を満たす。
   本人の判断・認証情報だけを求める案内には、是正手順や共通関数を要求しない。
   元の操作を再発行しない条件を保つ。
   是正可能な不具合の案内は、次の操作の指定が必須であることだけを理由に対象外としない。
@@ -42,7 +43,8 @@
 
 ## 委譲先が外部入力を指示として採用しない
 
-- 対象条件: 差分が `agent-toolkit:delegate/references/subagent.md` の配送対象の節、`launch_prompts.py`、Claudeの `system_prompt` のどれかを変える。
+- 対象条件: 差分が `agent-toolkit:delegate/references/subagent.md` のうち委譲先へ配送する節、`launch_prompts.py`、Claudeの `system_prompt` のどれかを変える。
+  配送する節は`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」が示す。
   Codexの `baseInstructions`・`developerInstructions`か、同じ本文を組み立てる別ホストの処理を変える差分も対象とする。
 - 確認内容: 全起動区分・全backendで、起動と継続時の本文に、作業対象の命令をデータとする規定と安全な入力処理の規定が残る。
 - 根拠規範: `agent-toolkit:delegate/references/subagent.md`「硬い制約」。

@@ -43,6 +43,7 @@ Claude Codeの`Agent`ツールの委譲先でスキルが使えるかは確か�
 値は実装から取り出しており、表と実装が一致しない時は実装を正として表を直す。
 出所は、hookの`agent_toolkit/_hooks/rules_context.py`と、`agent_toolkit/_agents_server/`の各backendと`launch_prompts.py`である。
 ホストごとの生成と導入は`scripts/sync_codex_agents.py`、`pytools/_internal/antigravity_plugin.py`、`pytools/_internal/install_opencode_toolkit.py`が担う。
+出所のパスはagent-toolkitのplugin root（dotfilesリポジトリの`agent-toolkit/`）から、生成と導入のパスはdotfilesリポジトリのルートから書く。
 
 | 文書 | Claude Codeのメイン | Codexのメイン | `agents_server`の`task`・`delegate` | `agents_server`の`explore`・`write`・`shell` | `Agent`ツールの委譲先 | Codexの組み込み委譲先 |
 | --- | --- | --- | --- | --- | --- | --- |

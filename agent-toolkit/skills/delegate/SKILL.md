@@ -37,7 +37,7 @@ description: >
 - 直接連絡できない別セッションと共有資源の作業を申し送る時は、`agent-toolkit:delegate/references/shared-resource-handoff.md`を読む。
 - 自分が委譲先として起動された時は、`agent-toolkit:delegate/references/subagent.md`に従う。
 
-- Claude Codeで`Agent`ツールかバックグラウンドタスクを起動する、定期の再確認を設定する、Code Modeでツールを探す時はhost-claude-code、Codexで委譲・待機・状態確認・中断に着手する時はhost-codexに従う。
+- Claude Codeで`Agent`ツールかバックグラウンドタスクを起動する、定期の再確認を設定する、Code Mode（JavaScriptからツールを呼ぶ実行形態）でツールを探す時はhost-claude-code、Codexで委譲・待機・状態確認・中断に着手する時はhost-codexに従う。
 - ホストごとの違い（Claude Code、Codex、Antigravity、OpenCode）を比べる時はrun-commandsで確かめる。
 - 実装の工程を委譲する時の受領の決まりは、作業`process-wi`ではレーンの受領としてprocess-wiが、それ以外はwrite-planが定める。
 - 引き継ぎ記録を書く・読む時と、会話の圧縮の後に委譲の状態を復元する時はwork-contract、レビュー指摘への応答と修正を委譲する時と採否を確定する時はexec-review、結果本文の保存期間と回収を決める時はrun-commandsに従う。
@@ -117,7 +117,7 @@ description: >
 ## 実行手段
 
 `start`のうち、`mode`が`delegate`の起動と、`mode`を宣言しないか`delegate`を宣言した役割文書の`task`を通常起動と呼ぶ。
-`mode`が`explore`・`shell`・`write`の起動と、それらを宣言した役割文書の`task`を軽量起動と呼ぶ（`agent_toolkit/_agents_server/launch_prompts.py`の`LIGHTWEIGHT_LAUNCH_KINDS`と一致させる）。
+`mode`が`explore`・`shell`・`write`の起動と、それらを宣言した役割文書の`task`を軽量起動と呼ぶ。
 軽量起動にはプロジェクトの規範が自動で届かないため、作業に必要な指示は依頼文で渡す。
 `handoff_from`で前任から後任を起こす引き継ぎ起動は、前任の起動の区分を継ぐ。
 
@@ -201,7 +201,7 @@ description: >
    Codexなら本書「送信」と同じく非同期受付へ渡す。
    拒否された時は、診断が示す項目と指示に従って再発行する。
 5. 返った`session_id`を`atk agents wait`で観測する。
-   Claude Codeでは、初回の`start`の処理の中でagent-toolkitのmodが定期の再確認を設定し、その結果が`start`の返却の後に通知される。
+   Claude Codeでは、初回の`start`の処理の中でagent-toolkitのmod（会話のイベントを処理するhooks module、host-claude-code「待機中の定期再確認と背景転換」）が定期の再確認を設定し、その結果が`start`の返却の後に通知される。
 
 ### 軽量の起動
 

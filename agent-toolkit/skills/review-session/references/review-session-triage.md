@@ -66,7 +66,7 @@
 区分の名前と判定条件はそこにしかなく、読まずに分けると区分を誤るため、判定の前に読む。
 同じ種類の承認を繰り返し求めた記録は、confirm-with-userの「繰り返す操作の認可」に照らし、既存の認可の探索の欠落、単発の許可だけの提示、恒久の認可の保存の欠落、次回の適用の欠落を分けて判定する。
 単発の回答の範囲を守った場合も、反復する回答の負担は分析の対象に残す。
-人間の発話と生成された本文の判別は、`agent-toolkit/agent_toolkit/_common/runtime_inserted.py`と`session-review-evidence --user-events`の抽出条件に従う。
+人間の発話と生成された本文の判別は、配布物の`${CLAUDE_PLUGIN_ROOT}/agent_toolkit/_common/runtime_inserted.py`と`session-review-evidence --user-events`の抽出条件に従う。
 
 ## 定義本文の読込の判定
 

@@ -1,6 +1,7 @@
 # dotfilesの検証
 
 dotfilesで検証する担当は、役割と変更した契約に応じて試験を選ぶ。
+これにより、変更が壊しうる契約を、全体の試験を実行せずに統合前に検出する。
 テストを書く時は「テスト配置」、実装・統合時に対象を選ぶ時は「変更範囲の検証の値」を使う。
 統合の最終検証と公開前の検証は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
 コマンド、枠の扱い、所要の判定は `.claude/skills/develop-dotfiles/references/verification-execution.md` にある。

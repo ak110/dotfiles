@@ -27,7 +27,7 @@ verifies:
 
 ## 実行
 
-裏の同期の停止位置を固定した補助試験も行う。
+裏の同期（`wi/background_sync.py`のworkerが、WIの操作とは別にremoteと受信・送信する処理）の停止位置を固定した補助試験も行う。
 この試験だけで網羅検査を代用しない。
 
 ```bash
@@ -49,6 +49,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   既知かどうかは手順の列ではなく性質名で判定し、`separate-clones`の「性質1（操作の終了時）」の違反は数えて続ける。
   変数が無ければ全て`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
 - 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
+  改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/references/verification-execution.md`「テストとCIの所要基準」が定める。
   シナリオを2つのプロセスへ分けて同時に起動すると、実時間は約8分になる。
   共有の実行枠を長く占有しないよう`pytest_plugin`を読み込まず、テストの隔離は`agent-toolkit/conftest.py`が与える。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、違反した性質、終了状態の分布、性質ごとの最初の反例（主体ごとの手順の列）である。
@@ -61,7 +62,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   共有しないcloneへの操作と、ロックの保持者のそのcloneへの操作は止めずに続けて実行する。
   配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無の照会も停止の対象外とする。
   ロックの外の操作は性質「共有cloneの操作はロックの内側」の違反として記録する。
-- sleep setは別の資源への操作やremoteの読み取り同士の重複探索を省く。
+- sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やremoteの読み取り同士の重複探索を省く。
   参照を変えなかった`push`は実行後に読み取りとして報告し、分岐点に戻るときの判定には実行前の操作種別を使う。
   等価と記された実行も最後まで進め、性質を判定して順序数に含める。
   workerを含む時は、remoteへの操作と共有cloneへの操作を独立とせずに列挙する。
@@ -102,7 +103,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 ## シナリオと結果
 
 2026年11月19日の結果（同期したcommitで実行）。
-主体A・B・Dは`atk`の更新、Cは別ホストのcommitで、`x`・`y`・`z`はcloneの名前である。
+主体A・B・Dは`atk`の更新（DはAと同じcloneを使う3つ目の主体）、Cは別ホストのcommitで、`x`・`y`・`z`はcloneの名前である。
 
 | シナリオ（テストのID） | 主体と項目 | 順序 | 所要時間 | 結果 |
 | --- | --- | ---: | ---: | --- |

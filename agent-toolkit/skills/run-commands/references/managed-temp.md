@@ -23,7 +23,7 @@ managed-tempの一時rootは次のディレクトリである。
 
 一時root直下の各ディレクトリと通常ファイルは、配下の最終更新から7日を過ぎると`atk`の実行時に自動で削除される。
 領域外の実在するgitdirと逆参照が一致する登録済みworktreeを含む領域と、使用中の配布物の複製は削除の対象から外れる。
-判定の設計記録は、開発リポジトリの`docs/development/design-storage.md`にある。
+判定の設計記録は、agent-toolkitの開発リポジトリ（`github.com/ak110/dotfiles`）の`docs/development/design-storage.md`にある。
 
 ## セッションのmanaged-temp
 

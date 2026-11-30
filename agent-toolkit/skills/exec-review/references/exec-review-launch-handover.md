@@ -7,7 +7,7 @@
    比較元の実在を確かめ、その記録ファイルの絶対パスを `前回確認版` とする。
    取得できない場合は、欠けたHEADか本文の取得元を委譲元へ報告する。
 2. `レビュー種別: 引き継ぎ再レビュー`と、exec-reviewの「起動」で決めた基準ごとの入力をそろえる。
-   同節の手順3で該当する起動方法の資料も使う。
+   exec-reviewの「起動」の手順3で該当する起動方法の資料も使う。
 3. `round`はexec-reviewの「ラウンド番号の保持先」で決める。
    `review_contract`は`agent-toolkit:exec-review/references/review-contract.md`「`review_contract`の生成」で作り直す。
 4. `引き継ぎ記録先`の`（継続）`の表記はdelegateの委譲文の作り方に従い、`rewrite_map`は`extra_params`で渡す。

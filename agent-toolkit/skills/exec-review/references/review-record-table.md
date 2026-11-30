@@ -35,7 +35,8 @@ CI対応レビュー指摘管理表は、処理対象WI一覧の無いCI失敗�
 表はレビュー基準に応じて次のとおり扱う。
 
 - 基準が`WI`だけ: 最終化まで保持する。
-  レーンの統合では、`atk lane integrate`の最終化が表を、実表の作業先に対応する`private-notes/wi-processing-lists/`または旧`private-notes/plans/`の年月の階層へ保存して作業用の表を除く。
+  レーンの統合では、`atk lane integrate`の最終化が表をprivate-notesへ保存し、作業用の表を除く。
+  保存先は、作業用の表を置いたディレクトリ（本書「レビュー指摘管理表のパス」）に対応する`private-notes/wi-processing-lists/`または旧`private-notes/plans/`の年月の階層である。
   `atk wi-processing-lists checkout <保存元の絶対パス>`で取得する。
   直接実装では、受領確認と意味の検収を終えた後に、private-notesへ保存せずに削除する。
 - 基準に`計画`を含む: 一覧を管理する担当が、一覧の付属記録としてwrite-planの計画の保存手順に従って保存する。

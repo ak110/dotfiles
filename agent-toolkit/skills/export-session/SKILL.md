@@ -14,7 +14,7 @@ description: >
 1. 出力の対象を識別する。
    現在の会話は、Claude Codeのメインでは、SessionStartの通知にある「この会話のセッションID」を使う（host-claude-codeの「自身の会話の記録」）。
    Claude Codeのメイン以外では環境変数`CLAUDE_CODE_SESSION_ID`、Codexでは`CODEX_THREAD_ID`を使う。
-   ほかの会話は、セッション識別子、`--project-dir`、`--all`のいずれかで指定する。
+   ほかの会話は、次の`atk agents logs`へ渡すセッション識別子、`--project-dir`、`--all`のいずれかで指定する。
 2. `atk agents logs <対象> --format markdown`で変換する。
    範囲と出力の指定（`--latest`、`--include-thinking`、`--include-subagents`、`--output-dir`など）は`atk agents logs --help`で選ぶ。
 3. 見出しや説明文を書き足す時は`agent-basics:writing-standards`に従う。
