@@ -21,6 +21,7 @@ from agent_toolkit._atk.wi.add_reports import (
     compare_draft_openings,
     print_deferral_candidates,
     print_draft_openings,
+    saving_dry_run_output,
 )
 from agent_toolkit._atk.wi.add_validation import (
     _EMPTY_AWI_ERROR,
@@ -89,6 +90,26 @@ def cmd_add(
     *,
     matches_submit_bindings: Callable[[object, str], bool],
     prepare_storage: Callable[[], pathlib.Path] | None = None,
+) -> None:
+    with saving_dry_run_output() if args.dry_run else contextlib.nullcontext():
+        _cmd_add(
+            args,
+            private_notes,
+            now,
+            home,
+            matches_submit_bindings=matches_submit_bindings,
+            prepare_storage=prepare_storage,
+        )
+
+
+def _cmd_add(
+    args: argparse.Namespace,
+    private_notes: pathlib.Path,
+    now: datetime.datetime,
+    home: pathlib.Path,
+    *,
+    matches_submit_bindings: Callable[[object, str], bool],
+    prepare_storage: Callable[[], pathlib.Path] | None,
 ) -> None:
     body_files = getattr(args, "body_file", None)
     hold = bool(getattr(args, "hold", False))

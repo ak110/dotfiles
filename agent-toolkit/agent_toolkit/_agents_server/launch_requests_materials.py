@@ -263,7 +263,7 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
         name = "方針" if stage == "方針" else "原稿"
         if not params.get(name):
             raise _material_error(name, f"{stage}段階で必要")
-        for material in (name, "要求原本", "調査原本", "ユーザー向け部分"):
+        for material in (name, "要求原本", "調査原本", "ユーザー向け部分", "dry-run出力"):
             if material not in params:
                 continue
             path = pathlib.Path(params[material])
