@@ -250,6 +250,7 @@ def test_review_adoption_counts_periods_levels_reasons_and_models(dataset, capsy
     previous = periods["previous"]
     assert previous["unknown_model_tables"]
     assert list(previous["unknown_model_reasons"]) == previous["unknown_model_tables"]
+    assert set(previous["unknown_model_reasons"].values()) == {"登録を確かめられる担当の記録が無い"}
     assert current["excluded_judgment_count"] == 8
     assert current["excluded_judgments"] == [
         {"table": str(notes / "plans/2026/11" / name), "row": number}
