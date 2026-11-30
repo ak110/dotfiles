@@ -329,3 +329,22 @@ def test_legacy_processing_exit_checks_remote_without_sending_its_result(
     assert _metadata(notes, name)["state"] == "adopted"
     assert git_repository.git_output(remote, "rev-parse", "main") == original
     assert git_repository.git_output(notes, "rev-parse", "HEAD") != original
+
+
+def test_take_over_without_conversation_id_clears_owner_after_stop_check(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = _setup_notes(tmp_path)
+    git_repository.init_repository(notes)
+    name = "takeover-no-session.md"
+    _write_awi_file(notes, name)
+    _actor(monkeypatch, notes, "previous-owner")
+    assert _run(tmp_path, "start-processing", name) == 0
+    assert _metadata(notes, name)["processing_owner"] == {"host": socket.gethostname(), "session": "previous-owner"}
+
+    monkeypatch.setattr(processing_owner, "current", lambda: None)
+    assert _run(tmp_path, "take-over", name, "--reason=前任終了を確認") == 0
+    assert "processing_owner" not in _metadata(notes, name)
+    assert "→ 担当なし" in layout.entry_path(notes, name).read_text(encoding="utf-8")
+    assert _run(tmp_path, "hold", name, "--state=processing") == 0
+    assert _metadata(notes, name)["state"] == "hold"

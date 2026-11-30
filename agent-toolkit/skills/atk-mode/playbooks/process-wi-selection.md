@@ -1,7 +1,7 @@
 # WIの選定
 
 選定メインが処理可能なWIを全件、依存順に進めるための手順である。
-複数レーンのメイン、single-laneのメイン、all-reposのリポジトリ担当が、処理対象、依存順、レーン割当、未完了の再開位置を確定し、開始対象を`processing`へ移す。
+複数レーンのメイン、single-laneのメイン、all-reposの統括が、処理対象、依存順、レーン割当、未完了の再開位置を確定し、開始対象を`processing`へ移す。
 ユーザーが候補を指定した場合も、選定はメイン自身が行う。
 規模や分類で本文から決まらないことだけを調べる。
 根本原因、計画と実装方式、既存実装での充足、採否は実行側の担当が決める。
@@ -83,7 +83,7 @@
 2. 通常起動では、次のコマンドで初回の一覧を取得し、全状態・全種別の識別子集合（開始時集合JSON）を新着確認と再開へ引き継ぐ。
    新着不良・マージ用AWIは`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で今回の対象と進捗へ対応付け、担当済みの成果を回収する。
    常駐では随時点検し、新着の存在だけで公開を止めない。
-   all-reposのリポジトリ担当は、受け取った`candidate_file`の保存原本と`readiness`を初回の取得結果として扱う（`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」）。
+   all-reposの統括は、取得した`candidate_file`の保存原本と`readiness`を初回の取得結果として扱う（`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」）。
 
    ```text
    atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --pull --snapshot-output <開始時集合JSONの絶対パス>

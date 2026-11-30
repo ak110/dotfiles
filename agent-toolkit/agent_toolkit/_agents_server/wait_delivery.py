@@ -161,21 +161,6 @@ def assignment_wis(body: str) -> frozenset[str]:
     return frozenset(name for name in names if DATED_NAME.fullmatch(name))
 
 
-def assignment_targets(body: str) -> frozenset[str]:
-    line = body.strip("\r\n").split("\n", 1)[0]
-    prefix = "受領対象: "
-    if not line.startswith(prefix):
-        return frozenset()
-    try:
-        names = json.loads(line.removeprefix(prefix))
-    except ValueError:
-        return frozenset()
-    if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
-        return frozenset()
-    found = frozenset(names)
-    return found if len(found) == len(names) else frozenset()
-
-
 def assignment_notice_body(session_id: str, body: str) -> str:
     start = f'<atk-auto source="agents-notify" kind="delivery" from="delegate:{session_id}">\n'
     end = "</atk-auto>"
@@ -199,35 +184,20 @@ def _assignment_bodies(row: dict[str, Any], session_id: str) -> Iterable[str]:
 
 
 def _progress_recipient(recipient: str) -> bool:
-    from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
-
     root = process_loop_session.identified_process_loop_session_id(os.environ)
-    if root is None:
-        return False
-    if recipient == root:
-        return True
-    resolution = session_registry.resolve(recipient)
-    info = resolution.resume_info or resolution.handoff_info
-    return bool(
-        resolution.owner_root_session_id == root
-        and info is not None
-        and info.launch_info.task_role == "repository-process.subagent.md"
-    )
+    return root is not None and recipient == root
 
 
 def _remember_progress_receipts(recipient: str | None, run_path: pathlib.Path, rows: list[dict[str, Any]], code: int) -> None:
     if recipient is None or code != 0 or not rows:
         return
-    receipts: dict[str, dict[str, set[str]]] = {}
+    receipts: dict[str, set[str]] = {}
     for row in rows:
         if not isinstance(session_id := row.get("session_id"), str):
             continue
         for body in _assignment_bodies(row, session_id):
-            wis, targets = assignment_wis(body), assignment_targets(body)
-            if wis or targets:
-                scopes = receipts.setdefault(session_id, {"wis": set(), "targets": set()})
-                scopes["wis"].update(wis)
-                scopes["targets"].update(targets)
+            if wis := assignment_wis(body):
+                receipts.setdefault(session_id, set()).update(wis)
     if not receipts or not _progress_recipient(recipient):
         return
     reference = str(run_path)
@@ -237,21 +207,17 @@ def _remember_progress_receipts(recipient: str | None, run_path: pathlib.Path, r
         if not isinstance(tracked, dict):
             return None
         changed = False
-        for session, scopes in receipts.items():
+        for session, names in receipts.items():
             record = tracked.get(session)
             if not isinstance(record, dict) or record.get("owner_agent_id") != "main" or record.get("kill_requested"):
                 continue
             previous = record.get("progress_receipt")
             previous = previous if isinstance(previous, dict) else {}
-            next_receipts = dict(previous)
-            for kind, names in scopes.items():
-                if not names:
-                    continue
-                saved = previous.get(kind)
-                saved = saved if isinstance(saved, dict) else {}
-                selected = {name: value for name, value in saved.items() if name not in names}
-                selected.update(dict.fromkeys(sorted(names), reference))
-                next_receipts[kind] = dict(list(selected.items())[-_RECEIPT_ENTRY_LIMIT:])
+            saved = previous.get("wis")
+            saved = saved if isinstance(saved, dict) else {}
+            selected = {name: val for name, val in saved.items() if name not in names}
+            selected.update(dict.fromkeys(sorted(names), reference))
+            next_receipts = {**previous, "wis": dict(list(selected.items())[-_RECEIPT_ENTRY_LIMIT:])}
             if next_receipts != previous:
                 record["progress_receipt"] = next_receipts
                 changed = True

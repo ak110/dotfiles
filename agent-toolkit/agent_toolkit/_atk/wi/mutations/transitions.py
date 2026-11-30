@@ -442,8 +442,6 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
 
 def cmd_take_over(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     actor = _owner.current()
-    if actor is None:
-        raise WebInputError("現在の会話を解決できないため引き継げません", next_action="担当する会話から実行する")
     filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "take-over")
     _wi_filenames.validate_filenames_only(filenames, private_notes)
     with _wi_sync.repo_lock(private_notes):
@@ -476,9 +474,13 @@ def cmd_take_over(args: argparse.Namespace, private_notes: pathlib.Path) -> None
             parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
             assert parsed is not None
             data, body = parsed
-            data[_owner.KEY] = dataclasses.asdict(actor)
+            if actor is not None:
+                data[_owner.KEY] = dataclasses.asdict(actor)
+            else:
+                data.pop(_owner.KEY, None)
             updates[path] = _frontmatter.serialize_frontmatter(data, _wi_entries.append_result_lines(body, [handoff]))
-        _owner.remember_process(actor)
+        if actor is not None:
+            _owner.remember_process(actor)
         for path, text in updates.items():
             atomic_write_text(path, text)
         _wi_sync.commit_guarded(
@@ -487,7 +489,10 @@ def cmd_take_over(args: argparse.Namespace, private_notes: pathlib.Path) -> None
             [str(path.relative_to(private_notes)) for path in paths],
             lambda: _owner.verify_upstream(private_notes, previous),
         )
-    _outcome.report_success(f"{len(paths)}件の担当を{actor}へ移した: {', '.join(path.name for path in paths)}")
+    if actor is not None:
+        _outcome.report_success(f"{len(paths)}件の担当を{actor}へ移した: {', '.join(path.name for path in paths)}")
+    else:
+        _outcome.report_success(f"{len(paths)}件の担当を解除した: {', '.join(path.name for path in paths)}")
 
 
 def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:

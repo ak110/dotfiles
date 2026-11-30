@@ -7,7 +7,6 @@ _ALL_REPOS_DOCS = (
     "playbooks/process-wi-all-repos.md",
     "playbooks/process-wi-all-repos-results.md",
     "references/usage-limit.md",
-    "roles/repository-process.subagent.md",
 )
 _EXECUTION_DOC = "playbooks/process-wi-execution.md"
 _RESULT_FILE_TOKENS = ("result_file", "結果JSON", "writer_sessions")

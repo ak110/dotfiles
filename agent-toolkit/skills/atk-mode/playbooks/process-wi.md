@@ -92,12 +92,12 @@ all-reposではリポジトリごとにモードを決めた時点で、必要�
 ## 実行順
 
 複数レーンの処理は次の順に進め、各レーンの担当は`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`の契約で計画から統合まで完遂する。
-all-reposの統括からリポジトリ担当として候補を受け取った場合は、`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」の受け渡しの契約を確かめてから、対象worktreeで同じ順に進める。
+all-reposの統括が対象worktreeで処理する場合は、`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」の契約を確かめてから、対象worktreeごとに同じ順に進める。
 
 1. `agent-toolkit:atk-mode/playbooks/process-wi-selection.md`「直前の同期結果の検分」と「処理対象の決定」の開始時のCI点検で、このセッションで処理を完遂できるかを判定する。
-   手動起動でも統括からの受領でも、実装に入る前に公開対象とベースブランチのCIの状態を確かめる。
+   手動起動でもall-reposでも、実装に入る前に公開対象とベースブランチのCIの状態を確かめる。
 2. 同書「自動コードレビュー監査」で監査の要否を判定して必要な監査を起動し、その終了を待たずにメイン自身が対象を選定して、集合を確定した直後に処理を始める。
-   統括から受け取ったリポジトリ担当は初回の候補を使い、選定を別の担当へ委譲することは避ける。
+   all-reposの統括は初回の候補を使い、選定を別の担当へ委譲することは避ける。
    監査の結果が一部の候補の判断に必要な場合は、その判断だけを待ち、独立した候補の選定と開始できるレーンの起動を進める。
 3. `agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「レーンと資源」に従い、初回と着手条件が変わった時に、選定要約と実際の起動結果を照合する。
    着手できるレーンに担当がいなければ、資源を準備して起動する。
@@ -107,8 +107,7 @@ all-reposの統括からリポジトリ担当として候補を受け取った�
 5. `統合準備完了`を返したレーンには、`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合の許可」に従い、選定結果の`先行レーン`が全て統合済みなら`統合許可`を出す。
    各レーンは`atk lane integrate`で統合から計画の最終化、AWIの終了、選定結果への統合済みの記録までを終え、メインは返された`統合完了`を同書「統合の指示と受領」の受領条件で検収する。
 6. 処理中に加えた処理対象WIも、`agent-toolkit:atk-mode/playbooks/process-wi-additions.md`「処理中に確定した必須是正レーン」で既存のレーンへ割り当て、同じレーン担当のスレッドで収束させて統合する。
-7. リポジトリ担当は統合の受領ごとに完全OIDとAWIの状態を統括へ通知し、担当範囲の統合を終えたら返却する。
-   常駐の統括は統合済みの公開単位から、手動の単回実行は全てのレーンと監査の処置の確定後に、`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`に従って公開と報告を完遂する。
+7. 常駐の統括は統合済みの公開単位から、手動の単回実行は全てのレーンと監査の処置の確定後に、`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`に従って公開と報告を完遂する。
    常駐では[巡回する](process-loop.md#巡回する)の随時取り込みと公開を同じ会話で続け、終了は同書「中断と再開」の条件に限る。
 
 ## 検証環境
@@ -157,7 +156,6 @@ GitHub CopilotのレビューとDependabotアラートの監査はリポジト�
 工程の区切りは確認の理由から外し、ユーザーの判断が本当に必要な事項だけを確認待ちにして、その判断を待たずに進められる工程は続ける。
 回答がすぐに得られない確認事項は、`agent-toolkit:atk-mode/playbooks/confirmation.md`「未確定判断の保留と暫定判断」に従う。
 作業完了の報告を所有するメインは、この作業で作ったcommitを公開してから`agent-toolkit:atk-mode/playbooks/report-completion.md`に従って報告する。
-明示的に委譲されたリポジトリ担当は役割の契約に従って委譲元へ返し、担当から外れるために同書を取得する必要は無い。
 反映は統括の公開の流れで担当し、反映が必要な公開担当は`agent-toolkit:atk-mode/playbooks/report-completion.md`「常時稼働サーバーへの反映」を使い、反映と稼働確認の結果を返す。
 公開工程の承認スコープは、選定工程で判別した結果を`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`「公開工程の承認スコープ」に従って使う。
 
