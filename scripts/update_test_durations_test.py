@@ -12,7 +12,7 @@ def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
     paths = []
     for index, duration in enumerate((0.999, 1.0, 3.0, 2.0, 4.0)[: 3 + browser_reports]):
         path = tmp_path / f"{index}.xml"
-        classname = "pkg.sample_test.Class" if index < 3 else "agent-toolkit.agent_toolkit._atk.serve.browser_sample_test"
+        classname = "pkg.sample_test.Class" if index < 3 else "agent-toolkit.agent_toolkit._atk.serve.browser_settings_test"
         path.write_text(
             f'<testsuites><testsuite><testcase classname="{classname}" '
             f'name="test_value[{index}]" time="{duration}"/></testsuite></testsuites>',
@@ -32,10 +32,10 @@ def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pyt
     expected = {
         "pkg/sample_test.py::Class::test_value[1]": 1.0,
         "pkg/sample_test.py::Class::test_value[2]": 3.0,
-        "agent-toolkit/agent_toolkit/_atk/serve/browser_sample_test.py::test_value[3]": 2.0,
+        "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[3]": 2.0,
     }
     if browser_reports == 2:
-        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_sample_test.py::test_value[4]"] = 4.0
+        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_value[4]"] = 4.0
     assert json.loads(first) == expected
     monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, reversed(paths)), "--output", str(output)])
     assert update_test_durations.main() == 0
