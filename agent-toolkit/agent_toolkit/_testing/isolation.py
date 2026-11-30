@@ -84,6 +84,12 @@ DEVELOPMENT_SESSION_ENVIRONMENT_NAMES = (
     "AGENT_TOOLKIT_SESSION_REVIEW_BATCH",
     "AGENT_TOOLKIT_SESSION_REVIEW_LAUNCH",
     "AGENT_TOOLKIT_SESSION_START_INPUT",
+    # 委譲先へ渡る管理サービスの経路と起動記録。継承するとテストのagents_serverが実行元の状態を使う。  # pyfltr: allow-comment
+    "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE",
+    "AGENT_TOOLKIT_CALLER_PLUGIN_ROOT",
+    "AGENT_TOOLKIT_SERVICE_AUTO_PUBLISH",
+    "AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD",
+    "AGENT_TOOLKIT_COMPLETION_LAUNCH_ID",
     # Codexの会話識別子。ownerを持たないCodex最上位では計画の所有会話・UWIの投入元・会話ルートの解決元になるため、
     # 継承されるとCodex上で実行したテストだけが別の会話として解決する。解決を検証するテストは自身で設定する。
     "CODEX_THREAD_ID",
