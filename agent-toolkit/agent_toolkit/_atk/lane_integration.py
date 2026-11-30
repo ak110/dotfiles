@@ -208,7 +208,10 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                         )
             if not manifest["plans"] and "wi-review-archive" not in state["completed"]:
                 plans_wi_review.archive_lane_review(
-                    record["initial_head"], [row["name"] for row in manifest["wis"]], pathlib.Path(manifest["handoff"])
+                    record["initial_head"],
+                    [row["name"] for row in manifest["wis"]],
+                    pathlib.Path(manifest["handoff"]) if "handoff" in manifest else None,
+                    require_mapping=not args.no_merge,
                 )
                 state["completed"].append("wi-review-archive")
                 _lane_records.save(path, record)

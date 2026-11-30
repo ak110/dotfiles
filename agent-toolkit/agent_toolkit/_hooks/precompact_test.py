@@ -97,9 +97,9 @@ def test_codex_precompact_requires_current_managed_turn(
         output = capsys.readouterr().out
         if case == "current":
             assert json.loads(output) == {"continue": False, "stopReason": codex_resume_state.PRECOMPACT_STOP_REASON}
-        elif case in {"no-file", "no-rollout", "empty-rollout", "wrong-rollout"}:
+        elif case in {"no-rollout", "empty-rollout", "wrong-rollout"}:
             response = json.loads(output)
             assert set(response) == {"systemMessage"}
-            assert ("引き継ぎに必要な記録" if case == "no-file" else "会話原本") in response["systemMessage"]
+            assert "会話原本" in response["systemMessage"]
         else:
             assert not output

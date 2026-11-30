@@ -233,7 +233,7 @@ Code Modeを使えない場合は通常の公開ツールやCLIを使う。
 Claude Codeのメインが、他の担当やCIの監視の結果を後続の工程の入力として待つ時の手順であり、予約の時機と工程の状態は呼び出し元の手順書に従う。
 独立して進められる先の工程を始めてから待機へ進み、圧縮の後の復元は`agent-toolkit:atk-mode/references/work-contract.md`に従う（要求と認可の確定には要約でなく原本を使う）。
 
-1. `mcp__plugin_agent-toolkit_agents_server__compact_conversation`が無い環境では、前提が成り立たなかったことを引き継ぎ記録に残して通常の待機へ進む（Codexは本手順の対象外）。
+1. `mcp__plugin_agent-toolkit_agents_server__compact_conversation`が無い環境では通常の待機へ進む（Codexは本手順の対象外）。
 2. このツールを引数なしで1回呼び、予約の受付と圧縮の完了を区別して、圧縮が終わるまで予約を1件に保つ。
 3. `agents_server`の結果は、`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`「待機手段の選択」「待機区間の構成」に従う。
    バックグラウンド機能が無い時（SessionStartがバックグラウンド実行の無効を通知し、Bashの公開入力に`run_in_background`が無い時）は、フォアグラウンドのBashへ`timeout=600000`を指定して同じターンで回収する。

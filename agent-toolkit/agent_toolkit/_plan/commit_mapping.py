@@ -166,6 +166,15 @@ def file_events(path: pathlib.Path) -> list[dict[str, object]]:
     return [_decode(line) for line in split_lines(path.read_text(encoding="utf-8")) if line.strip()]
 
 
+def handoff_content(record: pathlib.Path) -> str:
+    try:
+        return record.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if record.is_symlink():
+            raise
+        return ""
+
+
 def read_events(record: pathlib.Path, content: str) -> list[dict[str, object]]:
     return body_events(content) + file_events(mapping_path(record))
 

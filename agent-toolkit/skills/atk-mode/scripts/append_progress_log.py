@@ -21,12 +21,12 @@ _HELP = """処理対象WI一覧と実装commitの対応を記録する。
 保存済みの一覧と付属記録は、保存元の絶対パスを指定して取得してから更新する。
 `--commit`と`--rewrite-map`の対応は、一覧（`--handoff`では引き継ぎ記録）と同じディレクトリで同じstemの
 `<stem>.wi-commits.jsonl`へ短縮OIDで記録する。
-旧書式の計画と引き継ぎ記録には、同時に進捗の行を本文へ追記する。
+旧書式の計画では、同時に進捗の行を本文へ追記する。
 
 進捗だけの追記は旧書式の計画Markdownと`--completed-step`・`--result`を渡す。
 commit対応の記録は、`--commit`・`--previous-head`・`--awi`・絶対パスの`--worktree`を渡す。
-旧書式の計画と`--handoff`では`--completed-step`・`--result`も必須。
-`--handoff`は引き継ぎ記録への追記に使う。commit対応の記録・履歴更新では対象集合を`--allowed-awi`で渡す。
+旧書式の計画では`--completed-step`・`--result`も必須。
+`--handoff`でcommit対応だけを扱う場合はMarkdown本文がなくてもよい。対象集合を`--allowed-awi`で渡す。
 対応の取得には`wi-processing-list-commits`を使う。
 記録済みcommitへAWIを追加するには、旧OIDを同じOIDへ写す分割指定
 （`{"<旧OID>": [{"commit": "<同じOID>", "awi": [<記録後の全AWI>]}]}`）を`--rewrite-map`へ渡す。
@@ -82,7 +82,7 @@ def _heading_names() -> frozenset[str]:
 
 def _reject_awi_plan(content: str) -> None:
     if is_awi_plan(content):
-        raise ProgressLogError("新書式の計画は進捗ログを持ちません。", next_action="進捗は引き継ぎ記録へ書く")
+        raise ProgressLogError("新書式の計画は進捗ログを持ちません。", next_action="進捗は会話や実行の原本を参照する")
 
 
 def append_progress_log(
@@ -215,7 +215,7 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
                 next_action="実在する保存済みファイルの絶対パスを指定する",
             )
         read_path = candidates[0]
-    content = read_path.read_text(encoding="utf-8")
+    content = commit_mapping.handoff_content(read_path) if args.handoff else read_path.read_text(encoding="utf-8")
     progress = _records_progress(args, content)
     if args.handoff:
         allowed = commit_mapping.validate_wis(args.allowed_awi or [])
@@ -264,10 +264,9 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
     # 本文を書かない対応の記録にも、保存済み計画の保護を適用する。  # pyfltr: allow-comment
     _plan_locations.reject_saved_plans_root_write(args.plan_file)
     # 進捗の行を先に追記し、構造の不正で失敗した場合は対応記録ファイルも変えない。
-    if args.handoff:
-        append_handoff_log(args.plan_file, args.completed_step, args.result)
-    elif progress:
-        append_progress_log(args.plan_file, args.completed_step, args.result)
+    if progress:
+        append = append_handoff_log if args.handoff else append_progress_log
+        append(args.plan_file, args.completed_step, args.result)
     commit_mapping.append_event(args.plan_file, event)
     return True
 
@@ -275,8 +274,10 @@ def _record_mapping(args: argparse.Namespace, parser: argparse.ArgumentParser) -
 def _records_progress(args: argparse.Namespace, content: str | None = None) -> bool:
     if args.get_commits:
         return False
-    if args.handoff or not (args.commit or args.rewrite_map):
+    if not (args.commit or args.rewrite_map):
         return True
+    if args.handoff:
+        return args.completed_step is not None or args.result is not None
     if content is None:
         try:
             return not is_awi_plan(pathlib.Path(args.plan_file).read_text(encoding="utf-8"))
@@ -354,8 +355,7 @@ def main(argv: list[str] | None = None, *, description: str | None = None, retri
     parser.add_argument(
         "--handoff",
         action="store_true",
-        help="引き継ぎ記録へ記録時刻（UTC）付きの進捗を追記する。"
-        "--commit、--rewrite-mapまたは取得の操作と組で使う時は、commit対応を記録・履歴更新・取得する",
+        help="計画の代わりに引き継ぎ記録のパスを使う。commit対応だけを扱う場合、Markdown本文は不要",
     )
     parser.add_argument(
         "--allowed-awi", action="append", help="引き継ぎ記録の対象AWI全件。--handoffのcommit対応では反復指定が必須"
