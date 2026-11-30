@@ -278,6 +278,9 @@ HELP["atk wi add"]["description"] += (
     "\nfrontmatter: UWIのtype・scope・question_type・choicesは引数と同値なら受理し、不一致は保存前に拒否する。"
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
     "--batchによる移行・復元では原文を保持する。"
+    "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の`--question-type report`を新しく保存する時、"
+    "本文にrun_skill_reportが無ければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
+    "scopeは補わないので、起動時と同じ範囲を指定する。"
     "\n保留での保存: --holdはAWIをholdへ保存し、inboxを経ずに自動処理の対象から外す。"
     "`atk wi unhold`でinboxへ戻す。UWI・--batch・--process-wi-timingとの併用は拒否する。"
 )

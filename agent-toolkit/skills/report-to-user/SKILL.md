@@ -105,7 +105,8 @@ run-skill起動元による報告の同期検収は、子セッションの終�
    継続中の成果の報告や公開後の案内には付けず、報告の保存・送達後はprocess-loopの「巡回する」の手順2へ戻る。
    更新のための本人再開では完了報告を作らず、予約後に終了する。
    個別UWIのファイル名を報告の未達・持ち越しに書く。
-   `atk run-skill`による実行では、`--source run-skill --scope "<スキル名とモードの組>"`とfrontmatterの`run_skill_report: true`を保つ。
+   `atk run-skill`による実行では、`--source run-skill --scope "<スキル名とモードの組>"`を保つ。
+   報告の印`run_skill_report: true`は`atk wi add`が補う。
    scopeは自由記述を含まないスキル名とモードの組とし、起動入力の`accepted_scopes`の先頭を使う。
    例えばbatchのscopeは`agent-toolkit:review-session batch`である。
    保存CLIが付ける`run_skill_run_id`は再開と更新でも保つ。

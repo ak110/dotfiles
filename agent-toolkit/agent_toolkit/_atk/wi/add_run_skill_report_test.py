@@ -1,0 +1,112 @@
+"""run-skillの実行中に保存する報告用UWIへ、`run_skill_report`の印を補う処理を検証する。  pyfltr: allow-comment"""
+
+# pylint: disable=protected-access
+import contextlib
+import datetime
+import os
+import pathlib
+import types
+
+import pytest
+
+from agent_toolkit._atk.wi import add, frontmatter, layout, sync
+from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._testing import git_repository
+
+_REPO = "github.com/test/package"
+_STORAGE = sync.Storage(local_only=True)
+_RUN_ID = "run-1"
+_SCOPE = "agent-toolkit:wi-standards"
+
+
+@pytest.fixture(name="notes")
+def _notes():
+    path = pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"])
+    git_repository.init_repository(path)
+    return path
+
+
+def _save(notes, header="", *, source="run-skill", question_type="report", saved_details=None, destination=None):
+    return add.add_entries(
+        notes if destination is None else destination,
+        messages=[f"{header}# 報告: 処理結果\n\n確認した。"],
+        target_repo=_REPO,
+        source=source,
+        now=datetime.datetime.now(datetime.UTC),
+        storage=_STORAGE,
+        entry_type="uwi",
+        scope=_SCOPE,
+        question_type=question_type,
+        saved_details=saved_details,
+    )
+
+
+def _saved(notes):
+    result = {}
+    for path in layout.iter_entry_paths(notes):
+        parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+        assert parsed is not None
+        result[path.name] = parsed[0]
+    return result
+
+
+@pytest.mark.parametrize(
+    ("running", "source", "question_type", "header", "expected"),
+    [
+        (True, "run-skill", "report", "", "true"),
+        (True, "run-skill", "report", "---\nrun_skill_report: true\n---\n", "true"),
+        (True, "run-skill", "report", "---\nrun_skill_report: false\n---\n", "false"),
+        (True, "run-skill", "report", "---\nsource: other\n---\n", None),
+        (True, "other", "report", "", None),
+        (True, "run-skill", "post-approval", "", None),
+        (False, "run-skill", "report", "", None),
+    ],
+    ids=["missing", "explicit-true", "explicit-false", "body-source", "other-source", "not-report", "not-running"],
+)
+def test_marks_only_new_run_skill_reports(notes, monkeypatch, running, source, question_type, header, expected):
+    if running:
+        monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", _RUN_ID)
+    else:
+        monkeypatch.delenv("AGENT_TOOLKIT_RUN_SKILL_ID", raising=False)
+    saved_details: dict[str, dict[str, object | None]] = {}
+
+    names = _save(notes, header, source=source, question_type=question_type, saved_details=saved_details)
+
+    data = _saved(notes)[names[0]]
+    assert data.get("run_skill_report") == expected
+    assert saved_details[names[0]]["run_skill_report_auto"] is (expected == "true" and not header)
+
+
+def test_unmarked_report_is_found_by_launcher_check(notes, monkeypatch, capsys):
+    monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", _RUN_ID)
+    saved_details: dict[str, dict[str, object | None]] = {}
+
+    names = _save(notes, saved_details=saved_details)
+
+    assert len(names) == 1 and list(_saved(notes)) == names
+    assert _saved(notes)[names[0]]["run_skill_run_id"] == _RUN_ID
+    assert add.check_run_report_sync(notes, run_id=_RUN_ID, scope=_SCOPE, local_only=True) is None
+    add.print_entry_details(saved_details[names[0]])
+    assert "run_skill_report: 本文に無いため、run-skillの実行中の報告として自動で付けた" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("wrong_destination", [False, True])
+def test_unmarked_batch_report_passes_save_guard(notes, monkeypatch, tmp_path, wrong_destination):
+    monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", _RUN_ID)
+    steps: list[tuple[str, str]] = []
+    writer = types.SimpleNamespace(record_report_step=lambda step, details: steps.append((step, details["status"])))
+    batch = types.SimpleNamespace(report_notes=str(notes), run_id="batch-run")
+    monkeypatch.setattr(add, "_active_report_batch", lambda _scope: (writer, batch))
+    destination = None
+    if wrong_destination:
+        destination = git_repository.init_repository(tmp_path / "other-notes")
+
+    names: list[str] = []
+    with pytest.raises(WebInputError, match="同じprivate-notes") if wrong_destination else contextlib.nullcontext():
+        names = _save(notes, destination=destination)
+
+    assert steps == [("save-start", "attempted"), ("save-result", "wrong-destination" if wrong_destination else "returned")]
+    assert [(data["run_skill_report"], data["run_skill_run_id"]) for data in _saved(notes).values()] == (
+        [] if wrong_destination else [("true", "batch-run")]
+    )
+    assert len(names) == (0 if wrong_destination else 1)

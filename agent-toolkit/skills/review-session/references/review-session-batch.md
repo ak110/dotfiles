@@ -94,7 +94,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    部分分析の対象は、その限界と、欠測の記録ID・物理行・件数も同じ本文に書く。
 5. batchのメインがreport-to-userの工程で、結果を報告用UWI 1件へ保存する。
    本文は同じスキルの`agent-toolkit:review-session/references/report-formats-retrospective.md`にある振り返り結果報告の書式で書く。
-   `source`は`run-skill`、scopeは`agent-toolkit:review-session batch`、本文のfrontmatterは`run_skill_report: true`とし、手順1の報告先を`--target-repo`へ明示する。
+   `source`は`run-skill`、scopeは`agent-toolkit:review-session batch`とし、手順1の報告先を`--target-repo`へ明示する。
    同一実行の報告があれば同じUWIを更新して1件に保ち、完了報告をやり直す場合もこの報告を再利用する。
    同書の終了処理へ進む前に報告の保存を検収し、次の操作で分析の完了を記録する。
 

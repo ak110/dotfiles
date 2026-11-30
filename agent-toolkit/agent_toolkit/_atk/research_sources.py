@@ -75,10 +75,7 @@ RESULT_UWI = {
         "検索語はWIや発信で繰り返し現れた話題から提案し、既存の購読と重複させない。"
         "各購読提案に対象・追加か削除か・根拠・実行するフラグと値を書き、同じUWIで選べるようにする。"
     ),
-    "without_proposals": (
-        "提案が0件の回は、frontmatterに`run_skill_report: true`を持つ`--question-type=report`の報告へ、"
-        "読んだ情報源と件数を書く。"
-    ),
+    "without_proposals": ("提案が0件の回は、`--question-type=report`の報告へ、読んだ情報源と件数を書く。"),
     "common": (
         "読了の記録は `atk run-script research-sources -- --mark-read <source>...` で行う。"
         "どちらにも固定の変更履歴のバージョンごとの採否・理由、読めなかった情報源と理由を書く。"
