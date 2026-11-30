@@ -66,7 +66,7 @@
 | --- | --- |
 | 公開工程を直接実行する前 | [公開担当の操作](session-termination.subagent.md)の「入力」から「延期adoptの終了」までと出力の公開結果 |
 
-1. 常駐では統括が対象ごとに公開担当を起動し、リポジトリ担当は実装と統合を続ける。
+1. 常駐では統括が対象ごとに公開担当を起動し、他のレーンの実装と統合を並行して続ける。
    手動の単回実行は、計画と既決のbump判断を保ってメインが直接実行することを通常とする。
    公開担当への委譲は`agent-toolkit:atk-mode/playbooks/delegation.md`「要否判定」に従う（既決のbumpの判断を引き継ぐ）。
 2. 直接実行では、`agent-toolkit:atk-mode/roles/session-termination.subagent.md`「入力」から「延期adoptの終了」までの手順と読み込みの条件を自分へ適用する。

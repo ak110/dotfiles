@@ -114,10 +114,11 @@ def verify_upstream(private_notes: pathlib.Path, owners: dict[pathlib.Path, Owne
             )
 
 
-def takeover_note(path: pathlib.Path, previous: Owner, actor: Owner, reason: str | None) -> str:
-    if previous == actor:
+def takeover_note(path: pathlib.Path, previous: Owner, actor: Owner | None, reason: str | None) -> str:
+    if actor is not None and previous == actor:
         raise WebInputError(f"{path.name}は既に現在の会話が担当しています", next_action="引き継がずに作業を続ける")
-    if previous.host == actor.host:
+    current_host = actor.host if actor is not None else socket.gethostname()
+    if previous.host == current_host:
         status = _stop_status(previous.session)
         if status not in {"終了", "不明"}:
             raise WebInputError(
@@ -134,4 +135,5 @@ def takeover_note(path: pathlib.Path, previous: Owner, actor: Owner, reason: str
             f"{path.name}の担当 {previous} は別のホストです",
             next_action="前の会話が終了したことを確認し、確認した方法を --reason に指定して引き継ぐ",
         )
-    return f"- 担当の引き継ぎ: {previous} → {actor}（{evidence}）"
+    destination = str(actor) if actor is not None else "担当なし"
+    return f"- 担当の引き継ぎ: {previous} → {destination}（{evidence}）"

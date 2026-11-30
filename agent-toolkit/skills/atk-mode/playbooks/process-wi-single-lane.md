@@ -2,21 +2,14 @@
 
 レーン間の調停を置かず、メインがAWIの選定・実装・採否と公開を担う。
 実行レビューは別の担当が行う。
-`/atk-mode process-wi single-lane`の手動起動と、all-reposの`lane_limit`が1以下の対象で使う。
+`/atk-mode process-wi single-lane`の手動起動で使う。
 キュー、対象worktree、Gitと`atk`のCLI、独立文脈レビューの起動と受領が前提である。
 前提がそろわなければ、提示されたWIの要求と計画の原稿を`agent-basics:writing-standards`に従って整える。
 原稿と未実施の工程（実装・実行レビュー・公開）を区別して返し、残る工程は必要な機能がそろうホストへ渡す。
 
 ## process-wiの規定の読み替え
 
-all-reposから受け取った候補を処理する場合は、`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」の確認結果を引き継ぎ、受け取った候補・readiness・対象別の選定の対応を保つ。
-候補が1件でも同節の着手可否と選定を適用する。
-
-常駐では上限が1でも専用レーンを使い、随時取り込みで上限が増えた時も同じ統合の手順を保つ。
-本書の主作業ツリーでの直接実装と単回の処理対象WI、公開・報告は手動の単回実行へ適用する。
-リポジトリ担当は統合済みの完全OIDとAWIの状態を統括へ返し、公開の直接実行は省く。
-
-手動時は主作業ツリーの書き込みと公開をメインが持つ。
+単一リポジトリの手動実行で、メインが主作業ツリーの書き込みと公開を直接担う。
 本書から参照した共通手順を使い、レーン担当・公開担当の起動と専用worktreeの手順は省く。
 工程の責務は`agent-toolkit:atk-mode/references/workflow-phases.md`、WIの契約は`agent-toolkit:atk-mode/playbooks/wi-drafting.md`にある。
 
@@ -66,7 +59,7 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
 
 1. 取得と対応表:
    - 処理可能なWI（processable）の一覧と各WIの本文を取得する。
-     初回の一覧に`--snapshot-output <開始時集合JSONの絶対パス>`を付け、all-reposから受け取った場合は既存の`snapshot_file`を使う。
+     初回の一覧に`--snapshot-output <開始時集合JSONの絶対パス>`を付ける。
      選定側の随時の確認と30分ごとの点検は`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従い、同じ開始時の集合を保つ。
    - `atk wi show --pull --all --type=uwi --answered=yes --status=processable --target-repo=<対象リポジトリの絶対パス> --target-branch=auto`で回答済みのUWIの本文も取得する。
      `source: run-skill`のUWIも対象にし、扱いは`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`「処理対象の決定」に従う。
@@ -121,12 +114,9 @@ all-reposから受け取った候補を処理する場合は、`agent-toolkit:at
      起動済みの`wait_ci.py`のバックグラウンドタスクを保ち、フォアグラウンドを占有せずにターンを終え、完了通知を受けた後に同じ入力と保存出力からCIの結果を回収する。
    - 中断や会話圧縮の後は、注入された要約を起点に計画、WI、資源の登録、CIの監視出力、担当別の引き継ぎ記録から状態を復元し、要約に書かれた作業順などで選定の集合を置き換えない。
    - 公開後に追加の修正を統合して再公開する場合は、`agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`「公開状態の検収と再起動」に従う。
-9. 報告か委譲元への返却の前に、`agent-toolkit:atk-mode/playbooks/process-wi-observation.md`「報告前に確かめる保存状態」を適用する。
+9. 報告の前に、`agent-toolkit:atk-mode/playbooks/process-wi-observation.md`「報告前に確かめる保存状態」を適用する。
    初回・直接処置・追加・延期の全対象について、現在のキューと保存済みの採否・再開条件の一致を確かめ、未達は未達として報告する。
    一時的に作ったレビュー指摘管理表は、正式な保存か回収の契約に従って処理する。
-   - 明示的に委譲されたリポジトリ担当は、役割の契約に従って成果・検証・公開・反映の結果と残工程を委譲元へ返し、報告用UWI・送達・祖先ホストの終了は担当しない。
-   - 自分が報告を所有するメインは、成果・検証・公開の結果を`agent-toolkit:atk-mode/playbooks/report-completion.md`の報告へまとめる。
-     常駐では[巡回する](process-loop.md#巡回する)の契機で報告して同じ会話で随時取り込みへ戻り、完了報告と終了は同書「中断と再開」の条件に限る。
-     手動の単回実行では1回にまとめて送り、report-completionの終了処理まで行う。
+   メインは成果・検証・公開の結果を`agent-toolkit:atk-mode/playbooks/report-completion.md`の報告へ1回にまとめて送り、終了処理まで行う。
 
 返す報告に含める項目: 対応表（`詳細化要否`と省略理由を含む）、計画と実行レビューの結果、採否と公開・CIの結果、反映の結果、残工程と再開条件、保存状態の確認結果。

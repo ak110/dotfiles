@@ -567,21 +567,22 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
 
     observation_record(observation)
 
-    def lane_inputs(owner, scope, rows):
-        directory = lane_records.session_directory(owner)
-        directory.mkdir(parents=True)
-        record = directory / "lane-01.json"
+    def lane_inputs(owner, scope, rows, *, lane="lane-01", lane_session=None):
+        lane_session = lane_session or owner
+        directory = lane_records.session_directory(lane_session)
+        directory.mkdir(parents=True, exist_ok=True)
+        record = directory / f"{lane}.json"
         owner_temp = managed_temp.resolve_session_temp(owner)
-        selection = owner_temp / "selection.yaml"
-        handoff = owner_temp / "handoff.md"
+        selection = owner_temp / f"selection-{lane}.yaml"
+        handoff = owner_temp / f"handoff-{lane}.md"
         selection.write_text(json.dumps({"選定": rows}, ensure_ascii=False), encoding="utf-8")
         record.write_text(
             json.dumps(
                 {
-                    "session_id": owner,
-                    "lane": "lane-01",
+                    "session_id": lane_session,
+                    "lane": lane,
                     "base_branch": "main",
-                    "branch": f"test-{owner}",
+                    "branch": f"test-{lane_session}-{lane}",
                     "worktree": str(repo),
                     "selection_file": str(selection),
                     "common_dir": str(scope.common_dir),
@@ -593,7 +594,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         launch = session_registry.LaunchInfo(
             task_role="exec.subagent.md",
             prompt=(
-                f"起動\n入力:\n担当種別: レーン担当\nレーン識別子: lane-01\n所有登録: {record}\n"
+                f"起動\n入力:\n担当種別: レーン担当\nレーン識別子: {lane}\n所有登録: {record}\n"
                 f"選定結果の出力先ファイル: {selection}\n統合先branch: main\n引き継ぎ記録先: {handoff}\n"
             ),
         )
@@ -723,37 +724,9 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     observation_record(observation)
     assert f"{scopes[0].key} {observation}: 反映後観測の担当なし" in tick()
 
-    targets = managed / "repositories.json"
-    targets.write_text(json.dumps([{"target": scope.key} for scope in scopes[1:3]]), encoding="utf-8")
-    repository_worker = sid + "-multi"
-    launch_repo = session_registry.LaunchInfo(
-        task_role="repository-process.subagent.md",
-        prompt=f"起動\n入力:\nrepositories: {targets}\n",
-    )
-    session_registry.publish(
-        repository_worker,
-        state=session_registry.PublicationState.PENDING_RUNNING,
-        processes=(process, process),
-        cwd=str(repo),
-        owner_root_session_id=sid,
-        launch_info=launch_repo,
-    )
-    updated = json.loads(projection.read_text(encoding="utf-8"))
-    updated["sessions"].append({"session_id": repository_worker, "status": "running"})
-    projection.write_text(json.dumps(updated), encoding="utf-8")
-    _in_process(
-        "posttooluse",
-        {
-            **payload,
-            "tool_name": "mcp__agents_server__start",
-            "tool_input": {"cwd": str(repo), "subagent_md_path": "/roles/repository-process.subagent.md"},
-            "tool_response": {"session_id": repository_worker, "root_session_id": sid, "status": "running", "cwd": str(repo)},
-        },
-    )
-    child_projection = status / f"{repository_worker}.json"
-    nested_id = sid + "-nested-lane"
+    nested_id = sid + "-direct-lane"
     nested_selection, nested_handoff, nested_launch = lane_inputs(
-        repository_worker, scopes[1], [{"レーン": "lane-01", "WI": nested_waiting}]
+        sid, scopes[1], [{"レーン": "lane-02", "WI": nested_waiting}], lane="lane-02", lane_session=f"{sid}-scope1"
     )
     session_registry.publish(
         nested_id,
@@ -763,38 +736,26 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         owner_root_session_id=sid,
         launch_info=nested_launch,
     )
-    child_projection.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "host_session_id": repository_worker,
-                "heartbeat_at": datetime.datetime.now(datetime.UTC).isoformat(),
-                "writer_process": process.payload(),
-                "sessions": [{"session_id": nested_id, "status": "running"}],
-            }
-        ),
-        encoding="utf-8",
-    )
+    updated = json.loads(projection.read_text(encoding="utf-8"))
+    updated["sessions"].append({"session_id": nested_id, "status": "running"})
+    projection.write_text(json.dumps(updated), encoding="utf-8")
     _in_process(
         "posttooluse",
         {
             **payload,
-            "session_id": repository_worker,
             "tool_name": "mcp__agents_server__start",
             "tool_input": {"cwd": str(repo), "subagent_md_path": "/roles/exec.subagent.md"},
             "tool_response": {"session_id": nested_id, "root_session_id": sid, "status": "running", "cwd": str(repo)},
         },
     )
-    deliver(repository_worker, f"受領対象: {json.dumps([scope.key for scope in scopes[1:3]])}")
+    deliver(nested_id, f"受領WI: {nested_waiting}")
     assigned_notice = tick()
     assert f"{scopes[1].key}: 着手・再開の根拠未確認1件" in assigned_notice
-    assert scopes[2].key not in assigned_notice
     assert f"{scopes[3].key}: 対象担当なし（処理可能1件" in assigned_notice
 
     log_start(nested_handoff, "実着手", nested_waiting)
     assert f"{scopes[1].key}: 着手・再開" not in tick()
     log_start(nested_handoff, "着手待ち", nested_waiting)
-    deliver(nested_id, f"受領WI: {nested_waiting}", owner=repository_worker)
     assert f"{scopes[1].key}: 着手・再開待ち1件" not in tick()
     assert f"{scopes[1].key}: 着手・再開待ち1件" in tick(offset=_INTERVAL + 60)
     log_start(nested_handoff, "実再開", nested_waiting)
@@ -830,9 +791,9 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     )
     observation_record(nested_observation, scope=scopes[1])
     decision = json.loads(nested_selection.read_text(encoding="utf-8"))
-    decision["選定"].append({"レーン": "lane-01", "WI": nested_observation})
+    decision["選定"].append({"レーン": "lane-02", "WI": nested_observation})
     nested_selection.write_text(json.dumps(decision, ensure_ascii=False), encoding="utf-8")
-    deliver(nested_id, f"受領WI: {nested_observation}", owner=repository_worker)
+    deliver(nested_id, f"受領WI: {nested_observation}")
     nested_alert = f"{scopes[1].key} {nested_observation}: 反映後観測の担当なし"
     successor = nested_id + "-next"
     transfer = json.dumps(
@@ -844,16 +805,9 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     assert nested_alert not in before_transfer
     assert "統括が決めた移管（未実行）" in before_transfer
     publish_closed(nested_id, nested_launch)
-    child_status = json.loads(child_projection.read_text(encoding="utf-8"))
-    child_status["sessions"] = []
-    child_projection.write_text(json.dumps(child_status), encoding="utf-8")
+    updated["sessions"] = [row for row in updated["sessions"] if row["session_id"] != nested_id]
+    projection.write_text(json.dumps(updated), encoding="utf-8")
     assert nested_alert in tick()
-    good_child_projection = child_projection.read_text(encoding="utf-8")
-    child_projection.write_text("読めない", encoding="utf-8")
-    uncertain_notice = tick()
-    assert nested_alert not in uncertain_notice
-    assert f"{scopes[3].key}: 対象の稼働担当未確認" in uncertain_notice
-    child_projection.write_text(good_child_projection, encoding="utf-8")
     observation_record(nested_observation, scope=scopes[1], earliest=future)
     assert nested_alert not in tick()
     observation_record(nested_observation, scope=scopes[1])
@@ -865,13 +819,12 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         owner_root_session_id=sid,
         launch_info=nested_launch,
     )
-    child_status["sessions"] = [{"session_id": successor, "status": "running"}]
-    child_projection.write_text(json.dumps(child_status), encoding="utf-8")
+    updated["sessions"].append({"session_id": successor, "status": "running"})
+    projection.write_text(json.dumps(updated), encoding="utf-8")
     _in_process(
         "posttooluse",
         {
             **payload,
-            "session_id": repository_worker,
             "tool_name": "mcp__agents_server__start",
             "tool_input": {"cwd": str(repo), "subagent_md_path": "/roles/exec.subagent.md"},
             "tool_response": {"session_id": successor, "root_session_id": sid, "status": "running", "cwd": str(repo)},
@@ -880,7 +833,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     pending_transfer = tick()
     assert f"{scopes[1].key}: 反映後観測の根拠未確認1件" in pending_transfer
     assert "統括が決めた移管（起動受付のみ・実受領未確認）" in pending_transfer
-    deliver(successor, f"受領WI: {nested_observation}\n受領WI: {nested_waiting}", owner=repository_worker)
+    deliver(successor, f"受領WI: {nested_observation}\n受領WI: {nested_waiting}")
     transferred = tick()
     assert f"{scopes[1].key}: 反映後観測の根拠未確認" not in transferred
     assert f"{nested_observation}: 統括が決めた移管" not in transferred

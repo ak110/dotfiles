@@ -21,10 +21,10 @@ def _register_stopped_lane(state: SessionResumeState, parent: str | None) -> Non
     if parent is None or runtime_environment.environment().get(PROCESS_LOOP_SESSION_ENV) != "1":
         return
     role = task_documents.launched_task_document(state.prompt)
-    if role is None or role.name not in {"exec.subagent.md", "repository-process.subagent.md"}:
+    if role is None or role.name != "exec.subagent.md":
         return
     summary = state.agent_message.strip().partition("\n")[0]
-    if state.status != "completed" or not summary or (role.name == "exec.subagent.md" and summary != "統合完了"):
+    if state.status != "completed" or summary != "統合完了":
         return
     owner = session_record_paths.find_session_record(parent)
     if owner is None or owner.engine not in {"claude", "codex"}:

@@ -56,7 +56,7 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
     recorded = state.get("background_task_ids")
     recorded_ids = {value for value in recorded if isinstance(value, str)} if isinstance(recorded, list) else set()
     targets = target_ids(tool_input)
-    if targets & recorded_ids or has_recent_completion(session_id, targets, now=now):
+    if not targets or targets & recorded_ids or has_recent_completion(session_id, targets, now=now):
         return None
     return _block_notice(
         "TaskStopの対象には、バックグラウンドタスクの所有記録も停滞検知完了記録も無い。",

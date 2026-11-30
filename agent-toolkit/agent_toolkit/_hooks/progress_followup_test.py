@@ -51,38 +51,6 @@ def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
     assert "根拠未確認" in details()[0]
 
 
-def test_repository_transfer_uses_the_existing_work_contract_and_each_receipt(tmp_path):
-    decision = tmp_path / "work-contract.md"
-    decision.write_text(
-        "## 完遂事項\n\n- repo-dotfiles-2を終了し、引き継ぎ記録の未完WIで直営レーンを起動する。\n",
-        encoding="utf-8",
-    )
-    target = "github.com/example/foo"
-    previous = "prior-session"
-    items = {(target, "20261129-022850-001.md"), (target, "20261129-022850-002.md")}
-    assigned = progress_evidence.Assignments(
-        complete=True,
-        live_sessions=frozenset({previous}),
-        repository_sessions={"repo-dotfiles-2": {previous}},
-        pending_by_parent={previous: items},
-    )
-
-    def inspect():
-        return progress_self_check.transfers(tmp_path, assigned, frozenset({target}), 3600.0, frozenset(items))
-
-    assert "旧担当が稼働中" in inspect()[0]
-    assigned.live_sessions = frozenset()
-    assert "終了・実受領の根拠未確認" in inspect()[0]
-    assigned.terminal_sessions.add(previous)
-    assert "移管未実行" in inspect()[0] and "実受領を未確認2件" in inspect()[0]
-    assigned.direct_selection.add(min(items))
-    assert "起動受付後の受領待ち1件" in inspect()[0]
-    assigned.direct_receipts.add(min(items))
-    assert "実受領を未確認1件" in inspect()[0]
-    assigned.direct_receipts.update(items)
-    assert not inspect()
-
-
 def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
     names = tuple(f"20261129-000000-{index:03}.md" for index in range(1, 8))
     target = "github.com/example/foo"

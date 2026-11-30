@@ -713,8 +713,6 @@ async def test_role_free_text_recovery_preserves_effort_once(
         ("exec.subagent.md", "状態: unfinished", False),
         ("exec.subagent.md", "状態: completed extra", False),
         ("add-wi.subagent.md", "状態: drafted", True),
-        ("repository-process.subagent.md", "状態: incomplete", True),
-        ("repository-process.subagent.md", "状態: pending", True),
         ("session-termination.subagent.md", "状態: incomplete", False),
     ],
 )

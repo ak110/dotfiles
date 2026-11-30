@@ -52,10 +52,8 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
         "old-effort",
     ],
 )
-async def test_repository_process_reply_after_role_model_change(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, phase: str
-) -> None:
-    role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "repository-process.subagent.md")
+async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, phase: str) -> None:
+    role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "session-termination.subagent.md")
     assert role is not None
     allowed = phase in {"registry-explicit", "explicit", "unchanged", "effort-changed", "registry-effort-changed"}
     monkeypatch.setenv(
@@ -76,7 +74,7 @@ async def test_repository_process_reply_after_role_model_change(
         whole.write_text("# 全体作業契約\n", encoding="utf-8")
         _, generated, _, _ = launch_requests.task_document_request(
             str(role),
-            {"引き継ぎ記録先": str(tmp_path / "handoff.md")},
+            {"bump種別": "bump不要", "引き継ぎ記録先": str(tmp_path / "handoff.md")},
             whole_contract_path=str(whole),
         )
         session.prompt = launch_requests.with_launcher_record(
@@ -136,7 +134,7 @@ async def test_repository_process_reply_after_role_model_change(
 @pytest.mark.parametrize("broken", ["codex:astra/medium", "codex:sol/xhigh"])
 @pytest.mark.parametrize("matching_first", [False, True])
 def test_available_role_candidate_survives_other_catalog_failure(monkeypatch, tmp_path, broken, matching_first):
-    role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "repository-process.subagent.md")
+    role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "exec.subagent.md")
     assert role is not None
     active = "codex:sol/medium"
     candidates = [active, broken] if matching_first else [broken, active]

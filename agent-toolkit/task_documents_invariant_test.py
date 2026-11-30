@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 import pytest
-from agent_toolkit._agents_server import launch_prompts, launch_requests, result_contract, state
+from agent_toolkit._agents_server import launch_prompts, result_contract, state
 from agent_toolkit._common import task_documents
 from agent_toolkit._testing.task_document_contract import validate_frontmatter
 
@@ -87,34 +86,3 @@ def test_role_documents_have_no_bare_return_line_examples() -> None:
             if bare_label_line.match(line) and not line.startswith("方針: "):
                 offending.append(f"{path.name}:{lineno}: {line}")
     assert not offending
-
-
-@pytest.mark.parametrize("grouped", [False, True])
-def test_repository_process_public_request_accepts_single_and_group(tmp_path: Path, grouped: bool) -> None:
-    target = {
-        "target_repo": "example.test/team/one",
-        "worktree": str(tmp_path / "one"),
-        "candidate_file": str(tmp_path / "candidate.jsonl"),
-        "readiness": "ready",
-        "lane_limit": "1",
-        "lane_session_id": "test-lane-session",
-    }
-    params = {"引き継ぎ記録先": str(tmp_path / "handoff.md")}
-    source = tmp_path / "repositories.json"
-    if grouped:
-        targets = [target, {**target, "target_repo": "example.test/team/two", "worktree": str(tmp_path / "two")}]
-        source.write_text(json.dumps(targets), encoding="utf-8")
-        params["repositories"] = str(source)
-    else:
-        params.update(target)
-    role = _PLUGIN_ROOT / "skills/atk-mode/roles/repository-process.subagent.md"
-    whole = tmp_path / "work-contract.md"
-    whole.write_text("目的: 対象別の公開入力を保持する\n", encoding="utf-8")
-    model, prompt, mode, _handoff = launch_requests.task_document_request(str(role), params, whole_contract_path=str(whole))
-    assert (model, mode) == ("execute", "delegate")
-    if grouped:
-        assert f"repositories: {source}" in prompt
-        assert "target_repo: example.test/team/one" not in prompt
-    else:
-        assert "target_repo: example.test/team/one" in prompt
-        assert "candidate_file:" in prompt and "lane_session_id: test-lane-session" in prompt
