@@ -5,6 +5,7 @@ import hashlib
 import json
 import pathlib
 import re
+from collections.abc import Iterator
 
 import pytest
 from agent_toolkit._common import skill_modes
@@ -192,13 +193,23 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     return f"{location} 参照先が存在しない: {reference}。現行のパスへ置き換える。"
 
 
+_REFERENCE_SHARDS = 4
+
+
 @pytest.mark.cpu_limit(
-    4.5, reason="配布規範の全参照を実ファイルへ解決し、欠落と曖昧さを検出する全量検査が必要（Linux CI CPU2.004秒）"
+    2.0, reason="配布規範の全参照の1/4を実ファイルへ解決し、欠落と曖昧さを検出する全量検査の1片（全体でLinux CI CPU2.004秒）"
 )
-def test_agent_toolkit_references_resolve() -> None:
+@pytest.mark.parametrize("shard", range(_REFERENCE_SHARDS))
+def test_agent_toolkit_references_resolve(shard: int) -> None:
+    """追跡する全ファイルの参照が実在する資源へ解決する。参照元を分けた1片を検査する。  pyfltr: allow-comment
+
+    全量を1つの試験で検査すると約1,300のテストのAST解析で単独3〜4秒かかり、負荷下で10秒の上限を超えた。
+    既知の失効参照の数を含めて判定は参照元のファイルごとに閉じるため、参照元を分けても検査する内容は変わらない。
+    """
     root = pathlib.Path(__file__).resolve().parent
-    sources = _tracked_source_paths(root)
-    assert any(path.parts[0] == ".claude" for path in sources)
+    all_sources = _tracked_source_paths(root)
+    assert any(path.parts[0] == ".claude" for path in all_sources)
+    sources = all_sources[shard::_REFERENCE_SHARDS]
     unresolved = [
         _reference_diagnostic(root, source, reference)
         for reference, source in dict.fromkeys(_unresolved_references(root, sources))
@@ -349,10 +360,21 @@ def _is_test_code(relative: pathlib.Path) -> bool:
     return relative.suffix == ".py" and (relative.name.endswith("_test.py") or "_testing" in relative.parts)
 
 
+def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """入れ子の文を全て返す。docstringを持つ定義は文にしか現れないため、式の部分木は辿らない。  pyfltr: allow-comment"""
+    for node in body:
+        yield node
+        for field in ("body", "orelse", "finalbody"):
+            yield from _statements(getattr(node, field, []))
+        for clause in (*getattr(node, "handlers", []), *getattr(node, "cases", [])):
+            yield from _statements(clause.body)
+
+
 def _docstrings(content: str) -> str:
+    module = ast.parse(content)
     return "\n".join(
         ast.get_docstring(node) or ""
-        for node in ast.walk(ast.parse(content))
+        for node in (module, *_statements(module.body))
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
     )
 
