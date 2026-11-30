@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._agents_server import plugin_root
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import plugin_root_leases, state_paths
+from agent_toolkit._common import plugin_environment, plugin_root_leases, state_paths
 
 
 def _source(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -122,6 +122,16 @@ def test_independent_versioned_source_reuses_the_held_copy(tmp_path):
     assert first == second and first != source
     with plugin_root_leases.plugin_root_lock(first.parent):
         assert plugin_root_leases.plugin_root_in_use(first.parent)
+
+
+def test_independent_copy_leaves_the_launch_uv_cache_behind(tmp_path):
+    source = _source(tmp_path).rename(tmp_path / "checkout" / "1.0.0")
+    cache = source / plugin_environment.LAUNCH_UV_CACHE
+    cache.mkdir()
+    (cache / "entry").write_text("cached", encoding="utf-8")
+    copied = plugin_root.resolve_stable_plugin_root(source, independent=True)
+    assert copied != source and (copied / "content.py").is_file()
+    assert not (copied / plugin_environment.LAUNCH_UV_CACHE).exists()
 
 
 @pytest.mark.parametrize("reclaim", ["release", "sweep"])

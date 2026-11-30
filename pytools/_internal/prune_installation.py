@@ -10,7 +10,6 @@ import datetime
 import enum
 import json
 import logging
-import math
 import os
 import shutil
 import subprocess
@@ -579,33 +578,12 @@ def _clean_uv_cache(uv: Path) -> None:
     cache = Path(resolved.stdout.strip())
     if not resolved.stdout.strip() or not cache.is_absolute():
         raise ValueError("uv cache dirが絶対パスを返しませんでした")
-    key = os.path.normcase(str(cache.resolve()))
-    state = _state_directory() / "uv-cache-clean.json"
     try:
-        successes = json.loads(state.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        successes = {}
-    except ValueError as error:
-        raise ValueError(f"uv全消去の成功記録が不正です: {state}: {error}") from error
-    if not isinstance(successes, dict) or any(
-        not isinstance(name, str) or type(value) not in (int, float) or not math.isfinite(value) or value < 0
-        for name, value in successes.items()
-    ):
-        raise ValueError(f"uv全消去の成功記録が不正です: {state}")
-    now = time.time()
-    last = successes.get(key)
-    clean = last is None or now - last >= 30 * 86400
-    try:
-        _command([str(uv), "cache", "clean" if clean else "prune"])
+        _command([str(uv), "cache", "prune"])
     except _InUseError:
         if sys.platform == "linux":
             _log_uv_lock_holders(cache / ".lock")
         raise
-    if clean:
-        successes[key] = time.time()
-        state.parent.mkdir(parents=True, exist_ok=True)
-        if not common.atomic_write_json(state, successes, tag="prune"):
-            raise OSError(f"uv全消去の成功日時を保存できません: {state}")
 
 
 def _log_uv_lock_holders(lock: Path) -> None:

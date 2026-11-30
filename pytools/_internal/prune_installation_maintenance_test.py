@@ -34,33 +34,24 @@ _UV_CACHE_MAINTENANCE = ["uv-cache-maintenance"]
 _HOLDER_SCRIPT = "import sys; print('ready', flush=True); sys.stdin.read()"
 
 
-def test_full_cache_cleanup_tracks_success_per_root_and_30_day_boundary(tmp_path, monkeypatch):
+def test_uv_cache_is_pruned_every_time_and_never_wiped(tmp_path, monkeypatch):
     _, calls = prepare(tmp_path, monkeypatch, "full")
-    now = 10000000.0
-    monkeypatch.setattr(prune_installation.time, "time", lambda: now)
     completed = (prune_installation.MaintenanceResult.COMPLETED, "")
     assert prune_installation.clean_uv_cache() == completed
-    assert calls.count(["/fixture/uv", "cache", "clean"]) == 1
     assert prune_installation.clean_uv_cache() == completed
-    now += 29 * 86400
-    assert prune_installation.clean_uv_cache() == completed
-    assert calls.count(["/fixture/uv", "cache", "clean"]) == 1
     assert calls.count(["/fixture/uv", "cache", "prune"]) == 2
-    now += 86400
-    assert prune_installation.clean_uv_cache() == completed
-    assert calls.count(["/fixture/uv", "cache", "clean"]) == 2
+    assert not any(command[1:] == ["cache", "clean"] for command in calls)
     assert not any("--force" in command for command in calls if "uv" in command[0])
 
 
 @pytest.mark.parametrize("locked", [False, True])
-def test_uv_cleanup_failure_preserves_success_time(tmp_path, monkeypatch, locked):
-    """競合は保留、それ以外は失敗として区別し、どちらも成功日時を記録せず次回に全消去を再試行する。"""
+def test_uv_cleanup_failure_is_retried_on_the_next_update(tmp_path, monkeypatch, locked):
     _, calls = prepare(tmp_path, monkeypatch, "full")
     normal = common.run_subprocess
     failing = True
 
     def execute(command, **kwargs):
-        if command[1:] == ["cache", "clean"] and failing:
+        if command[1:] == ["cache", "prune"] and failing:
             calls.append(command)
             return subprocess.CompletedProcess(command, 2, "", "when waiting for lock on cache" if locked else "failed")
         return normal(command, **kwargs)
@@ -71,7 +62,7 @@ def test_uv_cleanup_failure_preserves_success_time(tmp_path, monkeypatch, locked
     assert result is (results.DEFERRED if locked else results.FAILED)
     failing = False
     assert prune_installation.clean_uv_cache()[0] is results.COMPLETED
-    assert calls.count(["/fixture/uv", "cache", "clean"]) == 2
+    assert calls.count(["/fixture/uv", "cache", "prune"]) == 2
 
 
 @pytest.mark.windows
@@ -126,7 +117,6 @@ def test_update_does_not_wait_for_uv_cache_in_use(tmp_path, monkeypatch, host_en
         time.sleep(0.2)
     assert record.exists(), "独立プロセスが30秒以内に結果を記録しなかった"
     assert json.loads(record.read_text(encoding="utf-8"))["result"] == "completed"
-    assert os.path.normcase(str(cache.resolve())) in json.loads(state_path("uv-cache-clean.json").read_text(encoding="utf-8"))
     assert not marker.exists()
     # 独立プロセスは記録の後もuv以外の整理とMCPの事前構築を続ける。どちらもこの試験の対象外で、
     # 所要は実行環境の負荷と導入済みのツールで変わる（Windows CIで記録の後20秒を超えた）。
@@ -211,17 +201,6 @@ def test_npm_failure_is_reported_next_update_even_when_uv_defers(tmp_path, monke
     with caplog.at_level(logging.INFO):
         assert prune_installation.run().failure is None
     assert "mise・npm・pnpmのキャッシュ整理は完了" in caplog.text
-
-
-def test_corrupt_clean_record_is_reported_with_its_path(tmp_path, monkeypatch):
-    """全消去の成功記録が壊れると整理は毎回失敗するため、次の更新は記録のパスを示して失敗を返す。"""
-    prepare(tmp_path, monkeypatch, "full")
-    state = state_path("uv-cache-clean.json")
-    state.parent.mkdir(parents=True, exist_ok=True)
-    state.write_text("{", encoding="utf-8")
-    maintain(monkeypatch, tmp_path)
-    result = prune_installation.run()
-    assert result.failure is not None and str(state) in result.failure
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linuxのprocfsでロックの保持者を確認する")

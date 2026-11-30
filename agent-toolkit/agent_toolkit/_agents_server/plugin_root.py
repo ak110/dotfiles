@@ -17,7 +17,7 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.plugin-root")
 
 
 STABLE_PLUGIN_ROOT_PREFIX = "agents-server-plugin-root"
-STABLE_PLUGIN_ROOT_EXCLUDED = (".venv", "__pycache__", ".git")
+STABLE_PLUGIN_ROOT_EXCLUDED = (".venv", "__pycache__", ".git", plugin_environment.LAUNCH_UV_CACHE)
 _stable_plugin_roots: dict[Path, Path] = {}
 _SHARED_MARKER = plugin_root_leases.SHARED_PLUGIN_ROOT_MARKER
 
