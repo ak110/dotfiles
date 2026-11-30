@@ -13,7 +13,6 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
-from agent_toolkit._atk.wi.mutations import result_commits, targets
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import _write_origin_review
@@ -31,7 +30,7 @@ from agent_toolkit.atk_test import _FIXED_DT, _GitCall, _make_subprocess_fake, _
 
 @pytest.mark.parametrize(
     "operation",
-    ["hold", "unhold", "start-processing", "dependencies", "cooldown", "target-repo", "batch", "result", "rewrite"],
+    ["hold", "unhold", "start-processing", "dependencies", "cooldown", "target-repo", "batch", "result"],
 )
 def test_public_append_survives_following_updates(
     tmp_path: pathlib.Path,
@@ -83,26 +82,16 @@ def test_public_append_survives_following_updates(
         with pytest.raises(SystemExit) as changed:
             atk.main(["wi", "adopt", path.name, "--note", "終了結果"], home=tmp_path)
         assert changed.value.code == 0
-        if operation == "rewrite":
-            text = path.read_text(encoding="utf-8")
-            text += "- 対応commit: aaaaaaa\n- 対応commit件名: 旧件名\n"
-            path.write_text(text, encoding="utf-8")
-            monkeypatch.setattr(result_commits, "resolve_repo_id", lambda _value: "github.com/example/foo")
-            monkeypatch.setattr(targets, "resolve_commit", lambda *_args: wi_entries.CommitMetadata("bbbbbbb", "新件名"))
-            result_commits.rewrite_adopted_commits(
-                notes, worktree=tmp_path, filenames={path.name}, rewrite={"a" * 40: "b" * 40}
-            )
     saved = path.read_text(encoding="utf-8")
     assert original_body in saved
     metadata = frontmatter_parser.parse_frontmatter(saved)
     assert metadata is not None
-    if operation in {"hold", "unhold", "start-processing", "result", "rewrite"}:
+    if operation in {"hold", "unhold", "start-processing", "result"}:
         expected_state = {
             "hold": "hold",
             "unhold": "inbox",
             "start-processing": "processing",
             "result": "adopted",
-            "rewrite": "adopted",
         }[operation]
         assert metadata[0]["state"] == expected_state
     elif operation == "dependencies":
@@ -113,9 +102,6 @@ def test_public_append_survives_following_updates(
         assert metadata[0]["target_repo"] == "github.com/example/bar"
     elif operation == "batch":
         assert saved == original
-    if operation == "rewrite":
-        assert "- 対応commit: bbbbbbb\n- 対応commit件名: 新件名\n" in saved
-        assert "- 対応commit: aaaaaaa" not in saved
     capsys.readouterr()
     with pytest.raises(SystemExit) as shown:
         atk.main(["wi", "show", path.name, "--skip-pull"], home=tmp_path)

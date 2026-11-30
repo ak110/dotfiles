@@ -38,7 +38,6 @@ WIの要求内で編集先を加える判断と、要求を超える場合の通
    実装を伴う項目は手順2〜4へ進み、実装やマージを伴わない項目は採否を確定して手順5へ進む。
 2. 実装: 公開された呼び出し手段、入力・初期状態、期待結果、検出したい失敗を実装前に定める（`agent-basics:check-execution/references/acceptance-scenarios.md`）。
    同じファイル・節・主題を変えるAWIは調査・編集・検証・レビューをまとめ、commitは実装単位で切る。
-   複数WIへの対応は`agent-toolkit:atk-mode/references/commit-wi-records.md`に従う。
    - 実行単位、受入確認と通常検証の使い分け、起動形は`agent-toolkit:atk-mode/playbooks/verification.md`で決める。
      規範の試行・検証資源の分離・常駐サービスの公開前観測は`agent-toolkit:atk-mode/references/workflow-phases.md`で該当する条件を使う。
    - レーンで試験用のComposeや一時コンテナーを使うなら、起動前に`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「試験用コンテナーの引き継ぎ」で対象の識別と回収方法を記録する。

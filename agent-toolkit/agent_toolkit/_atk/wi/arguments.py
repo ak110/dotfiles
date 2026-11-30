@@ -106,7 +106,8 @@ def add_adopt_parser(sub: Any) -> None:
         action="append",
         default=None,
         help=(
-            "ローカルworktreeとrevisionを検証し、一意な長さの短縮OIDと件名を記録する。短縮OIDと完全OIDのどちらも受理する。"
+            '省略すると、対象リポジトリのgit log --grep "WI: <ファイル名>"で見つかったcommitを記録する（無ければ記録しない）。'
+            "指定時はローカルworktreeとrevisionを検証し、一意な長さの短縮OIDと件名を記録する。短縮OIDと完全OIDのどちらも受理する。"
             "worktreeまたはrevisionを解決できない場合は終了コード2で状態変更前に停止する。"
             "対象worktreeの絶対パスを--target-repoへ指定して再実行する。"
             "複数commitは--commitを反復指定する。--commit=VALUE形式で渡すことを推奨。"

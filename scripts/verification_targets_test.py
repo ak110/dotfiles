@@ -262,7 +262,6 @@ def test_individually_valid_norm_changes_fail_on_combined_tree(
                 "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
                 "verification": [[sys.executable, "-c", "pass"]],
-                "handoff": str(handoff),
             }
         ),
         encoding="utf-8",

@@ -87,7 +87,6 @@
     追加した分岐・検査・変数・設定・フォールバックを要求か観測した欠陥と照らし、対応の無いものを除く。
     判断には`agent-basics:writing-standards/references/implementation-time.md`「コードの簡潔さ」を使う。
     依頼で除外された対象を変更・再実行していないことは、`agent-toolkit:atk-mode/playbooks/delegation-receiving.md`「終了と報告内容の確認」の表の証拠で確かめる。
-    実装、レビュー修正、CI修正の各commitの対応は`agent-toolkit:atk-mode/references/commit-wi-records.md`「WI実装commitの対応」で記録する。
 20. `agent-toolkit:atk-mode/playbooks/review-fix.md`「返却前の確認」を行い、結果を`agent-toolkit:atk-mode/roles/exec.subagent.md`「出力」の`実装完了`の形式でまとめる。
     レーン担当とsingle-laneのメインは、これを自分が実行レビューを起動する入力に使い、`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「継続する工程」手順3へ進む（レーン担当はメインへ送らない）。
     委譲されて実装した担当（`CI修正担当`など）は、この形式を起動した担当へ返す。
@@ -122,7 +121,7 @@
   レーンが所有の対応表を確定し、確定済みのレーンのcommitから各資源を作り、各worktreeの書き込み担当は1人とする。
   各担当は自分のworktreeでcommitし、Gitフックを通して、フックの生成物を同じcommitへ含める。
   粒度と同時数に固定の上限は置かず、`agent-toolkit:atk-mode/playbooks/delegation.md`「委譲単位の確定」で決め、契約で関係する出力元と期待するテストは同じ群に置く。
-  レーンは担当の終了、clean、commit、差分、版付きの検証結果を確かめて順に統合し、前後のHEADを`agent-toolkit:atk-mode/references/commit-wi-records.md`「WI実装commitの対応」で記録する。
+  レーンは担当の終了、clean、commit、差分、版付きの検証結果を確かめて順に統合する。
   統合の後は重複する生成物を原本から同期し、対象語の残存、直接影響範囲、変更範囲の検証を終えて、一時のworktreeとbranchを回収する。
   OIDが変わっただけで検証の記録を捨てず、結果が変わりうる項目と統合後に初めて成り立つ項目だけを観測し直す。
   群ごとのレビューの開始と群をまたぐ検収は、`agent-toolkit:atk-mode/playbooks/process-wi-lanes.md`「統合とAWI終了」の手順1にある。

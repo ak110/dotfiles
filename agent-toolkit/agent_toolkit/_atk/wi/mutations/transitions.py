@@ -197,7 +197,7 @@ def transition_entries(
             force=force,
         )
         commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = (
-            commit_values_by_path(paths, commit, local_worktree)
+            commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
             if action in {"adopt", "reject"}
             else {path: None for path in paths}
         )
@@ -252,7 +252,7 @@ def _report_user_fields(private_notes: pathlib.Path, filenames: list[str]) -> No
 
 def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "adopt")
-    local_worktree = candidate_local_worktree(_single_target_repo(args.target_repo)) if args.commit is not None else None
+    local_worktree = candidate_local_worktree(_single_target_repo(args.target_repo))
     inbox_with_commit: list[str] = []
     filenames = transition_entries(
         private_notes,

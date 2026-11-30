@@ -461,7 +461,7 @@ def test_string_system_exit_is_reported_as_failure_with_next_action(
     assert "atk run-script plan-check -- --help" in lines[1]
 
 
-@pytest.mark.parametrize("operation", ["create", "check", "progress", "commits", "rewrite"])
+@pytest.mark.parametrize("operation", ["create", "check", "progress"])
 def test_processing_list_run_script_name_uses_same_entry_as_legacy_name(operation: str) -> None:
     parser = argparse.ArgumentParser()
     run_script.build_parser(parser)

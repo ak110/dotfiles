@@ -109,10 +109,7 @@ CI成功済みの前回の公開の反映が未完了なら、候補や新規差
 4. 対象リポジトリの規範がセッションの終了工程と同じ時機に固有の追跡先への記録を求める場合は、その記録を終えてから終わる。
 5. 公開中の公開単位に含まれるレーンの専用worktreeとbranchだけを、公開の検収後まで保持する。
    公開中もworktreeの作成を止めず、他のレーンの回収は`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「レーンworktreeの扱い」に従う。
-6. 統合後の履歴書換えに合わせる担当は、取得した処理対象WI一覧と付属記録を更新し、元の保存先へ保存し直す。
-   手順は`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「WI実装commitの対応の継承」に従い、成功と警告を検収してから公開担当を起動する。
-   同じ`atk run-script wi-processing-list-rewrite`の処理が、統合時に採否を確定したAWIの対応commitと件名も新しいcommitへ付け替える。
-   通常のレーンの統合はOIDを保つmergeなので、この追随の対象外である。
+6. 統合後に履歴を書き換える担当は、`agent-toolkit:atk-mode/playbooks/history-rewrite.md`に従い、commitの`WI:`行を保って公開担当を起動する。
 7. 生成物を同期し、リリースの検査がバージョン更新を求める公開先へ出す時だけ、`agent-toolkit:atk-mode/playbooks/publish.md`「バージョンと生成物」に従って採番する。
    採番が必要なら、統括が採番と生成物の同期を1つのcommitとして検証し、`atk lane integrate`で直列統合して検証証拠を公開担当へ渡す。
    公開の実行と委譲・検収は`agent-toolkit:atk-mode/roles/session-termination.parent.md`に従う。

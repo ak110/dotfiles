@@ -64,3 +64,47 @@ def test_commit_transition_from_outside_worktree(
         assert source.read_text(encoding="utf-8") == original
         assert not (notes / "adopted/entry.md").exists()
         assert not (notes / "rejected/entry.md").exists()
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("trailer", [True, False])
+def test_adopt_without_commit_records_commit_found_by_wi_trailer(
+    trailer: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = tmp_path / "notes"
+    target = tmp_path / "target"
+    for directory in (notes, target):
+        directory.mkdir()
+        git_repository.init_repository(directory, initial_branch="main")
+    source = notes / "2026/10/entry.md"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\nsource: test\n---\n\n要求\n",
+        encoding="utf-8",
+    )
+    git_repository.git_output(notes, "add", ".")
+    git_repository.git_output(notes, "commit", "-q", "-m", "base")
+    (target / "content.txt").write_text("反映済み\n", encoding="utf-8")
+    git_repository.git_output(target, "add", ".")
+    message = "feat: 要求を反映する\n\nWI: entry.md" if trailer else "feat: 要求を反映する\n\nWI: other.md"
+    git_repository.git_output(target, "commit", "-q", "-m", message)
+    git_repository.git_output(target, "remote", "add", "origin", "https://github.com/example/target.git")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+
+    with pytest.raises(SystemExit) as captured:
+        atk.main(
+            [
+                "wi",
+                "adopt",
+                "entry.md",
+                "--target-repo",
+                str(target),
+                "--effect-check=not_required",
+                "--effect-check-reason=確認不要",
+            ],
+            home=tmp_path,
+        )
+
+    assert captured.value.code == 0, capsys.readouterr()
+    text = source.read_text(encoding="utf-8")
+    assert ("- 対応commit件名: feat: 要求を反映する" in text) is trailer

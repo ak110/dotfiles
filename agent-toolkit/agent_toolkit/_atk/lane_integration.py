@@ -36,7 +36,6 @@ def _update_target(
             current = _lane_records.git(target, "rev-parse", "HEAD")
             if current != expected:
                 return {"expected": expected or "", "actual": current}
-        _lane_integration_input.validate_adopt_commits(manifest, worktree)
         if not args.no_merge:
             if _lane_records.git(worktree, "rev-parse", "HEAD") != state["new_head"]:
                 raise ValueError("検証済みHEADが変わっている")
@@ -110,7 +109,6 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         ):
             if state.get("new_head"):
                 _lane_records.git(worktree, "merge-base", "--is-ancestor", state["new_head"], reviewed)
-            _lane_integration_input.check_legacy_mapping(state, manifest, worktree)
 
             record["previous_integration"] = state
             state = None
@@ -128,7 +126,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                 _lane_records.save(path, record)
             elif state["phase"] != "finalized":
                 raise ValueError(
-                    "統合途中の入力が異なる。Git統合前の検証argv・最終化argv・handoffの是正は--restart-reviewで再開する。"
+                    "統合途中の入力が異なる。Git統合前の検証argv・最終化argvの是正は--restart-reviewで再開する。"
                     "現在HEADを--reviewed-headへ渡し、merge結果を再検証する。"
                     "未完了の最終化argvだけの補完は--amend-finalizationを指定する"
                 )
@@ -208,12 +206,7 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                             timeout=record["procedure_timeout"],
                         )
             if not manifest["plans"] and "wi-review-archive" not in state["completed"]:
-                plans_wi_review.archive_lane_review(
-                    record["initial_head"],
-                    [row["name"] for row in manifest["wis"]],
-                    pathlib.Path(manifest["handoff"]) if "handoff" in manifest else None,
-                    require_mapping=not args.no_merge,
-                )
+                plans_wi_review.archive_lane_review(record["initial_head"], [row["name"] for row in manifest["wis"]])
                 state["completed"].append("wi-review-archive")
                 _lane_records.save(path, record)
             processed = _lane_integration_input.processed_wis(manifest)

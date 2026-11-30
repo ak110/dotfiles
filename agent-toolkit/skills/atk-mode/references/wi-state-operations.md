@@ -24,8 +24,7 @@ WIを取得・移管・保留・終了する担当は、実行前に状態と所
 
 同じ遷移、メモ、commit、対象リポジトリで終了できる複数の項目は、個別に確かめたファイル名を並べて1回の`atk wi adopt <ファイル名>...`か`atk wi reject <ファイル名>...`で終了する。
 効果確認を指定する採用をまとめるには[効果確認](effect-records.md)の判定と理由もそろえる。
-実装commitの対応記録の保存、取得、補完は`agent-toolkit:atk-mode/references/commit-wi-records.md`「WI実装commitの対応」に従う。
-終了後に履歴を書き換える時は`plan-rewrite`で対応commitと件名を付け替え、採否の結果と処理日時は保つ。
+`--commit`は任意で、省略すると対象リポジトリの`git log --grep "WI: <ファイル名>"`で見つかったcommitの短縮OIDと件名が処理結果へ自動で記録される（見つからなければ記録なしで成功する）。
 
 ## 保留と本文修正
 

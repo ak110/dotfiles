@@ -14,7 +14,7 @@ from agent_toolkit._atk.wi.constants import normalized_wi_type
 from agent_toolkit._common import private_notes, runtime_environment, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
-from agent_toolkit._plan import commit_mapping, review_contract
+from agent_toolkit._plan import related_wis, review_contract
 
 
 def _material_error(name: str, reason: str) -> ActionableError:
@@ -371,7 +371,7 @@ def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
     names: set[str] = set()
     if plan := params.get("計画"):
         for path in _material_paths("計画", plan):
-            names.update(commit_mapping.plan_allowed_wis(path.read_text(encoding="utf-8"), path))
+            names.update(related_wis.plan_related_wis(path.read_text(encoding="utf-8"), path))
     record = params.get("WI記録", "")
     if record and "\n" not in record and pathlib.Path(record).is_absolute():
         record = _material_paths("WI記録", record)[0].read_text(encoding="utf-8")

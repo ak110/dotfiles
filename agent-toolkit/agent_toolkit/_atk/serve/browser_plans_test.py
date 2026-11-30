@@ -570,14 +570,12 @@ async def test_plan_wi_links_open_here_and_support_middle_click(screen_harness: 
 @pytest.mark.parametrize("width", [390, 1280])
 @pytest.mark.parametrize("path", ["/plans", "/wi-processing-lists"])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_wi_list_plan_opens_related_wi_and_commit_record(screen_harness: _ScreenHarness, width: int, path: str) -> None:
+async def test_wi_list_plan_opens_related_wi(screen_harness: _ScreenHarness, width: int, path: str) -> None:
     notes = screen_harness.root.parent
     filename = "20261011-203736-001.md"
     heading = "関連WIを開いたときに読む本文"
     _entry_path(notes, filename).write_text(f"---\ntype: awi\nstate: inbox\n---\n\n# {heading}\n", encoding="utf-8")
     screen_harness.plan_path.write_text(plan_fixture.wi_list_plan(repo=notes, related_wi=((filename, ""),)), encoding="utf-8")
-    record = json.dumps({"wi": filename, "commit": "<b>synthetic</b>"})
-    screen_harness.plan_path.with_suffix(".wi-commits.jsonl").write_text(record + "\n", encoding="utf-8")
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 844})
     await page.goto(screen_harness.base_url + path + "?host=browser-test&path=plan.md")
@@ -590,9 +588,6 @@ async def test_wi_list_plan_opens_related_wi_and_commit_record(screen_harness: _
     await expect(page.get_by_role("dialog").get_by_role("heading", name=heading)).to_be_visible()
     await page.keyboard.press("Escape")
     await expect(link).to_be_focused()
-    await preview.get_by_role("link", name="WI・実装commitの対応記録").click()
-    await expect(preview.locator("pre")).to_have_text(record)
-    await expect(preview.locator("pre b")).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")

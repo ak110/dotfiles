@@ -130,7 +130,7 @@
      初回が計画だけの時も契約を作り、更新をまとめた新版を`review_contract: <絶対パス>`で渡す。
    - 手順「起動」の1で返却を原本とした場合は、今回の`対象HEAD`に対応する`検証結果の返却原本`を`extra_params`に渡す。
      引き継ぎ記録から読める場合は省く。
-   - 前回の後に履歴を書き換えたら、`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「WI実装commitの対応の継承」が保存したJSONを`rewrite_map: <絶対パス>`で渡す（引き継ぎ再レビューでは`extra_params`）。
+   - 前回の後に履歴を書き換えたら、`atk run-script history-compare`が保存した対応表のJSONを`rewrite_map: <絶対パス>`で渡す（引き継ぎ再レビューでは`extra_params`）。
    - `画面差分: あり`で未起動のレビューには、修正返却の`同種の既存画面`を渡して初回を依頼する。
      既に判定を受けた範囲は、その担当が必要と明示した時だけ再レビューする。
 6. レビュー担当が「不要」とした範囲は、`agent-basics:review-standards/references/reviewee.md`「方式見直しと再レビュー」に従い、評価の前提を修正後も保つか確かめる。

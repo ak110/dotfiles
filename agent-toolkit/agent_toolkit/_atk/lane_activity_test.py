@@ -413,7 +413,7 @@ def test_integrate_ignores_session_in_nested_lane_worktree(
     handoff.touch()
     manifest = tmp_path / "integration.json"
     manifest.write_text(
-        json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], "handoff": str(handoff)}),
+        json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]}),
         encoding="utf-8",
     )
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["initial_head"]))
@@ -435,7 +435,7 @@ def test_integrate_ignores_session_in_target_outside_nested_worktree(
     handoff.touch()
     manifest = tmp_path / "integration.json"
     manifest.write_text(
-        json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], "handoff": str(handoff)}),
+        json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}]}),
         encoding="utf-8",
     )
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["initial_head"]))

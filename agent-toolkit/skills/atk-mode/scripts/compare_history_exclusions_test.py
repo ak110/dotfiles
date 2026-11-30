@@ -4,8 +4,7 @@ import json
 import pathlib
 
 import pytest
-from agent_toolkit._plan import commit_mapping
-from agent_toolkit._testing.history_compare_support import _commit, _commit_files, _compare, _git, _rewrite_records
+from agent_toolkit._testing.history_compare_support import _commit, _commit_files, _compare, _git
 from agent_toolkit._testing.history_compare_support import _repo as _repo
 
 _EXCLUDED_PATH = "data [ab].txt"
@@ -102,32 +101,3 @@ def test_exclude_path_is_rejected_for_other_operations(
     assert _compare(repo, output, "amend", (base, old_head, base, old_head), "--exclude-path", old_head, "first.txt") == 1
     assert not output.exists()
     assert "--exclude-path" in capsys.readouterr().err
-
-
-@pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.cpu_limit(
-    1.0,
-    reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.400秒。"),
-)
-def test_excluded_mapping_is_consumed_by_public_record_command(
-    repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "private-notes"))
-    wi = "20261009-043608-001.md"
-    plan = tmp_path / "09-excluded-1a2b.md"
-    plan.write_text(
-        "# 計画\n\n## 概要\n\n### 計画メタ情報\n\n- 関連WI:\n"
-        f"  - {wi}: 対応\n\n## 進捗ログ\n\n| 日時 | 完了した工程 | 結果・特記事項 |\n"
-        "| --- | --- | --- |\n",
-        encoding="utf-8",
-    )
-    bases, first, target = _separated_series(repo, "none")
-    commit_mapping.append_event(plan, {"commit": first, "awi": [wi]})
-    mapping = tmp_path / "excluded-map.json"
-    assert _compare(repo, mapping, "rebase", bases, "--exclude-path", first, _EXCLUDED_PATH) == 0
-    before = mapping.read_bytes()
-    assert _rewrite_records(repo, bases[1], mapping, plan) == 0
-    events = commit_mapping.read_events(plan, plan.read_text(encoding="utf-8"))
-    assert commit_mapping.get_commits(repo, events, [wi], {wi}) == {wi: [_git(repo, "rev-parse", "--short", target)]}
-    assert mapping.read_bytes() == before
-    capsys.readouterr()
