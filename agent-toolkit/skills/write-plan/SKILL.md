@@ -114,7 +114,7 @@ description: >
 | process-wiのレーン担当としての起動 | process-wiの「計画検査完了の通知」にある待機条件と、条件に応じた報告・通知・実装の手順 |
 
 実装に着手した後の本文の凍結と要件判断の記録は、`agent-toolkit:write-plan/references/plan-format.md`の「処理対象WI一覧の構成」に従う。
-中断からの再開は、引き継ぎ記録とcommit履歴から最後に完了した工程の次を選ぶ（レーンではprocess-wiの再開の手順）。
+中断からの再開は、引き継ぎ記録とcommit履歴から最後に完了した工程の次を選ぶ（レーンではprocess-wiの「再開」の手順）。
 
 ### 処理対象WI一覧の起草を始める条件
 
