@@ -14,9 +14,9 @@ from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_parents, session_watch
 from agent_toolkit._atk.serve.sessions_events import deliver_refresh, schedule_delivery
 from agent_toolkit._atk.serve.sessions_models import (
+    DETAIL_RECORD_BYTES,
     LOCAL_LIST_REUSE_SEC,
     MAX_LIST_ENTRIES,
-    MAX_RECORD_BYTES,
     SessionNotFoundError,
     SessionsContext,
     SessionSummary,
@@ -24,6 +24,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     _LocalListCache,
     _started_at,
     build_detail,
+    read_record_tail,
 )
 from agent_toolkit._common import session_cost_records, session_cost_slim, session_launchers
 from agent_toolkit._common.atomic_file import atomic_write
@@ -259,33 +260,32 @@ def is_local_record_path(context: SessionsContext, raw: str) -> bool:
 
 def _read_local_records(
     context: SessionsContext, engine: str, raw_path: str
-) -> tuple[pathlib.Path, list[dict[str, typing.Any]], int]:
+) -> tuple[pathlib.Path, list[dict[str, typing.Any]], int, int]:
     if engine not in {"claude", "codex"} or not is_local_record_path(context, raw_path):
         raise SessionNotFoundError(raw_path)
     return _read_record_file(raw_path)
 
 
-def _read_record_file(raw_path: str) -> tuple[pathlib.Path, list[dict[str, typing.Any]], int]:
+def _read_record_file(raw_path: str) -> tuple[pathlib.Path, list[dict[str, typing.Any]], int, int]:
     path = pathlib.Path(raw_path)
     try:
-        data = path.read_bytes()
+        data, omitted = read_record_tail(path)
     except FileNotFoundError as error:
         raise SessionNotFoundError(raw_path) from error
-    if len(data) > MAX_RECORD_BYTES:
-        raise SessionNotFoundError(f"{raw_path}（記録が大きすぎます）")
     records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"), include_positions=True)
-    return path, records, broken
+    return path, records, broken, omitted
 
 
 def read_local_detail(context: SessionsContext, engine: str, raw_path: str) -> dict[str, typing.Any]:
-    path, records, broken = _read_local_records(context, engine, raw_path)
+    path, records, broken, omitted = _read_local_records(context, engine, raw_path)
     subagents = session_record_format.claude_subagents(path) if engine == "claude" else None
 
     detail = build_detail(engine, records, broken_lines=broken, subagents=subagents, subagents_unavailable=False)
     detail["session_id"] = path.stem if engine == "claude" else session_record_format.codex_session_id(path)
     detail["host"] = context.hostname
     detail["path"] = raw_path
-    detail["started_at"] = _started_at(engine, records)
+    detail["omitted_bytes"] = omitted
+    detail["started_at"] = None if omitted else _started_at(engine, records)
     detail["session_name"] = (
         session_record_format.claude_session_name(records)
         if engine == "claude"
@@ -330,13 +330,16 @@ def estimate_local_family(
         size = path.stat().st_size
     except FileNotFoundError as error:
         raise SessionNotFoundError(raw_path) from error
-    if size > MAX_RECORD_BYTES:
-        raise SessionNotFoundError(f"{raw_path}（記録が大きすぎます）")
+    if size > DETAIL_RECORD_BYTES:
+        path, records, broken, omitted = _read_record_file(raw_path)
+        return session_cost_records.estimate_detail_family(
+            engine, path, records, include_descendants=False, broken_lines=broken + bool(omitted)
+        )
     slim_records = slim.records(raw_path)
     if slim_records is not None:
         records, broken = [record.entry for record in slim_records], 0
     else:
-        path, records, broken = _read_record_file(raw_path)
+        path, records, broken, _ = _read_record_file(raw_path)
     return session_cost_records.estimate_detail_family(
         engine,
         path,

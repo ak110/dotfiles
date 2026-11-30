@@ -42,8 +42,6 @@ from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-impor
 )
 from agent_toolkit._common.session_record_paths import codex_record_roots  # pylint: disable=wrong-import-position
 
-MAX_RECORD_BYTES = 64 * 1024 * 1024
-
 MAX_LIST_ENTRIES = 2000
 
 
@@ -221,9 +219,7 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
     if not _is_safe_record_path(raw):
         raise ValueError("invalid record path")
     path = pathlib.Path(raw)
-    data = path.read_bytes()
-    if len(data) > MAX_RECORD_BYTES:
-        raise ValueError(f"record too large: {len(data)} bytes")
+    data, omitted = sessions_models.read_record_tail(path)
     records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"))
     engine = (
         "codex"
@@ -232,6 +228,7 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
     )
     payload: dict[str, typing.Any] = {
         "data": base64.b64encode(data).decode("ascii"),
+        "omitted_bytes": omitted,
         "mtime_epoch": path.stat().st_mtime,
         # サブエージェント記録が無い場合も空のリストを返す。応答が本欄を持つこと自体を、
         # 本欄を返さない旧版のヘルパーとサーバー側が区別する根拠とするためである。
@@ -240,8 +237,8 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
             engine,
             path,
             records,
-            include_descendants=True,
-            broken_lines=broken,
+            include_descendants=not omitted,
+            broken_lines=broken + bool(omitted),
         ),
     }
     if engine == "codex":
