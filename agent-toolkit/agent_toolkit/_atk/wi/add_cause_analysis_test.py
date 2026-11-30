@@ -165,16 +165,14 @@ def test_public_add_cause_analysis_format(
         if finished.value.code:
             raise SystemExit(finished.value.code)
 
+    run()
+    capture = capsys.readouterr()
+    assert "成功:" in capture.out
     if agent and diagnostic is not None:
-        with pytest.raises(SystemExit) as rejected:
-            run()
-        assert rejected.value.code != 0
-        err = capsys.readouterr().err
-        assert "原因分析の書式" in err
-        assert diagnostic in err
+        assert "原因分析の書式" in capture.err
+        assert diagnostic in capture.err
     else:
-        run()
-        assert "成功:" in capsys.readouterr().out
+        assert "原因分析の書式" not in capture.err
 
 
 @pytest.mark.parametrize("legacy", ["legacy_tables", "previous_table"])
@@ -208,7 +206,7 @@ def test_public_edit_keeps_saved_legacy_cause_table(
 
     err = capsys.readouterr().err
     if edit == "replace_cause_section":
-        assert finished.value.code != 0
+        assert finished.value.code == 0
         assert "原因分析を廃止した表で書いている" in err
     else:
         assert finished.value.code == 0, err
@@ -264,7 +262,7 @@ def test_add_accepts_undetermined_cause_in_awi(
     ],
     ids=["saved-table-row", "record-line"],
 )
-def test_add_rejects_undetermined_cause_in_uwi(
+def test_add_saves_undetermined_cause_in_uwi(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -274,18 +272,16 @@ def test_add_rejects_undetermined_cause_in_uwi(
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")
 
-    with pytest.raises(SystemExit) as exc_info:
-        add_cli.cmd_add(
-            _cmd_add_args(tmp_path, f"どちらを選ぶか？\n\n## 判断材料\n\n{material}", source="test", entry_type=WI_TYPE_UWI),
-            notes,
-            _FIXED_DT,
-            tmp_path,
-            matches_submit_bindings=lambda *_: False,
-        )
+    add_cli.cmd_add(
+        _cmd_add_args(tmp_path, f"どちらを選ぶか？\n\n## 判断材料\n\n{material}", source="test", entry_type=WI_TYPE_UWI),
+        notes,
+        _FIXED_DT,
+        tmp_path,
+        matches_submit_bindings=lambda *_: False,
+    )
 
-    assert exc_info.value.code == 1
-    assert "原因が未確定のまま保存しようとした" in capsys.readouterr().err
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+    assert "原因が未確定のまま保存しようとした" not in capsys.readouterr().err
+    assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
 @pytest.mark.parametrize(
@@ -382,7 +378,7 @@ _REPEATED_QUOTE = "過去に何度もしているという指摘も過去に何�
         ),
     ],
 )
-def test_public_add_requires_recurrence_line_when_quote_mentions_repetition(
+def test_public_add_warns_about_missing_recurrence_line_when_quote_mentions_repetition(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -390,7 +386,7 @@ def test_public_add_requires_recurrence_line_when_quote_mentions_repetition(
     *,
     rejected: bool,
 ) -> None:
-    """逐語引用が同じ問題の反復に触れるのに`再発:`の行が無い原稿は、エージェントの投入を止める。 pyfltr: allow-comment"""
+    """逐語引用が同じ問題の反復に触れるのに`再発:`の行が無い原稿は、投入時に警告する。 pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")
@@ -400,9 +396,7 @@ def test_public_add_requires_recurrence_line_when_quote_mentions_repetition(
     )
     args = _cmd_add_args(tmp_path, body, source="test", dry_run=True)
     if rejected:
-        with pytest.raises(SystemExit) as stopped:
-            _run_public_add(args, notes, _FIXED_DT, tmp_path)
-        assert stopped.value.code != 0
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
         err = capsys.readouterr().err
         assert any(
             text in err
@@ -456,7 +450,7 @@ def test_public_add_accepts_steady_behavior_wording_without_recurrence_line(
         "前にも言ったけど、また同じ間違いをしている。",
     ],
 )
-def test_public_add_requires_recurrence_line_for_repeated_complaints(
+def test_public_add_warns_about_missing_recurrence_line_for_repeated_complaints(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -469,9 +463,7 @@ def test_public_add_requires_recurrence_line_for_repeated_complaints(
     body = (
         f"# 同じ指摘の反復を減らす\n\n説明\n\n## 反映内容と反映先\n対象\n\n## ユーザー指摘の逐語引用\n\n```text\n{quote}\n```\n"
     )
-    with pytest.raises(SystemExit) as stopped:
-        _run_public_add(_cmd_add_args(tmp_path, body, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
-    assert stopped.value.code != 0
+    _run_public_add(_cmd_add_args(tmp_path, body, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     assert "反復の候補に当たるのに`再発:`の行が無い" in capsys.readouterr().err
 
 

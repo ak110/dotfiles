@@ -1,6 +1,6 @@
 import { expect, mock, test } from "claude-code/testing";
 
-for (const scenario of ["自動区切り", "本人による中断", "旧MCP"] as const) {
+for (const scenario of ["通常のターン終了", "本人による中断", "旧MCP"] as const) {
 test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
   const clock = mock.clock(on);
@@ -38,7 +38,7 @@ test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
   acknowledged = true;
   for await (const _chunk of $.turn.step({ ...step, turnId: "sub", agentId: "child" })) {}
   expect(aborted).toEqual([]);
-  if (scenario !== "自動区切り") {
+  if (scenario !== "通常のターン終了") {
     await $.turn.complete({ turnId: "main", isAborted: true, reason: "aborted", answer: "", durationMs: 0 });
     await $.turn.start({ turnId: "following", text: "別の依頼" });
     for await (const _chunk of $.turn.step({ ...step, turnId: "following" })) {}
@@ -49,9 +49,9 @@ test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
     return;
   }
   for await (const _chunk of $.turn.step(step)) {}
-  expect(aborted).toEqual(["main"]);
+  expect(aborted).toEqual([]);
   expect(commands).toEqual([]);
-  await $.turn.complete({ turnId: "main", isAborted: true, reason: "aborted", answer: "", durationMs: 0 });
+  await $.turn.complete({ turnId: "main", isAborted: false, reason: "answer", answer: "", durationMs: 0 });
   await clock.advance(0);
   expect(commands).toEqual(["mcp"]);
   expect(prompts.length).toBe(1);

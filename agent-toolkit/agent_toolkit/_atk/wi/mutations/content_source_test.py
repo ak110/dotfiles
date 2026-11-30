@@ -62,7 +62,6 @@ class TestNoninteractiveEdit:
                 "entry.md",
                 frontmatter="target_repo: github.com/example/foo\ntype: uwi\nquestion_type: yes-no" + source_line,
             )
-        original = path.read_text(encoding="utf-8")
         for name in _AGENT_ENVIRONMENT_VARIABLES:
             monkeypatch.delenv(name, raising=False)
         if agent_environment:
@@ -71,19 +70,12 @@ class TestNoninteractiveEdit:
         message = f"---\nsource: {replacement}\n---\n\n編集後"
         with pytest.raises(SystemExit) as edited:
             atk.main(_edit_body_args(tmp_path, path.name, message), home=tmp_path)
-        assert edited.value.code == (0 if accepted else 1)
-        saved = path.read_text(encoding="utf-8")
-        if accepted:
-            parsed = frontmatter_parser.parse_frontmatter(saved)
-            assert parsed is not None
-            assert parsed[0]["source"] == replacement
-            assert "編集後" in parsed[1]
-        else:
-            assert saved == original
-            error = capsys.readouterr().err
-            assert "human" in error
-            assert "起動中の作業かスキルの名前を指定する（プラグイン接頭辞を除く。" in error
-            assert "agent" in error
+        assert edited.value.code == 0
+        parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+        assert parsed is not None
+        assert parsed[0]["source"] == (replacement if accepted else "agent")
+        assert "編集後" in parsed[1]
+        assert ("として保存する" in capsys.readouterr().err) is not accepted
 
     def test_awi_body_updates_without_editor_and_preserves_metadata(
         self,
@@ -127,7 +119,7 @@ class TestNoninteractiveEdit:
 
     @pytest.mark.parametrize("source", [None, "test"])
     @pytest.mark.parametrize("replacement", ["", "''", "[]"])
-    def test_agent_environment_rejects_invalid_explicit_source_on_edit(
+    def test_agent_environment_normalizes_invalid_explicit_source_on_edit(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
@@ -137,7 +129,6 @@ class TestNoninteractiveEdit:
     ) -> None:
         notes = _setup_notes(tmp_path)
         path = _write_awi_file(notes, "fb-001.md", body="編集前", source=source)
-        original = path.read_text(encoding="utf-8")
         monkeypatch.setenv("AI_AGENT", "1")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         message = f"---\nsource: {replacement}\n---\n\n編集後"
@@ -145,13 +136,13 @@ class TestNoninteractiveEdit:
         with pytest.raises(SystemExit) as exc_info:
             atk.main(_edit_body_args(tmp_path, "fb-001.md", message), home=tmp_path)
 
-        assert exc_info.value.code == 1
-        assert path.read_text(encoding="utf-8") == original
-        error = capsys.readouterr().err
-        assert "frontmatter" in error
-        assert "--source" not in error
+        assert exc_info.value.code == 0
+        saved = path.read_text(encoding="utf-8")
+        assert f"source: {source or 'agent'}" in saved
+        assert "編集後" in saved
+        assert "として保存する" in capsys.readouterr().err
 
-    def test_agent_environment_rejects_source_removal_by_editor(
+    def test_agent_environment_restores_source_removed_by_editor(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
@@ -174,7 +165,7 @@ class TestNoninteractiveEdit:
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "edit", "fb-001.md"], home=tmp_path)
 
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == 0
         assert path.read_text(encoding="utf-8") == original
 
     def test_agent_environment_accepts_source_added_or_changed_by_edit(

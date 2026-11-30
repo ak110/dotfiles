@@ -20,13 +20,6 @@ _LAUNCH_UV_CACHE = ".launch-uv-cache"
 _UV_ARGUMENTS = ("--no-config", "--no-project", "--python", "3.15", "python")
 
 
-def message_precheck_command(python: str, arguments: Sequence[str]) -> list[str] | None:
-    directory = pathlib.Path(os.environ.get(HOOKS_ENV, ""))
-    if not directory.is_absolute():
-        return None
-    return [python, "-m", "agent_toolkit._hooks.git_commit_msg", "--precheck-before-slot", "--", *arguments]
-
-
 _HOOKS = (
     "applypatch-msg",
     "pre-applypatch",

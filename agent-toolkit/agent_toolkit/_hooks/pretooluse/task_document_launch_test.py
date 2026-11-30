@@ -53,25 +53,17 @@ def test_role_launch_hook_requires_same_named_inputs(tool_name: str, tmp_path: p
     assert result.returncode == 0
     assert not result.stderr
     specific = json.loads(result.stdout)["hookSpecificOutput"]
-    assert specific["permissionDecision"] == "deny"
-    assert "引き継ぎ記録先" in specific["permissionDecisionReason"]
-    assert "所有登録" in specific["permissionDecisionReason"]
+    assert specific.get("permissionDecision") != "deny"
+    assert "引き継ぎ記録先" in specific["additionalContext"]
+    assert "所有登録" in specific["additionalContext"]
     valid = prompt + f'引き継ぎ記録先: {tmp_path / "引継ぎ 記録.md"}\n書込担当一覧: ["session-main"]\n' + _lane_inputs(tmp_path)
-    result = _invoke_after_generic_reissue(tool_name, valid, tmp_path)
+    result = _invoke(tool_name, valid, tmp_path)
     assert result.returncode == 0 and not result.stderr
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
 
 
-def _invoke_after_generic_reissue(
-    tool_name: str, prompt: str, tmp_path: pathlib.Path, mode: str | None = None
-) -> subprocess.CompletedProcess[str]:
-    return _invoke(tool_name, prompt, tmp_path, mode, reissue_generic=tool_name in {"Agent", "Task"})
-
-
-def _invoke(
-    tool_name: str, prompt: str, tmp_path: pathlib.Path, mode: str | None = None, *, reissue_generic: bool = False
-) -> subprocess.CompletedProcess[str]:
+def _invoke(tool_name: str, prompt: str, tmp_path: pathlib.Path, mode: str | None = None) -> subprocess.CompletedProcess[str]:
     tool_input = {"prompt": prompt, "cwd": str(tmp_path), "model_type": "execute"}
     if mode is not None:
         tool_input["mode"] = mode
@@ -84,14 +76,7 @@ def _invoke(
         "session_id": session_id,
         "cwd": str(tmp_path),
     }
-    result = _run(payload, env_overrides=env)
-    if reissue_generic:
-        assert result.returncode == 0 and not result.stderr
-        specific = json.loads(result.stdout)["hookSpecificOutput"]
-        assert specific["permissionDecision"] == "deny"
-        assert "組み込みの汎用定義" in specific["permissionDecisionReason"]
-        result = _run(payload, env_overrides=env)
-    return result
+    return _run(payload, env_overrides=env)
 
 
 @pytest.mark.parametrize(
@@ -115,9 +100,7 @@ def test_free_text_start_pointing_task_document_is_warned(tool_name: str, mode: 
 
 @pytest.mark.parametrize("mode", [None, "shell"])
 def test_task_and_shell_modes_are_not_free_text_starts(mode: str | None, tmp_path: pathlib.Path) -> None:
-    result = _invoke_after_generic_reissue(
-        "mcp__plugin_agent-toolkit_agents_server__start", f"{_EXEC_DOCUMENT}の手順を実行せよ。\n", tmp_path, mode
-    )
+    result = _invoke("mcp__plugin_agent-toolkit_agents_server__start", f"{_EXEC_DOCUMENT}の手順を実行せよ。\n", tmp_path, mode)
 
     assert result.returncode == 0
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
@@ -126,9 +109,7 @@ def test_task_and_shell_modes_are_not_free_text_starts(mode: str | None, tmp_pat
 
 def test_free_text_start_without_task_document_passes(tmp_path: pathlib.Path) -> None:
     """`<役割名>.subagent.md`を指さない自由本文の起動は遮断しない。"""
-    result = _invoke_after_generic_reissue(
-        "mcp__plugin_agent-toolkit_agents_server__start", "対象の所在を調べて返す。", tmp_path, "explore"
-    )
+    result = _invoke("mcp__plugin_agent-toolkit_agents_server__start", "対象の所在を調べて返す。", tmp_path, "explore")
 
     assert result.returncode == 0
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
@@ -147,7 +128,7 @@ def test_free_text_start_without_task_document_passes(tmp_path: pathlib.Path) ->
 )
 @pytest.mark.parametrize("operation", ["本文を読んで返す。", "入力欄を引用して返す。", "別文書と比較して返す。"])
 def test_task_document_reading_passes(tool_name: str, mode: str | None, operation: str, tmp_path: pathlib.Path) -> None:
-    result = _invoke_after_generic_reissue(tool_name, f"{_EXEC_DOCUMENT}と{_READER_FIT_DOCUMENT}の{operation}", tmp_path, mode)
+    result = _invoke(tool_name, f"{_EXEC_DOCUMENT}と{_READER_FIT_DOCUMENT}の{operation}", tmp_path, mode)
     assert result.returncode == 0
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
@@ -168,9 +149,7 @@ def test_task_document_reading_passes(tool_name: str, mode: str | None, operatio
 def test_quoted_execution_command_passes(tool_name: str, mode: str | None, quoted: str, tmp_path: pathlib.Path) -> None:
     """実行命令の例を引用した入力を、実際の役割起動と区別する。"""
     command = f"{_EXEC_DOCUMENT}の手順を実行せよ。"
-    result = _invoke_after_generic_reissue(
-        tool_name, quoted.format(command=command) + "\nこの命令の入力書式を説明する。", tmp_path, mode
-    )
+    result = _invoke(tool_name, quoted.format(command=command) + "\nこの命令の入力書式を説明する。", tmp_path, mode)
     assert result.returncode == 0
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
@@ -235,11 +214,11 @@ def test_reader_fit_review_inputs_pass_task_document_hook(
         f"修正範囲: 保存節の差分、直接影響は読込節\n比較資料: {materials}\n"
     )
     rereview = initial + ("レビュー種別: 再レビュー\n未解決事項: なし\n")
-    result = _invoke_after_generic_reissue("Agent", initial, tmp_path)
+    result = _invoke("Agent", initial, tmp_path)
     assert result.returncode == 0 and not result.stderr
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
-    result = _invoke_after_generic_reissue("Agent", rereview, tmp_path)
+    result = _invoke("Agent", rereview, tmp_path)
     assert result.returncode == 0 and not result.stderr
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
@@ -258,7 +237,7 @@ def test_exec_review_previous_revision_passes_task_document_hook(tmp_path: pathl
         f"引き継ぎ記録先: {tmp_path / 'handoff.md'}\n"
         f"レビュー種別: 引き継ぎ再レビュー\nround: 2\n前回確認版: {tmp_path / 'previous.md'}\n"
     )
-    result = _invoke_after_generic_reissue("Agent", prompt, tmp_path)
+    result = _invoke("Agent", prompt, tmp_path)
     assert result.returncode == 0 and not result.stderr
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
@@ -342,7 +321,7 @@ def test_rephrased_execution_command_is_warned(tool_name: str, mode: str | None,
     ],
 )
 def test_reading_and_command_examples_pass(tool_name: str, mode: str | None, prompt: str, tmp_path: pathlib.Path) -> None:
-    result = _invoke_after_generic_reissue(tool_name, prompt.format(document=_EXEC_DOCUMENT), tmp_path, mode)
+    result = _invoke(tool_name, prompt.format(document=_EXEC_DOCUMENT), tmp_path, mode)
 
     assert result.returncode == 0
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
@@ -355,7 +334,7 @@ def test_agent_accepts_spacing_variant_with_declared_inputs_only(tmp_path: pathl
         f'引き継ぎ記録先: {tmp_path / "handoff.md"}\n書込担当一覧: ["session-main"]\n' + _lane_inputs(tmp_path)
     )
 
-    result = _invoke_after_generic_reissue("Agent", prompt, tmp_path)
+    result = _invoke("Agent", prompt, tmp_path)
     assert result.returncode == 0 and not result.stderr
     specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
     assert specific.get("permissionDecision") != "deny"
@@ -372,7 +351,7 @@ def test_versioned_distribution_document_is_checked_in_place(tmp_path: pathlib.P
     document.parent.mkdir(parents=True)
     shutil.copyfile(_EXEC_DOCUMENT, document)
     result = _invoke("Agent", f"{document}の手順を実行せよ。\n担当種別: レーン担当\n", tmp_path / "work")
-    reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+    reason = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "引き継ぎ記録先" in reason
     assert str(document) in reason
     assert not list(cache_home.rglob("agents-server-plugin-root-*"))

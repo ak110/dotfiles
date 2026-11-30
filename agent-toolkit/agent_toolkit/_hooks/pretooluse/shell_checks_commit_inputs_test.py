@@ -9,7 +9,7 @@ import shlex
 import pytest
 
 from agent_toolkit._hooks.pretooluse import shell_checks
-from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run
+from agent_toolkit._testing.pretooluse_support import _additional_context, _plan_file_state_env, _run
 from agent_toolkit._testing.shell_checks_support import _denial_reason
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 
@@ -35,7 +35,7 @@ def test_bundled_commit_messages_reach_public_format_check(tmp_path, codex, form
     if correct:
         assert "permissionDecision" not in result.stdout
     else:
-        assert "空行" in _denial_reason(result)
+        assert "空行" in _additional_context(result)
 
 
 @pytest.mark.parametrize("codex", [False, True])
@@ -112,26 +112,7 @@ def test_commit_message_file_with_absolute_path_is_read_when_location_is_unknown
     assert list(shell_checks._git_commit_messages(f"git -C $R commit -F {message}")) == ["件名\n"]
 
 
-def test_commit_block_lists_all_violations_and_keeps_commit_retry_guidance() -> None:
-    command = 'R=/repo; git -C $R add -- a.md && git -C $R commit -q -m "fix: 直す\n20261109-105107-001.md"'
-
-    block = shell_checks._git_commit_block(shell_checks._git_commit_messages(command))
-
-    assert block is not None
-    assert "違反が2件ある" in block
-    assert "20261109-105107-001.md" in block
-    assert "空行" in block
-    assert "全体が実行されていない" not in block
-    assert "`git add`" in block
-    assert "同じコマンド全体へ修正を加えて再実行してください" in block
-
-
-def test_commit_block_with_single_violation_keeps_commit_retry_guidance() -> None:
-    block = shell_checks._git_commit_block(shell_checks._git_commit_messages("git add a.md && git commit -m '件名\n本文'"))
-
-    assert block is not None
-    assert "違反が" not in block
-    assert "空行" in block
-    assert "全体が実行されていない" not in block
-    assert "`git add`" in block
-    assert "同じコマンド全体へ修正を加えて再実行してください" in block
+def test_commit_warning_lists_all_violations() -> None:
+    command = "git add a.md && git commit -m '件名\n対応: 20261126-123456-001.md'"
+    warning = shell_checks._git_commit_warning(shell_checks._git_commit_messages(command))
+    assert warning and "空行" in warning and "20261126-123456-001.md" in warning

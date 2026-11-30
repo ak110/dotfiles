@@ -225,7 +225,7 @@ class TestManifestCheck:
 
 class TestUserFacingTextChecks:
     @pytest.mark.parametrize(
-        ("field", "text", "denied"),
+        ("field", "text", "warned"),
         [
             ("label", "24KiB (Recommended)", False),
             ("label", "pnpm (Recommended)", False),
@@ -238,12 +238,13 @@ class TestUserFacingTextChecks:
             ("plan", "pnpm (Recommended)", True),
         ],
     )
-    def test_recommended_suffix_is_excluded_only_from_label(self, field, text, denied):
+    def test_recommended_suffix_is_excluded_only_from_label(self, field, text, warned):
         result = _run(_user_facing_payload(field, text))
         assert result.returncode == 0
         assert not result.stderr
         specific = json.loads(result.stdout).get("hookSpecificOutput", {}) if result.stdout else {}
-        assert (specific.get("permissionDecision") == "deny") is denied
+        assert specific.get("permissionDecision") != "deny"
+        assert ("入力欄" in specific.get("additionalContext", "")) is warned
 
     def test_recommended_label_keeps_mojibake_warning(self):
         result = _run(_user_facing_payload("label", "日本語の�本文 (Recommended)"))

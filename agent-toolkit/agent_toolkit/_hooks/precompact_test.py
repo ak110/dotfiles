@@ -6,7 +6,6 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import codex_resume_state
 from agent_toolkit._common import delegated_session, session_record_paths, session_registry
 from agent_toolkit._hooks import precompact
 from agent_toolkit._testing.isolation import isolated_development_state
@@ -96,7 +95,7 @@ def test_codex_precompact_requires_current_managed_turn(
         assert precompact.main(json.dumps(payload)) == 0
         output = capsys.readouterr().out
         if case == "current":
-            assert json.loads(output) == {"continue": False, "stopReason": codex_resume_state.PRECOMPACT_STOP_REASON}
+            assert "通常どおり自動圧縮を続ける" in json.loads(output)["systemMessage"]
         elif case in {"no-rollout", "empty-rollout", "wrong-rollout"}:
             response = json.loads(output)
             assert set(response) == {"systemMessage"}

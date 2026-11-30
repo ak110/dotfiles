@@ -11,8 +11,8 @@ import pytest
 from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
-from agent_toolkit._testing.shell_checks_support import _denial_reason, _run_git_commit_message_hook
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
+from agent_toolkit._testing.shell_checks_support import _run_git_commit_message_hook
 
 
 class TestGitCommitMessageFormat:
@@ -27,9 +27,9 @@ class TestGitCommitMessageFormat:
             "atk run-script commit-with-timeout -- --timeout 3 -- --file=message.txt",
         ],
     )
-    def test_rejects_missing_blank_line(self, tmp_path: pathlib.Path, command: str) -> None:
+    def test_warns_about_missing_blank_line(self, tmp_path: pathlib.Path, command: str) -> None:
         (tmp_path / "message.txt").write_text("件名\n本文\n", encoding="utf-8")
-        assert shell_checks._git_commit_block(shell_checks._git_commit_messages(command, cwd=str(tmp_path))) is not None
+        assert shell_checks._git_commit_warning(shell_checks._git_commit_messages(command, cwd=str(tmp_path))) is not None
 
     @pytest.mark.parametrize(
         "command",
@@ -52,7 +52,7 @@ class TestGitCommitMessageFormat:
     )
     def test_accepts_valid_and_unresolved_messages(self, tmp_path: pathlib.Path, command: str) -> None:
         (tmp_path / "message.txt").write_text("件名\n本文\n", encoding="utf-8")
-        assert shell_checks._git_commit_block(shell_checks._git_commit_messages(command, cwd=str(tmp_path))) is None
+        assert shell_checks._git_commit_warning(shell_checks._git_commit_messages(command, cwd=str(tmp_path))) is None
 
 
 @pytest.mark.parametrize(
@@ -77,12 +77,9 @@ def test_reserved_prefix_reaches_bash_hook_checks(
 ) -> None:
     """共通解析の前置分岐が、公開hookの出力接続・Git・オプションの判定まで到達する。"""
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}, **extra_payload})
-    if expected == "空行":
-        assert expected in _denial_reason(result)
-    else:
-        assert result.returncode == 0
-        assert not result.stderr
-        assert expected in _additional_context(result)
+    assert result.returncode == 0
+    assert not result.stderr
+    assert expected in _additional_context(result)
 
 
 @pytest.mark.parametrize("extra_payload", [{}, {"turn_id": "codex-turn"}], ids=["claude-code", "codex"])
@@ -91,7 +88,7 @@ def test_reserved_prefix_reaches_bash_hook_checks(
     ["message", "file", "heredoc", "am", "am-attached", "aF"],
 )
 @pytest.mark.parametrize("launcher", ["git commit", "atk run-script commit-with-timeout -- --timeout 3 --"])
-def test_git_commit_with_work_item_filename_is_blocked_by_public_hook(
+def test_git_commit_with_work_item_filename_warns_in_public_hook(
     tmp_path: pathlib.Path, command_kind: str, extra_payload: dict[str, str], launcher: str
 ) -> None:
     repo = git_repository.init_repository(tmp_path / "repo", commit_message="判定前の履歴")
@@ -109,10 +106,11 @@ def test_git_commit_with_work_item_filename_is_blocked_by_public_hook(
 
     result = _run_git_commit_message_hook(repo, tmp_path, command.replace("git commit", launcher, 1), extra_payload)
 
-    reason = _denial_reason(result)
+    assert "deny" not in result.stdout
+    reason = _additional_context(result)
     assert re.search(r"公開するコミットへ作業項目のファイル名を書かないでください", reason)
     assert "対応記録" in reason and "wi-processing-list-progress" in reason
-    assert "ファイル名を含む行を除いてください" in reason and "全体が実行されていない" in reason
+    assert "ファイル名を含む行を除いてください" in reason
 
 
 @pytest.mark.parametrize("extra_payload", [{}, {"turn_id": "codex-turn"}], ids=["claude-code", "codex"])

@@ -34,7 +34,7 @@ from agent_toolkit._common import (
     skill_modes,
 )
 from agent_toolkit._hooks import plugin_resources
-from agent_toolkit._hooks.notice import forget_subject_notices
+from agent_toolkit._hooks.notice import begin_delivery, emit_response, forget_subject_notices, new_notices
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._common import (
     host_homes,
@@ -130,9 +130,10 @@ def compose_session_start(
     host: str,
     launch: work_contract.DelegatedLaunch | None = None,
     own_contract: pathlib.Path | None = None,
+    startup_allowed: bool = True,
 ) -> str | None:
     parts: list[str] = []
-    if not delegated:
+    if not delegated and startup_allowed:
         startup_instruction = ""
         if raw := os.environ.get(mcp_environment.SESSION_START_INPUT_ENV):
             data = json.loads(raw)
@@ -368,31 +369,31 @@ def _parse_payload(payload_text: str) -> dict[str, Any]:
 
 
 def main(payload_text: str, *, host: str = "claude") -> int:
+    begin_delivery()
     payload = _parse_payload(payload_text)
     event_name = payload.get("hook_event_name")
     session_id = payload.get("session_id")
 
     subject = resolve_hook_agent_id(payload)
     delegated = not is_main_agent_context(payload)
+    startup_warning = ""
     if event_name == "SessionStart":
-        if isinstance(session_id, str):
-            claim_process_loop_session(session_id, os.environ)
         source = payload.get("source")
-        if not isinstance(source, str):
-            raise ValueError("sourceは文字列である必要がある")
         if source == "resume" and not delegated:
             from agent_toolkit._atk.wi import process_loop_identity as startup_identity  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
             try:
                 startup_identity.capture(payload, host, os.environ)
             except (OSError, ValueError) as error:
-                reason = (
+                startup_warning = (
                     f"{error}。起動側workerのログを確認し、atk wi process-loop statusで予約を確認してください。"
                     "原因の解消後にatk wi process-loop resume IDで再予約してください。"
                     "予約を取り消す場合はatk wi process-loop resume-cancelを使ってください。"
                 )
-                print(json.dumps({"continue": False, "stopReason": reason}, ensure_ascii=False))
-                return 1
+        if not startup_warning and isinstance(session_id, str):
+            claim_process_loop_session(session_id, os.environ)
+        if not isinstance(source, str):
+            raise ValueError("sourceは文字列である必要がある")
         session_temp = None
         if isinstance(session_id, str) and session_id:
             with contextlib.suppress(managed_temp.ManagedTempError, OSError):
@@ -419,10 +420,18 @@ def main(payload_text: str, *, host: str = "claude") -> int:
             and work_contract.exists(session_id)
             else None
         )
-        content = compose_session_start(source, delegated=delegated, host=host, launch=launch, own_contract=own_contract)
+        content = compose_session_start(
+            source,
+            delegated=delegated,
+            host=host,
+            launch=launch,
+            own_contract=own_contract,
+            startup_allowed=not startup_warning,
+        )
         timing.record(payload, "rules_context", started, "ok", stage="normative-content")
         if (
-            not delegated
+            not startup_warning
+            and not delegated
             and source != "compact"
             and isinstance(session_id, str)
             and session_id
@@ -496,6 +505,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         )
     if repository_notice:
         content = f"{content}\n\n{_llm_notice(repository_notice)}" if content else _llm_notice(repository_notice)
+    if startup_warning:
+        content = "\n\n".join(part for part in (content, _llm_notice(startup_warning)) if part)
     if content is not None:
         if (
             host == "claude"
@@ -517,15 +528,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 1,
             )
 
-        print(
-            json.dumps(
-                {
-                    "hookSpecificOutput": {
-                        "hookEventName": event_name,
-                        "additionalContext": content,
-                    }
-                },
-                ensure_ascii=False,
-            )
-        )
+        session = session_id if isinstance(session_id, str) else ""
+        parts = new_notices(session, subject, "rules_context", [content])
+        if parts:
+            emit_response({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": parts[0]}})
     return 0

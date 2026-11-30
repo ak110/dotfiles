@@ -1,27 +1,11 @@
-"""Stopイベントの共通のエントリーポイントとして、判定を順に実行し単一の応答へ集約する。 pyfltr: allow-comment
+"""Stopの判定を実行して、終了を止めずに通知を集約する。 pyfltr: allow-comment
 
-各判定の例外は判定単位で隔離し、残りの判定を継続する。報告の遮断は是正・警告への対応・送達の順に案内し、他の遮断理由内と通知内では判定順を保つ。遮断が1件以上ある場合は全ての遮断理由の後に通知を空行で連結して`reason`へ含め、
-遮断が無い場合だけ通知を`hookSpecificOutput.additionalContext`へ集約する。
+委譲先での実行可否: 各判定が適用可否を決めるため、エントリーポイントは除外しない。
 
-判定が`notify_user`を返した本文はエンドユーザー向けの`systemMessage`へ集約し、遮断の有無によらず同じ応答へ添える。
-
-判定が`halt`を返した場合は、全判定の後にその判定モジュールの`halt`で終了に関わる副作用を実行する。
-終了要求が成立した（`exit_requested`または`terminating`）入力では、他の判定の遮断・通知・配送への復帰を返さず、
-停止の事実だけを`systemMessage`で伝える。終了要求が成立しなかった入力では、他の判定の結果を通常どおり集約する。
-
-連続blockの上限は7回とする。Claude Codeは8回の連続blockでフックを上書きしてターンを終えるため、
-その手前の7回で打ち切りの事実を記録して終了を許可する。
-process-loopの統括の最上位では、打ち切った対話CLIが入力待ちで残らないよう、
-無進捗の停止と同じ終了要求（`busy_loop_guard.terminate`）でセッションを終える。
-終了要求は会話IDで統括と確定できる場合（`busy_loop_guard.is_target_session`）に限る。
-未終了のバックグラウンドタスクが残る場合は、終了要求を送らず許可だけを返す。タスクの完了通知で再開した後のStopが改めて判定する。
-
-委譲先での実行可否: 各判定モジュールが個別に適用可否を判断するため、エントリーポイント自体は除外せず実行できる。
-未配送通知を次ターンへ返す実機観測と再検証は、`docs/development/audit-records.md`の
+旧実装の実機観測は`docs/development/audit-records-hooks-lifecycle.md`の
 「agent-toolkit/agent_toolkit/_hooks/stop.py：未配送通知を次ターンへ返す：2026年10月10日」にある。
 """
 
-import functools
 import importlib
 import json
 import os
@@ -35,7 +19,6 @@ from agent_toolkit._hooks import timing
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
 lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 lazy from agent_toolkit._common import completion_exit, function_hook_requests
-lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common.function_hook_requests import cleanup, enqueue
 lazy from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, opening_tag
 lazy from agent_toolkit._common.periodic_recheck import (
@@ -45,12 +28,13 @@ lazy from agent_toolkit._common.periodic_recheck import (
 )
 lazy from agent_toolkit._common.process_loop_session import is_process_loop_session
 lazy from agent_toolkit._common.send_to_user import is_completion
-lazy from agent_toolkit._common.session_state import read_state, update_state  # noqa: E402  # pylint: disable=wrong-import-position
+lazy from agent_toolkit._common.session_state import read_state  # noqa: E402  # pylint: disable=wrong-import-position
 lazy from agent_toolkit._hooks import agents_server_observations, delivered_repost_gate
-lazy from agent_toolkit._hooks import busy_loop_guard as _busy_loop_guard
-lazy from agent_toolkit._hooks.background_tasks import active_non_teammate_tasks, pending_async_status
+lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
+lazy from agent_toolkit._hooks.background_tasks import pending_async_status
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.notice import begin_delivery, emit_response, notice_cycle
 lazy from agent_toolkit._hooks.posttooluse import record_delivered_bash_completion
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session as _parse_stop_session
@@ -80,23 +64,12 @@ CODEX_CHECK_MODULE_NAMES = (
 )
 
 
-_TERMINATION_ISSUED = frozenset({"exit_requested", "terminating"})
-
-_CONSECUTIVE_BLOCK_LIMIT = 7
-_CONSECUTIVE_BLOCK_STATE_KEY = "stop_consecutive_block_count"
-
-
 _RECHECK_COLLECT_WAIT_SECONDS = 20
 _RUNTIME_TOOLS = frozenset(prefix + "apply_runtime_changes" for prefix in MCP_NAMESPACES) | {
     "mcp__agent-toolkit__reconnect_mcp"
 }
 _RUNTIME_WAIT_MS = 60_000
 _RUNTIME_RESULT_MARKER = opening_tag(AUTO_INSERTED_ELEMENT, {"source": "runtime-changes", "kind": "notice"})
-
-
-def _set_consecutive_block_count(state: dict, count: int) -> dict:
-    state[_CONSECUTIVE_BLOCK_STATE_KEY] = count
-    return state
 
 
 def _write_recheck_verdict(session_id: str, payload: dict, stages: timing.Stages, stage: str, *, may_collect: bool) -> None:
@@ -283,7 +256,10 @@ def evaluate(payload_text: str) -> dict[str, object]:
     payload: dict = {}
     if resolved is not None:
         session_id, payload = resolved
-    with stop_transcript_scope(payload.get("transcript_path")):
+    with (
+        stop_transcript_scope(payload.get("transcript_path")),
+        notice_cycle(session_id, "stop", resolve_hook_agent_id(payload)),
+    ):
         return _evaluate(payload_text, session_id, payload, stages)
 
 
@@ -319,148 +295,44 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
         "norm_excuse_gate": {"entries": entries},
     }
 
-    block_reasons: list[str] = []
-    blocking_checks: list[str] = []
     notifications: list[str] = []
     user_messages: list[str] = []
-    prevention_warning = ""
-    yield_for_delivery = False
-    halt_request: functools.partial[tuple[str, str]] | None = None
     for module_name in CODEX_CHECK_MODULE_NAMES if codex else CHECK_MODULE_NAMES:
         if module_name == "process_loop_exit_gate" and runtime_reserved:
-            continue
-        if module_name == "response_language_advisor" and "delivered_repost_gate" in blocking_checks:
             continue
         try:
             with stages.measure(module_name):
                 module = importlib.import_module(f"agent_toolkit._hooks.{module_name}")
-                decision, body = (
-                    module.evaluate(payload_text, allow_delivery=not block_reasons)
-                    if module_name == "queued_notification_advisor"
-                    else module.evaluate(payload_text, **options.get(module_name, {}))
-                )
-        except Exception as exc:  # noqa: BLE001 -- 1判定の故障で他の終了判定を失わないため広範に捕捉
+                decision, body = module.evaluate(payload_text, **options.get(module_name, {}))
+        except Exception as exc:  # noqa: BLE001 -- 1判定の故障で他の通知を失わない
             append_stop_log(session_id, "check_error", {"check": module_name, "error": f"{type(exc).__name__}: {exc}"})
             continue
-        if decision == "block":
-            block_reasons.append(body)
-            blocking_checks.append(module_name)
-        elif decision == "notify" and body:
+        if decision == "notify" and body:
             notifications.append(body)
         elif decision == "notify_user" and body:
-            if module_name == "norm_excuse_gate":
-                prevention_warning = body
-            elif not codex:
-                user_messages.append(body)
-        elif decision == "yield":
-            yield_for_delivery = True
-        elif decision == "halt":
-            halt_request = functools.partial(_call_halt, module, session_id, int(body))
+            user_messages.append(body)
 
-    finalize_started = time.monotonic()
-
-    def _finalize(result: dict[str, object], *, terminating: bool = False) -> dict[str, object]:
-        stages.rows.append(("aggregate_result", time.monotonic() - finalize_started, "ok"))
+    with stages.measure("aggregate_result"):
+        result: dict[str, object] = {}
         if codex:
-            result = {key: value for key, value in result.items() if key in {"decision", "reason"}}
-            if prevention_warning and not terminating:
-                result["systemMessage"] = prevention_warning
+            user_messages.extend(notifications)
         else:
-            with stages.measure("completion_verdict"):
-                _completion_verdict(
-                    session_id,
-                    payload,
-                    allowed=not block_reasons and not yield_for_delivery and halt_request is None,
-                )
-            with stages.measure("recheck_verdict"):
-                _write_recheck_verdict(
-                    session_id,
-                    payload,
-                    stages,
-                    "recheck_verdict",
-                    may_collect=result.get("decision") != "block" and not yield_for_delivery and halt_request is None,
-                )
-            if prevention_warning and not terminating:
-                user_messages.append(prevention_warning)
-            if user_messages:
-                result["systemMessage"] = "\n\n".join(user_messages)
-            if (
-                session_id
-                and not terminating
-                and not is_antigravity_payload(payload)
-                and result.get("decision") != "block"
-                and result.get("continue") is not False
-                and "hookSpecificOutput" not in result
-                and _waits_for_input(session_id, payload)
-            ):
-                result["terminalSequence"] = "\a"
-        timing.record_stages(payload, "stop", stages.rows)
-        return result
-
-    block_count = _consecutive_block_count(session_id, payload) if block_reasons and session_id else 0
-    limit_reached = block_count >= _CONSECUTIVE_BLOCK_LIMIT
-    remaining_tasks = active_non_teammate_tasks(payload.get("background_tasks")) if limit_reached else []
-    if (
-        limit_reached
-        and halt_request is None
-        and not remaining_tasks
-        and _busy_loop_guard.is_target_session(session_id, payload)
-    ):
-        halt_request = functools.partial(
-            _busy_loop_guard.terminate,
-            session_id,
-            f"Stop hookによる終了の遮断が{_CONSECUTIVE_BLOCK_LIMIT}回続いた。",
-            "halt_block_limit",
-            {"limit": _CONSECUTIVE_BLOCK_LIMIT, "blocking_checks": ",".join(blocking_checks)},
-        )
-    if halt_request is not None and session_id and (limit_reached or "response_language_advisor" not in blocking_checks):
-        stages.rows.append(("halt_preparation", time.monotonic() - finalize_started, "ok"))
-        try:
-            with stages.measure("halt"):
-                status, message = halt_request()
-        except Exception as exc:  # noqa: BLE001 -- 停止工程の故障で他の判定の結果を失わないため広範に捕捉
-            append_stop_log(session_id, "halt_error", {"error": f"{type(exc).__name__}: {exc}"})
-            finalize_started = time.monotonic()
-        else:
-            finalize_started = time.monotonic()
-            user_messages.append(message)
-            if status in _TERMINATION_ISSUED:
-                append_stop_log(
-                    session_id,
-                    "approve_halt_terminating",
-                    {"status": status, "suppressed_checks": ",".join(blocking_checks)},
-                )
-                update_state(session_id, lambda item: _set_consecutive_block_count(item, 0))
-                return _finalize({}, terminating=True)
-    if block_reasons:
-        if session_id:
-            if limit_reached:
-                detail = {
-                    "limit": _CONSECUTIVE_BLOCK_LIMIT,
-                    "blocking_checks": blocking_checks,
-                    "background_tasks": len(remaining_tasks),
+            if notifications:
+                result["hookSpecificOutput"] = {
+                    "hookEventName": "Stop",
+                    "additionalContext": "\n\n".join(notifications),
                 }
-                append_stop_log(
-                    session_id,
-                    "approve_block_limit_reached",
-                    {"details": json.dumps(detail, ensure_ascii=False)},
-                )
-                update_state(session_id, lambda item: _set_consecutive_block_count(item, 0))
-                return _finalize({})
-            update_state(session_id, lambda item: _set_consecutive_block_count(item, block_count + 1))
-        reports = dict(zip(blocking_checks, block_reasons, strict=True))
-        ordered = [reports.pop("delivered_repost_gate")] if "delivered_repost_gate" in reports else []
-        reason = "\n\n".join([*ordered, *reports.values(), *notifications, *_continuation_notice()])
-        return _finalize({"decision": "block", "reason": reason})
-    if session_id:
-        update_state(session_id, lambda item: _set_consecutive_block_count(item, 0))
-    result: dict[str, object] = {"continue": False} if yield_for_delivery else {}
-    if notifications:
-        result["hookSpecificOutput"] = {
-            "hookEventName": "Stop",
-            "additionalContext": "\n\n".join([*notifications, *_continuation_notice()]),
-        }
-    return _finalize(result)
+            elif session_id and not is_antigravity_payload(payload) and _waits_for_input(session_id, payload):
+                result["terminalSequence"] = "\a"
+        if user_messages:
+            result["systemMessage"] = "\n\n".join(user_messages)
+    if not codex:
+        with stages.measure("completion_verdict"):
+            _completion_verdict(session_id, payload, allowed=True)
+        with stages.measure("recheck_verdict"):
+            _write_recheck_verdict(session_id, payload, stages, "recheck_verdict", may_collect=True)
+    timing.record_stages(payload, "stop", stages.rows)
+    return result
 
 
 def _waits_for_input(session_id: str, payload: dict) -> bool:
@@ -484,31 +356,9 @@ def _waits_for_input(session_id: str, payload: dict) -> bool:
         return False
 
 
-def _call_halt(module: Any, session_id: str, count: int) -> tuple[str, str]:
-    return module.halt(session_id, count)
-
-
-def _consecutive_block_count(session_id: str, payload: dict) -> int:
-    if payload.get("stop_hook_active") is not True:
-        return 0
-    count = read_state(session_id).get(_CONSECUTIVE_BLOCK_STATE_KEY, 0)
-    return count if isinstance(count, int) and not isinstance(count, bool) else 0
-
-
-def _continuation_notice() -> tuple[str, ...]:
-    """継続を返すときに、agents_serverの委譲先へ委譲元が受け取る本文の範囲を1回だけ伝える。
-
-    継続を起こす判定は`CHECK_MODULE_NAMES`とCodex用の組に分かれるため、各判定ではなく集約側で添える。
-    """
-    return (_delegated_session.FINAL_RESPONSE_NOTICE,) if _delegated_session.is_delegated(os.environ) else ()
-
-
-def _approve() -> None:
-    print(json.dumps({}, ensure_ascii=False))
-
-
 def main(payload_text: str) -> int:
-    print(json.dumps(evaluate(payload_text), ensure_ascii=False))
+    begin_delivery()
+    emit_response(evaluate(payload_text))
     return 0
 
 

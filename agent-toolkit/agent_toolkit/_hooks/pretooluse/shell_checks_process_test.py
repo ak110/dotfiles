@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._hooks.pretooluse.shell_checks_process import _check_bash_process_kill_by_pattern
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
-from agent_toolkit._testing.pretooluse_support import _run
+from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _denial_reason
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 
@@ -278,8 +278,10 @@ class TestBashSelfMatchingPgrep:
             "pgrep --full -- worker",
         ],
     )
-    def test_blocks(self, command: str):
-        reason = _denial_reason(_run({"tool_name": "Bash", "tool_input": {"command": command}}))
+    def test_warns(self, command: str):
+        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
+        assert "deny" not in result.stdout
+        reason = _additional_context(result)
         assert "`pgrep -f`のパターンがこのコマンド自身の本文に一致する" in reason
         assert "`[p]ytest`" in reason
 

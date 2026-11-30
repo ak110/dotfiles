@@ -95,7 +95,7 @@ def test_subagent_start_separates_temp_files_and_reuses_agent_directory(
     parent = managed_temp.find_session_temp("parent")
     assert parent is not None
     paths = []
-    for agent in ("group-a", "group-b", "group-a"):
+    for agent in ("group-a", "group-b"):
         rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "session_id": "parent", "agent_id": agent}))
         output = _output(capsys)
         path = parent / f"agent-{agent}"
@@ -103,7 +103,8 @@ def test_subagent_start_separates_temp_files_and_reuses_agent_directory(
         assert str(parent) in output
         assert path.is_dir()
         paths.append(path)
-    assert paths[0] == paths[2]
+    rules_context.main(json.dumps({"hook_event_name": "SubagentStart", "session_id": "parent", "agent_id": "group-a"}))
+    assert not capsys.readouterr().out
     assert paths[0] != paths[1]
     (paths[0] / "msg1.txt").write_text("担当A", encoding="utf-8")
     (paths[1] / "msg1.txt").write_text("担当B", encoding="utf-8")

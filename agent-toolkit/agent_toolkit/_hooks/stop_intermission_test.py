@@ -11,9 +11,7 @@ import pytest
 
 from agent_toolkit._common import session_state
 from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
-from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import (
-    busy_loop_guard,
     delivered_repost_gate,
     process_loop_exit_gate,
     run_skill_report_gate,
@@ -89,22 +87,6 @@ def test_stop_warns_on_main_final_response_without_blocking(tmp_path, main):
     assert (isinstance(message, str) and '<atk-auto source="norm_excuse_gate" kind="warn">' in message) is main
 
 
-@pytest.mark.parametrize(("status", "warns"), [("exit_requested", False), ("changed", True)])
-def test_stop_preserves_halt_result_without_warning_when_termination_is_issued(tmp_path, monkeypatch, status, warns):
-    monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("busy_loop_guard", "norm_excuse_gate"))
-    monkeypatch.setattr(busy_loop_guard, "evaluate", lambda _payload: ("halt", "3"))
-    monkeypatch.setattr(busy_loop_guard, "halt", lambda _session, _count: (status, "停止要求の結果。"))
-    payload = _payload([], tmp_path, last_assistant_message="既存の条文で足りる。")
-    result = stop.evaluate(json.dumps(payload))
-    message = result["systemMessage"]
-    assert isinstance(message, str)
-    assert "停止要求の結果。" in message
-    assert ('<atk-auto source="norm_excuse_gate" kind="warn">' in message) is warns
-    assert "decision" not in result
-    if status == "exit_requested":
-        assert result == {"systemMessage": "停止要求の結果。"}
-
-
 def _bash_wait() -> list[dict]:
     return [
         {
@@ -156,7 +138,7 @@ def test_unchanged_periodic_wait_does_not_repost_previous_correction(tmp_path: p
         last_assistant_message=answer,
         background_tasks=[{"id": "wait-task", "type": "Bash", "status": "running"}],
     )
-    assert stop.evaluate(json.dumps(payload)) == {}
+    assert not stop.evaluate(json.dumps(payload))
 
 
 def _send(entries: list[dict], tmp_path: pathlib.Path, message: str, *, repl: bool) -> dict:
@@ -195,11 +177,11 @@ def test_correction_recovery_sends_once(tmp_path: pathlib.Path, repl: bool, warn
         ]
     entries.extend(delivered)
     entries.append({"type": "attachment", "attachment": {"commandMode": "task-notification", "prompt": _TASK}})
-    assert stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message="…"))) == {}
+    assert not stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message="…")))
     entries.append(_human("別の不具合を直して。"))
     body = "新しい成果を報告する。"
     entries.append({"type": "assistant", "message": {"content": [{"type": "text", "text": body}]}})
-    assert stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message=body))) == {}
+    assert not stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message=body)))
 
 
 def _ui_result(call: str, receipt: dict | bool) -> dict:
@@ -266,22 +248,20 @@ def test_runtime_receipt_allows_pause_but_not_completion(tmp_path: pathlib.Path,
     result = runtime_review_stop(
         tmp_path, {"id": "c" * 32, "ok": ok, "applyBy": time.time() * 1000 + 30_000}, machine, final=final
     )
-    if final:
-        assert "completion_report_gate" in str(result) and COMPLETION_ENDING in str(result)
-    else:
-        assert result == {}
+    assert "decision" not in result
+    assert "completion_report_gate" not in str(result)
 
 
 @pytest.mark.parametrize("expired", [False, True])
 def test_runtime_wait_only_exempts_the_process_loop_exit_gate(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, expired: bool
 ) -> None:
-    monkeypatch.setattr(process_loop_exit_gate, "evaluate", lambda _: ("block", "巡回継続の判定"))
-    monkeypatch.setattr(run_skill_report_gate, "evaluate", lambda _: ("block", "別の保護"))
+    monkeypatch.setattr(process_loop_exit_gate, "evaluate", lambda _: ("notify_user", "巡回継続の判定"))
+    monkeypatch.setattr(run_skill_report_gate, "evaluate", lambda _: ("notify_user", "別の警告"))
     when = time.time() * 1000 + (-1 if expired else 30_000)
     result = runtime_review_stop(tmp_path, {"id": "c" * 32, "ok": True, "applyBy": when}, "periodic")
     assert ("巡回継続の判定" in str(result)) is expired
-    assert "別の保護" in str(result)
+    assert "別の警告" in str(result)
 
 
 @pytest.mark.cpu_limit(1.0, reason="実Stopに続けてClaude CodeのFunction hooks試験用コピーを構成する")
@@ -472,7 +452,8 @@ def test_wait_reuses_notification_before_starting_another_wait(
     assert "delivered_repost_gate" not in str(result)
     if notification == "queued":
         assert "agents_server_session_advisor" not in str(result)
-        assert result.get("continue") is False
+        assert "continue" not in result
+        assert "queued_notification_advisor" in str(result)
     else:
         body = str(result)
         assert "agents_server_session_advisor" in body

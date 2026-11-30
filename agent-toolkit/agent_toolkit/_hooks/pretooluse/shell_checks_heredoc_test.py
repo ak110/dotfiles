@@ -75,7 +75,7 @@ class TestBashUnquotedHeredocSubstitution:
         1.75,
         reason=("heredoc展開の拒否と非展開側の通過を、同じ公開Pre入口で検証する（Linux限定再確認のCPU合計最大0.707秒）。"),
     )
-    def test_unquoted_heredoc_substitution_is_blocked(
+    def test_unquoted_heredoc_substitution_warns(
         self,
         tmp_path: pathlib.Path,
         operator: str,
@@ -91,7 +91,8 @@ class TestBashUnquotedHeredocSubstitution:
             _plan_file_state_env(tmp_path),
         )
         if expands and substitution is not None:
-            assert substitution in _denial_reason(result)
+            assert "deny" not in result.stdout
+            assert substitution in _additional_context(result)
         else:
             assert result.returncode == 0
             assert not _additional_context(result)
@@ -110,14 +111,15 @@ class TestBashUnquotedHeredocSubstitution:
             pytest.param("cat <<EOF\nline\n$(date)", "$(date)", id="unterminated"),
         ],
     )
-    def test_substitution_in_nested_or_unterminated_heredoc_is_blocked(
+    def test_substitution_in_nested_or_unterminated_heredoc_warns(
         self, tmp_path: pathlib.Path, command: str, substitution: str
     ) -> None:
         result = _run(
             {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "heredoc-substitution-nested"},
             _plan_file_state_env(tmp_path),
         )
-        assert substitution in _denial_reason(result)
+        assert "deny" not in result.stdout
+        assert substitution in _additional_context(result)
 
     def test_here_string_substitution_is_not_blocked(self, tmp_path: pathlib.Path) -> None:
         result = _run(

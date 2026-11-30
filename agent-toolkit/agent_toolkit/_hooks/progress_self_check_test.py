@@ -344,7 +344,7 @@ def _in_process(subcommand: str, payload: dict) -> str:
 @pytest.mark.cpu_limit(
     2.0,
     reason=(
-        "模擬時刻の11イベントを公開User/Postへ順に渡し、3周期の通知と周期保持を確認する（Linux限定再確認のCPU"
+        "模擬時刻の11イベントを公開User/Postへ順に渡し、3周期で同じ通知の抑止と周期保持を確認する（Linux限定再確認のCPU"
         "合計最大0.848秒）。"
     ),
 )
@@ -369,7 +369,7 @@ def test_mixed_event_sequence_keeps_the_period_across_cycles(monkeypatch: pytest
         step += 1
         clock["now"] += 10 * 60
 
-    assert notified == [10_000.0 + 1800.0, 10_000.0 + 3600.0, 10_000.0 + 5400.0]
+    assert notified == [10_000.0 + 1800.0]
 
 
 def test_two_periodic_prompts_notify_just_before_the_normal_due_time(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -378,11 +378,11 @@ def test_two_periodic_prompts_notify_just_before_the_normal_due_time(monkeypatch
     monkeypatch.setattr(progress_self_check.time, "time", lambda: clock["now"])
     _seed(sid, "main", started_at=clock["now"], last_notified_at=clock["now"])
     periodic = {"session_id": sid, "prompt": f"{PERIODIC_RECHECK_MARKER}\n確認する。\n</atk-auto>"}
-    for _ in range(2):
+    for index in range(2):
         clock["now"] += _INTERVAL - 1
         assert _OPENING not in _in_process("user_prompt_submit", {"session_id": sid, "prompt": "状況は？"})
         assert _OPENING not in _in_process("posttooluse", {**_POSTTOOLUSE_PAYLOAD, "session_id": sid})
-        assert _in_process("user_prompt_submit", periodic).count(_OPENING) == 1
+        assert _in_process("user_prompt_submit", periodic).count(_OPENING) == int(index == 0)
         assert _entries(sid)["main"]["last_notified_at"] == clock["now"]
 
 

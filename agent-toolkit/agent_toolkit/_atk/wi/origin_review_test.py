@@ -65,7 +65,7 @@ def _review_file(tmp_path: pathlib.Path, text: str, defect: str = "none") -> pat
 @pytest.mark.parametrize(
     "defect", ["missing", "stale", "reject", "missing_coverage", "changed_origin", "changed_group", "none", "no_scope"]
 )
-def test_add_requires_same_draft_review(
+def test_add_warns_about_absent_or_mismatched_draft_review(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -81,17 +81,13 @@ def test_add_requires_same_draft_review(
         args.origin_review = [str(review)]
 
     valid = defect in {"none", "no_scope"}
-    if valid:
-        _run_public_add(args, notes, _FIXED_DT, tmp_path)
-    else:
-        with pytest.raises(SystemExit, match="1"):
-            _run_public_add(args, notes, _FIXED_DT, tmp_path)
-        assert "原要求の検収が不成立" in capsys.readouterr().err
-    assert len(list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))) == int(valid and not dry_run)
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    assert ("原要求の検収が不成立" in capsys.readouterr().err) is not valid
+    assert len(list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))) == int(not dry_run)
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
-def test_edit_of_legacy_quoted_draft_rejects_narrowed_title_without_review(
+def test_edit_of_legacy_quoted_draft_warns_about_narrowed_title_without_review(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -102,10 +98,10 @@ def test_edit_of_legacy_quoted_draft_rejects_narrowed_title_without_review(
     saved = _write_awi_file(notes, "legacy.md", body=_DRAFT)
     before = saved.read_bytes()
     narrowed = _DRAFT.replace("全レビューで", "文書レビューで", 1)
-    with pytest.raises(SystemExit, match="1"):
+    with pytest.raises(SystemExit, match="0"):
         atk.main([*_edit_body_args(tmp_path, saved.name, narrowed), *(["--dry-run"] if dry_run else [])], home=tmp_path)
     assert "原要求の検収が不成立" in capsys.readouterr().err
-    assert saved.read_bytes() == before
+    assert (saved.read_bytes() == before) is dry_run
 
 
 @pytest.mark.parametrize("operation", ["add", "edit"])
@@ -136,23 +132,15 @@ def test_origin_review_requires_coverage_for_universal_scope_only(
         _patch_cmd_add_operations(monkeypatch)
         args = _cmd_add_args(tmp_path, draft, source="test")
         args.origin_review = [str(review)]
-        if required_marker is None:
-            _run_public_add(args, notes, _FIXED_DT, tmp_path)
-        else:
-            with pytest.raises(SystemExit, match="1"):
-                _run_public_add(args, notes, _FIXED_DT, tmp_path)
-            assert not list(notes.rglob("*.md"))
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+        assert list(notes.rglob("*.md"))
     else:
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         saved = _write_awi_file(notes, "legacy.md", body=_DRAFT)
-        before = saved.read_bytes()
         argv = [*_edit_body_args(tmp_path, saved.name, draft), "--origin-review", str(review)]
         with pytest.raises(SystemExit) as status:
             atk.main(argv, home=tmp_path)
-        assert status.value.code == (0 if required_marker is None else 1)
-        if required_marker is None:
-            assert quote in saved.read_text(encoding="utf-8")
-        else:
-            assert saved.read_bytes() == before
+        assert status.value.code == 0
+        assert quote in saved.read_text(encoding="utf-8")
     if required_marker is not None:
         assert f"原文の範囲語に対応が無い: {required_marker}\n" in capsys.readouterr().err

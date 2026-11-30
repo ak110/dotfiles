@@ -109,7 +109,7 @@ def test_add_dry_run_reports_all_reserved_uwi_markup(
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
-def test_add_dry_run_rejects_agent_awi_without_required_sections(
+def test_add_dry_run_warns_without_rejecting_agent_awi(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -122,34 +122,25 @@ def test_add_dry_run_rejects_agent_awi_without_required_sections(
 
     errors: list[str] = []
     for dry_run in (True, False):
-        with pytest.raises(SystemExit) as exc_info:
-            _run_public_add(
-                _cmd_add_args(tmp_path, "本文", source="test", dry_run=dry_run),
-                notes,
-                _FIXED_DT,
-                tmp_path,
-            )
-        assert exc_info.value.code == 1
+        _run_public_add(_cmd_add_args(tmp_path, "本文", source="test", dry_run=dry_run), notes, _FIXED_DT, tmp_path)
         errors.append(capsys.readouterr().err)
 
     assert errors[0] == errors[1]
     for heading in ("反映内容と反映先",):
         assert heading in errors[0]
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+    assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     after_head = git_repository.git_output(notes, "rev-parse", "HEAD")
     assert after_head == before_head
 
 
-def test_add_dry_run_keeps_section_errors_without_style_warnings(
+def test_add_dry_run_keeps_section_diagnostics_without_style_warnings(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    with pytest.raises(SystemExit) as result:
-        _run_public_add(_cmd_add_args(tmp_path, "本文\u2014説明", source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
-    assert result.value.code == 1
+    _run_public_add(_cmd_add_args(tmp_path, "本文\u2014説明", source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     error = capsys.readouterr().err
     assert "必須節" in error
     assert "表記診断" not in error
@@ -200,27 +191,23 @@ def test_add_dry_run_rejects_batch(
 
 
 @pytest.mark.parametrize("section", ["原因分析", "調査結果と判断根拠", "完成条件", "ユーザー指摘の逐語引用"])
-def test_add_rejects_empty_optional_section(
+def test_add_warns_about_empty_optional_section(
     section: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     message = f"{_AGENT_AWI_BODY}\n\n## {section}\n"
-    with pytest.raises(SystemExit) as exc_info:
-        _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
-    assert exc_info.value.code == 1
+    _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     assert f"本文が空の節があります: {section}" in capsys.readouterr().err
 
 
-def test_add_rejects_unordered_optional_sections(
+def test_add_warns_about_unordered_optional_sections(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     message = f"{_AGENT_AWI_BODY}\n\n## 完成条件\n結果\n\n## 原因分析\n原因"
-    with pytest.raises(SystemExit) as exc_info:
-        _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
-    assert exc_info.value.code == 1
+    _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     assert "H2の順序が規定と異なります" in capsys.readouterr().err
 
 
@@ -246,9 +233,7 @@ def test_add_ignores_required_heading_in_code_fence(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     message = f"本文\n\n{fence}markdown\n## 反映内容と反映先\n見かけだけ\n{fence}"
-    with pytest.raises(SystemExit) as exc_info:
-        _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
-    assert exc_info.value.code == 1
+    _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     assert "非空の必須節がありません: 反映内容と反映先" in capsys.readouterr().err
 
 
@@ -267,9 +252,7 @@ def test_add_does_not_close_code_fence_with_shorter_or_different_marker(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     message = f"本文\n\n{opening}\n例\n{non_closing}\n## 反映内容と反映先\n見かけだけ\n{closing}"
-    with pytest.raises(SystemExit) as result:
-        _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
-    assert result.value.code == 1
+    _run_public_add(_cmd_add_args(tmp_path, message, source="test", dry_run=True), notes, _FIXED_DT, tmp_path)
     assert "非空の必須節がありません: 反映内容と反映先" in capsys.readouterr().err
 
 

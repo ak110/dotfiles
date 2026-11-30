@@ -451,9 +451,10 @@ def test_fixture_git_keeps_existing_hook_and_format(
         assert git_output(fixture, "rev-parse", "HEAD") == head
 
         pre_commit.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        rejected_format = _session_git(fixture, session.env_file, environment, *invalid_commit)
-        assert rejected_format.returncode != 0 and "空行" in rejected_format.stderr
-        assert git_output(fixture, "rev-parse", "HEAD") == head
+        warned_format = _session_git(fixture, session.env_file, environment, *invalid_commit)
+        assert warned_format.returncode == 0 and "空行" in warned_format.stderr
+        head = git_output(fixture, "rev-parse", "HEAD")
+        assert "空行のない本文" in git_output(fixture, "show", "-s", "--format=%B")
 
         existing_hook = fixture / ".git/hooks/commit-msg"
         existing_hook.write_text("#!/bin/sh\necho fixture-hook-rejected >&2\nexit 41\n", encoding="utf-8")
@@ -463,8 +464,3 @@ def test_fixture_git_keeps_existing_hook_and_format(
         assert git_output(fixture, "rev-parse", "HEAD") == head
     finally:
         fixture_commit_scope.end(scope)
-
-    existing_hook.unlink()
-    expired = _session_git(fixture, session.env_file, environment, *invalid_commit)
-    assert expired.returncode != 0 and "既存のpre-commitを実行する前" in expired.stderr
-    assert git_output(fixture, "rev-parse", "HEAD") == head

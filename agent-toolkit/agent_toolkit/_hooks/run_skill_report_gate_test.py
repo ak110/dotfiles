@@ -46,10 +46,10 @@ def _recorder(recorded: list[dict[str, Any]], *, saved: bool):
     return has_synced_run_report
 
 
-def test_blocks_until_report_is_saved(tmp_path: pathlib.Path, calls: list[dict[str, Any]]) -> None:
+def test_warns_until_report_is_saved(tmp_path: pathlib.Path, calls: list[dict[str, Any]]) -> None:
     decision, reason = run_skill_report_gate.evaluate(_payload(tmp_path))
 
-    assert decision == "block"
+    assert decision == "notify_user"
     assert 'source="run_skill_report_gate"' in reason
     assert [(call["run_id"], call["scope"]) for call in calls] == [(_RUN_ID, _SKILL)]
 
@@ -58,10 +58,10 @@ def test_blocks_until_report_is_saved(tmp_path: pathlib.Path, calls: list[dict[s
     ("mode", "message", "decision"),
     [
         ("ui-sweep", "画面の証拠を引き渡せなかった: コピーが読み取り専用で失敗", "approve"),
-        ("ui-sweep", "画面の証拠を引き渡せなかった:", "block"),
-        ("ui-sweep", "> 画面の証拠を引き渡せなかった: 引用例", "block"),
-        ("ui-sweep", "結果の保存をしていない", "block"),
-        ("architecture", "画面の証拠を引き渡せなかった: コピーが読み取り専用で失敗", "block"),
+        ("ui-sweep", "画面の証拠を引き渡せなかった:", "notify_user"),
+        ("ui-sweep", "> 画面の証拠を引き渡せなかった: 引用例", "notify_user"),
+        ("ui-sweep", "結果の保存をしていない", "notify_user"),
+        ("architecture", "画面の証拠を引き渡せなかった: コピーが読み取り専用で失敗", "notify_user"),
     ],
 )
 def test_only_ui_sweep_declared_delivery_failure_can_end_without_report(
@@ -99,7 +99,7 @@ def test_check_failure_is_treated_as_unsaved(
 
     monkeypatch.setattr(wi_add, "has_synced_run_report", failing)
 
-    assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == "block"
+    assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == "notify_user"
 
 
 @pytest.mark.parametrize(
@@ -132,9 +132,9 @@ def test_approves_without_checking_outside_target(
     ("skill", "arguments", "report_scope", "decision"),
     [
         ("agent-toolkit:process-wi", "single-lane 追加指示", "agent-toolkit:process-wi single-lane", "approve"),
-        ("agent-toolkit:process-wi", "single-lane 追加指示", "agent-toolkit:process-wi", "block"),
+        ("agent-toolkit:process-wi", "single-lane 追加指示", "agent-toolkit:process-wi", "notify_user"),
         ("agent-toolkit:review-session", "batch", "agent-toolkit:review-session batch", "approve"),
-        ("agent-toolkit:review-session", "batch", "agent-toolkit:review-session", "block"),
+        ("agent-toolkit:review-session", "batch", "agent-toolkit:review-session", "notify_user"),
         ("review-session", None, "review-session", "approve"),
         ("review-session", None, "agent-toolkit:review-session", "approve"),
     ],

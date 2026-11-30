@@ -352,7 +352,7 @@ def test_public_add_hold_rejects_unsupported_combinations(
     assert message in capsys.readouterr().err
 
 
-def test_public_add_hold_in_process_wi_guides_to_drop_hold(
+def test_public_add_hold_in_process_wi_warns_and_keeps_hold(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = _setup_notes(tmp_path)
@@ -365,8 +365,9 @@ def test_public_add_hold_in_process_wi_guides_to_drop_hold(
             home=tmp_path,
             now=_FIXED_DT,
         )
-    assert finished.value.code == 1
+    assert finished.value.code == 0
     err = capsys.readouterr().err
-    assert "--holdで保存できない" in err
-    assert "--holdを外して再投入" in err
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+    assert "保留として保存する" in err
+    assert "今回の選定には加えない" in err
+    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    assert "state: hold" in saved.read_text(encoding="utf-8")

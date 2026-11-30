@@ -192,7 +192,8 @@ def test_builtin_child_compaction_keeps_main_records_and_points_to_its_own_temp(
     assert rules_context.main(json.dumps(payload)) == 0
     output = _output(capsys)
     state = read_state(session_id)
-    assert state["notice_fingerprints"] == {main_notice: ["main"]}
+    assert state["notice_fingerprints"][main_notice] == ["main"]
+    assert child_notice not in state["notice_fingerprints"]
     assert f"このサブエージェント専用の一時領域: {tmp_path / 'agent-child-1'}" in output
     assert "--conversation-digest" not in output
     assert not (tmp_path / "compaction-digest").exists()

@@ -114,7 +114,6 @@ export async function registerRecoveryTool($: EngineInterface): Promise<void> {
 }
 
 export function register(on: On): void {
-  let abortingTurn: string | undefined;
   on("tool.call", { tool: "mcp__agent-toolkit__reconnect_mcp" }, async ($, e) => {
     if (e.agentId !== undefined) return { deny: "メイン会話で再接続を予約する。" };
     if (e.server !== "agents_server") return { deny: "agents_serverを指定する。" };
@@ -125,27 +124,12 @@ export function register(on: On): void {
     if (e.agentId === undefined) activeTurns.set(await $.session.id(), e.turnId);
     return next(e);
   });
-  on("turn.step", { turnId: /.+/ }, async function* ($, e, next) {
-    if (e.agentId === undefined && e.index > 0 && abortingTurn !== e.turnId) {
-      const held = (await $.state.get(key)).value;
-      if (held?.phase === "pending" && held.turnId === e.turnId && held.applyBy > Date.now() &&
-          await collected($, held)) {
-        // 次のモデル呼出しの境界では前のツール群が終了している。回収前のファイル要求は中断しない。 pyfltr: allow-comment
-        abortingTurn = e.turnId;
-        try { await $.turn.abort({ turnId: e.turnId }); }
-        catch { abortingTurn = undefined; }
-      }
-    }
-    yield* next(e);
-  });
   on("turn.complete", { turnId: /.+/ }, async ($, e, next) => {
     const result = await next(e);
     if (e.agentId !== undefined) return result;
     const session = await $.session.id();
     if (activeTurns.get(session) === e.turnId) activeTurns.delete(session);
-    const canceled = e.isAborted && abortingTurn !== e.turnId;
-    if (abortingTurn === e.turnId) abortingTurn = undefined;
-    await apply($, { turnId: e.turnId, canceled });
+    await apply($, { turnId: e.turnId, canceled: e.isAborted });
     return result;
   });
 }
