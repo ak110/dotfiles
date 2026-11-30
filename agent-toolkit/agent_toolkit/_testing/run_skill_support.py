@@ -22,6 +22,18 @@ from agent_toolkit._common import process_identity, process_tree, session_review
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 
+PROJECT_SKILLS = (
+    "busy-skill",
+    "my-skill",
+    "nonwaiting-skill",
+    "other-skill",
+    "pipe-skill",
+    "resume-skill",
+    "sample",
+    "switch-skill",
+    "timed-skill",
+)
+
 
 def record_completed_batch_analysis(manifest: str | pathlib.Path) -> None:
     path = session_review.batch_analysis_path(pathlib.Path(manifest))
@@ -243,6 +255,9 @@ def _engine_env(
     repo = tmp_path / "repo"
     (repo / "sub").mkdir(parents=True)
     git_repository.init_repository(repo)
+    for skill in PROJECT_SKILLS:
+        (repo / ".claude" / "skills" / skill).mkdir(parents=True)
+        (repo / ".claude" / "skills" / skill / "SKILL.md").write_text(f"# {skill}\n", encoding="utf-8")
     notes = tmp_path / "notes"
     git_repository.init_repository(notes)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
