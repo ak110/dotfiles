@@ -112,3 +112,16 @@ def test_fingerprint_changes_with_uncommitted_and_untracked_content(tmp_path) ->
 def test_record_dir_inside_the_worktree_is_rejected(tmp_path) -> None:
     with pytest.raises(SystemExit):
         subject.main(["--record-dir", str(subject._ROOT / "records")])  # pylint: disable=protected-access
+
+
+def test_recorded_report_uses_the_conditions_of_the_last_run(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(subject, "fingerprint", lambda *_args: "same")
+    monkeypatch.setattr(subject, "_head", lambda _root: "head-1")
+    monkeypatch.setattr(subject, "run_unit", _fake_run([]))
+    assert subject.main(["--record-dir", str(tmp_path), "--shards", "2"]) == 0
+    report = subject.recorded_report(subject._ROOT, tmp_path)  # pylint: disable=protected-access
+    assert report["status"] == "passed"
+    assert report["conditions"] == {"head": "head-1", "shards": 2, "pytest_args": ["--maxfail=10"], "targets": []}
+    assert report["collected"] == ["a", "b"]
+    monkeypatch.setattr(subject, "_head", lambda _root: "head-2")
+    assert subject.recorded_report(subject._ROOT, tmp_path)["status"] == "incomplete"  # pylint: disable=protected-access
