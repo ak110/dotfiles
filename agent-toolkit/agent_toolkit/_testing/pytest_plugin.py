@@ -97,6 +97,19 @@ def pytest_runtest_teardown(item: pytest.Item) -> Generator[None, object, object
     return (yield from pytest_cpu_budget.measure(item, "teardown"))
 
 
+@pytest.hookimpl(wrapper=True, optionalhook=True)
+def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> Generator[None, object, object]:
+    """包んだハンドラーは外さない。pytest-timeoutの`cancel`が試験の終わりにSIGALRMのハンドラーを既定へ戻す。
+
+    pyfltr: allow-comment
+    """
+    del item
+    result = yield
+    if settings.method == "signal":
+        cpu_accounting.defer_timeout_alarm_outside_gc()
+    return result
+
+
 def _tracker_state() -> tuple[int | None, float | None, bool]:
     pid = getattr(resource_tracker._resource_tracker, "_pid", None)  # pylint: disable=protected-access
     if pid is None:

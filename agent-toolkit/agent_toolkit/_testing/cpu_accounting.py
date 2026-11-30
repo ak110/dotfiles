@@ -4,12 +4,14 @@ import contextvars
 import dataclasses
 import functools
 import gc
+import signal
 import sys
 import threading
 import time
 import unittest.mock
 from collections.abc import Callable, Generator
 from importlib import _bootstrap
+from types import FrameType
 from typing import Any
 
 import psutil
@@ -176,6 +178,34 @@ def _gc_event(phase: str, info: dict[str, int]) -> None:
         observed.gc_cpu += elapsed
         _state.gc_cpu += elapsed
         observed.gc_started = None
+
+
+_GC_TIMEOUT_RETRY = 0.01
+
+
+def defer_timeout_alarm_outside_gc() -> None:
+    """SIGALRMのハンドラーを、GCの計測処理の実行中は時間切れを届けずにタイマーを掛け直すハンドラーで包む。
+
+    pytest-timeoutのsignal方式はハンドラーから例外を投げて試験を打ち切る。GCが呼ぶ`_gc_event`の中で投げると、
+    例外はGCに捨てられて試験が打ち切られず、終了時に`PytestUnraisableExceptionWarning`として報告される。pyfltr: allow-comment
+    """
+    if not hasattr(signal, "SIGALRM") or threading.current_thread() is not threading.main_thread():
+        return
+    handler = signal.getsignal(signal.SIGALRM)
+    if not callable(handler):
+        return
+    original: Callable[[int, FrameType | None], Any] = handler
+
+    def deferring(signum: int, frame: FrameType | None) -> Any:
+        current = frame
+        while current is not None:
+            if current.f_code is _gc_event.__code__:
+                signal.setitimer(signal.ITIMER_REAL, _GC_TIMEOUT_RETRY)
+                return None
+            current = current.f_back
+        return original(signum, frame)
+
+    signal.signal(signal.SIGALRM, deferring)
 
 
 def _collect(generation: int = 2) -> int:
