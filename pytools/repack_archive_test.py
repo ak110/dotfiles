@@ -1,13 +1,34 @@
 # pylint: disable=protected-access
 
+import contextlib
 import pathlib
+import struct
+import subprocess
 import sys
+import threading
+import types
+import typing
 import zipfile
+import zlib
 
 import pytest
 
 from pytools import repack_archive
 from pytools._internal.repack_archive_test_helpers import _make_tar, _make_zip, _run_main, _zip_entries
+
+
+def _make_source(tmp_path: pathlib.Path, source_kind: str, files: dict[str, bytes]) -> pathlib.Path:
+    source = tmp_path / ("book" if source_kind == "directory" else f"book.{source_kind}")
+    if source_kind == "directory":
+        for name, content in files.items():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+    elif source_kind == "tar":
+        _make_tar(source, files)
+    else:
+        _make_zip(source, files)
+    return source
 
 
 class TestConditionalDirectoryExclusion:
@@ -26,16 +47,7 @@ class TestConditionalDirectoryExclusion:
             "tiff/keep.txt": b"keep",
             "trash/drop.txt": b"drop",
         }
-        source = tmp_path / ("book" if source_kind == "directory" else f"book.{source_kind}")
-        if source_kind == "directory":
-            for name, content in files.items():
-                path = source / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(content)
-        elif source_kind == "tar":
-            _make_tar(source, files)
-        else:
-            _make_zip(source, files)
+        source = _make_source(tmp_path, source_kind, files)
         config = tmp_path / "rules.yaml"
         config.write_text(
             "ignore_dirs:\n"
@@ -47,6 +59,19 @@ class TestConditionalDirectoryExclusion:
             encoding="utf-8",
         )
 
+        create_path = repack_archive._create_extraction_path
+        copy_file = repack_archive.shutil.copy2
+
+        def check_extraction(dest: pathlib.Path, normalized: str, *, is_dir: bool) -> pathlib.Path | None:
+            assert normalized not in {"series/one/JpG/drop.txt", "raw/drop.txt", "trash/drop.txt"}
+            return create_path(dest, normalized, is_dir=is_dir)
+
+        def check_copy(source_path: pathlib.Path, dest: pathlib.Path) -> str | pathlib.Path:
+            assert source_path.name != "drop.txt"
+            return copy_file(source_path, dest)
+
+        monkeypatch.setattr(repack_archive, "_create_extraction_path", check_extraction)
+        monkeypatch.setattr(repack_archive.shutil, "copy2", check_copy)
         assert _run_main(monkeypatch, ["--no-trash", "--config", str(config), str(source)]) == 0
         assert _zip_entries(tmp_path / "book.zip") == {
             "cover.txt",
@@ -467,3 +492,243 @@ class TestProcessDirectory:
         assert exit_code == 0
         assert len(trashed) == 1
         assert trashed[0].endswith("book")
+
+
+class TestIgnoredWrapperFallback:
+    @staticmethod
+    def _unconvertible_png() -> bytes:
+        # 巨大な寸法に対して画素データを欠くため、画像として認識されたうえで変換に失敗する。  # pyfltr: allow-comment
+        def chunk(kind: bytes, payload: bytes) -> bytes:
+            return struct.pack("!I", len(payload)) + kind + payload + struct.pack("!I", zlib.crc32(kind + payload))
+
+        header = struct.pack("!IIBBBBB", 20000, 20000, 8, 2, 0, 0, 0)
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"\x00")) + chunk(b"IEND", b"")
+
+    @pytest.mark.parametrize("source_kind", ["zip", "tar", "directory"])
+    def test_ignored_wrapper_is_kept_when_kept_side_fails(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source_kind: str
+    ) -> None:
+        source = _make_source(
+            tmp_path, source_kind, {"wrapper/trash/keep.txt": b"valid content", "wrapper/broken.png": self._unconvertible_png()}
+        )
+        original = None if source_kind == "directory" else source.read_bytes()
+        config = tmp_path / "rules.yaml"
+        config.write_text("ignore_dirs: ['^trash$']\n", encoding="utf-8")
+        trashed: list[str] = []
+        monkeypatch.setattr(repack_archive.send2trash, "send2trash", trashed.append)
+
+        assert _run_main(monkeypatch, ["--config", str(config), str(source)]) == 1
+
+        assert not trashed
+        backup = tmp_path / "bk" / source.name
+        if original is None:
+            assert (backup / "wrapper" / "trash" / "keep.txt").read_bytes() == b"valid content"
+        else:
+            assert backup.read_bytes() == original
+        with zipfile.ZipFile(tmp_path / "book.zip") as output:
+            assert output.namelist() == ["keep.txt"]
+            assert output.read("keep.txt") == b"valid content"
+
+    @pytest.mark.parametrize("source_kind", ["zip", "tar", "directory"])
+    def test_ignored_wrapper_branch_is_not_extracted_when_kept_side_succeeds(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source_kind: str
+    ) -> None:
+        source = _make_source(tmp_path, source_kind, {"wrapper/trash/keep.txt": b"drop", "wrapper/page.txt": b"page"})
+        config = tmp_path / "rules.yaml"
+        config.write_text("ignore_dirs: ['^trash$']\n", encoding="utf-8")
+        create_path = repack_archive._create_extraction_path
+        copy_file = repack_archive.shutil.copy2
+
+        def check_extraction(dest: pathlib.Path, normalized: str, *, is_dir: bool) -> pathlib.Path | None:
+            assert "trash" not in pathlib.PurePosixPath(normalized).parts
+            return create_path(dest, normalized, is_dir=is_dir)
+
+        def check_copy(source_path: pathlib.Path, dest: pathlib.Path) -> str | pathlib.Path:
+            assert source_path.name != "keep.txt"
+            return copy_file(source_path, dest)
+
+        monkeypatch.setattr(repack_archive, "_create_extraction_path", check_extraction)
+        monkeypatch.setattr(repack_archive.shutil, "copy2", check_copy)
+
+        assert _run_main(monkeypatch, ["--no-trash", "--config", str(config), str(source)]) == 0
+        assert _zip_entries(tmp_path / "book.zip") == {"page.txt"}
+
+
+class TestParallelTargets:
+    def test_jobs_limit_runs_two_targets_at_once(self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        timeout = 10
+        targets = [tmp_path / f"{name}.cbz" for name in ("a", "b", "c")]
+        for target in targets:
+            _make_zip(target, {"keep.txt": target.stem.encode()})
+        started = {target.name: threading.Event() for target in targets}
+        release = {target.name: threading.Event() for target in targets}
+        finished: list[str] = []
+        started_after: dict[str, list[str]] = {}
+        saturated = threading.Event()
+
+        class BoundedPool:
+            def __init__(self, *, max_workers: int, **_kwargs: object) -> None:
+                self.slots = threading.BoundedSemaphore(max_workers)
+                self.threads: list[threading.Thread] = []
+
+            def __enter__(self) -> typing.Self:
+                return self
+
+            def __exit__(self, *_exc: object) -> None:
+                for thread in self.threads:
+                    thread.join(timeout)
+
+            def map(self, worker: typing.Callable[[pathlib.Path], object], items: list[pathlib.Path]) -> list[object]:
+                results: dict[int, object] = {}
+                for index, item in enumerate(items):
+                    if not self.slots.acquire(blocking=False):  # pylint: disable=consider-using-with
+                        # 空きが無い時点を試験へ知らせてから、先行の処理の終了を待つ。  # pyfltr: allow-comment
+                        saturated.set()
+                        assert self.slots.acquire(timeout=timeout)  # pylint: disable=consider-using-with
+
+                    def run(index: int = index, item: pathlib.Path = item) -> None:
+                        try:
+                            results[index] = worker(item)
+                        finally:
+                            self.slots.release()
+
+                    thread = threading.Thread(target=run)
+                    self.threads.append(thread)
+                    thread.start()
+                    # 処理の開始を確かめてから次の入力へ進み、観測を決定的にする。  # pyfltr: allow-comment
+                    assert started[item.name].wait(timeout)
+                saturated.set()
+                for thread in self.threads:
+                    thread.join(timeout)
+                return [results[index] for index in range(len(items))]
+
+        def process(target: pathlib.Path, **_kwargs: object) -> list[repack_archive.EntryFailure]:
+            started_after[target.name] = list(finished)
+            started[target.name].set()
+            assert release[target.name].wait(timeout)
+            finished.append(target.name)
+            return []
+
+        monkeypatch.setattr(repack_archive.concurrent.futures, "ProcessPoolExecutor", BoundedPool)
+        monkeypatch.setattr(repack_archive, "_process_target", process)
+        exit_codes: list[int] = []
+        runner = threading.Thread(
+            target=lambda: exit_codes.append(_run_main(monkeypatch, ["--jobs", "2", "--no-trash", *map(str, targets)]))
+        )
+        runner.start()
+        try:
+            assert started["a.cbz"].wait(timeout)
+            assert started["b.cbz"].wait(timeout)
+            assert saturated.wait(timeout)
+            assert not started["c.cbz"].is_set()
+            release["a.cbz"].set()
+            assert started["c.cbz"].wait(timeout)
+        finally:
+            for event in release.values():
+                event.set()
+            runner.join(timeout)
+
+        assert not runner.is_alive()
+        assert exit_codes == [0]
+        assert started_after["c.cbz"] == ["a.cbz"]
+
+    def test_parallel_cli_continues_after_failed_target(self, tmp_path: pathlib.Path) -> None:
+        first = tmp_path / "first.cbz"
+        second = tmp_path / "second.cbz"
+        broken = tmp_path / "broken.cbz"
+        _make_zip(first, {"first.txt": b"first"})
+        _make_tar(second, {"second.txt": b"second"})
+        original = b"PK\x03\x04truncated"
+        broken.write_bytes(original)
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytools._internal.repack_archive_cli",
+                "--jobs",
+                "2",
+                "--no-trash",
+                str(first),
+                str(broken),
+                str(second),
+            ],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+
+        assert result.returncode == 1, result.stderr.decode(errors="replace")
+        assert broken.read_bytes() == original
+        assert _zip_entries(tmp_path / "first.zip") == {"first.txt"}
+        assert _zip_entries(tmp_path / "second.zip") == {"second.txt"}
+        assert (tmp_path / "bk" / first.name).is_file()
+        assert (tmp_path / "bk" / second.name).is_file()
+
+    def test_parallel_sends_same_basename_backups_to_trash_in_caller(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sources = [tmp_path / folder / "book.cbz" for folder in ("one", "two")]
+        backups = []
+        for source in sources:
+            source.parent.mkdir()
+            _make_zip(source, {"keep.txt": source.parent.name.encode()})
+            backups.append(source.parent / "bk" / source.name)
+        received: list[pathlib.Path] = []
+        in_worker = False
+
+        def run_workers(
+            worker: typing.Callable[[pathlib.Path], object], targets: list[pathlib.Path]
+        ) -> typing.Iterator[object]:
+            nonlocal in_worker
+            for target in targets:
+                in_worker = True
+                try:
+                    result = worker(target)
+                finally:
+                    in_worker = False
+                yield result
+
+        @contextlib.contextmanager
+        def pool(**_kwargs: object) -> typing.Generator[types.SimpleNamespace]:
+            yield types.SimpleNamespace(map=run_workers)
+
+        def trash_in_caller(path: str) -> None:
+            assert not in_worker
+            received.append(pathlib.Path(path))
+            assert all(backup.is_file() for backup in backups)
+
+        monkeypatch.setattr(repack_archive.concurrent.futures, "ProcessPoolExecutor", pool)
+        monkeypatch.setattr(repack_archive.send2trash, "send2trash", trash_in_caller)
+
+        assert _run_main(monkeypatch, ["--jobs", "2", *map(str, sources)]) == 0
+
+        assert received == backups
+        for original, backup in zip(sources, backups, strict=True):
+            with zipfile.ZipFile(backup) as zf, zipfile.ZipFile(original.with_suffix(".zip")) as output:
+                expected = original.parent.name.encode()
+                assert zf.read("keep.txt") == expected
+                assert output.read("keep.txt") == expected
+
+    def test_shared_backup_path_collision_rejected_before_moving_targets(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first = tmp_path / "one" / "book.cbz"
+        second = tmp_path / "two" / "book.cbz"
+        for target in (first, second):
+            target.parent.mkdir()
+            _make_zip(target, {"keep.txt": b"keep"})
+        backup = tmp_path / "backup"
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["repack-archive", "--jobs", "2", "--backup-dir", str(backup), str(first), str(second)],
+        )
+
+        with pytest.raises(ValueError, match="並列処理の対象パスが重なります"):
+            repack_archive.main()
+
+        assert not backup.exists()
+        for target in (first, second):
+            assert _zip_entries(target) == {"keep.txt"}
+            assert not target.with_suffix(".zip").exists()
