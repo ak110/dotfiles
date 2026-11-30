@@ -100,8 +100,6 @@ def listed_public_session(session: dict[str, Any]) -> dict[str, Any]:
         public["api_error"] = session["api_error"]
     if "owner_server_instance" in session:
         public["owner_server_instance"] = session["owner_server_instance"]
-    if "launch_preference" in session:
-        public["launch_preference"] = session["launch_preference"]
     return public
 
 
@@ -256,9 +254,6 @@ class ManagerResponses(manager_base.ManagerBase):
             "engine": session.engine,
             "model": session.model,
             "effort": session.effort,
-            "launch_preference": {
-                key: value for key, value in (session.launch_preference or {"reason": "unknown"}).items() if key != "detail"
-            },
         }
         if session.started_at is not None:
             listed["started_at"] = session.started_at

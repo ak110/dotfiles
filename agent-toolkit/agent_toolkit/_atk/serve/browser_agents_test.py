@@ -94,7 +94,7 @@ async def test_agent_record_link_and_independent_remote_failure(
 
 @pytest.mark.cpu_limit(0.75, reason="保存状態を実ブラウザーへ通し、4幅のリンク操作と記録本文への遷移を確認する")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_agent_launch_reason_from_saved_sessions(
+async def test_agent_launch_reason_is_not_listed(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
@@ -102,12 +102,7 @@ async def test_agent_launch_reason_from_saved_sessions(
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
     root_id = "launch-fixture"
     started = datetime.datetime.now(datetime.UTC).isoformat()
-    labels = {
-        "preferred": "優先候補",
-        "usage_limit": "利用枠で代替",
-        "unavailable": "利用不可で代替",
-        "unknown": "起動理由不明",
-    }
+    reasons = ("preferred", "usage_limit", "unavailable", "unknown")
     snapshot = {
         "version": 1,
         "host_session_id": None,
@@ -141,7 +136,7 @@ async def test_agent_launch_reason_from_saved_sessions(
                     else {}
                 ),
             }
-            for reason in labels
+            for reason in reasons
         ],
     }
     directory = session_layout.status_directory(root_id, state_root)
@@ -161,21 +156,19 @@ async def test_agent_launch_reason_from_saved_sessions(
         async with page.expect_response(re.compile(r"/api/agents/list\?")) as response:
             await page.goto(f"http://127.0.0.1:{port}/agents")
         listing = await (await response.value).json()
-        assert {child["id"]: child["launch_reason"] for child in listing["roots"][0]["children"]} == {
-            f"child-{reason}": reason for reason in labels
-        }
+        children = listing["roots"][0]["children"]
+        assert [child["id"] for child in children] == [f"child-{reason}" for reason in reasons]
+        assert all("launch_reason" not in child for child in children)
         assert "起動診断は詳細表示だけ" not in json.dumps(listing, ensure_ascii=False)
         expect = playwright.async_api.expect
         panel = page.locator("#agents-hosts")
         root = panel.locator(f'[data-agent-id="{root_id}"]')
-        await expect(root.locator(":scope > .agent-row .agent-launch-reason")).to_have_count(0)
-        for reason, label in labels.items():
+        for reason in reasons:
             row = root.locator(f'[data-agent-id="child-{reason}"]')
-            badge = row.locator(".agent-launch-reason")
-            await expect(badge).to_have_text(label)
             await row.evaluate("element => element.scrollIntoView({block: 'center'})")
-            await expect(badge).to_be_in_viewport(ratio=1)
             await expect(row.get_by_text("稼働中", exact=True)).to_be_visible()
+            for text in ("優先候補", "利用枠で代替", "利用不可で代替", "起動理由不明", f"[{reason}]"):
+                await expect(row.get_by_text(text, exact=False)).to_have_count(0)
         waiting = root.locator('[data-agent-id="child-usage_limit"]')
         await expect(waiting.locator(".agent-status")).not_to_contain_text("利用上限の解除待ち")
         await expect(waiting.locator("details > p")).to_be_hidden()

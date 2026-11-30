@@ -363,7 +363,7 @@ async def test_success_response_key_sets_for_all_tools(
         assert listed.keys() == {"sessions", "root_session_id"}
         assert listed["root_session_id"] == "root-session"
         assert all(
-            {"session_id", "status", "launch_preference"} <= item.keys() <= LISTED_SESSION_KEYS | {"launch_preference"}
+            {"session_id", "status"} <= item.keys() <= LISTED_SESSION_KEYS and "launch_preference" not in item
             for item in listed["sessions"]
         )
 

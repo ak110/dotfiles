@@ -208,14 +208,11 @@ async def test_start_and_show_share_the_preferred_candidate_and_reason(monkeypat
         start = await manager.start("plan", "調査", str(tmp_path))
         [item] = (await manager.list_sessions())["sessions"]
         show = await manager.show_session(start["session_id"])
-        assert (
-            start["launch_preference"]
-            == item["launch_preference"]
-            == {
-                "preferred": {"engine": "codex", "model": "first", "effort": "high"},
-                "reason": "unavailable",
-            }
-        )
+        assert start["launch_preference"] == {
+            "preferred": {"engine": "codex", "model": "first", "effort": "high"},
+            "reason": "unavailable",
+        }
+        assert "launch_preference" not in item
         assert show["launch_preference"] == {**start["launch_preference"], "detail": "modelRejected"}
 
 

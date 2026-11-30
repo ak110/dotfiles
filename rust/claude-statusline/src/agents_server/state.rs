@@ -224,16 +224,6 @@ pub(super) fn parse_session(value: &Value) -> Option<Session> {
         engine: required_string(object, "engine")?,
         model,
         effort,
-        launch_reason: match object
-            .get("launch_preference")
-            .and_then(|preference| preference.get("reason"))
-            .and_then(Value::as_str)
-        {
-            Some("preferred") => "preferred",
-            Some("usage_limit") => "usage_limit",
-            Some("unavailable") => "unavailable",
-            _ => "unknown",
-        },
         fast_mode: object.get("fast_mode").and_then(Value::as_bool),
         launch_kind: required_string(object, "launch_kind")?,
         status: required_string(object, "status")?,
