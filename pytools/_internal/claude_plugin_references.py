@@ -15,7 +15,7 @@ import typing
 
 import filelock
 import psutil
-from agent_toolkit._common import atomic_file, process_identity
+from agent_toolkit._common import atomic_file, delegated_session, process_identity
 
 _ACCESS_DENIED = object()
 
@@ -83,7 +83,15 @@ def _referencing_process(pid: int, info: dict[str, typing.Any]) -> ReferencingPr
     cmdline = [value for value in cmdline_value if isinstance(value, str)] if isinstance(cmdline_value, list) else []
     environ = environ_value if isinstance(environ_value, dict) else {}
     # 有効化した仮想環境から名前で起動したPythonは、Linuxでは実行ファイルが本体へ解決され、command lineにも環境が現れない。
-    paths = (environ.get(key, "") for key in (_PLUGIN_ROOT_ENV, "VIRTUAL_ENV"))
+    paths = (
+        environ.get(key, "")
+        for key in (
+            _PLUGIN_ROOT_ENV,
+            "VIRTUAL_ENV",
+            delegated_session.PLUGIN_ROOT_ENV,
+            delegated_session.CALLER_PLUGIN_ROOT_ENV,
+        )
+    )
     values = tuple(value for value in (cwd_value if isinstance(cwd_value, str) else "", exe, *cmdline, *paths) if value)
     # 作業ディレクトリと環境変数を読めないプロセス（他者が変更できないよう保護された実行体など）は参照先が欠ける。
     complete = all(value is not _ACCESS_DENIED for value in (cwd_value, exe_value, cmdline_value, environ_value))

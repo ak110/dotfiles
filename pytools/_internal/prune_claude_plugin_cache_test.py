@@ -1,6 +1,6 @@
-"""prune_claude_plugin_cacheのテスト。
+"""prune_claude_plugin_cacheのテスト。 pyfltr: allow-comment
 
-期待値は「現行版と、後継版の導入から7日以内の版と、後継の無い版と、稼働中の参照がある版を残し、
+期待値は「現行版と、直近3導入版と、稼働中の参照がある版を残し、
 それ以外の非現行版を削除する」という判定規則から導く。導入時刻は各版の`plugin.json`のmtime
 （欠く場合は版ディレクトリのmtime）とする。
 """
@@ -17,7 +17,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from pytools._internal import claude_plugin_references, log_format, plugin_cache_versions, prune_claude_plugin_cache
+from pytools._internal import claude_plugin_references, log_format, prune_claude_plugin_cache
 
 from ._test_helpers import ResidentProcesses
 
@@ -65,20 +65,21 @@ def _make_version(
     return version_dir
 
 
-def test_removes_only_versions_superseded_more_than_grace_days_ago(plugins_root: Path) -> None:
-    old = _make_version(plugins_root, "mkt", "tool", "1.0.0", 30)
-    superseded_long_ago = _make_version(plugins_root, "mkt", "tool", "1.1.0", 20)
-    superseded_recently = _make_version(plugins_root, "mkt", "tool", "1.2.0", 10)
-    current = _make_version(plugins_root, "mkt", "tool", "1.3.0", 3)
+def _fill_recent_versions(plugins_root: Path, marketplace: str = "mkt") -> None:
+    _make_version(plugins_root, marketplace, "tool", "10", 0.2)
+    _make_version(plugins_root, marketplace, "tool", "11", 0.1)
+
+
+def test_keeps_current_and_three_most_recent_installs(plugins_root: Path) -> None:
+    current = _make_version(plugins_root, "mkt", "tool", "1.0.0", 6)
+    old = _make_version(plugins_root, "mkt", "tool", "1.1.0", 5)
+    recent = [_make_version(plugins_root, "mkt", "tool", str(index), 4 - index) for index in range(3)]
     _write_installed(plugins_root, {"tool@mkt": [current]})
 
     assert prune_claude_plugin_cache.run().changed is True
 
     assert not old.exists()
-    assert not superseded_long_ago.exists()
-
-    assert superseded_recently.is_dir()
-    assert current.is_dir()
+    assert all(path.is_dir() for path in [current, *recent])
 
 
 def test_keeps_newest_non_current_version_without_successor(plugins_root: Path) -> None:
@@ -127,6 +128,7 @@ def test_uses_directory_mtime_when_manifest_is_missing(plugins_root: Path) -> No
     incomplete = _make_version(plugins_root, "mkt", "tool", "0.1.0", 40, manifest=False)
     current = _make_version(plugins_root, "mkt", "tool", "1.0.0", 30)
     _write_installed(plugins_root, {"tool@mkt": [current]})
+    _fill_recent_versions(plugins_root)
 
     assert prune_claude_plugin_cache.run().changed is True
 
@@ -161,6 +163,7 @@ def test_orders_versions_by_install_time_not_by_name(plugins_root: Path) -> None
     older = _make_version(plugins_root, "official", "tool", "ffff000", 30)
     current = _make_version(plugins_root, "official", "tool", "0000aaa", 20)
     _write_installed(plugins_root, {"tool@official": [current]})
+    _fill_recent_versions(plugins_root, "official")
 
     assert prune_claude_plugin_cache.run().changed is True
 
@@ -170,17 +173,14 @@ def test_orders_versions_by_install_time_not_by_name(plugins_root: Path) -> None
 
 @pytest.mark.skipif(sys.platform != "linux", reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
 @pytest.mark.parametrize("reference", ["cwd", "plugin-root-env"])
-def test_keeps_expired_version_while_a_process_refers_to_it(
+def test_keeps_old_version_while_a_process_refers_to_it(
     plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reference: str
 ) -> None:
-    """猶予期間を過ぎた旧版でも、配下を作業ディレクトリか`CLAUDE_PLUGIN_ROOT`にする稼働中プロセスがあれば残す。
-
-    当該配布物から起動したMCP・hookは旧版を参照し続けるため、削除すると実行中の処理が失敗する。
-    """
     monkeypatch.setattr(claude_plugin_references, "scan", _REAL_SCAN)
     old = _make_version(plugins_root, "mkt", "tool", "1.0.0", 30)
     current = _make_version(plugins_root, "mkt", "tool", "2.0.0", 20)
     _write_installed(plugins_root, {"tool@mkt": [current]})
+    _fill_recent_versions(plugins_root)
     with ResidentProcesses(tmp_path, monkeypatch) as residents:
         if reference == "cwd":
             residents.start("python3", cwd=old / ".venv")
@@ -195,7 +195,7 @@ def test_keeps_expired_version_while_a_process_refers_to_it(
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="実行名をsymlinkで与える常駐プロセスはLinuxで起動する")
-def test_keeps_expired_versions_while_claude_runs_despite_clock_correction(
+def test_keeps_old_versions_while_claude_runs_despite_clock_correction(
     plugins_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """時計補正で起動日時が導入期間外に動いても、稼働中Claudeが使い得る旧版を保持する。
@@ -203,12 +203,12 @@ def test_keeps_expired_versions_while_claude_runs_despite_clock_correction(
     セッションは起動時に解決した版のhook・skillを使い続けるため、参照先のパスはプロセス情報に現れない。
     """
     monkeypatch.setattr(claude_plugin_references, "scan", _REAL_SCAN)
-    # 起動時刻を旧版が現行だった期間へ収めるため、旧版の導入を1時間前、後継版の導入を1時間後に置き、猶予を負にして候補へ含める。
-    monkeypatch.setattr(plugin_cache_versions, "GRACE_DAYS", -1)
     old = _make_version(plugins_root, "mkt", "tool", "1.0.0", 1 / 24)
-    current = _make_version(plugins_root, "mkt", "tool", "2.0.0", -1 / 24)
+    current = _make_version(plugins_root, "mkt", "tool", "2.0.0", 0)
     older = _make_version(plugins_root, "mkt", "tool", "0.9.0", 3)
     _write_installed(plugins_root, {"tool@mkt": [current]})
+    _make_version(plugins_root, "mkt", "tool", "3", -0.1)
+    _make_version(plugins_root, "mkt", "tool", "4", -0.2)
     with ResidentProcesses(tmp_path, monkeypatch) as residents:
         resident = residents.start("claude", cwd=tmp_path)
         started_at = psutil.Process(resident.pid).create_time()
@@ -251,6 +251,7 @@ def test_reactivated_version_gets_new_holders(plugins_root: Path, tmp_path: Path
     old = _make_version(plugins_root, "mkt", "tool", "1", 30)
     current = _make_version(plugins_root, "mkt", "tool", "2", 20)
     _write_installed(plugins_root, {"tool@mkt": [current]})
+    _fill_recent_versions(plugins_root)
     with ResidentProcesses(tmp_path, monkeypatch) as residents:
         previous = residents.start("claude", cwd=tmp_path)
         assert not prune_claude_plugin_cache.run().changed
@@ -273,6 +274,7 @@ def test_damaged_holder_keeps_old_version(plugins_root: Path, damaged: dict) -> 
     old = _make_version(plugins_root, "mkt", "tool", "1", 30)
     current = _make_version(plugins_root, "mkt", "tool", "2", 20)
     _write_installed(plugins_root, {"tool@mkt": [current]})
+    _fill_recent_versions(plugins_root)
     holder = {"pid": 2147483647, "create_time": 1.0, "start_id": "linux:00000000-0000-0000-0000-000000000001:1"}
     (old / ".dotfiles-retired-holders.json").write_text(
         json.dumps({"version": 1, "processes": [{**holder, **damaged}]}), encoding="utf-8"
@@ -285,6 +287,7 @@ def test_invalidation_cannot_be_overtaken_by_older_snapshot(plugins_root: Path, 
     old = _make_version(plugins_root, "mkt", "tool", "1", 30)
     current = _make_version(plugins_root, "mkt", "tool", "2", 20)
     _write_installed(plugins_root, {"tool@mkt": [current]})
+    _fill_recent_versions(plugins_root)
     previous, replacement = 2147483001, 2147483002
     alive = {previous}
     actor = {"name": "sweep"}
@@ -370,6 +373,7 @@ def test_kept_versions_have_one_screen_summary_and_detailed_saved_reasons(
     old = [_make_version(plugins_root, "mkt", "tool", str(index), 30 - index) for index in range(3)]
     current = _make_version(plugins_root, "mkt", "tool", "current", 20)
     _write_installed(plugins_root, {"tool@mkt": [current]})
+    _fill_recent_versions(plugins_root)
     reasons = [f"保持候補 pid {index}が稼働中" for index in range(100, 105)]
     monkeypatch.setattr(claude_plugin_references, "holding_reasons", lambda *_args, **_kwargs: reasons)
     with caplog.at_level("INFO"):

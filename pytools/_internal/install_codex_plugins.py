@@ -18,6 +18,7 @@ from typing import Any
 from agent_toolkit._common import commit_hook_environment, dotfiles_mode, host_homes
 
 from pytools._internal import (
+    claude_plugin_references,
     codex_hook_trust,
     codex_plugin_manifests,
     codex_processes,
@@ -464,12 +465,14 @@ def _saved_cache_root(marketplace_name: str, plugin_name: str) -> Path:
 
 
 def _prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
-    """後継versionの導入から猶予期間を過ぎ、稼働中のCodexが使わない旧versionを削除し、削除の有無を返す。
+    """現行版・直近の導入版を除き、稼働中のプロセスが使わない旧版を削除する。 pyfltr: allow-comment
 
     稼働中のCodexは起動時に現行だったversionを使い続けるため、最も早く起動したCodexより後に後継が導入されたversionも残す。
     削除は旧versionを`~removing`の名前へ移してから行う。Windowsでは使用中のファイルを含む版の移動が失敗するため、
     その版は残し、移した後に削除が途中で止まっても欠けた版を元のパスに残さない。
     """
+    if _is_link(cache_root) or _is_link(cache_root.parent):
+        return False
     for leftover in cache_root.glob(f"*{_REMOVING_SUFFIX}"):
         _remove_detached(leftover)
     if not cache_root.is_dir():
@@ -478,24 +481,23 @@ def _prune_retired_versions(cache_root: Path, keep: set[str]) -> bool:
         path for path in cache_root.iterdir() if _valid_version_name(path.name) and not _is_link(path) and path.is_dir()
     ]
     keep_paths = {(cache_root / name).resolve() for name in keep}
-    manifest = ".codex-plugin/plugin.json"
-    deadline = time.time() - plugin_cache_versions.GRACE_DAYS * 86400
-    expired = plugin_cache_versions.expired(versions, keep_paths, deadline, manifest)
-    if not expired:
+    retired = plugin_cache_versions.retired(versions, keep_paths, ".codex-plugin/plugin.json")
+    if not retired:
         return False
-    unused = plugin_cache_versions.expired(versions, keep_paths, min(deadline, _earliest_codex_start()), manifest)
-    for version_dir in expired:
-        if version_dir not in unused:
+    earliest_start = _earliest_codex_start()
+    processes = claude_plugin_references.scan()
+    removed = False
+    for version_dir, successor_at in retired:
+        if successor_at >= earliest_start or claude_plugin_references.direct_references(processes, version_dir):
             logger.info(
                 log_format.format_status(
                     log_format.home_short(version_dir),
-                    "稼働中のCodexが起動時に使った可能性があるため旧versionを保持。"
-                    "そのCodexの終了後に実行するupdate-dotfilesで削除するため、対応不要です（処理は継続した）。",
+                    "稼働中のプロセスが使う可能性があるため旧versionを保持。"
+                    "参照の終了後に実行するupdate-dotfilesで削除するため、対応不要です（処理は継続した）。",
                 ),
                 extra=log_format.LOG_ONLY,
             )
-    removed = False
-    for version_dir in unused:
+            continue
         detached = version_dir.with_name(version_dir.name + _REMOVING_SUFFIX)
         try:
             version_dir.rename(detached)

@@ -8,6 +8,7 @@
 
 import datetime
 import json
+import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -364,12 +365,13 @@ def _codex_logs_copy_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
 
 
 def _plugin_cache_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    cache = tmp_path / "plugins" / "cache"
-    old = cache / "market" / "plugin" / "0.1.0"
-    old.mkdir(parents=True)
+    cache = tmp_path / "plugins" / "cache" / "market" / "plugin"
+    for index in range(4):
+        version = cache / f"1.0.{index}"
+        version.mkdir(parents=True)
+        os.utime(version, (index + 1, index + 1))
     monkeypatch.setattr(prune_claude_plugin_cache, "_INSTALLED_PLUGINS_PATH", tmp_path / "plugins" / "installed_plugins.json")
-    monkeypatch.setattr(prune_claude_plugin_cache, "_current_install_paths", lambda: {("market", "plugin"): set()})
-    monkeypatch.setattr(prune_claude_plugin_cache, "_expired_versions", lambda *_args: [old])
+    monkeypatch.setattr(prune_claude_plugin_cache, "_current_install_paths", lambda: {("market", "plugin"): {cache / "1.0.3"}})
     # 開発機で稼働中のClaude Codeを参照判定へ混ぜず、削除の失敗の分類だけを確かめる。
     monkeypatch.setattr(claude_plugin_references, "scan", lambda: ())
     monkeypatch.setattr(prune_claude_plugin_cache.shutil, "rmtree", _raise(PermissionError("denied")))

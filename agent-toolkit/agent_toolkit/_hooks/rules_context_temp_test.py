@@ -14,6 +14,7 @@ import pytest
 
 from agent_toolkit._atk import managed_temp, run_skill_batch, weekly_schedule
 from agent_toolkit._common import session_activity, session_review
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.process_loop_session import is_identified_process_loop_session
 from agent_toolkit._hooks import rules_context
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
@@ -32,6 +33,8 @@ def test_session_start_temp_notice_points_to_registered_directory(
 ) -> None:
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
+    identity = ProcessIdentity(42, 1.0, "linux:00000000-0000-0000-0000-000000000001:42")
+    monkeypatch.setattr(session_activity, "host_process", lambda: session_activity.HostProcess(host, identity))
     if delegated:
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
 
@@ -43,6 +46,7 @@ def test_session_start_temp_notice_points_to_registered_directory(
 
     assert session_root is not None and str(session_root) in output
     assert session_root.is_dir()
+    assert (session_root / managed_temp.OWNER_FILE).read_text(encoding="ascii") == managed_temp.owner_token(identity)
 
 
 def test_subagent_start_notifies_existing_session_temp_without_creating(
