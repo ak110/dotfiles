@@ -170,7 +170,7 @@ def test_extra_positionals_report_the_accepted_positionals(
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["review-table"], ["review-audit"], ["lane"], ["worktree-stash"], ["trial-worktree"]],
+    [[], ["review-table"], ["review-audit"], ["lane"], ["worktree-stash"]],
 )
 def test_command_without_subcommand_prints_help(
     argv: list[str],
@@ -556,13 +556,7 @@ def test_check_alerts_help_exposes_finite_operation_without_saving(
         (
             "add",
             "AWIの根拠を測定するとき:",
-            (
-                "git status --porcelain=v1",
-                "atk trial-worktree create",
-                "atk trial-worktree finish",
-                "サブモジュール",
-                "後続へ進まず",
-            ),
+            ("git status --porcelain=v1", "git worktree add --detach", "サブモジュール", "後続へ進まず"),
         ),
     ],
 )

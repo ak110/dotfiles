@@ -99,8 +99,6 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk lane delete",
         "atk lane integrate",
         "atk lane recover",
-        "atk trial-worktree create",
-        "atk trial-worktree finish",
     }
 )
 """値出力型のリーフサブコマンド。標準出力の値と構造化データを結果通知とする。"""
