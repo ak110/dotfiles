@@ -43,14 +43,6 @@ marker保持側は終了0、除去側はzstandard 0.25.0のビルドに到達し
 `update`から`$(MAKE) ci-deps-check`を除いたMakefileでは、同じテストが失敗することを確かめる。
 `make -n update`では両lockの更新後に`ci-deps-check`の`docker run`が出力された。
 
-## .claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年11月9日
-
-pyfltr 3.27.0の`uv run --frozen pyfltr config list --all --output-format json`で、`mypy-fast`・`pylint-fast`・`pyright-fast`がfalse、`ruff-check-fast`がtrueであることを確認した。
-実効値の取得は設定だけを照会し、各ツールを実行した観測とは区別する。
-再検証では同じコマンドの`values`にある各キーの`value`を読み、計画のツール集合と比較する。
-実行済みの集合・対象・終了状態は`pyfltr list-runs`と`pyfltr show-run <run_id>`から個別に確認する。
-fastから不足するツールがあれば、その成功だけで計画のlint全体を置き換えない。
-
 ## develop-dotfiles：Git動作テストの状態準備：2026年10月9日
 
 出所はリポジトリ外に保存した対照結果と、導入commit `b20e6f20514a381648c730bbf828e2f8ac9e3522`、修正commit `f071d6348670a39e797e9dc54f6276e1e9dad8f6`の実装である。
