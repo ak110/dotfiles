@@ -25,6 +25,8 @@ from agent_toolkit._testing.agents_server_support import (
     _manager_with_fake,
     _start_late_unavailability,
 )
+from agent_toolkit._testing.agents_server_support_backends import DelayedUnavailableBackend as _Delayed
+from agent_toolkit._testing.agents_server_support_common import _complete
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -414,4 +416,89 @@ async def test_changed_model_failure_after_work_keeps_handoff_failure(monkeypatc
         response = await manager.start("plan", "調査", str(tmp_path))
         assert response["engine"] == "codex"
         assert manager.sessions[response["session_id"]].error["configuredModelChanged"] is True
+        assert not claude.start_calls
+
+
+class _CompletingBackend(FakeBackend):
+    async def start(self, *args: Any, **kwargs: Any):
+        session = await super().start(*args, **kwargs)
+        _complete(session, message="切り替え後の結果")
+        return session
+
+
+class _LateChangedBackend(_Delayed):
+    def __init__(self, *args: Any, mark: Any = None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._mark = mark
+
+    async def _fail_after_response(self, session):
+        if self._mark is not None:
+            self._mark(session)
+        await super()._fail_after_response(session)
+
+
+def _mark_output(session):
+    session.model_output_observed = True
+
+
+def _mark_diff(session):
+    session.diff_changed = True
+
+
+def _mark_tool(session):
+    session.pending_tool_uses["tool-1"] = ("Bash", "", "ls")
+
+
+def _mark_later_turn(session):
+    session.turn_seq = 2
+
+
+@pytest.mark.asyncio
+async def test_changed_model_failure_after_running_start_switches_on_wait(monkeypatch, tmp_path):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    async with server_manager.AgentsServerManager() as manager:
+        release = asyncio.Event()
+        codex = _LateChangedBackend(
+            manager.sessions, "codex", manager._condition, error=_CHANGED_MODEL_ERROR, failure_release=release
+        )
+        claude = _CompletingBackend(manager.sessions, "claude")
+        _install_backend(manager, "codex", codex)
+        _install_backend(manager, "claude", claude)
+        manager._wait_timeouts["main"] = 5
+        started = await manager.start("plan", "調査", str(tmp_path))
+        assert started["status"] == "running" and started["engine"] == "codex"
+        release.set()
+        result = await manager.wait()
+        assert result["status"] == "completed"
+        assert result["agent_message"] == "切り替え後の結果"
+        assert result["session_id"] == "claude-session"
+        assert [(item["engine"], item["reason"]) for item in result["excluded_candidates"]] == [("codex", "usageLimitExceeded")]
+        assert started["session_id"] not in manager.sessions
+        assert claude.start_calls == [("second", "medium", "delegate")]
+        assert claude.prompts[0].endswith("調査") or "調査" in claude.prompts[0]
+
+
+@pytest.mark.parametrize("mark", [_mark_output, _mark_diff, _mark_tool, _mark_later_turn])
+@pytest.mark.asyncio
+async def test_changed_model_failure_after_running_start_with_work_keeps_handoff(monkeypatch, tmp_path, mark):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.001)
+    async with server_manager.AgentsServerManager() as manager:
+        release = asyncio.Event()
+        codex = _LateChangedBackend(
+            manager.sessions, "codex", manager._condition, error=_CHANGED_MODEL_ERROR, failure_release=release, mark=mark
+        )
+        claude = _CompletingBackend(manager.sessions, "claude")
+        _install_backend(manager, "codex", codex)
+        _install_backend(manager, "claude", claude)
+        manager._wait_timeouts["main"] = 5
+        started = await manager.start("plan", "調査", str(tmp_path))
+        release.set()
+        result = await manager.wait()
+        assert result["status"] == "failed"
+        assert result["session_id"] == started["session_id"]
+        assert result["error"]["configuredModelChanged"] is True
         assert not claude.start_calls

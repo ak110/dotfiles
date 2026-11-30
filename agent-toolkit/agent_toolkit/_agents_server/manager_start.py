@@ -27,6 +27,7 @@ from agent_toolkit._agents_server import (
     subagent_contract,
     tool_names,
     unavailable_candidates,
+    unstarted_switch,
     wait_targets,
 )
 from agent_toolkit._agents_server import model_override as _model_override
@@ -46,6 +47,7 @@ from agent_toolkit._agents_server.launch_requests import (
 from agent_toolkit._agents_server.plugin_root import SERVER_PLUGIN_ROOT
 from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionInitializationTimeoutError
+from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._agents_server.tool_descriptions import shell_prompt
 from agent_toolkit._atk import claude_connection as _claude_connection
@@ -120,10 +122,6 @@ def _check_claude_worker_quota_guard(model_type: str) -> None:
         ),
         scope="launch_engine",
     )
-
-
-def _configured_model_changed(session: SessionState) -> bool:
-    return isinstance(session.error, dict) and session.error.get("configuredModelChanged") is True
 
 
 async def _finish_unstarted_handoff() -> None:
@@ -570,6 +568,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             session.preferred_codex_quota = preferred_codex_quota if launch_reason == "usage_limit" else None
             session.explicit_role_model = explicit_role_model
             session.task_role = startup_document.name if startup_document is not None else task_role
+            session.start_request = StartRequest(prompt, startup_document, dict(startup_inputs) if startup_inputs else None)
 
             if self._status_writer is not None:
                 await self._status_writer.launcher_session_id_async()
@@ -601,11 +600,9 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             if self._status_writer is not None:
                 response["root_session_id"] = self._status_writer.root_session_id
             unavailable_reason = self._unavailable_reason(session)
-            changed_model = _configured_model_changed(session)
+            changed_model = unstarted_switch.configured_model_changed(session)
             if changed_model:
-                unstarted = (
-                    not session.model_output_observed and session.turn_seq <= 1 and candidate_index + 1 < len(candidates)
-                )
+                unstarted = not session.has_started_work and candidate_index + 1 < len(candidates)
                 unavailable_reason = engine_availability.usage_limit_reason(session) if unstarted else None
             if changed_model and unavailable_reason is None:
                 session.label = display_label
@@ -689,6 +686,9 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                 for engine, model, effort in sorted(excluded)
             ),
         )
+
+    async def switch_unstarted_candidate(self, session: SessionState) -> bool:
+        return await unstarted_switch.switch(self, session)
 
     async def start_handoff(
         self,

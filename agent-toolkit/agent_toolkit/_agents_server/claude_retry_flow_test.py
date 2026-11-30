@@ -51,6 +51,7 @@ async def test_retry_uses_changed_stage_model_before_waiting_or_connection_migra
         )
         if route != "same":
             monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:after/medium")
+        owner.sessions[started["session_id"]].model_output_observed = True
         cli.messages.put_nowait(_limit(kind))
         cli.messages.put_nowait(_retry())
         owner._wait_timeouts["main"] = 5
