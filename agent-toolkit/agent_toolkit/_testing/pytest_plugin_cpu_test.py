@@ -465,3 +465,38 @@ def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode
         if automatic:
             gc.enable()
         sys.modules.pop(name, None)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pytest-timeoutのsignal方式はPOSIXだけで使われる")
+def test_timeout_during_gc_accounting_still_stops_test(tmp_path: pathlib.Path) -> None:
+    # GCの計測処理の中で時間上限を迎えさせるため、最初のGCで計測の時計を1秒止める。pyfltr: allow-comment
+    (tmp_path / "gc_timeout_test.py").write_text(
+        "import time\n"
+        "from agent_toolkit._testing import cpu_accounting\n"
+        "def test_body(monkeypatch):\n"
+        "    def slow_clock():\n"
+        "        monkeypatch.setattr(cpu_accounting, '_thread_cpu', time.thread_time)\n"
+        "        time.sleep(1)\n"
+        "        return time.thread_time()\n"
+        "    monkeypatch.setattr(cpu_accounting, '_thread_cpu', slow_clock)\n"
+        "    cpu_accounting._state.original_collect()\n"
+        "    time.sleep(3)\n",
+        encoding="utf-8",
+    )
+    result = _run_child_pytest(
+        tmp_path,
+        "-p",
+        "pytest_timeout",
+        "-o",
+        "timeout=0.5",
+        "-W",
+        "error::pytest.PytestUnraisableExceptionWarning",
+        "--junitxml=result.xml",
+        "gc_timeout_test.py",
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == pytest.ExitCode.TESTS_FAILED, output
+    assert "Failed: Timeout (>0.5s)" in output
+    assert "PytestUnraisableExceptionWarning" not in output
+    (case,) = ET.parse(tmp_path / "result.xml").iter("testcase")
+    assert float(case.attrib["time"]) < 3.0, output
