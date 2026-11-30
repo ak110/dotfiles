@@ -33,13 +33,13 @@ lazy from agent_toolkit._atk import review_table_cli as _review_table_cli  # noq
 lazy from agent_toolkit._atk import run_script as _run_script  # noqa: E402
 lazy from agent_toolkit._atk import run_skill as _run_skill  # noqa: E402
 lazy from agent_toolkit._atk import setup_project as _setup_project  # noqa: E402
+lazy from agent_toolkit._atk import trial_worktree as _trial_worktree
 lazy from agent_toolkit._atk import usage_refresh as _usage_refresh
 lazy from agent_toolkit._atk import user_events_summary as _user_events_summary  # noqa: E402
 lazy from agent_toolkit._atk import wait_schedule as _wait_schedule_cmd
 lazy from agent_toolkit._atk import weekly_command as _weekly_cmd
 lazy from agent_toolkit._atk import worktree_stash as _worktree_stash  # noqa: E402
 lazy from agent_toolkit._atk.managed_temp import auto_sweep as _auto_sweep
-lazy from agent_toolkit._atk.managed_temp import trial_worktree as _trial_worktree
 lazy from agent_toolkit._atk.serve import command as _serve_command
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
 lazy from agent_toolkit._atk.wi import cli_input as _wi_cli_input
@@ -453,6 +453,9 @@ def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
             )
         case "agents":
             return args.agents_subcommand in {"list", "show", "logs", "notify"}
+        case "trial-worktree":
+            # 自身が掃引のロックを取るため、同じ起動で始めた掃引と競合して失敗しないよう起動しない。  # pyfltr: allow-comment
+            return True
         case _:
             return False
 

@@ -143,7 +143,7 @@ Git管理外のデータはGitから戻せず、レビュー工程で失うと�
 
 対象worktreeに未commitの変更があるか現在のHEADがレビュー対象と異なる場合は、レビュー対象HEADの追跡ファイルだけを持つ作業ツリーで検証する。
 
-1. 自分のmanaged-tempの中へ`atk trial-worktree create <作成先の絶対パス> --repo <対象worktree> --base <レビュー対象HEADの完全OID>`で作業ツリーを作り、返された`id`を控える。
+1. 自分のmanaged-tempの中へ`atk trial-worktree create <作成先の絶対パス> --repo <対象worktree> --base <レビュー対象HEADの完全OID> --discard`で作業ツリーを作り、返された`id`を控える。
    Gitの共通ディレクトリへの登録の追加と後の解除は、対象worktreeの追跡ファイル・インデックス・ブランチと開発環境を変えないため、本手順の中で実行してよい。
 2. 依存（`.venv`、`node_modules`など）と、Git管理外で実行に必要なファイル（`.env`、ビルド済みの静的ファイルなど）は、対象worktreeのものを、作った作業ツリーの同じ相対パスへシンボリックリンクで参照させる。
    補うパスは、対象リポジトリの規範、`.worktreeinclude`、`.gitignore`の順に確かめて決める。
