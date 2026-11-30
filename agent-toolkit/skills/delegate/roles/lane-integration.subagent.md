@@ -17,28 +17,29 @@ writes_worktree: true
 
 # レーン統合タスク
 
-実装を担当したレーンのthreadは、専用branchの統合、計画の最終化、AWIの採否をそろえて委譲元へ渡す。
+この担当は、実装を担当したレーンのthreadとして、専用branchの統合、計画の最終化、AWIの採否をそろえ、統合結果を委譲元へ返す。
 採否で最終化の担当は変わらない。
 リモートへのpushと公開は委譲元が担う。
-入力の意味、`atk lane integrate`の引数とmanifest、計画の最終化、AWI行の終了は`agent-toolkit:process-wi/references/lane-integration-format.md`にあり、統合の前に全文を読む。
+入力の意味、`atk lane integrate`の引数とmanifest、計画の最終化、AWI行の終了は統合の手順（`agent-toolkit:process-wi/references/lane-integration-format.md`）にしか無いため、統合の前に全文を読む。
 
 ## 入力
 
 必須の入力は`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`であり、任意の入力は`完成条件証拠`と`プロジェクト固有の公開後の操作の順序`である。
-`所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`、`引き継ぎ記録先`は、レーン担当の起動時に受け取った値を使う（`agent-toolkit:delegate/roles/exec.subagent.md`「入力」）。
-値は上記資料の「入力」で確かめる。
+`所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`、`引き継ぎ記録先`は、レーン担当の起動時に受け取った値を使う（`agent-toolkit:delegate/roles/exec.subagent.md`「入力」で、レーン担当には起動本文として届いている）。
+値の意味は統合の手順の「入力」で確かめる。
 
 ## 処理
 
 複数レーンの集約は`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」に従い、代表の一括取り込みと各レーンの最終化に共通の検証証拠を使う。
 
-1. `統合区分`が`マージあり`なら`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」、`マージなし`なら同書「マージなしの統合」で統合する。
-   `マージあり`の統合を始める時は`agent-toolkit:exec-review/references/review-record-acceptance.md`で統合時の完成条件を判定する。
-   manifestの`verification`へ渡す検証の範囲は`agent-basics:check-execution/references/verification-scope.md`で決め、検証の実行後は`agent-basics:check-execution/references/diagnostics.md`で診断を読む。
+1. `統合区分`が`マージあり`なら統合の手順の「マージありの統合」、`マージなし`なら同じ資料の「マージなしの統合」で統合する。
+   `マージあり`の統合を始める時は`agent-toolkit:exec-review/references/review-record-acceptance.md`を読み、統合時の完成条件を判定する。
+   統合時に完成条件を判定し直す基準はこの資料にしか無いためである。
+   manifestの`verification`へ渡す検証の範囲はcheck-executionの「範囲の決め方」で決め、検証の実行後はcheck-executionの診断の手順で結果を読む。
    プロジェクトが統合後のCIへ全量テストを任せる場合は、レーンの変更と競合解消に関わる検証を最終の内容で確かめ、全量のCI結果とは分けて記録する。
 2. mergeが競合で止まった時と、merge後の変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「mergeの競合」「統合後の変更範囲の検証の失敗」へ進む。
-3. `agent-toolkit:process-wi/references/lane-integration-format.md`「計画最終化」「AWI行の終了」の操作をmanifestへ渡し、`phase: finalized`を確かめてから「出力」の形式で返す。
-   `adopt`と`reject`のメモを書く直前に`agent-toolkit:draft-wi/SKILL.md`と`agent-toolkit:manage-wi/references/states-and-dependencies.md`を読む。
+3. 統合の手順の「計画最終化」「AWI行の終了」の操作をmanifestへ渡し、`phase: finalized`を確かめてから「出力」の形式で返す。
+   `adopt`と`reject`のメモを書く直前にdraft-wiとmanage-wiを起動し、メモの書き方と状態・依存の前提を確かめる。
 
 ## 出力
 

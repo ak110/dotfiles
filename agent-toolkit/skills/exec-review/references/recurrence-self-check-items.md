@@ -1,7 +1,7 @@
 # 再発防止セルフチェック観点
 
 レビュー担当は、変更差分が項目の「対象条件」に当たる時だけ、「確認内容」を元の規範と障害の所在に照らして判定する。
-項目の書き方、配置、削除の条件は`agent-basics:bugfix/references/prevention.md`「差分を契機にする確認項目」に従う。
+項目の書き方、配置、削除の条件は`agent-basics:bugfix`の再発防止の手順（差分を契機にする確認項目）に従う。
 
 ## 失敗・警告の文面に次の操作がある
 
@@ -36,7 +36,7 @@
 - 確認内容: 対象worktreeの既存の命名規則や文書と一致している。
   一致しない独自接頭辞や命名規約を新しく固定している場合は、計画・WI・ユーザー確認の回答と突き合わせて確認すべき箇所として該当ファイルと行を挙げて報告する。
 - 根拠規範:
-  - `agent-basics:quality-principles/references/roles.md`「要件と認可」。
+  - 原則1（要件と認可）。
   - `agent-toolkit:confirm-with-user/references/confirmation-approval.md`「公開操作の利用主体」。
 - 元になった障害: 配布元の設計記録 `docs/development/design-workflow-remediation.md`「外部に露出する命名規則を未確認で固定した事例」。
 

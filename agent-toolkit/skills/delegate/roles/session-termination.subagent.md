@@ -15,9 +15,9 @@ writes_worktree: false
 
 # 公開担当タスク
 
-公開担当は受け取った公開単位のpush・CIを検収し、指定の公開後操作と延期`adopt`を進め、結果を委譲元へ返す。
+この担当は、受け取った公開単位のpush・CIを検収し、指定の公開後操作と延期`adopt`を進めて、結果を委譲元へ返す。
 選定・レーンの計画と実装、振り返り、完了報告は委譲元が持つ。
-全体の順序は`agent-toolkit:process-wi/references/process-wi-publishing.md`を使う。
+公開工程全体の順序は`agent-toolkit:process-wi/references/process-wi-publishing.md`にあり、工程の前後を誤らないよう着手前に読む。
 
 ## 入力
 
@@ -35,23 +35,24 @@ push先はカレントブランチの上流追跡ブランチとし、カレン�
 
 ## 生成物とpush
 
-1. 着手前に`agent-toolkit:commit-changes/SKILL.md`と`agent-toolkit:publish-changes/SKILL.md`を全文読み、それに従って公開する。
+1. 着手前にcommit-changesとpublish-changesを起動し、その手順で公開する。
    統合済みの検証証拠と公開先を確かめ、その時点のベースブランチを通常どおりpushし、pushしたcommitのCIをバックグラウンドで確認する。
    バージョン・生成物は統合済みのものを使い、主作業ツリーを書き換えない。
    公開中に統合した変更は次のpushに入れる。
-   受け取った`bump種別`を使い、全体検証には同書「検証とCI」の分岐を適用する。
-2. 全体検証かCIの失敗は`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」へ進む。
-   CI定義の判定、baselineの作成、CIの監視、公開後の操作の前提が不足する時は、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
+   受け取った`bump種別`を使い、全体検証にはpublish-changesの「検証とCI」の分岐を適用する。
+2. 全体検証かCIが失敗したら、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」を読んで進む。
+   修正系列の扱いと、公開担当が担う先行CI・一覧の再保存の手順がそこにしか無いためである。
+   CI定義の判定、baselineの作成、CIの監視、公開後の操作の前提が不足する時は、publish-changesの「公開工程の続行不能からの再開」に従う。
 
 ## プロジェクト固有の公開後の操作
 
 親が自分へ割り当てた工程だけを実行する。
-認可されたPRやMRの処理、リリースの作成、タグ付け、配布の処理と、その後に生じたcommitの再公開は`agent-toolkit:publish-changes/SKILL.md`に従う。
+認可されたPRやMRの処理、リリースの作成、タグ付け、配布の処理と、その後に生じたcommitの再公開はpublish-changesに従う。
 
 ## 延期adoptの終了
 
 1. 残る完成条件を、届く環境を探して観測する。
-   人が観測主体と書かれていても、`agent-toolkit:draft-wi/references/awi-body.md`の観測主体の規定に従う。
+   人が観測主体と書かれていても、完成を判定する観測主体はその項目を処理するエージェント（自分）である。
 2. 次の項目は`adopt`せずに`processing`を保ち、`実行した公開工程`に記録する（扱いは`agent-toolkit:process-wi/references/process-wi-lanes.md`「採否の確定と終了区分」）。
    - 自分では観測を終えられない項目は、`agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」に従う。
      公開対象の版が観測先に反映されたことを操作結果で確認できた場合は、既存の `atk wi record-observation ... needs-verify` の詳細へ次の欄を加える。
@@ -71,12 +72,13 @@ push先はカレントブランチの上流追跡ブランチとし、カレン�
      反映結果・観測可能時刻が分からない場合は、不明のまま渡す。
    - 観測結果が完成条件を満たさなかった項目: 満たさなかった条件と実際の観測結果を記録する。
 3. `adopt`のメモの先頭の1文は、commitの記録より前に書く。
-   基準は`agent-toolkit:manage-wi/SKILL.md`「終了」に従う（用語は`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」）。
+   基準はmanage-wiの「終了」に従い、用語は`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」で選ぶ。
+   ユーザーが読むメモで使ってよい語の基準はこの節にしか無いためである。
    `agent-toolkit:draft-wi/references/awi-body.md`「節の構成と分担」のH1直下の変更内容を、実際に行った結果に合わせて書く。
 4. 先行の工程が正常に終わったら、受け取ったAWI名と実装commitのOIDで`adopt`する。
    公開後の操作で新しい実装commitが生じた場合は、AWIの要求を実際に反映したOIDを選び直す。
    実装差分の無い項目は`--commit`を省き、充足の根拠を`--note`か`--note-file`に書く。
-   commitを記録する時は、対象リポジトリのworktreeの絶対パスを`--target-repo`へ渡す（同書「状態と依存」の共通の前提）。
+   commitを記録する時は、対象リポジトリのworktreeの絶対パスを`--target-repo`へ渡す（manage-wiの「終了」）。
 5. 公開結果を委譲元へ渡すため、「出力」の形式で返す。
 
 ## 出力
@@ -91,7 +93,7 @@ CIで検証したcommit: <CI対象commitの7文字以上の一意な短縮OID。
 CIの結果: <CI成功|CI定義なし|CI実行対象外。後二者は共通判定の不在・非生成の証拠と全体検証のローカル成功を確認した場合だけ返す>
 ベースbranchの状態: <公開状態の4項目が成立した場合は「公開済み」。それ以外は項目名>
 版数: <更新後のバージョンまたは「bump不要」>
-実行した公開工程: <実行した工程と対象。`全体検証`が「ローカル成功」なら実行した全体検証のコマンド、終了コードおよび警告の有無、「CI判定」ならpush前に実行したCIが実行しないチェックと全体走査のチェックのコマンド、終了コードおよび警告の有無と、その集合を求めた根拠（プロジェクト規範の定めまたは`agent-toolkit:publish-changes/SKILL.md`が定める4つの比較の結果）を必ず挙げる。`CIの結果`が`CI定義なし`なら、`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」で使ったforge・repository・commitと不在の取得・コマンド・終了状態・結果も挙げる。同じtreeで実行済みのため省いたチェックは、省いた理由と実行済みの結果の所在を挙げる。無い場合は「なし」>
+実行した公開工程: <実行した工程と対象。`全体検証`が「ローカル成功」なら実行した全体検証のコマンド、終了コードおよび警告の有無、「CI判定」ならpush前に実行したCIが実行しないチェックと全体走査のチェックのコマンド、終了コードおよび警告の有無と、その集合を求めた根拠（プロジェクト規範の定めまたはpublish-changesが定める4つの比較の結果）を必ず挙げる。`CIの結果`が`CI定義なし`なら、`agent-toolkit:publish-changes/references/ci.md`「公開先に対応するCI定義の判定」で使ったforge・repository・commitと不在の取得・コマンド・終了状態・結果も挙げる。同じtreeで実行済みのため省いたチェックは、省いた理由と実行済みの結果の所在を挙げる。無い場合は「なし」>
 延期後にadoptしたAWI: <実際にadoptしたAWIファイル名のJSON文字列配列。反映後の新プロセスでしか観測できない条件が残る項目と、観測が完成条件を満たさなかった項目を含めない。無い場合は[]>
 ```
 

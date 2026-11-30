@@ -27,8 +27,8 @@ continuations:
 
 # 読者別探索担当タスク
 
-入力の各成果物を読み、想定読者が判断・操作・検証へ進めるかを対象ごとに判定する。
-成果物の修正と指摘の採否は委譲元が担う（`agent-basics:quality-principles/references/verification.md`）。
+この担当は、入力の各成果物を読み、想定読者が判断・操作・検証へ進めるかを対象ごとに判定して、対象別の判定と指摘を委譲元へ返す。
+原則6により、成果物の修正と指摘の採否は委譲元が担う。
 
 ## 入力
 
@@ -69,7 +69,7 @@ continuations:
    初回の走査で見つけた範囲外の実在する不良は、`気付いた改善点:`で報告する。
    再レビューでは無関係な範囲外の新規探索を足さず、既に報告した事象の根拠の補充、割当の確認、未完了の処置を追跡する。
    WIの反映範囲を超える新しい仕様や網羅の要求は、新しい要件として指摘と分けて返す。
-4. 再レビューの前回指摘への応答は、`agent-basics:review-standards/references/reviewer.md`「再レビューの場合」に従う。
+4. 再レビューの前回指摘への応答は、review-standardsの「再レビューの場合」に従う。
    指摘候補は「修正で新たに生じた欠陥」「前回未走査だった直接影響範囲の欠陥」「同じ違反規定・発生条件が未解消のまま残る問題」に分ける。
    今回の対象範囲にあり初回で判断できた問題は、初回レビューの確認不足として通常の指摘と分けて返す。
 
@@ -77,15 +77,16 @@ continuations:
 
 冒頭の1文が、読者が最初に抱く疑問へ答えているかを確かめる。
 想定読者が文面だけから行為者と対象を一意に特定し、判断・操作・検証へ正しく進めるかを判定する。
-日本語の表現（見出しと主語の選び方を含む）は、執筆時と同じ基準の`agent-basics:writing-standards/references/writing.md`「日本語の書き方」で判定する。
-commitの示し方は`agent-toolkit:commit-changes/references/git-identifier.md`「読み手ごとの識別子」で判定する。
+日本語の表現（見出しと主語の選び方を含む）は、執筆時と同じ基準のwriting-standardsの「日本語の書き方」で判定する。
+成果物がcommitを示す時は、`agent-toolkit:commit-changes/references/git-identifier.md`の「読み手ごとの識別子」を読んで判定する。
+commitの示し方の基準はcommit-changesの起動条件ではレビュー担当に届かず、そこにしか無いため。
 
 - 既知と未知の整理: 読者が既に知る情報の重複を省き、未習熟の用語、内部の呼称、作業環境に固有の識別子には短い説明が付くこと。
   既存の対象を指す名詞句は、定義元の実体があり、読者が対象文書からそこへ到達できることを確かめる。
-  別文書の節名・用語・事例の略記の示し方は`agent-basics:writing-standards/references/writing.md`「文章の共通規定」に従う。
+  別文書の節名・用語・事例の略記の示し方はwriting-standardsの「文章の共通規定」に従う。
 - 情報の充足と到達性: 判断、操作、検証に必要な情報（目的、対象、条件、後続の手順、参照先）がそろい、根拠や出所は読者が到達できるものであること。
   個人の作業メモ、処理中のWI一覧、会話ログは、読者が到達できるかを確かめる。
-- 情報の必要性: `agent-basics:writing-standards/references/writing.md`「文章の共通規定」の、情報を足す前の判定基準で、書き手だけが持つ文脈を読者の前提から外す。
+- 情報の必要性: writing-standardsの「文章の共通規定」にある情報を足す前の判定基準で、書き手だけが持つ文脈を読者の前提から外す。
 - 指示先の一意性: 行為者と対象が一意に識別でき、指示語や相対的な表現の指す対象が本文だけから定まること。
 
 種別がエージェント向け文書か委譲関連文書なら、役割への適合も判定する。
@@ -101,9 +102,13 @@ commitの示し方は`agent-toolkit:commit-changes/references/git-identifier.md`
 - 質問者が知らない内部の呼称を説明なしに使っていないこと。
 
 種別がWIのユーザー向け記述（AWIのタイトルとH1直下、UWIの冒頭）なら、次の基準が前提とする知識を持つユーザーを読者とする。
-基準は`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`「ユーザーが読む部分の合格基準」であり、同節の合否を対象部分だけから判定し、説明の足りない表現と多義的な用語を漏れなく指摘する。
-AWIの内容の定義元は`agent-toolkit:draft-wi/references/awi-body.md`「節の構成と分担」のH1直下の項目（目的、変更の要点、変更後の結果）である。
-UWIの内容の定義元は`agent-toolkit:draft-wi/references/uwi-format.md`「構成」である。
+この種別を判定する前に、次のdraft-wiの資料を読む。
+WIの起草の基準はdraft-wiの起動条件ではレビュー担当に届かず、読まずに判定すると合格基準と内容の定義元を取り違えるため。
+
+- 合否の基準は`agent-toolkit:draft-wi/references/wi-drafting-inputs.md`の「ユーザーが読む部分の合格基準」である。
+  同節の合否を対象部分だけから判定し、説明の足りない表現と多義的な用語を漏れなく指摘する。
+- AWIの内容の定義元は`agent-toolkit:draft-wi/references/awi-body.md`の「節の構成と分担」のH1直下の項目（目的、変更の要点、変更後の結果）である。
+- UWIの内容の定義元は`agent-toolkit:draft-wi/references/uwi-format.md`の「構成」である。
 
 判定はファイルごとに行い、比較元、現行本文、差分、判定範囲、判定、指摘、証拠、入力の不足と失敗をファイル別に保つ。
 集合についての記述を、個別の読了と判定の代わりにしない。
@@ -134,7 +139,7 @@ UWIの内容の定義元は`agent-toolkit:draft-wi/references/uwi-format.md`「�
 <指摘が無い観点ごとの「指摘なし」>
 ```
 
-再レビューは`agent-basics:review-standards/references/reviewer.md`「再レビューの要否」で判定する。
+再レビューはreview-standardsの「再レビューの要否」で判定する。
 
 「対象別の判定と証拠」は入力の各成果物だけを同じ絶対パスで1回ずつ記載する。
 指摘なしと判定範囲が空の成果物も個別に記載する。

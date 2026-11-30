@@ -2,7 +2,7 @@
 
 処理対象WI一覧は、後続の担当に対象WIの一覧を渡す索引である。
 実装と検収の基準は各WIの本文、付属の記録は次の表のファイルに置く。
-作成は`agent-toolkit:write-plan/SKILL.md`に従う。
+作成の手順はwrite-planの本文にある。
 形式は`atk run-script wi-processing-list-create`、`atk run-script wi-processing-list-check`、`atk wi-processing-lists commit`が使う公開契約であり、診断が修正先を示す。
 
 計画を構成するファイルは次の呼称で区別する。
@@ -31,7 +31,7 @@
 実装着手後は、計画に載せたAWIの基準本文を変えない。
 エージェント環境の `atk wi edit` は、保留中の詳細化済みAWIとimplementが保留で保存したAWIの本文置換を拒否する。
 この検査は計画の有無を使わない。
-implementのAWIは、`merge_branch`を加えるマージ用への更新（`agent-toolkit:implement/SKILL.md`手順7、実行レビューの収束後）だけを受け付ける。
+implementのAWIは、`merge_branch`を加えるマージ用への更新（implementの手順で、実行レビューの収束後に行う）だけを受け付ける。
 実装中に確定した要件の変更と、記述の不整合に採った解釈は、実行レビュー指摘管理表へ記録する（基準を直すと実行レビューの指摘になり、不要な往復が生じるため）。
 凍結の後は、既存のレビュー指摘管理表と`review_contract`の原本を保持する。
 

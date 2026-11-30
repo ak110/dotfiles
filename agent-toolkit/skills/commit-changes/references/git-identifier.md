@@ -1,13 +1,13 @@
 # Git識別子の扱い
 
 報告で対象を識別する値と、コマンドへ渡す値は用途が違う。
-いずれも実行結果から取り、記憶や推測で組み立てない（`agent-basics:quality-principles/references/facts.md`）。
+いずれも実行結果から取り、記憶や推測で組み立てない（原則3）。
 
 ## 読み手ごとの識別子
 
 | 使う人・場面 | 渡すもの |
 | --- | --- |
-| 人が変更を見分ける報告・記録・成果物 | 日付と件名、ブランチ・タグ、PR・MR番号、ログURL、計画・WI名、レーン識別子など。commitを示す時は`agent-basics:writing-standards/references/writing.md`「文章の共通規定」に従う |
+| 人が変更を見分ける報告・記録・成果物 | 日付と件名、ブランチ・タグ、PR・MR番号、ログURL、計画・WI名、レーン識別子など。commitを示す時はwriting-standardsの文章の基準に従う |
 | エージェントがcommitを再取得する記録・工程間の受け渡し | `git rev-parse --short=7 <revision>`による7文字以上の一意な短縮OID。完全なOIDは次節で操作時に解決する |
 
 `--short`だけだと最小長が`core.abbrev`に依存する。

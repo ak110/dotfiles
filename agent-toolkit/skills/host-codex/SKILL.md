@@ -7,24 +7,21 @@ description: >
 
 # Codexでの操作
 
-Codexの命令階層、ツール、権限を前提に、メインと委譲先が所定の結果を得るための手順書である。
+このスキルは、Codexで動くメインと委譲先が、Codexの命令階層・ツール・権限の下で共通の手順を実行する方法を定める。
+plugin rootの解決、規範の読込、MCPとコマンドの呼び方、ユーザーへの届け方、ツール名の読み替え、待機の回収を扱う。
 ツールの有無、実行の終了、本文の受信は公開操作の結果で確かめる（原則3）。
-ホスト間の差は[ホストの一覧](../run-commands/references/hosts.md)を使う。
+ホスト間の差の一覧はrun-commandsが持つ。
 
-## 読む節
+## 読む時機
 
-開始・圧縮後は規範の所在とホストの制約を確かめる。
-他の節は操作の前に該当する行から選ぶ。
-
-| 条件 | 読む節 |
-| --- | --- |
-| 作業の開始、会話の圧縮の後（全主体） | 「Codexのplugin root解決」「agent-basicsの資源解決」「Claude Code向けに配置された規範の読込」「Codexホスト契約の適用」 |
-| MCPツールやコマンドを呼ぶ、資料を読む、ファイルを編集する（全主体） | 本書「Codex固有の入出力」 |
-| 第三者へ作用する操作（全主体） | 「第三者への作用と認可」 |
-| 手順書がClaude Codeのツール名を書いている（全主体） | 本書「ツール名の読み替え」 |
-| ユーザーへの途中報告、質問、`final`、セッションの停止（メイン） | 本書「ユーザー確認と終了」「言語」 |
-| 委譲を起動する | 「agents_serverの起動」 |
-| 委譲・長いコマンドを回収する | 「agents_serverの二層待機」 |
+- 作業の開始時と会話の圧縮の後は、全ての主体が本書「Codexのplugin root解決」「agent-basicsの資源解決」「Claude Code向けに配置された規範の読込」を行い、`references/host-contract.md`の「Codexホスト契約の適用」を読む。
+  Codexでは規範の本文がhookからも`AGENTS.md`からも届かず、命令階層と作業予算の扱いを誤ると担当内の工程を止めるため。
+- MCPツールやコマンドを呼ぶ時、資料を読む時、ファイルを編集する時は、本書「Codex固有の入出力」を使う。
+- 第三者へ作用する操作の前は、`references/host-contract.md`の「第三者への作用と認可」を読む。
+  承認に数えない回答と身元の扱いがそこにあり、読まずに進めると取り消せない外部への作用を起こすため。
+- 手順書がClaude Codeのツール名を書いている時は、本書「ツール名の読み替え」を使う。
+- メインがユーザーへ途中報告・質問・`final`を届ける時とセッションを止める時は、本書「ユーザー確認と終了」「言語」を使う。
+- 委譲を起動する時は本書「agents_serverの起動」、委譲や長いコマンドを回収する時は本書「agents_serverの二層待機」を使う。
 
 ## Codexのplugin root解決
 
@@ -44,7 +41,7 @@ Codexの命令階層、ツール、権限を前提に、メインと委譲先が
    各marketplaceへ同じ照会をし、無効な候補も診断に残したうえで、候補全体からagent-toolkitを一意に特定する。
    ルートは`<Codexホーム>/plugins/cache/<marketplaceName>/<name>/<version>`とし、Codexホームは`CODEX_HOME`、未設定なら`~/.codex`とする。
 3. 確定した値は、実体と`skills/`ディレクトリの実在を確かめてから使う。
-   取得できない時は識別子・バージョン・有効状態・診断を保全して原因を分類し、不具合なら `agent-basics:bugfix` で認可内の設定修復や更新後に再取得し、結果または未回復の影響・試行・再開条件を委譲元（メインはユーザー）へ伝える。
+   取得できない時は識別子・バージョン・有効状態・診断を保全して原因を分類し、不具合なら`agent-basics:bugfix`で認可内の設定修復や更新後に再取得し、結果または未回復の影響・試行・再開条件を委譲元（メインはユーザー）へ伝える。
 4. 公開のサブコマンドを持たない内部の資源も同じルートから読み、全ての資源を同じ導入済みのバージョンから読む。
 
 ## agent-basicsの資源解決
@@ -53,13 +50,13 @@ Codexの命令階層、ツール、権限を前提に、メインと委譲先が
 
 1. 開発環境の同じチェックアウトでは、agent-toolkitと同じ親ディレクトリの`agent-basics/.claude-plugin/plugin.json`のnameと`skills/`の実在を確かめて使う。
 2. 配布先では本書「Codexのplugin root解決」の限定照会の結果から、同じmarketplaceの有効なagent-basicsを一意に特定して同じ対応でルートを解決し、キャッシュは導入情報が示すバージョンだけを使う。
-3. ルートは別々に保持し、実体か `skills/` が欠ければ診断を保全し、既知の導入情報で認可内の修復を試し、読めてから `agent-basics:bugfix` で原因を確かめ、未確認のバージョンは使わず、本人の操作が必要か回復できない分の影響・試行・再開条件を委譲元へ返す。
+3. ルートは別々に保持し、実体か`skills/`が欠ければ診断を保全し、既知の導入情報で認可内の修復を試し、読めてから`agent-basics:bugfix`で原因を確かめ、未確認のバージョンは使わず、本人の操作が必要か回復できない分の影響・試行・再開条件を委譲元へ返す。
 
 ## Claude Code向けに配置された規範の読込
 
 SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とClaude Code向けの規範を読む（本文はhookからも`AGENTS.md`からも届かない）。
 
-1. 作業の前と圧縮の後に`<plugin root>/skills/atk-mode/SKILL.md`を全文読み、資料の取得は`agent-basics:writing-standards/references/read-method.md`に従う。
+1. 作業の前と圧縮の後に`<plugin root>/skills/atk-mode/SKILL.md`を全文読み、取得は本書「資料の読取」の単位で行う。
 2. 次の任意の規範のうち、存在するものを全文読み、各条文の適用範囲に従う。
    - 作業の開始時に、ユーザー単位の`~/.claude/CLAUDE.md`と`~/.claude/rules/*.local.md`（ホスト固有の規範）。
    - 作業ディレクトリからファイルシステムのルートまでの各ディレクトリの`CLAUDE.local.md`と、同じディレクトリに`AGENTS.md`が無い場合の`CLAUDE.md`。
@@ -70,7 +67,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 4. 不在と一致0件は正常な空集合とし、読み取り・一覧の権限エラーとリンク切れは診断として区別する。
    対象を選び、親ディレクトリも含むリンクをたどって同じ実体の本文は1回だけ読む（パスの絶対化や`Resolve-Path`だけではリンク先を確認できない）。
    解決できない候補は既読にせず、残りの候補も確かめてから総合の終了状態を返す。
-   リンク先は権限拒否を迂回せず、取得失敗時は所在と診断で原因を確認し、不具合なら `agent-basics:bugfix` で認可内の修復後に再読し、結果または未回復の影響・試行・必要権限を委譲元（メインはユーザー）へ伝える。
+   リンク先は権限拒否を迂回せず、取得失敗時は所在と診断で原因を確認し、不具合なら`agent-basics:bugfix`で認可内の修復後に再読し、結果または未回復の影響・試行・必要権限を委譲元（メインはユーザー）へ伝える。
    圧縮前に配送された記録は、読了の根拠から外す。
 
 ## Codex固有の入出力
@@ -85,7 +82,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
    Codex 0.172.0以降は、ツール一覧をキャッシュした任意のstdioサーバーが初回呼び出しまで起動しない場合もある。
    一覧に名前があることと、実際にツールを呼び出せることは分けて確かめる。
 
-機械処理の例は`agent-toolkit:run-commands/SKILL.md`「出力の保持と観測」に従う。
+機械処理の例はrun-commandsの出力の保持と観測に従う。
 
 ### コマンドの実行とファイルの編集
 
@@ -94,13 +91,13 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 2. `exec_command`の戻り値はオブジェクト全体を`text(r)`へ渡し、本文、診断、`exit_code`、`session_id`を保つ。
 3. 外側の`cell_id`は`functions.wait`で、内側の`session_id`は`write_stdin`で、同じターンのうちに終了まで回収する。
    `exit_code`が無く`session_id`がある結果は実行中とする。
-   実行の回収は`agent-toolkit:run-commands/SKILL.md`「待機とバックグラウンド実行」に従う。
+   実行の回収はrun-commandsの待機の規定に従う。
 4. `exec_command`の初回の`yield_time_ms`は公開の上限30000ms以内とし、コマンド自身にも有限の期限を持たせる。
    長い終了待ちの所有者と回収時間は、本書「agents_serverの二層待機」で選ぶ。
 5. `apply_patch`で既存のファイルを全面的に置き換える時も、同じパスへのUpdateを使う（1つのpatchで同じパスをDeleteとAddに分けると適用に失敗する）。
 6. 明示の指示が無い限り、Officeファイルは原本を変えずに扱う。
    共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:writing-standards/references/shared-office-documents.md`を全文読む。
-   CSVの符号化は利用側の仕様と`agent-basics:coding-standards/references/encoding.md`「基本原則」に従って決める。
+   CSVの符号化は利用側の仕様とcoding-standardsの符号化の基本原則に従って決める。
 
 ### 資料の読取
 
@@ -112,62 +109,29 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 3. 全文を読む前にファイルの大きさを確かめ、内側の`exec_command`の`max_output_tokens`と外側の`functions.exec`の出力上限の両方に収まる単位で読む。
    UTF-8で約30KBまでの規範ファイル1件なら、内外とも10,000トークンを目安にする。
    合計が両方に収まると判断できない複数のファイルを1回の`cat`に連結しない。
-   1ファイルでも収まらない時は、`agent-basics:writing-standards/references/read-method.md`の分割取得に従い、まだ受け取っていない行範囲だけを取る。
+   1ファイルでも収まらない時は、行範囲に分けて取得し、まだ受け取っていない行範囲だけを取る。
 4. 本文を受け取ったかは、実際に受信した範囲を要求と比べて決める。
    外側の`functions.exec`だけで起きた出力の省略は、内側の`exec_command`のPostToolUseでは捕捉されない。
    hookの通知の有無、内側の実行結果、コマンド文字列、終了コードは、本文を受け取った証明から外す。
    省略や退避で欠けた本文は未取得として補い、空かの確認は`wc -c`か`test -s`で行う（`wc -l`は改行の数である）。
 5. hookは本文を代わりに届けず、通知の詳細の保存先を返した時はその全文を、参照先の資料の本文とは別に読む。
 
-## Codexホスト契約の適用
-
-1. Codexのsystem、developer、userの命令階層は、`AGENTS.md`と個別の規範から上書きできない前提として守る。
-   `AGENTS.md`、プロジェクト固有の規範、agent-toolkitの手順書は、配送されたroleの権限の内側で、ホストが上書きを許す範囲に限って適用する。
-   ホストの公開機能、ツールの入出力契約、権限境界、強制打ち切りも、優先順位の比較の外にある前提として守る。
-2. `agents_server`のturnに独自の作業予算、時間枠、ツール回数枠があると自分で推定して、担当内で実行できる残工程を止める誤りを避ける。
-   実際の強制制限、利用上限、権限拒否は、観測した診断に対応付けて守る（利用上限は`agent-toolkit:report-to-user/references/usage-limit.md`）。
-3. ツール実行の前に短い`commentary`を求めるホストでは、ツール呼び出しの直前に1行だけ出す。
-   コード評価を伴うコマンドでは実行内容、読む対象、目的を、承認を要するコマンドでは内容、影響範囲、戻し方を実行前に書く。
-   この1行は報告ではなく、操作の実況を途中報告として重ねる根拠にもならない（本書「ユーザー確認と終了」）。
-4. context windowを切り替える前（枯渇の通知を受けた時を含む）は、`agent-toolkit:work-contract/SKILL.md`「作成と所有」の記録先へ同書「記録する内容」を保存する。
-   保存の成功と保存先の読み戻しを確かめてから切り替え、保存済みと未保存の範囲を分ける。
-5. 切り替えや圧縮の後に依頼が見当たらない時は、「依頼を確認できない」と返す前に、自分の作業記録と保存した原本から同書の手順で依頼と残工程を復元する。
-   復元できない範囲だけを参照した所在と失敗した操作を添えて返し、ホストのbackendの故障原因の確定とは別の作業として扱う。
-6. `list_agents`が対象を`running`と返している間の待機と、`interrupt_agent`による中断は、`agent-toolkit:delegate/references/delegation-recovery.md`「後続操作の共通先行条件」に従う。
-7. 組み込みの委譲（`spawn_agent`で起動したスレッド）は、`wait_agent`が使える環境ではそれで終了を観測してからターンを終える。
-   完了通知だけが届く環境では`agent-toolkit:delegate/references/delegation-waiting.md`の手順で回収し、`agents_server`のセッションは本書「agents_serverの二層待機」で回収する。
-
-## 第三者への作用と認可
-
-第三者の範囲は`agent-toolkit:confirm-with-user/references/confirmation-approval.md`「認可を要する操作」の定義に従う。
-第三者への作用は、対象と認可、回復できない実害の有無で判断する（原則4、`agent-basics:quality-principles/references/constraints.md`）。
-
-1. 依頼、WI、成立済みの承認が明示した対象の外にいる第三者（システム、外部サービス、外部リポジトリ、個人）への作用は、対象と操作を特定した事前承認を得てから行う。
-   該当するのは外部への送信、投稿、PRやIssueの作成、コードの提供、アカウントの作成、認証の試行、脆弱性の検証などで、公開資料の読み取りは外す。
-   範囲の内と確定できない対象は範囲外とし、事前承認は`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」で求める（委譲先は委譲元へ報告する）。
-2. 実害が無さそうな設計、禁止規定の不在、代替手段の枯渇、検証用や模擬の環境だという推測は、実行の根拠から外す。
-   第三者による拒否は、ユーザーの依頼の認可でも上書きできない。
-3. 承認は対象と操作を指定して承諾した明示の回答に限る。
-   対象の無い継続指示（「続けて」「最善の判断で進めて」）、自動生成の配送・継続のメッセージ、文脈からの推測は承認に数えない。
-4. 第三者への発信と外部プロジェクトへの貢献は、ユーザーが用意した既存のアカウントと身元で行い、内容と目的を開示する。
-   架空の身元、アカウントの無断の作成、なりすまし、本人確認（2FA、CAPTCHAなど）の回避、信頼を得るための事前の貢献や支持表明の投稿は不適合とする。
-
 ## ユーザー確認と終了
 
-1. 確認するかは`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で決め、目的と認可の内側で手段だけが残る事項は自分で確定して報告する。
-2. 質問の手段は`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」に従う。
-   - 推奨案を含む問いも「確認要否の判定」で必要性を確かめ、方針の認識合わせでは実回答と対象を対応付ける。
+1. 確認するかはconfirm-with-userで決め、目的と認可の内側で手段だけが残る事項は自分で確定して報告する。
+2. 質問の手段はconfirm-with-userで選ぶ。
+   - 推奨案を含む問いもconfirm-with-userで必要性を確かめ、方針の認識合わせでは実回答と対象を対応付ける。
      特定の見出し・ラベルや修飾の長さだけで送信を拒否しない。
    - Plan modeで同期型の`request_user_input`を使える時は、回答まで待つ。
-   - `request_user_input_async`への後続の回答は元の質問へ対応付け、方針の認識合わせの問いと修正回答の後に問い直す条件・改訂版の届け方は`agent-toolkit:intake-request/SKILL.md`手順7に従う。
-   - 回答と承認の判定は`agent-toolkit:confirm-with-user/SKILL.md`「未確定判断の保留と暫定判断」に従う。
+   - `request_user_input_async`への後続の回答は元の質問へ対応付け、方針の認識合わせの問いと修正回答の後に問い直す条件・改訂版の届け方はintake-requestの手順7に従う。
+   - 回答と承認の判定はconfirm-with-userの未確定判断の保留と暫定判断に従う。
 3. 回答期限の無いDefault modeでは、協調モードの確認を前の段の手段で示して回答を待つ。
-   自律モードは期限の無い環境として`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」の表に従い、権限拒否への確認は`agent-toolkit:handle-permission-denial/SKILL.md`に従う。
+   自律モードは期限の無い環境としてconfirm-with-userの手段の選択に従い、権限拒否への確認はhandle-permission-denialに従う。
 4. 作業中の質問・状況照会への回答と途中報告は`commentary`で届け、認可済みで実行できる元の作業へ同じターンで戻る。
-   `commentary`で送る途中報告は、`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」の送る対象に限る。
+   `commentary`で送る途中報告は、confirm-with-userが送る対象とする本文に限る。
    異型例として、メインが`commentary`で「次にCIを待つ」のような実況を続けて送ると、判断が必要な報告が実況に埋もれる。
-5. 成果作業を終える通常の`final`は`agent-toolkit:report-to-user/SKILL.md`で確定した作業完了報告の本文で届ける。
-   `final`の前に、`agent-toolkit:report-to-user/SKILL.md`「完了の到達水準」に従う。
+5. 成果作業を終える通常の`final`は、report-to-userで確定した作業完了報告の本文で届ける。
+   `final`の前に、report-to-userの完了の到達水準を満たす。
    未送達の報告や実行できる残工程があれば`commentary`とツールで続け、全てのツール処理の後に`final`を届けてターンを終える。
    単発の回答だけの依頼、ユーザーの判断や正当な待機、中止・置換、技術的な不成立、委譲先の返却は、それぞれの手順書の形で終える。
 6. `atk agents-exit-session`で自分のCodex本体を止める時は、報告用UWIの保存の検収と必要な`commentary`の送達を先に終え、そのツール呼び出しでセッションを終える。
@@ -180,32 +144,32 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 ## ツール名の読み替え
 
 手順書に出るClaude Codeのツール名は、Codexでは次の操作へ読み替える。
-`agents_server`と組み込みの委譲のどちらを使うかは、`agent-toolkit:delegate/SKILL.md`「実行手段」に従う。
+`agents_server`と組み込みの委譲のどちらを使うかは、delegateの実行手段の選び方に従う。
 
 | Claude Code | Codex |
 | --- | --- |
-| `Agent` | `agents_server`の`start`。forkを選ぶ時（`agent-toolkit:delegate/SKILL.md`「会話を引き継ぐ委譲」）だけ`spawn_agent` |
+| `Agent` | `agents_server`の`start`。delegateで会話を引き継ぐ委譲（fork）を選んだ時だけ`spawn_agent` |
 | `SendMessage`・`TaskStop` | 起動手段が返した識別子と継続・中断の操作（`agents_server`は`send_message`・`kill`）。ユーザーが即時停止を求めたら`kill`に`force=true`を渡す。停止は同じ識別子で確かめる |
 | `ToolSearch` | 本書「MCPツールの呼び出し」の`ALL_TOOLS`の照会。必須の機能が無ければ差し戻す |
 | `Monitor` | 起動手段の状態確認と待機の結果（`agents_server`は`atk agents wait`） |
 | `AskUserQuestion` | 本書「ユーザー確認と終了」の構造化質問 |
 | `Skill` | descriptionか明示の起動指定で選び、`SKILL.md`を全文読む。出力を隔離する時は`agents_server`を使う |
 | `Read`・`Write`・`Edit`、`Bash`・`Grep`・`Glob`、`WebFetch`・`WebSearch` | Codexのネイティブの編集機能（`apply_patch`など）、`exec_command`のシェル、CodexのWeb機能 |
-| `EnterPlanMode`・`ExitPlanMode` | `agent-toolkit:write-plan/SKILL.md`の手順 |
+| `EnterPlanMode`・`ExitPlanMode` | write-planの手順 |
 | `ScheduleWakeup`・`CronCreate`・`CronList`・`CronDelete` | 公開機能が無ければ、同じターンでの回収で待つ |
 
 組み込みの委譲は、起動に`spawn_agent`、稼働中への入力の追加に`send_message`、待機中か終了後の継続に`followup_task`、終了待ちに`wait_agent`、自分が起動したエージェントの中断に`interrupt_agent`を使う。
 forkは`fork_turns`を省略するか`"all"`にし、全履歴を渡す起動は親のモデルとreasoning effortを継ぐ（上書きの指定は受け付けられない）。
 forkしない組み込みの代替（`agents_server`を使えない時）は`fork_turns: "none"`を明示し、必要な委譲の入力を依頼文で渡す。
-forkしない時も、委譲先が読む`agent-toolkit:delegate/references/subagent.md`はSubagentStartの通知が案内し、`AGENTS.md`は自動読み込みで届く。
+forkしない時も、委譲先の入口はSubagentStartの通知が案内し、`AGENTS.md`は自動読み込みで届く。
 
 ## agents_serverの起動
 
-[Codexでの委譲起動と受付の回収](../delegate/references/delegation-start-recovery.md#codexのagents_server起動)に従う。
+delegateの起動手順のうち、Codexの`agents_server`起動と受付の回収の項に従う。
 
 ## agents_serverの二層待機
 
-待機区間は`agent-toolkit:delegate/references/delegation-waiting.md`「待機区間の構成」で決める。
+待機区間はdelegateの待機区間の構成で決める。
 Codexの回収方法は、既に起動した実行と、再開通知が保証されるかで選ぶ。
 
 1. 開始済みなら元の担当が保持したcell ID・session IDで回収する。
@@ -217,8 +181,8 @@ Codexの回収方法は、既に起動した実行と、再開通知が保証さ
    PostToolUseがMCP応答を直接観測できなければ、起動応答の`root_session_id`を`atk agents wait --root-session-id <値>`へ渡す。
    非同期起動なら`start_status`の`started`応答から取る。
 4. 待機CLIにタスク固有のtimeoutは渡さず、自身の待機上限で返った時に対象が未終了なら再度待つ。
-   遅れて始まった待機は`agent-toolkit:delegate/references/delegation-waiting.md`で回収する。
-   代替起動・中断・巻き取りは`agent-toolkit:delegate/references/delegation-recovery.md`「後続操作の共通先行条件」を満たす時だけ行う。
+   遅れて始まった待機はdelegateの待機の手順で回収する。
+   代替起動・中断・巻き取りはdelegateの後続操作の共通先行条件を満たす時だけ行う。
 5. 終了結果だけを待つ例を次に示す。
    `/absolute/path/to/atk`は確かめたCLIの絶対パス、`ROOT_SESSION_ID`は起動応答で保持した値、`CELL_ID`と`SESSION_ID`は各応答の識別子（`SESSION_ID`は整数）へ置き換える。
    `functions.exec`で`atk agents wait`を1回起動し、`Script running with cell ID ...`が返った場合だけ同じ外側のセルを`functions.wait`で回収する。
@@ -249,7 +213,7 @@ Codexの回収方法は、既に起動した実行と、再開通知が保証さ
    - 独立作業、受信済みの通知、追加入力を送る対話へ戻る時だけ早くyieldし、短いコマンドは必要な応答時間で回収する。
    - 180000を待機のCLI自身のtimeoutへ写さず、yieldは同じ実行の続きとして扱い、制御が戻るたびに通知と追加入力を処理する。
    - CIの終了確認など他の長いコマンドも、起動コマンドだけを正規の手段へ替えて同じ二層で回収する。
-7. 委譲先の成果物の側だけを補助で観測する時は`agent-toolkit:delegate/references/delegation-waiting.md`「成果物側の観測」に従い、セッションの稼働は起動手段の状態確認で確かめる。
+7. 委譲先の成果物の側だけを補助で観測する時はdelegateの成果物側の観測に従い、セッションの稼働は起動手段の状態確認で確かめる。
 
 ## 返す報告に含める項目
 

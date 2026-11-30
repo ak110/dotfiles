@@ -4,8 +4,8 @@
 起動対象: exec.subagent.md
 ```
 
-本書は`exec`を起動し、結果を受ける側が使う。
-レーンの計画から統合までは同じレーン担当が持ち、メインは依存と競合の調停、ユーザー判断、受領と統合許可を持つ（`agent-toolkit:process-wi/references/process-wi-execution.md`）。
+この文書は、レーン担当・レビュー修正担当・CI修正担当（役割`exec`）を起動する委譲元が起動前に読み、渡す入力と、返却を受領する時に読む資料を定める。
+レーンの計画から統合までは同じレーン担当が持ち、メインは依存と競合の調停、ユーザー判断、受領と統合許可を持つ（レーン工程）。
 起動する主体は、通常は複数レーンのメイン、レビュー修正ではレーンかsingle-laneのメイン、CI修正ではレーン・single-laneのメイン・公開担当である。
 
 ## 入力
@@ -27,7 +27,8 @@
 
 <!-- input-contract:exec:end -->
 
-レーンの資源の作成と、起動前に確かめる準備の結果は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」にある。
+レーンの資源の作成と、起動前に確かめる準備の結果は、レーン資源の手順（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`）の「レーン資源の作成・再利用・回収」にある。
+資源の作成と記録はこの資料にしか無いため、起動の前に読む。
 `agents_server`の`start`を次の引数で呼ぶ。
 
 | 引数 | 値 |
@@ -35,32 +36,32 @@
 | `cwd` | 対象worktreeの絶対パス |
 | `subagent_md_path` | `exec` |
 | `extra_params` | 次の各入力 |
-| `model_type` | 対象WIの該当レーンの`担当モデル.実装担当`（ユーザー由来の場合だけ指定し、それ以外は省く）。指定値と実行値の比較と記録は`agent-toolkit:delegate/references/model-settings.md`「工程別モデル設定」に従う |
+| `model_type` | 対象WIの該当レーンの`担当モデル.実装担当`（ユーザー由来の場合だけ指定し、それ以外は省く）。指定値と実行値の比較と記録は、delegateのモデル設定の手順の「工程別モデル設定」に従う |
 | `model_override` | 上記の指定がある場合は `user_instruction` |
-| `model_override_evidence` | 上記の指定がある場合は原文・回答の所在（`agent-toolkit:delegate/references/model-settings.md`「本人指定による上書き」） |
+| `model_override_evidence` | 上記の指定がある場合は原文・回答の所在（delegateのモデル設定の手順の「本人指定による上書き」） |
 
 - `担当種別`: 通常は`レーン担当`、公開工程のCI失敗の修正では`CI修正担当`、同じthreadを続けられないレビュー修正では`レビュー修正担当`とする。
-  統合だけを担う担当を新しく起こす場合も`レーン担当`とする（統合の手順は担当が`agent-toolkit:delegate/roles/lane-integration.subagent.md`で読む）。
+  統合だけを担う担当を新しく起こす場合も`レーン担当`とする（統合の手順は担当がlane-integrationの役割文書で読む）。
 - `選定結果の出力先ファイル`: メインが選定結果を書いたファイルの絶対パス。
   複数レーンの担当の境界もこのファイルから確かめさせ、担当表を複製せずにこのファイルを参照元とする。
 - `レーン識別子`: メインがレーンに割り当てた識別子。
-- `所有登録`: `atk lane create`が返した所有登録ファイル（`record_path`）の絶対パス（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」）。
+- `所有登録`: `atk lane create`が返した所有登録ファイル（`record_path`）の絶対パス（レーン資源の手順の「レーン資源の作成・再利用・回収」）。
 - `統合先worktree`: 主作業ツリーの絶対パス。
 - `統合先branch`: ベースbranchの名前（`atk lane create`の`--base-branch`の値）。
-- `レーン開始時刻`: 最初のレーン担当を起動する直前にメインが記録したタイムゾーン付きの時刻（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`手順6）。
+- `レーン開始時刻`: 最初のレーン担当を起動する直前にメインが記録したタイムゾーン付きの時刻（レーン資源の手順の手順6）。
   `所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`は`担当種別`が`レーン担当`の起動（統合だけを担う担当の起動を含む）で必須で、担当の交代と再開でも初回と同じ値を渡す。
   作業`process-wi`のレーンで`レビュー修正担当`を起こす場合も、統合の指示を受けて`レーン担当`へ戻れるよう同じ値を渡す。
 - `固有指示`: AWIに固有の処理の順序、公開、確認、検証の個別の指示（選定結果の`プロジェクト規範の指定`と上流投入の3行は除く）。
   該当が無ければ省く。
 - `上流投入結果`: `上流投入`が`混在`の項目を持つレーンだけに、`agent-toolkit:process-wi/references/process-wi-additions.md`「上流投入」で受け取った要求ごとの内容、投入先、`ファイル名`、`結果`の組を渡す（選定結果に含まれないため）。
-- `先行調査記録`: `agent-toolkit:process-wi/references/process-wi-lane-resources.md`「後段レーンの先行調査」の記録の絶対パス。
+- `先行調査記録`: レーン資源の手順の「後段レーンの先行調査」の記録の絶対パス。
   調査担当の終了を観測し、未完了と失敗の部分を区別して渡す。
   無ければ省き、記録の受領を待たずにレーンを起動する。
 - `再開位置`: 中断したレーンの再開と`レビュー修正担当`の起動で、作業先にある処理対象WI一覧の絶対パス（公開の時点で計画なしで進行中のレーンでは`計画なし`）。
   複数の計画を持つ場合は、選定・計画と保存済みの返却から全計画を渡す。
   初回の起動と、選定の項目別の再開（`反映後の観測だけが残る`で始まる観測のみの再開を含む）では、担当が選定結果から読むので省く。
 - `レビュー指摘管理表`: `レビュー修正担当`を新しく起こす時に、未解決の指摘を含む全ての計画の表の絶対パス（複数はJSON配列）。
-- `レビュー参考意見`: `agent-toolkit:exec-review/SKILL.md`「レビュー修正」で確かめた疑問と理由を指摘ごとに対応付けた本文か、既存の記録の絶対パス。
+- `レビュー参考意見`: exec-reviewの「レビュー修正」で確かめた疑問と理由を指摘ごとに対応付けた本文か、既存の記録の絶対パス。
   省略と行の不在は参考意見なしとし、同じthreadの継続と新規の起動のどちらでも指摘の原文と区別して渡す。
 - `環境構築`: 専用worktreeの環境の準備状況。
   `atk lane create`の準備処理と保存出力から`完了済み`、または準備不要と判断した旨を書く。
@@ -69,7 +70,7 @@
   統合先のメインと合意済みの担当を初回に入れる。
   担当は自分のIDを自分で加えるので、メインは起動の結果の`session_id`を自分の記録の一覧へ加えるだけで追送しない。
   担当の交代、再開、単一レーンへの追送の時に更新し、担当範囲との対応を保つ。
-- `引き継ぎ記録先`: `agent-toolkit:delegate/references/delegation-prompt.md`「引き継ぎ記録先」に従う。
+- `引き継ぎ記録先`: 引き継ぎ記録の記録先で、`（新規）`・`（継続）`の付け方と省略できる場合はdelegateが定める。
   `再開位置`を渡す再開、`レビュー修正担当`の起動、統合するレーン担当の新規の起動では、先行の記録をそのまま使わせるため`（継続）`とする。
 - `CI記録`: `CI修正担当`だけに渡す。
   `agent-toolkit:process-wi/references/process-wi-ci-fix.md`の7項目を1つの値にまとめ、全項目がそろうことを起動前に確かめて委譲プロンプトへ直接書く。
@@ -80,15 +81,16 @@
 両者を混同して一律にpushを禁じると、WIの`adopted`・`rejected`だけが未公開のまま残る。
 
 継続の指示は、同じthreadへ`send_message`の`instruction`と名前付きの`extra_params`で送り、その指示に必要な値だけを渡す（初回の入力は担当が保持する）。
-組み込みの委譲機構では`agent-toolkit:delegate/references/delegation-prompt.md`「委譲プロンプトの構成」で本文を作る。
+組み込みの委譲機構では、delegateで依頼文を書く手順の「委譲プロンプトの構成」で本文を作る。
 
 ## 読込表
 
-| 時点または条件 | 全文読む資料 |
-| --- | --- |
-| 計画の準備、実装の完了、質問の下書き、続行不能、統合の準備と完了の返却を受領する前 | `agent-toolkit:process-wi/references/lane-receipt.md` |
-| 統合の返却が、mergeの競合で必要な判断か、統合先との組合せだけで起きた変更範囲の検証の失敗への是正commitを示す時 | `agent-toolkit:process-wi/references/process-wi-lanes.md` |
-| 統合の返却で検証結果の警告の判定を受領する時 | `agent-toolkit:process-wi/references/lane-integration-format.md` |
+返却の受領では、次の時に該当する資料を全文読む。
+受領ごとの検収の手順と差し戻しの条件はこれらにしか無く、読まずに受理すると不足した返却を通すためである。
+
+- 計画の準備、実装の完了、質問の下書き、続行不能、統合の準備と完了の返却を受領する前は、`agent-toolkit:process-wi/references/lane-receipt.md`を読む。
+- 統合の返却が、mergeの競合で必要な判断か、統合先との組合せだけで起きた変更範囲の検証の失敗への是正commitを示す時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`を読む。
+- 統合の返却で検証結果の警告の判定を受領する時は、`agent-toolkit:process-wi/references/lane-integration-format.md`を読む。
 
 <!-- return-contract:exec:start -->
 <!-- 生成元: skills/delegate/roles/exec.subagent.md「出力」。手動編集しない。 -->
@@ -109,7 +111,7 @@
 既存機能の仕様変更では、全画面・共通部品の全呼び出し元への適用の有無と、未適用の理由を同じ行に含める。
 それ以外は省略でき、行が無ければ非該当とする。
 
-初期選定が複数レーンの場合は、`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」手順5で統合入力を確定した後、次の形式で`統合準備完了`を返して`統合許可`を待つ。
+初期選定が複数レーンの場合は、同じ資料の「継続する工程」手順5で統合入力を確定した後、次の形式で`統合準備完了`を返して`統合許可`を待つ。
 
 ```text
 統合準備完了

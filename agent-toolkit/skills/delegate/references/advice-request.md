@@ -1,6 +1,7 @@
 # 助言の依頼と応答
 
-技術的な助言の経路があるかを起動通知で確かめ、担当内で解けない論点だけを直上の委譲元へ渡す。
+この資料は委譲先が担当内で解けない技術的な論点について直上の委譲元へ助言を求める手順と、委譲元が応答する手順を示す。
+委譲先は助言を求められるかを起動通知で確かめ、担当内で解けない論点だけを直上の委譲元へ渡す。
 委譲元は論点・観測・試した手段から助言か引き取りを選ぶ。
 助言で続ける場合は担当と成果の責任を委譲先に保つ（原則7）。
 
@@ -8,7 +9,7 @@
 
 起動の本文に`atk-auto`要素の`kind="advice-request"`の通知を受け取った委譲先だけが、助言依頼を出せる。
 通知の有無は、`agents_server`が委譲元と委譲先の実モデルの組から決める。
-通知が無い委譲先は本書を使わず、`agent-toolkit:delegate/references/subagent.md`「確認事項の即時通知」と返却形式だけを使う。
+通知が無い委譲先は本書を使わず、委譲先向けの共通規範（subagent.md）の「確認事項の即時通知」と返却形式だけを使う。
 
 ## 助言依頼を出す時機
 
@@ -30,7 +31,7 @@
 1. 助言依頼を1件送る。
    環境変数`AGENT_TOOLKIT_OWNER_SESSION`が設定されていれば、`atk agents notify --body`か`--body-file`で送る。
    本文にメタ文字や改行を含む時は、UTF-8のファイルへ保存して絶対パスを`--body-file`へ渡す。
-   同じ環境変数が無い時と送信に失敗した時は、`agent-toolkit:delegate/references/subagent.md`「確認事項の即時通知」の次の手段を使う。
+   同じ環境変数が無い時と送信に失敗した時は、同じ「確認事項の即時通知」の次の手段を使う。
    `agents_server`の`send_message`とCodexの協調機能の`send_message`は、委譲元への通知の手段から除く。
    本文は`助言依頼:`で始め、決めたい事項、試した対処と結果、自分の案を短く書く（経過は委譲元が会話の抜粋で読むため、再掲を省く）。
 2. 助言に依存しない作業が残っていれば続ける。
@@ -50,10 +51,10 @@
    atk run-script session-review-prepare -- --agents-session-id <委譲先のsession_id> --conversation-only --conversation-window
    ```
 
-   出力の`conversation_path`が抜粋の保存先で、件数とバイトの上限は`agent-toolkit:work-contract/SKILL.md`「会話の少量取得」で指定する。
+   出力の`conversation_path`が抜粋の保存先で、件数とバイトの上限はwork-contractスキルの「会話の少量取得」で指定する。
    依頼の内容は委譲元が持っているため、記録の全文は読まず、足りない箇所だけを`atk agents show`などで補う。
 2. 助言を返すか担当を巻き取るかを選ぶ。
-   基準は`agent-toolkit:delegate/references/delegation-recovery.md`「継続と新規起動」と`agent-toolkit:delegate/references/delegation-waiting.md`「停滞の検知と巻き取り」にある。
+   基準は継続と復旧の資料（delegation-recovery.md）の「継続と新規起動」と、待機の資料（delegation-waiting.md）の「停滞の検知と巻き取り」にある。
 3. 助言を返す時は、`agents_server`の`send_message`で同じsessionへ送る。
    決めたい事項への結論と根拠を書き、委譲先が持たない事実（上位の要求、他の担当の成果など）があれば添える。
 4. 委譲先が助言と矛盾する観測を返したら、その観測を確かめてから助言を改める。

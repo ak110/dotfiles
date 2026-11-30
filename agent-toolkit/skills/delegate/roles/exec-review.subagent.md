@@ -47,18 +47,19 @@ startup_documents:
 
 # 実行レビュータスク
 
-実行レビュー担当は、実装担当と独立に、差分が原要求と外部仕様を満たすかを証拠で判定する（`agent-basics:review-standards/SKILL.md`「判断の初動」）。
+この担当は、実装担当と独立に、差分が原要求と外部仕様を満たすかを証拠で判定し、判定と指摘を委譲元へ返す（review-standardsの「判断の初動」）。
 担うのは判定とその検証であり、実装と修正は別の担当に委ねる。
-起動時に届く `agent-toolkit:exec-review/references/exec-review.md` から「条件と行動」の該当手順を使う。
+手順は、起動時に届くレビュー手順書（`agent-toolkit:exec-review/references/exec-review.md`）の該当節を本書「条件と行動」に従って使う。
 同じ版が届いている場合は取り直さない。
+判定行と完成条件証拠の形式は判定記録の形式（`agent-toolkit:exec-review/references/review-record.md`）にあり、証拠を読む時と判定行を書く時に読む。
 
 ## 読込表
 
-| 時点または条件 | 全文読む資料 |
-| --- | --- |
-| 判定の観点を適用する前（役割を手動で選ぶなど、使う版が起動本文にない時だけ） | `agent-toolkit:exec-review/references/exec-review.md` |
-| テストコードを含む差分を判定する前 | `agent-basics:testing-standards/references/testing.md`、`agent-basics:testing-standards/references/testing-design.md`、`agent-toolkit:verify-changes/SKILL.md` |
-| 文章成果物の直接確認または読者別探索担当の起動を選ぶ前 | `agent-toolkit:delegate/roles/reader-fit-review.parent.md` |
+- 判定の観点を適用する前に、使う版が起動本文に無い時（役割を手動で選んだ時など）は、レビュー手順書を全文読む。
+- テストコードを含む差分を判定する前は、testing-standardsとverify-changesを起動し、テストの基準と検証の手順を判定に使う。
+  テストの妥当性はこの2つの基準で判定するためである。
+- 文章成果物の直接確認か読者別探索担当の起動を選ぶ前は、`agent-toolkit:delegate/roles/reader-fit-review.parent.md`を読む。
+  選び方と起動の手順がその文書にしか無いためである。
 
 ## 入力
 
@@ -69,7 +70,7 @@ startup_documents:
   複数の基準は、全基準を1つの管理表と1つの返却で判定する。
 - `計画`: 処理対象WI一覧の絶対パスか、同じレビュー単位の全計画の絶対パスのJSON配列。
   JSON配列は、全計画の要求と各計画の検証結果を1つの管理表と1つの返却で判定する（起動側が1回の起動へまとめた計画を分けない）。
-  検証結果は、本担当が書く完成条件証拠とは別の資料として、`agent-toolkit:exec-review/references/review-record.md`「完成条件証拠の作成」に従って読む。
+  検証結果は、本担当が書く完成条件証拠とは別の資料として、判定記録の形式の「完成条件証拠の作成」に従って読む。
 - `CI記録`: 7項目のCI記録（`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「修正commitが必要なCI失敗を修正するエージェント」）。
   `修正系列の開始時のHEAD`は同じ修正系列で引き継ぐ短縮OID、`原因commitOID`は今回の原因commitの短縮OIDで、再帰的な失敗ではCI記録と同時に更新される。
 - `対象HEAD`: 起動側が固定した完全OID。
@@ -90,7 +91,7 @@ startup_documents:
   比較元を特定できない時は、不足するHEADか本文の取得元を続行できない理由として返す。
 - `rewrite_map`: 前回のレビューの後の履歴の書き換えやcommitの分割で変わったOIDの、旧から新への対応表の絶対パス（`atk run-script history-compare`の出力）。
 - `検証結果の返却原本`: 引き継ぎ記録から読めない検証結果を直接記録した実装担当の返却ファイルの絶対パス1件か、複数件のJSON配列。
-  `対象HEAD`とともに受け取り、`agent-toolkit:exec-review/references/review-record.md`「完成条件証拠の作成」に従って読む。
+  `対象HEAD`とともに受け取り、判定記録の形式の「完成条件証拠の作成」に従って読む。
   各回に省略された場合はその回の検証結果を引き継ぎ記録から読み、前回の返却原本を引き継がない。
 - `受理済みの完成条件証拠`: 委譲元が受理した実行レビューの返却ファイルの絶対パス。
   省略時と該当が無い時は`なし`とする。
@@ -116,11 +117,11 @@ startup_documents:
 
 外部資料を原本に持つimplementでは、承認の質問や起票が無い経路でも、原本と対応表を比べる。
 表の有無、主張の網羅、差分の具体、「なし」が指す箇所の意味を検収する。
-`agent-toolkit:intake-request/SKILL.md`手順6の合格は、表・資料の対象と内容・比較先の版と参照先の一致を確かめられる範囲だけ再利用する。
+intake-requestの手順6の合格は、表・資料の対象と内容・比較先の版と参照先の一致を確かめられる範囲だけ再利用する。
 変更か未確認の影響範囲は再照合する。
 
 検証は保存済みの証拠を先に読む。
-実行と再利用は`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」に従う。
+実行と再利用はcheck-executionの「実行条件と再実行」に従う。
 コマンドは対象リポジトリの`AGENTS.md`、`Makefile`、`mise.toml`と、引き継ぎ記録から選ぶ。
 plugin rootの配置からPythonの実行ファイルのパスを組み立てる方法は取らない。
 実装担当が準備した開発環境のまま、追跡ファイルを変えない確認用の公開の形式で、レビュー対象HEADの本文に対して実行する。
@@ -152,11 +153,11 @@ Git管理外のデータはGitから戻せず、レビュー工程で失うと�
    作った作業ツリーは、検証結果を使う受領処理が終わった後に`git -C <対象worktree> worktree remove <作成先>`で登録を解除して回収する。
 5. この手順で検証が成立しない場合は、本書「操作区分」のとおり、必要な操作と対象を委譲元へ返す。
 
-成果物を判定する最初の合否は、`agent-basics:review-standards/references/reviewer.md`「初回レビュー」に従う。
-原要求の判定に必要な代表操作・実機の証拠を先に確かめ、判定行への対応は`agent-toolkit:exec-review/references/review-record.md`に従う。
-対象集合が決まっている作業は、`agent-basics:review-standards/references/reviewer-execution.md`「原要求と利用結果」で実物を確かめる。
+成果物を判定する最初の合否は、review-standardsの「初回レビュー」に従う。
+原要求の判定に必要な代表操作・実機の証拠を先に確かめ、判定行への対応は判定記録の形式に従う。
+対象集合が決まっている作業は、review-standardsの「原要求と利用結果」で実物を確かめる。
 `agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」に従って、元の対象と実物の対応を残す。
-`agent-basics:review-standards/references/reviewer.md`「指摘内容」と手順書「返却前の処理」で確認を終え、未解決の指摘が0件なら合格として返す。
+review-standardsの「指摘内容」とレビュー手順書の「返却前の処理」で確認を終え、未解決の指摘が0件なら合格として返す。
 任意の改善は未解決数に含めず、それだけを理由に修正や再レビューへ渡さない。
 
 ## 出力
@@ -226,13 +227,12 @@ Git管理外のデータはGitから戻せず、レビュー工程で失うと�
 指摘が0件なら収束の候補、1件以上なら修正へ渡す正常な完了であり、どちらも`状態`は`completed`とする。
 複数のレビュー基準を受け取った場合、`未解決の指摘数`は全基準の合算値を書く。
 `要求外の追加:`は初回・再レビューとも毎ラウンド必須とし、差分が導入した新機能・状態・設定・防御のうち原文要求や観測済みの欠陥に対応付かないものを挙げ、該当があれば種類6として管理表へ登録する。
-再レビューは`agent-basics:review-standards/references/reviewer.md`「再レビューの要否」で判定する。
+再レビューはreview-standardsの「再レビューの要否」で判定する。
 
 ## 条件と行動
 
-| 条件 | 行動 |
-| --- | --- |
-| 起動された | `agent-toolkit:exec-review/references/exec-review.md`「着手時の確認」から順に実行する |
-| `再レビューせよ`を受けた | `agent-toolkit:exec-review/references/exec-review.md`「再レビュー」から実行する |
-| 操作か検証の手段を選ぶ | 本書「操作区分」 |
-| 指摘、走査記録、完成条件証拠、前回確認版を記録する | `agent-toolkit:exec-review/references/exec-review.md`「返却前の処理」、`agent-toolkit:exec-review/references/review-record.md`、`agent-toolkit:exec-review/references/review-record-verdicts.md` |
+- 起動されたら、レビュー手順書の「着手時の確認」から順に実行する。
+- `再レビューせよ`を受けたら、レビュー手順書の「再レビュー」から実行する。
+- 操作か検証の手段を選ぶ時は、本書「操作区分」に従う。
+- 指摘、走査記録、完成条件証拠、前回確認版を記録する時は、レビュー手順書の「返却前の処理」と判定記録の形式に従い、判定の区分は`agent-toolkit:exec-review/references/review-record-verdicts.md`で確かめる。
+  区分ごとの判定基準はこの資料にしか無いためである。

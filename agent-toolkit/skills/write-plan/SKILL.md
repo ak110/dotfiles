@@ -7,28 +7,32 @@ description: >
 
 # 計画の作成
 
-対象リポジトリを変える担当が、対象WIの一覧を固定し、担当が替わっても同じ契約で実装・検収できるようにする。
+このスキルは、リポジトリを変える作業の対象WIを処理対象WI一覧（計画）に固定し、担当が替わっても同じ契約で実装・検収できるようにする。
+メインが起動した場合は、実装、実行レビュー、計画の保存、公開までも本書で進める。
+
 対象WIの本文から着手できなければ、一覧を作る前に本文を詳細化する。
 処理対象WI一覧は内部の索引であり、承認や独立した計画の審査は求めない。
 構造は`atk run-script wi-processing-list-check`の診断で直し、内容は実装後の実行レビューで確かめる。
-テスト・直接影響範囲の追随・整理の同梱と分離は、[通常commit](../commit-changes/SKILL.md#通常commit)の付帯作業の基準に従う。
+テスト・直接影響範囲の追随・整理を同じcommitに含めるか分けるかは、commit-changesの通常commitの付帯作業の基準で決める。
 
 調査だけの依頼（成果物の変更、操作、許可のいずれも求めない依頼）は、計画もcommitも作らず、根拠を示した説明か推奨を返して終え、実装や公開へ広げない。
 ファイル操作か`atk`を使えない環境では、計画の原稿だけを返し、作成、検査、保存、実装が未実施であることを書く。
 
-## 条件と行動
+## 進む先と読む資料
 
-| 条件 | 行動 |
-| --- | --- |
-| 対象リポジトリを変更する作業を始める（エージェント向け文書の編集を含む） | 本書「処理対象WI一覧を作る条件」で要否を決める |
-| 計画を作る | 本書「進め方」を上から実行する |
-| 計画を作らない（小変更の省略） | 依頼を基準にし、本書「メインによる起動の実装と終了」へ進む |
-| Codexで計画工程へ着手する | 本書「処理対象WI一覧の起草を始める条件」「Plan modeの扱い」を当てる |
-| 計画を書く、進捗を記録する、中断から再開する | [処理対象WI一覧の構成](references/plan-format.md#処理対象wi一覧の構成)。初版は同書の「初回起草の雛形」も使う |
-| 保持・不変性・完全復元を契約や選択肢へ書く、過去の契約へ戻すか撤去する | [処理対象WI一覧の形式](references/plan-format.md)の「保持・不変性・完全復元の契約」か「復元・巻き戻し型の変更」 |
-| 一覧を保存する、一覧と付属記録の所在を決める | [名前と保存の契機](references/plan-storage.md#名前と保存の契機) |
-| 公開の使い方が変わるかを判定する | `agent-toolkit:process-wi/references/process-wi-publishing.md`「使い方が変わる変更」を読む |
-| 保存済みの旧形式の計画を読む、読み取り互換の実装か検査を変える | `agent-toolkit:write-plan/references/plan-legacy-formats.md`を読む |
+- 対象リポジトリを変更する作業（エージェント向け文書の編集を含む）を始めたら、本書「処理対象WI一覧を作る条件」で要否を決める。
+  計画を作るなら本書「進め方」を上から実行し、小変更で省くなら依頼を基準に本書「メインによる起動の実装と終了」へ進む。
+- Codexで計画工程へ着手する時は、本書「処理対象WI一覧の起草を始める条件」と「Plan modeの扱い」を当てる。
+- 計画を書く時、進捗を記録する時、中断から再開する時は、references/plan-format.mdの「処理対象WI一覧の構成」を読む。
+  初版は同書の「初回起草の雛形」から作る。
+  固定の節、凍結の時点、要件判断の記録先がそこにあり、検査`wi-processing-list-check`はその形式で判定するため。
+- 保持・不変性・完全復元を契約や選択肢へ書く時と、過去の契約へ戻すか撤去する時は、同書の「保持・不変性・完全復元の契約」か「復元・巻き戻し型の変更」を読む。
+  実行レビューがその節を条項にするため。
+- 一覧を保存する時と、一覧と付属記録の所在を決める時は、references/plan-storage.mdの「名前と保存の契機」を読む。
+  名前の形式と保存する回数がそこで決まるため。
+- 保存済みの旧形式の計画を読む時と、読み取り互換の実装か検査を変える時は、references/plan-legacy-formats.mdを読む。
+  旧形式の節と現行の形式の対応がそこにしか無いため。
+- 公開の使い方が変わるかは、process-wiの公開工程の「使い方が変わる変更」で判定する。
 
 ## 処理対象WI一覧を作る条件
 
@@ -36,9 +40,9 @@ description: >
 実行レビュー指摘管理表は、計画と同じstemに置く。
 
 - WIの無い協調モードの依頼で計画を省けるのは、バグ対応以外で、既存の値か文字列の差し替えだけで完結し、保存する継続的な方針も見直す既存箇所も構造上生じない場合に限る（AWIも作らない）。
-  省く時は`agent-toolkit:atk-mode`「ユーザーの方針」に従い、別案か不要な理由を伝える。
+  省く時は入口の「ユーザーの方針」に従い、別案か不要な理由を伝える。
 - 公開の時点で計画なしで進行中のレーン（選定結果の`再開位置`が`計画なし`を指す項目）だけは、計画なしの経路で再開から統合まで終える（別名の管理表、`wi-processing-list-check`の再開位置の除外は互換として残る）。
-- 継続的な方針の保存（`agent-toolkit:draft-wi/references/awi-body.md`「継続的な方針の保存」）と採否の記録は、計画の有無によらず行う。
+- 継続的な方針の保存（draft-wiの「継続的な方針の保存」）と採否の記録は、計画の有無によらず行う。
 
 ## 詳細化
 
@@ -56,21 +60,20 @@ description: >
 
 - 元のAWIが同じレーンにあり、上の表に従って本文を詳細化する場合は、回答をそのAWIへ反映する。
 - 元のAWIが同じレーンにあり、その本文を基準にする場合は、AWIの本文は変えず、UWIの`## 回答`をそのまま実装と実行レビューの基準にする。
-  UWIは一覧に載るため実装担当が読み、実行レビューはUWIの`## 回答`を原文要求として判定する（`agent-toolkit:exec-review/references/review-contract.md`「記録する行と要求単位」）。
+  UWIは一覧に載るため実装担当が読み、実行レビューはUWIの`## 回答`を原文要求として判定する。
 - UWIが元のAWIを持たない時だけ、回答から`atk wi add --detailed --hold`で詳細化済みのAWIを作って一覧へ加える。
   原稿のfrontmatterの`proposal_id`は`answer/<UWIのファイル名>`とし、中断後の再投入では保存済みの1件を使う。
   加えたAWIは検査の集合へ含める（レーンでは`wi-processing-list-check`の`--added-wi`、single-laneでは対応表へ加えて`--expected-wi`）。
-- 元のAWIが終了済み・回答待ち・別の担当の処理中なら新しいAWIを作らず、`agent-toolkit:process-wi/references/process-wi-selection.md`の扱いに従う。
-- 回答が独立した新しい作業を明示した時は、元のAWIの状態によらず`agent-toolkit:manage-wi/references/answer-transitions.md`手順2で独立したAWIを起草するかを判定する。
+- 元のAWIが終了済み・回答待ち・別の担当の処理中なら新しいAWIを作らず、process-wiの選定工程の扱いに従う。
+- 回答が独立した新しい作業を明示した時は、元のAWIの状態によらず、manage-wiの回答の遷移の手順で独立したAWIを起草するかを判定する。
 - 作業を伴わない回答（質問への回答だけ、提案を退ける回答）はAWIを加えない。
-- 統合（single-laneでは終了処理）で、UWIは`agent-toolkit:manage-wi/references/answer-transitions.md`のとおり`adopt`か`reject`で、加えたAWIは`atk wi adopt`で終える。
+- 統合（single-laneでは終了処理）で、UWIはmanage-wiの回答の遷移のとおり`adopt`か`reject`で、加えたAWIは`atk wi adopt`で終える。
 
-- 詳細化は、add-awi-by-userの起草と同じ調査と判断（`agent-toolkit:draft-wi/SKILL.md`「起票目的別の調査出口」の手動作成で具体化を求めた要求の水準）で行う。
-  本文の書き方は`agent-toolkit:draft-wi/references/awi-body.md`に従う。
-  元の要求と`## ユーザー指摘の逐語引用`は保ち、人間由来の要求を縮める時は`agent-toolkit:draft-wi/references/origin-and-approval.md`「承認」に従う。
-  追加要求の出所・根拠・採否を区別し、`agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」で別件となる要求だけを新しいAWIとしてinboxへ投入する。
+- 詳細化は、add-awi-by-userの起草と同じ調査と判断（draft-wiの「起票目的別の調査出口」の手動作成で具体化を求めた要求の水準）で行い、本文はdraft-wiのAWI本文の書き方で書く。
+  元の要求と`## ユーザー指摘の逐語引用`は保ち、人間由来の要求を縮める時はdraft-wiの由来と承認の定めに従って承認を得る。
+  追加要求の出所・根拠・採否を区別し、draft-wiの「AWIの粒度と統合」で別件となる要求だけを新しいAWIとしてinboxへ投入する。
   詳細化に計画を審査する別工程は設けない。
-  ユーザー起点の原文・対象・目的・完成条件を変える場合は、保存前に`wi-saving.md`「原要求の検収結果」を得る。
+  ユーザー起点の原文・対象・目的・完成条件を変える場合は、保存前に投入前レビューで原要求の検収結果を得る。
   詳細化した本文は実行レビューが基準として確かめる。
 - `atk wi edit --detail`は、印を持たず、`source` が `add-awi-by-user`・`process-user-comments`・`implement` でないAWIへ受け付ける。
 - 新しく保存するAWIの原稿にはfrontmatterの`proposal_id`を付ける（回答から作るAWIは`answer/<UWIのファイル名>`、協調モードの依頼は`implement/<会話の識別子>/<連番>`）。
@@ -79,27 +82,27 @@ description: >
 
 ## 確認と起動経路
 
-確認の要否、手段、UWIへの退避は`agent-toolkit:confirm-with-user/SKILL.md`に従い、入力のWIで確定済みの事項はそのまま使う。
-協調モードのメインは、`agent-toolkit:confirm-with-user/references/choice-construction.md`「質問ラウンド」でユーザーと認識を合わせてから起草する。
-レーンの起草と待機の区切りは`agent-toolkit:process-wi/references/process-wi-planning.md`が定める。
+確認の要否、手段、UWIへの退避はconfirm-with-userで決め、入力のWIで確定済みの事項はそのまま使う。
+協調モードのメインは、confirm-with-userの質問ラウンドでユーザーと認識を合わせてから起草する。
+レーンの起草と待機の区切りはprocess-wiの計画工程が定める。
 
 ## 進め方
 
 追加の発話かレビュー指摘を受けたら要求と現物を比べ、該当する手順へ戻って検査し直す。
-観測で前提が成り立たなくなった時は、確かめた成果と方針を保って次の確認を選ぶ（`agent-basics:writing-standards/references/investigation.md`「仮説から次の確認を選ぶ」）。
+観測で前提が成り立たなくなった時は、確かめた成果と方針を保ち、残る仮説を見分けられる次の確認を選ぶ。
 
 1. 本書「処理対象WI一覧を作る条件」で要否を決める。
-   計画を作らない場合は、本書「条件と行動」の該当の行へ進む。
+   計画を作らない場合は、本書「進む先と読む資料」の該当の項目へ進む。
 2. 本書「詳細化」で、一覧に載せるWIを確定し、詳細化が要るWIを詳細化する。
    - 作業種別がバグ対応で、WIの原因分析が無いか直す時は、詳細化の前に`agent-basics:bugfix`「7つの問い」に従い、WIの`## 原因分析`へ書く。
    - 採否を左右する技術的な不確実性は、詳細化を確定する前に試作などで解消する（基準は`agent-basics:writing-standards`）。
-3. 変更対象と方針を左右する未確定の判断を整理し（WIで確定済みの事項を除く）、`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」を当てる。
+3. 変更対象と方針を左右する未確定の判断を整理し（WIで確定済みの事項を除く）、確認するかどうかをconfirm-with-userで決める。
    実装中に生じた同様の判断も同じに扱う。
-   方針を確定する前に`agent-basics:quality-principles/references/subtraction.md`「変更の範囲」の既存例と比べ、比較先と結論を詳細化するWIの`## 調査結果と判断根拠`（詳細化しないWIは引き継ぎ記録）へ書く。
-   方針や完成条件を良くする見込みがある時は、`agent-toolkit:intake-request/SKILL.md`手順4の一流の専門家の問いも適用し、見込みが無ければ省く。
-4. `agent-toolkit:write-plan/references/plan-format.md`「初回起草の雛形」へ対象WIを記入し、原稿をmanaged-tempへ保存する。
+   方針を確定する前に、原則9に従って同種の既存例と比べ、比較先と結論を詳細化するWIの`## 調査結果と判断根拠`（詳細化しないWIは引き継ぎ記録）へ書く。
+   方針や完成条件を良くする見込みがある時は、intake-requestの一流の専門家の問いも適用し、見込みが無ければ省く。
+4. references/plan-format.mdの「初回起草の雛形」へ対象WIを記入し、原稿をmanaged-tempへ保存する。
    `atk run-script wi-processing-list-create -- --main-source <原稿の絶対パス> --name <名称> --work-dir <対象リポジトリ>`で処理対象WI一覧を作る。
-   レーン担当は`--name`の代わりに`--lane <レーン識別子>`を渡す（`agent-toolkit:process-wi/references/process-wi-execution.md`）。
+   レーン担当は`--name`の代わりに`--lane <レーン識別子>`を渡す。
 5. 実装に着手する前に`wi-processing-list-check`を単独で実行し（本書「計画構造の自動チェック」）、終了コード0と警告が無いことを確かめる。
    メインは`--agent-rule-path`と`--handoff-file`を、レーン担当はそれに加えて選定結果とレーン識別子を付ける。
 6. `起動経路`に応じて、次のどちらか1つを行う。
@@ -107,15 +110,15 @@ description: >
 | `起動経路` | 手順5の後に行うこと |
 | --- | --- |
 | メインによる起動 | 本書「メインによる起動の実装と終了」 |
-| `agent-toolkit:atk-mode`の作業`process-wi`のレーン担当としての起動 | `agent-toolkit:process-wi/references/process-wi-execution.md`の待機条件と、条件に応じた報告・通知・実装の手順 |
+| process-wiのレーン担当としての起動 | process-wiのレーン工程の待機条件と、条件に応じた報告・通知・実装の手順 |
 
-実装に着手した後の本文の凍結と要件判断の記録は、`agent-toolkit:write-plan/references/plan-format.md`「処理対象WI一覧の構成」に従う。
-中断からの再開は、引き継ぎ記録とcommit履歴から最後に完了した工程の次を選ぶ（`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」）。
+実装に着手した後の本文の凍結と要件判断の記録は、plan-format.mdの「処理対象WI一覧の構成」に従う。
+中断からの再開は、引き継ぎ記録とcommit履歴から最後に完了した工程の次を選ぶ（レーンではprocess-wiの再開の手順）。
 
 ### 処理対象WI一覧の起草を始める条件
 
 処理対象WI一覧の初版は、ホストのPlan modeの有無によらず、関連する調査を終えて未確定の事項を解消した段階で起草する。
-ユーザーの判断が必要な事項は`agent-toolkit:confirm-with-user/SKILL.md`の手順で確認かUWIへの記録を済ませ、暫定の判断を終えた事項だけを計画に含める。
+ユーザーの判断が必要な事項はconfirm-with-userの手順で確認かUWIへの記録を済ませ、暫定の判断を終えた事項だけを計画に含める。
 Codexの`update_plan`を使う場合は「調査」と「処理対象WI一覧の起草」を別のステップにし、調査を`completed`にする時に`explanation`へ確認対象、確認手段、確定事項、未確定事項の有無を書く（努力目標。起草を始めた時点の確認を後から追跡できるようにするため）。
 起草の途中で事実の不足が分かったら、調査へ戻る。
 レビュー指摘への対応と引き継ぎ記録の追記は、この条件の対象外とする。
@@ -156,24 +159,24 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
 メインは、計画の起草から実装、実行レビューの指摘の反映、計画の保存までを自ら担い、専用のworktreeを作らずに、要求を受けた時点の作業ツリーで実装する。
 計画を作らない作業では手順4の保存を省く。
 
-1. 対象WIの`## 反映内容と反映先`と`## 完成条件`に沿って実装する（保存済みの旧形式の計画で再開する時は`agent-toolkit:write-plan/references/plan-legacy-formats.md`の表で節を読み替える）。
+1. 対象WIの`## 反映内容と反映先`と`## 完成条件`に沿って実装する（保存済みの旧形式の計画で再開する時はplan-legacy-formats.mdの表で節を読み替える）。
    - 着手の前に、完成条件ごとに公開された呼び出し手段、入力と初期状態、期待結果、検出すべき失敗の様態を具体化する。
-     `agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」に従い、期待結果を観測できる手段と環境を選ぶ。
+     testing-standardsの「検証単位の選定」に従い、期待結果を観測できる手段と環境を選ぶ。
      不具合は該当する入力で再現させてから直し、レビュー指摘の修正でも同じにする。
    - Gitの管理対象外のファイルを変える場合は、最初の変更の前に複製を作り、元と複製の対応を引き継ぎ記録へ記録する。
-   - 各完成条件を確かめ、`検証結果`は`agent-toolkit:verify-changes/SKILL.md`「完成条件証拠の検証記録」の形で返す。
-   - 最後の実装commitの前に、差分を`agent-basics:design-standards/references/design-heuristics.md`「設計品質の劣化確認」で評価し、劣化を直して観点ごとの結論を`検証結果`へ書く。
+   - 各完成条件を確かめ、`検証結果`はverify-changesの「完成条件証拠の検証記録」の形で返す。
+   - 最後の実装commitの前に、差分をdesign-standardsの「設計品質の劣化確認」で評価し、劣化を直して観点ごとの結論を`検証結果`へ書く。
    - 計画時に決めた検証コマンドがGit差分と直接影響範囲を覆うことを確かめ、対象の作業ツリーで実行してcommitする。
-2. `agent-toolkit:delegate/roles/exec-review.parent.md`に従って実行レビューを起動し、結果を受領する。
-   指摘は自ら直し、修正commitの履歴の統合は`agent-toolkit:commit-changes/references/history-rewrite.md`「修正方法の選択」に従う。
+2. exec-reviewで実行レビューを起動し、結果を受領する。
+   指摘は自ら直し、修正commitの履歴の統合はcommit-changesの「修正方法の選択」で決める。
 3. 完了へ進む前に、実行レビューの未解決の指摘が0件であること（画面差分がある場合はユーザビリティレビューが`合格`か`未確定`であること）を確かめる。
    画面レビューの合格を受理する前に、`類例の比較:`に製品内の同種画面か探索の範囲と外見の判定があることも確かめる。
-   レビュー返却の`気付いた改善点:`にある差分外の既存不良も、同じ手順書に沿って処置へ渡す。
-   `agent-toolkit:atk-mode/references/workflow-phases.md`「用語」に従う。
+   レビュー返却の`気付いた改善点:`にある差分外の既存不良も、exec-reviewの既存不良の受領の手順で処置へ渡す。
+   全体検証やCIの成功を条件とする完成条件は、ここでは判定せず公開工程で判定する。
 4. `atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
    WIの無い依頼で保存したAWIは`atk wi adopt`で終える。
-5. 合意した公開範囲で`agent-toolkit:publish-changes/SKILL.md`に従って公開する。
-   `agent-toolkit:report-to-user/SKILL.md`で成果、検証、公開の結果をまとめた作業完了報告を届け、同書の終了処理まで行う。
+5. 合意した公開範囲でpublish-changesに従って公開する。
+   report-to-userで成果、検証、公開の結果をまとめた作業完了報告を届け、同スキルの終了処理まで行う。
    計画の保存か公開の成功を要約しただけで終えず、同期の振り返りは起動しない。
 
 ## 返す報告に含める項目

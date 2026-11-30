@@ -7,25 +7,24 @@ description: >
 
 # commitの作成
 
-commitを作る担当は、要求とステージ済みの実差分で保存範囲を確かめ、担当外の差分を保つ。
-最終の本文と検証結果を照合する。
-履歴の書換え・公開・退避物は下表で該当手順へ進む。
+このスキルは、要求とステージ済みの実差分で保存範囲を確かめてcommitを作り、担当外の差分と一時ブランチ・退避物を守る。
+amend・rebaseなどの履歴の書き換えと、コミットメッセージ・Git識別子の書き方も扱う。
 
-## 作業の要否と読む範囲
+## 読む資料と進む先
 
-該当する条件の行だけを実行する。
+当てはまる場面の項目だけを行う。
 
-| 条件 | 行動 |
-| --- | --- |
-| 通常のcommitを作る（mergeの競合解消、cherry-pick、revertを含む） | 本書「通常commit」から上から実行する |
-| amend、fixup、autosquash、rebase、push済みかの判定 | `agent-toolkit:commit-changes/references/history-rewrite.md`を上から実行する |
-| push（候補branch、作業branch、履歴を書き換えるpushを含む）、CIの確認、公開、リリース | 本書を適用してから`agent-toolkit:publish-changes/SKILL.md`を上から実行する |
-| CIの失敗を扱う | `agent-toolkit:publish-changes/references/ci.md` |
-| commitの前の検証 | 本書「commitとフックの検証」 |
-| コミットメッセージを書く（計画やPRの説明へ書くメッセージ案を含む） | `agent-toolkit:commit-changes/references/commit-message.md` |
-| Git識別子、worktree、別のリポジトリを指定して操作する | `agent-toolkit:commit-changes/references/git-identifier.md` |
-| 既存の未commitの差分を不採用として捨てる、一時ブランチや退避物を消す、委譲先の報告が退避の識別子か複製のパスを示した | 本書「作業用ブランチと退避物の扱い」 |
-| Gitを操作できない環境 | 差分からメッセージ案と確認の条件を返し、commit、push、CIの監視はホストの機能で行う |
+- 通常のcommit（mergeの競合解消、cherry-pick、revertを含む）は、本書「通常commit」から上から行う。
+- amend、fixup、autosquash、rebaseをする時と、commitがpush済みかを判定する時は、`references/history-rewrite.md`を上から行う。
+  push済みの判定と統合先の選び方、autosquashの制約がそこにあり、誤ると共有履歴を壊すため。
+- コミットメッセージを書く時（計画やPRの説明へ書くメッセージ案を含む）は、`references/commit-message.md`に従う。
+  typeと`!`の選び方がそこにあるため。
+- Git識別子を報告や記録に書く時と、worktreeや別のリポジトリを指定して操作する時は、`references/git-identifier.md`に従う。
+  読み手ごとに渡す識別子と、操作時の解決方法がそこにあるため。
+- commitの前の検証は、本書「commitとフックの検証」で選ぶ。
+- 既存の未commitの差分を不採用として捨てる時、一時ブランチや退避物を消す時、委譲先の報告が退避の識別子か複製のパスを示した時は、本書「作業用ブランチと退避物の扱い」に従う。
+- push（候補branch、作業branch、履歴を書き換えるpushを含む）、CIの確認と失敗への対処、公開、リリースは、本書を適用してからpublish-changesで行う。
+- Gitを操作できない環境では、差分からメッセージ案と確認の条件を返し、commit、push、CIの監視はホストの機能で行う。
 
 ## 通常commit
 
@@ -37,14 +36,14 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
    単位はWIの区切りと切り離して決め、同じファイル群へ一体で適用し同じ検証で確かめる変更は、複数のWIにまたがっても1つのcommitにまとめてよい。
    テスト・直接影響範囲の追随・整理など、元の変更と一体で検証・取り消しを行う付帯作業は同じ計画・WI・commitに含める。
    この条件に当たらず、独立して検収・公開できる作業は関連を記録して分ける。
-   WIを分ける例外は[AWIの粒度と統合](../draft-wi/SKILL.md#awiの粒度と統合)の手順3に従う。
+   WIを分ける例外はdraft-wiのAWIの粒度と統合の基準に従う。
    各commitの中間の状態でも、その時点の公開契約とテストを満たすように整える（努力目標。git bisectとrevertで各commitを単独で扱えるようにするため）。
 2. commitする主体を確かめる。
    commitの権限はメインが持つ。
-   サブエージェントは、明示的な許可か`agent-toolkit:delegate/roles/exec.subagent.md`の手順がある時だけcommitする。
+   サブエージェントは、明示的な許可か、役割`exec`の役割文書（委譲先向け）の手順がある時だけcommitする。
    `git push`は、委譲先へ明示的に指示した場合を除いて委譲元が行う。
 3. 本書「commitの実行前確認」を行う。
-4. メッセージを`agent-toolkit:commit-changes/references/commit-message.md`に従って書く。
+4. メッセージを`references/commit-message.md`に従って書く。
    WIを実装したcommitには、末尾に`WI: <WIファイル名>`の行を付ける（複数WIなら1行ずつ）。
    対応するcommitは`git log --grep "WI: <ファイル名>"`で引く。
    本書「hookの打ち切りと退避の復元」の形でcommitする。
@@ -53,7 +52,7 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
 ## commitの実行前確認
 
 1. 保存する範囲を確定する。
-   `agent-basics:writing-standards/references/investigation.md`「根拠と主張の一致」に従い、要求と計画から今回保存する担当の変更を先に決める。
+   主張を観測で裏付けるため（原則3）、要求と計画から今回保存する担当の変更を先に決める。
    ステージ済みの実差分（`git diff --cached`）と比べて、担当外の混入と担当の変更の欠落を判定する。
    `git status`の表示とhookの成功は、この比較の代わりにならない。
    ユーザーと他の担当の未commitの差分はステージせずに残し、足りない担当の差分だけを加えて比べ直す。
@@ -67,7 +66,7 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
    対象の変更に対してformat、lint、testを実行する。
    プロジェクトの規範がCIを主な検証の関門と定めている場合は、CIが無条件に実行する検査を手元の確認から省いてよい。
    mergeの競合を解消した後は、`git grep -nE '^(<{7}|={7}|>{7})( |$)' -- .`で競合の印が残っていないことを確かめる。
-4. 解除の条件付きの暫定対応を含むcommitでは、保存済みのAWIに正式な対応、解除の条件、復帰後の期待結果、待機の期限があることを`agent-toolkit:draft-wi/references/analysis-records.md`「暫定回避と結果報告」で確かめる。
+4. 解除の条件付きの暫定対応を含むcommitでは、保存済みのAWIに正式な対応、解除の条件、復帰後の期待結果、待機の期限があることを、draft-wiの暫定回避の記録の基準で確かめる。
    足りなければ通常の投入手順で記録してからcommitする。
 5. hookを迂回しない。
    `--no-verify`、`-n`、`-c core.hooksPath=/dev/null`、`SKIP=<hook名>`などでhookを外すのは、pre-commitの退避が競合し、対象のファイルを所定の手順で検証済みの場合に限る。
@@ -116,7 +115,7 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
 
 退避、バックアップ、実験のために作った一時ブランチ、回収を認可された退避、hookの退避ファイル、別パスへの複製は、目的を果たしたら消す（努力目標。溜まると後の作業で必要なデータを見分けにくくなるため）。
 委譲先の完了報告が退避の識別子か複製のパスを示した場合は、委譲元が受領と検収の時に本節で処置する。
-過去のエージェントが残した退避物は、由来、現在の利用、残すべき成果、認可を調べてから扱う（原則7、`agent-basics:quality-principles/references/ownership.md`）。
+過去のエージェントが残した退避物は、由来、現在の利用、残すべき成果、認可を調べてから扱う（原則7）。
 残す場合は、保護の対象か残るユーザーの判断と、回収の条件を記録する。
 
 1. 作業中の退避には共有の `git stash` を新設しない。

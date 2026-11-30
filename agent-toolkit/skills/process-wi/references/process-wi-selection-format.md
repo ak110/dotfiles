@@ -3,8 +3,8 @@
 選定結果の欄と省略時の値をここで定め、選定メインと後続の担当が同じWIを取り違えずに扱えるようにする。
 メインは「選定の生成入力」から、保存済みのYAMLを読むレーン担当・公開担当は「選定結果の書式」と「欄の意味」から使う。
 候補とレーンは、all-reposでも対象リポジトリと登録系統ごとのYAMLへ置く。
-選定手順は`agent-toolkit:process-wi/references/process-wi-selection.md`にある。
-古い見込みの欄の意味を調べる時だけ`agent-toolkit:process-wi/references/process-wi-selection-estimates.md`を使う。
+選定手順は`process-wi-selection.md`にある。
+古い見込みの欄の意味を調べる時だけ`process-wi-selection-estimates.md`を使う。
 `pick-wi-check`の`次の操作:`で書式を直し、意味は元の要求と照合する。
 
 ## 選定の生成入力
@@ -44,10 +44,10 @@
 | `上流要求だけ` | `なし` | メインエージェントが既存の上流投入工程を実施する |
 | `混在` | 通常の`lane-NN` | メインエージェントが上流投入した後、対象リポジトリ側の作業をレーン担当へ引き渡す |
 
-frontmatterに`merge_branch`を持つマージ用AWIは例外として`レーン`を`なし`とし、メインが`agent-toolkit:implement/SKILL.md`「マージ用AWIの処理」で直接取り込む。
+frontmatterに`merge_branch`を持つマージ用AWIは例外として`レーン`を`なし`とし、メインがimplementの「マージ用AWIの処理」で直接取り込む。
 
 この条件は作業を伴う回答済みUWIにも適用し、ファイルの変更を伴わない項目も待機状態にせず通常レーンへ記録する。
-追加分の実施担当と資源は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」手順5で比べる。
+追加分の実施担当と資源は`process-wi-additions.md`「処理対象WIの追加」手順5で比べる。
 選定上の所属レーンと実施担当は別の事柄であり、専用worktreeを要しない作業でも採否・実施・終了の責任を引き継ぐ。
 外部操作の承認は、レーンへの割り当てとは別に得る。
 `上流投入`が`なし`以外の場合、`上流投入先`には1件以上の空でない文字列のリストを、`上流要求`には空でない文字列を指定し、`なし`の場合は3行とも省略する。
@@ -154,9 +154,9 @@ frontmatterに`merge_branch`を持つマージ用AWIは例外として`レーン
 `担当モデル`には、WI本文が担当とモデルを明示した組み合わせだけを推論の深さを含む`engine:model/effort`の形で記録し、指定のない担当のキーは省略する。
 `鮮度`は生成時に候補原本の`staleness`から値と型を保って取り込まれる。
 
-現形式の先行順は[選定の生成入力](#選定の生成入力)から導く。
-旧形式の追加は[旧形式の生成入力](process-wi-selection-fields.md#選定の生成入力)に従う。
+現形式の先行順は「選定の生成入力」から導く。
+旧形式の追加は`process-wi-selection-fields.md`「選定の生成入力」に従う。
 
 ## 欄の意味
 
-[選定結果の欄と検査](process-wi-selection-fields.md)に従う。
+`process-wi-selection-fields.md`の欄と検査に従う。

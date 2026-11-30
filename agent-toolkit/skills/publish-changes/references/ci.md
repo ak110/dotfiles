@@ -1,10 +1,10 @@
 # CIの判定・待機・失敗の扱い
 
 公開担当は、実際に公開したcommit・宛先のCIを判定する。
-[公開工程](agent-toolkit:atk-mode/SKILL.md)のpush前は「公開先に対応するCI定義の判定」と「baselineの作成」、push後は「待機の起動と回収」から「wait_ciの終了コード」を使う。
+公開工程のpush前は「公開先に対応するCI定義の判定」と「baselineの作成」、push後は「待機の起動と回収」から「wait_ciの終了コード」を使う。
 同じ条件で結果を受け取る側にも適用する。
 失敗した時だけ「失敗ログとartifactの取得」「選択の流れ」と`agent-basics:bugfix`のCIの手順を使う。
-修正commitの担当と系列は[process-wiのCI修正](../../process-wi/references/process-wi-ci-fix.md)が定める。
+修正commitの担当と系列はprocess-wiのCI修正の手順が定める。
 
 ## 公開先に対応するCI定義の判定
 
@@ -31,7 +31,7 @@ CIの実行は「正常」「失敗」「未終了」、登録と照会は「run
   CI通過とCI定義なしのどちらとも区別する。
 - run未登録: CI定義があり、実行の条件を満たすかが確定しないままrunが登録されない（終了コード4）。
 - 未判定: 取得の失敗、権限不足、応答の切り詰め、設定項目の不足、独自設定の参照先の取得の失敗により、候補が未確定の状態である。
-  CI成功や定義不在とみなさず、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能の受渡し」へ渡して、再判定かCIの照会の復旧を図る。
+  CI成功や定義不在とみなさず、SKILL.md「公開工程の続行不能の受渡し」へ渡して、再判定かCIの照会の復旧を図る。
 
 ## CIの待機
 
@@ -40,7 +40,7 @@ CIの実行は「正常」「失敗」「未終了」、登録と照会は「run
 
 ### baselineの作成
 
-1. セッションのmanaged-temp（`agent-toolkit:run-commands/references/managed-temp.md`「作業用ディレクトリ」）の中に、pushごとに新しいディレクトリを作る。
+1. セッションのmanaged-tempの中に、pushごとに新しいディレクトリを作る。
    追加のpush（原因commitへ取り込んだ修正のforce pushを含む）のたびに、新しいディレクトリとbaselineを作る。
 2. 削除するrefを除き、更新するrefごとに、確定したrefspecの左辺`<source>`をそのまま`--source-ref`へ渡す。
    右辺の宛先のrefやリモート追跡ブランチの値とは別の値である。
@@ -84,19 +84,19 @@ push前のbaselineが無い場合と、他の主体がpushしたcommitを待つ�
 atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
 ```
 
-- 起動と結果の回収は`agent-toolkit:delegate/references/delegation-waiting.md`「待機区間の構成」に従う。
+- 起動と結果の回収は、delegateの待機区間の構成に従う。
   バックグラウンドで起動し、他の独立した待機より先に届いた通知から回収する。
   同じbaselineの監視が起動済みなら、新しく起動せずにそのプロセスを回収する。
-- ホストがバックグラウンドの監視を停止した場合は、`agent-toolkit:delegate/references/delegation-wait-anomalies.md`「ホストによる背景待機の停止後」に従う。
+- ホストがバックグラウンドの監視を停止した場合は、delegateのホストによる背景待機の停止後の手順に従う。
   CIのジョブは再実行せず、停止した監視と出力を回収して、同じSHAとbaseline（か待機専用の記録）で監視を再開する。
 - `--timeout`は判定するrunと同じジョブ構成（実行するジョブ、パスの条件によるスキップ、マトリックス、軽量実行の有無）を持つ過去の成功runの所要時間に、登録の猶予と変動の余裕を足した有限の値にする。
   GitHub Actionsの所要時間は`updatedAt - startedAt`で、`gh run view <run ID> --json startedAt,updatedAt,jobs`などでジョブ構成と合わせて確かめる。
   直近の成功runが軽量実行か一部のジョブだけなら、通常の作業量を含む成功runまで遡る。
   所要時間を取得できない時は`--timeout`を省き、省略時の270秒を使う。
-- 待機予算と上限に達した後の判断は[統合実行ツール経由の起動](../../verify-changes/SKILL.md#統合実行ツール経由の起動)に従って既存の検証記録に残す。
+- 待機予算と上限に達した後の判断は、verify-changesの統合実行ツール経由の起動の基準に従って既存の検証記録に残す。
 - ホストがバックグラウンドコマンドを止める上限は、`--timeout`より長くする（ホストが先に止めると判定の結果が失われる）。
   見積もった総待機がホストのバックグラウンド実行の最大（Claude Codeの`Bash`では7,200,000ミリ秒）を超える時は、最大より短い`--timeout`で起動し、終了コード2を受けてから同じ対象を待ち直す。
-- Codexでは`agent-toolkit:host-codex/SKILL.md`「agents_serverの二層待機」に従い、未起動の監視を通知で再開できる小さい担当へ渡す案と、元の担当での二層の回収を総コストで選ぶ。
+- Codexではhost-codexのagents_serverの二層待機に従い、未起動の監視を通知で再開できる小さい担当へ渡す案と、元の担当での二層の回収を総コストで選ぶ。
   起動済みの監視は、短い`--timeout`へ分割したり、プラグインのrootの更新を契機に別プロセスへ置き換えたりせず、同じ実行ハンドルで回収する。
 - `--baseline`による判定が終わるまで、同じcommitのワークフローを`gh workflow run`などで手動起動しない。
   `wait_ci.py`はbaselineに無い同じcommitのrunも監視に含めるため、手動起動したrunの失敗がCI全体の失敗になる。
@@ -111,7 +111,7 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 - 判定の対象はbaselineに保存したcommit SHAのrunであり、push後に送信元のブランチが進んでも同じSHAで判定する。
 - 試験自身の不良で結果が揺れると確かめた試験が同じSHAの再実行だけで成功した時は、「CI通過」とせず本書「選択の流れ」の手順7で直す。
 - 成功した時も、対象プロジェクトが定める段階別と全体の所要時間の基準を読んで実際の所要時間と比べ、既存のCIの検証記録へ残す。
-  比べ方と超過した時の改善の判断は`agent-basics:check-execution/references/diagnostics.md`「読む出力」に従う。
+  比べ方と超過した時の改善の判断はcheck-executionに従う。
   所要時間の基準と監視の`--timeout`は別のものであり、所要時間の超過は改善の判断に使い、公開の停止と検証の省略の理由から外す。
 
 ### wait_ciの終了コード
@@ -176,14 +176,14 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
    分類の結果（VRTでは差分の分類を含む）は既存のCIの記録か進捗へ記し、計画を作る場合は計画の調査の工程へ記す。
    `agent-toolkit:atk-mode`の作業`process-wi`の公開工程では、公開工程が管理する原因分析の結果へ記す。
 3. 環境要因か、自セッションの変更と無関係と分類した場合は、`atk wi list --type=awi --status=active`で同じ事象を扱うAWIを探す。
-   該当があれば`atk wi show <ファイル名> --skip-pull`で本文の緩和策を読み、`agent-basics:bugfix/references/ci-failures.md`「対処」の選択肢と比べる。
+   該当があれば`atk wi show <ファイル名> --skip-pull`で本文の緩和策を読み、bugfixのCI失敗への対処の選択肢と比べる。
 4. 選んだ対処、baselineなどの基準の情報、CIの生の観測、分析の結果を引き継ぐ。
-   公開工程では、公開担当がこれらをCIの記録として保持し、CI修正担当へ渡す（`agent-toolkit:process-wi/references/process-wi-ci-fix.md`）。
+   公開工程では、公開担当がこれらをCIの記録として保持し、CI修正担当へ渡す（process-wiのCI修正の手順）。
 5. 分かっている修正は全てまとめて、1回のpushで公開する。
    元のbaselineの待機が終わった時点の出力にある全ての失敗ジョブを修正の範囲に含める。
    失敗の全体を取得できない時は、先にその原因を除く。
 6. 再pushのたびに新しいbaselineで監視し、前回失敗したジョブが新しいpushの監視の対象に含まれることを確かめる。
-   含まれない場合は、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「修正commitが必要なCI失敗を修正するエージェント」の修正系列の定めに従う。
+   含まれない場合は、process-wiのCI修正の手順（修正commitが必要なCI失敗を修正するエージェント）の修正系列の定めに従う。
 7. 原因の調査でCIのジョブを手動で再実行した場合も、同じbaselineで`atk run-script wait-ci -- --baseline <baselineの絶対パス>`を呼び直して監視させる。
    再実行の成功は診断の結果であり、試験自身が原因で結果が揺れると確かめた時は、同じ公開系列の次の候補へ進む前に原因を直し、元の発生条件と保つべき保証で対象の試験を通す。
    一時障害か原因が未確定なら、この扱いにせず再実行の診断を続ける。
@@ -192,7 +192,7 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 ### 原因commitへ取り込む区分
 
 修正は次の3条件が全て成り立つ時だけ原因commitへ取り込む（amend、またはfixupとautosquash）。
-操作は`agent-toolkit:commit-changes/references/history-rewrite.md`に従う。
+操作はcommit-changesの履歴の書き換えの手順に従う。
 
 - push先のブランチが、リモートのHEADが指すブランチ（`git ls-remote --symref <remote> HEAD`で確かめる）と異なる。
 - push先のブランチが、対象リポジトリの規範（`AGENTS.md`など）が直接のpushかforce pushを禁じるブランチと異なる。
@@ -200,6 +200,6 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 
 リモートは`git push --force-with-lease=<destination ref>:<書き換え前に観測したremote側のOID>`のように、期待するOIDを明示して更新する。
 期待値を省くと、バックグラウンドの`git fetch`などでリモート追跡ブランチが進んだ時に、上書きの保護が失われる。
-この場合も`agent-toolkit:publish-changes/SKILL.md`「push前」のdry-runを同じ明示の形式で実行し、強制更新を示すstatus lineが3条件を満たす承認済みの宛先への更新である時だけ承認済みとして扱う。
+この場合もSKILL.md「push前」のdry-runを同じ明示の形式で実行し、強制更新を示すstatus lineが3条件を満たす承認済みの宛先への更新である時だけ承認済みとして扱う。
 3条件のどれかが成り立たない場合（ベースブランチへ直接pushする運用を含む）と、forgeのブランチ保護がforce pushを拒んだ場合は、force pushを使わずに、同じブランチへ通常のcommitを足して直す。
 CIの記録には、書き換え前後のOID、ツリー・親commit・件名の対応、`git range-diff`の結果、解消した原因との対応を残す。

@@ -1,6 +1,6 @@
 # Dependabotアラートの監査
 
-`agent-toolkit:process-wi/references/process-wi-review-audit.md`の監査担当は、Copilotのレビューと同じ実行で、公開ブランチの同じ確認SHAを使って各Dependabotアラートを判定する。
+`process-wi-review-audit.md`の監査担当は、Copilotのレビューと同じ実行で、公開ブランチの同じ確認SHAを使って各Dependabotアラートを判定する。
 変更できるのは「却下」に当たるアラートの状態だけである。
 判定した各番号の処置と記録がそろったら、未処置の番号・理由とともに返す。
 
@@ -34,8 +34,8 @@
 
    | 区分 | 条件 | 処置 |
    | --- | --- | --- |
-   | 誤検知 | 固定SHAの`manifest_path`が存在しない | 本書「却下」の処理を行う |
-   | 是正済み | 固定SHAの同一マニフェストで対象パッケージの解決済みのバージョンが修正済みのバージョン以上 | 本書「却下」の処理を行う |
+   | 誤検知 | 固定SHAの`manifest_path`が存在しない | 「却下」の処理を行う |
+   | 是正済み | 固定SHAの同一マニフェストで対象パッケージの解決済みのバージョンが修正済みのバージョン以上 | 「却下」の処理を行う |
    | 反映待ち | `default_branch`の確認SHAは未修正で、ベースブランチだけが修正済み | openを維持し、確認SHA付きで判定を記録して対象ブランチ更新後に再判定する |
    | 要修正 | 脆弱性のあるバージョンが残る、修正済みのバージョンがない、または解決済みのバージョンを比較できない | 却下せず、番号、マニフェスト、パッケージ、確認SHA、修正済みのバージョンと対処案を報告し、確認SHA付きで判定を記録する |
 
@@ -46,7 +46,7 @@
 1. 誤検知と是正済みのアラートは`state=dismissed`、`dismissed_reason=inaccurate`で却下する。
    `dismissed_comment`（280文字以内）には、manifest、package、確認SHA、解決済みのバージョンと修正済みのバージョンを書き、不在の場合は確認SHAでmanifestが存在しないことを書く。
    キュー項目の識別子はコメントに含めない。
-2. `dismissed_comment`をファイルへ保存し、投稿の直前に`agent-toolkit:review-external-writes/SKILL.md`を読んで指摘を反映する。
+2. `dismissed_comment`をファイルへ保存し、投稿の直前にreview-external-writesで点検し指摘を反映する。
 
    ```sh
    gh api --method PATCH 'repos/<OWNER>/<REPO>/dependabot/alerts/<番号>' -f state=dismissed -f dismissed_reason=inaccurate -F dismissed_comment=@<COMMENT_FILE>
@@ -55,7 +55,7 @@
    処置の完了は手順3で判定する。
 
 3. APIの終了コード0に加えて、応答の`number`が対象の番号、`state`が`dismissed`であることを確かめて処置の完了とする。
-   非0終了か番号・状態の不一致なら応答を保持して対象を照会し、不具合は `agent-basics:bugfix` で認可内に限り直す。
+   非0終了か番号・状態の不一致なら応答を保持して対象を照会し、不具合はbugfixで認可内に限り直す。
    openかつ却下の認可が有効な場合だけ再試行し、未検収・未判定の番号はmarkせず、影響・試行・再取得条件を返す。
    誤って却下したアラートは`state=open`へ更新して開き直せる。
 4. 却下の認可は、全プロジェクトの`default_branch`が指すブランチで修正済みのアラートと、マニフェストが不在のアラートに適用し、反映待ち・要修正のアラートはopenのまま保つ。
@@ -86,4 +86,4 @@
    却下の失敗・未判定の番号は未markのまま残し、単一・all-reposとも既存のアラートの確認間隔で起動し直す。
    要修正の是正かAWIへの記録は委譲元が判断する。
 
-返す報告に含める項目: `agent-toolkit:process-wi/references/process-wi-review-audit.md`「監査担当の返却契約」のDependabotの各行。
+返す報告に含める項目: `process-wi-review-audit.md`「監査担当の返却契約」のDependabotの各行。

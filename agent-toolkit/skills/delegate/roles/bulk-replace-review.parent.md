@@ -4,13 +4,17 @@
 起動対象: bulk-replace-review.subagent.md
 ```
 
-置換を適用した担当は、意味を変えた箇所が残らないよう、全差分を独立した担当へ渡して検収する。
-起動・受領は本書、置換・書き直し・検査は `agent-basics:writing-standards/references/notation-rules.md`「表記の一括置換」に従う。
+この文書は、表記の一括置換を適用した担当が、一括置換後レビュー担当を起動する前に読み、差分の渡し方と返却の検収を定める。
+置換で意味を変えた箇所が残らないよう、全差分を独立した担当へ渡して検収する。
+
+置換・書き直し・検査の手順は、`agent-basics:writing-standards/references/notation-rules.md`の「表記の一括置換」にある。
+置換を始める前と、受領後に文を書き直す前に読む。
+置換候補の選び方と書き直しの手順5がそこにあり、本書は起動と受領だけを扱うため。
 
 ## 運用条件
 
-- 指摘の採否と修正の前に、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-- 害が大きく、類似見直しの走査（`agent-basics:bugfix/references/similar-review.md`「害が大きい時」）を独立した担当へ渡す時は、`agent-toolkit:delegate/roles/similar-review.parent.md`で起動する。
+- 指摘の採否と修正の前に、bugfixで期待と原因を確かめる。
+- 害が大きく、bugfixの類似見直しの走査を独立した担当へ渡す時は、役割`similar-review`の担当を起動する。
   結果の採否は委譲元が確定する。
 
 ## 入力
@@ -25,7 +29,7 @@
 
 <!-- input-contract:bulk-replace-review:end -->
 
-- `差分ファイル`: 置換した範囲の`git diff --word-diff=plain --word-diff-regex=.`を、managed-temp（`agent-toolkit:run-commands/references/managed-temp.md`）の中のファイルへ保存した絶対パス。
+- `差分ファイル`: 置換した範囲の`git diff --word-diff=plain --word-diff-regex=.`を、managed-tempの中のファイルへ保存した絶対パス。
 
 ## 起動
 
@@ -34,13 +38,13 @@
 
 ## 受領
 
-1. 結果は`agent-toolkit:delegate/references/delegation-waiting.md`で受け取る。
+1. 結果はdelegateの待機の手順で受け取る。
 2. 全範囲を読んだことを確かめるため、返却の`読んだ変更箇所数`を、起動時に保存した差分ファイルの変更箇所数（`grep -c -F -e '[-' -e '{+' <差分ファイル>`の値）と比べる。
    - 少ない場合は完了とせず、問題が報告された箇所の結果を保つ。
      返却のファイルと行から未読の範囲を特定し、その範囲だけを差分ファイルへ保存して新しい起動へ渡す。
      特定できなければ全差分を渡す。
    - 多い場合も完了とせず、数え方の不一致として同じ担当へ数え直しを1回求め、再び比べる。
-3. 問題が報告された文と置換候補に合わない文を、`agent-basics:writing-standards/references/notation-rules.md`「表記の一括置換」の手順5に従って書き直す。
+3. 問題が報告された文と置換候補に合わない文を、「表記の一括置換」の手順5に従って書き直す。
 
 <!-- return-contract:bulk-replace-review:start -->
 <!-- 生成元: skills/delegate/roles/bulk-replace-review.subagent.md「出力」。手動編集しない。 -->

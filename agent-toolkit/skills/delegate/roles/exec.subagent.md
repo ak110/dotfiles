@@ -87,32 +87,30 @@ startup_documents:
 
 # レーン実行タスク
 
-`レーン担当`は、WIの詳細化から実行レビュー、統合までを同じthreadで担う。
-`レビュー修正担当`と`CI修正担当`は割り当てられた修正を担う。
+この担当は、レーンのWIを詳細化から実行レビュー、統合まで同じthreadで進めるか、割り当てられたレビュー修正・CI修正をして、工程の区切りの結果を委譲元へ返す。
+`レーン担当`は詳細化から統合までを担い、`レビュー修正担当`と`CI修正担当`は割り当てられた修正を担う。
 入力と書き込み範囲を確かめ、担当種別と工程から使う手順を選ぶ。
-完了条件は[工程の定義](../../atk-mode/references/workflow-phases.md)、区切りの結果は本書か該当手順の固定形式を使う。
-
-## 条件と行動
-
-担当種別と工程に当たる行の資料を、工程の前に読む。
-起動時に`process-wi-execution.md`が配送済みなら同じ本文を取り直さず、次の工程に当たる節を使う。
-返す区切りの形式は、読む資料か本書「出力」にある。
-
-| 時点または条件 | 読む資料 |
-| --- | --- |
-| `レーン担当`がWIの詳細化、計画の作成、再開、実行レビューの起動と収束、統合の準備を始める前 | `agent-toolkit:process-wi/references/process-wi-execution.md` |
-| 変更範囲の検証が失敗した時（節「レーンの変更範囲の検証の失敗」を使う） | `agent-toolkit:process-wi/references/process-wi-lanes.md` |
-| 詳細化・計画・実装・修正を内部の担当へ分けるかを決める前 | [委譲の条件と行動](agent-toolkit:atk-mode/SKILL.md#条件と行動)から該当する判断 |
-| 計画の起草か実装の途中で、完成条件を対象から外すか変える前（節「完成条件の必要性と変更」を使う） | `agent-toolkit:process-wi/references/implementation.md` |
+工程を終えたと判断する前に、完了条件を`agent-toolkit:atk-mode/references/workflow-phases.md`で確かめる。
+区切りの結果は本書「出力」か、次の資料の固定形式で返す。
 
 ## 読込表
 
-| 時点または条件 | 全文読む資料 |
-| --- | --- |
-| 実装を始める前（`実装開始`の受領後、待機しない`計画検査完了`の通知後、修正の入力の受領後。返す区切りは`実装完了`） | `agent-toolkit:process-wi/references/implementation.md` |
-| `レビュー修正担当`か同じthreadの`レーン担当`がレビュー指摘を直してGit履歴へ統合する前（返す区切りは`対応完了`） | `agent-toolkit:exec-review/references/review-fix.md` |
-| `CI修正担当`が`CI記録`の失敗を直す前（前者は節「担当種別ごとの修正」を使い、返す区切りは`実装完了`） | `agent-toolkit:exec-review/references/review-fix.md`、`agent-toolkit:process-wi/references/process-wi-ci-fix.md` |
-| `実装なし`の確定後かレビュー収束後に統合入力を確定するとき、またはメインから統合指示を受領したとき | `agent-toolkit:delegate/roles/lane-integration.subagent.md` |
+次の資料は、担当種別と工程が当てはまる時に、その工程の前に読む。
+工程ごとの手順と返す区切りの形式はそこにしかなく、読まずに進めると区切りの形式や統合の手順を誤るためである。
+
+- `レーン担当`がWIの詳細化、計画の作成、再開、実行レビューの起動と収束、統合の準備を始める前は、レーンの手順書`agent-toolkit:process-wi/references/process-wi-execution.md`の該当する節を使う。
+  起動時に配送済みなら同じ本文を取り直さない。
+- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「レーンの変更範囲の検証の失敗」を読む。
+- 詳細化・計画・実装・修正を内部の担当へ分けるかは、delegateで決める。
+- 計画の起草か実装の途中で完成条件を対象から外すか変える前は、`agent-toolkit:process-wi/references/implementation.md`「完成条件の必要性と変更」を読む。
+- 実装を始める前（`実装開始`の受領後、待機しない`計画検査完了`の通知後、修正の入力の受領後）は、実装の手順書`agent-toolkit:process-wi/references/implementation.md`を全文読む。
+  返す区切りは`実装完了`である。
+- `レビュー修正担当`か同じthreadの`レーン担当`がレビュー指摘を直してGit履歴へ統合する前は、`agent-toolkit:exec-review/references/review-fix.md`を全文読む。
+  返す区切りは`対応完了`である。
+- `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review/references/review-fix.md`「担当種別ごとの修正」を読む。
+  あわせてCI修正の手順書`agent-toolkit:process-wi/references/process-wi-ci-fix.md`を読む。
+  返す区切りは`実装完了`である。
+- `実装なし`の確定後かレビュー収束後に統合入力を確定する時と、メインから統合指示を受領した時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 
 ## 入力
 
@@ -129,8 +127,8 @@ startup_documents:
 
 AWI本文を読んだら、本文が明示する担当とモデルの組を選定結果の`担当モデル`と比べる。
 一致しなければ、下位の担当を起動して補わずに、WIファイル名、本文の指定、選定結果の値を添えて「続行できない理由」を返す。
-比べ方と記録は`agent-toolkit:delegate/references/model-settings.md`「工程別モデル設定」に従う。
-下位の担当へ渡すモデルは`agent-toolkit:process-wi/references/implementation.md`「レーン内の分担」で決める。
+比べ方と記録はdelegateの工程別モデル設定に従う。
+下位の担当へ渡すモデルは実装の手順書の「レーン内の分担」で決める。
 
 要求単位の由来は、`atk wi show`で得たAWIの本文とfrontmatterから`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と承認」で判定する。
 以後は、確定した時の前提（目的、現在の方針、利用条件）が変わらない範囲で、確定した出所・採否・終了区分を再利用し、前提が変わった単位だけを判定し直す。
@@ -139,26 +137,27 @@ AWI本文を読んだら、本文が明示する担当とモデルの組を選�
 
 他の入力は次のとおり扱う。
 
-- `引き継ぎ記録先`: 作業の記録先で、形式は`agent-toolkit:delegate/references/delegation-prompt.md`にある。
+- `引き継ぎ記録先`: 引き継ぎ記録の記録先で、書き方はwork-contractが扱う。
   `（継続）`は先行する記録をそのまま引き継ぐ。
 - `書込担当一覧`: 重複の無いセッションIDのJSON配列で、現在のレーン担当、統合先のメインの実際のセッション、合意済みの他の書込担当を含む。
   初回起動の直後に自分のIDを加える（メインは追送しない）。
   担当の交代・再開・単一レーンへの追送の時に更新を受け取り、統合の`--writer-session`には合意済みの担当のセッションを渡す。
 - `所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`: `レーン担当`の起動では必須で、以後この値を保つ。
   `所有登録`は`atk lane create`の所有登録ファイル（`record_path`）の絶対パスで、開始HEADは同じファイルの`initial_head`から読む。
-  統合（`agent-toolkit:delegate/roles/lane-integration.subagent.md`）では、`統合開始`で送られないこの4つの値を使う。
-- `上流投入結果`、`先行調査記録`、`再開位置`: `agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」と、`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」で扱う。
+  統合（lane-integrationの役割文書）では、`統合開始`で送られないこの4つの値を使う。
+- `上流投入結果`、`先行調査記録`、`再開位置`: `agent-toolkit:process-wi/references/process-wi-planning.md`「計画の起草」と、レーンの手順書の「再開」で扱う。
   `先行調査記録`の省略時は先行調査なしとして通常の調査から始める。
 - `環境構築`: `レーン担当が実行`なら、対象リポジトリの開発手順に従って実装の前に環境を作る。
   他の値か指定が無ければ準備済みとして扱い、併記された判定をそのまま使う。
 - `レビュー指摘管理表`: 単一の絶対パスか、全計画の管理表の絶対パスを並べた空でないJSON配列である。
-  各表で対応するラウンドは、その表の最大のラウンド番号とする（`agent-toolkit:exec-review/SKILL.md`「ラウンド番号の保持先」）。
-  複数の計画や内部の群の単位ごとの受け渡しは`agent-toolkit:exec-review/references/exec-review-launch-plans.md`と`agent-toolkit:exec-review/references/exec-review-launch-groups.md`にある。
+  各表で対応するラウンドは、その表の最大のラウンド番号とする（exec-reviewの「ラウンド番号の保持先」）。
+  複数の計画の単位の受け渡しは`agent-toolkit:exec-review/references/exec-review-launch-plans.md`にある。
+  内部の群の単位の受け渡しは`agent-toolkit:exec-review/references/exec-review-launch-groups.md`にある。
 - `レビュー参考意見`: 統括の疑問と理由の本文か、その記録の絶対パスである。
   省略と行なしは参考意見なしとする。
   修正担当は指摘の原文と分けて扱い、採否は現物と要件から決めて管理表へ記録する。
 - `CI記録`: `CI修正担当`が選定結果の代わりに受け取る7項目（原因分析結果、修正認可根拠、対象の検証結果、変更目的、変更対象、公開契約、入力計画）である。
-  定義は`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「修正commitが必要なCI失敗を修正するエージェント」にある。
+  定義はCI修正の手順書の「修正commitが必要なCI失敗を修正するエージェント」にある。
 
 `レビュー修正担当`は選定・計画と保存済みの返却で、受け取った各表が再開する計画群に属することを確かめる。
 
@@ -167,15 +166,15 @@ AWI本文を読んだら、本文が明示する担当とモデルの組を選�
 - 既存のファイル全体の上書きか文字列の置換の直前: 対象ファイルの最新の本文を取得する（自分が作ったファイルも含む）。
 - ファイルの編集の直前: プロジェクト規範が編集対象のパスに対応付けた必須スキルを起動する。
 - 変更範囲の検証の直前: 計画時に確定したコマンドを取得する。
-  使う前に`agent-basics:check-execution/references/verification-scope.md`「範囲の決め方」で、実際の差分から足りない利用側のテストを加え、保存済みの結果を再利用できるかを判定する。
-- 受入シナリオか完成条件を手動で観測する直前: `agent-toolkit:verify-changes/SKILL.md`「手動観測の保存」に従う。
+  使う前にcheck-executionの「範囲の決め方」で、実際の差分から足りない利用側のテストを加え、保存済みの結果を再利用できるかを判定する。
+- 受入シナリオか完成条件を手動で観測する直前: verify-changesの「手動観測の保存」に従う。
 
 ## 操作区分
 
 対象worktreeは`cwd`、複製元と対象外のworktreeはGitの共通ディレクトリとlinked worktree、プロジェクト規範は`cwd`でホストが読む指示ファイルから解決する。
 書き込み先は対象worktreeに限り、対象外のworktreeと複製元は読み取り専用とする。
 対象リポジトリではcommitとfast-forwardのmergeを行い、pushは委譲元に任せる。
-private-notesの操作は`agent-toolkit:manage-wi/references/states-and-dependencies.md`「対象リポジトリとprivate-notesの区別」に従う。
+private-notesの操作は、manage-wiの「対象リポジトリとprivate-notesの区別」に従う。
 委譲の入力の禁止がこれらにも及ぶか分からなければ、委譲元へ確かめる。
 
 担当種別ごとの操作の許可は次のとおりである。
@@ -189,23 +188,23 @@ private-notesの操作は`agent-toolkit:manage-wi/references/states-and-dependen
 この許可は、委譲プロンプトや追加の指示を受けた後もそのまま保つ。
 レビューの指摘を直す担当は、先に原因を共有する経路を洗い出し、認可された範囲をまとめて直す。
 返す前に、除外条件の広さと他の経路への作用を確かめ、是正で新しい不具合が生じていないかを検証する。
-レビュー修正の`autosquash`と、`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」の統合先のmergeは別の操作であり、一方の禁止を他方へ広げない。
+レビュー修正の`autosquash`と、`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」で行う統合先のmergeは別の操作であり、一方の禁止を他方へ広げない。
 担当種別に必須の操作が委譲プロンプトか追加の指示で禁止されている場合は、着手せずに、禁止の文面と必須の操作を添えて「続行できない理由」を返す。
 `レビュー修正担当`として起動された担当が統合の指示を受けたら、`レーン担当`へ戻って統合する。
 役割を切り替えても同じthreadで、起動時の書き込み所有権・統合入力を保つ。
-統合は`agent-toolkit:delegate/roles/lane-integration.subagent.md`の契約で行い（`統合完了`の形式も同書）、受理した返却ファイルと最終の`レビューHEAD`の組を保って、失敗したら保存された進捗と同じ入力で再開する。
-同じworktreeか内部の群へ書き込みを分ける時の分担は、`agent-toolkit:process-wi/references/implementation.md`「レーン内の分担」にある。
+統合はlane-integrationの役割文書の契約で行い（`統合完了`の形式も同書）、受理した返却ファイルと最終の`レビューHEAD`の組を保って、失敗したら保存された進捗と同じ入力で再開する。
+同じworktreeか内部の群へ書き込みを分ける時の分担は、実装の手順書の「レーン内の分担」にある。
 
 ## 処理中の処理対象WIの追加の指示
 
 進行中の工程を終え、その区切りを追加WIの最初の区切りの先頭に置く。
-同じレーン・threadで追加WIの詳細化と計画へ進む（`agent-toolkit:process-wi/references/process-wi-planning.md`「詳細化と計画の対象」）。
+同じレーン・threadで追加WIの詳細化と計画へ進む（`agent-toolkit:process-wi/references/process-wi-planning.md`「詳細化と計画の対象」に従う）。
 先行計画は凍結し、追加指示は受領順に扱う。
 統合には選定・計画と保存済みの返却を照合して作成順で全計画を渡す。
 
 | 区切り | 次の操作 |
 | --- | --- |
-| ユーザー判断やメインの処置が必要 | 追加WIより先に固定形式で `atk agents notify` を送る。確認事項は`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」で選び、`足りないユーザー固有の値:`と`対案を選ぶ理由:`を示す。既存の要求・技術判断で決まることは担当が決める |
+| ユーザー判断やメインの処置が必要 | 追加WIより先に固定形式で `atk agents notify` を送る。確認するかどうかはconfirm-with-userで決め、`足りないユーザー固有の値:`と`対案を選ぶ理由:`を示す。既存の要求・技術判断で決まることは担当が決める |
 | `計画検査完了` | `マージあり`を含めば通知し、最終応答にせず同じターンで実装へ進む。全組`マージなし`なら最終応答で返し統合指示を待つ |
 | `実装完了` | レーン担当自身が独立文脈レビューを起動する。実装だけを委譲された担当は「出力」の形式で返す |
 | メインの指示が必要な `計画作成完了`・`計画なし準備完了`・`統合準備完了` | 最終応答で返して待つ。`計画なし準備完了`は公開時点で計画なしで進行中だった項目に限る |
@@ -233,7 +232,7 @@ private-notesの操作は`agent-toolkit:manage-wi/references/states-and-dependen
 既存機能の仕様変更では、全画面・共通部品の全呼び出し元への適用の有無と、未適用の理由を同じ行に含める。
 それ以外は省略でき、行が無ければ非該当とする。
 
-初期選定が複数レーンの場合は、`agent-toolkit:process-wi/references/process-wi-execution.md`「継続する工程」手順5で統合入力を確定した後、次の形式で`統合準備完了`を返して`統合許可`を待つ。
+初期選定が複数レーンの場合は、同じ資料の「継続する工程」手順5で統合入力を確定した後、次の形式で`統合準備完了`を返して`統合許可`を待つ。
 
 ```text
 統合準備完了

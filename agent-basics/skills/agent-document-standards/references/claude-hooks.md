@@ -152,7 +152,7 @@ Claude Code 2.1.304以降で`cc-plugin-sec-default`が有効な管理環境（Te
 
 ### 遮断の条件と再帰呼び出し対策
 
-遮断と警告の使い分けは`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従う。
+遮断と警告の使い分けは`claude-hooks-block-warn.md`「遮断と警告の選択」に従う。
 `Stop`と`SubagentStop`では、報告の書式・未回収結果・言語などの診断を警告し、通常の終了や応答の配送を止めない。
 委譲先からの返却が空なら、その事実を委譲元へ知らせる。
 

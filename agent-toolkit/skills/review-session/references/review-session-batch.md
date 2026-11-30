@@ -1,10 +1,9 @@
 # 複数セッションの非同期振り返り
 
-manifestで固定した非活動セッションを対象に、重複する原因を1つの対策へまとめる。
-batch担当は「分析と保存」で対象別の分析、AWI、報告用UWI、分析完了の記録までを担う。
-処理済み範囲の確定は起動元が担う（「状態定義」）。
+この資料はmanifestで固定した非活動セッションをまとめて振り返り、重複する原因を1つの対策へまとめるbatchの手順を示す。
 起動を求める対話側は「起動」、起動入力を受け取った担当は「分析と保存」へ進む。
-対象別の判断は[振り返りの分析](review-session-analysis.md)を使う。
+batch担当は対象別の分析、AWI、報告用UWI、分析完了の記録までを担い、処理済み範囲の確定は起動元が担う（「状態定義」）。
+対象別の判断は、同じスキルのreview-session-analysis.mdの工程2〜5の基準を使う。
 
 ## 起動
 
@@ -36,12 +35,12 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    起動元は、今回の固定対象のIDと準備結果の所在、状態、結論を書く行と、横断の集計欄を用意する。
    冒頭の開始時刻を集計と計測に使い、報告用UWIは冒頭の報告先へ保存する。
    同じIDの対象が別ホストにある場合は、表の `host:ID` で区別する。
-   変更前に始まった実行を再開する場合は、[作業契約](../../work-contract/SKILL.md#作成と所有)の「確定した判断」が指す既存の記録を先に読む。
+   変更前に始まった実行を再開する場合は、作業契約の「確定した判断」が指す既存の記録を先に読む。
    起動元が用意した雛形へ、既存の記録から各対象の状態と結論、集計を移す。
    済んだ分析はやり直さない。
    作業契約の「確定した判断」に今回使う分析記録の絶対パスを書く。
    圧縮後は通知が示す未完了の対象と、記録の未確定の集計から続ける。
-2. 未完了の対象ごとに分析の手順書の工程2〜4を行う。
+2. 未完了の対象ごとにreview-session-analysis.mdの工程2〜4を行う。
    記録にある各対象の`conversation_path`を通読し、`reference_document`があれば読む。
    同じ原因をセッション横断で整理し、対象IDと候補IDの組で出典を保つ。
    対象の行に結論と状態（途中・完了。指摘なしも完了）を書いてから、次の対象の`conversation_path`を読む。
@@ -63,7 +62,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      不採用の理由は`review-adoption-rejection`の行の管理表を読んで判断し、移管（`transferred`）は不採用率の候補から除く。
      判断主体のラベルが無い旧表（`判断主体不明`）と、判断記録と明示されていない過去の行は、集計だけで完全には識別できないものとして扱う。
      モデル不明の割合が増えたら当該期間の `unknown_model_tables` から1件選び、表名でセッション記録を探す。
-     担当を帰属できない不具合は証拠を保全し、`agent-basics:bugfix` で認可内の是正後に再集計し、結果か残る影響・試行・再開条件を伝える。
+     担当を帰属できない不具合は証拠を保全し、bugfixで認可内の是正後に再集計し、結果か残る影響・試行・再開条件を伝える。
      担当の記録自体がなければ集計の限界として伝える。
    - `atk run-script review-second-round -- --since <開始日時> --until <終了日時> --release-date <実行レビュー集計の配布日> --draft-review --other-reviews`で2回目のレビューを集計する。
      実行・WI原稿・読者別・ユーザビリティ・投稿前は種類別に判定する。
@@ -81,22 +80,22 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    - レーンを独立の対象として準備した場合、起動元の会話の確認には `session-review-evidence --claude-session-id <起動元ID>` を使う（Codexは `--codex-thread-id`）。
      起動元からレーンの記録を取得するには `session-review-prepare --agents-session-id <レーンID>` を使う。
      統括が検収後に `stop` していないレーンは従来どおり統括の素材に含める。
-3. batchのメインが、工程4で確定した対策・調査の要求と、手順2で回収した未完了の要求を、`agent-toolkit:draft-wi/SKILL.md`に従ってAWIとして直接起草する。
+3. batchのメインが、工程4で確定した対策・調査の要求と、手順2で回収した未完了の要求を、draft-wiの手順でAWIとして直接起草する。
    WI投入担当への中継を省き、調査済みの証拠と判断を再利用する。
-   原因か方式が未確定の調査原稿では、`agent-basics:quality-principles/references/facts.md`「結果の返却」に従い、再取得できる証拠、次に確かめる問い、判定する到達点を示す。
+   原因か方式が未確定の調査原稿では、観測と推論を分けて（原則3）、再取得できる証拠、次に確かめる問い、判定する到達点を示す。
    未確定の方式を採用済みと書かず、投入前レビューでは観測事実から調査の対象と到達点を定められるかを確かめる。
-   同書「直接起草と独立した検収の選択」に従い、`agent-toolkit:delegate/roles/wi-draft-review.parent.md`の投入前レビューを経て保存する。
+   draft-wiの「直接起草と独立した検収の選択」に従い、役割文書`wi-draft-review`の投入前レビューを経て保存する。
    原因分析を含む原稿の独立した検収は省かない。
-   全対象の分析と横断の整理の後に全要求を予告し、合格した原稿を保存する（`agent-toolkit:review-session/references/review-session-analysis.md`「工程5」）。
+   全対象の分析と横断の整理の後に全要求を予告し、合格した原稿を保存する（review-session-analysis.mdの「工程5」）。
    起票時の`source`には`session-review`を指定する。
    処理担当は同書「工程5」に従い、要求・完成条件の各項目の出所と採否の根拠を確かめる。
-   所要時間の目標、計測の起点と終点、超過の分析は`agent-toolkit:review-session/references/review-session-cost.md`「所要時間の分析と改善」のbatchの定義に従う。
+   所要時間の目標、計測の起点と終点、超過の分析は、同じスキルのreview-session-cost.mdの「所要時間の分析と改善」にあるbatchの定義に従う。
 4. 対象一覧、登録したAWI、見送り、費用確認を対象IDと対応付けて報告の本文を確定する。
    部分分析の対象は、その限界と、欠測の記録ID・物理行・件数も同じ本文に書く。
-5. batchのメインが`agent-toolkit:report-to-user/SKILL.md`を読み、その工程で結果を報告用UWI 1件へ保存する。
-   本文は`agent-toolkit:review-session/references/report-formats-retrospective.md`の振り返り結果報告の書式で書く。
+5. batchのメインがreport-to-userの工程で、結果を報告用UWI 1件へ保存する。
+   本文は同じスキルのreport-formats-retrospective.mdにある振り返り結果報告の書式で書く。
    `source`は`run-skill`、scopeは`agent-toolkit:review-session batch`、本文のfrontmatterは`run_skill_report: true`とし、手順1の報告先を`--target-repo`へ明示する。
-   同一実行の報告があれば同じUWIを更新して1件に保ち、report-completionをやり直す場合もこの報告を再利用する。
+   同一実行の報告があれば同じUWIを更新して1件に保ち、完了報告をやり直す場合もこの報告を再利用する。
    同書の終了処理へ進む前に報告の保存を検収し、次の操作で分析の完了を記録する。
 
    ```sh
@@ -122,7 +121,7 @@ batchの状態（待ち、処理済みの範囲、実行ごとのmanifest、排�
 - 処理済みにするのは準備した範囲（manifestの`prepared`と各対象の`scope_path`）だけである。
   準備の後の追記、新しい世代、失敗した範囲は待ちに残って次の振り返りの対象になり、中断の後は同じmanifestの未確定の範囲から再開する。
 - 欠測を明示した部分分析を確定するのは、batchの起動元だけである。
-  手動の振り返りは、全体の分析の後に`agent-toolkit:review-session/SKILL.md`「工程6」で確定し、未確認範囲を含む準備結果は確定できない。
+  手動の振り返りは、全体の分析の後にreview-sessionの「工程6」で確定し、未確認範囲を含む準備結果は確定できない。
 - カタログ走査は、記録ごとの本文なしの値を`record-index/<runtime>-<走査rootのハッシュ>.json`（`_common/record_metadata_index.py`）へ保存する。
   記録の識別（inode・更新時刻・大きさ）と値を計算するコードのバージョンが同じ記録は解析し直さず、全記録の列挙とstatは照会のたびに行う。
   読み取れない索引と別のコードの索引は、解析し直した値で置き換える。

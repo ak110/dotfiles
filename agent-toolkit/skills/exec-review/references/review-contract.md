@@ -2,8 +2,8 @@
 
 起動元は「`review_contract`の生成」で認可と判定対象を定める。
 レビュー担当と統合するレーン担当は「記録する行と要求単位」を使い、同じ条件表で原要求と判定行を照合する。
-結果と根拠は`agent-toolkit:exec-review/references/review-record.md`と`agent-toolkit:exec-review/references/review-record-verdicts.md`で扱う。
-指摘管理表の操作は`agent-toolkit:exec-review/references/review-record-table.md`と`agent-toolkit:exec-review/references/review-record-response.md`にある。
+結果と根拠は`review-record.md`と`review-record-verdicts.md`で扱う。
+指摘管理表の操作は`review-record-table.md`と`review-record-response.md`にある。
 
 ## `review_contract`の生成
 
@@ -11,7 +11,7 @@
 
 1. 作る場面を決める。
    - 複数の計画: レビュー単位ごとに作り、1つの単位に複数の計画を含む時は条項ごとに計画名とAWIを書く。
-   - 単一の計画: 新形式AWI（形式は `agent-toolkit:draft-wi/references/awi-body.md` で判別する）、計画外の条項、別の基準で認可された累積差分のcommitのどれかがある時に作る。
+   - 単一の計画: 新形式AWI（形式は手順4と同じ資料で判別する）、計画外の条項、別の基準で認可された累積差分のcommitのどれかがある時に作る。
      初回に作らなかった計画でも、後から別の基準で認可されたcommitが加わったら作る。
      それ以外はレビュー担当が計画から条項を作る。
    - 計画外の即時修正: 修正対象、方針、認可の出所、基点HEAD、担当、直接修正の検証結果、未実施の正式対応AWIを条項で対応付ける。
@@ -26,8 +26,8 @@
 
    | レビュー基準 | 条項にするもの |
    | --- | --- |
-   | `計画` | 計画にない明示の入力。別の基準で認可されたcommitの認可範囲、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「レーンの変更範囲へ加える修正の認可」で同じレーンへ加えた既存不良の修正の認可（commit、対象、出所）、計画にない終了区分（延期`adopt`、`終了しない`）とその後続工程と検収の時機を含む |
-   | `CI記録` | 委譲プロンプトに書くCI記録（項目は`agent-toolkit:process-wi/references/process-wi-ci-fix.md`）と、`原因commitOID`の親を開始時点とする実装内容。入力計画は不具合の由来を示す参考であり、原因commitの正否の基準にしない |
+   | `計画` | 計画にない明示の入力。別の基準で認可されたcommitの認可範囲、process-wi の「レーンの変更範囲へ加える修正の認可」で同じレーンへ加えた既存不良の修正の認可（commit、対象、出所）、計画にない終了区分（延期`adopt`、`終了しない`）とその後続工程と検収の時機を含む |
+   | `CI記録` | 委譲プロンプトに書くCI記録（項目は process-wi のCI修正が定める7項目）と、`原因commitOID`の親を開始時点とする実装内容。入力計画は不具合の由来を示す参考であり、原因commitの正否の基準にしない |
    | `WI` | 計画に現れない対象WIの要求、完成条件、各要求の由来、確定した採否。`計画`を併用しなければ、全対象WIと`開始時のHEAD`で特定される実装内容 |
 
 5. 条項は個別に合否を判定できる単位に分け、原要求・実際の回答・公開契約と必要な品質から導く成果と制約を書く。
@@ -106,7 +106,7 @@ commitとWIの識別子は条項の各項目に書き、判定対象外commitが
 | 回答済みのUWI | なし | `## 回答`に記入された本文（案内、質問文、選択肢、判断材料、処理結果を除く） |
 | 旧形式の計画 | なし | `ユーザー指示`の行 |
 
-原文要求と完成条件の判定順は`agent-basics:review-standards/SKILL.md`「判断の初動」に従う。
+原文要求と完成条件の判定順はreview-standardsの「判断の初動」に従う。
 逐語引用とコメントの有効な要求を、`agent-toolkit:draft-wi/references/origin-and-approval.md`「逐語転記」に従って取り出し、重複は同じ判定に対応付ける。
 要求単位の最小単位は、箇条書きの各項目、句点（`。`）・疑問符（`?`）・感嘆符（`!`）で区切った文、終止記号の無い段落とする。
 ASCIIの`.`、`!`、`?`は直後が空白か段落末の時だけ文末とし（ドメイン名、ファイル名、バージョン、インラインコードの中は文の一部）、直後の閉じ括弧は同じ文に含める。

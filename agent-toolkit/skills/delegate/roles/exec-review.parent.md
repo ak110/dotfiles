@@ -4,9 +4,9 @@
 起動対象: exec-review.subagent.md
 ```
 
+この文書は、実行レビューを起動する側が実行レビュー担当を起動する前に読み、渡す入力と、返却の受領からレビュー修正、収束までに読む手順を定める。
 起動側は、実装していない担当の判定を受け取り、修正を収束させてから統合へ渡す。
-誰が起動するかは `agent-toolkit:exec-review/SKILL.md` の冒頭で決める。
-起動と受領の契約は本書、各工程の手順は「条件と行動」にある。
+誰が起動するかと各工程の手順はexec-reviewが持ち、本書は起動と受領の契約を持つ。
 
 ## 入力
 
@@ -32,29 +32,31 @@
 一覧の不足・読み取り不能は対象と修正する入力を示して失敗させ、最新キューで補わない。
 通常のWI処理ではこの入力を渡さず、現行キューの契約を維持する。
 
-各入力の値の決め方は`agent-toolkit:exec-review/SKILL.md`「起動」にあり、`subagent_md_path`には`exec-review`を渡す。
+各入力の値の決め方はexec-reviewの「起動」にあり、`subagent_md_path`には`exec-review`を渡す。
 
 ## 条件と行動
 
-| 時点または条件 | 読む資料 |
-| --- | --- |
-| 起動の入力を決める前 | `agent-toolkit:exec-review/SKILL.md`「起動」 |
-| 返却を受領する前 | `agent-toolkit:exec-review/SKILL.md`「完成条件証拠の受領確認」 |
-| 差分外の既存不良を受領する前 | `agent-toolkit:exec-review/SKILL.md`「返却に含まれる既存不良の受領」 |
-| 修正の指示を行う前 | `agent-toolkit:exec-review/SKILL.md`「レビュー修正」 |
-| 再レビューに進む前 | `agent-toolkit:exec-review/SKILL.md`「ラウンドの遷移」 |
-| 収束を判定する前 | `agent-toolkit:exec-review/SKILL.md`「収束と統合への引渡し」 |
-| 返却の`達成`行の根拠を受領確認する前 | `agent-toolkit:exec-review/references/review-record.md` |
-| 完成条件証拠の検収時に、計画や委譲プロンプトから複数のWI名を取得する場合 | `agent-toolkit:manage-wi/references/states-and-dependencies.md` |
-| 差分外の不良を受領して対処時機を決める前 | `agent-toolkit:delegate/references/delegation-receiving.md` |
-| process-wi中に差分外の既存不良や正式改善AWIを受領した時 | `agent-toolkit:process-wi/references/process-wi-immediate-fix.md` |
+各工程の前に、exec-reviewの該当する節に従う。
+
+- 起動の入力を決める前は「起動」、返却を受領する前は「完成条件証拠の受領確認」、差分外の既存不良を受領する前は「返却に含まれる既存不良の受領」に従う。
+- 修正を指示する前は「レビュー修正」、再レビューに進む前は「ラウンドの遷移」、収束を判定する前は「収束と統合への引渡し」に従う。
+
+次の時は、該当する資料を読む。
+いずれも判定・受領の条件がその資料にしか無く、読まずに進めると返却を誤って受理するためである。
+
+- 返却の`達成`行の根拠を受領確認する前と、判定行の形式を確かめる時は、`agent-toolkit:exec-review/references/review-record.md`を読む。
+- 完成条件証拠の検収時に、計画や委譲プロンプトから複数のWI名を取得する場合は、manage-wiの状態と依存の形式に従う。
+- 差分外の不良を受領して対処時機を決める前は、delegateの受領の手順に従う。
+- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`を読む。
+
+ほかに次を守る。
 
 - 初回の起動前に、実装担当はプロジェクトが変更範囲に求める型・lintを済ませ、対象版の検証結果を渡す。
 - レビューの後にHEADが変わった時は`agent-toolkit:exec-review/references/exec-review-head-update.md`を読む。
-- `review_contract`の生成は`agent-toolkit:exec-review/references/review-contract.md`、判定行の形式は`agent-toolkit:exec-review/references/review-record.md`にある。
-- 指摘管理表のパス・保存・操作は`agent-toolkit:exec-review/references/review-record-table.md`にある。
+- `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`を読む。
+- レビュー指摘管理表のパス・保存・操作は`agent-toolkit:exec-review/references/review-record-table.md`にある。
 - 指摘を自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`を使う。
-- 収束の後の統合は`agent-toolkit:process-wi/references/lane-receipt.md`と`agent-toolkit:delegate/roles/lane-integration.subagent.md`にある。
+- 収束の後の統合は`agent-toolkit:process-wi/references/lane-receipt.md`とlane-integrationの役割文書にある。
 
 <!-- return-contract:exec-review:start -->
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->
@@ -125,5 +127,5 @@
 指摘が0件なら収束の候補、1件以上なら修正へ渡す正常な完了であり、どちらも`状態`は`completed`とする。
 複数のレビュー基準を受け取った場合、`未解決の指摘数`は全基準の合算値を書く。
 `要求外の追加:`は初回・再レビューとも毎ラウンド必須とし、差分が導入した新機能・状態・設定・防御のうち原文要求や観測済みの欠陥に対応付かないものを挙げ、該当があれば種類6として管理表へ登録する。
-再レビューは`agent-basics:review-standards/references/reviewer.md`「再レビューの要否」で判定する。
+再レビューはreview-standardsの「再レビューの要否」で判定する。
 <!-- return-contract:exec-review:end -->

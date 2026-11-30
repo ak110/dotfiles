@@ -7,7 +7,7 @@ description: >
 
 # 外部サービスへの投稿前レビュー
 
-投稿担当は、第三者が読む文面を、公開または本人への提出用の引き渡し前に、起草者と独立した読み取り専用の担当へ渡す。
+このスキルは、第三者が読む文面を外部へ投稿する前と本人へ提出用に渡す前に、起草者と独立した読み取り専用の担当（external-write-review）にレビューさせ、指摘を反映してから投稿する手順を定める。
 対象の判定、指摘の採否、文面の修正と投稿は投稿担当が持つ。
 文面の合格と投稿の認可は別々に確かめる。
 
@@ -18,9 +18,9 @@ description: >
 - 対象: エージェントが起草し本人が外部サービスへ提出する申請・申告の文面（APIの利用申請など）は、本人へ渡す前にレビューする。
   申告の主体、処理の場所、送り先、保持の条件は、運用の実物（設定、実装、設計の記録）を`根拠の所在`に渡して確かめさせる。
 - 対象外: ユーザーから逐語で渡された文面、git push、コミットメッセージ、private-notesのWI本文。
-  コミットメッセージは`agent-toolkit:commit-changes/references/commit-message.md`、WI本文は`agent-toolkit:draft-wi/SKILL.md`に従う。
-- 原文や資料から起草・推敲した文面の意味の保持は`agent-basics:writing-standards/references/writing-genres.md`「ユーザー入力素材の取扱い」に従う。
-- 投稿の操作に必要な認可は`agent-toolkit:confirm-with-user/references/confirmation-approval.md`「認可を要する操作」で判定する。
+  コミットメッセージはcommit-changes、WI本文はdraft-wiに従う。
+- 原文や資料から起草・推敲した文面は、原文の意味を保つ（ユーザー入力素材の扱いはwriting-standardsが持つ）。
+- 投稿の操作に必要な認可は、confirm-with-userの認可を要する操作の定義で判定する。
   レビューを通したことは投稿の認可にならない。
 - 独立した担当を起動できない環境では、提示された文面と根拠を読み、検討結果を下書きとして返す。
   レビューと認可を経た投稿は、Claude CodeかCodexで行う。
@@ -41,7 +41,7 @@ description: >
 
 <!-- input-contract:external-write-review:end -->
 
-レビュー担当の観点は`agent-toolkit:delegate/roles/external-write-review.subagent.md`が定める（起動の前に読まない）。
+レビュー担当の観点は役割文書`external-write-review.subagent.md`が定める（起動の前に読まない）。
 
 ### 起動
 
@@ -63,14 +63,14 @@ description: >
 
 ### 受領
 
-1. 結果は`agent-toolkit:delegate/references/delegation-waiting.md`で受け取る。
-2. 指摘の採否は`agent-toolkit:exec-review/references/review-fix.md`に従って確定し、採用した指摘を文面へ反映してから投稿する。
+1. 結果はdelegateの待機と受領の手順で受け取る。
+2. 指摘の採否はreview-standardsで確定し、採用した指摘を文面へ反映してから投稿する。
    初回レビューは投稿前に行う。
    事実の主張か対象の範囲が変われば、同じ担当へ差し替え後の文面と根拠の所在・変わった評価前提を渡し、再レビューの要否を照会する。
    要とされた範囲だけ再レビューし、不要の範囲は修正後の根拠を確かめて投稿する。
 3. 同じ入力で再起動しても結果を返さずに終わる場合や、`start`と同等の読み取り専用の委譲手段が使えない場合は、投稿を中断する。
    原因と同等のレビュー手段を調べ、認可の範囲で復旧できれば自分で再開する。
-   レビューの省略や公開する結果の変更に、追加の認可かユーザーの選好が必要な時だけ、文面と理由を示して確認する（`agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」）。
+   レビューの省略や公開する結果の変更に、追加の認可かユーザーの選好が必要な時だけ、文面と理由を示して確認する（確認するかどうかはconfirm-with-userで決める）。
 
 <!-- return-contract:external-write-review:start -->
 <!-- 生成元: skills/delegate/roles/external-write-review.subagent.md「出力」。手動編集しない。 -->
