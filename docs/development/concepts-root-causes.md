@@ -66,8 +66,7 @@ bugfixの`SKILL.md`と確認観点を変える時は、`.claude/skills/agent-too
 
 - `SKILL.md`は7つの問い（期待、原因、対策、回帰防止、類似見直し、再発防止、確認）だけで実施できる短い手順とする。
   確認観点は、条件が成立した時だけ読む6本の資料へ外に出す。
-  資料の前半は`agent-basics:bugfix/references/premises.md`、`agent-basics:bugfix/references/causes.md`、`agent-basics:bugfix/references/similar-review.md`である。
-  後半は`agent-basics:bugfix/references/recurrence.md`、`agent-basics:bugfix/references/prevention.md`、`agent-basics:bugfix/references/ci-failures.md`である。
+  6本は、`agent-basics:bugfix/SKILL.md`「確認観点」の表が条件ごとに挙げる同スキルの`references/`の資料である。
 
 ### 是正を受けたターンの送達と終了
 

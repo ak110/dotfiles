@@ -149,16 +149,15 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する。
 dotfiles管理下のマシンでは`chezmoi apply`でも更新できる。
 ここでは既存環境の移行時に必要な補足を扱う。
 
-AWIの登録は、スキル`add-awi-by-user`を直接起動する形から`/agent-toolkit:atk-mode add-awi-by-user`へ変わった（Codexでは`$atk-mode add-awi-by-user`）。
-古い名前のスキルは無くなったため、更新後は新しい形で起動する。
-振り返りとセッション記録の出力も、スキル`review-session`・`export-session`を直接起動する形から入口`atk-mode`の作業へ変わった。
-起動は`/agent-toolkit:atk-mode review-session`・`/agent-toolkit:atk-mode export-session`とする（Codexでは`$atk-mode review-session`など）。
+AWIの登録は`/agent-toolkit:atk-mode add-awi-by-user`で起動する（Codexでは`$atk-mode add-awi-by-user`）。
+振り返りとセッション記録の出力も、同じく`review-session`・`export-session`を作業として名指しして起動する。
+2026年11月30日の更新で、これらは同名のスキル（`/agent-toolkit:add-awi-by-user`など）として直接起動しても動くようになった。
 定期実行の`atk run-skill agent-toolkit:review-session --args batch`は、そのまま使える。
-あわせて、内部用のスキル`wi-standards`、`user-confirmation-and-report`、`refine-prompt`、`review-external-writes`を廃止した。
-内容は入口`atk-mode`の配下の手順書へ移した。
+内部用のスキル`wi-standards`と`user-confirmation-and-report`は廃止し、内容を責務の合うスキルへ移した。
+内部用のスキル`refine-prompt`と`review-external-writes`は、一度入口`atk-mode`の手順書へ移した後、同じ更新で再び独立したスキルになった。
 プラグインとして導入した環境と`update-dotfiles`で更新する環境では、更新時に古いスキルのディレクトリも置き換わる。
 スキルのディレクトリを手作業で複製した環境では、古いスキルのディレクトリを削除する。
-対象は`add-awi-by-user`、`wi-standards`、`user-confirmation-and-report`、`review-session`、`export-session`、`refine-prompt`、`review-external-writes`である。
+削除の対象は`wi-standards`と`user-confirmation-and-report`で、`add-awi-by-user`など再び独立した5つのスキルは新しい版を複製し直す。
 
 接続ごとに管理する旧版から共有管理サービスへ初めて更新する場合、起動中のClaude Code・Codexの会話は終了まで旧接続を使う。
 旧版には状態を引き継ぐ通信機能が無いため、会話を強制終了せず、次の通常起動から新版へ移る。

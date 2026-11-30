@@ -59,7 +59,7 @@ description: >
 - 検証対象を選ぶ時は、単一レーンでも複数レーンでも「検証環境」に従う。
 
 作業契約の作成・更新と工程境界での要求と成果の確認はwork-contractが扱う。
-WIから受入までの工程の責務と受け渡しを確かめたい時は、atk-modeの`agent-toolkit:atk-mode/references/workflow-phases.md`を読む。
+WIから受入までの工程の責務と受け渡しを確かめたい時は、`agent-toolkit:atk-mode/references/workflow-phases.md`を読む。
 
 ## 用語
 

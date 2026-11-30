@@ -166,7 +166,7 @@ forkしない時も、委譲先の入口はSubagentStartの通知が案内し、
 
 ## agents_serverの起動
 
-delegateの起動手順のうち、Codexの`agents_server`起動と受付の回収の項に従う。
+delegateの「Codexのagents_server起動」に従う。
 
 ## agents_serverの二層待機
 

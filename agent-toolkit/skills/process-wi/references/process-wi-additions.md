@@ -30,7 +30,7 @@ AWIの保存後は、選定の更新・意味検収、状態の変更と追送�
 3. 同じ実行へ加えるために起草・投入したAWIは、投入を他の担当へ委譲した場合も、保存後の正式なファイル名を受け取った直後に候補差分へ含める。
    ユーザーが伝えた個別のUWIとAWIは`atk wi show <WIファイル名> --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --pull`で取得する。
    強制同期の後も未回答、項目の不在、更新前の内容のいずれかなら、draft-wiの投入と取得にある再取得の条件を適用する。
-   回答を確かめたUWIは、manage-wiの回答済みUWIの状態遷移へ渡す。
+   回答を確かめたUWIは、`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」へ渡す。
    ユーザーが名指したWIは、追加の指示と対象が確定した直後に候補差分へ含める。
    いずれも他の要求の起草・検収・保存の完了を待たずに手順4か5へ進む。
    目標から具体化した必要作業と、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で今回追加と判定した項目を除き、伝えられていない新規項目と次回向けの振り返りAWIは次回へ残す。

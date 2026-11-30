@@ -109,6 +109,8 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 ## agent-toolkit/skills/atk-mode/SKILL.md：場面とスキル：2026年11月27日
 
 照合時の入口の節名は「作業と手順書」で、作業名から`playbooks/`へ進む構成だった。
+この節の表の資料名は2026年11月30日のスキル再構成の後の所在へ書き換えた。
+照合時は`agent-basics/skills/writing-standards/references/`と`agent-toolkit/skills/atk-mode/`の`playbooks/`・`references/`にあった。
 `ca7975548^`（`a5f218742`）と `f13095c07` の追跡対象を比較した。
 スキル名は両版とも同じ13件で、起動の移設や改名は見つからなかった。
 起動方法と役割文書の配置、代表場面の判断を別に検収した。

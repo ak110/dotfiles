@@ -4,6 +4,9 @@
 
 ## 規範の点検記録
 
+各記録の資料名は、2026年11月30日のスキル再構成の後の所在へ書き換えた。
+照合時の所在は`agent-toolkit/skills/atk-mode/`の`playbooks/`・`references/`と`agent-basics/skills/writing-standards/references/`であり、行番号は照合時の位置を示す。
+
 点検を実施するたびに、実施日の小見出しで記録を加える。
 
 ### 2026年11月11日
@@ -123,7 +126,7 @@ Codexの対象変更はVertex AIへのツール更新の送信方式であり、
 | Hook失敗時の診断 | 2.1.326の表示改善はhookが完了した証拠ではない。`agent-basics:agent-document-standards/references/claude-hooks.md`「出力フィールドの使い分け」の拒否・警告の区分を変える必要はない。 |
 | スキルとプラグインの読み込み | 未導入・未公開と、Code Modeのインラインコマンドが許可待ちになる場合を区別する。`host-claude-code.md`「資料の取得」の実在するrootからの解決は保つ。起動済み委譲先での新規スキルの有効化は未試行。 |
 | Code Mode・MCPの入出力 | 2.1.326で正確なツール名の探索や並行結果の対応に修正が入った。`host-claude-code.md`「Code Modeでのツールの探索と実行結果の回収」が求める公開スキーマ、元の呼び出しと結果の照合は引き続き必要。 |
-| 委譲先の出力と再開 | 2.1.325の出力量・上限到達後の応答の修正を、`host-claude-code.md`「結果の受け取り方」と比較した。通知だけでは作業完了を示さない。圧縮後の復元は `work-contract.md` の既存手順を保つ。 |
+| 委譲先の出力と再開 | 2.1.325の出力量・上限到達後の応答の修正を、`agent-toolkit:host-claude-code/references/delegation.md`「結果の受け取り方」と比較した。通知だけでは作業完了を示さない。圧縮後の復元は `work-contract.md` の既存手順を保つ。 |
 | WorktreeCreate | `agent-toolkit:process-wi/references/process-wi-lane-resources.md` はhookが返した作業ツリーのパスを所有登録へ保存する。2.1.325での起動契機・実パスの修正はこの契約を変えない。 |
 | HTTP hook | `agent-basics:agent-document-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」は通信・実行失敗の `onFailure` と判定結果の拒否を区別する。履歴の設定修正から組織設定の実効値までは判断しない。 |
 | Stop hookと目標 | 2.1.326でStop hook実行中の目標変更が失われる不具合が修正された。提案: 目標を変更した時は、ターンの終了通知でなく、再開後に保持された目標を確認する。 |
@@ -149,6 +152,8 @@ Linuxの実行環境では `claude --version` と `codex --version` でバージ
 
 ホスト別の手順の`host-claude-code.md`は現在の `agent-toolkit/skills/host-claude-code/SKILL.md`、`host-codex.md`は `agent-toolkit/skills/host-codex/SKILL.md` を指す。
 委譲・認可の手順とその内部仕様は `agent-toolkit/skills/` の各スキルを起点とする（照合時は `atk-mode` の `playbooks/`・`references/` にあった）。
+`confirmation.md`は現在の`agent-toolkit:confirm-with-user`、`permission-denial.md`は`agent-toolkit:handle-permission-denial`を指す。
+`work-contract.md`は`agent-toolkit:work-contract`、`operations.md`は`agent-toolkit:run-commands`を指す。
 Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/agent_toolkit/_hooks/` を指す。
 行番号は照合元の位置である。
 改訂した規範の位置は節名で示す。

@@ -37,4 +37,4 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| 不変条件のテストの検証対象を探索する時 | `agent-basics:check-execution`の`agent-basics/skills/check-execution/references/verification-scope.md` |
+| 不変条件のテストの検証対象を探索する時 | `agent-basics:check-execution/references/verification-scope.md` |

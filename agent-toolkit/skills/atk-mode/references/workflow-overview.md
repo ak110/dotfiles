@@ -31,7 +31,7 @@ process-loopはホームディレクトリなどから実行し、`process_loop`
 系統を登録したリポジトリでは、WIが宛先の系統を`target_branch`に持ち、process-loopはリポジトリと系統の組を1つの処理対象として系統ごとの作業ツリーで処理する。
 系統を省いたWIは`--default-branch`の系統へ入る。
 両方の系統に必要な修正は取り込み元の系統へ入れ、取り込む側はリリースの前に取り込み元をマージする。
-WIでの指定はdraft-wiの投入の手順、処理はprocess-wiの系統を登録したリポジトリの扱い、リリース前の確認はpublish-changesのプロジェクト固有の公開後の操作とリリースに従う。
+WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取得」、処理はprocess-wiの系統を登録したリポジトリの扱い、リリース前の確認はpublish-changesのプロジェクト固有の公開後の操作とリリースに従う。
 
 ## 要求から公開までの担当
 

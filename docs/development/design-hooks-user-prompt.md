@@ -30,7 +30,7 @@ SessionStartの文脈だけで起動を促す案は、観測した起動の欠�
 叱責回数の計数や分類器は、記号がない場面でも必要となる認識合わせの判断を代替できず、
 状態と判定の保守を増やすため採らない。
 認識の不一致と繰り返しの咎めへの対応は`agent-toolkit:interpret-user-input/SKILL.md`「ユーザー指摘の受領」と`agent-toolkit:confirm-with-user/references/delivery.md`「認識合わせ」が定める。
-両資料は、入口`agent-toolkit:atk-mode`の「作業と手順書」の表からモデルの判断で読む。
+両資料は、入口`agent-toolkit:atk-mode`のスキルの地図から、モデルの判断で該当するスキルとして読む。
 
 ### 注記の対象と自由記述の回答
 

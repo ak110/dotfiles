@@ -40,7 +40,7 @@ exit "$rc"
 まず既存の実行記録の再利用と代表対象での比較を選び、全量でしか判断できない比較だけを、自分の巡回の必須検証と重ならない時間帯に置き、比較を繰り返す場合はその時間帯で直列に実行する。
 受入に必要な検証は直列化せず、枠の数・検査対象・成否条件は変えない。
 
-1. 対象を`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」「変更範囲の検証の値」で確定する。
+1. 対象を`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」で確定する。
    `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は同じ仮想環境のパスでは直列に実行し、並行する場合は別の仮想環境のパスを指定する。
 2. 修正の条件を選ぶ。
    自動修正は`make format`（`uv run --frozen pyfltr fast`）、調査と計測は`--no-fix`を使う。
@@ -73,7 +73,7 @@ exit "$rc"
    commit済みの変更を確かめるには、比較元のOIDを`--against`へ渡す。
    削除・改名の旧パスも含め、検証の引数へ足しただけの試験は変更として扱わない。
    元のJSONを保持し、曖昧な候補ごとに`source`・`test`・`include`（真偽値）・`reason`（空でない文字列）を持つ`decisions`配列を足して検証の証拠へ保存する（手順7の`--consumer-review`へ渡す判定JSON）。
-   候補に出ない不変条件試験、動的な呼び出し、設定の移行、通知の旧期待値、CLI全体の一覧は、`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」「変更範囲の検証の値」の探索で補う。
+   候補に出ない不変条件試験、動的な呼び出し、設定の移行、通知の旧期待値、CLI全体の一覧は、`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」の探索で補う。
 5. 失敗の確かめ直しには次の形を使う。
    - 失敗したテストだけは`--only-failed --from-run <初回のrun_id>`で実行する。
      `--from-run`を省いた`--only-failed`は他の作業ツリーを含むホスト全体の直近の実行を参照し、それに失敗が無ければ何も実行せずに終了0となり、自分の失敗が残っていても成功として報告される。
