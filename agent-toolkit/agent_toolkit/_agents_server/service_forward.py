@@ -182,7 +182,7 @@ def ensure_service(
             if ready.exists():
                 record = json.loads(ready.read_text(encoding="utf-8"))
                 if service_transport.process_alive(record["process"]):
-                    return service_rpc.request_sync(record, "publish", {}) if publish else record
+                    return _publish_or_keep_current(registry, record) if publish else record
                 exited = record["process"]
             if generation == requested:
                 root = source
@@ -293,12 +293,33 @@ def ensure_service(
                     process.wait(timeout=5)
                     raise
                 threading.Thread(target=process.wait, name="agents-service-reaper", daemon=True).start()
-                return service_rpc.request_sync(record, "publish", {}) if publish else record
+                return _publish_or_keep_current(registry, record) if publish else record
         except Exception as error:
             _add_service_diagnostic(error, directory, generation)
             raise
         finally:
             file_lock.release_lock(handle)
+
+
+def _publish_or_keep_current(registry: GenerationRegistry, record: dict[str, Any]) -> dict[str, Any]:
+    """候補を公開し、旧世代の引継ぎ準備が成立しなければ応答する現行の受付先へ接続を続ける。  pyfltr: allow-comment
+
+    公開を見送った候補は受付先にならず、旧世代が書き込みの所有を保つため、現行の受付先へつないでも二重の書き込みは起きない。
+    現行の受付先も応答しなければ、見送りの理由と次の操作を呼出元へ返す。
+    """
+    try:
+        return service_rpc.request_sync(record, "publish", {})
+    except service_rpc.HandoverDeferred as deferred:
+        current = registry.current()
+        if current is None or current["generation"] == record["generation"]:
+            raise
+        try:
+            service_rpc.request_sync(current, "ping", {}, timeout=_PROBE_SECONDS)
+        except Exception as error:
+            deferred.add_note(f"現行の受付先も応答しません: generation={current['generation']} {type(error).__name__}: {error}")
+            raise deferred from error
+        print(f"{deferred} 現行の受付先（generation={current['generation']}）へ接続を続けます。", file=sys.stderr)
+        return current
 
 
 def publish_service(

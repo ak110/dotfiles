@@ -774,3 +774,40 @@ def test_public_mcp_without_site_packages_reports_missing_service_copy(
         asyncio.run(probe())
     finally:
         _stop_mcp_services(pathlib.Path(environment["XDG_STATE_HOME"]))
+
+
+@pytest.mark.parametrize("current_state", ["responsive", "unresponsive", "candidate"])
+def test_deferred_publication_keeps_responsive_current_owner(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], current_state: str
+) -> None:
+    """旧世代の引継ぎ準備が成立せず公開を見送った接続は、応答する現行の受付先へつなぎ、そうでなければ理由を返す。
+
+    pyfltr: allow-comment
+    """
+    candidate = {"generation": "new", "endpoint": "new-endpoint", "process": "2:new"}
+    current = {"generation": "old", "endpoint": "old-endpoint", "process": "1:old"}
+    if current_state == "candidate":
+        current = candidate
+    registry = GenerationRegistry(tmp_path)
+    monkeypatch.setattr(registry, "current", lambda: current)
+    calls: list[tuple[str, str]] = []
+
+    def request_sync(target: dict[str, Any], operation: str, _arguments: dict, **_kwargs: Any) -> Any:
+        calls.append((target["generation"], operation))
+        if operation == "publish":
+            raise service_rpc.HandoverDeferred("旧世代の引継ぎ準備が成立しない", next_action="再試行する")
+        if current_state == "unresponsive":
+            raise TimeoutError("応答なし")
+        return {"generation": target["generation"]}
+
+    monkeypatch.setattr(service_rpc, "request_sync", request_sync)
+    if current_state == "responsive":
+        assert service_forward._publish_or_keep_current(registry, candidate) == current  # pylint: disable=protected-access
+        assert calls == [("new", "publish"), ("old", "ping")]
+        assert "現行の受付先（generation=old）へ接続を続けます" in capsys.readouterr().err
+        return
+    with pytest.raises(service_rpc.HandoverDeferred) as raised:
+        service_forward._publish_or_keep_current(registry, candidate)  # pylint: disable=protected-access
+    assert raised.value.next_action == "再試行する"
+    if current_state == "unresponsive":
+        assert any("現行の受付先も応答しません" in note for note in raised.value.__notes__)

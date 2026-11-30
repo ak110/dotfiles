@@ -424,9 +424,11 @@ class ProjectionHub:
             return self._codec.encode(result)
 
 
-async def seed_from_previous(hub: ProjectionHub, directory: pathlib.Path, previous: dict, target: dict, token: str) -> None:
+async def seed_from_previous(
+    hub: ProjectionHub, directory: pathlib.Path, previous: dict, target: dict, token: str, *, timeout: float = 270
+) -> None:
     observed = await run_file_operation(observe_legacy_slots, directory.parent.parent, previous["process"])
-    inventory = await service_rpc.request(previous, "prepare_update", {"token": token, "target": target})
+    inventory = await service_rpc.request(previous, "prepare_update", {"token": token, "target": target}, timeout=timeout)
     await hub.seed(inventory, observed=observed)
 
 

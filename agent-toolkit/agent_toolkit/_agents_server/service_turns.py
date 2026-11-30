@@ -91,6 +91,11 @@ class TurnGate:
             self._freezes.add(token)
             await self._condition.wait_for(lambda: not any(ticket.new_turn for ticket, _ in self._tickets.values()))
 
+    def holders(self) -> list[str]:
+        return sorted(
+            ticket.session_id or "会話の作成・自動再開" for ticket, _references in self._tickets.values() if ticket.new_turn
+        )
+
     async def thaw(self, token: str) -> None:
         """準備失敗した1起動だけを解除し、他の更新の静止を維持する。"""
         async with self._condition:
