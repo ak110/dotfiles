@@ -77,7 +77,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
   形は`uv run --frozen pytest -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/serve`である（`static/`の他のアセットは通常の類型で選ぶ）。
 - 期待値を持つテスト: `agent-toolkit/agent_toolkit/_hooks/`のエンドユーザー向け通知を変えたら、各hookの`<hook名>_test.py`を実行し、通知や復旧案内の撤去では生成関数名と旧文言の両方で別ファイルのmockと期待値も探す。
   serveのAPIの辞書へ項目を足す変更では、辞書全体を完全一致で比べるテスト（`agent-toolkit/agent_toolkit/_atk/serve/assets_test.py`、`assets_detail_test.py`、`cli_detail_test.py`など）を含める。
-  hooks設定を新たに読む処理では、その処理を実行するテストのfixture（`agent-toolkit/agent_toolkit/_agents_server/mcp_projection_test.py`の設定fixtureなど）を含める。
+  hooks設定を新たに読む処理では、その処理を実行するテストのfixtureを含める。
   目的文や説明文の変更では、旧文言を期待値に持つテスト（`agent-toolkit/agent_toolkit/_atk/agy_launch_test.py`など）を含める。
   通知・説明の文面を変えたら、下記の `--old-text-tests BASE` が列挙する未変更のテストも対象へ加える。
   候補で網羅を説明できない場合は、対応するCIジョブが検査する全件を実行する。
