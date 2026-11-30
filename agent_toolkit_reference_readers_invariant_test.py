@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import pathlib
 import unicodedata
 from bisect import bisect_left
@@ -9,6 +10,9 @@ import pytest
 from agent_toolkit._plan.structure import is_agent_doc_target_file
 
 from _test_helpers import _tracked_source_paths
+
+_REPOSITORY = pathlib.Path(__file__).resolve().parent
+_SHARDS = 4
 
 
 def _path_values(node: ast.AST, values: dict[str, list[pathlib.Path]], source: pathlib.Path) -> list[pathlib.Path]:
@@ -153,17 +157,38 @@ def _agent_doc_reader_violations(repository: pathlib.Path, sources: list[pathlib
     return sorted(set(violations))
 
 
-@pytest.mark.cpu_limit(
-    10.73, reason="全追跡試験のASTと読取先を解析する。判定CPU秒はLinux単独2.629〜2.846、4並列3.116〜3.227、CI失敗時10.720"
-)
-def test_agent_doc_readers_are_in_invariant_tests() -> None:
-    repository = pathlib.Path(__file__).resolve().parent
-    sources = [path for path in _tracked_source_paths(repository) if path.name.endswith("_test.py")]
+@functools.cache
+def _tracked_tests() -> tuple[pathlib.Path, ...]:
+    return tuple(path for path in _tracked_source_paths(_REPOSITORY) if path.name.endswith("_test.py"))
 
-    violations = _agent_doc_reader_violations(repository, sources)
+
+def _shard(sources: tuple[pathlib.Path, ...], shard: int) -> list[pathlib.Path]:
+    return list(sources[shard::_SHARDS])
+
+
+@pytest.mark.cpu_limit(
+    3.0,
+    reason=(
+        "追跡試験の1/4のASTと読取先を解析する全量検査の1片。"
+        "分割前の全体の判定CPU秒はLinux単独2.629〜2.846、4並列3.116〜3.227、CI失敗時10.720"
+    ),
+)
+@pytest.mark.parametrize("shard", range(_SHARDS))
+def test_agent_doc_readers_are_in_invariant_tests(shard: int) -> None:
+    """追跡試験を分けた1片を検査する。判定はファイルごとに閉じる。  pyfltr: allow-comment
+
+    全量を1つの試験で解析すると単独で約8秒かかり、負荷下で10秒の上限を超えた。
+    """
+    violations = _agent_doc_reader_violations(_REPOSITORY, _shard(_tracked_tests(), shard))
     assert not violations, "エージェント向けMarkdownを直接読むテストを同じ領域の*_invariant_test.pyへ移す: " + ", ".join(
         violations
     )
+
+
+def test_shards_cover_every_tracked_test() -> None:
+    sources = _tracked_tests()
+    assigned = [source for shard in range(_SHARDS) for source in _shard(sources, shard)]
+    assert sorted(assigned) == sorted(sources), "分割のどのケースにも入らないか、複数のケースに入るファイルがある"
 
 
 def test_agent_doc_reader_detector_ignores_fixture_paths_and_reports_repository_documents(

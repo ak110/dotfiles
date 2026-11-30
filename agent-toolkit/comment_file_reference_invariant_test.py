@@ -5,10 +5,12 @@
 """
 
 import ast
+import functools
 import io
 import pathlib
 import re
 import tokenize
+from collections.abc import Iterator
 
 import pytest
 from agent_toolkit._testing.git_repository import commit_all, init_repository
@@ -17,23 +19,44 @@ from scripts.verification_scan_rules import scan_files
 
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent
 _FILE_NAME_PATTERN = re.compile(r"[A-Za-z0-9_.*/\\-]*?([A-Za-z0-9_*-]+\.py)(?![A-Za-z0-9_])")
+# 解釈後の文字列に`.py`を生じうるエスケープと行継続。これも`.py`も無いファイルは解析を省く。  # pyfltr: allow-comment
+_ESCAPE_PATTERN = re.compile(r"\\[xuUN0-7\r\n]")
+_SHARDS = 4
 
 
-def _tracked_names() -> set[str]:
-    return {path.name for path in scan_files(__file__, "names", repository=_PLUGIN_ROOT.parent)}
+@functools.cache
+def _tracked_names(repository: pathlib.Path) -> frozenset[str]:
+    return frozenset(path.name for path in scan_files(__file__, "names", repository=repository))
 
 
-def _plugin_python_files() -> list[pathlib.Path]:
-    return scan_files(__file__, repository=_PLUGIN_ROOT.parent)
+@functools.cache
+def _plugin_python_files(repository: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    return tuple(scan_files(__file__, repository=repository))
+
+
+def _shard(paths: tuple[pathlib.Path, ...], shard: int) -> tuple[pathlib.Path, ...]:
+    return paths[shard::_SHARDS]
+
+
+def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """入れ子の文を全て返す。docstringを持つ定義は文にしか現れないため、式の部分木は辿らない。  pyfltr: allow-comment"""
+    for node in body:
+        yield node
+        for field in ("body", "orelse", "finalbody"):
+            yield from _statements(getattr(node, field, []))
+        for clause in (*getattr(node, "handlers", []), *getattr(node, "cases", [])):
+            yield from _statements(clause.body)
 
 
 def _docstring_and_comment_lines(source: str) -> list[tuple[int, str]]:
+    if ".py" not in source and _ESCAPE_PATTERN.search(source) is None:
+        return []
     lines: list[tuple[int, str]] = []
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.COMMENT:
             lines.append((token.start[0], token.string))
     tree = ast.parse(source)
-    for node in ast.walk(tree):
+    for node in (tree, *_statements(tree.body)):
         if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) or not node.body:
             continue
         first = node.body[0]
@@ -42,36 +65,48 @@ def _docstring_and_comment_lines(source: str) -> list[tuple[int, str]]:
     return lines
 
 
-def _missing_references() -> list[str]:
-    tracked = _tracked_names()
+def _missing_references(shard: int | None = None) -> list[str]:
+    repository = _PLUGIN_ROOT.parent
+    tracked = _tracked_names(repository)
+    paths = _plugin_python_files(repository)
     problems: list[str] = []
-    for path in _plugin_python_files():
+    for path in paths if shard is None else _shard(paths, shard):
         for line_number, text in _docstring_and_comment_lines(path.read_text(encoding="utf-8")):
             for match in _FILE_NAME_PATTERN.finditer(text):
                 name = match.group(1)
                 placeholder = match.start(1) > 0 and text[match.start(1) - 1] == ">"
                 if "*" in match.group(0) or placeholder or name in tracked:
                     continue
-                relative = path.relative_to(_PLUGIN_ROOT.parent).as_posix()
+                relative = path.relative_to(repository).as_posix()
                 problems.append(f"{relative}:{line_number}: {name}: {text.strip()}")
     return problems
 
 
-@pytest.mark.timeout(30)
 @pytest.mark.cpu_limit(
-    17.5,
+    2.0,
     reason=(
-        "全追跡Pythonをtokenize/AST解析し、コメントとdocstringの参照先を実Gitの全追跡名へ照合する（Linux"
-        " CI CPU合計最大8.586秒）。"
+        "追跡Pythonの1/4をtokenize/AST解析し、コメントとdocstringの参照先を実Gitの全追跡名へ照合する全量検査の1片"
+        "（分割前の全体でLinux CI CPU合計最大8.586秒）。"
     ),
 )
-def test_comment_and_docstring_file_names_exist() -> None:
-    problems = _missing_references()
+@pytest.mark.parametrize("shard", range(_SHARDS))
+def test_comment_and_docstring_file_names_exist(shard: int) -> None:
+    """追跡Pythonを分けた1片を検査する。判定はファイルごとに閉じ、全追跡名の集合だけを共有する。  pyfltr: allow-comment
+
+    全量を1つの試験で解析すると単独で約7.5秒かかり、負荷下で時間上限に近づいた。
+    """
+    problems = _missing_references(shard)
     assert not problems, (
         "コメント・docstringが追跡中のファイルに無いファイル名を挙げている:\n"
         + "\n".join(problems)
         + "\n次の操作: 現在のファイル名へ改める。移設の経緯だけを書いている場合はファイル名を含まない表現へ改める"
     )
+
+
+def test_shards_cover_every_plugin_python_file() -> None:
+    paths = _plugin_python_files(_PLUGIN_ROOT.parent)
+    assigned = [path for shard in range(_SHARDS) for path in _shard(paths, shard)]
+    assert sorted(assigned) == sorted(paths), "分割のどのケースにも入らないか、複数のケースに入るファイルがある"
 
 
 def test_deleted_sources_are_omitted_but_references_to_deleted_or_untracked_files_fail(
