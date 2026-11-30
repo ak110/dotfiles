@@ -7,7 +7,8 @@
 
 | 起動 | 共有枠の扱い |
 | --- | --- |
-| `make test`、`uv run --frozen pyfltr run`、`git commit`内の`pyfltr fast` | 使う |
+| `make test`、`uv run --frozen pyfltr run` | 使う |
+| `git commit`内の`pyfltr fast` | 少数ファイルの短い静的チェックを除き使う |
 | 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
@@ -51,7 +52,7 @@ exit "$rc"
    `diff.noprefix=true`では通常の`git apply`が接頭辞なしのパスを解決できないため、この形を使う。
 3. ソースの初回編集でコメント検査を有効にしている場合は、代表ファイル1件だけに既存の `comment-check` を実行する。
    検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他へ展開する。
-   `uv run --frozen pyfltr run --no-fix --commands=comment-check <代表ファイルの絶対パス>`。
+   `uv run --frozen python -m pyfltr.comment_check <代表ファイルの絶対パス>`。
    対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する。
    変更したPythonファイルのコメントは重い検証やcommitの前に `uv run --frozen python -m pyfltr.comment_check <変更したPythonファイル...>` で確かめる。
    commitのhookではコメントと生成物の同期を先に確認し、失敗時は全検証を起動しない。

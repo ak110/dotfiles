@@ -128,49 +128,7 @@ def check_shared_stash_creation(command: str) -> str | None:
     return None
 
 
-_GIT_COMMIT_VALUE_OPTIONS = frozenset(
-    {
-        "-m",
-        "--message",
-        "-F",
-        "--file",
-        "-C",
-        "--reuse-message",
-        "-c",
-        "--reedit-message",
-        "--author",
-        "--date",
-        "--cleanup",
-        "-t",
-        "--template",
-        "--trailer",
-        "--fixup",
-        "--squash",
-        "--pathspec-from-file",
-    }
-)
-
-
-def git_commit_options(arguments: Sequence[str]) -> Iterable[tuple[str, str | None]]:
-    tokens = iter(arguments)
-    for token in tokens:
-        if token == "--":
-            break
-        if token.startswith("--"):
-            option, separator, value = token.partition("=")
-            yield option, value if separator else next(tokens, None) if option in _GIT_COMMIT_VALUE_OPTIONS else None
-        elif token.startswith("-") and len(token) > 1:
-            for position, char in enumerate(token[1:], 1):
-                option = "-" + char
-                if option in _GIT_COMMIT_VALUE_OPTIONS:
-                    yield option, token[position + 1 :] or next(tokens, None)
-                    break
-                if char in "Su":
-                    yield option, token[position + 1 :] or None
-                    break
-                yield option, None
-        else:
-            yield token, None
+git_commit_options = git_invocation.git_commit_options
 
 
 def is_new_commit_message(arguments: Sequence[str]) -> bool:
