@@ -17,6 +17,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from agent_toolkit._common.json_lines import split_lines
+
 _ROOT = Path(__file__).resolve().parents[4]
 _PLUGIN = "full_pytest_shards_record"
 _RECORD_ENV = "FULL_PYTEST_SHARDS_RECORD"
@@ -107,7 +109,7 @@ def _environment(directory: Path) -> dict[str, str]:
 
 def _run_id(output: Path) -> str | None:
     try:
-        for line in output.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in split_lines(output.read_text(encoding="utf-8", errors="replace")):
             record = json.loads(line)
             if isinstance(record, dict) and record.get("kind") == "header":
                 return record.get("run_id")
