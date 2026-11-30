@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import math
 import os
+import pathlib
 import signal
 import subprocess
 import sys
@@ -67,8 +68,13 @@ def main(argv: list[str] | None = None) -> int:
     deadline = time.monotonic() + args.timeout
     try:
         precheck = commit_hook_environment.message_precheck_command(sys.executable, arguments)
-        if precheck and (status := process_tree.run_with_timeout(precheck, timeout=min(args.timeout, 15)).returncode):
-            return status
+        if precheck:
+            # 配布ランチャーが設定したsys.pathは子のpython -mに継承されない。  pyfltr: allow-comment
+            root = pathlib.Path(__file__).resolve().parents[3]
+            environment = dict(os.environ, PYTHONPATH=str(root), PYTHONSAFEPATH="1")
+            status = process_tree.run_with_timeout(precheck, timeout=min(args.timeout, 15), env=environment).returncode
+            if status:
+                return status
     except process_tree.ReclaimError as error:
         residual = error.retry()
         diagnostic = (

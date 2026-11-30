@@ -75,7 +75,9 @@ def test_precheck_reclaims_same_children_before_returning_failure(
     error = process_tree.ReclaimError(["fixture: original"], [], context="precheck")
     calls: list[process_tree.ReclaimError] = []
 
-    def precheck(*_args, **_kwargs):
+    def precheck(*_args, env, **_kwargs):
+        assert env["PYTHONPATH"] == str(run_script.PLUGIN_ROOT)
+        assert env["PYTHONSAFEPATH"] == "1"
         raise error
 
     def retry(failure):
