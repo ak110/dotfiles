@@ -4,7 +4,6 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import wait_ci_forge
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes
@@ -107,63 +106,11 @@ def test_hold_awi_body_freeze(agent_env: pathlib.Path, tmp_path: pathlib.Path, h
         assert "置換" in path.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(
-    ("status", "conclusion", "information"),
-    [
-        ("completed", "success", "push CI成功: 42"),
-        ("completed", "failure", "42:completed/failure"),
-        ("in_progress", None, "42:in_progress/None"),
-        (None, None, "照会できない"),
-    ],
-)
-def test_implement_hold_awi_merge_update_reports_ci_without_gating(
-    agent_env: pathlib.Path,
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    status: str | None,
-    conclusion: str | None,
-    information: str,
-) -> None:
-    path = _hold_entry(agent_env, "source: implement\n")
-    oid = "a" * 40
-
-    def fetch(sha: str) -> list[wait_ci_forge.RunRecord]:
-        assert sha == oid
-        if status is None:
-            raise wait_ci_forge.RunListError("照会できない")
-        return [
-            {
-                "databaseId": 42,
-                "event": "push",
-                "workflowName": "CI",
-                "headSha": oid,
-                "status": status,
-                "conclusion": conclusion,
-            }
-        ]
-
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: fetch)
-    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: [{"name": "test", "conclusion": "success"}])
-    merge_update = f"---\ntype: awi\nmerge_branch: feat/example\nmerge_commit: {oid}\n---\n\n# 本文\n"
-    with pytest.raises(SystemExit) as exc_info:
-        atk.main(_edit_body_args(tmp_path, "fb-001.md", merge_update), home=tmp_path)
-    assert exc_info.value.code == 0
-    assert any(line.startswith("情報: ") and information in line for line in capsys.readouterr().out.splitlines())
-    parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
-    assert parsed is not None
-    assert parsed[0]["state"] == "hold"
-    assert parsed[0]["merge_commit"] == oid
-
-
 def test_processing_merge_update_is_accepted(
     agent_env: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = _processing_entry(agent_env, source="implement")
-    oid = "b" * 40
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [])
-    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: [])
-    merge_update = f"---\ntype: awi\nmerge_branch: feat/example\nmerge_commit: {oid}\n---\n\n# 本文\n"
+    merge_update = "---\ntype: awi\nmerge_branch: feat/example\n---\n\n# 本文\n"
 
     with pytest.raises(SystemExit) as exc_info:
         atk.main(_edit_body_args(tmp_path, "fb-001.md", merge_update), home=tmp_path)
@@ -172,4 +119,4 @@ def test_processing_merge_update_is_accepted(
     assert parsed is not None
     assert (exc_info.value.code or 0) == 0
     assert parsed[0]["state"] == "processing"
-    assert parsed[0]["merge_commit"] == oid
+    assert parsed[0]["merge_branch"] == "feat/example"

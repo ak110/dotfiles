@@ -96,11 +96,10 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "JSONのplans/wisは{name,commands:[argv,...]}の順序付き配列、verificationはargv配列。"
             "任意のverification_recordsは同じHEAD・argv・cwd・実行条件で成功した実行記録JSONの絶対パス配列。"
-            "計画なしはplans:[]とhandoff:ABS。保存済みplansはcommands:[]とsaved:ABS、延期wisはcommands:[]。"
+            "計画なしはplans:[]。保存済みplansはcommands:[]とsaved:ABS、延期wisはcommands:[]。"
             "lane_started_atは最初のレーン開始時刻（時差付きISO 8601）。plans/wisのargvの"
             "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を確定値で展開する。"
             "実装なしのplans/wisにはno_merge:trueを指定する。"
-            "adoptを含むwisの行にはcommit_record:ABSで計画か引き継ぎ記録Markdownを指定する。"
         ),
     )
     integrate_parser.add_argument("--no-merge", action="store_true", help="Gitを変更せず計画保存・WI終了だけ行う。")

@@ -31,7 +31,7 @@
 4. 実装し、変更範囲を検証してcommitする。
    - 認識合わせの後に方針を変える時は、`agent-toolkit:atk-mode/playbooks/request-intake.md`の手順7で、報告で進める場合、改訂版を確かめる場合、事前に認可を得る場合を分ける。
    - 保留中のAWIを列挙した計画を`agent-toolkit:atk-mode/playbooks/write-plan.md`に従って作る（`source: implement`のAWIは詳細化の対象外で、本文をそのまま実装と実行レビューの基準にする）。
-     実行レビュー指摘管理表と対応記録は処理対象WI一覧と同じstemに置く。
+     実行レビュー指摘管理表は処理対象WI一覧と同じstemに置く。
      手順7で一時資源を回収する前に、`atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
    - 実装・テスト・変更範囲の検証（`agent-basics:check-execution`と対象リポジトリの検証規範）を行い、`agent-toolkit:atk-mode/playbooks/commit.md`に従って一時ブランチへcommitする。
    - 配布物のバージョンはマージ用ブランチで上げない。
@@ -47,7 +47,7 @@
    - GitHubで検証に使うworkflow名が`CI`と異なるリポジトリでは、検証を実行するworkflowを確かめて`merge_ci_workflow`へその名前を指定する。
    - 同等のローカル検証が必要な場合は、証拠を作業ツリーの外に保存してから回収する。
 7. AWIをマージ用へ更新して保留を解く。
-   - `atk wi edit <ファイル名> --body-file <原稿の絶対パス>`で、frontmatterへ`merge_branch: <push済みブランチ名>`と`merge_commit: <push済みHEADの完全OID>`を加える。
+   - `atk wi edit <ファイル名> --body-file <原稿の絶対パス>`で、frontmatterへ`merge_branch: <push済みブランチ名>`を加える。
    - `edit`はCIの結果を`情報:`行で示す。
      CIが失敗・未完了でもマージ用へ更新し、保留を解ける。
      CIの状態と、失敗した場合は原因についてどこまで判断できたかを`## 調査結果と判断根拠`へ書く。
@@ -72,11 +72,11 @@ AWIは保存・保留した項目だけを戻す。
 
 1. 選定では`レーン: なし`へ置き、レーン用worktreeの作成、レーン担当の起動、再実装、再レビューを省く。
    通常レーンと並行する処理では、主作業ツリーへの書き込み競合を避けてメインが直接処理する。
-2. fetch前にfrontmatterの`merge_branch`がベースブランチ・デフォルトブランチ・登録済みの系統ブランチ（`main`・`master`・`develop`など）でないことと、`merge_commit`が40桁の完全OIDであることを確認する。
+2. fetch前にfrontmatterの`merge_branch`がベースブランチ・デフォルトブランチ・登録済みの系統ブランチ（`main`・`master`・`develop`など）でないことを確認する。
    条件を満たさない場合はfetch・merge・削除のいずれも実行せず、原因を調べて報告し、`atk wi hold`で保留する。
-   条件を満たしたら`git fetch origin <merge_branch>`で取得し、`FETCH_HEAD`の完全OIDが`merge_commit`と一致することを確かめる。
+   条件を満たしたら`git fetch origin <merge_branch>`で取得する。
    取り込み前に`atk wi verify-merge <ファイル名> --head <FETCH_HEADの完全OID>`を実行する。
-   ブランチ不在やOID不一致がある場合もマージせず、原因を調べて報告または保留する。
+   ブランチ不在の場合もマージせず、原因を調べて報告または保留する。
    - 対象OIDのCIが成功していないため拒否された場合はマージしない。
      処理中のセッションが`atk wi hold --state=processing <ファイル名>`を実行し、`hold`への移行を確認する。
      保留に失敗したら後続の操作へ進まない。
@@ -85,9 +85,9 @@ AWIは保存・保留した項目だけを戻す。
      修正されるまで後続の操作へ進まない。
      - mergeで競合を解消した場合は、更新前に解消の差分を独立文脈の実行レビューへ出し、指摘を解消する。
      - 競合の有無にかかわらず、push済みの新しい完全OIDで必要なCIが成功したことを確かめる。
-       `atk wi edit`で`merge_commit`をそのOIDへ更新し、更新の成功を確認してから`atk wi unhold <ファイル名>`で保留を解く。
+       更新の成功を確認してから`atk wi unhold <ファイル名>`で保留を解く。
 3. 主作業ツリーのベースブランチへ取り込む。
-   - ベースブランチが`merge_commit`の祖先なら、取得済みの版と検収済みの画面成果を[照合](../roles/usability-review.parent.md#画面差分と既存判定の照合)してから、照合した版を`git merge --ff-only <候補のOID>`で取り込む。
+   - ベースブランチが取得済みの先端の祖先なら、取得済みの版と検収済みの画面成果を[照合](../roles/usability-review.parent.md#画面差分と既存判定の照合)してから、照合した版を`git merge --ff-only <候補のOID>`で取り込む。
    - 分岐していれば、ベースと取得済みOIDから隔離worktreeで`git merge --no-edit`し、できた統合候補を検証してから取り込む。
      両者の共通基点と各親から候補への差分で、画面資産と挙動を変える入力を確かめる。
      同じ画面に両枝が作用し、有効な合格が無い場合は、その画面で両AWIの操作を試すよう、既存のユーザビリティレビューへ候補を渡す。
@@ -102,8 +102,8 @@ AWIは保存・保留した項目だけを戻す。
 5. 終了と公開後の後始末をする。
    - `atk wi adopt <WIファイル名> --commit <統合後の対象OID> --target-repo=<主作業ツリー>`でAWIを終了し、取り込んだcommitを他の処理対象WIと同じ通常の公開工程（push、CIの検収、必要なリリース）へ合流させる。
    - リモート作業ブランチの削除は、公開工程でベースブランチへの`git push`成功を確認した後に公開担当が実行する。
-     削除前に`merge_branch`が共有ブランチでないことと、リモート先端が`merge_commit`のまま変わっていないことを再確認し、`git push origin --delete <merge_branch>`を実行する（同名のローカルブランチがあれば`git branch -D`で削除する）。
+     削除前に`merge_branch`が共有ブランチでないことと、リモート先端が取得した版のまま変わっていないことを再確認し、`git push origin --delete <merge_branch>`を実行する（同名のローカルブランチがあれば`git branch -D`で削除する）。
 
 ## 返す報告に含める項目
 
-登録したマージ用AWIの`ファイル名`、pushした`merge_branch`と`merge_commit`、検証と実行レビューの結果、回収した一時資源、自ら確定した判断。
+登録したマージ用AWIの`ファイル名`、pushした`merge_branch`、検証と実行レビューの結果、回収した一時資源、自ら確定した判断。

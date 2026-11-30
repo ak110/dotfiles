@@ -89,9 +89,7 @@
    - Git管理外のファイルを変える場合は、最初の変更の前に変更前の複製を作り、対応を引き継ぎ記録に残す。
    - commit履歴の整理で取得時の版が変わった記録の再利用は、`agent-toolkit:atk-mode/references/review-record.md`「根拠の書き方」に従う。
    - 互いの成果に依存しないworktreeの間では作業を並行して進めてよい。
-   - commitは`agent-toolkit:atk-mode/playbooks/commit.md`で作り、WI実装commitごとに、計画と同じstemの対応記録ファイルへ記録する。
-     記録の手段は`agent-toolkit:atk-mode/references/commit-wi-records.md`「WI実装commitの対応」に従う。
-     レビュー指摘の修正、CI修正、commit履歴の変更の後も同じ手順に従い、手順8の前に最新の対応を取得して`adopt`へ渡す。
+   - commitは`agent-toolkit:atk-mode/playbooks/commit.md`で作り、末尾に`WI: <WIファイル名>`の行を付ける（レビュー指摘の修正とCI修正のcommitも同じ）。
 5. 保存済みの対応表から、対象worktreeに属する全ての項目を導き、1件の実行レビューを起動する。
    対応表の所在と`詳細化要否`は選定・計画と保存済みの返却で確かめる。
    処理対象WI一覧の絶対パスとそのworktreeの開始時のHEADを委譲プロンプトへ渡す。

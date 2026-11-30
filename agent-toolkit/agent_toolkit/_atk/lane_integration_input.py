@@ -11,13 +11,9 @@ import sys
 import tomllib
 import typing
 
-from agent_toolkit._atk import help_text, run_command
 from agent_toolkit._atk import lane_records as _lane_records
+from agent_toolkit._atk import run_command
 from agent_toolkit._common import atomic_file
-from agent_toolkit._plan import commit_mapping
-lazy from agent_toolkit._atk.wi import arguments as wi_arguments
-lazy from agent_toolkit._atk.wi import filenames as wi_filenames
-lazy from agent_toolkit._atk.wi.effect_check import validate_adoption_effect
 
 
 def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -28,12 +24,11 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
         "verification",
         "verification_records",
         "verification_timeout",
-        "handoff",
         "lane_started_at",
         "processed_wis",
     }:
         raise ValueError(
-            "manifestはplans・wis・verification・verification_records・verification_timeout・handoff・"
+            "manifestはplans・wis・verification・verification_records・verification_timeout・"
             "lane_started_at・processed_wisを持つobjectで指定する"
         )
     verification_timeout = manifest.get("verification_timeout")
@@ -57,7 +52,7 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
             if (
                 not isinstance(row, dict)
                 or not {"name", "commands"} <= set(row)
-                or set(row) - {"name", "commands", "saved", "no_merge", "commit_record"}
+                or set(row) - {"name", "commands", "saved", "no_merge"}
                 or not isinstance(row["name"], str)
                 or ("no_merge" in row and not isinstance(row["no_merge"], bool))
             ):
@@ -65,16 +60,6 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
             if row["name"] in seen:
                 raise ValueError(f"{name}の名前が重複している: {row['name']}")
             seen.add(row["name"])
-            if "commit_record" in row:
-                source = row["commit_record"]
-
-                if (
-                    name != "wis"
-                    or not isinstance(source, str)
-                    or not pathlib.Path(source).is_absolute()
-                    or pathlib.Path(source).suffix != ".md"
-                ):
-                    raise ValueError(f"commit_recordは計画か引き継ぎ記録Markdownの絶対パスで指定する: {row['name']}")
             if name == "plans" and not row["commands"]:
                 saved = pathlib.Path(row.get("saved", ""))
                 if not saved.is_absolute() or not saved.is_file() or saved.name != row["name"]:
@@ -86,10 +71,6 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
     for argv in commands:
         if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
             raise ValueError("各操作は空でない文字列のargv配列で指定する")
-    if not manifest["plans"] and "handoff" in manifest:
-        handoff = manifest["handoff"]
-        if not isinstance(handoff, str) or not pathlib.Path(handoff).is_absolute():
-            raise ValueError("handoffを指定する場合は絶対パスで指定する")
     expected = set(_lane_records.selection_state(record)["lane_wis"])
     names = {row["name"] for row in manifest["wis"]}
     if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
@@ -333,9 +314,9 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
     old, new = previous["manifest"], identity["manifest"]
     if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    if any(old.get(key) != new.get(key) for key in ("verification", "verification_timeout", "handoff", "lane_started_at")):
+    if any(old.get(key) != new.get(key) for key in ("verification", "verification_timeout", "lane_started_at")):
         raise ValueError(
-            "最終化入力の補完では検証・引き継ぎ記録・レーン開始時刻を変更しない。"
+            "最終化入力の補完では検証・レーン開始時刻を変更しない。"
             "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"
             "Git統合後は前回と同じ値のまま未完了の最終化argvだけを補完する"
         )
@@ -401,113 +382,3 @@ def processed_wis(manifest: dict[str, typing.Any]) -> list[str]:
     if "processed_wis" in manifest:
         return list(manifest["processed_wis"])
     return [row["name"] for row in manifest["wis"]]
-
-
-def validate_adopt_commits(manifest: dict[str, typing.Any], worktree: pathlib.Path) -> None:
-    parser = None
-    for row in manifest["wis"]:
-        for argv in row["commands"]:
-            position = next((index for index in range(len(argv) - 1) if argv[index : index + 2] == ["wi", "adopt"]), None)
-            if position is None:
-                continue
-            if parser is None:
-                parser = argparse.ArgumentParser(prog="atk wi", allow_abbrev=False)
-                sub = help_text.add_subcommands(parser, dest="wi_subcommand", required=False, show_help_when_missing=True)
-                wi_arguments.add_adopt_parser(sub)
-
-            validation_argv = [
-                REFERENCE.sub(
-                    lambda match: (
-                        match.group(1).removeprefix("expand-file:")
-                        if match.group(1).startswith("expand-file:")
-                        else match.group(0)
-                    ),
-                    value,
-                )
-                for value in argv[position + 1 :]
-            ]
-            try:
-                adopted = parser.parse_args(validation_argv)
-            except SystemExit as error:
-                raise ValueError(f"adoptのargvが不正: {row['name']}。atk wi adoptの公開入力へ直す") from error
-            specified = adopted.commit or []
-            source = pathlib.Path(row.get("commit_record", ""))
-            action = (
-                f"commit_recordのMarkdownを対象に、atk run-script wi-processing-list-commitsの--worktreeへ{worktree}を指定して"
-                "現在の一覧を取得しmanifestを作り直す。引き継ぎ記録には--handoffと対象AWI全件の--allowed-awiも指定する"
-            )
-            planned = source.name in {plan["name"] for plan in manifest["plans"]}
-            no_commits = not manifest["plans"] and row.get("no_merge") and not specified
-            if not source.is_absolute() or not (
-                source.is_file() or (not planned and (no_commits or commit_mapping.mapping_path(source).is_file()))
-            ):
-                raise ValueError(f"{row['name']}: commit_recordへ計画か引き継ぎ記録Markdownの絶対パスを指定し、{action}")
-            try:
-                content = source.read_text(encoding="utf-8") if planned else commit_mapping.handoff_content(source)
-                events = commit_mapping.read_events(source, content)
-                allowed = {row["name"]}
-                if planned:
-                    allowed = commit_mapping.plan_allowed_wis(content, source)
-                else:
-                    for event in events:
-                        names = event.get("awi")
-                        if isinstance(names, list):
-                            allowed.update(name for name in names if isinstance(name, str))
-                commit_mapping.validate_targets([row["name"]], allowed)
-                mapping = commit_mapping.read_mapping(worktree, events, allowed, allow_missing=True)
-                expected = {
-                    commit_mapping.resolve_commit(worktree, oid) for oid, names in mapping.items() if row["name"] in names
-                }
-            except (OSError, ValueError) as error:
-                raise ValueError(
-                    f"{row['name']}: 指定値={specified}、期待集合を取得できない: {source}。{error}。{action}"
-                ) from error
-            effective_commits = specified
-            if any("{{integrated_head_short}}" in value for value in specified):
-                short = _lane_records.git(worktree, "rev-parse", "--short=7", "HEAD")
-                effective_commits = [value.replace("{{integrated_head_short}}", short) for value in specified]
-            try:
-                commits = {commit_mapping.resolve_commit(worktree, value) for value in effective_commits}
-            except commit_mapping.CommitMappingError as error:
-                raise ValueError(
-                    f"{row['name']}: 指定値={specified}、期待集合={sorted(expected)}。{error}。{action}"
-                ) from error
-            names = {wi_filenames.normalize_md_filename(name) for name in adopted.filenames}
-            if names != {row["name"]} or commits != expected or (row.get("no_merge") and commits):
-                raise ValueError(f"{row['name']}: 指定値={specified}、期待集合={sorted(expected)}。{action}")
-            if commits:
-                try:
-                    validate_adoption_effect(adopted.effect_check, adopted.effect_check_reason)
-                except ValueError as error:
-                    raise ValueError(f"{row['name']}: {error}") from error
-
-
-def check_legacy_mapping(state: dict[str, typing.Any], manifest: dict[str, typing.Any], worktree: pathlib.Path) -> None:
-    sources = {row["commit_record"] for row in manifest["wis"] if row.get("commit_record")}
-    if manifest.get("handoff"):
-        sources.add(manifest["handoff"])
-    for source in sorted(sources):
-        path = pathlib.Path(source)
-        if not path.is_file() and not commit_mapping.mapping_path(path).is_file():
-            raise ValueError(f"旧rebaseのWI対応の原本を確認できない: {path}")
-        content = (
-            path.read_text(encoding="utf-8")
-            if path.name in {plan["name"] for plan in manifest["plans"]}
-            else commit_mapping.handoff_content(path)
-        )
-        events = commit_mapping.read_events(path, content)
-        names = {
-            name for event in events if isinstance(values := event.get("awi"), list) for name in values if isinstance(name, str)
-        }
-        if not names:
-            continue
-        mapping = commit_mapping.read_mapping(worktree, events, names, allow_missing=True)
-        if commit_mapping.rewritten_commits(worktree, mapping, state["old_head"]):
-            raise ValueError(
-                "旧rebaseのWI対応が未継承。保存した成果・対応表・状態は変更していない。"
-                "atk run-script wi-processing-list-rewrite -- --worktree <対象worktree> "
-                f"--previous-head {state['old_head']} --rewrite-map {state.get('rewrite_map', '<保存した対応表>')} "
-                "--completed-step 移行 --result 旧rebaseの対応継承 "
-                "--plan <関係する計画> --handoff <関係する引き継ぎ記録>で全記録を継承し、"
-                "wi-processing-list-commitsでmanifestを更新して、現在HEADを--reviewed-headへ渡して再開する"
-            )

@@ -102,7 +102,7 @@ def test_integrate_rejects_changed_input_with_restart_guidance(
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, original["new_head"]))
     record_property("restart_diagnostic", stderr)
     assert code == 2
-    assert all(word in stderr for word in ("--restart-review", "検証argv", "最終化argv", "handoff"))
+    assert all(word in stderr for word in ("--restart-review", "検証argv", "最終化argv"))
 
 
 @pytest.mark.parametrize("rebased", [False, True])
@@ -131,7 +131,6 @@ def test_integrate_verification_is_not_limited_by_procedure_timeout(
             {
                 "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-                "handoff": str(handoff),
                 "verification": [argv],
             }
         ),
@@ -158,7 +157,6 @@ def test_integrate_finalization_keeps_procedure_timeout(
             {
                 "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": [argv]}],
-                "handoff": str(handoff),
                 "verification": [],
             }
         ),

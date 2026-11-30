@@ -33,7 +33,7 @@ from agent_toolkit._atk.wi import add_reports, frontmatter, headings, sync
 from agent_toolkit._atk.wi.constants import normalized_wi_type
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._plan import commit_mapping, review_contract
+from agent_toolkit._plan import related_wis, review_contract
 
 CASES_PATH = pathlib.Path(__file__).resolve().with_name("review_eval_cases.json")
 MATERIALS_PATH = pathlib.Path(__file__).resolve().with_name("review_eval_materials")
@@ -397,7 +397,7 @@ def _saved_inputs(case: _Case, case_dir: pathlib.Path, repos: dict[str, pathlib.
     if "plan" in case.fixtures:
         plan_text = _saved_text(private_notes, case.fixtures["revision"], case.fixtures["plan"])
     commits_text = _saved_text(private_notes, case.revision, f"{case.plan}.wi-commits.jsonl")
-    names = commit_mapping.plan_allowed_wis(plan_text, pathlib.Path(f"{case.plan}.md")) if case.extra_params is None else set()
+    names = related_wis.plan_related_wis(plan_text, pathlib.Path(f"{case.plan}.md")) if case.extra_params is None else set()
     texts = _saved_wis(case, private_notes, names)
     _new_case_dir(case_dir)
     commits = case_dir / "wi-commits.jsonl"
@@ -421,7 +421,7 @@ def _saved_inputs(case: _Case, case_dir: pathlib.Path, repos: dict[str, pathlib.
 def _material_inputs(case: _Case, material: _Material, case_dir: pathlib.Path) -> _Inputs:
     plan_path = material.root / material.plan
     plan_text = plan_path.read_bytes().decode("utf-8")
-    names = commit_mapping.plan_allowed_wis(plan_text, plan_path) if case.extra_params is None else set()
+    names = related_wis.plan_related_wis(plan_text, plan_path) if case.extra_params is None else set()
     if missing := sorted(name for name in names if not (material.root / name).is_file()):
         raise ValueError(f"合成素材{material.root}に計画の関連WIの原本が無い: {', '.join(missing)}。原本を素材へ置く")
     texts = {name: (material.root / name).read_bytes().decode("utf-8") for name in sorted(names)}

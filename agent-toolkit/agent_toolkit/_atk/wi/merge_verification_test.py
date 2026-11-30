@@ -16,7 +16,7 @@ _REPO = "github.com/example/test"
 
 def _body(evidence=None):
     extra = f"merge_local_verification: {json.dumps(str(evidence))}\n" if evidence is not None else ""
-    return f"---\ntarget_repo: {_REPO}\nmerge_branch: fix/demo\nmerge_commit: {_COMMIT}\n{extra}---\n\n# 項目\n"
+    return f"---\ntarget_repo: {_REPO}\nmerge_branch: fix/demo\n{extra}---\n\n# 項目\n"
 
 
 @pytest.mark.parametrize(
@@ -55,22 +55,13 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
     monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     if allowed:
-        assert merge_verification.check(_body(), expected_head=_COMMIT).startswith(f"対象OID {_COMMIT} のpush CI成功")
+        assert merge_verification.check(_body(), head=_COMMIT).startswith(f"対象OID {_COMMIT} のpush CI成功")
     else:
         with pytest.raises(ActionableError) as failure:
-            merge_verification.check(_body(), expected_head=_COMMIT)
+            merge_verification.check(_body(), head=_COMMIT)
         if runs and runs[0][2:] == ("completed", "failure"):
             assert "atk wi hold --state=processing" in failure.value.next_action
-            assert "merge_commitを更新" in failure.value.next_action
-
-
-def test_expected_head_mismatch_stops_before_ci(monkeypatch):
-    def unexpected(*_args):
-        pytest.fail("別OIDでCIへ照会した")
-
-    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", unexpected)
-    with pytest.raises(ActionableError, match="一致しない"):
-        merge_verification.check(_body(), expected_head="b" * 40)
+            assert "取り込み直す" in failure.value.next_action
 
 
 @pytest.mark.parametrize("configured", [False, True])
@@ -94,17 +85,17 @@ def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypa
     _write_evidence(evidence, review, values)
     if configured:
         with pytest.raises(ActionableError, match="CIが未確認"):
-            merge_verification.check(_body(evidence))
+            merge_verification.check(_body(evidence), head=_COMMIT)
     else:
-        assert merge_verification.check(_body(evidence)).startswith("CI非対象")
+        assert merge_verification.check(_body(evidence), head=_COMMIT).startswith("CI非対象")
         for changes in ({"commit": "b" * 40}, {"argv": ["true"]}, {"exit_code": False}, {"output_sha256": "f" * 64}):
             _write_evidence(evidence, review, {**values, **changes})
             with pytest.raises(ActionableError, match="同等の検証記録"):
-                merge_verification.check(_body(evidence))
+                merge_verification.check(_body(evidence), head=_COMMIT)
         _write_evidence(evidence, review, values)
         evidence.write_text(evidence.read_text(encoding="utf-8") + "\n", encoding="utf-8")
         with pytest.raises(ActionableError, match="独立文脈レビューで"):
-            merge_verification.check(_body(evidence))
+            merge_verification.check(_body(evidence), head=_COMMIT)
 
 
 def _write_evidence(evidence, review, values):
@@ -139,10 +130,10 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
     monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     if allowed:
-        assert merge_verification.check(_body()).startswith(f"対象OID {_COMMIT} のpush CI成功")
+        assert merge_verification.check(_body(), head=_COMMIT).startswith(f"対象OID {_COMMIT} のpush CI成功")
     else:
         with pytest.raises(ActionableError):
-            merge_verification.check(_body())
+            merge_verification.check(_body(), head=_COMMIT)
 
 
 def test_dotfiles_requires_all_pytest_jobs_and_allows_other_skips():
@@ -179,17 +170,17 @@ def test_cmd_edit_checks_merge_metadata_before_persisting_it(tmp_path, monkeypat
     path = _write_awi_file(notes, name, target_repo=_REPO)
     original = path.read_bytes()
     proposal = tmp_path / "merge.md"
-    proposal.write_text(_body().replace(_COMMIT, "bad-oid"), encoding="utf-8")
+    proposal.write_text(_body().replace("merge_branch: fix/demo", "merge_branch: -bad"), encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
     def unexpected(*_args):
-        pytest.fail("形式が不正なOIDで照会した")
+        pytest.fail("形式が不正なブランチで照会した")
 
     monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", unexpected)
     with pytest.raises(SystemExit) as exit_info:
         atk.main(["wi", "edit", name, "--target-repo", _REPO, "--body-file", str(proposal)], home=tmp_path)
     assert exit_info.value.code != 0
-    assert "完全OIDが必要" in capsys.readouterr().err
+    assert "対象リポジトリとブランチが必要" in capsys.readouterr().err
     assert path.read_bytes() == original
 
 
@@ -211,10 +202,10 @@ def test_gitlab_merge_gate_preserves_observed_pipeline_source(monkeypatch, sourc
     monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", forge_json)
     monkeypatch.setattr(wait_ci_forge, "_gitlab_ci_exclusion", lambda *_args: None)
     if allowed:
-        assert merge_verification.check(body).endswith("push CI成功: 7")
+        assert merge_verification.check(body, head=_COMMIT).endswith("push CI成功: 7")
     else:
         with pytest.raises(ActionableError, match="CIが未確認"):
-            merge_verification.check(body)
+            merge_verification.check(body, head=_COMMIT)
 
 
 def test_failed_ci_reports_failed_jobs_and_tests_without_the_full_log(monkeypatch):
@@ -247,7 +238,7 @@ def test_failed_ci_reports_failed_jobs_and_tests_without_the_full_log(monkeypatc
     monkeypatch.setattr(subprocess, "run", fake_run)
 
     with pytest.raises(ActionableError) as failure:
-        merge_verification.check(_body(), expected_head=_COMMIT)
+        merge_verification.check(_body(), head=_COMMIT)
 
     message = str(failure.value)
     assert "失敗したジョブ: pytest (3.15)" in message

@@ -415,7 +415,7 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
             raise WebInputError(
                 f"{reserved_key}は予約キーのため atk wi edit では指定できません",
                 next_action=(
-                    f"{reserved_next_action}。frontmatterには変更する欄（merge_commitなど）だけを書く。"
+                    f"{reserved_next_action}。frontmatterには変更する欄（merge_branchなど）だけを書く。"
                     "予約キーは保存済みと同じ値なら残してよい"
                 ),
             )
@@ -539,7 +539,7 @@ def _reject_frozen_hold_edit(path: pathlib.Path, message: str | None) -> None:
     elif parsed[0].get("source") == "implement" and not _is_merge_update(message):
         reason = (
             "implementの保留AWIは実行レビューの収束まで計画の基準に使い、"
-            "マージ用への更新（merge_branchとmerge_commitの追加）だけを受け付けるため"
+            "マージ用への更新（merge_branchの追加）だけを受け付けるため"
         )
     else:
         return
@@ -554,7 +554,7 @@ def _is_merge_update(message: str | None) -> bool:
     if message is None:
         return False
     parsed = _frontmatter.parse_frontmatter(message)
-    return parsed is not None and bool(parsed[0].get("merge_branch")) and bool(parsed[0].get("merge_commit"))
+    return parsed is not None and bool(parsed[0].get("merge_branch"))
 
 
 def _mark_detailed(content: str, filename: str) -> str:
@@ -690,11 +690,9 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     is_uwi = _wi_entries.entry_type_of(path, original) == WI_TYPE_UWI
     from agent_toolkit._atk.wi import merge_verification  # pylint: disable=import-outside-toplevel
 
-    merge_target = None
     if (merge := merge_verification.merge_input(edited)) is not None and merge != merge_verification.merge_input(original):
         try:
-            repository, branch, sha, _local, workflow = merge_verification.validate_input(merge)
-            merge_target = (repository, branch, sha, workflow)
+            merge_verification.validate_input(merge)
         except ActionableError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)
@@ -806,8 +804,6 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if not is_uwi:
         _add_validation.warn_prevention_coverage(finalized_content["content"], original=original)
     _outcome.report_success(f"編集を反映した: {path.name}")
-    if merge_target is not None:
-        _outcome.report_info(merge_verification.describe_ci(*merge_target))
     details = _add.read_saved_entry_details(
         path,
         expected_body=finalized_content["content"],

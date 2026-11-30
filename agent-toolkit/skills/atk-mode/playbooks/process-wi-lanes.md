@@ -144,7 +144,6 @@
 1. 専用worktreeの両親のOID、競合したパス、両側の要求と解消の方針を確かめる。
    所有する要求の範囲で解消できれば同じレーン担当が続け、追加の判断か認可が必要な単位だけを委譲元へ返す（対象worktreeとmerge進行中の状態と必要な判断を伝え、未保存の成果は保つ）。
 2. 両側の要求を保って競合を解消し、解消したパスだけをステージングして通常のmerge commitを作り、既存の実装のOIDはそのまま保つ。
-   - 解消で生じた変更と影響するAWIを、`agent-toolkit:atk-mode/references/commit-wi-records.md`「WI実装commitの対応」に従ってmerge commitへ対応付ける。
    - 競合箇所、解消の方針、変更内容、影響範囲を`atk review-table add`でレビュー指摘管理表へ1行加え、同じ行に`atk review-table respond`で解消内容を書く。
      行の書き方は`agent-toolkit:atk-mode/references/review-record-table.md`「レビュー指摘管理表の共通操作」に従う。
    - 影響する利用側を検証し、解消差分の再レビューは`agent-toolkit:atk-mode/references/exec-review-head-update.md`で要否を確かめる。

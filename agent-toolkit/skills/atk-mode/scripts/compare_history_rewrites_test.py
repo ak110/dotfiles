@@ -6,8 +6,7 @@ import pathlib
 import subprocess
 
 import pytest
-from agent_toolkit._plan import commit_mapping
-from agent_toolkit._testing.history_compare_support import _commit, _compare, _git, _rewrite_records
+from agent_toolkit._testing.history_compare_support import _commit, _compare, _git
 from agent_toolkit._testing.history_compare_support import _repo as _repo
 
 # 手順書`history-rewrite.md`がautosquashに指示する、`<base>`を除くGitの引数。
@@ -176,96 +175,6 @@ def test_amend_rejects_invalid_series(
     error = capsys.readouterr().err
     assert {"base": "base", "count": "1件", "same": "同じOID"}[violation] in error
     assert "次の操作:" in error and "--old-head" in error.split("次の操作:", 1)[1]
-
-
-@pytest.mark.parametrize("operation", ["rebase", "rebase-conflict", "autosquash"])
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=(
-        "最小の実commit系列でtree/親/OID対応を比較し、履歴の改変" + "と対応漏れを検出する。同群Linux CI所有CPU最大0.406秒。"
-    ),
-)
-def test_generated_mapping_is_consumed_by_public_record_commands(
-    repo: pathlib.Path,
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    operation: str,
-) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "private-notes"))
-    wi = "20261009-043608-001.md"
-    plan = tmp_path / "09-history-1a2b.md"
-    plan.write_text(
-        "# 計画\n\n## 概要\n\n### 計画メタ情報\n\n- 関連WI:\n"
-        f"  - {wi}: 対応\n\n## 進捗ログ\n\n| 日時 | 完了した工程 | 結果・特記事項 |\n"
-        "| --- | --- | --- |\n",
-        encoding="utf-8",
-    )
-    base = _commit(repo, "first.txt", "前\n対象\n後\n", "対象を準備")
-    target = _commit(repo, "first.txt", "前\n一\n後\n", "一つ目")
-    commit_mapping.append_event(plan, commit_mapping.commit_event(repo, "HEAD", base, [wi], {wi}))
-    old_head = _commit(repo, "first.txt", "前\n一修正\n後\n", "fixup! 一つ目")
-    commit_mapping.append_event(plan, commit_mapping.commit_event(repo, "HEAD", target, [wi], {wi}))
-    new_base = base
-    conflict_options: list[str] = []
-    if operation == "rebase-conflict":
-        _git(repo, "checkout", "-b", "upstream", base)
-        new_base = _commit(repo, "first.txt", "前\n上流\n後\n", "競合する上流変更")
-        _git(repo, "checkout", "--detach", old_head)
-        stopped = subprocess.run(
-            ["git", "-C", str(repo), "rebase", "--onto", new_base, base],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-            timeout=30,
-            env={**os.environ, "GIT_EDITOR": "true"},
-        )
-        assert stopped.returncode == 1, stopped.stdout + stopped.stderr
-        assert _git(repo, "diff", "--name-only", "--diff-filter=U") == "first.txt"
-        (repo / "first.txt").write_text("前\n上流と一\n後\n", encoding="utf-8")
-        _git(repo, "add", "--", "first.txt")
-        # 後続のfixupも同じ行を変えるため、その競合まで実際のrebaseで進める。
-        continued = subprocess.run(
-            ["git", "-C", str(repo), "-c", "user.name=履歴試験", "-c", "user.email=test@example.com", "rebase", "--continue"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-            timeout=30,
-            env={**os.environ, "GIT_EDITOR": "true"},
-        )
-        assert continued.returncode == 1, continued.stdout + continued.stderr
-        assert _git(repo, "diff", "--name-only", "--diff-filter=U") == "first.txt"
-        (repo / "first.txt").write_text("前\n上流と一修正\n後\n", encoding="utf-8")
-        _git(repo, "add", "--", "first.txt")
-        _git(repo, "rebase", "--continue")
-        operation = "rebase"
-        conflict_options = ["--resolved-conflict", target, "--resolved-conflict", old_head]
-    elif operation == "rebase":
-        _git(repo, "checkout", "-b", "upstream", base)
-        new_base = _commit(repo, "first.txt", "追加\n前改訂\n対象\n後改訂\n", "上流の文脈変更")
-        _commit(repo, "first.txt", "追加\n前改訂\n一\n後改訂\n", "一つ目の説明を訂正")
-        _commit(repo, "first.txt", "追加\n前改訂\n一修正\n後改訂\n", "修正の説明を訂正")
-    else:
-        _autosquash(repo, base)
-    new_head = _git(repo, "rev-parse", "HEAD")
-    mapping = tmp_path / "mapping.json"
-    if conflict_options:
-        assert _compare(repo, mapping, operation, (base, old_head, new_base, new_head)) == 1
-        assert not mapping.exists()
-        error = capsys.readouterr().err
-        assert target in error and "--resolved-conflict" in error
-    assert _compare(repo, mapping, operation, (base, old_head, new_base, new_head), *conflict_options) == 0
-    before = mapping.read_bytes()
-    pairs = json.loads(before)
-    assert set(pairs) == {target, old_head}
-    assert _rewrite_records(repo, old_head, mapping, plan) == 0
-    events = commit_mapping.read_events(plan, plan.read_text(encoding="utf-8"))
-    expected = [_git(repo, "rev-parse", "--short", value) for value in dict.fromkeys(pairs.values())]
-    assert commit_mapping.get_commits(repo, events, [wi], {wi}) == {wi: expected}
-    assert mapping.read_bytes() == before
-    capsys.readouterr()
 
 
 @pytest.mark.cpu_limit(
