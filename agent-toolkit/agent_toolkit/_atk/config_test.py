@@ -412,7 +412,7 @@ def test_shared_identity_uses_remote_and_upstream_branch_without_exposing_creden
     monkeypatch.setattr(git_sync, "has_remote", lambda _directory: True)
 
     def snapshot_identity():
-        return config_module.settings_snapshot(tmp_path, read_only=True)["shared_identity"]
+        return config_module.settings_snapshot(tmp_path)["shared_identity"]
 
     identity = snapshot_identity()
     assert identity is not None and len(identity) == 64 and "fixture-credential" not in identity

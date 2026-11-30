@@ -621,8 +621,7 @@ def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | Non
         ) from error
 
 
-def repository_settings(*, check_paths: bool = True, read_only: bool = False) -> dict[str, dict[str, Any]]:
-    del read_only
+def repository_settings(*, check_paths: bool = True) -> dict[str, dict[str, Any]]:
     data = load_config_strict()
     explicit = runtime_environment.environment().get(config_env_name("repositories"))
     if explicit:

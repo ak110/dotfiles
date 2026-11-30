@@ -37,7 +37,7 @@ def test_shared_environment_cli_masking_and_launch_isolation(tmp_path, monkeypat
     public = capsys.readouterr().out
     assert "[REDACTED]" in public and "fixture-api" not in public
     assert "https://example.invalid" in public
-    snapshot = config.settings_snapshot(tmp_path, read_only=True)
+    snapshot = config.settings_snapshot(tmp_path)
     assert "fixture-api" not in json.dumps(snapshot)
     for role in ("delegate", "orchestrator"):
         selected = claude_connection.candidates(role).require_first()

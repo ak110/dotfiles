@@ -61,7 +61,7 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
 
 def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
     if args.repos_subcommand == "list":
-        return config_settings.repository_settings(check_paths=False, read_only=True)
+        return config_settings.repository_settings(check_paths=False)
     stored = config_settings.load_config_strict()
     raw = stored.get("repositories", "{}")
     if not isinstance(raw, str):
@@ -117,9 +117,6 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
         config_shared_migration.update_shared_settings(
             shared_path,
             lambda shared: _with_shared_entry(shared, repo_id, attributes, fields if exists else None),
-            touched_repositories={
-                repo_id: fields if args.repos_subcommand == "set" else set(config_repositories.SHARED_ATTRIBUTES)
-            },
         )
 
     path = config_settings.config_file_path()

@@ -17,8 +17,8 @@ from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
 from agent_toolkit._common.process_tree import run_with_timeout
 
 
-def _remote_hosts(*, read_only: bool = False) -> tuple[str, ...]:
-    return config.parse_remote_hosts(config.resolve_mutable_setting("remote_hosts", read_only=read_only))
+def _remote_hosts() -> tuple[str, ...]:
+    return config.parse_remote_hosts(config.resolve_mutable_setting("remote_hosts"))
 
 
 def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> int:
@@ -178,7 +178,7 @@ def _unconfirmed_remote_save() -> WebInputError:
 
 def _request_host() -> str:
     host = quart.request.args.get("host", "")
-    if host and host not in _remote_hosts(read_only=True):
+    if host and host not in _remote_hosts():
         raise ValueError("ローカル設定のremote_hostsに登録したホストを選んでください")
     return host
 
@@ -284,7 +284,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         shutdown = typing.cast(asyncio.Event, app.shutdown_event)
         while not shutdown.is_set():
             try:
-                hosts = await asyncio.to_thread(_remote_hosts, read_only=True)
+                hosts = await asyncio.to_thread(_remote_hosts)
             except ValueError, OSError:
                 app.logger.warning("自動更新の対象ホストを取得できません")
             else:
@@ -318,7 +318,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         try:
             host = await asyncio.to_thread(_request_host)
             if host and quart.request.args.get("selection") == "1":
-                hosts = await asyncio.to_thread(_remote_hosts, read_only=True)
+                hosts = await asyncio.to_thread(_remote_hosts)
                 return await select_remote(host, hosts)
             background = quart.request.args.get("background") == "1"
             observe_usage = background and quart.request.args.get("observe_usage") == "1"
@@ -327,7 +327,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             if observe_usage and host and snapshots.get(host, {}).get("can_observe_usage"):
                 await refresh_remote(host, observe_usage=True)
             elif background and quart.request.args.get("retry") == "1":
-                hosts = (host,) if host else await asyncio.to_thread(_remote_hosts, read_only=True)
+                hosts = (host,) if host else await asyncio.to_thread(_remote_hosts)
                 if not host:
                     hosts = tuple(name for name in hosts if name in errors)
                 await asyncio.gather(*(refresh_remote(name) for name in hosts if name not in unsupported))
@@ -337,10 +337,10 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     response = json_no_store({"error": errors.get(host, "設定を取得できません。")})
                     response.status_code = 503
                     return response
-                hosts = await asyncio.to_thread(_remote_hosts, read_only=True)
+                hosts = await asyncio.to_thread(_remote_hosts)
                 return with_host_status(current, hosts)
             if host and quart.request.args.get("cached") == "1" and host in snapshots:
-                hosts = await asyncio.to_thread(_remote_hosts, read_only=True)
+                hosts = await asyncio.to_thread(_remote_hosts)
                 cached = snapshots.get(host)
                 if cached is not None and host in hosts:
                     return json_no_store({**cached, "cached": True, "hosts": hosts})
@@ -349,12 +349,12 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     snapshot, _ = await asyncio.to_thread(_remote_snapshot, host, read_only=True)
                     remember_snapshot(host, snapshot)
                 else:
-                    snapshot = await asyncio.to_thread(config.settings_snapshot, pathlib.Path.home(), read_only=True)
+                    snapshot = await asyncio.to_thread(config.settings_snapshot, pathlib.Path.home())
                     snapshot["listen"] = {
                         "serve_host": [serve.host, serve.host_source],
                         "serve_port": [serve.port, serve.port_source],
                     }
-                hosts = await asyncio.to_thread(_remote_hosts, read_only=True)
+                hosts = await asyncio.to_thread(_remote_hosts)
                 return with_host_status(snapshot, hosts)
         except _ReadOnlyUnsupported as error:
             raise web_input_error_from(

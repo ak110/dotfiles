@@ -27,7 +27,7 @@ class ServeConfig:
 
 
 def _path_or_none(key: str) -> str | None:
-    return _config.resolve_mutable_setting(key, read_only=True) or None
+    return _config.resolve_mutable_setting(key) or None
 
 
 def resolve_config(*, host: str | None = None, port: int | None = None) -> ServeConfig:
@@ -37,9 +37,7 @@ def resolve_config(*, host: str | None = None, port: int | None = None) -> Serve
     """
     resolved_host = host
     if resolved_host is None:
-        resolved_host = os.environ.get("AGENT_TOOLKIT_SERVE_HOST") or _config.resolve_mutable_setting(
-            "serve_host", read_only=True
-        )
+        resolved_host = os.environ.get("AGENT_TOOLKIT_SERVE_HOST") or _config.resolve_mutable_setting("serve_host")
     resolved_port = port
     if resolved_port is None:
         raw_port = os.environ.get("AGENT_TOOLKIT_SERVE_PORT")
@@ -49,12 +47,12 @@ def resolve_config(*, host: str | None = None, port: int | None = None) -> Serve
             except ValueError as error:
                 raise ValueError("AGENT_TOOLKIT_SERVE_PORTは整数で指定してください") from error
         else:
-            resolved_port = int(_config.resolve_mutable_setting("serve_port", read_only=True))
+            resolved_port = int(_config.resolve_mutable_setting("serve_port"))
     if not isinstance(resolved_host, str) or not resolved_host.strip():
         raise ValueError("hostは空でない文字列で指定してください")
     if not isinstance(resolved_port, int) or isinstance(resolved_port, bool) or not 1 <= resolved_port <= 65535:
         raise ValueError("portは1から65535までの整数で指定してください")
-    remote_hosts = _config.parse_remote_hosts(_config.resolve_mutable_setting("remote_hosts", read_only=True))
+    remote_hosts = _config.parse_remote_hosts(_config.resolve_mutable_setting("remote_hosts"))
     return ServeConfig(
         resolved_host,
         resolved_port,

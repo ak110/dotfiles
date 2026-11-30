@@ -79,11 +79,8 @@ def update_shared_settings(
     path: pathlib.Path,
     update: Callable[[dict[str, str]], dict[str, str]],
     *,
-    touched: set[str] | None = None,
-    touched_repositories: dict[str, set[str]] | None = None,
     allow_offline: bool = False,
 ) -> bool:
-    del touched, touched_repositories
     notes = path.parent
     next_action = f"{notes}のGit同期の状態を確認し、未同期の変更を解消してから再実行する"
     try:

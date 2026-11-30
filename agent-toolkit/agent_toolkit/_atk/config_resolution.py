@@ -84,7 +84,6 @@ def mutable_setting_source(
     temporary: Mapping[str, object],
     local: Mapping[str, object],
     shared: Mapping[str, object],
-    shared_target: bool,
 ) -> str:
     if environment_source:
         return environment_source
@@ -94,7 +93,6 @@ def mutable_setting_source(
         return "保存値"
     if key in shared:
         return "共有"
-    del shared_target
     return "省略時の値"
 
 
@@ -102,13 +100,11 @@ def resolve_mutable_setting(
     key: str,
     *,
     fallback: str | None = None,
-    read_only: bool = False,
     local: Mapping[str, str] | None = None,
     local_error: ValueError | None = None,
     shared: Mapping[str, str] | None = None,
     temporary: Mapping[str, str] | None = None,
 ) -> str:
-    del read_only
     if key not in config_settings.MUTABLE_KEY_DEFAULTS:
         raise KeyError(key)
     env_name = config_settings.config_env_name(key)

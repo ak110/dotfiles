@@ -74,7 +74,7 @@ def test_supplied_repository_settings_resolve_targets_and_branches_without_savin
     )
     path = config_settings.config_file_path()
     before = path.read_bytes()
-    settings = config_settings.repository_settings(read_only=True)
+    settings = config_settings.repository_settings()
     resolved = config.resolve_configured_repositories(settings=settings)
     branches = config.repository_branch_settings(settings=settings)
     assert {(item.key, item.worktree) for item in resolved} == {

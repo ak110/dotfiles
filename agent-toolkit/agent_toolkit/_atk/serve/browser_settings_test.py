@@ -666,7 +666,7 @@ async def test_saved_settings_are_not_reported_as_failed_when_readback_fails(
 async def test_selected_legacy_host_explanation_survives_an_unrelated_connection_failure(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda *, read_only=False: ("offline", "legacy"))
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("offline", "legacy"))
 
     def snapshot(host, *, read_only):
         assert read_only

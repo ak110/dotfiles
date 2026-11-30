@@ -304,7 +304,7 @@ def _claude_code_mode_enabled() -> bool:
     try:
         from agent_toolkit._atk import config as atk_config  # pylint: disable=import-outside-toplevel
 
-        return atk_config.resolve_mutable_setting("claude_code_mode", read_only=True) != "false"
+        return atk_config.resolve_mutable_setting("claude_code_mode") != "false"
     except Exception:  # pylint: disable=broad-exception-caught
         return True
 

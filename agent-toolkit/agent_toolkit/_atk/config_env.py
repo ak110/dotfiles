@@ -18,7 +18,7 @@ def update(transform: Callable[[dict[str, str]], dict[str, str]], keys: set[str]
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True)
     if git_sync.has_remote(target.parent):
-        return config_shared_migration.update_shared_settings(target, transform, touched=keys, allow_offline=allow_offline)
+        return config_shared_migration.update_shared_settings(target, transform, allow_offline=allow_offline)
     with config_settings.local_config_lock(target):
         current = config_settings.load_shared_settings(target)
         changed = transform(dict(current))

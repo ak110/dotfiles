@@ -110,17 +110,13 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
 
 
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
-    return config_shared_migration.update_shared_settings(path, lambda current: current | updates, touched=set(updates))
+    return config_shared_migration.update_shared_settings(path, lambda current: current | updates)
 
 
-def resolved_settings(home: pathlib.Path, *, read_only: bool = False) -> dict[str, str]:
-    del read_only
+def resolved_settings(home: pathlib.Path) -> dict[str, str]:
     return {
         **_setting_paths(home),
-        **{
-            key: env_values.public(key, resolve_mutable_setting(key, read_only=True))
-            for key in _config_settings.MUTABLE_KEY_DEFAULTS
-        },
+        **{key: env_values.public(key, resolve_mutable_setting(key)) for key in _config_settings.MUTABLE_KEY_DEFAULTS},
     }
 
 
@@ -178,7 +174,7 @@ def _cmd_config_show(home: pathlib.Path) -> int:
     incomplete = False
     for key in _MUTABLE_KEY_DEFAULTS:
         try:
-            settings[key] = env_values.public(key, resolve_mutable_setting(key, read_only=True, local=local, shared=shared))
+            settings[key] = env_values.public(key, resolve_mutable_setting(key, local=local, shared=shared))
         except ValueError as error:
             incomplete = True
             action = (
@@ -267,7 +263,7 @@ def _current_model_values(*, local: dict[str, str] | None = None, shared: dict[s
     values: dict[str, str] = {}
     for key in _config_settings.PRESET_MODEL_KEYS:
         try:
-            values[key] = resolve_mutable_setting(key, read_only=True, local=local, shared=shared)
+            values[key] = resolve_mutable_setting(key, local=local, shared=shared)
         except ValueError:
             values[key] = _config_settings.MODEL_DEFAULTS[key]
     return values
@@ -278,8 +274,7 @@ def resolved_presets(*, local: dict[str, str] | None = None, shared: dict[str, s
     return {preset: _config_settings.preset_models(preset, current) for preset in _config_settings.PRESET_ENGINE_PREFERENCE}
 
 
-def settings_snapshot(home: pathlib.Path, *, read_only: bool = False) -> dict[str, Any]:
-    del read_only
+def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     stored = _config_settings.load_config_strict()
     local = _config_settings.local_setting_strings(stored)
     shared_path = _config_settings.shared_settings_path()
@@ -291,13 +286,13 @@ def settings_snapshot(home: pathlib.Path, *, read_only: bool = False) -> dict[st
         shared_key = key in env_values.SETTING_FILES or shared_sync and key in _config_settings.SHARED_SETTING_KEYS
         failure = None
         try:
-            effective = resolve_mutable_setting(key, read_only=True, local=local, shared=shared, temporary=temporary)
+            effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
         except ValueError as error:
             effective = None
             failure = f"{key}の設定値を読めない: {error}"
             if isinstance(error, _next_action.ActionableError):
                 failure += f"。次の操作: {error.next_action}"
-        source = _mutable_source(key, local, shared, temporary, shared_target=shared_key)
+        source = _mutable_source(key, local, shared, temporary)
         description = _config_settings.setting_description(key)
         saved_value = shared.get(key, default) if shared_key else local.get(key, default)
         settings[key] = {
@@ -459,8 +454,7 @@ def _verify_saved_setting(key: str, value: str) -> None:
     local = _config_settings.load_config()
     path = _config_settings.shared_settings_path()
     shared = _config_settings.load_shared_settings(path) if path is not None else {}
-    shared_target = key in _config_settings.SHARED_SETTING_KEYS and config_shared_migration.shared_write_path() is not None
-    source = _mutable_source(key, local, shared, usage_settings.temporary_settings(), shared_target=shared_target)
+    source = _mutable_source(key, local, shared, usage_settings.temporary_settings())
     if source == "一時指定":
         next_action = f"atk config temporary clear {key}で一時指定を解除して、atk config get {key}で確かめる"
     elif source.startswith(_config_settings.CONFIG_ENV_PREFIX):
@@ -472,18 +466,12 @@ def _verify_saved_setting(key: str, value: str) -> None:
     )
 
 
-def _mutable_source(
-    key: str, local: dict[str, Any], shared: dict[str, str], temporary: dict[str, str], *, shared_target: bool
-) -> str:
+def _mutable_source(key: str, local: dict[str, Any], shared: dict[str, str], temporary: dict[str, str]) -> str:
     if key in _config_settings.AUTO_RESET_KEYS:
-        return mutable_setting_source(
-            key, environment_source="", temporary={}, local=local, shared=shared, shared_target=shared_target
-        )
+        return mutable_setting_source(key, environment_source="", temporary={}, local=local, shared=shared)
     env = _config_settings.config_env_name(key)
     source = env if runtime_environment.environment().get(env) else ""
-    return mutable_setting_source(
-        key, environment_source=source, temporary=temporary, local=local, shared=shared, shared_target=shared_target
-    )
+    return mutable_setting_source(key, environment_source=source, temporary=temporary, local=local, shared=shared)
 
 
 def _cmd_config_apply_preset(args: argparse.Namespace) -> None:
@@ -598,7 +586,7 @@ def dispatch(
                     raise ValueError("--observe-usageには--read-onlyが必要です")
                 if observe_usage is not None:
                     observe_usage()
-            print(json.dumps(settings_snapshot(home, read_only=read_only)))
+            print(json.dumps(settings_snapshot(home)))
         elif sub == "update":
             payload = json.load(sys.stdin.buffer)
             if not isinstance(payload, dict):
