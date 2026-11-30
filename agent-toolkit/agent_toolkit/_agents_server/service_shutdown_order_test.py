@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -387,3 +387,62 @@ async def test_adoption_without_conversation_keeps_only_outstanding_work(
     await coordinator.tick()
     assert coordinator.can_shutdown() == (case in {"consumed", "delivered"})
     assert rpc.await_count == (2 if case == "origin-alive" else 0)
+
+
+@pytest.mark.asyncio
+async def test_shutdown_request_cancels_stuck_preparation_and_ignores_unresponsive_connection(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """終了要求で、受理済みturnを待つ更新の準備を取り消し、手順の途中で止まった接続が残っても終了する。  pyfltr: allow-comment
+
+    2026-11-29の旧世代2.320.0はSIGTERMの後も終了せず、SIGKILLまで受付を抱えた。
+    修正前は準備中の更新と接続の残存がそれぞれ終了条件を塞ぎ、どちらも解く主体が無かった。
+    """
+    from agent_toolkit._agents_server import mcp_tools, service_coordinator
+
+    monkeypatch.setattr(service_coordinator, "_PUBLISHER_PROBE_SECONDS", 0.01)
+    directory = tmp_path / "state" / "services" / "agents-server"
+    GenerationRegistry(directory).reserve("G1", tmp_path, "1.0.0")
+    shutdown = asyncio.Event()
+    force_stop = asyncio.Event()
+    serving = asyncio.create_task(service.run(directory, "G1", shutdown_requested=shutdown, stop=force_stop))
+    release = asyncio.Event()
+    holder = None
+    try:
+        async with asyncio.timeout(15):
+            ready = directory / "G1.json"
+            while not ready.exists():
+                assert not serving.done()
+                await asyncio.sleep(0.01)
+            target = json.loads(ready.read_text(encoding="utf-8"))
+            managers = mcp_tools._SERVICE_MANAGERS  # pylint: disable=protected-access
+            assert managers is not None and managers.before_controls is not None
+            coordinator: Any = cast(Any, managers.before_controls).__self__
+            entered = asyncio.Event()
+
+            async def hold() -> None:
+                async with coordinator.gate.admit(new_turn=True, session_id="held"):
+                    entered.set()
+                    await release.wait()
+
+            holder = asyncio.create_task(hold())
+            await entered.wait()
+            publisher = {"generation": "G2", "epoch": 2, "process": service_transport.process_identity(os.getpid())}
+            preparing = asyncio.create_task(
+                service_rpc.request(target, "prepare_update", {"token": "token", "target": publisher})
+            )
+            while not coordinator._updates:  # pylint: disable=protected-access
+                await asyncio.sleep(0.01)
+            with service_transport.connect(target["endpoint"], target["process"]):
+                await asyncio.sleep(0.6)
+                assert not serving.done() and not preparing.done()
+                shutdown.set()
+                with pytest.raises(RuntimeError, match="終了要求"):
+                    await preparing
+                await serving
+    finally:
+        release.set()
+        force_stop.set()
+        await asyncio.gather(serving, return_exceptions=True)
+        if holder is not None:
+            await asyncio.gather(holder, return_exceptions=True)
