@@ -206,3 +206,33 @@ def test_implement_hold_awi_merge_update_reports_ci_without_gating(
     assert parsed is not None
     assert parsed[0]["state"] == "hold"
     assert parsed[0]["merge_commit"] == oid
+
+
+@pytest.mark.parametrize(("session", "accepted"), [("session-a", True), ("session-b", False)])
+def test_processing_merge_update_is_accepted_only_for_the_owner(
+    agent_env: pathlib.Path,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    session: str,
+    accepted: bool,
+) -> None:
+    path = _processing_entry(agent_env, source="implement")
+    oid = "b" * 40
+    monkeypatch.setattr(processing_owner, "current", lambda: processing_owner.Owner("host-a", session))
+    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [])
+    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: [])
+    saved = path.read_text(encoding="utf-8")
+    merge_update = f"---\ntype: awi\nmerge_branch: feat/example\nmerge_commit: {oid}\n---\n\n# 本文\n"
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(_edit_body_args(tmp_path, "fb-001.md", merge_update), home=tmp_path)
+
+    parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    if accepted:
+        assert (exc_info.value.code or 0) == 0
+        assert parsed[0]["state"] == "processing"
+        assert parsed[0]["merge_commit"] == oid
+    else:
+        assert exc_info.value.code == 2
+        assert path.read_text(encoding="utf-8") == saved
