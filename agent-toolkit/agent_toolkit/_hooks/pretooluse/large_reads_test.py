@@ -5,7 +5,7 @@ import shlex
 
 import pytest
 
-from agent_toolkit._hooks.pretooluse import commit_identity, large_reads, operation_skills
+from agent_toolkit._hooks.pretooluse import operation_skills
 from agent_toolkit._hooks.pretooluse.large_reads import bash_read_paths, sed_read_range
 
 
@@ -39,23 +39,11 @@ def test_sed_range_read_paths_share_operand_contract(tmp_path, separator):
     assert not list(bash_read_paths(command, str(tmp_path)))
 
 
-def _reads_commit_message_rules(command: str, cwd: str) -> bool:
-    paths = (path for group in bash_read_paths(command, cwd, include_partial=True) for path in group)
-    return commit_identity.reads_commit_message_rules(paths)
-
-
 @pytest.mark.parametrize("separator", [[], ["--"]])
-def test_same_range_reads_reach_consumers(tmp_path: pathlib.Path, separator: list[str]) -> None:
-    root = pathlib.Path(large_reads.__file__).resolve().parents[3]
-    targets = [
-        root / "skills/atk-mode/playbooks/confirmation.md",
-        root / "skills/atk-mode/references/choice-construction.md",
-        root / "skills/atk-mode/references/commit-message.md",
-    ]
+def test_multiple_range_reads_keep_operand_order(tmp_path: pathlib.Path, separator: list[str]) -> None:
+    targets = [tmp_path / name for name in ("first.md", "second.md", "third.md")]
     command = "; ".join(shlex.join(["sed", "-n", "1,400p", *separator, str(path)]) for path in targets)
     assert list(bash_read_paths(command, str(tmp_path), include_partial=True)) == [(path,) for path in targets]
-
-    assert _reads_commit_message_rules(command, str(tmp_path))
 
 
 @pytest.mark.parametrize(
@@ -91,18 +79,6 @@ def test_python_heredoc_write_uses_invocation_cwd(tmp_path):
 def test_non_read_options_are_not_inferred_as_full_reads(tmp_path: pathlib.Path, command: str) -> None:
     target = tmp_path / "note.md"
     assert not list(bash_read_paths(f"{command} {target}", str(tmp_path), include_partial=True))
-
-
-@pytest.mark.parametrize("command", ["cat -n --", "cat --number --", "less -x 4 --", "more -d --", "sed -n '1,2p'"])
-def test_commit_rule_delivery_uses_shared_option_parsing(tmp_path: pathlib.Path, command: str) -> None:
-    """通常のオプションや範囲指定を伴う読取でも、実在する帰属資料を読む呼び出しを配送の判定が検出する。"""
-    directory = tmp_path / "plugin/skills/atk-mode/references"
-    directory.mkdir(parents=True)
-    target = directory / "commit-message.md"
-    target.write_text("commitの記述規則", encoding="utf-8")
-    invocation = f"cd {directory} && {command} commit-message.md"
-    assert _reads_commit_message_rules(invocation, str(tmp_path))
-    assert not _reads_commit_message_rules(f"{command} other.md", str(directory))
 
 
 def test_known_read_operand_is_kept_as_a_candidate_with_unknown_arguments(tmp_path):

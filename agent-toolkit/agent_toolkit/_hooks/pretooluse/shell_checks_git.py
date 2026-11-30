@@ -10,7 +10,6 @@ lazy from collections.abc import Iterable, Sequence
 lazy from agent_toolkit._common import git_invocation, shell_cwd
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
-lazy from agent_toolkit._common.runtime_identity import RuntimeIdentity, co_author_trailer
 lazy from agent_toolkit._common.shell_tokens import is_atk_command, strip_redirections
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
@@ -220,6 +219,32 @@ def commit_requires_preflight(command: str) -> bool:
     return False
 
 
+def static_commit_body_safe(command: str, cwd: str) -> bool:
+    if not cwd or not re.fullmatch(r"git (?:commit\b[^\n;|&]*|add\b[^\n;|&]* && git commit\b[^\n;|&]*)", command):
+        return False
+    try:
+        settings = git_command.run(
+            ["config", "--get-regexp", r"^(core\.(hookspath|commentchar|commentstring)|commit\.cleanup)$"],
+            cwd=cwd,
+            capture_output=True,
+            timeout=3,
+        )
+        if settings.returncode != 1 or settings.stdout:
+            return False
+        hooks = git_command.run(
+            ["rev-parse", "--git-path", "hooks"],
+            cwd=cwd,
+            capture_output=True,
+            check=True,
+            text=True,
+            timeout=3,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    home = pathlib.Path(cwd) / hooks.stdout.rstrip("\r\n")
+    return not any((home / name).is_file() for name in ("prepare-commit-msg", "commit-msg"))
+
+
 def _git_commit_messages(command: str, *, cwd: str = "") -> Iterable[str]:
     for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd):
         parsed = git_subcommand_tokens(invocation.segment)
@@ -374,35 +399,12 @@ def _git_commit_format_violations(messages: Iterable[str]) -> list[tuple[str, st
     return violations
 
 
-def _git_commit_attribution_violations(
-    messages: Iterable[str],
-    identity: RuntimeIdentity | None,
-) -> list[tuple[str, str]]:
-    if identity is None or identity.source != "observed":
-        return []
-    expected = co_author_trailer(identity)
-    for message in messages:
-        trailers = [line for line in message.splitlines() if line.startswith("Co-Authored-By:")]
-        if trailers != [expected]:
-            return [
-                (
-                    "通常`commit`の`Co-Authored-By:`が、実行ターンで観測したモデルに対応する1行だけになっていない。"
-                    f"必要な行: {expected}",
-                    "観測したモデルに対応する上記の`Co-Authored-By:`を1行だけ入れてください。",
-                )
-            ]
-    return []
-
-
 def _git_commit_block(
     messages: Iterable[str],
-    identity: RuntimeIdentity | None = None,
     *,
     prepared: bool = False,
 ) -> str | None:
-    messages = tuple(messages)
     violations = list(dict.fromkeys(_git_commit_format_violations(messages)))
-    violations += _git_commit_attribution_violations(messages, identity)
     if not violations:
         return None
     retry = _COMMIT_MSG_RERUN if prepared else _COMMIT_BLOCK_RERUN

@@ -5613,14 +5613,11 @@
     "呼出元の環境とcwd。認証値をreprや復旧記録へ含めない。": 1
   },
   "agent-toolkit/agent_toolkit/_common/runtime_identity.py": {
-    "Claudeの完全モデルID（`claude-opus-5-5`、日付付きの`claude-haiku-4-5-20251001`など）の系列と版。": 1,
-    "ホスト記録1件からモデルと推論量の組を取り出し、両方が明記されている場合だけ返す。 Claude Codeの記録はassistant行の`message.model`と最上位の`effort`に、Codexの記録は最上位の`type`が `turn_context`の行の`payload.model`と`payload.effort`に組を持つ（Claude Code 2.1.291とCodex 0.160.1の記録で確認）。 Claude Codeが合成した応答の行は`effort`がnullのため、組を持たない行として除く。 OpenCode v1.19.3のSQLite入力は原本assistantの`providerID`・`modelID`・`variant`を使い、 `variant`が無い場合は推論量を未確認として返さない。": 1,
-    "観測済みidentityからcommit帰属trailerを生成する。 表示はユーザーが示した例（`Claude Opus 5.5 / High`、`GPT-6.1 Sol / Medium`）の形へそろえる。": 1
+    "ホスト記録1件からモデルと推論量の組を取り出し、両方が明記されている場合だけ返す。 Claude Codeの記録はassistant行の`message.model`と最上位の`effort`に、Codexの記録は最上位の`type`が `turn_context`の行の`payload.model`と`payload.effort`に組を持つ（Claude Code 2.1.291とCodex 0.160.1の記録で確認）。 Claude Codeが合成した応答の行は`effort`がnullのため、組を持たない行として除く。 OpenCode v1.19.3のSQLite入力は原本assistantの`providerID`・`modelID`・`variant`を使い、 `variant`が無い場合は推論量を未確認として返さない。": 1
   },
   "agent-toolkit/agent_toolkit/_common/runtime_identity_test.py": {
     "Claude Code 2.1.291の記録のassistant行（`message.model`と最上位の`effort`）を返す。": 1,
     "Claude Codeの記録から組を取り、合成した応答の行（`<synthetic>`、`effort`がnull）を除く。": 1,
-    "Claudeの帰属行はユーザーが示した表示例（`Claude Opus 5.5 / High`）の形にし、形の合わないIDはそのまま使う。": 1,
     "Codex 0.160.1の記録の`turn_context`行を返す。最上位の`type`が`turn_context`で、`payload`は`type`を持たない。": 1
   },
   "agent-toolkit/agent_toolkit/_common/runtime_inserted.py": {
@@ -6599,8 +6596,7 @@
     "posttooluse_sessionsの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_skills_test.py": {
-    "posttooluse_skillsの契約テスト。": 1,
-    "廃止したスキル名の起動を、計画の工程の開始と帰属行の配送の契機にしない。 計画の工程の開始は`atk run-script plan-create`の成功（`posttooluse_plan_create_test.py`）、 帰属行は`atk-mode`の`references/commit-message.md`の読取（`dispatch_commit_identity_test.py`）が契機である。": 1
+    "posttooluse_skillsの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_test.py": {
     "`claude --resume`後の最初の操作が`send_message`でも、`atk agents wait`がそのturnの結果を受け取る。 MCPサーバーは起動時の識別子のルートへ書き、会話側は再開した会話の識別子で動く。 旧ルートの状態ディレクトリが残り索引が無い状態で、応答の`root_session_id`から索引を作成せず 環境変数のルートへ登録すると、待機は旧ルートを読んで対象不在で終わる。": 1,
@@ -6680,23 +6676,9 @@
     "共通編集単位ごとに警告が必要か判定する。 ClaudeのWrite・Edit・MultiEditとCodexの`apply_patch`を`_hook_tool_input`が 同一の操作記録へ変換するため、各判定処理はホストを区別しない。 複数の対象と判定処理が返す警告は1つの`additionalContext`へ結合する。": 1,
     "想定外入力ではフックを無効化（実処理の破損を避ける安全側の判定）": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_commit_identity_test.py": {
-    "Claude Codeでも帰属資料の読取（`Read`と静的な読取コマンド）の時点に、検査が期待する帰属行を示す。 帰属行を空文字で無効にした設定では、検査も帰属行を求めないため示さない。": 1,
-    "Claude Codeの通常commitはtranscript中の最後の観測identityへ接続する。": 1,
-    "Codexの通常commitはhook payloadの観測model・effortに一致するtrailerを要求する。": 1,
-    "dispatch_commit_identityの契約テスト。": 1,
-    "対象本文が無ければ、帰属固有のidentity・記録・設定の取得へ進まない。 書式不正の本文は、全違反を1回の遮断へ並べるため帰属の検査も受ける。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_commit_inputs_test.py": {
     "dispatch_commit_inputsの契約テスト。": 1,
-    "実行位置が不明な相対パスの本文と、メッセージに作用しうる語の未知語は、従来どおり判定しない。": 1,
-    "設定の探索先を試験のディレクトリへ固定する。実行環境の値が残ると、試験が置く設定を読まない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_commit_settings_test.py": {
-    "`agent_id`を持つ入力はsubagentの記録のモデルで期待値を求め、記録を解決できなければ遮断しない。 `transcript_path`はsubagentのhookでもメインの記録を指すため、メインのモデルで期待値を求めると誤って遮断する。 subagentの記録の配置はClaude Code 2.1.291の`<session_id>/subagents/agent-<agentId>.jsonl`から写した。": 1,
-    "dispatch_commit_settingsの契約テスト。": 1,
-    "推論量を欠くか誤った帰属行は、`-F -`のheredocでも遮断し、必要な帰属行を示す。 `-F -`を読まないと、エージェントのcommitの大半を確かめないまま通し、誤った帰属行がpushされる。": 1,
-    "正しい帰属行を持つ`-F -`・`-F <既存ファイル>`・`-m`と、判定しない形は遮断しない。": 1
+    "実行位置が不明な相対パスの本文と、メッセージに作用しうる語の未知語は、従来どおり判定しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_file_checks_test.py": {
     "Edit は内部的に CRLF を維持するため、LF-only でもブロックしない。": 1,
@@ -6730,8 +6712,7 @@
     "dispatch_warningsの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/large_reads_test.py": {
-    "終了の有無によらず静的な行範囲だけを読取として解析し、書込や複数ファイルを含む形を除く。": 1,
-    "通常のオプションや範囲指定を伴う読取でも、実在する帰属資料を読む呼び出しを配送の判定が検出する。": 1
+    "終了の有無によらず静的な行範囲だけを読取として解析し、書込や複数ファイルを含む形を除く。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/main_only_tools_test.py": {
     "Code Modeでも設定PreToolUseがメイン専用ツールの利用主体を制限する。": 1
@@ -7731,11 +7712,7 @@
     "テストのログの取り込みから、大量に発生するMarkdown解析のDEBUGログを外す。 リポジトリ直下の`pyproject.toml`の`[tool.pytest.ini_options]`の`log_level = \"DEBUG\"`は、 失敗したテストの報告へ本リポジトリのコードのDEBUGログを残すために置いている。 pytestはこの値でルートロガーの閾値を下げるため、閾値を持たない依存ライブラリのロガーのDEBUGレコードも書式化して保持する。 markdown-it-pyはブロック規則に入るたびにDEBUGレコードを出力し、1200行の計画を確認する1件のテストで約40万件に達して、 本来1秒未満のテストが8〜11秒かかっていた。 対象の`markdown_it`ロガーだけをINFOへ上げる。子のロガーは親の閾値を継承する。 本リポジトリのDEBUGと依存ライブラリのINFO以上の取り込みを保つ。 `log_level`を下げる案は、本リポジトリのコードのDEBUGログを失敗報告から失い、姉妹プロジェクトと同じ値にそろえた設定の目的に反するため採らない。 抑制対象を選ぶための全配布物のメタデータ走査は行わない。 追加のライブラリへ抑制を広げるのは、大量のDEBUG出力による負荷を観測したときに判断する。 リポジトリ直下の`conftest.py`と`agent-toolkit/conftest.py`は、`isolation`と同じく本モジュールのfixtureを自身の名前空間へ代入して適用する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/dispatch_support.py": {
-    "Claude Codeの観測identityとprojectを持つ通常commit入力を返す。": 1,
-    "Claude Codeの記録のassistant行を返す。 形はClaude Code 2.1.291の`~/.claude/projects`配下の記録から写した。モデルは`message.model`、推論量は最上位の `effort`に置かれ、Claude Codeが合成した応答の行は`message.model`が`<synthetic>`で`effort`がnullになる。": 1,
-    "モデルを順に記録したClaude Codeの記録を作成する。": 1,
     "個別チェックの通知契約を、作業契約を作成済みの状態で検証する。": 1,
-    "推論量をhook入力の`effort.level`に持つClaude CodeのPreToolUse入力を返す。 hook入力の`effort`はClaude Code 2.1.291本体のhook入力の定義（`{level}`）に従う。記録の推論量（medium）と 異なる値にし、turnへ適用した推論量をhook入力から取ることを確かめる。": 1,
     "資料取得後の通過をホストの公開契約で返す。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/failure_records.py": {

@@ -1,4 +1,4 @@
-"""既存のGit hookを先に実行し、新規commitの本文を検査して帰属を補正する。pyfltr: allow-comment"""
+"""既存のGit hookを先に実行し、新規commitの本文の書式を検査する。pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -16,13 +16,11 @@ from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.creation import find_session_temp
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import commit_hook_environment, fixture_commit_scope, inherited_venv, next_action
-from agent_toolkit._common.runtime_identity import co_author_trailer
 from agent_toolkit._common.shell_segments import ExecutionSegment
 from agent_toolkit._git import command as git_command
-from agent_toolkit._hooks.pretooluse import commit_identity, shell_checks_git
+from agent_toolkit._hooks.pretooluse import shell_checks_git
 
 _HOOK_NAME = re.compile(r"[a-z][a-z-]*")
-_CO_AUTHOR_LINE = re.compile(rb"^Co-Authored-By[ \t]*:[^\n]*(?:\n[ \t]+[^\s\n][^\n]*)*(?:\n|$)", re.IGNORECASE | re.MULTILINE)
 
 
 def _existing_hook(name: str, directory: pathlib.Path, original: dict[str, str]) -> pathlib.Path | None:
@@ -122,17 +120,7 @@ def _parent_git_command() -> tuple[str, tuple[str, ...]] | None:
     return None
 
 
-def _identity_environment() -> tuple[dict[str, str], bool]:
-    thread = os.environ.get("CODEX_THREAD_ID", "")
-    claude = os.environ.get(commit_hook_environment.CLAUDE_ACTOR_ENV, "")
-    if claude:
-        return commit_identity.read_commit_observation("claude", claude), False
-    if thread:
-        return commit_identity.read_commit_observation("codex", thread), True
-    return {}, False
-
-
-def _validate_message(body: bytes, original: dict[str, str], *, stage: str, message_path: pathlib.Path | None = None) -> int:
+def _validate_message(body: bytes, original: dict[str, str], *, stage: str) -> int:
     if not has_agent_commit_context():
         return 0
     cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
@@ -145,59 +133,6 @@ def _validate_message(body: bytes, original: dict[str, str], *, stage: str, mess
             next_action="上記の指摘に従って本文を直し、commitだけを再実行してください。",
         )
         return 1
-    if message_path is not None and cleaned.stdout:
-        return _correct_attribution(message_path, body, original)
-    return 0
-
-
-def _correct_attribution(message_path: pathlib.Path, body: bytes, original: dict[str, str]) -> int:
-    payload, is_codex = _identity_environment()
-    if not is_codex and commit_identity.claude_commit_attribution_disabled(str(pathlib.Path.cwd())):
-        return 0
-    if _is_fixture_commit(original):
-        return 0
-    identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex)
-    if identity is None:
-        next_action.report(
-            "警告: 実行ターンのモデルと推論量を観測できないため、帰属行を補正せずにcommitします。",
-            next_action="追加の操作は不要です。",
-        )
-        return 0
-    trailer = co_author_trailer(identity)
-    encoded = trailer.encode("utf-8")
-    if trailer.splitlines() != [trailer] or "\0" in trailer:
-        next_action.report(
-            "観測したモデルと推論量から1行の帰属を作れません。",
-            next_action="ホストの実行記録を確認してからcommitだけを再実行してください。",
-        )
-        return 1
-    if [line.rstrip(b"\r\n") for line in _CO_AUTHOR_LINE.findall(body)] != [encoded]:
-        updated = git_command.run(
-            [
-                "interpret-trailers",
-                "--no-divider",
-                "--where",
-                "end",
-                "--if-exists",
-                "add",
-                "--if-missing",
-                "add",
-                "--trailer",
-                trailer,
-            ],
-            input=_CO_AUTHOR_LINE.sub(b"", body),
-            env=original,
-            capture_output=True,
-            check=True,
-        )
-        if [line.rstrip(b"\r\n") for line in _CO_AUTHOR_LINE.findall(updated.stdout)] != [encoded]:
-            next_action.report(
-                "Gitのtrailer設定により、観測した帰属行を本文へ1行だけ追加できません。",
-                next_action="Gitのtrailer設定を確認してからcommitだけを再実行してください。",
-            )
-            return 1
-        message_path.write_bytes(updated.stdout)
-        next_action.report(f"コミットの帰属行を自動補正しました: {trailer}", next_action="追加の操作は不要です。")
     return 0
 
 
@@ -281,7 +216,7 @@ def _explicit_message(arguments: tuple[str, ...], original: dict[str, str]) -> b
 
 
 def has_agent_commit_context() -> bool:
-    return bool(os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.CLAUDE_ACTOR_ENV))
+    return bool(os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.HOOKS_ENV))
 
 
 def precheck_explicit_message(
@@ -303,7 +238,7 @@ def precheck_explicit_message(
 
 def precheck_before_slot(arguments: tuple[str, ...]) -> int:
     hooks = pathlib.Path(os.environ.get(commit_hook_environment.HOOKS_ENV, ""))
-    if not hooks.is_absolute() or not has_agent_commit_context():
+    if not hooks.is_absolute():
         return 0
     original = commit_hook_environment.original_environment(hooks, os.environ)
     inherited_venv.restore_launch_environment(original)
@@ -342,7 +277,7 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
         return 0
     stage = "既存のcommit-msgは終了0。" if forwarded else "既存のcommit-msgはありません。"
     message_path = pathlib.Path(arguments[0])
-    return _validate_message(message_path.read_bytes(), original, stage=stage, message_path=message_path)
+    return _validate_message(message_path.read_bytes(), original, stage=stage)
 
 
 def main() -> int:

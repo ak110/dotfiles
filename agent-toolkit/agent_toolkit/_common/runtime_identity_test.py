@@ -2,7 +2,6 @@ import pytest
 
 from agent_toolkit._common.runtime_identity import (
     RuntimeIdentity,
-    co_author_trailer,
     distinct_identities,
     latest_identity,
     observed_model,
@@ -34,33 +33,6 @@ def test_runtime_identity_keeps_source_and_machine_value() -> None:
 
     assert identity.machine == "codex:gpt-6.1-sol/high"
     assert identity.public()["source"] == "observed"
-    assert identity.display() == "GPT-6.1 Sol / High"
-
-
-def test_runtime_identity_prefers_catalog_display_name() -> None:
-    identity = RuntimeIdentity("codex", "gpt-6.1-sol", "xhigh", "observed")
-
-    assert identity.display(catalog=[{"model": "gpt-6.1-sol", "displayName": "Codex Workhorse"}]) == ("Codex Workhorse / Xhigh")
-
-
-def test_co_author_trailer_rejects_launch_candidate() -> None:
-    identity = RuntimeIdentity("codex", "gpt-6.1-sol", "high", "launch_candidate")
-
-    with pytest.raises(ValueError, match="観測"):
-        co_author_trailer(identity)
-
-
-@pytest.mark.parametrize(
-    ("model", "expected"),
-    [
-        ("claude-opus-5-5", "Co-Authored-By: Claude Opus 5.5 / Medium <noreply@anthropic.com>"),
-        ("claude-haiku-4-5-20251001", "Co-Authored-By: Claude Haiku 4.5 / Medium <noreply@anthropic.com>"),
-        ("claude-opus-5-5[1m]", "Co-Authored-By: claude-opus-5-5[1m] / Medium <noreply@anthropic.com>"),
-    ],
-)
-def test_co_author_trailer_uses_requested_claude_display_form(model: str, expected: str) -> None:
-    """Claudeの帰属行はユーザーが示した表示例（`Claude Opus 5.5 / High`）の形にし、形の合わないIDはそのまま使う。"""
-    assert co_author_trailer(RuntimeIdentity("claude", model, "medium", "observed")) == expected
 
 
 def _claude_line(model: str, effort: str | None) -> dict:

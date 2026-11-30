@@ -17,9 +17,8 @@ from agent_toolkit._testing.shell_checks_support import _existing_work_contract 
 @pytest.mark.parametrize("codex", [False, True])
 @pytest.mark.parametrize("form", ["-a -m {message}", "-am {message}", "-am{message}", "-aF {file}"])
 @pytest.mark.parametrize("correct", [False, True])
-def test_bundled_commit_attribution_reaches_public_hook(tmp_path, codex, form, correct):
-    author = "GPT-6.1 Sol / Medium <noreply@openai.com>" if codex else "Claude Opus 5.5 / Medium <noreply@anthropic.com>"
-    message = "変更\n\n" + (f"Co-Authored-By: {author}" if correct else "帰属なし")
+def test_bundled_commit_messages_reach_public_format_check(tmp_path, codex, form, correct):
+    message = "件名\n\n本文" if correct else "件名\n本文"
     path = tmp_path / "message.txt"
     path.write_text(message, encoding="utf-8")
     command = "git commit " + form.format(message=shlex.quote(message), file=shlex.quote(str(path)))
@@ -28,8 +27,6 @@ def test_bundled_commit_attribution_reaches_public_hook(tmp_path, codex, form, c
             "tool_name": "Bash",
             "tool_input": {"command": command},
             "cwd": str(tmp_path),
-            "model": "gpt-6.1-sol" if codex else "claude-opus-5-5",
-            "effort": {"level": "medium"},
             **({"turn_id": "codex-turn"} if codex else {}),
         },
         env_overrides=_plan_file_state_env(tmp_path),
@@ -38,7 +35,7 @@ def test_bundled_commit_attribution_reaches_public_hook(tmp_path, codex, form, c
     if correct:
         assert "permissionDecision" not in result.stdout
     else:
-        assert f"Co-Authored-By: {author}" in _denial_reason(result)
+        assert "空行" in _denial_reason(result)
 
 
 @pytest.mark.parametrize("codex", [False, True])
@@ -116,24 +113,21 @@ def test_commit_message_file_with_absolute_path_is_read_when_location_is_unknown
 
 
 def test_commit_block_lists_all_violations_and_keeps_commit_retry_guidance() -> None:
-    identity = shell_checks.RuntimeIdentity("claude", "claude-fable-5-2", "medium", "observed")
-    command = 'R=/repo; git -C $R add -- a.md && git -C $R commit -q -m "fix: 直す\n\n20261109-105107-001.md"'
+    command = 'R=/repo; git -C $R add -- a.md && git -C $R commit -q -m "fix: 直す\n20261109-105107-001.md"'
 
-    block = shell_checks._git_commit_block(shell_checks._git_commit_messages(command), identity)
+    block = shell_checks._git_commit_block(shell_checks._git_commit_messages(command))
 
     assert block is not None
     assert "違反が2件ある" in block
     assert "20261109-105107-001.md" in block
-    assert shell_checks.co_author_trailer(identity) in block
+    assert "空行" in block
     assert "全体が実行されていない" not in block
     assert "`git add`" in block
     assert "同じコマンド全体へ修正を加えて再実行してください" in block
 
 
 def test_commit_block_with_single_violation_keeps_commit_retry_guidance() -> None:
-    block = shell_checks._git_commit_block(
-        shell_checks._git_commit_messages("git add a.md && git commit -m '件名\n本文'"), None
-    )
+    block = shell_checks._git_commit_block(shell_checks._git_commit_messages("git add a.md && git commit -m '件名\n本文'"))
 
     assert block is not None
     assert "違反が" not in block

@@ -10,7 +10,6 @@ from collections.abc import Mapping, Sequence
 from agent_toolkit._common import atomic_file, host_homes
 
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
-CLAUDE_ACTOR_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ACTOR"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
 _CLAUDE_UV_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_UV"
 
@@ -23,7 +22,7 @@ _UV_ARGUMENTS = ("--no-config", "--no-project", "--python", "3.15", "python")
 
 def message_precheck_command(python: str, arguments: Sequence[str]) -> list[str] | None:
     directory = pathlib.Path(os.environ.get(HOOKS_ENV, ""))
-    if not directory.is_absolute() or not (os.environ.get("CODEX_THREAD_ID") or os.environ.get(CLAUDE_ACTOR_ENV)):
+    if not directory.is_absolute():
         return None
     return [python, "-m", "agent_toolkit._hooks.git_commit_msg", "--precheck-before-slot", "--", *arguments]
 
@@ -62,6 +61,17 @@ _HOOKS = (
 
 def claude_directory(home: pathlib.Path) -> pathlib.Path:
     return host_homes.commit_hook_directory(home, "claude") / "session"
+
+
+def commit_hook_installed(*, is_codex: bool) -> bool:
+    home = pathlib.Path.home()
+    if is_codex:
+        return (host_homes.commit_hook_directory(home, "codex") / "commit-msg").is_file()
+    # プラグイン再読込だけでは、既存BashのSessionStart設定は置き換わらない。  # pyfltr: allow-comment
+    return any(
+        (directory / "commit-msg").is_file()
+        for directory in (claude_directory(home), host_homes.commit_hook_directory(home, "claude"))
+    )
 
 
 def config_parameter(directory: pathlib.Path) -> str:
