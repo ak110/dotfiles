@@ -348,6 +348,8 @@ class ManagerResponses(manager_base.ManagerBase):
             response["observed_identity"] = (
                 observed_identity if identity_read else observed_session_identity(session.session_id)
             )
+        if session.switched_from_candidates and response.get("status") in TERMINAL_STATUSES:
+            response["excluded_candidates"] = session.switched_from_candidates
         if response.get("status") == "running":
             elapsed_seconds = turn_elapsed_seconds(session.started_at)
             if elapsed_seconds is not None:

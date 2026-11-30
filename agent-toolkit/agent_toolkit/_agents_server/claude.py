@@ -112,10 +112,7 @@ class ClaudeServerManager(ClaudeStream):
         """
 
         def api_status_reason(status: Any) -> str:
-            if status != 429:
-                return str(status)
-            limit_type = session.usage_limit.limit_type if session.usage_limit is not None else None
-            return f"429:{limit_type or 'rate_limit'}"
+            return str(status) if status != 429 else engine_availability.usage_limit_reason(session)
 
         return engine_availability.unavailable_reason(session, api_status_reason=api_status_reason)
 

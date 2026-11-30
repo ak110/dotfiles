@@ -41,6 +41,24 @@ CLIと常駐サービスを更新し、利用枠を観測する処理を止め�
 | Claude起動時の設定合成と所有ファイルの回収 | `claude_settings.py` |
 | 除外候補の記録管理 | `unavailable_candidates.py` |
 
+除外候補の記録は起動の種類（`launch_kind`）ごとに分けて持つ。
+種類をまたいで共有しない理由は、記録の書き込み元が`StartCandidateUnavailable`（起動前の環境不成立）だけで、Codexの利用上限は記録せず（`codex_quota_exclusion`）起動のたびに先頭候補を試し直すためである。
+利用上限による除外は、起動後の切り替えを含めて記録を介さない。
+起動時に失敗した場合は候補ループがその場で次の候補へ進み、起動後に失敗した場合は`wait`が除外する候補を引数で渡して同じ依頼を起動し直す。
+そのため種類間で記録を共有しても、起動の往復は減らない。
+最初のturnが利用上限で失敗し、モデル出力も作業も無いsessionは、`configuredModelChanged`の引き継ぎ失敗にせず、同じ依頼を次の候補で起動し直す。
+作業の有無は`SessionState.has_started_work`で判定する。
+次のどれかがあれば作業ありとする。
+
+- モデル出力（Codexはツール実行とファイル変更の項目を含み、入力と圧縮の項目を除く）
+- 2回目以降のturn
+- 差分、計画、追送
+- バックグラウンドタスク、子session
+
+起動の待ち時間内に失敗した場合は`start`の候補ループが、`running`を返した後に失敗した場合は`wait`が切り替える。
+後者は元のsessionを破棄し、新しいsessionの結果の`excluded_candidates`に、元の候補と`usageLimitExceeded`（Claudeは`429:<利用枠の種類>`）を載せる。
+切り替える候補が無いか起動に失敗した場合と、作業のあるsessionは、従来どおり引き継ぎの失敗で返す。
+
 Codex CLIは、stdio経由のMCPサーバーへ親環境の変数を限定して渡す。
 渡されるのは、Codexの既定の許可リストにある変数、`env_vars`に列挙された変数のうち親環境に値が存在するもの、および`env`で明示された値に限られる。
 外側の`agents_server`は、`thread/start`や`thread/resume`の`config.mcp_servers.agents_server`に対して、`env`経由でルートセッション識別子と書き込み主体識別子を渡し、`env_vars`経由で保存先・公開設定・プロキシ設定の環境変数名を渡す。
