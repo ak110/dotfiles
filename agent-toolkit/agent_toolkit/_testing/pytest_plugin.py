@@ -67,12 +67,6 @@ _BROWSER_FAILURES = pytest.StashKey[dict[str, str]]()
 _BROWSER_PHASES = {"setup": "準備", "call": "試験中", "teardown": "後始末"}
 
 
-@pytest.hookimpl(specname="pytest_runtest_protocol", tryfirst=True)
-def pytest_runtest_cpu_retry(item: pytest.Item, nextitem: pytest.Item | None) -> bool | None:
-    """CPUの再試行に伴ってブラウザーの初回記録も除く。"""
-    return pytest_cpu_budget.retry(item, nextitem, _BROWSER_REPORTS)
-
-
 def pytest_sessionstart(session: pytest.Session) -> None:
     cpu_accounting.start(session)
 
@@ -233,6 +227,7 @@ def _collect_browser_failure(item: pytest.Item, tracker_failure: pytest.TestRepo
 
 
 def pytest_terminal_summary(terminalreporter: TerminalReporter) -> None:
+    pytest_cpu_budget.summarize_warnings(terminalreporter)
     rows = terminalreporter.config.stash.get(_BROWSER_FAILURES, {})
     if not rows:
         return

@@ -340,7 +340,7 @@ def test_pytest_owns_fixture_directory_and_reclaims_children(tmp_path: pathlib.P
         assert psutil.Process(observed["pid"]).status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
 
 
-@pytest.mark.parametrize("workers", [0, 2])
+@pytest.mark.parametrize("workers", [0, pytest.param(2, marks=pytest.mark.timeout(60))])
 def test_concurrent_controllers_keep_other_fixtures_and_saved_outputs(tmp_path: pathlib.Path, workers: int) -> None:
     """別controllerが待機中の領域を残し、自分の領域だけを回収して両出力を保持する。"""
     probe = tmp_path / "concurrent_test.py"

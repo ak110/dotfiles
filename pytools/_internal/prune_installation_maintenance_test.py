@@ -110,7 +110,6 @@ def test_update_does_not_wait_for_uv_cache_in_use(tmp_path, monkeypatch, host_en
     assert elapsed < 10, f"使用中のuvキャッシュの整理を{elapsed:.1f}秒待った"
     assert result.failure is None
     record = state_path("uv-cache-maintenance.json")
-    # 試験全体の時間上限（`--timeout=60`）より先に期限を迎え、未完了を期限切れでなく診断付きの失敗で示す。
     deadline = time.monotonic() + 30
     while not record.exists() and time.monotonic() < deadline:
         time.sleep(0.2)

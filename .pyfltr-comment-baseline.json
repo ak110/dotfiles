@@ -2240,7 +2240,6 @@
   "agent-toolkit/agent_toolkit/_agents_server/windows_read_guidance_test.py": {
     "1試験で起動する子シェル全体の上限。負荷の高いWindows CIではPowerShellの1回の起動が10秒を超えたことがあるため、": 1,
     "`powershell.exe`（5.1）と`pwsh`の両方で、案内の`Get-Content`が指定行を返し、不在のパスでは失敗する。": 1,
-    "pytestのテスト単位の上限（`--timeout=60`）より先に子の停止を検出して診断を残せる値にする。": 1,
     "停止した子のどの段階で止まったかを、CIの失敗記録だけで判断できるよう、取得済みの出力を失敗へ残す。": 1,
     "本文の比較のために出力の文字コードだけをUTF-8へそろえる。": 1,
     "案内の`Get-Content`の行範囲読取。PowerShellがパイプへ書く文字コードは案内の対象外のホスト側の設定であり、": 1,
@@ -7900,11 +7899,7 @@
     "外部コマンド・Claude設定・初期値のTTLをユーザー環境から分離する。 `atk wi process-loop`を公開CLI経由で動かすテストが、各テストの前に呼ぶ。": 1,
     "工程別候補列を公開CLIで保存し、軽量プローブにはCodexの完全IDを与える。": 1
   },
-  "agent-toolkit/agent_toolkit/_testing/pytest_cpu_budget.py": {
-    "CIのCPU単独超過だけを再確認し、未確定の初回失敗を集計へ送らない。": 1
-  },
   "agent-toolkit/agent_toolkit/_testing/pytest_plugin.py": {
-    "CPUの再試行に伴ってブラウザーの初回記録も除く。": 1,
     "Codexの利用可能モデル一覧を固定値へ差し替え、実行環境の`codex` CLIの有無によらず同じ結果にする。 工程別モデル設定で値を省略した場合の候補にはCodexの系列名が含まれ、系列の解決は`codex app-server`を起動して一覧を取得する。 `codex`を導入していない継続的インテグレーションでは解決が失敗し、設定の解決を経由する process-loopなどのテストが対象外の理由で失敗する。一覧の内容や取得失敗を検証するテストは、 モジュール側のfixtureやテスト内で改めて差し替える。子プロセスへは本差し替えが及ばないため、 `atk`を別プロセスで起動するテストは系列名を含まない値を`AGENT_TOOLKIT_CONFIG_<キー>`で与える。": 1,
     "Stop判定が終了を許可する`transcript_scan.wait_for_end_turn`を、待たずに戻る関数へ差し替える。 本番の待機はtranscriptの最新のassistantエントリが`stop_reason`の`end_turn`になるまで最大0.3秒ポーリングする。 テストが組み立てるtranscriptの多くは末尾を`end_turn`で終えないため、待機を検証しないテストでも上限まで待つ。 待機そのものを検証するテストは`real_end_turn_wait`を要求して実物へ戻す。 子プロセスで起動するStopフックへは本差し替えが及ばないため、そのテストでは末尾を`end_turn`で終えるtranscriptを渡す。": 1,
     "`-m windows`の実行では、`windows` markerを書いていない試験モジュールを読み込まない。 Windows CIの「Windows境界テスト」はリポジトリ全体から`windows` markerの試験を選ぶ。 選ばれない試験モジュールにはPOSIX専用の値をimport時に使うものがあり、Windowsでは読み込むだけで収集が失敗するため、 markerによる選択の前に、本文にmarkerの記述があるモジュールだけを読み込む。": 1,
@@ -7942,10 +7937,8 @@
     "起動時に登録する共通fixture。自動の差し替えは元のディレクトリ境界だけへ適用する。 package collectorが収集順で再生成されても、fixtureの登録を失わないようにする。 上流pytestの修正採用後の撤去条件はdocs/development/design-packages-test-isolation.mdに記す。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/pytest_plugin_cpu_test.py": {
-    "公開protocolでCPUだけの再試行・機能失敗維持・回数上限を検出する。": 1,
     "制御入力は倍率1の境界値。外側のpytestの設定を合成itemへ持ち込まない。": 1,
-    "合算で境界を検出し、元の失敗・skipと段階値をreportへ残す。": 1,
-    "記録のみの指定では、CPU超過を警告とJUnitへ残して合否と再試行から外し、機能失敗は保つ。": 1
+    "合算で境界を検出し、元の失敗・skipと段階値をreportへ残す。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/pytest_plugin_resources_test.py": {
     "`-m windows`では本文にmarkerが無い試験モジュールだけを読み込まず、他の選択では収集を変えない。": 1,
@@ -10114,7 +10107,6 @@
   },
   "ci_workflow_windows_test.py": {
     "CI workflowの主題別契約を検証する。": 1,
-    "GitHubのWindowsランナーでは所有CPUが同一実行内で揺れるため、Windows jobの全pytestがCPU上限を記録だけにする。": 1,
     "PowerShellは二重引用の中だけ変数を展開する。`shlex.split`は引用の種類を区別しないため、原文で確かめる。": 1,
     "Windowsで失敗していたクロスプラットフォーム試験。Windows境界テストが収集するよう`windows` markerを保つ。": 1,
     "Windowsで失敗していた試験を、Windows境界テストの`-m windows`が収集・実行する指定を保つ。": 1,
@@ -11634,7 +11626,6 @@
     "独立プロセスは記録の後もuv以外の整理を続け、一時領域のロックを保持する。": 1,
     "競合は保留、それ以外は失敗として区別し、どちらも成功日時を記録せず次回に全消去を再試行する。": 1,
     "自然な終了を待たずに回収し、独立プロセスを試験の外へ残さない。": 1,
-    "試験全体の時間上限（`--timeout=60`）より先に期限を迎え、未完了を期限切れでなく診断付きの失敗で示す。": 1,
     "起動元のWindows Jobに離脱を拒まれ、離脱なしで独立プロセスを開始した場合は警告で記録する。": 1,
     "起動直後から回収まで同じ世代のhandleを保持し、終了の前後どちらでも同じ所有として回収する。": 1,
     "隔離PATHはmise shimを別名で置くため、整理側が解決するuvをshimを経由しない本体にそろえる。": 1,

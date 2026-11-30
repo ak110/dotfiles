@@ -213,6 +213,7 @@ def test_process_reclaims_real_child_and_pipes_on_failure(tmp_path: pathlib.Path
     assert process.stderr is not None and process.stderr.closed
 
 
+@pytest.mark.timeout(60)
 def test_public_verification_entries_share_one_execution_interval(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
