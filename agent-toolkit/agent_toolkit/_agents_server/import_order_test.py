@@ -23,18 +23,13 @@ _ENTRY_MODULES = (
 )
 
 
-@pytest.mark.cpu_limit(15.0, reason="起動経路ごとに新しいPythonを起動して初期化順を確かめる")
-def test_entry_modules_import_first_in_a_fresh_process() -> None:
-    """起動経路のモジュールを1つずつ最初に読み込み、失敗したモジュールと原因を列挙する。"""
-    failures = []
-    for name in _ENTRY_MODULES:
-        result = subprocess.run(  # noqa: S603
-            [sys.executable, "-c", f"import agent_toolkit._agents_server.{name}"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
-        if result.returncode != 0:
-            failures.append(f"{name}: {result.stderr.strip().splitlines()[-1] if result.stderr.strip() else result.returncode}")
-    assert not failures, "\n".join(failures)
+@pytest.mark.parametrize("name", _ENTRY_MODULES)
+def test_entry_module_imports_first_in_a_fresh_process(name: str) -> None:
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", f"import agent_toolkit._agents_server.{name}"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr.strip().splitlines()[-1] if result.stderr.strip() else result.returncode
