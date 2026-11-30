@@ -26,7 +26,7 @@ description: >
 1. `develop`へpushする前に、`rust/claude-statusline/`配下の差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`rust/claude-statusline/Cargo.toml`の`version`を上げる。
    `release-statusline.yaml`は差分のあるマージごとに`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
    レーン担当は更新の根拠を計画か引き継ぎ記録へ残し、公開担当はその根拠が統合差分にも当てはまることと、バージョンと`Cargo.lock`の整合を確かめる。
-   最終の検証は`.claude/skills/develop-dotfiles/references/verification.md`「公開前の検証」のとおりpyfltrへ`--enable=statusline-version`を渡し、レーンの途中のcommitでは無効のまま保つ。
+   最終の検証は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「公開前の検証」のとおりpyfltrへ`--enable=statusline-version`を渡し、レーンの途中のcommitでは無効のまま保つ。
 2. リリース対象と起点を判定する。
    `git fetch origin develop master`の成功後、`agent-toolkit:commit-changes/references/git-identifier.md`に従って`origin/develop`と`origin/master`の完全OIDを解決する。
    `git log --format='%ct %H' "$master..$develop"`（変数は取得した完全OID）で、`master`に含まれない`develop`の全commitからcommitter日時が最古のものを求める。
