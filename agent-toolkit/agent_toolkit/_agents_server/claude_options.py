@@ -5,7 +5,6 @@ from __future__ import annotations
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
 # pylint: disable=import-outside-toplevel
 import contextlib
-import json
 import os
 import pathlib
 import shutil
@@ -32,15 +31,11 @@ _ENV_EMIT_SESSION_STATE_EVENTS = "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
 _EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
 
 
-_LAUNCH_TOOLS: dict[str, list[str]] = {
+_LAUNCH_ALLOWED_TOOLS: dict[str, list[str]] = {
     "explore": ["Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"],
     "shell": ["Bash", "Read"],
     "write": ["Read", "Write", "Edit", "Glob", "Grep"],
 }
-
-
-_LAUNCH_ALLOWED_TOOLS = {kind: list(tools) for kind, tools in _LAUNCH_TOOLS.items()}
-_LAUNCH_ALLOWED_TOOLS["explore"].append("mcp__pyfltr__*")
 
 
 def _settings_from_cmdline(cmdline: bytes) -> str | None:
@@ -183,10 +178,6 @@ def _build_options(
     if launch_kind in LIGHTWEIGHT_LAUNCH_KINDS:
         options["allowed_tools"] = _LAUNCH_ALLOWED_TOOLS[launch_kind]
     if launch_kind == "explore":
-        mcp_config = json.loads((plugin_root / ".mcp.json").read_text(encoding="utf-8"))
-        pyfltr = mcp_config["mcpServers"]["pyfltr"]
-        pyfltr["args"] = [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin_root)) for arg in pyfltr.get("args", [])]
-        options["mcp_servers"] = {"pyfltr": pyfltr}
         options.setdefault("extra_args", {}).update({"permission-prompts": "none"})
     with contextlib.ExitStack() as settings_owner:
         if profile != "full":

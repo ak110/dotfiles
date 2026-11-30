@@ -61,6 +61,20 @@ def test_config_template_preserves_explicit_plugin_enabled_state(
             assert plugin["enabled"] is enabled
 
 
+def test_config_template_removes_only_toolkit_pyfltr_settings(
+    host_environ: collections.abc.Callable[[], dict[str, str]],
+) -> None:
+    original = (
+        '[plugins."agent-toolkit@ak110-dotfiles".mcp_servers.pyfltr]\n'
+        'default_tools_approval_mode = "approve"\n'
+        '[mcp_servers.pyfltr]\ncommand = "user-pyfltr"\n'
+    )
+    rendered = tomllib.loads(_render_config(original, host_environ()))
+
+    assert set(rendered["plugins"]["agent-toolkit@ak110-dotfiles"]["mcp_servers"]) == {"agents_server"}
+    assert rendered["mcp_servers"]["pyfltr"] == {"command": "user-pyfltr"}
+
+
 @pytest.mark.parametrize("existing", ["", 'personality = "friendly"\n', 'personality = "pragmatic"\n'])
 def test_config_template_disables_personality_and_reapplies(
     existing: str, host_environ: collections.abc.Callable[[], dict[str, str]]

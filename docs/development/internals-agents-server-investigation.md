@@ -20,7 +20,7 @@ Claude Codeにおける作業ディレクトリのスラッグは、絶対パス
 - 候補ごとの初期化と候補の切り替え: `manager.py`。
   全バックエンドの探索（explore）には通常のコマンド実行を用いる。
   起動応答の`excluded_candidates`や警告ログから、CLIのインストール状況、認証、モデルの可用性に関する失敗原因を調べる。
-  Codexの開始・再開時には、スキルを配信しないためのplugins設定と、配布定義から直接配信するpyfltr MCP設定を確認する。
+  Codexの開始・再開時には、スキルを配信しないためのplugins設定と、PostToolUse hookの設定を確認する。
   専用サンドボックスのprobeは使用しない
 - 起動後の保存失敗（agents_serverのセッション登録簿`<状態ディレクトリ>/agents-server/sessions/<session_id>.json`、待機対象、状態ファイルなど）: `manager.py`と`state.py`。
   予約保存やheartbeatの失敗は、書き込み主体の状態ファイルやセッション識別子の一覧とともに`status_file.py`および`manager_base.py`が記録する。

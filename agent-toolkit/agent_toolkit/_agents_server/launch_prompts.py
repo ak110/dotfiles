@@ -71,7 +71,7 @@ EXPLORE_CAPABILITIES = (
     "shellとdelegateは書込を拒否せず、対象と許可する操作は委譲元が定める。"
     "全backendでGitの読取照会（git grep・git show・git diff）、本文・属性検索（rg・find）、"
     "標準の読取（ハーネスのRead、cat、sed -n '<開始行>,<終了行>p' -- <絶対パス>、JSONはjq）と"
-    "pyfltr grepなどの読取MCPを使える。"
+    "pyfltr grepなどの読取コマンドを使える。"
     "cat・sed・jqはPOSIXシェル向け。シェルを指定しないコマンドがPowerShellで動くなら全文は"
     "Get-Content -LiteralPath '<絶対パス>' -Encoding utf8 -ErrorAction Stopで読み、"
     "行範囲には | Select-Object -Skip <開始行-1> -First <行数>を続ける。"

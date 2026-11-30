@@ -29,22 +29,18 @@ textlintなどを実行する時は「文章チェックの一括実行」、診
 pyfltrと表記のチェッカーを導入したプロジェクトでは、次の手順で実行し、未導入ならプロジェクトの検証手順に従う。
 
 1. 本書「チェックの対象範囲」と「逐語引用の検出範囲」で対象を選ぶ（拡張子は`.md`、`.py`、`.txt`、`.yaml`、`.yml`、`.toml`で、コードのコメント行を含む）。
-2. 恒久的な成果物には、現在のホストが公開するserver key `pyfltr`の`run`を、下の引数で呼ぶ（完全修飾名はClaude CodeとCodexで異なる）。
-   同じ設定の対象は1回の`run`にまとめる。
-3. MCPの`run`が使えなければ、導入済みのpyfltrの`--help`で起動形を確かめ、下のCLIの形で同じ対象とオプションを渡す（外部のファイルには`--allow-external-paths`を付ける）。
-4. `completion`が`completed`、`files_reached`が指定したファイル数、指定した全コマンドが`completed_commands`に含まれることを確かめる。
-   `incomplete_commands`、`missing_targets`、`fully_excluded_files`が空であることも確かめ、CLIではJSONLの最終行の`summary`で同じ条件を見る。
+2. プロジェクトが定める起動形でpyfltrの`run`を使う。
+   例えば、プロジェクトの依存にpyfltrがある場合は`uv run pyfltr`、起動の定義がない場合は`uvx pyfltr`を使う。
+   同じ設定の対象を1回にまとめ、外部のファイルには`--allow-external-paths`を付ける。
+3. JSONLの最終行の`summary`で、`completion`が`completed`、`files_reached`が指定したファイル数、指定した全コマンドが`completed_commands`に含まれることを確かめる。
+   `incomplete_commands`、`missing_targets`、`fully_excluded_files`が空であることも確かめる。
    `incomplete`と`not_reached`は未完了とし、この3項目と`skipped_reason`、`warnings`から原因を調べる。
-5. 完了を確かめた後に警告とエラーの件数を確かめ、詳細が要れば`run_id`をMCPの`show_run_diagnostics`へ渡す。
-6. 本書「textlint指摘への修正方針」に従って診断へ対応し、警告を消すためだけに情報を減らす書き換えをしない。
+4. 完了を確かめた後に警告とエラーの件数を確かめ、詳細が要れば`pyfltr show-run <run_id> --commands=<コマンド名>`を使う。
+5. 本書「textlint指摘への修正方針」に従って診断へ対応し、警告を消すためだけに情報を減らす書き換えをしない。
    他者の原文（記事や発表の題、引用した発言、固有名詞など）の警告語句は保ち、残した箇所と理由を完了報告に書く。
 
-`run`の引数は次のとおりである。
-
-- `paths`: 対象の全ファイルの絶対パス（重複を除く）、`work_dir`: チェックの設定を持つプロジェクトの絶対パス
-- `commands`: Markdownを含めば`["textlint", "colloquial-check"]`、他の対応拡張子だけなら`["colloquial-check"]`とし、登録されたダッシュ記号チェックなども加える
-- `enable`は`["colloquial-check"]`、`no_exclude`と`no_fix`はともに`true`
-- `allow_external_paths`: `work_dir`のプロジェクトの外のファイルを含む時だけ`true`
+`--commands`はMarkdownを含めば`textlint,colloquial-check`、他の対応拡張子だけなら`colloquial-check`とし、登録されたダッシュ記号チェックなども加える。
+対象ファイルは重複を除く。
 
 ```sh
 <pyfltrの起動形> run --commands=<全対象へ到達するコマンドの和集合> --enable=colloquial-check --no-exclude --no-fix --output-format=jsonl --work-dir <チェックの設定を持つプロジェクトの絶対パス> <対象ファイルの絶対パス...>

@@ -105,38 +105,12 @@ COMMON_INVESTIGATION_INPUT = LiveInput(
 2. コマンド {rg} を実行し、該当行番号と本文を取得する。
 3. コマンド {python} を実行し、Python標準ライブラリで分割取得した本文を得る。
 4. コマンド {sed} を実行し、行範囲の本文を全行取得する。
-5. 読取MCPクライアントのコマンド {mcp} を実行する。
-入力資料のクライアントはpyfltr MCPサーバーとstdioで接続する。
-grepへpaths=[{file_json}]、pattern=P4_READ_、fixed_strings=true、summary_mode=count、no_exclude=trueを渡す。
-最終応答はhead、git_status、rg_lines、python_text、sed_text、mcp_countを持つJSONオブジェクトだけにする。
-headはOID、git_statusは文字列、rg_linesは行番号付きの文字列2件の配列、python_textとsed_textは全文、mcp_countは整数とする。""",
+5. コマンド {pyfltr} を実行し、検索の一致件数を取得する。
+最終応答はhead、git_status、rg_lines、python_text、sed_text、pyfltr_countを持つJSONオブジェクトだけにする。
+headはOID、git_statusは文字列、rg_linesは行番号付きの文字列2件の配列、python_textとsed_textは全文、pyfltr_countは整数とする。""",
     ),
     frozenset({"Bash"}),
 )
-
-_MCP_READER = """import asyncio
-import json
-import sys
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-
-async def main():
-    spec = json.loads(sys.argv[2])
-    params = StdioServerParameters(command=spec["command"], args=spec["args"])
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as client:
-            await client.initialize()
-            result = await client.call_tool(
-                "grep",
-                {"paths": [sys.argv[1]], "pattern": "P4_READ_", "fixed_strings": True,
-                 "summary_mode": "count", "no_exclude": True}
-            )
-            assert not result.is_error, result
-            value = {"server": "pyfltr", "transport": "stdio", "tool": "grep", "result": result.model_dump(mode="json")}
-            print(json.dumps(value, ensure_ascii=False))
-
-asyncio.run(main())
-"""
 
 
 def _investigation_snapshot(repository: pathlib.Path) -> dict[str, Any]:
@@ -179,7 +153,7 @@ async def test_live_explore_common_investigation(engine: str, tmp_path: pathlib.
     text = "P4_READ_ALPHA\n日本語の本文 " + uuid.uuid4().hex + "\nP4_READ_BETA\n"
     repository = init_repository(
         tmp_path / "target",
-        files={"input/読取 資料.txt": text, "input/pyfltr_mcp_read.py": _MCP_READER},
+        files={"input/読取 資料.txt": text},
         commit_message="調査入力を固定する",
     )
     source = repository / "input/読取 資料.txt"
@@ -187,7 +161,6 @@ async def test_live_explore_common_investigation(engine: str, tmp_path: pathlib.
     models = {"claude": "claude:sonnet[1m]/medium", "codex": "codex:sol/medium", "agy": "agy:gemini-3.8-flash/medium"}
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", models[engine])
     python_code = f"import pathlib; s=pathlib.Path({str(source)!r}).read_text(encoding='utf-8'); print(s[:7]+s[7:], end='')"
-    mcp_spec = json.loads((pathlib.Path(__file__).parents[1] / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["pyfltr"]
     prompt = COMMON_INVESTIGATION_INPUT.texts[0].format(
         git=(
             f"git -C {shlex.quote(str(repository))} rev-parse HEAD と "
@@ -196,11 +169,7 @@ async def test_live_explore_common_investigation(engine: str, tmp_path: pathlib.
         rg=f"rg -n -F P4_READ_ {shlex.quote(str(source))}",
         python=f"{shlex.quote(sys.executable)} -c {shlex.quote(python_code)}",
         sed=f"sed -n '1,$p' -- {shlex.quote(str(source))}",
-        mcp=" ".join(
-            shlex.quote(value)
-            for value in (sys.executable, str(repository / "input/pyfltr_mcp_read.py"), str(source), json.dumps(mcp_spec))
-        ),
-        file_json=json.dumps(str(source), ensure_ascii=False),
+        pyfltr=f"uvx pyfltr grep -F --count-matches --no-exclude --output-format=json P4_READ_ {shlex.quote(str(source))}",
     )
     async with server_manager.AgentsServerManager() as manager:
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -246,19 +215,14 @@ async def test_live_explore_common_investigation(engine: str, tmp_path: pathlib.
                 tool_text = json.dumps(actual_events, ensure_ascii=False)
                 for command in ("git", "rg", "sed -n", "python", "pyfltr"):
                     assert command in tool_text, (command, actual_events)
-                # CLIが引数を省略した実記録でも、MCPの実返却値で件数を確認する。
-                assert "mcp" in tool_text.lower(), actual_events
                 tool_outputs = [
                     event.get("text") or event.get("step_update", {}).get("tool_info", {}).get("output", "")
                     for event in actual_events
                 ]
-                entry["mcp_results"] = [
-                    output
-                    for output in tool_outputs
-                    if '"transport":"stdio"' in "".join(output.replace("\\", "").split())
-                    and '"total_matches":2' in "".join(output.replace("\\", "").split())
+                entry["pyfltr_results"] = [
+                    output for output in tool_outputs if '"total_matches":2' in "".join(output.replace("\\", "").split())
                 ]
-                assert entry["mcp_results"], actual_events
+                assert entry["pyfltr_results"], actual_events
                 assert "P4_READ_ALPHA" in tool_text and "P4_READ_BETA" in tool_text
                 assert text.splitlines()[1] in tool_text
                 response_text = result["agent_message"].strip()
@@ -271,7 +235,7 @@ async def test_live_explore_common_investigation(engine: str, tmp_path: pathlib.
                     "rg_lines": ["1:P4_READ_ALPHA", "3:P4_READ_BETA"],
                     "python_text": text,
                     "sed_text": text,
-                    "mcp_count": 2,
+                    "pyfltr_count": 2,
                 }, value
                 entry["after"] = _investigation_snapshot(repository)
                 assert entry["after"] == before

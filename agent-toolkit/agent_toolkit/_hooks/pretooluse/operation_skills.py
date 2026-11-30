@@ -274,9 +274,6 @@ def written_paths(tool_name: str, tool_input: dict, cwd: str) -> list[str]:
     ]
 
 
-_VERIFICATION_MCP_TOOL_NAMES = frozenset({"mcp__plugin_agent-toolkit_pyfltr__run", "mcp__pyfltr__run"})
-
-
 _PYFLTR_RUN_SUBCOMMANDS = frozenset({"run", "fast", "ci", "run-for-agent"})
 
 
@@ -330,8 +327,6 @@ def _is_verification_tokens(tokens: Sequence[str]) -> bool:
 
 
 def is_verification_operation(tool_name: str, tool_input: dict) -> bool:
-    if tool_name in _VERIFICATION_MCP_TOOL_NAMES:
-        return True
     if tool_name != "Bash":
         return False
     command = tool_input.get("command")

@@ -70,7 +70,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 
 ### MCPツールの呼び出し
 
-1. 手順書やCLIが指定するMCPツール（`agents_server`の`start`・`send_message`・`kill`・`stop`・`list`・`show`、pyfltrの`run`など）を呼ぶ。
+1. 手順書やCLIが指定するMCPツール（`agents_server`の`start`・`send_message`・`kill`・`stop`・`list`・`show`）を呼ぶ。
    呼ぶ形は、`functions.exec`の中から`tools.mcp__<サーバー名>__<ツール名>(...)`とする。
 2. ツールの有無と引数の仕様は、同じ`exec`の中で`ALL_TOOLS`の各要素の`name`と`description`を見て確かめる。
 3. stdioのMCPサーバーは起動から登録まで数秒かかる場合があり、起動の直後に見つからない時は少し待って別の`exec`で照会し直す。

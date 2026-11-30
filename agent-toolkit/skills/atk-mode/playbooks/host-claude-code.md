@@ -24,7 +24,7 @@ Claude Code固有のツール、通知、hookを扱う担当が使う。
 
 ## ツールの入出力
 
-- プラグインの再読み込みと`agents_server`・`pyfltr`のMCP再接続は、メインが`apply_runtime_changes`で予約し、ターンを終えて反映の結果を確認する。
+- プラグインの再読み込みと`agents_server`のMCP再接続は、メインが`apply_runtime_changes`で予約し、ターンを終えて反映の結果を確認する。
   巡回の統括の反映は、[巡回する](process-loop.md#巡回する)の手順5に従う。
   MCPの切断でツールを使えない時や旧版で反映を予約できない時は、modの `mcp__agent-toolkit__reconnect_mcp` で対象を再接続する。
   modのない対話会話では `/mcp` を案内する。

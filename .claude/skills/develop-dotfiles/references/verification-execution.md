@@ -17,7 +17,7 @@
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 
 シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」に従う。
-Codexでは、共有枠を取る構成のpyfltr検証を、検査の所要にかかわらず初回からCLIで起動する。
+Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収できるように次の起動形を使う。
 呼出元のmanaged-tempに実行専用のprefixを決め、標準出力・標準エラー・終了コードを別々に残す。
 次は同じ実行の起動応答を失っても結果を読み直せるBashの例である。
 

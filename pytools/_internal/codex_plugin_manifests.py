@@ -15,7 +15,7 @@ from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
 from agent_toolkit._common import mcp_environment, next_action
 
-from pytools._internal import codex_runtime, common
+from pytools._internal import common
 
 PLUGIN_SOURCE = Path("agent-toolkit/.claude-plugin/plugin.json")
 BASICS_PLUGIN_SOURCE = Path("agent-basics/.claude-plugin/plugin.json")
@@ -39,7 +39,7 @@ CODEX_ROOT_NOTICE = (
     "このディレクトリは`scripts/sync_codex_plugin_manifests.py`が`agent-toolkit/`から生成する。"
     "手動編集しない。\n"
 )
-SHARED_MCP_SERVER_NAMES = frozenset({"pyfltr", "agents_server"})
+SHARED_MCP_SERVER_NAMES = frozenset({"agents_server"})
 
 
 LAUNCH_UV_CACHE = ".launch-uv-cache"
@@ -90,24 +90,6 @@ def _local_codex_hook_manifest(content: str) -> str:
                 # local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。
                 subcommand = command.removesuffix(HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1]
                 hook["command"] = f"atk-hook {subcommand}"
-    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
-
-
-def _local_codex_mcp_manifest(content: str, install_root: Path) -> str:
-    """`${PLUGIN_ROOT}`をCodexの導入先の絶対パスへ展開したlocal plugin用のMCP設定を返す。
-
-    Codexは`.codex-plugin/plugin.json`が指すMCP設定の変数を展開せず、相対の`cwd`だけをplugin rootから解決する。
-    pyfltrは会話のcwdを既定の検査対象にするため、`cwd`を固定せずに起動スクリプトを絶対パスで指す。
-    """
-    value = json.loads(content)
-    for server in value["mcpServers"].values():
-        for key in ("command", "cwd"):
-            if key in server:
-                server[key] = server[key].replace("${PLUGIN_ROOT}", str(install_root))
-        if "args" in server:
-            server["args"] = [item.replace("${PLUGIN_ROOT}", str(install_root)) for item in server["args"]]
-        if "env" in server:
-            server["env"] = {key: item.replace("${PLUGIN_ROOT}", str(install_root)) for key, item in server["env"].items()}
     return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
 
 
@@ -182,7 +164,7 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
             "mcp__agents_server__start|mcp__agents_server__start_submit|mcp__agents_server__send_message|"
             "mcp__agents_server__send_to_user|mcp__agents_server__send_to_user_preflight|"
             "mcp__agents_server__kill|mcp__agents_server__list|"
-            "mcp__agents_server__show|mcp__pyfltr__run"
+            "mcp__agents_server__show"
         ),
     ),
     "PostToolUse": CodexHookProjection(
@@ -465,25 +447,12 @@ def _codex_root_outputs(
     root: Path, generated: dict[Path, str], *, files: dict[Path, tuple[bytes, int]] | None = None
 ) -> dict[Path, tuple[bytes, int]]:
     """`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。"""
-    codex_plugin = json.loads(generated[PLUGIN_TARGET])
-    # `codex plugin add`がsnapshotを置く版付きのplugin root。
-    install_root = (
-        codex_runtime.codex_home()
-        / "plugins"
-        / "cache"
-        / json.loads(generated[MARKETPLACE_TARGET])["name"]
-        / codex_plugin["name"]
-        / codex_plugin["version"]
-    )
     if files is None:
         files = _plugin_files(root, Path("agent-toolkit"), generated)
     outputs = {path: item for path, item in files.items() if path not in CODEX_ROOT_EXCLUDED}
     hooks = HOOKS_TARGET.relative_to("agent-toolkit")
     if hooks in outputs:
         outputs[hooks] = (_local_codex_hook_manifest(generated[HOOKS_TARGET]).encode(), outputs[hooks][1])
-    mcp = MCP_CODEX_TARGET.relative_to("agent-toolkit")
-    if mcp in outputs:
-        outputs[mcp] = (_local_codex_mcp_manifest(generated[MCP_CODEX_TARGET], install_root).encode(), outputs[mcp][1])
     outputs[Path("GENERATED.md")] = (CODEX_ROOT_NOTICE.encode(), 0o644)
     outputs[PROJECTION_MANIFEST] = projection_manifest(CODEX_PLUGIN_ROOT_TARGET.name, outputs)
     return outputs

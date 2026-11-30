@@ -1,4 +1,3 @@
-import asyncio
 import json
 import os
 import shutil
@@ -8,23 +7,8 @@ from pathlib import Path
 
 import pytest
 from agent_toolkit._common import plugin_environment, plugin_environment_cleanup
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
 
 ROOT = Path(__file__).resolve().parent
-
-
-async def _pyfltr_tools(root: Path, environment: dict[str, str], cwd: Path) -> None:
-    parameters = StdioServerParameters(
-        command=sys.executable,
-        args=[str(root / "scripts/launch.py"), "agent_toolkit/_common/pyfltr_entry.py", "mcp"],
-        env=environment,
-        cwd=str(cwd),
-    )
-    async with stdio_client(parameters) as (read, write), ClientSession(read, write, read_timeout_seconds=15) as client:
-        await client.initialize()
-        tools = await client.list_tools()
-        assert tools.tools
 
 
 def _copy(root: Path, label: str) -> None:
@@ -172,7 +156,6 @@ def test_real_shared_environment_offline_public_entries_and_current_code(tmp_pat
                 }
             ),
         )
-        asyncio.run(asyncio.wait_for(_pyfltr_tools(root, environment, tmp_path), timeout=30))
         assert not (root / ".venv").exists()
     console = selected / ("Scripts/pygmentize.exe" if os.name == "nt" else "bin/pygmentize")
     assert console.is_file()

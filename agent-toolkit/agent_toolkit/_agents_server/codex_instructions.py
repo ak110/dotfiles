@@ -259,13 +259,8 @@ class CodexInstructionsMixin:
         return config
 
     @staticmethod
-    def _explore_config(config: dict[str, Any], client: Any) -> dict[str, Any]:
+    def _explore_config(config: dict[str, Any]) -> dict[str, Any]:
         root = plugin_roots.SERVER_PLUGIN_ROOT
-        pyfltr = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["pyfltr"]
-        pyfltr["args"] = [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(root)) for arg in pyfltr.get("args", [])]
-        environment = getattr(client, "parent_environment", None) or runtime_environment.environment()
-        pyfltr["env_vars"] = list(mcp_environment.runtime_environment_variable_names(environment))
-        pyfltr["default_tools_approval_mode"] = "approve"
         # pluginを無効にする探索にも、出力省略の回収案内をPostToolUse（Bash）から届ける。
         # 回収可能な省略を理由に続行不能を返した委譲先に探索担当が含まれていた。資料本文は返さない。
         # shell・writeはpluginのhookをそのまま受けるため、ここで重ねて接続しない。
@@ -297,5 +292,4 @@ class CodexInstructionsMixin:
             **config,
             "features": {**config.get("features", {}), "plugins": False, "hooks": True},
             "hooks": hooks,
-            "mcp_servers": {**config.get("mcp_servers", {}), "pyfltr": pyfltr},
         }

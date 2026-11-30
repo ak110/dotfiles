@@ -284,11 +284,7 @@ class TestTaskStopBlock:
                 "noOutputExpected": False,
             }
         else:
-            tool_name = (
-                "mcp__plugin_agent-toolkit_pyfltr__grep"
-                if source == "mcp-grep"
-                else "mcp__plugin_agent-toolkit_agents_server__show"
-            )
+            tool_name = "mcp__search__grep" if source == "mcp-grep" else "mcp__plugin_agent-toolkit_agents_server__show"
             tool_input = {"session_id": "remote-1"} if source == "agents-server" else {"pattern": "background"}
             tool_response = [{"type": "text", "text": quoted}]
         recorded = _run_posttooluse(

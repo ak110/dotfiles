@@ -30,7 +30,6 @@ def _source(tmp_path: Path) -> Path:
                         "command": "uv",
                         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/launch.py", "agent_toolkit/agents_server_mcp.py"],
                     },
-                    "pyfltr": {"command": "uvx", "args": ["pyfltr", "mcp"]},
                     "claude_only": {"command": "private"},
                 }
             }
@@ -111,7 +110,7 @@ def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
         assert entry.is_file()
         assert "${" not in handler["command"]
     mcp = json.loads((target / "mcp_config.json").read_text())["mcpServers"]
-    assert set(mcp) == {"agents_server", "pyfltr"}
+    assert set(mcp) == {"agents_server"}
     assert Path(mcp["agents_server"]["args"][0]) == target / "scripts/launch.py"
     assert (target / "agents/worker.md").is_file()
     assert not (target / "agents/execute.md").exists()

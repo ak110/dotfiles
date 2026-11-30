@@ -454,18 +454,11 @@ async def test_codex_explore_commands_reach_start_resume_and_followup(
                 **dict.fromkeys(startup_features.CODEX_DISABLED, False),
             }
 
+            assert "mcp_servers" not in explore_thread["config"]
             configured = explore_thread["config"]["hooks"]["PostToolUse"][0]
             assert configured["matcher"] == "Bash"
             assert all("additionalContextLimit" not in handler for handler in configured["hooks"])
             assert all("${PLUGIN_ROOT}" not in handler["command"] for handler in configured["hooks"])
-            pyfltr = explore_thread["config"]["mcp_servers"]["pyfltr"]
-            definition = json.loads((subject.plugin_roots.SERVER_PLUGIN_ROOT / ".mcp.json").read_text(encoding="utf-8"))[
-                "mcpServers"
-            ]["pyfltr"]
-            assert pyfltr["command"] == definition["command"]
-            assert pyfltr["args"] == [
-                arg.replace("${CLAUDE_PLUGIN_ROOT}", str(subject.plugin_roots.SERVER_PLUGIN_ROOT)) for arg in definition["args"]
-            ]
             assert explore_thread["developerInstructions"] == subject._developer_instructions("explore")  # noqa: SLF001
             for method, params in explore_client.requests:
                 assert params["approvalPolicy"] == "never"
@@ -538,10 +531,7 @@ async def test_codex_resume_passes_delegate_instructions(monkeypatch: pytest.Mon
             "context_management": {"experimental_mode": False},
             **dict.fromkeys(startup_features.CODEX_DISABLED, False),
         }
-        definition = json.loads((subject.plugin_roots.SERVER_PLUGIN_ROOT / ".mcp.json").read_text(encoding="utf-8"))[
-            "mcpServers"
-        ]["pyfltr"]
-        assert explore_resume["config"]["mcp_servers"]["pyfltr"]["command"] == definition["command"]
+        assert "mcp_servers" not in explore_resume["config"]
         assert shell_resume["developerInstructions"] == subject._developer_instructions("shell")  # noqa: SLF001
         assert shell_resume["config"]["bypass_hook_trust"] is True
         assert shell_resume["config"]["project_doc_max_bytes"] == 0

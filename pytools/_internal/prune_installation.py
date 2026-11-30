@@ -34,7 +34,6 @@ from pytools._internal import (
     setup_cli_common,
     setup_mise,
     update_log,
-    warmup_pyfltr_mcp,
 )
 
 logger = logging.getLogger(__name__)
@@ -713,11 +712,6 @@ def maintain_caches() -> None:
             logger.exception("prune: 更新ロックを取得・解放できない")
             for group in _CacheGroup:
                 _write_maintenance_record(group, MaintenanceResult.FAILED, str(error))
-        try:
-            warmup_pyfltr_mcp.run()
-        except Exception as error:  # noqa: BLE001 -- 事前構築の失敗も従来どおり次の更新へ届ける。
-            logger.exception("prune: MCPの事前構築で想定外の例外が発生した")
-            _write_maintenance_record(_CacheGroup.UV, MaintenanceResult.FAILED, f"MCPの事前構築: {error!r}")
 
 
 def _report_previous_maintenance(group: _CacheGroup) -> post_apply_outcome.PostApplyOutcome:
@@ -811,7 +805,6 @@ def start_cache_maintenance() -> int:
 
 
 def _start_maintenance(*, clean: bool) -> post_apply_outcome.PostApplyOutcome:
-    """キャッシュ整理を独立プロセスで開始する。開始しない・できない場合は、キャッシュ内のMCP環境をこのプロセスで事前構築する。"""
     failure = None
     if clean:
         try:
@@ -825,7 +818,6 @@ def _start_maintenance(*, clean: bool) -> post_apply_outcome.PostApplyOutcome:
                 extra=log_format.LOG_ONLY,
             )
             return post_apply_outcome.PostApplyOutcome()
-    warmup_pyfltr_mcp.run()
     return post_apply_outcome.PostApplyOutcome(
         failure=failure, next_action="診断を確認し、update-dotfilesを再実行してください。" if failure else None
     )

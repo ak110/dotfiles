@@ -1448,9 +1448,6 @@
     "旧接続設定キーの環境変数は子へ渡し、移行先を示す拒否を子でも保つ。": 1,
     "環境変数名の列挙は環境変数の値に左右されず、接頭辞だけが一致する未公開の名前や認証用の名前を含めない。": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/mcp_projection_test.py": {
-    "試験ではbackendの直接MCP投影境界を呼び出す。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/mcp_thread_context_test.py": {
     "SDKが登録する公開要求の境界とMCPの起動寿命を、モデルを呼ばずに接続する。": 1,
     "threadIdはCodex CLI 0.166.0が実際のtools/callへ付けた_metaの項目である。": 1,
@@ -2796,7 +2793,6 @@
     "連結長がPATH_MAXを超える木も調べ、期限切れなら回収し、深い位置に無効な`.git`があっても回収する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/notation_rules_test.py": {
-    "`textlint-violations.md`「文章チェックの一括実行」が定める引数と完了判定の回帰テスト。 規範どおりの引数でpyfltr MCPの公開`run`ツールを呼び、 規範が定める判定条件が到達・完了した対象だけを完了と判定し、未到達・未完了を完了と判定しないことを確かめる。": 1,
     "agent-doc-tone: test-data": 1
   },
   "agent-toolkit/agent_toolkit/_atk/orchestrator.py": {
@@ -5545,14 +5541,6 @@
     "POSIXで、Windowsが終了した起点について示す観測を与える。 Windowsは保持したhandleで終了後の起点の世代を確かめられ（PIDと起動時刻で識別する）、子の親PIDを書き換えない。 POSIXでは親を失った子がinitへ付け替わって起点から辿れないため、`pids`に記録された起点と子の観測だけをWindowsにそろえる。": 1,
     "子を直接起動するPython本体のパスを返す。 Windowsの仮想環境の`python.exe`は本体を子として起動する中継役であり、`Popen.pid`が子を起動した本体にならない。": 1
   },
-  "agent-toolkit/agent_toolkit/_common/pyfltr_entry.py": {
-    "pyfltrが対象リポジトリのuvを起動するときは、そのリポジトリの環境を使う。": 1,
-    "同一プロセスのpyfltrは同梱ツールを使い、uv runnerは対象projectの環境を選ぶ。": 1
-  },
-  "agent-toolkit/agent_toolkit/_common/pyfltr_entry_test.py": {
-    "依存の無いprojectなのでuvはネットワークを使わず、自身で選んだ環境のPythonを起動できる。": 1,
-    "失敗shimが先行しても実entry pointのCLI・MCPが同梱ツールを使い、uvはwork_dirを選ぶ。": 1
-  },
   "agent-toolkit/agent_toolkit/_common/reclaim_records.py": {
     "停止を確認できなかった記録済み実行の所有対象を、起点の消滅後も再試行できるよう保存する。 記録済み実行の起点（委譲先CLIや`atk run-skill`の子）が終了しても、子孫が残るか生成停止を確認できない場合がある。 起点が消えると子孫は親を失い、起点のPIDから辿れなくなる。 停止で一度所有した対象をPIDと起動時刻の組で残し、同じ起点の次の停止でその対象を回収し直す。 記録は`recorded_process`が書き、登録簿（`session_registry`）が回収待ちの委譲先CLIを実行中として扱う判定に読む。 両者の循環参照を避けるため、記録の読み書きだけを本モジュールへ分ける。": 1,
     "起点の停止で回収できなかった所有対象と、生成停止を確認できなかった理由。 `unreaped`は回収（親による待機）を確認できなかった直接の子である。スレッドグループのリーダーだけが 終了した多スレッドの子はzombieと表示されたまま他のスレッドが動くため、`targets`と同じzombie除外で 終了済みと扱わず、同じPID世代が残る間は回収待ちとする。": 1
@@ -6719,7 +6707,6 @@
     "対象拡張子でなければ LF-only は関知しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_invariant_test.py": {
-    "Codexのpyfltrのチェック実行MCPツールの呼び出しへ、検証実行の取得を求めるPreToolUseが届く。": 1,
     "両ホストのhook登録とagents_serverツール名の整合を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_language_test.py": {
@@ -6765,8 +6752,7 @@
     "オプションの値と終端以後のファイル名を、内容を書き込む対象と区別する。": 1,
     "保存ログの表示、ヘルプ・一覧などの照会、構築と導入を検証の実行と判定しない。": 1,
     "未知の出力先と未知の接頭部を持つ出力先は、推測した実パスへ変えない。": 1,
-    "未知の実行でも、静的な絶対出力先は通常の書込先として返す。": 1,
-    "検証ツール・タスクランナー・pyfltrのMCPツールの実行を、検証の実行と判定する。": 1
+    "未知の実行でも、静的な絶対出力先は通常の書込先として返す。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/process_loop_question_test.py": {
     "process-loopの統括も公開PreToolUse hookで質問を拒否されないことを検証する。": 1,
@@ -8197,7 +8183,6 @@
   },
   "agent-toolkit/agent_toolkit/agents_server_live_test.py": {
     "Bash背景実行の完了通知による自動再開を確かめる入力。Bashを公開する起動区分だけへ渡す。": 1,
-    "CLIが引数を省略した実記録でも、MCPの実返却値で件数を確認する。": 1,
     "`env_key`の環境変数が設定済みであることを独立したAPI認証として扱う。": 1,
     "agents_serverの実backendによる自動再開とCodex接続先の切替を検証する。 各ケースの入力と、その入力の実行に要るツールは`LiveInput`で起動区分ごとに宣言する。 宣言と起動設定の整合は課金不要の`agents_server_live_contract_test.py`が判定する。": 1,
     "live testが1つの起動区分へ渡す入力と、委譲先がその入力を実行するのに要るClaude Codeの組込ツール。 `texts`は委譲先へ届く本文（起動時と継続時の依頼、シェル実行の要約方針）を並べる。 `required_tools`は入力が要求する操作から決まり、起動区分の能力から逆算しない。": 1,
@@ -11005,13 +10990,11 @@
     "CodexのSessionEndは同期実行のため上限が短い。投影時に明示して超過を避ける。": 1,
     "Codexへ射影するhandlerと、ホスト差に合わせた上書き値。 `matcher`が`None`の場合は`agent-toolkit/hooks/hooks.json`のmatcherをそのまま引き継ぐ。 Claude向けの空matcher（全ツール対象）をそのまま配布すると、 入力契約を確認していないCodexのツールでもhandlerが起動するため、 ツール名を限定する場合は明示する。 Codexは上限を指定しない場合、およそ2,500トークンを超える`additionalContext`を退避する。 条文全文を渡す射影は`additional_context_limit=0`で無効化する。この指定は、 handlerの出力量が条文ファイルで固定され、`rules_context_test.py`の上限検査で 拘束される場合に限る。": 1,
     "InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。": 1,
-    "`${PLUGIN_ROOT}`をCodexの導入先の絶対パスへ展開したlocal plugin用のMCP設定を返す。 Codexは`.codex-plugin/plugin.json`が指すMCP設定の変数を展開せず、相対の`cwd`だけをplugin rootから解決する。 pyfltrは会話のcwdを既定の検査対象にするため、`cwd`を固定せずに起動スクリプトを絶対パスで指す。": 1,
     "`.mcp.json`全体のschemaを先に検証する。Codex向けへ射影しないClaude専用serverも": 1,
     "`agent-toolkit-codex/`で同期を要するパスを返す。": 1,
     "`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。": 1,
     "`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。": 1,
     "`agent-toolkit-codex/`を期待集合へ同期する。": 1,
-    "`codex plugin add`がsnapshotを置く版付きのplugin root。": 1,
     "`hooks.json`のmatcher groupへ上書き値を適用した射影結果を返す。": 1,
     "hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、": 1,
     "local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。": 1,
@@ -11038,7 +11021,6 @@
     "実機のCLIを起動するため、テストの共通設定が隔離するホームとPATHを戻す。": 1
   },
   "pytools/_internal/codex_plugin_manifests_test.py": {
-    "Codexは導入したpluginのMCP設定の変数を展開せず、`cwd`の無いserverを会話のcwdで起動する。 pyfltrは会話のcwdを既定の検査対象にするため、`cwd`を持たず、`codex plugin add`が置く版付きの導入先の 起動スクリプトを絶対パスで開く必要がある（2026-11-19、Codex 0.170で`${PLUGIN_ROOT}`のまま起動に失敗）。": 1,
     "basicsはskillsだけを持つAgent Plugins/Codex manifestへ投影する。": 1,
     "codex_plugin_manifestsの基本動作の試験。": 1,
     "commit前の追跡ファイル削除をCodex pluginの原本集合から除く。": 1,
@@ -11640,7 +11622,6 @@
     "uv 0.13.6のロック待ちタイムアウトの診断（`error: Timeout (30s) when waiting for lock on <cache> at <cache>/.lock, ...`）。": 1,
     "uvの排他ロックを待つ上限（秒）。uvの既定は300秒で、他のuvプロセスが共有ロックを保持し続ける間は": 1,
     "uv以外の取得キャッシュとrustupの一時領域を整理し、1対象の失敗でも残りを続ける。": 1,
-    "キャッシュ整理を独立プロセスで開始する。開始しない・できない場合は、キャッシュ内のMCP環境をこのプロセスで事前構築する。": 1,
     "コマンドを実行し、失敗を例外へ変換する。 `path`を指定すると子プロセスの`PATH`をその値にする。 排他ロックを取るuvの操作（`uv cache clean`など）がロック待ちで失敗した場合は、 他のuvプロセスがキャッシュを使用中と判定して`_InUseError`を送出する。": 1,
     "前回のキャッシュ整理の結果を表示し、導入実体の保護判定と取得キャッシュの公式整理を分けて実行する。 `lock`には呼び出し元が保持する更新ロックを渡す。uvの整理の独立プロセスは更新ロックを待たずに取得し、 取れなければ保留するため、`lock`を解放してから開始する。導入実体の整理に失敗した場合は取得キャッシュを整理しない。": 1,
     "前回の独立プロセスの結果を表示する。保留は案内し、失敗は解消するまで更新の失敗として返す。": 1,
@@ -12521,20 +12502,6 @@
     "起動確認が回収できなかった子プロセスを、起動の失敗へ混ぜず回収不能として返し、残る対象の確認を続ける。": 1,
     "起動確認は自身の環境を、起動する子プロセスと公開先の管理領域の解決に使う。": 1,
     "離脱を許すKILL_ON_JOB_CLOSEのJobの中から起動した管理サービスは、そのJobの終了後も生存する。 SSHのセッションは所属プロセスをこの種類のJobへ入れ、venvのpython.exeは子を自動で離脱させるJobをその内側に作る。 2026-11-19、SSHのセッションから起動した管理サービスが外側のJobに残り、セッションの終了とともに終了した。": 1
-  },
-  "pytools/_internal/warmup_pyfltr_mcp.py": {
-    "Claude CodeとCodexのMCP定義が指すpyfltrのツール環境を構築する。 ツール環境の構築は導入に当たるため、構築できない場合は警告だけを出力してスキップと数える。 uvのキャッシュだけへ作用し設定を変えないため、変更なしを返す。": 1,
-    "Claude Codeは`.mcp.json`、Codexは`.codex-plugin/plugin.json`の`mcpServers`が指す`.mcp.codex.json`を読む。": 1,
-    "pyfltr MCPサーバーの共有依存環境を事前構築する。 共有launcherを使う配布版はlockfileのpyfltrを準備し、公開CLIのversionで確認する。 旧版のuvx定義は、その定義が指定する既存のツールキャッシュを準備する。 起動形と要求指定は有効版のMCP定義から読み取る。": 1,
-    "同じ起動形は同じツール環境を使うため、定義ファイルをまとめて1回だけ起動する。": 1
-  },
-  "pytools/_internal/warmup_pyfltr_mcp_test.py": {
-    "pyfltrの欠落と起動形の不一致はその定義を起動せずに警告し、残る定義だけを起動する。": 1,
-    "pytools._internal.warmup_pyfltr_mcp のテスト。 実際の`uvx`を起動せず、Claude Code・CodexのMCP定義から導出した起動形と失敗の伝播を検証する。": 1,
-    "一時領域へClaude Code・Codexのplugin配置を作成し、外部コマンドを記録する。": 1,
-    "共有環境の識別には配布版の依存定義とlockが必要になる。": 1,
-    "旧配布版の定義を固定し、起動中の旧uvx環境の準備経路を保つ。": 1,
-    "配布するClaude Code・Codexの両定義から同じ起動形を導出し、`mcp`を`--version`へ置き換えて1回だけ起動する。": 1
   },
   "pytools/_internal/winutils.py": {
     "Explorer等に環境変数変更を通知する（`WM_SETTINGCHANGE` / `Environment`）。 `ctypes.windll`はWindows専用属性のためモジュールdocstringの方針に従いgetattrで取得する。 通知失敗は致命的でないため、例外は吸収してログ出力に留める。": 1,

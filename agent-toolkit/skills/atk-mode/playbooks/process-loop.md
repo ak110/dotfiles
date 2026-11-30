@@ -63,7 +63,7 @@
    終了0と更新内容を確かめる。
    失敗は `agent-basics:bugfix` で対処し、更新から再開する。
    成功済みのpush・リリースは繰り返さない。
-5. 更新後、Claude Codeでは `apply_runtime_changes` でプラグインと必要なMCP（`agents_server`・`pyfltr`）の反映を予約する。
+5. 更新後、Claude Codeでは `apply_runtime_changes` でプラグインと必要なMCP（`agents_server`）の反映を予約する。
    予約が受理されたら次の作業を始めず、すぐにターンを終える。
    modが受付後の境界で先にターンを区切った場合も、反映結果を同じ会話で受け取る。
    先行の予約があれば重ねて送らない。
