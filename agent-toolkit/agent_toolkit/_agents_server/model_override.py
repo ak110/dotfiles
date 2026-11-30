@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-import socket
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -14,8 +13,8 @@ from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane_records
 from agent_toolkit._atk.session_record_format import as_text
-from agent_toolkit._atk.wi import frontmatter, layout, processing_owner, repo, user_comment, uwi_scan
-from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi import frontmatter, layout, repo, user_comment, uwi_scan
+from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.uwi_body import ANSWER_MARKER
 from agent_toolkit._common import (
     codex_models,
@@ -207,7 +206,7 @@ def wi_reply_matches(session: SessionState | SessionResumeState, phase: str) -> 
         filename = f"{session.label}.md"
         if not ancestry or (record := _wi_record(filename, session.cwd)) is None:
             return False
-        comment = _assigned_user_comment(record[0], record[1], filename, ancestry, launch=launch, phase=phase)
+        comment = _assigned_user_comment(record[0], record[1], filename, launch=launch, phase=phase)
         if not comment or (requested := _legacy_wi_model(comment, phase)) is None:
             return False
         identity = (session.engine, session.model, session.effort)
@@ -249,15 +248,12 @@ def _wi_record(filename: str, cwd: str) -> tuple[str, dict[str, Any], str] | Non
 
 
 def _assigned_user_comment(
-    raw: str, metadata: Mapping[str, Any], filename: str, ancestry: tuple[str, ...], *, launch: Mapping[str, Any], phase: str
+    raw: str, metadata: Mapping[str, Any], filename: str, *, launch: Mapping[str, Any], phase: str
 ) -> str | None:
-    owner = processing_owner.from_text(raw)
     if (
         metadata.get("type") == WI_TYPE_AWI
+        and metadata.get("state") == WI_STATE_PROCESSING
         and pathlib.Path(filename).stem == launch.get("label")
-        and owner is not None
-        and owner.host == socket.gethostname()
-        and owner.session in ancestry
         and _assigned_wi(launch, filename, phase)
     ):
         return user_comment.extract_user_comment(raw)
@@ -278,7 +274,7 @@ def _matches_wi(
         return False
     raw, metadata, body = record
     if kind == "wi":
-        comment = _assigned_user_comment(raw, metadata, filename, ancestry, launch=launch, phase=phase)
+        comment = _assigned_user_comment(raw, metadata, filename, launch=launch, phase=phase)
         return bool(comment and (comment == expected or _legacy_wi_model(comment, phase) == model_type))
     question, marker, answer = body.partition(ANSWER_MARKER)
     return (

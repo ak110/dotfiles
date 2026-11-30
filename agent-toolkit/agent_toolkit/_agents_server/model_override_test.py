@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
-import socket
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
@@ -186,7 +185,7 @@ async def test_public_start_accepts_scoped_human_selection(
             monkeypatch.setattr(repo, "resolve_repo_id_or_raise", lambda *_args, **_kwargs: _REPO)
             inputs["model_override_evidence"] = f"{kind}:{_WI}"
             if kind == "wi":
-                content = f"type: awi\nprocessing_owner: {{host: {socket.gethostname()}, session: {_OWNER}}}\n"
+                content = "type: awi\n"
                 body = f"## ユーザーコメント\n\n{approved}\n"
             else:
                 content = f"type: uwi\nsubmitter_session: {_OWNER}\n"
@@ -488,8 +487,7 @@ async def test_existing_wi_model_requires_a_matching_user_field(
     monkeypatch.setattr(repo, "resolve_repo_id_or_raise", lambda *_args, **_kwargs: _REPO)
     section = "ユーザーコメント" if author == "human" else "実装案"
     entry.write_text(
-        f"---\nstate: processing\ntarget_repo: {_REPO}\ntype: awi\n"
-        f"processing_owner: {{host: {socket.gethostname()}, session: {_OWNER}}}\n---\n\n## {section}\n\n{comment}\n",
+        f"---\nstate: processing\ntarget_repo: {_REPO}\ntype: awi\n---\n\n## {section}\n\n{comment}\n",
         encoding="utf-8",
     )
     other = "20261126-224649-002.md"
@@ -541,8 +539,7 @@ async def test_wi_model_for_handoff_and_completed_reply(tmp_path, monkeypatch, r
 
     def save_comment(comment, *, target=entry):
         target.write_text(
-            f"---\nstate: processing\ntarget_repo: {_REPO}\ntype: awi\n"
-            f"processing_owner: {{host: {socket.gethostname()}, session: {_OWNER}}}\n---\n\n{comment}\n",
+            f"---\nstate: processing\ntarget_repo: {_REPO}\ntype: awi\n---\n\n{comment}\n",
             encoding="utf-8",
         )
 

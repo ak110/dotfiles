@@ -294,7 +294,6 @@ def dispatch(
         "list": lambda: _listing.cmd_list(args, private_notes),
         "show": lambda: _show.cmd_show(args, private_notes),
         "start-processing": lambda: _mutation_transitions.cmd_start_processing(args, private_notes, now),
-        "take-over": lambda: _mutation_transitions.cmd_take_over(args, private_notes),
         "hold": lambda: _mutation_transitions.cmd_hold(args, private_notes, now),
         "unhold": lambda: _mutation_transitions.cmd_unhold(args, private_notes, now),
         "return-to-inbox": lambda: _mutation_transitions.cmd_return_to_inbox(args, private_notes, now),

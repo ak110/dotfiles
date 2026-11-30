@@ -200,10 +200,6 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     start_processing.set_defaults(subparser=start_processing)
 
-    take_over = _atk_help.add_command(sub, "take-over", **_atk_help.HELP["atk wi take-over"])
-    take_over.add_argument("filenames", metavar="FILENAME", nargs="+", help="担当を引き継ぐprocessingのファイル名")
-    take_over.add_argument("--reason", help="引き継ぎの理由（別ホストでは前の担当が停止したことを確認した方法が必須）")
-
     hold = _atk_help.add_command(sub, "hold", **_atk_help.HELP["atk wi hold"])
     hold.add_argument(
         "filenames",
@@ -295,7 +291,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     reject.add_argument(
         "--skip-push",
         action="store_true",
-        help="管理リポジトリへのpushを省略する（担当の確認が不要な連続操作の中間だけ）。共有先がある担当付きの項目をエージェントが終了する場合は指定できない。",
+        help="管理リポジトリへのpushを省略する。",
     )
     reject.add_argument(
         "--if-inbox",
@@ -407,7 +403,6 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         action="store_true",
         help=(
             "計画を作る時点で詳細化したAWIの本文を保存し、詳細化済みの印（frontmatterのdetailed: true）を付ける。"
-            "processingの項目への保存は、エージェント環境でも、処理中の担当（processing_owner）と同じ会話からだけ受け付ける。"
             "--body-fileとの併用が必須で、--append・--cooldown-untilとは併用できない。UWIには指定できない。"
         ),
     )
@@ -416,7 +411,6 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         action="store_true",
         help=(
             "FILENAMEと--body-fileによる本文置換を保存と同じ検証にかけ、保存せずに結果を返す。"
-            "processingの初回の詳細化（--detail）は担当でない会話からも検証できる。担当の制限は保存時に適用する。"
             "private-notesとremoteを変えない。--append・--cooldown-untilとは併用できない。"
         ),
     )

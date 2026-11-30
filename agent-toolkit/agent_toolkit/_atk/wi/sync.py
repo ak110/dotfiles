@@ -442,22 +442,10 @@ def commit_and_push(
     )
 
 
-def synchronize_owner_check(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
-    if not has_remote(private_notes):
-        if _git_command.output(["remote"], private_notes):
-            _atk_git_sync.require_upstream(private_notes)
-        return
-    with local_save(False):
-        if before_update is None:
-            pull(private_notes)
-        else:
-            pull(private_notes, before_update=before_update)
-
-
 def ensure_guarded_update_clean(private_notes: pathlib.Path) -> None:
     if has_remote(private_notes) and _atk_git_sync.is_worktree_dirty(private_notes):
         raise _atk_git_sync.GitSyncError(
-            "private-notesに未保存の変更があるため担当付きの変更を開始できません",
+            "private-notesに未保存の変更があるため変更を開始できません",
             next_action="`git status`で既存の変更を確かめて保存した後に同じ操作を実行する",
         )
 

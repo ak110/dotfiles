@@ -18,14 +18,12 @@ from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import headings as _headings
 from agent_toolkit._atk.wi import origin_review
-from agent_toolkit._atk.wi import processing_owner as _processing_owner
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
-    DETAILED_SOURCES,
     WI_EDITABLE_STATES,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -78,7 +76,6 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     ),
     "priority": "frontmatterからpriorityを除き、優先区分は`atk wi set-priority`で設定する",
     "github_source": "frontmatterからgithub_sourceを除き、保存されたGitHubの出所は変更しない",
-    "processing_owner": "frontmatterからprocessing_ownerを除き、担当はatk wi take-overで変更する",
     "detailed": "frontmatterからdetailedを除き、詳細化した本文の保存では--detailを指定する",
     "proposal_fingerprint": "frontmatterからproposal_fingerprintを除いて再実行する（原稿の指紋はatkが記録する）",
     _add_drafts.RETRY_FINGERPRINT: "frontmatterのdraft_retry_fingerprintは編集前の値を保つ（再投入の照合値はatkが記録する）",
@@ -528,52 +525,9 @@ def _apply_cooldown_edit(content: str, value: str, filename: str) -> str:
     return _frontmatter.serialize_frontmatter(data, body)
 
 
-def _reject_agent_processing_edit(
-    path: pathlib.Path, *, detail: bool = False, dry_run: bool = False, message: str | None = None
-) -> None:
-    if not is_agent_environment():
-        return
-    state = _wi_entries.entry_state_of(path)
-    if state == WI_STATE_HOLD:
+def _reject_agent_frozen_edit(path: pathlib.Path, *, message: str | None = None) -> None:
+    if is_agent_environment() and _wi_entries.entry_state_of(path) == WI_STATE_HOLD:
         _reject_frozen_hold_edit(path, message)
-        return
-    if state != WI_STATE_PROCESSING:
-        return
-    if detail:
-        # 詳細化の保存は、処理中の担当自身による着手前の1回の置換に限って許す。  # pyfltr: allow-comment
-        # 他の会話からの置換と再置換は、実装・レビューの基準を途中で変えるため拒否する。  # pyfltr: allow-comment
-        text = path.read_text(encoding="utf-8")
-        parsed = _frontmatter.parse_frontmatter(text)
-        if parsed is not None and (is_detailed(parsed[0]) or parsed[0].get("source") in DETAILED_SOURCES):
-            _outcome.report_failure(
-                f"詳細化済みか詳細化の対象外のprocessingの項目は本文を置き換えられない: {path.name}",
-                next_action=(
-                    "実装中に確定した要件の変更は実行レビュー指摘管理表へ記録し、この項目へはatk wi edit --appendで追記する"
-                ),
-            )
-            sys.exit(2)
-        owner = _processing_owner.from_text(text)
-        if owner is not None and owner == _processing_owner.current():
-            return
-        if owner is not None and dry_run:
-            print(f"情報: {path.name}の検証は続ける。詳細化の保存は処理中の担当の会話だけができる（担当: {owner}）")
-            return
-        _outcome.report_failure(
-            f"processingの項目の詳細化は処理中の担当の会話からだけ保存できる: {path.name}（担当: {owner or '記録なし'}）",
-            next_action="処理中の担当の会話から再実行するか、担当へ原稿を渡して保存を依頼する",
-        )
-        sys.exit(2)
-    if _is_merge_update(message):
-        # マージ用のOID更新だけは、担当の会話なら処理中のまま受け付ける。保留と解除の往復を要さない。  # pyfltr: allow-comment
-        owner = _processing_owner.from_text(path.read_text(encoding="utf-8"))
-        if owner is not None and owner == _processing_owner.current():
-            return
-    _outcome.report_failure(
-        f"processingの項目はエージェント環境から編集できない: {path.name}。"
-        "処理中の要求を書き換えると、処理しているセッションが扱う要求の内容が途中で変わる",
-        next_action="書き換えたい内容はatk wi addで新しい項目として投入し、この項目へはatk wi edit --appendで追記する",
-    )
-    sys.exit(2)
 
 
 def _reject_frozen_hold_edit(path: pathlib.Path, message: str | None) -> None:
@@ -691,9 +645,7 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         original = _frontmatter.decode_entry_text(snapshot)
         editing_body = message is not None or args.cooldown_until is None
         if editing_body:
-            _reject_agent_processing_edit(
-                path, detail=bool(getattr(args, "detail", False)), dry_run=args.dry_run, message=message
-            )
+            _reject_agent_frozen_edit(path, message=message)
         normalized_target_repo = resolve_repo_id(args.target_repo) if args.target_repo is not None else None
         verify_target_repo_content(path, original, normalized_target_repo)
     original = _frontmatter.decode_entry_text(snapshot)
