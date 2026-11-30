@@ -32,6 +32,7 @@ from pytools._internal import (
     install_opencode_toolkit,
     post_apply_outcome,
     prune_claude_plugin_cache,
+    prune_codex_sessions,
     prune_foreign_tools,
     remove_codex_claude_mcp,
     remove_legacy_codex_mcp_from_claude,
@@ -375,6 +376,12 @@ def _plugin_cache_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     monkeypatch.setattr(prune_claude_plugin_cache.shutil, "rmtree", _raise(PermissionError("denied")))
 
 
+def _codex_session_prune_start_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(prune_codex_sessions, "_state_directory", lambda: tmp_path / "state")
+    monkeypatch.setattr(prune_codex_sessions.common, "resolve_executable", lambda _name: tmp_path / "codex")
+    monkeypatch.setattr(prune_codex_sessions.prune_installation, "start_detached_post_apply", _raise(OSError("spawn failed")))
+
+
 def _codex_snapshot_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     del tmp_path
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "sync", _raise(OSError("派生JSONの書き込みに失敗")))
@@ -534,6 +541,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "tmux プラグインの導入 (Linux)": [(_tmux_clone_fails, 0)],
     "Claude Code plugin のインストール": [(_claude_plugins_install_fails, 0)],
     "Claude Code plugin cache の旧版削除": [(_plugin_cache_removal_fails, 1)],
+    "Codex 古いセッションの削除": [(_codex_session_prune_start_fails, 1)],
     "Codex plugin snapshot の生成": [(_codex_snapshot_write_fails, 1)],
     "Codex plugin のインストール": [(_codex_plugins_add_fails, 0)],
     "agents_serverのuv環境ウォームアップ": [(_uv_environment_build_fails, 1)],
