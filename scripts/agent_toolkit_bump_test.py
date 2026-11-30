@@ -147,11 +147,6 @@ def _make_repo(root: pathlib.Path) -> dict[str, pathlib.Path]:
     marketplace = root / ".claude-plugin" / "marketplace.json"
     marketplace.parent.mkdir(parents=True)
     marketplace.write_text(json.dumps({"name": "test-marketplace", "plugins": entries}) + "\n", encoding="utf-8")
-    quality = root / codex_plugin_manifests.QUALITY_SOURCE
-    quality.parent.mkdir(parents=True)
-    quality.write_text(
-        f"{codex_plugin_manifests.QUALITY_START}\n## 品質基準\n{codex_plugin_manifests.QUALITY_END}\n", encoding="utf-8"
-    )
     return manifests
 
 

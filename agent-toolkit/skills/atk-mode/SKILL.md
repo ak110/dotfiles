@@ -120,7 +120,7 @@ description: >
 | 方針衝突、言語警告、延期、資格情報発見 | `references/conduct.md` |
 | 利用上限予告・猶予通知 | `references/usage-limit.md` |
 | 定義名 | `references/defined-names.md` |
-| 返答・質問・文章、設計、実装、テスト | `agent-basics:writing-standards`（無ければ文章の基準に限り`references/quality-standards.md`） |
+| 返答・質問・文章、設計、実装、テスト | `agent-basics:writing-standards` |
 | レビュー・実行確認・検索 | `agent-basics:review-standards`、`agent-basics:check-execution`、`agent-basics:search` |
 
 ## 報告項目

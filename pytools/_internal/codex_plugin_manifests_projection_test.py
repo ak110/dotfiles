@@ -19,7 +19,6 @@ from pytools._internal.codex_plugin_manifests_test_helpers import (
     _CODEX_PLUGIN_VALIDATOR_AVAILABLE,
 )
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
-from pytools._internal.codex_plugin_manifests_test_helpers import _quality_root as _quality_root
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
 
