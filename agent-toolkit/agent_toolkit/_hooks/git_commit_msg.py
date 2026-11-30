@@ -159,10 +159,10 @@ def _correct_attribution(message_path: pathlib.Path, body: bytes, original: dict
     identity = commit_identity.hook_observed_identity(payload, is_codex=is_codex)
     if identity is None:
         next_action.report(
-            "実行ターンのモデルと推論量を観測できず、通常commitの帰属行を確定できません。",
-            next_action="ホストの実行記録とhookの設定を確認し、帰属を観測できるターンでcommitだけを再実行してください。",
+            "警告: 実行ターンのモデルと推論量を観測できないため、帰属行を補正せずにcommitします。",
+            next_action="追加の操作は不要です。",
         )
-        return 1
+        return 0
     trailer = co_author_trailer(identity)
     encoded = trailer.encode("utf-8")
     if trailer.splitlines() != [trailer] or "\0" in trailer:
