@@ -2,7 +2,8 @@
 name: run-commands
 user-invocable: false
 description: >
-  コマンドを実行・待機・終了する時、長い出力を扱う時、一時ファイルの置き場所を選ぶ時に使う。
+  コマンドを実行・待機・終了する時、長い出力を扱う時、一時ファイルの置き場所を選ぶ時、
+  設定領域（`/etc`など）を変更する前に退避する時に使う。
 ---
 
 # 実行運用
@@ -12,7 +13,7 @@ description: >
 
 観測は原則3、不可逆操作は原則4、結果の回収は原則7に従う。
 リポジトリの状態が作業中に変わった時と、プロセスや残った資源を終了・回収する時は、後段の同名の節を使う。
-一時ファイルやディレクトリを作る前は、`agent-toolkit:run-commands/references/managed-temp.md`で置き場所と回収の手順を選ぶ。
+一時ファイルやディレクトリを作る前と、設定領域（`/etc`など）を変更する前は、`agent-toolkit:run-commands/references/managed-temp.md`で置き場所と回収の手順を選ぶ。
 後続が読む証拠と回収する複製とで置き場所が変わり、自動削除の条件と`.git`を含む領域の扱いもそこにあるため。
 ホストごとに手順が分かれる時は、`agent-toolkit:run-commands/references/hosts.md`で自分のホストの届き方と操作を確かめる。
 
