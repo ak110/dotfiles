@@ -239,9 +239,4 @@ CI workflowの全体の改善判断値は、対象HEADの実行開始から必�
 60 runに正常完了が無いか少ないジョブは、それより前の同じ定義の正常完了で補い、補った範囲を変更記録に残す。
 ジョブの構成を変えた場合と律速の処理を短縮した場合は、変更後の正常完了の実績から算出し直す。
 
-### toolkitの所要記録更新
-
-公開の担当はtoolkitの3shardに偏りを観測したら、同じ成功runの全3shardのJUnit XMLを取得して所要時間記録を作り直し、commitする。
-作り直す形は`python3 scripts/update_test_durations.py shard1.xml shard2.xml shard3.xml --output agent-toolkit/agent_toolkit/_testing/test_durations.json`である。
-各runnerはCIの中で前のrunを取得せず、同じcommitの記録を使う。
-公開の後に、全体の所要時間と最大shard/平均shardの所要時間の比を比べ、JUnitの和集合が同じcommitの収集集合と一致するかを確かめる。
+pytestの分割間で所要に偏りがあれば[所要記録を更新する](verification.md#pytest分割の所要記録更新)。

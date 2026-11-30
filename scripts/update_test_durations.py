@@ -1,5 +1,3 @@
-"""全3shardのJUnitから、1秒以上の試験所要記録を生成する。標準Pythonだけで動く。"""
-
 import argparse
 import json
 import math
@@ -8,8 +6,8 @@ from pathlib import Path
 
 
 def read_durations(paths: list[Path]) -> dict[str, float]:
-    if len(paths) != 3 or len({path.resolve() for path in paths}) != 3:
-        raise ValueError("異なる全3shardのJUnit XMLを指定してください")
+    if len(paths) not in {4, 5} or len({path.resolve() for path in paths}) != len(paths):
+        raise ValueError("toolkitの3本とブラウザーE2Eの1本か2本を重複なしで指定してください")
     durations: dict[str, float] = {}
     for path in paths:
         try:
@@ -20,7 +18,7 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
             ) from error
         except ET.ParseError as error:
             raise ValueError(
-                f"JUnit XMLが不正です: {path}: {error}。成功runの全3shardを再取得して再実行してください"
+                f"JUnit XMLが不正です: {path}: {error}。成功runのJUnit XMLを再取得して再実行してください"
             ) from error
         cases = list(root.iter("testcase"))
         if root.tag not in {"testsuites", "testsuite"} or not cases:
@@ -47,8 +45,8 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("junit", nargs=3, type=Path, help="成功runの全3shardのJUnit XML")
+    parser = argparse.ArgumentParser(description="toolkitとブラウザーE2EのJUnitから1秒以上の試験所要記録を生成する")
+    parser.add_argument("junit", nargs="+", type=Path, help="同じ成功runのtoolkitとブラウザーE2Eの全JUnit XML")
     parser.add_argument("--output", required=True, type=Path, help="所要記録JSONの保存先")
     args = parser.parse_args()
     try:
@@ -57,7 +55,7 @@ def main() -> int:
     except ValueError as error:
         detail = str(error)
         if "再実行してください" not in detail:
-            detail += "。同じ成功runの異なる全3shardを再取得し、識別子・所要・成功結果を確認して再実行してください"
+            detail += "。同じ成功runの全JUnit XMLを再取得し、識別子・所要・成功結果を確認して再実行してください"
         parser.error(detail)
     try:
         args.output.write_text(json.dumps(recorded, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
@@ -65,7 +63,7 @@ def main() -> int:
         parser.error(
             f"所要記録を保存できません: {args.output}: {error}。保存先の親ディレクトリと書込権限を確認して再実行してください"
         )
-    print(f"入力3shard: {len(durations)}件、保存: {len(recorded)}件（1秒以上）")
+    print(f"入力{len(args.junit)}本: {len(durations)}件、保存: {len(recorded)}件（1秒以上）")
     return 0
 
 

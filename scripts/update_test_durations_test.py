@@ -8,12 +8,13 @@ import pytest
 import update_test_durations
 
 
-def _inputs(tmp_path: Path) -> list[Path]:
+def _inputs(tmp_path: Path, browser_reports: int = 1) -> list[Path]:
     paths = []
-    for index, duration in enumerate((0.999, 1.0, 3.0)):
+    for index, duration in enumerate((0.999, 1.0, 3.0, 2.0, 4.0)[: 3 + browser_reports]):
         path = tmp_path / f"{index}.xml"
+        classname = "pkg.sample_test.Class" if index < 3 else "agent-toolkit.agent_toolkit._atk.serve.browser_sample_test"
         path.write_text(
-            f'<testsuites><testsuite><testcase classname="pkg.sample_test.Class" '
+            f'<testsuites><testsuite><testcase classname="{classname}" '
             f'name="test_value[{index}]" time="{duration}"/></testsuite></testsuites>',
             encoding="utf-8",
         )
@@ -21,16 +22,21 @@ def _inputs(tmp_path: Path) -> list[Path]:
     return paths
 
 
-def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    paths = _inputs(tmp_path)
+@pytest.mark.parametrize("browser_reports", [1, 2])
+def test_generate_threshold_and_reproducibility(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser_reports: int) -> None:
+    paths = _inputs(tmp_path, browser_reports)
     output = tmp_path / "durations.json"
     monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, paths), "--output", str(output)])
     assert update_test_durations.main() == 0
     first = output.read_bytes()
-    assert json.loads(first) == {
+    expected = {
         "pkg/sample_test.py::Class::test_value[1]": 1.0,
         "pkg/sample_test.py::Class::test_value[2]": 3.0,
+        "agent-toolkit/agent_toolkit/_atk/serve/browser_sample_test.py::test_value[3]": 2.0,
     }
+    if browser_reports == 2:
+        expected["agent-toolkit/agent_toolkit/_atk/serve/browser_sample_test.py::test_value[4]"] = 4.0
+    assert json.loads(first) == expected
     monkeypatch.setattr(sys, "argv", ["update_test_durations", *map(str, reversed(paths)), "--output", str(output)])
     assert update_test_durations.main() == 0
     assert output.read_bytes() == first
@@ -53,7 +59,18 @@ def test_invalid_duration_rejected(
 
 @pytest.mark.parametrize(
     "mode",
-    ["duplicate-path", "duplicate-test", "missing-shard", "xml", "empty", "failed", "identifier", "read", "save"],
+    [
+        "duplicate-path",
+        "duplicate-test",
+        "missing-shard",
+        "extra-shard",
+        "xml",
+        "empty",
+        "failed",
+        "identifier",
+        "read",
+        "save",
+    ],
 )
 def test_invalid_inputs_rejected(
     tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -66,6 +83,8 @@ def test_invalid_inputs_rejected(
         paths[1].write_bytes(paths[0].read_bytes())
     elif mode == "missing-shard":
         paths.pop()
+    elif mode == "extra-shard":
+        paths.extend((tmp_path / "extra1.xml", tmp_path / "extra2.xml"))
     elif mode == "read":
         paths[0].unlink()
     elif mode == "save":
@@ -84,9 +103,10 @@ def test_invalid_inputs_rejected(
     assert error.value.code == 2
     message = capsys.readouterr().err
     causes = {
-        "duplicate-path": "異なる全3shard",
+        "duplicate-path": "重複なし",
         "duplicate-test": "重複",
-        "missing-shard": "required",
+        "missing-shard": "toolkitの3本とブラウザーE2Eの1本か2本",
+        "extra-shard": "toolkitの3本とブラウザーE2Eの1本か2本",
         "xml": "XMLが不正",
         "empty": "試験がありません",
         "failed": "未成功",
@@ -95,8 +115,5 @@ def test_invalid_inputs_rejected(
         "save": "保存できません",
     }
     assert causes[mode] in message
-    if mode == "missing-shard":
-        assert "junit junit junit" in message
-    else:
-        assert message.count("再実行してください") == 1
-        assert {"read": "読取権限", "save": "書込権限"}.get(mode, "再取得") in message
+    assert message.count("再実行してください") == 1
+    assert {"read": "読取権限", "save": "書込権限"}.get(mode, "再取得") in message

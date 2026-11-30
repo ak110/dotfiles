@@ -173,7 +173,7 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 - `test-linux`: `install.sh`とchezmoiの実際の適用の確認。
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインの版数が上がっていることを確かめる。
-- `browser-e2e`: 実際のブラウザーによるE2Eテスト（ローカルでは`make test-browser`）。
+- `browser-e2e`: 実ブラウザーE2Eの2分割の結果を集約する必須check（ローカルでは`make test-browser`）。
 
 通常branchのpushは`develop`、PRはbaseとの共通祖先からの変更領域で、`common-ci-owner`が選ぶ。
 Rustとfixtureの変更は`rust-lint`、Pythonとserveの変更は`browser-e2e`を実行し、文書だけの変更では両方を省く。
@@ -207,9 +207,20 @@ CI定義から選定できない時は、パス指定を別に作って同じ範
 変更前の文面を使う未変更のテストの候補は、`--old-text-tests <比較元の完全OID>`で取得する。
 候補の有無は構成した文面まで見た証拠にならないため、必要なCIの対象を引き続き検証する。
 
-### toolkitの所要記録更新
+### pytest分割の所要記録更新
 
-[toolkitの所要記録更新](verification-execution.md#toolkitの所要記録更新)に従う。
+toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方を実行した同じ成功runから、`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLを全て取得する。
+`gh run download`で成果物ごとのディレクトリへ展開した場合は、次の形で所要記録を作り直し、commitする。
+
+```bash
+python3 scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2e-junit-*/*.xml \
+  --output agent-toolkit/agent_toolkit/_testing/test_durations.json
+```
+
+分割前のrunを使う場合は、ブラウザーE2Eの入力を`browser-e2e-junit.xml`の1本にする。
+各runnerはCIの中で前のrunを取得せず、同じcommitの記録を使う。
+公開後はtoolkitとブラウザーE2Eを別々に評価する。
+最長の分割と平均の所要の比を更新前後で比べ、JUnitの試験集合が同じcommitの収集集合と一致し、分割間の重複がないことを確かめる。
 
 ## 返す報告に含める項目
 
