@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import typing
+from collections.abc import Callable
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
@@ -36,8 +37,8 @@ from agent_toolkit._atk.wi import repo as _wi_repo
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
-from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPES
+from agent_toolkit._atk.wi.add import body_is_effectively_empty, read_body_files, validate_report_destination
+from agent_toolkit._atk.wi.constants import QUESTION_TYPE_REPORT, WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI, WI_TYPES
 from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.layout import iter_entry_paths
@@ -353,6 +354,32 @@ def _dependency_warnings(
     )
 
 
+def _report_target(entry: BatchEntry) -> str | None:
+    try:
+        return _git_remote.normalize_remote_url(entry.frontmatter["target_repo"])
+    except ValueError:
+        return None
+
+
+def _parse_batch_entries(
+    private_notes: pathlib.Path, texts: list[str], *, home: pathlib.Path | None = None
+) -> list[BatchEntry]:
+    if not texts:
+        raise WebInputError("取り込む本文が無い", next_action="取り込む本文を1件以上指定してください")
+    entries = [entry for text in texts for entry in parse_show_batch(text)]
+    validate_report_destination(
+        private_notes,
+        (
+            (data.get("source"), _report_target(entry))
+            for entry in entries
+            for data in (entry.frontmatter,)
+            if data.get("type") == WI_TYPE_UWI and data.get("question_type") == QUESTION_TYPE_REPORT
+        ),
+        home=home,
+    )
+    return entries
+
+
 def add_batch_entries(
     private_notes: pathlib.Path,
     *,
@@ -360,9 +387,13 @@ def add_batch_entries(
     now: datetime.datetime,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
 ) -> tuple[list[tuple[str, str]], list[str], list[str]]:
-    if not texts:
-        raise WebInputError("取り込む本文が無い", next_action="取り込む本文を1件以上指定してください")
-    entries = [entry for text in texts for entry in parse_show_batch(text)]
+    entries = _parse_batch_entries(private_notes, texts)
+    return _save_batch_entries(private_notes, entries, now, storage)
+
+
+def _save_batch_entries(
+    private_notes: pathlib.Path, entries: list[BatchEntry], now: datetime.datetime, storage: _wi_sync.Storage
+) -> tuple[list[tuple[str, str]], list[str], list[str]]:
     inbox_dir = private_notes
     for entry in entries:
         _wi_web_input.validate_filename(entry.original_name, inbox_dir)
@@ -438,6 +469,8 @@ def cmd_add_batch(
     private_notes: pathlib.Path,
     now: datetime.datetime,
     home: pathlib.Path,
+    *,
+    prepare_storage: Callable[[], pathlib.Path] | None = None,
 ) -> None:
     """`atk wi add --batch`: `show`形式のテキストを一括でinboxへ取り込む。
 
@@ -453,7 +486,10 @@ def cmd_add_batch(
         )
         sys.exit(1)
     try:
-        mapping, skipped, warnings = add_batch_entries(private_notes, texts=texts, now=now)
+        entries = _parse_batch_entries(private_notes, texts, home=home)
+        if prepare_storage is not None:
+            private_notes = prepare_storage()
+        mapping, skipped, warnings = _save_batch_entries(private_notes, entries, now, _wi_sync.DEFAULT_STORAGE)
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
