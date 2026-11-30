@@ -147,6 +147,16 @@ class GenerationRegistry:
         with self._locked(write=False) as data:
             return {name: dict(entry) for name, entry in data["generations"].items()}
 
+    def withdraw_idle(self, target: dict, source: pathlib.Path) -> None:
+        with self._locked() as data:
+            current = data["generations"].get(data["current"])
+            if (
+                current is not None
+                and current["generation"] == target["generation"]
+                and current["process"] == target["process"]
+            ):
+                current.update(ready=False, root=str(source))
+
     def retire(self, generation: str, process: str) -> None:
         with self._locked() as data:
             entries = data["generations"]
