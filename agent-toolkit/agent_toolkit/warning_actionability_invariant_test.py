@@ -134,6 +134,7 @@ def _violations(source: str, modules: dict[str, dict[str, str]] | None = None) -
         "計最大6.737秒）。"
     ),
 )
+@pytest.mark.timeout(120)
 def test_warning_actionability_invariant() -> None:
     """本体とpytoolsの警告を、参照先定数の本文も含めて走査する。"""
     repository = pathlib.Path(__file__).resolve().parents[2]
