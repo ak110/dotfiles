@@ -383,3 +383,35 @@ async def test_resume_reservation_prevents_release_and_takeover(
     subject.release_resume_claim(identifier, 0, state_root=tmp_path)
     assert not subject.resolve(identifier, state_root=tmp_path).resume_pending
     assert subject.release(identifier, reason="stopped", expected_owner=expected_owner, state_root=tmp_path)
+
+
+def test_handoff_claim_allows_one_successor_and_survives_republish_and_release(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """前任ごとの後任の予約・確定を、公開と解放で登録を置き換えても保つ。  pyfltr: allow-comment
+
+    未起動の失敗は予約を外して次の起動を許す。
+    """
+    assert subject.claim_handoff("unregistered", state_root=tmp_path) == ("unregistered", None)
+    subject.publish("predecessor", state=subject.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=tmp_path)
+
+    assert subject.claim_handoff("predecessor", state_root=tmp_path) == ("claimed", None)
+    assert subject.claim_handoff("predecessor", state_root=tmp_path) == ("busy", None)
+    assert subject.handoff_successor("predecessor", state_root=tmp_path) is None
+    assert subject.finish_handoff("predecessor", None, state_root=tmp_path) is None
+    assert subject.claim_handoff("predecessor", state_root=tmp_path) == ("claimed", None)
+    assert subject.finish_handoff("predecessor", "successor", state_root=tmp_path) == "successor"
+    assert subject.finish_handoff("predecessor", "duplicate", state_root=tmp_path) == "successor"
+    assert subject.claim_handoff("predecessor", state_root=tmp_path) == ("started", "successor")
+
+    subject.publish("predecessor", state=subject.PublicationState.RESULT_COMPLETED, turn_seq=2, state_root=tmp_path)
+    assert subject.handoff_successor("predecessor", state_root=tmp_path) == "successor"
+    assert subject.release("predecessor", reason="stopped", state_root=tmp_path)
+    assert subject.handoff_successor("predecessor", state_root=tmp_path) == "successor"
+
+    # pyfltr: allow-comment -- 予約したプロセスが消えた予約は、次の要求が取り直せる。
+    subject.publish("orphaned", state=subject.PublicationState.RESULT_COMPLETED, turn_seq=1, state_root=tmp_path)
+    monkeypatch.setattr(subject, "owner_process", exited_process_identity)
+    assert subject.claim_handoff("orphaned", state_root=tmp_path) == ("claimed", None)
+    monkeypatch.undo()
+    assert subject.claim_handoff("orphaned", state_root=tmp_path) == ("claimed", None)

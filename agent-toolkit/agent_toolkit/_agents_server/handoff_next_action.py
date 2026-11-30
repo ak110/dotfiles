@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import pathlib
 from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import codex_resume_state, engine_availability
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
+from agent_toolkit._common import session_launchers, session_registry
 
 
 def _availability_failure(engine: str, status: str, error: Any) -> bool:
@@ -24,7 +26,26 @@ def _availability_failure(engine: str, status: str, error: Any) -> bool:
     return engine_availability.unavailable_reason(session, other_reason=model_rejected) is not None
 
 
-def result_next_action(result: Mapping[str, Any]) -> str | None:
+def successor_next_action(session_id: object, state_root: pathlib.Path | None = None) -> str | None:
+    """前任の登録に後任が確定していれば、同じ前任から起動し直さず既存の後任を確かめる案内を返す。  pyfltr: allow-comment
+
+    2026-11-29、後任の起動後に回収した前任の終了結果が引き継ぎを案内し、同じ前任から後任が2件起動した。
+    """
+    if not isinstance(session_id, str) or not session_launchers.valid_launcher(session_id):
+        return None
+    try:
+        successor = session_registry.handoff_successor(session_id, state_root=state_root)
+    except OSError:
+        return None
+    if successor is None:
+        return None
+    return (
+        f"前任 {session_id} は後任 {successor} へ引き継ぎ済み。"
+        f"同じ前任から後任を起動し直さず、`show`に後任 {successor} を指定して作業を確認する"
+    )
+
+
+def result_next_action(result: Mapping[str, Any], *, state_root: pathlib.Path | None = None) -> str | None:
     engine = str(result.get("engine", ""))
     status = str(result.get("status", ""))
     error = result.get("error")
@@ -42,5 +63,7 @@ def result_next_action(result: Mapping[str, Any]) -> str | None:
     session_id = result.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         return None
+    if (existing := successor_next_action(session_id, state_root)) is not None:
+        return existing
     identifier = json.dumps(session_id, ensure_ascii=False)
     return f'`start`へ`{{"handoff_from": {identifier}}}`を渡して引き継ぐ。{HANDOFF_MODEL_INPUTS}'
