@@ -21,15 +21,9 @@ _BOUNDARY = (
 
 
 def _active(state: dict, session_id: str) -> dict | None:
-    data = state.get(termination_evidence_state.STATE_KEY)
-    if (
-        isinstance(data, dict)
-        and data.get("session_id") == session_id
-        and data.get("version") == 1
-        and data.get("entry_work") == _WORK
-    ):
-        return data
-    return None
+    if termination_evidence_state.named_work(state, session_id) != _WORK:
+        return None
+    return state[termination_evidence_state.STATE_KEY]
 
 
 def _target(paths: list[str]) -> pathlib.Path | None:
