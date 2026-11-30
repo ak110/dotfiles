@@ -37,6 +37,6 @@ description: >
   入出力、matcher、環境変数、出力フィールド、`PermissionRequest`・`UserPromptSubmit`・`Stop`・`SubagentStop`、Codexとの差、管理環境での実行の決まりがそこにあるため。
   ホスト機能の可否・入出力契約を調べる時、スキル編集で公式資料を確かめる時、子のClaude Codeへ環境変数を渡す時、モデルの更新で指示文を点検する時、auto modeのカスタムルールを書く・直す時も読む。
 - hook・検査・CLIの判定で遮断・警告・通知を置くか、どれにするかを決める時と、遮断・警告を返すhookの判定を新設・変更する時は、`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md` を読む。
-  hookなどの生成元がエージェントへ直接渡す通知本文・`fix`・次の操作・言語・標識・圧縮時に会話へ入れる本文を新設・変更・レビューする時も読み、文面はwriting-standardsのプログラムの出力メッセージの基準にも従う。
+  hookなどの生成元がエージェントへ直接渡す通知本文・`fix`・次の操作・言語・標識・圧縮時に会話へ入れる本文を新設・変更・レビューする時も読み、文面はwriting-standardsの「プログラムの出力メッセージ」にも従う。
 
 設計の判断（構成要素や処理を止める判定を足すか）はdesign-standards、機械チェックスクリプトの作りはcoding-standardsが持つ。

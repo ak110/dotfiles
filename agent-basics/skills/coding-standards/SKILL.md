@@ -38,7 +38,7 @@ Pythonを初めて編集する時は、例外の有無にかかわらず `agent-
 - `.gitlab-ci.yml`を編集・確認する時と、GitLab CIのキーワード仕様・典型パターン・lintの実行方法を参照する時は、`agent-basics:coding-standards/references/gitlab-ci.md` を読む。
   私設GitLabで`glab`がTLS証明書の検証エラーを返した時も、同じ資料を読む。
 - 機械チェックスクリプトを新設・改修する時は、`agent-basics:coding-standards/references/check-script-design.md` を読む。
-  出力の文面はwriting-standardsのプログラムの出力メッセージの基準にも従う。
+  出力の文面はwriting-standardsの「プログラムの出力メッセージ」にも従う。
 - `import pytilpack`を含むコードを読み書きする時と、pytilpackのモジュール構成・API・extras・CLIの使い方を参照する時は、`agent-basics:coding-standards/references/pytilpack.md` を読む。
   pytilpackへ依存するプロジェクトでPythonの汎用的な処理を新しく実装する前も、同じ資料を読む。
   自作する前に既存の機能を確かめる手順がそこにあるため。

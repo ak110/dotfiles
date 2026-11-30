@@ -11,7 +11,7 @@
 1. 実装者の画面説明・成功手順を読む前に、原要求と通常利用から代表作業、開始データ、入力手段、主となる表示環境を決める。
    刷新では入口から到達する表示・共通部を自分でたどり、作業と対応付ける。
 2. ui-ux-standardsの「完了前の実描画確認」に従い、Webはブラウザー、ネイティブGUIは対象OSで変更後の画面を描画・操作する。
-   Web画面ではui-ux-standardsのWeb画面の規則と、該当するModern Web Guidanceを使う。
+   Web画面ではui-ux-standardsの「Web」と、該当するModern Web Guidanceを使う。
    文言は文章の基準で判定する。
    この実機の観測で、`agent-basics:review-standards/references/reviewer.md`「初回レビュー」の最初の合否を決める。
    対象の一部だけが使いやすい、見た目だけが揃うなど、原要求に足りない場合はここで不合格とする。
