@@ -125,6 +125,22 @@ CI定義から選定できない時は、パス指定を別に作って同じ範
 変更前の文面を使う未変更のテストの候補は、`--old-text-tests <比較元の完全OID>`で取得する。
 候補の有無は構成した文面まで見た証拠にならないため、必要なCIの対象を引き続き検証する。
 
+### ローカル全量のpytestの分割実行
+
+ローカルで全量のpytestが必要な場合は、`make sync`の後に次の形で実行する。
+
+```bash
+uv run --frozen python .claude/skills/develop-dotfiles/scripts/full_pytest_shards.py --record-dir <managed-tempの保存先>
+```
+
+分割なしの収集と、`--test-shard`による既定4分割の`pyfltr run --no-fix --commands=pytest`を順に実行し、各単位の出力と結果を保存先へ単位ごとに残す。
+pytestの時間の上限は分割ごとに掛かり、各分割の既定の追加引数は`--maxfail=10`である。
+同じ保存先で再実行すると、HEAD、未commitの差分、未追跡ファイル、分割数、追加引数、環境変数`PYTEST_ADDOPTS`が同じで成功した単位を再利用し、打ち切られた単位と失敗した単位だけを実行する。
+同じ保存先へ同時に2つ実行しない。
+全単位がそろうと、収集した全試験と各分割で実行した試験を比べ、どの分割にも入らない試験（`missing`）、重複、未実行、失敗から合否を決めて最終行のJSONに出す。
+終了コードは成功が0、失敗か未完了が1で、未完了の場合は`rerun`に再実行する単位が出る。
+保存済みの結果の判定だけを見る場合は`--no-run`を付ける。
+
 ### pytest分割の所要記録更新
 
 toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方を実行した同じ成功runから、`pytest-toolkit-junit-*`と`browser-e2e-junit-*`のJUnit XMLを全て取得する。
