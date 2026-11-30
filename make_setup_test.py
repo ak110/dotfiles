@@ -171,10 +171,7 @@ def test_precommit_pyfltr_hook_follows_staged_files(tmp_path: pathlib.Path, stag
     assert result.returncode == 0, result.stdout + result.stderr
     calls = log_path.read_text(encoding="utf-8").splitlines() if log_path.exists() else []
     expected = (
-        [
-            "run --project . --frozen python scripts/pyfltr_precommit.py --check-generated "
-            f"{' '.join(staged)} UV_PROJECT_ENVIRONMENT=.venv"
-        ]
+        [f"run --project . --frozen python scripts/pyfltr_precommit.py --hook {' '.join(staged)} UV_PROJECT_ENVIRONMENT=.venv"]
         if staged
         else []
     )

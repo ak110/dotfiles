@@ -305,6 +305,7 @@ def test_public_commit_reclaims_detached_verifier_and_restores_unstaged_changes(
             if termination == "interrupt":
                 os.killpg(owned.pid, signal.SIGINT)
             assert owned.wait(timeout=30) == (124 if termination == "timeout" else 130), stderr.read_text(encoding="utf-8")
+            assert ("Gitの起動後に時間上限" in stderr.read_text(encoding="utf-8")) is (termination == "timeout")
             assert not _holds_resources(child)
             assert not any(_holds_resources(process) for process in known)
             assert tracked.read_text(encoding="utf-8") == "unstaged\n"

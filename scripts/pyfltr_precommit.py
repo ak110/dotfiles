@@ -217,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
         help="commitせずに、指定した実行が現在のHEADの内容で必要なpytestに成功したかを確かめる。"
         "統合する側が、統合入力の作業ツリーでff統合の前に使う。成立すれば終了0、しなければ終了1。",
     )
-    parser.add_argument("--check-generated", action="store_true", help="prekの入口で生成物を確認してから検査する。")
+    parser.add_argument("--hook", action="store_true", help="prekの入口。生成物を確認し、短い検査は共有枠の外で実行する。")
     args = parser.parse_args(argv)
     modes = (
         args.consumer_tests,
@@ -229,8 +229,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     if sum(mode is not None and mode is not False for mode in modes) > 1:
         parser.error("検証方法を同時に指定できない")
-    if args.check_generated and any(mode is not None and mode is not False for mode in modes):
-        parser.error("--check-generatedはprekの対象パスだけとともに指定する")
+    if args.hook and (not args.files or any(mode is not None and mode is not False for mode in modes)):
+        parser.error("--hookにはprekの対象パスを指定する")
     if args.review_static is not None and (args.files or args.consumer_review is not None):
         parser.error("--review-staticには着手時の版だけを指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
@@ -317,7 +317,7 @@ def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     if args.static_record is not None:
         return _record_static(pyfltr, args.files, args.static_record)
     disabled = []
-    if args.check_generated:
+    if args.hook:
         code = _sync_generated()
         if code:
             return code
@@ -333,9 +333,8 @@ def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
         )
         if static_ok:
             return 0
-        return subprocess.run(
-            [pyfltr, "fast", "--disable", ",".join([*disabled, "pytest"]), *args.files], check=False
-        ).returncode
+        disabled.append("pytest")
+        return _run_fast(pyfltr, args.files, disabled, split=args.hook)
     try:
         reuse = find_reusable_run(pathlib.Path.cwd(), pyfltr)
     except (KeyError, TypeError, AttributeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
@@ -353,8 +352,13 @@ def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
         if reuse.run_id is not None:
             return 0
         return subprocess.run([pyfltr, "fast", "--commands=pytest", *args.files], check=False).returncode
+    return _run_fast(pyfltr, args.files, disabled, split=args.hook)
+
+
+def _run_fast(pyfltr: str, files: list[str], disabled: list[str], *, split: bool, env: dict[str, str] | None = None) -> int:
+    entry = [sys.executable, str(pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py"))] if split else [pyfltr]
     extra = ["--disable", ",".join(disabled)] if disabled else []
-    return subprocess.run([pyfltr, "fast", *extra, *args.files], check=False).returncode
+    return subprocess.run([*entry, "fast", *extra, *files], env=env, check=False).returncode
 
 
 def _sync_generated() -> int:
@@ -423,7 +427,7 @@ def _record_static(pyfltr: str, files: list[str], path: pathlib.Path) -> int:
         print("--static-recordには検証する変更パスを指定してください。", file=sys.stderr)
         return 2
     before = _static_inputs(pyfltr, files)
-    code = subprocess.run([pyfltr, "fast", "--disable", "pytest", *files], env=_static_environment(), check=False).returncode
+    code = _run_fast(pyfltr, files, ["pytest"], split=True, env=_static_environment())
     if code:
         return code
     if before is None or before != _static_inputs(pyfltr, files):
