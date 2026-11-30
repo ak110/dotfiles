@@ -34,7 +34,6 @@ def _install_pyfltr(
     cwd: pathlib.Path | str | None = None,
     version: str = _VERSION,
     pytest_status: str = "succeeded",
-    list_returncode: int = 0,
     launch_boundary_at: str | None = None,
     other_status: dict[str, str] | None = None,
     effective: dict[str, list[str]] | None = None,
@@ -84,9 +83,7 @@ def _install_pyfltr(
         if cmd[1] == "--version":
             return subprocess.CompletedProcess(cmd, 0, f"pyfltr {_VERSION}\n", "")
         if cmd[1] == "list-runs":
-            return subprocess.CompletedProcess(
-                cmd, list_returncode, json.dumps({"runs": [run]}), "broken" if list_returncode else ""
-            )
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"runs": [run]}), "")
         if cmd[-1].startswith("--commands="):
             requested = cmd[-1].removeprefix("--commands=").split(",")
             planned = [

@@ -62,19 +62,18 @@ def test_non_string_report_is_allowed(capsys: pytest.CaptureFixture[str]) -> Non
     assert capsys.readouterr().out == ""
 
 
-def test_empty_completion_report_is_blocked(capsys: pytest.CaptureFixture[str]) -> None:
+def test_empty_completion_report_warns(capsys: pytest.CaptureFixture[str]) -> None:
     assert advisor.main(json.dumps(_payload("  \n"))) == 0
 
     decision = json.loads(capsys.readouterr().out)
-    assert decision["decision"] == "block"
-    assert auto_message_opening_attributes(decision["reason"]) == {
+    assert "decision" not in decision
+    assert auto_message_opening_attributes(decision["systemMessage"]) == {
         "source": "subagent-stop",
-        "kind": "block",
+        "kind": "warn",
     }
-    assert "委譲元へ返す最終応答の本文が空" in decision["reason"]
-    assert "完了報告を書いてから停止してください" in decision["reason"]
-    assert "成果・判断・未達" in decision["reason"]
-    assert "指定の返却形式" in decision["reason"]
+    assert "委譲元へ返す最終応答の本文が空" in decision["systemMessage"]
+    assert "委譲元で成果・判断・未達を確認してください" in decision["systemMessage"]
+    assert "成果・判断・未達" in decision["systemMessage"]
 
 
 def test_pending_child_with_nonempty_report_is_approved(
@@ -120,10 +119,9 @@ def test_recursive_hook_is_approved_with_empty_output(capsys: pytest.CaptureFixt
     assert capsys.readouterr().out == ""
 
 
-def test_codex_empty_report_is_blocked(capsys: pytest.CaptureFixture[str]) -> None:
-    """Codexでも空の完了報告は遮断する。"""
+def test_codex_empty_report_warns(capsys: pytest.CaptureFixture[str]) -> None:
     assert advisor.main(json.dumps({**_payload("   "), "turn_id": "turn-1"})) == 0
-    assert json.loads(capsys.readouterr().out)["decision"] == "block"
+    assert "本文が空" in json.loads(capsys.readouterr().out)["systemMessage"]
 
 
 def test_codex_normal_report_is_allowed(capsys: pytest.CaptureFixture[str]) -> None:

@@ -176,20 +176,25 @@ def test_invalid_session_id_warning_keeps_event_output_contract(subcommand: str,
         assert "会話IDが不正" in output["hookSpecificOutput"]["additionalContext"]
 
 
-def test_discarded_codex_stop_notice_is_not_recorded(monkeypatch) -> None:
+def test_codex_stop_delivers_system_message_once(monkeypatch) -> None:
     module = importlib.import_module("agent_toolkit._hooks.stop")
     advisor = importlib.import_module("agent_toolkit._hooks.permission_denial_notice")
+    format_notice = notice.formatter("stop-delivery")
 
     def evaluate(_payload, **_kwargs):
-        return "notify", notice.formatter("discarded")("通知本文")
+        return "notify", format_notice("通知本文")
 
     monkeypatch.setattr(module, "CODEX_CHECK_MODULE_NAMES", ("permission_denial_notice",))
     monkeypatch.setattr(advisor, "evaluate", evaluate)
-    result = _run_hook_in_process("stop", {"session_id": "discarded-stop", "turn_id": "turn"})
-    assert result.returncode == 0
-    assert json.loads(result.stdout) == {}
-    assert not result.stderr
-    assert not session_state.read_state("discarded-stop").get("notice_fingerprints")
+    payload = {"session_id": "stop-notice", "turn_id": "turn"}
+    result = _run_hook_in_process("stop", payload)
+    assert result.returncode == 0 and not result.stderr
+    assert "通知本文" in json.loads(result.stdout)["systemMessage"]
+    assert session_state.read_state("stop-notice").get("notice_fingerprints")
+
+    repeated = _run_hook_in_process("stop", payload)
+    assert repeated.returncode == 0 and not repeated.stderr
+    assert json.loads(repeated.stdout) == {}
 
 
 def test_module_failure_never_records_previous_session(monkeypatch):

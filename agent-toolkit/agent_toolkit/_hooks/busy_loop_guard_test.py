@@ -1,6 +1,6 @@
-"""agent-toolkit/agent_toolkit/_hooks/busy_loop_guard.py のテスト。
+"""agent-toolkit/agent_toolkit/_hooks/busy_loop_guard.py のテスト。  pyfltr: allow-comment
 
-常駐ループのセッションで無進捗ターンが続いた場合の停止工程と、
+常駐ループのセッションで無進捗ターンが続いた場合の警告と、
 対象外セッション・進捗のあるターン・待機中のターンで何もしない契約を検証する。
 """
 
@@ -82,7 +82,7 @@ def _turn(tmp_path: pathlib.Path, index: int, entries: list[dict]) -> tuple[str,
     return busy_loop_guard.evaluate(_payload(transcript_path))
 
 
-def test_halts_after_threshold_no_tool_turns(tmp_path: pathlib.Path, calls: dict[str, int]) -> None:
+def test_warns_after_threshold_no_tool_turns(tmp_path: pathlib.Path, calls: dict[str, int]) -> None:
     entries: list[dict] = []
     decisions = []
     for index in range(3):
@@ -90,65 +90,10 @@ def test_halts_after_threshold_no_tool_turns(tmp_path: pathlib.Path, calls: dict
         decisions.append(_turn(tmp_path, index, entries))
 
     assert [decision for decision, _ in decisions[:2]] == ["approve", "approve"]
-    assert decisions[2] == ("halt", "3")
+    assert decisions[2][0] == "notify_user"
+    assert "ターンが3回続いた" in decisions[2][1]
     assert calls == {"terminate": 0}
     assert read_state(_SESSION_ID)["stop_no_tool_turn_count"] == 0
-    status, body = busy_loop_guard.halt(_SESSION_ID, 3)
-    assert status == "terminating"
-    assert calls == {"terminate": 1}
-    assert "無進捗のターンが3回続いた" in body
-    assert "pid=4242" in body
-
-
-def test_halt_requests_function_hook_exit(
-    tmp_path: pathlib.Path, calls: dict[str, int], monkeypatch: pytest.MonkeyPatch
-) -> None:
-
-    def _terminate(*, session_id: str) -> tuple[str, object]:
-        assert session_id == _SESSION_ID
-        calls["terminate"] += 1
-        return "exit_requested", _Target()
-
-    monkeypatch.setattr(_agents_exit_session, "request_termination", _terminate)
-    entries: list[dict] = []
-    result: tuple[str, str] = ("", "")
-    for index in range(3):
-        entries = [*entries, _text_entry()]
-        result = _turn(tmp_path, index, entries)
-
-    assert result == ("halt", "3")
-    status, body = busy_loop_guard.halt(_SESSION_ID, 3)
-    assert status == "exit_requested"
-    assert "ターン終了後に/exit" in body
-    assert calls == {"terminate": 1}
-
-
-@pytest.mark.parametrize("status", ["exit_requested", "terminating", "changed", "unsupported"])
-def test_halt_reports_exact_termination_outcome_and_recovery(
-    calls: dict[str, int], monkeypatch: pytest.MonkeyPatch, status: str
-) -> None:
-    logged = []
-
-    def terminate(*, session_id: str):
-        assert session_id == _SESSION_ID
-        calls["terminate"] += 1
-        return status, None if status == "unsupported" else _Target()
-
-    monkeypatch.setattr(_agents_exit_session, "request_termination", terminate)
-    monkeypatch.setattr(busy_loop_guard, "append_stop_log", lambda *args, **_kwargs: logged.append(args))
-    actual, body = busy_loop_guard.halt(_SESSION_ID, 3)
-    assert actual == status and calls == {"terminate": 1}
-    assert logged == [(_SESSION_ID, "halt_busy_loop", {"count": 3, "threshold": 3, "termination": status})]
-    assert "無進捗のターンが3回続いた" in body
-    if status == "exit_requested":
-        assert "終了を要求した" in body and "ターン終了後に/exit" in body
-    elif status == "terminating":
-        assert "終了要求を送った: claude pid=4242" in body
-    else:
-        assert "終了を要求した" not in body
-        assert "終了要求は送っていない" in body
-        assert ("識別後に変化した" if status == "changed" else "一意に識別できない") in body
-        assert "次の操作:" in body and "Ctrl+C" in body and "管理者" in body and _SESSION_ID in body
 
 
 def test_below_threshold_keeps_session(tmp_path: pathlib.Path, calls: dict[str, int]) -> None:
@@ -297,7 +242,7 @@ def test_stop_entry_point_reports_system_message(tmp_path: pathlib.Path, calls: 
         transcript_path = _write_transcript(tmp_path, f"stop-{index}.jsonl", entries)
         result = stop.evaluate(_payload(transcript_path))
 
-    assert calls["terminate"] == 1
-    assert "無進捗のターンが3回続いた" in str(result["systemMessage"])
+    assert calls["terminate"] == 0
+    assert "ターンが3回続いた" in str(result["systemMessage"])
     assert "decision" not in result
     assert validate_hook_output("Stop", result) == []

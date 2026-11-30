@@ -104,7 +104,6 @@ def test_usage_and_identity_only_use_explicit_observations() -> None:
     assert runtime_identity.observed_identity(native, "agy") is None
     identity = runtime_identity.observed_identity({**native, "effort": "medium"}, "agy")
     assert identity and identity.machine == "agy:gemini-4-argon/medium"
-    assert "noreply@google.com" in runtime_identity.co_author_trailer(identity)
     cost = session_cost.estimate_record(session_cost.CostRecord("agy:test", "agy", [native])).to_json()
     assert cost["unknown_responses"] == 1
     assert cost["unknown_tokens"]["cache_read_input_tokens"] == 20

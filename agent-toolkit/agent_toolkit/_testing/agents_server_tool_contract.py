@@ -104,7 +104,10 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "send_to_user_preflight": {
         "annotations": {"read_only_hint": True},
         "input_schema": {
-            "properties": {"checked": {"default": False, "type": "boolean"}},
+            "properties": {
+                "checked": {"default": False, "type": "boolean"},
+                "ready": {"default": False, "type": "boolean"},
+            },
             "type": "object",
         },
         "output_schema": {"additionalProperties": True, "title": "send_to_user_preflightDictOutput", "type": "object"},

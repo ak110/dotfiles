@@ -169,14 +169,15 @@ def ensure_service(
     registry = GenerationRegistry(directory)
     target = registry.reserve(requested, source, version)
     generation = target["generation"]
-    root = pathlib.Path(target["root"])
-    ready = directory / f"{generation}.json"
     with (directory / "startup.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
             current = registry.current()
             if current is not None and current["epoch"] > target["epoch"]:
-                return current
+                target = current
+                generation = current["generation"]
+            root = pathlib.Path(target["root"])
+            ready = directory / f"{generation}.json"
             exited = None
             if ready.exists():
                 record = json.loads(ready.read_text(encoding="utf-8"))
@@ -435,6 +436,10 @@ class _StartupDiscovery:
                 pass
 
 
+class _HandshakeInterrupted(ConnectionError):
+    pass
+
+
 class _Forwarder:
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self.caller = caller
@@ -617,17 +622,21 @@ class _Forwarder:
                     )
 
     def attach(self, peer: Any) -> bool:
-        service_transport.send(
-            peer,
-            {
-                "environment": dict(self.caller.environment),
-                "cwd": str(self.caller.cwd),
-                "connection_id": self.caller.connection_id,
-                "parent_settings": self.caller.parent_settings,
-                "forwarder_protocol": 1,
-            },
-        )
-        if not peer.poll(30) or service_transport.receive(peer) != {"ready": True, "protocol": 1}:
+        try:
+            service_transport.send(
+                peer,
+                {
+                    "environment": dict(self.caller.environment),
+                    "cwd": str(self.caller.cwd),
+                    "connection_id": self.caller.connection_id,
+                    "parent_settings": self.caller.parent_settings,
+                    "forwarder_protocol": 1,
+                },
+            )
+            ready = peer.poll(30) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+        except (EOFError, ConnectionError) as error:
+            raise _HandshakeInterrupted("管理サービスの接続準備中に切断されました") from error
+        if not ready:
             raise RuntimeError("管理サービスの接続準備が不正です")
         with self.condition:
             startup = self.startup_messages
@@ -730,6 +739,7 @@ def forward(
     registry = GenerationRegistry(service_transport.namespace(caller))
     previous_reconnect = None
     previous_progress = -1
+    retried_before_attach = False
     received_signal = 0
     target = None
 
@@ -760,11 +770,18 @@ def forward(
                         try:
                             if not bridge.attach(peer):
                                 return 0 if bridge.failure is None else 1
+                            retried_before_attach = False
                             with contextlib.suppress(EOFError, OSError):
                                 bridge.receive(peer)
                         finally:
                             bridge.detach(peer)
-                except (EOFError, ConnectionError, FileNotFoundError) as error:
+                except FileNotFoundError, ConnectionRefusedError, _HandshakeInterrupted:
+                    if retried_before_attach or bridge.input_closed:
+                        raise
+                    retried_before_attach = True
+                    target = ensure_service(caller, root, python=python)
+                    continue
+                except (EOFError, ConnectionError) as error:
                     current = registry.current()
                     if current is None or current["process"] == target["process"]:
                         error.add_note(

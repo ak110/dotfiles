@@ -230,14 +230,12 @@ def test_identical_warning_text_keeps_distinct_operation_subjects() -> None:
         assert warn("test -e /repo/b 2>/dev/null")
 
 
-def test_formatting_and_discarded_fields_do_not_record_delivery(capsys) -> None:
+def test_formatting_is_not_delivery_but_system_message_is(capsys) -> None:
     warning = warning_formatter("pure")
     with notice_cycle("pure", "operation", "main"):
         text = warning("警告", fix="確認せよ", cause="cause", session_id="pure", removable_cause=True)
         assert not read_state("pure").get("notice_fingerprints")
         emit_response({"systemMessage": text})
-        assert not read_state("pure").get("notice_fingerprints")
-        emit_response({"hookSpecificOutput": {"additionalContext": text}})
         assert read_state("pure")["notice_fingerprints"]
         assert not warning("警告", fix="確認せよ", cause="cause", session_id="pure", removable_cause=True)
     assert not capsys.readouterr().err

@@ -25,14 +25,11 @@ from agent_toolkit._atk.wi.add_reports import (
 from agent_toolkit._atk.wi.add_validation import (
     _EMPTY_AWI_ERROR,
     _EMPTY_AWI_NEXT_ACTION,
-    _require_agent_source,
     _validate_add_entries,
     normalize_choices,
     parse_entry_message,
-    require_agent_awi_sections,
-    require_cause_analysis_format,
-    require_confirmed_cause,
     validate_retrospective_report,
+    warn_cause_analysis_format,
     warn_prevention_coverage,
 )
 from agent_toolkit._atk.wi.constants import (
@@ -70,10 +67,11 @@ def _resolve_process_wi_timing(
                 return None
         in_process_wi = True
     if in_process_wi and timing is None and getattr(args, "hold", False):
-        raise WebInputError(
-            "process-wi実行中のAWIは--holdで保存できない",
-            next_action="--holdを外して再投入する。今回の選定に加える場合は--process-wi-timing this-runを指定する",
+        _outcome.report_warning(
+            "process-wi実行中のAWIを保留として保存するため、今回の選定には加えない。",
+            next_action="今回の選定に加える場合は--holdの代わりに--process-wi-timing this-runを指定する",
         )
+        return None
     return "next-run" if in_process_wi and timing is None else timing
 
 
@@ -124,21 +122,7 @@ def cmd_add(
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
             if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, matches_submit_bindings)) is not None:
                 timings.add(timing)
-            _require_agent_source(frontmatter, args.source)
-            try:
-                require_agent_awi_sections(
-                    body,
-                    frontmatter,
-                    entry_type=args.type,
-                    source=args.source,
-                )
-            except WebInputError as error:
-                validation_errors.append(error)
-            try:
-                require_confirmed_cause(body, entry_type=args.type)
-                require_cause_analysis_format(body, entry_type=args.type)
-            except WebInputError as error:
-                validation_errors.append(error)
+            warn_cause_analysis_format(body, entry_type=args.type)
         except WebInputError as error:
             if error.reason == _EMPTY_AWI_ERROR:
                 preview = message.strip().splitlines()[0] if message.strip() else "(空文字列)"
@@ -228,6 +212,7 @@ def cmd_add(
                 source=args.source,
                 cooldown_until=getattr(args, "cooldown_until", None),
                 origin_reviews=tuple(getattr(args, "origin_review", None) or ()),
+                agent_cli=is_agent_environment(),
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
             if args.type == WI_TYPE_UWI and args.question_type == QUESTION_TYPE_REPORT:
@@ -318,6 +303,7 @@ def cmd_add(
             draft_namespace=namespace,
             detailed=detailed,
             origin_reviews=tuple(getattr(args, "origin_review", None) or ()),
+            agent_cli=is_agent_environment(),
         )
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)

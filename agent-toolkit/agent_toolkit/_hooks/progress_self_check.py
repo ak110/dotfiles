@@ -32,10 +32,7 @@ _SELF_CHECK_NOTICE_BODY = (
     "通知時刻は点検結果ではない。`main-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
     "差があれば記録を更新して未達と処置を報告してください。"
 )
-_DELEGATED_NOTICE_BODY = (
-    "取得済みの完成条件の根拠と残工程を照合してください。"
-    "差・未達があれば既存の引き継ぎ記録を更新し、委譲元の判断が必要な差は直上へ通知してください。"
-)
+_DELEGATED_NOTICE_BODY = "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 
 
 type CheckStatus = Literal["clear", "waiting", "unknown", "action"]
@@ -991,7 +988,9 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     )
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
     phase_instruction = "\n工程の所要と手続きの反復はprocess-loop.mdの30分点検で確かめてください。" if is_process_loop else ""
-    text = _llm_notice(elapsed_text + previous_text + new_wis + instruction + phase_instruction + orphans, tag="notice")
+    substance = new_wis + instruction + phase_instruction + orphans
+    with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
+        text = _llm_notice(elapsed_text + previous_text + substance, tag="notice", repeat_identity=substance)
     if text and wi_snapshot is not None:
         _notice.stage_new_wi_preview(text, session_id, agent_id, wi_snapshot)
     return text or None

@@ -589,7 +589,8 @@ def test_public_progress_same_oid_split_adds_awi_or_rejects_outside(
     implemented = git_repository.git_output(repo, "rev-parse", "HEAD")
     wi_a, wi_b, outside = "20261004-044311-001.md", "20261004-044247-001.md", "20261004-044200-001.md"
     path = tmp_path / "record.md"
-    path.write_text("# 引き継ぎ\n" if handoff else _related_plan(wi_a, wi_b), encoding="utf-8")
+    if not handoff:
+        path.write_text(_related_plan(wi_a, wi_b), encoding="utf-8")
     common = [str(path), "--worktree", str(repo)]
     if handoff:
         common += ["--handoff", "--allowed-awi", wi_a, "--allowed-awi", wi_b]
@@ -597,24 +598,25 @@ def test_public_progress_same_oid_split_adds_awi_or_rejects_outside(
     def dispatch(script: str, *extra: str) -> int:
         return run_script.dispatch(argparse.Namespace(script_name=script, script_args=[*common, *extra]))
 
-    record = ("--completed-step", "実装", "--result", "成功")
+    record = () if handoff else ("--completed-step", "実装", "--result", "成功")
     assert dispatch("plan-progress", "--commit", implemented, "--previous-head", base, "--awi", wi_a, *record) == 0
     attachment = path.with_name(path.stem + ".wi-commits.jsonl")
-    saved = path.read_bytes(), attachment.read_bytes()
+    saved = attachment.read_bytes()
     replacement = tmp_path / "add.json"
     replacement.write_text(json.dumps({implemented: [{"commit": implemented, "awi": [wi_a, outside]}]}), encoding="utf-8")
     capsys.readouterr()
-    assert dispatch("plan-progress", "--rewrite-map", str(replacement), "--completed-step", "補正", "--result", "失敗") == 1
+    assert dispatch("plan-progress", "--rewrite-map", str(replacement), *record) == 1
     diagnostic = capsys.readouterr().err
     assert outside in diagnostic and "次の操作:" in diagnostic
-    assert (path.read_bytes(), attachment.read_bytes()) == saved
+    assert attachment.read_bytes() == saved
     replacement.write_text(json.dumps({implemented: [{"commit": implemented, "awi": [wi_a, wi_b]}]}), encoding="utf-8")
-    assert dispatch("plan-progress", "--rewrite-map", str(replacement), "--completed-step", "補正", "--result", "成功") == 0
+    assert dispatch("plan-progress", "--rewrite-map", str(replacement), *record) == 0
     capsys.readouterr()
     assert dispatch("plan-commits", "--awi", wi_a, "--awi", wi_b) == 0
     records = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     short = git_repository.git_output(repo, "rev-parse", "--short", implemented)
     assert {row["awi"]: row["commits"] for row in records} == {wi_a: [short], wi_b: [short]}
+    assert path.is_file() is not handoff
 
 
 @pytest.mark.parametrize("handoff", [False, True])
@@ -854,10 +856,22 @@ def test_awi_plan_records_mapping_without_changing_body(
     assert "--completed-step" in capsys.readouterr().err
     with pytest.raises(SystemExit) as error_exit:
         append_progress_log.main(
-            [str(tmp_path / "handoff.md"), "--worktree", str(repo), *record, "--awi", wi, "--handoff", "--allowed-awi", wi]
+            [
+                str(tmp_path / "handoff.md"),
+                "--worktree",
+                str(repo),
+                *record,
+                "--awi",
+                wi,
+                "--handoff",
+                "--allowed-awi",
+                wi,
+                "--completed-step",
+                "実装",
+            ]
         )
     assert error_exit.value.code == 2
-    assert "--completed-step" in capsys.readouterr().err
+    assert "--result" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

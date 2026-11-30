@@ -337,11 +337,12 @@ def relay_result(
 )
 async def send_to_user_preflight(
     checked: Annotated[bool, Field(description="PreToolUse専用。呼出元は指定しない。")] = False,
+    ready: Annotated[bool, Field(description="PreToolUse専用。未読・未回収がなければ真。")] = False,
 ) -> dict[str, Any]:
     caller = runtime_environment.current()
     if (_UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment)) or not checked:
         raise ValueError("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。")
-    return {"ready": True}
+    return {"ready": ready}
 
 
 @mcp.tool(name="send_to_user", title="ユーザー画面への本文表示", annotations=ToolAnnotations(destructive_hint=False))
@@ -367,9 +368,14 @@ async def send_to_user(
     tool_use_id = _TOOL_USE_ID.get()
     claims, error = send_misdetection.parse(misdetection)
     session_id = _manager().launcher_session_id()
-    if error or (claims and session_id and (error := send_misdetection.validate_displayed(session_id, claims))):
-        raise ValueError(error)
+    if not error and claims:
+        error = send_misdetection.validate_displayed(session_id or "", claims)
     retry = send_misdetection.retry_checks(claims)
+    if not error and retry and retry - send_misdetection.rejection_sources(session_id or "", retry, message).keys():
+        error = "同じ本文と判定の未送達記録を確認できない。"
+    if error:
+        claims, retry = [], set()
+    misdetection_warning = f"誤検出の申告は受理しなかった: {error}" if error else ""
     if (
         "response-language" not in retry
         and response_language_check.check_text(message)[0] is response_language_check.CheckOutcome.WARN
@@ -434,7 +440,11 @@ async def send_to_user(
     ):
         guidance += "\n本文は表示済みだが、誤検出の申告は記録できなかった。本文は再掲しない。"
     relayed = result.pop("warnings", None)
-    warnings = [text for text in [*(relayed if isinstance(relayed, list) else []), guidance] if isinstance(text, str) and text]
+    warnings = [
+        text
+        for text in [*(relayed if isinstance(relayed, list) else []), guidance, misdetection_warning]
+        if isinstance(text, str) and text
+    ]
     if warnings and (warning_session := _manager().launcher_session_id()):
         await run_file_operation(send_misdetection.remember_warnings, warning_session, warnings)
     if (

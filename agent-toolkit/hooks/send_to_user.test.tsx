@@ -106,6 +106,23 @@ test("送り先の案内は会話の圧縮の後に再び1回届く", async ($, 
   expect(await notified("さらに続き")).toBe(false);
 });
 
+test("送達ツールの利用可否が変わった時だけ案内を更新する", async ($, on) => {
+  mock.env(on, { AGENT_TOOLKIT_DELEGATED_SESSION: "", AGENT_TOOLKIT_OWNER_SESSION: "" });
+  on("session.surfaces", () => ({ value: ["terminal"] }));
+  const tool = "mcp__plugin_agent-toolkit_agents_server__send_to_user";
+  let registered = false;
+  on("tool.list", () => ({ value: registered ? [{ name: tool, description: "表示", mcp: true }] : [] }));
+  const contexts: string[][] = [];
+  on("prompt.submit", (_$, e) => { contexts.push([...(e.context ?? [])]); return { text: e.text }; });
+  for (const available of [false, false, true, true]) {
+    registered = available;
+    await $.prompt.submit({ text: "依頼", wait: false, origin: { kind: "composer" } });
+  }
+  expect(contexts.map((context) => context.length)).toEqual([1, 0, 1, 0]);
+  expect(contexts[0]?.[0]).toContain('source="send-to-user-search"');
+  expect(contexts[2]?.[0]).toContain('source="send-to-user-contract"');
+});
+
 for (const [message, warns] of [
   ["気付いた改善点: 対象。AWI化ステータス: 不要 被覆 既存の処置がある", false],
   ["気付いた改善点: 対象。AWI化ステータス: 不要 原因不明", true],

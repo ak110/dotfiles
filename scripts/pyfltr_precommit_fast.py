@@ -7,13 +7,17 @@ import sys
 from collections.abc import Callable, Generator
 
 import pyfltr.cli.main
-from pyfltr.command import core_, execution_slot, executor, precommit_guidance, stage_runner
+from pyfltr.command import core_, execution_slot, executor, stage_runner
 from pyfltr.config.model import command_setting
 
-_FILE_LIMIT = 8
 _SCOPED_CHECKS = frozenset(
     {
         "ruff-format",
+        "uv-sort",
+        "shfmt",
+        "shellcheck",
+        "actionlint",
+        "pinact",
         "ruff-check",
         "ty",
         "arid",
@@ -21,7 +25,11 @@ _SCOPED_CHECKS = frozenset(
         "comment-check",
         "colloquial-check",
         "agent-doc-tone",
-        "file-lines",
+        "check-templates",
+        "require-ps1-bom",
+        "writing-check-dash",
+        "dotfiles-markdown-structure",
+        "markdownlint",
         "dotfiles-test-copies",
     }
 )
@@ -31,24 +39,6 @@ _run_stages = stage_runner.run_stages
 
 def _scoped(command: str, context: core_.ExecutionBaseContext) -> bool:
     configs = (context.config, *context.subproject_configs.values())
-    if command == "sync-generated-files":
-        return all(
-            command_setting(config.values, command, "path", "") == "uv"
-            and command_setting(config.values, command, "args", [])
-            == [
-                "run",
-                "--frozen",
-                "python",
-                "-E",
-                "scripts/sync_generated_files.py",
-            ]
-            for config in configs
-            if command in config.commands
-        )
-    if command in {"prek", "pre-commit"}:
-        return precommit_guidance.is_running_under_precommit() and all(
-            config.commands[command].execution_kind == "precommit" for config in configs if command in config.commands
-        )
     return command in _SCOPED_CHECKS and all(
         command_setting(config.values, command, "pass-filenames", True) for config in configs
     )
@@ -108,10 +98,10 @@ def _split_stages(
 if __name__ == "__main__":
     sys.argv[0] = "pyfltr"
     # ディレクトリ・全体指定や広い型検査は従来のpyfltrをそのまま使う。  # pyfltr: allow-comment
-    files = sys.argv[4:]
+    files = sys.argv[5:]
     if (
-        sys.argv[1:3] == ["fast", "--disable"]
-        and 0 < len(files) <= _FILE_LIMIT
+        sys.argv[1:5] == ["run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--"]
+        and files
         and all(not name.startswith("-") and pathlib.Path(name).is_file() for name in files)
     ):
         stage_runner.run_stages = _split_stages  # type: ignore[assignment]  # ty: ignore[invalid-assignment]

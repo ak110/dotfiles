@@ -83,7 +83,7 @@ def test_final_text_needs_no_delivery(earlier: list[dict], tmp_path: pathlib.Pat
     body = "検証が終わりました。失敗はありません。"
     work = _call("Bash", "run-test", {"command": "pytest"})
     entries = [_HUMAN, _SEND_NOTICE, *earlier, work, _result("run-test"), _text(body)]
-    assert _stop(entries, tmp_path, last_assistant_message=body) == {}
+    assert not _stop(entries, tmp_path, last_assistant_message=body)
 
 
 @pytest.mark.parametrize(
@@ -193,7 +193,7 @@ def test_failed_final_delivery_after_progress_can_fall_back_to_text(tmp_path: pa
     send = _call(_SEND_TO_USER, "s2", {"message": report})
     failed = [_HUMAN, _SEND, _result(), send, _result("s2", error=True)]
     english = "The work is complete."
-    reason = _stop([*failed, _text(english)], tmp_path, last_assistant_message=english)["reason"]
+    reason = _stop([*failed, _text(english)], tmp_path, last_assistant_message=english)["systemMessage"]
     assert 'source="response-language"' in reason and "delivered_repost_gate" not in reason
     result = _stop([*failed, _text(report)], tmp_path, last_assistant_message=report)
     assert "decision" not in result
@@ -296,7 +296,7 @@ def _response(identifier: str, *entries: dict) -> list[dict]:
 
 
 @pytest.mark.parametrize("body", ["発話の理解", "Now …"])
-def test_pretooluse_notifies_once_per_response(
+def test_pretooluse_notifies_once_per_conversation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], body: str
 ) -> None:
     monkeypatch.setattr(session_state, "state_path", lambda _: tmp_path / "state.json")
@@ -313,7 +313,7 @@ def test_pretooluse_notifies_once_per_response(
         ),
         encoding="utf-8",
     )
-    for tool_use_id, expected in [("t4", True), ("t0", False), ("t5", True)]:
+    for tool_use_id, expected in [("t4", True), ("t0", False), ("t5", False)]:
         payload = {
             "session_id": "delivery-progress",
             "tool_name": "Read",
@@ -389,7 +389,7 @@ def test_pretooluse_reads_only_recent_records(tmp_path: pathlib.Path, monkeypatc
 
     monkeypatch.setattr(delivered_repost_gate.transcript, "read_transcript_bytes", record_offset)
     assert bool(delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")) is required
-    assert delivered_repost_gate.pretooluse_notice(payload, "delivery-progress") is None
+    assert bool(delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")) is required
     assert len(offsets) == 2 and all(offset > 1000 for offset in offsets)
 
 
@@ -453,7 +453,7 @@ def test_progress_report_reminds_once_without_blocking_or_editing(tmp_path, monk
         result = dispatch._decide(payload, _SEND_TO_USER, {"message": body}, "root", is_codex=False)
         assert result.allow and result.block is None
         assert result.updated_input is None
-        return result.context or ""
+        return "\n".join(result.notices)
 
     events = {"Stop": stop_context, "PreToolUse": send_context}
     first = events.pop(first_event)

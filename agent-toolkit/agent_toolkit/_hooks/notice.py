@@ -177,6 +177,8 @@ def emit_response(response: dict) -> None:
     # 出力後の記録障害を再送すると単一JSONの契約を破る。未記録の通知は次回再通知できる。
     with contextlib.suppress(Exception):
         record_delivery(output_text(response))
+        if isinstance(message := response.get("systemMessage"), str):
+            record_delivery(message)
 
 
 def resolve_notice(session_id: str, hook_id: str, cause: str, *, subject: str | None = None) -> None:
@@ -255,13 +257,35 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     if fingerprint_input is not None:
         fields.append(fingerprint_input)
     fingerprint = hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode("utf-8")).hexdigest()
+    text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag)
+    return _claim_text(session_id, key, fingerprint, text, replace=repeat_identity is not None)
+
+
+def _claim_text(session_id: str, key: str, fingerprint: str, text: str, *, replace: bool = False) -> bool:
     notices = read_state(session_id).get("notice_fingerprints", {})
     values = notices.get(key, []) if isinstance(notices, dict) else []
     if isinstance(values, list) and fingerprint in values:
         return False
-    text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag)
-    stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint, replace=repeat_identity is not None)
+    stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint, replace=replace)
     return True
+
+
+def new_notices(session_id: str, actor: str, scope: str, texts: Sequence[str]) -> list[str]:
+    """整形済みの通知も、同じ会話と呼出主体には一度だけ配送する。 pyfltr: allow-comment"""
+    unique = list(dict.fromkeys(text for text in texts if text))
+    if not session_id:
+        return unique
+    key = f"{scope}|{actor}|delivery"
+    mapping = read_state(session_id).get("notice_fingerprints", {})
+    values = mapping.get(key, []) if isinstance(mapping, dict) else []
+    delivered = set(value for value in values if isinstance(value, str)) if isinstance(values, list) else set()
+    fresh = []
+    for text in unique:
+        fingerprint = hashlib.sha256(text.encode(errors="surrogatepass")).hexdigest()
+        if fingerprint not in delivered:
+            fresh.append(text)
+            stage_delivery(text, session_id, "notice_fingerprints", key, fingerprint)
+    return fresh
 
 
 def consume_warning_blocks() -> list[str]:
@@ -321,53 +345,6 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
         return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag)
 
     return format_notice
-
-
-QUALITY_RESEND_KEY = "quality_gate_resend_by_actor"
-
-
-def consume_resend(  # noqa: PLR0913 -- 記録の区別に要る値をキーワードで受け取る
-    session_id: str, actor: str, state_key: str, text: str, *, scope: str = "", limit: int = 16
-) -> bool:
-    """同じ主体が同じ本文を再発行した時に真を返す。初回は記録して偽を返す。  pyfltr: allow-comment
-
-    遮断の解消を特定の手段（スキルの起動、資料の取得）だけに頼らず、誤検出や手段が使えない時にも進められるようにする。
-    記録は通しても消さない。同じ操作に重なる品質の遮断が`QUALITY_RESEND_KEY`を共有すれば、1回の再発行で全て通る。
-    """
-    if not session_id:
-        return False
-    fingerprint = hashlib.sha256(f"{scope}\n{text}".encode()).hexdigest()
-    repeated = False
-
-    def update(state: dict) -> dict | None:
-        nonlocal repeated
-        prior = state.get(state_key, {})
-        prior = dict(prior) if isinstance(prior, dict) else {}
-        values = [value for value in prior.get(actor, []) if isinstance(value, str)]
-        repeated = fingerprint in values
-        if repeated:
-            return None
-        prior[actor] = [*values, fingerprint][-limit:]
-        state[state_key] = prior
-        return state
-
-    if not update_state(session_id, update) and not repeated:
-        return True
-    return repeated
-
-
-def forget_resends(session_id: str, actor: str, state_key: str) -> None:
-    """遮断の条件が解消した時に、その主体の再発行の記録を消す。再発した時は初回として改めて止める。  pyfltr: allow-comment"""
-
-    def update(state: dict) -> dict | None:
-        prior = state.get(state_key)
-        if not isinstance(prior, dict) or not prior.get(actor):
-            return None
-        state[state_key] = {key: value for key, value in prior.items() if key != actor}
-        return state
-
-    if session_id:
-        update_state(session_id, update)
 
 
 def block_formatter(hook_id: str) -> Callable[..., str]:

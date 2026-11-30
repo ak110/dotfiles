@@ -19,8 +19,6 @@ from agent_toolkit._common import (
     inherited_venv,
     plugin_environment,
 )
-from agent_toolkit._common.runtime_identity import RuntimeIdentity, co_author_trailer
-from agent_toolkit._hooks.pretooluse import commit_identity, dispatch
 from agent_toolkit._testing.git_repository import git_output, init_repository, run_git
 from agent_toolkit._testing.isolation import CONFIG_DIRECTORY_ENVIRONMENT_NAMES, HOME_ENVIRONMENT_NAMES
 
@@ -111,7 +109,7 @@ def _hook_environment(tmp_path: pathlib.Path, host_environment: dict[str, str]) 
         environment.pop(name, None)
         if name in os.environ:
             environment[name] = os.environ[name]
-    for name in (*_SEARCH_KEYS[:-1], "CODEX_THREAD_ID", commit_hook_environment.CLAUDE_ACTOR_ENV):
+    for name in (*_SEARCH_KEYS[:-1], "CODEX_THREAD_ID", commit_hook_environment.HOOKS_ENV):
         environment.pop(name, None)
     environment.update(
         AGENT_TOOLKIT_RUNTIME_DATA=str(tmp_path / "runtime"),
@@ -228,24 +226,18 @@ def test_forwarded_hook_returns_its_exit_status_after_restoring_environment(
     assert (case.repository / "received").read_text(encoding="utf-8") == "before after\n"
 
 
-def _start_claude_session(root: pathlib.Path, env_file: pathlib.Path, environment: dict[str, str], *, actor: str) -> None:
+def _start_claude_session(root: pathlib.Path, env_file: pathlib.Path, environment: dict[str, str]) -> None:
     target = root / "agent_toolkit/_hooks/git_commit_msg.py"
     text = target.read_text(encoding="utf-8")
     entrypoint = 'if __name__ == "__main__":\n'
     probe_source = f"    import sys\n    if sys.argv[2] == 'commit-msg':\n        print({root.name!r}, file=sys.stderr)\n"
     target.write_text(text.replace(entrypoint, entrypoint + probe_source), encoding="utf-8")
     probe = root / "session_start.py"
-    probe.write_text(
-        "import json, sys\n"
-        "from agent_toolkit._hooks.pretooluse.commit_identity import persist_claude_commit_actor\n"
-        "persist_claude_commit_actor(json.load(sys.stdin))\n",
-        encoding="utf-8",
-    )
+    probe.touch()
     result = subprocess.run(
         [sys.executable, str(root / "scripts/launch.py"), "--persist-claude-env", probe.name],
         cwd=env_file.parent,
         env={**environment, "CLAUDE_ENV_FILE": str(env_file)},
-        input=json.dumps({"session_id": actor, "model": "claude-opus-5-5", "effort": "low"}),
         capture_output=True,
         encoding="utf-8",
         check=False,
@@ -279,7 +271,6 @@ class ClaudeSession:
     env_file: pathlib.Path
     environment: dict[str, str]
     commit: tuple[str, ...]
-    trailer: str
 
 
 @pytest.fixture(name="claude_session")
@@ -306,18 +297,12 @@ def _claude_session(
         newline="\n",
     )
     hook.chmod(0o755)
-    assert not commit_identity.commit_hook_installed(is_codex=False)
-
     stable = tmp_path / "stable root"
     _copy_distribution(stable)
     _prepare_runtime(stable, environment)
     stable_env = tmp_path / "stable.env"
-    _start_claude_session(stable, stable_env, environment, actor="stable")
-    assert commit_identity.commit_hook_installed(is_codex=False)
-    trailer = co_author_trailer(RuntimeIdentity("claude", "claude-opus-5-5", "low", "observed"))
-    return ClaudeSession(
-        repository, stable, stable_env, environment, ("commit", "--allow-empty", "-m", "試験", "-m", trailer), trailer
-    )
+    _start_claude_session(stable, stable_env, environment)
+    return ClaudeSession(repository, stable, stable_env, environment, ("commit", "--allow-empty", "-m", "試験"))
 
 
 def _install_legacy_hosts(session: ClaudeSession) -> tuple[pathlib.Path, pathlib.Path]:
@@ -335,7 +320,7 @@ def _start_temporary_session(tmp_path: pathlib.Path, session: ClaudeSession) -> 
     temporary = tmp_path / "temporary root's"
     temporary_env = tmp_path / "temporary.env"
     _copy_distribution(temporary)
-    _start_claude_session(temporary, temporary_env, session.environment, actor="temporary")
+    _start_claude_session(temporary, temporary_env, session.environment)
     return temporary, temporary_env
 
 
@@ -382,20 +367,11 @@ def test_temporary_claude_distribution_does_not_replace_other_sessions_hooks(
     assert git_output(session.repository, "rev-parse", "HEAD") == head
 
 
-def test_claude_session_hooks_preserve_original_and_legacy_hooks(tmp_path: pathlib.Path, claude_session: ClaudeSession) -> None:
+def test_claude_session_hooks_preserve_original_and_legacy_hooks(claude_session: ClaudeSession) -> None:
     session = claude_session
     legacy, codex = _install_legacy_hosts(session)
-    temporary, temporary_env = _start_temporary_session(tmp_path, session)
-
-    added = _session_git(session.repository, temporary_env, session.environment, "commit", "--allow-empty", "-m", "試験")
-    assert added.returncode == 0 and session.trailer in added.stderr
-    assert git_output(session.repository, "show", "-s", "--format=%B") == f"試験\n\n{session.trailer}"
-
-    shutil.rmtree(temporary)
-
     old_env = {
         **session.environment,
-        commit_hook_environment.CLAUDE_ACTOR_ENV: "stable",
         commit_hook_environment.HOOKS_ENV: legacy.as_posix(),
         "GIT_CONFIG_PARAMETERS": session.environment["GIT_CONFIG_PARAMETERS"]
         + " "
@@ -426,9 +402,7 @@ def test_claude_session_hooks_preserve_original_and_legacy_hooks(tmp_path: pathl
     assert git_output(session.repository, "rev-parse", "HEAD") == head
 
 
-def test_claude_session_hooks_require_environment_and_match_child_attribution(
-    claude_session: ClaudeSession, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_claude_session_hooks_require_environment(claude_session: ClaudeSession) -> None:
     session = claude_session
     head = git_output(session.repository, "rev-parse", "HEAD")
     for setup in (
@@ -442,28 +416,9 @@ def test_claude_session_hooks_require_environment_and_match_child_attribution(
         assert broken.returncode != 0 and "local-hook" not in broken.stdout + broken.stderr
     assert git_output(session.repository, "rev-parse", "HEAD") == head
 
-    child_trailer = co_author_trailer(RuntimeIdentity("claude", "claude-opus-5-5", "high", "observed"))
-    record = {
-        "tool_name": "Bash",
-        "tool_input": {"command": "git commit --allow-empty -m 試験"},
-        "cwd": str(session.repository),
-        "session_id": "stable",
-        "agent_id": "child",
-        "model": "claude-opus-5-5",
-        "effort": "high",
-    }
-    assert dispatch.main(json.dumps(record)) == 0
-    hook_output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
-    assert "permissionDecision" not in hook_output, hook_output.get("permissionDecisionReason")
-    child_command = hook_output["updatedInput"]["command"]
-    assert child_command.startswith("export AGENT_TOOLKIT_COMMIT_CLAUDE_ACTOR=stable.child\n")
-    child_commit = _session_git(session.repository, session.env_file, session.environment, command=child_command)
-    _assert_session_commit(child_commit, session.distribution)
-    assert child_trailer in git_output(session.repository, "show", "-s", "--format=%B")
-
 
 @pytest.mark.parametrize("workspace", ("pytest", fixture_commit_scope.REVIEW_HISTORY))
-def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribution(
+def test_fixture_git_keeps_existing_hook_and_format(
     tmp_path: pathlib.Path, claude_session: ClaudeSession, workspace: fixture_commit_scope.Workspace
 ) -> None:
     session = claude_session
@@ -482,7 +437,7 @@ def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribu
         assert initialized.returncode == 0, initialized.stderr
         accepted = _session_git(fixture, session.env_file, environment, *commit)
         assert accepted.returncode == 0, accepted.stderr
-        assert session.trailer not in git_output(fixture, "show", "-s", "--format=%B")
+        assert git_output(fixture, "show", "-s", "--format=%B") == "一時データ"
         head = git_output(fixture, "rev-parse", "HEAD")
 
         invalid_message = pathlib.Path(".git/invalid-message")
@@ -496,13 +451,10 @@ def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribu
         assert git_output(fixture, "rev-parse", "HEAD") == head
 
         pre_commit.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        rejected_format = _session_git(fixture, session.env_file, environment, *invalid_commit)
-        assert rejected_format.returncode != 0 and "空行" in rejected_format.stderr
-        assert git_output(fixture, "rev-parse", "HEAD") == head
-
-        ordinary = _session_git(session.repository, session.env_file, environment, *commit)
-        assert ordinary.returncode == 0 and session.trailer in ordinary.stderr
-        assert session.trailer in git_output(session.repository, "show", "-s", "--format=%B")
+        warned_format = _session_git(fixture, session.env_file, environment, *invalid_commit)
+        assert warned_format.returncode == 0 and "空行" in warned_format.stderr
+        head = git_output(fixture, "rev-parse", "HEAD")
+        assert "空行のない本文" in git_output(fixture, "show", "-s", "--format=%B")
 
         existing_hook = fixture / ".git/hooks/commit-msg"
         existing_hook.write_text("#!/bin/sh\necho fixture-hook-rejected >&2\nexit 41\n", encoding="utf-8")
@@ -512,8 +464,3 @@ def test_fixture_git_keeps_existing_hook_and_format_but_does_not_require_attribu
         assert git_output(fixture, "rev-parse", "HEAD") == head
     finally:
         fixture_commit_scope.end(scope)
-
-    existing_hook.unlink()
-    expired = _session_git(fixture, session.env_file, environment, *commit)
-    assert expired.returncode == 0 and session.trailer in expired.stderr
-    assert session.trailer in git_output(fixture, "show", "-s", "--format=%B")

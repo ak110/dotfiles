@@ -352,15 +352,6 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
         assert saved.read_text(encoding="utf-8") == message
         assert "body_ref:" in str(rejection.value)
         request.reset_mock()
-        with pytest.raises(ToolError, match="申告できる判定"):
-            await mcp_tools.mcp.call_tool(
-                "send_to_user",
-                {
-                    "message": message,
-                    "misdetection": [{"check": "authorization", "reason": "例"}],
-                },
-            )
-        request.assert_not_awaited()
         result = await mcp_tools.mcp.call_tool(
             "send_to_user",
             {
@@ -368,12 +359,6 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
                 "misdetection": [{"check": "response-language", "reason": "説明用の引用である。"}],
             },
         )
-
-        with pytest.raises(ToolError, match="未送達記録を確認できない"):
-            await mcp_tools.mcp.call_tool(
-                "send_to_user",
-                {"message": message, "misdetection": [{"check": "response-language", "reason": "説明用の引用である。"}]},
-            )
 
     assert isinstance(result, CallToolResult)
     assert result.structured_content == {"ok": True, "id": identifier}
@@ -388,3 +373,27 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
     summary = send_misdetection.summary("misdetection-mcp")
     assert "response-language: 1件" in summary
     assert str(tmp_path / "message.md") in summary
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("claim", "diagnostic"),
+    [
+        ({"check": "authorization", "reason": "例"}, "申告できる判定"),
+        ({"check": "response-language", "reason": "引用"}, "未送達記録を確認できない"),
+        ({"check": "norm_excuse_gate", "reason": "引用", "delivery_id": "a" * 32}, "申告"),
+    ],
+)
+async def test_invalid_misdetection_is_ignored_without_blocking_message(monkeypatch, claim, diagnostic):
+    identifier = "a" * 32
+    request = AsyncMock(return_value={"ok": True, "id": identifier})
+    monkeypatch.setattr(function_hook_requests, "request", request)
+    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "misdetection-warning"))
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
+    message = "元の本文を表示する。"
+    result = await mcp_tools.mcp.call_tool("send_to_user", {"message": message, "misdetection": [claim]})
+    request.assert_awaited_once_with("misdetection-warning", "send_to_user", {"message": message})
+    assert isinstance(result, CallToolResult) and result.structured_content is not None
+    assert result.structured_content["ok"] is True
+    assert diagnostic in result.structured_content["guidance"]

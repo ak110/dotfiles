@@ -30,3 +30,4 @@
 # Verified-By: <pyfltrの実行IDと結果、verifyの操作と結果、未実施ならnone>
 # Verification-Revision: <検証したtreeのOID。未実施ならnone>
 # Co-Authored-Byなどの既存のトレーラーは保つ。
+# エージェントがcommitする時は慣例として末尾に Co-Authored-By: <モデル名> / <推論量> <noreply@...> を自分で書く。

@@ -187,7 +187,7 @@ def test_send_advises_against_skipping_prevention_without_changing_input(monkeyp
     payload = {"session_id": "send-prevention"}
     result = pretooluse._decide(payload, tool, args, "send-prevention", is_codex=False)
     assert result.allow and result.block is None
-    assert ('<atk-auto source="norm_excuse_gate" kind="warn">' in (result.context or "")) == warns
+    assert any('<atk-auto source="norm_excuse_gate" kind="warn">' in item for item in result.notices) == warns
     assert result.updated_input == ({"message": body} if input_kind == "body_ref" else None)
 
 
@@ -211,7 +211,7 @@ def test_user_facing_tools_warn_without_denying_or_changing_input(tool: str, quo
 
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode", "mcp__plugin_agent-toolkit_agents_server__send_to_user"])
-def test_user_facing_warning_distinguishes_independent_calls_from_retry(tmp_path, tool: str) -> None:
+def test_user_facing_warning_does_not_repeat_same_content(tmp_path, tool: str) -> None:
     def deliver(text: str, call: str) -> bool:
         match tool:
             case "AskUserQuestion":
@@ -235,6 +235,6 @@ def test_user_facing_warning_distinguishes_independent_calls_from_retry(tmp_path
     text = "既存の条文で足りるため対策しない。"
     assert deliver(text, "call-a")
     assert not deliver(text, "call-a")
-    assert deliver(text, "call-b")
+    assert not deliver(text, "call-b")
     assert not deliver("今回は実際に通る試行を記録しました。", "call-c")
-    assert deliver(text, "call-d")
+    assert not deliver(text, "call-d")

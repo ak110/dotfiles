@@ -126,7 +126,7 @@ def test_document_template_keeps_progress_and_commit_lookup_in_handoff(
     args.script_args = [str(plan), *progress]
     before = plan.read_bytes()
     assert run_script.dispatch(args) == 1
-    assert "進捗は引き継ぎ記録へ書く" in capsys.readouterr().err
+    assert "進捗は会話や実行の原本を参照する" in capsys.readouterr().err
     assert plan.read_bytes() == before
     args.script_args = [str(plan), *mapping]
     assert run_script.dispatch(args) == 0

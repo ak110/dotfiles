@@ -12,7 +12,6 @@ import pytest
 
 from agent_toolkit._common import session_state, skill_modes
 from agent_toolkit._hooks import work_contract
-from agent_toolkit._hooks.pretooluse import agent_checks
 from agent_toolkit._testing.pretooluse_support import (
     _EXECUTE_REVIEW_TASK_NAMES,
     _additional_context,
@@ -41,12 +40,6 @@ def _run_after_skill_acquisition(
     payload: dict, env_overrides: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     return _run(payload, env_overrides)
-
-
-def _run_after_generic_reissue(payload: dict, env_overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    first = _run_after_skill_acquisition(payload, env_overrides)
-    assert "組み込みの汎用定義" in _denial_reason(first)
-    return _run(payload, env_overrides=env_overrides)
 
 
 def _denial_reason(result: subprocess.CompletedProcess[str]) -> str:
@@ -133,7 +126,7 @@ class TestAgentNameParameterAccepted:
     def test_name_parameter_does_not_block(self, tmp_path: pathlib.Path, tool_name: str, name_value: str | None) -> None:
         """`name`キーの値によらず、委譲に必要な他の条件を満たす起動はブロックされない。"""
         sid = f"agent-name-accept-{tool_name.lower()}-{repr(name_value).encode().hex()}"
-        result = _run_after_generic_reissue(
+        result = _run(
             {
                 "tool_name": tool_name,
                 "tool_input": {"subagent_type": "claude", "name": name_value, "prompt": "調査してください。"},
@@ -440,7 +433,7 @@ class TestExecuteReviewAlternateRouteAllowed:
     @pytest.mark.parametrize("task_name", _EXECUTE_REVIEW_TASK_NAMES)
     def test_codex_setting_allows_sidechain_agent(self, tmp_path: pathlib.Path, task_name: str) -> None:
         """可用性起因の代替としてClaudeによる実行へ切り替えた実行レビュー起動を遮断しない。"""
-        result = _run_after_generic_reissue(
+        result = _run(
             {
                 "tool_name": "Agent",
                 "tool_input": {"subagent_type": "general-purpose", "prompt": f"{task_name}を読んでレビューする。"},
@@ -456,7 +449,7 @@ class TestExecuteReviewAlternateRouteAllowed:
         assert "review_engine" not in result.stderr
 
     def test_claude_setting_allows_sidechain_agent(self, tmp_path: pathlib.Path) -> None:
-        result = _run_after_generic_reissue(
+        result = _run(
             {
                 "tool_name": "Agent",
                 "tool_input": {
@@ -476,7 +469,7 @@ class TestExecuteReviewAlternateRouteAllowed:
         session_id = "execute-review-main"
         env = _stage_model_env(tmp_path, "codex")
         env.update(_plan_file_state_env(tmp_path))
-        result = _run_after_generic_reissue(
+        result = _run(
             {
                 "tool_name": "Agent",
                 "tool_input": {
@@ -580,7 +573,7 @@ class TestAgentTaskLaunchIndependence:
         sid = f"missing-{tool_name.lower()}"
         plan = _make_plan_file(tmp_path / "home", f"{tool_name.lower()}-missing.md")
         env = {**_plan_file_state_env(tmp_path), **_process_loop_log_env(tmp_path)}
-        result = _run_after_generic_reissue(
+        result = _run(
             {
                 "session_id": sid,
                 "tool_name": tool_name,
@@ -606,10 +599,8 @@ class TestAgentTaskLaunchIndependence:
     )
     def test_main_launch_with_delegation_or_sidechain_passes(self, tmp_path: pathlib.Path, tool_name: str) -> None:
         env = {"TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path)}
-        allowed = _run_after_generic_reissue(
-            {"session_id": "ready", "tool_name": tool_name, "tool_input": {}}, env_overrides=env
-        )
-        sidechain = _run_after_generic_reissue(
+        allowed = _run({"session_id": "ready", "tool_name": tool_name, "tool_input": {}}, env_overrides=env)
+        sidechain = _run(
             {"session_id": "sidechain", "tool_name": tool_name, "tool_input": {}, "isSidechain": True},
             env_overrides=env,
         )
@@ -635,87 +626,16 @@ class TestAgentTaskLaunchIndependence:
         assert specific.get("permissionDecision") != "deny"
 
 
-class TestGenericAgentLaunchBlock:
-    @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-    @pytest.mark.parametrize("agent_type", ["general-purpose", "Explore", "Plan", "claude", None, ""])
-    def test_generic_definition_is_blocked_then_reissue_passes(
-        self, tmp_path: pathlib.Path, tool_name: str, agent_type: str | None
-    ) -> None:
-        tool_input = {"prompt": "https://example.com/ の本文を取得して要約する。"}
-        if agent_type is not None:
-            tool_input["subagent_type"] = agent_type
-        payload = {"session_id": f"generic-{tool_name}-{agent_type}", "tool_name": tool_name, "tool_input": tool_input}
-        env = _plan_file_state_env(tmp_path)
-        reason = _denial_reason(_run_after_skill_acquisition(payload, env_overrides=env))
-        assert f"組み込みの汎用定義`{agent_type or 'general-purpose'}`" in reason
-        assert "対応する`mode`" in reason
-        mode = "`explore`" if agent_type == "Explore" else "`delegate`または役割文書のある`task`"
-        assert f"`mode`が{mode}の`agents_server`の`start`へ発行してください" in reason
-        assert "例外は、`agents_server`の`MCP`ツールを呼べない場合" in reason
-        assert "ツール名と入力全体を変えずに再発行してよい" in reason
-        assert "`agent-basics:fetch-sources`" in reason
-        repeated = _run(payload, env_overrides=env)
-        assert repeated.returncode == 0, repeated.stderr
-        assert not repeated.stderr
-        assert "deny" not in repeated.stdout
-        assert "組み込みの汎用定義" not in _additional_context(repeated)
-        _denial_reason(_run(payload, env_overrides=env))
-
-    @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-    @pytest.mark.parametrize(
-        ("agent_type", "launch_kind"),
-        [
-            ("fork", ""),
-            ("claude-code-guide", ""),
-            ("project-reviewer", ""),
-            ("Explore", "explore"),
-            ("general-purpose", "shell"),
-            ("web-fetch", ""),
-        ],
-    )
-    def test_fork_dedicated_and_lightweight_are_not_blocked(
-        self, tmp_path: pathlib.Path, tool_name: str, agent_type: str, launch_kind: str
-    ) -> None:
-        result = _run_after_skill_acquisition(
-            {
-                "session_id": f"dedicated-{agent_type}",
-                "tool_name": tool_name,
-                "tool_input": {"subagent_type": agent_type, "prompt": "担当の作業を進める。"},
-            },
-            env_overrides={**_plan_file_state_env(tmp_path), "AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND": launch_kind},
-        )
-        assert result.returncode == 0
-        assert not result.stderr
-        assert "deny" not in result.stdout
-        assert "組み込みの汎用定義" not in _additional_context(result)
-
-    @pytest.mark.parametrize("tool_name", ["Agent", "Task"])
-    @pytest.mark.parametrize("agent_type", [None, 0, ["general-purpose"]])
-    def test_non_string_type_is_not_blocked(self, tmp_path: pathlib.Path, tool_name: str, agent_type: object) -> None:
-        result = _run_after_skill_acquisition(
-            {
-                "session_id": f"non-string-{tool_name}-{repr(agent_type).encode().hex()}",
-                "tool_name": tool_name,
-                "tool_input": {"subagent_type": agent_type, "prompt": "担当の作業を進める。"},
-            },
-            env_overrides=_plan_file_state_env(tmp_path),
-        )
-        assert result.returncode == 0
-        assert not result.stderr
-        assert "組み込みの汎用定義" not in result.stdout
-
-    @pytest.mark.parametrize("failure", ["missing-session", "unwritable-state"])
-    def test_unrecordable_reissue_passes_with_warning(self, monkeypatch, failure: str, tmp_path) -> None:
-        monkeypatch.setattr(agent_checks, "update_state", lambda *_args, **_kwargs: False)
-        payload = {"session_id": "" if failure == "missing-session" else "generic-unwritable", "tool_name": "Agent"}
-        tool_input = {"subagent_type": "Explore", "prompt": "担当の作業を進める。"}
-        for attempt in range(2):
-            result = _run({**payload, "tool_input": tool_input}, env_overrides=_plan_file_state_env(tmp_path))
-            assert result.returncode == 0 and not result.stderr
-            assert "deny" not in result.stdout
-            context = _additional_context(result)
-            if attempt == 0:
-                assert "起動は通した" in context and "`explore`" in context
+@pytest.mark.parametrize("tool_name", ["Agent", "Task"])
+def test_generic_agent_starts_on_first_call(tmp_path: pathlib.Path, tool_name: str) -> None:
+    payload = {
+        "session_id": "generic-start",
+        "tool_name": tool_name,
+        "tool_input": {"subagent_type": "Explore", "prompt": "担当の作業を進める。"},
+    }
+    result = _run(payload, env_overrides=_plan_file_state_env(tmp_path))
+    assert result.returncode == 0 and not result.stderr
+    assert "deny" not in result.stdout
 
 
 class TestWorkflowSkillInvocation:
@@ -782,7 +702,7 @@ class TestWorkflowSkillInvocation:
             },
             env_overrides=env,
         )
-        agent_result = _run_after_generic_reissue(
+        agent_result = _run(
             {
                 "tool_name": "Agent",
                 "tool_input": {"subagent_type": "general-purpose", "prompt": "調査する。"},

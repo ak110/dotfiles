@@ -280,7 +280,7 @@ def test_add_accepts_fenced_user_comment_heading_in_agent_environment(
         "review-session batch",
     ],
 )
-def test_retrospective_handoff_required_in_all_review_scopes(tmp_path, scope):
+def test_retrospective_handoff_warns_in_all_review_scopes(tmp_path, scope, capsys):
     metadata = {"scope": scope, "target_repo": "github.com/example/repo"}
     opening = "# 報告: 振り返り\n\n- 未確定: 再現しない; 検証の引き継ぎ: "
     for value in (
@@ -289,8 +289,8 @@ def test_retrospective_handoff_required_in_all_review_scopes(tmp_path, scope):
         "不要（次の振り返りで同じ型が出たら調べる）",
         "20261126-183408-001.md",
     ):
-        with pytest.raises(WebInputError, match="引き継ぎ"):
-            validate_retrospective_report(tmp_path, opening + value, metadata)
+        validate_retrospective_report(tmp_path, opening + value, metadata)
+        assert "引き継ぎ" in capsys.readouterr().err
     validate_retrospective_report(tmp_path, opening + "不要（対策の採否は原因に依存しない）（c0001）", metadata)
     validate_retrospective_report(tmp_path, "# 報告: 振り返り\n\n### 未達・持ち越し\n\n- 未確定: 記録が追記された", metadata)
     for other in ("agent-toolkit:review-session architecture", "agent-toolkit:process-wi"):
@@ -298,12 +298,13 @@ def test_retrospective_handoff_required_in_all_review_scopes(tmp_path, scope):
 
 
 @pytest.mark.parametrize("heading", ["### 未達・持ち越し", "### 未達・持ち越し  ", "### 未達・持ち越し ###"])
-def test_retrospective_handoff_ignores_equivalent_carryover_headings(tmp_path, heading):
+def test_retrospective_handoff_ignores_equivalent_carryover_headings(tmp_path, heading, capsys):
     metadata = {"scope": "agent-toolkit:review-session", "target_repo": "github.com/example/repo"}
     body = f"# 報告: 振り返り\n\n{heading}\n\n- 未確定: 追記された"
     validate_retrospective_report(tmp_path, body, metadata)
-    with pytest.raises(WebInputError, match="引き継ぎ"):
-        validate_retrospective_report(tmp_path, body + "\n\n### 他の節\n\n- 未確定: 別の問題", metadata)
+    assert not capsys.readouterr().err
+    validate_retrospective_report(tmp_path, body + "\n\n### 他の節\n\n- 未確定: 別の問題", metadata)
+    assert "引き継ぎ" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -346,11 +347,11 @@ def test_report_dry_run_and_save_check_handoff_in_effective_repo(tmp_path, monke
     for dry_run in (True, False):
         with pytest.raises(SystemExit) as result:
             atk.main([*args, *(["--dry-run"] if dry_run else [])], home=tmp_path, now=_FIXED_DT)
-        assert (result.value.code == 0) == valid
+        assert result.value.code == 0
         if not valid:
             assert "未確定の問題の引き継ぎ" in capsys.readouterr().err
         saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-        assert len(saved) == 1 + int(valid and not dry_run)
-        if valid and not dry_run:
+        assert len(saved) == 1 + int(not dry_run)
+        if not dry_run:
             parsed = frontmatter.parse_frontmatter(next(path for path in saved if path != awi).read_text(encoding="utf-8"))
             assert parsed is not None and parsed[0]["scope"] == scope

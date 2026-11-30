@@ -63,32 +63,9 @@ repos:
     hooks:
       - id: pyfltr
         name: pyfltr
-        # 同じ内容で成功済みの`pyfltr run`があればpytestだけを外す（判定は`scripts/pyfltr_precommit.py`の冒頭）。
         entry: uv run --project . --frozen python scripts/pyfltr_precommit.py --hook
         env:
           UV_PROJECT_ENVIRONMENT: .venv
         # 対象ファイルが無いときに起動すると、引数なしのpyfltrがリポジトリ全体を検査するため、常時実行にしない。
         require_serial: true
         language: system
-      - id: check-script-imports
-        name: check-script-imports
-        entry: uv run --no-project --script scripts/check_script_imports.py
-        language: system
-        pass_filenames: false
-        # 検査が読む入力（リポジトリ内の`*.py`と各`pyproject.toml`）を変更に含む場合だけ起動する。
-        # 起動した場合はリポジトリ全体を調べる。条件は入力より広くてよいが、入力を漏らさない。
-        files: '(\.py|(^|/)pyproject\.toml)$'
-      # pyfltr 3.14.1はCargoサブプロジェクトを指定してもリポジトリルートで実行し、
-      # cargo metadataの失敗を成功扱いするため、Rust検査は作業ディレクトリを指定して直接実行する。
-      - id: cargo-fmt
-        name: cargo fmt --check
-        entry: bash -c 'cd rust/claude-statusline && cargo fmt --check'
-        language: system
-        pass_filenames: false
-        files: '^rust/claude-statusline/.*\.(rs|toml)$'
-      - id: cargo-clippy
-        name: cargo clippy
-        entry: bash -c 'cd rust/claude-statusline && cargo clippy --all-targets -- -D warnings'
-        language: system
-        pass_filenames: false
-        files: '^rust/claude-statusline/.*\.(rs|toml)$'

@@ -48,9 +48,17 @@ import os
 import re
 
 from agent_toolkit._common.next_action import recover_from_failure
-from agent_toolkit._hooks.notice import begin_delivery, emit_response, informational, resolve_notice, set_warning_session_id
 
 # pylint: disable-next=wrong-import-position,import-error
+from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
+from agent_toolkit._hooks.notice import (
+    begin_delivery,
+    emit_response,
+    informational,
+    new_notices,
+    resolve_notice,
+    set_warning_session_id,
+)
 from agent_toolkit._hooks.notice import formatter as _notice_formatter  # noqa: E402
 from agent_toolkit._hooks.posttooluse import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     UTTERANCE_UNDERSTANDING_NOTICE_BODY,
@@ -235,7 +243,7 @@ def main(payload_text: str) -> int:
             )
         if self_check_notice is not None:
             harness_notices.append(self_check_notice)
-        if harness_notices := [notice for notice in harness_notices if notice]:
+        if harness_notices := new_notices(session_id, resolve_hook_agent_id(payload), "user_prompt_submit", harness_notices):
             _emit_hook_output(additional_context="\n".join(harness_notices))
         return 0
 

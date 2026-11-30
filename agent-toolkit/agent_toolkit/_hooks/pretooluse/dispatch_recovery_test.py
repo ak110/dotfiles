@@ -3,7 +3,6 @@
 # 対象tool集合の追加漏れと内部出力の分離を契約として検証する。
 # pylint: disable=protected-access
 
-import hashlib
 import json
 import os
 from types import SimpleNamespace
@@ -16,20 +15,9 @@ from mcp.types import CallToolResult
 from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
-from agent_toolkit._common.session_state import read_state, update_state
+from agent_toolkit._hooks import agents_server_session_advisor
 from agent_toolkit._hooks.pretooluse import dispatch, user_facing_checks
 from agent_toolkit._hooks.pretooluse.decision import Decision
-
-
-def _reason(payload: dict, tool: str, inputs: dict, capsys) -> str | None:
-    assert dispatch.main(json.dumps({**payload, "tool_name": tool, "tool_input": inputs})) == 0
-    captured = capsys.readouterr()
-    assert not captured.err
-    specific = json.loads(captured.out)["hookSpecificOutput"] if captured.out else {}
-    if specific.get("permissionDecision") == "deny":
-        assert specific["permissionDecisionReason"]
-        return specific["permissionDecisionReason"]
-    return None
 
 
 def _input(tool: str, text: str) -> dict:
@@ -52,123 +40,40 @@ def test_structured_denial_separates_pending_notice(capsys) -> None:
 
 
 @pytest.mark.parametrize("tool", sorted(user_facing_checks.USER_FACING_TEXT_TOOL_NAMES))
-def test_quoted_material_can_recover_with_identical_input(tool: str, capsys) -> None:
+def test_language_warns_without_resend(tool: str, capsys) -> None:
+    payload = {
+        "session_id": "language-warning",
+        "agent_id": "one",
+        "tool_name": tool,
+        "tool_input": _input(tool, "The plan needs your approval."),
+    }
+    assert dispatch.main(json.dumps(payload)) == 0
+    output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert output.get("permissionDecision") != "deny"
+    assert "日本語の説明として判定できない" in output["additionalContext"]
 
-    text = '原文: "Now the requested action has failed because the remote process no longer exists."'
-    payload = {"session_id": "recovery", "agent_id": "one"}
-    inputs = _input(tool, text)
-    first = _reason(payload, tool, inputs, capsys)
-    assert first
-    assert "引用" in first and "同一" in first
-    assert _reason(payload, tool, inputs, capsys) is None
-
-
-@pytest.mark.parametrize("tool", sorted(user_facing_checks.USER_FACING_TEXT_TOOL_NAMES))
-@pytest.mark.parametrize("intervening_read", [False, True])
-def test_recovery_uses_fingerprint_saved_before_move(tool: str, intervening_read: bool, capsys) -> None:
-    session_id = "before-language-check-move"
-    payload = {"session_id": session_id, "agent_id": "one"}
-    inputs = _input(tool, '原文: "Now the remote process no longer exists and the requested action has failed."')
-    saved_key = "response_language_retry_by_actor"
-    encoded = json.dumps([tool, inputs], sort_keys=True, ensure_ascii=False).encode()
-    saved_retry = {"one": hashlib.sha256(encoded).hexdigest(), "other": "preserve"}
-    assert update_state(session_id, lambda state: {**state, saved_key: saved_retry})
-    if intervening_read:
-        assert _reason(payload, "Read", {}, capsys) is None
-        assert read_state(session_id)[saved_key] == {"other": "preserve"}
-        assert _reason(payload, tool, inputs, capsys)
-    else:
-        assert _reason(payload, tool, inputs, capsys) is None
+    assert dispatch.main(json.dumps(payload)) == 0
+    assert not capsys.readouterr().out
 
 
-@pytest.mark.parametrize("tool", sorted(user_facing_checks.USER_FACING_TEXT_TOOL_NAMES))
-def test_own_english_explanation_remains_blocked_on_identical_retry(tool: str, capsys) -> None:
-
-    inputs = _input(tool, "Now I will explain the implementation and ask you to approve the following plan.")
-    payload = {"session_id": "recovery", "agent_id": "one"}
-    for _ in range(2):
-        assert _reason(payload, tool, inputs, capsys)
-
-
-@pytest.mark.parametrize("tool", sorted(user_facing_checks.USER_FACING_TEXT_TOOL_NAMES))
-def test_english_explanation_outside_material_remains_blocked(tool, capsys):
-
-    text = '原文: "The material is preserved." Now I will explain the implementation in English.'
-    payload = {"session_id": "mixed-material", "agent_id": "one"}
-    for _ in range(2):
-        assert _reason(payload, tool, _input(tool, text), capsys)
-
-
-@pytest.mark.parametrize("tool", sorted(user_facing_checks.USER_FACING_TEXT_TOOL_NAMES))
-def test_non_text_input_change_invalidates_recovery(tool, capsys):
-
-    text = '原文: "Now the requested action has failed because the remote process no longer exists."'
-    payload = {"session_id": "all-inputs", "agent_id": "one"}
-    inputs = _input(tool, text)
-    assert _reason(payload, tool, inputs, capsys)
-    assert _reason(payload, tool, {**inputs, "changed_argument": True}, capsys)
-
-
-def test_language_recovery_is_scoped_to_actor_tool_and_body(capsys) -> None:
-
-    text = '原文: "Now the requested action has failed because the remote process no longer exists."'
-    first = {"session_id": "boundary", "agent_id": "one"}
-    second = {"session_id": "boundary", "agent_id": "two"}
-    assert _reason(first, "ExitPlanMode", _input("ExitPlanMode", text), capsys)
-    assert _reason(second, "ExitPlanMode", _input("ExitPlanMode", text), capsys)
-    assert _reason(first, "AskUserQuestion", _input("AskUserQuestion", text), capsys)
-    assert _reason(first, "ExitPlanMode", _input("ExitPlanMode", text + "原文。 "), capsys)
-
-
-@pytest.mark.parametrize("tool", sorted(user_facing_checks.USER_FACING_TEXT_TOOL_NAMES))
-def test_intervening_operation_invalidates_recovery(tool, capsys) -> None:
-
-    text = '原文: "Now the remote process no longer exists and the requested action has failed."'
-    payload = {"session_id": "intervening", "agent_id": "one"}
-    assert _reason(payload, tool, _input(tool, text), capsys)
-    assert _reason(payload, "Read", {}, capsys) is None
-    assert _reason(payload, tool, _input(tool, text), capsys)
-
-
-def test_generic_reissues_survive_other_operations_and_are_consumed(capsys) -> None:
-    payload = {"session_id": "generic-many", "agent_id": "one"}
-    first = {"subagent_type": "Explore", "prompt": "調査する。"}
-    second = {"subagent_type": "Plan", "prompt": "計画する。"}
-    assert _reason(payload, "Agent", first, capsys)
-    assert _reason(payload, "Agent", second, capsys)
-    assert _reason(payload, "Read", {}, capsys) is None
-    assert _reason(payload, "Agent", first, capsys) is None
-    assert _reason(payload, "Agent", second, capsys) is None
-    assert _reason(payload, "Agent", first, capsys)
-    assert _reason(payload, "Agent", second, capsys)
-
-
-@pytest.mark.parametrize("difference", ["actor", "tool", "input", "session"])
-def test_generic_retry_requires_same_session_actor_tool_and_full_input(difference, capsys) -> None:
-    payload = {"session_id": "generic-scope", "agent_id": "one"}
-    inputs = {"subagent_type": "Explore", "prompt": "調査する。", "run_in_background": True}
-    assert _reason(payload, "Agent", inputs, capsys)
-    changed_payload = {**payload}
-    changed_input = {**inputs}
-    tool = "Agent"
-    if difference == "actor":
-        changed_payload["agent_id"] = "two"
-    elif difference == "session":
-        changed_payload["session_id"] = "generic-other"
-    elif difference == "tool":
-        tool = "Task"
-    else:
-        changed_input["run_in_background"] = False
-    assert _reason(changed_payload, tool, changed_input, capsys)
-    assert _reason(payload, "Agent", inputs, capsys) is None
-
-
-def test_generic_retry_retains_only_latest_32_inputs(capsys) -> None:
-    payload = {"session_id": "generic-bounded"}
-    for index in range(33):
-        assert _reason(payload, "Agent", {"prompt": f"調査{index}"}, capsys)
-    assert _reason(payload, "Agent", {"prompt": "調査32"}, capsys) is None
-    assert _reason(payload, "Agent", {"prompt": "調査0"}, capsys)
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pending", ["未回収の担当: child", None])
+async def test_preflight_returns_readiness_without_blocking(monkeypatch, capsys, pending):
+    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: pending)
+    monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
+    payload = {
+        "session_id": "preflight-readiness",
+        "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user_preflight",
+        "tool_input": {"checked": True, "ready": True},
+    }
+    assert dispatch.main(json.dumps(payload)) == 0
+    specific = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "allow"
+    assert ("未回収の担当: child" in specific.get("additionalContext", "")) is (pending is not None)
+    response = await mcp_tools.mcp.call_tool("send_to_user_preflight", specific["updatedInput"])
+    assert isinstance(response, CallToolResult)
+    assert response.structured_content == {"ready": pending is None}
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

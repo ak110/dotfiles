@@ -68,7 +68,7 @@ def register_session_tools(
         model_type: Annotated[str | None, Field(description=MODEL_TYPE_DESCRIPTION)] = None,
         handoff_from: Annotated[str | None, Field(description=HANDOFF_FROM_DESCRIPTION)] = None,
         handoff_record_only: Annotated[
-            bool, Field(description="既存の引き継ぎ記録から起動し、会話の全文を生成しない。")
+            bool, Field(description="既存の引き継ぎ記録か会話原本から起動し、会話の全文を生成しない。")
         ] = False,
         handoff_retry_failed: Annotated[
             str | None, Field(description="同じ前任の起動失敗をstart_statusで確定した後、再試行する要求のID。")

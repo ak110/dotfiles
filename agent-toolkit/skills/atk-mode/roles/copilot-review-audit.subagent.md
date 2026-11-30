@@ -20,7 +20,7 @@ startup_documents:
 
 - `pending取得結果`: `atk review-audit pending --repo <OWNER>/<REPO>`の標準出力を保存したJSONファイルの絶対パス。
   `なし`の場合は、`agent-toolkit:atk-mode/playbooks/process-wi-review-audit.md`「取得」の代替取得で監査対象を取得する。
-引き継ぎ記録には、GitHubへの返信、threadの解決、コメントの投稿、判定済みの記録を終えた対象を残し、再開時に同じ書き込みを重ねないようにする。
+再開時はGitHubの返信・thread・コメントと監査の判定原本を確認し、完了した書き込みを重ねない。
 
 対象リポジトリは起動時の`cwd`が属するGit作業ツリーのルートとし、`<OWNER>/<REPO>`はそのリポジトリのGitHub上の識別子とする。
 

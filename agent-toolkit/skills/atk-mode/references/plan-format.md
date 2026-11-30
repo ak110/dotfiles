@@ -25,7 +25,8 @@
 本文を詳細化するAWIは、計画を作る前に `atk wi edit --detail` で変更した本文を保存する（`write-plan.md`「詳細化」）。
 `wi-processing-list-check` は、一覧のWI本文をprivate-notesから読み、印が必要なAWIの印と、編集するエージェント向け文書のパス（`--agent-rule-path`）を検査する。
 `source: user` には事前の印を求めない。
-変更範囲の検証コマンド、進捗、検証結果、再開の情報、詳細化しないWIの`形式検証の判定:`の行は、引き継ぎ記録へ書く（`agent-toolkit:atk-mode/references/work-contract.md`「引き継ぎ記録」）。
+検証・再開は実行の原本を参照する。
+詳細化しないWIでは、検査が読む`形式検証の判定:`など本文にない入力だけを引き継ぎ記録へ書く。
 WI実装commitの対応は対応記録ファイル（`agent-toolkit:atk-mode/references/commit-wi-records.md`）へ保存する。
 
 実装着手後は、計画に載せたAWIの基準本文を変えない。

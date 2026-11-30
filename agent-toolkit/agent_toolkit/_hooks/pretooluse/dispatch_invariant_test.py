@@ -27,8 +27,8 @@ def test_codex_posttooluse_matcher_covers_send_to_user() -> None:
     assert any(re.fullmatch(group["matcher"], "mcp__agents_server__send_to_user") for group in hooks["PostToolUse"])
 
 
-def test_codex_question_matcher_covers_only_sync_pretooluse() -> None:
+def test_codex_does_not_hook_question_tools() -> None:
     hooks = json.loads((_PLUGIN_ROOT / "hooks/hooks.codex.json").read_text(encoding="utf-8"))["hooks"]
-    assert any(re.search(group["matcher"], "request_user_input") for group in hooks["PreToolUse"])
+    assert not any(re.search(group["matcher"], "request_user_input") for group in hooks["PreToolUse"])
     assert not any(re.search(group["matcher"], "request_user_input_async") for group in hooks["PreToolUse"])
     assert not any(re.search(group["matcher"], "request_user_input") for group in hooks["PostToolUse"])

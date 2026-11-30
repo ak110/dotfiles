@@ -20,16 +20,24 @@ import re
 import secrets
 import shutil
 import stat
+import subprocess
 import typing
 
 import psutil
 
-from agent_toolkit._atk.managed_temp import creation, paths, permissions, resources
+from agent_toolkit._atk.managed_temp import creation, git_cleanup, paths, permissions, resources
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
 from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_tree
 from agent_toolkit._atk.managed_temp.sweep_lock import persistent_lock_path, sweep_access
-from agent_toolkit._common import file_lock, plugin_root_leases, private_directory, process_identity, registry_index
+from agent_toolkit._common import (
+    file_lock,
+    plugin_root_leases,
+    private_directory,
+    process_identity,
+    registry_index,
+    session_activity,
+)
 
 _RECORD_NAME = ".sweep/last-sweep"
 _PRESSURE_RECORD_NAME = ".sweep/last-pressure"
@@ -145,17 +153,7 @@ def _now_ns(now: datetime.datetime) -> int:
 
 
 def _registered_worktree(git_file: pathlib.Path, area: pathlib.Path) -> bool:
-    try:
-        content = git_file.read_text(encoding="utf-8").strip()
-        if not content.startswith("gitdir: "):
-            return False
-        gitdir = (git_file.parent / content.removeprefix("gitdir: ")).resolve()
-        if gitdir.is_relative_to(area.resolve()) or not gitdir.is_dir():
-            return False
-        reference = (gitdir / "gitdir").read_text(encoding="utf-8").strip()
-        return bool(reference) and os.path.samefile(gitdir / reference, git_file)
-    except OSError, UnicodeError, ValueError:
-        return False
+    return git_cleanup.registered_gitdir(git_file, area) is not None
 
 
 def _inspect_tree(path: pathlib.Path, now_ns: int, times: CleanupTimes) -> tuple[int, bool, int]:
@@ -422,6 +420,8 @@ def _examine(
             if _registered_worktree(child / ".git", child):
                 return False
             for nested in child.iterdir():
+                if nested.name == OWNER_FILE:
+                    continue
                 nested_metadata = nested.lstat()
                 if paths.is_link(nested_metadata):
                     continue
@@ -462,11 +462,34 @@ def owner_token(identity: process_identity.ProcessIdentity | None = None) -> str
 def owner_alive(token: str) -> bool:
     pid_text, _, saved_id = token.strip().partition(" ")
     try:
-        process = psutil.Process(int(pid_text))
-        return process.is_running() and (not saved_id or process_identity.start_id(process) == saved_id)
+        pid = int(pid_text)
+        if not 0 < pid <= 2**31 - 1:
+            return True
+        if saved_id:
+            process_identity.ProcessIdentity.parse({"pid": pid, "create_time": 1.0, "start_id": saved_id})
+        process = psutil.Process(pid)
+        observed_id = process_identity.start_id(process) if saved_id else None
+        return (
+            process.is_running()
+            and process.status() not in {psutil.STATUS_DEAD, psutil.STATUS_ZOMBIE}
+            and (not saved_id or observed_id is None or observed_id == saved_id)
+        )
     except psutil.NoSuchProcess:
         return False
     except ValueError, psutil.Error, OSError:
+        return True
+
+
+def _marked_owner_alive(area: pathlib.Path) -> bool | None:
+    marker = area / OWNER_FILE
+    try:
+        metadata = marker.lstat()
+        if not stat.S_ISREG(metadata.st_mode) or paths.is_link(metadata):
+            return True
+        return owner_alive(marker.read_text(encoding="ascii"))
+    except FileNotFoundError:
+        return None
+    except OSError, UnicodeError:
         return True
 
 
@@ -480,13 +503,7 @@ def has_live_owner(area: pathlib.Path) -> bool:
             candidates.extend(area / entry.name for entry in children if entry.is_dir(follow_symlinks=False))
         for candidate in candidates:
             with permissions.directory(candidate) if _DESCRIPTOR_WALK else contextlib.nullcontext():
-                try:
-                    token = (candidate / OWNER_FILE).read_text(encoding="ascii")
-                except FileNotFoundError:
-                    continue
-                except OSError, UnicodeDecodeError:
-                    return True
-                if owner_alive(token):
+                if _marked_owner_alive(candidate):
                     return True
     return False
 
@@ -515,6 +532,7 @@ class _ReclaimScope(enum.Enum):
     EXPIRED = enum.auto()
     TAGGED_CACHE = enum.auto()
     CONTENTS = enum.auto()
+    WORKTREE_CONTENTS = enum.auto()
 
 
 class _PressureCandidate(typing.NamedTuple):
@@ -523,6 +541,102 @@ class _PressureCandidate(typing.NamedTuple):
     metadata: os.stat_result
     scope: _ReclaimScope
     size: int
+
+
+def _recorded_sessions() -> dict[pathlib.Path, str]:
+    return {creation.session_temp_path(path.stem): path.stem for path in session_activity.activity_directory().glob("*.json")}
+
+
+def _clean_finished_work(
+    area: pathlib.Path,
+    *,
+    has_git: bool,
+    recorded_sessions: typing.Callable[[], dict[pathlib.Path, str]],
+    references: typing.Callable[[], list[pathlib.Path] | None],
+    failed: list[tuple[pathlib.Path, str]],
+    now_ns: int,
+    times: CleanupTimes,
+) -> list[pathlib.Path]:
+    if not area.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-"):
+        return []
+    removed: list[pathlib.Path] = []
+
+    def session_finished() -> bool:
+        marked = _marked_owner_alive(area)
+        if marked is not None:
+            return not marked
+        session_id = recorded_sessions().get(area)
+        identity = session_activity.recorded_root_process(session_id) if session_id else None
+        try:
+            return identity is not None and not process_identity.ProcessIdentity.parse(identity.payload()).exists()
+        except ValueError:
+            return False
+
+    def unused(target: pathlib.Path, metadata: os.stat_result) -> bool:
+        observed = references()
+        return (
+            observed is not None
+            and not any(reference.is_relative_to(target) for reference in observed)
+            and paths.contained_target(target) == target
+            and os.path.samestat(metadata, target.lstat())
+            and not has_live_owner(area)
+            and not has_live_owner(target)
+            and not any(
+                _marked_owner_alive(parent) for parent in target.parents if parent != area and parent.is_relative_to(area)
+            )
+        )
+
+    if has_git and session_finished():
+        for directory, children, files in area.walk():
+            children[:] = [
+                name
+                for name in children
+                if name not in {".git", "quality-experiment"}
+                and not name.startswith("atk-output-")
+                and not (directory / name).is_junction()
+            ]
+            if ".git" not in files:
+                continue
+            children.clear()
+            try:
+                marker = directory / ".git"
+                if directory == area or paths.is_link(marker.lstat()):
+                    continue
+                metadata = directory.lstat()
+                if (gitdir := git_cleanup.registered_gitdir(marker, area)) is None or not unused(directory, metadata):
+                    continue
+
+                def still_unused(
+                    target: pathlib.Path = directory,
+                    expected: os.stat_result = metadata,
+                    expected_gitdir: pathlib.Path = gitdir,
+                ) -> bool:
+                    return (
+                        session_finished()
+                        and unused(target, expected)
+                        and (git_cleanup.registered_gitdir(target / ".git", area) == expected_gitdir)
+                    )
+
+                if git_cleanup.remove(directory, gitdir, still_unused):
+                    removed.append(directory)
+            except subprocess.CalledProcessError as error:
+                failed.append((directory, error.stderr.strip() if error.stderr else str(error)))
+            except (OSError, ManagedTempError, subprocess.TimeoutExpired) as error:
+                failed.append((directory, str(error)))
+
+    for verification in area.glob("pytest-verification-*"):
+        try:
+            metadata = verification.lstat()
+            if paths.is_link(metadata) or not stat.S_ISDIR(metadata.st_mode) or _marked_owner_alive(verification) is not False:
+                continue
+            _latest, registered, _size = _inspect_tree(verification, now_ns, times)
+            if not registered and unused(verification, metadata) and _marked_owner_alive(verification) is False:
+                remove_tree(verification)
+                removed.append(verification)
+        except (OSError, ManagedTempError) as error:
+            if os.path.lexists(verification):
+                failed.append((verification, _failure_reason(error)))
+    return removed
 
 
 def _clean_regenerable(
@@ -573,6 +687,7 @@ def _reclaim_space(
         failed.append((pathlib.Path(error.filename or state_root / ".sessions"), _failure_reason(error)))
         legacy_sessions = None
     references = functools.cache(resources.process_references)
+    recorded_sessions = functools.cache(_recorded_sessions)
 
     def candidate(child: pathlib.Path) -> _PressureCandidate | None:
         metadata = child.lstat()
@@ -594,9 +709,13 @@ def _reclaim_space(
             if session and after_daily_sweep:
                 return None
             latest, has_git, size = _inspect_entry(child, metadata, now_ns, times)
-            if has_git or latest >= now_ns - _PRESSURE_GRACE_NS:
+            if latest >= now_ns - _PRESSURE_GRACE_NS:
                 return None
-            if not caches_only and latest < cutoff_ns:
+            if has_git:
+                if not session or caches_only:
+                    return None
+                scope = _ReclaimScope.WORKTREE_CONTENTS
+            elif not caches_only and latest < cutoff_ns:
                 scope = _ReclaimScope.EXPIRED
             elif (
                 directory
@@ -627,7 +746,7 @@ def _reclaim_space(
     for latest, child, metadata, scope, size in candidates:
         if free >= floor:
             break
-        contents_only = scope == _ReclaimScope.CONTENTS
+        contents_only = scope in {_ReclaimScope.CONTENTS, _ReclaimScope.WORKTREE_CONTENTS}
         try:
             if contents_only and (after_daily_sweep or not stat.S_ISDIR(metadata.st_mode)):
                 continue
@@ -640,7 +759,21 @@ def _reclaim_space(
             ):
                 continue
             if contents_only:
-                removed = _clean_regenerable(child, references, failed, latest, times, now_ns)
+                removed = (
+                    _clean_finished_work(
+                        child,
+                        has_git=scope == _ReclaimScope.WORKTREE_CONTENTS,
+                        recorded_sessions=recorded_sessions,
+                        references=references,
+                        failed=failed,
+                        now_ns=now_ns,
+                        times=times,
+                    )
+                    if not caches_only
+                    else []
+                )
+                if scope == _ReclaimScope.CONTENTS:
+                    removed.extend(_clean_regenerable(child, references, failed, latest, times, now_ns))
                 if not removed:
                     continue
                 deleted.extend(removed)
@@ -784,6 +917,7 @@ def _daily_sweep(
     permission_candidates: list[pathlib.Path],
 ) -> None:
     references = functools.cache(resources.process_references)
+    recorded_sessions = functools.cache(_recorded_sessions)
     for child in _sweep_entries(temp_root, state_root):
         try:
             metadata = child.lstat()
@@ -794,7 +928,24 @@ def _daily_sweep(
         latest = None
         try:
             inspected = _inspect_entry(child, metadata, now_ns, times)
-            latest = inspected[0]
+            latest, has_git, _size = inspected
+            if (
+                child.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-")
+                and stat.S_ISDIR(metadata.st_mode)
+                and latest < now_ns - _PRESSURE_GRACE_NS
+                and not _protected(child, metadata, protected_sessions)
+            ):
+                deleted.extend(
+                    _clean_finished_work(
+                        child,
+                        has_git=has_git,
+                        recorded_sessions=recorded_sessions,
+                        references=references,
+                        failed=failed,
+                        now_ns=now_ns,
+                        times=times,
+                    )
+                )
             if _examine(
                 state_root,
                 child,

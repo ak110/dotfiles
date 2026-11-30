@@ -206,7 +206,7 @@ async def test_invalid_shared_setting_has_repair_destination_without_blocking_ch
     await expect(panel.get_by_role("radio")).to_have_count(0)
     await expect(panel.get_by_text("codex_fast_mode", exact=False)).to_be_visible()
     assert json.loads(path.read_text(encoding="utf-8")) == {"codex_fast_mode": False}
-    await nav.get_by_role("button", name="その他の設定とパス").click()
+    await nav.get_by_role("button", name="工程別モデル").click()
     row = page.locator('[data-setting="codex_fast_mode"]')
     await _open_setting(row)
     await expect(row.get_by_text("この端末のconfig.jsonに無効な値があります。", exact=False)).to_be_visible()

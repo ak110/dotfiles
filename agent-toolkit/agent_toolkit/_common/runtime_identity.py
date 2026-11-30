@@ -1,4 +1,3 @@
-import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -16,20 +15,6 @@ class RuntimeIdentity:
     def machine(self) -> str:
         return f"{self.engine}:{self.model}/{self.effort}"
 
-    def display(self, *, catalog: list[dict[str, Any]] | None = None) -> str:
-        display_model = self.model
-        for item in catalog or ():
-            model_id = item.get("model") or item.get("id")
-            if model_id != self.model:
-                continue
-            candidate = item.get("displayName") or item.get("display_name") or item.get("name")
-            if isinstance(candidate, str) and candidate:
-                display_model = candidate
-                break
-        if display_model == self.model:
-            display_model = _fallback_model_display(self.model)
-        return f"{display_model} / {self.effort.capitalize()}"
-
     def public(self) -> dict[str, str]:
         return {
             "engine": self.engine,
@@ -37,20 +22,6 @@ class RuntimeIdentity:
             "effort": self.effort,
             "source": self.source,
         }
-
-
-# Claudeの完全モデルID（`claude-opus-5-5`、日付付きの`claude-haiku-4-5-20251001`など）の系列と版。
-_CLAUDE_MODEL_ID = re.compile(r"claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?")
-
-
-def _fallback_model_display(model: str) -> str:
-    parts = model.split("-")
-    if len(parts) >= 3 and parts[0].lower() == "gpt":
-        return f"GPT-{parts[1]} {' '.join(part.capitalize() for part in parts[2:])}"
-    if (matched := _CLAUDE_MODEL_ID.fullmatch(model)) is not None:
-        family, major, minor = matched.groups()
-        return f"Claude {family.capitalize()} {major}.{minor}"
-    return model
 
 
 def observed_identity(entry: dict[str, Any], runtime: str) -> RuntimeIdentity | None:
@@ -139,22 +110,3 @@ def latest_identity(records: Any, runtime: str, *, before_line: int) -> tuple[in
         ((line, identity) for line, identity in reversed(identity_observations(records, runtime)) if line <= before_line),
         None,
     )
-
-
-def co_author_trailer(identity: RuntimeIdentity, *, catalog: list[dict[str, Any]] | None = None) -> str:
-    """観測済みidentityからcommit帰属trailerを生成する。
-
-    表示はユーザーが示した例（`Claude Opus 5.5 / High`、`GPT-6.1 Sol / Medium`）の形へそろえる。
-    """
-    if identity.source != "observed":
-        raise ValueError("commit帰属にはホストが観測した実行identityが必要です")
-    domain = (
-        "openai.com"
-        if identity.engine == "codex"
-        else "anthropic.com"
-        if identity.engine == "claude"
-        else "google.com"
-        if identity.engine == "agy"
-        else identity.engine
-    )
-    return f"Co-Authored-By: {identity.display(catalog=catalog)} <noreply@{domain}>"

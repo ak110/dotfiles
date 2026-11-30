@@ -2,29 +2,29 @@
 
 from __future__ import annotations
 
-import argparse
-import collections
 import contextlib
-import datetime
-import hashlib
-import io
-import json
 import logging
 import os
 import pathlib
-import re
-import subprocess
 import sys
-import threading
 import time
-import uuid
-from collections.abc import Callable
 from typing import Any
+lazy import argparse
+lazy import collections
+lazy import datetime
+lazy import hashlib
+lazy import io
+lazy import json
+lazy import re
+lazy import subprocess
+lazy import threading
+lazy import uuid
+lazy from collections.abc import Callable
 
-import filelock
-import psutil
+lazy import filelock
+lazy import psutil
 
-from agent_toolkit._atk import (
+lazy from agent_toolkit._atk import (
     config,
     config_settings,
     managed_temp,
@@ -35,12 +35,14 @@ from agent_toolkit._atk import (
     run_skill_batch_evidence,
     run_skill_batch_finalize,
     run_skill_batch_records,
+    run_skill_state,
+    run_skill_weekly_result,
     weekly_schedule,
 )
-from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
-from agent_toolkit._atk.managed_temp.sweep_lock import sweep_access
-from agent_toolkit._atk.wi import add, frontmatter, layout, repo, sync
-from agent_toolkit._atk.wi.constants import (
+lazy from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
+lazy from agent_toolkit._atk.managed_temp.sweep_lock import sweep_access
+lazy from agent_toolkit._atk.wi import add, frontmatter, layout, repo, sync
+lazy from agent_toolkit._atk.wi.constants import (
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -49,8 +51,8 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
-from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import (
+lazy from agent_toolkit._atk.wi.web_input import WebInputError
+lazy from agent_toolkit._common import (
     delegated_session,
     diagnostic_process,
     markdown_headings,
@@ -62,12 +64,11 @@ from agent_toolkit._common import (
     session_review_analysis,
     skill_modes,
     weekly_work,
+    windows_job,
 )
-from agent_toolkit._common.diagnostic_redaction import redact_secrets
-from agent_toolkit._common.wi_layout import DATED_NAME
-from agent_toolkit._git import command as git_command
-lazy from agent_toolkit._atk import run_skill_state, run_skill_weekly_result
-lazy from agent_toolkit._common import windows_job
+lazy from agent_toolkit._common.diagnostic_redaction import redact_secrets
+lazy from agent_toolkit._common.wi_layout import DATED_NAME
+lazy from agent_toolkit._git import command as git_command
 
 _LOG = logging.getLogger(__name__)
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]

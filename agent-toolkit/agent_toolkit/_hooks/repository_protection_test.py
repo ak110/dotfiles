@@ -58,6 +58,34 @@ def test_public_edit_and_commit_protection(
         assert json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
 
 
+@pytest.mark.parametrize(
+    ("command", "denied"),
+    [
+        ("(cd repo; cat <<EOF\n$(git commit -m test)\nEOF\n)", True),
+        ("(cd repo; cat <<EOF\n`git commit -m test`\nEOF\n)", True),
+        ("(cd repo; cat <<'EOF'\n$(git commit -m test)\nEOF\n)", False),
+        ("(cd repo; cat <<EOF\n\\$(git commit -m test)\nEOF\n)", False),
+        ('x=$(cd repo; cat <<EOF\nliteral ) "\n$(git commit -m test)\nEOF\n)', True),
+    ],
+)
+def test_commit_in_heredoc_expands_in_its_own_scope(tmp_path, monkeypatch, command, denied):
+    git.init_repository(tmp_path / "repo", origin="git@example.test:team/repo.git")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "deny"}}')
+    payload = {
+        "cwd": str(tmp_path),
+        "session_id": "repository-protection",
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+    }
+    result = _run_hook_in_process("pretooluse", payload)
+    assert result.returncode == 0 and not result.stderr
+    specific = json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
+    if denied:
+        assert "example.test/team/repoはdenyのため直接編集できない" in denial_reason(result)
+    else:
+        assert specific.get("permissionDecision") != "deny"
+
+
 @pytest.mark.parametrize("origin", [None, "https://example.test/team/repo.git"])
 def test_allowed_worktree_and_exempt_paths(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, origin: str | None) -> None:
     repository = git.init_repository(tmp_path / "repo", origin=origin, commit_message="初期履歴")

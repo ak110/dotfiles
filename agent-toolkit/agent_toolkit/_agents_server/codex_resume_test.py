@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import codex as subject
-from agent_toolkit._agents_server import codex_resume_state, notice_inbox, plugin_root, state
 from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server import notice_inbox, plugin_root, state
 from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import inherited_venv, startup_features, state_paths, task_documents
@@ -170,13 +170,13 @@ async def test_codex_turn_start_response_loss_remains_running_until_completion(
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stale_role", [None, "phase", "candidate", "precompact"])
+@pytest.mark.parametrize("stale_role", [None, "phase", "candidate"])
 async def test_codex_steer_rejection_waits_for_terminal_race_then_replies(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     stale_role: str | None,
 ) -> None:
-    async with subject.AppServerManager(root_session_id="owner" if stale_role == "precompact" else None) as manager:
+    async with subject.AppServerManager() as manager:
         client = SteerRaceClient()
 
         async def ensure_client(*_args: Any, **_kwargs: Any) -> SteerRaceClient:
@@ -195,8 +195,6 @@ async def test_codex_steer_rejection_waits_for_terminal_race_then_replies(
         send_task = asyncio.create_task(manager.send_message(session, "続行"))
         await client.steer_called.wait()
         assert send_task.done() is False
-        if stale_role == "precompact":
-            session.codex_precompact_turn_id = session.turn_id
         session.agent_message = "状態: completed"
         await manager._handle_notification(
             {
@@ -205,23 +203,12 @@ async def test_codex_steer_rejection_waits_for_terminal_race_then_replies(
                     "threadId": session.session_id,
                     "turn": {
                         "id": session.turn_id,
-                        "status": "interrupted" if stale_role == "precompact" else "completed",
+                        "status": "completed",
                         "error": None,
                     },
                 },
             }
         )
-        if stale_role == "precompact":
-            with pytest.raises(ActionableError, match="自動圧縮") as raised:
-                await send_task
-            assert "handoff_from" in _actionable_message(raised.value)
-            with pytest.raises(ActionableError, match="自動圧縮"):
-                await manager.send_message(session, "終端へ追送")
-            assert session.turn_seq == 1
-            methods = [method for method, _ in client.requests]
-            assert methods.count("turn/start") == 1
-            assert "thread/resume" not in methods
-            return
         if stale_role:
             with pytest.raises(ActionableError, match="orchestrate.*execute|現行の工程executeの候補に含まれない"):
                 await send_task
@@ -232,27 +219,6 @@ async def test_codex_steer_rejection_waits_for_terminal_race_then_replies(
         response = await send_task
         assert response["delivery"] == "reply_started"
         assert [method for method, _ in client.requests].count("thread/resume") == 1
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-async def test_expired_precompact_handoff_does_not_reopen_same_codex_thread(tmp_path: pathlib.Path) -> None:
-    async with server_manager.AgentsServerManager() as manager:
-        saved = state.SessionResumeState(
-            "thread-saved",
-            str(tmp_path),
-            "model",
-            "high",
-            "codex",
-            status="failed",
-            terminal_error='{"codexErrorInfo": "' + codex_resume_state.PRECOMPACT_HANDOFF + '"}',
-        )
-        manager.expired_sessions[saved.session_id] = saved
-        with pytest.raises(ActionableError, match="自動圧縮") as raised:
-            await manager.send_message(saved.session_id, "再開")
-        assert "handoff_from" in _actionable_message(raised.value)
-        assert manager.expired_sessions[saved.session_id] is saved
-        assert saved.session_id not in manager.sessions and saved.session_id not in manager._pending_resumes
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

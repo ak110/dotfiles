@@ -94,11 +94,10 @@ exit "$rc"
    ```
 
    commitの環境変数 `DOTFILES_PRECOMMIT_STATIC_RECORD` に保存された絶対パスを渡す。
-   indexの内容・パス・実効設定が一致する場合は確かめた静的検証だけを外し、必要なpytestを行う。
-   コメントと生成物の先行確認は保つ。
-   commitのhookは`pyfltr fast`を実行し、`develop`・`master`・`main`以外のブランチではpytestを外す。
-   統合先のブランチでも、同じ内容でpytestが成功した`pyfltr run`があればpytestを外す（判定の条件は`scripts/pyfltr_precommit.py`の冒頭）。
-   統合先のブランチで、pytestを含む実行の後にファイルを変えた場合と、commitしない差分を作業ツリーに残した場合は、hookがpytestを再び実行するため、含めない差分は先に別のcommitへ分けるか作業ツリーから外す。
+   indexの内容・パス・実効設定が一致する場合は、記録したpyfltrの検査だけを省く。
+   prekの独立したフックは実行する。
+   commitのフックはステージ済みファイルの軽量な静的検査だけを行う。
+   ブランチやdetached HEADの別にかかわらずpytestは実行せず、手順4の変更範囲の検証とCIが担う。
    commit後、初回の実行レビューへ結果を渡す前に、同じ版と対象で必要な型・lintが成功した記録を確かめる。
    その記録があれば渡す。
    `pyfltr fast`やpytestだけの成功では代用できない。

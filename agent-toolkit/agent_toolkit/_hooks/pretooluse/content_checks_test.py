@@ -68,16 +68,16 @@ class TestLanguageRewrite:
             "tool_input": {"questions": [{"question": text, "header": "確認", "options": []}]},
             "session_id": sid,
         }
-        for _ in range(2):
+        for attempt in range(2):
             result = _run(payload, env_overrides=_plan_file_state_env(tmp_path))
             assert result.returncode == 0
             assert not result.stderr
             saved = _read_session_state(tmp_path, sid)
             assert all(saved[key] == value for key, value in legacy.items())
-            if expected == 2:
+            if expected == 2 and attempt == 0:
                 specific = json.loads(result.stdout)["hookSpecificOutput"]
-                assert specific["permissionDecision"] == "deny"
-                reason = specific["permissionDecisionReason"]
+                assert specific.get("permissionDecision") != "deny"
+                reason = specific["additionalContext"]
                 assert "日本語で書き直" in reason
                 assert "識別子・コマンド・正式名" in reason
                 assert reason.rstrip().endswith("</atk-auto>")
@@ -98,10 +98,10 @@ class TestLanguageRewrite:
         assert result.returncode == 0
         assert not result.stderr
         specific = json.loads(result.stdout)["hookSpecificOutput"]
-        assert specific["permissionDecision"] == "deny"
-        assert specific["permissionDecisionReason"]
-        assert "\x1b" not in specific["permissionDecisionReason"]
-        assert "\x00" not in specific["permissionDecisionReason"]
+        assert specific.get("permissionDecision") != "deny"
+        assert specific["additionalContext"]
+        assert "\x1b" not in specific["additionalContext"]
+        assert "\x00" not in specific["additionalContext"]
 
 
 class TestGeneralBehavior:

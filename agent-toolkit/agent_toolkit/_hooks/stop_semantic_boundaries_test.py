@@ -20,8 +20,7 @@ def test_stop_leaves_question_meaning_to_agent(tmp_path, monkeypatch, text):
 
 
 @pytest.mark.parametrize("scenario", ["language", "complete"])
-def test_codex_stop_returns_blocking_results(monkeypatch, capsys, scenario):
-    """Codexの公開Stopが必要な遮断を返し、Claude専用の通知欄を送らない。"""
+def test_codex_stop_returns_nonblocking_diagnostics(monkeypatch, capsys, scenario):
     for name in ("AGENT_TOOLKIT_DELEGATED_SESSION", "AGENT_TOOLKIT_OWNER_SESSION"):
         monkeypatch.delenv(name, raising=False)
     sid = f"codex-{scenario}"
@@ -34,8 +33,8 @@ def test_codex_stop_returns_blocking_results(monkeypatch, capsys, scenario):
     if scenario == "complete":
         assert not result
     else:
-        assert result["decision"] == "block"
-        assert result["reason"]
+        assert "decision" not in result
+        assert result["systemMessage"]
     assert "hookSpecificOutput" not in result
     assert "continue" not in result
 
@@ -58,12 +57,13 @@ def test_stop_language_distinguishes_pending_async_work(tmp_path, monkeypatch, r
     elif runtime == "agy":
         payload["runtime"] = "agy"
     result = stop.evaluate(json.dumps(payload))
-    assert (result.get("decision") == "block") is (runtime != "claude" or task_type is None)
+    assert "decision" not in result
+    assert ("response-language" in str(result.get("systemMessage"))) is (runtime != "claude" or task_type is None)
     payload["stop_hook_active"] = True
-    assert stop.evaluate(json.dumps(payload)).get("decision") != "block"
+    assert "response-language" not in str(stop.evaluate(json.dumps(payload)).get("systemMessage"))
     payload["stop_hook_active"] = False
     payload["agent_id"] = "child"
-    assert stop.evaluate(json.dumps(payload)).get("decision") != "block"
+    assert "response-language" not in str(stop.evaluate(json.dumps(payload)).get("systemMessage"))
 
 
 def test_reported_background_wait_is_not_language_blocked(tmp_path, monkeypatch):
@@ -76,4 +76,4 @@ def test_reported_background_wait_is_not_language_blocked(tmp_path, monkeypatch)
         "background_tasks": [{"type": "Bash", "id": "bkfu06g1l"}],
         "last_assistant_message": "The background wait (bkfu06g1l) is running; I'll pick up results when it completes.",
     }
-    assert stop.evaluate(json.dumps(payload)).get("decision") != "block"
+    assert "response-language" not in str(stop.evaluate(json.dumps(payload)).get("systemMessage"))

@@ -2,7 +2,8 @@
 
 実装側はcommitとWIの対応を記録し、採用側はその記録から該当する実装だけを確定する。
 履歴を書き換える時は`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「WI実装commitの対応の継承」で記録を引き継ぐ。
-対応は、計画（計画が無ければ引き継ぎ記録）と同じディレクトリ、同じファイル幹（stem）の`<stem>.wi-commits.jsonl`だけに記録する。
+対応は、計画か`--handoff`で指定するMarkdownパスと同じstemの`<stem>.wi-commits.jsonl`へ記録する。
+計画なしではMarkdown本文を作る必要はない。
 書き込みは`atk run-script wi-processing-list-progress`と`atk run-script wi-processing-list-rewrite`、読み取りは`atk run-script wi-processing-list-commits`で行う。
 引数は各コマンドの`--help`で確かめ、計画、引き継ぎ記録、worktree、対応表は絶対パスで、AWIはファイル名で渡す。
 同じstemのJSONLは保存先であり、位置引数に渡さない。
@@ -14,12 +15,12 @@ WIとの対応は記録から取得し、メッセージの件名や説明文か
 1. 記録する。
    実装commitを作る前に、対応するAWIの集合と今のHEADを取得する。
    `git commit`を単独で実行して正常に終わった時だけ、作成前のHEAD、新しいHEAD、worktree、対応する全てのAWIを`atk run-script wi-processing-list-progress`へ渡す。
-   - 旧書式の計画と引き継ぎ記録では、`--completed-step`と`--result`も渡し、本文へ進捗の行を追記する。
+   - 旧書式の計画を更新する場合は`--completed-step`と`--result`も渡す。
      新書式の計画は進捗ログを持たないため、両者を省いてよく、本文を変えずに対応だけを記録する（`--rewrite-map`も同じ）。
      `atk run-script wi-processing-list-rewrite`も、新書式の計画は本文を変えずに対応だけを更新する（同コマンドの`--completed-step`と`--result`は必須のまま）。
    - 1つのcommitが複数のAWIの変更を含む場合は、全件を同じ記録へ渡す。
    - 引き継ぎ記録へは、`--handoff`と対象AWI全件の`--allowed-awi`を指定する。
-   - 公開の時点で計画なしで進行中のAWIと計画のAWIの変更を1つのcommitが含む場合は、同じ作成前HEADと新しいHEADで、計画の`related_wis`にあるAWIを計画へ、残りを引き継ぎ記録へ記録する。
+   - 計画ありと計画なしのAWIを1つのcommitが含む場合は、同じ作成前HEADと新しいHEADで、それぞれの対応記録へ割り当てる。
      手順2の取得と`commit_record`も、AWIごとに記録した側を使う。
    - レビュー修正とCI修正のcommitも全件記録する。
    - cherry-pickやfast-forwardで複数のcommitを取り込んだ場合は、操作前後のHEADで一括して記録する。
@@ -44,5 +45,5 @@ WIとの対応は記録から取得し、メッセージの件名や説明文か
    - 記録済みのcommitへAWIを足すには、旧OIDを同じOIDへ写す対応表を作る。
      `{"<旧OID>": [{"commit": "<同じOID>", "awi": [<記録後の全AWI>]}]}`を`atk run-script wi-processing-list-progress`の`--rewrite-map`へ渡す。
 3. 記録の対象を分ける。
-   実装差分なしで満たした項目、WIと関係の無いcommit、回答だけのUWIは対応の記録の対象外とし、引き継ぎ記録を根拠にcommitの指定を省く。
+   実装差分なしで満たした項目、WIと関係の無いcommit、回答だけのUWIにはcommitを割り当てない。
    計画と対応の記録は`atk wi-processing-lists commit`で保存する。

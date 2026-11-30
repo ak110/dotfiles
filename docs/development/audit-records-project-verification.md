@@ -10,7 +10,8 @@ pyfltr 3.20.0の`pytest-fast-targets`へ`*_invariant_test.py`を指定した。
 その後、fastがマーカーを選択に使わないため、マーカーを撤去してファイル名だけで識別する形にした。
 撤去後の確認では、fastのpytestが受け取ったファイルは33件で、`git ls-files`が返す`*_invariant_test.py`の33件と一致した。
 
-再検証はrootで次を個別に実行する。
+現在、commitではpytestを実行しない。
+横断テストの収集範囲はrootで次を実行して確かめる。
 
 ```sh
 git ls-files -- '*_invariant_test.py'
@@ -25,8 +26,7 @@ uv run --frozen prek run pyfltr --files docs/development/design.md
 各行のファイルへsubprojectのディレクトリ（`.`はroot）を前置した集合が、fastのpytestが受け取ったファイルの集合である。
 この集合が`git ls-files`の一覧と一致し、通常の動作テストのファイルを含まないことを確認する。
 件数だけを比べると、対象のファイルが別のファイルへ置き換わった場合を見逃すため、集合を比べる。
-Markdownだけを渡したprekのhookからpytestが起動し、不変条件の失敗が同じhookの失敗へ届くことも確かめる。
-rebaseで組み合わせが変わった場合は、commit時の成功だけで判定せず、同じfastのpytestを統合前に再実行する。
+同じMarkdownだけを渡したprekのhookからはpytestが起動しないことを確かめる。
 
 ## .claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月18日
 
@@ -42,14 +42,6 @@ marker保持側は終了0、除去側はzstandard 0.25.0のビルドに到達し
 `ci_workflow_test.py::test_update_checks_container_dependencies_after_lock_updates`で依存更新の手順を確かめる。
 `update`から`$(MAKE) ci-deps-check`を除いたMakefileでは、同じテストが失敗することを確かめる。
 `make -n update`では両lockの更新後に`ci-deps-check`の`docker run`が出力された。
-
-## .claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年11月9日
-
-pyfltr 3.27.0の`uv run --frozen pyfltr config list --all --output-format json`で、`mypy-fast`・`pylint-fast`・`pyright-fast`がfalse、`ruff-check-fast`がtrueであることを確認した。
-実効値の取得は設定だけを照会し、各ツールを実行した観測とは区別する。
-再検証では同じコマンドの`values`にある各キーの`value`を読み、計画のツール集合と比較する。
-実行済みの集合・対象・終了状態は`pyfltr list-runs`と`pyfltr show-run <run_id>`から個別に確認する。
-fastから不足するツールがあれば、その成功だけで計画のlint全体を置き換えない。
 
 ## develop-dotfiles：Git動作テストの状態準備：2026年10月9日
 

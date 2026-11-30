@@ -13,6 +13,7 @@ from agent_toolkit import atk, hook
 from agent_toolkit._common import session_state
 from agent_toolkit._hooks.pretooluse import agent_checks
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.dispatch_support import _assert_plain_pass
 from agent_toolkit._testing.dispatch_support import _existing_work_contract as _existing_work_contract
 from agent_toolkit._testing.hook_output_contract import validate_hook_output
@@ -24,9 +25,9 @@ from agent_toolkit._testing.pretooluse_support import _plan_file_state_env, _run
     [
         (
             "Bash",
-            "cat > record.md <<'EOF'\n作業記録\nEOF\npgrep -f pytest",
+            "cat > record.md <<'EOF'\n作業記録\nEOF\npkill pytest",
             "claude-code",
-            "`pgrep -f`のパターンがこのコマンド自身の本文に一致する",
+            "パターン一致によるプロセス終了",
         ),
         ("PowerShell", "atk config temporary clear", "codex", "モデル・接続設定"),
         ("exec_command", "atk config temporary clear", "codex", "モデル・接続設定"),
@@ -60,23 +61,22 @@ def test_public_shell_denial_explains_unexecuted_command(
         assert "systemMessage" not in output
 
 
-def test_public_commit_denial_keeps_commit_retry_guidance(tmp_path: pathlib.Path) -> None:
+def test_public_commit_warns_about_missing_blank_line(tmp_path: pathlib.Path) -> None:
+    git_repository.init_repository(tmp_path)
     result = _run(
         {
             "tool_name": "Bash",
             "tool_input": {"command": "git add a.md && git commit -m '件名\n本文'"},
             "cwd": str(tmp_path),
-        }
+        },
+        env_overrides={"AGENT_TOOLKIT_CONFIG_REPOSITORIES": json.dumps({str(tmp_path): {"edit": "allow"}})},
     )
 
     assert result.returncode == 0 and not result.stderr
     specific = json.loads(result.stdout)["hookSpecificOutput"]
-    assert specific["permissionDecision"] == "deny"
-    reason = specific["permissionDecisionReason"]
+    assert specific.get("permissionDecision") != "deny"
+    reason = specific["additionalContext"]
     assert "件名と本文の間の空行" in reason
-    assert reason.count("全体が実行されていない") == 1
-    assert "`git add`" in reason
-    assert "同じコマンド全体へ修正を加えて再実行してください" in reason
 
 
 def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
@@ -107,6 +107,10 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ("atk config temporary clear", True),
         ("atk config set review_model codex:sol", True),
         ("atk config set codex_worker_connections subscription", True),
+        ("cat <<EOF\n$(atk config set codex_worker_connections subscription)\nEOF", True),
+        ('cat <<EOF\n$(printf %s "$(atk config set codex_worker_connections subscription)")\nEOF', True),
+        ("cat <<'EOF'\n$(atk config set codex_worker_connections subscription)\nEOF", False),
+        ("cat <<EOF\n$(atk config set codex_fast_mode auto)\nEOF", False),
         ("atk config apply-preset codex-primary", True),
         ("atk config apply-preset --list", False),
         ("atk config apply-preset show", False),
@@ -258,63 +262,9 @@ def _question_decision(tmp_path: pathlib.Path, question: dict, **payload: str) -
 
 
 @pytest.mark.parametrize("codex", [False, True])
-def test_recommendation_review_allows_resend(tmp_path: pathlib.Path, codex: bool) -> None:
+def test_recommended_question_passes_on_first_call(tmp_path: pathlib.Path, codex: bool) -> None:
     question = {"question": "進めてよいですか？", "options": [{"label": "進める", "description": "推奨する案"}]}
     host = {"turn_id": "codex-turn", "tool_name": "request_user_input"} if codex else {}
-    assert not _question_decision(tmp_path, question, agent_id="child", **host)
-    reason = _question_decision(tmp_path, question, **host)
-    assert "recommendation_review" in reason
-    assert "確認要否の判定" in reason
-    assert "方針へ書いて" in reason
-    assert "同じ内容を送り直" in reason
-    assert not _question_decision(tmp_path, question, **host)
-    assert "recommendation_review" in _question_decision(
-        tmp_path, {**question, "question": "別の設定でも進めてよいですか？"}, **host
-    )
-    assert not _question_decision(tmp_path, {**question, "options": [{"label": "進める"}]}, **host)
-
-
-@pytest.mark.parametrize("codex", [False, True])
-@pytest.mark.parametrize(
-    "question",
-    [
-        {
-            "header": "過去の決定",
-            "question": "過去のユーザー決定（日付付き）に由来する固定の基準も、今回の見直しの対象に含めますか？",
-            "options": [{"label": "除外する（推奨）"}, {"label": "対象に含める"}],
-        },
-        {
-            "header": "処理中WI",
-            "question": "処理中の作業（自動移行の保留判定）と、自動移行の撤去が重なっています。どう扱いますか？",
-            "options": [
-                {"label": "撤去を後に回す（推奨）"},
-                {"label": "処理中の作業を止めてもらう"},
-                {"label": "撤去は今回見送る"},
-            ],
-        },
-        {
-            "header": "姉妹への適用",
-            "question": (
-                "姉妹プロジェクトへの適用は、公開後に各リポジトリ宛ての「台帳適用」AWIを自動で登録・追記する方式でよいか？"
-            ),
-            "options": [{"label": "自動でAWI化（推奨）"}, {"label": "台帳のみ（現状維持）"}],
-        },
-        {
-            "header": "方針",
-            "question": "送った方針で進めてよいですか？",
-            "options": [{"label": "この方針で進める (Recommended)"}, {"label": "修正して進める"}],
-        },
-        {
-            "header": "遡及の範囲",
-            "question": "すでに反映した姉妹プロジェクトの範囲に含めますか？",
-            "options": [{"label": "新しい変更だけ（推奨）"}, {"label": "反映済みも含める"}],
-        },
-    ],
-    ids=["past-decision", "processing-wi", "sister-project", "old-policy-form", "user-preference"],
-)
-def test_recommended_sync_question_is_blocked_once(tmp_path: pathlib.Path, codex: bool, question: dict) -> None:
-    host = {"turn_id": "codex-turn", "tool_name": "request_user_input"} if codex else {}
-    assert "recommendation_review" in _question_decision(tmp_path, question, **host)
     assert not _question_decision(tmp_path, question, **host)
 
 
@@ -332,18 +282,6 @@ def test_non_recommended_policy_alignment_and_async_pass(tmp_path: pathlib.Path)
         turn_id="codex-turn",
         tool_name="request_user_input_async",
     )
-
-
-def test_recommendation_and_quoted_english_allow_one_resend(tmp_path: pathlib.Path) -> None:
-    question = {
-        "header": "確認",
-        "question": "下の引用を使いますか？",
-        "options": [{"label": '"Which option should we choose?"', "description": "引用文を使う案（推奨）"}],
-    }
-    reason = _question_decision(tmp_path, question)
-    assert "recommendation_review" in reason
-    assert "日本語で書き直してください" in reason
-    assert not _question_decision(tmp_path, question)
 
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "request_user_input", "request_user_input_async"])

@@ -33,12 +33,14 @@ from agent_toolkit._agents_server.service_registry import RegistryForwarder
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._common import (
+    file_lock,
     inherited_venv,
     plugin_root_leases,
     private_directory,
     process_identity,
     registry_forwarding,
     runtime_environment,
+    service_distribution,
     session_registry,
 )
 from agent_toolkit._common.atomic_file import atomic_write
@@ -46,6 +48,7 @@ from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _MESSAGE = TypeAdapter(JSONRPCMessage)
+_IDLE_SECONDS = 5 * 60
 
 
 @dataclasses.dataclass
@@ -341,6 +344,9 @@ async def run(
 
     loop = asyncio.get_running_loop()
     publish_deadline = None if unpublished_grace is None else loop.time() + unpublished_grace
+    idle_since: float | None = None
+    idle_exit = contextlib.ExitStack()
+    ready = directory / f"{generation}.json"
 
     handed_over = True
     try:
@@ -360,10 +366,7 @@ async def run(
                     coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
                     runtime = coordinator.bind_runtime(service_io.Runtime(generation, target, resources))
                     with service_transport.listen(address) as listener, service_io.bind(runtime):
-                        atomic_write(
-                            directory / f"{generation}.json",
-                            json.dumps(target),
-                        )
+                        atomic_write(ready, json.dumps(target))
                         while not stop.is_set():
                             if coordinator.can_retire():
                                 for peer_state in tuple(peer_states.values()):
@@ -392,6 +395,15 @@ async def run(
                                     if not entry.get("ready") or entry.get("process") != target["process"]:
                                         break
                                     publish_deadline = None
+                                now = loop.time()
+                                if idle_since is None:
+                                    idle_since = now
+                                elif now - idle_since >= _IDLE_SECONDS:
+                                    if _lock_idle_exit(coordinator, idle_exit):
+                                        break
+                                    idle_since = now
+                            else:
+                                idle_since = None
                             accepting = asyncio.create_task(asyncio.to_thread(listener.accept))
                             stopping = asyncio.create_task(stop.wait())
                             try:
@@ -410,6 +422,7 @@ async def run(
                             finally:
                                 stopping.cancel()
                                 await asyncio.gather(stopping, return_exceptions=True)
+                            idle_since = None
                             peers.add(peer)
                             peer_states[peer] = _PeerState()
                             task = asyncio.create_task(
@@ -434,26 +447,64 @@ async def run(
                     if coordinator is not None:
                         await coordinator.start_requests.close()
     finally:
-        try:
-            await projections.close()
-        finally:
+        with idle_exit:
             try:
-                if handed_over:
-                    GenerationRegistry(directory).retire(generation, service_transport.process_identity(os.getpid()))
+                await projections.close()
             finally:
-                error = sys.exception()
-                if error is None:
-                    _LOG.info("manager closeが完了しました: scope=service")
-                logging_config.record_instance_event(
-                    "exited",
-                    outcome="normal" if error is None else "exception",
-                    exception_type=type(error).__name__ if error is not None else None,
-                    message=(
-                        diagnostic_excerpt(str(error), prefix_chars=logging_config.MESSAGE_LIMIT) if error is not None else None
-                    ),
-                )
-                session_registry.set_owner_server_instance(None)
-                logging_config.end_server_instance()
+                try:
+                    if handed_over:
+                        GenerationRegistry(directory).retire(generation, service_transport.process_identity(os.getpid()))
+                finally:
+                    error = sys.exception()
+                    if error is None:
+                        _LOG.info("manager closeが完了しました: scope=service")
+                    logging_config.record_instance_event(
+                        "exited",
+                        outcome="normal" if error is None else "exception",
+                        exception_type=type(error).__name__ if error is not None else None,
+                        message=(
+                            diagnostic_excerpt(str(error), prefix_chars=logging_config.MESSAGE_LIMIT)
+                            if error is not None
+                            else None
+                        ),
+                    )
+                    session_registry.set_owner_server_instance(None)
+                    logging_config.end_server_instance()
+
+
+def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitStack) -> bool:
+    # pyfltr: allow-comment 起動・公開と排他し、発見レコードだけを削除して受付世代は次回の起動先に残す。
+    with contextlib.ExitStack() as locks:
+        for name in ("startup.lock", "publish.lock"):
+            try:
+                handle = locks.enter_context((coordinator.directory / name).open("a+", encoding="utf-8"))
+                file_lock.acquire_lock(handle, blocking=False)
+            except OSError:
+                return False
+        current = coordinator.registry.current()
+        if (
+            current is not None
+            and current["generation"] == coordinator.generation
+            and current["process"] == coordinator.target["process"]
+        ):
+            if coordinator.has_dependent_generation():
+                return False
+            try:
+                root = pathlib.Path(current["root"])
+                source = service_distribution.source_root(root)
+                if source != root:
+                    if service_distribution.identity(root) != service_distribution.identity(source):
+                        return False
+                    if "-isolated-" not in coordinator.directory.name and service_distribution.isolated_scope(
+                        coordinator.directory, source
+                    ):
+                        return False
+                coordinator.registry.withdraw_idle(current, source)
+            except OSError, ValueError, KeyError, TypeError:
+                return False
+        cleanup.enter_context(locks.pop_all())
+        cleanup.callback((coordinator.directory / f"{coordinator.generation}.json").unlink, missing_ok=True)
+        return True
 
 
 def _finished(task: asyncio.Task[None], tasks: set[asyncio.Task[None]]) -> None:

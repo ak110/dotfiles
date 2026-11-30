@@ -186,7 +186,7 @@ def test_cmd_add_records_submitter_session_only_for_uwi(
     assert recorded == {session_id: [saved.name] if session_id == expected else [] for session_id in environment.values()}
 
 
-def test_cmd_add_rejects_missing_source_in_agent_environment(
+def test_cmd_add_fills_missing_source_in_agent_environment(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -195,14 +195,11 @@ def test_cmd_add_rejects_missing_source_in_agent_environment(
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("AI_AGENT", "1")
 
-    with pytest.raises(SystemExit) as exc_info:
-        _run_public_add(_cmd_add_args(tmp_path, "本文"), notes, _FIXED_DT, tmp_path)
+    _run_public_add(_cmd_add_args(tmp_path, "本文"), notes, _FIXED_DT, tmp_path)
 
-    assert exc_info.value.code == 1
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-    (guidance,) = [line for line in capsys.readouterr().err.splitlines() if line.startswith("次の操作:")]
-    assert "--source=add-awi-by-user" in guidance
-    assert "--source=agent" in guidance
+    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    assert "source: agent" in saved.read_text(encoding="utf-8")
+    assert "agentとして保存する" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("entry_type", ["awi", "uwi"])
@@ -234,26 +231,17 @@ def test_public_add_validates_effective_source(
     body = _AGENT_AWI_BODY if entry_type == "awi" else "変更を承認するか？"
     message = f"---\nsource: {body_source}\n---\n\n{body}" if body_source is not None else body
     args = _cmd_add_args(tmp_path, message, source=cli_source, entry_type=entry_type)
-    if accepted:
-        _run_public_add(args, notes, _FIXED_DT, tmp_path)
-    else:
-        with pytest.raises(SystemExit) as rejected:
-            _run_public_add(args, notes, _FIXED_DT, tmp_path)
-        assert rejected.value.code == 1
-        error = capsys.readouterr().err
-        assert "human" in error
-        assert "起動中の作業かスキルの名前を指定する（プラグイン接頭辞を除く。" in error
-        assert "agent" in error
-    saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
-    assert len(saved) == int(accepted)
-    if accepted:
-        parsed = frontmatter.parse_frontmatter(saved[0].read_text(encoding="utf-8"))
-        assert parsed is not None
-        assert parsed[0]["source"] == (body_source or cli_source)
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    error = capsys.readouterr().err
+    assert ("agentとして保存する" in error) is not accepted
+    (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    parsed = frontmatter.parse_frontmatter(saved.read_text(encoding="utf-8"))
+    assert parsed is not None
+    assert parsed[0]["source"] == ((body_source or cli_source) if accepted else "agent")
 
 
 @pytest.mark.parametrize("entry_type", ["awi", "uwi"])
-def test_public_add_rejects_human_source_without_partial_save(
+def test_public_add_normalizes_human_source_in_multiple_inputs(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, entry_type: str
 ) -> None:
     notes = _setup_notes(tmp_path)
@@ -264,10 +252,10 @@ def test_public_add_rejects_human_source_without_partial_save(
     second = tmp_path / "human.md"
     second.write_text(f"---\nsource: human\n---\n\n{body}", encoding="utf-8")
     args.body_file.append(str(second))
-    with pytest.raises(SystemExit) as rejected:
-        _run_public_add(args, notes, _FIXED_DT, tmp_path)
-    assert rejected.value.code == 1
-    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    saved = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+    assert len(saved) == 2
+    assert all("source: agent" in path.read_text(encoding="utf-8") for path in saved)
 
 
 @pytest.mark.parametrize("source", [None, "human"])

@@ -137,17 +137,16 @@ def test_awi_and_plan_report_same_request_section_problems(
 
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(work_dir, f"# 表題\n\n説明\n\n{defective}", source="test", dry_run=True)
-    with pytest.raises(SystemExit) as exc_info:
-        _run_public_add(args, _setup_notes(work_dir), _FIXED_DT, work_dir)
-    assert exc_info.value.code == 1
-    awi_error = capsys.readouterr().err
+    _run_public_add(args, _setup_notes(work_dir), _FIXED_DT, work_dir)
+    awi_output = capsys.readouterr()
+    assert "成功: 投入前の検証が成立した" in awi_output.out
 
     plan = _plan_fixture.request_plan(repo=work_dir.resolve())
     plan = plan.replace(_REQUEST + _EVIDENCE + _COMPLETION + _QUOTATION, defective, 1)
     plan_errors, _warnings = _check(work_dir, plan)
 
     for problem in problems:
-        assert problem in awi_error
+        assert problem in awi_output.err
         assert f"要求を書く節: {problem}" in plan_errors
 
 

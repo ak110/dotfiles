@@ -26,7 +26,6 @@ def test_repeated_calls_in_one_process_follow_input_and_session_state(
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     empty_transcript = tmp_path / "empty.jsonl"
     empty_transcript.write_text("", encoding="utf-8")
-    # 未配送の完了通知が残るtranscriptでは配送のためにターンを終え、残らないtranscriptでは何も返さない。
     # キューの記録の形は`_hooks/queued_notification_advisor_test.py`の生成と同じとする。
     notification = (
         "<task-notification>\n<task-id>repeat-task</task-id>\n"
@@ -37,14 +36,18 @@ def test_repeated_calls_in_one_process_follow_input_and_session_state(
         json.dumps({"type": "queue-operation", "operation": "enqueue", "content": notification}) + "\n", encoding="utf-8"
     )
 
-    def stop(transcript: pathlib.Path) -> dict[str, Any]:
-        output = _call_hook_in_process(monkeypatch, "stop", {"session_id": "stop-session", "transcript_path": str(transcript)})
+    def stop(transcript: pathlib.Path, session_id: str = "stop-session") -> dict[str, Any]:
+        output = _call_hook_in_process(monkeypatch, "stop", {"session_id": session_id, "transcript_path": str(transcript)})
         return cast(dict[str, Any], json.loads(output))
 
-    assert stop(queued) == {"continue": False}
-
+    warning = stop(queued)
+    assert "continue" not in warning and "decision" not in warning
+    context = warning["hookSpecificOutput"]["additionalContext"]
+    assert 'source="queued_notification_advisor" kind="warn"' in context
+    assert "repeat-task" in context
     assert stop(empty_transcript) == {}
-    assert stop(queued) == {"continue": False}
+    assert stop(queued) == {}
+    assert stop(queued, "another-session") == warning
 
 
 def test_activity_lifecycle(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

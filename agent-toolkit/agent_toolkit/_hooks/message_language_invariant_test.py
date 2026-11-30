@@ -232,18 +232,16 @@ def test_manifest_edit_warning_uses_confirmed_japanese_notice(
     assert _is_japanese_notice(context)
 
 
-@pytest.mark.parametrize("repetitions", [1, 2])
-def test_direct_response_language_block_is_japanese(repetitions: int) -> None:
+def test_direct_response_language_warning_is_japanese() -> None:
     payload = {
         "tool_name": "AskUserQuestion",
         "tool_input": {"questions": [{"question": "Which option should we choose?", "header": "確認", "options": []}]},
         "session_id": "language-block",
     }
-    for _ in range(repetitions):
-        result = _run(payload)
-        reason = _denial_reason(result)
-        assert "日本語で書き直" in reason
-        assert _is_japanese_notice(reason)
+    result = _run(payload)
+    reason = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert "日本語で書き直" in reason
+    assert _is_japanese_notice(reason)
 
 
 def test_user_prompt_context_notice_is_japanese(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

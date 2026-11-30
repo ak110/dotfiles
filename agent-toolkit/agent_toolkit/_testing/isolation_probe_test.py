@@ -103,7 +103,7 @@ def test_one_shot_probe_registers_pending_only_in_its_store(tmp_path: pathlib.Pa
 def test_isolated_development_state_applies_pytest_isolation_and_restores(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    names = ("AGENT_TOOLKIT_COMMIT_CLAUDE_ACTOR", "AGENT_TOOLKIT_RUN_SKILL_ID")
+    names = ("AGENT_TOOLKIT_COMMIT_HOOKS", "AGENT_TOOLKIT_RUN_SKILL_ID")
     for name in names:
         monkeypatch.setenv(name, "parent")
     before = dict(os.environ)

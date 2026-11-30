@@ -1,7 +1,7 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-"""install_codex_pluginsが旧versionを経過日数で回収する試験。
+"""install_codex_pluginsが旧versionを回収する試験。 pyfltr: allow-comment
 
-期待値は「後継versionの導入から7日を過ぎた旧versionを削除し、導入中・目標のversion、期間内のversion、
+期待値は「導入中・目標のversion、直近3導入版、
 稼働中のCodexの起動より後に後継が導入されたversion、使用中で移動できないversionは残す」という規則から導く。
 導入時刻は各versionの`.codex-plugin/plugin.json`のmtimeとする。
 """
@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from pytools._internal import codex_processes, install_codex_plugins
+from pytools._internal import claude_plugin_references, codex_processes, install_codex_plugins
 from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import (
     _installed_state,
@@ -52,12 +52,12 @@ def _remaining() -> set[str]:
     return {path.name for path in _cache().iterdir()}
 
 
-def test_removes_versions_retired_past_grace_period(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_keeps_three_most_recent_installs(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
-    _version("1.0.0", 30)
+    _version("1.0.0", 6)
 
-    _version("1.2.3", 25)
-    _version("1.1.0", 20)
+    _version("1.2.3", 5.5)
+    _version("1.1.0", 5.25)
 
     leftover = _cache() / ".1.2.0-restore-abcd1234"
     leftover.mkdir()
@@ -75,8 +75,10 @@ def test_removes_versions_retired_past_grace_period(plugin_env: Path, monkeypatc
 def test_keeps_installed_version_while_updating_to_target(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
     _version("1.0.0", 40)
-    _version("1.2.2", 30)
+    _version("1.1.0", 35)
+    _version("1.2.2", 38)
     _version("1.3.0", 20)
+    _version("1.4.0", 15)
     current: dict[str, Any] = {"version": "1.2.2", "enabled": True}
 
     def command(args: list[str]) -> bool:
@@ -93,7 +95,7 @@ def test_keeps_installed_version_while_updating_to_target(plugin_env: Path, monk
     install_codex_plugins.run()
 
     assert current["version"] == "1.2.3"
-    assert _remaining() == {"1.2.2", "1.3.0", "1.2.3"}
+    assert _remaining() == {"1.2.2", "1.3.0", "1.4.0", "1.2.3"}
 
 
 @pytest.mark.parametrize(
@@ -102,12 +104,16 @@ def test_keeps_installed_version_while_updating_to_target(plugin_env: Path, monk
         # 25日前に起動したCodexは、その後に現行でなくなった1.1.0を使い得る。
         # 更新ループはplugin実体を使わないため、起動時刻が古くても保持の根拠にしない。
         pytest.param(
-            (("session", 25), ("update-loop", 60)), {"1.1.0", "1.2.0", "1.2.3"}, id="session-started-before-retirement"
+            (("session", 25), ("update-loop", 60)),
+            {"1.1.0", "1.2.0", "1.2.1", "1.2.3"},
+            id="session-started-before-retirement",
         ),
         # 最も早く起動したCodex（管理daemonを含む）を基準にする。
-        pytest.param((("session", 1), ("managed-daemon", 35)), {"1.0.0", "1.1.0", "1.2.0", "1.2.3"}, id="earliest-start"),
+        pytest.param(
+            (("session", 1), ("managed-daemon", 35)), {"1.0.0", "1.1.0", "1.2.0", "1.2.1", "1.2.3"}, id="earliest-start"
+        ),
         # 起動時刻を取得できないCodexは、全versionを使い得るものとして扱う。
-        pytest.param((("session", None),), {"1.0.0", "1.1.0", "1.2.0", "1.2.3"}, id="unknown-start"),
+        pytest.param((("session", None),), {"1.0.0", "1.1.0", "1.2.0", "1.2.1", "1.2.3"}, id="unknown-start"),
     ],
 )
 def test_keeps_versions_that_running_codex_may_use(
@@ -125,7 +131,7 @@ def test_keeps_versions_that_running_codex_may_use(
         for index, (role, days_ago) in enumerate(processes)
     )
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: running)
-    for name, installed_days_ago in (("1.0.0", 40), ("1.1.0", 30), ("1.2.0", 20)):
+    for name, installed_days_ago in (("1.0.0", 40), ("1.1.0", 30), ("1.2.0", 20), ("1.2.1", 10)):
         _version(name, installed_days_ago)
 
     _run_without_update(plugin_env, monkeypatch)
@@ -133,11 +139,28 @@ def test_keeps_versions_that_running_codex_may_use(
     assert _remaining() == expected
 
 
+def test_keeps_old_version_while_a_process_refers_to_it(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
+    old = _version("1.0.0", 6)
+    for name, installed_days_ago in (("1.1.0", 5), ("1.2.0", 4), ("1.2.3", 3)):
+        _version(name, installed_days_ago)
+    process = claude_plugin_references.ReferencingProcess(42, "python", False, (str(old / "script.py"),), True)
+    monkeypatch.setattr(claude_plugin_references, "scan", lambda: (process,))
+
+    _run_without_update(plugin_env, monkeypatch)
+    assert old.is_dir()
+
+    monkeypatch.setattr(claude_plugin_references, "scan", lambda: ())
+    _run_without_update(plugin_env, monkeypatch)
+    assert _remaining() == {"1.1.0", "1.2.0", "1.2.3"}
+
+
 def test_keeps_version_in_use_and_finishes_interrupted_removal(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: ())
     locked = _version("1.0.0", 40)
     _version("1.1.0", 30)
     _version("1.2.0", 20)
+    _version("1.2.1", 10)
     original_rename = Path.rename
     original_rmtree = shutil.rmtree
 
@@ -155,13 +178,13 @@ def test_keeps_version_in_use_and_finishes_interrupted_removal(plugin_env: Path,
     monkeypatch.setattr(install_codex_plugins.shutil, "rmtree", rmtree)
     _run_without_update(plugin_env, monkeypatch)
 
-    assert _remaining() == {"1.0.0", "1.1.0~removing", "1.2.0", "1.2.3"}
+    assert _remaining() == {"1.0.0", "1.1.0~removing", "1.2.0", "1.2.1", "1.2.3"}
     assert (locked / "marker").read_text(encoding="utf-8") == "1.0.0"
 
     monkeypatch.setattr(install_codex_plugins.shutil, "rmtree", original_rmtree)
     _run_without_update(plugin_env, monkeypatch)
 
-    assert _remaining() == {"1.0.0", "1.2.0", "1.2.3"}
+    assert _remaining() == {"1.0.0", "1.2.0", "1.2.1", "1.2.3"}
 
 
 __all__ = ["plugin_env_fixture"]

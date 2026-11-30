@@ -42,22 +42,6 @@ def _set_state_directory(monkeypatch: pytest.MonkeyPatch, directory: pathlib.Pat
     monkeypatch.setenv("TMP", str(directory))
 
 
-def test_blocks_and_notifications_are_aggregated_in_check_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    _replace_checks(
-        monkeypatch,
-        {
-            "run_skill_report_gate": ("block", "報告不足"),
-            "agents_server_session_advisor": ("notify", "未観測session"),
-            "permission_denial_notice": ("block", "別の遮断"),
-        },
-    )
-
-    assert stop.evaluate("{}") == {
-        "decision": "block",
-        "reason": "報告不足\n\n別の遮断\n\n未観測session",
-    }
-
-
 def test_notifications_are_aggregated_without_block(monkeypatch: pytest.MonkeyPatch) -> None:
     _replace_checks(
         monkeypatch,
@@ -73,17 +57,6 @@ def test_notifications_are_aggregated_without_block(monkeypatch: pytest.MonkeyPa
             "hookEventName": "Stop",
             "additionalContext": "通知1\n\n通知2",
         }
-    }
-
-
-def test_yield_keeps_other_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
-    _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
-    _replace_checks(
-        monkeypatch, {"permission_denial_notice": ("notify", "自編集のwarn"), "queued_notification_advisor": ("yield", "")}
-    )
-    assert stop.evaluate("{}") == {
-        "continue": False,
-        "hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "自編集のwarn"},
     }
 
 
@@ -106,13 +79,11 @@ def bell_enabled(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Non
     ("decision", "body", "expected"),
     [
         ("approve", "", {"terminalSequence": "\a"}),
-        ("block", "継続", {"decision": "block", "reason": "継続"}),
         (
             "notify",
             "確認を続ける",
             {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "確認を続ける"}},
         ),
-        ("yield", "", {"continue": False}),
     ],
 )
 def test_stop_bell_follows_final_output(monkeypatch, decision, body, expected) -> None:
@@ -120,17 +91,6 @@ def test_stop_bell_follows_final_output(monkeypatch, decision, body, expected) -
     if decision != "approve":
         monkeypatch.setattr(stop, "pending_async_status", lambda *_args, **_kwargs: pytest.fail("不要な背景判定"))
     assert stop.evaluate(json.dumps({"session_id": "bell-after-continuing", "stop_hook_active": True})) == expected
-
-
-@pytest.mark.usefixtures("bell_enabled")
-@pytest.mark.parametrize(("status", "rings"), [("exit_requested", False), ("terminating", False), ("failed", True)])
-def test_stop_bell_follows_halt_result(monkeypatch, status, rings) -> None:
-    _replace_checks(monkeypatch, {"run_skill_report_gate": ("halt", "3")})
-    monkeypatch.setattr(stop, "_call_halt", lambda *_args: (status, "終了処理"))
-
-    result = stop.evaluate(json.dumps({"session_id": "bell-halt"}))
-
-    assert result == ({"systemMessage": "終了処理", "terminalSequence": "\a"} if rings else {"systemMessage": "終了処理"})
 
 
 @pytest.mark.usefixtures("bell_enabled")
@@ -198,29 +158,17 @@ def test_stop_bell_waits_for_transcript_async_work(tmp_path: pathlib.Path) -> No
     assert not stop.evaluate(json.dumps({"session_id": "bell-async", "transcript_path": str(transcript)}))
 
 
-@pytest.mark.parametrize("stage", ["periodic-recheck", "halt"])
-def test_internal_stop_failure_keeps_approval_and_existing_log(tmp_path, monkeypatch, capsys, stage):
+def test_internal_stop_failure_keeps_approval_and_existing_log(tmp_path, monkeypatch, capsys):
     _set_state_directory(monkeypatch, tmp_path)
     _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
-
-    def fail(*_args, **_kwargs):
-        raise OSError("終了処理の故障注入")
-
-    if stage == "periodic-recheck":
-        marker = tmp_path / "marker"
-        marker.mkdir()
-        monkeypatch.setattr(stop, "function_hook_paths", lambda *_args, **_kwargs: (marker, tmp_path / "request"))
-        expected = "periodic_recheck_error"
-    else:
-        _replace_checks(monkeypatch, {"run_skill_report_gate": ("halt", "3")})
-        module = importlib.import_module("agent_toolkit._hooks.run_skill_report_gate")
-        monkeypatch.setattr(module, "halt", fail, raising=False)
-        expected = "halt_error"
+    marker = tmp_path / "marker"
+    marker.mkdir()
+    monkeypatch.setattr(stop, "function_hook_paths", lambda *_args, **_kwargs: (marker, tmp_path / "request"))
     assert not stop.evaluate(json.dumps({"session_id": "stop-internal"}))
     captured = capsys.readouterr()
     assert not captured.out and not captured.err
     log = (tmp_path / "claude-agent-toolkit-stop-stop-internal.log").read_text(encoding="utf-8")
-    assert expected in log
+    assert "periodic_recheck_error" in log
 
 
 def _recheck_stop(monkeypatch, tmp_path, *, crons, background_tasks=(), decision=("approve", "")):
@@ -286,9 +234,8 @@ def test_all_waits_done_collects_common_task_before_turn_ends(monkeypatch, tmp_p
             ("approve", ""),
         ),
         ([_COMMON_CRON], ({"id": "b1", "type": "local_bash", "status": "running"},), ("approve", "")),
-        ([_COMMON_CRON], (), ("block", "継続")),
     ],
-    ids=["no-task", "obligation-task", "pending-background", "continued-turn"],
+    ids=["no-task", "obligation-task", "pending-background"],
 )
 def test_stop_keeps_task_without_collect_request(monkeypatch, tmp_path, crons, background_tasks, decision):
     """共通promptのtaskが無い、待機が残る、ターンが続く場合はmodを待たない。"""
@@ -320,123 +267,10 @@ def test_collect_timeout_keeps_stop_approval(monkeypatch, tmp_path):
     assert "periodic_recheck_collect_error" in log
 
 
-@pytest.mark.parametrize("delegated", [False, True])
-@pytest.mark.parametrize("decision", ["notify", "block", "codex-block", "approve"])
-def test_continuation_tells_delegate_to_rewrite_full_report(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, delegated: bool, decision: str
-) -> None:
-    _set_state_directory(monkeypatch, tmp_path)
-    if delegated:
-        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
-    _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
-    payload: dict[str, str] = {"session_id": f"continuation-{decision}-{delegated}"}
-    if decision == "codex-block":
-        # Codexは非遮断通知を配送できず、継続は遮断の`reason`だけで委譲先へ届く。
-        payload["turn_id"] = "turn"
-        _replace_checks(monkeypatch, {"response_language_advisor": ("block", "回答を書き直せ")})
-    elif decision != "approve":
-        _replace_checks(
-            monkeypatch,
-            {
-                "agents_server_session_advisor": (decision, "未観測session"),
-                "improvement_status_advisor": ("notify", "別の通知"),
-            },
-        )
-
-    result = stop.evaluate(json.dumps(payload))
-
-    text = json.dumps(result, ensure_ascii=False)
-    expected_count = 1 if delegated and decision != "approve" else 0
-
-    assert text.count("最後の応答の本文だけ") == expected_count
-    assert text.count("完了報告の全文を書き直せ") == expected_count
-    if decision == "approve":
-        assert not result
-    elif decision == "notify":
-        assert "decision" not in result
-    else:
-        assert result["decision"] == "block"
-
-
 def test_suppressed_notifications_do_not_emit_empty_context(monkeypatch: pytest.MonkeyPatch) -> None:
     _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
     _replace_checks(monkeypatch, {"permission_denial_notice": ("notify", "")})
     assert not stop.evaluate("{}")
-
-
-def test_block_below_limit_increments_count(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    _set_state_directory(monkeypatch, tmp_path)
-    _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
-    _replace_checks(monkeypatch, {"run_skill_report_gate": ("block", "報告不足")})
-    session_id = "below-limit"
-    _state_path(tmp_path, session_id).write_text(
-        json.dumps({"stop_consecutive_block_count": 6}),
-        encoding="utf-8",
-    )
-
-    result = stop.evaluate(json.dumps({"session_id": session_id, "stop_hook_active": True}))
-
-    assert result["decision"] == "block"
-    assert _read_state(tmp_path, session_id)["stop_consecutive_block_count"] == 7
-
-
-@pytest.mark.usefixtures("bell_enabled")
-def test_block_limit_approves_resets_count_and_logs_context(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    _set_state_directory(monkeypatch, tmp_path)
-    _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
-    _replace_checks(monkeypatch, {"run_skill_report_gate": ("block", "報告不足")})
-    session_id = "at-limit"
-    _state_path(tmp_path, session_id).write_text(
-        json.dumps({"stop_consecutive_block_count": 7}),
-        encoding="utf-8",
-    )
-
-    assert stop.evaluate(json.dumps({"session_id": session_id, "stop_hook_active": True})) == {"terminalSequence": "\a"}
-    assert _read_state(tmp_path, session_id)["stop_consecutive_block_count"] == 0
-    log_text = (tmp_path / f"claude-agent-toolkit-stop-{session_id}.log").read_text(encoding="utf-8")
-    assert "decision=approve_block_limit_reached" in log_text
-    assert '"blocking_checks": ["run_skill_report_gate"]' in log_text
-
-
-def test_first_block_starts_count_at_one(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    _set_state_directory(monkeypatch, tmp_path)
-    _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
-    _replace_checks(monkeypatch, {"permission_denial_notice": ("block", "別の遮断")})
-    session_id = "first-block"
-    _state_path(tmp_path, session_id).write_text(
-        json.dumps({"stop_consecutive_block_count": 5}),
-        encoding="utf-8",
-    )
-
-    result = stop.evaluate(json.dumps({"session_id": session_id, "stop_hook_active": False}))
-
-    assert result["decision"] == "block"
-    assert _read_state(tmp_path, session_id)["stop_consecutive_block_count"] == 1
-
-
-def test_approve_resets_consecutive_block_count(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    _set_state_directory(monkeypatch, tmp_path)
-    _replace_checks(monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES})
-    session_id = "approve-reset"
-    _state_path(tmp_path, session_id).write_text(
-        json.dumps({"stop_consecutive_block_count": 4}),
-        encoding="utf-8",
-    )
-
-    assert not stop.evaluate(json.dumps({"session_id": session_id, "stop_hook_active": True}))
-    assert _read_state(tmp_path, session_id)["stop_consecutive_block_count"] == 0
 
 
 def test_exception_isolated_per_check(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path) -> None:
@@ -505,13 +339,11 @@ def test_stop_evaluations_scan_transcript_once(
     [(False, False), (True, False), (False, True)],
     ids=["main", "stop-hook-active", "delegated"],
 )
-@pytest.mark.parametrize("block", [False, True])
-def test_queued_notifications_yield_without_overriding_block(
+def test_queued_notifications_warn_without_discarding_answer(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     stop_hook_active: bool,
     delegated: bool,
-    block: bool,
 ) -> None:
     _set_state_directory(monkeypatch, tmp_path)
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
@@ -521,8 +353,6 @@ def test_queued_notifications_yield_without_overriding_block(
     else:
         monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     _replace_checks(monkeypatch, {"user_response_advisor": ("notify_user", "ユーザー宛て通知")})
-    if block:
-        _replace_checks(monkeypatch, {"permission_denial_notice": ("block", "別の遮断")})
     _background_tasks._PENDING_ASYNC_WORK_CACHE.clear()  # pylint: disable=protected-access
     _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access
     output_file = str(tmp_path / "tasks" / "b6n4gipz5.output")
@@ -549,44 +379,21 @@ def test_queued_notifications_yield_without_overriding_block(
     result = stop.evaluate(payload)
 
     assert result["systemMessage"] == "ユーザー宛て通知"
-    if block:
-        assert result["decision"] == "block"
-        reason = result["reason"]
-        assert isinstance(reason, str)
-        assert "別の遮断" in reason
-        assert output_file in reason
-        assert "continue" not in result
-    else:
-        assert result == {"continue": False, "systemMessage": "ユーザー宛て通知"}
-        state = _read_state(tmp_path, "queued-stop")
-        assert not state.get("queued_notification_notified_ids")
-        assert not state.get("warn_notice_counts")
-
-
-@pytest.mark.parametrize(
-    ("ending", "blocked"),
-    [("", True), (COMPLETION_ENDING, False), (COMPLETION_ENDING + "\n\n", False), (COMPLETION_ENDING + "\n補足", True)],
-)
-def test_stop_checks_completion_ending(ending, blocked):
-    body = "## 作業完了報告\n検証を終えた。\n\n" + ending
-    result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
-    if blocked:
-        assert result["decision"] == "block"
-        assert COMPLETION_ENDING in str(result["reason"])
-    else:
-        assert not result
+    assert "decision" not in result and "continue" not in result
+    assert output_file in str(result["hookSpecificOutput"])
+    assert output_file not in str(stop.evaluate(payload))
 
 
 def test_stop_checks_pending_delegation_before_plain_completion(monkeypatch):
     monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: "未回収の担当がいる。")
     body = "## 作業完了報告\n検証を終えた。\n\n" + COMPLETION_ENDING
     result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
-    assert result["decision"] == "block"
-    assert "未回収の担当がいる。" in str(result["reason"])
+    assert "decision" not in result
+    assert "未回収の担当がいる。" in str(result["hookSpecificOutput"])
 
 
 @pytest.mark.parametrize("broken", ["delegation", "clock"])
-def test_public_stop_checks_completion_ending_even_if_observation_fails(monkeypatch, broken):
+def test_public_stop_allows_report_without_fixed_ending_even_if_observation_fails(monkeypatch, broken):
     def unavailable(*_args):
         raise PermissionError("試験用の参照障害")
 
@@ -604,9 +411,7 @@ def test_public_stop_checks_completion_ending_even_if_observation_fails(monkeypa
     )
     assert result.returncode == 0 and not result.stderr
     response = json.loads(result.stdout or "{}")
-    assert response.get("decision") == "block"
-    assert "固定文がない" in response["reason"]
-    assert COMPLETION_ENDING in response["reason"]
+    assert "decision" not in response and "continue" not in response
 
 
 def test_stop_warns_about_unverified_clock_claim_in_plain_completion():
@@ -622,7 +427,6 @@ def test_stop_warns_about_unverified_clock_claim_in_plain_completion():
     ("case", "approved"),
     [
         ("clear", True),
-        ("blocked", False),
         ("background", False),
         ("unrelated", False),
         ("repl", True),
@@ -639,8 +443,6 @@ def test_stop_completion_exit_verdict(case, approved, monkeypatch, tmp_path):
     _replace_checks(
         monkeypatch, {name: ("approve", "") for name in stop.CHECK_MODULE_NAMES if name != "completion_report_gate"}
     )
-    if case == "blocked":
-        _replace_checks(monkeypatch, {"run_skill_report_gate": ("block", "作業が残っている")})
     state = completion_exit.state_path(launch, root=tmp_path)
     assert state is not None
     state.parent.mkdir()

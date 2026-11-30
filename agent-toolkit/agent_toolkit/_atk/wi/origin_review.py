@@ -6,9 +6,9 @@ import pathlib
 import re
 from collections.abc import Sequence
 
+from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import frontmatter, headings
 from agent_toolkit._atk.wi.constants import WI_TYPE_AWI
-from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._plan.structure import REQUEST_H2_QUOTATION
 
 _NEXT = "独立した検収者が原文とこの版の原稿を照合し、合格した検収結果の絶対パスを--origin-reviewへ指定する"
@@ -86,7 +86,7 @@ def _verify_record(record: dict[str, object], draft: str, body: str) -> None:
             raise ValueError(f"範囲語 {marker!r} の原稿行を特定できない")
 
 
-def require(
+def warn(
     draft: str,
     *,
     body: str,
@@ -122,4 +122,4 @@ def require(
                 return
         raise ValueError("この版の原稿に対応する検収結果が無い")
     except (ValueError, OSError) as error:
-        raise WebInputError(f"原要求の検収が不成立: {error}", next_action=_NEXT) from error
+        outcome.report_warning(f"原要求の検収が不成立: {error}", next_action=_NEXT)
