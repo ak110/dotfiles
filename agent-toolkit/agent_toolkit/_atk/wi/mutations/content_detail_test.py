@@ -89,9 +89,10 @@ def _hold_entry(notes: pathlib.Path, header: str) -> pathlib.Path:
     [
         ("source: process-wi\ndetailed: true\n", True),
         ("source: implement\n", True),
+        ("source: implement\ndetailed: true\n", True),
         ("source: add-awi-by-user\n", False),
     ],
-    ids=["detailed", "implement", "add-awi-by-user"],
+    ids=["detailed", "implement", "implement-detailed", "add-awi-by-user"],
 )
 def test_hold_awi_body_freeze(agent_env: pathlib.Path, tmp_path: pathlib.Path, header: str, frozen: bool) -> None:
     path = _hold_entry(agent_env, header)
@@ -104,6 +105,21 @@ def test_hold_awi_body_freeze(agent_env: pathlib.Path, tmp_path: pathlib.Path, h
     else:
         assert (exc_info.value.code or 0) == 0
         assert "置換" in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("header", ["source: implement\n", "source: implement\ndetailed: true\n"], ids=["plain", "detailed"])
+def test_hold_implement_merge_update_is_accepted(agent_env: pathlib.Path, tmp_path: pathlib.Path, header: str) -> None:
+    path = _hold_entry(agent_env, header)
+    merge_update = "---\ntype: awi\nmerge_branch: feat/example\n---\n\n# 本文\n"
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(_edit_body_args(tmp_path, "fb-001.md", merge_update), home=tmp_path)
+
+    parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    assert (exc_info.value.code or 0) == 0
+    assert parsed[0]["state"] == "hold"
+    assert parsed[0]["merge_branch"] == "feat/example"
 
 
 def test_processing_merge_update_is_accepted(
