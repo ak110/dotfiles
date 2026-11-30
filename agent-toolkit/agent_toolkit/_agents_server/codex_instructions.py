@@ -220,13 +220,7 @@ class CodexInstructionsMixin:
                 "agents_server": {
                     "command": "uv",
                     "args": [
-                        "run",
-                        "--no-cache",
-                        "--no-config",
-                        "--no-project",
-                        "--python",
-                        "3.15",
-                        "python",
+                        *plugin_environment.launch_uv_arguments(plugin_root)[1:],
                         str(plugin_root / "scripts" / "launch.py"),
                         "agent_toolkit/agents_server_mcp.py",
                     ],

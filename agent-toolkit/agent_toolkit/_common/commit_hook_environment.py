@@ -16,7 +16,9 @@ _CLAUDE_UV_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_UV"
 
 _LAUNCHER = "scripts/launch.py"
 _TARGET = "agent_toolkit/_hooks/git_commit_msg.py"
-_UV_ARGUMENTS = ("run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python")
+# plugin_environment.LAUNCH_UV_CACHEと同じ専用キャッシュ。相手がこのモジュールを読むため複写する。  # pyfltr: allow-comment
+_LAUNCH_UV_CACHE = ".launch-uv-cache"
+_UV_ARGUMENTS = ("--no-config", "--no-project", "--python", "3.15", "python")
 
 
 def message_precheck_command(python: str, arguments: Sequence[str]) -> list[str] | None:
@@ -103,7 +105,8 @@ def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> di
 def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
     uv = _validate_installation(directory, root).absolute()
     runner = (
-        f'"${{{_CLAUDE_UV_ENV}:?}}" {shlex.join(_UV_ARGUMENTS)} '
+        f'"${{{_CLAUDE_UV_ENV}:?}}" run --cache-dir "${{{_CLAUDE_ROOT_ENV}:?}}/{_LAUNCH_UV_CACHE}" '
+        f"{shlex.join(_UV_ARGUMENTS)} "
         f'"${{{_CLAUDE_ROOT_ENV}:?}}/{_LAUNCHER}" "${{{_CLAUDE_ROOT_ENV}:?}}/{_TARGET}" ' + shlex.quote(directory.as_posix())
     )
     _install(directory, runner)
@@ -122,7 +125,16 @@ def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
 def install(directory: pathlib.Path, root: pathlib.Path) -> bool:
     uv = _validate_installation(directory, root)
     runner = shlex.join(
-        [uv.as_posix(), *_UV_ARGUMENTS, (root / _LAUNCHER).as_posix(), (root / _TARGET).as_posix(), directory.as_posix()]
+        [
+            uv.as_posix(),
+            "run",
+            "--cache-dir",
+            (root / _LAUNCH_UV_CACHE).as_posix(),
+            *_UV_ARGUMENTS,
+            (root / _LAUNCHER).as_posix(),
+            (root / _TARGET).as_posix(),
+            directory.as_posix(),
+        ]
     )
     return _install(directory, runner)
 

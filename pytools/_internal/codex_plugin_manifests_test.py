@@ -250,7 +250,8 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                 "command": "uv",
                 "args": [
                     "run",
-                    "--no-cache",
+                    "--cache-dir",
+                    "./.launch-uv-cache",
                     "--no-config",
                     "--no-project",
                     "--python",

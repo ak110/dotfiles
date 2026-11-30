@@ -93,7 +93,7 @@ def test_launcher_uses_same_environment_in_directory_with_virtualenv(
     selected = plugin_environment.project_environment(root, environment)
     venv.EnvBuilder(with_pip=False, symlinks=False).create(selected)
     plugin_environment.publish_prepared_environment(root, environment)
-    command = [uv, "run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python"]
+    command = [uv, *plugin_environment.launch_uv_arguments(root)[1:]]
     chosen = subprocess.run(
         [*command, "-c", "import sys; print(sys.executable)"],
         cwd=caller,
@@ -119,6 +119,68 @@ def test_launcher_uses_same_environment_in_directory_with_virtualenv(
         )
         assert result.returncode == 0, result.stderr
         assert pathlib.Path(result.stdout.strip()) == selected
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uvのキャッシュロックをfcntlで保持して再現する")
+def test_outer_launch_does_not_wait_for_uv_cache_cleanup(
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
+) -> None:
+    """更新後の整理がuvの通常キャッシュを全消去して排他している間も、外側の起動は待たずに完走する。
+
+    整理の独立プロセスは全消去を最長600秒続け、通常キャッシュを使うuvの操作はその間ロックを待つ。
+    外側の起動は配布rootの専用キャッシュを使い、起動ごとに一時キャッシュを作らずに同じ内容を再利用する。
+    全消去と同じく通常キャッシュのロックを排他で保持し、待機の上限を2秒へ縮めた対照の起動がロック待ちで失敗することも確かめる。
+    pyfltr: allow-comment
+    """
+    import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+
+    root = _plugin_root(tmp_path / "plugin")
+    (root / "probe.py").write_text("import sys; print(sys.prefix)\n", encoding="utf-8")
+    environment = host_environ()
+    environment[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
+    for key in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON"):
+        environment.pop(key, None)
+    shared = tmp_path / "uv-cache"
+    shared.mkdir()
+    environment.update({"UV_CACHE_DIR": str(shared), "UV_LOCK_TIMEOUT": "2"})
+    uv = shutil.which("uv", path=environment["PATH"])
+    assert uv is not None
+    selected = plugin_environment.project_environment(root, environment)
+    venv.EnvBuilder(with_pip=False, symlinks=False).create(selected)
+    plugin_environment.publish_prepared_environment(root, environment)
+    outer = [uv, *plugin_environment.launch_uv_arguments(root)[1:]]
+    cache = root / plugin_environment.LAUNCH_UV_CACHE
+    entries: list[list[str]] = []
+    with (shared / ".lock").open("a", encoding="utf-8") as cleanup:
+        fcntl.flock(cleanup, fcntl.LOCK_EX)
+        waited = subprocess.run(
+            [uv, "run", "--no-config", "--no-project", "--python", "3.15", "python", "-c", "pass"],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=30,
+        )
+        assert waited.returncode != 0 and "when waiting for lock" in waited.stderr, waited.stderr
+        for _ in range(2):
+            result = subprocess.run(
+                [*outer, str(_PROJECT_ROOT / "scripts/launch.py"), "--project", str(root), "probe.py"],
+                cwd=tmp_path,
+                env=environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+                timeout=15,
+            )
+            assert result.returncode == 0, result.stderr
+            assert pathlib.Path(result.stdout.strip()) == selected
+            entries.append(sorted(str(path.relative_to(cache)) for path in cache.rglob("*") if path.is_file()))
+    assert (cache / "CACHEDIR.TAG").is_file()
+    assert any(entry.startswith("interpreter-v") for entry in entries[0])
+    assert entries[0] == entries[1]
 
 
 @pytest.mark.parametrize("stage", ["signal", "reader", "wait", "stop"])

@@ -48,7 +48,15 @@ CODEX_ROOT_NOTICE = (
 SHARED_MCP_SERVER_NAMES = frozenset({"pyfltr", "agents_server"})
 
 
-_UV_LAUNCH_ARGS = ("run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python")
+LAUNCH_UV_CACHE = ".launch-uv-cache"
+
+
+def _uv_launch_args(root: str) -> tuple[str, ...]:
+    """配布rootの専用キャッシュを使う外側のuvの引数を返す。
+
+    理由は`plugin_environment.launch_uv_arguments`に従う。pyfltr: allow-comment
+    """
+    return ("run", "--cache-dir", f"{root}/{LAUNCH_UV_CACHE}", "--no-config", "--no-project", "--python", "3.15", "python")
 
 
 # hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、
@@ -61,14 +69,14 @@ HOOK_FAILURE_SUFFIX = " || exit 1"
 def _hook_command(name: str, *, persist_environment: bool = False) -> str:
     persist = "--persist-claude-env " if persist_environment else ""
     return (
-        "cd / && uv run --no-cache --no-config --no-project --python 3.15 python "
+        f'cd / && uv run --cache-dir "${{CLAUDE_PLUGIN_ROOT}}/{LAUNCH_UV_CACHE}" --no-config --no-project --python 3.15 python '
         f'"${{CLAUDE_PLUGIN_ROOT}}/scripts/launch.py" {persist}agent_toolkit/hook.py {name}{HOOK_FAILURE_SUFFIX}'
     )
 
 
 def _codex_hook_command(name: str) -> str:
     return (
-        "cd / && uv run --no-cache --no-config --no-project --python 3.15 python "
+        f'cd / && uv run --cache-dir "${{PLUGIN_ROOT}}/{LAUNCH_UV_CACHE}" --no-config --no-project --python 3.15 python '
         f'"${{PLUGIN_ROOT}}/scripts/launch.py" agent_toolkit/hook.py {name}{HOOK_FAILURE_SUFFIX}'
     )
 
@@ -319,7 +327,7 @@ def _codex_mcp(source: dict[str, Any]) -> dict[str, Any]:
             {
                 "type": "stdio",
                 "command": "uv",
-                "args": [*_UV_LAUNCH_ARGS, "scripts/launch.py", "agent_toolkit/agents_server_mcp.py"],
+                "args": [*_uv_launch_args("."), "scripts/launch.py", "agent_toolkit/agents_server_mcp.py"],
                 "cwd": "./",
             }
         )

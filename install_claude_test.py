@@ -133,9 +133,7 @@ def test_warms_claude_and_codex_plugin_scripts(kind: str, tmp_path: pathlib.Path
     run_installer(kind, home, raw_base_url, stub_bin=stub_bin, stub_log=stub_log)
 
     warmups = [
-        line
-        for line in read_log_lines(stub_log)
-        if line.startswith("uv run --no-cache --no-config --no-project --python 3.15 python ") and "scripts/launch.py" in line
+        line for line in read_log_lines(stub_log) if line.startswith("uv run --cache-dir ") and "scripts/launch.py" in line
     ]
     installs = [line for line in warmups if line.endswith("--prepare-if-missing scripts/install_git_hooks.py")]
     assert len(installs) == 1

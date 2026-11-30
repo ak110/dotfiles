@@ -224,7 +224,8 @@ async def test_agents_server_config_uses_the_stable_plugin_root() -> None:
     expected_root = plugin_roots.resolve_stable_plugin_root()
     assert args == [
         "run",
-        "--no-cache",
+        "--cache-dir",
+        str(expected_root / ".launch-uv-cache"),
         "--no-config",
         "--no-project",
         "--python",

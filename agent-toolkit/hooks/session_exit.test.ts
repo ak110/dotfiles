@@ -155,10 +155,12 @@ test("全待機終了の判定は共通promptのtaskだけを一度回収する"
   await $.turn.complete(MAIN_TURN);
   expect(calls).toEqual(["CronList", "CronDelete:common"]);
   expect(writes.get(RECHECK_PATH)).toBe("consumed");
-  expect(argv[0]?.slice(0, 8)).toEqual(["uv", "run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python"]);
-  expect(argv[0]?.[8]?.endsWith("/scripts/launch.py")).toBe(true);
-  expect(argv[0]?.[9]).toBe(argv[0]?.[8]?.replace(/\/scripts\/launch\.py$/, "/agent_toolkit/atk.py"));
-  expect(argv[0]?.slice(10)).toEqual(["wait-schedule", "--prompt-only"]);
+  expect(argv[0]?.slice(0, 3)).toEqual(["uv", "run", "--cache-dir"]);
+  expect(argv[0]?.slice(4, 9)).toEqual(["--no-config", "--no-project", "--python", "3.15", "python"]);
+  expect(argv[0]?.[9]?.endsWith("/scripts/launch.py")).toBe(true);
+  expect(argv[0]?.[3]).toBe(argv[0]?.[9]?.replace(/\/scripts\/launch\.py$/, "/.launch-uv-cache"));
+  expect(argv[0]?.[10]).toBe(argv[0]?.[9]?.replace(/\/scripts\/launch\.py$/, "/agent_toolkit/atk.py"));
+  expect(argv[0]?.slice(11)).toEqual(["wait-schedule", "--prompt-only"]);
   await $.turn.complete(MAIN_TURN);
   expect(calls).toEqual(["CronList", "CronDelete:common"]);
 });
@@ -331,7 +333,7 @@ function collectRequest(on: On, options: { deleteDecision?: "allow" | "deny"; pr
   });
   on("tool.call", { tool: "CronDelete" }, (_$, e) => { calls.push(`CronDelete:${e.id}`); return { result: { id: e.id } }; });
   on("process.run", (_$, e) => {
-    expect(e.argv.slice(10)).toEqual(["wait-schedule", "--prompt-only"]);
+    expect(e.argv.slice(11)).toEqual(["wait-schedule", "--prompt-only"]);
     return { value: { exitCode: 0, stdout: options.promptOutput ?? JSON.stringify(COMMON_PROMPT), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
   });
   on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });

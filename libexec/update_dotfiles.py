@@ -226,8 +226,10 @@ def _prepare_agent_toolkit_environment(total: int, *, timeout: float | None = No
     if dotfiles_mode.is_minimal():
         update_dotfiles_runtime.logger.info("%s: minimalのため省略（agent-toolkitを導入しない）", title)
         return
-    launcher = update_dotfiles_runtime.DOTFILES_ROOT / "agent-toolkit" / "scripts" / "launch.py"
-    argv = ["uv", "run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python", str(launcher)]
+    plugin_root = update_dotfiles_runtime.DOTFILES_ROOT / "agent-toolkit"
+    launcher = plugin_root / "scripts" / "launch.py"
+    cache = plugin_root / ".launch-uv-cache"
+    argv = ["uv", "run", "--cache-dir", str(cache), "--no-config", "--no-project", "--python", "3.15", "python", str(launcher)]
     returncode, _ = _run_step(
         1,
         total,
@@ -241,7 +243,8 @@ def _prepare_agent_toolkit_environment(total: int, *, timeout: float | None = No
         update_dotfiles_runtime.continue_after_failure(
             title,
             "後段のpost-applyのウォームアップが同じ準備を再試行する。続けて失敗する場合は"
-            f'`uv run --no-cache --no-config --no-project --python 3.15 python "{launcher}" --prepare agent_toolkit/atk.py`'
+            f'`uv run --cache-dir "{cache}" --no-config --no-project --python 3.15 python '
+            f'"{launcher}" --prepare agent_toolkit/atk.py`'
             "を実行して診断を確かめてください。",
             update_dotfiles_runtime.last_stderr_tail,
         )

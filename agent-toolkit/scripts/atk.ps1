@@ -5,6 +5,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path -Parent $PSScriptRoot
 $scriptPath = Join-Path $root 'agent_toolkit/atk.py'
 $launch = Join-Path $root 'scripts/launch.py'
+$cache = Join-Path $root '.launch-uv-cache'
 $arguments = @($args)
 # PowerShell treats a native argument equal to --% as syntax, even when splatted.
 # Pass the argument file to the native binder.
@@ -19,7 +20,7 @@ runpy.run_path(launch, run_name='__main__')
 $argumentsFile = [IO.Path]::GetTempFileName()
 try {
     [IO.File]::WriteAllText($argumentsFile, (ConvertTo-Json -Compress -InputObject ([string[]]$arguments)))
-    uv.exe run --no-cache --no-config --no-project --python 3.15 python -P -c $bootstrap $launch $scriptPath $argumentsFile
+    uv.exe run --cache-dir $cache --no-config --no-project --python 3.15 python -P -c $bootstrap $launch $scriptPath $argumentsFile
     exit $LASTEXITCODE
 } finally {
     Remove-Item -LiteralPath $argumentsFile -Force

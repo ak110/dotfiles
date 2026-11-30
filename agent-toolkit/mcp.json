@@ -6,7 +6,8 @@
       "command": "uv",
       "args": [
         "run",
-        "--no-cache",
+        "--cache-dir",
+        "${PLUGIN_ROOT}/.launch-uv-cache",
         "--no-config",
         "--no-project",
         "--python",
@@ -22,7 +23,8 @@
       "command": "uv",
       "args": [
         "run",
-        "--no-cache",
+        "--cache-dir",
+        "${PLUGIN_ROOT}/.launch-uv-cache",
         "--no-config",
         "--no-project",
         "--python",

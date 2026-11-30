@@ -5,7 +5,7 @@ case "$0" in
     *) script=$PWD/$0 ;;
 esac
 cd / || exit 1
-exec uv run --no-cache --no-config --no-project --python 3.15 python "$script" "$@"
+exec uv run --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/atk-hook-uv-cache" --no-config --no-project --python 3.15 python "$script" "$@"
 ":"""
 # uvのshimが呼出元や配布元のプロジェクト設定を読む前にcwdを外す。相対起動のパスも保持する。
 
@@ -30,6 +30,7 @@ _COPY_IGNORE = shutil.ignore_patterns(
     ".ruff_cache",
     ".venv",
     "__pycache__",
+    ".launch-uv-cache",
 )
 
 
