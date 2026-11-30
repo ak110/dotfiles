@@ -343,15 +343,14 @@ def test_deduplicates_attribution_and_keeps_other_trailers(repo: pathlib.Path) -
     assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == f"件名\n\n日本語の本文\n\n{verified}\n{_TRAILER}"
 
 
-def test_unobserved_agent_commit_is_rejected_even_with_supplied_trailer(
-    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_unobserved_agent_commit_keeps_message_and_warns(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODEX_THREAD_ID", "actor-without-an-observation")
     head = _git(repo, "rev-parse", "HEAD").stdout
     result = _git(repo, "commit", "--allow-empty", "-m", _GOOD)
-    assert result.returncode != 0 and "モデルと推論量を観測できず" in result.stderr
-    assert _git(repo, "rev-parse", "HEAD").stdout == head
-    assert (repo / ".git" / "COMMIT_EDITMSG").read_text(encoding="utf-8").strip() == _GOOD
+    assert result.returncode == 0, result.stderr
+    assert "モデルと推論量を観測できない" in result.stderr
+    assert _git(repo, "rev-parse", "HEAD").stdout != head
+    assert _git(repo, "show", "-s", "--format=%B").stdout.strip() == _GOOD
 
 
 def test_automatic_attribution_does_not_make_an_empty_message_valid(repo: pathlib.Path) -> None:
