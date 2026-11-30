@@ -1,6 +1,6 @@
 """報告用UWIを保存した巡回統括の終了操作を確かめる。
 
-委譲先での実行可否: 委譲先は統括を終了しないため、メイン以外では遮断しない。
+委譲先での実行可否: 委譲先は統括を終了しないため、メイン以外では通知しない。
 pyfltr: allow-comment
 """
 
@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from agent_toolkit._hooks.notice import block_formatter
+from agent_toolkit._hooks.notice import formatter
 lazy from agent_toolkit._atk.session_records import codex_shell_command, codex_shell_output, exit_session_in_entries
 lazy from agent_toolkit._atk.wi import process_loop_control, process_loop_log
 lazy from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
@@ -27,7 +27,7 @@ lazy from agent_toolkit._hooks.host import is_codex_payload
 lazy from agent_toolkit._hooks.stop_session import parse_stop_session
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 
-_block = block_formatter("process_loop_exit_gate")
+_notice = formatter("process_loop_exit_gate")
 
 
 _SAVE_SUCCESS = re.compile(
@@ -214,7 +214,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
     if exit_session_in_entries(entries, "codex" if codex else "claude") is True:
         return "approve", ""
-    return "block", _block(
+    return "notify_user", _notice(
         "報告用の`UWI`は保存済みだが、巡回統括の終了操作を確認できない。",
+        tag="warn",
+        removable_cause=True,
         fix="未送達の報告があれば送達し、送達済みなら再送せず、`atk agents-exit-session`で終了してください。",
     )

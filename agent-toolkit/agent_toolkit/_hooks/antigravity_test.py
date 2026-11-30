@@ -164,7 +164,7 @@ def test_pretooluse_pass_has_required_native_decision(
     assert _run(raw, "PreToolUse", capsys) == {"decision": "allow"}
 
 
-def test_real_stop_continues_for_response_language(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_real_stop_allows_response_with_language_warning(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     raw = _payload(tmp_path, terminationReason="NO_TOOL_CALL")
     pathlib.Path(raw["transcriptPath"]).write_text(
         json.dumps(
@@ -177,9 +177,8 @@ def test_real_stop_continues_for_response_language(tmp_path: pathlib.Path, capsy
         encoding="utf-8",
     )
     result = _run(raw, "Stop", capsys)
-    assert result["decision"] == "continue"
-    assert "日本語" in result["reason"]
-    assert session_state.read_state(raw["conversationId"])[antigravity.STOP_CONTINUING] is True
+    assert result["decision"] == "allow"
+    assert not session_state.read_state(raw["conversationId"]).get(antigravity.STOP_CONTINUING)
     assert _run({**raw, "terminationReason": "USER_CANCELED"}, "Stop", capsys) == {"decision": "allow"}
 
 

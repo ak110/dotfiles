@@ -31,8 +31,8 @@ def test_denied_repl_provides_approval_guidance_before_next_user_facing_call(tmp
     _denial(tmp_path, tool_use_id="repl_denied")
     payload = {"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": {}}
     output = _hook("pretooluse", tmp_path, **payload)["hookSpecificOutput"]
-    assert output["permissionDecision"] == "deny"
-    guidance = output["permissionDecisionReason"]
+    assert output.get("permissionDecision") != "deny"
+    guidance = output["additionalContext"]
     assert "permission-denial.md" in guidance and "共通判断" in guidance and "具体的な承認" in guidance
     assert "同じ操作を再試行せず" in guidance and "拒否の事実と偽陽性の根拠" in guidance
     assert "偽陽性として実行を承認する" in guidance
@@ -91,11 +91,11 @@ def test_stop_handles_denial_once_and_ignores_ordinary_output(
     assert _SOURCE not in str(_hook("stop", tmp_path, hook_event_name="Stop"))
     _denial(tmp_path)
     stopped = _hook("stop", tmp_path, hook_event_name="Stop")
-    assert stopped["decision"] == "block" and _SOURCE in stopped["reason"]
+    assert "decision" not in stopped and _SOURCE in stopped["systemMessage"]
     if delegated:
-        assert "委譲元へ報告してください" in stopped["reason"] and "AskUserQuestion" not in stopped["reason"]
+        assert "委譲元へ報告してください" in stopped["systemMessage"] and "AskUserQuestion" not in stopped["systemMessage"]
     else:
-        assert "AskUserQuestion" in stopped["reason"]
+        assert "AskUserQuestion" in stopped["systemMessage"]
     assert _SOURCE not in str(_hook("stop", tmp_path, hook_event_name="Stop", stop_hook_active=True))
 
 

@@ -11,7 +11,7 @@ from agent_toolkit._common import session_layout, session_state
 from agent_toolkit._hooks import notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-lazy from agent_toolkit._hooks import message_format, stop_session
+lazy from agent_toolkit._hooks import stop_session
 
 _STATE_KEY = "pending_permission_denials"
 _SOURCE = "permission_denial_notice"
@@ -25,7 +25,7 @@ _MAIN = (
     "「サブエージェント側でレビューを終えてから判断する」の3択で認可だけを尋ねてください。"
 )
 _DELEGATED = _COMMON + " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。自分では質問や再試行をしないでください。"
-_block_notice = notice.block_formatter(_SOURCE)
+_warn = notice.formatter(_SOURCE)
 
 
 def _eligible(payload: dict, session_id: str) -> bool:
@@ -55,7 +55,7 @@ def record(payload: dict, session_id: str, tool_name: object) -> None:
     session_state.update_state(session_id, append)
 
 
-def next_notice(payload: dict, session_id: str, *, block: bool) -> str:
+def next_notice(payload: dict, session_id: str) -> str:
     if not _eligible(payload, session_id):
         return ""
     agent_id = payload.get("agent_id")
@@ -77,15 +77,13 @@ def next_notice(payload: dict, session_id: str, *, block: bool) -> str:
     if not isinstance(pending, list) or not any(map(applies, pending)) or not session_state.update_state(session_id, claim):
         return ""
     guidance = _MAIN if is_main_agent_context(payload) else _DELEGATED
-    if block:
-        return _block_notice(_INTRO, fix=guidance)
-    return message_format.llm_notice(f"{_INTRO}\n次の操作: {guidance}", _SOURCE, tag="warn")
+    return _warn(_INTRO, fix=guidance, tag="warn", removable_cause=False)
 
 
-def evaluate(payload_text: str) -> tuple[Literal["approve", "block"], str]:
+def evaluate(payload_text: str) -> tuple[Literal["approve", "notify_user"], str]:
     resolved = stop_session.parse_stop_session(payload_text, lambda: None)
     if resolved is not None:
         session_id, payload = resolved
-        if guidance := next_notice(payload, session_id, block=True):
-            return "block", guidance
+        if guidance := next_notice(payload, session_id):
+            return "notify_user", guidance
     return "approve", ""

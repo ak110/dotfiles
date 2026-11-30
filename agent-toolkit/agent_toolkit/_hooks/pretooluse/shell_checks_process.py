@@ -12,7 +12,7 @@ lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import split_words
 lazy from agent_toolkit._common.uv_arguments import is_python_token
 lazy from agent_toolkit._hooks.pretooluse import large_reads
-lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
+lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import git_subcommand_tokens
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
     _PROCESS_KILL_BY_PATTERN_RE,
@@ -301,7 +301,7 @@ def _pgrep_full_pattern(tokens: Sequence[str]) -> str | None:
 
 
 def _check_bash_self_matching_pgrep(command: str) -> str | None:
-    """パターンが自身のコマンド行に一致する`pgrep -f`をブロックする。
+    """パターンが自身のコマンド行に一致する`pgrep -f`について警告する。  pyfltr: allow-comment
 
     Bashツールのコマンドはラッパーのシェルが引数として受け取るため、`pgrep -f`はそのシェルのコマンド行にも一致する。
     パターンがコマンド本文に一致する場合は、自身を囲むシェルを必ず検出する。
@@ -328,9 +328,11 @@ def _check_bash_self_matching_pgrep(command: str) -> str | None:
         except re.error:
             continue
         if matches_itself:
-            return _block_notice(
-                "blocked: `pgrep -f`のパターンがこのコマンド自身の本文に一致するため、"
+            return _llm_notice(
+                "`pgrep -f`のパターンがこのコマンド自身の本文に一致するため、"
                 "コマンドを実行するシェル自身を検出し、待機や判定が誤る。",
+                tag="warn",
+                removable_cause=True,
                 fix=(
                     "自身が起動したプロセスは起動時のPID（`$!`）か、"
                     "ホストのバックグラウンド実行・`atk agents wait`の識別子で待ってください。"

@@ -371,7 +371,9 @@ def _invoke_module(
                     _record_codex_stop_warning(payload)
             # 配送後の状態記録失敗で、同じ応答へ別のJSONを追加しない。
             with contextlib.suppress(Exception):
-                _notice.record_delivery("\n\n".join([_notice.output_text(response), *stop_warnings]))
+                _notice.record_delivery(_notice.output_text(response))
+                if isinstance(system_message, str):
+                    _notice.record_delivery(system_message)
     if argv[0] in {"stop", "subagent_stop_advisor"}:
         _record_activity(payload, output=raw, returncode=result)
     timing.record(

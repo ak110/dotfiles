@@ -27,7 +27,7 @@ Python側は、目印が`ready`であり、かつファイルの更新時刻が�
 process-loopの統括と`atk run-skill`が起動したセッションでは、定期再確認の通常回収と同じ範囲のtaskを、メインエージェントが最終ターンを閉じる前にも削除する。
 手順は`agent-toolkit/skills/atk-mode/playbooks/host-claude-code.md`「ターンの終え方」、経緯は`docs/development/design-hooks-periodic-recheck.md`にある。
 
-Stop hookによる無進捗停止ガード（`busy_loop_guard.py`）からの終了要求は、Stopの全判定が完了した後に共通ハンドラー（`stop.py`）から発行される。
+無進捗のStop判定は警告にとどまり、終了要求は発行しない。
 終了要求が`requested`か特定PIDへの終了要求として成立した場合、そのStop hookの応答は停止の通知だけになる。
 Stop内部で発行した終了要求は終了要求ファイルで管理し、`turn.complete`で消費する。
 

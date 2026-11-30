@@ -75,7 +75,7 @@ def test_free_text_content_notices_match_prompt(tmp_path: pathlib.Path, field: s
 
 # test-copy-contract: 同一回答の再送は抑止し、別の質問・回答・呼出IDでは通知を再び1回だけ配送する契約。
 @pytest.mark.parametrize("changed_field", ["tool_use_id", "question", "answer"])
-def test_free_text_notices_distinguish_replays_questions_and_answers(tmp_path: pathlib.Path, changed_field: str) -> None:
+def test_free_text_guidance_is_not_repeated_for_new_answers(tmp_path: pathlib.Path, changed_field: str) -> None:
     payload = _ask_user_question_payload("free-text-notice-target", {"response": "例えば設定を調査して！！"})
     payload["tool_use_id"] = "question-call-1"
     payload["tool_input"] = {"questions": payload["tool_response"]["questions"]}
@@ -103,5 +103,5 @@ def test_free_text_notices_distinguish_replays_questions_and_answers(tmp_path: p
         changed["tool_response"]["answers"][question] = changed["tool_response"]["answers"].pop(_QUESTION)
     else:
         changed["tool_response"]["response"] = "例えば実装を調査して！！"
-    assert context(changed) == first
+    assert not context(changed)
     assert not context(changed)

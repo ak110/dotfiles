@@ -3,8 +3,7 @@
 環境変数`AGENT_TOOLKIT_RUN_SKILL_ID`と起動入力（`AGENT_TOOLKIT_SESSION_START_INPUT`のskill）を持つ最上位のセッションを対象とする。
 対象セッションで、起動入力のskillとargumentsから求めた起動単位の報告用UWIが、
 起動元の検収と同じ基準（`has_synced_run_report`）で保存されていなければ、
-ターンの終了を遮断して報告の保存を促す。
-完了まで続行させる働きは本判定が担う。
+警告を返す。起動元が未保存を失敗として扱う。
 
 判定順序は以下のとおり。
 
@@ -14,9 +13,7 @@
    （再開後のStopで改めて判定する。Codexでは判定せず偽とする）
 4. 報告用UWIの保存を確認できる: approve
 5. 週次の画面巡回が証拠の引き渡し失敗を明示した: approve（完了にはせず、起動元の失敗判定へ戻す）
-6. 上記いずれでもない（保存確認の失敗を含む）: blockし、報告の保存を促す
-
-連続blockの上限は`stop.py`が管理する。上限に達した場合はCLIが終了し、起動元が既存の「報告用UWI未保存」の失敗を報告する。
+6. 上記いずれでもない（保存確認の失敗を含む）: 警告
 
 委譲先での実行可否: 委譲先は最上位セッションの報告を保存しないため、hook入力と環境印で除外する。
 """
@@ -25,7 +22,7 @@ import json
 import os
 import subprocess
 
-from agent_toolkit._hooks.notice import block_formatter as _block_notice_formatter
+from agent_toolkit._hooks.notice import formatter
 lazy from agent_toolkit._atk.wi import add as _wi_add
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import mcp_environment as _mcp_environment
@@ -46,10 +43,10 @@ _HOOK_ID = "run_skill_report_gate"
 RUN_ID_ENV = "AGENT_TOOLKIT_RUN_SKILL_ID"
 
 _REASON_BODY = """\
-`atk run-skill`が起動したこのセッションで、この実行の報告用UWIの保存（コミットと必要なプッシュ）を確認できず、終了を止めた。
+`atk run-skill`が起動したこのセッションで、この実行の報告用UWIの保存（コミットと必要なプッシュ）を確認できない。
 作業の完了・未完了は判定していない。"""
 
-_block_notice = _block_notice_formatter(_HOOK_ID)
+_notice = formatter(_HOOK_ID)
 _EVIDENCE_DELIVERY_FAILED = "画面の証拠を引き渡せなかった:"
 
 
@@ -105,13 +102,15 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             append_stop_log(session_id, "approve_run_skill_evidence_delivery_failed", {"run_id": run_id, "scope": scope})
             return "approve", ""
 
-    append_stop_log(session_id, "block_run_skill_report_unsaved", {"run_id": run_id, "scope": scope})
-    reason = _block_notice(
+    append_stop_log(session_id, "warn_run_skill_report_unsaved", {"run_id": run_id, "scope": scope})
+    reason = _notice(
         _REASON_BODY,
+        tag="warn",
+        removable_cause=True,
         fix=(
             f"残る工程を進めた上で、完了報告の手順書`{completion_playbook_path()}`を全文読み、"
             "その手順で報告用UWIを保存してコミット・プッシュしてください。"
             "前提不足などで完了できない場合も、未完了の内容を報告用UWIへ保存してから終えてください。"
         ),
     )
-    return "block", reason
+    return "notify_user", reason

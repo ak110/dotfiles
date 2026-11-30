@@ -7,7 +7,6 @@ import psutil
 
 from agent_toolkit._agents_server.codex_resume_state import (
     PRECOMPACT_CONTINUE_PREFIX,
-    PRECOMPACT_STOP_REASON,
     handoff_record,
 )
 from agent_toolkit._common import delegated_session, process_identity, session_registry
@@ -72,7 +71,11 @@ def main(payload_text: str) -> int:
             print(json.dumps({"systemMessage": PRECOMPACT_CONTINUE_PREFIX + reason}, ensure_ascii=False))
             return 0
         if ready:
-            print(json.dumps({"continue": False, "stopReason": PRECOMPACT_STOP_REASON}, ensure_ascii=False))
+            print(
+                json.dumps(
+                    {"systemMessage": "管理下のCodexの引き継ぎを確認した。通常どおり自動圧縮を続ける。"}, ensure_ascii=False
+                )
+            )
         return 0
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:

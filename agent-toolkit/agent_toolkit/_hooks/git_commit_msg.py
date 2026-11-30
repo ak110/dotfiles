@@ -8,7 +8,6 @@ import pathlib
 import re
 import stat
 import subprocess
-import sys
 
 import psutil
 
@@ -120,20 +119,14 @@ def _parent_git_command() -> tuple[str, tuple[str, ...]] | None:
     return None
 
 
-def _validate_message(body: bytes, original: dict[str, str], *, stage: str) -> int:
+def _warn_message(body: bytes, original: dict[str, str]) -> None:
     if not has_agent_commit_context():
-        return 0
+        return
     cleaned = git_command.run(["stripspace", "--strip-comments"], input=body, env=original, capture_output=True, check=True)
-    if notice := shell_checks_git._git_commit_block(  # noqa: SLF001  # pylint: disable=protected-access
+    for reason, fix in shell_checks_git._git_commit_format_violations(  # noqa: SLF001  # pylint: disable=protected-access
         (cleaned.stdout.decode("utf-8", errors="replace"),),
-        prepared=True,
     ):
-        next_action.report(
-            f"{notice}\n{stage}",
-            next_action="上記の指摘に従って本文を直し、commitだけを再実行してください。",
-        )
-        return 1
-    return 0
+        next_action.report(f"警告: {reason}", next_action=fix)
 
 
 def session_fixture_scope(cwd: pathlib.Path, session_id: str) -> pathlib.Path | None:
@@ -181,89 +174,14 @@ def is_fixture_repository(root: pathlib.Path, cwd: pathlib.Path, session_id: str
     return fixture_commit_scope.initialized_repository(root, worktree, git_dir, common_dir, objects, session_id, environment)
 
 
-def _is_fixture_commit(original: dict[str, str]) -> bool:
-    cwd = pathlib.Path.cwd()
-    session_id = fixture_commit_scope.session(original)
-    root = fixture_commit_scope.process_scope(original) or session_fixture_scope(cwd, session_id)
-    return root is not None and is_fixture_repository(root, cwd, session_id, original)
-
-
-def _explicit_message(arguments: tuple[str, ...], original: dict[str, str]) -> bytes | None:
-    options = tuple(shell_checks_git.git_commit_options(arguments))
-    names = {name for name, _ in options}
-    message_options = {"-m", "--message", "-F", "--file"}
-    if names - message_options - {"-q", "--quiet", "-a", "--all", "--allow-empty", "--amend"}:
-        return None
-    if names & {"-m", "--message"}:
-        if names & {"-F", "--file"}:
-            return None
-        messages = [value for name, value in options if name in {"-m", "--message"} and value is not None]
-        return os.fsencode("\n\n".join(messages)) if messages else None
-    message_files = [value for name, value in options if name in {"-F", "--file"}]
-    if len(message_files) != 1 or message_files[0] in (None, "-"):
-        return None
-    assert message_files[0] is not None
-    path = pathlib.Path(message_files[0])
-    if not path.is_absolute():
-        prefix = original.get("GIT_PREFIX")
-        if prefix is None:
-            return None
-        path = pathlib.Path.cwd() / prefix / path
-    try:
-        return path.read_bytes() if path.is_file() else None
-    except OSError:
-        return None
-
-
 def has_agent_commit_context() -> bool:
     return bool(os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.HOOKS_ENV))
-
-
-def precheck_explicit_message(
-    arguments: tuple[str, ...],
-    directory: pathlib.Path,
-    original: dict[str, str],
-    *,
-    stage: str,
-) -> int:
-    body = _explicit_message(arguments, original)
-    if body is None:
-        return 0
-    if any(_existing_hook(name, directory, original) for name in ("prepare-commit-msg", "commit-msg")):
-        return 0
-    if _is_fixture_commit(original):
-        return 0
-    return _validate_message(body, original, stage=stage)
-
-
-def precheck_before_slot(arguments: tuple[str, ...]) -> int:
-    hooks = pathlib.Path(os.environ.get(commit_hook_environment.HOOKS_ENV, ""))
-    if not hooks.is_absolute():
-        return 0
-    original = commit_hook_environment.original_environment(hooks, os.environ)
-    inherited_venv.restore_launch_environment(original)
-    prefix = git_command.run(["rev-parse", "--show-prefix"], env=original, capture_output=True, check=False)
-    if prefix.returncode != 0 or prefix.stdout.strip():
-        return 0
-    original["GIT_PREFIX"] = ""
-    return precheck_explicit_message(arguments, hooks, original, stage="検証枠を待つ前に止めた。")
-
-
-def _precheck(directory: pathlib.Path, original: dict[str, str]) -> int:
-    if not has_agent_commit_context():
-        return 0
-    command = _parent_git_command()
-    if command is None or command[0] != "commit":
-        return 0
-    return precheck_explicit_message(command[1], directory, original, stage="既存のpre-commitを実行する前に止めた。")
 
 
 def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     original = commit_hook_environment.original_environment(directory, os.environ)
     inherited_venv.restore_launch_environment(original)
-    if name == "pre-commit" and (failure := _precheck(directory, original)):
-        return failure
-    forwarded, status = _forward_existing(name, arguments, directory, original)
+    _, status = _forward_existing(name, arguments, directory, original)
     if status:
         return status
     if name == "reference-transaction" and arguments == ["committed"] and original.get(fixture_commit_scope.SCOPE_ENV):
@@ -275,23 +193,11 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     command = _parent_git_command()
     if command is None or command[0] != "commit" or not shell_checks_git.is_new_commit_message(command[1]):
         return 0
-    stage = "既存のcommit-msgは終了0。" if forwarded else "既存のcommit-msgはありません。"
-    message_path = pathlib.Path(arguments[0])
-    return _validate_message(message_path.read_bytes(), original, stage=stage)
+    _warn_message(pathlib.Path(arguments[0]).read_bytes(), original)
+    return 0
 
 
 def main() -> int:
-    if sys.argv[1:3] == ["--precheck-before-slot", "--"]:
-        try:
-            return precheck_before_slot(tuple(sys.argv[3:]))
-        except (OSError, subprocess.SubprocessError) as error:
-            next_action.report(
-                str(error),
-                next_action=(
-                    "Gitの設定とメッセージの取得先を確認し、atk run-script commit-with-timeout を同じ引数で実行してください。"
-                ),
-            )
-            return 1
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=pathlib.Path)
     parser.add_argument("hook")

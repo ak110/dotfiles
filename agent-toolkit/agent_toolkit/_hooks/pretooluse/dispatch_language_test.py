@@ -57,11 +57,11 @@ class TestResponseLanguageCheck:
             ("ExitPlanMode", {"plan": "Implement the planned changes."}),
         ],
     )
-    def test_blocks_english_user_facing_input(self, tool_name: str, tool_input: dict) -> None:
+    def test_warns_about_english_user_facing_input(self, tool_name: str, tool_input: dict) -> None:
         result = _run({"tool_name": tool_name, "tool_input": tool_input})
         assert result.returncode == 0
-        assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
-        reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        assert json.loads(result.stdout)["hookSpecificOutput"].get("permissionDecision") != "deny"
+        reason = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
         assert "日本語で書き直してください" in reason
         assert "原表記を保ち" in reason
         assert reason.count("判定できない") == 1

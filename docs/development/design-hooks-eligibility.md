@@ -19,12 +19,11 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | 生成元 | 分類と出力 | 残す目的と境界 |
 | --- | --- | --- |
 | `pretooluse/agent_checks.py` TaskStop・継続対象 | 実害保護、block | 起動と所有を確かめられない対象の停止・追送を防ぐ。対象IDと記録を照合する |
-| `pretooluse/agent_checks.py` 組み込みの汎用Agent定義の起動 | 明らかな行動誤りの是正、block（同じ入力の再発行は通す） | 工程別設定と終了観測の外で委譲が行われることを防ぐ。軽量起動の委譲先、`fork`、専用定義と、Webページの取得に使う`web-fetch`は対象外とする。経緯は「委譲手段の選択と待機の装着の手掛かり」にある |
-| `pretooluse/shell_checks.py` heredoc置換・pattern kill | 実害保護、block | 文書の文字列が意図しないコマンドとして実行されることと、所有外プロセスの終了を防ぐ |
-| 同 Git commitの書式 | 公開契約の保護 | 確定できる本文の書式違反はblock。Git hookが使える場合は既存hookの後も検査する |
+| `pretooluse/shell_checks.py` heredoc置換・pattern kill | warn・block | 意図しない置換を警告し、所有を確かめられない一括終了は拒否する |
+| 同 Git commitの書式 | warn | ローカルコミットを止めず、本文の書式とWIファイル名を警告する |
 | 同 終端後option・atk出力接続・読み取り述語stderr・rev-parse | 回復可能な支援、warn | 失敗や結果誤認の原因と正しい入力を一度示す。実害保護へ一般化しない |
 | 同 WindowsのPATH | 回復可能な支援、warn | Windows上のClaude CodeのBashに限り、ドライブ文字の分断を案内する |
-| `pretooluse/task_document_launch.py` | 入力契約の保護と起動支援 | 定型起動の必須入力の欠落はblock。自由本文の起動形式と宣言外の説明はwarn。コンテキストへの取込みだけを実害としない |
+| `pretooluse/task_document_launch.py` | 起動支援、warn | 必須入力の不足、宣言外の説明、自由本文の起動形式を知らせる |
 | `pretooluse/content_checks.py` | 回復可能な支援、warn | 文字化け、ツール境界タグ、PowerShellの改行、lockfile・manifestを対象とし、再編集・再生成を案内する |
 | `pretooluse/dispatch.py` 背景出力 | 関連操作の支援 | 途中出力の取扱いを案内する |
 | `work_contract.py` 委譲先の全体作業契約 | 関連操作の支援、warn | 起動時に入れた版から原本が更新された時に、更新後の版ごと主体ごとに1回案内する。本文の配送と遮断はしない |
@@ -32,14 +31,14 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `bugfix_gate.py` | 実失敗の観測支援、warn | 検証・CIの実失敗を主体ごとに一度案内する。起動・分類・報告書式を送達とStopの資格にしない |
 | `user_prompt_submit.py` | 状態観測・関連規範の配送 | 実ユーザー入力と機械生成を区別する。意味の判定は受領側が文書に従って行う |
 | `rules_context.py`・`rules_context_codex.py` | 起動時の案内の配送 | メインへ入口の起動、委譲先へ入口文書の所在を案内し、一時領域・原記録の所在を届ける。規範の本文は載せない。開始・圧縮という受領境界に対応する |
-| `response_language_advisor.py` | ユーザー向け本文の言語保護、block | 内部返却とClaude Codeの非同期処理を待つStopを除き、作業を終える最上位メインの本文を判定する。Codexの完了本文の保護と、誤検出時に成果・判断・未達を保って終了する手段を維持する |
-| `busy_loop_guard.py`・`process_loop_exit_gate.py` | 常駐運用の終了保証、halt・block | 対象の常駐セッションだけで機械的な無進捗と、報告用UWIの保存後の終了操作の有無を扱う。正当な非同期待機を除く。全てのターン終了を止める旧`autonomous_exit.py`は、誤遮断による終了不能、質問の手段が無いホストでの質問不能、完了報告の反復を招くため戻さない。終了漏れ全般への安全網は、ターンに介入しないランチャーの無出力監視が担い、監視を止めうる外部の照会は監視の待機ループから切り離す |
+| `response_language_advisor.py` | 記述言語、warn | メインの最終応答の判定結果を知らせ、再出力は求めない |
+| `busy_loop_guard.py`・`process_loop_exit_gate.py` | warn | 常駐セッションの無進捗や終了操作の不足を知らせる。待機は無進捗に数えない |
 | `agents_server_session_advisor.py` | 観測支援、notify | 呼出主体の未観測対象だけを知らせ、正常な待機と観測済みの対象を除く |
 | `user_response_advisor.py` | 可視本文の欠落支援、notify | 人間入力ごとに本文の有無を調べる。回答の内容は判定せず、同じ不足の反復を共通noticeで抑止する |
-| `completion_report_gate.py` | 完了報告の固定文と未回収、block | Claude Codeのメインの最後の本文が作業完了報告で、固定文が無いか未回収が残る場合に止める。本文の末尾の修正と結果の回収で解消できる |
-| `queued_notification_advisor.py` | 既存結果の配送、yield・notify | 他のblockが無ければホスト配送へ戻す。blockが残る場合だけ未配送対象の受領を一度案内する |
+| `completion_report_gate.py` | warn | 完了報告で未回収の委譲結果を知らせる |
+| `queued_notification_advisor.py` | warn | 未配送対象の受領を一度案内し、通常の終了は止めない |
 | 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:atk-mode/playbooks/confirmation.md`、手段は`agent-toolkit:atk-mode/references/delivery.md`が定める |
-| `subagent_stop_advisor.py` | 返却契約の保護、block | 空の返却で委譲元が成果を失うことを防ぐ。内部返却の言語は判定しない |
+| `subagent_stop_advisor.py` | warn | 空の返却を知らせる。内部返却の言語は判定しない |
 | `permissionrequest.py` | 権限応答 | Claude Codeの設定済みの自動許可を返す。新たな遮断・反復通知を持たない |
 | `session_end_cleanup.py`・`session_activity.py`・`stopfailure_notifier.py` | 記録と回収 | 状態の寿命、活動、API失敗を記録する。StopFailureは出力で遮断・通知できず、利用上限の再開予約だけを既存modへ渡す |
 | TS `register.ts`・`send_to_user.tsx` | 公開範囲・入力・言語の保護 | 自moduleのメイン専用toolと文字列入力を守り、言語checker障害は許可して一度通知する |

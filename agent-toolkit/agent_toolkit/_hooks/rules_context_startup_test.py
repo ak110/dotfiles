@@ -44,6 +44,24 @@ def test_subagent_start_does_not_create_session_scoped_managed_temp(
     assert rules_context.SUBAGENT_ENTRY_NOTICE in _output(capsys)
 
 
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_resume_identity_failure_preserves_resume_without_startup_instruction(
+    host: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(*_args: object) -> None:
+        raise ValueError("予約の識別子が一致しない")
+
+    monkeypatch.setattr(process_loop_identity, "capture", unavailable)
+    monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", '{"source":"process-loop"}')
+    event = {"hook_event_name": "SessionStart", "source": "resume", "session_id": "resume-warning"}
+    assert rules_context.main(json.dumps(event), host=host) == 0
+    response = json.loads(capsys.readouterr().out)
+    assert "continue" not in response and "stopReason" not in response
+    context = response["hookSpecificOutput"]["additionalContext"]
+    assert "予約の識別子が一致しない" in context
+    assert "起動入力:" not in context
+
+
 @pytest.mark.parametrize("source", ["startup", "resume", "clear", "compact", "fork"])
 def test_session_start_provides_one_session_scoped_managed_temp(
     source: str,
@@ -58,12 +76,16 @@ def test_session_start_provides_one_session_scoped_managed_temp(
     rules_context.main(payload)
     first_output = _output(capsys)
     rules_context.main(payload)
-    second_output = _output(capsys)
+    second_raw = capsys.readouterr().out
+    second_output = json.loads(second_raw)["hookSpecificOutput"]["additionalContext"] if second_raw else ""
     session_root = managed_temp.find_session_temp("session-1")
 
     assert session_root is not None and session_root == managed_temp.session_temp_path("session-1")
     assert str(session_root) in first_output
-    assert str(session_root) in second_output
+    if source in {"resume", "fork"}:
+        assert not second_output
+    else:
+        assert str(session_root) in second_output
     assert managed_temp.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC)).deleted == []
     assert session_root.exists()
     child = managed_temp.create_session_temp("child", session_root)

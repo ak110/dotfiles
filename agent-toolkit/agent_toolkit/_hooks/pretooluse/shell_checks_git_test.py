@@ -11,6 +11,7 @@ from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
+from agent_toolkit._testing.shell_checks_support import _run_git_commit_message_hook
 
 
 class TestBashGitRevParseShortMultiple:
@@ -115,17 +116,18 @@ def test_git_subcommand_tokens_recognizes_only_the_fixed_commit_wrapper(
 
 
 @pytest.mark.parametrize("launcher", ["git commit", "atk run-script commit-with-timeout -- --timeout 3 --"])
-def test_fixup_ambiguous_subject_is_blocked_in_the_actual_repository(tmp_path, launcher):
+def test_fixup_ambiguous_subject_warns_in_the_actual_repository(tmp_path, launcher):
     git_repository.init_repository(tmp_path)
     for _ in range(2):
         git_repository.run_git(tmp_path, "commit", "--allow-empty", "-m", "同じ件名")
-    result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": f"{launcher} --fixup=HEAD"}})
+    result = _run_git_commit_message_hook(tmp_path, tmp_path, f"{launcher} --fixup=HEAD", {})
+    assert "deny" not in result.stdout
     assert "`autosquash`の統合先を一意に決められない" in result.stdout
 
 
 @pytest.mark.parametrize("tool_name", ["Bash", "exec_command", "functions.exec_command"])
 @pytest.mark.parametrize(
-    ("command", "blocked"),
+    ("command", "warned"),
     [
         ("git stash", True),
         ("git -C '/workspace/old tree' stash -u", True),
@@ -163,8 +165,8 @@ def test_fixup_ambiguous_subject_is_blocked_in_the_actual_repository(tmp_path, l
         ('git stash "$action"', False),
     ],
 )
-def test_public_shell_blocks_direct_shared_stash_creation(
-    command: str, blocked: bool, tool_name: str, tmp_path: pathlib.Path
+def test_public_shell_warns_before_direct_shared_stash_creation(
+    command: str, warned: bool, tool_name: str, tmp_path: pathlib.Path
 ) -> None:
     payload = {"tool_name": tool_name, "tool_input": {"command": command}, "cwd": str(tmp_path)}
     if tool_name != "Bash":
@@ -172,7 +174,8 @@ def test_public_shell_blocks_direct_shared_stash_creation(
     result = _run(payload)
     assert result.returncode == 0 and not result.stderr
     decision = json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
-    assert (decision.get("permissionDecision") == "deny") is blocked
-    if blocked:
-        reason = decision["permissionDecisionReason"]
+    assert decision.get("permissionDecision") != "deny"
+    assert ("共有の退避" in decision.get("additionalContext", "")) is warned
+    if warned:
+        reason = decision["additionalContext"]
         assert "一時コミット" in reason and "専用worktree" in reason

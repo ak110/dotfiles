@@ -43,8 +43,7 @@ def _git(repo: pathlib.Path, *arguments: str, stdin: str | None = None) -> subpr
 
 
 @pytest.mark.parametrize("kind", ["direct", "function", "file", "stdin"])
-def test_passes_or_rejects_same_git_body_in_every_input(repo: pathlib.Path, kind: str) -> None:
-    head = _git(repo, "rev-parse", "HEAD").stdout
+def test_warns_about_same_git_body_in_every_input(repo: pathlib.Path, kind: str) -> None:
 
     def attempt(message: str) -> subprocess.CompletedProcess[str]:
         if kind == "direct":
@@ -66,10 +65,9 @@ def test_passes_or_rejects_same_git_body_in_every_input(repo: pathlib.Path, kind
         )
 
     result = attempt(_BAD)
-    assert result.returncode
+    assert result.returncode == 0, result.stderr
     assert "20261126-123456-001.md" in result.stderr
-    assert "前段を繰り返さず" in result.stderr
-    assert _git(repo, "rev-parse", "HEAD").stdout == head
+    assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _BAD
     result = attempt(_GOOD)
     assert result.returncode == 0, result.stderr
     assert not result.stderr
@@ -77,7 +75,7 @@ def test_passes_or_rejects_same_git_body_in_every_input(repo: pathlib.Path, kind
 
 
 @pytest.mark.parametrize("kind", ["message", "file", "stdin"])
-def test_checks_explicit_body_before_expensive_hook(repo: pathlib.Path, kind: str) -> None:
+def test_forwards_pre_commit_before_warning_about_final_body(repo: pathlib.Path, kind: str) -> None:
     hook = repo / ".git" / "hooks" / "pre-commit"
     hook.write_text("#!/bin/sh\nprintf 'heavy hook ran\\n' >&2\n", encoding="utf-8")
     hook.chmod(0o755)
@@ -91,10 +89,10 @@ def test_checks_explicit_body_before_expensive_hook(repo: pathlib.Path, kind: st
             return _git(repo, "commit", "--allow-empty", "-F", "-", stdin=body)
         return _git(repo, "commit", "--allow-empty", "-m", body)
 
-    rejected = attempt(_BAD)
-    assert rejected.returncode != 0
-    assert "20261126-123456-001.md" in rejected.stderr
-    assert ("heavy hook ran" in rejected.stderr) == (kind == "stdin")
+    warned = attempt(_BAD)
+    assert warned.returncode == 0, warned.stderr
+    assert warned.stderr.count("heavy hook ran") == 1
+    assert warned.stderr.count("20261126-123456-001.md") == 1
     accepted = attempt(_GOOD)
     assert accepted.returncode == 0, accepted.stderr
     assert accepted.stderr.count("heavy hook ran") == 1
@@ -121,23 +119,22 @@ def test_existing_commit_msg_uses_original_config_and_can_rewrite(repo: pathlib.
     result = _git(repo, "commit", "--allow-empty", "-F", "-", stdin=_BAD)
     assert (repo / ".git" / "config").read_bytes() == before
     if status:
-        assert result.returncode
-        assert "違反が" not in result.stderr
+        assert result.returncode != 0
+        assert "警告:" not in result.stderr
     else:
         assert result.returncode == 0, result.stderr
         assert result.stderr.splitlines().count(warning) == 1
         assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _GOOD
 
 
-def test_existing_commit_msg_invalid_rewrite_is_rejected(repo: pathlib.Path) -> None:
+def test_existing_commit_msg_rewrite_is_warned(repo: pathlib.Path) -> None:
     hook = repo / ".git" / "hooks" / "commit-msg"
     hook.write_text(f'#!/bin/sh\nprintf "%s\\n" {shlex.quote(_BAD)} > "$1"\n', encoding="utf-8")
     hook.chmod(0o755)
-    head = _git(repo, "rev-parse", "HEAD").stdout
     result = _git(repo, "commit", "--allow-empty", "-m", _GOOD)
-    assert result.returncode != 0
+    assert result.returncode == 0, result.stderr
     assert "20261126-123456-001.md" in result.stderr
-    assert _git(repo, "rev-parse", "HEAD").stdout == head
+    assert _git(repo, "show", "-s", "--format=%B").stdout.rstrip() == _BAD
 
 
 def _git_notifies_initial_head(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> bool:

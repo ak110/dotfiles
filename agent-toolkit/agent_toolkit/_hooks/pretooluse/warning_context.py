@@ -23,9 +23,9 @@ CODEX_BLOCK_BYTES = CODEX_CONTEXT_BYTES - _CODEX_SPILL_RESERVE_BYTES
 
 
 def format_warning_context(warnings: Sequence[str]) -> str:
-    if not warnings:
+    bodies = [_COUNT_HEADER_RE.sub("", warning, count=1) for warning in warnings if warning]
+    if not bodies:
         return ""
-    bodies = [_COUNT_HEADER_RE.sub("", warning, count=1) for warning in warnings]
     body = "\n\n".join(bodies)
     count = sum(max(1, len(_NOTICE_PREFIX_RE.findall(warning))) for warning in bodies)
     if count == 1:

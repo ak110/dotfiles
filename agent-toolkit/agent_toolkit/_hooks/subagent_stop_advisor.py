@@ -1,13 +1,6 @@
-"""SubagentStop hook: 空の完了報告を判定する。
+"""SubagentStop hook: 委譲元への空の完了報告を警告する。  pyfltr: allow-comment
 
-公式仕様の`last_assistant_message`を直参照し、空文字列だけの完了報告をblockする。
-成果物と検証結果の妥当性は委譲元による現物の確認と実行レビュー担当のレビューへ委ねる。
-
-正常許可と`stop_hook_active`真の再呼び出し時は、両ホスト共通でstdoutを空にする。
-完了判定にtranscriptを使わず、両ホストが渡す`last_assistant_message`を使う。
-非空の内部返却は言語で遮断せず、ユーザーへの送達主体が説明を日本語で作成する。
-
-委譲先での実行可否: 委譲先も空でない完了報告を再出力できるため、除外せず遮断できる。
+委譲先での実行可否: 委譲先の空の返却を警告する。終了は止めない。
 """
 
 from __future__ import annotations
@@ -15,7 +8,7 @@ from __future__ import annotations
 import json
 
 # pylint: disable-next=wrong-import-position,import-error
-from agent_toolkit._hooks.notice import block_formatter as _block_notice_formatter  # noqa: E402
+from agent_toolkit._hooks.notice import begin_delivery, emit_response, formatter  # noqa: E402
 
 _HOOK_ID = "subagent-stop"
 
@@ -24,7 +17,7 @@ def _is_empty_completion_report(text: object) -> bool:
     return isinstance(text, str) and not text.strip()
 
 
-_block_notice = _block_notice_formatter(_HOOK_ID)
+_notice = formatter(_HOOK_ID)
 
 
 def main(payload_text: str) -> int:
@@ -38,12 +31,15 @@ def main(payload_text: str) -> int:
     if payload.get("stop_hook_active") is True:
         return 0
 
+    begin_delivery()
     if _is_empty_completion_report(payload.get("last_assistant_message")):
-        reason = _block_notice(
+        reason = _notice(
             "委譲元へ返す最終応答の本文が空である。",
-            fix="指定の返却形式があればそれに従い、成果・判断・未達を含む完了報告を書いてから停止してください。",
+            tag="warn",
+            removable_cause=True,
+            fix="委譲元で成果・判断・未達を確認してください。",
         )
-        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+        emit_response({"systemMessage": reason})
         return 0
 
     return 0

@@ -403,7 +403,7 @@ def test_codex_stop_rejects_claude_only_output(output: dict[str, object]) -> Non
         ("完了した。", set()),
         ("既存の条文で足りるため、再発防止のWIは作らない。", {"systemMessage"}),
         ("「既存の条文で足りる」は再発防止の理由にならない。", set()),
-        ("The work is complete.", {"decision", "reason"}),
+        ("The work is complete.", {"systemMessage"}),
     ],
 )
 def test_codex_stop_public_entry_returns_host_output(tmp_path: pathlib.Path, answer: str, fields: set[str]) -> None:
@@ -425,7 +425,9 @@ def test_codex_stop_public_entry_returns_host_output(tmp_path: pathlib.Path, ans
     diagnostic = tmp_path / f"claude-agent-toolkit-stop-{payload['session_id']}.log"
     rows = diagnostic.read_text(encoding="utf-8").splitlines() if diagnostic.exists() else []
     events = [row for row in rows if "decision=codex_stop_warning" in row]
-    if "systemMessage" in output:
+    if "response-language" in output.get("systemMessage", ""):
+        assert not events
+    elif "systemMessage" in output:
         assert '<atk-auto source="norm_excuse_gate" kind="warn">' in output["systemMessage"]
         assert len(events) == 1
         assert re.fullmatch(r"\S+ decision=codex_stop_warning source=norm_excuse_gate occurrence=[0-9a-f]{64}", events[0])

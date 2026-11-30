@@ -227,34 +227,32 @@ def _move_user_comment(original: str, edited: str, name: str, expected: str) -> 
         sys.exit(1)
 
 
-def _require_agent_edit_source(original: str, content: str) -> None:
+def _normalize_agent_edit_source(original: str, content: str) -> str:
     if not is_agent_environment():
-        return
-    stored = _frontmatter.parse_frontmatter(original)
+        return content
+    stored, _ = _frontmatter.parse_frontmatter(original) or ({}, original)
     parsed = _frontmatter.parse_frontmatter(content)
-    if stored is not None and parsed is not None and "source" not in stored[0] and "source" not in parsed[0]:
-        return
-    raw_source = parsed[0].get("source") if parsed is not None else None
-    if not isinstance(raw_source, str) or not raw_source:
-        raise WebInputError(
-            "エージェント環境ではsourceの明示が必須です。",
-            next_action="本文先頭のfrontmatterで元のsourceを復元してください。書式例: `source: add-awi-by-user`",
-        )
-    if raw_source == "human" and (stored is None or stored[0].get("source") != "human"):
-        raise WebInputError(
-            "エージェント環境ではsourceを新しくhumanに変更できません。",
-            next_action=(
-                "本文先頭のfrontmatterのsourceへ、起動中の作業かスキルの名前を指定する"
-                "（プラグイン接頭辞を除く。`/atk-mode add-awi-by-user`なら`add-awi-by-user`）。"
-                "該当する作業もスキルも無い場合はagentを指定して再実行する"
-            ),
-        )
+    if parsed is None:
+        return content
+    metadata, body = parsed
+    if "source" not in metadata and "source" not in stored:
+        return content
+    previous = stored.get("source")
+    source = metadata.get("source")
+    if isinstance(source, str) and source and (source != "human" or previous == "human"):
+        return content
+    fallback = previous if isinstance(previous, str) and previous and previous != "human" else "agent"
+    _outcome.report_warning(
+        f"エージェントによる編集でsourceが未指定かhumanのため、{fallback}として保存する。",
+        next_action="必要なら編集した作業名やスキル名をsourceに指定する",
+    )
+    return _frontmatter.serialize_frontmatter({**metadata, "source": fallback}, body)
 
 
-def _require_origin_review(previous: str, updated: str, *, draft: str | None, reviews: tuple[str, ...]) -> None:
+def _warn_origin_review(previous: str, updated: str, *, draft: str | None, reviews: tuple[str, ...]) -> None:
     metadata, body = _frontmatter.parse_frontmatter(updated) or ({}, updated)
     if _constants.normalized_wi_type(metadata.get("type")) == WI_TYPE_AWI:
-        origin_review.require(
+        origin_review.warn(
             updated if draft is None else draft,
             body=body,
             entry_type=WI_TYPE_AWI,
@@ -297,7 +295,7 @@ def edit_entry_content(
 
     def validate(previous: str, updated: str) -> None:
         _require_unchanged_draft_retry_fingerprint(previous, updated)
-        _require_origin_review(previous, updated, draft=draft, reviews=origin_reviews)
+        _warn_origin_review(previous, updated, draft=draft, reviews=origin_reviews)
 
     directory = private_notes / state
     return _edit_entry(
@@ -338,12 +336,7 @@ def append_entry_content(
     def validate(previous: str, updated: str) -> None:
         if _wi_entries.entry_type_of(path, previous) == WI_TYPE_UWI:
             raise WebInputError("UWIには追記できません", next_action="--appendを外して本文全体を置き換える")
-        try:
-            _require_origin_review(previous, updated, draft=None, reviews=())
-        except WebInputError as error:
-            raise WebInputError(
-                error.reason, next_action="--appendを外して検収済みの原稿を--body-fileで指定する。" + error.next_action
-            ) from error
+        _warn_origin_review(previous, updated, draft=None, reviews=())
 
     return _append_entry(
         private_notes,
@@ -756,10 +749,11 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         sys.exit(1)
     reviews = tuple(getattr(args, "origin_review", None) or ())
     try:
-        _require_origin_review(original, edited, draft=message, reviews=reviews)
+        if args.dry_run:
+            _warn_origin_review(original, edited, draft=message, reviews=reviews)
         if tmp_path is not None:
             _require_unchanged_draft_retry_fingerprint(original, edited)
-        _require_agent_edit_source(original, edited)
+        edited = _normalize_agent_edit_source(original, edited)
         invalidate_repo_bound_metadata(original, edited)
         if message is not None or tmp_path is not None:
             parsed_edited = _frontmatter.parse_frontmatter(edited)
@@ -768,8 +762,7 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 metadata, body = parsed_edited
                 if entry_type == WI_TYPE_UWI and metadata.get("question_type") == _constants.QUESTION_TYPE_REPORT:
                     _add_validation.validate_retrospective_report(private_notes, body, metadata)
-            _add.require_confirmed_cause(edited, entry_type=entry_type if isinstance(entry_type, str) else WI_TYPE_AWI)
-            _add.require_cause_analysis_format(
+            _add_validation.warn_cause_analysis_format(
                 edited, original=original, entry_type=entry_type if isinstance(entry_type, str) else WI_TYPE_AWI
             )
     except WebInputError as error:
@@ -777,33 +770,11 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             tmp_path.unlink(missing_ok=True)
         _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
         sys.exit(1)
-    if message is not None:
-        parsed = _frontmatter.parse_frontmatter(edited)
-        if parsed is not None:
-            frontmatter, body = parsed
-            original_parsed = _frontmatter.parse_frontmatter(original)
-            if original_parsed is not None and isinstance(original_parsed[0].get("source"), str):
-                original_frontmatter, original_body = original_parsed
-                try:
-                    _add.require_agent_awi_sections(
-                        original_body,
-                        original_frontmatter,
-                        entry_type=WI_TYPE_AWI,
-                        source=None,
-                    )
-                except WebInputError:
-                    pass
-                else:
-                    try:
-                        _add.require_agent_awi_sections(
-                            body,
-                            frontmatter,
-                            entry_type=WI_TYPE_AWI,
-                            source=None,
-                        )
-                    except WebInputError as error:
-                        _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
-                        sys.exit(1)
+    if message is not None and (parsed := _frontmatter.parse_frontmatter(edited)) is not None:
+        frontmatter, body = parsed
+        _add_validation.warn_agent_awi_sections(
+            body, frontmatter, entry_type=_constants.normalized_wi_type(frontmatter.get("type")), source=None
+        )
     if args.dry_run:
         assert message is not None
         assert args.body_file is not None

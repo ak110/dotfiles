@@ -17,22 +17,20 @@ def _claude_commit_hook_payload(tmp_path: pathlib.Path, command: str) -> dict[st
     return {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)}
 
 
-def test_claude_commit_block_lists_all_violations_for_variable_repository_path(
+def test_claude_commit_warning_lists_all_violations_for_variable_repository_path(
     capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
 ) -> None:
     command = 'R=/repo; git -C $R add -- a.md && git -C $R commit -q -m "fix: 変更\n20261109-105107-001.md"'
 
     assert pretooluse.main(json.dumps(_claude_commit_hook_payload(tmp_path, command))) == 0
 
-    reason = _denial_reason(capsys.readouterr())
+    reason = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "20261109-105107-001.md" in reason
     assert "空行" in reason
-    assert "全体が実行されていない" in reason
-    assert "同じコマンド全体へ修正を加えて再実行してください" in reason
 
 
 @pytest.mark.parametrize(
-    ("message", "blocked"),
+    ("message", "warned"),
     [
         ("件名", False),
         ("件名\n\nCo-Authored-By: 手書きの著者 <noreply@example.com>", False),
@@ -40,19 +38,18 @@ def test_claude_commit_block_lists_all_violations_for_variable_repository_path(
     ],
 )
 @pytest.mark.parametrize("hook_installed", [False, True])
-def test_commit_preflight_checks_format_only(
-    monkeypatch: pytest.MonkeyPatch, message: str, blocked: bool, hook_installed: bool
+def test_commit_input_checks_format_without_blocking(
+    monkeypatch: pytest.MonkeyPatch, message: str, warned: bool, hook_installed: bool
 ) -> None:
     monkeypatch.setattr(pretooluse.commit_hook_environment, "commit_hook_installed", lambda **_: hook_installed)
     command = f"git commit --no-verify -m {shlex.quote(message)}"
     payload = {"turn_id": "codex-turn", "model": "gpt-6.1-sol", "reasoning_effort": "medium"}
 
+    monkeypatch.setattr(pretooluse, "static_commit_body_safe", lambda *_: True)
     decision = pretooluse._decide_bash_tool(payload, {"command": command}, "", is_codex=True)
 
-    if blocked:
-        assert decision.block is not None and "空行" in decision.block
-    else:
-        assert decision.block is None
+    assert decision.block is None
+    assert any("空行" in item for item in decision.notices) is warned
 
 
 @pytest.mark.parametrize(

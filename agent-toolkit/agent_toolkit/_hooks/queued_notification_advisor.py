@@ -1,27 +1,6 @@
-"""未配送の完了通知をホストへ配送し、他のStop遮断が残る場合だけ受領を案内する。
+"""未配送のタスク完了通知を一度案内する。ホストの終了や配送は止めない。  pyfltr: allow-comment
 
-バックグラウンドタスクがターンの終了より前に完了すると、その完了通知は`queue-operation`の`enqueue`として
-最上位transcriptのキューへ入る。Stopフックがターンを継続させても、
-継続した応答がツールを呼ばない限り通知は配送されない。配送はツール呼び出し時の取り込み
-（`remove`の`absorbed_mid_turn`）か、ターン終了後の`dequeue`で起きる。
-実行主体が完了通知の到着を待ってツールを呼ばずにターンを終えると、継続のたびに同じ状態が続く。
-Agent・Taskの起動記録に対応する通知には返却メッセージの利用を案内する。
-Bashと種別を判別できない通知には`<task-id>`と`<output-file>`を示し、出力ファイルの読取を促す。
-他のStop遮断が無ければ、Stop集約がcontinue=falseでターンを終了し、通知由来の次ターンへ戻す。
-遮断が残る場合は、そのターンで実行できる結果受領を案内する。
-
-キューの解析規則は`background_tasks.queued_task_notification_contents`を`background_tasks.is_pending_async_work`と共有する。
-ユーザーが入力欄へ取り戻した入力（`popAll`・`popOne`）は同じ本文の要素1件として除く。
-`dequeue`で取り出された要素は、その後に配送された`user`エントリの本文と比べて決め、
-該当する要素が無い場合だけ先頭とする。ホストは先頭以外の要素を先に取り出すことがあるためである。
-発火条件はキューの状態だけとし、待機コマンドの種類と実行主体を条件に含めない。
-
-配送へ戻す場合は案内済みの通知も含め、警告の回数と案内済み状態を更新しない。
-遮断が残る場合の警告は同じ通知へ1回だけ返し、状態へ識別子を保持する。
-通知の識別には`<task-id>`、無い場合は`<tool-use-id>`、いずれも無い場合は通知本文を用いる。
-
-委譲先での実行可否: 出力ファイルの読取は委譲先も実行でき、委譲先のStopにも同じキューが現れるため、
-除外せず案内する。Codexのtranscriptは`queue-operation`を持たないため、Codexでは発火しない。
+委譲先での実行可否: 同じキューが現れるため除外しない。Codexにはこのキューが無い。
 """
 
 import json
@@ -29,7 +8,7 @@ import os
 import re
 
 from agent_toolkit._common.next_action import recover_from_failure
-from agent_toolkit._hooks.notice import _WARN_TAG, set_warning_session_id
+from agent_toolkit._hooks.notice import _WARN_TAG
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
 lazy from agent_toolkit._common import delegated_session
@@ -57,10 +36,7 @@ _NOTICE_FIX = (
     )
 )
 _AGENT_NOTICE_BODY = "完了済みの`Agent`または`Task`の返却通知が未配送である。"
-_AGENT_NOTICE_FIX = (
-    "遮断理由も届いていれば、その次の操作を実行してください。"
-    "そのツール呼び出しで返却通知が配送されたら、本文を結果として工程を進めてください。再取得は不要である。"
-)
+_AGENT_NOTICE_FIX = "返却通知が配送されたら、その本文を結果として扱ってください。再取得は不要です。"
 
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
 
@@ -112,7 +88,7 @@ def _record_notified(session_id: str, keys: list[str]) -> None:
     update_state(session_id, _mutator)
 
 
-def evaluate(payload_text: str, *, allow_delivery: bool = False) -> tuple[str, str]:
+def evaluate(payload_text: str) -> tuple[str, str]:
     resolved = parse_stop_session(payload_text, lambda: None)
     if resolved is None:
         return "approve", ""
@@ -120,7 +96,6 @@ def evaluate(payload_text: str, *, allow_delivery: bool = False) -> tuple[str, s
     transcript_path = payload.get("transcript_path")
     if not isinstance(transcript_path, str) or not transcript_path:
         return "approve", ""
-    set_warning_session_id(session_id)
 
     notified = _notified_keys(read_state(session_id))
     pending: dict[str, str] = {}
@@ -131,13 +106,10 @@ def evaluate(payload_text: str, *, allow_delivery: bool = False) -> tuple[str, s
             if _first(_TASK_ID_RE, notification) in restarted_waits:
                 continue
             key = _notification_key(notification)
-            if key not in pending and (allow_delivery or key not in notified):
+            if key not in pending and key not in notified:
                 pending[key] = notification
     if not pending:
         return "approve", ""
-
-    if allow_delivery:
-        return "yield", ""
 
     _record_notified(session_id, list(pending))
     agent_notifications = [
