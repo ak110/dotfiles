@@ -35,8 +35,8 @@ AWI処理の選定を担当するメインは、個人プロジェクトの選�
 ## pytilpackに無い汎用処理の改善要望
 
 この節は、作業対象が個人プロジェクトかどうかを問わず使う。
-`agent-basics:writing-standards/references/pytilpack.md`「汎用処理を自作する前の確認」で不足が分かったら、その場ではプロジェクト内に実装して続ける。
-pytilpack宛てのAWIを本人への確認なしに `agent-toolkit:atk-mode/playbooks/wi-drafting.md` の手順で投入し、完了報告で伝える。
+`agent-basics:coding-standards/references/pytilpack.md`「汎用処理を自作する前の確認」で不足が分かったら、その場ではプロジェクト内に実装して続ける。
+pytilpack宛てのAWIを本人への確認なしに `agent-toolkit:draft-wi/SKILL.md` の手順で投入し、完了報告で伝える。
 実装とcommitが公開されるため、AWIは汎用の機能・入出力・利用場面だけを記し、元プロジェクト固有の名称・コード・データを含めない。
 キューを使えない環境では完了報告で伝える。
 </atk-auto>

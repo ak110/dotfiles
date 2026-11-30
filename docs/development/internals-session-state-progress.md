@@ -1,8 +1,8 @@
-# セッション状態ファイルとフラグ：[振り返り](../../agent-toolkit/skills/atk-mode/playbooks/review-session-batch.md)・モード系
+# セッション状態ファイルとフラグ：[振り返り](../../agent-toolkit/skills/review-session/references/review-session-batch.md)・モード系
 
 各状態の共通の設計、生存期間、排他、継承は`docs/development/internals-session-state-common.md`にある。
 
-## [振り返り](../../agent-toolkit/skills/atk-mode/playbooks/review-session-batch.md)・モード系
+## [振り返り](../../agent-toolkit/skills/review-session/references/review-session-batch.md)・モード系
 
 ### 振り返りとモードの状態
 

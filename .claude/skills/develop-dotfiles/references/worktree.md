@@ -37,4 +37,4 @@
    - worktreeのコードから`agents_server`を直接起動する確認では、起動元とその子に専用の状態領域を渡す。
      Linuxは`XDG_STATE_HOME`、Windowsは`LOCALAPPDATA`を`managed-temp`内の専用ディレクトリの絶対パスに設定する。
      通常の委譲の世代登録簿を使わない。
-5. 作業を終え、起動したプロセスが終了したら、`git worktree remove`と`rm -r -- <作成した絶対パス>`で一時領域を回収する（原則7、`agent-basics:writing-standards/references/quality-principles-ownership.md`）。
+5. 作業を終え、起動したプロセスが終了したら、`git worktree remove`と`rm -r -- <作成した絶対パス>`で一時領域を回収する（原則7、`agent-basics:quality-principles/references/ownership.md`）。

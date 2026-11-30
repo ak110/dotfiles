@@ -23,7 +23,7 @@ Codex backendの子のApp Serverへ`AGENT_TOOLKIT_DELEGATED_SESSION`を渡す案
 
 Claude Codeが自動で読み込むユーザーとプロジェクトの規範は、Codexでは次のいずれかの手段で届けるか、対象外とする理由を記録する。
 Codexへの配送手段を追加・変更する主体は、この対応で届かない規範が無いかを確かめる。
-読込指示は`agent-toolkit/skills/atk-mode/playbooks/host-codex.md`「Claude Code向けに配置された規範の読込」が定め、Codexの各主体は入口から同書へ到達する。
+読込指示は`agent-toolkit/skills/host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」が定め、Codexの各主体は入口から同書へ到達する。
 
 | Claude Codeの自動読込対象 | Codexでの届け方 |
 | --- | --- |
@@ -50,7 +50,7 @@ hookの通知へ規範の本文を差し込まない方針（`agent-toolkit/skil
 ツールで読んだ本文は会話履歴の一部であり、圧縮で文脈から失われるためである。
 起動・再開指示に同じファイルの本文が境界付きで含まれる場合は、読込指示の側で読み直さない。
 
-容量超過時の整理は`agent-basics/skills/writing-standards/references/agent-documents-additions.md`「記述量の水準」に従う。
+容量超過時の整理は`agent-basics/skills/agent-document-standards/references/agent-documents-additions.md`「記述量の水準」に従う。
 SessionStartの整理後の水準は、長いパス・最大の追加指示・作業契約の有無を組み合わせた最終出力で8,000文字以下とする。
 超過時は固定の案内と可変の契約・パス・起動入力を分けて確認し、大入力の退避と予算内配送を維持する。
 この水準はエージェントが選んだ整理時の目安であり、10,000文字の合否上限は変えない。

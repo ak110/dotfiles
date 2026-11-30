@@ -17,7 +17,7 @@ import pytest
 
 from agent_toolkit import wait_ci
 
-_DOCUMENT = pathlib.Path(__file__).resolve().parents[1] / "skills/atk-mode/references/ci.md"
+_DOCUMENT = pathlib.Path(__file__).resolve().parents[1] / "skills/publish-changes/references/ci.md"
 
 
 class _ParsedExample(Exception):

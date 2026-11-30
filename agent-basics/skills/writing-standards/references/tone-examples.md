@@ -1,7 +1,7 @@
 # 自然な日本語の例と説明
 
 文の口調を書き換える処置を選ぶ時（口語表現チェックの警告、textlintのAI文体の指摘）に使う、規則ごとの最小の例である。
-例は着眼点を示すもので、当てはめる時は書き直す対象の事実、前提、確度、拘束力を保つ（原則8、`agent-basics:writing-standards/references/quality-principles-readers.md`）。
+例は着眼点を示すもので、当てはめる時は書き直す対象の事実、前提、確度、拘束力を保つ（原則8、`agent-basics:quality-principles/references/readers.md`）。
 例と説明も通常の文章チェックの対象にする。
 
 ## 意味と役割を保つ

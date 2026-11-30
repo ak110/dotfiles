@@ -18,9 +18,9 @@
 
 - ユーザー本人が設定して使い、原因が分かれば運用で直せる機能では、設定ミスなどへ備える専用処理やフォールバックを増やさずエラーで終了させる。
   開発者向け・システム管理者向け機能もシステムの前提に応じて当てはめる。
-  判断観点は`agent-basics:writing-standards`の`agent-basics:writing-standards/references/design-heuristics.md`「自作機構の兆候と自問」にある（2026年10月14日、ユーザー指示）
+  判断観点は`agent-basics:writing-standards`の`agent-basics:design-standards/references/design-heuristics.md`「自作機構の兆候と自問」にある（2026年10月14日、ユーザー指示）
 - 規範改訂では将来課す作業と継続費用を採用前に期待成果へ照らし、寄与に比べ負担が大きい案は目的を保つ案へ選び直す。
-  追記の判断は同スキルの`agent-basics:writing-standards/references/agent-documents-additions.md`「規範追記時の判定」にある（2026年10月15日、ユーザー指示）
+  追記の判断は同スキルの`agent-basics:agent-document-standards/references/agent-documents-additions.md`「規範追記時の判定」にある（2026年10月15日、ユーザー指示）
 - 対策の立案前に「そもそも対策が必要な問題か」から再検討する
 - 何もしない案・既存操作だけの案を新機構案と同じ階層で比較し、
   単純案が目的を満たすなら新機構を採用しない

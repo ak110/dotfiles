@@ -71,7 +71,7 @@ _DYNAMIC_CHARS = "$`*?[]{}~" + session_evidence_execution.SUBSTITUTION_MARK
 
 _SUBAGENT_SUFFIX = ".subagent.md"
 
-_ROLE_DOCUMENT_DIRECTORIES = ("/share", "/skills/atk-mode/roles")
+_ROLE_DOCUMENT_DIRECTORIES = ("/share", "/skills/atk-mode/roles", "/skills/delegate/roles")
 """役割文書を置くディレクトリの末尾。移行前の記録は`share/`の役割文書を読むため、旧所在も含める。"""
 
 

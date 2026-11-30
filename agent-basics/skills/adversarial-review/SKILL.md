@@ -12,8 +12,8 @@ description: >
 
 設計に異論がある変更や重要な変更の出荷前に、通常のレビューに加えて使う。
 複数の提供元のモデルへ別々に調べさせ、レビューを主催する担当が再実行して確認した失敗だけを報告する。
-検証は作成から独立させる（原則6、`agent-basics:writing-standards/references/quality-principles-verification.md`）。
-根拠は観測で示す（原則3、`agent-basics:writing-standards/references/quality-principles-facts.md`）。
+検証は作成から独立させる（原則6、`agent-basics:quality-principles/references/verification.md`）。
+根拠は観測で示す（原則3、`agent-basics:quality-principles/references/facts.md`）。
 
 ## 手順
 

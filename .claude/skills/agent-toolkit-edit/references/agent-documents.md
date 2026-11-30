@@ -2,19 +2,19 @@
 
 配布する規範を改める担当は、読み手へ届く原本を直し、生成物と検査を追従させる。
 片方のプラグインだけを導入した読者にも、そのプラグインの契約が成り立つよう責務を分ける。
-文書の作り方の一般の基準は`agent-basics:writing-standards/references/agent-documents-basics.md`にある。
+文書の作り方の一般の基準は`agent-basics:agent-document-standards/references/agent-documents-basics.md`にある。
 
 ## 付帯作業の扱い
 
 配布する文書もユーザーが使う成果物である。
 改訂そのものが目的なら主作業とし、機能の完成に必要な追従は機能とまとめて検証・公開する。
 独立して検収・公開できる変更は、見つけた時期によらず実装単位を分ける。
-独立した要求を同じWIへ入れるかは`agent-toolkit:atk-mode/playbooks/wi-drafting.md`「AWIの粒度と統合」で決める。
+独立した要求を同じWIへ入れるかは`agent-toolkit:draft-wi/SKILL.md`「AWIの粒度と統合」で決める。
 別件にするなら関連を示す。
 
 ## スキルとサブエージェントの編集
 
-- 実行レビューの契約を変える時は、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:atk-mode/playbooks/write-plan.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
+- 実行レビューの契約を変える時は、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:write-plan/SKILL.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
 - process-wiのモード固有の資料は、共通の契約を参照して読み替えを定義する。
   共通の側の工程はモード固有の資料に依存させず、起動時に引数に合う資料を選ぶ。
 

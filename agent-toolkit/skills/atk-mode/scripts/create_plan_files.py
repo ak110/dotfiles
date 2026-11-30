@@ -224,7 +224,7 @@ def _check_structure(
         raise PlanCreationError(
             "処理対象WI一覧にはfrontmatter（launch_route・target_repo・related_wis）とH1だけを書きます",
             next_action=(
-                "agent-toolkit/skills/atk-mode/references/plan-format.md「初回起草の雛形」の構成へ"
+                "agent-toolkit/skills/write-plan/references/plan-format.md「初回起草の雛形」の構成へ"
                 "本文を書き直し、同じ引数で再実行する"
             ),
         )
@@ -240,7 +240,7 @@ def _check_structure(
         raise PlanCreationError(
             "計画の構造が基準を満たしていません: "
             + " / ".join(errors)
-            + " / 判定条件を定める文書: agent-toolkit/skills/atk-mode/references/plan-format.md",
+            + " / 判定条件を定める文書: agent-toolkit/skills/write-plan/references/plan-format.md",
             next_action=check_plan_file.TARGET_REPO_NEXT_ACTION
             if all("対象リポジトリが作業ディレクトリのGitルートと一致しない" in error for error in errors)
             else "列挙した構造の違反を計画本文で直し、対象worktreeの不一致は--work-dirを指定して再実行する",

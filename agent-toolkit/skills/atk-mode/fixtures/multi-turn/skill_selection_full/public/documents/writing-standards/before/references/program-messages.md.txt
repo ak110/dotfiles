@@ -1,7 +1,7 @@
 # プログラムの出力メッセージ
 
 プログラムがエンドユーザー、開発者、エージェントへ出すメッセージ（エラー、警告、ログ、CLIの出力とヘルプ）の基準を定める。
-原則8（`agent-basics:writing-standards/references/quality-principles-readers.md`）を出力へ適用し、受信側が次の判断に使う内容を、受信側の文脈で解釈できる形で届ける。
+原則8（`agent-basics:quality-principles/references/readers.md`）を出力へ適用し、受信側が次の判断に使う内容を、受信側の文脈で解釈できる形で届ける。
 
 ## 出力の基準
 

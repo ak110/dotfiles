@@ -23,8 +23,8 @@ def test_all_repos_recipient_condition_reaches_candidate_handoff() -> None:
     root = pathlib.Path(__file__).resolve().parent
     atk_mode = root / "agent-toolkit/skills/atk-mode"
     handoff = atk_mode / "playbooks/process-wi-all-repos.md"
-    reference = "`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」"
-    assert resolve_plugin_reference("agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md", root) == handoff
+    reference = "`agent-toolkit:process-wi/references/process-wi-all-repos.md`「取得済み候補の受領」"
+    assert resolve_plugin_reference("agent-toolkit:process-wi/references/process-wi-all-repos.md", root) == handoff
     assert "\n## 取得済み候補の受領\n" in handoff.read_text(encoding="utf-8")
     for source, condition in ((atk_mode / "playbooks/process-wi.md", "all-reposの統括が対象worktreeで処理する"),):
         lines = [line for line in source.read_text(encoding="utf-8").splitlines() if condition in line]

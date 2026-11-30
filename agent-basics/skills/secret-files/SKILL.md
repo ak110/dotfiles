@@ -11,7 +11,7 @@ description: >
 
 担当は、作業ツリー外の秘匿値を使う操作と、外部ファイルに値が含まれるかを探す操作を分ける。
 どちらも値を出力・複製しない。
-トランスクリプトやログへ残った出力は取り消せないため、`agent-basics:writing-standards/references/quality-principles-constraints.md`の硬い制約として扱う。
+トランスクリプトやログへ残った出力は取り消せないため、`agent-basics:quality-principles/references/constraints.md`の硬い制約として扱う。
 
 ## 適用範囲
 
@@ -40,4 +40,4 @@ rg -o -N --no-filename '<パターン>' <パス> | while IFS= read -r v; do prin
 
 ## 値を見つけた時の報告
 
-`agent-basics:writing-standards/references/quality-principles-constraints.md`「秘匿値」に該当する値をGit管理外で見つけた場合だけ、所在を報告する。
+`agent-basics:quality-principles/references/constraints.md`「秘匿値」に該当する値をGit管理外で見つけた場合だけ、所在を報告する。

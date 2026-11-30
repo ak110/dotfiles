@@ -13,7 +13,7 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| 検索の結果から不在・件数・網羅を判断する前（母集団の確認） | `agent-basics:writing-standards/references/quality-principles-facts.md` |
+| 検索の結果から不在・件数・網羅を判断する前（母集団の確認） | `agent-basics:quality-principles/references/facts.md` |
 
 ## 手段の選定
 
@@ -40,7 +40,7 @@ ugrepは、ignore設定やバイナリ判定で除外されると無出力・終
 - `-w`と`\b`は日本語を単語構成文字として扱い、日本語に隣接する英単語に一致しない。
   日本語の文書では境界をパターンで明示する。
 - パイプラインは`pipefail`などで全段の終了コードを取る。
-  後段の検索が入力を打ち切る時は`agent-basics:writing-standards/references/bash.md`「基本」に従う。
+  後段の検索が入力を打ち切る時は`agent-basics:coding-standards/references/bash.md`「基本」に従う。
   `rg`は一致0件で1、パスの不在や引数の誤りで2を返す。
   `git grep`は一致するファイルが無いpathspecでも1を返すため、推測したパスは`git ls-files`か`rg --files`で実在を確かめる。
 

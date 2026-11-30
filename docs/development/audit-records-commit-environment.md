@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/atk-mode/playbooks/publish.md：検証とCI：2026年10月11日
+## agent-toolkit/skills/publish-changes/SKILL.md：検証とCI：2026年10月11日
 
 uv 0.13.0で、`UV_PROJECT_ENVIRONMENT`で隔離した仮想環境を使い、dotfilesのリポジトリ直下を`UV_FROZEN=1`のもとで同期した。
 リポジトリ直下をPython 3.15で`uv sync --all-groups --all-extras`した環境へ、ロックファイルに無い`toolz`を`uv pip install`で加えた。
@@ -30,7 +30,7 @@ UV_PROJECT_ENVIRONMENT="$ROOT_ENV" uv sync --project "$WORKTREE" --all-groups --
 "$ROOT_ENV/bin/python" -c 'import toolz'
 ```
 
-## agent-toolkit/skills/atk-mode/playbooks/publish.md：検証とCI：2026年10月19日
+## agent-toolkit/skills/publish-changes/SKILL.md：検証とCI：2026年10月19日
 
 2026年10月19日にuv 0.13.1で、依存を持たず`requires-python`が`>=3.14`の一時プロジェクトへ`.python-version`（`3.15`）と`uv.lock`を置き、3.14の仮想環境から始めて次を観測した。
 

@@ -17,7 +17,7 @@
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 
-シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」に従う。
+シェルからの起動は`agent-toolkit:verify-changes/SKILL.md`「統合実行ツール経由の起動」に従う。
 Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収できるように次の起動形を使う。
 呼出元のmanaged-tempに実行専用のprefixを決め、標準出力・標準エラー・終了コードを別々に残す。
 次は同じ実行の起動応答を失っても結果を読み直せるBashの例である。
@@ -109,7 +109,7 @@ exit "$rc"
 
 7. 統合の準備には、手順4の変更範囲の検証と手順6の初回レビューへの引き渡しを使う。
    全量の成功を得るためだけの再実行は不要である（準備の受理は統合の許可であり、最終の検証の成功と分ける）。
-   複数レーンの候補は`agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」でまとめる。
+   複数レーンの候補は`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」でまとめる。
    統合する担当は、許可の後に統合先の最新内容へ追随して最終の統合入力を確定し、専用worktreeで`make sync`を実行してから、最終の内容で1回の実行を成功させる。
    定義元の`agent-basics:check-execution/references/verification-scope.md`「実行条件と再実行」は、条件の一致する成功の集合を合わせることを認める。
    dotfilesの統合前の最終確認はこれより厳しい追加の条件とし、最終の内容での単一の実行に限る。
@@ -204,7 +204,7 @@ env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v 
 
 ## テストとCIの所要基準
 
-段階の選び方と超過時の検討は`agent-basics:writing-standards/references/testing.md`「速度」に従い、本節はdotfilesの値を持つ。
+段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「速度」に従い、本節はdotfilesの値を持つ。
 所要時間の比べ方は`agent-basics:check-execution/references/diagnostics.md`「読む出力」に従う。
 
 | 必要な仕事 | テスト本体の改善判断値 |

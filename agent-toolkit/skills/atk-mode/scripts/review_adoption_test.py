@@ -12,7 +12,7 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from review_adoption import _confirmed_free_review_tables, _table_models
 
-_ROLE_PROMPT = "出所: /plugin/agent-toolkit/skills/atk-mode/roles/exec-review.subagent.md"
+_ROLE_PROMPT = "出所: /plugin/agent-toolkit/skills/delegate/roles/exec-review.subagent.md"
 
 _LEGACY_ROLE_PROMPT = "出所: /plugin/agent-toolkit/share/exec-review.subagent.md"
 

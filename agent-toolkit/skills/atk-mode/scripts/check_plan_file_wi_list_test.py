@@ -29,9 +29,7 @@ def _notes(tmp_path: pathlib.Path) -> pathlib.Path:
         _USER: "type: awi\nsource: user",
     }
     for name, metadata in entries.items():
-        body = (
-            "# 要求\n\n## 調査結果と判断根拠\n\n`agent-toolkit/skills/atk-mode/playbooks/write-plan.md`の並行する更新を扱う。\n"
-        )
+        body = "# 要求\n\n## 調査結果と判断根拠\n\n`agent-toolkit/skills/write-plan/SKILL.md`の並行する更新を扱う。\n"
         (processing / name).write_text(f"---\n{metadata}\n---\n{body}", encoding="utf-8")
     return notes
 
@@ -69,7 +67,7 @@ def test_absent_entry_is_reported(repo: tuple[pathlib.Path, str], tmp_path: path
 
 @pytest.mark.parametrize(
     ("path", "accepted"),
-    [("agent-toolkit/skills/atk-mode/playbooks/write-plan.md", True), ("agent-toolkit/skills/atk-mode/SKILL.md", False)],
+    [("agent-toolkit/skills/write-plan/SKILL.md", True), ("agent-toolkit/skills/atk-mode/SKILL.md", False)],
 )
 def test_agent_rule_paths_are_matched_against_wi_bodies(
     repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path, path: str, accepted: bool

@@ -20,7 +20,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
 ## 起動
 
 1. `<S>`と`<E>`を作る。
-   `<S>`はGitのリポジトリを含むため、`agent-toolkit:atk-mode/playbooks/managed-temp.md`「一時root直下に作成する領域」のとおり、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
+   `<S>`はGitのリポジトリを含むため、`agent-toolkit:run-commands/references/managed-temp.md`「一時root直下に作成する領域」のとおり、一時root直下に`mktemp -d '<一時root>/verify-atk-XXXXXXXX'`で作る。
    `<E>`は後始末の後も読むため、セッションのmanaged-tempの中に`mktemp -d`で作る。
 2. `<sandbox> setup <S> <E>`を実行する。
    `<S>`に、隔離したホームとXDGの各ディレクトリ、private-notesとその送り先の裸のリポジトリ、git設定、検証対象の`agent-toolkit/scripts/atk`を指す`atk`を作る。

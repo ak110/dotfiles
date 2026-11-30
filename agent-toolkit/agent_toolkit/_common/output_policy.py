@@ -11,7 +11,7 @@ REVIEW_RECEIPT_STATE = "exec_review_receipt_sources"
 REVIEW_RECEIPT_DOCUMENTS = {
     "agent-basics:review-standards/SKILL.md": "SKILL.md",
     "agent-basics:review-standards/references/reviewee.md": "reviewee.md",
-    "agent-toolkit:atk-mode/roles/reader-fit-review.parent.md#「受領」": "reader-fit-review.parent.md",
+    "agent-toolkit:delegate/roles/reader-fit-review.parent.md#「受領」": "reader-fit-review.parent.md",
 }
 
 

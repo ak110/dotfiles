@@ -68,14 +68,14 @@ def test_input_is_handled_before_generation(monkeypatch, capsys, arguments, code
 def test_input_contract_tracks_declaration_changes(tmp_path: Path, embedded: bool, required: str, optional: str) -> None:
     """新役割の全入力の追加・削除・改名を同期し、内部手順と入力説明を保つ。"""
     plugin = tmp_path / "agent-toolkit"
-    source = plugin / "skills/atk-mode/roles/new-role.subagent.md"
+    source = plugin / "skills/delegate/roles/new-role.subagent.md"
     source.parent.mkdir(parents=True)
     original = (
         "---\nmode: explore\nmodel_type: chores\nrequired_inputs: [必須]\n"
         "optional_inputs: [任意]\nwrites_worktree: false\n---\n# 新役割\n\n内部手順。\n"
     )
     source.write_text(original, encoding="utf-8")
-    target = plugin / ("skills/example/SKILL.md" if embedded else "skills/atk-mode/roles/new-role.parent.md")
+    target = plugin / ("skills/example/SKILL.md" if embedded else "skills/delegate/roles/new-role.parent.md")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
         "# 呼出側\n\n## 契約\n\n```text\n起動対象: new-role.subagent.md\n```\n\n"
@@ -115,7 +115,7 @@ def test_input_contract_tracks_declaration_changes(tmp_path: Path, embedded: boo
 @pytest.mark.parametrize("mode", task_documents.LAUNCH_KINDS)
 def test_input_contract_names_whole_contract_only_for_normal_launch(tmp_path: Path, mode: str) -> None:
     """通常起動の生成契約だけが全体作業契約の準備と公開入力を案内し、軽量の起動には前提を加えない。"""
-    source = tmp_path / "skills/atk-mode/roles/new-role.subagent.md"
+    source = tmp_path / "skills/delegate/roles/new-role.subagent.md"
     source.parent.mkdir(parents=True)
     source.write_text(
         f"---\nmode: {mode}\nmodel_type: chores\nrequired_inputs: [必須]\nwrites_worktree: false\n---\n# 新役割\n",
@@ -127,7 +127,7 @@ def test_input_contract_names_whole_contract_only_for_normal_launch(tmp_path: Pa
 
 
 def test_wi_draft_review_generated_arguments_match_start() -> None:
-    roles = subject.REPO_ROOT / "agent-toolkit/skills/atk-mode/roles"
+    roles = subject.REPO_ROOT / "agent-toolkit/skills/delegate/roles"
     role = "wi-draft-review"
     document = (roles / f"{role}.parent.md").read_text(encoding="utf-8")
     section = document.split(f"<!-- input-contract:{role}:start -->", 1)[1].split(f"<!-- input-contract:{role}:end -->", 1)[0]
@@ -160,7 +160,7 @@ def test_wi_draft_review_generated_arguments_match_start() -> None:
 def test_input_sync_checks_all_boundaries_before_writing(tmp_path: Path) -> None:
     """後続の生成境界が欠けても、先行契約を変更しない。"""
     plugin = tmp_path / "agent-toolkit"
-    roles = plugin / "skills/atk-mode/roles"
+    roles = plugin / "skills/delegate/roles"
     roles.mkdir(parents=True)
     for role in ("first", "last"):
         (roles / f"{role}.subagent.md").write_text(
@@ -275,7 +275,7 @@ def test_return_targets_cover_all_roles_and_declared_callers() -> None:
 def test_return_contract_sync_tracks_output_only(tmp_path, monkeypatch, role, relative, title, level) -> None:
     monkeypatch.setattr(subject, "RETURN_TARGETS", ((role, relative, title, level),))
     plugin = tmp_path / "agent-toolkit"
-    source = plugin / f"skills/atk-mode/roles/{role}.subagent.md"
+    source = plugin / f"skills/delegate/roles/{role}.subagent.md"
     target = plugin / relative
     source.parent.mkdir(parents=True)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -320,7 +320,7 @@ def test_return_sync_invalid_boundary_does_not_write_any_target(tmp_path, monkey
     targets = subject.RETURN_TARGETS[:2]
     monkeypatch.setattr(subject, "RETURN_TARGETS", targets)
     for role, relative, _title, _level in targets:
-        source = tmp_path / f"agent-toolkit/skills/atk-mode/roles/{role}.subagent.md"
+        source = tmp_path / f"agent-toolkit/skills/delegate/roles/{role}.subagent.md"
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_text("## 出力\n返却形式。\n", encoding="utf-8")
         target = tmp_path / "agent-toolkit" / relative
@@ -342,8 +342,8 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
         files.add(source.relative_to(subject.REPO_ROOT).as_posix())
         files.add("agent-toolkit/" + relative)
     files |= {
-        "agent-toolkit/skills/atk-mode/playbooks/subagent.md",
-        "agent-toolkit/skills/atk-mode/references/review-record.md",
+        "agent-toolkit/skills/delegate/references/subagent.md",
+        "agent-toolkit/skills/exec-review/references/review-record.md",
     }
     for relative in files:
         target = tmp_path / relative
@@ -353,7 +353,7 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
     first = {relative: (tmp_path / relative).read_bytes() for relative in files}
     subject.sync_return_contracts(tmp_path)
     assert first == {relative: (tmp_path / relative).read_bytes() for relative in files}
-    review = (tmp_path / "agent-toolkit/skills/atk-mode/roles/exec-review.parent.md").read_text(encoding="utf-8")
+    review = (tmp_path / "agent-toolkit/skills/delegate/roles/exec-review.parent.md").read_text(encoding="utf-8")
     block = review.split("<!-- return-contract:exec-review:start -->")[1]
     assert "レビューHEAD:" in block and "読者別探索:" in block
     assert '"direct":' in block
@@ -362,12 +362,12 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
     assert "review-table validate" not in block
     assert "fork_turns" not in block
     for role, relative, required, internal in (
-        ("external-write-review", "skills/atk-mode/playbooks/review-external-writes.md", "3観点それぞれ", "## 観点"),
-        ("bulk-replace-review", "skills/atk-mode/roles/bulk-replace-review.parent.md", "読んだ変更箇所数:", "## 観点"),
-        ("usability-review", "skills/atk-mode/roles/usability-review.parent.md", "試行: <手段>", "## 操作"),
+        ("external-write-review", "skills/review-external-writes/SKILL.md", "3観点それぞれ", "## 観点"),
+        ("bulk-replace-review", "skills/delegate/roles/bulk-replace-review.parent.md", "読んだ変更箇所数:", "## 観点"),
+        ("usability-review", "skills/delegate/roles/usability-review.parent.md", "試行: <手段>", "## 操作"),
         (
             "session-termination",
-            "skills/atk-mode/roles/session-termination.parent.md",
+            "skills/delegate/roles/session-termination.parent.md",
             "延期後にadoptしたAWI:",
             "## 生成物とpush",
         ),
@@ -378,8 +378,8 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
         assert internal not in generated
         assert "required_inputs:" not in generated
         assert "作業の開始時に" not in generated
-    source = tmp_path / "agent-toolkit/skills/atk-mode/roles/exec-review.subagent.md"
-    target = tmp_path / "agent-toolkit/skills/atk-mode/roles/exec-review.parent.md"
+    source = tmp_path / "agent-toolkit/skills/delegate/roles/exec-review.subagent.md"
+    target = tmp_path / "agent-toolkit/skills/delegate/roles/exec-review.parent.md"
     original = source.read_text(encoding="utf-8")
     added = original.replace("## 出力\n", "## 出力\n\n追加固有欄: 節先頭の返却値\n", 1)
     source.write_text(added, encoding="utf-8")
@@ -394,7 +394,7 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
     assert target.read_bytes() == after_addition
     # 旧抽出アンカーだった通常の文面を変えても、外部契約全体の同期が成立する。
     changed_output = changed_preparation.replace("読者別探索は", "読者別探索の申告形式は")
-    common_reference = "`agent-toolkit:atk-mode/playbooks/subagent.md`「返却形式の受け渡し」に従う。"
+    common_reference = "`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。"
     assert common_reference in changed_preparation
     changed_output = changed_output.replace(common_reference, f"共通の返却形式は{common_reference}", 1)
     changed_output = changed_output.replace("延期用の記録によって許容された", "延期用の記録で認めた")
@@ -409,5 +409,5 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
     after_wording_change = target.read_bytes()
     subject.sync_return_contracts(tmp_path)
     assert target.read_bytes() == after_wording_change
-    refined = (tmp_path / "agent-toolkit/skills/atk-mode/playbooks/refine-prompt.md").read_text(encoding="utf-8")
+    refined = (tmp_path / "agent-toolkit/skills/refine-prompt/SKILL.md").read_text(encoding="utf-8")
     assert re.search(r"`agent-toolkit:[^`]*subagent\.md`", refined)

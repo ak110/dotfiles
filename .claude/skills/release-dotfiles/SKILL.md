@@ -28,7 +28,7 @@ description: >
    レーン担当は更新の根拠を計画か引き継ぎ記録へ残し、公開担当はその根拠が統合差分にも当てはまることと、バージョンと`Cargo.lock`の整合を確かめる。
    最終の検証は`.claude/skills/develop-dotfiles/references/verification.md`「公開前の検証」のとおりpyfltrへ`--enable=statusline-version`を渡し、レーンの途中のcommitでは無効のまま保つ。
 2. リリース対象と起点を判定する。
-   `git fetch origin develop master`の成功後、`agent-toolkit:atk-mode/references/git-identifier.md`に従って`origin/develop`と`origin/master`の完全OIDを解決する。
+   `git fetch origin develop master`の成功後、`agent-toolkit:commit-changes/references/git-identifier.md`に従って`origin/develop`と`origin/master`の完全OIDを解決する。
    `git log --format='%ct %H' "$master..$develop"`（変数は取得した完全OID）で、`master`に含まれない`develop`の全commitからcommitter日時が最古のものを求める。
    取得に成功して対象が0件なら起点もPRも無い。
    取得失敗は0件と扱わない。
@@ -45,7 +45,7 @@ description: >
      CI失敗やforgeの待ちで間に合わない見込みか期限を超えた場合は、期限・阻害・次の確認時機と担当を未達として保存し、未完了の工程から再開する。
    - 公開担当の返却とセッション交代では判定の原本を示し、未確定の次の動作・時機・担当だけを補う。
      終了前に巡回か引き継ぎで次の判定の担当と時機を確保し、確保できなければ未達の見込みとして報告する。
-   公開担当は対象の差分・CI・緩和策から、未修正の支障、今出す危険、待つ損失を比べ、結論を同じ記録へ残す（`agent-toolkit:atk-mode/references/report-formats.md`「判断の根拠の引き継ぎ」）。
+   公開担当は対象の差分・CI・緩和策から、未修正の支障、今出す危険、待つ損失を比べ、結論を同じ記録へ残す（`agent-toolkit:report-to-user/references/report-formats.md`「判断の根拠の引き継ぎ」）。
    統括はその根拠で判断・報告し、時間条件への該当やCI未達だけをユーザーへの影響の説明に代えない。
    リリースを見送る場合は、手順6の反映も行わない。
 4. `master`向けリリースPRを作る前にだけ、配布プラグインを採番する。
@@ -68,7 +68,7 @@ description: >
      変更件数で章を省かず、影響・移行手順など読者が探す情報の有無で分ける。
    - 手本は#209である（エンドユーザーに影響する変更、エージェントの作業手順の変更、不具合の修正と試験、バージョンの4章。タイトルは「リポジトリごとの編集制約と推論量の途中変更、一括処理の所要短縮」）。
 
-   作成の直前に`agent-toolkit:atk-mode/playbooks/review-external-writes.md`を読み（タイトルも文面ファイルへ含める）、PRを作る。
+   作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、PRを作る。
 5. PRの完全なURLを指定して`merge-pr`を起動し、マージ、ブランチの同期、CIの確認、必要なリリースの検収まで終える。
    `merge-pr`が最初に確認したheadの完全OIDが手順4で確認したOIDと異なれば、マージせず手順2から判定し直す。
    ローカル同期は `merge-pr` が共有依存環境を準備した後に行う。
@@ -78,9 +78,9 @@ description: >
 6. `master`へのリリースを確認した公開単位ごとに `update-dotfiles` から稼働中のバージョンの確認まで続ける。
    ホストごとの追跡系統に対応する公開OID・配布物のバージョンを `docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順へ渡す。
    巡回では統括にプラグイン・MCPの反映と本人再開を引き継ぎ、その結果と導入済みの両サービスのバージョンの一致が揃うまで公開完了を返さない。
-   反映に失敗したら、`agent-toolkit:atk-mode/playbooks/publish.md`「公開工程の続行不能からの再開」に従う。
+   反映に失敗したら、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
 7. 採用記録から `master` へ反映した使い方の変更を特定し、公開されたバージョンのガイドを確かめる。
-   `agent-toolkit:atk-mode/playbooks/process-wi-publishing.md`「使い方が変わる変更」に従って設定の要否を環境ごとに確かめ、専用の案内UWIを登録する。
+   `agent-toolkit:process-wi/references/process-wi-publishing.md`「使い方が変わる変更」に従って設定の要否を環境ごとに確かめ、専用の案内UWIを登録する。
    `develop`へのpushだけの段階では案内UWIを登録せず、後日のリリースでも同じ採用記録から再開する。
 8. PRの作成かマージに失敗した時点で、失敗したリリース工程だけを止め、自動の再試行とロールバックはしない。
    実行とCIの原本から失敗した工程を診断し、次の30分点検で手順2から判定し直す。

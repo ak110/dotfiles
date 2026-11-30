@@ -3,11 +3,11 @@
 dotfilesで検証する担当は、役割と変更した契約に応じて試験を選ぶ。
 テストを書く時は「テスト配置」、実装・統合時に対象を選ぶ時は「変更範囲の検証の値」、公開担当は「公開前の検証」を使う。
 コマンド、枠の扱い、所要の判定は [検証の実行と所要の基準](verification-execution.md) にある。
-共通の対象選定と再利用は `agent-basics:check-execution`、工程での検証は `agent-toolkit:atk-mode/playbooks/verification.md` に従う。
+共通の対象選定と再利用は `agent-basics:check-execution`、工程での検証は `agent-toolkit:verify-changes/SKILL.md` に従う。
 
 ## 統合と公開の値
 
-統合の流れは `agent-toolkit:atk-mode/playbooks/lane-receipt.md`「統合キュー」に従う。
+統合の流れは `agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」に従う。
 ローカルとCIの分担は `agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
 
 | プロジェクト差分 | dotfilesの値 |
@@ -19,7 +19,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 
 ## テスト配置
 
-テストの要否は`agent-basics:writing-standards/references/testing.md`、期待値の出所と検証単位は`agent-basics:writing-standards/references/testing-design.md`に従う。
+テストの要否は`agent-basics:testing-standards/references/testing.md`、期待値の出所と検証単位は`agent-basics:testing-standards/references/testing-design.md`に従う。
 本節は配置と隔離の決まりを持つ。
 
 - テストは対象の近くに置く。
@@ -121,7 +121,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 1. `rust/claude-statusline/`に変更があれば、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」の手順1に従ってpushの前に採番する。
    最終の検証のpyfltrへ`--enable=statusline-version`を指定する。
    同チェックは通常は無効のまま保ち、他の全体検証の成功と同チェックの成功を分けて扱う。
-2. 必要な生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」で選び直す。
+2. 必要な生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:publish-changes/SKILL.md`「検証とCI」で選び直す。
    以降の手順の成功だけを受理の根拠とし、HEADが変わったら影響を受けた検証を選び直す。
    複数群を合わせた候補は、単一レーンでも[検証コマンドの実行](verification-execution.md#検証コマンドの実行)の合成版の手順を使う。
    単一の変更でも、公開する候補と比較元の差分から直接読む試験と`ty`の対象となる派生実装を選ぶ。
@@ -134,7 +134,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 
 ## push前のチェックとCIだけが実行するチェック
 
-push前の検証は`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」に従う。
+push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に従う。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. 生成型を前提とする`function-hooks-types`を単独で先に実行する（`uv run --frozen pyfltr run --commands=function-hooks-types`）。
@@ -155,7 +155,7 @@ push前の検証は`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI�
 
    検証結果を確かめてから公開へ進む。
 4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、認可済みの候補branchの既存CIで、公開branchへ反映する前にWindows側を確かめる。
-   Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:writing-standards/references/testing.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
+   Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:testing-standards/references/testing.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
 
 CIの`python-lint (3.15)`は循環importを調べるジョブとその他のlintを実行するジョブの両方が成功したときに成功する。
 `pyfltr ci --commands=pylint`は全対象をまとめてPylintに渡し、循環importだけを調べる。
@@ -228,5 +228,5 @@ python3 scripts/update_test_durations.py pytest-toolkit-junit-*/*.xml browser-e2
 
 実行したコマンド、run_idと終了コード、対象と利用側のテストを対応付け、`agent-basics:check-execution/references/diagnostics.md`「合否の判定」で確かめる。
 結果にはverify-runと公開前チェックの判定、未実施・未確認の範囲と理由、基準を超えた所要時間とその判断を含める。
-他の担当が後で読む時は、`agent-toolkit:atk-mode/references/report-formats.md`「検証結果と実行記録」に従い、読者が開ける要約か既存の保存出力（`.out`）の所在を添える。
+他の担当が後で読む時は、`agent-toolkit:report-to-user/references/report-formats.md`「検証結果と実行記録」に従い、読者が開ける要約か既存の保存出力（`.out`）の所在を添える。
 `.out`に実行の引数や対象版が無ければ、同じ実行について保存したそれらの所在も添える。

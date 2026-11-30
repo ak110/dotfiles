@@ -109,20 +109,20 @@ class ResourceInventory:
 def _resources(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ResourceInventory:
     source = plugin_root.SERVER_PLUGIN_ROOT
     toolkit = tmp_path / "held/toolkit-2.248.0"
-    for directory in ("skills/atk-mode/playbooks", "skills/atk-mode/roles", "scripts", ".claude-plugin"):
+    for directory in ("skills/atk-mode/playbooks", "skills/delegate/roles", "scripts", ".claude-plugin"):
         (toolkit / directory).mkdir(parents=True, exist_ok=True)
     (toolkit / "skills/atk-mode/references").mkdir(parents=True)
     for relative in (
         ".claude-plugin/plugin.json",
         ".mcp.json",
-        "skills/atk-mode/playbooks/subagent.md",
-        "skills/atk-mode/references/work-contract.md",
+        "skills/delegate/references/subagent.md",
+        "skills/work-contract/SKILL.md",
         "scripts/atk",
         "scripts/atk.cmd",
         "scripts/atk.ps1",
     ):
         shutil.copyfile(source / relative, toolkit / relative)
-    task = toolkit / "skills/atk-mode/roles/resource-probe.subagent.md"
+    task = toolkit / "skills/delegate/roles/resource-probe.subagent.md"
     task.write_text(
         "---\nmode: delegate\nmodel_type: chores\nrequired_inputs: []\noptional_inputs: []\nwrites_worktree: true\n"
         "startup_documents:\n- agent-basics:writing-standards/references/writing.md\n---\n"
@@ -246,7 +246,7 @@ async def _start(
     if mode == "task":
         return await mcp_tools.start(
             cwd=str(project),
-            subagent_md_path=str(resources.toolkit / "skills/atk-mode/roles/resource-probe.subagent.md"),
+            subagent_md_path=str(resources.toolkit / "skills/delegate/roles/resource-probe.subagent.md"),
             extra_params={},
             whole_contract_path=str(whole),
         )

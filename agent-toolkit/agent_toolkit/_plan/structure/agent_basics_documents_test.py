@@ -9,7 +9,7 @@ pytestmark = pytest.mark.windows
     "path",
     [
         "agent-basics/skills/writing-standards/SKILL.md",
-        "agent-basics/skills/writing-standards/references/python.md",
+        "agent-basics/skills/coding-standards/references/python.md",
         "agent-basics/skills/review-standards/references/reviewer.md",
     ],
 )

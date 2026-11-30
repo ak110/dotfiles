@@ -22,9 +22,9 @@ description: >
 | 検査の対象と手段を選び、検証を作る | [作成の手順](references/build-check.md#作成の手順) |
 | 新しい検査を保存するか、対象コードの変更へ追従する | [形式検証の保存と追従](references/maintain-check.md) |
 
-検査が働く証拠には原則6（`agent-basics:writing-standards/references/quality-principles-verification.md`）を適用する。
-保証の範囲の言い方には原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）を適用する。
-反例の扱いには原則5（`agent-basics:writing-standards/references/quality-principles-deviation.md`）を適用する。
+検査が働く証拠には原則6（`agent-basics:quality-principles/references/verification.md`）を適用する。
+保証の範囲の言い方には原則3（`agent-basics:quality-principles/references/facts.md`）を適用する。
+反例の扱いには原則5（`agent-basics:quality-principles/references/deviation.md`）を適用する。
 導入するかはプロジェクトごとに選ぶ。
 
 ## 当てるかの判定

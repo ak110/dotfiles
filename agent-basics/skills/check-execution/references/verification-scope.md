@@ -3,13 +3,13 @@
 変更を検証する担当が影響範囲に応じてローカルとCIの検証を分け、ユーザーが必要な範囲の合否を適切な時間で得られるようにする。
 変更範囲の検証で実行するチェックとテストを選び、保存済みの成功を再利用するか再実行するかを決める基準である。
 計画担当、実装担当、実行レビュー担当と、計画を作らずに直接変更する担当者が使う。
-未観測を成功に数えない点は原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）の適用である。
-ローカルとCIの分担と再実行のコストは原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）の適用である。
-直接影響範囲の定義は`agent-basics:writing-standards/references/design-heuristics.md`「変更と検証の範囲」にある。
+未観測を成功に数えない点は原則3（`agent-basics:quality-principles/references/facts.md`）の適用である。
+ローカルとCIの分担と再実行のコストは原則2（`agent-basics:quality-principles/references/qcd.md`）の適用である。
+直接影響範囲の定義は`agent-basics:design-standards/references/design-heuristics.md`「変更と検証の範囲」にある。
 
 ## ローカルとCIの分担
 
-CI・公開手順そのものを変更する時は、`agent-basics:writing-standards/references/github-actions.md`「CIと公開の設計」で、検証の並べ方と既存結果の再利用を比較する。
+CI・公開手順そのものを変更する時は、`agent-basics:coding-standards/references/github-actions.md`「CIと公開の設計」で、検証の並べ方と既存結果の再利用を比較する。
 
 | 公開先・実行条件 | ローカルで選ぶ対象 |
 | --- | --- |

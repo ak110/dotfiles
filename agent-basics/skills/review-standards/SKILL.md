@@ -20,7 +20,7 @@ description: >
 原要求を基準に、成果物を独立に検収する判断と、指摘を受けて採否・修正を決める判断を分ける。
 役割に応じて「判断の初動」から「役割ごとの着手」へ進む。
 
-原則6（作る者と確かめる者を分ける。`agent-basics:writing-standards/references/quality-principles-verification.md`）を中心に、原則3（観測したことだけを事実として言う）と原則5（逸脱は情報である）を適用する。
+原則6（作る者と確かめる者を分ける。`agent-basics:quality-principles/references/verification.md`）を中心に、原則3（観測したことだけを事実として言う）と原則5（逸脱は情報である）を適用する。
 判定の観点は本スキルへ集め、役割文書や他のスキルで独自の観点を足さない（観点が分散すると判定が分かれ、修正と再レビューが収束しなくなるため）。
 「実行レビュー」は、実装後の変更差分を独立した文脈で確かめるレビューを指す。
 
@@ -43,7 +43,7 @@ description: >
 未達・確認不能なら、書式・内部仕様・完成条件を満たしても合格とせず、詳細の合否へ進まない。
 
 是正では、観測された事象と修正案を分ける。
-`agent-basics:bugfix/SKILL.md`「バグ対応」と`agent-basics:writing-standards/references/design-heuristics.md`「設計の判定順」で、目的上の必要性、硬い制約、QCDを確かめる。
+`agent-basics:bugfix/SKILL.md`「バグ対応」と`agent-basics:design-standards/references/design-heuristics.md`「設計の判定順」で、目的上の必要性、硬い制約、QCDを確かめる。
 契約・試験・計画の文面は必要性の証拠ではなく、指摘の受領は追加要件や認可ではない。
 解釈が分かれたら原文・前の発話・回答・現物へ戻る。
 本人の意図でしか決まらない部分は両解釈と結果の違いを確認できる担当へ渡し、その採否・修正だけを保留する。
@@ -66,12 +66,12 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| 起動時 | `agent-basics:writing-standards/references/quality-principles.md` |
+| 起動時 | `agent-basics:quality-principles/SKILL.md` |
 | いずれの役割でも、判定を始める前。エージェント向け文書の変更案を含む | 本書「対象成果物の作成規範」 |
 | 画面のユーザビリティを判定する前 | `references/reviewer-usability.md` |
-| ロゴ、ワードマーク、ブランドマークとそのアイコン展開をレビューする前 | `agent-basics:writing-standards/references/logo-quality.md` |
+| ロゴ、ワードマーク、ブランドマークとそのアイコン展開をレビューする前 | `agent-basics:ui-ux-standards/references/logo-quality.md` |
 | 設計に異論がある変更か重要な変更の出荷前に、通常のレビューへ追加して複数のモデルに壊させる時 | `agent-basics:adversarial-review/SKILL.md` |
-| 初回レビューで作成規範を点検する時 | `agent-basics:writing-standards/references/review-only-criteria.md` |
+| 初回レビューで作成規範を点検する時 | `agent-basics:review-standards/references/review-only-criteria.md` |
 
 ## 手順
 
@@ -107,15 +107,15 @@ description: >
 
 作成規範とは対象成果物の種類ごとに適用する作成時の品質基準で、`agent-basics:writing-standards`の該当資料と、対象リポジトリに実在する`AGENTS.md`、`CLAUDE.md`、`.claude/rules/`配下の文書を指す。
 変更要求・方針・作業項目・計画を検収する時は、その文書自体と、要求が変更する成果物の双方にそれぞれの作成規範を適用する。
-規範の追記案は、案が成立するかと追記自体が必要かを分け、既存の記述の削除・集約で目的を満たせるかを採用前に判断する（`agent-basics:writing-standards/references/agent-documents-additions.md`「規範追記時の判定」）。
+規範の追記案は、案が成立するかと追記自体が必要かを分け、既存の記述の削除・集約で目的を満たせるかを採用前に判断する（`agent-basics:agent-document-standards/references/agent-documents-additions.md`「規範追記時の判定」）。
 エージェント向け文書の変更案も、`agent-basics:writing-standards/SKILL.md`「索引」のエージェント向け文書の行を、起草・編集と同じ条件で適用する。
-レビュー担当は初回レビューで作成規範と`agent-basics:writing-standards/references/review-only-criteria.md`を一括して適用し、レビューイーは指摘が同資料に言及した時に全文を読み、言及された基準を適用する。
+レビュー担当は初回レビューで作成規範と`agent-basics:review-standards/references/review-only-criteria.md`を一括して適用し、レビューイーは指摘が同資料に言及した時に全文を読み、言及された基準を適用する。
 
 ## 実害の判定
 
 指摘・推奨はプロダクトの価値とQCD、原則4の最小限の安全境界に当てはめ、プロダクトの価値を良くするかを原則1〜4から判断する。
 通常の利用結果を基に、誰が何を失うか、発生条件と頻度、回復と対処のコストを比べる。
-処置が問題に見合うかは、`agent-basics:writing-standards/references/design-heuristics.md`「問題と手段の比例性」に従って判定する。
+処置が問題に見合うかは、`agent-basics:design-standards/references/design-heuristics.md`「問題と手段の比例性」に従って判定する。
 途中の出力は、最終的な利用結果の裏付けと区別する。
 
 例えば対象外の入力、前提の異なる脅威モデル、仕様上起きない応答の追加検査は、通常運用と公開契約に当てはめる。

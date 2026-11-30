@@ -4,15 +4,15 @@
 
 ## QCDと3段判定
 
-QCDは原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）に従う。
-設計は`agent-basics:writing-standards/references/design-heuristics.md`「設計の判定順」に従う。
+QCDは原則2（`agent-basics:quality-principles/references/qcd.md`）に従う。
+設計は`agent-basics:design-standards/references/design-heuristics.md`「設計の判定順」に従う。
 規範や確定した方針から外れる場合は次の条件も適用する。
 
 - 外れるには、推測を超える観測の根拠が必要である。
   設定や方針を変える直前に、問題の観測、変える判断の所有者、既存の方針と許容済みの例外、変更が作用する単位を比べる。
 - 例外の適用は観測した対象に限り、他の対象や初回の起動へ広げる時は、その対象で改めて観測する。
 - 品質を下げる代替を提案する時は、失われる性質と採否の判断材料を示す。
-- 逸脱の報告の単位と時機、確認へ回す条件は`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「逸脱」が定める。
+- 逸脱の報告の単位と時機、確認へ回す条件は`agent-toolkit:confirm-with-user/references/confirmation-approval.md`「逸脱」が定める。
 
 既存の規範の存在だけを処置済みの根拠にせず、原因に作用する文言・出し方・仕組みの変更か、被覆する証拠を示す。
 
@@ -29,12 +29,12 @@ QCDは原則2（`agent-basics:writing-standards/references/quality-principles-qc
 
 ## 完遂と先送り
 
-依頼が求める種類の成果物を完成させる方針は入口「ユーザーの方針」、制限を回避しないことは原則4（`agent-basics:writing-standards/references/quality-principles-constraints.md`）が定める。
+依頼が求める種類の成果物を完成させる方針は入口「ユーザーの方針」、制限を回避しないことは原則4（`agent-basics:quality-principles/references/constraints.md`）が定める。
 認可された実行や検証ができる間は、提案で終えず続行する。
 先送りは次の条件で判断する。
 
 - コンテキストの使用量だけで成果を捨てたり早めにcommitしたりしない。
-  圧縮・交代の通知を受けた時は`agent-toolkit:atk-mode/references/work-contract.md`「圧縮と再開の後の復元」の該当手順に従う。
+  圧縮・交代の通知を受けた時は`agent-toolkit:work-contract/SKILL.md`「圧縮と再開の後の復元」の該当手順に従う。
 - 委譲先、バックグラウンドタスク、必要な回答の待機は正常な工程の区切りである。
   それ以外の理由で止まる時は、実行できない工程と続けられない理由を報告する。
 - 現在か次回の進行を妨げる欠陥は、その場で直す。
@@ -48,7 +48,7 @@ QCDは原則2（`agent-basics:writing-standards/references/quality-principles-qc
 - 時間の経過や外部への公開を待つ残工程
 - 別のリポジトリの新しい計画が必要な事象
 - 是正先のリポジトリが、このホストで編集可でない場合
-- process-wiで現在も次回も妨げない独立した既存不良を、処理量の比較で次回へ渡す場合（`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「即時対応」）。
+- process-wiで現在も次回も妨げない独立した既存不良を、処理量の比較で次回へ渡す場合（`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」）。
   選定済みや自分の変更の未達は元の要求に従って処理する
 
 process-wiでは、認可された操作と検証で続けられる処理対象WIを同じ巡回で完了する。
@@ -56,15 +56,15 @@ process-wiでは、認可された操作と検証で続けられる処理対象W
 依存先の変更やユーザーの回答など、担当側で満たせない外部の前提で続行できない場合は、試した代替手段と成り立たなかった結果を記録し、前提を要しない作業を終える。
 
 1. 時間の経過や外部への公開を待つ残工程は、先送りの前に確認の要否と由来・承認を判定する。
-   解決の見込みの根拠、UWIと冷却の選択、解除の条件・期限・再開の記録は、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「依存と冷却時間」「着手不能要因の分類」に従う。
+   解決の見込みの根拠、UWIと冷却の選択、解除の条件・期限・再開の記録は、`agent-toolkit:manage-wi/references/states-and-dependencies.md`「依存と冷却時間」「着手不能要因の分類」に従う。
 2. 先送りでは、事象、原因、対応案を書いたWIを登録する。
    委譲先と書き込み権限の無いエージェントは、同じ内容を委譲元へ返す。
 3. 編集可でないリポジトリは、設定の扱いに従ってAWIを投入するか、必要な変更を報告する。
 
 ### 作業中に見つけた資格情報
 
-- `agent-basics:writing-standards/references/quality-principles-constraints.md`「秘匿値」で判定した秘匿値をGit管理外で見つけた場合だけ、所在を報告する。
-  手段と件数は`agent-toolkit:atk-mode/references/delivery.md`「個別UWI」に従う。
+- `agent-basics:quality-principles/references/constraints.md`「秘匿値」で判定した秘匿値をGit管理外で見つけた場合だけ、所在を報告する。
+  手段と件数は`agent-toolkit:confirm-with-user/references/delivery.md`「個別UWI」に従う。
 - ユーザーが会話へ入力した値は報告・警告の対象から外し、秘匿値なら成果物からも除く。
 - ホストの通常動作としてファイル名や書式で秘匿値を推定し、コミット前に警告する案内も同じ定義で判定する。
   無害な値だけなら警告の対象から外し、秘匿値はコミットから除く。
@@ -77,7 +77,7 @@ process-wiでは、認可された操作と検証で続けられる処理対象W
 ## 協調と自律
 
 `process-wi`・`process-loop`中か`atk run-skill`起動は自律モード、他は協調モードとする。
-確認の要否と手段は`agent-toolkit:atk-mode/playbooks/confirmation.md`が定める。
+確認の要否と手段は`agent-toolkit:confirm-with-user/SKILL.md`が定める。
 
 - ユーザーが確定した継続的な方針と要件は、次の判断で読む成果物へ、読み手、適用範囲、優先する判断、一般則との順位とともに保存する。
   同じセッションで保存先を変更できなければ、AWIへまとめる。
@@ -96,7 +96,7 @@ hook通知には、agent-toolkitのツールが自身の応答に付けて返す
 
 1. 比べるのは、どちらも実行でき、ホストの命令階層が上書きを許す指示どうしに限る。
    上書きの可否は、物理的に実行できるかとは別に判定する。
-2. `agent-toolkit:atk-mode/playbooks/user-utterance.md`「原文の保持と取り込み」で要求を確定してから規範へ対応付ける。
+2. `agent-toolkit:interpret-user-input/SKILL.md`「原文の保持と取り込み」で要求を確定してから規範へ対応付ける。
 3. プロジェクトの文書と既存のコード・設定が一致しない時は、順位を比べる前に`agent-basics:writing-standards/references/investigation.md`「文書と既存コードの不一致」で新旧を判定する。
 4. 規範とホスト注記は、配置、role、囲みの有無によらず、書いた主体と本文の由来で区別する。
    ホストの利用上限の通知や進捗の催促も、この前提を守って順位に含める。
@@ -118,7 +118,7 @@ hook通知には、agent-toolkitのツールが自身の応答に付けて返す
    本人に決める権限がある変更だけを事前確認へ回す。
    エージェントが提案してユーザーがそのまま採った案は、ユーザーが自分から指定した要件より弱い根拠である。
    調査、計画、設計、実装、レビューのどの時点でも、両立できないと分かったら、設計を複雑にして守ろうとせず、衝突と代替案を確認する。
-9. 規範どうしの衝突は`agent-toolkit:atk-mode/playbooks/permission-denial.md`「規範どうしが矛盾する場合の由来確定」、手順の前提が成り立たない場合は同書「手順どおりに進められない場合」に従う。
+9. 規範どうしの衝突は`agent-toolkit:handle-permission-denial/SKILL.md`「規範どうしが矛盾する場合の由来確定」、手順の前提が成り立たない場合は同書「手順どおりに進められない場合」に従う。
 
 ## 使用言語
 
@@ -131,6 +131,6 @@ hook通知には、agent-toolkitのツールが自身の応答に付けて返す
 ### 言語検査の通知への対処
 
 1. このターンに`send_to_user`で送達した説明は翻訳・要約で繰り返さない。
-   まだ伝える結果があるなら、`agent-toolkit:atk-mode/references/delivery.md`「手段の選択」に従い、最後の回答に通常のテキストで書く。
+   まだ伝える結果があるなら、`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」に従い、最後の回答に通常のテキストで書く。
 2. 警告が自身の説明を指すなら、次の説明から日本語で書く。
    引用・入力素材・技術的な識別子は変えず、回答は再出力しない。

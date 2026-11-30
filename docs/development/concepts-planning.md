@@ -34,7 +34,7 @@
 - 実装は実行の配下で成果物の変更作成とコミットを担う下位担当だけを指す
 - 規範、ガイド、設計文書などの説明文はこの3語を日本語で用い、エージェント名、設定キー、ファイル名など英語が必要な識別子だけ`plan`・`exec`系を用いる。
   3語の定義と綴りの使い分けの現行の規定は`agent-basics:writing-standards`にある
-- 計画の成果物契約は`agent-toolkit/skills/atk-mode/references/plan-format.md`へ一元化する。
+- 計画の成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`へ一元化する。
   レビュー用タスク文書へ検証項目を追加しない（2026年8月、ユーザー指示）
 - push後はCIが成功することまで確認して初めて作業完了とする。
   CI成功の待機を省略できる例外条件を定める規範は現行に無い

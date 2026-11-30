@@ -87,7 +87,7 @@ def _executable_name(token: str) -> str:
 
 
 VERIFICATION_NOTICE_BODY = (
-    "応答の前に、`agent-toolkit:atk-mode/playbooks/user-utterance.md`"
+    "応答の前に、`agent-toolkit:interpret-user-input/SKILL.md`"
     "「割り込み・訂正・中止」に従い、現物との比較の要否を判定してください。"
 )
 """ユーザーが書いた文の内容を現物で確かめる手順の所在を示す注記の本文。
@@ -111,7 +111,7 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
         return None
     body = (
         "「発話の理解」では、対象の全体と例示を分けて示してください。"
-        "`agent-toolkit:atk-mode/playbooks/user-utterance.md`"
+        "`agent-toolkit:interpret-user-input/SKILL.md`"
         "「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。"
         "明示された限定は保ち、例示以外の候補を探してから範囲を確定してください。"
     )
@@ -130,7 +130,7 @@ def content_notices(prompt: str, source: str, *, subject: str = "") -> list[str]
 
 UTTERANCE_UNDERSTANDING_NOTICE_BODY = (
     "調査より先に、`agent-toolkit:atk-mode`「ユーザーの方針」の「発話の理解」を伝えてください。"
-    "送達は`agent-toolkit:atk-mode/references/delivery.md`「手段の選択」に従ってください。"
+    "送達は`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」に従ってください。"
 )
 
 

@@ -14,9 +14,9 @@ description: >
 # 検証の実行と判定
 
 変更を検証する担当は、変更が影響する契約を確かめ、観測から言える合否をユーザーへ届ける。
-検証の深さは原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）に従う。
-観測で言える範囲は原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）に従う。
-実行は原則7（`agent-basics:writing-standards/references/quality-principles-ownership.md`）に従って回収する。
+検証の深さは原則2（`agent-basics:quality-principles/references/qcd.md`）に従う。
+観測で言える範囲は原則3（`agent-basics:quality-principles/references/facts.md`）に従う。
+実行は原則7（`agent-basics:quality-principles/references/ownership.md`）に従って回収する。
 ツールの入出力はヘルプ、MCPのスキーマ、公式文書で確かめる。
 実行環境もチェック用のMCPツールも無い環境では、対象とコマンドの選定と、提示された保存結果の判定までを担い、未実行のチェックを示して返す。
 
@@ -26,19 +26,19 @@ description: >
 
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
-| 起動時 | `agent-basics:writing-standards/references/quality-principles.md` |
+| 起動時 | `agent-basics:quality-principles/SKILL.md` |
 | 検証で実行するチェックとテストを選ぶ前（計画の検証コマンドを書く時、計画・前回の実行・CIの記録にある検証コマンドを再利用する時、実行レビューで直接影響範囲を求める時を含む）と、保存済みの成功を再利用するか再実行するかを決める前 | `references/verification-scope.md` |
 | 実装に着手する直前（ベースコミットを記録する時点）と、テスト・検証・CIの結果を成功時も含めて判定する前（警告の帰属、個別と全体の所要時間の比較を含む） | `references/diagnostics.md` |
 | 受入シナリオ検証の前（エージェント向け文書の試行、操作・故障注入・自動終了の失敗が使う資源の所有者と共有範囲の判定、本番の起動単位からの公開前の観測を含む） | `references/acceptance-scenarios.md` |
 | 速度や資源使用量を測る前と、測った数値で採否を決める・報告する前 | `references/performance.md` |
-| 要求の結果を観測する手段と環境を選ぶ前 | `agent-basics:writing-standards/references/testing-design.md` |
+| 要求の結果を観測する手段と環境を選ぶ前 | `agent-basics:testing-standards/references/testing-design.md` |
 | 変更の挙動を画面・CLI・サービスの実際の操作で確かめる時に、アプリを操作して確かめる手順のスキルがプロジェクトに無い時と、その手順が想定外の結果になった時 | `agent-basics:verify-skill/SKILL.md` |
 | 検証を選ぶ変更が状態遷移・並行処理・再試行・構文解析・認可の境界・停止性・等価であるべき書き換え・固定幅整数の計算に触れる時（形式検証を当てるかの判定）、その性質を有界の範囲で確かめる検査として残す時、その検査の対象のコードを変えた時 | `agent-basics:formal-verification/SKILL.md` |
 
 ## 実行条件と結果
 
 1. 編集に着手する前に、`references/diagnostics.md`「ベースコミットと変更行への帰属」に従って基点を記録する。
-2. 要求を直接観測できる手段と環境を、`agent-basics:writing-standards/references/testing-design.md`「検証単位の選定」で選ぶ。
+2. 要求を直接観測できる手段と環境を、`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」で選ぶ。
    実際の差分が変えた契約に当たるチェックとテストは`references/verification-scope.md`で選ぶ。
 3. 正規の検証コマンドを選ぶ。
    構築・起動・単発実行の個別ツールを直接呼ぶ前に、作業ディレクトリからリポジトリルートまでのタスクランナー定義と、README・プロジェクト規範の案内を確かめる。
@@ -60,4 +60,4 @@ description: >
 ## 長いコマンドの起動と回収
 
 時間のかかる検証やビルドは、ホストが公開する時間上限まで延ばしたフォアグラウンドで実行し、収まらなければホスト標準のバックグラウンド実行で起動する。
-バックグラウンドへ移された実行も、`agent-basics:writing-standards/references/quality-principles-ownership.md`「実行の回収」に従う。
+バックグラウンドへ移された実行も、`agent-basics:quality-principles/references/ownership.md`「実行の回収」に従う。

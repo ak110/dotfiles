@@ -41,7 +41,7 @@ Claude Codeでは、hookがエージェントへ操作や是正を求める通�
 実行時間や規範本文のように情報を渡すだけの通知は表示しない。
 2026年11月10日のユーザーの依頼と確認回答（選択肢「是正する通知を全文」）により、エージェントが気付きにくい改善案をユーザーが思いつけるようにするためである。
 
-共通のルール・スキルは`agent-toolkit/`の共有原本へ置き、Codex固有の公開能力との差分は`agent-toolkit/skills/atk-mode/playbooks/host-codex.md`へ集約する。
+共通のルール・スキルは`agent-toolkit/`の共有原本へ置き、Codex固有の公開能力との差分は`agent-toolkit/skills/host-codex/SKILL.md`へ集約する。
 hook・MCP定義などホスト別に明確に分離された資源は、各ホストの定義へ置く。
 共有原本をCodex固有条件で分岐せず、Codex側の基礎指示で上書きして、Claude CodeとCodexの共通契約を維持する。
 共有文書をCodex用に複製する案は、原本・生成物・自動チェックの同期対象を増やすため採用しない。

@@ -150,7 +150,7 @@ class TestUserConfirmationSkillPrompt:
     """
 
     _SKILL = "agent-toolkit:atk-mode"
-    _DOCUMENT = "atk-mode/playbooks/confirmation.md"
+    _DOCUMENT = "confirm-with-user/SKILL.md"
 
     @staticmethod
     def _session_start(
@@ -259,7 +259,7 @@ class TestUserConfirmationSkillPrompt:
         )
         assert generated.returncode == 0, generated.stderr
         assert generated.stdout.startswith('<atk-auto source="usage-limit-resume" kind="notice">\n')
-        document = _SCRIPTS_DIR.parent / "skills/atk-mode/references/usage-limit.md"
+        document = _SCRIPTS_DIR.parent / "skills/report-to-user/references/usage-limit.md"
         assert document.is_file()
         assert json.dumps(str(document), ensure_ascii=False) in generated.stdout
         self._session_start("startup", tmp_path)
@@ -352,7 +352,7 @@ class TestMachineInjectedTurn:
         result = _run({"session_id": sid, "prompt": "実際の依頼"}, state_dir=tmp_path)
         assert result.returncode == 0, result.stderr
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] if result.stdout else ""
-        assert "atk-mode/playbooks/confirmation.md" not in context
+        assert "confirm-with-user/SKILL.md" not in context
         assert "cat --" not in context and "Get-Content" not in context
         assert _EXPECTED_VERIFICATION_NOTICE_BODY not in context
 
@@ -595,7 +595,9 @@ def test_feedback_rule_is_delivered_once_per_context(tmp_path: pathlib.Path, hos
             continue
         assert "場合だけ" not in context
         assert "調査より先に" in context
-        assert "伝えてください" in context and "`agent-toolkit:atk-mode/references/delivery.md`「手段の選択」" in context
+        assert (
+            "伝えてください" in context and "`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」" in context
+        )
         assert "`agent-toolkit:atk-mode`「ユーザーの方針」の「発話の理解」" in context
         assert prompt not in context
 

@@ -117,22 +117,28 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     ): 1,
     (
         f"{_PLUGIN_PREFIX}:session-review",
-        pathlib.Path("agent-toolkit/skills/atk-mode/references/answer-transitions.md"),
+        pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
     ): 2,
     (
         f"{_PLUGIN_PREFIX}:session-review-batch",
-        pathlib.Path("agent-toolkit/skills/atk-mode/references/answer-transitions.md"),
+        pathlib.Path("agent-toolkit/skills/manage-wi/references/answer-transitions.md"),
     ): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS_TEST): 2,
     (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
     (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/constants.py")): 2,
-    (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/skills/atk-mode/references/origin-and-approval.md")): 6,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/atk-mode/references/origin-and-approval.md")): 4,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/atk-mode/playbooks/report-completion.md")): 1,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/atk-mode/playbooks/review-session-batch.md")): 2,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/atk-mode/references/review-session-cost.md")): 1,
+    (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/skills/draft-wi/references/origin-and-approval.md")): 6,
+    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/draft-wi/references/origin-and-approval.md")): 4,
+    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/report-to-user/SKILL.md")): 1,
+    (
+        f"{_PLUGIN_PREFIX}:review-session",
+        pathlib.Path("agent-toolkit/skills/review-session/references/review-session-batch.md"),
+    ): 2,
+    (
+        f"{_PLUGIN_PREFIX}:review-session",
+        pathlib.Path("agent-toolkit/skills/review-session/references/review-session-cost.md"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("docs/guide/claude-code-guide.md")): 1,
     (f"{_PLUGIN_PREFIX}:wi-standards", pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/submit.py")): 1,
     (f"{_PLUGIN_PREFIX}:add-awi-by-user", pathlib.Path("agent-toolkit/skills/atk-mode/scripts/wi_quote_check_test.py")): 2,
@@ -217,10 +223,7 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     if _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
         return f"{location} 廃止したスキル参照 {reference}。agent-toolkit:atk-mode/SKILL.mdの手順の索引から移設先を選ぶ。"
     if reference == f"{_PLUGIN_PREFIX}/share/session-conversation-extraction.md":
-        return (
-            f"{location} 廃止した参照 {reference}。"
-            "agent-toolkit:atk-mode/references/work-contract.md「会話の少量取得」へ置き換える。"
-        )
+        return f"{location} 廃止した参照 {reference}。agent-toolkit:work-contract/SKILL.md「会話の少量取得」へ置き換える。"
     return f"{location} 参照先が存在しない: {reference}。現行のパスへ置き換える。"
 
 

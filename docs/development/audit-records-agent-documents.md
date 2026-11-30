@@ -13,7 +13,7 @@
 当時の構成全体を比べており、規範の分量だけの効果は分からない。
 計測と成果物評価の一次記録はリポジトリ外にある。
 
-## agent-basics/skills/writing-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年9月16日
+## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年9月16日
 
 条文は2026年10月6日まで`llm-characteristics.md`「知識の想起」にあり、同ファイルの撤去に伴って`agent-documents-basics.md`「語調と現行規則の表現」の理由へ移った。
 
@@ -54,7 +54,7 @@ frontmatter、HTMLコメント、フェンス付きコード、見出しと表�
 規範の一括改訂後は`uv run --frozen pyfltr run-for-agent --commands=agent-doc-tone`をパス指定なしで実行し、全対象への到達と密度超過の診断の不在を確認する。
 上記の旧値と比べる場合は数え方と集計単位をそろえる。
 
-## agent-basics/skills/writing-standards/references/agent-documents-basics.md：置き場所と配送：2026年10月6日
+## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：置き場所と配送：2026年10月6日
 
 配送範囲表のAntigravityの2列、作業ディレクトリのプロジェクト規範の行、agent-toolkitのスキルの行、Codexの列の`~/.codex/AGENTS.md`の配置条件の根拠である。
 
@@ -75,13 +75,13 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 `Agent`ツールのサブエージェントとCodexの組み込み委譲先のスキルの列は観測していないため「未確認」とした。
 
 ユーザーがモデル比較を指示した再検証では、`start`の`model_type`に比較するモデル、`model_override`に`user_instruction`を指定する。
-`model_override_evidence`には`agent-toolkit:atk-mode/references/model-settings.md`「本人指定による上書き」で定める原文・回答の所在を渡す。
+`model_override_evidence`には`agent-toolkit:delegate/references/model-settings.md`「本人指定による上書き」で定める原文・回答の所在を渡す。
 ツールを使わない指示とともに同じ問いを渡す。
 問いは初期コンテキストの文書一覧と、次の各見出しの直後の1文である。
 見出しは`01-agent.md`「QCDと3段判定」、`02-agent-operations.md`「ツール・コマンド運用」、`rules-subagent.md`「確認事項の即時通知」である。
 ほかに`rules-main.codex.md`「メインエージェント向け規範」と作業ディレクトリの`AGENTS.md`「記録の所在」を使う。
 
-## agent-basics/skills/writing-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年10月31日
+## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：語調と現行規則の表現：2026年10月31日
 
 2026年10月31日、[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)をHTTP 200で取得した。
 対象版はClaude Opus 5.5であり、実モデルの比較実験は行っていない。
@@ -93,7 +93,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 モデル更新時の点検では、[Claudeの共通ガイド](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)や[OpenAIのガイド](https://developers.openai.com/api/docs/guides/prompt-engineering)から使用モデルの資料へ進む。
 両URLも同日にHTTP 200を確認し、後者は旧platform URLから上記URLへの転送を確認した。
 
-## agent-basics/skills/writing-standards/references/agent-documents-basics.md：条件と範囲の記述：2026年11月11日
+## agent-basics/skills/agent-document-standards/references/agent-documents-basics.md：条件と範囲の記述：2026年11月11日
 
 2026年11月11日、[Prompting Claude Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)の公式Markdownを取得した（取得は成功し、本文全体を読んだ）。
 対象版はClaude Fable 5.2とClaude Mythos 5.2であり、実モデルの比較実験は行っていない。

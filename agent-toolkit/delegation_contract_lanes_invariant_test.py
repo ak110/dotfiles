@@ -30,11 +30,11 @@ def test_wi_staleness_contract_reaches_selection_lane_and_execution_review() -> 
     selection_text = _selection_documents(plugin_root)
     lane = _lane_planning_contract(plugin_root)
     review = read_contract(
-        plugin_root / "skills/atk-mode/roles/exec-review.subagent.md",
+        plugin_root / "skills/delegate/roles/exec-review.subagent.md",
         plugin_root,
         ("../playbooks/exec-review.md", "判定の観点"),
     )
-    criteria = (plugin_root / "skills/atk-mode/playbooks/exec-review.md").read_text(encoding="utf-8")
+    criteria = (plugin_root / "skills/exec-review/references/exec-review.md").read_text(encoding="utf-8")
 
     assert all("鮮度" in content for content in (selection_text, lane))
     assert all("staleness" in content for content in (selection_text, review))
@@ -129,14 +129,14 @@ def test_observation_resume_record_reaches_selection_lane_and_receipt() -> None:
     )
     lane_resume = _lane_planning_contract(plugin_root)
     assert f"`{heading}`" in lane_resume and f"`{prefix}`" in lane_resume
-    resume_reference = "`agent-toolkit:atk-mode/playbooks/process-wi-observation.md`「反映後の観測の再開記録」"
+    resume_reference = "`agent-toolkit:process-wi/references/process-wi-observation.md`「反映後の観測の再開記録」"
     assert resume_reference in lane_resume
     observation_document = named_document(playbooks / "process-wi-execution.md", plugin_root, "process-wi-observation.md")
     resume_format = _h2_section(observation_document, wi_constants.OBSERVATION_RESUME_HEADING)
     assert all(field in resume_format for field in ("実装commit", "残る完成条件", "観測手段"))
     assert "`計画なし`" in lane_resume and "マージなし" in lane_resume
     lane_restart = _h2_section(lanes, "中断レーンの再開")
-    assert "`agent-toolkit:atk-mode/playbooks/process-wi-execution.md`「再開」" in lane_restart
+    assert "`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」" in lane_restart
     assert "再開記録" in lane_resume
 
     receipt = _h2_section(parent, "保存後の意味検収")
@@ -157,17 +157,17 @@ def test_staged_lane_contract_reaches_selection_and_execution() -> None:
     lanes = _h2_section((playbooks / "process-wi-lanes.md").read_text(encoding="utf-8"), "レーンと資源")
     assert "  段階:" in selection_text and "  先行レーン:" in selection_text
     assert "着手前に必要な先行レーン" in parent
-    completion = (plugin_root / "skills/atk-mode/playbooks/process-wi-all-repos-results.md").read_text(encoding="utf-8")
+    completion = (plugin_root / "skills/process-wi/references/process-wi-all-repos-results.md").read_text(encoding="utf-8")
     assert f"`{selection.START_DEPENDENCIES_KEY}`が全て統合済み" in lanes
     assert "`先行レーン`は統合許可の順序に使い、着手を止めない" in lanes
     assert (
-        "`agent-toolkit:atk-mode/playbooks/process-wi-all-repos-results.md`「結果と終了」の手順10で後続の先行条件を再判定する"
+        "`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`「結果と終了」の手順10で後続の先行条件を再判定する"
         in lanes
     )
     assert "先行工程を正当な理由で次の巡回へ回す場合" in lanes
     assert "先行成果が必要な後段は統合完了まで待つ" in lanes
     assert (
-        "成果不要の読み取り専用準備は`agent-toolkit:atk-mode/playbooks/process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする"
+        "成果不要の読み取り専用準備は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする"
         in lanes
     )
     assert "書き込み競合だけで後段にした工程など先行成果を要さない工程は" in completion
@@ -191,7 +191,7 @@ def test_upstream_lane_contract_reaches_generation_receipt_and_dispatch() -> Non
     plugin_root = pathlib.Path(__file__).resolve().parent
     selection_text = _selection_documents(plugin_root)
     parent = _selection_procedure(plugin_root)
-    lanes = (plugin_root / "skills/atk-mode/playbooks/process-wi-additions.md").read_text(encoding="utf-8")
+    lanes = (plugin_root / "skills/process-wi/references/process-wi-additions.md").read_text(encoding="utf-8")
     output = _selection_format(plugin_root)
     rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in output.splitlines() if line.startswith("| `")]
     contract = {row[0].split("`")[1]: row[1] for row in rows[1:] if len(row) == 3}
@@ -226,7 +226,7 @@ def test_process_wi_plan_handoff_follows_conditional_lane_transition() -> None:
     assert "--selection-file" in lane_steps and "--lane" in lane_steps
     assert "計画作成完了" in lane_steps
     assert "全組`マージなし`なら通知せず最終応答で返し、統合の指示を待つ" in lane_steps
-    roles = plugin_root / "skills" / "atk-mode" / "roles"
+    roles = plugin_root / "skills" / "delegate" / "roles"
     executor = (roles / "exec.subagent.md").read_text(encoding="utf-8")
     receiver = (roles / "exec.parent.md").read_text(encoding="utf-8")
     receipt = (roles.parent / "playbooks" / "lane-receipt.md").read_text(encoding="utf-8")
@@ -240,9 +240,9 @@ def test_process_wi_plan_handoff_follows_conditional_lane_transition() -> None:
 def test_history_rewrite_phase_names_are_defined_by_lane_contract() -> None:
     """`playbooks/history-rewrite.md`の規定が参照するphase名は、レーン担当の契約がphase表で定義する。"""
     plugin_root = pathlib.Path(__file__).resolve().parent
-    rewrite = (plugin_root / "skills/atk-mode/playbooks/history-rewrite.md").read_text(encoding="utf-8")
+    rewrite = (plugin_root / "skills/commit-changes/references/history-rewrite.md").read_text(encoding="utf-8")
     executor = read_contract(
-        plugin_root / "skills/atk-mode/roles/exec.subagent.md", plugin_root, ("../playbooks/review-fix.md", "Git履歴へ統合")
+        plugin_root / "skills/delegate/roles/exec.subagent.md", plugin_root, ("../playbooks/review-fix.md", "Git履歴へ統合")
     )
     failure = _h2_section(rewrite, "失敗時の扱い")
     referenced = re.findall(r"`([a-z_]+)`", failure.split("の各phase名", maxsplit=1)[0])
@@ -255,14 +255,14 @@ def test_history_rewrite_phase_names_are_defined_by_lane_contract() -> None:
 def test_review_fix_completion_values_match_receiver() -> None:
     plugin_root = pathlib.Path(__file__).resolve().parent
     review_parent = read_contract_section(
-        plugin_root / "skills/atk-mode/roles/exec-review.parent.md",
+        plugin_root / "skills/delegate/roles/exec-review.parent.md",
         plugin_root,
         "../playbooks/exec-review-loop.md",
         "修正の指示",
         "レビュー修正",
     )
     executor = read_contract(
-        plugin_root / "skills/atk-mode/roles/exec.subagent.md", plugin_root, ("../playbooks/review-fix.md", "Git履歴へ統合")
+        plugin_root / "skills/delegate/roles/exec.subagent.md", plugin_root, ("../playbooks/review-fix.md", "Git履歴へ統合")
     )
     expected = set(re.findall(r"`(対応完了[^`]*)`", review_parent))
     returned = set(re.findall(r"`(対応完了[^`]*)`", _h2_section(executor, "完了報告")))
@@ -278,7 +278,7 @@ def test_lane_contract_section_references_exist() -> None:
         ("../playbooks/implementation.md", "実装を始める前"),
         ("../playbooks/review-fix.md", "Git履歴へ統合"),
     )
-    roles = plugin_root / "skills/atk-mode/roles"
+    roles = plugin_root / "skills/delegate/roles"
     read_contract(roles / "exec.subagent.md", plugin_root, *materials)
     documents = [(roles / name).resolve() for name in ("exec.subagent.md", *(name for name, _ in materials))]
     references: dict[str, set[str]] = {path.name: set() for path in documents}
@@ -295,8 +295,8 @@ def test_lane_contract_section_references_exist() -> None:
 def test_lane_launch_inputs_reach_lane_owner() -> None:
     """レーン担当の起動で渡す名前付き入力は、全てレーン担当の契約が扱う。"""
     plugin_root = pathlib.Path(__file__).resolve().parent
-    parent = (plugin_root / "skills/atk-mode/roles/exec.parent.md").read_text(encoding="utf-8")
-    executor = (plugin_root / "skills/atk-mode/roles/exec.subagent.md").read_text(encoding="utf-8")
+    parent = (plugin_root / "skills/delegate/roles/exec.parent.md").read_text(encoding="utf-8")
+    executor = (plugin_root / "skills/delegate/roles/exec.subagent.md").read_text(encoding="utf-8")
     inputs = re.findall(r"^- `([^`]+)`: ", _h2_section(parent, "入力"), flags=re.MULTILINE)
 
     assert "上流投入結果" in inputs
@@ -304,7 +304,7 @@ def test_lane_launch_inputs_reach_lane_owner() -> None:
 
 
 def test_integration_start_sends_only_lane_integration_inputs() -> None:
-    roles = pathlib.Path(__file__).resolve().parent / "skills/atk-mode/roles"
+    roles = pathlib.Path(__file__).resolve().parent / "skills/delegate/roles"
     executor = task_documents.read_declaration(roles / "exec.subagent.md")
     integration = task_documents.read_declaration(roles / "lane-integration.subagent.md")
     assert isinstance(executor, task_documents.TaskDocumentDeclaration)
@@ -320,9 +320,9 @@ def test_integration_start_sends_only_lane_integration_inputs() -> None:
 
 def test_post_publish_prerequisite_failure_preserves_resumable_work() -> None:
     root = pathlib.Path(__file__).resolve().parent
-    parent = (root / "skills/atk-mode/roles/session-termination.parent.md").read_text(encoding="utf-8")
-    finish = (root / "skills/atk-mode/playbooks/process-wi-publishing.md").read_text(encoding="utf-8")
-    publish = (root / "skills/atk-mode/playbooks/publish.md").read_text(encoding="utf-8")
+    parent = (root / "skills/delegate/roles/session-termination.parent.md").read_text(encoding="utf-8")
+    finish = (root / "skills/process-wi/references/process-wi-publishing.md").read_text(encoding="utf-8")
+    publish = (root / "skills/publish-changes/SKILL.md").read_text(encoding="utf-8")
     receipt = _h2_section(parent, "受領と検収")
     assert "公開後の操作の前提不足" in receipt
     assert "「公開工程の続行不能の回復と再開」へ渡し" in receipt
@@ -333,7 +333,7 @@ def test_post_publish_prerequisite_failure_preserves_resumable_work() -> None:
     unfinished = next(line for line in restart.splitlines() if unfinished_condition in line)
     assert "本書「公開工程の続行不能の回復と再開」に従う" in unfinished
     publication_restart = _h2_section(finish, "公開工程の続行不能の回復と再開")
-    assert "`agent-toolkit:atk-mode/playbooks/publish.md`「公開工程の続行不能からの再開」" in publication_restart
+    assert "`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」" in publication_restart
     completed = next(line for line in restart.splitlines() if "報告へ進む" in line and "繰り返さず" in line)
     assert "CIの検収と公開後の操作が全て済んだ場合" in completed
     assert "既に検収した反映・再起動を繰り返さず" in completed
@@ -345,14 +345,14 @@ def test_post_publish_prerequisite_failure_preserves_resumable_work() -> None:
 
 def test_publication_recovery_references_resolve_to_shared_sections() -> None:
     root = pathlib.Path(__file__).resolve().parent
-    publish = "skills/atk-mode/playbooks/publish.md"
-    finish = "skills/atk-mode/playbooks/process-wi-publishing.md"
+    publish = "skills/publish-changes/SKILL.md"
+    finish = "skills/process-wi/references/process-wi-publishing.md"
     routes = [
         (publish, publish, "公開工程の続行不能の受渡し"),
         (publish, publish, "公開工程の続行不能からの再開"),
         (finish, publish, "公開工程の続行不能からの再開"),
-        ("skills/atk-mode/roles/session-termination.parent.md", finish, "公開工程の続行不能の回復と再開"),
-        ("skills/atk-mode/roles/session-termination.subagent.md", publish, "公開工程の続行不能の受渡し"),
+        ("skills/delegate/roles/session-termination.parent.md", finish, "公開工程の続行不能の回復と再開"),
+        ("skills/delegate/roles/session-termination.subagent.md", publish, "公開工程の続行不能の受渡し"),
     ]
     for source, target, heading in routes:
         resolved = [

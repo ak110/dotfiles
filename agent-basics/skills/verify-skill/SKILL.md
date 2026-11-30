@@ -14,9 +14,9 @@ description: >
 手順がなければ「生成の手順」、すでにあれば「保守の手順」を使う。
 スキルが扱う証拠は実際の操作の結果とし、テストの成功や型の確認で代えない。
 使うかどうかはプロジェクトが選ぶ。
-隔離は原則4（`agent-basics:writing-standards/references/quality-principles-constraints.md`）の適用である。
-証拠は原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）の適用である。
-後始末は原則7（`agent-basics:writing-standards/references/quality-principles-ownership.md`）の適用である。
+隔離は原則4（`agent-basics:quality-principles/references/constraints.md`）の適用である。
+証拠は原則3（`agent-basics:quality-principles/references/facts.md`）の適用である。
+後始末は原則7（`agent-basics:quality-principles/references/ownership.md`）の適用である。
 
 ## 生成の手順
 
@@ -27,7 +27,7 @@ description: >
      無ければ入口の種類で手段を選ぶ（CLIは実プロセス、HTTPはリクエスト、Web画面は既存のブラウザー操作の手段、ネイティブGUIは対象OSでの描画、OSに固有の動作は対象OSの実行環境）。
      画面の手順では、同じ操作の画像・要素構造・キーボード操作を証拠として対応付ける。
      WebはPlaywrightのrole照会か部分的なARIA snapshot、WindowsネイティブはInspectなどのUI Automationを使う。
-     詳細は`agent-basics:writing-standards/references/ui-ux-topics.md`「完了前の実描画確認」に従う。
+     詳細は`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「完了前の実描画確認」に従う。
      既存の手段で操作と判定を再現できるなら、それを使って試験環境の維持費を抑える。
      必要な観測が欠ける時は別のテストの枠組みと比べる。
    - 観測: 取れる証拠（出力、終了コード、応答、画面、ログ、保存された状態）。
@@ -67,7 +67,7 @@ description: >
     端から端までの操作には、実サービスの検証用環境と、利用する範囲のAPI・画面・状態・エラーを再現するエミュレータを比べる。
     既存の偽サーバーや偽CLIを先に使い、隔離して起動し、実際のアプリをつないで操作と副作用を確かめる。
     機能が複数のユーザーやアカウント切替を使うなら、その状態も再現する。
-    応答は実際の応答か公式のスキーマから写し、出所と版を記録する（`agent-basics:writing-standards/references/testing-design.md`「簡潔さ」）。
+    応答は実際の応答か公式のスキーマから写し、出所と版を記録する（`agent-basics:testing-standards/references/testing-design.md`「簡潔さ」）。
     実サービスとの差が残る範囲は「生成の手順」4に従って未確認として書く。
   - dry-runやテストモードは、名前を信じずに、実際に省くものを観測する。
   - 証拠はプロジェクト指定の一時領域に保存し、後始末でも残す。

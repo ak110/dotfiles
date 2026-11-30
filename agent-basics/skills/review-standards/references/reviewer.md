@@ -2,8 +2,8 @@
 
 レビュー担当が提出物とは独立に、原要求から期待する結果を定め、ユーザーが成果物の合否と修正すべき点を根拠とともに把握できるようにする。
 レビュー担当が、コード・文書・計画・作業項目のレビューと、提案・判断・委譲先の出力の妥当性の評価で実行する手順と指摘基準を定める。
-原則6（`agent-basics:writing-standards/references/quality-principles-verification.md`）を独立した確認へ適用する。
-原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）を指摘の根拠へ適用する。
+原則6（`agent-basics:quality-principles/references/verification.md`）を独立した確認へ適用する。
+原則3（`agent-basics:quality-principles/references/facts.md`）を指摘の根拠へ適用する。
 
 ## 適用契約
 
@@ -36,7 +36,7 @@
   未達は該当する条件と破られ方、根拠不足は未検証の範囲・取得できなかった根拠・必要な検証、実害は発生条件と影響を示す。
   修正でユーザーや読者の判断・操作・結果がどう改善するかを示す。
   セキュリティや排他の懸念も、指摘として返す前に、実際の運用と信頼境界で起こる条件、頻度、最大の影響を、処置で増える分岐・状態・試験と比べる。
-  判定は本スキル「実害の判定」と`agent-basics:writing-standards/references/design-heuristics.md`「問題と手段の比例性」に従う。
+  判定は本スキル「実害の判定」と`agent-basics:design-standards/references/design-heuristics.md`「問題と手段の比例性」に従う。
   ユーザー自身とエージェントだけが使う道具で発生頻度が極めて低いエッジケースや、エージェントが補足した過剰な条件は、実害と保守の負担に見合わないまま指摘として強制しない。
   要求・完成条件・契約の未達と、達成に必要な根拠の不足は、処置の費用を理由に任意扱いにしない（通常の利用で起きない時間差や境界の条件まで文言を満たすよう求めることは未達に当たらず、例えば長く使われていない対象が一覧の作成から処理までの間に使われる場合への再確認は、本スキル「実害の判定」で比べる）。
   各指摘に、判定、上記の根拠、到達できる検収手段を含め、適用した目的・契約の原文と処置の比較を対応付ける。
@@ -58,25 +58,25 @@
 ## 初回レビュー
 
 1. 元のユーザー目的・公開契約・適用する規範・前提の入力・非目標・レビュー範囲を確定し、対象と観点の組合せを既存の確認記録へ用意する。
-2. 成果物を読む前に、原要求と利用主体・利用場面から期待結果を決める（`agent-basics:writing-standards/references/design-heuristics.md`「設計の判定順」）。
+2. 成果物を読む前に、原要求と利用主体・利用場面から期待結果を決める（`agent-basics:design-standards/references/design-heuristics.md`「設計の判定順」）。
    対象・求める行為・その結果を対にし、原要求の列挙か先に検収した計画の対象表を元集合として保つ。
    最も近い既存の実装を特定し、入力値・時間・操作順・保持する状態・反復の境界条件を選ぶ。
 3. 許される対象と操作の範囲で、`agent-basics:review-standards/SKILL.md`「判断の初動」に従い最初の合否を判定する。
    未達か確認不能なら対象・根拠・必要な入力を返し、合格した場合だけ本書「指摘内容」に従い次へ進む。
 4. 詳細の適合へ進む前に「前提を疑う観点」（採用案の前提を検証する視点）から、責務を担う必要・既存の仕組みへの統合・上流のツールや共有設定への移管・削除や簡素化を比べる。
-   比べ方は`agent-basics:writing-standards/references/design-heuristics.md`の「存在意義の点検」「自作機構の兆候と自問」「進行を止める判定の条件」に従い、不要な手段は種類6とする。
+   比べ方は`agent-basics:design-standards/references/design-heuristics.md`の「存在意義の点検」「自作機構の兆候と自問」「進行を止める判定の条件」に従い、不要な手段は種類6とする。
    - 提出物が記録した不採用案と理由も現物と要件で確かめ、自分でも代替案を立てる。
    - 観測した不具合への対策は、問題が起きた入力と操作順に当てはめて実害が消えるかを確かめ、症状だけを変える案を退ける。
    - 呼び出し側の誤用なら、その箇所で直せば他の正常な利用を変えずに済む。
      呼び出し側が契約を守っている場合や複数の正規の利用で失敗する場合は提供側の修正を比べる。
      呼び出し側に毎回の手作業が残る時は、呼ばれる側のデフォルト動作・出力・公開契約を変えて手作業を無くす案も比べる。
 5. 成果物を最も近い既存の実装と、責務・入力契約・状態遷移・失敗時の挙動で比べ、要求や規範に対応付かない差を問題の候補にする。
-   採否を左右する判断は、計画・WI・引き継ぎ記録の比較先と結論を照合し、重要な既存例の未確認と理由の無い相違を指摘する（`agent-basics:writing-standards/references/quality-principles-subtraction.md`「変更の範囲」）。
+   採否を左右する判断は、計画・WI・引き継ぎ記録の比較先と結論を照合し、重要な既存例の未確認と理由の無い相違を指摘する（`agent-basics:quality-principles/references/subtraction.md`「変更の範囲」）。
 6. 各要求単位と変更面を、正常系・手順2の境界条件・状態遷移と失敗からの復旧・外部入力と永続化の不変条件・利用側への影響で走査する。
    方式全体の不変条件を全ての工程・状態の分岐・想定する最大規模に対応付け、入力の時点で判断できる論点を同じラウンドにまとめる。
-   - 状態: 暗黙の状態と遷移の分散は`agent-basics:writing-standards/references/implementation-time.md`「データと計算」で確かめる。
-     不変条件の保証箇所は`agent-basics:writing-standards/references/design-data-interfaces.md`「状態と業務ルールの条件」で確かめる。
-   - 既存機能の仕様変更: `agent-basics:writing-standards/references/ui-ux.md`「判断の順序」に従って適用を確かめる。
+   - 状態: 暗黙の状態と遷移の分散は`agent-basics:coding-standards/references/implementation-time.md`「データと計算」で確かめる。
+     不変条件の保証箇所は`agent-basics:design-standards/references/design-data-interfaces.md`「状態と業務ルールの条件」で確かめる。
+   - 既存機能の仕様変更: `agent-basics:ui-ux-standards/references/ui-ux.md`「判断の順序」に従って適用を確かめる。
      明示の限定や画面固有の理由なしに名指しの画面だけを変えるか、新旧の仕様を引数で選ばせる差分は指摘する。
    - 分岐: 導入・変更した条件分岐は、判定を左右する入力条件の組合せも走査する。
    - 公開と保存: 公開処理と配信状態の保存が分かれる時は、公開前・公開後で保存前・保存後の各停止時点で欠落・重複・処理済みの判定を確かめる。
@@ -84,9 +84,9 @@
      永続データの形式変更・外部への公開や送信・削除では、戻す手順か、戻せない理由と事前の保護が成果物か計画にあるかを確かめる。
    - 障害検知: 本番の失敗を終了コード・エラー出力・ログ・エラー監視で観測できるかを確かめ、例外の無視や、決めた値や空の値で失敗を隠す処理を探す。
    - 資源: 本書「資源の総量」で確かめる。
-   - 制限: 計画がエンドユーザーの観測する挙動を制限・拒否・除去する変更を含む時は、`agent-basics:writing-standards/references/design-heuristics.md`「問題と手段の比例性」の「エンドユーザー側からの逆引き」を当てる。
+   - 制限: 計画がエンドユーザーの観測する挙動を制限・拒否・除去する変更を含む時は、`agent-basics:design-standards/references/design-heuristics.md`「問題と手段の比例性」の「エンドユーザー側からの逆引き」を当てる。
      実装の計画では、WIに無かった制限が加わることがある。
-7. 変更に含まれるコメントを、残す・消す・コードを直すの3つに分ける（基準は`agent-basics:writing-standards/references/review-only-criteria.md`「コメントの再掲と重複」）。
+7. 変更に含まれるコメントを、残す・消す・コードを直すの3つに分ける（基準は`agent-basics:review-standards/references/review-only-criteria.md`「コメントの再掲と重複」）。
 8. 問題の候補を実在・裏付け不足・不成立に分け、裏付け不足は自分の操作の範囲で補ってから分け直し、「指摘内容」で価値とQCDを比較する。
    検索の一致行や差分の断片だけを根拠にした候補は裏付け不足とし、定義や呼び出し元を読んで到達できるかを確かめる。
    文章成果物には作成規範とレビュー限定基準を同じラウンドで一括して適用し、採否は`agent-basics:review-standards/SKILL.md`「文章成果物の実害」で決める。
@@ -97,7 +97,7 @@
 
 ### 資源の総量
 
-手順6では、変更が通常の入力・想定する最大規模・反復を通して使う資源の総量を確かめる（原則2、`agent-basics:writing-standards/references/quality-principles-qcd.md`）。
+手順6では、変更が通常の入力・想定する最大規模・反復を通して使う資源の総量を確かめる（原則2、`agent-basics:quality-principles/references/qcd.md`）。
 対象はコード・テスト・hook・CLI・ログ・通知・生成される本文と、それらを動かす設定・手順の変更である。
 文章から生じる操作・待機・出力を確かめる。
 静的な文章でも、配送量や読込量の計測で採否が変わる場合は計測する。
@@ -110,11 +110,11 @@
   詳細を保存先へ分ける時も、事実・必要な判断・次の操作と詳細への到達は保つ。
 - 時間: 準備・本体・後始末・起動・反復・待機を含む公開操作から結果までの所要時間を、`agent-basics:check-execution/references/diagnostics.md`「読む出力」で比べる。
 
-過大か過大になりうる時は、量の削減を指摘する前に、その処理・常駐・保存物・テストを追加・維持する必要そのものを問う（`agent-basics:writing-standards/references/design-heuristics.md`「存在意義の点検」）。
+過大か過大になりうる時は、量の削減を指摘する前に、その処理・常駐・保存物・テストを追加・維持する必要そのものを問う（`agent-basics:design-standards/references/design-heuristics.md`「存在意義の点検」）。
 既存の仕組みや撤去・統合で目的を満たせないと確定した時に限り、量を減らす方向を指摘する。
 契約上必要な待機・検証範囲・独立したレビュー・認可は保つ。
 数値の基準はこの節へ複製せず、出力は`agent-basics:writing-standards/references/program-messages.md`「出力の基準」に従う。
-hookの通知は`agent-basics:writing-standards/references/claude-hooks-block-warn.md`「通知本文の整形」、テストは`agent-basics:writing-standards/references/testing.md`「速度」に従う。
+hookの通知は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「通知本文の整形」、テストは`agent-basics:testing-standards/references/testing.md`「速度」に従う。
 問題は既存の9種類で指摘し、根拠と処置を検証記録へ残す。
 専用分類・台帳・常時監視や一律の数値上限を設けず、必要な仕事に見合うかで判断する。
 少数の対象を一時的に全件計測する方が標本選定より安ければ全件を使う。

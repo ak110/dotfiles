@@ -5,7 +5,7 @@
 適用条件・例外・認可・終了条件は同じファイルの別の節にもありうる。
 資料が冒頭の「読む節」で同じファイルの取得範囲を明示する場合は、その表と、成立した行が指す節の全文を読む。
 表が別のファイルを指す場合は、そのファイルの読込契約に従う。
-読ませる文書の構成を変える時は`agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」「読込表」に従う。
+読ませる文書の構成を変える時は`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」「読込表」に従う。
 
 ## 名指し参照の読込方法
 

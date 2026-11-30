@@ -1,4 +1,4 @@
-"""Codex向けに生成する`AGENTS.md`（`sync_codex_agents.py`の出力）が原本と一致してagent-toolkitの規範を含まず、2層待機の契約を`atk-mode`の`playbooks/host-codex.md`だけが持つことを検証する。"""
+"""Codex向けに生成する`AGENTS.md`（`sync_codex_agents.py`の出力）が原本と一致してagent-toolkitの規範を含まず、2層待機の契約を`agent-toolkit:host-codex/SKILL.md`だけが持つことを検証する。"""
 
 import re
 
@@ -18,7 +18,7 @@ def test_two_layer_wait_contract_is_owned_by_codex_playbook() -> None:
     assert {"`functions.exec`", "`atk agents wait`", "`functions.wait`"} <= set(re.findall(r"`[^`]+`", section))
     assert "タスク固有のtimeoutは渡さず" in section
     assert "対象が未終了なら" in section
-    assert "`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`「待機区間の構成」" in section
+    assert "`agent-toolkit:delegate/references/delegation-waiting.md`「待機区間の構成」" in section
     anomalies = (skill / "references/delegation-wait-anomalies.md").read_text(encoding="utf-8")
     exit_codes = markdown_section(anomalies, "## 終了コードと呼び出しの失敗")
     assert "配信済み（`foreground-delivered`か`consumed`）なら本文を再出力せず" in exit_codes

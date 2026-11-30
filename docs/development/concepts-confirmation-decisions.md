@@ -17,7 +17,7 @@
   既知の不良と明示要件の未充足は未達として区別する。
   2026年10月16日のユーザー指示と補足によるもので、全ホスト・全リポジトリ・両モードへ適用する。
   必要な認可とユーザーだけが持つ値の確認は保つ。
-  既存の`agent-basics:writing-standards/references/quality-principles-roles.md`「役割分担」を適用する。
+  既存の`agent-basics:quality-principles/references/roles.md`「役割分担」を適用する。
   `agent-toolkit:atk-mode/references/conduct.md`「QCDと3段判定」も適用し、一般原則の重複追記を省く。
   Qualityを優先し、その範囲で不要なユーザー作業を最小化する
 - 2026年10月9日、ユーザーは確認せず正しく行動することを最善、必要な確認をして正しく行動することを次善、必要な確認を怠り誤った成果物を作成するか求められた作業を未実施にすることを最悪とする優先順位を示した。
@@ -111,7 +111,7 @@
 ### 人間由来の要求と認可
 
 `source`は起票処理を記録する。
-要求・完成条件の項目ごとの出所は、`agent-toolkit:atk-mode/references/origin-and-approval.md`「由来と承認」に従って確かめる。
+要求・完成条件の項目ごとの出所は、`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と承認」に従って確かめる。
 人間由来の要求を全部または一部不採用にするときは、原文との差、技術的理由、代替案を示し、対話かUWIでユーザーに確認する。
 回答を得られなければ、採用済みの範囲があっても元項目を分割せず、元項目から個別UWIへの依存で待たせる。
 回答を待つ元項目と回答後の再開工程はUWIの本文が持ち、回答後は回答済みのUWIと元項目を同じ処理回の同じレーンで終了する。
@@ -139,7 +139,7 @@ add-awi-by-userで調査・棚卸し・対象別の採否を終える時点の�
 `agent-toolkit:atk-mode`の作業`add-awi-by-user`は質問ラウンドで選好による未確定判断を解消し、登録依頼が成立しているため本文の全文提示と投入可否の一律確認をしない（2026年9月8日の確認不足の指摘と、9月28日のユーザー回答による）。
 新しい未確定要件が生じた場合だけ質問ラウンドへ戻る。
 `implement`はAWIの保存まで`add-awi-by-user`と同じ手順で行い、保存したAWIを保留して実装し、マージ用へ更新して保留を解く（2026年11月22日のユーザー指示）。
-要求の受付は両者が`agent-toolkit:atk-mode/playbooks/request-intake.md`で行う。
+要求の受付は両者が`agent-toolkit:intake-request/SKILL.md`で行う。
 自明なバグ修正のように完成形が依頼から決まる依頼は、本人の選好、未開示の制約、認可が残る時だけ確認し、最後まで進める。
 何を変えるかをエージェントが選ぶ依頼は、着手前に最善の方針を示し、認識・方向性と追加の考えを1回確かめる。
 明確な提案にも適用する（2026年11月22日の決定を11月28日のユーザー指示とWIコメントで改訂）。
@@ -237,6 +237,6 @@ WIの完成条件の範囲外で見つけたユーザー向けの不足は、是
 
 指定された変更が既存の仕組みの前提を変える時は、撤去・縮小・統合を引く案としてエージェントが方針に含める。
 
-現行の確認条件は`agent-toolkit/skills/atk-mode/playbooks/request-intake.md`「依頼の種類と確認」と手順4・7にある。
-追加の発話の処置は`agent-toolkit/skills/atk-mode/playbooks/add-awi-by-user.md`「指摘の分類と処置」の手順5で扱う。
-実装中の方針変更は`agent-toolkit/skills/atk-mode/playbooks/implement.md`「手順」で扱う。
+現行の確認条件は`agent-toolkit/skills/intake-request/SKILL.md`「依頼の種類と確認」と手順4・7にある。
+追加の発話の処置は`agent-toolkit/skills/add-awi-by-user/SKILL.md`「指摘の分類と処置」の手順5で扱う。
+実装中の方針変更は`agent-toolkit/skills/implement/SKILL.md`「手順」で扱う。

@@ -47,7 +47,7 @@ def _section(path: pathlib.Path, heading: str) -> str:
 @pytest.fixture(name="definitions", scope="module")
 def _definitions() -> tuple[str, str, str]:
     sender = (_ROOT / "hooks/send_to_user.tsx").read_text(encoding="utf-8")
-    rules = _section(_ROOT / "skills/atk-mode/playbooks/main-reporting.md", "進捗報告")
+    rules = _section(_ROOT / "skills/report-to-user/references/main-reporting.md", "進捗報告")
     prevention = read_contract(
         _ROOT.parent / "agent-basics/skills/bugfix/SKILL.md",
         _ROOT,

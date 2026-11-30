@@ -715,7 +715,7 @@ async def test_handoff_uses_current_write_without_model_override(
     require = Mock(side_effect=AssertionError("設定済みの工程を本人発話と照合した"))
     monkeypatch.setattr(model_override, "require", require)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "codex:drafting/medium")
-    document = tmp_path / "skills" / "atk-mode" / "roles" / "draft.subagent.md"
+    document = tmp_path / "skills" / "delegate" / "roles" / "draft.subagent.md"
     if role:
         manifest = tmp_path / ".claude-plugin" / "plugin.json"
         manifest.parent.mkdir()

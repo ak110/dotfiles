@@ -61,11 +61,11 @@ def test_callers_do_not_preread_launched_role_documents() -> None:
 )
 def test_caller_preread_rule_distinguishes_direct_execution(condition: str, blocked: bool) -> None:
     text = (
-        f"| 時点または条件 | 全文読む資料 |\n| --- | --- |\n| {condition} | `agent-toolkit:atk-mode/roles/review.subagent.md` |"
+        f"| 時点または条件 | 全文読む資料 |\n| --- | --- |\n| {condition} | `agent-toolkit:delegate/roles/review.subagent.md` |"
     )
     assert bool(_early_recipient_reads(text, "review.subagent.md")) == blocked
     assert not _early_recipient_reads(
-        "編集対象の `agent-toolkit:atk-mode/roles/review.subagent.md` を直す。", "review.subagent.md"
+        "編集対象の `agent-toolkit:delegate/roles/review.subagent.md` を直す。", "review.subagent.md"
     )
 
 
@@ -92,7 +92,7 @@ def test_return_references_resolve_to_generated_contract(source: str, line_prefi
 
 def test_wi_draft_review_stage_and_continuation_contract() -> None:
     root = pathlib.Path(__file__).resolve().parent
-    declaration = task_documents.read_declaration(root / "skills/atk-mode/roles/wi-draft-review.subagent.md")
+    declaration = task_documents.read_declaration(root / "skills/delegate/roles/wi-draft-review.subagent.md")
     assert isinstance(declaration, task_documents.TaskDocumentDeclaration)
     assert set(declaration.required) == {"要求原本", "引き継ぎ記録先"}
     assert set(declaration.optional) == {"確認段階", "方針", "原稿", "起動発話の位置", "調査原本", "ユーザー向け部分"}
@@ -104,10 +104,10 @@ def test_wi_draft_review_stage_and_continuation_contract() -> None:
     assert set(continuation.required) == {"原稿", "要求原本"}
     assert set(continuation.paths) == set(continuation.required) | {"調査原本", "ユーザー向け部分"}
     # 継続の指示は起動契約だけが定め、投入前レビューを選ぶ手順書は起動契約を名指しする。
-    assert "本文確認" in (root / "skills/atk-mode/roles/wi-draft-review.parent.md").read_text(encoding="utf-8")
-    for name in ("skills/atk-mode/playbooks/add-awi-by-user.md", "skills/atk-mode/playbooks/wi-drafting-inputs.md"):
+    assert "本文確認" in (root / "skills/delegate/roles/wi-draft-review.parent.md").read_text(encoding="utf-8")
+    for name in ("skills/add-awi-by-user/SKILL.md", "skills/draft-wi/references/wi-drafting-inputs.md"):
         content = (root / name).read_text(encoding="utf-8")
-        assert "`agent-toolkit:atk-mode/roles/wi-draft-review.parent.md`" in content, name
+        assert "`agent-toolkit:delegate/roles/wi-draft-review.parent.md`" in content, name
 
 
 def test_distributed_roles_have_model_types() -> None:
@@ -146,23 +146,23 @@ def test_new_role_configuration_needs_no_python_registration(tmp_path: pathlib.P
 
 def test_exec_review_returns_condition_verdicts_and_owns_final_evidence() -> None:
     root = pathlib.Path(__file__).resolve().parent
-    review = (root / "skills/atk-mode/roles/exec-review.subagent.md").read_text(encoding="utf-8")
+    review = (root / "skills/delegate/roles/exec-review.subagent.md").read_text(encoding="utf-8")
     receiving = read_contract_section(
-        root / "skills/atk-mode/roles/exec-review.parent.md",
+        root / "skills/delegate/roles/exec-review.parent.md",
         root,
         "../playbooks/exec-review-loop.md",
         "返却を受領する前",
         "完成条件証拠の受領確認",
     )
-    recording = (root / "skills/atk-mode/references/review-record.md").read_text(encoding="utf-8")
+    recording = (root / "skills/exec-review/references/review-record.md").read_text(encoding="utf-8")
     launchers = [
-        root / "skills" / "atk-mode" / "roles" / "exec.parent.md",
+        root / "skills" / "delegate" / "roles" / "exec.parent.md",
         root / "skills" / "atk-mode" / "playbooks" / "write-plan.md",
         root / "skills" / "atk-mode" / "playbooks" / "process-wi-single-lane.md",
         root / "skills" / "atk-mode" / "playbooks" / "process-wi-ci-fix.md",
     ]
 
-    declaration = task_documents.read_declaration_unchecked(root / "skills/atk-mode/roles/exec-review.subagent.md", review)
+    declaration = task_documents.read_declaration_unchecked(root / "skills/delegate/roles/exec-review.subagent.md", review)
     assert isinstance(declaration, task_documents.TaskDocumentDeclaration)
     assert declaration.required == ("レビュー基準", "引き継ぎ記録先")
     for path in launchers:
@@ -292,7 +292,7 @@ def test_recurrence_viewpoint_heading_marks_only_viewpoint_files() -> None:
         for path in scan_files(__file__)
         if re.search(r"^# 再発防止セルフチェック観点", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
     ]
-    assert root / "agent-toolkit/skills/atk-mode/references/recurrence-self-check-items.md" in collected
+    assert root / "agent-toolkit/skills/exec-review/references/recurrence-self-check-items.md" in collected
     for path in collected:
         items = re.split(r"^## ", path.read_text(encoding="utf-8"), flags=re.MULTILINE)[1:]
         assert items, f"{path}: 観点の項目が無い"

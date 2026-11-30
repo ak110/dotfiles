@@ -475,7 +475,7 @@ def _lane_planning_contract(plugin_root: pathlib.Path) -> str:
     """exec.subagent.mdの表で計画の起草の時点に読む行と、その参照先の担当の実行契約をひとつの契約として返す。"""
     executor = task_documents.require_role_document(plugin_root, "exec").read_text(encoding="utf-8")
     entry = next(line for line in executor.splitlines() if line.startswith("|") and "process-wi-execution.md" in line)
-    execution = plugin_root / "skills/atk-mode/playbooks/process-wi-execution.md"
+    execution = plugin_root / "skills/process-wi/references/process-wi-execution.md"
     planning = named_document(execution, plugin_root, "process-wi-planning.md")
     return "\n".join((entry, execution.read_text(encoding="utf-8"), planning))
 
@@ -506,13 +506,13 @@ def _launch_role_errors(plugin_root: pathlib.Path) -> list[str]:
 
 
 def _selection_procedure(plugin_root: pathlib.Path) -> str:
-    playbooks = plugin_root / "skills/atk-mode/playbooks"
+    playbooks = plugin_root / "skills/process-wi/references"
     names = ("process-wi-selection.md", "process-wi-selection-allocation.md", "process-wi-additions.md")
     return "\n".join((playbooks / name).read_text(encoding="utf-8") for name in names)
 
 
 def _selection_format(plugin_root: pathlib.Path) -> str:
-    references = plugin_root / "skills/atk-mode/references"
+    references = plugin_root / "skills/process-wi/references"
     names = ("process-wi-selection-format.md", "process-wi-selection-fields.md")
     return "\n".join((references / name).read_text(encoding="utf-8") for name in names)
 

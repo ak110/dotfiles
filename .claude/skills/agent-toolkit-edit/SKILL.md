@@ -28,11 +28,11 @@ description: >
 | toolkitのコード、起動・依存、MCPの名前、権限、計画の構造、`atk serve`の共有資産を設計・編集する | `references/implementation.md`の対象の節、`references/operational-invariants.md` |
 | サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | `references/roles.md`。コンテキスト境界の判断は`agent-toolkit:atk-mode/references/agent-documents.md` |
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | `references/agent-documents.md` |
-| 読込表の行を書く・直す | `agent-basics:writing-standards/references/agent-documents-basics.md`「読込表」 |
-| WI処理の工程や運用を担うスキル、`agent-toolkit/skills/atk-mode/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わる時だけ、対応する`docs/guide/`の節も読む |
-| 統括の起動引数、turnの終了、再開、外部制御の経路を変える | `agent-toolkit:atk-mode/references/orchestrator-runtime.md`。同資料の実装由来の要約も同じ変更で直す |
-| スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:writing-standards/references/agent-skills.md` |
-| `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:writing-standards/references/powershell.md` |
+| 読込表の行を書く・直す | `agent-basics:agent-document-standards/references/agent-documents-basics.md`「読込表」 |
+| WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わる時だけ、対応する`docs/guide/`の節も読む |
+| 統括の起動引数、turnの終了、再開、外部制御の経路を変える | `agent-toolkit:process-loop/references/orchestrator-runtime.md`。同資料の実装由来の要約も同じ変更で直す |
+| スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
+| `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
 | レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | `references/review-eval-set.md` |
 | 確認要否を定める条文を変える | `references/confirmation-eval-set.md` |
 
@@ -57,14 +57,14 @@ description: >
   入口の`SKILL.md`に全ての作業に当てはまる決まりを、`playbooks/`に作業ごとの手順書を、`references/`に形式の定義を、`roles/`に役割文書を置く。
   メインはSessionStartのhookの案内（OpenCodeは設定の`instructions`の案内）で入口を起動し、委譲先は`agents_server`が`playbooks/subagent.md`から組み立てた起動の本文で受け取る。
   置き場所と各起動区分への配送は`agent-toolkit:atk-mode/references/agent-documents.md`「置き場所と配送」にある。
-  振り分けの基準は`agent-basics:writing-standards/references/agent-documents-additions.md`「規範追記時の判定」にある。
+  振り分けの基準は`agent-basics:agent-document-standards/references/agent-documents-additions.md`「規範追記時の判定」にある。
 - 環境変数の接頭辞は、配布物の中で完結するものを`AGENT_TOOLKIT_<PURPOSE>`、個人の環境で完結するものを`DOTFILES_`とする。
 
 参照の方向は「dotfilesリポジトリ → プラグイン」を許す。
 `pytools/`は同じリポジトリのagent-toolkitをeditableで導入して解決するため、`_`で始まるサブパッケージもimportしてよい。
 プライベートなモジュールを移す・改名する時は、同じ変更で`pytools/`のimportもそろえる。
 特定のツール、データ、命名、CI、運用の形態を前提とする内容はプロジェクトの側に置き、固有の要素を同種の別の要素へ置き換えても判定基準、工程の順、終了条件が成り立つ汎用の内容だけを配布物に入れる。
-記述の置き場所は、読み込まれる時点と成立に必要な前提から`agent-basics:writing-standards/references/agent-documents-basics.md`「置き場所の選定」で決める。
+記述の置き場所は、読み込まれる時点と成立に必要な前提から`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」で決める。
 
 ## 配布物としての記述方針
 
@@ -86,4 +86,4 @@ description: >
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
 | `agent-toolkit/agent_toolkit/_agents_server/`・`_hooks/`・`_atk/`・起動/配布処理を編集する前 | `.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |
-| 工程別モデルの初期値とプリセット（`agent-toolkit/agent_toolkit/_atk/config_settings.py`）を編集する前 | `agent-toolkit:atk-mode/references/model-settings.md` |
+| 工程別モデルの初期値とプリセット（`agent-toolkit/agent_toolkit/_atk/config_settings.py`）を編集する前 | `agent-toolkit:delegate/references/model-settings.md` |

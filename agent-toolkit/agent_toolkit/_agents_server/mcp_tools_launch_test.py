@@ -412,7 +412,7 @@ async def test_start_uses_configured_write_without_model_override(
     manifest = tmp_path / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir()
     manifest.write_text('{"name": "agent-toolkit"}', encoding="utf-8")
-    task = tmp_path / "skills" / "atk-mode" / "roles" / "draft.subagent.md"
+    task = tmp_path / "skills" / "delegate" / "roles" / "draft.subagent.md"
     task.parent.mkdir(parents=True)
     task.write_text(
         "---\nmode: write\nmodel_type: write\nusage: chores\n"

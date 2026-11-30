@@ -2,9 +2,9 @@
 
 検証結果を読む担当が終了状態と診断をベースコミットと照らし、ユーザーが変更で生じた失敗と既存の問題を区別できるようにする。
 検証の結果を読み、合否、警告の帰属、所要時間の妥当性を判定して、検証の依頼元へ返す基準である。
-成功の主張を観測の範囲に限る点は原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）の適用である。
-所要時間の比較は原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）の適用である。
-欠陥を示す診断への対処は原則5（`agent-basics:writing-standards/references/quality-principles-deviation.md`）の適用であり、本書「合否の判定」で修正の範囲と`agent-basics:bugfix`の起動要否を決める。
+成功の主張を観測の範囲に限る点は原則3（`agent-basics:quality-principles/references/facts.md`）の適用である。
+所要時間の比較は原則2（`agent-basics:quality-principles/references/qcd.md`）の適用である。
+欠陥を示す診断への対処は原則5（`agent-basics:quality-principles/references/deviation.md`）の適用であり、本書「合否の判定」で修正の範囲と`agent-basics:bugfix`の起動要否を決める。
 
 ## ベースコミットと変更行への帰属
 
@@ -38,7 +38,7 @@ pyfltrの`commands_summary.needs_action.warning`は、コマンドの実行結�
 既存の観測が無い初回は、処理の内容、データ規模、外部プロセスの起動回数、契約上必要な待機から見込みを立てる。
 
 - 個別のテストは、setup、本体、後始末の契約に必要な仕事に対応付けて評価する。
-  `agent-basics:writing-standards/references/testing.md`「速度」の段階に当たるプロジェクトの基準を実行の前に確かめ、成功した時も実測と比べる。
+  `agent-basics:testing-standards/references/testing.md`「速度」の段階に当たるプロジェクトの基準を実行の前に確かめ、成功した時も実測と比べる。
 - 全体は、事前の準備、対象のテスト群、並列数、終了処理を含む実時間を、プロジェクト全体の基準と比べる。
   CIでは対象のHEADの実行開始から必須ジョブの終了までを取り、キュー待ちと人の承認待ちを分け、ボトルネックとなるジョブの準備・本体・終了処理の内訳を見る。
   並列に実行したテストの累積CPU時間は、実経過時間（ウォールクロック時間）と分ける。
@@ -51,7 +51,7 @@ pyfltrの`commands_summary.needs_action.warning`は、コマンドの実行結�
 範囲・認可内で、必要な検証と公開を妨げない改善は同じ作業で行う。
 同じ作業で行わない改善は、原因・具体策・再開条件を渡す。
 所要時間が基準を超えても、公開の工程と必要な検証は続ける。
-ハングを検出する時間上限は改善の判断と分け、正常な所要時間とその変動から`agent-basics:writing-standards/references/testing.md`「安定性: flakyテスト防止」で決める。
+ハングを検出する時間上限は改善の判断と分け、正常な所要時間とその変動から`agent-basics:testing-standards/references/testing.md`「安定性: flakyテスト防止」で決める。
 改善の判断には、固定秒数による機械的な合否、専用の台帳、常時の監視、毎回の全件再計測を足さない。
 
 ## 合否の判定

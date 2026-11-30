@@ -446,9 +446,9 @@ title: x
 def test_agent_document_target_paths() -> None:
     assert _plan_format.is_agent_doc_target_file(f"{_TOOLKIT_PREFIX}/skills/example/SKILL.md")
     assert _plan_format.is_agent_doc_target_file("agent-toolkit/agents/example.md")
-    assert _plan_format.is_agent_doc_target_file("agent-toolkit/skills/atk-mode/roles/exec.subagent.md")
+    assert _plan_format.is_agent_doc_target_file("agent-toolkit/skills/delegate/roles/exec.subagent.md")
     assert not _plan_format.is_agent_doc_target_file("agent-toolkit/share/plan-review.parent.md")
-    assert _plan_format.is_agent_doc_target_file("agent-toolkit/skills/atk-mode/playbooks/review-fix.md")
+    assert _plan_format.is_agent_doc_target_file("agent-toolkit/skills/exec-review/references/review-fix.md")
     assert not _plan_format.is_agent_doc_target_file("pytools/example.py")
 
 

@@ -652,7 +652,7 @@ def test_generic_agent_starts_on_first_call(tmp_path: pathlib.Path, tool_name: s
 
 
 class TestWorkflowSkillInvocation:
-    """工程のスキルの起動が、委譲の手順書（`atk-mode`の`playbooks/delegation.md`）の状態記録または事前案内を発生させないことを確認する。"""
+    """工程のスキルの起動が、委譲の手順書（`agent-toolkit:delegate/SKILL.md`）の状態記録または事前案内を発生させないことを確認する。"""
 
     @pytest.mark.parametrize(
         "skill_name",

@@ -50,8 +50,8 @@ lint・textlint・型検査・テスト・CIの診断は、原因が明らかで
 
 1. 期待: 何が起きるはずだったか。
    その期待（要件、検査、テスト、仕組み、規範、自分で追加した目標）は、誰が何のために求めたもので、今も妥当で必要か。
-   画面・通知・ファイルなど、人に届く結果の不具合では、`agent-basics:writing-standards/references/design-heuristics.md`「設計の判定順」に従い、受け取った人が次に判断・操作できるかまで確かめる。
-   画面は既存の`agent-basics:writing-standards/references/ui-ux.md`に従う。
+   画面・通知・ファイルなど、人に届く結果の不具合では、`agent-basics:design-standards/references/design-heuristics.md`「設計の判定順」に従い、受け取った人が次に判断・操作できるかまで確かめる。
+   画面は既存の`agent-basics:ui-ux-standards/references/ui-ux.md`に従う。
    この確認は要求を変更したり別の機能を改修したりする根拠にしない。
    テストや検査の失敗なら、実装コードより先に観測方法、期待値、実行環境、検証スクリプトを確かめる。
    正常な動作、正常な回復、仕様やテストで意図した失敗だと分かったら、その根拠を報告か作業記録へ1行残してここで終える。
@@ -63,7 +63,7 @@ lint・textlint・型検査・テスト・CIの診断は、原因が明らかで
    再発防止の比較は`references/prevention.md`「案を比べる」に従う。
    修正は通常の変更である。
    その成果物の品質基準（`agent-basics:writing-standards`、`agent-basics:review-standards`など）を、新規の変更と同様に適用する。
-   提案の時機と決定者は `agent-basics:writing-standards/references/quality-principles-roles.md`「役割分担」に従う。
+   提案の時機と決定者は `agent-basics:quality-principles/references/roles.md`「役割分担」に従う。
    原因を取り除き、期待した結果を保てるかを確かめ、認可の要る操作は先に合意を得る。
    認可、安全性、データの完全性、公開契約を弱める案は除外する。
 4. 回帰防止: 今回の事象を修正前のバージョンで検出し、修正後に通る試験や検査を置くか。

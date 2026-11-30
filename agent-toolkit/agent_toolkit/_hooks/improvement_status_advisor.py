@@ -1,6 +1,6 @@
 """報告の送達の前後に、改善点の報告の書式を案内し、未調査を理由にした`不要`へ再確認を促す。  pyfltr: allow-comment
 
-改善点の報告（`atk-mode`の`playbooks/main-reporting.md`「作業中の改善点の報告」）は、処置とAWI化を決める前に担当・処置を決める最小調査を求める。
+改善点の報告（`agent-toolkit:report-to-user/references/main-reporting.md`「作業中の改善点の報告」）は、処置とAWI化を決める前に担当・処置を決める最小調査を求める。
 原因を調べていないことを見送りの理由にした報告は、その調査を省いたまま処置不要と判断している。
 判定は報告行の語句の一致だけで行い、意味は推定しない。誤検出があり得るため遮断せず通知する。
 報告行の抽出は`runtime_inserted`（`report_lines`）を使い、コード例と引用を報告から除く。
@@ -24,7 +24,7 @@ _HOOK_ID = "improvement_status_advisor"
 _notice = _notice_formatter(_HOOK_ID, default_tag=_WARN_TAG)
 
 # `不要`の理由の先頭に置く区分名。
-# 書式と区分の定義元は`atk-mode`の`playbooks/main-reporting.md`「進捗報告」にある。通知は区分を本文に挙げる。
+# 書式と区分の定義元は`agent-toolkit:report-to-user/references/main-reporting.md`「進捗報告」にある。通知は区分を本文に挙げる。
 _UNNEEDED_CATEGORIES = ("非欠陥", "処置済み", "被覆", "所有範囲外", "見送り")
 _UNNEEDED_STATUS = re.compile(r"AWI化ステータス:\s*不要[ \t]*")
 _CATEGORY_STATUS = re.compile(r"AWI化ステータス:\s*(不要|予定)[ \t]*")

@@ -70,7 +70,7 @@ def test_general_run_skill_uwi_uses_documented_scope_for_the_same_mode(
     expected_scope = skill + (" " + mode if mode else "")
     data = skill_invocation(skill, arguments, expected_scope)
     assert data["skill"] == skill and data["mode"] == mode
-    document = pathlib.Path(__file__).resolve().parents[3] / "skills/atk-mode/references/origin-and-approval.md"
+    document = pathlib.Path(__file__).resolve().parents[3] / "skills/draft-wi/references/origin-and-approval.md"
     text = document.read_text(encoding="utf-8")
     rows = [
         [cell.strip().strip("`") for cell in line.strip("|").split("|")]

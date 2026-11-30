@@ -298,7 +298,7 @@ def test_imported_server_keeps_role_documents_after_distribution_removal(
     manifest = source / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name":"agent-toolkit","version":"2.125.0"}', encoding="utf-8")
-    task = source / "skills" / "atk-mode" / "roles" / "declared.subagent.md"
+    task = source / "skills" / "delegate" / "roles" / "declared.subagent.md"
     task.parent.mkdir(parents=True)
     task.write_text(
         "# 担当\n\n## 入力\n\n```text\n必須入力名: 対象\n作業ツリーへの書込: あり\n```\n\n"
@@ -340,6 +340,6 @@ def test_imported_server_keeps_role_documents_after_distribution_removal(
         "declared" if form == "role-name" else str(task), {"対象": "値"}, whole_contract_path=str(whole)
     )
     assert model_type == "execute"
-    assert str(stable / "skills" / "atk-mode" / "roles" / task.name) in prompt
+    assert str(stable / "skills" / "delegate" / "roles" / task.name) in prompt
     assert str(stable / "skills" / "sample" / "SKILL.md") in prompt
     assert (stable / "skills" / "sample" / "SKILL.md").read_text(encoding="utf-8") == "# この版の手順\n"

@@ -1,7 +1,7 @@
 # レビュー限定基準
 
 レビュー限定基準は、成果物へ当てる正式な品質基準のうち、作成者が毎回通読する負担を減らすため、確認をレビュー工程へ移したものである。
-作成者は原則と作成の基準で書き、詳細な適合はレビュー担当が初回のレビューでまとめて確かめる（原則6、`agent-basics:writing-standards/references/quality-principles-verification.md`）。
+作成者は原則と作成の基準で書き、詳細な適合はレビュー担当が初回のレビューでまとめて確かめる（原則6、`agent-basics:quality-principles/references/verification.md`）。
 
 ## 指摘と採否
 

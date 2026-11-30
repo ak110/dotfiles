@@ -1,7 +1,7 @@
 # セッション状態ファイルとフラグ：agents_server連携系
 
 各状態の共通の設計、生存期間、排他、継承は`docs/development/internals-session-state-common.md`にある。
-呼び出し主体の判別方法は`agent-basics:writing-standards/references/claude-hooks.md`にある。
+呼び出し主体の判別方法は`agent-basics:agent-document-standards/references/claude-hooks.md`にある。
 
 ## agents_server連携系
 
@@ -29,7 +29,7 @@
   - `pending_observation`を真にする契機: 各開始操作の成功レスポンスを受信した時点、および`delivery`が`reply_started`または`reply_ambiguous`である`send_message`のレスポンスを受信した時点とする。
     なお、`steered`は実行中のターンへ追加指示を届けるだけで`turn_seq`を変えないため、対象外とする。
     呼び出し主体はhookペイロードの`agent_id`（これを持たないメイン会話では`main`）から`owner_agent_id`へ記録する。
-    呼び出し主体の判別に`transcript_path`を用いない（`agent-basics:writing-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」を参照）
+    呼び出し主体の判別に`transcript_path`を用いない（`agent-basics:agent-document-standards/references/claude-hooks.md`「hookスクリプトの基本プロトコル」を参照）
   - `pending_observation`を偽にする契機: `kill`の成功レスポンス（バックグラウンドタスクへの移行通知を含む）を受信した時点と、Bash経由の`atk agents wait`が完了した時点とする。
     `待機中:`表明と`send_message`の受理は観測ではないため、真のまま保持する。
     CLIの`atk agents wait`は引数として特定のセッションを受け取らず、呼び出し主体が所有している既存記録の全セッションを一括して観測済みに更新する。

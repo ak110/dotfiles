@@ -556,7 +556,7 @@ def _wait_session(
                     next_action=(
                         "ログの実行識別子に対応する報告用UWIを確認する。"
                         "未保存なら同じ会話を再開し、完了報告の手順書"
-                        "`agent-toolkit:atk-mode/playbooks/report-completion.md`に従って保存する。"
+                        "`agent-toolkit:report-to-user/SKILL.md`に従って保存する。"
                         "保存済みの場合はWI保存先でcommitを確認して次回の実行を待つ"
                     ),
                 )

@@ -26,7 +26,7 @@ _MARKETPLACE_MANIFEST = pathlib.Path(__file__).resolve().parents[3] / ".claude-p
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-_ROLES_DIR = _PLUGIN_ROOT / "skills" / "atk-mode" / "roles"
+_ROLES_DIR = _PLUGIN_ROOT / "skills" / "delegate" / "roles"
 
 
 _SECRETS_COPY_GUIDANCE = "Bashの`cp`で原本を複製"

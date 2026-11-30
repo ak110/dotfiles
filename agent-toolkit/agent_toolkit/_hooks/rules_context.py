@@ -77,7 +77,7 @@ BACKGROUND_TASKS_DISABLED_NOTICE = (
 """
 
 PLUGIN_ROOT = plugin_resources.plugin_root()
-SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills" / "atk-mode" / "playbooks" / "subagent.md"
+SUBAGENT_PLAYBOOK_PATH = PLUGIN_ROOT / "skills" / "delegate" / "references" / "subagent.md"
 """委譲先の入口。`agents_server`が起動の本文を切り出す原本と同じファイルである。"""
 SUBAGENT_ENTRY_NOTICE = f"委譲を受けた担当である。作業の前に、委譲先の入口`{SUBAGENT_PLAYBOOK_PATH}`を全文読んでください。"
 """起動の本文を受け取らない委譲先（ホストの組み込みの委譲機能で起動した担当）へ、入口の所在を示す1行。"""
@@ -163,18 +163,18 @@ def compose_session_start(
             if data["source"] == "process-loop":
                 guidance = (
                     "次の終了契約を読んでください: "
-                    "`agent-toolkit:atk-mode/playbooks/process-wi-all-repos-results.md`「結果と終了」"
+                    "`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`「結果と終了」"
                 )
             else:
                 guidance = (
-                    "作業を始める前に、`agent-toolkit:atk-mode/references/answer-transitions.md`を全文読み、"
+                    "作業を始める前に、`agent-toolkit:manage-wi/references/answer-transitions.md`を全文読み、"
                     "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
                 )
                 if data.get("batch_manifest"):
                     # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
                     guidance += (
                         "\nbatchの起動から保存までは、"
-                        "`agent-toolkit:atk-mode/playbooks/review-session-batch.md`を全文読んで従ってください。"
+                        "`agent-toolkit:review-session/references/review-session-batch.md`を全文読んで従ってください。"
                     )
                 guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
             if not resume_only:

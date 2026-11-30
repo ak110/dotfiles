@@ -1,8 +1,8 @@
 # 既存ファイルの編集
 
 既存のファイル（コード、文書、エージェント向け文書）を変える時の、編集の前提、結果の確認、複数ファイルの機械変換を定める。
-原則4（`agent-basics:writing-standards/references/quality-principles-constraints.md`）を編集へ適用し、本番のファイルを壊さずに変更を確かめる。
-改行コードとBOMの保持は`agent-basics:writing-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従う。
+原則4（`agent-basics:quality-principles/references/constraints.md`）を編集へ適用し、本番のファイルを壊さずに変更を確かめる。
+改行コードとBOMの保持は`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従う。
 
 ## ファイル更新時の編集ツールの前提
 

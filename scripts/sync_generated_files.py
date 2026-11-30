@@ -19,8 +19,8 @@ from agent_toolkit._common import task_documents
 from pytools._internal.common import atomic_write_text
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-QUALITY_SOURCE = "agent-basics/skills/writing-standards/references/quality-principles-{key}.md"
-QUALITY_TARGETS = (("agent-toolkit/skills/atk-mode/playbooks/subagent.md", "result", "結果の返却", 2),)
+QUALITY_SOURCE = "agent-basics/skills/quality-principles/references/{key}.md"
+QUALITY_TARGETS = (("agent-toolkit/skills/delegate/references/subagent.md", "result", "結果の返却", 2),)
 GENERATORS = (
     "scripts/sync_codex_plugin_manifests.py",
     "scripts/gen_completions.py",
@@ -28,20 +28,20 @@ GENERATORS = (
     "scripts/sync_antigravity_plugin.py",
 )
 RETURN_TARGETS = (
-    ("similar-review", "skills/atk-mode/roles/similar-review.parent.md", "類似見直し担当の返却契約", 2),
-    ("exec", "skills/atk-mode/roles/exec.parent.md", "レーン担当の返却契約", 2),
-    ("exec-review", "skills/atk-mode/roles/exec-review.parent.md", "実行レビューの返却契約", 2),
-    ("reader-fit-review", "skills/atk-mode/roles/reader-fit-review.parent.md", "読者別探索の返却契約", 2),
-    ("wi-draft-review", "skills/atk-mode/roles/wi-draft-review.parent.md", "投入前レビューの返却契約", 2),
-    ("add-wi", "skills/atk-mode/roles/add-wi.parent.md", "WI投入担当の返却契約", 2),
-    ("lane-integration", "skills/atk-mode/playbooks/lane-receipt.md", "統合の返却契約", 3),
-    ("copilot-review-audit", "skills/atk-mode/playbooks/process-wi-review-audit.md", "監査担当の返却契約", 3),
-    ("refine-prompt", "skills/atk-mode/playbooks/refine-prompt.md", "評価担当の返却契約", 3),
-    ("defect-investigation", "skills/atk-mode/playbooks/investigation-delegation.md", "調査担当の返却契約", 3),
-    ("external-write-review", "skills/atk-mode/playbooks/review-external-writes.md", "投稿前レビューの返却契約", 3),
-    ("bulk-replace-review", "skills/atk-mode/roles/bulk-replace-review.parent.md", "一括置換後レビューの返却契約", 2),
-    ("usability-review", "skills/atk-mode/roles/usability-review.parent.md", "ユーザビリティレビューの返却契約", 2),
-    ("session-termination", "skills/atk-mode/roles/session-termination.parent.md", "公開担当の返却契約", 2),
+    ("similar-review", "skills/delegate/roles/similar-review.parent.md", "類似見直し担当の返却契約", 2),
+    ("exec", "skills/delegate/roles/exec.parent.md", "レーン担当の返却契約", 2),
+    ("exec-review", "skills/delegate/roles/exec-review.parent.md", "実行レビューの返却契約", 2),
+    ("reader-fit-review", "skills/delegate/roles/reader-fit-review.parent.md", "読者別探索の返却契約", 2),
+    ("wi-draft-review", "skills/delegate/roles/wi-draft-review.parent.md", "投入前レビューの返却契約", 2),
+    ("add-wi", "skills/delegate/roles/add-wi.parent.md", "WI投入担当の返却契約", 2),
+    ("lane-integration", "skills/process-wi/references/lane-receipt.md", "統合の返却契約", 3),
+    ("copilot-review-audit", "skills/process-wi/references/process-wi-review-audit.md", "監査担当の返却契約", 3),
+    ("refine-prompt", "skills/refine-prompt/SKILL.md", "評価担当の返却契約", 3),
+    ("defect-investigation", "skills/delegate/references/investigation-delegation.md", "調査担当の返却契約", 3),
+    ("external-write-review", "skills/review-external-writes/SKILL.md", "投稿前レビューの返却契約", 3),
+    ("bulk-replace-review", "skills/delegate/roles/bulk-replace-review.parent.md", "一括置換後レビューの返却契約", 2),
+    ("usability-review", "skills/delegate/roles/usability-review.parent.md", "ユーザビリティレビューの返却契約", 2),
+    ("session-termination", "skills/delegate/roles/session-termination.parent.md", "公開担当の返却契約", 2),
 )
 
 

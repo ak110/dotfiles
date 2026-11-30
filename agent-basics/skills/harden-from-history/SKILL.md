@@ -27,11 +27,11 @@ description: >
    修正ごとに、誤っていた内容、それを書けてしまった理由、見つかった機会（作成時の検査、レビュー、テスト、公開後）を1行で書く。
    書けてしまった理由が同じものを1つの型に束ね、型ごとに件数と害の大きさを書く。
    件数が1件でも、回復できない害（データの破損、セキュリティ、認可の境界）の型は残す。
-   原因を確かめていない型は推測と書く（原則3、`agent-basics:writing-standards/references/quality-principles-facts.md`）。
+   原因を確かめていない型は推測と書く（原則3、`agent-basics:quality-principles/references/facts.md`）。
 3. 作り直す視点で型ごとの案を作る。
    最初から作り直すなら、どの規範・入力・機能・設計の変更が、この型の害と対策の総費用を減らすかを問う。
    規範の修正・出し方、原因入力の除去、設計・型・lint・テストを、効果の確かさ、誤検出、利用・変更・維持の費用で比べる。
-   lintは違反の位置と直し方を示すエラーを出す形にする（`agent-basics:writing-standards/references/check-script-design.md`）。
+   lintは違反の位置と直し方を示すエラーを出す形にする（`agent-basics:coding-standards/references/check-script-design.md`）。
    機能、仕様、外部の契約を変える案は、ユーザーが観測する結果が変わるため、違いと利害を示して決める権限を持つ人の判断を得てから実施する。
 4. 採用する対策は性質に応じ、過去の誤りと正常例で効果・誤適用を確かめる。
    規範・出し方は同じ誘導入力や実利用で比較し、自動検査は修正前後の検出で確かめる。
@@ -42,12 +42,12 @@ description: >
    先行による後続の縮小、害の大きさと頻度、対策が届くまでの時間を比べて順を決める。
    各変更で、既存の成果物に残る同じ型の誤りも全て直す（後の作業者は規範より既存の実例を手本にするため、残すと同じ誤りが再生産される）。
    各変更の説明に、防ぐ型、確かめに使った過去の誤り（commit）、確かめた結果を書く。
-6. 置き換えた物を同じ変更で消す（原則9、`agent-basics:writing-standards/references/quality-principles-subtraction.md`）。
+6. 置き換えた物を同じ変更で消す（原則9、`agent-basics:quality-principles/references/subtraction.md`）。
    - `agent-basics:bugfix/references/prevention.md`「案を比べる」に従う。
      判断に必要な規範は保つ。
    - コードを言い換えるだけのコメント。
-     コメントが述べる制約は、型・検査・名前へ移す案と、必要な説明を残す案をQCDで比べて選ぶ（`agent-basics:writing-standards/references/implementation-time.md`「コメントの記述粒度」）。
-   - 実装の内部を固定する単体テストは、同じ契約をモデル、実際のデータベースなどを使うテスト、E2Eで保証できる時に置き換える（保護対象の判定を先に行う。`agent-basics:writing-standards/references/testing-design.md`「削除・統合の類型」）。
+     コメントが述べる制約は、型・検査・名前へ移す案と、必要な説明を残す案をQCDで比べて選ぶ（`agent-basics:coding-standards/references/implementation-time.md`「コメントの記述粒度」）。
+   - 実装の内部を固定する単体テストは、同じ契約をモデル、実際のデータベースなどを使うテスト、E2Eで保証できる時に置き換える（保護対象の判定を先に行う。`agent-basics:testing-standards/references/testing-design.md`「削除・統合の類型」）。
 
 ## 失敗例
 

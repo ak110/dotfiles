@@ -208,8 +208,8 @@ def test_skill_review_table_commands_reject_incomplete_or_unsupported_forms(argv
 @pytest.mark.parametrize(
     ("relative_path", "marker", "subcommand"),
     (
-        ("skills/atk-mode/playbooks/exec-review.md", "`atk review-table add", "add"),
-        ("skills/atk-mode/playbooks/review-fix.md", "応答の記録は、`atk review-table respond", "respond"),
+        ("skills/exec-review/references/exec-review.md", "`atk review-table add", "add"),
+        ("skills/exec-review/references/review-fix.md", "応答の記録は、`atk review-table respond", "respond"),
     ),
 )
 def test_skill_review_table_options_match_accepted_cli_vectors(

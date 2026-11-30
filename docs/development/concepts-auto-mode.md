@@ -3,7 +3,7 @@
 ## auto modeと許可ルール
 
 - auto mode classifierの拒否後に、ユーザー承認なしで同一操作を再発行する許可と手順を廃止する。
-  偽陽性と判断できる最初の拒否から、`agent-toolkit/skills/atk-mode/playbooks/permission-denial.md`の確認へ進む。
+  偽陽性と判断できる最初の拒否から、`agent-toolkit/skills/handle-permission-denial/SKILL.md`の確認へ進む。
   メインの操作と委譲先から受領した拒否に適用し、偽陽性の明示回答を受けた後の実行は維持する。
   同じ操作の反復がサーバー側に攻撃的な挙動と見なされるリスクを避けるというユーザーの判断によるもので、実際に攻撃判定されるという技術的事実を示すものではない
   （2026年10月7日、ユーザー指示）

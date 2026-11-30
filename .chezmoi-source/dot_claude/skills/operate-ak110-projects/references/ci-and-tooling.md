@@ -25,7 +25,7 @@ gv・lcをLinuxで扱う時、prek・pyfltr・文書lintを設定する時、wor
   既存の導入タスクも同じ実行ファイルを使う。
   フックに記録されるprekのパスをuvの取得キャッシュに依存させないためである。
 
-- commit時のフックは、`pyfltr fast`の対象も含め、`agent-basics:writing-standards/references/implementation-time.md`「lintと機械チェック」に従う。
+- commit時のフックは、`pyfltr fast`の対象も含め、`agent-basics:coding-standards/references/implementation-time.md`「lintと機械チェック」に従う。
 - 全プロジェクトでprekが`pyfltr fast`を実行し、Markdownの変更には`markdownlint-fast`と`textlint-fast`が軽量に働く。
 - `~/dotfiles`はdev依存へ固定した`uv run --frozen pyfltr fast`を、`~/pyfltr`は自身を`uv run`で呼び出し、その他のプロジェクトは`uvx --exclude-newer-package pyfltr=false pyfltr fast`を呼び出す。
   最後の形は公開直後のpyfltrを公開待機の対象から外して使う作者個人の対処であり、pyfltrの推奨ガイドが示す呼び出し形はそのまま保つ。

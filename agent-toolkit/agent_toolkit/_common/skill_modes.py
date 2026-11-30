@@ -19,7 +19,7 @@ ENTRY_WORKS = (
 PROCESS_WI = "agent-toolkit:process-wi"
 """作業`process-wi`の修飾名。
 
-入口の起動の読み替え先、`atk run-skill`の位置引数、起動入力の`skill`、WIの`scope`に保存する値であり、同名のスキルは無い。
+入口の起動の読み替え先、`atk run-skill`の位置引数、起動入力の`skill`、WIの`scope`に保存する値であり、同名のスキル名でもある。
 """
 
 PROCESS_WI_LAUNCH_MARKER = f"スキル`agent-toolkit:{ENTRY_SKILL}`を作業`process-wi"

@@ -3,7 +3,7 @@
 ## メインが書くプロジェクト規範の指定
 
 `process-wi`の選定を担当するメインは、レーンが同じ版の規範を使えるようにAWIごとの`プロジェクト規範の指定`を作る。
-`agent-toolkit/skills/atk-mode/references/process-wi-selection-format.md`の形式で、作業ツリー原本の絶対パス、使う節、版を渡す。
+`agent-toolkit/skills/process-wi/references/process-wi-selection-format.md`の形式で、作業ツリー原本の絶対パス、使う節、版を渡す。
 レーンの担当自身が判断前にその原本を読む。
 
 ### 指定を決める

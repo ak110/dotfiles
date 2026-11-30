@@ -2,7 +2,7 @@
 
 文章を書く担当が表記と書式をそろえ、読み手が文章中の語句と関係を一貫して読み取れるようにする。
 文章を書く時と表記を直す時に使う、日本語の表記、Markdownの書式、表記の一括置換の基準である。
-原則8（`agent-basics:writing-standards/references/quality-principles-readers.md`）を表記へ当てはめる。
+原則8（`agent-basics:quality-principles/references/readers.md`）を表記へ当てはめる。
 チェックの診断へ対応する時は`agent-basics:writing-standards/references/textlint-violations.md`「textlint指摘への修正方針」に従う。
 
 ## 日本語の表記ルール
@@ -22,7 +22,7 @@ textlintの`preset-jtf-style`がチェックする項目は同プリセットに
 - 人が読む文章（文書、コメント、画面の文言、エージェント向け文書）では、資料が定める具体的な内容、指定が無い時の値、比べる対象と一致の条件を文で書く。
 - 検出用のテストデータと他者の逐語引用は、その目的を明記して原文のまま保つ。
 
-人とエージェントの呼称は`agent-basics:writing-standards/references/quality-principles-roles.md`「役割分担」に従い、役割を区別する時は具体的な役割名を添える。
+人とエージェントの呼称は`agent-basics:quality-principles/references/roles.md`「役割分担」に従い、役割を区別する時は具体的な役割名を添える。
 成果物を使う人自身が読むガイドの見出しや案内では「利用者向け」も使える。
 コードやプロセスの利用関係は「呼び出し元」「利用側」「受け手」、OS上の権限の主体は「実行中のOSアカウント」のように、文脈に合う自然な語で書く。
 旧形式のデータとの互換、検出用のテストデータ、他者の逐語引用は、役割を示したうえで原文の表記を保つ。
@@ -48,7 +48,7 @@ textlintの`preset-jtf-style`がチェックする項目は同プリセットに
 1. 代表例で、候補が指示対象、動作の主体、条件、否定と例外を保てるかを確かめ、箇所が少なく手で直す方が安く確かな時は手で直す。
 2. 置換の前に`git status --porcelain=v1 -- <対象パス>`で未コミットの変更が無いことを確かめる。
    元に戻すのも、着手前に未コミットの差分が無かったファイルに限る。
-3. 置換の直前に、`agent-basics:writing-standards/references/file-editing.md`「ファイル更新時の編集ツールの前提」でファイルごとの読取状態を確かめ、意味を保てる部分だけを一括置換する。
+3. 置換の直前に、`agent-basics:coding-standards/references/file-editing.md`「ファイル更新時の編集ツールの前提」でファイルごとの読取状態を確かめ、意味を保てる部分だけを一括置換する。
 4. `git diff --word-diff=plain --word-diff-regex=.`で文字単位の差分を出し、変更箇所を全件レビューする。
    誤置換があれば対象の条件を限定して手順3からやり直す。
 5. 候補に合わない文、意味が変わりやすい文、指摘を受けた文は個別に書き直し、`agent-basics:writing-standards/references/textlint-violations.md`「文の書き直しの委譲と検収」の条件で確かめる。

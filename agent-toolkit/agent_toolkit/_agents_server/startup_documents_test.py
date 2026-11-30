@@ -18,8 +18,8 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 _BASICS = SERVER_PLUGIN_ROOT.parent / "agent-basics" / "skills"
 _ATK_MODE = SERVER_PLUGIN_ROOT / "skills" / "atk-mode"
 _ON_DEMAND_BODIES = (
-    _BASICS / "writing-standards/references/quality-principles.md",
-    _BASICS / "writing-standards/references/quality-principles-facts.md",
+    _BASICS / "quality-principles/SKILL.md",
+    _BASICS / "quality-principles/references/facts.md",
     _ATK_MODE / "references/work-contract.md",
 )
 
@@ -83,7 +83,7 @@ async def test_lightweight_role_receives_only_its_declared_documents(
 def _role_plugin(root: pathlib.Path, startup: str) -> pathlib.Path:
     (root / ".claude-plugin").mkdir(parents=True)
     (root / ".claude-plugin/plugin.json").write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    role = root / "skills/atk-mode/roles/probe.subagent.md"
+    role = root / "skills/delegate/roles/probe.subagent.md"
     role.parent.mkdir(parents=True)
     role.write_text(
         "---\nmode: delegate\nmodel_type: chores\nrequired_inputs:\n- 対象\noptional_inputs: []\n"
@@ -141,7 +141,7 @@ def test_missing_document_in_selected_installation_names_repair(
         plugin_roots.plugin_resolution_scope(),
         pytest.raises(plugin_roots.PluginRootError, match="claude plugin update agent-basics@mine --scope user"),
     ):
-        startup_documents.resolve("agent-basics:writing-standards/references/quality-principles.md", toolkit, project=tmp_path)
+        startup_documents.resolve("agent-basics:quality-principles/SKILL.md", toolkit, project=tmp_path)
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ from pytools._internal.common import find_dotfiles_root
 
 _TOOLKIT = "agent-toolkit/agent_toolkit"
 _HOOKS = f"{_TOOLKIT}/_hooks"
-_ROLES = "agent-toolkit/skills/atk-mode/roles"
+_ROLES = "agent-toolkit/skills/delegate/roles"
 _DOC_ROOTS = ("agent-basics", "agent-toolkit", ".claude/skills")
 _NAME_CHANGES = frozenset({"A", "D", "T"})
 BASICS_SEARCH_SKILLS = ("search", "secret-files")

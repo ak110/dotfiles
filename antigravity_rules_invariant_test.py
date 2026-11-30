@@ -9,5 +9,5 @@ def test_operation_rules_reach_quality_and_verification_materials() -> None:
     rows = [line for line in entry.splitlines() if line.startswith("| ")]
     assert any("検証" in line and "`playbooks/verification.md`" in line for line in rows)
     assert any("`agent-basics:check-execution`" in line for line in rows)
-    assert (_TOOLKIT / "skills/atk-mode/playbooks/verification.md").is_file()
+    assert (_TOOLKIT / "skills/verify-changes/SKILL.md").is_file()
     assert (_ROOT / "agent-basics/skills/check-execution/SKILL.md").is_file()

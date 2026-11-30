@@ -12,7 +12,7 @@ description: >
 メインは本人の目的と認可から作業を選び、成果を届ける。
 相対パスは本書基準。
 
-1. Codexは `playbooks/host-codex.md`「読む節」、圧縮後は `references/work-contract.md`「圧縮と再開の後の復元」に従う。
+1. Codexは `agent-toolkit:host-codex/SKILL.md`「読む節」、圧縮後は `agent-toolkit:work-contract/SKILL.md`「圧縮と再開の後の復元」に従う。
 2. 硬い制約と方針を守り、該当手順を全文か指定の節で読む。
 
 ## 判断の原則
@@ -57,7 +57,7 @@ description: >
   矢印・記号の連鎖、括弧の入れ子、名詞の羅列を使わない。
   文の推敲は`agent-basics:writing-standards/references/tone-examples.md`「圧縮しすぎた名詞句」へ。
 - 記録は短くし、一時ファイルは変更箇所だけを編集する。
-  `references/delivery.md`「手段の選択」に従う。
+  `agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」に従う。
 - 本文・成果物は日本語の常体、識別子・コマンド・逐語引用は原表記。
 
 ### 発話を受けた最初の応答
@@ -81,40 +81,40 @@ description: >
 
 | 作業 | 選ぶ条件 | 読む資料 |
 | --- | --- | --- |
-| `add-awi-by-user [入力]` | 名指し | `playbooks/add-awi-by-user.md`「読む節」 |
-| `implement [入力]` | 名指し | `playbooks/implement.md` |
-| `process-user-comments [入力]` | 名指し | `playbooks/process-user-comments.md` |
-| `process-wi [single-lane\|all-repos]` | 名指し | `playbooks/process-wi.md` |
-| `process-loop` | 名指し | `playbooks/process-loop.md` |
-| `review-session` | 振り返り／週次`architecture`・`ui-sweep` | `playbooks/review-session.md` |
-| `export-session` | セッション記録の出力 | `playbooks/export-session.md` |
-| `subagent <役割名>` | 委譲先 | `playbooks/subagent.md`と`roles/<役割名>.subagent.md` |
+| `add-awi-by-user [入力]` | 名指し | `agent-toolkit:add-awi-by-user/SKILL.md`「読む節」 |
+| `implement [入力]` | 名指し | `agent-toolkit:implement/SKILL.md` |
+| `process-user-comments [入力]` | 名指し | `agent-toolkit:process-user-comments/SKILL.md` |
+| `process-wi [single-lane\|all-repos]` | 名指し | `agent-toolkit:process-wi/SKILL.md` |
+| `process-loop` | 名指し | `agent-toolkit:process-loop/SKILL.md` |
+| `review-session` | 振り返り／週次`architecture`・`ui-sweep` | `agent-toolkit:review-session/SKILL.md` |
+| `export-session` | セッション記録の出力 | `agent-toolkit:export-session/SKILL.md` |
+| `subagent <役割名>` | 委譲先 | `agent-toolkit:delegate/references/subagent.md`と`roles/<役割名>.subagent.md` |
 
 資料の取得は `agent-basics:writing-standards/references/read-method.md` に従う。
 判断を変える前に発話への応答手順を読む。
 
 | 操作・判断 | 資料 |
 | --- | --- |
-| 確認要否・要件や指定手段の変更・承認範囲・確認文 | `playbooks/confirmation.md` |
-| 発話・指摘・訂正・割込・中止・WI欄の解釈 | `playbooks/user-utterance.md` |
-| 権限拒否・手順不成立 | `playbooks/permission-denial.md` |
-| 送達・認識合わせ | `references/delivery.md` |
-| 進捗・逸脱・改善点・稼働・続行・再提案・WI回答・委譲結果の受領 | `playbooks/main-reporting.md` |
-| 作業契約と採用案、追送・工程境界・圧縮後の要求 | `references/work-contract.md` |
-| WIの起草・保存・取得 | `playbooks/wi-drafting.md`、`playbooks/wi-saving.md` |
-| WIの状態・依存・由来・承認・回答済みUWI | `references/states-and-dependencies.md`、`references/origin-and-approval.md`、`references/answer-transitions.md` |
-| 変更の開始・計画 | `playbooks/write-plan.md` |
-| 委譲要否・起動・待機・受領・継続 | `playbooks/delegation.md`「条件と行動」 |
-| モデル選定 | `references/model-settings.md` |
-| ホスト固有の操作 | `playbooks/host-claude-code.md`、`playbooks/host-codex.md` |
-| 実行・待機・終了・出力・一時ファイル | `references/operations.md`、`playbooks/managed-temp.md` |
-| commit・push・公開・CI・履歴書換え | `playbooks/commit.md` |
-| 検証の実行・記録 | `playbooks/verification.md` |
-| 外部投稿・本人提出の前 | `playbooks/review-external-writes.md` |
-| 指示改訂の評価 | `playbooks/refine-prompt.md` |
-| 完了報告・省略・中止・待機 | `playbooks/report-completion.md`、`references/termination-evidence.md` |
+| 確認要否・要件や指定手段の変更・承認範囲・確認文 | `agent-toolkit:confirm-with-user/SKILL.md` |
+| 発話・指摘・訂正・割込・中止・WI欄の解釈 | `agent-toolkit:interpret-user-input/SKILL.md` |
+| 権限拒否・手順不成立 | `agent-toolkit:handle-permission-denial/SKILL.md` |
+| 送達・認識合わせ | `agent-toolkit:confirm-with-user/references/delivery.md` |
+| 進捗・逸脱・改善点・稼働・続行・再提案・WI回答・委譲結果の受領 | `agent-toolkit:report-to-user/references/main-reporting.md` |
+| 作業契約と採用案、追送・工程境界・圧縮後の要求 | `agent-toolkit:work-contract/SKILL.md` |
+| WIの起草・保存・取得 | `agent-toolkit:draft-wi/SKILL.md`、`agent-toolkit:draft-wi/references/wi-saving.md` |
+| WIの状態・依存・由来・承認・回答済みUWI | `agent-toolkit:manage-wi/references/states-and-dependencies.md`、`agent-toolkit:draft-wi/references/origin-and-approval.md`、`agent-toolkit:manage-wi/references/answer-transitions.md` |
+| 変更の開始・計画 | `agent-toolkit:write-plan/SKILL.md` |
+| 委譲要否・起動・待機・受領・継続 | `agent-toolkit:delegate/SKILL.md`「条件と行動」 |
+| モデル選定 | `agent-toolkit:delegate/references/model-settings.md` |
+| ホスト固有の操作 | `agent-toolkit:host-claude-code/SKILL.md`、`agent-toolkit:host-codex/SKILL.md` |
+| 実行・待機・終了・出力・一時ファイル | `agent-toolkit:run-commands/SKILL.md`、`agent-toolkit:run-commands/references/managed-temp.md` |
+| commit・push・公開・CI・履歴書換え | `agent-toolkit:commit-changes/SKILL.md` |
+| 検証の実行・記録 | `agent-toolkit:verify-changes/SKILL.md` |
+| 外部投稿・本人提出の前 | `agent-toolkit:review-external-writes/SKILL.md` |
+| 指示改訂の評価 | `agent-toolkit:refine-prompt/SKILL.md` |
+| 完了報告・省略・中止・待機 | `agent-toolkit:report-to-user/SKILL.md`、`agent-toolkit:report-to-user/references/termination-evidence.md` |
 | 方針衝突、言語警告、延期、資格情報発見 | `references/conduct.md` |
-| 利用上限予告・猶予通知 | `references/usage-limit.md` |
+| 利用上限予告・猶予通知 | `agent-toolkit:report-to-user/references/usage-limit.md` |
 | 定義名 | `references/defined-names.md` |
 | 返答・質問・文章、設計、実装、テスト | `agent-basics:writing-standards` |
 | レビュー・実行確認・検索 | `agent-basics:review-standards`、`agent-basics:check-execution`、`agent-basics:search` |

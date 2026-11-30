@@ -36,7 +36,7 @@ def _write_declared_task_document(tmp_path: pathlib.Path, input_block: str) -> p
     manifest = plugin_root / ".claude-plugin" / "plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"name":"agent-toolkit"}', encoding="utf-8")
-    task_document = plugin_root / "skills" / "atk-mode" / "roles" / "declared.subagent.md"
+    task_document = plugin_root / "skills" / "delegate" / "roles" / "declared.subagent.md"
     task_document.parent.mkdir(parents=True)
     if "作業ツリーへの書込: " not in input_block:
         input_block += "\n作業ツリーへの書込: あり"

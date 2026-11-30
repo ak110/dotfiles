@@ -10,7 +10,7 @@ WI投入担当、実装担当、実行レビュー担当、採用する公開担
 
 ## 3つの追従
 
-1. **dotfiles自身**: 原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）を既存成果物全体に当てる。
+1. **dotfiles自身**: 原則9（`agent-basics:quality-principles/references/subtraction.md`）を既存成果物全体に当てる。
    検索式、検索結果の件数、判定と処置を記録し、読める候補は全件判定して違反を同じ変更で直す。
    同じ変更に収まらない場合は、検索式、該当一覧、判定基準を添えてdotfiles宛てのAWIへ渡し、そのファイル名を記録する。
    遡らず新規作成・改稿だけに当てるのは、本人の決定か、遡る費用と防ぐ害をQCDで比べた理由を記録した場合に限る。
@@ -51,9 +51,9 @@ WI投入担当、実装担当、実行レビュー担当、採用する公開担
   pushが認可されていない場合は登録せず、候補の判定と未登録の宛先、再開に必要な公開の認可を既存の作業記録か引き継ぎに残す。
   push後に登録の失敗があれば、統合後の手順と同じく未登録分だけを再開する。
 
-公開後の操作の指定は `agent-toolkit:atk-mode/references/process-wi-selection-format.md` の選定欄に従う。
-延期する時は `agent-toolkit:atk-mode/references/lane-integration-format.md`「AWI行の終了」を使う。
-公開後は `agent-toolkit:atk-mode/playbooks/process-wi-observation.md`「延期adoptと反映後の観測」を使う。
+公開後の操作の指定は `agent-toolkit:process-wi/references/process-wi-selection-format.md` の選定欄に従う。
+延期する時は `agent-toolkit:process-wi/references/lane-integration-format.md`「AWI行の終了」を使う。
+公開後は `agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」を使う。
 この手順の配布より前に選定したAWIには遡って適用せず、延期 `adopt` も付けない。
 以前の採用分を別途見直す際は、採用記録に「規範の追従:」行が無いことを境界とする。
 
@@ -72,7 +72,7 @@ WI投入担当、実装担当、実行レビュー担当、採用する公開担
 
 協調モードでは、起点のcommit本文にその時点で確定した公開可能な判定を書く。
 push後に確定した登録結果と非公開のWI名は、同じ起点commitに対応付け、認可済みの非公開の計画バンドルか作業記録にこの行を残す。
-元AWIへ記録できる場合は `agent-toolkit:atk-mode/playbooks/wi-saving.md`「追記」の保存手順を使う。
+元AWIへ記録できる場合は `agent-toolkit:draft-wi/references/wi-saving.md`「追記」の保存手順を使う。
 非公開commit本文にこの行を残せる既存の保存経路があれば同じ記録に使う。
 使える非公開記録が無ければ、確認済みの登録結果と非公開保存が未完了であることを、非公開で受け取れる委譲元へ分けて渡す。
 非公開で渡せない場合は、私的なWI名は送らず、保存の再開に必要な非公開の経路を示す。

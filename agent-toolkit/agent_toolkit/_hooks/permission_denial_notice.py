@@ -16,7 +16,7 @@ lazy from agent_toolkit._hooks import stop_session
 _STATE_KEY = "pending_permission_denials"
 _SOURCE = "permission_denial_notice"
 _INTRO = "ホストがツール呼び出しを拒否した。"
-_COMMON = "`agent-toolkit:atk-mode/playbooks/permission-denial.md`「共通判断」から始めてください。"
+_COMMON = "`agent-toolkit:handle-permission-denial/SKILL.md`「共通判断」から始めてください。"
 _MAIN = (
     _COMMON + " classifierの拒否を偽陽性と判断できる場合は、同書「偽陽性と判断できる拒否への対応」に従ってください。"
     "具体的な承認と実際の操作が一致し、既存の承認を適用できる時は質問しないでください。"

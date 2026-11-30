@@ -1,9 +1,9 @@
 # 設計判断
 
 設計案の採否、構成変更、設計品質の点検、外部資料に基づく改善案の評価で、設計者とレビュアーが合意と公開契約を保ち、必要な利用結果を実現するための基準である。
-判定順と費用の比べ方は、原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）の設計への適用である。
-存在意義、自作機構、比例性の判断は、原則9（`agent-basics:writing-standards/references/quality-principles-subtraction.md`）の適用である。
-外部資料の評価は、原則3（`agent-basics:writing-standards/references/quality-principles-facts.md`）の適用である。
+判定順と費用の比べ方は、原則2（`agent-basics:quality-principles/references/qcd.md`）の設計への適用である。
+存在意義、自作機構、比例性の判断は、原則9（`agent-basics:quality-principles/references/subtraction.md`）の適用である。
+外部資料の評価は、原則3（`agent-basics:quality-principles/references/facts.md`）の適用である。
 
 ## 設計の判定順
 
@@ -54,7 +54,7 @@ QCDの比較では、既存の仕組みで十分か、導入から撤去まで�
 兆候が無ければ必要性を1行で確かめて報告から省き、次の兆候がある時は、通常の修正案と並べて撤去・縮小、一段上の仕組みの簡素化や置換、既存の手順への置換を比べる。
 
 - 作り込みや例外・特例の追加が続く、同じ箇所の修正が2回目以降になる、修正の手間が対象の価値を上回る、対象を使う主体や呼び出し元が分からない
-- テストが公開契約ではなく内部実装を固定している（`agent-basics:writing-standards/references/testing-design.md`「削除・統合の類型」）
+- テストが公開契約ではなく内部実装を固定している（`agent-basics:testing-standards/references/testing-design.md`「削除・統合の類型」）
 - 差分が、計画や要求に無い新しい概念・構造（ファイル・状態・フラグ・設定キー・抽象化層など）を持ち込んでいる。
   必要なら設計の比較へ戻り、不要なら削除する
 - 新しい処理・常駐・周期処理・保存物・試験の資源（CPU・メモリー・ディスク・時間・出力・トークン・プロセス数・外部呼出し）の総量が、過大か過大になりうる。
@@ -106,7 +106,7 @@ hook・検査・CLIの判定、保存の前検査、手順上の停止条件な�
 
 時間の経過、所要の見込み、外部や他の主体の状態のように、主体がその場で変えられない事実は、警告と組み直しの案内で返す。
 止める判定を作る前に、止められた主体が何をすれば同じ操作が成り立つかを具体的に書けるかを確かめ、書けない判定は、作業を止めて正式な手順を避けた迂回を招くため警告にする。
-hookの遮断と警告に固有の成立条件は、`agent-basics:writing-standards/references/claude-hooks-block-warn.md`「遮断・警告フックの成立条件」に従う。
+hookの遮断と警告に固有の成立条件は、`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断・警告フックの成立条件」に従う。
 
 ## 責務帰属（SRP）分析の観点
 
@@ -143,7 +143,7 @@ hookの遮断と警告に固有の成立条件は、`agent-basics:writing-standa
 - ライフサイクル（作成・更新・失効・復旧・移行・検証）と障害時の影響範囲の点検は、外部から参照される識別子、永続状態、実際に導入する状態遷移に限る。
   新しい状態、状態遷移、画面表示、文書は、実際の要件がある時に限って新設する。
 - 観測済みの欠陥へ防止の機構を加える案は、発生条件、頻度、最大の影響で評価し、これらを特定できなければ機構を加えない案を採用する。
-  規範の具体化と統合の採否は、`agent-basics:writing-standards/references/agent-documents-additions.md`「規範追記時の判定」に従う。
+  規範の具体化と統合の採否は、`agent-basics:agent-document-standards/references/agent-documents-additions.md`「規範追記時の判定」に従う。
 
 全ての対策（コード・設定・hook・CLIの分岐・規範・工程を含む）は、次の比較で採否を決める。
 
@@ -175,7 +175,7 @@ hookの遮断と警告に固有の成立条件は、`agent-basics:writing-standa
 - 提案の説明、作業項目、計画書に残す欠陥や要件の未達は、意図した設計上のトレードオフと分けて書く。
   欠陥や未達を残す案では、発生要因（別の主体・工程・ファイルなど）を変えて根本から解消する案も比べ、採らない時は総費用と便益から理由を示す。
 - 1つの工程で全ての処置を行えない時の優先順位は、各処置が防ぐ損失（発生頻度と、1回で失われる工程と所要時間）で決める。
-  一括の処理で品質を保てない時は、範囲や完了の条件を縮めずに分けて処理する（`agent-basics:writing-standards/references/quality-principles-ownership.md`「完遂と引き継ぎ」）。
+  一括の処理で品質を保てない時は、範囲や完了の条件を縮めずに分けて処理する（`agent-basics:quality-principles/references/ownership.md`「完遂と引き継ぎ」）。
 
 例として、外部サービスへ注文の変更を送った直後に応答が途切れた場合を比べる。
 注文の確定状態は外部サービスが管理する。
@@ -204,7 +204,7 @@ hookの遮断と警告に固有の成立条件は、`agent-basics:writing-standa
 変更後の成果物全体の設計品質が変更前より劣化しないことを常に守る条件とし、局所の観点だけの評価で章構成や他の成果物との関係を損なったまま確定することを防ぐ。
 評価の対象は、変更する各ファイルの全体と参照・呼び出し・索引で関連する成果物とし、複数の作業項目を1つの計画で扱う時は全てを適用した最終状態を評価する。
 生成ファイルは定義元で直し、機能・節・例外・条件分岐・責務の増加や同じ情報の反復が蓄積したファイルは、直近の差分に劣化が無くても全体の構成を見直す。
-ファイルの行数は見直しの契機から外し、行数の上限を検査するプロジェクトでの超過の整理は`agent-basics:writing-standards/references/implementation-time.md`「lintと機械チェック」に従う。
+ファイルの行数は見直しの契機から外し、行数の上限を検査するプロジェクトでの超過の整理は`agent-basics:coding-standards/references/implementation-time.md`「lintと機械チェック」に従う。
 評価の観点は少なくとも次のとおりとし、必要に応じて足す。
 
 - (a)章構成: 各節の粒度、主題の混在、節の順序と、再編の要否
@@ -217,7 +217,7 @@ hookの遮断と警告に固有の成立条件は、`agent-basics:writing-standa
   行数の上限を超えていないファイルは、構造の問題が無ければ長くても保つ
 - (g)読む負担: 読み手が問いから答えまでにたどる層の数と、頭に保つ状態（隠れた状態や変わりうる状態）の数
 
-エージェント向け文書の判定には、`agent-basics:writing-standards/references/agent-documents-basics.md`の「冒頭の責務と目的」「置き場所と配送」「読込表」「定義の所有者」も使う。
+エージェント向け文書の判定には、`agent-basics:agent-document-standards/references/agent-documents-basics.md`の「冒頭の責務と目的」「置き場所と配送」「読込表」「定義の所有者」も使う。
 劣化か判断を要する観点だけを根拠付きで記録し、他は「劣化なし」の1行にまとめ、後続の工程では先の工程の後に対象が変わった観点だけを評価し直す。
 変更対象に含まれず是正の必要も生じない既存の不備は評価から除き、`agent-basics:bugfix`に従う。
 
@@ -244,7 +244,7 @@ hookの遮断と警告に固有の成立条件は、`agent-basics:writing-standa
   観測が無ければ未確認として作業・検証の記録を調べ、未確認だけで不採用とせずに、既存の文面の具体化・統合・使う時機の変更も比べる。
   観測の有無を書く時は調べた対象と範囲（どのリポジトリを何で検索したか）を併記し、参照できる一部の範囲で観測が無いことは不採用の根拠から外す。
 - 前提を確かめ、条件・範囲・例外・拘束力・認可・判断理由を保って削減・統合、修正、追加の順に比べ、維持する対象も含め採否と理由を既存の方針や作業記録へまとめる。
-  規範の追加は`agent-basics:writing-standards/references/agent-documents-additions.md`「規範追記時の判定」の条件を満たす場合に限る。
+  規範の追加は`agent-basics:agent-document-standards/references/agent-documents-additions.md`「規範追記時の判定」の条件を満たす場合に限る。
   利用結果を良くする案は「設計の判定順」の価値・QCDと費用で判定する。
   困った報告や観測した欠陥が無いこと、報告者数、体験談であること、定量測定が無いことだけでは不採用にしない。
 - 主張ごとに、主張が指摘する問題そのものを改善の対象にし、体験談に含まれる付随的な具体例に案を限定することは避ける。

@@ -222,7 +222,7 @@ def _warn_windows_drive_letter_path(command: str, *, is_codex: bool) -> str | No
     Git Bash（MSYS2）のPATHはコロン区切りでドライブ文字形式を変換しないため、`C:/x`は`C`と`/x`の2要素に分かれ、
     意図したディレクトリが検索されない。その結果を根拠に結論を下す前に気付けるよう、実行の直前に判定する。
 
-    判定の結論は警告とする。根拠は`agent-basics:writing-standards`の`references/claude-hooks-block-warn.md`
+    判定の結論は警告とする。根拠は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`
     「遮断と警告の選択」にある。誤ったPATHはコマンドを失敗させずに誤った結果を返し、
     その結果が誤った結論の根拠になる。判定はコマンド文字列から機械的に確定でき、実行を止めないため誤検出の費用も小さい。
     影響はそのコマンドのプロセス環境に閉じ、正しい形式で再実行すれば是正できるため遮断はしない。

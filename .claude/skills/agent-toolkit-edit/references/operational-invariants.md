@@ -16,7 +16,7 @@
 
 ## 2. 厳しすぎるチェック（フェイルオープン原則）
 
-- 遮断（`block`・`deny`）の成立条件は`agent-basics:writing-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従い、実害のある安全・認可・データ整合性・公開契約の境界に限る。
+- 遮断（`block`・`deny`）の成立条件は`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`「遮断と警告の選択」に従い、実害のある安全・認可・データ整合性・公開契約の境界に限る。
 - 実行経路やホストの差（`codex exec`・Antigravity・hook無効経路など）で観測記録が欠損・取得不能なときは、安全側へ倒して止めず（fail-closed禁止）、警告またはそのまま許可するフェイルオープンとする。
 - 遮断条件を増減する時は、`agent-toolkit/agent_toolkit/_hooks/block_hooks_invariant_test.py`のモジュール一覧だけでなく、統合hook `pretooluse` 内の個別遮断一覧も更新し、レビューで妥当性と解消手段を確かめる。
 - 少数ファイルの静的検査など短い処理は、重い検証の共有待機枠の外で実行する。

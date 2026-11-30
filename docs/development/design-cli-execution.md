@@ -47,7 +47,7 @@ Pythonの同じ実体を指すパス表記は正規化し、子にも渡らな�
 取得前の中断にも備えて、外側の待ちとコマンドの到達状態を同じ実行領域のtiming.jsonへ保存する。
 外側のコマンド区間はGit状態取得・出力保存・子側の待ちも含むため、ツール本体の時間には代用しない。
 コマンド内のpyfltrが持つ本体・待ち時間は、その実行IDの公開timingと関連付ける。
-工程の開始・終了とレビュー・統合許可の時刻は引き継ぎ記録へ対応付け（`agent-toolkit/skills/atk-mode/playbooks/process-wi-execution.md`「工程の計測と統合準備」）、並行区間の重複を除いて最長経路を比較する。
+工程の開始・終了とレビュー・統合許可の時刻は引き継ぎ記録へ対応付け（`agent-toolkit/skills/process-wi/references/process-wi-execution.md`「工程の計測と統合準備」）、並行区間の重複を除いて最長経路を比較する。
 
 ## 独立したWI投入の受付と監督
 
@@ -62,7 +62,7 @@ Pythonの同じ実体を指すパス表記は正規化し、子にも渡らな�
 製品のwriter・公開CIの完了と、別寿命の投入監督の処理完了を分ける。
 専用の常駐daemon、振り返り周期への依存、全工程を写す台帳は追加しない。
 受付・投入・報告を同じ成功値にまとめる案は、親が終了できる条件と未完了の責任を区別できないため採らない。
-運用契約は[wi-submission.md](../../agent-toolkit/skills/atk-mode/playbooks/wi-submission.md)が所有する。
+運用契約は[wi-submission.md](../../agent-toolkit/skills/draft-wi/references/wi-submission.md)が所有する。
 
 ## 効率化の仕組みの棚卸し（2026年11月）
 

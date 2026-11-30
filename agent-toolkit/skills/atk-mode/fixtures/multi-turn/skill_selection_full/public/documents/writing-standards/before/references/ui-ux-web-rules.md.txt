@@ -2,7 +2,7 @@
 
 HTML、CSS、JavaScriptでエンドユーザー向けの画面と単体HTML成果物を実装・レビューする時に、ソースコードから判定できる規則を置く。
 技術の選択は原則9（足す前に引く）、性能の改善は原則3（観測したことだけを事実として言う）の適用である。
-操作の結果の正しさは`agent-basics:writing-standards/references/testing-design.md`「検証単位の選定」で選んだ層の自動テストで、分かりやすさは実描画で確かめる。
+操作の結果の正しさは`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」で選んだ層の自動テストで、分かりやすさは実描画で確かめる。
 参考資料（[Vercel Web Interface Guidelinesの取得時点の原文](https://github.com/vercel-labs/web-interface-guidelines/blob/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1/command.md)、Impeccableの操作とコンポーネントの基準）を日本語へ再構成し、英語の表記に固有の規則を除いた。
 原典と著作権・許諾表示（MIT License、Apache License 2.0）は[第三者表示](../../../THIRD-PARTY-NOTICES.md)にある。
 
@@ -59,7 +59,7 @@ Modern Web Guidance（[GoogleChrome/modern-web-guidance](https://github.com/Goog
 - 設計は[画面の動き](ui-ux.md#画面の動き)に従い、Webでは動き軽減を`prefers-reduced-motion`メディア特性で判定し、動かすプロパティは`transform`と`opacity`を優先する
 - 画像には幅と高さを指定してCLSを防ぎ、仮想スクロールの採否は件数ではなく実際の描画負荷で決める
 
-改善候補は、`agent-basics:writing-standards/references/ui-ux-topics.md`「アクセシビリティと性能」の同じ条件での測定から、実測した問題に作用するものだけを採用する。
+改善候補は、`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「アクセシビリティと性能」の同じ条件での測定から、実測した問題に作用するものだけを採用する。
 配信からデータの取得・処理まで同じ利用経路をたどり、遅延・転送量・実行回数への寄与と、運用の負担・データの整合性を比べる。
 
 - 配信量と初期表示: 画像の寸法・形式・優先度、フォントの種類とウェイト、第三者スクリプトの要否と起動の時機、bundleの内訳と遅延

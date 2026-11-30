@@ -38,7 +38,7 @@ GitLab CIとpytilpackの技術資料、検索と秘匿値ファイルの作法�
 
 ## 指示の直接化と判断理由の配置
 
-実行指針は`agent-basics/skills/writing-standards/references/agent-documents-basics.md`「条件と範囲の記述」「語調と現行規則の表現」が所有し、`writing.md`のエージェント向け文書の項から参照する。
+実行指針は`agent-basics/skills/agent-document-standards/references/agent-documents-basics.md`「条件と範囲の記述」「語調と現行規則の表現」が所有し、`writing.md`のエージェント向け文書の項から参照する。
 主体・対象・動作を先に示し、選択や例外の判定に使う理由は指示の近くに残す。
 長い裏付けと構成の採用理由を開発資料へ分け、単独導入に必要な説明はbasics内に保つ。
 

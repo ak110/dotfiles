@@ -35,7 +35,7 @@ _RESULT = "この呼び出しは全体を実行していない（同じ呼び出
 def test_block_notices_preserve_cause_and_next_action(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], codex: bool, case: str
 ) -> None:
-    document = tmp_path / "plugin/skills/atk-mode/roles/sample.subagent.md"
+    document = tmp_path / "plugin/skills/delegate/roles/sample.subagent.md"
     document.parent.mkdir(parents=True)
     manifest = tmp_path / "plugin/.claude-plugin/plugin.json"
     manifest.parent.mkdir()

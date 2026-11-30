@@ -44,7 +44,7 @@ INPUT_CONTRACT_NOTICE = (
 )
 WHOLE_CONTRACT_PREPARATION = (
     "通常起動の前に"
-    "`agent-toolkit:atk-mode/references/work-contract.md`に従う全体作業契約を用意する。\n"
+    "`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。\n"
     "`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。\n"
     "`mode`は省略する（明示する場合は`mode: task`）。\n"
     "全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。"
@@ -56,7 +56,7 @@ WHOLE_CONTRACT_PREPARATION = (
 """
 
 
-ROLE_DOCUMENT_DIRECTORY = "skills/atk-mode/roles"
+ROLE_DOCUMENT_DIRECTORY = "skills/delegate/roles"
 """役割文書と起動・受領契約（`<役割名>.parent.md`）を置く、plugin rootからの相対ディレクトリ。
 
 スキルの配下だけを配置するホストへも役割文書を届けるため、入口スキル`atk-mode`の配下に置く。

@@ -1,6 +1,6 @@
 """計画ファイルの見出し、固定H3および表の行名を定める構造定数と、固定H2の別名の解決。
 
-`agent-toolkit/skills/atk-mode/references/plan-format.md`は、本モジュールの構造定数から導いた受理形式を記述する。
+`agent-toolkit/skills/write-plan/references/plan-format.md`は、本モジュールの構造定数から導いた受理形式を記述する。
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ REQUEST_H2_ORDER: tuple[str, ...] = (
 )
 """要求を書く節のH2と並び順。通常AWIの本文と、計画ファイルの要求を書く部分が共有する。
 
-定義元は`agent-toolkit:atk-mode/references/awi-body.md`「通常AWIの本文」で、節を変える改訂では本定数も同じ変更で更新する。
+定義元は`agent-toolkit:draft-wi/references/awi-body.md`「通常AWIの本文」で、節を変える改訂では本定数も同じ変更で更新する。
 """
 
 REQUEST_H2_REQUIRED: tuple[str, ...] = (REQUEST_H2_REQUEST,)

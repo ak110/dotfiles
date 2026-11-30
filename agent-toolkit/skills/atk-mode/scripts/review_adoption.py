@@ -36,7 +36,7 @@ from cost_metrics import _history, saved_review_tables
 from session_evidence_execution import command_execution_input
 from session_evidence_stats import _parse_cli_timestamp
 
-_ROLE_MARKER = re.compile(r"出所: \S*(?:share|skills/atk-mode/roles)/exec-review\.subagent\.md")
+_ROLE_MARKER = re.compile(r"出所: \S*(?:share|skills/atk-mode/roles|skills/delegate/roles)/exec-review\.subagent\.md")
 # Codexの記録で、モデルの出力として現れる`response_item`の種類。これより前の入力だけを依頼文の候補にする。
 _CODEX_OUTPUT_TYPES = frozenset({"reasoning", "function_call", "custom_tool_call", "local_shell_call", "web_search_call"})
 _CODEX_TOOL_TYPES = frozenset({"function_call", "custom_tool_call", "local_shell_call", "web_search_call"})

@@ -3,8 +3,8 @@
 委譲の文書を書く担当が役割ごとの入力と返却を定め、受け取る担当がユーザーの要求を満たす成果か判断できるようにする。
 本書は、サブエージェント定義（`agents/`）と、委譲元の契約文書・委譲先の手順書（役割文書）を作る時と改める時の基準である。
 Claude Codeの`agents/`のfrontmatterの項目名と値は、公式ドキュメント（`https://code.claude.com/docs/ja/sub-agents.md`）の定義に従う。
-主に原則8（`agent-basics:writing-standards/references/quality-principles-readers.md`）の適用である。
-分担の採否は原則2（`agent-basics:writing-standards/references/quality-principles-qcd.md`）に従う。
+主に原則8（`agent-basics:quality-principles/references/readers.md`）の適用である。
+分担の採否は原則2（`agent-basics:quality-principles/references/qcd.md`）に従う。
 
 ## ディレクトリ構成
 
@@ -60,7 +60,7 @@ Claude Codeの`agents/`のfrontmatterの項目名と値は、公式ドキュメ�
 - 委譲先が起動時に自分で確認、補完、実行できる事項は、委譲元の起動前の確認から外す（委譲元に組み立てさせると手数が増え、組み立ての誤りが起動の失敗を招く）。
 - 調査と判断の担当は工程ごとに1つにし、委譲元と委譲先が同じ資料を読んで同じ結論を重ねて導く構成は避ける。
   委譲元は確定した成果と原本の所在を渡し、委譲先は結論、判断、詳細を記録した原本の所在を返し、委譲元は根拠と適用条件を検収して同じ調査をやり直さずに使う。
-  分担するかは、`agent-basics:writing-standards/references/design-heuristics.md`「案の採否と実施順の判定」で全体の総費用を比べて決める。
+  分担するかは、`agent-basics:design-standards/references/design-heuristics.md`「案の採否と実施順の判定」で全体の総費用を比べて決める。
 - `<役割名>.subagent.md`は、冒頭で担当する責務を書き、続けて入力、実行の手順、出力の形式を定義する。
 
 ### `<役割名>.parent.md`と`<役割名>.subagent.md`の自己完結（双方向）

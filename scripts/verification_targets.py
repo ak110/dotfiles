@@ -165,9 +165,9 @@ def _role_generation_source(name: str, source: str) -> object:
 
 def _changes_role_generation(root: pathlib.Path, base: str, name: str, change: str) -> bool:
     if name not in _ROLE_GENERATORS and not (
-        name.startswith("agent-toolkit/skills/atk-mode/roles/")
+        name.startswith("agent-toolkit/skills/delegate/roles/")
         and name.endswith(".subagent.md")
-        or name == "agent-basics/skills/writing-standards/references/quality-principles-facts.md"
+        or name == "agent-basics/skills/quality-principles/references/facts.md"
     ):
         return (
             name.startswith("agent-toolkit/skills/")

@@ -322,7 +322,7 @@ async def test_claude_command_classification_uses_state_when_dequeued(
         manager._channels[session.session_id] = channel
 
         if stale:
-            role = plugin_root.SERVER_PLUGIN_ROOT / "skills/atk-mode/roles/exec.subagent.md"
+            role = plugin_root.SERVER_PLUGIN_ROOT / "skills/delegate/roles/exec.subagent.md"
             session.prompt = task_documents.task_prompt_header(role)
             session.model_type = "orchestrate"
         send_task = asyncio.create_task(manager.send_message(session, "続行"))

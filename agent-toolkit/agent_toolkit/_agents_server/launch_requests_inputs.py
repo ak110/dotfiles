@@ -28,7 +28,7 @@ def wrap_delivery_body(body: str) -> str:
     """委譲先へ配送する本文を、生成された配送境界で囲む。
 
     配送境界は最初の開始タグと最後の同名終了タグで確定する。
-    委譲先の解釈は委譲先の入口（`atk-mode`の`playbooks/subagent.md`）が定める。
+    委譲先の解釈は委譲先の入口（`agent-toolkit:delegate/references/subagent.md`）が定める。
     """
     return auto_message(body, source="agents-server", kind="delivery")
 

@@ -25,7 +25,7 @@ Python側は、目印が`ready`であり、かつファイルの更新時刻が�
 終了要求は、セッションが配下の作業と結果を回収してから送る。
 
 process-loopの統括と`atk run-skill`が起動したセッションでは、定期再確認の通常回収と同じ範囲のtaskを、メインエージェントが最終ターンを閉じる前にも削除する。
-手順は`agent-toolkit/skills/atk-mode/playbooks/host-claude-code.md`「ターンの終え方」、経緯は`docs/development/design-hooks-periodic-recheck.md`にある。
+手順は`agent-toolkit/skills/host-claude-code/SKILL.md`「ターンの終え方」、経緯は`docs/development/design-hooks-periodic-recheck.md`にある。
 
 無進捗のStop判定は警告にとどまり、終了要求は発行しない。
 終了要求が`requested`か特定PIDへの終了要求として成立した場合、そのStop hookの応答は停止の通知だけになる。

@@ -27,7 +27,7 @@
 数値は単位と母集団を示し、比べる値は同じ範囲で数える。
 取得が切り詰められていたら、網羅性や不在の結論は省略のない取得で確かめてから出す。
 
-報告対象の選別と事前記録は、`agent-basics:writing-standards/references/quality-principles-facts.md`「報告の選別と判断記録」に従う。
+報告対象の選別と事前記録は、`agent-basics:quality-principles/references/facts.md`「報告の選別と判断記録」に従う。
 
 ## 理由
 

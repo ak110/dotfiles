@@ -30,7 +30,7 @@ def _repository(tmp_path: pathlib.Path) -> pathlib.Path:
     repository.mkdir()
     git_repository.init_repository(repository)
     _write(repository / "README.md", "初版\n")
-    _write(repository / "agent-toolkit" / "skills" / "atk-mode" / "roles" / "old.subagent.md", "旧\n")
+    _write(repository / "agent-toolkit" / "skills" / "delegate" / "roles" / "old.subagent.md", "旧\n")
     return repository
 
 
@@ -42,8 +42,8 @@ def test_lists_only_agent_documents_changed_between_revisions(
     _write(repository / "agent-basics" / "skills" / "search" / "SKILL.md", "検索\n")
     _write(repository / "README.md", "改訂\n")
     _write(repository / "agent-toolkit" / "agent_toolkit" / "tool.py", "VALUE = 1\n")
-    (repository / "agent-toolkit" / "skills" / "atk-mode" / "roles" / "old.subagent.md").rename(
-        repository / "agent-toolkit" / "skills" / "atk-mode" / "roles" / "new.subagent.md"
+    (repository / "agent-toolkit" / "skills" / "delegate" / "roles" / "old.subagent.md").rename(
+        repository / "agent-toolkit" / "skills" / "delegate" / "roles" / "new.subagent.md"
     )
     target = _commit_all(repository, "change")
 
@@ -128,7 +128,7 @@ def test_public_review_risk_includes_deleted_and_renamed_source(
     repository: pathlib.Path, capsys: pytest.CaptureFixture[str], rename: bool
 ) -> None:
     base = _commit_all(repository, "base")
-    source = repository / "agent-toolkit" / "skills" / "atk-mode" / "roles" / "old.subagent.md"
+    source = repository / "agent-toolkit" / "skills" / "delegate" / "roles" / "old.subagent.md"
     if rename:
         source.rename(repository / "guide.md")
     else:

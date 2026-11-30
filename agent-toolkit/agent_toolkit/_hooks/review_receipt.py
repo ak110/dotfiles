@@ -22,7 +22,7 @@ _MCP_DELIVERY_TOOLS = frozenset(prefix + "send_message" for prefix in MCP_NAMESP
 
 
 def _review_document(path: pathlib.Path) -> bool:
-    if path.parts[-4:] == ("skills", "atk-mode", "roles", "reader-fit-review.parent.md"):
+    if path.parts[-4:] == ("skills", "delegate", "roles", "reader-fit-review.parent.md"):
         return True
     entry = path if path.name == "SKILL.md" else path.parent.parent / "SKILL.md"
     return (path.name == "SKILL.md" or path.parts[-2:] == ("references", "reviewee.md")) and skill_entry(entry) == (
