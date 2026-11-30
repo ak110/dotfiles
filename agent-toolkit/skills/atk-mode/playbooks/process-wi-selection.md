@@ -114,7 +114,7 @@
    依存の辺、日付の帰属、マージ条件にユーザーだけが決める未確定事項が残る場合の保留とUWIは、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「依存と冷却時間」「着手不能要因の分類」に従う。
 8. 通常起動では、次のコマンドで回答済みUWIの本文を取得する。
    `run_skill_report: true`を持つ報告用UWIも対象に含める。
-   all-reposの担当は、受け取り済みの候補のうち同じ条件に当たるものを使う。
+   all-reposの統括は、取得済みの候補のうち同じ条件に当たるものを使う。
 
    ```text
    atk wi show --all --type=uwi --answered=yes --status=processable --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --skip-pull

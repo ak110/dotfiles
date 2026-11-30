@@ -130,7 +130,7 @@
    atk wi list --pull --summary-only --state=processable --target-repo <対象リポジトリの絶対パス> --target-branch=auto --snapshot-output <開始時集合JSONの絶対パス>
    ```
 
-   all-reposの初回保存と担当への引き継ぎは`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「開始と振り分け」に従い、各対象の`snapshot_file`を使う。
+   all-reposの初回保存は`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「開始と振り分け」に従い、各対象の`snapshot_file`を使う。
 2. 稼働中に新着AWI・UWI回答の通知を受けたら、正式名と対象を取り、「即時対応」で着手の時機を判定する。
    通知は次のツール実行後に届き、別ホストからの変化はローカルの同期後に届く。
    60秒は同期を試す間隔であり、通知の期限ではない。
@@ -164,7 +164,7 @@
 6. all-reposでは統括が各対象の確認を所有し、処理を終えた対象の追加・再開候補にも上の条件を使い、常駐では他の対象の終了を待たない。
    実行中の対象への是正要求と今回混入した不良は、本書「即時対応」手順1の完遂の条件で扱う。
    今回追加とした項目の選定と対象レーンへの追送を確かめる。
-   役割の過不足と担当のない`processing`は[開始と振り分け](process-wi-all-repos.md#開始と振り分け)の手順7で確認し、新着のWIは追加分として扱う。
+   レーンの過不足と担当のない`processing`は[開始と振り分け](process-wi-all-repos.md#開始と振り分け)の手順7で確認し、新着のWIは追加分として扱う。
    `process-loop`の[先行の反映待ち](process-loop.md#後続に使う改善の先行)を追加・再開・マージ用AWIにも適用する。
    選定への追加と新たな着手を分け、即時対応以外の後続は担当へ渡さない。
 

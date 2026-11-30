@@ -23,7 +23,7 @@
    WorktreeCreateとWorktreeRemoveは、対象の設定を読む既存の`atk`操作で実行する。
 5. 統括は全対象の配分、選定結果と成果の検収、公開・CI・報告を所有し、対象数にかかわらず各対象・系統のレーン（`exec`）と公開担当を直接起動・管理する。
 6. 各対象は、`agent-toolkit:atk-mode/playbooks/process-wi.md`「実行順」に従い、対象ごとの専用レーンで処理し、取り込み時のCLIの上限で増減する。
-   受け取った候補・readiness・対象worktree・対象別の`lane_session_id`を使う。
+   取得した候補・readiness・対象worktree・対象別の`lane_session_id`を使う。
    計画・実行レビューは対象worktreeごとに分け、開始時のCI点検、監査、UWIも対象ごとに行う。
    公開・CI・リリース・延期adoptは統括の別の流れで、対象ごとに公開担当を起動して行う。
 7. 開始後は[開始後に追加されたWIの確認](process-wi-immediate-fix.md#開始後に追加されたwiの確認)に従い、進捗点検と公開単位の検収のたびにレーンの過不足を見直す。
@@ -46,7 +46,7 @@
 1. 開始時の候補には統括が取得した`candidate_file`を使う。
    `pick-wi-check --generate --candidate-file <candidate_fileの絶対パス>`に同じ対象worktreeを指定する。
    足りない本文と依存先だけを通常のキューのCLIで補う。
-2. 新規と既存の区別には受け取った`snapshot_file`（初回の取得と同じ全状態・全種別の識別子の集合）を使い、本文を持つ候補一覧とは別に持つ。
+2. 新規と既存の区別には取得した`snapshot_file`（初回の取得と同じ全状態・全種別の識別子の集合）を使い、本文を持つ候補一覧とは別に持つ。
    本人再開時も初回の集合を引き継ぎ、欠落か破損があれば原本を回復する。
    候補は取り込み契機ごとに取得し、追加分を選定原本へ追記する。
    新着、既存WIの再開、内部依存待ちの追加は`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で判定する。
@@ -55,7 +55,7 @@
 3. 回答済みのUWI、候補の分類、開始時のCI点検は`agent-toolkit:atk-mode/playbooks/process-wi-selection.md`を使う。
    選定YAMLとNは対象ごとに分け、レーン上限も対象別のNから求める（形式は`agent-toolkit:atk-mode/references/process-wi-selection-format.md`）。
 4. 候補が1件であることと、その候補に着手できることは別に確かめる。
-   直接処理する場合も、受け取った候補・readiness・対象別の選定・`lane_session_id`の対応を保ち、直接起動したレーン担当の終了を統括の終了確認と回収で確かめる。
+   取得した候補・readiness・対象別の選定・`lane_session_id`の対応を保ち、直接起動したレーン担当の終了を統括の終了確認と回収で確かめる。
 
 ## 担当の役割
 

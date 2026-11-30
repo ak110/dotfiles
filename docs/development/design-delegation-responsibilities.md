@@ -28,9 +28,7 @@ dotfiles固有の項目が生じた時点の配置先は`.claude/skills/develop-
 
 all-reposの統括は登録集合の取得、対象別の配分、選定結果・公開・CIの検収を担う。
 対象数にかかわらず統括が各対象・系統の選定を行い、レーン（`exec`）と公開担当を直接起動する。
-対象cwdの担当は取得済み候補を受領し、そのリポジトリのメインとして規範を適用し、選定・レーン・レビュー・統合を進めて統括へ返す。
-レーン上限と選定YAML、候補・所有・writer・公開結果を対象別に保ち、各担当は対象の準備済みworktreeとプロジェクト規範を使用する。
-まとめ担当は共通読込を再利用し、対象固有の規範と成果は合流させない。
+レーン上限と選定YAML、候補・所有・writer・公開結果を対象別に保ち、統括は各対象の準備済みworktreeとプロジェクト規範を使用する。
 取得と開始条件の共有は[design-process-loop-ownership.md](design-process-loop-ownership.md)、実行契約は[`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`](../../agent-toolkit/skills/atk-mode/playbooks/process-wi-all-repos.md)に置く。
 
 メインはキュー、ユーザー合意、公開認可、要求と調査対象、確定済み計画ならびに実装結果を知り、工程全体の完了を所有する。
