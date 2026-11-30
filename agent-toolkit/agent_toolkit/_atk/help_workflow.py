@@ -136,14 +136,14 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "pending・not_requiredは--fileを省略して全体判定と理由を保存する。処理結果節のない旧項目には"
             "既存本文を保持して節と全体効果行を末尾へ追記する。pendingは日数によらず確認待ちとして保持する。"
             "一覧は`atk wi list --state=adopted --effect-check=pending`で対象を限定できる。\n"
-            "前提: --worktreeは対象リポジトリを指定する。ファイル別判定では対応commitの解決を要する。"
-            "--fileはリポジトリ相対パス、--checked-onはYYYY-MM-DD、--review-recordは判定の記録位置を指定する。"
+            "前提: --worktreeは対象リポジトリを指定する（省略時はカレントディレクトリ）。ファイル別判定では対応commitの解決を要する。"
+            "--fileはリポジトリ相対パス、--checked-onはYYYY-MM-DD（省略時は実行日）、--review-recordは判定の記録位置を指定する。"
             "pending・not_requiredには--reason、insufficientには保存済み是正先の--corrective-awiが必須。"
             "全体へのconfirmed・insufficientには--reasonで判定の根拠を添えられる。"
             "機会なしや日時・commit不明は全体のpendingと理由を保存できる。同じ引数での再実行は判定行を重複させない。\n"
             "復元・後始末: 変更前の内容はprivate-notesのGit履歴に残る。途中保存やcommit・pushの失敗を解消して同じ引数で再実行する。"
         ),
-        "epilog": "実行例:\n\n  atk wi effect-check <WIのファイル名> --worktree <リポジトリの絶対パス> --file agent-toolkit/skills/atk-mode/SKILL.md --verdict confirmed --checked-on 2026-10-31 --review-record session:42\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
+        "epilog": "実行例:\n\n  atk wi effect-check <WIのファイル名> --worktree <リポジトリの絶対パス> --file agent-toolkit/skills/atk-mode/SKILL.md --verdict confirmed --review-record session:42\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi set-dependencies": {
         "summary": "AWIの明示依存だけを更新する",
