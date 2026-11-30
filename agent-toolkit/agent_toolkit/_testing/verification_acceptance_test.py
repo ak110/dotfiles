@@ -137,7 +137,6 @@ def _environment(root: pathlib.Path) -> dict[str, str]:
     return {**os.environ, "PYFLTR_CACHE_DIR": str(root / "pyfltr-cache")}
 
 
-@pytest.mark.timeout(120)
 def test_pytest_collect_only_does_not_wait_for_execution_slot(tmp_path: pathlib.Path) -> None:
     environment = _environment(tmp_path)
     project = tmp_path / "project"

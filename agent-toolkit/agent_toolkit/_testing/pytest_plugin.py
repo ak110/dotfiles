@@ -47,6 +47,7 @@ from agent_toolkit._testing import (
     cpu_accounting,
     isolation,
     pytest_cpu_budget,
+    pytest_timeout_floor,
     resource_diagnostics,
     session_evidence_support,
     xdist_stop,
@@ -454,6 +455,8 @@ def pytest_configure(config: pytest.Config) -> None:
     pytest_cpu_budget.configure(config)
     if not config.pluginmanager.is_registered(xdist_stop):
         config.pluginmanager.register(xdist_stop, "dotfiles-xdist-stop")
+    if not config.pluginmanager.is_registered(pytest_timeout_floor):
+        config.pluginmanager.register(pytest_timeout_floor, "dotfiles-timeout-floor")
     # 不正な分割指定は、xdistのworkerが収集を始める前に1回だけ報告する。
     if (shard := config.getoption("test_shard")) is not None:
         _parse_test_shard(shard)
