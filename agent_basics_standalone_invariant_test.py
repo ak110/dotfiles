@@ -48,21 +48,14 @@ def _toolkit_dependencies(path: pathlib.Path) -> list[str]:
 
 
 def _unresolved_references(path: pathlib.Path, skills: pathlib.Path) -> list[str]:
-    """資料を指すMarkdownのパスのうち、agent-basicsの中に実体が無いものを返す。
-
-    「`agent-basics:bugfix`の`references/x.md`」や「同スキルの`references/x.md`」のように
-    スキル名を文脈で示す参照があるため、配布物内のいずれかのスキルの同じ相対位置に実体があれば解決済みとする。
-    """
     distribution = skills.parent.resolve()
-    skill_dirs = [entry for entry in skills.iterdir() if entry.is_dir()]
-    owner = next(parent for parent in path.parents if parent.parent == skills)
     unresolved: list[str] = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         for match in _PATH_SPAN.finditer(line):
             value = match[1] or match[2]
             if any(char in value for char in "<*{$ ") or value.startswith(("http://", "https://")):
                 continue
-            if value in _PROJECT_FILES:
+            if value in _PROJECT_FILES or value == "SKILL.md":
                 continue
             # 公式ドキュメントのURL配下のページ名を列挙する行は、外部の資料を指す。
             if "/" not in value and "https://" in line:
@@ -71,9 +64,7 @@ def _unresolved_references(path: pathlib.Path, skills: pathlib.Path) -> list[str
                 rest = value.removeprefix("agent-basics:")
                 candidates = [skills / rest] if "/" in rest else [skills / rest / "SKILL.md"]
             else:
-                candidates = [path.parent / value, owner / value, skills / value]
-                candidates += [directory / value for directory in skill_dirs]
-                candidates += [directory / "references" / value for directory in skill_dirs]
+                candidates = [path.parent / value] if value.startswith("../") else []
             # Claude Code・Codexともプラグインのルート（skillsの親）全体を配布するため、
             # ルート直下の第三者表示なども配布物に含める。
             targets = [candidate.resolve() for candidate in candidates]
@@ -166,12 +157,13 @@ def test_reference_outside_distribution_is_detected(tmp_path: pathlib.Path) -> N
     (skills / "sample/references/rule.md").write_text("# 基準\n", encoding="utf-8")
     path = skills / "sample/SKILL.md"
     path.write_text(
-        "# 例\n\n`references/rule.md`と`docs/development/audit-records.md`と"
+        "# 例\n\n`agent-basics:sample/references/rule.md`と`references/rule.md`と`docs/development/audit-records.md`と"
         "`docs/development/audit-records-search.md`と`AGENTS.md`に従い、"
         "`skills/sample-toolkit/roles/exec.subagent.md`を読む。\n",
         encoding="utf-8",
     )
     assert _unresolved_references(path, skills) == [
+        f"{path}:3: references/rule.md: 資料が見つからない。単体配布の現行パスへ置き換える",
         f"{path}:3: docs/development/audit-records.md: 配布物の外を指す。単体配布の中から読める資料へ置き換える",
         f"{path}:3: docs/development/audit-records-search.md: 資料が見つからない。単体配布の現行パスへ置き換える",
         f"{path}:3: skills/sample-toolkit/roles/exec.subagent.md: 資料が見つからない。単体配布の現行パスへ置き換える",

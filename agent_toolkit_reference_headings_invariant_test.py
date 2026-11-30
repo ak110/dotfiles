@@ -84,24 +84,6 @@ def _resolve_heading_reference_target(
     return None, len(suffix_matches) > 1
 
 
-_QUALIFIED_SKILL_PATTERN = re.compile(rf"`(?P<plugin>{_PLUGIN_PREFIX}|agent-basics):(?P<skill>[A-Za-z0-9_-]+)`")
-
-
-def _contextual_targets(root: pathlib.Path, prefix: str, reference: str, name: str) -> set[pathlib.Path]:
-    """同じ行で参照より前に名指ししたスキルの配下で、相対パスの参照を解決し、節名を含む実体を返す。
-
-    「`agent-basics:bugfix`を起動し、同スキルの`SKILL.md`「…」」のように、直前に名指ししたスキルの資料を指す記法を扱う。
-    """
-    if reference.startswith(("/", "agent-toolkit:", "agent-basics:", "${")):
-        return set()
-    found = set()
-    for match in _QUALIFIED_SKILL_PATTERN.finditer(prefix):
-        candidate = root / match.group("plugin") / "skills" / match.group("skill") / reference
-        if candidate.is_file() and name in candidate.read_text(encoding="utf-8"):
-            found.add(candidate)
-    return found
-
-
 # 「<節名>」の直後で段落番号により位置を指す記法。節の改訂で番号がずれても検査を通るため失敗にする。
 _PARAGRAPH_NUMBER_PATTERN = re.compile(r"の?(?:第?\d+段落|段落\d+)")
 
@@ -152,12 +134,6 @@ def _unresolved_heading_references(
             target, ambiguous = _resolve_heading_reference_target(
                 root, source, match.group("skill"), match.group("path"), markdown_paths, match.group("plugin")
             )
-            line_start = content.rfind("\n", 0, match.start()) + 1
-            contextual = _contextual_targets(
-                root, content[line_start : match.start()], match.group("path"), match.group("name")
-            )
-            if len(contextual) == 1:
-                target = contextual.pop()
             reference = f"{match.group('path')}「{match.group('name')}」"
             if target is None:
                 if ambiguous:
@@ -219,7 +195,7 @@ def test_heading_symbol_reference_fails_after_heading_removal(tmp_path: pathlib.
     assert _unresolved_heading_references(tmp_path, [source], markdown_paths) == [("docs/standard.md「消えた節」", source)]
 
 
-def test_heading_reference_keeps_same_skill_context(tmp_path: pathlib.Path) -> None:
+def test_heading_reference_without_skill_name_is_not_resolved_from_context(tmp_path: pathlib.Path) -> None:
     root = tmp_path / "agent-basics/skills"
     manifest = root.parent / ".claude-plugin/plugin.json"
     manifest.parent.mkdir(parents=True)
@@ -233,7 +209,9 @@ def test_heading_reference_keeps_same_skill_context(tmp_path: pathlib.Path) -> N
     (tmp_path / source).write_text(
         "`agent-basics:bugfix`を起動し、同スキルの`SKILL.md`「所要の原因調査」へ渡す。\n", encoding="utf-8"
     )
-    assert not _unresolved_heading_references(tmp_path, [source], [bugfix.relative_to(tmp_path), source])
+    assert _unresolved_heading_references(tmp_path, [source], [bugfix.relative_to(tmp_path), source]) == [
+        ("SKILL.md「所要の原因調査」", source)
+    ]
 
 
 def test_extended_heading_reference_sources_exclude_tests_and_records() -> None:
