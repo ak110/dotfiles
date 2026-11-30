@@ -302,6 +302,7 @@ class TestPlanOperationTimings:
         monkeypatch.setattr(serve_sessions, "start_local_watch_async", skip)
 
     @pytest.mark.asyncio(loop_scope="session")
+    @pytest.mark.timeout(45)
     async def test_plan_operations_record_open_and_notified_reload(self, screen_harness: _ScreenHarness) -> None:
         """選択から図の描画まで、変更通知から一覧とプレビューの再描画までを、それぞれ1件の操作として取得と対応付けて記録する。
 
