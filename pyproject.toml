@@ -548,7 +548,7 @@ thm = "thm"
 
 [tool.pytest.ini_options]
 # ハングの打ち切り。CIの共有ランナーは数倍遅いため、CIでは環境変数PYTEST_TIMEOUTで延ばす。
-timeout = 30
+timeout = 10
 cpu_limit = "0.5"
 # 成功した試験の大きな一時環境を、その試験の終了時に回収する。
 tmp_path_retention_policy = "failed"

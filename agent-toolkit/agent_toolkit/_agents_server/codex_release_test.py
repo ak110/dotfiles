@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import pathlib
 import sys
@@ -14,7 +15,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import lifetime
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import process_tree, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import fake_codex_app_server
 from agent_toolkit._testing.codex_backend_support import (
@@ -217,6 +218,7 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
         monkeypatch.setattr(Process, "terminate", terminate_native)
         monkeypatch.setattr(Process, "kill", kill_native)
         monkeypatch.setattr(lifetime, "wait_for_shutdown", wait_injected_shutdown)
+        monkeypatch.setattr(process_tree, "stop_tree_by_pid", functools.partial(process_tree.stop_tree_by_pid, timeout=1.0))
         if sys.platform == "win32":
             monkeypatch.setattr(subject.windows_job.WindowsJob, "terminate", terminate_job)
         try:
@@ -274,6 +276,7 @@ async def test_release_failure_is_retryable(tmp_path: pathlib.Path, monkeypatch:
 
         monkeypatch.setattr(psutil.Process, "terminate", terminate)
         monkeypatch.setattr(psutil.Process, "kill", kill)
+        monkeypatch.setattr(process_tree, "stop_tree_by_pid", functools.partial(process_tree.stop_tree_by_pid, timeout=1.0))
         if sys.platform == "win32":
             monkeypatch.setattr(subject.windows_job.WindowsJob, "terminate", terminate_job)
         with pytest.raises(ActionableError) as raised:
