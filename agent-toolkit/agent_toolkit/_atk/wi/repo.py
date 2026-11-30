@@ -227,21 +227,31 @@ def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD")
     return commit
 
 
-def verify_target_repo_content(path: pathlib.Path, content: str, normalized_expected: str | None) -> None:
+def verify_target_repo_content(
+    path: pathlib.Path, content: str, normalized_expected: str | None, *, edited: bool = False
+) -> None:
     if normalized_expected is None:
         return
     actual = parse_target_repo(content)
     if actual == "(unknown)":
         _outcome.report_failure(
             f"frontmatterにtarget_repoが無い: {path}",
-            next_action=unrepairable_entry_next_action(path.name),
+            next_action=(
+                "編集後のfrontmatterに元のtarget_repoを戻して再実行する"
+                if edited
+                else unrepairable_entry_next_action(path.name)
+            ),
         )
         sys.exit(2)
     normalized_actual = _git_remote.resolve_repo_identifier(actual)
     if normalized_actual != normalized_expected:
         _outcome.report_failure(
             f"target_repoが一致しない: 期待={normalized_expected} 実際={normalized_actual} ファイル={path}",
-            next_action=f"実際の値で`--target-repo={normalized_actual}`を指定し直すか、別リポジトリの項目か確認する",
+            next_action=(
+                "編集後のtarget_repoを指定した宛先に戻して再実行する"
+                if edited
+                else f"実際の値で`--target-repo={normalized_actual}`を指定し直すか、別リポジトリの項目か確認する"
+            ),
         )
         sys.exit(2)
 
@@ -283,6 +293,7 @@ def edit_entry(
             content_validator(previous, content)
         if content_transformer is not None:
             content = content_transformer(previous, content)
+        verify_target_repo_content(path, content, normalized_target_repo, edited=True)
         if content_validator is not None:
             content_validator(previous, content)
         if finalized_content is not None:

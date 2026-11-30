@@ -15,6 +15,7 @@ from mcp.types import CallToolResult
 from agent_toolkit._agents_server import mcp_tools
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import completion_exit, function_hook_requests
+from agent_toolkit._hooks import agents_server_session_advisor
 from agent_toolkit._hooks.pretooluse import dispatch, user_facing_checks
 from agent_toolkit._hooks.pretooluse.decision import Decision
 
@@ -53,6 +54,26 @@ def test_language_warns_without_resend(tool: str, capsys) -> None:
 
     assert dispatch.main(json.dumps(payload)) == 0
     assert not capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pending", ["未回収の担当: child", None])
+async def test_preflight_returns_readiness_without_blocking(monkeypatch, capsys, pending):
+    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: pending)
+    monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
+    payload = {
+        "session_id": "preflight-readiness",
+        "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user_preflight",
+        "tool_input": {"checked": True, "ready": True},
+    }
+    assert dispatch.main(json.dumps(payload)) == 0
+    specific = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "allow"
+    assert ("未回収の担当: child" in specific.get("additionalContext", "")) is (pending is not None)
+    response = await mcp_tools.mcp.call_tool("send_to_user_preflight", specific["updatedInput"])
+    assert isinstance(response, CallToolResult)
+    assert response.structured_content == {"ready": pending is None}
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

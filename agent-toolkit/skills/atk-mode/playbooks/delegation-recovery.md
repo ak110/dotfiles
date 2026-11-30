@@ -116,9 +116,6 @@ Codexで元担当（同じ作業のために起動済みの委譲先）を扱う
 4. ファイルの差分、HEAD、更新時刻、無応答、経過時間から停滞を推測しない。
    補助の観測や催促の結果だけを根拠に後続の操作を始めない。
 5. 元担当を置き換える新しいthreadは、この条件を満たしてから起動する。
-   管理下のCodexで終了理由が `agentToolkitCodexPreCompactHandoff` なら、自動圧縮前の交代とする。
-   手動圧縮、kill、実行中の訂正には、この交代の手順を使わない。
-   利用枠不足とは区別し、起動候補を除外せず、`agent-toolkit:atk-mode/playbooks/delegation-start-recovery.md`「会話を引き継ぐ起動」に進む。
 
 ## 後任の起動と子の回収
 

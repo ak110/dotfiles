@@ -8,6 +8,7 @@ from agent_toolkit._common.shell_quoting import QuotingScanner
 
 @dataclasses.dataclass(frozen=True)
 class HeredocDeclaration:
+    operator_start: int
     delimiter: str
     strip_tabs: bool
     expands: bool
@@ -15,6 +16,7 @@ class HeredocDeclaration:
 
 @dataclasses.dataclass(frozen=True)
 class HeredocBody:
+    operator_start: int
     start: int
     end: int
     terminator_end: int
@@ -99,7 +101,11 @@ def _heredoc_declarations(line: str) -> list[HeredocDeclaration]:
             continue
         if char == "#" and word_boundary:
             break
-        if not line.startswith("<<", index) or line.startswith("<<<", index):
+        if line.startswith("<<<", index):
+            word_boundary = True
+            scanner.index += 3
+            continue
+        if not line.startswith("<<", index):
             word_boundary = char in " \t;&|()"
             scanner.index += 1
             continue
@@ -115,7 +121,7 @@ def _heredoc_declarations(line: str) -> list[HeredocDeclaration]:
             break
         delimiter, quoted, cursor = parsed
         if delimiter:
-            declarations.append(HeredocDeclaration(delimiter, strip_tabs, expands=not quoted))
+            declarations.append(HeredocDeclaration(index, delimiter, strip_tabs, expands=not quoted))
         word_boundary = False
         scanner.index = cursor
     return declarations
@@ -150,7 +156,9 @@ def _cached_heredoc_bodies(command: str) -> tuple[HeredocBody, ...]:
                 if candidate == declaration.delimiter:
                     body_end, terminator_end = line_head, body_line_end
                     break
-            bodies.append(HeredocBody(body_start, body_end, terminator_end, declaration.expands))
+            bodies.append(
+                HeredocBody(line_start + declaration.operator_start, body_start, body_end, terminator_end, declaration.expands)
+            )
         line_start = cursor
     return tuple(bodies)
 

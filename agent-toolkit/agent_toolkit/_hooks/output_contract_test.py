@@ -48,7 +48,7 @@ _FIXTURES: dict[tuple[str, str], tuple[str, bool]] = {
 _CODEX_FIXTURES = {
     (event, "rules_context_codex" if command == "rules_context" else command): spec
     for (event, command), spec in _FIXTURES.items()
-    if event not in {"PostToolUseFailure", "PermissionDenied", "StopFailure", "PermissionRequest"}
+    if event not in {"PreCompact", "PostToolUseFailure", "PermissionDenied", "StopFailure", "PermissionRequest"}
 }
 _CODEX_FIXTURES["Interrupt", "session_activity"] = ("empty", False)
 

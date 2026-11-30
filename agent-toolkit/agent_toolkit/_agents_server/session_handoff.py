@@ -9,7 +9,7 @@ import subprocess
 import sys
 from typing import Any
 
-from agent_toolkit._agents_server import backends, codex_resume_state, handoff_next_action, plugin_root, record_paths
+from agent_toolkit._agents_server import backends, handoff_next_action, plugin_root, record_paths
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import delegated_session, plugin_environment, process_tree, runtime_environment
@@ -23,7 +23,6 @@ _FULL_HANDOFF_NOTICE = (
     "上の起動本文は前任へ配送した原文の記録先行を継続へ更新したものである。"
     "以下の引き継ぎ節を現在の開始条件として扱い、既存の記録を読む。"
 )
-_COMPACT_HANDOFF_NOTICE = "Codexの自動圧縮前に前任が止まったため、原本を参照して残工程を続ける。"
 _RECORD_HANDOFF_NOTICE = "前任の引き継ぎ記録から現在の成果と残工程を復元する。"
 _CONVERSATION_HANDOFF_NOTICE = "前任の会話原本から現在の成果と残工程を復元する。"
 
@@ -68,15 +67,6 @@ def prepare_prompt(session: SessionState | SessionResumeState, *, record_only: b
             f"前任の起動入力が保持されていません: {session.session_id}",
             next_action="前任の記録を読み、確認できた起動条件と残工程を通常の`start`へ渡す",
         )
-    if session.engine == "codex" and codex_resume_state.precompact_handoff(predecessor_error(session)):
-        try:
-            rollout = codex_resume_state.handoff_record(session.session_id)
-        except (OSError, ValueError) as error:
-            raise ActionableError(
-                f"前任のCodexの会話原本を読めません: session_id={session.session_id}",
-                next_action="`atk agents logs <前任session_id>`で記録の所在を確かめ、解消後に同じ引き継ぎ起動を再発行する",
-            ) from error
-        return _prepare_record_prompt(session, rollout, _COMPACT_HANDOFF_NOTICE)
     if record_only:
         located = record_paths.find_session_record(session.session_id)
         record = (
@@ -190,7 +180,7 @@ def _continued_prompt(original: str, path: str | None) -> str:
 
 def _prepare_record_prompt(session: SessionState | SessionResumeState, record: pathlib.Path | None, notice: str) -> str:
     original, _notice = delegated_session.split_own_contract_notice(session.prompt)
-    for preceding in (_COMPACT_HANDOFF_NOTICE, _FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE, _CONVERSATION_HANDOFF_NOTICE):
+    for preceding in (_FULL_HANDOFF_NOTICE, _RECORD_HANDOFF_NOTICE, _CONVERSATION_HANDOFF_NOTICE):
         original = original.partition(f"\n\n{_HANDOFF_HEADING}\n{preceding}")[0]
     path = delegated_session.prompt_handoff_path(original)
     handoff = pathlib.Path(path) if path is not None else None

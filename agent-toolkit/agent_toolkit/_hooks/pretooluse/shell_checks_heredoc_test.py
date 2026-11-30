@@ -69,6 +69,30 @@ class TestBashHeredocLiteralExclusion:
 
 
 class TestBashUnquotedHeredocSubstitution:
+    @pytest.mark.parametrize(
+        ("operator", "body", "blocked"),
+        [
+            ("<<EOF", "$(pkill -f worker)", True),
+            ("<<<foo; cat <<EOF", "$(pkill -f worker)", True),
+            ("<<EOF", "$\\\n(pkill -f worker)", True),
+            ("<<EOF", "`killall worker`", True),
+            ("<<EOF", "\\$(pkill -f worker)", False),
+            ("<<EOF", "pkill -f worker", False),
+            ("<<'EOF'", "$(pkill -f worker)", False),
+        ],
+    )
+    def test_process_protection_checks_only_executed_text(self, tmp_path, operator, body, blocked):
+        result = _run(
+            {"tool_name": "Bash", "tool_input": {"command": f"cat {operator}\n{body}\nEOF"}},
+            _plan_file_state_env(tmp_path),
+        )
+        assert result.returncode == 0 and not result.stderr
+        specific = json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
+        if blocked:
+            assert "パターン一致によるプロセス終了" in _denial_reason(result)
+        else:
+            assert specific.get("permissionDecision") != "deny"
+
     @pytest.mark.parametrize(("operator", "terminator", "expands"), _HEREDOC_DELIMITERS)
     @pytest.mark.parametrize(("body", "substitution"), _HEREDOC_BODIES)
     @pytest.mark.cpu_limit(
