@@ -63,6 +63,11 @@ def _add_wi_add_parser(sub: Any) -> None:
         ),
     )
     add.add_argument(
+        "--force",
+        action="store_true",
+        help="--draft-baseの基点が取得済みの宛先refと一致しない場合に、警告にして基点のまま保存する。",
+    )
+    add.add_argument(
         "--dry-run",
         action="store_true",
         help=(
