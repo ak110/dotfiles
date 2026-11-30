@@ -55,6 +55,27 @@ class StartRequests:
             return None
         return await self._owned_record(owner, self.directory / self.handoff_id(predecessor))
 
+    async def succeeds(self, launcher: str | None, caller: str) -> bool:
+        seen: set[str] = set()
+        current = launcher
+        while isinstance(current, str) and valid_session_id(current) and current not in seen:
+            seen.add(current)
+            current = await run_file_operation(self._started_successor, current)
+            if current == caller:
+                return True
+        return False
+
+    def _started_successor(self, predecessor: str) -> str | None:
+        record = _read(self.directory / self.handoff_id(predecessor))
+        attempt = record.get("attempt", 1) if record is not None else 1
+        if isinstance(attempt, int) and attempt > 1:
+            record = _read(self.directory / self.handoff_id(predecessor, attempt))
+        if record is None or record.get("state") != "started":
+            return None
+        result = record.get("result")
+        successor = result.get("session_id") if isinstance(result, dict) else None
+        return successor if isinstance(successor, str) else None
+
     async def _owned_record(self, owner: str, path: pathlib.Path) -> dict[str, Any] | None:
         record = await run_file_operation(_read, path)
         return record if record is not None and record["owner"] == owner else None

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import uuid
 
 import pytest
@@ -167,3 +168,34 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
             assert result["diagnostics"] == ["起動しませんでした"]
     finally:
         await requests.close()
+
+
+@pytest.mark.asyncio
+async def test_successor_of_a_handed_off_launcher_may_hand_off_its_children(tmp_path):
+    requests = service_start_requests.StartRequests(tmp_path, "live")
+    first, second, third = (str(uuid.uuid4()) for _ in range(3))
+
+    async def hand_off(predecessor: str, successor: str, *, state: str = "started", attempt: int = 1) -> None:
+        record = {"owner": "root", "state": state, "attempt": attempt}
+        if state == "started":
+            record["result"] = {"session_id": successor, "status": "running"}
+        if attempt > 1:
+            await requests.update_handoff(predecessor, {"owner": "root", "state": "failed", "attempt": attempt})
+            path = requests.directory / requests.handoff_id(predecessor, attempt)
+            path.write_text(json.dumps(record))
+        else:
+            await requests.update_handoff(predecessor, record)
+
+    unrelated = str(uuid.uuid4())
+    assert not await requests.succeeds(first, second)
+    await hand_off(first, second)
+    assert await requests.succeeds(first, second)
+    assert not await requests.succeeds(first, unrelated)
+    assert not await requests.succeeds(None, second)
+    await hand_off(second, third, attempt=2)
+    assert await requests.succeeds(first, third)
+    pending = str(uuid.uuid4())
+    await hand_off(third, pending, state="pending")
+    assert not await requests.succeeds(first, pending)
+    await hand_off(third, first)
+    assert not await requests.succeeds(first, unrelated)
