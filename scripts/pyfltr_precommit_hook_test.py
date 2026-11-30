@@ -17,9 +17,7 @@ from agent_toolkit._testing.git_repository import commit_all, git_output, init_r
 from pyfltr.command import execution_slot
 
 
-def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_precommit_reuses_only_the_same_static_scope(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _repository(tmp_path)
     monkeypatch.chdir(repo)
     tool = pathlib.Path(sys.executable).resolve()
@@ -41,10 +39,9 @@ def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
             return subprocess.CompletedProcess(cmd, 0)
         return subprocess_run(cmd, check=_kwargs.pop("check", False), **_kwargs)
 
-    def fast(_tool, files, disabled, *, split, env=None):
-        assert split is (env is not None)
-        args = ["--disable", ",".join(disabled)] if disabled else []
-        launched.append(["fast", *args, *files])
+    def fast(files, *, env=None):
+        assert env is not None and env["PRE_COMMIT"] == "1"
+        launched.append(files)
         return 0
 
     subprocess_run = subprocess.run
@@ -52,8 +49,6 @@ def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
     monkeypatch.setattr(
         pyfltr_precommit.shutil, "which", lambda name, **kwargs: str(tool) if name == "pyfltr" else which(name, **kwargs)
     )
-    monkeypatch.setattr(pyfltr_precommit, "current_branch", lambda directory: "develop")
-    monkeypatch.setattr(pyfltr_precommit, "find_reusable_run", lambda *a: pyfltr_precommit.Reuse(None, "pytest未実施"))
     monkeypatch.setattr(pyfltr_precommit, "_run_fast", fast)
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
     monkeypatch.setattr(pyfltr_precommit.process_tree, "run_with_timeout", run)
@@ -76,17 +71,11 @@ def test_precommit_reuses_only_the_same_static_scope_and_preserves_pytest(
     (repo / target).write_text("x = 3\n", encoding="utf-8")
     run_git(repo, "add", target)
     assert pyfltr_precommit.main([target]) == 0
-    assert launched == [
-        ["fast", "--disable", "pytest", target],
-        ["fast", "--commands=pytest", target],
-        ["fast", target],
-        ["fast", target],
-        ["fast", target],
-    ]
+    assert launched == [[target]] * 4
 
 
-@pytest.mark.parametrize("failure", ["comment", "sync", "none"])
-def test_local_fast_gates_stop_before_expensive_hook(tmp_path: pathlib.Path, failure: str) -> None:
+@pytest.mark.parametrize("failure", ["comment", "none"])
+def test_comment_check_runs_before_other_checks(tmp_path: pathlib.Path, failure: str) -> None:
     configuration = yaml.safe_load(pathlib.Path(".pre-commit-config.yaml").read_text(encoding="utf-8"))
     critical = {"comment-check", "pyfltr"}
     hooks = [
@@ -98,17 +87,12 @@ def test_local_fast_gates_stop_before_expensive_hook(tmp_path: pathlib.Path, fai
     ]
     assert [hook["id"] for hook in hooks] == ["comment-check", "pyfltr"]
     assert "--hook" in hooks[1]["entry"]
-    sync = tmp_path / "sync"
-    generator = f"from pathlib import Path\nPath({str(sync)!r}).open('a').write('sync\\n')\n"
-    if failure == "sync":
-        generator += "Path('generated').write_text('new')\n"
     repo = init_repository(
         tmp_path / "repo",
         initial_branch="lane",
         files={
             "input.py": '"""未登録の説明。"""\nx = 1\n' if failure == "comment" else "x = 1\n",
             "generated": "old\n",
-            "scripts/sync_generated_files.py": generator,
         },
         commit_message="基点",
     )
@@ -138,26 +122,10 @@ def test_local_fast_gates_stop_before_expensive_hook(tmp_path: pathlib.Path, fai
 
     assert (result.returncode == 0) is (failure == "none"), result.stdout + result.stderr
     assert mark.exists() is (failure == "none")
-    assert (sync.read_text(encoding="utf-8").splitlines() if sync.exists() else []) == (
-        [] if failure == "comment" else ["sync"]
-    )
     if failure == "none":
         assert sorted(mark.read_text(encoding="utf-8").splitlines()) == ["generated", "input.py"]
-        sync.unlink()
-        single = subprocess.run(
-            ["prek", "run", "--config", str(config), "pyfltr", "--files", "input.py", "generated"],
-            cwd=repo,
-            env={**os.environ, "PYFLTR_CACHE_DIR": str(tmp_path / "pyfltr")},
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        assert single.returncode == 0, single.stdout + single.stderr
-        assert sync.read_text(encoding="utf-8").splitlines() == ["sync"]
-    if failure != "none":
-        rejected = "comment-check" if failure == "comment" else "pyfltr"
-        assert rejected in result.stdout and "Failed" in result.stdout
+    else:
+        assert "comment-check" in result.stdout and "Failed" in result.stdout
 
 
 @pytest.mark.parametrize("record", [False, True])
@@ -187,7 +155,7 @@ def test_static_confirmation_reclaims_same_children_before_returning_failure(
         return remaining
 
     def unexpected_check(argv, *args, check=False, **kwargs):
-        if argv[:2] == ["/bin/pyfltr", "fast"]:
+        if any(str(arg).endswith("pyfltr_precommit_fast.py") for arg in argv):
             pytest.fail("子孫の回収を試みた事前検査は静的検証へ進まない")
         return run(argv, *args, check=check, **kwargs)
 
@@ -263,15 +231,13 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
             ".pre-commit-config.yaml": yaml.safe_dump(config),
             "input.py": "value = 1\n",
             "other.py": "other = 1\n",
-            "rust/claude-statusline/Cargo.toml": "",
-            "scripts/sync_generated_files.py": "",
-            "scripts/check_script_imports.py": "# /// script\n# dependencies = []\n# ///\n",
+            ".claude/skills/stale/SKILL.md": '---\nverifies: ["input.py"]\nverified-digest: stale\n---\n',
             "pyproject.toml": (
                 '[project]\nname = "slot-test"\nversion = "0"\n'
                 "[tool.pyfltr]\npython = true\ncomment-check = true\ncomment-check-fast = true\n"
                 'pytest = true\npytest-fast-targets = ["*_test.py"]\npytest-always-targets = ["*_test.py"]\n'
                 'pytest-args = ["-q", "-p", "no:cacheprovider"]\n'
-                "[tool.pyfltr.custom-commands.file-lines]\n"
+                "[tool.pyfltr.custom-commands.dotfiles-test-copies]\n"
                 'type = "linter"\nfast = true\ntargets = ["input.py"]\n'
                 f"path = {json.dumps(sys.executable)}\nargs = {json.dumps(['-c', mark_short])}\n"
             ),
@@ -280,6 +246,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
         commit_message="基点",
     )
     (repo / ".venv").symlink_to(pathlib.Path(sys.executable).parent.parent, target_is_directory=True)
+    (repo / "scripts").mkdir()
     for name in ("pyfltr_precommit.py", "pyfltr_precommit_fast.py"):
         shutil.copyfile(project / "scripts" / name, repo / "scripts" / name)
     commit_all(repo, "検証ランチャー")
@@ -294,7 +261,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
 def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     tmp_path: pathlib.Path, occupied_slots: tuple[dict[str, str], Callable[[], None]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    env, release = occupied_slots
+    env, _ = occupied_slots
     repo, heavy = _slot_test_repository(tmp_path, env)
     python = pathlib.Path(sys.executable)
     stage = repo / "input.py"
@@ -312,7 +279,7 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     assert (tmp_path / "static.json").is_file()
     result = run(["git", "commit", "-m", "通常のcommit"])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "check-script-imports" in result.stdout + result.stderr
+    assert (tmp_path / "short-ran").is_file()
 
     stage.write_text('"""未登録の説明。"""\nvalue = 3\n', encoding="utf-8")
     run_git(repo, "add", stage.name)
@@ -370,80 +337,29 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     assert git_output(repo, "show", "HEAD:input.py") == "value = 4"
     assert not heavy.exists()
 
-    rust = repo / "rust/claude-statusline/Cargo.toml"
-    rust.write_text("[package]\n", encoding="utf-8")
-    run_git(repo, "add", str(rust))
-    cargo_calls = tmp_path / "cargo-calls"
-    cargo = tmp_path / "cargo"
-    cargo.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> {shlex.quote(str(cargo_calls))}\n', encoding="utf-8")
-    cargo.chmod(0o755)
-    env["PATH"] = os.pathsep.join((str(tmp_path), env["PATH"]))
-    timed[timed.index("20")] = "2"
-    result = run(timed)
-    assert result.returncode == 124 and "commitは開始していない" in result.stderr, result.stdout + result.stderr
-    assert not cargo_calls.exists()
-    release()
-    timed[timed.index("2")] = "20"
-    result = run(timed)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert cargo_calls.read_text(encoding="utf-8").splitlines() == ["fmt", "clippy"]
 
-
-@pytest.mark.skipif(os.name != "posix", reason="Git hookの退避復元とSIGINTはPOSIXで検証する")
-def test_pytest_waits_after_short_checks_and_timeout_restores_unstaged_changes(
-    tmp_path: pathlib.Path, occupied_slots: tuple[dict[str, str], Callable[[], None]]
+@pytest.mark.skipif(os.name != "posix", reason="実Git hookと仮想環境のシンボリックリンクを使用する")
+@pytest.mark.parametrize("branch", ["lane", "develop", "master", "main", None])
+def test_commit_skips_pytest_and_preserves_unstaged_changes(
+    tmp_path: pathlib.Path, occupied_slots: tuple[dict[str, str], Callable[[], None]], branch: str | None
 ) -> None:
-    env, release = occupied_slots
+    env, _ = occupied_slots
     repo, heavy = _slot_test_repository(tmp_path, env)
-    initial = git_output(repo, "rev-parse", "HEAD")
-    run_git(repo, "branch", "-m", "develop")
+    if branch is None:
+        run_git(repo, "checkout", "--detach", "HEAD")
+    else:
+        run_git(repo, "branch", "-M", branch)
     (repo / "input.py").write_text("value = 2\n", encoding="utf-8")
     run_git(repo, "add", "input.py")
     other = repo / "other.py"
     other.write_text("other = 2\n", encoding="utf-8")
-    command = [
-        sys.executable,
-        "-m",
-        "agent_toolkit.atk",
-        "run-script",
-        "commit-with-timeout",
-        "--",
-        "--timeout",
-        "8",
-        "--",
-        "-m",
-        "後段の時間切れ",
-    ]
-    diagnostic = tmp_path / "diagnostic"
-    locks = pathlib.Path(env["PYFLTR_CACHE_DIR"]) / "locks"
-    with (
-        diagnostic.open("wb") as out,
-        process_tree.process_scope(command, cwd=repo, env=env, stdout=out, stderr=subprocess.STDOUT) as commit,
-    ):
-        deadline = time.monotonic() + 10
-        while execution_slot.waiter_count(locks) == 0 and commit.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert execution_slot.waiter_count(locks) == 1, diagnostic.read_text(encoding="utf-8")
-        assert (tmp_path / "short-ran").is_file()
-        assert not heavy.exists()
-        assert commit.wait(timeout=10) == 124
-    output = diagnostic.read_text(encoding="utf-8")
-    assert "Gitの起動後" in output and "commitは開始していない" not in output
-    assert "Temporarily saving" in output, output
-    assert other.read_text(encoding="utf-8") == "other = 2\n"
-    assert git_output(repo, "rev-parse", "HEAD") == initial
-    assert execution_slot.waiter_count(locks) == 0
 
-    command[command.index("8")] = "20"
-    with (
-        diagnostic.open("wb") as out,
-        process_tree.process_scope(command, cwd=repo, env=env, stdout=out, stderr=subprocess.STDOUT) as commit,
-    ):
-        deadline = time.monotonic() + 10
-        while execution_slot.waiter_count(locks) == 0 and commit.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert execution_slot.waiter_count(locks) == 1 and not heavy.exists(), diagnostic.read_text(encoding="utf-8")
-        release()
-        assert commit.wait(timeout=20) == 0, diagnostic.read_text(encoding="utf-8")
-    assert heavy.is_file()
+    result = subprocess.run(
+        ["git", "commit", "-m", "軽量検査"], cwd=repo, env=env, check=False, capture_output=True, text=True, timeout=15
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert git_output(repo, "show", "HEAD:input.py") == "value = 2"
+    assert git_output(repo, "show", "HEAD:other.py") == "other = 1"
     assert other.read_text(encoding="utf-8") == "other = 2\n"
+    assert not heavy.exists()

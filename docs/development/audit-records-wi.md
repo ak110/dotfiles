@@ -91,7 +91,8 @@ C8の8群でpytestを含む実行は57回あり、1回のpytestは平均5.1分�
 C8の集計は、実行ごとの記録（`pyfltr list-runs`と`show-run`）から群ごとに数えた。
 
 この結果から、検証の回数と1回の所要時間を減らす改善を同じ巡回で入れた。
-commitのhookは、同じ内容で成功した直前の実行があればpytestを外し、`develop`・`master`・`main`以外のブランチではpytestを外す（`scripts/pyfltr_precommit.py`）。
+当時のcommitフックでは、直前に同じ内容でpytestが成功した場合と、統合先以外のブランチでpytestを省いた。
+現在はブランチを問わず実行しない。
 群の検証とcommitから不変条件テストを外し、レーンの統合前に1回だけ実行する形にした。
 群の検証はpyfltr 3.31.0で加えた`--no-always-targets`を使い、変更ファイルと、変更した契約から特定した利用側テストを実行する。
 保護を弱めないため、統合前には変更ファイル、加えた利用側試験、不変条件テストを実行し、`scripts/pyfltr_precommit.py --verify-run <run_id>`で、そのrunが現在のHEADの内容でpytestに成功し、列挙できた利用側テストを対象に含むことを確かめる。

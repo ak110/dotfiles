@@ -221,6 +221,9 @@ colloquial-check-exclude = [
 ]
 # textlintのキャッシュはルール実装の更新を識別しないため、毎回現在のルールで検査する。
 textlint-args = []
+textlint-fast = false
+cargo-fmt-fast = false
+cargo-clippy-fast = false
 lychee-exclude = [
     ".chezmoi-source/dot_codex/AGENTS.md",
     # ベースパスを実行時に埋めるプレースホルダーを含むため、静的なリンク解決の対象にしない。
@@ -298,7 +301,8 @@ targets = [
     "scripts/sync_codex_plugin_manifests.py",
     "scripts/sync_generated_files.py",
 ]
-fast = true
+# 複数の原本と生成物を照合・更新するため、commitでは実行しない。
+fast = false
 pass-filenames = false
 
 [tool.pyfltr.custom-commands.file-lines]
@@ -306,7 +310,8 @@ type = "linter"
 path = "uv"
 args = ["run", "--frozen", "python", "scripts/check_file_lines.py", "--"]
 targets = ["*"]
-fast = true
+# 設定の変更によって全追跡ファイルを調べるため、統合前の検証で実行する。
+fast = false
 
 [tool.pyfltr.custom-commands.dotfiles-test-copies]
 type = "linter"
@@ -317,12 +322,23 @@ fast = true
 pass-filenames = true
 error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error): (?P<rule>[^:]+): (?P<message>.+)$'
 
+[tool.pyfltr.custom-commands.check-script-imports]
+type = "linter"
+path = "uv"
+args = ["run", "--no-project", "--script", "scripts/check_script_imports.py"]
+targets = ["*.py", "pyproject.toml"]
+# importの依存先と層の制約をリポジトリ全体で調べる。
+fast = false
+pass-filenames = false
+subproject-aware = false
+
 [tool.pyfltr.custom-commands.check-cmd-encoding]
 type = "linter"
 path = "scripts/check-cmd-encoding.sh"
 args = ["."]
 targets = ["*.cmd", "**/*.cmd"]
-fast = true
+# 変更パスによらず配布対象のCMDを全件調べる。
+fast = false
 pass-filenames = false
 
 [tool.pyfltr.custom-commands.check-templates]
@@ -341,7 +357,8 @@ fast = true
 type = "linter"
 path = "scripts/run-psscriptanalyzer.sh"
 targets = ["*.ps1", "**/*.ps1"]
-fast = true
+# 初回はPSScriptAnalyzerの取得も行い、所要が環境に依存する。
+fast = false
 
 [tool.pyfltr.custom-commands.claude-plugin-validate]
 type = "linter"
@@ -352,14 +369,16 @@ targets = [
     "**/.claude-plugin/plugin.json",
     "**/.claude-plugin/marketplace.json",
 ]
-fast = true
+# マニフェストだけでなくプラグインの構成を調べる。
+fast = false
 
 [tool.pyfltr.custom-commands.function-hooks-types]
 type = "linter"
 path = "uv"
 args = ["run", "--frozen", "python", "scripts/check_function_hooks_types.py"]
 targets = ["agent-toolkit/hooks/*.ts", "agent-toolkit/hooks/*.tsx", "scripts/check_function_hooks_types.py"]
-fast = true
+# 同梱の型定義とフックの全ソースを読み込む。
+fast = false
 pass-filenames = false
 
 [tool.pyfltr.custom-commands.managed-claude-settings-removals]
@@ -367,7 +386,8 @@ type = "linter"
 path = "uv"
 args = ["run", "--frozen", "python", "scripts/check_managed_claude_settings_removals.py"]
 targets = ["share/claude_settings_json_managed*.json", "pytools/_internal/update_claude_settings.py", "scripts/check_managed_claude_settings_removals.py"]
-fast = true
+# 両OSの実効設定を比較するため、変更していない設定と履歴も読む。
+fast = false
 pass-filenames = false
 
 [tool.pyfltr.custom-commands.agent-doc-tone]
