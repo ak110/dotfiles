@@ -79,11 +79,49 @@ def _verify_record(record: dict[str, object], draft: str, body: str) -> None:
         raise ValueError("原文の範囲語に対応が無い: " + "、".join(sorted(missing)))
     lines = draft.split("\n")
     for marker, detail in coverage.items():
-        if not isinstance(detail, dict) or not _nonblank(detail.get("対象集合")) or not _nonblank(detail.get("根拠")):
-            raise ValueError(f"範囲語 {marker!r} の対象集合か根拠が無い")
+        if not isinstance(detail, dict):
+            raise ValueError(
+                f"範囲語 {marker!r} の値は対象集合・原稿行・根拠を持つ辞書で指定する（受け取った型: {_json_type(detail)}）"
+            )
+        for field in ("対象集合", "根拠"):
+            _require_present(marker, field, detail.get(field))
+            if not isinstance(detail[field], str):
+                raise ValueError(_type_error(marker, field, "文字列1つ", detail[field]))
         line = detail.get("原稿行")
-        if not isinstance(line, int) or isinstance(line, bool) or not 1 <= line <= len(lines) or not lines[line - 1].strip():
-            raise ValueError(f"範囲語 {marker!r} の原稿行を特定できない")
+        _require_present(marker, "原稿行", line)
+        if not isinstance(line, int) or isinstance(line, bool):
+            raise ValueError(_type_error(marker, "原稿行", "整数1つ", line))
+        if not 1 <= line <= len(lines):
+            raise ValueError(
+                f"範囲語 {marker!r} の原稿行 {line} が原稿の範囲外（原稿は{len(draft.splitlines())}行で、先頭を1として数える）"
+            )
+        if not lines[line - 1].strip():
+            raise ValueError(f"範囲語 {marker!r} の原稿行 {line} が空白だけの行を指す")
+
+
+def _require_present(marker: str, field: str, value: object) -> None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        raise ValueError(f"範囲語 {marker!r} の{field}が無い")
+
+
+def _type_error(marker: str, field: str, expected: str, value: object) -> str:
+    return f"範囲語 {marker!r} の{field}は{expected}で指定する（受け取った型: {_json_type(value)}）"
+
+
+def _json_type(value: object) -> str:
+    if isinstance(value, bool):
+        return "真偽値"
+    if isinstance(value, int):
+        return "整数"
+    if isinstance(value, float):
+        return "小数"
+    if isinstance(value, str):
+        return "文字列"
+    if isinstance(value, list):
+        return "配列"
+    if isinstance(value, dict):
+        return "辞書"
+    return "null"
 
 
 def warn(
