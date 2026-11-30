@@ -4,7 +4,8 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import run_skill_lookup
+from agent_toolkit._atk import run_skill, run_skill_lookup
+from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
 
 __all__ = ["_engine_env"]
@@ -85,3 +86,17 @@ def test_run_skill_does_not_launch_unknown_skill(engine_env: _Env, capsys: pytes
     assert "`agent-toolkit:review-session`" in err
     assert not _records(engine_env, "session")
     assert not _records(engine_env, "probe")
+
+
+def test_unknown_skill_stops_before_resolving_model_candidates(
+    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    set_orchestrate_environment(monkeypatch, "claude:sonnet/high,codex:sol/low")
+    calls: list[object] = []
+    monkeypatch.setattr(run_skill._orchestrator, "resolve_specs", lambda **kwargs: calls.append(kwargs) or [])
+    code, out, err = _run(["--target-repo", str(engine_env.repo), "zzzz-no-such-skill"], capsys)
+    assert code == 2
+    assert not out
+    assert "スキル`zzzz-no-such-skill`が見つからないため起動しなかった" in err
+    assert not calls
+    assert not list(engine_env.records.glob("*.json"))

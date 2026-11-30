@@ -278,18 +278,6 @@ def _dispatch_with_log(
             next_action=f"--timeoutを省略して{DEFAULT_TIMEOUT_SECONDS}秒とするか、正の秒数を指定する",
         )
     notes = getattr(args, "isolated_private_notes", None)
-    try:
-        candidates: list[tuple[str, str, str]] = (
-            [(record.engine, record.model, record.effort)]
-            if record is not None
-            else _orchestrator.resolve_specs(
-                rerun_action="`atk run-skill`を再実行する",
-                raise_error=True,
-                **({"required_engine": "claude"} if notes is not None else {}),
-            )
-        )
-    except ActionableError as error:
-        return _log_preflight_failure(args, log, "model-config", str(error), next_action=error.next_action)
     work_dir = getattr(args, "work_dir", None)
     if record is not None:
         repo_root = record.work_dir
@@ -315,6 +303,24 @@ def _dispatch_with_log(
         args.target_repo = resolve_repo_id_or_raise(args.target_repo)
     else:
         repo_root = _resolve_repo_root(resolve_local_worktree(args.target_repo))
+    # 再開と`atk wi submit`の`launch`（同名のスキルが無い作業名）は確かめない。  # pyfltr: allow-comment
+    # モデル候補の決定はcodexを起動しうるため、スキル名の判定を先に行う。  # pyfltr: allow-comment
+    if record is None and getattr(args, "launch", None) is None:
+        missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
+        if missing is not None:
+            return _log_preflight_failure(args, log, "unknown-skill", missing[0], next_action=missing[1])
+    try:
+        candidates: list[tuple[str, str, str]] = (
+            [(record.engine, record.model, record.effort)]
+            if record is not None
+            else _orchestrator.resolve_specs(
+                rerun_action="`atk run-skill`を再実行する",
+                raise_error=True,
+                **({"required_engine": "claude"} if notes is not None else {}),
+            )
+        )
+    except ActionableError as error:
+        return _log_preflight_failure(args, log, "model-config", str(error), next_action=error.next_action)
     if notes is not None:
         if not candidates or any(engine != "claude" for engine, _, _ in candidates):
             return _log_preflight_failure(
@@ -330,11 +336,6 @@ def _dispatch_with_log(
             return _log_preflight_failure(
                 args, log, "isolation-cwd", str(error), next_action="試行領域内の作業ディレクトリを指定する"
             )
-    # 再開と`atk wi submit`の`launch`（同名のスキルが無い作業名）は確かめない。  # pyfltr: allow-comment
-    if record is None and getattr(args, "launch", None) is None:
-        missing = run_skill_lookup.unknown_skill(args.skill, repo_root)
-        if missing is not None:
-            return _log_preflight_failure(args, log, "unknown-skill", missing[0], next_action=missing[1])
     _write_header(log, repo_root=repo_root, args=args)
     try:
         _remove_expired_logs(_state_paths.state_dir() / _LOG_DIRNAME, now=time.time())
