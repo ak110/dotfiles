@@ -279,38 +279,6 @@ def process_loop_configuration_path() -> pathlib.Path:
     return config_file_path()
 
 
-def _reject_unknown_keys(path: pathlib.Path, keys: set[str], allowed: frozenset[str] | set[str]) -> None:
-    unknown = sorted(keys - allowed)
-    if unknown:
-        joined = "、".join(unknown)
-        raise _next_action.ActionableError(
-            f"設定ファイル{path}に受理しないキーがある: {joined}",
-            next_action=f"{path}から該当キー（{joined}）を消し、必要なら`atk config set`で設定し直す",
-        )
-
-
-def _reject_duplicate_shared_keys(path: pathlib.Path, data: Mapping[str, Any]) -> None:
-    shared_path = shared_settings_path()
-    if shared_path is None:
-        return
-    present_shared = set(data) & SHARED_SETTING_KEYS
-    if not present_shared:
-        return
-    if present_shared & set(env_values.SETTING_FILES):
-        disallowed = SHARED_SETTING_KEYS
-    else:
-        from agent_toolkit._atk import git_sync  # pylint: disable=import-outside-toplevel
-
-        disallowed = SHARED_SETTING_KEYS if git_sync.has_remote(shared_path.parent) else env_values.SETTING_FILES
-    duplicated = sorted(key for key in data if key in disallowed)
-    if duplicated:
-        joined = "、".join(duplicated)
-        raise _next_action.ActionableError(
-            f"共有設定を使う環境で、端末設定{path}に共有キーが重複している: {joined}",
-            next_action=f"{path}から該当キー（{joined}）を消し、必要なら`atk config set`で共有側へ設定し直す",
-        )
-
-
 def load_config() -> dict[str, str]:
     path = config_file_path()
     if not path.exists():
@@ -335,7 +303,7 @@ def encode_local_setting(key: str, value: str) -> str | bool:
     return value == "true" if key in AUTO_RESET_KEYS else value
 
 
-def load_config_strict(*, check_shared_duplicates: bool = True) -> dict[str, Any]:
+def load_config_strict() -> dict[str, Any]:
     path = config_file_path()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -351,9 +319,6 @@ def load_config_strict(*, check_shared_duplicates: bool = True) -> dict[str, Any
             f"設定ファイル{path}がJSONのobjectではない",
             next_action=f"{path}をJSONのobjectへ直して再実行する",
         )
-    _reject_unknown_keys(path, set(data.keys()), set(MUTABLE_KEY_DEFAULTS) | {LEGACY_RESET_PERMISSIONS})
-    if check_shared_duplicates:
-        _reject_duplicate_shared_keys(path, data)
     return data
 
 
@@ -369,7 +334,7 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("共有する設定キーだけをJSON objectで指定してください")
-        _reject_unknown_keys(path, set(data.keys()), SHARED_FILE_KEYS)
+        data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
         for key, value in data.items():
             if not isinstance(value, str):
                 raise ValueError(f"{key}は文字列で指定してください")

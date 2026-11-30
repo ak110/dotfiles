@@ -16,7 +16,6 @@ from agent_toolkit import atk
 from agent_toolkit._atk import claude_connection, codex_connection, config_settings, git_sync, usage_refresh
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._common import codex_fast_mode, state_paths, usage_settings
-from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import (
     _config_file,
@@ -46,7 +45,7 @@ def test_claude_stop_bell_is_opt_in_and_local(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out == "false\n"
 
 
-def test_shared_config_reaches_second_clone_and_rejects_local_duplicate(tmp_path, monkeypatch, capsys):
+def test_shared_config_reaches_second_clone_and_local_value_wins(tmp_path, monkeypatch, capsys):
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     first = tmp_path / "first"
     second = tmp_path / "second"
@@ -77,9 +76,7 @@ def test_shared_config_reaches_second_clone_and_rejects_local_duplicate(tmp_path
     assert _main(tmp_path, "config", "temporary", "clear") == 0
     capsys.readouterr()
     _write_config(tmp_path, {"review_model": "claude:sonnet/medium"})
-    with pytest.raises(ActionableError, match="review_model") as raised:
-        config_module.resolve_mutable_setting("review_model")
-    assert raised.value.next_action and "review_model" in raised.value.next_action
+    assert config_module.resolve_mutable_setting("review_model") == "claude:sonnet/medium"
 
 
 @pytest.mark.parametrize("source", [None, "current", "previous", "unavailable"])

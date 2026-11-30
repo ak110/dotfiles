@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from agent_toolkit._atk import claude_connection, config_settings
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.config_support import (
     _CONNECTION_KEYS,
@@ -70,14 +71,16 @@ def test_connection_keys_show_get_set_and_validate(tmp_path, capsys):
         "unknown_custom_key",
     ),
 )
-def test_unknown_and_removed_keys_are_rejected(tmp_path, capsys, key):
+def test_unknown_and_removed_keys_are_ignored_when_loading(tmp_path, capsys, key):
     for arguments in (("get", key), ("set", key, "value")):
         assert _main(tmp_path, "config", *arguments) == 2
         err = capsys.readouterr().err
         assert key in err
     _write_config(tmp_path, {key: "value"})
-    with pytest.raises(_next_action.ActionableError, match=key):
-        config_settings.load_config_strict()
+    assert _main(tmp_path, "config", "show") == 0
+    shared = tmp_path / "atk-config.json"
+    shared.write_text(json.dumps({key: "value", "execute_model": "codex:sol/high"}), encoding="utf-8")
+    assert config_settings.load_shared_settings(shared) == {"execute_model": "codex:sol/high"}
 
 
 def test_fixed_connection_order_and_payg_budget(monkeypatch):
