@@ -4,7 +4,6 @@
 # pylint: disable=protected-access
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -16,7 +15,6 @@ from agent_toolkit._common import mcp_environment
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import _CODEX_HOOK_PREFIX, _basics_plugin_data, _plugin_data
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
-from pytools._internal.codex_plugin_manifests_test_helpers import _quality_root as _quality_root
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
 
@@ -103,12 +101,6 @@ def test_basics_outputs_are_generated_without_claude_dependencies(manifest_root:
     skills = manifest_root / "agent-basics/skills/writing-standards"
     skills.mkdir(parents=True, exist_ok=True)
     (skills / "SKILL.md").write_text("# writing\n", encoding="utf-8")
-    reference = skills / "references"
-    reference.mkdir(exist_ok=True)
-    (reference / "writing.md").write_text(
-        "<!-- portable-quality:start -->\n\n## 基準\n\n本文\n\n<!-- portable-quality:end -->\n", encoding="utf-8"
-    )
-
     subject.sync(manifest_root)
 
     agent = json.loads((manifest_root / subject.BASICS_AGENT_PLUGIN_TARGET).read_text(encoding="utf-8"))
@@ -120,68 +112,6 @@ def test_basics_outputs_are_generated_without_claude_dependencies(manifest_root:
     assert "mcpServers" not in codex
     marketplace = json.loads((manifest_root / subject.MARKETPLACE_TARGET).read_text(encoding="utf-8"))
     assert marketplace["plugins"][0]["source"] == {"source": "local", "path": "./agent-basics"}
-
-
-def test_skill_quality_resources_follow_one_source_and_work_in_single_skill_copy(quality_root: Path) -> None:
-    """共通原本の生成がCodex投影へ届き、スキル単独のコピーでも基準を読める。"""
-    expected_body = "# 日本語の書き方\n\n主体と対象を明示する。\n"
-    expected_paths = {
-        Path(distribution) / "skills" / name / "references/quality-standards.md"
-        for distribution in ("agent-toolkit", "agent-toolkit-codex", "agent-basics")
-        for name in ("alpha", "beta")
-    }
-
-    assert subject.sync(quality_root) is True
-
-    observed = {path.relative_to(quality_root) for path in quality_root.glob("*/skills/*/references/quality-standards.md")}
-    assert observed == expected_paths
-    before = {path: (quality_root / path).read_bytes() for path in expected_paths}
-    assert all(content.decode("utf-8").split("\n\n", maxsplit=1)[1] == expected_body for content in before.values())
-    assert subject.sync(quality_root) is False
-    assert {path: (quality_root / path).read_bytes() for path in expected_paths} == before
-    copied = quality_root / "single-skill"
-    original_skill = Path("agent-toolkit/skills") / "alpha"
-    shutil.copytree(quality_root / original_skill, copied)
-    assert (copied / "references/quality-standards.md").read_bytes() == before[
-        original_skill / "references/quality-standards.md"
-    ]
-    assert not (copied / "writing-standards").exists()
-    assert subject.check(quality_root) is True
-
-    source = quality_root / subject.QUALITY_SOURCE
-    source.write_text(
-        source.read_text(encoding="utf-8").replace("主体と対象を明示する。", "条件と結果を対応付ける。"), encoding="utf-8"
-    )
-    assert subject.check(quality_root) is False
-    assert subject.sync(quality_root) is True
-    for path in expected_paths:
-        assert (quality_root / path).read_text(encoding="utf-8").split("\n\n", maxsplit=1)[1] == (
-            "# 日本語の書き方\n\n条件と結果を対応付ける。\n"
-        )
-
-
-@pytest.mark.parametrize("distribution", ["agent-toolkit", "agent-toolkit-codex", "agent-basics"])
-@pytest.mark.parametrize("kind", ["欠落", "内容差", "余剰"])
-def test_skill_quality_check_reports_every_difference_and_sync_repairs_it(
-    quality_root: Path, distribution: str, kind: str
-) -> None:
-    """原本側と投影側の欠け・内容差・余分を報告し、同期で同じ集合へ戻す。"""
-    subject.sync(quality_root)
-    name = "extra" if kind == "余剰" else "alpha"
-    target = quality_root / distribution / "skills" / name / "references/quality-standards.md"
-    if kind == "欠落":
-        target.unlink()
-    else:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text("別の本文\n", encoding="utf-8")
-    before = target.read_bytes() if target.exists() else None
-
-    assert f"{target.relative_to(quality_root)}: {kind}" in subject.check_diagnostics(quality_root)
-    assert (target.read_bytes() if target.exists() else None) == before
-    assert subject.sync(quality_root) is True
-    assert subject.check(quality_root) is True
-    if kind == "余剰":
-        assert not target.exists()
 
 
 def test_sync_is_deterministic(manifest_root: Path) -> None:

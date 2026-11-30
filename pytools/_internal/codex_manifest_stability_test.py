@@ -19,7 +19,6 @@ def test_generated_manifests_are_identical_across_hash_seeds(host_environ, tmp_p
         codex_plugin_manifests.MARKETPLACE_SOURCE,
         codex_plugin_manifests.HOOKS_SOURCE,
         codex_plugin_manifests.MCP_SOURCE,
-        codex_plugin_manifests.QUALITY_SOURCE,
     ]
     for distribution in ("agent-toolkit", "agent-basics"):
         sources.extend(path.relative_to(root) for path in (root / distribution / "skills").glob("*/SKILL.md"))
@@ -66,7 +65,6 @@ def test_generated_manifests_are_identical_across_hash_seeds(host_environ, tmp_p
                 codex_plugin_manifests.HOOKS_TARGET,
             )
         ]
-        generated_paths.extend(fixture.glob("*/skills/*/references/quality-standards.md"))
         generated_paths.extend(path for path in (fixture / "agent-toolkit-codex").rglob("*") if path.is_file())
         generated = {path.relative_to(fixture).as_posix(): path.read_bytes() for path in generated_paths}
         assert "agent-toolkit-codex/.mcp.codex.json" in generated

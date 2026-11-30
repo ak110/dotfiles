@@ -1,6 +1,7 @@
-"""Claude向け品質資源とAgent Plugins・Codex向け配布物を生成し、生成物との差を検査する。
+"""Agent Plugins・Codex向け配布物を生成し、生成物との差を検査する。
 
 生成器の起動スクリプト`scripts/sync_codex_plugin_manifests.py`と、post-applyの「Codex plugin snapshot の生成」工程が使う。
+pyfltr: allow-comment
 """
 
 import contextlib
@@ -31,13 +32,6 @@ MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 HOOKS_TARGET = Path("agent-toolkit/hooks/hooks.codex.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
 LOCAL_MARKETPLACE = ".local-plugin-marketplace"
-QUALITY_SOURCE = Path("agent-basics/skills/writing-standards/references/writing.md")
-QUALITY_START = "<!-- portable-quality:start -->"
-QUALITY_END = "<!-- portable-quality:end -->"
-QUALITY_FILENAME = "references/quality-standards.md"
-
-QUALITY_SKIPPED_SKILLS = frozenset({"writing-standards"})
-QUALITY_NOTICE = "<!-- writing-standards/references/writing.mdから自動生成。原本を編集して再生成する。 -->\n\n"
 OPTIONAL_TARGETS = frozenset((MCP_CODEX_TARGET, AGENT_MCP_TARGET, HOOKS_TARGET))
 CODEX_ROOT_EXCLUDED = frozenset((Path("plugin.json"), Path("mcp.json")))
 CODEX_ROOT_NOTICE = (
@@ -338,24 +332,6 @@ def _codex_mcp(source: dict[str, Any]) -> dict[str, Any]:
     return projected
 
 
-def _quality_outputs(root: Path) -> dict[Path, str]:
-    source = (root / QUALITY_SOURCE).read_text(encoding="utf-8")
-    if source.count(QUALITY_START) != 1 or source.count(QUALITY_END) != 1:
-        raise ValueError("品質基準の生成範囲は開始と終了の標識を各1件持つ必要がある")
-    _before, _start, after = source.partition(QUALITY_START)
-    body, end, _after = after.partition(QUALITY_END)
-    body = body.strip()
-    if not end or not body.startswith("## "):
-        raise ValueError("品質基準の生成範囲はH2から始まり、終了の標識へ続く必要がある")
-    content = QUALITY_NOTICE + body.removeprefix("#") + "\n"
-    outputs: dict[Path, str] = {}
-    for distribution in ("agent-toolkit", "agent-basics"):
-        for skill in sorted((root / distribution / "skills").glob("*/SKILL.md")):
-            if skill.parent.name not in QUALITY_SKIPPED_SKILLS:
-                outputs[skill.parent.relative_to(root) / QUALITY_FILENAME] = content
-    return outputs
-
-
 def _outputs(root: Path) -> dict[Path, str]:
     plugin = _load(root, PLUGIN_SOURCE)
     basics_plugin = _load(root, BASICS_PLUGIN_SOURCE)
@@ -460,17 +436,11 @@ def _outputs(root: Path) -> dict[Path, str]:
         result[AGENT_MCP_TARGET] = json.dumps(_agent_mcp(shared_source), ensure_ascii=False, indent=2) + "\n"
     if selected:
         result[HOOKS_TARGET] = json.dumps({"hooks": selected}, ensure_ascii=False, indent=2) + "\n"
-    result.update(_quality_outputs(root))
     return result
 
 
 def _existing_outputs(root: Path, expected: dict[Path, str]) -> dict[Path, str]:
-    quality_paths = {
-        path.relative_to(root)
-        for distribution in ("agent-toolkit", "agent-basics")
-        for path in (root / distribution / "skills").glob("*/references/quality-standards.md")
-    }
-    paths = set(expected) | OPTIONAL_TARGETS | quality_paths
+    paths = set(expected) | OPTIONAL_TARGETS
     return {path: (root / path).read_text(encoding="utf-8") for path in paths if (root / path).exists()}
 
 
