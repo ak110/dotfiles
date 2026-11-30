@@ -1,11 +1,9 @@
-"""Claude Codeのplugin cacheに残る旧版ディレクトリを、後継版の導入から猶予期間の経過後に削除する。
+"""Claude Codeのplugin cacheから旧版を削除する。 pyfltr: allow-comment
 
 Claude Codeは`plugin install`と`plugin update`で`<cache>/<marketplace>/<name>/<version>/`を新設するだけで、
 旧版を削除しない。一方、起動中のClaude Codeセッションは起動時に解決した版ディレクトリを
 `hooks.json`と`.mcp.json`の`${CLAUDE_PLUGIN_ROOT}`から参照し続けるため、旧版を即時に削除すると
-そのセッションのhookとMCPが失敗する。そこで後継版の導入から`plugin_cache_versions.GRACE_DAYS`日が経過した版のうち、
-`claude_plugin_references`が稼働中の参照の終了を判定できた版だけを削除する。
-経過日数は削除の候補を選ぶ条件であり、参照の終了を表さない。参照中の版は保持し、参照の終了後の`update-dotfiles`で削除する。
+そのセッションのhookとMCPが失敗する。`claude_plugin_references`が稼働中の参照の終了を判定できた版だけを削除する。
 
 導入時刻には各版の`.claude-plugin/plugin.json`のmtimeを用いる。版ディレクトリ自体のmtimeは
 `uv run`が`.venv`などを作成するたびに更新され、導入時刻を表さないためである。
@@ -15,7 +13,6 @@ Claude Codeは`plugin install`と`plugin update`で`<cache>/<marketplace>/<name>
 import json
 import logging
 import shutil
-import time
 from pathlib import Path
 
 from pytools._internal import claude_common, claude_plugin_references, log_format, plugin_cache_versions, post_apply_outcome
@@ -27,10 +24,6 @@ _INSTALLED_PLUGINS_PATH = claude_common.INSTALLED_PLUGINS_PATH
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
-    """現行版以外の版ディレクトリのうち、後継版の導入から猶予期間を過ぎたものを削除する。
-
-    `installed_plugins.json`を解釈できない場合は何もせず変更なしを返し、版ディレクトリの削除の失敗は失敗と数える。
-    """
     current_paths = _current_install_paths()
     if current_paths is None:
         return post_apply_outcome.PostApplyOutcome()
@@ -47,27 +40,30 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         )
         return post_apply_outcome.PostApplyOutcome()
 
-    deadline = time.time() - plugin_cache_versions.GRACE_DAYS * 86400
     removed = 0
     held = 0
     failures: list[str] = []
     for (marketplace, name), installed in sorted(current_paths.items()):
         plugin_dir = cache_root / marketplace / name
+        if any(_is_link_like(directory) for directory in (plugin_dir, plugin_dir.parent)):
+            continue
         with claude_plugin_references.cache_lock(plugin_dir):
             try:
                 refreshed = _current_install_paths()
                 if refreshed is None:
                     continue
                 installed = refreshed.get((marketplace, name), set())
+                if not installed:
+                    continue
                 for current in installed:
                     if current.is_relative_to(cache_resolved):
                         claude_plugin_references.mark_current(current)
+                retired = _retired_versions(plugin_dir, installed)
             except OSError as error:
                 failures.append(f"現行版の保持者記録を失効できないため {marketplace}/{name} を保持: {error}")
                 continue
-            expired = _expired_versions(plugin_dir, installed, deadline)
-            processes = claude_plugin_references.scan() if expired else ()
-            for version_dir in expired:
+            processes = claude_plugin_references.scan() if retired else ()
+            for version_dir, _successor_at in retired:
                 reasons = claude_plugin_references.holding_reasons(processes, version_dir, retired=True)
                 if reasons:
                     held += 1
@@ -145,12 +141,12 @@ def _current_install_paths() -> dict[tuple[str, str], set[Path]] | None:
     return result
 
 
-def _expired_versions(plugin_dir: Path, installed: set[Path], deadline: float) -> list[Path]:
+def _retired_versions(plugin_dir: Path, installed: set[Path]) -> list[tuple[Path, float]]:
     try:
         candidates = [child for child in plugin_dir.iterdir() if not _is_link_like(child) and child.is_dir()]
-    except OSError:
+    except FileNotFoundError:
         return []
-    return plugin_cache_versions.expired(candidates, installed, deadline, ".claude-plugin/plugin.json")
+    return plugin_cache_versions.retired(candidates, installed, ".claude-plugin/plugin.json")
 
 
 def _remove_version_dir(version_dir: Path, cache_resolved: Path) -> bool:
