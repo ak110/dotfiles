@@ -22,6 +22,7 @@ from agent_toolkit._atk.wi.add_reports import (
     has_synced_run_report,
     print_deferral_candidates,
     print_draft_openings,
+    saving_dry_run_output,
 )
 from agent_toolkit._atk.wi.add_validation import (
     _RESERVED_FRONTMATTER_KEYS,
@@ -633,6 +634,7 @@ __all__ = [
     "resolve_add_target",
     "parse_entry_message",
     "print_draft_openings",
+    "saving_dry_run_output",
     "print_deferral_candidates",
     "compare_draft_openings",
     "_parse_leading_frontmatter",

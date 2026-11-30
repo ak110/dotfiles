@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import pathlib
 import subprocess
@@ -580,6 +581,11 @@ def _print_cooldown_result(content: str) -> None:
 
 
 def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
+    with _add.saving_dry_run_output() if args.dry_run else contextlib.nullcontext():
+        _cmd_edit(args, private_notes)
+
+
+def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if args.dry_run:
         if args.append or args.cooldown_until is not None:
             args.subparser.error("--dry-runは--appendおよび--cooldown-untilと併用できません。")
