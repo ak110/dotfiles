@@ -5,7 +5,9 @@
 ## 作業ツリーの準備
 
 1. 恒久的な作業ツリーと、検証後に回収する複製を分ける。
-   - 回収予定の検証用複製は、managed-tempの一時ルート直下に`mktemp -d '<一時ルート>/<用途>-XXXXXXXX'`で作った領域へ`git worktree add --detach`で作る。
+   - 回収予定の検証用複製は、managed-tempの一時ルート直下に`mktemp -d '<一時ルート>/<用途>-XXXXXXXX'`で領域を作り、その中へ`atk trial-worktree create`で作る。
+     引数は`<領域>/<名前> --repo <複製元> --base <完全OID>`とし、返された`id`を回収まで控える。
+     裸の`git worktree add`で作ると、中断や担当の終了の後に所有と処分条件が分からず残る。
      通常のファイルコピーで複製すると、内部の`.claude/worktrees/`や`.venv`まで実容量で複製してしまう。
    - 一時複製でWindowsの更新を最後まで試す場合は、`.claude/skills/develop-dotfiles/references/verification-publishing.md`「Windowsの更新を最後まで試す」を使う。
    - 回収予定の領域ではローカルの依存の同期だけを行い、Git hookとテンプレートは既存の設定を使う。
@@ -37,4 +39,7 @@
    - worktreeのコードから`agents_server`を直接起動する確認では、起動元とその子に専用の状態領域を渡す。
      Linuxは`XDG_STATE_HOME`、Windowsは`LOCALAPPDATA`を`managed-temp`内の専用ディレクトリの絶対パスに設定する。
      通常の委譲の世代登録簿を使わない。
-5. 作業を終え、起動したプロセスが終了したら、`git worktree remove`と`rm -r -- <作成した絶対パス>`で一時領域を回収する（原則7、`agent-basics:quality-principles/references/ownership.md`）。
+5. 作業を終え、起動したプロセスが終了したら、`atk trial-worktree finish <id> --expected-path <作成先>`で複製を回収する。
+   空になった領域は`rm -r --`で回収する（原則7、`agent-basics:quality-principles/references/ownership.md`）。
+   無視対象の生成物（`.venv`など）は一緒に捨てる。
+   検証のために加えた変更や合成コミットを捨てる時だけ`--discard`を付け、保持された時は返された理由を解消して再実行する。

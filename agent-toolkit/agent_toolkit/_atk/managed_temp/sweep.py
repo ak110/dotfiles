@@ -551,6 +551,7 @@ def _clean_finished_work(
     area: pathlib.Path,
     *,
     has_git: bool,
+    trials: frozenset[pathlib.Path],
     recorded_sessions: typing.Callable[[], dict[pathlib.Path, str]],
     references: typing.Callable[[], list[pathlib.Path] | None],
     failed: list[tuple[pathlib.Path, str]],
@@ -600,7 +601,8 @@ def _clean_finished_work(
             children.clear()
             try:
                 marker = directory / ".git"
-                if directory == area or paths.is_link(marker.lstat()):
+                # 登録した試行は所有と処分条件を持つ試行の判定だけで回収する。  # pyfltr: allow-comment
+                if directory == area or directory in trials or paths.is_link(marker.lstat()):
                     continue
                 metadata = directory.lstat()
                 if (gitdir := git_cleanup.registered_gitdir(marker, area)) is None or not unused(directory, metadata):
@@ -671,6 +673,7 @@ def _reclaim_space(
     after_daily_sweep: bool,
     caches_only: bool,
     times: CleanupTimes,
+    trials: frozenset[pathlib.Path] | None,
 ) -> SpacePressure | None:
     try:
         usage = _disk_usage(temp_root)
@@ -762,7 +765,8 @@ def _reclaim_space(
                 removed = (
                     _clean_finished_work(
                         child,
-                        has_git=scope == _ReclaimScope.WORKTREE_CONTENTS,
+                        has_git=scope == _ReclaimScope.WORKTREE_CONTENTS and trials is not None,
+                        trials=trials or frozenset(),
                         recorded_sessions=recorded_sessions,
                         references=references,
                         failed=failed,
@@ -874,9 +878,10 @@ def _sweep_locked(
     deleted: list[pathlib.Path] = []
     failed: list[tuple[pathlib.Path, str]] = []
     permission_candidates: list[pathlib.Path] = []
+    trials = _retry_trials(state_root, deleted, failed)
     if daily:
         _daily_sweep(
-            temp_root, state_root, now_ns, cutoff_ns, protected_sessions, times, deleted, failed, permission_candidates
+            temp_root, state_root, now_ns, cutoff_ns, protected_sessions, times, deleted, failed, permission_candidates, trials
         )
     pressure = None
     if pressure_due:
@@ -891,6 +896,7 @@ def _sweep_locked(
             after_daily_sweep=daily,
             caches_only=caches_only,
             times=times,
+            trials=trials,
         )
     if failed and deleted:
         # 再生成物の回収に失敗しても、続く期限・空き容量の掃引で親ごと回収できれば対処は不要。
@@ -905,6 +911,16 @@ def _sweep_locked(
     return SweepResult(deleted, tuple(failed), pressure, candidates)
 
 
+def _retry_trials(
+    state_root: pathlib.Path, deleted: list[pathlib.Path], failed: list[tuple[pathlib.Path, str]]
+) -> frozenset[pathlib.Path] | None:
+    try:
+        from agent_toolkit._atk.managed_temp import trial_worktree  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        return None
+    return trial_worktree.sweep_locked(state_root, deleted, failed)
+
+
 def _daily_sweep(
     temp_root: pathlib.Path,
     state_root: pathlib.Path,
@@ -915,6 +931,7 @@ def _daily_sweep(
     deleted: list[pathlib.Path],
     failed: list[tuple[pathlib.Path, str]],
     permission_candidates: list[pathlib.Path],
+    trials: frozenset[pathlib.Path] | None,
 ) -> None:
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
@@ -938,7 +955,8 @@ def _daily_sweep(
                 deleted.extend(
                     _clean_finished_work(
                         child,
-                        has_git=has_git,
+                        has_git=has_git and trials is not None,
+                        trials=trials or frozenset(),
                         recorded_sessions=recorded_sessions,
                         references=references,
                         failed=failed,
