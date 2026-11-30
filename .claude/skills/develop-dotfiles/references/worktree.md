@@ -38,30 +38,3 @@
      Linuxは`XDG_STATE_HOME`、Windowsは`LOCALAPPDATA`を`managed-temp`内の専用ディレクトリの絶対パスに設定する。
      通常の委譲の世代登録簿を使わない。
 5. 作業を終え、起動したプロセスが終了したら、`git worktree remove`と`rm -r -- <作成した絶対パス>`で一時領域を回収する（原則7、`agent-basics:writing-standards/references/quality-principles-ownership.md`）。
-
-### PyrightがPython環境を解決できない時
-
-NodeからのPython環境照会に失敗すると、導入済みの依存にもimportの診断が出る。
-`--pythonpath`だけではその照会を省けない。
-Pyrightの実行が許可され、対象worktreeに同期済みで利用を許可された`.venv`がある時に限り、禁止された照会を再試行せず、次の一時設定で依存先を明示する。
-
-1. `pyproject.toml`の`[tool.pyright]`をJSONへ写し、managed-tempに`.json`ファイルとして保存する。
-   元の設定や対象ファイルは編集しない。
-2. `extraPaths`と`ignore`はworktree基準の絶対パスにする。
-   `include`と`exclude`は一時設定からの相対パスに付け替える。
-   globは展開せず保つ。
-   元の`include`が省略されている時はworktreeのルートを指定し、`exclude`には元の設定に加えてPyrightが元のルートに適用する既定パターン（`--verbose`の`Auto-excluding`）も含める。
-   元の既定のimport探索を保つため、`executionEnvironments`が無ければworktreeの絶対パスを`root`とする要素を指定する。
-   `stubPath`の指定がなくworktreeに`typings`がある時は、その絶対パスを`stubPath`に指定する。
-   元の設定と一時設定の各パスを同じ基点で比べる。
-   対象範囲とプロジェクト内のimport探索先を保てない時は、一時設定では実行しない。
-3. `venvPath`をworktreeの絶対パス、`venv`を`.venv`、`pythonVersion`を`.python-version`のメジャー・マイナー版にする。
-4. worktreeのルートで`UV_NO_SYNC=true uv run --frozen pyright --project '<一時設定の絶対パス>' --verbose '<検査対象のPythonファイル1件>'`を実行し、環境を確認する。
-   Pyrightが起動しなければ未実施とする。
-   起動したら、指定したPython版とworktreeの`.venv`の`site-packages`が使われ、環境照会の失敗が出ていないことを詳細出力で確認する。
-   環境を解決できなければ、コマンドと診断を記録し、合否を付けず検証未完了とする。
-5. 環境を解決できたら、同じworktreeで`UV_NO_SYNC=true uv run --frozen pyfltr run --no-fix --commands=pyright --pyright-args='--project "<一時設定の絶対パス>"'`を実行する。
-   元の検証で対象パスを指定していた時は同じパスを渡す。
-   pyfltrは`--outputjson`を付けるため、Pyrightの`--verbose`と併用できない。
-   `--verbose`は前の環境確認だけに使う。
-   正しい環境で診断が出た場合は、importに関するものも不合格として修正する。

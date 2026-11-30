@@ -33,7 +33,7 @@ _ROLE_GENERATORS = {
     "scripts/sync_generated_files.py": {"sync_input_contracts", "sync_return_contracts", "sync_quality_principles"},
     _TOOLKIT + "_common/task_documents.py": {"require_role_document", "launch_contract_documents", "input_contract_body"},
 }
-_REFERENCE_DEFINITIONS = frozenset({"_test_helpers.py", "pytools/_internal/repository_references.py", "pyproject.toml"})
+_REFERENCE_DEFINITIONS = frozenset({"_test_helpers.py", "pytools/_internal/repository_references.py"})
 _HELP_CHANGE = re.compile(r"\b(add_parser|add_subparsers|register_subcommand|help_text)\b|\bhelp\s*=|--help")
 _STOP_CHANGE = re.compile(r"\.(?:kill|terminate|stop_owned_process|reclaim_processes|reclaim_unreaped)\b|\btimeout\s*=")
 
@@ -197,10 +197,6 @@ def _diff_contracts(root: pathlib.Path, base: str, names: Mapping[str, str]) -> 
     changes = re.split(r"^diff --git ", patch, flags=re.MULTILINE)[1:]
     if len(names) != len(changes):
         raise ValueError("統合候補の変更ファイルと差分の対応を確定できない")
-    pyproject = root / "pyproject.toml"
-    pyright_paths = (
-        repository_references.pyright_literal_paths(pyproject.read_text(encoding="utf-8")) if pyproject.is_file() else []
-    )
     found: set[tuple[str, str]] = set()
     for name, change in zip(names, changes, strict=True):
         path = pathlib.PurePosixPath(name)
@@ -239,9 +235,7 @@ def _diff_contracts(root: pathlib.Path, base: str, names: Mapping[str, str]) -> 
             found.add((_REFERENCE_TEST, "reference-check-definition"))
         if repository_references.is_reference_source(path) and repository_references.mentions_reference(text):
             found.add((_REFERENCE_TEST, "repository-references"))
-        if re.search(r"^deleted file mode ", change, flags=re.MULTILINE) and repository_references.is_reference_target(
-            name, pyright_paths
-        ):
+        if re.search(r"^deleted file mode ", change, flags=re.MULTILINE) and repository_references.is_reference_target(name):
             found.add((_REFERENCE_TEST, "reference-target-removed"))
         if path.suffix in {".py", ".js", ".ts", ".ps1", ".sh"} and re.search(r"[^\x00-\x7f]", text):
             found.add((_TERM_TEST, "tracked-terminology"))

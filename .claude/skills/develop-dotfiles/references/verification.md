@@ -61,7 +61,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
   該当節は「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」である。
 - 合成後に必要な横断テストは、`scripts/pyfltr_precommit.py --consumer-tests --against <統合先の完全OID> <変更ファイル...>` の `cross_contracts` を通常の利用側に加える。
   `type_checks`には署名を変えた基底メソッドを上書きする派生実装のパスが入る。
-  テストの補助ファイルも含め、`pyright`の対象に加える。
+  テストの補助ファイルも含め、`ty`の対象に加える。
   規範の記録と時刻の不変条件、CLI登録・ヘルプ、Markdownの参照、追跡する語句、子プロセスの終了を、該当する差分に限って確かめる。
   リポジトリを走査するテストは、各テストと選定器が共有する走査範囲に変更がある場合に加える。
   変更した追跡ファイルを直接読むテストは、対象のパスを静的に特定できれば必ず加える。
@@ -124,8 +124,8 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 2. 必要な生成物の更新を終えてpushするHEADを確定してから、そのHEADで実行する検証を`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI」で選び直す。
    以降の手順の成功だけを受理の根拠とし、HEADが変わったら影響を受けた検証を選び直す。
    複数群を合わせた候補は、単一レーンでも[検証コマンドの実行](verification-execution.md#検証コマンドの実行)の合成版の手順を使う。
-   単一の変更でも、公開する候補と比較元の差分から直接読む試験と`pyright`の対象となる派生実装を選ぶ。
-   候補push前に、記録にあるHEADと基点の完全OIDが送る候補の組と一致し、必須の試験と`pyright`が成功したことを検収する。
+   単一の変更でも、公開する候補と比較元の差分から直接読む試験と`ty`の対象となる派生実装を選ぶ。
+   候補push前に、記録にあるHEADと基点の完全OIDが送る候補の組と一致し、必須の試験と`ty`が成功したことを検収する。
    予定argvだけ、旧HEAD（内容が同じ場合を含む）、異なる基点、必要な試験の一部だけの結果は受理しない。
    一致する`atk lane integrate`の証拠は再利用する。
    証拠が無いか一致しなければ候補を送らず、同じ組で検証し、失敗は是正後の候補で確かめ直す。
@@ -157,9 +157,11 @@ push前の検証は`agent-toolkit:atk-mode/playbooks/publish.md`「検証とCI�
 4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、認可済みの候補branchの既存CIで、公開branchへ反映する前にWindows側を確かめる。
    Linuxで模した判定値と実Windowsの保証の分け方は`agent-basics:writing-standards/references/testing.md`「プラットフォーム分岐の検証」に従い、Linuxで完全に観測できる変更はローカルの検証と通常のCIで終える。
 
-CIの`python-lint (3.15)`はPylintとその他のlintの両jobの成功を集約する。
-Pylintは`pyfltr ci --commands=pylint`で実行する。
+CIの`python-lint (3.15)`は循環importを調べるジョブとその他のlintを実行するジョブの両方が成功したときに成功する。
+`pyfltr ci --commands=pylint`は全対象をまとめてPylintに渡し、循環importだけを調べる。
+`make test`も同じPylint設定を使い、`make format`（`pyfltr fast`）はPylintを実行しない。
 その他は`pyfltr ci --disable=pylint,pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types`で実行する。
+Pythonの型は`ty`と`mypy`で確かめる。
 Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`で3分割した`pytest-toolkit (3.15, 1/3)`〜`(3.15, 3/3)`が担う。
 必須checkの`pytest-toolkit (3.15)`が全分割の成功を集約する。
 これらは最低Git 2.34.1で、skills配下と横断不変条件も含めて各テストを1回実行する。

@@ -140,7 +140,6 @@ SCANS: dict[str, dict[str, Scan]] = {
         "search-skills": Scan(tuple(f"agent-toolkit/skills/{skill}" for skill in BASICS_SEARCH_SKILLS), names_only=True),
     },
     "markdown_link_anchor_invariant_test.py": {"source": Scan(names=("*.md",), mode="tracked")},
-    "pylint_suppressions_invariant_test.py": {"source": Scan(names=("*.py",), mode="tracked")},
     "pytest_fixture_registration_invariant_test.py": {
         "names": Scan(names=("*conftest.py",), mode="tracked-and-untracked", names_only=True),
         "source": Scan(("", "agent-toolkit"), ("conftest.py",), recursive=False),

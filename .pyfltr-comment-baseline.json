@@ -10755,9 +10755,6 @@
   "project_norm_spec_invariant_test.py": {
     "`pyproject.toml`の`プロジェクト規範の指定`の条件が、`edit-dotfiles-norms`の規範と同じ対象範囲を持つことを確かめる。 `atk run-script pick-wi-check`は設定の条件だけを消費するため、スキルが定める規範の範囲と設定が一致しないと、 スキルの手順で書くべき指定の欠落を選定時に検出しなくなる。設定の削除、条件の縮小、スキル側の範囲の変更を このテストの失敗として検出する。設定と規範の双方を読むため、両者を包含するリポジトリ直下へ置く。": 1
   },
-  "pylint_suppressions_invariant_test.py": {
-    "Pylintの抑止指定に関するリポジトリ全体の契約テスト。": 1
-  },
   "pytest_fixture_registration_invariant_test.py": {
     "fixture登録を収集順から切り離すため、conftestの配置と共通登録を検査する。 pytestがディレクトリのcollectorを再生成すると下位conftestのfixtureが失われるため、 明示要求型もagent_toolkit._testing.pytest_pluginへ置く。": 1
   },

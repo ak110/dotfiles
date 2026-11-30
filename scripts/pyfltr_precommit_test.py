@@ -364,7 +364,7 @@ def test_review_static_uses_only_existing_committed_changes(
         assert argv[1:3] == ["ci", "--disable"]
         excluded = set(argv[3].split(","))
         assert {"pytest", "ruff-format"} <= excluded
-        assert {"pyright", "ruff-check"}.isdisjoint(excluded)
+        assert {"ty", "ruff-check"}.isdisjoint(excluded)
         assert argv[-1:] == [str(renamed)]
     else:
         failed = change not in {"delete", "unchanged"}

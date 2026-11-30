@@ -33,7 +33,7 @@ _QUERY_TIMEOUT_SECONDS = 60
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 _REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
 
-_OVERRIDE_CHECK = "pyright"
+_OVERRIDE_CHECK = "ty"
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
 _NON_NARROWING_FLAGS = frozenset(
     {

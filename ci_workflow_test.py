@@ -4,8 +4,9 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 import pytest
 import yaml
@@ -156,51 +157,20 @@ def test_python_jobs_separate_responsibilities(workflow_data: dict[str, object])
     assert cached == ["python-lint"]
 
 
-def test_pylint_partitions_file_checks_and_propagates_failures(workflow_data: dict[str, object], tmp_path: Path) -> None:
+def test_pylint_checks_cycles_in_one_unpartitioned_job(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["pylint"])
-    assert workflow_mapping(job["strategy"]) == {
-        "fail-fast": "false",
-        "matrix": {
-            "scope": "${{ fromJSON(needs.common-ci-owner.outputs.owns == 'true' && "
-            '\'["runtime","remaining","cross-module"]\' || \'["skip"]\') }}'
-        },
-    }
-    step = next(step for step in workflow_steps(job) if step.get("name") == "Python 3.15 Pylint")
-    stub = tmp_path / "pyfltr"
-    stub.write_text('#!/bin/bash\nprintf "%s\\0" "$@"\nexit 71\n', encoding="utf-8")
-    stub.chmod(0o755)
+    assert "strategy" not in job
+    (step,) = (step for step in workflow_steps(job) if "pyfltr ci" in str(step.get("run", "")))
+    assert step["run"] == "pyfltr ci --commands=pylint"
+    assert step["if"] == _OWNS
 
-    def run(scope: str) -> list[str]:
-        result = subprocess.run(
-            ["bash"],
-            cwd=tmp_path,
-            env={**os.environ, "PATH": os.pathsep.join((str(tmp_path), os.environ["PATH"])), "PYLINT_SCOPE": scope},
-            input=str(step["run"]).encode(),
-            check=False,
-            capture_output=True,
-            timeout=10,
-        )
-        assert result.returncode == 71, result.stderr
-        return result.stdout.decode().rstrip("\0").split("\0")
-
-    omitted = []
-    for scope in ("runtime", "remaining"):
-        runner, command, flags = run(scope)
-        assert (runner, command) == ("ci", "--commands=pylint")
-        path_filter, cyclic = flags.removeprefix("--pylint-args=").split()
-        assert cyclic == "--disable=cyclic-import"
-        pattern = PureWindowsPath(path_filter.removeprefix("--ignore-paths="))
-        omitted.append(re.compile(str(pattern).replace("\\", "\\\\") + "|" + pattern.as_posix()))
-    for path, runtime in (
-        ("scripts/ci_copy_diagnostic.py", False),
-        ("agent-toolkit/agent_toolkit/_atk/wi/cli.py", True),
-        ("agent-toolkit/agent_toolkit/_agents_server/service.py", True),
-        ("agent-toolkit/agent_toolkit/_hooks/stop.py", True),
-        ("agent-toolkit/agent_toolkit/_common/session_state.py", False),
-    ):
-        for location in (path, f"/__w/dotfiles/dotfiles/{path}"):
-            assert [pattern.match(location) is None for pattern in omitted] == [runtime, not runtime], location
-    assert run("cross-module") == ["ci", "--commands=pylint", "--pylint-args=--disable=all --enable=cyclic-import"]
+    tools = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
+    messages = tools["pylint"]["messages control"]
+    assert messages == {"disable": ["all"], "enable": ["cyclic-import"]}
+    pyfltr = tools["pyfltr"]
+    assert pyfltr["pylint"] is True
+    assert pyfltr["pylint-fast"] is False
+    assert pyfltr["pylint-pydantic"] is False
 
 
 @pytest.mark.parametrize(
