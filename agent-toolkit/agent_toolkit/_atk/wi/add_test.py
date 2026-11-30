@@ -19,7 +19,7 @@ from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 @pytest.mark.parametrize("short", [False, True])
 @pytest.mark.parametrize(
-    "case", ["upstream", "advanced", "missing-upstream", "local", "other-repo", "other-branch", "other-line"]
+    "case", ["upstream", "rewound", "missing-upstream", "local", "other-repo", "other-branch", "other-line"]
 )
 def test_draft_base_is_checked_on_dry_run_and_add(tmp_path, capsys, monkeypatch, case, short):
     notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
@@ -85,15 +85,15 @@ def test_draft_base_is_checked_on_dry_run_and_add(tmp_path, capsys, monkeypatch,
     assert add(["--dry-run"]) == 0
     assert not tuple(notes.rglob("*.md"))
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == older
-    if case == "advanced":
+    if case == "rewound":
         git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", older)
         assert add([]) == 1
         err = capsys.readouterr().err
-        assert "起草の基点が取得済みの宛先refと一致しない" in err
+        assert "起草の基点が取得済みの宛先refの祖先でない" in err
         assert "--force" in err
         assert not tuple(notes.rglob("*.md"))
         assert add(["--force"]) == 0
-        assert "起草の基点が取得済みの宛先refと一致しない" in capsys.readouterr().err
+        assert "起草の基点が取得済みの宛先refの祖先でない" in capsys.readouterr().err
         (saved,) = notes.rglob("*.md")
         assert f"target_commit: {base}" in saved.read_text(encoding="utf-8")
     else:

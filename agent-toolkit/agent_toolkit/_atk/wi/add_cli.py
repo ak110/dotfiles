@@ -246,9 +246,10 @@ def _cmd_add(
                     validate_retrospective_report(
                         private_notes, body, {"scope": add.item_scope(frontmatter, args.scope), "target_repo": item_repo}
                     )
+            advance = None
             if draft_basis is not None:
                 _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, resolved_branch)
-                draft_basis.verify(resolved_branch)
+                advance = draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
             preview_retries = (
                 namespace is not None
                 and args.type == WI_TYPE_AWI
@@ -293,6 +294,11 @@ def _cmd_add(
             )
             for key, name in key_names.items():
                 print(f"  原稿キー: {key} → {name}")
+            if advance is not None and args.type == WI_TYPE_AWI:
+                for index, (_, body) in enumerate(parsed_messages):
+                    print(f"  登録時に照合しなかった変更を書き添えた本文（{index + 1}件目の原稿）:")
+                    for line in advance.annotate(body).strip("\n").split("\n"):
+                        print(f"    {line}" if line else "")
             for message in messages:
                 warn_prevention_coverage(message, entry_type=args.type)
             _outcome.report_success("投入前の検証が成立した（--dry-runのため保存していない）")
