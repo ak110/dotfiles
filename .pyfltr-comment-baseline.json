@@ -4402,19 +4402,6 @@
     "CI失敗の監視は登録した系統ごとにブランチを照会し、起票するAWIは失敗した系統を宛先に持つ。": 1,
     "ローカルのbareリポジトリをoriginにしたまま、repository識別子だけをURL形にそろえる。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/wi/bulk.py": {
-    "`atk wi`の状態遷移コマンドが`--all`指定時に行う候補選定・確認・確認後の一致判定を提供する。 候補の選定、一覧表示、確認および確認済み記録との一致判定は操作によらず共通である。 操作ごとに変わるのは遷移元状態集合、メッセージの操作名、および確定した候補へ適用する処理だけとする。 適用処理は呼び出し側が`apply_fn`で渡す。状態遷移の適用は`mutations/transitions.py`が持つため、 本モジュールからそのモジュールをimportすると循環参照になるためである。": 1,
-    "remote同期後の候補を確認済み記録と突合し、内容が変わらない項目だけへ適用する。 同期後に新規出現した項目は確認を経ていないため対象にしない。 確認済みでも状態移動・本文変更・消失で記録と一致しなくなった項目は対象から外し、標準出力へ報告する。": 1,
-    "ロック保持下で候補を削除し、単一commit・pushへまとめる。": 1,
-    "対象リポジトリの候補を一覧表示し、確認後に一括でその操作を適用する。 `skip_pull`が真の場合は候補選定・一覧表示・確認をローカル状態で行う。 適用の直前は`skip_pull`によらずremote同期し、確認済みで内容が変わらない項目だけへ適用する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/bulk_test.py": {
-    "`--skip-pull`が選定・確認をローカル状態で行い削除直前だけ同期する挙動を検証する。": 1,
-    "`--yes`併用時も削除直前に1回同期し、同期後に変化した項目を削除しない。": 1,
-    "`atk wi rm --all`の公開CLI契約を検証する。": 1,
-    "一括削除と個別削除の引数制約を検証する。": 1,
-    "不足または排他的な引数の組合せを環境初期化前に拒否する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/wi/cli.py": {
     "`--all`とフィルター系引数を受理する状態遷移サブコマンド。": 1,
     "`atk wi add`の`--batch`併用制約を検証し、種別を指定しない場合の値を確定する。 `--type`を省略した場合は`None`を設定することで、`--batch`との併用判定で明示指定 （`--type=awi`を含む）を区別する。検証後に通常のadd処理が省略時に使う`awi`へ正規化する。": 1,
@@ -4656,10 +4643,6 @@
     "旧パス形の保存値は対応するパス形・URL形のどちらとも一致する。": 1,
     "解決不能な保存値は不一致としてTraceback無しのexit 2で拒否する。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/wi/mutations/result_commits.py": {
-    "全対象の変換と割当を確定してから保存する。途中で失敗しても再実行は同じ変換になる。": 1,
-    "指定AWIの処理結果へ対応表を適用し、排他・commit・pushを行い、保存本文との一致を確かめる。 計画の追記前に呼ぶ。push失敗後の再実行は滞留commitのpushから再開する。 対応表に無いcommitと採否・日時・メモを保持し、分割先はAWIごとの割当を使う。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/wi/mutations/targets.py": {
     "同一ディレクトリの一時ファイルから置換してUTF-8本文を原子的に保存する。": 1
   },
@@ -4679,9 +4662,6 @@
     "return-to-inboxサブコマンド: processingからinbox/へ戻しcommit・push。 保留判定でprocessing化済みの対象を未処理状態へ戻す用途で使う （`agent-toolkit:atk-mode/playbooks/process-wi-additions.md`「処理対象WIの追加」参照）。 位置引数の重複は`_wi_filenames.dedup_positional_filenames`で除去し、除去件数が0より大きい場合は警告する。": 1,
     "個別指定と同じ内容検証を適用の直前へ置く。`--cooldown-days`の対象種別の制約もここが判定する。": 1,
     "状態遷移オプション間の制約を検証する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions_bulk_test.py": {
-    "個別指定と一括指定の併用制約を公開CLIで引数を受け取る際に拒否する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/mutations/transitions_start_processing_test.py": {
     "エージェント環境の`atk wi hold`は、別セッションが処理中の項目を`--state`なしで保留しない。 保留を経由した本文置換は処理中のセッションへ届かず、`unhold`で`inbox`へ戻るため、移さずに非0で終え、 処理中の項目の扱いと自セッションの保留に使う`--state=processing`を案内する。": 1
@@ -7219,23 +7199,6 @@
     "種別を追加したら本表へ行を加える。表に無い種別があると`test_plan_bundle_kinds_cover_all_suffixes`が失敗する。": 1,
     "計画バンドルの種別定義（`_plan/bundle_kinds.py`）を検証する。": 1
   },
-  "agent-toolkit/agent_toolkit/_plan/commit_mapping.py": {
-    "`--rewrite-map`が受け取る旧OIDから新OIDへの対応表を読み、形式を確かめて返す。 対応表は旧OIDをキー、新OIDを値とする非空のJSONオブジェクトで、OIDは7文字以上の短縮OIDか完全OIDとする。 `plan-progress`の対応記録の更新と計画の対応記録の書換えが同じ形式を使う。 読めない場合は、計画ファイルや証拠の失敗と区別できるよう、その引数の値を読めなかったことを理由へ書く。": 1,
-    "first-parentだけを辿り、取り込んだ他レーンのcommitは割り当てない。": 1,
-    "mergeの再実行差分がある場合だけ競合解消の実装として記録する。": 1,
-    "対象AWIの現在の実装commit集合を取得時点で一意な長さの短縮OIDで返し、不足があれば推測せず失敗する。": 1,
-    "最低対応Gitでも、接続mergeと競合解消・追加編集を区別する。 --remerge-diffはGit 2.36以降なので、元repoのindex・HEAD・作業ファイルへ触れずにmergeを再現する。 objectはalternatesで参照し、作業用repoと展開したファイルは判定後に回収する。": 1,
-    "現在のHEADのfirst-parent履歴上の未記録の区間を記録するイベントを返す。 `revision`は区間の末尾を指し、前HEADから区間の末尾までのfirst-parentを辿り、通常commitと競合解消を持つmergeを記録する。": 1,
-    "短縮OIDか完全OIDを対象worktreeでcommitの完全OIDへ解決する。 完全OIDはobjectが失われた旧commitの記録とも比べられるよう、そのまま返す。 短縮OIDはcommitとして一意に解決できなければ失敗する。重複判定用の`allow_missing`では、 解決できない保存済みOIDを先頭一致で比べるため、その値を保持する。": 1,
-    "計画または引き継ぎ記録と同じstemの対応記録ファイルへ実装commitとAWIの対応を保存し、現在の対応を取得する。 対応記録ファイル（`<stem>.wi-commits.jsonl`）は1回の記録を1行のJSONオブジェクトで持ち、commitは記録時に 対象worktreeで一意な長さの短縮OIDで保持する。記録済みの値と入力の値は、比べる前に対象worktreeで完全OIDへ解決する。 読み取り互換として、計画または引き継ぎ記録の本文に残る`wi-commits`コメントも対応記録ファイルの記録より前に適用する。": 1,
-    "読み取り互換の本文コメントの形へ記録を変換する。テストで旧形式の記録を作成するために使う。": 1
-  },
-  "agent-toolkit/agent_toolkit/_plan/commit_mapping_test.py": {
-    "WI対応のないcommitを含むrebaseでは、記録済み旧OIDだけの対応表で継承し、記録外OIDと記録済みOIDの欠落を失敗にする。 この旧形式の内部操作は、公開history-compareが返す範囲全体のうち対応記録を持つ旧OIDだけを受け取る。 記録外OIDを含めると対応を確定できず失敗し、記録済み旧OIDが対応表に無いと終了前の取得が失敗する。": 1,
-    "両親のどちらかを選ぶ競合解消も記録し、自動統合と元indexの変更は混入させない。": 1,
-    "存在しない短縮OIDと複数のcommitに一致する短縮OIDは、誤ったcommitを返さずに失敗する。": 1,
-    "対象名と補完操作を伴う失敗を返し、推測した対応を返さない。": 1
-  },
   "agent-toolkit/agent_toolkit/_plan/creation_times.py": {
     "`path`をロックファイルとしてプロセス間の排他ロックを保持する。": 1,
     "インデックスの更新時は必ず同じロックを保持するため、冒頭で読み込んだ内容へ直接反映できる。": 1,
@@ -9233,9 +9196,6 @@
     "隔離した実CLIで旧住所の未取得から編集・一覧・処理開始・完成条件取得まで進む。": 1,
     "非書込の未列挙と必要最小限の重なり記録で、生成・合流・統合状態を保存する。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/get_plan_commits.py": {
-    "計画または引き継ぎ記録のMarkdownを入力し、AWIごとの現在の実装commitを短縮OIDのJSON Linesで取得する。 位置引数はMarkdownであり、同じstemのJSONLは対応データの保存先である。 対象worktreeの絶対パスを必須の`--worktree`で指定する。 `--awi`は省略でき、省略時は計画の関連WI全件（引き継ぎ記録では`--allowed-awi`全件）を取得する。 引き継ぎ記録では`--handoff`と、その記録の対象AWI全件の`--allowed-awi`も渡す。 取得は記録を変更せず、`--completed-step`と`--result`は不要である。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/improvement_intake.py": {
     "受付結果と処置をJSONで返す。失敗時は記録の成功を返さない。": 1,
     "観測の受付とメインの処置結果を保存する。正式WIは生成しない。": 1
@@ -9264,37 +9224,6 @@
   "agent-toolkit/skills/atk-mode/scripts/review_adoption_test.py": {
     "依頼文より前の内容が256KiBを超えるCodexの記録へ帰属させ、標識を引用しただけの記録へは帰属させない。": 1,
     "実記録と同じ並び（道具の定義、developerの本文、標識の無い規範の配送、環境の状態、依頼文）のCodexの記録を書く。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/rewrite_adopted_commits_test.py": {
-    "複数commit採用、AWI別分割、無関係項目の保持、保存失敗後の再実行を公開操作で確かめる。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/rewrite_plan_commits.py": {
-    "`_plan_events`が厳密に検証する。ValueErrorは`CommitMappingError`・`UnicodeDecodeError`を含む。": 1,
-    "mappingの置換前は旧版の書込みを上書きしない。置換後に公開するのは証拠だけで、正当な追記は残す。": 1,
-    "他リポジトリの短縮OID、過去の書換え、無関係な不正記録が該当する。明示指定した記録は": 1,
-    "全記録を検証し、記録ごとの追記イベントと、対応表の不足・過去の書換えの未追記・その他の失敗の行を返す。": 1,
-    "処理対象と確定していない候補は、読取から書換え対象の判定までのどの段階で失敗しても除外する。": 1,
-    "履歴書換えの旧OIDから新OIDへの対応を、影響する全ての計画と引き継ぎ記録へ1回で追記する。 書換えで検収した範囲全体の対応表（WI対応を持たないcommitを含む）と書換え前のHEADを受け取り、 書換え前のHEADから到達でき、現在のHEADから到達できないcommitだけを付け替える。 対象commitを含む記録では、どちらのHEADにも無いOIDを変えずに残し、その件数と値を表示する。 再試行では、今回の適用イベントまでの履歴が証拠と一致するか調べる。その後の追記も検査し、当時残したOIDは未追記に数えない。 対象commitの無い記録では、それ以外のどちらのHEADにも無いOIDを過去の書換えの未追記として拒否する。 作業中・保存済み計画とmanaged-tempから未指定の対象記録を検出し、複数の対応表は書換え順に合成する。 全ての記録を検証してから書込みを始め、対応表の不足・過去の書換えの未追記・対応表の誤り・保存済み計画のいずれかがあれば どの記録も変えずに失敗する。計画には進捗ログの1行を、引き継ぎ記録には`<完了した工程>: <結果>`の1行を追記する。 未指定の対象記録は書込前に全件を示して拒否する。示された記録を入力へ加え、保存済み計画は`atk plans checkout`で取得する。 複数の対応表は`--rewrite-map`を書換え順に反復指定し、最初の書換え前HEADを`--previous-head`へ渡す。 対応表は`history-compare`が生成し、競合解消で内容が変わった旧commitは同コマンドの`--resolved-conflict`へ反復指定する。": 1,
-    "旧版は固定名の証拠を1件だけ置き換える。旧版が残した証拠も別の操作で失われないようにする。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/rewrite_plan_commits_retry_test.py": {
-    "別レーンにだけあるOIDを残し、どちらの書換えの再試行にもその時点の証拠が要るようにする。": 1,
-    "固定名の証拠だけを持つ旧版の記録。": 1,
-    "旧版形式の追記で新しい未追記を解決すれば、元の操作も再開できる。": 1,
-    "書換えの完了後に変化した対応履歴で、同じ操作を再試行する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/rewrite_plan_commits_test.py": {
-    "2件目の本文・対応・証拠の書込失敗後、同じ引数で残りだけを1回更新できる。": 1,
-    "CLI起動時の資源掃引は別契約。記録の探索範囲だけを下の監視で検収する。": 1,
-    "UTF-8として読めない探索候補は、指定済み記録への継承を妨げない。": 1,
-    "`atk run-script plan-rewrite`が範囲全体の対応表を全記録へ1回で追記する契約を実Gitで確かめる。": 1,
-    "保存済み計画の領域にある計画を渡すと、全記録を変えずに失敗し、取得の操作を示す。": 1,
-    "旧版が同じ本文と対応を書いた場合でも、この操作による置換の完了とは区別する。": 1,
-    "明示指定した不正な対応記録は、保存前に失敗する。": 1,
-    "書換え前のHEADから到達できない旧OID、または現在のHEADに無い新OIDを持つ対応表は、全記録を変えずに失敗する。": 1,
-    "書換え前のHEADから到達できる記録済みOIDが対応表に無いと、全記録を変えずに失敗し、記録・OID・次の操作を示す。": 1,
-    "書換え前後のどちらのHEADにも無い記録済みOIDを持つ記録は、対応表の不足と区別して失敗し、全記録を変えない。": 1,
-    "本文、対応履歴、再試行の証拠と準備中のファイルを比較する。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/run_commit.py": {
     "POSIXのgit commitを有限実行し、中断時はhookの復元と所有子孫の回収を待つ。": 1
