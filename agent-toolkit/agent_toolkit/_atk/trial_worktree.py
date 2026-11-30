@@ -18,16 +18,12 @@ import uuid
 import psutil
 
 from agent_toolkit._atk.managed_temp import paths, sweep_lock
+from agent_toolkit._atk.managed_temp import trial_registry as registry
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import atomic_file, process_identity, session_activity
 from agent_toolkit._git import command, worktrees
-
-# 掃引からの読込を軽く保つため、レーンの判定とCLIの補助は使う時に読み込む。  # pyfltr: allow-comment
 lazy from agent_toolkit._atk import help_text, lane_activity, lane_records, lane_retirement
 
-_ID = re.compile(r"[0-9a-f]{32}")
-_OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
-_REF_PREFIX = "refs/heads/atk-trial/"
 _PROOF = "atk-trial-owner"
 _GIT_OPERATIONS = (
     "index.lock",
@@ -59,42 +55,10 @@ _RECOVERY_ERRORS = (ManagedTempError, OSError, ValueError, TypeError, KeyError, 
 
 
 @dataclasses.dataclass(frozen=True)
-class Trial:
-    id: str
-    path: pathlib.Path
-    ref: str | None
-
-
-@dataclasses.dataclass(frozen=True)
 class Result:
     path: pathlib.Path
     removed: bool
     reason: str = ""
-
-
-@dataclasses.dataclass(frozen=True)
-class _Record:
-    trial: Trial
-    common: pathlib.Path
-    initial: str
-    owner: process_identity.ProcessIdentity | None
-    consumers: tuple[process_identity.ProcessIdentity, ...]
-    hold: bool
-    phase: str = "creating"
-    snapshot: tuple[str, str] | None = None
-
-
-def _exists(path: pathlib.Path) -> bool:
-    try:
-        path.lstat()
-    except FileNotFoundError:
-        return False
-    return True
-
-
-def _regular(path: pathlib.Path) -> bool:
-    metadata = path.lstat()
-    return stat.S_ISREG(metadata.st_mode) and not paths.is_link(metadata)
 
 
 def _git(repo: pathlib.Path, *args: str, allowed: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
@@ -123,124 +87,28 @@ def _common(repo: pathlib.Path) -> pathlib.Path:
     return pathlib.Path(_line(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve(strict=True)
 
 
-def _oid(value: str) -> str:
-    if not _OID.fullmatch(value):
-        raise ValueError("Git OIDが不正")
-    return value
-
-
 def _ref_oid(repo: pathlib.Path, ref: str) -> str | None:
-    if _git(repo, "symbolic-ref", "--quiet", "--no-recurse", ref, allowed=(0, 1)).returncode == 0:
-        raise ValueError("専用refがシンボリックrefになっている")
-    raw = _git(repo, "for-each-ref", "--format=%(refname) %(objectname)", ref).stdout.splitlines()
+    # symbolic-ref --no-recurseはGit 2.34に無いため、for-each-refのsymrefで判定する。  # pyfltr: allow-comment
+    raw = _git(repo, "for-each-ref", "--format=%(refname)%00%(symref)%00%(objectname)", ref).stdout.splitlines()
     for line in raw:
-        name, oid = line.split(b" ", 1)
+        name, symref, value = line.split(b"\0")
         if name == ref.encode("ascii"):
-            return _oid(oid.decode("ascii"))
+            if symref:
+                raise ValueError("専用refがシンボリックrefになっている")
+            return registry.oid(value.decode("ascii"))
     return None
 
 
-def _directory(state: pathlib.Path) -> pathlib.Path:
-    # Windowsでは一時rootと状態rootが同じになる。.sweepは既存のファイル掃引の対象外。  # pyfltr: allow-comment
-    return state / ".sweep" / "trial-worktrees"
-
-
-def _file(state: pathlib.Path, trial_id: str) -> pathlib.Path:
-    if not _ID.fullmatch(trial_id):
-        raise ValueError("試行IDが不正")
-    return _directory(state) / f"{trial_id}.json"
-
-
-def _save(file: pathlib.Path, record: _Record) -> None:
-    value = {
-        "version": 1,
-        "path": str(record.trial.path),
-        "ref": record.trial.ref,
-        "common": str(record.common),
-        "initial": record.initial,
-        "owner": record.owner.payload() if record.owner else None,
-        "consumers": [consumer.payload() for consumer in record.consumers],
-        "hold": record.hold,
-        "phase": record.phase,
-        "snapshot": record.snapshot,
-    }
-    atomic_file.atomic_write(file, json.dumps(value) + "\n", fsync=True)
-
-
-def _record(file: pathlib.Path) -> _Record:
-    if not _ID.fullmatch(file.stem) or not _regular(file):
-        raise ValueError("試行登録が通常ファイルではない")
-    value = json.loads(file.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError("試行登録がJSON objectではない")
-    version = value.get("version")
-    if not isinstance(version, int) or isinstance(version, bool) or version != 1:
-        raise ValueError("不明な試行登録の版")
-    path = paths.contained_target(value["path"])
-    common = pathlib.Path(value["common"])
-    ref, hold, phase, snapshot = (value[key] for key in ("ref", "hold", "phase", "snapshot"))
-    if (
-        not common.is_absolute()
-        or ref not in (None, _REF_PREFIX + file.stem)
-        or not isinstance(hold, bool)
-        or phase not in ("creating", "ready", "removing")
-        or not isinstance(value["consumers"], list)
-    ):
-        raise ValueError("試行登録の内容が不正")
-    if snapshot is not None:
-        if not isinstance(snapshot, list) or len(snapshot) != 2 or not re.fullmatch(r"[0-9a-f]{64}", snapshot[1]):
-            raise ValueError("処分状態の記録が不正")
-        snapshot = (_oid(snapshot[0]), snapshot[1])
-    owner = process_identity.ProcessIdentity.parse(value["owner"]) if value["owner"] is not None else None
-    if (phase == "creating" and (owner is None or snapshot is not None)) or (
-        phase == "removing" and (hold or owner is not None or snapshot is None)
-    ):
-        raise ValueError("試行登録の工程と処分条件が一致しない")
-    return _Record(
-        Trial(file.stem, path, ref),
-        common,
-        _oid(value["initial"]),
-        owner,
-        tuple(process_identity.ProcessIdentity.parse(item) for item in value["consumers"]),
-        hold,
-        phase,
-        snapshot,
-    )
-
-
-def _files(state: pathlib.Path) -> list[pathlib.Path]:
-    directory = _directory(state)
-    try:
-        metadata = directory.lstat()
-    except FileNotFoundError:
-        return []
-    if paths.is_link(metadata) or not stat.S_ISDIR(metadata.st_mode):
-        raise ValueError("試行登録の保存先が通常ディレクトリではない")
-    return sorted(file for file in directory.iterdir() if file.suffix == ".json")
-
-
-def protected_paths(state_root: pathlib.Path) -> set[pathlib.Path]:
-    root = paths.temp_root_path()
-    protected: set[pathlib.Path] = set()
-    for file in _files(state_root):
-        try:
-            target = _record(file).trial.path
-        except _RECOVERY_ERRORS as error:
-            raise ValueError(f"試行登録から保護対象を確認できない: {file}: {error}") from error
-        protected.update(path for path in (target, *target.parents) if path != root and path.is_relative_to(root))
-    return protected
-
-
-def _admin(record: _Record) -> pathlib.Path:
+def _admin(record: registry.Record) -> pathlib.Path:
     path = paths.contained_target(record.trial.path)
     marker = path / ".git"
-    if not _regular(marker):
+    if not registry.regular(marker):
         raise ValueError("試行のGit参照が通常ファイルではない")
     admin = pathlib.Path(_line(path, "rev-parse", "--absolute-git-dir")).resolve(strict=True)
     if _common(path) != record.common or admin.parent != record.common / "worktrees":
         raise ValueError("試行のGit共通ディレクトリまたは登録が一致しない")
     reference = admin / "gitdir"
-    if not _regular(reference):
+    if not registry.regular(reference):
         raise ValueError("試行の逆参照が通常ファイルではない")
     backlink = pathlib.Path(reference.read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n"))
     if not backlink.is_absolute():
@@ -250,11 +118,11 @@ def _admin(record: _Record) -> pathlib.Path:
     return admin
 
 
-def _creation_lock(trial: Trial) -> str:
+def _creation_lock(trial: registry.Trial) -> str:
     return f"atk-trial-creating:{trial.id}"
 
 
-def _verify_entry(record: _Record, repo: pathlib.Path) -> worktrees.Worktree | None:
+def _verify_entry(record: registry.Record, repo: pathlib.Path) -> worktrees.Worktree | None:
     target, ref = record.trial.path, record.trial.ref
     target = paths.contained_target(target).resolve()
     entries = worktrees.list_worktrees(repo, timeout=command.LOCAL_QUERY_TIMEOUT_SECONDS)
@@ -277,14 +145,14 @@ def _verify_entry(record: _Record, repo: pathlib.Path) -> worktrees.Worktree | N
     return entry
 
 
-def _repo(record: _Record) -> pathlib.Path:
+def _repo(record: registry.Record) -> pathlib.Path:
     # 元のcheckoutが先に回収されても、共通ディレクトリを起点にGit操作を続ける。  # pyfltr: allow-comment
     if _common(record.common) != record.common:
         raise ValueError("保存したGit共通ディレクトリが別のリポジトリを指す")
     return record.common
 
 
-def _ensure_available(record: _Record) -> None:
+def _ensure_available(record: registry.Record) -> None:
     if record.owner is not None and record.owner.exists():
         raise ValueError("試行の所有プロセスが生存している")
     if any(consumer.exists() for consumer in record.consumers):
@@ -304,17 +172,13 @@ def _own_references() -> frozenset[str]:
 def _external_references(path: pathlib.Path) -> str | None:
     resolved = path.resolve()
     own = _own_references()
-    return next(
-        (
-            reason
-            for observed, reason in lane_activity._external_process_paths()  # pylint: disable=protected-access
-            if reason not in own and observed.resolve().is_relative_to(resolved)
-        ),
-        None,
-    )
+    for observed, reason in lane_activity._external_process_paths():  # pylint: disable=protected-access
+        if reason not in own and observed.resolve().is_relative_to(resolved):
+            return reason
+    return None
 
 
-def _ensure_unused(record: _Record) -> None:
+def _ensure_unused(record: registry.Record) -> None:
     path = record.trial.path
     if pathlib.Path.cwd().resolve().is_relative_to(path.resolve()):
         raise ValueError("呼出元が試行worktree内にいる")
@@ -335,11 +199,11 @@ def _ensure_unused(record: _Record) -> None:
         raise ValueError(reason)
 
 
-def _complete_creation(file: pathlib.Path, record: _Record, repo: pathlib.Path, admin: pathlib.Path) -> _Record:
+def _complete_creation(file: pathlib.Path, record: registry.Record, repo: pathlib.Path, admin: pathlib.Path) -> registry.Record:
     lock = admin / "locked"
-    if not _regular(lock) or lock.read_text(encoding="utf-8").rstrip("\n") != _creation_lock(record.trial):
+    if not registry.regular(lock) or lock.read_text(encoding="utf-8").rstrip("\n") != _creation_lock(record.trial):
         raise ValueError("中断した試行の作成ロックが一致しない")
-    if _oid(_line(record.trial.path, "rev-parse", "--verify", "HEAD")) != record.initial:
+    if registry.oid(_line(record.trial.path, "rev-parse", "--verify", "HEAD")) != record.initial:
         raise ValueError("作成中の試行のHEADが初期OIDと異なる")
     if record.trial.ref is not None and _ref_oid(repo, record.trial.ref) != record.initial:
         raise ValueError("作成中の専用refが初期OIDと異なる")
@@ -347,7 +211,7 @@ def _complete_creation(file: pathlib.Path, record: _Record, repo: pathlib.Path, 
     # unlock前に証拠を残し、直後の中断でも取り違えない。  # pyfltr: allow-comment
     _git(repo, "worktree", "unlock", "--", str(record.trial.path))
     record = dataclasses.replace(record, phase="ready")
-    _save(file, record)
+    registry.save(file, record)
     return record
 
 
@@ -360,7 +224,8 @@ def create(
     hold: bool = False,
     owner: process_identity.ProcessIdentity | None = None,
     consumers: tuple[process_identity.ProcessIdentity, ...] = (),
-) -> Trial:
+    discard: bool = False,
+) -> registry.Trial:
     root, state = paths.temp_root(), paths.state_root()
     path = paths.contained_target(path)
     if path.relative_to(root).parts[0] in {".sweep", ".sessions", ".sweep-schedule"}:
@@ -372,24 +237,24 @@ def create(
     with sweep_lock.sweep_access(root, state) as locked:
         if not locked:
             raise ValueError("managed-tempの掃引中。終了後に再実行する")
-        targets = (_record(file).trial.path for file in _files(state))
+        targets = (registry.load(file).trial.path for file in registry.files(state))
         if any(existing.is_relative_to(path) or path.is_relative_to(existing) for existing in targets):
             raise ValueError("試行パスが既存の試行と重なる")
-        if _exists(path) or not path.parent.is_dir():
+        if registry.exists(path) or not path.parent.is_dir():
             raise ValueError("既存の親ディレクトリ配下に未存在の試行パスを指定する")
         common = _common(repo)
-        initial = _oid(_line(repo, "rev-parse", "--verify", "--end-of-options", base + "^{commit}"))
+        initial = registry.oid(_line(repo, "rev-parse", "--verify", "--end-of-options", base + "^{commit}"))
         trial_id = uuid.uuid4().hex
-        trial = Trial(trial_id, path, _REF_PREFIX + trial_id if branch else None)
-        record = _Record(trial, common, initial, owner, consumers, hold)
+        trial = registry.Trial(trial_id, path, registry.REF_PREFIX + trial_id if branch else None)
+        record = registry.Record(trial, common, initial, owner, consumers, hold, discard=discard)
         if worktrees.owning_worktree(path, worktrees.list_worktrees(repo)) is not None:
             raise ValueError("別のworktree内に試行worktreeを作らない")
         if trial.ref is not None and _ref_oid(repo, trial.ref) is not None:
             raise ValueError("専用refが既に存在する")
-        file = _file(state, trial.id)
-        if _exists(file):
+        file = registry.record_file(state, trial.id)
+        if registry.exists(file):
             raise ValueError("試行IDが既に存在する")
-        _save(file, record)
+        registry.save(file, record)
         if trial.ref is not None:
             _git(repo, "update-ref", "--no-deref", trial.ref, initial, "0" * len(initial))
         revision = trial.ref.removeprefix("refs/heads/") if trial.ref else initial
@@ -412,7 +277,7 @@ def _content_digest(target: pathlib.Path, metadata: os.stat_result) -> bytes:
     raise ValueError(f"ファイルの実体が不明: {target}")
 
 
-def _snapshot(record: _Record, admin: pathlib.Path, *, allow_dirty: bool) -> tuple[tuple[str, str], bool]:
+def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool) -> tuple[tuple[str, str], bool]:
     """処分の判定に使う状態を返す。 pyfltr: allow-comment
 
     無視対象は試行の中で生じた生成物として名前だけを照合し、処分の明示なしでも捨ててよい。
@@ -420,7 +285,7 @@ def _snapshot(record: _Record, admin: pathlib.Path, *, allow_dirty: bool) -> tup
     処分の明示（allow_dirty）がある時だけ許し、内容を照合して後発の変更を区別する。
     """
     path = record.trial.path
-    if any(_exists(admin / item) for item in _GIT_OPERATIONS):
+    if any(registry.exists(admin / item) for item in _GIT_OPERATIONS):
         raise ValueError("試行でGit操作が進行中")
     index = _git(path, "ls-files", "-v", "--stage", "-z").stdout
     tracked: list[pathlib.Path] = []
@@ -453,7 +318,7 @@ def _snapshot(record: _Record, admin: pathlib.Path, *, allow_dirty: bool) -> tup
                 untracked.append(name)
         else:
             changed = True
-    head = _oid(_line(path, "rev-parse", "--verify", "HEAD"))
+    head = registry.oid(_line(path, "rev-parse", "--verify", "HEAD"))
     if not allow_dirty and (changed or untracked or head != record.initial):
         raise ValueError("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
     tracked_paths = set(tracked)
@@ -494,18 +359,18 @@ def _snapshot(record: _Record, admin: pathlib.Path, *, allow_dirty: bool) -> tup
     return (head, digest.hexdigest()), bool(status)
 
 
-def _proof_matches(admin: pathlib.Path, trial: Trial) -> bool:
+def _proof_matches(admin: pathlib.Path, trial: registry.Trial) -> bool:
     proof = admin / _PROOF
-    return _exists(proof) and _regular(proof) and proof.read_text(encoding="ascii") == trial.id
+    return registry.exists(proof) and registry.regular(proof) and proof.read_text(encoding="ascii") == trial.id
 
 
 def _operates_on(admin: pathlib.Path, ref: str) -> bool:
     # 無関係なworktreeの操作や残った目印（REBASE_HEADなど）では止めず、専用refを指す操作だけを見る。  # pyfltr: allow-comment
     for name in ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"):
         entry = admin / name
-        if not _exists(entry):
+        if not registry.exists(entry):
             continue
-        if not _regular(entry):
+        if not registry.regular(entry):
             return True
         if entry.read_text(encoding="utf-8", errors="surrogateescape").strip() in (ref, ref.removeprefix("refs/heads/")):
             return True
@@ -514,12 +379,12 @@ def _operates_on(admin: pathlib.Path, ref: str) -> bool:
 
 def _require_private_ref(repo: pathlib.Path, ref: str, *, own_admin: pathlib.Path | None = None) -> None:
     # Git 2.34のworktreepathはrebase等で一時的にdetachedになったブランチを示さない。  # pyfltr: allow-comment
-    registry = repo / "worktrees"
-    admins = [repo, *registry.iterdir()] if _exists(registry) else [repo]
+    administration = repo / "worktrees"
+    admins = [repo, *administration.iterdir()] if registry.exists(administration) else [repo]
     for admin in admins[1:]:
         for name in ("HEAD", "gitdir"):
             entry = admin / name
-            if not _regular(entry) or not entry.read_bytes().strip():
+            if not registry.regular(entry) or not entry.read_bytes().strip():
                 raise ValueError("別のworktreeのGit登録が不明なため専用refを回収しない")
     if any(_operates_on(admin, ref) for admin in admins if admin != own_admin):
         raise ValueError("別のworktreeで専用refを対象とするGit操作中のため専用refを回収しない")
@@ -544,7 +409,7 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
     _git(repo, "update-ref", "--no-deref", "-d", ref, expected)
 
 
-def _recover(file: pathlib.Path, record: _Record, *, discard: bool = False) -> Result:
+def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = False) -> Result:
     trial = record.trial
     _ensure_available(record)
     repo = _repo(record)
@@ -565,7 +430,7 @@ def _recover(file: pathlib.Path, record: _Record, *, discard: bool = False) -> R
             raise ValueError("Gitでロック中、または試行所有の証拠が一致しない")
         if record.phase == "creating":
             raise ValueError("試行の作成完了を確認できない")
-        allow_dirty = discard or record.snapshot is not None
+        allow_dirty = discard or record.discard or record.snapshot is not None
         snapshot, dirty = _snapshot(record, admin, allow_dirty=allow_dirty)
         if record.snapshot is not None and record.snapshot != snapshot:
             raise ValueError("試行が記録した処分状態から変化した")
@@ -575,7 +440,7 @@ def _recover(file: pathlib.Path, record: _Record, *, discard: bool = False) -> R
             _require_private_ref(repo, trial.ref, own_admin=admin)
         if record.snapshot is None:
             record = dataclasses.replace(record, phase="removing", owner=None, snapshot=snapshot)
-            _save(file, record)
+            registry.save(file, record)
         _ensure_available(record)
         current = _verify_entry(record, repo)
         if current != entry or _admin(record) != admin or not _proof_matches(admin, trial):
@@ -592,7 +457,7 @@ def _recover(file: pathlib.Path, record: _Record, *, discard: bool = False) -> R
     elif reason := _external_references(trial.path):
         # 所有者が終了しても、Gitが登録を書き出す前の子プロセスは残り得る。  # pyfltr: allow-comment
         raise ValueError(reason)
-    if _exists(trial.path) or _verify_entry(record, repo) is not None:
+    if registry.exists(trial.path) or _verify_entry(record, repo) is not None:
         raise ValueError("試行のパスまたはGit登録が残っている")
     if trial.ref is not None:
         _delete_ref(repo, trial.ref, record.snapshot[0] if record.snapshot is not None else record.initial)
@@ -603,10 +468,10 @@ def _recover(file: pathlib.Path, record: _Record, *, discard: bool = False) -> R
 def retry_locked(state_root: pathlib.Path) -> list[Result]:
     """呼出元がsweep_accessのロックを保持する。 pyfltr: allow-comment"""
     results = []
-    for file in _files(state_root):
+    for file in registry.files(state_root):
         path = file
         try:
-            record = _record(file)
+            record = registry.load(file)
             path = record.trial.path
             results.append(_recover(file, record))
         except _RECOVERY_ERRORS as error:
@@ -624,26 +489,12 @@ def retry() -> list[dict[str, str | bool]]:
     return [{"path": str(result.path), "removed": result.removed, "reason": result.reason} for result in results]
 
 
-def sweep_locked(
-    state_root: pathlib.Path, deleted: list[pathlib.Path], failed: list[tuple[pathlib.Path, str]]
-) -> frozenset[pathlib.Path] | None:
-    """掃引のロック下で試行を再試行し、残った試行のパスを返す。 pyfltr: allow-comment
-
-    掃引は残った試行を登録外のworktreeの回収から外す。登録を読めない時と、レーンの判定に要る依存を持たない
-    起動元（PEP 723のupdate-dotfilesなど）ではNoneを返し、掃引は登録外の回収も見送ってatkの次の掃引に任せる。
-    """
-    try:
-        results = retry_locked(state_root)
-        remaining = protected_paths(state_root)
-    except ImportError:
-        return None
-    except (OSError, ValueError) as error:
-        failed.append((_directory(state_root), str(error)))
-        return None
-    deleted.extend(result.path for result in results if result.removed)
+def retry_for_sweep(state_root: pathlib.Path) -> list[pathlib.Path]:
+    """掃引のロック下で試行を再試行し、回収したパスを返す。掃引はatkの起動時にこれを渡す。 pyfltr: allow-comment"""
+    results = retry_locked(state_root)
     if retained := [(str(result.path), result.reason) for result in results if not result.removed]:
         logging.getLogger(__name__).info("試行worktree%d件を保持した: %s", len(retained), retained)
-    return frozenset(remaining)
+    return [result.path for result in results if result.removed]
 
 
 def _caller_is(owner: process_identity.ProcessIdentity) -> bool:
@@ -655,13 +506,13 @@ def finish(
     trial_id: str, *, discard: bool = False, consumed: bool = False, expected_path: pathlib.Path | None = None
 ) -> Result:
     root, state = paths.temp_root(), paths.state_root()
-    file = _file(state, trial_id)
+    file = registry.record_file(state, trial_id)
     path = file
     try:
         with sweep_lock.sweep_access(root, state) as locked:
             if not locked:
                 raise ValueError("managed-tempの掃引中。終了後に再実行する")
-            record = _record(file)
+            record = registry.load(file)
             path = record.trial.path
             if expected_path is not None and paths.contained_target(expected_path) != path:
                 raise ValueError("試行IDの登録パスが期待した試行パスと異なる")
@@ -671,7 +522,7 @@ def finish(
                 raise ValueError("試行の消費完了を明示する")
             if record.phase != "creating":
                 record = dataclasses.replace(record, owner=None, hold=False)
-                _save(file, record)
+                registry.save(file, record)
             return _recover(file, record, discard=discard)
     except _RECOVERY_ERRORS as error:
         return Result(path, False, str(error))
@@ -685,6 +536,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     start.add_argument("--base", default="HEAD", help="作成するコミット。省略するとHEAD。")
     start.add_argument("--branch", action="store_true", help="専用ローカルブランチrefs/heads/atk-trial/<ID>を作る。")
     start.add_argument("--hold", action="store_true", help="所有者の終了後もfinish --consumedまで保持する。")
+    start.add_argument(
+        "--discard", action="store_true", help="試行内の変更・未追跡ファイル・合成コミットを、finishが無くても捨ててよい。"
+    )
     start.add_argument("--owner-pid", type=int, help="所有プロセスのPID。省略すると祖先の対話CLI本体。")
     end = help_text.add_command(children, "finish", **help_text.HELP["atk trial-worktree finish"])
     end.add_argument("trial_id", metavar="ID", help="createが返したid。")
@@ -710,7 +564,13 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.trial_worktree_subcommand == "create":
             repo = args.repo if args.repo is not None else pathlib.Path.cwd()
             trial = create(
-                repo, args.path, base=args.base, branch=args.branch, hold=args.hold, owner=_default_owner(args.owner_pid)
+                repo,
+                args.path,
+                base=args.base,
+                branch=args.branch,
+                hold=args.hold,
+                owner=_default_owner(args.owner_pid),
+                discard=args.discard,
             )
             print(json.dumps({"id": trial.id, "path": str(trial.path), "ref": trial.ref}, ensure_ascii=False))
             return 0

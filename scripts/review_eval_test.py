@@ -14,9 +14,8 @@ import pytest
 import review_eval
 from agent_toolkit import atk
 from agent_toolkit._agents_server import mcp_tools
-from agent_toolkit._atk import review_material_history, review_table, run_script
+from agent_toolkit._atk import review_material_history, review_table, run_script, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
-from agent_toolkit._atk.managed_temp import trial_worktree
 from agent_toolkit._common.next_action import ActionableError
 
 

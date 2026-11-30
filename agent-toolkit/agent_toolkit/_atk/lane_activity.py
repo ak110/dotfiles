@@ -224,8 +224,14 @@ def _external_process_paths() -> Iterator[tuple[pathlib.Path, str]]:
             continue
         for argument in argv:
             candidate = pathlib.Path(argument.split("=", 1)[-1])
-            if candidate.is_absolute():
-                yield candidate, f"外部プロセスが資源を参照中: pid={process.pid}"
+            if not candidate.is_absolute():
+                continue
+            # 名前付きパイプ（\\.\pipe\...）など解決できない引数はworktreeを指さない。  # pyfltr: allow-comment
+            try:
+                resolved = candidate.resolve()
+            except OSError:
+                continue
+            yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"
 
 
 def worktree_activity(
