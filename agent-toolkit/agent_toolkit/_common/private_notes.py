@@ -17,6 +17,10 @@ def default_private_notes(home: pathlib.Path | None = None) -> pathlib.Path:
     override = os.environ.get(PRIVATE_NOTES_ENV)
     if override:
         return pathlib.Path(override).expanduser()
+    return implicit_private_notes(home)
+
+
+def implicit_private_notes(home: pathlib.Path | None = None) -> pathlib.Path:
     default = (pathlib.Path.home() if home is None else home) / "private-notes"
     if default.exists():
         return default

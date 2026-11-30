@@ -310,14 +310,27 @@ def dispatch(
         return _wait.cmd_wait(args, _private_notes.default_private_notes(home))
     private_notes = (
         _private_notes.default_private_notes(home)
-        if sub in ("add", "edit") and args.dry_run
+        if sub == "add" or (sub == "edit" and args.dry_run)
         else _wi_sync.ensure_environment(home)
     )
+
+    def prepare_storage() -> pathlib.Path:
+        nonlocal private_notes
+        private_notes = _wi_sync.ensure_environment(home)
+        return private_notes
+
     commands = {
         "add": lambda: (
-            _batch.cmd_add_batch(args, private_notes, now, home)
+            _batch.cmd_add_batch(args, private_notes, now, home, prepare_storage=prepare_storage)
             if args.batch
-            else add_cli.cmd_add(args, private_notes, now, home, matches_submit_bindings=_submit.matches_active_bindings)
+            else add_cli.cmd_add(
+                args,
+                private_notes,
+                now,
+                home,
+                matches_submit_bindings=_submit.matches_active_bindings,
+                prepare_storage=prepare_storage,
+            )
         ),
         **{key: lambda: _attachments.cmd_attachments(args, private_notes) for key in ("attach", "attachments", "detach")},
         "list": lambda: _listing.cmd_list(args, private_notes),

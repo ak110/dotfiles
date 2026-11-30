@@ -11,7 +11,7 @@ from typing import Any
 from agent_toolkit._atk import config_env, config_repositories, research_subscriptions
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._common import file_lock, runtime_environment, usage_settings
+from agent_toolkit._common import file_lock, private_notes, runtime_environment, usage_settings
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -580,6 +580,15 @@ def migrate_serve_settings() -> None:
         f"旧設定ファイル{path}の値を`atk config`へ移行し、元のファイルを{target}へ改名した。移行したキー: {migrated}",
         next_action="対応不要。以後の確認と変更は`atk config get serve_<項目>`・`atk config set serve_<項目> <値>`で行う",
     )
+
+
+def warn_private_notes_typo() -> None:
+    wrong_private_notes = _config_settings.config_env_name("private_notes")
+    if wrong_private_notes in runtime_environment.environment():
+        _outcome.report_warning(
+            f"{wrong_private_notes}は保存先の指定に使われません",
+            next_action=f"{private_notes.PRIVATE_NOTES_ENV}を使い、`atk config get private_notes`で保存先を確認してください",
+        )
 
 
 def check_legacy_environment(*, errors: dict[str, ValueError] | None = None) -> None:

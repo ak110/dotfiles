@@ -88,6 +88,7 @@ def cmd_add(
     home: pathlib.Path,
     *,
     matches_submit_bindings: Callable[[object, str], bool],
+    prepare_storage: Callable[[], pathlib.Path] | None = None,
 ) -> None:
     body_files = getattr(args, "body_file", None)
     hold = bool(getattr(args, "hold", False))
@@ -304,6 +305,8 @@ def cmd_add(
             detailed=detailed,
             origin_reviews=tuple(getattr(args, "origin_review", None) or ()),
             agent_cli=is_agent_environment(),
+            prepare_storage=prepare_storage,
+            home=home,
         )
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)

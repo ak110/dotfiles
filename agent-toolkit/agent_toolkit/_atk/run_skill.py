@@ -18,6 +18,7 @@ import contextlib
 import datetime
 import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -31,7 +32,7 @@ lazy import filelock
 
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk import usage_limit_policy
+from agent_toolkit._atk import run_skill_isolation, usage_limit_policy
 from agent_toolkit._atk.run_skill_execution import (
     TIMEOUT_EXIT_CODE,
     USAGE_LIMIT_PAUSE_EXIT_CODE,
@@ -112,6 +113,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--resume", metavar="RUN_ID", help="保存した実行識別子の会話を、元の入力・報告先と残時間で再開する。")
     parser.add_argument(
+        "--isolated-private-notes",
+        metavar="PATH",
+        help="LinuxのClaude Code観測用。隔離したHOME・状態領域と同じ試行領域にある、通常と別のGitキューを指定する。",
+    )
+    parser.add_argument(
         "skill",
         nargs="?",
         metavar="SKILL",
@@ -135,10 +141,11 @@ def dispatch(args: argparse.Namespace) -> int:
             record = _run_state.load(identifier)
             # 保存記録は書き換えず、読んだ作業名を指定名と同じ規則でそろえ、以降の比較と起動単位はこの値で行う。
             saved_skill = skill_modes.qualified(record.input.skill)
-            if any(getattr(args, name, None) is not None for name in ("target_repo", "work_dir", "timeout")) or (
-                explicit_arguments and (args.args or None) != (record.input.arguments or None)
-            ):
-                raise ValueError("--resumeでは元の対象・cwd・時間予算・スキル引数を変更できない")
+            if any(
+                getattr(args, name, None) is not None
+                for name in ("target_repo", "work_dir", "timeout", "isolated_private_notes")
+            ) or (explicit_arguments and (args.args or None) != (record.input.arguments or None)):
+                raise ValueError("--resumeでは元の対象・cwd・時間予算・スキル引数・隔離先を変更できない")
             if (
                 args.skill is not None
                 and args.skill != saved_skill
@@ -162,6 +169,7 @@ def dispatch(args: argparse.Namespace) -> int:
         args.target_repo = record.input.target_repo or str(record.work_dir)
         args.work_dir = str(record.work_dir) if record.input.target_repo is not None else None
         args.timeout, args.run_id = record.remaining, record.input.run_id
+        args.isolated_private_notes = record.isolated_private_notes
         args.batch_manifest, args.resume_record = record.input.batch_manifest, record
         if args.batch_manifest is not None or scope in session_review.WEEKLY_SCOPES:
             from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
@@ -174,6 +182,12 @@ def dispatch(args: argparse.Namespace) -> int:
     if getattr(args, "timeout", None) is None:
         args.timeout = DEFAULT_TIMEOUT_SECONDS
     if skill_modes.invocation_scope(args.skill, args.args) in {session_review.BATCH_SCOPE, *session_review.WEEKLY_SCOPES}:
+        if getattr(args, "isolated_private_notes", None) is not None:
+            _outcome.report_failure(
+                "振り返りbatch・週次実行は明示隔離に対応していない",
+                next_action="観測にはbatch・週次モードを使わないスキルを指定する",
+            )
+            return 2
         from agent_toolkit._atk import run_skill_batch  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
         return run_skill_batch.dispatch(args, _dispatch_once)
@@ -185,6 +199,37 @@ def _is_entry_of(requested: str, saved: str) -> bool:
 
 
 def _dispatch_once(args: argparse.Namespace) -> int:
+    if (requested := getattr(args, "isolated_private_notes", None)) is None:
+        return _dispatch_in_environment(args)
+    try:
+        notes = pathlib.Path(requested).expanduser().resolve(strict=True)
+        run_skill_isolation.prepare(notes, resume=getattr(args, "resume_record", None) is not None)
+    except (OSError, ValueError) as error:
+        _outcome.report_failure(
+            f"観測用run-skillを起動できない: {error}",
+            next_action="通常と別の試行用HOME・状態領域・Gitキューを指定する",
+        )
+        return 2
+    args.isolated_private_notes = notes
+    key = _private_notes.PRIVATE_NOTES_ENV
+    previous = os.environ.get(key)
+    os.environ[key] = str(notes)
+    try:
+        return _dispatch_in_environment(args)
+    except (OSError, ValueError) as error:
+        _outcome.report_failure(
+            f"観測用run-skillを続行できない: {error}",
+            next_action="起動時の実行記録と隔離環境を確認する",
+        )
+        return 2
+    finally:
+        if previous is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = previous
+
+
+def _dispatch_in_environment(args: argparse.Namespace) -> int:
     record = getattr(args, "resume_record", None)
     log_dir = _state_paths.state_dir() / _LOG_DIRNAME
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -232,11 +277,16 @@ def _dispatch_with_log(
             f"--timeoutは正の秒数で指定する（指定値: {args.timeout}）",
             next_action=f"--timeoutを省略して{DEFAULT_TIMEOUT_SECONDS}秒とするか、正の秒数を指定する",
         )
+    notes = getattr(args, "isolated_private_notes", None)
     try:
         candidates: list[tuple[str, str, str]] = (
             [(record.engine, record.model, record.effort)]
             if record is not None
-            else _orchestrator.resolve_specs(rerun_action="`atk run-skill`を再実行する", raise_error=True)
+            else _orchestrator.resolve_specs(
+                rerun_action="`atk run-skill`を再実行する",
+                raise_error=True,
+                **({"required_engine": "claude"} if notes is not None else {}),
+            )
         )
     except ActionableError as error:
         return _log_preflight_failure(args, log, "model-config", str(error), next_action=error.next_action)
@@ -265,6 +315,21 @@ def _dispatch_with_log(
         args.target_repo = resolve_repo_id_or_raise(args.target_repo)
     else:
         repo_root = _resolve_repo_root(resolve_local_worktree(args.target_repo))
+    if notes is not None:
+        if not candidates or any(engine != "claude" for engine, _, _ in candidates):
+            return _log_preflight_failure(
+                args,
+                log,
+                "isolation-engine",
+                "隔離先を実子へ引き継ぐ起動はClaude Codeだけに対応している",
+                next_action="試行用のモデル設定でClaude Codeの候補だけを指定する",
+            )
+        try:
+            run_skill_isolation.check_cwd(repo_root, notes)
+        except ValueError as error:
+            return _log_preflight_failure(
+                args, log, "isolation-cwd", str(error), next_action="試行領域内の作業ディレクトリを指定する"
+            )
     _write_header(log, repo_root=repo_root, args=args)
     try:
         _remove_expired_logs(_state_paths.state_dir() / _LOG_DIRNAME, now=time.time())
@@ -393,6 +458,7 @@ def _wait_session(
     scope: str,
     executor: _registry.ProcessIdentity | None,
     allow_connection_switch: bool = False,
+    isolated_private_notes: pathlib.Path | None = None,
 ) -> int:
     with _session_readers(
         process,
@@ -473,8 +539,14 @@ def _wait_session(
             if scope == session_review.BATCH_SCOPE or scope in weekly_work.REQUIRED_RESULT_SCOPES:
                 return 0
             try:
-                saved = _wi_add.has_committed_run_report(_private_notes.default_private_notes(), run_id=run_id, scope=scope)
-            except (OSError, subprocess.SubprocessError) as error:
+                notes = _private_notes.default_private_notes()
+                if isolated_private_notes is not None:
+                    if _run_state.load(run_id).isolated_private_notes != isolated_private_notes:
+                        raise ValueError("観測用run-skillの実行記録が起動時の指定と一致しない")
+                    run_skill_isolation.validate_queue(isolated_private_notes)
+                    notes = isolated_private_notes
+                saved = _wi_add.has_committed_run_report(notes, run_id=run_id, scope=scope)
+            except (OSError, subprocess.SubprocessError, ValueError) as error:
                 saved = False
                 _log_line(log, f"報告の保存確認に失敗した: {error}")
             if not saved:
