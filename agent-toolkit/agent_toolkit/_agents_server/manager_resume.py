@@ -44,6 +44,7 @@ from agent_toolkit._agents_server.resume_waits import (
     is_background_completion_wait,
     is_final_response_with_unobserved_children,
 )
+from agent_toolkit._agents_server.session_errors import AdmissionWaitCancelled
 from agent_toolkit._agents_server.state import PreviousResult, ResumePrompt, SessionResumeState, SessionState
 from agent_toolkit._agents_server.wait_output_tracking import consume_agents_wait_background_outputs_async
 from agent_toolkit._common import session_registry, startup_features, task_documents
@@ -103,11 +104,13 @@ class ManagerResume(manager_registry.ManagerRegistry):
             launch_prompts.plugin_resource_instructions, SERVER_PLUGIN_ROOT, session.engine, session.cwd
         )
 
-        ticket = (
-            await admission.acquire(await run_file_operation(self.launcher_session_id), state_root=self._state_root())
-            if cli_recovery or session.status != "running"
-            else None
-        )
+        ticket = None
+        if cli_recovery or session.status != "running":
+            launcher_id = await run_file_operation(self.launcher_session_id)
+            try:
+                ticket = await admission.acquire(launcher_id, state_root=self._state_root())
+            except asyncio.CancelledError as exc:
+                raise AdmissionWaitCancelled(*exc.args) from exc
         try:
             async with service_io.next_input(session):
                 body = resources + "\n\n" + prompt

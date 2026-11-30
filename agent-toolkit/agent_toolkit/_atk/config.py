@@ -151,6 +151,7 @@ def resolved_settings(home: pathlib.Path, *, read_only: bool = False) -> dict[st
 
 
 def _setting_paths(home: pathlib.Path) -> dict[str, str]:
+    _config_migration.warn_private_notes_typo()
     # Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。
     return {
         "config_dir": str(_config_settings.config_dir()),

@@ -158,13 +158,46 @@ def resolve_commit(local_worktree: pathlib.Path, revision: str) -> CommitMetadat
     return CommitMetadata(short_oid=short_oid, subject=subject)
 
 
+def _trailer_commits(local_worktree: pathlib.Path, filename: str) -> list[CommitMetadata]:
+    try:
+        result = _git_command.run(
+            [
+                "-C",
+                str(local_worktree),
+                "log",
+                "--reverse",
+                "--format=%h%x00%s",
+                f"--grep=^WI: {filename.replace('.', '[.]')}$",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_GIT_TIMEOUT_SECONDS,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return []
+    if result.returncode != 0:
+        return []
+    pairs = (line.partition("\0") for line in result.stdout.splitlines())
+    return [CommitMetadata(short_oid=short_oid, subject=subject) for short_oid, _, subject in pairs if short_oid and subject]
+
+
 def commit_values_by_path(
     paths: list[pathlib.Path],
     revision: str | list[str] | None,
     local_worktree: pathlib.Path | None,
+    *,
+    discover: bool = False,
 ) -> dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None]:
     if revision is None:
-        return {path: None for path in paths}
+        if not discover or local_worktree is None:
+            return {path: None for path in paths}
+        repo_id = _local_worktree_repo_id(local_worktree)
+        found: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = {}
+        for path in paths:
+            same_repo = repo_id is not None and entry_target_repo(path, path.read_text(encoding="utf-8")) == repo_id
+            found[path] = (_trailer_commits(local_worktree, path.name) or None) if same_repo else None
+        return found
     target_repos = {path: entry_target_repo(path, path.read_text(encoding="utf-8")) for path in paths}
     candidate_repo = _local_worktree_repo_id(local_worktree) if local_worktree is not None else None
     unmatched = sorted({target_repo for target_repo in target_repos.values() if target_repo != candidate_repo})

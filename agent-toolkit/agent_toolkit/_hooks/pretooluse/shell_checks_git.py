@@ -319,17 +319,17 @@ def _unknown_global_words(prefix: Sequence[str]) -> bool | None:
 
 
 _WORK_ITEM_FILENAME_PATTERN = re.compile(r"(?<![0-9A-Za-z_-])\d{8}-\d{6}-\d{3}\.md(?![0-9A-Za-z_.-])")
+_WI_TRAILER_PATTERN = re.compile(r"(?m)^WI: \d{8}-\d{6}-\d{3}\.md[ \t]*$")
 
 
 def _git_commit_format_violations(messages: Iterable[str]) -> list[tuple[str, str]]:
     violations: list[tuple[str, str]] = []
     for message in messages:
-        if match := _WORK_ITEM_FILENAME_PATTERN.search(message):
+        if match := _WORK_ITEM_FILENAME_PATTERN.search(_WI_TRAILER_PATTERN.sub("", message)):
             violations.append(
                 (
                     f"コミットメッセージに作業項目のファイル名（`{match.group()}`）が含まれている。",
-                    "公開するコミットへ作業項目のファイル名を書かないでください。実装コミットとAWIの対応は"
-                    "`atk run-script wi-processing-list-progress`で対応記録（`<stem>.wi-commits.jsonl`）へ残し、"
+                    "公開するコミットへ作業項目のファイル名を書かないでください。"
                     "メッセージから作業項目のファイル名を含む行を除いてください。",
                 )
             )

@@ -8,7 +8,7 @@ import shlex
 
 import pytest
 
-from agent_toolkit._hooks.pretooluse import shell_checks
+from agent_toolkit._hooks.pretooluse import shell_checks, shell_checks_git
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
@@ -109,7 +109,6 @@ def test_git_commit_with_work_item_filename_warns_in_public_hook(
     assert "deny" not in result.stdout
     reason = _additional_context(result)
     assert re.search(r"公開するコミットへ作業項目のファイル名を書かないでください", reason)
-    assert "対応記録" in reason and "wi-processing-list-progress" in reason
     assert "ファイル名を含む行を除いてください" in reason
 
 
@@ -147,3 +146,10 @@ def test_commit_wrapper_message_file_is_relative_to_current_directory(tmp_path: 
     (tmp_path / "-C").write_text(message, encoding="utf-8")
     command = "atk run-script commit-with-timeout -- --timeout 3 -- -F -C -m 追記"
     assert list(shell_checks._git_commit_messages(command, cwd=str(tmp_path))) == ["追記\n\n" + message]
+
+
+def test_wi_trailer_line_is_not_a_work_item_filename_violation() -> None:
+    message = "feat: 変更\n\n本文\n\nWI: 20261020-151224-001.md\n"
+    assert shell_checks_git._git_commit_format_violations((message,)) == []
+    body = message.replace("本文", "対応: 20261020-151224-001.md")
+    assert len(shell_checks_git._git_commit_format_violations((body,))) == 1

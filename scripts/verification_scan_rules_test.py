@@ -110,7 +110,6 @@ def test_name_and_content_changes_are_distinct(status: str) -> None:
     python_tests = _tests({"scripts/moved.py": status})
     assert ("comment_file_reference_invariant_test.py" in python_tests) == (status != "M")
     assert ("test_import_resolution_invariant_test.py" in python_tests) == (status != "M")
-    assert "pylint_suppressions_invariant_test.py" in python_tests
     fixture_tests = _tests({"scripts/unexpected_conftest.py": status})
     assert ("pytest_fixture_registration_invariant_test.py" in fixture_tests) == (status != "M")
     assert "pytest_fixture_registration_invariant_test.py" in _tests({"agent-toolkit/conftest.py": status})

@@ -68,7 +68,7 @@ exit "$rc"
    残る候補は実際の利用関係から採否を決める。
    `cross_contracts`は変更した実ファイルを直接読むテスト、共有の走査範囲、スクリプトの利用関係、役割文書の入出力などから必要なテストを選ぶ。
    基底クラスのメソッド署名が変わった時は、静的にたどれる派生実装を`type_checks`に返す。
-   `type_checks`のパスを対象に加え、`pyright`を実行する。
+   `type_checks`のパスを対象に加え、`ty`を実行する。
    これらの必須対象は、個別検証ではHEADからの差分と明示した未追跡ファイル、`--against`を渡した時はその基点からの差分で決まる。
    commit済みの変更を確かめるには、比較元のOIDを`--against`へ渡す。
    削除・改名の旧パスも含め、検証の引数へ足しただけの試験は変更として扱わない。
@@ -125,10 +125,10 @@ exit "$rc"
      実行ごとに新しい親を使い、`--verify-run`が成功するまで親とその中身を残す。
      `--verify-run`は予定と実行記録が同じ専用領域を指し、その実行で使われたことも確かめる。
    - 合成版の検証では、最新の統合先をmergeした後、同じ統合先の完全OIDを候補列挙、`--check-argv`、`--verify-run`の`--against`へ渡す。
-     合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`pyright`を実行する。
+     合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`ty`を実行する。
      統合先が進んだ場合は新しい組で対象を確かめ、入力が変わった証拠だけを取り直す。
      `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`から必須の横断検証を呼ぶ。
-     合成候補で必要な試験と`pyright`の成功を再利用できなければ該当の検証を実行し、失敗ならfast-forwardしない。
+     合成候補で必要な試験と`ty`の成功を再利用できなければ該当の検証を実行し、失敗ならfast-forwardしない。
      この自動検証はmanifestの変更範囲検証と最終runの受理を置き換えない。
      担当数にかかわらず、同じ公開候補に複数の群を合わせた場合は合成版として扱う。
      初めの群を取り込む前の統合先の完全OIDを`--against`へ渡し、最終候補の完全HEAD OIDと組にする。
@@ -218,15 +218,19 @@ env --unset=UV_PYTHON UV_NO_SYNC=true PYTHONDEVMODE=1 uv run --frozen pytest -v 
 待機の基準値には余裕を持たせる（必要な待機量0.08秒の共有ロックテストは本体0.11秒）。
 いずれも選択標本に基づく改善判断値であり、全テストの分布から推定する上限と分ける。
 
-pytestのCPU上限は実時間と別の合否の契約で、`agent-toolkit/agent_toolkit/_testing/pytest_plugin.py`が判定する。
+通常の試験はローカルの実時間で1秒未満を目安にする。
+pytestは試験が所有するCPUと、待機も含む実時間を別に判定する。
 
 - 計上するのは、setup・call・teardownのテスト実行thread、そのテストが起動したThreadの処理、およびThreadPoolExecutorへ投入した処理（既存poolへの投入を含む）のCPUである。
   他のテストやセッション基盤のthread、子プロセスのCPU、待機の実時間は数えない。
-- 通常のテストは、初回importと共有heapの旧世代の自動GCの区間を控除した値が0.5秒未満で、控除前のgrossが2秒以下であることを求める。
-- 通常の上限内で保証できない実プロセス・実Git・ブラウザーなどの境界テストは、契約と最小構成の理由を示して`pytest.mark.cpu_limit(seconds, reason=...)`で正の有限な個別上限を指定し、grossの上限は個別上限に共有費用の許容量1.5秒を加えた値になる。
-- Windows CIのpytestは`--cpu-limit-record-only`で超過を警告とJUnitへ記録するだけにし、CPUの回帰はLinuxのCIとWindows実機でのローカル実行で検出する。
-  GitHubのWindowsランナーでは、同じテストの所有CPUが再試行の間で最大2.7倍揺れたためである（run 44315531949）。
-- 実時間のdurationsの表示と60秒のハング検出は保ち、CPU上限の成功を実時間の改善の証明に使わない。
+- 初回importと共有heapの旧世代の自動GCを控除したnet CPUが0.5秒以上なら、試験を失敗させず終了時サマリーに警告を出す。
+  `pytest.mark.cpu_limit(seconds, reason=...)`で個別の警告ラインを、`call_limit`で試験本体だけの警告ラインを指定できる。
+- 警告はCIの合否に含めず、その場で直さずにマージまで進めてよい。
+  改善が要る試験はAWIを登録し、並行して対応を進める。
+- 控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する。
+  `seconds`の既定は0.5秒で、`call_limit`はgrossの判定に使わない。
+- ハングはpytest-timeoutで10秒を既定に打ち切る（CIは共有ランナーの遅さを見込み、環境変数`PYTEST_TIMEOUT`で30秒にする）。
+  正常時にも既定を超える試験は、先に短縮を検討し、実境界の検証に時間が必要なら`pytest.mark.timeout`で個別に指定する。
 
 CI workflowの全体の改善判断値は、対象HEADの実行開始から必須ジョブの終了までの実時間10分とする。
 以前の同workflowの成功実績8〜9分へ約1〜2分の余裕を持たせた値であり、キュー待ちと人間の承認待ちは分ける。

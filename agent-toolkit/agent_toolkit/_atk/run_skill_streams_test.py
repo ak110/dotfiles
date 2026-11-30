@@ -73,7 +73,7 @@ def test_tty_progress_arrives_before_child_exits(
                 "--target-repo",
                 str(engine_env.repo),
                 "--timeout",
-                "10",
+                "5" if mode == "timeout" else "10",
                 skill,
             ],
             env=env,

@@ -350,6 +350,7 @@ def test_new_weekly_work_manual_and_resume_use_weekly_slot(weekly, monkeypatch, 
             weekly_slot=identifier,
             work_dir=tmp_path,
             remaining=60,
+            isolated_private_notes=None,
         )
         monkeypatch.setattr(run_skill_state, "load", lambda _identifier: record)
         argv = ["--resume", "run-1"]
@@ -379,6 +380,7 @@ def test_resume_preserves_original_slot_and_tracks_only_current_slot_failures(
         work_dir=tmp_path,
         log_path=tmp_path / "run.log",
         remaining=60,
+        isolated_private_notes=None,
     )
     monkeypatch.setattr(run_skill_state, "load", lambda _identifier: record)
     reports = []
@@ -424,6 +426,7 @@ def test_resumed_failure_does_not_overwrite_week_started_during_execution(weekly
         weekly_slot=old,
         work_dir=tmp_path,
         remaining=60,
+        isolated_private_notes=None,
     )
     monkeypatch.setattr(run_skill_state, "load", lambda _identifier: record)
 

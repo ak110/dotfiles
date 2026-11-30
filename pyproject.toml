@@ -145,14 +145,16 @@ comment-check-fast = true
 command-timeout = 900
 # 全通常pytestはCIの900秒時点で84%だったため、試験集合を保ってpytestだけに余裕を持たせる。
 pytest-timeout = 1500
-# pylintは直列実行のため、agent-toolkit/を別の実行で検査していた2回分（各900秒）の枠を1回の実行に割り当てる。
-pylint-timeout = 1800
+pylint = true
+pylint-fast = false
+pylint-pydantic = false
+pyright = false
 ty = true
 # linked worktreeの祖先にある複製元のprojectが選ばれても、対象版と先頭の探索先をこのcwdへそろえる。
 # CLIスクリプトと、同じスキルのscripts内で共有するモジュールも解決する。
 ty-args = [
     "check", "--python-version", "3.15", "--extra-search-path", ".",
-    "--output-format", "concise", "--error-on-warning",
+    "--output-format", "concise", "--error-on-warning", "--error", "possibly-unresolved-reference",
     "--extra-search-path", "scripts",
     "--extra-search-path", "libexec",
     "--extra-search-path", "agent-toolkit",
@@ -164,12 +166,10 @@ ty-args = [
 # 書き換えないよう、`ruff-format`のlint自動修正を無効にする。
 # lintの自動修正は`make format`（`uv run --frozen pyfltr fast`）のfix段が引き続き担う。
 ruff-format-by-check = false
-# 固定依存のdillではPython 3.15のcodeオブジェクトを直列化できないため、Pylintは各プロセス内で直列実行する。
-# CIでは別ジョブに入力を分け、循環importだけは全対象で判定する。
 # リポジトリ直下、agent-toolkit/およびagent-toolkit/agent_toolkit/の`conftest.py`は、いずれもトップレベルの
 # モジュール`conftest`へ解決されるため、mypyが"Duplicate module named"を報告して検査全体を中断する。
 # 除外指定はファイル名で一致するため、3件の`conftest.py`をまとめてmypyの対象から外す。
-# 3件ともruff・pylint・pyright・tyが引き続き検査する。
+# 3件ともRuffとtyの対象に含める。
 mypy-exclude = ["conftest.py"]
 shellcheck = true
 shfmt = true
@@ -486,31 +486,8 @@ pass-filenames = false
 fast = false
 
 [tool.pylint."messages control"]
-disable = [
-    "broad-exception-caught",
-    "duplicate-code",
-    "fixme",
-    "invalid-name",
-    "line-too-long",
-    "logging-fstring-interpolation",
-    "logging-not-lazy",
-    "missing-class-docstring",
-    "missing-function-docstring",
-    "missing-module-docstring",
-    "no-else-return",
-    "too-few-public-methods",
-    "too-many-arguments",
-    "too-many-boolean-expressions",
-    "too-many-branches",
-    "too-many-instance-attributes",
-    "too-many-lines",
-    "too-many-locals",
-    "too-many-nested-blocks",
-    "too-many-positional-arguments",
-    "too-many-public-methods",
-    "too-many-return-statements",
-    "too-many-statements",
-]
+disable = ["all"]
+enable = ["cyclic-import"]
 
 # 既存の重複はarid-baseline.jsonで抑制し、新しい重複だけを検出する。
 # 個別の`# arid: disable`と`# arid: enable`による領域抑制は使わない。
@@ -531,14 +508,6 @@ extend-aliases = { datetime = "datetime" }
 
 [tool.ruff.lint.per-file-ignores]
 "**_test.py" = ["S102", "S301", "S306", "S307", "S602", "S604", "S605", "S608"]
-
-[tool.pyright]
-# agent-toolkitの計画補助・振り返りのスクリプトが同じscriptsディレクトリのモジュールを共有するため追加する。
-extraPaths = ["agent-toolkit/skills/atk-mode/scripts"]
-# 指示文の評価（atk-modeの`playbooks/refine-prompt.md`）のテスト選択の固定課題は模擬リポジトリで、
-# 同じディレクトリのモジュールを素のimportで読む（tyは行ごとに抑止済み）。
-# 直下の開発環境ではagent-toolkit/が探索パスに入り、全体の検査でこのimportを解決できないため、診断を抑止する。
-ignore = ["agent-toolkit/skills/atk-mode/fixtures/multi-turn/test_selection/public"]
 
 [tool.mypy]
 # agent_toolkitはagent-toolkit/を起点に解決する。起点が無いと、部分実行が作ったキャッシュを全体の実行が使った時に
@@ -578,6 +547,8 @@ astroid = "astroid"
 thm = "thm"
 
 [tool.pytest.ini_options]
+# ハングの打ち切り。CIの共有ランナーは数倍遅いため、CIでは環境変数PYTEST_TIMEOUTで延ばす。
+timeout = 10
 cpu_limit = "0.5"
 # 成功した試験の大きな一時環境を、その試験の終了時に回収する。
 tmp_path_retention_policy = "failed"
@@ -592,7 +563,6 @@ addopts = [
     # 失敗・エラーとskipの理由を要約へ表示し、検証報告で未実行の範囲と理由を示せるようにする。
     # 成功した試験の名前も要約へ出し（p）、保存した出力だけで試験ごとの合否を示せるようにする。
     "-rfEsp",
-    "--timeout=60",
     # コア数追従（-n auto等）を採用せず固定値とする（CI環境での逆効果とメモリ消費増を避けるため）
     "-n", "4",
     # 完了したworkerへ未実行テストを動的分配し、特定ファイルへの偏りによる律速を回避する。

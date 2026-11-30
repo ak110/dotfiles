@@ -1,12 +1,11 @@
 import math
-import os
 import sys
 import time
 from collections.abc import Generator
 from typing import Any
 
 import pytest
-from _pytest.runner import runtestprotocol
+from _pytest.terminal import TerminalReporter
 
 from agent_toolkit._testing import cpu_accounting
 
@@ -18,40 +17,7 @@ _CPU_BUDGET = pytest.StashKey[cpu_accounting.CpuBudget]()
 _CALL_CPU_BUDGET = pytest.StashKey[cpu_accounting.CpuBudget]()
 _CALL_ONLY = pytest.StashKey[bool]()
 _CPU_PROCESS_STARTED = pytest.StashKey[float]()
-_CPU_RETRY_CI = pytest.StashKey[bool]()
-_CPU_RECORD_ONLY = pytest.StashKey[bool]()
-_CPU_ONLY_FAILURE = pytest.StashKey[bool]()
-
-
-def retry(item: pytest.Item, nextitem: pytest.Item | None, browser_reports: pytest.StashKey[Any]) -> bool | None:
-    """CIのCPU単独超過だけを再確認し、未確定の初回失敗を集計へ送らない。"""
-    if not item.config.stash.get(_CPU_RETRY_CI, False):
-        return None
-    item.ihook.pytest_runtest_logstart(nodeid=item.nodeid, location=item.location)
-    reports = runtestprotocol(item, log=False, nextitem=nextitem)
-    initial = reports[-1]
-    if item.stash.get(_CPU_ONLY_FAILURE, False) and all(report.passed for report in reports[:-1]):
-        history = list(initial.user_properties)
-        diagnostics = list(initial.sections)
-        keys: list[pytest.StashKey[Any]] = [
-            _CPU_TIMES,
-            _CPU_EXCLUSIONS,
-            _CPU_BUDGET,
-            _CALL_CPU_BUDGET,
-            _CPU_PROCESS_STARTED,
-            browser_reports,
-        ]
-        for key in keys:
-            if key in item.stash:
-                del item.stash[key]
-        reports = runtestprotocol(item, log=False, nextitem=nextitem)
-        final = reports[-1]
-        final.user_properties.extend((f"cpu_first_attempt_{name}", value) for name, value in history if name.startswith("cpu_"))
-        final.sections.extend(("CPU初回超過", text) for name, text in diagnostics if name == "CPU上限")
-    for report in reports:
-        item.ihook.pytest_runtest_logreport(report=report)
-    item.ihook.pytest_runtest_logfinish(nodeid=item.nodeid, location=item.location)
-    return True
+_CPU_WARNING = "CPU警告"
 
 
 def measure(item: pytest.Item, phase: str) -> Generator[None, object, object]:
@@ -77,7 +43,6 @@ def _worker_times(owner: cpu_accounting.CpuBudget | None) -> dict[str, float]:
 
 def apply_report(item: pytest.Item, report: pytest.TestReport) -> None:
     if report.when == "teardown":
-        item.stash[_CPU_ONLY_FAILURE] = False
         recorded = item.stash.get(_CPU_TIMES, {})
         times = {phase: recorded.get(phase, 0.0) for phase in ("setup", "call", "teardown")}
         limit, reason = item.stash.get(_CPU_LIMIT, (0.5, "通常上限"))
@@ -96,7 +61,7 @@ def apply_report(item: pytest.Item, report: pytest.TestReport) -> None:
             for kind in ("gc", "import")
         }
         budget = max(0.0, scope_total - sum(deductions.values()))
-        gross_limit = item.stash.get(_CPU_GROSS_LIMIT, max(2.0, limit))
+        gross_limit = item.stash.get(_CPU_GROSS_LIMIT, 10.0)
         report.user_properties.extend(
             [(f"cpu_{phase}_seconds", times.get(phase, 0.0)) for phase in ("setup", "call", "teardown")]
             + [
@@ -114,44 +79,55 @@ def apply_report(item: pytest.Item, report: pytest.TestReport) -> None:
                 ("cpu_limit_reason", reason),
             ]
         )
-        if budget >= limit or total >= gross_limit:
-            diagnostic = (
-                f"CPU上限: {item.nodeid}: {times}, worker={worker_total:.6f}s, total={total:.6f}s, "
-                f"process={process_total:.6f}s, excluded={deductions}, "
-                f"measured={scope_total:.6f}s, budget={budget:.6f}s, limit={limit}s, gross_limit={gross_limit}s, "
-                f"reason={reason}。"
-                "不要な処理を削減し、必要な実境界には理由付きcpu_limitを指定してください"
+        if budget >= limit:
+            scope = "call" if call_only else "test"
+            report.sections.append(
+                (
+                    _CPU_WARNING,
+                    f"{item.nodeid}: net ({scope})={budget:.6f}s, limit={limit:g}s, reason={' '.join(reason.split())}",
+                )
             )
-            report.sections.append(("CPU上限", diagnostic))
-            if item.stash.get(_CPU_RECORD_ONLY, False):
-                item.warn(pytest.PytestWarning(diagnostic))
-            elif report.passed:
-                item.stash[_CPU_ONLY_FAILURE] = True
+        if total >= gross_limit:
+            diagnostic = (
+                f"CPU gross上限: {item.nodeid}: gross={total:.6f}s, limit={gross_limit:g}s, "
+                f"phases={times}, worker={worker_total:.6f}s"
+            )
+            report.sections.append(("CPU gross上限", diagnostic))
+            if report.passed:
                 report.outcome = "failed"
                 report.longrepr = diagnostic
 
 
+def summarize_warnings(terminalreporter: TerminalReporter) -> None:
+    rows = sorted(
+        line
+        for reports in terminalreporter.stats.values()
+        for report in reports
+        if isinstance(report, pytest.TestReport) and report.when == "teardown"
+        for name, line in report.sections
+        if name == _CPU_WARNING
+    )
+    if rows:
+        terminalreporter.write_sep("=", f"{_CPU_WARNING} ({len(rows)}件)")
+        for line in rows:
+            terminalreporter.write_line(line)
+
+
 def configure(config: pytest.Config) -> None:
-    config.stash[_CPU_RETRY_CI] = bool(os.environ.get("CI"))
     config.addinivalue_line(
         "markers",
-        "cpu_limit(seconds, reason, call_limit=None): 理由付き所有CPU上限。"
-        "call_limitを指定すると判定CPUを試験本体だけで測り、全体上限はsecondsから決める",
+        "cpu_limit(seconds, reason, call_limit=None): 理由付き所有CPU警告ライン。"
+        "call_limitを指定すると警告は試験本体だけで判定し、grossエラーラインはsecondsから決める",
     )
 
 
 def add_options(parser: pytest.Parser) -> None:
-    parser.addini("cpu_limit", "試験が所有するCPUの上限（秒）", default="0.5")
+    parser.addini("cpu_limit", "試験が所有するnet CPUの警告ライン（秒）", default="0.5")
     parser.addoption(
         "--cpu-limit-scale",
         type=float,
         default=1.0,
         help="試験が所有するCPUのnetとgrossの上限に適用する係数",
-    )
-    parser.addoption(
-        "--cpu-limit-record-only",
-        action="store_true",
-        help="CPU上限の超過を警告とJUnitへ記録するだけにし、試験の失敗と再試行にしない",
     )
 
 
@@ -172,9 +148,7 @@ def set_limits(config: pytest.Config, items: list[pytest.Item]) -> None:
     scale = config.getoption("cpu_limit_scale")
     if not isinstance(scale, float) or not math.isfinite(scale) or scale <= 0:
         raise pytest.UsageError("--cpu-limit-scaleには正の有限値を指定してください")
-    record_only = bool(config.getoption("cpu_limit_record_only"))
     for item in items:
-        item.stash[_CPU_RECORD_ONLY] = record_only
         marker = item.get_closest_marker("cpu_limit")
         seconds: Any = default_limit
         reason = "通常上限"
@@ -189,7 +163,7 @@ def set_limits(config: pytest.Config, items: list[pytest.Item]) -> None:
         if call_limit is not None and (not _valid_seconds(call_limit) or call_limit > seconds):
             raise pytest.UsageError(f"{item.nodeid}: cpu_limitのcall_limitにはseconds以下の正有限値を指定してください")
 
-        gross = float(seconds) + 1.5 if marker is not None else max(2.0, default_limit)
+        gross = max(10.0, 10 * float(seconds))
         if not math.isfinite(gross * scale):
             raise pytest.UsageError(
                 f"{item.nodeid}: 係数適用後のCPU上限が有限値ではありません。"

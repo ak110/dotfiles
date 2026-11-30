@@ -70,22 +70,12 @@ async def test_review_records_are_reachable_from_the_main_plan(tmp_path: pathlib
     root.mkdir()
     _plan(root, "p.md")
     _plan(root, "p.exec-review.tsv")
-    _plan(root, "p.wi-commits.jsonl", '{"wi":"p.md","text":"<svg>"}\n')
-    _plan(root, "another.wi-commits.jsonl")
     context = _context(root)
 
     html = await plans_views.plan_links_html(context, "local-host", "", "p.md")
 
     assert 'data-plan-path="p.exec-review.tsv"' in html
     assert "実行レビュー指摘管理表" in html
-    assert 'data-plan-path="p.wi-commits.jsonl"' in html
-    assert "WI・実装commitの対応記録" in html
-    assert "another.wi-commits.jsonl" not in html
-
-    attachment = await plans_views.render_file_html(context, "local-host", "", "p.wi-commits.jsonl")
-    assert 'data-plan-path="p.md"' in attachment
-    assert "&lt;svg&gt;" in attachment
-    assert "<svg>" not in attachment
 
 
 def test_review_table_match_is_connected_to_the_main_plan() -> None:

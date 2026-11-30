@@ -46,9 +46,6 @@ PLAN_REVIEW = BundleKind(
 EXEC_REVIEW = BundleKind(
     "exec-review", ".exec-review.tsv", Role.ATTACHMENT, current=True, display_name="実行レビュー指摘管理表", review_table=True
 )
-WI_COMMITS = BundleKind(
-    "wi-commits", ".wi-commits.jsonl", Role.ATTACHMENT, current=True, display_name="WI・実装commitの対応記録"
-)
 OWNER_RECORD = BundleKind("owner", ".owner.json", Role.ATTACHMENT, current=True, stored=False)
 CREATED_RECORD = BundleKind("created", ".created.json", Role.ATTACHMENT, current=True, stored=False)
 HANDOFF = BundleKind("handoff", ".handoff.md", Role.STANDALONE, current=True)
@@ -62,7 +59,6 @@ ALL_KINDS: tuple[BundleKind, ...] = (
     BUGS,
     PLAN_REVIEW,
     EXEC_REVIEW,
-    WI_COMMITS,
     OWNER_RECORD,
     CREATED_RECORD,
     HANDOFF,
@@ -113,7 +109,7 @@ def main_name_of(name: str) -> str | None:
 
 def is_viewable_name(name: str, *, current_only: bool = False) -> bool:
     kind = kind_of_name(name)
-    if kind is None or (kind is not WI_COMMITS and not kind.suffix.endswith(_VIEWABLE_EXTENSIONS)):
+    if kind is None or not kind.suffix.endswith(_VIEWABLE_EXTENSIONS):
         return False
     return kind.current or not current_only
 

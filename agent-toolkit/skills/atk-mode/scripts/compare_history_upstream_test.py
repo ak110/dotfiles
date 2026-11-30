@@ -5,9 +5,7 @@ import json
 import pathlib
 
 import pytest
-from agent_toolkit import atk
-from agent_toolkit._plan import commit_mapping
-from agent_toolkit._testing.history_compare_support import _commit, _commit_files, _compare, _git, _rewrite_records
+from agent_toolkit._testing.history_compare_support import _commit, _commit_files, _compare, _git
 from agent_toolkit._testing.history_compare_support import _repo as _repo
 
 
@@ -208,67 +206,3 @@ def test_upstream_retention_ignores_diff_prefix_configuration(repo: pathlib.Path
     output = tmp_path / "noprefix-map.json"
     assert _compare(repo, output, "rebase", (base, omitted, upstream, upstream)) == 0
     assert json.loads(output.read_text(encoding="utf-8")) == {omitted: upstream}
-
-
-@pytest.mark.usefixtures("leaf_git_commands")
-@pytest.mark.cpu_limit(
-    1.25,
-    reason=("実Gitの状態・履歴を使う結合境界。修正前Linux4並列全件計測の所有CPU最大0.628秒。"),
-)
-@pytest.mark.parametrize("all_skipped", [False, True])
-def test_skipped_changes_merge_wis_in_plan_and_handoff(
-    repo: pathlib.Path,
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    all_skipped: bool,
-) -> None:
-    """省略変更のWIを上流の既存WIへ合併し、WIなし依存変更を含む比較表を消費する。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "private-notes"))
-    wis = ["20261009-043608-001.md", "20261009-043608-002.md"]
-    plan = tmp_path / "09-skipped-1a2b.md"
-    plan.write_text(
-        "# 計画\n\n## 概要\n\n### 計画メタ情報\n\n- 関連WI:\n"
-        + "".join(f"  - {wi}: 対応\n" for wi in wis)
-        + "\n## 進捗ログ\n\n| 日時 | 完了した工程 | 結果・特記事項 |\n| --- | --- | --- |\n",
-        encoding="utf-8",
-    )
-    handoff = tmp_path / "handoff.md"
-    handoff.write_text("# 引き継ぎ\n", encoding="utf-8")
-    base = _git(repo, "rev-parse", "HEAD")
-    dependency = _commit(repo, "dependency.txt", "依存\n", "依存変更")
-    skipped = _commit(repo, "feature.txt", "成果\n", "実装")
-    old_head = skipped if all_skipped else _commit(repo, "extra.txt", "追加\n", "追加実装")
-    _git(repo, "checkout", "-b", "upstream", base)
-    upstream_dependency = _commit(repo, "dependency.txt", "依存\n", "上流依存")
-    new_base = _commit(repo, "feature.txt", "成果\n", "上流実装")
-    new_head = new_base if all_skipped else _commit(repo, "extra.txt", "追加\n", "追加実装")
-    for record in (plan, handoff):
-        commit_mapping.append_event(record, {"commit": skipped, "awi": [wis[0]]})
-        commit_mapping.append_event(record, {"commit": new_base, "awi": [wis[1]]})
-    mapping = tmp_path / "skipped-map.json"
-    assert _compare(repo, mapping, "rebase", (base, old_head, new_base, new_head)) == 0
-    pairs = json.loads(mapping.read_text(encoding="utf-8"))
-    assert pairs[dependency] == upstream_dependency
-    assert pairs[skipped] == new_base
-
-    if not all_skipped:
-        assert _git(repo, "rev-parse", "HEAD^") == new_base
-    assert _rewrite_records(repo, old_head, mapping, plan, handoff) == 0
-    for record in (plan, handoff):
-        events = commit_mapping.read_events(record, record.read_text(encoding="utf-8"))
-        inherited = commit_mapping.read_mapping(repo, events, set(wis))
-        assert inherited == {new_base: set(wis)}
-        capsys.readouterr()
-        argv = ["run-script", "plan-commits", "--", str(record), "--worktree", str(repo)]
-        if record == handoff:
-            argv.append("--handoff")
-            for wi in wis:
-                argv.extend(("--allowed-awi", wi))
-        with pytest.raises(SystemExit) as queried:
-            atk.main(argv)
-        assert queried.value.code == 0
-        rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-        assert {row["awi"]: row["commits"] for row in rows} == {
-            wi: [_git(repo, "rev-parse", "--short", new_base)] for wi in wis
-        }

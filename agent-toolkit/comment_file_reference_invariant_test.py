@@ -57,6 +57,7 @@ def _missing_references() -> list[str]:
     return problems
 
 
+@pytest.mark.timeout(30)
 @pytest.mark.cpu_limit(
     17.5,
     reason=(

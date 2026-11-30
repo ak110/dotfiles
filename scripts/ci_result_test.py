@@ -83,8 +83,6 @@ def _workflow_job_names() -> set[str]:
         "non-owner",
         "browser-first-step-skipped",
         "browser-second-step-skipped",
-        "missing-pylint-runtime",
-        "missing-pylint-remaining",
         "missing-pylint-cross-module",
         "failed-pylint-cross-module",
     ],
@@ -137,9 +135,8 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     elif evidence in {"browser-first-step-skipped", "browser-second-step-skipped"}:
         name = "browser-e2e (1/2)" if evidence == "browser-first-step-skipped" else "browser-e2e (2/2)"
         next(job for job in jobs if job["name"] == name)["steps"][0]["conclusion"] = "skipped"
-    elif evidence.startswith("missing-pylint-"):
-        name = f"pylint (3.15) ({evidence.removeprefix('missing-pylint-')})"
-        jobs.remove(next(job for job in jobs if job["name"] == name))
+    elif evidence == "missing-pylint-cross-module":
+        jobs.remove(next(job for job in jobs if job["name"] == "pylint (3.15) (cross-module)"))
     elif evidence == "failed-pylint-cross-module":
         next(job for job in jobs if job["name"] == "pylint (3.15) (cross-module)")["conclusion"] = "failure"
 

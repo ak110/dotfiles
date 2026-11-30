@@ -4,9 +4,10 @@ import json
 import os
 import pathlib
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Iterable
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk import run_skill_isolation
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
@@ -44,6 +45,7 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.repo import resolve_add_target, resolve_head_commit, resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import body_match as _body_match
+from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import process_loop_session as _process_loop_session
 from agent_toolkit._common import session_review, skill_modes, weekly_work
 from agent_toolkit._common import uwi_watch as _uwi_watch
@@ -116,6 +118,40 @@ def _track_batch_report_save(
 def item_scope(data: dict[str, object], scope: str | None) -> str | None:
     body_scope = data.get("scope")
     return scope if scope is not None else body_scope if isinstance(body_scope, str) else None
+
+
+def _item_source(data: dict[str, object], source: str | None) -> str | None:
+    value = data.get("source", source)
+    return value if isinstance(value, str) else source
+
+
+def validate_report_destination(
+    private_notes: pathlib.Path,
+    reports: Iterable[tuple[object, object]],
+    *,
+    home: pathlib.Path | None = None,
+) -> None:
+    report_targets = [target for source, target in reports if source == "run-skill"]
+    if not report_targets:
+        return
+    try:
+        run_skill_isolation.report_destination(private_notes)
+    except (OSError, ValueError) as error:
+        raise WebInputError(
+            "観測用run-skillの報告先を確認できない",
+            next_action="起動元で実行記録と隔離環境を確認し、元の実行から保存し直す",
+        ) from error
+    for target in report_targets:
+        if not isinstance(target, str):
+            continue
+        host = resolve_repo_id_or_raise(target).partition("/")[0].partition(":")[0].casefold().rstrip(".")
+        if (host == "invalid" or host.endswith(".invalid")) and run_skill_isolation.same_queue(
+            private_notes, _private_notes.implicit_private_notes(home)
+        ):
+            raise WebInputError(
+                ".invalid宛てのrun-skill報告は通常のprivate-notesへ保存できない",
+                next_action="観測用run-skillを別のローカルGitキューで実行して報告を保存する",
+            )
 
 
 def run_report_metadata(
@@ -301,7 +337,6 @@ def add_entries_locked(
         )
     ):
         raw_target_repo = frontmatter.get("target_repo", target_repo)
-        raw_source = frontmatter.get("source", source)
         try:
             item_target_repo = (
                 resolve_repo_id_or_raise(raw_target_repo, warn_non_origin=True)
@@ -310,7 +345,7 @@ def add_entries_locked(
             )
         except WebInputError as error:
             raise _target_repo_error(raw_target_repo, error) from error
-        item_source = raw_source if isinstance(raw_source, str) else source
+        item_source = _item_source(frontmatter, source)
         if insertions is not None:
             filename = insertions[index].filename
             item_dependencies = insertions[index].depends_on
@@ -405,6 +440,8 @@ def add_entries(
     detailed: bool = False,
     origin_reviews: tuple[str, ...] = (),
     agent_cli: bool = False,
+    prepare_storage: Callable[[], pathlib.Path] | None = None,
+    home: pathlib.Path | None = None,
 ) -> list[str]:
     """個別の引数を受け取ってキューへエントリを追加し、生成ファイル名を返す。  pyfltr: allow-comment
 
@@ -438,11 +475,19 @@ def add_entries(
         origin_reviews=origin_reviews,
         agent_cli=agent_cli,
     )
+    if entry_type == WI_TYPE_UWI and question_type == QUESTION_TYPE_REPORT:
+        validate_report_destination(
+            private_notes,
+            ((_item_source(data, source), data.get("target_repo", normalized_target_repo)) for data, _ in parsed_messages),
+            home=home,
+        )
     item_branches, target_commit_branch = resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
     if draft_basis is not None:
         if target_commit != draft_basis.oid or normalized_target_repo != draft_basis.repo:
             raise WebInputError("起草の基点が保存対象と一致しない", next_action=_add_drafts.DRAFT_BASIS_NEXT)
         _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, target_commit_branch)
+    if prepare_storage is not None:
+        private_notes = prepare_storage()
     with (
         _track_batch_report_save(private_notes, entry_type, source, scope, parsed_messages),
         storage.mutation(private_notes) as mutation,

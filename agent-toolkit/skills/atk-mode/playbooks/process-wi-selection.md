@@ -1,7 +1,7 @@
 # WIの選定
 
 選定メインが処理可能なWIを全件、依存順に進めるための手順である。
-複数レーンのメイン、single-laneのメイン、all-reposのリポジトリ担当が、処理対象、依存順、レーン割当、未完了の再開位置を確定し、開始対象を`processing`へ移す。
+複数レーンのメイン、single-laneのメイン、all-reposの統括が、処理対象、依存順、レーン割当、未完了の再開位置を確定し、開始対象を`processing`へ移す。
 ユーザーが候補を指定した場合も、選定はメイン自身が行う。
 規模や分類で本文から決まらないことだけを調べる。
 根本原因、計画と実装方式、既存実装での充足、採否は実行側の担当が決める。
@@ -83,7 +83,7 @@
 2. 通常起動では、次のコマンドで初回の一覧を取得し、全状態・全種別の識別子集合（開始時集合JSON）を新着確認と再開へ引き継ぐ。
    新着不良・マージ用AWIは`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で今回の対象と進捗へ対応付け、担当済みの成果を回収する。
    常駐では随時点検し、新着の存在だけで公開を止めない。
-   all-reposのリポジトリ担当は、受け取った`candidate_file`の保存原本と`readiness`を初回の取得結果として扱う（`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」）。
+   all-reposの統括は、取得した`candidate_file`の保存原本と`readiness`を初回の取得結果として扱う（`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「取得済み候補の受領」）。
 
    ```text
    atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --pull --snapshot-output <開始時集合JSONの絶対パス>
@@ -114,7 +114,7 @@
    依存の辺、日付の帰属、マージ条件にユーザーだけが決める未確定事項が残る場合の保留とUWIは、`agent-toolkit:atk-mode/references/states-and-dependencies.md`「依存と冷却時間」「着手不能要因の分類」に従う。
 8. 通常起動では、次のコマンドで回答済みUWIの本文を取得する。
    `run_skill_report: true`を持つ報告用UWIも対象に含める。
-   all-reposの担当は、受け取り済みの候補のうち同じ条件に当たるものを使う。
+   all-reposの統括は、取得済みの候補のうち同じ条件に当たるものを使う。
 
    ```text
    atk wi show --all --type=uwi --answered=yes --status=processable --target-repo=<対象リポジトリの絶対パス> --target-branch=auto --skip-pull
@@ -164,9 +164,6 @@
 4. 回答済みUWIが参照する元項目のうち旧運用で`hold`にあるものを`atk wi unhold <filename>... --target-repo=<対象リポジトリの絶対パス>`で`inbox`へ戻す。
 5. `inbox`の`選定`対象と手順4の元項目を、`atk wi start-processing <filename>... --target-repo=<対象リポジトリの絶対パス>`で1回ずつ`processing`へ移す。
    成功を確かめた遷移は再実行せず、引数にはまだ`processing`でない項目だけを指定する。
-   別の会話の`processing_owner`が残る選定済み項目は、レーンへ渡す前に`atk wi take-over <ファイル名>`で担当を引き継ぐ。
-   前の担当が稼働中と分かっている項目や、引き継ぎを拒否された項目には着手しない。
-   引き継ぎの条件は`agent-toolkit:atk-mode/references/wi-state-operations.md`「状態遷移」に従う。
    今回の巡回で移したUWIは開始済みの項目として処理担当へ渡し、他の担当が処理中のUWIと区別する。
 6. 部分的な状態の不一致や原因不明の失敗が起きたら、追加の遷移をせずに`続行できない理由`を記録する。
    一括の開始の後に失敗した場合は、次の全条件を確かめる。

@@ -157,41 +157,6 @@ def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: floa
     return boundary.isascii() and boundary.isdigit() and len(boundary) < 12 and at >= int(boundary)
 
 
-def _repository_transfer_issue(
-    assigned: progress_evidence.Assignments,
-    label: str,
-    processable: frozenset[tuple[str, str]] | None,
-    waiting: dict[tuple[str, str, str], str],
-) -> str | None:
-    sessions = assigned.repository_sessions.get(label, set())
-    if len(sessions) != 1:
-        return f"{label}: 移管元の担当未確認"
-    session = next(iter(sessions))
-    running = session in (assigned.live_sessions or ())
-    if not (running or session in assigned.terminal_sessions) or processable is None or not assigned.complete:
-        return f"{label}: 移管の終了・実受領の根拠未確認"
-    pending = assigned.pending_by_parent.get(session)
-    if pending is None:
-        return f"{label}: 移管元のレーンの割当を未確認"
-    expected = pending & processable - assigned.integrations.keys()
-    received = expected & assigned.direct_receipts
-    accepted = (expected & assigned.direct_selection) - received
-    missing = expected - received
-    delayed = {waiting[(session, *item)] for item in missing if (session, *item) in waiting}
-    if not running and not missing:
-        return None
-    if not received and not accepted and not delayed:
-        status = "旧担当が稼働中・移管未実行" if running else "旧担当は終了・直営への移管未実行"
-    else:
-        status = "旧担当の終了待ち" if running else "旧担当は終了"
-        status += f"、実受領{len(received)}件、起動受付後の受領待ち{len(accepted)}件"
-    if delayed:
-        status += f"。根拠付き待機（{min(delayed)}）"
-    if missing:
-        status += f"。直営レーンの実受領を未確認{len(missing)}件（例 {min(missing)[1]}）"
-    return f"{label}: 統括が決めた移管。{status}"
-
-
 def transfer_status(
     assigned: progress_evidence.Assignments, *, target: str, wi: str, previous: str, successor: str | None, waiting: bool
 ) -> str:
@@ -216,10 +181,8 @@ def transfers(
     assigned: progress_evidence.Assignments,
     targets: frozenset[str],
     now: float,
-    processable: frozenset[tuple[str, str]] | None = None,
 ) -> tuple[str, ...]:
     import json  # pylint: disable=import-outside-toplevel
-    import re  # pylint: disable=import-outside-toplevel
     from functools import partial  # pylint: disable=import-outside-toplevel
 
     from agent_toolkit._agents_server.shared_layout import valid_session_id  # pylint: disable=import-outside-toplevel
@@ -267,16 +230,6 @@ def transfers(
         if status != "完了":
             suffix = f"（{scheduled[(previous, target, wi)]}）" if (previous, target, wi) in scheduled else ""
             details.append(f"{target} {wi}: 統括が決めた移管（{status}）{suffix}。作業契約と担当の操作・受領を照合する")
-    seen: set[str] = set()
-    for paragraph in headings.last_h2_section_items(body, "完遂事項"):
-        if "終了" not in paragraph or "引き継" not in paragraph or not ("直営" in paragraph or "レーン起動" in paragraph):
-            continue
-        matches = re.findall(r"(?<![A-Za-z0-9_-])repo-[A-Za-z0-9_-]+", paragraph)
-        for label in matches:
-            if label not in seen:
-                seen.add(label)
-                if issue := _repository_transfer_issue(assigned, label, processable, scheduled):
-                    details.append(issue)
     return tuple(details)
 
 
@@ -349,6 +302,7 @@ _QUEUE_MULTIPLIER = 3
 _WAIT_SECONDS = 15 * 60
 _CPU_MULTIPLIER = 2
 _OVERRUN_MULTIPLIER = 2
+_OVERRUN_LISTED = 3
 
 
 def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
@@ -643,14 +597,16 @@ def _point_text(
                 overdue, unknown = overruns
                 if unknown:
                     details.append(f"{key}: 経過の起点または見込み未確認{len(unknown)}件（例 {unknown[0]}）")
-                for wi, elapsed, expected, samples, fallback in overdue:
-                    if elapsed > expected * _OVERRUN_MULTIPLIER:
-                        remarks.add("見込み超過")
+                if any(elapsed > expected * _OVERRUN_MULTIPLIER for _, elapsed, expected, _, _ in overdue):
+                    remarks.add("見込み超過")
+                for wi, elapsed, expected, samples, fallback in sorted(overdue, key=lambda item: -item[1])[:_OVERRUN_LISTED]:
                     since = "確認できた選定時点から少なくとも" if fallback else "processingから"
+                    text = f"採用{samples}件の中央値{_format_elapsed(expected)}"
                     details.append(
-                        f"{key} {wi}: 見込み超過（{since}{_format_elapsed(elapsed)}、"
-                        f"採用{samples}件の中央値{_format_elapsed(expected)}）。レーンの現物を確認する"
+                        f"{key} {wi}: 見込み超過（{since}{_format_elapsed(elapsed)}、{text}）。レーンの現物を確認する"
                     )
+                if len(overdue) > _OVERRUN_LISTED:
+                    details.append(f"{key}: 見込み超過は計{len(overdue)}件（上位{_OVERRUN_LISTED}件のみ表示）")
         old_marks = {wi for target, wi in assigned.integrated_marks if target == key}
         current = {
             entry[0].name: (entry[0], entry[2])
@@ -781,13 +737,7 @@ def _point_text(
             f"最新commitから{_format_elapsed(now - latest)}）。差分・検証・レビューの現物を確認する"
         )
     if (root := find_session_temp(session_id)) is not None:
-        processable = frozenset(
-            (scope.repository.key, path.name)
-            for scope in progress.repositories
-            for path, _, _, status, kind in scope.entries
-            if kind == constants.WI_TYPE_AWI and status in constants.WI_PROCESSABLE_STATES
-        )
-        details.extend(transfers(root, assigned, frozenset(row.key for row in progress.registered), now, processable))
+        details.extend(transfers(root, assigned, frozenset(row.key for row in progress.registered), now))
     throughput = _throughput_text(progress, assigned, observation_wait, now, previous, remarks, transcript_records or [])
     if not details:
         return throughput

@@ -171,7 +171,7 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
         f"import sys\nsys.path.insert(0, {str(code)!r})\n"
         "from agent_toolkit._agents_server import service\n"
         f"service.__file__ = {str(retained / 'agent_toolkit' / '_agents_server' / 'service.py')!r}\n"
-        "service._IDLE_SECONDS = 1.5\n"
+        "service._IDLE_SECONDS = 1.0\n"
         "sys.argv = [sys.argv[0], *sys.argv[-2:]]\n"
         "raise SystemExit(service.main())\n",
         encoding="utf-8",
@@ -212,12 +212,13 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
             assert peer.poll(5) and service_transport.receive(peer)["id"] == 1
             service_transport.send(peer, {"jsonrpc": "2.0", "method": "notifications/initialized"})
             with pytest.raises(subprocess.TimeoutExpired):
-                processes[0].wait(timeout=2)
+                processes[0].wait(timeout=1.5)
             service_transport.send(peer, {"jsonrpc": "2.0", "id": 2, "method": "ping"})
             assert peer.poll(5) and service_transport.receive(peer) == {"jsonrpc": "2.0", "id": 2, "result": {}}
-        with pytest.raises(subprocess.TimeoutExpired):
-            processes[0].wait(timeout=0.5)
-        if not isolated:
+        if isolated:
+            with pytest.raises(subprocess.TimeoutExpired):
+                processes[0].wait(timeout=0.5)
+        else:
             with pytest.raises(subprocess.TimeoutExpired):
                 processes[0].wait(timeout=2)
             reconnect_environment = {key: value for key, value in environment.items() if key != service_distribution.UPDATE_ENV}

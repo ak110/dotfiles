@@ -39,6 +39,7 @@ from pytools._internal import (
     log_format,
     post_apply_outcome,
     prune_claude_plugin_cache,
+    prune_codex_sessions,
     prune_foreign_tools,
     prune_installation,
     remove_codex_claude_mcp,
@@ -261,6 +262,8 @@ DEFAULT_STEPS: list[_StepSpec] = [
     # miseのinstalls・shimsを操作し、codexを起動するため診断ログの復元後に実行する。
     _StepSpec(_CODEX_CLI, setup_codex_cli.run, after=(_MISE, _CODEX_LOGS), full_only=True),
     _StepSpec(_CODEX_CLAUDE_MCP, remove_codex_claude_mcp.run, after=(_CODEX_CLI,), full_only=True),
+    # codex deleteは稼働中のCodexと数えられるため、稼働判定を使うplugin工程の後に起動する。 pyfltr: allow-comment
+    _StepSpec("Codex 古いセッションの削除", prune_codex_sessions.run, after=(_CODEX_CLI, _CODEX_PLUGIN), full_only=True),
     _StepSpec(_CLAUDE_CLI, setup_claude_cli.run, after=(_MISE,), full_only=True),
     _StepSpec(_AGY_CLI, setup_agy_cli.run, full_only=True),
     _StepSpec(_OPENCODE_CLI, setup_opencode_cli.run, after=(_MISE, _CODEX_CLI, _CLAUDE_CLI), full_only=True),
@@ -340,11 +343,16 @@ def main(
     parser.add_argument("--prune-only", action="store_true", help="更新後に不要な導入済みツールとキャッシュだけを削除する")
     parser.add_argument("--prune-only-if-minimal", action="store_true", help="互換入力。モードによらず更新後の整理を実行する")
     parser.add_argument("--internal-uv-cache-maintenance", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(prune_codex_sessions.INTERNAL_OPTION, action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args([] if runner is not None and argv is None else argv)
     if args.internal_uv_cache_maintenance:
         # 整理が起動した独立プロセス。モードは起動元が環境変数で渡す。
         with _configure_logging():
             prune_installation.maintain_caches()
+        return
+    if args.internal_codex_session_prune:
+        with _configure_logging():
+            prune_codex_sessions.maintain()
         return
     if args.prune_only and (args.prune or args.mode is not None):
         parser.error("--prune-onlyは--pruneおよび--modeと同時に指定できません")

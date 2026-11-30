@@ -10,9 +10,8 @@
 - `git diff --name-only <R> <H>`の変更ファイルが、その単位の判定対象commitで変更されたファイルと重なる。
 
 1. 対象worktreeで上のコマンドを直接実行する。
-   計画ありでは`atk run-script wi-processing-list-commits -- <一覧の絶対パス> --worktree <対象worktreeの絶対パス>`でcommitを取得する。
-   計画なしでは前回レビューに渡したWIの判定対象commitとその対応記録を使う。
-   どちらも対象外としたcommitは除く。
+   判定対象commitは`git log --grep "WI: <ファイル名>"`で取得する。
+   対象外としたcommitは除く。
    変更ファイルは`git show --name-only --format= <commit>`で確かめ、終了コードが0でなければ原因を解消して判定し直す。
 2. 影響を受けない単位でも、既に「要」とした確認が残れば省かない。
    省く場合は`R`と`H`の比較の原本と、再レビュー不要と判断した理由を返す。

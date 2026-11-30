@@ -29,6 +29,7 @@ from agent_toolkit._agents_server.launch_requests import wrap_delivery_body
 from agent_toolkit._agents_server.session_errors import (
     KILL_NOT_DELIVERED_NEXT_ACTION,
     ActionableTimeoutError,
+    AdmissionWaitCancelled,
     SessionOwnerGoneError,
 )
 from agent_toolkit._agents_server.state import (
@@ -148,6 +149,11 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                     session_id, prompt, instruction, extra_params, contract_changes, supplement, new_assignment
                 )
         except TimeoutError as exc:
+            if isinstance(exc.__cause__, AdmissionWaitCancelled):
+                raise ActionableTimeoutError(
+                    f"send_message timed out: {session_id}; message was not delivered (waiting for a slot)",
+                    next_action="同じ内容で`send_message`を再送できる。起動枠の待ちが続く場合は`timeout`を延ばす",
+                ) from exc
             raise ActionableTimeoutError(
                 f"send_message timed out: {session_id}; delivery is undetermined",
                 next_action="`atk agents wait`で状態を確認し、指示が届いていないと判断した場合だけ`send_message`を再送する",

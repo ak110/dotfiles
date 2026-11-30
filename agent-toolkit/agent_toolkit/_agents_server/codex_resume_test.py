@@ -185,7 +185,7 @@ async def test_codex_steer_rejection_waits_for_terminal_race_then_replies(
         monkeypatch.setattr(manager, "_ensure_client", ensure_client)
         session = await manager.start("調査", str(tmp_path))
         if stale_role in {"phase", "candidate"}:
-            role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "repository-process.subagent.md")
+            role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "exec.subagent.md")
             assert role is not None
             session.prompt = task_documents.task_prompt_header(role)
             session.model_type = "orchestrate" if stale_role == "phase" else "execute"

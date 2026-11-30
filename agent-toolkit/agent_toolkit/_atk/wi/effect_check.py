@@ -293,10 +293,10 @@ def cmd_effect_check(args: argparse.Namespace, private_notes: pathlib.Path) -> N
     paths = save_effect_check(
         private_notes,
         filenames=args.filenames,
-        worktree=pathlib.Path(args.worktree).resolve(),
+        worktree=pathlib.Path(args.worktree or ".").resolve(),
         file=args.file,
         verdict=args.verdict,
-        checked_on=args.checked_on,
+        checked_on=args.checked_on or datetime.date.today().isoformat(),
         review_record=args.review_record,
         corrective_awi=args.corrective_awi,
         reason=args.reason,

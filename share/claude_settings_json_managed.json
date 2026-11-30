@@ -21,7 +21,7 @@
   },
   "awaySummaryEnabled": false,
   "bashOutputMaxChars": 62000,
-  "cleanupPeriodDays": 180,
+  "cleanupPeriodDays": 60,
   "dialogExpiry": "never",
   "disableClaudeAiConnectors": true,
   "enableArtifact": false,

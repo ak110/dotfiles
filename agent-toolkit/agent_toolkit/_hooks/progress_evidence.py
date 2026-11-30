@@ -42,7 +42,6 @@ _UNKNOWN_REFLECTION: Reflection = (None, None, None)
 class Assignments:
     wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     targets: set[str] = dataclasses.field(default_factory=set)
-    repository_wide: set[str] = dataclasses.field(default_factory=set)
     ended_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     failed_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     selection: set[tuple[str, str]] = dataclasses.field(default_factory=set)
@@ -56,11 +55,7 @@ class Assignments:
     started: dict[tuple[str, str], tuple[float, bool]] = dataclasses.field(default_factory=dict)
     complete: bool = False
     terminal_sessions: set[str] = dataclasses.field(default_factory=set)
-    repository_sessions: dict[str, set[str]] = dataclasses.field(default_factory=dict)
-    pending_by_parent: dict[str, set[tuple[str, str]]] = dataclasses.field(default_factory=dict)
-    direct_selection: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     plan_missing: bool = False
-    direct_receipts: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     live_sessions: frozenset[str] | None = None
     receipts: set[tuple[str, str, str]] = dataclasses.field(default_factory=set)
     last_activity: dict[str, str] = dataclasses.field(default_factory=dict)
@@ -77,11 +72,7 @@ class Assignments:
     def for_wi(self, target: str, name: str) -> bool | None:
         if (target, name) in self.wis:
             return True
-        if (
-            self.complete
-            and target not in self.uncertain
-            and (target not in self.repository_wide or (target, name) in self.ended_wis)
-        ):
+        if self.complete and target not in self.uncertain:
             return False
         return None
 
@@ -121,9 +112,7 @@ def _published(repo: pathlib.Path, integrated: str | None, public: str | None) -
     return "not_covered" if result.returncode == 1 else "unknown"
 
 
-def _wait_receipt_names(
-    path: pathlib.Path, session: str, current: SessionResolution, root: pathlib.Path, *, targets: bool
-) -> frozenset[str]:
+def _wait_receipt_names(path: pathlib.Path, session: str, current: SessionResolution, root: pathlib.Path) -> frozenset[str]:
     from agent_toolkit._agents_server import shared_layout, wait_delivery, wait_run  # pylint: disable=import-outside-toplevel
 
     owner = current.owner_root_session_id
@@ -141,7 +130,6 @@ def _wait_receipt_names(
     ):
         return frozenset()
     names: set[str] = set()
-    parse = wait_delivery.assignment_targets if targets else wait_delivery.assignment_wis
     for line in json_lines.split_lines(run.output):
         row = json.loads(line)
         if not isinstance(row, dict) or row.get("session_id") != session:
@@ -149,7 +137,7 @@ def _wait_receipt_names(
         for notice in row.get("notices") or ():
             if not isinstance(notice, dict) or not isinstance(body := notice.get("body"), str):
                 continue
-            names.update(parse(wait_delivery.assignment_notice_body(session, body)))
+            names.update(wait_delivery.assignment_wis(wait_delivery.assignment_notice_body(session, body)))
         if row.get("status") == "completed" and (receipt := row.get("agent_message_path")):
             body = _source(root, receipt)
             info = current.resume_info or current.handoff_info
@@ -157,7 +145,7 @@ def _wait_receipt_names(
                 n == run.result_turns.get(session) and text.strip() == body.strip()
                 for n, text in info.launch_info.final_responses
             ):
-                names.update(parse(body))
+                names.update(wait_delivery.assignment_wis(body))
     return frozenset(names)
 
 
@@ -330,19 +318,6 @@ def _starts(
     return events, selected
 
 
-def _repository_targets(root: pathlib.Path, inputs: dict) -> frozenset[str]:
-    if "repositories" not in inputs:
-        key = inputs.get("target") or inputs.get("target_repo")
-        return frozenset({key}) if isinstance(key, str) and key else frozenset()
-    rows = json.loads(_source(root, inputs["repositories"]))
-    if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
-        return frozenset()
-    keys = [row.get("target") or row["target_repo"] for row in rows]
-    if any(not isinstance(key, str) or not key for key in keys) or len(set(keys)) != len(keys):
-        return frozenset()
-    return frozenset(keys)
-
-
 def _role(info: ResumeInfo) -> str | None:
     if info.launch_info.task_role:
         return info.launch_info.task_role.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
@@ -374,22 +349,10 @@ def assignments(session_id: str, snapshot: ProgressWiSnapshot, state: dict, now:
     result.complete = result.complete and not result.plan_missing
     target_keys = tuple((scope.repository.common_dir.resolve(), scope.repository.key) for scope in snapshot.repositories)
     assign = _AssignmentScan(result, owned, live, by_wi, now, cache(_selection_document), plans, target_keys)
-    covered: set[str] = set()
     for session, record in tracked.items():
-        repository = _assigned_session(assign, session, record, root)
-        if repository and live is not None:
-            children = [child for child, parent in live.items() if parent == session]
-            nested_root = managed_temp.find_session_temp(session)
-            nested_records = _tracked_sessions(session)
-            covered.update(children)
-            terminal = nested_records.keys() - live.keys()
-            for child in [*children, *sorted(terminal)]:
-                if nested_root is None or child not in nested_records:
-                    result.uncertain.update(repository)
-                    continue
-                _assigned_session(assign, child, nested_records[child], nested_root, repository, parent=session)
+        _assigned_session(assign, session, record, root)
     if live is not None:
-        covered.update(_lane_reviews(assign, {session for _, session in result.lane_worktrees}))
+        covered = _lane_reviews(assign, {session for _, session in result.lane_worktrees})
         if live.keys() - tracked.keys() - covered:
             result.complete = False
     return result
@@ -462,31 +425,22 @@ def _lane_reviews(scan: _AssignmentScan, lanes: set[str]) -> set[str]:
     return covered
 
 
-def _assigned_session(
-    scan: _AssignmentScan,
-    session: str,
-    record: object,
-    root: pathlib.Path,
-    repository: frozenset[str] = frozenset(),
-    *,
-    parent: str | None = None,
-) -> frozenset[str]:
+def _assigned_session(scan: _AssignmentScan, session: str, record: object, root: pathlib.Path) -> None:
     from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
 
     result, live = scan.result, scan.live
 
-    def uncertain() -> frozenset[str]:
-        if repository:
-            result.uncertain.update(repository)
-        else:
-            result.complete = False
-        return frozenset()
+    def uncertain() -> None:
+        result.complete = False
 
     if not isinstance(record, dict) or record.get("owner_agent_id") != "main":
-        return uncertain() if live is not None and session in live else frozenset()
+        if live is not None and session in live:
+            uncertain()
+        return
     current = checked(partial(session_registry.resolve, session), None)
     if current is None or current.owner_root_session_id != scan.owner:
-        return uncertain()
+        uncertain()
+        return
     terminal = (
         current.state is session_registry.Resolution.TERMINAL and not current.inferred_terminal and not current.resume_pending
     )
@@ -498,12 +452,15 @@ def _assigned_session(
         or (not active and not terminal)
         or (active and record.get("kill_requested"))
     ):
-        return uncertain()
+        uncertain()
+        return
     if terminal:
         result.terminal_sessions.add(session)
     info = current.resume_info or current.handoff_info
     if info is None:
-        return uncertain() if active else frozenset()
+        if active:
+            uncertain()
+        return
     if "\n## 前任からの引き継ぎ\n" in info.launch_info.prompt:
         result.handoffs[session] = info.launch_info.created_at
     role = _role(info)
@@ -512,35 +469,25 @@ def _assigned_session(
         _publication_result(result, info, terminal, scan.now)
         if terminal:
             _read_deferred_observations(result, info, inputs, scan.by_wi)
-        return frozenset()
+        return
     if role == "exec-review":
         _read_review(result, session, info, inputs, active, scan.now)
-        return frozenset()
-    if role == "repository-process" and not repository:
-        targets: frozenset[str] = checked(partial(_repository_targets, root, inputs), frozenset())
-        if not targets:
-            return uncertain()
-        if info.launch_info.label:
-            result.repository_sessions.setdefault(info.launch_info.label, set()).add(session)
-        if terminal:
-            return targets
-        received = _read_receipt(record, session, current, root, targets, targets=True)
-        result.repository_wide.update(received)
-        result.targets.update(received)
-        result.uncertain.update(targets - received)
-        return received
+        return
     if (terminal and role != "exec") or role in {
         "wi-draft-review",
         "similar-review",
         "reader-fit-review",
         "usability-review",
     }:
-        return frozenset()
+        return
     if role != "exec":
-        return uncertain()
+        uncertain()
+        return
     lane = checked(partial(_current_lane, info, inputs, root, scan.selection_document), None)
     if lane is None:
-        return uncertain() if active else frozenset()
+        if active:
+            uncertain()
+        return
     observations, integrated = lane.observations, lane.integrated
     planned = scan.plans.get(pathlib.Path(info.cwd).resolve(), set()) if active else set()
     pending = lane.pending | (planned - integrated)
@@ -550,9 +497,7 @@ def _assigned_session(
     missing_starts: tuple[dict[str, tuple[float, bool]], dict[str, float]] = ({}, {})
     starts, selected_by = checked(partial(_starts, root, inputs, names, scan.now, integrated=integrated), missing_starts)
     selected_by.update(lane.selected_by)
-    lane_targets = {
-        key for common, key in scan.target_keys if common == lane.common_dir and (not repository or key in repository)
-    }
+    lane_targets = {key for common, key in scan.target_keys if common == lane.common_dir}
     if active and len(lane_targets) == 1:
         key = next(iter(lane_targets))
         result.lane_worktrees[(key, session)] = pathlib.Path(info.cwd)
@@ -562,18 +507,14 @@ def _assigned_session(
     for name, paths in lane.writes.items():
         for _, common, key in scan.by_wi.get(name, ()):
             identity = key, name
-            if common == lane.common_dir and (not repository or key in repository):
+            if common == lane.common_dir:
                 if active:
                     result.writes[identity] = paths
                 else:
                     result.writes.setdefault(identity, paths)
     for name in names:
         restarted = name in integrated and name in starts and starts[name][1]
-        keys = [
-            key
-            for _, directory, key in scan.by_wi.get(name, ())
-            if directory == lane.common_dir and (not repository or key in repository)
-        ]
+        keys = [key for _, directory, key in scan.by_wi.get(name, ()) if directory == lane.common_dir]
         if len(keys) != 1:
             if active and name in pending:
                 uncertain()
@@ -598,19 +539,12 @@ def _assigned_session(
             result.selected_by[identity] = min(selected_at, result.selected_by.get(identity, selected_at))
         if name in observations:
             result.observation_only.add(identity)
-        if name in pending:
-            if active:
-                result.selection.add(identity)
-                if parent is None and active:
-                    result.direct_selection.add(identity)
-            if parent is not None:
-                result.pending_by_parent.setdefault(parent, set()).add(identity)
+        if name in pending and active:
+            result.selection.add(identity)
         if name in received and (name not in integrated or name in observations or restarted or not active):
             if active:
                 result.wis.add(identity)
                 result.receipts.add((session, key, name))
-                if parent is None:
-                    result.direct_receipts.add(identity)
                 result.targets.add(key)
             elif terminal:
                 result.ended_wis.add(identity)
@@ -624,7 +558,7 @@ def _assigned_session(
             previous = result.started.get(identity)
             if previous is None or previous < starts[name]:
                 result.started[identity] = starts[name]
-    return frozenset()
+    return
 
 
 def _review_fields(session: str, response: str) -> tuple[str, int] | None:
@@ -859,16 +793,10 @@ def _publication_common(cwd: pathlib.Path) -> pathlib.Path | None:
 
 
 def _read_receipt(
-    record: dict,
-    session: str,
-    current: SessionResolution,
-    root: pathlib.Path,
-    wanted: frozenset[str],
-    *,
-    targets: bool = False,
+    record: dict, session: str, current: SessionResolution, root: pathlib.Path, wanted: frozenset[str]
 ) -> frozenset[str]:
     raw = record.get("progress_receipt")
-    bindings = raw.get("targets" if targets else "wis") if isinstance(raw, dict) else None
+    bindings = raw.get("wis") if isinstance(raw, dict) else None
     if not isinstance(bindings, dict):
         return frozenset()
     by_source: dict[str, set[str]] = {}
@@ -878,7 +806,7 @@ def _read_receipt(
     names: set[str] = set()
     for path, expected in by_source.items():
         received: frozenset[str] = checked(
-            partial(_wait_receipt_names, pathlib.Path(path), session, current, root, targets=targets), frozenset()
+            partial(_wait_receipt_names, pathlib.Path(path), session, current, root), frozenset()
         )
         names.update(received & expected)
     return frozenset(names)

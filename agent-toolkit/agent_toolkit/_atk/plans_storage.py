@@ -4,7 +4,7 @@ import os
 import pathlib
 import re
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk.wi import web_input as _wi_web_input
@@ -17,7 +17,6 @@ def copy_working_bundle(
     working_bundle: tuple[pathlib.Path, ...],
     *,
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
-    destination_names: Mapping[pathlib.Path, str] | None = None,
 ) -> tuple[tuple[pathlib.Path, ...], dict[pathlib.Path, tuple[tuple[int, int], bytes]]]:
     root = _plan_file.saved_plans_root(private_notes, directory).resolve(strict=False)
     destination_directory = (root / relative_main.parent).resolve(strict=False)
@@ -32,7 +31,7 @@ def copy_working_bundle(
         source_stat = source.stat(follow_symlinks=False)
         content = source.read_bytes()
         snapshots[source] = ((source_stat.st_dev, source_stat.st_ino), content)
-        destination = destination_directory / (destination_names or {}).get(source, source.name)
+        destination = destination_directory / source.name
         if destination.exists():
             if destination.is_symlink() or not destination.is_file() or destination.read_bytes() != content:
                 raise _wi_web_input.WebInputError(

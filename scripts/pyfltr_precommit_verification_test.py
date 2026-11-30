@@ -349,10 +349,10 @@ def _override_repository(tmp_path: pathlib.Path) -> tuple[pathlib.Path, str]:
 @pytest.mark.parametrize(
     ("targets", "tools", "expect"),
     [
-        (["other_test.py"], {"pyright": "succeeded"}, False),
-        (["other_test.py", "proxy_helper.py"], {"pyright": "skipped"}, False),
+        (["other_test.py"], {"ty": "succeeded"}, False),
+        (["other_test.py", "proxy_helper.py"], {"ty": "skipped"}, False),
         (["other_test.py", "proxy_helper.py"], {}, False),
-        (["other_test.py", "proxy_helper.py"], {"pyright": "succeeded"}, True),
+        (["other_test.py", "proxy_helper.py"], {"ty": "succeeded"}, True),
     ],
 )
 def test_verify_run_requires_override_path_and_type_success(
@@ -363,10 +363,10 @@ def test_verify_run_requires_override_path_and_type_success(
     expect: bool,
 ) -> None:
     repository, base = _override_repository(tmp_path)
-    argv = ["run", "--no-always-targets", "--commands=pytest,pyright", *targets]
+    argv = ["run", "--no-always-targets", "--commands=pytest,ty", *targets]
     _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv, other_status=tools, run_started_at=_iso(50))
     assert (pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base).run_id is not None) is expect
-    reused = pyfltr_precommit.find_reusable_run(repository, "pyfltr", cross_required={"pyright": {"proxy_helper.py"}})
+    reused = pyfltr_precommit.find_reusable_run(repository, "pyfltr", cross_required={"ty": {"proxy_helper.py"}})
     assert (reused.run_id == "01RUN") is expect
 
 
@@ -393,7 +393,7 @@ def test_integration_runs_override_type_check_even_without_cross_test(
             "pyfltr",
             "run",
             "--no-fix",
-            "--commands=pyright",
+            "--commands=ty",
             "--no-always-targets",
             "--no-exclude",
             "--no-quiet",
@@ -406,12 +406,12 @@ def test_integration_runs_override_type_check_even_without_cross_test(
 @pytest.mark.parametrize(
     ("include_reader", "commands", "expected"),
     [
-        (False, {"pyright": "succeeded"}, 0),
-        (False, {"pyright": "skipped"}, 1),
+        (False, {"ty": "succeeded"}, 0),
+        (False, {"ty": "skipped"}, 1),
         (False, {}, 1),
-        (True, {"pytest": "succeeded", "pyright": "succeeded"}, 0),
-        (True, {"pytest": "skipped", "pyright": "succeeded"}, 1),
-        (True, {"pytest": "succeeded", "pyright": "skipped"}, 1),
+        (True, {"pytest": "succeeded", "ty": "succeeded"}, 0),
+        (True, {"pytest": "skipped", "ty": "succeeded"}, 1),
+        (True, {"pytest": "succeeded", "ty": "skipped"}, 1),
     ],
 )
 def test_new_integration_run_requires_success_of_each_required_command(
@@ -438,7 +438,7 @@ def test_new_integration_run_requires_success_of_each_required_command(
                     "kind": "command",
                     "command": key,
                     "status": status,
-                    "files": 2 if key == "pyright" and include_reader else 1,
+                    "files": 2 if key == "ty" and include_reader else 1,
                     "message": "試験\u2028補足",
                 }
                 for key, status in commands.items()
@@ -450,7 +450,7 @@ def test_new_integration_run_requires_success_of_each_required_command(
 
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
     assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == expected
-    assert [argv[3] for argv in executed] == ["--commands=pyright,pytest" if include_reader else "--commands=pyright"]
+    assert [argv[3] for argv in executed] == ["--commands=pytest,ty" if include_reader else "--commands=ty"]
 
 
 @pytest.mark.parametrize("include_reader", [False, True])
@@ -481,7 +481,7 @@ def test_verify_run_requires_reader_even_when_changed_document_is_not_an_argumen
         assert result.run_id is None and reader in result.reason
 
 
-@pytest.mark.parametrize("missing_tool", ["pytest", "pyright", None])
+@pytest.mark.parametrize("missing_tool", ["pytest", "ty", None])
 def test_only_actual_command_targets_count_for_verification_and_integration_reuse(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, missing_tool: str | None
 ) -> None:
@@ -501,13 +501,13 @@ def test_only_actual_command_targets_count_for_verification_and_integration_reus
     typed = {proxy, "second_proxy.py"}
     effective = {
         "pytest": sorted(readers - ({"first_test.py"} if missing_tool == "pytest" else set())),
-        "pyright": sorted(typed - ({proxy} if missing_tool == "pyright" else set())),
+        "ty": sorted(typed - ({proxy} if missing_tool == "ty" else set())),
     }
-    argv = ["run", "--commands=pytest,pyright", *sorted(readers | typed)]
+    argv = ["run", "--commands=pytest,ty", *sorted(readers | typed)]
     _install_pyfltr(
-        monkeypatch, root, pytest_started_at=_iso(60), argv=argv, other_status={"pyright": "succeeded"}, effective=effective
+        monkeypatch, root, pytest_started_at=_iso(60), argv=argv, other_status={"ty": "succeeded"}, effective=effective
     )
-    required = {"pytest": readers, "pyright": typed}
+    required = {"pytest": readers, "ty": typed}
 
     verified = pyfltr_precommit.find_reusable_run(root, "pyfltr", run_id="01RUN", base=base)
     reused = pyfltr_precommit.find_reusable_run(root, "pyfltr", cross_required=required)

@@ -201,18 +201,22 @@ def test_process_reclaims_real_child_and_pipes_on_failure(tmp_path: pathlib.Path
     )
     ready = tmp_path / "child.ready"
     expected = "同期点より前に終了した.*child-stdout.*child-stderr" if failure == "exit-before-ready" else "本体の例外"
+    process = None
     with (
         pytest.raises(RuntimeError, match=expected),
-        _process([sys.executable, str(script), failure, str(ready)], _environment(tmp_path), tmp_path) as process,
+        _process([sys.executable, str(script), failure, str(ready)], _environment(tmp_path), tmp_path) as child,
     ):
+        process = child
         _wait(ready, process)
         raise RuntimeError("本体の例外")
+    assert process is not None
     assert process.poll() is not None
     assert process.returncode == 7 if failure == "exit-before-ready" else process.returncode != 0
     assert process.stdout is not None and process.stdout.closed
     assert process.stderr is not None and process.stderr.closed
 
 
+@pytest.mark.timeout(60)
 def test_public_verification_entries_share_one_execution_interval(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

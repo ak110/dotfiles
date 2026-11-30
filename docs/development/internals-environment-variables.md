@@ -7,6 +7,10 @@
 委譲先を示す印と委譲元の識別子は`agent_toolkit/_common/delegated_session.py`が管理し、その他の処理はこれらが提供する定数や関数を利用する。
 
 - `AGENT_TOOLKIT_PRIVATE_NOTES`: `atk wi`が管理するリポジトリのルートパス（未指定時は`~/private-notes/`）。
+  `AGENT_TOOLKIT_CONFIG_PRIVATE_NOTES`は解決に使わない。
+  設定コマンドはこの誤記を見つけると正規名を案内する。
+  `atk run-skill --isolated-private-notes`は正規名で隔離先を子に渡す。
+  子が解決した先と親が実行記録に保存した先が一致する場合だけ、報告を保存する。
 - `AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV`・`AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV`: Claudeの共有接続envを上書きする複数行の`KEY=VALUE`。
   設定の確認時は秘密値だけを伏せ、起動時は`_common/env_values.py`で読み取る。
 - `AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV`: Xの共有接続envを上書きする複数行の`KEY=VALUE`。
@@ -42,6 +46,9 @@
 - `AGENT_TOOLKIT_SESSION_START_INPUT`: process-loop・run-skillが渡す起動元、スキル、モードと可変入力のJSON。
   SessionStartがメインへ機械生成標識付きで配送し、委譲先の環境継承とテスト環境では除去する。
   Claudeの出力上限を超える場合はmanaged-tempの原本参照を配送する。
+- `AGENT_TOOLKIT_RUN_SKILL_ID`: run-skillが子へ渡す実行識別子。
+  明示隔離した実行の識別子は`isolated-`で始まる。
+  子はこの値に対応する起動入力と実行記録を使う。
 - `AGENT_TOOLKIT_RUNTIME_DATA`: 配布ルートの外側に配置する共有依存環境の保存先。
   起動処理がパスを確定し、委譲先へも明示的に引き継ぐ。
 - `AGENT_TOOLKIT_RUNTIME_ENVIRONMENT`・`AGENT_TOOLKIT_CALLER_UV_PROJECT_ENVIRONMENT`: 起動処理が選定した依存環境、および呼び出し元の`UV_PROJECT_ENVIRONMENT`を保持する内部値。

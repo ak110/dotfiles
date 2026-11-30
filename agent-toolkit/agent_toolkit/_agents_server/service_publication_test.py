@@ -733,6 +733,7 @@ async def _publisher_with_delayed_commit_response(
 @pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
 @pytest.mark.parametrize("prepare_delay", [0.0, 2.25], ids=["normal-prepare", "delayed-prepare"])
 @pytest.mark.asyncio
+@pytest.mark.timeout(45)
 async def test_first_commit_response_deadline_releases_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, prepare_delay: float
 ) -> None:
@@ -768,6 +769,7 @@ async def test_first_commit_response_deadline_releases_publication(
 @pytest.mark.usefixtures("agents_server_isolation", "_owner_session_environment")
 @pytest.mark.parametrize("delay_response", [True, False], ids=["late-response", "repeated-error"])
 @pytest.mark.asyncio
+@pytest.mark.timeout(45)
 async def test_commit_retry_deadline_returns_first_error_and_releases_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, delay_response: bool
 ) -> None:
@@ -826,7 +828,6 @@ async def _publish_across_expiry(tmp_path: pathlib.Path, monkeypatch: pytest.Mon
     processes: list[subprocess.Popen] = []
     stop = asyncio.Event()
     serving = None
-    # pyfltr: allow-comment 2子で準備期限を共有し、発見の10秒と2子の回収の最大10秒をpytestの60秒より前に残す。
     startup_deadline = asyncio.get_running_loop().time() + _GENERATION_READY_TIMEOUT
     try:
         old = await _launch_previous_generation(

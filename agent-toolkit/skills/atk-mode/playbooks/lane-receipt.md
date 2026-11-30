@@ -189,8 +189,7 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
       統合前HEADには所有登録の`jq -r '.integration.new_base // .integration.verified_base' <record_path>`を使う（許可した時点の統合先HEADでは、他のレーンのcommitが範囲に入ることがある）。
 7. 受領条件を満たしたら、意味を確かめる（意味確認）。
    この時点で新たに加わった実測・判断は、本書「実測と判断の検収」で確かめる。
-   1. `adoptしたWI`の実装commitを`atk run-script wi-processing-list-commits -- <処理対象WI一覧の絶対パス> --worktree <統合先worktree>`で取得する。
-      一覧が無ければ`--handoff`と`--allowed-awi`で指定した引き継ぎ記録から取得する。
+   1. `adoptしたWI`の実装commitを`git log --grep "WI: <ファイル名>"`で取得する。
       実装commitを持たない項目は、実装差分が無いことを充足の根拠から判断する。
    2. `変更したエージェント向け文書`のうち、現在の担当に関係する既読の文書、残る工程で読む文書、役割や継続中の工程の契約を変える文書を、統合先worktreeから読み直して以後の判断と公開工程へ適用する。
       未配布の採用版は、`agent-toolkit:atk-mode/references/work-contract.md`「記録する内容」「更新する時点」に従う。

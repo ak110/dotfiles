@@ -262,7 +262,6 @@ def test_individually_valid_norm_changes_fail_on_combined_tree(
                 "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
                 "verification": [[sys.executable, "-c", "pass"]],
-                "handoff": str(handoff),
             }
         ),
         encoding="utf-8",
@@ -395,22 +394,14 @@ def test_incomplete_decisions_are_not_confirmation(decisions: list[dict[str, obj
 
 
 @pytest.mark.parametrize(
-    ("target", "literal"),
+    "target",
     [
-        (f"{_PLUGIN}/agent_toolkit/_atk/moved.py", "generated"),
-        (f"{_PLUGIN}/share/example.md", "generated"),
-        ("generated/output.py", "generated"),
-        ("generated/output.py", "./generated"),
-        ("generated/output.py", "generated//"),
-        ("generated/sub/output.py", "generated/./sub"),
-        ("generated/output.py", "generated/output.py"),
+        f"{_PLUGIN}/agent_toolkit/_atk/moved.py",
+        f"{_PLUGIN}/share/example.md",
     ],
 )
-def test_removed_reference_target_requires_reference_check(tmp_path: pathlib.Path, target: str, literal: str) -> None:
-    pyproject = f'[tool.pyright]\nexclude = ["{literal}"]\n'
-    root = init_repository(
-        tmp_path / "repo", files={target: "", "notes.txt": "a", "pyproject.toml": pyproject}, commit_message="init"
-    )
+def test_removed_reference_target_requires_reference_check(tmp_path: pathlib.Path, target: str) -> None:
+    root = init_repository(tmp_path / "repo", files={target: "", "notes.txt": "a"}, commit_message="init")
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
     (root / target).unlink()
     assert {"test": "agent_toolkit_reference_invariant_test.py", "reason": "reference-target-removed"} in (
@@ -465,27 +456,22 @@ def test_reference_contract_is_independent_of_path_form(tmp_path: pathlib.Path, 
     root = init_repository(
         tmp_path / "repo",
         files={
-            "pyproject.toml": "[tool.pyright]\n",
             "notes.md": f"{_MISSING_REFERENCE}\n",
             "agent_toolkit_reference_invariant_test.py": "TARGET = 'notes.md'\n",
             "unrelated.md": "x\n",
         },
         commit_message="init",
     )
-    for name in ("pyproject.toml", "notes.md"):
-        given = {"relative": name, "dot": f"./{name}", "absolute": str(root.resolve() / name)}[form]
-        snapshot = consumer_tests(root, [given])
-        assert [row["source"] for row in snapshot["reference_contracts"]] == [name]
-        assert required_tests(snapshot) == ["agent_toolkit_reference_invariant_test.py"]
+    given = {"relative": "notes.md", "dot": "./notes.md", "absolute": str(root.resolve() / "notes.md")}[form]
+    snapshot = consumer_tests(root, [given])
+    assert [row["source"] for row in snapshot["reference_contracts"]] == ["notes.md"]
+    assert required_tests(snapshot) == ["agent_toolkit_reference_invariant_test.py"]
     unrelated = consumer_tests(root, ["unrelated.md"])
     assert unrelated["reference_contracts"] == []
 
 
-def test_removed_file_outside_pyright_literal_or_glob_keeps_contracts(tmp_path: pathlib.Path) -> None:
-    pyproject = '[tool.pyright]\nexclude = ["generated/*", "other"]\n'
-    root = init_repository(
-        tmp_path / "repo", files={"generated/output.py": "", "pyproject.toml": pyproject}, commit_message="init"
-    )
+def test_removed_non_reference_target_does_not_require_reference_check(tmp_path: pathlib.Path) -> None:
+    root = init_repository(tmp_path / "repo", files={"generated/output.py": ""}, commit_message="init")
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
     (root / "generated/output.py").unlink()
     assert verification_targets.cross_scope(root, base).tests == []
@@ -649,9 +635,9 @@ def test_inherited_override_is_required_through_export_alias(
     assert consumer_tests(root, [], base=base)["type_checks"] == expected
     monkeypatch.chdir(root)
     for commands, files, error in (
-        ("pytest,pyright", ["other_test.py"], proxy),
-        ("pytest", ["other_test.py", proxy, last], "pyright"),
-        ("pytest,pyright", ["other_test.py", proxy, last], ""),
+        ("pytest,ty", ["other_test.py"], proxy),
+        ("pytest", ["other_test.py", proxy, last], "ty"),
+        ("pytest,ty", ["other_test.py", proxy, last], ""),
     ):
         argv = ["run", f"--commands={commands}", *files]
         assert precommit_main(["--check-argv", json.dumps(argv), "--against", base]) == bool(error)

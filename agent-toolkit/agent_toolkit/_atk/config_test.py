@@ -601,12 +601,24 @@ class TestConfigGet:
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         assert _main(tmp_path, "config", "get", "private_notes") == 0
-        original = capsys.readouterr().out
+        normal = capsys.readouterr()
+        assert "AGENT_TOOLKIT_CONFIG_PRIVATE_NOTES" not in normal.err
 
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PRIVATE_NOTES", "/unexpected")
 
         assert _main(tmp_path, "config", "get", "private_notes") == 0
-        assert capsys.readouterr().out == original
+        wrong = capsys.readouterr()
+        assert wrong.out == normal.out
+        assert wrong.err.count("AGENT_TOOLKIT_CONFIG_PRIVATE_NOTES") == 1
+        assert "AGENT_TOOLKIT_PRIVATE_NOTES" in wrong.err
+        assert "/unexpected" not in wrong.err
+
+        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_PRIVATE_NOTES")
+        monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "other-notes"))
+        assert _main(tmp_path, "config", "get", "private_notes") == 0
+        correct = capsys.readouterr()
+        assert correct.out.strip() == str(tmp_path / "other-notes")
+        assert "AGENT_TOOLKIT_CONFIG_PRIVATE_NOTES" not in correct.err
 
 
 class TestConfigSet:

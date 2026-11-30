@@ -484,7 +484,6 @@
     {"path": "agent-toolkit/skills/atk-mode/roles/reader-fit-review.parent.md", "配送": "プラグインの役割と作業手順", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"常時と起動条件": 1, "自律と承認": 1, "検証の重複": 2}},
     {"path": "agent-toolkit/skills/atk-mode/roles/reader-fit-review.subagent.md", "配送": "プラグインの役割と作業手順", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"常時と起動条件": 1, "自律と承認": 1}},
     {"path": "agent-toolkit/skills/atk-mode/roles/refine-prompt.subagent.md", "配送": "プラグインの役割と作業手順", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"常時と起動条件": 1, "自律と承認": 2, "検証の重複": 1}},
-    {"path": "agent-toolkit/skills/atk-mode/roles/repository-process.subagent.md", "配送": "プラグインの役割と作業手順", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"自律と承認": 4, "検証の重複": 1}},
     {"path": "agent-toolkit/skills/atk-mode/roles/session-termination.parent.md", "配送": "プラグインの役割と作業手順", "検査手段": "独立通読", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"同じ操作を前回へ戻す": 1, "常時と起動条件": 2, "自律と承認": 5, "検証の重複": 1}},
     {"path": "agent-toolkit/skills/atk-mode/roles/session-termination.subagent.md", "配送": "プラグインの役割と作業手順", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"常時と起動条件": 2}},
     {"path": "agent-toolkit/skills/atk-mode/roles/similar-review.parent.md", "配送": "プラグインの役割と作業手順", "検査手段": "検索一致箇所", "結果": "点検した観点で追加提案なし", "観点別一致件数": {"自律と承認": 3}},

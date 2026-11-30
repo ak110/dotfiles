@@ -1,7 +1,7 @@
 # commitの作成
 
 commitを作る担当は、要求とステージ済みの実差分で保存範囲を確かめ、担当外の差分を保つ。
-最終の本文と検証結果を照合し、WIの変更ならcommitとの対応を記録する。
+最終の本文と検証結果を照合する。
 履歴の書換え・公開・退避物は下表で該当手順へ進む。
 
 ## 作業の要否と読む範囲
@@ -16,7 +16,6 @@ commitを作る担当は、要求とステージ済みの実差分で保存範�
 | CIの失敗を扱う | `agent-toolkit:atk-mode/references/ci.md` |
 | commitの前の検証 | 本書「commitとフックの検証」 |
 | コミットメッセージを書く（計画やPRの説明へ書くメッセージ案を含む） | `agent-toolkit:atk-mode/references/commit-message.md` |
-| WIを実装したcommitを作る、取り込む、完了を記録する | `agent-toolkit:atk-mode/references/commit-wi-records.md` |
 | Git識別子、worktree、別のリポジトリを指定して操作する | `agent-toolkit:atk-mode/references/git-identifier.md` |
 | 既存の未commitの差分を不採用として捨てる、一時ブランチや退避物を消す、委譲先の報告が退避の識別子か複製のパスを示した | 本書「作業用ブランチと退避物の扱い」 |
 | Gitを操作できない環境 | 差分からメッセージ案と確認の条件を返し、commit、push、CIの監視はホストの機能で行う |
@@ -29,7 +28,6 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
    安全にレビューとrevertができる単位を保つため、変更の目的、依存関係、レビューとrevertのしやすさで分ける。
    計画にcommitの単位があればそれを基準にする。
    単位はWIの区切りと切り離して決め、同じファイル群へ一体で適用し同じ検証で確かめる変更は、複数のWIにまたがっても1つのcommitにまとめてよい。
-   WIごとの採否とcommitの対応は`agent-toolkit:atk-mode/references/commit-wi-records.md`「WI実装commitの対応」の記録で保つ。
    テスト・直接影響範囲の追随・整理など、元の変更と一体で検証・取り消しを行う付帯作業は同じ計画・WI・commitに含める。
    この条件に当たらず、独立して検収・公開できる作業は関連を記録して分ける。
    WIを分ける例外は[AWIの粒度と統合](wi-drafting.md#awiの粒度と統合)の手順3に従う。
@@ -39,9 +37,11 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
    サブエージェントは、明示的な許可か`agent-toolkit:atk-mode/roles/exec.subagent.md`の手順がある時だけcommitする。
    `git push`は、委譲先へ明示的に指示した場合を除いて委譲元が行う。
 3. 本書「commitの実行前確認」を行う。
-4. メッセージを`agent-toolkit:atk-mode/references/commit-message.md`に従って書き、本書「hookの打ち切りと退避の復元」の形でcommitする。
+4. メッセージを`agent-toolkit:atk-mode/references/commit-message.md`に従って書く。
+   WIを実装したcommitには、末尾に`WI: <WIファイル名>`の行を付ける（複数WIなら1行ずつ）。
+   対応するcommitは`git log --grep "WI: <ファイル名>"`で引く。
+   本書「hookの打ち切りと退避の復元」の形でcommitする。
 5. 成功したら、検証が最終の内容に当たっていることを本書「commitとフックの検証」で確かめる。
-   WIの実装なら、`agent-toolkit:atk-mode/references/commit-wi-records.md`「WI実装commitの対応」の手順1で対応を記録する。
 
 ## commitの実行前確認
 
@@ -62,8 +62,7 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
    mergeの競合を解消した後は、`git grep -nE '^(<{7}|={7}|>{7})( |$)' -- .`で競合の印が残っていないことを確かめる。
 4. 解除の条件付きの暫定対応を含むcommitでは、保存済みのAWIに正式な対応、解除の条件、復帰後の期待結果、待機の期限があることを`agent-toolkit:atk-mode/references/analysis-records.md`「暫定回避と結果報告」で確かめる。
    足りなければ通常の投入手順で記録してからcommitする。
-5. WIの実装なら、`agent-toolkit:atk-mode/references/commit-wi-records.md`「WI実装commitの対応」の手順1で、対応するAWIの集合と今のHEADを取得する。
-6. hookを迂回しない。
+5. hookを迂回しない。
    `--no-verify`、`-n`、`-c core.hooksPath=/dev/null`、`SKIP=<hook名>`などでhookを外すのは、pre-commitの退避が競合し、対象のファイルを所定の手順で検証済みの場合に限る。
    プロジェクトの規範が個別に許した`SKIP=<hook名>`はその定めに従う。
    迂回した場合は、手段と理由をcommitの後の報告に書く。
@@ -139,4 +138,4 @@ commitとフックの後は、保存した本文と最終の内容を比べ、�
 
 ## 返す報告に含める項目
 
-作ったcommitの短縮OIDと件名、迂回したhookとその理由、記録したWIとの対応、残した退避物とその理由、続行できない理由を返す。
+作ったcommitの短縮OIDと件名、迂回したhookとその理由、残した退避物とその理由、続行できない理由を返す。

@@ -340,7 +340,8 @@ def _print_json_entries(
 def _print_summary_entries(selected: list[_wi_entries.EntryRecord]) -> None:
     for path, _, text, _, entry_type in sorted(selected, key=lambda entry: entry[0].name):
         summary = uwi_body_summary(text, sys.maxsize) if entry_type == WI_TYPE_UWI else body_summary(text, sys.maxsize)
-        print(json.dumps({"filename": path.name, "summary": summary}, ensure_ascii=False, separators=(",", ":")))
+        record = {"filename": path.name, "summary": summary}
+        print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
 
 
 def _local_worktrees(args: argparse.Namespace, target_values: list[str]) -> dict[str, pathlib.Path]:

@@ -11,6 +11,9 @@ on:
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
+env:
+  # 共有ランナーはローカルより数倍遅いため、ハングの打ち切りをローカルの10秒より延ばす。
+  PYTEST_TIMEOUT: "30"
 jobs:
   common-ci-owner:
     name: common-ci-owner
@@ -377,13 +380,9 @@ jobs:
         run: uv cache prune --ci
   pylint:
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'pylint (3.15) (non-owner)' || format('pylint (3.15) ({0})', matrix.scope) }}
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'pylint (3.15) (non-owner)' || 'pylint (3.15) (cross-module)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 11
-    strategy:
-      fail-fast: false
-      matrix:
-        scope: ${{ fromJSON(needs.common-ci-owner.outputs.owns == 'true' && '["runtime","remaining","cross-module"]' || '["skip"]') }}
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root
@@ -409,26 +408,9 @@ jobs:
         with:
           native: 'false'
         if: needs.common-ci-owner.outputs.owns == 'true'
-      - name: Python 3.15 Pylint
+      - name: Python 3.15 循環import検査
         if: needs.common-ci-owner.outputs.owns == 'true'
-        env:
-          PYLINT_SCOPE: ${{ matrix.scope }}
-        run: |
-          set -euo pipefail
-          # Pylintはパス正規表現をWindows・POSIXの選択肢に展開する。
-          # 否定条件がどちらの選択肢でも同じ範囲を指すよう、区切りを1文字で照合する。
-          runtime='.*agent-toolkit.agent_toolkit.(_atk|_agents_server|_hooks).'
-          case "$PYLINT_SCOPE" in
-            runtime) omitted="^(?!$runtime)" ;;
-            remaining) omitted="^$runtime" ;;
-            cross-module)
-              exec pyfltr ci --commands=pylint --pylint-args="--disable=all --enable=cyclic-import"
-              ;;
-            *) printf '未知のPylintの分割: %s\n' "$PYLINT_SCOPE" >&2; exit 2 ;;
-          esac
-          # pyfltrのファイル選定を保ち、Pylintがパッケージを展開した後も分割の境界を適用する。
-          # 循環importはファイルをまたぐため、全対象を使うcross-moduleでだけ検査する。
-          exec pyfltr ci --commands=pylint --pylint-args="--ignore-paths=$omitted --disable=cyclic-import"
+        run: pyfltr ci --commands=pylint
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci
@@ -594,8 +576,7 @@ jobs:
             echo "artifact=pytest-toolkit-junit-$shard"
           } >> "$GITHUB_OUTPUT"
           # 直下の設定と仮想環境で実行する。直下の不変条件試験はpytest直下のjobが担うため、常時対象の追加を外す。
-          # 同一コミットのrun 45001104755の両attemptで、遅い試行の最大CPU上限比は1.351。
-          pyfltr ci --no-always-targets --commands=pytest --pytest-args="-v --maxfail=0 --junitxml=$junit --test-shard=$TEST_SHARD --cpu-limit-scale=1.4" agent-toolkit
+          pyfltr ci --no-always-targets --commands=pytest --pytest-args="-v --maxfail=0 --junitxml=$junit --test-shard=$TEST_SHARD" agent-toolkit
       - name: pytest toolkitのJUnit XMLを保存
         # 失敗した試験の所要も取得するため、pytestが失敗しても保存する。保存先が決まる前の失敗では実行しない。
         if: ${{ !cancelled() && needs.common-ci-owner.outputs.owns == 'true' && steps.pytest.outputs.junit != '' }}

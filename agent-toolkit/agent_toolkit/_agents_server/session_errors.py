@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from agent_toolkit._common.next_action import ActionableError
@@ -32,6 +33,10 @@ class ActionableRuntimeError(ActionableError, RuntimeError):
 
 
 class ActionableTimeoutError(ActionableError, TimeoutError):
+    pass
+
+
+class AdmissionWaitCancelled(asyncio.CancelledError):
     pass
 
 

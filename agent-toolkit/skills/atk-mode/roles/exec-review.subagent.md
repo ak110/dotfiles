@@ -88,7 +88,7 @@ startup_documents:
   前回の開始時点とレビュー対象HEADの組と、Git管理外の文章成果物ごとの識別子と前回本文の複製のパスを持つ。
   同じthreadでは、自分が返却の前に保存した記録を引き継ぐ。
   比較元を特定できない時は、不足するHEADか本文の取得元を続行できない理由として返す。
-- `rewrite_map`: 前回のレビューの後の履歴の書き換えやcommitの分割で変わったOIDの、旧から新への対応表の絶対パス（形式は`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「WI実装commitの対応の継承」）。
+- `rewrite_map`: 前回のレビューの後の履歴の書き換えやcommitの分割で変わったOIDの、旧から新への対応表の絶対パス（`atk run-script history-compare`の出力）。
 - `検証結果の返却原本`: 引き継ぎ記録から読めない検証結果を直接記録した実装担当の返却ファイルの絶対パス1件か、複数件のJSON配列。
   `対象HEAD`とともに受け取り、`agent-toolkit:atk-mode/references/review-record.md`「完成条件証拠の作成」に従って読む。
   各回に省略された場合はその回の検証結果を引き継ぎ記録から読み、前回の返却原本を引き継がない。

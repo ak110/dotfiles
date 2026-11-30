@@ -23,7 +23,7 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 
 | `model_type` | 対応する工程・役割 |
 | --- | --- |
-| `execute` | WI選定、レーン分け、計画、実装と修正（割り当て済みの範囲なら自由本文の`delegate`も可）、原因分析、観点選定、候補判定、結論の統合。`exec`・`add-wi`・`copilot-review-audit`・`defect-investigation`・`lane-integration`・`repository-process`・`session-termination` |
+| `execute` | WI選定、レーン分け、計画、実装と修正（割り当て済みの範囲なら自由本文の`delegate`も可）、原因分析、観点選定、候補判定、結論の統合。`exec`・`add-wi`・`copilot-review-audit`・`defect-investigation`・`lane-integration`・`session-termination` |
 | `chores` | 定型の追随作業、中規模の読み取り・要約・走査。`refine-prompt`の省略時 |
 | `chores_fast` | 定型走査、軽微な作業、コマンド実行。自由本文の`explore`・`shell`の省略時 |
 | `review` | 実行レビュー、ユーザビリティレビュー、投入前レビュー。`exec-review`・`usability-review`・`wi-draft-review` |
@@ -82,7 +82,6 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 - 起動予定の対象・工程・候補を変えずに `model_override=user_instruction` を付け、`model_override_evidence` に次のいずれかの所在を渡す。
   要約や引用を引数に書いても認可にならない。
   - `session:<会話ID>:<JSONLの行番号>`: 呼び出し元かその親の最後の本人発話。
-    リポジトリ担当だけをCodexにする指定では、現行の`execute_model`のCodex候補を設定順のまま渡し、対応する本人の発話を指定する。
     前任の指定を引き継ぎの認可に流用しない。
   - `wi:<WI名>`: 今回のリポジトリで呼び出し元かその親が処理中のWIの `ユーザーコメント`。
     起動入力の選定結果かレビュー基準で、そのWIだけを役割に割り当てる。

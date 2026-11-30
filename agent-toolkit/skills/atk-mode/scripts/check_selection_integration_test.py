@@ -2,22 +2,17 @@
 
 import json
 import pathlib
-import sys
 import typing
 
 import check_selection_loading
 import pytest
 import yaml
-from agent_toolkit import atk
 from agent_toolkit._atk import lane_records
-from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository, plan_fixture, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
-    _adopt_argv,
     _integration_args,
     _integration_selection,
     _plan_operation,
-    _record_wi_commit,
 )
 from agent_toolkit._testing.lane_support import _create, _invoke
 from agent_toolkit._testing.selection_check_support import (
@@ -738,107 +733,6 @@ def test_unintegrated_missing_write_target_still_rejected(
 
 
 __all__ = ["fixture_env"]
-
-
-@pytest.mark.cpu_limit(
-    2.0,
-    reason=(
-        "実Gitの新計画保存とWI採用まで接続し、旧計画/対象外WIを保持する"
-        + "最小の2WIを確認する。同群Linux CI所有CPU最大0.413秒"
-        + "。"
-    ),
-)
-def test_changed_requirement_finalizes_new_plan_in_current_worktree(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
-    notes = tmp_path / "notes"
-    git_repository.init_repository(notes, initial_branch="main", commit_message="隔離キュー")
-    wi = "20261023-000000-001.md"
-    other = "20261023-000000-002.md"
-    source = wi_entry_files.entry_path(notes, wi, state="processing")
-    other_source = wi_entry_files.entry_path(notes, other, state="processing")
-    other_source.write_bytes(source.read_bytes())
-    other_before = other_source.read_bytes()
-    old = notes / "plans" / "2026" / "10" / "23-1000_old.md"
-    old.parent.mkdir(parents=True)
-    old.write_text(plan_fixture.eight_section_plan(repo=tmp_path / "reclaimed-worktree"), encoding="utf-8")
-    old_before = old.read_bytes()
-    document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-    document["選定"][0]["再開位置"] = str(old)
-    document["選定"].append({**document["選定"][0], "WI": other, "統合状態": "統合済み"})
-    document["初回配分"]["候補WI"].append(other)
-    document["初回配分"]["レーン割当"][other] = "lane-01"
-    document["初回配分"]["不可分成分"] = [
-        {
-            "WI": [wi, other],
-            "結合条件": [{"WI1": wi, "WI2": other, "種別": "再開計画", "根拠": {"計画1": str(old), "計画2": str(old)}}],
-        }
-    ]
-    selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-    assert _dispatch(str(selected), "--reopen-wi", wi, "--new-plan", "--output", str(selected), "--work-dir", str(repo)) == 0
-    capsys.readouterr()
-    worktree = pathlib.Path(record["worktree"])
-    plan = locations.working_lists_root(pathlib.Path.home(), locations.WI_PROCESSING_LISTS_DIRECTORY) / (
-        "15-1400_requirement-change.md"
-    )
-    plan.parent.mkdir(parents=True, exist_ok=True)
-    plan.write_text(plan_fixture.eight_section_plan(repo=worktree), encoding="utf-8")
-    _plan_operation(capsys, "wi-processing-list-check", "--reject-migration-warnings", "--work-dir", str(worktree), str(plan))
-
-    _plan_operation(capsys, "wi-processing-list-check", "--work-dir", str(repo), str(plan), expected=1)
-    (worktree / "changed.txt").write_text("要求変更の実装", encoding="utf-8")
-    head = git_repository.commit_all(worktree, "要求変更を実装")
-    handoff = tmp_path / "handoff.md"
-    handoff.write_text("新計画と実装HEADをレビュー受理済み。旧計画と対象外WIは保持する。", encoding="utf-8")
-    _record_wi_commit(
-        capsys,
-        handoff,
-        worktree,
-        wi,
-        head,
-        git_repository.git_output(worktree, "rev-parse", "HEAD^"),
-        step="要求変更",
-        result="新計画の実装を記録",
-    )
-    manifest = tmp_path / "finalization.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "plans": [
-                    {"name": old.name, "saved": str(old), "commands": []},
-                    {
-                        "name": plan.name,
-                        "commands": [
-                            [
-                                sys.executable,
-                                str(pathlib.Path(atk.__file__)),
-                                "wi-processing-lists",
-                                "commit",
-                                str(plan),
-                                "--skip-push",
-                            ]
-                        ],
-                    },
-                ],
-                "wis": [
-                    {"name": wi, "commit_record": str(handoff), "commands": [_adopt_argv(repo, wi, [head])]},
-                    {"name": other, "commands": []},
-                ],
-                "handoff": str(handoff),
-                "verification": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
-    assert code == 0 and result["phase"] == "finalized", stderr
-    assert old.read_bytes() == old_before and other_source.read_bytes() == other_before
-    assert not (tmp_path / "reclaimed-worktree").exists()
-    assert not plan.exists()
-    assert list((notes / "wi-processing-lists").rglob(plan.name))
-    assert "state: adopted" in source.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("old_overlap", [False, True])
