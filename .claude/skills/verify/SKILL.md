@@ -13,7 +13,7 @@ description: >
 本書の操作と証拠の保存はLinuxのCLIを対象とする。
 CLIを確かめる時は「起動」から「後始末」までと、対象の「機能一覧」を使う。
 画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
-テストの選び方は`develop-dotfiles`の`references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
+テストの選び方は`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
 以下の`<sandbox>`は`<検証対象のworktree>/.claude/skills/verify/scripts/atk-sandbox.sh`の絶対パス、`<S>`は作業領域、`<E>`は証拠の置き場所の絶対パスである。
 

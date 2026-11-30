@@ -109,9 +109,7 @@ class ResourceInventory:
 def _resources(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ResourceInventory:
     source = plugin_root.SERVER_PLUGIN_ROOT
     toolkit = tmp_path / "held/toolkit-2.248.0"
-    for directory in ("skills/atk-mode/playbooks", "skills/delegate/roles", "scripts", ".claude-plugin"):
-        (toolkit / directory).mkdir(parents=True, exist_ok=True)
-    (toolkit / "skills/atk-mode/references").mkdir(parents=True)
+    (toolkit / "skills/delegate/roles").mkdir(parents=True)
     for relative in (
         ".claude-plugin/plugin.json",
         ".mcp.json",
@@ -121,6 +119,7 @@ def _resources(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Resou
         "scripts/atk.cmd",
         "scripts/atk.ps1",
     ):
+        (toolkit / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / relative, toolkit / relative)
     task = toolkit / "skills/delegate/roles/resource-probe.subagent.md"
     task.write_text(

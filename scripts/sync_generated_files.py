@@ -163,6 +163,12 @@ def relocate_path(reference: str, source: Path, target: Path) -> str:
     return Path(os.path.relpath(source.parent / name, target.parent)).as_posix() + separator + heading
 
 
+def quality_source_path(key: str) -> str:
+    if key == "principles":
+        return QUALITY_SKILL
+    return QUALITY_SOURCE.format(key="facts" if key == "result" else key)
+
+
 def sync_quality_principles(root: Path = REPO_ROOT) -> None:
     """basics正本の指定節だけを、既存の配置先へ同期する。
 
@@ -171,7 +177,7 @@ def sync_quality_principles(root: Path = REPO_ROOT) -> None:
     """
     updated: dict[Path, str] = {}
     for relative, key, title, target_level in QUALITY_TARGETS:
-        source_path = QUALITY_SKILL if key == "principles" else QUALITY_SOURCE.format(key="facts" if key == "result" else key)
+        source_path = quality_source_path(key)
         source = (root / source_path).read_text(encoding="utf-8")
         sections: dict[str, tuple[int, str]] = {}
         headings = list(re.finditer(r"^(#{2,}) (.+)$", source, re.MULTILINE))

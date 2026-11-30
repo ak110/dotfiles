@@ -253,7 +253,7 @@ def test_large_startup_input_keeps_all_data_within_hook_cap(tmp_path, monkeypatc
     path = tmp_path / "startup-input.json"
     assert str(path) in context
     assert json.loads(path.read_text(encoding="utf-8")) == data
-    assert "references/answer-transitions.md" in context and "playbooks/report-completion.md" in context
+    assert "references/answer-transitions.md" in context and "report-to-user/SKILL.md" in context
 
 
 @pytest.mark.parametrize("skill", ["agent-toolkit:review-session", skill_modes.PROCESS_WI, submit.SKILL])
@@ -264,7 +264,7 @@ def test_startup_input_does_not_inject_launch(skill, monkeypatch, capsys):
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     context = _output(capsys)
     assert "指定スキルを起動し" not in context and "目的文が示す始め方" not in context
-    assert "playbooks/report-completion.md" in context.split("終了契約", 1)[1]
+    assert "report-to-user/SKILL.md" in context.split("終了契約", 1)[1]
 
 
 def test_process_loop_startup_points_to_result_contract(monkeypatch, capsys):
@@ -368,5 +368,5 @@ def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, c
     monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
     before, contract = _output(capsys).split("終了契約", 1)
-    assert "references/answer-transitions.md" in before and "playbooks/review-session-batch.md" in before
-    assert "playbooks/report-completion.md" in contract and "batch.md" not in contract
+    assert "references/answer-transitions.md" in before and "review-session/references/review-session-batch.md" in before
+    assert "report-to-user/SKILL.md" in contract and "batch.md" not in contract

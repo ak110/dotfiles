@@ -19,19 +19,12 @@ _PYTHON_PATH_PATTERN = repository_references.PYTHON_PATH_PATTERN
 
 
 _ATK_MODE_RETIRED_SKILLS = (
-    "add-awi-by-user",
     "wi-standards",
     "user-confirmation-and-report",
-    "write-plan",
     "commit",
     "report-completion",
     "workflow-overview",
     "managed-temp",
-    "process-wi",
-    "review-session",
-    "refine-prompt",
-    "review-external-writes",
-    "export-session",
     "delegation",
 )
 
@@ -98,6 +91,18 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/commit-wi-records.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/atk-mode/playbooks/usage-guidance.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/atk-mode/references/conduct.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/atk-mode/references/defined-names.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS_TEST): 1,
     (
@@ -126,34 +131,7 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS_TEST): 2,
-    (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
-    (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/constants.py")): 2,
-    (f"{_PLUGIN_PREFIX}:process-wi", pathlib.Path("agent-toolkit/skills/draft-wi/references/origin-and-approval.md")): 6,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/draft-wi/references/origin-and-approval.md")): 4,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("agent-toolkit/skills/report-to-user/SKILL.md")): 1,
-    (
-        f"{_PLUGIN_PREFIX}:review-session",
-        pathlib.Path("agent-toolkit/skills/review-session/references/review-session-batch.md"),
-    ): 2,
-    (
-        f"{_PLUGIN_PREFIX}:review-session",
-        pathlib.Path("agent-toolkit/skills/review-session/references/review-session-cost.md"),
-    ): 1,
-    (f"{_PLUGIN_PREFIX}:review-session", pathlib.Path("docs/guide/claude-code-guide.md")): 1,
     (f"{_PLUGIN_PREFIX}:wi-standards", pathlib.Path("agent-toolkit/agent_toolkit/_atk/wi/submit.py")): 1,
-    (f"{_PLUGIN_PREFIX}:add-awi-by-user", pathlib.Path("agent-toolkit/skills/atk-mode/scripts/wi_quote_check_test.py")): 2,
-    (
-        f"{_PLUGIN_PREFIX}:add-awi-by-user",
-        pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_evidence_user_events_test.py"),
-    ): 4,
-    (
-        f"{_PLUGIN_PREFIX}:write-plan",
-        pathlib.Path("agent-toolkit/skills/atk-mode/scripts/session_review_evidence_user_events_test.py"),
-    ): 2,
-    (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_testing/plan_fixture.py")): 5,
-    (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_plan/structure/constants_test.py")): 1,
-    (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_hooks/posttooluse_skills_test.py")): 1,
-    (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py")): 2,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _CONCEPTS_CONFIRMATION_DECISIONS): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION): 2,
 }
@@ -221,7 +199,7 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     ]
     location = f"{source}:" + (f"{','.join(lines)}:" if lines else "")
     if _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
-        return f"{location} 廃止したスキル参照 {reference}。agent-toolkit:atk-mode/SKILL.mdの手順の索引から移設先を選ぶ。"
+        return f"{location} 廃止したスキル参照 {reference}。agent-toolkit:atk-mode/SKILL.md「場面とスキル」から移設先を選ぶ。"
     if reference == f"{_PLUGIN_PREFIX}/share/session-conversation-extraction.md":
         return f"{location} 廃止した参照 {reference}。agent-toolkit:work-contract/SKILL.md「会話の少量取得」へ置き換える。"
     return f"{location} 参照先が存在しない: {reference}。現行のパスへ置き換える。"
@@ -266,7 +244,7 @@ def test_moved_root_resource_names_its_replacement(tmp_path: pathlib.Path) -> No
     assert _unresolved_references(tmp_path, [source]) == [(reference, source)]
     diagnostic = _reference_diagnostic(tmp_path, source, reference)
     assert diagnostic.startswith(f"{source}:3: 廃止した参照 {reference}。")
-    assert "work-contract.md「会話の少量取得」へ置き換える" in diagnostic
+    assert "work-contract/SKILL.md「会話の少量取得」へ置き換える" in diagnostic
 
 
 def test_existing_references_resolve(tmp_path: pathlib.Path) -> None:

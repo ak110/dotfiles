@@ -16,11 +16,11 @@ from agent_toolkit._testing.launch_requests_support import _prepare_exec_review_
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 _BASICS = SERVER_PLUGIN_ROOT.parent / "agent-basics" / "skills"
-_ATK_MODE = SERVER_PLUGIN_ROOT / "skills" / "atk-mode"
+_TOOLKIT = SERVER_PLUGIN_ROOT / "skills"
 _ON_DEMAND_BODIES = (
     _BASICS / "quality-principles/SKILL.md",
     _BASICS / "quality-principles/references/facts.md",
-    _ATK_MODE / "references/work-contract.md",
+    _TOOLKIT / "work-contract/SKILL.md",
 )
 
 
@@ -54,9 +54,9 @@ async def test_role_launch_delivers_contract_and_declared_document(
     prompt = await _delivered(monkeypatch, tmp_path, "exec-review")
     assert startup_documents.delivered_versions(prompt).keys() == {
         tmp_path / "work-contract.md",
-        _ATK_MODE / "playbooks/exec-review.md",
+        _TOOLKIT / "exec-review/references/exec-review.md",
     }
-    assert _body(_ATK_MODE / "playbooks/exec-review.md") in prompt
+    assert _body(_TOOLKIT / "exec-review/references/exec-review.md") in prompt
     assert not any(_body(path) in prompt for path in _ON_DEMAND_BODIES)
 
 
@@ -67,7 +67,7 @@ async def test_conditional_document_follows_launch_input(
 ) -> None:
     params = _observed_input_params("exec.subagent.md", tmp_path) | {"担当種別": kind}
     prompt = await _delivered(monkeypatch, tmp_path, "exec", params)
-    assert (_body(_ATK_MODE / "playbooks/process-wi-execution.md") in prompt) is delivered
+    assert (_body(_TOOLKIT / "process-wi/references/process-wi-execution.md") in prompt) is delivered
 
 
 @pytest.mark.asyncio
@@ -95,8 +95,8 @@ def _role_plugin(root: pathlib.Path, startup: str) -> pathlib.Path:
 
 @pytest.mark.asyncio
 async def test_revised_document_is_delivered_on_next_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:atk-mode/playbooks/probe.md\n")
-    playbook = role.parents[1] / "playbooks/probe.md"
+    role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:delegate/references/probe.md\n")
+    playbook = role.parents[1] / "references/probe.md"
     playbook.parent.mkdir()
     playbook.write_text("# 確認の手順\n\n改訂前の手順。\n", encoding="utf-8")
     first = await _delivered(monkeypatch, tmp_path, str(role), {"対象": "値"})
@@ -110,7 +110,7 @@ async def test_revised_document_is_delivered_on_next_launch(monkeypatch: pytest.
 @pytest.mark.asyncio
 async def test_missing_declared_document_rejects_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """宣言した資料が実在しない役割は、委譲先を起動せずに失敗する。"""
-    role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:atk-mode/playbooks/absent.md\n")
+    role = _role_plugin(tmp_path / "plugin", "startup_documents:\n- agent-toolkit:delegate/references/absent.md\n")
     with pytest.raises(Exception, match="absent.md"):
         await _delivered(monkeypatch, tmp_path, str(role), {"対象": "値"})
 
@@ -147,12 +147,12 @@ def test_missing_document_in_selected_installation_names_repair(
 @pytest.mark.parametrize(
     "startup",
     [
-        "startup_documents: agent-toolkit:atk-mode/playbooks/probe.md\n",
-        "startup_documents:\n- playbooks/probe.md\n",
-        "startup_documents:\n- other-plugin:atk-mode/playbooks/probe.md\n",
-        "startup_documents:\n- document: agent-toolkit:atk-mode/playbooks/probe.md\n  when:\n    宣言外: 値\n",
-        "startup_documents:\n- document: agent-toolkit:atk-mode/playbooks/probe.md\n  when: 対象\n",
-        "startup_documents:\n- document: agent-toolkit:atk-mode/playbooks/probe.md\n  extra: 値\n",
+        "startup_documents: agent-toolkit:delegate/references/probe.md\n",
+        "startup_documents:\n- references/probe.md\n",
+        "startup_documents:\n- other-plugin:delegate/references/probe.md\n",
+        "startup_documents:\n- document: agent-toolkit:delegate/references/probe.md\n  when:\n    宣言外: 値\n",
+        "startup_documents:\n- document: agent-toolkit:delegate/references/probe.md\n  when: 対象\n",
+        "startup_documents:\n- document: agent-toolkit:delegate/references/probe.md\n  extra: 値\n",
     ],
 )
 def test_malformed_startup_documents_are_rejected(tmp_path: pathlib.Path, startup: str) -> None:

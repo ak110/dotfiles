@@ -9,7 +9,7 @@
 
 人間による計画自体の承認は求めない。
 process-wiの1回の実行の全体を1件へ集約する案は、計画とレビューが前提とする単一Gitルートおよび単一HEADを表現できないため採用しない。
-仕様と設計を導く原則は`agent-toolkit:atk-mode/references/conduct.md`「QCDと3段判定」が所有する。
+仕様と設計を導く原則は`agent-basics:quality-principles`の原則2（`agent-basics:quality-principles/references/qcd.md`）が所有する。
 実装の検証直後と履歴統合後、統合の検証後から同じ判断へ到達させ、統合前に初めて変更行の診断を見つける往復を防ぐ。
 全検証を毎回ベースで二重実行する案は、警告を観測した検証だけの比較で結果を判定できるため採らない。
 

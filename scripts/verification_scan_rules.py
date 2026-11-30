@@ -138,7 +138,9 @@ SCANS: dict[str, dict[str, Scan]] = {
             _DOC_ROOTS, ("*-delivery-*.md",), mode="tracked-and-untracked", names_only=True, name_regex=r".*-delivery-\d+\.md"
         ),
         "search-skills": Scan(tuple(f"agent-toolkit/skills/{skill}" for skill in BASICS_SEARCH_SKILLS), names_only=True),
+        "toolkit-skills": Scan(("agent-toolkit/skills",), ("SKILL.md",)),
     },
+    "defined_names_invariant_test.py": {"skills": Scan(("agent-toolkit/skills",), ("*.md",))},
     "markdown_link_anchor_invariant_test.py": {"source": Scan(names=("*.md",), mode="tracked")},
     "pytest_fixture_registration_invariant_test.py": {
         "names": Scan(names=("*conftest.py",), mode="tracked-and-untracked", names_only=True),

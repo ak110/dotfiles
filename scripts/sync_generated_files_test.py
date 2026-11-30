@@ -185,7 +185,7 @@ def test_input_sync_checks_all_boundaries_before_writing(tmp_path: Path) -> None
 
 def test_quality_source_updates_every_delivery_target(tmp_path: Path) -> None:
     for _, key, title, _ in subject.QUALITY_TARGETS:
-        source = tmp_path / subject.QUALITY_SOURCE.format(key="facts" if key == "result" else key)
+        source = tmp_path / subject.quality_source_path(key)
         source.parent.mkdir(parents=True, exist_ok=True)
         previous = source.read_text(encoding="utf-8") if source.exists() else "# 品質\n\n## 前置き\n\n前置き本文。\n"
         source.write_text(f"{previous}\n## {title}\n\n{title}の本文。\n\n## 配送対象外\n\n対象外。\n", encoding="utf-8")
@@ -207,7 +207,7 @@ def test_quality_source_updates_every_delivery_target(tmp_path: Path) -> None:
         assert "認可本文。" in text and text.endswith("末尾の規約。\n")
         assert "前置き本文。" not in text and "対象外。" not in text and "旧本文。" not in text
     relative, key, title, _ = subject.QUALITY_TARGETS[0]
-    source = tmp_path / subject.QUALITY_SOURCE.format(key="facts" if key == "result" else key)
+    source = tmp_path / subject.quality_source_path(key)
     source.write_text(source.read_text(encoding="utf-8").replace(f"{title}の本文。", "改訂した本文。"), encoding="utf-8")
     subject.sync_quality_principles(tmp_path)
     assert "改訂した本文。" in (tmp_path / relative).read_text(encoding="utf-8")
@@ -230,9 +230,7 @@ def test_quality_sync_failure_stops_downstream_generation(monkeypatch, capsys) -
 @pytest.mark.parametrize("relative,key,title,level", subject.QUALITY_TARGETS)
 def test_real_split_quality_sources_preserve_generated_body(tmp_path, monkeypatch, relative, key, title, level) -> None:
     monkeypatch.setattr(subject, "QUALITY_TARGETS", ((relative, key, title, level),))
-    source_relative = (
-        "agent-basics/skills/writing-standards/references/quality-principles-" + ("facts" if key == "result" else key) + ".md"
-    )
+    source_relative = subject.quality_source_path(key)
     source = tmp_path / source_relative
     source.parent.mkdir(parents=True)
     source.write_bytes((subject.REPO_ROOT / source_relative).read_bytes())

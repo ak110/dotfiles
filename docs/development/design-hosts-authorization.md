@@ -5,7 +5,8 @@
 ## 認証情報の扱いとauto mode検証
 
 ユーザーの認証情報ファイルは、設定ディレクトリを変えない場合にホストが読む位置に残し、委譲の作業領域へ移さない。
-配布設定はClaude Codeの組み込み`Read`を拒否し、`agent-toolkit:delegate/SKILL.md`「作業ツリーの保護」と`playbooks/subagent.md`「作業ツリーと認証情報の扱い」は委譲元と委譲先による再配置を禁止する。
+配布設定はClaude Codeの組み込み`Read`を拒否する。
+`agent-toolkit:delegate/SKILL.md`「作業ツリーの保護」と`agent-toolkit:delegate/references/subagent.md`「作業ツリーと認証情報の扱い」は、委譲元と委譲先による再配置を禁止する。
 委譲手順は認証を要する検証で設定ディレクトリを変えず、ホストが通常読む認証情報を使う。
 組み込み`Read`の拒否はBash経由の複製を遮断しないため、本設計は配布設定・手順書・委譲手順の3層へ防止の役割を分担させる。
 

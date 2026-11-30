@@ -131,7 +131,7 @@ def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, c
     }
     termination_evidence.observe_tool(json.dumps(start), after=False)
     termination_evidence.observe_tool(json.dumps({**start, "tool_response": "起動"}), after=True)
-    playbook = plugin_resources.skill_document_path("atk-mode", "playbooks/report-completion.md")
+    playbook = plugin_resources.skill_document_path("report-to-user", "SKILL.md")
     read = {**base, "tool_name": "Read", "tool_use_id": "read", "tool_input": {"file_path": str(playbook)}}
     termination_evidence.observe_tool(json.dumps(read), after=False)
     termination_evidence.observe_tool(json.dumps({**read, "tool_response": claude_read_response(playbook)}), after=True)

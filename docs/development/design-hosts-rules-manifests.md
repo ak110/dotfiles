@@ -16,10 +16,10 @@ Codexに固有の操作は、全主体向けとメイン向けを`agent-toolkit/
 ホスト間の差の一覧は`agent-toolkit/skills/run-commands/references/hosts.md`にある。
 Codex基礎指示の上書きは、確認・待機・並列化・ツール利用前説明のホスト契約をCodex側へ閉じ込め、Claude Codeの共通契約を変更しない。
 Codexの委譲は、`spawn_agent`・`send_message`・`followup_task`・`wait_agent`・`interrupt_agent`を使うネイティブ方式とagents_server方式を分ける。
-ネイティブ方式では`fork_turns`が選ぶ会話履歴、worktreeの`AGENTS.md`、`SubagentStart` hookが所在を示す`playbooks/subagent.md`を独立した入力とする。
-agents_serverの委譲は`_agents_server/launch_prompts.py`が同じ`playbooks/subagent.md`から切り出した節を起動の本文として配送する。
+ネイティブ方式では`fork_turns`が選ぶ会話履歴、worktreeの`AGENTS.md`、`SubagentStart` hookが所在を示す`delegate/references/subagent.md`を独立した入力とする。
+agents_serverの委譲は`_agents_server/launch_prompts.py`が同じ`delegate/references/subagent.md`から切り出した節を起動の本文として配送する。
 各起動区分の委譲先へ届く規範は`agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」が示す。
-Claude Codeに固有の操作は`playbooks/host-claude-code.md`へ置き、Codexの主体には読ませない。
+Claude Codeに固有の操作は`agent-toolkit/skills/host-claude-code/`へ置き、Codexの主体には読ませない。
 この境界をhookの実起動、agents_serverのprompt構成、Codex manifestの生成テストで確認し、規範本文を方式ごとに複製しない。
 生成物は手編集せず、原本と正式生成器を更新して同期する。
 

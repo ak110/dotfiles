@@ -274,7 +274,7 @@ _RETIRED_TERMS = (
         )
     ),
     # 規範を横断して使う定義の無い名前と別名（2026年10月2日にユーザーが命名の方針を確定して是正）。
-    # 置き換え先と定義は`agent-toolkit:atk-mode/references/defined-names.md`を正とする。
+    # 置き換え先と定義は`agent-toolkit:atk-mode/SKILL.md`「用語」を正とする。
     # 日付付きの経緯記録は当時の名前のまま残す。
     *(
         _RetiredTerm(

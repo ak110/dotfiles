@@ -30,7 +30,7 @@ def test_restart_keeps_delegation_state(
     after.mkdir()
     monkeypatch.setattr("tempfile.tempdir", str(before))
     base = {"session_id": "restart-test", "cwd": str(tmp_path), "hook_event_name": "PostToolUse"}
-    playbook = plugin_resources.skill_document_path("atk-mode", "playbooks/delegation.md")
+    playbook = plugin_resources.skill_document_path("delegate", "SKILL.md")
     posttooluse.main(
         json.dumps(
             {

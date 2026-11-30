@@ -2,13 +2,13 @@ import pathlib
 import re
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent
-_ATK_MODE = _REPO_ROOT / "agent-toolkit/skills/atk-mode"
+_SKILLS = _REPO_ROOT / "agent-toolkit/skills"
 _ALL_REPOS_DOCS = (
-    "playbooks/process-wi-all-repos.md",
-    "playbooks/process-wi-all-repos-results.md",
-    "references/usage-limit.md",
+    "process-wi/references/process-wi-all-repos.md",
+    "process-wi/references/process-wi-all-repos-results.md",
+    "report-to-user/references/usage-limit.md",
 )
-_EXECUTION_DOC = "playbooks/process-wi-execution.md"
+_EXECUTION_DOC = "process-wi/references/process-wi-execution.md"
 _RESULT_FILE_TOKENS = ("result_file", "結果JSON", "writer_sessions")
 _OBSOLETE_RESULT_SUBJECT = re.compile(r"(?:(?:各対象|対象別|対象ごと)の(?:処理)?結果|再開先を結果ファイル)")
 _DUAL_RECORD = re.compile(r"(引き継ぎ記録|進捗ログ)(と|および|及び|、)(既存の|計画の)?(引き継ぎ記録|進捗ログ)")
@@ -74,7 +74,7 @@ def _handwritten_timing_violations(text: str) -> list[str]:
 
 
 def _read(relative: str) -> str:
-    return (_ATK_MODE / relative).read_text(encoding="utf-8")
+    return (_SKILLS / relative).read_text(encoding="utf-8")
 
 
 # test-copy-contract: testerは文書に書かれた永続化の契約を直接確認する。
@@ -102,7 +102,7 @@ def test_execution_timing_has_no_handwritten_subsecond_times() -> None:
 
 
 def test_invariants_reject_reintroduced_records() -> None:
-    results = _read("playbooks/process-wi-all-repos-results.md")
+    results = _read("process-wi/references/process-wi-all-repos-results.md")
     assert _result_file_violations(results + "\n結果を`result_file`へUTF-8のJSONで保存する。\n")
     assert _result_file_violations("対象別の結果を管理下の一時領域の結果ファイルへUTF-8のJSONで保存する。")
     assert not _result_file_violations("初回取得の結果は、候補と開始時集合に分け、それぞれのファイルへ保存する。")

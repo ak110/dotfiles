@@ -43,12 +43,12 @@ WI作成専用セッションでは要求数によらずメインが調査・起
 LinuxからWindows向けの開発を可能にするWIの作成で、到達範囲を問う質問の選択肢説明にあったタスク配置をレビューが確定要件とし、技術判断で決められる分担をユーザーへ追加確認した観測に由来する。
 
 親の会話履歴の大半を委譲先も要する作業では、Claude Codeの`Agent` forkとCodexの`spawn_agent`全履歴forkを使える。
-判定基準は`agent-toolkit:delegate/SKILL.md`「会話を引き継ぐ委譲」へ集約し、ホスト別の起動形だけを`playbooks/host-claude-code.md`と`playbooks/host-codex.md`へ分ける。
+判定基準は`agent-toolkit:delegate/SKILL.md`「会話を引き継ぐ委譲」へ集約し、ホスト別の起動形だけを`agent-toolkit:host-claude-code`と`agent-toolkit:host-codex`へ分ける。
 forkは起動時点の会話を入力として共有するため、委譲プロンプトへ同じ背景を書き直さずに済む。
 独立文脈レビューと工程別モデル設定のある委譲は、先入観のない評価または指定effortを守るため新規セッションの起動を保つ。
 agents_serverへfork機能を実装する案は、ホスト標準の起動手段でユーザーが選んだ結果へ到達でき、別の実装と保守を増やすため採用しない。
 
-委譲は入口`agent-toolkit:atk-mode`の表から`playbooks/delegation.md`を選び、対象、読み取り・書き込み権限、完了条件および受領後に成果物を直接確かめる検収を確定する。
+委譲は入口`agent-toolkit:atk-mode`の「場面とスキル」から`agent-toolkit:delegate`を選び、対象、読み取り・書き込み権限、完了条件および受領後に成果物を直接確かめる検収を確定する。
 工程別モデル設定、継続、停滞検知または巻き取りは、同書が条件ごとに示す`delegation-waiting.md`、`delegation-receiving.md`、`delegation-recovery.md`と`references/model-settings.md`を必要な時だけ読む。
 
 委譲元が委譲プロンプトへ載せる値に起因する欠落は、委譲元が起動前に防ぐ。

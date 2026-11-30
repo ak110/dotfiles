@@ -103,7 +103,7 @@ def _hook(hook: Callable[[str], int], payload: dict[str, Any]) -> int:
 
 
 def _acquire_delegation(payload: dict[str, Any]) -> None:
-    playbook = plugin_resources.skill_document_path("atk-mode", "playbooks/delegation.md")
+    playbook = plugin_resources.skill_document_path("delegate", "SKILL.md")
     read = {
         "session_id": payload["session_id"],
         "tool_name": "Read",

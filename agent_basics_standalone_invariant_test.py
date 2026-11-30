@@ -20,9 +20,16 @@ _SKILLS = _BASICS / "skills"
 _DISTRIBUTED_DOCUMENTS = scan_files(__file__, "distributed")
 
 
+_TOOLKIT_SKILLS = sorted(
+    path.parent.name
+    for path in scan_files(__file__, "toolkit-skills")
+    if path.parent.parent == _REPO_ROOT / "agent-toolkit/skills"
+)
 _TOOLKIT_DEPENDENCIES = {
     "agent-toolkitの名前空間": re.compile(r"agent-toolkit:"),
-    "agent-toolkitの共有文書": re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/skills/atk-mode/"),
+    "agent-toolkitの共有文書": re.compile(
+        r"\$\{CLAUDE_PLUGIN_ROOT\}/skills/(?:" + "|".join(map(re.escape, _TOOLKIT_SKILLS)) + r")/"
+    ),
     "atkコマンド": re.compile(r"(?<![\w./-])atk(?=[\s`])"),
     "atk-autoの標識": re.compile(r"atk-auto"),
     "agent-toolkitのMCPツール": re.compile(r"agents_server|mcp__plugin_agent-toolkit"),
@@ -115,12 +122,11 @@ def test_agent_basics_references_resolve_inside_distribution() -> None:
     ],
 )
 def test_technical_materials_keep_read_only_decision_triggers(reference: str, conditions: tuple[str, ...]) -> None:
-    text = (_SKILLS / "writing-standards/SKILL.md").read_text(encoding="utf-8")
-    rows = [line for line in text.splitlines() if line.startswith("|") and f"`references/{reference}`" in line]
-    assert rows
+    text = (_SKILLS / "coding-standards/SKILL.md").read_text(encoding="utf-8")
+    triggers = [line for line in text.splitlines() if line.startswith("- ") and f"`references/{reference}`" in line]
+    assert triggers
 
-    judgments = [row for row in rows if "| 操作 |" not in row and "| 起動時 |" not in row]
-    assert any(all(condition in row for condition in conditions) for row in judgments)
+    assert any(all(condition in line for condition in conditions) for line in triggers)
     description = text.split("---", 2)[1]
     assert all(condition in description for condition in conditions)
 

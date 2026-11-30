@@ -353,9 +353,9 @@ def _startup_input(record, monkeypatch, capsys, *, source="startup"):
     assert match is not None
     data = json.loads(html.unescape(match[1]))
     assert data == json.loads(raw)
-    assert "references/answer-transitions.md" in context and "playbooks/report-completion.md" in context
+    assert "references/answer-transitions.md" in context and "report-to-user/SKILL.md" in context
     if data["batch_manifest"]:
-        assert "playbooks/review-session-batch.md" in context
+        assert "review-session/references/review-session-batch.md" in context
     return data
 
 

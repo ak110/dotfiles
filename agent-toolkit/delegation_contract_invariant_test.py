@@ -23,7 +23,7 @@ from agent_toolkit._testing.normative_contract import (
     line_references,
     read_contract,
     read_contract_section,
-    read_table_rows,
+    read_trigger_rows,
     section_text,
 )
 
@@ -39,14 +39,14 @@ def test_all_launch_contract_inputs_are_generated() -> None:
 def _early_recipient_reads(text: str, recipient: str) -> list[str]:
     return [
         condition
-        for condition, materials in read_table_rows(text)
+        for condition, materials in read_trigger_rows(text)
         if "直接実行" not in condition
         and any(ref.split("#", 1)[0].endswith(f"/{recipient}") or ref == recipient for ref in REFERENCE.findall(materials))
     ]
 
 
 def test_callers_do_not_preread_launched_role_documents() -> None:
-    """起動契約の読込表は委譲先を先読みさせない。同じ担当の直接実行は別経路とする。"""
+    """起動契約の読込表と読む時機の箇条は委譲先を先読みさせない。同じ担当の直接実行は別経路とする。"""
     root = pathlib.Path(__file__).resolve().parent
     sources = set(scan_files(__file__, "launch-contracts"))
     for parent, role in task_documents.launch_contract_documents(root):
@@ -67,24 +67,26 @@ def test_caller_preread_rule_distinguishes_direct_execution(condition: str, bloc
     assert not _early_recipient_reads(
         "編集対象の `agent-toolkit:delegate/roles/review.subagent.md` を直す。", "review.subagent.md"
     )
+    bullet = f"- {condition}は、`agent-toolkit:delegate/roles/review.subagent.md`を読む。"
+    assert bool(_early_recipient_reads(bullet, "review.subagent.md")) == blocked
 
 
 @pytest.mark.parametrize(
     ("source", "line_prefix", "role"),
     [
-        ("references/draft-semantic-review.md", "- 付随型の`起草結果`", "add-wi"),
-        ("references/draft-semantic-review.md", "専念型の結果は", "wi-draft-review"),
-        ("roles/reader-fit-review.parent.md", "申告の形式と対象集合は", "exec-review"),
-        ("playbooks/wi-drafting.md", "担当の返却は", "add-wi"),
+        ("draft-wi/references/draft-semantic-review.md", "- 付随型の`起草結果`", "add-wi"),
+        ("draft-wi/references/draft-semantic-review.md", "専念型の結果は", "wi-draft-review"),
+        ("delegate/roles/reader-fit-review.parent.md", "申告の形式と対象集合は", "exec-review"),
+        ("draft-wi/SKILL.md", "担当の返却は", "add-wi"),
     ],
 )
 def test_return_references_resolve_to_generated_contract(source: str, line_prefix: str, role: str) -> None:
     root = pathlib.Path(__file__).resolve().parent
-    atk = root / "skills/atk-mode"
-    source_path = atk / source
+    skills = root / "skills"
+    source_path = skills / source
     (line,) = [line for line in source_path.read_text(encoding="utf-8").splitlines() if line.strip().startswith(line_prefix)]
     (target,) = line_references(line, source_path, root)
-    assert target == atk / "roles" / f"{role}.parent.md"
+    assert target == skills / "delegate/roles" / f"{role}.parent.md"
     generated = target.read_text(encoding="utf-8").split(f"<!-- return-contract:{role}:start -->", 1)[1]
     generated = generated.split(f"<!-- return-contract:{role}:end -->", 1)[0]
     assert any(f"「{heading.removeprefix('## ')}」" in line for heading in generated.splitlines() if heading.startswith("## "))
@@ -150,16 +152,16 @@ def test_exec_review_returns_condition_verdicts_and_owns_final_evidence() -> Non
     receiving = read_contract_section(
         root / "skills/delegate/roles/exec-review.parent.md",
         root,
-        "../playbooks/exec-review-loop.md",
+        "../../exec-review/SKILL.md",
         "返却を受領する前",
         "完成条件証拠の受領確認",
     )
     recording = (root / "skills/exec-review/references/review-record.md").read_text(encoding="utf-8")
     launchers = [
         root / "skills" / "delegate" / "roles" / "exec.parent.md",
-        root / "skills" / "atk-mode" / "playbooks" / "write-plan.md",
-        root / "skills" / "atk-mode" / "playbooks" / "process-wi-single-lane.md",
-        root / "skills" / "atk-mode" / "playbooks" / "process-wi-ci-fix.md",
+        root / "skills" / "write-plan" / "SKILL.md",
+        root / "skills" / "process-wi" / "references" / "process-wi-single-lane.md",
+        root / "skills" / "process-wi" / "references" / "process-wi-ci-fix.md",
     ]
 
     declaration = task_documents.read_declaration_unchecked(root / "skills/delegate/roles/exec-review.subagent.md", review)
@@ -183,15 +185,29 @@ def test_handoff_path_mentions_match_delegation_document_set() -> None:
     軽量種別の`<役割名>.subagent.md`の委譲先はファイルを書けない1工程の担当であり、引き継ぎ記録を持たないため集合から除く。
     """
     plugin_root = pathlib.Path(__file__).resolve().parent
-    entry = plugin_root / "skills" / "atk-mode"
+    skills = plugin_root / "skills"
+    roles = skills / "delegate" / "roles"
     parents = scan_files(__file__, "parents")
     recipients = scan_files(__file__, "recipients")
 
+    def label(path: pathlib.Path) -> str:
+        # スキルの文書は同じ`SKILL.md`が並ぶため、スキルからの相対パスで呼ぶ。 pyfltr: allow-comment
+        return path.name if path.parent == roles else path.relative_to(skills).as_posix()
+
     shared = [
-        entry / "playbooks" / name
-        for name in ("subagent.md", "delegation.md", "delegation-recovery.md", "host-claude-code.md", "host-codex.md")
-    ] + [entry / "references" / name for name in ("work-contract.md", "conduct.md", "operations.md")]
-    markdown = {path.name: path.read_text(encoding="utf-8") for path in sorted({*shared, *parents, *recipients})}
+        skills / name
+        for name in (
+            "delegate/references/subagent.md",
+            "delegate/SKILL.md",
+            "delegate/references/delegation-recovery.md",
+            "host-claude-code/SKILL.md",
+            "host-codex/SKILL.md",
+            "work-contract/SKILL.md",
+            "atk-mode/SKILL.md",
+            "run-commands/SKILL.md",
+        )
+    ]
+    markdown = {label(path): path.read_text(encoding="utf-8") for path in sorted({*shared, *parents, *recipients})}
     lightweight = {path.name for path in recipients if _declaration(path).launch_kind in ("explore", "write", "shell")}
     parent_names = {
         path.name for path in parents if not set(_marker_values(path, _LAUNCH_TARGET_PREFIX, recipient=False)[0]) <= lightweight
@@ -199,22 +215,22 @@ def test_handoff_path_mentions_match_delegation_document_set() -> None:
     recipient_names = {path.name for path in recipients} - lightweight
     contract_names = {name for name, content in markdown.items() if "### 多段工程の引き継ぎ記録" in content}
     # 現行要求の記録仕様（作業契約）と、起動・後任の起動で記録先を渡す委譲の手順書も引き継ぎ契約を持つ。
-    contract_names |= {"work-contract.md", "delegation.md", "delegation-recovery.md"}
+    contract_names |= {"work-contract/SKILL.md", "delegate/SKILL.md", "delegate/references/delegation-recovery.md"}
     expected_names = parent_names | recipient_names | contract_names
     # 入力・統合の各判断で読む規範資料も、同じ役割の引き継ぎ契約を所有する。
-    roles = entry / "roles"
-    markdown["exec.parent.md"] = read_contract(roles / "exec.parent.md", plugin_root, ("../playbooks/lane-receipt.md", "統合"))
-    markdown["lane-receipt.md"] = (entry / "playbooks/lane-receipt.md").read_text(encoding="utf-8")
+    receipt = "process-wi/references/lane-receipt.md"
+    markdown["exec.parent.md"] = read_contract(roles / "exec.parent.md", plugin_root, (f"../../{receipt}", "統合"))
+    markdown[receipt] = (skills / receipt).read_text(encoding="utf-8")
     startup = read_contract_section(
-        roles / "exec-review.parent.md", plugin_root, "../playbooks/exec-review-loop.md", "起動の入力を決める前", "起動"
+        roles / "exec-review.parent.md", plugin_root, "../../exec-review/SKILL.md", "起動の入力を決める前", "起動"
     )
     markdown["exec-review.parent.md"] += "\n" + startup
-    markdown["exec-review-loop.md"] = startup
-    expected_names |= {"lane-receipt.md", "exec-review-loop.md"}
+    markdown["exec-review/SKILL.md「起動」"] = startup
+    expected_names |= {receipt, "exec-review/SKILL.md「起動」"}
     # レーン統合の役割文書は、統合の入力を定める形式の定義と合わせて引き継ぎ契約を持つ。
     markdown["lane-integration.subagent.md"] = "\n".join(
-        (entry / name).read_text(encoding="utf-8")
-        for name in ("roles/lane-integration.subagent.md", "references/lane-integration-format.md")
+        (skills / name).read_text(encoding="utf-8")
+        for name in ("delegate/roles/lane-integration.subagent.md", "process-wi/references/lane-integration-format.md")
     )
     actual_names = {name for name, content in markdown.items() if "引き継ぎ記録先" in content}
 
@@ -304,20 +320,29 @@ def test_recurrence_viewpoint_heading_marks_only_viewpoint_files() -> None:
 
 def test_deferral_record_reaches_termination_classes_without_integration_documents() -> None:
     root = pathlib.Path(__file__).resolve().parent
-    atk = root / "skills/atk-mode"
-    definition = (atk / "playbooks/process-wi-lanes.md").resolve()
+    skills = root / "skills"
+    definition = (skills / "process-wi/references/process-wi-lanes.md").resolve()
+    receipt = skills / "process-wi/references/lane-receipt.md"
     integration = {
-        (atk / name).resolve()
-        for name in ("playbooks/lane-receipt.md", "roles/exec.parent.md", "references/lane-integration-format.md")
+        path.resolve()
+        for path in (
+            receipt,
+            skills / "delegate/roles/exec.parent.md",
+            skills / "process-wi/references/lane-integration-format.md",
+        )
     }
     routes = {}
-    for name in ("roles/exec-review.subagent.md", "references/review-record.md", "references/review-record-verdicts.md"):
-        routes[name] = document_references(atk / name, root)
+    for name in (
+        "delegate/roles/exec-review.subagent.md",
+        "exec-review/references/review-record.md",
+        "exec-review/references/review-record-verdicts.md",
+    ):
+        routes[name] = document_references(skills / name, root)
         assert not routes[name] & integration, name
-    assert definition in routes["roles/exec-review.subagent.md"]
+    assert definition in routes["delegate/roles/exec-review.subagent.md"]
     assert section_text(definition, "採否の確定と終了区分").strip()
     # 実際に統合する担当は、統合の受領の手順を起動・受領契約として読む。
     guidance = launch_requests_inputs._input_contract_guidance(  # noqa: SLF001  # pylint: disable=protected-access
-        atk / "roles/lane-integration.subagent.md"
+        skills / "delegate/roles/lane-integration.subagent.md"
     )
-    assert f"`{(atk / 'playbooks/lane-receipt.md').resolve()}`「統合の指示と受領」" in guidance
+    assert f"`{receipt.resolve()}`「統合の指示と受領」" in guidance

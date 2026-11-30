@@ -417,7 +417,7 @@ def test_entry_work_notice(tmp_path, prompt, host_fields, work, mode):
         return
     (notice,) = notices
     assert f"`{work}`" in notice
-    assert f"playbooks/{work}.md" in notice
+    assert f"スキル`agent-toolkit:{work}`を起動" in notice
     if mode is not None:
         assert f"`{mode}`" in notice
     assert "前に" not in notice
@@ -432,7 +432,7 @@ def test_entry_work_notice_repeats_in_same_session(tmp_path, command, host_field
         )
         assert result.returncode == 0
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-        assert any("`implement`" in body and "playbooks/implement.md" in body for body in _notice_bodies(context))
+        assert any("スキル`agent-toolkit:implement`を起動" in body for body in _notice_bodies(context))
 
 
 class TestNonMatchingPrompts:
@@ -632,7 +632,7 @@ class TestExampleScopeNotice:
         "例えばアプリ呼び出しの分がチャット画面の消費CRのバッジに表示されないとか？\n"
         "（報告者の勘違いの可能性もあるのでそれも含めて調査して。）"
     )
-    _UTTERANCE_PATH = _SCRIPTS_DIR.parent / "skills" / "atk-mode" / "playbooks" / "user-utterance.md"
+    _UTTERANCE_PATH = _SCRIPTS_DIR.parent / "skills" / "interpret-user-input" / "SKILL.md"
 
     @classmethod
     def _example_bodies(cls, result: subprocess.CompletedProcess[str]) -> list[str]:
@@ -640,7 +640,7 @@ class TestExampleScopeNotice:
         if not result.stdout:
             return []
         context = json.loads(result.stdout)["hookSpecificOutput"].get("additionalContext", "")
-        return [body for body in _notice_bodies(context) if "playbooks/user-utterance.md" in body] if context else []
+        return [body for body in _notice_bodies(context) if "interpret-user-input/SKILL.md" in body] if context else []
 
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     def test_example_with_investigation_request_receives_notice(self, tmp_path: pathlib.Path, host_fields: dict) -> None:
@@ -741,7 +741,7 @@ class TestExampleScopeNotice:
         output = json.loads(result.stdout)
         bodies = _notice_bodies(output["hookSpecificOutput"]["additionalContext"])
         assert len(bodies) == 2
-        assert "playbooks/user-utterance.md" in bodies[0]
+        assert "interpret-user-input/SKILL.md" in bodies[0]
         assert "発話の理解" in bodies[1]
 
 

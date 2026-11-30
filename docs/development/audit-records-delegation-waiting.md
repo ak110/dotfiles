@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-toolkit/skills/host-claude-code/SKILL.md：背景ジョブ完了通知と実プロセスの終了順：2026年9月21日
+## agent-toolkit/skills/host-claude-code/references/delegation.md：背景ジョブ完了通知と実プロセスの終了順：2026年9月21日
 
 2026-09-21に、Claude Codeの背景ジョブ完了通知が届いた後も、同じ`atk agents wait`の実プロセスが稼働している事例を観測した。
 通知後に`ps -eo pid,etimes,args`を実行し、PID 3566782、3566794および3566974の同じ待機が経過時間155秒で残っていることを確認した。
@@ -11,7 +11,7 @@
 呼び出し元が待機と照会を発行せずターンを終えた後、同じ背景タスクが結果本文を伴う2回目の`completed`通知を送った。
 再検証は背景タスクの通知と`ps -eo pid,etimes,args`の結果を比較し、同じ待機プロセスの生存と後続の`atk agents wait`の終了コードを確認する。
 
-## agent-toolkit/skills/host-claude-code/SKILL.md：稼働状態の観測と継続依頼：2026年10月9日
+## agent-toolkit/skills/host-claude-code/references/delegation.md：稼働状態の観測と継続依頼：2026年10月9日
 
 2026年10月9日10:49～10:50 JST、Claude Code 2.1.295で、メインが`Agent`を使って背景の委譲先1件を起動した。
 委譲先の作業は`sleep 5; echo`を4回実行するだけとした。

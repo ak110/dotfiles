@@ -53,9 +53,9 @@ description: >
 - `agent-toolkit/`: Agent Plugins、Claude Code、Codexが共有するプラグインのroot。
 - `agent-basics/`: 成果物の品質のスキルを独立して配るプラグインのroot。
   toolkitからbasicsへの一方向の依存とする。
-- `agent-toolkit/skills/atk-mode/`: エージェントへ届ける規範の原本の置き場所。
-  入口の`SKILL.md`に全ての作業に当てはまる決まりを、`playbooks/`に作業ごとの手順書を、`references/`に形式の定義を、`roles/`に役割文書を置く。
-  メインはSessionStartのhookの案内（OpenCodeは設定の`instructions`の案内）で入口を起動し、委譲先は`agents_server`が`playbooks/subagent.md`から組み立てた起動の本文で受け取る。
+- `agent-toolkit/skills/`: エージェントへ届ける規範の原本の置き場所。
+  入口`atk-mode/SKILL.md`に全ての作業に当てはまる原則・方針・用語と場面ごとのスキルの地図を、場面ごとのスキル（`delegate`、`process-wi`など）の`SKILL.md`に手順を、各スキルの`references/`に形式の定義を、`delegate/roles/`に役割文書を置く。
+  メインはSessionStartのhookの案内（OpenCodeは設定の`instructions`の案内）で入口を起動し、委譲先は`agents_server`が`delegate/references/subagent.md`から組み立てた起動の本文で受け取る。
   置き場所と各起動区分への配送は`agent-toolkit:atk-mode/references/agent-documents.md`「置き場所と配送」にある。
   振り分けの基準は`agent-basics:agent-document-standards/references/agent-documents-additions.md`「規範追記時の判定」にある。
 - 環境変数の接頭辞は、配布物の中で完結するものを`AGENT_TOOLKIT_<PURPOSE>`、個人の環境で完結するものを`DOTFILES_`とする。

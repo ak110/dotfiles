@@ -29,10 +29,11 @@ def test_wi_staleness_contract_reaches_selection_lane_and_execution_review() -> 
     plugin_root = pathlib.Path(__file__).resolve().parent
     selection_text = _selection_documents(plugin_root)
     lane = _lane_planning_contract(plugin_root)
-    review = read_contract(
+    review = _startup_contract(
         plugin_root / "skills/delegate/roles/exec-review.subagent.md",
         plugin_root,
-        ("../playbooks/exec-review.md", "判定の観点"),
+        "agent-toolkit:exec-review/references/exec-review.md",
+        "判定の観点",
     )
     criteria = (plugin_root / "skills/exec-review/references/exec-review.md").read_text(encoding="utf-8")
 
@@ -41,16 +42,30 @@ def test_wi_staleness_contract_reaches_selection_lane_and_execution_review() -> 
     assert all("notice" in content for content in (selection_text, lane, criteria))
     assert all("不一致" in content and "充足済み" in content and "巻き戻し" in content for content in (selection_text, lane))
     assert "食い違い" in criteria and "すでに充足されている" in criteria and "巻き戻し" in criteria
-    assert "playbooks/exec-review.md" in review
+    assert "exec-review/references/exec-review.md" in review
+
+
+def _startup_contract(role_document: pathlib.Path, plugin_root: pathlib.Path, reference: str, condition: str) -> str:
+    """起動時に届く資料と、その資料を使う時機を書いた本文を合わせて返す。  pyfltr: allow-comment
+
+    `startup_documents`で起動の本文へ入る資料は、役割文書が読む時機の箇条でパスを繰り返さず名前で指す。
+    """
+    declaration = task_documents.read_declaration(role_document)
+    assert isinstance(declaration, task_documents.TaskDocumentDeclaration), declaration
+    assert reference in {document.reference for document in declaration.startup_documents}, role_document
+    text = role_document.read_text(encoding="utf-8")
+    assert any(condition in line for line in text.splitlines() if line.startswith("- ")), (role_document, condition)
+    _, _, rest = reference.partition(":")
+    return "\n".join((text, (plugin_root / "skills" / rest).read_text(encoding="utf-8")))
 
 
 def test_selection_explanation_contract_covers_questions_without_state_changes() -> None:
     plugin_root = pathlib.Path(__file__).resolve().parent
-    playbooks = plugin_root / "skills" / "atk-mode" / "playbooks"
-    explanation = (playbooks / "process-wi-selection-explanation.md").read_text(encoding="utf-8")
+    process_wi = plugin_root / "skills" / "process-wi"
+    explanation = (process_wi / "references/process-wi-selection-explanation.md").read_text(encoding="utf-8")
     selection_text = _selection_documents(plugin_root)
-    entry = (playbooks / "process-wi.md").read_text(encoding="utf-8")
-    question_route = next(line for line in entry.splitlines() if line.startswith("| ") and "含めた理由、除外した理由" in line)
+    entry = (process_wi / "SKILL.md").read_text(encoding="utf-8")
+    question_route = next(line for line in entry.splitlines() if line.startswith("- ") and "含めた理由・除外した理由" in line)
 
     assert task_documents.find_role_document(plugin_root, "pick-wi-explain.subagent.md") is None
     assert _LAUNCH_TARGET_PREFIX not in explanation
@@ -104,11 +119,11 @@ def test_observation_resume_record_reaches_selection_lane_and_receipt() -> None:
     テンプレートへ区分値を加えたときに採否の確定と終了区分がその値の扱いを持たないと、送った記録の扱いが定まらない。
     """
     plugin_root = pathlib.Path(__file__).resolve().parent
-    playbooks = plugin_root / "skills" / "atk-mode" / "playbooks"
-    finish = (playbooks / "process-wi-observation.md").read_text(encoding="utf-8")
+    references = plugin_root / "skills" / "process-wi" / "references"
+    finish = (references / "process-wi-observation.md").read_text(encoding="utf-8")
     selection_text = _selection_documents(plugin_root)
     parent = _selection_procedure(plugin_root)
-    lanes = (playbooks / "process-wi-lanes.md").read_text(encoding="utf-8")
+    lanes = (references / "process-wi-lanes.md").read_text(encoding="utf-8")
 
     heading = f"## {wi_constants.OBSERVATION_RESUME_HEADING}"
     prefix = wi_constants.OBSERVATION_ONLY_RESUME_LINE.removeprefix("- 再開区分: ")
@@ -129,14 +144,14 @@ def test_observation_resume_record_reaches_selection_lane_and_receipt() -> None:
     )
     lane_resume = _lane_planning_contract(plugin_root)
     assert f"`{heading}`" in lane_resume and f"`{prefix}`" in lane_resume
-    resume_reference = "`agent-toolkit:process-wi/references/process-wi-observation.md`「反映後の観測の再開記録」"
+    resume_reference = "`process-wi-observation.md`「反映後の観測の再開記録」"
     assert resume_reference in lane_resume
-    observation_document = named_document(playbooks / "process-wi-execution.md", plugin_root, "process-wi-observation.md")
+    observation_document = named_document(references / "process-wi-execution.md", plugin_root, "process-wi-observation.md")
     resume_format = _h2_section(observation_document, wi_constants.OBSERVATION_RESUME_HEADING)
     assert all(field in resume_format for field in ("実装commit", "残る完成条件", "観測手段"))
     assert "`計画なし`" in lane_resume and "マージなし" in lane_resume
     lane_restart = _h2_section(lanes, "中断レーンの再開")
-    assert "`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」" in lane_restart
+    assert "`process-wi-execution.md`「再開」" in lane_restart
     assert "再開記録" in lane_resume
 
     receipt = _h2_section(parent, "保存後の意味検収")
@@ -152,24 +167,18 @@ def test_staged_lane_contract_reaches_selection_and_execution() -> None:
     plugin_root = pathlib.Path(__file__).resolve().parent
     selection_text = _selection_documents(plugin_root)
     parent = _selection_procedure(plugin_root)
-    playbooks = plugin_root / "skills" / "atk-mode" / "playbooks"
-    explanation = (playbooks / "process-wi-selection-explanation.md").read_text(encoding="utf-8")
-    lanes = _h2_section((playbooks / "process-wi-lanes.md").read_text(encoding="utf-8"), "レーンと資源")
+    references = plugin_root / "skills" / "process-wi" / "references"
+    explanation = (references / "process-wi-selection-explanation.md").read_text(encoding="utf-8")
+    lanes = _h2_section((references / "process-wi-lanes.md").read_text(encoding="utf-8"), "レーンと資源")
     assert "  段階:" in selection_text and "  先行レーン:" in selection_text
     assert "着手前に必要な先行レーン" in parent
     completion = (plugin_root / "skills/process-wi/references/process-wi-all-repos-results.md").read_text(encoding="utf-8")
     assert f"`{selection.START_DEPENDENCIES_KEY}`が全て統合済み" in lanes
     assert "`先行レーン`は統合許可の順序に使い、着手を止めない" in lanes
-    assert (
-        "`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`「結果と終了」の手順10で後続の先行条件を再判定する"
-        in lanes
-    )
+    assert "`process-wi-all-repos-results.md`「結果と終了」の手順10で後続の先行条件を再判定する" in lanes
     assert "先行工程を正当な理由で次の巡回へ回す場合" in lanes
     assert "先行成果が必要な後段は統合完了まで待つ" in lanes
-    assert (
-        "成果不要の読み取り専用準備は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする"
-        in lanes
-    )
+    assert "成果不要の読み取り専用準備は`process-wi-lane-resources.md`「後段レーンの先行調査」で前倒しする" in lanes
     assert "書き込み競合だけで後段にした工程など先行成果を要さない工程は" in completion
     assert "今回の巡回で実装・検証まで進める" in completion
     assert "先行を次の巡回へ回し後段を今回進めると判定した時に" not in lanes
@@ -213,14 +222,14 @@ def test_upstream_lane_contract_reaches_generation_receipt_and_dispatch() -> Non
 
 
 def test_process_wi_plan_handoff_follows_conditional_lane_transition() -> None:
-    """計画の手順書`playbooks/write-plan.md`はレーンの非待機通知を無条件の報告・待機で上書きしない。"""
+    """計画のスキル`write-plan`はレーンの非待機通知を無条件の報告・待機で上書きしない。"""
     plugin_root = pathlib.Path(__file__).resolve().parent
-    plan = (plugin_root / "skills" / "atk-mode" / "playbooks" / "write-plan.md").read_text(encoding="utf-8")
+    plan = (plugin_root / "skills" / "write-plan" / "SKILL.md").read_text(encoding="utf-8")
     plan_steps = _h2_section(plan, "進め方")
-    lane_row = next(line for line in plan_steps.splitlines() if line.startswith("| `agent-toolkit:atk-mode`の作業`process-wi`"))
+    lane_row = next(line for line in plan_steps.splitlines() if line.startswith("| process-wiのレーン担当"))
     lane_steps = _lane_planning_contract(plugin_root)
 
-    assert "process-wi-execution.md" in lane_row and "待機条件" in lane_row
+    assert "process-wiのレーン工程" in lane_row and "待機条件" in lane_row
     assert "計画作成完了" not in lane_row
     assert "委譲元の応答を待って" not in lane_row
     assert "--selection-file" in lane_steps and "--lane" in lane_steps
@@ -229,7 +238,7 @@ def test_process_wi_plan_handoff_follows_conditional_lane_transition() -> None:
     roles = plugin_root / "skills" / "delegate" / "roles"
     executor = (roles / "exec.subagent.md").read_text(encoding="utf-8")
     receiver = (roles / "exec.parent.md").read_text(encoding="utf-8")
-    receipt = (roles.parent / "playbooks" / "lane-receipt.md").read_text(encoding="utf-8")
+    receipt = (plugin_root / "skills" / "process-wi" / "references" / "lane-receipt.md").read_text(encoding="utf-8")
     assert "最終応答にせず同じターンで実装へ進む" in executor
     assert "`計画検査完了` | 「計画準備の受領」 | 通知には返信しない" in receiver
     assert "通知には返信しない。" in receipt
@@ -238,11 +247,13 @@ def test_process_wi_plan_handoff_follows_conditional_lane_transition() -> None:
 
 
 def test_history_rewrite_phase_names_are_defined_by_lane_contract() -> None:
-    """`playbooks/history-rewrite.md`の規定が参照するphase名は、レーン担当の契約がphase表で定義する。"""
+    """`commit-changes/references/history-rewrite.md`の規定が参照するphase名は、レーン担当の契約がphase表で定義する。"""
     plugin_root = pathlib.Path(__file__).resolve().parent
     rewrite = (plugin_root / "skills/commit-changes/references/history-rewrite.md").read_text(encoding="utf-8")
     executor = read_contract(
-        plugin_root / "skills/delegate/roles/exec.subagent.md", plugin_root, ("../playbooks/review-fix.md", "Git履歴へ統合")
+        plugin_root / "skills/delegate/roles/exec.subagent.md",
+        plugin_root,
+        ("../../exec-review/references/review-fix.md", "Git履歴へ統合"),
     )
     failure = _h2_section(rewrite, "失敗時の扱い")
     referenced = re.findall(r"`([a-z_]+)`", failure.split("の各phase名", maxsplit=1)[0])
@@ -257,12 +268,14 @@ def test_review_fix_completion_values_match_receiver() -> None:
     review_parent = read_contract_section(
         plugin_root / "skills/delegate/roles/exec-review.parent.md",
         plugin_root,
-        "../playbooks/exec-review-loop.md",
-        "修正の指示",
+        "../../exec-review/SKILL.md",
+        "修正を指示する前",
         "レビュー修正",
     )
     executor = read_contract(
-        plugin_root / "skills/delegate/roles/exec.subagent.md", plugin_root, ("../playbooks/review-fix.md", "Git履歴へ統合")
+        plugin_root / "skills/delegate/roles/exec.subagent.md",
+        plugin_root,
+        ("../../exec-review/references/review-fix.md", "Git履歴へ統合"),
     )
     expected = set(re.findall(r"`(対応完了[^`]*)`", review_parent))
     returned = set(re.findall(r"`(対応完了[^`]*)`", _h2_section(executor, "完了報告")))
@@ -275,8 +288,8 @@ def test_lane_contract_section_references_exist() -> None:
     """レーン担当の契約の節を指す参照は、実在するH2・H3見出しを指す。"""
     plugin_root = pathlib.Path(__file__).resolve().parent
     materials = (
-        ("../playbooks/implementation.md", "実装を始める前"),
-        ("../playbooks/review-fix.md", "Git履歴へ統合"),
+        ("../../process-wi/references/implementation.md", "実装を始める前"),
+        ("../../exec-review/references/review-fix.md", "Git履歴へ統合"),
     )
     roles = plugin_root / "skills/delegate/roles"
     read_contract(roles / "exec.subagent.md", plugin_root, *materials)

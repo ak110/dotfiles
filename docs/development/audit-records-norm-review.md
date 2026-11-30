@@ -146,8 +146,10 @@ Linuxの実行環境では `claude --version` と `codex --version` でバージ
 ホストの実機入力、Desktop・Cloud・Windows等の個別環境、認可の動作は未観測。
 この点検では、既存のhook実装や権限の処理は変更していない。
 
-ホスト別・委譲・認可の手順は `agent-toolkit/skills/atk-mode/playbooks/`、その内部仕様は同 `references/` を起点とする。
-`claude-hooks.md`、`agent-skills.md`、`investigation.md` は `agent-basics/skills/writing-standards/references/` のファイルを指す。
+ホスト別の手順の`host-claude-code.md`は現在の `agent-toolkit/skills/host-claude-code/SKILL.md`、`host-codex.md`は `agent-toolkit/skills/host-codex/SKILL.md` を指す。
+委譲・認可の手順とその内部仕様は `agent-toolkit/skills/` の各スキルを起点とする（照合時は `atk-mode` の `playbooks/`・`references/` にあった）。
+`claude-hooks.md`、`agent-skills.md` は `agent-basics/skills/agent-document-standards/references/` のファイルを指す。
+`investigation.md` は `agent-basics/skills/writing-standards/references/` のファイルを指す。
 Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/agent_toolkit/_hooks/` を指す。
 行番号は照合元の位置である。
 改訂した規範の位置は節名で示す。
