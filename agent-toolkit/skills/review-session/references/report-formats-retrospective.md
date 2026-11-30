@@ -79,7 +79,8 @@ batchは同じ判断材料と区分を報告用UWIの1件へ集約し、対象ID
   `### 確定した問題と対策`の行、根拠の先頭に除外区分（interpret-user-inputの「ユーザー介入と確認の判定」の区分。`single-inquiry`、`non-changing-request`、`unexplained-refusal`、`necessary-confirmation`、`credential-report`、`definition-body-read`では`definition-read-context`も可）を書いた`判定済み`の行（例: `根拠: non-changing-request: <観測>`）、`未確定`の行、欠陥ではないと判定した`再発防止策なし`の行。
   準備の結果に過去の同種記録があれば、`再発防止策なし`の反復欄にそのうち1件以上のファイル名と、前回の処置で再発を防げなかった条件を書く。
 - 1行JSONの`improvement_lines`の各行も、2つのH3のどちらかで扱う（同じ内容の行は1つにまとめてよい）。
-- `definition-read-unresolved`は全ての検出箇所、`definition-body-read`は準備が`launch_check`を`suspected`とした箇所について、取得の有無、目的、成否を個別に書く。
+- `definition-body-read`と`definition-read-unresolved`では、準備が`launch_check`を`suspected`とした箇所について、取得の有無、目的、成否を個別に書く。
+  `cleared`の箇所は件数と判定理由を書けば十分である。
   根拠が足りない箇所は、元の入力、結果の箇所、未確定の理由と対応付けて`未確定`に残す。
   起動準備の読み込みと確認を終えた箇所は`### 確定した問題と対策`に書き、原因、対策、保存先の対応を示す。
   分類の判定は`agent-toolkit:review-session/references/review-session-triage.md`の「定義本文の読込の判定」に従う。

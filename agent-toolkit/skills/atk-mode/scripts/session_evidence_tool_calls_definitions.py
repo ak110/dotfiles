@@ -274,6 +274,25 @@ def _launch_check(
     return {"status": "cleared", "reason": "読取の後に同じ役割の起動が無い", "launch_lines": []}
 
 
+def _is_launch(call: _ToolCall) -> bool:
+    """役割を問わず、呼び出しが担当を起動するかを返す。
+
+    取得を確定できない読取は読んだ手順書を特定できず、役割名の照合を伴う`_launched_roles`では常に起動なしとなるため、
+    起動の有無だけで判定する。 pyfltr: allow-comment
+    """
+    name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    if name in {"start", "Agent", "Task", "spawn_agent"}:
+        return True
+    return name.casefold() == "exec" and re.search(r"(?:start|spawn_agent)\s*\(", call.text) is not None
+
+
+def _unresolved_launch_check(call: _ToolCall, launches: list[_ToolCall]) -> dict[str, Any]:
+    lines = [launch.line for launch in launches if launch.line > call.line or launch is call]
+    if lines:
+        return {"status": "suspected", "reason": "取得を確定できない読取の後に担当を起動した", "launch_lines": lines}
+    return {"status": "cleared", "reason": "取得を確定できない読取の後に担当の起動が無い", "launch_lines": []}
+
+
 def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     for item in collected:
@@ -297,6 +316,7 @@ def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[
             for call in calls
             if (roles := _launched_roles(call, _recorded_input(entries[call.line], call.call_id), definitions))
         ]
+        any_launches = [call for call in calls if _is_launch(call)]
         for call in calls:
             inputs = _recorded_input(entries[call.line], call.call_id)
 
@@ -332,11 +352,9 @@ def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[
                         if call.result_line is not None
                         else "結果記録なし",
                         "purpose": "未判定",
-                        **(
-                            {"launch_check": _launch_check(call, targets, role_document, launches)}
-                            if kind == "definition-body-read"
-                            else {}
-                        ),
+                        "launch_check": _launch_check(call, targets, role_document, launches)
+                        if kind == "definition-body-read"
+                        else _unresolved_launch_check(call, any_launches),
                         "related_operations": [
                             {"line": other.line, "tool": other.tool, "result_line": other.result_line} for other in neighbors
                         ],

@@ -9203,18 +9203,22 @@
     "失敗が示す上限で再実行すると、同じ失敗を繰り返さずに要約を作れる。": 1,
     "文書全体が予算に収まる間は、長いユーザー発話も末尾の制約まで全文を示す。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/session_definition_reads_test.py": {
+  "agent-toolkit/skills/atk-mode/scripts/session_definition_launch_check_test.py": {
+    "Codexの同じセルで手順書を読み、同じ役割を`start(`で起動した読取は、前後を決められないため疑いありに残す。": 1
+  },
+  "agent-toolkit/skills/atk-mode/scripts/session_definition_reads_codex_test.py": {
     "Codex rust-v0.164.0のprotocol/src/protocol.rsは、TurnStartedをtask_startedへ": 1,
-    "Codexの同じセルで手順書を読み、同じ役割を`start(`で起動した読取は、前後を決められないため疑いありに残す。": 1,
     "https://github.com/openai/codex/blob/rust-v0.164.0/codex-rs/protocol/src/protocol.rs": 1,
     "serializeし、TurnStartedEventがsnake_caseのturn_idを持つと定義する。": 1,
+    "静的に読取を含まないセルは、内側実行が無くても必須候補にならない。": 1
+  },
+  "agent-toolkit/skills/atk-mode/scripts/session_definition_reads_test.py": {
     "コマンド置換と複合コマンドの内側の読取も、外側と同じ基準で読込と判定する。": 1,
     "同じ語を含むデータと別操作の対象を、読取引数から分離する。": 1,
     "同一入力で解決した手順書も、公開prepareの読込候補とする。": 1,
     "手順書を読み得る動的な操作と、前置語の値境界や実行コマンドが未知の区間は、読込未確定に残す。": 1,
     "手順書を読む可能性が無いと静的に言える操作。実記録で多い代入、作業ファイル、環境の表示、構文語を並べる。": 1,
-    "手順書を読む可能性が無い操作は、読込とも読込未確定とも扱わず、評価必須の候補にしない。": 1,
-    "静的に読取を含まないセルは、内側実行が無くても必須候補にならない。": 1
+    "手順書を読む可能性が無い操作は、読込とも読込未確定とも扱わず、評価必須の候補にしない。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_agy_test.py": {
     "Antigravityの対話・委譲先ログを証拠抽出の公開照会で検証する。": 1,
@@ -9724,7 +9728,7 @@
     "発話要約の上限を指定しない場合に使う値。会話圧縮後の最初の読取で、依頼と直近の報告を全て読める量にする。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_review_prepare_candidates.py": {
-    "評価を必須とする候補種別。 `escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。 必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追えなかった。 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、 前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の `agent-toolkit:interpret-user-input/SKILL.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」に従う。 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。 `definition-body-read`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と判定した読取を 1件以上含む候補だけを必須とする。判定の条件は`is_mandatory`が持つ。": 1,
+    "評価を必須とする候補種別。 `escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。 必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追えなかった。 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、 前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の `agent-toolkit:interpret-user-input/SKILL.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」に従う。 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。 `definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と 判定した発生位置を1件以上含む候補だけを必須とする。未確定の候補は読んだ手順書を特定できないため、 準備は役割名を照合せず、同じ記録の後続に担当の起動があるかで判定する。判定の条件は`is_mandatory`が持つ。": 1,
     "過去の同種記録の一致条件。空白を除きNFKC正規化した20字以上の文の文字5-gramのうち8割以上を節の本文が含む場合に一致とする。 過去の振り返りの`user-intervention`候補207件とprivate-notesの全WIで比べ、12字以上・6割以上の条件では スキル展開の定型文などの短い文が多数のWIへ一致した。20字以上・8割以上では、包含率9割5分未満の一致が 同じ是正の言い換えと同じ環境のログに限られ、無関係な一致は観測されなかった。": 1,
     "過去の同種記録を探すWIの節。ユーザーの発話を逐語で保持する節に限り、エージェントが書いた本文との一致を除く。": 1,
     "過去の同種記録を添える候補種別。ユーザーの発話を本文に持つ種別に限る。": 1
