@@ -11,6 +11,9 @@ on:
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
+env:
+  # 共有ランナーはローカルより数倍遅いため、ハングの打ち切りをローカルの30秒より延ばす。
+  PYTEST_TIMEOUT: "90"
 jobs:
   common-ci-owner:
     name: common-ci-owner

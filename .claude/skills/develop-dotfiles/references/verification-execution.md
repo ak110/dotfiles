@@ -228,7 +228,7 @@ pytestは試験が所有するCPUと、待機も含む実時間を別に判定�
   改善が要る試験はAWIを登録し、並行して対応を進める。
 - 控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する。
   `seconds`の既定は0.5秒で、`call_limit`はgrossの判定に使わない。
-- ハングはpytest-timeoutで30秒を既定に打ち切る。
+- ハングはpytest-timeoutで30秒を既定に打ち切る（CIは共有ランナーの遅さを見込み、環境変数`PYTEST_TIMEOUT`で90秒にする）。
   正常時にも30秒を超える試験は`pytest.mark.timeout`で個別に指定する。
 
 CI workflowの全体の改善判断値は、対象HEADの実行開始から必須ジョブの終了までの実時間10分とする。
