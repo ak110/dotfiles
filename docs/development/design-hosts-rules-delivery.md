@@ -5,7 +5,7 @@
 ## ルールの配置と配送
 
 agent-toolkitの規範は、全エージェントへ常に読み込ませるファイルを持たない。
-全ての作業に当てはまる原則と硬い制約は入口のスキル`agent-toolkit/skills/atk-mode/SKILL.md`に置き、作業ごとの手順は入口の「場面とスキル」から選ぶ各スキルの`SKILL.md`と`references/`に置く。
+全ての作業に当てはまる原則と硬い制約は入口のスキル`agent-toolkit/skills/atk-mode/SKILL.md`に置き、作業ごとの手順は入口のスキルの地図から選ぶ各スキルの`SKILL.md`と`references/`に置く。
 委譲先に共通の制約と返却の決まりは`agent-toolkit/skills/delegate/references/subagent.md`に置く。
 置き場所と読む契機の表と、起動区分ごとの配送範囲表は`agent-toolkit/skills/atk-mode/references/agent-documents.md`が持つ。
 
@@ -29,9 +29,9 @@ Codexへの配送手段を追加・変更する主体は、この対応で届か
 | --- | --- |
 | `~/.claude/rules/myprojects-common.md` | `~/.codex/AGENTS.md`への埋め込み（`scripts/sync_codex_agents.py`の`PERSONAL_SOURCE`） |
 | `~/.claude/rules/myprojects.md` | Codexのメインと組み込み委譲先には届けない。ホスト別のプロジェクト一覧と同期方針であり、`myprojects-common.md`冒頭がClaude Codeへの配布と定めるためである |
-| `~/.claude/rules/`直下の`*.local.md`と`~/.claude/CLAUDE.md` | `host-codex.md`の読み込み指示 |
-| プロジェクト直下の`.claude/rules/` | `host-codex.md`の読み込み指示 |
-| 作業ディレクトリからルートまでの各ディレクトリの`CLAUDE.local.md`と、同階層に`AGENTS.md`が無い場合の`CLAUDE.md` | `host-codex.md`の読み込み指示 |
+| `~/.claude/rules/`直下の`*.local.md`と`~/.claude/CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
+| プロジェクト直下の`.claude/rules/` | `agent-toolkit:host-codex`の読み込み指示 |
+| 作業ディレクトリからルートまでの各ディレクトリの`CLAUDE.local.md`と、同階層に`AGENTS.md`が無い場合の`CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
 
 ユーザー単位の`*.local.md`と`~/.claude/CLAUDE.md`の2種類は実行ホストごとにユーザーが置くファイルであり、リポジトリから生成する`~/.codex/AGENTS.md`へ埋め込めない。
 dotfilesがホストを限って配る`*.local.md`もある。

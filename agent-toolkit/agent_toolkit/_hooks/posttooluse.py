@@ -129,7 +129,7 @@ def content_notices(prompt: str, source: str, *, subject: str = "") -> list[str]
 
 
 UTTERANCE_UNDERSTANDING_NOTICE_BODY = (
-    "調査より先に、`agent-toolkit:atk-mode`「ユーザーの方針」の「発話の理解」を伝えてください。"
+    "調査より先に「発話の理解」を伝えてください。"
     "送達は`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」に従ってください。"
 )
 

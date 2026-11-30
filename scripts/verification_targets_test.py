@@ -207,6 +207,20 @@ def test_integration_argv_covers_cross_contracts_even_if_sources_are_omitted(
             "role-document-generation",
             {"task_documents_invariant_test.py"},
         ),
+        (
+            "agent-basics/skills/quality-principles/references/facts.md",
+            "# 事実\n\n## 結果の返却\n\n前\n\n## 他\n\n同じ\n",
+            "# 事実\n\n## 結果の返却\n\n後\n\n## 他\n\n同じ\n",
+            "role-document-generation",
+            {"task_documents_invariant_test.py"},
+        ),
+        (
+            "agent-basics/skills/quality-principles/references/facts.md",
+            "# 事実\n\n## 結果の返却\n\n同じ\n\n## 他\n\n前\n",
+            "# 事実\n\n## 結果の返却\n\n同じ\n\n## 他\n\n後\n",
+            "role-document-generation",
+            set(),
+        ),
     ],
 )
 def test_source_changes_select_cross_contracts(

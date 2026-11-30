@@ -598,7 +598,7 @@ def test_feedback_rule_is_delivered_once_per_context(tmp_path: pathlib.Path, hos
         assert (
             "伝えてください" in context and "`agent-toolkit:confirm-with-user/references/delivery.md`「手段の選択」" in context
         )
-        assert "`agent-toolkit:atk-mode`「ユーザーの方針」の「発話の理解」" in context
+        assert "調査より先に「発話の理解」を伝えてください。" in context
         assert prompt not in context
 
 

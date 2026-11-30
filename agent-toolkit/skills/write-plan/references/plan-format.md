@@ -22,7 +22,7 @@
 - `related_wis`: 作業で扱う対象WIのファイル名の一覧。
 
 対象WIの本文が実装と実行レビューの基準である。
-本文を詳細化するAWIは、計画を作る前に `atk wi edit --detail` で変更した本文を保存する（`write-plan.md`「詳細化」）。
+本文を詳細化するAWIは、計画を作る前に `atk wi edit --detail` で変更した本文を保存する（SKILL.md「詳細化」）。
 `wi-processing-list-check` は、一覧のWI本文をprivate-notesから読み、印が必要なAWIの印と、編集するエージェント向け文書のパス（`--agent-rule-path`）を検査する。
 `source: user` には事前の印を求めない。
 検証・再開は実行の原本を参照する。

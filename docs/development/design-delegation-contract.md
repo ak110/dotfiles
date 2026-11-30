@@ -48,7 +48,7 @@ forkは起動時点の会話を入力として共有するため、委譲プロ�
 独立文脈レビューと工程別モデル設定のある委譲は、先入観のない評価または指定effortを守るため新規セッションの起動を保つ。
 agents_serverへfork機能を実装する案は、ホスト標準の起動手段でユーザーが選んだ結果へ到達でき、別の実装と保守を増やすため採用しない。
 
-委譲は入口`agent-toolkit:atk-mode`の「場面とスキル」から`agent-toolkit:delegate`を選び、対象、読み取り・書き込み権限、完了条件および受領後に成果物を直接確かめる検収を確定する。
+委譲は入口`agent-toolkit:atk-mode`のスキルの地図から`agent-toolkit:delegate`を選び、対象、読み取り・書き込み権限、完了条件および受領後に成果物を直接確かめる検収を確定する。
 工程別モデル設定、継続、停滞検知または巻き取りでは、同書が条件ごとに示す次の資料を必要な時だけ読む。
 待機と受領の資料は`agent-toolkit:delegate/references/delegation-waiting.md`と`agent-toolkit:delegate/references/delegation-receiving.md`である。
 継続と復旧の資料は`agent-toolkit:delegate/references/delegation-recovery.md`、工程別モデル設定の資料は`agent-toolkit:delegate/references/model-settings.md`である。
