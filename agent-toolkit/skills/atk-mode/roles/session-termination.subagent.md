@@ -81,8 +81,22 @@ push先はカレントブランチの上流追跡ブランチとし、カレン�
 
 ## 出力
 
-CI修正が必要なら、pushしたcommit・失敗job・診断・CI記録・残る監視と延期adoptを保存し、共通形式の`状態: incomplete`で統括へ返す。
-失敗したcommitの公開を完了扱いにせず、通常のレーンで修正を統合して次のpushへ入れ、同じ担当でCIの確認を再開する。
+CIの失敗が確定し、統括による修正手配が必要な場合は、次の形式で返す。
+失敗したcommitの公開は完了扱いにしない。
+
+```text
+続行できない区分: owner_input
+続行できない理由: CIの失敗が確定し、統括による修正手配が必要
+CIの結果: CI修正待ち
+CIで検証したcommit: <失敗したCIの対象commitの完全OID>
+ベースbranchのHEAD: <今回pushしたcommitの完全OID>
+失敗job: <失敗した検査名>
+診断: <失敗の内容と分かっている原因>
+CI記録: <既存のCI記録の所在>
+残る工程: <残る監視と延期adoptの対象>
+再開位置: 修正を統合したベースbranchの次のpushからCI確認を再開
+```
+
 成功時は次の固有形式のみを返す。
 
 ```text
@@ -99,6 +113,6 @@ CIの結果: <CI成功|CI定義なし|CI実行対象外。後二者は共通判�
 
 `agent-toolkit:atk-mode/playbooks/subagent.md`「返却形式の受け渡し」に従う。
 `CI実行対象外`では`実行した公開工程`に終了8の出力、project・commit・ref・errorsの保存先とローカル全体検証の成功を記す。
-CI照会不能（CI定義判定、baseline作成、CI監視の前提不足）や公開後操作の前提不足に起因する場合は、`agent-toolkit:atk-mode/playbooks/publish.md`「公開工程の続行不能の受渡し」に従う。
+CI照会不能（CI定義判定、baseline作成、CI監視の前提不足）や公開後操作の前提不足の場合は、`CI修正待ち`とはせず、`agent-toolkit:atk-mode/playbooks/publish.md`「公開工程の続行不能の受渡し」に従う。
 対象、失敗した操作とその対象、診断結果、確認済みの工程、成功済みの公開後操作、残りの工程、再開位置を記載する。
 1行に収まらない証拠は原本の所在を同じ行内に明記する。

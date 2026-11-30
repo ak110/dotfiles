@@ -587,6 +587,19 @@ def _role_session(name: str, **fields: Any) -> state.SessionState:
     return state.SessionState("role", str(document.parent), prompt=task_documents.task_prompt_header(document), **fields)
 
 
+def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
+    session = _role_session("session-termination.subagent.md")
+    document = task_documents.launched_task_document(session.prompt)
+    assert document is not None
+    output = document.read_text(encoding="utf-8").split("\n## 出力\n", maxsplit=1)[1]
+    correction, success = [block.split("\n```", maxsplit=1)[0] for block in output.split("```text\n")[1:]]
+
+    assert "CIの結果: CI修正待ち" in correction.splitlines()
+    assert success.startswith("公開完了\n")
+    for message in (correction, success):
+        assert result_contract.invalid_result_reason(session, {"status": "completed", "agent_message": message}) is None
+
+
 @pytest.mark.parametrize(
     ("name", "message", "valid"),
     [
@@ -594,6 +607,11 @@ def _role_session(name: str, **fields: Any) -> state.SessionState:
         ("add-wi.subagent.md", "状態: completed\n結果: 投入済み", True),
         ("add-wi.subagent.md", "待機中: 01a1d000", True),
         ("add-wi.subagent.md", "結果: 調査済み\n続行できない区分: owner_input\n続行できない理由: 対象の確定が必要", True),
+        (
+            "session-termination.subagent.md",
+            "続行できない区分: external_wait\n続行できない理由: CIの照会に必要なサービスの復旧待ち\nCIの結果: 未判定",
+            True,
+        ),
         ("exec.subagent.md", "計画検査完了\n計画ファイル: なし\n統合区分: マージあり\nAWI: a.md", False),
         (
             "exec.subagent.md",
@@ -697,6 +715,7 @@ async def test_role_free_text_recovery_preserves_effort_once(
         ("add-wi.subagent.md", "状態: drafted", True),
         ("repository-process.subagent.md", "状態: incomplete", True),
         ("repository-process.subagent.md", "状態: pending", True),
+        ("session-termination.subagent.md", "状態: incomplete", False),
     ],
 )
 def test_role_state_values_match_declaration(role, value, valid):
