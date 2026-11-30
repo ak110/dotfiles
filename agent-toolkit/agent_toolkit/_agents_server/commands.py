@@ -265,12 +265,9 @@ def _public_session(session: Mapping[str, Any], *, detailed: bool = False, human
     if detailed:
         fields += ("cwd", "model_type", "launch_kind", "prompt", "progress", "agent_message")
     result = {key: session[key] for key in fields if key in session}
-    preference = session.get("launch_preference")
-    result["launch_preference"] = (
-        {key: value for key, value in preference.items() if detailed or key != "detail"}
-        if isinstance(preference, dict)
-        else {"reason": "unknown"}
-    )
+    if detailed:
+        preference = session.get("launch_preference")
+        result["launch_preference"] = preference if isinstance(preference, dict) else {"reason": "unknown"}
     if human:
         result.update(context_usage.fields(session.get("context_tokens"), session.get("context_window")))
     if detailed:

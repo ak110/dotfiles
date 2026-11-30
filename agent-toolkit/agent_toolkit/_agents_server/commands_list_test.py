@@ -36,7 +36,6 @@ def test_agents_list_returns_diagnostic_fields_without_prompt(
         "engine": "codex",
         "model": "model",
         "effort": "medium",
-        "launch_preference": {"reason": "unknown"},
         "last_action": "Bash: git status",
         "created_at": "2026-09-12T00:00:00+00:00",
         "started_at": "2026-09-13T00:00:00+00:00",

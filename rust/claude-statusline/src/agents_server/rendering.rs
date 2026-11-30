@@ -206,7 +206,6 @@ pub(super) fn display_name(session: &Session, depth: usize) -> String {
         },
         None => format!("{name} ({}{speed})", session.engine),
     };
-    let base = format!("{base} [{}]", session.launch_reason);
     if depth == 0 {
         base
     } else {

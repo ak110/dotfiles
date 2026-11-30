@@ -62,7 +62,7 @@ async def test_status_file_includes_updated_at(tmp_path: pathlib.Path) -> None:
 
 @pytest.mark.parametrize("reason", ["preferred", "usage_limit", "unavailable", "unknown"])
 @pytest.mark.asyncio
-async def test_saved_launch_reason_is_used_for_the_status_and_list(tmp_path, reason):
+async def test_saved_launch_reason_is_kept_but_not_listed(tmp_path, reason):
     session = state.SessionState("session-1", str(tmp_path))
     session.announced = True
     if reason != "unknown":
@@ -75,10 +75,9 @@ async def test_saved_launch_reason_is_used_for_the_status_and_list(tmp_path, rea
     try:
         writer.activate()
         [saved] = json.loads(writer.path.read_text(encoding="utf-8"))["sessions"]
-        now = datetime.datetime.now(datetime.UTC)
-        assert session_listing.session_status(saved, now).launch_reason == reason
+        assert saved.get("launch_preference", {}).get("reason", "unknown") == reason
         name = session_listing.session_name(saved)
-        assert name.startswith(f"[{reason}]") and "詳細でだけ読む" not in name
+        assert "[" not in name and "詳細でだけ読む" not in name
     finally:
         writer.deactivate()
 
