@@ -66,11 +66,11 @@ class StartRequests:
         return False
 
     def _started_successor(self, predecessor: str) -> str | None:
-        record = _read(self.directory / self.handoff_id(predecessor))
-        attempt = record.get("attempt", 1) if record is not None else 1
-        if isinstance(attempt, int) and attempt > 1:
-            record = _read(self.directory / self.handoff_id(predecessor, attempt))
-        if record is None or record.get("state") != "started":
+        try:
+            record = _read(self.directory / self.handoff_id(predecessor))
+        except OSError, ValueError:
+            return None
+        if not isinstance(record, dict) or record.get("state") != "started":
             return None
         result = record.get("result")
         successor = result.get("session_id") if isinstance(result, dict) else None

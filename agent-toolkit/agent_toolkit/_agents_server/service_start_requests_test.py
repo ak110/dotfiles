@@ -1,5 +1,4 @@
 import asyncio
-import json
 import uuid
 
 import pytest
@@ -171,31 +170,37 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
 
 
 @pytest.mark.asyncio
-async def test_successor_of_a_handed_off_launcher_may_hand_off_its_children(tmp_path):
+async def test_successor_of_a_handed_off_launcher_may_hand_off_its_children(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
     requests = service_start_requests.StartRequests(tmp_path, "live")
-    first, second, third = (str(uuid.uuid4()) for _ in range(3))
+    first, second, third, unrelated = (str(uuid.uuid4()) for _ in range(4))
 
-    async def hand_off(predecessor: str, successor: str, *, state: str = "started", attempt: int = 1) -> None:
-        record = {"owner": "root", "state": state, "attempt": attempt}
-        if state == "started":
-            record["result"] = {"session_id": successor, "status": "running"}
-        if attempt > 1:
-            await requests.update_handoff(predecessor, {"owner": "root", "state": "failed", "attempt": attempt})
-            path = requests.directory / requests.handoff_id(predecessor, attempt)
-            path.write_text(json.dumps(record))
-        else:
-            await requests.update_handoff(predecessor, record)
+    async def start(predecessor: str, successor: str) -> None:
+        record = await requests.reserve_handoff("root", predecessor, str(tmp_path))
+        await requests.update_handoff(
+            predecessor, {**record, "state": "started", "result": {"session_id": successor, "status": "running"}}
+        )
 
-    unrelated = str(uuid.uuid4())
     assert not await requests.succeeds(first, second)
-    await hand_off(first, second)
+    await start(first, second)
     assert await requests.succeeds(first, second)
     assert not await requests.succeeds(first, unrelated)
     assert not await requests.succeeds(None, second)
-    await hand_off(second, third, attempt=2)
+
+    failed = await requests.reserve_handoff("root", second, str(tmp_path))
+    await requests.update_handoff(second, {**failed, "state": "failed"})
+    assert not await requests.succeeds(first, third)
+    retried = await requests.reserve_handoff(
+        "root", second, str(tmp_path), retry_failed=requests.handoff_id(second, failed.get("attempt", 1))
+    )
+    assert not await requests.succeeds(first, third)
+    await requests.update_handoff(second, {**retried, "state": "started", "result": {"session_id": third, "status": "running"}})
     assert await requests.succeeds(first, third)
-    pending = str(uuid.uuid4())
-    await hand_off(third, pending, state="pending")
-    assert not await requests.succeeds(first, pending)
-    await hand_off(third, first)
+
+    await start(third, first)
     assert not await requests.succeeds(first, unrelated)
+    broken = str(uuid.uuid4())
+    (requests.directory / requests.handoff_id(broken)).write_text("[", encoding="utf-8")
+    assert not await requests.succeeds(broken, unrelated)
+    (requests.directory / requests.handoff_id(broken)).write_text("[]", encoding="utf-8")
+    assert not await requests.succeeds(broken, unrelated)
