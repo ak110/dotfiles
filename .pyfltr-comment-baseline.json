@@ -9592,7 +9592,7 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_tool_calls_definitions.py": {
     "動的展開を含む読取対象が、`.subagent.md`で終わるパスになり得るかを返す。 最後の動的展開より後ろの固定の末尾が`.subagent.md`で終わるか、`.subagent.md`の末尾部分（空、`.md`など）であれば 読み得るとする。`$d/test-linux.log`のように固定の末尾から手順書になり得ない対象を未確定へ出さないためである。": 1,
-    "呼び出しが起動する担当の役割名を返す。 `agents_server`の`start`は`subagent_md_path`、Codexの`functions.exec`はセル本文の`start(`呼出しの同じ引数で判定する。 `Agent`・`Task`・`spawn_agent`のように入力から役割を確定できない起動は、入力が手順書のファイル名を含めば その役割の起動とみなす（`definitions`は判定する手順書のファイル名の集合）。外側セル内の`spawn_agent(`も、 前後の関連操作の抽出と同じく起動として扱い、セル本文に手順書のファイル名を含めば同じ規則を適用する。": 1,
+    "呼び出しが起動する担当の役割名を返す。 `agents_server`の`start`は`subagent_md_path`（`start_submit`は`arguments`の同じ引数）、Codexの`functions.exec`はセル本文の`start(`か`start_submit(`の呼出しにある同じ引数で判定する。 `Agent`・`Task`・`spawn_agent`のように入力から役割を確定できない起動は、入力が手順書のファイル名を含めば その役割の起動とみなす（`definitions`は判定する手順書のファイル名の集合）。外側セル内の`spawn_agent(`も、 前後の関連操作の抽出と同じく起動として扱い、セル本文に手順書のファイル名を含めば同じ規則を適用する。": 1,
     "役割名、`<役割名>.subagent.md`のファイル名、そのパスのいずれからも役割名を返す。": 1,
     "役割文書を置くディレクトリの末尾。移行前の記録は`share/`の役割文書を読むため、旧所在も含める。": 1,
     "読取対象やコマンド名を静的に確定できない展開を示す文字。": 1

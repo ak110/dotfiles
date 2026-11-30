@@ -11,6 +11,13 @@ def _launch_entry(route: str) -> dict:
         return support.claude_call(
             "2026-10-21T00:00:04Z", "launch", "mcp__agents_server__start", {"subagent_md_path": "reader-fit-review"}
         )
+    if route == "start-submit":
+        return support.claude_call(
+            "2026-10-21T00:00:04Z",
+            "launch",
+            "mcp__agents_server__start_submit",
+            {"request_id": "r", "arguments": {"cwd": "/repo", "subagent_md_path": "reader-fit-review"}},
+        )
     if route == "agent":
         return support.claude_call(
             "2026-10-21T00:00:04Z",
@@ -18,11 +25,14 @@ def _launch_entry(route: str) -> dict:
             "Agent",
             {"description": "読者別探索", "prompt": "reader-fit-review.subagent.md の手順で探索せよ"},
         )
-    cell = (
-        'await tools.spawn_agent({message: "reader-fit-review.subagent.md の手順で探索せよ"});'
-        if route == "exec-spawn"
-        else 'await tools.mcp__agents_server__start({cwd: "/repo", subagent_md_path: "reader-fit-review"});'
-    )
+    cells = {
+        "exec-spawn": 'await tools.spawn_agent({message: "reader-fit-review.subagent.md の手順で探索せよ"});',
+        "exec-start-submit": (
+            'await tools.mcp__agents_server__start_submit({request_id: "r",'
+            ' arguments: {cwd: "/repo", subagent_md_path: "reader-fit-review"}});'
+        ),
+    }
+    cell = cells.get(route, 'await tools.mcp__agents_server__start({cwd: "/repo", subagent_md_path: "reader-fit-review"});')
     return support.codex_item(
         "2026-10-21T00:00:04Z",
         {"type": "custom_tool_call", "name": "functions.exec", "call_id": "launch", "input": cell},
@@ -38,6 +48,8 @@ def _launch_entry(route: str) -> dict:
         ("launch-before-read", False),
         ("start", True),
         ("exec-start", True),
+        ("start-submit", True),
+        ("exec-start-submit", True),
         ("exec-spawn", True),
         ("agent", True),
     ],
@@ -58,6 +70,8 @@ def test_definition_read_is_mandatory_only_when_the_same_role_is_launched_after_
         entries.append(_launch_entry("agent" if context == "agent" else "start"))
     elif context in {"exec-start", "exec-spawn"}:
         entries.append(_launch_entry("exec-spawn" if context == "exec-spawn" else "exec"))
+    elif context in {"start-submit", "exec-start-submit"}:
+        entries.append(_launch_entry(context))
     output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries)
     assert len(candidates) == 1
     check = candidates[0]["calls"][0]["launch_check"]
@@ -102,6 +116,8 @@ def test_read_and_launch_in_the_same_codex_cell_remain_suspected(
         ("launch-before-read", False),
         ("start", True),
         ("agent-without-definition", True),
+        ("start-submit", True),
+        ("exec-start-submit", True),
         ("same-cell-start", True),
     ],
 )
@@ -131,6 +147,8 @@ def test_unresolved_read_is_mandatory_only_when_any_launch_follows_it(
         entries.append(
             support.claude_call("2026-10-21T00:00:04Z", "launch", "mcp__agents_server__start", {"subagent_md_path": "add-wi"})
         )
+    elif context in {"start-submit", "exec-start-submit"}:
+        entries.append(_launch_entry(context))
     elif context == "agent-without-definition":
         entries.append(support.claude_call("2026-10-21T00:00:04Z", "launch", "Agent", {"prompt": "調査せよ"}))
     output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind=None)
