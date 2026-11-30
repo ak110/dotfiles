@@ -135,6 +135,7 @@ Plan modeの状態はターン開始の時点のホストの状態で判定し�
 ### 計画構造の自動チェック
 
 検査の形は`atk run-script wi-processing-list-check -- --reject-migration-warnings <処理対象WI一覧の絶対パス>`である。
+「進め方」の手順5が求める`--agent-rule-path`と`--handoff-file`、下のレーンの検査のオプションは、この形の位置引数の前に加える。
 `--reject-migration-warnings`は新規作成と改訂で付け、保存済みの計画を読むだけの検査では省く（旧形式は移行の警告を出して受け付ける）。
 診断が示す直し方で本文を直し、同じ引数で再実行する。
 WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、`--agent-rule-path` のパスも検査する（選定結果の有無によらない）。

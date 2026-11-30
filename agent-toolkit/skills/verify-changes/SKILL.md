@@ -20,7 +20,7 @@ description: >
 - 見た目の完全一致を求められた移行では、`agent-toolkit:verify-changes/references/visual-parity.md`を読む。
   比較の基準を移行前に作り、移行中は基準と比較の仕組みを変えない手順がそこにあり、通常の実描画確認だけでは一致を主張できないため。
 
-形式検証は、害が大きく通常の試験が届きにくい性質を、保証範囲・実効性・費用で選ぶ。
+検証に形式検証を加えるかは`agent-basics:formal-verification`で判定し、害が大きく通常の試験が届きにくい性質を、保証範囲・実効性・費用で選ぶ。
 特定の語の有無を適用・不適用の根拠にしない。
 
 ## 実行のしかた
@@ -41,7 +41,7 @@ description: >
 - 検証はプロジェクトの正規コマンドを使う。
   pyfltrは本書「pyfltrの起動形」に従う。
   Codexで設定上共有の実行枠を取得する検証は、枠待ちの結果を回収できるよう、最初から `atk run-script verification -- run <pyfltrの引数>` を使う。
-  `fast`・`ci` は `run` と置き換える。
+  `fast`・`ci`のモードで起動する時は、このコマンドの`run`をそのモード名に置き換える。
   プロジェクトに起動の定義がなく`uvx pyfltr`を使う場合は、モードの前に`--launcher uvx`を渡す。
   外部コマンドと手動の確認は、実行環境の標準の実行・バックグラウンド実行・待機機能で実行する。
 - 検証ログの全量を別の担当へ渡す場合は、セッションのmanaged-temp内へ標準出力と標準エラーを分けて保存し、終了コードと取得時点の`git rev-parse HEAD`を`検証結果`へ記録する。
@@ -50,7 +50,7 @@ description: >
   次の待機や終了を決める担当はこの記録を使い、運用上の目安、待機の上限に達した観測、検証結果を区別する。
   必須の検証や硬い上限は変えない。
 - 共有の実行枠に参加する検証（pyfltrを起動する全ての手段と、実行枠へ参加するよう設定されたpytest）は、空き枠が無ければ先行する検証の完了を待つ。
-  枠の数は検証を起動するpyfltrとプロジェクトの設定が決める（数はプロジェクト固有の値として各プロジェクトの規範にある。仕様はpyfltrの`docs/guide/usage.md`「同時に起動した検証の待機」）。
+  枠の数は検証を起動するpyfltrとプロジェクトの設定が決める（数はプロジェクト固有の値として各プロジェクトの`AGENTS.md`やプロジェクトのスキルにある。仕様はpyfltrの文書<https://ak110.github.io/pyfltr/guide/usage/#execution-slot>「同時に起動した検証の待機」）。
   - 巡回内のpyfltr、枠に参加する直接のpytest、統合の最終検証、commitの起動順は、process-wiのレーンの資源管理で決める。
     順番が決まる前に対象のツールを起動せず、実行枠の待ち行列を増やさない。
     枠に参加しない収集などには適用しない。
@@ -67,8 +67,9 @@ description: >
 
 ### pyfltrの起動形
 
-複数の工程が同じ静的検証を使う場合は、`atk run-script verify-command -- -- <argv...>` のJSONにある `record_path` を渡す。
-実効設定と解決先のツールが同じことを確かめた後で `atk run-script verify-command -- --reuse <record_path> -- <argv...>` を使う。
+pyfltrは通常、下の箇条書きのとおりプロジェクトのCLIで起動する。
+複数の工程が同じ静的検証を使う場合は、最初の工程が`atk run-script verify-command -- -- <argv...>`で実行し、出力JSONの`record_path`を後の工程へ渡す。
+後の工程は、実効設定と解決先のツールが同じことを確かめた後で `atk run-script verify-command -- --reuse <record_path> -- <argv...>` を使う。
 同じクリーンなHEAD・作業ツリー・argv・実行条件・検証入力の成功だけを再利用し、受理時は `reused_from` を返す。
 条件が違えば通常どおり実行する。
 Gitで除外された単独ファイルと実行ファイルを照合する。
@@ -89,7 +90,7 @@ Gitで除外された単独ファイルと実行ファイルを照合する。
 
 保存されたpyfltrのログは、対象のバージョンが持つ取得方法（`show-run`など。公開ヘルプで対象・本文・構造化診断の取り方を確かめる）で読み、引数はそのバージョンの公開ヘルプが示すものを使う。
 本文の表示だけが目的なら公開された本文表示を使い、構造化診断がJSONなら`jq`で読む。
-テスト結果は、テストの完全名と結果の行を取れる形式（pytestは`-v`か`p`を含む`-r`、vitest・Playwright・dotnet testは1件ずつ出るレポート形式）で取り、要求と対応付ける。
+テスト結果は、テストの完全名と結果の行を取れる形式（pytestは`-v`か、`-rA`・`-rp`など成功を一覧に含める`-r`の指定、vitest・Playwright・dotnet testは1件ずつ出るレポート形式）で取り、要求と対応付ける。
 個別の合否は結果の行で判定し、進捗のドットと成功の総数は根拠から外す。
 
 ### 警告の判定
@@ -101,6 +102,7 @@ Gitで除外された単独ファイルと実行ファイルを照合する。
 本書「pyfltrの起動形」で選んだCLIに、`agent-basics:writing-standards/references/textlint-violations.md`「文章チェックの一括実行」の引数を渡す（正確な引数と完了の条件はそこにしか無いため、実行の前に読む）。
 完了は、出力JSONLの最終行の`summary`レコードへ同書の全対象被覆の条件を当てて判定する。
 日本語の地の文と見出しのダッシュは、プロジェクトのpyfltr設定へ`writing-check-dash`として登録し、`run`の`commands`へ含める。
+未登録のプロジェクトで文章チェックを実行する担当は、設定の変更として登録する（設定を変える認可が無ければ委譲元へ伝える）。
 登録する実行手段は、複数の対象ファイルを受け取る公開CLI`atk run-script writing-check-dash -- <ファイル...>`である（検出の実装は`agent-toolkit/agent_toolkit/_atk/check_dash.py`）。
 
 ## 検証時本文の保存
@@ -142,7 +144,9 @@ Webではブラウザー、ネイティブGUIでは対象OSで描画し、同じ
 ## 分岐条件の効果の裏付け
 
 方法の基準はtesting-standardsの「分岐条件の効果の裏付け」にある。
-一時的なコード置換で確かめる場合は、置換の前に既存の未commitの変更を退避し、確認の後に`git -c submodule.recurse=false restore --source=HEAD --staged --worktree <パス>`でインデックスと作業ツリーの両方を戻す。
+一時的なコード置換で確かめる場合は、置換の前に既存の未commitの変更を一時的なcommitで退避する（`git stash`の一覧は他のworktreeやセッションと共有されるため使わない）。
+確認の後に`git -c submodule.recurse=false restore --source=HEAD --staged --worktree <パス>`でインデックスと作業ツリーの両方を戻す。
+退避のcommitを作った場合は、戻した後に`git reset HEAD~1`で解いて未commitの変更へ戻す。
 親リポジトリだけを戻し、初期化済みサブモジュールのHEAD、ブランチ、作業内容は保つ。
 
 ## 完成条件証拠の検証記録

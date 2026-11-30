@@ -20,7 +20,7 @@ pytestのマーカーでも識別する案は、fastがマーカーを選択に�
 `pytest-fast-targets`は横断テストだけを手動で実行する時に使い、`pytest-always-targets`は通常のpytest検証に横断テストを加える。
 commitフックでは実行せず、統合前の変更範囲の検証とCIで組み合わせを確かめる。
 Codex投影は既存の除外で収集対象から外す。
-検証する主体は近くのテストを探索の起点にし、`agent-basics:check-execution/references/verification-scope.md`の直接利用側の類型でパッケージ境界を越える対象も集める。
+検証する主体は近くのテストを探索の起点にし、`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」でパッケージ境界を越える対象も集める。
 Codex投影は既存の通常ファイルの同期を維持し、移動したテストも含める。
 wheelは既存のPythonパッケージだけを含み、テストを除外する。
 生成同期と説明文の自動チェックのglobは新配置に追随させる。

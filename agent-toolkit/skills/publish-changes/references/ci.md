@@ -3,6 +3,7 @@
 公開担当は、実際に公開したcommit・宛先のCIを判定する。
 公開工程のpush前は「公開先に対応するCI定義の判定」と「baselineの作成」、push後は「待機の起動と回収」から「wait_ciの終了コード」を使う。
 同じ条件で結果を受け取る側にも適用する。
+本書の`wait_ci.py`は、`atk run-script wait-ci`で起動するCIの待機スクリプトを指す。
 失敗した時だけ「失敗ログとartifactの取得」「選択の流れ」と`agent-basics:bugfix`のCIの手順を使う。
 修正commitの担当と系列はprocess-wiのCI修正の手順が定める。
 
@@ -166,7 +167,7 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 - run全体の進行中に完了した失敗ジョブは、先にログを取得して分析を始める。
   ログが取れない時とジョブが進行中の時は、アノテーションや失敗したテスト名など取れる証拠で先に分析する。
   失敗ジョブの全体は、`wait_ci.py`を呼び直して全体の完了の結果を受け取ってから確かめる（終了コードごとの扱いは本書「wait_ciの終了コード」）。
-- VRTの差分画像やtest-resultsなどのartifactも取得する。
+- VRT（画面の描画を基準の画像と比べる視覚回帰テスト）の差分画像やtest-resultsなどのartifactも取得する。
 
 ## 選択の流れ
 

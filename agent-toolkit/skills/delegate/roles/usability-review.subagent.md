@@ -49,7 +49,8 @@ review-standardsを起動し、起動本文に届いたユーザビリティレ�
 
 ## 操作
 
-1. 対象worktreeは読み取り専用として扱い、対象OSの検証環境で描画する。
+1. 対象worktreeの内容は変えずに読み取り専用として扱い、対象OSの検証環境で描画する。
+   frontmatterの`writes_worktree: true`は、起動と描画が作業ツリーへ生成物を書く場合があるための宣言である。
    Webの待ち受けのアドレスは`127.0.0.1`に限る。
 2. 起動するコマンドとプロセスには実行時間の上限を付ける。
 3. 起動前の`git status --porcelain=v1`が空でなければ、`agent-toolkit:delegate/roles/exec-review.subagent.md`の「レビュー対象HEADと異なる作業ツリーでの検証」を読んで、対象HEADを配信する。

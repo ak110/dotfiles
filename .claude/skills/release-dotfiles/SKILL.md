@@ -19,6 +19,8 @@ description: >
 ## developとmasterのリリース運用
 
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
+協調モード（自律モードの外の作業）は`agent-toolkit:atk-mode/SKILL.md`、公開担当は`agent-toolkit:process-wi/SKILL.md`「用語」の意味で使う。
+統括はprocess-wiかprocess-loopを進めるメイン、公開単位は1回の`develop`へのpushで公開する統合済みのcommitのまとまりを指す。
 通常変更をまとめてPR・CI・同期の固定費を抑えながら、公開済みの変更を`master`で待たせすぎないため、3時間を目安にまとめ、6時間以内にマージする。
 統括が公開単位のCI成功時と30分点検で判定し、公開を委譲する時は、公開担当にCI成功直後の判定と、必要なPRの作成・マージ・検収を割り当てる。
 この範囲に当たらない作業では、手順4で採番してからリリースPRを手で作り、マージの後は`merge-pr`の手順でブランチの同期、CI、必要なリリースを検収する。

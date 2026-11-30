@@ -1,6 +1,8 @@
 # 監査記録: 規範の文体と配置
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
+本文のファイル名（`agent-toolkit/rules/01-agent.md`、`rules-subagent.md`、`rules-main.codex.md`など）は観測時点の名前である。
+それらの規範はその後`agent-toolkit:atk-mode`と場面ごとのスキルへ移ったため、現行の所在は各記録の見出しが示す条文の所在から引く。
 
 ## .chezmoi-source/dot_claude/docs/session-review-dotfiles.md：dotfiles配布物：2026年11月18日
 

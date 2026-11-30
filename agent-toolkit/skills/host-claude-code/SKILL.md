@@ -101,7 +101,7 @@ Code Modeを使えない場合は通常の公開ツールやCLIを使う。
 - `Stop`は、そのセッション自身のターンの終了で発火し、独立したClaude Agent SDKのセッションである`agents_server`の委譲先でも同じである。
 - `agents_server`が起動したセッションかは、そのセッションだけに付く環境変数`AGENT_TOOLKIT_DELEGATED_SESSION`で判定する。
 - `SubagentStop`は`Agent`ツールのサブエージェントのターンの終了だけで発火して入力の`agent_id`で判別でき、登録する処理はサブエージェントが実行できる処置に限る。
-- 規範の上の役割とhookの種別は別に扱い、最上位のセッションに限る工程は`起動経路`の記録で最上位かを判定する。
+- 規範の上の役割とhookの種別は別に扱い、最上位のセッションに限る工程は`起動経路`の記録（計画のfrontmatterの`launch_route`。`agent-toolkit:write-plan/references/plan-format.md`）で最上位かを判定する。
 
 ## 即時通知の宛先
 
