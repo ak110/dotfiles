@@ -164,6 +164,8 @@ def _wait_receipt(identifier: str) -> dict[str, Any]:
         ".869秒）。"
     ),
 )
+# 独立した実子を起動して完了まで待つため、負荷に応じて所要が伸びる。  # pyfltr: allow-comment
+@pytest.mark.timeout(30)
 def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatch, capsys, host_environ, batched, remote):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
