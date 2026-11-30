@@ -124,6 +124,7 @@ class TestUpdateClaudeSettings:
                         "disableClaudeAiConnectors": False,
                         "enableWorkflows": True,
                         "awaySummaryEnabled": True,
+                        "permissions": {"allow": ["mcp__plugin_agent-toolkit_pyfltr", "mcp__pyfltr"]},
                         "env": {"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "1", "CUSTOM_ENV": "preserved"},
                         "skillOverrides": {"batch": "disabled", "custom-skill": "user-invocable-only"},
                         **unmanaged,
@@ -151,6 +152,8 @@ class TestUpdateClaudeSettings:
         assert "disableBundledSkills" not in settings
         if existing:
             assert all(settings[key] == value for key, value in unmanaged.items())
+            assert "mcp__plugin_agent-toolkit_pyfltr" not in settings["permissions"]["allow"]
+            assert "mcp__pyfltr" in settings["permissions"]["allow"]
             assert settings["env"]["CUSTOM_ENV"] == "preserved"
             assert settings["skillOverrides"]["custom-skill"] == "user-invocable-only"
             assert config["customAuthentication"] == "preserved"

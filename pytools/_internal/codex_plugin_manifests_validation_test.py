@@ -47,7 +47,7 @@ def test_mcp_servers_absent_when_source_missing(manifest_root: Path) -> None:
 )
 def test_rejects_unportable_mcp_server(manifest_root: Path, server: dict[str, Any], message: str) -> None:
     source = manifest_root / subject.MCP_SOURCE
-    source.write_text(json.dumps({"mcpServers": {"pyfltr": server}}), encoding="utf-8")
+    source.write_text(json.dumps({"mcpServers": {"agents_server": server}}), encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         subject.sync(manifest_root)
 
@@ -58,10 +58,10 @@ def test_rejects_unportable_mcp_server(manifest_root: Path, server: dict[str, An
 )
 def test_accepts_agent_plugin_cwd_patterns(manifest_root: Path, cwd: str) -> None:
     source = manifest_root / subject.MCP_SOURCE
-    source.write_text(json.dumps({"mcpServers": {"pyfltr": {"command": "uvx", "cwd": cwd}}}), encoding="utf-8")
+    source.write_text(json.dumps({"mcpServers": {"agents_server": {"command": "uvx", "cwd": cwd}}}), encoding="utf-8")
     subject.sync(manifest_root)
     generated = json.loads((manifest_root / subject.AGENT_MCP_TARGET).read_text(encoding="utf-8"))
-    assert generated["mcpServers"]["pyfltr"]["cwd"] == cwd
+    assert generated["mcpServers"]["agents_server"]["cwd"] == cwd
 
 
 @pytest.mark.parametrize("source", [{"mcpServers": []}, {"mcpServers": {}, "unknown": True}])

@@ -45,7 +45,6 @@ class TestDefaultSteps:
             "Codex plugin のインストール",
             "agent-toolkit 状態ディレクトリのACL修復 (Windows)",
         },
-        "pyfltr MCPのuv環境ウォームアップ": {"Claude Code plugin のインストール", "Codex plugin のインストール"},
         "旧Codex User scope MCP登録の移行": {"Claude Code CLI の導入と更新", "Codex plugin のインストール"},
         "Claude 設定": {"Claude Code plugin のインストール", "旧Codex User scope MCP登録の移行"},
         "claude-statusline バイナリの取得": {"Codex CLI の導入と更新"},

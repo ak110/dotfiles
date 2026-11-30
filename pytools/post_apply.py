@@ -70,7 +70,6 @@ from pytools._internal import (
     update_npmrc,
     update_vscode_settings,
     warmup_agents_server,
-    warmup_pyfltr_mcp,
 )
 
 logger = logging.getLogger(__name__)
@@ -285,8 +284,6 @@ DEFAULT_STEPS: list[_StepSpec] = [
         full_only=True,
     ),
     _StepSpec(_AGENTS_WARMUP, warmup_agents_server.run, after=(_CLAUDE_PLUGIN, _CODEX_PLUGIN, _ATK_ACL), full_only=True),
-    # 両pluginの導入後の参照先にあるMCP定義を読む。uvのキャッシュだけへ作用する。
-    _StepSpec("pyfltr MCPのuv環境ウォームアップ", warmup_pyfltr_mcp.run, after=(_CLAUDE_PLUGIN, _CODEX_PLUGIN), full_only=True),
     _StepSpec(_LEGACY_CODEX_MCP, remove_legacy_codex_mcp_from_claude.run, after=(_CLAUDE_CLI, _CODEX_PLUGIN), full_only=True),
     # settings.json（plugin導入）と~/.claude.json（MCP移行）を読んでマージして書き戻す。
     _StepSpec("Claude 設定", update_claude_settings.run, after=(_CLAUDE_PLUGIN, _LEGACY_CODEX_MCP), full_only=True),
@@ -642,8 +639,6 @@ def _skip_reason(step: _StepSpec, *, home_substituted: bool) -> str | None:
         return _SKIP_OTHER_PLATFORM
     if step.host_resources and home_substituted:
         return _SKIP_SUBSTITUTED_HOME
-    if step.run is warmup_pyfltr_mcp.run and os.environ.get("DOTFILES_PRUNE_OUTSIDE_UV") == "1":
-        return "キャッシュ整理後の更新後処理で事前構築する"
     return None
 
 

@@ -78,7 +78,7 @@ async function apply(
   } finally { updating.delete(session); }
   $.clock.after(0, async () => {
     // 再読込はこのモジュールも置き換えるため、MCP再接続の応答を先に保存する。 pyfltr: allow-comment
-    const targets = [...change.targets.filter((target) => target !== "plugins"), ...change.targets.filter((target) => target === "plugins")];
+    const targets = ["agents_server", "plugins"].filter((target) => change.targets.includes(target));
     for (const target of targets) {
       if (Date.now() >= change.applyBy) break;
       let outcome: RuntimeChange["results"][number];
@@ -108,8 +108,8 @@ export async function restoreRuntimeChange($: EngineInterface): Promise<void> {
 export async function registerRecoveryTool($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: recoveryTool,
-    description: "失敗したagents_serverまたはpyfltrへの接続を、このClaude Codeの対話会話で復旧する。受理されたら他の作業を始めず速やかにターンを終える。結果が届いてから作業へ戻る。",
-    inputSchema: { type: "object", properties: { server: { type: "string", enum: ["agents_server", "pyfltr"] } }, required: ["server"], additionalProperties: false },
+    description: "失敗したagents_serverへの接続を、このClaude Codeの対話会話で復旧する。受理されたら他の作業を始めず速やかにターンを終える。結果が届いてから作業へ戻る。",
+    inputSchema: { type: "object", properties: { server: { type: "string", enum: ["agents_server"] } }, required: ["server"], additionalProperties: false },
   });
 }
 
@@ -117,7 +117,7 @@ export function register(on: On): void {
   let abortingTurn: string | undefined;
   on("tool.call", { tool: "mcp__agent-toolkit__reconnect_mcp" }, async ($, e) => {
     if (e.agentId !== undefined) return { deny: "メイン会話で再接続を予約する。" };
-    if (e.server !== "agents_server" && e.server !== "pyfltr") return { deny: "agents_serverかpyfltrを指定する。" };
+    if (e.server !== "agents_server") return { deny: "agents_serverを指定する。" };
     const applyBy = await reserveRuntimeChange($, e.tool_use_id, [e.server]);
     return { result: applyBy ? JSON.stringify({ ok: true, applyBy }) : "未完了の反映予約がある。" };
   });

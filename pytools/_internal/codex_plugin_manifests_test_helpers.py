@@ -63,12 +63,6 @@ def manifest_root_fixture(tmp_path: Path) -> Path:
             subject.MCP_SOURCE,
             {
                 "mcpServers": {
-                    "pyfltr": {
-                        "command": "uvx",
-                        "args": ["--from", "pyfltr>=3.16", "pyfltr", "mcp"],
-                        "env": {"MODE": "portable"},
-                        "cwd": "./workspace",
-                    },
                     "agents_server": {
                         "command": "${CLAUDE_PLUGIN_ROOT}/bin/agents-server",
                         "args": ["--script", "${CLAUDE_PLUGIN_ROOT}/scripts/agents_server_mcp.py"],

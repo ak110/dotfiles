@@ -527,10 +527,10 @@ async def compact_conversation(
     annotations=ToolAnnotations(destructive_hint=False),
 )
 async def apply_runtime_changes(
-    targets: Annotated[list[str], Field(min_length=1, description="plugins、agents_server、pyfltrから重複せず指定")],
+    targets: Annotated[list[str], Field(min_length=1, description="pluginsとagents_serverから重複せず指定")],
 ) -> dict[str, Any]:
-    if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server", "pyfltr"}:
-        raise ValueError("targetsはplugins、agents_server、pyfltrから重複せず指定する")
+    if len(set(targets)) != len(targets) or not set(targets) <= {"plugins", "agents_server"}:
+        raise ValueError("targetsはpluginsとagents_serverから重複せず指定する")
     return await _ui_request("apply_runtime_changes", {"targets": targets})
 
 

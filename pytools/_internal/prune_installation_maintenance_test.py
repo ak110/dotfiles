@@ -23,7 +23,6 @@ from pytools._internal import (
     prune_installation,
     setup_mise,
     update_log,
-    warmup_pyfltr_mcp,
 )
 from pytools._internal.prune_installation_test_helpers import UV_CACHE_MAINTENANCE, maintain, prepare, state_path
 
@@ -337,15 +336,8 @@ def test_prune_after_update_starts_maintenance_after_releasing_update_lock(tmp_p
 
 
 @pytest.mark.parametrize("cause", ["installation", "start"])
-def test_mcp_environment_is_prepared_without_maintenance_process(tmp_path, monkeypatch, cause):
+def test_cleanup_failure_without_maintenance_process(tmp_path, monkeypatch, cause):
     _, calls = prepare(tmp_path, monkeypatch, "full")
-    warmups: list[str] = []
-
-    def warmup() -> post_apply_outcome.PostApplyOutcome:
-        warmups.append("warmup")
-        return post_apply_outcome.PostApplyOutcome()
-
-    monkeypatch.setattr(warmup_pyfltr_mcp, "run", warmup)
     if cause == "installation":
         monkeypatch.setattr(common, "find_dotfiles_root", lambda: None)
     else:
@@ -356,7 +348,6 @@ def test_mcp_environment_is_prepared_without_maintenance_process(tmp_path, monke
         monkeypatch.setattr(prune_installation, "start_cache_maintenance", refuse)
     result = prune_installation.run()
     assert result.failure is not None
-    assert warmups == ["warmup"]
     if cause == "installation":
         # 導入実体の整理に失敗した場合は、従来どおり取得キャッシュを整理しない。
         assert not calls
@@ -365,20 +356,12 @@ def test_mcp_environment_is_prepared_without_maintenance_process(tmp_path, monke
         assert not [command for command in calls if command[1:2] in (["cache"], ["store"])]
 
 
-def test_missing_uv_still_prepares_mcp_environment_in_maintenance_process(tmp_path, monkeypatch):
+def test_missing_uv_is_not_a_maintenance_failure(tmp_path, monkeypatch):
     _, calls = prepare(tmp_path, monkeypatch, "full")
     monkeypatch.setattr(common, "resolve_executable", lambda name: None)
     assert prune_installation.run().failure is None
     assert UV_CACHE_MAINTENANCE in calls
-    warmups: list[str] = []
-
-    def warmup() -> post_apply_outcome.PostApplyOutcome:
-        warmups.append("warmup")
-        return post_apply_outcome.PostApplyOutcome()
-
-    monkeypatch.setattr(warmup_pyfltr_mcp, "run", warmup)
     maintain(monkeypatch, tmp_path)
-    assert warmups == ["warmup"]
     assert json.loads(state_path("uv-cache-maintenance.json").read_text(encoding="utf-8"))["result"] == "none"
 
 

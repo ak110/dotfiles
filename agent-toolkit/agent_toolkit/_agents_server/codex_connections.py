@@ -180,7 +180,7 @@ class CodexConnectionsMixin:
             writer_session_id = writer_session_id or uuid.uuid4().hex
             config.update(self._agents_server_config(owner_session_id, writer_session_id, client))
         if session.launch_kind == "explore" and profile == "lightweight":
-            config = await run_file_operation(self._explore_config, config, client)
+            config = await run_file_operation(self._explore_config, config)
         resume_params["config"] = config
         if profile != "full":
             resume_params = startup_features.codex_thread_config(resume_params)

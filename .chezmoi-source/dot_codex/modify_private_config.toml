@@ -33,7 +33,7 @@
 {{- $config = deleteValueAtPath "agents.default_subagent_model" $config -}}
 {{- $config = deleteValueAtPath "agents.default_subagent_reasoning_effort" $config -}}
 {{- /* プラグイン内MCPはツールごとの承認設定を尊重する。 */ -}}
-{{- $config = setValueAtPath "plugins.agent-toolkit@ak110-dotfiles.mcp_servers.pyfltr.default_tools_approval_mode" "approve" $config -}}
+{{- $config = deleteValueAtPath "plugins.agent-toolkit@ak110-dotfiles.mcp_servers.pyfltr" $config -}}
 {{- $config = setValueAtPath "plugins.agent-toolkit@ak110-dotfiles.mcp_servers.agents_server.default_tools_approval_mode" "approve" $config -}}
 {{- /* 開発中フラグの既知の警告だけを抑え、機能自体の設定は維持する。 */ -}}
 {{- $config = setValueAtPath "suppress_unstable_features_warning" true $config -}}

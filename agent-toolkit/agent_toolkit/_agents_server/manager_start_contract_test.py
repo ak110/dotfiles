@@ -173,7 +173,7 @@ class UnavailableProbeBackend(agents_server_support.FakeBackend):
         raise backends.StartCandidateUnavailable("candidateDependencyUnavailable")
 
 
-@pytest.mark.parametrize("mcp_diagnostic", ["MCP接続を回復中: agents_server", "MCP接続を回復できない: pyfltr"])
+@pytest.mark.parametrize("mcp_diagnostic", ["MCP接続を回復中: agents_server", "MCP接続を回復できない: agents_server"])
 @pytest.mark.asyncio
 async def test_public_start_keeps_connection_and_mcp_diagnostics(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mcp_diagnostic: str

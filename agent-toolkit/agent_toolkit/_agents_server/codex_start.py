@@ -264,7 +264,7 @@ class CodexStartMixin:
         profile = startup_features.effective(launch_kind)
         config, owner_session_id, writer_session_id = self._thread_config(lightweight=profile == "lightweight", client=client)
         if launch_kind == "explore" and profile == "lightweight":
-            config = await run_file_operation(self._explore_config, config, client)
+            config = await run_file_operation(self._explore_config, config)
         params["config"] = config
         if profile != "full":
             params = startup_features.codex_thread_config(params)

@@ -41,18 +41,6 @@ from agent_toolkit._testing.agents_server_support import (
 )
 
 
-@pytest.mark.parametrize("session_id", [None, "saved-session"])
-@pytest.mark.usefixtures("agents_server_isolation")
-def test_explore_mcp_uses_plugin_definition_on_start_and_resume(tmp_path: pathlib.Path, session_id: str | None) -> None:
-    options = claude._build_options(str(tmp_path), "model", "high", session_id, "explore")
-    root = claude.plugin_roots.SERVER_PLUGIN_ROOT
-    definition = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["pyfltr"]
-    definition["args"] = [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(root)) for arg in definition["args"]]
-    assert options.mcp_servers == {"pyfltr": definition}
-    assert "mcp__pyfltr__*" in options.allowed_tools
-    assert options.disallowed_tools == ["Skill"]
-
-
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_claude_start_records_owner_and_cli_processes(

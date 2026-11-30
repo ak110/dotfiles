@@ -55,7 +55,6 @@ from pytools._internal import (
     update_npmrc,
     update_vscode_settings,
     warmup_agents_server,
-    warmup_pyfltr_mcp,
     winutils,
 )
 
@@ -259,17 +258,6 @@ def test_missing_current_dependency_lock_fails_after_later_step(monkeypatch, tmp
     assert str(failed) in reason and "共有依存環境の準備に失敗" in reason and "launch.py.lock" in reason
     assert "launch.py.lock" in capsys.readouterr().err
     assert started == ([other] if other_target else [])
-
-
-def _uvx_environment_build_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    definition = tmp_path / ".mcp.json"
-    definition.write_text(
-        json.dumps({"mcpServers": {"pyfltr": {"command": "uvx", "args": ["--from", "pyfltr", "pyfltr", "mcp"]}}}),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(common, "resolve_executable", lambda name, **_kwargs: tmp_path / name)
-    monkeypatch.setattr(warmup_pyfltr_mcp.plugin_warmup, "agent_toolkit_targets", lambda *_args, **_kwargs: [definition])
-    monkeypatch.setattr(common, "run_subprocess", lambda *_args, **_kwargs: None)
 
 
 def _libarchive_download_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -549,7 +537,6 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "Codex plugin snapshot の生成": [(_codex_snapshot_write_fails, 1)],
     "Codex plugin のインストール": [(_codex_plugins_add_fails, 0)],
     "agents_serverのuv環境ウォームアップ": [(_uv_environment_build_fails, 1)],
-    "pyfltr MCPのuv環境ウォームアップ": [(_uvx_environment_build_fails, 0)],
     "旧Codex User scope MCP登録の移行": [(_legacy_codex_mcp_removal_fails, 1)],
     "Claude 設定": [(_claude_settings_write_fails, 1)],
     "Gemini 設定": [(_gemini_settings_write_fails, 1)],

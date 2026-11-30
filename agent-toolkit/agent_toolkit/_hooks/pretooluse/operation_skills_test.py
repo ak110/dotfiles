@@ -55,8 +55,6 @@ _VERIFICATION_PAYLOADS = [
     _bash("cargo test", "verify"),
     _bash("dotnet test lc.sln", "verify"),
     _bash("cd /w && make test-browser", "verify"),
-    {"tool_name": "mcp__plugin_agent-toolkit_pyfltr__run", "tool_input": {"paths": ["/w/a.py"]}, "session_id": "verify"},
-    {"tool_name": "mcp__pyfltr__run", "tool_input": {"paths": ["/w/a.py"]}, "session_id": "verify"},
 ]
 
 
@@ -66,7 +64,6 @@ _VERIFICATION_PAYLOADS = [
     ids=lambda payload: payload["tool_input"].get("command") or payload["tool_name"],
 )
 def test_verification_operations_are_detected(payload: dict) -> None:
-    """検証ツール・タスクランナー・pyfltrのMCPツールの実行を、検証の実行と判定する。"""
     assert operation_skills.is_verification_operation(payload["tool_name"], payload["tool_input"])
 
 
@@ -86,8 +83,6 @@ def test_verification_operations_are_detected(payload: dict) -> None:
         _bash("cargo build", "query"),
         _bash("git status", "query"),
         _bash("echo pytest", "query"),
-        {"tool_name": "mcp__plugin_agent-toolkit_pyfltr__show_run", "tool_input": {"run_id": "1"}, "session_id": "query"},
-        {"tool_name": "mcp__pyfltr__list_runs", "tool_input": {}, "session_id": "query"},
     ],
     ids=lambda payload: payload["tool_input"].get("command") or payload["tool_name"],
 )

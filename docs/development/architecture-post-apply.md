@@ -31,7 +31,6 @@
 依存だけを同期し、起動ごとのrootを`PYTHONPATH`の先頭へ置いて、その配布版のコードと資源を参照する。
 通常のCLI・hook・MCPは準備済み環境のPythonを直接起動し、起動のたびに依存を照会しない。
 未準備時の診断は`update-dotfiles`または公開インストーラーでの再準備を案内し、公開インストーラーも後処理と同じ準備処理を使う。
-pyfltr MCPも`_common/pyfltr_entry.py`からlockfileで準備したconsole entry pointへ接続する。
 この境界でplugin専用のuv環境指定を解除し、pyfltrがチェック対象のリポジトリの依存環境を使えるようにする。
 
 準備には次のコマンドを実行する。

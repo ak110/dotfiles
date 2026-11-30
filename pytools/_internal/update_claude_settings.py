@@ -133,6 +133,7 @@ _REMOVED_CONFIG_KEYS: tuple[removal_registry.Registered[str], ...] = (
 # share/claude_settings_json_managed.* から廃止した配列項目を列挙する。
 # union マージは削除を反映しないため、ここで明示的に除去する。
 _REMOVED_LIST_ITEM_SUBSTRINGS: tuple[removal_registry.Registered[tuple[str, str]], ...] = (
+    removal_registry.Registered(("permissions.allow", "mcp__plugin_agent-toolkit_pyfltr"), datetime.date(2026, 11, 30)),
     removal_registry.Registered(("autoMode.allow", "Reconsidered Retry Approval: "), datetime.date(2026, 10, 8)),
     # 2026-08: agents_serverへ移行したため旧Codex App Serverの許可項目を除去
     removal_registry.Registered(
