@@ -322,6 +322,7 @@ def add_entries_locked(
     draft_namespace: str | None = None,
     dry_run: bool = False,
     auto_marked: set[str] | None = None,
+    annotate: Callable[[str], str] | None = None,
 ) -> list[tuple[str, str]]:
     """取得済みrepoロック内でエントリを書き込み、生成ファイル名と確定本文の組を返す。  pyfltr: allow-comment
 
@@ -331,6 +332,7 @@ def add_entries_locked(
     `target_commit_branch`と一致する項目にだけ記録する。
     `dry_run`では保存用データで再投入を照合し、ファイルを書かない。
     `auto_marked`には、`run_skill_report`の印をCLIが補った項目のファイル名を加える。
+    `annotate`はAWIの本文へ再投入の照合の後で適用し、照合しなかった変更などの確認事項を書き添える。
     """
     effective_branches: list[str | None] = [None for _ in parsed_messages] if item_branches is None else item_branches
     effective_repair_targets: list[str | None] = [None for _ in parsed_messages] if repair_targets is None else repair_targets
@@ -433,6 +435,8 @@ def add_entries_locked(
                     continue
                 registered_retries[fingerprint] = filename
                 frontmatter_data[_add_drafts.RETRY_FINGERPRINT] = fingerprint
+            if annotate is not None:
+                logical_body = annotate(logical_body)
         if dry_run:
             continue
         content = _frontmatter.normalize_newlines(_frontmatter.serialize_frontmatter(frontmatter_data, logical_body))
@@ -524,8 +528,9 @@ def add_entries(
         _track_batch_report_save(private_notes, entry_type, source, scope, parsed_messages, question_type),
         storage.mutation(private_notes) as mutation,
     ):
-        if draft_basis is not None:
-            draft_basis.verify(target_commit_branch)
+        advance = (
+            draft_basis.verify(target_commit_branch, [body for _, body in parsed_messages]) if draft_basis is not None else None
+        )
         insertions = None
         if resolve_draft_links:
             insertions, _ = _add_drafts.prepare(
@@ -567,6 +572,7 @@ def add_entries(
             detailed=detailed,
             draft_namespace=draft_namespace if resolve_draft_links else None,
             auto_marked=auto_marked,
+            annotate=advance.annotate if advance is not None else None,
         )
         generated = [filename for filename, _content in written]
         if not generated:

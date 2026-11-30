@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections.abc
 import dataclasses
 import hashlib
 import pathlib
@@ -8,7 +9,7 @@ import subprocess
 from graphlib import CycleError, TopologicalSorter
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.wi import filenames, frontmatter, layout
+from agent_toolkit._atk.wi import filenames, frontmatter, headings, layout
 from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -249,7 +250,12 @@ class DraftBasis:
     oid: str
     force: bool = False
 
-    def verify(self, registered_branch: str | None) -> None:
+    def verify(self, registered_branch: str | None, bodies: collections.abc.Sequence[str] | None = None) -> BasisAdvance | None:
+        """基点を取得済みの宛先refと照合し、先端が基点より進んでいれば進んだ分を返す。  pyfltr: allow-comment
+
+        `bodies`を渡すと、進んだ分の変更と原稿ごとの参照パスを比べ、重なりと参照パスの欠落を拒否する。
+        """
+
         def git(*args: str) -> subprocess.CompletedProcess[str]:
             return _git_command.run(["-C", str(self.worktree), *args], capture_output=True, text=True, check=False, timeout=10)
 
@@ -303,11 +309,71 @@ class DraftBasis:
         current = git("rev-parse", "--verify", f"{ref}^{{commit}}")
         if current.returncode != 0:
             raise WebInputError(f"取得済みの宛先refを解決できない: {ref}", next_action=DRAFT_BASIS_NEXT)
-        if current.stdout.strip() != self.oid:
-            reason = f"起草の基点が取得済みの宛先refと一致しない: {ref}"
-            if not self.force:
-                raise WebInputError(reason, next_action=f"{DRAFT_BASIS_NEXT}。基点のまま保存してよければ--forceを指定する")
-            outcome.report_warning(reason, next_action="宛先refが進んだ分の影響を、着手時に確かめる")
+        tip = current.stdout.strip()
+        if tip == self.oid:
+            return None
+        ancestor = git("merge-base", "--is-ancestor", self.oid, tip)
+        if ancestor.returncode != 0:
+            reason = (
+                f"起草の基点が取得済みの宛先refの祖先でない: {ref}"
+                if ancestor.returncode == 1
+                else f"起草の基点を取得済みの宛先refと照合できない: {ref}"
+            )
+            self._reject(reason, DRAFT_BASIS_NEXT)
+            return None
+        if bodies is None:
+            return None
+        advance = self._advance(git, tip)
+        roots = self._roots(git, tip)
+        missing: list[str] = []
+        overlaps: list[str] = []
+        for position, body in enumerate(bodies):
+            referenced = referenced_paths(body, roots)
+            if not referenced:
+                missing.append(f"{position + 1}件目")
+                continue
+            overlapped = [path for path in advance.paths if any(_covers(name, path) for name in referenced)]
+            if overlapped:
+                overlaps.append(f"{position + 1}件目の原稿: " + "、".join(overlapped))
+        if overlaps:
+            self._reject(
+                f"起草の基点から取得済みの宛先refの先端までの{advance.commits}件のコミットが、"
+                f"原稿の参照するパスを変えた: {ref}\n" + "\n".join(overlaps),
+                "重なったファイルを先端の版で読み直して原稿を直し、取得済みの宛先refの先端を新しい基点として検収し直す",
+            )
+        if missing:
+            self._reject(
+                f"{'、'.join(missing)}の原稿の本文にリポジトリ相対パスが無く、"
+                f"起草の基点から進んだ取得済みの宛先refと照合する範囲を決められない: {ref}",
+                DRAFT_BASIS_NEXT,
+            )
+        if not overlaps and not missing:
+            outcome.report_info(
+                f"起草の基点は取得済みの宛先ref（{ref}）の先端の祖先で、その間の{advance.commits}件のコミットが変えたパスは"
+                "原稿の参照するパスと重ならないため受け付けた。照合しなかった変更を本文の「調査結果と判断根拠」へ書き添える"
+            )
+        return advance
+
+    def _reject(self, reason: str, next_action: str) -> None:
+        if not self.force:
+            raise WebInputError(reason, next_action=f"{next_action}。基点のまま保存してよければ--forceを指定する")
+        outcome.report_warning(reason, next_action="宛先refが進んだ分の影響を、着手時に確かめる")
+
+    def _advance(self, git: collections.abc.Callable[..., subprocess.CompletedProcess[str]], tip: str) -> BasisAdvance:
+        changed = git("diff", "--no-renames", "--name-only", "-z", self.oid, tip)
+        count = git("rev-list", "--count", f"{self.oid}..{tip}")
+        if changed.returncode != 0 or count.returncode != 0:
+            raise WebInputError("起草の基点から取得済みの宛先refまでの変更を取得できない", next_action=DRAFT_BASIS_NEXT)
+        return BasisAdvance(int(count.stdout.strip()), tuple(sorted(filter(None, changed.stdout.split("\0")))))
+
+    def _roots(self, git: collections.abc.Callable[..., subprocess.CompletedProcess[str]], tip: str) -> frozenset[str]:
+        roots: set[str] = set()
+        for revision in (self.oid, tip):
+            listed = git("ls-tree", "--name-only", "-z", revision)
+            if listed.returncode != 0:
+                raise WebInputError("起草の基点か取得済みの宛先refの一覧を取得できない", next_action=DRAFT_BASIS_NEXT)
+            roots.update(filter(None, listed.stdout.split("\0")))
+        return frozenset(roots)
 
     @staticmethod
     def _invalid_branch(candidate: str | None = None) -> WebInputError:
@@ -318,6 +384,71 @@ class DraftBasis:
             else f"--draft-baseのブランチを {forms} で指定する"
         )
         return WebInputError(f"起草のベースには {forms} が必要", next_action=action)
+
+
+# 本文の中で、ASCIIのパス文字の連続をリポジトリ相対パスの候補とする。 pyfltr: allow-comment
+_PATH_TOKEN = re.compile(r"[A-Za-z0-9_.@+\-/]+")
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://\S*")
+_NOTE_LABEL = "登録時に照合しなかった変更:"
+_LIST_LINE = re.compile(r"\s*(?:[-*+]|\d+\.)\s|\s+\S")
+_FINDINGS = "調査結果と判断根拠"
+_FINDINGS_SUCCESSORS = ("完成条件", "ユーザー指摘の逐語引用")
+
+
+def referenced_paths(body: str, roots: collections.abc.Set[str]) -> frozenset[str]:
+    """本文が参照するリポジトリ相対パスを返す。  pyfltr: allow-comment
+
+    基点か先端に実在するかは問わず、先頭の要素が基点か先端の最上位の名前と一致するものを採用する。
+    `refs/remotes/...`や`and/or`のような、リポジトリのパスでない語を除くため。
+    """
+    found: set[str] = set()
+    for token in _PATH_TOKEN.findall(_URL.sub(" ", body)):
+        if token.startswith("/"):
+            continue
+        path = token.removeprefix("./").rstrip("./")
+        if path and ".." not in path.split("/") and path.split("/", 1)[0] in roots:
+            found.add(path)
+    return frozenset(found)
+
+
+def _covers(reference: str, path: str) -> bool:
+    return path == reference or path.startswith(f"{reference}/")
+
+
+@dataclasses.dataclass(frozen=True)
+class BasisAdvance:
+    """起草の基点から取得済みの宛先refの先端までの変更。先端のOIDは処理担当へ伝えない。  pyfltr: allow-comment"""
+
+    commits: int
+    paths: tuple[str, ...]
+
+    def note(self) -> str:
+        lines = [
+            f"- {_NOTE_LABEL} 起草の基点から取得済みの宛先refの先端までの{self.commits}件のコミットで次のパスが変わった。"
+            "処理担当は着手前に、これらの変更が本文の前提に影響しないかを確かめる。",
+            *(f"  - `{path}`" for path in self.paths),
+        ]
+        return "\n".join(lines)
+
+    def annotate(self, body: str) -> str:
+        text = frontmatter.normalize_newlines(body)
+        lines = text.split("\n")
+        found = headings.parse_h2_headings(text)
+        start = next((token.map[0] for token, name in found if name.strip() == _FINDINGS and token.map), None)
+        if start is not None:
+            end = next((token.map[0] for token, _ in found if token.map and token.map[0] > start), len(lines))
+            while end > start + 1 and not lines[end - 1].strip():
+                end -= 1
+            previous = lines[end - 1]
+            separator = [] if _LIST_LINE.match(previous) and end > start + 1 else [""]
+            following = [""] if end < len(lines) and lines[end].strip() else []
+            return "\n".join([*lines[:end], *separator, self.note(), *following, *lines[end:]])
+        section = [f"## {_FINDINGS}", "", self.note(), ""]
+        successor = next((token.map[0] for token, name in found if name.strip() in _FINDINGS_SUCCESSORS and token.map), None)
+        if successor is not None:
+            return "\n".join([*lines[:successor], *section, *lines[successor:]])
+        trailing = len(text) - len(text.rstrip("\n"))
+        return text.rstrip("\n") + "\n\n" + "\n".join(section).rstrip("\n") + "\n" * max(trailing, 1)
 
 
 def ensure_destinations(
