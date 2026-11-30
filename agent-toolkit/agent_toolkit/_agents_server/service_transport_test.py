@@ -354,6 +354,15 @@ async def _commit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
             await coordinator._commit({"generation": "G0", "epoch": 1, "process": _REUSED}, "token")
 
 
+async def _deferred(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    coordinator, _session, _backend = _coordinator(tmp_path, monkeypatch)
+    monkeypatch.setattr(service_rpc, "request", AsyncMock(side_effect=EOFError))
+    previous = {"generation": "G0", "epoch": 1, "process": _REUSED}
+    deferred = await coordinator._deferred(previous, "token", TimeoutError("静止できない"))
+    assert "生存=False" in str(deferred)
+    assert deferred.next_action == "旧世代は終了している。接続し直して公開を再試行する"
+
+
 def _freezable(coordinator: Any) -> None:
     coordinator.projections = cast(Any, SimpleNamespace(freeze=AsyncMock(), thaw=AsyncMock(), inventory=dict))
     coordinator.registrations = cast(Any, SimpleNamespace(freeze=AsyncMock(), thaw=Mock()))
@@ -511,6 +520,7 @@ async def _foreign_owner_scopes(tmp_path: pathlib.Path, _monkeypatch: pytest.Mon
 _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
     "service_coordinator.ServiceCoordinator.publish": _publish,
     "service_coordinator.ServiceCoordinator._commit": _commit,
+    "service_coordinator.ServiceCoordinator._deferred": _deferred,
     "service_coordinator.ServiceCoordinator.tick": _tick,
     "service_coordinator.ServiceCoordinator._reclaim_unadopted": _reclaim_unadopted,
     "service_session_control.ServiceSessionControl._foreign_sessions": _foreign_sessions,
