@@ -41,6 +41,13 @@ CLIと常駐サービスを更新し、利用枠を観測する処理を止め�
 | Claude起動時の設定合成と所有ファイルの回収 | `claude_settings.py` |
 | 除外候補の記録管理 | `unavailable_candidates.py` |
 
+除外候補の記録は起動の種類（`launch_kind`）ごとに分けて持つ。
+種類をまたいで共有しない理由は、記録の書き込み元が`StartCandidateUnavailable`（起動前の環境不成立）だけで、Codexの利用上限は記録せず（`codex_quota_exclusion`）起動のたびに先頭候補を試し直すためである。
+利用上限による除外は、種類に関わらず同じ起動処理の候補ループがその場で次の候補へ進めるため、種類間で共有しても起動の往復は減らない。
+最初のturnが利用上限で失敗し、モデル出力も作業も無い起動は、`configuredModelChanged`の引き継ぎ失敗にせず、同じ起動の中で次の候補へ切り替える。
+その時の`excluded_candidates`には、元の候補と`usageLimitExceeded`（Claudeは`429:<利用枠の種類>`）が載る。
+2回目以降のturnやモデル出力のある会話は、従来どおり引き継ぎの失敗で返す。
+
 Codex CLIは、stdio経由のMCPサーバーへ親環境の変数を限定して渡す。
 渡されるのは、Codexの既定の許可リストにある変数、`env_vars`に列挙された変数のうち親環境に値が存在するもの、および`env`で明示された値に限られる。
 外側の`agents_server`は、`thread/start`や`thread/resume`の`config.mcp_servers.agents_server`に対して、`env`経由でルートセッション識別子と書き込み主体識別子を渡し、`env_vars`経由で保存先・公開設定・プロキシ設定の環境変数名を渡す。

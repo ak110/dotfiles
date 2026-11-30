@@ -374,3 +374,44 @@ async def test_start_keeps_claude_failure_that_does_not_depend_on_the_candidate(
         assert claude.start_calls == [("first", "high", "delegate")]
         assert response["status"] == "failed"
         assert response["model"] == "first"
+
+
+_CHANGED_MODEL_ERROR = {"message": "利用上限で拒否", "apiErrorStatus": 429, "configuredModelChanged": True}
+
+
+@pytest.mark.asyncio
+async def test_changed_model_failure_before_any_work_starts_next_candidate(monkeypatch, tmp_path):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    async with _manager_with_fake("claude") as (manager, claude):
+        _install_backend(manager, "codex", UnavailableStartBackend(manager.sessions, "codex", error=_CHANGED_MODEL_ERROR))
+        response = await manager.start("plan", "調査", str(tmp_path))
+        assert response["engine"] == "claude"
+        assert response["status"] != "failed"
+        assert claude.start_calls == [("second", "medium", "delegate")]
+        assert [(item["engine"], item["reason"]) for item in response["excluded_candidates"]] == [
+            ("codex", "usageLimitExceeded")
+        ]
+
+
+@pytest.mark.parametrize("worked", ["output", "later_turn"])
+@pytest.mark.asyncio
+async def test_changed_model_failure_after_work_keeps_handoff_failure(monkeypatch, tmp_path, worked):
+    candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+
+    class WorkedBackend(UnavailableStartBackend):
+        async def start(self, *args, **kwargs):
+            session = await super().start(*args, **kwargs)
+            if worked == "output":
+                session.model_output_observed = True
+            else:
+                session.turn_seq = 2
+            return session
+
+    async with _manager_with_fake("claude") as (manager, claude):
+        _install_backend(manager, "codex", WorkedBackend(manager.sessions, "codex", error=_CHANGED_MODEL_ERROR))
+        response = await manager.start("plan", "調査", str(tmp_path))
+        assert response["engine"] == "codex"
+        assert manager.sessions[response["session_id"]].error["configuredModelChanged"] is True
+        assert not claude.start_calls

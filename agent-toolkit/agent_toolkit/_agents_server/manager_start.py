@@ -122,6 +122,10 @@ def _check_claude_worker_quota_guard(model_type: str) -> None:
     )
 
 
+def _configured_model_changed(session: SessionState) -> bool:
+    return isinstance(session.error, dict) and session.error.get("configuredModelChanged") is True
+
+
 async def _finish_unstarted_handoff() -> None:
     if finish := HANDOFF_FINISH.get():
         await finish({"status": "failed"})
@@ -597,7 +601,13 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
             if self._status_writer is not None:
                 response["root_session_id"] = self._status_writer.root_session_id
             unavailable_reason = self._unavailable_reason(session)
-            if isinstance(session.error, dict) and session.error.get("configuredModelChanged") is True:
+            changed_model = _configured_model_changed(session)
+            if changed_model:
+                unstarted = (
+                    not session.model_output_observed and session.turn_seq <= 1 and candidate_index + 1 < len(candidates)
+                )
+                unavailable_reason = engine_availability.usage_limit_reason(session) if unstarted else None
+            if changed_model and unavailable_reason is None:
                 session.label = display_label
                 session.prompt = prompt
                 session.announced = True
