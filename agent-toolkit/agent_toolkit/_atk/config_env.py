@@ -15,11 +15,11 @@ def path() -> pathlib.Path:
     return private_notes.default_private_notes(runtime_environment.home()).resolve() / config_settings.SHARED_SETTINGS_FILENAME
 
 
-def update(transform: Callable[[dict[str, str]], dict[str, str]], keys: set[str]) -> bool:
+def update(transform: Callable[[dict[str, str]], dict[str, str]], keys: set[str], *, allow_offline: bool = False) -> bool:
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True)
     if git_sync.has_remote(target.parent):
-        return config_shared_migration.update_shared_settings(target, transform, touched=keys)
+        return config_shared_migration.update_shared_settings(target, transform, touched=keys, allow_offline=allow_offline)
     with config_settings.local_config_lock(target):
         current = config_settings.load_shared_settings(target)
         changed = transform(dict(current))
@@ -100,7 +100,8 @@ def migrate(*, read_only: bool = False) -> None:
         transform(config_settings.load_shared_settings(path()))
         if read_only:
             return
-        update(transform, set(values))
+        # MCPの起動準備からも呼ぶため、共有先へ届かなくてもローカルのcommitで移行を終える。  pyfltr: allow-comment
+        update(transform, set(values), allow_offline=True)
         for source in files.values():
             source.replace(source.with_name(source.name + ".imported"))
     except (OSError, UnicodeError, ValueError) as error:

@@ -210,12 +210,23 @@ def _read(path: pathlib.Path) -> tuple[dict[str, Any], dict[str, str]]:
     return pending(_settings.load_config_strict()), _settings.load_shared_settings(path)
 
 
-def _sync(notes: pathlib.Path, path: pathlib.Path) -> None:
+def _sync(notes: pathlib.Path, path: pathlib.Path, *, allow_offline: bool = False) -> bool:
+    """共有先を取得して手元を追従させ、共有先へ到達できたかを返す。
+
+    `allow_offline`では取得の失敗を到達不能として扱い、古い追跡先へ合わせる整理を行わずに手元の値で続ける。
+    pyfltr: allow-comment
+    """
     wi_sync.ensure_mutation_allowed(notes)
-    wi_sync.run_git(["fetch"], notes)
+    try:
+        wi_sync.run_git(["fetch"], notes)
+    except subprocess.SubprocessError:
+        if not allow_offline:
+            raise
+        return False
     _discard_unpublished_transfer(notes, path.name)
     git_sync.keep_remote_initial_file(notes, path.name, _settings.SHARED_SETTINGS_MIGRATION_MESSAGE)
     wi_sync.run_git(["merge", "--ff-only", "@{u}"], notes)
+    return True
 
 
 def _discard_unpublished_transfer(notes: pathlib.Path, filename: str) -> None:
@@ -551,20 +562,56 @@ def _retire_legacy_reset_permissions(values: dict[str, str]) -> None:
         values.pop(_settings.LEGACY_RESET_PERMISSIONS, None)
 
 
+def _push_pending(notes: pathlib.Path, *, allow_offline: bool) -> bool:
+    """未送信のcommitを送り、共有先へ届いたかを返す。
+
+    `allow_offline`では送信の失敗を未到達として返す。rebaseが中断した状態は手元の値が確定しないため失敗とする。
+    pyfltr: allow-comment
+    """
+    try:
+        wi_sync.push_pending_commits(notes)
+    except subprocess.SubprocessError:
+        if not allow_offline or git_sync.is_rebase_in_progress(notes):
+            raise
+        return False
+    return True
+
+
+def _verify_committed(path: pathlib.Path, expected: dict[str, str]) -> None:
+    result = git_command.run(["show", f"HEAD:{path.name}"], cwd=path.parent, capture_output=True, text=True, check=False)
+    try:
+        committed = json.loads(result.stdout) if result.returncode == 0 else None
+    except json.JSONDecodeError:
+        committed = None
+    if committed != expected or git_command.output(["status", "--porcelain", "--", path.name], path.parent):
+        raise _next_action.ActionableError(
+            f"{path}の保存内容をcommitで確認できない", next_action="private-notesの作業ツリーとcommitを確認する"
+        )
+
+
 def update_shared_settings(
     path: pathlib.Path,
     update: Callable[[dict[str, str]], dict[str, str]],
     *,
     touched: set[str] | None = None,
     touched_repositories: dict[str, set[str]] | None = None,
+    allow_offline: bool = False,
 ) -> bool:
+    """共有設定を更新してcommitし、共有先へ送る。
+
+    `allow_offline`では共有先へ届かなくても、ローカルのcommitと読み戻しが一致すれば成功とし、
+    未送信のcommitを後続の同期へ残す。保存・照合の失敗とrebaseの中断は従来どおり失敗とする。
+    共有先を必要とする自動移行は、到達できた場合だけ行う。
+    pyfltr: allow-comment
+    """
     notes = path.parent
     next_action = f"{notes}のGit同期の状態を確認し、未同期の変更を解消してから再実行する"
     try:
         with wi_sync.repo_lock(notes):
-            _sync(notes, path)
-            _auto_locked(path)
-            _startup_failures.discard(path)
+            reachable = _sync(notes, path, allow_offline=allow_offline)
+            if reachable:
+                _auto_locked(path)
+                _startup_failures.discard(path)
             local, current = _read(path)
             changed = update(dict(current))
             _retire_legacy_reset_permissions(changed)
@@ -576,10 +623,18 @@ def update_shared_settings(
                 )
             if changed != current:
                 commit_values(path, changed, "chore: update shared agent settings")
-            wi_sync.push_pending_commits(notes)
-            if git_sync.push_was_deferred(notes):
-                raise _next_action.ActionableError(
-                    f"{path}はローカルに保存したが共有先へ同期できていない", next_action=next_action
+            if reachable:
+                reachable = _push_pending(notes, allow_offline=allow_offline)
+            if allow_offline:
+                _verify_committed(path, changed)
+            if not reachable or git_sync.push_was_deferred(notes):
+                if not allow_offline:
+                    raise _next_action.ActionableError(
+                        f"{path}はローカルに保存したが共有先へ同期できていない", next_action=next_action
+                    )
+                outcome.report_warning(
+                    f"{path}はローカルにcommitしたが、共有先への送信を保留した",
+                    next_action="private-notesへ接続できる状態で`atk wi commit`を実行し、残ったcommitを送る。",
                 )
     except subprocess.SubprocessError as error:
         raise _next_action.ActionableError(f"{path}の保存・同期に失敗した: {error}", next_action=next_action) from error
