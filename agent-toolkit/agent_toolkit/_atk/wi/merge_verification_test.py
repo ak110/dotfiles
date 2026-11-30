@@ -7,6 +7,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import wait_ci_forge
 from agent_toolkit._atk.wi import merge_verification
+from agent_toolkit._common import process_tree
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file
 
@@ -235,7 +236,7 @@ def test_failed_ci_reports_failed_jobs_and_tests_without_the_full_log(monkeypatc
 
     monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [run])
     monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: jobs)
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(process_tree, "run_with_timeout", fake_run)
 
     with pytest.raises(ActionableError) as failure:
         merge_verification.check(_body(), head=_COMMIT)
