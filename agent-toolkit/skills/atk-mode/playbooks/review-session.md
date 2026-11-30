@@ -200,7 +200,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
    省いた先と比較した両方のcommitを記録する。
    初回、報告なし・読取不能、リポジトリの記載なし、記載されたcommitの解決不能では省かない。
    現在の対象commitを確かめられない先は対象なしに数えず、診断して解消できなければ報告を保存せず終了する。
-3. 省かなかった先は差分に限らず、対象commitのリポジトリ全体を `agent-basics:writing-standards/references/design-heuristics.md`「設計品質の劣化確認」で点検する。
+3. 省かなかった先は差分に限らず、対象commitのリポジトリ全体を `agent-basics:writing-standards/references/design-evaluation.md`「設計品質の劣化確認」で点検する。
    `agent-basics:harden-from-history`の履歴の読み方を使い、重複、肥大化、使われなくなった機構の根拠を整理する。
    結合の観測例: WIの実装commitで同時に変わるファイルの組（co-change）を`git log`で集計し、同じ要求の変更が繰り返し波及する組の理由を確かめる。
    読み手の判断に影響する不一致が疑われる時は、`docs/development/`やエージェント向け文書を現行のコード・設定と比べる方法もある。
@@ -240,7 +240,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 境界に原因がある設計の提案例（`github.com/ak110/dotfiles`の`agent-toolkit/agent_toolkit/_atk/`配下）: UWI本文のどの行を問いとするかを、`atk wi`と`atk serve`が別々の規則で選んでいる。
 問いを選ぶ判断は`wi/formatters.py`に戻す。
 これで画面側の`serve/wi_operations.py`の独自抽出を省き、CLIの`--summary-only`の出力形式は保てる。
-互換処理と補償コードの見分け方は`agent-basics:writing-standards/references/design-heuristics.md`「責務帰属（SRP）分析の観点」を参照する。
+互換処理と補償コードの見分け方は`agent-basics:writing-standards/references/design-evaluation.md`「責務帰属（SRP）分析の観点」を参照する。
 
 保存時に `--question-type=choice --choices "推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る"` を指定する。
 提案が無ければ、結果を確認する問いに `--question-type=yes-no` を指定する。

@@ -1,7 +1,7 @@
 # 委譲の起動
 
 委譲元が、独立した評価や並行作業の利点と委譲の負担を比べ、品質や所要時間を改善する分担を選び、`agents_server`の`start`で起動する。
-`agent-basics:writing-standards/references/design-heuristics.md`「案の採否と実施順の判定」に従う。
+`agent-basics:writing-standards/references/design-evaluation.md`「案の採否と実施順の判定」に従う。
 認可、全体の調整、検収、成果の所有、終了の観測は委譲元が担う（原則7、`agent-basics:writing-standards/references/quality-principles-ownership.md`）。
 
 `agents_server`とホスト組み込みのどちらでも、起動する側を委譲元、起動される側を委譲先とする。

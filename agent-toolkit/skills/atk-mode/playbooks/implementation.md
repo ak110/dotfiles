@@ -32,7 +32,7 @@
    採用案の必要性は既存の構造への一致と分けて判定する。
    記録済みの比較は再記録せず、後の工程で初めて決めた値と前提の変化だけを同じ記録へ足す。
    比べる案は、`agent-basics:review-standards/references/reviewer.md`「初回レビュー」手順4の「前提を疑う観点」の、責務の移動、既存の仕組みや上流への統合、削除や簡素化である（不具合対策では、害が消えるかと呼び出し側の修正も比べる）。
-   採否は`agent-basics:writing-standards/references/design-heuristics.md`「案の採否と実施順の判定」に従う。
+   採否は`agent-basics:writing-standards/references/design-evaluation.md`「案の採否と実施順の判定」に従う。
 6. 書き込みの認可の境界はWIの要求（目的、対象、完成条件）であり、計画と選定結果の`書込対象`は、その内側で着手時に見込んだ編集先である。
    要求の内側で必要な計画外のファイル（エージェント向け文書、新規作成や移動の先、直接影響範囲の追随先など）は、他のレーンとの重なりにかかわらず自分の判断で編集する。
    その追加のための事前の通知、認可の待機、選定記録の更新、追加一覧の受渡し、引き継ぎ記録への記載は省く。
@@ -55,7 +55,7 @@
     回答の完了は、保存を終えた後にだけ判定する。
 11. 実装中に作った後続の工程のうち、セッションかWIの終了後に参照されるもの（反映後の観測の手順、自然に起きるのを待つ後段の解除条件、取るべき記録、再開の操作）は、作った時に対象AWIの本文へ追記する。
     追記は`agent-toolkit:atk-mode/playbooks/wi-saving.md`「追記」に従う。
-12. 最後の実装commitの前に、変更したファイル全体と関連する成果物を`agent-basics:writing-standards/references/design-heuristics.md`「設計品質の劣化確認」で評価し、観点ごとの結論を`検証結果`へ残す。
+12. 最後の実装commitの前に、変更したファイル全体と関連する成果物を`agent-basics:writing-standards/references/design-evaluation.md`「設計品質の劣化確認」で評価し、観点ごとの結論を`検証結果`へ残す。
     認可の範囲内の品質の劣化は同じcommitで解消し、機能不全や必要な責務の是正と、選好による構造の変更を分けて、必要性と総費用で選ぶ。
 13. 変更範囲の検証の前（レビュー修正、CI修正、会話の圧縮の後の再開を含む）に、`agent-basics:check-execution/references/verification-scope.md`「範囲の決め方」に従う。
     1. 外から観測できる文言か挙動を変えたら、`agent-toolkit:atk-mode/references/awi-body.md`「直接影響範囲」に従い、検索語ごとに固定文字列で探す。
@@ -161,7 +161,7 @@
   原因と確認の記録は`agent-basics:bugfix`の問い2と問い7で行う。
 - 機能の追加: 本書「実装」手順1のとおり、先に終えないと他が進まない工程を挙げて先に終え、独立した作業は並行する。
 - 整理（リファクタリング）: 構造を動かす前に、今の挙動を固定するテスト、スナップショット、同等性の比較を用意する（型検査とlintは固定にならない）。
-  挙動を保ち、読む負担（`agent-basics:writing-standards/references/design-heuristics.md`「設計品質の劣化確認」の(g)）または変更・検証の負担が減ったかで判定する。
+  挙動を保ち、読む負担（`agent-basics:writing-standards/references/design-evaluation.md`「設計品質の劣化確認」の(g)）または変更・検証の負担が減ったかで判定する。
   目的に沿った改善がなければ取り消す。
 - 速くする作業: 実測した基準値から始める。
   下記は通常は費用の小さい順である。

@@ -26,7 +26,7 @@
 
 - 1か所からしか呼ばない補助関数は、先回りで切り出さずに呼び出し箇所へ書く。
   再利用される処理、複雑な境界を隠す処理、実在の概念を名指しして呼出側を読みやすくする処理は切り出してよい。
-  同じ理由で変更される重複の共通化は、`agent-basics:writing-standards/references/design-heuristics.md`「責務帰属（SRP）分析の観点」に従う。
+  同じ理由で変更される重複の共通化は、`agent-basics:writing-standards/references/design-evaluation.md`「責務帰属（SRP）分析の観点」に従う。
 - 検証や補足の分岐が多い関数は、主処理を正常系の流れとして書き、補助関数を主処理の後ろに置く。
 - returnで抜けた後のelseを省いて分岐を平らにし、条件で値を変えるだけの再代入は三項演算子やif式による1回の束縛にする。
 - 一度しか使わない値は、変数名が単位、役割、判定の意図を式以上に加える時だけ変数にし、それ以外は使う箇所に式を書く。
@@ -44,7 +44,7 @@
 
 ## データと計算
 
-- 計算と外部入出力を分ける関数境界は、`agent-basics:writing-standards/references/design-heuristics.md`「責務帰属（SRP）分析の観点」に従う。
+- 計算と外部入出力を分ける関数境界は、`agent-basics:writing-standards/references/design-evaluation.md`「責務帰属（SRP）分析の観点」に従う。
 - 状態の表現と所有者: 排他的な段階を型へまとめる条件は `agent-basics:writing-standards/references/design-data-interfaces.md`「状態と業務ルールの条件」に従う。
   型に閉じるデータと更新の契機を確かめ、他の段階からの参照や所有者以外からの直接の書き換えを除く。
   独立した軸は別の状態として保ち、OS、ファイル、外部サービスなど別の主体が一次の状態を持つ値は、その主体から読む。
@@ -211,4 +211,4 @@ lintの指摘への対応は原則2（`agent-basics:writing-standards/references
 
 - 宣言した互換範囲（Pythonの`requires-python`、Rustの`rust-version`とedition、C#の`LangVersion`と`TargetFramework`など）で使える新しい言語機能は積極的に使う。
   使えるかは公式のリリースノートと比べ、サポート対象の全てのバージョンで動くかで判断する。
-- 標準機能・既存の依存で必要な機能と性能を満たせるかを調べる（`design-heuristics.md`「実装方針の選択」）。
+- 標準機能・既存の依存で必要な機能と性能を満たせるかを調べる（`design-evaluation.md`「実装方針の選択」）。
