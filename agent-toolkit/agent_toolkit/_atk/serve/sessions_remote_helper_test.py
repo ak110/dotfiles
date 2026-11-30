@@ -15,7 +15,7 @@ import pytest
 import quart
 
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
-from agent_toolkit._atk.serve import sessions, sessions_local, shell_routes
+from agent_toolkit._atk.serve import sessions, sessions_local, sessions_models, shell_routes
 from agent_toolkit._testing import session_tree
 from agent_toolkit._testing.serve_sessions_support import (
     _age,
@@ -28,6 +28,46 @@ from agent_toolkit._testing.serve_sessions_support import (
     _runner_returning,
     _write,
 )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+async def test_remote_large_record_matches_local_tail(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    helper = _load_remote_helper()
+    path = tmp_path / (".claude/projects/repo/large.jsonl" if engine == "claude" else "codex/sessions/rollout-large.jsonl")
+    path.parent.mkdir(parents=True)
+    latest = (
+        {"type": "user", "message": {"content": "最新の発話"}}
+        if engine == "claude"
+        else {"type": "response_item", "payload": {"role": "user", "content": [{"text": "最新の発話"}]}}
+    )
+    with path.open("wb") as stream:
+        stream.seek(128 * 1024 * 1024)
+        stream.write(b"\n" + json.dumps(latest, ensure_ascii=False).encode() + b"\n")
+    monkeypatch.setattr(sessions_models, "DETAIL_RECORD_BYTES", 512)
+
+    async def runner(_host: str, op: str, args: list[str]) -> str:
+        assert op == "read"
+        return json.dumps(helper._read_payload(args[0]))
+
+    context = sessions.create_context(
+        hostname="local",
+        claude_home=tmp_path / ".claude",
+        codex_home=tmp_path / "codex",
+        remote_hosts=["remote"],
+        ssh_runner=runner,
+    )
+    local = sessions.read_local_detail(context, engine, str(path))
+    remote = await sessions.session_detail(context, engine, "remote", str(path))
+    assert remote["events"] == local["events"]
+    assert remote["events"][-1]["text"] == "最新の発話"
+    assert remote["omitted_bytes"] == local["omitted_bytes"] > 128 * 1024 * 1024
+    assert remote["broken_lines"] == 0
+    assert remote["cost"] == sessions.read_local_cost(context, engine, str(path))
 
 
 @pytest.mark.parametrize("codex_root", ["sessions/2026/09/05", "archived_sessions"])

@@ -6,8 +6,55 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk.serve import sessions
+from agent_toolkit._atk.serve import sessions, sessions_models
 from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex_record, _context, _runner_returning, _write
+
+
+@pytest.mark.parametrize(
+    ("data", "limit", "expected", "omitted"),
+    [
+        (b"", 5, b"", 0),
+        (b"a\nb\n", 5, b"a\nb\n", 0),
+        (b"a\nb\n", 4, b"a\nb\n", 0),
+        (b"a\nb\n", 2, b"b\n", 2),
+        (b"long line\nlast", 6, b"last", 10),
+        ("古い記録\n最新\n".encode(), 8, "最新\n".encode(), 13),
+        (b"oversized last line", 5, b"", 19),
+    ],
+)
+def test_record_tail_keeps_only_complete_bounded_lines(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, data: bytes, limit: int, expected: bytes, omitted: int
+) -> None:
+    path = tmp_path / "record.jsonl"
+    path.write_bytes(data)
+    monkeypatch.setattr(sessions_models, "DETAIL_RECORD_BYTES", limit)
+    assert sessions_models.read_record_tail(path) == (expected, omitted)
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_oversized_record_shows_latest_events_and_partial_cost(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    path = _claude_record(tmp_path) if engine == "claude" else _codex_record(tmp_path)
+    latest = (
+        {"type": "user", "message": {"content": "最新の発話"}}
+        if engine == "claude"
+        else {"type": "response_item", "payload": {"role": "user", "content": [{"text": "最新の発話"}]}}
+    )
+    with path.open("ab") as stream:
+        stream.truncate(128 * 1024 * 1024)
+        stream.seek(0, 2)
+        stream.write(b"\n" + json.dumps(latest, ensure_ascii=False).encode() + b"\n")
+    monkeypatch.setattr(sessions_models, "DETAIL_RECORD_BYTES", 512)
+    context = _context(tmp_path)
+    detail = sessions.read_local_detail(context, engine, str(path))
+    assert [event["text"] for event in detail["events"]] == ["最新の発話"]
+    assert detail["omitted_bytes"] > 128 * 1024 * 1024
+    assert detail["broken_lines"] == 0
+    assert detail["started_at"] is None
+    cost = sessions.read_local_cost(context, engine, str(path))
+    assert cost["incomplete"]
+    assert cost["estimated_usd"] is None
 
 
 def test_detail_renders_claude_records_in_order(tmp_path: pathlib.Path) -> None:

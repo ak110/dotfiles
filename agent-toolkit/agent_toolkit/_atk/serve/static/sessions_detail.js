@@ -521,13 +521,21 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     recordFacts.replaceChildren();
     for (const value of [
       detail.started_at ? `開始: ${formatTime(detail.started_at)}` : "",
-      usageText(detail.usage),
+      usageText(detail.usage) ? `${detail.omitted_bytes ? "表示範囲の使用量: " : ""}${usageText(detail.usage)}` : "",
     ].filter(Boolean)) {
       const item = document.createElement("span");
       item.textContent = value;
       recordFacts.append(item);
     }
     renderCost(detail);
+
+    if (detail.omitted_bytes > 0) {
+      const note = document.createElement("p");
+      note.className = "session-warning notice notice-warning";
+      note.textContent = `先頭の${detail.omitted_bytes.toLocaleString()}バイトを省略し、最新の記録を表示しています。` +
+        "行番号は表示範囲内の番号です。使用量・推定費用は一部のみです。";
+      detailEl.append(note);
+    }
 
     if (Array.isArray(detail.subagents) && detail.subagents.length > 0) {
       detailEl.append(renderSubagents(detail, preserved?.subagentsOpen));

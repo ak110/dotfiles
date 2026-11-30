@@ -34,6 +34,46 @@ async def _open_setting(row: playwright.async_api.Locator) -> None:
     await playwright.async_api.expect(row).to_have_attribute("open", "")
 
 
+@pytest.mark.parametrize("mobile", [False, True])
+@pytest.mark.cpu_limit(1.5, reason="実ブラウザーで3分類の設定配置と検索結果を、PC・モバイルの両方で確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarness, mobile: bool) -> None:
+    page = screen_harness.page
+    if mobile:
+        await page.set_viewport_size({"width": 390, "height": 844})
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    await expect(page.locator('[data-setting="weekly_research_x_env"]')).to_have_count(1)
+    for title, group, keys in (
+        (
+            "週次・自動実行",
+            "automation",
+            [
+                "weekly_research_auto_start",
+                "weekly_research_x_api",
+                "weekly_research_x_env",
+                "weekly_meta_auto_start",
+                "session_review_auto_start",
+            ],
+        ),
+        ("工程別モデル", "models", ["execute_model", "codex_fast_mode", "agents_concurrency"]),
+        ("接続・資格情報", "connections", ["claude_worker_connections", "claude_credits_env", "codex_credits_provider"]),
+    ):
+        if mobile:
+            await page.locator("#settings-group-picker").select_option(label=title)
+        else:
+            await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
+        for key in keys:
+            await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
+    await page.locator("#settings-search").fill("weekly_research_x")
+    rows = page.locator("[data-setting]:visible")
+    await expect(rows).to_have_count(2)
+    assert set(await rows.evaluate_all("rows => rows.map(row => row.dataset.setting)")) == {
+        "weekly_research_x_api",
+        "weekly_research_x_env",
+    }
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_host_selection_reuses_prefetch_and_ignores_late_values(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
