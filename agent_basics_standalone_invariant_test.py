@@ -48,14 +48,7 @@ def _toolkit_dependencies(path: pathlib.Path) -> list[str]:
 
 
 def _unresolved_references(path: pathlib.Path, skills: pathlib.Path) -> list[str]:
-    """資料を指すMarkdownのパスのうち、agent-basicsの中に実体が無いものを返す。
-
-    「`agent-basics:bugfix`の`references/x.md`」や「同スキルの`references/x.md`」のように
-    スキル名を文脈で示す参照があるため、配布物内のいずれかのスキルの同じ相対位置に実体があれば解決済みとする。
-    """
     distribution = skills.parent.resolve()
-    [entry for entry in skills.iterdir() if entry.is_dir()]
-    next(parent for parent in path.parents if parent.parent == skills)
     unresolved: list[str] = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         for match in _PATH_SPAN.finditer(line):

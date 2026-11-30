@@ -134,7 +134,6 @@ def _unresolved_heading_references(
             target, ambiguous = _resolve_heading_reference_target(
                 root, source, match.group("skill"), match.group("path"), markdown_paths, match.group("plugin")
             )
-            content.rfind("\n", 0, match.start()) + 1
             reference = f"{match.group('path')}「{match.group('name')}」"
             if target is None:
                 if ambiguous:
