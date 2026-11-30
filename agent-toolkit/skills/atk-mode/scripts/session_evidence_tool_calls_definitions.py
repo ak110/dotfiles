@@ -227,6 +227,14 @@ def _simple_command_reads(
     return ([{**original, "targets": static}] if static else []), unresolved
 
 
+_START_TOOLS = frozenset({"start", "start_submit"})
+"""`agents_server`の起動。Codexは`start_submit`で非同期に起動し、引数は`arguments`の中に`start`と同じ形で持つ。
+
+pyfltr: allow-comment
+"""
+
+_START_CALL = re.compile(r"start(?:_submit)?\s*\(")
+
 _START_ROLE = re.compile(r"""subagent_md_path["']?\s*:\s*["'`]([^"'`]+)["'`]""")
 
 
@@ -238,17 +246,18 @@ def _role_name(value: str) -> str:
 def _launched_roles(call: _ToolCall, inputs: dict[str, Any], definitions: set[str]) -> set[str]:
     """呼び出しが起動する担当の役割名を返す。
 
-    `agents_server`の`start`は`subagent_md_path`、Codexの`functions.exec`はセル本文の`start(`呼出しの同じ引数で判定する。
+    `agents_server`の`start`は`subagent_md_path`（`start_submit`は`arguments`の同じ引数）、Codexの`functions.exec`はセル本文の`start(`か`start_submit(`の呼出しにある同じ引数で判定する。
     `Agent`・`Task`・`spawn_agent`のように入力から役割を確定できない起動は、入力が手順書のファイル名を含めば
     その役割の起動とみなす（`definitions`は判定する手順書のファイル名の集合）。外側セル内の`spawn_agent(`も、
     前後の関連操作の抽出と同じく起動として扱い、セル本文に手順書のファイル名を含めば同じ規則を適用する。
     """
     name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-    if name == "start":
-        role = inputs.get("subagent_md_path")
+    if name in _START_TOOLS:
+        arguments = inputs.get("arguments") if name == "start_submit" else inputs
+        role = arguments.get("subagent_md_path") if isinstance(arguments, dict) else None
         return {_role_name(role)} if isinstance(role, str) else set()
     if name.casefold() == "exec":
-        roles = {_role_name(role) for role in _START_ROLE.findall(call.text)} if re.search(r"start\s*\(", call.text) else set()
+        roles = {_role_name(role) for role in _START_ROLE.findall(call.text)} if _START_CALL.search(call.text) else set()
         if re.search(r"spawn_agent\s*\(", call.text):
             roles |= {_role_name(definition) for definition in definitions if definition in call.text}
         return roles
@@ -274,6 +283,25 @@ def _launch_check(
     return {"status": "cleared", "reason": "読取の後に同じ役割の起動が無い", "launch_lines": []}
 
 
+def _is_launch(call: _ToolCall) -> bool:
+    """役割を問わず、呼び出しが担当を起動するかを返す。
+
+    取得を確定できない読取は読んだ手順書を特定できず、役割名の照合を伴う`_launched_roles`では常に起動なしとなるため、
+    起動の有無だけで判定する。 pyfltr: allow-comment
+    """
+    name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+    if name in _START_TOOLS or name in {"Agent", "Task", "spawn_agent"}:
+        return True
+    return name.casefold() == "exec" and re.search(r"(?:start(?:_submit)?|spawn_agent)\s*\(", call.text) is not None
+
+
+def _unresolved_launch_check(call: _ToolCall, launches: list[_ToolCall]) -> dict[str, Any]:
+    lines = [launch.line for launch in launches if launch.line > call.line or launch is call]
+    if lines:
+        return {"status": "suspected", "reason": "取得を確定できない読取の後に担当を起動した", "launch_lines": lines}
+    return {"status": "cleared", "reason": "取得を確定できない読取の後に担当の起動が無い", "launch_lines": []}
+
+
 def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     for item in collected:
@@ -283,8 +311,8 @@ def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[
         related = []
         for call in calls:
             name = call.tool.rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-            if name in {"Agent", "Task", "spawn_agent", "start", "Edit", "Write", "apply_patch"} or (
-                name.casefold() == "exec" and re.search(r"(?:start|spawn_agent|apply_patch)\s*\(", call.text)
+            if name in _START_TOOLS | {"Agent", "Task", "spawn_agent", "Edit", "Write", "apply_patch"} or (
+                name.casefold() == "exec" and re.search(r"(?:start(?:_submit)?|spawn_agent|apply_patch)\s*\(", call.text)
             ):
                 related.append(call)
         definitions = {
@@ -297,6 +325,7 @@ def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[
             for call in calls
             if (roles := _launched_roles(call, _recorded_input(entries[call.line], call.call_id), definitions))
         ]
+        any_launches = [call for call in calls if _is_launch(call)]
         for call in calls:
             inputs = _recorded_input(entries[call.line], call.call_id)
 
@@ -332,11 +361,9 @@ def definition_body_read_events(collected: list[_CollectedRecord]) -> list[dict[
                         if call.result_line is not None
                         else "結果記録なし",
                         "purpose": "未判定",
-                        **(
-                            {"launch_check": _launch_check(call, targets, role_document, launches)}
-                            if kind == "definition-body-read"
-                            else {}
-                        ),
+                        "launch_check": _launch_check(call, targets, role_document, launches)
+                        if kind == "definition-body-read"
+                        else _unresolved_launch_check(call, any_launches),
                         "related_operations": [
                             {"line": other.line, "tool": other.tool, "result_line": other.result_line} for other in neighbors
                         ],

@@ -31,8 +31,9 @@ MANDATORY_KINDS = frozenset(
 `agent-toolkit:interpret-user-input/SKILL.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」に従う。
 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、
 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。
-`definition-body-read`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と判定した読取を
-1件以上含む候補だけを必須とする。判定の条件は`is_mandatory`が持つ。
+`definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と
+判定した発生位置を1件以上含む候補だけを必須とする。未確定の候補は読んだ手順書を特定できないため、
+準備は役割名を照合せず、同じ記録の後続に担当の起動があるかで判定する。判定の条件は`is_mandatory`が持つ。
 """
 
 
@@ -40,7 +41,7 @@ def is_mandatory(candidate: dict[str, Any]) -> bool:
     kind = candidate["candidate_kind"]
     if kind not in MANDATORY_KINDS:
         return False
-    if kind != "definition-body-read":
+    if kind not in {"definition-body-read", "definition-read-unresolved"}:
         return True
     return any(
         isinstance(call, dict)
@@ -231,7 +232,7 @@ def _candidates_document(
         "表示から省いた候補も全件対応付け、必須候補は全て評価する。"
         "探索の深さと対策の要否はbugfixの重大度判断に従う。"
         "definition-body-readは、準備が起動準備の疑いあり（calls[].launch_check.status=suspected）と判定した読取だけを分類し、判定済み（cleared）の読取は判定理由を確かめるだけでよい。"
-        "definition-read-unresolvedは取得の有無・目的・結果の成否を別々に判定する。内側CommandExecutionを結び付けた候補は、外側セルと内側実行の両方の位置を保存索引で確認する。分類と起動準備の違反への対策必須化は`agent-toolkit:review-session/references/review-session-triage.md`「定義本文の読込の判定」に従う。",
+        "definition-read-unresolvedも、後続に担当の起動がある（launch_check.status=suspected）発生位置だけについて取得の有無・目的・結果の成否を別々に判定し、clearedの位置は判定理由を確かめるだけでよい。内側CommandExecutionを結び付けた候補は、外側セルと内側実行の両方の位置を保存索引で確認する。分類と起動準備の違反への対策必須化は`agent-toolkit:review-session/references/review-session-triage.md`「定義本文の読込の判定」に従う。",
         "",
         "## 記録の由来",
         "",
