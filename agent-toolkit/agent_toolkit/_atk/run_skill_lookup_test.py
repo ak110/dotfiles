@@ -93,7 +93,12 @@ def test_unknown_skill_stops_before_resolving_model_candidates(
 ) -> None:
     set_orchestrate_environment(monkeypatch, "claude:sonnet/high,codex:sol/low")
     calls: list[object] = []
-    monkeypatch.setattr(run_skill._orchestrator, "resolve_specs", lambda **kwargs: calls.append(kwargs) or [])
+
+    def record_call(**kwargs: object) -> list[tuple[str, str, str]]:
+        calls.append(kwargs)
+        return []
+
+    monkeypatch.setattr(run_skill._orchestrator, "resolve_specs", record_call)
     code, out, err = _run(["--target-repo", str(engine_env.repo), "zzzz-no-such-skill"], capsys)
     assert code == 2
     assert not out
