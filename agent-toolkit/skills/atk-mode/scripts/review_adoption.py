@@ -61,6 +61,12 @@ _VALIDATE_RECEIPT = re.compile(r"成功: (?:構造|応答欄を含めて)を?検
 _RESULT_TABLE = re.compile(r"^(?:- )?レビュー指摘管理表: (.+?\.exec-review\.tsv)`?(?:（[^\n]*）)?$", re.MULTILINE)
 _RESULT_ORIGINAL = re.compile(r"^(?:- )?正式原本: ([^\n]+)$", re.MULTILINE)
 _MODEL_UNKNOWN = "モデル不明"
+_REASON_NO_RECORD = "登録を確かめられる担当の記録が無い"
+_REASON_AMBIGUOUS = "本文が複数の記録に一致する"
+_REASON_PARTIAL = "一部の行が一致しない"
+_REASON_SPLIT = "行の登録が複数の記録に分かれる"
+_REASON_DUPLICATE_NAME = "同じ名前の表が複数ある"
+_REASON_UNKNOWN = "不明"
 _LOCATION, _LEVEL, _NO_RESPONSE = 2, 4, 6
 
 
@@ -722,9 +728,22 @@ def _record_identity(path: Path, text: str) -> str:
     return ",".join(identity.machine for identity in identities) or _MODEL_UNKNOWN
 
 
-def _table_models(names: list[str], roots: list[Path], rows_by_table: dict[str, list[str]] | None = None) -> dict[str, str]:
+def _unattributed_reason(issues: list[str], writers: dict[str, dict[Path, str]]) -> str:
+    counts = [len(writers.get(issue, {})) for issue in issues]
+    if not any(counts):
+        return _REASON_NO_RECORD
+    if any(count > 1 for count in counts):
+        return _REASON_AMBIGUOUS
+    if not all(counts):
+        return _REASON_PARTIAL
+    return _REASON_SPLIT
+
+
+def _table_models(
+    names: list[str], roots: list[Path], rows_by_table: dict[str, list[str]] | None = None
+) -> tuple[dict[str, str], dict[str, str]]:
     if not names:
-        return {}
+        return {}, {}
     models: dict[str, set[str]] = collections.defaultdict(set)
     names_set = set(names)
     lengths = {len(name) for name in names_set}
@@ -763,7 +782,8 @@ def _table_models(names: list[str], roots: list[Path], rows_by_table: dict[str, 
         records = {next(iter(writers[issue].items())) for issue in issues}
         if len(records) == 1:
             models[name].add(next(iter(records))[1])
-    return {name: ",".join(sorted(values)) for name, values in models.items()}
+    reasons = {name: _unattributed_reason(rows_by_table.get(name, []), writers) for name in names_set if name not in models}
+    return {name: ",".join(sorted(values)) for name, values in models.items()}, reasons
 
 
 def _empty_counts() -> dict[str, int]:
@@ -771,7 +791,12 @@ def _empty_counts() -> dict[str, int]:
 
 
 def _period_events(
-    period: str, since: datetime.datetime, until: datetime.datetime, tables: list[Any], models: dict[str, str]
+    period: str,
+    since: datetime.datetime,
+    until: datetime.datetime,
+    tables: list[Any],
+    models: dict[str, str],
+    reasons: dict[str, str],
 ) -> list[dict[str, Any]]:
     summary: dict[str, Any] = {
         "kind": "review-adoption-period",
@@ -782,6 +807,7 @@ def _period_events(
         "excluded_judgment_count": 0,
         "excluded_judgments": [],
         "unknown_model_tables": [],
+        "unknown_model_reasons": {},
         **_empty_counts(),
         "by_level": collections.defaultdict(_empty_counts),
         "by_model": collections.defaultdict(lambda: {**_empty_counts(), "tables": 0}),
@@ -793,6 +819,7 @@ def _period_events(
         summary["by_model"][model]["tables"] += 1
         if model == _MODEL_UNKNOWN:
             summary["unknown_model_tables"].append(str(table.path.absolute()))
+            summary["unknown_model_reasons"][str(table.path.absolute())] = reasons.get(table.path.name, _REASON_UNKNOWN)
         summary["excluded_judgment_count"] += len(table.judgment_rows)
         summary["excluded_judgments"].extend({"table": str(table.path), "row": number} for number, _ in table.judgment_rows)
         for number, row in table.rows:
@@ -866,7 +893,8 @@ def main(argv: list[str] | None = None) -> int:
                 rows_by_table[table.path.name].extend(
                     _issue_key(review_table_format.issue_content(row)) for _, row in table.rows
                 )
-        models = _table_models(list(rows_by_table), roots, rows_by_table)
+        models, reasons = _table_models(list(rows_by_table), roots, rows_by_table)
+        reasons.update({table.path.name: _REASON_DUPLICATE_NAME for table in tables if table.path.name not in unique_names})
     except (ValueError, OSError) as error:
         print(
             json.dumps(
@@ -880,14 +908,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     events = [
-        *_period_events("previous", previous_since, since, previous.tables, models),
-        *_period_events("current", since, until, current.tables, models),
+        *_period_events("previous", previous_since, since, previous.tables, models, reasons),
+        *_period_events("current", since, until, current.tables, models, reasons),
         {
             "kind": "review-adoption-coverage",
             "unreadable_table_count": current.unreadable,
             "tables_without_history_count": current.without_history,
             "record_roots": [str(root) for root in roots],
-            "model_unknown_note": "記録が残っていない表と実行レビュー担当を特定できない表はモデル不明として数える",
+            "model_unknown_note": (
+                "記録が残っていない表と実行レビュー担当を特定できない表はモデル不明として数え、"
+                "表ごとの理由をunknown_model_reasonsに示す"
+            ),
         },
     ]
     for event in events:
