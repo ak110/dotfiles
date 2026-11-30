@@ -1,0 +1,130 @@
+---
+verified-digest: 7b7eb7d621d8361630f7e2573e63f8a3b0d7f6038e30cea2f2059f549f850e08
+name: service-update-interleavings
+user-invocable: false
+description: >
+  agents_serverの世代交代で旧世代が行う更新の準備（`agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py`の
+  `prepare`・`_freeze_turns`・`_supervise`・`abort_update`・`commit_update`・`cancel_preparations`と、
+  `service_turns.py`の`TurnGate`）の静止、期限、取消、公開、確定の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、
+  全ての順序で書き込み所有者の二重化、受理済みのturnの消失、静止の解除漏れが起きないかを確かめる時に起動する。
+verifies:
+  - agent-toolkit/agent_toolkit/_agents_server/service_coordinator.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_turns.py
+  - agent-toolkit/agent_toolkit/_agents_server/service_update_interleaving_test.py
+---
+
+# 旧世代の更新準備の受理・静止・取消・公開・確定の網羅検査
+
+`agent-toolkit/agent_toolkit/_agents_server/service_update_interleaving_test.py`は、旧世代の更新準備の有界の網羅検査である。
+実際の`ServiceCoordinator`と`TurnGate`のコードを1つのイベントループで動かし、主体ごとの手順の順序を保った全ての合流を列挙して性質を確かめる。
+検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
+
+## 実行
+
+```bash
+cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_agents_server/service_update_interleaving_test.py
+```
+
+- 変数が無い時は、840通りと120通りの2シナリオを`skip`にし、残る5シナリオ（合計84通り）だけを通常の試験（`make test`、CI）で実行する。
+  全7シナリオは1,044通りで、2026年12月1日のLinux（負荷平均7〜9の共有環境）で合計3〜10秒かかる。
+- 出力はシナリオごとに、順序の数、所要、公開の有無と後続の起動の結果（`published/later`）の分布、違反した性質と最初の反例（手順の列）である。
+
+## 対応と前提
+
+主体と手順は次のとおり。
+各手順の後に、待ちの無い処理を全てイベントループで実行する（`_settle`）。
+
+| 主体 | 手順 | 実際のコード |
+| --- | --- | --- |
+| 受理済みのturn | 開始前に`admit(new_turn=True)`で受理済み。`turn.finish`で終える（終えないシナリオもある） | `TurnGate.admit`のticket |
+| 公開元 | `publisher.prepare`（準備の要求）、`publisher.stages`（静止の後の射影の静止が終わる）、`publisher.decide`（公開の判断） | `ServiceCoordinator.prepare`、`ProjectionHub.freeze`の待ち、`ServiceCoordinator.publish`の公開と確定・取消 |
+| 期限 | `deadline.expire` | `_freeze_turns`の`update.expired` |
+| 終了要求 | `shutdown.cancel` | `service.run`の周回の`cancel_preparations` |
+| 後続の起動 | `later.admit` | 別の接続の`admit(new_turn=True)` |
+
+- `publisher.decide`は、準備が成功を返していれば受付先を新世代へ書き換えて`commit_update`を送り、そうでなければ公開せずに`abort_update`を送る。
+  修正前のコードには`abort_update`が無く、検査は修正前の公開元と同じく旧受付先の確定を送る。
+  準備が未完了のまま判断する順序は、公開元の`prepare_update`の応答待ちが期限に達した場合に当たる。
+- 期限と終了要求は一度起きると続く。
+  期限は準備の開始から数えるため、準備の前に起きた期限は準備の開始後に到来したものとして扱う。
+  終了要求は`service.run`の受付の周回ごとに`cancel_preparations`を呼ぶため、後から始まった準備も取り消す。
+- 前提:
+  - 1手順は、外部から与える1つの出来事（RPCの到着、待ちの解除、期限の到来）と、その後に待ちの無い処理を全て実行することである。
+    同じ時点に2つの出来事が届く順序は、どちらかを先にした順序として列挙される。
+  - 公開元のプロセスは生存し続ける（`process_alive`は常に真）。
+    公開元の終了による解除は`service_coordinator_test.py`と`service_publication_test.py`の既存の試験が扱う。
+  - 世代索引は辞書で代用し、`restore_generation`は何もしない。
+    射影と登録は代用し、射影の静止だけを`publisher.stages`まで待たせる。
+  - 範囲は、更新1件、受理済みのturn1件、後続の起動1件、期限1回、終了要求1回である。
+    同じ取消を公開元が確定の後に送る順序は、公開元の手順が生成しないため範囲の外とする。
+
+## 性質と害
+
+性質は、`ServiceCoordinator`の準備・静止・監督・取消のdocstringと、`docs/development/design-agents-server-service.md`の世代交代の節から導いた。
+WI 20261129-171031-001の完成条件も根拠にした。
+文面は、実装を担当していない別の担当が契約と照らしてレビューし、指摘に沿って性質1の公開時点の判定と性質3の前提を加えた。
+
+| 性質 | 破れた時の害 |
+| --- | --- |
+| 性質1（単一の書き込み所有者）: 公開元が受付先を新世代へ公開する時点で、旧世代に受付処理中の新しいturnは無い。公開の後、旧世代は新しいturnを受け付けない。公開を見送った場合、旧世代は後続の起動を受け付け続ける | 新旧の世代が同じ会話の状態へ並行して書き込む。または公開しないまま旧世代も受付を止める |
+| 性質2（受理済みの作業の保全）: 準備の取消は受理済みのturnを取り消さず、公開を見送った準備では会話の移動も受付先の変更も起きない | 受領した入力や実行中のturnの結果が失われる |
+| 性質3（停止しない）: 全ての手順の後、準備の要求は応答（成功か失敗）を返し、準備は解除され、後続の起動は受け付けられるか移動を求められる | 2026-11-29の旧世代2.320.0のように、起動・照会・終了が止まる |
+
+検査の`_final_violations`が性質を判定する。
+性質1の公開時点の受付処理は`_decide`が公開の直前に、公開後の受付は`_later`が受け付けた時点で判定する。
+性質3は、公開元の判断・期限・終了要求のうち少なくとも1つが起きることを前提とする。
+各シナリオはそのどれかを必ず含み、どれも起きない実行（公開元が生存したまま判断せず、期限も来ない）は範囲の外とする。
+実際の期限は準備ごとの時計で必ず到来する。
+
+## シナリオと結果
+
+2026年12月1日の結果（`verified-digest`を書いたcommitで実行）。
+全シナリオで違反は無い。
+
+| シナリオ | 順序の数 | 結果の分布（`published/later`） |
+| --- | --- | --- |
+| `turn-finishes-publish` | 20 | 公開して受付4、公開して移動11、見送って受付5 |
+| `turn-held-deadline` | 20 | 全て見送って受付 |
+| `turn-held-shutdown` | 20 | 全て見送って受付 |
+| `turn-finishes-deadline-shutdown` | 840 | 公開して受付42、公開して移動140、見送って受付658 |
+| `turn-held-deadline-shutdown` | 120 | 全て見送って受付 |
+| `turn-held-silent-publisher-deadline` | 12 | 全て見送って受付（公開元は判断しない） |
+| `turn-held-silent-publisher-shutdown` | 12 | 全て見送って受付（公開元は判断しない） |
+
+公開して受付の結果は、後続の起動が公開より前に受け付けられて終わった順序である。
+
+- 修正前のコード（`407ddeec2`の`service_coordinator.py`）では、受理済みのturnが終わらない5シナリオで性質3が破れた。
+  例（`turn-held-deadline`）: `deadline.expire`、`publisher.prepare`、`later.admit`、`publisher.stages`、`publisher.decide`の後も、準備の応答が返らず、後続の起動が待ち続ける。
+- この検査の作成時に、修正後のコードで性質1の反例が見つかった。
+  例（`turn-finishes-deadline-shutdown`）: `deadline.expire`、`publisher.prepare`、`turn.finish`、`shutdown.cancel`、`publisher.stages`、`publisher.decide`、`later.admit`。
+  静止を終えて射影の静止を待つ準備が終了要求で取り消されても成功を返し、公開元が公開した一方で、監督は取消を見て旧受付のまま静止を解いた。
+  `fix(agents-server): 静止後の段で取り消した準備を成功として返さないようにする`で、取り消された準備を最後の段の後で失敗として返す形に直した。
+- 同じ作成時に、監督の`asyncio.wait`が確定と取消の両方の完了を待っていた（`return_when`の既定）ため、確定の後も公開元の生存確認の周期まで静止を解かないことが見つかり、同じcommitで直した。
+
+## 欠陥と検証の誤りの区別
+
+反例は、主体の手順の名前の列である。
+各手順を実際のコードで起こりうるかを確かめ、起こらない手順があれば検査の枠組み（`_build`の代用、`_decide`の公開元の判断、`_persist`、前提）の誤りとして直す。
+例えば、公開元が成功した準備に取消を送る順序は実際の`publish`では起こらない。
+全て起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
+性質を変えるのは、意図した契約の変更の根拠（docstring、設計資料、試験、commitの説明）がある場合だけにする。
+
+## 追従
+
+- 版の記録と対象変更後の追従は、`agent-basics:formal-verification/references/maintain-check.md`「生成するスキル」「追従の手順」に従う。
+  本リポジトリではpyfltrの`ci`とcommit時の`fast`で記録を検査する。
+  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
+- 準備・監督へ新しい待ちや取消の経路を足した時は、外から与える出来事として手順へ加える。
+  手順にしない待ちは、その中の順序が列挙されない。
+- 検査が働くことは、作業ツリーのコードへ次の変異を一時的に適用し、`AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all`で確かめてから戻した。
+  - `prepare`の最後の取消の確認を外す: `turn-finishes-deadline-shutdown`で性質1が破れた。
+  - `cancel_preparations`が静止を終えた準備も取り消す: `turn-finishes-deadline-shutdown`で性質1が破れた。
+  - `_supervise`の取消の確認を外す: 全7シナリオで性質3が破れた。
+  - `_freeze_turns`が期限を待たない: `turn-held-silent-publisher-deadline`で性質3が破れた。
+  - 取り消した準備の監督が公開元を受付先として観測する: 全7シナリオで性質1（見送り後の受付）が破れた。
+  - `TurnGate.freeze`が受付処理中の新しいturnの終了を待たない（`service_turns.py`）: 公開元が判断する5シナリオで性質1（公開時点の受付処理）が、判断しない2シナリオで性質3が破れた。
+  - `abort_update`が確定済みの準備も取り消す変異は、範囲の外の順序でしか違いが出ないため違反にならない（範囲の外の変異）。
+  - 修正前のコード: 受理済みのturnが終わらない5シナリオで性質3が破れた。
+  - 変異を戻した後、全7シナリオで違反なしの結果へ戻ったことを確かめた。
+- 性質2の受理済みのturnを取り消す変異は、準備の取消がticketへ触れる経路を持たないため作っていない。
+- 変更後も、守る性質の向きにコードを一時的に壊して失敗することを確かめてから戻す。
