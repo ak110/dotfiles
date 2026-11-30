@@ -62,11 +62,6 @@ class CodexRepliesMixin:
                     **status,
                 }
                 return result
-            if session.codex_precompact_turn_id and session.codex_precompact_turn_id == session.turn_id:
-                raise ActionableError(
-                    "自動圧縮を停止したターンの終了を待っています",
-                    next_action="旧スレッドの終了を`atk agents wait`で確認する",
-                )
             if session.interrupt_requested:
                 raise ActionableError(
                     "the active Codex turn is being interrupted", next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION
@@ -198,7 +193,6 @@ class CodexRepliesMixin:
         session: SessionState,
         prompt: str,
     ) -> tuple[str, dict[str, Any], BaseException | None]:
-        codex_resume_state.require_resumable_after_compaction(session.session_id, session.error)
         await launch_requests.reject_stale_role_reply(session)
         if archive := self._archive_tasks.get(session.session_id):
             await asyncio.shield(archive)

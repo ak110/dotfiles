@@ -34,6 +34,7 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_UWI,
     is_detailed,
 )
+from agent_toolkit._atk.wi.formatters import parse_target_repo
 from agent_toolkit._atk.wi.mutations.targets import invalidate_repo_bound_metadata, resolve_editable_targets
 from agent_toolkit._atk.wi.repo import append_entry as _append_entry
 from agent_toolkit._atk.wi.repo import edit_entry as _edit_entry
@@ -247,6 +248,22 @@ def _normalize_agent_edit_source(original: str, content: str) -> str:
         next_action="必要なら編集した作業名やスキル名をsourceに指定する",
     )
     return _frontmatter.serialize_frontmatter({**metadata, "source": fallback}, body)
+
+
+def _require_interactive_awi_metadata(original: str, edited: str) -> None:
+    previous, _ = _frontmatter.parse_frontmatter(original) or ({}, original)
+    current, _ = _frontmatter.parse_frontmatter(edited) or ({}, edited)
+    source = current.get("source")
+    if is_agent_environment() and "source" in previous and not (isinstance(source, str) and source):
+        raise WebInputError(
+            "エージェント環境ではsourceの明示が必須です。",
+            next_action="本文先頭のfrontmatterで元のsourceを復元して再実行する",
+        )
+    if parse_target_repo(original) != "(unknown)" and parse_target_repo(edited) == "(unknown)":
+        raise WebInputError(
+            "frontmatterにtarget_repoが無い。",
+            next_action="本文先頭のfrontmatterで元のtarget_repoを復元して再実行する",
+        )
 
 
 def _warn_origin_review(previous: str, updated: str, *, draft: str | None, reviews: tuple[str, ...]) -> None:
@@ -753,6 +770,8 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             _warn_origin_review(original, edited, draft=message, reviews=reviews)
         if tmp_path is not None:
             _require_unchanged_draft_retry_fingerprint(original, edited)
+            if not is_uwi:
+                _require_interactive_awi_metadata(original, edited)
         edited = _normalize_agent_edit_source(original, edited)
         invalidate_repo_bound_metadata(original, edited)
         if message is not None or tmp_path is not None:
@@ -778,6 +797,7 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if args.dry_run:
         assert message is not None
         assert args.body_file is not None
+        verify_target_repo_content(path, edited, normalized_target_repo, edited=True)
         try:
             _add.print_draft_openings(
                 [message],

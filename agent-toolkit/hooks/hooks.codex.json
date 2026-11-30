@@ -85,17 +85,6 @@
         ]
       }
     ],
-    "PreCompact": [
-      {
-        "matcher": "auto",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "cd / && uv run --cache-dir \"${PLUGIN_ROOT}/.launch-uv-cache\" --no-config --no-project --python 3.15 python \"${PLUGIN_ROOT}/scripts/launch.py\" agent_toolkit/hook.py precompact || exit 1"
-          }
-        ]
-      }
-    ],
     "Interrupt": [
       {
         "hooks": [

@@ -126,7 +126,7 @@ def _write_recheck_verdict(session_id: str, payload: dict, stages: timing.Stages
             _collect_recheck_before_idle(session_id)
 
 
-def _completion_verdict(session_id: str, payload: dict, *, allowed: bool) -> None:
+def _completion_verdict(session_id: str, payload: dict) -> None:
     path = completion_exit.state_path(os.environ.get(completion_exit.LAUNCH_ENV, ""))
     if path is None or not session_id or payload.get("agent_id") or is_codex_payload(payload):
         return
@@ -136,8 +136,7 @@ def _completion_verdict(session_id: str, payload: dict, *, allowed: bool) -> Non
     try:
         source = payload.get("transcript_path")
         if (
-            allowed
-            and state.get("status") == "requested"
+            state.get("status") == "requested"
             and isinstance(source, str)
             and state.get("call") in completion_exit.current_reports(read_stop_entries(source), session=session_id)
             and pending_async_status(
@@ -328,7 +327,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             result["systemMessage"] = "\n\n".join(user_messages)
     if not codex:
         with stages.measure("completion_verdict"):
-            _completion_verdict(session_id, payload, allowed=True)
+            _completion_verdict(session_id, payload)
         with stages.measure("recheck_verdict"):
             _write_recheck_verdict(session_id, payload, stages, "recheck_verdict", may_collect=True)
     timing.record_stages(payload, "stop", stages.rows)

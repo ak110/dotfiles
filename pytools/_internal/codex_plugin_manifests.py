@@ -192,7 +192,6 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
 }
 # InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。
 CODEX_ONLY_HOOKS: dict[str, list[dict[str, Any]]] = {
-    "PreCompact": [{"matcher": "auto", "hooks": [{"type": "command", "command": _codex_hook_command("precompact")}]}],
     "Interrupt": [{"hooks": [{"type": "command", "command": _codex_hook_command("session_activity")}]}],
 }
 # Codex 0.147.0が発火するhookイベント。handlerを持たないイベントは生成しない。

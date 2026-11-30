@@ -94,16 +94,15 @@ def _is_atk_resident_display(tokens: tuple[str, ...]) -> bool:
 
 
 def _check_bash_atk_output_loss(command: str) -> str | None:
-    """atkの出力接続とwaitの背景化へ、結果を受領する手段を警告する。
+    """atkの出力接続とwaitの背景化へ、結果を受領する手段を警告する。 pyfltr: allow-comment
 
     `atk`はエージェント環境で短い出力を直接表示し、長い出力を自ら保存して保存先を示す。
     パイプかリダイレクトを介すと終了コードと警告を同じ呼び出しで観測できず、保存先の行が後段かファイルへ渡り、
     結果を得るまでに再読の呼び出しが増える。出力の接続先はファイル（`/dev/null`を含む）、別のファイル記述子、
     未確定のパスを区別せず、標準出力と標準エラーの最終的な接続先が呼び出し元から引き継いだ1と2から変わったかだけで判定する。
     常駐と追従の表示は保存の対象外のため、リダイレクトの判定から除く。
-    引数のリテラルやheredoc本文、未知の実行位置は判定せず、ホストが管理する背景実行は通す。
+    引数やheredoc本文のリテラル、未知の実行位置は判定せず、ホストが管理する背景実行は通す。
     保存結果や状態の再照会で受領を回復できる手順支援のため、警告とする。
-    区切り語を引用しないheredocの本文にある置換は、`_check_bash_unquoted_heredoc_substitution`が実行前に遮断する。
     """
     for invocation in extract_bash_invocations(command):
         tokens = invocation.segment.tokens

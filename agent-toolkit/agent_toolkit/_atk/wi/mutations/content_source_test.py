@@ -7,7 +7,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._testing.wi_mutations_content_support import _AGENT_ENVIRONMENT_VARIABLES, _edit_body_args
 from agent_toolkit._testing.wi_mutations_support import _write_uwi_entry
-from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file
+from agent_toolkit.atk_test import _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 
 class TestEditNoEditor:
@@ -142,31 +142,55 @@ class TestNoninteractiveEdit:
         assert "編集後" in saved
         assert "として保存する" in capsys.readouterr().err
 
-    def test_agent_environment_restores_source_removed_by_editor(
+    @pytest.mark.parametrize(
+        ("fields", "with_target", "exit_code", "diagnostic"),
+        [
+            ({"source": None, "target_repo": None}, True, 1, "sourceの明示が必須"),
+            ({"source": None}, False, 1, "sourceの明示が必須"),
+            ({"target_repo": None}, False, 1, "target_repoが無い"),
+            ({"target_repo": "github.com/example/other"}, True, 2, "target_repoが一致しない"),
+        ],
+    )
+    def test_interactive_awi_rejects_missing_source_or_wrong_target(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+        fields: dict[str, str | None],
+        with_target: bool,
+        exit_code: int,
+        diagnostic: str,
     ) -> None:
         notes = _setup_notes(tmp_path)
         path = _write_awi_file(notes, "fb-001.md", body="編集前", source="test")
         original = path.read_text(encoding="utf-8")
         monkeypatch.setenv("AI_AGENT", "1")
         monkeypatch.setenv("EDITOR", "fake-editor")
-        fallback = _make_subprocess_fake([])
+        git_calls: list[_GitCall] = []
+        fallback = _make_subprocess_fake(git_calls)
 
         def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[object]:
             if cmd[0] == "fake-editor":
-                pathlib.Path(cmd[-1]).write_text(original.replace("source: test\n", ""), encoding="utf-8")
+                parsed = frontmatter_parser.parse_frontmatter(original)
+                assert parsed is not None
+                metadata, _ = parsed
+                new = {key: value for key, value in (metadata | fields).items() if value is not None}
+                pathlib.Path(cmd[-1]).write_text(frontmatter_parser.serialize_frontmatter(new, "編集後\n"), encoding="utf-8")
                 return subprocess.CompletedProcess(cmd, returncode=0)
             return fallback(cmd, *args, **kwargs)
 
         monkeypatch.setattr(subprocess, "run", fake_run)
 
         with pytest.raises(SystemExit) as exc_info:
-            atk.main(["wi", "edit", "fb-001.md"], home=tmp_path)
+            args = ["wi", "edit", "fb-001.md"]
+            if with_target:
+                args.extend(["--target-repo", "github.com/example/foo"])
+            atk.main(args, home=tmp_path)
 
-        assert exc_info.value.code == 0
+        assert exc_info.value.code == exit_code
+        assert diagnostic in capsys.readouterr().err
         assert path.read_text(encoding="utf-8") == original
+        assert not [call for call in git_calls if "commit" in call["cmd"]]
 
     def test_agent_environment_accepts_source_added_or_changed_by_edit(
         self,

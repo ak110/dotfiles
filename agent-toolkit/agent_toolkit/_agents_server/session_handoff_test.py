@@ -15,7 +15,6 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import (
-    codex_resume_state,
     handoff_next_action,
     launch_requests,
     manager_start,
@@ -191,7 +190,7 @@ async def test_new_assignment_handoff_leaves_predecessor_input_and_result_untouc
         }
 
 
-def test_compaction_handoff_keeps_original_and_references_without_accumulating_prompt(
+def test_record_only_handoff_keeps_original_and_references_without_accumulating_prompt(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path
 ) -> None:
     handoff = tmp_path / "handoff.md"
@@ -206,10 +205,9 @@ def test_compaction_handoff_keeps_original_and_references_without_accumulating_p
         prompt=original,
         followup_prompts=("長い指示" * 10_000, "最新の追送と認可"),
         final_responses=((1, "長い返却" * 10_000),),
-        error={"codexErrorInfo": codex_resume_state.PRECOMPACT_HANDOFF},
     )
     monkeypatch.setattr(session_handoff.process_tree, "run_with_timeout", Mock(side_effect=AssertionError("全会話の抽出")))
-    first = session_handoff.prepare_prompt(session)
+    first = session_handoff.prepare_prompt(session, record_only=True)
     followups = pathlib.Path(first.rsplit(": ", 1)[1])
     assert json.loads(followups.read_text(encoding="utf-8")) == list(session.followup_prompts)
     assert "原依頼と認可" in first
@@ -219,7 +217,7 @@ def test_compaction_handoff_keeps_original_and_references_without_accumulating_p
     session.session_id = "codex-second"
     session.prompt = first
     session.followup_prompts = ()
-    second = session_handoff.prepare_prompt(session)
+    second = session_handoff.prepare_prompt(session, record_only=True)
     assert "codex-first" not in second and str(followups) not in second
     assert "前任session: codex-second" in second
     assert second.count("## 前任からの引き継ぎ") == 1
@@ -241,7 +239,6 @@ def _record_extractor(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -
         return subprocess.CompletedProcess(command, 0, "会話本文", "")
 
     monkeypatch.setattr(record_paths, "find_session_record", find_record)
-    monkeypatch.setattr(codex_resume_state, "handoff_record", lambda _identifier: record)
     monkeypatch.setattr(session_handoff.process_tree, "run_with_timeout", extract)
     return record
 
@@ -393,37 +390,6 @@ async def test_legacy_codex_disconnect_result_starts_handoff(
         assert "編集済みの進捗全文" in successor.prompt
         assert successor.model_type == predecessor.model_type
         assert not successor.excluded_candidates
-
-
-@pytest.mark.asyncio
-async def test_public_compaction_handoff_retains_previous_progress_and_uses_a_new_session(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path
-) -> None:
-    handoff = tmp_path / "handoff.md"
-    handoff.write_text("編集済み。検証から再開する。", encoding="utf-8")
-    original = f"未完了の検証を続ける\n引き継ぎ記録先: {handoff}（新規）"
-    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("codex", "first", "medium")])
-    async with _manager_with_fake("codex") as (manager, backend):
-        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-        first = await manager.start("execute", original, str(tmp_path))
-        predecessor = manager.sessions[first["session_id"]]
-        _complete(
-            predecessor,
-            message="過去の長い応答" * 10_000,
-            error={"codexErrorInfo": codex_resume_state.PRECOMPACT_HANDOFF},
-        )
-        previous = await manager.wait()
-        assert '"handoff_from":' in previous["next_action"]
-        response = await mcp_tools.start(handoff_from=predecessor.session_id)
-        successor = manager.sessions[response["session_id"]]
-        assert successor.session_id != predecessor.session_id and successor.cwd == predecessor.cwd
-        assert "過去の長い応答" not in successor.prompt
-        assert str(handoff) in successor.prompt and str(record_extractor) in successor.prompt
-        assert handoff.read_text(encoding="utf-8") == "編集済み。検証から再開する。"
-        assert len(backend.start_calls) == 2
-        _complete(successor, message="状態: completed\n結果: 残りの検証を実施")
-        result = await manager.wait()
-        assert (result["session_id"], result["agent_message"]) == (successor.session_id, successor.agent_message)
 
 
 @pytest.mark.asyncio

@@ -125,7 +125,6 @@ class SessionState:
     _progress_text: str = dataclasses.field(default="", repr=False)
     progress_items: dict[str, str] = dataclasses.field(default_factory=dict, repr=False)
     compaction_started_at_ms: dict[str, int] = dataclasses.field(default_factory=dict, repr=False)
-    codex_precompact_turn_id: str | None = dataclasses.field(default=None, repr=False)
     # Codex接続が購読した子孫thread。通知の振り分けと解放に使い、状態ファイルや再開記録へ射影しない。
     codex_subagent_thread_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
 

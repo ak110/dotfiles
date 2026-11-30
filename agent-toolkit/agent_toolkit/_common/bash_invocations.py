@@ -7,7 +7,7 @@ import functools
 import pathlib
 import re
 import shlex
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 
 from agent_toolkit._common.heredocs import heredoc_bodies, mask_heredoc_bodies
 from agent_toolkit._common.shell_segments import (
@@ -149,7 +149,7 @@ def _cached_bash_invocations(
 ) -> tuple[BashInvocation, ...]:
     token = _INCLUDE_UNKNOWN_EXECUTIONS.set(include_unknown)
     try:
-        tokens = _bash_tokens(mask_heredoc_bodies(command))
+        tokens = _bash_tokens(command)
         invocations, end = _bash_command_list(tokens, 0)
     except ValueError:
         return ()
@@ -217,30 +217,37 @@ def _resolve_path_variables(invocations: Sequence[BashInvocation]) -> Iterator[B
 
 
 def _bash_tokens(command: str) -> list[_BashToken]:
+    heredoc_substitutions = {
+        body.operator_start: tuple(source for _, source in _active_substitutions(command[body.start : body.end]))
+        for body in heredoc_bodies(command)
+        if body.expands
+    }
+    masked = mask_heredoc_bodies(command)
     tokens: list[_BashToken] = []
     index = 0
-    while index < len(command):
-        if command[index] in " \t\r":
+    while index < len(masked):
+        if masked[index] in " \t\r":
             index += 1
             continue
-        if command.startswith("\\\n", index):
+        if masked.startswith("\\\n", index):
             index += 2
             continue
-        if command[index] == "#":
-            end = command.find("\n", index)
-            index = len(command) if end < 0 else end
+        if masked[index] == "#":
+            end = masked.find("\n", index)
+            index = len(masked) if end < 0 else end
             continue
-        if command.startswith("((", index):
+        if masked.startswith("((", index):
             _, index = _bash_substitution(command, index)
             tokens.append(_BashToken(_UNKNOWN_BASH_WORD, known=False))
             continue
 
-        redirect = None if command[index : index + 2] in {"<(", ">("} else _BASH_REDIRECTION.match(command, index)
-        operator = next((value for value in _BASH_OPERATORS if command.startswith(value, index)), None)
+        redirect = None if masked[index : index + 2] in {"<(", ">("} else _BASH_REDIRECTION.match(masked, index)
+        operator = next((value for value in _BASH_OPERATORS if masked.startswith(value, index)), None)
         if redirect is not None or operator is not None:
             value = redirect.group() if redirect is not None else operator
             assert value is not None
-            tokens.append(_BashToken(value, operator=True))
+            nested = heredoc_substitutions.get(index + len(value) - len(value.lstrip("0123456789")), ()) if redirect else ()
+            tokens.append(_BashToken(value, operator=True, nested=nested))
             index += len(value)
             continue
         word, index = _bash_word(command, index)
@@ -363,9 +370,17 @@ def _bash_substitution(command: str, start: int) -> tuple[str | None, int]:
     opening, closing = ("{", "}") if parameter else ("(", ")")
     cursor = start + (1 if backtick else 2)
     body_start = cursor
+    heredoc_ends = (
+        {body_start + body.start: body_start + body.terminator_end for body in heredoc_bodies(command[body_start:])}
+        if not (backtick or parameter or arithmetic) and "<<" in command[body_start:]
+        else {}
+    )
     depth = 2 if arithmetic else 1
     quote: str | None = None
     while cursor < len(command):
+        if quote is None and (body_end := heredoc_ends.get(cursor, cursor)) > cursor:
+            cursor = body_end
+            continue
         char = command[cursor]
         if char == "\\" and quote != "'":
             cursor += 2
@@ -430,6 +445,7 @@ def _bash_command_list(
             current = []
             words = []
         redirects: list[tuple[str, _BashToken]] = []
+        heredoc_commands: list[BashInvocation] = []
         while index < len(tokens):
             token = tokens[index]
             if token.operator:
@@ -437,6 +453,7 @@ def _bash_command_list(
                     if index + 1 >= len(tokens) or tokens[index + 1].operator:
                         raise ValueError("リダイレクト先がない")
                     redirects.append((token.value, tokens[index + 1]))
+                    heredoc_commands.extend(_captured_invocations(token.nested))
                     index += 2
                     continue
                 break
@@ -461,6 +478,7 @@ def _bash_command_list(
             coprocess=coprocess,
         )
         current = [_inherit_bash_outputs(item, outputs, static_outputs, variable_outputs) for item in current]
+        current = [*heredoc_commands, *current]
         if conditional:
             current = [dataclasses.replace(item, assignments_definite=False) for item in current]
         inline_input = False
@@ -655,14 +673,12 @@ def _bash_word_invocations(words: Sequence[_BashToken]) -> list[BashInvocation]:
                 environment_assignments=tuple(values[:prefix]),
             )
         )
-    substitutions: list[BashInvocation] = []
-    for word in words:
-        for body in word.nested:
-            substitutions.extend(
-                _isolated_cwd_scope([dataclasses.replace(item, captured=True) for item in extract_bash_invocations(body)])
-            )
+    return [*_captured_invocations(body for word in words for body in word.nested), *result]
 
-    return [*substitutions, *result]
+
+def _captured_invocations(sources: Iterable[str]) -> Iterator[BashInvocation]:
+    for source in sources:
+        yield from _isolated_cwd_scope([dataclasses.replace(item, captured=True) for item in extract_bash_invocations(source)])
 
 
 def _isolated_cwd_scope(invocations: list[BashInvocation]) -> list[BashInvocation]:
@@ -719,8 +735,8 @@ def _inherit_bash_outputs(
     )
 
 
-def _active_substitutions(body: str) -> list[str]:
-    found: list[str] = []
+def _active_substitutions(body: str) -> Iterator[tuple[str, str]]:
+    body = re.sub(r"\\[^\n]|\\\n", lambda match: "" if match[0].endswith("\n") else match[0], body)
     index = 0
     while index < len(body):
         char = body[index]
@@ -729,29 +745,41 @@ def _active_substitutions(body: str) -> list[str]:
             continue
         if char == "`" or (body.startswith("$(", index) and not body.startswith("$((", index)):
             try:
-                _, end = _bash_substitution(body, index)
+                source, end = _bash_substitution(body, index)
             except ValueError:
                 line_end = body.find("\n", index)
                 end = len(body) if line_end < 0 else line_end
-            found.append(body[index:end])
+                source = ""
+            if source is not None:
+                yield body[index:end], source
             index = end
             continue
         index += 1
-    return found
 
 
 def heredoc_command_substitutions(command: str) -> list[str]:
-    found: list[str] = []
+    return list(dict.fromkeys(display for display, _ in _heredoc_substitutions(command)))
+
+
+def heredoc_substitution_commands(command: str) -> Iterator[str]:
+    return (source for _, source in _heredoc_substitutions(command) if source)
+
+
+def _heredoc_substitutions(command: str) -> Iterator[tuple[str, str]]:
+    if "<<" not in command:
+        return
     for body in heredoc_bodies(command):
         if body.expands:
-            found.extend(_active_substitutions(command[body.start : body.end]))
+            for display, source in _active_substitutions(command[body.start : body.end]):
+                yield display, source
+                if source:
+                    yield from _heredoc_substitutions(source)
     try:
-        tokens = _bash_tokens(mask_heredoc_bodies(command))
+        tokens = _bash_tokens(command)
     except ValueError:
         tokens = []
     for nested in _nested_shell_texts(tokens):
-        found.extend(heredoc_command_substitutions(nested))
-    return list(dict.fromkeys(found))
+        yield from _heredoc_substitutions(nested)
 
 
 def _nested_shell_texts(tokens: Sequence[_BashToken]) -> list[str]:

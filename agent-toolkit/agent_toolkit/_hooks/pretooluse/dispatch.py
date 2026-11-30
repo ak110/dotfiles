@@ -71,6 +71,7 @@ lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
+lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
 lazy from agent_toolkit._common.next_action import recover_from_failure
 lazy from agent_toolkit._common.session_state import read_state
@@ -305,7 +306,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         )
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
         prerequisite = completion_prerequisite(payload, session_id)
-        return Decision(allow=True, context=prerequisite, updated_input={"checked": True})
+        return Decision(allow=True, context=prerequisite, updated_input={"checked": True, "ready": prerequisite is None})
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:
         if tool_input.get("message") is not None:
@@ -348,7 +349,10 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             return shell
         if isinstance(command, str) and (message := check_shared_stash_creation(command)):
             shell = dataclasses.replace(shell, notices=(*shell.notices, message))
-        if isinstance(command, str) and _writes_model_settings(command):
+        if isinstance(command, str) and (
+            _writes_model_settings(command)
+            or any(_writes_model_settings(source, bash=True) for source in heredoc_substitution_commands(command))
+        ):
             if is_codex:
                 return Decision(
                     block="モデル・接続設定または一時指定を書き換えるには、変更内容と理由を伝え、"
@@ -428,8 +432,12 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
     return dataclasses.replace(launch, allow=True)
 
 
-def _writes_model_settings(command: str) -> bool:
-    segments = extract_execution_segments(command)
+def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
+    segments = (
+        [invocation.segment for invocation in extract_bash_invocations(command)]
+        if bash
+        else extract_execution_segments(command)
+    )
     for segment in segments:
         tokens = segment.tokens
         if not segment.resolved or not tokens or not is_atk_command(tokens) or tokens[1:2] != ("config",):

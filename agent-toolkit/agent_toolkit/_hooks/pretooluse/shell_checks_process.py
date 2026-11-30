@@ -7,7 +7,11 @@ import re
 import warnings
 lazy from collections.abc import Sequence
 
-lazy from agent_toolkit._common.bash_invocations import _bash_substitution, extract_bash_invocations
+lazy from agent_toolkit._common.bash_invocations import (
+    _bash_substitution,
+    extract_bash_invocations,
+    heredoc_substitution_commands,
+)
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments, split_bash_segments
 lazy from agent_toolkit._common.shell_tokens import split_words
 lazy from agent_toolkit._common.uv_arguments import is_python_token
@@ -220,22 +224,24 @@ def _check_bash_process_kill_by_pattern(command: str) -> str | None:
     許可リストへ戻さず、実行位置の列挙を直すこと。
     未知のラッパーへ語を独立した引数で渡す形は見逃すが、規範の保護が主であり、誤遮断を避けるため許容する。
     """
+    if any(_has_process_kill_command(source) for source in (command, *heredoc_substitution_commands(command))):
+        return _block_notice(
+            "blocked: パターン一致によるプロセス終了（`pkill`／`killall`）は、対象プロセスの所有を確認できないため禁止する。",
+            fix=(
+                "自身が起動しPIDで特定したプロセスに対して`kill <PID>`を使ってください。"
+                "遮断対象はコマンド名・起動引数・コマンド置換・変数展開したコマンド名・実行名の本文に限る。"
+                "検索・表示するだけなら、そのコマンドの引数へ語を移すか、`p[k]ill`のように文字クラスで書いてください。"
+            ),
+        )
+    return None
+
+
+def _has_process_kill_command(command: str) -> bool:
     segments = split_bash_segments(command)
     matching_segments = [segment for segment in segments if "pkill" in segment or "killall" in segment]
-    if not matching_segments:
-        return None
-
-    if not any(_has_unsafe_process_kill_match(segment) for segment in matching_segments) and not any(
-        _expands_command_name(segment) for segment in segments
-    ):
-        return None
-    return _block_notice(
-        "blocked: パターン一致によるプロセス終了（`pkill`／`killall`）は、対象プロセスの所有を確認できないため禁止する。",
-        fix=(
-            "自身が起動しPIDで特定したプロセスに対して`kill <PID>`を使ってください。"
-            "遮断対象はコマンド名・起動引数・コマンド置換・変数展開したコマンド名・実行名の本文に限る。"
-            "検索・表示するだけなら、そのコマンドの引数へ語を移すか、`p[k]ill`のように文字クラスで書いてください。"
-        ),
+    return bool(matching_segments) and (
+        any(_has_unsafe_process_kill_match(segment) for segment in matching_segments)
+        or any(_expands_command_name(segment) for segment in segments)
     )
 
 

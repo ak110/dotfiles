@@ -248,12 +248,6 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                     ]
                 }
             ],
-            "PreCompact": [
-                {
-                    "matcher": "auto",
-                    "hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "precompact" + subject.HOOK_FAILURE_SUFFIX}],
-                }
-            ],
             "Interrupt": [
                 {
                     "hooks": [
@@ -263,7 +257,7 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
             ],
         }
     }
-    assert len(generated_hooks["hooks"]) == 10
+    assert len(generated_hooks["hooks"]) == 9
     assert (
         generated_hooks["hooks"]["SubagentStart"][0]["hooks"][0]["command"]
         == _CODEX_HOOK_PREFIX + "rules_context_codex" + subject.HOOK_FAILURE_SUFFIX

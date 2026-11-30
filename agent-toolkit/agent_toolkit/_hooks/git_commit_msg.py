@@ -35,11 +35,11 @@ def _existing_hook(name: str, directory: pathlib.Path, original: dict[str, str])
     return path if path.resolve().parent != directory.resolve() and _executable_hook(path) else None
 
 
-def _forward_existing(name: str, arguments: list[str], directory: pathlib.Path, original: dict[str, str]) -> tuple[bool, int]:
+def _forward_existing(name: str, arguments: list[str], directory: pathlib.Path, original: dict[str, str]) -> int:
     path = _existing_hook(name, directory, original)
     if path is None:
-        return False, 0
-    return True, subprocess.run(  # noqa: S603
+        return 0
+    return subprocess.run(  # noqa: S603
         ["sh", "-c", 'exec "$@"', name, str(path), *arguments],  # noqa: S607
         env=original,
         check=False,
@@ -181,7 +181,7 @@ def has_agent_commit_context() -> bool:
 def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
     original = commit_hook_environment.original_environment(directory, os.environ)
     inherited_venv.restore_launch_environment(original)
-    _, status = _forward_existing(name, arguments, directory, original)
+    status = _forward_existing(name, arguments, directory, original)
     if status:
         return status
     if name == "reference-transaction" and arguments == ["committed"] and original.get(fixture_commit_scope.SCOPE_ENV):

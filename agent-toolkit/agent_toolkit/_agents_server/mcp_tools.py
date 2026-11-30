@@ -337,11 +337,12 @@ def relay_result(
 )
 async def send_to_user_preflight(
     checked: Annotated[bool, Field(description="PreToolUse専用。呼出元は指定しない。")] = False,
+    ready: Annotated[bool, Field(description="PreToolUse専用。未読・未回収がなければ真。")] = False,
 ) -> dict[str, Any]:
     caller = runtime_environment.current()
     if (_UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment)) or not checked:
         raise ValueError("完了報告の事前確認を証明できない。メイン会話でPreToolUseを有効にする。")
-    return {"ready": True}
+    return {"ready": ready}
 
 
 @mcp.tool(name="send_to_user", title="ユーザー画面への本文表示", annotations=ToolAnnotations(destructive_hint=False))
