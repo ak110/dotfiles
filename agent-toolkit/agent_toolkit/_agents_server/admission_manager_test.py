@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit._agents_server import admission, mcp_tools
 from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._agents_server.session_errors import ActionableTimeoutError
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import agents_server_support
 
@@ -44,6 +45,35 @@ async def test_public_start_waits_for_free_slot_and_reports_wait(
     assert len(backend.start_calls) == 1
     assert response["admission_wait_seconds"] >= admission.POLL_SECONDS
     assert response["admission_limit"].startswith("agents_concurrency=1")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation")
+async def test_send_message_timeout_waiting_for_slot_reports_not_delivered(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_root = tmp_path / "state"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state_root)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "1")
+    async with agents_server_support._manager_with_fake("claude") as (manager, backend):  # pylint: disable=protected-access
+        session = server_manager.SessionState("completed-send", str(tmp_path), engine="claude")
+        agents_server_support._complete(session)  # pylint: disable=protected-access
+        manager.sessions[session.session_id] = session
+        ticket = await admission.acquire("other", state_root=state_root)
+        try:
+            with pytest.raises(
+                ActionableTimeoutError, match="send_message timed out: completed-send; message was not delivered"
+            ) as raised:
+                await manager.send_message(session.session_id, "続行", timeout=0.5)
+            assert "`send_message`を再送できる" in raised.value.next_action
+            assert not backend.prompts
+            assert admission.observe(state_root).waiting == 0
+        finally:
+            ticket.release()
+
+        response = await manager.send_message(session.session_id, "続行")
+        assert response["delivery"] == "reply_started"
+        assert backend.send_calls == 1
 
 
 def test_resume_wait_is_recorded_in_last_action() -> None:
