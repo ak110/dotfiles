@@ -78,6 +78,20 @@ def test_agents_server_format_errors_pass_without_warning(operation: str, tool_i
     assert "warn:" not in messages
 
 
+def test_task_stop_without_identifiable_target_fails_open(tmp_path: pathlib.Path) -> None:
+    result = _run_after_skill_acquisition(
+        {
+            "tool_name": "TaskStop",
+            "tool_input": {"Action": "kill", "ConversationIds": ["conv-1"]},
+            "session_id": "task-stop-empty-targets",
+            "cwd": str(tmp_path),
+        },
+        env_overrides=_plan_file_state_env(tmp_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert not result.stdout or json.loads(result.stdout).get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
+
+
 @pytest.mark.parametrize(
     ("operation", "tool_input"),
     [
@@ -166,7 +180,7 @@ class TestTaskStopBlock:
         assert "再実行すると続行できる" not in reason
 
     def test_block_message_states_the_stop_conditions(self, state_dir: dict[str, str]) -> None:
-        reason = _denial_reason(self._invoke("task-stop-message", state_dir))
+        reason = _denial_reason(self._invoke("task-stop-message", state_dir, {"task_id": "unknown-task"}))
         assert "TaskStopの対象" in reason
         assert "バックグラウンドタスクの所有記録も停滞検知完了記録も無い" in reason
         assert "対象別の停滞検知完了記録を作成" in reason
@@ -174,13 +188,12 @@ class TestTaskStopBlock:
         assert "atk run-script record-stall-detection" in reason
 
     def test_block_message_states_user_intervention_handling(self, state_dir: dict[str, str]) -> None:
-        reason = _denial_reason(self._invoke("task-stop-message-route", state_dir))
+        reason = _denial_reason(self._invoke("task-stop-message-route", state_dir, {"task_id": "unknown-task"}))
         assert "ユーザーの介入では停止せず、採否を確定した差分を稼働中の担当へ追送してください" in reason
 
     @pytest.mark.parametrize(
         ("label", "tool_input"),
         [
-            ("empty", {}),
             ("task-id", {"task_id": "task-1"}),
             ("shell-id", {"shell_id": "shell-1"}),
         ],

@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 import typing
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
@@ -89,6 +89,8 @@ class ProbeContext:
     codex_providers: tuple[str, ...] = ()
     """Codexの候補で順に可用性を判定するprovider ID。空の場合はproviderを指定せず`config.toml`の通常設定に従う。"""
 
+    validate_environment: Callable[[Mapping[str, str], Mapping[str, str]], None] | None = None
+
 
 def _notify(context: ProbeContext, message: str, next_action: str | None = None) -> None:
     """判定の経過と失敗を呼び出し側の出力先へ送る。"""
@@ -139,11 +141,20 @@ def session_env(
 
 
 def resolve_specs(
-    *, rerun_action: str, raise_error: bool = False, model_type: str = "orchestrate"
+    *,
+    rerun_action: str,
+    raise_error: bool = False,
+    model_type: str = "orchestrate",
+    required_engine: str | None = None,
 ) -> list[tuple[str, str, str]]:
     key = f"{model_type}_model"
     try:
         candidates = _config.parse_unresolved_model_candidates(model_type)
+        if required_engine is not None and any(engine != required_engine for engine, _, _ in candidates):
+            raise _next_action.ActionableError(
+                "観測用run-skillの候補に、隔離先を実子へ引き継げないホストが含まれている",
+                next_action="試行用のモデル設定でClaude Codeの候補だけを指定する",
+            )
     except _next_action.ActionableError as error:
         message = f"{model_type}のモデル設定を読めません。{error}"
         if raise_error:
@@ -427,6 +438,8 @@ def _probe_candidate_owned(
                 connection = choices.require_first()
             connection = _connection.apply_current_settings(connection, role="orchestrator", env=env, cli=True)
             probe_env = _connection.connection_environment(probe_env, connection)
+            if context.validate_environment is not None:
+                context.validate_environment(env, probe_env)
             settings = _claude_settings.merge_settings(
                 None,
                 _connection.connection_overrides(connection),

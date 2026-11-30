@@ -558,6 +558,7 @@ async def test_session_detail_keeps_navigation_and_focus_in_view(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.timeout(45)
 @pytest.mark.cpu_limit(3.0, reason="Chromiumで4000件以上の表示・検索・リンク復元を操作する")
 async def test_long_session_can_search_jump_and_link_without_initially_rendering_all(screen_harness: _ScreenHarness) -> None:
     (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")

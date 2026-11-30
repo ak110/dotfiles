@@ -1,7 +1,5 @@
 import pathlib
 import re
-import tomllib
-from collections.abc import Sequence
 
 PLUGIN_PREFIX = "agent-" + "toolkit"
 SOURCE_SUFFIXES = frozenset({".json", ".md", ".py"})
@@ -28,20 +26,5 @@ def mentions_reference(text: str) -> bool:
     return any(pattern.search(text) for pattern in _PATTERNS)
 
 
-def is_reference_target(path: str, pyright_paths: Sequence[tuple[str, str]] = ()) -> bool:
-    target = pathlib.PurePosixPath(path)
-    return any(pattern.fullmatch(path) for pattern in _TARGET_PATTERNS) or any(
-        target.is_relative_to(pathlib.PurePosixPath(value)) for _, value in pyright_paths
-    )
-
-
-def pyright_literal_paths(pyproject_text: str) -> list[tuple[str, str]]:
-    config = tomllib.loads(pyproject_text).get("tool", {}).get("pyright", {})
-    paths: list[tuple[str, str]] = []
-    for key in ("exclude", "ignore"):
-        for value in config.get(key, []):
-            path = pathlib.PurePosixPath(value)
-            if path.is_absolute() or ".." in path.parts or any(mark in value for mark in "*?[]{}\\:"):
-                continue
-            paths.append((key, value))
-    return paths
+def is_reference_target(path: str) -> bool:
+    return any(pattern.fullmatch(path) for pattern in _TARGET_PATTERNS)

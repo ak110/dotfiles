@@ -15,7 +15,13 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._common import claude_connection, private_directory, reclaim_records, session_registry, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
-_RUN_ID_PATTERN = r"^[0-9a-f]{32}$"
+RUN_ID_ENV = "AGENT_TOOLKIT_RUN_SKILL_ID"
+ISOLATED_ID_PREFIX = "isolated-"
+_RUN_ID_PATTERN = r"^(?:isolated-)?[0-9a-f]{32}$"
+
+
+def is_isolated_id(value: object) -> bool:
+    return isinstance(value, str) and value.startswith(ISOLATED_ID_PREFIX)
 
 
 class StartupInput(pydantic.BaseModel):
@@ -49,13 +55,14 @@ class RunRecord(pydantic.BaseModel):
     remaining: Annotated[float, pydantic.Field(ge=0)]
     deadline: float | None = None
     weekly_slot: str | None = None
+    isolated_private_notes: pathlib.Path | None = None
     executor: session_registry.ProcessIdentity | None = None
     status: Literal["running", "interrupted", "completed"] = "interrupted"
 
 
 def _path(run_id: str) -> pathlib.Path:
     if re.fullmatch(_RUN_ID_PATTERN, run_id) is None:
-        raise ValueError("実行識別子はrun-skillが出力した32文字の小文字16進数で指定する")
+        raise ValueError("実行識別子はrun-skillが出力した値を指定する")
     return state_paths.state_dir() / "run-skill" / "runs" / f"{run_id}.json"
 
 
@@ -72,13 +79,17 @@ def load(run_id: str) -> RunRecord:
         raise ValueError("保存された実行識別子または絶対パスが不正")
     if record.log_path.parent != state_paths.state_dir() / "run-skill" or record.log_path.suffix != ".log":
         raise ValueError("保存されたログのパスがrun-skillの領域外")
+    notes = record.isolated_private_notes
+    if is_isolated_id(run_id) != (notes is not None) or (notes is not None and not notes.is_absolute()):
+        raise ValueError("観測用run-skillの保存先の記録が不正")
     return record
 
 
 def save(record: RunRecord) -> None:
     path = _path(record.input.run_id)
     path.parent.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
-    atomic_write(path, record.model_dump_json() + "\n", fsync=True)
+    exclude = {"isolated_private_notes"} if record.isolated_private_notes is None else None
+    atomic_write(path, record.model_dump_json(exclude=exclude) + "\n", fsync=True)
 
 
 def mark_completed(run_id: str) -> None:
@@ -145,6 +156,7 @@ class RecordWriter:
 
     def attach(self, executor: session_registry.ProcessIdentity | None) -> None:
         with self._lock:
+            self._check_isolated_record()
             self.record = self.record.model_copy(update={"executor": executor})
             save(self.record)
 
@@ -152,11 +164,13 @@ class RecordWriter:
         with self._lock:
             if self.record.executor != executor or self.record.status != "running":
                 return
+            self._check_isolated_record()
             self.record = self.record.model_copy(update={"session_id": identifier})
             save(self.record)
 
     def finish(self, remaining: float, *, completed: bool) -> None:
         with self._lock:
+            self._check_isolated_record()
             executor = self.record.executor
             if executor is not None and (executor.exists() or reclaim_records.pending(executor.pid, executor.create_time)):
                 # 終了処理が失敗して旧CLIか回収待ちの子孫が残る場合は、次のresumeにもPID世代と元deadlineを渡す。
@@ -173,3 +187,8 @@ class RecordWriter:
                 }
             )
             save(self.record)
+
+    def _check_isolated_record(self) -> None:
+        notes = self.record.isolated_private_notes
+        if notes is not None and load(self.record.input.run_id).isolated_private_notes != notes:
+            raise ValueError("観測用run-skillの実行記録が起動時の指定と一致しない")

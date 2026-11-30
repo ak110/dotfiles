@@ -63,6 +63,11 @@ def _add_wi_add_parser(sub: Any) -> None:
         ),
     )
     add.add_argument(
+        "--force",
+        action="store_true",
+        help="--draft-baseの基点が取得済みの宛先refと一致しない場合に、警告にして基点のまま保存する。",
+    )
+    add.add_argument(
         "--dry-run",
         action="store_true",
         help=(
@@ -185,27 +190,22 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     start_processing.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="*",
-        help="処理開始するAWIまたはUWIのファイル名。--allと併用せず、個別指定では1個以上を指定する。",
+        nargs="+",
+        help="処理開始するAWIまたはUWIのファイル名。1個以上を指定する。",
     ).completer = _inbox_filename_completer  # type: ignore[attr-defined]
-    _arguments.add_bulk_transition_args(start_processing, action_label="処理開始")
     _arguments.add_target_repo_arg(
         start_processing,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
+        help_extra="指定時はfrontmatterと一致するか検証する。",
         multiple=True,
     )
     start_processing.set_defaults(subparser=start_processing)
-
-    take_over = _atk_help.add_command(sub, "take-over", **_atk_help.HELP["atk wi take-over"])
-    take_over.add_argument("filenames", metavar="FILENAME", nargs="+", help="担当を引き継ぐprocessingのファイル名")
-    take_over.add_argument("--reason", help="引き継ぎの理由（別ホストでは前の担当が停止したことを確認した方法が必須）")
 
     hold = _atk_help.add_command(sub, "hold", **_atk_help.HELP["atk wi hold"])
     hold.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="*",
-        help="保留するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
+        nargs="+",
+        help="保留するファイル名。1個以上を指定する。",
     ).completer = _holdable_filename_completer
     hold.add_argument(
         "--state",
@@ -214,13 +214,11 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help=(
             "終了した項目、またはエージェント環境で処理中の項目を保留する場合に指定する。"
             "省略時はinboxまたはprocessingから保留する。ただしエージェント環境ではprocessingの項目を保留せず失敗する。"
-            "--allとは併用できない。"
         ),
     )
-    _arguments.add_bulk_transition_args(hold, action_label="保留")
     _arguments.add_target_repo_arg(
         hold,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
+        help_extra="指定時はfrontmatterと一致するか検証する。",
         multiple=True,
     )
     hold.set_defaults(subparser=hold)
@@ -229,13 +227,12 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     unhold.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="*",
-        help="保留を解除するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
+        nargs="+",
+        help="保留を解除するファイル名。1個以上を指定する。",
     ).completer = _hold_filename_completer
-    _arguments.add_bulk_transition_args(unhold, action_label="保留解除")
     _arguments.add_target_repo_arg(
         unhold,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
+        help_extra="指定時はfrontmatterと一致するか検証する。",
         multiple=True,
     )
     unhold.set_defaults(subparser=unhold)
@@ -244,8 +241,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     return_to_inbox.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="*",
-        help="差し戻すファイル名。--allと併用せず、個別指定では1個以上を指定する。",
+        nargs="+",
+        help="差し戻すファイル名。1個以上を指定する。",
     ).completer = _returnable_filename_completer  # type: ignore[attr-defined]
     return_to_inbox.add_argument(
         "--cooldown-days",
@@ -258,12 +255,11 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         "--state",
         choices=(_wi_constants.WI_STATE_REJECTED, _wi_constants.WI_STATE_ADOPTED),
         default=None,
-        help="adoptedまたはrejectedから差し戻す場合に指定する。省略時はprocessingから差し戻す。--allとは併用できない。",
+        help="adoptedまたはrejectedから差し戻す場合に指定する。省略時はprocessingから差し戻す。",
     )
-    _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
     _arguments.add_target_repo_arg(
         return_to_inbox,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
+        help_extra="指定時はfrontmatterと一致するか検証する。",
         multiple=True,
     )
     return_to_inbox.set_defaults(subparser=return_to_inbox)
@@ -274,8 +270,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     reject.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="*",
-        help="不採用とするファイル名。--allと併用せず、個別指定では1個以上を指定する。",
+        nargs="+",
+        help="不採用とするファイル名。1個以上を指定する。",
     ).completer = _active_filename_completer  # type: ignore[attr-defined]
     _arguments.add_note_args(
         reject,
@@ -295,20 +291,16 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     reject.add_argument(
         "--skip-push",
         action="store_true",
-        help="管理リポジトリへのpushを省略する（担当の確認が不要な連続操作の中間だけ）。共有先がある担当付きの項目をエージェントが終了する場合は指定できない。",
+        help="管理リポジトリへのpushを省略する。",
     )
     reject.add_argument(
         "--if-inbox",
         action="store_true",
-        help=(
-            "pull後も全対象がinboxにある場合だけ不採用とし、processingへ移った対象があれば全体を変更しない。"
-            "--allとは併用できない。"
-        ),
+        help=("pull後も全対象がinboxにある場合だけ不採用とし、processingへ移った対象があれば全体を変更しない。"),
     )
-    _arguments.add_bulk_transition_args(reject, action_label="不採用")
     _arguments.add_target_repo_arg(
         reject,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
+        help_extra="指定時はfrontmatterと一致するか検証する。",
         multiple=True,
     )
     reject.set_defaults(subparser=reject)
@@ -317,15 +309,14 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     rm.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="*",
-        help="削除するファイル名。--allと併用せず、個別削除では1個以上を指定する。",
+        nargs="+",
+        help="削除するファイル名。1個以上を指定する。",
     ).completer = _removable_filename_completer  # type: ignore[attr-defined]
-    _arguments.add_bulk_transition_args(rm, action_label="削除")
     rm.add_argument(
         "--state",
         choices=_wi_constants.WI_STATES,
         default=None,
-        help="個別削除で探索する状態を明示する。--allとは併用できない。",
+        help="個別削除で探索する状態を明示する。",
     )
     rm.add_argument(
         "--force",
@@ -338,7 +329,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     _arguments.add_target_repo_arg(
         rm,
-        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は削除対象を限定する。",
+        help_extra="指定時はfrontmatterと一致するか検証する。",
         multiple=True,
     )
     rm.set_defaults(subparser=rm)
@@ -347,12 +338,14 @@ def _add_mq_transition_parsers(sub: Any) -> None:
 def _add_mq_edit_parsers(sub: Any) -> None:
     effect = _atk_help.add_command(sub, "effect-check", **_atk_help.HELP["atk wi effect-check"])
     effect.add_argument("filenames", metavar="FILENAME", nargs="+", help="効果を記録する採用済みAWIのファイル名（1件以上）")
-    effect.add_argument("--worktree", required=True, help="対応commitの変更ファイルを確かめる対象リポジトリの作業ツリー")
+    effect.add_argument(
+        "--worktree", help="対応commitの変更ファイルを確かめる対象リポジトリの作業ツリー。省略時はカレントディレクトリ。"
+    )
     effect.add_argument("--file", help="対応commitで変更したリポジトリ相対パス。省略時は作業項目の全体へ判定を記録する。")
     effect.add_argument(
         "--verdict", required=True, choices=("pending", "confirmed", "insufficient", "not_required"), help="効果の判定"
     )
-    effect.add_argument("--checked-on", required=True, help="判定日（YYYY-MM-DD）")
+    effect.add_argument("--checked-on", help="判定日（YYYY-MM-DD）。省略時は実行日（ローカル日付）。")
     effect.add_argument("--review-record", required=True, help="判定した振り返りの記録位置")
     effect.add_argument("--corrective-awi", help="効果不足の是正先AWIの保存済みファイル名")
     effect.add_argument("--reason", help="判定の理由（pending・not_requiredでは必須）")
@@ -410,7 +403,6 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         action="store_true",
         help=(
             "計画を作る時点で詳細化したAWIの本文を保存し、詳細化済みの印（frontmatterのdetailed: true）を付ける。"
-            "processingの項目への保存は、エージェント環境でも、処理中の担当（processing_owner）と同じ会話からだけ受け付ける。"
             "--body-fileとの併用が必須で、--append・--cooldown-untilとは併用できない。UWIには指定できない。"
         ),
     )
@@ -419,7 +411,6 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         action="store_true",
         help=(
             "FILENAMEと--body-fileによる本文置換を保存と同じ検証にかけ、保存せずに結果を返す。"
-            "processingの初回の詳細化（--detail）は担当でない会話からも検証できる。担当の制限は保存時に適用する。"
             "private-notesとremoteを変えない。--append・--cooldown-untilとは併用できない。"
         ),
     )

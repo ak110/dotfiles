@@ -23,6 +23,7 @@ import os
 import subprocess
 
 from agent_toolkit._hooks.notice import formatter
+lazy from agent_toolkit._atk import run_skill_isolation, run_skill_state
 lazy from agent_toolkit._atk.wi import add as _wi_add
 lazy from agent_toolkit._common import delegated_session as _delegated_session
 lazy from agent_toolkit._common import mcp_environment as _mcp_environment
@@ -52,15 +53,20 @@ _EVIDENCE_DELIVERY_FAILED = "画面の証拠を引き渡せなかった:"
 
 def _run_target(environ: dict[str, str] | os._Environ[str]) -> tuple[str, str] | None:
     run_id = environ.get(RUN_ID_ENV)
-    if not run_id:
-        return None
     try:
         startup = json.loads(environ.get(_mcp_environment.SESSION_START_INPUT_ENV) or "")
     except ValueError:
-        return None
-    skill = startup.get("skill") if isinstance(startup, dict) else None
+        startup = None
+    if not isinstance(startup, dict):
+        return (run_id, "") if run_id and run_skill_state.is_isolated_id(run_id) else None
+    if not run_id:
+        identifier = startup.get("run_id")
+        if not isinstance(identifier, str) or not run_skill_state.is_isolated_id(identifier):
+            return None
+        run_id = identifier
+    skill = startup.get("skill")
     if not isinstance(skill, str) or not skill:
-        return None
+        return (run_id, "") if run_skill_state.is_isolated_id(run_id) else None
     arguments = startup.get("arguments")
     return run_id, _skill_modes.invocation_scope(skill, arguments if isinstance(arguments, str) else None)
 
@@ -85,7 +91,17 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
 
     try:
-        saved = _wi_add.has_synced_run_report(_private_notes.default_private_notes(), run_id=run_id, scope=scope)
+        notes = run_skill_isolation.report_destination(_private_notes.default_private_notes())
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        append_stop_log(session_id, "run_skill_report_check_error", {"error": str(error)})
+        return "notify_user", _notice(
+            "観測用の`run-skill`の保存先を確認できない。",
+            tag="warn",
+            removable_cause=True,
+            fix="報告を保存せず、起動元で実行記録と隔離環境を確認してください。",
+        )
+    try:
+        saved = _wi_add.has_synced_run_report(notes, run_id=run_id, scope=scope)
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         append_stop_log(session_id, "run_skill_report_check_error", {"error": f"{type(error).__name__}: {error}"})
         saved = False

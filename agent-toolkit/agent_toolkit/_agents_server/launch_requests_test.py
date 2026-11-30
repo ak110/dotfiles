@@ -168,7 +168,7 @@ async def test_start_rejects_undeclared_input_name(monkeypatch: pytest.MonkeyPat
     manager.start.assert_not_awaited()
 
 
-@pytest.mark.parametrize("role", ["exec", "repository-process", "add-wi"])
+@pytest.mark.parametrize("role", ["exec", "add-wi"])
 @pytest.mark.parametrize("defect", ["missing", "undeclared"])
 @pytest.mark.parametrize("placement", ["current", "alternate", "unresolved", "sectionless"])
 @pytest.mark.asyncio
@@ -180,11 +180,8 @@ async def test_start_input_rejection_points_to_owning_contract(
     root = source
     contract_relative = {
         "exec": pathlib.Path("skills/atk-mode/roles/exec.parent.md"),
-        "repository-process": pathlib.Path("skills/atk-mode/playbooks/process-wi-all-repos.md"),
         "add-wi": pathlib.Path("skills/atk-mode/roles/add-wi.parent.md"),
     }[role]
-    if placement == "sectionless" and role == "repository-process":
-        pytest.skip("手順書の契約は`起動対象:`の直前の見出しを示し、入力節の選択を使わない")
     role_relative = task_documents.require_role_document(source, role).relative_to(source)
     if placement != "current":
         root = tmp_path / "other-plugin"
@@ -206,18 +203,9 @@ async def test_start_input_rejection_points_to_owning_contract(
                 target.write_text(text, encoding="utf-8")
     document = root / role_relative
     params = _observed_input_params(document.name, tmp_path)
-    if role == "repository-process":
-        for removed in ("ownership_record", "ownership_token"):
-            params.pop(removed, None)
-    missing_name = {"exec": "担当種別", "repository-process": "引き継ぎ記録先", "add-wi": "投入する要求"}[role]
+    missing_name = {"exec": "担当種別", "add-wi": "投入する要求"}[role]
     if defect == "missing":
         params.pop(missing_name)
-        if role == "repository-process":
-            # この役割の必須項目は記録先だけなので、自動補完も失敗した拒否を観測する。
-            def unavailable_handoff(*_args: object, **_kwargs: object) -> None:
-                return None
-
-            monkeypatch.setattr(launch_requests, "_default_handoff_path", unavailable_handoff)
     else:
         params["宣言外の項目"] = "補足"
     backend = TaskManager(start=AsyncMock())
@@ -239,7 +227,7 @@ async def test_start_input_rejection_points_to_owning_contract(
             assert "入力を説明するH2節" in message
     else:
         contract = root / contract_relative
-        heading = {"exec": "入力", "repository-process": "リポジトリ担当の起動と受領", "add-wi": "入力"}[role]
+        heading = {"exec": "入力", "add-wi": "入力"}[role]
         assert f"`{contract}`「{heading}」" in message
         assert missing_name in contract.read_text(encoding="utf-8")
     backend.start.assert_not_awaited()

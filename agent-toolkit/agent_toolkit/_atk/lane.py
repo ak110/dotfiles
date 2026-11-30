@@ -69,6 +69,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument("--session-id", help="所有session。省略すると実行環境から解決する。")
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
     delete_parser.add_argument("--session-id", help="回収する所有session。省略すると実行環境から解決する。")
+    delete_parser.add_argument("--lane", help="回収する1本のlane-NN。省略すると所有sessionの全登録を回収する。")
     delete_parser.add_argument("--list", action="store_true", help="全sessionの登録と前回結果を読み、削除しない。")
     delete_parser.add_argument("--repo", type=pathlib.Path, help="登録外資源を調べる対象。回収時は統合先worktreeを指定する。")
     delete_parser.add_argument(
@@ -82,8 +83,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="所有登録の絶対パス。")
     integrate_parser.add_argument("--reviewed-head", required=True, help="受理済みレビュー対象HEAD。")
-    integrate_parser.add_argument("--target-worktree", type=pathlib.Path, required=True, help="統合先worktreeの絶対パス。")
-    integrate_parser.add_argument("--target-branch", required=True, help="所有記録と同じ統合先branch。")
+    integrate_parser.add_argument(
+        "--target-worktree", type=pathlib.Path, help="統合先worktreeの絶対パス。省略すると所有登録のrepoを使う。"
+    )
+    integrate_parser.add_argument(
+        "--target-branch", help="統合先branch。省略すると所有登録のbase_branchを使う。指定時は所有登録と同じ値にする。"
+    )
     integrate_parser.add_argument(
         "--manifest",
         type=pathlib.Path,
@@ -91,11 +96,10 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "JSONのplans/wisは{name,commands:[argv,...]}の順序付き配列、verificationはargv配列。"
             "任意のverification_recordsは同じHEAD・argv・cwd・実行条件で成功した実行記録JSONの絶対パス配列。"
-            "計画なしはplans:[]とhandoff:ABS。保存済みplansはcommands:[]とsaved:ABS、延期wisはcommands:[]。"
+            "計画なしはplans:[]。保存済みplansはcommands:[]とsaved:ABS、延期wisはcommands:[]。"
             "lane_started_atは最初のレーン開始時刻（時差付きISO 8601）。plans/wisのargvの"
             "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}と{{expand-file:ABS}}を確定値で展開する。"
             "実装なしのplans/wisにはno_merge:trueを指定する。"
-            "adoptを含むwisの行にはcommit_record:ABSで計画か引き継ぎ記録Markdownを指定する。"
         ),
     )
     integrate_parser.add_argument("--no-merge", action="store_true", help="Gitを変更せず計画保存・WI終了だけ行う。")
@@ -178,8 +182,15 @@ def dispatch(args: argparse.Namespace) -> int:
             if repo is not None:
                 repo = repo.resolve()
                 base = base or _lane_records.git(repo, "symbolic-ref", "--short", "HEAD")
-            result = _lane_cleanup.cleanup_session(session_id, retire_integrated=retire or finished_session)
-            if repo is not None and base is not None:
+            only = None
+            if args.lane:
+                if not _lane_records.LANE.fullmatch(args.lane):
+                    raise ValueError("レーンはlane-NNで指定する")
+                only = _lane_records.session_directory(session_id) / f"{args.lane}.json"
+                if not only.is_file():
+                    raise ValueError(f"指定したレーンの登録が無い: {args.lane}")
+            result = _lane_cleanup.cleanup_session(session_id, only=only, retire_integrated=retire or finished_session)
+            if repo is not None and base is not None and only is None:
                 result["orphans"] = _lane_cleanup.cleanup_orphans(repo, f"refs/heads/{base}", caller)
                 if result.get("result_path"):
                     _lane_records.save(pathlib.Path(result["result_path"]), result)

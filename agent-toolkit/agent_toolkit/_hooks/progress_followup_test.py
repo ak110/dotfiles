@@ -51,38 +51,6 @@ def test_transfer_reconciles_contract_decision_with_end_and_receipt(tmp_path):
     assert "根拠未確認" in details()[0]
 
 
-def test_repository_transfer_uses_the_existing_work_contract_and_each_receipt(tmp_path):
-    decision = tmp_path / "work-contract.md"
-    decision.write_text(
-        "## 完遂事項\n\n- repo-dotfiles-2を終了し、引き継ぎ記録の未完WIで直営レーンを起動する。\n",
-        encoding="utf-8",
-    )
-    target = "github.com/example/foo"
-    previous = "prior-session"
-    items = {(target, "20261129-022850-001.md"), (target, "20261129-022850-002.md")}
-    assigned = progress_evidence.Assignments(
-        complete=True,
-        live_sessions=frozenset({previous}),
-        repository_sessions={"repo-dotfiles-2": {previous}},
-        pending_by_parent={previous: items},
-    )
-
-    def inspect():
-        return progress_self_check.transfers(tmp_path, assigned, frozenset({target}), 3600.0, frozenset(items))
-
-    assert "旧担当が稼働中" in inspect()[0]
-    assigned.live_sessions = frozenset()
-    assert "終了・実受領の根拠未確認" in inspect()[0]
-    assigned.terminal_sessions.add(previous)
-    assert "移管未実行" in inspect()[0] and "実受領を未確認2件" in inspect()[0]
-    assigned.direct_selection.add(min(items))
-    assert "起動受付後の受領待ち1件" in inspect()[0]
-    assigned.direct_receipts.add(min(items))
-    assert "実受領を未確認1件" in inspect()[0]
-    assigned.direct_receipts.update(items)
-    assert not inspect()
-
-
 def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
     names = tuple(f"20261129-000000-{index:03}.md" for index in range(1, 8))
     target = "github.com/example/foo"
@@ -105,6 +73,25 @@ def test_elapsed_uses_wi_clock_and_adoption_history_for_same_target(tmp_path):
     result = progress_self_check.time_overruns(snapshot, starts, {(target, names[4]): 3200.0, (target, names[5]): 1.0}, 4000.0)
     assert result == (((names[4], 800.0, 600.0, 3, True), (names[5], 3999.0, 600.0, 3, True)), (names[6],))
     assert progress_self_check.time_overruns(snapshot, None, {}, 4000.0) is None
+
+
+def test_overrun_warning_lists_only_the_top_wis(tmp_path, monkeypatch):
+    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    names = [f"20261129-022850-{index:03}.md" for index in range(1, 21)]
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: progress_evidence.Assignments(complete=True))
+    overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(names))
+    monkeypatch.setattr(progress_self_check, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
+    scope = RepositorySnapshot(
+        repo,
+        tuple((Path(name), repo.key, "", "processing", "awi") for name in names),
+        ReadinessResult(),
+        tmp_path,
+    )
+    result = progress_self_check._point_text("fixture", ProgressWiSnapshot((), (scope,), (repo,)), 90000.0, {})
+    assert result.count("見込み超過（") == progress_self_check._OVERRUN_LISTED
+    assert names[-1] in result
+    assert names[0] not in result
+    assert "見込み超過は計20件" in result
 
 
 def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp_path, monkeypatch):

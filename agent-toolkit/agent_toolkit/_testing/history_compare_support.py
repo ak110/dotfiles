@@ -48,34 +48,6 @@ def _compare(repo: pathlib.Path, output: pathlib.Path, operation: str, bases: tu
     return raised.value.code
 
 
-def _rewrite_records(
-    repo: pathlib.Path, previous: str, mapping: pathlib.Path, plan: pathlib.Path, *handoffs: pathlib.Path
-) -> int:
-    argv = [
-        "run-script",
-        "plan-rewrite",
-        "--",
-        "--worktree",
-        str(repo),
-        "--previous-head",
-        previous,
-        "--rewrite-map",
-        str(mapping),
-        "--completed-step",
-        "履歴検収",
-        "--result",
-        "公開対応表を消費",
-        "--plan",
-        str(plan),
-    ]
-    for handoff in handoffs:
-        argv.extend(("--handoff", str(handoff)))
-    with pytest.raises(SystemExit) as ended:
-        atk.main(argv)
-    assert isinstance(ended.value.code, int)
-    return ended.value.code
-
-
 def _commit_files(repo: pathlib.Path, files: dict[str, str], subject: str) -> str:
     for filename, text in files.items():
         (repo / filename).write_text(text, encoding="utf-8")

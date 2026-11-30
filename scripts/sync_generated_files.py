@@ -42,7 +42,6 @@ RETURN_TARGETS = (
     ("bulk-replace-review", "skills/atk-mode/roles/bulk-replace-review.parent.md", "一括置換後レビューの返却契約", 2),
     ("usability-review", "skills/atk-mode/roles/usability-review.parent.md", "ユーザビリティレビューの返却契約", 2),
     ("session-termination", "skills/atk-mode/roles/session-termination.parent.md", "公開担当の返却契約", 2),
-    ("repository-process", "skills/atk-mode/playbooks/process-wi-all-repos.md", "リポジトリ担当の返却契約", 3),
 )
 
 

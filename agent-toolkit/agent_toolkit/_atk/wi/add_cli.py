@@ -88,6 +88,7 @@ def cmd_add(
     home: pathlib.Path,
     *,
     matches_submit_bindings: Callable[[object, str], bool],
+    prepare_storage: Callable[[], pathlib.Path] | None = None,
 ) -> None:
     body_files = getattr(args, "body_file", None)
     hold = bool(getattr(args, "hold", False))
@@ -166,7 +167,9 @@ def cmd_add(
                     "起草の基点は宛先worktreeを指定したAWIで使う",
                     next_action="--target-repoに宛先のworktreeを指定して、同じ原稿と基点で再実行する",
                 )
-            draft_basis = _add_drafts.DraftBasis(target_repo, local_worktree, draft[0], draft[1])
+            draft_basis = _add_drafts.DraftBasis(
+                target_repo, local_worktree, draft[0], draft[1], force=getattr(args, "force", False)
+            )
             draft_basis.verify(commit_branch)
             target_commit = draft_basis.oid
         else:
@@ -304,6 +307,8 @@ def cmd_add(
             detailed=detailed,
             origin_reviews=tuple(getattr(args, "origin_review", None) or ()),
             agent_cli=is_agent_environment(),
+            prepare_storage=prepare_storage,
+            home=home,
         )
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)

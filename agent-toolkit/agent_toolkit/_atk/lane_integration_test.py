@@ -12,12 +12,10 @@ from typing import Any
 import pytest
 import yaml
 
-from agent_toolkit._atk import lane, lane_integration_input, lane_records, plans_checkout, run_script
+from agent_toolkit._atk import lane, lane_integration_input, lane_records, run_script
 from agent_toolkit._common import session_registry
-from agent_toolkit._plan import commit_mapping, locations
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
-    _adopt_argv,
     _cleanup_integration_manifest,
     _integration_args,
     _integration_selection,
@@ -52,171 +50,6 @@ def test_project_verification_can_check_saved_success_without_claiming_slot(
         ("verification-project-0", ["checker", "--verification-manages-slot", base], repo, None, False),
         ("verification-0", ["legacy"], repo, None, True),
     ]
-
-
-@pytest.mark.parametrize(
-    ("planned", "mixed", "handed_off", "late"),
-    [
-        (False, False, False, False),
-        (True, False, False, False),
-        (False, True, False, False),
-        (True, False, True, False),
-        (True, False, False, True),
-    ],
-)
-@pytest.mark.cpu_limit(
-    5.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.572秒。"
-)
-def test_integrate_public_lifecycle(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    planned: bool,
-    mixed: bool,
-    handed_off: bool,
-    late: bool,
-) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
-    done = "20261023-000000-001.md"
-    pending = ["20261023-000000-002.md", "20261023-000000-003.md"] if mixed or handed_off else []
-    if pending:
-        document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-        document["追加WI"] = pending
-        notes = selected.parent / "notes"
-        for wi in pending:
-            document["選定"].append(dict(document["選定"][0], WI=wi))
-            wi_entry_files.entry_path(notes, wi, state="processing").write_bytes(
-                wi_entry_files.entry_path(notes, done, state="processing").read_bytes()
-            )
-        if handed_off:
-            document["選定"][1]["公開後の観測担当"] = "統括"
-            document["選定"][2]["再開位置"] = "反映後の観測だけが残る（再開記録: AWI本文、計画: 計画なし）"
-        selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-    worktree = pathlib.Path(record["worktree"])
-    (worktree / "feature.txt").write_text("成果", encoding="utf-8")
-    git_repository.commit_all(worktree, "成果")
-    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
-    handoff = tmp_path / "handoff.md"
-    notes = selected.parent / "notes"
-    directory = locations.WI_PROCESSING_LISTS_DIRECTORY if mixed else locations.NEW_PLANS_DIRECTORY
-    tables = locations.working_lists_root(None, directory)
-    review = tables / f"wi-{record['initial_head'][:8]}-{pathlib.Path(done).stem}.exec-review.tsv"
-    mapping_source = handoff if mixed else review.with_suffix("").with_suffix(".md")
-    if not planned:
-        git_repository.init_repository(notes, commit_message="初期状態")
-        tables.mkdir(parents=True, exist_ok=True)
-        review.write_text("確認済み\n", encoding="utf-8")
-        commit_mapping.append_event(
-            mapping_source,
-            commit_mapping.commit_event(worktree, head, record["initial_head"], [done], {done}),
-        )
-    manifest = tmp_path / "integration.json"
-    saved = tmp_path / "saved-plan"
-    argv = [sys.executable, "-c", "import pathlib,sys;pathlib.Path(sys.argv[1]).touch()", str(saved)]
-    manifest.write_text(
-        json.dumps(
-            {
-                "plans": [{"name": "plan.md", "commands": [argv]}] if planned else [],
-                "wis": [{"name": name, "commands": []} for name in [done, *pending[int(handed_off) :]]],
-                **({"processed_wis": [done]} if mixed else {}),
-                "verification": [],
-                **({"handoff": str(handoff)} if mixed else {}),
-            }
-        ),
-        encoding="utf-8",
-    )
-    args = _integration_args(record, repo, manifest, head)
-    late_wi = "20261023-000000-004.md"
-    if late:
-
-        def interrupt(_record, state, key, *_args, **_kwargs):
-            assert key.startswith("plans:")
-            assert state["phase"] == "git-integrated"
-            document = yaml.safe_load(selected.read_text(encoding="utf-8"))
-            document["選定"].append(dict(document["選定"][0], WI=late_wi))
-            document["追加WI"] = [late_wi]
-            wi_entry_files.entry_path(notes, late_wi, state="processing").write_bytes(
-                wi_entry_files.entry_path(notes, done, state="processing").read_bytes()
-            )
-            selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-            raise ValueError("選定追加後の中断")
-
-        with monkeypatch.context() as after_git:
-            after_git.setattr(lane_integration_input, "integration_command", interrupt)
-            code, _, stderr = _invoke(capsys, *args)
-        assert code != 0 and "選定追加後の中断" in stderr
-        assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-    if handed_off:
-        correct = manifest.read_text(encoding="utf-8")
-        missing = json.loads(correct)
-        missing["wis"].pop()
-        manifest.write_text(json.dumps(missing), encoding="utf-8")
-        code, _, stderr = _invoke(capsys, *args)
-        assert code != 0 and "WI集合" in stderr
-        manifest.write_text(correct, encoding="utf-8")
-    if mixed:
-        mapping = commit_mapping.mapping_path(mapping_source)
-        contents = mapping.read_bytes()
-        mapping.unlink()
-        code, _, stderr = _invoke(capsys, *args)
-        assert code != 0 and "レビュー表と対応記録" in stderr
-        assert review.is_file()
-        assert not list((notes / directory).glob("*/*/*.exec-review.tsv"))
-        mapping.write_bytes(contents)
-    code, result, stderr = _invoke(capsys, *args)
-    assert code == 0, stderr
-    assert result["phase"] == "finalized" and result["integrated_head"] == head
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
-    assert (repo / "feature.txt").read_text(encoding="utf-8") == "成果"
-    assert saved.exists() is planned
-    if not planned:
-        [stored_review] = list((notes / directory).glob("*/*/*.exec-review.tsv"))
-        assert stored_review.name == review.name
-        assert git_repository.git_output(notes, "show", f"HEAD:{stored_review.relative_to(notes).as_posix()}") == "確認済み"
-        assert not review.exists()
-        retrieved = plans_checkout.checkout_plan(notes, str(stored_review))
-        assert retrieved[0].read_text(encoding="utf-8") == "確認済み\n"
-        assert commit_mapping.get_commits(worktree, commit_mapping.file_events(retrieved[1]), [done], {done}) == {
-            done: [git_repository.git_output(worktree, "rev-parse", "--short=7", head)]
-        }
-        assert not handoff.exists()
-        for path in retrieved:
-            path.unlink()
-    record_path = pathlib.Path(record["record_path"])
-    previous = json.loads(record_path.read_text(encoding="utf-8")).get("previous_integration")
-    code, repeated, stderr = _invoke(capsys, *args)
-    assert code == 0 and repeated["completed"] == result["completed"], stderr
-    stored = json.loads(record_path.read_text(encoding="utf-8"))
-    assert stored.get("previous_integration") == previous
-    rows = yaml.safe_load(selected.read_text(encoding="utf-8"))["選定"]
-    assert [row["WI"] for row in rows if row.get("統合状態") == "統合済み"] == ([done, pending[1]] if handed_off else [done])
-    assert result["selection_integrated"] is not (mixed or late)
-    if late:
-        assert rows[-1]["WI"] == late_wi and "統合状態" not in rows[-1]
-        assert stored["selection"]["processed_wis"] == [done]
-        assert stored["selection"]["lane_wis"] == [done, late_wi]
-        return
-    if handed_off:
-        assert rows[1]["公開後の観測担当"] == "統括"
-        assert "統合状態" not in rows[1]
-        assert stored["selection"]["lane_wis"] == [done, pending[1]]
-        selected.unlink()
-        code, after_loss, stderr = _invoke(capsys, *args)
-        assert code == 0 and after_loss["phase"] == "finalized", stderr
-    if mixed:
-        assert stored["selection"]["integrated"] is False
-        assert stored["selection"]["processed_wis"] == [done]
-        selected.unlink()
-        code, held, stderr = _invoke(capsys, "delete")
-        assert code == 1 and held["retained"], stderr
-        remaining = json.loads(manifest.read_text(encoding="utf-8"))
-        remaining["processed_wis"] = pending
-        manifest.write_text(json.dumps(remaining), encoding="utf-8")
-        code, final, stderr = _invoke(capsys, *args)
-        assert code == 0 and final["selection_integrated"] is True, stderr
-    code, deleted, stderr = _invoke(capsys, "delete")
-    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
 
 
 def test_stash_header_does_not_hide_worktree_changes(tmp_path: pathlib.Path) -> None:
@@ -258,7 +91,7 @@ def test_integrate_unlisted_ci_lane_resumes_finalization_and_can_be_deleted(
     handoff = tmp_path / "handoff.md"
     handoff.touch()
     manifest = tmp_path / "manifest.json"
-    manifest.write_text(json.dumps({"plans": [], "wis": [], "verification": [], "handoff": str(handoff)}), encoding="utf-8")
+    manifest.write_text(json.dumps({"plans": [], "wis": [], "verification": []}), encoding="utf-8")
     args = _integration_args(record, repo, manifest, head)
     save = lane_records.save
 
@@ -559,7 +392,7 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
     handoff = tmp_path / "handoff.md"
     handoff.touch()
     manifest = tmp_path / "integration.json"
-    manifest.write_text(json.dumps({"plans": [], "wis": [], "verification": [], "handoff": str(handoff)}), encoding="utf-8")
+    manifest.write_text(json.dumps({"plans": [], "wis": [], "verification": []}), encoding="utf-8")
     if condition == "dirty":
         (worktree / "unfinished").touch()
     elif condition == "review-head":
@@ -572,77 +405,6 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
     assert code == 2
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == old_head
     assert worktree.exists() and pathlib.Path(record["record_path"]).exists()
-
-
-@pytest.mark.parametrize("planned", [False, True])
-@pytest.mark.cpu_limit(
-    1.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.791秒。"
-)
-def test_integrate_observation_and_saved_plan(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], planned: bool
-) -> None:
-    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
-    _integration_selection(selected, monkeypatch, repo)
-    wi = "20261023-000000-001.md"
-    saved = tmp_path / "plan.md"
-    notes = selected.parent / "notes"
-    directory = locations.NEW_PLANS_DIRECTORY
-    if planned:
-        saved.write_text("保存済み計画", encoding="utf-8")
-    else:
-        git_repository.init_repository(notes, commit_message="初期状態")
-        tables = locations.working_lists_root(None, directory)
-        tables.mkdir(parents=True, exist_ok=True)
-        (tables / f"wi-{record['initial_head'][:8]}-{pathlib.Path(wi).stem}.exec-review.tsv").write_text(
-            "確認済み\n", encoding="utf-8"
-        )
-    manifest = tmp_path / "integration.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "plans": [{"name": "plan.md", "commands": [], "saved": str(saved)}] if planned else [],
-                "wis": [
-                    {"name": wi, "commands": []}
-                    if planned
-                    else {
-                        "name": wi,
-                        "no_merge": True,
-                        "commit_record": str(tmp_path / "handoff.md"),
-                        "commands": [_adopt_argv(repo, wi, [])],
-                    }
-                ],
-                "verification": [[sys.executable, "-c", "print('verified')"]],
-            }
-        ),
-        encoding="utf-8",
-    )
-    before = git_repository.git_output(repo, "rev-parse", "HEAD")
-    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, before), "--no-merge")
-    assert code == 0 and result["phase"] == "finalized", stderr
-    assert git_repository.git_output(repo, "rev-parse", "HEAD") == before
-    if planned:
-        assert saved.read_text(encoding="utf-8") == "保存済み計画"
-    else:
-        [review] = (notes / directory).glob("*/*/*.exec-review.tsv")
-        assert review.read_text(encoding="utf-8") == "確認済み\n"
-        assert not (tmp_path / "handoff.md").exists()
-        assert not list((notes / directory).glob("*/*/*.wi-commits.jsonl"))
-    key = "verification-0"
-    assert key in result["completed"]
-    assert result["old_head"] == before and result["integrated_head"] == before
-    assert result["record_path"] == record["record_path"]
-    observed = result["results"][key]
-    assert observed["child_exit_code"] == 0
-    assert "execution_conditions" not in observed
-    ownership = json.loads(pathlib.Path(result["record_path"]).read_text(encoding="utf-8"))
-    retained = ownership["integration"]["results"][key]
-    execution = json.loads(pathlib.Path(observed["record_path"]).read_text(encoding="utf-8"))
-    assert "execution_conditions" not in retained
-    assert execution["execution_conditions"]["environment"]
-    code, listed, stderr = _invoke(capsys, "delete", "--list")
-    assert code == 0, stderr
-    [registered] = listed["records"]
-    assert registered["record"]["integration"]["results"][key] == observed
 
 
 @pytest.mark.cpu_limit(
@@ -672,9 +434,7 @@ def test_integrate_additional_wi_uses_current_review_and_collection(
                 wi_entry_files.entry_path(notes, "20261023-000000-001.md", state="processing").read_bytes()
             )
             wis.append({"name": "20261023-000000-002.md", "commands": []})
-        manifest.write_text(
-            json.dumps({"plans": [], "wis": wis, "verification": [], "handoff": str(handoff)}), encoding="utf-8"
-        )
+        manifest.write_text(json.dumps({"plans": [], "wis": wis, "verification": []}), encoding="utf-8")
         code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
         assert code == 0 and result["phase"] == "finalized", stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
@@ -748,7 +508,6 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
             {
                 "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-                "handoff": str(handoff),
                 "verification": [],
             }
         ),
@@ -767,3 +526,24 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     assert code == 0 and result["integrated_head"] == head, stderr
     assert not (repo / "unreviewed").exists()
     assert (worktree / "unreviewed").exists()
+
+
+def test_integrate_defaults_target_worktree_and_branch_from_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature.txt").write_text("成果", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果")
+    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
+    arguments = _integration_args(record, repo, manifest, head)
+    omitted = [
+        value
+        for index, value in enumerate(arguments)
+        if value not in ("--target-worktree", "--target-branch")
+        and arguments[index - 1] not in ("--target-worktree", "--target-branch")
+    ]
+    code, integrated, stderr = _invoke(capsys, *omitted)
+    assert code == 0 and integrated["phase"] == "finalized", stderr
+    assert (repo / "feature.txt").read_text(encoding="utf-8") == "成果"

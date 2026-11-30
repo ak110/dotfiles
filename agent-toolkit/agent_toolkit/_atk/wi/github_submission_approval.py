@@ -7,7 +7,6 @@ import re
 from agent_toolkit._atk.wi import add, alerts, entries, frontmatter
 from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED, WI_STATE_REJECTED, WI_TYPE_AWI
 from agent_toolkit._atk.wi.github_submission import ACCEPT_CHOICE, DECLINE_CHOICE, SOURCE, canonical_source
-from agent_toolkit._atk.wi.processing_owner import KEY as PROCESSING_OWNER_KEY
 
 _SUBMISSION_PATH = re.compile(r"https://(github\.com/[^/]+/[^/]+)/(issues|pull)/([1-9][0-9]{0,18})")
 
@@ -53,7 +52,6 @@ def apply(
         ):
             changed.append(str(entries.entry_path(private_notes, name).relative_to(private_notes)))
     metadata["state"] = state
-    metadata.pop(PROCESSING_OWNER_KEY, None)
     lines = [f"- 採否: {state}", f"- 処理日時: {now.astimezone().isoformat(timespec='seconds')}"]
     frontmatter.write_entry_text(path, frontmatter.serialize_frontmatter(metadata, entries.append_result_lines(body, lines)))
     return changed

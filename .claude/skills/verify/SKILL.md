@@ -148,5 +148,10 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
   隔離した一時rootの使用量とは無関係のため、機能の失敗と区別する。
 - ホームを隔離する。
   取得・保存はホーム配下の新旧の作業先を読み書きする。
-- 委譲を起動する機能（`atk agents`、`atk run-skill`、`atk wi process-loop`）は隔離したホームに資格情報が無いため対象外とする。
+- この隔離環境には資格情報を入れず、実認証での委譲起動は合成CLIの試験と分ける。
+  実認証で`atk run-skill`を観測する場合は、LinuxのClaude Codeで試行専用のHOME・ホスト設定・XDG状態・cwdを使う。
+  同じ試行領域にある別のキューを`--isolated-private-notes <別のGitキュー>`で指定する。
+  信頼設定やSessionStart・Stopの書き込みが起きない方法で子を起動・終了し、子の`atk config get private_notes`が指定先と一致することを確かめる。
+  そのGitで`remote get-url --all <remote>`と`remote get-url --push --all <remote>`を読み、取得先と送信先が試行内のローカルGitだと確かめる。
+  実際の子で書き込みなしに確かめられない場合は、保存を伴う試行を始めない。
 - Windowsの`atk.cmd`は対象外とする。

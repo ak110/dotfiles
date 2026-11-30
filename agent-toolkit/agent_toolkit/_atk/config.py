@@ -124,7 +124,17 @@ def resolved_settings(home: pathlib.Path, *, read_only: bool = False) -> dict[st
     }
 
 
+def _warn_private_notes_typo() -> None:
+    wrong_private_notes = _config_settings.config_env_name("private_notes")
+    if wrong_private_notes in runtime_environment.environment():
+        _outcome.report_warning(
+            f"{wrong_private_notes}は保存先の指定に使われません",
+            next_action=f"{_private_notes.PRIVATE_NOTES_ENV}を使い、`atk config get private_notes`で保存先を確認してください",
+        )
+
+
 def _setting_paths(home: pathlib.Path) -> dict[str, str]:
+    _warn_private_notes_typo()
     # Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。
     return {
         "config_dir": str(_config_settings.config_dir()),

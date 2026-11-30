@@ -165,7 +165,6 @@ async def test_start_reads_legacy_launch_kind_line(monkeypatch: pytest.MonkeyPat
         "external-write-review.subagent.md",
         "lane-integration.subagent.md",
         "reader-fit-review.subagent.md",
-        "repository-process.subagent.md",
         "session-termination.subagent.md",
     ],
 )
@@ -174,11 +173,6 @@ def test_observed_delegation_prompts_include_required_inputs(task_name: str, tmp
     extra_params = _observed_input_params(task_name, tmp_path)
     if task_name == "exec-review.subagent.md":
         _prepare_exec_review_plan(tmp_path)
-    if task_name == "repository-process.subagent.md":
-        with pytest.raises(ActionableError, match="ownership_record"):
-            launch_requests._validate_required_prompt_inputs(task_document, extra_params)
-        del extra_params["ownership_record"]
-        del extra_params["ownership_token"]
 
     assert launch_requests._validate_required_prompt_inputs(task_document, extra_params) is None
 

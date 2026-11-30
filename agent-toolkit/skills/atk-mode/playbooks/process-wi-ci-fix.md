@@ -82,7 +82,7 @@ push、監視、証拠の保存は`agent-toolkit:atk-mode/playbooks/publish.md`�
 
 ## 検証またはCIの失敗
 
-公開を直接実行するメイン・リポジトリ担当と、`agent-toolkit:atk-mode/roles/session-termination.subagent.md`の公開担当が、全体検証かCIの失敗を受けた時の手順である。
+公開を直接実行するメインと、`agent-toolkit:atk-mode/roles/session-termination.subagent.md`の公開担当が、全体検証かCIの失敗を受けた時の手順である。
 
 1. 最初に観測した失敗から、CIの成功か本工程の終了までを1つの修正系列として扱う。
    `agent-basics:bugfix`に従い、本書「修正commitが必要なCI失敗を修正するエージェント」の7項目のCI記録を持つ。

@@ -110,7 +110,6 @@ def _manifest(path: pathlib.Path, lane_id: str, *, verification: list[list[str]]
                 "plans": [],
                 "wis": [{"name": wi, "commands": wi_commands if index == 0 else []} for index, wi in enumerate(_WIS[lane_id])],
                 "verification": verification,
-                "handoff": str(handoff),
             }
         ),
         encoding="utf-8",

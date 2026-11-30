@@ -126,6 +126,7 @@ def _violations(source: str, modules: dict[str, dict[str, str]] | None = None) -
     return violations
 
 
+@pytest.mark.timeout(30)
 @pytest.mark.cpu_limit(
     13.75,
     reason=(

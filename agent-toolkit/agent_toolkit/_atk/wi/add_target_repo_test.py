@@ -16,6 +16,7 @@ from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.effect_check_test import _sync_workers as _sync_workers
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import private_notes
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
 from agent_toolkit._testing.git_fakes import fake_git_worktree_remote_response as _fake_git_worktree_remote_response
@@ -24,6 +25,109 @@ from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import write_awi
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    "destination", ["default", "explicit", "uninitialized", "symlink", "worktree", "clone", "clone-default", "separate"]
+)
+def test_run_skill_invalid_report_checks_queue_before_any_save(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], destination: str
+) -> None:
+    monkeypatch.delenv("AGENT_TOOLKIT_PRIVATE_NOTES")
+    normal = tmp_path / "private-notes"
+    notes = private_notes.implicit_private_notes(tmp_path) if destination == "uninitialized" else normal
+    cases = tmp_path / "cases"
+    cases.mkdir()
+    remote = cases / "remote.git"
+    if destination != "uninitialized":
+        git_repository.init_bare_repository(remote)
+        git_repository.init_repository(normal, origin=str(remote), initial_branch="main", commit_message="initial")
+        git_repository.run_git(normal, "push", "-u", "origin", "main")
+    if destination == "symlink":
+        notes = cases / "alias"
+        try:
+            notes.symlink_to(normal, target_is_directory=True)
+        except OSError:
+            pytest.skip("ディレクトリのsymlinkを作成できない")
+    elif destination == "worktree":
+        notes = cases / "worktree"
+        git_repository.run_git(normal, "worktree", "add", "-b", "other", str(notes))
+    elif destination in {"clone", "clone-default"}:
+        notes = cases / "clone"
+        origin = remote if destination == "clone" else normal
+        git_repository.run_git(cases, "clone", origin.as_uri(), str(notes))
+    elif destination == "separate":
+        notes = git_repository.init_repository(cases / "isolated", commit_message="initial")
+    if destination not in {"default", "uninitialized"}:
+        monkeypatch.setenv(private_notes.PRIVATE_NOTES_ENV, str(notes))
+    first = cases / "first.md"
+    first.write_text("# 報告: 通常の報告\n", encoding="utf-8")
+    second = cases / "second.md"
+    second.write_text(
+        "---\nsource: run-skill\ntarget_repo: https://ExAmPle.InVaLiD./owner/repo.git\n---\n# 報告: 合成報告\n",
+        encoding="utf-8",
+    )
+
+    def snapshot(repo: pathlib.Path) -> tuple:
+        if not repo.exists():
+            return ()
+        return (
+            git_repository.git_output(repo, "show-ref"),
+            git_repository.git_output(repo, "ls-files", "--stage"),
+            git_repository.git_output(repo, "status", "--porcelain"),
+            (repo / ".git/info/exclude").read_bytes() if (repo / ".git/info/exclude").is_file() else None,
+        )
+
+    before = snapshot(normal), snapshot(notes)
+    with pytest.raises(SystemExit) as saved:
+        atk.main(
+            [
+                "wi",
+                "add",
+                "--type=uwi",
+                "--question-type=report",
+                "--target-repo=example.test/owner/repo",
+                "--scope=sample",
+                "--body-file",
+                str(first),
+                "--body-file",
+                str(second),
+            ],
+            home=tmp_path,
+            now=_FIXED_DT,
+        )
+    assert saved.value.code == (0 if destination == "separate" else 1)
+    if destination == "separate":
+        assert len(list(notes.glob("2024/*/*.md"))) == 2
+        assert snapshot(normal) == before[0]
+    else:
+        assert ".invalid宛て" in capsys.readouterr().err
+        assert (snapshot(normal), snapshot(notes)) == before
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    ("host", "source", "kind"),
+    [
+        ("example.test", "run-skill", "report"),
+        ("localhost", "run-skill", "report"),
+        ("unregistered.example.com", "run-skill", "report"),
+        ("example.invalid", "human", "report"),
+        ("example.invalid", "run-skill", "yes-no"),
+    ],
+)
+def test_run_skill_invalid_guard_preserves_other_wi(host: str, source: str, kind: str) -> None:
+    notes = git_repository.init_repository(pathlib.Path.home() / "private-notes", commit_message="initial")
+    assert add_module.add_entries(
+        notes,
+        messages=["# 報告: 対照\n"],
+        target_repo=f"{host}/owner/repo",
+        source=source,
+        now=_FIXED_DT,
+        entry_type=WI_TYPE_UWI,
+        question_type=kind,
+    )
 
 
 class TestAddOrderEditorFirst:

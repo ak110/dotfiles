@@ -54,8 +54,8 @@ Claude Codeの`Agent`ツールの委譲先でスキルが使えるかは確か�
 - `~/.claude/CLAUDE.md`は、Claudeの各起動区分へはユーザー設定の読み込み元から、Codexのエージェントへは`playbooks/host-codex.md`「Claude Code向けに配置された規範の読込」から届く。
 - Antigravityのメインと委譲先は、`~/.gemini/GEMINI.md`と作業ディレクトリの`AGENTS.md`も読む。
 - OpenCodeの委譲先でプロジェクト規範が必要な時は、必要な本文を依頼文へ含める。
-- `atk wi process-loop`が対話CLIで起動する統括はメインの列、統括が`agents_server`で起動するリポジトリ担当は`task`・`delegate`の列の配送を受ける。
-  リポジトリ担当の対象リポジトリでのメインとしての責務は、`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「担当の役割」が定める。
+- `atk wi process-loop`が対話CLIで起動する統括はメインの列の配送を受ける。
+  統括の複数対象での責務は、`agent-toolkit:atk-mode/playbooks/process-wi-all-repos.md`「担当の役割」が定める。
 - プロジェクト規範の自動読み込みの行は実機の観測による。
 
 ## スキルの実装

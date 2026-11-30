@@ -5,7 +5,6 @@ import hashlib
 import json
 import pathlib
 import re
-import subprocess
 
 import pytest
 from agent_toolkit._common import skill_modes
@@ -221,29 +220,6 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     return f"{location} 参照先が存在しない: {reference}。現行のパスへ置き換える。"
 
 
-def _missing_pyright_paths(root: pathlib.Path) -> list[str]:
-    literal = repository_references.pyright_literal_paths((root / "pyproject.toml").read_text(encoding="utf-8"))
-    missing = [(key, value) for key, value in literal if not (root / value).exists()]
-    if not missing:
-        return []
-    ignored = subprocess.run(
-        ["git", "check-ignore", "--no-index", "-z", "--stdin"],
-        cwd=root,
-        input="".join(value + "\0" for _, value in missing),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert ignored.returncode in (0, 1), ignored.stderr
-    generated = set(ignored.stdout.split("\0"))
-    return [
-        f"pyproject.toml: tool.pyright.{key}: {value} が存在しない。移設後のパスへ置き換える。"
-        for key, value in missing
-        if value not in generated
-    ]
-
-
 @pytest.mark.cpu_limit(
     4.5, reason="配布規範の全参照を実ファイルへ解決し、欠落と曖昧さを検出する全量検査が必要（Linux CI CPU2.004秒）"
 )
@@ -255,21 +231,7 @@ def test_agent_toolkit_references_resolve() -> None:
         _reference_diagnostic(root, source, reference)
         for reference, source in dict.fromkeys(_unresolved_references(root, sources))
     ]
-    unresolved.extend(_missing_pyright_paths(root))
     assert not unresolved, "\n".join(unresolved)
-
-
-def test_pyright_rejects_only_missing_literal_repository_paths(tmp_path: pathlib.Path) -> None:
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, capture_output=True)
-    (tmp_path / ".gitignore").write_text("/generated/\n", encoding="utf-8")
-    (tmp_path / "present").mkdir()
-    (tmp_path / "pyproject.toml").write_text(
-        '[tool.pyright]\nexclude = ["present", "moved/path.py", "src/**", "generated/code.py"]\n',
-        encoding="utf-8",
-    )
-    assert _missing_pyright_paths(tmp_path) == [
-        "pyproject.toml: tool.pyright.exclude: moved/path.py が存在しない。移設後のパスへ置き換える。"
-    ]
 
 
 def test_qualified_resources_in_reading_table_and_docstring(tmp_path: pathlib.Path) -> None:

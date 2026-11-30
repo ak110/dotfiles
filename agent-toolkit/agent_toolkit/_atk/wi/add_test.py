@@ -88,8 +88,14 @@ def test_draft_base_is_checked_on_dry_run_and_add(tmp_path, capsys, monkeypatch,
     if case == "advanced":
         git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", older)
         assert add([]) == 1
-        assert "起草の基点が取得済みの宛先refと一致しない" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert "起草の基点が取得済みの宛先refと一致しない" in err
+        assert "--force" in err
         assert not tuple(notes.rglob("*.md"))
+        assert add(["--force"]) == 0
+        assert "起草の基点が取得済みの宛先refと一致しない" in capsys.readouterr().err
+        (saved,) = notes.rglob("*.md")
+        assert f"target_commit: {base}" in saved.read_text(encoding="utf-8")
     else:
         assert add([]) == 0
         (saved,) = notes.rglob("*.md")

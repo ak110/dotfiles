@@ -13,7 +13,7 @@ import uuid
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk import usage_limit_policy, usage_refresh
+from agent_toolkit._atk import run_skill_isolation, usage_limit_policy, usage_refresh
 from agent_toolkit._atk.run_skill_progress import Progress
 from agent_toolkit._common import antigravity_cli as _antigravity
 from agent_toolkit._common import automated_prompt as _automated_prompt
@@ -83,6 +83,9 @@ def run_locked(
 ) -> int:
     """ロックを取得した状態で候補を選び、子セッションを実行する。"""
     record = _run_state.load(args.run_id) if getattr(args, "resume_record", None) is not None else None
+    notes: pathlib.Path | None = getattr(args, "isolated_private_notes", None)
+    if record is not None and record.isolated_private_notes != notes:
+        raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
     remaining = float(args.timeout)
     scope = skill_modes.invocation_scope(args.skill, args.args)
     requires_weekly_result = scope in weekly_work.REQUIRED_RESULT_SCOPES
@@ -114,8 +117,10 @@ def run_locked(
             _orchestrator.PROCESS_LOOP_SESSION_ID_ENV,
         )
     )
-    run_id = getattr(args, "run_id", None) or uuid.uuid4().hex
-    env["AGENT_TOOLKIT_RUN_SKILL_ID"] = run_id
+    run_id = getattr(args, "run_id", None) or ((_run_state.ISOLATED_ID_PREFIX if notes else "") + uuid.uuid4().hex)
+    env[_run_state.RUN_ID_ENV] = run_id
+    if notes is not None:
+        env.update(run_skill_isolation.child_environment(notes))
     if requires_weekly_result:
         args.run_id = run_id
     if getattr(args, "work_dir", None) is not None:
@@ -145,6 +150,7 @@ def run_locked(
         record_wait=record_wait,
         notify=notify,
         claude_connection=record.connection if record is not None else None,
+        validate_environment=run_skill_isolation.check_launch_environment if notes is not None else None,
     )
     if record is not None and record.engine == "claude" and getattr(args, "resume_usage_limited", False):
         orchestrator, model, effort, provider, connection = record.engine, record.model, record.effort, None, record.connection
@@ -253,10 +259,15 @@ def run_locked(
                 "connection": connection,
                 "remaining": remaining,
                 "weekly_slot": slot,
+                "isolated_private_notes": notes,
             }
         )
     )
     while True:
+        if notes is not None:
+            run_skill_isolation.validate_queue(notes)
+            if record is not None and _run_state.load(run_id).isolated_private_notes != notes:
+                raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
         output = _SessionOutput()
 
         def completed(current: _SessionOutput = output) -> bool:
@@ -280,6 +291,8 @@ def run_locked(
             launch_argv = argv
             if orchestrator == "claude" and connection is not None:
                 launch_env = _connection.connection_environment(launch_env, connection)
+                if notes is not None:
+                    run_skill_isolation.check_launch_environment(env, launch_env)
                 settings = _claude_settings.merge_settings(
                     None,
                     _connection.connection_overrides(connection),
@@ -344,6 +357,7 @@ def run_locked(
                 scope=scope,
                 executor=executor,
                 allow_connection_switch=allow_connection_switch,
+                **({"isolated_private_notes": notes} if notes is not None else {}),
             )
         remaining = writer.record.remaining
         code = output.exit_code
@@ -376,6 +390,10 @@ def run_locked(
             _outcome.report_failure("元の実行の時間予算が残っていない", next_action=f"ログ{log_path}で未完了作業を確認する")
             return TIMEOUT_EXIT_CODE
         usage_limit = output.usage_limit
+        if notes is not None:
+            record = _run_state.load(run_id)
+            if record.isolated_private_notes != notes:
+                raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
         alternatives = (
             tuple(
                 item

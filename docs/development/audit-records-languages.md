@@ -35,7 +35,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
   同記録はLinuxで`sys.platform`による`msvcrt`と`fcntl`の分岐importを抑止なしで解析し、`msvcrt`だけに診断1件が出たと報告している。
   今回の文書追随では同じ解析を再実行していない
 - 観測した版数: pylint 4.1.3、astroid 4.3.4
-- 再検証手段: 同じ分岐importを一時Pythonファイルへ保存し、対象プロジェクトの`uv run --frozen pyfltr run --commands=pylint --no-fix <絶対パス>`で解析する。
+- 再検証手段: 同じ分岐importを一時Pythonファイルへ保存し、`uv run --frozen pylint --disable=all --enable=import-error <絶対パス>`で解析する。
   Windowsでは`fcntl`側の診断を対照取得する。
   pylintの`checkers/imports.py`にある`_ignore_import_failure`がOS分岐を除外しないことも確認する
 

@@ -27,7 +27,6 @@ def _cleanup_integration_manifest(tmp_path: pathlib.Path, *, handoff_text: str) 
                 "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
                 "verification": [],
-                "handoff": str(handoff),
             }
         ),
         encoding="utf-8",
@@ -76,39 +75,6 @@ def _plan_operation(capsys: pytest.CaptureFixture[str], script: str, *arguments:
     observed = capsys.readouterr()
     assert ended.value.code == expected, observed.err
     return observed.out, observed.err
-
-
-def _record_wi_commit(
-    capsys: pytest.CaptureFixture[str],
-    handoff: pathlib.Path,
-    worktree: pathlib.Path,
-    wi: str,
-    commit: str,
-    previous_head: str,
-    *,
-    step: str,
-    result: str,
-) -> None:
-    _plan_operation(
-        capsys,
-        "plan-progress",
-        str(handoff),
-        "--worktree",
-        str(worktree),
-        "--handoff",
-        "--allowed-awi",
-        wi,
-        "--awi",
-        wi,
-        "--commit",
-        commit,
-        "--previous-head",
-        previous_head,
-        "--completed-step",
-        step,
-        "--result",
-        result,
-    )
 
 
 def _adopt_argv(repo: pathlib.Path, wi: str, commits: list[str], *, note_file: str | None = None) -> list[str]:
@@ -187,7 +153,6 @@ def prepare_lane_verification(
                 "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
                 "verification": [verification_argv],
-                "handoff": str(handoff),
             }
         ),
         encoding="utf-8",
@@ -211,7 +176,6 @@ def _write_empty_finalization_manifest(tmp_path: pathlib.Path) -> pathlib.Path:
             {
                 "plans": [],
                 "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-                "handoff": str(handoff),
                 "verification": [[sys.executable, "-c", "pass"]],
             }
         ),
@@ -226,7 +190,6 @@ def _merged_integration(
     capsys: pytest.CaptureFixture[str],
     *,
     failed: bool = False,
-    record_commits: bool = False,
 ) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, dict[str, Any], dict[str, Any]]:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
@@ -237,22 +200,10 @@ def _merged_integration(
     git_repository.commit_all(repo, "先行統合")
     handoff = tmp_path / "handoff.md"
     handoff.touch()
-    if record_commits:
-        _record_wi_commit(
-            capsys,
-            handoff,
-            worktree,
-            "20261023-000000-001.md",
-            reviewed,
-            git_repository.git_output(worktree, "rev-parse", "HEAD^"),
-            step="実装",
-            result="元のWI対応を記録",
-        )
     manifest = tmp_path / "integration.json"
     value: dict[str, Any] = {
         "plans": [],
         "wis": [{"name": "20261023-000000-001.md", "commands": []}],
-        "handoff": str(handoff),
         "verification": [[sys.executable, "-c", "raise SystemExit(3)" if failed else "pass"]],
     }
     manifest.write_text(json.dumps(value), encoding="utf-8")
@@ -376,9 +327,7 @@ def _finalization_manifest(tmp_path: pathlib.Path, **extra: Any) -> pathlib.Path
     handoff.write_text("検収済み採否", encoding="utf-8")
     manifest = tmp_path / "integration.json"
     manifest.write_text(
-        json.dumps(
-            {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], "handoff": str(handoff), **extra}
-        ),
+        json.dumps({"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], **extra}),
         encoding="utf-8",
     )
     return manifest

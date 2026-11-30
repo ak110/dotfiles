@@ -73,16 +73,6 @@ def _prepare_undetermined_cause(notes: pathlib.Path, monkeypatch: pytest.MonkeyP
     return "fb-001.md", "編集後\n\n| 項目 | 内容 |\n| --- | --- |\n| 直接的原因 | 調査中 |\n"
 
 
-def _prepare_processing(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
-    monkeypatch.setenv("AI_AGENT", "1")
-    processing = notes / "2026" / "10"
-    processing.mkdir(parents=True, exist_ok=True)
-    (processing / "fb-001.md").write_text(
-        "---\nstate: processing\ntarget_repo: github.com/example/foo\ntype: awi\n---\n\n編集前\n", encoding="utf-8"
-    )
-    return "fb-001.md", "編集後"
-
-
 def _prepare_legacy_body(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
     monkeypatch.setenv("AI_AGENT", "1")
     _write_awi_file(notes, "fb-001.md", body="必須節を持たない旧書式の本文", source="test")

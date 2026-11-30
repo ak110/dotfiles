@@ -66,7 +66,7 @@
 | --- | --- |
 | 公開工程を直接実行する前 | [公開担当の操作](session-termination.subagent.md)の「入力」から「延期adoptの終了」までと出力の公開結果 |
 
-1. 常駐では統括が対象ごとに公開担当を起動し、リポジトリ担当は実装と統合を続ける。
+1. 常駐では統括が対象ごとに公開担当を起動し、他のレーンの実装と統合を並行して続ける。
    手動の単回実行は、計画と既決のbump判断を保ってメインが直接実行することを通常とする。
    公開担当への委譲は`agent-toolkit:atk-mode/playbooks/delegation.md`「要否判定」に従う（既決のbumpの判断を引き継ぐ）。
 2. 直接実行では、`agent-toolkit:atk-mode/roles/session-termination.subagent.md`「入力」から「延期adoptの終了」までの手順と読み込みの条件を自分へ適用する。
@@ -98,8 +98,6 @@
 <!-- 生成元: skills/atk-mode/roles/session-termination.subagent.md「出力」。手動編集しない。 -->
 ## 公開担当の返却契約
 
-CI修正が必要なら、pushしたcommit・失敗job・診断・CI記録・残る監視と延期adoptを保存し、共通形式の`状態: incomplete`で統括へ返す。
-失敗したcommitの公開を完了扱いにせず、通常のレーンで修正を統合して次のpushへ入れ、同じ担当でCIの確認を再開する。
 成功時は次の固有形式のみを返す。
 
 ```text
@@ -114,17 +112,34 @@ CIの結果: <CI成功|CI定義なし|CI実行対象外。後二者は共通判�
 延期後にadoptしたAWI: <実際にadoptしたAWIファイル名のJSON文字列配列。反映後の新プロセスでしか観測できない条件が残る項目と、観測が完成条件を満たさなかった項目を含めない。無い場合は[]>
 ```
 
+CIの失敗が確定し、統括による修正手配が必要な場合は、次の形式で返す。
+失敗したcommitの公開は完了扱いにしない。
+
+```text
+続行できない区分: owner_input
+続行できない理由: CIの失敗が確定し、統括による修正手配が必要
+CIの結果: CI修正待ち
+CIで検証したcommit: <失敗したCIの対象commitの完全OID>
+ベースbranchのHEAD: <今回pushしたcommitの完全OID>
+失敗job: <失敗した検査名>
+診断: <失敗の内容と分かっている原因>
+CI記録: <既存のCI記録の所在>
+残る工程: <残る監視と延期adoptの対象>
+再開位置: 修正を統合したベースbranchの次のpushからCI確認を再開
+```
+
 `agent-toolkit:atk-mode/playbooks/subagent.md`「返却形式の受け渡し」に従う。
 `CI実行対象外`では`実行した公開工程`に終了8の出力、project・commit・ref・errorsの保存先とローカル全体検証の成功を記す。
-CI照会不能（CI定義判定、baseline作成、CI監視の前提不足）や公開後操作の前提不足に起因する場合は、`agent-toolkit:atk-mode/playbooks/publish.md`「公開工程の続行不能の受渡し」に従う。
+CI照会不能（CI定義判定、baseline作成、CI監視の前提不足）や公開後操作の前提不足の場合は、`CI修正待ち`とはせず、`agent-toolkit:atk-mode/playbooks/publish.md`「公開工程の続行不能の受渡し」に従う。
 対象、失敗した操作とその対象、診断結果、確認済みの工程、成功済みの公開後操作、残りの工程、再開位置を記載する。
 1行に収まらない証拠は原本の所在を同じ行内に明記する。
 <!-- return-contract:session-termination:end -->
 
 ## 受領と検収
 
-1. CI修正待ちの`状態: incomplete`なら、失敗した入力OIDとCI記録を保ち、通常のレーンで修正を統合する。
-   旧OIDの公開は進行中から外し、修正を含むベースブランチの次のpushへ進む。
+1. 続行できない区分と理由の組があり、`CIの結果: CI修正待ち`なら、対象commit、失敗job、診断、CI記録を受け取り、通常のレーンで修正を統合する。
+   旧OIDの公開は進行中から外す。
+   残る監視と延期adoptを保ち、返却の再開位置から同じ公開担当で次のpushとCI確認へ進む。
    それ以外では完了済みの工程を保つため、最初に`続行できない理由:`の行があるかを確かめる。
    - CIの照会不能（CI定義の判定、baselineの作成、CIの監視の前提不足）か、確認済みのpush後の公開後の操作の前提不足による返却では、対象のforge・repository・commit、失敗した操作と対象、診断、確認済みの工程、成功済みの公開後の操作、残る工程、引き継ぎ記録を受け取る。
      pushと公開状態は`agent-toolkit:atk-mode/playbooks/publish.md`「公開状態の4項目」で検収し、CIの未判定は別に保つ。

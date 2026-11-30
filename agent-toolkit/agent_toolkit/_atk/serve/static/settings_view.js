@@ -5,7 +5,7 @@ const resetSettings = new Set(["usage_reset_permissions", "codex_auto_reset", "c
 const SETTING_NAMES = {
   execute_model: "実装のモデル", review_model: "レビューのモデル", review_fast_model: "一括置換後レビューのモデル",
   chores_model: "補助作業のモデル", chores_fast_model: "軽量な補助作業のモデル",
-  orchestrate_model: "リポジトリ調整とrun-skillのモデル", cli_model: "process-loop統括CLIのモデル", write_model: "文書執筆のモデル",
+  orchestrate_model: "process-loop以外の統括とrun-skillのモデル", cli_model: "process-loop統括CLIのモデル", write_model: "文書執筆のモデル",
   codex_fast_mode: "Codexの高速モード",
   codex_credits_provider: "Codexの有限クレジットの接続先", codex_payg_provider: "Codexの従量課金の接続先",
   payg_weekly_budget_usd: "従量課金APIの週次予算上限（USD）",
@@ -317,11 +317,6 @@ export function createSettingsView({
     parent.append(box);
   }
 
-  function shownValue(value) {
-    if (value == null) return "未保存";
-    return typeof value === "string" ? value : JSON.stringify(value);
-  }
-
   function sameSharedSetting(data, key) {
     const here = state.localData?.settings[key];
     const there = data.settings?.[key];
@@ -519,7 +514,7 @@ export function createSettingsView({
       heading.scope = "row";
       if (different) heading.append(" ", element("span", "相違あり", "status-chip"));
       row.append(heading);
-      for (const [index, value] of values.entries()) {
+      for (const value of values) {
         const cell = row.insertCell();
         const displayed = value ? comparisonValue(key, value.setting, value.info) : "共有設定を使用";
         for (const [part, segment] of displayed.split(/(?<=[,/])/u).entries()) {

@@ -247,6 +247,7 @@ class DraftBasis:
     worktree: pathlib.Path
     branch_ref: str
     oid: str
+    force: bool = False
 
     def verify(self, registered_branch: str | None) -> None:
         def git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -303,7 +304,10 @@ class DraftBasis:
         if current.returncode != 0:
             raise WebInputError(f"取得済みの宛先refを解決できない: {ref}", next_action=DRAFT_BASIS_NEXT)
         if current.stdout.strip() != self.oid:
-            raise WebInputError(f"起草の基点が取得済みの宛先refと一致しない: {ref}", next_action=DRAFT_BASIS_NEXT)
+            reason = f"起草の基点が取得済みの宛先refと一致しない: {ref}"
+            if not self.force:
+                raise WebInputError(reason, next_action=f"{DRAFT_BASIS_NEXT}。基点のまま保存してよければ--forceを指定する")
+            outcome.report_warning(reason, next_action="宛先refが進んだ分の影響を、着手時に確かめる")
 
     @staticmethod
     def _invalid_branch(candidate: str | None = None) -> WebInputError:

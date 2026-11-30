@@ -25,7 +25,6 @@ from agent_toolkit._atk.wi.constants import (
     WI_TYPE_UWI,
 )
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
-from agent_toolkit._atk.wi.processing_owner import KEY as _PROCESSING_OWNER_KEY
 from agent_toolkit._atk.wi.repo import resolve_repo_id
 from agent_toolkit._atk.wi.uwi_body import (
     ANSWER_HEADING,
@@ -167,7 +166,6 @@ def answer_uwi(
             assert parsed is not None
             metadata, body = parsed
             metadata["state"] = WI_STATE_ADOPTED
-            metadata.pop(_PROCESSING_OWNER_KEY, None)
             _frontmatter.write_entry_text(path, _frontmatter.serialize_frontmatter(metadata, body))
             mutation.commit(
                 "chore: answer and adopt uwi item",

@@ -140,7 +140,7 @@ AWIは、末尾に一度残した原文と各項目を`agent-toolkit:atk-mode/re
 ## 割り込み・訂正・中止
 
 - 進行中の作業を中断するのは、即時の対応を求める明示の指示（「今すぐ」「先に」「割り込んで」など）がある時に限り、質問や提案には作業を続けたまま応答する。
-- process-wiの統括・リポジトリ担当・レーン担当は、是正・改善要求を受けたら、起動のmodeや通知の届き方によらず`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「即時対応」を当てる。
+- process-wiの統括・レーン担当は、是正・改善要求を受けたら、起動のmodeや通知の届き方によらず`agent-toolkit:atk-mode/playbooks/process-wi-immediate-fix.md`「即時対応」を当てる。
   権限を持たない担当の改善点は、`agent-toolkit:atk-mode/playbooks/subagent.md`「返却形式の受け渡し」に従う。
 - 会話に`/exit`などのローカルコマンドの記録が残っていても元の未完了工程を続け（圧縮や再開の後も同じ）、自然言語の明示の中止と終了操作の扱いを見直す要求だけを原文どおりに扱う。
 - 中止や差し替えの指示は、対象の作業だけを`agent-toolkit:atk-mode/references/termination-evidence.md`「中止・置換・待機・技術的不成立」の判断記録で止め、関係しない作業は続ける。

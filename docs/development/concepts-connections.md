@@ -40,7 +40,7 @@
 
 - Codexの利用枠を先に使い切るため、初期値は`codex-near-primary`と同じにする（2026年11月28日、ユーザー発話）。
 - 画面で見るprocess-loopの統括（`cli_model`）はできるだけClaudeで動かす。
-  CodexのUIを避けたいことが、`cli_model`を`orchestrate_model`（`repository-process`と`atk run-skill`）から分けた理由である（同日、ユーザー回答）。
+  CodexのUIを避けたいことが、`cli_model`を`orchestrate_model`（process-loop以外の統括と`atk run-skill`）から分けた理由である（同日、ユーザー回答）。
 - Claudeが余った分だけ、`codex-balanced`→`claude-balanced`→`claude-primary`の順に一段ずつClaudeへ寄せる。
   `execute`はレーンごとに起動し直すので切り替えがすぐ効くため最初の段で寄せ、`orchestrate`は長く動き続けるため`claude-balanced`から寄せる。
   適性としてClaudeは実装と調整、Codexはレビューに向くと想定し、`review`系は`claude-primary`だけでClaude先頭にする（同日、ユーザー回答）。

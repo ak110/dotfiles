@@ -43,7 +43,6 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk wi detach",
         "atk wi check-alerts",
         "atk wi start-processing",
-        "atk wi take-over",
         "atk wi hold",
         "atk wi unhold",
         "atk wi return-to-inbox",

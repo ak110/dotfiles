@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 
 from agent_toolkit._atk import outcome, wait_ci_forge, wait_ci_polling
-from agent_toolkit._atk.wi import frontmatter, sync
+from agent_toolkit._atk.wi import frontmatter, merge_ci_failures, sync
 from agent_toolkit._atk.wi.mutations.targets import resolve_editable_targets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
@@ -32,10 +32,10 @@ _RETRY = (
     "対象ブランチと完全OIDのCIを確認し、必要なジョブが成功した後で同じ操作を再実行する。"
     "取り込み先の既知の失敗なら、処理中は `atk wi hold --state=processing <ファイル名>` で保留し、holdへの移行を確認する。"
     "修正後のベースブランチを作業ブランチへmergeしてpushし、新しいOIDのCI成功後に"
-    "`atk wi edit`でmerge_commitを更新してから`atk wi unhold`で保留を解く"
+    "保留を解いて`atk wi unhold`し、取り込み直す"
 )
 
-type MergeInput = tuple[object, object, object, object, object]
+type MergeInput = tuple[object, object, object, object]
 
 
 def merge_input(text: str) -> MergeInput | None:
@@ -43,12 +43,11 @@ def merge_input(text: str) -> MergeInput | None:
     if parsed is None:
         return None
     data = parsed[0]
-    if "merge_branch" not in data and "merge_commit" not in data:
+    if "merge_branch" not in data:
         return None
     return (
         data.get("target_repo"),
         data.get("merge_branch"),
-        data.get("merge_commit"),
         data.get("merge_local_verification"),
         data.get("merge_ci_workflow", "CI"),
     )
@@ -178,8 +177,8 @@ def _declared_github_exclusion(sha: str, branch: str) -> bool:
     return True
 
 
-def validate_input(inputs: MergeInput) -> tuple[str, str, str, object, str]:
-    repository, branch, sha, local, workflow = inputs
+def validate_input(inputs: MergeInput) -> tuple[str, str, object, str]:
+    repository, branch, local, workflow = inputs
     if (
         not isinstance(repository, str)
         or not isinstance(branch, str)
@@ -187,15 +186,13 @@ def validate_input(inputs: MergeInput) -> tuple[str, str, str, object, str]:
         or branch.startswith("-")
         or not isinstance(workflow, str)
         or not workflow.strip()
-        or not isinstance(sha, str)
-        or _SHA.fullmatch(sha) is None
     ):
-        raise ActionableError("対象リポジトリ・ブランチ・完全OIDが必要", next_action=_RETRY)
+        raise ActionableError("対象リポジトリとブランチが必要", next_action=_RETRY)
     try:
         git_remote.parse_remote_location(repository)
     except ValueError as error:
         raise ActionableError("対象リポジトリの形式が不正", next_action=_RETRY) from error
-    return repository, branch, sha, local, workflow
+    return repository, branch, local, workflow
 
 
 def _check_ci(repository: str, branch: str, sha: str, workflow: str) -> str | None:
@@ -230,7 +227,9 @@ def _check_ci(repository: str, branch: str, sha: str, workflow: str) -> str | No
             raise ActionableError(f"対象OID {sha} のpush CIが未確認", next_action=_RETRY)
         if any(run.get("status") != "completed" or run.get("conclusion") != "success" for run in runs):
             states = ", ".join(f"{run['databaseId']}:{run.get('status')}/{run.get('conclusion')}" for run in runs)
-            raise ActionableError(f"対象OID {sha} のCIが成功していない: {states}", next_action=_RETRY)
+            jobs_of = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
+            detail = merge_ci_failures.describe(forge, location, runs, jobs_of, _TIMEOUT)
+            raise ActionableError(f"対象OID {sha} のCIが成功していない: {states}{detail}", next_action=_RETRY)
         jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
         if not all(_configured_checks_executed(jobs(location, run, _TIMEOUT), dotfiles=dotfiles) for run in runs):
             raise ActionableError(f"対象OID {sha} の実ジョブの成功を確認できない", next_action=_RETRY)
@@ -239,23 +238,14 @@ def _check_ci(repository: str, branch: str, sha: str, workflow: str) -> str | No
     return f"対象OID {sha} のpush CI成功: {', '.join(str(run['databaseId']) for run in runs)}"
 
 
-def describe_ci(repository: str, branch: str, sha: str, workflow: str) -> str:
-    try:
-        return _check_ci(repository, branch, sha, workflow) or f"対象OID {sha} はCI非対象"
-    except ActionableError as error:
-        return " ".join(str(error).splitlines())
-    except (OSError, subprocess.SubprocessError) as error:
-        detail = " ".join(str(error).splitlines())
-        return f"対象OID {sha} のCIを取得できない: {detail}"
-
-
-def check(text: str, *, expected_head: str | None = None) -> str:
+def check(text: str, *, head: str) -> str:
     inputs = merge_input(text)
     if inputs is None:
-        raise ActionableError("マージ用WIの情報が無い", next_action="対象ブランチと完全OIDを保存する")
-    repository, branch, sha, local, workflow = validate_input(inputs)
-    if expected_head is not None and expected_head != sha:
-        raise ActionableError("取得した先端がマージ用WIの完全OIDと一致しない", next_action=_RETRY)
+        raise ActionableError("マージ用WIの情報が無い", next_action="対象リポジトリとmerge_branchを保存する")
+    repository, branch, local, workflow = validate_input(inputs)
+    sha = head
+    if _SHA.fullmatch(sha) is None:
+        raise ActionableError("取得した先端の完全OIDが必要", next_action=_RETRY)
     return _check_ci(repository, branch, sha, workflow) or _check_local_evidence(local, repository, sha)
 
 
@@ -264,7 +254,7 @@ def cmd_verify_merge(args: argparse.Namespace, private_notes: pathlib.Path) -> N
         (path,) = resolve_editable_targets([args.filename], private_notes)
         content = frontmatter.decode_entry_text(path.read_bytes())
     try:
-        message = check(content, expected_head=args.head)
+        message = check(content, head=args.head)
     except ActionableError as error:
         outcome.report_failure(str(error), next_action=error.next_action)
         raise SystemExit(1) from error

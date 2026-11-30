@@ -28,7 +28,7 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 | `chores_fast` | 定型走査、軽微な作業、コマンド実行。自由本文の`explore`・`shell`の省略時 |
 | `review` | 実行レビュー、ユーザビリティレビュー、投入前レビュー。`exec-review`・`usability-review`・`wi-draft-review` |
 | `review_fast` | 小規模レビュー。`bulk-replace-review`・`external-write-review`・`reader-fit-review` |
-| `orchestrate` | リポジトリ単位の進行担当（`repository-process`）と`atk run-skill` |
+| `orchestrate` | 最上位の統括（process-loopの統括CLIを除く）と`atk run-skill` |
 | `cli` | `atk wi process-loop`の統括CLIセッション専用 |
 | `write` | ユーザーが指定した場合の文章起草。軽量mode `write`の省略時 |
 
@@ -86,7 +86,6 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 - 起動予定の対象・工程・候補を変えずに `model_override=user_instruction` を付け、`model_override_evidence` に次のいずれかの所在を渡す。
   要約や引用を引数に書いても認可にならない。
   - `session:<会話ID>:<JSONLの行番号>`: 呼び出し元かその親の最後の本人発話。
-    リポジトリ担当だけをCodexにする指定では、現行の`orchestrate_model`のCodex候補を設定順のまま渡し、対応する本人の発話を指定する。
     前任の指定を引き継ぎの認可に流用しない。
   - `wi:<WI名>`: 今回のリポジトリで呼び出し元かその親が処理中のWIの `ユーザーコメント`。
     起動入力の選定結果かレビュー基準で、そのWIだけを役割に割り当てる。
