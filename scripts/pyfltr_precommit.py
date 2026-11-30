@@ -1,45 +1,4 @@
-"""commitのhookで`pyfltr fast`を起動し、統合前のブランチか同じ内容で成功済みのpytestがあればpytestだけを外す。
-
-`develop`・`master`・`main`以外のブランチ（レーンや内部群の作業ブランチ）では、pytestを外す。
-これらのブランチの変更は、統合の前に利用側と影響する不変条件試験を含む変更範囲の`pyfltr run`を成功させる。
-不変条件試験全量は統合後のdevelop CIが実行する。commitごとに不変条件試験を実行すると共有の検証枠を占め、検証の待ちが
-巡回の所要の大半になったためである（2026年11月13日、同時数8の比較の集計）。
-統合先のブランチへのcommitと、ブランチを特定できない状態（detached HEADなど）では、従来どおりpytestを含める。
-
-`pyfltr fast`のpytestは`pytest-always-targets`（不変条件試験）を毎回流し、共有の検証枠を約5分占有する。
-commitの直前に同じ内容へ`pyfltr run`を成功させている場合、この実行は同じ試験の繰り返しになる。
-
-再利用はpyfltrの公開出力（`list-runs`・`show-run`・`--version`）とGit・ファイルの属性だけで判定し、
-pyfltrの内部構造には依存しない。次をすべて満たす実行だけを再利用する。
-
-- 作業ツリーとindexが一致する（commit対象の内容と作業ツリーが同じ）。
-- 追跡ファイル・除外対象以外の現存する未追跡ファイルとGit indexの更新時刻が、その実行のpytestの開始より前である。
-  追跡対象の削除・改名はindexと作業ツリーの比較およびindexの更新時刻で検出する。
-  基準を実行の開始にしないのは、`pyfltr run`の整形段（`sync-generated-files`など）が
-  内容を変えずにファイルを書き直し、pytestの開始の直前に更新時刻を進めるためである。
-  pytestは整形段の終了後に始まる（2026年11月12日、pyfltr 3.30.1の`show-run`で、
-  整形段の終了とpytestの開始の間隔が約12ミリ秒だったことを観測した）。
-  このため時刻の比較に余裕を設けない。
-  ただし秒未満を記録しないファイルシステム（ext3など）では、同じ秒の中の変更が秒の先頭の時刻で記録され、
-  pytestの開始より前の時刻になる。秒未満が0の時刻はその秒の終わりまでに変更されたものとして扱う
-  （2026年11月13日、このリポジトリの開発機のext3で更新時刻の秒未満が常に0であることを観測した）。
-  pyfltr 3.32.0以降はテスターを同じrunの整形が終わった秒を過ぎてから起動し、その時刻を`launch_boundary_at`へ記録する。
-  記録がある場合はpytestの開始の代わりにこの境界と比べ、同じ秒の整形を受理しつつ境界の後の変更を拒否する。
-  記録の無い旧版のrunは開始時刻と比べ、同じ秒の整形は再利用を控える側へ倒す。
-  統合前の指定runの確認はindexとHEADの一致を求めるため、Git indexの時刻は比べない。
-  整形が時刻だけを更新したファイルがあると、次のGit操作がindexを書き直して時刻が境界より後になるためである。
-- 実行のcwdがこの作業ツリーで、pyfltrの版が同じで、引数が試験の範囲を変えない形だけである。
-- その実行でpytestが成功している。
-
-`fast`のpytestは不変条件試験だけを対象とし、`run`・`ci`・`fast`のpytestは対象ファイルによらず
-不変条件試験を含むため、上の条件を満たす実行の成功はhookのpytestを被覆する。
-判定できない場合（照会の失敗や想定外の形式の出力を含む）は従来どおりpytestを含めて実行する。
-
-「同じ内容」の根拠はGitの追跡ファイルと、除外指定に当たらない未追跡ファイルに限る。
-除外指定に当たるファイル（`.venv`、生成物、`.env`など）、リポジトリ外の入力（ホーム配下の設定など）、
-環境変数の変化は検出しない。commitの直前に同じ作業ツリーで成功した実行を前提とし、
-commitまでにこれらを変える操作（`uv sync`など）を実行した場合は、commitの前に検証をやり直す。
-"""
+"""commitの軽量な静的検査と、統合前の変更範囲の検証を扱う。pyfltr: allow-comment"""
 
 import argparse
 import datetime
@@ -75,7 +34,6 @@ _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 _REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
 
 _OVERRIDE_CHECK = "pyright"
-_INTEGRATION_BRANCHES = frozenset({"develop", "master", "main"})
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
 _NON_NARROWING_FLAGS = frozenset(
     {
@@ -90,6 +48,7 @@ _NON_NARROWING_FLAGS = frozenset(
         "--fail-fast",
         "--no-cache",
         "--no-exclude",
+        "--no-always-targets",
     }
 )
 # 値を取る引数のうち、試験の対象を変えないもの。`--commands`はpytestの成功を別に確かめるため受け入れる。
@@ -217,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         help="commitせずに、指定した実行が現在のHEADの内容で必要なpytestに成功したかを確かめる。"
         "統合する側が、統合入力の作業ツリーでff統合の前に使う。成立すれば終了0、しなければ終了1。",
     )
-    parser.add_argument("--check-generated", action="store_true", help="prekの入口で生成物を確認してから検査する。")
+    parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
     args = parser.parse_args(argv)
     modes = (
         args.consumer_tests,
@@ -229,8 +188,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     if sum(mode is not None and mode is not False for mode in modes) > 1:
         parser.error("検証方法を同時に指定できない")
-    if args.check_generated and any(mode is not None and mode is not False for mode in modes):
-        parser.error("--check-generatedはprekの対象パスだけとともに指定する")
+    if args.hook and (not args.files or any(mode is not None and mode is not False for mode in modes)):
+        parser.error("--hookにはprekの対象パスを指定する")
+    if not args.files and not any(mode is not None and mode is not False for mode in modes):
+        parser.error("検査する変更パスを指定する")
     if args.review_static is not None and (args.files or args.consumer_review is not None):
         parser.error("--review-staticには着手時の版だけを指定する")
     if args.against is not None and not (args.consumer_tests or args.verify_run is not None or args.check_argv is not None):
@@ -316,59 +277,20 @@ def main(argv: list[str] | None = None) -> int:
 def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     if args.static_record is not None:
         return _record_static(pyfltr, args.files, args.static_record)
-    disabled = []
-    if args.check_generated:
-        code = _sync_generated()
-        if code:
-            return code
-        disabled.append("sync-generated-files")
     _observe_pipefail(args.files)
-    static_ok = (saved := os.environ.get(_STATIC_RECORD_ENV)) is not None and _has_static_result(pyfltr, args.files, saved)
-    branch = current_branch(pathlib.Path.cwd())
-    if branch is not None and branch not in _INTEGRATION_BRANCHES:
-        print(
-            f"pyfltr-precommit: 統合前のブランチ{branch}のためpytestを外して実行する。"
-            "統合の前に変更箇所と利用側を含む変更範囲の`pyfltr run`を成功させる。",
-            file=sys.stderr,
-        )
-        if static_ok:
-            return 0
-        return subprocess.run(
-            [pyfltr, "fast", "--disable", ",".join([*disabled, "pytest"]), *args.files], check=False
-        ).returncode
-    try:
-        reuse = find_reusable_run(pathlib.Path.cwd(), pyfltr)
-    except (KeyError, TypeError, AttributeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        # 照会出力の形式の変化やGitの時間切れで判定できない場合も、pytestを外さない側へ倒す。
-        reuse = Reuse(None, f"再利用を判定できない: {type(exc).__name__}: {exc}")
-    if reuse.run_id is None:
-        print(f"pyfltr-precommit: pytestを含めて実行する（{reuse.reason}）。", file=sys.stderr)
-    else:
-        disabled.append("pytest")
-        print(
-            f"pyfltr-precommit: 同じ内容で成功したrun {reuse.run_id}のpytestを再利用し、pytestを外して実行する。",
-            file=sys.stderr,
-        )
-    if static_ok:
-        if reuse.run_id is not None:
-            return 0
-        return subprocess.run([pyfltr, "fast", "--commands=pytest", *args.files], check=False).returncode
-    extra = ["--disable", ",".join(disabled)] if disabled else []
-    return subprocess.run([pyfltr, "fast", *extra, *args.files], check=False).returncode
+    if (saved := os.environ.get(_STATIC_RECORD_ENV)) is not None and _has_static_result(pyfltr, args.files, saved):
+        return 0
+    return _run_fast(args.files, env=_static_environment())
 
 
-def _sync_generated() -> int:
-    generated = subprocess.run([sys.executable, "-E", "scripts/sync_generated_files.py"], check=False)
-    if generated.returncode:
-        return generated.returncode
-    status = git_command.run(["diff", "--quiet"], cwd=pathlib.Path.cwd(), timeout=_QUERY_TIMEOUT_SECONDS)
-    if status.returncode:
-        print(
-            "pyfltr-precommit: 生成後の内容がindexと一致しない。"
-            "次の操作: `git diff`で生成物を確認し、意図した生成物をステージしてコミットし直す。",
-            file=sys.stderr,
-        )
-    return status.returncode
+def _run_fast(files: list[str], *, env: dict[str, str] | None = None) -> int:
+    entry = pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py")
+    # fastサブコマンドは形式検証記録を全件照合する。ここでは軽量コマンドの選定だけを使う。  # pyfltr: allow-comment
+    return subprocess.run(
+        [sys.executable, str(entry), "run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--", *files],
+        env=env,
+        check=False,
+    ).returncode
 
 
 def _static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
@@ -423,7 +345,7 @@ def _record_static(pyfltr: str, files: list[str], path: pathlib.Path) -> int:
         print("--static-recordには検証する変更パスを指定してください。", file=sys.stderr)
         return 2
     before = _static_inputs(pyfltr, files)
-    code = subprocess.run([pyfltr, "fast", "--disable", "pytest", *files], env=_static_environment(), check=False).returncode
+    code = _run_fast(files, env=_static_environment())
     if code:
         return code
     if before is None or before != _static_inputs(pyfltr, files):
@@ -497,21 +419,6 @@ def _run_review_static(root: pathlib.Path, executable: str, base: str) -> int:
         cwd=root,
         check=False,
     ).returncode
-
-
-def current_branch(directory: pathlib.Path) -> str | None:
-    """現在のブランチ名を返す。detached HEADや取得の失敗ではNoneを返し、pytestを含める側へ倒す。"""
-    try:
-        result = git_command.run(
-            ["-C", str(directory), "symbolic-ref", "-q", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=_QUERY_TIMEOUT_SECONDS,
-        )
-    except OSError, subprocess.TimeoutExpired:
-        return None
-    name = result.stdout.strip().removeprefix("refs/heads/")
-    return name if result.returncode == 0 and name and not name.startswith("refs/") else None
 
 
 def _verify_integration_cross_contracts(pyfltr: str, base: str) -> int:
@@ -652,6 +559,8 @@ def find_reusable_run(
     base: str | None = None,
     cross_required: dict[str, set[str]] | None = None,
 ) -> Reuse:
+    if run_id is None and cross_required is None:
+        raise ValueError("run IDか、統合候補の必須検証を指定する")
     toplevel = git_command.run(
         ["-C", str(directory), "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
     )
@@ -664,15 +573,13 @@ def find_reusable_run(
         return Reuse(None, "作業ツリーにindexと異なる変更がある")
     if diff.returncode:
         return Reuse(None, f"作業ツリーとindexを比較できない: {format_cli_error(diff)}")
-    exact = run_id is not None or cross_required is not None
-    if exact:
-        cached = git_command.run(
-            ["-C", str(root), "diff", "--cached", "--quiet"], capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
-        )
-        if cached.returncode:
-            return Reuse(None, "indexにHEADと異なる変更がある")
+    cached = git_command.run(
+        ["-C", str(root), "diff", "--cached", "--quiet"], capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
+    )
+    if cached.returncode:
+        return Reuse(None, "indexにHEADと異なる変更がある")
 
-    latest = _latest_change_ns(root, include_index=not exact)
+    latest = _latest_change_ns(root)
     if isinstance(latest, str):
         return Reuse(None, latest)
 
@@ -710,7 +617,7 @@ def find_reusable_run(
         basetemp = None
         argv_error = ""
         try:
-            basetemp = _run_basetemp(archived_argv, allow_no_always=exact)
+            basetemp = _run_basetemp(archived_argv)
         except ValueError as exc:
             argv_error = str(exc)
         if basetemp is not None and (meta.get("status") != "completed" or meta.get("exit_code") != 0):
@@ -764,7 +671,7 @@ def find_reusable_run(
     return Reuse(None, "現在の内容でpytestが成功した実行が無い")
 
 
-def _latest_change_ns(root: pathlib.Path, *, include_index: bool = True) -> int | str:
+def _latest_change_ns(root: pathlib.Path) -> int | str:
     listed = git_command.run(
         ["-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         capture_output=True,
@@ -772,18 +679,7 @@ def _latest_change_ns(root: pathlib.Path, *, include_index: bool = True) -> int 
     )
     if listed.returncode:
         return f"ファイル一覧を取得できない: exit {listed.returncode}"
-    index = git_command.run(
-        ["-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "index"],
-        capture_output=True,
-        text=True,
-        timeout=_QUERY_TIMEOUT_SECONDS,
-    )
-    if index.returncode or not index.stdout.strip():
-        return (
-            f"Git indexのパスを取得できない: {format_cli_error(index)}。"
-            "対象worktreeで`git rev-parse --git-path index`を実行し、Gitの診断とindexの所在を確認する"
-        )
-    paths: set[pathlib.Path] = {pathlib.Path(index.stdout.strip())} if include_index else set()
+    paths: set[pathlib.Path] = set()
     for name in listed.stdout.split(b"\0"):
         if not name:
             continue
@@ -819,7 +715,7 @@ def _query_json(pyfltr: str, root: pathlib.Path, arguments: list[str]) -> dict[s
     return parsed
 
 
-def _run_basetemp(argv: object, *, allow_no_always: bool = False) -> pathlib.Path | None:
+def _run_basetemp(argv: object) -> pathlib.Path | None:
     if not isinstance(argv, list) or any(not isinstance(token, str) for token in argv):
         raise ValueError("argvが文字列配列でない")
     if not argv or argv[0] not in _REUSABLE_SUBCOMMANDS:
@@ -827,7 +723,7 @@ def _run_basetemp(argv: object, *, allow_no_always: bool = False) -> pathlib.Pat
     pytest_args = None
     tokens = iter(argv[1:])
     for token in tokens:
-        if token in _NON_NARROWING_FLAGS or (allow_no_always and token == "--no-always-targets"):
+        if token in _NON_NARROWING_FLAGS:
             continue
         if token in _NEUTRAL_VALUE_OPTIONS:
             if next(tokens, None) is None:
@@ -891,7 +787,7 @@ def _check_planned_argv(value: str, review: object, *, base: str | None = None) 
         if not isinstance(planned, list) or any(not isinstance(token, str) for token in planned):
             raise ValueError("argvは文字列のJSON配列で指定する")
         try:
-            if (basetemp := _run_basetemp(planned, allow_no_always=True)) is not None:
+            if (basetemp := _run_basetemp(planned)) is not None:
                 pytest_verification_area.require_unused(basetemp)
         except (ValueError, OSError) as error:
             reason = str(error)

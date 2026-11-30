@@ -155,7 +155,7 @@ def test_unread_material_on_completion_report_warns_without_blocking(tmp_path, c
     assert json.loads(output)["hookSpecificOutput"].get("permissionDecision") != "deny"
 
 
-def test_blocked_completion_report_is_not_recorded_as_unread(tmp_path, capsys, monkeypatch):
+def test_completion_report_warns_about_pending_work_and_unread_output(tmp_path, capsys, monkeypatch):
     from agent_toolkit._hooks import agents_server_session_advisor  # pylint: disable=import-outside-toplevel
 
     monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: "未回収の担当がいる。")
@@ -177,8 +177,9 @@ def test_blocked_completion_report_is_not_recorded_as_unread(tmp_path, capsys, m
     }
     assert dispatch.main(json.dumps(send)) == 0
     output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
-    assert output["permissionDecision"] == "deny"
-    assert "未取得の退避出力" not in output.get("additionalContext", "")
+    assert output.get("permissionDecision") != "deny"
+    assert "未回収の担当がいる" in output.get("additionalContext", "")
+    assert "未取得の退避出力" in output.get("additionalContext", "")
 
 
 @pytest.mark.parametrize("envelope", ["ending-row", "child-body"])

@@ -418,7 +418,7 @@ def test_forced_save_without_result_discards_only_failed_call(
     assert capsys.readouterr().out.startswith("保存先: ")
 
 
-@pytest.mark.parametrize("argv", [["--help"], ["info"], ["commit", "--help"], ["setup-project", "--help"]])
+@pytest.mark.parametrize("argv", [["--help"], ["info"], ["wi", "commit", "--help"], ["setup-project", "--help"]])
 def test_help_and_early_returns_use_same_capture(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
 ) -> None:

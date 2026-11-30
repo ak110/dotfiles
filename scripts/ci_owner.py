@@ -6,6 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+_BROWSER_SHARDS = ("browser-e2e (1/2)", "browser-e2e (2/2)")
 _DEVELOP_CHECKS = frozenset(
     {
         "common-ci-owner",
@@ -15,6 +16,7 @@ _DEVELOP_CHECKS = frozenset(
         "test-windows",
         "update-dotfiles-upgrade (windows)",
         "browser-e2e",
+        *_BROWSER_SHARDS,
         "rust-lint",
         "statusline-version",
         "plugin-version",
@@ -64,7 +66,10 @@ def _second_parent_for_reuse(sha: str) -> str | None:
 
 def _has_develop_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
     seen = set()
-    selected_steps = {"browser-e2e": "ブラウザーE2Eの実行", "rust-lint": "Rust検証の実行"}
+    selected_steps = {
+        **dict.fromkeys(_BROWSER_SHARDS, "ブラウザーE2Eの実行"),
+        "rust-lint": "Rust検証の実行",
+    }
     for job in jobs:
         name = job["name"]
         if name in {

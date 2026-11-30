@@ -24,7 +24,7 @@ _CODEX_PLUGIN_VALIDATOR = _CODEX_HOME / "skills/.system/plugin-creator/scripts/v
 _CODEX_PLUGIN_VALIDATOR_AVAILABLE = shutil.which("codex") is not None and _CODEX_PLUGIN_VALIDATOR.is_file()
 
 _CODEX_HOOK_PREFIX = (
-    "cd / && uv run --no-cache --no-config --no-project --python 3.15 python "
+    'cd / && uv run --cache-dir "${PLUGIN_ROOT}/.launch-uv-cache" --no-config --no-project --python 3.15 python '
     '"${PLUGIN_ROOT}/scripts/launch.py" agent_toolkit/hook.py '
 )
 
@@ -63,12 +63,6 @@ def manifest_root_fixture(tmp_path: Path) -> Path:
             subject.MCP_SOURCE,
             {
                 "mcpServers": {
-                    "pyfltr": {
-                        "command": "uvx",
-                        "args": ["--from", "pyfltr>=3.16", "pyfltr", "mcp"],
-                        "env": {"MODE": "portable"},
-                        "cwd": "./workspace",
-                    },
                     "agents_server": {
                         "command": "${CLAUDE_PLUGIN_ROOT}/bin/agents-server",
                         "args": ["--script", "${CLAUDE_PLUGIN_ROOT}/scripts/agents_server_mcp.py"],
@@ -113,7 +107,8 @@ def manifest_root_fixture(tmp_path: Path) -> Path:
                             "hooks": [
                                 {
                                     "type": "command",
-                                    "command": "uv run --no-cache --no-config --no-project --python 3.15 python "
+                                    "command": 'uv run --cache-dir "${CLAUDE_PLUGIN_ROOT}/.launch-uv-cache" '
+                                    "--no-config --no-project --python 3.15 python "
                                     '"${CLAUDE_PLUGIN_ROOT}/scripts/launch.py" agent_toolkit/hook.py permissionrequest'
                                     " || exit 1",
                                 }
@@ -140,34 +135,7 @@ def manifest_root_fixture(tmp_path: Path) -> Path:
     cache.parent.mkdir(parents=True)
     cache.write_text("ignored", encoding="utf-8")
     subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
-    quality = tmp_path / subject.QUALITY_SOURCE
-    quality.parent.mkdir(parents=True)
-    quality.write_text(
-        "<!-- portable-quality:start -->\n\n## 基準\n\n本文\n\n<!-- portable-quality:end -->\n", encoding="utf-8"
-    )
     return tmp_path
-
-
-@pytest.fixture(name="quality_root")
-def _quality_root(manifest_root: Path) -> Path:
-    for distribution, name in (
-        (distribution, name)
-        for distribution in ("agent-toolkit", "agent-basics")
-        for name in ("alpha", "beta", "writing-standards")
-    ):
-        path = manifest_root / distribution / "skills" / name / "SKILL.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        reference = "writing.md" if name == "writing-standards" else "quality-standards.md"
-        path.write_text(f"# {name}\n\n[品質基準](references/{reference})\n", encoding="utf-8")
-    source = manifest_root / subject.QUALITY_SOURCE
-    source.parent.mkdir(exist_ok=True)
-    source.write_text(
-        "# 原本\n\n配布の説明。\n\n<!-- portable-quality:start -->\n\n"
-        "## 日本語の書き方\n\n主体と対象を明示する。\n\n"
-        "<!-- portable-quality:end -->\n\n別の設計資料へ接続する。\n",
-        encoding="utf-8",
-    )
-    return manifest_root
 
 
 async def _codex_hooks(codex_home: Path, root: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:

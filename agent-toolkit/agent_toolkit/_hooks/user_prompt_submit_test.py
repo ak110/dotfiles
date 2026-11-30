@@ -843,7 +843,7 @@ def test_progress_notice_keeps_thirty_minute_cycles_during_user_prompts(monkeypa
     for minute in [*range(0, 91, 10), 26 * 60, 26 * 60 + 30]:
         current = started_at + minute * 60
         monkeypatch.setattr(progress_self_check.time, "time", lambda current=current: current)
-        expected = minute in {30, 60, 90, 1560, 1590}
+        expected = minute == 30
         for subcommand, fields in (
             ("user_prompt_submit", {"hook_event_name": "UserPromptSubmit", "prompt": "続けて"}),
             (

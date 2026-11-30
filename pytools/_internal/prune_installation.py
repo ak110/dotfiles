@@ -10,7 +10,6 @@ import datetime
 import enum
 import json
 import logging
-import math
 import os
 import shutil
 import subprocess
@@ -35,7 +34,6 @@ from pytools._internal import (
     setup_cli_common,
     setup_mise,
     update_log,
-    warmup_pyfltr_mcp,
 )
 
 logger = logging.getLogger(__name__)
@@ -579,33 +577,12 @@ def _clean_uv_cache(uv: Path) -> None:
     cache = Path(resolved.stdout.strip())
     if not resolved.stdout.strip() or not cache.is_absolute():
         raise ValueError("uv cache dirが絶対パスを返しませんでした")
-    key = os.path.normcase(str(cache.resolve()))
-    state = _state_directory() / "uv-cache-clean.json"
     try:
-        successes = json.loads(state.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        successes = {}
-    except ValueError as error:
-        raise ValueError(f"uv全消去の成功記録が不正です: {state}: {error}") from error
-    if not isinstance(successes, dict) or any(
-        not isinstance(name, str) or type(value) not in (int, float) or not math.isfinite(value) or value < 0
-        for name, value in successes.items()
-    ):
-        raise ValueError(f"uv全消去の成功記録が不正です: {state}")
-    now = time.time()
-    last = successes.get(key)
-    clean = last is None or now - last >= 30 * 86400
-    try:
-        _command([str(uv), "cache", "clean" if clean else "prune"])
+        _command([str(uv), "cache", "prune"])
     except _InUseError:
         if sys.platform == "linux":
             _log_uv_lock_holders(cache / ".lock")
         raise
-    if clean:
-        successes[key] = time.time()
-        state.parent.mkdir(parents=True, exist_ok=True)
-        if not common.atomic_write_json(state, successes, tag="prune"):
-            raise OSError(f"uv全消去の成功日時を保存できません: {state}")
 
 
 def _log_uv_lock_holders(lock: Path) -> None:
@@ -735,11 +712,6 @@ def maintain_caches() -> None:
             logger.exception("prune: 更新ロックを取得・解放できない")
             for group in _CacheGroup:
                 _write_maintenance_record(group, MaintenanceResult.FAILED, str(error))
-        try:
-            warmup_pyfltr_mcp.run()
-        except Exception as error:  # noqa: BLE001 -- 事前構築の失敗も従来どおり次の更新へ届ける。
-            logger.exception("prune: MCPの事前構築で想定外の例外が発生した")
-            _write_maintenance_record(_CacheGroup.UV, MaintenanceResult.FAILED, f"MCPの事前構築: {error!r}")
 
 
 def _report_previous_maintenance(group: _CacheGroup) -> post_apply_outcome.PostApplyOutcome:
@@ -833,7 +805,6 @@ def start_cache_maintenance() -> int:
 
 
 def _start_maintenance(*, clean: bool) -> post_apply_outcome.PostApplyOutcome:
-    """キャッシュ整理を独立プロセスで開始する。開始しない・できない場合は、キャッシュ内のMCP環境をこのプロセスで事前構築する。"""
     failure = None
     if clean:
         try:
@@ -847,7 +818,6 @@ def _start_maintenance(*, clean: bool) -> post_apply_outcome.PostApplyOutcome:
                 extra=log_format.LOG_ONLY,
             )
             return post_apply_outcome.PostApplyOutcome()
-    warmup_pyfltr_mcp.run()
     return post_apply_outcome.PostApplyOutcome(
         failure=failure, next_action="診断を確認し、update-dotfilesを再実行してください。" if failure else None
     )

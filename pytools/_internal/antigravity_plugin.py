@@ -115,7 +115,7 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
         handlers[event] = [{"matcher": "*", "hooks": [handler]}] if event.endswith("ToolUse") else [handler]
     result[Path("hooks.json")] = (_json({"agent-toolkit": handlers}), 0o644)
     mcp = json.loads((source / ".mcp.json").read_text(encoding="utf-8"))
-    servers = {name: value for name, value in mcp["mcpServers"].items() if name in {"agents_server", "pyfltr"}}
+    servers = {"agents_server": mcp["mcpServers"]["agents_server"]}
 
     servers = _project_paths(servers, target)
     result[Path("mcp_config.json")] = (_json({"mcpServers": servers}), 0o644)

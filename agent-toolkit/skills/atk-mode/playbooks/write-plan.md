@@ -29,7 +29,7 @@
 実行レビュー指摘管理表と対応記録は、計画と同じstemに置く。
 
 - WIの無い協調モードの依頼で計画を省けるのは、バグ対応以外で、既存の値か文字列の差し替えだけで完結し、保存する継続的な方針も見直す既存箇所も構造上生じない場合に限る（AWIも作らない）。
-  省く時は`agent-toolkit:atk-mode`「ユーザーの方針」に従い、指定手段と比べて採用する別案か、別案が不要な理由を引き継ぎ記録へ1行で残す。
+  省く時は`agent-toolkit:atk-mode`「ユーザーの方針」に従い、別案か不要な理由を伝える。
 - 公開の時点で計画なしで進行中のレーン（選定結果の`再開位置`が`計画なし`を指す項目）だけは、計画なしの経路で再開から統合まで終える（別名の管理表と対応記録、`wi-processing-list-check`の再開位置の除外は互換として残る）。
 - 継続的な方針の保存（`agent-toolkit:atk-mode/references/awi-body.md`「継続的な方針の保存」）と採否の記録は、計画の有無によらず行う。
 
@@ -68,7 +68,6 @@
 - `atk wi edit --detail`は、`processing_owner`と同じ会話から、印を持たず、`source` が `add-awi-by-user`・`process-user-comments`・`implement` でないAWIへ1回だけ受け付ける（委譲先のレーン担当は委譲元の会話に解決される）。
 - 新しく保存するAWIの原稿にはfrontmatterの`proposal_id`を付ける（回答から作るAWIは`answer/<UWIのファイル名>`、協調モードの依頼は`implement/<会話の識別子>/<連番>`）。
   保存の後に中断しても、同じ原稿を再投入すると`atk wi add`が保存済みの1件を示すため、それを使う。
-  保存したファイル名は引き継ぎ記録へ残す。
 - 変更が`agent-basics:formal-verification`「当てるかの判定」の対象に触れる時は、同節で判定し、`形式検証の判定:`の行を、詳細化するWIでは`## 調査結果と判断根拠`へ、詳細化しないWIでは引き継ぎ記録へ行頭から書く。
 
 ## 確認と起動経路
@@ -148,23 +147,23 @@ WIリスト形式の計画では、一覧のうち印が必要なAWIの印と、
 ## メインによる起動の実装と終了
 
 メインは、計画の起草から実装、実行レビューの指摘の反映、計画の保存までを自ら担い、専用のworktreeを作らずに、要求を受けた時点の作業ツリーで実装する。
-記録は計画の有無によらず引き継ぎ記録へ書き、計画を作らない作業では手順4の計画の保存を省く。
+計画を作らない作業では手順4の保存を省く。
 
 1. 対象WIの`## 反映内容と反映先`と`## 完成条件`に沿って実装する（保存済みの旧形式の計画で再開する時は`agent-toolkit:atk-mode/references/plan-legacy-formats.md`の表で節を読み替える）。
    - 着手の前に、完成条件ごとに公開された呼び出し手段、入力と初期状態、期待結果、検出すべき失敗の様態を具体化する。
      `agent-basics:writing-standards/references/testing-design.md`「検証単位の選定」に従い、期待結果を観測できる手段と環境を選ぶ。
      不具合は該当する入力で再現させてから直し、レビュー指摘の修正でも同じにする。
    - Gitの管理対象外のファイルを変える場合は、最初の変更の前に複製を作り、元と複製の対応を引き継ぎ記録へ記録する。
-   - 各完成条件の結果を自分で確かめ、`検証結果`を`agent-toolkit:atk-mode/playbooks/verification.md`「完成条件証拠の検証記録」の形で引き継ぎ記録へ記録し、自分が担う残りの工程の担当と再開先も書く。
+   - 各完成条件を確かめ、`検証結果`は`agent-toolkit:atk-mode/playbooks/verification.md`「完成条件証拠の検証記録」の形で返す。
    - 最後の実装commitの前に、差分を`agent-basics:writing-standards/references/design-heuristics.md`「設計品質の劣化確認」で評価し、劣化を直して観点ごとの結論を`検証結果`へ書く。
-   - 引き継ぎ記録に書いた変更範囲の検証コマンドを、実際のGit差分と直接影響範囲を覆うことを確かめてから対象の作業ツリーで実行し、`agent-toolkit:atk-mode/playbooks/commit.md`でcommitを作る。
+   - 計画時に決めた検証コマンドがGit差分と直接影響範囲を覆うことを確かめ、対象の作業ツリーで実行してcommitする。
 2. `agent-toolkit:atk-mode/roles/exec-review.parent.md`に従って実行レビューを起動し、結果を受領する。
    指摘は自ら直し、修正commitの履歴の統合は`agent-toolkit:atk-mode/playbooks/history-rewrite.md`「修正方法の選択」に従う。
 3. 完了へ進む前に、実行レビューの未解決の指摘が0件であること（画面差分がある場合はユーザビリティレビューが`合格`か`未確定`であること）を確かめる。
    画面レビューの合格を受理する前に、`類例の比較:`に製品内の同種画面か探索の範囲と外見の判定があることも確かめる。
    レビュー返却の`気付いた改善点:`にある差分外の既存不良も、同じ手順書に沿って処置へ渡す。
    `agent-toolkit:atk-mode/references/workflow-phases.md`「用語」に従う。
-4. 完了判定を引き継ぎ記録へ記録し、`atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
+4. `atk wi-processing-lists commit <一覧の絶対パス>`で一覧と付属記録を保存する。
    WIの無い依頼で保存したAWIは`atk wi adopt`で終える。
 5. 合意した公開範囲で`agent-toolkit:atk-mode/playbooks/publish.md`に従って公開する。
    `agent-toolkit:atk-mode/playbooks/report-completion.md`で成果、検証、公開の結果をまとめた作業完了報告を届け、同書の終了処理まで行う。

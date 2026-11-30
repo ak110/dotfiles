@@ -9,7 +9,7 @@ import pytest
 from agent_toolkit._common import dotfiles_mode
 
 from pytools import post_apply
-from pytools._internal import common, post_apply_outcome, prune_installation, setup_mise, warmup_pyfltr_mcp
+from pytools._internal import common, prune_installation, setup_mise
 
 UV_CACHE_MAINTENANCE = ["uv-cache-maintenance"]
 """`prepare`が`calls`へ記録する、キャッシュ整理の独立プロセスの起動。"""
@@ -63,7 +63,6 @@ def prepare(tmp_path, monkeypatch, mode, installed=None):
         return 4242
 
     monkeypatch.setattr(prune_installation, "start_cache_maintenance", start_cache_maintenance)
-    monkeypatch.setattr(warmup_pyfltr_mcp, "run", post_apply_outcome.PostApplyOutcome)
 
     def run(command, **_kwargs):
         calls.append(command)

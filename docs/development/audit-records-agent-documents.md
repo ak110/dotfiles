@@ -153,7 +153,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 
 | スキル | 判断と資料 |
 | --- | --- |
-| `adversarial-review` | 重要な変更や設計上の異論で通常レビューと分け、`quality-standards.md`から品質基準を取得する。 |
+| `adversarial-review` | 重要な変更や設計上の異論で通常レビューと分け、`agent-basics:writing-standards`から品質基準を取得する。 |
 | `bugfix` | 期待と観測を分け、問いに応じて原因・類似範囲・防止策の資料を選ぶ。 |
 | `check-execution` | 変更前に基点を記録する。`diagnostics.md`と、検証範囲・受入・性能の資料は工程に応じて取得する。 |
 | `explain` | 仕組みの説明と障害診断を分ける。診断は`bugfix`へ渡す。 |

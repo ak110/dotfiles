@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Generator
@@ -51,11 +52,9 @@ def _targets(state_base: Path) -> list[tuple[int, psutil.Process, process_identi
                 or arguments[-3] == "agent_toolkit/_agents_server/service.py"
             ):
                 namespace = Path(arguments[-2])
-                if namespace.parent == services and namespace.name in {
-                    "agents-server",
-                    "agents-server-elevated",
-                    "agents-server-standard",
-                }:
+                if namespace.parent == services and re.fullmatch(
+                    r"agents-server(?:-elevated|-standard)?(?:-isolated-[0-9a-f]{64})?", namespace.name
+                ):
                     priority = 1 if "--agents-service" in arguments else 2
                     found.append((priority, process, process_identity.ProcessIdentity.capture(process)))
             elif any(Path(arg).name == "agents_server_mcp.py" for arg in arguments[1:]) and process.environ().get(

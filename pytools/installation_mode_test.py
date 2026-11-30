@@ -45,7 +45,6 @@ def test_minimal_step_selection_keeps_shell_and_dotfiles_foundation(monkeypatch)
         "setup_herdr_cli",
         "setup_opencode_cli",
         "warmup_agents_server",
-        "warmup_pyfltr_mcp",
         "install_claude_plugins",
         "install_codex_plugins",
         "setup_statusline_binary",

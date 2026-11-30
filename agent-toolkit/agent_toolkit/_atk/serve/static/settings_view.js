@@ -444,9 +444,16 @@ export function createSettingsView({
   }
 
   function groupId(key) {
-    return key.endsWith("_model") ? "models" : (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
+    return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
+      key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
+      (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
       key === "repositories" ? "repos" : /usage|reset/.test(key) ? "usage" :
-      /connections|provider|_env$/.test(key) ? "connections" : "other";
+      /connections|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
+  }
+
+  function orderedSettings(settings) {
+    return Object.entries(settings).sort(([left], [right]) =>
+      Number(right === "remote_hosts") - Number(left === "remote_hosts") || left.localeCompare(right, "en"));
   }
 
   let sharedEditors = new Map();
@@ -481,7 +488,7 @@ export function createSettingsView({
     for (const target of content.querySelectorAll("[data-scope=\"shared\"]")) target.replaceChildren(target.firstChild);
     const note = element("p");
     note.dataset.sharedComparison = "";
-    for (const [key, item] of Object.entries(data.settings)) {
+    for (const [key, item] of orderedSettings(data.settings)) {
       if (!item.shared || resetSettings.has(key)) continue;
       const target = scope(groupId(key), "shared");
       const prior = old.get(key);
@@ -662,8 +669,9 @@ export function createSettingsView({
     const groups = {
       migration: section(root, "共有設定の選択", "claude-code-settings.md#共有設定への移行"),
       models: section(root, "工程別モデル", "claude-code-models.md#工程別モデル設定"),
-      connections: section(root, "接続", "claude-code-connections.md#接続の使い分け"),
+      connections: section(root, "接続・資格情報", "claude-code-connections.md#接続の使い分け"),
       usage: section(root, "利用枠", "claude-code-models.md#利用枠とリセット設定"),
+      automation: section(root, "週次・自動実行", "claude-code-settings.md#atk-config"),
       repos: section(root, "リポジトリ", "claude-code-wi.md#処理対象と検証os"),
       serve: section(root, "atk serve", "claude-code-serve.md#atk-serveの画面"),
       other: section(root, "その他の設定とパス", "claude-code-settings.md#atk-config"),
@@ -679,11 +687,10 @@ export function createSettingsView({
     for (const warning of data.provider_warnings ?? []) {
       groups.connections.append(element("p", `${state.host || "ローカル"}: ${warning.message}`, "notice notice-warning"));
     }
-    const settings = Object.entries(data.settings).filter(([key]) => !resetSettings.has(key)).sort(([left], [right]) =>
-      Number(right === "remote_hosts") - Number(left === "remote_hosts"));
+    const settings = orderedSettings(data.settings).filter(([key]) => !resetSettings.has(key));
     const hostTitle = `このホストだけ（${state.host || "ローカル"}）`;
     const scopes = {};
-    for (const id of ["models", "connections", "usage", "repos", "serve", "other"]) {
+    for (const id of ["models", "connections", "usage", "automation", "repos", "serve", "other"]) {
       addScope(groups[id], id, "shared", "全ホスト共通");
       scopes[id] = addScope(groups[id], id, "host", hostTitle);
     }
@@ -691,7 +698,7 @@ export function createSettingsView({
       if ((!state.host && item.shared) || (state.host && sameSharedSetting(data, key))) continue;
       if (key !== "repositories" || !data.repositories) keyEditor(scopes[groupId(key)], key, item, data);
     }
-    for (const [key, value] of Object.entries(data.paths)) scopes.other.append(element("p", `${key}: ${value}`));
+    for (const [key, value] of orderedSettings(data.paths)) scopes[groupId(key)].append(element("p", `${key}: ${value}`));
     for (const [repo, attributes] of Object.entries(data.repositories ?? {})) {
       if (!attributes.path && data.shared_migration && /^[^/]+\/[^/]/.test(repo) && !repo.startsWith("/")) {
         const missing = element("p", `${repo}: この端末には未登録。atk config repos set ${repo} --path <clone>`);

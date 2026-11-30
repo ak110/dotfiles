@@ -167,3 +167,40 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
             assert result["diagnostics"] == ["起動しませんでした"]
     finally:
         await requests.close()
+
+
+@pytest.mark.asyncio
+async def test_successor_of_a_handed_off_launcher_may_hand_off_its_children(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
+    requests = service_start_requests.StartRequests(tmp_path, "live")
+    first, second, third, unrelated = (str(uuid.uuid4()) for _ in range(4))
+
+    async def start(predecessor: str, successor: str) -> None:
+        record = await requests.reserve_handoff("root", predecessor, str(tmp_path))
+        await requests.update_handoff(
+            predecessor, {**record, "state": "started", "result": {"session_id": successor, "status": "running"}}
+        )
+
+    assert not await requests.succeeds(first, second)
+    await start(first, second)
+    assert await requests.succeeds(first, second)
+    assert not await requests.succeeds(first, unrelated)
+    assert not await requests.succeeds(None, second)
+
+    failed = await requests.reserve_handoff("root", second, str(tmp_path))
+    await requests.update_handoff(second, {**failed, "state": "failed"})
+    assert not await requests.succeeds(first, third)
+    retried = await requests.reserve_handoff(
+        "root", second, str(tmp_path), retry_failed=requests.handoff_id(second, failed.get("attempt", 1))
+    )
+    assert not await requests.succeeds(first, third)
+    await requests.update_handoff(second, {**retried, "state": "started", "result": {"session_id": third, "status": "running"}})
+    assert await requests.succeeds(first, third)
+
+    await start(third, first)
+    assert not await requests.succeeds(first, unrelated)
+    broken = str(uuid.uuid4())
+    (requests.directory / requests.handoff_id(broken)).write_text("[", encoding="utf-8")
+    assert not await requests.succeeds(broken, unrelated)
+    (requests.directory / requests.handoff_id(broken)).write_text("[]", encoding="utf-8")
+    assert not await requests.succeeds(broken, unrelated)

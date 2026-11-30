@@ -24,13 +24,7 @@ def _notification_uses_client(message: dict[str, Any]) -> bool:
     method = message.get("method")
     if not isinstance(method, str):
         return False
-    if method in MCP_NOTIFICATIONS or method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION:
-        return True
-    if method != "hook/completed":
-        return False
-    params = message.get("params")
-    run = params.get("run") if isinstance(params, dict) else None
-    return isinstance(run, dict) and run.get("eventName") == "preCompact"
+    return method in MCP_NOTIFICATIONS or method in codex_quota.ACCOUNT_CHANGED or method == codex_quota.QUOTA_NOTIFICATION
 
 
 class CodexClientsMixin:

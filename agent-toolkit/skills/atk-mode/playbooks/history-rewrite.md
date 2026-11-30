@@ -31,7 +31,7 @@ amend・fixup・autosquash・rebaseで既存の実装commitを変える時は、
    どの操作でも、先に本書「操作前後の確認」の手順1〜3を行う。
    - 直前のcommitだけが対象: 修正、検証、ステージングの後に本書「プッシュ済み判定」をやり直し、push前なら`git commit --amend --no-edit`で統合する。
    - 過去のcommitを含む: 最終commitを含む全ての統合先へ、履歴の順に1単位ずつ修正、検証、ステージングしてfixupを作る。
-     メッセージを変えないなら`git commit --fixup=<sha>`、`Co-Authored-By:`などの追加と更新は`--fixup=amend:<sha>`、メッセージだけの変更は`--fixup=reword:<sha>`を使い、本書「fixupの実行上の制約」に従う。
+     メッセージを変えないなら`git commit --fixup=<sha>`、trailerの追加と更新は`--fixup=amend:<sha>`、メッセージだけの変更は`--fixup=reword:<sha>`を使い、本書「fixupの実行上の制約」に従う。
      fixupを1つ作るごとに、対象のOID、件名、作業ツリーがcleanであることを確かめてから次の単位へ進む。
      全てのfixupを作った後に、autosquashを1回だけ実行する。
      autosquashの単位は、レビューの識別子（指摘管理表の絶対パスとround値）と最古のfixup対象の短縮OIDの組であり、受け渡しや再開があっても1回にする。
@@ -70,7 +70,7 @@ push前で1人の担当が専有する作業ツリーでは、本書「プッシ
 
    手順4か5が0以外で終わったら、本書「失敗時の扱い」へ進む。
 6. 書き換えた後は、各中間状態のHEADへ`git -c submodule.recurse=false checkout <参照>`で切り替えて変更範囲の検証をやり直し、同じ形で元へ戻る。
-   `git log -1 --format=%B <統合後sha>`で最終のメッセージと`Co-Authored-By:`を確かめ、ステージングの状態と`git show HEAD:<path>`で反映の漏れが無いことを確かめる。
+   `git log -1 --format=%B <統合後sha>`で最終のメッセージを確かめ、ステージングの状態と`git show HEAD:<path>`で反映の漏れが無いことを確かめる。
    続けて本書「WI実装commitの対応の継承」へ進む。
 
 ## fixupの実行上の制約
@@ -88,7 +88,7 @@ push前で1人の担当が専有する作業ツリーでは、本書「プッシ
    編集バッファの1行目の接頭辞と件名を書き換えるとautosquashの対象から外れるため、内容は3行目以降で差し替える。
    `--fixup`は`-m`・`-F`と併用できないため、非対話の環境では`GIT_EDITOR`に、1行目を保って2行目以降を差し替えるスクリプトを指定する。
    `amend:`は`git commit --no-verbose --fixup=amend:<sha>`で実行し、`commit.verbose=true`の環境でも差分がメッセージの本文へ入らないようにする。
-   `amend:`と`reword:`では、統合先にある異なるtrailerを保ち、統合後のメッセージに`Co-Authored-By:`が1回だけ入るようにする。
+   `amend:`と`reword:`では、統合先のtrailerは、変更対象以外を保つ。
 3. fixupを作った直後に`git log -1 --format=%s`が期待する件名（`fixup! <統合先の件名>`、`fixup! <対象の完全OID>`、`amend! <統合先の件名>`）と完全に一致することを確かめ、一致した時だけautosquashへ進む。
 4. autosquashは`GIT_SEQUENCE_EDITOR=: git -c submodule.recurse=false -c rebase.updateRefs=false rebase -i --autosquash <base>`で実行する。
    このコマンド単位の設定で、作業中以外のローカルブランチの参照とサブモジュールの作業状態を保つ。

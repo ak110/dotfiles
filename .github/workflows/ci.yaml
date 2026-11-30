@@ -143,12 +143,18 @@ jobs:
           path: dotfiles
       - uses: ./dotfiles/.github/actions/ci-install-windows
         if: needs.common-ci-owner.outputs.owns == 'true'
-  browser-e2e:
+  browser-e2e-shards:
     needs: common-ci-owner
     if: ${{ !cancelled() }}
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'browser-e2e (non-owner)' || 'browser-e2e' }}
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('browser-e2e ({0}) (non-owner)', matrix.shard) || format('browser-e2e ({0})', matrix.shard) }}
     runs-on: ubuntu-latest
     timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1/2
+          - 2/2
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root
@@ -184,6 +190,25 @@ jobs:
       - name: ブラウザーE2Eの実行
         uses: ./.github/actions/ci-browser-e2e
         if: steps.selection.outputs.selected == 'true'
+        with:
+          shard: ${{ matrix.shard }}
+  browser-e2e-result:
+    needs:
+      - common-ci-owner
+      - browser-e2e-shards
+    if: ${{ !cancelled() }}
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'browser-e2e (non-owner)' || 'browser-e2e' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 必須checkの全実行結果確認
+        env:
+          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
+          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
+          NEEDS: ${{ toJSON(needs) }}
+        shell: bash
+        run: python3 scripts/ci_result.py
   rust-lint:
     needs: common-ci-owner
     if: ${{ !cancelled() }}
@@ -344,7 +369,6 @@ jobs:
       - name: Python 3.15 pytest以外の検査
         if: needs.common-ci-owner.outputs.owns == 'true'
         env:
-          SKIP: cargo-fmt,cargo-clippy
           CLAUDE_SETTINGS_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || '' }}
           DOTFILES_FILE_LINES_ALL: "1"
         run: pyfltr ci --disable=pylint,pytest,claude-plugin-validate,statusline-version,plugin-version,function-hooks-types

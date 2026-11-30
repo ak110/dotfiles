@@ -136,14 +136,6 @@ def main(argv: list[str]) -> int:
                 session_state.inherit_state_from_transcript(session_id, transcript_path)
     warning_event = _warning_event(argv[0], payload)
 
-    if isinstance(payload, dict) and payload.get("hook_event_name") in {"SessionStart", "SubagentStart"}:
-        from agent_toolkit._hooks.pretooluse import commit_identity  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-        with contextlib.suppress(OSError):
-            if argv[0] == "rules_context_codex" or is_codex_payload(payload):
-                commit_identity.record_commit_observation(payload, is_codex=True)
-            elif payload.get("hook_event_name") == "SessionStart" and not is_antigravity_payload(payload):
-                commit_identity.persist_claude_commit_actor(payload)
     if argv[0] != "session_activity":
         _record_activity(payload, returncode=2 if argv[0] in {"stop", "subagent_stop_advisor"} else 0)
     try:
@@ -379,7 +371,9 @@ def _invoke_module(
                     _record_codex_stop_warning(payload)
             # 配送後の状態記録失敗で、同じ応答へ別のJSONを追加しない。
             with contextlib.suppress(Exception):
-                _notice.record_delivery("\n\n".join([_notice.output_text(response), *stop_warnings]))
+                _notice.record_delivery(_notice.output_text(response))
+                if isinstance(system_message, str):
+                    _notice.record_delivery(system_message)
     if argv[0] in {"stop", "subagent_stop_advisor"}:
         _record_activity(payload, output=raw, returncode=result)
     timing.record(

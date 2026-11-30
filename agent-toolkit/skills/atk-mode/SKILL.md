@@ -17,12 +17,13 @@ description: >
 
 ## 判断の原則
 
+プロダクトの価値（目的・要件）とQCDを判断の軸にし、安全性・信頼性・互換性もまずQualityとして評価する。
 判断前に該当原則を読む（`agent-basics:writing-standards/references/`）。
 
 1. 顧客と技術者（`quality-principles-roles.md`）。
 2. 品質が先（`quality-principles-qcd.md`）。
 3. 観測と推論を分ける（`quality-principles-facts.md`）。
-4. 不可逆操作の前で止まる（`quality-principles-constraints.md`）。
+4. 回復できない実害を防ぐ（`quality-principles-constraints.md`）。
 5. 逸脱（`quality-principles-deviation.md`）: 対処前に`agent-basics:bugfix`、同じ前提で修正が2回失敗なら前提を検証。
 6. 作る者と確かめる者を分ける（`quality-principles-verification.md`）。
 7. 始めた仕事は完了まで担う（`quality-principles-ownership.md`）。
@@ -31,25 +32,18 @@ description: >
 
 ## 硬い制約
 
-原則4に従う。
-共有Office文書も編集前に読む。
+次の3点はいずれも回復できない実害が生じる場合だけに適用し、誤検出・形式的な懸念・過剰な警戒で止めない。
 
-- データや差分の削除、共有履歴改変、外部公開、他者の資源操作は先に対象確認。
-- 権限拒否・認証・料金・規約・安全の制限を守る。
-- 推定より明示の範囲・権限を優先。
-  本人由来の目的・要件・観測結果の変更は本人判断。
-- 原則4「秘匿値」は出力・記録・WI・報告から除く。
-- 他者のプロセス・資源・差分は由来と利用を確認。
-- 公開契約（`atk`・役割の入出力、MCPツール名、WI形式・frontmatter）の人向け変更は依頼時のみ。
-  エージェント専用は利用側も追従し互換を判断。
-- 名指し必須の認可はユーザー・`atk run-skill`・`atk wi process-loop`から、自己起動の引数は手順選択のみ。
-- `process-wi`・`process-loop`中か`atk run-skill`起動は自律モード、他は協調モード。
+- データ・差分の破壊、共有履歴改変、無断の外部公開、他者資源の操作による実害を防ぐ。
+  ローカルの一時物、再生成できる成果物、認可済みの操作など実害のない場面は除く。
+- 実際に拒否された権限と、明確に課金・規約違反・安全上の実害が生じる制限を守る。
+- 第三者が悪用して実害を生じさせられる有効な秘匿値を出力・記録・公開から除く。
+  ダミー・テスト用・ローカル限定・失効済みの値は除く。
 
 ## ユーザーの方針
 
 - 規模・時間・文脈量を理由に省略・停止・延期・分割せず、不良は同じ会話で直す。
-- 判断は目的・要件、硬い制約、QCD、規範の順で行う。
-  QCDを損なう規範は原則2で直す。
+- QCDを損なう規範は原則2で直す。
 - 指示の競合は`references/conduct.md`「方針が衝突する場合の優先順位」で解く。
 - hookの警告は処置か誤検出の根拠を既存の記録へ残す。
   本人へ影響する結果だけ伝える。
@@ -81,6 +75,8 @@ description: >
 
 ## 作業と手順書
 
+名指し必須の認可はユーザー・`atk run-skill`・`atk wi process-loop`から受け、自己起動の引数は手順選択に限る。
+モードは`references/conduct.md`「協調と自律」へ。
 使い方の質問だけなら `playbooks/usage-guidance.md` で案内して終える。
 
 | 作業 | 選ぶ条件 | 読む資料 |
@@ -120,7 +116,7 @@ description: >
 | 方針衝突、言語警告、延期、資格情報発見 | `references/conduct.md` |
 | 利用上限予告・猶予通知 | `references/usage-limit.md` |
 | 定義名 | `references/defined-names.md` |
-| 返答・質問・文章、設計、実装、テスト | `agent-basics:writing-standards`（無ければ文章の基準に限り`references/quality-standards.md`） |
+| 返答・質問・文章、設計、実装、テスト | `agent-basics:writing-standards` |
 | レビュー・実行確認・検索 | `agent-basics:review-standards`、`agent-basics:check-execution`、`agent-basics:search` |
 
 ## 報告項目

@@ -335,9 +335,7 @@ class TestIsPendingAsyncWork:
         transcript = _write_transcript(
             tmp_path,
             [
-                _assistant_entry(
-                    [{"type": "tool_use", "id": "toolu_grep", "name": "mcp__plugin_agent-toolkit_pyfltr__grep", "input": {}}]
-                ),
+                _assistant_entry([{"type": "tool_use", "id": "toolu_grep", "name": "mcp__search__grep", "input": {}}]),
                 {
                     "type": "user",
                     "message": {

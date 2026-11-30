@@ -1,6 +1,7 @@
-"""Claude向け品質資源とAgent Plugins・Codex向け配布物を生成し、生成物との差を検査する。
+"""Agent Plugins・Codex向け配布物を生成し、生成物との差を検査する。
 
 生成器の起動スクリプト`scripts/sync_codex_plugin_manifests.py`と、post-applyの「Codex plugin snapshot の生成」工程が使う。
+pyfltr: allow-comment
 """
 
 import contextlib
@@ -14,7 +15,7 @@ from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
 from agent_toolkit._common import mcp_environment, next_action
 
-from pytools._internal import codex_runtime, common
+from pytools._internal import common
 
 PLUGIN_SOURCE = Path("agent-toolkit/.claude-plugin/plugin.json")
 BASICS_PLUGIN_SOURCE = Path("agent-basics/.claude-plugin/plugin.json")
@@ -31,13 +32,6 @@ MARKETPLACE_TARGET = Path(".agents/plugins/marketplace.json")
 HOOKS_TARGET = Path("agent-toolkit/hooks/hooks.codex.json")
 CODEX_PLUGIN_ROOT_TARGET = Path("agent-toolkit-codex")
 LOCAL_MARKETPLACE = ".local-plugin-marketplace"
-QUALITY_SOURCE = Path("agent-basics/skills/writing-standards/references/writing.md")
-QUALITY_START = "<!-- portable-quality:start -->"
-QUALITY_END = "<!-- portable-quality:end -->"
-QUALITY_FILENAME = "references/quality-standards.md"
-
-QUALITY_SKIPPED_SKILLS = frozenset({"writing-standards"})
-QUALITY_NOTICE = "<!-- writing-standards/references/writing.mdから自動生成。原本を編集して再生成する。 -->\n\n"
 OPTIONAL_TARGETS = frozenset((MCP_CODEX_TARGET, AGENT_MCP_TARGET, HOOKS_TARGET))
 CODEX_ROOT_EXCLUDED = frozenset((Path("plugin.json"), Path("mcp.json")))
 CODEX_ROOT_NOTICE = (
@@ -45,10 +39,18 @@ CODEX_ROOT_NOTICE = (
     "このディレクトリは`scripts/sync_codex_plugin_manifests.py`が`agent-toolkit/`から生成する。"
     "手動編集しない。\n"
 )
-SHARED_MCP_SERVER_NAMES = frozenset({"pyfltr", "agents_server"})
+SHARED_MCP_SERVER_NAMES = frozenset({"agents_server"})
 
 
-_UV_LAUNCH_ARGS = ("run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python")
+LAUNCH_UV_CACHE = ".launch-uv-cache"
+
+
+def _uv_launch_args(root: str) -> tuple[str, ...]:
+    """配布rootの専用キャッシュを使う外側のuvの引数を返す。
+
+    理由は`plugin_environment.launch_uv_arguments`に従う。pyfltr: allow-comment
+    """
+    return ("run", "--cache-dir", f"{root}/{LAUNCH_UV_CACHE}", "--no-config", "--no-project", "--python", "3.15", "python")
 
 
 # hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、
@@ -61,14 +63,14 @@ HOOK_FAILURE_SUFFIX = " || exit 1"
 def _hook_command(name: str, *, persist_environment: bool = False) -> str:
     persist = "--persist-claude-env " if persist_environment else ""
     return (
-        "cd / && uv run --no-cache --no-config --no-project --python 3.15 python "
+        f'cd / && uv run --cache-dir "${{CLAUDE_PLUGIN_ROOT}}/{LAUNCH_UV_CACHE}" --no-config --no-project --python 3.15 python '
         f'"${{CLAUDE_PLUGIN_ROOT}}/scripts/launch.py" {persist}agent_toolkit/hook.py {name}{HOOK_FAILURE_SUFFIX}'
     )
 
 
 def _codex_hook_command(name: str) -> str:
     return (
-        "cd / && uv run --no-cache --no-config --no-project --python 3.15 python "
+        f'cd / && uv run --cache-dir "${{PLUGIN_ROOT}}/{LAUNCH_UV_CACHE}" --no-config --no-project --python 3.15 python '
         f'"${{PLUGIN_ROOT}}/scripts/launch.py" agent_toolkit/hook.py {name}{HOOK_FAILURE_SUFFIX}'
     )
 
@@ -88,24 +90,6 @@ def _local_codex_hook_manifest(content: str) -> str:
                 # local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。
                 subcommand = command.removesuffix(HOOK_FAILURE_SUFFIX).rsplit(" ", maxsplit=1)[-1]
                 hook["command"] = f"atk-hook {subcommand}"
-    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
-
-
-def _local_codex_mcp_manifest(content: str, install_root: Path) -> str:
-    """`${PLUGIN_ROOT}`をCodexの導入先の絶対パスへ展開したlocal plugin用のMCP設定を返す。
-
-    Codexは`.codex-plugin/plugin.json`が指すMCP設定の変数を展開せず、相対の`cwd`だけをplugin rootから解決する。
-    pyfltrは会話のcwdを既定の検査対象にするため、`cwd`を固定せずに起動スクリプトを絶対パスで指す。
-    """
-    value = json.loads(content)
-    for server in value["mcpServers"].values():
-        for key in ("command", "cwd"):
-            if key in server:
-                server[key] = server[key].replace("${PLUGIN_ROOT}", str(install_root))
-        if "args" in server:
-            server["args"] = [item.replace("${PLUGIN_ROOT}", str(install_root)) for item in server["args"]]
-        if "env" in server:
-            server["env"] = {key: item.replace("${PLUGIN_ROOT}", str(install_root)) for key, item in server["env"].items()}
     return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
 
 
@@ -176,11 +160,11 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
         (CODEX_PRE_TOOL_USE_COMMAND,),
         output_command=_codex_hook_command("pretooluse"),
         matcher=(
-            r"Bash|Edit|Write|exec_command|functions\.exec_command|spawn_agent|^request_user_input$|"
+            r"Bash|Edit|Write|exec_command|functions\.exec_command|spawn_agent|"
             "mcp__agents_server__start|mcp__agents_server__start_submit|mcp__agents_server__send_message|"
             "mcp__agents_server__send_to_user|mcp__agents_server__send_to_user_preflight|"
             "mcp__agents_server__kill|mcp__agents_server__list|"
-            "mcp__agents_server__show|mcp__pyfltr__run"
+            "mcp__agents_server__show"
         ),
     ),
     "PostToolUse": CodexHookProjection(
@@ -208,7 +192,6 @@ CODEX_HOOK_ALLOWLIST: dict[str, CodexHookProjection] = {
 }
 # InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。
 CODEX_ONLY_HOOKS: dict[str, list[dict[str, Any]]] = {
-    "PreCompact": [{"matcher": "auto", "hooks": [{"type": "command", "command": _codex_hook_command("precompact")}]}],
     "Interrupt": [{"hooks": [{"type": "command", "command": _codex_hook_command("session_activity")}]}],
 }
 # Codex 0.147.0が発火するhookイベント。handlerを持たないイベントは生成しない。
@@ -319,7 +302,7 @@ def _codex_mcp(source: dict[str, Any]) -> dict[str, Any]:
             {
                 "type": "stdio",
                 "command": "uv",
-                "args": [*_UV_LAUNCH_ARGS, "scripts/launch.py", "agent_toolkit/agents_server_mcp.py"],
+                "args": [*_uv_launch_args("."), "scripts/launch.py", "agent_toolkit/agents_server_mcp.py"],
                 "cwd": "./",
             }
         )
@@ -328,24 +311,6 @@ def _codex_mcp(source: dict[str, Any]) -> dict[str, Any]:
             mcp_environment.environment_variable_names(toolkit_config.config_environment_variable_names())
         )
     return projected
-
-
-def _quality_outputs(root: Path) -> dict[Path, str]:
-    source = (root / QUALITY_SOURCE).read_text(encoding="utf-8")
-    if source.count(QUALITY_START) != 1 or source.count(QUALITY_END) != 1:
-        raise ValueError("品質基準の生成範囲は開始と終了の標識を各1件持つ必要がある")
-    _before, _start, after = source.partition(QUALITY_START)
-    body, end, _after = after.partition(QUALITY_END)
-    body = body.strip()
-    if not end or not body.startswith("## "):
-        raise ValueError("品質基準の生成範囲はH2から始まり、終了の標識へ続く必要がある")
-    content = QUALITY_NOTICE + body.removeprefix("#") + "\n"
-    outputs: dict[Path, str] = {}
-    for distribution in ("agent-toolkit", "agent-basics"):
-        for skill in sorted((root / distribution / "skills").glob("*/SKILL.md")):
-            if skill.parent.name not in QUALITY_SKIPPED_SKILLS:
-                outputs[skill.parent.relative_to(root) / QUALITY_FILENAME] = content
-    return outputs
 
 
 def _outputs(root: Path) -> dict[Path, str]:
@@ -452,17 +417,11 @@ def _outputs(root: Path) -> dict[Path, str]:
         result[AGENT_MCP_TARGET] = json.dumps(_agent_mcp(shared_source), ensure_ascii=False, indent=2) + "\n"
     if selected:
         result[HOOKS_TARGET] = json.dumps({"hooks": selected}, ensure_ascii=False, indent=2) + "\n"
-    result.update(_quality_outputs(root))
     return result
 
 
 def _existing_outputs(root: Path, expected: dict[Path, str]) -> dict[Path, str]:
-    quality_paths = {
-        path.relative_to(root)
-        for distribution in ("agent-toolkit", "agent-basics")
-        for path in (root / distribution / "skills").glob("*/references/quality-standards.md")
-    }
-    paths = set(expected) | OPTIONAL_TARGETS | quality_paths
+    paths = set(expected) | OPTIONAL_TARGETS
     return {path: (root / path).read_text(encoding="utf-8") for path in paths if (root / path).exists()}
 
 
@@ -487,25 +446,12 @@ def _codex_root_outputs(
     root: Path, generated: dict[Path, str], *, files: dict[Path, tuple[bytes, int]] | None = None
 ) -> dict[Path, tuple[bytes, int]]:
     """`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。"""
-    codex_plugin = json.loads(generated[PLUGIN_TARGET])
-    # `codex plugin add`がsnapshotを置く版付きのplugin root。
-    install_root = (
-        codex_runtime.codex_home()
-        / "plugins"
-        / "cache"
-        / json.loads(generated[MARKETPLACE_TARGET])["name"]
-        / codex_plugin["name"]
-        / codex_plugin["version"]
-    )
     if files is None:
         files = _plugin_files(root, Path("agent-toolkit"), generated)
     outputs = {path: item for path, item in files.items() if path not in CODEX_ROOT_EXCLUDED}
     hooks = HOOKS_TARGET.relative_to("agent-toolkit")
     if hooks in outputs:
         outputs[hooks] = (_local_codex_hook_manifest(generated[HOOKS_TARGET]).encode(), outputs[hooks][1])
-    mcp = MCP_CODEX_TARGET.relative_to("agent-toolkit")
-    if mcp in outputs:
-        outputs[mcp] = (_local_codex_mcp_manifest(generated[MCP_CODEX_TARGET], install_root).encode(), outputs[mcp][1])
     outputs[Path("GENERATED.md")] = (CODEX_ROOT_NOTICE.encode(), 0o644)
     outputs[PROJECTION_MANIFEST] = projection_manifest(CODEX_PLUGIN_ROOT_TARGET.name, outputs)
     return outputs

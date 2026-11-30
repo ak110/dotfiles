@@ -7,7 +7,6 @@ import pytest
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import message_format
-from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._common.session_state import read_state
 from agent_toolkit._hooks import agents_server_session_advisor, notice, output_budget, user_prompt_submit
 from agent_toolkit._hooks.message_format import llm_notice
@@ -32,74 +31,53 @@ def _spill(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, condition: s
     return tmp_path
 
 
+@pytest.mark.parametrize("condition", ["saved"])
 @pytest.mark.parametrize("codex", [False, True], ids=["claude", "codex"])
-@pytest.mark.parametrize("condition", ["no-session", "disk-full", "long-path", "saved"])
-def test_pretooluse_retains_block_cause_and_recovery(
-    codex: bool, condition: str, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_pretooluse_bounds_commit_warning(codex: bool, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     messages = tuple(f"作業記録 20261130-010101-{index:03d}.md" for index in range(85))
     monkeypatch.setattr(dispatch, "_git_commit_messages", lambda *_args, **_kwargs: messages)
-    monkeypatch.setattr(dispatch.commit_identity, "commit_hook_installed", lambda **_kwargs: False)
+    monkeypatch.setattr(dispatch.commit_hook_environment, "commit_hook_installed", lambda **_kwargs: False)
+    monkeypatch.setattr(dispatch.repository_protection, "check", lambda *_args: None)
     payload = {
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "tool_input": {"command": "git commit -m test"},
-        **({} if condition == "no-session" else {"session_id": _SESSION}),
+        "session_id": _SESSION,
         **({"turn_id": "turn"} if codex else {}),
     }
     result = _run_hook_in_process("pretooluse", payload)
     assert result.returncode == 0 and not result.stderr
     response = json.loads(result.stdout)
-    assert validate_hook_output("PreToolUse", response) == []
+    assert validate_hook_output("PreToolUse", response, host="codex" if codex else "claude-code") == []
     specific = response["hookSpecificOutput"]
-    assert specific.get("permissionDecision") == "deny", result.stdout
-    reason = specific["permissionDecisionReason"]
-    assert "メッセージに違反が85件ある" in reason
-    assert "作業項目のファイル名" in reason
-    assert "同じコマンド全体へ修正を加えて再実行" in reason
-    if not codex:
-        assert "コマンドは全体が実行されていない" in reason
+    assert specific.get("permissionDecision") != "deny"
     text = notice.output_text(response)
     if codex:
         assert len(text.encode("utf-8")) <= warning_context.CODEX_CONTEXT_BYTES
-    if condition == "saved":
-        (saved,) = spill.glob("*.md")
-        assert str(saved) in text
-        details = saved.read_text(encoding="utf-8")
-        assert messages[-1].split()[-1] in details
-        assert "同じコマンド全体へ修正を加えて再実行" not in details
-    else:
-        assert not list(spill.glob("*.md"))
-        assert "保存先:" not in text and "退避した本文:" not in text
-        assert "追加通知の保存先を確認" not in text
+    (saved,) = spill.glob("*.md")
+    assert str(saved) in text
+    assert messages[-1].split()[-1] in saved.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("condition", ["disk-full", "long-path", "saved"])
-def test_stop_retains_completion_block_cause_and_recovery(
-    condition: str, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_stop_bounds_completion_warning(condition: str, spill: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pending = "未回収: " + ", ".join(f"agent-{index:032d}" for index in range(85))
     monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: pending)
     payload = {
         "hook_event_name": "Stop",
         "session_id": _SESSION,
-        "last_assistant_message": "## 作業完了報告\n検証を終えた。\n\n" + COMPLETION_ENDING,
+        "last_assistant_message": "## 作業完了報告\n検証を終えた。",
     }
     result = _run_hook_in_process("stop", payload)
     assert result.returncode == 0 and not result.stderr
     response = json.loads(result.stdout)
     assert validate_hook_output("Stop", response) == []
-    assert response["decision"] == "block"
-    reason = response["reason"]
-    assert "委譲先の未回収" in reason
-    assert "`atk agents wait`" in reason
+    assert "decision" not in response
+    context = notice.output_text(response)
     if condition == "saved":
-        details = _read_reference(reason)
-        assert pending in details
-        assert "atk agents wait" not in details
-        assert pending not in reason
+        assert pending in _read_reference(context)
     else:
-        assert "退避した本文:" not in reason and not list(spill.glob("*.md"))
+        assert "出力上限を超過" in context and not list(spill.glob("*.md"))
 
 
 def test_only_final_reference_is_written_and_reused(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
@@ -198,3 +176,56 @@ def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_s
         assert "会話ID" in context
     notice.record_delivery(context)
     assert bool(read_state(_SESSION).get("notice_fingerprints")) is can_save
+
+
+@pytest.mark.parametrize(
+    ("subcommand", "payload", "max_chars"),
+    [
+        (
+            "rules_context",
+            {"session_id": _SESSION, "hook_event_name": "SessionStart", "source": "startup"},
+            2_000,
+        ),
+        (
+            "user_prompt_submit",
+            {"session_id": _SESSION, "hook_event_name": "UserPromptSubmit", "prompt": "hello"},
+            600,
+        ),
+        (
+            "pretooluse",
+            {"session_id": _SESSION, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}},
+            0,
+        ),
+        (
+            "posttooluse",
+            {
+                "session_id": _SESSION,
+                "hook_event_name": "PostToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "ls"},
+                "tool_response": {"stdout": "a", "stderr": "", "interrupted": False},
+            },
+            0,
+        ),
+        (
+            "stop",
+            {
+                "session_id": _SESSION,
+                "hook_event_name": "Stop",
+                "last_assistant_message": "確認しました。",
+                "stop_hook_active": False,
+            },
+            10,
+        ),
+    ],
+    ids=["session_start", "user_prompt_submit", "pretooluse", "posttooluse", "stop"],
+)
+def test_normal_hook_invocations_stay_within_output_budget(
+    tmp_path: pathlib.Path, subcommand: str, payload: dict[str, object], max_chars: int
+) -> None:
+    full_payload = {"cwd": str(tmp_path), "transcript_path": str(tmp_path / "none.jsonl"), **payload}
+    result = _run_hook_in_process(subcommand, full_payload)
+    assert result.returncode == 0
+    assert len(result.stdout.strip()) <= max_chars, (
+        f"{subcommand}の通常出力が{len(result.stdout.strip())}文字で予算{max_chars}文字を超えた"
+    )

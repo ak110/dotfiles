@@ -16,7 +16,7 @@ def saved_wi_review(path: pathlib.Path) -> bool:
     )
 
 
-def archive_lane_review(initial_head: str, wis: list[str], handoff: pathlib.Path) -> None:
+def archive_lane_review(initial_head: str, wis: list[str], handoff: pathlib.Path | None, *, require_mapping: bool) -> None:
     if not wis:
         return
     first = pathlib.Path(min(wis)).stem
@@ -32,8 +32,9 @@ def archive_lane_review(initial_head: str, wis: list[str], handoff: pathlib.Path
         raise ValueError(f"保存対象のレビュー表が一意ではありません: {tables}")
     directory, table = tables[0]
     record = table.with_name(bundle_kinds.WI_COMMITS.name_for(table.name.removesuffix(bundle_kinds.EXEC_REVIEW.suffix)))
-    source_record = record if record.exists() or record.is_symlink() else commit_mapping.mapping_path(handoff)
-    sources = (table, source_record) if source_record.exists() or source_record.is_symlink() else (table,)
+    legacy_record = commit_mapping.mapping_path(handoff) if handoff is not None else None
+    source_record = legacy_record if legacy_record is not None and not (record.exists() or record.is_symlink()) else record
+    sources = (table, source_record) if require_mapping or source_record.exists() or source_record.is_symlink() else (table,)
     if any(path.is_symlink() or not path.is_file() for path in sources):
         raise ValueError(f"レビュー表と対応記録は通常ファイルにしてください: {sources}")
     year, month, _day = plans_storage.birth_date(table).split("/")
@@ -54,7 +55,7 @@ def archive_lane_review(initial_head: str, wis: list[str], handoff: pathlib.Path
                 "レビュー表のcommitがremote branchへ到達していません", next_action=plans_bundle.UNPUSHED_NEXT_ACTION
             )
         plans_storage.remove_checked_out_working_bundle(
-            tuple(source for source in sources if source != commit_mapping.mapping_path(handoff)),
+            (table,) if source_record == legacy_record else sources,
             snapshots,
             pathlib.Path(table.name),
         )

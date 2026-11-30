@@ -1448,9 +1448,6 @@
     "旧接続設定キーの環境変数は子へ渡し、移行先を示す拒否を子でも保つ。": 1,
     "環境変数名の列挙は環境変数の値に左右されず、接頭辞だけが一致する未公開の名前や認証用の名前を含めない。": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/mcp_projection_test.py": {
-    "試験ではbackendの直接MCP投影境界を呼び出す。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/mcp_thread_context_test.py": {
     "SDKが登録する公開要求の境界とMCPの起動寿命を、モデルを呼ばずに接続する。": 1,
     "threadIdはCodex CLI 0.166.0が実際のtools/callへ付けた_metaの項目である。": 1,
@@ -2370,20 +2367,6 @@
     "agent-toolkit/agent_toolkit/_atk/codex_connection.py のテスト。": 1,
     "可用性判定へ渡す`-c`の値は、`config.toml`のprovider定義と同じ内容のTOMLとして読める。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/commit.py": {
-    "1候補を起動し、Claudeの待機対象の上限では解除後に同じ会話を続ける。 元の依頼を新しい作業として送り直さず同じ会話を再開するため、拒否より前に行ったstageとcommitを繰り返さない。 待機の回数と総時間に上限を置かない（ユーザー指示）。会話は同じ作業ディレクトリでだけ再開できるため、 呼び出し元は待機の間も`temporary`を保持する。": 1,
-    "ユーザーへ示すエージェントの最終応答を返す。Claudeは構造化出力の`result`イベントから取り出す。": 1,
-    "候補を順に起動し、リポジトリの状態を変えた失敗では再試行しない。": 1,
-    "時間上限なし: 前景でユーザーかエージェントが起動し、共有ロックを保持しない。待つ時間は起動側が決める。": 1
-  },
-  "agent-toolkit/agent_toolkit/_atk/commit_test.py": {
-    "Claude、Codexの順の候補で`atk commit`を起動する準備をし、リポジトリと待機秒数の記録先を返す。": 1,
-    "commitを開始できない失敗は`git status`での状態確認を案内する。": 1,
-    "stageの後に利用上限で拒否されたClaudeは、解除まで待って同じ会話を続け、Codexを起動せずにcommitを1回だけ作成する。": 1,
-    "失敗行の直後に続く次の操作の行を返す。": 1,
-    "待機対象外の上限では、Git状態を保持したまま次の候補へ進む。": 1,
-    "状態を変えた失敗は状態の確認を、候補の枯渇は候補の追加を案内する。": 1
-  },
   "agent-toolkit/agent_toolkit/_atk/config.py": {
     "Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。": 1,
     "Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。": 1,
@@ -2810,7 +2793,6 @@
     "連結長がPATH_MAXを超える木も調べ、期限切れなら回収し、深い位置に無効な`.git`があっても回収する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/notation_rules_test.py": {
-    "`textlint-violations.md`「文章チェックの一括実行」が定める引数と完了判定の回帰テスト。 規範どおりの引数でpyfltr MCPの公開`run`ツールを呼び、 規範が定める判定条件が到達・完了した対象だけを完了と判定し、未到達・未完了を完了と判定しないことを確かめる。": 1,
     "agent-doc-tone: test-data": 1
   },
   "agent-toolkit/agent_toolkit/_atk/orchestrator.py": {
@@ -5123,7 +5105,7 @@
     "Claudeのユーザー・project・local設定の所在を共有する。": 1
   },
   "agent-toolkit/agent_toolkit/_common/claude_usage_limit.py": {
-    "Claude Codeの利用上限を、解除まで待つ対象かどうかで分類する。 agents_server、process-loopの可用性判定と`atk commit`は同じ分類を使う。 Weekly limit（`seven_day`、`seven_day_opus`、`seven_day_sonnet`）と5時間の利用上限（`five_hour`）で 拒否された場合は、通常は解除まで待って同じClaudeで続ける。 agents_serverの委譲先についてユーザーがモデル切替を指示した場合と、工程設定変更後の拒否は、引き継ぎ起動で扱う。 HTTP状態の429・529だけからは種類を判別できないため推定せず、Claudeが出力する利用枠情報だけを根拠にする。": 1,
+    "Claude Codeの利用上限を、解除まで待つ対象かどうかで分類する。 agents_serverとprocess-loopの可用性判定は同じ分類を使う。 Weekly limit（`seven_day`、`seven_day_opus`、`seven_day_sonnet`）と5時間の利用上限（`five_hour`）で 拒否された場合は、通常は解除まで待って同じClaudeで続ける。 agents_serverの委譲先についてユーザーがモデル切替を指示した場合と、工程設定変更後の拒否は、引き継ぎ起動で扱う。 HTTP状態の429・529だけからは種類を判別できないため推定せず、Claudeが出力する利用枠情報だけを根拠にする。": 1,
     "Claudeが報告した利用枠の状態。": 1,
     "SDKのrateLimitTypeに対応する /usage の(kind, scope)。": 1,
     "解除まで待ち続けるため回数と総時間の上限は置かない。間隔は確認の起動費用と解除後の再開の遅れの釣り合いで選ぶ。": 1,
@@ -5559,14 +5541,6 @@
     "POSIXで、Windowsが終了した起点について示す観測を与える。 Windowsは保持したhandleで終了後の起点の世代を確かめられ（PIDと起動時刻で識別する）、子の親PIDを書き換えない。 POSIXでは親を失った子がinitへ付け替わって起点から辿れないため、`pids`に記録された起点と子の観測だけをWindowsにそろえる。": 1,
     "子を直接起動するPython本体のパスを返す。 Windowsの仮想環境の`python.exe`は本体を子として起動する中継役であり、`Popen.pid`が子を起動した本体にならない。": 1
   },
-  "agent-toolkit/agent_toolkit/_common/pyfltr_entry.py": {
-    "pyfltrが対象リポジトリのuvを起動するときは、そのリポジトリの環境を使う。": 1,
-    "同一プロセスのpyfltrは同梱ツールを使い、uv runnerは対象projectの環境を選ぶ。": 1
-  },
-  "agent-toolkit/agent_toolkit/_common/pyfltr_entry_test.py": {
-    "依存の無いprojectなのでuvはネットワークを使わず、自身で選んだ環境のPythonを起動できる。": 1,
-    "失敗shimが先行しても実entry pointのCLI・MCPが同梱ツールを使い、uvはwork_dirを選ぶ。": 1
-  },
   "agent-toolkit/agent_toolkit/_common/reclaim_records.py": {
     "停止を確認できなかった記録済み実行の所有対象を、起点の消滅後も再試行できるよう保存する。 記録済み実行の起点（委譲先CLIや`atk run-skill`の子）が終了しても、子孫が残るか生成停止を確認できない場合がある。 起点が消えると子孫は親を失い、起点のPIDから辿れなくなる。 停止で一度所有した対象をPIDと起動時刻の組で残し、同じ起点の次の停止でその対象を回収し直す。 記録は`recorded_process`が書き、登録簿（`session_registry`）が回収待ちの委譲先CLIを実行中として扱う判定に読む。 両者の循環参照を避けるため、記録の読み書きだけを本モジュールへ分ける。": 1,
     "起点の停止で回収できなかった所有対象と、生成停止を確認できなかった理由。 `unreaped`は回収（親による待機）を確認できなかった直接の子である。スレッドグループのリーダーだけが 終了した多スレッドの子はzombieと表示されたまま他のスレッドが動くため、`targets`と同じzombie除外で 終了済みと扱わず、同じPID世代が残る間は回収待ちとする。": 1
@@ -5639,14 +5613,11 @@
     "呼出元の環境とcwd。認証値をreprや復旧記録へ含めない。": 1
   },
   "agent-toolkit/agent_toolkit/_common/runtime_identity.py": {
-    "Claudeの完全モデルID（`claude-opus-5-5`、日付付きの`claude-haiku-4-5-20251001`など）の系列と版。": 1,
-    "ホスト記録1件からモデルと推論量の組を取り出し、両方が明記されている場合だけ返す。 Claude Codeの記録はassistant行の`message.model`と最上位の`effort`に、Codexの記録は最上位の`type`が `turn_context`の行の`payload.model`と`payload.effort`に組を持つ（Claude Code 2.1.291とCodex 0.160.1の記録で確認）。 Claude Codeが合成した応答の行は`effort`がnullのため、組を持たない行として除く。 OpenCode v1.19.3のSQLite入力は原本assistantの`providerID`・`modelID`・`variant`を使い、 `variant`が無い場合は推論量を未確認として返さない。": 1,
-    "観測済みidentityからcommit帰属trailerを生成する。 表示はユーザーが示した例（`Claude Opus 5.5 / High`、`GPT-6.1 Sol / Medium`）の形へそろえる。": 1
+    "ホスト記録1件からモデルと推論量の組を取り出し、両方が明記されている場合だけ返す。 Claude Codeの記録はassistant行の`message.model`と最上位の`effort`に、Codexの記録は最上位の`type`が `turn_context`の行の`payload.model`と`payload.effort`に組を持つ（Claude Code 2.1.291とCodex 0.160.1の記録で確認）。 Claude Codeが合成した応答の行は`effort`がnullのため、組を持たない行として除く。 OpenCode v1.19.3のSQLite入力は原本assistantの`providerID`・`modelID`・`variant`を使い、 `variant`が無い場合は推論量を未確認として返さない。": 1
   },
   "agent-toolkit/agent_toolkit/_common/runtime_identity_test.py": {
     "Claude Code 2.1.291の記録のassistant行（`message.model`と最上位の`effort`）を返す。": 1,
     "Claude Codeの記録から組を取り、合成した応答の行（`<synthetic>`、`effort`がnull）を除く。": 1,
-    "Claudeの帰属行はユーザーが示した表示例（`Claude Opus 5.5 / High`）の形にし、形の合わないIDはそのまま使う。": 1,
     "Codex 0.160.1の記録の`turn_context`行を返す。最上位の`type`が`turn_context`で、`payload`は`type`を持たない。": 1
   },
   "agent-toolkit/agent_toolkit/_common/runtime_inserted.py": {
@@ -6625,8 +6596,7 @@
     "posttooluse_sessionsの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_skills_test.py": {
-    "posttooluse_skillsの契約テスト。": 1,
-    "廃止したスキル名の起動を、計画の工程の開始と帰属行の配送の契機にしない。 計画の工程の開始は`atk run-script plan-create`の成功（`posttooluse_plan_create_test.py`）、 帰属行は`atk-mode`の`references/commit-message.md`の読取（`dispatch_commit_identity_test.py`）が契機である。": 1
+    "posttooluse_skillsの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/posttooluse_test.py": {
     "`claude --resume`後の最初の操作が`send_message`でも、`atk agents wait`がそのturnの結果を受け取る。 MCPサーバーは起動時の識別子のルートへ書き、会話側は再開した会話の識別子で動く。 旧ルートの状態ディレクトリが残り索引が無い状態で、応答の`root_session_id`から索引を作成せず 環境変数のルートへ登録すると、待機は旧ルートを読んで対象不在で終わる。": 1,
@@ -6706,23 +6676,9 @@
     "共通編集単位ごとに警告が必要か判定する。 ClaudeのWrite・Edit・MultiEditとCodexの`apply_patch`を`_hook_tool_input`が 同一の操作記録へ変換するため、各判定処理はホストを区別しない。 複数の対象と判定処理が返す警告は1つの`additionalContext`へ結合する。": 1,
     "想定外入力ではフックを無効化（実処理の破損を避ける安全側の判定）": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_commit_identity_test.py": {
-    "Claude Codeでも帰属資料の読取（`Read`と静的な読取コマンド）の時点に、検査が期待する帰属行を示す。 帰属行を空文字で無効にした設定では、検査も帰属行を求めないため示さない。": 1,
-    "Claude Codeの通常commitはtranscript中の最後の観測identityへ接続する。": 1,
-    "Codexの通常commitはhook payloadの観測model・effortに一致するtrailerを要求する。": 1,
-    "dispatch_commit_identityの契約テスト。": 1,
-    "対象本文が無ければ、帰属固有のidentity・記録・設定の取得へ進まない。 書式不正の本文は、全違反を1回の遮断へ並べるため帰属の検査も受ける。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_commit_inputs_test.py": {
     "dispatch_commit_inputsの契約テスト。": 1,
-    "実行位置が不明な相対パスの本文と、メッセージに作用しうる語の未知語は、従来どおり判定しない。": 1,
-    "設定の探索先を試験のディレクトリへ固定する。実行環境の値が残ると、試験が置く設定を読まない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_commit_settings_test.py": {
-    "`agent_id`を持つ入力はsubagentの記録のモデルで期待値を求め、記録を解決できなければ遮断しない。 `transcript_path`はsubagentのhookでもメインの記録を指すため、メインのモデルで期待値を求めると誤って遮断する。 subagentの記録の配置はClaude Code 2.1.291の`<session_id>/subagents/agent-<agentId>.jsonl`から写した。": 1,
-    "dispatch_commit_settingsの契約テスト。": 1,
-    "推論量を欠くか誤った帰属行は、`-F -`のheredocでも遮断し、必要な帰属行を示す。 `-F -`を読まないと、エージェントのcommitの大半を確かめないまま通し、誤った帰属行がpushされる。": 1,
-    "正しい帰属行を持つ`-F -`・`-F <既存ファイル>`・`-m`と、判定しない形は遮断しない。": 1
+    "実行位置が不明な相対パスの本文と、メッセージに作用しうる語の未知語は、従来どおり判定しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_file_checks_test.py": {
     "Edit は内部的に CRLF を維持するため、LF-only でもブロックしない。": 1,
@@ -6733,7 +6689,6 @@
     "対象拡張子でなければ LF-only は関知しない。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_invariant_test.py": {
-    "Codexのpyfltrのチェック実行MCPツールの呼び出しへ、検証実行の取得を求めるPreToolUseが届く。": 1,
     "両ホストのhook登録とagents_serverツール名の整合を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/dispatch_language_test.py": {
@@ -6757,8 +6712,7 @@
     "dispatch_warningsの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/large_reads_test.py": {
-    "終了の有無によらず静的な行範囲だけを読取として解析し、書込や複数ファイルを含む形を除く。": 1,
-    "通常のオプションや範囲指定を伴う読取でも、実在する帰属資料を読む呼び出しを配送の判定が検出する。": 1
+    "終了の有無によらず静的な行範囲だけを読取として解析し、書込や複数ファイルを含む形を除く。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/main_only_tools_test.py": {
     "Code Modeでも設定PreToolUseがメイン専用ツールの利用主体を制限する。": 1
@@ -6779,8 +6733,7 @@
     "オプションの値と終端以後のファイル名を、内容を書き込む対象と区別する。": 1,
     "保存ログの表示、ヘルプ・一覧などの照会、構築と導入を検証の実行と判定しない。": 1,
     "未知の出力先と未知の接頭部を持つ出力先は、推測した実パスへ変えない。": 1,
-    "未知の実行でも、静的な絶対出力先は通常の書込先として返す。": 1,
-    "検証ツール・タスクランナー・pyfltrのMCPツールの実行を、検証の実行と判定する。": 1
+    "未知の実行でも、静的な絶対出力先は通常の書込先として返す。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/process_loop_question_test.py": {
     "process-loopの統括も公開PreToolUse hookで質問を拒否されないことを検証する。": 1,
@@ -6834,9 +6787,6 @@
     "shell_checks_outputの契約テスト。": 1,
     "オプション終端`--`の後ろへCLI自身のオプションを置いたコマンドの遮断（block）。 `--`の後ろのオプションは`rg`・`grep`系では存在しないパスとして失敗し、`git log`などではエラーを出力せずにパス指定になる。": 1,
     "通知が案内するホスト管理の背景待機へ書き直すと通過する。": 1
-  },
-  "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_probe_test.py": {
-    "shell_checks_probeの契約テスト。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/pretooluse/shell_checks_process.py": {
     "`git`の区間で、語が検索語として安全な位置以外にあるかを返す。": 1,
@@ -7759,11 +7709,7 @@
     "テストのログの取り込みから、大量に発生するMarkdown解析のDEBUGログを外す。 リポジトリ直下の`pyproject.toml`の`[tool.pytest.ini_options]`の`log_level = \"DEBUG\"`は、 失敗したテストの報告へ本リポジトリのコードのDEBUGログを残すために置いている。 pytestはこの値でルートロガーの閾値を下げるため、閾値を持たない依存ライブラリのロガーのDEBUGレコードも書式化して保持する。 markdown-it-pyはブロック規則に入るたびにDEBUGレコードを出力し、1200行の計画を確認する1件のテストで約40万件に達して、 本来1秒未満のテストが8〜11秒かかっていた。 対象の`markdown_it`ロガーだけをINFOへ上げる。子のロガーは親の閾値を継承する。 本リポジトリのDEBUGと依存ライブラリのINFO以上の取り込みを保つ。 `log_level`を下げる案は、本リポジトリのコードのDEBUGログを失敗報告から失い、姉妹プロジェクトと同じ値にそろえた設定の目的に反するため採らない。 抑制対象を選ぶための全配布物のメタデータ走査は行わない。 追加のライブラリへ抑制を広げるのは、大量のDEBUG出力による負荷を観測したときに判断する。 リポジトリ直下の`conftest.py`と`agent-toolkit/conftest.py`は、`isolation`と同じく本モジュールのfixtureを自身の名前空間へ代入して適用する。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/dispatch_support.py": {
-    "Claude Codeの観測identityとprojectを持つ通常commit入力を返す。": 1,
-    "Claude Codeの記録のassistant行を返す。 形はClaude Code 2.1.291の`~/.claude/projects`配下の記録から写した。モデルは`message.model`、推論量は最上位の `effort`に置かれ、Claude Codeが合成した応答の行は`message.model`が`<synthetic>`で`effort`がnullになる。": 1,
-    "モデルを順に記録したClaude Codeの記録を作成する。": 1,
     "個別チェックの通知契約を、作業契約を作成済みの状態で検証する。": 1,
-    "推論量をhook入力の`effort.level`に持つClaude CodeのPreToolUse入力を返す。 hook入力の`effort`はClaude Code 2.1.291本体のhook入力の定義（`{level}`）に従う。記録の推論量（medium）と 異なる値にし、turnへ適用した推論量をhook入力から取ることを確かめる。": 1,
     "資料取得後の通過をホストの公開契約で返す。": 1
   },
   "agent-toolkit/agent_toolkit/_testing/failure_records.py": {
@@ -8211,7 +8157,6 @@
   },
   "agent-toolkit/agent_toolkit/agents_server_live_test.py": {
     "Bash背景実行の完了通知による自動再開を確かめる入力。Bashを公開する起動区分だけへ渡す。": 1,
-    "CLIが引数を省略した実記録でも、MCPの実返却値で件数を確認する。": 1,
     "`env_key`の環境変数が設定済みであることを独立したAPI認証として扱う。": 1,
     "agents_serverの実backendによる自動再開とCodex接続先の切替を検証する。 各ケースの入力と、その入力の実行に要るツールは`LiveInput`で起動区分ごとに宣言する。 宣言と起動設定の整合は課金不要の`agents_server_live_contract_test.py`が判定する。": 1,
     "live testが1つの起動区分へ渡す入力と、委譲先がその入力を実行するのに要るClaude Codeの組込ツール。 `texts`は委譲先へ届く本文（起動時と継続時の依頼、シェル実行の要約方針）を並べる。 `required_tools`は入力が要求する操作から決まり、起動区分の能力から逆算しない。": 1,
@@ -11019,13 +10964,11 @@
     "CodexのSessionEndは同期実行のため上限が短い。投影時に明示して超過を避ける。": 1,
     "Codexへ射影するhandlerと、ホスト差に合わせた上書き値。 `matcher`が`None`の場合は`agent-toolkit/hooks/hooks.json`のmatcherをそのまま引き継ぐ。 Claude向けの空matcher（全ツール対象）をそのまま配布すると、 入力契約を確認していないCodexのツールでもhandlerが起動するため、 ツール名を限定する場合は明示する。 Codexは上限を指定しない場合、およそ2,500トークンを超える`additionalContext`を退避する。 条文全文を渡す射影は`additional_context_limit=0`で無効化する。この指定は、 handlerの出力量が条文ファイルで固定され、`rules_context_test.py`の上限検査で 拘束される場合に限る。": 1,
     "InterruptはCodexだけが生成するイベントで、Claude向け原本へ登録しない。": 1,
-    "`${PLUGIN_ROOT}`をCodexの導入先の絶対パスへ展開したlocal plugin用のMCP設定を返す。 Codexは`.codex-plugin/plugin.json`が指すMCP設定の変数を展開せず、相対の`cwd`だけをplugin rootから解決する。 pyfltrは会話のcwdを既定の検査対象にするため、`cwd`を固定せずに起動スクリプトを絶対パスで指す。": 1,
     "`.mcp.json`全体のschemaを先に検証する。Codex向けへ射影しないClaude専用serverも": 1,
     "`agent-toolkit-codex/`で同期を要するパスを返す。": 1,
     "`agent-toolkit-codex/`について、相対パスと不一致の種類を返す。": 1,
     "`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。": 1,
     "`agent-toolkit-codex/`を期待集合へ同期する。": 1,
-    "`codex plugin add`がsnapshotを置く版付きのplugin root。": 1,
     "`hooks.json`のmatcher groupへ上書き値を適用した射影結果を返す。": 1,
     "hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、": 1,
     "local用はWindowsのCodexが使うシェルを確かめられないため、末尾の変換を付けない。": 1,
@@ -11052,7 +10995,6 @@
     "実機のCLIを起動するため、テストの共通設定が隔離するホームとPATHを戻す。": 1
   },
   "pytools/_internal/codex_plugin_manifests_test.py": {
-    "Codexは導入したpluginのMCP設定の変数を展開せず、`cwd`の無いserverを会話のcwdで起動する。 pyfltrは会話のcwdを既定の検査対象にするため、`cwd`を持たず、`codex plugin add`が置く版付きの導入先の 起動スクリプトを絶対パスで開く必要がある（2026-11-19、Codex 0.170で`${PLUGIN_ROOT}`のまま起動に失敗）。": 1,
     "basicsはskillsだけを持つAgent Plugins/Codex manifestへ投影する。": 1,
     "codex_plugin_manifestsの基本動作の試験。": 1,
     "commit前の追跡ファイル削除をCodex pluginの原本集合から除く。": 1,
@@ -11654,7 +11596,6 @@
     "uv 0.13.6のロック待ちタイムアウトの診断（`error: Timeout (30s) when waiting for lock on <cache> at <cache>/.lock, ...`）。": 1,
     "uvの排他ロックを待つ上限（秒）。uvの既定は300秒で、他のuvプロセスが共有ロックを保持し続ける間は": 1,
     "uv以外の取得キャッシュとrustupの一時領域を整理し、1対象の失敗でも残りを続ける。": 1,
-    "キャッシュ整理を独立プロセスで開始する。開始しない・できない場合は、キャッシュ内のMCP環境をこのプロセスで事前構築する。": 1,
     "コマンドを実行し、失敗を例外へ変換する。 `path`を指定すると子プロセスの`PATH`をその値にする。 排他ロックを取るuvの操作（`uv cache clean`など）がロック待ちで失敗した場合は、 他のuvプロセスがキャッシュを使用中と判定して`_InUseError`を送出する。": 1,
     "前回のキャッシュ整理の結果を表示し、導入実体の保護判定と取得キャッシュの公式整理を分けて実行する。 `lock`には呼び出し元が保持する更新ロックを渡す。uvの整理の独立プロセスは更新ロックを待たずに取得し、 取れなければ保留するため、`lock`を解放してから開始する。導入実体の整理に失敗した場合は取得キャッシュを整理しない。": 1,
     "前回の独立プロセスの結果を表示する。保留は案内し、失敗は解消するまで更新の失敗として返す。": 1,
@@ -12535,20 +12476,6 @@
     "起動確認が回収できなかった子プロセスを、起動の失敗へ混ぜず回収不能として返し、残る対象の確認を続ける。": 1,
     "起動確認は自身の環境を、起動する子プロセスと公開先の管理領域の解決に使う。": 1,
     "離脱を許すKILL_ON_JOB_CLOSEのJobの中から起動した管理サービスは、そのJobの終了後も生存する。 SSHのセッションは所属プロセスをこの種類のJobへ入れ、venvのpython.exeは子を自動で離脱させるJobをその内側に作る。 2026-11-19、SSHのセッションから起動した管理サービスが外側のJobに残り、セッションの終了とともに終了した。": 1
-  },
-  "pytools/_internal/warmup_pyfltr_mcp.py": {
-    "Claude CodeとCodexのMCP定義が指すpyfltrのツール環境を構築する。 ツール環境の構築は導入に当たるため、構築できない場合は警告だけを出力してスキップと数える。 uvのキャッシュだけへ作用し設定を変えないため、変更なしを返す。": 1,
-    "Claude Codeは`.mcp.json`、Codexは`.codex-plugin/plugin.json`の`mcpServers`が指す`.mcp.codex.json`を読む。": 1,
-    "pyfltr MCPサーバーの共有依存環境を事前構築する。 共有launcherを使う配布版はlockfileのpyfltrを準備し、公開CLIのversionで確認する。 旧版のuvx定義は、その定義が指定する既存のツールキャッシュを準備する。 起動形と要求指定は有効版のMCP定義から読み取る。": 1,
-    "同じ起動形は同じツール環境を使うため、定義ファイルをまとめて1回だけ起動する。": 1
-  },
-  "pytools/_internal/warmup_pyfltr_mcp_test.py": {
-    "pyfltrの欠落と起動形の不一致はその定義を起動せずに警告し、残る定義だけを起動する。": 1,
-    "pytools._internal.warmup_pyfltr_mcp のテスト。 実際の`uvx`を起動せず、Claude Code・CodexのMCP定義から導出した起動形と失敗の伝播を検証する。": 1,
-    "一時領域へClaude Code・Codexのplugin配置を作成し、外部コマンドを記録する。": 1,
-    "共有環境の識別には配布版の依存定義とlockが必要になる。": 1,
-    "旧配布版の定義を固定し、起動中の旧uvx環境の準備経路を保つ。": 1,
-    "配布するClaude Code・Codexの両定義から同じ起動形を導出し、`mcp`を`--version`へ置き換えて1回だけ起動する。": 1
   },
   "pytools/_internal/winutils.py": {
     "Explorer等に環境変数変更を通知する（`WM_SETTINGCHANGE` / `Environment`）。 `ctypes.windll`はWindows専用属性のためモジュールdocstringの方針に従いgetattrで取得する。 通知失敗は致命的でないため、例外は吸収してログ出力に留める。": 1,

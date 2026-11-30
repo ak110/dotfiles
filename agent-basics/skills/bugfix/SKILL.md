@@ -106,7 +106,7 @@ lint・textlint・型検査・テスト・CIの診断は、原因が明らかで
 | 問い6で対策が既にあった。同じ誤りを繰り返した。2回目の修正でも直らない。直したら別の症状が出た | `references/recurrence.md` |
 | 再発防止を検討する（問い6。書き出す場面では毎回）。コスト・所要時間だけの改善機会の採否を決める | `references/prevention.md` |
 | CIの失敗を扱う | `references/ci-failures.md` |
-| 記録や報告を、作業項目など後に残る文書へ書く | `references/quality-standards.md` |
+| 記録や報告を、作業項目など後に残る文書へ書く | `agent-basics:writing-standards/references/writing.md` |
 
 ## 記録
 

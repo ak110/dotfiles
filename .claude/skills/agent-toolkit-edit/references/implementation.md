@@ -24,9 +24,12 @@
 
 ## 起動と依存の準備
 
-- agent-toolkitのCLI、hook、MCPサーバーは`uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py <対象>`で起動する。
+- agent-toolkitのCLI、hook、MCPサーバーは次の形で起動する。
+  `uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py <対象>`
+  外側のuvは配布rootの専用キャッシュを使い、更新後のuvキャッシュの全消去を待たず、起動ごとの一時キャッシュも作らない（理由は`docs/development/operations-update.md`）。
   `launch.py`は標準ライブラリだけでプラグインのrootとデータ領域を解決し、準備済みの共有環境のPythonで対象を起動する。
-- 依存の準備は`uv run --no-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py --prepare agent_toolkit/atk.py`で行う。
+- 依存の準備は次のコマンドで行う。
+  `uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py --prepare agent_toolkit/atk.py`
   `--prepare`の後ろのtargetは、配布rootの中に起動対象が在ることを確かめるためだけの必須の引数である。
   依存の宣言と固定内容（`launch.py`のインラインメタデータと`launch.py.lock`）、選んだPythonの実行ファイルのパス、OSとアーキテクチャの組み合わせが未準備の時に実行し、同じ組み合わせなら別の配布rootやworktreeでも準備済みの環境を共有する。
   別のworktreeを指す時の`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（rootは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。

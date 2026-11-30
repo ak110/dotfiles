@@ -82,6 +82,19 @@ _SESSION_RECORDS_TEST = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_r
 
 
 _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
+    (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
+    (
+        f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/commit_identity.py",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/pretooluse/commit_identity.py",
+        pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/atk-mode/references/quality-standards.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS_TEST): 1,
     (
@@ -131,7 +144,6 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_testing/plan_fixture.py")): 5,
     (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_plan/structure/constants_test.py")): 1,
     (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_hooks/posttooluse_skills_test.py")): 1,
-    (f"{_PLUGIN_PREFIX}:commit", pathlib.Path("agent-toolkit/agent_toolkit/_hooks/posttooluse_skills_test.py")): 1,
     (f"{_PLUGIN_PREFIX}:write-plan", pathlib.Path("agent-toolkit/agent_toolkit/_hooks/user_prompt_submit_test.py")): 2,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _CONCEPTS_CONFIRMATION_DECISIONS): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION): 2,

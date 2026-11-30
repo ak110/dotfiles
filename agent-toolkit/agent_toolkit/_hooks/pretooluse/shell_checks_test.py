@@ -5,7 +5,6 @@
 import pytest
 
 from agent_toolkit._testing.pretooluse_support import _additional_context, _plan_file_state_env, _run
-from agent_toolkit._testing.shell_checks_support import _denial_reason
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
 
 
@@ -144,4 +143,4 @@ def test_commit_message_is_read_after_static_cd(tmp_path):
         {"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": f"cd {directory} && git commit -F message"}},
         env_overrides=_plan_file_state_env(tmp_path),
     )
-    assert "空行" in _denial_reason(result)
+    assert "空行" in _additional_context(result)

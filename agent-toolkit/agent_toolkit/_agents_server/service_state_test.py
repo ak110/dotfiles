@@ -33,7 +33,6 @@ async def test_transfer_retains_control_state_and_creates_new_locks(hold: turn_s
         turn_end=turn_state.TurnEnd.COMPLETED,
         retention_deadline=123.4,
         codex_subagent_activity_ids={("thread", "turn", "item", "completed")},
-        codex_precompact_turn_id="turn-precompact",
     )
     copied = service_state.restore(json.loads(json.dumps(await service_state.snapshot(session))))
     for field in dataclasses.fields(session):
@@ -251,7 +250,6 @@ def test_restore_reads_previous_public_release_snapshot() -> None:
     assert (restored.session_id, restored.cwd) == ("old-session", "/project")
     assert restored.startup_profile is None
     assert restored.reply_start_pending is False
-    assert restored.codex_precompact_turn_id is None
 
 
 def test_registry_resolution_guard_round_trip() -> None:

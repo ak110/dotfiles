@@ -13,11 +13,10 @@ lazy from agent_toolkit._common.bash_invocations import (
     heredoc_command_substitutions,
     is_read_predicate,
 )
-lazy from agent_toolkit._common.runtime_identity import RuntimeIdentity, co_author_trailer
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
+lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_container import (
     _warn_container_root_bind_mount,
 )
@@ -27,8 +26,8 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     _GLOBAL_OPTIONS_LOCATING_REPOSITORY,
     _GLOBAL_OPTIONS_POSSIBLY_AFFECTING_MESSAGE,
     _GLOBAL_OPTIONS_WITH_VALUE,
-    _git_commit_block,
     _git_commit_messages,
+    _git_commit_warning,
     _git_subcommand_tokens,
     _warn_git_rev_parse_short_multiple,
     git_commit_options,
@@ -44,7 +43,6 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks_search import (
 )
 
 __all__ = [
-    "RuntimeIdentity",
     "_GIT_GREP_PATTERN_FILE_OPTIONS",
     "_GIT_GREP_PATTERN_OPTIONS",
     "_GIT_GREP_VALUED_OPTIONS",
@@ -54,12 +52,11 @@ __all__ = [
     "_check_bash_option_after_terminator",
     "_check_bash_process_kill_by_pattern",
     "_check_bash_self_matching_pgrep",
-    "_git_commit_block",
+    "_git_commit_warning",
     "_git_commit_messages",
     "_git_subcommand_tokens",
     "_warn_container_root_bind_mount",
     "_warn_git_rev_parse_short_multiple",
-    "co_author_trailer",
     "git_commit_options",
     "git_subcommand_tokens",
 ]
@@ -97,16 +94,15 @@ def _is_atk_resident_display(tokens: tuple[str, ...]) -> bool:
 
 
 def _check_bash_atk_output_loss(command: str) -> str | None:
-    """atkの出力接続とwaitの背景化へ、結果を受領する手段を警告する。
+    """atkの出力接続とwaitの背景化へ、結果を受領する手段を警告する。 pyfltr: allow-comment
 
     `atk`はエージェント環境で短い出力を直接表示し、長い出力を自ら保存して保存先を示す。
     パイプかリダイレクトを介すと終了コードと警告を同じ呼び出しで観測できず、保存先の行が後段かファイルへ渡り、
     結果を得るまでに再読の呼び出しが増える。出力の接続先はファイル（`/dev/null`を含む）、別のファイル記述子、
     未確定のパスを区別せず、標準出力と標準エラーの最終的な接続先が呼び出し元から引き継いだ1と2から変わったかだけで判定する。
     常駐と追従の表示は保存の対象外のため、リダイレクトの判定から除く。
-    引数のリテラルやheredoc本文、未知の実行位置は判定せず、ホストが管理する背景実行は通す。
+    引数やheredoc本文のリテラル、未知の実行位置は判定せず、ホストが管理する背景実行は通す。
     保存結果や状態の再照会で受領を回復できる手順支援のため、警告とする。
-    区切り語を引用しないheredocの本文にある置換は、`_check_bash_unquoted_heredoc_substitution`が実行前に遮断する。
     """
     for invocation in extract_bash_invocations(command):
         tokens = invocation.segment.tokens
@@ -157,16 +153,7 @@ _HEREDOC_SUBSTITUTION_DISPLAY_LIMIT = 120
 
 
 def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:
-    """区切り語を引用しないheredocの本文にある、エスケープされていないコマンド置換を遮断する。
-
-    bashは区切り語を引用しないheredoc（`<<EOF`・`<<-EOF`）の本文を展開し、本文のバッククォートと`$(...)`の中の
-    コマンドを実行する。Markdownのコード表記とシェルの置換は同じ記号であり、書き手が置換に気付かないまま
-    外部への保存、プロセスの終了、ファイルの上書きなど復元できない結果が残るため、実行前に遮断する。
-    判定はコマンド文字列だけから確定し、遮断された主体は区切り語の引用、事前の変数代入またはエスケープへ
-    書き直して同じターンで再実行できる。遮断とする根拠は
-    `agent-basics:writing-standards`の`references/claude-hooks-block-warn.md`「遮断と警告の選択」にある。
-    本文の範囲と展開の有無は`agent_toolkit._common.heredocs.heredoc_bodies`の1つの定義から得る。
-    """
+    """区切り語を引用しないheredoc本文にコマンド置換がある場合に警告する。 pyfltr: allow-comment"""
     found = heredoc_command_substitutions(command)
     if not found:
         return None
@@ -174,15 +161,16 @@ def _check_bash_unquoted_heredoc_substitution(command: str) -> str | None:
         f"「{text if len(text) <= _HEREDOC_SUBSTITUTION_DISPLAY_LIMIT else text[:_HEREDOC_SUBSTITUTION_DISPLAY_LIMIT] + '…'}」"
         for text in found
     )
-    return _block_notice(
-        "blocked: 区切り語を引用しないヒアドキュメントの本文にコマンド置換がある。"
-        "`bash`はこの本文を展開し、置換の中のコマンドを実行する。",
+    return _llm_notice(
+        "区切り語を引用しないヒアドキュメントの本文にコマンド置換がある。"
+        f"`bash`はこの本文を展開し、置換の中のコマンドを実行する。コマンド置換: {shown}",
+        tag=_WARN_TAG,
+        removable_cause=True,
         fix=(
             "本文をそのまま書く場合は区切り語を引用してください（`<<'EOF'`）。"
             "置換の結果を本文へ入れる場合は、事前に変数へ代入して本文では`$VAR`で参照してください。"
             "リテラルのバッククォートと`$(`は直前に`\\`を置いてエスケープしてください（「\\`」・「\\$(」）。"
         ),
-        details=f"コマンド置換: {shown}",
     )
 
 

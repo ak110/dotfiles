@@ -124,6 +124,7 @@ class TestUpdateClaudeSettings:
                         "disableClaudeAiConnectors": False,
                         "enableWorkflows": True,
                         "awaySummaryEnabled": True,
+                        "permissions": {"allow": ["mcp__plugin_agent-toolkit_pyfltr", "mcp__pyfltr"]},
                         "env": {"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "1", "CUSTOM_ENV": "preserved"},
                         "skillOverrides": {"batch": "disabled", "custom-skill": "user-invocable-only"},
                         **unmanaged,
@@ -151,6 +152,8 @@ class TestUpdateClaudeSettings:
         assert "disableBundledSkills" not in settings
         if existing:
             assert all(settings[key] == value for key, value in unmanaged.items())
+            assert "mcp__plugin_agent-toolkit_pyfltr" not in settings["permissions"]["allow"]
+            assert "mcp__pyfltr" in settings["permissions"]["allow"]
             assert settings["env"]["CUSTOM_ENV"] == "preserved"
             assert settings["skillOverrides"]["custom-skill"] == "user-invocable-only"
             assert config["customAuthentication"] == "preserved"
@@ -161,14 +164,23 @@ class TestUpdateClaudeSettings:
         assert json.loads(settings_path.read_text(encoding="utf-8")) == settings
         assert json.loads(config_path.read_text(encoding="utf-8")) == config
 
-    def test_managed_commit_attribution_uses_host_identity_without_enabling_other_attribution(self, tmp_path: Path):
+    @pytest.mark.parametrize(
+        ("existing", "expected"),
+        [
+            ({}, {}),
+            ({"commit": "Co-Authored-By: {model} / {effort} <noreply@anthropic.com>"}, {}),
+            (
+                {"commit": "Co-Authored-By: {model} / {effort} <noreply@anthropic.com>", "sessionUrl": True},
+                {"sessionUrl": True},
+            ),
+            ({"commit": "", "pr": "custom"}, {"commit": "", "pr": "custom"}),
+        ],
+    )
+    def test_only_the_old_managed_commit_value_is_removed(self, tmp_path: Path, existing: dict, expected: dict) -> None:
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
-        result = _run(tmp_path, managed, {"attribution": {"sessionUrl": True}})
+        result = _run(tmp_path, managed, {"attribution": existing} if existing else {})
 
-        assert result["attribution"]["commit"] == ("Co-Authored-By: {model} / {effort} <noreply@anthropic.com>")
-        assert result["attribution"]["sessionUrl"] is True
-        assert "sessionUrl" not in managed["attribution"]
-        assert "pr" not in managed["attribution"]
+        assert result.get("attribution") == (expected or None)
 
     def test_managed_env_keeps_bash_working_dir_at_project(self, tmp_path: Path):
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))

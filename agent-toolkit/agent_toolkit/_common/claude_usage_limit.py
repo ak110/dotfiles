@@ -1,6 +1,6 @@
 """Claude Codeの利用上限を、解除まで待つ対象かどうかで分類する。
 
-agents_server、process-loopの可用性判定と`atk commit`は同じ分類を使う。
+agents_serverとprocess-loopの可用性判定は同じ分類を使う。
 Weekly limit（`seven_day`、`seven_day_opus`、`seven_day_sonnet`）と5時間の利用上限（`five_hour`）で
 拒否された場合は、通常は解除まで待って同じClaudeで続ける。
 agents_serverの委譲先についてユーザーがモデル切替を指示した場合と、工程設定変更後の拒否は、引き継ぎ起動で扱う。

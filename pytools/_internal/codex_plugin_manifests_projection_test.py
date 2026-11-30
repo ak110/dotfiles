@@ -19,7 +19,6 @@ from pytools._internal.codex_plugin_manifests_test_helpers import (
     _CODEX_PLUGIN_VALIDATOR_AVAILABLE,
 )
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
-from pytools._internal.codex_plugin_manifests_test_helpers import _quality_root as _quality_root
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
 
@@ -127,12 +126,7 @@ def test_codex_projection_omits_events_without_allowlisted_handler(manifest_root
 
     generated = json.loads((manifest_root / subject.HOOKS_TARGET).read_text(encoding="utf-8"))["hooks"]
     assert "PermissionRequest" not in generated
-    assert generated["PreCompact"] == [
-        {
-            "matcher": "auto",
-            "hooks": [{"type": "command", "command": _CODEX_HOOK_PREFIX + "precompact" + subject.HOOK_FAILURE_SUFFIX}],
-        }
-    ]
+    assert "PreCompact" not in generated
     assert set(generated) == set(subject.CODEX_HOOK_ALLOWLIST) | set(subject.CODEX_ONLY_HOOKS)
 
 

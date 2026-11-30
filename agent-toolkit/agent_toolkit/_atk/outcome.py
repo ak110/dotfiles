@@ -34,7 +34,6 @@ class ResultKind(enum.Enum):
 
 STATE_CHANGE_COMMANDS = frozenset(
     {
-        "atk commit",
         "atk agents notify",
         "atk setup-project",
         "atk run-skill",

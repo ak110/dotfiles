@@ -1,33 +1,19 @@
-r"""PreToolUse統合フックのうち、TaskStop、agents_server、組み込みの汎用Agentおよびwrite-plan起動の可否を判定する。"""
+r"""PreToolUse統合フックのうち、TaskStop、agents_serverの可否を判定する。 pyfltr: allow-comment"""
 
 from __future__ import annotations
 
-import json
-import os
-import pathlib
-lazy import datetime
-lazy import hashlib
-lazy import re
-lazy import tempfile
 lazy import time
 
 from agent_toolkit._agents_server import (
     tool_names as _agents_server_tool_names,
 )
-lazy from agent_toolkit._common import delegated_session as _delegated_session
-lazy from agent_toolkit._common.file_lock import (
-    locked_rotate_and_append as _locked_rotate_and_append,
-)
 lazy from agent_toolkit._common.session_state import (
     read_state,
-    update_state,
 )
 lazy from agent_toolkit._common.task_stop_state import has_recent_completion, target_ids
-lazy from agent_toolkit._hooks import agent_id as _agent_id
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
-lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
-lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
+lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
 
 # Claude CodeとCodexが生成するagents_serverの完全修飾MCP tool名。
 _AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
@@ -49,86 +35,6 @@ _AGENTS_SERVER_TOOL_NAMES = (
 # hooks.json・hooks.codex.jsonのPreToolUse matcherが被覆すべきagents_serverツール名の全体。
 # 集合の一致を確かめるテスト（pretooluse/dispatch_test.py）が実装側の集合として参照するため、下線接頭辞を付けない。
 AGENTS_SERVER_HOOK_TOOL_NAMES = _AGENTS_SERVER_TOOL_NAMES
-
-
-# Claude Codeの組み込みの汎用定義。agents_serverのmodeで同等の作業を行えるため、
-# `agent-toolkit:atk-mode/playbooks/delegation.md`「実行手段」は専用定義の例外に含めない。
-# `subagent_type`を省いた起動は`general-purpose`で動く。
-# `fork`と、これ以外の名前（プロジェクト固有の専用定義など）は対象外とする。
-# `web-fetch`は、直接の`WebFetch`を持たない会話でClaude CodeがWebページを読む標準の手段のため対象外とする。
-_GENERIC_AGENT_TYPES: frozenset[str] = frozenset({"general-purpose", "Explore", "Plan", "claude"})
-
-_GENERIC_AGENT_RETRY_LIMIT = 32
-
-
-def _check_generic_agent_launch(payload: dict, tool_name: str, tool_input: dict) -> tuple[str | None, str | None]:
-    if payload.get("runtime") == "agy" or _delegated_session.is_lightweight_delegated(os.environ):
-        return None, None
-
-    agent_type = tool_input.get("subagent_type", "")
-    if agent_type == "":
-        agent_type = "general-purpose"
-    if not isinstance(agent_type, str) or agent_type not in _GENERIC_AGENT_TYPES:
-        return None, None
-    repeated = _generic_agent_retry(payload, tool_name, tool_input)
-    if repeated:
-        return None, None
-    mode = "`explore`" if agent_type == "Explore" else "`delegate`または役割文書のある`task`"
-    if repeated is None:
-        return None, _llm_notice(
-            f"`{tool_name}`の汎用定義`{agent_type}`の起動は通した。再発行の記録を保存できなかった。",
-            tag=_WARN_TAG,
-            subject=agent_type,
-            removable_cause=False,
-            fix=(
-                f"`agents_server`の`MCP`ツールを呼べる場合は、次回から同じ依頼を、`mode`が{mode}の`agents_server`の`start`へ発行してください。"
-            ),
-        )
-    block = _block_notice(
-        f"組み込みの汎用定義`{agent_type}`による`{tool_name}`の起動を拒否した。`agents_server`に対応する`mode`がある。",
-        fix=(
-            f"同じ依頼を、`mode`が{mode}の`agents_server`の`start`へ発行してください。"
-            "外部資料の取得なら、`agent-basics:fetch-sources`の資料種別ごとの手順を依頼へ含めてください。"
-            "例外は、`agents_server`の`MCP`ツールを呼べない場合、`agents_server`の各`mode`に同等の手段が無い専用の定義を使う場合、"
-            "ユーザーが明示した場合、会話を引き継ぐ`fork`の場合に限る。"
-            "例外に該当する場合は、同じ会話の同じ主体からツール名と入力全体を変えずに再発行してよい。"
-        ),
-    )
-    return block, None
-
-
-def _generic_agent_retry(payload: dict, tool_name: str, tool_input: dict) -> bool | None:
-    """遮断した入力の指紋の追加と再発行による消費を、同じ排他更新で行う。
-
-    再発行なら真、初回の記録なら偽、記録を保存できなければ`None`を返す。
-    """
-    session_id = payload.get("session_id")
-    if not isinstance(session_id, str) or not session_id:
-        return None
-    actor = _agent_id.resolve_hook_agent_id(payload)
-    fingerprint = hashlib.sha256(json.dumps([tool_name, tool_input], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    repeated = False
-
-    def update(state: dict) -> dict:
-        nonlocal repeated
-        prior = state.get("generic_agent_retry_by_actor", {})
-        prior = dict(prior) if isinstance(prior, dict) else {}
-        values = prior.get(actor, [])
-        values = [value for value in values if isinstance(value, str)] if isinstance(values, list) else []
-        repeated = fingerprint in values
-        if repeated:
-            values.remove(fingerprint)
-        else:
-            values.append(fingerprint)
-        if values:
-            prior[actor] = values[-_GENERIC_AGENT_RETRY_LIMIT:]
-        else:
-            prior.pop(actor, None)
-        state["generic_agent_retry_by_actor"] = prior
-        return state
-
-    # 更新関数は常に辞書を返すため、偽は保存の失敗だけを表す。
-    return repeated if update_state(session_id, update) else None
 
 
 def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
@@ -165,41 +71,6 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
         ),
         details="停止対象: " + ", ".join(sorted(targets)),
     )
-
-
-# --- Codex App Server: isSidechainプローブ ---
-
-
-def _record_iss_sidechain_probe(
-    session_id: str,
-    tool_name: str,
-    payload: dict,
-) -> None:
-    """多重ネスト構成でのisSidechain実値採取用のデバッグログ記録。  pyfltr: allow-comment
-
-    暫定機構: fb7 の実サンプル採取が目的。
-    十分なサンプルが集まり代替判定機構が実装された時点で本ヘルパーは削除する。
-    ログ出力先はtempfile.gettempdir()起点でsession_id単位に分離する
-    （`session_record_paths.stop_log_path`の先例に揃える）。
-    ローテーションと追記は`_file_lock.locked_rotate_and_append`へ委譲する。
-    """
-    try:
-        log_dir = pathlib.Path(tempfile.gettempdir())
-        safe_session_id = re.sub(r"[^A-Za-z0-9_-]", "_", session_id or "unknown")
-        log_path = log_dir / f"claude-agent-toolkit-issidechain-{safe_session_id}.log"
-        state = read_state(session_id) if session_id else {}
-        entry = {
-            "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
-            "session_id": session_id,
-            "tool_name": tool_name,
-            "isSidechain": payload.get("isSidechain"),
-            "transcript_path": payload.get("transcript_path"),
-            "cwd": payload.get("cwd"),
-            "current_plan_file_path": state.get("current_plan_file_path") if isinstance(state, dict) else None,
-        }
-        _locked_rotate_and_append(log_path, json.dumps(entry, ensure_ascii=False) + "\n", 1_000_000)
-    except OSError:
-        pass
 
 
 def _check_agents_server_continuation_target(session_id: str, tool_input: dict, *, actor: str | None = None) -> Decision:

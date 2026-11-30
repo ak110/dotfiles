@@ -223,8 +223,6 @@ def main() -> int:
                     plugin_root.release_stable_plugin_root(stable)
             if target == root / _AGENTS_SERVER_TARGET:
                 return _run_agents_server(arguments, environment)
-            if target == root / "agent_toolkit/_common/pyfltr_entry.py" and options.arguments[:1] == ["mcp"]:
-                return _run_agents_server(arguments, environment, record_diagnostics=False)
             if os.name == "nt":
                 # Windowsでは親が子の終了まで共有ロックと終了状態を保持する。
                 return subprocess.run(arguments, env=environment, check=False).returncode

@@ -27,7 +27,6 @@ _RESULT = "この呼び出しは全体を実行していない（同じ呼び出
         "options",
         "revisions",
         "commit_format",
-        "commit_attribution",
         "task_stop",
         "free_start",
         "agent_prompt",
@@ -49,7 +48,6 @@ def test_block_notices_preserve_cause_and_next_action(
         "options": "rg -- value --glob '*.md' .",
         "revisions": "git rev-parse --short HEAD HEAD~1",
         "commit_format": "git commit -m 'fix: 件名\n本文'",
-        "commit_attribution": "git commit -m 'fix: 件名'",
     }
     tool, tool_input = "Bash", {"command": commands.get(case, "")}
     if case == "task_stop":
@@ -63,14 +61,12 @@ def test_block_notices_preserve_cause_and_next_action(
         "tool_input": tool_input,
         "session_id": f"block-{case}-{codex}",
         "cwd": str(tmp_path),
-        "model": "test-model",
-        "effort": {"level": "medium"},
     }
     if codex:
         payload["turn_id"] = "codex-turn"
     code = dispatch.main(json.dumps(payload, ensure_ascii=False))
     captured = capsys.readouterr()
-    if case in {"atk_pipe", "options", "revisions", "free_start", "agent_prompt"}:
+    if case in {"atk_pipe", "heredoc", "options", "revisions", "commit_format", "free_start", "agent_prompt"}:
         assert code == 0
         assert _RESULT not in captured.err
         message = json.loads(captured.out)["hookSpecificOutput"]["additionalContext"]

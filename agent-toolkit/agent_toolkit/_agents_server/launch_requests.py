@@ -628,7 +628,7 @@ def whole_contract_reference(
     body = (
         f"{delegated_session.WHOLE_CONTRACT_LINE_PREFIX}{path}\n"
         "直後の要素に全体作業契約の本文がある。同じ版を取り直さず、割当が全体の要求を満たす範囲と、維持する成果・検収に使う証拠を確かめる。"
-        "全体記録の更新は委譲元が所有し、委譲先は自身の引き継ぎ記録へ判断を残す。"
+        "全体記録の更新は委譲元が所有する。"
     )
     return (
         auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
@@ -640,8 +640,7 @@ def whole_contract_reference(
 def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
-        record_line + "継続なら最初に自分の引き継ぎ記録を読む。新規で書く値が無ければ作成しない。"
-        "未回収の実行、Git管理外の成果物、再開位置、役割固有の項目などを記録する時は、"
+        record_line + "継続なら既存の引き継ぎ記録を読む。原本から戻せない再開情報がなければファイルを作らない。"
         f"{root / 'skills/atk-mode/references/work-contract.md'}「引き継ぎ記録」に従う。",
         source="agents-server",
         kind="work-contract",

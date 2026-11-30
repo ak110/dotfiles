@@ -36,21 +36,22 @@ with service_lifetime.guard(pathlib.Path(base)):
 """
 
 
-def _namespace(state_base: pathlib.Path) -> str:
-    return str(state_base / "agent-toolkit" / "services" / "agents-server")
+def _namespace(state_base: pathlib.Path, name: str) -> str:
+    return str(state_base / "agent-toolkit" / "services" / name)
 
 
 @pytest.mark.parametrize("outcome", ["success", "failure", "interrupted"])
-def test_guard_reclaims_only_the_workers_service(tmp_path: pathlib.Path, outcome: str) -> None:
+@pytest.mark.parametrize("name", ["agents-server", "agents-server-elevated-isolated-" + "a" * 64])
+def test_guard_reclaims_only_the_workers_service(tmp_path: pathlib.Path, outcome: str, name: str) -> None:
     owned = tmp_path / "owned"
     marker = tmp_path / "identities.json"
     service = "agent_toolkit/_agents_server/service.py"
     child = late_descendant.held_source(tmp_path / "release")
     with (
-        late_descendant.held_process(tmp_path, service, _namespace(tmp_path / "other"), "generation") as other,
+        late_descendant.held_process(tmp_path, service, _namespace(tmp_path / "other", name), "generation") as other,
         service_lifetime.guard(owned),
         process_tree.process_scope(
-            [sys.executable, "-c", _WORKER, str(owned), str(marker), outcome, child, _namespace(owned)],
+            [sys.executable, "-c", _WORKER, str(owned), str(marker), outcome, child, _namespace(owned, name)],
             stdin=subprocess.PIPE,
         ) as worker,
     ):

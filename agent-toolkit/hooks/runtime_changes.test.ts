@@ -1,8 +1,14 @@
 import { expect, mock, test } from "claude-code/testing";
 
-for (const scenario of ["自動区切り", "本人による中断", "旧MCP"] as const) {
+for (const scenario of ["通常のターン終了", "受付期限より長いターン", "未回収", "本人による中断", "旧MCP"] as const) {
 test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
+  let polling = true;
+  on("clock.every", { ms: 100 }, async (_$, e) => {
+    if (!polling) return { deny: "この試験の要求は取り込み済み" };
+    await clock.sleep(e.ms);
+    return { value: undefined };
+  });
   const clock = mock.clock(on);
   let acknowledged = false;
   const aborted: string[] = [];
@@ -35,10 +41,10 @@ test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
   if (scenario === "旧MCP") expect(receipt?.reason).toContain("mcp__agent-toolkit__reconnect_mcp");
   const step = { turnId: "main", index: 1, model: "haiku", messageCount: 2 };
   for await (const _chunk of $.turn.step(step)) {}
-  acknowledged = true;
+  acknowledged = scenario !== "未回収";
   for await (const _chunk of $.turn.step({ ...step, turnId: "sub", agentId: "child" })) {}
   expect(aborted).toEqual([]);
-  if (scenario !== "自動区切り") {
+  if (scenario === "本人による中断" || scenario === "旧MCP") {
     await $.turn.complete({ turnId: "main", isAborted: true, reason: "aborted", answer: "", durationMs: 0 });
     await $.turn.start({ turnId: "following", text: "別の依頼" });
     for await (const _chunk of $.turn.step({ ...step, turnId: "following" })) {}
@@ -49,10 +55,21 @@ test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
     return;
   }
   for await (const _chunk of $.turn.step(step)) {}
-  expect(aborted).toEqual(["main"]);
+  if (scenario === "受付期限より長いターン") {
+    polling = false;
+    await clock.advance(200);
+    acknowledged = false;
+    await clock.advance(121_000);
+  }
+  expect(aborted).toEqual([]);
   expect(commands).toEqual([]);
-  await $.turn.complete({ turnId: "main", isAborted: true, reason: "aborted", answer: "", durationMs: 0 });
+  await $.turn.complete({ turnId: "main", isAborted: false, reason: "answer", answer: "", durationMs: 0 });
   await clock.advance(0);
+  if (scenario === "未回収") {
+    expect(commands).toEqual([]);
+    expect(prompts).toEqual([]);
+    return;
+  }
   expect(commands).toEqual(["mcp"]);
   expect(prompts.length).toBe(1);
   expect(prompts[0]).toContain("再接続の応答");

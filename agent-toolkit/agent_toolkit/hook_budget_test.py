@@ -10,10 +10,15 @@ _HOOK = pathlib.Path(__file__).resolve().parent / "hook.py"
 # 2026-11-23のBash lsの実測はPreToolUse 230件、PostToolUse 231件
 # （活動記録と`managed_temp`の読込から登録簿本体の読込を外した後）。
 # 予算を引き上げる変更は、増えた依存と必要な理由をここへ記録する。
-_MODULE_BUDGETS = {"PreToolUse": 250, "PostToolUse": 250}
+_MODULE_BUDGETS = {"PreToolUse": 250, "PostToolUse": 250, "UserPromptSubmit": 410, "Stop": 480}
 # 登録簿の本体と期限掃引は、登録簿の照会と一時領域の回収だけが使う。通常のツール呼び出しの活動記録は、
 # 定義元の`process_identity`だけでホスト祖先を記録する。
 _UNUSED_ON_PLAIN_CALLS = ("agent_toolkit._common.session_registry", "agent_toolkit._atk.managed_temp.sweep")
+_UNUSED_ON_PLAIN_USER_PROMPT = (
+    "agent_toolkit._atk.config",
+    "agent_toolkit._atk.weekly_schedule",
+    "agent_toolkit._atk.research_sources",
+)
 
 
 def _loaded_modules(tmp_path: pathlib.Path, arguments: list[str], payload: dict) -> list[str]:
@@ -75,3 +80,30 @@ def test_antigravity_plain_command_hook_stays_within_module_budget(tmp_path: pat
         "toolCall": call,
     }
     _assert_within_budget(event, _loaded_modules(tmp_path, ["antigravity", event], payload))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="読込数の予算はLinuxの実測で定める")
+def test_plain_user_prompt_and_stop_stay_within_module_budget(tmp_path: pathlib.Path) -> None:
+    prompt_payload = {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": str(tmp_path / "none.jsonl"),
+        "cwd": str(tmp_path),
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "hello",
+    }
+    prompt_modules = _loaded_modules(tmp_path, ["user_prompt_submit"], prompt_payload)
+    assert [name for name in _UNUSED_ON_PLAIN_USER_PROMPT if name in prompt_modules] == []
+    prompt_budget = _MODULE_BUDGETS["UserPromptSubmit"]
+    assert len(prompt_modules) <= prompt_budget, f"UserPromptSubmitの読込{len(prompt_modules)}件が予算{prompt_budget}件を超えた"
+
+    stop_payload = {
+        "session_id": "00000000-0000-4000-8000-000000000001",
+        "transcript_path": str(tmp_path / "none.jsonl"),
+        "cwd": str(tmp_path),
+        "hook_event_name": "Stop",
+        "last_assistant_message": "確認しました。",
+        "stop_hook_active": False,
+    }
+    stop_modules = _loaded_modules(tmp_path, ["stop"], stop_payload)
+    stop_budget = _MODULE_BUDGETS["Stop"]
+    assert len(stop_modules) <= stop_budget, f"Stopの読込{len(stop_modules)}件が予算{stop_budget}件を超えた"

@@ -31,9 +31,6 @@ from agent_toolkit._atk.wi.add_validation import (
     normalize_choices,
     normalize_cooldown_until,
     parse_entry_message,
-    require_agent_awi_sections,
-    require_cause_analysis_format,
-    require_confirmed_cause,
     validate_retrospective_report,
 )
 from agent_toolkit._atk.wi.constants import (
@@ -407,6 +404,7 @@ def add_entries(
     resolve_draft_links: bool = True,
     detailed: bool = False,
     origin_reviews: tuple[str, ...] = (),
+    agent_cli: bool = False,
 ) -> list[str]:
     """個別の引数を受け取ってキューへエントリを追加し、生成ファイル名を返す。  pyfltr: allow-comment
 
@@ -438,6 +436,7 @@ def add_entries(
         source=source,
         cooldown_until=cooldown_until,
         origin_reviews=origin_reviews,
+        agent_cli=agent_cli,
     )
     item_branches, target_commit_branch = resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
     if draft_basis is not None:
@@ -587,9 +586,6 @@ def read_body_files(paths: list[str]) -> list[str]:
 __all__ = [
     "resolve_head_commit",
     "resolve_add_target",
-    "require_confirmed_cause",
-    "require_cause_analysis_format",
-    "require_agent_awi_sections",
     "parse_entry_message",
     "print_draft_openings",
     "print_deferral_candidates",

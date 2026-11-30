@@ -13,6 +13,8 @@
 /.claude/settings.local.json
 # サブプロジェクトも`textlint --cache`を使うため、任意の深さのキャッシュを除外する。
 .textlintcache
+# agent-toolkitの外側のuv起動が配布rootへ作る専用キャッシュ（uvも作成時に`.gitignore`を置く）。
+.launch-uv-cache/
 /.codex/
 /agent-toolkit-codex/
 /.local-plugin-marketplace/

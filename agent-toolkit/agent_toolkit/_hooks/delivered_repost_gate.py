@@ -410,31 +410,18 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     ):
         return None
     turn = _progress_turn(path, session_id)
-    response_id = _visible_response_id(turn, tool_use_id)
-    if response_id is None:
+    if _visible_response_id(turn, tool_use_id) is None or _latest_delivery_error(turn) is True:
         return None
-    latest_error = _latest_delivery_error(turn)
-    if latest_error is True:
-        return None
-
-    def claim(state: dict) -> dict | None:
-        ids = state.get("delivery_notice_response_ids")
-        if not isinstance(ids, list):
-            ids = []
-        if response_id in ids:
-            return None
-        return {**state, "delivery_notice_response_ids": [*ids, response_id]}
-
-    if session_state.update_state(session_id, claim):
-        return _delivery_notice(
+    return (
+        _delivery_notice(
             "送達指定のある会話で、ツール呼び出しと同じ応答に通常本文があります。",
             fix=(
                 "後にツール呼び出しが続く報告や確認の前置きは `send_to_user` で送り、"
                 "最後の回答は通常のテキストで書いてください。"
             ),
-            subject=response_id,
         )
-    return None
+        or None
+    )
 
 
 def evaluate(payload_text: str, *, quiet_intermission: bool = False) -> tuple[str, str]:

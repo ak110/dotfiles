@@ -40,13 +40,6 @@ _BOUNDARY_PATH_PATTERN = re.compile(rf'<{AUTO_INSERTED_ELEMENT}\b[^>]*\spath="([
 """`atk-auto`要素の開始タグから`path`属性の値を取り出す。"""
 
 
-def _thread_features(*, managed: bool) -> dict[str, Any]:
-    features: dict[str, Any] = {"context_management": {"experimental_mode": False}}
-    if managed:
-        features["async_compaction"] = False
-    return features
-
-
 async def _current_service_tier(
     request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
     cwd: str,
@@ -215,18 +208,11 @@ class CodexInstructionsMixin:
             parent_environment = dict(runtime_environment.environment())
             inherited_venv.strip_inherited_venv(parent_environment)
         return {
-            "features": _thread_features(managed=True),
             "mcp_servers": {
                 "agents_server": {
                     "command": "uv",
                     "args": [
-                        "run",
-                        "--no-cache",
-                        "--no-config",
-                        "--no-project",
-                        "--python",
-                        "3.15",
-                        "python",
+                        *plugin_environment.launch_uv_arguments(plugin_root)[1:],
                         str(plugin_root / "scripts" / "launch.py"),
                         "agent_toolkit/agents_server_mcp.py",
                     ],
@@ -258,20 +244,15 @@ class CodexInstructionsMixin:
 
         config: dict[str, Any] = {
             "bypass_hook_trust": True,
-            "features": _thread_features(managed=False),
+            "features": {"context_management": {"experimental_mode": False}},
         }
         if lightweight:
             config["project_doc_max_bytes"] = 0
         return config
 
     @staticmethod
-    def _explore_config(config: dict[str, Any], client: Any) -> dict[str, Any]:
+    def _explore_config(config: dict[str, Any]) -> dict[str, Any]:
         root = plugin_roots.SERVER_PLUGIN_ROOT
-        pyfltr = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["pyfltr"]
-        pyfltr["args"] = [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(root)) for arg in pyfltr.get("args", [])]
-        environment = getattr(client, "parent_environment", None) or runtime_environment.environment()
-        pyfltr["env_vars"] = list(mcp_environment.runtime_environment_variable_names(environment))
-        pyfltr["default_tools_approval_mode"] = "approve"
         # pluginを無効にする探索にも、出力省略の回収案内をPostToolUse（Bash）から届ける。
         # 回収可能な省略を理由に続行不能を返した委譲先に探索担当が含まれていた。資料本文は返さない。
         # shell・writeはpluginのhookをそのまま受けるため、ここで重ねて接続しない。
@@ -288,20 +269,8 @@ class CodexInstructionsMixin:
                 }
             ],
         }
-        if config.get("features", {}).get("async_compaction") is False and (precompact := groups.get("PreCompact")):
-            hooks["PreCompact"] = [
-                {
-                    **group,
-                    "hooks": [
-                        {**handler, "command": handler["command"].replace("${PLUGIN_ROOT}", str(root))}
-                        for handler in group["hooks"]
-                    ],
-                }
-                for group in precompact
-            ]
         return {
             **config,
             "features": {**config.get("features", {}), "plugins": False, "hooks": True},
             "hooks": hooks,
-            "mcp_servers": {**config.get("mcp_servers", {}), "pyfltr": pyfltr},
         }

@@ -24,7 +24,7 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 | `model_type` | 対応する工程・役割 |
 | --- | --- |
 | `execute` | WI選定、レーン分け、計画、実装と修正（割り当て済みの範囲なら自由本文の`delegate`も可）、原因分析、観点選定、候補判定、結論の統合。`exec`・`add-wi`・`copilot-review-audit`・`defect-investigation`・`lane-integration`・`repository-process`・`session-termination` |
-| `chores` | 定型の追随作業、中規模の読み取り・要約・走査。`refine-prompt`、`atk commit`の省略時 |
+| `chores` | 定型の追随作業、中規模の読み取り・要約・走査。`refine-prompt`の省略時 |
 | `chores_fast` | 定型走査、軽微な作業、コマンド実行。自由本文の`explore`・`shell`の省略時 |
 | `review` | 実行レビュー、ユーザビリティレビュー、投入前レビュー。`exec-review`・`usability-review`・`wi-draft-review` |
 | `review_fast` | 小規模レビュー。`bulk-replace-review`・`external-write-review`・`reader-fit-review` |
@@ -60,9 +60,9 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 6. 起動の応答で `session_id` と `status` を確かめる。
    初回も、役割と本人指定を適用した期待の先頭を、起動応答の `launch_preference.preferred` と実候補の `launch_identity` に照合する。
    実候補が統括の期待先頭と異なる場合、起動側の先頭が統括の期待と一致し、`launch_preference.reason` に根拠がある時だけ理由の確認できた代替とする。
-   応答が `preferred` でも統括の期待先頭と実候補が異なれば、自動代替と推測せず理由不明の不一致として既存の引き継ぎ記録へ残す。
+   応答が `preferred` でも期待先頭と実候補が異なれば、自動代替と推測せず理由不明の不一致とする。
    応答に候補情報が無ければ候補を未確認とする。
-   終了の`wait`で`model_type`、engine、model、effortを確かめ、WIの指定値があれば実際の値と比べて引き継ぎ記録へ残す。
+   終了の`wait`で`model_type`、engine、model、effortを確かめ、WIの指定値と比べる。
 7. 全ての候補で実行できなかった場合は、未完了か続行できない理由を委譲元へ返す。
 
 ### 利用枠の回復と優先候補への引き継ぎ

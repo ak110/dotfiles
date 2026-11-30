@@ -120,7 +120,7 @@ async def test_explore_options_construction_owns_settings_until_handoff(
     original_options = claude_agent_sdk.ClaudeAgentOptions
 
     def options(**kwargs: Any) -> Any:
-        assert "pyfltr" in kwargs["mcp_servers"]
+        assert "mcp_servers" not in kwargs
         assert isinstance(kwargs["settings"], claude_settings.SettingsFile)
         paths.append(pathlib.Path(kwargs["settings"]))
         assert paths[-1].exists()

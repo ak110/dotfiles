@@ -10,11 +10,10 @@ lazy from collections.abc import Iterable, Sequence
 lazy from agent_toolkit._common import git_invocation, shell_cwd
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, is_unknown_word
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
-lazy from agent_toolkit._common.runtime_identity import RuntimeIdentity, co_author_trailer
 lazy from agent_toolkit._common.shell_tokens import is_atk_command, strip_redirections
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
+lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 _GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE
 _GLOBAL_OPTIONS_LOCATING_REPOSITORY: frozenset[str] = frozenset({"-C", "--git-dir", "--work-tree"})
@@ -118,8 +117,10 @@ def check_shared_stash_creation(command: str) -> str | None:
                 continue
             if _stash_help_only(args):
                 continue
-        return _block_notice(
+        return _llm_notice(
             "`git stash`で作った共有の退避は、専用作業ツリーを片付けてもリポジトリに残ります。",
+            tag="warn",
+            removable_cause=True,
             fix=(
                 "担当の差分は一時コミットにするか、元の作業ツリーに残したまま別の`専用worktree`へ移ってください。"
                 "認可済みの既存差分の退避・復元には、作業用ブランチと退避物の手順に従ってください。"
@@ -128,49 +129,7 @@ def check_shared_stash_creation(command: str) -> str | None:
     return None
 
 
-_GIT_COMMIT_VALUE_OPTIONS = frozenset(
-    {
-        "-m",
-        "--message",
-        "-F",
-        "--file",
-        "-C",
-        "--reuse-message",
-        "-c",
-        "--reedit-message",
-        "--author",
-        "--date",
-        "--cleanup",
-        "-t",
-        "--template",
-        "--trailer",
-        "--fixup",
-        "--squash",
-        "--pathspec-from-file",
-    }
-)
-
-
-def git_commit_options(arguments: Sequence[str]) -> Iterable[tuple[str, str | None]]:
-    tokens = iter(arguments)
-    for token in tokens:
-        if token == "--":
-            break
-        if token.startswith("--"):
-            option, separator, value = token.partition("=")
-            yield option, value if separator else next(tokens, None) if option in _GIT_COMMIT_VALUE_OPTIONS else None
-        elif token.startswith("-") and len(token) > 1:
-            for position, char in enumerate(token[1:], 1):
-                option = "-" + char
-                if option in _GIT_COMMIT_VALUE_OPTIONS:
-                    yield option, token[position + 1 :] or next(tokens, None)
-                    break
-                if char in "Su":
-                    yield option, token[position + 1 :] or None
-                    break
-                yield option, None
-        else:
-            yield token, None
+git_commit_options = git_invocation.git_commit_options
 
 
 def is_new_commit_message(arguments: Sequence[str]) -> bool:
@@ -206,18 +165,30 @@ def commit_input_unchanged_by_options(command: str) -> bool:
     )
 
 
-def commit_requires_preflight(command: str) -> bool:
-    for invocation in extract_bash_invocations(command):
-        segment = invocation.segment
-        parsed = git_subcommand_tokens(segment)
-        if parsed is None or parsed[0] != "commit" or not is_new_commit_message(parsed[1]):
-            continue
-        if any(option in {"-n", "--no-verify"} for option, _ in git_commit_options(parsed[1])):
-            return True
-        prefix = segment.tokens[: len(segment.tokens) - len(parsed[1])]
-        if any(token.removeprefix("-c").lower().startswith("core.hookspath=") for token in prefix):
-            return True
-    return False
+def static_commit_body_safe(command: str, cwd: str) -> bool:
+    if not cwd or not re.fullmatch(r"git (?:commit\b[^\n;|&]*|add\b[^\n;|&]* && git commit\b[^\n;|&]*)", command):
+        return False
+    try:
+        settings = git_command.run(
+            ["config", "--get-regexp", r"^(core\.(hookspath|commentchar|commentstring)|commit\.cleanup)$"],
+            cwd=cwd,
+            capture_output=True,
+            timeout=3,
+        )
+        if settings.returncode != 1 or settings.stdout:
+            return False
+        hooks = git_command.run(
+            ["rev-parse", "--git-path", "hooks"],
+            cwd=cwd,
+            capture_output=True,
+            check=True,
+            text=True,
+            timeout=3,
+        )
+    except OSError, subprocess.SubprocessError:
+        return False
+    home = pathlib.Path(cwd) / hooks.stdout.rstrip("\r\n")
+    return not any((home / name).is_file() for name in ("prepare-commit-msg", "commit-msg"))
 
 
 def _git_commit_messages(command: str, *, cwd: str = "") -> Iterable[str]:
@@ -296,9 +267,11 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> str | None:
                     " で作り直してください。"
                 )
             )
-            return _block_notice(
+            return _llm_notice(
                 "未公開の履歴に同じ件名のコミットがあり、`autosquash`の統合先を一意に決められない。",
-                fix=action + " history-rewrite.md「fixupの実行上の制約」を参照してください。" + _COMMIT_BLOCK_RERUN,
+                tag="warn",
+                removable_cause=True,
+                fix=action + " history-rewrite.md「fixupの実行上の制約」を参照してください。",
             )
     return None
 
@@ -348,21 +321,13 @@ def _unknown_global_words(prefix: Sequence[str]) -> bool | None:
 _WORK_ITEM_FILENAME_PATTERN = re.compile(r"(?<![0-9A-Za-z_-])\d{8}-\d{6}-\d{3}\.md(?![0-9A-Za-z_.-])")
 
 
-_COMMIT_BLOCK_RERUN = "同じコマンド全体へ修正を加えて再実行してください（`git add`などの前段も含む）。"
-
-_COMMIT_MSG_RERUN = (
-    "Gitがcommitの作成を止めた。連結した前段（`git add`など）は実行済みのため、"
-    "前段を繰り返さず、本文を直してcommitだけを再実行してください。"
-)
-
-
 def _git_commit_format_violations(messages: Iterable[str]) -> list[tuple[str, str]]:
     violations: list[tuple[str, str]] = []
     for message in messages:
         if match := _WORK_ITEM_FILENAME_PATTERN.search(message):
             violations.append(
                 (
-                    f"公開するコミットメッセージに作業項目のファイル名（`{match.group()}`）が含まれている。",
+                    f"コミットメッセージに作業項目のファイル名（`{match.group()}`）が含まれている。",
                     "公開するコミットへ作業項目のファイル名を書かないでください。実装コミットとAWIの対応は"
                     "`atk run-script wi-processing-list-progress`で対応記録（`<stem>.wi-commits.jsonl`）へ残し、"
                     "メッセージから作業項目のファイル名を含む行を除いてください。",
@@ -374,44 +339,15 @@ def _git_commit_format_violations(messages: Iterable[str]) -> list[tuple[str, st
     return violations
 
 
-def _git_commit_attribution_violations(
-    messages: Iterable[str],
-    identity: RuntimeIdentity | None,
-) -> list[tuple[str, str]]:
-    if identity is None or identity.source != "observed":
-        return []
-    expected = co_author_trailer(identity)
-    for message in messages:
-        trailers = [line for line in message.splitlines() if line.startswith("Co-Authored-By:")]
-        if trailers != [expected]:
-            return [
-                (
-                    "通常`commit`の`Co-Authored-By:`が、実行ターンで観測したモデルに対応する1行だけになっていない。"
-                    f"必要な行: {expected}",
-                    "観測したモデルに対応する上記の`Co-Authored-By:`を1行だけ入れてください。",
-                )
-            ]
-    return []
-
-
-def _git_commit_block(
-    messages: Iterable[str],
-    identity: RuntimeIdentity | None = None,
-    *,
-    prepared: bool = False,
-) -> str | None:
-    messages = tuple(messages)
+def _git_commit_warning(messages: Iterable[str]) -> str | None:
     violations = list(dict.fromkeys(_git_commit_format_violations(messages)))
-    violations += _git_commit_attribution_violations(messages, identity)
     if not violations:
         return None
-    retry = _COMMIT_MSG_RERUN if prepared else _COMMIT_BLOCK_RERUN
-    if len(violations) == 1:
-        return _block_notice(violations[0][0], fix=violations[0][1] + retry)
-    return _block_notice(
-        f"`commit`のメッセージに違反が{len(violations)}件ある。{violations[0][0]}",
-        fix=violations[0][1] + retry,
-        details="\n".join(f"（{number}）{reason} {fix}" for number, (reason, fix) in enumerate(violations[1:], 2)),
+    return _llm_notice(
+        "\n".join(reason for reason, _ in violations),
+        tag="warn",
+        removable_cause=True,
+        fix=" ".join(fix for _, fix in violations),
     )
 
 

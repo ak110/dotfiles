@@ -111,9 +111,7 @@ def test_invariants_reject_reintroduced_records() -> None:
     assert _result_file_violations("各対象の処理結果を完了報告へ書き、管理下の一時領域の結果ファイルへUTF-8のJSONで保存する。")
 
     execution = _read(_EXECUTION_DOC)
-    old_step = "の1か所へ記録し"
-    assert old_step in execution
-    dual = execution.replace("引き継ぎ記録の1か所へ記録し", "既存の引き継ぎ記録と進捗ログへ記録し", 1)
+    dual = "## 継続する工程\n\n2. 実装: `検証結果`を引き継ぎ記録と進捗ログへ記録する。\n"
     assert _dual_verification_record_violations(dual)
     assert _dual_verification_record_violations(dual.replace("引き継ぎ記録と進捗ログ", "引き継ぎ記録と\n   進捗ログ"))
 

@@ -224,7 +224,8 @@ async def test_agents_server_config_uses_the_stable_plugin_root() -> None:
     expected_root = plugin_roots.resolve_stable_plugin_root()
     assert args == [
         "run",
-        "--no-cache",
+        "--cache-dir",
+        str(expected_root / ".launch-uv-cache"),
         "--no-config",
         "--no-project",
         "--python",
@@ -255,19 +256,11 @@ async def test_all_start_and_resume_requests_disable_experimental_context_manage
         for _method, params in requests:
             features = params["config"]["features"]
             assert features["context_management"]["experimental_mode"] is False
-            assert features.get("async_compaction") is (False if owner else None)
+            assert "async_compaction" not in features
             if launch_kind == "explore":
                 assert features["plugins"] is False
                 assert features["hooks"] is True
-                precompact = params["config"]["hooks"].get("PreCompact")
-                if owner:
-                    assert len(precompact) == 1
-                    assert precompact[0]["matcher"] == "auto"
-                    command = precompact[0]["hooks"][0]["command"]
-                    assert "agent_toolkit/hook.py precompact" in command
-                    assert "${PLUGIN_ROOT}" not in command
-                else:
-                    assert precompact is None
+                assert "PreCompact" not in params["config"]["hooks"]
             else:
                 assert "hooks" not in params["config"]
 
@@ -453,18 +446,11 @@ async def test_codex_explore_commands_reach_start_resume_and_followup(
                 **dict.fromkeys(startup_features.CODEX_DISABLED, False),
             }
 
+            assert "mcp_servers" not in explore_thread["config"]
             configured = explore_thread["config"]["hooks"]["PostToolUse"][0]
             assert configured["matcher"] == "Bash"
             assert all("additionalContextLimit" not in handler for handler in configured["hooks"])
             assert all("${PLUGIN_ROOT}" not in handler["command"] for handler in configured["hooks"])
-            pyfltr = explore_thread["config"]["mcp_servers"]["pyfltr"]
-            definition = json.loads((subject.plugin_roots.SERVER_PLUGIN_ROOT / ".mcp.json").read_text(encoding="utf-8"))[
-                "mcpServers"
-            ]["pyfltr"]
-            assert pyfltr["command"] == definition["command"]
-            assert pyfltr["args"] == [
-                arg.replace("${CLAUDE_PLUGIN_ROOT}", str(subject.plugin_roots.SERVER_PLUGIN_ROOT)) for arg in definition["args"]
-            ]
             assert explore_thread["developerInstructions"] == subject._developer_instructions("explore")  # noqa: SLF001
             for method, params in explore_client.requests:
                 assert params["approvalPolicy"] == "never"
@@ -537,10 +523,7 @@ async def test_codex_resume_passes_delegate_instructions(monkeypatch: pytest.Mon
             "context_management": {"experimental_mode": False},
             **dict.fromkeys(startup_features.CODEX_DISABLED, False),
         }
-        definition = json.loads((subject.plugin_roots.SERVER_PLUGIN_ROOT / ".mcp.json").read_text(encoding="utf-8"))[
-            "mcpServers"
-        ]["pyfltr"]
-        assert explore_resume["config"]["mcp_servers"]["pyfltr"]["command"] == definition["command"]
+        assert "mcp_servers" not in explore_resume["config"]
         assert shell_resume["developerInstructions"] == subject._developer_instructions("shell")  # noqa: SLF001
         assert shell_resume["config"]["bypass_hook_trust"] is True
         assert shell_resume["config"]["project_doc_max_bytes"] == 0

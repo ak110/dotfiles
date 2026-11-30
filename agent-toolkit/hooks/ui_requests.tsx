@@ -164,7 +164,7 @@ export function register(on: On): void {
           await $.state.set({ plugin: "agent-toolkit", key: "backgroundWaits" }, Object.fromEntries(Object.entries(waits).filter(([id, wait]) => wait.replExpiresAt !== undefined || active.has(id))));
           ok = true;
         } else if (request.operation === "apply_runtime_changes" && Array.isArray(request.input?.targets) &&
-                   request.input.targets.length > 0 && request.input.targets.every((target): target is string => typeof target === "string" && ["plugins", "agents_server", "pyfltr"].includes(target)) && new Set(request.input.targets).size === request.input.targets.length) {
+                   request.input.targets.length > 0 && request.input.targets.every((target): target is string => typeof target === "string" && ["plugins", "agents_server"].includes(target)) && new Set(request.input.targets).size === request.input.targets.length) {
           if (request.input.receiptProtocol !== 1) {
             reason = "このMCPは受理確認に対応していないため予約していない。mcp__agent-toolkit__reconnect_mcpでagents_serverを再接続してから予約する。";
           } else if ((applyBy = await reserveRuntimeChange($, request.id, request.input.targets, response)) === undefined) {

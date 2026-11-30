@@ -23,7 +23,6 @@ from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal import common
 from pytools._internal.codex_plugin_manifests_test_helpers import _codex_hooks, _ignore_proxy_notification, _ProxyCodexClient
 from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoint as _proxy_endpoint
-from pytools._internal.codex_plugin_manifests_test_helpers import _quality_root as _quality_root
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
 
@@ -129,9 +128,8 @@ async def test_proxy_contract_is_shared_with_codex_backend(manifest_root: Path, 
     subject.sync(manifest_root)
     codex = json.loads((manifest_root / subject.MCP_CODEX_TARGET).read_text(encoding="utf-8"))
     portable = json.loads((manifest_root / subject.AGENT_MCP_TARGET).read_text(encoding="utf-8"))
-    for name in ("agents_server", "pyfltr"):
-        assert codex["mcpServers"][name]["env_vars"] == expected_names
-        assert "env_vars" not in portable["mcpServers"][name]
+    assert codex["mcpServers"]["agents_server"]["env_vars"] == expected_names
+    assert "env_vars" not in portable["mcpServers"]["agents_server"]
     before = {path.relative_to(manifest_root): path.read_bytes() for path in manifest_root.rglob("*") if path.is_file()}
     monkeypatch.setenv("TEST_PROXY", "synthetic-proxy")
     monkeypatch.setenv("UNKNOWN_VENDOR_API_KEY", "synthetic-credential")
@@ -149,7 +147,7 @@ async def test_proxy_contract_is_shared_with_codex_backend(manifest_root: Path, 
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(shutil.which("codex") is None, reason="Codex CLIが存在しない")
-@pytest.mark.parametrize("index", [0, 2], ids=["plugin-agents-server", "backend-agents-server"])
+@pytest.mark.parametrize("index", [0, 1], ids=["plugin-agents-server", "backend-agents-server"])
 @pytest.mark.cpu_limit(
     1.5,
     reason="実Codexから起動・再開したMCP子へのproxy要求と環境の配送を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.576秒。",
@@ -232,7 +230,7 @@ async def test_codex_stdio_inherits_proxy_environment(
     plugin_servers = json.loads((manifest_root / subject.MCP_CODEX_TARGET).read_text(encoding="utf-8"))["mcpServers"]
     async with codex_backend.AppServerManager() as manager:
         backend = manager._agents_server_config("owner", "writer")["mcp_servers"]["agents_server"]  # pylint: disable=protected-access
-    configurations = [plugin_servers["agents_server"], plugin_servers["pyfltr"], backend]
+    configurations = [plugin_servers["agents_server"], backend]
     processes: list[asyncio.subprocess.Process] = []
     async with contextlib.AsyncExitStack() as resources:
         client = await resources.enter_async_context(_ProxyCodexClient(_ignore_proxy_notification, _ignore_proxy_notification))
@@ -243,7 +241,7 @@ async def test_codex_stdio_inherits_proxy_environment(
             configuration = configurations[index]
             expected_namespace = {
                 **namespace,
-                "UNKNOWN_VENDOR_API_KEY": "synthetic-unknown-key" if index == 2 else None,
+                "UNKNOWN_VENDOR_API_KEY": "synthetic-unknown-key" if index == 1 else None,
                 "UNSET_VENDOR_SETTING": None,
                 "CLAUDE_CODE_SESSION_ID": None,
             }

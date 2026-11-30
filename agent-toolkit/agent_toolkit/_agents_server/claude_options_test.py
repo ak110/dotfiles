@@ -220,8 +220,8 @@ async def test_sdk_start_and_resume_deliver_executable_cli_without_old_path(
     uv.write_text(
         f"#!{sys.executable}\n"
         "import json, os, sys\n"
-        "if sys.argv[1:5] == ['run', '--no-cache', '--no-config', '--no-project']:\n"
-        "    os.execv(sys.executable, [sys.executable, '-B', *sys.argv[8:]])\n"
+        "if sys.argv[1:3] == ['run', '--cache-dir'] and sys.argv[4:6] == ['--no-config', '--no-project']:\n"
+        "    os.execv(sys.executable, [sys.executable, '-B', *sys.argv[9:]])\n"
         "print(json.dumps({'args': sys.argv[1:], 'path': os.environ['PATH'], "
         "'data': os.environ['AGENT_TOOLKIT_RUNTIME_DATA'], "
         "'environment': os.environ['UV_PROJECT_ENVIRONMENT'], "
@@ -296,7 +296,7 @@ async def test_sdk_start_and_resume_deliver_executable_cli_without_old_path(
 def test_explore_options_keep_search_tools_and_mcp_on_resume(tmp_path: pathlib.Path, session_id: str | None) -> None:
     options = claude._build_options(str(tmp_path), "model", "high", session_id, "explore", debug_file=tmp_path / "debug.log")
     assert options.tools == {"type": "preset", "preset": "claude_code"}
-    assert set(options.allowed_tools) == {"Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "mcp__pyfltr__*"}
+    assert set(options.allowed_tools) == {"Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"}
     assert options.permission_mode == "auto"
     assert not options.hooks
     assert options.disallowed_tools == ["Skill"]
@@ -328,8 +328,8 @@ def test_claude_explore_options_reduce_instruction_sources_and_keep_tools(
         f"{launch_prompts.cli_runtime_instructions(claude.plugin_roots.SERVER_PLUGIN_ROOT)}"
     )
     assert options.tools == {"type": "preset", "preset": "claude_code"}
-    assert set(options.allowed_tools) == {"Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "mcp__pyfltr__*"}
-    assert set(options.mcp_servers) == {"pyfltr"}
+    assert set(options.allowed_tools) == {"Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"}
+    assert not options.mcp_servers
     assert options.extra_args == {"permission-prompts": "none", "no-chrome": None}
 
 

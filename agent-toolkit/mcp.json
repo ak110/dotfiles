@@ -1,28 +1,13 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
-    "pyfltr": {
-      "type": "stdio",
-      "command": "uv",
-      "args": [
-        "run",
-        "--no-cache",
-        "--no-config",
-        "--no-project",
-        "--python",
-        "3.15",
-        "python",
-        "${PLUGIN_ROOT}/scripts/launch.py",
-        "agent_toolkit/_common/pyfltr_entry.py",
-        "mcp"
-      ]
-    },
     "agents_server": {
       "type": "stdio",
       "command": "uv",
       "args": [
         "run",
-        "--no-cache",
+        "--cache-dir",
+        "${PLUGIN_ROOT}/.launch-uv-cache",
         "--no-config",
         "--no-project",
         "--python",

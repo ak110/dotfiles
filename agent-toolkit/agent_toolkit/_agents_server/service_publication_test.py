@@ -790,9 +790,11 @@ async def test_commit_retry_deadline_returns_first_error_and_releases_publicatio
             publishing = group.create_task(_failed_publication(new))
             async with asyncio.timeout(30):
                 start = await first_failure
-            async with asyncio.timeout_at(start + 12):
-                assert (await deliver(new, "publish", {}))["generation"] == "new"
+            following = group.create_task(deliver(new, "publish", {}, timeout=30))
+            # pyfltr: allow-comment 確定の10秒には、期限切れ後の接続回収や後続の公開RPCの往復は含まれない。
+            async with asyncio.timeout(20):
                 assert await publishing - start >= 9
+            assert (await following)["generation"] == "new"
 
 
 async def _failed_publication(target: dict) -> float:

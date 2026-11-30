@@ -70,7 +70,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 
 ### MCPツールの呼び出し
 
-1. 手順書やCLIが指定するMCPツール（`agents_server`の`start`・`send_message`・`kill`・`stop`・`list`・`show`、pyfltrの`run`など）を呼ぶ。
+1. 手順書やCLIが指定するMCPツール（`agents_server`の`start`・`send_message`・`kill`・`stop`・`list`・`show`）を呼ぶ。
    呼ぶ形は、`functions.exec`の中から`tools.mcp__<サーバー名>__<ツール名>(...)`とする。
 2. ツールの有無と引数の仕様は、同じ`exec`の中で`ALL_TOOLS`の各要素の`name`と`description`を見て確かめる。
 3. stdioのMCPサーバーは起動から登録まで数秒かかる場合があり、起動の直後に見つからない時は少し待って別の`exec`で照会し直す。
@@ -92,7 +92,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
    長い終了待ちの所有者と回収時間は、本書「agents_serverの二層待機」で選ぶ。
 5. `apply_patch`で既存のファイルを全面的に置き換える時も、同じパスへのUpdateを使う（1つのpatchで同じパスをDeleteとAddに分けると適用に失敗する）。
 6. 明示の指示が無い限り、Officeファイルは原本を変えずに扱う。
-   共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:writing-standards/references/quality-principles-constraints.md`を全文読み、「共有Office文書の編集」に従う。
+   共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:writing-standards/references/shared-office-documents.md`を全文読む。
    CSVの符号化は利用側の仕様と`agent-basics:writing-standards/references/encoding.md`「基本原則」に従って決める。
 
 ### 資料の読取
@@ -133,7 +133,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 ## 第三者への作用と認可
 
 第三者の範囲は`agent-toolkit:atk-mode/playbooks/confirmation-approval.md`「認可を要する操作」の定義に従う。
-第三者への作用は取り消せない操作として扱う（原則4、`agent-basics:writing-standards/references/quality-principles-constraints.md`）。
+第三者への作用は、対象と認可、回復できない実害の有無で判断する（原則4、`agent-basics:writing-standards/references/quality-principles-constraints.md`）。
 
 1. 依頼、WI、成立済みの承認が明示した対象の外にいる第三者（システム、外部サービス、外部リポジトリ、個人）への作用は、対象と操作を特定した事前承認を得てから行う。
    該当するのは外部への送信、投稿、PRやIssueの作成、コードの提供、アカウントの作成、認証の試行、脆弱性の検証などで、公開資料の読み取りは外す。

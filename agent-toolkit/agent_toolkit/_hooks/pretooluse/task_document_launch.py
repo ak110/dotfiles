@@ -1,4 +1,4 @@
-"""`<役割名>.subagent.md`の実行命令を持つ委譲プロンプトを、宣言済みの入力だけへ限る。
+"""`<役割名>.subagent.md`の実行命令を持つ委譲プロンプトの起動形式を案内する。  pyfltr: allow-comment
 
 `<役割名>.subagent.md`を持つ委譲では、委譲先の手順、権限、検証方法、返却形式は
 `<役割名>.subagent.md`と委譲先が読む規範が定める。委譲プロンプトへそれらを書き足すと、委譲の費用が増え、指示の重複や
@@ -15,7 +15,7 @@
 `を読み、その手順を実行せよ`のように文書を読む指示へ実行を続ける文、同じ行に続く指示を持つ命令も対象とする。
 
 起動形式と余分な説明は警告で案内する。コンテキストへの取込みだけを実害として遮断しない。
-必須入力が欠ける定型起動は、書込所有などの宣言済み契約が成立しないため遮断する。
+定型起動で宣言済みの必須入力が欠けていれば警告する。
 宣言を読めない`<役割名>.subagent.md`は入力との一致を確かめられないため遮断しない（`agents_server`の`start`も警告だけで起動を続ける）。
 宣言の解析は`agents_server`の`start`と`agent_toolkit._common.task_documents`を共有する。
 必須入力の欠落と宣言外の入力名は、`start`と同じ関数で本文が指した文書の宣言と比べて検出する。
@@ -38,7 +38,7 @@ from agent_toolkit._hooks.pretooluse.decision import Decision
 lazy from agent_toolkit._agents_server import launch_requests_inputs
 lazy from agent_toolkit._common import task_documents
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
+lazy from agent_toolkit._hooks.pretooluse.notices import _llm_notice
 
 START_TOOLS: frozenset[str] = frozenset(
     f"{namespace}{operation}" for namespace in _tool_names.MCP_NAMESPACES for operation in _tool_names.START_OPERATIONS
@@ -148,14 +148,18 @@ def _check_agent_prompt(prompt: str) -> Decision:
             launch_requests_inputs.check_declared_inputs(document, declaration, params)
         except ValueError as error:
             return Decision(
-                block=_block_notice(
-                    str(error),
-                    fix=(
-                        f"欠けた入力を補い、1行目を`{expected_first}`、2行目以降を`<入力名>: <値>`の行と"
-                        "半角空白2字で字下げした続きの行だけにして起動し直してください。"
-                        f"受理する入力名: {', '.join(sorted(accepted))}。"
+                notices=(
+                    _llm_notice(
+                        str(error),
+                        tag="warn",
+                        removable_cause=True,
+                        fix=(
+                            f"欠けた入力を補い、1行目を`{expected_first}`、2行目以降を`<入力名>: <値>`の行と"
+                            "半角空白2字で字下げした続きの行だけにして起動し直してください。"
+                            f"受理する入力名: {', '.join(sorted(accepted))}。"
+                        ),
                     ),
-                )
+                ),
             )
         return Decision()
     shown = "\n".join(f"  {line}" for line in violations[:5])

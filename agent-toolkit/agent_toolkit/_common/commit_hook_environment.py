@@ -10,20 +10,14 @@ from collections.abc import Mapping, Sequence
 from agent_toolkit._common import atomic_file, host_homes
 
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
-CLAUDE_ACTOR_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ACTOR"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
 _CLAUDE_UV_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_UV"
 
 _LAUNCHER = "scripts/launch.py"
 _TARGET = "agent_toolkit/_hooks/git_commit_msg.py"
-_UV_ARGUMENTS = ("run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python")
-
-
-def message_precheck_command(python: str, arguments: Sequence[str]) -> list[str] | None:
-    directory = pathlib.Path(os.environ.get(HOOKS_ENV, ""))
-    if not directory.is_absolute() or not (os.environ.get("CODEX_THREAD_ID") or os.environ.get(CLAUDE_ACTOR_ENV)):
-        return None
-    return [python, "-m", "agent_toolkit._hooks.git_commit_msg", "--precheck-before-slot", "--", *arguments]
+# plugin_environment.LAUNCH_UV_CACHEと同じ専用キャッシュ。相手がこのモジュールを読むため複写する。  # pyfltr: allow-comment
+_LAUNCH_UV_CACHE = ".launch-uv-cache"
+_UV_ARGUMENTS = ("--no-config", "--no-project", "--python", "3.15", "python")
 
 
 _HOOKS = (
@@ -60,6 +54,17 @@ _HOOKS = (
 
 def claude_directory(home: pathlib.Path) -> pathlib.Path:
     return host_homes.commit_hook_directory(home, "claude") / "session"
+
+
+def commit_hook_installed(*, is_codex: bool) -> bool:
+    home = pathlib.Path.home()
+    if is_codex:
+        return (host_homes.commit_hook_directory(home, "codex") / "commit-msg").is_file()
+    # プラグイン再読込だけでは、既存BashのSessionStart設定は置き換わらない。  # pyfltr: allow-comment
+    return any(
+        (directory / "commit-msg").is_file()
+        for directory in (claude_directory(home), host_homes.commit_hook_directory(home, "claude"))
+    )
 
 
 def config_parameter(directory: pathlib.Path) -> str:
@@ -102,11 +107,7 @@ def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> di
 
 def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
     uv = _validate_installation(directory, root).absolute()
-    runner = (
-        f'"${{{_CLAUDE_UV_ENV}:?}}" {shlex.join(_UV_ARGUMENTS)} '
-        f'"${{{_CLAUDE_ROOT_ENV}:?}}/{_LAUNCHER}" "${{{_CLAUDE_ROOT_ENV}:?}}/{_TARGET}" ' + shlex.quote(directory.as_posix())
-    )
-    _install(directory, runner)
+    _install(directory, _claude_runner(directory))
     setting = shlex.quote(config_parameter(directory))
     return (
         f"export {HOOKS_ENV}={shlex.quote(directory.as_posix())}\n"
@@ -119,10 +120,27 @@ def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
     )
 
 
+def _claude_runner(directory: pathlib.Path) -> str:
+    return (
+        f'"${{{_CLAUDE_UV_ENV}:?}}" run --cache-dir "${{{_CLAUDE_ROOT_ENV}:?}}/{_LAUNCH_UV_CACHE}" '
+        f"{shlex.join(_UV_ARGUMENTS)} "
+        f'"${{{_CLAUDE_ROOT_ENV}:?}}/{_LAUNCHER}" "${{{_CLAUDE_ROOT_ENV}:?}}/{_TARGET}" ' + shlex.quote(directory.as_posix())
+    )
+
+
 def install(directory: pathlib.Path, root: pathlib.Path) -> bool:
     uv = _validate_installation(directory, root)
     runner = shlex.join(
-        [uv.as_posix(), *_UV_ARGUMENTS, (root / _LAUNCHER).as_posix(), (root / _TARGET).as_posix(), directory.as_posix()]
+        [
+            uv.as_posix(),
+            "run",
+            "--cache-dir",
+            (root / _LAUNCH_UV_CACHE).as_posix(),
+            *_UV_ARGUMENTS,
+            (root / _LAUNCHER).as_posix(),
+            (root / _TARGET).as_posix(),
+            directory.as_posix(),
+        ]
     )
     return _install(directory, runner)
 
@@ -138,11 +156,40 @@ def _validate_installation(directory: pathlib.Path, root: pathlib.Path) -> pathl
     return pathlib.Path(uv)
 
 
+def _hook_source(name: str, runner: str) -> str:
+    return f'#!/bin/sh\noriginal_cwd=$PWD\ncd / || exit 1\nexec {runner} {name} "$original_cwd" "$@"\n'
+
+
+def is_pre_commit_forwarder(directory: pathlib.Path, source: str) -> bool:
+    if source == _hook_source("pre-commit", _claude_runner(directory)):
+        return True
+    runner = source.removeprefix(_hook_source("pre-commit", "").partition("exec ")[0] + "exec ")
+    runner = runner.removesuffix(' pre-commit "$original_cwd" "$@"\n')
+    try:
+        uv, run, cache_option, cache, *arguments, launcher, target, hooks = shlex.split(runner)
+    except ValueError:
+        return False
+    root = pathlib.Path(launcher).parent.parent
+    return (
+        pathlib.Path(uv).name == "uv"
+        and pathlib.Path(uv).is_absolute()
+        and run == "run"
+        and cache_option == "--cache-dir"
+        and pathlib.Path(cache) == root / _LAUNCH_UV_CACHE
+        and tuple(arguments) == _UV_ARGUMENTS
+        and pathlib.Path(launcher) == root / _LAUNCHER
+        and pathlib.Path(target) == root / _TARGET
+        and pathlib.Path(hooks) == directory
+        and source
+        == _hook_source("pre-commit", shlex.join([uv, run, cache_option, cache, *arguments, launcher, target, hooks]))
+    )
+
+
 def _install(directory: pathlib.Path, runner: str) -> bool:
     changed = False
     for name in _HOOKS:
         path = directory / name
-        source = f'#!/bin/sh\noriginal_cwd=$PWD\ncd / || exit 1\nexec {runner} {name} "$original_cwd" "$@"\n'
+        source = _hook_source(name, runner)
         if not path.is_file() or path.read_text(encoding="utf-8") != source:
             atomic_file.atomic_write(path, source)
             changed = True

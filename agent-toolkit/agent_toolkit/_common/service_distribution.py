@@ -15,6 +15,7 @@ from agent_toolkit._common import (
     agents_generation_index,
     delegated_session,
     file_lock,
+    plugin_environment,
     process_loop_session,
     runtime_environment,
     state_paths,
@@ -27,7 +28,15 @@ SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 PROCESS_LOOP_MCP_ROOT_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT"
 _MARKER = ".agent-toolkit-plugin-root.json"
-_EXCLUDED = {".venv", "__pycache__", ".git", ".pytest_cache", ".ruff_cache", "node_modules"}
+_EXCLUDED = {
+    ".venv",
+    "__pycache__",
+    ".git",
+    ".pytest_cache",
+    ".ruff_cache",
+    "node_modules",
+    plugin_environment.LAUNCH_UV_CACHE,
+}
 
 
 def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
@@ -43,6 +52,10 @@ def _published_mcp_root(root: pathlib.Path, caller: runtime_environment.CallerCo
     directory = normal_namespace(caller)
     current = agents_generation_index.current_generation(directory) if directory.is_dir() else None
     roots = (current.get("root"),) if current else (caller.environment.get(PROCESS_LOOP_MCP_ROOT_ENV), str(root))
+    if current and isinstance(value := current.get("root"), str) and pathlib.Path(value).is_absolute():
+        # pyfltr: allow-comment 受付終了と起動が重なっても、回収される保持コピーより先に公開済みの配布元を使う。
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            roots = (str(source_root(pathlib.Path(value))), *roots)
     for value in dict.fromkeys(value for value in roots if isinstance(value, str)):
         candidate = pathlib.Path(value)
         if not candidate.is_absolute():

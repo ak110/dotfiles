@@ -7,7 +7,8 @@
 
 | 起動 | 共有枠の扱い |
 | --- | --- |
-| `make test`、`uv run --frozen pyfltr run`、`git commit`内の`pyfltr fast` | 使う |
+| `make test`、`uv run --frozen pyfltr run` | 使う |
+| `git commit`内の`pyfltr fast` | 少数ファイルの短い静的チェックを除き使う |
 | 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
@@ -17,7 +18,7 @@
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 
 シェルからの起動は`agent-toolkit:atk-mode/playbooks/verification.md`「統合実行ツール経由の起動」に従う。
-Codexでは、共有枠を取る構成のpyfltr検証を、検査の所要にかかわらず初回からCLIで起動する。
+Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収できるように次の起動形を使う。
 呼出元のmanaged-tempに実行専用のprefixを決め、標準出力・標準エラー・終了コードを別々に残す。
 次は同じ実行の起動応答を失っても結果を読み直せるBashの例である。
 
@@ -51,7 +52,7 @@ exit "$rc"
    `diff.noprefix=true`では通常の`git apply`が接頭辞なしのパスを解決できないため、この形を使う。
 3. ソースの初回編集でコメント検査を有効にしている場合は、代表ファイル1件だけに既存の `comment-check` を実行する。
    検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他へ展開する。
-   `uv run --frozen pyfltr run --no-fix --commands=comment-check <代表ファイルの絶対パス>`。
+   `uv run --frozen python -m pyfltr.comment_check <代表ファイルの絶対パス>`。
    対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する。
    変更したPythonファイルのコメントは重い検証やcommitの前に `uv run --frozen python -m pyfltr.comment_check <変更したPythonファイル...>` で確かめる。
    commitのhookではコメントと生成物の同期を先に確認し、失敗時は全検証を起動しない。
@@ -93,11 +94,10 @@ exit "$rc"
    ```
 
    commitの環境変数 `DOTFILES_PRECOMMIT_STATIC_RECORD` に保存された絶対パスを渡す。
-   indexの内容・パス・実効設定が一致する場合は確かめた静的検証だけを外し、必要なpytestを行う。
-   コメントと生成物の先行確認は保つ。
-   commitのhookは`pyfltr fast`を実行し、`develop`・`master`・`main`以外のブランチではpytestを外す。
-   統合先のブランチでも、同じ内容でpytestが成功した`pyfltr run`があればpytestを外す（判定の条件は`scripts/pyfltr_precommit.py`の冒頭）。
-   統合先のブランチで、pytestを含む実行の後にファイルを変えた場合と、commitしない差分を作業ツリーに残した場合は、hookがpytestを再び実行するため、含めない差分は先に別のcommitへ分けるか作業ツリーから外す。
+   indexの内容・パス・実効設定が一致する場合は、記録したpyfltrの検査だけを省く。
+   prekの独立したフックは実行する。
+   commitのフックはステージ済みファイルの軽量な静的検査だけを行う。
+   ブランチやdetached HEADの別にかかわらずpytestは実行せず、手順4の変更範囲の検証とCIが担う。
    commit後、初回の実行レビューへ結果を渡す前に、同じ版と対象で必要な型・lintが成功した記録を確かめる。
    その記録があれば渡す。
    `pyfltr fast`やpytestだけの成功では代用できない。
@@ -238,9 +238,4 @@ CI workflowの全体の改善判断値は、対象HEADの実行開始から必�
 60 runに正常完了が無いか少ないジョブは、それより前の同じ定義の正常完了で補い、補った範囲を変更記録に残す。
 ジョブの構成を変えた場合と律速の処理を短縮した場合は、変更後の正常完了の実績から算出し直す。
 
-### toolkitの所要記録更新
-
-公開の担当はtoolkitの3shardに偏りを観測したら、同じ成功runの全3shardのJUnit XMLを取得して所要時間記録を作り直し、commitする。
-作り直す形は`python3 scripts/update_test_durations.py shard1.xml shard2.xml shard3.xml --output agent-toolkit/agent_toolkit/_testing/test_durations.json`である。
-各runnerはCIの中で前のrunを取得せず、同じcommitの記録を使う。
-公開の後に、全体の所要時間と最大shard/平均shardの所要時間の比を比べ、JUnitの和集合が同じcommitの収集集合と一致するかを確かめる。
+pytestの分割間で所要に偏りがあれば[所要記録を更新する](verification.md#pytest分割の所要記録更新)。

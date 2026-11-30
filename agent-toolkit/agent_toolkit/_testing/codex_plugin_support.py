@@ -226,7 +226,7 @@ import shutil
 from agent_toolkit._atk import managed_temp
 
 STABLE_PLUGIN_ROOT_PREFIX = "agents-server-plugin-root"
-STABLE_PLUGIN_ROOT_EXCLUDED = (".venv", "__pycache__", ".git")
+STABLE_PLUGIN_ROOT_EXCLUDED = (".venv", "__pycache__", ".git", ".launch-uv-cache")
 _stable_plugin_roots = {}
 
 def resolve_stable_plugin_root(plugin_root=None):

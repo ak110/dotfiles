@@ -26,7 +26,7 @@ def test_required_check_result(
         **host_environ(),
         "OWNS": owns,
         "OWNER_REASON": "同期pushの非所有run",
-        "NEEDS": json.dumps({"common-ci-owner": {"result": "success"}, "check": {"result": result}}),
+        "NEEDS": json.dumps({"common-ci-owner": {"result": "success"}, "browser-e2e-shards": {"result": result}}),
         "PYTHONIOENCODING": "utf-8",
     }
     process = subprocess.run(
@@ -81,7 +81,8 @@ def _workflow_job_names() -> set[str]:
         "skipped",
         "neutral",
         "non-owner",
-        "step-skipped",
+        "browser-first-step-skipped",
+        "browser-second-step-skipped",
         "missing-pylint-runtime",
         "missing-pylint-remaining",
         "missing-pylint-cross-module",
@@ -105,7 +106,8 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         {"name": name, "status": "completed", "conclusion": "success", "steps": []} for name in _workflow_job_names()
     ]
     selected = {
-        "browser-e2e": "ブラウザーE2Eの実行",
+        "browser-e2e (1/2)": "ブラウザーE2Eの実行",
+        "browser-e2e (2/2)": "ブラウザーE2Eの実行",
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:
@@ -132,8 +134,9 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         unix_job["conclusion"] = evidence
     elif evidence == "non-owner":
         unix_job["name"] = "test-linux (non-owner)"
-    elif evidence == "step-skipped":
-        next(job for job in jobs if job["name"] == "browser-e2e")["steps"][0]["conclusion"] = "skipped"
+    elif evidence in {"browser-first-step-skipped", "browser-second-step-skipped"}:
+        name = "browser-e2e (1/2)" if evidence == "browser-first-step-skipped" else "browser-e2e (2/2)"
+        next(job for job in jobs if job["name"] == name)["steps"][0]["conclusion"] = "skipped"
     elif evidence.startswith("missing-pylint-"):
         name = f"pylint (3.15) ({evidence.removeprefix('missing-pylint-')})"
         jobs.remove(next(job for job in jobs if job["name"] == name))

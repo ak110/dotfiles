@@ -18,7 +18,7 @@ provider IDの定義と認証は各端末の`config.toml`と環境変数に置�
 
 `agents_server`の委譲先と、`atk wi process-loop`・all-reposの統括担当（オーケストレーター）は、Claude・Codexのそれぞれで次の3種類の接続を役割ごとの順序で使い分けられる。
 `atk run-skill`のClaude起動も統括担当の使用順を使う。
-ユーザーが直接起動するClaude Code・Codex、組み込みのサブエージェント、Codexの`atk run-skill`、`atk commit`は対象外である。
+ユーザーが直接起動するClaude Code・Codex、組み込みのサブエージェント、Codexの`atk run-skill`は対象外である。
 
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |
@@ -162,6 +162,9 @@ CodexのAPI接続は、`config.toml`へ接続先とAPIキーの環境変数名�
 - 旧`claude_credits_env_file`・`claude_payg_env_file`で指定したファイルは、種別ごとの固定名を経て共有設定の`claude_credits_env`・`claude_payg_env`へ自動で取り込む。
   固定名の`claude-credits.env`・`claude-payg.env`だけが残る環境も初回に取り込む。
   成功後は元の固定ファイルを`.imported`へ退避して残し、以後は共有設定だけを使う。
+  private-notesの同期先へ届かない場合も、ローカルのcommitで共有設定へ保存して取り込みを終え、送信を保留した警告を表示する。
+  残ったcommitは同期先へ届く状態で`atk wi commit`などの同期で送られる。
+  共有設定に別の値がある場合とcommitに失敗した場合は、届くかどうかによらず取り込まずに元のファイルを残す。
   環境変数で旧パスを指定していた場合は、移行後にその変数を解除する。
   さらに古い`claude_api_env_file`の保存値は旧`api-credits`ならクレジット、それ以外なら従量課金の固定名へ移り、役割ごとの方針を使用順へ移す。
 - Codexの`openai`は`subscription`、それ以外のprovider IDは`codex_payg_provider`へ移り、元の順序を両役割の使用順へ書く。

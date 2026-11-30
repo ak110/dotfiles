@@ -37,7 +37,7 @@ async def test_shared_env_editor_masks_preserves_overwrites_and_deletes(screen_h
 
     page.on("response", record)
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・資格情報", exact=True).click()
     row = page.locator('[data-scope="shared"] [data-setting="claude_payg_env"]')
     expect = playwright.async_api.expect
     await expect(row.locator(":scope > summary strong")).to_have_text("claude_payg_env")
@@ -53,7 +53,7 @@ async def test_shared_env_editor_masks_preserves_overwrites_and_deletes(screen_h
     await expect(row.locator("[data-settings-result]")).to_contain_text("保存済み")
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env"))["ANTHROPIC_API_KEY"] == "fixture-private"
     await page.reload()
-    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続", exact=True).click()
+    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・資格情報", exact=True).click()
     await _open_setting(row)
     await expect(field).to_have_value(
         "ANTHROPIC_API_KEY=[REDACTED]\nANTHROPIC_BASE_URL=https://example.invalid\nAWS_REGION=eu-west-1"

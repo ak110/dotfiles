@@ -217,7 +217,7 @@ test("反映予約はターン後に公開コマンドを一度実行し結果�
     ? { id: reservation, collected: acknowledged }
     : e.path.endsWith(`-${wait}.txt`)
     ? { id: wait, operation: "background_task", input: { id: "owned-wait", command: "atk agents wait" }, expires: 99999999999 }
-    : { id: reservation, operation: "apply_runtime_changes", input: { targets: ["plugins", "agents_server", "pyfltr"], receiptProtocol: 1 }, expires: 99999999999 }) }));
+    : { id: reservation, operation: "apply_runtime_changes", input: { targets: ["plugins", "agents_server"], receiptProtocol: 1 }, expires: 99999999999 }) }));
   on("fs.write", (_$, e) => {
     if (e.path.includes("ui-response-")) {
       const receipt = JSON.parse(e.text);
@@ -243,7 +243,7 @@ test("反映予約はターン後に公開コマンドを一度実行し結果�
   await clock.advance(0);
   await $.turn.complete(completed);
   await clock.advance(0);
-  expect(commands).toEqual(["mcp reconnect plugin:agent-toolkit:agents_server", "mcp reconnect plugin:agent-toolkit:pyfltr", "reload-plugins --force"]);
+  expect(commands).toEqual(["mcp reconnect plugin:agent-toolkit:agents_server", "reload-plugins --force"]);
   expect(prompts.length).toBe(1);
   expect(prompts[0]).toContain('source="runtime-changes"');
   expect(prompts[0]).toContain("確認用の文脈");

@@ -24,7 +24,7 @@ Claude Code固有のツール、通知、hookを扱う担当が使う。
 
 ## ツールの入出力
 
-- プラグインの再読み込みと`agents_server`・`pyfltr`のMCP再接続は、メインが`apply_runtime_changes`で予約し、ターンを終えて反映の結果を確認する。
+- プラグインの再読み込みと`agents_server`のMCP再接続は、メインが`apply_runtime_changes`で予約し、ターンを終えて反映の結果を確認する。
   巡回の統括の反映は、[巡回する](process-loop.md#巡回する)の手順5に従う。
   MCPの切断でツールを使えない時や旧版で反映を予約できない時は、modの `mcp__agent-toolkit__reconnect_mcp` で対象を再接続する。
   modのない対話会話では `/mcp` を案内する。
@@ -233,7 +233,7 @@ Code Modeを使えない場合は通常の公開ツールやCLIを使う。
 Claude Codeのメインが、他の担当やCIの監視の結果を後続の工程の入力として待つ時の手順であり、予約の時機と工程の状態は呼び出し元の手順書に従う。
 独立して進められる先の工程を始めてから待機へ進み、圧縮の後の復元は`agent-toolkit:atk-mode/references/work-contract.md`に従う（要求と認可の確定には要約でなく原本を使う）。
 
-1. `mcp__plugin_agent-toolkit_agents_server__compact_conversation`が無い環境では、前提が成り立たなかったことを引き継ぎ記録に残して通常の待機へ進む（Codexは本手順の対象外）。
+1. `mcp__plugin_agent-toolkit_agents_server__compact_conversation`が無い環境では通常の待機へ進む（Codexは本手順の対象外）。
 2. このツールを引数なしで1回呼び、予約の受付と圧縮の完了を区別して、圧縮が終わるまで予約を1件に保つ。
 3. `agents_server`の結果は、`agent-toolkit:atk-mode/playbooks/delegation-waiting.md`「待機手段の選択」「待機区間の構成」に従う。
    バックグラウンド機能が無い時（SessionStartがバックグラウンド実行の無効を通知し、Bashの公開入力に`run_in_background`が無い時）は、フォアグラウンドのBashへ`timeout=600000`を指定して同じターンで回収する。

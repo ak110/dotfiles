@@ -3,6 +3,8 @@
 確認する対象はエージェントが実行時に読む資源とし、テストコード（`*_test.py`と`conftest.py`）を走査から除く。
 テスト入力は実行時に読まれず、架空の参照を書いても配布物は成立するためである。
 パスの不在は配布物を成立させないためerrorとして扱う。
+外側のuvが`--cache-dir`で起動時に作る専用キャッシュ（`.launch-uv-cache`）は配布物に含めないため、不在を許す。
+pyfltr: allow-comment
 """
 
 import pathlib
@@ -12,6 +14,7 @@ import pytest
 
 _PREFIX = "${CLAUDE_PLUGIN_ROOT}/"
 _REFERENCE_PATTERN = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_./-]*[A-Za-z0-9_/]")
+_RUNTIME_CREATED = frozenset({".launch-uv-cache"})
 
 
 def _collect_references(root: pathlib.Path) -> list[tuple[str, pathlib.Path]]:
@@ -35,7 +38,11 @@ def _is_test_code(path: pathlib.Path) -> bool:
 
 def _unresolved_references(root: pathlib.Path) -> list[tuple[str, pathlib.Path]]:
     root = root.resolve()
-    return [(relative, source) for relative, source in _collect_references(root) if _resource_problem(root, relative)]
+    return [
+        (relative, source)
+        for relative, source in _collect_references(root)
+        if relative not in _RUNTIME_CREATED and _resource_problem(root, relative)
+    ]
 
 
 def _resource_problem(root: pathlib.Path, relative: str) -> str:

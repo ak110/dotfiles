@@ -15,7 +15,7 @@
 AWIの登録自体は別に確かめる（`agent-toolkit/skills/atk-mode/playbooks/process-wi-immediate-fix.md`「レーンの変更範囲へ加える修正の認可」手順2）。
 原因と対象が定まった不良では調査を分ける目的が成立せず、AWIの処理を待ってから直すと投入担当とレーン担当が同じ検証を二重に実行するためである。
 修正は計画の実装と別のcommitにし、両方を終えてから変更範囲の検証を1回実行する。
-認可は計画を凍結したまま、計画の有無によらず認可の出所・修正対象・一意な短縮OIDを引き継ぎ記録へ残す（`agent-toolkit/skills/atk-mode/playbooks/process-wi-lanes.md`「レーンの変更範囲の検証の失敗」）。
+認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（`agent-toolkit/skills/atk-mode/playbooks/process-wi-lanes.md`「レーンの変更範囲の検証の失敗」）。
 実行レビュー担当へは同じ認可を`review_contract`で渡す（`process-wi-immediate-fix.md`「レーンの変更範囲へ加える修正の認可」手順2）。
 commitメッセージには計画外の既存不良の修正であることと修正理由だけを書く。
 公開commit本文の読み手は内部の認可記録へ到達できないためである。

@@ -491,7 +491,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                         assert isinstance(predecessor, str)
                         if predecessor not in origin.started_children:
                             record = session_registry.registry_directory(state_root) / f"{predecessor}.json"
-                            if await run_file_operation(session_launchers.read_launcher, record) != launcher:
+                            recorded = await run_file_operation(session_launchers.read_launcher, record)
+                            if recorded != launcher and not await self.start_requests.succeeds(recorded, launcher):
                                 raise ActionableError(
                                     "前任を起動した会話と一致せず、引き継ぎは未受付です",
                                     next_action="前任を所有する会話から引き継いでください",

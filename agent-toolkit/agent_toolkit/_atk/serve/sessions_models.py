@@ -2,6 +2,7 @@ import asyncio
 import dataclasses
 import datetime
 import json
+import os
 import pathlib
 import threading
 import time
@@ -26,6 +27,25 @@ LOCAL_LIST_REUSE_SEC = 60.0
 
 
 MAX_RECORD_BYTES = 64 * 1024 * 1024
+
+
+DETAIL_RECORD_BYTES = 4 * 1024 * 1024
+
+
+def read_record_tail(path: pathlib.Path) -> tuple[bytes, int]:
+    with path.open("rb") as stream:
+        size = os.fstat(stream.fileno()).st_size
+        offset = max(0, size - DETAIL_RECORD_BYTES)
+        stream.seek(max(0, offset - 1))
+        boundary = stream.read(1) if offset else b"\n"
+        data = stream.read(min(size, DETAIL_RECORD_BYTES))
+    if boundary != b"\n":
+        skipped = data.find(b"\n") + 1
+        if not skipped:
+            skipped = len(data)
+        offset += skipped
+        data = data[skipped:]
+    return data, offset
 
 
 SUBSCRIBER_QUEUE_SIZE = 16
@@ -233,13 +253,6 @@ def build_detail(
     subagents: list[dict[str, typing.Any]] | None,
     subagents_unavailable: bool,
 ) -> dict[str, typing.Any]:
-    """解析済みの記録から詳細応答を組み立てる。
-
-    `subagents_unavailable`は、サブエージェント記録の有無そのものを判定できなかったことを表す。
-    サブエージェントが無いこと（`subagents`が`null`）と区別して画面へ示すために持たせる。
-    イベントは件数で切り詰めず全件を返す。記録の読み込み量は`MAX_RECORD_BYTES`が抑え、応答量は件数より
-    イベント本文の長さで決まるためである。画面は先頭から段階的に描画して初期表示の負荷を抑える。
-    """
     events, totals = (
         session_record_format.claude_events(records) if engine == "claude" else session_record_format.codex_events(records)
     )

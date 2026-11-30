@@ -205,7 +205,6 @@ def test_external_prune_is_not_repeated_inside_update_post_apply(monkeypatch: py
 
 @pytest.mark.parametrize("platform", ["posix", "nt"])
 def test_standalone_prune_entry_runs_on_both_platforms(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str) -> None:
-    monkeypatch.setattr(post_apply.warmup_pyfltr_mcp, "run", post_apply_outcome.PostApplyOutcome)
     calls: list[str] = []
 
     def prune() -> post_apply_outcome.PostApplyOutcome:
@@ -261,7 +260,6 @@ def test_prune_only_invalid_arguments_preserve_mode(
 def test_prune_only_entry_runs_only_prune_and_propagates_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], failure: str | None
 ) -> None:
-    monkeypatch.setattr(post_apply.warmup_pyfltr_mcp, "run", post_apply_outcome.PostApplyOutcome)
     calls: list[str] = []
 
     def prune(**_kwargs: object) -> post_apply_outcome.PostApplyOutcome:
@@ -305,7 +303,6 @@ def test_prune_only_if_minimal_uses_effective_mode(  # noqa: PLR0913 -- 保存mo
     configuration.write_text(json.dumps({"dotfiles_mode": saved}), encoding="utf-8")
     monkeypatch.setattr(post_apply.dotfiles_mode, "configuration_path", lambda: configuration)
     monkeypatch.delenv(post_apply.dotfiles_mode.MODE_ENV, raising=False)
-    monkeypatch.setattr(post_apply.warmup_pyfltr_mcp, "run", post_apply_outcome.PostApplyOutcome)
     calls: list[str] = []
 
     def run_prune(**_kwargs: object) -> post_apply_outcome.PostApplyOutcome:

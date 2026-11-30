@@ -1,4 +1,4 @@
-"""Codexの公開停止入力から共通判定と再出力までを確かめる。"""
+"""Codexの公開停止入力から非遮断の言語警告までを確かめる。 pyfltr: allow-comment"""
 
 import json
 
@@ -29,10 +29,10 @@ def test_codex_completion_rewrites_explanation_and_preserves_material(entrypoint
     if entrypoint == "child":
         assert not blocked
         return
-    assert blocked["decision"] == "block"
-    reason = blocked["reason"]
+    assert "decision" not in blocked
+    reason = blocked["systemMessage"]
     assert isinstance(reason, str)
-    for expected in ("基準の기준의所有位置", "日本語で書き直してから停止", "そのまま再出力して停止"):
+    for expected in ("基準の기준의所有位置", "次の説明は日本語", "書き直しや再出力は不要"):
         assert expected in reason
     assert "…" not in reason
     original_report = payload["last_assistant_message"]
@@ -69,9 +69,9 @@ def test_recovery_preserves_delegated_return_contract(actor, monkeypatch):
     if actor in {"subagent", "delegated", "owner"}:
         assert (decision, reason) == ("", "")
         return
-    assert decision == "block"
+    assert decision == "notify_user"
     assert "…" not in reason
-    assert "そのまま再出力して停止" in reason
+    assert "書き直しや再出力は不要" in reason
 
 
 @pytest.mark.parametrize("delegated", ["0", "1"])
@@ -92,10 +92,10 @@ def test_claude_english_completion_rewrites_once(delegated, child, monkeypatch, 
     if delegated == "1" or child:
         assert not blocked
         return
-    decision, reason = blocked["decision"], blocked["reason"]
-    assert decision == "block"
+    assert "decision" not in blocked
+    reason = blocked["systemMessage"]
     assert isinstance(reason, str)
-    assert "そのまま再出力して停止" in reason
+    assert "書き直しや再出力は不要" in reason
     assert reason.count("判定できない") == 1
     assert "`Now`" not in reason and "`Next`" not in reason
     payload["stop_hook_active"] = True
@@ -116,7 +116,8 @@ def test_stop_language_follows_user_delivery_path(tmp_path, monkeypatch, marker_
     if codex:
         payload["turn_id"] = "turn"
     monkeypatch.setattr(stop, "CODEX_CHECK_MODULE_NAMES" if codex else "CHECK_MODULE_NAMES", ("response_language_advisor",))
-    assert stop.evaluate(json.dumps(payload))["decision"] == "block"
+    warned = stop.evaluate(json.dumps(payload))
+    assert "decision" not in warned and "日本語" in str(warned["systemMessage"])
     payload["stop_hook_active"] = True
     assert "decision" not in stop.evaluate(json.dumps(payload))
     payload["stop_hook_active"] = False
@@ -177,12 +178,12 @@ def test_language_notice_recommends_only_unsent_results(tmp_path, monkeypatch, o
         **({"turn_id": "codex-turn"} if outcome == "codex" else {}),
     }
     decision, reason = response_language_advisor.evaluate(json.dumps(payload))
-    assert decision == "block"
+    assert decision == "notify_user"
     if outcome == "success":
-        assert "最後の回答は通常のテキストで日本語に直してください" in reason
+        assert "次の回答は通常のテキストで日本語で書いてください" in reason
         assert "途中で送った内容は翻訳や要約で繰り返さず" in reason
         assert "`send_to_user`" not in reason and "…" not in reason
         payload["last_assistant_message"] = "追加の検証結果を確認しました。"
         assert response_language_advisor.evaluate(json.dumps(payload)) == ("", "")
     else:
-        assert "日本語で書き直して" in reason and "そのまま再出力" in reason
+        assert "次の説明は日本語で" in reason and "書き直しや再出力は不要" in reason

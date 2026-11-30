@@ -28,7 +28,7 @@ _HELP = """履歴書換えの旧OIDから新OIDへの対応を、影響する処
 対象commitの無い記録では、それ以外のどちらのHEADにも無いOIDを過去の書換えの未追記として拒否する。
 作業中・保存済みの一覧とmanaged-tempから未指定の対象記録を検出し、複数の対応表は書換え順に合成する。
 全ての記録を検証してから書込みを始め、対応表の不足・過去の書換えの未追記・対応表の誤り・保存済みの一覧のいずれかがあれば
-どの記録も変えずに失敗する。旧書式の計画には進捗ログの1行を、引き継ぎ記録には`<完了した工程>: <結果>`の1行を追記する。
+どの記録も変えずに失敗する。旧書式の計画には進捗ログの1行を、既存の引き継ぎ記録には`<完了した工程>: <結果>`の1行を追記する。
 
 未指定の対象記録は書込前に全件を示して拒否する。
 示された記録を入力へ加え、保存済みの一覧は`atk wi-processing-lists checkout`で取得する。
@@ -207,7 +207,12 @@ class _Update:
 def _prepare(
     record: _Record, worktree: pathlib.Path, operation: commit_mapping.RewriteOperation, completed_step: str, result: str
 ) -> _Update:
-    raw = record.path.read_bytes()
+    try:
+        raw = record.path.read_bytes()
+    except FileNotFoundError:
+        if not record.handoff or record.path.is_symlink() or not commit_mapping.mapping_path(record.path).is_file():
+            raise
+        raw = b""
     content = raw.decode("utf-8")
     events = commit_mapping.read_events(record.path, content)
     history = _events_digest(events)
@@ -240,7 +245,7 @@ def _prepare(
     if mapping_pending or change.event is None:
         return _Update(record, change, pending)
 
-    if not record.handoff and is_awi_plan(content):
+    if (record.handoff and not record.path.is_file()) or (not record.handoff and is_awi_plan(content)):
         # 本文を書き換えない経路にも保存済み計画の保護を適用する。  # pyfltr: allow-comment
         locations.reject_saved_plans_root_write(record.path)
         updated = content
@@ -412,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
         names: set[str] = set()
         for update in planned:
             record = update.record
-            content = record.path.read_text(encoding="utf-8")
+            content = commit_mapping.handoff_content(record.path) if record.handoff else record.path.read_text(encoding="utf-8")
             events = commit_mapping.read_events(record.path, content)
             mapping = commit_mapping.read_mapping(args.worktree, events, _allowed_wis(record, content, events))
             for assigned in mapping.values():

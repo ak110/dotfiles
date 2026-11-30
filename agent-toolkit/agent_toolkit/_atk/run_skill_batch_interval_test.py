@@ -22,8 +22,21 @@ from agent_toolkit._common import (
     session_review,
     session_state,
 )
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.run_skill_support import record_completed_batch_analysis
+
+
+@pytest.fixture
+def hosted_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    identity = ProcessIdentity.of(os.getpid())
+    assert identity is not None
+
+    def host_process() -> session_activity.HostProcess:
+        host = "codex" if os.environ.get("CODEX_THREAD_ID") else "claude"
+        return session_activity.HostProcess(host, identity)
+
+    monkeypatch.setattr(session_activity, "host_process", host_process)
 
 
 def _capture_batch_launches(monkeypatch, *, mode="batch"):
@@ -57,9 +70,9 @@ def _capture_batch_launches(monkeypatch, *, mode="batch"):
 
 @pytest.mark.parametrize("event", ["SessionStart", "SessionEnd"])
 @pytest.mark.parametrize("reason", [None, "meta-child", "consultation", "disabled"])
+@pytest.mark.usefixtures("hosted_review")
 def test_public_hook_launches_initial_meta_only_when_allowed(monkeypatch, event, reason):
     monkeypatch.setattr(session_activity, "living_root_session_ids", frozenset)
-    monkeypatch.setattr(session_activity, "host_process", object)
     if reason == "meta-child":
         monkeypatch.setenv(
             mcp_environment.SESSION_START_INPUT_ENV, json.dumps({"skill": "agent-toolkit:review-session", "arguments": "meta"})
@@ -392,6 +405,7 @@ def _previous(*, legacy, now, elapsed):
 
 @pytest.mark.parametrize("event", ["SessionStart", "SessionEnd"])
 @pytest.mark.parametrize("codex", [False, True])
+@pytest.mark.usefixtures("hosted_review")
 def test_public_hook_defers_open_consultations(tmp_path, monkeypatch, event, codex):
     now = 1793400000.0
     _previous(legacy=False, now=now, elapsed=21601)
@@ -400,16 +414,16 @@ def test_public_hook_defers_open_consultations(tmp_path, monkeypatch, event, cod
     for session in living:
         session_state.update_state(session, lambda state: {**state, "add_awi_skill_invoked": True})
     monkeypatch.setattr(session_activity, "living_root_session_ids", lambda **kwargs: frozenset(living))
-    monkeypatch.setattr(session_activity, "host_process", object)
     monkeypatch.setattr("time.time", lambda: now)
     monkeypatch.setattr("agent_toolkit._atk.wi.repo.resolve_repo_id_or_raise", lambda *a, **k: None)
     if codex:
         monkeypatch.setenv("CODEX_THREAD_ID", "ordinary")
+    start_module = "rules_context_codex" if codex else "rules_context"
     calls = _capture_batch_launches(monkeypatch)
     for closing in ("first", "second", None):
         payload = {"hook_event_name": event, "source": "startup", "session_id": "ordinary", "cwd": str(tmp_path)}
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode())))
-        assert hook.main(["rules_context" if event == "SessionStart" else "session_end_cleanup"]) == 0
+        assert hook.main([start_module if event == "SessionStart" else "session_end_cleanup"]) == 0
         assert len(calls) == (0 if living else 1)
         assert any(target["session_id"] == "ordinary" for target in session_review.pending())
         if closing is not None:
@@ -445,11 +459,11 @@ def test_public_cli_rechecks_open_consultation(monkeypatch, manual):
 @pytest.mark.parametrize("event", ["SessionStart", "SessionEnd"])
 @pytest.mark.parametrize("elapsed", [21599, 21600])
 @pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.usefixtures("hosted_review")
 def test_public_hook_checks_six_hour_boundary(tmp_path, monkeypatch, event, elapsed, legacy):
     now = 1793400000.0
     _previous(legacy=legacy, now=now, elapsed=elapsed)
     _pending("ordinary")
-    monkeypatch.setattr(session_activity, "host_process", object)
     monkeypatch.setattr("time.time", lambda: now)
     calls = _capture_batch_launches(monkeypatch)
     payload = {"hook_event_name": event, "source": "startup", "session_id": "ordinary", "cwd": str(tmp_path)}
@@ -462,12 +476,12 @@ def test_public_hook_checks_six_hour_boundary(tmp_path, monkeypatch, event, elap
 
 
 @pytest.mark.parametrize("batch", [True, False])
+@pytest.mark.usefixtures("hosted_review")
 def test_public_hook_records_batch_without_recursive_launch(tmp_path, monkeypatch, batch):
     if batch:
         monkeypatch.setenv(session_review.BATCH_ENV, "manifest")
     _pending("previous-batch", batch=True)
     calls = _capture_batch_launches(monkeypatch)
-    monkeypatch.setattr(session_activity, "host_process", object)
     payload = {
         "hook_event_name": "SessionStart",
         "source": "startup",
@@ -641,7 +655,7 @@ def _run_cli():
     return result.value.code
 
 
-@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.usefixtures("leaf_git_commands", "hosted_review")
 def test_public_cli_concurrent_launches_create_one_run(tmp_path, monkeypatch):
     """hookの2要求をCLIへ接続し、自身を含む準備・確定と競合時の未処理保持を確認する。"""
     notes = git_repository.init_repository(tmp_path / "reports")
@@ -720,7 +734,6 @@ def test_public_cli_concurrent_launches_create_one_run(tmp_path, monkeypatch):
     monkeypatch.setattr("agent_toolkit._atk.run_skill_batch._failure", failure)
     monkeypatch.setattr(run_skill, "_dispatch_once", execute)
     monkeypatch.setattr(session_activity, "review_activity", lambda *a, **k: types.SimpleNamespace(has_activity=False))
-    monkeypatch.setattr(session_activity, "host_process", object)
     monkeypatch.setattr("agent_toolkit._atk.wi.repo.resolve_repo_id_or_raise", lambda *a, **k: None)
     with monkeypatch.context() as context:
         requests = _capture_batch_launches(context)
@@ -746,6 +759,7 @@ def test_public_cli_concurrent_launches_create_one_run(tmp_path, monkeypatch):
     assert [target["session_id"] for target in session_review.pending()] == ["later"]
 
 
+@pytest.mark.usefixtures("hosted_review")
 def test_public_failed_run_defers_automatic_retry_but_accepts_manual(tmp_path, monkeypatch):
     """失敗した実行の開始から6時間未満は自動起動せず、手動は即時に受け付ける。見送りは失敗報告を作らない。"""
     _pending("ordinary")
@@ -778,7 +792,6 @@ def test_public_failed_run_defers_automatic_retry_but_accepts_manual(tmp_path, m
     # 失敗の直後の開始イベントは、公開hookから起動しない。
     monkeypatch.delenv(session_review.LAUNCH_ENV)
     spawned = _capture_batch_launches(monkeypatch)
-    monkeypatch.setattr(session_activity, "host_process", object)
     payload = {"hook_event_name": "SessionStart", "source": "startup", "session_id": "next", "cwd": str(tmp_path)}
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode())))
     monkeypatch.setattr(

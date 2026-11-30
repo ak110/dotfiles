@@ -46,11 +46,11 @@ export const register: Register = (on) => {
   on("prompt.submit", async ($, e, next) => {
     const typed = e.origin.kind === "composer" && !e.text.trimStart().startsWith("<atk-auto");
     if (!(typed || GOAL_PROMPT.test(e.text)) || !(await isTerminalMain($))) return next(e);
-    // 同じ文面を発話ごとに届けた結果、警告も含めて通知に対応しない事例が増えた（2026年11月25日の分析）。 pyfltr: allow-comment
-    // 文脈（セッションの開始か会話の圧縮の後）ごとに最初の発話へだけ届ける。送達の有無はStopの再掲判定が毎ターン確かめる。 pyfltr: allow-comment
-    if ((await $.state.get({ plugin: "agent-toolkit", key: "sendContractNotified" })).value) return next(e);
-    await $.state.set({ plugin: "agent-toolkit", key: "sendContractNotified" }, true);
     const listed = (await $.tool.list().catch(() => [])).some((tool) => tool.name === SEND_TO_USER);
+    const key = { plugin: "agent-toolkit", key: "sendContractNotified" } as const;
+    const route = listed ? "contract" : "search";
+    if ((await $.state.get(key)).value === route) return next(e);
+    await $.state.set(key, route);
     const notice = automatedMessage(listed ? "send-to-user-contract" : "send-to-user-search", "notice",
       "後にツール呼び出しが続く本文は `send_to_user`、最後の回答は通常のテキスト。送った本文は繰り返さない。" +
       (listed ? `REPL: \`await tools['${SEND_TO_USER}']({message})\`。` : `検索対象: \`${SEND_TO_USER}\`。`) +
@@ -58,7 +58,6 @@ export const register: Register = (on) => {
     return next({ ...e, context: [...(e.context ?? []), notice] });
   });
   on("session.start", async ($, e, next) => {
-    await $.state.set({ plugin: "agent-toolkit", key: "sendContractNotified" }, false);
     usageLimitSession.delegated = await isDelegated($);
     usageLimitSession.processLoop = (await $.env.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION")) === "1";
     // 操作パネルはメイン会話だけへ、最初の発話より前に登録する。

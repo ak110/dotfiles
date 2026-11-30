@@ -39,7 +39,7 @@ lazy import shlex
 
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._hooks.bugfix_gate import QUOTED_MATERIAL_RE, observe_verification
-from agent_toolkit._hooks.notice import _WARN_TAG, begin_delivery, emit_response, set_warning_session_id
+from agent_toolkit._hooks.notice import _WARN_TAG, begin_delivery, emit_response, new_notices, set_warning_session_id
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
 lazy from agent_toolkit._atk.wi import operation_permissions
@@ -609,7 +609,12 @@ def main(payload_text: str) -> int:
     if not isinstance(payload, dict):
         payload = {}
     updated_output = _persisted_output.replacement(payload)
-    notices = [notice for notice in notices if notice]
+    session = payload.get("session_id")
+    routine = [text for text in notices if 'source="process-loop-control"' not in text]
+    fresh = set(
+        new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", routine)
+    )
+    notices = list(dict.fromkeys(text for text in notices if text in fresh or 'source="process-loop-control"' in text))
     if notices or updated_output is not None:
         event_name = payload.get("hook_event_name", "PostToolUse")
         if event_name not in {"PostToolUse", "PostToolUseFailure"}:

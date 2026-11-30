@@ -3,16 +3,30 @@ import itertools
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import service, service_io, service_rpc, service_transport
+from agent_toolkit._agents_server import (
+    retained_results,
+    service,
+    service_forward,
+    service_io,
+    service_rpc,
+    service_state,
+    service_transport,
+    state,
+    turn_state,
+)
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._common import file_lock, process_identity, runtime_environment, service_distribution, session_registry
+from agent_toolkit._testing import service_lifetime
 
 
 def test_shutdown_guard_keeps_ownership_for_all_orderings_of_three_obligations(tmp_path: pathlib.Path) -> None:
@@ -124,3 +138,155 @@ async def test_unpublished_candidate_expiry_respects_explicit_deferral(tmp_path:
     finally:
         force_stop.set()
         await asyncio.gather(serving, return_exceptions=True)
+
+
+@pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
+def test_idle_service_exits_and_next_mcp_restarts_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool
+) -> None:
+    state_root = tmp_path / "state"
+    environment = {**os.environ, "XDG_STATE_HOME": str(state_root), "LOCALAPPDATA": str(state_root)}
+    if isolated:
+        environment[service_distribution.SCOPE_ENV] = "idle-test"
+    else:
+        environment[service_distribution.UPDATE_ENV] = "1"
+        environment.pop(service_distribution.SCOPE_ENV, None)
+    environment.pop(service_forward.DEFER_PUBLISH_ENV, None)
+    caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="idle-test")
+    directory = service_transport.namespace(caller)
+    source = tmp_path / "source"
+    retained = tmp_path / "retained" / source.name
+    retained.mkdir(parents=True)
+    (retained.parent / ".agent-toolkit-plugin-root.json").write_text(
+        json.dumps({"source": str(source), "root_name": source.name}), encoding="utf-8"
+    )
+    package = source / "agent_toolkit"
+    (package / "_agents_server").mkdir(parents=True)
+    (package / "_agents_server" / "service.py").touch()
+    (package / "agents_server_mcp.py").touch()
+    launch_script = source / "scripts" / "launch.py"
+    launch_script.parent.mkdir()
+    code = pathlib.Path(service.__file__).resolve().parents[2]
+    launch_script.write_text(
+        f"import sys\nsys.path.insert(0, {str(code)!r})\n"
+        "from agent_toolkit._agents_server import service\n"
+        f"service.__file__ = {str(retained / 'agent_toolkit' / '_agents_server' / 'service.py')!r}\n"
+        "service._IDLE_SECONDS = 1.5\n"
+        "sys.argv = [sys.argv[0], *sys.argv[-2:]]\n"
+        "raise SystemExit(service.main())\n",
+        encoding="utf-8",
+    )
+    shutil.copytree(source, retained, dirs_exist_ok=True)
+    monkeypatch.setattr(service_forward, "code_identity", lambda *_args: ("G1", "1.0.0"))
+    monkeypatch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)
+    processes: list[subprocess.Popen[Any]] = []
+    launch = service_forward._launch_service  # pylint: disable=protected-access
+
+    def record_launch(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
+        process = launch(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(service_forward, "_launch_service", record_launch)
+    with service_lifetime.guard(state_root):
+        first = service_forward.ensure_service(caller, source)
+        assert pathlib.Path(first["root"]) == retained
+        with service_transport.connect(first["endpoint"], first["process"]) as peer:
+            service_transport.send(
+                peer, {"environment": environment, "cwd": str(tmp_path), "connection_id": caller.connection_id}
+            )
+            assert peer.poll(5) and service_transport.receive(peer) == {"ready": True, "protocol": 1}
+            service_transport.send(
+                peer,
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {},
+                        "clientInfo": {"name": "idle-test", "version": "1"},
+                    },
+                },
+            )
+            assert peer.poll(5) and service_transport.receive(peer)["id"] == 1
+            service_transport.send(peer, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+            with pytest.raises(subprocess.TimeoutExpired):
+                processes[0].wait(timeout=2)
+            service_transport.send(peer, {"jsonrpc": "2.0", "id": 2, "method": "ping"})
+            assert peer.poll(5) and service_transport.receive(peer) == {"jsonrpc": "2.0", "id": 2, "result": {}}
+        with pytest.raises(subprocess.TimeoutExpired):
+            processes[0].wait(timeout=0.5)
+        if not isolated:
+            with pytest.raises(subprocess.TimeoutExpired):
+                processes[0].wait(timeout=2)
+            reconnect_environment = {key: value for key, value in environment.items() if key != service_distribution.UPDATE_ENV}
+            with (directory / "startup.lock").open("a+", encoding="utf-8") as startup:
+                file_lock.acquire_lock(startup)
+                service_distribution.publish(directory, service_distribution.identity(source))
+                current = GenerationRegistry(directory).current()
+                assert current is not None and pathlib.Path(current["root"]) == retained
+                service_distribution.prepare_process_loop_mcp_environment(reconnect_environment, tmp_path, root=retained)
+                assert reconnect_environment[service_distribution.PROCESS_LOOP_MCP_ROOT_ENV] == str(source)
+        assert processes[0].wait(timeout=6) == 0
+        assert not (directory / "G1.json").exists()
+        current = GenerationRegistry(directory).current()
+        assert current is not None and not current["ready"] and pathlib.Path(current["root"]) == source
+        shutil.rmtree(retained)
+
+        shutil.copytree(source, retained)
+        second = service_forward.ensure_service(caller, source)
+        assert second["generation"] == first["generation"] and second["process"] != first["process"]
+        assert service_rpc.request_sync(second, "ping", {}, timeout=5) == {"generation": "G1"}
+        assert processes[1].wait(timeout=6) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["origin-alive", "executor-alive", "uncollected", "consumed", "delivered"])
+async def test_adoption_without_conversation_keeps_only_outstanding_work(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    identity = service_transport.process_identity(os.getpid())
+    target = {"generation": "G1", "epoch": 1, "process": identity}
+    directory = tmp_path / "services" / "agents-server"
+    coordinator = ServiceCoordinator(target, directory, ServiceManagers(), Mock(), Mock())
+    coordinator.bind_runtime(service_io.Runtime("G1", target, ResourceBroker("G1")))
+    session = state.SessionState(
+        "child-session",
+        str(tmp_path),
+        publish_registry=False,
+        status="completed",
+        turn_end=turn_state.TurnEnd.COMPLETED,
+        finalized_at="2026-11-28T00:00:00Z",
+        result_delivered=case == "delivered",
+    )
+    if case == "executor-alive":
+        session.executor_process = process_identity.ProcessIdentity.of(os.getpid())
+        assert session.executor_process is not None
+    dead = f"{os.getpid()}:0"
+    coordinator._pending_adoptions[session.session_id] = {  # pylint: disable=protected-access
+        "parent": "parent",
+        "session": await service_state.snapshot(session),
+        "resource": {
+            "identifier": "raw",
+            "origin": {
+                "generation": "G0",
+                "process": identity if case == "origin-alive" else dead,
+                "endpoint": "unused",
+            },
+        },
+    }
+    monkeypatch.setattr(
+        session_registry,
+        "resolve",
+        lambda *_args, **_kwargs: session_registry.SessionResolution(
+            session_registry.Resolution.RELEASED, owner_root_session_id="root"
+        ),
+    )
+    monkeypatch.setattr(retained_results, "result_state", lambda *_args: "consumed" if case == "consumed" else "published")
+    rpc = AsyncMock(side_effect=ConnectionRefusedError)
+    monkeypatch.setattr(service_rpc, "request", rpc)
+    assert not coordinator.can_shutdown()
+    await coordinator.tick()
+    assert coordinator.can_shutdown() == (case in {"consumed", "delivered"})
+    assert rpc.await_count == (2 if case == "origin-alive" else 0)

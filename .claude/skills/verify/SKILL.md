@@ -148,5 +148,5 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
   隔離した一時rootの使用量とは無関係のため、機能の失敗と区別する。
 - ホームを隔離する。
   取得・保存はホーム配下の新旧の作業先を読み書きする。
-- 委譲を起動する機能（`atk agents`、`atk commit`、`atk run-skill`、`atk wi process-loop`）は隔離したホームに資格情報が無いため対象外とする。
+- 委譲を起動する機能（`atk agents`、`atk run-skill`、`atk wi process-loop`）は隔離したホームに資格情報が無いため対象外とする。
 - Windowsの`atk.cmd`は対象外とする。

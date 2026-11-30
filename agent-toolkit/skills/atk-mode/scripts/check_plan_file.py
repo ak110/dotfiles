@@ -13,7 +13,7 @@ import sys
 import typing
 
 import yaml
-from agent_toolkit._atk.wi.add_validation import require_cause_analysis_format
+from agent_toolkit._atk.wi.add_validation import warn_cause_analysis_format
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._plan import structure
@@ -133,7 +133,7 @@ def check_awi_plan(text: str, work_dir: pathlib.Path) -> list[str]:
     ]:
         errors.append("H1の直後に要約を書く")
     try:
-        require_cause_analysis_format(body)
+        warn_cause_analysis_format(body, strict=True)
     except WebInputError as error:
         errors.append(error.reason)
     return errors

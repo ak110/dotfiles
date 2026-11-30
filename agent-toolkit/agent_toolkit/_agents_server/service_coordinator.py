@@ -14,10 +14,13 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     resume_waits,
+    retained_results,
     service_io,
     service_rpc,
+    service_state,
     service_transport,
     service_turns,
+    shared_layout,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_context import Conversation, ServiceManagers
@@ -27,7 +30,7 @@ from agent_toolkit._agents_server.service_projection import ProjectionHub, seed_
 from agent_toolkit._agents_server.service_registry import RegistryForwarder, restore_generation
 from agent_toolkit._agents_server.service_session_control import ServiceSessionControl, _caller_payload
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import agents_generation_index, file_lock, session_registry
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
@@ -104,6 +107,7 @@ class ServiceCoordinator(ServiceSessionControl):
                         return current
                     if (
                         current is not None
+                        and current.get("ready")
                         and service_transport.process_alive(current["process"])
                         and current["generation"] != self.generation
                     ):
@@ -220,6 +224,16 @@ class ServiceCoordinator(ServiceSessionControl):
 
     def can_shutdown(self) -> bool:
         return not self._updates and not self.holds_handover() and not any(not task.done() for task in self._moving.values())
+
+    def has_dependent_generation(self) -> bool:
+        # pyfltr: allow-comment 現行受付は退役前の旧世代の登録・結果も書く。
+        return any(
+            entry["generation"] != self.generation
+            and entry.get("ready")
+            and not entry.get("retired")
+            and agents_generation_index.generation_process_alive(entry.get("process"))
+            for entry in self.registry.generations().values()
+        )
 
     def can_retire(self) -> bool:
         return self._superseded() and self.can_shutdown()
@@ -393,9 +407,12 @@ class ServiceCoordinator(ServiceSessionControl):
                 async with lock:
                     await self._finish_adoption(identifier)
 
-    async def _reclaim_unadopted(self, descriptor: dict) -> bool:
+    async def _reclaim_unadopted(self, packet: dict) -> bool:
         assert self._runtime is not None
+        descriptor = packet["resource"]
         resource = service_io.Resource.attach(self._runtime, descriptor)
+        if (snapshot := packet.get("session")) is not None and not service_transport.process_alive(resource.origin["process"]):
+            return bool(descriptor.get("closed")) or await self._ended_unadopted(snapshot)
         if not descriptor.get("closed"):
             try:
                 await resource.operation("release")
@@ -413,19 +430,47 @@ class ServiceCoordinator(ServiceSessionControl):
                 return False
         return True
 
+    async def _ended_unadopted(self, snapshot: dict) -> bool:
+        session = service_state.restore(snapshot)
+        if (
+            not session.terminal
+            or session.awaiting_auto_resume
+            or session.turn_start_ambiguous
+            or session.effort_resuming
+            or session.effort_resume_turn == session.turn_seq
+            or (session.executor_process is not None and session.executor_process.exists())
+        ):
+            return False
+        state_root = self.directory.parent.parent
+        resolution = await run_file_operation(session_registry.resolve, session.session_id, state_root=state_root)
+        if (
+            resolution.state in {session_registry.Resolution.RUNNING, session_registry.Resolution.UNREADABLE}
+            or resolution.resume_pending
+            or resolution.recorded_turn_seq not in {None, session.turn_seq}
+            or any(process.exists() for process in resolution.executor_processes)
+        ):
+            return False
+        if session.result_delivered or (not session.result_available and session.finalized_at is None):
+            return True
+        root, finalized = resolution.owner_root_session_id, session.finalized_at
+        if root is None or finalized is None:
+            return False
+        path = shared_layout.results_directory(root, state_root) / f"{session.session_id}.json"
+        return await run_file_operation(retained_results.result_state, path, (session.turn_seq, finalized)) == "consumed"
+
     async def _finish_adoption(self, identifier: str) -> None:
         """移譲で受け取ったsessionのraw資源を取り込み、状態を保存してから制御を受け付ける。
 
         保存の失敗などで残った取り込み待ちは、本体が保持期限や会話の回収で解放された後も残る。
         取り込み済みのraw資源は本体の解放が回収し、再開情報は会話の文脈に残るため、失うものは無く待ちを終える。
-        未取り込みのraw資源は元のbrokerで回収できるまで待ちを残す。
+        元のbrokerが終了していれば、実行と未受領結果が残っていない時だけ待ちを終える。  pyfltr: allow-comment
         """
         packet = self._pending_adoptions.get(identifier)
         if packet is None:
             return
         found = self._conversation(identifier)
         if found is None:
-            if packet["resource"] is not None and not await self._reclaim_unadopted(packet["resource"]):
+            if packet["resource"] is not None and not await self._reclaim_unadopted(packet):
                 return
             conversation = self.managers.conversations.get(packet["parent"])
             if conversation is not None:

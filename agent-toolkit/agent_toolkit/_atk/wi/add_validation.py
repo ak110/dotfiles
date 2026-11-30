@@ -3,8 +3,6 @@ import pathlib
 import re
 from collections.abc import Mapping
 
-import markdown_it
-
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
@@ -124,17 +122,18 @@ def validate_retrospective_report(private_notes: pathlib.Path, body: str, metada
             and reason[1].strip()
             and not any(term in reason[1] for term in ("次回の振り返り", "次の振り返り", "同じ型が出た"))
         ):
-            raise _retrospective_handoff_error("「検証の引き継ぎ」の値が不正か未記入")
+            _warn_retrospective_handoff("「検証の引き継ぎ」の値が不正か未記入")
     if names:
         if not isinstance(repo, str) or not repo:
-            raise _retrospective_handoff_error("報告の宛先が未指定")
+            _warn_retrospective_handoff("報告の宛先が未指定")
+            return
         _, missing = _entries.read_named_entries(private_notes, names, target_repo=repo, entry_type=(WI_TYPE_AWI,))
         if missing:
-            raise _retrospective_handoff_error("報告と同じ宛先に調査AWIが見つからない: " + "、".join(missing))
+            _warn_retrospective_handoff("報告と同じ宛先に調査AWIが見つからない: " + "、".join(missing))
 
 
-def _retrospective_handoff_error(reason: str) -> WebInputError:
-    return WebInputError(
+def _warn_retrospective_handoff(reason: str) -> None:
+    outcome.report_warning(
         f"未確定の問題の引き継ぎ: {reason}。後の振り返りは前の回の再開条件を読まないため、引き継ぎ先が無いと放置になる",
         next_action=(
             "調査AWIを登録してファイル名を書くか、原因が対策の採否を左右しない理由を「不要（…）」で書く。"
@@ -193,11 +192,11 @@ def parse_entry_message(message: str, *, entry_type: str) -> tuple[dict[str, obj
     return frontmatter, body
 
 
-def require_agent_awi_sections(
+def warn_agent_awi_sections(
     body: str,
     frontmatter: dict[str, object],
     *,
-    entry_type: str,
+    entry_type: str | None,
     source: str | None,
 ) -> None:
     raw_source = frontmatter.get("source", source)
@@ -209,91 +208,29 @@ def require_agent_awi_sections(
         return
     order = "、".join(_plan_structure.REQUEST_H2_ORDER)
     required = "、".join(_plan_structure.REQUEST_H2_REQUIRED)
-    raise WebInputError(
+    outcome.report_warning(
         "。".join(problems)
         + f"。`agent-toolkit:atk-mode/references/awi-body.md`「通常AWIの本文」が、H2を{order}の順に置くこと、"
         + f"{required}を必須とすること、"
         + "設置した節には本文を書くことを定めます。",
-        next_action=(f"本文のH2を{order}の順に並べ、{required}へ本文を書いてから再投入する。設置した節にも本文を書く"),
+        next_action=(f"本文のH2を{order}の順に並べ、{required}へ本文を書く。設置した節にも本文を書く"),
     )
 
 
-_DIRECT_CAUSE_LABEL = "直接的原因"
-
-"""廃止した原因分析表で原因を記録した行の名前。保存済みの旧形式の本文を判定するために残す。"""
-
-_UNDETERMINED_CAUSE_RE = re.compile(r"(?:未確定|不明|未特定|調査中|未確認)(?:$|[\s。、，,．.:：;；（(「『【\[/／・*_`~])")
-
-"""原因が確定していないことを宣言する値の形。
-
-値の冒頭の語が単独で置かれるか、直後に句読点・空白・括弧・Markdown装飾の閉じ記号などの区切りが続く場合だけを宣言とみなす。
-確定した原因の説明に現れる同じ語（「不明だった設定を特定した」「旧値の残存。不明だった由来を特定した」など）は拒否しない。
-"""
-
-_TABLE_CELL_DECORATION = "*_`~"
-
-
-def _strip_table_cell(cell: str) -> str:
-    while True:
-        stripped = cell.strip().strip(_TABLE_CELL_DECORATION)
-        if stripped == cell:
-            return cell
-        cell = stripped
-
-
-_MARKDOWN = markdown_it.MarkdownIt("gfm-like", {"html": False, "linkify": False})
-
-UNDETERMINED_CAUSE_NEXT_ACTION = (
-    "原因を現物の観測で確定してから本文を書き直して再実行する。"
-    "確定できない場合は保存しない（既存項目の編集では保存済みの本文がそのまま残る）"
-)
-
-
-def undetermined_cause_lines(body: str) -> list[str]:
-    normalized = _frontmatter.normalize_newlines(body)
-    lines = normalized.split("\n")
-    found = [
-        f"原因: {record.text}"
-        for record in _plan_structure.cause_record_lines(normalized)
-        if record.label == "原因" and _UNDETERMINED_CAUSE_RE.match(record.text)
-    ]
-    for token in _MARKDOWN.parse(normalized):
-        if token.type != "table_open" or token.map is None:
-            continue
-        for line in lines[token.map[0] : token.map[1]]:
-            cells = [_strip_table_cell(cell) for cell in line.strip().strip("|").split("|")]
-            if len(cells) >= 2 and cells[0] == _DIRECT_CAUSE_LABEL and _UNDETERMINED_CAUSE_RE.match(cells[1]):
-                found.append(line.strip())
-    return found
-
-
-def require_confirmed_cause(body: str, *, entry_type: str) -> None:
-    """エージェント環境から保存するUWIが、原因を未確定のまま宣言していないことを検証する。
-
-    通常AWIは独立別件の原因仮説と次の問いを保存できる必要があるため、起草と意味検収で本文の妥当性を確認する。
-    UWIはユーザーへの判断依頼を未確定な原因分析で代用しない既存条件を保つ。人間の入力は拒否しない。
-    """
-    if entry_type != WI_TYPE_UWI or not is_agent_environment():
-        return
-    if found := undetermined_cause_lines(body):
-        raise WebInputError(
-            "原因が未確定のまま保存しようとした: " + " / ".join(found),
-            next_action=UNDETERMINED_CAUSE_NEXT_ACTION,
-        )
-
-
-def require_cause_analysis_format(body: str, *, original: str | None = None, entry_type: str = WI_TYPE_AWI) -> None:
-    """エージェントが保存するAWIの`## 原因分析`が、バグ単位ごとに記録の行をそろえていることを確かめる。
+def warn_cause_analysis_format(
+    body: str, *, original: str | None = None, entry_type: str = WI_TYPE_AWI, strict: bool = False
+) -> None:
+    """エージェントが保存するAWIの`## 原因分析`が、バグ単位ごとに記録の行をそろえていることを確かめる。  pyfltr: allow-comment
 
     記録の形は`agent-basics:bugfix`の`SKILL.md`「記録」が定め、検査は`cause_record_errors`が行う。
     UWIは`## 原因分析`の記録先ではないため対象外とする。
-    既存項目の編集で`## 原因分析`節が変わらない場合（追記など）は、保存済みの旧形式の表を理由に編集を拒否しない。
+    既存項目の編集で`## 原因分析`節が変わらない場合（追記など）は、保存済みの旧形式の表を理由に警告しない。
     """
     if entry_type == WI_TYPE_UWI or not is_agent_environment():
         return
     sections = dict(markdown_headings.h2_section_bodies(body))
     saved_sections = dict(markdown_headings.h2_section_bodies(original)) if original is not None else None
-    _require_recurrence_record(sections, saved_sections)
+    _warn_recurrence_record(sections, saved_sections, strict=strict)
     section = sections.get(_CAUSE_ANALYSIS_HEADING)
     if section is None:
         return
@@ -303,8 +240,9 @@ def require_cause_analysis_format(body: str, *, original: str | None = None, ent
         return
     if errors := _plan_structure.cause_record_errors(content):
         labels = "・".join(f"`{label}:`" for label in _plan_structure.CAUSE_RECORD_REQUIRED_LABELS)
-        raise WebInputError(
+        _report_cause_problem(
             "原因分析の書式が不正です: " + "。".join(errors),
+            strict=strict,
             next_action=(
                 f"`## 原因分析`のバグ単位（H3が無ければ節全体、あればH3ごと）に{labels}で始まる行を置き、"
                 "各行の本文を同じ行に書く。書く内容は`agent-basics:bugfix`の`SKILL.md`「記録」に従う"
@@ -321,20 +259,23 @@ def _recurrence_sections(sections: dict[str, list[str]]) -> tuple[str, str, str]
     return section(_plan_structure.REQUEST_H2_QUOTATION), records, findings
 
 
-def _require_recurrence_record(sections: dict[str, list[str]], saved_sections: dict[str, list[str]] | None) -> None:
+def _warn_recurrence_record(
+    sections: dict[str, list[str]], saved_sections: dict[str, list[str]] | None, *, strict: bool
+) -> None:
     """ユーザーの原文が反復に触れる原稿に、前回の対策が防げなかった理由の`再発:`の行があることを確かめる。
 
     再発の指摘を記録せずに保存すると、前回と同じ種類の対策を重ねても検出できない（2026年10月24日以降のcommit 2855件中、
     `再発:`の行を持つものは2件だった）。原因が未確定の原稿は`## 調査結果と判断根拠`に書いた行も数える。
-    逐語引用と記録の節が保存済みの本文と変わらない編集（追記など）は、既存の項目を理由に拒否しない。 pyfltr: allow-comment
+    逐語引用と記録の節が保存済みの本文と変わらない編集（追記など）は、警告しない。 pyfltr: allow-comment
     """
     quote, records, findings = _recurrence_sections(sections)
     if saved_sections is not None and _recurrence_sections(saved_sections) == (quote, records, findings):
         return
     errors = _plan_structure.recurrence_quote_errors(records, quote) + _plan_structure.findings_recurrence_errors(findings)
     if errors:
-        raise WebInputError(
+        _report_cause_problem(
             "原因分析の書式が不正です: " + "。".join(errors),
+            strict=strict,
             next_action=(
                 "前回の対策の所在と種類を`agent-basics:bugfix`の`references/recurrence.md`に従って調べ、"
                 "`## 原因分析`か`## 調査結果と判断根拠`に区分の語で始まる`再発:`の行を置く"
@@ -342,32 +283,20 @@ def _require_recurrence_record(sections: dict[str, list[str]], saved_sections: d
         )
 
 
-def _require_agent_source(frontmatter: dict[str, object], source: str | None) -> None:
-    """CLIのエージェント投入でsourceが確定していることを検証する。
+def _report_cause_problem(reason: str, *, strict: bool, next_action: str) -> None:
+    if strict:
+        raise WebInputError(reason, next_action=next_action)
+    outcome.report_warning(reason, next_action=next_action)
 
-    Web UI等が使う共有保存関数はユーザーの手動投入も受け付け、環境変数では呼出元を区別できないため、
-    この確認は共有保存関数には適用しない。
-    """
+
+def _normalize_agent_source(frontmatter: dict[str, object], source: str | None) -> None:
     raw_source = frontmatter.get("source", source)
     item_source = raw_source if isinstance(raw_source, str) else source
-    if not is_agent_environment():
-        return
-    if not item_source:
-        raise WebInputError(
-            "エージェント環境ではsourceの明示が必須です。",
-            next_action=(
-                "起票した作業名かスキル名を--sourceか本文先頭のfrontmatterに指定してください。"
-                "例: `--source=add-awi-by-user`。作業名やスキル名が無ければ`--source=agent`"
-            ),
-        )
-    if item_source == "human":
-        raise WebInputError(
-            "エージェント環境ではsourceにhumanを指定できません。",
-            next_action=(
-                "--sourceまたは本文先頭のfrontmatterのsourceへ、起動中の作業かスキルの名前を指定する"
-                "（プラグイン接頭辞を除く。`/atk-mode add-awi-by-user`なら`add-awi-by-user`）。"
-                "該当する作業もスキルも無い場合はagentを指定して再実行する"
-            ),
+    if not item_source or item_source == "human":
+        frontmatter["source"] = "agent"
+        outcome.report_warning(
+            "エージェント環境でsourceが未指定かhumanのため、agentとして保存する。",
+            next_action="出所になる作業名やスキル名が分かる場合はsourceに指定する",
         )
 
 
@@ -496,6 +425,7 @@ def _validate_add_entries(
     source: str | None = None,
     cooldown_until: str | None = None,
     origin_reviews: tuple[str, ...] = (),
+    agent_cli: bool = False,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
     if not messages:
         raise WebInputError("messagesには1件以上を指定してください", next_action="本文を1件以上指定して再投入する")
@@ -528,7 +458,7 @@ def _validate_add_entries(
     parsed_messages = [parse_entry_message(message, entry_type=entry_type) for message in messages]
     for message, (frontmatter, body) in zip(messages, parsed_messages, strict=True):
         body_scope = None
-        origin_review.require(message, body=body, entry_type=entry_type, reviews=origin_reviews)
+        origin_review.warn(message, body=body, entry_type=entry_type, reviews=origin_reviews)
         for key in _RETIRED_ADD_KEYS:
             frontmatter.pop(key, None)
         if entry_type == WI_TYPE_UWI:
@@ -543,7 +473,9 @@ def _validate_add_entries(
             )
         if entry_type == WI_TYPE_UWI and question_type == _constants.QUESTION_TYPE_REPORT:
             validate_report_body(body, choices)
-        require_agent_awi_sections(
+        if agent_cli:
+            _normalize_agent_source(frontmatter, source)
+        warn_agent_awi_sections(
             body,
             frontmatter,
             entry_type=entry_type,
