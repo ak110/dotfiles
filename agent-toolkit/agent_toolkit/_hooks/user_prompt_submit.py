@@ -193,12 +193,14 @@ def main(payload_text: str) -> int:
     full_name, arguments = skill_modes.resolve_work(typed_name, arguments) if not delegated else (typed_name, arguments)
     named_by_entry = full_name != typed_name
     work = full_name.removeprefix("agent-toolkit:")
+    # 入口を介さない`/<作業>`の直接の起動も、本人が作業を名指しした入力として記録する。 pyfltr: allow-comment
+    named_work = work if named_by_entry else None if delegated else skill_modes.entry_work(typed_name)
 
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
     try:
-        if is_normal_prompt and named_by_entry and not payload.get("agent_id"):
-            termination_evidence.observe_user(payload_text, entry_work=work)
+        if is_normal_prompt and named_work is not None and not payload.get("agent_id"):
+            termination_evidence.observe_user(payload_text, entry_work=named_work)
         else:
             termination_evidence.observe_user(payload_text)
     except (OSError, ValueError, TypeError, KeyError) as error:
