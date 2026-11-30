@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from agent_toolkit._agents_server import manager_registry_restore, owner_lost, result_projection, state
+from agent_toolkit._agents_server import manager_registry_restore, owner_lost, result_projection, state, status_reader
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import listed_public_session
 from agent_toolkit._agents_server.state import (
@@ -103,6 +103,8 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
                     ),
                 ),
             )
+        for identifier, (_started, entry) in listed.items():
+            await self._apply_registry_end(identifier, entry)
         queried = session_registry.owner_server_instance()
         for identifier, (_started, entry) in listed.items():
             if identifier in self.sessions or identifier in self._pending_resumes:
@@ -128,6 +130,17 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         if self._status_writer is not None:
             response["root_session_id"] = self._status_writer.root_session_id
         return response
+
+    async def _apply_registry_end(self, session_id: str, entry: dict[str, Any]) -> None:
+        """稼働中の表示が登録簿の同じか後のturnの確定済み終端・解放に反する時、登録簿の終了状態を表示する。
+
+        pyfltr: allow-comment
+        """
+        if entry.get("status") != "running" or session_id in self._pending_resumes:
+            return
+        end = await run_file_operation(status_reader.registry_end_status, session_id, entry.get("turn_seq"))
+        if end is not None:
+            entry["status"] = end
 
     def status_owner(self) -> tuple[str | None, str | None]:
         writer = self._status_writer
@@ -175,6 +188,8 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         if not locally_owned and resolution is not None and resolution.recorded_turn_seq in (None, session.turn_seq):
             owner = resolution.server_instance
         status = "running" if session_id in self._pending_resumes else session.status
+        if status == "running" and session_id not in self._pending_resumes:
+            status = (await run_file_operation(status_reader.registry_end_status, session_id, session.turn_seq)) or status
         result_available = bool(
             isinstance(session, SessionState) and session.result_available and not session.result_delivered
         ) or bool(

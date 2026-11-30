@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import pathlib
+import time
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -24,6 +25,9 @@ from agent_toolkit._agents_server.service_registry import restore_generation
 from agent_toolkit._common.next_action import ActionableError
 
 type SlotEnds = set[tuple[str, retained_results.ResultEnd]]
+
+REGISTRY_RECHECK_SECONDS = 60.0
+"""他世代から受け取った稼働行を登録簿の終端と照合し直す間隔。後から解放された行も外す。 pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
@@ -83,6 +87,8 @@ class ProjectionHub:
         self._legacy_slots: dict[tuple[str, str], SlotEnds] = {}
         self._rendered: dict[tuple[str, str], dict[str, tuple[str, dict, dict]]] = {}
         self._decoded_expired: dict[tuple[str, str], dict[str, tuple[dict, dict]]] = {}
+        # 他世代の稼働行ごとの照合結果（照合した行、登録簿の終了状態、照合時刻）。 pyfltr: allow-comment
+        self._registry_checks: dict[tuple[str, str], dict[str, tuple[dict, str | None, float]]] = {}
         self._codec = service_state._StateCodec()
         self._locks: dict[tuple[str, str], asyncio.Lock] = {}
         self._epochs = {name: entry["epoch"] for name, entry in self.registry.generations().items()}
@@ -204,7 +210,15 @@ class ProjectionHub:
             decoded = cached[1] if cached is not None and cached[0] == wire else self._codec.decode(wire)
             decoded_expired[source] = wire, decoded
             expired.update(decoded)
+        ended = self._registry_checks.get(key, {})
         for identifier, (source, group, item) in observations.items():
+            if (
+                source != self.generation
+                and (cached := ended.get(identifier)) is not None
+                and cached[1] is not None
+                and cached[0] == item
+            ):
+                continue
             fields = group.get("source_results", {}).get(identifier, {})
             current = source, item, fields
             prior = previous.get(identifier)
@@ -224,6 +238,7 @@ class ProjectionHub:
                 session.result_delivered = False
             session.publish_registry = False
             combined[identifier] = session
+        await self._drop_registry_ended(key, observations, combined, inputs)
         self._rendered[key] = inputs
         self._decoded_expired[key] = decoded_expired
         writer._sessions = combined
@@ -238,6 +253,47 @@ class ProjectionHub:
             ],
             "published": list(writer._published_results),
         }
+
+    async def _drop_registry_ended(
+        self,
+        key: tuple[str, str],
+        observations: dict[str, tuple[str, dict, dict]],
+        combined: dict[str, state.SessionState],
+        inputs: dict,
+    ) -> None:
+        """他世代が残した稼働行のうち、登録簿が同じか後のturnの確定済み終端・解放を示す行を投影から外す。
+
+        pyfltr: allow-comment
+
+        自世代の行は生存する書込主体の現在の状態なので照合しない。
+        他世代の行は書込主体が消えると更新されないため、同じ行は一定間隔でだけ照合し、終端と判定した行は再照合しない。
+        登録簿・セッション記録・結果は変更せず、世代を引き継いでも同じ判定で外れる。
+        """
+        previous = self._registry_checks.get(key, {})
+        checks: dict[str, tuple[dict, str | None, float]] = {}
+        now = time.monotonic()
+        for identifier, (source, _group, item) in observations.items():
+            if source == self.generation:
+                continue
+            cached = previous.get(identifier)
+            if cached is not None and cached[1] is not None and cached[0] == item:
+                checks[identifier] = cached
+                continue
+            session = combined.get(identifier)
+            if session is None or session.status not in ("starting", "running"):
+                continue
+            if cached is not None and cached[0] == item and now - cached[2] < REGISTRY_RECHECK_SECONDS:
+                checks[identifier] = cached
+            else:
+                end = await run_file_operation(status_reader.registry_end_status, identifier, session.turn_seq, self.state_root)
+                checks[identifier] = item, end, now
+            if checks[identifier][1] is not None:
+                del combined[identifier]
+                inputs.pop(identifier, None)
+        if checks:
+            self._registry_checks[key] = checks
+        else:
+            self._registry_checks.pop(key, None)
 
     def _legacy_handover(
         self, writer: status_file.StatusFileWriter, inventory: dict, observed: LegacyObservation | None
@@ -340,6 +396,7 @@ class ProjectionHub:
                     self._legacy_slots.pop(key, None)
                     self._rendered.pop(key, None)
                     self._decoded_expired.pop(key, None)
+                    self._registry_checks.pop(key, None)
                 else:
                     # 残る世代の観測から、同じロックの中で書き直す。ロックを離してから書くと、その間の保存を古い値へ戻す。
                     await self._render(key)

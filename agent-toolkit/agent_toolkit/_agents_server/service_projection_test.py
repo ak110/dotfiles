@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import itertools
 import json
 import os
 import pathlib
@@ -18,10 +19,11 @@ from agent_toolkit._agents_server import (
     service_transport,
     shared_roots,
     state,
+    status_reader,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import session_layout
+from agent_toolkit._common import session_layout, session_registry
 
 
 class _Codec:
@@ -621,3 +623,124 @@ async def test_running_snapshot_does_not_enumerate_old_result_slots(tmp_path, mo
         assert not enumerations
     finally:
         await writer.deactivate_async()
+
+
+def _rows(hub: service_projection.ProjectionHub) -> set[str]:
+    path = hub.writers["root", "root.json"].path
+    return {row["session_id"] for row in json.loads(path.read_text(encoding="utf-8"))["sessions"]}
+
+
+@pytest.mark.asyncio
+async def test_other_generation_running_rows_follow_registry_end(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧世代が残した稼働行を、登録簿の同じか後のturnの終端・解放で投影から外し、世代交代でも戻さない。 pyfltr: allow-comment
+
+    2026-11-29、解放済みの担当5件が共有サービスのルートの投影にrunningのまま残り、再起動したように見えた。
+    """
+    hub = service_projection.ProjectionHub("new", tmp_path / "services" / "agents-server")
+    identity = _identity("root")
+
+    def publish(identifier: str, publication: session_registry.PublicationState, turn_seq: int) -> None:
+        session_registry.publish(
+            identifier,
+            state=publication,
+            cwd=str(tmp_path),
+            turn_seq=turn_seq,
+            launch_info=session_registry.LaunchInfo(prompt="作業"),
+            state_root=tmp_path,
+        )
+
+    publish("released", session_registry.PublicationState.RESULT_COMPLETED, 1)
+    assert session_registry.release("released", reason="retention_expired", state_root=tmp_path)
+    publish("waiting", session_registry.PublicationState.PENDING_RUNNING, 1)
+    publish("next-turn", session_registry.PublicationState.RESULT_COMPLETED, 1)
+    old = {
+        "turn_receipts": True,
+        "sessions": [
+            await service_state.snapshot(
+                state.SessionState(identifier, str(tmp_path), engine="codex", announced=True, turn_seq=turn_seq)
+            )
+            for identifier, turn_seq in (("released", 1), ("waiting", 1), ("next-turn", 2))
+        ],
+        "expired": hub._codec.encode({}),  # pylint: disable=protected-access
+        "published": [],
+    }
+    own = {**old, "sessions": []}
+    await hub.apply({"identity": identity, "source": "old", "operation": "snapshot", "arguments": old})
+    assert _rows(hub) == {"waiting", "next-turn"}
+
+    checked: list[str] = []
+    end_status = status_reader.registry_end_status
+
+    def observe(identifier: str, *args: Any) -> str | None:
+        checked.append(identifier)
+        return end_status(identifier, *args)
+
+    monkeypatch.setattr(status_reader, "registry_end_status", observe)
+    for _ in range(3):
+        await hub.request(shared_roots.StatusFileIdentity("root", "root.json", None), "snapshot", own)
+    # 変化のない通常の更新は、照合済みの行を登録簿と照合し直さない。 pyfltr: allow-comment
+    assert not checked
+    assert _rows(hub) == {"waiting", "next-turn"}
+
+    # 照合の間隔が過ぎた後の通常の更新で、後から解放された行も外す。終端と判定済みの行は照合しない。 pyfltr: allow-comment
+    monkeypatch.setattr(service_projection, "REGISTRY_RECHECK_SECONDS", 0.0)
+    publish("waiting", session_registry.PublicationState.RESULT_COMPLETED, 1)
+    assert session_registry.release("waiting", reason="retention_expired", state_root=tmp_path)
+    await hub.request(shared_roots.StatusFileIdentity("root", "root.json", None), "snapshot", own)
+    assert sorted(checked) == ["next-turn", "waiting"]
+    assert _rows(hub) == {"next-turn"}
+
+    successor = service_projection.ProjectionHub("newer", tmp_path / "services" / "agents-server")
+    await successor.seed(hub.inventory())
+    await successor.activate()
+    assert _rows(successor) == {"next-turn"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("order", list(itertools.permutations(("old-snapshot", "registry-end", "handover"))))
+async def test_registry_end_converges_in_every_update_order(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: tuple[str, ...]
+) -> None:
+    """旧世代の稼働行の保存、登録簿の終端の公開、世代交代の全順序で、終端の前は表示し後は表示しない。 pyfltr: allow-comment"""
+    monkeypatch.setattr(service_projection, "REGISTRY_RECHECK_SECONDS", 0.0)
+    directory = tmp_path / "services" / "agents-server"
+    hub = service_projection.ProjectionHub("new", directory)
+    identity = _identity("root")
+    session_registry.publish(
+        "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path), turn_seq=1, state_root=tmp_path
+    )
+    old = {
+        "turn_receipts": True,
+        "sessions": [
+            await service_state.snapshot(state.SessionState("child", str(tmp_path), engine="codex", announced=True, turn_seq=1))
+        ],
+        "expired": hub._codec.encode({}),  # pylint: disable=protected-access
+        "published": [],
+    }
+    # 現行世代の書込主体を先に作り、旧世代の保存の前でも通常の更新と世代交代を行えるようにする。 pyfltr: allow-comment
+    await hub.apply({"identity": identity, "source": "new", "operation": "snapshot", "arguments": {**old, "sessions": []}})
+    ended = saved = False
+    for step in order:
+        if step == "old-snapshot":
+            await hub.apply({"identity": identity, "source": "old", "operation": "snapshot", "arguments": old})
+            saved = True
+        elif step == "registry-end":
+            session_registry.publish(
+                "child",
+                state=session_registry.PublicationState.RESULT_COMPLETED,
+                cwd=str(tmp_path),
+                turn_seq=1,
+                state_root=tmp_path,
+            )
+            ended = True
+        else:
+            successor = service_projection.ProjectionHub(f"after-{hub.generation}", directory)
+            await successor.seed(hub.inventory())
+            await successor.activate()
+            hub = successor
+        await hub.apply(
+            {"identity": identity, "source": hub.generation, "operation": "snapshot", "arguments": {**old, "sessions": []}}
+        )
+        assert ("child" in _rows(hub)) == (saved and not ended), order
