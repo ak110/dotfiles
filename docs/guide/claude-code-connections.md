@@ -1,6 +1,6 @@
 # agent-toolkitの接続設定
 
-Claudeの認証、Codexの認証の所在、従量課金の週次上限は、`atk serve`の「設定」の「接続」で変更する。
+Claudeの認証、Codexの認証の所在、従量課金の週次上限は、`atk serve`の「設定」の「接続・資格情報」で変更する。
 接続の使用順は役割ごとに固定で、ユーザーは並べ替えられない。
 
 接続の準備と切替条件を扱う。
@@ -133,7 +133,7 @@ Claude統括が上限で停止した場合は、旧CLIの終了確認後に同�
 
 ClaudeのAPI接続は、接続用の環境変数を共有設定の`claude_credits_env`（クレジット）・`claude_payg_env`（従量課金）へ保存する。
 Anthropicへ直接接続する場合は、[Claude ConsoleのAPI keys](https://platform.claude.com/settings/keys)で発行したキーを`ANTHROPIC_API_KEY`へ記入し、Consoleで課金設定も用意する。
-`atk serve`の「設定」→「接続」→「全ホスト共通」で、対応するキーの「保存値」へ入力する。
+`atk serve`の「設定」→「接続・資格情報」→「全ホスト共通」で、対応するキーの「保存値」へ入力する。
 CLIでは`atk config set claude_payg_env <KEY=VALUEの複数行文字列>`で保存し、`atk config get claude_payg_env`で確認する。
 
 ```dotenv
