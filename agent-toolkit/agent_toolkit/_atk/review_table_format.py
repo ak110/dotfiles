@@ -370,6 +370,23 @@ def issue_content(row: list[str]) -> str:
     return issue.removesuffix(_ISSUE_MARKER) if _uses_acceptance_contract(_normalize_track(row[1]), row[2]) else issue
 
 
+def issue_key(issue: str) -> str:
+    return issue.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+
+
+ISSUE_DIGEST_LENGTH = 16
+
+
+def issue_digest(issue: str) -> str:
+    """`add`と`recheck`の受領行へ出す指摘本文の照合値。
+
+    採否集計は、本文を変数展開や任意のスクリプトで作った登録でも、表の行の本文から作った値と突き合わせて担当へ帰属する。
+    本文そのものを出すと受領行が本文の量で伸び、指摘が会話へ再掲されるため、固定長の値にする。
+    pyfltr: allow-comment
+    """
+    return hashlib.sha256(issue_key(issue).encode()).hexdigest()[:ISSUE_DIGEST_LENGTH]
+
+
 def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_argument: str = "") -> str:
     row = rows[row_id - 1]
     issue = issue_content(row)

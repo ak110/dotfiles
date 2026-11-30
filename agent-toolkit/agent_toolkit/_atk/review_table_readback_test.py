@@ -9,6 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import review_table as table
+from agent_toolkit._atk import review_table_format
 from agent_toolkit._common import next_action
 from agent_toolkit._testing import review_bodies
 from agent_toolkit._testing.review_table_support import _TRACK, _isolated_home, repair_decision
@@ -52,7 +53,10 @@ def test_add_reports_each_saved_cell_match_without_saved_bodies(
 
     assert table.add(path, "1", _TRACK, location, issue) == 0
 
-    assert capsys.readouterr().out == f"成功: 指摘行を1件追加した: {path}（1件）\n"
+    saved_issue = review_table_format.issue_content(table.read_rows(path)[0])
+    digest = review_table_format.issue_digest(saved_issue)
+    assert len(digest) == review_table_format.ISSUE_DIGEST_LENGTH
+    assert capsys.readouterr().out == f"成功: 指摘行を1件追加した: {path}（1件、照合値: {digest}）\n"
 
 
 @pytest.mark.parametrize("column,index", [("location", 2), ("issue", 3)])

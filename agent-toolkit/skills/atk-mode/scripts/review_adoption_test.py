@@ -3,12 +3,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
+from agent_toolkit import atk
 from agent_toolkit._atk import run_script
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, review_bodies
 from agent_toolkit._testing.session_evidence_support import write_jsonl
 from review_adoption import _confirmed_free_review_tables, _table_models
 
@@ -723,3 +726,121 @@ def test_windows_cwd_does_not_merge_unc_and_posix_looking_paths_for_invalidation
     )
     rows = {"official.exec-review.tsv": ["既知の本文"]}
     assert _table_models(list(rows), [tmp_path], rows)[0] == {"official.exec-review.tsv": "codex:gpt-6.2-sol/high"}
+
+
+@pytest.mark.parametrize("with_digest", [True, False])
+def test_receipt_digest_attributes_expanded_bodies_registered_to_a_draft_and_copied(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], with_digest: bool
+) -> None:
+    """本文を変数展開・f-string・sed -iで作って一時表へ登録し、計画の表へ複製しても、受領行の照合値で帰属する。
+
+    照合値の無い旧形式の受領行（修正前のCLIの記録）では、同じ記録でもモデル不明のまま残る。
+    pyfltr: allow-comment
+    """
+    notes, claude, codex = dataset
+    work = notes.parent / "scratch"
+    work.mkdir()
+    location = work / "location.txt"
+    location.write_text("file.py", encoding="utf-8")
+    issue_file, items_file = work / "issue.md", work / "items.json"
+    expanded = review_bodies.issue_body("要約: /scratch/work の一覧に出ない")
+    formatted = [review_bodies.issue_body(f"要約: 対象{index}が欠ける") for index in (1, 2)]
+    edited = review_bodies.issue_body("要約: 置換後の本文")
+    claude_body = review_bodies.issue_body("要約: Claudeの担当が登録した")
+
+    def add(table: Path, *options: str) -> str:
+        with pytest.raises(SystemExit) as returned:
+            atk.main(["review-table", "add", str(table), "--round=1", "--track=exec-review", *options], home=notes.parent)
+        assert returned.value.code == 0
+        receipt = capsys.readouterr().out.rstrip("\n")
+        return receipt if with_digest else re.sub(r"、照合値: [0-9a-f,]+", "", receipt)
+
+    draft, claude_draft = work / "draft.exec-review.tsv", work / "claude.exec-review.tsv"
+    single = (f"--location-file={location}", f"--issue-file={issue_file}")
+    issue_file.write_text(expanded, encoding="utf-8")
+    receipts = [add(draft, *single)]
+    items_file.write_text(json.dumps([{"location": "file.py", "issue": body} for body in formatted]), encoding="utf-8")
+    receipts.append(add(draft, f"--items-file={items_file}"))
+    issue_file.write_text(edited, encoding="utf-8")
+    receipts.append(add(draft, *single))
+    issue_file.write_text(claude_body, encoding="utf-8")
+    claude_receipt = add(claude_draft, *single)
+
+    plans = notes / "plans/2026/11"
+    copied, claude_copied = plans / "03-0201_copied.exec-review.tsv", plans / "03-0202_claude.exec-review.tsv"
+    shutil.copyfile(draft, copied)
+    shutil.copyfile(claude_draft, claude_copied)
+    _commit(notes, "2026-11-04T12:00:00+00:00")
+
+    add_command = "atk review-table add /scratch/draft.exec-review.tsv --round 1 --track exec-review "
+    single_command = add_command + "--location-file /scratch/location --issue-file /scratch/issue.md"
+    expanded_source = (
+        "M=/scratch/work\ncat >/scratch/issue.md <<EOF\n" + expanded.replace("/scratch/work", "$M") + "\nEOF\n" + single_command
+    )
+    formatted_source = (
+        "python3 - <<'PY'\nimport json, pathlib\n"
+        'items = [{"location": "file.py", "issue": f"要約: 対象{i}が欠ける\\n類似見直し完了件数: 3\\n'
+        '検収: 修正後の版で該当箇所の契約を確かめる"} for i in (1, 2)]\n'
+        'pathlib.Path("/scratch/items.json").write_text(json.dumps(items))\nPY\n'
+        + add_command
+        + "--items-file /scratch/items.json"
+    )
+    edited_source = (
+        "cat >/scratch/issue.md <<'EOF'\n"
+        + edited.replace("置換後", "置換前")
+        + "\nEOF\nsed -i 's/置換前/置換後/' /scratch/issue.md\n"
+        + single_command
+    )
+    _body_review(
+        codex / "rollout-reviewer.jsonl",
+        [
+            _shell_event(source, receipt)
+            for source, receipt in zip((expanded_source, formatted_source, edited_source), receipts, strict=True)
+        ],
+    )
+    _body_review(
+        codex / "rollout-lane.jsonl",
+        [_shell_event('python3 -c \'import shutil; shutil.copy("/scratch/draft.exec-review.tsv", "/plans/x")\'', "")],
+        marked=False,
+        model="gpt-6.1-sol",
+    )
+    command = "M=$(cat /scratch/summary)\natk review-table add /scratch/claude.exec-review.tsv --round 1 --track exec-review"
+    write_jsonl(
+        claude / "p/reviewer.jsonl",
+        [
+            {"type": "user", "message": {"role": "user", "content": _ROLE_PROMPT}},
+            {
+                "type": "assistant",
+                "effort": "high",
+                "message": {
+                    "role": "assistant",
+                    "model": "claude-sonnet-5",
+                    "content": [{"type": "tool_use", "id": "add", "name": "Bash", "input": {"command": command}}],
+                },
+            },
+            {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "add", "content": claude_receipt, "is_error": False}],
+                },
+            },
+        ],
+    )
+
+    current = next(event for event in _run(dataset, capsys) if event.get("period") == "current")
+    unknown = {Path(path).name: reason for path, reason in current["unknown_model_reasons"].items()}
+    if with_digest:
+        assert current["by_model"]["codex:gpt-6.2-sol/high"] == {
+            "adopted": 0,
+            "rejected": 0,
+            "transferred": 0,
+            "unanswered": 4,
+            "tables": 1,
+        }
+        assert current["by_model"]["claude:claude-sonnet-5/high"]["tables"] == 1
+        assert "codex:gpt-6.1-sol/high" not in current["by_model"]
+        assert copied.name not in unknown
+        assert claude_copied.name not in unknown
+    else:
+        assert unknown[copied.name] == unknown[claude_copied.name] == "登録を確かめられる担当の記録が無い"
