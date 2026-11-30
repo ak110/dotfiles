@@ -259,9 +259,9 @@ def verify_exit_owner(
 
 def _verify_exit_actor(owners: dict[pathlib.Path, _owner.Owner], *, skip_push: bool) -> None:
     if skip_push:
-        raise WebInputError(
-            "担当付きの項目の終了には送信が必要です。--skip-pushは指定できません",
-            next_action="担当の照合と送信を行うには、--skip-pushを外して再実行する",
+        _outcome.report_warning(
+            "担当付きの項目の終了は担当の照合のため送信する。--skip-pushは送信を省かない",
+            next_action="担当付きの項目の終了では--skip-pushを外してよい",
         )
     _owner.verify_actor(owners, _owner.current())
 

@@ -172,9 +172,27 @@ def test_same_host_handoff_refuses_when_recorded_process_status_is_unreadable(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
+def test_owned_exit_with_skip_push_warns_and_still_sends(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    name = "owned.md"
+    _write_awi_file(notes, name)
+    remote = tmp_path / "origin.git"
+    _init_notes_with_origin(notes, remote)
+    _actor(monkeypatch, notes, "owner")
+    assert _run(tmp_path, "start-processing", name) == 0
+    capsys.readouterr()
+    assert _run(tmp_path, "adopt", name, "--skip-push") == 0
+    assert "--skip-pushは送信を省かない" in capsys.readouterr().err
+    assert _metadata(notes, name)["state"] == "adopted"
+    assert git_repository.git_output(remote, "rev-parse", "main") == git_repository.git_output(notes, "rev-parse", "HEAD")
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.parametrize(
     "case",
-    ["takeover-before", "takeover-during", "unrelated", "same-item-text", "rebase-conflict", "unreachable", "skip-push"],
+    ["takeover-before", "takeover-during", "unrelated", "same-item-text", "rebase-conflict", "unreachable"],
 )
 def test_owned_transition_checks_latest_owner_before_retry(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
@@ -226,11 +244,6 @@ def test_owned_transition_checks_latest_owner_before_retry(
 
     if case == "unreachable":
         remote.rename(tmp_path / "unreachable.git")
-    elif case == "skip-push":
-        assert _run(first, "adopt", name, "--skip-push") == 1
-        assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
-        assert _metadata(notes, name)["state"] == "processing"
-        return
     elif case == "takeover-before":
         update_remote()
         assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
