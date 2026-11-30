@@ -49,9 +49,11 @@ pushは委譲元が担う。
 全ての計画と今回のWI群、確定した採否と延期を順序付きのmanifestへ保存し、Gitの所有確認、merge、再検証、fast-forward、最終化、選定の統合状態の更新を次の公開操作で行う。
 
 ```text
-atk lane integrate --record <所有登録の絶対パス> --reviewed-head <統合入力OID> --target-worktree <統合先worktreeの絶対パス> --target-branch <統合先branch> --manifest <manifestの絶対パス> --session-id <所有session>
+atk lane integrate --record <所有登録の絶対パス> --reviewed-head <統合入力OID> --manifest <manifestの絶対パス> --session-id <所有session>
 ```
 
+- 統合先は所有登録の`repo`と`base_branch`を使う。
+  `--target-worktree`・`--target-branch`は所有登録と異なる値を渡して検証する時だけ指定する。
 - `--session-id`には所有登録の`session_id`（`atk lane create`を実行した所有セッション）を渡し、統合している担当自身のIDとは区別する。
 - 統合前の稼働の判定は、統合先worktreeとレーンworktreeをcwdとして動く担当のうち、書き込みの役割（`writes_worktree: true`）、役割文書を特定できない起動（自由記述の`delegate`、`shell`、`write`など）、宣言を読めない担当を数える。
   所有セッション、統合するレーン担当の委譲元の連鎖、`explore`と`writes_worktree: false`の担当は、指定しなくても除かれる。

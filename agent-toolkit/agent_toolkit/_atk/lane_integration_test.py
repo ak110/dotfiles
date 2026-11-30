@@ -767,3 +767,24 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     assert code == 0 and result["integrated_head"] == head, stderr
     assert not (repo / "unreviewed").exists()
     assert (worktree / "unreviewed").exists()
+
+
+def test_integrate_defaults_target_worktree_and_branch_from_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature.txt").write_text("成果", encoding="utf-8")
+    head = git_repository.commit_all(worktree, "成果")
+    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
+    arguments = _integration_args(record, repo, manifest, head)
+    omitted = [
+        value
+        for index, value in enumerate(arguments)
+        if value not in ("--target-worktree", "--target-branch")
+        and arguments[index - 1] not in ("--target-worktree", "--target-branch")
+    ]
+    code, integrated, stderr = _invoke(capsys, *omitted)
+    assert code == 0 and integrated["phase"] == "finalized", stderr
+    assert (repo / "feature.txt").read_text(encoding="utf-8") == "成果"
