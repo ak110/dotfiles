@@ -66,7 +66,7 @@ import os
 import re
 lazy import dataclasses
 
-lazy from agent_toolkit._atk.config_settings import APPLY_PRESET_SHOW, MODEL_DEFAULTS
+lazy from agent_toolkit._atk.config_settings import ENGINE_ORDER_SHOW, MODEL_DEFAULTS
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
@@ -453,9 +453,9 @@ def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
         if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
             return True
         if (
-            arguments[:1] == ("apply-preset",)
+            arguments[:1] == ("engine-order",)
             and len(arguments) > 1
-            and arguments[1] != APPLY_PRESET_SHOW
+            and arguments[1] != ENGINE_ORDER_SHOW
             and not arguments[1].startswith("-")
         ):
             return True

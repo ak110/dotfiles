@@ -88,4 +88,4 @@ description: >
 | 時点または条件 | 全文読む資料 |
 | --- | --- |
 | `agent-toolkit/agent_toolkit/_agents_server/`・`_hooks/`・`_atk/`・起動/配布処理を編集する前 | `.claude/skills/agent-toolkit-edit/references/operational-invariants.md` |
-| 工程別モデルの初期値とプリセット（`agent-toolkit/agent_toolkit/_atk/config_settings.py`）を編集する前 | `agent-toolkit:delegate/references/model-settings.md` |
+| 工程別モデルの初期値とエンジン順（`agent-toolkit/agent_toolkit/_atk/config_settings.py`）を編集する前 | `agent-toolkit:delegate/references/model-settings.md` |

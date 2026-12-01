@@ -353,7 +353,7 @@ function filterSettings() {
 
 function draftLabel(slot) {
   if (slot.startsWith("setting:")) return settingName(slot.slice("setting:".length));
-  if (slot.startsWith("preset:")) return `プリセット: ${slot.slice("preset:".length)}`;
+  if (slot.startsWith("engine-order:")) return `エンジン順: ${slot.slice("engine-order:".length)}`;
   if (slot.startsWith("repository:")) return `リポジトリ: ${slot.slice("repository:".length)}`;
   return slot === "temporary" ? "一時指定" : slot;
 }

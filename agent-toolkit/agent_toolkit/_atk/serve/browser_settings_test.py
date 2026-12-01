@@ -261,7 +261,7 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
 
 @pytest.mark.cpu_limit(1.5, reason="設定の複数操作を隔離した実サーバーとブラウザーで確かめる（途中までのCPU実測0.719秒）。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_temporary_preset_repository_and_array_operations(
+async def test_settings_temporary_repository_and_array_operations(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -309,13 +309,31 @@ async def test_settings_temporary_preset_repository_and_array_operations(
     await temporary.get_by_role("button", name="一時指定を全解除").click()
     await playwright.async_api.expect(key).to_contain_text("実効値: 自動判定")
 
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_engine_order_explains_only_engine_order_changes_and_applies(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/settings")
+    nav = page.get_by_role("navigation", name="設定の分類")
     await nav.get_by_text("工程別モデル", exact=True).click()
-    preset = page.locator("details").filter(has=page.get_by_text("claude-primary", exact=True))
-    await preset.get_by_text("claude-primary", exact=True).click()
-    await preset.get_by_role("button", name="適用").click()
+    engine_order = page.locator('details[data-editor="engine-order:claude-primary"]')
+    await engine_order.locator("> summary").click()
+    await playwright.async_api.expect(engine_order).to_contain_text(
+        "各工程のモデルとeffortは今の設定のまま、ClaudeとCodexのどちらを先に使うかだけを切り替えます。"
+    )
+    execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')
+    await playwright.async_api.expect(execute_row.locator("td")).to_have_text(["Codex", "Claude 変わる"])
+    await playwright.async_api.expect(engine_order.locator("> summary")).to_contain_text("工程の先頭が変わる")
+    await engine_order.get_by_role("button", name="適用").click()
     await playwright.async_api.expect(page.get_by_text("設定を保存しました。", exact=True)).to_have_count(1)
     assert all(
-        config_settings.load_config()[name] == value for name, value in config_settings.PRESET_MODELS["claude-primary"].items()
+        config_settings.load_config()[name] == value
+        for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
     )
 
 
@@ -483,9 +501,9 @@ async def test_remote_save_result_remains_visible_while_editing_elsewhere(
     await page.get_by_label("設定対象ホスト").select_option("demo-host")
     nav = page.get_by_role("combobox", name="分類", exact=True)
     await nav.select_option(label="工程別モデル")
-    preset = page.locator('details[data-editor="preset:claude-primary"]')
-    await preset.get_by_text("claude-primary", exact=True).click()
-    await preset.get_by_role("button", name="適用").click()
+    engine_order = page.locator('details[data-editor="engine-order:claude-primary"]')
+    await engine_order.locator("> summary").click()
+    await engine_order.get_by_role("button", name="適用").click()
     expect = playwright.async_api.expect
     status = page.locator("#settings-status")
     hosts_editor = page.locator('[data-setting="remote_hosts"]')
@@ -503,13 +521,13 @@ async def test_remote_save_result_remains_visible_while_editing_elsewhere(
             draft = hosts_editor.get_by_label("追加するホスト")
             save = hosts_editor.get_by_role("button", name="追加", exact=True)
         else:
-            await preset.get_by_text("claude-primary", exact=True).click()
+            await engine_order.locator("> summary").click()
             editor = page.locator('[data-setting="execute_model"]')
             await _open_setting(editor)
             draft = editor.get_by_label("保存値")
             save = editor.get_by_role("button", name="保存", exact=True)
         await expect(status).to_be_empty()
-        await expect(preset.locator("button[data-saving]")).to_be_disabled()
+        await expect(engine_order.locator("button[data-saving]")).to_be_disabled()
         await draft.fill("demo")
         await draft.evaluate(
             """field => {

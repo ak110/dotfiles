@@ -87,7 +87,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config": {
         "summary": "XDG関連パスとモデル設定を確認・変更する",
-        "description": "XDG関連パスとモデル設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果、モデル設定（工程別の直接候補列）を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。\n利用場面: 委譲先のモデルを切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set・プリセット適用時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`または`apply-preset`で変更した値は`set`で元の値へ戻す。",
+        "description": "XDG関連パスとモデル設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果、モデル設定（工程別の直接候補列）を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。\n利用場面: 委譲先のモデルを切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set・エンジン順の切り替え時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`または`engine-order`で変更した値は`set`で元の値へ戻す。",
         "epilog": "実行例:\n\n  atk config show\n  atk config get private_notes\n\n" + CONNECTION_GUIDE_NOTICE,
     },
     "atk config show": {
@@ -152,10 +152,10 @@ HELP: dict[str, dict[str, str]] = {
         "description": "リポジトリの登録内容を一覧表示する。\n\n目的: edit・path・process_loop・platformsと、系統を登録したrepositoryのbranches・default_branch・merge_fromを確認する。\n利用場面: 編集や設定変更の前に扱いを確認するとき。\n対象と出力: 人の端末では編集可否・巡回対象・検証OSと登録属性を表示する。--json、エージェント環境、標準出力が端末でない場合は従来のJSON mapを返す。\n前提: 登録がなければその旨を表示する（JSONでは空のmap）。\n復元・後始末: 一覧表示だけなら不要。",
         "epilog": "実行例:\n\n  atk config repos list",
     },
-    "atk config apply-preset": {
-        "summary": "工程別モデル候補列のエンジン順をプリセットで確認・一括設定する",
-        "description": "工程別モデル候補列のエンジン順をプリセットで確認・一括設定する。\n\n目的: 現在の`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`cli`の7キーに定義されたモデル名とeffortを保ったまま、エンジンの並び順だけを一括保存し、`write_model`と非モデル設定を保持する。`show`の指定時と引数の省略時は、保存せずに5プリセットの並び替え結果を表示する。\n利用場面: 工程ごとのClaude/Codex優先順位を一括で切り替えるとき。切り替える前に各プリセットが保存する値を見比べるとき。\n対象と出力: プリセット名を指定した実行だけが工程別候補列を保存し、保存した各キーと値を標準出力へ表示する。`show`の指定時と引数の省略時は設定ファイルを書き換えない。プリセットごとに`<プリセット名>:`の行と、保存対象の各キーの`<キー>: <値>`を半角空白2文字で字下げした行を標準出力へ書く。未知の名前は終了コード2で終わり、受理する値を標準エラーへ表示する。\n前提: 引数は`show`、または`codex-balanced`、`codex-near-primary`、`codex-primary`、`claude-balanced`、`claude-primary`のいずれかのプリセット名を指定するか、省略する。\n復元・後始末: 個別に元の値へ戻す場合は`atk config set`を使う。並行して稼働するセッションへも新しい値が波及する。`show`と省略時の表示は状態を残さない。",
-        "epilog": "実行例:\n\n  atk config apply-preset show\n  atk config apply-preset codex-balanced",
+    "atk config engine-order": {
+        "summary": "工程別モデル候補列のエンジン順を確認・一括で切り替える",
+        "description": "工程別モデル候補列のエンジン順を確認・一括で切り替える。\n\n目的: 現在の`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`cli`の7キーに定義されたモデル名とeffortを保ったまま、各工程でどのエンジン（Claude・Codexなど）を先に使うかだけを一括保存し、`write_model`と非モデル設定を保持する。`show`の指定時と引数の省略時は、保存せずに5つのエンジン順の並び替え結果を表示する。\n利用場面: 工程ごとのClaude/Codexの優先順位を一括で切り替えるとき。切り替える前に各エンジン順が保存する値を見比べるとき。\n対象と出力: エンジン順の名前を指定した実行だけが工程別候補列を保存し、保存した各キーと値を標準出力へ表示する。`show`の指定時と引数の省略時は設定ファイルを書き換えない。エンジン順ごとに`<名前>:`の行と、保存対象の各キーの`<キー>: <値>`を半角空白2文字で字下げした行を標準出力へ書く。未知の名前は終了コード2で終わり、受理する値を標準エラーへ表示する。\n前提: 引数は`show`、または`codex-balanced`、`codex-near-primary`、`codex-primary`、`claude-balanced`、`claude-primary`のいずれかのエンジン順の名前を指定するか、省略する。\n復元・後始末: 個別に元の値へ戻す場合は`atk config set`を使う。並行して稼働するセッションへも新しい値が波及する。`show`と省略時の表示は状態を残さない。",
+        "epilog": "実行例:\n\n  atk config engine-order show\n  atk config engine-order codex-balanced",
     },
     "atk weekly": {
         "summary": "日曜14時の週枠の作業を実行し、OSのスケジューラへ定時起動を登録する",

@@ -362,6 +362,66 @@ export function createSettingsView({
     return target;
   }
 
+  const ENGINE_LABELS = {claude: "Claude", codex: "Codex", agy: "agy", opencode: "OpenCode"};
+
+  function leadingEngine(candidates) {
+    const engine = String(candidates ?? "").split(",")[0].trim().split(":")[0];
+    return displayName(ENGINE_LABELS, engine) || "未指定";
+  }
+
+  // エンジン順はモデル名とeffortを変えず、各工程の候補のうちどのエンジンを先に使うかだけを入れ替える。  pyfltr: allow-comment
+  // 候補の全文を並べるとモデルを入れ替える操作に見えるため、工程ごとの先頭エンジンの変化を主に示す。  pyfltr: allow-comment
+  function engineOrderEditor(name, values, data, apply, scopeNote) {
+    const rows = Object.entries(values).map(([key, saved]) => {
+      const current = data.settings[key]?.effective;
+      return {key, current, saved, before: leadingEngine(current), after: leadingEngine(saved)};
+    });
+    const changed = rows.filter(row => row.before !== row.after).length;
+    const detail = element("details", "", "settings-engine-order");
+    detail.dataset.editor = `engine-order:${name}`;
+    const summary = element("summary", `エンジン順 ${name}`);
+    summary.append(" ", element("span", changed ? `${changed}工程の先頭が変わる` : "今と同じ", "status-chip"));
+    detail.append(summary);
+    if (scopeNote) detail.append(element("p", scopeNote));
+    detail.append(element("p", "各工程のモデルとeffortは今の設定のまま、ClaudeとCodexのどちらを先に使うかだけを切り替えます。"));
+    const table = element("table");
+    table.createCaption().textContent = `${name}を適用した時に先に使うエンジン`;
+    const headers = table.createTHead().insertRow();
+    for (const text of ["工程", "今", "適用後"]) {
+      const header = element("th", text);
+      header.scope = "col";
+      headers.append(header);
+    }
+    const body = table.createTBody();
+    for (const row of rows) {
+      const line = body.insertRow();
+      line.dataset.engineOrderKey = row.key;
+      line.toggleAttribute("data-different", row.before !== row.after);
+      const heading = element("th", displayName(SETTING_NAMES, row.key).replace(/のモデル$/u, ""));
+      heading.scope = "row";
+      line.append(heading);
+      line.insertCell().textContent = row.before;
+      const after = line.insertCell();
+      after.textContent = row.after;
+      if (row.before !== row.after) {
+        after.className = "settings-different";
+        after.append(" ", element("span", "変わる", "status-chip"));
+      }
+    }
+    const scroll = element("div", "", "settings-comparison-scroll");
+    scroll.append(table);
+    detail.append(scroll);
+    const full = element("details");
+    full.append(element("summary", "保存する候補の全文"));
+    for (const row of rows) full.append(element("p", `${row.key}: ${row.saved}`));
+    detail.append(full);
+    const output = settingResult();
+    const actions = element("div", "", "form-actions");
+    actions.append(button("適用", () => apply({action: "engine-order", engine_order: name}, output)));
+    detail.append(actions, output);
+    return detail;
+  }
+
   function renderShared(savedKey, savedEditorKey) {
     const data = state.localData;
     if (!data || !content.querySelector("[data-scope=\"shared\"]")) return;
@@ -409,19 +469,12 @@ export function createSettingsView({
         sharedEditors.set(key, editor);
       }
     }
-    const sharedPresets = scope("models", "shared");
-    for (const [preset, values] of Object.entries(data.presets ?? {})) {
+    const sharedEngineOrders = scope("models", "shared");
+    for (const [name, values] of Object.entries(data.engine_orders ?? {})) {
       if (!Object.keys(values).length || !Object.keys(values).every(key => data.settings[key]?.shared)) continue;
-      const detail = element("details");
-      detail.dataset.editor = `preset:${preset}`;
+      const detail = engineOrderEditor(name, values, data, saveShared);
       detail.open = detail.dataset.editor === savedEditorKey;
-      detail.append(element("summary", preset));
-      for (const [key, value] of Object.entries(values)) detail.append(element("p", `${key}: ${value}`));
-      const output = settingResult();
-      const actions = element("div", "", "form-actions");
-      actions.append(button("適用", () => saveShared({action: "preset", preset}, output)));
-      detail.append(actions, output);
-      sharedPresets?.append(detail);
+      sharedEngineOrders?.append(detail);
     }
     shared.replaceChildren(note);
     renderSharedComparison();
@@ -597,23 +650,13 @@ export function createSettingsView({
     groups.usage.append(usageLink);
     if (data.temporary) renderTemporary(groups.temporary, data);
     else groups.temporary.remove();
-    const presets = scopes.models;
-    for (const [preset, values] of Object.entries(data.presets ?? {})) {
-      const item = element("details");
-      item.dataset.editor = `preset:${preset}`;
-      item.append(element("summary", preset));
-      if (Object.keys(values).some(name => !data.settings[name] || data.settings[name].read_only)) continue;
-      if (Object.keys(values).every(name => state.host ? sameSharedSetting(data, name) : data.settings[name].shared)) continue;
-      const sharedSetting = Object.keys(values).find(name => data.settings[name].shared);
-      if (sharedSetting) item.append(element("p", sharedScope(data.settings[sharedSetting].shared_sync)));
-      for (const [name, presetValue] of Object.entries(values)) {
-        item.append(element("p", `${name}: 現在 ${data.settings[name].effective} → 保存 ${presetValue}`));
-      }
-      const output = settingResult();
-      const actions = element("div", "", "form-actions");
-      actions.append(button("適用", () => operate({action: "preset", preset}, output)));
-      item.append(actions, output);
-      presets.append(item);
+    const engineOrders = scopes.models;
+    for (const [name, values] of Object.entries(data.engine_orders ?? {})) {
+      if (Object.keys(values).some(key => !data.settings[key] || data.settings[key].read_only)) continue;
+      if (Object.keys(values).every(key => state.host ? sameSharedSetting(data, key) : data.settings[key].shared)) continue;
+      const sharedSetting = Object.keys(values).find(key => data.settings[key].shared);
+      const scopeNote = sharedSetting ? sharedScope(data.settings[sharedSetting].shared_sync) : "";
+      engineOrders.append(engineOrderEditor(name, values, data, operate, scopeNote));
     }
     content.replaceChildren(root);
     renderShared();

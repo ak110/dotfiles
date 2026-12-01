@@ -270,7 +270,7 @@ def _shared_settings_identity(path: pathlib.Path) -> str | None:
 
 def _current_model_values(*, local: dict[str, str] | None = None, shared: dict[str, str] | None = None) -> dict[str, str]:
     values: dict[str, str] = {}
-    for key in _config_settings.PRESET_MODEL_KEYS:
+    for key in _config_settings.ENGINE_ORDER_KEYS:
         try:
             values[key] = resolve_mutable_setting(key, local=local, shared=shared)
         except ValueError:
@@ -278,9 +278,11 @@ def _current_model_values(*, local: dict[str, str] | None = None, shared: dict[s
     return values
 
 
-def resolved_presets(*, local: dict[str, str] | None = None, shared: dict[str, str] | None = None) -> dict[str, dict[str, str]]:
+def resolved_engine_orders(
+    *, local: dict[str, str] | None = None, shared: dict[str, str] | None = None
+) -> dict[str, dict[str, str]]:
     current = _current_model_values(local=local, shared=shared)
-    return {preset: _config_settings.preset_models(preset, current) for preset in _config_settings.PRESET_ENGINE_PREFERENCE}
+    return {name: _config_settings.engine_order_models(name, current) for name in _config_settings.ENGINE_ORDERS}
 
 
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
@@ -336,7 +338,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "codex_fast_start": _fast_start_snapshot(),
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _setting_paths(home),
-        "presets": resolved_presets(local=local, shared=shared),
+        "engine_orders": resolved_engine_orders(local=local, shared=shared),
         "temporary": {"values": temporary, "until": state.get("until")},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
         "payg_budget": {
@@ -372,11 +374,11 @@ def update_settings(payload: dict[str, Any]) -> None:
     if action == "temporary-clear":
         config_usage.update_temporary(None, None, None)
         return
-    if action == "preset":
-        preset = operation_text(payload, "preset")
-        if preset not in _config_settings.PRESET_ENGINE_PREFERENCE:
-            raise ValueError("登録済みのプリセットを選んでください")
-        save_mutable_settings(_config_settings.preset_models(preset, _current_model_values()))
+    if action == "engine-order":
+        name = operation_text(payload, "engine_order")
+        if name not in _config_settings.ENGINE_ORDERS:
+            raise ValueError("登録済みのエンジン順を選んでください")
+        save_mutable_settings(_config_settings.engine_order_models(name, _current_model_values()))
         return
     if action == "repo":
         operation = operation_text(payload, "operation")
@@ -484,16 +486,16 @@ def _mutable_source(key: str, local: dict[str, Any], shared: dict[str, str], tem
     return mutable_setting_source(key, environment_source=source, temporary=temporary, local=local, shared=shared)
 
 
-def _cmd_config_apply_preset(args: argparse.Namespace) -> None:
-    if args.preset in (None, _config_settings.APPLY_PRESET_SHOW):
-        for preset, preset_settings in resolved_presets().items():
-            print(f"{preset}:")
-            for key, value in preset_settings.items():
+def _cmd_config_engine_order(args: argparse.Namespace) -> None:
+    if args.engine_order in (None, _config_settings.ENGINE_ORDER_SHOW):
+        for name, order_settings in resolved_engine_orders().items():
+            print(f"{name}:")
+            for key, value in order_settings.items():
                 print(f"  {key}: {value}")
         return
-    settings = _config_settings.preset_models(args.preset, _current_model_values())
+    settings = _config_settings.engine_order_models(args.engine_order, _current_model_values())
     save_mutable_settings(settings)
-    _outcome.report_success(f"工程別モデル設定をpreset「{args.preset}」で一括保存した: {len(settings)}件")
+    _outcome.report_success(f"工程別モデル設定のエンジン順を「{args.engine_order}」へ切り替えて保存した: {len(settings)}件")
     for key, value in settings.items():
         print(f"{key}: {value}")
 
@@ -567,12 +569,13 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     set_ = _atk_help.add_command(sub, "set", **_atk_help.HELP["atk config set"])
     set_.add_argument("key", metavar="KEY", help=f"変更可能なキー: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}")
     set_.add_argument("value", metavar="VALUE", help="設定する値。モデルの複数候補はASCIIカンマ区切りで指定する。")
-    apply_preset = _atk_help.add_command(sub, "apply-preset", **_atk_help.HELP["atk config apply-preset"])
-    apply_preset.add_argument(
-        "preset",
+    engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
+    engine_order.add_argument(
+        "engine_order",
+        metavar="NAME",
         nargs="?",
-        choices=(_config_settings.APPLY_PRESET_SHOW, *_config_settings.PRESET_ENGINE_PREFERENCE),
-        help=f"適用するプリセット名。`{_config_settings.APPLY_PRESET_SHOW}`または省略で全プリセットの値を保存せずに表示する。",
+        choices=(_config_settings.ENGINE_ORDER_SHOW, *_config_settings.ENGINE_ORDERS),
+        help=f"適用するエンジン順の名前。`{_config_settings.ENGINE_ORDER_SHOW}`または省略で全てのエンジン順の値を保存せずに表示する。",
     )
 
 
@@ -605,8 +608,8 @@ def dispatch(
             _outcome.report_success("設定操作を適用した")
         elif sub == "get":
             _cmd_config_get(args, home)
-        elif sub == "apply-preset":
-            _cmd_config_apply_preset(args)
+        elif sub == "engine-order":
+            _cmd_config_engine_order(args)
         elif sub in {"add", "remove"}:
             _cmd_config_array(args, remove=sub == "remove")
         elif sub == "repos":

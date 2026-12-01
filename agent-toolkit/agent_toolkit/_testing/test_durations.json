@@ -382,7 +382,7 @@
   "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_saved_settings_are_not_reported_as_failed_when_readback_fails": 1.022,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_settings_shows_supported_keys_and_saves_with_cli_validation": 1.55,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_settings_switches_hosts_and_saves_through_remote_cli": 1.77,
-  "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_settings_temporary_preset_repository_and_array_operations": 2.428,
+  "agent-toolkit/agent_toolkit/_atk/serve/browser_settings_test.py::test_settings_temporary_repository_and_array_operations": 2.428,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_layout_test.py::test_detail_toolbars_use_the_same_tokens": 1.031,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_layout_test.py::test_navigation_preserves_filters_and_screen_styles": 1.495,
   "agent-toolkit/agent_toolkit/_atk/serve/browser_shell_layout_test.py::test_panes_follow_header_height_on_narrow_width": 1.328,

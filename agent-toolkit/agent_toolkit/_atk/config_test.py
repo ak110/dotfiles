@@ -103,7 +103,7 @@ def test_show_line_can_be_copied_to_set(tmp_path: pathlib.Path, capsys: pytest.C
         assert capsys.readouterr().out.rstrip("\n") == value
 
 
-def test_shared_settings_and_preset_without_local_copy(tmp_path, monkeypatch):
+def test_shared_settings_and_engine_order_without_local_copy(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     notes = git_repository.init_repository(
@@ -119,7 +119,7 @@ def test_shared_settings_and_preset_without_local_copy(tmp_path, monkeypatch):
     assert claude_connection.candidates("delegate", cli=True).require_first().kind == "inherit"
     assert codex_connection.provider_entries("delegate") == (("subscription", "openai"),)
     assert not _config_file(tmp_path).exists()
-    assert _main(tmp_path, "config", "apply-preset", "claude-primary") == 0
+    assert _main(tmp_path, "config", "engine-order", "claude-primary") == 0
     config_module.update_settings({"action": "set", "key": "serve_port", "value": "45401"})
     shared = json.loads((notes / "atk-config.json").read_text(encoding="utf-8"))
     assert shared["review_model"].startswith("claude:")
@@ -129,7 +129,7 @@ def test_shared_settings_and_preset_without_local_copy(tmp_path, monkeypatch):
 
 class TestCodexFastMode:
     @pytest.mark.parametrize("value", ["auto", "true", "false"])
-    def test_public_round_trip_and_preset_preservation(
+    def test_public_round_trip_and_engine_order_preservation(
         self, value: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         with pytest.raises(SystemExit, match="0"):
@@ -141,7 +141,7 @@ class TestCodexFastMode:
         path = tmp_path / "config" / "config.json"
         assert json.loads(path.read_text(encoding="utf-8"))["codex_fast_mode"] == value
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "apply-preset", "codex-primary"], home=tmp_path)
+            atk.main(["config", "engine-order", "codex-primary"], home=tmp_path)
         capsys.readouterr()
         with pytest.raises(SystemExit, match="0"):
             atk.main(["config", "get", "codex_fast_mode"], home=tmp_path)
