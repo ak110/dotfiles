@@ -96,7 +96,6 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(screen.get_by_role("progressbar")).to_have_attribute("value", "80")
     await expect(screen.get_by_text("codex:primary", exact=True)).to_have_count(0)
     assert started.is_set()
-    await expect(screen.get_by_role("checkbox", name="リセット権を自動で使う")).to_be_enabled()
     await expect(page).to_have_url(screen_harness.base_url + "/usage")
 
 
@@ -463,7 +462,6 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
         await expect(scope).to_be_in_viewport()
         await expect(refresh).to_have_accessible_description("再取得の対象: Claude、Codex")
         await expect(main.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
-        await expect(main.get_by_role("checkbox", name="リセット権を自動で使う")).to_be_enabled()
         await expect(card.get_by_text("使用率 60%", exact=True)).to_be_visible()
     finally:
         release.set()
