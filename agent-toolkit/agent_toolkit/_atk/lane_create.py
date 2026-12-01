@@ -7,7 +7,7 @@ import os
 import pathlib
 import typing
 
-from agent_toolkit._atk import config_repositories, config_settings
+from agent_toolkit._atk import config_repositories, config_settings, lane_prepare_outputs
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_cleanup as _lane_cleanup
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
@@ -95,7 +95,14 @@ def prepare(record: dict[str, typing.Any], path: pathlib.Path) -> None:
         registered = _lane_records.worktrees(repo).get(str(worktree))
     if registered != branch or _lane_records.common(worktree) != record["common_dir"]:
         raise ValueError("作成先のGit登録が入力と一致しない。記録と作成先を確認する")
+    outputs = record["commands"].get("prepare_outputs", [])
+    absent = lane_prepare_outputs.absent_roots(worktree, outputs)
     _lane_records.procedure(record, "prepare")
+    if outputs:
+        record["prepare_outputs"] = {
+            "roots": outputs,
+            "entries": lane_prepare_outputs.capture(worktree, absent) if record["commands"].get("prepare") else {},
+        }
     record["ready"] = True
     _lane_records.save(path, record)
 
@@ -198,7 +205,7 @@ def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
                 existing["commands"] = commands
             if not existing.get("ready"):
                 prepare(existing, path)
-                return dict(existing, record_path=str(path), reused=True)
+                return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
             if _lane_records.worktrees(repo).get(existing["worktree"]) == existing["branch"]:
                 refresh_finalized_lane(existing)
                 if (
@@ -210,7 +217,7 @@ def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
                     existing.pop("lane_started_at", None)
                     existing["initial_head"] = _lane_records.git(pathlib.Path(existing["worktree"]), "rev-parse", "HEAD")
                 _lane_records.save(path, existing)
-                return dict(existing, record_path=str(path), reused=True)
+                return dict(_lane_records.record_summary(existing), record_path=str(path), reused=True)
             raise ValueError(f"レーンの作成が未完了: {path}。記録と残った資源を確認して回復する")
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
         branch = args.branch or f"process-wi-{session_id}-{args.lane}"
@@ -252,7 +259,7 @@ def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
         _lane_records.require_selection(record)
         _lane_records.save(path, record)
         prepare(record, path)
-        return dict(record, record_path=str(path), reused=False)
+        return dict(_lane_records.record_summary(record), record_path=str(path), reused=False)
 
 
 def refresh_finalized_lane(record: dict[str, typing.Any]) -> None:

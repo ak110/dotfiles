@@ -332,7 +332,7 @@ def _exited_and_collected(session_id: str, state_root: pathlib.Path) -> bool:
 
 def has_unignored_changes(worktree: pathlib.Path, *, read_only: bool = False) -> bool:
     if not read_only:
-        _prepare_unignored(worktree)
+        prepare_unignored(worktree)
     return bool(
         _lane_records.git(
             worktree,
@@ -345,7 +345,7 @@ def has_unignored_changes(worktree: pathlib.Path, *, read_only: bool = False) ->
     )
 
 
-def _prepare_unignored(worktree: pathlib.Path) -> None:
+def prepare_unignored(worktree: pathlib.Path) -> None:
     tracked: set[str] = set()
     for name in _lane_records.git(worktree, "ls-files", "--cached", "-z").split("\0"):
         if name:

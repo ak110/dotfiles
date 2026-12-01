@@ -17,7 +17,7 @@ from collections.abc import Generator
 lazy import psutil
 lazy import yaml
 
-from agent_toolkit._atk import managed_temp, run_command
+from agent_toolkit._atk import lane_prepare_outputs, managed_temp, run_command
 from agent_toolkit._common import atomic_file, file_lock, state_paths
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
@@ -325,9 +325,15 @@ def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
     if path is None:
         return {}
     value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict) or set(value) - {"create", "prepare", "delete"}:
-        raise ValueError("手順ファイルはcreate・prepare・deleteのargvを持つJSON objectで指定する")
-    for argv in value.values():
+    if not isinstance(value, dict) or set(value) - {"create", "prepare", "delete", "prepare_outputs"}:
+        raise ValueError("手順ファイルはcreate・prepare・deleteのargvと任意のprepare_outputsを持つJSON objectで指定する")
+    for key, argv in value.items():
+        if key == "prepare_outputs":
+            if not isinstance(argv, list) or not all(isinstance(path, str) for path in argv):
+                raise ValueError("prepare_outputsはworktree相対パスの文字列配列で指定する")
+            for raw in argv:
+                lane_prepare_outputs.relative_path(raw)
+            continue
         if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
             raise ValueError("各手順は空でない文字列のargv配列で指定する")
     return value
@@ -367,6 +373,15 @@ def positive_timeout(value: str) -> float:
     return seconds
 
 
+def record_summary(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    if not isinstance(outputs := record.get("prepare_outputs"), dict):
+        return record
+    # 依存ツリーの全ファイルをCLIへ出さず、詳細はrecord_pathの原本に残す。  # pyfltr: allow-comment
+    entries = outputs.get("entries")
+    summary = {"roots": outputs.get("roots", []), "entry_count": len(entries) if isinstance(entries, dict) else 0}
+    return {**record, "prepare_outputs": summary}
+
+
 def list_resources(session_id: str | None = None) -> dict[str, typing.Any]:
     root = state_paths.state_dir() / "lanes"
     directories = [session_directory(session_id)] if session_id else sorted(root.iterdir()) if root.exists() else []
@@ -390,7 +405,7 @@ def list_resources(session_id: str | None = None) -> dict[str, typing.Any]:
                         continue
                     value = json.loads(observed_path.read_text(encoding="utf-8"))
                 target = results if path.name == "cleanup-result.json" else records
-                target.append({"record_path": str(path), "record": value})
+                target.append({"record_path": str(path), "record": record_summary(value) if target is records else value})
             except (OSError, UnicodeError, ValueError) as error:
                 errors.append({"record_path": str(path), "reason": str(error)})
     return {"records": records, "results": results, "errors": errors}

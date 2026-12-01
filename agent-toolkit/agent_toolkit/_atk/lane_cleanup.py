@@ -20,8 +20,8 @@ import typing
 from collections.abc import Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
+from agent_toolkit._atk import lane_prepare_outputs, lane_retirement, managed_temp
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import lane_retirement, managed_temp
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common import worktree_hooks
 from agent_toolkit._git import worktrees as git_worktrees
@@ -249,93 +249,218 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     return True
 
 
-def _unowned_data_reason(
-    worktree: pathlib.Path, protected_paths: Iterable[str], *, allow_generated: bool = False
-) -> str | None:
-    path = worktree.resolve()
-    if any(pathlib.Path(other) != path and pathlib.Path(other).is_relative_to(path) for other in protected_paths):
-        return "別のworktreeを内包するため回収しない"
-    status = _lane_records.git(
-        worktree, "--no-optional-locks", "status", "--porcelain=v1", "--ignored=matching", "--untracked-files=normal", "-z"
-    )
-    for entry in status.split("\0"):
-        if not entry:
-            continue
-        raw = entry[3:]
-        blocked = raw
-        if allow_generated and entry.startswith("!! "):
-            root = raw.removesuffix("/")
-            if raw.endswith("/") and root in _HASH_ONLY_ROOTS:
-                blocker = _hashed_output_blocker(worktree, pathlib.Path(root))
-                if blocker is None:
-                    continue
-                blocked = blocker.as_posix()
-            elif _registered_generated_directory(worktree, raw):
+@dataclasses.dataclass
+class _WorktreeData:
+    reasons: list[str] = dataclasses.field(default_factory=list)
+    generated_untracked: bool = False
+    prepare_inventory: lane_prepare_outputs.Inventory = dataclasses.field(default_factory=dict)
+
+    @property
+    def reason(self) -> str | None:
+        return "; ".join(self.reasons) or None
+
+
+def _status_paths(status: Iterable[str]) -> Iterable[tuple[str, str]]:
+    entries = iter(status)
+    for entry in entries:
+        match entry[:2]:
+            case "? " | "! ":
+                yield entry[0], entry[2:]
+            case "1 ":
+                yield "tracked", entry.split(" ", 8)[8]
+            case "2 ":
+                yield "tracked", entry.split(" ", 9)[9]
+                renamed = next(entries, "")
+                if not renamed:
+                    raise ValueError("git statusのrename前のパスを確認できない")
+                yield "tracked", renamed
+            case "u ":
+                yield "tracked", entry.split(" ", 10)[10]
+            case "" | "# ":
                 continue
-        return f"Gitの無視対象または新たな変更がある: {blocked}"
-    gitdir = pathlib.Path(_lane_records.git(worktree, "rev-parse", "--absolute-git-dir"))
-    if any((gitdir / name).exists() for name in _GIT_OPERATIONS):
-        return "worktreeでGit操作が中断中"
-    return None
+            case _:
+                raise ValueError(f"git statusの出力種別を確認できない: {entry[:2]!r}")
 
 
-def _registered_unowned_data_reason(record: dict[str, typing.Any], worktree: pathlib.Path, trees: dict[str, str]) -> str | None:
+def _worktree_data(
+    worktree: pathlib.Path,
+    protected_paths: Iterable[str],
+    *,
+    record: dict[str, typing.Any] | None = None,
+    inspect_ignored: bool = True,
+    read_only: bool = False,
+    gitdir: pathlib.Path | None = None,
+    status: list[str] | None = None,
+) -> _WorktreeData:
+    result = _WorktreeData()
+    path = worktree.resolve()
+    nested = sorted(other for other in map(pathlib.Path, protected_paths) if other != path and other.is_relative_to(path))
+    if nested:
+        result.reasons.append("別のworktreeを内包するため回収しない: " + ", ".join(str(other) for other in nested))
+    if gitdir is None:
+        gitdir = pathlib.Path(_lane_records.git(worktree, "rev-parse", "--absolute-git-dir"))
+    locked = os.path.lexists(gitdir / "locked")
+    if locked:
+        result.reasons.append("ロック中のworktreeは回収しない")
+    if not (read_only or nested or locked):
+        _lane_activity.prepare_unignored(worktree)
+    operations = sorted(name for name in _GIT_OPERATIONS if os.path.lexists(gitdir / name))
+    if operations:
+        result.reasons.append(f"worktreeでGit操作が中断中: {', '.join(operations)}")
+    if status is None:
+        inspect_args = ("--ignored=matching",) if inspect_ignored else ()
+        try:
+            status = _lane_records.git(
+                worktree,
+                "--no-optional-locks",
+                "status",
+                "--porcelain=v2",
+                *inspect_args,
+                "--untracked-files=normal",
+                "--ignore-submodules=none",
+                "-z",
+            ).split("\0")
+        except _lane_records.record_errors() as error:
+            result.reasons.append(str(error))
+            return result
+
+    roots: list[pathlib.Path] = []
+    blocked: set[pathlib.Path] = set()
+    if record and inspect_ignored:
+        outputs = record.get("prepare_outputs", {})
+        if not isinstance(outputs, dict):
+            raise ValueError("準備出力の所有記録を確認できない")
+        raw_roots = outputs.get("roots", record.get("commands", {}).get("prepare_outputs", []))
+        if not isinstance(raw_roots, list) or not all(isinstance(raw, str) for raw in raw_roots):
+            raise ValueError("準備出力の所有記録を確認できない")
+        roots = [lane_prepare_outputs.relative_path(raw) for raw in raw_roots]
+        if roots:
+            recorded = outputs.get("entries", {}) if record.get("ready") else {}
+            result.prepare_inventory, blocked = lane_prepare_outputs.compare(worktree, roots, recorded)
+    dirty = set()
+    ignored = set()
+    for code, raw in _status_paths(status):
+        if code == "tracked":
+            dirty.add(raw)
+            continue
+        relative = pathlib.Path(raw)
+        covered = any(relative.is_relative_to(root) for root in roots)
+        below = [root for root in roots if root.is_relative_to(relative)]
+        if covered or below:
+            if below and not covered:
+                blocked.update(lane_prepare_outputs.siblings(worktree, relative, below))
+            if code == "?":
+                result.generated_untracked = True
+        elif code == "?":
+            dirty.add(raw)
+        elif not record or not record.get("ready"):
+            ignored.add(raw)
+        else:
+            try:
+                if raw.endswith("/") and raw.removesuffix("/") in _HASH_ONLY_ROOTS:
+                    blocker = _hashed_output_blocker(worktree, relative)
+                    if blocker is not None:
+                        ignored.add(blocker.as_posix())
+                elif not _registered_generated_directory(worktree, raw):
+                    ignored.add(raw)
+            except _lane_records.record_errors() as error:
+                result.reasons.append(f"無視対象を確認できない: {raw}: {error}")
+    if dirty:
+        result.reasons.append(f"未commitまたは未追跡の変更がある: {', '.join(sorted(dirty))}")
+    if ignored:
+        result.reasons.append(f"Gitの無視対象または新たな変更がある: {', '.join(sorted(ignored))}")
+    if blocked:
+        result.reasons.append(f"準備出力として確認できない: {', '.join(sorted(path.as_posix() for path in blocked))}")
+    return result
+
+
+def _registered_worktree_data(
+    record: dict[str, typing.Any], worktree: pathlib.Path, trees: dict[str, str], *, inspect_ignored: bool = True
+) -> _WorktreeData:
     listed = _lane_records.list_resources()
     if listed["errors"]:
-        return "所有登録を確認できないため回収しない"
+        return _WorktreeData(["所有登録を確認できないため回収しない"])
     protected_paths = (
         {str(pathlib.Path(item["record"]["worktree"]).resolve()) for item in listed["records"]}
         | set(trees)
         | lane_retirement.integration_worktrees(record["common_dir"])
     )
-    return _unowned_data_reason(worktree, protected_paths, allow_generated=True)
+    return _worktree_data(worktree, protected_paths, record=record, inspect_ignored=inspect_ignored)
 
 
-def eligible(record: dict[str, typing.Any], *, wait_release: bool = True, retire_integrated: bool = False) -> str | None:
+def _remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data: _WorktreeData) -> None:
+    temp_permissions.prepare_tree(worktree)
+    if data.generated_untracked:
+        # 未追跡の準備出力だけを取り除き、通常のgit worktree removeによるGit側の再判定を残す。  # pyfltr: allow-comment
+        index = _lane_records.git(worktree, "ls-files", "--stage", "-z")
+        if any(entry.startswith("160000 ") for entry in index.split("\0")):
+            raise ValueError("submoduleを含むworktreeは準備出力が未追跡のままでは回収しない")
+        untracked = _lane_records.git(worktree, "ls-files", "--others", "--exclude-standard", "-z")
+        paths = [pathlib.Path(raw) for raw in untracked.split("\0") if raw]
+        lane_prepare_outputs.remove_untracked(worktree, paths, data.prepare_inventory)
+    _lane_records.git(repo, "worktree", "remove", str(worktree))
+
+
+def _protected_worktree(repo: pathlib.Path, worktree: pathlib.Path, common_dir: str) -> bool:
+    path = worktree.resolve()
+    return (
+        path == _lane_records.main_worktree(repo)
+        or pathlib.Path.cwd().is_relative_to(path)
+        or str(path) in lane_retirement.integration_worktrees(common_dir)
+    )
+
+
+def _eligibility(record: dict[str, typing.Any], *, wait_release: bool = True, retire_integrated: bool = False) -> _WorktreeData:
+    data = _WorktreeData()
     repo = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
     state = _lane_records.resource_state(record)
     if state.absent:
-        return None
+        return data
     if not record.get("ready"):
-        return "作成または環境準備が未完了"
+        return _WorktreeData(["作成または環境準備が未完了"])
     selected = _lane_records.selection_state(record)["integrated"]
     if not selected and (not retire_integrated or not state.branch):
-        return "選定の統合状態が未統合"
+        return _WorktreeData(["選定の統合状態が未統合"])
     if state.worktree_path:
         activity = _lane_activity.worktree_activity(worktree, wait_release=wait_release)
         if activity:
-            return activity
+            return _WorktreeData([activity])
     trees = _lane_records.worktrees(repo)
-    if state.worktree_registered and (
-        worktree.resolve() == _lane_records.main_worktree(repo)
-        or pathlib.Path.cwd().is_relative_to(worktree.resolve())
-        or str(worktree.resolve()) in lane_retirement.integration_worktrees(record["common_dir"])
-    ):
-        return "主・呼出元・統合先のworktreeを回収しない"
+    if state.worktree_registered and _protected_worktree(repo, worktree, record["common_dir"]):
+        return _WorktreeData(["主・呼出元・統合先のworktreeを回収しない"])
     if state.branch and (
         record["branch"] == "worktree-process-loop" or record["branch"] in lane_retirement.upstream_branches(repo)
     ):
-        return "統合先またはupstreamを設定したbranchを回収しない"
+        return _WorktreeData(["統合先またはupstreamを設定したbranchを回収しない"])
     if state.worktree_registered:
         if trees.get(str(worktree)) != record["branch"]:
-            return "worktreeの登録が所有記録と異なる"
-        if state.worktree_path and _lane_records.common(worktree) != record["common_dir"]:
-            return "worktreeのGit共通ディレクトリが所有記録と異なる"
-        if state.worktree_path and _lane_activity.has_unignored_changes(worktree):
-            return "未commitまたは未追跡の変更がある"
+            return _WorktreeData(["worktreeの登録が所有記録と異なる"])
+        if state.worktree_path:
+            if worktree.is_symlink() or worktree.is_junction() or _lane_records.common(worktree) != record["common_dir"]:
+                return _WorktreeData(["worktreeのGit共通ディレクトリが所有記録と異なる"])
+            use_remove_hook = bool(record.get("project_hook") and worktree_hooks.configured(repo, "WorktreeRemove"))
+            use_delete_procedure = bool(record["commands"].get("delete") and not record["teardown_done"])
+            has_prepare_outputs = bool(record.get("prepare_outputs") or record["commands"].get("prepare_outputs"))
+            data = _registered_worktree_data(
+                record,
+                worktree,
+                trees,
+                inspect_ignored=not use_remove_hook and (not use_delete_procedure or has_prepare_outputs or not selected),
+            )
     elif state.worktree_path:
-        return "登録の無いworktreeが残っている"
+        return _WorktreeData(["登録の無いworktreeが残っている"])
     if state.branch:
-        if selected:
-            _lane_records.branch_is_integrated(record, repo)
-        else:
-            lane_retirement.prove(record, repo)
-    if not selected and state.worktree_path:
-        reason = _registered_unowned_data_reason(record, worktree, trees)
-        if reason:
-            return reason
-    return None
+        try:
+            if selected:
+                _lane_records.branch_is_integrated(record, repo)
+            else:
+                lane_retirement.prove(record, repo)
+        except _lane_records.record_errors() as error:
+            if not data.reason:
+                raise
+            data.reasons.insert(0, str(error))
+    return data
 
 
 def retained_resource(path: pathlib.Path, error: BaseException) -> dict[str, str]:
@@ -374,7 +499,7 @@ def cleanup_session(
                     result["recovered"].append({"record_path": str(path), **record["recovery"]})
                     continue
                 held = record.get("selection")
-                reason = eligible(record, wait_release=wait_release, retire_integrated=retire_integrated)
+                reason = _eligibility(record, wait_release=wait_release, retire_integrated=retire_integrated).reason
                 if record.get("selection") != held:
                     _lane_records.save(path, record)
                 if reason:
@@ -422,17 +547,18 @@ def cleanup_session(
         _lane_records.save(result_index, {"session_id": session_id, "result_path": str(result_path)})
         for path, record in records:
             try:
-                reason = eligible(record, wait_release=wait_release, retire_integrated=retire_integrated)
-                if reason:
+                data = _eligibility(record, wait_release=wait_release, retire_integrated=retire_integrated)
+                if reason := data.reason:
                     raise ValueError(reason)
                 state = _lane_records.resource_state(record)
                 if not record["teardown_done"] and state.worktree_path:
                     _lane_records.procedure(record, "delete")
                     record["teardown_done"] = True
                     _lane_records.save(path, record)
-                reason = eligible(record, wait_release=wait_release, retire_integrated=retire_integrated)
-                if reason:
-                    raise ValueError(reason)
+                    if record["commands"].get("delete"):
+                        data = _eligibility(record, wait_release=wait_release, retire_integrated=retire_integrated)
+                        if reason := data.reason:
+                            raise ValueError(reason)
                 repo = pathlib.Path(record["repo"])
                 state = _lane_records.resource_state(record)
                 if (
@@ -452,16 +578,10 @@ def cleanup_session(
                     if remaining.worktree_path or remaining.worktree_registered:
                         raise ValueError("WorktreeRemove hookの後にworktreeが残っている。hookを直して同じ回収操作を再実行する")
                 elif state.worktree_registered:
-                    remove_args = ("--force",) if not state.worktree_path else ()
                     if state.worktree_path:
-                        worktree = pathlib.Path(record["worktree"])
-                        reason = _registered_unowned_data_reason(record, worktree, _lane_records.worktrees(repo))
-                        if reason:
-                            raise ValueError(reason)
-                        # Gitの保護判定は既に完了しているため、ここでだけ全木を準備する。
-                        # 固有手順が別所有者の生成物を撤去できなければ、所有記録を残して失敗する。
-                        temp_permissions.prepare_tree(pathlib.Path(record["worktree"]))
-                    _lane_records.git(repo, "worktree", "remove", *remove_args, record["worktree"])
+                        _remove_registered_worktree(repo, pathlib.Path(record["worktree"]), data)
+                    else:
+                        _lane_records.git(repo, "worktree", "remove", "--force", record["worktree"])
                 if _lane_records.resource_state(record).branch:
                     if retire_integrated and not _lane_records.selection_state(record)["integrated"]:
                         lane_retirement.prove(record, repo)
@@ -521,9 +641,7 @@ def _orphan_cleanup_input(
             raise ValueError("worktreeのGit共通ディレクトリが異なる")
         if activity := _lane_activity.worktree_activity(worktree, wait_release=False, read_only=read_only):
             raise ValueError(activity)
-        if _lane_activity.has_unignored_changes(worktree, read_only=read_only):
-            raise ValueError("未commitまたは未追跡の変更がある")
-        if reason := _unowned_data_reason(worktree, trees):
+        if reason := _worktree_data(worktree, trees, read_only=read_only).reason:
             raise ValueError(reason)
     ref = f"refs/heads/{branch}" if branch else "HEAD"
     if branch and (_has_branch_config(repo, branch) or (worktree is not None and _has_branch_config(worktree, branch))):
@@ -560,7 +678,7 @@ def _worktree_age(path: str | None, now: float) -> int | None:
     return int(max(0, now - getattr(stat, "st_birthtime", stat.st_mtime)))
 
 
-_GIT_OPERATIONS = ("rebase-apply", "rebase-merge", "BISECT_START", "sequencer")
+_GIT_OPERATIONS = ("rebase-apply", "rebase-merge", "BISECT_START", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -612,14 +730,9 @@ class _ReadOnlyOrphanBatch:
             "--ignore-submodules=none",
             "-z",
         ).split("\0")
-        if any(entry and not entry.startswith(("# ", "! ")) for entry in status):
-            raise ValueError("未commitまたは未追跡の変更がある")
-        if worktree in self.parents:
-            raise ValueError("別のworktreeを内包するため回収しない")
-        if ignored := next((entry[2:] for entry in status if entry.startswith("! ")), None):
-            raise ValueError(f"Gitの無視対象または新たな変更がある: {ignored}")
-        if any((gitdir / name).exists() for name in _GIT_OPERATIONS):
-            raise ValueError("worktreeでGit操作が中断中")
+        protected_paths = (str(path) for path in self.activity.owners) if worktree in self.parents else ()
+        if reason := _worktree_data(worktree, protected_paths, read_only=True, gitdir=gitdir, status=status).reason:
+            raise ValueError(reason)
         if branch and (
             f"branch.{branch}".casefold() in self.config_sections
             or (self.local_config and _has_branch_config(worktree, branch))
@@ -776,23 +889,23 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     trees = _lane_records.worktrees(repo)
     registered = str(worktree) in trees
     use_remove_hook = False
+    data = _WorktreeData()
     if registered:
+        if _protected_worktree(repo, worktree, record["common_dir"]):
+            raise ValueError("主・呼出元・統合先のworktreeを回復で撤去しない")
         if trees[str(worktree)] != record["branch"]:
             raise ValueError("worktreeの登録が所有記録と異なる")
-        if worktree.exists():
-            if _lane_records.common(worktree) != record["common_dir"]:
+        if os.path.lexists(worktree):
+            if worktree.is_symlink() or worktree.is_junction() or _lane_records.common(worktree) != record["common_dir"]:
                 raise ValueError("worktreeのGit共通ディレクトリが所有記録と異なる")
             activity = _lane_activity.worktree_activity(worktree)
             if activity:
                 raise ValueError(activity)
-            if _lane_activity.has_unignored_changes(worktree):
-                raise ValueError("未commitまたは未追跡の変更がある。成果をcommitしてから再実行する")
             use_remove_hook = bool(record.get("project_hook") and worktree_hooks.configured(repo, "WorktreeRemove"))
-            if not use_remove_hook:
-                reason = _registered_unowned_data_reason(record, worktree, trees)
-                if reason:
-                    raise ValueError(reason)
-    elif worktree.exists():
+            data = _registered_worktree_data(record, worktree, trees, inspect_ignored=not use_remove_hook)
+            if reason := data.reason:
+                raise ValueError(reason)
+    elif os.path.lexists(worktree):
         raise ValueError("登録の無いworktreeが残っている。内容とGit登録を確認する")
     if record["branch"] not in _lane_records.branches(repo):
         raise ValueError(f"元のbranchが無い: {record['branch']}。成果の所在を確認する")
@@ -814,8 +927,7 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
             if remaining.worktree_path or remaining.worktree_registered:
                 raise ValueError("WorktreeRemove hookの後にworktreeが残っている。hookを直して同じ回復操作を再実行する")
         elif worktree.exists():
-            temp_permissions.prepare_tree(worktree)
-            _lane_records.git(repo, "worktree", "remove", str(worktree))
+            _remove_registered_worktree(repo, worktree, data)
         else:
             _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
     recovery["phase"] = "done"
