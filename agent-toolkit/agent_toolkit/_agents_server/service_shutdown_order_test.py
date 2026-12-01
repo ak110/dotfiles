@@ -273,8 +273,8 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
 _EXPIRED_CONVERSATION = """
 from agent_toolkit._agents_server import service_context, state_resume
 _create = service_context.ServiceManagers._create_conversation
-async def _create_with_expired(self, identifier, *args):
-    conversation = await _create(self, identifier, *args)
+async def _create_with_expired(self, identifier, *args, **kwargs):
+    conversation = await _create(self, identifier, *args, **kwargs)
     conversation.manager.expired_sessions["expired-child"] = state_resume.SessionResumeState(
         "expired-child", conversation.caller.cwd.as_posix(), None, None, "claude"
     )
