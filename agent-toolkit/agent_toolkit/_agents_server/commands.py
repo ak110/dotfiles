@@ -25,6 +25,7 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_reader,
+    tool_commands,
 )
 from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
@@ -69,6 +70,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     effort = _help.add_command(sub, "effort", **_help.HELP["atk agents effort"])
     effort.add_argument("direction", choices=("up", "down"), help="推論量を1段上げるか下げる。")
     effort.add_argument("session_id", nargs="?", help="直接の子のID。省略時は自身。")
+    tool_commands.build_parsers(sub)
     logs = _help.add_command(sub, "logs", **_help.HELP["atk agents logs"])
     logs.set_defaults(error_parser=logs)
     logs.add_argument("session_id", nargs="?", help="単一の記録を表示するsession識別子。")
@@ -118,6 +120,8 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         assert body is not None
         return send_notification(body)
     env = os.environ if environment is None else environment
+    if args.agents_subcommand in tool_commands.TOOLS:
+        return tool_commands.dispatch(args, env)
     if args.agents_subcommand == "effort":
         try:
             response = effort_requests.request(args.direction, args.session_id, env)

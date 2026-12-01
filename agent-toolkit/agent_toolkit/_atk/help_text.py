@@ -182,6 +182,26 @@ HELP: dict[str, dict[str, str]] = {
         "description": "自身または直接の子のeffortを1段上げ下げする。\n\n目的: 同じ会話の次turnの推論量を調整する。\n利用場面: 成果や規範量に応じて推論量を調整するとき。\n対象と出力: orchestrateを除くtask/delegateの現在値と変更結果をJSONで返す。端では変更しない。\n前提: upまたはdownを指定する。対象ID省略時は自身、指定時は自身または直接の子だけを受理する。実行中turnは中断しない。自己変更時は現在turn終了後に1回再開する。受理段を確認できないモデルは理由を返す。\n復元・後始末: 逆方向の操作で戻せる。応答不明時は自動で再送せず、atk agents showで現在値を確認する。",
         "epilog": "実行例:\n\n  atk agents effort up\n  atk agents effort down <子のsession_id>",
     },
+    "atk agents start": {
+        "summary": "MCPツールstartと同じ操作で委譲先を起動する",
+        "description": "MCPツールstartと同じ操作で委譲先を起動する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先を起動できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`start`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。結果は`atk agents wait`で受け取る。\n前提: 引数の定義は`--schema`で確かめる。呼出元の会話と管理領域は、MCPの転送プロセスと同じ規則で、このCLIの環境と配布物から決まる。管理サービスが起動していなければ実行しない。\n復元・後始末: 応答を失った時は再発行せず、`atk agents list`で起動の有無を確かめる。",
+        "epilog": "実行例:\n\n  atk agents start --schema\n  atk agents start --arguments-file /abs/start.json",
+    },
+    "atk agents send-message": {
+        "summary": "MCPツールsend_messageと同じ操作で委譲先へ追送する",
+        "description": "MCPツールsend_messageと同じ操作で委譲先へ追送する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先へ指示を送れるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`send_message`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。呼出元の会話と管理領域は、MCPの転送プロセスと同じ規則で決まる。\n復元・後始末: 配送の成否が未確定と表示された時は再送せず、`atk agents show <session_id>`で確かめる。",
+        "epilog": "実行例:\n\n  atk agents send-message --arguments-file /abs/message.json",
+    },
+    "atk agents kill": {
+        "summary": "MCPツールkillと同じ操作で実行中turnを中断する",
+        "description": "MCPツールkillと同じ操作で実行中turnを中断する。\n\n目的: agents_serverのMCPにつながらない間も、委譲先の実行中turnを中断できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`kill`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 中断した担当の結果は`atk agents wait`で受け取る。",
+        "epilog": '実行例:\n\n  atk agents kill --arguments=\'{"session_id": "<session_id>"}\'',
+    },
+    "atk agents stop": {
+        "summary": "MCPツールstopと同じ操作で終了済みsessionを破棄する",
+        "description": "MCPツールstopと同じ操作で終了済みsessionを破棄する。\n\n目的: agents_serverのMCPにつながらない間も、終了済みの委譲sessionを破棄できるようにする。\n利用場面: MCPの接続を失ったか、別の管理領域へつながってMCPツールが失敗するとき。\n対象と出力: 引数のJSONオブジェクトをMCPツール`stop`へそのまま渡し、MCPと同じ結果の本文を標準出力へ書く。結果がエラーなら終了コード1を返す。\n前提: 引数の定義は`--schema`で確かめる。\n復元・後始末: 破棄したsessionは継続できない。",
+        "epilog": '実行例:\n\n  atk agents stop --arguments=\'{"session_id": "<session_id>"}\'',
+    },
     "atk agents notify": {
         "summary": "自分を起動した委譲元へ本文を1件送る",
         "description": "自分を起動した委譲元へ本文を1件送る。\n\n目的: 委譲先が自身のturnを終了せずに委譲元へ本文を1件届ける。委譲元の判断が要る事項を、委譲先の作業を止めずに早く届ける。\n利用場面: 想定外事象、エスカレーションまたは続行できない理由を完了報告より前に通知するとき。\n対象と出力: 環境変数から通知先と送信元を解決し、通知ファイルを1件作成する。\n前提: `AGENT_TOOLKIT_OWNER_SESSION`を保持する委譲先で実行し、本文を`--body`か`--body-file`で渡す。\n復元・後始末: 委譲先を起動した主体が`wait`の結果で受け取ると通知ファイルは削除される。非0で終了した場合は同じ事象を完了報告へ含める。",
@@ -266,12 +286,14 @@ HELP: dict[str, dict[str, str]] = {
 HELP["atk agents"]["description"] += (
     "\n操作の分担: 開始はMCPサーバーagents_serverのstart、追送はsend_message、実行中turnの中断はkill、"
     "終了済みsessionの破棄はstopを呼び出す。引数は各MCPツールの公開説明で確認する。"
+    "MCPにつながらない間は、同じ操作を`atk agents start`・`send-message`・`kill`・`stop`で行える。"
     "操作権限の要求・取消はpermissions、ユーザー画面への本文表示はsend_to_user、"
     "表示前の確認はsend_to_user_preflight、"
     "会話圧縮の予約はcompact_conversation、同一会話への変更反映予約はapply_runtime_changesを使う。"
     "正式に引き継いだ子の通知・終了結果はcollect_handoffで回収する。"
     "終了した前任の子や孫の所有の引き取りはtransfer_ownershipで行う。"
-    "これらはCLIから実行できない。CLIはwaitで自分が起動した子と所有を引き取った子の待機・回収、notifyで委譲元への通知、"
+    "これらはMCPにつながっている会話そのものに作用するため、CLIから実行できない。"
+    "CLIはwaitで自分が起動した子と所有を引き取った子の待機・回収、notifyで委譲元への通知、"
     "listで一覧、showで詳細、logsで記録の表示を行う。"
 )
 HELP["atk lane integrate"]["description"] += (
@@ -428,10 +450,24 @@ class JapaneseHelpFormatter(argparse.HelpFormatter):
         )
 
 
+_MCP_ONLY_AGENTS_OPERATIONS = (
+    "permissions",
+    "send_to_user",
+    "send_to_user_preflight",
+    "compact_conversation",
+    "apply_runtime_changes",
+    "collect_handoff",
+)
+
+
 class GuidedSubcommandParser(argparse.ArgumentParser):
     @typing.override
     def _check_value(self, action: argparse.Action, value: Any) -> None:
-        if action.dest == "agents_subcommand" and value in ("start", "send_message", "kill", "stop"):
+        if action.dest == "agents_subcommand" and value == "send_message":
+            raise argparse.ArgumentError(
+                action, "CLIでの追送はsend-messageです。次の操作: `atk agents send-message --schema`で引数を確かめて実行する"
+            )
+        if action.dest == "agents_subcommand" and value in _MCP_ONLY_AGENTS_OPERATIONS:
             raise argparse.ArgumentError(
                 action,
                 f"{value}はMCP専用操作です。次の操作: MCPサーバーagents_serverの{value}の公開説明で引数を確認し、そのツールを呼び出す。"

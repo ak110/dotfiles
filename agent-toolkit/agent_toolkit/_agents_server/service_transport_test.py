@@ -80,6 +80,7 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
         assert str(normal) in response["error"]
         assert response["category"] == "not_sent"
         assert "同じ領域へ再接続" in response["next_action"]
+        assert "mcp__agent-toolkit__reconnect_mcp" in response["next_action"]
         with pytest.raises(service_rpc.RequestNotSentError) as rejected:
             service_rpc._result(response)
         assert rejected.value.next_action == response["next_action"]
