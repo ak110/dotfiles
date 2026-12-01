@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import pathlib
+import threading
+import time
 
 import pytest
 
@@ -98,7 +100,7 @@ def _recover(notes: pathlib.Path, via: str, monkeypatch: pytest.MonkeyPatch) -> 
         assert background_sync.run(notes)
         assert background_sync.read_status(notes)["state"] == "synced"
     else:
-        config_module.update_settings({"action": "set", "key": "codex_payg_provider", "value": "custom-payg"})
+        config_module.update_settings({"action": "set", "key": "codex_fast_mode", "value": "false"})
 
 
 def _shared(remote: pathlib.Path) -> dict[str, str]:
@@ -180,3 +182,27 @@ def test_rebase_left_by_old_version_on_shared_settings_resumes_on_next_sync(clon
     shared = _shared(remote)
     assert (shared["review_model"], shared["write_model"]) == (_OFFLINE_VALUE, _REMOTE_VALUE)
     assert not git_sync.is_rebase_in_progress(notes)
+
+
+def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> None:
+    """workerはロックの外で送信するため、共有設定の同期の送信はworkerの終了を待ってから行う。  pyfltr: allow-comment"""
+    remote, notes, _ = clones
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: notes.parent / "state")
+    held = threading.Event()
+    events: list[str] = []
+
+    def worker() -> None:
+        with background_sync.exclusive(notes):
+            held.set()
+            time.sleep(0.5)
+            events.append("worker-finished")
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    assert held.wait(5)
+    path = notes / "atk-config.json"
+    assert config_shared_migration.update_shared_settings(path, lambda current: current | {"write_model": _REMOTE_VALUE})
+    events.append("write-finished")
+    thread.join()
+    assert events == ["worker-finished", "write-finished"]
+    assert _shared(remote)["write_model"] == _REMOTE_VALUE

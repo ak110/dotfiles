@@ -1,5 +1,5 @@
 ---
-verified-digest: 6b250a8b8c9558aaafcb0b311c40d100ae84518207b36b19ea223adaefaeb23f
+verified-digest: c63663d1cfcf6b2d25956b67d921c23eb290801b2eee126b142b70abf841d91d
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -168,6 +168,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   - 変異を戻した複製は、worktreeと同じ内容であることを`diff`で確かめ、`shared-clone`で元の結果（17通り、違反なし）へ戻った。
 - 2026年12月1日に、共有設定の合成を加えた`git_sync.py`・`background_sync.py`で全シナリオを実行し、性質は全て成立した（`separate-clones`の既知の反例を除く）。
   一時複製の`config_shared_merge.continue_rebase`を、共有設定に限らず全ての競合を載せ直すcommit側で解決するよう変異させると、`conflict`の10通り目で性質2（内容の衝突で止まる）が破れた。
+- 2026年12月1日に、人向けの時刻の表示だけを変えた`git_sync_lock.py`・`background_sync.py`（2daeac0d8）で全シナリオを実行し、性質は全て成立した（`separate-clones`の既知の反例は同じ98通り）。
 - workerの場合は一時複製の`background_sync.py`のrebaseに`-Xtheirs`を加えた。
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。

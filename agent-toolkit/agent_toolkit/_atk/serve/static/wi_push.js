@@ -37,7 +37,6 @@ async function setup() {
   if (!subscribe || !unsubscribe || !window.isSecureContext ||
       !('PushManager' in window) || !('Notification' in window) || !('serviceWorker' in navigator)) return;
   const settings = await api(route);
-  if (!settings.enabled) return;
 
   const installed = await navigator.serviceWorker.register(`${BASE_PATH}/wi-push-worker.js`);
   const ready = await navigator.serviceWorker.ready;

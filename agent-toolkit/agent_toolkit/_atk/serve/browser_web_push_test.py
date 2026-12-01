@@ -15,10 +15,7 @@ from http_ece import decrypt
 from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
-    _browser_fixture,
     _isolate_creation_time_index,
-    _screen_harness_fixture,
-    _ScreenHarness,
     _serve,
     _write_entries,
 )
@@ -39,21 +36,13 @@ async def _notification_browser() -> AsyncIterator[playwright.async_api.Browser]
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_web_push_disabled_never_registers_service_worker(screen_harness: _ScreenHarness) -> None:
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/")
-    await playwright.async_api.expect(page.locator("#entry-list .entry-row").first).to_be_visible()
-    await playwright.async_api.expect(page.get_by_role("button", name="閉じていても通知する")).to_be_hidden()
-    assert await page.evaluate("async () => (await navigator.serviceWorker.getRegistrations()).length") == 0
-
-
-@pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(0.8, reason="実ブラウザーでサービスワーカーを登録し、通知の表示と後片付けまで確認する。")
 async def test_worker_displays_notification_without_work_item_page(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _isolate_creation_time_index(tmp_path, monkeypatch)
-    config_settings.save_config({"serve_web_push": "true"})
+    # 撤去した設定が残っていても、Web Pushは提供され通知の本文は空のまま送られる。 pyfltr: allow-comment
+    config_settings.save_config({"serve_web_push": "false", "serve_web_push_details": "true"})
     plans = tmp_path / "plans"
     plans.mkdir()
     _write_entries(tmp_path)

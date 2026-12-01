@@ -104,6 +104,19 @@ def namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
     return base.with_name(f"{base.name}-isolated-{digest}")
 
 
+def namespaces(caller: runtime_environment.CallerContext) -> tuple[pathlib.Path, ...]:
+    """呼出元の管理領域を、呼出元が渡した判定、受け取った側の規則での判定の順に返す。  pyfltr: allow-comment"""
+    pinned = namespace(caller)
+    scope = caller.environment.get(service_distribution.SCOPE_ENV)
+    if not scope or not scope.startswith(service_distribution.DISTRIBUTION_SCOPE_PREFIX):
+        return (pinned,)
+    # pyfltr: allow-comment 旧版の呼出元は古い照合の規則で隔離と判定した値を渡すため、受け取った側の規則でも判定する。
+    environment = dict(caller.environment)
+    del environment[service_distribution.SCOPE_ENV]
+    rejudged = namespace(dataclasses.replace(caller, environment=environment))
+    return (pinned,) if rejudged == pinned else (pinned, rejudged)
+
+
 def plugin_caller(caller: runtime_environment.CallerContext, root: pathlib.Path) -> runtime_environment.CallerContext:
     environment = {**caller.environment, delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root)}
     if not environment.get(service_distribution.SCOPE_ENV) and environment.get(service_distribution.UPDATE_ENV) != "1":

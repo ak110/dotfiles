@@ -14,10 +14,10 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from agent_toolkit._agents_server import api_credits, codex_auto_reset, codex_quota, engine_availability
+from agent_toolkit._agents_server import codex_quota, engine_availability
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._atk import codex_connection, reset_reservations, usage_refresh
+from agent_toolkit._atk import codex_connection, usage_refresh
 from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, runtime_environment
 
 CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。"
@@ -69,11 +69,9 @@ class ProviderSelection:
     usage_limit_type: str | None = None
     diagnostics: tuple[str, ...] = ()
     usage_limit_resets_at: int | None = None
-    auto_reset_permitted: bool = False
     auth: dict[str, Any] | None = dataclasses.field(default=None, repr=False, compare=False)
     quota_workspace: str | None = dataclasses.field(default=None, repr=False, compare=False)
     auth_observed_at: datetime.datetime | None = dataclasses.field(default=None, repr=False, compare=False)
-    reset_window: int | None = None
     weekly_resets_at: int | None = None
     ordinary_windows_clear: bool = False
     short_resets_at: int | None = None
@@ -105,10 +103,6 @@ def independent_api_auth(provider: dict[str, Any]) -> bool:
     )
 
 
-def _entry_kind(entry: tuple[str, str]) -> str:
-    return entry[0]
-
-
 async def select(
     request: Callable[..., Awaitable[dict[str, Any]]],
     cwd: str,
@@ -116,14 +110,12 @@ async def select(
     primary: str | None = None,
     role: str = "delegate",
     client: Any = None,
-    check_reset: bool = True,
+    recovery_windows: bool = False,
 ) -> ProviderSelection:
     """cwdを含むCodex設定と現在の認証種別から、役割の使用順に沿って接続先を選ぶ。
 
     `primary`を渡す継続の会話はそのproviderを使い続け、後続候補だけを使用順から求める。
-    委譲先では、APIクレジットの残高不足を観測してから1時間は`credits`を使用順の後ろへ回す。
-    新規の会話の開始順と、失敗した会話が次に試す後続候補の順を同じ実効順序にそろえ、
-    並べ替えで後ろへ回した`credits`を後続候補で先に再試行しないようにする。
+    `recovery_windows`は、利用上限の回復の確認に使う週次・短期の窓の解除時刻を求める。 pyfltr: allow-comment
     """
     response = await codex_fast_mode.read_with_retry(request, "config/read", {"cwd": cwd, "includeLayers": False})
     effective = response.get("config")
@@ -157,8 +149,6 @@ async def select(
     account = auth.get("account")
     account_type = "chatgpt" if quota_workspace is not None else account.get("type") if isinstance(account, dict) else None
     entries = codex_connection.provider_entries(role)
-    if role == "delegate":
-        entries = api_credits.order(entries, _entry_kind, engine="codex")
     diagnostics: list[str] = []
 
     def requires_subscription(candidate: str) -> bool:
@@ -208,7 +198,7 @@ async def select(
             raise ValueError(
                 "Codexの利用可能な接続がありません。"
                 + "".join(f"{message}。" for message in diagnostics)
-                + "`codex_credits_provider`・`codex_payg_provider`・`codex_payg_weekly_budget_usd`と認証を確認する"
+                + "`codex_payg_provider`・`codex_payg_weekly_budget_usd`と認証を確認する"
             )
         selected = available[0]
         remainder = available[1:]
@@ -219,8 +209,6 @@ async def select(
     allowed = None
     usage_limit_type = None
     usage_limit_resets_at = None
-    auto_reset_permitted = False
-    reset_window = None
     weekly_resets_at = None
     ordinary_windows_clear = False
     short_resets_at = None
@@ -263,7 +251,7 @@ async def select(
             buckets = usage.get("rateLimitsByLimitId")
             bucket = buckets.get("codex") if isinstance(buckets, dict) else usage.get("rateLimits")
             limit = codex_usage_limit.from_rate_limits(bucket)
-            if not check_reset and binding is not None and isinstance(bucket, dict):
+            if recovery_windows and binding is not None and isinstance(bucket, dict):
                 weekly = codex_weekly.select_weekly(usage)
                 if weekly.window is not None:
                     weekly_resets_at = weekly.window.resetsAt
@@ -283,41 +271,20 @@ async def select(
             if allowed is None and limit.limit_type is not None:
                 allowed = False
             usage_limit_type, usage_limit_resets_at = limit.limit_type, limit.resets_at
-            if (
-                check_reset
-                and allowed is False
-                and limit.limit_type != "five_hour"
-                and primary is None
-                and quota_workspace is None
-            ):
-                try:
-                    auto_reset_permitted = (
-                        codex_auto_reset.eligible_account(account)
-                        and await run_file_operation(codex_auto_reset.enabled)
-                        and await run_file_operation(reset_reservations.shared_notes) is not None
-                    )
-                    if auto_reset_permitted and binding is not None and limit.limit_type == "seven_day":
-                        weekly = codex_weekly.select_weekly(usage).window
-                        if weekly is not None and weekly.usedPercent == 100:
-                            reset_window = weekly.resetsAt
-                except OSError, ValueError:
-                    _LOG.exception("Codex自動resetの許可を確認できません。設定と台帳を確認してください")
     return ProviderSelection(
         selected,
         subscription,
         tuple(remainder),
-        allowed,
-        usage_limit_type,
-        tuple(diagnostics),
-        usage_limit_resets_at,
-        auto_reset_permitted,
-        auth,
-        quota_workspace,
-        auth_observed_at,
-        reset_window,
-        weekly_resets_at,
-        ordinary_windows_clear,
-        short_resets_at,
+        ordinary_usage_allowed=allowed,
+        usage_limit_type=usage_limit_type,
+        diagnostics=tuple(diagnostics),
+        usage_limit_resets_at=usage_limit_resets_at,
+        auth=auth,
+        quota_workspace=quota_workspace,
+        auth_observed_at=auth_observed_at,
+        weekly_resets_at=weekly_resets_at,
+        ordinary_windows_clear=ordinary_windows_clear,
+        short_resets_at=short_resets_at,
     )
 
 

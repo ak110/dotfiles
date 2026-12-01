@@ -15,12 +15,12 @@ SUBSCRIPTION_PROVIDER = "openai"
 
 API_KEY_SUBSCRIPTION_DIAGNOSTIC = (
     "Codexの有効なアカウントがChatGPTログインではないため、subscription候補から除いた。"
-    "APIキーのアカウントを従量課金で使う場合は`atk config set codex_payg_provider openai`、"
-    "APIクレジットとして使う場合は`atk config set codex_credits_provider openai`を設定する"
+    "APIキーのアカウントを従量課金で使う場合は`atk config set codex_payg_provider openai`を設定する"
 )
 """ChatGPTログイン以外のアカウントでsubscriptionを除いたことを示す診断。"""
 
-_PROVIDER_KEYS = {"credits": "codex_credits_provider", "payg": "codex_payg_provider"}
+# クレジットの接続は自動で選ばない（本人の指示、2026-12-01）。 pyfltr: allow-comment
+_PROVIDER_KEYS = {"payg": "codex_payg_provider"}
 _CHATGPT_LOGIN_STATUS = "Logged in using ChatGPT"
 """`codex login status`がChatGPTログインを示す出力（Codex CLI 0.165.0の本体文字列で確認）。"""
 
@@ -37,11 +37,6 @@ def role_of(model_type: str | None) -> str:
 
 def _api_providers() -> dict[str, str]:
     providers = {kind: config.resolve_mutable_setting(key) for kind, key in _PROVIDER_KEYS.items()}
-    if providers["credits"] and providers["credits"] == providers["payg"]:
-        raise ValueError(
-            f"codex_credits_providerとcodex_payg_providerに同じprovider ID（{providers['credits']}）を設定している。"
-            "接続先とキーが別のproviderを`config.toml`へ定義し、それぞれへ設定する"
-        )
     return {kind: provider for kind, provider in providers.items() if provider}
 
 

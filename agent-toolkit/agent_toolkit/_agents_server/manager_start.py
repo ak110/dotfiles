@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     admission,
     advice_request,
     backends,
+    codex_weekly_reserve,
     engine_availability,
     launch_prompts,
     launch_requests,
@@ -84,12 +85,10 @@ HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaita
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
 
 
-def _check_claude_worker_quota_guard(model_type: str) -> None:
+def _check_claude_weekly_quota(model_type: str) -> None:
     override = CLAUDE_QUOTA_OVERRIDE.get()
     if override and override.strip():
         _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
-        return
-    if _atk_config.resolve_mutable_setting("claude_worker_quota_guard") != "true":
         return
     if _claude_connection.managed():
         role = "orchestrator" if model_type == "cli" else "delegate"
@@ -112,12 +111,11 @@ def _check_claude_worker_quota_guard(model_type: str) -> None:
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
     forecast_text = usage_forecast.format_forecast_ja(prediction)
     raise backends.StartCandidateUnavailable(
-        f"Claude週次枠の保護ガードにより新規Claudeサブスク委譲を抑制した（使用率={used_text}、見込み={forecast_text}、次回リセット={reset_text}）",
+        f"Claude週次枠の保護により新規Claudeサブスク委譲を抑制した（使用率={used_text}、見込み={forecast_text}、次回リセット={reset_text}）",
         next_action=(
             "急ぎでない作業は別エンジン候補またはリセット後へ回す。"
             "緊急のバグ修正など今すぐClaudeで続行する必要があると判断した場合は、"
-            '`start`へ`claude_quota_override="<理由>"`を渡して再実行するか、'
-            "`atk config temporary set claude_worker_quota_guard false`で一時解除する。"
+            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。'
         ),
         scope="launch_engine",
     )
@@ -490,7 +488,9 @@ class ManagerStart(manager_mode_start.ManagerModeStart):  # pylint: disable=too-
                     continue
             try:
                 if engine == "claude":
-                    await run_file_operation(_check_claude_worker_quota_guard, model_type)
+                    await run_file_operation(_check_claude_weekly_quota, model_type)
+                elif engine == "codex":
+                    await codex_weekly_reserve.check_start(model_type)
                 session = await self._start_until_initialized(
                     engine,
                     delivery_body,
@@ -941,6 +941,4 @@ class ManagerStart(manager_mode_start.ManagerModeStart):  # pylint: disable=too-
 
     @staticmethod
     def _start_outcome_observed(session: SessionState) -> bool:
-        if session.codex_auto_reset_pending:
-            return False
         return session.result_available or session.model_output_observed or session.usage_limit_resume_at is not None

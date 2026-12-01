@@ -22,10 +22,10 @@
 
 - Claude・Codexの接続は、サブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別とする。
   役割別×エンジン別の4つの使用順キー（`claude_*_connections`・`codex_*_connections`）は2026年11月30日のユーザー判断で廃止した。
-  代わりに固定の接続順（委譲先は`credits,subscription[,payg]`、統括は`subscription[,credits][,payg]`）と、従量課金の週次上限を使う。
+  代わりに固定の接続順（Claudeの委譲先は`credits,subscription[,payg]`、統括は`subscription[,payg]`）と、従量課金の週次上限を使う。
   週次上限は2026年12月1日のユーザー要望で製品別の`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`（既定`0`、数値のUSDか`unlimited`）に分け、それぞれの製品の使用額だけと比べる。
   全環境で初期値のままだったため、旧キー`payg_weekly_budget_usd`からの移行処理は持たない（同日のユーザー指示）。
-  統括の`credits`はCodexだけが使う。
+  Codexは2026年12月1日の本人の指示でクレジットの接続を使わず、委譲先・統括とも`subscription[,payg]`とする。
   統括は通常`subscription`を先頭にし、週次枠の使用率が90%以上にひっ迫した時と上限到達時だけ予算内の`payg`へ切り替える（2026年11月30日、ユーザー回答）。
   週次予算の使用額は、既存の`session_cost`と`model_pricing`を使って`payg`接続セッションの推定USDを月曜0:00 JST起点で合算する。
   委譲先の固定順は、失効する前払いのクレジットを先に使い、サブスクリプションを次に使う順とする。
@@ -35,11 +35,15 @@
   Codexは新規の会話だけを使用順の先頭から評価し、移った会話は移行先を維持する（2026年10月9日、ユーザー指示。既存API会話を維持する理由はキャッシュ効率）。
   切替の事実とprovider名を委譲元の応答・通知・公開状態や継続指示へ加えない（同日、ユーザー指示。委譲先の混乱を避けるため）。
   エンドユーザー向けの説明と条件ごとの設定例は`docs/guide/claude-code-connections.md`「接続の使い分け」にあり、`atk config --help`からその節のURLを案内する（2026年10月29日、ユーザー指示）。
-- Claude週次枠の保護ガード（`claude_worker_quota_guard`、既定`true`）は、新規のClaudeサブスク委譲を、対話セッションを含めて一律に警告付きで抑制する（2026年11月30日、ユーザー回答）。
+- Claude週次枠の保護は、設定によらず常に働き、新規のClaudeサブスク委譲を、対話セッションを含めて一律に警告付きで抑制する（2026年11月30日、ユーザー回答）。
   抑制するのは、Claudeの週次全体枠が「上限に達する見込み（`exhausted`）」か「到達済み（`reached`）」の時である。
-  エージェントが急ぎのバグ修正などで続行すべきと判断できる余地を残すため、`start`の`claude_quota_override`（理由文字列）か一時設定で回避できる。
+  エージェントが急ぎのバグ修正などで続行すべきと判断できる余地を残すため、`start`の`claude_quota_override`（理由文字列）で1回だけ回避できる（設定による解除は2026年12月1日に撤去した。設定は必要最小限にという本人の是正）。
 - 対話Claude CodeのCode Modeは共有設定`claude_code_mode`（既定`true`）で制御し、仕事環境など従量課金APIを使う環境では`false`にして無効化できる。
   `payg`接続での`process-loop`起動時は自動で無効にする（2026年11月30日、ユーザー要望）。
+- 接続先・資格情報・従量課金の週次予算は、private-notesで共有せずホストごとの設定に置く。
+  対象は`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_payg_provider`・`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`である。
+  別のアカウントのサブスクリプションで動かすホストへ同じAPIキーや接続先が適用されることを避けるためである（2026年12月1日、ユーザー指示）。
+  atk serveの利用枠の画面は、表示しているホストから見えるアカウントだけを示す。
 
 ## 工程別モデル設定とプリセットの考え方
 
@@ -61,7 +65,7 @@
   解除後は発話で続ける
 - 使用順は先頭から評価し、認証が未設定の種別は除く。
   使える接続が1〜2種しかない環境でも同じ使用順のまま設定済みの接続だけを使うためである
-- Codexの`subscription`はprovider `openai`をChatGPTログインで使う場合だけを指し、APIキーのアカウントでは候補から除いて`codex_payg_provider`か`codex_credits_provider`への`openai`の設定を案内する。
+- Codexの`subscription`はprovider `openai`をChatGPTログインで使う場合だけを指し、APIキーのアカウントでは候補から除いて`codex_payg_provider`への`openai`の設定を案内する。
   従量課金が明記した役割だけで使われることを、アカウント種別によらず保つためである
 - APIクレジットはClaude APIとAgent SDKを対象とし、Claude Codeを対象外とするため、`claude` CLIで起動するClaudeの統括担当（process-loop）は`credits`を除く
 - 上限の解除予定時刻は所有MCPサーバーのメモリーだけに置き、解放後の再開は保持した接続を使う
