@@ -8,8 +8,8 @@ import sys
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_activity, managed_temp, trial_worktree
-from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_registry
+from agent_toolkit._atk import lane_activity, managed_temp
+from agent_toolkit._atk.managed_temp import paths, resources, sweep, sweep_lock, trial_worktree
 from agent_toolkit._common import process_identity
 from agent_toolkit._git import worktrees
 from agent_toolkit._testing import git_repository
@@ -56,7 +56,7 @@ def _one_retry() -> trial_worktree.Result:
     return results[0]
 
 
-def _assert_removed(repo: pathlib.Path, trial: trial_registry.Trial) -> None:
+def _assert_removed(repo: pathlib.Path, trial: trial_worktree.Trial) -> None:
     assert not os.path.lexists(trial.path)
     assert all(entry.path != trial.path for entry in worktrees.list_worktrees(repo))
     if trial.ref:
@@ -90,7 +90,7 @@ def test_interrupted_creation_recovers_only_the_unfinished_trial(repo, monkeypat
         finally:
             process.terminate()
     assert owner is not None and not owner.exists()
-    assert _target() in trial_registry.protected_paths(paths.state_root())
+    assert _target() in trial_worktree.protected_paths(paths.state_root())
     assert _retry() == [trial_worktree.Result(_target(), True)]
     assert not _target().exists()
     assert git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/main"
@@ -115,7 +115,7 @@ def test_retry_does_not_remove_replacement_worktree_without_registration_proof(r
     outcome = _one_retry()
     assert not outcome.removed and "証拠" in outcome.reason
     assert _target().is_dir()
-    assert _target() in trial_registry.protected_paths(paths.state_root())
+    assert _target() in trial_worktree.protected_paths(paths.state_root())
 
 
 def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(repo, monkeypatch):
@@ -365,22 +365,6 @@ def test_ignored_outputs_are_discarded_but_untracked_needs_explicit_discard(repo
     _assert_removed(repo, kept)
 
 
-def test_discard_declared_at_creation_lets_retry_remove_changes_after_owner_exit(repo):
-    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
-        identity = process_identity.ProcessIdentity.of(owner.pid)
-        assert identity is not None
-        declared = trial_worktree.create(repo, _target("declared"), branch=True, owner=identity, discard=True)
-        undeclared = trial_worktree.create(repo, _target("undeclared"), owner=identity)
-        for trial in (declared, undeclared):
-            (trial.path / "note.txt").write_text("試験の出力", encoding="utf-8")
-        owner.communicate(timeout=10)
-    results = {result.path: result for result in _retry()}
-    assert results[declared.path].removed
-    _assert_removed(repo, declared)
-    assert not results[undeclared.path].removed
-    assert (undeclared.path / "note.txt").is_file()
-
-
 def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(repo, monkeypatch):
     now = datetime.datetime.now(datetime.UTC)
     monkeypatch.setattr(resources, "process_references", lambda: [])
@@ -404,20 +388,17 @@ def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(re
     def age() -> None:
         stamp = (now - datetime.timedelta(days=3)).timestamp()
         for item in [*area.rglob("*"), area]:
-            if os.utime in os.supports_follow_symlinks:
-                os.utime(item, (stamp, stamp), follow_symlinks=False)
-            elif not item.is_symlink():
-                os.utime(item, (stamp, stamp))
+            os.utime(item, (stamp, stamp), follow_symlinks=False)
 
     age()
-    result = managed_temp.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep)
+    result = managed_temp.sweep_managed_temp(now=now, force=True)
 
     assert not result.failed
     assert finished.path in result.deleted and held.path not in result.deleted
     _assert_removed(repo, finished)
     assert held.path.is_dir()
     age()
-    assert not managed_temp.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep).deleted
+    assert not managed_temp.sweep_managed_temp(now=now, force=True).deleted
     assert held.path.is_dir()
     assert trial_worktree.finish(held.id, consumed=True, expected_path=held.path).removed
     _assert_removed(repo, held)
@@ -459,8 +440,13 @@ def test_discard_removes_dependency_links_without_touching_their_targets(repo, t
     assert (dependencies / "installed.txt").read_text(encoding="utf-8") == "対象worktreeの依存"
 
 
-def test_sweep_without_trial_retry_keeps_registered_trials(repo):
+def test_sweep_skips_trials_when_lane_dependencies_are_unavailable(repo, monkeypatch):
     trial = trial_worktree.create(repo, _target())
+
+    def missing_dependency(_state_root):
+        raise ImportError("yaml")
+
+    monkeypatch.setattr(trial_worktree, "retry_locked", missing_dependency)
     result = managed_temp.sweep_managed_temp(now=datetime.datetime.now(datetime.UTC), force=True)
     assert not result.failed and trial.path not in result.deleted
     assert trial.path.is_dir()

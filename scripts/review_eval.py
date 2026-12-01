@@ -27,9 +27,9 @@ import subprocess
 import sys
 from typing import Any
 
-from agent_toolkit._atk import review_material_history, review_table, trial_worktree
+from agent_toolkit._atk import review_material_history, review_table
 from agent_toolkit._atk.managed_temp import paths as trial_paths
-from agent_toolkit._atk.managed_temp import resources
+from agent_toolkit._atk.managed_temp import resources, trial_worktree
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._atk.wi import add_reports, frontmatter, headings, sync
 from agent_toolkit._atk.wi.constants import normalized_wi_type

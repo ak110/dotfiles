@@ -77,7 +77,6 @@ process-wiのレーン本体、実装成果を引き継ぐ隔離worktree、ユ�
 1. 作業用ディレクトリの中へ`atk trial-worktree create <作成先の絶対パス> --repo <元のworktree> --base <完全OID>`で作り、返された`id`を回収まで控える。
    専用ブランチが要る時は`--branch`を付ける（`refs/heads/atk-trial/<id>`を作る）。
    作成者の終了後も別の工程（結果の受領、採点など）が使う時は`--hold`を付け、消費する工程へ`id`を渡す。
-   中の変更を残す必要がない時は`--discard`も付け、中断で`finish`を呼べずに終わった時も変更ごと回収できるようにする。
 2. 消費が全て終わったら`atk trial-worktree finish <id> --expected-path <作成先>`で回収する。
    `--hold`で作った試行には`--consumed`を付ける。
    無視対象の生成物は一緒に捨てる。

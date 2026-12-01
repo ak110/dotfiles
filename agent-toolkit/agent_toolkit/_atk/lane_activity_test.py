@@ -520,35 +520,6 @@ def test_process_activity_follows_symlinked_cwd_and_argument(
     assert lane._process_activity(worktree)  # pylint: disable=protected-access
 
 
-def test_process_activity_skips_arguments_that_cannot_be_resolved(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
-    worktree = pathlib.Path(record["worktree"])
-    busy = tmp_path / "busy-pipe"
-
-    class Process:
-        pid = 12345
-        info = {"username": lane.psutil.Process().username()}
-
-        def cwd(self) -> str:
-            return str(tmp_path)
-
-        def cmdline(self) -> list[str]:
-            return ["program", str(busy), f"--file={worktree / 'file'}"]
-
-    original = pathlib.Path.resolve
-
-    def resolve(self: pathlib.Path, strict: bool = False) -> pathlib.Path:
-        if self == busy:
-            raise OSError(231, "All pipe instances are busy", str(busy))
-        return original(self, strict=strict)
-
-    monkeypatch.setattr(pathlib.Path, "resolve", resolve)
-    monkeypatch.setattr(lane.psutil, "process_iter", lambda *_args, **_kwargs: [Process()])
-    assert lane._process_activity(worktree)  # pylint: disable=protected-access
-
-
 def test_process_activity_resolves_registered_roots_once_per_scan(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
