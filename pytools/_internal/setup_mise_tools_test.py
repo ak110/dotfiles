@@ -401,6 +401,12 @@ def test_install_failure_is_skipped_warning_with_separate_next_action(
         assert progress not in record.getMessage()
 
 
+def _link_identity(link: Path) -> tuple[int, int, int, Path]:
+    # 作り直していないことだけを比べ、読み取りで進むst_atimeは比べない。  # pyfltr: allow-comment
+    stat = link.lstat()
+    return stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, link.readlink()
+
+
 def _link_directory(link: Path, target: Path) -> None:
     """既存の接続を、Windowsでは特権の要らないジャンクションで、他ではシンボリックリンクで用意する。"""
     if os.name == "nt":
@@ -438,9 +444,9 @@ class TestTypeScriptLspConnection:
         link, source = self._layout(tmp_path, mise_stub)
         _setup_mise.run()
         assert os.path.samefile(link, source)
-        before = link.lstat()
+        before = _link_identity(link)
         _setup_mise.run()
-        assert link.lstat() == before
+        assert _link_identity(link) == before
         assert (link / "lib" / "tsserver.js").is_file()
 
     @pytest.mark.windows
@@ -515,7 +521,7 @@ class TestTypeScriptLspConnection:
         source.symlink_to(Path(".mise", "typescript@6.0.3", "node_modules", "typescript"), target_is_directory=True)
         if state == "connected":
             link.symlink_to(source, target_is_directory=True)
-        before = link.lstat() if state == "connected" else None
+        before = _link_identity(link) if state == "connected" else None
         stat = os.stat
 
         def refuse_traversal(
@@ -533,7 +539,7 @@ class TestTypeScriptLspConnection:
         assert link.readlink() == source
         assert os.path.samefile(link, package)
         if before is not None:
-            assert link.lstat() == before
+            assert _link_identity(link) == before
 
     @pytest.mark.parametrize("mode", ["minimal", "failed-install"])
     def test_run_does_not_connect_when_install_is_not_eligible(
