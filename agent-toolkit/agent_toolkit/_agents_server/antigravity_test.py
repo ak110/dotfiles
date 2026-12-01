@@ -20,10 +20,7 @@ import json
 import sys
 
 args = sys.argv[1:]
-if args == ["--version"]:
-    print("1.5.13")
-    sys.exit(0)
-assert json.loads(args[args.index("--settings") + 1]) == {{"modelProvider": "gemini"}}
+assert "--settings" not in args
 conversation = args[args.index("--conversation") + 1] if "--conversation" in args else "conv-1"
 prompt = args[args.index("-p") + 1]
 print(json.dumps({{"event": "init", "conversation_id": conversation, "init": {{"model": "gemini-3.8-flash"}}}}), flush=True)
@@ -39,7 +36,7 @@ async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytes
         monkeypatch.setenv(name.upper(), "source-context")
     mcp_tools._prepare_child_environment()  # pylint: disable=protected-access
     captured: dict[str, str] = {}
-    monkeypatch.setattr(antigravity, "_gemini_delegation_binary", lambda _environment: "agy")
+    monkeypatch.setattr(antigravity, "_delegation_binary", lambda _environment: "agy")
 
     async def spawn(*_args: Any, **kwargs: Any) -> Any:
         captured.update(kwargs["env"])
@@ -66,12 +63,8 @@ def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(antigravity.host_homes.claude_config_dir()))
-    home = tmp_path / "agy-home"
-    monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(home))
-    settings = home / ".gemini" / "antigravity-cli" / "settings.json"
-    settings.parent.mkdir(parents=True)
-    settings.write_text('{"modelProvider":"gemini"}', encoding="utf-8")
-    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-used")
+    monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tmp_path / "agy-home"))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     return fake
 
 
@@ -97,25 +90,6 @@ def test_build_command_omits_absent_options() -> None:
     assert "--model" not in command
     assert "--effort" not in command
     assert "--conversation" not in command
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("explicit", [False, True])
-async def test_missing_gemini_opt_in_or_key_prevents_agent_spawn(tmp_path, monkeypatch, explicit):
-    _install_fake_agy(tmp_path, monkeypatch)
-    home = tmp_path / "agy-home"
-    if explicit:
-        monkeypatch.delenv("GEMINI_API_KEY")
-    else:
-        (home / ".gemini" / "antigravity-cli" / "settings.json").write_text("{}", encoding="utf-8")
-
-    async def unexpected(*_args, **_kwargs):
-        pytest.fail("APIキー方式の要件を満たさない委譲を起動した")
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", unexpected)
-    async with antigravity.AntigravityManager() as backend:
-        with pytest.raises(session_errors.ActionableRuntimeError, match="Gemini|GEMINI"):
-            await backend.start("試験", str(tmp_path))
 
 
 @pytest.mark.asyncio
@@ -466,7 +440,7 @@ def test_model_output_step_is_observed_and_notified(tmp_path: pathlib.Path, monk
     fake = bin_dir / "agy"
     fake.write_text(_GATED_AGY.format(python=sys.executable, gate_dir=str(gate_dir)), encoding="utf-8")
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setattr(antigravity, "_gemini_delegation_binary", lambda _env: str(fake))
+    monkeypatch.setattr(antigravity, "_delegation_binary", lambda _env: str(fake))
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     log_directory = tmp_path / "logs"
 
