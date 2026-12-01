@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, readFailure} from "./common.js";
+import {bindSearchScopeTooltip, formatDisplayTime, readFailure} from "./common.js";
 // セッション画面。左ペインで保存済み記録を選び、右ペインへ発話を時系列に表示する。
 import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, navigateRelative, renderList, renderWarnings,
@@ -30,13 +30,6 @@ let listEl = null;
 let warningsEl = null;
 let filterEl = null;
 
-function formatTime(value) {
-  if (!value) return "不明";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${parsed.getFullYear()}/${pad(parsed.getMonth() + 1)}/${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
-}
 
 function sessionKey(entry) {
   return JSON.stringify([entry.host, entry.engine, entry.path]);
@@ -138,7 +131,7 @@ function renderSessions() {
     const host = document.createElement("span");
     host.textContent = [labelText && entry.cwd, entry.host].filter(Boolean).join(" · ");
     const startedAt = document.createElement("span");
-    startedAt.textContent = formatTime(entry.started_at);
+    startedAt.textContent = formatDisplayTime(entry.started_at);
     meta.append(host, startedAt);
     item.replaceChildren(cwd, meta);
 
@@ -341,7 +334,7 @@ function changesSelectedFamily(message) {
   return false;
 }
 
-const detail = createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime, getSessions: () => sessions, onSelect: (value) => {
+const detail = createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTime: formatDisplayTime, getSessions: () => sessions, onSelect: (value) => {
   selected = value;
   document.getElementById("sessions-app").dataset.view = "detail";
   document.getElementById("sessions-selection-status").textContent = "";

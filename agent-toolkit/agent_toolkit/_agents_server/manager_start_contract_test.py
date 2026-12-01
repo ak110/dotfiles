@@ -29,7 +29,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._common import atomic_file, delegated_session, session_registry, state_paths
+from agent_toolkit._common import atomic_file, delegated_session, display_time, session_registry, state_paths
 from agent_toolkit._testing import agents_server_support
 from agent_toolkit._testing.helpers import delivery_payload
 
@@ -435,7 +435,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
             assert [item["engine"] for item in excluded] == ["codex"]
             reason = excluded[0]["reason"]
             assert "利用上限" in reason and "上限種別=seven_day" in reason
-            assert "解除予定=2033-05-18T03:33:20+00:00" in reason
+            assert f"解除予定={display_time.format_display_time(2_000_000_000)}" in reason
             assert "他に利用可能なCodex接続先が無い" in reason
             assert len(selected.start_calls) == 1
     quota_checks = ["config/read", "account/read", "account/rateLimits/read"]

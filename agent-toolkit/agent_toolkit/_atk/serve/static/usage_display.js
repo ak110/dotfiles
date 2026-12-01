@@ -1,11 +1,9 @@
-export const DAY = 86400;
-const jst = new Intl.DateTimeFormat("ja-JP", {
-  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
-  weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
+import {formatDisplayTime} from "./common.js";
 
-export function dateJst(seconds) {
-  return Number.isFinite(seconds) ? `${jst.format(new Date(seconds * 1000))} JST` : "不明";
+export const DAY = 86400;
+
+export function displayTimeFromSeconds(seconds) {
+  return Number.isFinite(seconds) ? formatDisplayTime(seconds * 1000, {weekday: true}) : "不明";
 }
 
 function nonEmptyText(value) {

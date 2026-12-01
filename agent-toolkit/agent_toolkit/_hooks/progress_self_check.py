@@ -8,7 +8,7 @@ import pathlib
 import time
 from typing import TYPE_CHECKING, Literal
 
-from agent_toolkit._common import process_loop_session
+from agent_toolkit._common import display_time, process_loop_session
 from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_state import read_state, update_state
@@ -529,7 +529,6 @@ def _point_text(
     previous: float | None = None,
     transcript_records: list[dict] | None = None,
 ) -> str:
-    from datetime import datetime  # pylint: disable=import-outside-toplevel
     from functools import cache, partial  # pylint: disable=import-outside-toplevel
 
     from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
@@ -741,7 +740,7 @@ def _point_text(
     throughput = _throughput_text(progress, assigned, observation_wait, now, previous, remarks, transcript_records or [])
     if not details:
         return throughput
-    checked = datetime.fromtimestamp(now).strftime("%m-%d %H:%M")
+    checked = display_time.format_display_time(now)
     return (
         throughput
         + f"\n対象別の進行点検（{checked}、{len(progress.repositories)}対象）: "

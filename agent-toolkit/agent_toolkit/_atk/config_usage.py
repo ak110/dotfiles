@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import math
 import os
@@ -16,6 +15,7 @@ from agent_toolkit._atk import config_settings, help_text
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_usage_limit,
+    display_time,
     payg_budget,
     registry_index,
     session_registry,
@@ -345,12 +345,8 @@ def _window_display_name(window: dict[str, Any]) -> str:
     return " · ".join(filter(None, (period, target)))
 
 
-def _report_time(value: float | None) -> str:
-    if value is None:
-        return "不明"
-    jst = datetime.timezone(datetime.timedelta(hours=9))
-    local = datetime.datetime.fromtimestamp(value, tz=jst)
-    return f"{local:%Y/%m/%d}({'月火水木金土日'[local.weekday()]}) {local:%H:%M} JST"
+def _display_weekday_time(value: float | None) -> str:
+    return display_time.format_display_time(value, weekday=True)
 
 
 def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
@@ -375,13 +371,13 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         old = sampled is not None and now - sampled >= 3600
         stale = old or sampled != observed_at or any(failure.startswith(f"{engine}:") for failure in failures)
         age = "（1時間以上前）" if old else ""
-        basis = f"、前回の使用率の観測={_report_time(sampled)}{age}" if used is not None and stale else ""
-        observation = f"、枠の観測={_report_time(observed_at)}" if not basis or sampled != observed_at else ""
+        basis = f"、前回の使用率の観測={_display_weekday_time(sampled)}{age}" if used is not None and stale else ""
+        observation = f"、枠の観測={_display_weekday_time(observed_at)}" if not basis or sampled != observed_at else ""
         reset_label = "前回のリセット予定" if expired else "次回リセット"
         prediction = usage_forecast.forecast(window, now=now)
         forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
-            f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_report_time(resets)}"
+            f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_display_weekday_time(resets)}"
             f"{forecast_note}、ペース={pace_text}{observation}{basis}"
         )
 

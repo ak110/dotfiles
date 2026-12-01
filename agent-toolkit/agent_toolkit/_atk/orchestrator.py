@@ -29,6 +29,7 @@ from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
 from agent_toolkit._common import codex_usage_limit as _codex_usage_limit
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import delegated_session as _delegated_session
+from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common import mcp_environment as _mcp_environment
@@ -363,7 +364,7 @@ def _probe_usage_limit(
 
 def _claude_limit_diagnostic(limit: _claude_usage_limit.UsageLimitState) -> str:
     return (
-        f"Claude Codeの利用上限（{limit.limit_type}）。解除予定: {limit.resets_at_iso() or '不明'}。"
+        f"Claude Codeの利用上限（{limit.limit_type}）。解除予定: {_display_time.format_display_time(limit.resets_at)}。"
         "設定に従い解除を待たず次の候補を評価する"
     )
 

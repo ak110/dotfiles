@@ -499,7 +499,8 @@ async def _serve(
     context = None
     try:
         await _wait_for_server(port)
-        context = await browser.new_context()
+        # 画面の時刻はブラウザーのローカル時刻で出すため、実行ホストによらず期待値が定まるよう固定する。 pyfltr: allow-comment
+        context = await browser.new_context(timezone_id="Asia/Tokyo")
         await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
         page = await context.new_page()
         yield context, page, port

@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+import datetime
+import math
+
+_WEEKDAYS = ("月", "火", "水", "木", "金", "土", "日")
+
+
+def format_display_time(
+    value: float | datetime.datetime | None,
+    *,
+    seconds: bool = False,
+    weekday: bool = False,
+    tz: datetime.tzinfo | None = None,
+    unknown: str = "不明",
+) -> str:
+    if value is None:
+        return unknown
+    if isinstance(value, datetime.datetime):
+        moment = value.astimezone(tz)
+    else:
+        if not math.isfinite(value):
+            return unknown
+        moment = datetime.datetime.fromtimestamp(value, tz=tz) if tz is not None else datetime.datetime.fromtimestamp(value)
+    date = moment.strftime("%Y-%m-%d")
+    if weekday:
+        date += f"({_WEEKDAYS[moment.weekday()]})"
+    clock = moment.strftime("%H:%M:%S" if seconds else "%H:%M")
+    return f"{date} {clock}"
+
+
+def format_display_iso(text: str, *, seconds: bool = False, unknown: str = "不明") -> str:
+    try:
+        parsed = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text or unknown
+    return format_display_time(parsed, seconds=seconds)
