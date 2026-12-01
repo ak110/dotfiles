@@ -23,6 +23,7 @@ IDENTITY_PATH = "/api/runtime-identity"
 _GIT_ERRORS = (OSError, subprocess.SubprocessError, ValueError)
 Service = Literal["atk serve", "agents_server"]
 type AgentsVersion = Callable[[], tuple[bool, str | None]]
+type IsolatedAgentsVersion = Callable[[], tuple[str, str | None] | None]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -189,6 +190,7 @@ def show_versions(
     published: str | None,
     serve_address: tuple[str, int] | None,
     agents: tuple[bool, str | None],
+    isolated_agents: tuple[str, str | None] | None = None,
 ) -> int:
     target = latest_published(repo) if published is None else published
     checks = check_versions(
@@ -201,6 +203,10 @@ def show_versions(
     print(f"公開コミット: {target or '取得不能'}")
     for check in checks:
         print(check.message())
+    if isolated_agents is not None:
+        directory, identity = isolated_agents
+        print(f"CLIが選ぶ隔離領域: {directory}（agents_serverの稼働バージョン: {_label(identity)}）")
+        print("隔離領域の版は共有側の更新では置き換わりません。実際のMCP接続先は別に確認してください。")
     if not checks or any(check.status != "match" for check in checks):
         print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1
