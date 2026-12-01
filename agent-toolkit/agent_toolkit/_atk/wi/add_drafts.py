@@ -399,7 +399,7 @@ _FINDINGS = "調査結果と判断根拠"
 _FINDINGS_SUCCESSORS = ("完成条件", "ユーザー指摘の逐語引用")
 
 
-# `agent-toolkit:process-wi/references/x.md`のような名前空間付きのスキル参照。  pyfltr: allow-comment
+# `<名前空間>:<スキル>/references/<文書>.md`の形の、名前空間付きのスキル参照。  pyfltr: allow-comment
 _NAMESPACED = re.compile(r"(?<![A-Za-z0-9_.@+\-/])([A-Za-z0-9_.\-]+):([A-Za-z0-9_.@+\-/]+)")
 
 
