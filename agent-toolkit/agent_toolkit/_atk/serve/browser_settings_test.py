@@ -1,11 +1,9 @@
-import asyncio
 import copy
 import json
+import os
 import pathlib
 import re
-import subprocess
 import threading
-import time
 
 import playwright.async_api
 import pytest
@@ -76,11 +74,11 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
 
 @pytest.mark.cpu_limit(1.5, reason="実ブラウザーで工程別モデルの並びと別枠の配置を確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_stage_models_are_listed_top_down_apart_from_fast_mode(screen_harness: _ScreenHarness) -> None:
+async def test_stage_models_are_listed_top_down_before_model_options(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="工程別モデル", exact=True).click()
-    models = page.locator('[data-scope="host"][data-group="models"]')
+    models = page.locator("#settings-group-models")
     await playwright.async_api.expect(models.locator('[data-setting="write_model"]')).to_be_visible()
     assert await models.locator("[data-setting]").evaluate_all("rows => rows.map(row => row.dataset.setting)") == [
         "cli_model",
@@ -91,84 +89,9 @@ async def test_stage_models_are_listed_top_down_apart_from_fast_mode(screen_harn
         "chores_model",
         "chores_fast_model",
         "write_model",
+        "codex_fast_mode",
+        "agents_concurrency",
     ]
-    options = page.locator('#settings-group-models [data-scope="host"][data-group="model_options"]')
-    await playwright.async_api.expect(options.locator('[data-setting="codex_fast_mode"]')).to_be_visible()
-    await playwright.async_api.expect(options.locator('[data-setting="agents_concurrency"]')).to_be_visible()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_host_selection_reuses_prefetch_and_ignores_late_values(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    config_settings.save_config({"remote_hosts": '["alpha", "beta"]'})
-    local = config.settings_snapshot(tmp_path)
-    releases = {host: threading.Event() for host in ("alpha", "beta")}
-    started = {host: threading.Event() for host in releases}
-    calls: list[str] = []
-
-    def remote_snapshot(host: str, *, read_only: bool):
-        assert read_only
-        calls.append(host)
-        started[host].set()
-        assert releases[host].wait(6)
-        snapshot = copy.deepcopy(local)
-        value = f"{host}-{calls.count(host)}"
-        snapshot["settings"]["serve_host"].update(effective=value, saved=value)
-        return snapshot, None
-
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
-    page = screen_harness.page
-    base_url = screen_harness.base_url
-    picker = page.get_by_label("設定対象ホスト")
-    editor = page.locator('[data-scope="host"] [data-setting="serve_host"]')
-    save = editor.get_by_role("button", name="保存", exact=True)
-    expect = playwright.async_api.expect
-    try:
-        await page.goto(base_url + "/")
-        await expect(picker.locator('option[value="alpha"]')).to_have_count(1)
-        assert await asyncio.to_thread(started["alpha"].wait, 3)
-        assert await asyncio.to_thread(started["beta"].wait, 3)
-        assert await page.locator("body").get_attribute("data-screen") == "wi"
-        await page.get_by_role("navigation", name="画面").get_by_role("link", name="設定").click()
-        await page.go_back()
-        await page.go_forward()
-        assert [url for url in screen_harness.requests if url.endswith("/api/settings/prepare")] == [
-            base_url + "/api/settings/prepare"
-        ]
-        await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
-        async with page.expect_request(lambda request: "host=alpha" in request.url and "wait=1" in request.url):
-            await picker.select_option("alpha")
-        await expect(page.locator("#settings-host-progress")).to_be_visible()
-        await expect(editor).to_have_count(0)
-        await picker.select_option("beta")
-        releases["beta"].set()
-        await expect(editor.locator(":scope > summary")).to_contain_text("beta-1")
-        await _open_setting(editor)
-        await expect(save).to_be_enabled()
-        async with page.expect_response(lambda response: "host=alpha" in response.url and "wait=1" in response.url) as late:
-            releases["alpha"].set()
-        assert (await late.value).ok
-        await expect(editor.locator(":scope > summary")).to_contain_text("beta-1")
-        assert sorted(calls) == ["alpha", "beta"]
-        await picker.select_option("")
-        await expect(editor.locator(":scope > summary")).not_to_contain_text("beta-1")
-        releases["beta"].clear()
-        started["beta"].clear()
-        await picker.select_option("beta")
-        assert await asyncio.to_thread(started["beta"].wait, 3)
-        await expect(editor.locator(":scope > summary")).to_contain_text("beta-1")
-        await expect(page.locator("#settings-status")).to_contain_text("前回取得した設定を表示中")
-        await expect(save).to_be_disabled()
-        releases["beta"].set()
-        await expect(editor.locator(":scope > summary")).to_contain_text("beta-2")
-        await expect(save).to_be_enabled()
-        assert sorted(calls) == ["alpha", "beta", "beta"]
-    finally:
-        for release in releases.values():
-            release.set()
 
 
 @pytest.mark.cpu_limit(1.0, reason="実サーバーでの入力検証、保存後の実効値、再読み込み後の設定値を確認する。")
@@ -188,17 +111,16 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     assert set(await rows.evaluate_all("elements => elements.map(row => row.dataset.setting)")) == ordinary_keys
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
     port = page.locator('[data-setting="serve_port"]')
-    await playwright.async_api.expect(port.get_by_label("保存値")).to_be_hidden()
+    await playwright.async_api.expect(port.get_by_label("ローカル")).to_be_hidden()
     await _open_setting(port)
-    source = port.get_by_text("設定値のソース: AGENT_TOOLKIT_CONFIG_SERVE_PORT", exact=True)
+    source = port.get_by_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）", exact=False)
     await playwright.async_api.expect(source).to_be_visible()
-    await playwright.async_api.expect(port.get_by_text("形式・出所", exact=True)).to_have_count(0)
-    await port.get_by_label("保存値").fill("65536")
+    await port.get_by_label("ローカル").fill("65536")
     await port.get_by_role("button", name="保存").click()
     await playwright.async_api.expect(port.get_by_role("alert")).to_contain_text("65535")
     assert "serve_port" not in config_settings.load_config()
     model = page.locator('[data-setting="execute_model"]')
-    draft = model.get_by_label("保存値")
+    draft = model.get_by_label("ローカル")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("工程別モデル", exact=True).click()
     await playwright.async_api.expect(model.locator(":scope > summary strong")).to_have_text("execute_model")
     summary = model.locator(":scope > summary")
@@ -209,7 +131,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await playwright.async_api.expect(draft).to_have_accessible_description(re.compile("実装を担当するモデル候補"))
     await draft.fill("codex:sol/high")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
-    await port.get_by_label("保存値").fill("54002")
+    await port.get_by_label("ローカル").fill("54002")
     await port.get_by_role("button", name="保存").click()
     expect = playwright.async_api.expect
     warning = port.get_by_role("alert")
@@ -243,17 +165,16 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     port = page.locator('[data-setting="serve_port"]')
     await port.locator(":scope > summary").focus()
     await page.keyboard.press("Enter")
-    await port.get_by_label("保存値").fill("54002")
+    await port.get_by_label("ローカル").fill("54002")
     save = port.get_by_role("button", name="保存")
     await save.focus()
     await save.evaluate("(button) => { button.closest('main').scrollTop += button.getBoundingClientRect().bottom - 345; }")
     await page.keyboard.press("Enter")
-    notice = port.get_by_role("status")
-    await playwright.async_api.expect(notice).to_be_focused()
-    await playwright.async_api.expect(notice).to_contain_text("→ 54002。反映:")
-    await playwright.async_api.expect(notice).to_be_in_viewport(ratio=1)
+    notice = port.locator("[data-row-result]")
+    await playwright.async_api.expect(notice).to_contain_text("→ 54002）。反映:")
+    await playwright.async_api.expect(notice).to_be_in_viewport()
+    await playwright.async_api.expect(save).to_be_focused()
     summary = port.locator(":scope > summary")
-    await playwright.async_api.expect(summary).to_contain_text("実行中:")
     await playwright.async_api.expect(summary).to_contain_text("次回起動: 54002")
     await summary.click()
     await playwright.async_api.expect(summary).to_contain_text("次回起動: 54002")
@@ -274,29 +195,32 @@ async def test_settings_temporary_preset_repository_and_array_operations(
     await nav.get_by_text("atk serve", exact=True).click()
     hosts = page.locator('[data-setting="remote_hosts"]')
     await _open_setting(hosts)
-    await hosts.get_by_label("追加するホスト").fill("example-host")
-    await hosts.get_by_role("button", name="追加", exact=True).click()
-    await playwright.async_api.expect(hosts.get_by_role("button", name="example-hostを削除")).to_be_visible()
-    await hosts.get_by_role("button", name="example-hostを削除").click()
-    await playwright.async_api.expect(hosts.get_by_role("button", name="example-hostを削除")).to_have_count(0)
+    await hosts.get_by_label("ローカル").fill("example-host")
+    await hosts.get_by_role("button", name="保存", exact=True).click()
+    await playwright.async_api.expect(hosts.locator(":scope > summary")).to_contain_text("example-host")
+    assert config_settings.load_config()["remote_hosts"] == '["example-host"]'
+    await hosts.get_by_label("ローカル").fill("")
+    await hosts.get_by_role("button", name="保存", exact=True).click()
+    await playwright.async_api.expect(hosts.locator(":scope > summary")).to_contain_text("なし")
 
     await nav.get_by_text("リポジトリ", exact=True).click()
-    repos = page.locator("section").filter(has=page.get_by_role("heading", name="リポジトリ", exact=True)).last
+    repos = page.locator("#settings-group-repos")
     await repos.get_by_text("リポジトリを追加", exact=True).click()
     await repos.get_by_label("リポジトリID・URL・ローカルパス").fill("github.com/example/project")
     await repos.get_by_role("button", name="追加", exact=True).click()
-    await repos.get_by_text("github.com/example/project", exact=True).click()
-    existing = repos.locator("details").filter(has=page.get_by_text("github.com/example/project", exact=True))
+    existing = repos.locator('[data-repository="github.com/example/project"]')
+    await _open_setting(existing)
     await existing.get_by_label("編集可否").select_option("awi")
-    await existing.get_by_role("button", name="属性を保存").click()
-    await playwright.async_api.expect(page.get_by_text("設定を保存しました。", exact=True)).to_have_count(1)
+    await existing.get_by_role("button", name="保存", exact=True).click()
+    await playwright.async_api.expect(existing.locator("[data-row-result]").first).to_have_text("保存しました。")
     assert "github.com/example/project" in config_settings.load_config()["repositories"]
     page.once("dialog", lambda dialog: dialog.accept())
-    await repos.get_by_role("button", name="登録を削除").click()
-    await playwright.async_api.expect(repos.get_by_text("github.com/example/project", exact=True)).to_have_count(0)
+    await existing.get_by_role("button", name="登録を削除").click()
+    await playwright.async_api.expect(existing).to_have_count(0)
 
     await nav.get_by_text("一時指定", exact=True).click()
-    temporary = page.locator("section").filter(has=page.get_by_role("heading", name="一時指定", exact=True)).last
+    temporary = page.locator('[data-temporary-host=""]')
+    await _open_setting(temporary)
     await temporary.get_by_label("キー", exact=True).select_option("codex_fast_mode")
     value = temporary.get_by_label("値", exact=True)
     await playwright.async_api.expect(value.locator("option")).to_have_text(["自動判定", "高速", "通常"])
@@ -304,16 +228,17 @@ async def test_settings_temporary_preset_repository_and_array_operations(
     await temporary.get_by_label("期限（このブラウザーの時刻）").fill("2099-01-01T00:00")
     await temporary.get_by_role("button", name="一時指定を保存").click()
     key = page.locator('[data-setting="codex_fast_mode"]')
-    await playwright.async_api.expect(key).to_contain_text("実効値: 高速")
-    await playwright.async_api.expect(key).to_contain_text("設定値のソース: 一時指定")
+    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("高速")
+    await playwright.async_api.expect(key).to_contain_text("実効値: 高速（一時指定）")
+    temporary = page.locator('[data-temporary-host=""]')
     await temporary.get_by_role("button", name="一時指定を全解除").click()
-    await playwright.async_api.expect(key).to_contain_text("実効値: 自動判定")
+    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("自動判定")
 
     await nav.get_by_text("工程別モデル", exact=True).click()
-    preset = page.locator("details").filter(has=page.get_by_text("claude-primary", exact=True))
-    await preset.get_by_text("claude-primary", exact=True).click()
+    preset = page.locator('[data-preset="claude-primary"]')
+    await _open_setting(preset)
     await preset.get_by_role("button", name="適用").click()
-    await playwright.async_api.expect(page.get_by_text("設定を保存しました。", exact=True)).to_have_count(1)
+    await playwright.async_api.expect(preset.get_by_role("status")).to_have_text("保存しました。")
     assert all(
         config_settings.load_config()[name] == value for name, value in config_settings.PRESET_MODELS["claude-primary"].items()
     )
@@ -328,8 +253,8 @@ async def test_settings_host_scope_and_native_deadline(
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
-    await expect(page.get_by_label("設定対象ホスト")).to_have_value("")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("一時指定", exact=True).click()
+    await _open_setting(page.locator('[data-temporary-host=""]'))
     await expect(page.get_by_label("期限（このブラウザーの時刻）")).to_have_attribute("type", "datetime-local")
     await expect(page.get_by_role("heading", name="工程別モデル")).not_to_be_visible()
     await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
@@ -337,411 +262,274 @@ async def test_settings_host_scope_and_native_deadline(
         await expect(page.locator(f'[data-setting="{key}"]')).to_have_count(0)
 
 
-@pytest.mark.asyncio(loop_scope="session")
-async def test_settings_switches_hosts_and_saves_through_remote_cli(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    config_settings.save_config({"remote_hosts": '["old-host", "new-host"]', "serve_host": "local"})
-    remote_value = "remote"
-    operations = []
-    release_update = threading.Event()
+class _FakeRemotes:
+    def __init__(self, local: dict, hosts: dict[str, dict[str, str]]) -> None:
+        self.local = local
+        self.values = hosts
+        self.failures: dict[str, Exception] = {}
+        self.holds: dict[tuple[str, str], threading.Event] = {}
+        self.updates: list[tuple[str, dict]] = []
+        self.repositories: dict[str, dict] = {}
 
-    run = subprocess.run
+    def snapshot(self, host: str, **_kwargs: object) -> tuple[dict, None]:
+        if host in self.failures:
+            raise self.failures[host]
+        data = copy.deepcopy(self.local)
+        for key, value in self.values[host].items():
+            data["settings"][key].update(saved=value, effective=value)
+        data["repositories"] = copy.deepcopy(self.repositories.get(host, data.get("repositories", {})))
+        return data, None
 
-    def ssh(args, **kwargs):
-        nonlocal remote_value
-        if args[0] != "ssh" or args[-2] not in {"old-host", "new-host"}:
-            return run(args, check=kwargs.pop("check", False), **kwargs)
-        assert args[-3] == "--"
-        host, command = args[-2:]
-        operations.append((host, command))
-        if command == "uname -s":
-            return subprocess.CompletedProcess(args, 0, b"Linux\n", b"")
-        if host == "old-host":
-            if command in {"atk config snapshot", "atk config snapshot --read-only"}:
-                return subprocess.CompletedProcess(args, 2, b"", b"")
-            if command == "atk config snapshot --help":
-                return subprocess.CompletedProcess(args, 0, b"usage: atk config snapshot", b"")
-            assert command == "atk config show"
-            return subprocess.CompletedProcess(
-                args,
-                0,
-                b"serve_host old\ncodex_fast_mode auto\nserve_sessions_codex_home old-path\nusage_reset_permissions []\n",
-                b"",
-            )
-        assert host == "new-host"
-        if command == "atk config update":
-            payload = json.loads(kwargs["input"])
-            if payload == {"action": "set", "key": "serve_host", "value": "result-unknown"}:
-                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
-            assert payload == {"action": "set", "key": "serve_host", "value": "updated"}
-            assert release_update.wait(10)
-            remote_value = "updated"
-            return subprocess.CompletedProcess(args, 0, b"", b"")
-        assert command in {"atk config snapshot", "atk config snapshot --read-only"}
-        snapshot = config.settings_snapshot(tmp_path)
-        snapshot["settings"]["serve_host"].update(effective=remote_value, saved=remote_value)
-        snapshot["codex_fast_start"] = {
-            "speed": "高速",
-            "source": "直前の成功判定",
-            "at": "2026-11-26T12:00:00+09:00",
-            "reason": "Business",
-        }
-        return subprocess.CompletedProcess(args, 0, json.dumps(snapshot).encode(), b"")
+    def update(self, host: str, payload: dict, expected: object = None) -> None:
+        current = self.snapshot(host)[0]["settings"]
+        settings_routes._check_expected(payload, expected, lambda key: current[key]["saved"])  # noqa: SLF001  # pylint: disable=protected-access
+        hold = self.holds.get((host, str(payload.get("value", payload.get("path")))))
+        if hold is not None:
+            assert hold.wait(10)
+        self.updates.append((host, payload))
+        if payload["action"] == "set":
+            self.values[host][payload["key"]] = payload["value"]
+        elif payload["action"] == "repo":
+            attributes = self.repositories.setdefault(host, {}).setdefault(payload["repo"], {})
+            attributes.update({name: payload[name] for name in ("path", "process_loop") if name in payload})
 
-    monkeypatch.setattr(settings_routes, "run_with_timeout", ssh)
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/settings")
-    expect = playwright.async_api.expect
-    status = page.locator("#settings-status")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
-    picker = page.get_by_label("設定対象ホスト")
-    fast = page.locator("#settings-fast-state")
-    await expect(fast).to_contain_text("（ローカル）: 記録なし")
-    await picker.select_option("old-host")
-    await expect(
-        page.get_by_text("SSH先のatkが旧バージョンです。設定を確認するにはSSH先のatkを更新してください。", exact=False)
-    ).to_be_visible()
-    await expect(page.get_by_text("old-host: 旧バージョンのため自動取得なし", exact=False)).to_have_count(1)
-    old = await page.request.get(screen_harness.base_url + "/api/settings?host=old-host")
-    assert old.status == 400 and (await old.json())["error"] == "SSH先のatkが旧バージョンです"
-    assert ("old-host", "atk config show") not in operations
-    response = await page.request.post(
-        screen_harness.base_url + "/api/settings?host=old-host",
-        data={"action": "set", "key": "serve_sessions_codex_home", "value": "blocked"},
-    )
-    assert response.status == 400
-    await picker.select_option("new-host")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
-    port = page.locator('[data-setting="serve_host"]')
-    await expect(port).to_contain_text("実効値: remote")
-    await expect(fast).to_contain_text("（new-host）: 前回の判定を使用")
-    await _open_setting(port)
-    await port.get_by_label("保存値").fill("updated")
-    save = port.get_by_role("button", name="保存")
-    await page.set_viewport_size({"width": 320, "height": 720})
-    await save.evaluate("(button) => button.scrollIntoView({block: 'end'})")
-    await save.click()
-    try:
-        pending = port.get_by_role("button", name="保存: 保存中")
-        await expect(pending).to_be_disabled()
-        await expect(pending).to_have_attribute("data-saving", "")
-        await expect(pending).to_be_in_viewport()
-        await expect(status).to_be_empty()
-    finally:
-        release_update.set()
-    await expect(save).to_be_enabled()
-    await expect(status).to_be_empty()
-    await expect(port).to_contain_text("実効値: updated")
-    await expect(port.get_by_role("status")).to_have_text(
-        "保存済み（このホスト）: remote → updated。反映: 次回のatk serve起動時。"
-    )
-    assert ("new-host", "atk config update") in operations
-    assert config_settings.load_config()["serve_host"] == "local"
-    await port.get_by_label("保存値").fill("result-unknown")
-    await save.evaluate("(button) => button.scrollIntoView({block: 'end'})")
-    await save.click()
-    notice = port.get_by_role("alert")
-    await expect(notice).to_contain_text("設定画面を再読み込みし、SSH先の現在の値を確認する")
-    await expect(notice).to_be_in_viewport()
-    await picker.select_option("")
-    await expect(port).to_contain_text("実行中: 127.0.0.1")
-    await expect(port).to_contain_text("次回起動: local")
-    await expect(fast).to_contain_text("（ローカル）: 記録なし")
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings_routes, "_remote_snapshot", self.snapshot)
+        monkeypatch.setattr(settings_routes, "_remote_update", self.update)
 
 
-@pytest.mark.parametrize("fails", [False, True])
-@pytest.mark.parametrize("editing", ["model", "server", "hosts"])
-@pytest.mark.asyncio(loop_scope="session")
-async def test_remote_save_result_remains_visible_while_editing_elsewhere(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, fails: bool, editing: str
-) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    config_settings.save_config({"remote_hosts": '["demo-host"]'})
-    snapshot = config.settings_snapshot(tmp_path)
-    hosts = snapshot["settings"]["remote_hosts"]
-    hosts.update(saved='["first","second"]', effective='["first","second"]')
-    release = threading.Event()
-
-    def remote_update(_host: str, _payload: dict[str, object]) -> None:
-        assert release.wait(10)
-        if fails:
-            raise ValueError(
-                "接続先の保存結果を確認できません。リモートホストでは設定の保存が続いている可能性があります。"
-                "再度保存する前に、設定画面を再読み込みして接続先の現在の値を確認してください。"
-            )
-        hosts.update(saved='["second"]', effective='["second"]')
-
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (copy.deepcopy(snapshot), None))
-    monkeypatch.setattr(settings_routes, "_remote_update", remote_update)
-    page = screen_harness.page
-    await page.set_viewport_size({"width": 320, "height": 720})
-    await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_label("設定対象ホスト").select_option("demo-host")
-    nav = page.get_by_role("combobox", name="分類", exact=True)
-    await nav.select_option(label="工程別モデル")
-    preset = page.locator('details[data-editor="preset:claude-primary"]')
-    await preset.get_by_text("claude-primary", exact=True).click()
-    await preset.get_by_role("button", name="適用").click()
-    expect = playwright.async_api.expect
-    status = page.locator("#settings-status")
-    hosts_editor = page.locator('[data-setting="remote_hosts"]')
-    try:
-        if editing == "server":
-            await nav.select_option(label="atk serve")
-            editor = page.locator('[data-setting="serve_host"]')
-            await _open_setting(editor)
-            draft = editor.get_by_label("保存値")
-            save = editor.get_by_role("button", name="保存", exact=True)
-        elif editing == "hosts":
-            await nav.select_option(label="atk serve")
-            await _open_setting(hosts_editor)
-            await expect(hosts_editor.get_by_role("button", name="firstを削除")).to_be_visible()
-            draft = hosts_editor.get_by_label("追加するホスト")
-            save = hosts_editor.get_by_role("button", name="追加", exact=True)
-        else:
-            await preset.get_by_text("claude-primary", exact=True).click()
-            editor = page.locator('[data-setting="execute_model"]')
-            await _open_setting(editor)
-            draft = editor.get_by_label("保存値")
-            save = editor.get_by_role("button", name="保存", exact=True)
-        await expect(status).to_be_empty()
-        await expect(preset.locator("button[data-saving]")).to_be_disabled()
-        await draft.fill("demo")
-        await draft.evaluate(
-            """field => {
-                const main = field.closest("main");
-                main.scrollTop += field.getBoundingClientRect().bottom - main.getBoundingClientRect().bottom + 3;
-            }"""
-        )
-        await expect(draft).to_be_in_viewport(ratio=1)
-        await expect(save).to_be_disabled()
-    finally:
-        release.set()
-    await expect(status).to_contain_text("接続先の保存結果を確認できません" if fails else "設定を保存しました。")
-    await expect(status).to_be_in_viewport(ratio=1)
-    await expect(draft).to_be_in_viewport(ratio=1)
-    if editing == "hosts" and not fails:
-        await expect(hosts_editor.get_by_role("button", name="firstを削除")).to_have_count(0)
-    await expect(draft).to_be_focused()
-    await page.keyboard.type("-continued")
-    await expect(draft).to_have_value("demo-continued")
-    await expect(save).to_be_enabled()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_remote_settings_show_cached_snapshot_and_resolve_draft_conflict(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    config_settings.save_config({"remote_hosts": '["demo-host"]'})
-    started = threading.Event()
-    update_started = threading.Event()
-    release = threading.Event()
-    snapshot = config.settings_snapshot(tmp_path)
-    snapshot["settings"]["serve_host"].update(effective="old-value", saved="old-value")
-    calls = 0
-
-    def remote_snapshot(_host: str, **_kwargs):
-        nonlocal calls
-        calls += 1
-        result = copy.deepcopy(snapshot)
-        if update_started.is_set():
-            started.set()
-            if not release.wait(timeout=10):
-                raise TimeoutError
-            result["settings"]["serve_host"].update(effective="new-value", saved="new-value")
-        return result, None
-
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
-    picker = page.get_by_label("設定対象ホスト")
-    editor = page.locator('[data-setting="serve_host"]')
-    field = editor.get_by_label("保存値")
-    expect = playwright.async_api.expect
-    await picker.select_option("demo-host")
-    await expect(field).to_have_value("old-value")
-    await picker.select_option("")
-    await expect(field).not_to_have_value("old-value")
-    start = time.monotonic()
-    update_started.set()
-    try:
-        await picker.select_option("demo-host")
-        await expect(field).to_have_value("old-value", timeout=1000)
-        assert time.monotonic() - start < 1
-        await expect(page.get_by_role("progressbar", name="設定の取得")).to_be_visible()
-        await _open_setting(editor)
-        await expect(editor.get_by_role("button", name="保存")).to_be_disabled()
-        await field.fill("my-draft")
-    finally:
-        release.set()
-    await expect(editor).to_contain_text("最新の保存値: new-value")
-    assert started.is_set()
-    await expect(field).to_have_value("my-draft")
-    await expect(editor.get_by_role("button", name="保存", exact=True)).to_be_disabled()
-    await editor.get_by_role("button", name="保存値を使う").click()
-    await expect(field).to_have_value("new-value")
-    await expect(editor.get_by_role("button", name="保存", exact=True)).to_be_enabled()
-
-
-@pytest.mark.cpu_limit(0.8, reason="複数ホストの未取得・キャッシュ・復旧を、実サーバーの読込と再取得で確認する。")
-@pytest.mark.asyncio(loop_scope="session")
-async def test_remote_settings_failure_keeps_cache_read_only_and_can_retry(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    config_settings.save_config({"remote_hosts": '["cached-host", "uncached-host"]'})
-    snapshot = config.settings_snapshot(tmp_path)
-    snapshot["settings"]["serve_host"].update(effective="cached-value", saved="cached-value")
-    failures: dict[str, str] = {"uncached-host": "SSH先で設定を取得できません"}
-    calls: list[str] = []
-
-    def remote_snapshot(host: str, **_kwargs):
-        calls.append(host)
-        if host in failures:
-            raise ValueError(failures[host])
-        return copy.deepcopy(snapshot), None
-
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/settings")
-    status = page.locator("#settings-status")
-    picker = page.get_by_label("設定対象ホスト")
-    editor = page.locator('[data-setting="serve_host"]')
-    field = editor.get_by_label("保存値")
-    expect = playwright.async_api.expect
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
-    await picker.select_option("uncached-host")
-    await expect(page.locator("#update-status")).to_contain_text("uncached-hostの設定を取得できません。")
-    fast = page.locator("#settings-fast-state")
-    await expect(fast).to_contain_text("（uncached-host）: 取得できませんでした")
-    await expect(editor).to_have_count(0)
-    await expect(page.locator("#update-status").get_by_role("button", name="再取得")).to_be_enabled()
-
-    del failures["uncached-host"]
-    await page.locator("#update-status").get_by_role("button", name="再取得").click()
-    await expect(fast).to_contain_text("（uncached-host）: 記録なし")
-    await picker.select_option("cached-host")
-    await expect(field).to_have_value("cached-value")
-    await picker.select_option("")
-    await expect(field).not_to_have_value("cached-value")
-    error = "SSH先で設定を非昇格で取得できません。接続先でユーザーがログオンしていることを確認してください"
-    failures["cached-host"] = error
-    await picker.select_option("cached-host")
-    await expect(page.locator("#update-status")).to_contain_text("cached-hostの設定を取得できません。")
-    await expect(status).to_contain_text("前回取得した設定を表示中。保存するには再取得してください。")
-    await expect(fast).to_contain_text("記録なし（前回取得）")
-    await expect(field).to_have_value("cached-value")
-    await _open_setting(editor)
-    await expect(editor.get_by_role("button", name="保存", exact=True)).to_be_disabled()
-
-    del failures["cached-host"]
-    snapshot["settings"]["serve_host"].update(effective="recovered-value", saved="recovered-value")
-    await page.locator("#update-status").get_by_role("button", name="再取得").click()
-    await expect(field).to_have_value("recovered-value")
-    await expect(editor.get_by_role("button", name="保存", exact=True)).to_be_enabled()
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_saved_settings_are_not_reported_as_failed_when_readback_fails(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _remotes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]) -> _FakeRemotes:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    config_settings.save_config({"serve_port": "54001"})
-    saved = False
-
-    async def settings(route: playwright.async_api.Route) -> None:
-        nonlocal saved
-        if route.request.method == "POST":
-            response = await route.fetch()
-            saved = response.ok
-            await route.fulfill(response=response)
-        elif saved:
-            await route.fulfill(status=503, json={"error": "設定を取得できません。"})
-        else:
-            await route.continue_()
-
-    page = screen_harness.page
-    await page.route("**/api/settings**", settings)
-    await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
-    port = page.locator('[data-setting="serve_port"]')
-    await _open_setting(port)
-    field = port.get_by_label("保存値")
-    await field.fill("54002")
-    await port.get_by_role("button", name="保存", exact=True).click()
-    expect = playwright.async_api.expect
-    await expect(port.get_by_role("alert")).to_contain_text("保存済みです。最新の値を取得できなかった")
-    await expect(field).to_have_value("54002")
-    assert config_settings.load_config()["serve_port"] == "54002"
+    config_settings.save_config({"remote_hosts": json.dumps(list(names)), "serve_host": "local-host"})
+    remotes = _FakeRemotes(config.settings_snapshot(tmp_path), {name: {"serve_host": f"{name}-host"} for name in names})
+    remotes.install(monkeypatch)
+    return remotes
 
 
+async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        await page.screenshot(path=pathlib.Path(directory) / f"{name}.png")
+
+
+@pytest.mark.cpu_limit(1.5, reason="3ホストの入力欄の並びと、1回の保存操作での振り分けを実サーバーとブラウザーで確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_selected_legacy_host_explanation_survives_an_unrelated_connection_failure(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+async def test_all_hosts_are_listed_in_one_item_and_saved_together(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("offline", "legacy"))
-
-    def snapshot(host, *, read_only):
-        assert read_only
-        if host == "legacy":
-            raise settings_routes._ReadOnlyUnsupported  # noqa: SLF001  # pylint: disable=protected-access
-        raise OSError("SSH unavailable")
-
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    remotes = _remotes(tmp_path, monkeypatch, ("alpha", "beta"))
     page = screen_harness.page
-    expect = playwright.async_api.expect
-    await page.clock.install()
+    await page.set_viewport_size({"width": 1280, "height": 900})
     await page.goto(screen_harness.base_url + "/settings")
-    picker = page.get_by_label("設定対象ホスト")
-    update = page.locator("#update-status")
-    status = page.locator("#settings-status")
-    await expect(picker.locator('option[value="legacy"]')).to_have_count(1)
-    await page.clock.fast_forward(30_000)
-    await expect(update).to_contain_text("offline")
-    await picker.select_option("legacy")
-    await expect(status).to_contain_text("SSH先のatkが旧バージョンです。設定を確認するにはSSH先のatkを更新してください。")
-    await expect(update).to_be_visible()
-    await picker.select_option("")
-    await expect(status).to_be_empty()
+    expect = playwright.async_api.expect
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    item = page.locator('[data-setting="serve_host"]')
+    summary = item.locator(":scope > summary")
+    await expect(summary).to_contain_text("ローカル: 127.0.0.1（次回起動: local-host） · alpha: alpha-host · beta: beta-host")
+    await _screenshot(page, "settings-closed")
+    await _open_setting(item)
+    rows = item.locator("[data-host]")
+    assert await rows.evaluate_all("rows => rows.map(row => row.dataset.host)") == ["", "alpha", "beta"]
+    await item.get_by_label("ローカル").fill("local-new")
+    await item.get_by_label("alpha").fill("alpha-new")
+    await item.get_by_label("beta").fill("beta-new")
+    await expect(item.locator(".settings-draft-state")).to_be_visible()
+    await _screenshot(page, "settings-host-item-open")
+    await item.get_by_role("button", name="保存", exact=True).click()
+    for host, before, after in (
+        ("", "local-host", "local-new"),
+        ("alpha", "alpha-host", "alpha-new"),
+        ("beta", "beta-host", "beta-new"),
+    ):
+        result = item.locator(f'[data-host="{host}"] [data-row-result]')
+        await expect(result).to_contain_text(f"保存しました（{before} → {after}）。反映: ")
+    await expect(item.locator(".settings-draft-state")).to_be_hidden()
+    assert config_settings.load_config()["serve_host"] == "local-new"
+    assert sorted(remotes.updates, key=lambda update: update[0]) == [
+        ("alpha", {"action": "set", "key": "serve_host", "value": "alpha-new"}),
+        ("beta", {"action": "set", "key": "serve_host", "value": "beta-new"}),
+    ]
+    await expect(summary).to_contain_text("alpha: alpha-new · beta: beta-new")
+
+
+@pytest.mark.cpu_limit(1.5, reason="保存中の操作の継続と、同じ項目への続けた保存の順序を実サーバーとブラウザーで確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
+    first = threading.Event()
+    remotes.holds[("alpha", "first")] = first
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    item = page.locator('[data-setting="serve_host"]')
+    row = item.locator('[data-host="alpha"]')
+    field = item.get_by_label("alpha")
+    save = item.get_by_role("button", name="保存", exact=True)
+    try:
+        await _open_setting(item)
+        await field.fill("first")
+        await save.click()
+        await expect(row).to_have_attribute("data-saving", "")
+        await expect(row.locator("[data-row-result]")).to_have_text("保存中")
+        await expect(item.locator('[data-host=""]')).not_to_have_attribute("data-saving", "")
+        await _screenshot(page, "settings-saving")
+        port = page.locator('[data-setting="serve_port"]')
+        await _open_setting(port)
+        await port.get_by_label("ローカル").fill("54003")
+        await port.get_by_role("button", name="保存", exact=True).click()
+        await expect(port.locator('[data-host=""] [data-row-result]')).to_contain_text("保存しました")
+        await item.locator(":scope > summary").click()
+        await expect(item).not_to_have_attribute("open", "")
+        await _open_setting(item)
+        await expect(field).to_be_editable()
+        await field.fill("second")
+        await save.click()
+        await expect(row).to_have_attribute("data-saving", "")
+    finally:
+        first.set()
+    await expect(row.locator("[data-row-result]")).to_have_text("保存しました（first → second）。反映: 次回のatk serve起動時。")
+    await expect(field).to_have_value("second")
+    await expect(row).not_to_have_attribute("data-saving", "")
+    assert [payload["value"] for host, payload in remotes.updates if host == "alpha"] == ["first", "second"]
+    assert config_settings.load_config()["serve_port"] == "54003"
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_shared_comparison_names_only_differing_settings(screen_harness: _ScreenHarness) -> None:
+async def test_an_older_failed_save_does_not_replace_the_newer_input(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
+    release = threading.Event()
+    real_update = remotes.update
+
+    def update(host: str, payload: dict, expected: object = None) -> None:
+        if payload.get("value") == "broken":
+            assert release.wait(10)
+            raise ValueError("SSH先のatkが設定を保存できませんでした")
+        real_update(host, payload, expected)
+
+    monkeypatch.setattr(settings_routes, "_remote_update", update)
     page = screen_harness.page
-
-    async def settings(route: playwright.async_api.Route) -> None:
-        response = await route.fetch()
-        snapshot = await response.json()
-        snapshot["shared_identity"] = "same"
-        shared_keys = {"execute_model", "review_model", "chores_model"}
-        for key in shared_keys:
-            snapshot["settings"][key].update(saved="local", shared=True, migration_pending=False)
-        peer_values = {key: {"saved": "remote" if key != "chores_model" else "local", "shared": True} for key in shared_keys}
-        snapshot["comparison"] = {
-            "alpha": {"state": "ready", "shared_identity": "same", "settings": peer_values},
-            "beta": {"state": "ready", "shared_identity": "other", "settings": peer_values},
-            "gamma": {"state": "legacy", "settings": {}},
-        }
-        await route.fulfill(response=response, json=snapshot)
-
-    await page.route("**/api/settings", settings)
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_text("ホスト別の設定を比較", exact=True).click()
-    summary = page.locator("#settings-shared")
     expect = playwright.async_api.expect
-    await expect(summary).to_contain_text("alpha: 共有値に差あり")
-    await expect(summary).to_contain_text("execute_model")
-    await expect(summary).to_contain_text("review_model")
-    await expect(summary).not_to_contain_text("chores_model")
-    await expect(summary).to_contain_text("beta: 共有先の一致は未確認")
-    await expect(summary).to_contain_text("gamma: 旧バージョンのため自動取得なし")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    item = page.locator('[data-setting="serve_host"]')
+    row = item.locator('[data-host="alpha"]')
+    field = item.get_by_label("alpha")
+    save = item.get_by_role("button", name="保存", exact=True)
+    await _open_setting(item)
+    try:
+        await field.fill("broken")
+        await save.click()
+        await expect(row).to_have_attribute("data-saving", "")
+        await field.fill("fixed")
+        await save.click()
+    finally:
+        release.set()
+    await expect(row.locator("[data-row-result]")).to_have_text(
+        "保存しました（alpha-host → fixed）。反映: 次回のatk serve起動時。"
+    )
+    await expect(row.get_by_role("alert")).to_have_count(0)
+    await expect(field).to_have_value("fixed")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remotes = _remotes(tmp_path, monkeypatch, ("alpha", "offline", "legacy"))
+    remotes.failures["offline"] = settings_routes.WebInputError(
+        "SSH先に接続できません", next_action="接続先とSSHの接続を確認する"
+    )
+    remotes.failures["legacy"] = settings_routes._ReadOnlyUnsupported()  # noqa: SLF001  # pylint: disable=protected-access
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
+    item = page.locator('[data-setting="serve_host"]')
+    await _open_setting(item)
+    offline = item.locator('[data-host="offline"]')
+    await expect(offline).to_contain_text("SSH先に接続できません。接続先とSSHの接続を確認する")
+    await expect(offline.get_by_role("button", name="再取得")).to_be_visible()
+    await expect(item.locator('[data-host="legacy"]')).to_contain_text("SSH先のatkが旧バージョンのため取得できません")
+    await expect(item.locator('[data-host="offline"] input')).to_have_count(0)
+    await _screenshot(page, "settings-unreachable-host")
+    await item.get_by_label("alpha").fill("alpha-new")
+    await item.get_by_role("button", name="保存", exact=True).click()
+    await expect(item.locator('[data-host="alpha"] [data-row-result]')).to_contain_text("保存しました")
+    del remotes.failures["offline"]
+    await offline.get_by_role("button", name="再取得").click()
+    await expect(item.get_by_label("offline")).to_have_value("offline-host")
+
+
+@pytest.mark.cpu_limit(1.5, reason="リポジトリの共通属性とホスト別の属性を、実サーバーで保存先へ振り分けて確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repository_separates_shared_and_per_host_attributes(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = "github.com/example/project"
+    remotes = _remotes(tmp_path, monkeypatch, ("alpha",))
+    config.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "deny"})
+    remotes.local = config.settings_snapshot(tmp_path)
+    remotes.repositories["alpha"] = {repo: {"edit": "deny", "path": "/srv/alpha-clone", "process_loop": False}}
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 1280, "height": 900})
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
+    item = page.locator(f'[data-repository="{repo}"]')
+    await _open_setting(item)
+    shared = item.get_by_role("group", name="共通")
+    await expect(shared.get_by_label("編集可否")).to_have_value("deny")
+    await expect(shared.get_by_label("ワークツリー")).to_have_count(0)
+    hosts = item.get_by_role("table", name="ホストごと")
+    await expect(hosts.get_by_role("row")).to_have_count(3)
+    await expect(hosts.get_by_label("ローカルのワークツリー")).to_have_value("")
+    await expect(hosts.get_by_label("alphaのワークツリー")).to_have_value("/srv/alpha-clone")
+    await expect(item.get_by_label("編集可否")).to_have_count(1)
+    await shared.get_by_label("編集可否").select_option("awi")
+    await hosts.get_by_label("alphaのワークツリー").fill("/srv/alpha-new")
+    await hosts.get_by_label("alphaのprocess-loopの対象").select_option("true")
+    await _screenshot(page, "settings-repository")
+    await item.get_by_role("button", name="保存", exact=True).click()
+    await expect(shared.locator("[data-row-result]")).to_have_text("保存しました。")
+    await expect(hosts.locator('[data-host="alpha"] [data-row-result]')).to_have_text("保存しました。")
+    assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
+    assert remotes.updates == [
+        ("alpha", {"action": "repo", "operation": "set", "repo": repo, "path": "/srv/alpha-new", "process_loop": True})
+    ]
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.asyncio(loop_scope="session")
+async def test_closed_items_are_one_line_and_removed_displays_are_absent(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    _remotes(tmp_path, monkeypatch, ("alpha",))
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/settings")
+    expect = playwright.async_api.expect
+    settings = page.locator("#screen-settings")
+    await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
+    for text in ("ホスト別の設定を比較", "Codexの起動時判定", "設定対象ホスト", "全ホスト共通", "このホストだけ（"):
+        await expect(settings.get_by_text(text)).to_have_count(0)
+    heights: list[float] = []
+    for title in ("工程別モデル", "接続・資格情報", "週次・自動実行"):
+        if width < 600:
+            await page.locator("#settings-group-picker").select_option(label=title)
+        else:
+            await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
+        summaries = page.locator("#settings-content details.settings-row:visible:not([open]) > summary")
+        heights += await summaries.evaluate_all("items => items.map(item => item.getBoundingClientRect().height)")
+        descriptions = page.locator("#settings-content details.settings-row:visible .setting-description")
+        assert await descriptions.evaluate_all("items => items.filter(item => item.checkVisibility()).length") == 0
+    assert heights and max(heights) - min(heights) < 1
+    item = page.locator('[data-setting="orchestrate_model"]')
+    await page.locator("#settings-search").fill("orchestrate_model")
+    await _open_setting(item)
+    await expect(item.locator(".setting-description")).to_be_visible()

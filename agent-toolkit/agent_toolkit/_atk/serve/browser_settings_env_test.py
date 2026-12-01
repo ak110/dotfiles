@@ -38,11 +38,11 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
     page.on("response", record)
     await page.goto(screen_harness.base_url + "/settings")
     await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・資格情報", exact=True).click()
-    row = page.locator('[data-scope="host"] [data-setting="claude_payg_env"]')
+    row = page.locator('[data-setting="claude_payg_env"]')
     expect = playwright.async_api.expect
     await expect(row.locator(":scope > summary strong")).to_have_text("claude_payg_env")
     await _open_setting(row)
-    field = row.get_by_label("保存値")
+    field = row.get_by_label("ローカル")
     await expect(field).to_have_value(
         "ANTHROPIC_API_KEY=[REDACTED]\nANTHROPIC_BASE_URL=https://example.invalid\nAWS_REGION=us-east-1"
     )
@@ -50,7 +50,7 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
     await expect(row.get_by_text(str(config_env.path()), exact=False)).to_be_visible()
     await field.fill((await field.input_value()).replace("us-east-1", "eu-west-1"))
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator("[data-settings-result]")).to_contain_text("保存済み")
+    await expect(row.locator("[data-row-result]")).to_contain_text("保存しました")
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env"))["ANTHROPIC_API_KEY"] == "fixture-private"
     await page.reload()
     await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・資格情報", exact=True).click()
@@ -64,7 +64,7 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env"))["ANTHROPIC_API_KEY"] == "fixture-replaced"
     await field.fill("AWS_REGION=eu-west-1")
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator("[data-settings-result]")).to_contain_text("保存済み")
+    await expect(row.locator("[data-row-result]")).to_contain_text("保存しました")
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env")) == {"AWS_REGION": "eu-west-1"}
     assert env_values.parse(config_settings.load_config()["claude_payg_env"]) == {"AWS_REGION": "eu-west-1"}
     assert "fixture-private" not in json.dumps(responses) and "fixture-replaced" not in json.dumps(responses)

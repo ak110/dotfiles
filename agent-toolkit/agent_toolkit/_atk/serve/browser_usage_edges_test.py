@@ -263,15 +263,12 @@ async def test_settings_link_opens_the_local_usage_screen(
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
-    picker = page.get_by_label("設定対象ホスト")
-    await picker.select_option("fixture-remote")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("利用枠", exact=True).click()
-    await expect(picker).to_have_value("fixture-remote")
     settings = page.locator("#screen-settings")
     await expect(settings).not_to_contain_text("fixture-remote-window")
     navigation_started = time.monotonic()
     await settings.get_by_role("link", name="利用枠の使用率とリセット権を見る").click()
     usage = page.locator("#screen-usage")
-    await expect(usage.get_by_role("checkbox", name="リセット権を自動で使う")).to_be_enabled()
+    await expect(usage.get_by_role("checkbox", name="手動リセットを推奨する")).to_be_enabled()
     await expect(usage).not_to_contain_text("fixture-remote-window")
     request.node.user_properties.append(("usage_settings_navigation_seconds", time.monotonic() - navigation_started))

@@ -312,24 +312,15 @@ body[data-screen="agents"] {
   flex: 1;
   overflow: auto;
 }
-.settings-search,
-.settings-toolbar,
-.settings-host-details {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
 .settings-page-toolbar { margin-block-end: var(--space-3); }
-.settings-search { min-inline-size: 0; }
-.settings-search input { inline-size: min(100%, 20rem); }
-.settings-toolbar, .settings-search { align-items: start; flex-direction: column; gap: var(--space-1); }
-.settings-host-details {
-  align-items: baseline;
-  margin-block-end: var(--space-1);
+.settings-search {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--space-1);
+  min-inline-size: 0;
 }
-.settings-host-details > p { margin: 0; }
-.settings-host-details summary { cursor: pointer; color: var(--color-secondary-text); font-size: var(--font-size-secondary); }
+.settings-search input { inline-size: min(100%, 20rem); }
 @media (max-width: 48rem) {
   .settings-page-toolbar { column-gap: var(--space-3); }
   .settings-search { flex-basis: 100%; }
@@ -344,8 +335,6 @@ body[data-screen="agents"] {
   border-radius: 0;
   background: var(--color-primary-quiet);
 }
-.settings-host-details > details { min-inline-size: 0; }
-.settings-host-details > details[open] { inline-size: 100%; }
 #settings-status:empty,
 #settings-content [role="alert"]:empty {
   display: none;
@@ -391,15 +380,6 @@ body[data-screen="agents"] {
 #settings-content > section > a {
   font-size: var(--font-size-secondary);
 }
-#settings-content > section > details { margin-block-start: var(--space-3); }
-#settings-content [data-editor]:not(section) {
-  border-block-start: 1px solid var(--color-border);
-  padding-block: var(--space-4);
-}
-#settings-content .settings-format {
-  color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
-}
 .permission-caption, .permission-actions { margin-block: var(--space-2); }
 .permission-actions {
   display: flex;
@@ -407,23 +387,6 @@ body[data-screen="agents"] {
   align-items: center;
   gap: var(--space-2);
 }
-#settings-content .setting-name {
-  margin: 0;
-  font-size: var(--font-size-base);
-  font-weight: var(--weight-label);
-}
-#settings-content .settings-scope {
-  margin-block-start: var(--space-4);
-}
-#settings-content .settings-scope-heading {
-  padding: var(--space-row);
-  background: var(--color-background);
-}
-#settings-content [data-setting] p {
-  margin-block: var(--space-2);
-}
-#settings-content .setting-effective strong { font-weight: var(--weight-label); }
-#settings-content .setting-effective .secondary-text { margin-inline-start: var(--space-1); }
 #settings-content .setting-description { max-inline-size: 52ch; }
 .settings-field:not([hidden]) {
   display: grid;
@@ -432,15 +395,10 @@ body[data-screen="agents"] {
   gap: var(--space-1);
   margin-block: var(--space-2);
 }
-#settings-host,
 #settings-app :is(input, select, textarea) {
   font: inherit;
   box-sizing: border-box;
   max-inline-size: 100%;
-}
-#settings-host {
-  field-sizing: content;
-  min-inline-size: min(12ch, 100%);
 }
 #settings-app :is(input, select, textarea) {
   scroll-margin-block: var(--space-1);
@@ -455,11 +413,6 @@ body[data-screen="agents"] {
   .settings-layout {
     grid-template-columns: minmax(11rem, 0.23fr) minmax(0, 1fr);
   }
-  .settings-row:not([hidden]) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
-    gap: var(--space-5);
-  }
   #settings-nav {
     position: sticky;
     inset-block-start: 0;
@@ -468,40 +421,6 @@ body[data-screen="agents"] {
   #settings-group-links { flex-direction: column; }
 }
 
-#settings-shared {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  overflow-wrap: anywhere;
-  margin-block-end: var(--space-4);
-}
-#settings-shared:empty { display: none; }
-#settings-shared > p { margin: 0; }
-#settings-comparison table { width: 100%; table-layout: fixed; overflow-wrap: anywhere; }
-#settings-comparison .comparison-host { display: none; }
-#settings-comparison .form-actions { margin-block-start: var(--space-2); }
-#settings-content [data-unsaved] .setting-name::after {
-  content: "未保存";
-  margin-inline-start: var(--space-2);
-  color: var(--color-warning);
-  font-size: var(--font-size-secondary);
-}
-#settings-comparison th { text-align: start; background: var(--color-surface); padding: var(--space-2); }
-#settings-comparison td {
-  overflow-wrap: anywhere;
-  padding: var(--space-2);
-  border-block-end: 1px solid var(--color-border);
-}
-@media (max-width: 48rem) {
-  #settings-comparison thead { display: none; }
-  #settings-comparison tr { display: grid; margin-block: var(--space-2); }
-  #settings-comparison .comparison-host { display: block; color: var(--color-secondary-text); }
-}
-#settings-comparison .settings-different { background: var(--color-primary-quiet); }
-#settings-compare { scroll-margin-block-start: var(--space-3); }
-#settings-compare > summary { font-size: var(--font-size-base); }
-#settings-compare > summary + div { margin-block-start: var(--space-2); }
-#settings-comparison [data-different] th { color: var(--color-primary); }
 
 #screen-sessions .reading-toolbar[hidden] { display: none; }
 #screen-sessions .reading-toolbar {

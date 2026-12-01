@@ -80,6 +80,31 @@ class _ReadOnlyUnsupported(Exception):
     pass
 
 
+class _SettingConflict(Exception):
+    def __init__(self, latest: str) -> None:
+        super().__init__(f"保存値が他で変更されました。最新の保存値: {latest or '未指定'}")
+
+
+def _check_expected(payload: dict[str, typing.Any], expected: typing.Any, saved: typing.Callable[[str], typing.Any]) -> None:
+    """画面が表示した保存値と現在の保存値が異なれば、別の主体の変更を上書きせず保存を拒む。  pyfltr: allow-comment"""
+    key = payload.get("key")
+    if payload.get("action") != "set" or not isinstance(expected, str) or not isinstance(key, str):
+        return
+    latest = saved(key)
+    if latest is not None and latest != expected:
+        raise _SettingConflict(str(latest))
+
+
+def _read_failure_reason(error: Exception) -> str:
+    if isinstance(error, WebInputError):
+        return f"{error.reason}。{error.next_action}"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "SSH先が時間内に応答しませんでした。接続先の状態を確認してください"
+    if isinstance(error, OSError):
+        return "SSHを実行できません。ローカルのsshの導入を確認してください"
+    return str(error) or "設定を取得できません"
+
+
 def _remote_snapshot(
     host: str, *, read_only: bool = False, observe_usage: bool = False
 ) -> tuple[dict[str, typing.Any], _ConfigRunner]:
@@ -141,8 +166,9 @@ def _remote_snapshot(
     return {"legacy": True, "settings": settings, "paths": paths}, runner
 
 
-def _remote_update(host: str, payload: dict[str, typing.Any]) -> None:
+def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.Any = None) -> None:
     snapshot, runner = _remote_snapshot(host)
+    _check_expected(payload, expected, lambda key: snapshot["settings"].get(key, {}).get("saved"))
     action = payload.get("action")
     if action in ("set", "temporary", "array-add", "array-remove"):
         key = config.operation_text(payload, "key")
@@ -190,27 +216,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     unsupported: set[str] = set()
     errors: dict[str, str] = {}
 
-    def comparison(hosts: tuple[str, ...]) -> dict[str, typing.Any]:
-        return {
-            name: {
-                "state": "legacy"
-                if name in unsupported
-                else "error"
-                if name in errors
-                else "ready"
-                if name in snapshots
-                else "pending",
-                "shared_identity": snapshots.get(name, {}).get("shared_identity"),
-                "provider_warnings": snapshots.get(name, {}).get("provider_warnings", []),
-                "settings": {
-                    key: {field: item.get(field) for field in ("saved", "shared")}
-                    for key, item in snapshots.get(name, {}).get("settings", {}).items()
-                    if isinstance(item, dict)
-                },
-            }
-            for name in hosts
-        }
-
     def remember_snapshot(host: str, snapshot: dict[str, typing.Any]) -> None:
         snapshot["fetched_at"] = datetime.datetime.now(datetime.UTC).isoformat()
         snapshots[host] = snapshot
@@ -223,8 +228,6 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                 **status,
                 "hosts": hosts,
                 "automatic_errors": {key: errors[key] for key in hosts if key in errors},
-                "automatic_unsupported": sorted(unsupported.intersection(hosts)),
-                "comparison": comparison(hosts),
             }
         )
 
@@ -238,8 +241,8 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             except _ReadOnlyUnsupported:
                 unsupported.add(host)
                 errors.pop(host, None)
-            except ValueError, TypeError, OSError, subprocess.TimeoutExpired, WebInputError:
-                errors[host] = "自動取得に失敗しました"
+            except (ValueError, TypeError, OSError, subprocess.TimeoutExpired, WebInputError) as error:
+                errors[host] = _read_failure_reason(error)
             else:
                 unsupported.discard(host)
                 remember_snapshot(host, snapshot)
@@ -374,28 +377,27 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             *config_settings.RETIRED_RESET_KEYS,
         ):
             raise WebInputError("設定画面ではリセット設定を変更できません", next_action="利用枠画面から変更する")
+        expected = payload.pop("expected", None)
         try:
             host = await asyncio.to_thread(_request_host)
-            revision = payload.pop("settings_revision", None)
-            if host and revision is not None and host in pending:
-                return _stale_write()
             async with locks.setdefault(host, asyncio.Lock()):
                 if host:
-                    if revision is not None and (
-                        revision != snapshots.get(host, {}).get("fetched_at") or host in errors or host in unsupported
-                    ):
-                        return _stale_write()
                     # 失敗時も遠隔で変更が行われたか分からないため、保存前の値を再利用しない。 pyfltr: allow-comment
                     snapshots.pop(host, None)
-                    await asyncio.to_thread(_remote_update, host, payload)
+                    await asyncio.to_thread(_remote_update, host, payload, expected)
                 else:
+                    await asyncio.to_thread(_check_expected, payload, expected, _local_saved_value)
                     await asyncio.to_thread(config.update_settings, payload)
+        except _SettingConflict as error:
+            response = json_no_store(
+                {"error": str(error), "next_action": "最新の値を確かめ、入力した値で上書きするならもう一度保存する"}
+            )
+            response.status_code = 409
+            return response
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
             raise web_input_error_from(error, next_action="説明で受理される値を確認し、入力を直して保存する") from error
         return json_no_store({"saved": True})
 
 
-def _stale_write() -> quart.Response:
-    response = json_no_store({"error": "最新の設定を取得し直してから保存してください"})
-    response.status_code = 409
-    return response
+def _local_saved_value(key: str) -> str | None:
+    return config.saved_setting_value(key) if key in config_settings.MUTABLE_KEY_DEFAULTS else None

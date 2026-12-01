@@ -163,7 +163,7 @@ async def test_generic_settings_api_never_writes_reset_settings(screen_harness: 
     calls = []
     monkeypatch.setattr(config, "update_settings", lambda payload: calls.append(("local", payload)))
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda **_kwargs: ("old-host",))
-    monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: calls.append((host, payload)))
+    monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload, *_: calls.append((host, payload)))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/usage")
     url = "/api/settings?host=old-host" if remote else "/api/settings"
