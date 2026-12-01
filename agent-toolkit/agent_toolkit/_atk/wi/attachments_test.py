@@ -66,24 +66,58 @@ def test_attachments_sync_and_remove(
     assert not git.git_output(second, "status", "--porcelain")
 
 
-@pytest.mark.parametrize(
-    ("key", "sizes"),
-    [
-        ("wi_attachment_file_mib", [_MIB + 1]),
-        ("wi_attachment_item_mib", [1, _MIB]),
-        ("wi_attachment_total_mib", [1, _MIB]),
-    ],
-)
-def test_rejects_over_limit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, key: str, sizes: list[int]) -> None:
-    monkeypatch.setenv(config_settings.config_env_name(key), "1")
+def _sources(directory: pathlib.Path, sizes: list[int]) -> list[pathlib.Path]:
     sources = []
     for i, size in enumerate(sizes):
-        source = tmp_path / f"log{i}.txt"
+        source = directory / f"log{i}.txt"
         source.write_bytes(b"x" * size)
         sources.append(source)
-    with pytest.raises(ValueError, match=key):
-        attachments._add(tmp_path, _NAME, sources)  # noqa: SLF001
-    assert not (tmp_path / "attachments").exists()
+    return sources
+
+
+def _prepare(notes: pathlib.Path, *, existing: int, accumulated: int) -> pathlib.Path:
+    folder = notes / "attachments" / _NAME.removesuffix(".md")
+    folder.mkdir(parents=True)
+    if existing:
+        with (folder / "existing.bin").open("wb") as file:
+            file.truncate(existing)
+    counter = folder.parent / "cumulative-bytes"
+    counter.write_text(f"{accumulated} {'0' * 32}\n", encoding="ascii")
+    return counter
+
+
+@pytest.fixture(name="retired_limit_keys")
+def _retired_limit_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("wi_attachment_file_mib", "wi_attachment_item_mib", "wi_attachment_total_mib"):
+        monkeypatch.setenv(config_settings.config_env_name(key), "1")
+
+
+@pytest.mark.usefixtures("retired_limit_keys")
+@pytest.mark.parametrize(
+    ("label", "limit_mib", "existing", "accumulated", "sizes"),
+    [
+        ("1ファイル", 5, 0, 0, [5 * _MIB + 1]),
+        ("1件のWIの合計", 20, 20 * _MIB - 1, 0, [2]),
+        ("全WIの累計", 500, 0, 500 * _MIB - 1, [2]),
+    ],
+)
+def test_rejects_over_fixed_limit(
+    tmp_path: pathlib.Path, label: str, limit_mib: int, existing: int, accumulated: int, sizes: list[int]
+) -> None:
+    counter = _prepare(tmp_path, existing=existing, accumulated=accumulated)
+    with pytest.raises(ValueError, match=f"添付の上限超過（{label}、.*、上限: {limit_mib * _MIB}バイト）") as raised:
+        attachments._add(tmp_path, _NAME, _sources(tmp_path, sizes))  # noqa: SLF001
+    assert "atk config" not in str(raised.value)
+    assert [path.name for path in attachments.paths(tmp_path, _NAME)] == (["existing.bin"] if existing else [])
+    assert counter.read_text(encoding="ascii").split()[0] == str(accumulated)
+
+
+@pytest.mark.usefixtures("retired_limit_keys")
+def test_accepts_up_to_fixed_limit(tmp_path: pathlib.Path) -> None:
+    counter = _prepare(tmp_path, existing=20 * _MIB - 1, accumulated=500 * _MIB - 1)
+    written = attachments._add(tmp_path, _NAME, _sources(tmp_path, [1]))  # noqa: SLF001
+    assert [path.name for path in written] == ["log0.txt", "cumulative-bytes"]
+    assert counter.read_text(encoding="ascii").split()[0] == str(500 * _MIB)
 
 
 def test_rejects_secret(tmp_path: pathlib.Path) -> None:

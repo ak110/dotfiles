@@ -97,7 +97,6 @@ def test_every_mutable_key_has_one_storage() -> None:
         "codex_payg_provider",
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
-        "claude_worker_quota_guard",
         "claude_code_mode",
     } <= config_settings.SHARED_SETTING_KEYS
 

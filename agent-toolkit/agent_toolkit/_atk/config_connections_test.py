@@ -28,7 +28,6 @@ def test_connection_keys_show_get_set_and_validate(tmp_path, capsys):
         "codex_payg_provider": "",
         "claude_payg_weekly_budget_usd": "0",
         "codex_payg_weekly_budget_usd": "0",
-        "claude_worker_quota_guard": "true",
         "claude_code_mode": "true",
     }
     assert not config_module.connections_configured("claude")
@@ -37,7 +36,6 @@ def test_connection_keys_show_get_set_and_validate(tmp_path, capsys):
         ("codex_payg_provider", "my-payg", "my-payg"),
         ("claude_payg_weekly_budget_usd", "25.5", "25.5"),
         ("codex_payg_weekly_budget_usd", "unlimited", "unlimited"),
-        ("claude_worker_quota_guard", "false", "false"),
         ("claude_code_mode", "false", "false"),
     ):
         assert _main(tmp_path, "config", "set", key, value) == 0
@@ -50,7 +48,6 @@ def test_connection_keys_show_get_set_and_validate(tmp_path, capsys):
         ("claude_payg_weekly_budget_usd", ""),
         ("codex_payg_weekly_budget_usd", "-1"),
         ("claude_payg_weekly_budget_usd", "abc"),
-        ("claude_worker_quota_guard", "maybe"),
         ("claude_code_mode", "yes"),
         ("codex_payg_provider", "my payg"),
     ):
@@ -70,6 +67,13 @@ def test_connection_keys_show_get_set_and_validate(tmp_path, capsys):
         "codex_auto_reset",
         "codex_credits_provider",
         "usage_reset_permissions",
+        "claude_worker_quota_guard",
+        "serve_web_push",
+        "serve_web_push_details",
+        "serve_plans_root",
+        "wi_attachment_file_mib",
+        "wi_attachment_item_mib",
+        "wi_attachment_total_mib",
         "unknown_custom_key",
     ),
 )
@@ -80,6 +84,7 @@ def test_unknown_and_removed_keys_are_ignored_when_loading(tmp_path, capsys, key
         assert key in err
     _write_config(tmp_path, {key: "value"})
     assert _main(tmp_path, "config", "show") == 0
+    assert key not in [line.split(" ", 1)[0] for line in capsys.readouterr().out.splitlines()]
     shared = tmp_path / "atk-config.json"
     shared.write_text(json.dumps({key: "value", "execute_model": "codex:sol/high"}), encoding="utf-8")
     assert config_settings.load_shared_settings(shared) == {"execute_model": "codex:sol/high"}

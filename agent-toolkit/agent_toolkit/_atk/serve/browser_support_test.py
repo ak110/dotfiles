@@ -17,7 +17,6 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_settings, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, entry_index, timings, wi_operations
@@ -553,8 +552,6 @@ def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]
     serve = config.resolve_config(host="127.0.0.1", port=port)
     if serve.plans.remote_hosts or serve.sessions.remote_hosts:
         raise ValueError("ブラウザー検証の計画・会話にはリモートを設定しない")
-    if atk_config.resolve_mutable_setting("serve_web_push") == "true":
-        raise ValueError("ブラウザーの手動検証ではWeb Pushを無効にする")
     roots = (
         {"計画": Path(serve.plans.root).expanduser()}
         if serve.plans.root

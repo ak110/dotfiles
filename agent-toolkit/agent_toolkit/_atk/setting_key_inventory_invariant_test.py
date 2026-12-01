@@ -19,10 +19,6 @@ _SETTING_USES = {
     "claude_auto_reset": ("config_usageの手動リセット推奨", "登録在庫と対象枠を確認して手動操作の案内を出す"),
     "claude_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Claudeの従量課金APIの週次上限予算を決める"),
     "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
-    "claude_worker_quota_guard": (
-        "_agents_server.manager_startのClaude新規委譲抑制",
-        "Claude週次枠ひっ迫時に新規サブスク委譲を抑止するか決める",
-    ),
     "claude_code_mode": (
         "update_claude_settings・agent_launcher・orchestratorのCode Mode制御",
         "仕事環境等でClaude CodeのCode Modeを無効化する",
@@ -41,13 +37,7 @@ _SETTING_USES = {
     "dotfiles_mode": ("_common.dotfiles_modeとpost_apply", "端末の用途に応じて導入範囲を変える"),
     "serve_host": ("serve.configとserve.commandの待受設定", "アクセスを許す待受アドレスを決める"),
     "serve_port": ("serve.configとserve.commandの待受設定", "同じホストの起動済みサービスとポートを分ける"),
-    "serve_plans_root": ("serve.configのローカル計画一覧", "設定ディレクトリ以外に保存した計画を表示する"),
     "remote_hosts": ("serveのリモート計画・セッション・設定", "この端末から扱うSSH接続先を指定する"),
-    "serve_web_push": ("serve.appのWeb Push初期化", "WI画面を閉じていても通知を受け取る"),
-    "serve_web_push_details": ("serve.appのWeb Push初期化", "通知にWIのタイトルと対象リポジトリを含める"),
-    "wi_attachment_file_mib": ("wi.attachmentsのファイルサイズ検査", "1ファイルの上限を変える"),
-    "wi_attachment_item_mib": ("wi.attachmentsのWI別サイズ検査", "1件のWIの添付の合計上限を変える"),
-    "wi_attachment_total_mib": ("wi.attachmentsの累計サイズ検査", "履歴へ追加する添付の累計上限を変える"),
 }
 
 
