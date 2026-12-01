@@ -824,6 +824,9 @@ def _forbid_backend_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _forbidden_backend_process)
     monkeypatch.setattr(claude.ClaudeServerManager, "_default_client_factory", _forbidden_claude_client)
+    # Codexの週次枠の確認は利用枠を読むため`codex app-server`を起動する。  # pyfltr: allow-comment
+    # 起動前の確認で実CLIへ触れないよう読まない。  # pyfltr: allow-comment
+    monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.refresh", _no_codex_usage_refresh)
 
 
 @pytest.fixture
@@ -849,6 +852,7 @@ def _owner_session_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def agents_server_isolation(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
     _skip_plugin_preflight: None,
     _forbid_backend_process: None,
     _restore_session_listeners: None,
@@ -857,7 +861,9 @@ def agents_server_isolation(
 ) -> None:
     """agents_serverのmanagerとMCPツールのテストを、事前確認・子プロセス・共有リスナー・待機時間から切り離す。"""
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
-    monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.refresh", _no_codex_usage_refresh)
+    # Claudeの週次枠の保護は常に働くため、実行ホストの利用枠の観測で起動の可否が変わらないよう、  # pyfltr: allow-comment
+    # 観測の置き場所を空にする。  # pyfltr: allow-comment
+    monkeypatch.setattr("agent_toolkit._common.usage_observation.state_dir", lambda: tmp_path / "usage-observation-state")
 
 
 @pytest.fixture(name="index_path")

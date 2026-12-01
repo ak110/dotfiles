@@ -25,7 +25,6 @@ from agent_toolkit._common import (
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._atk import config_repositories
-lazy from agent_toolkit._atk.wi import background_sync  # pylint: disable=cyclic-import
 
 CONFIG_FILENAME = "config.json"
 
@@ -323,6 +322,10 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
     if not root.is_dir():
         return None
     if fetch_if_stale:
+        # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも  # pyfltr: allow-comment
+        # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。  # pyfltr: allow-comment
+        from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
+
         background_sync.schedule_if_stale(root)
     return root.resolve() / SHARED_SETTINGS_FILENAME
 

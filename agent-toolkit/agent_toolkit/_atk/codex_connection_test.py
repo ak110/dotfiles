@@ -33,20 +33,13 @@ def test_probe_definition_arguments_skip_missing_definitions(tmp_path: pathlib.P
     assert not codex_connection.probe_definition_arguments("openai", {"CODEX_HOME": str(tmp_path)})
 
 
-def test_same_provider_for_credits_and_payg_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "shared")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "shared")
-    with pytest.raises(ValueError, match="同じprovider ID"):
-        codex_connection.provider_entries("delegate")
-
-
 @pytest.mark.parametrize(
-    ("credits_provider", "provider", "expected"), [("", "openai", "openai"), ("openai", "openai", None), ("", "custom", None)]
+    ("payg_provider", "provider", "expected"), [("", "openai", "openai"), ("openai", "openai", None), ("", "custom", None)]
 )
 def test_subscription_provider_follows_api_assignment(
-    monkeypatch: pytest.MonkeyPatch, credits_provider: str, provider: str, expected: str | None
+    monkeypatch: pytest.MonkeyPatch, payg_provider: str, provider: str, expected: str | None
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", credits_provider)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", payg_provider)
     assert codex_connection.subscription_provider_for(provider) == expected
 
 

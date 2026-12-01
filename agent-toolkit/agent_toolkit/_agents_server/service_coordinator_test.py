@@ -54,7 +54,6 @@ def _coordinator(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, cur
         _sdk_clients={},
         _archive_tasks={},
         release_session=AsyncMock(),
-        _stop_auto_reset=AsyncMock(),
         adopt_session=AsyncMock(),
     )
     manager: Any = Mock(
@@ -320,8 +319,18 @@ async def test_rollback_does_not_reopen_or_decode_for_a_different_resource_owner
         assert await runtime.broker.transfer(resource_id, runtime.owner, "other-instance")
         raise RuntimeError("準備失敗")
 
-    failure = conversation.manager.save_control_state if detached else backend._stop_auto_reset
-    failure.side_effect = fail_with_new_owner
+    if detached:
+        conversation.manager.save_control_state.side_effect = fail_with_new_owner
+    else:
+        # 1回目は移譲の受付停止での待ち、2回目は生I/Oを止めた後の待ちで、後者で失敗させる。  # pyfltr: allow-comment
+        drains: list[str] = []
+
+        async def fail_on_second_drain(identifier: str) -> None:
+            drains.append(identifier)
+            if len(drains) == 2:
+                await fail_with_new_owner()
+
+        monkeypatch.setattr(coordinator.gate, "drain_session", fail_on_second_drain)
     try:
         with pytest.raises((PermissionError, RuntimeError), match="所有"):
             await coordinator.move(identifier)
@@ -351,7 +360,7 @@ async def test_returned_source_rechecks_only_unconfirmed_ownership(
     manager._service_paused = set()
 
     @contextlib.asynccontextmanager
-    async def scope(_params: CallToolRequestParams):
+    async def scope(_params: CallToolRequestParams, **_kwargs: Any):
         yield manager
 
     monkeypatch.setattr(coordinator.managers, "scope", scope)
