@@ -28,10 +28,12 @@ SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 PROCESS_LOOP_MCP_ROOT_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT"
 _MARKER = ".agent-toolkit-plugin-root.json"
-# pyfltr: allow-comment `.orphaned_at`はClaude Codeが旧版の実体へ置く標識で配布物の中身でなく、数えると旧版の会話が隔離される。
+# pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
+# pyfltr: allow-comment 旧版の実体へ後から置く標識で配布物の中身でなく、数えると旧版の会話が隔離される。
 # pyfltr: allow-comment post_apply_cache.pyの`_IGNORED`はpytools側で、agent_toolkitを読み込まず対象も違うため共有しない。
 _EXCLUDED = {
     ".orphaned_at",
+    ".dotfiles-retired-holders.json",
     ".venv",
     "__pycache__",
     ".git",

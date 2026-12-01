@@ -64,6 +64,7 @@ def test_orphaned_marker_keeps_published_distribution_in_normal_service(tmp_path
     assert service_distribution.isolated_scope(base, root) is None
     (root / ".orphaned_at").write_text("1764567267000", encoding="utf-8")
     (root / "agent_toolkit" / ".orphaned_at").write_text("1764567267000", encoding="utf-8")
+    (root / ".dotfiles-retired-holders.json").write_text("[]", encoding="utf-8")
     assert service_distribution.isolated_scope(base, root) is None
     assert service_transport.namespace(plugin_caller) == base
     (root / "agent_toolkit" / "agents_server_mcp.py").write_text("開発中の内容", encoding="utf-8")
