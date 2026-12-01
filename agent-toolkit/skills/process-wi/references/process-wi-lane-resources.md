@@ -90,9 +90,9 @@
    同じthreadへの追加は、保存したcommit・計画・引き継ぎを使い、`atk lane create`で環境を作り直してから再開する。
 2. 回収の順は、`--commands-file`に渡したdeleteコマンド、worktree、branch、以前の構成の個別managed-tempとする。
    回収時は主作業リポジトリから実体のパス、Git登録、branchの有無を照会し、全てが無いと確定した登録だけを、警告と最後に記録したHEADを残して回収する。
-   組込み回収では、再生成できると判別した無視対象だけが残る登録済みレーンも回収する。
-   準備（prepare）が作る依存やキャッシュは、`--commands-file`の`prepare_outputs`へworktree相対パスで宣言する。
-   キャッシュは準備手順でworktree内の専用の`.cache/lane-prepare/`配下へ向けて宣言する。
+   組込み回収（`atk lane delete`と`atk lane recover`が行う回収）では、再生成できると判別した無視対象だけが残る登録済みレーンも回収する。
+   準備（prepare）が作る依存やキャッシュは、`--commands-file`の`prepare_outputs`（worktree相対パスの配列。書式は`atk lane create --help`）へ宣言する。
+   CLIが確かめるのはworktree内の相対パスであることだけで、キャッシュを専用の`.cache/lane-prepare/`配下へ向けるのは準備手順の規約である。
    準備の成功時に、開始前に無かった宣言先の構成と内容を所有登録へ記録し、回収時に記録と一致する範囲だけを消す。
    未追跡の作業データ、記録に無い無視対象、記録した出力への追記・置換、範囲外へのリンク、入れ子のGit、中断中のGit操作は保持し、保持の原因を1回の結果にまとめて示す。
    組込みの`lane delete`・`lane recover`と資源の再利用は同じ判定を使い、登録外の回収は記録を持たないため一括の診断だけを使う。

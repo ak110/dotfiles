@@ -2,7 +2,7 @@
 
 メインが統合結果から公開単位・対象・担当を確定し、ユーザーの利用環境への反映と残工程を検収する。
 バージョンの更新、生成、push前の確認、push、CI、公開後の操作はpublish-changesが扱う。
-常駐では単位ごとの検収後に随時取り込みへ戻る。
+常駐（process-loopの統括）では単位ごとの検収後に随時取り込みへ戻る。
 単回実行では選定全体の処置を確かめて報告する。
 
 公開工程は、公開する単位に属するレーンが完了し、その単位の自動コードレビュー監査を起動した場合は返却の受領と処置の確定を終えた時点で始める（単位を分けていなければ選定全体が対象）。
@@ -113,7 +113,7 @@ process-loopで「後続に使う改善の先行」を選んだ時は、公開�
    公開中もworktreeの作成を止めず、他のレーンの回収は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」に従う。
 6. 統合後に履歴を書き換える担当は、commit-changesの履歴の書き換えの手順に従い、commitの`WI:`行を保って公開担当を起動する。
 7. 生成物を同期し、リリースの検査がバージョン更新を求める公開先へ出す時だけ、publish-changesの「バージョンと生成物」に従って採番する。
-   採番と生成物の同期は公開担当が自分の準備用worktreeで行い、統括は公開対象と範囲、統合先、選定原本を渡して、準備のための別レーンを起動しない（手順は`publication`の役割文書「生成物とpush」）。
+   採番と生成物の同期は公開担当が自分の準備用worktreeで行い、統括は公開対象と範囲、統合先、選定原本を渡して、準備のための別レーンを起動しない（手順は`agent-toolkit:delegate/roles/publication.subagent.md`「生成物とpush」）。
    公開の実行と委譲・検収は`publication`の役割文書（委譲元向け）に従う。
    CIの監視で失敗したjobを見たら、全pipelineの終了を待たずに入力SHA・job・診断・残る監視の識別子をCI修正担当へ渡す。
    CI修正担当は、`agent-toolkit:process-wi/references/process-wi-ci-fix.md`「検証またはCIの失敗」に従う。

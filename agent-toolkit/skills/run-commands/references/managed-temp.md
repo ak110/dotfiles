@@ -40,7 +40,8 @@ SessionStartは、セッションごとに一時root直下へ専用のディレ�
 
 1. 用途ごとに`mktemp -d '<セッションのmanaged-tempの絶対パス>/<用途>-XXXXXXXX'`で作り、続けて`atk run-script work-dir -- <作成した絶対パス>`で所有の印を付ける。
    Windows PowerShellでは`New-Item -ItemType Directory -Path <絶対パス>`で作る。
-   印の所有者は既定で対話CLI本体となり、その終了後は空き不足の自動掃引が回収してよい対象として扱う。
+   `--owner-pid`を省くと、印の所有者は祖先のClaude Code・Codexのプロセス（対話CLI本体）となる。
+   所有者の終了後は空き不足時の掃引（managed-tempの空きが足りない時にatkが行う回収）が回収してよい対象として扱う。
    作業を続けるプロセスが別にあれば`--owner-pid`でそのPIDを渡す。
    `atk-output-`・`quality-experiment`・`work-contract`・`handoff`で始まる名前と`pytest-verification-`は印の対象外である。
 2. Git管理下の作業ツリーを検証用に複製する時は、本書「試行用worktree」かcloneで作り、仮想環境などはパッケージマネージャーの同期機能で作る。
@@ -87,7 +88,7 @@ process-wiのレーン本体、実装成果を引き継ぐ隔離worktree、ユ�
    無視対象の生成物は一緒に捨てる。
    追跡ファイルの変更、未追跡ファイル、未統合の合成コミットは、捨ててよいと確かめた時だけ`--discard`を付ける。
 3. 保持された時は、返された理由（使用中、Gitのロック、記録後の変更など）を解消して同じ`finish`を再実行する。
-   作成者の異常終了や中断で残った試行は、日次の自動掃引と`atk lane delete`が同じ判定で回収する。
+   作成者の異常終了や中断で残った試行は、日次の自動掃引（atkが1日1回managed-tempで行う期限切れ領域の回収）と`atk lane delete`が同じ判定で回収する。
 
 ## 設定領域を変更する前の一時バックアップ
 

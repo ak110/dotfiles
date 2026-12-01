@@ -77,7 +77,8 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
    ローカルの全体検証を追加せず、全体はpublish-changesの「検証とCI」へ渡す。
 3. 成功した候補を、代表レーンのmanifestと`atk lane integrate`の既存の排他で一括してfast-forwardする。
    ベースが進んだ場合は最新のベースで候補と影響範囲を見直し、変わった入力の証拠だけを取り直す。
-   代表レーン以外の作業ツリーで組んだ候補は、`--candidate-record`で候補の所有登録を渡す（`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」手順4）。
+   代表レーン以外の作業ツリーで組んだ候補は、統括の承認を得て`--candidate-record`で候補の所有登録を渡す。
+   候補の所有登録は同じ所有sessionが`atk lane create`で作った登録とする（`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」手順4）。
    他のレーンは、原HEADが取り込まれたことを確かめ、自分の専用worktreeも成功した同じ候補へfast-forwardする。
    共通の成功証拠をmanifestの空の`verification`に対応付け、同じCLIで各自の計画・WI・選定を最終化する。
    合成候補の内容を変えず、変更範囲の検証を繰り返さない（リポジトリ固有の必須の受理操作は保つ）。

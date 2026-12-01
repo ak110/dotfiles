@@ -55,8 +55,9 @@
 
 ## 入力
 
-当該レーンの文章成果物を探索する起動のsession識別名は、agents_serverがcwdのレーンの作業ツリーの所有登録の表示番号から`lane-NN-reader-fit-review`と付ける。
+当該レーンの文章成果物を探索する起動のsession識別名は、agents_serverがcwdのレーンの作業ツリーの所有登録の表示番号（`atk lane create`が記録した`lane-NN`の番号）から`lane-NN-reader-fit-review`と付ける。
 `label`を指定しても、自由本文（delegate・write）で起動しても同じ名前になるため、レーンの担当では名前を指定しない。
+レーンに属さない起動は指定した名前を使う。
 
 <!-- input-contract:reader-fit-review:start -->
 <!-- 生成元: skills/delegate/roles/reader-fit-review.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->

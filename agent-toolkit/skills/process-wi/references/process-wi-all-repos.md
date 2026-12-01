@@ -27,7 +27,8 @@
    取得した候補・readiness・対象worktree・対象別の`lane_session_id`を使う。
    計画・実行レビューは対象worktreeごとに分け、開始時のCI点検、監査、UWIも対象ごとに行う。
    公開・CI・リリース・延期adoptは統括の別の流れで、対象ごとに公開担当を起動して行う。
-7. 開始後は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」に従い、進捗点検と公開単位の検収のたびにレーンの過不足を見直す。
+7. 開始後は進捗点検と公開単位の検収のたびにレーンの過不足を見直す。
+   追加の対象は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で決め、手動の単回実行では同節の単回の扱い（本人の明示と目標に必要な作業だけを加える）に従う。
    初回・追加・再開とも、process-loopで「後続に使う改善の先行」を選んだ時は、同節で着手できる項目だけを起動・追送する。
    対象ごとに、処理可能で未着手のWIと稼働中のレーンに割り当たっていない`processing`のWIの件数を、`atk agents list`と選定原本で確かめた稼働中のレーンの数と比べる。
    `agent-toolkit:process-wi/references/progress-evidence.md`の点検の証拠で候補を確かめ、空き枠への新規レーン起動と、稼働中のレーンへの未着手・引き継ぎWIの重複しない配送（delegateの「停滞の検知と巻き取り」）に使う。
@@ -76,7 +77,8 @@
 5. 統括は、自分が観測した不良・是正要求・改善点と、配下の担当からの報告へ`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」を適用する。
    - 受け取った時に処置の根拠と残る前提を検収し、独立した別要求はその時点から起草を進める（投入準備の前倒しは`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」）。
    - 委譲先が不要・担当外とした事象も、統括が根拠と保つべき成果を確かめて処置を決める。
-   - 保存したWIは正式名を受け取ってから`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」へ渡し、選定への追加と担当への追送を確かめる。
+   - 保存したWIは正式名を受け取ってから、常駐では`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」へ渡し、選定への追加と担当への追送を確かめる。
+     手動の単回実行では同節の単回の扱いに従い、本人の明示か目標に必要な作業に当たらないWIはキューに残す。
    - 最小の直接修正の担当・基点は同節の手順4で決め、統合済みの対象の独立した修正をレーンへ繰り返し加えない。
    - 回避と正式対応AWIだけの報告では、残る工程か次のセッションで同じ停止が起きない根拠を確かめ、根拠が無ければ書き込みを担う配下の担当へ直接の修正を指示して検証結果を受け取る。
 6. 配下の担当を待つ間の進捗点検では、delegateの「成果物側の観測」に従い、活動の有無と、工程の所要・反復の妥当性を分けて判断する。
