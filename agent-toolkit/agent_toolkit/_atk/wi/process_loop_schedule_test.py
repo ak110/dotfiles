@@ -85,6 +85,56 @@ def test_version_mismatch_and_new_work_items_are_stable():
     assert items[1].id == "new_work:awi:x.md"
 
 
+def test_merge_awis_come_first_and_repeat_every_inspection_interval():
+    context = process_loop_schedule.Context(
+        _START,
+        True,
+        version_mismatches=("atk serve: 不一致",),
+        new_work=(("awi:m.md", "処理可能な新着AWI m.md"), ("awi:x.md", "処理可能な新着AWI x.md")),
+        merges=(("m.md", "github.com/o/r"),),
+    )
+    first = process_loop_schedule.evaluate(_START + 60, context)
+    assert _kinds(first) == ["merge", "version_mismatch", "new_work"]
+    assert "m.md" in first[0].text and "一時停止の対象外" in first[0].text
+    assert [item.id for item in first if item.kind == "new_work"] == ["new_work:awi:x.md"]
+    same = process_loop_schedule.evaluate(_START + process_loop_schedule.INSPECTION_INTERVAL_SECONDS - 1, context)
+    later = process_loop_schedule.evaluate(_START + process_loop_schedule.INSPECTION_INTERVAL_SECONDS, context)
+    assert same[0].id == first[0].id
+    assert later[0].id != first[0].id
+
+
+def test_observe_merges_selects_inbox_merge_awis_of_loop_targets(monkeypatch, tmp_path):
+    from agent_toolkit._atk.wi import entries, uwi_scan, wait  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    def body(source: str, merge: bool) -> str:
+        branch = "merge_branch: implement/x\n" if merge else ""
+        return f"---\ntarget_repo: github.com/o/r\ntype: awi\nsource: {source}\n{branch}---\n\n# 題\n"
+
+    rows = [
+        (tmp_path / "a.md", "github.com/o/r", body("implement", True), "inbox", "awi"),
+        (tmp_path / "b.md", "github.com/o/r", body("implement", False), "inbox", "awi"),
+        (tmp_path / "c.md", "github.com/o/r", body("add-awi-by-user", True), "inbox", "awi"),
+    ]
+    calls: list[tuple[Any, ...]] = []
+
+    def iter_entries(notes, states, targets, entry_type, **kwargs):
+        calls.append((notes, tuple(states), tuple(targets), entry_type, kwargs))
+        return iter(rows)
+
+    monkeypatch.setattr(uwi_scan, "private_notes_root", lambda: tmp_path)
+    monkeypatch.setattr(entries, "iter_entries", iter_entries)
+    monkeypatch.setattr(wait, "index_path", lambda notes: notes / "index")
+    monkeypatch.setattr(wait, "index_stamp", lambda _path: "stamp-1")
+    monkeypatch.setattr(
+        process_loop_schedule, "_configured_repositories", lambda: (types.SimpleNamespace(repo_id="github.com/o/r"),)
+    )
+    state: dict[str, Any] = {}
+    assert process_loop_schedule._observe_merges(state) == (("a.md", "github.com/o/r"),)  # pylint: disable=protected-access
+    assert calls[0][1:4] == (("inbox",), ("github.com/o/r",), "awi")
+    assert process_loop_schedule._observe_merges(state) == (("a.md", "github.com/o/r"),)  # pylint: disable=protected-access
+    assert len(calls) == 1
+
+
 @pytest.fixture(name="observed")
 def _observed(monkeypatch):
     """外部の照会を差し替え、判定の状態ファイルを実際に読み書きする。  pyfltr: allow-comment"""

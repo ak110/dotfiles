@@ -85,6 +85,8 @@ class Context:
     version_mismatches: tuple[str, ...] = ()
     new_work: tuple[tuple[str, str], ...] = ()
     """未通知の新着の、通知の識別子（`<種類>:<ファイル名>`）と本文の1行。  pyfltr: allow-comment"""
+    merges: tuple[tuple[str, str], ...] = ()
+    """取り込み前のマージ用AWIの（ファイル名、対象）。開始時の集合に含まれていても毎回示す。  pyfltr: allow-comment"""
 
 
 def _elapsed(seconds: float) -> str:
@@ -98,6 +100,18 @@ def evaluate(now: float, context: Context) -> list[Item]:
     start = context.segment_started_at
     elapsed = now - start
     segment = int(start)
+    # 統合だけで成果が届くため、割当の停止中も先頭に置き、点検の周期ごとに配送し直す。  pyfltr: allow-comment
+    merge_bucket = max(0, int(elapsed // INSPECTION_INTERVAL_SECONDS))
+    items.extend(
+        Item(
+            f"merge:{name}:{segment}:{merge_bucket}",
+            "merge",
+            target,
+            f"取り込み前のマージ用AWI {name}（{target}）: 統合だけで成果が届く。"
+            "他の候補より先に取り込みを指示する（レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）",
+        )
+        for name, target in context.merges
+    )
     if context.supports_rotation:
         tail = "担当への指示の送信やWIの状態変更を終えたら、process-wi all-repos の『統括の交代』で交代する"
         if elapsed >= ROTATE_SECONDS:
@@ -136,7 +150,12 @@ def evaluate(now: float, context: Context) -> list[Item]:
     for message in context.version_mismatches:
         digest = hashlib.sha256(message.encode()).hexdigest()[:16]
         items.append(Item(f"version:{digest}", "version_mismatch", "", f"版の不一致: {message}。更新・再起動の要否を判定する"))
-    items.extend(Item(f"new_work:{key}", "new_work", "", f"{line}。選定へ加えるかを判断する") for key, line in context.new_work)
+    merge_names = {name for name, _target in context.merges}
+    items.extend(
+        Item(f"new_work:{key}", "new_work", "", f"{line}。選定へ加えるかを判断する")
+        for key, line in context.new_work
+        if key.partition(":")[2] not in merge_names
+    )
     return items
 
 
@@ -445,6 +464,39 @@ def _observe_new_work(state: dict[str, Any]) -> tuple[tuple[str, str], ...]:
     return found
 
 
+def _observe_merges(state: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    """巡回の対象のinboxにある、`source: implement`で`merge_branch`を持つAWIを返す。
+
+    キューが変わらなければ前回の結果を使う。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.wi import entries, uwi_scan, wait  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.entry_text import parse_frontmatter  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.formatters import parse_source  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    notes = uwi_scan.private_notes_root()
+    targets = sorted({repo.repo_id for repo in _configured_repositories()})
+    if notes is None or not targets:
+        return ()
+    stamp = wait.index_stamp(wait.index_path(notes))
+    previous = _dict(state.get("merges"))
+    if stamp is not None and stamp == previous.get("stamp") and previous.get("targets") == targets:
+        return tuple((str(name), str(target)) for name, target in previous.get("items", ()))
+    found = sorted(
+        {
+            (path.name, repo)
+            for path, repo, body, _state, kind in entries.iter_entries(
+                notes, (WI_STATE_INBOX,), targets, WI_TYPE_AWI, indexed=True
+            )
+            if kind == WI_TYPE_AWI
+            and parse_source(body) == "implement"
+            and (parse_frontmatter(body) or ({}, ""))[0].get("merge_branch")
+        }
+    )
+    state["merges"] = {"stamp": stamp, "targets": targets, "items": [list(entry) for entry in found]}
+    return tuple(found)
+
+
 def _configured_repositories() -> tuple[Any, ...]:
     from agent_toolkit._atk import config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -508,12 +560,18 @@ def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | Non
     except Exception as error:  # noqa: BLE001  # キューを走査できない回は前回の結果を使わず項目を出さない
         process_loop_log.append("schedule_new_work_failed", error=type(error).__name__, detail=str(error))
         new_work = ()
+    try:
+        merges = _observe_merges(state)
+    except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # 走査できない回は項目を出さず、巡回の監視を止めない
+        process_loop_log.append("schedule_merges_failed", error=type(error).__name__, detail=str(error))
+        merges = ()
     context = Context(
         float(segment["started_at"]),
         bool(segment.get("supports_rotation")),
         tuple(repositories),
         (*mismatches, *((host,) if isinstance(host, str) else ())),
         new_work,
+        merges,
     )
     items = evaluate(now, context)
     with _locked() as current_state:
@@ -524,6 +582,8 @@ def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | Non
         current_state["versions"] = versions
         if "new_work" in state:
             current_state["new_work"] = state["new_work"]
+        if "merges" in state:
+            current_state["merges"] = state["merges"]
     return items
 
 
