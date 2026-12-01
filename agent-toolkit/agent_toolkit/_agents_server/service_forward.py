@@ -816,7 +816,7 @@ def forward(
                     if retried_before_attach or bridge.input_closed:
                         raise
                     retried_before_attach = True
-                    target = ensure_service(caller, root, python=python)
+                    target = ensure_service(caller, pathlib.Path(target.get("root", root)), python=python)
                     continue
                 except (EOFError, ConnectionError) as error:
                     current = registry.current()
@@ -857,7 +857,8 @@ def forward(
                     raise RuntimeError("管理サービスの接続が応答の無いまま繰り返し終了しました")
                 previous_reconnect = current["process"]
                 previous_progress = bridge.progress
-                target = ensure_service(caller, pathlib.Path(current.get("root", root)), python=python)
+                # pyfltr: allow-comment 公開先へ直接つなぐ。配布ルートから再計算すると退役済みの旧コードを再予約する。
+                target = current
         except Exception as error:
             with contextlib.suppress(OSError):
                 bridge.fail_startup()

@@ -906,3 +906,53 @@ def test_reconnect_replays_only_a_successful_initialize(monkeypatch, outcome):
         os.close(host)
         bridge.reader.join(5)
         bridge.close()
+
+
+@pytest.mark.parametrize("available", (True, False))
+def test_reconnect_attempts_published_generation_before_launching(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, available: bool
+) -> None:
+    def record(identifier: str) -> dict:
+        return {"generation": identifier, "endpoint": identifier, "process": identifier, "root": str(tmp_path)}
+
+    original, published, recovered = (record(identifier) for identifier in ("original", "published", "recovered"))
+    launches: list[pathlib.Path] = []
+    attempted: list[str] = []
+    bridge, _outputs = _bridge(monkeypatch, None)
+    bridge.pending.clear()
+    monkeypatch.setattr(bridge.reader, "start", lambda: None)
+    monkeypatch.setattr(bridge.watchdog, "start", lambda: None)
+    monkeypatch.setattr(bridge.reader, "join", lambda timeout=None: None)
+    monkeypatch.setattr(bridge.watchdog, "join", lambda timeout=None: None)
+    monkeypatch.setattr(bridge, "attach", lambda _peer: True)
+    monkeypatch.setattr(bridge, "detach", lambda _peer: None)
+    monkeypatch.setattr(service_forward, "_Forwarder", lambda _caller: bridge)
+    monkeypatch.setattr(service_transport, "plugin_caller", lambda caller, _root: caller)
+    monkeypatch.setattr(service_transport, "namespace", lambda _caller: tmp_path)
+    monkeypatch.setattr(
+        service_forward, "GenerationRegistry", lambda directory: SimpleNamespace(directory=directory, current=lambda: published)
+    )
+
+    def ensure(_caller, root, *, python=None):
+        launches.append(root)
+        return original if len(launches) == 1 else recovered
+
+    @contextlib.contextmanager
+    def connect(endpoint, expected_process):
+        assert endpoint == expected_process
+        attempted.append(endpoint)
+        if endpoint == "published" and not available:
+            raise ConnectionRefusedError("公開済み世代が受付を終了した")
+        yield endpoint
+
+    def receive(peer):
+        if peer != "original":
+            bridge.input_closed = True
+        raise EOFError
+
+    monkeypatch.setattr(service_forward, "ensure_service", ensure)
+    monkeypatch.setattr(service_transport, "connect", connect)
+    monkeypatch.setattr(bridge, "receive", receive)
+    assert service_forward.forward(root=tmp_path, environment={service_forward.DEFER_PUBLISH_ENV: "1"}) == 0
+    assert launches == [tmp_path] * (1 if available else 2)
+    assert attempted == (["original", "published"] if available else ["original", "published", "recovered"])
