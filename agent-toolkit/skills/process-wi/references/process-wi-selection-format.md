@@ -44,7 +44,8 @@
 | `上流要求だけ` | `なし` | メインエージェントが既存の上流投入工程を実施する |
 | `混在` | 通常の`lane-NN` | メインエージェントが上流投入した後、対象リポジトリ側の作業をレーン担当へ引き渡す |
 
-frontmatterに`merge_branch`を持つマージ用AWIは例外として`レーン`を`なし`とし、メインがimplementの「マージ用AWIの処理」で直接取り込む。
+frontmatterに`merge_branch`を持つマージ用AWIは、手動の実行では例外として`レーン`を`なし`とし、メインがimplementの「マージ用AWIの処理」で直接取り込む。
+巡回（process-loop）では通常の`lane-NN`へ置き、レーン担当が同じ手順で取り込む。
 
 この条件は作業を伴う回答済みUWIにも適用し、ファイルの変更を伴わない項目も待機状態にせず通常レーンへ記録する。
 追加分の実施担当と資源は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」手順5で比べる。

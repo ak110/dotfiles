@@ -147,7 +147,8 @@
    受理済みの同じ本文・環境・契約の結果は再利用し、全群の取り込み後に群間の契約、共有の生成物、組合せの差分と未達条件を検収してから統合入力を確定する。
 2. 統合待ちの集約と失敗時の切り分けは`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」に従う。
    Git統合、全計画の保存、WIの採否の確定、選定の統合状態の更新は、各所有登録から`atk lane integrate`で行う。
-   小さな単独のレーンで、統合の委譲とmanifestの作成が作業より重い時は、統括が直接mergeして`atk wi adopt`してよい。
+   巡回の統括はレーンの大小によらず統合をレーン担当へ指示し、自分でmergeや`atk wi adopt`をしない。
+   手動の単回実行で、小さな単独のレーンの統合の委譲とmanifestの作成が作業より重い時は、メインが直接mergeして`atk wi adopt`してよい。
    独立文脈のレビューとCIの検収は省かない。
    引数とmanifestの作り方は`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」に従い、メイン自身が呼ぶ場合も独立文脈のレビューと完成条件の判定を通った同じ入力を使う。
    直列になる更新と先行レーンの待機は`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」に従う。

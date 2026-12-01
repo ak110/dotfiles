@@ -85,8 +85,9 @@ AWIは保存・保留した項目だけを戻す。
 
 `process-wi`（複数レーン、`single-lane`、`process-loop`経由の全て）がfrontmatterに`merge_branch`を持つマージ用AWIを処理する時の手順である。
 
-1. 選定では`レーン: なし`へ置き、レーン用worktreeの作成、レーン担当の起動、再実装、再レビューを省く。
+1. 手動の実行では、選定で`レーン: なし`へ置き、レーン用worktreeの作成、レーン担当の起動、再実装、再レビューを省く。
    通常レーンと並行する処理では、主作業ツリーへの書き込み競合を避けてメインが直接処理する。
+   巡回（process-loop）では統括が取り込まず、レーンへ割り当て、レーン担当がレーンのworktreeで以下の手順を行う（再実装と再レビューは省く）。
 2. fetch前にfrontmatterの`merge_branch`がベースブランチ・デフォルトブランチ・登録済みの系統ブランチ（`main`・`master`・`develop`など）でないことを確認する。
    条件を満たさない場合はfetch・merge・削除のいずれも実行せず、原因を調べて報告し、`atk wi hold`で保留する。
    条件を満たしたら`git fetch origin <merge_branch>`で取得する。
