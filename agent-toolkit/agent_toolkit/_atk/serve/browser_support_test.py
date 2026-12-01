@@ -735,7 +735,7 @@ async def test_serve_stops_server_when_browser_context_close_fails(monkeypatch: 
             raise RuntimeError("context close failed")
 
     class Browser:
-        async def new_context(self) -> Any:
+        async def new_context(self, **_kwargs: Any) -> Any:
             return Context()
 
     class App:

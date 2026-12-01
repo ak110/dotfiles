@@ -68,7 +68,7 @@ Codex CLI 0.157.1の`spawn_agent`公開スキーマでは`fork_turns="all"`が�
 Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略または`"all"`の全履歴forkを示す。
 再検証は両ホストの起動スキーマを取得し、親のモデルとeffortの継承条件を確かめる。
 
-## agent-toolkit/skills/delegate/SKILL.md：実行手段：2026年12月1日
+## agent-toolkit/skills/delegate/references/delegation-launch.md：実行手段：2026年12月1日
 
 2026-12-01、Codex CLI 0.172.0の`codex exec`で、合成依頼から`spawn_agent`を`fork_turns`の省略・`"none"`・`"all"`で1回ずつ呼ばせ、会話記録を読んだ。
 親の記録の`function_call`の`arguments`では、`task_name`と`fork_turns`は平文、`message`は`gAAAAA`で始まる暗号文だった。
