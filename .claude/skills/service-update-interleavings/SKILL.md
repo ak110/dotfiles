@@ -15,6 +15,8 @@ verifies:
 
 # 旧世代の更新準備の受理・静止・取消・公開・確定の網羅検査
 
+このスキルが扱う網羅検査は、agents_serverの世代交代のどの順序でも、書き込み所有者の二重化や受理済みのturnの消失が起きないことを確かめるためにある。
+
 `agent-toolkit/agent_toolkit/_agents_server/service_update_interleaving_test.py`は、旧世代の更新準備の有界の網羅検査である。
 実際の`ServiceCoordinator`と`TurnGate`のコードを1つのイベントループで動かし、主体ごとの手順の順序を保った全ての合流を列挙して性質を確かめる。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。

@@ -15,6 +15,8 @@ verifies:
 
 # 操作承認の照合・消費・取消の網羅検査
 
+このスキルが扱う網羅検査は、並行する要求と取消のどの順序でも、承認を超える許可や承認済みの操作の拒否が起きないことを確かめるためにある。
+
 `agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py`は、操作承認の有界の網羅検査である。
 実際の`operation_permissions`と`operation_approvals`のコードで、同じセッションの2つの実行要求と1回の取消の順序を全て列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。

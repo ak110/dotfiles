@@ -1,6 +1,7 @@
 # 役割文書の宣言
 
 `agent-toolkit/skills/delegate/roles/`の`<役割名>.parent.md`と`<役割名>.subagent.md`、Claude Codeのサブエージェント定義を作る・改める時の、`agents_server`に固有の宣言と接続である。
+役割文書の入力と返却を呼び出し元と食い違わせず、委譲先が必要な入力で起動して成果を返せるようにする。
 一般の基準は`agent-basics:agent-document-standards/references/sub-agents.md`に従う。
 呼び出し元を変える時は「起動対象と入力の案内」、委譲先の宣言と追送は「agents_serverのfrontmatter」、後続が読む結果は「返却形式の設計」でそろえる。
 frontmatterのキーと値（`model_type`を含む）、入力名、返却形式は公開契約である。
