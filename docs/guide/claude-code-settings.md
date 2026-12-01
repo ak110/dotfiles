@@ -138,7 +138,7 @@ Windowsでは`%LOCALAPPDATA%\agent-toolkit`を使い、`%APPDATA%`（Roaming）�
 
 同じprivate-notesを同期する端末では、`atk config set`で変更できる設定を、次の例外を除いてprivate-notesの`atk-config.json`で共有する。
 
-- `agents_concurrency`、`dotfiles_mode`、`serve_host`、`serve_port`、`serve_plans_root`、`remote_hosts`
+- `agents_concurrency`、`dotfiles_mode`、`serve_host`、`serve_port`、`remote_hosts`
 - 週次処理を実行する端末を選ぶ`weekly_*_auto_start`と`weekly_research_x_api`
 
 リポジトリでは編集可否、検証OS、系統、GitHubの取り込み設定を共有する。

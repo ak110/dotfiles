@@ -165,7 +165,6 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 | `codex_fast_mode` | 初期値は`auto`。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
-| `claude_worker_quota_guard` | 初期値は`true`。Claudeの週次全体枠が上限に達する見込みの時、新規Claudeサブスク委譲起動を警告付きで抑制する |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
 未設定の環境では、executeは`codex:sol/high,claude:opus[1m]/medium`、cliは`claude:opus[1m]/medium,codex:sol/high`の順に試す。

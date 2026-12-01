@@ -9,7 +9,7 @@
 
 | エンジン | 止める条件 | 止める範囲 | 判定の実装 |
 | --- | --- | --- | --- |
-| Claude | 週次の使用率が上限に達した、または達する見込み | サブスクリプションを使う新規の委譲。`start`の`claude_quota_override`で1回だけ続行できる | `_agents_server/manager_start.py`の`_check_claude_worker_quota_guard` |
+| Claude | 週次の使用率が上限に達した、または達する見込み | サブスクリプションを使う新規の委譲。`start`の`claude_quota_override`で1回だけ続行できる | `_agents_server/manager_start.py`の`_check_claude_weekly_quota` |
 | Codex | 週次の使用率が契約プランの閾値以上 | サブスクリプションを使う新規の委譲と、既存の会話の新しいturn。実行中のturnは止めない | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
 
 Codexの閾値は、本人がチャットに使う分としてpromaxの週次枠の5%に相当する量を残す式から決める（promaxで95%、Pro 200で87.5%、Pro 100で75%）。
