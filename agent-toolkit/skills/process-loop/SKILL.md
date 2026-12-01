@@ -82,6 +82,9 @@ engineと起動形ごとに挙動が異なり、本文だけでは取り違え�
    受付・失敗・照会不能は反映済みにしない。
    他のホストでは既存の更新・再接続手段を使い、本人再開で読み込み直すものは再開後に確かめる。
    反映結果、導入済みのバージョン・MCPの接続と `atk serve versions --published <そのホスト向け公開OID>` の一致を確かめ、同じ会話で続ける。
+   反映後に`agents_server`のMCPツールが失敗しても管理サービスが応答する間は、`atk agents`の`start`・`send-message`・`kill`・`stop`（引数は`--schema`）でレーンの操作を続ける。
+   応答しなければ`agent-toolkit:delegate/references/delegation-wait-anomalies.md`「管理サービスへの操作が応答しない場合」に従う。
+   再接続は、Claude Codeではmodの`mcp__agent-toolkit__reconnect_mcp`があれば自分で行い、無ければユーザーへ`/mcp`を案内する。
    30分点検での本人再開の判定は、process-wiのall-reposの「更新のための本人再開」に従う。
    運用対象と未導入の区別、再起動、確認操作はdotfilesの `docs/development/operations-services.md` に従う。
    一致しないか証拠が得られなければ未完了の段階へ戻る。

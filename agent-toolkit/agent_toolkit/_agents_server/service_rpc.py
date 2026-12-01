@@ -9,6 +9,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
+from agent_toolkit._common.next_action import ActionableError
 
 
 class RequestNotSentError(OSError):
@@ -37,6 +38,13 @@ def scope_mismatch(caller_directory: pathlib.Path, owner_directory: pathlib.Path
             "なければユーザーに `/mcp` を案内する。Codexでは会話を終了して`codex resume`で再開する。"
             "Windowsでは通常起動と昇格起動をそろえる"
         ),
+    )
+
+
+def unsent_call(tool: str, error: RequestNotSentError) -> ActionableError:
+    reason = f"追送は未配送です: {error}" if tool == "send_message" else str(error)
+    return ActionableError(
+        reason, next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ指示を送り直す"
     )
 
 
