@@ -49,7 +49,7 @@
    - 選定YAMLから各レーンの段階、統合状態、後段の先行統合条件を読み、担当の`session_id`と稼働状態は起動結果と`atk agents list --include-terminated`を対応付ける。
    - 所有登録でworktreeとbranchの所有主体・回収対象を確かめ、`レーン開始時刻`は起動入力で得る。
    - 選定・計画・保存済みの返却から各レーンの計画と保存状態、次の工程を確かめる。
-3. 本人再開でも同じ原本から状態を復元し、最初の `atk agents wait` で同じ対象の通知と未受領の結果を回収する。
+3. 統括の交代（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）の後任と手動で再開した会話でも、同じ原本から状態を復元し、最初の `atk agents wait` で同じ対象の通知と未受領の結果を回収する。
 4. 通知を受けたら、確かめた段階と担当の`session_id`で`exec`の役割文書の該当する受領の工程へ戻る。
 
 ## 実装とレビュー
