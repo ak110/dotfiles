@@ -134,7 +134,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する。
   X APIは `weekly_research_x_api` を `true` にするまで呼ばない。
   最低取得枠が上限に収まる場合は全購読を毎週読み、超える場合は週ごとに対象を入れ替える。
   Xの検索は直近7日が対象のため、輪番で読まなかった週の投稿は取得できないことがある。
-  `X_BEARER_TOKEN=値`は設定画面の共有項目`weekly_research_x_env`へ入力する。
+  `X_BEARER_TOKEN=値`は、週次調査を実行する端末の設定画面で`weekly_research_x_env`へ入力する。
   `atk config set weekly_research_x_env <KEY=VALUEの複数行文字列>`でも保存でき、確認時は秘密値を伏せる。
   保存先と秘密値の保持・削除は[接続設定](claude-code-connections.md#認証の用意)と同じである。
   1回の上限は100投稿・20ユーザー

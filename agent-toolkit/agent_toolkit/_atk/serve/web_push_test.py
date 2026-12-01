@@ -91,41 +91,25 @@ def test_only_expired_subscriptions_are_deleted_and_processing_continues(tmp_pat
     assert ENDPOINT not in caplog.text
 
 
-def test_payload_omits_details_by_default_and_never_uses_body_as_title():
+def test_payload_never_discloses_title_repository_or_body():
     entry = {"filename": "a+b.md", "summary": "# 内部の表題", "target_repo": "秘密のリポジトリ"}
-    basic = json.loads(web_push._payload(entry, details=False))
-    detail = json.loads(web_push._payload(entry, details=True))
-    assert basic == {"title": "atk serveに新しい確認がある", "body": "", "url": "./?filename=a%2Bb.md"}
-    assert detail["body"] == "内部の表題 / 秘密のリポジトリ"
-    assert "本文" not in web_push._payload({**entry, "summary": "本文の冒頭"}, details=True)
+    assert json.loads(web_push._payload(entry)) == {
+        "title": "atk serveに新しい確認がある",
+        "body": "",
+        "url": "./?filename=a%2Bb.md",
+    }
+    assert "本文" not in web_push._payload({**entry, "summary": "本文の冒頭"})
 
 
 @pytest.mark.asyncio
-async def test_disabled_does_not_read_entries_generate_keys_or_serve_worker(tmp_path):
+async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_path):
     app = quart.Quart(__name__)
-
-    def load():
-        pytest.fail("無効時に通知対象を取得してはいけない")
-
-    web_push.register(app, load, directory=tmp_path)
-    async with app.test_app():  # ty: ignore[invalid-context-manager]
-        client = app.test_client()
-        response = await client.get("/api/web-push")
-        assert await response.get_json() == {"enabled": False}
-        assert (await client.get("/wi-push-worker.js")).status_code == 404
-    assert not list(tmp_path.iterdir())
-
-
-@pytest.mark.asyncio
-async def test_enabled_routes_save_and_remove_subscription_without_disclosing_it(tmp_path):
-    app = quart.Quart(__name__)
-    web_push.register(app, lambda: [], enabled=True, directory=tmp_path)
+    web_push.register(app, lambda: [], directory=tmp_path)
     await app.startup()
     try:
         client = app.test_client()
         settings = await (await client.get("/api/web-push")).get_json()
-        assert set(settings) == {"enabled", "public_key"}
-        assert settings["enabled"] is True
+        assert set(settings) == {"public_key"}
         worker = await client.get("/wi-push-worker.js")
         assert worker.status_code == 200
         assert worker.mimetype == "text/javascript"

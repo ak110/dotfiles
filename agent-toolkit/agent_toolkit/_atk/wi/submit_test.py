@@ -171,7 +171,6 @@ def test_parent_exit_resend_ticket_and_synced_finish(notes, tmp_path, monkeypatc
     配布物の複製からuvで実子の実行環境を用意し、shebangと独立セッションの実境界を越えた実プロセスの連鎖を確かめる。
     プロセス内の呼び出しへ置き換えると確かめる境界が変わるため、実プロセスのまま個別の時間上限を設ける。
     負荷平均3の6コアで単独4.6〜6.1秒かかり、負荷平均12〜15では数倍に伸びて全体の10秒上限を超えた。
-    この上限はCIで延ばした全体の上限（PYTEST_TIMEOUT）よりも優先されるため、遅いCIの共有ランナーにも足りる値とする。
     """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

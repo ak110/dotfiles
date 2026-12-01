@@ -14,7 +14,7 @@ import pytest
 from agent_toolkit._atk import run_skill_execution, session_record_format, session_records
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY
-from agent_toolkit._common import automated_prompt, message_format, skill_modes
+from agent_toolkit._common import automated_prompt, display_time, message_format, skill_modes
 
 
 def _write_record(path: pathlib.Path, records: list[object], modified_at: int = 10) -> None:
@@ -459,11 +459,10 @@ class TestTextExcerpts:
 
 
 class TestFormatModifiedAt:
-    def test_returns_iso_seconds(self, tmp_path: pathlib.Path) -> None:
+    def test_returns_local_display_time(self, tmp_path: pathlib.Path) -> None:
         path = tmp_path / "records.jsonl"
         _write_record(path, [_claude_user_text_record("hello")], modified_at=1_700_000_000)
 
         result = session_records.format_modified_at(path)
 
-        assert result.count(":") == 2
-        assert "T" in result
+        assert result == display_time.format_display_time(1_700_000_000)

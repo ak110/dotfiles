@@ -95,8 +95,11 @@ def _queue(path: pathlib.Path) -> pathlib.Path:
 
 
 def _snapshot(repo: pathlib.Path) -> tuple[str, str, str]:
+    # 共有設定を読む入口は裏の取得を予約し、取得済みの印のrefだけを足す。  # pyfltr: allow-comment
+    # WIの内容と送信は変えないので比べない。  # pyfltr: allow-comment
+    refs = git_repository.git_output(repo, "show-ref").splitlines()
     return (
-        git_repository.git_output(repo, "show-ref"),
+        "\n".join(line for line in refs if " refs/agent-toolkit/wi-sync/" not in line),
         git_repository.git_output(repo, "ls-files", "--stage"),
         git_repository.git_output(repo, "status", "--porcelain"),
     )
@@ -193,7 +196,8 @@ def test_observation_keeps_destination_when_claude_switches_connection(
     notes = git_repository.init_repository(tmp_path / "observation")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "subscription-test")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-test-key\n")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
     monkeypatch.setenv("FAKE_CONNECTION_LIMIT", "1")
     code, _, error = _run(

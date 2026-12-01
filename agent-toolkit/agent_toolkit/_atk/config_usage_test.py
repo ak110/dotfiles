@@ -7,7 +7,7 @@ import time
 import pytest
 
 from agent_toolkit._atk import config, config_usage, usage_refresh
-from agent_toolkit._common import state_paths, usage_observation, usage_settings
+from agent_toolkit._common import display_time, state_paths, usage_observation, usage_settings
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
@@ -40,16 +40,16 @@ def test_temporary_reports_changed_deadline_for_other_active_keys(tmp_path, monk
     monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
     command = ("config", "temporary", "set")
     old, new = "2098-05-01T12:00:00+09:00", "2099-06-01T12:00:00+09:00"
-    assert _main(tmp_path, *command, "payg_weekly_budget_usd", "unlimited", "--until", old) == 0
+    assert _main(tmp_path, *command, "claude_payg_weekly_budget_usd", "unlimited", "--until", old) == 0
     assert "期限を変更" not in capsys.readouterr().out
     assert _main(tmp_path, *command, "codex_fast_mode", "false", "--until", new) == 0
     shown = capsys.readouterr().out
-    assert f"{old} → {new}" in shown and "対象: payg_weekly_budget_usd" in shown
+    assert f"{old} → {new}" in shown and "対象: claude_payg_weekly_budget_usd" in shown
     assert _main(tmp_path, *command, "codex_fast_mode", "true", "--until", new) == 0
     assert "期限を変更" not in capsys.readouterr().out
     assert _main(tmp_path, *command, "codex_fast_mode", "false") == 0
     shown = capsys.readouterr().out
-    assert f"{new} → 明示解除まで" in shown and "対象: payg_weekly_budget_usd" in shown
+    assert f"{new} → 明示解除まで" in shown and "対象: claude_payg_weekly_budget_usd" in shown
 
 
 @pytest.mark.parametrize(
@@ -178,6 +178,7 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
             if hasattr(time, "tzset"):
                 time.tzset()
             assert _main(tmp_path, "config", "usage") == 0
+            shown_at = {seconds: display_time.format_display_time(seconds, weekday=True) for seconds in (1000, 2000, 3000, 0)}
     finally:
         if hasattr(time, "tzset"):
             time.tzset()
@@ -188,10 +189,13 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
         "Codex · 5時間 · 第1枠",
         "Codex · 週 · 第2枠",
     ]
-    assert "観測残量=68%、次回リセット=1970/01/01(木) 09:33 JST" in observations[0]
-    assert "前回の使用率の観測=1970/01/01(木) 09:00 JST" in observations[0]
-    assert "観測残量=90%、次回リセット=1970/01/01(木) 09:16 JST" in observations[1]
-    assert "観測残量=19.5%、次回リセット=1970/01/01(木) 09:50 JST" in observations[2]
+    if hasattr(time, "tzset"):
+        assert shown_at[2000] == {"UTC": "1970-01-01(木) 00:33", "Asia/Tokyo": "1970-01-01(木) 09:33"}[tz]
+    assert f"観測残量=68%、次回リセット={shown_at[2000]}、" in observations[0]
+    assert f"前回の使用率の観測={shown_at[0]}" in observations[0]
+    assert f"観測残量=90%、次回リセット={shown_at[1000]}、" in observations[1]
+    assert f"観測残量=19.5%、次回リセット={shown_at[3000]}、" in observations[2]
+    assert not any(marker in report for marker in ("JST", "UTC", "+00:00", "+09:00"))
     assert "取得失敗: Claude: 接続できない" in report
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
@@ -284,16 +288,18 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
 ) -> None:
     from agent_toolkit._common import payg_budget  # pylint: disable=import-outside-toplevel
 
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "25")
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda **_kwargs: 7.5)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "25")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_kwargs: {"claude": 7.5, "codex": 3.0}[engine])
     assert _main(tmp_path, "config", "usage") == 0
-    text = capsys.readouterr().out
-    assert "従量課金 週次予算" in text
-    assert "$7.50" in text and "$25.00" in text and "$17.50" in text
+    lines = capsys.readouterr().out.splitlines()
+    claude_line = next(line for line in lines if line.startswith("Claude 従量課金 週次予算"))
+    assert "$7.50" in claude_line and "$25.00" in claude_line and "$17.50" in claude_line
+    assert next(line for line in lines if line.startswith("Codex 従量課金 週次予算")).endswith("禁止（0）")
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["payg_budget"]["budget_usd"] == 25.0
-    assert payload["payg_budget"]["used_usd"] == 7.5
-    assert payload["payg_budget"]["remaining_usd"] == 17.5
-    assert payload["payg_budget"]["allowed"] is True
+    claude = payload["payg_budget"]["claude"]
+    assert (claude["budget_usd"], claude["used_usd"], claude["remaining_usd"], claude["allowed"]) == (25.0, 7.5, 17.5, True)
+    codex = payload["payg_budget"]["codex"]
+    assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)

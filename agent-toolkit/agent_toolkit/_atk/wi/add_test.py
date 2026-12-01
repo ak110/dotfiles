@@ -11,6 +11,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
 from agent_toolkit._atk.wi import submit
+from agent_toolkit._common import process_loop_session
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_git
@@ -70,7 +71,8 @@ def test_draft_base_is_checked_on_dry_run_and_add(tmp_path, capsys, monkeypatch,
         return status.value.code
 
     if case in {"missing-upstream", "other-repo", "other-branch", "other-line"}:
-        assert add(["--dry-run"]) != 0
+        # 基点の食い違いだけならdry-runは警告にして原稿の検証を続け、保存は拒否する。  pyfltr: allow-comment
+        assert add(["--dry-run"]) == (0 if case in {"other-branch", "other-line"} else 1)
         assert add([]) != 0
         expected = {
             "missing-upstream": "宛先refを解決できない",
@@ -298,7 +300,10 @@ class TestAddBodyFile:
     ("context", "timing", "defaulted"),
     [
         ("source", None, True),
-        ("process-loop", None, True),
+        ("process-loop", None, False),
+        ("process-loop", "this-run", False),
+        ("process-loop-once", None, True),
+        ("process-loop-once", "this-run", False),
         ("frontmatter", None, True),
         ("source", "this-run", False),
         ("source", "next-run", False),
@@ -321,8 +326,9 @@ def test_process_wi_timing_at_add_boundary(
     _patch_add_git(monkeypatch, myrepo)
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     extra = []
-    if context == "process-loop":
+    if context.startswith("process-loop"):
         monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+        monkeypatch.setenv(process_loop_session.ONCE_ENV, "1" if context == "process-loop-once" else "0")
     elif context == "source":
         extra = ["--source", "process-wi"]
     body = "# 既存の処理結果を確認する\n\n## 反映内容と反映先\n\n今の条件で照合する。\n"
@@ -342,10 +348,12 @@ def test_process_wi_timing_at_add_boundary(
     assert exc_info.value.code == (0 if accepted else 2), captured.err
     assert bool(saved) == accepted
     assert ("情報:" in captured.out and "next-run" in captured.out) == defaulted
-    assert ("pick-wi-check --merge" in captured.err) == (timing == "this-run")
+    joins = timing == "this-run" and context != "process-loop"
+    assert ("pick-wi-check --merge" in captured.err) == joins
+    assert ("常駐のprocess-loopには対象の区切りが無い" in captured.err) == (context == "process-loop" and timing is not None)
     if not accepted:
         assert "--process-wi-timing" in captured.err
-    if timing == "this-run":
+    if joins:
         assert "start-processing" in captured.err
         assert "担当へ追送" in captured.err
 
@@ -462,7 +470,7 @@ def test_process_wi_submission_bindings_at_add_boundary(tmp_path, monkeypatch, c
         captured = capsys.readouterr()
         assert status.value.code == 0, captured.err
         assert "pick-wi-check --merge" not in captured.err
-        assert ("next-run" in captured.out) == (case not in {"valid", "hold"})
+        assert ("next-run" in captured.out) == (case not in {"valid", "hold", "loop"})
         if options:
             assert not tuple(notes.rglob("*.md"))
         else:

@@ -26,9 +26,12 @@ from agent_toolkit._agents_server import (
     status_file,
     unavailable_candidates,
 )
+from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._atk import config as atk_config
-from agent_toolkit._common import atomic_file, session_registry, state_paths
+from agent_toolkit._atk import managed_temp
+from agent_toolkit._common import atomic_file, delegated_session, display_time, session_registry, state_paths
 from agent_toolkit._testing import agents_server_support
+from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -160,6 +163,43 @@ class ObservedBackend(agents_server_support.FakeBackend):
         session.model_output_observed = True
         session.publish_registry = True
         return session
+
+
+@pytest.mark.parametrize("mode", ("explore", "delegate", "write"))
+@pytest.mark.asyncio
+async def test_freeform_start_appends_result_guidance_only_to_delivery(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: StartMode
+) -> None:
+    for setting in ("CHORES_FAST", "CHORES", "WRITE"):
+        monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{setting}_MODEL", "claude:test/medium")
+    request = "原稿を確認する。\n未確認の点を挙げる。"
+    async with manager.AgentsServerManager(None) as current:
+        backend = ObservedBackend(current.sessions, "claude")
+        agents_server_support.install_backend(current, "claude", backend)
+        monkeypatch.setattr(mcp_tools, "_MANAGER", current)
+        if mode == "delegate":
+            whole_contract = tmp_path / "work-contract.md"
+            whole_contract.write_text("目的: 原稿を確認する。\n", encoding="utf-8")
+            started = await mcp_tools.start(
+                cwd=str(tmp_path), mode=mode, prompt=request, model_type="chores", whole_contract_path=str(whole_contract)
+            )
+        else:
+            started = await mcp_tools.start(cwd=str(tmp_path), mode=mode, prompt=request)
+
+        session = current.sessions[started["session_id"]]
+        assert session.launch_kind == mode
+        assert session.prompt.startswith(request + "\n\n")
+        delivered = delivery_payload(backend.prompts[0])
+        original, heading, guidance = delivered.partition("\n\n初回依頼の返却書式:\n")
+        assert original == session.prompt
+        assert heading
+        assert "状態: completed" in guidance.splitlines()
+        assert "続行できない区分: <所定の区分>\n続行できない理由: <不足する前提と再開条件>" in guidance
+        assert guidance.endswith("\n待機中: <実行識別子>")
+
+        contract = delegated_session.prompt_own_contract_path(session.prompt, managed_temp.temp_root_path())
+        assert contract is not None
+        assert contract.with_name("startup-request.md").read_text(encoding="utf-8") == request + "\n"
 
 
 class UnavailableProbeBackend(agents_server_support.FakeBackend):
@@ -326,7 +366,8 @@ async def _start_execute_task(cwd: pathlib.Path) -> dict[str, Any]:
 async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """全候補が型付きの事前判定で不成立のとき、候補ごとの理由と次の操作を公開startの失敗で返す。"""
     monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")  # pylint: disable=protected-access
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
     async with manager.AgentsServerManager(None) as current:
         probes = {engine: UnavailableProbeBackend(current.sessions, engine) for engine in ("codex", "claude")}
@@ -371,7 +412,8 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
 ) -> None:
     """Codexが利用上限で試す接続先を持たない起動は、次のengineの候補で起動し、除外の理由と解除予定を応答へ載せる。"""
     monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")  # pylint: disable=protected-access
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
     clients: list[_UsageLimitedCodexClient] = []
     for _ in range(2):
@@ -393,7 +435,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
             assert [item["engine"] for item in excluded] == ["codex"]
             reason = excluded[0]["reason"]
             assert "利用上限" in reason and "上限種別=seven_day" in reason
-            assert "解除予定=2033-05-18T03:33:20+00:00" in reason
+            assert f"解除予定={display_time.format_display_time(2_000_000_000)}" in reason
             assert "他に利用可能なCodex接続先が無い" in reason
             assert len(selected.start_calls) == 1
     quota_checks = ["config/read", "account/read", "account/rateLimits/read"]
@@ -662,7 +704,7 @@ async def test_task_start_delivers_launcher_record_without_manual_input(
         found = record_paths.SessionRecord(engine, paths) if paths else None
         monkeypatch.setattr(record_paths, "find_session_record", lambda _session_id, **_kwargs: found)
         role = launch_requests.resolve_task_document_path("add-wi")
-        await mcp_tools.start(
+        started = await mcp_tools.start(
             cwd=str(tmp_path),
             subagent_md_path=str(role),
             extra_params={
@@ -670,6 +712,10 @@ async def test_task_start_delivers_launcher_record_without_manual_input(
                 "引き継ぎ記録先": str(tmp_path / "handoff.md"),
             },
         )
+        session = current.sessions[started["session_id"]]
+        assert session.launch_kind == "delegate"
+        assert session.task_role == role.name
+        assert "初回依頼の返却書式:" not in delivery_payload(backend.prompts[0])
         match = re.search(
             r'<atk-auto source="agents-server" kind="launcher-record">\n(.*?)\n</atk-auto>',
             backend.prompts[0],

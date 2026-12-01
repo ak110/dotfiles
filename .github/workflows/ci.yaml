@@ -12,8 +12,8 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 env:
-  # 共有ランナーはローカルより数倍遅いため、ハングの打ち切りをローカルの10秒より延ばす。
-  PYTEST_TIMEOUT: "30"
+  # 共有ランナーは全件実行の負荷でローカルの10倍以上遅くなるため、ハングの打ち切りをローカルの10秒より延ばす。
+  PYTEST_TIMEOUT: "90"
 jobs:
   common-ci-owner:
     name: common-ci-owner
@@ -267,7 +267,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust/claude-statusline
@@ -307,7 +307,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: '0'
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
       - name: statuslineの版数とタグを検査
         working-directory: ${{ github.workspace }}
         env:

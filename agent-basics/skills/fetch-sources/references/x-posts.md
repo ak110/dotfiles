@@ -1,9 +1,9 @@
 # Xの投稿本文と添付写真の取得
 
-URLで指定された投稿は「投稿の同定と本文の取得」から進み、写真がある時は「添付写真の保存と確認」を使う。
-アカウント一覧・検索は有料の別経路で扱う。
-根拠として渡す本文・日時・写真は投稿IDで対応付ける。
-引用と事実確認の基準はwriting-standardsに従う。
+URLで指定された投稿の本文・日時・添付写真を、取得した投稿IDで結び付ける。
+続く投稿や返信に資料がある場合は、FxTwitter API v2で必要な範囲だけを読む。
+Xへのログインはせず、有料のX APIは「アカウントの投稿一覧と検索結果の取得」で承認された検索などに限る。
+引用と事実確認の基準は`agent-basics:writing-standards/references/investigation.md`に従う。
 
 ## 投稿の同定と本文の取得
 
@@ -11,41 +11,70 @@ URLで指定された投稿は「投稿の同定と本文の取得」から進�
    末尾の`/photo/1`などは同じ投稿の写真表示である。
    `t.co`などの短縮URLは、Web取得ツールで転送先を確かめる。
    転送先を取得できなければURLを推測せず「未取得」と記録する。
-2. `https://api.fxtwitter.com/<ユーザー名>/status/<投稿ID>`へリクエストし、リダイレクトを追跡して応答をファイルへ保存する。
-   最終HTTPステータスが200で、JSONの`code`が数値の200であることを確かめてから、必要な属性だけを`jq`などで抽出する。
-   応答が条件外だったり必要な属性が欠けていたりする場合は、応答を保全してID・HTTPステータス・診断を確認し、不具合があればbugfixで認可の範囲内に限り直す。
-   権限拒否は迂回せず、許可済みの代替取得を試し、未取得の範囲・試行・再開条件を伝える。
-3. 本文と日時を区別する。
-   - `tweet.article`が無いか`null`なら通常投稿で、`tweet.text`が本文である。
-   - `tweet.article`がオブジェクトなら記事形式で、`tweet.article.title`が表題、`tweet.article.content.blocks[].text`を配列順に改行で連結したものが本文である。
-     `tweet.text`と`tweet.article.preview_text`はプレビューであり本文と区別する。
-   - `tweet.created_at`は投稿日時、`tweet.article.created_at`は記事作成日時である。
-   - 返信先は `tweet.replying_to_status`（投稿ID）と `tweet.replying_to`（アカウント名）を記録する。
-     両方が `null` なら返信先なしとし、属性の欠落や取得失敗とは区別する。
-   - `tweet.quote` があれば `id` と `url` を残し、引用投稿は別の投稿として取得する。
-     本文・記事・メディアに現れる外部リンクも保存し、短縮URLは手順1に従って扱う。
-4. 写真は`tweet.media.photos[].url`から取得し、「添付写真の保存と確認」へ進む。
-   配列が空か写真メディアが無ければ「写真なし」とし、通信の失敗と区別する。
-   記事の`blocks[].text`の連結だけでは、記事内の画像や埋め込みを取得したと扱わない。
-5. 投稿IDを基準に、本文、日時、写真、返信先、引用、外部リンクの取得状況を記録する。
-   画像は実際に確認した範囲を残す。
-   改善方法が本文から分からない時は、保存した返信先・引用投稿・リンクをたどる。
-   必要なら投稿者と主題で関連投稿や公開実装を探す。
-   採否や方法を判断できる具体例までを対象とし、全履歴や全リンクの取得は求めない。
-   許可された経路で入手できなかった資料と、それによって判断できない範囲を引き継ぐ。
+2. `https://api.fxtwitter.com/2/status/<投稿ID>`を取得する。
+   最終HTTP 200と数値の`code: 200`の両方を確認してから、投稿に必要な属性を取り出す。
+   HTTP 429、認証・課金・アクセス制限やブロックの応答を受けたら、同じ会話ではその取得を止める。
+   再試行や別経路での迂回はせず、拒否の応答と未取得の範囲を記録する。
+   HTTPが成功しても必要な属性が無い場合は、応答を保全してID・HTTPステータス・診断を確認する。
+3. 本文・日時・返信先・引用を区別する。
+   - 通常投稿は`status.text`が本文、`status.created_at`が投稿日時である。
+   - `status.article`がある場合は`title`が表題、`content.blocks[].text`を配列順に改行で連結したものが記事の本文である。
+     記事作成日時は`status.article.created_at`。
+     投稿の`status.text`や記事の`preview_text`は本文の代わりにしない。
+   - 記事中の埋め込みとリンクは`status.article.content.entityMap[].value`、記事中の画像URLは`status.article.media_entities[].media_info.original_img_url`などを確認する。
+     本文を連結しただけでは画像・埋め込みの取得とはしない。
+   - 返信先は`status.replying_to.status`（投稿ID）と`status.replying_to.screen_name`（名前）、引用投稿は`status.quote.id`と`status.quote.url`を記録する。
+     `replying_to`が明示的に`null`なら返信先なしとし、欠落や取得失敗とは分ける。
+   - 本文・記事・メディアに現れる外部リンクも保存し、短縮URLは手順1に従って扱う。
+4. 投稿に添付された写真のURLは`status.media.photos[].url`から取り出す。
+   「添付写真の保存と確認」に従って取得と確認を分ける。
+5. 根拠に使う範囲を投稿IDに対応付ける。
+   未取得によって判定できない範囲も示す。
+   本文の外に判断材料がある場合だけ、必要な返信先・引用・外部リンクをたどり、必要なら投稿者と主題で関連投稿や公開実装を探す。
+   全履歴や全リンクは取得しない。
 
-上の属性名はFxTwitterのv1形式であり、`/2/`を含むv2形式と区別する。
-仕様は[FxEmbedのAPIドキュメント](https://github.com/FxEmbed/FxEmbed/blob/main/docs/src/content/docs/api/introduction.mdx)と[レスポンスの実装](https://github.com/FxEmbed/FxEmbed/blob/main/src/embed/status.ts)にある。
+保存先と正規の投稿IDを決めてから、応答を保存する。
+次の例はHTTPとJSONの両方が成功した場合にだけ属性を返す。
+
+```sh
+post_id='<数字の投稿ID>'
+response_file='<応答JSONの絶対パス>'
+case "$post_id" in
+  ''|*[!0-9]*) exit 2 ;;
+esac
+http_code=$(curl -sS --location --max-redirs 3 --max-time 60 --proto '=https' \
+  --proto-redir '=https' --output "$response_file" --write-out '%{http_code}' \
+  --url "https://api.fxtwitter.com/2/status/$post_id") || exit "$?"
+if [ "$http_code" != 200 ]; then
+  printf 'HTTP %s\n' "$http_code" >&2
+  exit 1
+fi
+jq -e 'select(.code == 200 and (.status | type == "object")) | .status |
+  {id, created_at, text, article: (.article | if . == null then null else
+    {title, created_at, text: (.content.blocks | map(.text // "") | join("\n"))} end)}' -- "$response_file"
+```
+
+## スレッドとリプライ一覧の取得
+
+- 投稿者のスレッドは`/2/thread/<投稿ID>`を取得し、`thread[]`から必要な投稿を選ぶ。
+- リプライの一覧は`/2/conversation/<投稿ID>?ranking_mode=recency`または`ranking_mode=likes`を使い、`replies[]`を読む。
+  親投稿は`status`であり、返信一覧へ足さない。
+- それでも情報が足りず`cursor.bottom`がある場合は、同じ問い合わせへ`cursor`をURLエンコードして渡す。
+  表示順が違うだけの重複は投稿IDで除く。
+
+応答の属性とクエリの定義は[FxEmbedのOpenAPI](https://github.com/FxEmbed/FxEmbed/blob/main/docs/specs/fxtwitter-openapi.json)を参照。
 
 ## アカウントの投稿一覧と検索結果の取得
 
-FxTwitterはこれらを返さないため、X API v2（従量課金）で読み、ユーザーが支出上限を設定して利用を認めた環境に限る（少額の疎通確認も同じ）。
-読み取り専用のBearer Tokenだけを使い、値を出力・記録へ出さない。
-
-- 接続先は`https://api.x.com`で、要求に`Authorization: Bearer <トークン>`を付ける（仕様は[投稿一覧](https://docs.x.com/x-api/users/get-posts)と[検索](https://docs.x.com/x-api/posts/search-recent-posts)）。
-- 投稿一覧は`/2/users/by/username/<名前>`で得たID（照会は別途課金されるため保存して再利用する）から`/2/users/<ID>/tweets`、検索は`/2/tweets/search/recent?query=<語>`で読む。
-- `max_results`（投稿一覧は5〜100、検索は10〜100）と`since_id`か`start_time`で読む範囲と件数を限る。
-- HTTP 401・402・403・429は読めなかった理由として記録し、他の情報源で続ける。
+- 一覧は`/2/profile/<ユーザー名>/statuses`へ問い合わせ、`results[]`から必要な投稿を選ぶ。
+  `count`や`since`で範囲を限る。
+  HTTP 404だけでアカウント不在とは判断せず、この問い合わせで一覧が得られなかったと記録する。
+- FxTwitterで取得できない検索や不足範囲にX API v2を使う場合は、ユーザーが利用と支出上限を承認した環境に限る。
+  少額の疎通確認も同じ。
+  読み取り専用のBearer Tokenを使用し、値を出力・記録へ出さない。
+- X API v2の検索は`https://api.x.com/2/tweets/search/recent?query=<語>`へ`Authorization: Bearer <トークン>`を付けて送る。
+  `max_results`と`since_id`か`start_time`で範囲と件数を限る。
+  詳しくは[X APIの検索仕様](https://docs.x.com/x-api/posts/search-recent-posts)を参照。
 
 ## 添付写真の保存と確認
 
@@ -57,19 +86,17 @@ response_file='<保存済み応答JSONの絶対パス>'
 image_file='<画像保存先の絶対パス>'
 photo_index=0
 photo_url=$(jq -er --argjson index "$photo_index" \
-  '.tweet.media.photos[$index].url | select(type == "string" and length > 0)' \
+  '.status.media.photos[$index].url | select(type == "string" and length > 0)' \
   -- "$response_file") &&
   curl -fsS --max-time 60 --proto '=https' --output "$image_file" --url "$photo_url"
 ```
 
-- URLの欠落・不正や取得の失敗は「未取得」とする。
-  HTTPエラーページのHTMLなどを画像と誤認しないよう、正常な画像データであることを確かめる。
-- ホストの画像表示手段（Claude Codeの`Read`、Codexの`view_image`など）で実際に表示する。
-  根拠に使うのは画像から読み取れた情報だけで、「投稿の同定と本文の取得」の手順5へ戻る。
+- 成功応答で写真の配列が空か写真媒体が無ければ「写真なし」。
+  URLの欠落や不正、画像取得の失敗は「未取得」とする。
+  正常な画像データであることを確かめ、ホストの画像表示手段（Claude Codeの`Read`、Codexの`view_image`など）で表示する。
+  「投稿の同定と本文の取得」の手順5に従い、根拠には実際に確認した内容だけを使う。
 
 ## ホスト環境別の留意点
 
-- 過去の調査環境では、Xへの直接アクセスがHTTP 402、FxTwitter APIがHTTP 307を返したが、`pbs.twimg.com`の画像は`curl`で取得できた。
-  特定環境の観測であり、他の環境では応答に応じて代替手段を選ぶ。
 - Windowsの`curl`でSSL証明書の失効確認エラーが出た環境では、`--ssl-no-revoke`で通信できた。
-  同じエラーが実際に出た環境に限り、失効確認を無効にする影響を理解したうえで使い、証明書自体の検証は維持する。
+  同じエラーが実際に出た環境に限り、影響を理解して使い、証明書自体の検証は維持する。

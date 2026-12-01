@@ -1,6 +1,7 @@
 # AGENTS.md: dotfiles
 
 dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなCLIと、Claude Code・Codexで共有するプラグインを提供する。
+本書は、このリポジトリで作業する担当が使う規範とスキルを選び、配布先のユーザー環境を壊さずに変更を届けるための入口である。
 使い方だけを尋ねられたら案内して終える。
 作業を求められたら、品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
 
@@ -22,7 +23,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロ�
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装 | `pytools-edit` |
 | LinuxとWindowsのペアファイルの同期 | `sync-platform-pair` |
-| private-notesのGit同期、WIの操作承認の競合を検証する | Git同期は `git-sync-interleavings`、操作承認は `operation-approval-interleavings` |
+| private-notesのGit同期、WIの操作承認、agents_serverの世代交代の更新準備の競合を検証する | Git同期は `git-sync-interleavings`、操作承認は `operation-approval-interleavings`、更新準備は `service-update-interleavings` |
 
 ## 実行する操作から選ぶ
 

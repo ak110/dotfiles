@@ -17,7 +17,7 @@ from collections.abc import Generator
 lazy import psutil
 lazy import yaml
 
-from agent_toolkit._atk import managed_temp, run_command
+from agent_toolkit._atk import lane_prepare_outputs, managed_temp, run_command
 from agent_toolkit._common import atomic_file, file_lock, state_paths
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
@@ -28,7 +28,10 @@ SESSION_ENV = "AGENT_TOOLKIT_LANE_SESSION_ID"
 
 ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
-LANE = re.compile(r"lane-[0-9]{2}\Z")
+LANE = selection.LANE_ID
+
+# 固定作成先と担当名に使う表示番号。割当の識別子とは寿命が異なり、回収後に別の割当へ回る。  # pyfltr: allow-comment
+LANE_SLOT = re.compile(r"lane-[0-9]{2}\Z")
 
 TIMEOUT = 120
 
@@ -77,7 +80,7 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
 
     統合はrebase・検証・最終化の間この排他だけを保持し、所有session共通の`locked`を持ち続けない。
     他のレーンの統合と短い区間の操作を待たせないためである。
-    取得順はレーン単位、統合先単位、所有session単位の順に固定し、逆順の取得を作らない。
+    取得順はレーン単位、統合先単位、所有session単位、作成先の番号の順に固定し、逆順の取得を作らない。 pyfltr: allow-comment
     """
     record_path.parent.mkdir(parents=True, exist_ok=True)
     with record_path.with_suffix(".lock").open("a+", encoding="utf-8") as stream:
@@ -93,9 +96,17 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
             file_lock.release_lock(stream)
 
 
+def target_locked(record: dict[str, typing.Any], branch: str) -> contextlib.AbstractContextManager[None]:
+    return _keyed_locked(f"{record['common_dir']}\0{branch}")
+
+
+def placement_locked(common_dir: str, scope: str | None) -> contextlib.AbstractContextManager[None]:
+    return _keyed_locked(f"{common_dir}\0placement:{scope or ''}")
+
+
 @contextlib.contextmanager
-def target_locked(record: dict[str, typing.Any], branch: str) -> Generator[None]:
-    key = hashlib.sha256(f"{record['common_dir']}\0{branch}".encode()).hexdigest()[:32]
+def _keyed_locked(name: str) -> Generator[None]:
+    key = hashlib.sha256(name.encode()).hexdigest()[:32]
     directory = state_paths.state_dir() / "lane-targets"
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / f"{key}.lock").open("a+", encoding="utf-8") as stream:
@@ -188,6 +199,11 @@ def exclude_placement(main: pathlib.Path) -> None:
 
 def resource_name(lane: str, scope: str | None = None) -> str:
     return f"process-wi-{lane}" if scope is None else f"process-wi-{scope}-{lane}"
+
+
+def display_lane(record: dict[str, typing.Any]) -> str:
+    # 番号を記録しない以前の登録は、割当の識別子が番号を兼ねる。  # pyfltr: allow-comment
+    return record.get("display_lane") or record["lane"]
 
 
 def fixed_worktree(repo: pathlib.Path, lane: str, scope: str | None = None) -> pathlib.Path:
@@ -325,9 +341,15 @@ def commands(path: pathlib.Path | None) -> dict[str, list[str]]:
     if path is None:
         return {}
     value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict) or set(value) - {"create", "prepare", "delete"}:
-        raise ValueError("手順ファイルはcreate・prepare・deleteのargvを持つJSON objectで指定する")
-    for argv in value.values():
+    if not isinstance(value, dict) or set(value) - {"create", "prepare", "delete", "prepare_outputs"}:
+        raise ValueError("手順ファイルはcreate・prepare・deleteのargvと任意のprepare_outputsを持つJSON objectで指定する")
+    for key, argv in value.items():
+        if key == "prepare_outputs":
+            if not isinstance(argv, list) or not all(isinstance(path, str) for path in argv):
+                raise ValueError("prepare_outputsはworktree相対パスの文字列配列で指定する")
+            for raw in argv:
+                lane_prepare_outputs.relative_path(raw)
+            continue
         if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
             raise ValueError("各手順は空でない文字列のargv配列で指定する")
     return value
@@ -367,6 +389,15 @@ def positive_timeout(value: str) -> float:
     return seconds
 
 
+def record_summary(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    if not isinstance(outputs := record.get("prepare_outputs"), dict):
+        return record
+    # 依存ツリーの全ファイルをCLIへ出さず、詳細はrecord_pathの原本に残す。  # pyfltr: allow-comment
+    entries = outputs.get("entries")
+    summary = {"roots": outputs.get("roots", []), "entry_count": len(entries) if isinstance(entries, dict) else 0}
+    return {**record, "prepare_outputs": summary}
+
+
 def list_resources(session_id: str | None = None) -> dict[str, typing.Any]:
     root = state_paths.state_dir() / "lanes"
     directories = [session_directory(session_id)] if session_id else sorted(root.iterdir()) if root.exists() else []
@@ -390,7 +421,7 @@ def list_resources(session_id: str | None = None) -> dict[str, typing.Any]:
                         continue
                     value = json.loads(observed_path.read_text(encoding="utf-8"))
                 target = results if path.name == "cleanup-result.json" else records
-                target.append({"record_path": str(path), "record": value})
+                target.append({"record_path": str(path), "record": record_summary(value) if target is records else value})
             except (OSError, UnicodeError, ValueError) as error:
                 errors.append({"record_path": str(path), "reason": str(error)})
     return {"records": records, "results": results, "errors": errors}

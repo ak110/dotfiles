@@ -9,9 +9,21 @@ from typing import Any
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
+from agent_toolkit._common.next_action import ActionableError
 
 
 class RequestNotSentError(OSError):
+    def __init__(self, reason: str, *, next_action: str | None = None) -> None:
+        super().__init__(reason)
+        self.next_action = next_action
+
+
+class HandoverDeferred(RuntimeError):
+    """旧世代の引継ぎ準備が成立せず、受付を移さないまま公開を見送ったことを示す。  pyfltr: allow-comment
+
+    旧世代は受付と書き込みの所有を保つ。呼出元は現行の受付先へ接続を続け、後で公開を再試行できる。
+    """
+
     def __init__(self, reason: str, *, next_action: str | None = None) -> None:
         super().__init__(reason)
         self.next_action = next_action
@@ -21,8 +33,18 @@ def scope_mismatch(caller_directory: pathlib.Path, owner_directory: pathlib.Path
     return RequestNotSentError(
         f"異なる管理領域への転送はできません。呼出元の管理領域: {caller_directory}。所有側の管理領域: {owner_directory}。",
         next_action=(
-            "宛先を起動した統括の配布物と管理領域を確認し、同じ領域へ再接続する。Windowsでは通常起動と昇格起動をそろえる"
+            "宛先を起動した統括の配布物と管理領域を確認し、同じ領域へ再接続する。"
+            "Claude Codeでは対話版のmodツール `mcp__agent-toolkit__reconnect_mcp` があれば自分でagents_serverのMCPを再接続し、"
+            "なければユーザーに `/mcp` を案内する。Codexでは会話を終了して`codex resume`で再開する。"
+            "Windowsでは通常起動と昇格起動をそろえる"
         ),
+    )
+
+
+def unsent_call(tool: str, error: RequestNotSentError) -> ActionableError:
+    reason = f"追送は未配送です: {error}" if tool == "send_message" else str(error)
+    return ActionableError(
+        reason, next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ指示を送り直す"
     )
 
 
@@ -30,6 +52,8 @@ def _result(response: dict[str, Any]) -> Any:
     if "error" in response:
         if response.get("category") == "not_sent":
             raise RequestNotSentError(response["error"], next_action=response.get("next_action"))
+        if response.get("category") == "handover_deferred":
+            raise HandoverDeferred(response["error"], next_action=response.get("next_action"))
         kind = DelegateBackendError if response.get("category") == "backend" else RuntimeError
         raise kind(response["error"])
     return response["result"]

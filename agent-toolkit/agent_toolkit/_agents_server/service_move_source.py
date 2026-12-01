@@ -28,8 +28,6 @@ class MoveSource:
             if not source_is_current:
                 self.client.pause()
                 await gate.drain_session(identifier)
-                if self.session.engine == "codex":
-                    await self.backend._stop_auto_reset(identifier)
             self.descriptor = await self.client.detach()
 
     async def save_control_state(self, manager: Any) -> None:

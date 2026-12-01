@@ -47,6 +47,7 @@ from agent_toolkit._testing import (
     cpu_accounting,
     isolation,
     pytest_cpu_budget,
+    pytest_timeout_floor,
     resource_diagnostics,
     session_evidence_support,
     xdist_stop,
@@ -454,6 +455,8 @@ def pytest_configure(config: pytest.Config) -> None:
     pytest_cpu_budget.configure(config)
     if not config.pluginmanager.is_registered(xdist_stop):
         config.pluginmanager.register(xdist_stop, "dotfiles-xdist-stop")
+    if not config.pluginmanager.is_registered(pytest_timeout_floor):
+        config.pluginmanager.register(pytest_timeout_floor, "dotfiles-timeout-floor")
     # 不正な分割指定は、xdistのworkerが収集を始める前に1回だけ報告する。
     if (shard := config.getoption("test_shard")) is not None:
         _parse_test_shard(shard)
@@ -784,6 +787,10 @@ async def _skipped_plugin_preflight(_cwd: str) -> None:
     pass
 
 
+async def _no_codex_usage_refresh() -> None:
+    return None
+
+
 async def _forbidden_backend_process(*args: Any, **_kwargs: Any) -> Any:
     """実backendの子プロセス起動を拒否し、差し替えていない呼び出しを実行環境によらず失敗させる。"""
     raise _backend_process_forbidden(args)
@@ -817,6 +824,9 @@ def _forbid_backend_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _forbidden_backend_process)
     monkeypatch.setattr(claude.ClaudeServerManager, "_default_client_factory", _forbidden_claude_client)
+    # Codexの週次枠の確認は利用枠を読むため`codex app-server`を起動する。  # pyfltr: allow-comment
+    # 起動前の確認で実CLIへ触れないよう読まない。  # pyfltr: allow-comment
+    monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.refresh", _no_codex_usage_refresh)
 
 
 @pytest.fixture
@@ -842,6 +852,7 @@ def _owner_session_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def agents_server_isolation(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
     _skip_plugin_preflight: None,
     _forbid_backend_process: None,
     _restore_session_listeners: None,
@@ -850,7 +861,9 @@ def agents_server_isolation(
 ) -> None:
     """agents_serverのmanagerとMCPツールのテストを、事前確認・子プロセス・共有リスナー・待機時間から切り離す。"""
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
-    monkeypatch.setattr("agent_toolkit._agents_server.codex_auto_reset.enabled", lambda: False)
+    # Claudeの週次枠の保護は常に働くため、実行ホストの利用枠の観測で起動の可否が変わらないよう、  # pyfltr: allow-comment
+    # 観測の置き場所を空にする。  # pyfltr: allow-comment
+    monkeypatch.setattr("agent_toolkit._common.usage_observation.state_dir", lambda: tmp_path / "usage-observation-state")
 
 
 @pytest.fixture(name="index_path")

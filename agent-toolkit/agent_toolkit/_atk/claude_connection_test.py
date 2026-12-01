@@ -1,6 +1,7 @@
 """役割別接続の選択と、認証環境を持たない候補の除外を検証する。"""
 
 import argparse
+import contextlib
 import json
 import pathlib
 import subprocess
@@ -10,7 +11,7 @@ import pytest
 
 from agent_toolkit._atk import claude_connection as connection
 from agent_toolkit._atk import config, config_env, orchestrator
-from agent_toolkit._atk.wi import process_loop_env, process_loop_session
+from agent_toolkit._atk.wi import process_loop_env, process_loop_session, process_loop_session_argv
 from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import state_paths
 
@@ -23,7 +24,7 @@ def _configure(
     payg_budget: str = "0",
     subscription: bool = True,
 ) -> None:
-    updates: dict[str, str] = {"payg_weekly_budget_usd": payg_budget}
+    updates: dict[str, str] = {"claude_payg_weekly_budget_usd": payg_budget}
     if credits_env:
         updates["claude_credits_env"] = credits_env
     if payg_env:
@@ -60,7 +61,9 @@ def test_candidates_skip_unconfigured_kinds(
         subscription="subscription" in available,
     )
     if available == {"subscription"}:
-        config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=unused-payg\n", "payg_weekly_budget_usd": "0"})
+        config.save_mutable_settings(
+            {"claude_payg_env": "ANTHROPIC_API_KEY=unused-payg\n", "claude_payg_weekly_budget_usd": "0"}
+        )
     choices = connection.candidates(role)
     expected = orchestrator_expected if role == "orchestrator" else delegate_expected
     assert [item.kind for item in choices.connections] == expected
@@ -77,7 +80,7 @@ def test_payg_is_used_only_when_budget_allows(monkeypatch: pytest.MonkeyPatch, r
     assert not choices.connections
     with pytest.raises(ValueError, match="Claude接続候補がありません"):
         choices.require_first()
-    with pytest.raises(ValueError, match="payg_weekly_budget_usd"):
+    with pytest.raises(ValueError, match="claude_payg_weekly_budget_usd"):
         choices.require_first()
 
 
@@ -210,7 +213,7 @@ def test_process_loop_reclaims_settings_when_session_start_log_fails(
         settings.SettingsFile, settings.merge_settings(None, {"CUSTOM_CONNECTION": "value"}, None, force_file=True)
     ) as owned:
         monkeypatch.setattr(
-            process_loop_session, "_build_session_argv", lambda *_args, **_kwargs: (["claude", owned], None, None)
+            process_loop_session_argv, "build_session_argv", lambda *_args, **_kwargs: (["claude", owned], None, None)
         )
 
         def failed_log(*_args: Any, **_kwargs: Any) -> None:
@@ -291,16 +294,40 @@ def test_probe_settings_are_reclaimed_on_interrupt(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.parametrize(
-    ("code_mode", "conn_kind", "expect_zero"),
+    ("code_mode", "conn_kind", "expected"),
     [
-        ("true", "subscription", False),
-        ("true", "payg", True),
-        ("false", "subscription", True),
+        ("true", "inherit", "1"),
+        ("false", "inherit", "0"),
+        ("true", "payg", "0"),
     ],
 )
-def test_orchestrator_session_env_disables_code_mode_for_payg_or_setting(
-    monkeypatch: pytest.MonkeyPatch, code_mode: str, conn_kind: str, expect_zero: bool
+def test_orchestrator_passes_code_mode_in_settings_layer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, code_mode: str, conn_kind: str, expected: str
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CODE_MODE", code_mode)
-    env = orchestrator.session_env({}, orchestrator="claude", claude_connection_kind=conn_kind)
-    assert (env.get("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE") == "0") is expect_zero
+    selected = connection.Connection(conn_kind)
+    if conn_kind == "payg":
+        api = tmp_path / "api.env"
+        api.write_text("ANTHROPIC_API_KEY=key\n", encoding="utf-8")
+        selected = connection.Connection(conn_kind, str(api))
+    monkeypatch.setattr(connection, "apply_current_settings", lambda value, **_kwargs: value)
+    env: dict[str, str] = {}
+    argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access
+        argparse.Namespace(resume=None),
+        "作業",
+        env,
+        orchestrator="claude",
+        model="model",
+        effort="low",
+        resume_pending=False,
+        cwd=tmp_path,
+        claude_connection=selected,
+    )
+    value = argv[argv.index("--settings") + 1]
+    with contextlib.ExitStack() as owner:
+        if isinstance(value, settings.SettingsFile):
+            owner.enter_context(value)
+            value = pathlib.Path(value).read_text(encoding="utf-8")
+        assert json.loads(value)["env"]["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] == expected
+    launch_env = orchestrator.session_env(env, "claude")
+    assert "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" not in launch_env

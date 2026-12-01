@@ -133,12 +133,13 @@ export async function restoreRuntimeChange($: EngineInterface): Promise<void> {
 export async function registerRecoveryTool($: EngineInterface): Promise<void> {
   await $.tool.register({
     name: recoveryTool,
-    description: "失敗したagents_serverへの接続を、このClaude Codeの対話会話で復旧する。受理されたら他の作業を始めず速やかにターンを終える。結果が届いてから作業へ戻る。",
+    description: "失敗したagents_serverへの接続を、このClaude Codeの対話会話で復旧する。okは予約の受付で、次のモデル呼出しの境界でターンを区切って再接続し、結果を同じ会話へ届ける。受理されたら他の作業を始めず、結果が届いてから作業へ戻る。",
     inputSchema: { type: "object", properties: { server: { type: "string", enum: ["agents_server"] } }, required: ["server"], additionalProperties: false },
   });
 }
 
 export function register(on: On): void {
+  let abortingTurn: string | undefined;
   on("tool.call", { tool: "mcp__agent-toolkit__reconnect_mcp" }, async ($, e) => {
     if (e.agentId !== undefined) return { deny: "メイン会話で再接続を予約する。" };
     if (e.server !== "agents_server") return { deny: "agents_serverを指定する。" };
@@ -149,12 +150,27 @@ export function register(on: On): void {
     if (e.agentId === undefined) activeTurns.set(await $.session.id(), e.turnId);
     return next(e);
   });
+  on("turn.step", { turnId: /.+/ }, async function* ($, e, next) {
+    if (e.agentId === undefined && e.index > 0 && abortingTurn !== e.turnId) {
+      const held = (await $.state.get(key)).value;
+      // ターンを終えない会話（巡回の統括など）では turn.complete が来ないため、次のモデル呼出しの境界で区切って反映する。 pyfltr: allow-comment
+      // 受付期限を過ぎても同じターンの予約は残るため、期限で区切りを止めない。 pyfltr: allow-comment
+      if (held?.phase === "pending" && held.turnId === e.turnId && await collected($, held)) {
+        abortingTurn = e.turnId;
+        try { await $.turn.abort({ turnId: e.turnId }); }
+        catch { abortingTurn = undefined; }
+      }
+    }
+    yield* next(e);
+  });
   on("turn.complete", { turnId: /.+/ }, async ($, e, next) => {
     const result = await next(e);
     if (e.agentId !== undefined) return result;
     const session = await $.session.id();
     if (activeTurns.get(session) === e.turnId) activeTurns.delete(session);
-    await apply($, { turnId: e.turnId, canceled: e.isAborted });
+    const canceled = e.isAborted && abortingTurn !== e.turnId;
+    if (abortingTurn === e.turnId) abortingTurn = undefined;
+    await apply($, { turnId: e.turnId, canceled });
     return result;
   });
 }

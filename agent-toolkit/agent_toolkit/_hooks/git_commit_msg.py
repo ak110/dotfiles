@@ -9,15 +9,18 @@ import re
 import stat
 import subprocess
 
-import psutil
+# 1回のcommitでGitは全hook名ぶんこのモジュールを起動し、多くは既存hookへの転送だけで終わる。  # pyfltr: allow-comment
+# commit本文の検査と一時リポジトリの判定だけが使う依存は、使う時まで読み込まない。  # pyfltr: allow-comment
+lazy import psutil
 
-from agent_toolkit._atk.managed_temp import paths
-from agent_toolkit._atk.managed_temp.creation import find_session_temp
-from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import commit_hook_environment, fixture_commit_scope, inherited_venv, next_action
-from agent_toolkit._common.shell_segments import ExecutionSegment
+from agent_toolkit._common import commit_hook_environment, inherited_venv, process_tree
 from agent_toolkit._git import command as git_command
-from agent_toolkit._hooks.pretooluse import shell_checks_git
+lazy from agent_toolkit._atk.managed_temp import paths
+lazy from agent_toolkit._atk.managed_temp.creation import find_session_temp
+lazy from agent_toolkit._atk.managed_temp.errors import ManagedTempError
+lazy from agent_toolkit._common import fixture_commit_scope, next_action
+lazy from agent_toolkit._common.shell_segments import ExecutionSegment
+lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
 
 _HOOK_NAME = re.compile(r"[a-z][a-z-]*")
 
@@ -107,7 +110,7 @@ def _path_exists(path: pathlib.Path) -> bool:
 
 def _parent_git_command() -> tuple[str, tuple[str, ...]] | None:
     try:
-        for parent in psutil.Process().parents():
+        for parent in process_tree.ancestors_of(psutil.Process()):
             if parent.name().lower() not in {"git", "git.exe"}:
                 continue
             argv = parent.cmdline()

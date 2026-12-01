@@ -51,7 +51,7 @@ def test_wait_result_keeps_running_target_until_continuation_is_owned(monkeypatc
     with lock_path.open("w+b") as stream:
         acquire_lock(stream)
         try:
-            assert not stop.evaluate(payload)
+            assert stop.evaluate(payload) == {"terminalSequence": "\a"}
         finally:
             release_lock(stream)
 
@@ -59,7 +59,7 @@ def test_wait_result_keeps_running_target_until_continuation_is_owned(monkeypatc
     assert not stop.evaluate(json.dumps({"session_id": local, "last_assistant_message": f"待機中: {remote}"}))
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION")
     session_registry.publish(remote, state=session_registry.PublicationState.RESULT_COMPLETED, cwd="/test")
-    assert not stop.evaluate(payload)
+    assert stop.evaluate(payload) == {"terminalSequence": "\a"}
 
 
 @pytest.mark.parametrize("failure", [{"exit_code": 1}, {"interrupted": True}])

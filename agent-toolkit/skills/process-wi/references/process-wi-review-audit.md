@@ -6,9 +6,7 @@ GitHub Copilotの指摘とDependabotのアラートを、選定と並行して�
 
 - 選定メイン: 未判定を数え、必要なら起動する。
   「自動コードレビュー監査担当の起動と受領」までを使い、要修正を同じセッションで直すかAWIへ渡すかを確定して終える。
-- 監査担当: 「対象」から「判定済みの記録」、`agent-toolkit:process-wi/references/process-wi-dependabot-audit.md`のDependabotアラートと「監査担当の返却契約」を使う。
-  Git追跡ファイルと履歴は読み取り専用。
-  外部への書き込みはこの資料とDependabotの手順に定めた返信・投稿・解決・却下に限る。
+- 監査担当: 対象・取得・判定・GitHubへの記録の手順は`copilot-review-audit`の役割文書（委譲先向け）にあり、本書は使わない。
 
 ## 未判定の確認
 
@@ -16,10 +14,10 @@ GitHub Copilotの指摘とDependabotのアラートを、選定と並行して�
    終了コード0で`counts.reviews`、`counts.threads`、`counts.dependabot`がいずれも0なら監査担当は起動せず、3つの件数を監査を省いた根拠として完了報告へ引き継ぐ。
    1件以上ある場合、終了コードが0以外の場合、JSONや件数を解釈できない場合は、「自動コードレビュー監査担当の起動と受領」で監査担当を起動し、選定と並行して実行する。
    `dependabot.status`が`disabled`か`unauthorized`なら、その状態を完了報告へ引き継ぐ。
-   監査の処置と公開工程の開始の関係は`agent-toolkit:process-wi/references/process-wi-publishing.md`の冒頭にあり、新しく届いたレビューは次回の監査で扱う。
+   監査の処置と公開工程の開始の関係は`agent-toolkit:process-wi/references/process-wi-publishing.md`の冒頭にあり、新しく届いたレビューは次の監査の契機で扱う。
 2. `atk wi process-loop`は、キューが空でも未判定のDependabotアラートがあれば、AWIを起票せずに`process-wi`を起動する。
    この場合の候補0件の選定結果は正常として保存し、レーンを起動せずに監査の対応を確定して、`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開対象が無い場合の短絡」を経て終える。
-   修正が必要な項目を同じセッションで直す場合は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応の手順」に従う。
+   修正が必要な項目を同じセッションで直す場合は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」に従う。
 
 ## 自動コードレビュー監査担当の起動と受領
 
@@ -97,126 +95,4 @@ Dependabotアラートの取得状態: <取得できた場合は「取得済み�
 取得不能の理由には、失敗したコマンド、終了コードと取得できなかった範囲を記す。
 <!-- return-contract:copilot-review-audit:end -->
 
-## 対象
-
-1. 状態（open、closed、merged）を問わず全てのPull Requestからレビューを列挙し、判定対象として残るCopilot由来のレビュー本文を取得する。
-   インラインコメントやthreadを伴わない本文だけのレビューもあるため、未解決threadの有無にかかわらずレビュー全体を列挙する。
-2. Copilot由来のインラインコメントとレビューthreadは、未解決のレビューthreadがあるPull Requestからだけ取得する。
-   要修正としてAWIへ記録した指摘のthreadは未解決のまま残るため、次回以降の監査でも取得対象に入る。
-3. Copilot由来かどうかは、authorの`__typename`が`Bot`で、かつlogin名に大文字小文字を区別せず`copilot`を含むことで判定する。
-   login名だけで判定すると、その文字列を含む人間のアカウントの指摘へ返信や解決をしてしまうためである。
-
-## 取得
-
-1. 通常は、起動入力`pending取得結果`（`atk review-audit pending`の標準出力を保存したJSON）を使う。
-   `reviews`には未判定のCopilot由来レビューのPR番号とdatabaseId、`threads`には未解決のCopilot由来threadを持つPR番号が入る。
-   `reviews`の各本文は「判定」のREST APIで取得し、インラインコメントは`threads`の各PRに対してだけ取得する。
-2. pendingのJSONを受け取れない環境では、次のGraphQLクエリで監査対象を直接取得する。
-   レビューの列挙とレビューthreadの取得は別々に行い、`pageInfo.hasNextPage`がfalseになるまで直前の`endCursor`を`-F cursor=<END_CURSOR>`で渡して繰り返す（初回は`cursor`を指定しない）。
-
-   全てのPull Requestの番号と、`reviews`・`reviewThreads`の先頭ページを取得するクエリ:
-
-   ```sh
-   gh api graphql -F owner=<OWNER> -F name=<REPO> -f query='query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(first:100,after:$cursor,states:[OPEN,CLOSED,MERGED]){nodes{number reviews(first:20){nodes{databaseId author{__typename login}} pageInfo{hasNextPage}} reviewThreads(first:100){nodes{id isResolved comments(first:1){nodes{databaseId author{__typename login}}}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}}'
-   ```
-
-   `reviews`の`hasNextPage`がtrueのPull Requestの追加ページを取得するクエリ:
-
-   ```sh
-   gh api graphql -F owner=<OWNER> -F name=<REPO> -F number=<PR> -f query='query($owner:String!,$name:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviews(first:100,after:$cursor){nodes{databaseId author{__typename login}} pageInfo{hasNextPage endCursor}}}}}'
-   ```
-
-   `reviewThreads`の`hasNextPage`がtrueのPull Requestの追加ページは、次のクエリで取得する。
-   未解決threadの有無は末尾までページングして確定し、GraphQLではthreadのID、解決状態、RESTのコメントと結び付くdatabaseId、先頭コメントのauthorだけを取得する。
-
-   ```sh
-   gh api graphql -F owner=<OWNER> -F name=<REPO> -F number=<PR> -f query='query($owner:String!,$name:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$cursor){nodes{id isResolved comments(first:1){nodes{databaseId author{__typename login}}}} pageInfo{hasNextPage endCursor}}}}}'
-   ```
-
-   各クエリの出力は手順4のとおり保存する。
-
-3. 未解決のレビューthreadを持つPull Request（pendingのJSONの`threads`のPR番号）は、インラインコメントを全てのページから取得する。
-
-   ```sh
-   gh api --paginate 'repos/{owner}/{repo}/pulls/<PR>/comments?per_page=100'
-   ```
-
-   取得した各ページも手順4のとおり保存する。
-
-4. 各ページとREST APIの標準出力はmanaged-tempの中の個別のJSONファイルへ保存し、終端への到達、取得件数、databaseIdは保存したファイルから確かめる。
-   監査の完了とするのは、実行した全てのREST APIが終了コード0で終わり、pendingコマンドの成功かGraphQLのページングの終端への到達を確かめられた場合に限る。
-
-## 判定
-
-1. GraphQLで代替取得した場合に限り、判定の前に`atk review-audit list --repo <OWNER>/<REPO>`で判定済みのレビュー本文のdatabaseIdを取得し、列挙したCopilot由来のレビューから除く。
-   除いたdatabaseIdの一覧と件数は委譲元へ報告する。
-2. 判定対象のレビュー本文は次のコマンドで1件ずつ取得し、応答の`id`が予定したdatabaseIdと一致することを確かめる。
-   列挙したCopilot由来レビューのIDの集合は、除いた集合と本文を取得した集合の2つに過不足なく分ける。
-
-   ```sh
-   gh api 'repos/{owner}/{repo}/pulls/<PR>/reviews/<REVIEW_ID>' > <managed-tempの中のJSONファイル>
-   ```
-
-   保存したJSONで`id`の一致を確かめてから手順3へ進む。
-
-3. 各指摘を現行の成果物、過去の採否の判断とその根拠と比べ、「要修正」「是正済み」「根拠付き対応不要」のいずれかに分ける。
-   レビュー本文が全体の概要や進行状況だけを述べて具体的な対処を求めていない場合は、レビュー本文全体を「指摘なし」とする（個別の指摘の分類とは別の枠組み）。
-4. 「要修正」の項目は指摘の箇所と対処案を報告し、是正やAWIへの記録の要否は委譲元が判断する。
-   「是正済み」と「根拠付き対応不要」の項目は「判定結果のGitHubへの記録」でGitHubへ記録する。
-   全てのレビュー本文とインラインコメントの所在、分類、処置と、インラインコメントの取得対象から外れたPull Request番号をまとめて報告する。
-
-## 判定結果のGitHubへの記録
-
-1. 「是正済み」か「根拠付き対応不要」に分けた指摘に限り、監査担当がその分類と根拠を対象リポジトリへ書き込み、threadを解決済みにする。
-   「要修正」のthreadは未解決のまま残し、「指摘なし」のレビュー本文へは書き込みを避ける。
-   判定の根拠は投稿する本文に書き、`review-audit.json`は索引として使う。
-2. この書き込みは、操作の内容・対象・範囲を明記したユーザーの発言を保持する採用済みのWI `20260908-090053-001.md`で包括的に承認されている。
-   同WIが保持するユーザーの発言は次のとおりである。
-
-   ```text
-   判断結果がどこにも残らないのはいまいちだね。PRのレビュー指摘に対して「コメントしてCloseする」みたいな操作は無いの？
-   ```
-
-   そのため、監査ごとの個別の確認は省く。
-
-3. 返信やコメントの文面はいったんファイルへ保存し、投稿の直前にreview-external-writesで点検し、レビュー結果を反映した文面だけを投稿する。
-   本文には、対象の指摘の識別子（レビュー本文ならdatabaseId、threadなら対象ファイルと該当行）、判定の分類、判定の根拠（確かめた現行の成果物の位置か、対応不要と判断した理由）を書く。
-4. 未解決のレビューthreadは、返信の成功を確かめてからthreadを解決する。
-
-   ```sh
-   gh api graphql -F threadId=<THREAD_ID> -F body=@<BODY_FILE> -f query='mutation($threadId:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId,body:$body}){comment{url}}}'
-   gh api graphql -F threadId=<THREAD_ID> -f reason=<RESOLUTION_REASON> -f query='mutation($threadId:ID!,$reason:PullRequestReviewThreadResolutionReason!){resolveReviewThread(input:{threadId:$threadId,resolutionReason:$reason}){thread{isResolved}}}'
-   ```
-
-   `<RESOLUTION_REASON>`は分類に応じて次の値にする。
-   読み取り用の型`PullRequestReviewThread`は`resolutionReason`を返さないため、後続の判定は解決状態とこの表の対応で行う。
-
-   | 分類 | `<RESOLUTION_REASON>` |
-   | --- | --- |
-   | 是正済み | `ADDRESSED` |
-   | 根拠付き対応不要 | `WONT_FIX` |
-
-   返信かthreadの解決が0以外で終わった指摘は、手順6のとおり記録の完了から除く。
-
-5. threadを伴わないレビュー本文は、Pull Requestへ通常のコメントとして投稿する。
-
-   ```sh
-   gh pr comment <PR> --repo <OWNER>/<REPO> --body-file <BODY_FILE>
-   ```
-
-   投稿の成否は手順6で判定する。
-
-6. 記録の完了とするのは書き込みが終了コード0で成功した指摘だけであり、0以外で失敗した指摘は「判定済みの記録」の対象からも除く。
-
-## 判定済みの記録
-
-1. 書き込みに成功したレビュー本文と「指摘なし」と分けたレビュー本文のdatabaseIdを、`atk review-audit mark --repo <OWNER>/<REPO> <ID>...`で記録する（今後の監査で同じ本文を読み直さないため）。
-2. 「要修正」のレビュー本文は、関連するAWIが終わるまで判定対象に残す（修正後の監査で「是正済み」としてGitHubへ記録するため）。
-   記録するのはレビュー本文のdatabaseIdだけであり、インラインコメントはthreadの解決状態が同じ役割を果たす。
-3. 判定の記録の読み書きは必ず`atk review-audit`を通す（保存のパスと形式はこのコマンドの仕様に従う）。
-   記録先は対象リポジトリの外の状態ディレクトリであり、成果物を変更しない制約の対象の外にある。
-   成果物の変更で再判定が必要な指摘は、新しいレビューが別のdatabaseIdで届くため、既存の記録を消さずに再判定の対象になる。
-4. Copilotのレビューの監査を終えたら、同じ実行で`agent-toolkit:process-wi/references/process-wi-dependabot-audit.md`「Dependabotアラート」へ進む。
-
-返す報告に含める項目: 監査担当は「監査担当の返却契約」の形式で返す。
-選定メインは、監査を省いた根拠の3つの件数か受領した返却と、要修正の項目の処置（今回の修正かAWI）を完了報告へ含める。
+返す報告に含める項目: 選定メインは、監査を省いた根拠の3つの件数か受領した返却と、要修正の項目の処置（その場の修正かAWI）を完了報告へ含める。

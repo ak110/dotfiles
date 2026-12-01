@@ -7,6 +7,8 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from agent_toolkit._common import display_time
+
 DAY_SECONDS = 86400
 WEEK_SECONDS = 7 * DAY_SECONDS
 JST = datetime.timezone(datetime.timedelta(hours=9))
@@ -60,19 +62,11 @@ def forecast(window: Mapping[str, Any], now: float | None = None) -> Forecast:
     return Forecast("sufficient", percent=round(percent * duration / elapsed))
 
 
-def format_jst(timestamp: float | None) -> str:
-    if timestamp is None or not math.isfinite(timestamp):
-        return "不明"
-    dt = datetime.datetime.fromtimestamp(timestamp, tz=JST)
-    weekday = ("月", "火", "水", "木", "金", "土", "日")[dt.weekday()]
-    return dt.strftime(f"%Y/%m/%d({weekday}) %H:%M JST")
-
-
 def format_forecast_ja(result: Forecast) -> str:
     if result.kind == "reached":
         return "上限に到達"
     if result.kind == "exhausted":
-        return f"上限に達する見込み（{format_jst(result.at)}）"
+        return f"上限に達する見込み（{display_time.format_display_time(result.at, weekday=True)}）"
     if result.kind == "sufficient":
         return f"リセットまでもつ見込み（リセット時点で約{result.percent}%）"
     if result.kind == "zero":

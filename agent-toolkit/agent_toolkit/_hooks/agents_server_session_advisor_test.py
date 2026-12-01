@@ -448,6 +448,25 @@ def test_agents_wait_bash_clears_pending_observation(tmp_path: pathlib.Path) -> 
         assert _run_stop(tmp_path, local_session_id) == ""
 
 
+@pytest.mark.parametrize(
+    ("command", "observed"),
+    [
+        ("A=/plugin/agent-toolkit/scripts/atk; $A agents wait", True),
+        ("A=/plugin/agent-toolkit/scripts/atk; $A agents wait > /managed-temp/wait.out 2>&1", True),
+        ('A=/plugin/agent-toolkit/scripts/atk\n"${A}" agents wait', True),
+        ("$A agents wait", False),
+        ("A=$(command -v atk); $A agents wait", False),
+        ('A="/plugin/agent toolkit/atk"; $A agents wait', False),
+    ],
+)
+def test_agents_wait_through_assigned_variable(tmp_path: pathlib.Path, command: str, observed: bool) -> None:
+    local_session_id = "agents-wait-variable"
+    _record_start(tmp_path, local_session_id, "remote-variable")
+    _record_bash(tmp_path, local_session_id, command)
+    warning = _run_stop(tmp_path, local_session_id)
+    assert (warning == "") is observed
+
+
 def test_agents_wait_resolves_pending_observation_for_all_owned_sessions(tmp_path: pathlib.Path) -> None:
     """待機は呼出主体が所有する全sessionの未観測状態を解消する。"""
     local_session_id = "agents-wait-owned"

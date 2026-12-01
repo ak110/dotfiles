@@ -67,6 +67,7 @@ lazy from agent_toolkit._hooks import (
 lazy from agent_toolkit._hooks import persisted_output as _persisted_output
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks import tool_input as _hook_tool_input
+lazy from agent_toolkit._hooks import upstream_notice as _upstream_notice
 lazy from agent_toolkit._hooks import uwi_completion as _uwi_completion
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_task_outputs import remember_bash_launch, take_completed_bash_payloads
@@ -571,6 +572,8 @@ def main(payload_text: str) -> int:
         notices.extend(_observe_tool(payload, session_id, tool_name, tool_input, cwd, event_name))
         if implement_body := implement_completion.notice_body(payload, session_id, tool_name, tool_input, event_name):
             notices.append(_llm_notice(implement_body, tag="notice"))
+        if event_name == "PostToolUse" and (upstream := _upstream_notice.observe(payload, session_id)):
+            notices.append(upstream)
         if event_name == "PostToolUse" and (tool_name in ATK_SHELL_TOOLS or tool_name in {"Read", "Skill"}):
             review_reads = (
                 []

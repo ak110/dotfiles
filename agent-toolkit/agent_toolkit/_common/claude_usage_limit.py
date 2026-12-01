@@ -15,6 +15,8 @@ import json
 from collections.abc import Iterable
 from typing import Any
 
+from agent_toolkit._common import display_time
+
 # SDKのrateLimitTypeに対応する /usage の(kind, scope)。
 REPORT_WINDOWS = {
     "five_hour": ("session", "all"),
@@ -52,7 +54,7 @@ class UsageLimitState:
         return datetime.datetime.fromtimestamp(self.resets_at, datetime.UTC).isoformat()
 
     def describe(self) -> str:
-        resets = self.resets_at_iso() or "不明（一定間隔で確認する）"
+        resets = display_time.format_display_time(self.resets_at, unknown="不明（一定間隔で確認する）")
         return f"Claude Codeの利用上限（{self.limit_type}）の解除待ち。解除予定: {resets}"
 
 

@@ -34,11 +34,17 @@
 一覧の不足・読み取り不能は対象と修正する入力を示して失敗させ、最新キューで補わない。
 通常のWI処理ではこの入力を渡さず、現行キューの契約を維持する。
 
+`WI記録`には対象の名前だけを渡すか、説明を併記する記録に`対象WI: <WI名の一覧>`を1行置く。
+明示行の外の参考・経緯・除外のWI名は対象に加えない。
+
 各入力の値の決め方はexec-reviewの「起動」にあり、`subagent_md_path`には`exec-review`を渡す。
 
 ## 条件と行動
 
 各工程の前に、exec-reviewの該当する節に従う。
+レーン内の実行レビューのsession識別名は、agents_serverが所有登録の表示番号（`atk lane create`が記録した`lane-NN`の番号）から`lane-NN-exec-review`と付ける。
+`label`を指定しても、自由本文（delegate・write）で起動しても同じ名前になるため、レーンの担当では名前を指定しない。
+レーンに属さない起動は指定した名前を使う。
 
 - 起動の入力を決める前は「起動」、返却を受領する前は「完成条件証拠の受領確認」、差分外の既存不良を受領する前は「返却に含まれる既存不良の受領」に従う。
 - 修正を指示する前は「レビュー修正」、再レビューに進む前は「ラウンドの遷移」、収束を判定する前は「収束と統合への引渡し」に従う。
@@ -49,7 +55,7 @@
 - 返却の`達成`行の根拠を受領確認する前と、判定行の形式を確かめる時は、`agent-toolkit:exec-review/references/review-record.md`を読む。
 - 完成条件証拠の検収時に、計画や委譲プロンプトから複数のWI名を取得する場合は、manage-wiの状態と依存の形式に従う。
 - 差分外の不良を受領して対処時機を決める前は、delegateの「受領後の扱い」に従う。
-- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`を読む。
+- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」を読む。
 
 ほかに次を守る。
 
@@ -58,7 +64,7 @@
 - `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`を読む。
 - レビュー指摘管理表のパス・保存・操作は`agent-toolkit:exec-review/references/review-record-table.md`にある。
 - 指摘を自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`を使う。
-- 収束の後の統合は`agent-toolkit:process-wi/references/lane-receipt.md`とlane-integrationの役割文書にある。
+- 収束の後の統合は`agent-toolkit:process-wi/references/lane-receipt.md`「統合の指示と受領」に従う。
 
 <!-- return-contract:exec-review:start -->
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->
@@ -66,7 +72,6 @@
 
 以下の本文返却に加え、同じ担当が正式原本を保存して所在だけを返す方式を選べる。
 正式原本には必須の固定行と必要な全条件判定行を記載する。
-保存後に全文を読み戻し、HEAD・round・管理表・読者の全対象・条件番号と根拠が判定結果と一致することを確かめ、不足は返却前に同じ原本へ補う。
 検収済み原本を使う返却通知は次の2行だけとし、同じ原本をパスで引き渡す。
 
 ```text

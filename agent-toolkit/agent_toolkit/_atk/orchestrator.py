@@ -20,15 +20,16 @@ import time
 import typing
 from collections.abc import Callable, Iterable, Mapping
 
+from agent_toolkit._atk import claude_code_mode, usage_limit_policy
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _config
-from agent_toolkit._atk import usage_limit_policy
 from agent_toolkit._common import claude_connection as _claude_settings
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
 from agent_toolkit._common import codex_usage_limit as _codex_usage_limit
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import delegated_session as _delegated_session
+from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common import mcp_environment as _mcp_environment
@@ -126,13 +127,10 @@ def session_env(
     orchestrator: str,
     *,
     platform: str = os.name,
-    claude_connection_kind: str | None = None,
 ) -> dict[str, str]:
     result = env.copy()
     if orchestrator == "claude":
         result["CLAUDE_CODE_RETRY_WATCHDOG"] = "1"
-        if claude_connection_kind == "payg" or _config.resolve_mutable_setting("claude_code_mode") == "false":
-            result["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] = "0"
     if platform == "nt" and orchestrator == "codex":
         shim_dir = pathlib.Path(__file__).resolve().parents[1] / "windows-shims"
         inherited_path = result.get("PATH", "")
@@ -366,7 +364,7 @@ def _probe_usage_limit(
 
 def _claude_limit_diagnostic(limit: _claude_usage_limit.UsageLimitState) -> str:
     return (
-        f"Claude Codeの利用上限（{limit.limit_type}）。解除予定: {limit.resets_at_iso() or '不明'}。"
+        f"Claude Codeの利用上限（{limit.limit_type}）。解除予定: {_display_time.format_display_time(limit.resets_at)}。"
         "設定に従い解除を待たず次の候補を評価する"
     )
 
@@ -442,7 +440,10 @@ def _probe_candidate_owned(
                 context.validate_environment(env, probe_env)
             settings = _claude_settings.merge_settings(
                 None,
-                _connection.connection_overrides(connection),
+                {
+                    **_connection.connection_overrides(connection),
+                    **claude_code_mode.settings_env(connection_kind=connection.kind),
+                },
                 None,
                 force_file=bool(probe_env.get("ANTHROPIC_API_KEY") or probe_env.get("ANTHROPIC_AUTH_TOKEN")),
                 isolate_auth=connection.kind != "inherit",

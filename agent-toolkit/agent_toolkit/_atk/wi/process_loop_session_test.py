@@ -6,12 +6,13 @@ import os
 import pathlib
 import shutil
 import subprocess
+import time
 
 import pytest
 
 from agent_toolkit._atk.wi import process_loop as _process_loop
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_log, process_loop_session_argv
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
-from agent_toolkit._atk.wi import process_loop_log
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common import process_loop_session
@@ -73,7 +74,7 @@ class TestProcessLoopPromptAndEnv:
         self, tmp_path: pathlib.Path, orchestrator: str, resume: str | None
     ) -> None:
         prompt = _pl_session.build_process_loop_prompt()
-        argv, _, _ = _pl_session._build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
+        argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
             argparse.Namespace(resume=resume),
             prompt,
             dict(os.environ),
@@ -312,7 +313,7 @@ def test_session_env_lets_coordinator_be_identified_by_id(
     tmp_path: pathlib.Path, orchestrator: str, resume: str | None, once: bool
 ) -> None:
     env = {**os.environ, "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM": "previous-launch"}
-    _pl_session._build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
+    process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
         argparse.Namespace(resume=resume, once=once),
         _pl_session.build_process_loop_prompt(),
         env,
@@ -330,3 +331,41 @@ def test_session_env_lets_coordinator_be_identified_by_id(
         assert env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV]
     else:
         assert _pl_env.PROCESS_LOOP_SESSION_ID_ENV not in env
+
+
+@pytest.mark.parametrize("once", [False, True])
+def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_runs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, once: bool
+) -> None:
+    """常駐の監視は判定を周期で行い、点検を周期で起動する。--onceの会話では行わない。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.wi import process_loop_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    refreshed: list[float] = []
+    inspections: list[pathlib.Path] = []
+    monkeypatch.setattr(process_loop_schedule, "EVALUATE_INTERVAL_SECONDS", 0.2)
+    monkeypatch.setattr(process_loop_schedule, "INSPECTION_INTERVAL_SECONDS", 1.5)
+    monkeypatch.setattr(process_loop_schedule, "refresh", refreshed.append)
+    monkeypatch.setattr(process_loop_schedule, "launch_inspection", inspections.append)
+    alert_checks: list[float] = []
+
+    def launch_alert_checks() -> int:
+        alert_checks.append(time.monotonic())
+        return 0
+
+    monkeypatch.setattr(process_loop_schedule, "launch_alert_checks", launch_alert_checks)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_TOOLKIT_PROCESS_LOOP")}
+    env[process_loop_session.ONCE_ENV] = "1" if once else "0"
+    import sys  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    result = process_loop_cli_monitor.run_cli_session(  # pylint: disable=protected-access
+        [sys.executable, "-c", "import time; time.sleep(4)"], env, tmp_path, orchestrator="claude"
+    )
+    assert result.returncode == 0
+    if once:
+        assert not refreshed and not inspections and not alert_checks
+        return
+    assert refreshed
+    assert inspections and set(inspections) == {tmp_path} and len(inspections) <= 2
+    # CI失敗の定期確認は最初の判定で起動し、点検の周期より前に重ねて起動しない。  # pyfltr: allow-comment
+    assert 1 <= len(alert_checks) <= 3
+    assert len(alert_checks) == 1 or alert_checks[1] - alert_checks[0] >= 1.5

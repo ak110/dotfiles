@@ -15,7 +15,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import claude_connection, codex_connection, config_settings, git_sync, usage_refresh
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import codex_fast_mode, state_paths, usage_settings
+from agent_toolkit._common import codex_fast_mode, display_time, state_paths, usage_settings
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import (
     _config_file,
@@ -27,22 +27,6 @@ from agent_toolkit._testing.config_support import (
 )
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
-
-
-def test_claude_stop_bell_is_opt_in_and_local(tmp_path, monkeypatch, capsys):
-    key = "claude_stop_bell"
-    assert _main(tmp_path, "config", "get", key) == 0
-    assert capsys.readouterr().out == "false\n"
-
-    assert _main(tmp_path, "config", "set", key, "true") == 0
-    capsys.readouterr()
-    assert _saved(tmp_path) == {key: "true"}
-    assert _main(tmp_path, "config", "get", key) == 0
-    assert capsys.readouterr().out == "true\n"
-
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", "false")
-    assert _main(tmp_path, "config", "get", key) == 0
-    assert capsys.readouterr().out == "false\n"
 
 
 def test_shared_config_reaches_second_clone_and_local_value_wins(tmp_path, monkeypatch, capsys):
@@ -98,7 +82,7 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
     expected = "起動時判定の記録なし"
     if source is not None:
         label = {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[source]
-        expected = f"最後の起動時判定 高速（{label}） — {instant.isoformat()}、planType=business"
+        expected = f"最後の起動時判定 高速（{label}） — {display_time.format_display_time(instant)}、planType=business"
     assert f"Codex自動速度: {expected}\n" in shown.err
     assert _main(tmp_path, "config", "get", "codex_fast_mode") == 0
     assert capsys.readouterr().out == "auto\n"
@@ -119,7 +103,7 @@ def test_show_line_can_be_copied_to_set(tmp_path: pathlib.Path, capsys: pytest.C
         assert capsys.readouterr().out.rstrip("\n") == value
 
 
-def test_shared_settings_and_preset_without_local_copy(tmp_path, monkeypatch):
+def test_shared_settings_and_engine_order_without_local_copy(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     notes = git_repository.init_repository(
@@ -134,18 +118,18 @@ def test_shared_settings_and_preset_without_local_copy(tmp_path, monkeypatch):
     assert codex_connection.managed()
     assert claude_connection.candidates("delegate", cli=True).require_first().kind == "inherit"
     assert codex_connection.provider_entries("delegate") == (("subscription", "openai"),)
-    assert not _config_file(tmp_path).exists()
-    assert _main(tmp_path, "config", "apply-preset", "claude-primary") == 0
+    assert _saved(tmp_path) == {"codex_payg_provider": "custom-payg"}
+    assert _main(tmp_path, "config", "engine-order", "claude-primary") == 0
     config_module.update_settings({"action": "set", "key": "serve_port", "value": "45401"})
     shared = json.loads((notes / "atk-config.json").read_text(encoding="utf-8"))
     assert shared["review_model"].startswith("claude:")
-    assert "serve_port" not in shared
-    assert _saved(tmp_path) == {"serve_port": "45401"}
+    assert "serve_port" not in shared and "codex_payg_provider" not in shared
+    assert _saved(tmp_path) == {"codex_payg_provider": "custom-payg", "serve_port": "45401"}
 
 
 class TestCodexFastMode:
     @pytest.mark.parametrize("value", ["auto", "true", "false"])
-    def test_public_round_trip_and_preset_preservation(
+    def test_public_round_trip_and_engine_order_preservation(
         self, value: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         with pytest.raises(SystemExit, match="0"):
@@ -157,7 +141,7 @@ class TestCodexFastMode:
         path = tmp_path / "config" / "config.json"
         assert json.loads(path.read_text(encoding="utf-8"))["codex_fast_mode"] == value
         with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "apply-preset", "codex-primary"], home=tmp_path)
+            atk.main(["config", "engine-order", "codex-primary"], home=tmp_path)
         capsys.readouterr()
         with pytest.raises(SystemExit, match="0"):
             atk.main(["config", "get", "codex_fast_mode"], home=tmp_path)
@@ -256,7 +240,7 @@ def test_cli_usage_recommends_only_manual_claude_reset_when_enabled(tmp_path, ca
     assert recommended() is False
 
 
-@pytest.mark.parametrize("key", ["codex_auto_reset", "claude_auto_reset"])
+@pytest.mark.parametrize("key", ["claude_auto_reset"])
 def test_reset_flag_reads_writes_without_reviving_old_authorization(tmp_path, capsys, monkeypatch, key):
     path = _write_config(tmp_path, {key: "true"})
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "true")
@@ -420,7 +404,7 @@ def test_shared_identity_uses_remote_and_upstream_branch_without_exposing_creden
     }
     monkeypatch.setattr(config_module.git_command, "optional_stdout", lambda args, _directory: commands[args[0]])
     path = tmp_path / "atk-config.json"
-    monkeypatch.setattr(config_settings, "shared_settings_path", lambda: path)
+    monkeypatch.setattr(config_settings, "shared_settings_path", lambda **_kwargs: path)
     monkeypatch.setattr(git_sync, "has_remote", lambda _directory: True)
 
     def snapshot_identity():

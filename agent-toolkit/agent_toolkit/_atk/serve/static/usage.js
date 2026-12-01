@@ -1,6 +1,6 @@
 import {recordUpdateSuccess, setDisplayedReadError, BASE_PATH} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {DAY, claudeResetScopeName, dateJst, forecast, quotaName} from "./usage_display.js";
+import {DAY, claudeResetScopeName, displayTimeFromSeconds, forecast, quotaName} from "./usage_display.js";
 
 const view = document.getElementById("usage-content");
 const refreshButton = document.getElementById("usage-refresh");
@@ -78,14 +78,14 @@ function remaining(seconds) {
 }
 
 function resetTime(seconds, now) {
-  const clock = dateJst(seconds);
+  const clock = displayTimeFromSeconds(seconds);
   return Number.isFinite(seconds) && seconds > now ? `${clock}（${remaining(seconds - now)}）` : clock;
 }
 
 function forecastText(result) {
   switch (result.kind) {
     case "reached": return "上限に到達";
-    case "exhausted": return `上限に達する見込み: ${dateJst(result.at)}`;
+    case "exhausted": return `上限に達する見込み: ${displayTimeFromSeconds(result.at)}`;
     case "sufficient": return `リセットまでもつ見込み（リセット時点で約${result.percent}%）。`;
     case "expired":
     case "zero": return "";
@@ -114,7 +114,7 @@ function quota(window, now, id, prediction, refreshFailed) {
   const stale = measured && (older || refreshFailed || observed !== window.observed_at || !Number.isFinite(observed));
   if (stale) {
     row.dataset.stale = "";
-    const source = Number.isFinite(observed) ? `前回の使用率の観測: ${dateJst(observed)}${older ? "（1時間以上前）" : ""}` :
+    const source = Number.isFinite(observed) ? `前回の使用率の観測: ${displayTimeFromSeconds(observed)}${older ? "（1時間以上前）" : ""}` :
       "使用率の観測時刻は不明";
     row.append(element("p", source, "secondary-text"));
   }
@@ -236,7 +236,7 @@ function renderResetSetting(parent, engine, setting) {
   choice.name = "enabled";
   choice.id = `usage-${engine}-auto-reset`;
   choice.checked = resetDrafts.get(engine) ?? (setting?.enabled === true);
-  const label = element("label", engine === "claude" ? "手動リセットを推奨する" : "リセット権を自動で使う");
+  const label = element("label", "手動リセットを推奨する");
   label.htmlFor = choice.id;
   const save = element("button", "保存");
   save.id = `${choice.id}-save`;
@@ -363,7 +363,7 @@ function render(payload, reportFailure = false) {
       if (!payload.claude_inventory.length) recovery.append(element("p", "登録した在庫はありません。"));
       for (const right of payload.claude_inventory) {
         const name = claudeResetScopeName(right.scope, payload.windows);
-        recovery.append(element("p", `${name} · ${right.count}回 · ${dateJst(Date.parse(right.until) / 1000)}まで`));
+        recovery.append(element("p", `${name} · ${right.count}回 · ${displayTimeFromSeconds(Date.parse(right.until) / 1000)}まで`));
       }
     } else if (settled || Object.keys(metadata).length) {
       const status = [
@@ -382,8 +382,8 @@ function render(payload, reportFailure = false) {
         recovery.append(element("p", `${kind} · ${state}`));
       }
     } else if (refreshUnavailable) recovery.append(element("p", "在庫は未取得です。", "secondary-text"));
-    renderResetSetting(recovery, engine, payload.reset_settings?.[engine]);
     if (engine === "claude") {
+      renderResetSetting(recovery, engine, payload.reset_settings?.[engine]);
       recovery.append(element("h4", "追加利用", "section-heading"));
       extra(recovery, metadata);
     }
@@ -482,7 +482,7 @@ async function updateAntigravity(force) {
     antigravityLoading.hidden = false;
     antigravityRefreshScope.textContent = "再取得の対象: Claude、Codex";
     antigravityRefreshScope.hidden = false;
-    antigravityStatus.textContent = `前回の観測: ${dateJst(antigravityObservedAt)}`;
+    antigravityStatus.textContent = `前回の観測: ${displayTimeFromSeconds(antigravityObservedAt)}`;
   }
   try {
     const result = await request("/api/usage/antigravity", {force});
@@ -524,7 +524,7 @@ async function updateAntigravity(force) {
     antigravityObservedAt = result.observed_at;
     antigravityWindows.replaceChildren(content);
     antigravity.hidden = !groups.size;
-    antigravityStatus.textContent = result.stale ? staleAntigravity() : `取得時刻: ${dateJst(antigravityObservedAt)}`;
+    antigravityStatus.textContent = result.stale ? staleAntigravity() : `取得時刻: ${displayTimeFromSeconds(antigravityObservedAt)}`;
   } catch {
     if (!antigravity.hidden) antigravityStatus.textContent = staleAntigravity();
   } finally {
@@ -536,7 +536,7 @@ async function updateAntigravity(force) {
 }
 
 function staleAntigravity() {
-  return `前回の観測: ${dateJst(antigravityObservedAt)}。最新の利用枠を取得できません。`;
+  return `前回の観測: ${displayTimeFromSeconds(antigravityObservedAt)}。最新の利用枠を取得できません。`;
 }
 
 function updateProviders(force) {

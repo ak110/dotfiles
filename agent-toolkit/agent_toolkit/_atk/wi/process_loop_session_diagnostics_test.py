@@ -6,7 +6,7 @@ from unittest import mock
 import pytest
 
 from agent_toolkit._atk import config
-from agent_toolkit._atk.wi import cli, process_loop, process_loop_session
+from agent_toolkit._atk.wi import cli, process_loop, process_loop_cli_monitor, process_loop_session
 from agent_toolkit._common import next_action, session_registry
 from agent_toolkit._testing.process_loop_support import isolate_process_loop_commands
 
@@ -16,7 +16,8 @@ def test_session_failure_diagnostics_reach_cli(tmp_path, monkeypatch, capsys, fa
     """起動境界の失敗理由と設定の修正操作をCLI出力で確かめる。"""
     isolate_process_loop_commands(monkeypatch, tmp_path)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     if failure == "empty":
         config.save_mutable_settings({"claude_payg_env": "AWS_REGION=us-east-1"})
     process = mock.MagicMock()
@@ -25,7 +26,7 @@ def test_session_failure_diagnostics_reach_cli(tmp_path, monkeypatch, capsys, fa
     process.wait.return_value = 0
     popen = mock.MagicMock()
     popen.return_value.__enter__.return_value = process
-    monkeypatch.setattr(process_loop_session.subprocess, "Popen", popen)
+    monkeypatch.setattr(process_loop_cli_monitor.subprocess, "Popen", popen)
     # 診断専用の偽CLIはOS資源を所有しない。workerの子を実回収へ流さない。
     monkeypatch.setattr(process_loop_session.process_tree, "collect_descendants", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(process_loop_session.process_tree, "stop_owned_process", lambda *_args, **_kwargs: None)

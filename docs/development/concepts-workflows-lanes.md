@@ -73,7 +73,7 @@ WIの選定・追加・状態管理と本文の受け渡しの方針は、[WI選
 全体の結果はCIで検収し、ローカルの変更範囲の成功で代用しない。
 2026年11月27日のユーザー指示で、通常のベースへのpushは速やかに行い、CI待ちを次のレーンの作業と並行し、失敗は修正レーンで次のpushへ入れる形へ改めた。
 リリースはその単位のCI成功を条件にする。
-統合の流れは`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」にある。
+統合の流れは`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」と、担当の手順の`agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」にある。
 公開の流れは`agent-toolkit:process-wi/references/process-wi-publishing.md`「独立した公開単位」、プロジェクトの値は`develop-dotfiles`にある。
 投入前レビューは2026年9月29日に全投入を委譲することを条件に廃止した。
 2026年10月16日の専念型の完結する手順への変更で、親が意味を検収しない手順へ投入前レビューを戻した。

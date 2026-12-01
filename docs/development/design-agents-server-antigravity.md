@@ -4,13 +4,15 @@
 
 `agents_server`はengineとしてAntigravity CLI（`agy`）を持つ。
 
-委譲起動は`modelProvider: gemini`の明示選択、子プロセスに渡る`GEMINI_API_KEY`、対応版の3条件を満たす場合だけ行う。
-各turnでAPIキー方式を起動引数に固定する。
-版数確認にはキーを渡さず、個人ログインで再試行しない。
-[公式FAQ](https://antigravity.google/docs/faq)と[CLI認証の説明](https://antigravity.google/docs/install?tab=cli)（2026年11月22日確認）は、個人プランの第三者ラッパーとGemini APIへの直接認証を区別する。
-個別のラッパーに対する承認とは扱わない。
+委譲起動は改変しない`agy`を`-p`のheadlessで起動し、認証方式（個人ログインかGemini APIキー）は`agy`自身の設定に任せる。
+agents_serverは認証を上書きする引数を渡さず、資格情報も読まない。
+委譲時のagyはユーザーが端末で直接起動した場合と同じ認証で動くため、従量課金に同意したかの判定はagents_serverの責務に含めない。
+[追加規約](https://antigravity.google/terms)の6条（2026年12月1日確認）は、改変しないharnessを別のharnessからtoolやsubagentとして呼ぶことと、CLIのheadless利用を許可する。
+同条が禁止するのは、発行された資格情報（OAuthトークンなど）を公式runtimeの外で使うこと、runtimeの改変・迂回、生のモデルproxyとしての転用、権利の共有・転売で、この委譲はいずれにも当たらない。
+同日の[公式FAQ](https://antigravity.google/docs/faq)は個人プランで`agy -p`を第三者エージェントで包む使い方を非対応と書いたままだが、契約である規約本文を優先する。
+規約の条件が再び変わった場合は、`antigravity.py`の起動前の判定、対応するテスト、利用ガイドを一緒に更新する。
 
-工程別モデル設定とpresetへは加えない。
+工程別モデル設定とエンジン順へは加えない。
 Antigravity CLIは日本語の技術文書の推敲だけを担い、Claude CodeとCodexと同格の常用engineとして扱わないためである。
 委譲先が失敗で終了した場合は、共通の`cli_turn.py`から継承する`unavailable_reason`が標準エラー出力か失敗の本文を除外理由として返し、記録した除外理由は全てそのengineを除外する根拠になる。
 

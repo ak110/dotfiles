@@ -36,7 +36,7 @@ from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common import registry_forwarding, runtime_environment, session_registry
 
 # 終了した受付先への接続の失敗はOSごとに例外が異なる（Windowsの名前付きパイプは`FileNotFoundError`）ため、Windowsでも確かめる。
-pytestmark = pytest.mark.windows
+pytestmark = [pytest.mark.windows, pytest.mark.timeout(20)]
 
 
 def _exited_process() -> str:

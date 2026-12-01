@@ -54,7 +54,6 @@ def _coordinator(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, cur
         _sdk_clients={},
         _archive_tasks={},
         release_session=AsyncMock(),
-        _stop_auto_reset=AsyncMock(),
         adopt_session=AsyncMock(),
     )
     manager: Any = Mock(
@@ -320,8 +319,18 @@ async def test_rollback_does_not_reopen_or_decode_for_a_different_resource_owner
         assert await runtime.broker.transfer(resource_id, runtime.owner, "other-instance")
         raise RuntimeError("準備失敗")
 
-    failure = conversation.manager.save_control_state if detached else backend._stop_auto_reset
-    failure.side_effect = fail_with_new_owner
+    if detached:
+        conversation.manager.save_control_state.side_effect = fail_with_new_owner
+    else:
+        # 1回目は移譲の受付停止での待ち、2回目は生I/Oを止めた後の待ちで、後者で失敗させる。  # pyfltr: allow-comment
+        drains: list[str] = []
+
+        async def fail_on_second_drain(identifier: str) -> None:
+            drains.append(identifier)
+            if len(drains) == 2:
+                await fail_with_new_owner()
+
+        monkeypatch.setattr(coordinator.gate, "drain_session", fail_on_second_drain)
     try:
         with pytest.raises((PermissionError, RuntimeError), match="所有"):
             await coordinator.move(identifier)
@@ -351,7 +360,7 @@ async def test_returned_source_rechecks_only_unconfirmed_ownership(
     manager._service_paused = set()
 
     @contextlib.asynccontextmanager
-    async def scope(_params: CallToolRequestParams):
+    async def scope(_params: CallToolRequestParams, **_kwargs: Any):
         yield manager
 
     monkeypatch.setattr(coordinator.managers, "scope", scope)
@@ -887,3 +896,88 @@ async def test_forwarded_send_message_distinguishes_unsent_from_unknown(
         send.assert_called_once()
         assert "追送は未配送です: 異なる管理領域" in result.content[0].text
         assert "次の操作: 同じ領域へ再接続する" in result.content[0].text
+
+
+async def _hold_new_turn(coordinator: ServiceCoordinator, entered: asyncio.Event, release: asyncio.Event) -> None:
+    async with coordinator.gate.admit(new_turn=True, session_id="held"):
+        entered.set()
+        await release.wait()
+
+
+@pytest.mark.parametrize("cancel", ["deadline", "publisher_abort", "shutdown_request"])
+@pytest.mark.asyncio
+async def test_prepare_blocked_by_accepted_turn_is_cancelled_and_later_starts_proceed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cancel: str
+) -> None:
+    """受理済みの新turnが終わらず受付を静止できない準備を取り消し、待たされた後続の起動を旧世代で受け付ける。
+
+    pyfltr: allow-comment
+
+    2026-11-29に旧世代2.320.0で複数接続の起動が約75分止まった。修正前の準備は静止の完了まで待ち続け、
+    公開元が生存する間は静止を解く主体が無く、後続の起動と終了要求が共に進まなかった。
+    """
+    monkeypatch.setattr(service_coordinator, "_PUBLISHER_PROBE_SECONDS", 0.01)
+    monkeypatch.setattr(service_coordinator, "_FREEZE_SECONDS", 0.3 if cancel == "deadline" else 60.0, raising=False)
+    coordinator, _target, _exited = _generation_one(tmp_path / "services" / "generations", monkeypatch, ServiceManagers())
+    entered, release = asyncio.Event(), asyncio.Event()
+    holder = asyncio.create_task(_hold_new_turn(coordinator, entered, release))
+    await entered.wait()
+    preparing = asyncio.create_task(coordinator.prepare("token", {"generation": "G2", "epoch": 2, "process": "2:new"}))
+    await asyncio.sleep(0.05)
+    later = asyncio.create_task(_admit_new_turn(coordinator))
+    await asyncio.sleep(0.05)
+    assert not preparing.done() and not later.done()
+    assert coordinator._updates
+    if cancel == "publisher_abort":
+        assert coordinator.abort_update("token") == "aborted"
+    elif cancel == "shutdown_request":
+        coordinator.cancel_preparations()
+    async with asyncio.timeout(5):
+        with pytest.raises(RuntimeError, match="静止を待たせた操作: held"):
+            await preparing
+        await later
+        while coordinator._updates:
+            await asyncio.sleep(0.01)
+    assert coordinator.abort_update("token") == "released"
+    assert not holder.done()
+    release.set()
+    await holder
+
+
+async def _admit_new_turn(coordinator: ServiceCoordinator) -> None:
+    async with coordinator.gate.admit(new_turn=True, session_id="later"):
+        pass
+
+
+@pytest.mark.asyncio
+async def test_frozen_update_abandoned_by_live_publisher_is_released_only_by_its_abort(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """静止後に公開を見送った生存する公開元は取消を送り、旧世代は受付を再開する。終了要求だけでは静止済みの準備を解かない。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setattr(service_coordinator, "_PUBLISHER_PROBE_SECONDS", 0.01)
+    coordinator, _target, _exited = _generation_one(tmp_path / "services" / "generations", monkeypatch, ServiceManagers())
+    await coordinator.prepare("token", {"generation": "G2", "epoch": 2, "process": "2:new"})
+    later = asyncio.create_task(_admit_new_turn(coordinator))
+    coordinator.cancel_preparations()
+    await asyncio.sleep(0.2)
+    assert not later.done() and coordinator._updates
+    assert coordinator.abort_update("token") == "aborted"
+    async with asyncio.timeout(5):
+        await later
+        while coordinator._updates:
+            await asyncio.sleep(0.01)
+
+
+@pytest.mark.asyncio
+async def test_committed_update_is_not_aborted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service_coordinator, "_PUBLISHER_PROBE_SECONDS", 0.01)
+    coordinator, target, _exited = _generation_one(tmp_path / "services" / "generations", monkeypatch, ServiceManagers())
+    await coordinator.prepare("token", {"generation": "G2", "epoch": 2, "process": "2:new"})
+    committing = asyncio.create_task(coordinator.commit_update("token", target))
+    await asyncio.sleep(0)
+    assert coordinator.abort_update("token") in {"committed", "released"}
+    async with asyncio.timeout(5):
+        await committing

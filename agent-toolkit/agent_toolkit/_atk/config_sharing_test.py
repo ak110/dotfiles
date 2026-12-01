@@ -13,7 +13,7 @@ from agent_toolkit._atk import (
     config_settings,
 )
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._atk.wi import sync
+from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._common import agents_generation_index, state_paths
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
@@ -92,14 +92,16 @@ def test_every_mutable_key_has_one_storage() -> None:
     assert set().union(*groups) == keys
     assert sum(len(group) for group in groups) == len(keys)
     assert all(config_settings.HOST_SETTING_REASONS.values())
+    assert {*config_settings.AUTO_RESET_KEYS, "claude_code_mode"} <= config_settings.SHARED_SETTING_KEYS
+    # 接続先・資格情報・従量課金の予算は、ホストごとにアカウントと契約が異なるためホストの設定に置く。 pyfltr: allow-comment
     assert {
-        *config_settings.AUTO_RESET_KEYS,
-        "codex_credits_provider",
+        "claude_credits_env",
+        "claude_payg_env",
+        "weekly_research_x_env",
         "codex_payg_provider",
-        "payg_weekly_budget_usd",
-        "claude_worker_quota_guard",
-        "claude_code_mode",
-    } <= config_settings.SHARED_SETTING_KEYS
+        "claude_payg_weekly_budget_usd",
+        "codex_payg_weekly_budget_usd",
+    } <= set(config_settings.HOST_SETTING_REASONS)
 
 
 def test_every_repository_attribute_has_one_storage() -> None:
@@ -123,7 +125,7 @@ def test_settings_reach_other_clone_but_host_values_stay(hosts, capsys):
     capsys.readouterr()
     assert _main(hosts.tmp_path, "config", "get", "codex_payg_provider", "serve_port", "weekly_research_auto_start") == 0
     shown = capsys.readouterr().out.splitlines()
-    assert shown[0] == "my-payg"
+    assert shown[0] == ""
     assert shown[1] == str(config_settings.serve_default_port())
     assert shown[2] == config_settings.MUTABLE_KEY_DEFAULTS["weekly_research_auto_start"]
     assert hosts.local("b") == {}
@@ -187,11 +189,6 @@ def test_local_only_repository_stays_on_host(hosts):
         ("", {"codex_payg_provider": "openai"}, []),
         ("", {"codex_payg_provider": ""}, []),
         ("not toml = [", {"codex_payg_provider": "my-payg"}, ["unchecked"]),
-        (
-            '[model_providers.p]\nname = "x"\n',
-            {"codex_payg_provider": "p", "codex_credits_provider": "p"},
-            ["conflict", "conflict"],
-        ),
     ],
 )
 def test_provider_warnings_only_for_unusable_ids(tmp_path, toml, providers, states):
@@ -206,3 +203,21 @@ def test_provider_warnings_only_for_unusable_ids(tmp_path, toml, providers, stat
 def test_shared_repository_file_rejects_paths(tmp_path):
     with pytest.raises(ValueError, match="path"):
         config_repositories.parse_shared(json.dumps({"example.test/team/proj": {"edit": "allow", "path": str(tmp_path)}}))
+
+
+@pytest.mark.parametrize("state", ["synced", "failed"])
+def test_shared_values_show_last_fetch_and_sync_failure(hosts, capsys, state):
+    """古い共有設定に気付けるよう、共有設定の値を表示する時だけ最終取得と同期の失敗を示す。  pyfltr: allow-comment"""
+    hosts.use("a")
+    _, status = background_sync._files(hosts.notes["a"])  # pylint: disable=protected-access
+    status.parent.mkdir(parents=True, exist_ok=True)
+    status.write_text(json.dumps({"state": state, "at": 1.0, "last_fetch": 1.0, "reason": "以前の診断"}), encoding="utf-8")
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "get", "execute_model") == 0
+    err = capsys.readouterr().err
+    assert "共有設定の最終取得: " in err
+    assert ("以前の診断" in err) == (state == "failed")
+    assert _main(hosts.tmp_path, "config", "list") == 0
+    assert "共有設定の最終取得: " in capsys.readouterr().err
+    assert _main(hosts.tmp_path, "config", "get", "private_notes") == 0
+    assert "共有設定の最終取得" not in capsys.readouterr().err

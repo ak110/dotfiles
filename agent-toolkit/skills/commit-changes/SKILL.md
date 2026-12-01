@@ -47,6 +47,7 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
 4. メッセージを`agent-toolkit:commit-changes/references/commit-message.md`に従って書く。
    WIを実装したcommitには、末尾に`WI: <WIファイル名>`の行を付ける（複数WIなら1行ずつ）。
    対応するcommitは`git log --grep "WI: <ファイル名>"`で引く。
+   中断時の一時commitも同じ行を持つため、再開した担当が統合の前に通常のcommitへまとめ直す（`agent-toolkit:process-loop/SKILL.md`「中断と再開」）。
    本書「hookの打ち切りと退避の復元」の形でcommitする。
 5. 成功したら、検証が最終の内容に当たっていることを本書「commitとフックの検証」で確かめる。
 

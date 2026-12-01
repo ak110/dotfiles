@@ -60,8 +60,11 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "宛先のrefs/heads/<ブランチ>か、宛先に実在する / を含まないブランチ名と、調査で固定した完全OID。"
             "取得済みの宛先refと照合する。"
-            "宛先refが基点から進んだ時は、その間に変わったパスと原稿ごとの本文が挙げるリポジトリ相対パスが重ならなければ受け付け、"
+            "宛先refが基点から進んだ時は、その間に変わったパスと原稿ごとの本文が挙げるリポジトリ相対パス"
+            "（ファイルはそのパス、ディレクトリは直下、`<名前空間>:<スキル>/...`は`<名前空間>/skills/<スキル>/...`）が"
+            "重ならなければ受け付け、"
             "照合しなかった変更を本文の「調査結果と判断根拠」へ書き添える。"
+            "--dry-runでは系統・先端との食い違いを警告にして冒頭の抽出と原稿の検証を続け、保存時に同じ照合で拒否する。"
         ),
     )
     add.add_argument(
@@ -145,7 +148,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "AWIへ詳細化済みの印（frontmatterのdetailed: true）を付ける。"
             "計画を作る時点でadd-awi-by-userと同じ水準へ詳細化した本文を新規に保存する場合に使い、"
-            "次の巡回の選定で詳細化の対象から外す。UWI・--batchとは併用できない。"
+            "選定後の詳細化の対象から外す。UWI・--batchとは併用できない。"
         ),
     )
     add.add_argument(
@@ -163,7 +166,11 @@ def _add_wi_add_parser(sub: Any) -> None:
     add.add_argument(
         "--process-wi-timing",
         choices=("this-run", "next-run"),
-        help="process-wi実行中のAWIを今回（this-run）か次回（next-run）へ渡す指定。省略時は次回扱いと通知する。",
+        help=(
+            "process-wiとprocess-loop --onceの単回実行で、AWIを実行の対象へ加える（this-run）か、"
+            "キューに残す（next-run）かの指定。単回実行で省略するとnext-runとして通知する。"
+            "常駐のprocess-loopには対象の区切りが無いため指定せず投入する（指定は警告して無視する）。"
+        ),
     )
     _arguments.add_target_repo_arg(
         add,
@@ -414,10 +421,11 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         "--dry-run",
         action="store_true",
         help=(
-            "FILENAMEと--body-fileによる本文置換を保存と同じ検証にかけ、保存せずに結果を返す。"
-            "private-notesとremoteを変えない。"
+            "FILENAMEと--body-fileによる本文置換または追記（--append）を保存と同じ検証にかけ、保存せずに結果を返す。"
+            "private-notesとremoteを変えず、更新同期（pull）もしない。"
+            "追記では手元の現在の本文に保存と同じ位置で挿入し、追記原稿と挿入される追記本文を標準出力に示す。"
             "その実行の標準出力の全体をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
-            "保存に失敗した場合は非0で終了する。--append・--cooldown-untilとは併用できない。"
+            "保存に失敗した場合は非0で終了する。--cooldown-untilとは併用できない。"
         ),
     )
     _arguments.add_target_repo_arg(edit, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")

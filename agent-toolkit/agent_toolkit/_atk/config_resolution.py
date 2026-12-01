@@ -17,10 +17,11 @@ from agent_toolkit._common.usage_settings import temporary_settings
 ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD = 90.0
 
 
-def payg_budget_status(*, include_usage_when_disabled: bool = False) -> payg_budget.PaygBudgetStatus:
-    raw_budget = resolve_mutable_setting("payg_weekly_budget_usd")
+def payg_budget_status(engine: str, *, include_usage_when_disabled: bool = False) -> payg_budget.PaygBudgetStatus:
+    raw_budget = resolve_mutable_setting(payg_budget.budget_setting_key(engine))
     codex_payg = resolve_mutable_setting("codex_payg_provider")
     return payg_budget.check_payg_budget(
+        engine,
         raw_budget,
         codex_payg_provider=codex_payg,
         include_usage_when_disabled=include_usage_when_disabled,
@@ -49,16 +50,16 @@ def connection_order(
 ) -> tuple[str, ...]:
     if engine not in {"claude", "codex"}:
         raise KeyError(engine)
-    budget = payg_budget_status()
+    budget = payg_budget_status(engine)
     if role == "orchestrator":
         prefer_payg = budget.allowed and (
             _orchestrator_weekly_high_utilization(engine) if orchestrator_prefer_payg is None else orchestrator_prefer_payg
         )
         if prefer_payg:
-            return ("payg", "subscription", "credits") if engine == "codex" else ("payg", "subscription")
-        base: tuple[str, ...] = ("subscription", "credits") if engine == "codex" else ("subscription",)
-        return (*base, "payg") if budget.allowed else base
-    base = ("credits", "subscription")
+            return ("payg", "subscription")
+        return ("subscription", "payg") if budget.allowed else ("subscription",)
+    # Codexはクレジットの接続を自動の候補に含めない（本人の指示、2026-12-01）。 pyfltr: allow-comment
+    base = ("subscription",) if engine == "codex" else ("credits", "subscription")
     return (*base, "payg") if budget.allowed else base
 
 
@@ -66,11 +67,11 @@ def connections_configured(engine: str) -> bool:
     if engine == "claude":
         keys = ("claude_credits_env", "claude_payg_env")
     elif engine == "codex":
-        keys = ("codex_credits_provider", "codex_payg_provider")
+        keys = ("codex_payg_provider",)
     else:
         raise KeyError(engine)
     stored = config_settings.load_config()
-    if (path := config_settings.shared_settings_path()) is not None:
+    if (path := config_settings.shared_settings_path(fetch_if_stale=True)) is not None:
         stored = config_settings.load_shared_settings(path) | stored
     return any(
         bool(runtime_environment.environment().get(config_settings.config_env_name(key), "") or stored.get(key)) for key in keys

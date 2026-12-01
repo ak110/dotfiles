@@ -17,6 +17,8 @@ review-sessionの`atk run-script session-review-evidence`に分かれるため�
 from collections.abc import Mapping
 from typing import Any, Literal
 
+from agent_toolkit._common import session_layout
+
 MCP_NAMESPACES: tuple[str, ...] = (
     "mcp__plugin_agent-toolkit_agents_server__",
     "mcp__agents_server__",
@@ -57,6 +59,16 @@ LEGACY_START_MODES: Mapping[str, str] = {
 
 RECORDED_START_OPERATIONS: frozenset[str] = START_OPERATIONS | frozenset(LEGACY_START_MODES)
 """セッション記録に現れ得る起動ツールの操作名。統合前の旧名を含む。"""
+
+ASYNC_START_RESULT_OPERATIONS = frozenset({"start_submit", "start_status"})
+"""初回受付ではなく、起動済みの応答だけが子の終了観測を必要とする操作。 pyfltr: allow-comment"""
+
+
+def async_started_child_id(result: Mapping[str, object]) -> str | None:
+    child = result.get("session_id")
+    if result.get("request_status") == "started" and isinstance(child, str) and session_layout.valid_session_id(child):
+        return child
+    return None
 
 
 def default_start_mode(

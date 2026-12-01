@@ -9,7 +9,7 @@ lazy from typing import Any
 lazy from agent_toolkit._agents_server import tool_names
 lazy from agent_toolkit._atk.managed_temp import temp_root_path
 lazy from agent_toolkit._atk.wi import uwi_scan
-lazy from agent_toolkit._common import shell_cwd, skill_modes
+lazy from agent_toolkit._common import agents_server_tools, shell_cwd, skill_modes
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command, join_words
@@ -129,13 +129,19 @@ def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[
         namespace + operation for namespace in tool_names.MCP_NAMESPACES for operation in tool_names.RECORDED_START_OPERATIONS
     }:
         return [{"kind": "async"}]
+    if tool_name in {
+        namespace + operation
+        for namespace in tool_names.MCP_NAMESPACES
+        for operation in agents_server_tools.ASYNC_START_RESULT_OPERATIONS
+    }:
+        return [{"kind": "async", "started_response_only": True}] if after and not failed else []
     if not after or failed:
         return []
     codex = is_codex_payload(payload)
     if tool_name == "Skill" and not codex:
         skill = _started_work(tool_input.get("skill"), tool_input.get("args"))
         if skill is not None:
-            record: dict[str, Any] = {"kind": "deliverable", "labels": [_start_label(skill)], "entry_work": skill}
+            record: dict[str, Any] = {"kind": "deliverable", "labels": [_start_label(skill)]}
             if isinstance(payload.get("cwd"), str) and (repository := _git_root(payload["cwd"])) is not None:
                 record["repository"] = str(repository)
             return [record]

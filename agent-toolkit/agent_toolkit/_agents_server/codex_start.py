@@ -9,7 +9,7 @@ import time
 import typing
 from typing import Any
 
-from agent_toolkit._agents_server import codex_providers, codex_reset, codex_resume_state, session_identity, shared_roots
+from agent_toolkit._agents_server import codex_providers, codex_resume_state, session_identity, shared_roots
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.codex_instructions import (
     _current_service_tier,
@@ -30,7 +30,7 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Resum
 from agent_toolkit._atk import codex_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_usage_limit, startup_features, usage_observation, usage_settings
+from agent_toolkit._common import display_time, startup_features, usage_observation, usage_settings
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -159,7 +159,7 @@ class CodexStartMixin:
                 if client is None:
                     client = await self._ensure_client(launch_kind)
                     resources.push_async_callback(self._discard_client, client)
-                selection = await codex_providers.select(client.request, cwd, role=role, client=client, check_reset=False)
+                selection = await codex_providers.select(client.request, cwd, role=role, client=client, recovery_windows=True)
                 limit_type = origin.get("limit_type", "seven_day")
                 resets_at = selection.short_resets_at if limit_type == "five_hour" else selection.weekly_resets_at
                 latest = _quota_origin(client, selection.primary, resets_at, limit_type)
@@ -277,8 +277,6 @@ class CodexStartMixin:
                     selection = await codex_providers.select(client.request, cwd, role=role, client=client)
                     if not codex_providers.has_provider_configuration():
                         selection = None
-                    elif selection.reset_window is not None:
-                        selection = await codex_reset.reset_before_start(client, selection)
                 thread_response = None
                 if selection is not None and (selection.primary or selection.candidates):
                     order = (selection.primary, *selection.candidates)
@@ -286,11 +284,10 @@ class CodexStartMixin:
                     if (
                         selection.subscription
                         and selection.ordinary_usage_allowed is False
-                        and not selection.auto_reset_permitted
                         and not should_wait("codex", selection.usage_limit_type)
                     ):
                         order = selection.candidates
-                        resets = codex_usage_limit.UsageLimitState(selection.usage_limit_resets_at).resets_at_iso() or "不明"
+                        resets = display_time.format_display_time(selection.usage_limit_resets_at)
                         skipped = (
                             "サブスクリプションが利用上限で通常利用できない"
                             f"（ordinaryUsageAllowed=false、上限種別={selection.usage_limit_type or '不明'}、"
@@ -394,7 +391,6 @@ class CodexStartMixin:
     ) -> SessionState:
         validate_cwd(cwd)
         validate_model_effort(model, effort)
-        await self._stop_auto_reset(session_id)
         client = await self._acquire_owned_client(session_id, launch_kind, handoff_prompt)
         session = SessionState(
             session_id=session_id,

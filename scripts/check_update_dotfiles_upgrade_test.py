@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import service_forward
 
 from pytools import post_apply
 from pytools._internal import (
+    codex_hook_trust,
     codex_runtime,
     install_codex_plugins,
     log_format,
@@ -24,7 +25,7 @@ from pytools._internal import (
 
 _SCRIPT = pathlib.Path(__file__).with_name("check_update_dotfiles_upgrade.py")
 _LEGACY_AGY_NOTICE = upgrade._LEGACY_ANTIGRAVITY_UPDATE_WARNING  # pylint: disable=protected-access
-_CODEX_TRUST_MESSAGE = install_codex_plugins._CODEX_HOOK_TRUST_NOTICE.message  # pylint: disable=protected-access
+_CODEX_TRUST_MESSAGE = codex_hook_trust.TRUST_NOTICE.message
 _SIGNED_DIAGNOSTIC = "stage=download exit=7 https://example.invalid/archive?jwt=fake-runner-jwt&sig=fake-runner-sig&download=1"
 
 

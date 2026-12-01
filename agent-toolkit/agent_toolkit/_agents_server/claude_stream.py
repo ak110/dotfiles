@@ -433,7 +433,7 @@ class ClaudeStream(ClaudeTurns):
                             raise
                         finally:
                             if not processing_failed and isinstance(client, SdkResource):
-                                await client.finish_message()
+                                await client.finish_message(None if session is None else session.session_id)
                         if (
                             name == "ResultMessage"
                             and session is not None

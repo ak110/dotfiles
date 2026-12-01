@@ -1,4 +1,4 @@
-"""Stopの判定を実行して、終了を止めずに通知を集約する。 pyfltr: allow-comment
+"""Stopの判定を実行して、通知と終了を止める判定を集約する。 pyfltr: allow-comment
 
 委譲先での実行可否: 各判定が適用可否を決めるため、エントリーポイントは除外しない。
 
@@ -17,7 +17,6 @@ lazy import asyncio
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._hooks import timing
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
-lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 lazy from agent_toolkit._common import completion_exit, function_hook_requests
 lazy from agent_toolkit._common.function_hook_requests import cleanup, enqueue
 lazy from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, opening_tag
@@ -30,7 +29,7 @@ lazy from agent_toolkit._common.process_loop_session import is_process_loop_sess
 lazy from agent_toolkit._common.send_to_user import is_completion
 lazy from agent_toolkit._common.session_state import read_state  # noqa: E402  # pylint: disable=wrong-import-position
 lazy from agent_toolkit._hooks import agents_server_observations, delivered_repost_gate
-lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
+lazy from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks import pending_async_status
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -54,6 +53,7 @@ CHECK_MODULE_NAMES = (
     "queued_notification_advisor",
     "improvement_status_advisor",
     "norm_excuse_gate",
+    "completion_exit_gate",
 )
 
 CODEX_CHECK_MODULE_NAMES = (
@@ -296,6 +296,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
 
     notifications: list[str] = []
     user_messages: list[str] = []
+    blocks: list[str] = []
     for module_name in CODEX_CHECK_MODULE_NAMES if codex else CHECK_MODULE_NAMES:
         if module_name == "process_loop_exit_gate" and runtime_reserved:
             continue
@@ -310,18 +311,29 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             notifications.append(body)
         elif decision == "notify_user" and body:
             user_messages.append(body)
+        elif decision == "block" and body:
+            blocks.append(body)
 
     with stages.measure("aggregate_result"):
         result: dict[str, object] = {}
         if codex:
             user_messages.extend(notifications)
         else:
+            if blocks:
+                result["decision"] = "block"
+                result["reason"] = "\n\n".join(blocks)
             if notifications:
                 result["hookSpecificOutput"] = {
                     "hookEventName": "Stop",
                     "additionalContext": "\n\n".join(notifications),
                 }
-            elif session_id and not is_antigravity_payload(payload) and _waits_for_input(session_id, payload):
+            elif (
+                not blocks
+                and session_id
+                and not is_antigravity_payload(payload)
+                and is_main_agent_context(payload)
+                and _waits_for_input(session_id, payload)
+            ):
                 result["terminalSequence"] = "\a"
         if user_messages:
             result["systemMessage"] = "\n\n".join(user_messages)
@@ -336,8 +348,6 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
 
 def _waits_for_input(session_id: str, payload: dict) -> bool:
     try:
-        if resolve_mutable_setting("claude_stop_bell") != "true":
-            return False
         if is_process_loop_session(session_id, os.environ):
             return False
         source = payload.get("transcript_path")

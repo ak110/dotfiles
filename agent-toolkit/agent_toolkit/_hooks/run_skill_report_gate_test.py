@@ -82,6 +82,22 @@ def test_only_ui_sweep_declared_delivery_failure_can_end_without_report(
     assert [(call["run_id"], call["scope"]) for call in calls] == [(_RUN_ID, f"agent-toolkit:review-session {mode}")]
 
 
+@pytest.mark.parametrize(("arguments", "decision"), [("inspect", "approve"), ("other", "notify_user")])
+def test_process_loop_inspection_ends_without_report(
+    tmp_path: pathlib.Path,
+    calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    arguments: str,
+    decision: str,
+) -> None:
+    monkeypatch.setenv(
+        mcp_environment.SESSION_START_INPUT_ENV,
+        json.dumps({"source": "run-skill", "skill": "agent-toolkit:process-loop", "arguments": arguments}),
+    )
+    assert run_skill_report_gate.evaluate(_payload(tmp_path))[0] == decision
+    assert len(calls) == (decision != "approve")
+
+
 def test_approves_after_report_is_saved(
     tmp_path: pathlib.Path, calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

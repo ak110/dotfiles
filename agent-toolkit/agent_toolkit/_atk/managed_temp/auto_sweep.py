@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import outcome, trial_worktree
 from agent_toolkit._atk.managed_temp import paths, sweep
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
 from agent_toolkit._common import environment_usage, plugin_environment
@@ -60,14 +60,15 @@ def _start_worker() -> None:
 def _collect_diagnostics() -> str:
     stream = io.StringIO()
     try:
-        result = sweep.sweep_managed_temp(now=datetime.datetime.now().astimezone())
+        # 試行の回収はレーンの判定に依存するため、上位のatkの起動経路から渡す。  # pyfltr: allow-comment
+        result = sweep.sweep_managed_temp(now=datetime.datetime.now().astimezone(), retry_trials=trial_worktree.retry_for_sweep)
     except Exception as error:  # noqa: BLE001  # CLIから切り離した自動掃引の例外も診断に残す
         result = sweep.SweepResult([], ((paths.temp_root_path(), str(error)),))
     with contextlib.redirect_stderr(stream):
         for path, reason in result.failed:
             outcome.report_warning(
                 f"managed-tempの対象を自動削除できなかった: {path}: {reason}",
-                next_action="表示された所有者や権限などの原因を除去し、次回の自動掃引で確認してください",
+                next_action="表示された所有者と権限を確認してください。Dockerなど別の所有者で作った対象は、作成した手段で回収してください",
             )
         if result.pressure is not None:
             _report_space_pressure(result.pressure)
@@ -95,10 +96,12 @@ def _report_space_pressure(pressure: sweep.SpacePressure) -> None:
             next_action="回収量の上位の対象を作成した作業が参照後に回収していたかを確かめると、再発を防げる",
         )
     if pressure.still_low:
+        held = "、".join(f"{name}={size / gib:.2f}GiB（{reason}）" for name, size, reason in pressure.top_retained)
         outcome.report_warning(
             f"一時rootを含むディスクの空きが下限（容量の10%）を割っており、自動掃引後も空きが不足している: "
-            f"空き {pressure.free_after / gib:.1f}GiB / 容量 {pressure.total / gib:.1f}GiB",
-            next_action="一時領域の保持理由・猶予・削除失敗と実際の利用を確認し、未使用の再生成可能な資源を個別に回収してください。登録worktreeや親セッションの保護は作成者の終了だけでは解除されない。一時root内外の使用量も確認してください",
+            f"空き {pressure.free_after / gib:.1f}GiB / 容量 {pressure.total / gib:.1f}GiB"
+            + (f"。保持した主な対象: {held}" if held else ""),
+            next_action="この会話が作った作業用ディレクトリを確認し、利用が終わった複製を回収する。一時root内外の使用量も確認してください",
         )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -11,13 +12,14 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Generator
 
 import filelock
 
 from agent_toolkit._atk import git_sync, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
 from agent_toolkit._atk.wi import sync
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
 from agent_toolkit._git import command as git
@@ -176,14 +178,10 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
         return
     if not sync.has_remote(notes):
         return
+    if not fetch_is_stale(notes):
+        return
     last_fetch = read_status(notes).get("last_fetch")
-    if isinstance(last_fetch, (int, float)) and time.time() - last_fetch < sync.PULL_MIN_INTERVAL_SECONDS:
-        return
-    if last_fetch is None and sync.pulled_recently(notes):
-        return
-    observed = (
-        time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(last_fetch)) if isinstance(last_fetch, (int, float)) else "未取得"
-    )
+    observed = display_time.format_display_time(last_fetch if isinstance(last_fetch, (int, float)) else None, unknown="未取得")
     try:
         schedule(notes)
     except OSError as error:
@@ -196,12 +194,66 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
     )
 
 
+def fetch_is_stale(notes: pathlib.Path) -> bool:
+    last_fetch = read_status(notes).get("last_fetch")
+    if isinstance(last_fetch, (int, float)) and time.time() - last_fetch < sync.PULL_MIN_INTERVAL_SECONDS:
+        return False
+    return not (last_fetch is None and sync.pulled_recently(notes))
+
+
+_quiet_checks: dict[pathlib.Path, float] = {}
+
+
+def schedule_if_stale(notes: pathlib.Path) -> None:
+    """WIを操作しない入口（共有設定の読込など）から、最終取得が古ければ裏の取得を予約する。  pyfltr: allow-comment
+
+    警告を出さず読込も待たせないため、取得結果は次の読込から反映される。
+    hookと委譲先の起動のたびに通るので、同じプロセスでは間隔内の再判定を省き、
+    upstreamの判定（gitの起動）を重ねない。
+    """
+    key = notes.resolve()
+    now = time.monotonic()
+    previous = _quiet_checks.get(key)
+    if previous is not None and now - previous < sync.PULL_MIN_INTERVAL_SECONDS:
+        return
+    _quiet_checks[key] = now
+    try:
+        if fetch_is_stale(notes) and sync.has_remote(notes):
+            schedule(notes)
+    except OSError:
+        # 予約の失敗で設定の読込を止めない。  # pyfltr: allow-comment
+        # 失敗が続く場合は、次の`atk wi`の操作と`atk config list`の最終取得の表示で気付ける。  # pyfltr: allow-comment
+        return
+
+
+def last_fetch_time(notes: pathlib.Path) -> float | None:
+    last_fetch = read_status(notes).get("last_fetch")
+    candidates = [last_fetch] if isinstance(last_fetch, (int, float)) else []
+    with contextlib.suppress(OSError):
+        candidates.append((notes / ".git" / "FETCH_HEAD").stat().st_mtime)
+    return max(candidates, default=None)
+
+
+@contextlib.contextmanager
+def exclusive(notes: pathlib.Path, *, timeout: float = 120.0) -> Generator[None]:
+    """workerの実行と排他する。  pyfltr: allow-comment
+
+    workerは作業ツリーのロックの外で送信するため、同期で送信する操作がworkerと重なると、
+    互いの送信が共有先の参照の更新で衝突して失敗する。ロックの順序はworkerと同じく、この排他を作業ツリーのロックより先に取る。
+    待機の上限を超えると`filelock.Timeout`を送出する。
+    """
+    lock, _ = _files(notes)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with filelock.FileLock(lock, timeout=timeout):
+        yield
+
+
 def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     status = read_status(notes)
     if status.get("state") not in {"failed", "recovery-required"}:
         return False
     timestamp = status.get("at")
-    when = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(timestamp)) if isinstance(timestamp, (int, float)) else "不明"
+    when = display_time.format_display_time(timestamp if isinstance(timestamp, (int, float)) else None)
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
     outcome.report_warning(
         f"以前のprivate-notes同期が未回復（{problem}、{when}）: {status.get('reason') or '原因不明'}",

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from pytools._internal import (
+    codex_hook_trust,
     codex_processes,
     common,
     host_roles,
@@ -119,6 +120,8 @@ def plugin_env_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(install_codex_plugins.common, "resolve_executable", lambda _name: Path("codex"))
     monkeypatch.setattr(install_codex_plugins, "CODEX_HOME", tmp_path / ".codex")
     monkeypatch.setattr(install_codex_plugins, "_hook_bin", lambda: tmp_path / ".local/bin")
+    # 専用キャッシュの準備は実際のuvとlauncherを起動するため、配布物を持たない試験では外す。  # pyfltr: allow-comment
+    monkeypatch.setattr(codex_hook_trust, "prepare_launch_cache", lambda _cache: None)
     hook_bin = tmp_path / ".local/bin"
     hook_bin.mkdir(parents=True)
     (hook_bin / "atk-hook").write_text("hook wrapper", encoding="utf-8")

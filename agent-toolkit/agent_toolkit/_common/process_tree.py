@@ -536,6 +536,35 @@ def descendants_of(root: psutil.Process) -> list[psutil.Process]:
     return found
 
 
+def ancestors_of(process: psutil.Process) -> Generator[psutil.Process]:
+    """`process.parents()`と同じ祖先を親から順に返し、呼び出し側が止めた所より上は調べない。
+
+    Windowsの`Process.parent`は呼ぶたびに全プロセスの親PIDを列挙し、`parents`はそれを最上位の祖先まで繰り返す。
+    上位の祖先は権限が異なることが多く、開始時刻の取得も遅い経路へ落ちる。
+    Git hookからGitを探す1回で約2秒かかったため、親PIDの一覧は1回だけ取り、必要な段だけを辿る。
+    PIDの再利用で別のプロセスを親と誤らないよう、`parent`と同じく親の開始時刻が子より後なら打ち切る。
+    pyfltr: allow-comment
+    """
+    parent_pids: dict[int, int] = {}
+    seen = {process.pid}
+    current = process
+    while True:
+        if current.pid not in parent_pids:
+            parent_pids.update(_parent_pids({current.pid}))
+        ppid = parent_pids.get(current.pid)
+        if ppid is None or ppid in seen:
+            return
+        try:
+            parent = psutil.Process(ppid)
+            if parent.create_time() > current.create_time():
+                return
+        except psutil.NoSuchProcess:
+            return
+        yield parent
+        seen.add(ppid)
+        current = parent
+
+
 def _parent_pids(pids: set[int]) -> dict[int, int]:
     """`pids`と、その直接の子のPIDから親PIDへの対応を返す。他のプロセスを含む場合がある。
 

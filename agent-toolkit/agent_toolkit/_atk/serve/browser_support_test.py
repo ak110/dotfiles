@@ -17,7 +17,6 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_settings, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, entry_index, timings, wi_operations
@@ -499,7 +498,8 @@ async def _serve(
     context = None
     try:
         await _wait_for_server(port)
-        context = await browser.new_context()
+        # 画面の時刻はブラウザーのローカル時刻で出すため、実行ホストによらず期待値が定まるよう固定する。 pyfltr: allow-comment
+        context = await browser.new_context(timezone_id="Asia/Tokyo")
         await context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{port}")
         page = await context.new_page()
         yield context, page, port
@@ -553,8 +553,6 @@ def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]
     serve = config.resolve_config(host="127.0.0.1", port=port)
     if serve.plans.remote_hosts or serve.sessions.remote_hosts:
         raise ValueError("ブラウザー検証の計画・会話にはリモートを設定しない")
-    if atk_config.resolve_mutable_setting("serve_web_push") == "true":
-        raise ValueError("ブラウザーの手動検証ではWeb Pushを無効にする")
     roots = (
         {"計画": Path(serve.plans.root).expanduser()}
         if serve.plans.root
@@ -734,7 +732,7 @@ async def test_serve_stops_server_when_browser_context_close_fails(monkeypatch: 
             raise RuntimeError("context close failed")
 
     class Browser:
-        async def new_context(self) -> Any:
+        async def new_context(self, **_kwargs: Any) -> Any:
             return Context()
 
     class App:

@@ -338,6 +338,7 @@ def append_entry_content(
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
     expected_content: bytes | None = None,
     finalized_content: dict[str, str] | None = None,
+    dry_run: bool = False,
 ) -> bool:
     if state not in WI_EDITABLE_STATES:
         raise WebInputError("追記可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
@@ -364,6 +365,7 @@ def append_entry_content(
         commit_message="chore: append wi item",
         content_validator=validate,
         finalized_content=finalized_content,
+        dry_run=dry_run,
     )
 
 
@@ -587,8 +589,13 @@ def cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
 
 def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if args.dry_run:
-        if args.append or args.cooldown_until is not None:
-            args.subparser.error("--dry-runは--appendおよび--cooldown-untilと併用できません。")
+        if args.cooldown_until is not None:
+            args.subparser.error("--dry-runは--cooldown-untilと併用できません。")
+        if args.append and (args.opening_output is not None or args.compare_opening_file is not None):
+            args.subparser.error(
+                "--append --dry-runでは--opening-outputと--compare-opening-fileを指定できません。"
+                "追記本文は標準出力で確認してください。"
+            )
         if args.filename is None or args.body_file is None:
             args.subparser.error("--dry-runではFILENAMEと--body-fileを指定してください。")
     message = _resolve_edit_message(args)
@@ -615,7 +622,7 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         args.subparser.error("--body-fileを指定する場合はFILENAMEも指定してください。")
     if args.append:
         assert message is not None
-        cmd_append(args, private_notes, message)
+        cmd_append(args, private_notes, message, dry_run=args.dry_run)
         return
     if message is not None and _reject_agent_user_comment_message(message):
         sys.exit(1)
@@ -843,7 +850,14 @@ def cmd_record_observation(args: argparse.Namespace, private_notes: pathlib.Path
     cmd_append(args, private_notes, message, observation=True)
 
 
-def cmd_append(args: argparse.Namespace, private_notes: pathlib.Path, message: str, *, observation: bool = False) -> None:
+def cmd_append(
+    args: argparse.Namespace,
+    private_notes: pathlib.Path,
+    message: str,
+    *,
+    observation: bool = False,
+    dry_run: bool = False,
+) -> None:
     assert args.filename is not None
     if _reject_agent_user_comment_message(message):
         sys.exit(1)
@@ -851,7 +865,8 @@ def cmd_append(args: argparse.Namespace, private_notes: pathlib.Path, message: s
     inbox_dir = private_notes / WI_STATE_INBOX
     with _wi_sync.repo_lock(private_notes):
         _wi_filenames.validate_filenames_only([args.filename], inbox_dir)
-        _wi_sync.pull(private_notes)
+        if not dry_run:
+            _wi_sync.pull(private_notes)
         path = resolve_editable_targets([args.filename], private_notes)[0]
         snapshot = path.read_bytes()
         normalized_target_repo = resolve_repo_id(args.target_repo) if args.target_repo is not None else None
@@ -859,6 +874,7 @@ def cmd_append(args: argparse.Namespace, private_notes: pathlib.Path, message: s
 
     original = snapshot.decode("utf-8")
     append_to_results = observation or is_agent_environment()
+    draft = message.encode("utf-8")
     if append_to_results:
         try:
             before_user_comment, saved_user_comment = _user_comment.split_before_user_comment(original)
@@ -873,19 +889,16 @@ def cmd_append(args: argparse.Namespace, private_notes: pathlib.Path, message: s
         )
         if _message_starts_result_heading(message):
             result_boundary = b""
-        content = (
-            before_user_comment.encode("utf-8")
-            + result_boundary
-            + b"\n\n"
-            + message.encode("utf-8")
-            + (b"\n\n" + saved_user_comment.encode("utf-8") if saved_user_comment else b"")
-        )
+        insertion = result_boundary + b"\n\n" + draft + (b"\n\n" if saved_user_comment else b"")
+        content = before_user_comment.encode("utf-8") + insertion + saved_user_comment.encode("utf-8")
     else:
         result_offset = _outside_fence_heading_offset(original, "## 処理結果")
         if result_offset is None:
-            content = snapshot + b"\n\n" + message.encode("utf-8")
+            insertion = b"\n\n" + draft
+            content = snapshot + insertion
         else:
-            content = snapshot[:result_offset] + message.encode("utf-8") + b"\n\n" + snapshot[result_offset:]
+            insertion = draft + b"\n\n"
+            content = snapshot[:result_offset] + insertion + snapshot[result_offset:]
     finalized_content: dict[str, str] = {}
     try:
         append_entry_content(
@@ -896,6 +909,7 @@ def cmd_append(args: argparse.Namespace, private_notes: pathlib.Path, message: s
             target_repo=args.target_repo,
             expected_content=snapshot,
             finalized_content=finalized_content,
+            dry_run=dry_run,
         )
     except WebInputError as error:
         _outcome.report_failure(f"追記を拒否した: {error.reason}", next_action=error.next_action)
@@ -906,6 +920,14 @@ def cmd_append(args: argparse.Namespace, private_notes: pathlib.Path, message: s
             next_action="本文を確認し、同じコマンドで再実行する",
         )
         sys.exit(1)
+    if dry_run:
+        print(f"追記原稿: {pathlib.Path(args.body_file).expanduser().resolve()}")
+        print(f"挿入される追記本文（{path.name}）:")
+        sys.stdout.write(insertion.decode("utf-8"))
+        print("\n追記本文の終わり")
+        _outcome.report_success(f"追記前の検証が成立した（--dry-runのため保存していない）: {path.name}")
+        _add.print_deferral_candidates([finalized_content["content"]], [path.name], previous=original)
+        return
     _outcome.report_success(f"追記を反映した: {path.name}")
     _add.read_saved_entry_details(
         path,

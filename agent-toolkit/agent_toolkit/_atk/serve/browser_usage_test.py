@@ -1,10 +1,13 @@
 import asyncio
+import contextlib
 import datetime
 import json
+import os
 import pathlib
 import re
 import threading
 import time
+from collections.abc import Generator
 from typing import Literal
 
 import playwright.async_api
@@ -93,8 +96,22 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(screen.get_by_role("progressbar")).to_have_attribute("value", "80")
     await expect(screen.get_by_text("codex:primary", exact=True)).to_have_count(0)
     assert started.is_set()
-    await expect(screen.get_by_role("checkbox", name="リセット権を自動で使う")).to_be_enabled()
     await expect(page).to_have_url(screen_harness.base_url + "/usage")
+
+
+@contextlib.contextmanager
+def _process_timezone(name: str) -> Generator[None]:
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = name
+    time.tzset()
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous
+        time.tzset()
 
 
 @pytest.mark.parametrize("failure_context", ["current", "other", "recovered"])
@@ -147,7 +164,10 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     )
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: refreshed)
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
-    assert _main(tmp_path, "config", "usage") == 0
+    # CLIはプロセスの、画面はブラウザーのローカル時刻で出す。  pyfltr: allow-comment
+    # 同じ端末で見る比較になるよう、ブラウザーに固定した時間帯へCLIもそろえる。  pyfltr: allow-comment
+    with _process_timezone("Asia/Tokyo"):
+        assert _main(tmp_path, "config", "usage") == 0
     report = capsys.readouterr().out
     cli = re.findall(r"^(.+): 観測残量=([^、]+)、次回リセット=([^、]+)、", report, flags=re.MULTILINE)
     assert len(cli) == 3, report
@@ -288,9 +308,9 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await expect(fresh.get_by_text("1目盛り＝1日", exact=True)).to_be_visible()
         await expect(fresh.locator(".metric-tick")).to_have_count(6)
         await expect(fresh.get_by_text("次回リセット", exact=True)).to_be_visible()
-        await expect(screen.get_by_text("2026/11/28(土) 06:00 JST", exact=False)).to_have_count(1)
-        await expect(fresh.get_by_text("2026/11/28(土) 06:00 JST", exact=False)).to_be_visible()
-        await expect(fresh.get_by_text("2026/11/30(月) 21:00 JST", exact=False)).to_be_visible()
+        await expect(screen.get_by_text("2026-11-28(土) 06:00", exact=False)).to_have_count(1)
+        await expect(fresh.get_by_text("2026-11-28(土) 06:00", exact=False)).to_be_visible()
+        await expect(fresh.get_by_text("2026-11-30(月) 21:00", exact=False)).to_be_visible()
         assert await fresh.locator(".metric-track").evaluate("""track => {
             const scale = track.getBoundingClientRect();
             const needle = track.querySelector('.metric-needle').getBoundingClientRect();
@@ -298,7 +318,7 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
             return Math.abs(needle.left - scale.left - scale.width / 2) < 1 &&
                 label.left >= scale.left && label.right <= scale.right;
         }""")
-        await expect(stale.get_by_text("前回の使用率の観測: 2026/11/27(金) 07:00 JST（1時間以上前）")).to_be_visible()
+        await expect(stale.get_by_text("前回の使用率の観測: 2026-11-27(金) 07:00（1時間以上前）")).to_be_visible()
         await expect(stale.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute("value", "32")
         await expect(expired.get_by_text("前回のリセット予定")).to_be_visible()
         await expect(expired.get_by_text("使用率不明（前回の観測はリセット前）")).to_be_visible()
@@ -424,7 +444,8 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(card.locator(".metric-row h4")).to_have_text("週")
     await expect(card.locator(".metric-value")).to_have_text("使用率 60%")
     await expect(card.get_by_text("観測残量 40%")).to_be_visible()
-    await expect(card.get_by_text("JST")).to_have_count(2)
+    await expect(card.get_by_text(re.compile(r"\d{4}-\d\d-\d\d\(.\) \d\d:\d\d"))).to_have_count(2)
+    await expect(card.get_by_text("JST")).to_have_count(0)
     await expect(card.locator(".metric-details dd")).to_contain_text("（")
 
     mode = "failed"
@@ -441,7 +462,6 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
         await expect(scope).to_be_in_viewport()
         await expect(refresh).to_have_accessible_description("再取得の対象: Claude、Codex")
         await expect(main.get_by_role("heading", name="Codex", exact=True)).to_be_visible()
-        await expect(main.get_by_role("checkbox", name="リセット権を自動で使う")).to_be_enabled()
         await expect(card.get_by_text("使用率 60%", exact=True)).to_be_visible()
     finally:
         release.set()

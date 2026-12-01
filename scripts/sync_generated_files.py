@@ -45,7 +45,7 @@ RETURN_TARGETS = (
     ("external-write-review", "skills/review-external-writes/SKILL.md", "投稿前レビューの返却契約", 3),
     ("bulk-replace-review", "skills/delegate/roles/bulk-replace-review.parent.md", "一括置換後レビューの返却契約", 2),
     ("usability-review", "skills/delegate/roles/usability-review.parent.md", "ユーザビリティレビューの返却契約", 2),
-    ("session-termination", "skills/delegate/roles/session-termination.parent.md", "公開担当の返却契約", 2),
+    ("publication", "skills/delegate/roles/publication.parent.md", "公開担当の返却契約", 2),
 )
 
 
@@ -83,6 +83,7 @@ def sync_return_contracts(root: Path = REPO_ROOT) -> None:
         source = task_documents.require_role_document(plugin, role)
         path = plugin / relative
         body = _return_body(source.read_text(encoding="utf-8"), role)
+        task_documents.require_caller_facing(body, source, "「出力」")
         # コード例の見出しは出力リテラルなので、フェンス外だけ階層を変える。
         lines = []
         fenced = False

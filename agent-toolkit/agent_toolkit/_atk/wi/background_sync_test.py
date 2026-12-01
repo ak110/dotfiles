@@ -2,15 +2,21 @@ import concurrent.futures
 import datetime
 import pathlib
 import queue
+import re
 import subprocess
 import threading
+import time
 
 import pytest
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi
+
+# 試験の隔離は予約を全試験で止めるため、予約そのものを試す試験はimport時の実装へ戻す。  # pyfltr: allow-comment
+_SCHEDULE_IF_STALE = background_sync.schedule_if_stale
 
 
 @pytest.mark.parametrize(("during_fetch", "during_push"), [(False, False), (False, True), (True, False), (True, True)])
@@ -188,8 +194,53 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     assert background_sync.finish_local_save(notes, 0, skip=True) == 3
     warning = capsys.readouterr().err
     assert ("手動回復が必要" if state == "recovery-required" else "通信または同期に失敗") in warning
+    assert re.search(r"、\d{4}-\d\d-\d\d \d\d:\d\d）", warning), warning
     background_sync.prepare_read(notes, skip=True, force=False)
     assert "以前の診断" in capsys.readouterr().err
     background_sync.prepare_read(notes, skip=False, force=True)
     assert "以前の診断" not in capsys.readouterr().err
     assert background_sync.read_status(notes)["state"] == "synced"
+
+
+@pytest.mark.parametrize(("age", "scheduled"), [(sync.PULL_MIN_INTERVAL_SECONDS + 1, True), (1.0, False)])
+def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_path, monkeypatch, age, scheduled):
+    """`atk wi`を使わないホストでも、共有設定を読む入口から古い取得を予約する。  pyfltr: allow-comment"""
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(background_sync, "_quiet_checks", {})
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    last_fetch = time.time() - age
+    monkeypatch.setattr(background_sync, "read_status", lambda _notes: {"last_fetch": last_fetch})
+    monkeypatch.setattr(background_sync, "schedule_if_stale", _SCHEDULE_IF_STALE)
+    requests: list[pathlib.Path] = []
+    monkeypatch.setattr(background_sync, "schedule", requests.append)
+    # 同期で送信する書込の入口はパスだけを求め、送信がworkerと衝突しないよう予約しない。  # pyfltr: allow-comment
+    assert config_settings.shared_settings_path() == notes.resolve() / config_settings.SHARED_SETTINGS_FILENAME
+    assert not requests
+    assert (
+        config_settings.shared_settings_path(fetch_if_stale=True) == notes.resolve() / config_settings.SHARED_SETTINGS_FILENAME
+    )
+    assert requests == ([notes] if scheduled else [])
+    # 同じプロセスの続く読込（hookや設定キーごとの解決）では、間隔内の再判定とgitの起動を重ねない。  # pyfltr: allow-comment
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: pytest.fail("間隔内に再判定した"))
+    config_settings.shared_settings_path(fetch_if_stale=True)
+    assert requests == ([notes] if scheduled else [])
+
+
+def test_shared_settings_read_continues_when_schedule_fails(tmp_path, monkeypatch, capsys):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(background_sync, "_quiet_checks", {})
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync, "read_status", lambda _notes: {})
+    monkeypatch.setattr(background_sync.sync, "pulled_recently", lambda _notes: False)
+
+    def fail(_notes):
+        raise OSError("起動できない")
+
+    monkeypatch.setattr(background_sync, "schedule_if_stale", _SCHEDULE_IF_STALE)
+    monkeypatch.setattr(background_sync, "schedule", fail)
+    assert config_settings.shared_settings_path(fetch_if_stale=True) is not None
+    assert capsys.readouterr().err == ""

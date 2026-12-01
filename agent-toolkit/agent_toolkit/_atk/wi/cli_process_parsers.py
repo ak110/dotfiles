@@ -42,16 +42,33 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
         "value", nargs="?", metavar="ID", help="再開する会話ID。Claude Codeでは必須。省略できる実行系では会話選択画面を開く。"
     )
     _atk_help.add_command(loop_sub, "resume-cancel", **_atk_help.HELP["atk wi process-loop resume-cancel"])
+    rotate = _atk_help.add_command(loop_sub, "rotate", **_atk_help.HELP["atk wi process-loop rotate"])
+    rotate.add_argument("--handoff-file", required=True, type=pathlib.Path, help="引き継ぎ記録の絶対パス。")
     _atk_help.add_command(loop_sub, "abort", **_atk_help.HELP["atk wi process-loop abort"])
     _atk_help.add_command(loop_sub, "abort-cancel", **_atk_help.HELP["atk wi process-loop abort-cancel"])
     _atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"])
     instruct = _atk_help.add_command(loop_sub, "instruct", **_atk_help.HELP["atk wi process-loop instruct"])
     instruct.add_argument(
         "body",
+        nargs="?",
         metavar="BODY",
         help="稼働中の巡回会話へ次のツール実行後に届け、無ければ次に起動する1会話へ渡す追加指示の本文。",
     )
+    instruct.add_argument(
+        "--body-file",
+        type=pathlib.Path,
+        default=None,
+        help="追加指示の本文を書いたUTF-8のファイル。BODYと同時には指定できない。",
+    )
     _atk_help.add_command(loop_sub, "instruct-cancel", **_atk_help.HELP["atk wi process-loop instruct-cancel"])
+    wait = _atk_help.add_command(loop_sub, "wait", **_atk_help.HELP["atk wi process-loop wait"])
+    wait.add_argument(
+        "--timeout",
+        metavar="SECONDS",
+        type=float,
+        default=1800,
+        help="待機の上限秒数。既定と上限は1800秒。",
+    )
 
 
 def _add_mq_submit_parser(sub: Any) -> None:

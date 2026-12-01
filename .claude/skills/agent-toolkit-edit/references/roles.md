@@ -1,6 +1,7 @@
 # 役割文書の宣言
 
 `agent-toolkit/skills/delegate/roles/`の`<役割名>.parent.md`と`<役割名>.subagent.md`、Claude Codeのサブエージェント定義を作る・改める時の、`agents_server`に固有の宣言と接続である。
+役割文書の入力と返却を呼び出し元と食い違わせず、委譲先が必要な入力で起動して成果を返せるようにする。
 一般の基準は`agent-basics:agent-document-standards/references/sub-agents.md`に従う。
 呼び出し元を変える時は「起動対象と入力の案内」、委譲先の宣言と追送は「agents_serverのfrontmatter」、後続が読む結果は「返却形式の設計」でそろえる。
 frontmatterのキーと値（`model_type`を含む）、入力名、返却形式は公開契約である。
@@ -10,7 +11,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 
 - `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`subagent_md_path`、`extra_params`、`mode`、`model_type`）へ渡す役割固有の値を書き、`subagent_md_path`には役割名を指定する。
   共通の起動と省略値は次の定義元に従う。
-  定義元は`agent-toolkit:delegate/SKILL.md`「`<役割名>.parent.md`を持つ委譲の起動」である。
+  定義元は`agent-toolkit:delegate/references/delegation-launch.md`「`<役割名>.parent.md`を持つ委譲の起動」である。
 - 委譲先の恒常の手順がClaude Codeの`agents/`に定義済みの時は、`<役割名>.parent.md`だけを置き、`起動対象:`の行にその定義のスコープ付きの識別子を書く。
   入力名は、Claude Code用のfrontmatterとは別に、定義本文の`## 入力`のtextコードブロックで`必須入力名: 対象, 観点`のようにASCIIカンマ区切りで宣言する。
   `roles/*.subagent.md`では、本書「agents_serverのfrontmatter」の`required_inputs`を使う。
@@ -20,6 +21,8 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 ## 返却形式の設計
 
 - 役割固有の返却形式の定義元は、`roles/<役割名>.subagent.md`の`## 出力`である。
+- `## 出力`と`## 入力`の`caller-input`境界は委譲元の起動契約へ写す範囲であり、返却の形式（欄、値、省略値、受理の条件）と委譲元が決める入力だけを書く。
+  担当が返却までに行う作業は手順の節へ置く（生成は担当の作業と読める文を拒否する）。
 - 完了、続行不能、通知、追加の報告の共通の返却契約と、省略できる行の扱いは、`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」が持つ。
   同節は軽量の起動にも自動で届く。
 
@@ -94,6 +97,8 @@ continuations:
 - `<役割名>.parent.md`は、H1の直後で最初のH2の手前に`text`のコードブロックを1つ置く。
   その1行目に`起動対象:`と半角スペースに続けて、直接起動する`<役割名>.subagent.md`のファイル名をASCIIカンマ区切りで並べる。
   この行が起動関係を定義する基準になる。
+- 他の役割の継続（`continuations`）の途中で読まれる役割は、継続の入力と自分の入力の宣言を一致させる。
+  生成する入力契約は`start`ではなく継続の指示と継続元の起動契約を案内する。
 - 呼び出し元へ統合した契約を書く時はH2の節とし、見出しの直後に同じ起動対象のコードブロックを置く。
   節の中の起動手順、入力の定義、検収基準をH3以下に置き、共有のparentと同じく宣言と入力の自動チェックへ通す。
 - 共有の`<役割名>.parent.md`には、入力専用のH2の節（`入力`か`渡す入力`）を1つ設ける。

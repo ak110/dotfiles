@@ -34,7 +34,6 @@ class SessionState:
     # 新規開始または状態互換性を確認して確定した生成先。旧版の選択先とは区別する。
     codex_state_provider: str | None = None
     codex_attempted_provider_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
-    codex_auto_reset_pending: bool = False
     claude_api_env_file: str | None = None
     claude_connection: str | None = None
     claude_role: str | None = None
@@ -96,6 +95,7 @@ class SessionState:
     live_tasks: dict[str, contracts.LiveTask] = dataclasses.field(default_factory=dict)
     live_child_session_ids: set[str] = dataclasses.field(default_factory=set)
     terminal_child_session_ids: set[str] = dataclasses.field(default_factory=set)
+    observed_child_start_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     claude_child_completion_tokens: dict[str, str] = dataclasses.field(default_factory=dict)
     claude_child_resume_retry_turn: int | None = None
 
@@ -174,6 +174,7 @@ class SessionState:
         self.hold = hold
 
     def record_child_activity(self, child: str) -> None:
+        self.observed_child_start_ids.add(child)
         self.live_child_session_ids.add(child)
         self.terminal_child_session_ids.discard(child)
         if self.engine == "claude":

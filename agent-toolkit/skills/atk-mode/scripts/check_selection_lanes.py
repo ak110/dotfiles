@@ -58,9 +58,6 @@ _NEXT_PROCESS_ESTIMATE = (
 )
 
 
-_NEXT_LANE_MODEL = "同じレーンの項目の`担当モデル`の`実装担当`を1つの値へそろえるか、指定の異なる項目を別のレーンへ割り当てる"
-
-
 _NEXT_RESUME_PLAN = "同じ再開計画を指す項目を同じレーンへまとめる"
 
 _NEXT_RESUME_PATH = "再開する処理対象WI一覧の絶対パスと対象WIを確かめる"
@@ -222,26 +219,6 @@ def _completion_estimate(costs: list[dict[str, object]], shared_wait: float) -> 
         seconds = [typing.cast(float, row.get(key, row.get(legacy))) for legacy, key in _LEGACY_SECONDS_KEYS.items()]
         stages[stage] = max(longest, seconds[0]), integration + seconds[1]
     return sum(longest + integration for longest, integration in stages.values()) + shared_wait
-
-
-def _check_lane_models(items: list[dict[str, object]]) -> list[Violation]:
-    assigned: dict[str, tuple[str, str]] = {}
-    errors: list[Violation] = []
-    for item in items:
-        models = typing.cast(dict[str, str], item.get(_selection.MODEL_TYPES_KEY, {}))
-        lane = item.get(_selection.LANE_KEY)
-        model = models.get("実装担当")
-        if not isinstance(lane, str) or lane == _LANE_NONE or model is None:
-            continue
-        previous = assigned.setdefault(lane, (str(item[_selection.WI_KEY]), model))
-        if previous[1] != model:
-            errors.append(
-                Violation(
-                    f"{lane}: 実装担当のモデル指定が衝突: {previous[0]}={previous[1]}、{item[_selection.WI_KEY]}={model}",
-                    next_action=_NEXT_LANE_MODEL,
-                )
-            )
-    return errors
 
 
 def _resume_plan_path(value: object) -> str | None:

@@ -10,7 +10,7 @@ from typing import Any, cast
 
 lazy import platformdirs
 
-from agent_toolkit._atk import config_env, config_repositories_cli, config_shared_migration, config_usage
+from agent_toolkit._atk import claude_code_mode, config_env, config_repositories_cli, config_shared_migration, config_usage
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
@@ -42,6 +42,7 @@ from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     codex_fast_mode,
     codex_models,
+    display_time,
     env_values,
     runtime_environment,
     usage_observation,
@@ -51,6 +52,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 lazy from agent_toolkit._atk import codex_provider_check, git_sync
+lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import remote as git_remote
 
@@ -83,6 +85,13 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。
     統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。
     """
+    changed = _save_mutable_settings(updates)
+    if claude_code_mode.SETTING in updates:
+        claude_code_mode.sync_user_settings()
+    return changed
+
+
+def _save_mutable_settings(updates: dict[str, str]) -> bool:
     for key, value in updates.items():
         if key not in _config_settings.MUTABLE_KEY_DEFAULTS:
             raise KeyError(key)
@@ -168,7 +177,7 @@ def _cmd_config_show(home: pathlib.Path) -> int:
     human = is_human_terminal()
     stored = _config_settings.load_config_strict()
     local = _config_settings.local_setting_strings(stored)
-    shared_path = _config_settings.shared_settings_path()
+    shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
     shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
     settings = _setting_paths(home)
     incomplete = False
@@ -189,8 +198,8 @@ def _cmd_config_show(home: pathlib.Path) -> int:
         temporary = usage_settings.temporary_settings()
         active = [
             key
-            for key in sorted(shared)
-            if key in settings
+            for key in settings
+            if key in shared
             and key not in local
             and key not in temporary
             and not runtime_environment.environment().get(_config_env_name(key))
@@ -198,6 +207,7 @@ def _cmd_config_show(home: pathlib.Path) -> int:
         print(f"共有設定ファイル: {shared_path}", file=sys.stderr)
         if active:
             print("共有設定から解決したキー: " + "、".join(active), file=sys.stderr)
+        _report_shared_fetch(shared_path)
     if human and settings.get("codex_fast_mode") == "auto":
         print(_auto_fast_report(), file=sys.stderr)
     return 2 if incomplete else 0
@@ -222,7 +232,8 @@ def _auto_fast_report() -> str:
     start = _fast_start_snapshot()
     if start is None:
         return "Codex自動速度: 起動時判定の記録なし"
-    return f"Codex自動速度: 最後の起動時判定 {start['speed']}（{start['source']}） — {start['at']}、{start['reason']}"
+    judged_at = display_time.format_display_iso(start["at"])
+    return f"Codex自動速度: 最後の起動時判定 {start['speed']}（{start['source']}） — {judged_at}、{start['reason']}"
 
 
 def _report_candidate_warnings(warnings: list[str]) -> None:
@@ -261,7 +272,7 @@ def _shared_settings_identity(path: pathlib.Path) -> str | None:
 
 def _current_model_values(*, local: dict[str, str] | None = None, shared: dict[str, str] | None = None) -> dict[str, str]:
     values: dict[str, str] = {}
-    for key in _config_settings.PRESET_MODEL_KEYS:
+    for key in _config_settings.ENGINE_ORDER_KEYS:
         try:
             values[key] = resolve_mutable_setting(key, local=local, shared=shared)
         except ValueError:
@@ -269,21 +280,40 @@ def _current_model_values(*, local: dict[str, str] | None = None, shared: dict[s
     return values
 
 
-def resolved_presets(*, local: dict[str, str] | None = None, shared: dict[str, str] | None = None) -> dict[str, dict[str, str]]:
+def resolved_engine_orders(
+    *, local: dict[str, str] | None = None, shared: dict[str, str] | None = None
+) -> dict[str, dict[str, str]]:
     current = _current_model_values(local=local, shared=shared)
-    return {preset: _config_settings.preset_models(preset, current) for preset in _config_settings.PRESET_ENGINE_PREFERENCE}
+    return {name: _config_settings.engine_order_models(name, current) for name in _config_settings.ENGINE_ORDERS}
+
+
+def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str], shared_sync: bool) -> str:
+    default = _config_settings.MUTABLE_KEY_DEFAULTS[key]
+    stored = (
+        shared.get(key, default) if shared_sync and key in _config_settings.SHARED_SETTING_KEYS else local.get(key, default)
+    )
+    return env_values.public(key, stored)
+
+
+def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, str], bool]:
+    local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
+    shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
+    shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
+    shared_sync = shared_path is not None and git_sync.has_remote(shared_path.parent)
+    return local, shared_path, shared, shared_sync
+
+
+def saved_setting_value(key: str) -> str:
+    local, _, shared, shared_sync = _setting_sources()
+    return _saved_public_value(key, local, shared, shared_sync)
 
 
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
-    stored = _config_settings.load_config_strict()
-    local = _config_settings.local_setting_strings(stored)
-    shared_path = _config_settings.shared_settings_path()
-    shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
-    shared_sync = shared_path is not None and git_sync.has_remote(shared_path.parent)
+    local, shared_path, shared, shared_sync = _setting_sources()
     temporary = usage_settings.temporary_settings()
     settings = {}
     for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
-        shared_key = key in env_values.SETTING_FILES or shared_sync and key in _config_settings.SHARED_SETTING_KEYS
+        shared_key = shared_sync and key in _config_settings.SHARED_SETTING_KEYS
         failure = None
         try:
             effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
@@ -294,11 +324,10 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
                 failure += f"。次の操作: {error.next_action}"
         source = _mutable_source(key, local, shared, temporary)
         description = _config_settings.setting_description(key)
-        saved_value = shared.get(key, default) if shared_key else local.get(key, default)
         settings[key] = {
             "effective": env_values.public(key, effective) if isinstance(effective, str) else effective,
             **({"error": failure} if failure else {}),
-            "saved": env_values.public(key, saved_value),
+            "saved": _saved_public_value(key, local, shared, shared_sync),
             "default": default,
             "source": source,
             "shared": shared_key,
@@ -322,16 +351,16 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     state = usage_settings.read_settings()
     windows = config_usage.profile_windows(usage)
     repositories = settings["repositories"]["effective"]
-    budget = payg_budget_status(include_usage_when_disabled=True)
     return {
         "settings": settings,
-        "codex_fast_start": _fast_start_snapshot(),
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _setting_paths(home),
-        "presets": resolved_presets(local=local, shared=shared),
+        "engine_orders": resolved_engine_orders(local=local, shared=shared),
         "temporary": {"values": temporary, "until": state.get("until")},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
-        "payg_budget": budget.to_json(),
+        "payg_budget": {
+            engine: payg_budget_status(engine, include_usage_when_disabled=True).to_json() for engine in ("claude", "codex")
+        },
         "provider_warnings": codex_provider_check.provider_warnings(
             {
                 key: value
@@ -362,11 +391,11 @@ def update_settings(payload: dict[str, Any]) -> None:
     if action == "temporary-clear":
         config_usage.update_temporary(None, None, None)
         return
-    if action == "preset":
-        preset = operation_text(payload, "preset")
-        if preset not in _config_settings.PRESET_ENGINE_PREFERENCE:
-            raise ValueError("登録済みのプリセットを選んでください")
-        save_mutable_settings(_config_settings.preset_models(preset, _current_model_values()))
+    if action == "engine-order":
+        name = operation_text(payload, "engine_order")
+        if name not in _config_settings.ENGINE_ORDERS:
+            raise ValueError("登録済みのエンジン順を選んでください")
+        save_mutable_settings(_config_settings.engine_order_models(name, _current_model_values()))
         return
     if action == "repo":
         operation = operation_text(payload, "operation")
@@ -418,6 +447,18 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         sys.exit(2)
     for key in requested_keys:
         print(settings[key])
+    shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
+    if shared_path is not None and any(key in _config_settings.SHARED_FILE_KEYS for key in requested_keys):
+        _report_shared_fetch(shared_path)
+
+
+def _report_shared_fetch(shared_path: pathlib.Path) -> None:
+    notes = shared_path.parent
+    if not git_sync.has_remote(notes):
+        return
+    observed = display_time.format_display_time(background_sync.last_fetch_time(notes), unknown="未取得")
+    print(f"共有設定の最終取得: {observed}", file=sys.stderr)
+    background_sync.warn_if_unhealthy(notes)
 
 
 def _cmd_config_set(args: argparse.Namespace) -> None:
@@ -445,7 +486,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
 def _verify_saved_setting(key: str, value: str) -> None:
     effective = resolve_mutable_setting(key)
     if key in env_values.SETTING_FILES:
-        saved = _config_settings.load_shared_settings(config_env.path()).get(key, "")
+        saved = _config_settings.local_setting_strings(_config_settings.load_config_strict()).get(key, "")
         expected = env_values.restore(key, value, saved)
         if env_values.parse(effective) == env_values.parse(expected):
             return
@@ -474,16 +515,16 @@ def _mutable_source(key: str, local: dict[str, Any], shared: dict[str, str], tem
     return mutable_setting_source(key, environment_source=source, temporary=temporary, local=local, shared=shared)
 
 
-def _cmd_config_apply_preset(args: argparse.Namespace) -> None:
-    if args.preset in (None, _config_settings.APPLY_PRESET_SHOW):
-        for preset, preset_settings in resolved_presets().items():
-            print(f"{preset}:")
-            for key, value in preset_settings.items():
+def _cmd_config_engine_order(args: argparse.Namespace) -> None:
+    if args.engine_order in (None, _config_settings.ENGINE_ORDER_SHOW):
+        for name, order_settings in resolved_engine_orders().items():
+            print(f"{name}:")
+            for key, value in order_settings.items():
                 print(f"  {key}: {value}")
         return
-    settings = _config_settings.preset_models(args.preset, _current_model_values())
+    settings = _config_settings.engine_order_models(args.engine_order, _current_model_values())
     save_mutable_settings(settings)
-    _outcome.report_success(f"工程別モデル設定をpreset「{args.preset}」で一括保存した: {len(settings)}件")
+    _outcome.report_success(f"工程別モデル設定のエンジン順を「{args.engine_order}」へ切り替えて保存した: {len(settings)}件")
     for key, value in settings.items():
         print(f"{key}: {value}")
 
@@ -557,12 +598,13 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     set_ = _atk_help.add_command(sub, "set", **_atk_help.HELP["atk config set"])
     set_.add_argument("key", metavar="KEY", help=f"変更可能なキー: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}")
     set_.add_argument("value", metavar="VALUE", help="設定する値。モデルの複数候補はASCIIカンマ区切りで指定する。")
-    apply_preset = _atk_help.add_command(sub, "apply-preset", **_atk_help.HELP["atk config apply-preset"])
-    apply_preset.add_argument(
-        "preset",
+    engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
+    engine_order.add_argument(
+        "engine_order",
+        metavar="NAME",
         nargs="?",
-        choices=(_config_settings.APPLY_PRESET_SHOW, *_config_settings.PRESET_ENGINE_PREFERENCE),
-        help=f"適用するプリセット名。`{_config_settings.APPLY_PRESET_SHOW}`または省略で全プリセットの値を保存せずに表示する。",
+        choices=(_config_settings.ENGINE_ORDER_SHOW, *_config_settings.ENGINE_ORDERS),
+        help=f"適用するエンジン順の名前。`{_config_settings.ENGINE_ORDER_SHOW}`または省略で全てのエンジン順の値を保存せずに表示する。",
     )
 
 
@@ -595,8 +637,8 @@ def dispatch(
             _outcome.report_success("設定操作を適用した")
         elif sub == "get":
             _cmd_config_get(args, home)
-        elif sub == "apply-preset":
-            _cmd_config_apply_preset(args)
+        elif sub == "engine-order":
+            _cmd_config_engine_order(args)
         elif sub in {"add", "remove"}:
             _cmd_config_array(args, remove=sub == "remove")
         elif sub == "repos":

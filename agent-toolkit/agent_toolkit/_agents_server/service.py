@@ -16,14 +16,21 @@ from multiprocessing import connection
 from typing import Any
 
 import anyio
-import psutil
 from anyio.abc import ObjectReceiveStream, ObjectSendStream
 from mcp.server.lowlevel import Server
 from mcp.shared.message import SessionMessage
 from mcp.types import CallToolRequestParams, JSONRPCMessage
 from pydantic import TypeAdapter
 
-from agent_toolkit._agents_server import logging_config, mcp_tools, mcp_transport, service_io, service_rpc, service_transport
+from agent_toolkit._agents_server import (
+    host_observation,
+    logging_config,
+    mcp_tools,
+    mcp_transport,
+    service_io,
+    service_rpc,
+    service_transport,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
@@ -49,7 +56,8 @@ from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 _MESSAGE = TypeAdapter(JSONRPCMessage)
 _IDLE_SECONDS = 5 * 60
-_HOST_EXECUTABLES = frozenset({"codex", "claude", "agy", "antigravity", "opencode", "gemini"})
+# 終了要求の後、作業を保持しない世代が処理中の接続の応答を待つ上限。  pyfltr: allow-comment
+_SHUTDOWN_GRACE_SECONDS = 10.0
 
 
 @dataclasses.dataclass
@@ -138,29 +146,6 @@ def _caller(payload: dict[str, Any], *, allow_detached: bool = False) -> runtime
     )
 
 
-def _host(peer_pid: int) -> tuple[dict | None, str | None]:
-    """uv等の中間親を越え、認証した転送側の祖先CLIだけを所有主体として観測する。"""
-    try:
-        for process in process_identity.parents(psutil.Process(peer_pid)):
-            # pyfltr: allow-comment ネイティブ版Claude Codeは実行ファイル名が版番号のため、プロセス名でも判定する。
-            names = {pathlib.Path(process.exe()).name, process.name()}
-            if not any(name.lower().removesuffix(".exe") in _HOST_EXECUTABLES for name in names):
-                continue
-            arguments = process.cmdline()
-            settings = None
-            for index, value in enumerate(arguments):
-                if value.startswith("--settings="):
-                    settings = value.removeprefix("--settings=") or None
-                elif value == "--settings" and index + 1 < len(arguments):
-                    settings = arguments[index + 1]
-            if settings and not settings.lstrip().startswith("{"):
-                settings = str((pathlib.Path(process.cwd()) / settings).resolve())
-            return process_identity.ProcessIdentity.capture(process).payload(), settings
-    except psutil.Error:
-        return None, None
-    return None, None
-
-
 async def serve_peer(
     peer: connection.Connection,
     directory: pathlib.Path,
@@ -184,7 +169,7 @@ async def serve_peer(
                 peer_state.pending.discard("rpc")
             return
         caller = _caller(payload)
-        host, settings = await asyncio.to_thread(_host, peer_pid)
+        host, settings = await asyncio.to_thread(host_observation.observe_host, peer_pid)
         caller = dataclasses.replace(caller, host_process=host, parent_settings=settings or caller.parent_settings)
         connection_id = caller.connection_id
         peer_state.redirect_supported = payload.get("forwarder_protocol") == 1
@@ -261,6 +246,8 @@ async def _rpc(
             result = await coordinator.publish()
         elif operation == "prepare_update" and isinstance(arguments, dict):
             result = await coordinator.prepare(arguments["token"], arguments["target"])
+        elif operation == "abort_update" and isinstance(arguments, dict):
+            result = coordinator.abort_update(arguments["token"])
         elif operation == "commit_update" and isinstance(arguments, dict):
             await coordinator.commit_update(arguments["token"], arguments["current"])
             result = None
@@ -291,10 +278,12 @@ async def _rpc(
             result = coordinator.owns(arguments["parent"], arguments["session_id"])
         elif operation in {"public_call", "owned_call"} and isinstance(arguments, dict):
             caller = _caller(arguments["caller"], allow_detached=operation == "public_call")
-            caller_directory = (await run_file_operation(service_transport.namespace, caller)).resolve()
+            caller_directories = [
+                directory.resolve() for directory in await run_file_operation(service_transport.namespaces, caller)
+            ]
             target_directory = coordinator.directory.resolve()
-            if caller_directory != target_directory:
-                raise service_rpc.scope_mismatch(caller_directory, target_directory)
+            if target_directory not in caller_directories:
+                raise service_rpc.scope_mismatch(caller_directories[0], target_directory)
             params = CallToolRequestParams.model_validate(arguments["params"])
             with runtime_environment.bind(caller):
                 if operation == "owned_call":
@@ -312,6 +301,8 @@ async def _rpc(
         response = {"result": result}
     except service_rpc.RequestNotSentError as error:
         response = {"error": str(error), "category": "not_sent", "next_action": error.next_action}
+    except service_rpc.HandoverDeferred as error:
+        response = {"error": str(error), "category": "handover_deferred", "next_action": error.next_action}
     except Exception as error:
         response = {"error": f"{type(error).__name__}: {error}"}
         if isinstance(error, DelegateBackendError) or type(error).__module__.startswith("claude_agent_sdk"):
@@ -347,6 +338,7 @@ async def run(
     loop = asyncio.get_running_loop()
     publish_deadline = None if unpublished_grace is None else loop.time() + unpublished_grace
     idle_since: float | None = None
+    shutdown_since: float | None = None
     idle_exit = contextlib.ExitStack()
     ready = directory / f"{generation}.json"
 
@@ -389,9 +381,21 @@ async def run(
                                     coordinator.registry.confirm_handover(generation, target["process"])
                                     stop.set()
                                     break
+                            if shutdown_requested is not None and shutdown_requested.is_set():
+                                # pyfltr: allow-comment 取り消せる準備だけを取り消し、作業を保持する間は終了しない。
+                                # pyfltr: allow-comment 作業が無ければ、応答の無い接続が残っても猶予の後に終了する。
+                                coordinator.cancel_preparations()
+                                if coordinator.can_shutdown():
+                                    if shutdown_since is None:
+                                        shutdown_since = loop.time()
+                                    if (
+                                        not any(state.pending - {"handshake"} for state in peer_states.values())
+                                        or loop.time() - shutdown_since >= _SHUTDOWN_GRACE_SECONDS
+                                    ):
+                                        break
+                                else:
+                                    shutdown_since = None
                             if not peer_states and coordinator.can_shutdown():
-                                if shutdown_requested is not None and shutdown_requested.is_set():
-                                    break
                                 if publish_deadline is not None and loop.time() >= publish_deadline:
                                     entry = coordinator.registry.generations().get(generation, {})
                                     if not entry.get("ready") or entry.get("process") != target["process"]:
@@ -494,13 +498,13 @@ def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitSta
             try:
                 root = pathlib.Path(current["root"])
                 source = service_distribution.source_root(root)
-                if source != root:
-                    if service_distribution.identity(root) != service_distribution.identity(source):
-                        return False
-                    if "-isolated-" not in coordinator.directory.name and service_distribution.isolated_scope(
-                        coordinator.directory, source
-                    ):
-                        return False
+                # pyfltr: allow-comment 複製元の更新で内容が一致しなくても終了し、次回の起動は複製元から世代を決め直す。
+                if (
+                    source != root
+                    and "-isolated-" not in coordinator.directory.name
+                    and service_distribution.isolated_scope(coordinator.directory, source)
+                ):
+                    return False
                 coordinator.registry.withdraw_idle(current, source)
             except OSError, ValueError, KeyError, TypeError:
                 return False

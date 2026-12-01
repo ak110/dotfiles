@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk.wi import process_loop_session
+from agent_toolkit._atk.wi import process_loop_session, process_loop_session_argv
 from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
@@ -374,7 +374,7 @@ def test_process_loop_child_exit_leaves_cleanup_to_repository_owner(
         # 外部ホストの起動だけを有限の実プロセスへ差し替え、CLI・登録・Git・回収は実物を使う。
         return [sys.executable, str(script), str(repo), str(selected), str(snapshot), str(exit_code)], None, None
 
-    monkeypatch.setattr(process_loop_session, "_build_session_argv", child_argv)
+    monkeypatch.setattr(process_loop_session_argv, "build_session_argv", child_argv)
     args = argparse.Namespace()
 
     def execute() -> bool:
@@ -520,6 +520,35 @@ def test_process_activity_follows_symlinked_cwd_and_argument(
     assert lane._process_activity(worktree)  # pylint: disable=protected-access
 
 
+def test_process_activity_skips_arguments_that_cannot_be_resolved(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    busy = tmp_path / "busy-pipe"
+
+    class Process:
+        pid = 12345
+        info = {"username": lane.psutil.Process().username()}
+
+        def cwd(self) -> str:
+            return str(tmp_path)
+
+        def cmdline(self) -> list[str]:
+            return ["program", str(busy), f"--file={worktree / 'file'}"]
+
+    original = pathlib.Path.resolve
+
+    def resolve(self: pathlib.Path, strict: bool = False) -> pathlib.Path:
+        if self == busy:
+            raise OSError(231, "All pipe instances are busy", str(busy))
+        return original(self, strict=strict)
+
+    monkeypatch.setattr(pathlib.Path, "resolve", resolve)
+    monkeypatch.setattr(lane.psutil, "process_iter", lambda *_args, **_kwargs: [Process()])
+    assert lane._process_activity(worktree)  # pylint: disable=protected-access
+
+
 def test_process_activity_resolves_registered_roots_once_per_scan(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -578,6 +607,7 @@ def test_release_deadline_keeps_delegated_cap(
 @pytest.mark.cpu_limit(
     4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.191秒。"
 )
+@pytest.mark.timeout(20)
 async def test_lane_releases_retained_executor_through_owner_monitor(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

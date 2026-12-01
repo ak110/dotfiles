@@ -11,6 +11,7 @@ import quart
 from agent_toolkit._atk import git_sync
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.wi.web_input import WebInputError
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -140,7 +141,7 @@ def test_ssh_probe_connection_failure_does_not_try_unelevated(monkeypatch, save)
 @pytest.mark.parametrize(
     ("payload", "shared"),
     [
-        ({"action": "preset", "preset": "codex-near-primary"}, True),
+        ({"action": "engine-order", "engine_order": "codex-near-primary"}, True),
         ({"action": "set", "key": "execute_model", "value": "claude:opus"}, True),
         ({"action": "set", "key": "serve_port", "value": "25000"}, False),
         ({"action": "temporary-clear"}, False),
@@ -220,12 +221,13 @@ async def test_opening_settings_prefetches_unselected_hosts_without_migrating_th
         assert (await client.post("/api/settings/prepare")).status_code == 200
         async with asyncio.timeout(3):
             while True:
-                listing = await (await client.get("/api/settings?background=1")).get_json()
-                states = {name: peer["state"] for name, peer in listing["comparison"].items()}
+                states = {
+                    name: (await (await client.get(f"/api/settings?host={name}&selection=1")).get_json())["settings_state"]
+                    for name in ("current", "legacy")
+                }
                 if states == {"current": "ready", "legacy": "legacy"}:
                     break
                 await asyncio.sleep(0.01)
-        assert listing["automatic_unsupported"] == ["legacy"]
         cached = await (await client.get("/api/settings?host=current&background=1")).get_json()
         assert cached["settings"] == {}
         assert set(calls) == {
@@ -236,25 +238,32 @@ async def test_opening_settings_prefetches_unselected_hosts_without_migrating_th
 
 
 @pytest.mark.asyncio
-async def test_selection_joins_one_read_and_rejects_saving_the_previous_snapshot(monkeypatch):
+async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(monkeypatch):
     host = "current"
     endpoint = f"/api/settings?host={host}"
     release = threading.Event()
     started = asyncio.Event()
     loop = asyncio.get_running_loop()
     reads: list[str] = []
+    saved = {"serve_host": "shown"}
     updates: list[dict] = []
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
 
-    def snapshot(target, *, read_only):
-        assert read_only
+    def snapshot(target, *, read_only=False):
         reads.append(target)
-        loop.call_soon_threadsafe(started.set)
-        assert release.wait(5)
-        return {"settings": {"serve_host": {"saved": str(len(reads))}}}, None
+        if read_only:
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5)
+        return {"settings": {"serve_host": {"saved": saved["serve_host"]}}}, settings_routes._ssh  # noqa: SLF001  # pylint: disable=protected-access
+
+    def run(command, **kwargs):
+        payload = json.loads(kwargs["input"])
+        updates.append(payload)
+        saved["serve_host"] = payload["value"]
+        return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
-    monkeypatch.setattr(settings_routes, "_remote_update", lambda _host, payload: updates.append(payload))
+    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
@@ -272,26 +281,36 @@ async def test_selection_joins_one_read_and_rejects_saving_the_previous_snapshot
         ready = await (await client.get(endpoint + "&selection=1&wait=1")).get_json()
         assert ready["settings_state"] == "ready"
         assert reads == [host]
-        release.clear()
-        started.clear()
-        try:
-            old = ready["fetched_at"]
-            cached = await (
-                await client.get("/api/settings", query_string={"host": host, "selection": "1", "after": old})
-            ).get_json()
-            assert cached["settings_state"] == "pending"
-            assert cached["settings"] == ready["settings"]
-            await asyncio.wait_for(started.wait(), 3)
-            payload = {"action": "set", "key": "serve_host", "value": "updated"}
-            assert (await client.post(endpoint, json={**payload, "settings_revision": old})).status_code == 409
-        finally:
-            release.set()
-        latest = await (await client.get(endpoint + "&selection=1&wait=1")).get_json()
-        assert latest["settings_state"] == "ready"
-        assert latest["settings"] != cached["settings"]
-        assert (await client.post(endpoint, json={**payload, "settings_revision": old})).status_code == 409
-        assert (await client.post(endpoint, json={**payload, "settings_revision": latest["fetched_at"]})).status_code == 200
-        assert updates == [payload]
-        assert reads == [host, host]
+        payload = {"action": "set", "key": "serve_host", "value": "first"}
+        assert (await client.post(endpoint, json={**payload, "expected": "shown"})).status_code == 200
+        stale = await client.post(endpoint, json={**payload, "value": "second", "expected": "shown"})
+        assert stale.status_code == 409
+        assert (await stale.get_json())["error"] == "保存値が他で変更されました。最新の保存値: first"
+        assert (await client.post(endpoint, json={**payload, "value": "second", "expected": "first"})).status_code == 200
+        assert [update["value"] for update in updates] == ["first", "second"]
+        assert all("expected" not in update for update in updates)
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_remote_read_failure_reason_is_returned_for_the_host_row(monkeypatch):
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("offline",))
+
+    def snapshot(_target, **_kwargs):
+        raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    await app.startup()
+    try:
+        client = app.test_client()
+        selected = await (await client.get("/api/settings?host=offline&selection=1")).get_json()
+        if selected["settings_state"] == "pending":
+            selected = await (await client.get("/api/settings?host=offline&selection=1&wait=1")).get_json()
+        assert selected["settings_state"] == "error"
+        assert selected["automatic_errors"] == {"offline": "SSH先に接続できません。接続先とSSHの接続を確認する"}
     finally:
         await app.shutdown()

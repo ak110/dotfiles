@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import agents_wait, notice_inbox, notify, shared_roots, wait_run
+from agent_toolkit._agents_server import agents_wait, notice_inbox, notify, result_contract, shared_roots, wait_run
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
@@ -104,7 +104,8 @@ async def test_send_message_preserves_background_and_mixed_waits(
         assert session.status == "running"
         assert set(session.live_tasks) == {"task-1"}
         launched, continued = (delivery_payload(value) for value in client.queries)
-        assert launched == "調査"
+        # 自由本文の初回依頼だけが返却書式の案内を持ち、追送は元のまま届く。 pyfltr: allow-comment
+        assert launched == "調査\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE
         assert continued == "続行"
 
         client.emit(ResultMessage("待機中: task-1"))

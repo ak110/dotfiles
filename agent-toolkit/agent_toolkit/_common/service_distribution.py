@@ -27,8 +27,14 @@ lazy from agent_toolkit._common.windows_elevation import current_process_elevate
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 PROCESS_LOOP_MCP_ROOT_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT"
+DISTRIBUTION_SCOPE_PREFIX = "distribution:"
 _MARKER = ".agent-toolkit-plugin-root.json"
+# pyfltr: allow-comment `.orphaned_at`（Claude Code）と`.dotfiles-retired-holders.json`（dotfilesのcache回収）は
+# pyfltr: allow-comment 旧版の実体へ後から置く標識で配布物の中身でなく、数えると旧版の会話が隔離される。
+# pyfltr: allow-comment post_apply_cache.pyの`_IGNORED`はpytools側で、agent_toolkitを読み込まず対象も違うため共有しない。
 _EXCLUDED = {
+    ".orphaned_at",
+    ".dotfiles-retired-holders.json",
     ".venv",
     "__pycache__",
     ".git",
@@ -219,7 +225,7 @@ def _read_distribution(root: pathlib.Path) -> _Distribution:
                     if entry.name not in _EXCLUDED:
                         folders.append(path)
                         names.append(f"d:{entry.name}")
-                else:
+                elif entry.name not in _EXCLUDED:
                     files.append(path)
                     names.append(f"f:{entry.name}")
         directories[folder] = _Directory(_stamp(info), tuple(sorted(names)))
@@ -263,12 +269,13 @@ def isolated_scope(directory: pathlib.Path, root: pathlib.Path) -> str | None:
     source = os.path.normcase(str(root.resolve()))
     try:
         source = os.path.normcase(str(source_root(root)))
-        expected = _published(directory).get(source)
-        if expected is not None and expected == _current_digest(root.resolve()):
+        # pyfltr: allow-comment 公開の記録は配布元のパスごとだが、同じ内容を別の場所に置いた配布物
+        # pyfltr: allow-comment （開発用のmarketplaceなど）も同じ配布物として扱う。
+        if _current_digest(root.resolve()) in _published(directory).values():
             return None
     except OSError, ValueError, TypeError, KeyError:
         pass
-    return f"distribution:{source}"
+    return f"{DISTRIBUTION_SCOPE_PREFIX}{source}"
 
 
 def publish(directory: pathlib.Path, approved: tuple[str, str]) -> None:

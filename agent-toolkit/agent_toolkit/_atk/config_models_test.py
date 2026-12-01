@@ -35,6 +35,23 @@ def test_unset_write_model_displays_and_resolves_default(tmp_path, capsys):
     assert not _config_file(tmp_path).exists()
 
 
+def test_config_list_orders_stage_models_top_down_with_write_last(tmp_path, capsys):
+    expected = [
+        "cli_model",
+        "orchestrate_model",
+        "execute_model",
+        "review_model",
+        "review_fast_model",
+        "chores_model",
+        "chores_fast_model",
+        "write_model",
+    ]
+    assert _main(tmp_path, "config", "list") == 0
+    keys = [line.split(" ", 1)[0] for line in capsys.readouterr().out.splitlines()]
+    assert [key for key in keys if key.endswith("_model")] == expected
+    assert keys.index("codex_fast_mode") > keys.index("write_model")
+
+
 @pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write"])
 def test_public_model_round_trip_and_environment_precedence(tmp_path, monkeypatch, capsys, stage):
     key = f"{stage}_model"
@@ -65,21 +82,19 @@ def test_public_model_round_trip_and_environment_precedence(tmp_path, monkeypatc
     assert config_module.resolve_mutable_setting(key) == saved
 
 
-@pytest.mark.parametrize(
-    "preset", ["codex-balanced", "codex-near-primary", "codex-primary", "claude-balanced", "claude-primary"]
-)
-def test_presets_save_exact_seven_stage_values_and_preserve_write(tmp_path, capsys, preset):
-    expected = config_settings.preset_models(preset)
+@pytest.mark.parametrize("name", ["codex-balanced", "codex-near-primary", "codex-primary", "claude-balanced", "claude-primary"])
+def test_engine_orders_save_exact_seven_stage_values_and_preserve_write(tmp_path, capsys, name):
+    expected = config_settings.engine_order_models(name)
     kept = {"write_model": "agy:gemini-4-argon/high", "codex_fast_mode": "true", "dotfiles_mode": "minimal"}
     _write_config(tmp_path, kept)
-    assert _main(tmp_path, "config", "apply-preset", preset) == 0
+    assert _main(tmp_path, "config", "engine-order", name) == 0
     assert not capsys.readouterr().err
     assert _saved(tmp_path) == {**kept, **expected}
     assert _main(tmp_path, "config", "get", *expected) == 0
     assert capsys.readouterr().out.splitlines() == list(expected.values())
 
 
-def test_preset_preserves_custom_model_names_and_efforts(tmp_path, capsys):
+def test_engine_order_preserves_custom_model_names_and_efforts(tmp_path, capsys):
     _write_config(
         tmp_path,
         {
@@ -87,12 +102,12 @@ def test_preset_preserves_custom_model_names_and_efforts(tmp_path, capsys):
             "cli_model": "claude:sonnet/low,codex:sol/medium",
         },
     )
-    assert _main(tmp_path, "config", "apply-preset", "claude-primary") == 0
+    assert _main(tmp_path, "config", "engine-order", "claude-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
     assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh"
     assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
-    assert _main(tmp_path, "config", "apply-preset", "codex-primary") == 0
+    assert _main(tmp_path, "config", "engine-order", "codex-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
     assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
@@ -101,11 +116,11 @@ def test_preset_preserves_custom_model_names_and_efforts(tmp_path, capsys):
 
 @pytest.mark.parametrize("arguments", [[], ["show"]])
 @pytest.mark.parametrize("exists", [False, True])
-def test_preset_listing_never_writes_settings(tmp_path, capsys, arguments, exists):
+def test_engine_order_listing_never_writes_settings(tmp_path, capsys, arguments, exists):
     if exists:
         _write_config(tmp_path, {"codex_fast_mode": "true"})
     before = _config_file(tmp_path).read_bytes() if exists else None
-    assert _main(tmp_path, "config", "apply-preset", *arguments) == 0
+    assert _main(tmp_path, "config", "engine-order", *arguments) == 0
     shown = capsys.readouterr()
     assert not shown.err
     assert [line[:-1] for line in shown.out.splitlines() if not line.startswith(" ")] == [
@@ -231,9 +246,15 @@ def test_show_and_guidance_preserve_engineering_key_order(tmp_path, capsys):
     assert positions == sorted(positions)
 
 
-@pytest.mark.parametrize("preset", ["unknown", "opencode-balanced", "opencode-near-primary"])
-def test_removed_and_unknown_presets_are_rejected_without_writing(tmp_path, capsys, preset):
-    assert _main(tmp_path, "config", "apply-preset", preset) == 2
+def test_former_apply_preset_command_is_rejected(tmp_path, capsys):
+    assert _main(tmp_path, "config", "apply-preset", "codex-primary") == 2
+    assert "engine-order" in capsys.readouterr().err
+    assert not _config_file(tmp_path).exists()
+
+
+@pytest.mark.parametrize("name", ["unknown", "opencode-balanced", "opencode-near-primary"])
+def test_removed_and_unknown_engine_orders_are_rejected_without_writing(tmp_path, capsys, name):
+    assert _main(tmp_path, "config", "engine-order", name) == 2
     assert not capsys.readouterr().out
     assert not _config_file(tmp_path).exists()
 

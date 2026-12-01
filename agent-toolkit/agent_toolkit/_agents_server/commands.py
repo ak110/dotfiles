@@ -25,13 +25,15 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_reader,
+    tool_commands,
 )
 from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import effort_requests, session_registry
+from agent_toolkit._common import delegated_session, effort_requests, session_registry
 from agent_toolkit._common.next_action import recover_from_failure, report, with_next_action
+lazy from agent_toolkit._agents_server import delegation_ownership
 
 _WATCH_INTERVAL_SECONDS = 2.0
 """`atk agents list --watch`が一覧を描き替える間隔（秒）。"""
@@ -68,6 +70,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     effort = _help.add_command(sub, "effort", **_help.HELP["atk agents effort"])
     effort.add_argument("direction", choices=("up", "down"), help="推論量を1段上げるか下げる。")
     effort.add_argument("session_id", nargs="?", help="直接の子のID。省略時は自身。")
+    tool_commands.build_parsers(sub)
     logs = _help.add_command(sub, "logs", **_help.HELP["atk agents logs"])
     logs.set_defaults(error_parser=logs)
     logs.add_argument("session_id", nargs="?", help="単一の記録を表示するsession識別子。")
@@ -117,6 +120,8 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         assert body is not None
         return send_notification(body)
     env = os.environ if environment is None else environment
+    if args.agents_subcommand in tool_commands.TOOLS:
+        return tool_commands.dispatch(args, env)
     if args.agents_subcommand == "effort":
         try:
             response = effort_requests.request(args.direction, args.session_id, env)
@@ -135,6 +140,11 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
         return 1 if response.get("error") else 0
     root_resolution = shared_roots.resolve_conversation_root(env)
     root_session_id = None if root_resolution is None else root_resolution.root_session_id
+    logical_owner = (
+        delegated_session.current_conversation_session_id(env)
+        or env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
+        or (root_resolution.current_session_id if root_resolution is not None else None)
+    )
     if args.agents_subcommand == "list":
         human = not is_agent_environment(env)
         if args.watch:
@@ -154,7 +164,10 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
                 )
             return _watch_list(include_terminated=args.include_terminated)
         groups = session_listing.list_groups(
-            human=human, root_session_id=root_session_id, include_terminated=args.include_terminated
+            human=human,
+            root_session_id=root_session_id,
+            include_terminated=args.include_terminated,
+            logical_owner=logical_owner,
         )
         if (
             not human
@@ -210,6 +223,14 @@ def dispatch(args: argparse.Namespace, *, environment: Mapping[str, str] | None 
             tool_details=not args.no_tool_details,
             verbose=args.verbose,
         )
+    if (
+        logical_owner is not None
+        and (transfer := delegation_ownership.lookup(args.session_id)) is not None
+        and transfer.owner != logical_owner
+    ):
+        error = delegation_ownership.transferred_error(args.session_id, transfer.owner)
+        report(str(error), next_action=error.next_action)
+        return 2
     if root_session_id is None:
         root_session_id = shared_roots.find_root_session_id_for_session(args.session_id)
     sessions = [] if root_session_id is None else session_listing.load_sessions(root_session_id)

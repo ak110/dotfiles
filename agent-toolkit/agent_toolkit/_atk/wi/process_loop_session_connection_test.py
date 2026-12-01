@@ -13,9 +13,10 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config, config_env, config_settings, lane
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_session_argv
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
-from agent_toolkit._common import service_distribution, session_registry
+from agent_toolkit._common import display_time, service_distribution, session_registry
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.process_loop_session_support import (
     _ORIGINAL_CODEX_SESSION,
@@ -51,7 +52,7 @@ def test_only_claude_process_loop_launch_passes_the_published_mcp_root(
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(service_distribution, "prepare_process_loop_mcp_environment", prepare)
-    monkeypatch.setattr(_pl_session, "_run_cli_session", run)
+    monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", run)
     monkeypatch.setattr(_pl_session, "_publish_session_result", lambda *_args, **_kwargs: None)
     assert _pl_session._run_started_process_session(  # pylint: disable=protected-access
         tmp_path,
@@ -91,7 +92,9 @@ def test_unconfigured_process_session_preserves_parent_auth(
         observed.update(env=kwargs["env"], settings=json.loads(argv[argv.index("--settings") + 1]))
         return subprocess.CompletedProcess(argv, 0)
 
-    monkeypatch.setattr(_pl_session, "_run_cli_session", lambda argv, env, cwd, **_kwargs: launch(argv, env=env, cwd=cwd))
+    monkeypatch.setattr(
+        process_loop_cli_monitor, "run_cli_session", lambda argv, env, cwd, **_kwargs: launch(argv, env=env, cwd=cwd)
+    )
     monkeypatch.setattr(lane, "cleanup_session", lambda _session, **_kwargs: {"retained": False})
     _pl_session.run_process_session(
         argparse.Namespace(resume=resume, no_update=True),
@@ -113,7 +116,7 @@ def test_unconfigured_process_session_preserves_parent_auth(
 def test_invalid_env_file_warning_reaches_process_loop_stderr(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], content: str
 ) -> None:
-    config.save_mutable_settings({"claude_payg_env": content, "payg_weekly_budget_usd": "unlimited"})
+    config.save_mutable_settings({"claude_payg_env": content, "claude_payg_weekly_budget_usd": "unlimited"})
     observed: dict[str, Any] = {}
 
     def launch(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
@@ -159,7 +162,8 @@ def test_orchestrator_resume_probe_keeps_selected_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=selected-key\n"})
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     session_registry.publish(
         "resume-api",
         state=session_registry.PublicationState.RESULT_COMPLETED,
@@ -195,18 +199,18 @@ def test_codex_orchestrator_probe_start_and_resume_use_selected_provider(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """可用性判定・本起動・再開の起動引数へ同じproviderを渡し、判定へ`config.toml`の定義も渡す。"""
-    env = _configure_codex_orchestrator(monkeypatch, tmp_path, "subscription,credits")
+    env = _configure_codex_orchestrator(monkeypatch, tmp_path, "subscription,payg")
     probes = _codex_probes(monkeypatch, chatgpt=False)
     candidate = ("codex", "gpt-5.6-sol", "medium")
     selected = _pl_session.select_available_orchestrator([candidate], env, tmp_path)
 
-    assert selected == (*candidate, "my-credits", None)
+    assert selected == (*candidate, "my-payg", None)
     assert "codex_payg_provider openai" in capsys.readouterr().err
     assert len(probes) == 1 and "--ignore-user-config" in probes[0]
-    assert _provider_option(probes[0]) == "my-credits"
-    assert any(item.startswith("model_providers.my-credits={") and "credits.example.test" in item for item in probes[0])
+    assert _provider_option(probes[0]) == "my-payg"
+    assert any(item.startswith("model_providers.my-payg={") and "payg.example.test" in item for item in probes[0])
     for resume_pending, resume in ((False, None), (True, "orchestrator-thread")):
-        argv, _, _ = _pl_session._build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
+        argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
             argparse.Namespace(resume=resume),
             "作業",
             dict(env),
@@ -215,10 +219,10 @@ def test_codex_orchestrator_probe_start_and_resume_use_selected_provider(
             effort="medium",
             resume_pending=resume_pending,
             cwd=tmp_path,
-            codex_provider="my-credits",
+            codex_provider="my-payg",
         )
         assert (argv[1] == "resume") is resume_pending
-        assert _provider_option(argv) == "my-credits"
+        assert _provider_option(argv) == "my-payg"
 
 
 def test_codex_orchestrator_session_record_keeps_provider(tmp_path: pathlib.Path) -> None:
@@ -235,16 +239,16 @@ def test_codex_orchestrator_session_record_keeps_provider(tmp_path: pathlib.Path
         orchestrator="codex",
         model="gpt-5.6-sol",
         effort="medium",
-        codex_provider="my-credits",
+        codex_provider="my-payg",
         on_session_started=published,
     )
     assert result.returncode == 0
     info = session_registry.resolve("orchestrator-thread").resume_info
-    assert info is not None and info.codex_model_provider == "my-credits"
+    assert info is not None and info.codex_model_provider == "my-payg"
     assert info.codex_subscription_provider is None
 
 
-@pytest.mark.parametrize(("order", "expected"), [("subscription,credits", "my-credits"), ("subscription", "openai")])
+@pytest.mark.parametrize(("order", "expected"), [("subscription,payg", "my-payg"), ("subscription", "openai")])
 def test_codex_orchestrator_resume_keeps_saved_provider_until_removed_from_order(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str, expected: str
 ) -> None:
@@ -258,7 +262,7 @@ def test_codex_orchestrator_resume_keeps_saved_provider_until_removed_from_order
         effort="medium",
         cwd=str(tmp_path),
         model_type="orchestrate",
-        codex_model_provider="my-credits",
+        codex_model_provider="my-payg",
     )
     selected = _pl_session.select_available_orchestrator(
         [("codex", "other-model", "high")], env, tmp_path, resume_session_id="orchestrator-thread"
@@ -272,7 +276,8 @@ def test_limited_claude_probe_selects_next_connection_for_same_session_launch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, resume: bool
 ) -> None:
     config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=selected-test-key\n"})
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     if resume:
         session_registry.publish(
             "saved-claude",
@@ -336,7 +341,7 @@ def test_limited_claude_probe_selects_next_connection_for_same_session_launch(
     assert len(launched) == 1
     if resume:
         assert "--resume=saved-claude" in launched[0]
-    assert env.get("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD") == "unlimited"
+    assert env.get("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD") == "unlimited"
 
 
 @pytest.mark.parametrize("binary", [False, True])
@@ -360,4 +365,4 @@ def test_timed_out_claude_probe_reports_weekly_limit(
     captured = capsys.readouterr()
     diagnostic = captured.out + captured.err
     assert "seven_day" in diagnostic
-    assert "2033-05-18T03:33:20+00:00" in diagnostic
+    assert f"解除予定: {display_time.format_display_time(2000000000.0)}" in diagnostic

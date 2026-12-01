@@ -121,6 +121,8 @@ def test_orphan_list_rechecks_each_worktree_without_repeating_status(
     assert not first["configured"]["removable"] and "branch固有" in first["configured"]["reason"]
 
     (worktrees["edited"] / "tracked.txt").write_text("未commit\n", encoding="utf-8")
+    (worktrees["edited"] / "work.txt").write_text("未追跡\n", encoding="utf-8")
+    (worktrees["edited"] / "another.local").write_text("無視対象\n", encoding="utf-8")
     note = worktrees["ignored"] / "notes.local"
     note.write_text("Gitの無視対象\n", encoding="utf-8")
     (worktrees["unmerged"] / "tracked.txt").write_text("未統合\n", encoding="utf-8")
@@ -128,7 +130,8 @@ def test_orphan_list_rechecks_each_worktree_without_repeating_status(
 
     second = list_options()
     assert second["clean"]["removable"]
-    assert not second["edited"]["removable"] and "未commit" in second["edited"]["reason"]
+    assert not second["edited"]["removable"]
+    assert all(name in second["edited"]["reason"] for name in ("tracked.txt", "work.txt", "another.local"))
     assert not second["ignored"]["removable"] and "notes.local" in second["ignored"]["reason"]
     assert not second["unmerged"]["removable"] and "完全な内容一致" in second["unmerged"]["reason"]
     assert not second["configured"]["removable"] and note.is_file()

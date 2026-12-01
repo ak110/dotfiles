@@ -83,6 +83,7 @@ def setup(
     log_tag: str,
     service_name: str,
     restart_needed: bool = False,
+    restart_reason: str = "ランチャー更新",
     journal_identifier: str | None = None,
 ) -> bool:
     """unitを配置し、変更または停止したサービスを再起動する。
@@ -126,7 +127,7 @@ def setup(
         if changed:
             reasons.append("unit更新")
         if restart_needed:
-            reasons.append("ランチャー更新")
+            reasons.append(restart_reason)
         if enabled.returncode != 0:
             reasons.append("初回有効化")
         if active.returncode != 0:

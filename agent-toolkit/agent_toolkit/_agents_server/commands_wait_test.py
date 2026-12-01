@@ -28,6 +28,16 @@ from agent_toolkit._common import session_activity, session_registry, session_st
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 
 
+def _summary_after_receipt(output: str) -> list[str]:
+    receipt, *summary = output.splitlines()
+    prefix = wait_run.HANDOFF_RECEIPT_PREFIX
+    assert receipt.startswith(prefix)
+    path = pathlib.Path(receipt.removeprefix(prefix))
+    assert path.is_absolute()
+    assert isinstance(wait_run.read_run(path), wait_run.ForegroundDeliveredRun)
+    return summary
+
+
 def test_agents_wait_passes_explicit_root_to_waiter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -200,7 +210,7 @@ def test_agents_wait_writes_summary_directly_with_one_body_file(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
 
-    output_lines = capsys.readouterr().out.splitlines()
+    output_lines = _summary_after_receipt(capsys.readouterr().out)
     body_path = managed_temp.session_temp_path("root-session") / "agents-wait" / "session-1.md"
     assert output_lines == [
         "終了: 1件",
@@ -248,7 +258,7 @@ def test_agents_wait_omits_long_body_and_keeps_collection_readable(
         atk.main(["agents", "wait"])
 
     output = capsys.readouterr().out
-    terminal_line, terminal_row = output.splitlines()
+    terminal_line, terminal_row = _summary_after_receipt(output)
     assert terminal_line == "終了: 1件"
     assert terminal_row.startswith("終了行: session_id=session-1 label=なし status=completed agent_message_path=")
     body = pathlib.Path(terminal_row.split("agent_message_path=", 1)[1].split(" ", 1)[0])
@@ -289,7 +299,7 @@ def test_agents_wait_writes_notice_summary_and_running_line(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
 
-    output_lines = capsys.readouterr().out.splitlines()
+    output_lines = _summary_after_receipt(capsys.readouterr().out)
     notice_line = output_lines.pop(1)
     assert notice_line.startswith("通知本文ファイル: ")
     assert pathlib.Path(notice_line.removeprefix("通知本文ファイル: ")).read_text(encoding="utf-8") == (
@@ -332,7 +342,7 @@ def test_agents_wait_writes_notice_and_terminal_summary(
 
     body_directory = managed_temp.session_temp_path("root-session") / "agents-wait"
     body_path = body_directory / "session-1.md"
-    assert capsys.readouterr().out.splitlines() == [
+    assert _summary_after_receipt(capsys.readouterr().out) == [
         "通知: 2件（session_id: session-1）",
         f"通知本文ファイル: {body_directory / 'notices.md'}",
         "本文開始: session_id=session-1",
@@ -399,7 +409,7 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
         atk.main(["agents", "wait"])
 
     body_path = managed_temp.session_temp_path("root-session") / "agents-wait" / "session-1.md"
-    line = capsys.readouterr().out.splitlines()[1]
+    line = _summary_after_receipt(capsys.readouterr().out)[1]
     if (error or {}).get("heldResultFinalized"):
         expected = " next_action=これは再開したturnの結果ではなく待機表明。`show`で現在のturnと待機対象の状態を確かめる"
         assert expected in line
@@ -600,6 +610,7 @@ def test_wait_summary_keeps_earlier_bodies_and_skips_oversized_or_unreadable(tmp
     ]
 
     assert wait_summary.render(rows).splitlines() == [
+        "終了した担当: 3件 session-1=completed、session-2(検証)=failed、session-3=completed",
         "通知: 1件（session_id: session-0）",
         "本文開始: session_id=session-0",
         "通知本文",
@@ -768,3 +779,57 @@ def test_agents_list_keeps_long_usage_limit_waits_read_only(
         if path.is_file()
     }
     assert after == before
+
+
+@pytest.mark.usefixtures("session_environment")
+def test_wait_frontloads_finished_and_handoff_sessions_among_many_long_results(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """17件の終了と長い本文でも、先頭で終了・後任起動が必要・起動済みの担当を区別できる。  pyfltr: allow-comment
+
+    2026-11-29、22KBの待機出力の冒頭だけを読んだ統括が、11本のレーンの失敗に約10分気付かなかった。
+    """
+    body = tmp_path / "body.md"
+    body.write_text("長い本文" * wait_summary.BODY_BUDGET_BYTES, encoding="utf-8")
+    rows: list[dict[str, Any]] = []
+    for index in range(17):
+        session_id = f"lane-{index:02d}-id"
+        row: dict[str, Any] = {
+            "session_id": session_id,
+            "label": f"lane-{index:02d}-exec " + "長いラベル" * 30,
+            "status": "completed",
+            "agent_message_path": str(body),
+            "error": {"detail": "長い属性" * 200},
+        }
+        if index < 4:
+            row["status"] = "failed"
+            row["next_action"] = f'`start`へ`{{"handoff_from": "{session_id}"}}`を渡して引き継ぐ。'
+        elif index < 6:
+            row["next_action"] = f"前任 {session_id} は後任 succ-{index} へ引き継ぎ済み。同じ前任から後任を起動し直さず確かめる"
+        rows.append(row)
+    serialized = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
+    monkeypatch.setattr(commands.agents_wait, "is_agent_environment", lambda: True)
+
+    commands.agents_wait._print_public(serialized, "stdout")
+
+    lines = capsys.readouterr().out.splitlines()
+    actions = [line for line in lines if line.startswith("次の操作: ")]
+    assert lines[: len(actions)] == actions and len(actions) == 4
+    overview, required, started = lines[4:7]
+    assert overview.startswith("終了した担当: 17件 ")
+    assert all(f"{row['session_id']}(lane-" in overview for row in rows)
+    assert overview.count("=failed") == 4 and overview.count("=completed") == 13
+    assert required.startswith("後任起動が必要な担当: 4件 ")
+    assert all(f"lane-{index:02d}-id(" in required for index in range(4))
+    assert "handoff_from" not in required
+    assert started.startswith("後任起動済みの担当: 2件 ")
+    assert "lane-04-id(" in started and "→succ-4" in started and "→succ-5" in started
+    assert len("\n".join(lines[:7]).encode("utf-8")) < 8000
+    assert "長い本文" not in "\n".join(lines[:7]) and "長い属性" not in "\n".join(lines[:7])
+
+    monkeypatch.setattr(commands.agents_wait, "is_agent_environment", lambda: False)
+    commands.agents_wait._print_public(serialized, "stdout")
+    machine = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(row["session_id"], row["status"], row.get("next_action")) for row in machine] == [
+        (row["session_id"], row["status"], row.get("next_action")) for row in rows
+    ]

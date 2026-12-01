@@ -22,6 +22,7 @@ from agent_toolkit._testing.agents_server_support import (
     _install_backend,
     _manager_with_fake,
 )
+from agent_toolkit._testing.helpers import delivery_payload
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -334,6 +335,7 @@ async def test_start_shell_runs_command_on_the_chores_fast_route(
         assert backend.start_calls[-1] == ("chores_fast", "medium", "shell")
         session = manager.sessions[started["session_id"]]
         assert session.launch_kind == "shell"
+        assert delivery_payload(backend.prompts[0]) == session.prompt
         _complete(session, message="終了コード0")
 
         observed = await manager.wait()

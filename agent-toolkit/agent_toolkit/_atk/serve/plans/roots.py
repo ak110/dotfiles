@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import datetime
 import json
 import logging
 import threading
@@ -15,6 +14,7 @@ import watchdog.observers.api
 from pygments.formatters.html import HtmlFormatter
 
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
+from agent_toolkit._common import display_time
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._atk.serve.plans.remote import RemoteWatcher
@@ -121,15 +121,12 @@ class BroadcastState:
 def make_file_entry(host: str, item: typing.Mapping[str, typing.Any]) -> FileEntry:
     mtime_epoch = float(item["mtime_epoch"])
     ctime_epoch = float(item["ctime_epoch"])
-    tzinfo = datetime.datetime.now().astimezone().tzinfo
-    mtime = datetime.datetime.fromtimestamp(mtime_epoch, tz=tzinfo)
-    ctime = datetime.datetime.fromtimestamp(ctime_epoch, tz=tzinfo)
     return FileEntry(
         host=host,
         path=str(item["path"]),
         name=str(item["name"]),
-        mtime=mtime.strftime("%Y/%m/%d %H:%M"),
-        ctime=ctime.strftime("%Y/%m/%d %H:%M"),
+        mtime=display_time.format_display_time(mtime_epoch),
+        ctime=display_time.format_display_time(ctime_epoch),
         mtime_epoch=mtime_epoch,
         ctime_epoch=ctime_epoch,
         source_id=str(item.get("source_id", item.get("source", ""))),

@@ -67,7 +67,7 @@
 1. 処置の完了を確かめた却下と、判定を終えた反映待ち・要修正の番号を、`atk review-audit mark --repo <OWNER>/<REPO> --revision <SHA> dependabot:<番号>...`で記録する。
    確認時に固定した`<SHA>`をそのままmarkへ渡す。
 2. 同じ確認SHAではpendingから除かれ、`default_branch`が指すブランチの更新後は同じ番号も判定し直す。
-   却下の失敗・未判定の番号は未markのまま残し、単一・all-reposとも次回のWI選定の前の`agent-toolkit:process-wi/references/process-wi-review-audit.md`「未判定の確認」で起動し直す。
+   却下の失敗・未判定の番号は未markのまま残し、単一・all-repos・常駐とも次のWI選定の前の`agent-toolkit:process-wi/references/process-wi-review-audit.md`「未判定の確認」で起動し直す。
    要修正の是正かAWIへの記録は委譲元が判断する。
 
 返す報告に含める項目: `agent-toolkit:process-wi/references/process-wi-review-audit.md`「監査担当の返却契約」のDependabotの各行。

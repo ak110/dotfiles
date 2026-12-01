@@ -43,7 +43,7 @@ WI作成専用セッションでは要求数によらずメインが調査・起
 LinuxからWindows向けの開発を可能にするWIの作成で、到達範囲を問う質問の選択肢説明にあったタスク配置をレビューが確定要件とし、技術判断で決められる分担をユーザーへ追加確認した観測に由来する。
 
 親の会話履歴の大半を委譲先も要する作業では、Claude Codeの`Agent` forkとCodexの`spawn_agent`全履歴forkを使える。
-判定基準は`agent-toolkit:delegate/SKILL.md`「会話を引き継ぐ委譲」へ集約し、ホスト別の起動形だけを`agent-toolkit:host-claude-code`と`agent-toolkit:host-codex`へ分ける。
+判定基準は`agent-toolkit:delegate/references/delegation-launch.md`「会話を引き継ぐ委譲」へ集約し、ホスト別の起動形だけを`agent-toolkit:host-claude-code`と`agent-toolkit:host-codex`へ分ける。
 forkは起動時点の会話を入力として共有するため、委譲プロンプトへ同じ背景を書き直さずに済む。
 独立文脈レビューと工程別モデル設定のある委譲は、先入観のない評価または指定effortを守るため新規セッションの起動を保つ。
 agents_serverへfork機能を実装する案は、ホスト標準の起動手段でユーザーが選んだ結果へ到達でき、別の実装と保守を増やすため採用しない。
@@ -126,5 +126,5 @@ Claude Codeで委譲先がさらに読み取り専用調査・レビューを委
 比較元が不足したまま全体探索へ戻す案は、無関係な既存部分を再レビューへ戻すため採用しない。
 探索指摘の採否は受領したレビュー担当が確定し、実行レビューでは走査結果の全指摘をレビュー指摘管理表の行または不採用理由へ対応付ける。
 返却前に各指摘の対応を確かめ、採用分の統合だけで受領を終える案は未対応の指摘を検出できないため採用しない。
-成果物、読者、対象コマンドが毎回異なる単発の起草（`start`の`write`）、コマンド実行（`start`の`shell`）、探索（`agent-toolkit:delegate/SKILL.md`「軽量の起動」）は自由本文の起動に残す。
+成果物、読者、対象コマンドが毎回異なる単発の起草（`start`の`write`）、コマンド実行（`start`の`shell`）、探索（`agent-toolkit:delegate/references/delegation-launch.md`「軽量の起動」）は自由本文の起動に残す。
 契約の大半が起動ごとの値であり、ペアへ移しても委譲プロンプトは短くならないためである。

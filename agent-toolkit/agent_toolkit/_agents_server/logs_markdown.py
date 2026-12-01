@@ -10,6 +10,7 @@ import re
 import typing
 
 from agent_toolkit._atk import session_record_format
+from agent_toolkit._common import display_time
 from agent_toolkit._common.transcript import queued_prompt_text
 
 _TOOL_RESULT_MAX_CHARS = 2000
@@ -400,7 +401,7 @@ def _period(started_at: str | None, ended_at: str | None) -> str | None:
 
 def _format_timestamp(value: str) -> str:
     parsed = _parse_timestamp(value)
-    return parsed.strftime("%Y-%m-%d %H:%M:%S %Z") if parsed is not None else value
+    return display_time.format_display_time(parsed, seconds=True) if parsed is not None else value
 
 
 def _parse_timestamp(value: str) -> datetime.datetime | None:

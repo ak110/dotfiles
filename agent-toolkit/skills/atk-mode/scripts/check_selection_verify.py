@@ -28,7 +28,6 @@ from check_selection_decisions import (
 from check_selection_lanes import (
     _NEXT_OVERLAP_MISSING,
     _check_estimate_records,
-    _check_lane_models,
     _check_lane_overlaps,
     _check_lane_stages,
     _check_resume_plan_lanes,
@@ -173,7 +172,6 @@ def check(
             )
         )
         errors.extend(check_norm_spec(awi, decision, conditions))
-    errors.extend(_check_lane_models(items))
     errors.extend(_check_resume_plan_lanes(items))
     errors.extend(_check_lane_stages(items, costs))
     errors.extend(
@@ -189,6 +187,7 @@ def check(
         errors.extend(
             _check_estimate_records(selection, costs, load_target_seconds(work_dir), validate_execution=validate_execution)
         )
+    if _selection.INITIAL_ALLOCATION_KEY in selection:
         errors.extend(selection_contract.allocation_errors(selection))
         errors.extend(_check_allocation_sources(selection, private_notes))
     return errors

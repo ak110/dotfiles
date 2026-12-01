@@ -56,7 +56,6 @@ def test_public_check_limits_body_scope(
         ("public", "`公開工程の書込対象`の根拠不足", 1),
         ("structure", "未知の欄", 2),
         ("model-type", "担当別のengine:model/effort", 2),
-        ("model-conflict", "実装担当のモデル指定が衝突", 1),
     ],
 )
 def test_public_check_keeps_global_checks(
@@ -84,13 +83,8 @@ def test_public_check_keeps_global_checks(
         old["公開工程の規範根拠"] = []
     elif violation == "structure":
         old["unknown"] = True
-    elif violation == "model-type":
-        old["担当モデル"] = {"実装担当": "invalid"}
     else:
-        other["レーン"] = "lane-01"
-        costs.pop(1)
-        old["担当モデル"] = {"実装担当": "codex:first/high"}
-        other["担当モデル"] = {"実装担当": "codex:second/high"}
+        old["担当モデル"] = {"実装担当": "invalid"}
     path = _write_selection(tmp_path / "selection.yaml", [old, other, new], costs)
     assert _dispatch(str(path), "--work-dir", str(repo), "--body-wi", "new.md") == code
     result = capsys.readouterr()
@@ -559,10 +553,69 @@ def test_scoped_addition_does_not_count_existing_lanes_as_new() -> None:
     addition, count = selection_compact.compact_selection(
         {"選定": [{"WI": follower, "レーン": "lane-01"}]}, facts, existing, {follower}
     )
-    assert count == 1 and addition["レーン順序"] == [{"レーン": "lane-01"}]
+    assert count == 3 and addition["レーン順序"] == [{"レーン": "lane-01"}]
     facts[0]["prerequisites"] = []
     with pytest.raises(ValueError, match="レーン数が上限を超える"):
         selection_compact.compact_selection({"選定": [{"WI": follower, "レーン": "lane-03"}]}, facts, existing, {follower})
+
+
+def _many_lane_selection(unfinished: int, lanes: list[str]) -> dict[str, object]:
+    items = [{"WI": f"20261201-150000-{number:03}.md", "レーン": lanes[number % len(lanes)]} for number in range(unfinished)]
+    return {"選定": items, "レーン順序": [{"レーン": lane} for lane in lanes]}
+
+
+def _two_additions() -> tuple[list[str], list[dict[str, typing.Any]]]:
+    names = [f"20261201-160000-{number:03}.md" for number in range(1, 3)]
+    return names, [{"filename": name, "prerequisites": [], "staleness": "ok"} for name in names]
+
+
+@pytest.mark.parametrize(
+    ("unfinished", "integrated", "target", "expected_count"),
+    [
+        (75, False, "lane-03", 77),
+        (75, True, "lane-01", 77),
+        (85, False, "lane-09", 87),
+    ],
+)
+def test_addition_bound_counts_unfinished_and_added_wis(
+    unfinished: int, integrated: bool, target: str, expected_count: int
+) -> None:
+    lanes = [f"lane-{number:02}" for number in range(1, 9)]
+    if integrated:
+        existing = _many_lane_selection(unfinished, lanes[1:])
+        typing.cast(list, existing["選定"]).append(
+            {"WI": "20261201-140000-001.md", "レーン": "lane-01", "統合状態": "統合済み"}
+        )
+        typing.cast(list, existing["レーン順序"]).insert(0, {"レーン": "lane-01", "統合状態": "統合済み"})
+    else:
+        existing = _many_lane_selection(unfinished, lanes)
+    names, facts = _two_additions()
+    _, count = selection_compact.compact_selection(
+        {"選定": [{"WI": name, "レーン": target} for name in names]}, facts, existing, set(names)
+    )
+    assert count == expected_count and selection_contract.lane_bound(count) == (count + 9) // 10
+
+
+def test_addition_rejects_new_lane_beyond_bound_after_addition() -> None:
+    existing = _many_lane_selection(75, [f"lane-{number:02}" for number in range(1, 9)])
+    names, facts = _two_additions()
+    with pytest.raises(ValueError, match="N=77、上限B=8、実レーン数=9: レーン数が上限を超える"):
+        selection_compact.compact_selection(
+            {"選定": [{"WI": name, "レーン": "lane-09"} for name in names]}, facts, existing, set(names)
+        )
+
+
+def test_addition_merges_into_integrated_lane_beyond_bound() -> None:
+    integrated, unfinished, follower = (f"20261201-161000-{number:03}.md" for number in range(1, 4))
+    existing: dict[str, object] = {
+        "選定": [{"WI": integrated, "レーン": "lane-01", "統合状態": "統合済み"}, {"WI": unfinished, "レーン": "lane-02"}],
+        "レーン順序": [{"レーン": "lane-01", "統合状態": "統合済み"}, {"レーン": "lane-02"}],
+    }
+    facts = [{"filename": follower, "prerequisites": [], "staleness": "ok"}]
+    _, count = selection_compact.compact_selection(
+        {"選定": [{"WI": follower, "レーン": "lane-01"}]}, facts, existing, {follower}
+    )
+    assert count == 2 and selection_contract.lane_bound(count) == 1
 
 
 def test_generation_keeps_the_existing_repository_snapshot_until_addition(

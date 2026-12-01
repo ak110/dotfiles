@@ -458,3 +458,39 @@ def test_agents_wait_adds_review_receipt_to_review_session_notice(
 
         assert "通知が指摘を含む場合" in action
         assert "指摘を受領した" not in action
+
+
+@pytest.mark.parametrize("caller", ["orchestrator", "delegated", "plain"])
+def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestrator(
+    monkeypatch: pytest.MonkeyPatch,
+    wait_environment: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    caller: str,
+) -> None:
+    """巡回の統括自身の待機だけが、追加指示で待機対象を残したまま戻る。委譲先などは従来どおり待つ。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.wi import process_loop_log  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    if caller != "plain":
+        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
+    if caller == "delegated":
+        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    process_loop_log.append_instruction("公開を急ぐ")
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["agents", "wait"])
+    # 委譲先は待機ルートを解決できず別の理由で終わるが、統括向けの理由では戻らない。  # pyfltr: allow-comment
+    assert (exited.value.code == 0) is (caller == "orchestrator")
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    if caller != "orchestrator":
+        assert process_loop_log.read_instructions() == ["公開を急ぐ"]
+        assert all(row.get("status") != "process_loop_signal" for row in rows)
+        return
+    assert [row["status"] for row in rows] == ["process_loop_signal"]
+    assert "公開を急ぐ" in rows[0]["agent_message"] and "`atk agents wait`を再実行" in rows[0]["next_action"]
+    assert not process_loop_log.read_instructions()
+    monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
+    with pytest.raises(SystemExit, match="3"):
+        atk.main(["agents", "wait"])
+    assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"

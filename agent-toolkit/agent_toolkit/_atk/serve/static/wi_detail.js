@@ -1,11 +1,11 @@
-import {readFailure} from "./common.js";
+import {formatDisplayTime, readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
   TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, wiState
 } from "./wi_state.js";
 import {
-  entrySelectionFromUrl, entryStateText, entryTitle, formatDateParts, refreshCooldownDisplays, stateLabel
+  entrySelectionFromUrl, entryStateText, entryTitle, refreshCooldownDisplays, stateLabel
 } from "./wi_list_render.js";
 import {
   renderWaitingProgress
@@ -118,12 +118,10 @@ function renderMetadata(entry, metadata) {
     const key = item.key;
     if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
     if (key?.type === 'str' && key.value === 'cooldown_until' && entry.cooldown_until) {
-      const deadline = formatDateParts(entry.cooldown_until);
-      appendMetadataItem(metadata, key.value, `${deadline.date} ${deadline.time} JST`);
+      appendMetadataItem(metadata, key.value, formatDisplayTime(entry.cooldown_until));
     } else appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
   }
-  const parts = formatDateParts(entry.updated_at);
-  appendMetadataItem(metadata, 'updated_at', parts.time ? `${parts.date} ${parts.time}` : parts.date);
+  appendMetadataItem(metadata, 'updated_at', formatDisplayTime(entry.updated_at, {unknown: '—'}));
 }
 
 function renderAttachmentReferences(content, entry) {

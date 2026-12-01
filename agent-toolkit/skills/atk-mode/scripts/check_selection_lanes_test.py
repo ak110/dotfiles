@@ -280,7 +280,7 @@ def test_public_check_model_and_stage_selection_contract(
             ],
             [
                 {"レーン": "lane-01", "段階": 1, "根拠": "先行"},
-                {"レーン": "lane-02", "段階": 2, "先行レーン": prior, "根拠": "後段"},
+                *([{"レーン": "lane-02", "段階": 2, "先行レーン": prior, "根拠": "後段"}] if second_lane == "lane-02" else []),
             ],
         )
         if second_lane == "lane-02":
@@ -297,9 +297,7 @@ def test_public_check_model_and_stage_selection_contract(
     assert "lane-02: 段階2の後段に先行レーンがない" in err
     assert "依存がない" in err
 
-    code, err = run("lane-01", {"実装担当": "codex:gpt-6-sol/medium"}, ["lane-01"])
-    assert code == 1
-    assert "lane-01: 実装担当のモデル指定が衝突" in err
+    assert run("lane-01", {"実装担当": "codex:gpt-6-sol/medium"}, []) == (0, "")
 
 
 def _parse_summary(output: str) -> dict[str, object]:

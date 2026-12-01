@@ -242,6 +242,10 @@ def warn_already_registered(name: str) -> None:
 DRAFT_BASIS_NEXT = "上流があれば取得し、無ければ宛先ブランチを使って基点を選び直す。影響する前提を調べ、原稿を検収し直す"
 
 
+class BasisMismatch(WebInputError):
+    """起草の基点が宛先の系統・先端と一致しない。保存は拒否し、`--dry-run`は警告にする。  pyfltr: allow-comment"""
+
+
 @dataclasses.dataclass(frozen=True)
 class DraftBasis:
     repo: str
@@ -286,12 +290,12 @@ class DraftBasis:
         branch = branch_ref.removeprefix("refs/heads/")
         if registered_branch is not None:
             if registered_branch != branch:
-                raise WebInputError("起草のベースが登録済みの宛先系統と一致しない", next_action=DRAFT_BASIS_NEXT)
+                raise BasisMismatch("起草のベースが登録済みの宛先系統と一致しない", next_action=DRAFT_BASIS_NEXT)
             ref = f"refs/remotes/origin/{branch}"
         else:
             current_branch = git("symbolic-ref", "--quiet", "HEAD")
             if current_branch.returncode != 0 or current_branch.stdout.strip() != branch_ref:
-                raise WebInputError("起草のベースが宛先worktreeの現在のブランチと一致しない", next_action=DRAFT_BASIS_NEXT)
+                raise BasisMismatch("起草のベースが宛先worktreeの現在のブランチと一致しない", next_action=DRAFT_BASIS_NEXT)
             result = git("for-each-ref", "--format=%(refname)%09%(upstream)", branch_ref)
             if result.returncode != 0:
                 raise WebInputError("起草のベースrefを照会できない", next_action=DRAFT_BASIS_NEXT)
@@ -356,7 +360,7 @@ class DraftBasis:
 
     def _reject(self, reason: str, next_action: str) -> None:
         if not self.force:
-            raise WebInputError(reason, next_action=f"{next_action}。基点のまま保存してよければ--forceを指定する")
+            raise BasisMismatch(reason, next_action=f"{next_action}。基点のまま保存してよければ--forceを指定する")
         outcome.report_warning(reason, next_action="宛先refが進んだ分の影響を、着手時に確かめる")
 
     def _advance(self, git: collections.abc.Callable[..., subprocess.CompletedProcess[str]], tip: str) -> BasisAdvance:
@@ -395,14 +399,25 @@ _FINDINGS = "調査結果と判断根拠"
 _FINDINGS_SUCCESSORS = ("完成条件", "ユーザー指摘の逐語引用")
 
 
+# `<名前空間>:<スキル>/references/<文書>.md`の形の、名前空間付きのスキル参照。  pyfltr: allow-comment
+_NAMESPACED = re.compile(r"(?<![A-Za-z0-9_.@+\-/])([A-Za-z0-9_.\-]+):([A-Za-z0-9_.@+\-/]+)")
+
+
 def referenced_paths(body: str, roots: collections.abc.Set[str]) -> frozenset[str]:
     """本文が参照するリポジトリ相対パスを返す。  pyfltr: allow-comment
 
     基点か先端に実在するかは問わず、先頭の要素が基点か先端の最上位の名前と一致するものを採用する。
     `refs/remotes/...`や`and/or`のような、リポジトリのパスでない語を除くため。
+    名前空間付きのスキル参照は、名前空間が最上位にあれば`<名前空間>/skills/<参照>`として読み、
+    名前空間の語だけをパスとして扱わない（プラグイン名の言及を最上位ディレクトリ全体の参照と誤らないため）。
     """
+
+    def namespaced(match: re.Match[str]) -> str:
+        namespace, rest = match.groups()
+        return f" {namespace}/skills/{rest} " if namespace in roots else f" {rest} "
+
     found: set[str] = set()
-    for token in _PATH_TOKEN.findall(_URL.sub(" ", body)):
+    for token in _PATH_TOKEN.findall(_NAMESPACED.sub(namespaced, _URL.sub(" ", body))):
         if token.startswith("/"):
             continue
         path = token.removeprefix("./").rstrip("./")
@@ -412,7 +427,13 @@ def referenced_paths(body: str, roots: collections.abc.Set[str]) -> frozenset[st
 
 
 def _covers(reference: str, path: str) -> bool:
-    return path == reference or path.startswith(f"{reference}/")
+    """参照がファイルなら同じパス、ディレクトリならその直下のファイルを覆う。  pyfltr: allow-comment
+
+    本文が名指しするファイルは読んだ前提であり、ディレクトリの言及は反映先や検索範囲を示すことが多い。
+    配下の全ての変更を重なりとすると、`agent-toolkit/skills`のような広い言及だけで無関係な変更が拒否の理由になるため、
+    ディレクトリは直下の追加・削除・変更だけを前提の変化として扱う。
+    """
+    return path == reference or (path.startswith(f"{reference}/") and "/" not in path[len(reference) + 1 :])
 
 
 @dataclasses.dataclass(frozen=True)

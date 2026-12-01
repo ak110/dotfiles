@@ -28,6 +28,7 @@ from agent_toolkit._agents_server import (
     service_io,
     service_rpc,
     service_transport,
+    tool_commands,
     windows_service_transport,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -40,8 +41,9 @@ from agent_toolkit._common import delegated_session, runtime_environment, servic
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("isolated", [False, True])
-async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool) -> None:
+@pytest.mark.parametrize(("isolated", "pinned"), [(False, False), (True, False), (False, True)])
+async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool, pinned: bool) -> None:
+    """pinnedは、旧版の呼出元が公開済みの配布物を古い規則で隔離と判定して渡した場合を表す。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     env = {"HOME": str(home), "USERPROFILE": str(home), "XDG_STATE_HOME": str(home), "LOCALAPPDATA": str(home)}
     distribution = tmp_path / "distribution"
@@ -51,6 +53,9 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
         runtime_environment.CallerContext({**env, service_distribution.UPDATE_ENV: "1"}, tmp_path)
     )
     normal.mkdir(parents=True)
+    if pinned:
+        # pyfltr: allow-comment 公開の前に転送プロセスが起動し、隔離の判定を環境へ固定した状態を作る。
+        env[service_distribution.SCOPE_ENV] = cast(str, service_distribution.isolated_scope(normal, distribution))
     if not isolated:
         service_distribution.publish(normal, service_distribution.identity(distribution))
     caller = runtime_environment.CallerContext(env, tmp_path)
@@ -80,6 +85,7 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
         assert str(normal) in response["error"]
         assert response["category"] == "not_sent"
         assert "同じ領域へ再接続" in response["next_action"]
+        assert "mcp__agent-toolkit__reconnect_mcp" in response["next_action"]
         with pytest.raises(service_rpc.RequestNotSentError) as rejected:
             service_rpc._result(response)
         assert rejected.value.next_action == response["next_action"]
@@ -136,7 +142,8 @@ async def test_list_show_and_send_explain_the_same_foreign_management_scope(tmp_
     monkeypatch.setattr(managers, "scope", scope)
     remote = AsyncMock()
     monkeypatch.setattr(service_rpc, "request", remote)
-    with runtime_environment.bind(runtime_environment.CallerContext({}, tmp_path)):
+    home = {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    with runtime_environment.bind(runtime_environment.CallerContext(home, tmp_path)):
         listed = await mcp_tools.list_sessions(include_terminated=True)
         shown = await coordinator.call_tool(
             None, CallToolRequestParams(name="show", arguments={"session_id": session.session_id})
@@ -354,6 +361,15 @@ async def _commit(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> No
             await coordinator._commit({"generation": "G0", "epoch": 1, "process": _REUSED}, "token")
 
 
+async def _deferred(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    coordinator, _session, _backend = _coordinator(tmp_path, monkeypatch)
+    monkeypatch.setattr(service_rpc, "request", AsyncMock(side_effect=EOFError))
+    previous = {"generation": "G0", "epoch": 1, "process": _REUSED}
+    deferred = await coordinator._deferred(previous, "token", TimeoutError("静止できない"))
+    assert "生存=False" in str(deferred)
+    assert deferred.next_action == "旧世代は終了している。接続し直して公開を再試行する"
+
+
 def _freezable(coordinator: Any) -> None:
     coordinator.projections = cast(Any, SimpleNamespace(freeze=AsyncMock(), thaw=AsyncMock(), inventory=dict))
     coordinator.registrations = cast(Any, SimpleNamespace(freeze=AsyncMock(), thaw=Mock()))
@@ -399,7 +415,7 @@ async def _owns(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None
     manager = coordinator.managers.conversations["parent"].manager
 
     @contextlib.asynccontextmanager
-    async def scope(_params: CallToolRequestParams):
+    async def scope(_params: CallToolRequestParams, **_kwargs):
         yield manager
 
     async def owner(_identifier: str) -> dict:
@@ -486,6 +502,18 @@ async def _restore(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert restored is not None and restored["generation"] == "live"
 
 
+async def _conversation_generation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del monkeypatch
+    session_id = "0b4cb3ae-e1cd-43b7-9067-5fc9ed09d8a6"
+    status = tmp_path / "agents-server" / session_id / "root.json"
+    status.parent.mkdir(parents=True)
+    status.write_text(json.dumps({"writer_process": {"pid": _REUSED_PID, "create_time": 1.0}}), encoding="utf-8")
+    registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+    registry.reserve("reused", tmp_path, "1.0.0")
+    registry.publish("reused", endpoint="reused", process=_REUSED)
+    assert tool_commands._conversation_generation(registry, {"CLAUDE_CODE_SESSION_ID": session_id}) is None
+
+
 async def _publish_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     directory = tmp_path / "services/agents-server"
     monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
@@ -508,13 +536,24 @@ async def _foreign_owner_scopes(tmp_path: pathlib.Path, _monkeypatch: pytest.Mon
     assert await asyncio.to_thread(service_context._foreign_owner_scopes, current, {"foreign-owner"}) == {}
 
 
+async def _disconnect(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """現行受付先が終了していれば、切断の転送の失敗を接続の終了処理のエラーにしない。  pyfltr: allow-comment"""
+    coordinator, _session, _backend = _coordinator(tmp_path, monkeypatch)
+    current = {"generation": "G0", "epoch": 9, "process": _REUSED}
+    monkeypatch.setattr(coordinator.registry, "current", lambda: current)
+    monkeypatch.setattr(service_rpc, "request", AsyncMock(side_effect=ConnectionRefusedError("受付先は終了済み")))
+    await coordinator.disconnect("conn-1")
+
+
 _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
     "service_coordinator.ServiceCoordinator.publish": _publish,
     "service_coordinator.ServiceCoordinator._commit": _commit,
+    "service_coordinator.ServiceCoordinator._deferred": _deferred,
     "service_coordinator.ServiceCoordinator.tick": _tick,
     "service_coordinator.ServiceCoordinator._reclaim_unadopted": _reclaim_unadopted,
     "service_session_control.ServiceSessionControl._foreign_sessions": _foreign_sessions,
     "service_session_control.ServiceSessionControl._owns": _owns,
+    "service_session_control.ServiceSessionControl.disconnect": _disconnect,
     "service_coordinator.ServiceCoordinator._supervise": _supervise,
     "service_context.ServiceManagers.generations": _generations,
     "service_context._foreign_owner_scopes": _foreign_owner_scopes,
@@ -522,6 +561,7 @@ _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch]
     "service_forward.ensure_service": _ensure_service,
     "service_forward.publish_service": _publish_service,
     "service_generations.GenerationRegistry.restore": _restore,
+    "tool_commands._conversation_generation": _conversation_generation,
 }
 
 

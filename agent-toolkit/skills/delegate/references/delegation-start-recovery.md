@@ -1,5 +1,6 @@
 # 委譲の起動と応答を失った時の回復
 
+委譲元が起動結果を失っても同じ作業を重複して起動せず、起動済みの委譲先を追跡して成果を受け取れるようにする。
 この資料はホストごとの起動の細則、起動結果を失った時の回復、会話を引き継ぐforkの条件、Codex CLIの直接起動を示す。
 起動結果を失ったら、実行手段に対応する識別子で元の依頼を探し、未起動を確認できた場合だけ再発行する。
 新規起動はホスト別の節、前任の作業を引き継ぐ時は「会話を引き継ぐ起動」を使う。
@@ -9,7 +10,7 @@
 1. `agents_server`の`start`はネイティブの委譲とは別の仕組みで、モデルの指定はモデル設定の資料（`agent-toolkit:delegate/references/model-settings.md`）の「工程別モデル設定」に従う。
 2. `engine=claude`の指定は`spawn_agent`へ置き換えず、`agents_server`から起動し、候補列を渡す場合は手順1の資料に従って上書きの区分と根拠を付ける。
    指定のengineを実行する手段が無い時は、未完了として返すか、続行できない理由を報告する。
-3. 起動の入力（通常の起動の`whole_contract_path`を含む）と依頼文は、本スキルの「送信」に従う。
+3. 起動の入力（通常の起動の`whole_contract_path`を含む）と依頼文は、`agent-toolkit:delegate/references/delegation-launch.md`「送信」に従う。
    起動後のturnが可用性のエラーで終わった時は、継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）の引き継ぎ起動に従う。
 4. 新規起動では、送信前にUUID v4を生成・保持し、`start_submit`へ`request_id`と、同期の`start`へ渡すはずの`arguments`（絶対`cwd`を含む）を指定する。
    引き継ぎの`handoff_from`には従来の`start`を使う。
@@ -22,7 +23,7 @@
 
 ## Claude CodeのAgent起動
 
-`Agent`ツールを使う条件は本スキルの「実行手段」が定める（`agents_server`が標準である）。
+`Agent`ツールを使う条件は`agent-toolkit:delegate/references/delegation-launch.md`「実行手段」が定める（`agents_server`が標準である）。
 
 1. モデルはモデル設定の資料の「工程別モデル設定」に従う。
    `[1m]`などの接尾辞を除いて`Agent`の列挙値へ写し、Claudeの候補が無いか写せなければ未完了として返す。
@@ -33,7 +34,7 @@
    IDが返らないだけでは未受理とみなさず、受理が判定できないか再試行も失敗したら、起動側の診断に戻る。
 2. 非対話の起動でターンを終えて通知を待つのは、通知の後に同じセッションが再開されると実行環境が保証する場合に限り、それ以外は同期の起動と公開された待機の手段で回収してfinishまで終える。
    通常の`atk run-skill`はホストのバックグラウンド実行設定を継承し、review-sessionの`batch`の「起動」ではClaudeの子に`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`を渡してフォアグラウンドで回収する。
-3. 本スキルの「会話を引き継ぐ委譲」と本書「会話を引き継ぐ起動」でforkを選び、fork modeが有効なら`subagent_type: "fork"`で起動する。
+3. `agent-toolkit:delegate/references/delegation-launch.md`「会話を引き継ぐ委譲」と本書「会話を引き継ぐ起動」でforkを選び、fork modeが有効なら`subagent_type: "fork"`で起動する。
    forkは親のモデルと会話を引き継いでバックグラウンドで動き、通常と同じ完了通知で返り、親からの1階層で完結する。
    fork modeは対話のセッションで有効、`-p`の非対話の実行とAgent SDKで無効であり、無効なら`agents_server`で新しく起動する。
 4. 計画ファイルの作成をplan modeの下で委譲した時は、サンドボックスのパスへ書かれた内容をメインが検収してから正規のパス（`~/.claude/plans/`の中）へ反映する。

@@ -35,8 +35,8 @@
 
 ### 公開単位ごとの反映と稼働中のバージョンの確認
 
-利用環境が古い版のままにならないよう、`master`へのリリースごとに次を行う。
-developへのpushだけの公開単位では、巡回は反映しない。
+利用環境が古い版のままにならないよう、ホストが追跡する系統へ公開した単位ごとに次を行う。
+developを追跡するホスト（私用のstheno・euryale）はdevelopへのpushとCIの成功を検収した公開単位ごと、masterを追跡するホストは`master`へのリリースごとに反映する。
 
 1. CIと必要なリリースの検収結果から、ホストが追跡する公開系統の完全OIDを渡す。
    developを追跡するホストには検収済みのdevelop、masterを追跡するホストには検収済みのmasterのOIDを使う。
@@ -44,25 +44,28 @@ developへのpushだけの公開単位では、巡回は反映しない。
    配布物の公開版は `git show <公開OID>:agent-toolkit/.claude-plugin/plugin.json` の `version` で確かめる。
    developではその公開版に、対象コミットまでのコミット数を第4成分として付けた開発版を使う。
 2. 対象ホストで `update-dotfiles` を実行し、成功を確認する。
-   稼働中のunitを使うホストでは `systemctl --user restart atk-serve.service` を実行する。
-   `systemctl --user show atk-serve.service --property=LoadState --property=ActiveState --property=SubState` で稼働を確認する。
-   unitが未導入なら新設しない。
+   `atk serve`のunitを使うホストでは、`update-dotfiles`が稼働中の版とcheckoutのHEADを比べ、食い違えば再起動して一致を確かめる（一致しなければ`update-dotfiles`の失敗になる）。
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
-3. プラグインとMCPを読み込み直し、agents_serverの新しい受付世代を起動する。
-   巡回の統括は `agent-toolkit:process-loop` の手順5で同じ会話を再開してから次を実行する。
-   `atk serve versions --published <そのホスト向け公開OID>` が、対象サービスの全てで一致を返すことを確かめる。
+3. `atk serve versions --published <そのホスト向け公開OID>` が、対象サービスの全てで一致を返すことを確かめる。
+   巡回の統括自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の巡回が止まるため）。
+   新しい版は、`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」で移った新しい会話で使う。
    サービスを導入していないホストではそのサービスだけを `--skip-serve` または `--skip-agents-server` で外す。
    照会に失敗しただけのサービスは外さない。
 
 `atk serve` は実プロセスが起動時に確定したcheckoutのOIDを返す。
 起動対象に未コミットの変更がある時はOIDを確定しない。
-`agents_server` は現在の受付世代に認証した接続で問い合わせ、実プロセスが返した世代と登録済みの配布物のバージョンを、公開OIDの配布物のバージョンとコードから求めた世代と比べる。
+`agents_server` はホストの共有領域にある現在の受付世代へ問い合わせ、実プロセスが返した世代と登録済みの配布物のバージョンを、公開OIDの配布物のバージョンとコードから求めた世代と比べる。
+CLIが配布物別の隔離領域を選ぶ場合は、その領域と稼働版も表示する。
+隔離領域だけが旧版でも共有側の判定は変わらない。
+その領域の版は共有側の更新では置き換わらない。
+統括のMCPが接続できているかは、版の照会とは別に確かめる。
 再起動の終了コードやHTTP 200だけでは反映を確認できない。
 各段階の結果と未完了の操作を記録し、失敗した時は成功済みのpush・リリースをやり直さず未完了段階から再開する。
 
 ### 画面で稼働中のバージョンを確認する
 
 dotfilesのcheckoutから起動した `atk serve` では、公開されたバージョンで稼働していないサービスを画面上部に表示する。
+`agents_server` の表示は共有領域についてのもので、CLIの隔離領域は対象にしない。
 公開されたバージョンはcheckoutが追跡するoriginのブランチから取得する。
 未公開のローカルコミットは比較に使わない。
 「版を再確認」を押すか画面を開き直すと再照会し、一致すれば表示が消える。

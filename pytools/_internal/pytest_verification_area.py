@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import paths, sweep
 
-PREFIX = "pytest-verification-"
+PREFIX = sweep.PYTEST_WORK_PREFIX
 OPTION = "--basetemp"
 
 

@@ -4,20 +4,15 @@ import re
 
 from agent_toolkit._agents_server import service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import runtime_environment
+from agent_toolkit._common import runtime_environment, service_distribution
 
 _GENERATION = re.compile(r"[a-f0-9]{64}")
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 
 
-def agents_directory() -> pathlib.Path:
-    caller = runtime_environment.CallerContext(os.environ, pathlib.Path.cwd())
-    root = pathlib.Path(__file__).resolve().parents[2]
-    return service_transport.namespace(service_transport.plugin_caller(caller, root))
-
-
 def observe() -> tuple[bool, str | None]:
-    directory = agents_directory()
+    caller = runtime_environment.CallerContext(os.environ, pathlib.Path.cwd())
+    directory = service_distribution.normal_namespace(caller)
     try:
         (directory / "generations.json").stat()
     except FileNotFoundError:
@@ -25,6 +20,15 @@ def observe() -> tuple[bool, str | None]:
     except OSError:
         return True, None
     return True, agents_running(directory)
+
+
+def observe_isolated() -> tuple[str, str | None] | None:
+    caller = runtime_environment.CallerContext(os.environ, pathlib.Path.cwd())
+    root = pathlib.Path(__file__).resolve().parents[2]
+    directory = service_transport.namespace(service_transport.plugin_caller(caller, root))
+    if directory == service_distribution.normal_namespace(caller):
+        return None
+    return directory.name, agents_running(directory)
 
 
 def agents_running(directory: pathlib.Path) -> str | None:

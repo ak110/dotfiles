@@ -32,7 +32,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._atk.wi import process_loop_control
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_control
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import session_registry
@@ -952,7 +952,7 @@ def test_linux_interactive_orchestrator_resume_restores_wait_target(
             assert "agent_message" not in row
             return subprocess.CompletedProcess(argv, 0)
 
-        monkeypatch.setattr(_pl_session, "_run_cli_session", launch)
+        monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", launch)
         assert _pl_session.run_process_session(
             argparse.Namespace(resume=identifier, resume_request_id=request.request_id),
             tmp_path,

@@ -105,3 +105,41 @@ def test_parent_pids_falls_back_to_public_api_when_private_function_is_missing(m
 
     monkeypatch.setattr(psutil, "Process", process)
     assert process_tree._parent_pids({11}) == {11: 1, 12: 2}  # pylint: disable=protected-access
+
+
+def test_ancestors_match_psutil_parents_for_a_live_process():
+    current = psutil.Process()
+    assert [process.pid for process in process_tree.ancestors_of(current)] == [process.pid for process in current.parents()]
+
+
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_ancestors_list_host_processes_once_and_stop_where_the_caller_stops(monkeypatch, platform):
+    """Windowsは祖先1段ごとに全プロセスを列挙せず、呼び出し側が止めた段より上のProcessを作らない。pyfltr: allow-comment"""
+    chain = [900005, 900004, 900003, 900002, 900001]
+    parents = dict(zip(chain, chain[1:], strict=False)) | {chain[-1]: 0}
+    processes = {pid: _fake_process(pid) for pid in chain}
+    snapshots = mock.Mock(side_effect=lambda: dict(parents))
+    constructed = mock.Mock(side_effect=processes.__getitem__)
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(process_tree, "_kernel_lists_children", lambda: platform == "linux")
+    monkeypatch.setattr(process_tree, "_proc_children", lambda _pid: [])
+    monkeypatch.setattr(process_tree, "_proc_ppid", parents.get)
+    monkeypatch.setattr(psutil, "_ppid_map", snapshots)
+    monkeypatch.setattr(psutil, "Process", constructed)
+    walked = []
+    for process in process_tree.ancestors_of(processes[chain[0]]):
+        walked.append(process.pid)
+        if process.pid == chain[2]:
+            break
+    assert walked == chain[1:3]
+    assert snapshots.call_count == (1 if platform == "win32" else 0)
+    assert [call.args[0] for call in constructed.call_args_list] == chain[1:3]
+
+
+def test_ancestors_stop_at_a_parent_started_after_the_child(monkeypatch):
+    """親PIDが別のプロセスへ再利用されていれば、`Process.parent`と同じくそこで打ち切る。pyfltr: allow-comment"""
+    child, reused = _fake_process(900002), _fake_process(900001)
+    child.create_time.return_value, reused.create_time.return_value = 10.0, 20.0
+    monkeypatch.setattr(process_tree, "_parent_pids", lambda _pids: {child.pid: reused.pid, reused.pid: 1})
+    monkeypatch.setattr(psutil, "Process", {reused.pid: reused}.__getitem__)
+    assert not list(process_tree.ancestors_of(child))

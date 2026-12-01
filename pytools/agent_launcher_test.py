@@ -127,7 +127,9 @@ def test_launch_does_not_clear_terminal(
     )
 
     assert result == return_code
-    assert commands == [["claude", "--model=test", *argv]]
+    assert len(commands) == 1
+    assert commands[0][:2] == ["claude", "--model=test"]
+    assert commands[0][len(commands[0]) - len(argv) :] == argv
 
 
 def test_resolve_claude_bin_prefers_user_install_on_all_platforms(
@@ -308,7 +310,9 @@ def test_claude_model_literal_does_not_remove_default(arguments: list[str], tmp_
         agent_launcher.main_opus(
             ["--full", *arguments], os_name="nt", home=tmp_path, resolve=lambda *_: runtime, run=_capture_command(commands)
         )
-    assert commands == [[str(runtime), "--permission-mode=auto", "--model=opus[1m]", *arguments]]
+    assert commands[0][:3] == [str(runtime), "--permission-mode=auto", "--model=opus[1m]"]
+    assert commands[0][3].startswith("--settings=")
+    assert commands[0][4:] == arguments
 
 
 def test_codex_explicit_help_prompt_and_openai_override_still_use_catalog(
@@ -566,24 +570,7 @@ sys.exit({status})
             "以上で、このセッションの作業は全て終わった。",
         ]
         assert output.splitlines()[-2] == "同じ起動方法で再開:"
-        command = output.splitlines()[-1]
-        if os.name == "nt":
-            assert command == f'cmd /d /c "set CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1&& {wrapper} --resume session-a"'
-        else:
-            assert command == f"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 {wrapper} --resume session-a"
-            launcher = tmp_path / wrapper
-            launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" "$@"\n', encoding="utf-8")
-            launcher.chmod(0o755)
-            resumed = subprocess.run(
-                ["/bin/sh", "-c", command],
-                env={**os.environ, "PATH": str(tmp_path)},
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            assert resumed.stdout.splitlines() == ["1", "--resume", "session-a"]
-            print(output, end="")
-            print(resumed.stdout, end="")
+        assert output.splitlines()[-1] == f"{wrapper} --resume session-a"
         assert "別の誤った報告" not in output
         assert not list((tmp_path / "agent-toolkit-function-hooks").iterdir())
     else:
@@ -772,21 +759,34 @@ def test_each_value_option_before_a_claude_management_command_excludes_launch(pr
     )
 
 
-def test_claude_code_mode_disabled_sets_env_zero(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CODE_MODE", "false")
-    monkeypatch.delenv("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE", raising=False)
-    command_path = tmp_path / "claude"
-
-    def execv(_path: str, _arguments: list[str]) -> NoReturn:
-        assert os.environ.get("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE") == "0"
-        raise SystemExit(0)
-
-    monkeypatch.setattr(agent_launcher.os, "execv", execv)
+@pytest.mark.parametrize(("mode", "expected"), [("false", "0"), ("true", "1")])
+@pytest.mark.parametrize("full", [False, True])
+def test_claude_code_mode_is_passed_in_settings_layer(
+    mode: str, expected: str, full: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CODE_MODE", mode)
+    opposite = "1" if expected == "0" else "0"
+    user_settings = tmp_path / "user-settings.json"
+    user_settings.write_text(
+        json.dumps({"env": {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": opposite, "USER_ONLY": "kept"}, "theme": "dark"}),
+        encoding="utf-8",
+    )
+    commands: list[list[str]] = []
+    runtime = tmp_path / "claude.exe"
+    arguments = ["--settings", str(user_settings), "-n", "name", "hello"]
     with pytest.raises(SystemExit, match="0"):
-        agent_launcher.main_opus(
-            [],
-            os_name="posix",
+        agent_launcher.main_poteto_mode(
+            [*(["--full"] if full else []), *arguments],
+            os_name="nt",
             home=tmp_path,
-            resolve=lambda _name, _preferred: command_path,
-            run=lambda _: pytest.fail("子プロセスは起動されない"),
+            resolve=lambda *_: runtime,
+            run=_capture_command(commands),
         )
+    settings_arguments = [argument for argument in commands[0] if argument.startswith("--settings")]
+    assert len(settings_arguments) == 1
+    settings = json.loads(settings_arguments[0].partition("=")[2])
+    assert settings["env"] == {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": expected, "USER_ONLY": "kept"}
+    assert settings["theme"] == "dark"
+    assert settings["enabledPlugins"]["pstack@pstack-claude"] is True
+    assert ("syncClaudeAiPlugins" in settings) is not full
+    assert commands[0][-3:] == ["-n", "name", "hello"]

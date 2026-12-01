@@ -17,7 +17,7 @@
 - 規範が求める工程の量が過大かは、同書「規範の未適用と目的逸脱」で判定する。
 - 既存の規範が適用されなかった問題は、条文があることで除外せず、確証の無い候補も分析へ送る。
 - 過去の振り返りやキューの処理で不採用と確定した案は、新しい観測か要件の変更がある時に限って評価し直す。
-- 資格情報の所在の報告は、発話も`気付いた改善点:`の行も`credential-report`で判定する（区分の定義はinterpret-user-inputの「ユーザー介入と確認の判定」）。
+- 資格情報の所在の報告は、発話も`気付いた改善点:`の行も`credential-report`で判定する（区分の定義は`agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」）。
 
 候補の種類ごとに次を確かめる。
 
@@ -62,7 +62,7 @@
 
 ### ユーザー介入の判定規則
 
-介入、WIの記入欄の是正、ユーザー確認の必須性、除外の区分は、元の発話と構造化した確認の全項目を材料に、interpret-user-inputの「ユーザー介入と確認の判定」で判定する。
+介入、WIの記入欄の是正、ユーザー確認の必須性、除外の区分は、元の発話と構造化した確認の全項目を材料に、`agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」で判定する。
 区分の名前と判定条件はそこにしかなく、読まずに分けると区分を誤るため、判定の前に読む。
 同じ種類の承認を繰り返し求めた記録は、confirm-with-userの「繰り返す操作の認可」に照らし、既存の認可の探索の欠落、単発の許可だけの提示、恒久の認可の保存の欠落、次回の適用の欠落を分けて判定する。
 単発の回答の範囲を守った場合も、反復する回答の負担は分析の対象に残す。
@@ -72,8 +72,10 @@
 
 `definition-body-read`は、明示的な読み取りか、静的に読み取りと対象を対応付けた操作の候補である。
 `definition-read-unresolved`は、取得の有無を静的に決められない操作の候補で、`calls`と個別の証拠の`definition_reads`に元の記録位置、入力、結果の位置、操作ごとの理由を持つ。
-準備は`definition-body-read`の各読み取りを`launch_check`で判定し、同じ記録の後で同じ役割を起動した読み取りを`suspected`、それ以外を`cleared`とする。
-メインが分類するのは、`suspected`の読み取りと`definition-read-unresolved`の全発生位置であり、`cleared`は判定の理由（`reason`）を確かめれば十分である。
+準備は各発生位置を`launch_check`で判定する。
+`definition-body-read`は同じ記録の後で同じ役割を起動した読み取りを`suspected`とし、`definition-read-unresolved`は読んだ手順書を特定できないため役割を問わず、同じ呼び出しか後に担当の起動がある位置を`suspected`とする。
+それ以外は`cleared`とする。
+メインが分類するのは、両種別の`suspected`の発生位置であり、`cleared`は判定の理由（`reason`）を確かめれば十分である。
 
 Codexの`functions.exec`の記録では、`calls`の要素の`tool`の末尾の名前が`exec`なら、その要素の`line`・`result_line`は外側のセル（`functions.exec`へ渡したJavaScriptの1回の実行）の位置である。
 現在のCodexの記録ではセルへの帰属を確認できないため、内側の実行は`tool`が`CommandExecution`の独立した要素になる。

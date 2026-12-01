@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import argparse
+import os
+import pathlib
+import stat
+
+import psutil
+
+from agent_toolkit._atk.managed_temp import creation, paths, sweep
+from agent_toolkit._atk.managed_temp.errors import ManagedTempError
+from agent_toolkit._common import process_identity, session_activity
+from agent_toolkit._common.next_action import with_next_action
+
+
+def _owner(owner_pid: int | None) -> process_identity.ProcessIdentity:
+    if owner_pid is None:
+        # atk自身と起動用のシェルは直後に終わるため、作業を使い続ける対話CLI本体を所有者にする。  # pyfltr: allow-comment
+        host = session_activity.host_process()
+        if host is None:
+            raise ValueError("対話CLI本体を確認できない。作業を使い続けるプロセスを--owner-pidで指定する")
+        return host.identity
+    if owner_pid <= 0 or owner_pid == os.getpid():
+        raise ValueError("このコマンドとは別に作業を実際に利用するプロセスのPIDを指定する")
+    process = psutil.Process(owner_pid)
+    if process.username() != psutil.Process().username():
+        raise ValueError("同じOSアカウントで生存している作業プロセスのPIDを指定する")
+    return process_identity.ProcessIdentity.capture(process)
+
+
+def _mark(directory: pathlib.Path, owner_pid: int | None) -> None:
+    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+    session = creation.find_session_temp(session_id) if session_id else None
+    if (
+        session is None
+        or not directory.is_absolute()
+        or directory.parent != session
+        or directory.name in {".", ".."}
+        or sweep.pressure_reserved(directory.name)
+        or directory.name.casefold().startswith(sweep.PYTEST_WORK_PREFIX)
+    ):
+        raise ValueError("現会話のmanaged-temp直下に新設した、保存資料・pytest用ではない作業ディレクトリを指定する")
+    directory = paths.contained_target(directory)
+    metadata = directory.lstat()
+    if (
+        not stat.S_ISDIR(metadata.st_mode)
+        or paths.is_link(metadata)
+        or (os.name == "posix" and (metadata.st_uid != os.geteuid() or metadata.st_mode & 0o077))
+    ):
+        raise ValueError(f"自分専用の通常ディレクトリを指定する: {directory}")
+    with os.scandir(directory) as children:
+        if next(children, None) is not None:
+            raise ValueError(f"作成直後の空の作業ディレクトリを指定する: {directory}")
+    owner = _owner(owner_pid)
+    if not owner.exists():
+        raise ValueError("生存している作業プロセスを所有者に指定する")
+    if not os.path.samestat(metadata, directory.lstat()):
+        raise ValueError(f"作業ディレクトリが置き換わった: {directory}")
+    with (directory / sweep.WORK_OWNER_FILE).open("x", encoding="ascii") as marker:
+        marker.write(sweep.owner_token(owner))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="現会話で作った作業用ディレクトリに、利用するプロセスを所有者として記録する。")
+    parser.add_argument(
+        "directory", type=pathlib.Path, metavar="DIR", help="印を付ける、現会話で作った作業用ディレクトリの絶対パス。"
+    )
+    parser.add_argument(
+        "--owner-pid", type=int, help="作業の利用期間を通して生きる実プロセスのPID。省略すると祖先の対話CLI本体。"
+    )
+    args = parser.parse_args(argv)
+    try:
+        _mark(args.directory, args.owner_pid)
+    except (ManagedTempError, OSError, psutil.Error, ValueError) as error:
+        parser.exit(
+            2, with_next_action(f"作業用ディレクトリをマークできない: {error}", "パスと作業の所有プロセスを確認する") + "\n"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

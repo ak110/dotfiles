@@ -10,7 +10,7 @@ WIを読む人への文面だけを扱う時は「ユーザーが読む部分の
 AWIは後続の`process-wi`の担当への作業依頼、UWIはユーザーへの判断・資料・操作・報告内容の確認の依頼である（UWIの承認型は`agent-toolkit:draft-wi/references/uwi-format.md`「承認型ごとの内容」）。
 別項目の完了待ちと時間経過待ちはUWIにせず、依存と冷却時間で表す（manage-wiが扱う）。
 投入した要求は巡回の選定（常駐では次の選定か30分点検）が処理し、投入元のセッションの処理対象とは分ける。
-例外は、process-wiが明示された目標から実行する作業と、即時対応で今回の追加とした正式改善AWIである。
+例外は、process-wiが明示された目標から実行する作業と、process-wiが処理中に保存して選定へ加えた正式対応AWIである。
 現在の依頼と承認の範囲で必要な是正（今回の作業が入れた欠陥と、完成に必要な追随修正を含む）はそのセッションで終え、後続の独立した作業要求だけをWIにする。
 事象を改善要求にするかは、`agent-basics:quality-principles/references/facts.md`「報告の選別と判断記録」で決める。
 
@@ -47,7 +47,15 @@ atk run-script session-review-evidence -- --user-events-file <元の保存ファ
 
 取得元は、取得済みの出所ファイルと`record`・`line`、要求が明示した識別子か記録のパス、委譲関係から解決した記録の順に選ぶ。
 メインはホストが公開している自分のセッション識別子を指定し、`agents_server`の担当は`--delegation-record root`でユーザー発話を持つ最上位の会話を解決する。
-`確定済みの観測`の位置が未取得の担当は、`atk run-script session-review-evidence -- --delegation-record parent --tool-calls`で直接の委譲元を照会し、コマンドと入力の特徴、実行時点から候補を特定する。
+`確定済みの観測`の位置が未取得の担当は、直接の委譲元の操作を既知の条件に限定して照会する。
+対象の操作より前の探索開始時刻をタイムゾーン付きのISO 8601で`--since`に渡し（この時刻ちょうどの操作は含まれない）、操作の代表入力に現れる識別子やコマンド名を`--input-regex`に渡す。
+
+```sh
+atk run-script session-review-evidence -- --delegation-record parent --tool-calls --since '2026-11-29T12:30:00+09:00' --input-regex 'atk wi submit'
+```
+
+片方だけ分かる場合は分かっている条件だけを指定し、どちらも分からない場合は両方を外して照会する。
+返った呼び出しのコマンドと入力の特徴、実行時点から候補を特定する。
 特定した位置は、同じ記録の指定に`--detail <record>:<line>`（必要なら`result_line`も）を付けて渡し、入力と実行結果を読む。
 `--owner-session --user-events`は環境変数`AGENT_TOOLKIT_OWNER_SESSION`が示す所有会話を読む別の指定であり、直接の委譲元の代わりに使う対象から除く。
 担当自身の`CLAUDE_CODE_SESSION_ID`と`CODEX_THREAD_ID`も担当自身の記録を指すため、同じく除く。

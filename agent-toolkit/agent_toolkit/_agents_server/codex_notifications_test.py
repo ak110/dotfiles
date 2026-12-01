@@ -17,10 +17,10 @@ from agent_toolkit._agents_server import (
     codex_notifications,
     codex_providers,
     codex_quota,
-    codex_reset,
     codex_rpc,
     responses,
     service_io,
+    service_start_requests,
     state,
     turn_state,
 )
@@ -165,7 +165,7 @@ async def test_quota_reconfirmation_is_coalesced_and_preserves_failed_inventory(
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_refresh, "enabled", lambda: True)
-    monkeypatch.setattr(codex_reset, "AUTO_RESET_CHECK_INTERVAL", 0.02)
+    monkeypatch.setattr(codex_notifications, "QUOTA_RETRY_INTERVAL", 0.02)
     usage_settings.record_metadata(
         "codex",
         {"account": "fixture", "contract": "pro", "reset_available_count": 1},
@@ -354,6 +354,81 @@ async def test_send_message_child_reactivation_holds_parent_until_child_terminat
             assert not session.awaiting_auto_resume
         finally:
             await manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish_first", ["child-a", "child-b"])
+async def test_async_start_results_hold_parent_until_both_children_finish(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, finish_first: str
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _identity: True)
+    async with (
+        server_manager.AgentsServerManager(None) as manager,
+        subject.AppServerManager(manager.sessions, manager._condition) as backend,
+    ):
+        install_backend(manager, "codex", backend)
+        client = FakeCodexClient()
+        monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
+        parent = await backend.start("2件の子の後で結果を返す", str(tmp_path))
+
+        async def observe(operation: str, child: str, request_status: str) -> None:
+            record: dict[str, Any] = {
+                "state": request_status,
+                "process": "live",
+                "cwd": str(tmp_path),
+                "result": {"session_id": child, "status": "running"},
+            }
+            if request_status == "failed":
+                record["diagnostics"] = ["起動できない"]
+            response = service_start_requests._response(f"request-{child}", record)
+            await backend._handle_notification(
+                {
+                    "method": "item/completed",
+                    "params": {
+                        "threadId": parent.session_id,
+                        "item": {
+                            "type": "mcpToolCall",
+                            "id": f"{operation}-{child}",
+                            "server": "agents_server",
+                            "tool": operation,
+                            "arguments": {"request_id": f"request-{child}"},
+                            "result": response.model_dump(by_alias=True, exclude_none=True),
+                        },
+                    },
+                }
+            )
+
+        await observe("start_submit", "not-yet-started", "pending")
+        await observe("start_status", "failed-start", "failed")
+        assert not parent.live_child_session_ids
+        for child, operation in (("child-a", "start_status"), ("child-b", "start_submit")):
+            session_registry.publish(child, state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(tmp_path))
+            await observe(operation, child, "started")
+        assert parent.live_child_session_ids == {"child-a", "child-b"}
+
+        parent.agent_message = "待機中: child-a child-b"
+        await backend._handle_notification(_completed_turn(parent))
+        original_turns = sum(method == "turn/start" for method, _ in client.requests)
+
+        session_registry.publish(finish_first, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+        await manager._process_auto_resume(process_controls=False)
+        assert parent.awaiting_auto_resume and not parent.result_available
+        assert sum(method == "turn/start" for method, _ in client.requests) == original_turns
+
+        await observe("start_submit" if finish_first == "child-a" else "start_status", finish_first, "started")
+        finish_last = "child-b" if finish_first == "child-a" else "child-a"
+        session_registry.publish(finish_last, state=session_registry.PublicationState.RESULT_COMPLETED, cwd=str(tmp_path))
+        await manager._process_auto_resume(process_controls=False)
+        await manager._process_auto_resume(process_controls=False)
+        assert sum(method == "turn/start" for method, _ in client.requests) == original_turns + 1
+
+        parent.agent_message = "状態: completed\n結果: 子2件を確認した"
+        await backend._handle_notification(_completed_turn(parent))
+        result = await manager.wait()
+        assert result["status"] == "completed"
+        assert result["agent_message"] == "状態: completed\n結果: 子2件を確認した"
+        assert not parent.awaiting_auto_resume
 
 
 @pytest.mark.asyncio
@@ -728,3 +803,117 @@ async def test_simultaneous_mcp_failures_recheck_after_the_first_global_reload(
         monkeypatch.setattr(recovery, "_reload_until", 0.0)
         await recovery.queue_reload(request, "shared", "second")
         assert calls.count("config/mcpServer/reload") == 2
+
+
+_STOP_CASES = {
+    # 事象: (追送後の通知, turnの状態とerror, 中断要求, 期待する状態・stopReason, 後任の起動理由)  pyfltr: allow-comment
+    "steered-then-completed": ([], "completed", None, False, "completed", None, None),
+    "precompact-hook": (["hook-stop"], "interrupted", None, False, "failed", "precompactHook", "圧縮前フックによる停止"),
+    "during-compaction": (["compaction-started"], "failed", None, False, "failed", "compaction", "圧縮中の停止"),
+    "after-compaction": (["compaction-started", "compaction-completed"], "failed", None, False, "failed", "unknown", None),
+    "requested-interrupt": (["hook-stop"], "interrupted", None, True, "interrupted", None, None),
+    "unrequested-interrupt": ([], "interrupted", None, False, "interrupted", None, None),
+    "execution-error": (
+        [],
+        "failed",
+        {"codexErrorInfo": "internalServerError", "message": "内部エラー"},
+        False,
+        "failed",
+        None,
+        "実行エラー",
+    ),
+    "no-reason": ([], "failed", None, False, "failed", "unknown", None),
+}
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", list(_STOP_CASES))
+async def test_turn_end_after_steer_records_stop_reason_matching_evidence(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """追送の後の同じturnの終了通知を照合し、観測した事実に見合う停止理由だけを`error`へ残す。  pyfltr: allow-comment
+
+    2026-11-29のレーンの失敗は、追送の直後でも圧縮前フックによる交代（撤去済み）が原因だった。
+    時間の前後しか分からない終了は理由を不明とし、根拠を残す。
+    """
+    from agent_toolkit._agents_server import lane_recovery  # pylint: disable=import-outside-toplevel
+
+    events, turn_status, turn_error, requested, expected_status, expected_reason, recovery = _STOP_CASES[case]
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    async with (
+        server_manager.AgentsServerManager(None) as manager,
+        subject.AppServerManager(manager.sessions, manager._condition) as backend,
+    ):
+        install_backend(manager, "codex", backend)
+        client = FakeCodexClient()
+        monkeypatch.setattr(backend, "_ensure_client", AsyncMock(return_value=client))
+        monkeypatch.setattr(backend, "_owned_client", lambda _session: client)
+        session = await backend.start("作業", str(tmp_path))
+        turn_id = session.turn_id
+        assert turn_id
+        steered = await backend.send_message(session, "追加の指示")
+        assert steered["delivery"] == "steered"
+        assert client.requests[-1][0] == "turn/steer"
+        notifications = {
+            "hook-stop": {
+                "method": "hook/completed",
+                "params": {
+                    "threadId": session.session_id,
+                    "turnId": turn_id,
+                    "run": {"eventName": "preCompact", "status": "stopped", "entries": [{"kind": "stop", "text": "停止"}]},
+                },
+            },
+            "compaction-started": {
+                "method": "item/started",
+                "params": {
+                    "threadId": session.session_id,
+                    "turnId": turn_id,
+                    "item": {"type": "contextCompaction", "id": "compact-1"},
+                    "startedAtMs": 1,
+                },
+            },
+            "compaction-completed": {
+                "method": "item/completed",
+                "params": {
+                    "threadId": session.session_id,
+                    "turnId": turn_id,
+                    "item": {"type": "contextCompaction", "id": "compact-1"},
+                    "completedAtMs": 2,
+                },
+            },
+        }
+        for event in events:
+            await backend._handle_notification(notifications[event], client=client)
+        session.interrupt_requested = requested
+        await backend._handle_notification(
+            {
+                "method": "turn/completed",
+                "params": {
+                    "threadId": session.session_id,
+                    "turn": {
+                        "id": turn_id,
+                        "status": turn_status,
+                        "error": turn_error,
+                        "items": [{"type": "agentMessage", "id": "answer", "text": "状態: completed\n結果: 追送を反映した"}],
+                    },
+                },
+            },
+            client=client,
+        )
+
+        assert session.status == expected_status
+        if case == "steered-then-completed":
+            assert session.agent_message.endswith("追送を反映した")
+        error = session.error
+        reason = error.get(lane_recovery.STOP_REASON_KEY) if isinstance(error, dict) else None
+        assert reason == expected_reason
+        if expected_reason is not None:
+            assert error[lane_recovery.STOP_EVIDENCE_KEY]
+        if case == "after-compaction":
+            assert "時間の前後" in error[lane_recovery.STOP_EVIDENCE_KEY]
+        if case == "execution-error":
+            assert error == turn_error
+        assert lane_recovery.failure_reason(error) == recovery
+        assert not codex_notifications._TURN_COMPACTION_EVIDENCE
+        await manager.close()

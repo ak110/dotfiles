@@ -41,20 +41,14 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 取得できない枠は不明とし、取得済みの観測は時刻とともに表示する。
 追加課金の使用額、サブスクリプションの使用率、トークンから推定したAPI料金は別の値である。
 
-「利用枠」に、Codexの「リセット権を自動で使う」とClaudeの「手動リセットを推奨する」がある。
-どちらも既定は無効で、無効でも利用枠は読める。
-設定を変えるには対象の項目を選び「保存」を押す。
-CLIでは `atk config get`、`atk config set` にキー `codex_auto_reset` または `claude_auto_reset` を指定する。
+「利用枠」に、Claudeの「手動リセットを推奨する」がある。
+既定は無効で、無効でも利用枠は読める。
+設定を変えるには項目を選び「保存」を押す。
+CLIでは `atk config get`、`atk config set` にキー `claude_auto_reset` を指定する。
 
-同じprivate-notesを使うホストを全て更新してから、必要な項目だけを有効にする。
-旧許可、旧保存値、旧環境変数から有効にはしない。
-Codexの消費は共有先に予約が確定した場合だけ送る。
-未確定の別試行がある間は送らず、同じアカウントの同じ週次窓で成功した後に重ねて消費しない。
-自然回復が近い場合や作業がない場合も新たには消費しない。
-導入確認に実際の権利を使わない。
-
-Claudeの自動消費は未対応。
-登録した在庫・期限・対象と利用枠の状態が合うときだけ、手動操作を推奨する。
+リセット権を自動では使わない。
+Codexは週次の使用率が契約プランの閾値に届くと委譲を止める（[週次枠の取り置き](codex-guide.md#週次枠の取り置き)）。
+Claudeでは、登録した在庫・期限・対象と利用枠の状態が合うときだけ、手動操作を推奨する。
 在庫は `atk config usage --set-claude-reset-inventory <JSON配列>` で記録する。
 [Claudeの利用状況画面](https://claude.ai/settings/usage) で手動で使用し、在庫を更新してから `atk config usage --refresh` で残量を取り直す。
 Fable限定などの対象を、他モデルや別の枠の回復へ読み替えない。
@@ -68,11 +62,10 @@ Fable限定などの対象を、他モデルや別の枠の回復へ読み替え
 キーの用途・初期値・形式は「設定」の「工程別モデル」で確認する。
 OpenCodeの導入とprovider定義は[README](dotfiles-settings.md#opencodeの委譲先)を参照。
 
-`agy`を委譲先に使うには、対応版を導入し、`~/.gemini/antigravity-cli/settings.json`で`"modelProvider": "gemini"`を選び、起動元に`GEMINI_API_KEY`を設定する。
-設定またはキーがない場合は個人ログインで起動せず、次の候補へ進む。
-再開・追送でも同じ条件を確認する。
-条件の根拠は[AntigravityのFAQ](https://antigravity.google/docs/faq)と[CLI認証の説明](https://antigravity.google/docs/install?tab=cli)を2026年11月22日に確認した。
-キーを引数やログに入れない。
+`agy`を委譲先に使うには、`agy`を導入して認証（Googleアカウントでのログインか、Gemini APIキー）を済ませ、起動元のPATHから呼べるようにする。
+委譲では`agy`をそのまま起動し、認証方式は`agy`に設定したものを使う。
+`agy`が見つからない場合は次の候補へ進む。
+改変しない`agy`を別のエージェントからsubagentとして呼ぶ使い方とheadless利用は、[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めている（2026年12月1日に確認）。
 
 ```bash
 atk config show
@@ -83,8 +76,8 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 `atk config show`は通信をせず、現在値を一覧する。
 設定ファイルにある知らないキー（廃止したキーを含む）は、読み込み時に無視する。
 端末で `codex_fast_mode` が `auto` の場合、`atk config show` はこのホストでの最後の委譲起動時の速度、時刻、理由、判定の出所を標準エラーに表示する。
-`atk serve` の設定画面でも、選んだホストの起動時判定を現在の設定値と分けて表示する。
 記録がなければその旨を表示する。
+`atk serve` の設定画面は `codex_fast_mode` の設定値だけを表示する。
 自動判定は契約の取得に失敗すると再試行し、同じワークスペースと接続を確認できる短時間に限って直前の成功判定を使う。
 `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`の環境変数を設定すると保存値より優先する。
 保存済みのモデル候補は初期値を変えても書き換えない。
@@ -150,13 +143,15 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 執筆モデルを使ってほしいと通常の言葉で伝えればよく、後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
 設定した候補を使う場合と、[候補を直接指定する場合の本人確認](../../agent-toolkit/skills/delegate/references/model-settings.md#本人指定による上書き)は別の手順である。
 
-`atk config apply-preset <名前>`は、`write_model`を除く7工程について、現在の各`*_model`に定義されたモデル名・effortを保ったままエンジンの並び順だけを一括で切り替える。
-引数を省くか`show`を指定すると、各プリセットの並び替え結果を保存せずに表示する。
+`atk config engine-order <名前>`は`write_model`を除く7工程について、各工程でClaude・Codexのどちらを先に使うか（エンジン順）を一括で切り替える。
+各`*_model`に定義したモデル名とeffortは変えず、候補の並び順だけを入れ替える。
+引数を省くか`show`を指定すると、各エンジン順の並び替え結果を保存せずに表示する。
+`atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと、工程ごとに今と適用後の候補の並びを見比べて適用できる。
 
 普段は`codex-near-primary`（初期値と同じ）を使い、Claudeに余裕がある時は`codex-balanced`、さらに余裕があれば`claude-balanced`・`claude-primary`、Claudeが尽きた時は`codex-primary`を選ぶ。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直した時から効く。
 
-| プリセット | execute | orchestrate | cli | chores・chores_fast | review・review_fast |
+| エンジン順 | execute | orchestrate | cli | chores・chores_fast | review・review_fast |
 | --- | --- | --- | --- | --- | --- |
 | `codex-primary` | Codex | Codex | Codex | Codex | Codex |
 | `codex-near-primary`（初期値と同じ） | Codex | Codex | Claude | Codex | Codex |
@@ -170,8 +165,7 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 | --- | --- |
 | `codex_fast_mode` | 初期値は`auto`。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
-| `payg_weekly_budget_usd` | 従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定する |
-| `claude_worker_quota_guard` | 初期値は`true`。Claudeの週次全体枠が上限に達する見込みの時、新規Claudeサブスク委譲起動を警告付きで抑制する |
+| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
 未設定の環境では、executeは`codex:sol/high,claude:opus[1m]/medium`、cliは`claude:opus[1m]/medium,codex:sol/high`の順に試す。

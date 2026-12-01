@@ -156,7 +156,7 @@ def record_list_start(
             return False
     state = session_state.read_state(session_id)
     if state.get(_START_UNAVAILABLE):
-        _unavailable("巡回の開始時集合は初回取得で保存できなかった", output)
+        _unavailable("処理の開始時集合は初回取得で保存できなかった", output)
         return True
     if _LEGACY_START in state:
         if output is not None:
@@ -172,10 +172,10 @@ def record_list_start(
         saved = session_state.update_state(session_id, lambda state: {**state, _START_UNAVAILABLE: True})
         if not saved:
             raise ActionableError(
-                "巡回の開始時集合と失敗の記録を保存できない",
-                next_action="この巡回では候補を選定せず、保存先の障害を解消して新しい巡回を開始する",
+                "処理の開始時集合と失敗の記録を保存できない",
+                next_action="保存先の障害を解消して初回取得の原本を回復する。現在の一覧を開始時集合の代わりに使わない",
             ) from error
-        _unavailable(f"巡回の開始時集合を保存できない: {error}", output)
+        _unavailable(f"処理の開始時集合を保存できない: {error}", output)
         return True
     path = directory / "baseline.json"
     if created:
@@ -197,13 +197,13 @@ def record_list_start(
             atomic_write(directory / "source.json", json.dumps(new_source, ensure_ascii=False).encode())
             session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: str(directory.resolve())})
         except (OSError, ActionableError) as error:
-            _unavailable(f"巡回の開始時集合を保存できない: {error}", output)
+            _unavailable(f"処理の開始時集合を保存できない: {error}", output)
             return True
 
     if output is not None:
         source = _read_start(directory)
         if source is None or source["notes"] != str(private_notes.resolve()):
-            _unavailable("巡回の開始時集合を参照できない", output)
+            _unavailable("処理の開始時集合を参照できない", output)
         else:
             values = read(path, expected_digest=source["digest"])
             if configured_output:
@@ -226,7 +226,7 @@ def _claim_start(directory: pathlib.Path) -> bool:
 
 
 def _unavailable(reason: str, output: pathlib.Path | None) -> None:
-    action = "初回取得の診断を確認し、この巡回では現在の一覧を基準にしないでください"
+    action = "初回取得の診断を確認し、原本を回復するまで現在の一覧を開始時集合の代わりに使わない"
     if output is not None:
         raise ActionableError(reason, next_action=action)
     next_action.report(reason, next_action=action)

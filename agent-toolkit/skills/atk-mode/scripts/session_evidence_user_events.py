@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._common import message_format
+from session_conversation_arrivals import ARRIVAL_KIND, runtime_arrival, task_notification_events, wait_arrival_events
+from session_conversation_arrivals import completion_arrival as _completion_arrival
 from session_evidence_extract import (
     _TEXT_LIMIT,
     _claude_entry_events,
@@ -236,6 +238,26 @@ def _record_conversation_events(
                 )
             )
             continue
+        # Codexの完了イベントは自分の最終回答であり、届いた結果ではない。  pyfltr: allow-comment
+        # `<task-notification>`の本文は状態によらず`task_notification_events`が到着にする。  pyfltr: allow-comment
+        if kind == "agent-completion" and main_record.runtime == "claude":
+            if text.lstrip().startswith("<task-notification>"):
+                continue
+            arrival = _completion_arrival(text)
+            ordered.append(
+                (
+                    line,
+                    0,
+                    {
+                        "kind": ARRIVAL_KIND,
+                        "record": main_record.record_id,
+                        "line": event.get("line"),
+                        "timestamp": event.get("timestamp"),
+                        **arrival,
+                    },
+                )
+            )
+            continue
         if kind == "user":
             if _generated_user_event(event):
                 task = _delegation_request(text) if startup else None
@@ -254,6 +276,20 @@ def _record_conversation_events(
                         )
                     )
                     startup = False
+                elif arrival := runtime_arrival(text):
+                    ordered.append(
+                        (
+                            line,
+                            0,
+                            {
+                                "kind": ARRIVAL_KIND,
+                                "record": main_record.record_id,
+                                "line": event.get("line"),
+                                "timestamp": event.get("timestamp"),
+                                **arrival,
+                            },
+                        )
+                    )
                 continue
             role = "user"
         elif kind in {"assistant", "final-result"}:
@@ -286,6 +322,10 @@ def _record_conversation_events(
     ordered.extend(
         (call["line"], 1 if call["kind"] == "tool-call" else 2, {**call, "record": main_record.record_id})
         for call in _conversation_tool_calls(main_record.records, compact=compact, include_result_status=include_reply_evidence)
+    )
+    ordered.extend(
+        (arrival["line"], 3, {**arrival, "record": main_record.record_id})
+        for arrival in (*wait_arrival_events(main_record.records), *task_notification_events(main_record.records))
     )
     ordered.sort(key=lambda item: (item[0], item[1]))
     return [item for _, _, item in ordered]

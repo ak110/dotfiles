@@ -182,7 +182,7 @@ def ensure_service(
             if ready.exists():
                 record = json.loads(ready.read_text(encoding="utf-8"))
                 if service_transport.process_alive(record["process"]):
-                    return service_rpc.request_sync(record, "publish", {}) if publish else record
+                    return _publish_or_keep_current(registry, record) if publish else record
                 exited = record["process"]
             if generation == requested:
                 root = source
@@ -293,12 +293,33 @@ def ensure_service(
                     process.wait(timeout=5)
                     raise
                 threading.Thread(target=process.wait, name="agents-service-reaper", daemon=True).start()
-                return service_rpc.request_sync(record, "publish", {}) if publish else record
+                return _publish_or_keep_current(registry, record) if publish else record
         except Exception as error:
             _add_service_diagnostic(error, directory, generation)
             raise
         finally:
             file_lock.release_lock(handle)
+
+
+def _publish_or_keep_current(registry: GenerationRegistry, record: dict[str, Any]) -> dict[str, Any]:
+    """候補を公開し、旧世代の引継ぎ準備が成立しなければ応答する現行の受付先へ接続を続ける。  pyfltr: allow-comment
+
+    公開を見送った候補は受付先にならず、旧世代が書き込みの所有を保つため、現行の受付先へつないでも二重の書き込みは起きない。
+    現行の受付先も応答しなければ、見送りの理由と次の操作を呼出元へ返す。
+    """
+    try:
+        return service_rpc.request_sync(record, "publish", {})
+    except service_rpc.HandoverDeferred as deferred:
+        current = registry.current()
+        if current is None or current["generation"] == record["generation"]:
+            raise
+        try:
+            service_rpc.request_sync(current, "ping", {}, timeout=_PROBE_SECONDS)
+        except Exception as error:
+            deferred.add_note(f"現行の受付先も応答しません: generation={current['generation']} {type(error).__name__}: {error}")
+            raise deferred from error
+        print(f"{deferred} 現行の受付先（generation={current['generation']}）へ接続を続けます。", file=sys.stderr)
+        return current
 
 
 def publish_service(
@@ -447,6 +468,7 @@ class _Forwarder:
         self.peer: Any = None
         self.pending: dict[str | int, str] = {}
         self.initialize: dict | None = None
+        self._pending_initialization: dict[str | int, dict] = {}
         self.initialized = False
         self.input_closed = False
         self.closed = False
@@ -502,6 +524,7 @@ class _Forwarder:
                 abandoned = [(identifier, self.pending.pop(identifier)) for identifier in stale if identifier in self.pending]
                 for identifier, _method in abandoned:
                     self.sent_at.pop(identifier, None)
+                    self._pending_initialization.pop(identifier, None)
                     self.abandoned.add(identifier)
             for identifier, method in abandoned:
                 self.output(_stalled_response(identifier, method, target, error))
@@ -584,8 +607,8 @@ class _Forwarder:
         if self.closed:
             return
         method = message.get("method")
-        if method == "initialize":
-            self.initialize = message
+        if method == "initialize" and "id" in message:
+            self._pending_initialization[message["id"]] = message
         elif method == "notifications/initialized":
             self.initialized = True
         if isinstance(method, str) and "id" in message:
@@ -696,11 +719,14 @@ class _Forwarder:
                     self.pending.pop(message["id"], None)
                     self.sent_at.pop(message["id"], None)
                     self.progress += 1
-                    if message["id"] in self.local_replies:
-                        self.local_replies.discard(message["id"])
-                        continue
+                    initialize = self._pending_initialization.pop(message["id"], None)
                     if message["id"] in self.abandoned:
                         self.abandoned.discard(message["id"])
+                        continue
+                    if initialize is not None and "result" in message and "error" not in message:
+                        self.initialize = initialize
+                    if message["id"] in self.local_replies:
+                        self.local_replies.discard(message["id"])
                         continue
             self.output(message)
 
@@ -708,6 +734,7 @@ class _Forwarder:
         service_transport.disconnect(peer)
         with self.condition:
             self.peer = None
+            self._pending_initialization.clear()
 
     def close(self) -> None:
         with self.condition:
@@ -789,7 +816,7 @@ def forward(
                     if retried_before_attach or bridge.input_closed:
                         raise
                     retried_before_attach = True
-                    target = ensure_service(caller, root, python=python)
+                    target = ensure_service(caller, pathlib.Path(target.get("root", root)), python=python)
                     continue
                 except (EOFError, ConnectionError) as error:
                     current = registry.current()
@@ -830,7 +857,8 @@ def forward(
                     raise RuntimeError("管理サービスの接続が応答の無いまま繰り返し終了しました")
                 previous_reconnect = current["process"]
                 previous_progress = bridge.progress
-                target = ensure_service(caller, pathlib.Path(current.get("root", root)), python=python)
+                # pyfltr: allow-comment 公開先へ直接つなぐ。配布ルートから再計算すると退役済みの旧コードを再予約する。
+                target = current
         except Exception as error:
             with contextlib.suppress(OSError):
                 bridge.fail_startup()

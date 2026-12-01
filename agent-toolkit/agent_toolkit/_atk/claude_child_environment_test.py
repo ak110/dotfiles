@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import claude_connection, orchestrator
-from agent_toolkit._atk.wi import process_loop_env, process_loop_session
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_env, process_loop_session
 from agent_toolkit._testing import git_repository
 
 
@@ -23,7 +23,7 @@ def _run_cli_route(route: str, tmp_path: pathlib.Path, monkeypatch: pytest.Monke
         ) -> subprocess.CompletedProcess[bytes]:
             return subprocess.run(argv, env=env, cwd=cwd, check=False)
 
-        monkeypatch.setattr(process_loop_session, "_run_cli_session", launch)
+        monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", launch)
         monkeypatch.setattr(process_loop_env, "create_hook_debug_log", lambda *_args, **_kwargs: tmp_path / "hooks.log")
         process_loop_session.run_process_session(
             argparse.Namespace(resume=None, no_update=True),
@@ -95,7 +95,8 @@ def test_cli_descendants_receive_only_configured_empty_keys(
 @pytest.mark.parametrize("content", ["# empty\n", "invalid", "ANTHROPIC_API_KEY=\n", "ANTHROPIC_API_KEY=key\n"])
 def test_api_only_has_no_implicit_authentication(monkeypatch: pytest.MonkeyPatch, role: str, content: str) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", content)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", raising=False)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-api")
@@ -112,7 +113,8 @@ def test_subscription_with_disallowed_payg_reaches_cli_isolated(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-key")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", raising=False)
     monkeypatch.setattr(orchestrator, "_probe_model", lambda *_args, **_kwargs: "model")
     observed: list[dict[str, str]] = []

@@ -84,7 +84,7 @@ def test_stop_does_not_force_continuation_for_missing_record_lines(text: str, mo
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("improvement_status_advisor",))
     for _ in range(3):
-        assert not stop.evaluate(_payload(text))
+        assert stop.evaluate(_payload(text)) == {"terminalSequence": "\a"}
 
 
 def test_stop_notice_is_not_repeated_after_continuation(monkeypatch: pytest.MonkeyPatch) -> None:

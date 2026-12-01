@@ -36,6 +36,31 @@ def failing_listen(address):
 service_transport.listen = failing_listen
 
 
+# 受理済みの新turnを保持し、更新の準備が始まった後の別の起動が受け付けられたかを記録する。
+async def hold_turn(coordinator):
+    from agent_toolkit._agents_server import service_coordinator
+
+    service_coordinator._FREEZE_SECONDS = 1.0
+    entered = asyncio.Event()
+
+    async def held():
+        async with coordinator.gate.admit(new_turn=True, session_id="held"):
+            entered.set()
+            while not pathlib.Path("finish-hold").exists():
+                await asyncio.sleep(0.05)
+
+    async def later():
+        while not coordinator._updates:
+            await asyncio.sleep(0.01)
+        async with coordinator.gate.admit(new_turn=True, session_id="later"):
+            pathlib.Path("later-admitted").touch()
+
+    coordinator.held_turn = asyncio.create_task(held())
+    coordinator.later_turn = asyncio.create_task(later())
+    await entered.wait()
+    pathlib.Path("turn-held").touch()
+
+
 async def main():
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -78,6 +103,8 @@ async def main():
                 client = SdkResource(service_io.Resource(runtime, identifier, runtime.target))
                 manager._backend("claude")._sdk_clients[session_id] = client
             await manager.save_control_state()
+    if mode == "hold_turn":
+        await hold_turn(coordinator)
     while not finish.exists() and not serving.done():
         await asyncio.sleep(0.05)
     session.record_turn_completed()

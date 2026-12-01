@@ -25,6 +25,7 @@ import uuid
 
 import psutil
 
+from agent_toolkit._agents_server import result_contract
 from agent_toolkit._common import process_identity
 
 UNAVAILABLE_MODEL = "fake-unavailable"
@@ -149,6 +150,8 @@ class _Server:
         items = params.get("input")
         if isinstance(items, list) and items and isinstance(items[0], dict):
             text = str(items[0].get("text", ""))
+        # 初回依頼の返却書式の雛形を結果へ写すと、契約違反の再提出が起きるため除く。 pyfltr: allow-comment
+        text = text.replace("\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE, "")
         self.record({"event": "turn/start", "thread": thread_id, "turn": turn_id, "text": text})
         self.send({"id": request_id, "result": {"turn": {"id": turn_id}}})
         started: dict[str, object] = {"method": "turn/started", "params": {"threadId": thread_id, "turn": {"id": turn_id}}}

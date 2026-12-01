@@ -11,7 +11,7 @@ export function deliveryGuidance(alreadyDelivered: boolean): string {
 
 // `AWI化ステータス`の値ごとに、理由の先頭に置く区分名と、区分名で始まらない場合の警告を対応付ける。
 // 書式と区分の定義元は`skills/report-to-user/references/main-reporting.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。
-// `済`の時機と根拠、`即時対応`の意味判定は担当が行い、この書式検査では判定しない。
+// `済`の着手状態と根拠、`修正`の意味判定は担当が行い、この書式検査では判定しない。
 // 判定は区分名と冒頭の語句との文字列照合だけとし、理由の意味は推定しない。送達は止めない。
 function statusCheck<const Value extends string, const Category extends string>(
   value: Value,

@@ -555,25 +555,6 @@
     "終了したsessionがengineの可用性を理由に失敗した場合、その除外理由を返す。 接続先がモデルIDを受け付けなかった失敗も、別の候補なら結果が変わるため除外理由にする。": 1,
     "起動の例外は候補を変えても結果が変わらないため、次の候補へ進まずに委譲元へ返す。": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/codex_auto_reset.py": {
-    "1回の確認を行う。消費確定後の再取得失敗は成功と利用枠未確認を分けて返す。 state_dirは既存のstate_dirそのものを受け取り、配下の専用領域だけを使う。 RPCはrequestが返すresult本文を受け取る。設定の有効性は呼出元で判定する。 その他の通信失敗・不正応答・状態破損は呼出元へ伝播する。": 1,
-    "backend所有接続を使い、獲得済みCodex resetを排他・冪等に消費する。": 1,
-    "codex枠の週次windowを選び、選別と消費判断に使う値だけを検証する。": 1,
-    "外部応答は、対象の選別に必要な構造・判別項目を先に検証し、消費に使う値だけへ利用時の制約を課す。": 1,
-    "応答全体へ消費用の制約を課すと、使わない値の形式差で自動resetが止まる。": 1,
-    "未利用の別bucket・非週次window・対象外のaccountやcreditは表示形式が変わり得るため、": 1,
-    "選別したcodex枠の週次windowと、消費時にだけ検証するcredit在庫の生データ。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/codex_auto_reset_backend_test.py": {
-    "reader・所有taskの境界を駆動し、公開start/reply/waitへ結果を渡す。": 1,
-    "実Codexと同じく、応答の後に中断したturnの終了を通知する。": 1,
-    "実readerと模擬App Serverで、自動resetから同じ会話の継続までを検証する。 RPC標本はhttps://learn.chatgpt.com/docs/app-server（2026-11-05取得）による。 process生成と送信だけをメモリー内transportへ差し替え、creditを消費しない。": 1,
-    "消費成功後の取得失敗は会話を保持し、次の定期確認で同じ会話を再開する。": 1,
-    "読取の失敗から停止する読取task自身は待たない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/codex_auto_reset_test.py": {
-    "模擬RPCと専用状態領域でreset消費の境界・排他・冪等性を検証する。 RPC標本: https://learn.chatgpt.com/docs/app-server のアカウント・利用枠・earned reset節 （2026-11-05取得）。実在アカウントとcreditには接続しない。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/codex_clients.py": {
     "Codex接続の所有と回収。": 1,
     "Codex接続の所有と回収。 AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。": 1,
@@ -617,7 +598,7 @@
     "受信処理が止まった委譲先は、自身のApp Serverを止めてから失敗として公開し、別の委譲先のApp Serverとturnは続く。": 1,
     "受信処理の停止からApp Serverを止めている間に届いたkillは、中断要求を送らずに失敗の公開を待って返す。": 1,
     "模擬環境の組み立てと接続の診断を、試験から内部境界のまま使う。": 1,
-    "管理サービスの受信処理を経由するCodex turnへのkillが、受信処理の停止・停滞の下でも有限時間で確定する。 App Serverの模擬と、broker・受信処理・保存の組み立ては`codex_auto_reset_backend_test`のものを使う。 2.262.xの管理サービスでは受信処理が保存の例外で止まり、未確認イベントが上限の256件に達した。 最終回答の送出中だった委譲先は実行中のまま残り、killは`interrupt delivery is undetermined`で失敗した。": 1,
+    "管理サービスの受信処理を経由するCodex turnへのkillが、受信処理の停止・停滞の下でも有限時間で確定する。 App Serverの模擬と、broker・受信処理・保存の組み立ては`codex_memory_app_server`のものを使う。 2.262.xの管理サービスでは受信処理が保存の例外で止まり、未確認イベントが上限の256件に達した。 最終回答の送出中だった委譲先は実行中のまま残り、killは`interrupt delivery is undetermined`で失敗した。": 1,
     "配送期限まで止まった場合は期限切れの`ActionableTimeoutError`になる。接続の失敗を受けたら期限よりずっと早く返る。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_lifecycle_test.py": {
@@ -2631,6 +2612,15 @@
     "managed-tempの操作で、ユーザーが入力または実行環境を修正できる失敗を表す例外。": 1,
     "ユーザーが入力または実行環境を修正できる検証エラー。 `str()`は理由だけを返し、`next_action`に次の操作を持つ。送出箇所は原因の分類に応じた次の操作を渡す。 次の操作を渡さない送出箇所では、原因の除去と報告先を示す共通の案内を使う。": 1
   },
+  "agent-toolkit/agent_toolkit/_atk/managed_temp/legacy_state.py": {
+    "不在だけをNoneとする。読取不能なら削除に使う旧版のロックも特定できない。": 1,
+    "旧marker付きの領域を、旧版のcleanupロックを待たずに取れた場合だけ削除する。取れなければ偽を返す。": 1,
+    "旧版が対象の回収中に保持するcleanupロックのパスを返す。": 1,
+    "旧版が残した登録簿・会話参照・cleanupロック・marker付き領域を、旧版の利用を妨げない範囲で個別に回収する。": 1,
+    "旧版の登録簿・会話参照・cleanupロックのうち、対象が無くロックを取れたものだけを個別に回収する。 旧版プロセスが解決に使う間は残すため、対象が実在する登録・参照と、消費途中状態を持つ登録は保持する。": 1,
+    "競合時は待たずに偽を渡す。旧版の状態を個別に扱う場合は開けない対象も次回へ残す。": 1,
+    "解放して閉じたロックファイルを削除する。他のプロセスが開いていて削除できなければ次の調査まで残す。 Windowsは開いているファイルを削除できないため、ロックの保持中には削除しない。": 1
+  },
   "agent-toolkit/agent_toolkit/_atk/managed_temp/paths.py": {
     "POSIXでは同一ユーザー所有で0700、Windowsでは継承するACLのディレクトリとして準備する。リンクと他者所有は拒否する。": 1,
     "prefixの受理条件と、条件ごとの説明文。": 1,
@@ -4637,6 +4627,10 @@
   "agent-toolkit/agent_toolkit/_atk/wi/process_loop_all_repos_test.py": {
     "登録集合の取得と候補数の契約を検証する。": 1
   },
+  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_cli_monitor.py": {
+    "既存のCLI待機で実行主体を保持し、上限停止と無出力停止を監視する。 Codexの`codex_provider`は再開時に同じ接続を使うため、セッション記録へ保存する。": 1,
+    "時間上限なし: 長時間の子セッションの実行そのものであり、無出力の監視と中断は呼び出し側の待機ループが扱う。": 1
+  },
   "agent-toolkit/agent_toolkit/_atk/wi/process_loop_control.py": {
     "実Popenだけを排他し、中断と新しい予約を優先して成功した起動だけ消費する。": 1,
     "端末が連続するBELを1回へまとめないよう、鳴動の間に置く待機秒。": 1,
@@ -4675,11 +4669,11 @@
   },
   "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session.py": {
     "Codexの統括担当で可用性を判定するprovider IDを順に返す。接続を管理しない環境では空を返す。": 1,
-    "候補を先頭から事前に試し、最初に可用な3つ組とCodexのprovider IDを返す。全候補が失敗した場合は異常終了する。 Codexの統括担当は使用順の先頭から利用可能なproviderを判定し、本起動と再開へ同じproviderを渡す。 再開では保存したproviderを使い、その種別を使用順から外した場合だけ使用順の先頭の利用可能な候補へ移す。": 1,
+    "候補を先頭から事前に試し、最初に可用な3つ組とCodexのprovider IDを返す。全候補が失敗した場合は異常終了する。 Codexの統括担当は使用順の先頭から利用可能なproviderを判定し、本起動と再開へ同じproviderを渡す。 再開では保存したproviderを使い、その種別を使用順から外した場合だけ使用順の先頭の利用可能な候補へ移す。": 1
+  },
+  "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session_argv.py": {
     "共有daemonでは起動元の統括識別をhookが継承せず、終了操作も対話CLIを祖先から特定できない。": 1,
-    "対話起動は未承認の環境APIキーで確認画面を表示するため、helperから取得する。": 1,
-    "既存のCLI待機で実行主体を保持し、上限停止と無出力停止を監視する。 Codexの`codex_provider`は再開時に同じ接続を使うため、セッション記録へ保存する。": 1,
-    "時間上限なし: 長時間の子セッションの実行そのものであり、無出力の監視と中断は呼び出し側の待機ループが扱う。": 1
+    "対話起動は未承認の環境APIキーで確認画面を表示するため、helperから取得する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/process_loop_session_connection_test.py": {
     "API環境ファイルを適用せずサブスクリプションの認証を渡す。": 1,
@@ -8487,7 +8481,7 @@
     "Stopの直接応答でも同じ判定を行う（`agent_toolkit/_hooks/improvement_status_advisor.py`の`UNINVESTIGATED_REASON`）。判定語を変える場合は両方を合わせる。": 1,
     "`AWI化ステータス`の値ごとに、理由の先頭に置く区分名と、区分名で始まらない場合の警告を対応付ける。": 1,
     "`不要`の理由（区分名の後）の冒頭が、原因を調べていないことを見送りの根拠にしている形。「未調査を理由に見送らない」のように助詞が続く説明は除く。": 1,
-    "`済`の時機と根拠、`即時対応`の意味判定は担当が行い、この書式検査では判定しない。": 1,
+    "`済`の着手状態と根拠、`修正`の意味判定は担当が行い、この書式検査では判定しない。": 1,
     "「原因は未確定だが、既存AWIへ引き継ぎ済み」のように逆接が続く形は、後段の処置・担当を理由にしているため除く。": 1,
     "判定は区分名と冒頭の語句との文字列照合だけとし、理由の意味は推定しない。送達は止めない。": 1,
     "引用と字下げのコード例を除き、項目記号と字下げを外した報告の本文行。": 1,
@@ -9203,18 +9197,22 @@
     "失敗が示す上限で再実行すると、同じ失敗を繰り返さずに要約を作れる。": 1,
     "文書全体が予算に収まる間は、長いユーザー発話も末尾の制約まで全文を示す。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/session_definition_reads_test.py": {
+  "agent-toolkit/skills/atk-mode/scripts/session_definition_launch_check_test.py": {
+    "Codexの同じセルで手順書を読み、同じ役割を`start(`で起動した読取は、前後を決められないため疑いありに残す。": 1
+  },
+  "agent-toolkit/skills/atk-mode/scripts/session_definition_reads_codex_test.py": {
     "Codex rust-v0.164.0のprotocol/src/protocol.rsは、TurnStartedをtask_startedへ": 1,
-    "Codexの同じセルで手順書を読み、同じ役割を`start(`で起動した読取は、前後を決められないため疑いありに残す。": 1,
     "https://github.com/openai/codex/blob/rust-v0.164.0/codex-rs/protocol/src/protocol.rs": 1,
     "serializeし、TurnStartedEventがsnake_caseのturn_idを持つと定義する。": 1,
+    "静的に読取を含まないセルは、内側実行が無くても必須候補にならない。": 1
+  },
+  "agent-toolkit/skills/atk-mode/scripts/session_definition_reads_test.py": {
     "コマンド置換と複合コマンドの内側の読取も、外側と同じ基準で読込と判定する。": 1,
     "同じ語を含むデータと別操作の対象を、読取引数から分離する。": 1,
     "同一入力で解決した手順書も、公開prepareの読込候補とする。": 1,
     "手順書を読み得る動的な操作と、前置語の値境界や実行コマンドが未知の区間は、読込未確定に残す。": 1,
     "手順書を読む可能性が無いと静的に言える操作。実記録で多い代入、作業ファイル、環境の表示、構文語を並べる。": 1,
-    "手順書を読む可能性が無い操作は、読込とも読込未確定とも扱わず、評価必須の候補にしない。": 1,
-    "静的に読取を含まないセルは、内側実行が無くても必須候補にならない。": 1
+    "手順書を読む可能性が無い操作は、読込とも読込未確定とも扱わず、評価必須の候補にしない。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_agy_test.py": {
     "Antigravityの対話・委譲先ログを証拠抽出の公開照会で検証する。": 1,
@@ -9588,7 +9586,7 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/session_evidence_tool_calls_definitions.py": {
     "動的展開を含む読取対象が、`.subagent.md`で終わるパスになり得るかを返す。 最後の動的展開より後ろの固定の末尾が`.subagent.md`で終わるか、`.subagent.md`の末尾部分（空、`.md`など）であれば 読み得るとする。`$d/test-linux.log`のように固定の末尾から手順書になり得ない対象を未確定へ出さないためである。": 1,
-    "呼び出しが起動する担当の役割名を返す。 `agents_server`の`start`は`subagent_md_path`、Codexの`functions.exec`はセル本文の`start(`呼出しの同じ引数で判定する。 `Agent`・`Task`・`spawn_agent`のように入力から役割を確定できない起動は、入力が手順書のファイル名を含めば その役割の起動とみなす（`definitions`は判定する手順書のファイル名の集合）。外側セル内の`spawn_agent(`も、 前後の関連操作の抽出と同じく起動として扱い、セル本文に手順書のファイル名を含めば同じ規則を適用する。": 1,
+    "呼び出しが起動する担当の役割名を返す。 `agents_server`の`start`は`subagent_md_path`（`start_submit`は`arguments`の同じ引数）、Codexの`functions.exec`はセル本文の`start(`か`start_submit(`の呼出しにある同じ引数で判定する。 `Agent`・`Task`・`spawn_agent`のように入力から役割を確定できない起動は、入力が手順書のファイル名を含めば その役割の起動とみなす（`definitions`は判定する手順書のファイル名の集合）。外側セル内の`spawn_agent(`も、 前後の関連操作の抽出と同じく起動として扱い、セル本文に手順書のファイル名を含めば同じ規則を適用する。": 1,
     "役割名、`<役割名>.subagent.md`のファイル名、そのパスのいずれからも役割名を返す。": 1,
     "役割文書を置くディレクトリの末尾。移行前の記録は`share/`の役割文書を読むため、旧所在も含める。": 1,
     "読取対象やコマンド名を静的に確定できない展開を示す文字。": 1
@@ -9724,7 +9722,7 @@
     "発話要約の上限を指定しない場合に使う値。会話圧縮後の最初の読取で、依頼と直近の報告を全て読める量にする。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/session_review_prepare_candidates.py": {
-    "評価を必須とする候補種別。 `escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。 必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追えなかった。 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、 前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の `agent-toolkit:interpret-user-input/SKILL.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」に従う。 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。 `definition-body-read`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と判定した読取を 1件以上含む候補だけを必須とする。判定の条件は`is_mandatory`が持つ。": 1,
+    "評価を必須とする候補種別。 `escalation`（`続行できない理由:`を含む返却）は担当の作業遂行不能を示すため、後続で回復しても個別に評価する。 必須でない候補として残すと、振り返り結果報告が既存の対策へ集約したかどうかを候補ごとに追えなかった。 ユーザー介入、ユーザー確認（選択肢どおりの回答と投入したUWI）、WIの記入欄の是正は、 前例の有無によらず評価を要し、除外区分は`agent-basics:bugfix`の `agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」で確かめる。探索の深さと再発防止策の要否は`agent-basics:bugfix/references/prevention.md`「害と費用の比べ方」に従う。 参照資料を読み込まなくても必須だと分かるよう候補一覧と1行JSONへ示し、 振り返り結果報告は各候補の扱いを候補IDで示す（書式は`agent-toolkit:report-to-user/references/report-formats.md`）。 `definition-body-read`と`definition-read-unresolved`は、準備が起動準備の疑いあり（`launch_check`の`status`が`suspected`）と 判定した発生位置を1件以上含む候補だけを必須とする。未確定の候補は読んだ手順書を特定できないため、 準備は役割名を照合せず、同じ記録の後続に担当の起動があるかで判定する。判定の条件は`is_mandatory`が持つ。": 1,
     "過去の同種記録の一致条件。空白を除きNFKC正規化した20字以上の文の文字5-gramのうち8割以上を節の本文が含む場合に一致とする。 過去の振り返りの`user-intervention`候補207件とprivate-notesの全WIで比べ、12字以上・6割以上の条件では スキル展開の定型文などの短い文が多数のWIへ一致した。20字以上・8割以上では、包含率9割5分未満の一致が 同じ是正の言い換えと同じ環境のログに限られ、無関係な一致は観測されなかった。": 1,
     "過去の同種記録を探すWIの節。ユーザーの発話を逐語で保持する節に限り、エージェントが書いた本文との一致を除く。": 1,
     "過去の同種記録を添える候補種別。ユーザーの発話を本文に持つ種別に限る。": 1

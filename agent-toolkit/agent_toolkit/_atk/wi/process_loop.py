@@ -2,6 +2,7 @@ import argparse
 import os
 import pathlib
 import signal
+import sys
 import time
 from types import FrameType
 
@@ -9,7 +10,9 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import process_loop_control as control
 from agent_toolkit._atk.wi import process_loop_env as env
 from agent_toolkit._atk.wi import process_loop_log as log
+from agent_toolkit._atk.wi import process_loop_schedule as schedule
 from agent_toolkit._atk.wi import process_loop_session as session
+from agent_toolkit._common import process_loop_session as coordinator
 from agent_toolkit._common import process_tree
 from agent_toolkit._common.console_title import console_title
 
@@ -31,16 +34,13 @@ def _stop(signum: int, _frame: FrameType | None) -> None:
 def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
     cwd = pathlib.Path.cwd()
     failures = 0
+    previous: str | None = None
+    handoff: tuple[str, pathlib.Path] | None = None
     while not control.consume_process_loop_abort():
         request = control.read_resume_request()
         if request is not None and request.mode == "auto":
             raise ValueError("旧方式のauto再開予約が残っている。resume-cancelで取り消し、必要なら会話IDを指定する")
         resume_id = request.session_id if request is not None else None
-        launch = argparse.Namespace(
-            once=once,
-            resume=resume_id,
-            resume_request_id=request.request_id if request is not None else None,
-        )
         child_env = env.child_env()
         child_env[env.NO_ALERTS_ENV] = "1" if no_alerts else "0"
         child_env[env.ALERT_INTERVAL_ENV] = str(alert_interval)
@@ -48,7 +48,26 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
             engine, model, effort, provider, connection = session.select_available_orchestrator(
                 session.resolve_orchestrator_specs(), child_env, cwd, resume_session_id=resume_id
             )
-            prompt = session.build_resume_prompt() if request is not None else session.build_process_loop_prompt()
+            supports_rotation = engine == "claude" or (
+                engine in {"codex", "agy"} and sys.platform.startswith("linux") and sys.stdin.isatty()
+            )
+            rotation_predecessor = previous if supports_rotation and request is None and not once else None
+            launch = argparse.Namespace(
+                once=once,
+                resume=resume_id,
+                resume_request_id=request.request_id if request is not None else None,
+                rotation_predecessor=rotation_predecessor,
+            )
+            if not once:
+                try:
+                    schedule.begin_segment(time.time(), supports_rotation=supports_rotation, engine=engine)
+                except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
+                    log.append("schedule_begin_failed", error=type(error).__name__, detail=str(error))
+            prompt = (
+                session.build_resume_prompt(schedule=not once)
+                if request is not None
+                else session.build_process_loop_prompt(rotation_predecessor, handoff, schedule=not once)
+            )
             normal = session.run_process_session(
                 launch,
                 cwd,
@@ -61,6 +80,13 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
                 codex_provider=provider,
                 claude_connection=connection,
             )
+            if supports_rotation and not once and (identifier := coordinator.identified_process_loop_session_id(child_env)):
+                if reserved := log.pending_rotation(identifier, child_env):
+                    handoff = identifier, reserved
+                    previous = identifier
+                    schedule.launch_review_batch(cwd)
+                elif request is None or previous in (None, identifier):
+                    previous = identifier if handoff is not None or not normal else None
         except control.ResumeChanged:
             continue
         except OSError as error:

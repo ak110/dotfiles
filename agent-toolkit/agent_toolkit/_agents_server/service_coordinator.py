@@ -12,7 +12,10 @@ import weakref
 from collections.abc import AsyncGenerator
 from typing import Any
 
+from mcp.types import CallToolRequestParams
+
 from agent_toolkit._agents_server import (
+    lane_recovery,
     resume_waits,
     retained_results,
     service_io,
@@ -30,23 +33,32 @@ from agent_toolkit._agents_server.service_projection import ProjectionHub, seed_
 from agent_toolkit._agents_server.service_registry import RegistryForwarder, restore_generation
 from agent_toolkit._agents_server.service_session_control import ServiceSessionControl, _caller_payload
 from agent_toolkit._agents_server.service_start_requests import StartRequests
-from agent_toolkit._common import agents_generation_index, file_lock, session_registry
+from agent_toolkit._common import agents_generation_index, file_lock, process_loop_session, session_registry
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
 
 _PUBLISHER_PROBE_SECONDS = 1.0
 
+# pyfltr: allow-comment 旧世代が受理済みの新turnの終了を待って受付を静止する上限。超えたら準備を取り消す。
+# 静止の待ちの間は後続の起動も待つため、通常の起動・接続の待ち時間を超えない値にする。  pyfltr: allow-comment
+_FREEZE_SECONDS = 20.0
+# 公開側が旧世代の準備の完了を待つ上限。静止の上限に、静止後の射影・登録の準備の時間を加えた値。  pyfltr: allow-comment
+_PREPARE_WAIT_SECONDS = 90.0
+
 # 初回の確定からの期限と、確定が届かなかった旧世代への再送間隔。
 # 確認ごとに世代索引のロックを取るため、退役を記録する旧世代とロックを取り合わない程度に間隔を空ける。
 _COMMIT_WAIT_SECONDS = 10.0
 _COMMIT_RETRY_SECONDS = 0.25
+_LANE_RECOVERY_SCAN_SECONDS = 10.0
 
 
 @dataclasses.dataclass
 class _Update:
     publisher: dict
     frozen: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
+    aborted: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
+    expired: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     committed: asyncio.Future[dict] = dataclasses.field(default_factory=lambda: asyncio.get_running_loop().create_future())
     released: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
 
@@ -84,6 +96,8 @@ class ServiceCoordinator(ServiceSessionControl):
         self._contexts: set[str] = set()
         self._pending_adoptions: dict[str, dict] = {}
         self._supervisors: set[asyncio.Task[None]] = set()
+        self._lane_recovery_task: asyncio.Task[None] | None = None
+        self._next_lane_recovery_scan = 0.0
         self.managers.before_controls = self.tick
         self.managers.foreign_sessions = self._foreign_sessions
 
@@ -111,8 +125,13 @@ class ServiceCoordinator(ServiceSessionControl):
                         and service_transport.process_alive(current["process"])
                         and current["generation"] != self.generation
                     ):
+                        try:
+                            await seed_from_previous(
+                                self.projections, self.directory, current, self.target, token, timeout=_PREPARE_WAIT_SECONDS
+                            )
+                        except Exception as error:
+                            raise await self._deferred(current, token, error) from error
                         previous = current
-                        await seed_from_previous(self.projections, self.directory, current, self.target, token)
                     accepted = self.registry.publish(
                         self.generation,
                         endpoint=self.target["endpoint"],
@@ -128,6 +147,34 @@ class ServiceCoordinator(ServiceSessionControl):
                             await self._commit(previous, token)
                     finally:
                         file_lock.release_lock(handle)
+
+    async def _deferred(self, previous: dict, token: str, error: Exception) -> service_rpc.HandoverDeferred:
+        """準備が成立しなかった旧世代へ取消を送り、受付を移していないことと次の操作を示す。  pyfltr: allow-comment
+
+        公開前の準備では会話を移さないため、取消の成否によらず旧世代が受付と書き込みの所有を保つ。
+        取消を確認できない場合だけ、旧世代の静止が残り得ることを示す。
+        """
+        try:
+            outcome = await service_rpc.request(previous, "abort_update", {"token": token}, timeout=_COMMIT_WAIT_SECONDS)
+        except (OSError, EOFError, RuntimeError) as abort_error:
+            outcome = f"未確認（{type(abort_error).__name__}: {abort_error}）"
+        alive = service_transport.process_alive(previous["process"])
+        next_action = (
+            "現行の受付先をそのまま使う。受理済みの操作が終わった後に、接続し直すか更新の公開を再試行する"
+            if outcome in {"aborted", "released"}
+            else (
+                "旧世代のstderr.logと応答を確かめる。応答しなければ旧世代へSIGTERMを送り、終了を確かめてから接続し直す"
+                if alive
+                else "旧世代は終了している。接続し直して公開を再試行する"
+            )
+        )
+        return service_rpc.HandoverDeferred(
+            "旧世代の引継ぎ準備が成立しないため、新しい世代を受付先として公開しませんでした。"
+            f"旧世代: generation={previous['generation']} process={previous['process']} 生存={alive}。"
+            f"準備の取消: {outcome}。公開前のため会話は移しておらず、旧世代が受付と書き込みの所有を保ちます。"
+            f"原因: {type(error).__name__}: {error}。次の操作: {next_action}",
+            next_action=next_action,
+        )
 
     async def _commit(self, previous: dict, token: str) -> None:
         """確定を再送し、応答を失った場合は今回の移転の確定記録で判断する。"""
@@ -277,7 +324,7 @@ class ServiceCoordinator(ServiceSessionControl):
         self._supervisors.add(supervisor)
         supervisor.add_done_callback(self._supervised)
         try:
-            await self.gate.freeze(token)
+            await self._freeze_turns(token, update)
             await self._retry_adoptions()
             await self.projections.freeze(token)
             await self.registrations.freeze(token)
@@ -288,9 +335,61 @@ class ServiceCoordinator(ServiceSessionControl):
                             backend: Any = conversation.manager._backends.get(session.engine)
                             client = self._client(backend, session.session_id)
                             self.boundary(session, client)
+            if update.aborted.is_set():
+                # pyfltr: allow-comment 静止後の段で取り消した準備が成功を返すと、公開と静止の解除が重なる。
+                raise RuntimeError(
+                    "更新の準備中に終了要求か公開元の取消を受けたため準備を取り消しました。旧世代が受付を続けます"
+                )
         finally:
             update.frozen.set()
         return self.projections.inventory()
+
+    async def _freeze_turns(self, token: str, update: _Update) -> None:
+        """受理済みの新turnの終了を待って受付を静止する。期限か取消で静止を諦め、準備を取り消す。  pyfltr: allow-comment
+
+        静止の前は会話も射影も移しておらず、取り消しても受理済みの操作と未回収の成果は旧世代に残る。
+        取り消した準備は監督が静止を解き、待っていた後続の起動を旧世代で受け付ける。
+        """
+        freezing = asyncio.ensure_future(self.gate.freeze(token))
+        stopping = (asyncio.ensure_future(update.aborted.wait()), asyncio.ensure_future(update.expired.wait()))
+        deadline = asyncio.get_running_loop().call_later(_FREEZE_SECONDS, update.expired.set)
+        try:
+            await asyncio.wait((freezing, *stopping), return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            deadline.cancel()
+            for waiter in stopping:
+                waiter.cancel()
+            await asyncio.gather(*stopping, return_exceptions=True)
+        if freezing.done() and not update.aborted.is_set() and not update.expired.is_set():
+            freezing.result()
+            return
+        freezing.cancel()
+        await asyncio.gather(freezing, return_exceptions=True)
+        reason = "公開側か終了要求が準備を取り消した" if update.aborted.is_set() else f"{_FREEZE_SECONDS:g}秒以内に終わらない"
+        update.aborted.set()
+        raise RuntimeError(
+            f"受理済みの新しいturnが終わらず、受付を静止できないため更新の準備を取り消しました（{reason}）。"
+            f"静止を待たせた操作: {', '.join(self.gate.holders()) or 'なし'}。旧世代が受付を続けます"
+        )
+
+    def abort_update(self, token: str) -> str:
+        """公開側が公開を見送った準備を取り消す。確定を受けた準備は取り消さない。  pyfltr: allow-comment"""
+        update = self._updates.get(token)
+        if update is None:
+            return "released"
+        if update.committed.done():
+            return "committed"
+        update.aborted.set()
+        return "aborted"
+
+    def cancel_preparations(self) -> None:
+        """終了要求で、受付の静止を待っている準備だけを取り消す。  pyfltr: allow-comment
+
+        静止を終えた準備は公開側が受付を移す途中にあり得るため、確定か公開側の終了を待つ。
+        """
+        for update in self._updates.values():
+            if not update.frozen.is_set() and not update.committed.done():
+                update.aborted.set()
 
     async def commit_update(self, token: str, current: dict) -> None:
         update = self._updates.get(token)
@@ -308,13 +407,18 @@ class ServiceCoordinator(ServiceSessionControl):
         静止中は共有監視の周期処理も保存の待機で止まり得るため、周期処理に頼らず公開元の生存と受付先を確かめる。
         生存する公開元が確定を通知せず受付先も進まない間は、準備中の引継ぎを失わないよう時間では解かない。
         """
+        aborting = asyncio.ensure_future(update.aborted.wait())
         try:
             while (
                 not update.committed.done()
+                and not update.aborted.is_set()
                 and service_transport.process_alive(update.publisher["process"])
                 and not self._superseded()
             ):
-                await asyncio.wait((update.committed,), timeout=_PUBLISHER_PROBE_SECONDS)
+                await asyncio.wait(
+                    (update.committed, aborting), timeout=_PUBLISHER_PROBE_SECONDS, return_when=asyncio.FIRST_COMPLETED
+                )
+            aborting.cancel()
             await update.frozen.wait()
             if update.committed.done():
                 current = update.committed.result()
@@ -323,6 +427,7 @@ class ServiceCoordinator(ServiceSessionControl):
                 current = self._current()
             await self.gate.observe_current(current)
         finally:
+            aborting.cancel()
             # どの段が失敗しても後続の解除を続け、待機側を解くreleasedは全段の解除の後に立てる。
             # 例外は連鎖して_supervisedが記録する。
             try:
@@ -344,6 +449,90 @@ class ServiceCoordinator(ServiceSessionControl):
         self._supervisors.discard(supervisor)
         if not supervisor.cancelled() and (error := supervisor.exception()) is not None:
             _LOG.error("準備の静止の解除で失敗しました", exc_info=error)
+
+    def _schedule_lane_recovery(self) -> None:
+        now = asyncio.get_running_loop().time()
+        if (
+            now < self._next_lane_recovery_scan
+            or self._lane_recovery_task is not None
+            or not any(
+                process_loop_session.identified_process_loop_session_id(conversation.caller.environment)
+                for conversation in self.managers.conversations.values()
+            )
+        ):
+            return
+        self._next_lane_recovery_scan = now + _LANE_RECOVERY_SCAN_SECONDS
+        # 走査は受付中の起動に数えない。数えると会話の無い世代の終了と引き渡しが走査の間止まる。  pyfltr: allow-comment
+        # 走査が発行する`start`は、通常の受付と同じ`gate`の受理で引き渡しと順序付けられる。  pyfltr: allow-comment
+        task = asyncio.create_task(self._recover_stopped_lanes())
+        self._lane_recovery_task = task
+
+        def finished(completed: asyncio.Task[None]) -> None:
+            self._lane_recovery_task = None
+            if not completed.cancelled() and (error := completed.exception()) is not None:
+                _LOG.error("レーンの自動引き継ぎの確認に失敗しました", exc_info=error)
+
+        task.add_done_callback(finished)
+
+    async def _recover_stopped_lanes(self) -> None:
+        """稼働中の統括の配下で、作業を残して終わったレーン担当の後任を`handoff_from`で起動する。  pyfltr: allow-comment
+
+        統括が待機の表示を読む操作を待たない。対象の判定と後任の一意性は`lane_recovery`と`start`の引き継ぎ経路が持つ。
+        """
+        state_root = self.directory.parent.parent
+        for owner, conversation in tuple(self.managers.conversations.items()):
+            if not process_loop_session.identified_process_loop_session_id(conversation.caller.environment):
+                continue
+            with self.managers._bound(conversation):
+                root = await run_file_operation(lane_recovery.active_root, owner, conversation.caller.environment, state_root)
+                if root is None:
+                    continue
+                sessions = conversation.manager.sessions
+                for session in tuple(sessions.values()):
+                    try:
+                        await self._recover_stopped_lane(owner, conversation, root, session, state_root)
+                    except Exception:  # pylint: disable=broad-exception-caught
+                        # 1件の確認の失敗で、同じ統括の他のレーンの引き継ぎを止めない。  pyfltr: allow-comment
+                        _LOG.exception("レーンの自動引き継ぎの確認に失敗しました: session_id=%s", session.session_id)
+
+    async def _recover_stopped_lane(
+        self, owner: str, conversation: Any, root: str, session: Any, state_root: pathlib.Path
+    ) -> None:
+        reason = lane_recovery.candidate(session)
+        if (
+            reason is None
+            or session.session_id in conversation.handoff_successors
+            or await self.start_requests.read_handoff(owner, session.session_id) is not None
+        ):
+            return
+        if lane_recovery.handoff_depth(session, conversation.manager.sessions) >= lane_recovery.MAX_CONSECUTIVE_HANDOFFS:
+            _LOG.warning(
+                "lane_recovery_skipped root=%s predecessor=%s reason=%s cause=consecutive_handoffs",
+                root,
+                session.session_id,
+                reason,
+            )
+            return
+        request = lane_recovery.Recovery(root, session.session_id, session.turn_seq, reason)
+        if not await run_file_operation(
+            lane_recovery.recoverable_assignment, session, request, owner, conversation.caller.environment, state_root
+        ):
+            return
+        params = CallToolRequestParams(name="start", arguments={"handoff_from": request.predecessor})
+        with lane_recovery.AUTOMATIC_HANDOFF.set(request):
+            result = await self.call_tool(None, params)
+        outcome = {} if result.is_error else result.structured_content or {}
+        _LOG.info(
+            "lane_recovery root=%s predecessor=%s successor=%s status=%s reason=%s error=%s",
+            root,
+            request.predecessor,
+            outcome.get("session_id"),
+            outcome.get("status"),
+            reason,
+            " ".join(item.text for item in result.content if getattr(item, "type", None) == "text")[:500]
+            if result.is_error
+            else None,
+        )
 
     async def tick(self) -> bool:
         """未確定の旧所有者の復旧を再試行し、受付が先に進んでいれば終了した会話を移す。"""
@@ -376,6 +565,8 @@ class ServiceCoordinator(ServiceSessionControl):
             elif not self._updates:
                 self._schedule_move(identifier)
         if current["generation"] == self.generation:
+            if not self._updates:
+                self._schedule_lane_recovery()
             return not self._updates
         for conversation in tuple(self.managers.conversations.values()):
             for session in tuple(conversation.manager.sessions.values()):

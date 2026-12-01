@@ -7,7 +7,7 @@
 
 判定順序は以下のとおり。
 
-1. run-skillが起動したセッションでない、または起動入力からskillを得られない: approve
+1. run-skillが起動したセッションでない、または起動入力からskillを得られない、または巡回の点検（`process-loop inspect`）: approve
 2. hookの呼出主体が最上位でない（`Agent`ツールの委譲先、agents_serverの委譲先）: approve
 3. `is_pending_async_work`が真: 非同期処理または未回収の結果が残るためapprove
    （再開後のStopで改めて判定する。Codexでは判定せず偽とする）
@@ -81,6 +81,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if target is None:
         return "approve", ""
     run_id, scope = target
+    if scope == _skill_modes.PROCESS_LOOP_INSPECT_SCOPE:
+        # 巡回の点検は異常を統括へ届けて終わり、報告用UWIを保存しない。  # pyfltr: allow-comment
+        return "approve", ""
 
     if not is_main_agent_context(payload) or _delegated_session.is_delegated(os.environ):
         append_stop_log(session_id, "approve_run_skill_delegated_session", {})

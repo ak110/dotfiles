@@ -14,6 +14,7 @@ import typing
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import run_command
 from agent_toolkit._common import atomic_file
+from agent_toolkit._plan import structure as _plan_structure
 
 
 def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -73,8 +74,6 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
             raise ValueError("各操作は空でない文字列のargv配列で指定する")
     expected = set(_lane_records.selection_state(record)["lane_wis"])
     names = {row["name"] for row in manifest["wis"]}
-    if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
-        raise ValueError("manifestのWI集合が選定の今回のレーン集合と一致しない")
     if "processed_wis" in manifest:
         processed = manifest["processed_wis"]
         if (
@@ -83,6 +82,10 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
             or len(processed) != len(set(processed))
         ):
             raise ValueError("processed_wisはmanifestのwisに含まれるWI名だけを重複なしの配列で指定する")
+    manifest = _restore_finalization_wis(record, manifest, names, expected)
+    names = {row["name"] for row in manifest["wis"]}
+    if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
+        raise ValueError("manifestのWI集合が選定の今回のレーン集合と一致しない")
     if "lane_started_at" in manifest:
         check_lane_started_before_now(lane_started_at(manifest["lane_started_at"]))
     finalization = [value for name in ("plans", "wis") for row in manifest[name] for argv in row["commands"] for value in argv]
@@ -106,6 +109,32 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
     return manifest
 
 
+def _restore_finalization_wis(
+    record: dict[str, typing.Any], manifest: dict[str, typing.Any], names: set[str], expected: set[str]
+) -> dict[str, typing.Any]:
+    integration = record.get("integration") or {}
+    if integration.get("phase") not in {"git-integrated", "finalized"}:
+        return manifest
+    old = integration["input"]["manifest"]
+    old_rows = {row["name"]: row for row in old["wis"]}
+    new_rows = {row["name"]: row for row in manifest["wis"]}
+    processed = set(processed_wis(old))
+    if set(processed_wis(manifest)) != processed:
+        return manifest
+    retained = finalization_wis(old)
+    if any(new_rows.get(name) != old_rows[name] for name in retained):
+        return manifest
+    added = names - old_rows.keys()
+    if not added <= expected or any(new_rows[name]["commands"] for name in names - retained):
+        return manifest
+    restored = {**manifest, "wis": old["wis"]}
+    if "processed_wis" in old:
+        restored["processed_wis"] = old["processed_wis"]
+    else:
+        restored.pop("processed_wis", None)
+    return restored
+
+
 def _continues_frozen_wis(
     args: argparse.Namespace,
     record: dict[str, typing.Any],
@@ -126,7 +155,18 @@ def _continues_frozen_wis(
     ):
         return False
     frozen = identity["manifest"]["wis"]
-    return {row["name"] for row in frozen} == names <= expected
+    affected = finalization_wis(identity["manifest"])
+    return {row["name"] for row in frozen} == names and affected <= expected
+
+
+def finalization_wis(manifest: dict[str, typing.Any]) -> set[str]:
+    return set(processed_wis(manifest)) | {row["name"] for row in manifest["wis"] if row["commands"]}
+
+
+def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
+    expected = set(_lane_records.selection_state(record)["lane_wis"])
+    if missing := finalization_wis(manifest) - expected:
+        raise ValueError(f"今回最終化するWIが選定のレーンに属さない: {sorted(missing)}")
 
 
 REFERENCE = re.compile(r"\{\{([^{}]*)\}\}")
@@ -219,7 +259,13 @@ def integration_command(
         return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
-    observed, code, failure = run_command.execute(argv, cwd, timeout, verification=require_slot, capture_inputs=is_verification)
+    observed, code, failure = run_command.execute(
+        argv,
+        cwd,
+        timeout,
+        verification=require_slot,
+        capture_inputs=is_verification and not run_command.is_git_diff_check(argv),
+    )
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed
     if code == 0:
@@ -261,11 +307,14 @@ def verify(
 
     for index, invocation in enumerate(argvs):
         argv, shared_slot = invocation if isinstance(invocation, tuple) else (invocation, True)
+        git_diff_check = run_command.is_git_diff_check(argv)
         key = f"{prefix}-{index}"
-        sources = [*state["input"]["manifest"].get("verification_records", [])]
-        previous = state.get("results", {}).get(key, {}).get("record_path")
-        if previous:
-            sources.append(previous)
+        sources = []
+        if not git_diff_check:
+            sources.extend(state["input"]["manifest"].get("verification_records", []))
+            previous = state.get("results", {}).get(key, {}).get("record_path")
+            if previous:
+                sources.append(previous)
         for source in sources:
             observed = run_command.reusable_success(pathlib.Path(source), argv, cwd)
             if observed is not None:
@@ -285,7 +334,7 @@ def verify(
                 argv,
                 cwd,
                 timeout=state["input"]["manifest"].get("verification_timeout"),
-                shared_slot=shared_slot,
+                shared_slot=shared_slot and not git_diff_check,
             )
 
 
@@ -306,7 +355,9 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
             "最終化入力の補完はmerge後の検証済み状態かGit統合済みの工程で行う。"
             f"現在の工程は{state['phase']}のため、--amend-finalizationを外して同じ入力で再実行する"
         )
-    if any(previous[key] != identity[key] for key in ("reviewed_head", "target", "branch", "no_merge")):
+    if any(
+        previous.get(key) != identity.get(key) for key in ("reviewed_head", "target", "branch", "no_merge", "candidate_record")
+    ):
         raise ValueError(
             "最終化入力の補完ではレビューHEADと統合先を変更しない。変更する場合はGit統合前に--restart-reviewで再開し、"
             "Git統合後は前回と同じレビューHEADと統合先を指定する"
@@ -314,6 +365,8 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
     old, new = previous["manifest"], identity["manifest"]
     if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
+    if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
+        raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
     if any(old.get(key) != new.get(key) for key in ("verification", "verification_timeout", "lane_started_at")):
         raise ValueError(
             "最終化入力の補完では検証・レーン開始時刻を変更しない。"
@@ -376,6 +429,52 @@ def assert_integration_tree(
             if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
                 raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
     return worktree
+
+
+def plan_check_location(argv: list[str], cwd: pathlib.Path, common_dir: str) -> tuple[list[str], pathlib.Path]:
+    """計画の検査（`wi-processing-list-check`）を計画の`target_repo`の作業ツリーで実行する。  pyfltr: allow-comment
+
+    検査は`--work-dir`のGitルートと`target_repo`の一致を求め、計画を作った作業ツリー（内部の作業用worktreeなど）と
+    統合する作業ツリーが異なると、manifestの書き手が統合側を渡した時に最終化が止まるため。
+    `target_repo`が同じリポジトリの実在する作業ツリーを1つだけ指す場合に限って置き換え、
+    それ以外（回収済み、別リポジトリ、計画ごとに異なる）は渡されたargvのまま検査に判定させる。
+    """
+    if "wi-processing-list-check" not in argv:
+        return argv, cwd
+    declared: set[str] = set()
+    for value in argv:
+        path = pathlib.Path(value)
+        if path.suffix != ".md" or not path.is_absolute() or not path.is_file():
+            continue
+        metadata, _ = _plan_structure.parse_plan_metadata(path.read_text(encoding="utf-8"))
+        repo = metadata.values.get("対象リポジトリ") if metadata is not None else None
+        if repo:
+            declared.add(repo.strip("`"))
+    if len(declared) != 1:
+        return argv, cwd
+    repo = pathlib.Path(next(iter(declared))).expanduser()
+    if not repo.is_absolute() or not repo.is_dir():
+        return argv, cwd
+    try:
+        if _lane_records.common(repo) != common_dir:
+            return argv, cwd
+        root = pathlib.Path(_lane_records.git(repo, "rev-parse", "--show-toplevel")).resolve()
+    except ValueError:
+        return argv, cwd
+    located: list[str] = []
+    replace_next = False
+    for value in argv:
+        if replace_next:
+            located.append(str(root))
+            replace_next = False
+        elif value == "--work-dir":
+            located.append(value)
+            replace_next = True
+        elif value.startswith("--work-dir="):
+            located.append(f"--work-dir={root}")
+        else:
+            located.append(value)
+    return located, root
 
 
 def processed_wis(manifest: dict[str, typing.Any]) -> list[str]:

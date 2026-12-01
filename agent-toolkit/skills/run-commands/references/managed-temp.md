@@ -38,17 +38,22 @@ SessionStartは、セッションごとに一時root直下へ専用のディレ�
 
 ## 作業用ディレクトリ
 
-1. 用途ごとに`mktemp -d '<セッションのmanaged-tempの絶対パス>/<用途>-XXXXXXXX'`で作る。
+1. 用途ごとに`mktemp -d '<セッションのmanaged-tempの絶対パス>/<用途>-XXXXXXXX'`で作り、続けて`atk run-script work-dir -- <作成した絶対パス>`で所有の印を付ける。
    Windows PowerShellでは`New-Item -ItemType Directory -Path <絶対パス>`で作る。
-2. Git管理下の作業ツリーを検証用に複製する時は`git worktree add`かcloneで作り、仮想環境などはパッケージマネージャーの同期機能で作る。
+   `--owner-pid`を省くと、印の所有者は祖先のClaude Code・Codexのプロセス（対話CLI本体）となる。
+   所有者の終了後は空き不足時の掃引（managed-tempの空きが足りない時にatkが行う回収）が回収してよい対象として扱う。
+   作業を続けるプロセスが別にあれば`--owner-pid`でそのPIDを渡す。
+   `atk-output-`・`quality-experiment`・`work-contract`・`handoff`で始まる名前と`pytest-verification-`は印の対象外である。
+2. Git管理下の作業ツリーを検証用に複製する時は、本書「試行用worktree」かcloneで作り、仮想環境などはパッケージマネージャーの同期機能で作る。
    作業ツリーのファイルを複製する時は、入れ子のworktreeとgitignore対象の仮想環境を、キャッシュとのハードリンクを解除した実容量で複製する。
 3. テストとツールは`TMPDIR`などの一時領域の環境変数を変えず、対象プロジェクトが通常使う一時領域で実行する。
    変えると通常の実行条件から外れ、成果物と無関係な失敗とテストの変更を招く。
 4. 後続ターンの入力と後から参照する証拠・検証結果は、回収する作業用ディレクトリの外（セッションのmanaged-temp直下など）へ残す。
+   印を付けた作業用ディレクトリは、所有者の終了後に空き不足の掃引が中身ごと消すためである。
 5. 全ての消費工程と起動したプロセスが終わり、後続や別の担当が使わないことを確かめる。
    原本の絶対パスと再作成の手段を確認し、作成者が自分で作り、今後の利用がない複製だけを`rm -r -- <作成した絶対パス>`で回収する。
    リンク、Gitの原本、未保存の差分、唯一の証拠、再開用の複製は回収対象に含めない。
-   worktreeは`rm`の前に`git worktree remove`で登録を解除する。
+   試行用worktreeは`rm`の前に本書「試行用worktree」の`finish`で回収する。
    Windows PowerShellでは`Remove-Item -LiteralPath <作成した絶対パス> -Recurse -Force`で回収する。
    回収の完了は、SKILL.mdの「完了と不在の確認」の方法で確かめる。
 
@@ -62,11 +67,28 @@ SessionStartは、セッションごとに一時root直下へ専用のディレ�
 
 - セッションのmanaged-tempの通知を受け取っていない: 作成者が上記の手順で回収する。
   7日の自動削除は異常終了などで作成者が回収できなかった場合の保険とする。
-- Git worktree、検証用clone、Git fixtureなど`.git`を含む領域: 作った工程が不要になった時点で`git worktree remove`で登録を解除してから`rm -r --`で回収する（登録済みworktreeは自動削除の対象外のため、7日を待たずに容量を返す）。
+- Git worktree、検証用clone、Git fixtureなど`.git`を含む領域: 作った工程が不要になった時点で、試行用worktreeを本書「試行用worktree」の`finish`で回収してから`rm -r --`で回収する。
+  登録済みworktreeは期限の自動削除の対象外のため、7日を待たずに容量を返す。
 - 別のファイルシステム名前空間（Dockerコンテナーなど）から同じパスを使う: 全ての利用主体が使える既存の共有ディレクトリを確かめ、`mktemp -d -p <共有先の絶対パス>`で作り、作成者が回収する。
 
 `.git`を含む領域は、個別の確認なしで回収できるよう保存物を寿命で分ける。
 作業ツリーと一緒に捨てられる一時ファイルだけをその領域へ置き、同じセッションで使う証拠・検証記録・引き継ぎ記録・完了報告の参照物・委譲先の保存先は委譲元か委譲先のセッションのmanaged-tempへ置く。
+
+## 試行用worktree
+
+レビュー、検証、測定、評価のために別のHEADを取り出すworktreeは、`atk trial-worktree`で所有者と処分条件を登録して作り、裸の`git worktree add`を使わない。
+process-wiのレーン本体、実装成果を引き継ぐ隔離worktree、ユーザーが任意に作るworktree、テストが所有するfixtureは対象外とする。
+
+1. 作業用ディレクトリの中へ`atk trial-worktree create <作成先の絶対パス> --repo <元のworktree> --base <完全OID>`で作り、返された`id`を回収まで控える。
+   専用ブランチが要る時は`--branch`を付ける（`refs/heads/atk-trial/<id>`を作る）。
+   作成者の終了後も別の工程（結果の受領、採点など）が使う時は`--hold`を付け、消費する工程へ`id`を渡す。
+   中の変更を残す必要がない時は`--discard`も付け、中断で`finish`を呼べずに終わった時も変更ごと回収できるようにする。
+2. 消費が全て終わったら`atk trial-worktree finish <id> --expected-path <作成先>`で回収する。
+   `--hold`で作った試行には`--consumed`を付ける。
+   無視対象の生成物は一緒に捨てる。
+   追跡ファイルの変更、未追跡ファイル、未統合の合成コミットは、捨ててよいと確かめた時だけ`--discard`を付ける。
+3. 保持された時は、返された理由（使用中、Gitのロック、記録後の変更など）を解消して同じ`finish`を再実行する。
+   作成者の異常終了や中断で残った試行は、日次の自動掃引（atkが1日1回managed-tempで行う期限切れ領域の回収）と`atk lane delete`が同じ判定で回収する。
 
 ## 設定領域を変更する前の一時バックアップ
 

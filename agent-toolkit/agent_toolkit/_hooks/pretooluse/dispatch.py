@@ -66,7 +66,7 @@ import os
 import re
 lazy import dataclasses
 
-lazy from agent_toolkit._atk.config_settings import APPLY_PRESET_SHOW, MODEL_DEFAULTS
+lazy from agent_toolkit._atk.config_settings import ENGINE_ORDER_SHOW, MODEL_DEFAULTS
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
@@ -145,7 +145,7 @@ lazy from agent_toolkit._hooks.pretooluse.warning_context import (
     format_warning_context,
 )
 
-_PROTECTED_POLICY_KEYS = frozenset({"payg_weekly_budget_usd", "claude_worker_quota_guard", "claude_code_mode"})
+_PROTECTED_POLICY_KEYS = frozenset({"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode"})
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
 _SHELL_TOOL_NAMES: frozenset[str] = frozenset({"Bash", "PowerShell", "exec_command", "functions.exec_command"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(
@@ -209,7 +209,7 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
             pending_notices.append(denial_notice)
         decision = _decide(payload, tool_name, tool_input, session_id, is_codex=is_codex)
-        protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")))
+        protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")), session_id)
         if protection is not None:
             decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
         if decision.block is None and not decision.allow and not is_codex:
@@ -334,6 +334,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
                 warnings.append(reminder)
             if timing := clock_claims.warning([message], payload, skip_masked=True):
                 warnings.append(timing)
+            if notation := clock_claims.notation_warning([message]):
+                warnings.append(notation)
             if warning := warning_for_texts((message,), session_id, event_id=payload.get("tool_use_id")):
                 warnings.append(warning)
         return Decision(allow=True, notices=tuple(warnings), updated_input=hydrated)
@@ -449,9 +451,9 @@ def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
         if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
             return True
         if (
-            arguments[:1] == ("apply-preset",)
+            arguments[:1] == ("engine-order",)
             and len(arguments) > 1
-            and arguments[1] != APPLY_PRESET_SHOW
+            and arguments[1] != ENGINE_ORDER_SHOW
             and not arguments[1].startswith("-")
         ):
             return True

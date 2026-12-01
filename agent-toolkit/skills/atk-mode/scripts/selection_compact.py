@@ -72,9 +72,9 @@ def compact_selection(
         if any(indexes.get(prior, -1) >= position for prior in facts[name].get("prerequisites", [])):
             raise ValueError(f"{name}: 先行WIより後ろへ置く")
     lanes = set(allocation.values()) - {_LANE_NONE}
-    existing_lanes = set(placed.values())
-    count = len(scope)
-    if lanes - existing_lanes and len(lanes) > lane_bound(count):
+    merge_targets = {item.get(_selection.LANE_KEY) for item in _selection.decisions(existing) or () if isinstance(item, dict)}
+    count = len(placed.keys() | scope)
+    if lanes - merge_targets and len(lanes) > lane_bound(count):
         raise ValueError(f"N={count}、上限B={lane_bound(count)}、実レーン数={len(lanes)}: レーン数が上限を超える")
     new_lanes = dict.fromkeys(
         str(item[_selection.LANE_KEY]) for item in selected.values() if item[_selection.LANE_KEY] != _LANE_NONE

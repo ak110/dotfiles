@@ -1,6 +1,7 @@
 """途中の本文の送り方を案内し、30分点検の報告を検査する。  pyfltr: allow-comment
 
-端末modの送達の案内が記録にある会話では、ツール呼び出しより前に通常本文を置いた場合に通知する。
+端末modの送達の案内が記録にある会話では、ツール呼び出しより前に通常本文を置いた場合と、
+通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いた場合に通知する。
 最後の回答は、途中の送達の有無や成否に関係なく通常本文で書ける。
 
 委譲先での実行可否: ユーザーへ送達するメインだけを対象とし、サブエージェントと委譲先、`send_to_user`の無いCodexは判定しない。
@@ -394,6 +395,33 @@ def _visible_response_id(entries: list[dict], tool_use_id: str) -> str | None:
     return response_id if response_id in visible else None
 
 
+def _follows_text_only_response(entries: list[dict], tool_use_id: str) -> bool:
+    responses: list[tuple[str, bool, bool]] = []
+    for entry in entries:
+        message = entry.get("message")
+        if entry.get("type") != "assistant" or entry.get("isApiErrorMessage") or not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        identifier = message.get("id")
+        if not isinstance(content, list) or not isinstance(identifier, str) or not identifier:
+            continue
+        if not responses or responses[-1][0] != identifier:
+            responses.append((identifier, False, False))
+        _, visible, calls = responses[-1]
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use":
+                if block.get("id") == tool_use_id:
+                    previous = responses[-2] if len(responses) > 1 else None
+                    return previous is not None and previous[1] and not previous[2] and not visible and not calls
+                calls = True
+            elif block.get("type") == "text" and isinstance(body := block.get("text"), str) and body.strip():
+                visible = True
+        responses[-1] = (identifier, visible, calls)
+    return False
+
+
 def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     path = payload.get("transcript_path")
     tool_use_id = payload.get("tool_use_id")
@@ -410,8 +438,21 @@ def pretooluse_notice(payload: dict, session_id: str) -> str | None:
     ):
         return None
     turn = _progress_turn(path, session_id)
-    if _visible_response_id(turn, tool_use_id) is None or _latest_delivery_error(turn) is True:
+    if _latest_delivery_error(turn) is True:
         return None
+    if _visible_response_id(turn, tool_use_id) is None:
+        if not _follows_text_only_response(turn, tool_use_id):
+            return None
+        return (
+            _delivery_notice(
+                "送達指定のある会話で、通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いています。",
+                fix=(
+                    "途中の報告は `send_to_user` で送ってからツールを呼び、通常の本文はターンの最後の回答だけにしてください。"
+                ),
+                subject="after-text-only-response",
+            )
+            or None
+        )
     return (
         _delivery_notice(
             "送達指定のある会話で、ツール呼び出しと同じ応答に通常本文があります。",

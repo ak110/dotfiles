@@ -13,7 +13,9 @@ from typing import Any, Literal
 
 from agent_toolkit._agents_server import (
     continuation_wait,
+    delegation_ownership,
     handoff_next_action,
+    handoff_wait,
     logging_config,
     notice_inbox,
     owner_lost,
@@ -44,6 +46,7 @@ from agent_toolkit._agents_server.wait_delivery import read_run as _read_run
 from agent_toolkit._agents_server.wait_delivery import saved_wait_recovery as _saved_wait_recovery
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_agent_environment, is_human_terminal
+from agent_toolkit._atk.wi import process_loop_schedule
 from agent_toolkit._common import delegated_session, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
@@ -51,6 +54,22 @@ from agent_toolkit._common.next_action import ActionableError, recover_from_fail
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.wait")
+_POLL_SCHEDULE = ((30.0, 1.0), (120.0, 2.0))
+_POLL_MAX_SECONDS = 5.0
+
+
+def _poll_seconds(elapsed: float) -> float:
+    """待機の開始からの経過秒に応じた次の確認までの秒数を返す。
+
+    待機の1周は全sessionの状態・通知・所有者の生存を読み直し、数十〜数百ミリ秒のCPUを使う。
+    統括と各レーンが常に1本ずつ待機するため、待機が長引くほど周期を延ばして合計の負荷を抑える。
+    結果の受け取りの遅れは最大でも最長の周期にとどまる。 pyfltr: allow-comment
+    """
+    for until, seconds in _POLL_SCHEDULE:
+        if elapsed < until:
+            return seconds
+    return _POLL_MAX_SECONDS
+
 
 # 次の操作の文面。待機の結果を受け取った主体が、再待機・調査・巻き取りのどれへ進むかを応答だけで決められるようにする。
 _RERUN_WAIT_NEXT_ACTION = "`atk agents wait`を再実行して待機を続ける"
@@ -101,6 +120,7 @@ _FAILED_RESULT_NEXT_ACTION = (
     "継続できなければ作業を巻き取る"
 )
 _INTERRUPTED_RESULT_NEXT_ACTION = "中断を要求していない場合は同じsessionへ`send_message`で継続するか、作業を巻き取る"
+_PROCESS_LOOP_SIGNAL_NEXT_ACTION = "次にやることを読んで処置し、終了を待つ場合は`atk agents wait`を再実行する"
 _BODY_FILE_NEXT_ACTION = (
     "回収した結果は退避して保持しているため、managed-tempへ書き込めない原因（容量や権限）を解消してから"
     "`atk agents wait`を再実行し、同じ結果を受け取る"
@@ -116,8 +136,12 @@ def _write_json(path: pathlib.Path, value: Mapping[str, Any]) -> None:
     atomic_write(path, json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n", fsync=True)
 
 
-def _print_public(output: str, stream: str | None, *, run_path: pathlib.Path | None = None) -> list[dict[str, Any]]:
-    return wait_delivery.print_public(output, stream, agent_environment=is_agent_environment, run_path=run_path)
+def _print_public(
+    output: str, stream: str | None, *, run_path: pathlib.Path | None = None, offer_receipt: bool = False
+) -> list[dict[str, Any]]:
+    return wait_delivery.print_public(
+        output, stream, agent_environment=is_agent_environment, run_path=run_path, offer_receipt=offer_receipt
+    )
 
 
 def _publish_wait_result(
@@ -129,6 +153,7 @@ def _publish_wait_result(
     continuable: bool = False,
     result_turns: dict[str, int] | None = None,
     recipient_session_id: str | None = None,
+    retain_for_handoff: bool = False,
 ) -> int:
     return wait_delivery.publish(
         run_path,
@@ -140,12 +165,19 @@ def _publish_wait_result(
         continuable=continuable,
         result_turns=result_turns,
         recipient_session_id=recipient_session_id,
+        retain_for_handoff=retain_for_handoff,
     )
 
 
-def _consume_wait_result(run_path: pathlib.Path, *, recipient_session_id: str | None = None) -> int:
+def _consume_wait_result(
+    run_path: pathlib.Path, *, recipient_session_id: str | None = None, state_root: pathlib.Path | None = None
+) -> int:
     return wait_delivery.consume(
-        run_path, write_record=_write_json, print_output=_print_public, recipient_session_id=recipient_session_id
+        run_path,
+        write_record=_write_json,
+        print_output=_print_public,
+        recipient_session_id=recipient_session_id,
+        may_collect=lambda identifier: _may_collect(identifier, recipient_session_id, state_root),
     )
 
 
@@ -293,10 +325,17 @@ def _target_origins(
         ("status", listed_ids),
         ("result", result_ids),
         ("registered", registered_ids),
+        ("transferred", handoff_wait.transfer_targets(recipient_session_id, state_root).keys()),
     ):
         for session_id in identifiers:
-            origins.setdefault(session_id, set()).add(origin)
+            if origin == "transferred" or _may_collect(session_id, recipient_session_id, state_root):
+                origins.setdefault(session_id, set()).add(origin)
     return origins, None
+
+
+def _may_collect(session_id: str, recipient: str | None, state_root: pathlib.Path | None) -> bool:
+    transfer = delegation_ownership.lookup(session_id, state_root)
+    return transfer is None or transfer.owner == recipient
 
 
 def wait_for_result(
@@ -383,7 +422,11 @@ def _wait_for_result(
         current_run = None
         current_run_error = error
     if isinstance(current_run, (wait_run.RunningRun, wait_run.PublishedRun)) and current_run_path is not None:
-        stashed = _stashed_wait_targets(current_run_path)
+        stashed = {
+            identifier
+            for identifier in _stashed_wait_targets(current_run_path)
+            if _may_collect(identifier, recipient_session_id, state_root)
+        }
         if set(origins) | stashed == set(current_run.targets):
             for session_id in stashed:
                 origins.setdefault(session_id, set()).add("run")
@@ -414,7 +457,8 @@ def _wait_for_result(
         owns_lock = False
         run_path: pathlib.Path | None = None
         # 排他の取得と結果の回収は同じ一回の待機期限を消費する。
-        deadline = time.monotonic() + get_cli_wait_timeout("main")
+        started = time.monotonic()
+        deadline = started + get_cli_wait_timeout("main")
         try:
             try:
                 acquire_lock(lock_file, blocking=False)
@@ -464,7 +508,9 @@ def _wait_for_result(
                         _write_json(current_run_path, recorded.model_dump(exclude_unset=True))
                     run_path = current_run_path
                 else:
-                    return _consume_wait_result(current_run_path, recipient_session_id=recipient_session_id)
+                    return _consume_wait_result(
+                        current_run_path, recipient_session_id=recipient_session_id, state_root=state_root
+                    )
             else:
                 run_id = uuid.uuid4().hex
                 run_path = run_directory / f"{run_id}.json"
@@ -482,6 +528,10 @@ def _wait_for_result(
             # 委譲先セッションでもMCPクライアントの上限に由来する短縮を適用しない（`get_cli_wait_timeout`）。
             # 委譲元がメイン会話かサブエージェントかを判定できないため、MCPと同じくmainのbucketを用いる。
             body_writer = _BodyFileWriter()
+            # 巡回の統括自身の待機だけが、起動コマンドが判定した次にやることと追加指示でも戻る。  # pyfltr: allow-comment
+            signal_session = process_loop_schedule.orchestrator_session_id(env)
+            if signal_session != recipient_session_id:
+                signal_session = None
             while True:
                 current_origins, target_error = _target_origins(
                     own_status_path,
@@ -559,53 +609,71 @@ def _wait_for_result(
                 result_turns: dict[str, int] = {}
                 read_failure: str | None = None
                 for session_id in ordered_ids:
-                    owner = owners.get(session_id, {}).get("owner_status_file")
-                    if owner is not None and owner != identity.file_name:
+                    if not _may_collect(session_id, recipient_session_id, state_root):
                         continue
-                    result, read_error = retained_results.take_result(
-                        root_session_id,
-                        session_id,
-                        identity.file_name,
-                        collector="atk-agents-wait",
-                        state_root=state_root,
-                        stash_path=run_path.with_suffix("") / "results" / f"{session_id}.json",
+                    grant = (
+                        delegation_ownership.lookup(session_id, state_root)
+                        if "transferred" in current_origins.get(session_id, ())
+                        else None
                     )
-
-                    registry_resolved = "status" not in current_origins.get(session_id, set())
-                    if registry_resolved and stranded_roots is None:
-                        stranded_roots = status_reader.ownerless_root_session_ids(root_session_id, state_root)
-                    if result is None and read_error is None and registry_resolved:
-                        result, read_error = owner_lost.take_stranded_result(
-                            session_id,
+                    if grant is not None:
+                        result, read_error, notices = handoff_wait.take_transfer(
+                            grant,
+                            state_root=state_root,
+                            active_route=(root_session_id, identity.file_name),
+                            stash=run_path.with_suffix(""),
+                        )
+                        if read_error is not None:
+                            read_failure = f"移譲したsession {session_id}の終了結果を読めません: {read_error}"
+                            break
+                    else:
+                        owner = owners.get(session_id, {}).get("owner_status_file")
+                        if owner is not None and owner != identity.file_name:
+                            continue
+                        result, read_error = retained_results.take_result(
                             root_session_id,
+                            session_id,
+                            identity.file_name,
                             collector="atk-agents-wait",
                             state_root=state_root,
                             stash_path=run_path.with_suffix("") / "results" / f"{session_id}.json",
-                            roots=stranded_roots,
                         )
-                    if read_error is not None:
-                        read_failure = f"終了時の結果ファイルを読めません（{session_id}）: {read_error}\n本文は未配送です。"
-                        break
-                    notices = notice_inbox.take_notices(
-                        root_session_id,
-                        session_id,
-                        state_root,
-                        recipient_session_id=recipient_session_id,
-                        owner_status_file=identity.file_name,
-                        stash_directory=run_path.with_suffix("") / "notices",
-                    )
-                    if stranded_roots is None:
-                        stranded_roots = status_reader.ownerless_root_session_ids(root_session_id, state_root)
-                    notices.extend(
-                        owner_lost.take_stranded_notices(
-                            session_id,
+
+                        registry_resolved = "status" not in current_origins.get(session_id, set())
+                        if registry_resolved and stranded_roots is None:
+                            stranded_roots = status_reader.ownerless_root_session_ids(root_session_id, state_root)
+                        if result is None and read_error is None and registry_resolved:
+                            result, read_error = owner_lost.take_stranded_result(
+                                session_id,
+                                root_session_id,
+                                collector="atk-agents-wait",
+                                state_root=state_root,
+                                stash_path=run_path.with_suffix("") / "results" / f"{session_id}.json",
+                                roots=stranded_roots,
+                            )
+                        if read_error is not None:
+                            read_failure = f"終了時の結果ファイルを読めません（{session_id}）: {read_error}\n本文は未配送です。"
+                            break
+                        notices = notice_inbox.take_notices(
                             root_session_id,
+                            session_id,
                             state_root,
                             recipient_session_id=recipient_session_id,
+                            owner_status_file=identity.file_name,
                             stash_directory=run_path.with_suffix("") / "notices",
-                            roots=stranded_roots,
                         )
-                    )
+                        if stranded_roots is None:
+                            stranded_roots = status_reader.ownerless_root_session_ids(root_session_id, state_root)
+                        notices.extend(
+                            owner_lost.take_stranded_notices(
+                                session_id,
+                                root_session_id,
+                                state_root,
+                                recipient_session_id=recipient_session_id,
+                                stash_directory=run_path.with_suffix("") / "notices",
+                                roots=stranded_roots,
+                            )
+                        )
                     if result is not None:
                         seq = retained_results.stashed_result_turn(run_path.with_suffix("") / "results" / f"{session_id}.json")
                         if seq is not None:
@@ -663,12 +731,27 @@ def _wait_for_result(
                         continuable=continuable,
                         result_turns=result_turns,
                         recipient_session_id=recipient_session_id,
+                        retain_for_handoff=recipient_session_id is not None and is_agent_environment(),
                     )
                 if read_failure is not None:
                     return _publish_wait_result(
                         run_path, with_next_action(read_failure, _READ_FAILURE_NEXT_ACTION), 6, stream="stderr"
                     )
 
+                if (
+                    signal_session is not None
+                    and process_loop_schedule.has_signal(signal_session)
+                    and (signal := process_loop_schedule.take_signal(signal_session))
+                ):
+                    _LOG.info("wait_return reason=process_loop_signal")
+                    row = {
+                        "status": "process_loop_signal",
+                        "next_action": _PROCESS_LOOP_SIGNAL_NEXT_ACTION,
+                        "agent_message": signal,
+                    }
+                    return _publish_wait_result(
+                        run_path, json.dumps(row, ensure_ascii=False, separators=(",", ":")), 0, continuable=True
+                    )
                 now = time.monotonic()
                 retained = {session_id: _session_is_retained(status_paths, session_id) for session_id in ordered_ids}
                 selected = next((session_id for session_id in ordered_ids if retained[session_id] is not False), None)
@@ -689,7 +772,7 @@ def _wait_for_result(
                     )
                     _LOG.info("wait_return reason=timeout session_id=%s", selected or "none")
                     return _publish_wait_result(run_path, output, 3, continuable=True)
-                time.sleep(min(1.0, remaining))
+                time.sleep(min(_poll_seconds(now - started), remaining))
         finally:
             if owns_lock and not lock_file.closed:
                 release_lock(lock_file)

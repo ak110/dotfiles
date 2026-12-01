@@ -40,11 +40,12 @@ def _publication(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, st
 
 
 def test_versions_command_passes_published_oid(monkeypatch, tmp_path):
-    def show(repo, *, published, serve_address, agents):
+    def show(repo, *, published, serve_address, agents, isolated_agents):
         assert repo == tmp_path
         assert published == "1" * 40
         assert serve_address is None
         assert agents == (True, None)
+        assert isolated_agents is None
         return 1
 
     monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: tmp_path)
@@ -53,6 +54,32 @@ def test_versions_command_passes_published_oid(monkeypatch, tmp_path):
     command.build_parser(parser)
     args = parser.parse_args(["versions", "--published", "1" * 40, "--skip-serve"])
     assert command.dispatch(args, home=tmp_path) == 1
+
+
+@pytest.mark.parametrize("shared_status", ("match", "older", "unavailable"))
+def test_cli_isolated_version_does_not_decide_publication(publication, monkeypatch, capsys, shared_status):
+    _origin, checkout, published = publication
+    shared_identity = versions.published_plugin(checkout, published)
+    assert shared_identity is not None
+    older_identity = "0.9.0/" + "b" * 64
+    shared = {"match": shared_identity, "older": older_identity, "unavailable": None}[shared_status]
+    isolated = older_identity if shared_status == "match" else shared_identity
+    monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    args = parser.parse_args(["versions", "--published", published, "--skip-serve"])
+    result = command.dispatch(
+        args,
+        home=checkout,
+        agents_version=lambda: (shared is not None, shared),
+        isolated_agents_version=lambda: ("agents-server-isolated-test", isolated),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert result == (0 if shared_status == "match" else 1)
+    assert lines[1] == versions.VersionCheck("agents_server", shared, shared_identity).message()
+    assert "agents-server-isolated-test" in lines[2]
+    assert isolated.partition("/")[0] in lines[2]
+    assert "実際のMCP接続先" in lines[3]
 
 
 @pytest.mark.asyncio

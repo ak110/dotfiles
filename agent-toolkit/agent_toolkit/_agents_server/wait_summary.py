@@ -30,6 +30,11 @@ BODY_BUDGET_BYTES = output_file.AUTO_SAVE_THRESHOLD_BYTES
 _SUMMARY_LEADING_KEYS = ("session_id", "label", "status", "agent_message_path")
 _SUMMARY_EXCLUDED_KEYS = frozenset({"agent_message", "notices"})
 _TERMINAL_STATUS_RE = re.compile(r"\sstatus=([a-z_]+)(?:\s|$)")
+_SUCCESSOR_RE = re.compile(r"前任 (\S+) は後任 (\S+) へ引き継ぎ済み")
+_OVERVIEW_LABEL_CHARS = 40
+TERMINAL_OVERVIEW_PREFIX = "終了した担当: "
+HANDOFF_REQUIRED_PREFIX = "後任起動が必要な担当: "
+HANDOFF_STARTED_PREFIX = "後任起動済みの担当: "
 
 
 def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notices_reference: str | None = None) -> str:
@@ -38,7 +43,9 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
     notice_bodies: list[tuple[str, str]] = []
     terminal_lines: list[tuple[str, tuple[str, str] | None]] = []
     next_actions: list[str] = []
+    rows_seen: list[Mapping[str, Any]] = []
     for result in rows:
+        rows_seen.append(result)
         notices = result.get("notices")
         if isinstance(notices, list) and notices:
             notice_count += len(notices)
@@ -68,12 +75,13 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
             if unfinished_waits is not None:
                 fields.append(f"unfinished_waits={unfinished_waits}")
             terminal_lines.append((f"{TERMINAL_LINE_PREFIX}{' '.join(fields)}", _terminal_body(result)))
+    overview = _terminal_overview([row for row in rows_seen if row.get("status") in state.TERMINAL_STATUSES])
     notice_line = f"通知: {notice_count}件（session_id: {', '.join(sorted(notice_session_ids))}）\n" if notice_count else ""
     terminal_header = f"終了: {len(terminal_lines)}件\n" if terminal_lines else ""
     notice_file_line = f"{notices_reference}\n" if notice_bodies and notices_reference is not None else ""
     # 全文のファイルが無い通知の本文は、他に読む手段が無いため必須として扱う。  # pyfltr: allow-comment
     required_notices = "" if notice_file_line else "".join(_body_block(*entry) for entry in notice_bodies)
-    actions = "".join(next_actions)
+    actions = "".join(next_actions) + overview
     remaining = (
         BODY_BUDGET_BYTES
         - reserved_bytes
@@ -92,6 +100,44 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
             block, remaining = _body_within(*body_entry, remaining)
             output.append(block)
     return "".join(output)
+
+
+def _terminal_overview(rows: list[Mapping[str, Any]]) -> str:
+    """複数の終了を、本文や長い属性より先に、担当ごとの終了状態と後任の要否で短く示す。  pyfltr: allow-comment
+
+    後任の起動操作そのものは「次の操作:」行が示すため、ここでは対象の識別だけを示し、同じ操作を重ねて出さない。
+    """
+    if len(rows) < 2:
+        return ""
+    entries: list[str] = []
+    required: list[str] = []
+    started: list[str] = []
+    for row in rows:
+        name = _overview_name(row)
+        entries.append(f"{name}={row.get('status')}")
+        action = row.get("next_action")
+        if not isinstance(action, str):
+            continue
+        if match := _SUCCESSOR_RE.search(action):
+            started.append(f"{name}→{match.group(2)}")
+        elif "handoff_from" in action:
+            required.append(name)
+    lines = [f"{TERMINAL_OVERVIEW_PREFIX}{len(rows)}件 {'、'.join(entries)}\n"]
+    if required:
+        lines.append(f"{HANDOFF_REQUIRED_PREFIX}{len(required)}件 {'、'.join(required)}（操作は「次の操作:」行）\n")
+    if started:
+        lines.append(f"{HANDOFF_STARTED_PREFIX}{len(started)}件 {'、'.join(started)}\n")
+    return "".join(lines)
+
+
+def _overview_name(row: Mapping[str, Any]) -> str:
+    label = row.get("label")
+    if not isinstance(label, str) or not label.strip():
+        return str(row.get("session_id"))
+    short = " ".join(label.split())
+    if len(short) > _OVERVIEW_LABEL_CHARS:
+        short = short[:_OVERVIEW_LABEL_CHARS] + "…"
+    return f"{row.get('session_id')}({short})"
 
 
 def prepare_notices_reference(

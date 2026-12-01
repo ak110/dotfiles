@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import math
 import os
@@ -16,6 +15,8 @@ from agent_toolkit._atk import config_settings, help_text
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_usage_limit,
+    codex_reserve,
+    display_time,
     payg_budget,
     registry_index,
     session_registry,
@@ -37,8 +38,8 @@ MODEL_ORDER_POLICY = (
 def allowed_temporary_key(key: str) -> bool:
     return key in {
         *config_settings.MODEL_DEFAULTS,
-        "payg_weekly_budget_usd",
-        "claude_worker_quota_guard",
+        "claude_payg_weekly_budget_usd",
+        "codex_payg_weekly_budget_usd",
         "claude_code_mode",
         "codex_fast_mode",
         "claude_usage_limit_wait",
@@ -344,12 +345,8 @@ def _window_display_name(window: dict[str, Any]) -> str:
     return " · ".join(filter(None, (period, target)))
 
 
-def _report_time(value: float | None) -> str:
-    if value is None:
-        return "不明"
-    jst = datetime.timezone(datetime.timedelta(hours=9))
-    local = datetime.datetime.fromtimestamp(value, tz=jst)
-    return f"{local:%Y/%m/%d}({'月火水木金土日'[local.weekday()]}) {local:%H:%M} JST"
+def _display_weekday_time(value: float | None) -> str:
+    return display_time.format_display_time(value, weekday=True)
 
 
 def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], failures: list[str]) -> None:
@@ -374,15 +371,29 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         old = sampled is not None and now - sampled >= 3600
         stale = old or sampled != observed_at or any(failure.startswith(f"{engine}:") for failure in failures)
         age = "（1時間以上前）" if old else ""
-        basis = f"、前回の使用率の観測={_report_time(sampled)}{age}" if used is not None and stale else ""
-        observation = f"、枠の観測={_report_time(observed_at)}" if not basis or sampled != observed_at else ""
+        basis = f"、前回の使用率の観測={_display_weekday_time(sampled)}{age}" if used is not None and stale else ""
+        observation = f"、枠の観測={_display_weekday_time(observed_at)}" if not basis or sampled != observed_at else ""
         reset_label = "前回のリセット予定" if expired else "次回リセット"
         prediction = usage_forecast.forecast(window, now=now)
         forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
-            f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_report_time(resets)}"
+            f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_display_weekday_time(resets)}"
             f"{forecast_note}、ペース={pace_text}{observation}{basis}"
         )
+
+
+def _codex_reserve(metadata: dict[str, Any]) -> dict[str, Any]:
+    observed = codex_reserve.observed()
+    if observed is None:
+        contract = str(metadata.get("contract") or "")
+        plan = "" if contract.startswith("unknown") else contract
+        return {"plan": plan, "threshold": codex_reserve.threshold(plan), "used_percent": None, "reached": False}
+    return {
+        "plan": observed.plan,
+        "threshold": observed.threshold,
+        "used_percent": observed.used_percent,
+        "reached": observed.reached,
+    }
 
 
 def dispatch(
@@ -409,7 +420,8 @@ def dispatch(
                 for key in affected:
                     print(f"  対象: {key}")
             print(f"一時指定の期限: {temporary['until'] or '明示解除まで'}")
-            for key, value in sorted(temporary["values"].items()):
+            order = {key: index for index, key in enumerate(config_settings.MUTABLE_KEY_DEFAULTS)}
+            for key, value in sorted(temporary["values"].items(), key=lambda item: order.get(item[0], len(order))):
                 status = "適用期間内" if key in effective else "期限切れ"
                 print(f"{key}: {value}（{status}）")
         else:
@@ -429,11 +441,16 @@ def dispatch(
     reset_advice = claude_manual_reset_advice(
         claude_rights, display_windows(visible_windows), enabled=resolve("claude_auto_reset") == "true", now=time.time()
     )
-    budget = payg_budget.check_payg_budget(
-        resolve("payg_weekly_budget_usd"),
-        codex_payg_provider=resolve("codex_payg_provider"),
-        include_usage_when_disabled=True,
-    )
+    budgets = [
+        payg_budget.check_payg_budget(
+            engine,
+            resolve(payg_budget.budget_setting_key(engine)),
+            codex_payg_provider=resolve("codex_payg_provider"),
+            include_usage_when_disabled=True,
+        )
+        for engine in payg_budget.ENGINES
+    ]
+    reserve = _codex_reserve(metadata["codex"])
     if not args.json:
         print(MODEL_ORDER_POLICY)
         for engine in ("claude", "codex"):
@@ -443,19 +460,27 @@ def dispatch(
             settings.get("refresh_failures", []) if settings.get("refresh_context") == usage_settings.context_id() else []
         )
         _quota_report(observed, visible_windows, failures)
-        if budget.unlimited:
-            print(f"従量課金 週次予算: 無制限（今週の推定使用額=${budget.used_usd:.2f}）")
-        elif budget.budget_usd is not None and budget.budget_usd > 0:
-            remaining = budget.remaining_usd or 0.0
-            print(
-                f"従量課金 週次予算: 上限=${budget.budget_usd:.2f}、今週の推定使用額=${budget.used_usd:.2f}、"
-                f"残額=${remaining:.2f}（月曜0:00 JST起点）"
-            )
-        else:
-            print("従量課金 週次予算: 禁止（0）")
+        for budget in budgets:
+            label = f"{budget.engine.capitalize()} 従量課金 週次予算"
+            if budget.unlimited:
+                print(f"{label}: 無制限（今週の推定使用額=${budget.used_usd:.2f}）")
+            elif budget.budget_usd is not None and budget.budget_usd > 0:
+                remaining = budget.remaining_usd or 0.0
+                print(
+                    f"{label}: 上限=${budget.budget_usd:.2f}、今週の推定使用額=${budget.used_usd:.2f}、"
+                    f"残額=${remaining:.2f}（月曜0:00 JST起点）"
+                )
+            else:
+                print(f"{label}: 禁止（0）")
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
+        used = reserve["used_percent"]
+        print(
+            f"Codex 週次の取り置き: プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
+            f"使用率={'未取得' if used is None else f'{used:g}%'}"
+            f"（閾値以上ではCodexの委譲を止める{'。現在停止中' if reserve['reached'] else ''}）"
+        )
         registered = sum(right["count"] for right in claude_rights)
         print(f"Claude リセット権 登録在庫: {registered}回（対象・期限はconfig usage --json）")
         for advice in reset_advice:
@@ -504,8 +529,8 @@ def dispatch(
                 "refresh_failures": settings.get("refresh_failures", []),
                 "running_sessions": running,
                 "application_boundary": "稼働中のturnは終了させず、次の新規起動・継続境界で実効候補を適用",
-                "payg_budget": budget.to_json(),
-                "claude_worker_quota_guard": resolve("claude_worker_quota_guard") == "true",
+                "payg_budget": {budget.engine: budget.to_json() for budget in budgets},
+                "codex_weekly_reserve": reserve,
                 "claude_reset_inventory": claude_rights,
                 "claude_reset_advice": reset_advice,
             },
