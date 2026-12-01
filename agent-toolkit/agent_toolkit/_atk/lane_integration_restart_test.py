@@ -1,0 +1,160 @@
+"""lane integrateの再レビューからの再開と、他レーンが統合した成果の--no-mergeの最終化を検証する。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk import lane_integration
+from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
+from agent_toolkit._testing.lane_support import _create, _invoke
+
+_WI = "20261023-000000-001.md"
+_OTHER = "20261023-000000-099.md"
+
+
+def _commit(tree: pathlib.Path, name: str, wi: str) -> str:
+    (tree / name).write_text(name, encoding="utf-8")
+    return git_repository.commit_all(tree, f"{name}\n\nWI: {wi}")
+
+
+def _failed_merged_verification(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, dict[str, Any], str]:
+    """自レーンと他レーンの成果を含む候補を統合先とmergeし、検証の失敗で止めた状態を作る。  pyfltr: allow-comment"""
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    base = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    _commit(worktree, "own", _WI)
+    reviewed = _commit(worktree, "other", _OTHER)
+    (repo / "upstream").write_text("先行統合", encoding="utf-8")
+    git_repository.commit_all(repo, "先行統合")
+    manifest = tmp_path / "integration.json"
+    value: dict[str, Any] = {
+        "plans": [],
+        "wis": [{"name": _WI, "commands": []}],
+        "verification": [[sys.executable, "-c", "raise SystemExit(3)"]],
+    }
+    manifest.write_text(json.dumps(value), encoding="utf-8")
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed))
+    assert code == 2 and "verification-0" in stderr, stderr
+    state = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]
+    assert state["phase"] == "verified"
+    value["verification"] = [[sys.executable, "-c", "pass"]]
+    manifest.write_text(json.dumps(value), encoding="utf-8")
+    return repo, record, manifest, state, base
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitの統合・検証失敗・候補の作り直し・再開の状態列を通す。")
+def test_restart_review_accepts_candidate_without_previous_verified_head(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, manifest, state, base = _failed_merged_verification(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    git_repository.run_git(worktree, "reset", "--quiet", "--hard", base)
+    own = _commit(worktree, "own", _WI)
+    git_repository.run_git(worktree, "merge", "--quiet", "--no-edit", "main")
+    reviewed = git_repository.git_output(worktree, "rev-parse", "HEAD")
+
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed), "--restart-review")
+
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert "git merge-baseが終了1" not in stderr
+    git_repository.run_git(repo, "merge-base", "--is-ancestor", own, "HEAD")
+    assert (repo / "own").exists() and not (repo / "other").exists()
+    stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    assert stored["previous_integration"]["new_head"] == state["new_head"]
+    assert stored["integration"]["old_head"] == reviewed
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitの統合・検証失敗・候補の作り直しで、最終化するWIの成果を外した再開の拒否を通す。")
+def test_restart_review_rejects_candidate_dropping_finalized_wi(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, record, manifest, _state, base = _failed_merged_verification(tmp_path, monkeypatch, capsys)
+    worktree = pathlib.Path(record["worktree"])
+    target_before = git_repository.git_output(repo, "rev-parse", "HEAD")
+    git_repository.run_git(worktree, "reset", "--quiet", "--hard", base)
+    _commit(worktree, "other", _OTHER)
+    git_repository.run_git(worktree, "merge", "--quiet", "--no-edit", "main")
+    reviewed = git_repository.git_output(worktree, "rev-parse", "HEAD")
+
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed), "--restart-review")
+
+    assert code == 2
+    assert "今回最終化するWIの成果を前回検証したHEAD" in stderr and _WI in stderr
+    assert "そのWIを今回の最終化から外して" in stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_before
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitで他レーンの統合とレーンの次の作業を作り、--no-mergeの最終化を通す。")
+def test_no_merge_finalizes_reviewed_head_integrated_by_another_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    reviewed = _commit(worktree, "own", _WI)
+    git_repository.run_git(repo, "merge", "--quiet", "--no-edit", reviewed)
+    git_repository.run_git(worktree, "merge", "--quiet", "--no-edit", "main")
+    _commit(worktree, "next", _OTHER)
+    current = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    target_before = git_repository.git_output(repo, "rev-parse", "HEAD")
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "plans": [],
+                "wis": [{"name": _WI, "commands": []}],
+                "verification": [[sys.executable, "-c", "raise SystemExit(5)"]],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed), "--no-merge")
+
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert result["old_head"] == reviewed != current
+    assert "verification-0" not in result["completed"]
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_before
+
+
+@pytest.mark.cpu_limit(2.0, reason="実Gitで統合先に無いレビュー済みHEADの--no-mergeを拒否する。")
+def test_no_merge_rejects_reviewed_head_missing_from_target(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    reviewed = _commit(worktree, "own", _WI)
+    _commit(worktree, "next", _OTHER)
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(json.dumps({"plans": [], "wis": [{"name": _WI, "commands": []}], "verification": []}), encoding="utf-8")
+
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed), "--no-merge")
+
+    assert code == 2
+    assert "現在HEADがレビュー対象HEADと一致しない" in stderr
+    assert "統合先にも統合済みの場合" in stderr
+
+
+def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: pathlib.Path) -> None:
+    tree = git_repository.init_repository(tmp_path / "repo")
+    head = _commit(tree, "own", _WI)
+    missing = "0" * 40
+
+    with pytest.raises(ValueError, match="祖先判定が終了128で失敗した") as restart:
+        lane_integration._accept_restart_from(tree, missing, head, {"wis": []})  # pylint: disable=protected-access
+    with pytest.raises(ValueError, match="祖先判定が終了128で失敗した") as no_merge:
+        lane_integration._reviewed_in_target(tree, tree, missing)  # pylint: disable=protected-access
+
+    for error in (restart, no_merge):
+        assert missing in str(error.value) and "診断なし" not in str(error.value)
+        assert "git cat-file -e <OID>" in str(error.value)

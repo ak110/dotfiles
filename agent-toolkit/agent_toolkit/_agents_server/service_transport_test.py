@@ -28,6 +28,7 @@ from agent_toolkit._agents_server import (
     service_io,
     service_rpc,
     service_transport,
+    tool_commands,
     windows_service_transport,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -40,8 +41,9 @@ from agent_toolkit._common import delegated_session, runtime_environment, servic
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("isolated", [False, True])
-async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool) -> None:
+@pytest.mark.parametrize(("isolated", "pinned"), [(False, False), (True, False), (False, True)])
+async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool, pinned: bool) -> None:
+    """pinnedは、旧版の呼出元が公開済みの配布物を古い規則で隔離と判定して渡した場合を表す。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     env = {"HOME": str(home), "USERPROFILE": str(home), "XDG_STATE_HOME": str(home), "LOCALAPPDATA": str(home)}
     distribution = tmp_path / "distribution"
@@ -51,6 +53,9 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
         runtime_environment.CallerContext({**env, service_distribution.UPDATE_ENV: "1"}, tmp_path)
     )
     normal.mkdir(parents=True)
+    if pinned:
+        # pyfltr: allow-comment 公開の前に転送プロセスが起動し、隔離の判定を環境へ固定した状態を作る。
+        env[service_distribution.SCOPE_ENV] = cast(str, service_distribution.isolated_scope(normal, distribution))
     if not isolated:
         service_distribution.publish(normal, service_distribution.identity(distribution))
     caller = runtime_environment.CallerContext(env, tmp_path)
@@ -497,6 +502,18 @@ async def _restore(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert restored is not None and restored["generation"] == "live"
 
 
+async def _conversation_generation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    del monkeypatch
+    session_id = "0b4cb3ae-e1cd-43b7-9067-5fc9ed09d8a6"
+    status = tmp_path / "agents-server" / session_id / "root.json"
+    status.parent.mkdir(parents=True)
+    status.write_text(json.dumps({"writer_process": {"pid": _REUSED_PID, "create_time": 1.0}}), encoding="utf-8")
+    registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+    registry.reserve("reused", tmp_path, "1.0.0")
+    registry.publish("reused", endpoint="reused", process=_REUSED)
+    assert tool_commands._conversation_generation(registry, {"CLAUDE_CODE_SESSION_ID": session_id}) is None
+
+
 async def _publish_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     directory = tmp_path / "services/agents-server"
     monkeypatch.setattr(service_transport, "namespace", lambda _caller: directory)
@@ -544,6 +561,7 @@ _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch]
     "service_forward.ensure_service": _ensure_service,
     "service_forward.publish_service": _publish_service,
     "service_generations.GenerationRegistry.restore": _restore,
+    "tool_commands._conversation_generation": _conversation_generation,
 }
 
 

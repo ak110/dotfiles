@@ -458,6 +458,7 @@ def test_report_space_pressure_warns_with_free_and_total_when_still_low(
 
 @pytest.mark.usefixtures("_isolate_agent_and_managed_temp_environment")
 @pytest.mark.parametrize("operation", ["respond", "plan-progress"])
+@pytest.mark.timeout(20)
 def test_first_write_does_not_wait_for_pressure_sweep(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:

@@ -291,6 +291,7 @@ ctypes.CDLL(None).pthread_exit(None)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="pthread_exitで主スレッドだけを終了させる再現はLinux限定")
+@pytest.mark.timeout(20)
 def test_stop_process_tree_reaps_child_whose_leader_is_zombie(tmp_path: Path) -> None:
     ready = tmp_path / "ready"
     with subprocess.Popen([sys.executable, "-c", _LEADER_EXITED_CHILD, str(ready)]) as process:

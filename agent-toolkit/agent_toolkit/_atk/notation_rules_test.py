@@ -38,6 +38,7 @@ def _external_markdown(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 @pytest.mark.parametrize(("allow_external_paths", "expected"), [(True, True), (False, False)])
+@pytest.mark.timeout(20)
 def test_cli_summary_alone_decides_completion(tmp_path: pathlib.Path, allow_external_paths: bool, expected: bool) -> None:
     targets = [_external_markdown(tmp_path), _REPOSITORY_PYTHON]
     commands = ["textlint", "colloquial-check", "writing-check-dash"]

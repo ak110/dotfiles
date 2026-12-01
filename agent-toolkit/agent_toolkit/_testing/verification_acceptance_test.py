@@ -286,6 +286,7 @@ def test_public_verification_entries_share_one_execution_interval(
 
 @pytest.mark.parametrize("failure", [False, True])
 @pytest.mark.real_observer
+@pytest.mark.timeout(25)
 def test_real_serve_releases_observer_before_next_verification(
     tmp_path: pathlib.Path, failure: bool, record_property: Callable[[str, object], None]
 ) -> None:
