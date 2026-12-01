@@ -53,6 +53,24 @@ def test_only_published_source_and_distribution_contents_use_normal_service(tmp_
     assert not (base / "generations.json").exists()
 
 
+def test_orphaned_marker_keeps_published_distribution_in_normal_service(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    caller = runtime_environment.CallerContext({}, tmp_path)
+    base = service_transport.namespace(caller)
+    base.mkdir(parents=True)
+    root = _distribution(tmp_path / "plugins" / "agent-toolkit" / "1.0.0")
+    service_distribution.publish(base, service_distribution.identity(root))
+    plugin_caller = service_transport.plugin_caller(caller, root)
+    assert service_distribution.isolated_scope(base, root) is None
+    (root / ".orphaned_at").write_text("1764567267000", encoding="utf-8")
+    (root / "agent_toolkit" / ".orphaned_at").write_text("1764567267000", encoding="utf-8")
+    assert service_distribution.isolated_scope(base, root) is None
+    assert service_transport.namespace(plugin_caller) == base
+    (root / "agent_toolkit" / "agents_server_mcp.py").write_text("開発中の内容", encoding="utf-8")
+    assert service_distribution.isolated_scope(base, root) is not None
+    assert service_transport.namespace(service_transport.plugin_caller(caller, root)) != base
+
+
 def _distribution(root: pathlib.Path) -> pathlib.Path:
     for name in ("scripts/launch.py", "agent_toolkit/agents_server_mcp.py", "agent_toolkit/_agents_server/service.py"):
         path = root / name
