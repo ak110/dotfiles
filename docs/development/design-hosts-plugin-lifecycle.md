@@ -88,8 +88,9 @@ agent-toolkitの更新では旧versionを自動復旧し、Codexの稼働状態�
 
 | 処理 | 参照の判定 | 延期後の再開 |
 | --- | --- | --- |
-| Codexのpost-apply更新（`install_codex_plugins.py`） | 猶予期間内の全通常versionディレクトリを`CODEX_HOME`直下の退避先へ移動し、CLIの処理後に同じ絶対パスへ戻す | 同じ実行で更新と旧versionの復旧を完了する。復旧失敗は導入成功と区別して報告し、退避先を残して次回の実行で戻す |
-| Codexの旧version回収（`install_codex_plugins.py`の`_prune_retired_versions`） | 後継の導入からの経過日数と、`codex_processes.py`の起動時刻（更新ループを除く最も早い起動）。Windowsでは移動できない版を使用中とみなす | 使用の終了後の`update-dotfiles`で削除する |
+| Codexのpost-apply更新（`install_codex_plugins.py`、退避と復旧は`codex_plugin_cache.py`の`snapshot_plugin_caches`・`restore_plugin_caches`） | 猶予期間内の全通常versionディレクトリを`CODEX_HOME`直下の退避先へ移動し、CLIの処理後に同じ絶対パスへ戻す | 同じ実行で更新と旧versionの復旧を完了する。復旧失敗は導入成功と区別して報告し、退避先を残して次回の実行で戻す |
+| Codexの旧version回収（`codex_plugin_cache.py`の`prune_retired_versions`） | 後継の導入からの経過日数と、`codex_processes.py`の起動時刻（更新ループを除く最も早い起動）。Windowsでは移動できない版を使用中とみなす | 使用の終了後の`update-dotfiles`で削除する |
+| Codexの名前の順で優先される旧versionの回収（`codex_plugin_cache.py`の`retire_shadowing_versions`） | Codex 0.172.0は版ディレクトリの名前を文字列の順で比べて最大の版を使うため、目標より後ろに並ぶ版は経過日数によらず回収する（`2.326.0.9995`は`2.326.0.10035`より後ろに並ぶ）。`codex_processes.py`の`session`と`claude_plugin_references.py`の直接参照があれば使用中とみなし、導入した版の信頼を登録しない | post-applyの`deferred`と延期の案内。Codexの終了後に`update-dotfiles`を再実行する |
 | 単体インストーラー（`install-claude.sh`・`install-claude.ps1`） | post-apply更新と同じ退避先へ、更新前の全通常versionディレクトリを移動する。旧versionの回収は持たない | 同じ実行で更新と旧versionの復旧を完了する。復旧失敗時は退避先と報告先を表示して非0で終わり、次回の実行で戻す |
 | Claude Codeの旧版cache整理（`prune_claude_plugin_cache.py`） | `claude_plugin_references.py`。その版の配下を指すプロセスと、その版が現行だった期間に起動したClaude Codeセッション | 参照の終了後の`update-dotfiles`で削除する |
 | Claude Codeの現行版cache欠落修復（`install_claude_plugins.py`） | `claude_plugin_references.py`。導入先を指すプロセスと、起動時刻を問わない稼働中のClaude Codeセッション | post-applyの`deferred`と延期記録による自動更新タイマーの再試行。タイマーを持たないホストではClaude Codeのセッションを全て終了してから`update-dotfiles`を再実行する |

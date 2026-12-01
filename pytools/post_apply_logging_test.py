@@ -16,7 +16,14 @@ from agent_toolkit._atk.managed_temp import creation, paths, resources, sweep
 from agent_toolkit._common import plugin_environment, plugin_environment_cleanup
 
 from pytools import post_apply
-from pytools._internal import common, install_codex_plugins, log_format, plugin_warmup, post_apply_outcome, setup_herdr_cli
+from pytools._internal import (
+    codex_hook_trust,
+    common,
+    log_format,
+    plugin_warmup,
+    post_apply_outcome,
+    setup_herdr_cli,
+)
 from pytools._internal.post_apply_test_helpers import _isolate_sync_report as _isolate_sync_report
 from pytools._internal.post_apply_test_helpers import _isolate_update_log as _isolate_update_log
 
@@ -218,7 +225,7 @@ def test_actionable_notices_show_each_command_once(capsys):
     with post_apply._configure_logging():
         post_apply._print_post_apply_notices(
             [
-                install_codex_plugins._CODEX_HOOK_TRUST_NOTICE,
+                codex_hook_trust.TRUST_NOTICE,
                 setup_herdr_cli._deferred_notice(inside_session=True),
             ]
         )
