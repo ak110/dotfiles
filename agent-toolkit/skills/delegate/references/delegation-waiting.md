@@ -21,8 +21,8 @@ host-codexスキルの「agents_serverの起動」で`started`の`session_id`を
 
 | 待機対象 | 待機手段 | 終了の受領 |
 | --- | --- | --- |
-| 自分が`agents_server`で起動した子 | `atk agents wait` | 終了行の`session_id`と`agent_message_path`の本文 |
-| 引き継いだ子 | MCPの`collect_handoff`（`running`なら再発行） | 終了結果。全件回収で`expired` |
+| 自分が`agents_server`で起動した子と、`transfer_ownership`で所有を引き取った子 | `atk agents wait` | 終了行の`session_id`と`agent_message_path`の本文 |
+| `handoff_from`で一時操作を引き継いだ子 | MCPの`collect_handoff`（`running`なら再発行） | 終了結果。全件回収で`expired` |
 | ホストの`Agent`ツールのサブエージェント | ホストの完了通知と委譲一覧 | 完了通知か戻り値と、依頼文で指定した成果物 |
 | Codexの組み込み委譲のthread | `wait_agent`と`list_agents` | `wait_agent`の終了通知と照会した状態 |
 | ホストのバックグラウンドタスク | ホストのバックグラウンド実行と完了通知 | 実行識別子の終了状態と、出力ファイルの終了状態行 |
@@ -44,7 +44,7 @@ host-codexスキルの「agents_serverの起動」で`started`の`session_id`を
      無効かどうかはSessionStartの通知とBashの入力に`run_in_background`が無いことで判別し、拒否されるバックグラウンド指定は試さずに済ませる。
      CLIは540秒以内に終了コード3で返るため、未終了なら同じコマンドを再発行する。
    - Codexのcell IDとsession IDは同じターンで回収する（回収時間と二層待機はhost-codexスキルが定める）。
-2. 自分が起動した子の待機は、引数なしの単独の`atk agents wait`で発行する。
+2. 自分が起動した子と所有を引き取った子の待機は、引数なしの単独の`atk agents wait`で発行する。
    発行時点の起動中セッションと未回収結果が対象で、待機上限はCLIが算出する。
    外側の`timeout`、パイプ、`wc`などを連結すると、待機が途中で打ち切られるか終了コードが覆い隠される。
    ホストのツールの`timeout`引数の決め方はrun-commandsスキルが定める。
@@ -87,6 +87,7 @@ host-codexスキルの「agents_serverの起動」で`started`の`session_id`を
    要約に本文が無い時、後のターンで読み直す時、他の担当へ渡す時は、このファイルを直接読む。
 3. 終了コード3と`status: running`は未終了を示し、同じコマンドを再発行して待機を続ける。
 4. `notices`に入る委譲先からの即時通知の本文を保持し、終了行が無ければ同じターンで再発行する。
+   到着の案内と、所有を引き取った子の通知・結果の受け取りは`agent-toolkit:process-loop/references/orchestrator-runtime.md`「委譲元の回収」に従う。
    表示後から配送済みの記録までに中断すると、再開時に同じ通知が表示されることがあるが、配送済みの記録後は再表示されない。
    待機の経過と処置の記録から、処置済みの通知の再表示と確認できたら、処置を繰り返さない。
    別に届いた通知は、本文が同じでも新しい通知として扱う。

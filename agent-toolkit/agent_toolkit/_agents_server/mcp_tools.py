@@ -310,6 +310,28 @@ start, send_message, collect_handoff, kill, stop_session, list_sessions, show_se
 register_start_request_tools(mcp)
 
 
+@mcp.tool(
+    name="transfer_ownership",
+    title="委譲先の所有を引き取る",
+    description="実行中の作業を止めず、待機・追送・停止を行う委譲元を呼出元へ移す。",
+    annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True),
+    structured_output=True,
+)
+async def transfer_ownership(
+    predecessor_session_id: Annotated[
+        str | None, Field(description="前任の会話ID。省略してsession_idを渡すと孫を引き取る。")
+    ] = None,
+    session_id: Annotated[
+        str | None, Field(description="対象のsession_id。前任のみを指定した場合はその子を全て引き取る。")
+    ] = None,
+) -> dict[str, Any]:
+    del predecessor_session_id, session_id
+    raise ActionableError(
+        "所有の引き取りには共有管理サービスが必要です",
+        next_action="agents_serverへの接続を確認してから再実行する",
+    )
+
+
 def relay_result(
     name: str, result: CallToolResult | InputRequiredResult, owner: dict, queried: dict
 ) -> CallToolResult | InputRequiredResult:

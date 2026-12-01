@@ -41,7 +41,13 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "list": {
         "annotations": {"read_only_hint": True},
-        "input_schema": {"properties": {"include_terminated": {"default": False, "type": "boolean"}}, "type": "object"},
+        "input_schema": {
+            "properties": {
+                "include_terminated": {"default": False, "type": "boolean"},
+                "predecessor_session_id": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+            },
+            "type": "object",
+        },
         "output_schema": {"additionalProperties": True, "title": "list_sessionsDictOutput", "type": "object"},
     },
     "permissions": {
@@ -177,6 +183,17 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "annotations": {"read_only_hint": True},
         "input_schema": {"properties": {"request_id": {"type": "string"}}, "required": ["request_id"], "type": "object"},
         "output_schema": {"additionalProperties": True, "title": "start_statusDictOutput", "type": "object"},
+    },
+    "transfer_ownership": {
+        "annotations": {"destructive_hint": False, "idempotent_hint": True},
+        "input_schema": {
+            "properties": {
+                "predecessor_session_id": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+                "session_id": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+            },
+            "type": "object",
+        },
+        "output_schema": {"additionalProperties": True, "title": "transfer_ownershipDictOutput", "type": "object"},
     },
     "stop": {
         "annotations": {"destructive_hint": True},

@@ -255,7 +255,8 @@ HELP["atk agents"]["description"] += (
     "表示前の確認はsend_to_user_preflight、"
     "会話圧縮の予約はcompact_conversation、同一会話への変更反映予約はapply_runtime_changesを使う。"
     "正式に引き継いだ子の通知・終了結果はcollect_handoffで回収する。"
-    "これらはCLIから実行できない。CLIはwaitで自分が起動した子の待機・回収、notifyで委譲元への通知、"
+    "終了した前任の子や孫の所有の引き取りはtransfer_ownershipで行う。"
+    "これらはCLIから実行できない。CLIはwaitで自分が起動した子と所有を引き取った子の待機・回収、notifyで委譲元への通知、"
     "listで一覧、showで詳細、logsで記録の表示を行う。"
 )
 HELP["atk lane integrate"]["description"] += (

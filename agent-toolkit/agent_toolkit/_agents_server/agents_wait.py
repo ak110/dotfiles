@@ -13,7 +13,9 @@ from typing import Any, Literal
 
 from agent_toolkit._agents_server import (
     continuation_wait,
+    delegation_ownership,
     handoff_next_action,
+    handoff_wait,
     logging_config,
     notice_inbox,
     owner_lost,
@@ -116,8 +118,12 @@ def _write_json(path: pathlib.Path, value: Mapping[str, Any]) -> None:
     atomic_write(path, json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n", fsync=True)
 
 
-def _print_public(output: str, stream: str | None, *, run_path: pathlib.Path | None = None) -> list[dict[str, Any]]:
-    return wait_delivery.print_public(output, stream, agent_environment=is_agent_environment, run_path=run_path)
+def _print_public(
+    output: str, stream: str | None, *, run_path: pathlib.Path | None = None, offer_receipt: bool = False
+) -> list[dict[str, Any]]:
+    return wait_delivery.print_public(
+        output, stream, agent_environment=is_agent_environment, run_path=run_path, offer_receipt=offer_receipt
+    )
 
 
 def _publish_wait_result(
@@ -129,6 +135,7 @@ def _publish_wait_result(
     continuable: bool = False,
     result_turns: dict[str, int] | None = None,
     recipient_session_id: str | None = None,
+    retain_for_handoff: bool = False,
 ) -> int:
     return wait_delivery.publish(
         run_path,
@@ -140,12 +147,19 @@ def _publish_wait_result(
         continuable=continuable,
         result_turns=result_turns,
         recipient_session_id=recipient_session_id,
+        retain_for_handoff=retain_for_handoff,
     )
 
 
-def _consume_wait_result(run_path: pathlib.Path, *, recipient_session_id: str | None = None) -> int:
+def _consume_wait_result(
+    run_path: pathlib.Path, *, recipient_session_id: str | None = None, state_root: pathlib.Path | None = None
+) -> int:
     return wait_delivery.consume(
-        run_path, write_record=_write_json, print_output=_print_public, recipient_session_id=recipient_session_id
+        run_path,
+        write_record=_write_json,
+        print_output=_print_public,
+        recipient_session_id=recipient_session_id,
+        may_collect=lambda identifier: _may_collect(identifier, recipient_session_id, state_root),
     )
 
 
@@ -293,10 +307,17 @@ def _target_origins(
         ("status", listed_ids),
         ("result", result_ids),
         ("registered", registered_ids),
+        ("transferred", handoff_wait.transfer_targets(recipient_session_id, state_root).keys()),
     ):
         for session_id in identifiers:
-            origins.setdefault(session_id, set()).add(origin)
+            if origin == "transferred" or _may_collect(session_id, recipient_session_id, state_root):
+                origins.setdefault(session_id, set()).add(origin)
     return origins, None
+
+
+def _may_collect(session_id: str, recipient: str | None, state_root: pathlib.Path | None) -> bool:
+    transfer = delegation_ownership.lookup(session_id, state_root)
+    return transfer is None or transfer.owner == recipient
 
 
 def wait_for_result(
@@ -383,7 +404,11 @@ def _wait_for_result(
         current_run = None
         current_run_error = error
     if isinstance(current_run, (wait_run.RunningRun, wait_run.PublishedRun)) and current_run_path is not None:
-        stashed = _stashed_wait_targets(current_run_path)
+        stashed = {
+            identifier
+            for identifier in _stashed_wait_targets(current_run_path)
+            if _may_collect(identifier, recipient_session_id, state_root)
+        }
         if set(origins) | stashed == set(current_run.targets):
             for session_id in stashed:
                 origins.setdefault(session_id, set()).add("run")
@@ -464,7 +489,9 @@ def _wait_for_result(
                         _write_json(current_run_path, recorded.model_dump(exclude_unset=True))
                     run_path = current_run_path
                 else:
-                    return _consume_wait_result(current_run_path, recipient_session_id=recipient_session_id)
+                    return _consume_wait_result(
+                        current_run_path, recipient_session_id=recipient_session_id, state_root=state_root
+                    )
             else:
                 run_id = uuid.uuid4().hex
                 run_path = run_directory / f"{run_id}.json"
@@ -559,53 +586,71 @@ def _wait_for_result(
                 result_turns: dict[str, int] = {}
                 read_failure: str | None = None
                 for session_id in ordered_ids:
-                    owner = owners.get(session_id, {}).get("owner_status_file")
-                    if owner is not None and owner != identity.file_name:
+                    if not _may_collect(session_id, recipient_session_id, state_root):
                         continue
-                    result, read_error = retained_results.take_result(
-                        root_session_id,
-                        session_id,
-                        identity.file_name,
-                        collector="atk-agents-wait",
-                        state_root=state_root,
-                        stash_path=run_path.with_suffix("") / "results" / f"{session_id}.json",
+                    grant = (
+                        delegation_ownership.lookup(session_id, state_root)
+                        if "transferred" in current_origins.get(session_id, ())
+                        else None
                     )
-
-                    registry_resolved = "status" not in current_origins.get(session_id, set())
-                    if registry_resolved and stranded_roots is None:
-                        stranded_roots = status_reader.ownerless_root_session_ids(root_session_id, state_root)
-                    if result is None and read_error is None and registry_resolved:
-                        result, read_error = owner_lost.take_stranded_result(
-                            session_id,
+                    if grant is not None:
+                        result, read_error, notices = handoff_wait.take_transfer(
+                            grant,
+                            state_root=state_root,
+                            active_route=(root_session_id, identity.file_name),
+                            stash=run_path.with_suffix(""),
+                        )
+                        if read_error is not None:
+                            read_failure = f"移譲したsession {session_id}の終了結果を読めません: {read_error}"
+                            break
+                    else:
+                        owner = owners.get(session_id, {}).get("owner_status_file")
+                        if owner is not None and owner != identity.file_name:
+                            continue
+                        result, read_error = retained_results.take_result(
                             root_session_id,
+                            session_id,
+                            identity.file_name,
                             collector="atk-agents-wait",
                             state_root=state_root,
                             stash_path=run_path.with_suffix("") / "results" / f"{session_id}.json",
-                            roots=stranded_roots,
                         )
-                    if read_error is not None:
-                        read_failure = f"終了時の結果ファイルを読めません（{session_id}）: {read_error}\n本文は未配送です。"
-                        break
-                    notices = notice_inbox.take_notices(
-                        root_session_id,
-                        session_id,
-                        state_root,
-                        recipient_session_id=recipient_session_id,
-                        owner_status_file=identity.file_name,
-                        stash_directory=run_path.with_suffix("") / "notices",
-                    )
-                    if stranded_roots is None:
-                        stranded_roots = status_reader.ownerless_root_session_ids(root_session_id, state_root)
-                    notices.extend(
-                        owner_lost.take_stranded_notices(
-                            session_id,
+
+                        registry_resolved = "status" not in current_origins.get(session_id, set())
+                        if registry_resolved and stranded_roots is None:
+                            stranded_roots = status_reader.ownerless_root_session_ids(root_session_id, state_root)
+                        if result is None and read_error is None and registry_resolved:
+                            result, read_error = owner_lost.take_stranded_result(
+                                session_id,
+                                root_session_id,
+                                collector="atk-agents-wait",
+                                state_root=state_root,
+                                stash_path=run_path.with_suffix("") / "results" / f"{session_id}.json",
+                                roots=stranded_roots,
+                            )
+                        if read_error is not None:
+                            read_failure = f"終了時の結果ファイルを読めません（{session_id}）: {read_error}\n本文は未配送です。"
+                            break
+                        notices = notice_inbox.take_notices(
                             root_session_id,
+                            session_id,
                             state_root,
                             recipient_session_id=recipient_session_id,
+                            owner_status_file=identity.file_name,
                             stash_directory=run_path.with_suffix("") / "notices",
-                            roots=stranded_roots,
                         )
-                    )
+                        if stranded_roots is None:
+                            stranded_roots = status_reader.ownerless_root_session_ids(root_session_id, state_root)
+                        notices.extend(
+                            owner_lost.take_stranded_notices(
+                                session_id,
+                                root_session_id,
+                                state_root,
+                                recipient_session_id=recipient_session_id,
+                                stash_directory=run_path.with_suffix("") / "notices",
+                                roots=stranded_roots,
+                            )
+                        )
                     if result is not None:
                         seq = retained_results.stashed_result_turn(run_path.with_suffix("") / "results" / f"{session_id}.json")
                         if seq is not None:
@@ -663,6 +708,7 @@ def _wait_for_result(
                         continuable=continuable,
                         result_turns=result_turns,
                         recipient_session_id=recipient_session_id,
+                        retain_for_handoff=recipient_session_id is not None and is_agent_environment(),
                     )
                 if read_failure is not None:
                     return _publish_wait_result(
