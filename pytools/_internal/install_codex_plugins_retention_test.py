@@ -3,9 +3,11 @@
 
 期待値は「導入中・目標のversion、直近3導入版、
 稼働中のCodexの起動より後に後継が導入されたversion、使用中で移動できないversionは残す」という規則から導く。
+ただし目標より名前の文字列の順で後ろに並ぶversionは、Codexが目標より優先して選ぶため、使用中でなければ残さない。
 導入時刻は各versionの`.codex-plugin/plugin.json`のmtimeとする。
 """
 
+import json
 import os
 import shutil
 import time
@@ -14,14 +16,15 @@ from typing import Any
 
 import pytest
 
-from pytools._internal import claude_plugin_references, codex_processes, install_codex_plugins
-from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
+from pytools._internal import claude_plugin_references, codex_plugin_cache, codex_processes, install_codex_plugins
 from pytools._internal.install_codex_plugins_test_helpers import (
+    _SESSION,
     _installed_state,
     _local_marketplace,
     _recording_success,
     _set_json_responses,
 )
+from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixture as plugin_env_fixture
 
 _DAY = 86400
@@ -95,7 +98,51 @@ def test_keeps_installed_version_while_updating_to_target(plugin_env: Path, monk
     install_codex_plugins.run()
 
     assert current["version"] == "1.2.3"
-    assert _remaining() == {"1.2.2", "1.3.0", "1.4.0", "1.2.3"}
+    # 1.3.0と1.4.0は目標の1.2.3より名前の順で後ろに並び、残すとCodexが目標より優先して選ぶ。  # pyfltr: allow-comment
+    assert _remaining() == {"1.2.2", "1.2.3"}
+
+
+@pytest.mark.parametrize("running", [False, True], ids=["unused", "in-use"])
+def test_removes_version_that_codex_selects_by_name_over_target(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, running: bool
+) -> None:
+    """版の第4成分の桁が繰り上がると、旧版が名前の順で後ろに並び、Codexは導入した版より旧版を選ぶ。 pyfltr: allow-comment
+
+    Codex 0.172.0は版ディレクトリの名前を文字列の順で比べて最大のものを使う（`2.326.0.9995`を`2.326.0.10035`より優先する）。
+    使用中でない旧版は削除して導入した版を選ばせ、使用中なら残して延期を伝える。
+    """
+    target = "2.326.0.10035"
+    (plugin_env / "agent-toolkit-codex/.codex-plugin/plugin.json").write_text(
+        json.dumps({"name": "agent-toolkit", "version": target}), encoding="utf-8"
+    )
+    monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,) if running else ())
+    _version("2.326.0.9995", 1)
+
+    def selected() -> str:
+        return max(path.name for path in _cache().iterdir() if codex_plugin_cache.valid_version_name(path.name))
+
+    def codex_json(args: list[str]) -> dict[str, Any]:
+        return _local_marketplace(plugin_env) if args[1] == "marketplace" else _installed_state(version=selected())
+
+    def command(args: list[str]) -> bool:
+        if args[:2] == ["plugin", "add"]:
+            _version(target, 0)
+            (_cache() / target / "agent_toolkit").mkdir()
+            (_cache() / target / "agent_toolkit/hook.py").write_text("hook", encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(install_codex_plugins, "_codex_json", codex_json)
+    monkeypatch.setattr(install_codex_plugins, "_command", command)
+    monkeypatch.setattr(install_codex_plugins, "_hooks_list", lambda **_kwargs: {"data": []})
+
+    outcome = install_codex_plugins.run()
+
+    assert outcome.deferred is running
+    assert ("2.326.0.9995" in _remaining()) is running
+    assert selected() == ("2.326.0.9995" if running else target)
+    deferral = [notice for notice in outcome.notices if "2.326.0.9995" in notice.message]
+    assert len(deferral) == (1 if running else 0)
+    assert "/hooks" not in [notice.command for notice in outcome.notices]
 
 
 @pytest.mark.parametrize(

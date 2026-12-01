@@ -9,6 +9,7 @@ description: >
 
 # agent-toolkit（Agent Plugins・Claude Code・Codex・Antigravity）
 
+配布するプラグインを編集する担当が、生成物・配布・hook・役割の規約を外さずに変更し、配布先のユーザー環境へ壊れていない版を届けられるようにする。
 `agent-toolkit/`と`agent-basics/`の配布物、`.claude-plugin/marketplace.json`を編集する時の入口である。
 作業の対象は「作業と資料」、状態とログの所在は「内部仕様の索引」から調べる。
 配布物の生成と反映は`.claude/skills/agent-toolkit-edit/references/distribution.md`に従う。

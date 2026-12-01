@@ -51,7 +51,7 @@ review threadは解決状態を持つが、inline commentもreview threadも伴�
 対象リポジトリ配下へ置く案は、監査が成果物を変更するため採用しない。
 private-notesへ置く案は、監査のたびにキュー操作とリモート同期が増えるため採用しない。
 
-知識境界として、記録の有無を判定へ反映する手順は`agent-toolkit/skills/process-wi/references/process-wi-review-audit.md`が持つ。
+知識境界として、記録の有無を判定へ反映する手順は`agent-toolkit/skills/delegate/roles/copilot-review-audit.subagent.md`が持つ。
 全Pull Requestのreviewとreview threadをpagination終端まで取得し、判定済みreviewを除いた結果を構造化して返す。
 未判定reviewと未解決のCopilot由来thread、未判定のDependabotアラートがいずれも0件なら、`process-wi`は高コストの監査担当を起動しない。
 `merge-pr`も対象PRが含まれなければ取得と判定を省く。
@@ -65,7 +65,7 @@ private-notesへ置く案は、監査のたびにキュー操作とリモート�
 目的は判定の妥当性をユーザーと後続のセッションがGitHubのPull Request画面だけで確認できるようにすることである。
 構造の理由は、分類と根拠を保持する主体を、判定を再導出できる索引である`review-audit.json`と、人間向けの基準となる記録であるGitHubの本文へ分けた点にある。
 未解決のreview threadへは`addPullRequestReviewThreadReply`で分類と根拠を返信してから`resolveReviewThread`で解決し、threadを伴わないreview本文へは`gh pr comment`で投稿する。
-知識境界として、書き込みの手順と承認の扱いは`agent-toolkit/skills/process-wi/references/process-wi-review-audit.md`が持つ。
+知識境界として、書き込みの手順と承認の扱いは`agent-toolkit/skills/delegate/roles/copilot-review-audit.subagent.md`が持つ。
 `dismissPullRequestReview`で分類を残す案は、Copilotのreviewが`COMMENTED`状態で到着し、`dismissPullRequestReview`が`COMMENTED`状態を受理しないため採用しない。
 `resolveReviewThread`の`resolutionReason`で分類を保持する案は、読み取り型`PullRequestReviewThread`が`resolutionReason`を返さず、後続のセッションが機械的に取得できないため採用しない。
 

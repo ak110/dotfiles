@@ -1,6 +1,7 @@
 # 配布への反映
 
 `agent-toolkit/`と`agent-basics/`の配布物を変えた時に、生成物をそろえ、配布先に反映した版を確かめる手順書である。
+原本と生成物の食い違いや反映漏れのまま、dotfilesユーザーへ古い版や壊れた版が届くのを防ぐ。
 対象は`.claude-plugin/marketplace.json`の`plugins[]`に載る各プラグインで、判定と更新はプラグインごとに行う。
 本書の「定義元の2ファイル」は、`<プラグインのディレクトリ>/.claude-plugin/plugin.json`と、`.claude-plugin/marketplace.json`の同名のエントリを指す。
 

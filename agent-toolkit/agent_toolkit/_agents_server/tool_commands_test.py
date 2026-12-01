@@ -1,0 +1,150 @@
+# pylint: disable=protected-access
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+import pytest
+from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+
+from agent_toolkit import atk
+from agent_toolkit._agents_server import service_rpc, service_session_control, tool_commands
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._common import delegated_session
+
+_TARGET = {"endpoint": "endpoint", "process": "1:1", "generation": "g1"}
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, respond: Any) -> list[tuple[str, dict[str, Any], float]]:
+    sent: list[tuple[str, dict[str, Any], float]] = []
+    monkeypatch.setattr(GenerationRegistry, "current", lambda _self: _TARGET)
+
+    def request_sync(target: dict[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float) -> Any:
+        assert target == _TARGET
+        sent.append((operation, arguments, timeout))
+        return respond(arguments)
+
+    monkeypatch.setattr(tool_commands.service_rpc, "request_sync", request_sync)
+    return sent
+
+
+@pytest.mark.parametrize(("command", "tool"), list(tool_commands.TOOLS.items()))
+def test_cli_passes_mcp_arguments_and_prints_mcp_result(
+    command: str, tool: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = CallToolResult(content=[TextContent(type="text", text='{"status": "running"}')], structured_content={})
+    sent = _serve(monkeypatch, lambda _arguments: result.model_dump(by_alias=True, exclude_none=True))
+    arguments = {"session_id": "b498ad4e-08cd-40b5-991f-3498c7d702d6", "message": "続けて"}
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", command, "--arguments", json.dumps(arguments)])
+
+    assert capsys.readouterr().out == '{"status": "running"}\n'
+    operation, payload, timeout = sent[0]
+    assert operation == "public_call"
+    assert payload["params"] == {"name": tool, "arguments": arguments}
+    assert payload["caller"]["connection_id"] is None
+    root = pathlib.Path(tool_commands.__file__).resolve().parents[2]
+    assert payload["caller"]["environment"][delegated_session.CALLER_PLUGIN_ROOT_ENV] == str(root)
+    assert payload["caller"]["cwd"] == str(pathlib.Path.cwd())
+    assert timeout == tool_commands._TIMEOUT_SECONDS
+
+
+def test_cli_returns_error_status_for_rejected_tool_result(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+) -> None:
+    rejected = CallToolResult(content=[TextContent(type="text", text="拒否\n次の操作: 確かめる")], is_error=True)
+    _serve(monkeypatch, lambda _arguments: rejected.model_dump(by_alias=True, exclude_none=True))
+    arguments = tmp_path / "kill.json"
+    arguments.write_text('{"session_id": "x", "timeout": 1200}', encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["agents", "kill", "--arguments-file", str(arguments)])
+
+    assert capsys.readouterr().out == "拒否\n次の操作: 確かめる\n"
+
+
+def test_cli_waits_beyond_tool_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = _serve(monkeypatch, lambda _arguments: {"content": []})
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "kill", "--arguments", '{"session_id": "x", "timeout": 1200}'])
+
+    assert sent[0][2] == 1260
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["start", "send_message"])
+async def test_unsent_request_diagnostic_matches_mcp_forwarding(
+    tool: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    error = service_rpc.scope_mismatch(pathlib.Path("/caller"), pathlib.Path("/owner"))
+
+    async def request(*_args: Any, **_kwargs: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(service_session_control.service_rpc, "request", request)
+    params = CallToolRequestParams(name=tool, arguments={})
+    with pytest.raises(service_session_control.ActionableError) as mcp_error:
+        await service_session_control._forward_call(_TARGET, "public_call", params, {})
+
+    def refuse(_arguments: dict[str, Any]) -> Any:
+        raise error
+
+    _serve(monkeypatch, refuse)
+    command = next(name for name, value in tool_commands.TOOLS.items() if value == tool)
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["agents", command, "--arguments", "{}"])
+
+    output = capsys.readouterr().out
+    assert output == mcp_error.value.message + "\n"
+    assert "mcp__agent-toolkit__reconnect_mcp" in output
+
+
+def test_cli_does_not_resend_when_response_is_lost(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def lose(_arguments: dict[str, Any]) -> Any:
+        raise TimeoutError("管理サービスの内部操作が未確定: public_call")
+
+    sent = _serve(monkeypatch, lose)
+
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["agents", "send-message", "--arguments", '{"session_id": "x", "message": "m"}'])
+
+    assert len(sent) == 1
+    assert "成否を確定できません" in capsys.readouterr().err
+
+
+def test_cli_reports_missing_service(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(GenerationRegistry, "current", lambda _self: None)
+
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["agents", "stop", "--arguments", '{"session_id": "x"}'])
+
+    error = capsys.readouterr().err
+    assert "管理サービスが起動していない" in error
+    assert "agent-basics:bugfix" in error
+    assert "MCPサーバーagents_serverへ接続" not in error
+
+
+@pytest.mark.parametrize("value", ['["x"]', "{", None])
+def test_cli_rejects_arguments_that_are_not_json_objects(
+    value: str | None, capsys: pytest.CaptureFixture[str], tmp_path: pathlib.Path
+) -> None:
+    source = ["--arguments-file", "relative.json"] if value is None else ["--arguments", value]
+    argv = ["agents", "stop", *source]
+
+    with pytest.raises(SystemExit, match="2"):
+        atk.main(argv)
+
+    assert "次の操作:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("command", "tool"), list(tool_commands.TOOLS.items()))
+def test_schema_shows_mcp_tool_definition(command: str, tool: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", command, "--schema"])
+
+    definition = json.loads(capsys.readouterr().out)
+    assert definition["name"] == tool
+    assert definition["inputSchema"]["type"] == "object"

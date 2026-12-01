@@ -21,6 +21,8 @@ verifies:
 
 # private-notesのGit同期の網羅検査
 
+このスキルが扱う網羅検査は、private-notesの同期を並行して動かしても、どの実行順序でも更新が失われないことを確かめるためにある。
+
 `agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序を全て列挙して性質を確かめる有界の網羅検査である。
 スレッドの停止・再開と順序の列挙は `pytilpack.modelcheck.ThreadExplorer` が担い、この検査はGit操作の分類と性質の判定を渡す。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。

@@ -354,7 +354,7 @@ def relay_result(
 @mcp.tool(
     name="send_to_user_preflight",
     title="完了報告の事前確認",
-    description="メイン専用。長い完了報告を書く前に引数なしで呼び、未読・未回収を確認する。送信は行わない。",
+    description="メイン専用。長い完了報告を書く前に引数なしで呼び、未読・未回収を確認する。報告が未読の資料や未回収の結果を欠いたまま届くのを防ぐ。送信は行わない。",
     annotations=ToolAnnotations(read_only_hint=True),
 )
 async def send_to_user_preflight(
@@ -367,7 +367,15 @@ async def send_to_user_preflight(
     return {"ready": ready}
 
 
-@mcp.tool(name="send_to_user", title="ユーザー画面への本文表示", annotations=ToolAnnotations(destructive_hint=False))
+@mcp.tool(
+    name="send_to_user",
+    title="ユーザー画面への本文表示",
+    description=(
+        "メイン専用。ターンの途中でもユーザーへ本文を届け、表示を確認できた本文だけを送達済みとして扱えるようにする。"
+        "会話内modが表示を確認した場合だけ成功を返す。表示後の本文は再掲しない。"
+    ),
+    annotations=ToolAnnotations(destructive_hint=False),
+)
 async def send_to_user(
     message: Annotated[str | None, Field(description="表示する日本語のMarkdown本文。body_refとは排他的。")] = None,
     kind: Annotated[
@@ -379,7 +387,6 @@ async def send_to_user(
     ] = None,
     body_ref: Annotated[str | None, Field(description="拒否通知に示されたこの会話の参照。messageとは排他的。")] = None,
 ) -> dict[str, Any]:
-    """メイン専用。会話内modが表示を確認した場合だけ成功を返す。表示後の本文は再掲しない。"""
     caller = runtime_environment.current()
     if _UI_DELEGATED if caller is None else delegated_session.is_delegated(caller.environment):
         raise ValueError("メイン専用ツール。結果本文は委譲元へ最終応答で返せ。")
@@ -486,7 +493,16 @@ async def send_to_user(
     return result
 
 
-@mcp.tool(name="permissions", title="操作権限の状態・要求・取消", annotations=ToolAnnotations(destructive_hint=True))
+@mcp.tool(
+    name="permissions",
+    title="操作権限の状態・要求・取消",
+    description=(
+        "操作の承認をユーザーが決めた範囲に限って準備・引継ぎ・取消し、承認の範囲を超える操作を防ぐ。"
+        "listで入力本文を除く一覧、getとrequest_idで1要求の全文を得る。"
+        "prepare/adopt/revokeは要求の準備・子からの引継ぎ・取消。承認や回答は書き込まない。scopeはonceかcount:N。"
+    ),
+    annotations=ToolAnnotations(destructive_hint=True),
+)
 async def permissions(
     action: Annotated[
         Literal["list", "get", "prepare", "adopt", "revoke"],
@@ -498,7 +514,6 @@ async def permissions(
     ] = None,
     scope: Annotated[str | None, Field(description="prepareで表示する試行範囲。onceまたはcount:N")] = None,
 ) -> dict[str, Any]:
-    """listで入力本文を除く一覧、getとrequest_idで1要求の全文を得る。prepare/adopt/revokeは要求の準備・子からの引継ぎ・取消。承認や回答は書き込まない。scopeはonceかcount:N。"""
     manager = _manager()
     identifier = manager.launcher_session_id()
     if identifier is None:
@@ -540,11 +555,18 @@ async def permissions(
     return {"request": request, "display": display}
 
 
-@mcp.tool(name="compact_conversation", title="会話圧縮の予約", annotations=ToolAnnotations(destructive_hint=False))
+@mcp.tool(
+    name="compact_conversation",
+    title="会話圧縮の予約",
+    description=(
+        "メイン専用。会話圧縮を予約し、文脈の上限で作業が途切れる前に同じ会話を続けられるようにする。"
+        "resumeを指定すると対話画面で圧縮成功後に次のターンを開始する。受付は完了ではない。"
+    ),
+    annotations=ToolAnnotations(destructive_hint=False),
+)
 async def compact_conversation(
     resume: Annotated[bool, Field(description="trueなら圧縮成功後に対話画面の次のターンを開始する")] = False,
 ) -> dict[str, Any]:
-    """メイン専用。会話圧縮を予約する。resumeを指定すると対話画面で圧縮成功後に次のターンを開始する。受付は完了ではない。"""
     return await _ui_request("compact_conversation", {"resume": resume} if resume else {})
 
 
@@ -552,7 +574,7 @@ async def compact_conversation(
     name="apply_runtime_changes",
     title="同一会話への変更反映予約",
     description=(
-        "メイン専用。プラグインの再読込とMCPの再接続を予約する。"
+        "メイン専用。プラグインの再読込とMCPの再接続を予約し、会話を終えずに変更したhook・MCPを同じ会話へ反映する。"
         "受理されたら別の作業を始めず、すぐに現在のターンを終える。反映後の通知で同じ会話の作業に戻る。"
         "受付は反映完了ではない。agents_server再接続で中断した子は既存の復旧経路で再開する。"
     ),

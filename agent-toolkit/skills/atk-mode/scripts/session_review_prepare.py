@@ -35,6 +35,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import send_misdetection, session_record_paths, session_registry, session_review
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._git import command as _git_command
+from session_conversation_arrivals import ARRIVAL_KIND
 from session_review_prepare_candidates import (
     _SIMILAR_RECORD_KINDS,
     _candidate_bodies,
@@ -147,7 +148,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--conversation-digest",
         action="store_true",
-        help="メイン担当の発話だけを話者と本文で示す。会話圧縮後の復元に使う。候補・統計は更新しない。",
+        help="メイン担当の発話と、届いた委譲先の結果、最後の発話より後の操作を示す。会話圧縮後の復元に使う。候補・統計は更新しない。",
     )
     parser.add_argument("--conversation-record", action="append", default=None, help="対象の正規記録ID。複数指定可。")
     parser.add_argument(
@@ -493,6 +494,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
                 "tool-result",
                 "tool-failure",
                 "delegation-request",
+                *((ARRIVAL_KIND,) if args.conversation_digest else ()),
             }
         ]
         comparison = [] if lightweight else _read_jsonl(bundle_dir / "comparison-materials.jsonl")

@@ -1,19 +1,12 @@
 from __future__ import annotations
 
 import collections
-import contextlib
-import json
 import re
 from typing import Any
 
-import session_evidence_execution
-from agent_toolkit._agents_server.wait_summary import WAIT_BODY_END_PREFIX, WAIT_BODY_START_PREFIX
 from agent_toolkit._common import runtime_inserted as _runtime_inserted
-from agent_toolkit._common.json_lines import split_lines
-from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
-from session_evidence_candidates_wi import _ADHOC_SHELL_TOOLS
 from session_evidence_extract import _CollectedRecord
-from session_evidence_tool_calls import _conversation_tool_calls, _record_tool_calls
+from session_evidence_wait import wait_result_events
 
 _RETURN_STATUS_PREFIXES = ("状態:", "status:")
 
@@ -74,84 +67,11 @@ _REPORTED_NONZERO_COUNT = re.compile(
 def _delegate_notice_events(collected: list[_CollectedRecord]) -> list[dict[str, Any]]:
     events = []
     for item in collected:
-        calls = _record_tool_calls(item.records)
-        wait_lines = {
-            call.line
-            for call in calls
-            if call.tool.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1] in _ADHOC_SHELL_TOOLS
-            and any(
-                _is_atk_command(list(simple.words)) and list(simple.words)[1:3] == ["agents", "wait"]
-                for command in session_evidence_execution.command_inputs(call.tool, call.text)
-                for simple in session_evidence_execution.shell_simple_commands(command)
-            )
-            or "agents_server" in call.tool
-            and call.tool.endswith("__wait")
-        }
-        handles: set[tuple[str, int | str]] = set()
-        for event in sorted(_conversation_tool_calls(item.records), key=lambda row: row["line"]):
-            if event.get("kind") == "tool-call":
-                if handles & session_evidence_execution.continuation_handles(event["tool"], event["text"]):
-                    wait_lines.add(event["line"])
-                continue
-            if event.get("kind") != "tool-result" or event.get("input_line") not in wait_lines:
-                continue
-            bodies, resumed = _wait_response_parts(event["text"])
-            handles.update(resumed)
+        for event, bodies in wait_result_events(item.records):
             lines = [line for body in bodies for line in _runtime_inserted.reported_improvement_lines(body)]
             if lines:
                 events.append({**event, "record": item.record_id, "text": "\n".join(dict.fromkeys(lines))})
     return events
-
-
-def _wait_response_parts(value: Any) -> tuple[list[str], set[tuple[str, int | str]]]:
-    bodies: list[str] = []
-    handles: set[tuple[str, int | str]] = set()
-    if isinstance(value, list):
-        children = value
-    elif isinstance(value, dict):
-        notices = value.get("notices")
-        bodies = (
-            [notice["body"] for notice in notices if isinstance(notice, dict) and isinstance(notice.get("body"), str)]
-            if isinstance(notices, list)
-            else []
-        )
-        session = value.get("session_id")
-        if isinstance(session, int) and not isinstance(session, bool):
-            handles.add(("session_id", session))
-        cell = value.get("cell_id")
-        if isinstance(cell, str):
-            handles.add(("cell_id", cell))
-        children = [value[key] for key in ("stdout", "output", "text", "content", "results") if key in value]
-    elif isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            children = []
-            cell_match = re.match(r"^Script running with cell ID (\S+)", value)
-            if cell_match:
-                handles.add(("cell_id", cell_match[1]))
-            active: list[str] | None = None
-            session_text = ""
-            for line in split_lines(value):
-                if line.startswith(WAIT_BODY_START_PREFIX):
-                    active, session_text = [], line.removeprefix(WAIT_BODY_START_PREFIX)
-                elif active is not None and line == f"{WAIT_BODY_END_PREFIX}{session_text}":
-                    bodies.append("\n".join(active))
-                    active = None
-                elif active is not None:
-                    active.append(line)
-                elif line.startswith("{"):
-                    with contextlib.suppress(json.JSONDecodeError):
-                        children.append(json.loads(line))
-        else:
-            return _wait_response_parts(parsed) if not isinstance(parsed, str) else ([], set())
-    else:
-        return [], set()
-    for child in children:
-        child_bodies, child_handles = _wait_response_parts(child)
-        bodies.extend(child_bodies)
-        handles.update(child_handles)
-    return bodies, handles
 
 
 def _is_delegate_return(event: dict[str, Any], *, main_record_id: str = "main") -> bool:

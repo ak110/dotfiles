@@ -29,8 +29,8 @@ def test_agents_help_matches_mcp_and_cli_operations(capsys: pytest.CaptureFixtur
         if keyword.arg == "name" and isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)
     }
     cli = {name.removeprefix("atk agents ") for name, _, _ in _walk_commands() if name.startswith("atk agents ")}
-    assert {"start", "send_message", "kill", "stop"} <= registered - cli
-    assert cli == {"wait", "notify", "list", "show", "logs", "effort"}
+    assert {"start", "send_message", "kill", "stop"} <= registered
+    assert cli == {"wait", "notify", "list", "show", "logs", "effort", "start", "send-message", "kill", "stop"}
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "--help"])
     output = capsys.readouterr()
@@ -296,10 +296,16 @@ def test_subcommand_trailing_options_use_registered_actions(capsys: pytest.Captu
         arguments, target = _required_arguments(parser)
         if any(isinstance(action, argparse._SubParsersAction) for action in target._actions):  # pylint: disable=protected-access
             continue
+        required_exclusive_choices = {
+            id(action)
+            for group in target._mutually_exclusive_groups  # pylint: disable=protected-access
+            if group.required
+            for action in group._group_actions  # pylint: disable=protected-access
+        }
         flags = [
             name
             for action in target._actions  # pylint: disable=protected-access
-            if action.nargs == 0
+            if action.nargs == 0 and id(action) not in required_exclusive_choices
             for name in action.option_strings
             if name.startswith("--") and name != "--help"
         ]

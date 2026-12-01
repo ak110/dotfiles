@@ -11,16 +11,18 @@ import pytest
 
 from pytools._internal import (
     codex_hook_trust,
+    codex_processes,
     install_codex_plugins,
 )
-from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import (
+    _SESSION,
     _hook_entry,
     _installed_state,
     _local_marketplace,
     _recording_success,
     _set_json_responses,
 )
+from pytools._internal.install_codex_plugins_test_helpers import _empty_unused_plugins as _empty_unused_plugins
 from pytools._internal.install_codex_plugins_test_helpers import plugin_env_fixture as plugin_env_fixture
 
 
@@ -214,8 +216,19 @@ def test_plugin_add_registers_shipped_hooks_without_notice(plugin_env: Path, mon
     hook = plugin_env / "agent-toolkit-codex/hooks/hooks.codex.json"
     hook.parent.mkdir()
     hook.write_text("{}", encoding="utf-8")
+    (plugin_env / "agent-toolkit-codex/agent_toolkit").mkdir()
+    (plugin_env / "agent-toolkit-codex/agent_toolkit/hook.py").write_text("hook", encoding="utf-8")
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state(version="1.2.2"), _installed_state()])
-    monkeypatch.setattr(install_codex_plugins, "_command", _recording_success([], daemon_running=False))
+    record = _recording_success([], daemon_running=False)
+    cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
+
+    def command(args: list[str]) -> bool:
+        if args[:2] == ["plugin", "add"]:
+            shutil.rmtree(cache)
+            shutil.copytree(plugin_env / "agent-toolkit-codex", cache)
+        return record(args)
+
+    monkeypatch.setattr(install_codex_plugins, "_command", command)
     seen = []
 
     def list_hooks(*, registration=None):
@@ -228,28 +241,31 @@ def test_plugin_add_registers_shipped_hooks_without_notice(plugin_env: Path, mon
 
     assert outcome.changed and not outcome.notices
     assert len(seen) == 1
-    plugin, cache, fingerprint = seen[0]
+    plugin, registered_cache, fingerprint = seen[0]
     assert plugin == "agent-toolkit@ak110-dotfiles"
-    assert cache == install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
-    assert fingerprint.startswith("sha256:")
+    assert registered_cache == cache
+    assert fingerprint == codex_hook_trust.bundle_hash(cache)
 
 
 @pytest.mark.parametrize(
-    ("retained_version", "retained_trusted", "expect_registration", "expect_notice"),
+    ("retained_version", "running", "expect_registration", "expect_notice"),
     [
-        pytest.param("1.2.2", True, True, False, id="upgrade"),
-        pytest.param("1.2.4", True, False, False, id="retained-newer-version"),
-        pytest.param("1.2.4", False, False, True, id="retained-newer-version-needs-trust"),
+        pytest.param("1.2.2", False, True, None, id="upgrade"),
+        # Codexは名前の順で後ろの版を選ぶため、使用中でなければ削除して導入した版を信頼する。  # pyfltr: allow-comment
+        pytest.param("1.2.4", False, True, None, id="retained-later-name-unused"),
+        # 使用中で残した版をCodexが選ぶ間は、導入した版の信頼も`/hooks`の案内も出さず、延期を伝える。  # pyfltr: allow-comment
+        pytest.param("1.2.4", True, False, "deferred", id="retained-later-name-in-use"),
     ],
 )
 def test_plugin_add_registers_only_hooks_that_remain_active(
     plugin_env: Path,
     monkeypatch: pytest.MonkeyPatch,
     retained_version: str,
-    retained_trusted: bool,
+    running: bool,
     expect_registration: bool,
-    expect_notice: bool,
+    expect_notice: str | None,
 ) -> None:
+    monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,) if running else ())
     plugin_id = "agent-toolkit@ak110-dotfiles"
     hook_path = "hooks/hooks.codex.json"
     cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit"
@@ -277,7 +293,7 @@ def test_plugin_add_registers_only_hooks_that_remain_active(
         fingerprint = codex_hook_trust.bundle_hash(active)
         assert fingerprint is not None
         declaration = "sha256:" + "1" * 64
-        trusted = active.name == retained_version and retained_trusted
+        trusted = False
         key = f"{plugin_id}:{hook_path}:SessionStart:0:0"
         entry = _hook_entry(
             key=key,
@@ -298,9 +314,65 @@ def test_plugin_add_registers_only_hooks_that_remain_active(
     outcome = install_codex_plugins.run()
 
     assert outcome.changed and outcome.failure is None
-    assert (cache / retained_version / hook_path).is_file()
+    assert (cache / retained_version / hook_path).is_file() is (retained_version < "1.2.3" or running)
     assert bool(registered) is expect_registration
-    assert [notice.command for notice in outcome.notices] == (["/hooks"] if expect_notice else [])
+    assert outcome.deferred is (expect_notice == "deferred")
+    assert [notice.command for notice in outcome.notices] == ([None] if expect_notice == "deferred" else [])
+
+
+@pytest.mark.parametrize("same_content", [True, False], ids=["same-content", "changed-content"])
+def test_same_version_trusts_hooks_including_launch_cache(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, same_content: bool
+) -> None:
+    """版が変わらない実行でも、配布元と同じ内容の導入済み実体なら、uvの専用キャッシュを含めて信頼する。 pyfltr: allow-comment
+
+    hookとMCPの初回起動は配布rootの直下に専用キャッシュを作り、Codexはそれも内容ハッシュへ含めるため、
+    信頼の後に作られるとhookは変更済みとなって動かない。信頼の前にキャッシュを作り、作った後の内容で信頼する。
+    配布元と内容が異なる実体は信頼せず、`/hooks`を案内する。
+    """
+    plugin_id = "agent-toolkit@ak110-dotfiles"
+    hook_path = "hooks/hooks.codex.json"
+    cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
+    source = plugin_env / "agent-toolkit-codex"
+    (source / "hooks").mkdir()
+    (source / hook_path).write_text("{}", encoding="utf-8")
+    (source / "agent_toolkit").mkdir()
+    (source / "agent_toolkit/hook.py").write_text("hook" if same_content else "changed", encoding="utf-8")
+    shutil.copytree(source / "hooks", cache / "hooks")
+    shutil.copytree(source / ".codex-plugin", cache / ".codex-plugin")
+    (cache / ".launch-uv-cache").mkdir()
+    (cache / ".launch-uv-cache/first").write_text("first launch", encoding="utf-8")
+    prepared: list[Path] = []
+
+    def prepare(path: Path) -> None:
+        prepared.append(path)
+        (path / ".launch-uv-cache/hook-launch").write_text("hook launch", encoding="utf-8")
+
+    monkeypatch.setattr(codex_hook_trust, "prepare_launch_cache", prepare)
+    _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
+    registered: dict[str, dict[str, str]] = {}
+
+    def list_hooks(*, registration: tuple[str, Path, str] | None = None) -> dict[str, Any]:
+        entry = _hook_entry(
+            key=f"{plugin_id}:{hook_path}:SessionStart:0:0",
+            sourcePath=str(cache / hook_path),
+            currentHash=f"sha256:{'1' * 64}/{codex_hook_trust.bundle_hash(cache)}",
+            trustStatus="modified",
+        )
+        listing = {"data": [{"hooks": [entry]}]}
+        updates = codex_hook_trust.approval_updates(listing, *registration) if registration else None
+        if updates:
+            registered.update(updates)
+            return {"data": []}
+        return listing
+
+    monkeypatch.setattr(install_codex_plugins, "_hooks_list", list_hooks)
+
+    outcome = install_codex_plugins.run()
+
+    assert prepared == ([cache] if same_content else [])
+    assert bool(registered) is same_content
+    assert [notice.command for notice in outcome.notices] == ([] if same_content else ["/hooks"])
 
 
 __all__ = ["plugin_env_fixture"]
