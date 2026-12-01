@@ -72,6 +72,7 @@ pyfltrは通常、下の箇条書きのとおりプロジェクトのCLIで起�
 後の工程は、実効設定と解決先のツールが同じことを確かめた後で `atk run-script verify-command -- --reuse <record_path> -- <argv...>` を使う。
 同じクリーンなHEAD・作業ツリー・argv・実行条件・検証入力の成功だけを再利用し、受理時は `reused_from` を返す。
 条件が違えば通常どおり実行する。
+組み込みの`git diff --check`（引数がHEADか完全OIDだけの形）は共有の実行枠を取らずに実行し、再利用の対象にしない。
 Gitで除外された単独ファイルと実行ファイルを照合する。
 条件を確定できない除外ディレクトリや外部入力がある場合は、再利用せず検証する。
 レーン統合へは同じargvと記録の組をmanifestの `verification` と `verification_records` へ渡す。

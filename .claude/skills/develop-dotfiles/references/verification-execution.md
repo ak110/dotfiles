@@ -13,6 +13,7 @@
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
 | `--collect-only`のpytest | 使わない |
+| `verify-command`と統合の検証の`git diff --check`（引数がHEADか完全OIDだけの形） | 使わない |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。

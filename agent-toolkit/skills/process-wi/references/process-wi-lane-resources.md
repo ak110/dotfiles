@@ -24,6 +24,7 @@
 レーンは専用worktreeの単一の書き込み担当（単一writer）と実行レビューの体制を保つ。
 レーン内の分担は`agent-toolkit:process-wi/references/implementation.md`「レーン内の分担」に従い、書き込み先と一体の生成物を担当ごとに分ける。
 主作業ツリーへの書き込みは、`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」の条件と`atk lane integrate`の排他で直列化する。
+公開担当が採番と生成物の同期に使う準備用worktreeは公開担当が所有する単一writerの資源であり、選定のレーン数に数えず、その統合も同じ排他で直列化する。
 
 ## レーン資源の作成・再利用・回収
 

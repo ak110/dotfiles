@@ -139,9 +139,13 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
 4. 統合先がレーンのHEADの祖先なら、同じ検証と固有の受理を満たしてからfast-forwardする（`verification`を空にする場合も、両方の成功を同じ入力の証拠で検収する）。
    分岐している場合は、レーンworktreeで最新の統合先を通常のmergeで取り込み、既存の実装のOIDを保つ。
    mergeと検証は統合先の排他の外で行い、短い排他の中で準備時の統合先HEADとの一致を確かめてffする。
+   別の作業ツリーで組んで検収した合成候補は、`--candidate-record <候補の所有登録>`を加えて統合する。
+   候補の登録は同じ所有session・リポジトリ・統合先branchのもので、候補はレーンのHEADと統合先を祖先に持ち、現在のHEADが`--reviewed-head`と一致する必要がある。
 5. 統合先が進んだ場合は変更されずに`target_advanced`と終了1が返るので、現在のHEADを`--reviewed-head`へ渡し、`--restart-review`で追加のmergeと検証へ戻る。
    競合した場合と検証が失敗した場合は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「mergeの競合」「統合後の変更範囲の検証の失敗」へ進む。
 6. Git統合の後は、同じ入力で未完了の計画の保存、WIの終了、選定の更新だけを再開し、未完了の最終化のargvだけを補う場合は`--amend-finalization`を使う。
+   Git統合の後に選定とmanifestへ未処置の追加WIの行（`commands`が空）が加わっても、処置済みの集合と操作が変わらなければ前回の最終化入力で再開でき、別の所有登録は作らない。
+   追加WIは未統合のまま同じ所有登録で後続に残り、成功済みの最終化の操作は繰り返されない。
    通常の統合では旧新のOIDの対応表を作らず、計画と完了済みのWIのIDも更新しない。
    既存の旧方式の途中の記録は`previous_integration`へ保ち、現在の保存済みのHEADを新方式の起点にする。
 
