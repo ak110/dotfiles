@@ -122,7 +122,15 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "実装なしのplans/wisにはno_merge:trueを指定する。"
         ),
     )
-    integrate_parser.add_argument("--no-merge", action="store_true", help="Gitを変更せず計画保存・WI終了だけ行う。")
+    integrate_parser.add_argument(
+        "--no-merge",
+        action="store_true",
+        help=(
+            "Gitを変更せず計画保存・WI終了だけ行う。"
+            "他レーンが統合済みの成果は、実際にレビューしたHEADを--reviewed-headへ渡す"
+            "（レーンの履歴にあり統合先にも含まれていれば現在HEADと異なってよく、manifestのverificationは実行しない）。"
+        ),
+    )
     integrate_parser.add_argument(
         "--restart-review",
         action="store_true",
