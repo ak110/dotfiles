@@ -54,7 +54,8 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
    `model_override=fallback_failure`と`model_override_evidence=phase:<起動した工程名>`を渡す。
    起動者の説明や失敗理由の文字列、5時間上限、期限を確かめられない記録は根拠にならない。
    次の初回起動にはまた工程設定を使う。
-5. `agents_server`では`start`で起動し、サーバーが候補を順に評価する（起動の入力は本スキルの「送信」）。
+5. `agents_server`では`start`で起動し、サーバーが候補を順に評価する。
+   起動の入力は`agent-toolkit:delegate/references/delegation-launch.md`「送信」で確かめる。
    `Agent`ツールで代わりに起動する時は、直前に`atk config get <工程>_model`を1回実行し、候補列の最初の`claude:`候補を使う。
    `[1m]`などの接尾辞を除いて、モデル名を`Agent`の公開スキーマの列挙値へ写す。
    Claudeの候補が無いか列挙値へ写せない場合は、候補を補わず未完了として返す。

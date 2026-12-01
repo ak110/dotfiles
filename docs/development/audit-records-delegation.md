@@ -51,7 +51,7 @@ agents_serverの通常委譲も共通規範を持つ一方、軽量な探索・�
 2026-09-27、Codex CLI 0.157.1の`spawn_agent`公開スキーマで`fork_turns`の`none`、`all`、正の整数文字列と、全履歴forkのモデル・reasoning effort継承を確認した。
 再検証は現行ホストのツールスキーマを取得し、`fork_turns`と上書き引数の相互制約を確かめる。
 
-## agent-toolkit/skills/delegate/SKILL.md：会話を引き継ぐ委譲：2026年9月27日
+## agent-toolkit/skills/delegate/references/delegation-launch.md：会話を引き継ぐ委譲：2026年9月27日
 
 2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>「Fork the current conversation」で、forkが親の会話履歴、モデルおよびツールを引き継ぎ、背景の再説明を減らす場面と同じ起点から複数案を試す場面に適することを確認した。
 Codex CLI 0.157.1の`spawn_agent`公開スキーマでは`fork_turns="all"`が全履歴を渡し、モデルとeffortの上書きを受け付けない。
@@ -62,7 +62,7 @@ Codex CLI 0.157.1の`spawn_agent`公開スキーマでは`fork_turns="all"`が�
 本項は軽量モデルへreasoning effort `max`を割り当てた大きな作業で自動コンパクションが10回発生し、所要時間が大幅に伸びた観測に基づく（2026年8月、ユーザーからの報告）。
 再検証は同じ組み合わせで同規模の作業を1件実行し、自動コンパクションの発生回数を観測することによる。
 
-## agent-toolkit/skills/delegate/SKILL.md：実行手段：2026年9月27日
+## agent-toolkit/skills/delegate/references/delegation-launch.md：実行手段：2026年9月27日
 
 2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>で`Agent`の`fork`型を確認した。
 Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略または`"all"`の全履歴forkを示す。

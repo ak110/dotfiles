@@ -57,7 +57,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             ],
         ),
         ("工程別モデル", "models", ["execute_model", "codex_fast_mode", "agents_concurrency"]),
-        ("接続・資格情報", "connections", ["payg_weekly_budget_usd", "claude_credits_env", "codex_credits_provider"]),
+        ("接続・資格情報", "connections", ["claude_payg_weekly_budget_usd", "claude_credits_env", "codex_credits_provider"]),
     ):
         if mobile:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -72,6 +72,29 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
         "weekly_research_x_api",
         "weekly_research_x_env",
     }
+
+
+@pytest.mark.cpu_limit(1.5, reason="実ブラウザーで工程別モデルの並びと別枠の配置を確かめる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_stage_models_are_listed_top_down_apart_from_fast_mode(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="工程別モデル", exact=True).click()
+    models = page.locator('[data-scope="host"][data-group="models"]')
+    await playwright.async_api.expect(models.locator('[data-setting="write_model"]')).to_be_visible()
+    assert await models.locator("[data-setting]").evaluate_all("rows => rows.map(row => row.dataset.setting)") == [
+        "cli_model",
+        "orchestrate_model",
+        "execute_model",
+        "review_model",
+        "review_fast_model",
+        "chores_model",
+        "chores_fast_model",
+        "write_model",
+    ]
+    options = page.locator('#settings-group-models [data-scope="host"][data-group="model_options"]')
+    await playwright.async_api.expect(options.locator('[data-setting="codex_fast_mode"]')).to_be_visible()
+    await playwright.async_api.expect(options.locator('[data-setting="agents_concurrency"]')).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
