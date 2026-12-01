@@ -182,7 +182,7 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
 
 @pytest.mark.cpu_limit(1.5, reason="設定の複数操作を隔離した実サーバーとブラウザーで確かめる（途中までのCPU実測0.719秒）。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_temporary_preset_repository_and_array_operations(
+async def test_settings_temporary_repository_and_array_operations(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -234,14 +234,38 @@ async def test_settings_temporary_preset_repository_and_array_operations(
     await temporary.get_by_role("button", name="一時指定を全解除").click()
     await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("自動判定")
 
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_settings_engine_order_shows_reordered_candidates_and_applies(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/settings")
+    nav = page.get_by_role("navigation", name="設定の分類")
     await nav.get_by_text("工程別モデル", exact=True).click()
-    preset = page.locator('[data-preset="claude-primary"]')
-    await _open_setting(preset)
-    await preset.get_by_role("button", name="適用").click()
-    await playwright.async_api.expect(preset.get_by_role("status")).to_have_text("保存しました。")
+    engine_order = page.locator('[data-engine-order="claude-primary"]')
+    await _open_setting(engine_order)
+    execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')
+    before, after = execute_row.locator("td").nth(0), execute_row.locator("td").nth(1)
+    current = config_settings.MODEL_DEFAULTS["execute_model"].split(",")
+    await playwright.async_api.expect(before.locator("li")).to_have_text(current)
+    await playwright.async_api.expect(after.locator("li")).to_have_text(list(reversed(current)))
+    await playwright.async_api.expect(after.locator(".engine-order-first")).to_have_text(current[-1])
+    await playwright.async_api.expect(after).to_have_class("engine-order-changed")
+    cli_row = engine_order.locator('tr[data-engine-order-key="cli_model"]')
+    await playwright.async_api.expect(cli_row.locator("td.engine-order-changed")).to_have_count(0)
+    await engine_order.get_by_role("button", name="適用").click()
+    await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("保存しました。")
     assert all(
-        config_settings.load_config()[name] == value for name, value in config_settings.PRESET_MODELS["claude-primary"].items()
+        config_settings.load_config()[name] == value
+        for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
     )
+    # 適用後は今の列が保存値へ追従し、先頭が変わる行の印が消える。  pyfltr: allow-comment
+    await playwright.async_api.expect(before.locator("li")).to_have_text(list(reversed(current)))
+    await playwright.async_api.expect(engine_order.locator("td.engine-order-changed")).to_have_count(0)
 
 
 @pytest.mark.asyncio(loop_scope="session")

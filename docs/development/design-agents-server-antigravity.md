@@ -10,7 +10,7 @@
 [公式FAQ](https://antigravity.google/docs/faq)と[CLI認証の説明](https://antigravity.google/docs/install?tab=cli)（2026年11月22日確認）は、個人プランの第三者ラッパーとGemini APIへの直接認証を区別する。
 個別のラッパーに対する承認とは扱わない。
 
-工程別モデル設定とpresetへは加えない。
+工程別モデル設定とエンジン順へは加えない。
 Antigravity CLIは日本語の技術文書の推敲だけを担い、Claude CodeとCodexと同格の常用engineとして扱わないためである。
 委譲先が失敗で終了した場合は、共通の`cli_turn.py`から継承する`unavailable_reason`が標準エラー出力か失敗の本文を除外理由として返し、記録した除外理由は全てそのengineを除外する根拠になる。
 

@@ -44,9 +44,9 @@ MODEL_DEFAULTS = {
     "write_model": "agy:gemini-4-neon/medium",
 }
 
-PRESET_MODEL_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
+ENGINE_ORDER_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
 
-PRESET_ENGINE_PREFERENCE: dict[str, dict[str, str]] = {
+ENGINE_ORDERS: dict[str, dict[str, str]] = {
     "codex-balanced": {
         "cli_model": "claude",
         "orchestrate_model": "codex",
@@ -103,17 +103,17 @@ def reorder_candidates_for_engine(candidates: str, preferred_engine: str) -> str
     return ",".join([*preferred, *others])
 
 
-def preset_models(preset: str, current: Mapping[str, str] | None = None) -> dict[str, str]:
-    preferences = PRESET_ENGINE_PREFERENCE[preset]
+def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> dict[str, str]:
+    preferences = ENGINE_ORDERS[name]
     base = MODEL_DEFAULTS if current is None else current
     return {
         key: reorder_candidates_for_engine(base.get(key, MODEL_DEFAULTS[key]), engine) for key, engine in preferences.items()
     }
 
 
-PRESET_MODELS: dict[str, dict[str, str]] = {preset: preset_models(preset) for preset in PRESET_ENGINE_PREFERENCE}
+ENGINE_ORDER_MODELS: dict[str, dict[str, str]] = {name: engine_order_models(name) for name in ENGINE_ORDERS}
 
-APPLY_PRESET_SHOW = "show"
+ENGINE_ORDER_SHOW = "show"
 
 # IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を
 # 未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。
