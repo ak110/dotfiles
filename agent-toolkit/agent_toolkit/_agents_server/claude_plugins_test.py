@@ -10,13 +10,14 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
 
 from agent_toolkit._agents_server import claude_plugins, plugin_root
+from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._testing.agents_server_support import ManualObserver
 
 
@@ -223,6 +224,8 @@ async def test_copy_failure_preserves_previous_input(
     client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock()))
     async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
         mirror = Path(options["plugins"][0]["path"])
+        # 内容が変わらない通知は複製しないため、導入元を更新して複製へ進ませる。  # pyfltr: allow-comment
+        (root / "skills/content.md").write_text("更新後", encoding="utf-8")
         reloader.mark_changed()
         generations = tuple(mirror.parent.glob("generation-*"))
         copytree = claude_plugins.shutil.copytree
@@ -417,6 +420,49 @@ async def test_successful_reload_confirms_updated_input(tmp_path: Path, inventor
         assert not (mirror.parent / "previous").exists()
         assert not reloader.dirty
         client._query._send_control_request.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_unchanged_input_reloads_without_copying(
+    tmp_path: Path, inventory: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """導入元の内容が変わらない変更通知では複製と世代の追加を省き、CLIへの再読み込みの指示だけを送る。  pyfltr: allow-comment"""
+    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
+    inventory.items = [_installed(root)]
+    options = _options(tmp_path, root)
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        mirror = Path(options["plugins"][0]["path"])
+        initial_resource = reloader.resource_root
+        generations = sorted(mirror.parent.glob("generation-*"))
+        copies: list[Path] = []
+        copytree = claude_plugins.shutil.copytree
+
+        def counted(from_path: Path, target: Path, *args: Any, **kwargs: Any) -> Any:
+            copies.append(Path(from_path))
+            return copytree(from_path, target, *args, **kwargs)
+
+        monkeypatch.setattr(claude_plugins.shutil, "copytree", counted)
+        client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock(return_value=_response(mirror))))
+        trigger = tmp_path / "settings.json"
+        reloader.mark_changed(trigger)
+        reloader.request_reload()
+        session = cast(SessionState, SimpleNamespace(session_id="s1", cli_turn_state="idle", terminal=False))
+        with caplog.at_level("INFO", logger="agent-toolkit.agents-server.claude"):
+            await reloader.reload_if_idle(client, session)
+        client._query._send_control_request.assert_awaited_once()
+        assert not copies
+        assert reloader.resource_root == initial_resource
+        assert sorted(mirror.parent.glob("generation-*")) == generations
+        assert not reloader.dirty
+        assert f"trigger={trigger}" in caplog.text
+
+        (root / "skills/content.md").write_text("更新後の内容", encoding="utf-8")
+        reloader.mark_changed()
+        await reloader.reload(client)
+        assert copies
+        assert reloader.resource_root != initial_resource
+        assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "更新後の内容"
 
 
 @pytest.mark.parametrize("failure", ["error-count", "version", "missing", "unexpected", "shape"])

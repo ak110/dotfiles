@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -83,6 +84,34 @@ _IN_USE_DIRECTORY = ".in_use"
 """
 
 
+def _tree_fingerprint(source: Path) -> str:
+    """複製の対象になる木の構成と各項目の大きさ・更新時刻から、内容の変化を判定する指紋を作る。  pyfltr: allow-comment
+
+    監視は導入先の木と設定の親ディレクトリを広く見るため、内容の変わらないイベントでも再読み込みを要求する。
+    1回の全量複製はCPUを約0.85秒使い、全sessionが同じイベントで別々に複製するため、
+    複製の前に指紋を比べ、変化が無ければ複製を省く。
+    """
+    digest = hashlib.blake2b(digest_size=16)
+    for directory, subdirectories, files in os.walk(source):
+        subdirectories[:] = sorted(name for name in subdirectories if name not in plugin_root.STABLE_PLUGIN_ROOT_EXCLUDED)
+        base = Path(directory)
+        for name in sorted(files):
+            if name in plugin_root.STABLE_PLUGIN_ROOT_EXCLUDED:
+                continue
+            path = base / name
+            status = path.lstat()
+            target = os.readlink(path) if path.is_symlink() else ""
+            digest.update(
+                f"{path.relative_to(source).as_posix()}\0{status.st_mode}\0{status.st_size}\0{status.st_mtime_ns}\0{target}\n".encode(
+                    "utf-8", "surrogateescape"
+                )
+            )
+        for name in subdirectories:
+            if (base / name).is_symlink():
+                digest.update(f"{(base / name).relative_to(source).as_posix()}\0->{os.readlink(base / name)}\n".encode())
+    return f"{source}:{digest.hexdigest()}"
+
+
 _WatchKey = tuple[Path, bool]
 """監視先のパスと再帰指定の組。"""
 
@@ -141,8 +170,8 @@ class _Changes(FileSystemEventHandler):
         if destination := getattr(event, "dest_path", ""):
             paths.append(Path(os.fsdecode(destination)))
         for owner in self.owners:
-            if any(owner.matches(path) for path in paths):
-                owner.loop.call_soon_threadsafe(owner.mark_changed)
+            if matched := next((path for path in paths if owner.matches(path)), None):
+                owner.loop.call_soon_threadsafe(owner.mark_changed, matched)
 
 
 class _SharedWatch:
@@ -260,6 +289,8 @@ class ClaudePluginReloader:
         self._source: Path | None = None
         self._versioned = False
         self._reload_pending = False
+        self._staged_fingerprint: str | None = None
+        self._trigger: Path | None = None
         self.updated = False
         # 導入一覧の取得で回収を確認できなかった停止結果。接続の所有タスクが後始末で引き取り、`retry`で再試行する。
         # 子孫・生成停止の未確認理由・直接の子の回収待ちを個別に写さず、停止結果ごと渡して所有状態の欠落を防ぐ。
@@ -311,9 +342,12 @@ class ClaudePluginReloader:
         if self._versioned:
             self._area = managed_temp.create_output_temp("claude-plugin-input")
             self._mirror = self._area / "agent-toolkit"
+            assert source is not None
+            fingerprint = _tree_fingerprint(source)
             staged = self._stage(source)
             self._switch(staged)
             self.resource_root = staged
+            self._staged_fingerprint = fingerprint
             assert self._toolkit_index is not None
             plugins = [dict(item) for item in self.options["plugins"]]
             plugins[self._toolkit_index]["path"] = str(self._mirror)
@@ -336,8 +370,10 @@ class ClaudePluginReloader:
             except TimeoutError:
                 return
 
-    def mark_changed(self) -> None:
+    def mark_changed(self, path: Path | None = None) -> None:
         if not self._closed and self._watch_keys is not None:
+            if self._trigger is None:
+                self._trigger = path
             self._generation += 1
             self._changed.set()
 
@@ -352,6 +388,7 @@ class ClaudePluginReloader:
         ):
             return
         self._reload_pending = False
+        trigger, self._trigger = self._trigger, None
         try:
             await self.reload(client)
         except _PluginCleanupError:
@@ -367,7 +404,7 @@ class ClaudePluginReloader:
                 session.session_id,
             )
         else:
-            _LOG.info("claude_plugins_reloaded session_id=%s", session.session_id)
+            _LOG.info("claude_plugins_reloaded session_id=%s trigger=%s", session.session_id, trigger)
 
     def matches(self, path: Path) -> bool:
         if any(part in plugin_root.STABLE_PLUGIN_ROOT_EXCLUDED or part == _IN_USE_DIRECTORY for part in path.parts):
@@ -577,8 +614,13 @@ class ClaudePluginReloader:
         installed = await run_file_operation(self._inventory)
         source = self._select_source(installed)
         staged: Path | None = None
+        fingerprint: str | None = None
         try:
             if self._mirror is not None:
+                assert source is not None
+                # 複製の前に取り、複製中の変更は次の比較で検出させる。  # pyfltr: allow-comment
+                fingerprint = await run_file_operation(_tree_fingerprint, source)
+            if fingerprint is not None and fingerprint != self._staged_fingerprint:
                 staged = await run_file_operation(self._stage, source)
                 await run_file_operation(self._switch, staged)
             expected = await run_file_operation(self._expected_plugins)
@@ -591,7 +633,8 @@ class ClaudePluginReloader:
             raise
         if staged is not None:
             self.resource_root = staged
-        if self._area is not None:
+            self._staged_fingerprint = fingerprint
+            assert self._area is not None
             await run_file_operation(shutil.rmtree, self._area / "previous")
         self._set_watch_paths(installed, source)
         # 監視を無効にした接続では再登録しない。開始時の縮退と同じく、確定済み入力で委譲を続ける契約である。
