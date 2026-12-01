@@ -28,9 +28,7 @@ import sys
 from typing import Any
 
 from agent_toolkit._atk import review_material_history, review_table
-from agent_toolkit._atk.managed_temp import paths as trial_paths
-from agent_toolkit._atk.managed_temp import resources, trial_worktree
-from agent_toolkit._atk.managed_temp.errors import ManagedTempError
+from agent_toolkit._atk.managed_temp import resources
 from agent_toolkit._atk.wi import add_reports, frontmatter, headings, sync
 from agent_toolkit._atk.wi.constants import normalized_wi_type
 from agent_toolkit._common.json_lines import split_lines
@@ -42,7 +40,6 @@ MATERIALS_PATH = pathlib.Path(__file__).resolve().with_name("review_eval_materia
 _ISSUE_COLUMN = 3
 _LOCATION_COLUMN = 2
 _DRAFT_BODY_INPUTS = ("原稿", "要求原本")
-_TRIAL_ID_FILE = "trial-worktree-id"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -227,6 +224,10 @@ def _git(repo: pathlib.Path, *args: str) -> str:
             f"リポジトリ{str(repo)!r}が指定commitを含むかを確かめ、必要ならそのリポジトリでfetchして再実行する"
         )
     return result.stdout.strip()
+
+
+def _remove_eval_worktree(repo: pathlib.Path, worktree: pathlib.Path) -> None:
+    _run_git(repo, "worktree", "remove", str(worktree)).check_returncode()
 
 
 def _requirements(texts: dict[str, str]) -> dict[str, tuple[int, int]]:
@@ -477,7 +478,6 @@ def _prepare_draft_opening(case_dir: pathlib.Path, params: dict[str, str]) -> No
 
 
 def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], private_notes: pathlib.Path) -> dict[str, Any]:
-    out = trial_paths.contained_target(out)
     declared = case.extra_params or {}
     draft_body = case.role == "wi-draft-review" and declared.get("確認段階", "本文") == "本文"
     if draft_body:
@@ -559,25 +559,32 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
             contract.write_text(contract_text, encoding="utf-8")
             extra_params["review_contract"] = str(contract)
             delivered.append(contract_text)
-    trial = trial_worktree.create(repo, worktree, base=inputs.head, hold=True)
-    try:
-        (case_dir / _TRIAL_ID_FILE).write_text(trial.id + "\n", encoding="ascii")
-        if draft_body:
+    _git(repo, "worktree", "add", "--detach", str(worktree), inputs.head)
+    if draft_body:
+        try:
             _prepare_draft_opening(case_dir, extra_params)
-    except (OSError, ValueError) as error:
-        cleanup = trial_worktree.finish(trial.id, consumed=True, expected_path=worktree)
-        if not cleanup.removed:
-            retry = "最初の失敗を修正し、新しい--outで同じ事例をprepareする"
-            if isinstance(error, ActionableError):
-                retry = error.next_action
-            raise ActionableError(
-                f"{error}\n評価用worktreeを回収できない: {worktree}（{cleanup.reason}）",
-                next_action=(
-                    f"保持された内容を確かめ、試行の使用終了後に{_TRIAL_ID_FILE}のIDで"
-                    f"`atk trial-worktree finish <ID> --consumed`を実行して回収する。その後、{retry}"
-                ),
-            ) from error
-        raise
+        except (OSError, ValueError) as error:
+            try:
+                _remove_eval_worktree(repo, worktree)
+            except (OSError, subprocess.CalledProcessError, UnicodeError) as cleanup_error:
+                retry = (
+                    error.next_action
+                    if isinstance(error, ActionableError)
+                    else "最初の失敗を修正し、新しい--outで同じ事例をprepareする"
+                )
+                detail = (
+                    f"git worktree removeが失敗した（終了コード{cleanup_error.returncode}）"
+                    if isinstance(cleanup_error, subprocess.CalledProcessError)
+                    else str(cleanup_error)
+                )
+                raise ActionableError(
+                    f"{error}\n評価用worktreeを回収できない: {worktree}（{detail}）",
+                    next_action=(
+                        "Gitの起動条件を確かめ、記載したworktreeに変更や未追跡ファイルがあれば保存してから、強制削除せずに回収する。"
+                        f"その後、{retry}"
+                    ),
+                ) from cleanup_error
+            raise
     referenced = sorted(
         {path for text in delivered for path in _TEMPORARY_PATH.findall(text) if not path.startswith(str(case_dir))}
     )
@@ -596,7 +603,7 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
             "missing": [path for path in referenced if not pathlib.Path(path).exists()],
         },
         "start": {"cwd": str(worktree), "subagent_md_path": case.role, "extra_params": extra_params},
-        "cleanup": ["atk", "trial-worktree", "finish", trial.id, "--consumed", "--expected-path", str(worktree)],
+        "cleanup": ["git", "-C", str(repo), "worktree", "remove", str(worktree)],
     }
 
 
@@ -731,13 +738,9 @@ def _cleanup_scored(case: _Case, table: pathlib.Path, *, retain: bool) -> dict[s
     if retain:
         return {"status": "retained", "reason": "後続参照あり。" + _cleanup_retained_environment(worktree)}
     try:
-        trial_id = worktree.with_name(_TRIAL_ID_FILE)
-        if trial_id.exists():
-            cleanup = trial_worktree.finish(trial_id.read_text(encoding="ascii").strip(), consumed=True, expected_path=worktree)
-            return {"status": "removed"} if cleanup.removed else {"status": "retained", "reason": cleanup.reason}
         common = pathlib.Path(_git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir"))
         _git(common, "worktree", "remove", str(worktree))
-    except (OSError, RuntimeError, ValueError) as error:
+    except (OSError, RuntimeError) as error:
         return {"status": "retained", "reason": str(error) + "。" + _cleanup_retained_environment(worktree)}
     return {"status": "removed"}
 
@@ -818,7 +821,7 @@ def main(argv: list[str] | None = None) -> int:
     except ActionableError as error:
         print(f"失敗: {error.message}", file=sys.stderr)
         return 1
-    except (ValueError, RuntimeError, ManagedTempError) as error:
+    except (ValueError, RuntimeError) as error:
         print(f"失敗: {error}", file=sys.stderr)
         return 1
 

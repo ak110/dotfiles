@@ -24,7 +24,6 @@ from agent_toolkit._atk.lane_integration_input import atk_script as _atk_script
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
-from agent_toolkit._atk.managed_temp import trial_worktree as _trial_worktree
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 
@@ -191,9 +190,6 @@ def dispatch(args: argparse.Namespace) -> int:
                 if not only.is_file():
                     raise ValueError(f"指定したレーンの登録が無い: {args.lane}")
             result = _lane_cleanup.cleanup_session(session_id, only=only, retire_integrated=retire or finished_session)
-            if only is None:
-                # レーンの下位担当が残した試行も、同じ終了の機会に試行の判定で回収する。  # pyfltr: allow-comment
-                result["trials"] = _trial_worktree.retry()
             if repo is not None and base is not None and only is None:
                 result["orphans"] = _lane_cleanup.cleanup_orphans(repo, f"refs/heads/{base}", caller)
                 if result.get("result_path"):
