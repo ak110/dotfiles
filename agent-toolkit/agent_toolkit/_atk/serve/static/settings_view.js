@@ -11,14 +11,12 @@ const SETTING_NAMES = {
   codex_payg_provider: "Codexの従量課金の接続先",
   claude_payg_weekly_budget_usd: "Claudeの従量課金APIの週次予算上限（USD）",
   codex_payg_weekly_budget_usd: "Codexの従量課金APIの週次予算上限（USD）",
-  claude_worker_quota_guard: "Claude週次枠ひっ迫時の新規委譲保護",
   claude_code_mode: "対話Claude CodeのCode Mode",
   claude_usage_limit_wait: "Claudeの利用枠の待機条件", codex_usage_limit_wait: "Codexの利用枠の待機条件",
   session_review_auto_start: "会話の振り返りを自動で開始", weekly_research_x_api: "調査で有償のX APIを使用",
   dotfiles_mode: "dotfilesの配布範囲", agents_concurrency: "委譲先の同時実行数",
   serve_port: "待受ポート", serve_host: "待受アドレス", remote_hosts: "接続先ホスト",
-  serve_web_push: "ブラウザーを閉じている間の通知", serve_web_push_details: "通知に含める作業情報",
-  serve_plans_root: "計画の保存先", repositories: "リポジトリの登録",
+  repositories: "リポジトリの登録",
 };
 
 function displayName(names, key) {
