@@ -76,7 +76,7 @@ def _guidance(repo_id: str, edit: str | None) -> str:
 def _orchestrator_guidance(repo_id: str) -> tuple[str, str]:
     return (
         f"{_ORCHESTRATOR_DENIAL}{repo_id}とそのworktreeを直接変更しない。",
-        "編集・検証・統合はレーン担当か統合担当へ、push・リリースは公開担当へ指示してください。"
+        "編集・検証・統合はレーン担当へ、push・リリースは公開担当へ指示してください。"
         "終わったレーンの回収は`atk lane delete`か`git worktree remove`で行えます。",
     )
 
