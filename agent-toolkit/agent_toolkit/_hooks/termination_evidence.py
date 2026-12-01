@@ -55,7 +55,7 @@ __all__ = [
 ]
 
 
-def observe_user(payload_text: str, *, entry_work: str | None = None) -> None:
+def observe_user(payload_text: str, *, named_work: str | None = None) -> None:
     payload = _parse(payload_text)
     if payload is None:
         return
@@ -81,9 +81,8 @@ def observe_user(payload_text: str, *, entry_work: str | None = None) -> None:
             reference = f"input-{data['sequence']}"
         offset = _position(payload)
         _store_input(data, reference, prompt, human=human, offset=offset)
-        if human and entry_work is not None:
-            data["entry_work"] = entry_work
-            data[NAMED_WORK_KEY] = entry_work
+        if human and named_work is not None:
+            data[NAMED_WORK_KEY] = named_work
             path = payload.get("transcript_path")
             if isinstance(path, str) and path:
                 data[NAMED_WORK_ORIGIN_KEY] = {"transcript_path": path, "offset": offset}
@@ -158,8 +157,6 @@ def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, An
                 continue
             record["observed"] = True
             if record["kind"] == "deliverable":
-                if entry_work := record.get("entry_work"):
-                    data["entry_work"] = entry_work
                 known_labels = work.setdefault("deliverables", [])
                 known_labels.extend(label for label in record["labels"] if label not in known_labels)
                 if "repository" in record:

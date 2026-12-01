@@ -135,7 +135,7 @@ def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[
     if tool_name == "Skill" and not codex:
         skill = _started_work(tool_input.get("skill"), tool_input.get("args"))
         if skill is not None:
-            record: dict[str, Any] = {"kind": "deliverable", "labels": [_start_label(skill)], "entry_work": skill}
+            record: dict[str, Any] = {"kind": "deliverable", "labels": [_start_label(skill)]}
             if isinstance(payload.get("cwd"), str) and (repository := _git_root(payload["cwd"])) is not None:
                 record["repository"] = str(repository)
             return [record]

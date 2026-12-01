@@ -219,8 +219,7 @@ def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
 NAMED_WORK_KEY = "named_work"
 """本人が明示の起動で最後に名指しした入口の作業を保持する鍵。
 
-`entry_work`はエージェントによる対象スキルの起動でも上書きされる（`implement`の手順が`add-awi-by-user`を使うなど）。
-本人の名指しだけを根拠に作業を判定する処理はこちらを使う。  pyfltr: allow-comment
+エージェントによる対象スキルの起動（`implement`の手順が`add-awi-by-user`を使うなど）では上書きしない。  pyfltr: allow-comment
 """
 
 
