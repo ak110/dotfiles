@@ -8,8 +8,11 @@ import json
 import logging
 import pathlib
 import stat
+import time
 
 from agent_toolkit._atk import config as toolkit_config
+from agent_toolkit._atk.serve import config as serve_config
+from agent_toolkit._atk.serve import versions as serve_versions
 
 from pytools._internal import common, host_roles, log_format, post_apply_outcome, systemd_user_unit
 
@@ -21,6 +24,13 @@ _LEGACY_SERVICE_UNIT = "claude-plans-viewer.service"
 _LAUNCHER_RELATIVE = pathlib.PurePath(".local") / "bin" / "atk-serve"
 _UNIT_PATH_RELATIVE = pathlib.PurePath(".config") / "systemd" / "user" / _SERVICE_UNIT
 _LEGACY_UNIT_PATH_RELATIVE = pathlib.PurePath(".config") / "systemd" / "user" / _LEGACY_SERVICE_UNIT
+# 再起動後に新しいコードの版を返すまでの待ち上限。uvの環境確認を含む起動に十分な値とする。  # pyfltr: allow-comment
+_IDENTITY_WAIT_SECONDS = 60.0
+_IDENTITY_POLL_SECONDS = 1.0
+_STALE_NEXT_ACTION = (
+    "`systemctl --user status atk-serve.service`と`journalctl --user -u atk-serve.service`で起動の失敗を確かめ、"
+    "直してから`update-dotfiles`を再実行する。"
+)
 
 # ランチャー本文のテンプレート。dotfiles 作業ツリーの agent-toolkit を直接参照し、
 # Claude Code のプラグインキャッシュ配置を前提とせず解決先を1点に定める。
@@ -122,6 +132,20 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     plugin_version = json.loads(plugin_manifest.read_text(encoding="utf-8"))["version"]
 
     unit_content = f"{_UNIT_CONTENT}# agent-toolkit version: {plugin_version}\n"
+    # コードだけが変わる更新はunitにもランチャーにも差分が出ないため、稼働中の版とHEADを比べる。  # pyfltr: allow-comment
+    checkout_revision = serve_versions.startup_revision(dotfiles)
+    address = _serve_address() if checkout_revision is not None else None
+    running_revision = serve_versions.serve_running(*address) if address is not None else None
+    code_changed = running_revision is not None and running_revision != checkout_revision
+    reasons = [
+        reason
+        for reason, needed in (
+            ("ランチャー更新", launcher_changed),
+            ("設定更新", settings_changed),
+            ("コード更新", code_changed),
+        )
+        if needed
+    ]
     try:
         changed = systemd_user_unit.setup(
             unit_path=_unit_path(),
@@ -129,19 +153,49 @@ def run() -> post_apply_outcome.PostApplyOutcome:
             unit_content=unit_content,
             log_tag="atk-serve",
             service_name=_SERVICE_UNIT,
-            restart_needed=launcher_changed or settings_changed,
+            restart_needed=bool(reasons),
+            restart_reason=", ".join(reasons),
             journal_identifier="atk-serve-setup",
         )
     except systemd_user_unit.UserManagerUnavailableError as error:
         # 環境の異常のため、汎用の例外経路ではなく復旧手順を次の操作として返す。
         failure = str(error) if legacy_failure is None else f"{legacy_failure} / {error}"
         return post_apply_outcome.PostApplyOutcome(failure=failure, next_action=error.next_action)
+    stale = None
+    if changed and address is not None and checkout_revision is not None:
+        stale = _wait_for_revision(address, checkout_revision)
+    failures = [failure for failure in (legacy_failure, stale) if failure is not None]
+    next_actions = []
+    if legacy_failure is not None:
+        next_actions.append("`update-dotfiles`を再実行して旧unitの撤去とサービス設定をやり直す。")
+    if stale is not None:
+        next_actions.append(_STALE_NEXT_ACTION)
     return post_apply_outcome.PostApplyOutcome(
         changed=changed,
-        failure=legacy_failure,
-        next_action=(
-            "`update-dotfiles`を再実行して旧unitの撤去とサービス設定をやり直す。" if legacy_failure is not None else None
-        ),
+        failure=" / ".join(failures) if failures else None,
+        next_action=" ".join(next_actions) if next_actions else None,
+    )
+
+
+def _serve_address() -> tuple[str, int] | None:
+    try:
+        config = serve_config.resolve_config()
+    except ValueError, OSError:
+        return None
+    return config.host, config.port
+
+
+def _wait_for_revision(address: tuple[str, int], revision: str) -> str | None:
+    deadline = time.monotonic() + _IDENTITY_WAIT_SECONDS
+    running = serve_versions.serve_running(*address)
+    while running != revision and time.monotonic() < deadline:
+        time.sleep(_IDENTITY_POLL_SECONDS)
+        running = serve_versions.serve_running(*address)
+    if running == revision:
+        return None
+    return (
+        f"atk serveがcheckoutのコードで動いていない（稼働: {running or '取得不能'}、checkout: {revision}、"
+        f"{int(_IDENTITY_WAIT_SECONDS)}秒待った）"
     )
 
 

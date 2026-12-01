@@ -78,7 +78,8 @@ description: >
    先に手動でfast-forwardしない。
    常駐の公開担当は主作業ツリーの同期を統括の直列統合へ引き継ぎ、PR操作とCI検収だけを行う。
    共通CIを再利用した場合も、マージした完全OIDのCI結果を`merge-pr`の手順で確かめる。
-6. `master`へのリリースを確認した公開単位ごとに `update-dotfiles` から稼働中のバージョンの確認まで続ける。
+6. `master`へのリリースを確認した公開単位ごとに、`master`を追うホストでは `update-dotfiles` から稼働中のバージョンの確認まで続ける。
+   developを追うホストはdevelopへのpushごとに反映済み（`agent-toolkit:process-loop`の手順4）のため、稼働中のバージョンの確認だけを行う。
    ホストごとの追跡系統に対応する公開OID・配布物のバージョンを `docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順へ渡す。
    巡回では統括に、交代によるプラグイン・MCPの反映（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）を引き継ぎ、その結果と導入済みの両サービスのバージョンの一致が揃うまで公開完了を返さない。
    反映に失敗したら、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
