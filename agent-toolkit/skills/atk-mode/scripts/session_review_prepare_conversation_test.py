@@ -517,3 +517,151 @@ def test_prepare_keeps_reference_to_fork_context(
     assert "`codex:child:2〜2`" in conversation
     assert "帰属不明のため操作数から除外" in conversation
     assert "`codex:parent`" in conversation
+
+
+def _assistant_text(stamp: str, text: str) -> dict[str, Any]:
+    return {
+        "type": "assistant",
+        "timestamp": stamp,
+        "message": {"role": "assistant", "content": [{"type": "text", "text": text}], "stop_reason": "end_turn"},
+    }
+
+
+def _digest(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], transcript: pathlib.Path) -> str:
+    assert (
+        prepare.main(
+            [
+                "--transcript",
+                str(transcript),
+                "--work-dir",
+                str(_work_dir(tmp_path)),
+                "--conversation-only",
+                "--conversation-digest",
+            ],
+            now=_FIXED_NOW,
+        )
+        == 0
+    )
+    return pathlib.Path(json.loads(capsys.readouterr().out)["conversation_path"]).read_text(encoding="utf-8")
+
+
+def test_digest_after_compaction_shows_arrived_results_and_later_operations(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """委譲先の結果が届いて処理し始めた直後に圧縮された会話でも、要約から到着と処理の進み具合を読み取れる。
+
+    Agentツールの完了報告、バックグラウンドの処理の完了、セッション間の連絡、シェル経由とMCPの`atk agents wait`の
+    各経路の到着が届いた位置に載り、最後のエージェント発話より後の編集が末尾に載る。  pyfltr: allow-comment
+    """
+    stamp = "2026-12-01T05:52:00Z"
+    wait_summary = (
+        "終了: 1件\n"
+        "終了行: session_id=11111111-aaaa label=lane-02-exec-review status=completed agent_message_path=/tmp/r.md\n"
+        "本文開始: session_id=11111111-aaaa\n状態: completed\n未解決の指摘数: 0\n本文終了: session_id=11111111-aaaa\n"
+    )
+    mcp_wait = json.dumps(
+        [{"session_id": "22222222-bbbb", "label": "write-awi", "status": "failed", "agent_message": "原稿を保存できない"}]
+    )
+    entries: list[dict[str, Any]] = [
+        support.timestamped_entry(stamp, "原稿を検収してから保存して"),
+        _assistant_text(stamp, "検収担当へ2回目の判定を頼んだ"),
+        support.claude_call(stamp, "call-wait", "Bash", {"command": "atk agents wait"}),
+        support.claude_result(stamp, "call-wait", wait_summary),
+        support.claude_call(stamp, "call-mcp", "mcp__plugin_agent-toolkit_agents_server__wait", {}),
+        support.claude_result(stamp, "call-mcp", mcp_wait),
+        support.timestamped_entry(
+            stamp,
+            "<task-notification>\n<task-id>bq1</task-id>\n<output-file>/tmp/bq1.output</output-file>\n"
+            '<status>completed</status>\n<summary>Background command "make test" completed (exit code 0)</summary>\n'
+            "</task-notification>",
+        ),
+        support.timestamped_entry(stamp, '<cross-session-message from="peer-1">統合を始めてよい</cross-session-message>'),
+        support.timestamped_entry(
+            stamp,
+            'Another Claude session sent a message:\n<agent-message from="a9f0">\n[Subagent hand-back] The text below is '
+            "the final report of a subagent. The report follows:\n  状態: completed\n  結果: 指摘3件。原稿の2節を直す\n"
+            "</agent-message>",
+        ),
+        support.claude_call(stamp, "call-edit", "Edit", {"file_path": "/repo/draft.md", "old_string": "a", "new_string": "b"}),
+        support.claude_result(stamp, "call-edit", "updated"),
+        {"type": "system", "subtype": "compact_boundary", "timestamp": stamp, "content": "Conversation compacted"},
+    ]
+    transcript = tmp_path / "77777777-1111-4222-8333-444444444446.jsonl"
+    support.write_jsonl(transcript, entries)
+
+    document = _digest(tmp_path, capsys, transcript)
+
+    rows = [line for line in document.splitlines() if line.startswith("- ")]
+    record = f"claude:{transcript.stem}"
+    assert rows[1] == "- エージェント: 検収担当へ2回目の判定を頼んだ"
+    assert rows[2] == (
+        f"- 到着（agents wait）: 11111111-aaaa(lane-02-exec-review) completed 記録位置 {record}:4: "
+        "状態: completed 未解決の指摘数: 0"
+    )
+    assert rows[3] == f"- 到着（agents wait）: 22222222-bbbb(write-awi) failed 記録位置 {record}:6: 原稿を保存できない"
+    assert rows[4].startswith(f"- 到着（task-notification）: bq1 completed 記録位置 {record}:7: Background command")
+    assert rows[4].endswith("出力: /tmp/bq1.output")
+    assert rows[5] == f"- 到着（cross-session-message）: peer-1 連絡 記録位置 {record}:8: 統合を始めてよい"
+    assert rows[6] == f"- 到着（agent hand-back）: a9f0 状態: completed 記録位置 {record}:9: 結果: 指摘3件。原稿の2節を直す"
+    assert document.endswith(
+        "## 最後のエージェント発話より後の操作\n\n"
+        "- Bash atk agents wait\n- mcp__plugin_agent-toolkit_agents_server__wait\n- Edit /repo/draft.md\n"
+    )
+
+
+def test_digest_shows_codex_subagent_notification(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    entries = [
+        support.codex_item(
+            "2026-09-06T12:00:00Z", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "依頼"}]}
+        ),
+        support.codex_item(
+            "2026-09-06T12:00:01Z",
+            {
+                "type": "message",
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": '<subagent_notification>\n{"agent_path":"01a0280f","status":{"completed":"状態: completed"}}',
+                    }
+                ],
+            },
+        ),
+    ]
+    transcript = tmp_path / "rollout-2026-09-06T12-00-00-019900aa-bbbb-7ccc-8ddd-eeeeeeeeeee1.jsonl"
+    support.write_jsonl(transcript, entries)
+
+    document = _digest(tmp_path, capsys, transcript)
+
+    assert "- 到着（subagent_notification）: 01a0280f completed 記録位置 " in document
+    assert document.rstrip().endswith(": 状態: completed")
+
+
+def test_digest_shows_failed_background_task_and_foreground_agent_result(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stamp = "2026-12-01T05:52:00Z"
+    agent_result = support.claude_result(stamp, "call-agent", "検収の結果: 指摘なし")
+    agent_result["toolUseResult"] = {"status": "completed", "agentId": "a77", "summary": "検収の結果: 指摘なし"}
+    entries: list[dict[str, Any]] = [
+        support.timestamped_entry(stamp, "検収して"),
+        _assistant_text(stamp, "検収担当を起動した"),
+        support.claude_call(stamp, "call-agent", "Agent", {"description": "検収", "prompt": "原稿を検収する"}),
+        agent_result,
+        support.timestamped_entry(
+            stamp,
+            "<task-notification>\n<task-id>bq2</task-id>\n<status>failed</status>\n"
+            '<summary>Background command "make test" failed (exit code 2)</summary>\n</task-notification>',
+        ),
+    ]
+    transcript = tmp_path / "77777777-1111-4222-8333-444444444447.jsonl"
+    support.write_jsonl(transcript, entries)
+
+    document = _digest(tmp_path, capsys, transcript)
+
+    record = f"claude:{transcript.stem}"
+    rows = [line for line in document.splitlines() if line.startswith("- 到着")]
+    assert rows == [
+        f"- 到着（Agent）: a77 completed 記録位置 {record}:4: 検収の結果: 指摘なし",
+        f'- 到着（task-notification）: bq2 failed 記録位置 {record}:5: Background command "make test" failed (exit code 2)',
+    ]
