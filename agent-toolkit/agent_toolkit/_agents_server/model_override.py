@@ -22,12 +22,14 @@ from agent_toolkit._common import (
     session_launchers,
     session_record_paths,
     session_registry,
+    state_paths,
     task_documents,
     wi_layout,
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.runtime_inserted import is_runtime_generated, is_runtime_inserted_text, report_lines
 from agent_toolkit._common.transcript import queued_prompt_text
+from agent_toolkit._plan import selection as selection_contract
 
 
 def directive(scope: str, phase: str, model_type: str) -> str:
@@ -144,7 +146,14 @@ def _legacy_wi_model(comment: str, phase: str) -> str | None:
     return values[0] if values and all(value == values[0] for value in values) else None
 
 
-def _assigned_wi(launch: Mapping[str, Any], filename: str, phase: str) -> bool:
+def _assigned_wi(
+    launch: Mapping[str, Any],
+    filename: str,
+    phase: str,
+    ancestry: tuple[str, ...],
+    model_type: str | None,
+    state_root: pathlib.Path | None,
+) -> bool:
     if launch["mode"] not in {"task", "handoff"}:
         return False
     params = launch.get("extra_params") or {}
@@ -159,7 +168,13 @@ def _assigned_wi(launch: Mapping[str, Any], filename: str, phase: str) -> bool:
         if "WI" in bases and (record := params.get("WI記録")):
             scope["WI記録"] = record
         return exec_review_wi_names(scope) == {filename}
-    if document != "exec.subagent.md" or params.get("担当種別") != "レーン担当":
+    if document != "exec.subagent.md":
+        return False
+    if params.get("担当種別") == "実装担当":
+        return params.get("対象WI") == filename and _implementation_assignment_matches(
+            ancestry[0], launch["cwd"], filename, model_type, state_root
+        )
+    if params.get("担当種別") != "レーン担当":
         return False
     selection_file = pathlib.Path(params.get("選定結果の出力先ファイル") or "")
     lane = params.get("レーン識別子")
@@ -169,20 +184,99 @@ def _assigned_wi(launch: Mapping[str, Any], filename: str, phase: str) -> bool:
     return assigned is not None and assigned["lane_wis"] == [filename]
 
 
+def _implementation_assignment_matches(
+    parent: str, cwd: str, filename: str, model_type: str | None, state_root: pathlib.Path | None
+) -> bool:
+    resolution = session_registry.resolve(parent, state_root=state_root)
+    info = resolution.resume_info or resolution.handoff_info
+    if info is None or info.launch_info.task_role != "exec.subagent.md" or pathlib.Path(info.cwd) != pathlib.Path(cwd):
+        return False
+    params = task_documents.task_prompt_inputs(info.launch_info.prompt)
+    if params.get("担当種別") != "レーン担当":
+        return False
+    lane = params.get("レーン識別子", "")
+    record_path = pathlib.Path(params.get("所有登録", ""))
+    selection_path = pathlib.Path(params.get("選定結果の出力先ファイル", ""))
+    lanes = (state_root if state_root is not None else state_paths.state_dir()) / "lanes"
+    if (
+        not lane_records.LANE.fullmatch(lane)
+        or not record_path.is_absolute()
+        or record_path.resolve().parent.parent != lanes.resolve()
+        or record_path.name != f"{lane}.json"
+        or not selection_path.is_absolute()
+    ):
+        return False
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(record, dict)
+        or record.get("lane") != lane
+        or record.get("worktree") != cwd
+        or record.get("selection_file") != str(selection_path)
+        or record.get("teardown_done")
+        or record.get("integration") is not None
+    ):
+        return False
+    selection = yaml.safe_load(selection_path.read_text(encoding="utf-8"))
+    if lane in selection_contract.integrated_lanes(selection):
+        return False
+    rows = [
+        row
+        for row in selection_contract.decisions(selection) or []
+        if isinstance(row, dict) and row.get(selection_contract.WI_KEY) == filename
+    ]
+    if len(rows) != 1 or not selection_contract.lane_owns(rows[0], lane):
+        return False
+    models = rows[0].get(selection_contract.MODEL_TYPES_KEY)
+    return model_type is not None and isinstance(models, dict) and models.get("実装担当") == model_type
+
+
+def _wi_task_filename(params: Mapping[str, Any], label: object) -> str:
+    if params.get("担当種別") == "実装担当":
+        value = params.get("対象WI")
+        return value if isinstance(value, str) else ""
+    return f"{label}.md"
+
+
+def implementation_wi(task: Mapping[str, Any] | None) -> str | None:
+    params = task.get("extra_params") if task is not None else None
+    if not isinstance(params, dict) or params.get("担当種別") != "実装担当":
+        return None
+    filename = _wi_task_filename(params, None)
+    return filename if wi_layout.DATED_NAME.fullmatch(filename) else None
+
+
+def handoff_override(
+    predecessor: SessionState | SessionResumeState,
+    role_type: str | None,
+    model_type: str | None,
+    reason: str | None,
+    evidence: str | None,
+) -> tuple[dict[str, Any] | None, str | None, str | None, bool]:
+    """後任の起動で照合するWIの割当と、上書きの理由・根拠・継承の別を返す。 pyfltr: allow-comment
+
+    前任が本人指定のモデルで起動した`実装担当`なら、引数の指定が無い後任にも同じWIの本人コメントを根拠として引き継ぐ。
+    """
+    wi_task = wi_task_context(predecessor, role_type) if role_type is not None else None
+    inherited_wi = implementation_wi(wi_task) if model_type is None and reason is None and evidence is None else None
+    if inherited_wi is not None:
+        return wi_task, "user_instruction", f"wi:{inherited_wi}", False
+    return wi_task, reason, evidence, model_type is None
+
+
 def wi_task_context(session: SessionState | SessionResumeState, phase: str) -> dict[str, Any] | None:
     document = task_documents.launched_task_document(session.prompt)
     if document is None or phase not in _WI_TASK_PHASES.get(document.name, ()):
         return None
-    filename = f"{session.label}.md"
+    try:
+        params = task_documents.task_prompt_inputs(session.prompt)
+    except ValueError:
+        return None
+    filename = _wi_task_filename(params, session.label)
     if wi_layout.DATED_NAME.fullmatch(filename) is None:
         return None
     # 旧版では成功したWI根拠だけが自由本文と区別できる起動時の記録になる。 pyfltr: allow-comment
     proven = f"モデル設定の上書き: 工程={phase}; 指定値={session.model_type}; 区分=user_instruction; 根拠=wi:{filename}。"
     if session.task_role != document.name and not (session.model_override_record or "").startswith(proven):
-        return None
-    try:
-        params = task_documents.task_prompt_inputs(session.prompt)
-    except ValueError:
         return None
     return {
         "mode": "handoff",
@@ -203,10 +297,12 @@ def wi_reply_matches(session: SessionState | SessionResumeState, phase: str) -> 
         if launcher is None and session_launchers.valid_launcher(session.session_id):
             launcher = session_launchers.read_launcher(registry / f"{session.session_id}.json")
         ancestry = _ancestry(launcher, None)
-        filename = f"{session.label}.md"
+        filename = _wi_task_filename(launch["extra_params"], session.label)
         if not ancestry or (record := _wi_record(filename, session.cwd)) is None:
             return False
-        comment = _assigned_user_comment(record[0], record[1], filename, launch=launch, phase=phase)
+        comment = _assigned_user_comment(
+            record[0], record[1], filename, ancestry, launch=launch, phase=phase, model_type=session.model_type, state_root=None
+        )
         if not comment or (requested := _legacy_wi_model(comment, phase)) is None:
             return False
         identity = (session.engine, session.model, session.effort)
@@ -248,13 +344,21 @@ def _wi_record(filename: str, cwd: str) -> tuple[str, dict[str, Any], str] | Non
 
 
 def _assigned_user_comment(
-    raw: str, metadata: Mapping[str, Any], filename: str, *, launch: Mapping[str, Any], phase: str
+    raw: str,
+    metadata: Mapping[str, Any],
+    filename: str,
+    ancestry: tuple[str, ...],
+    *,
+    launch: Mapping[str, Any],
+    phase: str,
+    model_type: str | None,
+    state_root: pathlib.Path | None,
 ) -> str | None:
     if (
         metadata.get("type") == WI_TYPE_AWI
         and metadata.get("state") == WI_STATE_PROCESSING
-        and pathlib.Path(filename).stem == launch.get("label")
-        and _assigned_wi(launch, filename, phase)
+        and _wi_task_filename(launch.get("extra_params") or {}, launch.get("label")) == filename
+        and _assigned_wi(launch, filename, phase, ancestry, model_type, state_root)
     ):
         return user_comment.extract_user_comment(raw)
     return None
@@ -268,13 +372,16 @@ def _matches_wi(
     launch: Mapping[str, Any],
     phase: str,
     model_type: str,
+    state_root: pathlib.Path | None,
 ) -> bool:
     kind, _, filename = evidence.partition(":")
     if kind not in {"wi", "answer"} or (record := _wi_record(filename, launch["cwd"])) is None:
         return False
     raw, metadata, body = record
     if kind == "wi":
-        comment = _assigned_user_comment(raw, metadata, filename, launch=launch, phase=phase)
+        comment = _assigned_user_comment(
+            raw, metadata, filename, ancestry, launch=launch, phase=phase, model_type=model_type, state_root=state_root
+        )
         return bool(comment and (comment == expected or _legacy_wi_model(comment, phase) == model_type))
     question, marker, answer = body.partition(ANSWER_MARKER)
     return (
@@ -321,6 +428,7 @@ def require(
                 launch=wi_task if wi_task is not None and evidence.startswith("wi:") else launch,
                 phase=phase,
                 model_type=model_type,
+                state_root=state_root,
             )
         ):
             return

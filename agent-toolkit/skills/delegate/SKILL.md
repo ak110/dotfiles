@@ -192,6 +192,8 @@ description: >
 
 1. 起動契約を読み、前提の条件、入力値の決め方、受領と検収の要件に従う。
    入力と担当の手順書の扱いは、起動契約の入力一覧にある注記に従う。
+   入力名・条件付き必須・説明の所在は、相手の`<役割名>.subagent.md`を開かずに得る。
+   要求JSON`{"kind": "inputs", "subagent_md_path": "<役割名>"}`を`atk run-script delegation-prompt -- --input <要求JSONの絶対パス>`へ渡す。
 2. `start`へ、起動契約が定める絶対パスを`cwd`、役割名（例: `add-wi`）を`subagent_md_path`、名前付きの入力を`extra_params`として渡す。
    `mode`は指定せず、`model_type`は起動契約に値の決め方がある時だけ指定する。
    全体作業契約は、起動契約の入力の区間が案内する時だけ`whole_contract_path`へ渡す。

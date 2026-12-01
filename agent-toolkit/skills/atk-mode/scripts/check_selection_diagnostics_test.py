@@ -114,7 +114,6 @@ def test_compound_diagnostics_name_failed_condition(
 _ACTION_CONTRACTS = {
     "broad": ("広すぎる範囲を", "個別パスへ置き換える"),
     "missing-body": ("`atk wi list`", "`WI`をprivate-notesにあるファイル名へ直す"),
-    "model-conflict": ("`担当モデル`の`実装担当`", "1つの値へそろえる", "別のレーンへ割り当てる"),
     "stage-gap": ("`レーンの所要時間`の`段階`", "1から欠番なく連続する値へ直す"),
     "prior-missing": ("段階2以上のレーンの`先行レーン`へ", "前段のレーンを挙げる"),
     "edge-failure": ("診断行が示す条件を直す", "書込重複は両端の`書込対象`", "レーンの`段階`", "根拠を元のWIのfrontmatter"),
@@ -151,10 +150,7 @@ def _next_action_case(case: str, tmp_path: pathlib.Path, notes: pathlib.Path) ->
     _awi(notes, "b.md", "`README.md`を変える。", dependencies=["a.md"])
     second: dict[str, typing.Any] = {"WI": "b.md", "レーン": "lane-01", "書込対象": ["README.md"]}
     costs: list[dict[str, typing.Any]] | None = None
-    if case == "model-conflict":
-        item["担当モデル"] = {"実装担当": "claude:opus/medium"}
-        second["担当モデル"] = {"実装担当": "codex:gpt/medium"}
-    elif case in {"stage-gap", "prior-missing"}:
+    if case in {"stage-gap", "prior-missing"}:
         second["レーン"] = "lane-02"
         if case == "stage-gap":
             costs = [{"レーン": "lane-01"}, {"レーン": "lane-02", "段階": 3, "先行レーン": ["lane-01"]}]
@@ -199,7 +195,6 @@ def _next_action_case(case: str, tmp_path: pathlib.Path, notes: pathlib.Path) ->
         ("broad", ["broad"]),
         ("uncovered-broad", ["broad"]),
         ("missing-body", ["missing-body"]),
-        ("model-conflict", ["model-conflict"]),
         ("stage-gap", ["stage-gap"]),
         ("prior-missing", ["prior-missing"]),
         ("edge-failure", ["edge-failure", "component-link"]),

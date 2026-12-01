@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, resume_waits, tool_descriptions
+from agent_toolkit._agents_server import launch_requests, mcp_tools, result_contract, resume_waits, tool_descriptions
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import session_registry, state_paths, task_documents
@@ -166,9 +166,11 @@ async def test_every_delivery_path_wraps_body_with_sender_label(
 
         payloads = [delivery_payload(value) for value in backend.prompts]
 
-        assert payloads[0] == "起動本文"
+        # 自由本文の初回依頼だけが返却書式の案内を持ち、shellと継続は元のまま届く。 pyfltr: allow-comment
+        guidance = "\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE
+        assert payloads[0] == "起動本文" + guidance
         assert payloads[1:4] == [
-            "探索本文",
+            "探索本文" + guidance,
             tool_descriptions.shell_prompt("make test", "終了状態だけ"),
             "継続本文",
         ]
@@ -189,7 +191,7 @@ async def test_delivery_body_keeps_label_shaped_content_verbatim(
         await manager.start("plan", body, str(tmp_path))
 
         delivered = backend.prompts[0]
-        assert delivery_payload(delivered) == body
+        assert delivery_payload(delivered) == body + "\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE
         assert delivered.count("<agent-toolkit-auto-inserted ") == 1
         assert delivered.count("<atk-auto ") == 2
 

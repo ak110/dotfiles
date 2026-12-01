@@ -6,7 +6,7 @@ import argparse
 import json
 import pathlib
 import sys
-from typing import Literal
+from typing import Any, Literal
 
 import pydantic
 from agent_toolkit._agents_server import launch_requests
@@ -15,8 +15,8 @@ from agent_toolkit._common.next_action import ActionableError
 
 
 class PromptRequest(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra="forbid", strict=True)
-    kind: Literal["initial", "continuation"]
+    model_config = pydantic.ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+    kind: Literal["inputs", "initial", "continuation"]
     subagent_md_path: str | None = None
     session_id: str | None = None
     history_file: str | None = None
@@ -25,7 +25,11 @@ class PromptRequest(pydantic.BaseModel):
     prompt: str | None = None
 
 
-def generate(request: PromptRequest) -> dict[str, str]:
+def generate(request: PromptRequest) -> dict[str, Any]:
+    if request.kind == "inputs":
+        if not request.subagent_md_path or request.model_fields_set - {"kind", "subagent_md_path"}:
+            raise ValueError("入力案内はkindにinputsを指定し、subagent_md_pathへ役割名か役割文書の絶対パスだけを渡す")
+        return {"kind": request.kind, **launch_requests.task_document_inputs(request.subagent_md_path)}
     if request.kind == "initial":
         if not request.subagent_md_path or any((request.session_id, request.history_file, request.instruction, request.prompt)):
             raise ValueError("初回はsubagent_md_pathとextra_paramsだけを指定する")
@@ -70,12 +74,13 @@ def generate(request: PromptRequest) -> dict[str, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            (__doc__ or "")
-            + " 要求JSONはkindをinitialまたはcontinuationにする。initialはsubagent_md_pathと任意のextra_paramsを指定する。"
+            (__doc__ or "") + " 要求JSONのkindはinputs、initial、continuationから選ぶ。"
+            "inputsはsubagent_md_pathに役割名か役割文書の絶対パスを指定し、入力名と説明の契約・節を確認する。"
+            "initialはsubagent_md_pathと任意のextra_paramsを指定する。"
             "continuationはsession_idまたはhistory_fileの一方を指定し、instructionとextra_params、またはpromptを指定する。"
             "session_idとhistory_fileは併用できず、保持済みの役割があるcontinuationへsubagent_md_pathは指定できない。"
             "CI表の検索ではhistory_fileに保存された絶対cwdを使う。cwdを持たないか空の記録は対象作業ツリーから呼び出す。"
-            "生成結果は起動せず、startまたは既存の委譲手段へ渡す本文だけを返す。"
+            "このCLIは委譲先を起動しない。initialとcontinuationはstartまたは既存の委譲手段へ渡す本文を返す。"
         )
     )
     parser.add_argument("--input", type=pathlib.Path, metavar="PATH", required=True, help="要求JSONの絶対パス")

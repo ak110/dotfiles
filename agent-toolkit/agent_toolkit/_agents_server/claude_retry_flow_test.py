@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from claude_agent_sdk._internal.message_parser import parse_message
 
-from agent_toolkit._agents_server import claude, manager, state
+from agent_toolkit._agents_server import claude, manager, result_contract, state
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import host_homes
 from agent_toolkit._testing import late_descendant
@@ -263,7 +263,11 @@ async def test_weekly_api_resume_retains_request_followup_and_completed_work(
             await super().query(prompt)
             self.history.append(prompt)
             if self.api_connection:
-                body = "状態: completed\n" + "\n".join(self.restored_history) + "\n残作業の索引を作成した"
+                # 初回依頼の末尾の返却書式の案内は返却形式の行を含むため、模擬の返答へ写さない。 pyfltr: allow-comment
+                restored = (
+                    entry.replace(result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE, "") for entry in self.restored_history
+                )
+                body = "状態: completed\n" + "\n".join(restored) + "\n残作業の索引を作成した"
                 self.messages.put_nowait(AssistantMessage(body))
                 self.messages.put_nowait(ResultMessage(body))
 
