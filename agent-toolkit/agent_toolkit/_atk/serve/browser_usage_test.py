@@ -1,10 +1,13 @@
 import asyncio
+import contextlib
 import datetime
 import json
+import os
 import pathlib
 import re
 import threading
 import time
+from collections.abc import Generator
 from typing import Literal
 
 import playwright.async_api
@@ -97,6 +100,21 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     await expect(page).to_have_url(screen_harness.base_url + "/usage")
 
 
+@contextlib.contextmanager
+def _process_timezone(name: str) -> Generator[None]:
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = name
+    time.tzset()
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous
+        time.tzset()
+
+
 @pytest.mark.parametrize("failure_context", ["current", "other", "recovered"])
 @pytest.mark.asyncio(loop_scope="session")
 async def test_cli_and_web_quota_rows_show_the_same_observations(
@@ -147,7 +165,10 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     )
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: refreshed)
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
-    assert _main(tmp_path, "config", "usage") == 0
+    # CLIはプロセスの、画面はブラウザーのローカル時刻で出す。  pyfltr: allow-comment
+    # 同じ端末で見る比較になるよう、ブラウザーに固定した時間帯へCLIもそろえる。  pyfltr: allow-comment
+    with _process_timezone("Asia/Tokyo"):
+        assert _main(tmp_path, "config", "usage") == 0
     report = capsys.readouterr().out
     cli = re.findall(r"^(.+): 観測残量=([^、]+)、次回リセット=([^、]+)、", report, flags=re.MULTILINE)
     assert len(cli) == 3, report
