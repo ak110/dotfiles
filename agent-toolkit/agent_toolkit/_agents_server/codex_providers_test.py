@@ -10,7 +10,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_start
 from agent_toolkit._atk import codex_connection, config
-from agent_toolkit._common import usage_observation
+from agent_toolkit._common import display_time, usage_observation
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
@@ -369,7 +369,7 @@ async def test_usage_limit_without_other_connection_is_candidate_unavailable(mon
         "provider=openai",
         "ordinaryUsageAllowed=false",
         "上限種別=seven_day",
-        "解除予定=1970-01-01T00:00:01+00:00",
+        f"解除予定={display_time.format_display_time(1)}",
         "`codex_usage_limit_wait`=five-hour",
         "他に利用可能なCodex接続先が無い",
     ):

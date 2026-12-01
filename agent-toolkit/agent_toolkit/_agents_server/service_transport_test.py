@@ -80,6 +80,7 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
         assert str(normal) in response["error"]
         assert response["category"] == "not_sent"
         assert "同じ領域へ再接続" in response["next_action"]
+        assert "mcp__agent-toolkit__reconnect_mcp" in response["next_action"]
         with pytest.raises(service_rpc.RequestNotSentError) as rejected:
             service_rpc._result(response)
         assert rejected.value.next_action == response["next_action"]
@@ -136,7 +137,8 @@ async def test_list_show_and_send_explain_the_same_foreign_management_scope(tmp_
     monkeypatch.setattr(managers, "scope", scope)
     remote = AsyncMock()
     monkeypatch.setattr(service_rpc, "request", remote)
-    with runtime_environment.bind(runtime_environment.CallerContext({}, tmp_path)):
+    home = {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    with runtime_environment.bind(runtime_environment.CallerContext(home, tmp_path)):
         listed = await mcp_tools.list_sessions(include_terminated=True)
         shown = await coordinator.call_tool(
             None, CallToolRequestParams(name="show", arguments={"session_id": session.session_id})
@@ -408,7 +410,7 @@ async def _owns(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None
     manager = coordinator.managers.conversations["parent"].manager
 
     @contextlib.asynccontextmanager
-    async def scope(_params: CallToolRequestParams):
+    async def scope(_params: CallToolRequestParams, **_kwargs):
         yield manager
 
     async def owner(_identifier: str) -> dict:

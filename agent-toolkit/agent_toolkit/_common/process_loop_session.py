@@ -1,7 +1,10 @@
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 lazy import os
+lazy import pathlib
 
+lazy from agent_toolkit._common import state_paths
+lazy from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._common.session_state import read_state, update_state
 
@@ -11,6 +14,8 @@ CLAIM_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM"
 ONCE_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ONCE"
 _CLAIM_STATE_PREFIX = "process-loop-claim-"
 _CLAIMED_KEY = "claimed_session_id"
+_PREDECESSOR_KEY = "rotation_predecessor"
+_HANDOFF_KEY = "rotation_handoff"
 REPORT_SAVED_AT_KEY = "process_loop_report_saved_at"
 _TOKEN = re.compile(r"[A-Za-z0-9_-]+\Z")
 
@@ -40,6 +45,10 @@ def _claim_key(environ: Mapping[str, str]) -> str | None:
 def _expected_session_id(environ: Mapping[str, str]) -> str | None:
     if (expected_id := environ.get(_SESSION_ID_ENV)) is not None:
         return expected_id
+    return claimed_process_loop_session_id(environ)
+
+
+def claimed_process_loop_session_id(environ: Mapping[str, str]) -> str | None:
     key = _claim_key(environ)
     claimed = read_state(key).get(_CLAIMED_KEY) if key else None
     return claimed if isinstance(claimed, str) else None
@@ -73,6 +82,66 @@ def identified_process_loop_session_id(environ: Mapping[str, str]) -> str | None
     return (_expected_session_id(environ) or None) if environ.get(_SESSION_ENV) == "1" else None
 
 
+def _rotation_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
+    return (state_paths.state_dir() if state_root is None else state_root) / "process-loop-predecessors"
+
+
+def rotation_predecessors(session_id: str, *, state_root: pathlib.Path | None = None) -> frozenset[str]:
+    return frozenset(iter_rotation_predecessors(session_id, state_root=state_root))
+
+
+def iter_rotation_predecessors(session_id: str, *, state_root: pathlib.Path | None = None) -> Iterator[str]:
+    directory = _rotation_directory(state_root)
+    seen = {session_id}
+    current = session_id
+    while _TOKEN.fullmatch(current):
+        try:
+            previous = (directory / current).read_text(encoding="utf-8")
+        except FileNotFoundError, UnicodeError:
+            break
+        if not _TOKEN.fullmatch(previous) or previous in seen:
+            break
+        seen.add(previous)
+        yield previous
+        current = previous
+
+
+def _record_predecessor(session_id: str, previous: str) -> None:
+    directory = _rotation_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    atomic_write(directory / session_id, previous)
+
+
+def prepare_rotation_launch(environ: Mapping[str, str], previous: str) -> None:
+    if not _TOKEN.fullmatch(previous):
+        raise ValueError("交代元の会話IDが不正です")
+    if identifier := environ.get(_SESSION_ID_ENV):
+        if not _TOKEN.fullmatch(identifier) or identifier == previous:
+            raise ValueError("後任の会話IDが不正です")
+        _record_predecessor(identifier, previous)
+        return
+    key = _claim_key(environ)
+    if key is None or not update_state(key, lambda state: {**state, _PREDECESSOR_KEY: previous}):
+        raise OSError("統括の起動に交代元を記録できません")
+
+
+def rotation_handoff(session_id: str | None, environ: Mapping[str, str]) -> pathlib.Path | None:
+    if environ.get(ONCE_ENV) == "1" or is_delegated(environ) or not is_identified_process_loop_session(session_id, environ):
+        return None
+    key = _claim_key(environ)
+    request = read_state(key).get(_HANDOFF_KEY) if key is not None else None
+    if isinstance(request, dict) and request.get("session_id") == session_id and isinstance(path := request.get("path"), str):
+        return pathlib.Path(path)
+    return None
+
+
+def reserve_rotation(session_id: str, path: pathlib.Path, environ: Mapping[str, str]) -> None:
+    key = _claim_key(environ)
+    handoff = {"session_id": session_id, "path": str(path)}
+    if key is None or not update_state(key, lambda state: {**state, _HANDOFF_KEY: handoff}):
+        raise OSError("統括の交代予約を保存できません")
+
+
 def claim_process_loop_session(session_id: str, environ: Mapping[str, str]) -> None:
     """会話IDを渡さずに起動した統括で、最初のSessionStartの会話IDを統括の会話IDとして確保する。
 
@@ -83,8 +152,18 @@ def claim_process_loop_session(session_id: str, environ: Mapping[str, str]) -> N
         return
     if is_delegated(environ):
         return
-    if (key := _claim_key(environ)) is not None:
-        update_state(key, lambda state: None if state.get(_CLAIMED_KEY) else {**state, _CLAIMED_KEY: session_id})
+    if (key := _claim_key(environ)) is None:
+        return
+
+    def claim(state: dict) -> dict | None:
+        if state.get(_CLAIMED_KEY):
+            return None
+        previous = state.get(_PREDECESSOR_KEY)
+        if isinstance(previous, str) and _TOKEN.fullmatch(previous) and previous != session_id:
+            _record_predecessor(session_id, previous)
+        return {**state, _CLAIMED_KEY: session_id}
+
+    update_state(key, claim)
 
 
 if __name__ == "__main__":

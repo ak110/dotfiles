@@ -414,8 +414,9 @@ async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
             caller: runtime_environment.CallerContext,
             env: dict[str, str],
             native_codex: bool,
+            **options: Any,
         ) -> Conversation:
-            conversation = await real_create(managers, owner, caller, env, native_codex)
+            conversation = await real_create(managers, owner, caller, env, native_codex, **options)
             assert owner == parent
             _install_backend(conversation.manager, "claude", EchoBackend(conversation.manager.sessions, "claude"))
             return conversation

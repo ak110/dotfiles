@@ -15,7 +15,7 @@ from agent_toolkit._atk import cli_support as _cli_support
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.serve.agent_routes import AgentListing
-    from agent_toolkit._atk.serve.versions import AgentsVersion
+    from agent_toolkit._atk.serve.versions import AgentsVersion, IsolatedAgentsVersion
 
 
 def _port_type(value: str) -> int:
@@ -60,6 +60,7 @@ def dispatch(
     home: pathlib.Path,
     agent_listing: AgentListing | None = None,
     agents_version: AgentsVersion | None = None,
+    isolated_agents_version: IsolatedAgentsVersion | None = None,
 ) -> int:
     if args.serve_action == "versions":
         if args.follow:
@@ -67,7 +68,9 @@ def dispatch(
         if args.skip_serve and args.skip_agents_server:
             args.serve_parser.error("照合するサービスを1つ以上指定してください。")
         serve_cli = importlib.import_module("agent_toolkit._atk.serve.cli")
-        return serve_cli.show_versions(args, home=home, agents_version=agents_version)
+        return serve_cli.show_versions(
+            args, home=home, agents_version=agents_version, isolated_agents_version=isolated_agents_version
+        )
     if args.published is not None or args.skip_serve or args.skip_agents_server:
         args.serve_parser.error("--published・--skip-serve・--skip-agents-serverは`atk serve versions`で指定してください。")
     serve_cli = importlib.import_module("agent_toolkit._atk.serve.cli")

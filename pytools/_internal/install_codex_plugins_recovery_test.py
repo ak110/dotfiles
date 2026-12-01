@@ -12,6 +12,7 @@ from typing import Any, cast
 import pytest
 
 from pytools._internal import (
+    codex_plugin_cache,
     codex_processes,
     install_codex_plugins,
 )
@@ -740,8 +741,8 @@ def test_windows_junction_detection_and_removal_use_rmdir() -> None:
     junction = JunctionPath()
     path = cast("Path", junction)
 
-    assert install_codex_plugins._is_link(path) is True  # pylint: disable=protected-access
-    install_codex_plugins._unlink(path)  # pylint: disable=protected-access
+    assert codex_plugin_cache.is_link(path) is True
+    codex_plugin_cache.unlink(path)
     assert junction.removed is True
 
 

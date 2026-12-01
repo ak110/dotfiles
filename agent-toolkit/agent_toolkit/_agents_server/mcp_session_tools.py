@@ -464,7 +464,10 @@ def register_session_tools(
                 )
             ),
         ] = False,
+        predecessor_session_id: Annotated[str | None, Field(description="指定時は引き取り可能な前任の子を調べる。")] = None,
     ) -> dict[str, Any]:
+        if predecessor_session_id is not None:
+            raise ActionableError("前任の照会には共有管理サービスが必要です", next_action="agents_serverへの接続を確認する")
         manager = _manager()
         response = await manager.list_sessions(include_terminated=include_terminated)
         response["queried_server_instance"] = session_registry.owner_server_instance()
@@ -475,6 +478,9 @@ def register_session_tools(
             response["sessions"].extend(item for item in foreign["sessions"] if item["session_id"] not in listed)
             if foreign["unreachable"]:
                 response["unreachable_generations"] = foreign["unreachable"]
+            response["sessions"] = await service.logical_children(
+                manager, response["sessions"], include_terminated=include_terminated
+            )
             await service.annotate_foreign_owners(response["sessions"])
         if service is not None and (generations := await service.generations()):
             response["server_generations"] = generations

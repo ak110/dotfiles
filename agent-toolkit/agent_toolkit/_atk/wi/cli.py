@@ -246,6 +246,7 @@ def dispatch(
             "instruct-cancel": _process_loop_control.cmd_process_loop_instruct_cancel,
             "resume": lambda: _process_loop_control.cmd_process_loop_resume(args.value),
             "resume-cancel": _process_loop_control.cmd_process_loop_resume_cancel,
+            "rotate": lambda: _process_loop_control.cmd_process_loop_rotate(args.handoff_file),
         }
         try:
             process_loop_state_dispatch[process_loop_subcommand]()

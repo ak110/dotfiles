@@ -1,5 +1,6 @@
 # gv・lcとCI・ビルドの補足
 
+個人プロジェクトの開発環境とCIを共通の方式にそろえ、ユーザーがどのプロジェクトでも同じ手順で検証・保守できるようにする。
 個人プロジェクトの開発環境やCIを変える担当は、検証先で使える手段と保つべき共通方式を選ぶ。
 gv・lcをLinuxで扱う時、prek・pyfltr・文書lintを設定する時、workflowを変える時で下の節を使い分ける。
 各リポジトリでの実際の設定と手順は `AGENTS.md`、`docs/development/development.md`、`.github/workflows/**` を確かめる。

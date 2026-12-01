@@ -42,8 +42,11 @@ def _compact_status_lines(text: str) -> tuple[str, int]:
     return "".join(kept).strip(), removed
 
 
-_COMPACT_UNDERSTANDING = re.compile(r"発話の理解: ([^\n]+。)補う前提: ([^\n]+)\n別案: ([^\n]+)\n分類: (是正|非是正)")
-_LISTED_UNDERSTANDING = re.compile(r"発話の理解\n分類: (是正|非是正)\n- ([^\n]+)\n- 補う前提: ([^\n]+)\n- 別案: ([^\n]+)")
+_CATEGORY = r"(?:是正|依頼|質問|提案|承認|回答|補足)"
+_LEGACY_CATEGORY = "非是正"
+_CATEGORIES = rf"({_CATEGORY}(?:・{_CATEGORY})*|{_LEGACY_CATEGORY})"
+_COMPACT_UNDERSTANDING = re.compile(rf"発話の理解: ([^\n]+。)補う前提: ([^\n]+)\n別案: ([^\n]+)\n分類: {_CATEGORIES}")
+_LISTED_UNDERSTANDING = re.compile(rf"発話の理解\n分類: {_CATEGORIES}\n- ([^\n]+)\n- 補う前提: ([^\n]+)\n- 別案: ([^\n]+)")
 
 
 def _report_identity(text: str) -> str | tuple[str, ...]:

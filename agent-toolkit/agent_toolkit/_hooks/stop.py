@@ -1,4 +1,4 @@
-"""Stopの判定を実行して、終了を止めずに通知を集約する。 pyfltr: allow-comment
+"""Stopの判定を実行して、通知と終了を止める判定を集約する。 pyfltr: allow-comment
 
 委譲先での実行可否: 各判定が適用可否を決めるため、エントリーポイントは除外しない。
 
@@ -53,6 +53,7 @@ CHECK_MODULE_NAMES = (
     "queued_notification_advisor",
     "improvement_status_advisor",
     "norm_excuse_gate",
+    "completion_exit_gate",
 )
 
 CODEX_CHECK_MODULE_NAMES = (
@@ -295,6 +296,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
 
     notifications: list[str] = []
     user_messages: list[str] = []
+    blocks: list[str] = []
     for module_name in CODEX_CHECK_MODULE_NAMES if codex else CHECK_MODULE_NAMES:
         if module_name == "process_loop_exit_gate" and runtime_reserved:
             continue
@@ -309,19 +311,25 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             notifications.append(body)
         elif decision == "notify_user" and body:
             user_messages.append(body)
+        elif decision == "block" and body:
+            blocks.append(body)
 
     with stages.measure("aggregate_result"):
         result: dict[str, object] = {}
         if codex:
             user_messages.extend(notifications)
         else:
+            if blocks:
+                result["decision"] = "block"
+                result["reason"] = "\n\n".join(blocks)
             if notifications:
                 result["hookSpecificOutput"] = {
                     "hookEventName": "Stop",
                     "additionalContext": "\n\n".join(notifications),
                 }
             elif (
-                session_id
+                not blocks
+                and session_id
                 and not is_antigravity_payload(payload)
                 and is_main_agent_context(payload)
                 and _waits_for_input(session_id, payload)

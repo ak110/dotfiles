@@ -3,7 +3,7 @@ import {
   KIND_LABELS, STATE_LABELS, byId, entryKey, isPlainPrimaryClick, wiState
 } from "./wi_state.js";
 import {
-  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
+  BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, formatDisplayTime, renderList, renderWarnings
 } from "./common.js";
 import {
   entryButtonForKey, selectEntry
@@ -15,18 +15,6 @@ import {decorateWiReferences, entryPageUrl} from "./wi_reference.js";
 import {
   loadEntries, renderPagination
 } from "./wi_list.js";
-
-export function formatDateParts(value) {
-  if (!value) return {date: '—', time: ''};
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return {date: String(value), time: ''};
-  const parts = new Intl.DateTimeFormat('ja-JP', {
-    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hour12: false
-  }).formatToParts(date);
-  const part = type => parts.find(item => item.type === type)?.value || '';
-  return {date: `${part('year')}/${part('month')}/${part('day')}`, time: `${part('hour')}:${part('minute')}`};
-}
 
 function kindLabel(kind) { return KIND_LABELS[kind] || '種別不明'; }
 export function stateLabel(state) { return STATE_LABELS[state] || state || '不明'; }
@@ -65,8 +53,7 @@ function updateEntryStateDisplay(entry, button, badge) {
   badge.textContent = label;
   badge.dataset.cooldown = String(state === 'cooldown');
   if (state === 'cooldown') {
-    const parts = formatDateParts(entry.cooldown_until);
-    badge.title = `解除日時: ${parts.date} ${parts.time} JST`;
+    badge.title = `解除日時: ${formatDisplayTime(entry.cooldown_until)}`;
   } else badge.removeAttribute('title');
   button.setAttribute(
     'aria-label',

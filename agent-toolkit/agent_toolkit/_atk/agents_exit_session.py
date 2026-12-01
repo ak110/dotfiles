@@ -19,7 +19,9 @@ from agent_toolkit._common import process_identity
 from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._atk import lane as _lane
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
+lazy from agent_toolkit._atk.wi.process_loop_log import pending_rotation
 lazy from agent_toolkit._common import completion_exit, transcript
+lazy from agent_toolkit._common.process_loop_session import identified_process_loop_session_id
 
 _NO_VALUE = frozenset(
     {
@@ -387,8 +389,7 @@ def request_termination(
     return "terminating", target
 
 
-def main(repo: pathlib.Path | None = None) -> int:
-    identifier = _lane.current_session_id()
+def _cleanup_for_exit(identifier: str | None, repo: pathlib.Path | None) -> dict:
     orphan_target = None
     orphan_error = None
     if identifier is not None and not is_delegated(os.environ):
@@ -420,6 +421,14 @@ def main(repo: pathlib.Path | None = None) -> int:
             "終了時に回収できない登録外資源を保持した",
             next_action="`atk lane delete --list --repo <統合先worktree>`で保持理由と残る資源を確認してください",
         )
+    return cleanup
+
+
+def main(repo: pathlib.Path | None = None) -> int:
+    identifier = _lane.current_session_id()
+    coordinator = identified_process_loop_session_id(os.environ)
+    rotating = coordinator is not None and pending_rotation(identifier or coordinator, os.environ) is not None
+    cleanup = {"skipped": "rotation"} if rotating else _cleanup_for_exit(identifier, repo)
 
     def _before_signal(target: Target) -> None:
         _outcome.report_success(
@@ -460,11 +469,14 @@ def main(repo: pathlib.Path | None = None) -> int:
         )
         return 0
     assert target is not None
-    next_action = (
-        "ターンを終えると/exitでセッションを終了する。これ以上ツールを呼ばず、"
-        "完了報告の手順書`agent-toolkit:report-to-user/SKILL.md`の工程7に従い、"
-        "送達済み本文を再掲せずターンを終えよ。"
-    )
+    if rotating:
+        next_action = "ターンを終えると/exitで交代する。これ以上ツールを呼ばず、送達済み本文を再掲せずターンを終える。"
+    else:
+        next_action = (
+            "ターンを終えると/exitでセッションを終了する。これ以上ツールを呼ばず、"
+            "完了報告の手順書`agent-toolkit:report-to-user/SKILL.md`の工程7に従い、"
+            "送達済み本文を再掲せずターンを終えよ。"
+        )
     _outcome.report_success(
         next_action,
         _outcome.ResultKind.VALUE_OUTPUT,

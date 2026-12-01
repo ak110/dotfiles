@@ -441,7 +441,7 @@ def _prepare_alert_cli(
     if mock_notes:
         _prepare_alert_submission(monkeypatch, notes)
     monkeypatch.setattr(_wi_sync, "ensure_environment", lambda _home: notes)
-    monkeypatch.setattr(alerts, "_now_iso", lambda: "2026-01-01T00:00:00+00:00")
+    monkeypatch.setattr(alerts, "_now_display", lambda: "2026-01-01 09:00")
     return repo, notes
 
 

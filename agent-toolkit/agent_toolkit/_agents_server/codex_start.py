@@ -30,7 +30,7 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Resum
 from agent_toolkit._atk import codex_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_usage_limit, startup_features, usage_observation, usage_settings
+from agent_toolkit._common import display_time, startup_features, usage_observation, usage_settings
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -287,7 +287,7 @@ class CodexStartMixin:
                         and not should_wait("codex", selection.usage_limit_type)
                     ):
                         order = selection.candidates
-                        resets = codex_usage_limit.UsageLimitState(selection.usage_limit_resets_at).resets_at_iso() or "不明"
+                        resets = display_time.format_display_time(selection.usage_limit_resets_at)
                         skipped = (
                             "サブスクリプションが利用上限で通常利用できない"
                             f"（ordinaryUsageAllowed=false、上限種別={selection.usage_limit_type or '不明'}、"

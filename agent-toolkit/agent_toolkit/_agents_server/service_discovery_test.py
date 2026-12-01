@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import pathlib
 import shutil
 import sys
@@ -59,6 +60,7 @@ async def _wait_for_file(path: pathlib.Path) -> None:
         ("ready", "invalid-ready"),
         ("ready", "different-generation"),
         ("ready", "switch-after-ready"),
+        ("ready", "retire-before-reconnect"),
     ],
 )
 @pytest.mark.asyncio
@@ -89,7 +91,8 @@ async def test_stdio_discovery_while_preparing(
     registry = GenerationRegistry(directory)
     registry.reserve(generation, plugin, version)
     changed = outcome == "different-generation"
-    switching = outcome == "switch-after-ready"
+    retire_first = outcome == "retire-before-reconnect"
+    switching = retire_first or outcome == "switch-after-ready"
     failing = outcome in ("publish-error", "invalid-ready")
     if changed:
         generation = "new-generation"
@@ -139,6 +142,9 @@ async def test_stdio_discovery_while_preparing(
             if "method" in result:
                 forwarded.append(result)
             if switching and result.get("kind") == "redirect_ack":
+                if retire_first:
+                    registry.retire(generation, service_transport.process_identity(os.getpid()))
+                    assert generation not in registry.generations()
                 acknowledged.set()
         return result
 
@@ -236,7 +242,8 @@ async def test_stdio_discovery_while_preparing(
                 (next_package / "_next_generation.py").touch()
                 next_generation, next_version = service_forward.code_identity(next_plugin, directory)
                 assert next_generation != generation
-                registry.reserve(next_generation, next_plugin, next_version)
+                next_root = plugin if retire_first else next_plugin
+                registry.reserve(next_generation, next_root, next_version)
                 next_process = await asyncio.create_subprocess_exec(
                     sys.executable,
                     "-m",
@@ -264,6 +271,8 @@ async def test_stdio_discovery_while_preparing(
                     reply = await response(5)
                 assert reply == {"jsonrpc": "2.0", "id": 7, "result": {}}
                 assert (current := registry.current()) is not None and current["process"] == record["process"]
+                if retire_first:
+                    assert generation not in registry.generations()
                 assert updates == [_TOOLS_CHANGED, _TOOLS_CHANGED]
                 assert [item["method"] for item in forwarded] == [
                     "initialize",

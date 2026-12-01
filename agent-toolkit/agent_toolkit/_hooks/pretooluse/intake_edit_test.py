@@ -27,7 +27,7 @@ def test_intake_repo_edit_notice_once_per_human_input(tmp_path, monkeypatch, cap
     base = {"session_id": "intake-test", "cwd": str(repo), "transcript_path": str(trace)}
 
     def prompt(text, work=None, **extra):
-        termination_evidence.observe_user(json.dumps({**base, "prompt": text, **extra}), entry_work=work)
+        termination_evidence.observe_user(json.dumps({**base, "prompt": text, **extra}), named_work=work)
 
     def start(work):
         termination_evidence.observe_tool(

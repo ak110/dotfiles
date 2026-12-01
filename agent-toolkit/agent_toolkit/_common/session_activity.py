@@ -58,8 +58,10 @@ def _valid_session(session_id: str) -> str:
     return valid
 
 
-def _engine(process: psutil.Process) -> str | None:
+def _engine(process: psutil.Process, *, launch_name: bool = False) -> str | None:
     names = {process.name().lower(), pathlib.Path(process.exe()).name.lower()}
+    if launch_name and (argv := process.cmdline()):
+        names.add(pathlib.Path(argv[0]).name.lower())
     for engine in ("claude", "codex", "agy"):
         if names & {engine, f"{engine}.exe"}:
             return engine
@@ -69,7 +71,7 @@ def _engine(process: psutil.Process) -> str | None:
 def host_process() -> HostProcess | None:
     try:
         for process in process_identity.parents(psutil.Process()):
-            if (engine := _engine(process)) is not None:
+            if (engine := _engine(process, launch_name=True)) is not None:
                 return HostProcess(engine, process_identity.ProcessIdentity.capture(process))
     except psutil.Error, OSError:
         pass

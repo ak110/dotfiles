@@ -9,6 +9,7 @@ import subprocess
 import threading
 from collections.abc import Generator, Iterator
 from typing import Any
+from unittest.mock import Mock
 
 import psutil
 import pytest
@@ -21,6 +22,26 @@ def _host(engine: str) -> session_activity.HostProcess:
     identity = session_registry.ProcessIdentity.of(os.getpid())
     assert identity is not None
     return session_activity.HostProcess(engine, identity)
+
+
+def test_native_claude_uses_its_launch_name_in_nested_host(monkeypatch) -> None:
+    native = Mock(spec=psutil.Process)
+    native.name.return_value = "2.1.332"
+    native.exe.return_value = "/usr/local/lib/claude/2.1.332"
+    native.cmdline.return_value = ["claude", "-p", "fixture"]
+    parent = Mock(spec=psutil.Process)
+    parent.name.return_value = "codex"
+    parent.exe.return_value = "/usr/bin/codex"
+    parent.cmdline.return_value = ["codex"]
+    identity = _host("claude").identity
+    monkeypatch.setattr(session_activity.process_identity, "parents", lambda _current: iter((native, parent)))
+
+    def capture(process):
+        assert process is native
+        return identity
+
+    monkeypatch.setattr(session_activity.process_identity.ProcessIdentity, "capture", capture)
+    assert session_activity.host_process() == session_activity.HostProcess("claude", identity)
 
 
 def _transcript(tmp_path: pathlib.Path, engine: str, session_id: str) -> pathlib.Path:

@@ -53,6 +53,7 @@ from agent_toolkit._atk import claude_connection as _claude_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import (
     codex_models,
+    display_time,
     session_launchers,
     startup_documents,
     startup_features,
@@ -107,7 +108,7 @@ def _check_claude_weekly_quota(model_type: str) -> None:
         return
     used = window.get("used_percent")
     used_text = f"{used:g}%" if isinstance(used, (int, float)) else "不明"
-    reset_text = usage_forecast.format_jst(window.get("resets_at"))
+    reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
     forecast_text = usage_forecast.format_forecast_ja(prediction)
     raise backends.StartCandidateUnavailable(
         f"Claude週次枠の保護により新規Claudeサブスク委譲を抑制した（使用率={used_text}、見込み={forecast_text}、次回リセット={reset_text}）",

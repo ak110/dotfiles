@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -36,6 +37,10 @@ def test_digest_keeps_user_text_and_shortens_older_assistant_text() -> None:
         "assistant_count": 9,
         "request_count": 0,
         "omitted_assistant_count": 0,
+        "arrival_count": 0,
+        "omitted_arrival_count": 0,
+        "trailing_operation_count": 0,
+        "omitted_trailing_operation_count": 0,
         "elided_count": 0,
         "excerpt_count": 1,
     }
@@ -261,14 +266,113 @@ def test_compaction_keeps_cross_label_reversal_and_partial_delivery() -> None:
     assert session_conversation.compact_assistant_reports(events)[0] == events
 
 
-def test_compaction_compares_understanding_fields_not_their_layout() -> None:
-    compact = _utterance("assistant", "発話の理解: 確認する。補う前提: A\n別案: B\n分類: 非是正")
+@pytest.mark.parametrize("category", ["承認", "承認・依頼", "非是正"])
+def test_compaction_compares_understanding_fields_not_their_layout(category: str) -> None:
+    compact = _utterance("assistant", f"発話の理解: 確認する。補う前提: A\n別案: B\n分類: {category}")
     listed = {
         **compact,
-        "text": "発話の理解\n分類: 非是正\n- 確認する。\n- 補う前提: A\n- 別案: B",
+        "text": f"発話の理解\n分類: {category}\n- 確認する。\n- 補う前提: A\n- 別案: B",
         "delivery": "send_to_user",
     }
     changed = {**listed, "text": str(listed["text"]).replace("前提: A", "前提: C")}
     kept, meta = session_conversation.compact_assistant_reports([compact, listed, changed])
     assert kept == [listed, changed]
     assert meta["redundant_assistant_count"] == 1
+
+
+def _arrival(line: int, who: str, status: str, text: str, source: str = "agents wait") -> dict[str, object]:
+    return {
+        "kind": "arrival",
+        "source": source,
+        "who": who,
+        "status": status,
+        "record": "claude:main",
+        "line": line,
+        "timestamp": "2026-01-01T00:00:00Z",
+        "text": text,
+    }
+
+
+def _call(line: int, tool: str, inputs: dict[str, object]) -> dict[str, object]:
+    return {
+        "kind": "tool-call",
+        "tool": tool,
+        "record": "claude:main",
+        "line": line,
+        "text": json.dumps(inputs, ensure_ascii=False),
+    }
+
+
+def test_digest_places_arrivals_and_lists_operations_after_last_assistant_utterance() -> None:
+    events = [
+        {**_utterance("user", "依頼"), "line": 1},
+        {**_utterance("assistant", "検収を頼んだ"), "line": 2},
+        _call(3, "Bash", {"command": "atk agents wait"}),
+        _arrival(4, "s1(reviewer)", "completed", "状態: completed 指摘3件" + "。" * 400),
+        {**_utterance("assistant", "指摘を直す"), "line": 5},
+        _call(6, "Edit", {"file_path": "/repo/draft.md", "old_string": "a", "new_string": "b"}),
+        _arrival(7, "s2", "連絡", "続けて", source="cross-session-message"),
+        _call(8, "mcp__agents_server__send_message", {"session_id": "s1", "prompt": "再判定して"}),
+    ]
+
+    document, meta = session_conversation.digest_document(
+        events, main_record=None, detail_command="atk detail", max_bytes=30000
+    )
+
+    rows = [line for line in document.splitlines() if line.startswith("- ")]
+    assert rows[1] == "- エージェント: 検収を頼んだ"
+    assert rows[2].startswith("- 到着（agents wait）: s1(reviewer) completed 記録位置 claude:main:4: 状態: completed 指摘3件")
+    assert rows[2].endswith("…") and len(rows[2].encode("utf-8")) < 400
+    assert rows[3] == "- エージェント: 指摘を直す"
+    assert rows[4] == "- 到着（cross-session-message）: s2 連絡 記録位置 claude:main:7: 続けて"
+    trailer = document.split("## 最後のエージェント発話より後の操作\n\n", 1)[1]
+    assert trailer == "- Edit /repo/draft.md\n- mcp__agents_server__send_message s1\n"
+    assert meta["arrival_count"] == 2 and meta["trailing_operation_count"] == 2
+    assert meta["omitted_trailing_operation_count"] == 0
+
+
+def test_digest_limits_trailing_operations_and_shows_omitted_count() -> None:
+    events = [_utterance("user", "依頼"), _utterance("assistant", "始める")]
+    events += [_call(10 + index, "Read", {"file_path": f"/repo/{index}.md"}) for index in range(25)]
+
+    document, meta = session_conversation.digest_document(
+        events, main_record=None, detail_command="atk detail", max_bytes=30000
+    )
+
+    trailer = document.split("## 最後のエージェント発話より後の操作\n\n", 1)[1].splitlines()
+    assert trailer[0] == "- （古い5件を省いた）"
+    assert trailer[1:] == [f"- Read /repo/{index}.md" for index in range(5, 25)]
+    assert meta["trailing_operation_count"] == 25 and meta["omitted_trailing_operation_count"] == 5
+
+
+def test_digest_without_arrivals_or_trailing_operations_has_no_extra_rows() -> None:
+    events = [
+        _utterance("user", "依頼"),
+        {"kind": "tool-call", "tool": "Read", "record": "claude:main", "line": 1, "text": "{}"},
+        _utterance("assistant", "完了した"),
+    ]
+
+    document, meta = session_conversation.digest_document(
+        events, main_record=None, detail_command="atk detail", max_bytes=30000
+    )
+
+    body = document.split("\n\n", 2)[2]
+    assert body == "- ユーザー: 【返答の記録あり】依頼\n- エージェント: 完了した\n"
+    assert meta["arrival_count"] == 0 and meta["trailing_operation_count"] == 0
+
+
+def test_digest_drops_oldest_arrivals_with_older_assistant_text_within_budget() -> None:
+    events = [_utterance("user", "依頼")]
+    for index in range(30):
+        events.append({**_utterance("assistant", f"{index}番目の" + "経過" * 40), "line": 2 * index + 2})
+        events.append(_arrival(2 * index + 3, f"s{index}", "completed", "結果" * 60))
+
+    document, meta = session_conversation.digest_document(events, main_record=None, detail_command="atk detail", max_bytes=6000)
+
+    assert len(document.encode("utf-8")) <= 6000
+    assert meta["omitted_arrival_count"] > 0 and meta["omitted_assistant_count"] > 0
+    assert (
+        f"古いエージェント発話{meta['omitted_assistant_count']}件と古い到着{meta['omitted_arrival_count']}件を省いた"
+        in document
+    )
+    assert "記録位置 claude:main:61:" in document and "記録位置 claude:main:3:" not in document

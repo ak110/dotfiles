@@ -10,6 +10,7 @@ description: >
 
 # dotfilesのリリース運用
 
+必須CIを通った変更だけをユーザーの環境へ公開し、壊れた版や認可外の公開を防ぐ。
 公開担当は`develop`の変更が`master`へ出せる条件を確かめ、リリースPRの作成からマージ・反映検収まで進める。
 公開範囲は本人の明示の指示に従う。
 `master`の更新には、必須CIを全て通ったマージコミットを使う。
@@ -79,7 +80,7 @@ description: >
    共通CIを再利用した場合も、マージした完全OIDのCI結果を`merge-pr`の手順で確かめる。
 6. `master`へのリリースを確認した公開単位ごとに `update-dotfiles` から稼働中のバージョンの確認まで続ける。
    ホストごとの追跡系統に対応する公開OID・配布物のバージョンを `docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順へ渡す。
-   巡回では統括にプラグイン・MCPの反映と本人再開を引き継ぎ、その結果と導入済みの両サービスのバージョンの一致が揃うまで公開完了を返さない。
+   巡回では統括にプラグイン・MCPの反映と、必要な場合の統括の交代（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）を引き継ぎ、その結果と導入済みの両サービスのバージョンの一致が揃うまで公開完了を返さない。
    反映に失敗したら、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
 7. 採用記録から `master` へ反映した使い方の変更を特定し、公開されたバージョンのガイドを確かめる。
    `agent-toolkit:process-wi/references/process-wi-publishing.md`「使い方が変わる変更」に従って設定の要否を環境ごとに確かめ、専用の案内UWIを登録する。

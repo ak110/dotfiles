@@ -17,7 +17,7 @@ import filelock
 from agent_toolkit._atk import git_sync, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
 from agent_toolkit._atk.wi import sync
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
 from agent_toolkit._git import command as git
@@ -181,9 +181,7 @@ def prepare_read(notes: pathlib.Path, *, skip: bool, force: bool) -> None:
         return
     if last_fetch is None and sync.pulled_recently(notes):
         return
-    observed = (
-        time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(last_fetch)) if isinstance(last_fetch, (int, float)) else "未取得"
-    )
+    observed = display_time.format_display_time(last_fetch if isinstance(last_fetch, (int, float)) else None, unknown="未取得")
     try:
         schedule(notes)
     except OSError as error:
@@ -201,7 +199,7 @@ def warn_if_unhealthy(notes: pathlib.Path) -> bool:
     if status.get("state") not in {"failed", "recovery-required"}:
         return False
     timestamp = status.get("at")
-    when = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(timestamp)) if isinstance(timestamp, (int, float)) else "不明"
+    when = display_time.format_display_time(timestamp if isinstance(timestamp, (int, float)) else None)
     problem = "手動回復が必要" if status["state"] == "recovery-required" else "通信または同期に失敗"
     outcome.report_warning(
         f"以前のprivate-notes同期が未回復（{problem}、{when}）: {status.get('reason') or '原因不明'}",

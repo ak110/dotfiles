@@ -1,4 +1,4 @@
-import {BASE_PATH} from "./common.js";
+import {BASE_PATH, formatDisplayTime} from "./common.js";
 
 // 旧版のSSH先ホストが返す撤去済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
@@ -627,7 +627,7 @@ export function createSettingsView({content, navigation, actions}) {
       element("span", entries.length ? entries.map(([name, value]) => `${name}: ${value}`).join(" · ") : "なし", "settings-current-values"));
     replacement.append(summary);
     const body = element("div", "", "settings-row-body");
-    if (hostData.temporary.until) body.append(element("p", `有効期限: ${new Date(hostData.temporary.until).toLocaleString()}`));
+    if (hostData.temporary.until) body.append(element("p", `有効期限: ${formatDisplayTime(hostData.temporary.until)}`));
     const keys = Object.keys(hostData.settings).filter(key => hostData.settings[key].temporary && !hostData.settings[key].read_only);
     const output = element("p", "", "settings-row-result");
     output.setAttribute("role", "status");

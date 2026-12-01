@@ -1,9 +1,11 @@
 import argparse
 import contextlib
 import functools
+import itertools
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import threading
@@ -22,7 +24,7 @@ from agent_toolkit._atk.wi import process_loop_control as _control
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_identity as startup_identity
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
-from agent_toolkit._common import antigravity_cli, process_tree, service_distribution, skill_modes
+from agent_toolkit._common import antigravity_cli, display_time, process_tree, service_distribution, skill_modes
 from agent_toolkit._common import automated_prompt as _automated_prompt
 from agent_toolkit._common import claude_connection as _claude_settings
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
@@ -49,9 +51,33 @@ class ClaudeUsageLimit(Exception):
         self.limit = limit
 
 
-def build_process_loop_prompt() -> str:
+def build_process_loop_prompt(previous: str | None = None, handoff: tuple[str, pathlib.Path] | None = None) -> str:
+    body = skill_modes.entry_launch("process-loop", free_text=False)
+    if previous is not None:
+        recovery: dict[str, object] = {"predecessor_session_id": previous}
+        owner = handoff[0] if handoff is not None else None
+        if previous != owner:
+            older = list(
+                itertools.takewhile(
+                    lambda identifier: identifier != owner, _coordinator_identity.iter_rotation_predecessors(previous)
+                )
+            )
+            if older:
+                recovery["earlier_predecessors"] = older
+        if handoff is not None:
+            owner, path = handoff
+            recovery.update(handoff_session_id=owner, handoff_file=str(path))
+        body += (
+            "\n\n統括の回復入力: " + json.dumps(recovery, ensure_ascii=False) + "\n"
+            "前任の子を agents_server の transfer_ownership で引き取る。"
+            "前任の会話は predecessor_session_id に渡す。個別に引き取るときは同じ呼び出しに session_id も加える。"
+            "引き継ぎ記録を書いた会話や earlier_predecessors が直前の会話と異なる場合は、それらの子も引き取る。"
+            "引き継ぎ記録がある場合は、そこから全体作業契約・選定原本・開始時集合JSONの所在を得る。"
+            "記録と実際の所有・状態を照合し、途中で止まった引き取り、結果・通知の回収、公開を未完了の段階から続ける。"
+            "保存・送達済みの報告や、完了した選定・統合・公開を繰り返さない。"
+        )
     return _automated_prompt.wrap(
-        skill_modes.entry_launch("process-loop", free_text=False),
+        body,
         source=_automated_prompt.SOURCE_PROCESS_LOOP,
         kind=_automated_prompt.KIND_GOAL,
     )
@@ -350,7 +376,8 @@ def _run_process_session(
                     "session_usage_limit", session_id=limited.session_id, limit_type="seven_day", resets_at=resets_at
                 )
                 print(
-                    f"Claude Codeの週間利用上限（seven_day）。解除予定: {resets_at}。"
+                    "Claude Codeの週間利用上限（seven_day）。"
+                    f"解除予定: {display_time.format_display_time(limited.limit.resets_at)}。"
                     f"解除後は atk wi process-loop resume {limited.session_id} で再開を予約し、"
                     "巡回が停止中なら atk wi process-loop で起動してください。",
                     file=sys.stderr,
@@ -414,6 +441,8 @@ def _run_selected_process_session(
         for argument in session_argv:
             if isinstance(argument, _claude_settings.SettingsFile):
                 settings_owner.enter_context(argument)
+        if not resume_pending and (previous := getattr(args, "rotation_predecessor", None)):
+            _coordinator_identity.prepare_rotation_launch(env, previous)
         return _run_started_process_session(
             session_path,
             env,
@@ -493,7 +522,9 @@ def _run_started_process_session(
             publish_resume=publish_resume,
             claude_connection=claude_connection,
         )
-        if identifier := launch_env.get(_pl_env.PROCESS_LOOP_SESSION_ID_ENV):
+        if identifier := _coordinator_identity.claimed_process_loop_session_id(launch_env) or launch_env.get(
+            _pl_env.PROCESS_LOOP_SESSION_ID_ENV
+        ):
             env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] = identifier
     except OSError as error:
         _process_loop_log.append("session_launch_failed", error=type(error).__name__, detail=str(error))
@@ -513,6 +544,8 @@ def _run_started_process_session(
         returncode=result.returncode,
     )
     normal_exit = _is_normal_session_exit(orchestrator, result.returncode, platform=os.name)
+    if orchestrator == "agy" and result.returncode == -signal.SIGTERM and _process_loop_log.pending_rotation(identifier, env):
+        normal_exit = True
     _process_loop_log.append("session_classified", normal=normal_exit, returncode=result.returncode)
     on_session_finished(normal_exit)
     return normal_exit

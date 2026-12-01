@@ -282,6 +282,10 @@ def serve_agents_version() -> tuple[bool, str | None]:
     return _agents_runtime_version.observe()
 
 
+def serve_isolated_agents_version() -> tuple[str, str | None] | None:
+    return _agents_runtime_version.observe_isolated()
+
+
 def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
     return _agent_listing(include_terminated=include_terminated)
 
@@ -299,6 +303,7 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
         home=invocation.home,
         agent_listing=serve_agent_listing,
         agents_version=serve_agents_version,
+        isolated_agents_version=serve_isolated_agents_version,
     ),
     "worktree-stash": lambda invocation: _worktree_stash.dispatch(
         invocation.args,

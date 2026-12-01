@@ -118,6 +118,15 @@ SCANS: dict[str, dict[str, Scan]] = {
         "editing-skill": Scan((".claude/skills/agent-toolkit-edit",), ("*.md",)),
     },
     f"{_TOOLKIT}/wait_ci_invariant_test.py": {"source": Scan(("agent-toolkit/skills",), ("*.md",))},
+    "agent-toolkit/display_time_invariant_test.py": {
+        "source": Scan(
+            ("agent-toolkit", "pytools", "scripts"),
+            ("*.py", "*.ts", "*.tsx", "*.js"),
+            ("*_test.py", "test_*.py", "conftest.py", "*.test.ts", "*.test.tsx"),
+            ("_testing", "tests", "node_modules"),
+            mode="tracked-and-untracked",
+        ),
+    },
     "agent-toolkit/import_cycle_invariant_test.py": {"source": Scan((_TOOLKIT,), ("*.py",), ("*_test.py", "conftest.py"))},
     "agent-toolkit/json_lines_invariant_test.py": {
         "source": Scan(("",), ("*.py",), ("*_test.py", "test_*.py", "conftest.py"), ("_testing", "tests"), mode="tracked"),

@@ -17,7 +17,7 @@ import pytest
 
 from agent_toolkit._atk import config, run_script, run_skill_batch, weekly_schedule
 from agent_toolkit._atk.wi import add, add_reports, frontmatter, layout, sync, uwi
-from agent_toolkit._common import session_activity, session_review
+from agent_toolkit._common import display_time, session_activity, session_review
 from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.run_skill_support import record_completed_batch_analysis
 
@@ -369,7 +369,7 @@ def test_usage_limited_batch_is_preserved_until_due(tmp_path, monkeypatch, capsy
 
     monkeypatch.setattr(run_skill_batch, "time", types.SimpleNamespace(time=lambda: 199.0))
     assert run_skill_batch.dispatch(_args("manual"), unexpected) == 0
-    assert "1970-01-01T00:03:20+00:00" in capsys.readouterr().err
+    assert f"利用上限の解除待ち: {display_time.format_display_time(200.0)}。" in capsys.readouterr().err
     assert session_review.read(path) == state
 
     record = types.SimpleNamespace(

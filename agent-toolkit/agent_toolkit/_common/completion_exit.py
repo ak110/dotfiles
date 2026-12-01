@@ -117,7 +117,7 @@ def ui_receipt(entry: dict, block: dict) -> dict | None:
     return next((value for value in _result_objects(entry, block) if value.get("ok") is True), None)
 
 
-def _completion_call(block: dict) -> tuple[str, str | None] | None:
+def completion_call(block: dict) -> tuple[str, str | None] | None:
     if block.get("type") != "tool_use" or not is_send_to_user_tool(block.get("name")):
         return None
     args, identifier = block.get("input"), block.get("id")
@@ -135,7 +135,7 @@ def reports(entries: list[dict], *, session: str = "", root: pathlib.Path | None
     calls: dict[str, str | None] = {}
     delivered: dict[str, str] = {}
     for entry, block in conversation_tool_blocks(entries):
-        if (call := _completion_call(block)) is not None:
+        if (call := completion_call(block)) is not None:
             calls[call[0]] = call[1]
         if (
             block.get("type") == "tool_result"
@@ -151,7 +151,7 @@ def reports(entries: list[dict], *, session: str = "", root: pathlib.Path | None
     return delivered
 
 
-def _current_turn_start(entries: list[dict]) -> int:
+def current_turn_start(entries: list[dict]) -> int:
     for index in range(len(entries) - 1, -1, -1):
         entry = entries[index]
         if entry.get("isSidechain"):
@@ -182,13 +182,13 @@ def _current_turn_start(entries: list[dict]) -> int:
 
 
 def current_reports(entries: list[dict], *, session: str = "") -> dict[str, str]:
-    return reports(entries[_current_turn_start(entries) :], session=session)
+    return reports(entries[current_turn_start(entries) :], session=session)
 
 
-def _has_delivered_result(entries: list[dict]) -> bool:
+def has_delivered_result(entries: list[dict]) -> bool:
     calls: set[str] = set()
     for entry, block in conversation_tool_blocks(entries):
-        if (call := _completion_call(block)) is not None:
+        if (call := completion_call(block)) is not None:
             calls.add(call[0])
         if (
             block.get("type") == "tool_result"
@@ -201,11 +201,11 @@ def _has_delivered_result(entries: list[dict]) -> bool:
 
 
 def missing_delivery(entries: list[dict]) -> MissingDelivery:
-    start = _current_turn_start(entries)
+    start = current_turn_start(entries)
     calls: dict[str, str | None] = {}
     failed = False
     for entry, block in conversation_tool_blocks(entries[start:]):
-        if (call := _completion_call(block)) is not None:
+        if (call := completion_call(block)) is not None:
             calls[call[0]] = call[1]
         if (
             block.get("type") != "tool_result"
@@ -220,7 +220,7 @@ def missing_delivery(entries: list[dict]) -> MissingDelivery:
             failed = True
     if failed:
         return "failed"
-    if not calls and start and _has_delivered_result(entries[:start]):
+    if not calls and start and has_delivered_result(entries[:start]):
         return "previous-turn"
     return "unconfirmed"
 

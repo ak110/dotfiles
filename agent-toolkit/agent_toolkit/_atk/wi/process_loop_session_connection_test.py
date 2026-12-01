@@ -15,7 +15,7 @@ import pytest
 from agent_toolkit._atk import config, config_env, config_settings, lane
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
-from agent_toolkit._common import service_distribution, session_registry
+from agent_toolkit._common import display_time, service_distribution, session_registry
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.process_loop_session_support import (
     _ORIGINAL_CODEX_SESSION,
@@ -362,4 +362,4 @@ def test_timed_out_claude_probe_reports_weekly_limit(
     captured = capsys.readouterr()
     diagnostic = captured.out + captured.err
     assert "seven_day" in diagnostic
-    assert "2033-05-18T03:33:20+00:00" in diagnostic
+    assert f"解除予定: {display_time.format_display_time(2000000000.0)}" in diagnostic

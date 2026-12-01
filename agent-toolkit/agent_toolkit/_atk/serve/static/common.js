@@ -11,6 +11,19 @@ export const BASE_PATH = typeof bootstrap.base_path === "string" ? bootstrap.bas
 export const SERVE_HOST = bootstrap.host_name || location.hostname;
 export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 
+// 全画面の人向けの時刻表示はこの関数を通し、ブラウザーのローカル時刻で示す。 pyfltr: allow-comment
+export function formatDisplayTime(value, {weekday = false, seconds = false, unknown = "不明"} = {}) {
+  if (value === null || value === undefined || value === "") return unknown;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return unknown;
+  const part = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+    second: seconds ? "2-digit" : undefined, hourCycle: "h23",
+  }).formatToParts(date).map(item => [item.type, item.value]));
+  const day = weekday ? `(${new Intl.DateTimeFormat("ja-JP", {weekday: "short"}).format(date)})` : "";
+  return `${part.year}-${part.month}-${part.day}${day} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ""}`;
+}
+
 // 理由の文言は変えずに、先頭へ画面・ホスト・対象を添える。呼び出す画面は対象の表示名を渡す。
 export function diagnostic(screen, host, target, reason) {
   return `［${screen} / ${host} / ${target}］${reason}`;
@@ -177,7 +190,7 @@ export function setUpdateError(screen, key, message, retry) {
   const historyKey = JSON.stringify([screen, key]);
   if (message) {
     const time = updateTimes.get(historyKey);
-    const last = time && new Intl.DateTimeFormat("ja-JP", {dateStyle: "short", timeStyle: "short"}).format(time);
+    const last = time && formatDisplayTime(time);
     errors.set(key, {message: last ? `${message} 前回取得: ${last}。以前の情報を表示しています。` : message, retry, stale: Boolean(last)});
   } else {
     stopDisplayedRetry(screen, key);

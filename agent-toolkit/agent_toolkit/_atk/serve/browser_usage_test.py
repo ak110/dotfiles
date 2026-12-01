@@ -288,9 +288,9 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await expect(fresh.get_by_text("1目盛り＝1日", exact=True)).to_be_visible()
         await expect(fresh.locator(".metric-tick")).to_have_count(6)
         await expect(fresh.get_by_text("次回リセット", exact=True)).to_be_visible()
-        await expect(screen.get_by_text("2026/11/28(土) 06:00 JST", exact=False)).to_have_count(1)
-        await expect(fresh.get_by_text("2026/11/28(土) 06:00 JST", exact=False)).to_be_visible()
-        await expect(fresh.get_by_text("2026/11/30(月) 21:00 JST", exact=False)).to_be_visible()
+        await expect(screen.get_by_text("2026-11-28(土) 06:00", exact=False)).to_have_count(1)
+        await expect(fresh.get_by_text("2026-11-28(土) 06:00", exact=False)).to_be_visible()
+        await expect(fresh.get_by_text("2026-11-30(月) 21:00", exact=False)).to_be_visible()
         assert await fresh.locator(".metric-track").evaluate("""track => {
             const scale = track.getBoundingClientRect();
             const needle = track.querySelector('.metric-needle').getBoundingClientRect();
@@ -298,7 +298,7 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
             return Math.abs(needle.left - scale.left - scale.width / 2) < 1 &&
                 label.left >= scale.left && label.right <= scale.right;
         }""")
-        await expect(stale.get_by_text("前回の使用率の観測: 2026/11/27(金) 07:00 JST（1時間以上前）")).to_be_visible()
+        await expect(stale.get_by_text("前回の使用率の観測: 2026-11-27(金) 07:00（1時間以上前）")).to_be_visible()
         await expect(stale.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute("value", "32")
         await expect(expired.get_by_text("前回のリセット予定")).to_be_visible()
         await expect(expired.get_by_text("使用率不明（前回の観測はリセット前）")).to_be_visible()
@@ -424,7 +424,8 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(card.locator(".metric-row h4")).to_have_text("週")
     await expect(card.locator(".metric-value")).to_have_text("使用率 60%")
     await expect(card.get_by_text("観測残量 40%")).to_be_visible()
-    await expect(card.get_by_text("JST")).to_have_count(2)
+    await expect(card.get_by_text(re.compile(r"\d{4}-\d\d-\d\d\(.\) \d\d:\d\d"))).to_have_count(2)
+    await expect(card.get_by_text("JST")).to_have_count(0)
     await expect(card.locator(".metric-details dd")).to_contain_text("（")
 
     mode = "failed"

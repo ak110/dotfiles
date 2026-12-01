@@ -28,6 +28,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi.constants import WI_STATES, WI_TYPE_AWI
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_alert_keys
+from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import json_command as _json_command
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, diagnostic_line_excerpt, redact_secrets
@@ -154,8 +155,8 @@ def _gitlab_head(repo: str, branch: str) -> str:
     return _branch_head(_run_glab_api(repo, endpoint), "id")
 
 
-def _now_iso() -> str:
-    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+def _now_display() -> str:
+    return _display_time.format_display_time(datetime.datetime.now().astimezone())
 
 
 def _run_git_capture(local_path: pathlib.Path, args: list[str]) -> str | None:
@@ -354,7 +355,7 @@ def collect_github_ci_failures(
             f"- 実行URL: {run.get('url', '')}\n"
             f"- 起動契機: {run.get('event') or '応答に起動契機が無い'}\n"
             f"{context.description()}"
-            f"- 検知日時: {_now_iso()}\n\n"
+            f"- 検知日時: {_now_display()}\n\n"
             f"{_forge_cli.failure_next_action('github', repo, str(run_id))}。\n"
             f"{context.investigation()}\n"
             "既に後続の実行で解消済みの場合は、解消済みであることを記録して不採用とする。"
@@ -419,7 +420,7 @@ def _gitlab_pipeline_alert(pipeline: dict, repo: str, ref: str, *, context: RunC
         f"- 実行URL: {pipeline.get('web_url', '')}\n"
         f"- 起動契機: {pipeline.get('source') or '応答に起動契機が無い'}\n"
         f"{context.description()}"
-        f"- 検知日時: {_now_iso()}\n\n"
+        f"- 検知日時: {_now_display()}\n\n"
         f"{_forge_cli.failure_next_action('gitlab', repo, str(pipeline_id), prefer_environment=True)}。\n"
         f"{context.investigation()}\n"
         "既に後続の実行で解消済みの場合は、解消済みであることを記録して不採用とする。"

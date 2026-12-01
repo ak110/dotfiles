@@ -28,6 +28,16 @@ from agent_toolkit._common import session_activity, session_registry, session_st
 from agent_toolkit._testing.agents_server_commands_support import _write_root_sessions
 
 
+def _summary_after_receipt(output: str) -> list[str]:
+    receipt, *summary = output.splitlines()
+    prefix = wait_run.HANDOFF_RECEIPT_PREFIX
+    assert receipt.startswith(prefix)
+    path = pathlib.Path(receipt.removeprefix(prefix))
+    assert path.is_absolute()
+    assert isinstance(wait_run.read_run(path), wait_run.ForegroundDeliveredRun)
+    return summary
+
+
 def test_agents_wait_passes_explicit_root_to_waiter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -200,7 +210,7 @@ def test_agents_wait_writes_summary_directly_with_one_body_file(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
 
-    output_lines = capsys.readouterr().out.splitlines()
+    output_lines = _summary_after_receipt(capsys.readouterr().out)
     body_path = managed_temp.session_temp_path("root-session") / "agents-wait" / "session-1.md"
     assert output_lines == [
         "終了: 1件",
@@ -248,7 +258,7 @@ def test_agents_wait_omits_long_body_and_keeps_collection_readable(
         atk.main(["agents", "wait"])
 
     output = capsys.readouterr().out
-    terminal_line, terminal_row = output.splitlines()
+    terminal_line, terminal_row = _summary_after_receipt(output)
     assert terminal_line == "終了: 1件"
     assert terminal_row.startswith("終了行: session_id=session-1 label=なし status=completed agent_message_path=")
     body = pathlib.Path(terminal_row.split("agent_message_path=", 1)[1].split(" ", 1)[0])
@@ -289,7 +299,7 @@ def test_agents_wait_writes_notice_summary_and_running_line(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "wait"])
 
-    output_lines = capsys.readouterr().out.splitlines()
+    output_lines = _summary_after_receipt(capsys.readouterr().out)
     notice_line = output_lines.pop(1)
     assert notice_line.startswith("通知本文ファイル: ")
     assert pathlib.Path(notice_line.removeprefix("通知本文ファイル: ")).read_text(encoding="utf-8") == (
@@ -332,7 +342,7 @@ def test_agents_wait_writes_notice_and_terminal_summary(
 
     body_directory = managed_temp.session_temp_path("root-session") / "agents-wait"
     body_path = body_directory / "session-1.md"
-    assert capsys.readouterr().out.splitlines() == [
+    assert _summary_after_receipt(capsys.readouterr().out) == [
         "通知: 2件（session_id: session-1）",
         f"通知本文ファイル: {body_directory / 'notices.md'}",
         "本文開始: session_id=session-1",
@@ -399,7 +409,7 @@ def test_agents_wait_terminal_line_marks_result_finalized_with_remaining_waits(
         atk.main(["agents", "wait"])
 
     body_path = managed_temp.session_temp_path("root-session") / "agents-wait" / "session-1.md"
-    line = capsys.readouterr().out.splitlines()[1]
+    line = _summary_after_receipt(capsys.readouterr().out)[1]
     if (error or {}).get("heldResultFinalized"):
         expected = " next_action=これは再開したturnの結果ではなく待機表明。`show`で現在のturnと待機対象の状態を確かめる"
         assert expected in line

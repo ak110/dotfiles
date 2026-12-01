@@ -9,10 +9,13 @@ import re
 import shlex
 from typing import Any
 
+from agent_toolkit._common import message_format
+
 # pylint: disable-next=useless-import-alias  # 呼び出し元へ互換名を再公開するため。
 from agent_toolkit._common.session_conversation_rows import compact_assistant_reports as compact_assistant_reports
 from agent_toolkit._common.session_conversation_rows import is_wait_only
 from agent_toolkit._common.transcript import SEND_TO_USER_TOOL_SUFFIX
+from session_conversation_arrivals import ARRIVAL_KIND
 
 _MIN_RECLAIMED_EXCERPT_BYTES = 96
 
@@ -205,8 +208,67 @@ _DIGEST_ELIDED_MIN_BYTES = 600
 """中ほどを省くユーザー発話と委譲元の依頼に残す、下限のUTF-8バイト数。"""
 
 
-def _omission_note(omitted: int) -> str:
-    return f"- （古いエージェント発話{omitted}件を省いた。残した行は元の順である）\n" if omitted else ""
+_DIGEST_ARRIVAL_BYTES = 240
+
+
+_AUTO_TAG = re.compile(rf"</?(?:{message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>]*)?>")
+
+
+_DIGEST_TRAILING_OPERATIONS = 20
+
+
+_DIGEST_OPERATION_BYTES = 160
+
+
+_OPERATION_TARGET_KEYS = (
+    "file_path",
+    "notebook_path",
+    "path",
+    "command",
+    "cmd",
+    "session_id",
+    "to",
+    "subagent_md_path",
+    "skill",
+    "pattern",
+    "url",
+    "query",
+    "description",
+)
+
+
+def _omission_note(omitted: int, omitted_arrivals: int = 0) -> str:
+    if not omitted and not omitted_arrivals:
+        return ""
+    parts = [f"古いエージェント発話{omitted}件" if omitted else "", f"古い到着{omitted_arrivals}件" if omitted_arrivals else ""]
+    return f"- （{'と'.join(part for part in parts if part)}を省いた。残した行は元の順である）\n"
+
+
+def _operation_summary(event: dict[str, Any]) -> str:
+    tool = str(event.get("tool") or "unknown")
+    text = str(event.get("text") or "")
+    try:
+        inputs = json.loads(text)
+    except ValueError:
+        inputs = None
+    target = ""
+    if isinstance(inputs, dict):
+        target = next(
+            (str(inputs[key]) for key in _OPERATION_TARGET_KEYS if isinstance(inputs.get(key), str | int) and str(inputs[key])),
+            "",
+        )
+    elif text.strip():
+        target = text
+    target = " ".join(target.split())
+    return _clip(f"{tool} {target}".strip(), _DIGEST_OPERATION_BYTES)
+
+
+def _trailing_operations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    last = max(
+        (index for index, event in enumerate(events) if event.get("kind") == "utterance" and event.get("role") == "assistant"),
+        default=-1,
+    )
+    return [event for event in events[last + 1 :] if event.get("kind") == "tool-call"]
 
 
 def _elide_middle(text: str, limit: int) -> str:
@@ -338,10 +400,12 @@ def digest_document(
     """1つの会話の発話と委譲元の依頼を、話者と本文の並びで文書全体のUTF-8予算内に示す。
 
     会話圧縮後に、依頼・回答・進捗の流れを1回の読取で取り戻すために使う。
+    委譲先の結果と他のセッションからの連絡は、届いた位置に担当・状態・記録位置と本文の冒頭を1行で示し、
+    最後のエージェント発話より後のツール呼び出しを末尾に直近から一定数並べる。
     ユーザー発話と委譲元の依頼は全文を保ち、エージェント発話は直近を長く、古いものを短く示す。
-    予算を超える分は古いエージェント発話から省き、なお超える場合は直近のエージェント発話を短くする。
+    予算を超える分は古いエージェント発話と到着の行から古い順に省き、なお超える場合は直近のエージェント発話を短くする。
     それでも超える場合だけ、ユーザー発話と委譲元の依頼を長いものから順に、中ほどを省いて字数を行内へ示す。
-    記録位置と時刻は行へ付けない。必要になった時に冒頭の照会コマンドで本文から調べる。
+    記録位置と時刻は行へ付けない。必要になった時に冒頭の照会コマンドで本文から調べる。  pyfltr: allow-comment
     """
     if main_record is None:
         main_record = next((str(event["record"]) for event in events if event.get("record")), None)
@@ -350,27 +414,52 @@ def digest_document(
     rows = [
         event
         for event in same_record
-        if event.get("kind") in {"utterance", "delegation-request"} and str(event.get("text", "")).strip()
+        if event.get("kind") in {"utterance", "delegation-request"}
+        and str(event.get("text", "")).strip()
+        or event.get("kind") == ARRIVAL_KIND
     ]
     rows, compacted = compact_assistant_reports(rows)
+    operations = _trailing_operations(same_record)
+    shown_operations = operations[-_DIGEST_TRAILING_OPERATIONS:]
     header = (
-        "# 会話の要約（発話のみ）\n\n"
+        "# 会話の要約（発話と届いた結果）\n\n"
         "この会話の発話を古い順に並べる。ユーザー発話と委譲元の依頼は全文を示す。"
         "文書全体が上限を超える場合だけ、長いものから中ほどを省き、省いた字数をその行に示す。"
-        f"エージェントの発話は直近{_DIGEST_RECENT_ASSISTANT}件を長く、それより前を短く示す。ツール呼び出しと結果は含まない。\n"
+        f"エージェントの発話は直近{_DIGEST_RECENT_ASSISTANT}件を長く、それより前を短く示す。\n"
+        "委譲先の結果と他のセッションからの連絡（Agentツールの完了報告、バックグラウンドの処理の完了、"
+        "Codexの委譲の完了通知、`atk agents wait`の終了と即時通知、セッション間の連絡）は「到着」の行として"
+        "届いた位置に、担当・状態・記録位置と本文の冒頭を示す。"
+        f"最後のエージェント発話より後のツール呼び出しは、末尾に直近{_DIGEST_TRAILING_OPERATIONS}件まで種類と対象を示す。"
+        "それ以外のツール呼び出しと結果は含まない。\n"
         "ユーザー行の印は次のユーザー発話までの記録を示す。内容が問いに答えたことや全論点の解決は原文で確かめる。\n"
         f"原文と前後の操作が必要になったら、`{detail_command}`へ`--fixed-string <本文の一部>`を続けて"
         "一致する記録位置（recordとline）を調べ、`--detail <record>:<line>`を続けて原文を取得する。"
         "要約は原文の改行を空白にしているため、本文の一部には改行を含まない短い語句を選び、一致しなければ別の短い語句で調べ直す。\n\n"
     )
     requests = [index for index, event in enumerate(rows) if event.get("kind") == "delegation-request"]
+    arrivals = [index for index, event in enumerate(rows) if event.get("kind") == ARRIVAL_KIND]
     users = [index for index, event in enumerate(rows) if event.get("kind") == "utterance" and event.get("role") == "user"]
     assistants = [index for index, event in enumerate(rows) if event.get("kind") == "utterance" and event.get("role") != "user"]
     recent = assistants[-_DIGEST_RECENT_ASSISTANT:]
     older = assistants[: len(assistants) - len(recent)]
-    bodies = [" ".join(str(event.get("text", "")).split()) for event in rows]
+    bodies = [
+        " ".join(
+            (
+                _AUTO_TAG.sub(" ", str(event.get("text", "")))
+                if event.get("kind") == ARRIVAL_KIND
+                else str(event.get("text", ""))
+            ).split()
+        )
+        for event in rows
+    ]
 
     def line(index: int, body: str) -> str:
+        if rows[index].get("kind") == ARRIVAL_KIND:
+            event = rows[index]
+            return (
+                f"- 到着（{event.get('source')}）: {event.get('who')} {event.get('status')} "
+                f"記録位置 {event.get('record')}:{event.get('line')}: {body}\n"
+            )
         if rows[index].get("kind") == "delegation-request":
             label = "委譲元の依頼"
         elif rows[index].get("role") == "user":
@@ -383,24 +472,37 @@ def digest_document(
     lines = {index: line(index, bodies[index]) for index in (*requests, *users)}
     lines |= {index: line(index, _clip(bodies[index], _DIGEST_RECENT_BYTES)) for index in recent}
     lines |= {index: line(index, _clip(bodies[index], _DIGEST_OLDER_BYTES)) for index in older}
-    total = len(header.encode("utf-8")) + sum(len(text.encode("utf-8")) for text in lines.values())
-    omitted = 0
-    for index in older:
-        if total + len(_omission_note(omitted).encode("utf-8")) <= max_bytes:
+    lines |= {index: line(index, _clip(bodies[index], _DIGEST_ARRIVAL_BYTES)) for index in arrivals}
+    trailer = ""
+    if operations:
+        skipped = len(operations) - len(shown_operations)
+        trailer = (
+            "\n## 最後のエージェント発話より後の操作\n\n"
+            + (f"- （古い{skipped}件を省いた）\n" if skipped else "")
+            + "".join(f"- {_operation_summary(event)}\n" for event in shown_operations)
+        )
+    total = len((header + trailer).encode("utf-8")) + sum(len(text.encode("utf-8")) for text in lines.values())
+    droppable = sorted((*older, *arrivals))
+    dropped: list[int] = []
+    for index in droppable:
+        note_now = _omission_note(sum(item in older for item in dropped), sum(item in arrivals for item in dropped))
+        if total + len(note_now.encode("utf-8")) <= max_bytes:
             break
         total -= len(lines.pop(index).encode("utf-8"))
-        omitted += 1
+        dropped.append(index)
 
-    if omitted and any(compacted.values()):
-        index = older[omitted - 1]
-        shorter_note = _omission_note(omitted - 1)
+    if dropped and dropped[-1] in older and any(compacted.values()):
+        index = dropped[-1]
+        shorter_note = _omission_note(sum(item in older for item in dropped) - 1, sum(item in arrivals for item in dropped))
         allowance = max_bytes - total - len(shorter_note.encode("utf-8")) - len(line(index, "").encode("utf-8"))
         if allowance >= _MIN_RECLAIMED_EXCERPT_BYTES:
             lines[index] = line(index, _clip(bodies[index], allowance))
             total += len(lines[index].encode("utf-8"))
-            omitted -= 1
+            dropped.pop()
 
-    note = _omission_note(omitted)
+    omitted = sum(item in older for item in dropped)
+    omitted_arrivals = len(dropped) - omitted
+    note = _omission_note(omitted, omitted_arrivals)
     budget = max_bytes - len(note.encode("utf-8"))
     for index in recent:
         if total <= budget:
@@ -429,7 +531,7 @@ def digest_document(
     excerpts = sum(
         1 for index, text in lines.items() if not text.endswith(bodies[index] + "\n") or bool(rows[index].get("text_truncated"))
     )
-    document = header + note + "".join(lines[index] for index in sorted(lines))
+    document = header + note + "".join(lines[index] for index in sorted(lines)) + trailer
     return document, {
         "mode": "digest",
         **compacted,
@@ -437,6 +539,10 @@ def digest_document(
         "assistant_count": len(assistants),
         "request_count": len(requests),
         "omitted_assistant_count": omitted,
+        "arrival_count": len(arrivals),
+        "omitted_arrival_count": omitted_arrivals,
+        "trailing_operation_count": len(operations),
+        "omitted_trailing_operation_count": len(operations) - len(shown_operations),
         "elided_count": elided,
         "excerpt_count": excerpts,
     }

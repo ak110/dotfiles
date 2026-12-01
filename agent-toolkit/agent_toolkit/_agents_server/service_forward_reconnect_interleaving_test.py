@@ -1,0 +1,296 @@
+"""転送プロセスの再接続と、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての合流を、実際のforwardで列挙する。
+
+検査の対応・前提・性質は`.claude/skills/forward-reconnect-interleavings/SKILL.md`にある。  pyfltr: allow-comment
+"""
+
+# pylint: disable=protected-access
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import json
+import pathlib
+import time
+from collections import Counter
+from collections.abc import Callable, Generator
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from agent_toolkit._agents_server import service_forward, service_transport
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._common import runtime_environment
+
+_VERSION = "1.0.0"
+_SCENARIOS: dict[str, tuple[str, ...]] = {
+    # pyfltr: allow-comment service.runの世代交代の順序。公開後のredirectで接続口を閉じ、退役の記録を消してから終了する。
+    "switch": ("B.start", "B.publish", "A.close", "A.retire", "A.exit"),
+    # pyfltr: allow-comment WI 20261130-021716-001の順序。別の処理が起動ロックを取り、公開先の終了後に解放する。
+    "shutdown": ("holder.acquire", "A.close", "A.exit", "holder.release"),
+    # pyfltr: allow-comment 世代交代の後に、公開先のBも起動ロックを保持された間に終了する。
+    "switch-shutdown": (
+        "B.start",
+        "B.publish",
+        "A.close",
+        "A.retire",
+        "A.exit",
+        "holder.acquire",
+        "B.close",
+        "B.exit",
+        "holder.release",
+    ),
+}
+
+
+class _Deadlock(BaseException):
+    """転送プロセスが待つ出来事も、環境の次の出来事も無い。  pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass
+class _Process:
+    generation: str
+    endpoint: str
+    open: bool = True
+    alive: bool = True
+
+
+@dataclasses.dataclass
+class _World:
+    directory: pathlib.Path
+    root: pathlib.Path
+    events: list[str]
+    prefix: list[int]
+    taken: list[int] = dataclasses.field(default_factory=list)
+    widths: list[int] = dataclasses.field(default_factory=list)
+    trace: list[str] = dataclasses.field(default_factory=list)
+    processes: dict[str, _Process] = dataclasses.field(default_factory=dict)
+    launches: list[tuple[str, int]] = dataclasses.field(default_factory=list)
+    reachable_at_launch: list[str] = dataclasses.field(default_factory=list)
+    attached: list[str] = dataclasses.field(default_factory=list)
+    holder: bool = False
+    started: bool = False
+    original: str = ""
+    next_pid: int = 100
+
+    @property
+    def registry(self) -> GenerationRegistry:
+        return GenerationRegistry(self.directory)
+
+    def spawn(self, generation: str) -> str:
+        self.next_pid += 1
+        identity = f"{self.next_pid}:{generation}"
+        endpoint = f"endpoint-{self.next_pid}"
+        self.processes[identity] = _Process(generation, endpoint)
+        record = {"generation": generation, "endpoint": endpoint, "process": identity, "root": str(self.root)}
+        (self.directory / f"{generation}.json").write_text(json.dumps(record), encoding="utf-8")
+        return identity
+
+    def process_of(self, generation: str) -> _Process:
+        if generation == "A":
+            return self.processes[self.original]
+        return next(process for process in self.processes.values() if process.generation == generation)
+
+    def reachable(self, identity: str) -> bool:
+        process = self.processes.get(identity)
+        return process is not None and process.alive and process.open
+
+    def decide(self, options: list[str]) -> str:
+        index = len(self.taken)
+        choice = self.prefix[index] if index < len(self.prefix) else 0
+        self.taken.append(choice)
+        self.widths.append(len(options))
+        self.trace.append(options[choice])
+        return options[choice]
+
+    def enabled_event(self) -> list[str]:
+        return self.events[:1] if self.started else []
+
+    def gate(self, step: str, enabled: Callable[[], bool] = lambda: True) -> None:
+        while True:
+            options = ([step] if enabled() else []) + self.enabled_event()
+            if not options:
+                raise _Deadlock(step)
+            if self.decide(options) == step:
+                return
+            self.apply(self.events.pop(0))
+
+    def apply(self, event: str) -> None:
+        if event == "B.start":
+            self.registry.reserve("B", self.root, _VERSION)
+            self.spawn("B")
+        elif event == "B.publish":
+            record = json.loads((self.directory / "B.json").read_text(encoding="utf-8"))
+            self.registry.publish("B", endpoint=record["endpoint"], process=record["process"])
+        elif event in {"A.close", "B.close"}:
+            self.process_of(event[0]).open = False
+        elif event == "A.retire":
+            self.registry.retire("A", self.original)
+        elif event in {"A.exit", "B.exit"}:
+            self.process_of(event[0]).alive = False
+        elif event == "holder.acquire":
+            self.holder = True
+        elif event == "holder.release":
+            self.holder = False
+        else:
+            raise AssertionError(event)
+
+
+@dataclasses.dataclass
+class _Outcome:
+    code: int | None
+    world: _World
+    deadlock: str | None
+
+
+def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _Outcome:
+    directory = tmp_path / "services"
+    directory.mkdir(parents=True)
+    root = tmp_path / "root"
+    root.mkdir()
+    world = _World(directory, root, list(_SCENARIOS[scenario]), prefix)
+    world.registry.reserve("A", root, _VERSION)
+    world.original = world.spawn("A")
+    world.registry.publish("A", endpoint=world.processes[world.original].endpoint, process=world.original)
+
+    @contextlib.contextmanager
+    def connect(endpoint: str, expected_process: str) -> Generator[Any]:
+        world.gate("forwarder.connect")
+        process = world.processes.get(expected_process)
+        if not world.reachable(expected_process) or process is None or process.endpoint != endpoint:
+            raise ConnectionRefusedError(f"接続を拒否: {expected_process}")
+        yield SimpleNamespace(process=expected_process, poll=lambda _timeout=None: True)
+
+    def launch(command: list[str], _attempts: Any, **_kwargs: Any) -> Any:
+        generation = command[-1]
+        current = world.registry.current()
+        if current is not None and current.get("ready") and world.reachable(current["process"]):
+            world.reachable_at_launch.append(current["generation"])
+        world.launches.append((generation, world.registry.generations()[generation]["epoch"]))
+        identity = world.spawn(generation)
+        return SimpleNamespace(pid=int(identity.split(":", 1)[0]), poll=lambda: None, wait=lambda timeout=None: 0)
+
+    def acquire_lock(_handle: Any, *, blocking: bool = True) -> None:
+        assert blocking
+        world.gate("forwarder.startup-lock", lambda: not world.holder)
+
+    bridge = service_forward._Forwarder(runtime_environment.CallerContext({}, tmp_path))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(bridge, "output", lambda _message: None)
+        for thread in (bridge.reader, bridge.watchdog):
+            patch.setattr(thread, "start", lambda: None)
+            patch.setattr(thread, "join", lambda timeout=None: None)
+
+        def attach(peer: Any) -> bool:
+            world.attached.append(peer.process)
+            # pyfltr: allow-comment 旧方式の接続は成功したinitializeを送り直し、その応答で進捗が進む。
+            bridge.progress += 1
+            world.started = True
+            return True
+
+        def receive(peer: Any) -> None:
+            process = world.processes[peer.process]
+            # pyfltr: allow-comment 接続先が接続を閉じるまで受信する。残る出来事が無ければホストの入力終了で終える。
+            world.gate("forwarder.receive-eof", lambda: not process.open or not world.events)
+            if process.open:
+                bridge.input_closed = True
+            raise EOFError
+
+        patch.setattr(bridge, "attach", attach)
+        patch.setattr(bridge, "detach", lambda _peer: None)
+        patch.setattr(bridge, "receive", receive)
+        patch.setattr(service_forward, "_Forwarder", lambda _caller: bridge)
+        patch.setattr(service_forward, "code_identity", lambda _root, _directory: ("A", _VERSION))
+        patch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)
+        patch.setattr(service_forward, "_launch_service", launch)
+        patch.setattr(
+            service_forward, "file_lock", SimpleNamespace(acquire_lock=acquire_lock, release_lock=lambda _handle: None)
+        )
+        patch.setattr(service_transport, "plugin_caller", lambda caller, _root: caller)
+        patch.setattr(service_transport, "namespace", lambda _caller: directory)
+        patch.setattr(
+            service_transport,
+            "process_alive",
+            lambda identity: world.processes.get(identity, _Process("", "", alive=False)).alive,
+        )
+        patch.setattr(service_transport, "connect", connect)
+        patch.setattr(service_transport, "send", lambda _peer, _payload: None)
+        patch.setattr(
+            service_transport, "receive", lambda peer: {"result": {"generation": world.processes[peer.process].generation}}
+        )
+        patch.setattr(service_forward, "report", lambda *_args, **_kwargs: None)
+        deadlock = None
+        code = None
+        try:
+            code = service_forward.forward(root=root, environment={service_forward.DEFER_PUBLISH_ENV: "1"})
+        except _Deadlock as error:
+            deadlock = str(error)
+    while world.events:
+        world.apply(world.events.pop(0))
+    return _Outcome(code, world, deadlock)
+
+
+def _violations(scenario: str, outcome: _Outcome) -> list[str]:
+    world = outcome.world
+    found = []
+    if outcome.deadlock is not None:
+        found.append(f"性質3: {outcome.deadlock}で進めない")
+    if outcome.code != 0:
+        found.append(f"性質1・2: 終了コード{outcome.code}")
+    generations = world.registry.generations()
+    current = world.registry.current()
+    if world.reachable_at_launch:
+        found.append(f"性質1: 接続できる受付先 {world.reachable_at_launch} がある間に起動した")
+    if scenario == "switch":
+        if world.launches:
+            found.append(f"性質1: 起動した {world.launches}")
+        if "A" in generations and generations["A"]["epoch"] > generations["B"]["epoch"]:
+            found.append(f"性質1: Aを再予約した epoch={generations['A']['epoch']}")
+        if world.attached[1:] != [next(name for name, item in world.processes.items() if item.generation == "B")]:
+            found.append(f"性質1: 再接続先 {world.attached[1:]}")
+        if current is None or current["generation"] != "B":
+            found.append(f"性質1: 受付先 {current}")
+    else:
+        if len(world.launches) != 1:
+            found.append(f"性質2: 起動 {world.launches}")
+        relaunched = world.launches[0][0] if world.launches else None
+        launched = [name for name, item in world.processes.items() if item.generation == relaunched]
+        if not launched or world.attached[-1:] != launched[-1:]:
+            found.append(f"性質2: 接続 {world.attached}")
+    return found
+
+
+def explore(scenario: str, tmp_path: pathlib.Path) -> dict[str, Any]:
+    started = time.monotonic()
+    prefix: list[int] = []
+    runs = 0
+    shapes: Counter[str] = Counter()
+    counterexamples: dict[str, list[str]] = {}
+    while True:
+        outcome = _explore_one(scenario, prefix, tmp_path / f"run-{runs}")
+        runs += 1
+        world = outcome.world
+        shapes[f"code={outcome.code} launches={len(world.launches)}"] += 1
+        for violation in _violations(scenario, outcome):
+            counterexamples.setdefault(violation.split(":", 1)[0], [violation, *world.trace])
+        index = len(world.taken) - 1
+        while index >= 0 and world.taken[index] + 1 >= world.widths[index]:
+            index -= 1
+        if index < 0:
+            break
+        prefix = [*world.taken[:index], world.taken[index] + 1]
+    return {
+        "runs": runs,
+        "seconds": round(time.monotonic() - started, 2),
+        "shapes": dict(shapes),
+        "counterexamples": counterexamples,
+    }
+
+
+@pytest.mark.parametrize("scenario", sorted(_SCENARIOS))
+def test_reconnect_reaches_published_generation_and_recovers_from_closed_one(scenario: str, tmp_path: pathlib.Path) -> None:
+    result = explore(scenario, tmp_path)
+    print(scenario, json.dumps(result, ensure_ascii=False))
+    assert not result["counterexamples"], result
+    assert result["runs"] > 1

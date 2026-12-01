@@ -13,7 +13,7 @@ import psutil
 import pytest
 
 from agent_toolkit._atk import agents_exit_session, lane
-from agent_toolkit._common import completion_exit
+from agent_toolkit._common import completion_exit, process_loop_session
 from agent_toolkit._testing.helpers import repl_send_to_user_entries
 
 
@@ -108,6 +108,25 @@ def test_unsupported_host_reports_invocation_without_stopping(
     assert json.loads(captured.out)["status"] == "unsupported"
     assert "対話CLIで実行している場合は" in captured.err
     assert "/exit" in captured.err
+
+
+def test_rotation_uses_existing_exit_without_lane_cleanup(monkeypatch, tmp_path, capsys) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "coordinator")
+    monkeypatch.setenv(process_loop_session.CLAIM_ENV, "rotating")
+    monkeypatch.setattr(lane, "current_session_id", lambda: "coordinator")
+    monkeypatch.setattr(lane, "cleanup_session", lambda *_args, **_kwargs: pytest.fail("交代ではレーンを回収しない"))
+    process_loop_session.reserve_rotation("coordinator", tmp_path / "handoff.md", os.environ)
+
+    def terminate(**_kwargs):
+        return "exit_requested", _claude_target(tmp_path)
+
+    monkeypatch.setattr(agents_exit_session, "request_termination", terminate)
+    assert agents_exit_session.main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "exit_requested"
+    assert result["lane_cleanup"] == {"skipped": "rotation"}
+    assert "再掲せず" in result["next_action"]
 
 
 @pytest.mark.parametrize("registered, orphan", [(True, False), (False, True), (True, True)])
