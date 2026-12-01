@@ -154,7 +154,7 @@ def update_repositories(args: argparse.Namespace) -> str | dict[str, Any]:
 
 
 def _shared_repositories() -> dict[str, dict[str, Any]]:
-    path = config_settings.shared_settings_path()
+    path = config_settings.shared_settings_path(fetch_if_stale=True)
     shared = config_settings.load_shared_settings(path).get("repositories") if path is not None else None
     return config_repositories.parse_shared(shared) if shared is not None else {}
 

@@ -71,7 +71,7 @@ def connections_configured(engine: str) -> bool:
     else:
         raise KeyError(engine)
     stored = config_settings.load_config()
-    if (path := config_settings.shared_settings_path()) is not None:
+    if (path := config_settings.shared_settings_path(fetch_if_stale=True)) is not None:
         stored = config_settings.load_shared_settings(path) | stored
     return any(
         bool(runtime_environment.environment().get(config_settings.config_env_name(key), "") or stored.get(key)) for key in keys

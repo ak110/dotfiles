@@ -324,13 +324,17 @@ def load_config_strict() -> dict[str, Any]:
     return data
 
 
-def shared_settings_path() -> pathlib.Path | None:
+def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None:
+    """共有設定のパスを返す。  pyfltr: allow-comment
+
+    `fetch_if_stale`は値を読むだけの入口が指定し、`atk wi`を使わないホストでも他ホストの変更が届くよう、
+    最終取得が古ければ裏の取得を予約する。同期で送信する書込の入口は、予約したworkerの送信と衝突するため指定しない。
+    """
     root = private_notes.default_private_notes(runtime_environment.home())
     if not root.is_dir():
         return None
-    # 共有設定を読むだけで`atk wi`を使わないホストでも他ホストの変更が届くよう、  # pyfltr: allow-comment
-    # 読む入口の全てが通るここで取得を予約する。  # pyfltr: allow-comment
-    background_sync.schedule_if_stale(root)
+    if fetch_if_stale:
+        background_sync.schedule_if_stale(root)
     return root.resolve() / SHARED_SETTINGS_FILENAME
 
 
@@ -614,7 +618,7 @@ def persistent_repository_registration(repo_id: str) -> dict[str, Any]:
 def _merged_repositories(local: object, *, require_complete: str | None = None) -> dict[str, dict[str, Any]]:
     if not isinstance(local, str):
         raise ValueError("repositoriesの保存値はJSON文字列で指定する")
-    path = shared_settings_path()
+    path = shared_settings_path(fetch_if_stale=True)
     shared = load_shared_settings(path).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
     merged = config_repositories.merge(config_repositories.parse_shared(shared or "{}"), local_entries)
@@ -675,14 +679,14 @@ def raw_mutable_setting(
     if key in SPLIT_SETTING_KEYS:
         return json.dumps(_merged_repositories(local.get(key, "{}")), ensure_ascii=False)
     if key in env_values.SETTING_FILES:
-        path = shared_settings_path()
+        path = shared_settings_path(fetch_if_stale=True)
         shared = shared if shared is not None else load_shared_settings(path) if path is not None else {}
         return shared.get(key, local.get(key, default))
     if key in local:
         return local[key]
     if key in SHARED_SETTING_KEYS:
         if shared is None:
-            path = shared_settings_path()
+            path = shared_settings_path(fetch_if_stale=True)
             shared = load_shared_settings(path) if path is not None else {}
         return shared.get(key, default if fallback is None else fallback)
     return default if fallback is None else fallback

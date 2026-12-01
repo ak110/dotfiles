@@ -8,7 +8,6 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._common import codex_models
 
 
@@ -55,9 +54,6 @@ def _isolate_platformdirs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(config_module.platformdirs, "user_config_dir", lambda _name, **_kwargs: str(tmp_path / "config"))
     monkeypatch.setattr(config_module.platformdirs, "user_state_dir", lambda _name, **_kwargs: str(tmp_path / "state"))
     monkeypatch.setattr(config_module.platformdirs, "user_data_dir", lambda _name, **_kwargs: str(tmp_path / "data"))
-    # 裏の取得のworkerは別プロセスで上の差し替えが反映されず、別の状態ディレクトリを使う。  # pyfltr: allow-comment
-    # 試験の送信と排他できないため起動しない。  # pyfltr: allow-comment
-    monkeypatch.setattr(background_sync, "schedule_if_stale", lambda _notes: None)
     for name in (
         *config_module.config_environment_variable_names(),
         *(f"AGENT_TOOLKIT_CONFIG_{key.upper()}" for key in _LEGACY_KEYS),

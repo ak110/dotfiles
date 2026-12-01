@@ -404,7 +404,7 @@ def test_shared_identity_uses_remote_and_upstream_branch_without_exposing_creden
     }
     monkeypatch.setattr(config_module.git_command, "optional_stdout", lambda args, _directory: commands[args[0]])
     path = tmp_path / "atk-config.json"
-    monkeypatch.setattr(config_settings, "shared_settings_path", lambda: path)
+    monkeypatch.setattr(config_settings, "shared_settings_path", lambda **_kwargs: path)
     monkeypatch.setattr(git_sync, "has_remote", lambda _directory: True)
 
     def snapshot_identity():
