@@ -12,7 +12,7 @@ import re
 from scripts.verification_scan_rules import scan_files
 
 ALLOWED_BLOCK_HOOKS = {
-    "repository-protection": "認可の境界。登録の編集可否を変えるのはユーザーの判断",
+    "repository-protection": "認可の境界。登録の編集可否を変えるのはユーザーの判断。巡回の統括は書かずに担当へ渡す",
     "pretooluse": "統合フック。安全・認可・公開契約の判定だけを遮断し、資料の取得の観測に依存する判定は警告にする",
 }
 

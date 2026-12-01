@@ -211,7 +211,7 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if denial_notice := permission_denial_notice.next_notice(payload, session_id):
             pending_notices.append(denial_notice)
         decision = _decide(payload, tool_name, tool_input, session_id, is_codex=is_codex)
-        protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")))
+        protection = repository_protection.check(tool_name, tool_input, str(payload.get("cwd", "")), session_id)
         if protection is not None:
             decision = dataclasses.replace(decision, block="\n\n".join(filter(None, (decision.block, protection))))
         if decision.block is None and not decision.allow and not is_codex:

@@ -376,3 +376,97 @@ def test_codex_commit_after_unknown_cwd(
         assert expected in denial_reason(result)
     else:
         assert json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny"
+
+
+def _orchestrator(monkeypatch: pytest.MonkeyPatch, session_id: str = "orchestrator-session") -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session_id)
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+
+
+def _decision(payload: dict) -> str | None:
+    result = _run_hook_in_process("pretooluse", payload)
+    assert result.returncode == 0 and not result.stderr
+    if json.loads(result.stdout or "{}").get("hookSpecificOutput", {}).get("permissionDecision") != "deny":
+        return None
+    return denial_reason(result)
+
+
+@pytest.mark.parametrize("kind", ["Write", "Edit", "NotebookEdit", "patch", "commit"])
+def test_orchestrator_cannot_write_registered_repository(tmp_path, monkeypatch, kind):
+    """巡回の統括は、編集を許可した登録リポジトリとそのworktreeでも、編集ツールとcommitを使えない。  pyfltr: allow-comment"""
+    repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git", commit_message="初期履歴")
+    linked = tmp_path / "linked"
+    git.run_git(repository, "worktree", "add", "-b", "linked", str(linked))
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
+    _orchestrator(monkeypatch)
+    for target in (repository, linked):
+        payload = {**_payload(target, kind), "session_id": "orchestrator-session"}
+        reason = _decision(payload)
+        assert reason is not None and "巡回の統括は登録リポジトリexample.test/team/repo" in reason
+
+
+@pytest.mark.parametrize(
+    ("command", "denied"),
+    [
+        ("git -C {target} merge other", True),
+        ("git -C {target} push origin HEAD", True),
+        ("cd {target} && git reset --hard HEAD", True),
+        ("git -C {target} checkout -- file.txt", True),
+        ("git -C {target} cherry-pick HEAD", True),
+        ("git -C {target} status", False),
+        ("git -C {target} log --oneline -1", False),
+        ("git -C {target} worktree remove {target}-lane", False),
+        ("git -C {target} worktree prune", False),
+        ('git -C "$UNKNOWN" merge other', False),
+    ],
+)
+def test_orchestrator_git_writes_are_denied_but_reads_and_cleanup_pass(tmp_path, monkeypatch, command, denied):
+    """統括のgitの書き込みは登録リポジトリで止め、読み取り・worktreeの回収・未解決の対象は通す。  pyfltr: allow-comment"""
+    target = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git", commit_message="初期履歴")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
+    _orchestrator(monkeypatch)
+    payload = {
+        "cwd": str(tmp_path),
+        "session_id": "orchestrator-session",
+        "tool_name": "Bash",
+        "tool_input": {"command": command.format(target=shlex.quote(str(target)))},
+    }
+    reason = _decision(payload)
+    assert (reason is not None and "巡回の統括" in reason) is denied
+
+
+def test_orchestrator_may_write_records_and_unregistered_paths(tmp_path, monkeypatch):
+    """統括はmanaged-tempの記録と、登録リポジトリの外のファイルへ書き込める。  pyfltr: allow-comment"""
+    git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
+    _orchestrator(monkeypatch)
+    records = managed_temp.temp_root_path() / "session-orchestrator"
+    records.mkdir(parents=True, exist_ok=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    for root in (records, outside):
+        assert _decision({**_payload(root, "Write"), "session_id": "orchestrator-session"}) is None
+
+
+@pytest.mark.parametrize("case", ["other-session", "delegated"])
+def test_writes_by_other_sessions_follow_registration(tmp_path, monkeypatch, case):
+    """統括と異なる会話と、統括の環境を継いだ委譲先は、登録の編集可否だけで判定する。  pyfltr: allow-comment"""
+    repository = git.init_repository(tmp_path / "repo", origin="https://example.test/team/repo.git", commit_message="初期履歴")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", '{"example.test/team/repo": {"edit": "allow"}}')
+    _orchestrator(monkeypatch)
+    session_id = "orchestrator-session"
+    if case == "delegated":
+        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    else:
+        session_id = "lane-session"
+    for kind in ("Write", "commit"):
+        assert _decision({**_payload(repository, kind), "session_id": session_id}) is None
+    merge = {
+        "cwd": str(repository),
+        "session_id": session_id,
+        "tool_name": "Bash",
+        "tool_input": {"command": "git merge --ff-only HEAD"},
+    }
+    assert _decision(merge) is None
