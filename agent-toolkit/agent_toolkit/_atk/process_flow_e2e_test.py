@@ -1,0 +1,556 @@
+"""選定からレーンの統合・採否・次回の選定までを、公開CLIだけでつないで通す。
+
+前の段のコマンドが作った出力（候補原本、選定YAML、所有登録、レビュー表、WIの状態）をそのまま次の段へ渡し、
+段どうしの受け渡しの食い違いを統合の前に検出する。段ごとの分岐の網羅は各モジュールの試験が持つ。
+2026-12-01に巡回を止めた事例を回帰の入力にし、未修正の事例は担当のAWIが直すまで`xfail(strict=True)`で置く。
+実Gitとシェルスクリプトの起動を含むため、CIのLinuxのpytestジョブで実行する（Windowsの試験ジョブは`windows`マーカーだけを選ぶ）。
+pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import io
+import json
+import pathlib
+import re
+import sys
+import threading
+import time
+from typing import Any
+
+import filelock
+import pytest
+import yaml
+
+from agent_toolkit import atk
+from agent_toolkit._atk import lane_integration_input, lane_records
+from agent_toolkit._atk.wi import background_sync
+from agent_toolkit._plan import locations
+from agent_toolkit._testing import git_repository
+
+# 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
+pytestmark = pytest.mark.timeout(120)
+
+
+@dataclasses.dataclass
+class _Flow:
+    tmp: pathlib.Path
+    repo: pathlib.Path
+    notes: pathlib.Path
+    capsys: pytest.CaptureFixture[str]
+    titles: dict[str, str] = dataclasses.field(default_factory=dict)
+
+    def atk(self, *argv: str) -> tuple[int, str, str]:
+        self.capsys.readouterr()
+        with pytest.raises(SystemExit) as ended:
+            atk.main(list(argv))
+        output = self.capsys.readouterr()
+        code = ended.value.code
+        return (code if isinstance(code, int) else 1), output.out, output.err
+
+    def atk_with_stdin(self, stdin: str, *argv: str) -> tuple[int, str, str]:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(sys, "stdin", io.StringIO(stdin))
+            return self.atk(*argv)
+
+    def ok(self, *argv: str) -> str:
+        code, out, err = self.atk(*argv)
+        assert code == 0, f"{argv}: {out}{err}"
+        return out
+
+
+@pytest.fixture(name="flow")
+def _flow(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> _Flow:
+    remote = git_repository.init_bare_repository(tmp_path / "notes-remote.git")
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote), commit_message="init")
+    git_repository.run_git(notes, "push", "--quiet", "--set-upstream", "origin", "main")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setenv(lane_records.SESSION_ENV, "flow-owner")
+    repo = git_repository.init_repository(
+        tmp_path / "repo", initial_branch="main", files={"src/model.py": "x = 1\n"}, commit_message="基点"
+    )
+    git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
+    git_repository.run_git(repo, "config", "remote.origin.skipFetchAll", "true")
+    return _Flow(tmp_path, repo, notes, capsys)
+
+
+def _add_awi(flow: _Flow, title: str) -> str:
+    body = flow.tmp / f"{title}.md"
+    body.write_text(
+        f"# {title}\n\n`src/{title}.py`を新設する。\n\n## 反映内容と反映先\n\n`src/{title}.py`を新設する。\n\n"
+        f"## 完成条件\n\n- `src/{title}.py`がある\n",
+        encoding="utf-8",
+    )
+    out = flow.ok("wi", "add", "--body-file", str(body), "--source", "agent", "--target-repo", str(flow.repo))
+    match = re.search(r"(\d{8}-\d{6}-\d{3}\.md)", out)
+    assert match is not None, out
+    flow.titles[match[1]] = title
+    return match[1]
+
+
+def _candidates(flow: _Flow, name: str) -> pathlib.Path:
+    path = flow.tmp / f"{name}.jsonl"
+    out = flow.ok(
+        "wi",
+        "list",
+        "--jsonl",
+        "--state=processable",
+        "--selection-candidates",
+        f"--target-repo={flow.repo}",
+        "--skip-pull",
+        "--snapshot-output",
+        str(flow.tmp / f"{name}-start-set.json"),
+    )
+    path.write_text(out, encoding="utf-8")
+    return path
+
+
+def _judgment(flow: _Flow, name: str, assignments: dict[str, str]) -> pathlib.Path:
+    """選定担当の意味判断（割当と書込対象）だけを書く。
+
+    鮮度・N・上限などは後段のCLIが候補原本から確定する。  pyfltr: allow-comment
+    """
+    document = {
+        "選定": [{"WI": wi, "レーン": lane, "書込対象": [f"src/{_stem(flow, wi)}.py"]} for wi, lane in assignments.items()]
+    }
+    path = flow.tmp / f"{name}.yaml"
+    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def _stem(flow: _Flow, wi: str) -> str:
+    return flow.titles[wi]
+
+
+def _generate(flow: _Flow, assignments: dict[str, str]) -> tuple[pathlib.Path, str]:
+    candidates = _candidates(flow, "initial")
+    selection = flow.tmp / "pick-wi.yaml"
+    judgment = _judgment(flow, "judgment", assignments)
+    out = flow.ok(
+        "run-script",
+        "pick-wi-check",
+        "--",
+        str(judgment),
+        "--generate",
+        "--candidate-file",
+        str(candidates),
+        "--output",
+        str(selection),
+        "--work-dir",
+        str(flow.repo),
+    )
+    flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
+    return selection, out
+
+
+def _merge(
+    flow: _Flow, selection: pathlib.Path, assignments: dict[str, str], name: str, *, limit: bool = True
+) -> tuple[int, str, str]:
+    """process-wi-additions.md「処理対象WIの追加」手順6の形で、追加の意味判断を標準入力から渡す。
+
+    `limit`では、巡回の統括が明示したWIだけを足す起動と同じく、追加するWIを`--wi`で限定する。
+    pyfltr: allow-comment
+    """
+    candidates = _candidates(flow, name)
+    judgment = _judgment(flow, name, assignments)
+    flow.ok("wi", "start-processing", *assignments, "--target-repo", str(flow.repo))
+    return flow.atk_with_stdin(
+        judgment.read_text(encoding="utf-8"),
+        "run-script",
+        "pick-wi-check",
+        "--",
+        str(selection),
+        "--merge",
+        "-",
+        "--candidate-file",
+        str(candidates),
+        "--output",
+        str(selection),
+        "--work-dir",
+        str(flow.repo),
+        *(argument for wi in assignments for argument in ("--wi", wi) if limit),
+    )
+
+
+def _create_lane(flow: _Flow, selection: pathlib.Path, lane: str) -> dict[str, Any]:
+    out = flow.ok(
+        "lane", "create", "--repo", str(flow.repo), "--base-branch", "main", "--lane", lane, "--selection-file", str(selection)
+    )
+    record = json.loads(out)
+    assert record["ready"]
+    return record
+
+
+def _implement(flow: _Flow, record: dict[str, Any], wi: str) -> str:
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "src" / f"{_stem(flow, wi)}.py").write_text("VALUE = 1\n", encoding="utf-8")
+    git_repository.run_git(worktree, "add", "-A")
+    git_repository.run_git(worktree, "commit", "--quiet", "-m", f"feat: {_stem(flow, wi)}\n\nWI: {wi}")
+    return git_repository.git_output(worktree, "rev-parse", "HEAD")
+
+
+def _review(flow: _Flow, record: dict[str, Any], wi: str) -> pathlib.Path:
+    """計画なしの直接実装の実行レビュー表を、レビュー担当とレビューイーの公開操作で記録する。  pyfltr: allow-comment"""
+    initial = record["initial_head"][:12]
+    table = locations.working_plans_root() / f"wi-{initial}-{pathlib.Path(wi).stem}.exec-review.tsv"
+    flow.ok("review-table", "init", str(table))
+    location = flow.tmp / "location.txt"
+    location.write_text(f"src/{_stem(flow, wi)}.py", encoding="utf-8")
+    issue = flow.tmp / "issue.txt"
+    issue.write_text("値の名前が要求と合わない\n類似見直し完了件数: 0\n検収: 名前を確かめる", encoding="utf-8")
+    flow.ok(
+        "review-table",
+        "add",
+        str(table),
+        "--round=1",
+        "--track=exec-review",
+        "--level=実装",
+        "--location-file",
+        str(location),
+        "--issue-file",
+        str(issue),
+    )
+    shown = flow.ok("review-table", "show", str(table))
+    row_id = re.search(r"^(\w+)\t\"1\"\t\"exec-review\"", shown, re.MULTILINE)
+    assert row_id is not None, shown
+    response = flow.tmp / "response.txt"
+    response.write_text(
+        "名前を要求どおりに直した\n違反を確認した規定: 完成条件の名前\n類似見直し完了件数: 0\n"
+        "採用する修正範囲: 値の名前\n採用しない修正方針: なし\n検収結果: 名前を確かめた",
+        encoding="utf-8",
+    )
+    decision = flow.tmp / "decision.txt"
+    decision.write_text(
+        "採否: 採用\n判定対象: 元の要件・完成条件の未達\n発生条件と頻度: 常に\n最大の影響: 要求と名前が一致しない\n"
+        "処置量: 1行\n比較の根拠: 影響が処置量より大きい\n同一論点の前回行: なし",
+        encoding="utf-8",
+    )
+    # 採否を先に記録し、検収の後に応答を記録する（未応答の指摘で両方を同時に渡すと拒否される）。  pyfltr: allow-comment
+    flow.ok("review-table", "respond", str(table), "--row-id", row_id[1], "--decision-file", str(decision))
+    flow.ok("review-table", "respond", str(table), "--row-id", row_id[1], "--response-file", str(response))
+    return table
+
+
+def _adopt(flow: _Flow, wi: str, commit: str, atk_argv: list[str] | None = None) -> list[str]:
+    arguments = ["wi", "adopt", wi, "--target-repo", str(flow.repo), "--note=通しの試験で統合を検収した", "--commit", commit]
+    return [*atk_argv, *arguments] if atk_argv is not None else lane_integration_input.atk_script(*arguments)
+
+
+def _manifest(flow: _Flow, wis: list[dict[str, Any]], **extra: Any) -> pathlib.Path:
+    path = flow.tmp / "integration.json"
+    path.write_text(
+        json.dumps({"plans": [], "wis": wis, "verification": [[sys.executable, "-c", "pass"]], **extra}), encoding="utf-8"
+    )
+    return path
+
+
+def _settle_background_sync(flow: _Flow) -> None:
+    """WIの保存操作が起動した裏の同期の送信が終わるまで待つ。
+
+    裏の同期はロックの外でpushするため、統合の最終化の`wi adopt`のpushと同時に実行されると、
+    送り先の参照の更新が競合して`adopt`が失敗する（試験の作成時に観測した。直す担当は返却で委譲元へ伝えた）。
+    この試験は段の受け渡しを確かめるため、競合の再現は持たず、送信の完了を待ってから次の段へ進む。
+    pyfltr: allow-comment
+    """
+    lock, _status = background_sync._files(flow.notes)  # pylint: disable=protected-access
+    remote = flow.tmp / "notes-remote.git"
+    deadline = time.monotonic() + 60
+    while True:
+        with filelock.FileLock(lock, timeout=60):
+            local = git_repository.git_output(flow.notes, "rev-parse", "HEAD")
+            if local == git_repository.git_output(remote, "rev-parse", "main"):
+                return
+        assert time.monotonic() < deadline, "裏の同期が送信を終えない"
+        time.sleep(0.05)
+
+
+def _integrate(
+    flow: _Flow, record: dict[str, Any], head: str, manifest: pathlib.Path, *extra: str
+) -> tuple[int, dict[str, Any], str]:
+    _settle_background_sync(flow)
+    code, out, err = flow.atk(
+        "lane",
+        "integrate",
+        "--record",
+        record["record_path"],
+        "--reviewed-head",
+        head,
+        "--manifest",
+        str(manifest),
+        "--session-id",
+        record["session_id"],
+        *extra,
+    )
+    return code, json.loads(out) if out.strip() else {}, err
+
+
+def _state(flow: _Flow, wi: str) -> str:
+    out = flow.ok("wi", "show", wi, "--skip-pull")
+    match = re.search(r"^state: (\w+)$", out, re.MULTILINE)
+    assert match is not None, out
+    return match[1]
+
+
+def _rows(selection: pathlib.Path) -> dict[str, dict[str, Any]]:
+    return {row["WI"]: row for row in yaml.safe_load(selection.read_text(encoding="utf-8"))["選定"]}
+
+
+def _initial_two_lanes(flow: _Flow) -> tuple[str, list[str], pathlib.Path]:
+    """lane-01に1件、lane-02に10件を割り当て、上限B=2の初回選定を公開操作で作る。  pyfltr: allow-comment"""
+    first = _add_awi(flow, "first")
+    others = [_add_awi(flow, f"other{index:02}") for index in range(10)]
+    selection, out = _generate(flow, {first: "lane-01", **dict.fromkeys(others, "lane-02")})
+    assert "N=11、上限B=2" in out
+    return first, others, selection
+
+
+@pytest.mark.cpu_limit(
+    2.0, reason="WI投入から選定・レーン・統合・採否・追加の選定までを公開CLIで通す。Linuxの所有CPUの観測は0.95秒。"
+)
+def test_selection_lane_integration_and_next_selection(flow: _Flow) -> None:
+    first, others, selection = _initial_two_lanes(flow)
+    record = _create_lane(flow, selection, "lane-01")
+    assert record["selection"]["lane_wis"] == [first]
+    head = _implement(flow, record, first)
+    _review(flow, record, first)
+
+    # 統合先が前進した場合: 他レーンの先行統合をmergeして検証し、最終化でWIを採用する。  pyfltr: allow-comment
+    (flow.repo / "README.md").write_text("先行統合\n", encoding="utf-8")
+    git_repository.commit_all(flow.repo, "他レーンの先行統合")
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+    code, result, err = _integrate(flow, record, head, manifest)
+    assert code == 0, err
+    assert result["phase"] == "finalized"
+    assert (flow.repo / "src" / "first.py").is_file() and (flow.repo / "README.md").is_file()
+    assert _rows(selection)[first]["統合状態"] == "統合済み"
+    assert _state(flow, first) == "adopted"
+
+    # 20261201-153138-001: 統合を終えたlane-01へ次のWIを合流させる。  pyfltr: allow-comment
+    # 稼働中のlane-02と合わせて上限Bに達していても止めない。  pyfltr: allow-comment
+    third = _add_awi(flow, "third")
+    code, out, err = _merge(flow, selection, {third: "lane-01"}, "addition")
+    assert code == 0, out + err
+    assert _rows(selection)[third]["レーン"] == "lane-01"
+    assert set(others) <= set(_rows(selection))
+
+
+def _one_lane(flow: _Flow) -> tuple[str, pathlib.Path, dict[str, Any], str]:
+    """lane-01に1件を割り当て、実装とレビューを済ませた状態を公開操作で作る。  pyfltr: allow-comment"""
+    first = _add_awi(flow, "first")
+    selection, _ = _generate(flow, {first: "lane-01"})
+    record = _create_lane(flow, selection, "lane-01")
+    head = _implement(flow, record, first)
+    _review(flow, record, first)
+    return first, selection, record, head
+
+
+def _advance_target(flow: _Flow) -> None:
+    (flow.repo / "README.md").write_text("先行統合\n", encoding="utf-8")
+    git_repository.commit_all(flow.repo, "他レーンの先行統合")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="20261201-152703-001: 延期adoptで統合済みのWIが候補に残り、追加が「着手できる候補に割当がない」で止まる",
+)
+@pytest.mark.cpu_limit(2.0, reason="選定・統合・延期adopt・追加の選定を公開CLIで通す。Linuxの所有CPUの観測は0.90秒。")
+def test_deferred_adopt_does_not_block_next_selection(flow: _Flow) -> None:
+    first, others, selection = _initial_two_lanes(flow)
+    record = _create_lane(flow, selection, "lane-01")
+    head = _implement(flow, record, first)
+    _review(flow, record, first)
+    # 公開後の観測まで採否を延期する: 終了操作を持たず、処置済みとして統合する。  pyfltr: allow-comment
+    manifest = _manifest(flow, [{"name": first, "commands": []}], processed_wis=[first])
+    code, result, err = _integrate(flow, record, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", err
+    assert _rows(selection)[first]["統合状態"] == "統合済み"
+    assert _state(flow, first) == "processing"
+
+    # 常駐の巡回が処理可能な候補を全て取り直して追加する（--wiで限定しない）。  pyfltr: allow-comment
+    third = _add_awi(flow, "third")
+    code, out, err = _merge(flow, selection, {third: "lane-02"}, "addition", limit=False)
+    assert code == 0, out + err
+    assert _rows(selection)[third]["レーン"] == "lane-02"
+    assert set(others) <= set(_rows(selection))
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="20261201-152701-001: manifestの最終化argvが作成時の配布物のatkを指し、世代交代の後の再開で終了125になる",
+)
+@pytest.mark.cpu_limit(2.0, reason="統合の中断と世代交代の後の再開を公開CLIで通す。")
+def test_integration_resumes_after_generation_change(flow: _Flow) -> None:
+    first, selection, record, head = _one_lane(flow)
+    # レーン担当が配布物の`<plugin root>/scripts/atk`で終了の操作を組む。この配布物は世代交代で消える。  pyfltr: allow-comment
+    generation = flow.tmp / "generation-old"
+    launcher = generation / "scripts" / "atk"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(
+        "#!/bin/sh\nexec " + " ".join(f"'{part}'" for part in lane_integration_input.atk_script()) + ' "$@"\n',
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+    # Git統合の後、最終化の途中で統合が止まる（計画の保存の失敗を代わりに使う）。  pyfltr: allow-comment
+    resumed = flow.tmp / "resumed"
+    plan_step = [
+        sys.executable,
+        "-c",
+        "import pathlib,sys; sys.exit(0 if pathlib.Path(sys.argv[1]).exists() else 3)",
+        str(resumed),
+    ]
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head, [str(launcher)])]}])
+    value = json.loads(manifest.read_text(encoding="utf-8"))
+    value["plans"] = [{"name": "plan.md", "commands": [plan_step]}]
+    manifest.write_text(json.dumps(value), encoding="utf-8")
+    code, _, err = _integrate(flow, record, head, manifest)
+    assert code != 0, err
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == head
+
+    for path in sorted(generation.rglob("*"), reverse=True):
+        path.rmdir() if path.is_dir() else path.unlink()
+    generation.rmdir()
+    resumed.touch()
+    code, result, err = _integrate(flow, record, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", err
+    assert _state(flow, first) == "adopted"
+    assert _rows(selection)[first]["統合状態"] == "統合済み"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="20261201-153028-001: 他のworktreeが一時的に作るpacked-refs.lockを中断状態と誤判定して終了2になる",
+)
+@pytest.mark.cpu_limit(2.0, reason="一時的なロックの下での統合を公開CLIで通す。")
+def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
+    first, selection, record, head = _one_lane(flow)
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+    common = pathlib.Path(git_repository.git_output(flow.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    lock = common / "packed-refs.lock"
+    _settle_background_sync(flow)
+    lock.touch()
+    # 他のworktreeの`git pack-refs`などが短い間だけ持つロックを模し、統合の開始後に消す。  pyfltr: allow-comment
+    release = threading.Timer(1.5, lock.unlink)
+    release.start()
+    try:
+        code, result, err = _integrate(flow, record, head, manifest)
+    finally:
+        release.join()
+    assert code == 0 and result["phase"] == "finalized", err
+    assert _rows(selection)[first]["統合状態"] == "統合済み"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="20261201-153022-001: --target-worktreeの省略時に主checkoutを統合先にし、統合先branchを持つworktreeを使わない",
+)
+@pytest.mark.cpu_limit(2.0, reason="統合先branchを別のworktreeに持つリポジトリでの統合を公開CLIで通す。")
+def test_integration_uses_worktree_with_target_branch(flow: _Flow) -> None:
+    first, selection, record, head = _one_lane(flow)
+    # 主checkoutは作業用のbranchへ移り、統合先のmainは別のworktreeにある。  pyfltr: allow-comment
+    git_repository.run_git(flow.repo, "switch", "--quiet", "-c", "work")
+    target = flow.tmp / "main-worktree"
+    git_repository.run_git(flow.repo, "worktree", "add", "--quiet", str(target), "main")
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
+    code, result, err = _integrate(flow, record, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", err
+    assert (target / "src" / "first.py").is_file()
+    assert _rows(selection)[first]["統合状態"] == "統合済み"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="G1 で直す: --restart-reviewが前回検証したHEADを祖先に求め、成果を外した候補で「git merge-baseが終了1」で止まる",
+)
+@pytest.mark.cpu_limit(2.0, reason="検証の失敗・候補の作り直し・再レビュー・再開を公開CLIで通す。")
+def test_restart_review_accepts_candidate_without_previous_merge(flow: _Flow) -> None:
+    first, selection, record, head = _one_lane(flow)
+    _advance_target(flow)
+    ready = flow.tmp / "verification-ready"
+    check = [sys.executable, "-c", "import pathlib,sys; sys.exit(0 if pathlib.Path(sys.argv[1]).exists() else 3)", str(ready)]
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}], verification=[check])
+    code, _, err = _integrate(flow, record, head, manifest)
+    assert code != 0 and "verification-0" in err, err
+    worktree = pathlib.Path(record["worktree"])
+    merged = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    assert merged != head
+
+    # 候補を作り直す: 前回のmergeを外し、レビューした成果だけのHEADへ戻して再レビューする。  pyfltr: allow-comment
+    git_repository.run_git(worktree, "reset", "--quiet", "--hard", head)
+    ready.touch()
+    code, result, err = _integrate(flow, record, head, manifest, "--restart-review")
+    assert code == 0 and result["phase"] == "finalized", err
+    # 統合先に入るcommitと、最終化で処置したWIの対応が保たれる。  pyfltr: allow-comment
+    assert git_repository.run_git(flow.repo, "merge-base", "--is-ancestor", head, "HEAD").returncode == 0
+    assert (flow.repo / "README.md").is_file() and (flow.repo / "src" / "first.py").is_file()
+    assert _state(flow, first) == "adopted"
+    assert head in flow.ok("wi", "show", first, "--skip-pull")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="G1 で直す: --no-mergeが現在HEADとレビュー済みHEADの一致を求め、前回分を他レーンが統合した後の次のWIで通らない",
+)
+@pytest.mark.cpu_limit(2.0, reason="他レーンによる先行統合の後のマージなしの統合を公開CLIで通す。")
+def test_no_merge_after_other_lane_integrated_previous_work(flow: _Flow) -> None:
+    first = _add_awi(flow, "first")
+    second = _add_awi(flow, "second")
+    selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"})
+    record = _create_lane(flow, selection, "lane-01")
+    reviewed = _implement(flow, record, first)
+    _review(flow, record, first)
+    worktree = pathlib.Path(record["worktree"])
+    # 合成候補を統合した別のレーンが、このレーンの前回分を統合先へ入れた。  pyfltr: allow-comment
+    git_repository.run_git(flow.repo, "merge", "--quiet", "--ff-only", reviewed)
+    _advance_target(flow)
+    git_repository.run_git(worktree, "merge", "--quiet", "--ff-only", "main")
+    current = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    assert current != reviewed
+
+    manifest = _manifest(
+        flow,
+        [
+            {"name": first, "commands": [_adopt(flow, first, reviewed)]},
+            {"name": second, "commands": [], "no_merge": True},
+        ],
+    )
+    unrelated = git_repository.commit_all(flow.repo, "レビューしていない変更")
+    code, _, err = _integrate(flow, record, unrelated, manifest, "--no-merge")
+    assert code != 0, "レビューしていないHEADの記録は止める"
+    code, result, err = _integrate(flow, record, reviewed, manifest, "--no-merge")
+    assert code == 0 and result["phase"] == "finalized", err
+    stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    assert stored["integration"]["input"]["reviewed_head"] == reviewed
+    assert _state(flow, first) == "adopted"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="G1 で直す: atk wi add --dry-runが基点の食い違いだけで拒否し、投入前レビュー用の冒頭の抽出を出さない",
+)
+def test_dry_run_reports_opening_when_draft_base_is_stale(flow: _Flow) -> None:
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    (flow.repo / "src" / "model.py").write_text("x = 2\n", encoding="utf-8")
+    git_repository.commit_all(flow.repo, "基点より後の変更")
+    body = flow.tmp / "draft.md"
+    body.write_text(
+        "# 下書きの題\n\n冒頭の説明。\n\n## 反映内容と反映先\n\n`src/model.py`を変更する。\n\n## 完成条件\n\n- 変わる\n",
+        encoding="utf-8",
+    )
+    code, out, err = flow.atk(
+        "wi",
+        "add",
+        "--dry-run",
+        "--body-file",
+        str(body),
+        "--source",
+        "agent",
+        "--target-repo",
+        str(flow.repo),
+        "--draft-base",
+        "main",
+        base,
+    )
+    # 基点の食い違いは警告と原因で示し、投入前レビューに要る冒頭の抽出は出す。  pyfltr: allow-comment
+    assert "# 下書きの題" in out, out + err
+    assert "src/model.py" in out + err

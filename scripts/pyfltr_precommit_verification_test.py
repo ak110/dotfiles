@@ -264,6 +264,41 @@ def test_preflight_rejects_known_pytest_scope_omissions(planned: list[str]) -> N
     assert pyfltr_precommit.main(["--check-argv", json.dumps(planned)]) == 1
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="20261201-154124-001: 統合の自動検証がfile-linesとtextlintを実行せず、CIで初めて落ちる",
+)
+def test_lane_integration_verification_runs_file_lines_and_textlint(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`atk lane integrate`が本リポジトリの設定から組む統合時の検証argvで、合成候補の静的検査を実行する。
+
+    手順を通す試験（`agent-toolkit/agent_toolkit/_atk/process_flow_e2e_test.py`）の統合の段の回帰の入力で、
+    argvは`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`の`verification`に統合先OIDを足した形をそのまま使う。
+    pyfltr: allow-comment
+    """
+    repository = _repository(tmp_path)
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+    # 横断試験を要しない変更にし、統合時の静的検査だけの有無を観測する。  pyfltr: allow-comment
+    (repository / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repository, "合成候補")
+    monkeypatch.chdir(repository)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    calls: list[list[str]] = []
+    native = subprocess.run
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if argv[0] == "pyfltr":
+            calls.append(argv[1:])
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return native(argv, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    configured = ["--verification-manages-slot", "--integration-cross-contracts"]
+    assert pyfltr_precommit.main([*configured, base]) == 0
+    assert any("file-lines" in " ".join(call) and "textlint" in " ".join(call) for call in calls), calls
+
+
 @pytest.mark.parametrize("scope", ["none", "incomplete", "covering", "scan-incomplete", "scan-covering"])
 def test_integration_cross_contracts_runs_only_uncovered_scope(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scope: str
