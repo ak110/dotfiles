@@ -17,7 +17,7 @@ from __future__ import annotations
 import contextlib
 import os
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from pathlib import Path
 
 from filelock import FileLock
@@ -25,7 +25,7 @@ from filelock import FileLock
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import locked_rotate_and_append as _locked_rotate_and_append
-from agent_toolkit._common.process_loop_session import is_process_loop_session
+from agent_toolkit._common.process_loop_session import is_process_loop_session, rotation_handoff
 
 _MAX_BYTES = 1_000_000
 _ABORT_FILENAME = "process-wi-abort"
@@ -44,6 +44,11 @@ if __name__ == "__main__":
 
 def abort_path() -> Path:
     return log_path().parent / _ABORT_FILENAME
+
+
+def pending_rotation(session_id: str | None, environ: Mapping[str, str]) -> Path | None:
+    handoff = rotation_handoff(session_id, environ)
+    return handoff if handoff is not None and not abort_path().exists() else None
 
 
 def instruction_path() -> Path:

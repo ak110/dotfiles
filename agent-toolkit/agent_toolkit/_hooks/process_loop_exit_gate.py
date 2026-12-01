@@ -186,19 +186,30 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
     codex = is_codex_payload(payload)
     records = read_stop_entries(path)
-    state = session_state.read_state(session_id)
     if codex:
         turn_id = payload.get("turn_id")
         if not isinstance(turn_id, str) or not turn_id:
             return "approve", ""
         entries, boundary = _codex_current_turn(records, turn_id)
+    else:
+        entries, boundary = _current_turn(records), None
+    engine = "codex" if codex else "claude"
+    if process_loop_log.pending_rotation(session_id, os.environ) is not None:
+        if exit_session_in_entries(entries, engine) is True:
+            return "approve", ""
+        return "notify_user", _notice(
+            "統括の交代は予約済みだが、終了操作を確認できない。",
+            tag="warn",
+            removable_cause=True,
+            fix="配下の終了を待たず、報告を再送せずに、`atk agents-exit-session`で終了してください。",
+        )
+    state = session_state.read_state(session_id)
+    if codex:
         if not (_saved_in_codex_turn(state.get(REPORT_SAVED_AT_KEY), boundary) or _codex_report_saved(entries)):
             return "approve", ""
+    elif not _claude_report_saved(entries):
+        return "approve", ""
     else:
-        entries = _current_turn(records)
-        if not _claude_report_saved(entries):
-            return "approve", ""
-    if not codex:
         latest = payload.get("last_assistant_message")
         if isinstance(latest, str) and any(line.startswith("待機中:") for line in latest.splitlines()):
             return "approve", ""
@@ -212,7 +223,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     request = process_loop_control.read_resume_request()
     if request is not None and request.session_id == session_id:
         return "approve", ""
-    if exit_session_in_entries(entries, "codex" if codex else "claude") is True:
+    if exit_session_in_entries(entries, engine) is True:
         return "approve", ""
     return "notify_user", _notice(
         "報告用の`UWI`は保存済みだが、巡回統括の終了操作を確認できない。",

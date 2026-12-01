@@ -1,9 +1,13 @@
+import os
 import pathlib
 
 import pytest
 
+from agent_toolkit import atk
+from agent_toolkit._atk import agents_exit_session
 from agent_toolkit._atk.wi import process_loop_control as _pl_control
 from agent_toolkit._atk.wi import process_loop_log
+from agent_toolkit._common import process_loop_session
 from agent_toolkit._testing.process_loop_support import isolate_process_loop_commands
 
 
@@ -81,3 +85,26 @@ def test_discard_instructions_reports_count(monkeypatch, tmp_path) -> None:
 
     assert process_loop_log.discard_instructions() == 1
     assert process_loop_log.discard_instructions() == 0
+
+
+@pytest.mark.parametrize("constraint", ["once", "abort", "nested", "delegate", "unsupported", "relative"])
+def test_rotate_rejects_outside_an_eligible_continuous_coordinator(monkeypatch, tmp_path, constraint) -> None:
+    handoff = tmp_path / "handoff.md"
+    handoff.write_text("# 引き継ぎ", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "own")
+    monkeypatch.setenv(process_loop_session.CLAIM_ENV, "rotation")
+    monkeypatch.setattr(agents_exit_session, "identify_current_host", lambda: None if constraint == "unsupported" else object())
+    if constraint == "abort":
+        _pl_control.cmd_process_loop_abort()
+    if constraint == "once":
+        monkeypatch.setenv(process_loop_session.ONCE_ENV, "1")
+    if constraint == "nested":
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "other")
+    if constraint == "delegate":
+        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    path = handoff.name if constraint == "relative" else str(handoff)
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["wi", "process-loop", "rotate", "--handoff-file", path], home=tmp_path)
+    assert process_loop_session.rotation_handoff("own", os.environ) is None

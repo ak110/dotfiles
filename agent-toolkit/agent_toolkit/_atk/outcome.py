@@ -63,6 +63,7 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk wi process-loop instruct-cancel",
         "atk wi process-loop resume",
         "atk wi process-loop resume-cancel",
+        "atk wi process-loop rotate",
         "atk wi-processing-lists checkout",
         "atk wi-processing-lists commit",
         "atk config set",
