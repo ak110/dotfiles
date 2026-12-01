@@ -48,7 +48,7 @@ description: >
 - レーン担当として計画・実装・実行レビュー・統合準備を進める時は`agent-toolkit:process-wi/references/process-wi-execution.md`に従う。
   統合の引数、manifest、計画の最終化、AWIの終了は`agent-toolkit:process-wi/references/lane-integration-format.md`にある。
 - 不良・是正要求・改善を観測か受領した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で、その場で直すかWIとして保存して選定へ渡すかを決める。
-- 常駐の取り込み契機（起動・再開、枠の空き、新着の通知、30分点検、公開単位の検収、保存済みWIの受領）では、`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で新着・未着手のWIを判定する。
+- 常駐の取り込み契機（起動・交代・再開、枠の空き、new_workの項目、点検担当の通知、公開単位の検収、保存済みWIの受領）では、`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で新着・未着手のWIを判定する。
 - 処理対象WIを加える時、必須是正レーンを足す時、同一主題の追加指示を受けた時、上流へ投入する時は`agent-toolkit:process-wi/references/process-wi-additions.md`に従う。
 - 修正commitが必要なCI失敗か全体検証の失敗を扱う時は`agent-toolkit:process-wi/references/process-wi-ci-fix.md`に従う。
 - 公開工程を始める時は`agent-toolkit:process-wi/references/process-wi-publishing.md`に従う。
@@ -121,7 +121,7 @@ all-reposの統括が対象worktreeで処理する場合は、`agent-toolkit:pro
    各レーンは`atk lane integrate`で統合から計画の最終化、AWIの終了、選定結果への統合済みの記録までを終え、メインは返された`統合完了`を同書「統合の指示と受領」の受領条件で検収する。
 6. 処理中に加えた処理対象WIも、`agent-toolkit:process-wi/references/process-wi-additions.md`「処理中に確定した必須是正レーン」で既存のレーンへ割り当て、同じレーン担当のスレッドで収束させて統合する。
 7. 常駐の統括は統合済みの公開単位から、手動の単回実行は全てのレーンと監査の処置の確定後に、`agent-toolkit:process-wi/references/process-wi-publishing.md`に従って公開と報告を完遂する。
-   常駐ではprocess-loopの「巡回する」の随時取り込みと公開を同じ会話で続け、終了はprocess-loopの「中断と再開」の条件に限る。
+   常駐ではprocess-loopの固定の手順で取り込みと公開を続け、公開単位の検収ごとに交代し、終了はprocess-loopの「中断と再開」の条件に限る。
 
 ## 検証環境
 
