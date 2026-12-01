@@ -175,26 +175,19 @@ def test_transfer_wait_uses_saved_tool_result_for_interrupted_delivery(tmp_path,
     assert (result_dir / "child.json").is_file()
 
 
-@pytest.mark.parametrize("replay", (False, True))
-@pytest.mark.parametrize("received", (False, True))
-@pytest.mark.parametrize("process_loop", (False, True))
-def test_transfer_preserves_wait_stash_after_stdout_success(tmp_path, capsys, monkeypatch, replay, received, process_loop):
-    source = ("former", "root.json")
-    results = shared_layout.results_directory(source[0], tmp_path)
-    results.mkdir(parents=True)
+def _former_waited(tmp_path, monkeypatch, capsys, environment, *, replay, received):
+    results = shared_layout.results_directory("former", tmp_path)
+    results.mkdir(parents=True, exist_ok=True)
     _write_own_status(results, [{"session_id": "child"}])
     (results / "child.json").write_text(
         json.dumps({"status": "completed", "agent_message": "handoff-result"}), encoding="utf-8"
     )
-    notices = shared_layout.notices_directory(source[0], tmp_path)
-    notices.mkdir()
+    notices = shared_layout.notices_directory("former", tmp_path)
+    notices.mkdir(parents=True, exist_ok=True)
     (notices / "child.1.json").write_text(
         json.dumps({"version": 1, "session_id": "child", "sent_at": "2026-11-29T00:00:00Z", "body": "handoff-notice"}),
         encoding="utf-8",
     )
-    environment = {"CLAUDE_CODE_SESSION_ID": "former"}
-    if process_loop:
-        environment.update(AGENT_TOOLKIT_PROCESS_LOOP_SESSION="1", AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID="former")
     monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: True)
     if replay:
         with monkeypatch.context() as patcher:
@@ -212,10 +205,9 @@ def test_transfer_preserves_wait_stash_after_stdout_success(tmp_path, capsys, mo
         "find_session_record",
         lambda *_args, **_kwargs: session_record_paths.SessionRecord("claude", (log,)),
     )
-    receipts = handoff_wait.HandoffReceipts(tmp_path)
-    stashes = handoff_wait.pending_stashes(source, "child", tmp_path, owner="former", receipts=receipts)
-    assert bool(stashes) is not received
-    assert ownership.move("child", previous="former", successor="next", source=source, wait_stashes=stashes, root=tmp_path)
+
+
+def _assert_successor_receives_once(tmp_path, monkeypatch, capsys, *, received):
     monkeypatch.setattr(agents_wait, "is_agent_environment", lambda: False)
     successor = {"CLAUDE_CODE_SESSION_ID": "next"}
     assert (agents_wait.wait_for_result(environment=successor, state_root=tmp_path) == 0) is not received
@@ -223,6 +215,22 @@ def test_transfer_preserves_wait_stash_after_stdout_success(tmp_path, capsys, mo
     assert (delivered.count("handoff-result"), delivered.count("handoff-notice")) == ((0, 0) if received else (1, 1))
     assert agents_wait.wait_for_result(environment=successor, state_root=tmp_path) != 0
     assert not capsys.readouterr().out
+
+
+@pytest.mark.parametrize("replay", (False, True))
+@pytest.mark.parametrize("received", (False, True))
+@pytest.mark.parametrize("process_loop", (False, True))
+def test_transfer_preserves_wait_stash_after_stdout_success(tmp_path, capsys, monkeypatch, replay, received, process_loop):
+    source = ("former", "root.json")
+    environment = {"CLAUDE_CODE_SESSION_ID": "former"}
+    if process_loop:
+        environment.update(AGENT_TOOLKIT_PROCESS_LOOP_SESSION="1", AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID="former")
+    _former_waited(tmp_path, monkeypatch, capsys, environment, replay=replay, received=received)
+    receipts = handoff_wait.HandoffReceipts(tmp_path)
+    stashes = handoff_wait.pending_stashes(source, "child", tmp_path, owner="former", receipts=receipts)
+    assert bool(stashes) is not received
+    assert ownership.move("child", previous="former", successor="next", source=source, wait_stashes=stashes, root=tmp_path)
+    _assert_successor_receives_once(tmp_path, monkeypatch, capsys, received=received)
 
 
 def test_successor_excludes_other_callers_and_reclaims_children_from_both_predecessors(tmp_path, monkeypatch):
@@ -385,3 +393,62 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_public_transfer_and_follow_up_for_a_grandchild(tmp_path, monkeypatch, capsys):
     asyncio.run(_grandchild_scenario(tmp_path, monkeypatch, capsys))
+
+
+async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, replay, received):
+    target = {
+        "generation": "current",
+        "server_instance": "ownership-fixture",
+        "process": service_transport.process_identity(os.getpid()),
+    }
+    service = _coordinator(tmp_path / "services" / "agents-server", target)
+    monkeypatch.setattr(service, "_current", lambda: target)
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", service.managers)
+    keys = ("next",) if former_kind == "ended-parent" else ("next", "former")
+    for key in keys:
+        writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(key, "root.json", None), state_root=tmp_path)
+        caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": key, "HOME": str(tmp_path)}, tmp_path)
+        service.managers.conversations[key] = service_context.Conversation(AgentsServerManager(writer), caller)
+    if former_kind == "ended-parent":
+        monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "終了"})
+        registry = session_registry.registry_directory(tmp_path)
+        registry.mkdir(parents=True)
+        (registry / "child.json").write_text(
+            json.dumps(
+                {"version": 3, "session_id": "child", "launcher_session_id": "former", "updated_at": "2026-11-29T00:00:00Z"}
+            ),
+            encoding="utf-8",
+        )
+        arguments = {"predecessor_session_id": "former", "session_id": "child"}
+    else:
+        nxt, middle = service.managers.conversations["next"], service.managers.conversations["former"]
+        nxt.started_children.add("former")
+        middle_state = nxt.manager.sessions["former"] = state.SessionState(
+            "former", str(tmp_path), engine="codex", turn_seq=1, announced=True
+        )
+        _complete(middle_state)
+        middle.started_children.add("child")
+        middle.manager.sessions["child"] = state.SessionState(
+            "child", str(tmp_path), engine="codex", turn_seq=1, announced=True
+        )
+        arguments = {"session_id": "child"}
+    _former_waited(tmp_path, monkeypatch, capsys, {"CLAUDE_CODE_SESSION_ID": "former"}, replay=replay, received=received)
+    with runtime_environment.bind(service.managers.conversations["next"].caller):
+        taken = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
+    assert not taken.is_error, taken.content
+    assert taken.structured_content["sessions"] == [{"session_id": "child", "owner": "next"}]
+    shared_layout.status_directory("next", tmp_path).mkdir(parents=True, exist_ok=True)
+    try:
+        _assert_successor_receives_once(tmp_path, monkeypatch, capsys, received=received)
+    finally:
+        for item in service.managers.conversations.values():
+            item.manager.sessions.clear()
+            await item.manager.close()
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("received", (False, True))
+@pytest.mark.parametrize("replay", (False, True))
+@pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
+def test_public_transfer_delivers_only_unreceived_wait_output(tmp_path, monkeypatch, capsys, former_kind, replay, received):
+    asyncio.run(_receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, replay=replay, received=received))
