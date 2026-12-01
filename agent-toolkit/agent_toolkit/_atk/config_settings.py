@@ -441,7 +441,7 @@ _SETTING_DESCRIPTIONS = {
 
 def setting_format(key: str) -> str:
     if key in env_values.SETTING_FILES:
-        return "1行1つのKEY=VALUE。秘密値の[REDACTED]は保持、行を削除すると変数を削除"
+        return "1行1つのKEY=VALUE。行を削除すると変数を削除"
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
     if key in MODEL_DEFAULTS:
@@ -465,7 +465,10 @@ def setting_format(key: str) -> str:
 
 def setting_description(key: str) -> str:
     if key in env_values.SETTING_FILES:
-        return "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は伏せ字で表示する。"
+        return (
+            "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は[REDACTED]と表示し、"
+            "[REDACTED]のまま保存すると元の値を保つ。"
+        )
     return _SETTING_DESCRIPTIONS.get(key, key)
 
 

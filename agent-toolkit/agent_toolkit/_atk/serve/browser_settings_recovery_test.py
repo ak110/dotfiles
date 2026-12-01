@@ -68,7 +68,7 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await expect(page.locator("#settings-unsaved")).to_contain_text("未保存の変更: 1件")
     assert config_settings.load_config()["serve_host"] == "saved-host"
     await editor.get_by_role("button", name="保存", exact=True).click()
-    await expect(result).to_contain_text("保存しました（saved-host → draft-host）")
+    await expect(result).to_contain_text("保存しました: draft-host")
     await expect(page.locator("#settings-unsaved")).to_be_empty()
     assert config_settings.load_config()["serve_host"] == "draft-host"
 
@@ -94,7 +94,7 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     await expect(field).to_have_value("draft-host")
     assert config_settings.load_config()["serve_host"] == "other-host"
     await editor.get_by_role("button", name="保存", exact=True).click()
-    await expect(editor.locator("[data-row-result]")).to_contain_text("保存しました（other-host → draft-host）")
+    await expect(editor.locator("[data-row-result]")).to_contain_text("保存しました: draft-host")
     assert config_settings.load_config()["serve_host"] == "draft-host"
 
 
@@ -164,9 +164,7 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
     await expect(other).to_have_count(0 if same_shared else 1)
     await common.fill("codex:sol/high")
     await editor.get_by_role("button", name="保存", exact=True).click()
-    await expect(editor.locator('[data-host=""] [data-row-result]')).to_contain_text(
-        "保存しました（claude:sonnet/medium → codex:sol/high）"
-    )
+    await expect(editor.locator('[data-host=""] [data-row-result]')).to_contain_text("保存しました: codex:sol/high")
     assert posts == [
         ("", {"action": "set", "key": "execute_model", "value": "codex:sol/high", "expected": "claude:sonnet/medium"})
     ]
@@ -202,11 +200,13 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
     host_item = page.locator('[data-setting="serve_host"]')
     await _open_setting(host_item)
     cold = host_item.locator('[data-host="cold"]')
-    await expect(cold).to_contain_text("SSH接続に失敗しました")
+    await expect(cold).to_contain_text("取得できません")
+    failures = page.locator("#settings-group-serve [data-host-failures]")
+    await expect(failures.locator('[data-failed-host="cold"]')).to_contain_text("cold: SSH接続に失敗しました")
     unavailable.remove("cold")
     port = page.locator('[data-setting="serve_port"]')
     port_field = port.get_by_label("ローカル")
-    await cold.get_by_role("button", name="再取得").click()
+    await failures.locator('[data-failed-host="cold"]').get_by_role("button", name="再取得").click()
     try:
         await _open_setting(port)
         await port_field.fill("54010")
@@ -220,4 +220,5 @@ async def test_retrying_a_failed_host_keeps_editing_in_another_item(
     )
     await page.keyboard.type("9")
     await expect(port_field).to_have_value("5910")
-    await expect(host_item.locator('[data-host="offline"]')).to_contain_text("SSH接続に失敗しました")
+    await expect(host_item.locator('[data-host="offline"]')).to_contain_text("取得できません")
+    await expect(failures.get_by_role("button", name="再取得")).to_have_count(1)

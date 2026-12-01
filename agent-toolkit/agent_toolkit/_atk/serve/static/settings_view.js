@@ -193,8 +193,7 @@ export function createSettingsView({content, navigation, actions}) {
       return true;
     }
     if (entry.state === "error" && !entry.data?.settings) {
-      value.append(element("span", entry.reason, "settings-host-error"));
-      value.append(button("再取得", () => actions.retryHost(row.host), "button-text"));
+      value.append(element("span", "取得できません", "settings-host-error"));
       return true;
     }
     return false;
@@ -202,7 +201,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function staleNote(row) {
     const entry = state.entries.get(row.host);
-    return entry?.state === "error" ? `最新の値を取得できません（前回取得の値）: ${entry.reason}` : "";
+    return entry?.state === "error" ? "最新の値を取得できません（前回取得の値）" : "";
   }
 
   // 保存中・編集中の入力欄は書き換えず、保存済みの値だけを最新にする。  pyfltr: allow-comment
@@ -258,6 +257,7 @@ export function createSettingsView({content, navigation, actions}) {
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
     if (item.saved !== item.effective) notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
     if (item.error) notes.push(item.error);
+    if (item.environment && !row.host && item.storage) notes.push(`保存先: ${item.storage}`);
     return notes;
   }
 
@@ -287,13 +287,11 @@ export function createSettingsView({content, navigation, actions}) {
       const value = item.array ? JSON.stringify(input.value.split("\n").map(line => line.trim()).filter(Boolean)) : input.value;
       return {action: "set", key: record.key, value, expected: row.saved};
     };
-    row.describe = before => {
+    row.describe = () => {
       const item = data(host)?.settings?.[record.key];
       if (!item) return "保存しました。";
-      const from = valueLabel(record.key, item, before);
-      const to = valueLabel(record.key, item, item.saved);
       const timing = reflection(record.key, item, data(host));
-      return `保存しました（${from === to ? to : `${from} → ${to}`}）。${timing ? `反映: ${timing}。` : ""}`;
+      return `保存しました: ${valueLabel(record.key, item, item.saved)}。${timing ? `反映: ${timing}。` : ""}`;
     };
     return row;
   }
@@ -375,10 +373,7 @@ export function createSettingsView({content, navigation, actions}) {
     if (item.default !== undefined) lines.push(`初期値: ${item.default || "未指定"}`);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
-    if (item.environment) {
-      lines.push(`保存先: 各ホストの${item.storage}。値の[REDACTED]は保存済みの秘密値を保ち、値を入力すると上書き、行を消すと変数を削除する。`);
-      if (item.import_status) lines.push(item.import_status);
-    }
+    if (item.environment && item.import_status) lines.push(item.import_status);
     record.details.replaceChildren(...lines.map(line => element("p", line)));
   }
 
@@ -508,8 +503,7 @@ export function createSettingsView({content, navigation, actions}) {
     const entry = state.entries.get(row.host);
     if (!entry?.data?.settings) {
       if (!entry || entry.state === "loading") pathCell.append(element("span", "取得中", "inline-loading"));
-      else pathCell.append(element("span", entry.reason, "settings-host-error"),
-        button("再取得", () => actions.retryHost(row.host), "button-text"));
+      else pathCell.append(element("span", "取得できません", "settings-host-error"));
       return;
     }
     const path = control();
@@ -729,6 +723,32 @@ export function createSettingsView({content, navigation, actions}) {
     }
   }
 
+  // 取得できないホストの理由と再取得は、分類ごとに1回だけ見出しの下へ出す。  pyfltr: allow-comment
+  function renderHostFailures() {
+    const failures = state.names.filter(host => state.entries.get(host)?.state === "error");
+    for (const group of sections.values()) {
+      let banner = group.querySelector(":scope > [data-host-failures]");
+      if (!failures.length) {
+        banner?.remove();
+        continue;
+      }
+      if (!banner) {
+        banner = element("div", "", "notice notice-warning settings-host-failures");
+        banner.dataset.hostFailures = "";
+        group.querySelector(".settings-section-heading").after(banner);
+      }
+      const signature = JSON.stringify(failures.map(host => [host, state.entries.get(host).reason]));
+      if (banner.dataset.signature === signature) continue;
+      banner.dataset.signature = signature;
+      banner.replaceChildren(...failures.map(host => {
+        const line = element("p", `${hostLabel(host)}: ${state.entries.get(host).reason} `);
+        line.dataset.failedHost = host;
+        line.append(button("再取得", () => actions.retryHost(host), "button-text"));
+        return line;
+      }));
+    }
+  }
+
   let pathRecords = new Map();
   function renderPaths() {
     const group = sections.get("other");
@@ -764,6 +784,7 @@ export function createSettingsView({content, navigation, actions}) {
     renderPresets();
     reconcileRepositories();
     renderWarnings();
+    renderHostFailures();
     renderPaths();
     for (const host of state.names) renderTemporary(host);
     for (const [host, block] of temporaries) if (!state.names.includes(host)) {
@@ -788,7 +809,7 @@ export function createSettingsView({content, navigation, actions}) {
     const controls = [...categoryLinks.querySelectorAll("button")];
     const available = controls.map(control => {
       const group = sections.get(control.dataset.group);
-      return [...group.children].some(child => !child.hidden && !child.matches(".settings-section-heading"));
+      return [...group.children].some(child => !child.hidden && !child.matches(".settings-section-heading, [data-host-failures]"));
     });
     const active = controls.some((control, index) => available[index] && control.dataset.group === activeGroup) ?
       activeGroup : controls[available.indexOf(true)]?.dataset.group;

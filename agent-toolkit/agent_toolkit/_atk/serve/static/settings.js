@@ -148,7 +148,6 @@ function saveRows(rows) {
     row.pending++;
     showSaving(row);
     void enqueue(row.host, async () => {
-      const before = row.saved;
       let message;
       let failed = false;
       try {
@@ -175,7 +174,7 @@ function saveRows(rows) {
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.value = input.dataset.initialValue;
         });
-        message = row.describe(before);
+        message = row.describe();
       }
       showSaving(row);
       showResult(row, message, failed);

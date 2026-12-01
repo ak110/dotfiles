@@ -171,7 +171,7 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     await save.evaluate("(button) => { button.closest('main').scrollTop += button.getBoundingClientRect().bottom - 345; }")
     await page.keyboard.press("Enter")
     notice = port.locator("[data-row-result]")
-    await playwright.async_api.expect(notice).to_contain_text("→ 54002）。反映:")
+    await playwright.async_api.expect(notice).to_contain_text("保存しました: 54002。反映:")
     await playwright.async_api.expect(notice).to_be_in_viewport()
     await playwright.async_api.expect(save).to_be_focused()
     summary = port.locator(":scope > summary")
@@ -337,13 +337,13 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
     await expect(item.locator(".settings-draft-state")).to_be_visible()
     await _screenshot(page, "settings-host-item-open")
     await item.get_by_role("button", name="保存", exact=True).click()
-    for host, before, after in (
+    for host, _before, after in (
         ("", "local-host", "local-new"),
         ("alpha", "alpha-host", "alpha-new"),
         ("beta", "beta-host", "beta-new"),
     ):
         result = item.locator(f'[data-host="{host}"] [data-row-result]')
-        await expect(result).to_contain_text(f"保存しました（{before} → {after}）。反映: ")
+        await expect(result).to_contain_text(f"保存しました: {after}。反映: ")
     await expect(item.locator(".settings-draft-state")).to_be_hidden()
     assert config_settings.load_config()["serve_host"] == "local-new"
     assert sorted(remotes.updates, key=lambda update: update[0]) == [
@@ -391,7 +391,7 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
         await expect(row).to_have_attribute("data-saving", "")
     finally:
         first.set()
-    await expect(row.locator("[data-row-result]")).to_have_text("保存しました（first → second）。反映: 次回のatk serve起動時。")
+    await expect(row.locator("[data-row-result]")).to_have_text("保存しました: second。反映: 次回のatk serve起動時。")
     await expect(field).to_have_value("second")
     await expect(row).not_to_have_attribute("data-saving", "")
     assert [payload["value"] for host, payload in remotes.updates if host == "alpha"] == ["first", "second"]
@@ -430,9 +430,7 @@ async def test_an_older_failed_save_does_not_replace_the_newer_input(
         await save.click()
     finally:
         release.set()
-    await expect(row.locator("[data-row-result]")).to_have_text(
-        "保存しました（alpha-host → fixed）。反映: 次回のatk serve起動時。"
-    )
+    await expect(row.locator("[data-row-result]")).to_have_text("保存しました: fixed。反映: 次回のatk serve起動時。")
     await expect(row.get_by_role("alert")).to_have_count(0)
     await expect(field).to_have_value("fixed")
 
@@ -453,16 +451,26 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     item = page.locator('[data-setting="serve_host"]')
     await _open_setting(item)
     offline = item.locator('[data-host="offline"]')
-    await expect(offline).to_contain_text("SSH先に接続できません。接続先とSSHの接続を確認する")
-    await expect(offline.get_by_role("button", name="再取得")).to_be_visible()
-    await expect(item.locator('[data-host="legacy"]')).to_contain_text("SSH先のatkが旧バージョンのため取得できません")
+    await expect(offline).to_have_text("offline取得できません")
+    await expect(item.locator('[data-host="legacy"]')).to_have_text("legacy取得できません")
+    failures = page.locator("#settings-group-serve [data-host-failures]")
+    await expect(failures.locator('[data-failed-host="offline"]')).to_contain_text(
+        "offline: SSH先に接続できません。接続先とSSHの接続を確認する"
+    )
+    await expect(failures.locator('[data-failed-host="legacy"]')).to_contain_text(
+        "SSH先のatkが旧バージョンのため取得できません"
+    )
+    await expect(page.get_by_role("button", name="再取得")).to_have_count(2)
+    await _open_setting(page.locator('[data-setting="serve_port"]'))
+    await expect(page.get_by_role("button", name="再取得")).to_have_count(2)
     await expect(item.locator('[data-host="offline"] input')).to_have_count(0)
+    await failures.scroll_into_view_if_needed()
     await _screenshot(page, "settings-unreachable-host")
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect(item.locator('[data-host="alpha"] [data-row-result]')).to_contain_text("保存しました")
     del remotes.failures["offline"]
-    await offline.get_by_role("button", name="再取得").click()
+    await failures.locator('[data-failed-host="offline"]').get_by_role("button", name="再取得").click()
     await expect(item.get_by_label("offline")).to_have_value("offline-host")
 
 
@@ -519,16 +527,28 @@ async def test_closed_items_are_one_line_and_removed_displays_are_absent(
     for text in ("ホスト別の設定を比較", "Codexの起動時判定", "設定対象ホスト", "全ホスト共通", "このホストだけ（"):
         await expect(settings.get_by_text(text)).to_have_count(0)
     heights: list[float] = []
-    for title in ("工程別モデル", "接続・資格情報", "週次・自動実行"):
+    groups = ("工程別モデル", "接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "その他の設定とパス")
+    for index, title in enumerate(groups):
         if width < 600:
             await page.locator("#settings-group-picker").select_option(label=title)
         else:
             await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
-        summaries = page.locator("#settings-content details.settings-row:visible:not([open]) > summary")
+        await _screenshot(page, f"settings-closed-{width}-{index}")
+        summaries = page.locator("#settings-content details.settings-row[data-setting]:visible:not([open]) > summary")
         heights += await summaries.evaluate_all("items => items.map(item => item.getBoundingClientRect().height)")
+        # 狭い幅では値を2行目へ回し、名前と値を省略せずに読めることを確かめる。  pyfltr: allow-comment
+        clipped = await summaries.evaluate_all(
+            """items => items.flatMap(item => [...item.querySelectorAll(".settings-row-label, .settings-current-values")]
+                .filter(part => part.scrollWidth > part.clientWidth + 1 || !part.checkVisibility() ||
+                    part.getBoundingClientRect().right > item.getBoundingClientRect().right + 1)
+                .map(part => part.textContent))"""
+        )
+        if width < 600:
+            assert clipped == [], title
         descriptions = page.locator("#settings-content details.settings-row:visible .setting-description")
         assert await descriptions.evaluate_all("items => items.filter(item => item.checkVisibility()).length") == 0
-    assert heights and max(heights) - min(heights) < 1
+    if width >= 600:
+        assert heights and max(heights) - min(heights) < 1
     item = page.locator('[data-setting="orchestrate_model"]')
     await page.locator("#settings-search").fill("orchestrate_model")
     await _open_setting(item)

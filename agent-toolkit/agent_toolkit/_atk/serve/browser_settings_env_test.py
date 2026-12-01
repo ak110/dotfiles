@@ -1,4 +1,6 @@
 import json
+import os
+import pathlib
 import re
 
 import playwright.async_api
@@ -47,7 +49,19 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
         "ANTHROPIC_API_KEY=[REDACTED]\nANTHROPIC_BASE_URL=https://example.invalid\nAWS_REGION=us-east-1"
     )
     await expect(field).to_have_accessible_description(re.compile("このホストだけで使う"))
-    await expect(row.get_by_text(str(config_env.path()), exact=False)).to_be_visible()
+    await expect(row.locator('[data-host=""] .settings-row-note')).to_have_text(f"保存先: {config_env.path()}")
+    await expect(row.locator('[data-host]:not([data-host=""]) .settings-row-note')).to_have_count(0)
+    redaction = await row.evaluate(
+        """item => [...item.querySelectorAll(".settings-row-body p")]
+            .filter(node => node.checkVisibility() && node.textContent.includes("[REDACTED]")).length"""
+    )
+    assert redaction == 1
+    if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+        for width in (1280, 390):
+            await page.set_viewport_size({"width": width, "height": 900})
+            await row.locator(":scope > summary").scroll_into_view_if_needed()
+            await page.screenshot(path=pathlib.Path(directory) / f"settings-claude-payg-env-{width}.png")
+        await page.set_viewport_size({"width": 1280, "height": 720})
     await field.fill((await field.input_value()).replace("us-east-1", "eu-west-1"))
     await row.get_by_role("button", name="保存", exact=True).click()
     await expect(row.locator("[data-row-result]")).to_contain_text("保存しました")
