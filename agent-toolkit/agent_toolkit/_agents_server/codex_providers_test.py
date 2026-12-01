@@ -607,7 +607,7 @@ async def test_payg_is_selected_only_when_listed(monkeypatch, tmp_path, provider
     selection = await codex_providers.select(client.request, str(tmp_path))
     assert (selection.primary, selection.candidates) == ("openai", ())
     client.account_type = "apiKey"
-    with pytest.raises(ValueError, match="payg_weekly_budget_usd"):
+    with pytest.raises(ValueError, match="codex_payg_weekly_budget_usd"):
         await codex_providers.select(client.request, str(tmp_path))
 
 

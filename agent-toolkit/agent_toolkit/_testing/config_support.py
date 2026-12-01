@@ -29,20 +29,21 @@ def _recovery_old_values(*, multiple=False):
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
 _DEFAULTS = {
+    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
+    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
     "execute_model": "codex:sol/high,claude:opus[1m]/medium",
     "review_model": "codex:sol/medium,claude:sonnet[1m]/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium",
     "chores_model": "codex:sol/medium,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/medium,claude:haiku/low",
-    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
-    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
 _CONNECTION_KEYS = (
     "codex_credits_provider",
     "codex_payg_provider",
-    "payg_weekly_budget_usd",
+    "claude_payg_weekly_budget_usd",
+    "codex_payg_weekly_budget_usd",
     "claude_worker_quota_guard",
     "claude_code_mode",
 )

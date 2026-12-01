@@ -400,5 +400,6 @@ def configure_claude_payg(
     monkeypatch: pytest.MonkeyPatch, content: str = "ANTHROPIC_API_KEY=fixture\n", *, budget: str = "unlimited"
 ) -> str:
     _atk_config.save_mutable_settings({"claude_payg_env": content})
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", budget)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", budget)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", budget)
     return config_env.reference("claude_payg_env")

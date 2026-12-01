@@ -51,6 +51,7 @@
   計測の補足、値の出所と形式は値から分ける
 
 ユーザーが普段使う `atk` のCLI、WIのfrontmatter、statusLineと同じ情報は、語・順・単位をそろえる。
+設定項目の表示順は定義元（`config_settings.py`の`MODEL_DEFAULTS`・`MUTABLE_KEY_DEFAULTS`）でユーザーが読む順に決め、画面とCLIは定義順を保って並べ替えない（キー名順に並べ替えると工程の順が崩れたため）。
 WIの種類は `AWI` と `UWI`、状態は `inbox`・`processing` などの識別子で示す。
 画面固有の操作には、その操作が分かる名前を使う。
 

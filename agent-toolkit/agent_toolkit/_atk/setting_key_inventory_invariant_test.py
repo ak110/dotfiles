@@ -18,7 +18,8 @@ _SETTING_USES = {
     "codex_fast_mode": ("codex_instructionsのservice_tier", "速い応答に追加料金を許す"),
     "codex_auto_reset": ("codex_auto_resetと共有予約", "リセット権の自動使用を選ぶ"),
     "claude_auto_reset": ("config_usageの手動リセット推奨", "登録在庫と対象枠を確認して手動操作の案内を出す"),
-    "payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "週次の従量課金APIの上限予算を決める"),
+    "claude_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Claudeの従量課金APIの週次上限予算を決める"),
+    "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
     "claude_worker_quota_guard": (
         "_agents_server.manager_startのClaude新規委譲抑制",
         "Claude週次枠ひっ迫時に新規サブスク委譲を抑止するか決める",

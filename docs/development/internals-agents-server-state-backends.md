@@ -139,7 +139,7 @@ Claudeからの途中通知についても待機や代替接続への切り替�
 リソース解放後は復帰すべき時刻情報が失われるため、保存されていた接続方式をそのまま使い続ける。
 接続切り替えのログにはセッションIDと利用制限の種類のみを記録し、環境変数の値や切り替えの詳細情報を公開レスポンスや継続指示プロンプトに含めることはしない。
 
-Codexの接続先プロバイダーの優先順位は役割別の固定接続順、`payg_weekly_budget_usd`、および`codex_credits_provider`・`codex_payg_provider`で管理する。
+Codexの接続先プロバイダーの優先順位は役割別の固定接続順、`codex_payg_weekly_budget_usd`、および`codex_credits_provider`・`codex_payg_provider`で管理する。
 委譲先でAPIが受理されなかった場合やサブスクリプションの利用上限に達して使用順の次の候補へ切り替える際も、Claudeと同様の結果保留と常駐監視の仕組みを利用する。
 統括担当（`orchestrate`）は会話の中で切り替えない。
 `codex_credits_provider`・`codex_payg_provider`のどちらも設定しない会話は通常のCodex設定に従う。

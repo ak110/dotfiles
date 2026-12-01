@@ -228,7 +228,8 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
 ) -> None:
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "subscription-test")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-test-key\n")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
     monkeypatch.setenv("FAKE_CONNECTION_LIMIT", "1")
     code, _out, error = _run(["--target-repo", str(engine_env.repo), "--timeout", "5", "switch-skill"], capsys)
@@ -265,7 +266,7 @@ def test_public_resume_restores_execution_after_launcher_process_exit(
             {
                 "CLAUDE_CODE_OAUTH_TOKEN": "subscription-test",
                 "AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV": "ANTHROPIC_API_KEY=payg-test-key\n",
-                "AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD": "unlimited",
+                "AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD": "unlimited",
             }
         )
     launcher = [sys.executable, "-c", "import sys; from agent_toolkit import atk; atk.main(sys.argv[1:])", "run-skill"]

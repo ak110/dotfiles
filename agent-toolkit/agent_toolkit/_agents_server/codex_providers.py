@@ -208,7 +208,7 @@ async def select(
             raise ValueError(
                 "Codexの利用可能な接続がありません。"
                 + "".join(f"{message}。" for message in diagnostics)
-                + "`codex_credits_provider`・`codex_payg_provider`・`payg_weekly_budget_usd`と認証を確認する"
+                + "`codex_credits_provider`・`codex_payg_provider`・`codex_payg_weekly_budget_usd`と認証を確認する"
             )
         selected = available[0]
         remainder = available[1:]
