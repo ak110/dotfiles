@@ -328,10 +328,10 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     current = config_settings.MODEL_DEFAULTS["execute_model"].split(",")
     await playwright.async_api.expect(before.locator("li")).to_have_text(current)
     await playwright.async_api.expect(after.locator("li")).to_have_text(list(reversed(current)))
-    await playwright.async_api.expect(after.locator('li:first-child [data-state="running"]')).to_have_text(current[-1])
-    await playwright.async_api.expect(after).to_have_class("settings-different")
+    await playwright.async_api.expect(after.locator(".engine-order-first")).to_have_text(current[-1])
+    await playwright.async_api.expect(after).to_have_class("engine-order-changed")
     cli_row = engine_order.locator('tr[data-engine-order-key="cli_model"]')
-    await playwright.async_api.expect(cli_row.locator("td.settings-different")).to_have_count(0)
+    await playwright.async_api.expect(cli_row.locator("td.engine-order-changed")).to_have_count(0)
     await engine_order.get_by_role("button", name="適用").click()
     await playwright.async_api.expect(page.get_by_text("設定を保存しました。", exact=True)).to_have_count(1)
     assert all(

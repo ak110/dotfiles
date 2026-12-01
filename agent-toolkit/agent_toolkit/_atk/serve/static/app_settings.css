@@ -96,20 +96,22 @@
 #settings-comparison .settings-comparison-scroll thead { display: table-header-group; }
 .engine-order-candidates {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.engine-order-candidates > li + li::before {
-  content: "→" / "";
-  margin-inline-end: var(--space-1);
-  color: var(--color-secondary-text);
+.engine-order-candidates .engine-order-first {
+  color: var(--color-primary);
+  background: var(--color-primary-quiet);
+  font-weight: 600;
 }
-.settings-engine-order .settings-comparison-scroll :is(th, td) { vertical-align: top; }
-.settings-engine-order .settings-different { background: var(--color-primary-quiet); }
+.settings-engine-order table { min-inline-size: max(100%, 30rem); }
+.settings-engine-order :is(th, td) { padding-block: var(--space-2); vertical-align: top; }
+.settings-engine-order th[scope="row"] { min-inline-size: 7rem; text-align: start; }
+.settings-engine-order .engine-order-changed { box-shadow: inset 3px 0 0 var(--color-primary); }
 #settings-comparison .settings-comparison-scroll tr { display: table-row; }
 
 @media (min-width: 62rem) {

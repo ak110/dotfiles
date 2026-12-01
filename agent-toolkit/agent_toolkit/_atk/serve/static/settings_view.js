@@ -367,12 +367,11 @@ export function createSettingsView({
   }
 
   // エンジン順はモデル名とeffortを変えず、各工程の候補のうちどのエンジンを先に使うかだけを入れ替える。  pyfltr: allow-comment
-  // 今と適用後の候補を同じ部品の順序付きの並びで示し、並び替わるだけであることを文で説明せずに見せる。  pyfltr: allow-comment
+  // 今と適用後の候補を同じ部品の縦の並びで示し、並び替わるだけであることを文で説明せずに見せる。  pyfltr: allow-comment
   function candidateList(candidates) {
     const list = element("ol", "", "engine-order-candidates");
     for (const [index, candidate] of String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).entries()) {
-      const chip = element("span", candidate, "status-chip");
-      if (index === 0) chip.dataset.state = "running";
+      const chip = element("span", candidate, index === 0 ? "status-chip engine-order-first" : "status-chip");
       const item = element("li");
       item.append(chip);
       list.append(item);
@@ -404,9 +403,12 @@ export function createSettingsView({
       row.insertCell().append(candidateList(current));
       const cell = row.insertCell();
       cell.append(candidateList(saved));
-      if (leadingEngine(current) !== leadingEngine(saved)) cell.className = "settings-different";
+      if (leadingEngine(current) !== leadingEngine(saved)) cell.className = "engine-order-changed";
     }
     const scroll = element("div", "", "settings-comparison-scroll");
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role", "region");
+    scroll.setAttribute("aria-label", `エンジン順 ${name}`);
     scroll.append(table);
     const output = settingResult();
     const actions = element("div", "", "form-actions");
