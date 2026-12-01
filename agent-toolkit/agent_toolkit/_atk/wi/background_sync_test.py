@@ -5,9 +5,11 @@ import queue
 import re
 import subprocess
 import threading
+import time
 
 import pytest
 
+from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._testing import git_repository
@@ -195,3 +197,40 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     background_sync.prepare_read(notes, skip=False, force=True)
     assert "以前の診断" not in capsys.readouterr().err
     assert background_sync.read_status(notes)["state"] == "synced"
+
+
+@pytest.mark.parametrize(("age", "scheduled"), [(sync.PULL_MIN_INTERVAL_SECONDS + 1, True), (1.0, False)])
+def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_path, monkeypatch, age, scheduled):
+    """`atk wi`を使わないホストでも、共有設定を読む入口から古い取得を予約する。  pyfltr: allow-comment"""
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(background_sync, "_quiet_checks", {})
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    last_fetch = time.time() - age
+    monkeypatch.setattr(background_sync, "read_status", lambda _notes: {"last_fetch": last_fetch})
+    requests: list[pathlib.Path] = []
+    monkeypatch.setattr(background_sync, "schedule", requests.append)
+    assert config_settings.shared_settings_path() == notes.resolve() / config_settings.SHARED_SETTINGS_FILENAME
+    assert requests == ([notes] if scheduled else [])
+    # 同じプロセスの続く読込（hookや設定キーごとの解決）では、間隔内の再判定とgitの起動を重ねない。  # pyfltr: allow-comment
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: pytest.fail("間隔内に再判定した"))
+    config_settings.shared_settings_path()
+    assert requests == ([notes] if scheduled else [])
+
+
+def test_shared_settings_read_continues_when_schedule_fails(tmp_path, monkeypatch, capsys):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.setattr(background_sync, "_quiet_checks", {})
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync, "read_status", lambda _notes: {})
+    monkeypatch.setattr(background_sync.sync, "pulled_recently", lambda _notes: False)
+
+    def fail(_notes):
+        raise OSError("起動できない")
+
+    monkeypatch.setattr(background_sync, "schedule", fail)
+    assert config_settings.shared_settings_path() is not None
+    assert capsys.readouterr().err == ""

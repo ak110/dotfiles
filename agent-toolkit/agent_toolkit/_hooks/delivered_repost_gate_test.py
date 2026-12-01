@@ -367,6 +367,44 @@ def test_pretooluse_delivery_state(
         assert bool(delivered_repost_gate.pretooluse_notice(payload, "delivery-progress")) is (expected and include_contract)
 
 
+_STOP_CONTEXT = {"type": "attachment", "attachment": {"type": "hook_additional_context", "hookEvent": "Stop", "content": []}}
+_TURN_END = {"type": "system", "subtype": "turn_duration"}
+_EMPTY_WAKE = {"type": "user", "message": {"content": []}}
+
+
+@pytest.mark.parametrize(
+    ("between", "later", "expected"),
+    [
+        ([_STOP_CONTEXT], [], True),
+        ([_TURN_END, _EMPTY_WAKE], [], True),
+        ([_HUMAN], [], False),
+        ([_TASK_NOTIFICATION], [], False),
+        ([*_COMPACT], [], False),
+        ([_TURN_END, _EMPTY_WAKE], [_call("Read", "earlier", {}), _result("earlier")], False),
+    ],
+    ids=["stop-hook-continuation", "wake-without-prompt", "human", "task-notification", "compaction", "not-first-call"],
+)
+def test_pretooluse_notifies_tool_call_after_text_only_response(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, between: list[dict], later: list[dict], expected: bool
+) -> None:
+    monkeypatch.setattr(session_state, "state_path", lambda _: tmp_path / "state.json")
+    path = tmp_path / "transcript.jsonl"
+    entries = [
+        _SEND_NOTICE,
+        _HUMAN,
+        *_response("m1", _text("途中の報告です。")),
+        *between,
+        *_response("m2", *later[:1]),
+        *later[1:],
+        *_response("m3", _call("Read", "tool", {})),
+    ]
+    path.write_text("\n".join(json.dumps(entry) for entry in entries), encoding="utf-8")
+    notice = delivered_repost_gate.pretooluse_notice({"transcript_path": str(path), "tool_use_id": "tool"}, "delivery-progress")
+    assert bool(notice) is expected
+    if expected:
+        assert "通常本文だけの応答の後" in (notice or "")
+
+
 @pytest.mark.parametrize("required", [False, True])
 def test_pretooluse_reads_only_recent_records(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, required: bool) -> None:
     monkeypatch.setattr(session_state, "state_path", lambda _: tmp_path / "state.json")

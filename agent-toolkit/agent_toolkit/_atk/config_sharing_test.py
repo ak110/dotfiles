@@ -13,7 +13,7 @@ from agent_toolkit._atk import (
     config_settings,
 )
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._atk.wi import sync
+from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._common import agents_generation_index, state_paths
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
@@ -207,3 +207,21 @@ def test_provider_warnings_only_for_unusable_ids(tmp_path, toml, providers, stat
 def test_shared_repository_file_rejects_paths(tmp_path):
     with pytest.raises(ValueError, match="path"):
         config_repositories.parse_shared(json.dumps({"example.test/team/proj": {"edit": "allow", "path": str(tmp_path)}}))
+
+
+@pytest.mark.parametrize("state", ["synced", "failed"])
+def test_shared_values_show_last_fetch_and_sync_failure(hosts, capsys, state):
+    """古い共有設定に気付けるよう、共有設定の値を表示する時だけ最終取得と同期の失敗を示す。  pyfltr: allow-comment"""
+    hosts.use("a")
+    _, status = background_sync._files(hosts.notes["a"])  # pylint: disable=protected-access
+    status.parent.mkdir(parents=True, exist_ok=True)
+    status.write_text(json.dumps({"state": state, "at": 1.0, "last_fetch": 1.0, "reason": "以前の診断"}), encoding="utf-8")
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "get", "codex_payg_provider") == 0
+    err = capsys.readouterr().err
+    assert "共有設定の最終取得: " in err
+    assert ("以前の診断" in err) == (state == "failed")
+    assert _main(hosts.tmp_path, "config", "list") == 0
+    assert "共有設定の最終取得: " in capsys.readouterr().err
+    assert _main(hosts.tmp_path, "config", "get", "private_notes") == 0
+    assert "共有設定の最終取得" not in capsys.readouterr().err
