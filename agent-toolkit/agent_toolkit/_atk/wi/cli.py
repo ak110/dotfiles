@@ -23,6 +23,7 @@ lazy from agent_toolkit._atk.wi import merge_verification as _merge_verification
 lazy from agent_toolkit._atk.wi import process_loop as _process_loop
 lazy from agent_toolkit._atk.wi import process_loop_alerts as _process_loop_alerts
 lazy from agent_toolkit._atk.wi import process_loop_control as _process_loop_control
+lazy from agent_toolkit._atk.wi import process_loop_schedule as _process_loop_schedule
 lazy from agent_toolkit._atk.wi import repo as _wi_repo
 lazy from agent_toolkit._atk.wi import show as _show
 lazy from agent_toolkit._atk.wi import submit as _submit
@@ -228,6 +229,12 @@ def validate_args(args: argparse.Namespace) -> None:
         _validate_uwi_add_args(args)
 
 
+def _instruct_body(args: argparse.Namespace) -> str:
+    if (args.body is None) == (args.body_file is None):
+        raise ValueError("追加指示の本文はBODYか--body-fileのどちらか一方で指定する")
+    return args.body if args.body is not None else args.body_file.read_text(encoding="utf-8")
+
+
 def dispatch(
     args: argparse.Namespace,
     *,
@@ -242,12 +249,14 @@ def dispatch(
             "abort": _process_loop_control.cmd_process_loop_abort,
             "abort-cancel": _process_loop_control.cmd_process_loop_abort_cancel,
             "status": _process_loop_control.cmd_process_loop_status,
-            "instruct": lambda: _process_loop_control.cmd_process_loop_instruct(args.body),
+            "instruct": lambda: _process_loop_control.cmd_process_loop_instruct(_instruct_body(args)),
             "instruct-cancel": _process_loop_control.cmd_process_loop_instruct_cancel,
             "resume": lambda: _process_loop_control.cmd_process_loop_resume(args.value),
             "resume-cancel": _process_loop_control.cmd_process_loop_resume_cancel,
             "rotate": lambda: _process_loop_control.cmd_process_loop_rotate(args.handoff_file),
         }
+        if process_loop_subcommand == "wait":
+            return _process_loop_schedule.wait_for_signal(args.timeout)
         try:
             process_loop_state_dispatch[process_loop_subcommand]()
         except (OSError, ValueError) as error:

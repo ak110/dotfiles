@@ -1,0 +1,627 @@
+"""巡回の起動コマンドが判定する「次にやること」と、その配送・点検担当の起動。
+
+統括（巡回の会話）が時機を自分で測らないよう、前景の起動コマンドが60秒ごとに観測して項目を求め、
+状態ファイルへ保存する。統括へは起動入力、PostToolUseの制御通知、待機コマンドの3経路で、
+同じ項目を会話ごとに1回だけ届ける。
+
+状態ファイルは状態ディレクトリの`process-loop-schedule.json`の1つで、配送済みの識別子は
+直近の統括の会話3つ分だけ保つ。開始時のWI集合は同じディレクトリの1ファイルを区間ごとに置き換える。  pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import hashlib
+import json
+import math
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Generator, Iterable, Mapping
+from typing import Any
+
+from filelock import FileLock
+
+from agent_toolkit._atk.wi import process_loop_log
+from agent_toolkit._common import display_time, process_loop_session, state_paths
+from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
+
+ROTATE_SECONDS = 10800
+"""前の区切り（統括の会話の開始）から区切りの時機を知らせるまでの秒数。  pyfltr: allow-comment"""
+ROTATE_LIMIT_SECONDS = 72000
+"""統括の会話の稼働がこの秒数に達したら、区切りの時機を改めて知らせる。  pyfltr: allow-comment"""
+PUBLISH_COUNT = 10
+PUBLISH_SECONDS = 9000
+"""未公開の統合の汎用の期限（件数と、最古の未公開commitからの秒数）。  pyfltr: allow-comment"""
+RELEASE_INTERVAL_SECONDS = 1800
+INSPECTION_INTERVAL_SECONDS = 1800
+EVALUATE_INTERVAL_SECONDS = 60
+VERSION_INTERVAL_SECONDS = 600
+"""版の照合は子プロセスと接続を伴うため、判定の周期より長い間隔で行う。  pyfltr: allow-comment"""
+RENDER_LIMIT = 3000
+HEADING = "起動コマンドが判定した次にやること:"
+WAIT_TIMEOUT_SECONDS = 1800
+WAIT_TIMEOUT_EXIT = 3
+
+_DELIVERED_SESSIONS = 3
+_LAUNCH_KEY = "launch_delivered"
+_WI_LINE = re.compile(r"^WI:\s*(\S+)", re.MULTILINE)
+_POLL_SECONDS = 2.0
+_LOG_MAX_BYTES = 1_000_000
+
+_inspection: subprocess.Popen[bytes] | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class Item:
+    id: str
+    kind: str
+    target: str
+    text: str
+
+
+@dataclasses.dataclass(frozen=True)
+class RepositoryObservation:
+    target: str
+    unpublished_wis: int = 0
+    oldest_unpublished: str | None = None
+    oldest_unpublished_at: float | None = None
+    unreleased_at: float | None = None
+    """系統ブランチが既定ブランチと異なり、既定ブランチへ未反映のcommitがある時の最古のcommitの時刻。  pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass(frozen=True)
+class Context:
+    segment_started_at: float
+    supports_rotation: bool
+    repositories: tuple[RepositoryObservation, ...] = ()
+    version_mismatches: tuple[str, ...] = ()
+    new_work: tuple[tuple[str, str], ...] = ()
+    """未通知の新着の、通知の識別子（`<種類>:<ファイル名>`）と本文の1行。  pyfltr: allow-comment"""
+
+
+def _elapsed(seconds: float) -> str:
+    minutes = max(0, int(seconds // 60))
+    return f"{minutes // 60}時間{minutes % 60}分" if minutes >= 60 else f"{minutes}分"
+
+
+def evaluate(now: float, context: Context) -> list[Item]:
+    """観測から次にやることを求める。時計と観測を引数で受け取り、外部の状態を読まない。  pyfltr: allow-comment"""
+    items: list[Item] = []
+    start = context.segment_started_at
+    elapsed = now - start
+    segment = int(start)
+    if context.supports_rotation:
+        tail = "担当への指示の送信やWIの状態変更を終えたら、process-wi all-repos の『統括の交代』で交代する"
+        if elapsed >= ROTATE_SECONDS:
+            items.append(Item(f"rotate:{segment}:3h", "rotate", "", f"区切りの時機（前の区切りから3時間）。{tail}"))
+        if elapsed >= ROTATE_LIMIT_SECONDS:
+            items.append(
+                Item(f"rotate:{segment}:20h", "rotate", "", f"区切りの時機（統括の会話の稼働が20時間に達した）。{tail}")
+            )
+    for repo in context.repositories:
+        if repo.unpublished_wis >= 1 and repo.oldest_unpublished_at is not None:
+            due = repo.unpublished_wis >= PUBLISH_COUNT or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
+            items.append(
+                Item(
+                    f"publish:{repo.target}:{repo.oldest_unpublished}:{int(due)}",
+                    "publish",
+                    repo.target,
+                    f"公開（{repo.target}）: 未公開の統合{repo.unpublished_wis}件、最古の未公開commit "
+                    f"{display_time.format_display_time(repo.oldest_unpublished_at)}"
+                    f"（{_elapsed(now - repo.oldest_unpublished_at)}経過）。"
+                    f"汎用の期限（10件か最初の未公開commitから2時間30分）に{'達した' if due else '未達'}。"
+                    "期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する",
+                )
+            )
+        if repo.unreleased_at is not None:
+            bucket = max(0, int(elapsed // RELEASE_INTERVAL_SECONDS))
+            items.append(
+                Item(
+                    f"release:{repo.target}:{segment}:{bucket}",
+                    "release_check",
+                    repo.target,
+                    f"リリース判定（{repo.target}）: 既定ブランチへ未反映の最古commit "
+                    f"{display_time.format_display_time(repo.unreleased_at)}（{_elapsed(now - repo.unreleased_at)}経過）。"
+                    "対象のプロジェクトのリリース手順で要否を判定する（公開担当へ渡す）",
+                )
+            )
+    for message in context.version_mismatches:
+        digest = hashlib.sha256(message.encode()).hexdigest()[:16]
+        items.append(Item(f"version:{digest}", "version_mismatch", "", f"版の不一致: {message}。更新・再起動の要否を判定する"))
+    items.extend(Item(f"new_work:{key}", "new_work", "", f"{line}。選定へ加えるかを判断する") for key, line in context.new_work)
+    return items
+
+
+def state_path() -> pathlib.Path:
+    return state_paths.state_dir() / "process-loop-schedule.json"
+
+
+def _baseline_path() -> pathlib.Path:
+    return state_paths.state_dir() / "process-loop-schedule-baseline.json"
+
+
+def _read() -> dict[str, Any]:
+    try:
+        value = json.loads(state_path().read_text(encoding="utf-8"))
+    except OSError, UnicodeError, ValueError:
+        return {}
+    return value if isinstance(value, dict) and value.get("version") == 1 else {}
+
+
+@contextlib.contextmanager
+def _locked(timeout: float = 10) -> Generator[dict[str, Any]]:
+    """状態を排他して読み、ブロックの終了時に書き戻す。  pyfltr: allow-comment"""
+    path = state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(path.with_suffix(".lock"), timeout=timeout):
+        state = _read() or {"version": 1}
+        before = json.dumps(state, sort_keys=True)
+        yield state
+        if json.dumps(state, sort_keys=True) != before:
+            atomic_write(path, json.dumps(state, ensure_ascii=False))
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _items(state: Mapping[str, Any]) -> list[Item]:
+    result = []
+    for raw in state.get("items", ()):
+        if isinstance(raw, dict):
+            try:
+                result.append(Item(str(raw["id"]), str(raw["kind"]), str(raw["target"]), str(raw["text"])))
+            except KeyError:
+                continue
+    return result
+
+
+def _delivered(state: Mapping[str, Any], session_id: str | None) -> set[str]:
+    segment = _dict(state.get("segment"))
+    delivered = set(segment.get(_LAUNCH_KEY, ()))
+    sessions = _dict(state.get("delivered"))
+    if session_id is not None:
+        delivered.update(sessions.get(session_id, ()))
+    return delivered
+
+
+def pending(session_id: str) -> list[Item]:
+    state = _read()
+    delivered = _delivered(state, session_id)
+    return [item for item in _items(state) if item.id not in delivered]
+
+
+def mark_delivered(session_id: str, ids: Iterable[str]) -> None:
+    identifiers = list(ids)
+    if not identifiers:
+        return
+    with _locked() as state:
+        _record_delivered(state, session_id, identifiers)
+
+
+def _record_delivered(state: dict[str, Any], session_id: str, identifiers: list[str]) -> None:
+    sessions = _dict(state.get("delivered"))
+    known = [value for value in sessions.pop(session_id, ()) if isinstance(value, str)]
+    sessions[session_id] = sorted({*known, *identifiers})
+    while len(sessions) > _DELIVERED_SESSIONS:
+        sessions.pop(next(iter(sessions)))
+    state["delivered"] = sessions
+
+
+def _fit(items: list[Item]) -> tuple[list[Item], int]:
+    shown: list[Item] = []
+    size = len(HEADING)
+    for item in items:
+        line = f"\n- {item.text}"
+        reserve = len("\n- ほか999件は次の配送で示す")
+        if size + len(line) + reserve > RENDER_LIMIT and shown:
+            break
+        shown.append(item)
+        size += len(line)
+    return shown, len(items) - len(shown)
+
+
+def render(items: list[Item]) -> str:
+    """見出しと項目ごとの行を3000文字以内で返す。収まらない項目は件数だけ示す。  pyfltr: allow-comment"""
+    if not items:
+        return ""
+    shown, rest = _fit(items)
+    lines = [HEADING, *(f"- {item.text}" for item in shown)]
+    if rest:
+        lines.append(f"- ほか{rest}件は次の配送で示す")
+    return "\n".join(lines)[:RENDER_LIMIT]
+
+
+def take_for_launch() -> str:
+    """起動入力へ足す本文を返し、その区間の起動で配送済みにする。状態が無ければ空文字列を返す。  pyfltr: allow-comment"""
+    try:
+        with _locked() as state:
+            delivered = _delivered(state, None)
+            items = [item for item in _items(state) if item.id not in delivered]
+            shown, _ = _fit(items)
+            if not shown:
+                return ""
+            segment = state.setdefault("segment", {})
+            segment[_LAUNCH_KEY] = sorted({*segment.get(_LAUNCH_KEY, ()), *(item.id for item in shown)})
+            return render(items)
+    except (OSError, ValueError) as error:
+        process_loop_log.append("schedule_launch_failed", error=type(error).__name__, detail=str(error))
+        return ""
+
+
+def take_signal(session_id: str, *, instructions: bool = True, lock_timeout: float = 10) -> str | None:
+    """未配送の項目と（指定時は）追加指示を本文にし、配送済み・消費済みにする。無ければNone。  pyfltr: allow-comment"""
+    parts: list[str] = []
+    with _locked(timeout=lock_timeout) as state:
+        delivered = _delivered(state, session_id)
+        items = [item for item in _items(state) if item.id not in delivered]
+        shown, _ = _fit(items)
+        if shown:
+            _record_delivered(state, session_id, [item.id for item in shown])
+            parts.append(render(items))
+    if instructions and process_loop_log.instruction_path().exists():
+        with process_loop_log.launch_instructions(timeout=lock_timeout) as body:
+            pass
+        if body:
+            parts.append("process-loopへの追加指示:\n" + body)
+    return "\n\n".join(parts) if parts else None
+
+
+def delivered_new_work(session_id: str) -> set[str]:
+    """統括へ配送済みの新着の通知の識別子（`<種類>:<ファイル名>`）を返す。  pyfltr: allow-comment"""
+    prefix = "new_work:"
+    return {value.removeprefix(prefix) for value in _delivered(_read(), session_id) if value.startswith(prefix)}
+
+
+def has_signal(session_id: str) -> bool:
+    return bool(pending(session_id)) or bool(process_loop_log.read_instructions())
+
+
+def orchestrator_session_id(environ: Mapping[str, str]) -> str | None:
+    """呼び出した会話が識別済みの常駐の統括（委譲先・--onceでない）なら、その会話IDを返す。  pyfltr: allow-comment"""
+    identifier = process_loop_session.identified_process_loop_session_id(environ)
+    if identifier is None or is_delegated(environ) or environ.get(process_loop_session.ONCE_ENV) == "1":
+        return None
+    current = current_conversation_session_id(environ)
+    return identifier if current in (None, identifier) else None
+
+
+# --- 起動コマンドの観測 ---  # pyfltr: allow-comment
+
+
+def _git(repo: pathlib.Path, *args: str) -> str | None:
+    from agent_toolkit._git import command  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    return command.optional_output(list(args), repo, timeout=30)
+
+
+def _branch(repo: Any) -> str | None:
+    if repo.branch is not None:
+        return str(repo.branch)
+    current = _git(repo.worktree, "symbolic-ref", "--quiet", "--short", "HEAD")
+    return current or None
+
+
+def observe_repository(repo: Any) -> RepositoryObservation | None:
+    """登録対象の系統ブランチの未公開の統合と、既定ブランチへの未反映を観測する。  pyfltr: allow-comment"""
+    branch = _branch(repo)
+    if branch is None:
+        return None
+    upstream = f"origin/{branch}"
+    if _git(repo.worktree, "rev-parse", "--verify", "--quiet", f"refs/remotes/{upstream}") is None:
+        return None
+    unpublished = _git(repo.worktree, "log", "--reverse", "--format=%H%x00%ct%x00%B%x1e", f"{upstream}..refs/heads/{branch}")
+    names: set[str] = set()
+    oldest: tuple[str, float] | None = None
+    for record in (unpublished or "").split("\x1e"):
+        fields = record.strip("\n").split("\x00", 2)
+        if len(fields) != 3:
+            continue
+        oid, stamp, body = fields
+        found = set(_WI_LINE.findall(body))
+        if found and oldest is None:
+            oldest = oid, float(stamp)
+        names |= found
+    unreleased_at = None
+    default = _git(repo.worktree, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+    if default and default != upstream:
+        stamps = _git(repo.worktree, "log", "--reverse", "--format=%ct", f"{default}..{upstream}")
+        if stamps:
+            unreleased_at = float(stamps.splitlines()[0])
+    return RepositoryObservation(
+        repo.key,
+        len(names),
+        oldest[0] if oldest else None,
+        oldest[1] if oldest else None,
+        unreleased_at,
+    )
+
+
+def _atk_command(*arguments: str) -> list[str]:
+    root = pathlib.Path(__file__).resolve().parents[3]
+    return [sys.executable, str(root / "agent_toolkit" / "atk.py"), *arguments]
+
+
+def _child_environment() -> dict[str, str]:
+    from agent_toolkit._atk.wi import process_loop_env  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import plugin_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    root = pathlib.Path(__file__).resolve().parents[3]
+    return plugin_environment.direct_environment(root, process_loop_env.compaction_env(process_loop_env.child_env()))
+
+
+def observe_service_versions() -> tuple[str, ...]:
+    """`atk serve versions`の照合結果から、稼働版と公開版の不一致の行だけを返す。  pyfltr: allow-comment"""
+    try:
+        result = subprocess.run(  # noqa: S603  # 自身の配布物のCLIを固定の引数で起動する。
+            _atk_command("serve", "versions"),
+            env=_child_environment(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+            check=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return ()
+    return tuple(line.strip() for line in result.stdout.splitlines() if "不一致" in line)
+
+
+def host_version(engine: str) -> str | None:
+    executable = shutil.which(engine)
+    if executable is None:
+        return None
+    try:
+        result = subprocess.run(  # noqa: S603  # 統括の実行ファイルの版の表示だけを求める。
+            [executable, "--version"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    first = result.stdout.strip().splitlines()[:1]
+    return first[0] if result.returncode == 0 and first else None
+
+
+def _record_baseline() -> dict[str, Any]:
+    from agent_toolkit._atk import config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import entries, snapshot, uwi_scan  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.constants import WI_STATES, WI_TYPE_UWI  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    notes = uwi_scan.private_notes_root()
+    if notes is None:
+        return {}
+    rows = tuple(entries.iter_entries(notes, WI_STATES, None))
+    path = _baseline_path()
+    digest = snapshot.save(path, rows)
+    unanswered = sorted(
+        snapshot.identifiers(row for row in rows if row[4] == WI_TYPE_UWI and uwi_scan.answer_label(row[2]) == "unanswered")
+    )
+    return {
+        json.dumps([repo.repo_id, repo.branch]): {
+            "repo": repo.repo_id,
+            "branch": repo.branch,
+            "path": str(path),
+            "notes": str(notes.resolve()),
+            "digest": digest,
+            "unanswered": unanswered,
+        }
+        for repo in config.resolve_configured_repositories()
+    }
+
+
+def _observe_new_work(state: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    from agent_toolkit._atk.wi import background_sync, queue_changes, uwi_scan, wait  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    segment = _dict(state.get("segment"))
+    sources = segment.get("baseline")
+    notes = uwi_scan.private_notes_root()
+    if not isinstance(sources, dict) or not sources or notes is None:
+        return ()
+    background_sync.schedule(notes)
+    stamp = wait.index_stamp(wait.index_path(notes))
+    previous = _dict(state.get("new_work"))
+    if stamp is not None and stamp == previous.get("stamp") and previous.get("segment") == segment.get("started_at"):
+        return tuple((str(key), str(line)) for key, line in previous.get("items", ()))
+    # 投入元の会話を持つ回答は投入元へ届くため、統括の項目にしない。  # pyfltr: allow-comment
+    result, _answers = queue_changes.scan(notes, sources, set())
+    found = tuple(sorted(result.items()))
+    state["new_work"] = {"stamp": stamp, "segment": segment.get("started_at"), "items": [list(entry) for entry in found]}
+    return found
+
+
+def _configured_repositories() -> tuple[Any, ...]:
+    from agent_toolkit._atk import config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    return config.resolve_configured_repositories()
+
+
+def begin_segment(now: float, *, supports_rotation: bool, engine: str) -> None:
+    """統括を起動・交代・再開する時に区間を新しくし、開始時のWI集合を記録して最初の判定を行う。  pyfltr: allow-comment"""
+    try:
+        baseline = _record_baseline()
+    except Exception as error:  # noqa: BLE001  # 開始時集合を記録できなくても巡回は止めない
+        process_loop_log.append("schedule_baseline_failed", error=type(error).__name__, detail=str(error))
+        baseline = {}
+    with _locked() as state:
+        state["segment"] = {
+            "started_at": now,
+            "supports_rotation": supports_rotation,
+            "engine": engine,
+            "host_version": host_version(engine),
+            "baseline": baseline,
+            _LAUNCH_KEY: [],
+        }
+        state.pop("versions", None)
+    refresh(now)
+
+
+def refresh(now: float, *, observe_versions: Callable[[], tuple[str, ...]] | None = None) -> list[Item]:
+    """観測して判定し、結果を状態ファイルへ保存する。観測ごとの失敗はログへ残して残りを続ける。  pyfltr: allow-comment"""
+    state = _read()
+    segment = _dict(state.get("segment"))
+    if not isinstance(segment.get("started_at"), (int, float)):
+        return []
+    repositories: list[RepositoryObservation] = []
+    try:
+        for repo in _configured_repositories():
+            try:
+                if (observed := observe_repository(repo)) is not None:
+                    repositories.append(observed)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                process_loop_log.append("schedule_repository_failed", target=repo.key, error=type(error).__name__)
+    except (OSError, ValueError) as error:
+        process_loop_log.append("schedule_repository_failed", error=type(error).__name__, detail=str(error))
+    versions = _dict(state.get("versions"))
+    checked_at = versions.get("checked_at")
+    mismatches = tuple(str(value) for value in versions.get("mismatches", ()))
+    host = versions.get("host")
+    if not isinstance(checked_at, (int, float)) or now - checked_at >= VERSION_INTERVAL_SECONDS:
+        mismatches = (observe_service_versions if observe_versions is None else observe_versions)()
+        engine = str(segment.get("engine") or "")
+        current = host_version(engine) if engine else None
+        recorded = segment.get("host_version")
+        host = (
+            f"ホスト本体（{engine}）の導入済みの版が統括の起動時と異なる（起動時: {recorded}、現在: {current}）。"
+            "次の区切りで新しい版の会話へ交代する"
+            if current is not None and recorded is not None and current != recorded
+            else None
+        )
+        versions = {"checked_at": now, "mismatches": list(mismatches), "host": host}
+    try:
+        new_work = _observe_new_work(state)
+    except Exception as error:  # noqa: BLE001  # キューを走査できない回は前回の結果を使わず項目を出さない
+        process_loop_log.append("schedule_new_work_failed", error=type(error).__name__, detail=str(error))
+        new_work = ()
+    context = Context(
+        float(segment["started_at"]),
+        bool(segment.get("supports_rotation")),
+        tuple(repositories),
+        (*mismatches, *((host,) if isinstance(host, str) else ())),
+        new_work,
+    )
+    items = evaluate(now, context)
+    with _locked() as current_state:
+        if _dict(current_state.get("segment")).get("started_at") != segment["started_at"]:
+            return items
+        current_state["items"] = [dataclasses.asdict(item) for item in items]
+        current_state["evaluated_at"] = now
+        current_state["versions"] = versions
+        if "new_work" in state:
+            current_state["new_work"] = state["new_work"]
+    return items
+
+
+# --- 点検担当と振り返りの起動 ---  # pyfltr: allow-comment
+
+
+def _spawn(arguments: list[str], cwd: pathlib.Path, log_name: str) -> subprocess.Popen[bytes]:
+    from agent_toolkit._common import file_lock, windows_job  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    log_path = state_paths.state_dir() / log_name
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    file_lock.rotate_if_needed(log_path, _LOG_MAX_BYTES)
+    with log_path.open("ab") as log:
+        return subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with  # 自身の配布物のCLIを固定の引数で背景起動し、待たない。
+            _atk_command(*arguments),
+            cwd=cwd,
+            env=_child_environment(),
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            creationflags=windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
+
+
+def launch_inspection(cwd: pathlib.Path) -> bool:
+    """30分点検の担当を背景で起動する。前回の点検が動いていれば起動しない。  pyfltr: allow-comment"""
+    global _inspection  # noqa: PLW0603  # pylint: disable=global-statement  # 起動コマンドの寿命で前回の点検を追う
+    if _inspection is not None and _inspection.poll() is None:
+        process_loop_log.append("inspection_skipped", pid=_inspection.pid)
+        return False
+    try:
+        _inspection = _spawn(
+            ["run-skill", "--args", "inspect", "--work-dir", str(cwd), "agent-toolkit:process-loop"],
+            cwd,
+            "process-loop-inspection.log",
+        )
+    except OSError as error:
+        process_loop_log.append("inspection_launch_failed", error=type(error).__name__, detail=str(error))
+        return False
+    process_loop_log.append("inspection_launched", pid=_inspection.pid)
+    return True
+
+
+def launch_review_batch(cwd: pathlib.Path) -> bool:
+    """交代の時点で前区間の振り返り（review-sessionのbatch）を背景で起動する。排他はbatchが持つ。  pyfltr: allow-comment"""
+    try:
+        process = _spawn(["run-skill", "--args", "batch", "agent-toolkit:review-session"], cwd, "process-loop-review.log")
+    except OSError as error:
+        process_loop_log.append("review_batch_launch_failed", error=type(error).__name__, detail=str(error))
+        return False
+    process_loop_log.append("review_batch_launched", pid=process.pid)
+    return True
+
+
+# --- 統括の待機 ---  # pyfltr: allow-comment
+
+
+def wait_for_signal(
+    timeout: float,
+    *,
+    environ: Mapping[str, str] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """次にやることか追加指示が現れるまで待ち、本文を標準出力へ書いて0を返す。時間切れは3を返す。  pyfltr: allow-comment"""
+    from agent_toolkit._atk import outcome  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    session_id = orchestrator_session_id(os.environ if environ is None else environ)
+    if session_id is None:
+        outcome.report_failure(
+            "巡回の統括の会話から実行されていない",
+            next_action="委譲先や--onceの会話では使わず、子の結果は`atk agents wait`で待つ",
+        )
+        return 1
+    if not math.isfinite(timeout) or timeout < 0:
+        timeout = WAIT_TIMEOUT_SECONDS
+    deadline = clock() + min(timeout, WAIT_TIMEOUT_SECONDS)
+    while True:
+        if has_signal(session_id) and (body := take_signal(session_id)):
+            print(body, flush=True)
+            return 0
+        remaining = deadline - clock()
+        if remaining <= 0:
+            print(
+                "次にやることと追加指示は現れなかった。`atk wi process-loop wait`を再実行して待機を続ける。",
+                file=sys.stderr,
+            )
+            return WAIT_TIMEOUT_EXIT
+        sleep(min(_POLL_SECONDS, remaining))
+
+
+def changed(previous: object) -> str | None:
+    """状態ファイルの目印（inode・大きさ・更新時刻）が前回と異なれば新しい値を、同じか読めなければNoneを返す。
+
+    置き換えの書き込みは同じ時刻の刻みに収まることがあるため、更新時刻だけでは比べない。  pyfltr: allow-comment
+    """
+    try:
+        stat = os.stat(state_path())
+    except OSError:
+        return None
+    current = f"{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"
+    return None if current == previous else current

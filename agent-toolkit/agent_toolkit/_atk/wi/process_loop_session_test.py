@@ -330,3 +330,31 @@ def test_session_env_lets_coordinator_be_identified_by_id(
         assert env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV]
     else:
         assert _pl_env.PROCESS_LOOP_SESSION_ID_ENV not in env
+
+
+@pytest.mark.parametrize("once", [False, True])
+def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_runs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, once: bool
+) -> None:
+    """常駐の監視は判定を周期で行い、点検を周期で起動する。--onceの会話では行わない。  pyfltr: allow-comment"""
+    from agent_toolkit._atk.wi import process_loop_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    refreshed: list[float] = []
+    inspections: list[pathlib.Path] = []
+    monkeypatch.setattr(process_loop_schedule, "EVALUATE_INTERVAL_SECONDS", 0.2)
+    monkeypatch.setattr(process_loop_schedule, "INSPECTION_INTERVAL_SECONDS", 1.5)
+    monkeypatch.setattr(process_loop_schedule, "refresh", refreshed.append)
+    monkeypatch.setattr(process_loop_schedule, "launch_inspection", inspections.append)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_TOOLKIT_PROCESS_LOOP")}
+    env[process_loop_session.ONCE_ENV] = "1" if once else "0"
+    import sys  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    result = _pl_session._run_cli_session(  # pylint: disable=protected-access
+        [sys.executable, "-c", "import time; time.sleep(4)"], env, tmp_path, orchestrator="claude"
+    )
+    assert result.returncode == 0
+    if once:
+        assert not refreshed and not inspections
+        return
+    assert refreshed
+    assert inspections and set(inspections) == {tmp_path} and len(inspections) <= 2

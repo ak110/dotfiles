@@ -1,0 +1,301 @@
+import pathlib
+import subprocess
+import types
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule
+from agent_toolkit._common import process_loop_session
+from agent_toolkit._testing import git_repository
+
+_START = 1_000_000.0
+_SESSION = "circuit-session"
+
+
+def _context(
+    *,
+    repositories: tuple[process_loop_schedule.RepositoryObservation, ...] = (),
+    version_mismatches: tuple[str, ...] = (),
+    new_work: tuple[tuple[str, str], ...] = (),
+) -> process_loop_schedule.Context:
+    return process_loop_schedule.Context(_START, True, repositories, version_mismatches, new_work)
+
+
+def _kinds(items: list[process_loop_schedule.Item]) -> list[str]:
+    return [item.kind for item in items]
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "supported", "expected"),
+    [
+        (10799, True, 0),
+        (10800, True, 1),
+        (71999, True, 1),
+        (72000, True, 2),
+        (72000, False, 0),
+    ],
+)
+def test_rotate_after_three_and_twenty_hours_only_when_rotation_is_supported(elapsed, supported, expected):
+    context = process_loop_schedule.Context(segment_started_at=_START, supports_rotation=supported)
+    items = process_loop_schedule.evaluate(_START + elapsed, context)
+    assert _kinds(items) == ["rotate"] * expected
+    assert len({item.id for item in items}) == expected
+
+
+def _repo(count: int, oldest_at: float, oid: str = "a" * 40) -> process_loop_schedule.RepositoryObservation:
+    return process_loop_schedule.RepositoryObservation("repo", count, oid, oldest_at)
+
+
+@pytest.mark.parametrize(
+    ("count", "age", "due"),
+    [(1, 0, False), (9, 8999, False), (10, 0, True), (1, 9000, True)],
+)
+def test_publish_reports_unpublished_integrations_and_whether_the_generic_deadline_passed(count, age, due):
+    now = _START + 9500
+    items = process_loop_schedule.evaluate(now, _context(repositories=(_repo(count, now - age),)))
+    assert _kinds(items) == ["publish"]
+    assert ("未達" in items[0].text) == (not due)
+    assert items[0].id.endswith(f":{int(due)}")
+
+
+def test_publish_id_changes_only_when_the_state_changes():
+    now = _START + 60
+    first = process_loop_schedule.evaluate(now, _context(repositories=(_repo(2, now - 100),)))
+    later = process_loop_schedule.evaluate(now + 60, _context(repositories=(_repo(3, now - 100),)))
+    due = process_loop_schedule.evaluate(now + 9000, _context(repositories=(_repo(3, now - 100),)))
+    assert first[0].id == later[0].id != due[0].id
+    assert not process_loop_schedule.evaluate(now, _context(repositories=(_repo(0, now),)))
+
+
+def test_release_check_repeats_every_thirty_minutes():
+    observation = process_loop_schedule.RepositoryObservation("repo", unreleased_at=_START - 100)
+    ids = [
+        process_loop_schedule.evaluate(_START + offset, _context(repositories=(observation,)))[0].id
+        for offset in (0, 1799, 1800, 3599, 3600)
+    ]
+    assert ids[0] == ids[1] != ids[2] == ids[3] != ids[4]
+
+
+def test_version_mismatch_and_new_work_items_are_stable():
+    context = _context(version_mismatches=("agents_server: 不一致",), new_work=(("awi:x.md", "処理可能な新着AWI x.md"),))
+    items = process_loop_schedule.evaluate(_START, context)
+    assert _kinds(items) == ["version_mismatch", "new_work"]
+    assert items == process_loop_schedule.evaluate(_START + 600, context)
+    assert items[1].id == "new_work:awi:x.md"
+
+
+@pytest.fixture(name="observed")
+def _observed(monkeypatch):
+    """外部の照会を差し替え、判定の状態ファイルを実際に読み書きする。  pyfltr: allow-comment"""
+    observation = {"repos": (), "versions": ()}
+    monkeypatch.setattr(process_loop_schedule, "host_version", lambda _engine: "1.0.0")
+    monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
+    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", lambda: observation["repos"])
+    monkeypatch.setattr(process_loop_schedule, "observe_service_versions", lambda: observation["versions"])
+    return observation
+
+
+def _begin(observed, now: float = _START, *, supported: bool = True) -> None:
+    del observed
+    process_loop_schedule.begin_segment(now, supports_rotation=supported, engine="claude")
+
+
+def test_items_are_delivered_once_per_session_through_launch_and_signal(observed):
+    observed["versions"] = ("atk serve: 公開バージョンと不一致（未反映）",)
+    _begin(observed)
+    launch = process_loop_schedule.take_for_launch()
+    assert process_loop_schedule.HEADING in launch and "不一致" in launch
+    assert not process_loop_schedule.take_for_launch()
+    assert not process_loop_schedule.pending(_SESSION)
+    process_loop_schedule.refresh(_START + 10800)
+    signal = process_loop_schedule.take_signal(_SESSION) or ""
+    assert "区切りの時機" in signal and "不一致" not in signal
+    assert process_loop_schedule.take_signal(_SESSION) is None
+    assert _kinds(process_loop_schedule.pending("other-session")) == ["rotate"]
+
+
+def test_new_segment_starts_a_new_rotation_interval(observed):
+    _begin(observed)
+    process_loop_schedule.refresh(_START + 10800)
+    assert process_loop_schedule.take_signal(_SESSION)
+    _begin(observed, _START + 10900)
+    process_loop_schedule.refresh(_START + 10960)
+    assert process_loop_schedule.take_signal(_SESSION) is None
+
+
+def test_unsupported_rotation_still_delivers_other_items(observed):
+    observed["versions"] = ("agents_server: 公開バージョンと不一致（未反映）",)
+    _begin(observed, supported=False)
+    process_loop_schedule.refresh(_START + 72000)
+    signal = process_loop_schedule.take_for_launch()
+    assert "不一致" in signal and "区切り" not in signal
+
+
+def test_delivered_ids_are_kept_for_three_sessions():
+    for index in range(5):
+        process_loop_schedule.mark_delivered(f"s{index}", [f"id-{index}"])
+    state = process_loop_schedule._read()  # pylint: disable=protected-access
+    assert list(state["delivered"]) == ["s2", "s3", "s4"]
+
+
+def test_render_stays_within_limit_and_counts_the_rest():
+    items = [process_loop_schedule.Item(f"id{index}", "new_work", "", "長" * 400) for index in range(20)]
+    text = process_loop_schedule.render(items)
+    assert len(text) <= process_loop_schedule.RENDER_LIMIT
+    assert "ほか" in text and "件は次の配送で示す" in text
+
+
+def _push_branch(repository: pathlib.Path, branch: str) -> None:
+    git_repository.run_git(repository, "push", "--quiet", "origin", f"{branch}:{branch}")
+
+
+def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_path):
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
+    _push_branch(work, "main")
+    git_repository.run_git(work, "checkout", "--quiet", "-b", "develop")
+    git_repository.commit_all(work, "feat: 公開済み\n\nWI: published.md")
+    _push_branch(work, "develop")
+    git_repository.run_git(work, "fetch", "--quiet", "origin")
+    git_repository.run_git(work, "remote", "set-head", "origin", "main")
+    git_repository.commit_all(work, "feat: 1\n\nWI: a.md")
+    git_repository.commit_all(work, "fix: 2\n\nWI: a.md")
+    git_repository.commit_all(work, "chore: 3")
+    git_repository.commit_all(work, "feat: 4\n\nWI: b.md")
+    repo = types.SimpleNamespace(worktree=work, branch="develop", key="repo")
+    observed = process_loop_schedule.observe_repository(repo)
+    assert observed is not None
+    assert observed.unpublished_wis == 2
+    assert observed.oldest_unpublished == git_repository.git_output(work, "rev-parse", "HEAD~3")
+    assert observed.unreleased_at is not None
+    released = process_loop_schedule.observe_repository(types.SimpleNamespace(worktree=work, branch="main", key="repo"))
+    assert released is not None and released.unreleased_at is None and released.unpublished_wis == 0
+
+
+@pytest.fixture(name="orchestrator")
+def _orchestrator(monkeypatch):
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SESSION)
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.mark.usefixtures("orchestrator")
+def test_wait_returns_on_instruction_and_times_out_otherwise(capsys):
+    clock = _Clock()
+    assert process_loop_schedule.wait_for_signal(30, clock=clock, sleep=clock.sleep) == 3
+    assert clock.now >= 30
+    process_loop_log.append_instruction("公開を急ぐ")
+    assert process_loop_schedule.wait_for_signal(30, clock=clock, sleep=clock.sleep) == 0
+    assert "公開を急ぐ" in capsys.readouterr().out
+    assert not process_loop_log.read_instructions()
+
+
+@pytest.mark.usefixtures("orchestrator")
+def test_wait_returns_when_items_appear(observed, capsys):
+    _begin(observed)
+    process_loop_schedule.take_for_launch()
+    clock = _Clock()
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        process_loop_schedule.refresh(_START + 10800)
+
+    assert process_loop_schedule.wait_for_signal(1800, clock=clock, sleep=sleep) == 0
+    assert "区切りの時機" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("excluded", ["delegated", "once", "unidentified"])
+@pytest.mark.usefixtures("orchestrator")
+def test_wait_rejects_conversations_other_than_the_orchestrator(monkeypatch, excluded):
+    if excluded == "delegated":
+        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    elif excluded == "once":
+        monkeypatch.setenv(process_loop_session.ONCE_ENV, "1")
+    else:
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "another")
+    process_loop_log.append_instruction("届けない")
+    assert process_loop_schedule.wait_for_signal(1) == 1
+    assert process_loop_log.read_instructions() == ["届けない"]
+
+
+class _Process:
+    pid = 4242
+
+    def __init__(self) -> None:
+        self.running = True
+
+    def poll(self) -> int | None:
+        return None if self.running else 0
+
+
+def test_inspection_launches_one_process_at_a_time(monkeypatch, tmp_path):
+    launched: list[list[str]] = []
+    processes: list[_Process] = []
+
+    def spawn(arguments, cwd, log_name):
+        del cwd, log_name
+        launched.append(arguments)
+        processes.append(_Process())
+        return processes[-1]
+
+    monkeypatch.setattr(process_loop_schedule, "_spawn", spawn)
+    monkeypatch.setattr(process_loop_schedule, "_inspection", None)
+    assert process_loop_schedule.launch_inspection(tmp_path)
+    assert not process_loop_schedule.launch_inspection(tmp_path)
+    processes[0].running = False
+    assert process_loop_schedule.launch_inspection(tmp_path)
+    assert launched == [["run-skill", "--args", "inspect", "--work-dir", str(tmp_path), "agent-toolkit:process-loop"]] * 2
+
+
+def test_review_batch_launch_failure_is_logged_not_raised(monkeypatch, tmp_path):
+    def spawn(*_args):
+        raise OSError("起動できない")
+
+    monkeypatch.setattr(process_loop_schedule, "_spawn", spawn)
+    assert not process_loop_schedule.launch_review_batch(tmp_path)
+
+
+def test_spawned_children_do_not_inherit_the_orchestrator_identity(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", _SESSION)
+    captured: dict[str, Any] = {}
+
+    def popen(command, **kwargs):
+        captured.update(kwargs, command=command)
+        return _Process()
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    process_loop_schedule.launch_review_batch(tmp_path)
+    assert captured["command"][-4:] == ["run-skill", "--args", "batch", "agent-toolkit:review-session"]
+    assert "AGENT_TOOLKIT_PROCESS_LOOP_SESSION" not in captured["env"]
+    assert "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID" not in captured["env"]
+
+
+@pytest.mark.usefixtures("orchestrator")
+def test_public_wait_and_instruct_body_file(tmp_path, capsys):
+    from agent_toolkit import atk  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    with pytest.raises(SystemExit, match="3"):
+        atk.main(["wi", "process-loop", "wait", "--timeout", "0"], home=tmp_path)
+    body = tmp_path / "指示.md"
+    body.write_text("点検で見つけた異常: レーンの返却が未検収\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["wi", "process-loop", "instruct", "--body-file", str(body)], home=tmp_path)
+    capsys.readouterr()
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["wi", "process-loop", "wait"], home=tmp_path)
+    assert "レーンの返却が未検収" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["wi", "process-loop", "instruct", "本文", "--body-file", str(body)], home=tmp_path)

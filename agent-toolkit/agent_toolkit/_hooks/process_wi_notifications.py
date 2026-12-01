@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 import subprocess
@@ -12,10 +11,17 @@ import uuid
 lazy import filelock
 
 from agent_toolkit._common import process_loop_session, session_state
-lazy from agent_toolkit._atk import config
-lazy from agent_toolkit._atk.wi import background_sync, listing, process_loop_log, sections, snapshot, sync, uwi_scan, wait
-lazy from agent_toolkit._atk.wi.constants import WI_TYPE_AWI, WI_TYPE_UWI
-lazy from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
+lazy from agent_toolkit._atk.wi import (
+    background_sync,
+    process_loop_log,
+    process_loop_schedule,
+    queue_changes,
+    snapshot,
+    sync,
+    uwi_scan,
+    wait,
+)
+lazy from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 lazy from agent_toolkit._common import session_activity, uwi_watch
 lazy from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._common.next_action import ActionableError
@@ -25,6 +31,7 @@ lazy from agent_toolkit._hooks.notice import formatter
 _STATE_KEY = "process_wi_change_notifications"
 _PULL_INTERVAL_SECONDS = 60.0
 _ABORT_NOTICE_KEY = "process_loop_abort_notice"
+_SCHEDULE_STAMP_KEY = "process_loop_schedule_stamp"
 _control_notice = formatter("process-loop-control")
 
 
@@ -53,44 +60,6 @@ def _schedule_pull(notes: pathlib.Path, session_id: str, current: dict, now: flo
 
     if session_state.update_state(session_id, reserve):
         background_sync.schedule(notes)
-
-
-def _scan(notes: pathlib.Path, sources: dict, notified: set[str]) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
-    configured = {(repo.repo_id, repo.branch): repo for repo in config.resolve_configured_repositories()}
-    targets = []
-    baselines = {}
-    for row in sources.values():
-        pair = row["repo"], row["branch"]
-        found = configured.get(pair)
-        targets.append(found or config.ConfiguredRepository(pair[0], notes, notes, branch=pair[1]))
-        baseline = snapshot.read(pathlib.Path(row["path"]), expected_digest=row["digest"])
-        baselines[pair] = baseline, {tuple(entry) for entry in row.get("unanswered", ())}
-    result: dict[str, str] = {}
-    answers: dict[str, tuple[str, str]] = {}
-    for scoped in listing.configured_repo_snapshot(notes, tuple(targets)):
-        repo = scoped.repository
-        baseline, unanswered = baselines[repo.repo_id, repo.branch]
-        for path, _target, body, _state, kind in scoped.candidates:
-            identity = (repo.repo_id, path.name)
-            key = f"{kind}:{path.name}"
-            if key in notified or key in result or key in answers:
-                continue
-            if kind == WI_TYPE_AWI and identity not in baseline:
-                label = "処理可能な新着AWI"
-            elif (
-                kind == WI_TYPE_UWI and uwi_scan.is_uwi_answered(body) and (identity in unanswered or identity not in baseline)
-            ):
-                label = "新たに回答されたUWI"
-            else:
-                continue
-            title = json.dumps(sections.title(body), ensure_ascii=False)
-            line = f"{label} {path.name}（{title}、{repo.repo_id}）"
-            submitter = (parse_frontmatter(body) or ({}, ""))[0].get("submitter_session") if kind == WI_TYPE_UWI else None
-            if isinstance(submitter, str):
-                answers[key] = submitter, line
-            else:
-                result[key] = line
-    return result, answers
 
 
 def _route_answers(answers: dict[str, tuple[str, str]], result: dict[str, str], session_id: str) -> dict[str, tuple[str, str]]:
@@ -149,6 +118,15 @@ def build_control_notice(session_id: str) -> str | None:
                 notices.append("process-loopへの追加指示:\n" + instructions)
     except OSError, UnicodeError, filelock.Timeout:
         pass
+    try:
+        # 毎ツール呼び出しの経路のため、判定の状態ファイルが前回から変わった時だけ読む。  # pyfltr: allow-comment
+        if process_loop_schedule.changed(session_state.read_state(session_id).get(_SCHEDULE_STAMP_KEY)) is not None:
+            if body := process_loop_schedule.take_signal(session_id, instructions=False, lock_timeout=0):
+                notices.append(body)
+            stamp = process_loop_schedule.changed(None)
+            session_state.update_state(session_id, lambda state: {**state, _SCHEDULE_STAMP_KEY: stamp})
+    except OSError, UnicodeError, ValueError, filelock.Timeout:
+        pass
     return _control_notice("\n\n".join(notices), tag="notice", subject=uuid.uuid4().hex) if notices else None
 
 
@@ -181,7 +159,11 @@ def build_notice(session_id: str) -> str | None:
                 if not sources or any(row.get("notes") != str(notes.resolve()) for row in sources.values()):
                     return None
                 sync.ensure_mutation_allowed(notes)
-                result, answers = _scan(notes, sources, set(current.get("notified", ())))
+                notified = set(current.get("notified", ()))
+                if process_loop_session.is_identified_process_loop_session(session_id, os.environ):
+                    # 起動コマンドの判定が統括へ届けた新着は、この通知で重ねて知らせない。  # pyfltr: allow-comment
+                    notified |= process_loop_schedule.delivered_new_work(session_id)
+                result, answers = queue_changes.scan(notes, sources, notified)
             pending = _route_answers(answers, result, session_id)
             if wait.index_stamp(index) != stamp:
                 return None
@@ -190,6 +172,8 @@ def build_notice(session_id: str) -> str | None:
             updates = {"notes": str(notes), "index_path": str(index), "stamp": stamp, "pending_answers": pending}
             if not _remember(session_id, updates, result) or not result:
                 return None
+            if process_loop_session.is_identified_process_loop_session(session_id, os.environ):
+                process_loop_schedule.mark_delivered(session_id, [f"new_work:{key}" for key in result])
     except ActionableError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, filelock.Timeout, SystemExit:
         # 走査できなかった版は確定せず、次の操作か既存の30分点検で確認する。  # pyfltr: allow-comment
         return None

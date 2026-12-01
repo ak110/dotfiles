@@ -91,6 +91,7 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk agents effort",
         "atk wi submit",
         "atk wi wait",
+        "atk wi process-loop wait",
         "atk worktree-stash save",
         "atk worktree-stash drop",
         "atk review-table init",

@@ -50,10 +50,25 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     instruct = _atk_help.add_command(loop_sub, "instruct", **_atk_help.HELP["atk wi process-loop instruct"])
     instruct.add_argument(
         "body",
+        nargs="?",
         metavar="BODY",
         help="稼働中の巡回会話へ次のツール実行後に届け、無ければ次に起動する1会話へ渡す追加指示の本文。",
     )
+    instruct.add_argument(
+        "--body-file",
+        type=pathlib.Path,
+        default=None,
+        help="追加指示の本文を書いたUTF-8のファイル。BODYと同時には指定できない。",
+    )
     _atk_help.add_command(loop_sub, "instruct-cancel", **_atk_help.HELP["atk wi process-loop instruct-cancel"])
+    wait = _atk_help.add_command(loop_sub, "wait", **_atk_help.HELP["atk wi process-loop wait"])
+    wait.add_argument(
+        "--timeout",
+        metavar="SECONDS",
+        type=float,
+        default=1800,
+        help="待機の上限秒数。既定と上限は1800秒。",
+    )
 
 
 def _add_mq_submit_parser(sub: Any) -> None:

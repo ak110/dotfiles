@@ -8,7 +8,14 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session
-from agent_toolkit._atk.wi import process_loop, process_loop_control, process_loop_env, process_loop_log, process_loop_session
+from agent_toolkit._atk.wi import (
+    process_loop,
+    process_loop_control,
+    process_loop_env,
+    process_loop_log,
+    process_loop_schedule,
+    process_loop_session,
+)
 from agent_toolkit._common import process_loop_session as coordinator
 from agent_toolkit._common import process_tree
 
@@ -26,6 +33,9 @@ def _launch(monkeypatch: pytest.MonkeyPatch, outcomes: list[bool], tmp_path: pat
     )
     monkeypatch.setattr(process_loop_log, "log_path", lambda: tmp_path / "launcher.log")
     monkeypatch.setattr(process_loop.time, "sleep", lambda _: None)
+    # 時機の判定の観測は外部の照会を伴うため、起動の流れの試験では区間の開始と背景起動だけを記録する。  # pyfltr: allow-comment
+    monkeypatch.setattr(process_loop_schedule, "begin_segment", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(process_loop_schedule, "launch_review_batch", lambda _cwd: True)
 
     def run(_args, cwd, prompt, env, **_kwargs):
         assert "process-loop" in prompt
@@ -177,9 +187,12 @@ def test_rotation_keeps_original_handoff_across_failed_starts_and_partial_takeov
 
     monkeypatch.setattr(process_loop_session, "run_process_session", run)
     monkeypatch.setattr(process_loop_control, "consume_process_loop_abort", lambda: len(starts) == 4)
+    reviews: list[pathlib.Path] = []
+    monkeypatch.setattr(process_loop_schedule, "launch_review_batch", reviews.append)
     with pytest.raises(SystemExit, match="0"):
         atk.main(["wi", "process-loop"], home=tmp_path)
     assert len(starts) == 4
+    assert reviews == [pathlib.Path.cwd()]
     assert "predecessor_session_id" not in starts[0]
     assert all(str(handoff).replace("\\", "\\\\") in prompt for prompt in starts[1:])
     assert all('"handoff_session_id": "old"' in prompt for prompt in starts[1:])
@@ -214,3 +227,36 @@ def test_unreserved_failure_passes_previous_only_to_a_fresh_launch(
         atk.main(["wi", "process-loop"], home=tmp_path)
     assert ('"predecessor_session_id": "old"' in starts[1]) is not resume
     assert "handoff_file" not in starts[1]
+
+
+@pytest.mark.parametrize("once", [False, True])
+def test_launcher_begins_schedule_segment_and_delivers_items_in_launch_prompt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, once: bool
+) -> None:
+    """常駐の起動は区間を始めて判定済みの項目を起動入力へ足し、--onceは判定を使わない。  pyfltr: allow-comment"""
+    _launch(monkeypatch, [], tmp_path)
+    segments: list[dict] = []
+
+    def begin(now, **kwargs):
+        segments.append(kwargs)
+        with process_loop_schedule._locked() as state:  # pylint: disable=protected-access
+            state["segment"] = {"started_at": now}
+            state["items"] = [{"id": "x", "kind": "publish", "target": "repo", "text": "公開の時機の項目"}]
+
+    prompts: list[str] = []
+
+    def run(_args, _cwd, prompt, _env, **_kwargs):
+        prompts.append(prompt)
+        return True
+
+    monkeypatch.setattr(process_loop_schedule, "begin_segment", begin)
+    monkeypatch.setattr(process_loop_session, "run_process_session", run)
+    monkeypatch.setattr(process_loop_control, "consume_process_loop_abort", lambda: len(prompts) == 2)
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["wi", "process-loop", *(["--once"] if once else [])], home=tmp_path)
+    if once:
+        assert not segments and "公開の時機の項目" not in prompts[0]
+        return
+    assert segments[0] == {"supports_rotation": True, "engine": "claude"}
+    assert "公開の時機の項目" in prompts[0] and process_loop_schedule.HEADING in prompts[0]
+    assert "公開の時機の項目" in prompts[1]
