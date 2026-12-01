@@ -28,7 +28,6 @@ from check_selection_decisions import (
 from check_selection_lanes import (
     _NEXT_OVERLAP_MISSING,
     _check_estimate_records,
-    _check_lane_models,
     _check_lane_overlaps,
     _check_lane_stages,
     _check_resume_plan_lanes,
@@ -173,7 +172,6 @@ def check(
             )
         )
         errors.extend(check_norm_spec(awi, decision, conditions))
-    errors.extend(_check_lane_models(items))
     errors.extend(_check_resume_plan_lanes(items))
     errors.extend(_check_lane_stages(items, costs))
     errors.extend(
