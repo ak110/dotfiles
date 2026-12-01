@@ -110,6 +110,7 @@
 }
 .settings-engine-order table { min-inline-size: max(100%, 30rem); }
 .settings-engine-order :is(th, td) { padding-block: var(--space-2); vertical-align: top; }
+.settings-engine-order td { padding-inline-start: var(--space-2); }
 .settings-engine-order th[scope="row"] { min-inline-size: 7rem; text-align: start; }
 .settings-engine-order .engine-order-changed { box-shadow: inset 3px 0 0 var(--color-primary); }
 @media (max-width: 48rem) {
