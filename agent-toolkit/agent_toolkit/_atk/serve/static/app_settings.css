@@ -112,6 +112,23 @@
 .settings-engine-order :is(th, td) { padding-block: var(--space-2); vertical-align: top; }
 .settings-engine-order th[scope="row"] { min-inline-size: 7rem; text-align: start; }
 .settings-engine-order .engine-order-changed { box-shadow: inset 3px 0 0 var(--color-primary); }
+@media (max-width: 48rem) {
+  .settings-engine-order table { min-inline-size: 0; }
+  .settings-engine-order tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: var(--space-2);
+  }
+  .settings-engine-order thead th:first-child { display: none; }
+  .settings-engine-order th[scope="row"] { grid-column: 1 / -1; min-inline-size: 0; padding-block-end: 0; }
+  .settings-engine-order td { min-inline-size: 0; }
+  .settings-engine-order .engine-order-candidates li { max-inline-size: 100%; }
+  .settings-engine-order .engine-order-candidates .status-chip {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 #settings-comparison .settings-comparison-scroll tr { display: table-row; }
 
 @media (min-width: 62rem) {

@@ -371,7 +371,12 @@ export function createSettingsView({
   function candidateList(candidates) {
     const list = element("ol", "", "engine-order-candidates");
     for (const [index, candidate] of String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).entries()) {
-      const chip = element("span", candidate, index === 0 ? "status-chip engine-order-first" : "status-chip");
+      const chip = element("span", "", index === 0 ? "status-chip engine-order-first" : "status-chip");
+      // 狭い幅では、エンジン・モデル・effortの区切りで折り返す。  pyfltr: allow-comment
+      for (const [partIndex, part] of candidate.split(/(?<=[:/])/).entries()) {
+        if (partIndex > 0) chip.append(document.createElement("wbr"));
+        chip.append(part);
+      }
       const item = element("li");
       item.append(chip);
       list.append(item);
