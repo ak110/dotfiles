@@ -57,7 +57,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             ],
         ),
         ("工程別モデル", "models", ["execute_model", "codex_fast_mode", "agents_concurrency"]),
-        ("接続・資格情報", "connections", ["payg_weekly_budget_usd", "claude_credits_env", "codex_credits_provider"]),
+        ("接続・資格情報", "connections", ["claude_payg_weekly_budget_usd", "claude_credits_env", "codex_credits_provider"]),
     ):
         if mobile:
             await page.locator("#settings-group-picker").select_option(label=title)

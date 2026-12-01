@@ -5,7 +5,7 @@
 ## 起動候補と観測identity
 
 Codexの接続先は工程別モデル候補と別に扱う。
-役割別の固定接続順、`payg_weekly_budget_usd`、および種別ごとのprovider IDが、主接続先と後続の順を持つ。
+役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDが、主接続先と後続の順を持つ。
 provider IDは`codex_credits_provider`・`codex_payg_provider`が持ち、`subscription`は`openai`とする。
 種別とprovider IDの対応は`_atk/codex_connection.py`が設定から解決し、クレジットと従量課金へ同じIDを設定することは拒否する。
 保持したproviderから種別を一意に判定するためである。

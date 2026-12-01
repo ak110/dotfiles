@@ -31,7 +31,7 @@ def test_shared_environment_cli_masking_and_launch_isolation(tmp_path, monkeypat
     assert _main(tmp_path, "config", "set", "claude_payg_env", text) == 0
     assert "fixture-api" not in capsys.readouterr().out
     assert "claude_payg_env" not in hosts.local("a")
-    config.save_mutable_settings({"payg_weekly_budget_usd": "unlimited"})
+    config.save_mutable_settings({"claude_payg_weekly_budget_usd": "unlimited"})
     hosts.use("b")
     assert _main(tmp_path, "config", "get", "claude_payg_env") == 0
     public = capsys.readouterr().out

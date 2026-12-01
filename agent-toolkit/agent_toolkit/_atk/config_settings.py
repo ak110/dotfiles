@@ -152,6 +152,8 @@ ARRAY_KEYS = SERVE_HOSTS_KEYS
 
 PROVIDER_KEYS = frozenset({"codex_credits_provider", "codex_payg_provider"})
 
+PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
+
 SHARED_SETTINGS_FILENAME = "atk-config.json"
 SHARED_SETTINGS_MIGRATION_MESSAGE = "chore: migrate shared agent settings"
 
@@ -180,7 +182,8 @@ MUTABLE_KEY_DEFAULTS = {
     **CONNECTION_DEFAULTS,
     "claude_credits_env": "",
     "claude_payg_env": "",
-    "payg_weekly_budget_usd": "0",
+    "claude_payg_weekly_budget_usd": "0",
+    "codex_payg_weekly_budget_usd": "0",
     "claude_worker_quota_guard": "true",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -435,7 +438,8 @@ _SETTING_DESCRIPTIONS = {
     "claude_auto_reset": "Claudeのリセット権を手動で使う目安をatk config usageで示す",
     "codex_credits_provider": "Codexの有限クレジット用provider ID",
     "codex_payg_provider": "Codexの従量課金用provider ID",
-    "payg_weekly_budget_usd": "従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "claude_worker_quota_guard": "Claudeの週次枠が上限に達する見込みのとき新規Claude委譲起動を警告付きで抑制する",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
@@ -466,7 +470,7 @@ def setting_format(key: str) -> str:
         standard = "<claude|codex|agy>:<model>[/<effort>]"
         opencode = "" if key in {"orchestrate_model", "cli_model"} else " または opencode:<provider>/<model>[@<effort>]"
         return f"{standard}{opencode}。候補はASCIIカンマ区切り。effortを省略するとmedium"
-    if key == "payg_weekly_budget_usd":
+    if key in PAYG_BUDGET_KEYS:
         return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
     if key in PATH_KEYS:
         return "パス1つ、または未指定を表す空文字列"
@@ -496,7 +500,7 @@ def validate_mutable_setting(key: str, value: str) -> None:
     elif key in SETTING_CHOICES:
         if value not in SETTING_CHOICES[key]:
             raise ValueError(f"受理可能値: {setting_format(key)}")
-    elif key == "payg_weekly_budget_usd":
+    elif key in PAYG_BUDGET_KEYS:
         payg_budget.parse_budget(value)
     elif key in WI_ATTACHMENT_LIMIT_DEFAULTS:
         if not value.isdecimal() or len(value) > 9 or int(value) < 1:
@@ -684,6 +688,6 @@ def normalize_setting(key: str, value: str) -> str:
         return config_repositories.normalize_path(value)
     if key == "repositories":
         return json.dumps(config_repositories.parse_local(value), ensure_ascii=False)
-    if key == "payg_weekly_budget_usd":
+    if key in PAYG_BUDGET_KEYS:
         return payg_budget.normalize_budget(value)
     return value

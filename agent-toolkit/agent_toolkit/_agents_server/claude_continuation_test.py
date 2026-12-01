@@ -675,7 +675,8 @@ async def test_claude_reply_without_working_directory_keeps_previous_turn(
             assert await _cli_wait(manager) == [("completed", "状態: completed\n結果: 初回完了")]
             await manager.save_control_state()
         monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=test-api-key")
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
         workdir.rmdir()
 
         with pytest.raises(ActionableError, match="作業ディレクトリが存在しない"):

@@ -42,7 +42,8 @@ _DEFAULTS = {
 _CONNECTION_KEYS = (
     "codex_credits_provider",
     "codex_payg_provider",
-    "payg_weekly_budget_usd",
+    "claude_payg_weekly_budget_usd",
+    "codex_payg_weekly_budget_usd",
     "claude_worker_quota_guard",
     "claude_code_mode",
 )

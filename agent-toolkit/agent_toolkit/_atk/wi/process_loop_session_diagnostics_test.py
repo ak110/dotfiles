@@ -16,7 +16,8 @@ def test_session_failure_diagnostics_reach_cli(tmp_path, monkeypatch, capsys, fa
     """起動境界の失敗理由と設定の修正操作をCLI出力で確かめる。"""
     isolate_process_loop_commands(monkeypatch, tmp_path)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     if failure == "empty":
         config.save_mutable_settings({"claude_payg_env": "AWS_REGION=us-east-1"})
     process = mock.MagicMock()
