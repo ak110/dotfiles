@@ -69,6 +69,29 @@ runs:
               }
             }
           }
+          # miseが照合に失敗した取得物はdownloadsに残る。内容は配布物の複製なので保存せず、
+          # 公開アセットと比べて原因（途中切れ・エラー応答・別のファイル）を判別できる大きさ・SHA-256・先頭を記録する。
+          # 検証homeはWindowsでも`XDG_DATA_HOME`を`home/.local/share`へ向けるため、両OSとも`.local/share/mise`を使う。
+          # `XDG_DATA_HOME`が無い時のWindowsの既定（`%LOCALAPPDATA%\mise`）も候補にする。
+          foreach ($relative in @('home/.local/share/mise/downloads', 'home/AppData/Local/mise/downloads')) {
+            $downloads = Join-Path $root.FullName $relative
+            if (-not (Test-Path -LiteralPath $downloads -PathType Container)) { continue }
+            $target = Join-Path $destination "$($root.Name)/$relative"
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            Get-ChildItem -LiteralPath $downloads -File -Recurse -Force | ForEach-Object {
+              $stream = [System.IO.File]::OpenRead($_.FullName)
+              try {
+                $head = New-Object byte[] 256
+                $read = $stream.Read($head, 0, $head.Length)
+              } finally { $stream.Dispose() }
+              [pscustomobject]@{
+                path = $_.FullName.Substring($downloads.Length).TrimStart('\', '/')
+                size = $_.Length
+                sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                head_hex = [System.Convert]::ToHexString($head, 0, $read).ToLowerInvariant()
+              } | ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $target 'mise-downloads.jsonl') -Encoding utf8
+            }
+          }
         }
     - name: 更新検証homeの伏字化した診断ログの保存
       if: always()
