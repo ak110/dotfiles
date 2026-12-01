@@ -196,16 +196,16 @@ def test_codex_orchestrator_probe_start_and_resume_use_selected_provider(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """可用性判定・本起動・再開の起動引数へ同じproviderを渡し、判定へ`config.toml`の定義も渡す。"""
-    env = _configure_codex_orchestrator(monkeypatch, tmp_path, "subscription,credits")
+    env = _configure_codex_orchestrator(monkeypatch, tmp_path, "subscription,payg")
     probes = _codex_probes(monkeypatch, chatgpt=False)
     candidate = ("codex", "gpt-5.6-sol", "medium")
     selected = _pl_session.select_available_orchestrator([candidate], env, tmp_path)
 
-    assert selected == (*candidate, "my-credits", None)
+    assert selected == (*candidate, "my-payg", None)
     assert "codex_payg_provider openai" in capsys.readouterr().err
     assert len(probes) == 1 and "--ignore-user-config" in probes[0]
-    assert _provider_option(probes[0]) == "my-credits"
-    assert any(item.startswith("model_providers.my-credits={") and "credits.example.test" in item for item in probes[0])
+    assert _provider_option(probes[0]) == "my-payg"
+    assert any(item.startswith("model_providers.my-payg={") and "payg.example.test" in item for item in probes[0])
     for resume_pending, resume in ((False, None), (True, "orchestrator-thread")):
         argv, _, _ = _pl_session._build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
             argparse.Namespace(resume=resume),
@@ -216,10 +216,10 @@ def test_codex_orchestrator_probe_start_and_resume_use_selected_provider(
             effort="medium",
             resume_pending=resume_pending,
             cwd=tmp_path,
-            codex_provider="my-credits",
+            codex_provider="my-payg",
         )
         assert (argv[1] == "resume") is resume_pending
-        assert _provider_option(argv) == "my-credits"
+        assert _provider_option(argv) == "my-payg"
 
 
 def test_codex_orchestrator_session_record_keeps_provider(tmp_path: pathlib.Path) -> None:
@@ -236,16 +236,16 @@ def test_codex_orchestrator_session_record_keeps_provider(tmp_path: pathlib.Path
         orchestrator="codex",
         model="gpt-5.6-sol",
         effort="medium",
-        codex_provider="my-credits",
+        codex_provider="my-payg",
         on_session_started=published,
     )
     assert result.returncode == 0
     info = session_registry.resolve("orchestrator-thread").resume_info
-    assert info is not None and info.codex_model_provider == "my-credits"
+    assert info is not None and info.codex_model_provider == "my-payg"
     assert info.codex_subscription_provider is None
 
 
-@pytest.mark.parametrize(("order", "expected"), [("subscription,credits", "my-credits"), ("subscription", "openai")])
+@pytest.mark.parametrize(("order", "expected"), [("subscription,payg", "my-payg"), ("subscription", "openai")])
 def test_codex_orchestrator_resume_keeps_saved_provider_until_removed_from_order(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, order: str, expected: str
 ) -> None:
@@ -259,7 +259,7 @@ def test_codex_orchestrator_resume_keeps_saved_provider_until_removed_from_order
         effort="medium",
         cwd=str(tmp_path),
         model_type="orchestrate",
-        codex_model_provider="my-credits",
+        codex_model_provider="my-payg",
     )
     selected = _pl_session.select_available_orchestrator(
         [("codex", "other-model", "high")], env, tmp_path, resume_session_id="orchestrator-thread"

@@ -1,7 +1,7 @@
 """Claude会話の役割と利用可能な認証から、接続候補と隔離した環境を決める。  pyfltr: allow-comment
 
 接続はサブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別で、
-認証を共有設定の種別別env項目、従量課金の許可と週次上限を`claude_payg_weekly_budget_usd`が持つ。
+認証をホストの設定の種別別env項目、従量課金の許可と週次上限を`claude_payg_weekly_budget_usd`が持つ。
 使用順は役割別の固定規約（委譲先は`credits,subscription[,payg]`、統括は`subscription[,payg]`。
 週次枠が90%以上にひっ迫時は統括で`payg`を先頭にする）。
 認証を設定していない環境は、親環境と通常の認証解決を引き継ぐ`inherit`接続だけを使う。
@@ -85,7 +85,7 @@ def _api_env_file(kind: str) -> tuple[str | None, str | None]:
     if any(values.get(name) for name in _API_AUTH_KEYS):
         return path, None
     return None, next_action.with_next_action(
-        f"共有設定{key}を使えません: {reason}",
+        f"設定{key}を使えません: {reason}",
         f"設定画面またはatk config set {key}で認証・接続方式を設定する。使わない場合は空にする",
     )
 

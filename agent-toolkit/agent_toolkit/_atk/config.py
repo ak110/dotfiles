@@ -290,7 +290,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     temporary = usage_settings.temporary_settings()
     settings = {}
     for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
-        shared_key = key in env_values.SETTING_FILES or shared_sync and key in _config_settings.SHARED_SETTING_KEYS
+        shared_key = shared_sync and key in _config_settings.SHARED_SETTING_KEYS
         failure = None
         try:
             effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
@@ -453,7 +453,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
 def _verify_saved_setting(key: str, value: str) -> None:
     effective = resolve_mutable_setting(key)
     if key in env_values.SETTING_FILES:
-        saved = _config_settings.load_shared_settings(config_env.path()).get(key, "")
+        saved = _config_settings.local_setting_strings(_config_settings.load_config_strict()).get(key, "")
         expected = env_values.restore(key, value, saved)
         if env_values.parse(effective) == env_values.parse(expected):
             return

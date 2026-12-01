@@ -195,6 +195,12 @@ HOST_SETTING_REASONS = {
     "weekly_ui_sweep_auto_start": "画面の起動・検証環境を持つ端末を選ぶため",
     "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
     "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
+    "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
+    "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
+    "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
+    "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
+    "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
+    "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
 }
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
@@ -459,7 +465,7 @@ def setting_format(key: str) -> str:
 
 def setting_description(key: str) -> str:
     if key in env_values.SETTING_FILES:
-        return "全ホストで共有する接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は伏せ字で表示する。"
+        return "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は伏せ字で表示する。"
     return _SETTING_DESCRIPTIONS.get(key, key)
 
 
@@ -629,10 +635,6 @@ def raw_mutable_setting(
         local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:
         return json.dumps(_merged_repositories(local.get(key, "{}")), ensure_ascii=False)
-    if key in env_values.SETTING_FILES:
-        path = shared_settings_path()
-        shared = shared if shared is not None else load_shared_settings(path) if path is not None else {}
-        return shared.get(key, local.get(key, default))
     if key in local:
         return local[key]
     if key in SHARED_SETTING_KEYS:

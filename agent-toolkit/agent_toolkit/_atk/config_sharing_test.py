@@ -92,13 +92,16 @@ def test_every_mutable_key_has_one_storage() -> None:
     assert set().union(*groups) == keys
     assert sum(len(group) for group in groups) == len(keys)
     assert all(config_settings.HOST_SETTING_REASONS.values())
+    assert {*config_settings.AUTO_RESET_KEYS, "claude_code_mode"} <= config_settings.SHARED_SETTING_KEYS
+    # 接続先・資格情報・従量課金の予算は、ホストごとにアカウントと契約が異なるためホストの設定に置く。 pyfltr: allow-comment
     assert {
-        *config_settings.AUTO_RESET_KEYS,
+        "claude_credits_env",
+        "claude_payg_env",
+        "weekly_research_x_env",
         "codex_payg_provider",
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
-        "claude_code_mode",
-    } <= config_settings.SHARED_SETTING_KEYS
+    } <= set(config_settings.HOST_SETTING_REASONS)
 
 
 def test_every_repository_attribute_has_one_storage() -> None:
@@ -122,7 +125,7 @@ def test_settings_reach_other_clone_but_host_values_stay(hosts, capsys):
     capsys.readouterr()
     assert _main(hosts.tmp_path, "config", "get", "codex_payg_provider", "serve_port", "weekly_research_auto_start") == 0
     shown = capsys.readouterr().out.splitlines()
-    assert shown[0] == "my-payg"
+    assert shown[0] == ""
     assert shown[1] == str(config_settings.serve_default_port())
     assert shown[2] == config_settings.MUTABLE_KEY_DEFAULTS["weekly_research_auto_start"]
     assert hosts.local("b") == {}

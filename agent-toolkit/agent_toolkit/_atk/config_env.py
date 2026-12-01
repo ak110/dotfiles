@@ -1,38 +1,25 @@
 from __future__ import annotations
 
-import json
 import pathlib
-from collections.abc import Callable
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import env_values, private_notes, runtime_environment
-from agent_toolkit._common.atomic_file import atomic_write
-lazy from agent_toolkit._atk import config_shared_migration, git_sync
+from agent_toolkit._common import env_values
 
 
 def path() -> pathlib.Path:
-    return private_notes.default_private_notes(runtime_environment.home()).resolve() / config_settings.SHARED_SETTINGS_FILENAME
-
-
-def update(transform: Callable[[dict[str, str]], dict[str, str]], keys: set[str], *, allow_offline: bool = False) -> bool:
-    target = path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if git_sync.has_remote(target.parent):
-        return config_shared_migration.update_shared_settings(target, transform, allow_offline=allow_offline)
-    with config_settings.local_config_lock(target):
-        current = config_settings.load_shared_settings(target)
-        changed = transform(dict(current))
-        if changed == current:
-            return False
-        atomic_write(target, json.dumps(changed, ensure_ascii=False, indent=2) + "\n", fsync=True)
-    return True
+    # 資格情報は共有のリポジトリへ複製せず、ホストの設定ファイルにだけ置く。 pyfltr: allow-comment
+    return config_settings.config_file_path()
 
 
 def save(updates: dict[str, str]) -> bool:
-    def transform(current: dict[str, str]) -> dict[str, str]:
-        return current | {key: env_values.restore(key, value, current.get(key, "")) for key, value in updates.items()}
-
-    return update(transform, set(updates))
+    target = path()
+    with config_settings.local_config_lock(target):
+        config = config_settings.load_config_strict()
+        changed = config | {key: env_values.restore(key, value, str(config.get(key, ""))) for key, value in updates.items()}
+        if changed == config:
+            return False
+        config_settings.write_config_locked(target, changed)
+    return True
 
 
 def reference(key: str) -> str:
