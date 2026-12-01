@@ -47,7 +47,8 @@ developを追跡するホスト（私用のstheno・euryale）はdevelopへのpu
    `atk serve`のunitを使うホストでは、`update-dotfiles`が稼働中の版とcheckoutのHEADを比べ、食い違えば再起動して一致を確かめる（一致しなければ`update-dotfiles`の失敗になる）。
    異常時は `systemctl --user status atk-serve.service` と `journalctl --user -u atk-serve.service` を確認する。
 3. `atk serve versions --published <そのホスト向け公開OID>` が、対象サービスの全てで一致を返すことを確かめる。
-   巡回の統括自身のプラグインとMCPの読み直しは、`master`へのリリースの時か、統括が新しいコードを使う必要がある時に限る（developへのpushごとに読み直すと、そのたびに無人の巡回が止まるため）。
+   巡回の統括自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の巡回が止まるため）。
+   新しい版は、`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」で移った新しい会話で使う。
    サービスを導入していないホストではそのサービスだけを `--skip-serve` または `--skip-agents-server` で外す。
    照会に失敗しただけのサービスは外さない。
 
