@@ -213,7 +213,7 @@ def test_shared_values_show_last_fetch_and_sync_failure(hosts, capsys, state):
     status.parent.mkdir(parents=True, exist_ok=True)
     status.write_text(json.dumps({"state": state, "at": 1.0, "last_fetch": 1.0, "reason": "以前の診断"}), encoding="utf-8")
     capsys.readouterr()
-    assert _main(hosts.tmp_path, "config", "get", "codex_payg_provider") == 0
+    assert _main(hosts.tmp_path, "config", "get", "execute_model") == 0
     err = capsys.readouterr().err
     assert "共有設定の最終取得: " in err
     assert ("以前の診断" in err) == (state == "failed")
