@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from agent_toolkit._atk import lane_integration
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
 from agent_toolkit._testing.lane_support import _create, _invoke
@@ -142,3 +143,18 @@ def test_no_merge_rejects_reviewed_head_missing_from_target(
     assert code == 2
     assert "現在HEADがレビュー対象HEADと一致しない" in stderr
     assert "統合先にも統合済みの場合" in stderr
+
+
+def test_ancestor_check_failure_reports_git_diagnostic_and_next_step(tmp_path: pathlib.Path) -> None:
+    tree = git_repository.init_repository(tmp_path / "repo")
+    head = _commit(tree, "own", _WI)
+    missing = "0" * 40
+
+    with pytest.raises(ValueError, match="祖先判定が終了128で失敗した") as restart:
+        lane_integration._accept_restart_from(tree, missing, head, {"wis": []})  # pylint: disable=protected-access
+    with pytest.raises(ValueError, match="祖先判定が終了128で失敗した") as no_merge:
+        lane_integration._reviewed_in_target(tree, tree, missing)  # pylint: disable=protected-access
+
+    for error in (restart, no_merge):
+        assert missing in str(error.value) and "診断なし" not in str(error.value)
+        assert "git cat-file -e <OID>" in str(error.value)
