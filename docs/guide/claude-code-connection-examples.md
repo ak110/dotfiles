@@ -12,6 +12,7 @@
 
 従量課金APIは`payg_weekly_budget_usd`が`0`（既定）の間は使わない。
 仕事環境などでClaude CodeのCode Modeを無効にしたい場合は`claude_code_mode`を`false`にする。
+反映される起動は[Code Mode](claude-code-settings.md#code-mode)を参照。
 
 サブスクリプションだけを使う環境では、既定のままでよい。
 Codexのprovider IDを空にし、従量課金予算を`0`にする。

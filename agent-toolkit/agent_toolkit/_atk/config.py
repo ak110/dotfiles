@@ -10,7 +10,7 @@ from typing import Any, cast
 
 lazy import platformdirs
 
-from agent_toolkit._atk import config_env, config_repositories_cli, config_shared_migration, config_usage
+from agent_toolkit._atk import claude_code_mode, config_env, config_repositories_cli, config_shared_migration, config_usage
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
@@ -83,6 +83,13 @@ def save_mutable_settings(updates: dict[str, str]) -> bool:
     他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。
     統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。
     """
+    changed = _save_mutable_settings(updates)
+    if claude_code_mode.SETTING in updates:
+        claude_code_mode.sync_user_settings()
+    return changed
+
+
+def _save_mutable_settings(updates: dict[str, str]) -> bool:
     for key, value in updates.items():
         if key not in _config_settings.MUTABLE_KEY_DEFAULTS:
             raise KeyError(key)
