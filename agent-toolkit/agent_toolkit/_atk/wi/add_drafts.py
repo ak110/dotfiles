@@ -399,14 +399,25 @@ _FINDINGS = "調査結果と判断根拠"
 _FINDINGS_SUCCESSORS = ("完成条件", "ユーザー指摘の逐語引用")
 
 
+# `agent-toolkit:process-wi/references/x.md`のような名前空間付きのスキル参照。  pyfltr: allow-comment
+_NAMESPACED = re.compile(r"(?<![A-Za-z0-9_.@+\-/])([A-Za-z0-9_.\-]+):([A-Za-z0-9_.@+\-/]+)")
+
+
 def referenced_paths(body: str, roots: collections.abc.Set[str]) -> frozenset[str]:
     """本文が参照するリポジトリ相対パスを返す。  pyfltr: allow-comment
 
     基点か先端に実在するかは問わず、先頭の要素が基点か先端の最上位の名前と一致するものを採用する。
     `refs/remotes/...`や`and/or`のような、リポジトリのパスでない語を除くため。
+    名前空間付きのスキル参照は、名前空間が最上位にあれば`<名前空間>/skills/<参照>`として読み、
+    名前空間の語だけをパスとして扱わない（プラグイン名の言及を最上位ディレクトリ全体の参照と誤らないため）。
     """
+
+    def namespaced(match: re.Match[str]) -> str:
+        namespace, rest = match.groups()
+        return f" {namespace}/skills/{rest} " if namespace in roots else f" {rest} "
+
     found: set[str] = set()
-    for token in _PATH_TOKEN.findall(_URL.sub(" ", body)):
+    for token in _PATH_TOKEN.findall(_NAMESPACED.sub(namespaced, _URL.sub(" ", body))):
         if token.startswith("/"):
             continue
         path = token.removeprefix("./").rstrip("./")
@@ -416,7 +427,13 @@ def referenced_paths(body: str, roots: collections.abc.Set[str]) -> frozenset[st
 
 
 def _covers(reference: str, path: str) -> bool:
-    return path == reference or path.startswith(f"{reference}/")
+    """参照がファイルなら同じパス、ディレクトリならその直下のファイルを覆う。  pyfltr: allow-comment
+
+    本文が名指しするファイルは読んだ前提であり、ディレクトリの言及は反映先や検索範囲を示すことが多い。
+    配下の全ての変更を重なりとすると、`agent-toolkit/skills`のような広い言及だけで無関係な変更が拒否の理由になるため、
+    ディレクトリは直下の追加・削除・変更だけを前提の変化として扱う。
+    """
+    return path == reference or (path.startswith(f"{reference}/") and "/" not in path[len(reference) + 1 :])
 
 
 @dataclasses.dataclass(frozen=True)

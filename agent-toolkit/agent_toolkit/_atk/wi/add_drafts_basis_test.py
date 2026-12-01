@@ -156,6 +156,43 @@ def test_dry_run_extracts_opening_and_warns_on_basis_mismatch(tmp_path, capsys, 
     assert not _saved(tmp_path)
 
 
+_SCOPED_BODY = (
+    "`agent-toolkit:process-wi/references/lanes.md`の手順と`agent-toolkit/skills/process-wi`の入口を、"
+    "agent-toolkitとagent-basicsの規範に沿って直す。"
+)
+
+
+def test_broad_directory_mentions_do_not_reject_unrelated_changes(tmp_path, capsys, destination):
+    for relative in (
+        "agent-toolkit/agent_toolkit/service.py",
+        "agent-basics/skills/bugfix/SKILL.md",
+        "agent-toolkit/skills/process-wi/references/other.md",
+    ):
+        destination.advance(_write(relative), relative)
+    assert _add(tmp_path, destination, _body(_SCOPED_BODY)) == 0
+    assert "照合しなかった変更を本文の「調査結果と判断根拠」へ書き添える" in capsys.readouterr().out
+    (saved,) = _saved(tmp_path)
+    assert "  - `agent-toolkit/agent_toolkit/service.py`" in saved
+
+
+@pytest.mark.parametrize(
+    ("changed", "overlapped"),
+    [
+        ("agent-toolkit/skills/process-wi/references/lanes.md", "agent-toolkit/skills/process-wi/references/lanes.md"),
+        ("agent-toolkit/skills/process-wi/SKILL.md", "agent-toolkit/skills/process-wi/SKILL.md"),
+    ],
+    ids=["namespaced-file", "directory-entry"],
+)
+def test_named_skill_file_and_directory_entry_still_reject(tmp_path, capsys, destination, changed, overlapped):
+    destination.advance(_write("agent-toolkit/agent_toolkit/service.py"), "unrelated")
+    destination.advance(_write(changed), "named")
+    assert _add(tmp_path, destination, _body(_SCOPED_BODY)) == 1
+    err = capsys.readouterr().err
+    assert f"1件目の原稿: {overlapped}" in err
+    assert "service.py" not in err
+    assert not _saved(tmp_path)
+
+
 def test_overlap_is_judged_per_draft(tmp_path, capsys, destination):
     destination.advance(_write("src/app.py"))
     assert _add(tmp_path, destination, _body("`docs/guide.md`"), _body("`src/app.py`")) == 1
