@@ -62,7 +62,9 @@ def _mark(directory: pathlib.Path, owner_pid: int | None) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="現会話で作った作業用ディレクトリに、利用するプロセスを所有者として記録する。")
-    parser.add_argument("directory", type=pathlib.Path, metavar="DIRECTORY")
+    parser.add_argument(
+        "directory", type=pathlib.Path, metavar="DIR", help="印を付ける、現会話で作った作業用ディレクトリの絶対パス。"
+    )
     parser.add_argument(
         "--owner-pid", type=int, help="作業の利用期間を通して生きる実プロセスのPID。省略すると祖先の対話CLI本体。"
     )

@@ -68,7 +68,7 @@ def _collect_diagnostics() -> str:
         for path, reason in result.failed:
             outcome.report_warning(
                 f"managed-tempの対象を自動削除できなかった: {path}: {reason}",
-                next_action="表示された所有者と権限を確認する。Dockerなど別の所有者で作った対象は、作成した手段で回収する",
+                next_action="表示された所有者と権限を確認してください。Dockerなど別の所有者で作った対象は、作成した手段で回収してください",
             )
         if result.pressure is not None:
             _report_space_pressure(result.pressure)
@@ -101,7 +101,7 @@ def _report_space_pressure(pressure: sweep.SpacePressure) -> None:
             f"一時rootを含むディスクの空きが下限（容量の10%）を割っており、自動掃引後も空きが不足している: "
             f"空き {pressure.free_after / gib:.1f}GiB / 容量 {pressure.total / gib:.1f}GiB"
             + (f"。保持した主な対象: {held}" if held else ""),
-            next_action="この会話が作った作業用ディレクトリを確認し、利用が終わった複製を回収する。一時root内外の使用量も確認する",
+            next_action="この会話が作った作業用ディレクトリを確認し、利用が終わった複製を回収する。一時root内外の使用量も確認してください",
         )
 
 
