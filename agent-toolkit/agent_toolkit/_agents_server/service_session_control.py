@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import logging
 import os
 import pathlib
 from typing import TYPE_CHECKING, Any
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 
 _RESULT = TypeAdapter(CallToolResult | InputRequiredResult)
 _OWNER_PROBE_SECONDS = 10.0
+_LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
 
 def _show_handoff(
@@ -121,8 +123,20 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
     async def disconnect(self, identifier: str) -> None:
         self.managers.disconnect(identifier)
         current = self._current()
-        if current["generation"] != self.generation:
+        if current["generation"] == self.generation:
+            return
+        try:
             await service_rpc.request(current, "disconnect", {"connection_id": identifier})
+        except OSError as error:
+            # pyfltr: allow-comment 終了済みの受付先の状態はプロセスと共に失われる。生存中なら実際の失敗として伝える。
+            if service_transport.process_alive(current["process"]):
+                raise
+            _LOG.warning(
+                "終了済みの現行受付先への切断の転送を省略しました: generation=%s %s: %s",
+                current["generation"],
+                type(error).__name__,
+                error,
+            )
 
     def _client(self, backend: Any, identifier: str) -> Any:
         if backend is None:

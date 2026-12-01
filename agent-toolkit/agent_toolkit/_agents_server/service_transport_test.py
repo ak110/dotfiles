@@ -517,6 +517,15 @@ async def _foreign_owner_scopes(tmp_path: pathlib.Path, _monkeypatch: pytest.Mon
     assert await asyncio.to_thread(service_context._foreign_owner_scopes, current, {"foreign-owner"}) == {}
 
 
+async def _disconnect(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """現行受付先が終了していれば、切断の転送の失敗を接続の終了処理のエラーにしない。  pyfltr: allow-comment"""
+    coordinator, _session, _backend = _coordinator(tmp_path, monkeypatch)
+    current = {"generation": "G0", "epoch": 9, "process": _REUSED}
+    monkeypatch.setattr(coordinator.registry, "current", lambda: current)
+    monkeypatch.setattr(service_rpc, "request", AsyncMock(side_effect=ConnectionRefusedError("受付先は終了済み")))
+    await coordinator.disconnect("conn-1")
+
+
 _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
     "service_coordinator.ServiceCoordinator.publish": _publish,
     "service_coordinator.ServiceCoordinator._commit": _commit,
@@ -525,6 +534,7 @@ _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch]
     "service_coordinator.ServiceCoordinator._reclaim_unadopted": _reclaim_unadopted,
     "service_session_control.ServiceSessionControl._foreign_sessions": _foreign_sessions,
     "service_session_control.ServiceSessionControl._owns": _owns,
+    "service_session_control.ServiceSessionControl.disconnect": _disconnect,
     "service_coordinator.ServiceCoordinator._supervise": _supervise,
     "service_context.ServiceManagers.generations": _generations,
     "service_context._foreign_owner_scopes": _foreign_owner_scopes,
