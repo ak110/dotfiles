@@ -25,6 +25,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._atk import config_repositories
+lazy from agent_toolkit._atk.wi import background_sync  # pylint: disable=cyclic-import
 
 CONFIG_FILENAME = "config.json"
 
@@ -314,7 +315,12 @@ def load_config_strict() -> dict[str, Any]:
 
 def shared_settings_path() -> pathlib.Path | None:
     root = private_notes.default_private_notes(runtime_environment.home())
-    return root.resolve() / SHARED_SETTINGS_FILENAME if root.is_dir() else None
+    if not root.is_dir():
+        return None
+    # 共有設定を読むだけで`atk wi`を使わないホストでも他ホストの変更が届くよう、  # pyfltr: allow-comment
+    # 読む入口の全てが通るここで取得を予約する。  # pyfltr: allow-comment
+    background_sync.schedule_if_stale(root)
+    return root.resolve() / SHARED_SETTINGS_FILENAME
 
 
 def load_shared_settings(path: pathlib.Path) -> dict[str, str]:

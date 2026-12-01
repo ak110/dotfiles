@@ -52,6 +52,7 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
 lazy from agent_toolkit._atk import codex_provider_check, git_sync
+lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._git import remote as git_remote
 
@@ -206,6 +207,7 @@ def _cmd_config_show(home: pathlib.Path) -> int:
         print(f"共有設定ファイル: {shared_path}", file=sys.stderr)
         if active:
             print("共有設定から解決したキー: " + "、".join(active), file=sys.stderr)
+        _report_shared_fetch(shared_path)
     if human and settings.get("codex_fast_mode") == "auto":
         print(_auto_fast_report(), file=sys.stderr)
     return 2 if incomplete else 0
@@ -443,6 +445,18 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         sys.exit(2)
     for key in requested_keys:
         print(settings[key])
+    shared_path = _config_settings.shared_settings_path()
+    if shared_path is not None and any(key in _config_settings.SHARED_FILE_KEYS for key in requested_keys):
+        _report_shared_fetch(shared_path)
+
+
+def _report_shared_fetch(shared_path: pathlib.Path) -> None:
+    notes = shared_path.parent
+    if not git_sync.has_remote(notes):
+        return
+    observed = display_time.format_display_time(background_sync.last_fetch_time(notes), unknown="未取得")
+    print(f"共有設定の最終取得: {observed}", file=sys.stderr)
+    background_sync.warn_if_unhealthy(notes)
 
 
 def _cmd_config_set(args: argparse.Namespace) -> None:
