@@ -22,7 +22,7 @@
 
 - Claude・Codexの接続は、サブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別とする。
   役割別×エンジン別の4つの使用順キー（`claude_*_connections`・`codex_*_connections`）は2026年11月30日のユーザー判断で廃止した。
-  代わりに固定の接続順（委譲先は`credits,subscription[,payg]`、統括は`subscription[,credits][,payg]`）と、従量課金の週次上限を使う。
+  代わりに固定の接続順（Claudeの委譲先は`credits,subscription[,payg]`、統括は`subscription[,payg]`）と、従量課金の週次上限を使う。
   週次上限は2026年12月1日のユーザー要望で製品別の`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`（既定`0`、数値のUSDか`unlimited`）に分け、それぞれの製品の使用額だけと比べる。
   全環境で初期値のままだったため、旧キー`payg_weekly_budget_usd`からの移行処理は持たない（同日のユーザー指示）。
   Codexは2026年12月1日の本人の指示でクレジットの接続を使わず、委譲先・統括とも`subscription[,payg]`とする。
