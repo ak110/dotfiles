@@ -55,7 +55,8 @@ engineと起動形ごとに挙動が異なり、本文だけでは取り違え�
    複数対象の配分と担当への受け渡しはprocess-wiのall-reposの手順を使う。
    登録元checkoutは直接編集せず、対象と系統ごとの専用作業ツリーから各レーンを作る。
    通常の担当を起動する前に「後続に使う改善の先行」の要否を判断する。
-   常駐では取り込み契機ごとに`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で処理可能なWIの追加を判定し、処理中に見つけた不良は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で扱い、対象別のレーン上限を守って担当を見直す。
+   常駐では取り込み契機ごとに`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で処理可能なWIの追加を判定し、対象別のレーン上限を守って担当を見直す。
+   処理中に見つけた不良は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で扱う。
    同じファイルを編集する候補は書き込み競合を避けるため既存レーンへの合流から比べる。
    処理中に30分点検の時機に達した時も手順2と同じ対象を点検する。
    `agent-toolkit:process-wi/references/progress-evidence.md`「WIごとの経過とレーンの進行」に従い、所要超過と出力されたレーンの原因を現物で確かめる。

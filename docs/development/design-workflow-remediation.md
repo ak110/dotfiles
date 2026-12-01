@@ -3,7 +3,8 @@
 [設計記録の索引](design.md)から参照する主題別の記録である。
 
 処理中に見つけた不良は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」の共通基準で、本作業による導入と残工程への作用を先に判定する。
-2026年11月29日のユーザー指摘（常駐のprocess-loopに「今回」「次回」の区切りは無い）を受け取り、独立手順だった即時対応（`process-wi-immediate-fix.md`）を解体し、変更範囲・所有・認可の判定はレーンの手順へ、新着の取り込みは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」へ移した。
+2026年11月29日のユーザー指摘（常駐のprocess-loopに「今回」「次回」の区切りは無い）を受け取り、独立手順だった即時対応（`process-wi-immediate-fix.md`）を解体した。
+変更範囲・所有・認可の判定はレーンの手順へ、新着の取り込みは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」へ移した。
 時機を今回・次回で分ける区分を置くと、常駐では「次回」が来ずに着手されない項目が生じるためである。
 停止・遮断の有無だけでは判定せず、担当が欠陥のある判断入力を使い要求・判断・成果物を誤る場合も同じセッションで是正する。
 振り返りの類似範囲を狭める規範欠陥もこの判定に含める。

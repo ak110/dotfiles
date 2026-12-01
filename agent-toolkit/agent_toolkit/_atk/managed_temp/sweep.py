@@ -12,8 +12,6 @@ import datetime
 import enum
 import errno
 import functools
-import hashlib
-import json
 import os
 import pathlib
 import re
@@ -25,13 +23,12 @@ import typing
 
 import psutil
 
-from agent_toolkit._atk.managed_temp import creation, git_cleanup, paths, permissions, resources, trial_registry
+from agent_toolkit._atk.managed_temp import creation, git_cleanup, legacy_state, paths, permissions, resources, trial_registry
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
 from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_tree
 from agent_toolkit._atk.managed_temp.sweep_lock import persistent_lock_path, sweep_access
 from agent_toolkit._common import (
-    file_lock,
     plugin_root_leases,
     private_directory,
     process_identity,
@@ -42,7 +39,6 @@ from agent_toolkit._common import (
 _RECORD_NAME = ".sweep/last-sweep"
 _PRESSURE_RECORD_NAME = ".sweep/last-pressure"
 _PRESSURE_INTERVAL_NS = 300 * 1_000_000_000
-_OLD_SCHEDULE_NAME = ".sweep/schedule"
 """対象ごとの予定表を持っていた版の記録。読まずに削除する。"""
 _NANOSECONDS_PER_SECOND = 1_000_000_000
 _SWEEP_INTERVAL_NS = 86_400 * _NANOSECONDS_PER_SECOND
@@ -73,8 +69,6 @@ _PRESSURE_GRACE_NS = 3600 * _NANOSECONDS_PER_SECOND
 作成直後の領域は、実行中のコマンドが書き込む途中でもセッション登録や使用記録をまだ持たず、使用中と区別できない。
 これを回収すると、空きが不足した起動と同時に動く別のコマンドの記録を消して失敗させる。
 """
-_LEGACY_REGISTRY_SUFFIX = ".json"
-_LEGACY_CLEANUP_LOCK_SUFFIX = ".json.cleanup.lock"
 
 
 class SweepResult(typing.NamedTuple):
@@ -233,149 +227,6 @@ def _inspect_under(
     return latest, registered, size
 
 
-def _legacy_lock_path(state_root: pathlib.Path, path: pathlib.Path) -> pathlib.Path:
-    """旧版が対象の回収中に保持するcleanupロックのパスを返す。"""
-    return state_root / f"{hashlib.sha256(os.fsencode(path)).hexdigest()}{_LEGACY_CLEANUP_LOCK_SUFFIX}"
-
-
-def _legacy_marker(area: pathlib.Path) -> dict[str, typing.Any] | None:
-    """不在だけをNoneとする。読取不能なら削除に使う旧版のロックも特定できない。"""
-    marker = area / paths.LEGACY_MARKER_NAME
-    try:
-        metadata = marker.lstat()
-    except FileNotFoundError:
-        return None
-    if not stat.S_ISREG(metadata.st_mode) or paths.is_link(metadata):
-        raise ManagedTempError(f"旧形式の管理記録が通常ファイルではない: {marker}")
-    try:
-        record = json.loads(marker.read_text(encoding="utf-8"))
-    except (UnicodeError, ValueError) as error:
-        raise ManagedTempError(f"旧形式の管理記録を読めない: {marker}: {error}") from error
-    if not isinstance(record, dict):
-        raise ManagedTempError(f"旧形式の管理記録がオブジェクトではない: {marker}")
-    return record
-
-
-@contextlib.contextmanager
-def _try_lock(path: pathlib.Path) -> typing.Generator[bool]:
-    """競合時は待たずに偽を渡す。旧版の状態を個別に扱う場合は開けない対象も次回へ残す。"""
-    try:
-        handle = path.open("a+", encoding="utf-8")
-    except OSError:
-        yield False
-        return
-    with handle:
-        try:
-            file_lock.acquire_lock(handle, blocking=False)
-        except OSError:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            file_lock.release_lock(handle)
-
-
-def _unlink_released_lock(path: pathlib.Path) -> None:
-    """解放して閉じたロックファイルを削除する。他のプロセスが開いていて削除できなければ次の調査まで残す。
-
-    Windowsは開いているファイルを削除できないため、ロックの保持中には削除しない。
-    """
-    with contextlib.suppress(PermissionError):
-        path.unlink(missing_ok=True)
-
-
-def _remove_legacy_area(state_root: pathlib.Path, area: pathlib.Path, marker: dict[str, typing.Any]) -> bool:
-    """旧marker付きの領域を、旧版のcleanupロックを待たずに取れた場合だけ削除する。取れなければ偽を返す。"""
-    recorded = marker.get("path")
-    original = pathlib.Path(recorded) if isinstance(recorded, str) and pathlib.Path(recorded).is_absolute() else area
-    lock_path = _legacy_lock_path(state_root, original)
-    collected = False
-    with _try_lock(lock_path) as locked:
-        if not locked:
-            return False
-        remove_tree(area)
-        registry = lock_path.with_name(lock_path.name.removesuffix(".cleanup.lock"))
-        if not os.path.lexists(original) and not any(state_root.glob(f"{registry.name}.consuming-*")):
-            registry.unlink(missing_ok=True)
-            collected = True
-    if collected:
-        _unlink_released_lock(lock_path)
-    return True
-
-
-def _sweep_legacy_state(state_root: pathlib.Path) -> None:
-    """旧版の登録簿・会話参照・cleanupロックのうち、対象が無くロックを取れたものだけを個別に回収する。
-
-    旧版プロセスが解決に使う間は残すため、対象が実在する登録・参照と、消費途中状態を持つ登録は保持する。
-    """
-    for name in (
-        (state_root / _OLD_SCHEDULE_NAME),
-        (state_root / ".sweep-schedule"),
-        (state_root.parent / ".managed-temp-sweep-gate"),
-    ):
-        name.unlink(missing_ok=True)
-    with os.scandir(state_root) as entries:
-        names = sorted(entry.name for entry in entries if entry.is_file(follow_symlinks=False))
-    consuming = {name.partition(".consuming-")[0] for name in names if ".consuming-" in name}
-    for name in names:
-        if name.endswith(_LEGACY_REGISTRY_SUFFIX) and len(name) == 64 + len(_LEGACY_REGISTRY_SUFFIX):
-            if name in consuming:
-                continue
-            try:
-                record = json.loads((state_root / name).read_text(encoding="utf-8"))
-            except OSError, UnicodeError, ValueError:
-                continue
-            target = record.get("path") if isinstance(record, dict) else None
-            if not isinstance(target, str) or os.path.lexists(target):
-                continue
-            with _try_lock(state_root / f"{name}.cleanup.lock") as locked:
-                if locked:
-                    (state_root / name).unlink(missing_ok=True)
-            if locked:
-                _unlink_released_lock(state_root / f"{name}.cleanup.lock")
-        elif name.endswith(_LEGACY_CLEANUP_LOCK_SUFFIX):
-            registry = name.removesuffix(".cleanup.lock")
-            if registry in names or registry in consuming:
-                continue
-            with _try_lock(state_root / name) as locked:
-                pass
-            if locked:
-                _unlink_released_lock(state_root / name)
-    for reference, target in _legacy_session_references(state_root, skip_unreadable=True):
-        if os.path.lexists(target):
-            continue
-        lock = reference.with_suffix(".lock")
-        with _try_lock(lock) as locked:
-            if locked:
-                reference.unlink(missing_ok=True)
-        if locked:
-            _unlink_released_lock(lock)
-
-
-def _legacy_session_references(state_root: pathlib.Path, *, skip_unreadable: bool) -> typing.Iterator[tuple[pathlib.Path, str]]:
-    sessions = state_root / ".sessions"
-    try:
-        with os.scandir(sessions) as entries:
-            references = sorted(sessions / entry.name for entry in entries if entry.is_file(follow_symlinks=False))
-    except FileNotFoundError:
-        return
-    for reference in references:
-        if "." in reference.name:
-            continue
-        try:
-            record = json.loads(reference.read_text(encoding="utf-8"))
-        except FileNotFoundError, UnicodeError, ValueError:
-            continue
-        except OSError:
-            if skip_unreadable:
-                continue
-            raise
-        target = record.get("path") if isinstance(record, dict) else None
-        if isinstance(target, str):
-            yield reference, target
-
-
 def _sweep_entries(temp_root: pathlib.Path, state_root: pathlib.Path) -> list[pathlib.Path]:
     children = sorted(temp_root.iterdir())
     try:
@@ -450,9 +301,9 @@ def _remove(state_root: pathlib.Path, child: pathlib.Path, metadata: os.stat_res
                 observed = resources.process_references()
                 if observed is None or any(reference.is_relative_to(child) for reference in observed):
                     return False
-            marker = _legacy_marker(child)
+            marker = legacy_state.legacy_marker(child)
         if marker is not None:
-            return _remove_legacy_area(state_root, child, marker)
+            return legacy_state.remove_legacy_area(state_root, child, marker)
     remove_tree(child)
     return True
 
@@ -723,7 +574,8 @@ def _reclaim_space(
     # 失敗や中断でも次の起動による即時の全走査を避ける。
     _save_sweep_time(state_root, now_ns, record_name=_PRESSURE_RECORD_NAME)
     try:
-        legacy_sessions = {pathlib.Path(target) for _, target in _legacy_session_references(state_root, skip_unreadable=False)}
+        references = legacy_state.legacy_session_references(state_root, skip_unreadable=False)
+        legacy_sessions = {pathlib.Path(target) for _, target in references}
     except OSError as error:
         failed.append((pathlib.Path(error.filename or state_root / ".sessions"), _failure_reason(error)))
         legacy_sessions = None
@@ -744,7 +596,7 @@ def _reclaim_space(
                     directory
                     and (
                         child.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-")
-                        or isinstance((_legacy_marker(child) or {}).get("session_id"), str)
+                        or isinstance((legacy_state.legacy_marker(child) or {}).get("session_id"), str)
                     )
                 )
             )
@@ -985,7 +837,7 @@ def _sweep_locked(
         failed = [(path, reason) for path, reason in failed if path not in removed and removed.isdisjoint(path.parents)]
     if daily:
         with contextlib.suppress(OSError):
-            _sweep_legacy_state(state_root)
+            legacy_state.sweep_legacy_state(state_root)
         _save_sweep_time(state_root, now_ns)
     still_failed = {path for path, _reason in failed}
     candidates = tuple(path for path in permission_candidates if path in still_failed)
