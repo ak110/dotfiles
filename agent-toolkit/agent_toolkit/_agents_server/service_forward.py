@@ -468,6 +468,7 @@ class _Forwarder:
         self.peer: Any = None
         self.pending: dict[str | int, str] = {}
         self.initialize: dict | None = None
+        self._pending_initialization: dict[str | int, dict] = {}
         self.initialized = False
         self.input_closed = False
         self.closed = False
@@ -523,6 +524,7 @@ class _Forwarder:
                 abandoned = [(identifier, self.pending.pop(identifier)) for identifier in stale if identifier in self.pending]
                 for identifier, _method in abandoned:
                     self.sent_at.pop(identifier, None)
+                    self._pending_initialization.pop(identifier, None)
                     self.abandoned.add(identifier)
             for identifier, method in abandoned:
                 self.output(_stalled_response(identifier, method, target, error))
@@ -605,8 +607,8 @@ class _Forwarder:
         if self.closed:
             return
         method = message.get("method")
-        if method == "initialize":
-            self.initialize = message
+        if method == "initialize" and "id" in message:
+            self._pending_initialization[message["id"]] = message
         elif method == "notifications/initialized":
             self.initialized = True
         if isinstance(method, str) and "id" in message:
@@ -717,11 +719,14 @@ class _Forwarder:
                     self.pending.pop(message["id"], None)
                     self.sent_at.pop(message["id"], None)
                     self.progress += 1
-                    if message["id"] in self.local_replies:
-                        self.local_replies.discard(message["id"])
-                        continue
+                    initialize = self._pending_initialization.pop(message["id"], None)
                     if message["id"] in self.abandoned:
                         self.abandoned.discard(message["id"])
+                        continue
+                    if initialize is not None and "result" in message and "error" not in message:
+                        self.initialize = initialize
+                    if message["id"] in self.local_replies:
+                        self.local_replies.discard(message["id"])
                         continue
             self.output(message)
 
@@ -729,6 +734,7 @@ class _Forwarder:
         service_transport.disconnect(peer)
         with self.condition:
             self.peer = None
+            self._pending_initialization.clear()
 
     def close(self) -> None:
         with self.condition:
