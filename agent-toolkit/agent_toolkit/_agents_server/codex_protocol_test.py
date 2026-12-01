@@ -40,7 +40,7 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
     """合成した拒否のcode・原因を保ち、全記録経路から認証値を取り除く。"""
     del provider_environment
     if stage == "thread/resume":
-        set_connections(monkeypatch, "credits,subscription,payg")
+        set_connections(monkeypatch, "subscription,payg")
 
     secrets = [
         "synthetic-bearer-value",
@@ -63,7 +63,7 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
     caplog.set_level(logging.INFO, logger="agent-toolkit.agents-server.codex")
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
-        client.allowed = False
+        client.allowed = stage == "thread/resume"
         async with backend_with_client(monkeypatch, client, root) as backend:
             install_backend(root, "codex", backend)
             original_request = client.request
@@ -81,7 +81,7 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
                     )
                 if stage == "thread/resume" and method == "turn/start":
                     raise codex.JsonRpcResponseError(
-                        method, -32600, "initial refusal", {"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}}}
+                        method, -32600, "initial refusal", {"codexErrorInfo": "usageLimitExceeded"}
                     )
                 return await original_request(method, params, **kwargs)
 

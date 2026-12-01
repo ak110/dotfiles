@@ -1,15 +1,18 @@
 # pylint: disable=protected-access
 from __future__ import annotations
 
+import datetime
 import json
+import os
 import pathlib
+import uuid
 from typing import Any
 
 import pytest
 from mcp.types import CallToolRequestParams, CallToolResult, TextContent
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import service_rpc, service_session_control, tool_commands
+from agent_toolkit._agents_server import service_rpc, service_session_control, service_transport, tool_commands
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import delegated_session
 
@@ -19,6 +22,7 @@ _TARGET = {"endpoint": "endpoint", "process": "1:1", "generation": "g1"}
 def _serve(monkeypatch: pytest.MonkeyPatch, respond: Any) -> list[tuple[str, dict[str, Any], float]]:
     sent: list[tuple[str, dict[str, Any], float]] = []
     monkeypatch.setattr(GenerationRegistry, "current", lambda _self: _TARGET)
+    monkeypatch.setattr(GenerationRegistry, "generations", lambda _self: {})
 
     def request_sync(target: dict[str, Any], operation: str, arguments: dict[str, Any], *, timeout: float) -> Any:
         assert target == _TARGET
@@ -148,3 +152,51 @@ def test_schema_shows_mcp_tool_definition(command: str, tool: str, capsys: pytes
     definition = json.loads(capsys.readouterr().out)
     assert definition["name"] == tool
     assert definition["inputSchema"]["type"] == "object"
+
+
+def _conversation_owned_by(tmp_path: pathlib.Path, pid: int) -> tuple[GenerationRegistry, dict[str, str]]:
+    session_id = str(uuid.uuid4())
+    status = tmp_path / "agents-server" / session_id / "root.json"
+    status.parent.mkdir(parents=True)
+    heartbeat = datetime.datetime.now(datetime.UTC).isoformat()
+    status.write_text(json.dumps({"heartbeat_at": heartbeat, "writer_process": {"pid": pid, "create_time": 1.0}}), "utf-8")
+    return GenerationRegistry(tmp_path / "services" / "agents-server"), {"CLAUDE_CODE_SESSION_ID": session_id}
+
+
+def test_cli_targets_generation_writing_callers_conversation(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    registry, environment = _conversation_owned_by(tmp_path, os.getpid())
+    owner = {"endpoint": "old", "process": service_transport.process_identity(os.getpid()), "generation": "g0"}
+    monkeypatch.setattr(GenerationRegistry, "generations", lambda _self: {"g0": owner, "g1": _TARGET})
+
+    assert tool_commands._conversation_generation(registry, environment) == owner
+
+
+def test_cli_ignores_conversation_written_by_unknown_process(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    registry, environment = _conversation_owned_by(tmp_path, os.getpid())
+    monkeypatch.setattr(GenerationRegistry, "generations", lambda _self: {"g1": _TARGET})
+
+    assert tool_commands._conversation_generation(registry, environment) is None
+
+
+def test_cli_falls_back_to_accepting_generation_when_owner_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    owner = {"endpoint": "old", "process": "2:2", "generation": "g0"}
+    monkeypatch.setattr(tool_commands, "_conversation_generation", lambda _registry, _environment: owner)
+    monkeypatch.setattr(GenerationRegistry, "current", lambda _self: _TARGET)
+    targets: list[str] = []
+
+    def request_sync(target: dict[str, Any], _operation: str, _arguments: dict[str, Any], *, timeout: float) -> Any:
+        del timeout
+        targets.append(target["generation"])
+        if target is owner:
+            raise service_rpc.RequestNotSentError("closed")
+        return CallToolResult(content=[TextContent(type="text", text="ok")]).model_dump(by_alias=True, exclude_none=True)
+
+    monkeypatch.setattr(tool_commands.service_rpc, "request_sync", request_sync)
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "kill", "--arguments", '{"session_id": "x"}'])
+
+    assert targets == ["g0", "g1"]
+    assert capsys.readouterr().out == "ok\n"

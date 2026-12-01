@@ -555,25 +555,6 @@
     "終了したsessionがengineの可用性を理由に失敗した場合、その除外理由を返す。 接続先がモデルIDを受け付けなかった失敗も、別の候補なら結果が変わるため除外理由にする。": 1,
     "起動の例外は候補を変えても結果が変わらないため、次の候補へ進まずに委譲元へ返す。": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/codex_auto_reset.py": {
-    "1回の確認を行う。消費確定後の再取得失敗は成功と利用枠未確認を分けて返す。 state_dirは既存のstate_dirそのものを受け取り、配下の専用領域だけを使う。 RPCはrequestが返すresult本文を受け取る。設定の有効性は呼出元で判定する。 その他の通信失敗・不正応答・状態破損は呼出元へ伝播する。": 1,
-    "backend所有接続を使い、獲得済みCodex resetを排他・冪等に消費する。": 1,
-    "codex枠の週次windowを選び、選別と消費判断に使う値だけを検証する。": 1,
-    "外部応答は、対象の選別に必要な構造・判別項目を先に検証し、消費に使う値だけへ利用時の制約を課す。": 1,
-    "応答全体へ消費用の制約を課すと、使わない値の形式差で自動resetが止まる。": 1,
-    "未利用の別bucket・非週次window・対象外のaccountやcreditは表示形式が変わり得るため、": 1,
-    "選別したcodex枠の週次windowと、消費時にだけ検証するcredit在庫の生データ。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/codex_auto_reset_backend_test.py": {
-    "reader・所有taskの境界を駆動し、公開start/reply/waitへ結果を渡す。": 1,
-    "実Codexと同じく、応答の後に中断したturnの終了を通知する。": 1,
-    "実readerと模擬App Serverで、自動resetから同じ会話の継続までを検証する。 RPC標本はhttps://learn.chatgpt.com/docs/app-server（2026-11-05取得）による。 process生成と送信だけをメモリー内transportへ差し替え、creditを消費しない。": 1,
-    "消費成功後の取得失敗は会話を保持し、次の定期確認で同じ会話を再開する。": 1,
-    "読取の失敗から停止する読取task自身は待たない。": 1
-  },
-  "agent-toolkit/agent_toolkit/_agents_server/codex_auto_reset_test.py": {
-    "模擬RPCと専用状態領域でreset消費の境界・排他・冪等性を検証する。 RPC標本: https://learn.chatgpt.com/docs/app-server のアカウント・利用枠・earned reset節 （2026-11-05取得）。実在アカウントとcreditには接続しない。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/codex_clients.py": {
     "Codex接続の所有と回収。": 1,
     "Codex接続の所有と回収。 AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。": 1,
@@ -617,7 +598,7 @@
     "受信処理が止まった委譲先は、自身のApp Serverを止めてから失敗として公開し、別の委譲先のApp Serverとturnは続く。": 1,
     "受信処理の停止からApp Serverを止めている間に届いたkillは、中断要求を送らずに失敗の公開を待って返す。": 1,
     "模擬環境の組み立てと接続の診断を、試験から内部境界のまま使う。": 1,
-    "管理サービスの受信処理を経由するCodex turnへのkillが、受信処理の停止・停滞の下でも有限時間で確定する。 App Serverの模擬と、broker・受信処理・保存の組み立ては`codex_auto_reset_backend_test`のものを使う。 2.262.xの管理サービスでは受信処理が保存の例外で止まり、未確認イベントが上限の256件に達した。 最終回答の送出中だった委譲先は実行中のまま残り、killは`interrupt delivery is undetermined`で失敗した。": 1,
+    "管理サービスの受信処理を経由するCodex turnへのkillが、受信処理の停止・停滞の下でも有限時間で確定する。 App Serverの模擬と、broker・受信処理・保存の組み立ては`codex_memory_app_server`のものを使う。 2.262.xの管理サービスでは受信処理が保存の例外で止まり、未確認イベントが上限の256件に達した。 最終回答の送出中だった委譲先は実行中のまま残り、killは`interrupt delivery is undetermined`で失敗した。": 1,
     "配送期限まで止まった場合は期限切れの`ActionableTimeoutError`になる。接続の失敗を受けたら期限よりずっと早く返る。": 1
   },
   "agent-toolkit/agent_toolkit/_agents_server/codex_lifecycle_test.py": {

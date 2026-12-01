@@ -52,7 +52,7 @@ HELP: dict[str, dict[str, str]] = {
     "atk config temporary set": {
         "summary": "1つの一時設定を変更する",
         "description": "1つの一時設定を変更する。\n\n目的: KEYをVALUEで一時指定する。\n利用場面: 通常設定を保ったまま次の起動へ別の値を適用するとき。\n対象と出力: 上書き集合へ追加し、--untilを集合全体の期限にする。保存値と期限を表示する。--json、エージェント環境、標準出力が端末でない場合は保存値と実効値をJSONで返す。稼働中のturnは切り替えない。\n前提: 値は通常設定と同じ書式。期限は時差付きISO 8601で指定する。\n復元・後始末: temporary clearで解除する。期限の省略時は明示解除まで維持する。",
-        "epilog": "実行例:\n\n  atk config temporary set codex_fast_mode true\n  atk config temporary set claude_worker_quota_guard false --until 2030-01-01T12:00:00+09:00",
+        "epilog": "実行例:\n\n  atk config temporary set codex_fast_mode true\n  atk config temporary set claude_code_mode false --until 2030-01-01T12:00:00+09:00",
     },
     "atk config temporary clear": {
         "summary": "キーの一時指定、または全ての一時指定を解除する",
@@ -87,7 +87,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config": {
         "summary": "XDG関連パスとモデル設定を確認・変更する",
-        "description": "XDG関連パスとモデル設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果、モデル設定（工程別の直接候補列）を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。\n利用場面: 委譲先のモデルを切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set・プリセット適用時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`または`apply-preset`で変更した値は`set`で元の値へ戻す。",
+        "description": "XDG関連パスとモデル設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果、モデル設定（工程別の直接候補列）を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。\n利用場面: 委譲先のモデルを切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set・エンジン順の切り替え時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`または`engine-order`で変更した値は`set`で元の値へ戻す。",
         "epilog": "実行例:\n\n  atk config show\n  atk config get private_notes\n\n" + CONNECTION_GUIDE_NOTICE,
     },
     "atk config show": {
@@ -112,7 +112,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Claude委譲保護・Code Mode、`atk serve`の待受と参照元を切り替えるとき。\n対象と出力: 工程別モデル・接続・予算・保護・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（`serve_port`など）は`config.json`へ保存する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約（委譲先は`credits,subscription[,payg]`、統括は`subscription[,credits][,payg]`。週次枠が90%以上にひっ迫時は統括で`payg`を先頭）とし、従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_worker_quota_guard`（初期値`true`）はClaudeの週次枠が上限到達見込みのとき新規Claudeサブスク委譲を警告付きで抑制する。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`・`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`と`cli_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_plans_root`は計画の参照元のパス（空文字列は未指定）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Code Mode、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: 工程別モデル・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約（Claudeの委譲先は`credits,subscription[,payg]`、Codexの委譲先と両エンジンの統括は`subscription[,payg]`。Codexはクレジットの接続を使わない。週次枠が90%以上にひっ迫時は統括で`payg`を先頭）とし、従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`と`cli_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "実行例:\n\n  atk config set execute_model codex:sol/high,claude:opus[1m]/medium\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n\n"
         + CONNECTION_GUIDE_NOTICE,
     },
@@ -152,10 +152,10 @@ HELP: dict[str, dict[str, str]] = {
         "description": "リポジトリの登録内容を一覧表示する。\n\n目的: edit・path・process_loop・platformsと、系統を登録したrepositoryのbranches・default_branch・merge_fromを確認する。\n利用場面: 編集や設定変更の前に扱いを確認するとき。\n対象と出力: 人の端末では編集可否・巡回対象・検証OSと登録属性を表示する。--json、エージェント環境、標準出力が端末でない場合は従来のJSON mapを返す。\n前提: 登録がなければその旨を表示する（JSONでは空のmap）。\n復元・後始末: 一覧表示だけなら不要。",
         "epilog": "実行例:\n\n  atk config repos list",
     },
-    "atk config apply-preset": {
-        "summary": "工程別モデル候補列のエンジン順をプリセットで確認・一括設定する",
-        "description": "工程別モデル候補列のエンジン順をプリセットで確認・一括設定する。\n\n目的: 現在の`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`cli`の7キーに定義されたモデル名とeffortを保ったまま、エンジンの並び順だけを一括保存し、`write_model`と非モデル設定を保持する。`show`の指定時と引数の省略時は、保存せずに5プリセットの並び替え結果を表示する。\n利用場面: 工程ごとのClaude/Codex優先順位を一括で切り替えるとき。切り替える前に各プリセットが保存する値を見比べるとき。\n対象と出力: プリセット名を指定した実行だけが工程別候補列を保存し、保存した各キーと値を標準出力へ表示する。`show`の指定時と引数の省略時は設定ファイルを書き換えない。プリセットごとに`<プリセット名>:`の行と、保存対象の各キーの`<キー>: <値>`を半角空白2文字で字下げした行を標準出力へ書く。未知の名前は終了コード2で終わり、受理する値を標準エラーへ表示する。\n前提: 引数は`show`、または`codex-balanced`、`codex-near-primary`、`codex-primary`、`claude-balanced`、`claude-primary`のいずれかのプリセット名を指定するか、省略する。\n復元・後始末: 個別に元の値へ戻す場合は`atk config set`を使う。並行して稼働するセッションへも新しい値が波及する。`show`と省略時の表示は状態を残さない。",
-        "epilog": "実行例:\n\n  atk config apply-preset show\n  atk config apply-preset codex-balanced",
+    "atk config engine-order": {
+        "summary": "工程別モデル候補列のエンジン順を確認・一括で切り替える",
+        "description": "工程別モデル候補列のエンジン順を確認・一括で切り替える。\n\n目的: 現在の`execute`・`review`・`review_fast`・`chores`・`chores_fast`・`orchestrate`・`cli`の7キーに定義されたモデル名とeffortを保ったまま、各工程でどのエンジン（Claude・Codexなど）を先に使うかだけを一括保存し、`write_model`と非モデル設定を保持する。`show`の指定時と引数の省略時は、保存せずに5つのエンジン順の並び替え結果を表示する。\n利用場面: 工程ごとのClaude/Codexの優先順位を一括で切り替えるとき。切り替える前に各エンジン順が保存する値を見比べるとき。\n対象と出力: エンジン順の名前を指定した実行だけが工程別候補列を保存し、保存した各キーと値を標準出力へ表示する。`show`の指定時と引数の省略時は設定ファイルを書き換えない。エンジン順ごとに`<名前>:`の行と、保存対象の各キーの`<キー>: <値>`を半角空白2文字で字下げした行を標準出力へ書く。未知の名前は終了コード2で終わり、受理する値を標準エラーへ表示する。\n前提: 引数は`show`、または`codex-balanced`、`codex-near-primary`、`codex-primary`、`claude-balanced`、`claude-primary`のいずれかのエンジン順の名前を指定するか、省略する。\n復元・後始末: 個別に元の値へ戻す場合は`atk config set`を使う。並行して稼働するセッションへも新しい値が波及する。`show`と省略時の表示は状態を残さない。",
+        "epilog": "実行例:\n\n  atk config engine-order show\n  atk config engine-order codex-balanced",
     },
     "atk weekly": {
         "summary": "日曜14時の週枠の作業を実行し、OSのスケジューラへ定時起動を登録する",

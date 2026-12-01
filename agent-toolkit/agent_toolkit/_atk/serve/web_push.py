@@ -95,18 +95,12 @@ def _target(entry: dict) -> bool:
     return entry.get("state") in ("inbox", "processing") and entry.get("kind") == "uwi" and entry.get("answered") is False
 
 
-def _payload(entry: dict, *, details: bool) -> str:
-    body = ""
-    if details:
-        # summaryは見出しが無い項目では本文冒頭を含むので、見出しだけを外へ出す。 pyfltr: allow-comment
-        summary = entry.get("summary")
-        title = summary[2:] if isinstance(summary, str) and summary.startswith("# ") else ""
-        repo = entry.get("target_repo")
-        body = " / ".join(value[:160] for value in (title, repo) if isinstance(value, str) and value)
+def _payload(entry: dict) -> str:
+    # 通知はブラウザーの配信サービスを通りロック画面にも出るため、WIのタイトルと対象リポジトリを載せない。 pyfltr: allow-comment
     return json.dumps(
         {
             "title": "atk serveに新しい確認がある",
-            "body": body,
+            "body": "",
             "url": "./?" + urlencode({"filename": entry["filename"]}),
         },
         ensure_ascii=False,
@@ -114,11 +108,10 @@ def _payload(entry: dict, *, details: bool) -> str:
 
 
 class WebPush:
-    def __init__(self, directory: Path, *, details: bool = False) -> None:
+    def __init__(self, directory: Path) -> None:
         self.key_path = directory / "vapid.pem"
         self.known_path = directory / "known.json"
         self.subscriptions_path = directory / "subscriptions.json"
-        self.details = details
         self.lock = threading.Lock()
 
     def public_key(self) -> str:
@@ -168,7 +161,7 @@ class WebPush:
                 atomic_write(self.known_path, json.dumps(sorted(seen)), fsync=True)
             subscriptions = self._subscriptions() if added else {}
         for entry in added:
-            payload = _payload(entry, details=self.details)
+            payload = _payload(entry)
             for endpoint, subscription in subscriptions.items():
                 try:
                     with self.lock:
@@ -192,24 +185,16 @@ def register(
     app: quart.Quart,
     load_entries: Callable[[], list[dict]],
     *,
-    enabled: bool = False,
-    details: bool = False,
     directory: Path | None = None,
 ) -> None:
-    push = (
-        WebPush(directory if directory is not None else state_dir() / "serve" / "web-push", details=details)
-        if enabled
-        else None
-    )
+    push = WebPush(directory if directory is not None else state_dir() / "serve" / "web-push")
 
     @app.route("/api/web-push", methods=["GET", "POST", "DELETE"])
     async def push_settings():
-        if push is None:
-            return {"enabled": False}, 200 if quart.request.method == "GET" else 404, {"Cache-Control": "no-store"}
         try:
             if quart.request.method == "GET":
                 return (
-                    {"enabled": True, "public_key": await asyncio.to_thread(push.public_key)},
+                    {"public_key": await asyncio.to_thread(push.public_key)},
                     200,
                     {"Cache-Control": "no-store"},
                 )
@@ -236,9 +221,6 @@ def register(
                 "error": "Web Pushの購読情報を処理できませんでした",
                 "next_action": "WI画面を開き直して購読状態を確認し、続く場合はatk serveのログを確認する",
             }, 500
-
-    if push is None:
-        return
 
     @app.get("/wi-push-worker.js")
     async def push_worker():

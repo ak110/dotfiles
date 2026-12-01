@@ -75,12 +75,11 @@ def _configure_codex_orchestrator(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir(exist_ok=True)
     (codex_home / "config.toml").write_text(
-        '[model_providers.my-credits]\nname = "my-credits"\nbase_url = "https://credits.example.test/v1"\n'
-        'env_key = "MY_CREDITS_KEY"\nrequires_openai_auth = false\n',
+        '[model_providers.my-payg]\nname = "my-payg"\nbase_url = "https://payg.example.test/v1"\n'
+        'env_key = "MY_PAYG_KEY"\nrequires_openai_auth = false\n',
         encoding="utf-8",
     )
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", "codex:gpt-6-luna/medium")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "my-credits" if "credits" in order else "")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "my-payg" if "payg" in order else "unused-payg")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited" if "payg" in order else "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited" if "payg" in order else "0")

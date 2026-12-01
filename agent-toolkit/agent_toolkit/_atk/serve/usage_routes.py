@@ -46,9 +46,9 @@ _METADATA_FIELDS = {
 }
 
 
-def _reset_setting(engine: str) -> dict[str, Any]:
+def _reset_setting() -> dict[str, Any]:
     try:
-        enabled = config.resolve_mutable_setting(f"{engine}_auto_reset") == "true"
+        enabled = config.resolve_mutable_setting("claude_auto_reset") == "true"
     except (OSError, ValueError) as error:
         return {"enabled": None, "error": f"設定を読み取れません: {error}"}
     return {"enabled": enabled}
@@ -59,7 +59,7 @@ def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
     profiles = {engine: usage_settings.read_metadata(engine) for engine in _METADATA_FIELDS}
     observed = usage_observation.snapshot(include_history=True)
     windows = config_usage.display_windows(config_usage.profile_windows(observed), observed["history"])
-    reset_settings = {engine: _reset_setting(engine) for engine in _METADATA_FIELDS}
+    reset_settings = {"claude": _reset_setting()}
     now = time.time()
     result: dict[str, Any] = {
         "windows": [{key: window[key] for key in _WINDOW_FIELDS if key in window} for window in windows],
@@ -139,11 +139,7 @@ def register_usage_routes(app: quart.Quart) -> None:
     @app.post("/api/usage/reset-setting")
     async def usage_reset_setting() -> quart.Response:
         payload = await quart.request.get_json(silent=True)
-        if (
-            not isinstance(payload, dict)
-            or payload.get("engine") not in ("claude", "codex")
-            or not isinstance(payload.get("enabled"), bool)
-        ):
+        if not isinstance(payload, dict) or payload.get("engine") != "claude" or not isinstance(payload.get("enabled"), bool):
             raise WebInputError("リセット設定が不正です", next_action="利用枠画面で有効か無効を選ぶ")
         engine = payload["engine"]
         try:
@@ -151,7 +147,7 @@ def register_usage_routes(app: quart.Quart) -> None:
                 config.update_settings,
                 {
                     "action": "set",
-                    "key": f"{engine}_auto_reset",
+                    "key": "claude_auto_reset",
                     "value": str(payload["enabled"]).lower(),
                 },
             )

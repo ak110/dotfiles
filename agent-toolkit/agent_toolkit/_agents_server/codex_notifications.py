@@ -11,7 +11,6 @@ from typing import Any
 from agent_toolkit._agents_server import (
     codex_providers,
     codex_quota,
-    codex_reset,
     compaction_metrics,
     configured_model,
     context_usage,
@@ -54,6 +53,8 @@ _NON_MODEL_OUTPUT_ITEM_TYPES = frozenset({"userMessage", "hookPrompt", "contextC
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
+QUOTA_RETRY_INTERVAL = 30.0
+QUOTA_RPC_TIMEOUT = 30.0
 
 # (thread, turn)ごとに観測した圧縮の事実。`turn/completed`で失敗の理由の根拠に使い、取り出して消す。  pyfltr: allow-comment
 # 圧縮前フックの停止と圧縮の完了だけを記録するため、件数は圧縮が起きたturnの数に限られる。  pyfltr: allow-comment
@@ -290,16 +291,6 @@ class CodexNotificationsMixin:
             if changed is not None:
                 error = changed
             limit = await self._read_usage_limit_failure(session, error) if status == "failed" else None
-            auto_reset = False
-            if limit is not None:
-                turn_seq = session.turn_seq
-                auto_reset = await self._auto_reset_configured(session)
-                if (
-                    self.sessions.get(session.session_id) is not session
-                    or session.turn_seq != turn_seq
-                    or session.turn_completed
-                ):
-                    return affected
             session.status = status
             session.error = error
             session.record_turn_completed()
@@ -336,7 +327,7 @@ class CodexNotificationsMixin:
                     session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
                 )
                 session.status = "running"
-            elif self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset) or self._hold_provider_failure(session):
+            elif self._hold_usage_limit_failure(session, limit) or self._hold_provider_failure(session):
                 pass
             elif not resume_waits.is_overload_failure(session):
                 resume_waits.clear_overload_resume(session)
@@ -437,11 +428,11 @@ class CodexNotificationsMixin:
 
         async def recover() -> None:
             while client.quota_binding is None and still_subscription():
-                await asyncio.sleep(codex_reset.AUTO_RESET_CHECK_INTERVAL)
+                await asyncio.sleep(QUOTA_RETRY_INTERVAL)
                 if client.quota_binding is not None or not still_subscription() or not usage_refresh.enabled():
                     return
                 try:
-                    await codex_providers.recover_quota(client, timeout=codex_reset.AUTO_RESET_RPC_TIMEOUT)
+                    await codex_providers.recover_quota(client, timeout=QUOTA_RPC_TIMEOUT)
                 except (RuntimeError, OSError, ValueError, TimeoutError) as error:
                     _LOG.debug("Codexの利用枠の確認を次の照会へ回す: %s", error)
 

@@ -51,11 +51,6 @@ def _sync(notes: pathlib.Path, path: pathlib.Path, *, allow_offline: bool = Fals
     return True
 
 
-def _retire_legacy_reset_permissions(values: dict[str, str]) -> None:
-    if values.get("codex_auto_reset") == "true":
-        values.pop(_settings.LEGACY_RESET_PERMISSIONS, None)
-
-
 def _push_pending(notes: pathlib.Path, *, allow_offline: bool) -> bool:
     try:
         wi_sync.push_pending_commits(notes)
@@ -95,7 +90,6 @@ def update_shared_settings(
                 )
             current = _settings.load_shared_settings(path)
             changed = update(dict(current))
-            _retire_legacy_reset_permissions(changed)
             if changed.get(_REPOSITORIES) != current.get(_REPOSITORIES):
                 config_repository_readers.require_compatible_readers()
             if changed != current:

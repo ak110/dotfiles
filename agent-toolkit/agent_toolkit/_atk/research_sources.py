@@ -328,7 +328,7 @@ def x_token() -> str | None:
         values = env_values.parse(config.resolve_mutable_setting("weekly_research_x_env"))
     except (OSError, UnicodeError, ValueError) as error:
         raise SourceError(
-            "共有設定weekly_research_x_envを読めない。設定画面またはatk config set weekly_research_x_envで"
+            "設定weekly_research_x_envを読めない。設定画面またはatk config set weekly_research_x_envで"
             "KEY=VALUE形式の認証を設定し、旧envファイルが残る場合は所在と内容を確認して再実行する"
         ) from error
     return values.get(X_TOKEN_VARIABLE) or None

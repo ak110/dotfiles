@@ -36,6 +36,8 @@ def test_only_published_source_and_distribution_contents_use_normal_service(tmp_
     assert route(normal) == base
     development = tmp_path / "development"
     shutil.copytree(normal, development)
+    assert route(development) == base
+    (development / changed).write_text("別の場所で開発中の内容", encoding="utf-8")
     assert route(development) != base
     held = tmp_path / "copy" / "normal"
     shutil.copytree(normal, held)
@@ -70,6 +72,25 @@ def test_orphaned_marker_keeps_published_distribution_in_normal_service(tmp_path
     (root / "agent_toolkit" / "agents_server_mcp.py").write_text("開発中の内容", encoding="utf-8")
     assert service_distribution.isolated_scope(base, root) is not None
     assert service_transport.namespace(service_transport.plugin_caller(caller, root)) != base
+
+
+def test_scope_judged_by_older_rules_is_judged_again_by_receiver(tmp_path, monkeypatch):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    caller = runtime_environment.CallerContext({}, tmp_path)
+    base = service_transport.namespace(caller)
+    base.mkdir(parents=True)
+    root = _distribution(tmp_path / "plugins" / "agent-toolkit" / "1.0.0")
+    scope = service_distribution.isolated_scope(base, root)
+    assert scope is not None
+    service_distribution.publish(base, service_distribution.identity(root))
+    environment = {delegated_session.CALLER_PLUGIN_ROOT_ENV: str(root), service_distribution.SCOPE_ENV: scope}
+    older = runtime_environment.CallerContext(environment, tmp_path)
+    isolated = service_transport.namespace(older)
+    assert service_transport.namespaces(older) == (isolated, base)
+    (root / "agent_toolkit" / "agents_server_mcp.py").write_text("開発中の内容", encoding="utf-8")
+    assert service_transport.namespaces(older) == (isolated,)
+    verification = runtime_environment.CallerContext({service_distribution.SCOPE_ENV: "verification"}, tmp_path)
+    assert service_transport.namespaces(verification) == (service_transport.namespace(verification),)
 
 
 def _distribution(root: pathlib.Path) -> pathlib.Path:

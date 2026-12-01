@@ -21,6 +21,8 @@ _NON_WIRE_FIELDS = {
     "start_request",
     "unstarted_switch_excluded",
 }
+# 撤去した欄。旧世代からの移譲で届くため、受信側で読み捨てる（2026-12-01）。 pyfltr: allow-comment
+_RETIRED_FIELDS = frozenset({"codex_auto_reset_pending"})
 _STATE_PROJECTIONS = (
     "current_item",
     "current_item_started_at",
@@ -110,6 +112,7 @@ async def snapshot(session: state.SessionState) -> dict[str, Any]:
 def restore(payload: dict[str, Any]) -> state.SessionState:
     """受信側の既知schemaだけを復元し、同期資源と公開差分cacheは受信側で作る。"""
     declared = [field for field in dataclasses.fields(state.SessionState) if field.name not in _NON_WIRE_FIELDS]
+    payload = {name: value for name, value in payload.items() if name not in _RETIRED_FIELDS}
 
     required = {
         field.name

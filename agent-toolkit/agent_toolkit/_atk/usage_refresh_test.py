@@ -19,7 +19,7 @@ def isolated_observations(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock())
     monkeypatch.setattr(usage_refresh, "_ACTIVE", {})
     monkeypatch.setattr(usage_refresh, "_SECONDS", {})
-    config.update_settings({"action": "set", "key": "codex_auto_reset", "value": "true"})
+    config.update_settings({"action": "set", "key": "claude_auto_reset", "value": "true"})
 
 
 def test_usage_report_percent_and_extra_spend_are_distinct() -> None:
@@ -281,7 +281,7 @@ async def test_codex_permission_account_tracks_identified_account(next_read, kee
             }
         return {"accountId": "workspace"}
 
-    await usage_refresh._codex_usage(request)  # pylint: disable=protected-access
+    await usage_refresh.read_codex_usage(request)
     permission = usage_settings.read_metadata("codex")["permission_account"]
     assert permission == hashlib.sha256(b"user@example.test").hexdigest()
     assert b"user@example.test" not in (tmp_path / "usage-observations.sqlite3").read_bytes()

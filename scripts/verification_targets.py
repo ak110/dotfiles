@@ -26,7 +26,7 @@ _HOOK_BUDGET_TEST = "agent-toolkit/agent_toolkit/hook_budget_test.py"
 _ROLE_DOCUMENT_TEST = "agent-toolkit/task_documents_invariant_test.py"
 _TOOLKIT = "agent-toolkit/agent_toolkit/"
 _SERVER = _TOOLKIT + "_agents_server/"
-_CODEX_LAUNCH_TESTS = tuple(_SERVER + name for name in ("codex_auto_reset_backend_test.py", "codex_resume_test.py"))
+_CODEX_LAUNCH_TESTS = tuple(_SERVER + name for name in ("codex_interrupt_test.py", "codex_resume_test.py"))
 _CODEX_LAUNCH_SOURCES = frozenset(
     _SERVER + name for name in ("launch_requests.py", "manager.py", "manager_start.py", "codex_start.py")
 )

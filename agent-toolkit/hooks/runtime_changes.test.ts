@@ -1,6 +1,6 @@
 import { expect, mock, test } from "claude-code/testing";
 
-for (const scenario of ["通常のターン終了", "受付期限より長いターン", "未回収", "本人による中断", "旧MCP"] as const) {
+for (const scenario of ["ターンを続ける会話", "受付期限より長いターン", "未回収", "本人による中断", "旧MCP"] as const) {
 test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
   let polling = true;
@@ -54,24 +54,58 @@ test(`反映予約とターン境界: ${scenario}`, async ($, on) => {
     expect(prompts).toEqual([]);
     return;
   }
-  for await (const _chunk of $.turn.step(step)) {}
   if (scenario === "受付期限より長いターン") {
     polling = false;
     await clock.advance(200);
     acknowledged = false;
     await clock.advance(121_000);
   }
-  expect(aborted).toEqual([]);
-  expect(commands).toEqual([]);
-  await $.turn.complete({ turnId: "main", isAborted: false, reason: "answer", answer: "", durationMs: 0 });
-  await clock.advance(0);
+  for await (const _chunk of $.turn.step(step)) {}
   if (scenario === "未回収") {
+    expect(aborted).toEqual([]);
+    await $.turn.complete({ turnId: "main", isAborted: false, reason: "answer", answer: "", durationMs: 0 });
+    await clock.advance(0);
     expect(commands).toEqual([]);
     expect(prompts).toEqual([]);
     return;
   }
+  expect(aborted).toEqual(["main"]);
+  expect(commands).toEqual([]);
+  await $.turn.complete({ turnId: "main", isAborted: true, reason: "aborted", answer: "", durationMs: 0 });
+  await clock.advance(0);
   expect(commands).toEqual(["mcp"]);
   expect(prompts.length).toBe(1);
   expect(prompts[0]).toContain("再接続の応答");
 });
 }
+
+test("reconnect_mcpの予約は、ターンを続ける会話でも次の境界で区切って再接続する", async ($, on) => {
+  mock.env(on, { HOME: "/home/tester" });
+  const clock = mock.clock(on);
+  const aborted: string[] = [];
+  const commands: string[] = [];
+  const prompts: string[] = [];
+  on("session.id", () => ({ value: "reconnect-test" }));
+  on("fs.list", () => ({ value: [] }));
+  on("fs.exists", () => ({ value: false }));
+  on("fs.write", () => ({ value: undefined }));
+  on("turn.abort", (_$, e) => { aborted.push(e.turnId); return { value: undefined }; });
+  on("turn.step", { turnId: /./ }, async function* (_$, e) {
+    return { turnId: e.turnId, index: e.index, answer: "", toolUses: [], stopReason: null, usage: null };
+  });
+  on("turn.complete", () => ({ text: "" }));
+  on("command.run", (_$, e) => { commands.push(`${e.command} ${e.args}`); return { text: "再接続の応答" }; });
+  on("prompt.submit", (_$, e) => { prompts.push(e.text); return { text: "" }; });
+  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
+  await $.turn.start({ turnId: "loop", text: "巡回" });
+  const reserved = await $.tool.call({ tool: "mcp__agent-toolkit__reconnect_mcp", server: "agents_server", tool_use_id: "toolu_reconnect" });
+  expect(JSON.stringify(reserved)).toContain("applyBy");
+  const step = { turnId: "loop", index: 1, model: "haiku", messageCount: 2 };
+  for await (const _chunk of $.turn.step(step)) {}
+  expect(aborted).toEqual(["loop"]);
+  await $.turn.complete({ turnId: "loop", isAborted: true, reason: "aborted", answer: "", durationMs: 0 });
+  await clock.advance(0);
+  expect(commands).toEqual(["mcp reconnect plugin:agent-toolkit:agents_server"]);
+  expect(prompts.length).toBe(1);
+  expect(prompts[0]).toContain("再接続の応答");
+});

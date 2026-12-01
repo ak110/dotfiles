@@ -9,7 +9,14 @@ import typing
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from agent_toolkit._agents_server import codex_resume_state, launch_requests, result_projection, resume_waits, service_turns
+from agent_toolkit._agents_server import (
+    codex_resume_state,
+    codex_weekly_reserve,
+    launch_requests,
+    result_projection,
+    resume_waits,
+    service_turns,
+)
 from agent_toolkit._agents_server.codex_protocol import (
     DEFAULT_WAIT_TIMEOUT,
     AppServerError,
@@ -111,7 +118,6 @@ class CodexRepliesMixin:
     @contextlib.asynccontextmanager
     async def _input_turn_control(self: CodexManager, session: SessionState) -> AsyncGenerator[None]:
         async with session.turn_control_lock:
-            await self._cancel_auto_reset_check(session.session_id)
             yield
 
     async def release_session(self: CodexManager, session: SessionState) -> None:
@@ -126,7 +132,6 @@ class CodexRepliesMixin:
         session.codex_subagent_thread_ids.clear()
 
     async def interrupt(self: CodexManager, session: SessionState) -> None:
-        await self._cancel_auto_reset_check(session.session_id)
         if session.awaiting_auto_resume and session.pending_result is not None:
             resume_waits.finalize_pending_result(session)
             self.schedule_archive(session)
@@ -194,6 +199,10 @@ class CodexRepliesMixin:
         prompt: str,
     ) -> tuple[str, dict[str, Any], BaseException | None]:
         await launch_requests.reject_stale_role_reply(session)
+        await codex_weekly_reserve.check_reply(
+            subscription=session.codex_model_provider is None
+            or session.codex_model_provider == session.codex_subscription_provider
+        )
         if archive := self._archive_tasks.get(session.session_id):
             await asyncio.shield(archive)
         gate = service_turns.current()

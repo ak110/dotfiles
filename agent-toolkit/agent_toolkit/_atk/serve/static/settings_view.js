@@ -1,698 +1,898 @@
 import {BASE_PATH, formatDisplayTime} from "./common.js";
 
-const resetSettings = new Set(["usage_reset_permissions", "codex_auto_reset", "claude_auto_reset"]);
-
-const SETTING_NAMES = {
-  execute_model: "実装のモデル", review_model: "レビューのモデル", review_fast_model: "一括置換後レビューのモデル",
-  chores_model: "補助作業のモデル", chores_fast_model: "軽量な補助作業のモデル",
-  orchestrate_model: "process-loop以外の統括とrun-skillのモデル", cli_model: "process-loop統括CLIのモデル", write_model: "文書執筆のモデル",
-  codex_fast_mode: "Codexの高速モード",
-  codex_credits_provider: "Codexの有限クレジットの接続先", codex_payg_provider: "Codexの従量課金の接続先",
-  claude_payg_weekly_budget_usd: "Claudeの従量課金APIの週次予算上限（USD）",
-  codex_payg_weekly_budget_usd: "Codexの従量課金APIの週次予算上限（USD）",
-  claude_worker_quota_guard: "Claude週次枠ひっ迫時の新規委譲保護",
-  claude_code_mode: "対話Claude CodeのCode Mode",
-  claude_usage_limit_wait: "Claudeの利用枠の待機条件", codex_usage_limit_wait: "Codexの利用枠の待機条件",
-  session_review_auto_start: "会話の振り返りを自動で開始", weekly_research_x_api: "調査で有償のX APIを使用",
-  dotfiles_mode: "dotfilesの配布範囲", agents_concurrency: "委譲先の同時実行数",
-  serve_port: "待受ポート", serve_host: "待受アドレス", remote_hosts: "接続先ホスト",
-  serve_web_push: "ブラウザーを閉じている間の通知", serve_web_push_details: "通知に含める作業情報",
-  serve_plans_root: "計画の保存先", repositories: "リポジトリの登録",
-};
-
-function displayName(names, key) {
-  return Object.hasOwn(names, key) ? names[key] : key;
-}
-
-export function settingName(key) {
-  return key;
-}
-
+// 旧版のSSH先ホストが返す撤去済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
+const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
 const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
 const BOOLEAN_LABELS = {true: "有効", false: "無効"};
+const REPOSITORY_SHARED = [
+  ["edit", "編集可否", ["allow", "awi", "deny"]],
+  ["platforms", "検証OS（カンマ区切り）"],
+  ["branches", "系統（カンマ区切り）"],
+  ["default_branch", "省略時の系統"],
+  ["merge_from", "リリース前に取り込む系統（対象=取込元、カンマ区切り）"],
+];
+const GROUPS = [
+  ["models", "工程別モデル", "claude-code-models.md#工程別モデル設定"],
+  ["connections", "接続・資格情報", "claude-code-connections.md#接続の使い分け"],
+  ["usage", "利用枠", "claude-code-models.md#利用枠とリセット設定"],
+  ["automation", "週次・自動実行", "claude-code-settings.md#atk-config"],
+  ["repos", "リポジトリ", "claude-code-wi.md#処理対象と検証os"],
+  ["serve", "atk serve", "claude-code-serve.md#atk-serveの画面"],
+  ["other", "その他の設定とパス", "claude-code-settings.md#atk-config"],
+  ["temporary", "一時指定", "claude-code-connections.md#緊急時だけ従量課金を許可する"],
+];
+const GUIDE = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
+
+export function hostLabel(name) {
+  return name || "ローカル";
+}
 
 function choiceLabels(key, item) {
   if (key === "codex_fast_mode") return FAST_MODE_LABELS;
-  return item.choices?.length === 2 && item.choices.includes("true") && item.choices.includes("false") ? BOOLEAN_LABELS : {};
+  return item?.choices?.length === 2 && item.choices.includes("true") && item.choices.includes("false") ? BOOLEAN_LABELS : {};
 }
 
 function valueLabel(key, item, value) {
-  if (!value) return "未指定";
-  if (item.array) return JSON.parse(value).join("、") || "なし";
-  return displayName(choiceLabels(key, item), value);
+  if (value == null || value === "") return "未指定";
+  if (item?.array) return JSON.parse(value).join("、") || "なし";
+  const labels = choiceLabels(key, item);
+  return Object.hasOwn(labels, value) ? labels[value] : String(value);
 }
 
 function reflection(key, item, data) {
   const {source} = item;
   if (source === "一時指定" || source?.startsWith("AGENT_TOOLKIT_CONFIG_")) return "上書きの解除後";
   if (data.listen?.[key] && data.listen[key][1] !== "atk config") return "起動時の指定を外して再起動した後";
-  if (key === "remote_hosts") return "設定は保存後、計画・セッションは次回起動時";
+  if (key === "remote_hosts") return "保存後。計画・セッションは次回起動時";
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
   if (key === "dotfiles_mode") return "次のdotfiles更新時";
   return null;
 }
 
-export function savedSettingMessage(payload, before, after) {
-  const {key} = payload;
-  const old = before?.settings[key];
-  const item = after.settings[key];
-  if (!old || !item) return "設定を保存しました。";
-  const from = valueLabel(key, old, old.saved);
-  const to = valueLabel(key, item, item.saved);
-  const change = from === to ? to : `${from} → ${to}`;
-  const target = item.shared ? (item.shared_sync ? "共有" : "このホストの共有ファイル") : "このホスト";
-  const timing = reflection(key, item, after) ?? "次にこの設定を使うとき";
-  return `保存済み（${target}）: ${change}。反映: ${timing}。`;
+function groupId(key) {
+  return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
+    key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
+    (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
+    /usage|reset|quota_guard/.test(key) ? "usage" :
+    /payg_weekly_budget|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
 }
 
-export function createSettingsView({
-  content, shared, comparison, hostPicker, navigation, state,
-  operate, saveShared, selectHost, filterSettings, updateUnsaved, updateWriteControls, setWriteUnavailable,
-  rememberSettingFocus, restoreSettingFocus, editorFields,
-}) {
-  let fieldCount = 0;
-  let actionControl;
+function element(tag, text = "", className = "") {
+  const result = document.createElement(tag);
+  result.textContent = text;
+  if (className) result.className = className;
+  return result;
+}
 
-  function performAction(control, action) {
-    actionControl = control;
-    try {
-      return action();
-    } finally {
-      actionControl = undefined;
-    }
+export function button(text, action, className = "") {
+  const result = element("button", text, className);
+  result.type = "button";
+  result.addEventListener("click", action);
+  return result;
+}
+
+let fieldCount = 0;
+function control(choices, multiline, labels = {}) {
+  const input = element(choices ? "select" : multiline ? "textarea" : "input");
+  for (const choice of choices ?? []) input.append(new Option(labels[choice] ?? choice, choice));
+  if (multiline) input.rows = 3;
+  input.id = `settings-field-${++fieldCount}`;
+  return input;
+}
+
+// 既に正しい位置にある要素を付け直すと、入力中のフォーカスが外れる。  pyfltr: allow-comment
+function place(parent, node, index) {
+  if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
+}
+
+function setValue(input, value) {
+  input.value = value;
+  input.dataset.initialValue = input.value;
+}
+
+function arrayText(saved) {
+  try {
+    return JSON.parse(saved).join("\n");
+  } catch {
+    return saved;
   }
-  const guide = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
+}
 
-  function element(tag, text = "", className = "") {
-    const result = document.createElement(tag);
-    result.textContent = text;
-    if (className) result.className = className;
-    return result;
-  }
+function joinList(text) {
+  return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
+}
 
-  function section(parent, title, url) {
-    const target = element("section");
-    const header = element("header", "", "settings-section-heading");
-    header.append(element("h3", title, "page-heading"));
-    if (url) {
-      const link = element("a", "?", "settings-guide");
-      link.href = guide + url;
-      link.setAttribute("aria-label", `${title}のガイド`);
-      link.title = `${title}のガイド`;
-      header.append(link);
-    }
-    target.append(header);
-    parent.append(target);
-    return target;
-  }
+function createRow(item, host, className = "settings-host-row") {
+  const row = {
+    item, host, inputs: [], generation: 0, pending: 0, saved: undefined,
+    element: element("div", "", className),
+    result: element("p", "", "settings-row-result"),
+    note: element("p", "", "settings-row-note secondary-text"),
+  };
+  row.element.dataset.host = host;
+  row.result.dataset.rowResult = "";
+  row.result.setAttribute("role", "status");
+  row.note.hidden = true;
+  return row;
+}
 
-  function button(text, action) {
-    const result = element("button", text);
-    result.type = "button";
-    result.addEventListener("click", () => performAction(result, action));
-    return result;
-  }
+export function rowDirty(row) {
+  return row.inputs.some(input => input.value !== input.dataset.initialValue);
+}
 
+export function createSettingsView({content, navigation, actions}) {
   const categoryPicker = document.getElementById("settings-group-picker");
   const categoryLinks = document.getElementById("settings-group-links");
-
   const compactCategories = matchMedia("(max-width: 48rem)");
-  compactCategories.addEventListener("change", () => updateCategories());
+  const sections = new Map();
+  const items = new Map();
+  const repositories = new Map();
+  const temporaries = new Map();
+  let activeGroup = "models";
+  let state = {names: [""], entries: new Map()};
   let categoryOptions = [];
-  let currentCategory = "";
-  function updateCategories() {
-    categoryPicker.replaceChildren(...(compactCategories.matches ? categoryOptions : []));
-    categoryPicker.value = currentCategory;
-  }
+
+  compactCategories.addEventListener("change", () => updateCategories());
   categoryPicker.addEventListener("change", () => chooseGroup(categoryPicker.value));
 
+  function updateCategories() {
+    categoryPicker.replaceChildren(...(compactCategories.matches ? categoryOptions : []));
+    categoryPicker.value = activeGroup;
+  }
+
   function chooseGroup(id) {
-    state.activeGroup = id;
+    activeGroup = id;
     showGroup();
     content.closest("main").scrollTop = 0;
   }
 
-  function sharedScope(syncs) {
-    return syncs
-      ? "保存先: private-notesのatk-config.json。Git同期により同じprivate-notesを使う全ホストで共有されます。"
-      : "保存先: このホストのprivate-notes。同期先が未設定のため、他のホストには反映されません。";
+  function ensureSections() {
+    if (sections.size) return;
+    for (const [id, title, url] of GROUPS) {
+      const target = element("section");
+      target.id = `settings-group-${id}`;
+      const header = element("header", "", "settings-section-heading");
+      header.append(element("h3", title, "page-heading"));
+      const link = element("a", "?", "settings-guide");
+      link.href = GUIDE + url;
+      link.setAttribute("aria-label", `${title}のガイド`);
+      link.title = `${title}のガイド`;
+      header.append(link);
+      target.append(header);
+      content.append(target);
+      sections.set(id, target);
+      const choice = button(title, () => chooseGroup(id), "choice-button");
+      choice.dataset.group = id;
+      choice.setAttribute("aria-controls", target.id);
+      categoryLinks.append(choice);
+    }
   }
 
-  function field(parent, label, value = "", choices, type = "text", labels = {}) {
-    const wrapper = element("div");
-    wrapper.className = "settings-field";
-    const input = element(choices ? "select" : type === "multiline" ? "textarea" : "input");
-    for (const choice of choices ?? []) input.append(new Option(labels[choice] ?? choice, choice));
-    if (!choices && type !== "multiline") input.type = type;
-    if (type === "multiline") input.rows = 3;
-    input.id = `settings-field-${++fieldCount}`;
-    const caption = element("label", label);
-    caption.htmlFor = input.id;
-    input.value = value;
-    input.dataset.initialValue = input.value;
-    wrapper.append(caption, input);
-    parent.append(wrapper);
-    return input;
+  function data(host) {
+    return state.entries.get(host)?.data;
   }
 
-  function settingResult() {
-    const output = element("p");
-    output.dataset.settingsResult = "";
-    output.setAttribute("role", "status");
-    return output;
+  function ready(host) {
+    return state.entries.get(host)?.state !== "error" && Boolean(data(host)?.settings);
   }
 
-  function form(parent, perform) {
-    const result = element("form");
-    result.addEventListener("submit", event => {
-      event.preventDefault();
-      performAction(event.submitter, perform);
+  function sharedWith(key, host) {
+    const local = data("");
+    const remote = data(host);
+    return Boolean(local?.settings?.[key]?.shared && (!host || (remote?.shared_identity &&
+      remote.shared_identity === local.shared_identity && remote.settings?.[key]?.shared)));
+  }
+
+  function hostUnavailable(row) {
+    const entry = state.entries.get(row.host);
+    row.inputs = [];
+    const value = row.element.querySelector(".settings-host-value");
+    value.replaceChildren();
+    if (!entry || entry.state === "loading" && !entry.data) {
+      value.append(element("span", "取得中", "inline-loading"));
+      return true;
+    }
+    if (entry.state === "error" && !entry.data?.settings) {
+      value.append(element("span", "取得できません", "settings-host-error"));
+      return true;
+    }
+    return false;
+  }
+
+  function staleNote(row) {
+    const entry = state.entries.get(row.host);
+    return entry?.state === "error" ? "最新の値を取得できません（前回取得の値）" : "";
+  }
+
+  // 保存中・編集中の入力欄は書き換えず、保存済みの値だけを最新にする。  pyfltr: allow-comment
+  function reconcileInputs(row, values) {
+    const editing = row.saved !== undefined && (row.pending > 0 || rowDirty(row));
+    const changed = row.saved !== undefined && values.raw !== row.saved;
+    row.saved = values.raw;
+    row.inputs.forEach((input, index) => {
+      if (!editing) setValue(input, values.fields[index]);
+      else input.dataset.initialValue = values.fields[index];
     });
-    parent.append(result);
-    return result;
-  }
-
-  function submit(form, label) {
-    const control = element("button", label, "button-primary");
-    control.type = "submit";
-    const actions = element("div", "", "form-actions");
-    actions.append(control);
-    form.append(actions);
-    return control;
-  }
-
-  function keyEditor(parent, key, item, data, save = operate) {
-    const listen = data.listen ?? {};
-    const block = element("details", "", "settings-row");
-    const title = settingName(key);
-    block.dataset.setting = key;
-    block.dataset.search = `${title} ${key} ${item.description ?? ""}`.toLowerCase();
-    block.dataset.editor = `setting:${key}`;
-    block.dataset.editorLabel = title;
-    const summary = element("summary");
-    const overview = element("span", "", "settings-row-overview");
-    const name = element("span", "", "settings-row-label");
-    name.append(element("strong", title));
-    const help = element("span", item.description || SETTING_NAMES[key], "secondary-text setting-description");
-    help.id = `settings-description-${++fieldCount}`;
-    name.append(help);
-    summary.setAttribute("aria-describedby", help.id);
-    const unsaved = element("span", "未保存", "settings-draft-state secondary-text");
-    unsaved.hidden = true;
-    name.append(unsaved);
-    const readOnly = item.read_only;
-    if (item.invalid_local) name.append(element("span", "設定値に問題あり", "secondary-text"));
-    else if (readOnly) name.append(element("span", "読み取り専用", "secondary-text"));
-    const current = element("span", "", "settings-current-values");
-    const labels = choiceLabels(key, item);
-    const running = listen[key];
-    const differs = item.saved !== item.effective;
-    const hasDistinctRunningValue = running && String(running[0]) !== item.effective;
-    function appendPreview(label, value, showLabel) {
-      const line = element("span", "", "settings-value-line");
-      line.append(element("span", label, showLabel ? "secondary-text" : "visually-hidden"),
-        element("span", valueLabel(key, item, value)));
-      current.append(line);
+    if (editing && changed && !row.pending) {
+      row.result.setAttribute("role", "status");
+      const latest = values.label ? `（最新: ${values.label}）` : "";
+      row.result.textContent = `保存値が変わりました${latest}。保存すると入力した値で上書きします。`;
     }
-    if (hasDistinctRunningValue) {
-      appendPreview("実行中: ", String(running[0]), true);
-      const nextLabel = running[1] === "atk config" ? "次回起動: " : "起動時の指定を外すと: ";
-      appendPreview(nextLabel, item.effective, true);
+  }
+
+  function settingRowValues(key, item) {
+    const field = item.array ? arrayText(item.saved) : item.saved ?? "";
+    return {raw: item.saved, fields: [field], label: valueLabel(key, item, item.saved)};
+  }
+
+  function fillSettingRow(row, key) {
+    if (hostUnavailable(row)) return;
+    const item = data(row.host).settings[key];
+    const value = row.element.querySelector(".settings-host-value");
+    const notes = [staleNote(row)];
+    if (!item) {
+      value.append(element("span", "このホストのatkにはない設定です", "secondary-text"));
+    } else if (item.invalid_local) {
+      value.append(element("span", "この端末のconfig.jsonに無効な値があります。端末の設定ファイルを修正してください。", "settings-host-error"));
+    } else if (item.read_only) {
+      value.append(element("span", valueLabel(key, item, item.effective)));
     } else {
-      appendPreview("実効値: ", item.effective, differs);
-    }
-    if (differs) appendPreview("保存済み: ", item.saved, true);
-    overview.append(name, current);
-    summary.append(overview);
-    block.append(summary);
-    const description = element("div", "", "settings-setting-info");
-    const details = element("div", "", "settings-setting-details secondary-text");
-    if (title !== key) details.append(element("code", key, "setting-key"));
-    if (item.source) details.append(element("p", `設定値のソース: ${item.source}`));
-    if (running) details.append(element("p", `実行中の値のソース: ${running[1]}`));
-    if (item.format) details.append(element("p", `形式: ${item.format}`));
-    if (item.default !== undefined) details.append(element("p", `初期値: ${item.default || "未指定"}`));
-    if (item.shared) details.append(element("p", sharedScope(item.shared_sync)));
-    if (item.invalid_local) {
-      description.append(element("p", "この端末のconfig.jsonに無効な値があります。共有値を変更する前に、端末の設定ファイルを修正してください。", "notice notice-warning"));
-      description.append(details);
-      block.append(description);
-      parent.append(block);
-      return block;
-    }
-    if (readOnly) {
-      description.append(details);
-      block.append(description);
-      parent.append(block);
-      return block;
-    }
-    const controls = element("div", "", "settings-setting-controls");
-    block.append(controls);
-    const output = settingResult();
-    if (item.array) {
-      const list = element("ul");
-      for (const value of JSON.parse(item.saved)) {
-        const row = element("li", value + " ");
-        row.append(button(`${value}を削除`, () => save({action: "array-remove", key, value}, output)));
-        list.append(row);
-      }
-      controls.append(list);
-      const editor = form(controls, () => save({action: "array-add", key, value: input.value}, output));
-      const input = field(editor, "追加するホスト");
-      input.required = true;
-      submit(editor, "追加");
-    } else if (key !== "repositories") {
-      const editor = form(controls, () => save({action: "set", key, value: input.value}, output));
-      editor.classList.add("settings-scalar-form");
-      const input = field(editor, "保存値", item.saved, item.choices,
-        item.environment || (!item.choices && item.saved?.length > (key.endsWith("_model") ? 30 : 48)) ? "multiline" : "text", labels);
+      const multiline = item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > (key.endsWith("_model") ? 30 : 48));
+      const input = control(item.choices, multiline, choiceLabels(key, item));
       if (key === "serve_port") input.inputMode = "numeric";
-      output.id = `${input.id}-result`;
-      input.setAttribute("aria-describedby", `${help.id} ${output.id}`);
-      submit(editor, "保存");
+      row.element.querySelector("label").htmlFor = input.id;
+      input.setAttribute("aria-describedby", `${row.item.description.id} ${row.result.id}`);
+      value.append(input);
+      row.inputs = [input];
+      row.saved = undefined;
+      reconcileInputs(row, settingRowValues(key, item));
+      notes.push(...valueNotes(row, key, item));
     }
-    controls.append(output);
-    if (item.error) controls.append(element("p", item.error, "notice notice-warning"));
-    if (item.environment) {
-      controls.append(element("p", `保存先: ${item.storage}。${item.shared_sync ? "Git同期で全ホストに共有する。" : "Gitの同期先がないため他ホストへは未反映。"}秘密値の[REDACTED]は保持、値の入力で上書き、行の削除で変数を削除する。`, "secondary-text"));
-      controls.append(element("p", item.import_status, "secondary-text"));
-    }
-    const timing = reflection(key, item, data);
-    if (timing) controls.append(element("p", `反映: ${timing}`, "secondary-text settings-reflection"));
-    controls.append(details);
-    parent.append(block);
-    return block;
+    showNote(row, notes);
   }
 
-  function repositoryEditor(parent, repo = "", attributes = {}) {
-    const box = element("details");
-    box.dataset.editor = `repository:${repo}`;
-    box.append(element("summary", repo || "リポジトリを追加"));
-    const identifier = repo ? null : field(box, "リポジトリID・URL・ローカルパス");
-    const edit = field(box, "編集可否", attributes.edit ?? "deny", ["allow", "awi", "deny"]);
-    const path = field(box, "ワークツリー", attributes.path);
-    const loop = field(box, "process-loopの対象", String(attributes.process_loop ?? false), ["true", "false"]);
-    const platforms = field(box, "検証OS（カンマ区切り）", (attributes.platforms ?? ["linux", "windows"]).join(","));
-    const branches = field(box, "系統（カンマ区切り）", (attributes.branches ?? []).join(","));
-    const defaultBranch = field(box, "省略時の系統", attributes.default_branch);
-    const mergeFrom = field(box, "リリース前に取り込む系統（対象=取込元、カンマ区切り）",
-      Object.entries(attributes.merge_from ?? {}).map(([target, source]) => `${target}=${source}`).join(","));
-    const output = settingResult();
-    box.append(button(repo ? "属性を保存" : "追加", () => {
-      const data = {action: "repo", operation: repo ? "set" : "add", repo: repo || identifier.value};
-      if (!repo || edit.value !== attributes.edit) data.edit = edit.value;
-      if (loop.value !== String(attributes.process_loop ?? false)) data.process_loop = loop.value === "true";
-      if (platforms.value !== (attributes.platforms ?? ["linux", "windows"]).join(",")) data.platforms = platforms.value;
-      if (path.value !== (attributes.path ?? "")) data.path = path.value;
-      if (branches.value !== (attributes.branches ?? []).join(",")) data.branches = branches.value;
-      if (defaultBranch.value !== (attributes.default_branch ?? "") && branches.value) data.default_branch = defaultBranch.value;
-      if (mergeFrom.value !== Object.entries(attributes.merge_from ?? {}).map(([target, source]) => `${target}=${source}`).join(",")) {
-        data.merge_from = mergeFrom.value;
-      }
-      void operate(data, output);
-    }));
-    if (repo) box.append(button("登録を削除", () => {
-      if (window.confirm(`${repo}の登録を削除しますか？`)) void operate({action: "repo", operation: "remove", repo}, output);
-    }));
-    box.append(output);
-    parent.append(box);
+  function valueNotes(row, key, item) {
+    const notes = [];
+    const running = row.host ? undefined : data("")?.listen?.[key];
+    if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
+    if (item.saved !== item.effective) notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
+    if (item.error) notes.push(item.error);
+    if (item.environment && !row.host && item.storage) notes.push(`保存先: ${item.storage}`);
+    return notes;
   }
 
-  function sameSharedSetting(data, key) {
-    const here = state.localData?.settings[key];
-    const there = data.settings?.[key];
-    return Boolean(state.localData?.shared_identity && data.shared_identity === state.localData.shared_identity &&
-      here?.shared && there?.shared);
+  function showNote(row, notes) {
+    row.note.textContent = notes.filter(Boolean).join(" ");
+    row.note.hidden = !row.note.textContent;
   }
 
-  function groupId(key) {
-    return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
-      key.endsWith("_model") ? "models" : key === "codex_fast_mode" || key === "agents_concurrency" ? "model_options" :
-      (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-      key === "repositories" ? "repos" : /usage|reset|quota_guard/.test(key) ? "usage" :
-      /payg_weekly_budget|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
-  }
-
-  // 表示順はサーバーが返す定義順（MUTABLE_KEY_DEFAULTSの順）に従い、ここで並べ替えない。  pyfltr: allow-comment
-  function orderedSettings(settings) {
-    return Object.entries(settings).sort(([left], [right]) =>
-      Number(right === "remote_hosts") - Number(left === "remote_hosts"));
-  }
-
-  let sharedEditors = new Map();
-
-  function scope(group, name) {
-    return content.querySelector(`[data-scope="${name}"][data-group="${group}"]`);
-  }
-
-  function addScope(group, id, name, title) {
-    const target = element("div", "", "settings-scope");
-    target.dataset.scope = name;
-    target.dataset.group = id;
-    const header = element("div", "", "settings-scope-heading");
-    const label = element("p", title, "section-heading");
-    const valueColumn = element("span", "設定の値", "settings-value-heading secondary-text");
-    valueColumn.setAttribute("aria-hidden", "true");
-    header.append(label, valueColumn);
-    label.id = `settings-scope-${id}-${name}`;
-    target.setAttribute("role", "group");
-    target.setAttribute("aria-labelledby", label.id);
-    target.append(header);
-    group.append(target);
-    return target;
-  }
-
-  function renderShared(savedKey, savedEditorKey) {
-    const data = state.localData;
-    if (!data || !content.querySelector("[data-scope=\"shared\"]")) return;
-    const focus = rememberSettingFocus(document.activeElement);
-    const old = sharedEditors;
-    sharedEditors = new Map();
-    for (const target of content.querySelectorAll("[data-scope=\"shared\"]")) target.replaceChildren(target.firstChild);
-    const note = element("p");
-    note.dataset.sharedComparison = "";
-    for (const [key, item] of orderedSettings(data.settings)) {
-      if (!item.shared || resetSettings.has(key)) continue;
-      const target = scope(groupId(key), "shared");
-      const prior = old.get(key);
-      if (prior && !item.invalid_local && key !== savedKey &&
-          editorFields(prior).some(field => field.value !== field.dataset.initialValue)) {
-        target.append(prior);
-        const field = editorFields(prior)[0];
-        prior.querySelector(".settings-shared-conflict")?.remove();
-        if (field.dataset.initialValue !== item.saved) {
-          const conflict = element("p", `共有の保存値が変わりました。最新の保存値: ${item.saved}`);
-          conflict.className = "settings-shared-conflict notice notice-warning";
-          conflict.setAttribute("role", "alert");
-          const resolve = keep => {
-            field.dataset.initialValue = item.saved;
-            if (!keep) field.value = item.saved;
-            conflict.remove();
-            updateWriteControls();
-            updateUnsaved();
-          };
-          const preserve = button("入力を残す", () => resolve(true));
-          const replace = button("保存値を使う", () => resolve(false));
-          preserve.dataset.conflictAction = "";
-          replace.dataset.conflictAction = "";
-          preserve.dataset.sharedConflictAction = "keep";
-          replace.dataset.sharedConflictAction = "replace";
-          conflict.append(" ", preserve, " ", replace);
-          prior.append(conflict);
-        }
-        sharedEditors.set(key, prior);
-      } else {
-        const editor = keyEditor(target, key, item, data, saveShared);
-        editor.open = prior?.open ?? false;
-        const details = editor.querySelector(".settings-setting-details");
-        if (details && prior?.querySelector(".settings-setting-details")?.open) details.open = true;
-        sharedEditors.set(key, editor);
-      }
-    }
-    const sharedPresets = scope("models", "shared");
-    for (const [preset, values] of Object.entries(data.presets ?? {})) {
-      if (!Object.keys(values).length || !Object.keys(values).every(key => data.settings[key]?.shared)) continue;
-      const detail = element("details");
-      detail.dataset.editor = `preset:${preset}`;
-      detail.open = detail.dataset.editor === savedEditorKey;
-      detail.append(element("summary", preset));
-      for (const [key, value] of Object.entries(values)) detail.append(element("p", `${key}: ${value}`));
-      const output = settingResult();
-      const actions = element("div", "", "form-actions");
-      actions.append(button("適用", () => saveShared({action: "preset", preset}, output)));
-      detail.append(actions, output);
-      sharedPresets?.append(detail);
-    }
-    shared.replaceChildren(note);
-    renderSharedComparison();
-    if (focus?.shared) restoreSettingFocus(focus);
-  }
-
-  function renderSharedComparison() {
-    const note = shared.querySelector("[data-shared-comparison]");
-    const data = state.localData;
-    if (!note || !data) return;
-    const hasShared = Object.values(data.settings).some(item => item.shared);
-    note.replaceChildren(...(hasShared ? ["共有の保存先: private-notes"] : []));
-    for (const [name, peer] of Object.entries(data.comparison ?? {})) {
-      const common = Object.keys(data.settings).filter(key => sameSharedSetting(peer, key));
-      const failed = peer.state === "error" && state.confirmedComparisonFailures.has(name);
-      if (peer.state === "ready" && !hasShared) continue;
-      if (!failed && !Object.keys(peer.settings ?? {}).length && ["pending", "error"].includes(peer.state)) continue;
-      const different = common.filter(key => data.settings[key].saved !== peer.settings[key].saved);
-      const summary = failed ? "取得失敗" :
-        peer.state === "legacy" ? "旧バージョンのため自動取得なし" :
-        peer.state !== "ready" || common.length === 0 ? "共有先の一致は未確認" :
-        different.length ? `共有値に差あり（${different.map(settingName).join("、")}）` :
-        "共有値は一致";
-      const separator = note.hasChildNodes() ? " · " : "";
-      note.append(element("span", `${separator}${name}: ${summary}`));
-    }
-    for (const old of shared.querySelectorAll("[data-provider-warning]")) old.remove();
-    const warnings = [["ローカル", data.provider_warnings ?? []],
-      ...Object.entries(data.comparison ?? {}).map(([name, peer]) => [name, peer.provider_warnings ?? []])];
-    for (const [name, list] of warnings) {
-      for (const warning of list) {
-        const line = element("p", `${name}: ${warning.message}`, "notice notice-warning");
-        line.dataset.providerWarning = name;
-        note.after(line);
-      }
-    }
-
-  }
-
-  function comparisonValue(key, setting, info) {
-    if (!setting) return info.state === "ready" ? "未設定" : "未取得";
-    const value = String(setting.saved ?? "");
-    if (!value || value === "{}") return "未設定";
-    if (value === "[]") return "なし";
-    if (key === "codex_fast_mode") return displayName({auto: "自動判定", true: "高速", false: "通常"}, value);
-    if (key.endsWith("_connections")) {
-      const labels = {subscription: "定額契約", credits: "クレジット", payg: "従量課金"};
-      return value.split(",").map(name => displayName(labels, name.trim())).join(" → ");
-    }
-    if (key.endsWith("_usage_limit_wait")) {
-      return displayName({never: "待たない", "five-hour": "5時間枠の回復を待つ", always: "回復を待つ"}, value);
-    }
-    return displayName({true: "有効", false: "無効"}, value);
-  }
-
-  function renderComparison(data) {
-    const prior = comparison.querySelector(".settings-comparison-scroll");
-    const scrollLeft = prior?.scrollLeft ?? 0;
-    const active = document.activeElement;
-    const focusedHost = comparison.contains(active) ? active.dataset.comparisonHost : undefined;
-    const hosts = [ ["", {state: "ready", ...state.localData}], ...Object.entries(data.comparison ?? state.localData?.comparison ?? {}) ];
-    if (hosts.length === 1) {
-      comparison.replaceChildren(element("p", "比較できるホストがありません。接続先ホストを追加すると比較できます。"));
-      if (active === prior || focusedHost !== undefined) {
-        comparison.closest("details")?.querySelector("summary")?.focus({preventScroll: true});
-      }
+  function refreshRowValues(row, key) {
+    const item = data(row.host)?.settings?.[key];
+    if (!row.inputs.length || !item || item.read_only || item.invalid_local) {
+      fillSettingRow(row, key);
       return;
     }
+    reconcileInputs(row, settingRowValues(key, item));
+    showNote(row, [staleNote(row), ...valueNotes(row, key, item)]);
+  }
+
+  function newSettingRow(record, host, label) {
+    const row = createRow(record, host);
+    row.result.id = `settings-row-result-${++fieldCount}`;
+    const caption = element("label", label);
+    row.element.append(caption, element("div", "", "settings-host-value"), row.result, row.note);
+    row.payload = () => {
+      const [input] = row.inputs;
+      const item = data(host).settings[record.key];
+      const value = item.array ? JSON.stringify(input.value.split("\n").map(line => line.trim()).filter(Boolean)) : input.value;
+      return {action: "set", key: record.key, value, expected: row.saved};
+    };
+    row.describe = () => {
+      const item = data(host)?.settings?.[record.key];
+      if (!item) return "保存しました。";
+      const timing = reflection(record.key, item, data(host));
+      return `保存しました: ${valueLabel(record.key, item, item.saved)}。${timing ? `反映: ${timing}。` : ""}`;
+    };
+    return row;
+  }
+
+  function hostsFor(key) {
+    if (!data("")?.settings?.[key]) return [];
+    if (!sharedWith(key, "")) return state.names.map(name => [name, hostLabel(name)]);
+    const others = state.names.filter(name => name && ready(name) && data(name).settings?.[key] && !sharedWith(key, name));
+    return [["", "共通"], ...others.map(name => [name, `${name}（共有外）`])];
+  }
+
+  function summaryValue(key) {
+    const parts = [];
+    for (const [host, label] of hostsFor(key)) {
+      if (!data(host)?.settings) continue;
+      const item = data(host).settings[key];
+      if (!item) continue;
+      const running = host ? undefined : data("").listen?.[key];
+      let text = valueLabel(key, item, item.effective);
+      if (running && String(running[0]) !== item.effective) text = `${running[0]}（次回起動: ${text}）`;
+      parts.push([label, text]);
+    }
+    const distinct = new Set(parts.map(([, text]) => text));
+    if (distinct.size <= 1) return parts[0]?.[1] ?? "";
+    return parts.map(([label, text]) => `${label}: ${text}`).join(" · ");
+  }
+
+  function newRecord(key, title, searchText) {
+    const block = element("details", "", "settings-row");
+    const summary = element("summary");
+    const name = element("strong", title, "settings-row-label");
+    const current = element("span", "", "settings-current-values");
+    const unsaved = element("span", "未保存", "settings-draft-state");
+    unsaved.hidden = true;
+    summary.append(name, current, unsaved);
+    const body = element("div", "", "settings-row-body");
+    const description = element("p", "", "secondary-text setting-description");
+    description.id = `settings-description-${++fieldCount}`;
+    summary.setAttribute("aria-describedby", description.id);
+    const rows = element("div", "", "settings-host-rows");
+    const form = element("form", "", "settings-item-form");
+    const outcome = element("p", "", "settings-item-result secondary-text");
+    outcome.setAttribute("role", "status");
+    const submit = element("button", "保存", "button-primary");
+    submit.type = "submit";
+    const footer = element("div", "", "form-actions");
+    footer.append(outcome, submit);
+    form.append(rows, footer);
+    body.append(description, form);
+    block.append(summary, body);
+    const record = {key, block, summary, current, unsaved, description, rows, form, footer, outcome, submit,
+      details: element("div", "", "settings-setting-details secondary-text"), hostRows: new Map(), searchText};
+    body.insertBefore(record.details, form.nextSibling);
+    record.collect = () => [...record.hostRows.values()];
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const dirty = record.collect().filter(rowDirty);
+      outcome.textContent = dirty.length ? "" : "変更はありません。";
+      if (dirty.length) actions.save(dirty);
+    });
+    return record;
+  }
+
+  function ensureSettingRecord(key, item) {
+    let record = items.get(key);
+    if (record) return record;
+    record = newRecord(key, key, `${key} ${item.description ?? ""}`.toLowerCase());
+    record.block.dataset.setting = key;
+    record.block.dataset.search = record.searchText;
+    record.description.textContent = item.description || key;
+    items.set(key, record);
+    sections.get(groupId(key)).append(record.block);
+    return record;
+  }
+
+  function updateDetails(record, key, item) {
+    const lines = [];
+    if (item.format) lines.push(`形式: ${item.format}`);
+    if (item.default !== undefined) lines.push(`初期値: ${item.default || "未指定"}`);
+    const timing = reflection(key, item, data(""));
+    if (timing) lines.push(`反映: ${timing}`);
+    if (item.environment && item.import_status) lines.push(item.import_status);
+    record.details.replaceChildren(...lines.map(line => element("p", line)));
+  }
+
+  function reconcileSetting(key) {
+    const local = data("").settings[key];
+    const record = ensureSettingRecord(key, local);
+    updateDetails(record, key, local);
+    const wanted = hostsFor(key);
+    const keep = new Set(wanted.map(([host]) => host));
+    for (const [host, row] of record.hostRows) {
+      if (!keep.has(host)) {
+        row.element.remove();
+        record.hostRows.delete(host);
+      }
+    }
+    for (const [index, [host, label]] of wanted.entries()) {
+      let row = record.hostRows.get(host);
+      if (row && row.element.querySelector("label").textContent !== label) {
+        row.element.remove();
+        record.hostRows.delete(host);
+        row = undefined;
+      }
+      if (!row) {
+        row = newSettingRow(record, host, label);
+        record.hostRows.set(host, row);
+        fillSettingRow(row, key);
+      } else refreshRowValues(row, key);
+      place(record.rows, row.element, index);
+    }
+    record.block.toggleAttribute("data-shared", sharedWith(key, ""));
+    record.current.textContent = summaryValue(key);
+    record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
+  }
+
+  function repositoryValues(attributes = {}) {
+    return [
+      attributes.edit ?? "deny",
+      (attributes.platforms ?? ["linux", "windows"]).join(","),
+      (attributes.branches ?? []).join(","),
+      attributes.default_branch ?? "",
+      Object.entries(attributes.merge_from ?? {}).map(([target, source]) => `${target}=${source}`).join(","),
+    ];
+  }
+
+  function repositoryHostValues(attributes) {
+    return [attributes?.path ?? "", String(attributes?.process_loop ?? false)];
+  }
+
+  function newRepositoryRecord(repo) {
+    const record = newRecord(`repository:${repo}`, repo, repo.toLowerCase());
+    record.block.dataset.repository = repo;
+    record.block.dataset.search = record.searchText;
+    record.description.remove();
+    record.summary.removeAttribute("aria-describedby");
+    const common = element("fieldset", "", "settings-repository-shared");
+    common.append(element("legend", "共通"));
+    const shared = createRow(record, "", "settings-repository-fields");
+    shared.result.id = `settings-row-result-${++fieldCount}`;
+    for (const [name, label, choices] of REPOSITORY_SHARED) {
+      const wrapper = element("div", "", "settings-field");
+      const input = control(choices);
+      input.dataset.attribute = name;
+      const caption = element("label", label);
+      caption.htmlFor = input.id;
+      wrapper.append(caption, input);
+      shared.element.append(wrapper);
+      shared.inputs.push(input);
+    }
+    shared.element.append(shared.result);
+    common.append(shared.element);
+    shared.payload = () => {
+      const payload = {action: "repo", operation: "set", repo};
+      shared.inputs.forEach(input => {
+        if (input.value === input.dataset.initialValue) return;
+        const name = input.dataset.attribute;
+        payload[name] = ["platforms", "branches", "merge_from"].includes(name) ? joinList(input.value) : input.value;
+      });
+      return payload;
+    };
+    shared.describe = () => "保存しました。";
+    const table = element("table", "", "settings-repository-hosts");
+    table.createCaption().textContent = "ホストごと";
+    const head = table.createTHead().insertRow();
+    for (const title of ["ホスト", "ワークツリー", "process-loopの対象", ""]) {
+      const cell = element("th", title);
+      cell.scope = "col";
+      head.append(cell);
+    }
+    record.hostBody = table.createTBody();
+    record.rows.append(common, table);
+    record.sharedRow = shared;
+    const remove = button("登録を削除", () => {
+      if (window.confirm(`${repo}の登録を削除しますか？`)) actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
+    });
+    record.footer.prepend(remove);
+    record.collect = () => [shared, ...record.hostRows.values()];
+    return record;
+  }
+
+  function newRepositoryHostRow(record, repo, host) {
+    const row = createRow(record, host, "");
+    const tr = element("tr");
+    tr.dataset.host = host;
+    row.element = tr;
+    row.result.id = `settings-row-result-${++fieldCount}`;
+    const name = element("th", hostLabel(host));
+    name.scope = "row";
+    tr.append(name, element("td"), element("td"), element("td"));
+    tr.cells[3].append(row.result, row.note);
+    row.payload = () => {
+      const [path, loop] = row.inputs;
+      const payload = {action: "repo", operation: "set", repo};
+      if (path.value !== path.dataset.initialValue) payload.path = path.value;
+      if (loop.value !== loop.dataset.initialValue) payload.process_loop = loop.value === "true";
+      return payload;
+    };
+    row.describe = () => "保存しました。";
+    return row;
+  }
+
+  function fillRepositoryHostRow(row, repo) {
+    const tr = row.element;
+    const [, pathCell, loopCell] = tr.cells;
+    pathCell.replaceChildren();
+    loopCell.replaceChildren();
+    row.inputs = [];
+    const entry = state.entries.get(row.host);
+    if (!entry?.data?.settings) {
+      if (!entry || entry.state === "loading") pathCell.append(element("span", "取得中", "inline-loading"));
+      else pathCell.append(element("span", "取得できません", "settings-host-error"));
+      return;
+    }
+    const path = control();
+    path.setAttribute("aria-label", `${hostLabel(row.host)}のワークツリー`);
+    const loop = control(["true", "false"], false, BOOLEAN_LABELS);
+    loop.setAttribute("aria-label", `${hostLabel(row.host)}のprocess-loopの対象`);
+    pathCell.append(path);
+    loopCell.append(loop);
+    row.inputs = [path, loop];
+    row.saved = undefined;
+    const attributes = entry.data.repositories?.[repo];
+    reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributes)), fields: repositoryHostValues(attributes), label: ""});
+    row.note.textContent = staleNote(row);
+    row.note.hidden = !row.note.textContent;
+  }
+
+  function reconcileRepositories() {
+    const local = data("")?.repositories;
+    const group = sections.get("repos");
+    if (!local) return;
+    for (const [repo, record] of repositories) {
+      if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending) {
+        record.block.remove();
+        repositories.delete(repo);
+      }
+    }
+    for (const [position, [repo, attributes]] of Object.entries(local).entries()) {
+      let record = repositories.get(repo);
+      if (!record) {
+        record = newRepositoryRecord(repo);
+        repositories.set(repo, record);
+      }
+      const values = repositoryValues(attributes);
+      reconcileInputs(record.sharedRow, {raw: JSON.stringify(values), fields: values, label: ""});
+      for (const [index, host] of state.names.entries()) {
+        let row = record.hostRows.get(host);
+        const attributesHere = data(host)?.repositories?.[repo];
+        if (!row) {
+          row = newRepositoryHostRow(record, repo, host);
+          record.hostRows.set(host, row);
+          fillRepositoryHostRow(row, repo);
+        } else if (!row.inputs.length || !ready(host)) fillRepositoryHostRow(row, repo);
+        else reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributesHere)),
+          fields: repositoryHostValues(attributesHere), label: ""});
+        place(record.hostBody, row.element, index);
+      }
+      for (const [host, row] of record.hostRows) {
+        if (!state.names.includes(host)) {
+          row.element.remove();
+          record.hostRows.delete(host);
+        }
+      }
+      record.current.textContent = `編集可否: ${attributes.edit ?? "deny"}`;
+      place(group, record.block, position + 1);
+    }
+    place(group, addRepositoryEditor(), repositories.size + 1);
+  }
+
+  let addRepository;
+  function addRepositoryEditor() {
+    if (addRepository) return addRepository;
+    addRepository = element("details", "", "settings-row");
+    addRepository.dataset.repositoryAdd = "";
+    addRepository.append(element("summary", "リポジトリを追加"));
+    const form = element("form", "", "settings-add-repository");
+    const output = element("p", "", "settings-row-result");
+    output.setAttribute("role", "status");
+    const fields = {};
+    for (const [name, label, choices] of [["repo", "リポジトリID・URL・ローカルパス"], ...REPOSITORY_SHARED, ["path", "ワークツリー（ローカル）"]]) {
+      const wrapper = element("div", "", "settings-field");
+      const input = control(choices);
+      const caption = element("label", label);
+      caption.htmlFor = input.id;
+      wrapper.append(caption, input);
+      form.append(wrapper);
+      fields[name] = input;
+    }
+    fields.repo.required = true;
+    setValue(fields.edit, "deny");
+    setValue(fields.platforms, "linux,windows");
+    const submit = element("button", "追加", "button-primary");
+    submit.type = "submit";
+    const footer = element("div", "", "form-actions");
+    footer.append(submit);
+    form.append(footer, output);
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};
+      for (const name of ["branches", "default_branch", "path"]) if (fields[name].value) payload[name] = fields[name].value;
+      if (fields.merge_from.value) payload.merge_from = joinList(fields.merge_from.value);
+      void actions.run("", payload, output).then(saved => {
+        if (!saved) return;
+        for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
+        addRepository.open = false;
+      });
+    });
+    addRepository.append(form);
+    return addRepository;
+  }
+
+  function renderTemporary(host) {
+    const group = sections.get("temporary");
+    let block = temporaries.get(host);
+    const hostData = data(host);
+    if (!hostData?.temporary || !ready(host)) {
+      block?.remove();
+      temporaries.delete(host);
+      return;
+    }
+    const signature = JSON.stringify([hostData.temporary, Object.entries(hostData.settings).map(([key, item]) =>
+      [key, item.temporary, item.read_only, item.effective])]);
+    const active = document.activeElement;
+    if (block && (block.dataset.signature === signature || (block.contains(active) && active.matches("input, select, textarea")))) return;
+    const replacement = element("details", "", "settings-row");
+    replacement.dataset.temporaryHost = host;
+    replacement.dataset.signature = signature;
+    replacement.open = block?.open ?? false;
+    const entries = Object.entries(hostData.temporary.values);
+    const summary = element("summary");
+    summary.append(element("strong", hostLabel(host), "settings-row-label"),
+      element("span", entries.length ? entries.map(([name, value]) => `${name}: ${value}`).join(" · ") : "なし", "settings-current-values"));
+    replacement.append(summary);
+    const body = element("div", "", "settings-row-body");
+    if (hostData.temporary.until) body.append(element("p", `有効期限: ${formatDisplayTime(hostData.temporary.until)}`));
+    const keys = Object.keys(hostData.settings).filter(key => hostData.settings[key].temporary && !hostData.settings[key].read_only);
+    const output = element("p", "", "settings-row-result");
+    output.setAttribute("role", "status");
+    if (keys.length) {
+      const form = element("form", "", "settings-temporary-form");
+      const keyField = control(keys);
+      setValue(keyField, keys[0]);
+      const keyWrapper = element("div", "", "settings-field");
+      const keyLabel = element("label", "キー");
+      keyLabel.htmlFor = keyField.id;
+      keyWrapper.append(keyLabel, keyField);
+      const valueWrapper = element("div", "", "settings-field");
+      let valueField;
+      const renderValue = () => {
+        const setting = hostData.settings[keyField.value];
+        valueField = control(setting.choices, false, choiceLabels(keyField.value, setting));
+        setValue(valueField, setting.effective);
+        const caption = element("label", "値");
+        caption.htmlFor = valueField.id;
+        valueWrapper.replaceChildren(caption, valueField);
+      };
+      renderValue();
+      keyField.addEventListener("change", renderValue);
+      const untilWrapper = element("div", "", "settings-field");
+      const until = control();
+      until.type = "datetime-local";
+      const untilLabel = element("label", "期限（このブラウザーの時刻）");
+      untilLabel.htmlFor = until.id;
+      untilWrapper.append(untilLabel, until);
+      const submit = element("button", "一時指定を保存", "button-primary");
+      submit.type = "submit";
+      const footer = element("div", "", "form-actions");
+      footer.append(submit);
+      if (entries.length) footer.prepend(button("一時指定を全解除", () => actions.run(host, {action: "temporary-clear"}, output)));
+      form.append(keyWrapper, valueWrapper, untilWrapper, footer);
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        void actions.run(host, {action: "temporary", key: keyField.value, value: valueField.value,
+          until: until.value ? new Date(until.value).toISOString() : null}, output);
+      });
+      body.append(form);
+    }
+    body.append(output);
+    replacement.append(body);
+    if (block) block.replaceWith(replacement);
+    else group.append(replacement);
+    if (block?.contains(active)) summary.focus({preventScroll: true});
+    temporaries.set(host, replacement);
+  }
+
+  function leadingEngine(candidates) {
+    return String(candidates ?? "").split(",")[0].trim().split(":")[0];
+  }
+
+  // エンジン順はモデル名とeffortを変えず、各工程の候補のうちどのエンジンを先に使うかだけを入れ替える。  pyfltr: allow-comment
+  // 今と適用後の候補を同じ部品の縦の並びで示し、並び替わるだけであることを文で説明せずに見せる。  pyfltr: allow-comment
+  function candidateList(candidates) {
+    const list = element("ol", "", "engine-order-candidates");
+    for (const [index, candidate] of String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).entries()) {
+      const chip = element("span", "", index === 0 ? "status-chip engine-order-first" : "status-chip");
+      // 狭い幅では、エンジン・モデル・effortの区切りで折り返す。  pyfltr: allow-comment
+      for (const [partIndex, part] of candidate.split(/(?<=[:/])/).entries()) {
+        if (partIndex > 0) chip.append(document.createElement("wbr"));
+        chip.append(part);
+      }
+      const item = element("li");
+      item.append(chip);
+      list.append(item);
+    }
+    return list;
+  }
+
+  function engineOrderTable(name, values, local) {
     const table = element("table");
-    table.createCaption().textContent = "ホストごとの保存値";
+    table.setAttribute("aria-label", `エンジン順 ${name}`);
     const headers = table.createTHead().insertRow();
-    const label = element("th", "設定");
-    label.scope = "col";
-    headers.append(label);
-    for (const [name, info] of hosts) {
-      const header = element("th", name || "ローカル");
+    for (const text of ["工程", "今", "適用後"]) {
+      const header = element("th", text);
       header.scope = "col";
-      if (info.state === "legacy") header.append(element("p", "旧バージョンのため自動取得なし"));
       headers.append(header);
     }
     const body = table.createTBody();
-    for (const key of new Set(hosts.flatMap(([, value]) => Object.keys(value.settings ?? {})))) {
-      const values = hosts.map(([name, info]) => {
-        if (name ? sameSharedSetting(info, key) : info.settings?.[key]?.shared) return null;
-        return {setting: info.settings?.[key], info};
-      });
-      if (values.every(value => !value || !value.setting)) continue;
-      const different = new Set(values.filter(value => value?.setting).map(({setting}) => setting.saved)).size > 1;
+    for (const [key, saved] of Object.entries(values)) {
+      const current = local.settings[key]?.effective;
       const row = body.insertRow();
-      row.toggleAttribute("data-different", different);
-      const heading = element("th", settingName(key));
+      row.dataset.engineOrderKey = key;
+      const heading = element("th", key);
       heading.scope = "row";
-      if (different) heading.append(" ", element("span", "相違あり", "status-chip"));
       row.append(heading);
-      for (const value of values) {
-        const cell = row.insertCell();
-        const displayed = value ? comparisonValue(key, value.setting, value.info) : "共有設定を使用";
-        for (const [part, segment] of displayed.split(/(?<=[,/])/u).entries()) {
-          if (part > 0) cell.append(element("wbr"));
-          cell.append(segment);
-        }
-        if (different && value?.setting && value.setting.saved !== values[0]?.setting?.saved) {
-          cell.className = "settings-different";
-        }
-      }
+      row.insertCell().append(candidateList(current));
+      const cell = row.insertCell();
+      cell.append(candidateList(saved));
+      if (leadingEngine(current) !== leadingEngine(saved)) cell.className = "engine-order-changed";
     }
-    const actions = element("div", "", "form-actions");
-    let restoreFocus;
-    for (const [name] of hosts) {
-      const open = button(`${name || "ローカル"}の設定を開く`, () => selectHost(name));
-      open.dataset.comparisonHost = name;
-      if (name === focusedHost) restoreFocus = open;
-      actions.append(open);
-    }
-    const scroll = element("div", "", "settings-comparison-scroll");
-    scroll.tabIndex = 0;
-    scroll.setAttribute("role", "region");
-    scroll.setAttribute("aria-label", "ホストごとの保存値");
-    scroll.append(table);
-    comparison.replaceChildren(scroll, actions);
-    scroll.scrollLeft = scrollLeft;
-    if (active === prior) scroll.focus({preventScroll: true});
-    else restoreFocus?.focus({preventScroll: true});
+    return table;
   }
 
-  function renderHost(data) {
-    const root = document.createDocumentFragment();
-    const groups = {
-      models: section(root, "工程別モデル", "claude-code-models.md#工程別モデル設定"),
-      connections: section(root, "接続・資格情報", "claude-code-connections.md#接続の使い分け"),
-      usage: section(root, "利用枠", "claude-code-models.md#利用枠とリセット設定"),
-      automation: section(root, "週次・自動実行", "claude-code-settings.md#atk-config"),
-      repos: section(root, "リポジトリ", "claude-code-wi.md#処理対象と検証os"),
-      serve: section(root, "atk serve", "claude-code-serve.md#atk-serveの画面"),
-      other: section(root, "その他の設定とパス", "claude-code-settings.md#atk-config"),
-      temporary: section(root, "一時指定", "claude-code-connections.md#緊急時だけ従量課金を許可する"),
-    };
-    const candidates = element("details");
-    candidates.append(element("summary", "モデル候補の例"));
-    for (const [engine, models] of Object.entries(data.model_candidates ?? {})) {
-      candidates.append(element("p", `${engine}: ${models.join(", ")}`));
+  // 開閉と適用の結果の表示を保つため、各エンジン順の部品は作り直さず、表だけを最新の値で差し替える。  pyfltr: allow-comment
+  let engineOrderBlock;
+  const engineOrderTables = new Map();
+  function renderEngineOrders() {
+    const local = data("");
+    if (!local?.engine_orders || !Object.keys(local.engine_orders).length) return;
+    if (!engineOrderBlock) {
+      engineOrderBlock = element("div", "", "settings-engine-orders");
+      sections.get("models").append(engineOrderBlock);
     }
-    if (data.model_candidates) groups.models.append(candidates);
-    for (const warning of data.provider_warnings ?? []) {
-      groups.connections.append(element("p", `${state.host || "ローカル"}: ${warning.message}`, "notice notice-warning"));
-    }
-    const settings = orderedSettings(data.settings).filter(([key]) => !resetSettings.has(key));
-    const hostTitle = `このホストだけ（${state.host || "ローカル"}）`;
-    const scopes = {};
-    const scopeParents = {...groups, model_options: groups.models};
-    for (const id of ["models", "model_options", "connections", "usage", "automation", "repos", "serve", "other"]) {
-      const suffix = id === "model_options" ? ": 高速モード・同時実行数" : "";
-      addScope(scopeParents[id], id, "shared", `全ホスト共通${suffix}`);
-      scopes[id] = addScope(scopeParents[id], id, "host", `${hostTitle}${suffix}`);
-    }
-    for (const [key, item] of settings) {
-      if ((!state.host && item.shared) || (state.host && sameSharedSetting(data, key))) continue;
-      if (key !== "repositories" || !data.repositories) keyEditor(scopes[groupId(key)], key, item, data);
-    }
-    for (const [key, value] of orderedSettings(data.paths)) scopes[groupId(key)].append(element("p", `${key}: ${value}`));
-    for (const [repo, attributes] of Object.entries(data.repositories ?? {})) {
-      if (!attributes.path && /^[^/]+\/[^/]/.test(repo) && !repo.startsWith("/")) {
-        const missing = element("p", `${repo}: この端末には未登録。atk config repos set ${repo} --path <clone>`);
-        missing.dataset.repositoryUnlinked = repo;
-        groups.repos.append(missing);
+    for (const [name, values] of Object.entries(local.engine_orders)) {
+      if (Object.keys(values).some(key => !local.settings[key] || local.settings[key].read_only)) continue;
+      let scroll = engineOrderTables.get(name);
+      if (!scroll) {
+        const detail = element("details", "", "settings-row settings-engine-order");
+        detail.dataset.engineOrder = name;
+        const summary = element("summary");
+        summary.append(element("strong", `エンジン順 ${name}`, "settings-row-label"));
+        scroll = element("div", "", "settings-comparison-scroll");
+        scroll.tabIndex = 0;
+        scroll.setAttribute("role", "region");
+        scroll.setAttribute("aria-label", `エンジン順 ${name}`);
+        const body = element("div", "", "settings-row-body");
+        const output = element("p", "", "settings-row-result");
+        output.setAttribute("role", "status");
+        const footer = element("div", "", "form-actions");
+        footer.append(button("適用", () => actions.run("", {action: "engine-order", engine_order: name}, output)));
+        body.append(scroll, footer, output);
+        detail.append(summary, body);
+        engineOrderBlock.append(detail);
+        engineOrderTables.set(name, scroll);
       }
-      repositoryEditor(groups.repos, repo, attributes);
+      scroll.replaceChildren(engineOrderTable(name, values, local));
     }
-    if (data.repositories) repositoryEditor(groups.repos);
-    if (data.model_order_policy) groups.usage.append(element("p", data.model_order_policy));
-    const usageLink = element("a", "利用枠の使用率とリセット権を見る");
-    usageLink.href = BASE_PATH + "/usage";
-    groups.usage.append(usageLink);
-    if (data.temporary) renderTemporary(groups.temporary, data);
-    else groups.temporary.remove();
-    const presets = scopes.models;
-    for (const [preset, values] of Object.entries(data.presets ?? {})) {
-      const item = element("details");
-      item.dataset.editor = `preset:${preset}`;
-      item.append(element("summary", preset));
-      if (Object.keys(values).some(name => !data.settings[name] || data.settings[name].read_only)) continue;
-      if (Object.keys(values).every(name => state.host ? sameSharedSetting(data, name) : data.settings[name].shared)) continue;
-      const sharedSetting = Object.keys(values).find(name => data.settings[name].shared);
-      if (sharedSetting) item.append(element("p", sharedScope(data.settings[sharedSetting].shared_sync)));
-      for (const [name, presetValue] of Object.entries(values)) {
-        item.append(element("p", `${name}: 現在 ${data.settings[name].effective} → 保存 ${presetValue}`));
+    if (!engineOrderBlock.querySelector("[data-model-candidates]")) {
+      const candidates = element("details", "", "settings-row");
+      candidates.dataset.modelCandidates = "";
+      const summary = element("summary");
+      summary.append(element("strong", "モデル候補の例", "settings-row-label"));
+      candidates.append(summary);
+      const body = element("div", "", "settings-row-body");
+      for (const [engine, models] of Object.entries(local.model_candidates ?? {})) body.append(element("p", `${engine}: ${models.join(", ")}`));
+      candidates.append(body);
+      engineOrderBlock.append(candidates);
+    }
+  }
+
+  function renderWarnings() {
+    const group = sections.get("connections");
+    for (const old of group.querySelectorAll("[data-provider-warning]")) old.remove();
+    const heading = group.querySelector(".settings-section-heading");
+    for (const host of [...state.names].reverse()) {
+      for (const warning of data(host)?.provider_warnings ?? []) {
+        const line = element("p", `${hostLabel(host)}: ${warning.message}`, "notice notice-warning");
+        line.dataset.providerWarning = host;
+        heading.after(line);
       }
-      const output = settingResult();
-      const actions = element("div", "", "form-actions");
-      actions.append(button("適用", () => operate({action: "preset", preset}, output)));
-      item.append(actions, output);
-      presets.append(item);
     }
-    content.replaceChildren(root);
-    renderShared();
-    categoryLinks.replaceChildren();
-    for (const [id, group] of Object.entries(groups)) {
-      if (!group.parentNode) continue;
-      group.id = `settings-group-${id}`;
-      const control = button(group.querySelector("h3").textContent, () => chooseGroup(id));
-      control.classList.add("choice-button");
-      control.dataset.group = id;
-      control.setAttribute("aria-controls", group.id);
-      categoryLinks.append(control);
+  }
+
+  // 取得できないホストの理由と再取得は、分類ごとに1回だけ見出しの下へ出す。  pyfltr: allow-comment
+  function renderHostFailures() {
+    const failures = state.names.filter(host => state.entries.get(host)?.state === "error");
+    for (const group of sections.values()) {
+      let banner = group.querySelector(":scope > [data-host-failures]");
+      if (!failures.length) {
+        banner?.remove();
+        continue;
+      }
+      if (!banner) {
+        banner = element("div", "", "notice notice-warning settings-host-failures");
+        banner.dataset.hostFailures = "";
+        group.querySelector(".settings-section-heading").after(banner);
+      }
+      const signature = JSON.stringify(failures.map(host => [host, state.entries.get(host).reason]));
+      if (banner.dataset.signature === signature) continue;
+      banner.dataset.signature = signature;
+      banner.replaceChildren(...failures.map(host => {
+        const line = element("p", `${hostLabel(host)}: ${state.entries.get(host).reason} `);
+        line.dataset.failedHost = host;
+        line.append(button("再取得", () => actions.retryHost(host), "button-text"));
+        return line;
+      }));
     }
-    const options = [new Option("ローカル", ""), ...(data.hosts ?? []).map(name => new Option(name, name))];
-    hostPicker.replaceChildren(...options);
-    hostPicker.value = state.host;
-    filterSettings();
-    updateWriteControls();
+  }
+
+  let pathRecords = new Map();
+  function renderPaths() {
+    const group = sections.get("other");
+    const keys = new Set(state.names.flatMap(host => Object.keys(data(host)?.paths ?? {})));
+    for (const key of keys) {
+      let block = pathRecords.get(key);
+      if (!block) {
+        block = element("details", "", "settings-row");
+        block.dataset.path = key;
+        block.dataset.search = key;
+        const summary = element("summary");
+        summary.append(element("strong", key, "settings-row-label"), element("span", "", "settings-current-values"));
+        block.append(summary, element("div", "", "settings-row-body"));
+        pathRecords.set(key, block);
+        group.append(block);
+      }
+      const values = state.names.filter(host => data(host)?.paths?.[key]).map(host => [hostLabel(host), data(host).paths[key]]);
+      block.querySelector(".settings-current-values").textContent = new Set(values.map(([, value]) => value)).size <= 1 ?
+        values[0]?.[1] ?? "" : values.map(([host, value]) => `${host}: ${value}`).join(" · ");
+      block.querySelector(".settings-row-body").replaceChildren(...values.map(([host, value]) => element("p", `${host}: ${value}`)));
+    }
+  }
+
+  function render(next) {
+    state = next;
+    ensureSections();
+    const local = data("");
+    if (!local?.settings) return;
+    for (const key of Object.keys(local.settings)) {
+      if (resetSettings.has(key) || key === "repositories") continue;
+      reconcileSetting(key);
+    }
+    renderEngineOrders();
+    reconcileRepositories();
+    renderWarnings();
+    renderHostFailures();
+    renderPaths();
+    for (const host of state.names) renderTemporary(host);
+    for (const [host, block] of temporaries) if (!state.names.includes(host)) {
+      block.remove();
+      temporaries.delete(host);
+    }
+    if (!sections.get("usage").querySelector("[data-usage-link]")) {
+      const usageLink = element("a", "利用枠の使用率とリセット権を見る");
+      usageLink.href = BASE_PATH + "/usage";
+      usageLink.dataset.usageLink = "";
+      sections.get("usage").append(usageLink);
+    }
+    actions.changed();
+  }
+
+  function allRows() {
+    return [...items.values(), ...repositories.values()].flatMap(record =>
+      [record.sharedRow, ...record.hostRows.values()].filter(Boolean));
   }
 
   function showGroup(searching = false) {
     const controls = [...categoryLinks.querySelectorAll("button")];
-    const groups = controls.map(control => document.getElementById(control.getAttribute("aria-controls")));
-    for (const target of content.querySelectorAll("[data-scope]")) {
-      target.hidden = searching ? !target.querySelector("[data-setting]:not([hidden])") : target.children.length === 1;
-    }
-    const available = groups.map(group => [...group.children].some(child =>
-      !child.hidden && !child.matches(".page-heading, .settings-section-heading")));
-    const active = controls.some((control, index) => available[index] && control.dataset.group === state.activeGroup) ?
-      state.activeGroup : controls[available.indexOf(true)]?.dataset.group;
+    const available = controls.map(control => {
+      const group = sections.get(control.dataset.group);
+      return [...group.children].some(child => !child.hidden && !child.matches(".settings-section-heading, [data-host-failures]"));
+    });
+    const active = controls.some((control, index) => available[index] && control.dataset.group === activeGroup) ?
+      activeGroup : controls[available.indexOf(true)]?.dataset.group;
+    if (active) activeGroup = active;
     for (const [index, control] of controls.entries()) {
+      const group = sections.get(control.dataset.group);
       const selected = !searching && available[index] && control.dataset.group === active;
       control.hidden = searching || !available[index];
-      groups[index].hidden = searching ? !groups[index].querySelector("[data-setting]:not([hidden])") : !selected;
+      group.hidden = searching ? !group.querySelector(".settings-row:not([hidden])") : !selected;
       if (selected) control.setAttribute("aria-current", "page");
       else control.removeAttribute("aria-current");
     }
-    categoryOptions = controls.flatMap((button, index) =>
-      available[index] ? [new Option(button.textContent, button.dataset.group)] : []);
-    currentCategory = active ?? "";
+    categoryOptions = controls.flatMap((control, index) =>
+      available[index] ? [new Option(control.textContent, control.dataset.group)] : []);
     updateCategories();
     navigation.hidden = searching || !available.some(Boolean);
   }
 
-  function renderTemporary(temporary, data) {
-    temporary.dataset.editor = "temporary";
-    temporary.append(element("p", "保存値は変わりません。期限を空欄にすると解除するまで有効です。"));
-    const entries = Object.entries(data.temporary.values);
-    if (entries.length) {
-      const current = element("ul");
-      for (const [name, value] of entries) current.append(element("li", `${name}: ${value}`));
-      temporary.append(current);
-      if (data.temporary.until) temporary.append(element("p", `有効期限: ${formatDisplayTime(data.temporary.until)}`));
-    }
-    const keys = Object.keys(data.settings).filter(key => data.settings[key].temporary && !data.settings[key].read_only);
-    if (!keys.length) return;
-    const output = settingResult();
-    const editor = form(temporary, () => {
-      void operate({action: "temporary", key: key.value, value: value.value,
-        until: until.value ? new Date(until.value).toISOString() : null}, output);
-    });
-    const key = field(editor, "キー", keys[0], keys);
-    function valueField(parent) {
-      const setting = data.settings[key.value];
-      return field(parent, "値", setting.effective, setting.choices, "text", choiceLabels(key.value, setting));
-    }
-    let value = valueField(editor);
-    key.addEventListener("change", () => {
-      const replacement = document.createDocumentFragment();
-      const next = valueField(replacement);
-      value.parentElement.replaceWith(replacement);
-      value = next;
-    });
-    const until = field(editor, "期限（このブラウザーの時刻）", "", null, "datetime-local");
-    submit(editor, "一時指定を保存");
-    if (entries.length) temporary.append(button("一時指定を全解除", () => operate({action: "temporary-clear"}, output)));
-    temporary.append(output);
-  }
-
-  return {button, element, renderComparison, renderHost, renderShared, renderSharedComparison, showGroup,
-    getActionControl: () => actionControl};
+  return {
+    render, showGroup, allRows,
+    records: () => [...items.values(), ...repositories.values()],
+    setActiveGroup(id) { activeGroup = id; },
+  };
 }

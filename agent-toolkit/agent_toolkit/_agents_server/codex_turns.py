@@ -61,7 +61,6 @@ class CodexTurnsMixin:
             if changed is not None or isinstance(error, StartCandidateUnavailable) or writer_conflict
             else await self._read_usage_limit_failure(session, failure)
         )
-        auto_reset = limit is not None and await self._auto_reset_configured(session)
         session.turn_id = ""
         session.status = "failed"
         session.plan = []
@@ -100,7 +99,7 @@ class CodexTurnsMixin:
             not isinstance(error, StartCandidateUnavailable)
             and not writer_conflict
             and changed is None
-            and not self._hold_usage_limit_failure(session, limit, auto_reset=auto_reset)
+            and not self._hold_usage_limit_failure(session, limit)
         ):
             self._hold_provider_failure(session, failure)
         session.touch()
@@ -129,8 +128,6 @@ class CodexTurnsMixin:
     ) -> None:
         if client is None:
             client = await self._acquire_owned_client(session.session_id, session.launch_kind)
-        self._start_auto_reset_monitor(session, client)
-
         if session.owner_root_session_id is None:
             session.owner_root_session_id = self._root_session_id
         await session.attach_executor_async(_client_pid(client))

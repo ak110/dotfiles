@@ -49,6 +49,7 @@ def test_run_with_timeout_reclaims_output_holder_left_by_exited_root(tmp_path, m
 @pytest.mark.cpu_limit(
     3.0, reason="起点・中間・保持者の実プロセス3つで、観測できない出力保持者が残っても時間上限内に戻ることを確かめる。"
 )
+@pytest.mark.timeout(25)
 def test_run_with_timeout_returns_while_unobserved_holder_keeps_output(tmp_path):
     holder_pid = tmp_path / "holder.pid"
     holder = f"import os, pathlib, time; pathlib.Path({str(holder_pid)!r}).write_text(str(os.getpid())); time.sleep(60)"

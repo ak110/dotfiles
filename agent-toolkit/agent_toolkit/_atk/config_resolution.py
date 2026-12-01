@@ -56,10 +56,10 @@ def connection_order(
             _orchestrator_weekly_high_utilization(engine) if orchestrator_prefer_payg is None else orchestrator_prefer_payg
         )
         if prefer_payg:
-            return ("payg", "subscription", "credits") if engine == "codex" else ("payg", "subscription")
-        base: tuple[str, ...] = ("subscription", "credits") if engine == "codex" else ("subscription",)
-        return (*base, "payg") if budget.allowed else base
-    base = ("credits", "subscription")
+            return ("payg", "subscription")
+        return ("subscription", "payg") if budget.allowed else ("subscription",)
+    # Codexはクレジットの接続を自動の候補に含めない（本人の指示、2026-12-01）。 pyfltr: allow-comment
+    base = ("subscription",) if engine == "codex" else ("credits", "subscription")
     return (*base, "payg") if budget.allowed else base
 
 
@@ -67,11 +67,11 @@ def connections_configured(engine: str) -> bool:
     if engine == "claude":
         keys = ("claude_credits_env", "claude_payg_env")
     elif engine == "codex":
-        keys = ("codex_credits_provider", "codex_payg_provider")
+        keys = ("codex_payg_provider",)
     else:
         raise KeyError(engine)
     stored = config_settings.load_config()
-    if (path := config_settings.shared_settings_path()) is not None:
+    if (path := config_settings.shared_settings_path(fetch_if_stale=True)) is not None:
         stored = config_settings.load_shared_settings(path) | stored
     return any(
         bool(runtime_environment.environment().get(config_settings.config_env_name(key), "") or stored.get(key)) for key in keys

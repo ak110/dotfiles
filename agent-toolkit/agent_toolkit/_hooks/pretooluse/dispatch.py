@@ -66,7 +66,7 @@ import os
 import re
 lazy import dataclasses
 
-lazy from agent_toolkit._atk.config_settings import APPLY_PRESET_SHOW, MODEL_DEFAULTS
+lazy from agent_toolkit._atk.config_settings import ENGINE_ORDER_SHOW, MODEL_DEFAULTS
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
@@ -145,9 +145,7 @@ lazy from agent_toolkit._hooks.pretooluse.warning_context import (
     format_warning_context,
 )
 
-_PROTECTED_POLICY_KEYS = frozenset(
-    {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_worker_quota_guard", "claude_code_mode"}
-)
+_PROTECTED_POLICY_KEYS = frozenset({"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode"})
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
 _SHELL_TOOL_NAMES: frozenset[str] = frozenset({"Bash", "PowerShell", "exec_command", "functions.exec_command"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(
@@ -453,9 +451,9 @@ def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
         if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
             return True
         if (
-            arguments[:1] == ("apply-preset",)
+            arguments[:1] == ("engine-order",)
             and len(arguments) > 1
-            and arguments[1] != APPLY_PRESET_SHOW
+            and arguments[1] != ENGINE_ORDER_SHOW
             and not arguments[1].startswith("-")
         ):
             return True

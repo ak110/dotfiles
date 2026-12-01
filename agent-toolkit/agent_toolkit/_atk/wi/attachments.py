@@ -7,7 +7,7 @@ import uuid
 import zlib
 from collections.abc import Iterable
 
-from agent_toolkit._atk import config_settings, outcome
+from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import entries, sync
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -81,16 +81,18 @@ def _read(path: pathlib.Path, limit: int) -> bytes:
         return file.read(limit + 1)
 
 
-def _limit(key: str) -> int:
-    value = config_settings.raw_mutable_setting(key)
-    config_settings.validate_mutable_setting(key, value)
-    return int(value) * 1024 * 1024
+_LIMIT_MIB = {"file": 5, "item": 20, "total": 500}
 
 
-def _limit_error(key: str, current: int, limit: int) -> ValueError:
-    return ValueError(
-        f"添付の上限超過（追加後: {current}バイト、上限: {limit}バイト）。変更する場合は atk config set {key} <MiB> を使う"
-    )
+def _limit(kind: str) -> int:
+    return _LIMIT_MIB[kind] * 1024 * 1024
+
+
+_LIMIT_LABELS = {"file": "1ファイル", "item": "1件のWIの合計", "total": "全WIの累計"}
+
+
+def _limit_error(kind: str, current: int, limit: int) -> ValueError:
+    return ValueError(f"添付の上限超過（{_LIMIT_LABELS[kind]}、追加後: {current}バイト、上限: {limit}バイト）")
 
 
 def _is_png(data: bytes) -> bool:
@@ -134,10 +136,10 @@ def raster_type(data: bytes) -> str | None:
 
 def read_attachment(private_notes: pathlib.Path, filename: str, name: str) -> tuple[bytes, str | None]:
     validate_name(name)
-    limit = _limit("wi_attachment_file_mib")
+    limit = _limit("file")
     data = _read(_directory(private_notes, filename) / name, limit)
     if len(data) > limit:
-        raise _limit_error("wi_attachment_file_mib", len(data), limit)
+        raise _limit_error("file", len(data), limit)
     return data, raster_type(data)
 
 
@@ -169,11 +171,9 @@ def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]
     current = sum(item.stat().st_size for item in existing)
     names = {item.name.casefold() for item in existing}
     pending = {}
-    file_key = "wi_attachment_file_mib"
-    file_limit = _limit(file_key)
+    file_limit = _limit("file")
     added = 0
-    item_key, total_key = "wi_attachment_item_mib", "wi_attachment_total_mib"
-    item_limit, total_limit = _limit(item_key), _limit(total_key)
+    item_limit, total_limit = _limit("item"), _limit("total")
     for source in sources:
         name = source.name
         validate_name(name)
@@ -182,11 +182,11 @@ def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]
         names.add(name.casefold())
         data = _read(source, file_limit)
         if len(data) > file_limit:
-            raise ValueError(f"現在の累計: {accumulated}バイト。{_limit_error(file_key, len(data), file_limit)}")
+            raise ValueError(f"現在の累計: {accumulated}バイト。{_limit_error('file', len(data), file_limit)}")
         added += len(data)
-        for key, size, limit in ((item_key, current + added, item_limit), (total_key, accumulated + added, total_limit)):
+        for kind, size, limit in (("item", current + added, item_limit), ("total", accumulated + added, total_limit)):
             if size > limit:
-                raise ValueError(f"現在の累計: {accumulated}バイト。{_limit_error(key, size, limit)}")
+                raise ValueError(f"現在の累計: {accumulated}バイト。{_limit_error(kind, size, limit)}")
         _check_secrets(data, name)
         pending[folder / name] = data
     folder.mkdir(parents=True, exist_ok=True)
