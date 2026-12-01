@@ -293,6 +293,10 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
             monkeypatch.delenv(name)
     # CIにはエージェントCLIが無い。開発機でも同じ条件にし、偽の実装へ差し替えていないテストを開発機で失敗させる。
     monkeypatch.setenv("PATH", path_value)
+    # 共有設定の読込は裏の取得を予約し、gitとworkerを起動する。設定を読む全ての試験が通るため、  # pyfltr: allow-comment
+    # `subprocess.run`の偽物へgitの呼び出しが届き、workerは隔離を引き継がず試験の送信と衝突する。  # pyfltr: allow-comment
+    # 予約そのものを試す試験は、試験モジュールのimport時に取った実装へ戻す。  # pyfltr: allow-comment
+    monkeypatch.setattr("agent_toolkit._atk.wi.background_sync.schedule_if_stale", lambda _notes: None)
 
 
 @contextlib.contextmanager

@@ -177,7 +177,7 @@ def _cmd_config_show(home: pathlib.Path) -> int:
     human = is_human_terminal()
     stored = _config_settings.load_config_strict()
     local = _config_settings.local_setting_strings(stored)
-    shared_path = _config_settings.shared_settings_path()
+    shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
     shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
     settings = _setting_paths(home)
     incomplete = False
@@ -297,7 +297,7 @@ def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str],
 
 def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, str], bool]:
     local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
-    shared_path = _config_settings.shared_settings_path()
+    shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
     shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
     shared_sync = shared_path is not None and git_sync.has_remote(shared_path.parent)
     return local, shared_path, shared, shared_sync
@@ -447,7 +447,7 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         sys.exit(2)
     for key in requested_keys:
         print(settings[key])
-    shared_path = _config_settings.shared_settings_path()
+    shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
     if shared_path is not None and any(key in _config_settings.SHARED_FILE_KEYS for key in requested_keys):
         _report_shared_fetch(shared_path)
 

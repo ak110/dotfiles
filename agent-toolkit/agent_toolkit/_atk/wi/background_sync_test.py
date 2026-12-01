@@ -15,6 +15,9 @@ from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi
 
+# 試験の隔離は予約を全試験で止めるため、予約そのものを試す試験はimport時の実装へ戻す。  # pyfltr: allow-comment
+_SCHEDULE_IF_STALE = background_sync.schedule_if_stale
+
 
 @pytest.mark.parametrize(("during_fetch", "during_push"), [(False, False), (False, True), (True, False), (True, True)])
 @pytest.mark.parametrize("peer_after_fetch", [False, True])
@@ -209,13 +212,19 @@ def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_pa
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
     last_fetch = time.time() - age
     monkeypatch.setattr(background_sync, "read_status", lambda _notes: {"last_fetch": last_fetch})
+    monkeypatch.setattr(background_sync, "schedule_if_stale", _SCHEDULE_IF_STALE)
     requests: list[pathlib.Path] = []
     monkeypatch.setattr(background_sync, "schedule", requests.append)
+    # 同期で送信する書込の入口はパスだけを求め、送信がworkerと衝突しないよう予約しない。  # pyfltr: allow-comment
     assert config_settings.shared_settings_path() == notes.resolve() / config_settings.SHARED_SETTINGS_FILENAME
+    assert not requests
+    assert (
+        config_settings.shared_settings_path(fetch_if_stale=True) == notes.resolve() / config_settings.SHARED_SETTINGS_FILENAME
+    )
     assert requests == ([notes] if scheduled else [])
     # 同じプロセスの続く読込（hookや設定キーごとの解決）では、間隔内の再判定とgitの起動を重ねない。  # pyfltr: allow-comment
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: pytest.fail("間隔内に再判定した"))
-    config_settings.shared_settings_path()
+    config_settings.shared_settings_path(fetch_if_stale=True)
     assert requests == ([notes] if scheduled else [])
 
 
@@ -231,6 +240,7 @@ def test_shared_settings_read_continues_when_schedule_fails(tmp_path, monkeypatc
     def fail(_notes):
         raise OSError("起動できない")
 
+    monkeypatch.setattr(background_sync, "schedule_if_stale", _SCHEDULE_IF_STALE)
     monkeypatch.setattr(background_sync, "schedule", fail)
-    assert config_settings.shared_settings_path() is not None
+    assert config_settings.shared_settings_path(fetch_if_stale=True) is not None
     assert capsys.readouterr().err == ""
