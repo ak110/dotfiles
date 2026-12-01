@@ -4,6 +4,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -63,6 +64,14 @@ def _assert_removed(repo: pathlib.Path, trial: trial_registry.Trial) -> None:
         assert git_repository.run_git(repo, "show-ref", "--verify", "--quiet", trial.ref, check=False).returncode == 1
 
 
+def _wait_gone(owner: process_identity.ProcessIdentity) -> None:
+    # Windowsでは待機の完了後も、終了処理中のプロセスを短時間生存と判定することがある。  # pyfltr: allow-comment
+    deadline = time.monotonic() + 30
+    while owner.exists():
+        assert time.monotonic() < deadline, f"所有プロセスが終了しない: {owner}"
+        time.sleep(0.05)
+
+
 def _interrupt_after(monkeypatch: pytest.MonkeyPatch, verb: str) -> None:
     invoke = trial_worktree._git  # pylint: disable=protected-access
 
@@ -89,7 +98,8 @@ def test_interrupted_creation_recovers_only_the_unfinished_trial(repo, monkeypat
             assert not _retry()[0].removed
         finally:
             process.terminate()
-    assert owner is not None and not owner.exists()
+    assert owner is not None
+    _wait_gone(owner)
     assert _target() in trial_registry.protected_paths(paths.state_root())
     assert _retry() == [trial_worktree.Result(_target(), True)]
     assert not _target().exists()
@@ -109,6 +119,7 @@ def test_retry_does_not_remove_replacement_worktree_without_registration_proof(r
                     trial_worktree.create(repo, _target(), owner=identity)
         finally:
             owner.terminate()
+    _wait_gone(identity)
     git_repository.run_git(repo, "worktree", "unlock", str(_target()))
     git_repository.run_git(repo, "worktree", "remove", str(_target()))
     git_repository.run_git(repo, "worktree", "add", "--detach", str(_target()))
@@ -137,7 +148,7 @@ def test_incomplete_creation_retains_ref_until_child_releases_uncreated_path(rep
                     trial_worktree.create(repo, target, branch=True, hold=True, owner=identity)
         finally:
             owner.terminate()
-
+    _wait_gone(identity)
     refs = git_repository.git_output(repo, "for-each-ref", "--format=%(refname)", "refs/heads/atk-trial/")
     assert refs and not target.exists()
     with monkeypatch.context() as patch:
@@ -312,6 +323,7 @@ def test_owner_consumer_hold_and_external_use_each_protect(repo, scan_processes,
             assert trial.path.is_dir()
         finally:
             consumer.terminate()
+    _wait_gone(identity)
     with monkeypatch.context() as patch:
         patch.setattr(lane_activity, "_external_process_paths", scan_processes)
         with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], cwd=trial.path) as reader:
@@ -331,6 +343,7 @@ def test_explicit_hold_survives_owner_exit(repo):
             assert "所有" in trial_worktree.finish(trial.id, consumed=True).reason
         finally:
             owner.terminate()
+    _wait_gone(identity)
     assert "消費完了" in _retry()[0].reason
     assert trial_worktree.finish(trial.id, consumed=True).removed
     _assert_removed(repo, trial)
@@ -374,6 +387,7 @@ def test_discard_declared_at_creation_lets_retry_remove_changes_after_owner_exit
         for trial in (declared, undeclared):
             (trial.path / "note.txt").write_text("試験の出力", encoding="utf-8")
         owner.communicate(timeout=10)
+    _wait_gone(identity)
     results = {result.path: result for result in _retry()}
     assert results[declared.path].removed
     _assert_removed(repo, declared)
@@ -399,6 +413,7 @@ def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(re
         held = trial_worktree.create(repo, area / "held", owner=identity, hold=True)
         owners.append(identity)
         owner.communicate(timeout=10)
+    _wait_gone(identity)
     (area / sweep.OWNER_FILE).write_text(str(owners[0].pid), encoding="ascii")
 
     def age() -> None:
@@ -429,6 +444,8 @@ def test_sweep_retries_finished_trials_and_keeps_held_and_unrelated_worktrees(re
 
 def test_cli_creates_and_finishes_trial_owned_by_given_process(repo, capsys):
     with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
+        identity = process_identity.ProcessIdentity.of(owner.pid)
+        assert identity is not None
         target = _target("cli")
         with pytest.raises(SystemExit, match="0"):
             atk.main(["trial-worktree", "create", str(target), "--repo", str(repo), "--owner-pid", str(owner.pid)])
@@ -440,6 +457,7 @@ def test_cli_creates_and_finishes_trial_owned_by_given_process(repo, capsys):
         assert rejected.value.code == 1
         assert "所有プロセス" in json.loads(capsys.readouterr().out)["reason"]
         owner.communicate(timeout=10)
+    _wait_gone(identity)
     with pytest.raises(SystemExit) as finished:
         atk.main(["trial-worktree", "finish", created["id"], "--expected-path", str(target)])
     assert finished.value.code == 0
