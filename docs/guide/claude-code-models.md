@@ -77,8 +77,8 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 `atk config show`は通信をせず、現在値を一覧する。
 設定ファイルにある知らないキー（廃止したキーを含む）は、読み込み時に無視する。
 端末で `codex_fast_mode` が `auto` の場合、`atk config show` はこのホストでの最後の委譲起動時の速度、時刻、理由、判定の出所を標準エラーに表示する。
-`atk serve` の設定画面でも、選んだホストの起動時判定を現在の設定値と分けて表示する。
 記録がなければその旨を表示する。
+`atk serve` の設定画面は `codex_fast_mode` の設定値だけを表示する。
 自動判定は契約の取得に失敗すると再試行し、同じワークスペースと接続を確認できる短時間に限って直前の成功判定を使う。
 `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`の環境変数を設定すると保存値より優先する。
 保存済みのモデル候補は初期値を変えても書き換えない。
