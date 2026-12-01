@@ -305,12 +305,18 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
             for group in ("plans", "wis"):
                 for row in manifest[group]:
                     for index, argv in enumerate(row["commands"]):
+                        expanded = _lane_integration_input.expand(record, state.get("finalization_values"), argv)
+                        cwd = target
+                        if group == "plans":
+                            expanded, cwd = _lane_integration_input.plan_check_location(
+                                expanded, worktree, record["common_dir"]
+                            )
                         _lane_integration_input.integration_command(
                             record,
                             state,
                             f"{group}:{row['name']}:{index}",
-                            _lane_integration_input.expand(record, state.get("finalization_values"), argv),
-                            worktree if group == "plans" else target,
+                            expanded,
+                            cwd,
                             timeout=record["procedure_timeout"],
                         )
             if not manifest["plans"] and "wi-review-archive" not in state["completed"]:
