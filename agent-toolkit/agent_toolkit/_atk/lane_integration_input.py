@@ -73,8 +73,6 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
             raise ValueError("各操作は空でない文字列のargv配列で指定する")
     expected = set(_lane_records.selection_state(record)["lane_wis"])
     names = {row["name"] for row in manifest["wis"]}
-    if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
-        raise ValueError("manifestのWI集合が選定の今回のレーン集合と一致しない")
     if "processed_wis" in manifest:
         processed = manifest["processed_wis"]
         if (
@@ -83,6 +81,10 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
             or len(processed) != len(set(processed))
         ):
             raise ValueError("processed_wisはmanifestのwisに含まれるWI名だけを重複なしの配列で指定する")
+    manifest = _restore_finalization_wis(record, manifest, names, expected)
+    names = {row["name"] for row in manifest["wis"]}
+    if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
+        raise ValueError("manifestのWI集合が選定の今回のレーン集合と一致しない")
     if "lane_started_at" in manifest:
         check_lane_started_before_now(lane_started_at(manifest["lane_started_at"]))
     finalization = [value for name in ("plans", "wis") for row in manifest[name] for argv in row["commands"] for value in argv]
@@ -106,6 +108,32 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
     return manifest
 
 
+def _restore_finalization_wis(
+    record: dict[str, typing.Any], manifest: dict[str, typing.Any], names: set[str], expected: set[str]
+) -> dict[str, typing.Any]:
+    integration = record.get("integration") or {}
+    if integration.get("phase") not in {"git-integrated", "finalized"}:
+        return manifest
+    old = integration["input"]["manifest"]
+    old_rows = {row["name"]: row for row in old["wis"]}
+    new_rows = {row["name"]: row for row in manifest["wis"]}
+    processed = set(processed_wis(old))
+    if set(processed_wis(manifest)) != processed:
+        return manifest
+    retained = finalization_wis(old)
+    if any(new_rows.get(name) != old_rows[name] for name in retained):
+        return manifest
+    added = names - old_rows.keys()
+    if not added <= expected or any(new_rows[name]["commands"] for name in names - retained):
+        return manifest
+    restored = {**manifest, "wis": old["wis"]}
+    if "processed_wis" in old:
+        restored["processed_wis"] = old["processed_wis"]
+    else:
+        restored.pop("processed_wis", None)
+    return restored
+
+
 def _continues_frozen_wis(
     args: argparse.Namespace,
     record: dict[str, typing.Any],
@@ -126,7 +154,18 @@ def _continues_frozen_wis(
     ):
         return False
     frozen = identity["manifest"]["wis"]
-    return {row["name"] for row in frozen} == names <= expected
+    affected = finalization_wis(identity["manifest"])
+    return {row["name"] for row in frozen} == names and affected <= expected
+
+
+def finalization_wis(manifest: dict[str, typing.Any]) -> set[str]:
+    return set(processed_wis(manifest)) | {row["name"] for row in manifest["wis"] if row["commands"]}
+
+
+def check_finalization_ownership(record: dict[str, typing.Any], manifest: dict[str, typing.Any]) -> None:
+    expected = set(_lane_records.selection_state(record)["lane_wis"])
+    if missing := finalization_wis(manifest) - expected:
+        raise ValueError(f"今回最終化するWIが選定のレーンに属さない: {sorted(missing)}")
 
 
 REFERENCE = re.compile(r"\{\{([^{}]*)\}\}")
@@ -219,7 +258,13 @@ def integration_command(
         return
     is_verification = key.startswith("verification-")
     require_slot = is_verification if shared_slot is None else shared_slot
-    observed, code, failure = run_command.execute(argv, cwd, timeout, verification=require_slot, capture_inputs=is_verification)
+    observed, code, failure = run_command.execute(
+        argv,
+        cwd,
+        timeout,
+        verification=require_slot,
+        capture_inputs=is_verification and not run_command.is_git_diff_check(argv),
+    )
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed
     if code == 0:
@@ -261,11 +306,14 @@ def verify(
 
     for index, invocation in enumerate(argvs):
         argv, shared_slot = invocation if isinstance(invocation, tuple) else (invocation, True)
+        git_diff_check = run_command.is_git_diff_check(argv)
         key = f"{prefix}-{index}"
-        sources = [*state["input"]["manifest"].get("verification_records", [])]
-        previous = state.get("results", {}).get(key, {}).get("record_path")
-        if previous:
-            sources.append(previous)
+        sources = []
+        if not git_diff_check:
+            sources.extend(state["input"]["manifest"].get("verification_records", []))
+            previous = state.get("results", {}).get(key, {}).get("record_path")
+            if previous:
+                sources.append(previous)
         for source in sources:
             observed = run_command.reusable_success(pathlib.Path(source), argv, cwd)
             if observed is not None:
@@ -285,7 +333,7 @@ def verify(
                 argv,
                 cwd,
                 timeout=state["input"]["manifest"].get("verification_timeout"),
-                shared_slot=shared_slot,
+                shared_slot=shared_slot and not git_diff_check,
             )
 
 
@@ -306,7 +354,9 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
             "最終化入力の補完はmerge後の検証済み状態かGit統合済みの工程で行う。"
             f"現在の工程は{state['phase']}のため、--amend-finalizationを外して同じ入力で再実行する"
         )
-    if any(previous[key] != identity[key] for key in ("reviewed_head", "target", "branch", "no_merge")):
+    if any(
+        previous.get(key) != identity.get(key) for key in ("reviewed_head", "target", "branch", "no_merge", "candidate_record")
+    ):
         raise ValueError(
             "最終化入力の補完ではレビューHEADと統合先を変更しない。変更する場合はGit統合前に--restart-reviewで再開し、"
             "Git統合後は前回と同じレビューHEADと統合先を指定する"
@@ -314,6 +364,8 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
     old, new = previous["manifest"], identity["manifest"]
     if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
+    if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
+        raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
     if any(old.get(key) != new.get(key) for key in ("verification", "verification_timeout", "lane_started_at")):
         raise ValueError(
             "最終化入力の補完では検証・レーン開始時刻を変更しない。"

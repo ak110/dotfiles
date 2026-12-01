@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -530,6 +531,15 @@ def _execute(
     return metadata, wrapper_exit_code, failure
 
 
+def is_git_diff_check(argv: list[str]) -> bool:
+    # この組み込みGit検査だけを枠外にする。任意の引数・ラッパーは通常の検証として扱う。  pyfltr: allow-comment
+    return (
+        argv[:3] == ["git", "diff", "--check"]
+        and len(argv) <= 5
+        and all(value == "HEAD" or re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", value) for value in argv[3:])
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="検証を実行し、終了状態と出力の保存先をJSONで返す。")
     parser.add_argument("--timeout", type=float, default=600, help="実行枠を取得した後の時間上限（秒）。")
@@ -540,13 +550,14 @@ def main() -> int:
     if not argv or not 0 < args.timeout <= sys.float_info.max:
         parser.error("時間上限は正の有限の秒数とし、-- の後に実行するargvを指定する")
     cwd = pathlib.Path.cwd()
-    if args.reuse is not None:
+    needs_slot = not is_git_diff_check(argv)
+    if needs_slot and args.reuse is not None:
         path = args.reuse.resolve()
         saved = reusable_success(path, argv, cwd)
         if saved is not None:
             _print_result(saved, reused_from=path)
             return 0
-    observed, code, _failure = execute(argv, cwd, args.timeout, verification=True)
+    observed, code, _failure = execute(argv, cwd, args.timeout, verification=needs_slot, capture_inputs=needs_slot)
     _print_result(observed)
     return code
 

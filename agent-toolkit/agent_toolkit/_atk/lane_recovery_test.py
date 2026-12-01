@@ -615,3 +615,18 @@ def test_retired_lane_compares_fixed_generated_output(tmp_path, monkeypatch, cap
         assert output.read_bytes() == (b"generated\nmanual\n" if state == "edited" else b"generated\n")
         if state == "unrecorded":
             assert unknown.read_bytes() == b"manual\n"
+
+
+@pytest.mark.cpu_limit(2.0, reason="旧所有記録が主作業ツリーを指すと回復前に保護する。")
+def test_recover_keeps_main_worktree_even_when_record_points_to_it(tmp_path, monkeypatch, capsys):
+    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    _legacy(record)
+    path = pathlib.Path(record["record_path"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored.update(worktree=str(repo), branch="main")
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    before = path.read_bytes()
+    code, result, stderr = _invoke(capsys, "recover", "--session-id", "lane-test-session")
+    assert code == 1 and "主・呼出元・統合先" in result["retained"][0]["reason"], stderr
+    assert path.read_bytes() == before
+    assert git_repository.git_output(repo, "symbolic-ref", "--short", "HEAD") == "main"

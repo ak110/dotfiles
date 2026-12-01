@@ -53,7 +53,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
     ],
 )
 async def test_role_reply_after_role_model_change(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, phase: str) -> None:
-    role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "session-termination.subagent.md")
+    role = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, "publication.subagent.md")
     assert role is not None
     allowed = phase in {"registry-explicit", "explicit", "unchanged", "effort-changed", "registry-effort-changed"}
     monkeypatch.setenv(

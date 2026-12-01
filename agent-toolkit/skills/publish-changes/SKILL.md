@@ -74,8 +74,8 @@ process-wi（`single-lane`を含む）では、process-wiが定める自律モ�
 
 ### push前
 
-常駐の公開（process-loopの統括が巡回を続けながら行う公開）では、バージョン・生成物を通常のレーンで検証・統合した後、その時点のベースブランチを通常どおりpushする。
-公開担当は主作業ツリーを変更せず、pushしたcommitのCIをバックグラウンドで確認する。
+常駐の公開（process-loopの統括が巡回を続けながら行う公開）では、公開担当が本書「バージョンと生成物」を自分の準備用worktreeで行い、`atk lane integrate`で統合した後に、その時点のベースブランチを通常どおりpushする。
+公開担当は主作業ツリーをこの統合でだけ更新し、pushしたcommitのCIをバックグラウンドで確認する。
 公開中も選定・レーンの作成・直列統合を続け、push後の統合・CI修正は次のpushに入れる。
 
 1. 候補branch、作業branch、履歴を書き換えるpushを含む全てのpushの前に、commit-changesの本文と本書を読み、適用してからpushする。

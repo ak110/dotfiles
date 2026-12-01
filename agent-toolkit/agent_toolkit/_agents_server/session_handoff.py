@@ -3,13 +3,14 @@ from __future__ import annotations
 import datetime
 import json
 import pathlib
+import re
 import shlex
 import stat
 import subprocess
 import sys
 from typing import Any
 
-from agent_toolkit._agents_server import backends, handoff_next_action, plugin_root, record_paths
+from agent_toolkit._agents_server import backends, handoff_next_action, lane_naming, plugin_root, record_paths
 from agent_toolkit._agents_server.state import SessionResumeState, SessionState
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import delegated_session, plugin_environment, process_tree, runtime_environment
@@ -287,3 +288,12 @@ def compose_prompt(
     lines += ["コマンドを実行できない後任は、次の記録ファイルを必要な範囲で読む。"]
     lines.extend(str(path.resolve()) for path in records)
     return "\n".join(lines)
+
+
+_LANE_LABEL = re.compile(r"lane-[0-9]{2}-(?P<role>.+)")
+
+
+def successor_label(cwd: str, previous: str | None) -> str | None:
+    matched = _LANE_LABEL.fullmatch(previous or "")
+    record = lane_naming.lane_record(cwd) if matched is not None else None
+    return lane_naming.label(record, matched["role"]) if matched is not None and record is not None else previous

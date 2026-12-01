@@ -77,6 +77,8 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
    ローカルの全体検証を追加せず、全体はpublish-changesの「検証とCI」へ渡す。
 3. 成功した候補を、代表レーンのmanifestと`atk lane integrate`の既存の排他で一括してfast-forwardする。
    ベースが進んだ場合は最新のベースで候補と影響範囲を見直し、変わった入力の証拠だけを取り直す。
+   代表レーン以外の作業ツリーで組んだ候補は、統括の承認を得て`--candidate-record`で候補の所有登録を渡す。
+   候補の所有登録は同じ所有sessionが`atk lane create`で作った登録とする（`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」手順4）。
    他のレーンは、原HEADが取り込まれたことを確かめ、自分の専用worktreeも成功した同じ候補へfast-forwardする。
    共通の成功証拠をmanifestの空の`verification`に対応付け、同じCLIで各自の計画・WI・選定を最終化する。
    合成候補の内容を変えず、変更範囲の検証を繰り返さない（リポジトリ固有の必須の受理操作は保つ）。
@@ -194,12 +196,14 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
    2. `変更したエージェント向け文書`のうち、現在の担当に関係する既読の文書、残る工程で読む文書、役割や継続中の工程の契約を変える文書を、統合先worktreeから読み直して以後の判断と公開工程へ適用する。
       未配布の採用版は、work-contractの「記録する内容」「更新する時点」に従う。
    3. 変更した文書に`<役割名>.parent.md`かその`起動対象:`の`<役割名>.subagent.md`があれば、両方を同じplugin rootから採用する。
-      統合済みworktreeのplugin rootに全ての起動対象が実在し、delegateの「`<役割名>.parent.md`を持つ委譲の起動」の起動契約に合う場合だけそのplugin rootへ移り、それ以外は起動開始時のplugin rootを使い続ける。
+      統合済みworktreeのplugin rootに全ての起動対象が実在し、`agent-toolkit:delegate/references/delegation-launch.md`「`<役割名>.parent.md`を持つ委譲の起動」の起動契約に合う場合だけ、そのplugin rootへ移る。
+      それ以外は起動開始時のplugin rootを使い続ける。
    4. 最後の独立したレビューの後に統合中に加わった変更（merge後の検証失敗の是正など）は、変更後のHEADで成功した直接影響範囲の検証と照らし合わせる。
       再レビューを省いた変更では、変えた定義・文言・構成の変更前の値から利用側を自分でたどり、提出された検証範囲と比べる（契約の変更が無ければ繰り返さない）。
 8. 受領を確定する前に、自分の既存の作業記録（引き継ぎ記録、進捗記録、作業契約）から、このレーンかそのWIに関係する未処置の中継（例: 成果物の所在を別のレーンへ伝える）と後続の条件（例: 公開後の観測の再開条件）を探し、ここで実施するか、担当と再開条件を記録してから確定する。
 9. 受領条件か意味確認が成り立たなければ、観測値を同じthreadへ返して是正を求める。
-10. 受領を確定し、消費する工程を終えたら`atk lane delete`でレーンの資源を回収する（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」）。
+10. 受領を確定し、消費する工程を終えたら、他のレーンの終了を待たずにそのレーンの資源を回収する。
+    回収は`atk lane delete --lane <レーン識別子>`で行う（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」）。
     公開工程へは、`agent-toolkit:process-wi/references/process-wi-publishing.md`冒頭の開始条件が成り立ってから進む（再送と是正のレーンも同じ）。
 
 返す報告に含める項目: 受領した返却と判定（差し戻しと理由を含む）、送った継続の指示、保存したUWI、統合結果（`phase: finalized`と統合後のHEAD）、手順8の中継と後続の条件の処置、未達と再開先。

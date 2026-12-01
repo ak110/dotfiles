@@ -13,6 +13,7 @@
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
 | `--collect-only`のpytest | 使わない |
+| `atk run-script verify-command`（`agent-toolkit:verify-changes/SKILL.md`「pyfltrの起動形」）と統合の検証の`git diff --check`（引数がHEADか完全OIDだけの形） | 使わない |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
@@ -37,7 +38,7 @@ exit "$rc"
 `.out`の`header`にある`run_id`で必要に応じて同じ実行のアーカイブを照会する。
 
 方式や性能を比べるための全量計測（全ファイルのPylintを方式ごとに比べる実行など）は、変更の受入に必要な検証と分けて扱う。
-まず既存の実行記録の再利用と代表対象での比較を選び、全量でしか判断できない比較だけを、自分の巡回の必須検証と重ならない時間帯に置き、比較を繰り返す場合はその時間帯で直列に実行する。
+まず既存の実行記録の再利用と代表対象での比較を選び、全量でしか判断できない比較だけを、自分が担当するWI処理の必須検証と重ならない時間帯に置き、比較を繰り返す場合はその時間帯で直列に実行する。
 受入に必要な検証は直列化せず、枠の数・検査対象・成否条件は変えない。
 
 1. 対象を`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」で確定する。

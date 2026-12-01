@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import pathlib
 import subprocess
@@ -11,7 +12,7 @@ import typing
 
 import selection_contract
 import yaml
-from agent_toolkit._atk import lane_records
+from agent_toolkit._atk import lane_integration_input, lane_records
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import selection as _selection
@@ -60,7 +61,14 @@ from check_selection_norms import (
     load_target_seconds,
 )
 from check_selection_paths import clear_caches, reflected_paths
-from check_selection_state import _handoff_observations, _mark_integrated, _output_contents, _resolve_work_dir, _save_selection
+from check_selection_state import (
+    _handoff_observations,
+    _mark_integrated,
+    _observation_record_paths,
+    _output_contents,
+    _resolve_work_dir,
+    _save_selection,
+)
 from check_selection_verify import _guide_rerecord, check, summary_lines
 from selection_merge import (
     TemporaryLaneCollisionError,
@@ -74,6 +82,25 @@ from selection_merge import (
 )
 
 _NEXT_RERUN = "直した後に同じコマンドで確かめる"
+
+
+def _lock_transfer(locks: contextlib.ExitStack, output: pathlib.Path, name: str, source: str, destination: str) -> None:
+    for path in sorted(_observation_record_paths(output, {source, destination}, None)):
+        locks.enter_context(lane_records.lane_locked(path, blocking=False))
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            record.get("record_path") != str(path)
+            or record.get("session_id") != path.parent.name
+            or record.get("lane") != path.stem
+            or record.get("selection_file") != str(output.resolve())
+            or lane_records.recovered(record)
+        ):
+            raise ValueError(f"移管元または移管先の所有登録が変わった: {path}")
+        state = record.get("integration")
+        if record["lane"] == source and state and state["phase"] != "finalized":
+            manifest = (state.get("input") or {}).get("manifest")
+            if manifest is None or name in lane_integration_input.finalization_wis(manifest):
+                raise ValueError(f"{name}: 元レーンの統合途中の処置対象は移管できない")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -100,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--transfer-wi",
         metavar="WI",
-        help="追加済みで未着手のWIを別の既存レーンへ移す。--to-lane・--lane-cost-updates・--outputと組で指定",
+        help="未着手のWIを別の既存レーンへ移す。--to-lane・--output、旧形式では--lane-cost-updatesも指定",
     )
     parser.add_argument("--to-lane", metavar="LANE", help="--transfer-wiの移管先の既存レーン")
     parser.add_argument("--new-plan", action="store_true", help="要求変更による再開。--reopen-wiの対象だけ再開位置をなしへ戻す")
@@ -347,13 +374,20 @@ def main(argv: list[str] | None = None) -> int:
                 raise InputError(
                     str(error), next_action="保存済み選定の元WI名と所属を確認して同じ再開操作を実行する"
                 ) from error
+        transfer_source = None
         if args.transfer_wi is not None:
             assert args.to_lane is not None
             try:
                 updates = json.loads(args.lane_cost_updates.read_text(encoding="utf-8")) if args.lane_cost_updates else None
-                selection = transfer_wi(selection, args.transfer_wi, args.to_lane, updates)
-                if _selection.LANE_ORDER_KEY in selection:
-                    validate_compact_transfer(work_dir, selection, args.transfer_wi)
+                previous = selection
+                selection = transfer_wi(previous, args.transfer_wi, args.to_lane, updates)
+                before = typing.cast(list[dict[str, object]], _selection.decisions(previous))
+                transfer_source = str(
+                    next(item[_selection.LANE_KEY] for item in before if item[_selection.WI_KEY] == args.transfer_wi)
+                )
+                validate_compact_transfer(work_dir, selection, args.transfer_wi)
+                if _selection.LANE_ORDER_KEY in selection and args.to_lane in _selection.integrated_lanes(previous):
+                    compact_resumption_count(work_dir, previous, selection, [args.transfer_wi])
             except (OSError, UnicodeError, ValueError) as error:
                 raise InputError(
                     str(error),
@@ -505,13 +539,17 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 raise OSError("書込対象の追加入力YAMLを保存先に指定できない")
             freeze_overlap_pairs(selection)
-            _save_selection(
-                args.output,
-                original_output,
-                selection,
-                observation_lanes=observation_lanes,
-                lane_session_id=args.lane_session_id,
-            )
+            with contextlib.ExitStack() as locks:
+                if transfer_source is not None:
+                    assert args.transfer_wi is not None and args.to_lane is not None
+                    _lock_transfer(locks, args.output, args.transfer_wi, transfer_source, args.to_lane)
+                _save_selection(
+                    args.output,
+                    original_output,
+                    selection,
+                    observation_lanes=observation_lanes,
+                    lane_session_id=args.lane_session_id,
+                )
         except (OSError, ValueError) as error:
             _next_action.report(str(error), next_action="保存先を確認して同じ統合操作を再実行する")
             return 2

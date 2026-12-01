@@ -74,7 +74,7 @@ def _observed_input_lines(task_name: str, root: pathlib.Path, *, rereview: bool 
             "AWI終了区分: 20260101-000000-001.md=adopt",
             '書込担当一覧: ["root-session", "lane-session"]',
         ]
-    if task_name == "session-termination.subagent.md":
+    if task_name == "publication.subagent.md":
         return [
             "bump種別: bump不要",
             handoff,

@@ -16,6 +16,7 @@ import yaml
 from agent_toolkit._atk.wi.add_validation import warn_cause_analysis_format
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import next_action as _next_action
+from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan import structure
 from agent_toolkit._plan.structure.parsing import is_awi_plan, is_wi_list_plan
 from check_plan_file_common import _ClassifiedWarning
@@ -200,8 +201,8 @@ def check(
     if prior_plans and selection_file is None and not expected_wi:
         raise ValueError("先行計画は選定結果の出力先ファイルとレーン識別子とともに指定する")
     if selection_file is not None and lane is not None:
-        if not selection_file.is_absolute() or re.fullmatch(r"lane-\d{2}", lane) is None:
-            raise ValueError("選定結果の出力先ファイルは絶対パス、レーン識別子はlane-NN形式で指定する")
+        if not selection_file.is_absolute() or _selection.LANE_ID.fullmatch(lane) is None:
+            raise ValueError("選定結果の出力先ファイルは絶対パス、レーン識別子はlane-NNかlane-<先頭WIのID>で指定する")
         if plan_path in prior_plans or len(prior_plans) != len(set(prior_plans)):
             raise ValueError("追加計画と先行計画に同じファイルを重複指定できない")
         errors.extend(_check_lane_selection(((None, text),), selection_file, lane, prior_plans, work_dir, added_wi))
@@ -279,8 +280,8 @@ def check_plan_set(
         if not any(relative in text for text in searchable)
     )
     if selection_file is not None and lane is not None:
-        if not selection_file.is_absolute() or re.fullmatch(r"lane-\d{2}", lane) is None:
-            raise ValueError("選定結果の出力先ファイルは絶対パス、レーン識別子はlane-NN形式で指定する")
+        if not selection_file.is_absolute() or _selection.LANE_ID.fullmatch(lane) is None:
+            raise ValueError("選定結果の出力先ファイルは絶対パス、レーン識別子はlane-NNかlane-<先頭WIのID>で指定する")
         errors.extend(_check_lane_selection(tuple(texts), selection_file, lane, prior_plans, work_dir, added_wi))
     if expected_wi:
         errors.extend(_check_wi_selection(tuple(texts), expected_wi, "期待WI集合", prior_plans, work_dir))
@@ -345,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
         help="計画メタ情報の`対象リポジトリ`と一致するかを確かめるGit作業ツリーのパス（省略すると現在のディレクトリを使う）",
     )
     parser.add_argument("--selection-file", type=pathlib.Path, metavar="PATH", help="メインが保存した選定結果の絶対パス")
-    parser.add_argument("--lane", help="選定結果内のlane-NN形式のレーン識別子")
+    parser.add_argument("--lane", help="選定結果内のレーン識別子（lane-NNかlane-<先頭WIのID>）")
     parser.add_argument(
         "--expected-wi",
         action="append",
@@ -421,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
             f"計画を確認するための入力を読み込めない: {error}",
             next_action=(
                 "位置引数と`--prior-plan`へ実在するUTF-8の一覧の絶対パスを、"
-                "`--selection-file`へメインが保存したYAMLの絶対パスを、`--lane`へ`lane-NN`形式の識別子を渡して再実行する"
+                "`--selection-file`へメインが保存したYAMLの絶対パスを、`--lane`へ選定のレーン識別子を渡して再実行する"
             ),
         )
         return 2

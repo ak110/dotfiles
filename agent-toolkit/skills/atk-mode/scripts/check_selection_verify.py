@@ -187,6 +187,7 @@ def check(
         errors.extend(
             _check_estimate_records(selection, costs, load_target_seconds(work_dir), validate_execution=validate_execution)
         )
+    if _selection.INITIAL_ALLOCATION_KEY in selection:
         errors.extend(selection_contract.allocation_errors(selection))
         errors.extend(_check_allocation_sources(selection, private_notes))
     return errors

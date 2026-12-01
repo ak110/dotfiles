@@ -58,7 +58,7 @@ AWIの登録・採用や統合は効果の証拠とせず、別要因による�
 
 ## 所要分析の基準値
 
-`agent-toolkit:review-session/references/review-session-cost.md`が巡回の比較で読む、目標を達成できていた時期の基準値である。
+`agent-toolkit:review-session/references/review-session-cost.md`が「WI処理の区間の比較」で読む、目標を達成できていた時期の基準値である。
 基準の時期は2026年9月下旬とする（巡回がレーン数によらず3時間以内に終わっていた時期）。
 Claude Codeのセッション記録は10月29日より前が残っていないため、Codexの担当の記録（`~/.codex/sessions/2026/`）と計画ファイルの進捗ログ（`private-notes/plans/2026/`）から求めた。
 新しい実行は既存の引き継ぎと、実行・統合・公開の記録を参照する。
