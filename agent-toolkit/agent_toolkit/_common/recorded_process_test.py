@@ -144,6 +144,7 @@ def test_recorded_target_with_reused_pid_is_not_signalled(tmp_path: pathlib.Path
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="親が回収しないzombieはPOSIXの状態")
+@pytest.mark.timeout(20)
 def test_unreaped_direct_child_blocks_stop_until_reaped(tmp_path: pathlib.Path) -> None:
     # 親の終了による孤児の回収はPID 1に依存し、--init無しのコンテナー（PID 1がtail）では回収されない。
     # 回収の時機を実行環境から切り離すため、親自身が標準入力の合図で子を待機して回収する。
