@@ -62,7 +62,7 @@ test("猶予後終了は最大使用窓の解除後へ単一予約を更新し�
     { kind: "seven_day", percentUsed: 101, resetsAt: "1970-01-01T00:00:02Z" },
     { kind: "spend_limit", percentUsed: 200, resetsAt: "1970-01-01T00:00:09Z" },
   ];
-  const { clock, prompts, statuses } = await engine($, on, windows);
+  const { clock, prompts, statuses } = await engine($, on, windows, { TZ: "Asia/Tokyo" });
   await $.turn.complete(TURN);
   await $.turn.complete(TURN);
   await clock.advance(2000);
@@ -77,7 +77,7 @@ test("猶予後終了は最大使用窓の解除後へ単一予約を更新し�
   const document: string = JSON.parse(reads[0]![1]!);
   expect(document).toMatch(/^(?:\/|[A-Za-z]:[\\/]|\\\\)/);
   expect(document.endsWith("/skills/report-to-user/references/usage-limit.md")).toBe(true);
-  expect(statuses[0]).toMatch("1970-01-01T00:00:02.001Z");
+  expect(statuses[0]).toBe("利用上限の解除後に再開予定: 1970-01-01 09:00");
   expect(statuses.at(-1)).toBe(undefined);
   await clock.advance(10_000);
   expect(prompts.length).toBe(1);

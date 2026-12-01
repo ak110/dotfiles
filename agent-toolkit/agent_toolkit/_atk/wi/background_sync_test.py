@@ -2,6 +2,7 @@ import concurrent.futures
 import datetime
 import pathlib
 import queue
+import re
 import subprocess
 import threading
 
@@ -188,6 +189,7 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     assert background_sync.finish_local_save(notes, 0, skip=True) == 3
     warning = capsys.readouterr().err
     assert ("手動回復が必要" if state == "recovery-required" else "通信または同期に失敗") in warning
+    assert re.search(r"、\d{4}-\d\d-\d\d \d\d:\d\d）", warning), warning
     background_sync.prepare_read(notes, skip=True, force=False)
     assert "以前の診断" in capsys.readouterr().err
     background_sync.prepare_read(notes, skip=False, force=True)

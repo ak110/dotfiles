@@ -1,5 +1,6 @@
 # 規範の層と置き場所の地図
 
+規範を必要な担当が必要な時点で読める層へ置き、届かない規範や不要な常時読込を作らないようにする。
 dotfilesの規範を追記・新設・移動する担当は、読み手と読む時点に合う層を本書から選ぶ。
 選び方は `agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」を使う。
 実際に届く起動区分は `agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」で確かめる。

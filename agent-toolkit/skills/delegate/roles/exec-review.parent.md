@@ -64,7 +64,7 @@
 - `review_contract`を生成する時は`agent-toolkit:exec-review/references/review-contract.md`を読む。
 - レビュー指摘管理表のパス・保存・操作は`agent-toolkit:exec-review/references/review-record-table.md`にある。
 - 指摘を自分で直す時は`agent-toolkit:exec-review/references/review-fix.md`を使う。
-- 収束の後の統合は`agent-toolkit:process-wi/references/lane-receipt.md`とlane-integrationの役割文書にある。
+- 収束の後の統合は`agent-toolkit:process-wi/references/lane-receipt.md`「統合の指示と受領」に従う。
 
 <!-- return-contract:exec-review:start -->
 <!-- 生成元: skills/delegate/roles/exec-review.subagent.md「出力」。手動編集しない。 -->
@@ -72,7 +72,6 @@
 
 以下の本文返却に加え、同じ担当が正式原本を保存して所在だけを返す方式を選べる。
 正式原本には必須の固定行と必要な全条件判定行を記載する。
-保存後に全文を読み戻し、HEAD・round・管理表・読者の全対象・条件番号と根拠が判定結果と一致することを確かめ、不足は返却前に同じ原本へ補う。
 検収済み原本を使う返却通知は次の2行だけとし、同じ原本をパスで引き渡す。
 
 ```text

@@ -1,6 +1,7 @@
 # AGENTS.md: dotfiles
 
 dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなCLIと、Claude Code・Codexで共有するプラグインを提供する。
+本書は、このリポジトリで作業する担当が使う規範とスキルを選び、配布先のユーザー環境を壊さずに変更を届けるための入口である。
 使い方だけを尋ねられたら案内して終える。
 作業を求められたら、品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
 

@@ -1,5 +1,7 @@
 # dotfilesの検証で使う値：agent-doc-tone
 
+`agent-doc-tone`の警告を受けた担当が対象と閾値を確かめ、エージェント向け文書の語調を規範に合わせて直せるようにする。
+
 ## agent-doc-tone
 
 - `agent-doc-tone`は`make test`とcommit時のpre-commit（stageした対象ファイル）で動き、単独では`uv run --frozen pyfltr run --commands=agent-doc-tone`で実行する。

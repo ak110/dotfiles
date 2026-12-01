@@ -24,7 +24,7 @@ from agent_toolkit._atk.wi import process_loop_control as _control
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_identity as startup_identity
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
-from agent_toolkit._common import antigravity_cli, process_tree, service_distribution, skill_modes
+from agent_toolkit._common import antigravity_cli, display_time, process_tree, service_distribution, skill_modes
 from agent_toolkit._common import automated_prompt as _automated_prompt
 from agent_toolkit._common import claude_connection as _claude_settings
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
@@ -376,7 +376,8 @@ def _run_process_session(
                     "session_usage_limit", session_id=limited.session_id, limit_type="seven_day", resets_at=resets_at
                 )
                 print(
-                    f"Claude Codeの週間利用上限（seven_day）。解除予定: {resets_at}。"
+                    "Claude Codeの週間利用上限（seven_day）。"
+                    f"解除予定: {display_time.format_display_time(limited.limit.resets_at)}。"
                     f"解除後は atk wi process-loop resume {limited.session_id} で再開を予約し、"
                     "巡回が停止中なら atk wi process-loop で起動してください。",
                     file=sys.stderr,

@@ -85,6 +85,9 @@ engineと起動形ごとに挙動が異なり、本文だけでは取り違え�
    `atk serve versions --published <そのホスト向け公開OID>` で共有サービスと公開版の一致を確かめる。
    CLIが選ぶ隔離領域は共有側の更新では置き換わらず、実際のMCPの接続先はCLIの表示からは分からない。
    反映結果、導入済みのバージョンと統括のMCP接続を別に確かめ、同じ会話で続ける。
+   反映後に`agents_server`のMCPツールが失敗しても管理サービスが応答する間は、`atk agents`の`start`・`send-message`・`kill`・`stop`（引数は`--schema`）でレーンの操作を続ける。
+   応答しなければ`agent-toolkit:delegate/references/delegation-wait-anomalies.md`「管理サービスへの操作が応答しない場合」に従う。
+   再接続は、Claude Codeではmodの`mcp__agent-toolkit__reconnect_mcp`があれば自分で行い、無ければユーザーへ`/mcp`を案内する。
    30分点検での交代の判定は、process-wiのall-reposの「統括の交代」に従う。
    運用対象と未導入の区別、再起動、確認操作はdotfilesの `docs/development/operations-services.md` に従う。
    一致しないか証拠が得られなければ未完了の段階へ戻る。

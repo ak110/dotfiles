@@ -55,6 +55,7 @@ lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import (
     delegated_session,
     diagnostic_process,
+    display_time,
     markdown_headings,
     plugin_environment,
     private_notes,
@@ -808,11 +809,8 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
             if time.time() < old["usage_resume_at"]:
                 session_review.launch_result()
                 if manual:
-                    resume_at = datetime.datetime.fromtimestamp(old["usage_resume_at"], datetime.UTC).isoformat(
-                        timespec="seconds"
-                    )
                     print(
-                        f"利用上限の解除待ち: {resume_at}。"
+                        f"利用上限の解除待ち: {display_time.format_display_time(old['usage_resume_at'])}。"
                         f"明示的に試す場合は `atk run-skill --resume {old['run_id']}` を実行してください。",
                         file=sys.stderr,
                     )

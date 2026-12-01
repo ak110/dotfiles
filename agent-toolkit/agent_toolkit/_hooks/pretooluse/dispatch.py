@@ -336,6 +336,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
                 warnings.append(reminder)
             if timing := clock_claims.warning([message], payload, skip_masked=True):
                 warnings.append(timing)
+            if notation := clock_claims.notation_warning([message]):
+                warnings.append(notation)
             if warning := warning_for_texts((message,), session_id, event_id=payload.get("tool_use_id")):
                 warnings.append(warning)
         return Decision(allow=True, notices=tuple(warnings), updated_input=hydrated)

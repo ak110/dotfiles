@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 import filelock
 
-from agent_toolkit._common import atomic_file, state_paths
+from agent_toolkit._common import atomic_file, display_time, state_paths
 
 _LOG = logging.getLogger(__name__)
 
@@ -322,7 +322,7 @@ def _account_observation(
         return None, workspace, None
     for plans, end in active:
         if plan in plans:
-            return FastTier("priority", f"planType={plan}、提供終端={end.isoformat()}"), workspace, end
+            return FastTier("priority", f"planType={plan}、提供終端={display_time.format_display_time(end)}"), workspace, end
     return FastTier("default", f"planType={plan}は提供対象外"), workspace, min(end for _, end in active)
 
 

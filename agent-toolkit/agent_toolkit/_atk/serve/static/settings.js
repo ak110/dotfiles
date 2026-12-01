@@ -1,5 +1,5 @@
 import {readFailure} from "./common.js";
-import {BASE_PATH, recordUpdateSuccess, setUpdateError, setDisplayedReadError, recoverRead} from "./common.js";
+import {BASE_PATH, formatDisplayTime, recordUpdateSuccess, setUpdateError, setDisplayedReadError, recoverRead} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {createSettingsView, savedSettingMessage, settingName} from "./settings_view.js";
 
@@ -23,11 +23,6 @@ function inSharedScope(node) {
 }
 const comparison = document.getElementById("settings-comparison");
 const search = document.getElementById("settings-search");
-function formatLocalMinute(instant) {
-  if (!instant) return "";
-  const date = new Date(instant);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
 
 let localData;
 const navigation = document.getElementById("settings-nav");
@@ -429,7 +424,7 @@ function renderFastStart(data, failed = false) {
   let result;
   let detail;
   if (known) {
-    const minute = Number.isFinite(Date.parse(start.at)) ? formatLocalMinute(start.at).replace("T", " ") : "";
+    const minute = Number.isFinite(Date.parse(start.at)) ? formatDisplayTime(start.at) : "";
     if (start.source === "今回確認") {
       result = start.speed;
       detail = [minute, start.reason].filter(Boolean).join("、");

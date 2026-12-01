@@ -178,9 +178,9 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
         await playwright.async_api.expect(badge).to_have_text("再開待ち")
         assert await badge.count() == 1
         assert await badge.evaluate(style) == await normal.evaluate(style)
-        await playwright.async_api.expect(badge).to_have_attribute("title", "解除日時: 2099/01/02 09:00 JST")
+        await playwright.async_api.expect(badge).to_have_attribute("title", "解除日時: 2099-01-02 09:00")
         assert "再開待ち" in (await row.get_attribute("aria-label") or "").split("、")
-        await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("解除日時: 2099/01/02 09:00 JST"))
+        await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("解除日時: 2099-01-02 09:00"))
     question = page.locator('.entry-select[data-key="question.md"]')
     await playwright.async_api.expect(question.locator(".state-badge")).to_have_text("inbox")
     assert await question.locator(".state-badge").get_attribute("title") is None
@@ -203,7 +203,7 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("inbox")
     # 保存済みの期限は詳細のメタデータに保存値のまま残り、解除日時としては示さない。
     await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text(deadline)
-    await playwright.async_api.expect(detail.locator("#detail-metadata")).not_to_contain_text("2099/01/02 09:00 JST")
+    await playwright.async_api.expect(detail.locator("#detail-metadata")).not_to_contain_text("2099-01-02 09:00")
     await detail.locator("#detail-more > summary").click()
     await detail.locator("#delete-button").click()
     deletion = page.get_by_role("dialog", name="削除の確認")
@@ -213,7 +213,7 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     await page.locator('.entry-select[data-key="verify.md"]').click()
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("再開待ち")
-    await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text("2099/01/02 09:00 JST")
+    await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text("2099-01-02 09:00")
     await detail.locator("#detail-more > summary").click()
     await detail.locator("#delete-button").click()
     deletion = page.get_by_role("dialog", name="削除の確認")

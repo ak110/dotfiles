@@ -90,11 +90,7 @@ async def _forward_call(target: dict, operation: str, params: CallToolRequestPar
     except service_rpc.RequestNotSentError as error:
         if params.name != "send_message" and error.next_action is None:
             raise
-        reason = f"追送は未配送です: {error}" if params.name == "send_message" else str(error)
-        raise ActionableError(
-            reason,
-            next_action=error.next_action or "接続先の状態を確認し、通信が復旧してから同じ指示を送り直す",
-        ) from error
+        raise service_rpc.unsent_call(params.name, error) from error
     except (OSError, EOFError, RuntimeError) as error:
         if params.name != "send_message":
             raise

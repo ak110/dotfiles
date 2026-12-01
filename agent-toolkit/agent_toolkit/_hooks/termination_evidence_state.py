@@ -219,8 +219,7 @@ def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
 NAMED_WORK_KEY = "named_work"
 """本人が明示の起動で最後に名指しした入口の作業を保持する鍵。
 
-`entry_work`はエージェントによる対象スキルの起動でも上書きされる（`implement`の手順が`add-awi-by-user`を使うなど）。
-本人の名指しだけを根拠に作業を判定する処理はこちらを使う。  pyfltr: allow-comment
+エージェントによる対象スキルの起動（`implement`の手順が`add-awi-by-user`を使うなど）では上書きしない。  pyfltr: allow-comment
 """
 
 
@@ -235,6 +234,28 @@ def named_work(state: dict[str, Any], session_id: str) -> str | None:
         return None
     work = data.get(NAMED_WORK_KEY)
     return work if isinstance(work, str) else None
+
+
+NAMED_WORK_ORIGIN_KEY = "named_work_origin"
+"""`named_work`を記録した入力の時点の記録のパスと長さ（バイト）を保持する鍵。  pyfltr: allow-comment"""
+
+
+def named_work_origin(state: dict[str, Any], session_id: str) -> tuple[str, int] | None:
+    """`named_work`を記録した時点の記録のパスと長さを返す。
+
+    名指しの値は起動なしで別の作業へ移っても残るため、その後に同じ作業が終わったかを記録から確かめる起点に使う。
+    記録が無い会話、別の会話や旧版の記録では`None`を返す。  pyfltr: allow-comment
+    """
+    data = state.get(STATE_KEY)
+    if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
+        return None
+    origin = data.get(NAMED_WORK_ORIGIN_KEY)
+    if not isinstance(origin, dict):
+        return None
+    path, offset = origin.get("transcript_path"), origin.get("offset")
+    if not isinstance(path, str) or not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        return None
+    return path, offset
 
 
 def _session_works(state: dict[str, Any], session_id: str) -> dict[str, Any]:

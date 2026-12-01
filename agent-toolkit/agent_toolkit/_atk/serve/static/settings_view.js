@@ -1,4 +1,4 @@
-import {BASE_PATH} from "./common.js";
+import {BASE_PATH, formatDisplayTime} from "./common.js";
 
 const resetSettings = new Set(["usage_reset_permissions", "codex_auto_reset", "claude_auto_reset"]);
 
@@ -666,7 +666,7 @@ export function createSettingsView({
       const current = element("ul");
       for (const [name, value] of entries) current.append(element("li", `${name}: ${value}`));
       temporary.append(current);
-      if (data.temporary.until) temporary.append(element("p", `有効期限: ${new Date(data.temporary.until).toLocaleString()}`));
+      if (data.temporary.until) temporary.append(element("p", `有効期限: ${formatDisplayTime(data.temporary.until)}`));
     }
     const keys = Object.keys(data.settings).filter(key => data.settings[key].temporary && !data.settings[key].read_only);
     if (!keys.length) return;

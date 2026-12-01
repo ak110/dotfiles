@@ -32,8 +32,6 @@ writes_worktree: true
 
 ## 処理
 
-複数レーンの集約は`agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」に従い、代表の一括取り込みと各レーンの最終化に共通の検証証拠を使う。
-
 1. `統合区分`が`マージあり`なら統合の手順の「マージありの統合」、`マージなし`なら同じ資料の「マージなしの統合」で統合する。
    `マージあり`の統合を始める時は`agent-toolkit:exec-review/references/review-record-acceptance.md`を読み、統合時の完成条件を判定する。
    統合時に完成条件を判定し直す基準はこの資料にしか無いためである。
@@ -42,6 +40,27 @@ writes_worktree: true
 2. mergeが競合で止まった時と、merge後の変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「mergeの競合」「統合後の変更範囲の検証の失敗」へ進む。
 3. 統合の手順の「計画最終化」「AWI行の終了」の操作をmanifestへ渡し、`phase: finalized`を確かめてから「出力」の形式で返す。
    `adopt`と`reject`のメモを書く直前にdraft-wiとmanage-wiを起動し、メモの書き方と状態・依存の前提を確かめる。
+4. 先行レーンの統合でベースbranchが進んだ時の追随のmerge（`target_advanced`を受けた`--restart-review`を含む）、競合の解消、検証は、統合の手順の「マージありの統合」で行い、指示された入力は保つ。
+
+### 複数レーンの集約
+
+委譲元が複数のレーンをまとめて渡した時は、代表の一括取り込みと各レーンの最終化に共通の検証証拠を使う。
+
+1. 代表レーンの担当は、各レーンの原HEADと証拠、現在のベースの完全OIDを保ち、代表レーンの専用worktreeでベースと待ちのレーンを通常のmergeで重ねる。
+   実装OID、要求、レビューの収束と各レーンの所有登録は保ち、競合解消の検収は`agent-toolkit:process-wi/references/process-wi-lanes.md`「mergeの競合」に従う。
+2. 合成候補とベースの差分から、変更箇所と直接の利用側の検証対象の和集合を選び、プロジェクトが統合の前に必須とする受理の操作までを1回の変更範囲の検証にまとめる。
+   各レーンのベースコミットでの成功は統合待ちへの証拠であり、合成候補の成功とは区別する。
+   ローカルの全体検証を追加せず、全体はpublish-changesの「検証とCI」へ渡す。
+3. 成功した候補を、代表レーンのmanifestと`atk lane integrate`の既存の排他で一括してfast-forwardする。
+   ベースが進んだ場合は最新のベースで候補と影響範囲を見直し、変わった入力の証拠だけを取り直す。
+   代表レーン以外の作業ツリーで組んだ候補は、統括の承認を得て`--candidate-record`で候補の所有登録を渡す。
+   候補の所有登録は同じ所有sessionが`atk lane create`で作った登録とする（`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」手順4）。
+   他のレーンの担当は、原HEADが取り込まれたことを確かめ、自分の専用worktreeも成功した同じ候補へfast-forwardする。
+   共通の成功証拠をmanifestの空の`verification`に対応付け、同じCLIで各自の計画・WI・選定を最終化する。
+   合成候補の内容を変えず、変更範囲の検証を繰り返さない（リポジトリ固有の必須の受理操作は保つ）。
+4. 検証が失敗したら、未公開の候補だけを元のベースから半分ずつ組み直して同じ失敗を切り分け、原因のレーンを返却で示す。
+   両半分が成功する組合せの失敗では、相互作用するレーンの組を切り分け、一方を原因として示し、残りの合成候補の成功を確かめて取り込む。
+   各候補の完全OID・対象・結果を同じ記録へ対応付ける。
 
 ## 出力
 
