@@ -106,7 +106,15 @@ def input_file_list(name: str, value: str) -> list[pathlib.Path]:
 
 
 def _input_contract_guidance(task_document: pathlib.Path) -> str:
-    """拒否した役割と同じ版の、入力説明を所有する契約と節を案内する。
+    try:
+        targets = resolve_input_contracts(task_document)
+    except ActionableError as error:
+        return f"{error}。{error.next_action}。"
+    return "入力の意味・制約は" + "、".join(f"`{path}`「{heading}」" for path, heading in targets) + "で確認する。"
+
+
+def resolve_input_contracts(task_document: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
+    """役割と同じ版の、入力説明を所有する契約と節を返す。 pyfltr: allow-comment
 
     契約は役割文書と同じplugin rootで役割を`起動対象:`に挙げる文書とする。`<役割名>.parent.md`は入力の節、
     手順書は`起動対象:`の直前の見出しの節を示す。
@@ -117,17 +125,17 @@ def _input_contract_guidance(task_document: pathlib.Path) -> str:
         contracts = list(dict.fromkeys(path for path, name in task_documents.launch_contract_documents(root) if name == role))
         if not contracts:
             raise ValueError(f"{root}に{role}.subagent.mdを`起動対象:`に挙げる契約が無い")
-        targets = [
+        return [
             (path, _input_section(path) if path.name == f"{role}.parent.md" else _launch_section(path, role))
             for path in contracts
         ]
     except (OSError, UnicodeError, ValueError) as error:
-        return (
-            f"入力説明の起動・受領契約を解決できません: {error}。"
-            "指定した役割文書と同じplugin rootで、役割を`起動対象:`に挙げる契約と入力の節を修復し、"
-            "入力説明を確認する。"
-        )
-    return "入力の意味・制約は" + "、".join(f"`{path}`「{heading}」" for path, heading in targets) + "で確認する。"
+        raise ActionableError(
+            f"入力説明の起動・受領契約を解決できません: {error}",
+            next_action=(
+                "指定した役割文書と同じplugin rootで、役割を`起動対象:`に挙げる契約と入力の節を修復し、入力説明を確認する"
+            ),
+        ) from error
 
 
 _INPUT_SECTIONS = ("入力", "渡す入力")

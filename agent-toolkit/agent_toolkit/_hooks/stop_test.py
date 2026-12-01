@@ -6,6 +6,7 @@ import pathlib
 
 import pytest
 
+from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import completion_exit, session_state
 from agent_toolkit._common import transcript as _transcript
 from agent_toolkit._common.periodic_recheck import PERIODIC_RECHECK_PROMPT
@@ -67,14 +68,14 @@ def test_all_approve_returns_empty_object(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @pytest.fixture
-def bell_enabled(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+def bell_ready(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     _set_state_directory(monkeypatch, tmp_path)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", "true")
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     _replace_checks(monkeypatch, dict.fromkeys(stop.CHECK_MODULE_NAMES, ("approve", "")))
 
 
-@pytest.mark.usefixtures("bell_enabled")
+@pytest.mark.usefixtures("bell_ready")
 @pytest.mark.parametrize(
     ("decision", "body", "expected"),
     [
@@ -93,7 +94,7 @@ def test_stop_bell_follows_final_output(monkeypatch, decision, body, expected) -
     assert stop.evaluate(json.dumps({"session_id": "bell-after-continuing", "stop_hook_active": True})) == expected
 
 
-@pytest.mark.usefixtures("bell_enabled")
+@pytest.mark.usefixtures("bell_ready")
 @pytest.mark.parametrize(
     "payload",
     [
@@ -104,19 +105,21 @@ def test_stop_bell_follows_final_output(monkeypatch, decision, body, expected) -
     ],
 )
 def test_stop_bell_skips_non_claude_or_unusable_payload(monkeypatch, payload) -> None:
-    monkeypatch.setattr(stop, "resolve_mutable_setting", lambda *_args, **_kwargs: pytest.fail("不要な設定参照"))
+    monkeypatch.setattr(stop, "pending_async_status", lambda *_args, **_kwargs: pytest.fail("不要な背景判定"))
     assert "terminalSequence" not in stop.evaluate(payload)
 
 
-@pytest.mark.usefixtures("bell_enabled")
-@pytest.mark.parametrize("setting", ["false", "invalid"])
-def test_stop_bell_skips_background_scan_when_setting_is_not_enabled(monkeypatch, setting) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", setting)
-    monkeypatch.setattr(stop, "pending_async_status", lambda *_args, **_kwargs: pytest.fail("不要な背景判定"))
-    assert not stop.evaluate('{"session_id": "bell-disabled"}')
+@pytest.mark.usefixtures("bell_ready")
+@pytest.mark.parametrize("legacy", ["environment", "terminal_config"])
+def test_stop_bell_ignores_removed_setting_values(monkeypatch, legacy) -> None:
+    if legacy == "environment":
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", "false")
+    else:
+        monkeypatch.setattr(config_resolution, "resolve_mutable_setting", lambda *_args, **_kwargs: "false")
+    assert stop.evaluate('{"session_id": "bell-legacy"}') == {"terminalSequence": "\a"}
 
 
-@pytest.mark.usefixtures("bell_enabled")
+@pytest.mark.usefixtures("bell_ready")
 @pytest.mark.parametrize(("session_id", "rings"), [("bell-owner", False), ("bell-other", True)])
 def test_stop_bell_respects_process_loop_session_identity(monkeypatch, session_id, rings) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
@@ -124,7 +127,7 @@ def test_stop_bell_respects_process_loop_session_identity(monkeypatch, session_i
     assert ("terminalSequence" in stop.evaluate(json.dumps({"session_id": session_id}))) is rings
 
 
-@pytest.mark.usefixtures("bell_enabled")
+@pytest.mark.usefixtures("bell_ready")
 def test_stop_bell_waits_for_background_tasks_and_observation_without_transcript() -> None:
     session_id = "bell-background"
     payload = {"session_id": session_id, "background_tasks": [{"type": "subagent", "id": "child"}]}
@@ -144,7 +147,7 @@ def test_stop_bell_waits_for_background_tasks_and_observation_without_transcript
     assert stop.evaluate(json.dumps(payload)) == {"terminalSequence": "\a"}
 
 
-@pytest.mark.usefixtures("bell_enabled")
+@pytest.mark.usefixtures("bell_ready")
 def test_stop_bell_waits_for_transcript_async_work(tmp_path: pathlib.Path) -> None:
     transcript = _write_transcript(
         tmp_path,
@@ -164,7 +167,7 @@ def test_internal_stop_failure_keeps_approval_and_existing_log(tmp_path, monkeyp
     marker = tmp_path / "marker"
     marker.mkdir()
     monkeypatch.setattr(stop, "function_hook_paths", lambda *_args, **_kwargs: (marker, tmp_path / "request"))
-    assert not stop.evaluate(json.dumps({"session_id": "stop-internal"}))
+    assert stop.evaluate(json.dumps({"session_id": "stop-internal"})) == {"terminalSequence": "\a"}
     captured = capsys.readouterr()
     assert not captured.out and not captured.err
     log = (tmp_path / "claude-agent-toolkit-stop-stop-internal.log").read_text(encoding="utf-8")
@@ -262,7 +265,7 @@ def test_collect_timeout_keeps_stop_approval(monkeypatch, tmp_path):
         "background_tasks": [],
         "session_crons": [_COMMON_CRON],
     }
-    assert not stop.evaluate(json.dumps(payload))
+    assert stop.evaluate(json.dumps(payload)) == {"terminalSequence": "\a"}
     log = (tmp_path / "claude-agent-toolkit-stop-recheck.log").read_text(encoding="utf-8")
     assert "periodic_recheck_collect_error" in log
 
@@ -283,7 +286,7 @@ def test_exception_isolated_per_check(monkeypatch: pytest.MonkeyPatch, capsys: p
     monkeypatch.setattr(run_skill_report_gate, "evaluate", raise_error)
 
     _set_state_directory(monkeypatch, tmp_path)
-    assert not stop.evaluate('{"session_id":"check-failure"}')
+    assert stop.evaluate('{"session_id":"check-failure"}') == {"terminalSequence": "\a"}
     assert not capsys.readouterr().err
     assert "故障" in (tmp_path / "claude-agent-toolkit-stop-check-failure.log").read_text(encoding="utf-8")
 

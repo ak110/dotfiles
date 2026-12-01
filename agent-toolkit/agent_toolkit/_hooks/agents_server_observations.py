@@ -12,9 +12,11 @@ import dataclasses
 import json
 import os
 import pathlib
+import re
 import secrets
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
+from agent_toolkit._common import agents_server_tools
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 
 # 委譲の観測でだけ使う依存（設定・利用枠・pydanticまで読み込む）は、通常のBashのPostToolUseで毎回読み込まない。
@@ -76,9 +78,13 @@ _AGENTS_SERVER_SHOW_TOOLS = frozenset(f"{namespace}show" for namespace in _AGENT
 
 # hooks.json・hooks.codex.jsonのPostToolUse matcherが被覆すべきagents_serverツール名の全体。
 # 集合の一致を確かめるテスト（posttooluse_test.py）が実装側の集合として参照するため、下線接頭辞を付けない。
-_ASYNC_START_STATUS_TOOLS = {f"{namespace}start_status" for namespace in _AGENTS_SERVER_NAMESPACES}
+_ASYNC_START_RESULT_TOOLS = {
+    namespace + operation
+    for namespace in _AGENTS_SERVER_NAMESPACES
+    for operation in agents_server_tools.ASYNC_START_RESULT_OPERATIONS
+}
 AGENTS_SERVER_HOOK_TOOL_NAMES = (
-    _AGENTS_SERVER_TOOL_NAMES | _AGENTS_SERVER_SHOW_TOOLS | _AGENTS_SERVER_LIST_TOOLS | _ASYNC_START_STATUS_TOOLS
+    _AGENTS_SERVER_TOOL_NAMES | _AGENTS_SERVER_SHOW_TOOLS | _AGENTS_SERVER_LIST_TOOLS | _ASYNC_START_RESULT_TOOLS
 )
 
 
@@ -509,10 +515,36 @@ def _record_agents_server_observation_attempt(
     update_state(session_id, _mutator)
 
 
+_SIMPLE_ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([^\s$`\\'\"]+)")
+_VARIABLE_WORD = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
+
+
 def runs_agents_wait(command: object) -> bool:
-    return isinstance(command, str) and any(
-        segment.resolved and is_agents_wait_command(segment.tokens) for segment in extract_execution_segments(command)
-    )
+    """`atk agents wait`の呼び出しを含むかを判定する。 pyfltr: allow-comment
+
+    同じコマンド列の前の文で1語の値を代入した変数（`A=/path/atk; $A agents wait`）は先頭語として展開する。
+    値がコマンド置換・変数・空白を含む代入と、環境から引き継いだ変数は確定できないため展開しない。
+    """
+    if not isinstance(command, str):
+        return False
+    assigned: dict[str, str] = {}
+    for segment in extract_execution_segments(command):
+        if not segment.resolved:
+            for word in segment.raw_tokens:
+                if match := _SIMPLE_ASSIGNMENT.fullmatch(word):
+                    assigned[match[1]] = match[2]
+                elif (name := word.partition("=")[0]) and "=" in word:
+                    assigned.pop(name, None)
+            continue
+        tokens = segment.tokens
+        if tokens and (variable := _VARIABLE_WORD.fullmatch(tokens[0])) is not None:
+            value = assigned.get(variable[1] or variable[2])
+            if value is None:
+                continue
+            tokens = (value, *tokens[1:])
+        if is_agents_wait_command(tokens):
+            return True
+    return False
 
 
 def record_wait_observation_attempt(session_id: str, command: str, owner_agent_id: str) -> None:
@@ -535,12 +567,11 @@ def observe_tool(
     ):
         return []
     structured = _extract_agents_server_structured_response(response)
-    if tool_name in _ASYNC_START_STATUS_TOOLS:
-        if structured.get("request_status") != "started":
+    if tool_name in _ASYNC_START_RESULT_TOOLS:
+        child = agents_server_tools.async_started_child_id(structured)
+        if child is None or session_record(read_state(session_id), child) is not None:
             return []
-        if session_record(read_state(session_id), structured.get("session_id")) is not None:
-            return []
-        tool_name = tool_name.removesuffix("_status")
+        tool_name = tool_name.rsplit("__", 1)[0] + "__start"
         tool_input = {"cwd": structured.get("cwd"), "model_type": structured.get("model_type")}
         payload = {**payload, "tool_input": tool_input}
     # agents_serverの応答が`root_session_id`を持てば、操作名によらずここで1回だけ別名索引へ記録する。

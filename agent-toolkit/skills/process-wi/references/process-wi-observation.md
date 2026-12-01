@@ -84,7 +84,12 @@ atk run-script pick-wi-check -- <選定YAML> --handoff-observation <WI名> --lan
 5. 観測だけが残る未終了の項目（観測で完成条件を満たせなかった項目を除く）は、計画の有無にかかわらず、「反映後の観測の再開記録」の手順で記録する。
 6. 観測できる最も早い時刻が現在より後の項目は、待たずに、追記の成功を確かめてから`atk wi return-to-inbox <ファイル名> --target-repo=<対象リポジトリの絶対パス>`で`inbox`へ戻す。
    続けて`atk wi edit <ファイル名> --cooldown-until <その時刻> --target-repo=<対象リポジトリの絶対パス>`で再処理の抑制期限を設定する。
-   それ以外の観測待ちの項目は、必要なUWIと依存を手順4で保存するまで`processing`のまま保つ。
+   実装と検証を終え、残る条件が実運用で自然に起きる事象（新着、障害の再発、利用の機会など）の発生だけを待ち、発生の時刻を見込めない項目は、`processing`にも`inbox`にも残さない。
+   同じ実行で用意できる代替の観測（隔離した再現、試験、既存の運用記録の照合）を行い、その結果（用意できなかった場合はその理由）と、発生の観測を完成条件から外す判断と根拠をレビュー指摘管理表へ、採否の要旨を処理結果へ残し、`atk wi adopt --effect-check=pending`で採用する。
+   エージェント由来の条件は担当が技術判断で外す。
+   人間由来の条件は、ユーザーが既に完了を指示した場合を除き、手順4のUWIで本人の判断を求める。
+   採用後の発生は、振り返りの効果確認の工程で`atk run-script effect-candidates`が確認待ちとして並べる（`agent-toolkit:process-wi/references/effect-records.md`）。
+   それ以外の観測待ちの項目（後続の実行でエージェントが前提を整えられる項目）は、必要なUWIと依存を手順4で保存するまで`processing`のまま保つ。
 7. 観測で完成条件を満たせなかった項目は、観測結果を引き継ぎ、`agent-toolkit:process-wi/references/process-wi-additions.md`「既存WIの再開」の`--reopen-wi`と`--new-plan`で同じ巡回の計画から再開する。
    担当側で満たせない外部の前提で進められない場合だけ、試した代替手段と結果を`reimplement`で記録し、終了区分を`終了しない`として、記録の成功を確かめてから`atk wi return-to-inbox <ファイル名> --target-repo=<対象リポジトリの絶対パス>`で戻す。
    追記に失敗した項目は`processing`のまま保つ。

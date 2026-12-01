@@ -10,10 +10,10 @@ import subprocess
 import typing
 import uuid
 
+from agent_toolkit._atk import claude_code_mode, run_skill_isolation, usage_limit_policy, usage_refresh
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk import run_skill_isolation, usage_limit_policy, usage_refresh
 from agent_toolkit._atk.run_skill_progress import Progress
 from agent_toolkit._common import antigravity_cli as _antigravity
 from agent_toolkit._common import automated_prompt as _automated_prompt
@@ -295,7 +295,10 @@ def run_locked(
                     run_skill_isolation.check_launch_environment(env, launch_env)
                 settings = _claude_settings.merge_settings(
                     None,
-                    _connection.connection_overrides(connection),
+                    {
+                        **_connection.connection_overrides(connection),
+                        **claude_code_mode.settings_env(connection_kind=connection.kind),
+                    },
                     None,
                     force_file=bool(launch_env.get("ANTHROPIC_API_KEY") or launch_env.get("ANTHROPIC_AUTH_TOKEN")),
                     isolate_auth=connection.kind != "inherit",

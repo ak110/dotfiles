@@ -25,6 +25,7 @@ from agent_toolkit._agents_server.launch_requests_inputs import (
     _input_section,
     check_declared_inputs,
     named_input_lines,
+    resolve_input_contracts,
     with_launcher_record,
     with_startup_documents,
     wrap_delivery_body,
@@ -75,11 +76,14 @@ _TASK_MODEL_TYPES = launch_prompts.TASK_MODEL_TYPES
 _TASK_DOCUMENT_SUFFIX = task_documents.TASK_DOCUMENT_SUFFIX
 
 
-_TASK_DOCUMENT_PATH_NEXT_ACTION = (
+_TASK_DOCUMENT_PATH_GUIDANCE = (
     "`subagent_md_path`へ役割名（`<役割名>.subagent.md`の`<役割名>`。例: `add-wi`）か、"
     "agent-toolkitの`<役割名>.subagent.md`の絶対パスを渡す。"
-    "役割文書の指定を直し、`mode`を省略したtaskで`start`を再発行する"
 )
+_TASK_DOCUMENT_PATH_NEXT_ACTION = (
+    _TASK_DOCUMENT_PATH_GUIDANCE + "役割文書の指定を直し、`mode`を省略したtaskで`start`を再発行する"
+)
+_INPUTS_PATH_NEXT_ACTION = _TASK_DOCUMENT_PATH_GUIDANCE + "役割文書の指定を直し、`kind=inputs`で再実行する"
 
 _TASK_DOCUMENT_DEFECT_NEXT_ACTION = (
     "役割文書の読取を妨げた原因を解消し、同じ`subagent_md_path`を指定したtaskで`start`を再発行する。"
@@ -105,10 +109,11 @@ def _accepted_role_names() -> list[str]:
     ]
 
 
-def resolve_task_document_path(subagent_md_path: str) -> pathlib.Path:
+def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = False) -> pathlib.Path:
     """`subagent_md_path`の絶対パスはそのまま、役割名はサーバー自身のplugin rootの役割文書へ解決する。
 
     置き場所は`task_documents.ROLE_DOCUMENT_DIRECTORY`が定める。
+    入力案内では起動時に使う配布物の保持・使用登録を行わない。 pyfltr: allow-comment
 
     委譲元は自身のシェルでplugin rootを解決できないことがあり、サーバーは自身のplugin rootを一意に持つため、
     役割名を受理して委譲元と同じ版の文書へ解決する。区切り文字か接尾辞を含む相対の値は役割名として扱わずに拒否する。
@@ -126,7 +131,7 @@ def resolve_task_document_path(subagent_md_path: str) -> pathlib.Path:
                 reason += f"。現在の役割文書: {current}"
             raise ActionableError(reason, next_action="プラグイン更新後は会話を再起動し、新しいスキル本文を読み直す")
         owner = task_documents.role_document_plugin_root(task_document)
-        if owner is None:
+        if owner is None or for_inputs:
             return task_document
         return plugin_root.resolve_stable_plugin_root(owner) / task_document.relative_to(owner)
     is_role_name = not any(part in subagent_md_path for part in ("/", "\\", _TASK_DOCUMENT_SUFFIX))
@@ -140,8 +145,21 @@ def resolve_task_document_path(subagent_md_path: str) -> pathlib.Path:
     raise ActionableError(
         f"subagent_md_path is neither an absolute path nor an accepted role name: {subagent_md_path}（{reason}）; "
         f"受理する役割名: {', '.join(_accepted_role_names())}。委譲先は起動していない。",
-        next_action=_TASK_DOCUMENT_PATH_NEXT_ACTION,
+        next_action=_INPUTS_PATH_NEXT_ACTION if for_inputs else _TASK_DOCUMENT_PATH_NEXT_ACTION,
     )
+
+
+def _require_task_document(task_document: pathlib.Path, *, next_action: str) -> None:
+    if not task_document.is_file() or not task_document.name.endswith(_TASK_DOCUMENT_SUFFIX):
+        raise ActionableError(
+            f"subagent_md_path is not an existing .subagent.md file: {task_document}",
+            next_action=next_action,
+        )
+    if not _is_agent_toolkit_task_document(task_document):
+        raise ActionableError(
+            f"subagent_md_path is not an agent-toolkit task document: {task_document}",
+            next_action=next_action,
+        )
 
 
 def require_start_cwd() -> None:
@@ -455,6 +473,25 @@ def _configured_role_contains(session: SessionState | SessionResumeState, phase:
     return False
 
 
+def task_document_inputs(subagent_md_path: str) -> dict[str, Any]:
+    """役割固有の入力名と説明の所在を、起動用の本文や記録を作らずに返す。 pyfltr: allow-comment"""
+    document = resolve_task_document_path(subagent_md_path, for_inputs=True).resolve()
+    _require_task_document(document, next_action=_INPUTS_PATH_NEXT_ACTION)
+    declaration = task_documents.read_declaration_unchecked(document)
+    if isinstance(declaration, str):
+        raise ActionableError(
+            declaration,
+            next_action="役割文書の入力宣言を確認し、読取や書式の問題を直して`kind=inputs`で再実行する",
+        )
+    return {
+        "role": document.name.removesuffix(_TASK_DOCUMENT_SUFFIX),
+        "required_inputs": declaration.required,
+        "optional_inputs": declaration.optional,
+        "required_inputs_when": [{"when": dict(entry.when), "inputs": entry.inputs} for entry in declaration.required_when],
+        "input_contracts": [{"path": str(path), "section": section} for path, section in resolve_input_contracts(document)],
+    }
+
+
 def builtin_task_prompt(subagent_md_path: str, extra_params: Mapping[str, str]) -> str:
     document = resolve_task_document_path(subagent_md_path)
     warning = _validate_required_prompt_inputs(document, extra_params)
@@ -663,16 +700,7 @@ def task_document_request(
     起動の本文へ入れる資料（`startup_documents`）は、起動の候補ごとのhostとcwdで解決するため、`start`が加える。
     """
     task_document = resolve_task_document_path(subagent_md_path).resolve()
-    if not task_document.is_file() or not task_document.name.endswith(".subagent.md"):
-        raise ActionableError(
-            f"subagent_md_path is not an existing .subagent.md file: {task_document}",
-            next_action=_TASK_DOCUMENT_PATH_NEXT_ACTION,
-        )
-    if not _is_agent_toolkit_task_document(task_document):
-        raise ActionableError(
-            f"subagent_md_path is not an agent-toolkit task document: {task_document}",
-            next_action=_TASK_DOCUMENT_PATH_NEXT_ACTION,
-        )
+    _require_task_document(task_document, next_action=_TASK_DOCUMENT_PATH_NEXT_ACTION)
     if any(not isinstance(name, str) or not _REQUIRED_INPUT_NAME_PATTERN.fullmatch(name) for name in extra_params):
         raise ActionableError(
             "extra_params contains an invalid input name",

@@ -14,7 +14,15 @@ from typing import TYPE_CHECKING, Any
 from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 from pydantic import TypeAdapter
 
-from agent_toolkit._agents_server import manager_start, mcp_tools, plugin_root, service_rpc, service_transport, service_turns
+from agent_toolkit._agents_server import (
+    lane_recovery,
+    manager_start,
+    mcp_tools,
+    plugin_root,
+    service_rpc,
+    service_transport,
+    service_turns,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import public_start_response
 from agent_toolkit._agents_server.service_force import (
@@ -432,6 +440,23 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                     mcp_tools._SELECTED_MANAGER.reset(selected)
             lock_scope = lock if lock is not None and force_id is None else contextlib.nullcontext()
             async with lock_scope:
+                automatic = lane_recovery.AUTOMATIC_HANDOFF.get()
+                automatic_predecessor = manager.sessions.get(predecessor) if isinstance(predecessor, str) else None
+                if automatic is not None and (
+                    automatic_predecessor is None
+                    or not await run_file_operation(
+                        lane_recovery.recoverable_assignment,
+                        automatic_predecessor,
+                        automatic,
+                        parent,
+                        caller.environment,
+                        state_root,
+                    )
+                ):
+                    raise ActionableError(
+                        "前任、統括または書込所有の状態が変わり、自動引き継ぎを開始しませんでした",
+                        next_action="前任の状態とレーンの残工程を確認する",
+                    )
                 if isinstance(predecessor, str) and (existing := origin.handoff_successors.get(predecessor)) is not None:
                     raise handoff_completed_error(predecessor, existing)
                 if isinstance(identifier, str):
@@ -488,6 +513,28 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                             await scopes.enter_async_context(_force_launch_fence(state_root, force_id))
 
                     async def guard(started: SessionState | None) -> None:
+                        # 前任の解放後に、作業ツリーを使う処理が残らないことを確かめてから起動する。  pyfltr: allow-comment
+                        if (
+                            automatic is not None
+                            and automatic_predecessor is not None
+                            and started is None
+                            and not await run_file_operation(
+                                lane_recovery.recoverable_assignment,
+                                automatic_predecessor,
+                                automatic,
+                                parent,
+                                caller.environment,
+                                state_root,
+                                after_release=True,
+                            )
+                        ):
+                            # 後任は起動していない。起動前の失敗として確定し、確認後に  pyfltr: allow-comment
+                            # `handoff_retry_failed`で再開できる状態にする。  pyfltr: allow-comment
+                            await manager_start._finish_unstarted_handoff()  # pylint: disable=protected-access
+                            raise ActionableError(
+                                "起動直前にレーンの安全な引き継ぎを確認できません",
+                                next_action="前任と作業ツリーの状態を確認し、未起動を確認してから後任を起動する",
+                            )
                         if epoch == await run_file_operation(_launch_fence, state_root, launcher):
                             return
                         if started is not None:

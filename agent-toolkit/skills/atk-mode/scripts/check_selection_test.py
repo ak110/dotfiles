@@ -56,7 +56,6 @@ def test_public_check_limits_body_scope(
         ("public", "`公開工程の書込対象`の根拠不足", 1),
         ("structure", "未知の欄", 2),
         ("model-type", "担当別のengine:model/effort", 2),
-        ("model-conflict", "実装担当のモデル指定が衝突", 1),
     ],
 )
 def test_public_check_keeps_global_checks(
@@ -84,13 +83,8 @@ def test_public_check_keeps_global_checks(
         old["公開工程の規範根拠"] = []
     elif violation == "structure":
         old["unknown"] = True
-    elif violation == "model-type":
-        old["担当モデル"] = {"実装担当": "invalid"}
     else:
-        other["レーン"] = "lane-01"
-        costs.pop(1)
-        old["担当モデル"] = {"実装担当": "codex:first/high"}
-        other["担当モデル"] = {"実装担当": "codex:second/high"}
+        old["担当モデル"] = {"実装担当": "invalid"}
     path = _write_selection(tmp_path / "selection.yaml", [old, other, new], costs)
     assert _dispatch(str(path), "--work-dir", str(repo), "--body-wi", "new.md") == code
     result = capsys.readouterr()

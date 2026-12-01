@@ -36,6 +36,7 @@ from agent_toolkit._common import (
 from agent_toolkit._hooks import plugin_resources
 from agent_toolkit._hooks.notice import begin_delivery, emit_response, forget_subject_notices, new_notices
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
+lazy from agent_toolkit._atk import claude_code_mode
 lazy from agent_toolkit._common import (
     host_homes,
     session_activity,
@@ -64,6 +65,11 @@ ENTRY_COMPACT_NOTICE = (
 
 文脈を引き継がずに始まる会話のメインへ届ける。委譲先へは起動の本文が入口を届けるため、案内しない。
 """
+
+_CODEX_ENTRY_READ_NOTICE = (
+    "最初に規範を読む時から、資料の大きさを確かめ、内側のコマンドと外側のセルの両方の出力上限に収まる範囲で取得してください。"
+    "複数の資料を1回の取得に連結せず、省略されたら未取得の範囲だけを読み直してください。"
+)
 BACKGROUND_TASKS_DISABLED_NOTICE = (
     "この`Claude Code`では`Bash`のバックグラウンド実行が無効で、`run_in_background`は使えない。"
     "バックグラウンド指定を試さないでください。"
@@ -204,6 +210,8 @@ def compose_session_start(
             parts.append(_llm_notice(delegated_compact_notice(launch, own_contract)))
     elif source in _CONTEXT_LOSING_SOURCES:
         parts.append(_llm_notice(ENTRY_COMPACT_NOTICE if source == "compact" else ENTRY_START_NOTICE))
+        if host == "codex":
+            parts.append(_llm_notice(_CODEX_ENTRY_READ_NOTICE))
     if host == "claude" and not delegated and os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID"):
         parts.append(_llm_notice("この実行は画面が無いため、ユーザー向けの本文は最終応答に書いてください。"))
     elif host == "claude" and not delegated:
@@ -448,6 +456,13 @@ def main(payload_text: str, *, host: str = "claude") -> int:
         timing.record(payload, "rules_context", started, "ok", stage="review-session-request")
         if review_notice is not None:
             content = f"{content}\n\n{_llm_notice(review_notice)}" if content else _llm_notice(review_notice)
+        if not delegated and host == "claude" and (synced := claude_code_mode.sync_user_settings()) is not None:
+            # pyfltr: allow-comment -- 共有設定は別のホストでも変わり、このホストのユーザー設定へ届かないため起動時にそろえる。
+            code_mode_context = _llm_notice(
+                f"共有設定`claude_code_mode`に合わせて`{synced[0]}`の`env.{claude_code_mode.ENV}`を"
+                f'`"{synced[1]}"`へ書き換えた。素の`claude`では次の起動から反映される。'
+            )
+            content = f"{content}\n\n{code_mode_context}" if content else code_mode_context
         if not delegated and host == "claude" and source != "compact":
             identity_context = _llm_notice(_conversation_identity_notice(session_id, payload.get("transcript_path")))
             content = f"{content}\n\n{identity_context}" if content else identity_context

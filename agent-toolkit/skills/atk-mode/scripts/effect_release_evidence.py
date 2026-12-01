@@ -105,6 +105,39 @@ class History:
         except subprocess.CalledProcessError:
             return None
 
+    def development_commits(self, counts: Iterable[int], ref: str = "refs/remotes/origin/develop") -> dict[int, str]:
+        """開発版の4要素目（`git rev-list --count`の祖先数）を、refの履歴で一意に定まるcommitへ解決する。
+
+        マージを含む履歴では同じ祖先数のcommitが複数ありうるため、一意でない数は解決しない。
+        祖先の集合を親から子へ一度だけ積み上げ、子を全て処理した親の集合は手放してメモリを抑える。pyfltr: allow-comment
+        """
+        wanted = set(counts)
+        if not wanted:
+            return {}
+        try:
+            output = _git(self.path, "rev-list", "--topo-order", "--reverse", "--parents", ref)
+        except subprocess.CalledProcessError:
+            return {}
+        rows = [line.split() for line in output.decode().splitlines()]
+        pending_children: dict[str, int] = {}
+        for _, *parents in rows:
+            for parent in parents:
+                pending_children[parent] = pending_children.get(parent, 0) + 1
+        ancestors: dict[str, int] = {}
+        found: dict[int, list[str]] = {}
+        for index, (commit, *parents) in enumerate(rows):
+            bits = 1 << index
+            for parent in parents:
+                bits |= ancestors.get(parent, 0)
+                pending_children[parent] -= 1
+                if pending_children[parent] == 0:
+                    ancestors.pop(parent, None)
+            if (count := bits.bit_count()) in wanted:
+                found.setdefault(count, []).append(commit)
+            if pending_children.get(commit, 0):
+                ancestors[commit] = bits
+        return {count: commits[0] for count, commits in found.items() if len(commits) == 1}
+
     def tags(self) -> tuple[Release, ...]:
         rows = (
             _git(

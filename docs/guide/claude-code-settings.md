@@ -14,7 +14,7 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 - `showClearContextOnPlanAccept`: `true`（plan mode承認時にコンテキストクリアの選択肢を表示）
 - `env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR`: `"1"`（Bash呼び出しごとに作業ディレクトリをプロジェクトへ戻す）
 - `env.CLAUDE_CODE_NO_FLICKER`: `"1"`（画面のちらつきを抑制）
-- `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`: `"1"`（対応する新規ターミナル会話でCode Modeを有効化）
+- `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`: `"1"`（対応する新規ターミナル会話でCode Modeを有効化。`claude_code_mode`が`false`なら`"0"`）
 - `env.PLAYWRIGHT_MCP_OUTPUT_DIR`: ホーム配下の`.cache/playwright-mcp`の絶対パス（Playwright MCPが作業中のリポジトリへ`.playwright-mcp/`を残さないようにする）
 - `permissions`: 許可・拒否するツールやパターンを記述
  （[例](https://github.com/ak110/dotfiles/blob/master/share/claude_settings_json_managed.json)）
@@ -36,9 +36,14 @@ Remote Control、Chrome連携、computer useは併用できず、Code Modeの会
 会話の再開にもCode Modeを有効にしたターミナルを使う。
 詳細な対応条件は[公式のCode Mode手順](https://code.claude.com/docs/en/code-mode#requirements)を参照。
 
-新しい会話で無効にする場合は、Linuxでは`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 claude`を使う。
-PowerShellでは`$env:CLAUDE_CODE_EXPERIMENTAL_CODE_MODE='0'; claude`を使う。
-Code Modeで始めた会話を再開するときは、同じ変数を`1`に戻す。
+Code Modeを使うかは共有設定`claude_code_mode`（`atk config set claude_code_mode false`など）で切り替える。
+変えた値は次の起動から反映される。
+
+- `opus`・`sonnet`・`fable`などのラッパーと巡回の統括は、起動のたびに設定の値を渡すため、どのホストで変えても次の起動から反映される。
+  Code Modeで始めた会話は、`claude_code_mode`が`true`の間にラッパーの`--resume`で再開する。
+- 素の`claude`は`~/.claude/settings.json`の`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`に従う。
+  同じホストで変えた場合は、変えた時点でこの値も書き換わり、次の起動から反映される。
+  別のホストで変えた場合は、このホストで最初にClaude Codeを起動した時に書き換わるため、その次の起動から反映される。
 
 ### `/config`コマンド
 

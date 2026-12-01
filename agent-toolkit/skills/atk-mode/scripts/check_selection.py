@@ -28,7 +28,6 @@ from check_selection_decisions import (
 )
 from check_selection_lanes import (
     _NEXT_CORRECTION,
-    _NEXT_LANE_MODEL,
     _NEXT_OVERLAP_DUPLICATE,
     _NEXT_OVERLAP_MISSING,
     _NEXT_OVERLAP_MISSING_MERGE,
@@ -549,7 +548,6 @@ __all__ = [
     "_NEXT_CORRECTION",
     "_NEXT_DERIVED",
     "_NEXT_EXCLUDED",
-    "_NEXT_LANE_MODEL",
     "_NEXT_NORM_SPEC",
     "_NEXT_OVERLAP_DUPLICATE",
     "_NEXT_OVERLAP_MISSING",

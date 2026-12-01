@@ -22,10 +22,83 @@ def _generate(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], reques
     return result, json.loads(captured.out if result == 0 else captured.err)
 
 
+@pytest.mark.parametrize(
+    ("role", "required", "optional"),
+    [
+        ("exec-review", ["レビュー基準", "引き継ぎ記録先"], "review_contract"),
+        ("add-wi", ["投入する要求", "引き継ぎ記録先"], "投入経路"),
+    ],
+)
+def test_inputs_lists_role_inputs_and_parent_contract(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], role: str, required: list[str], optional: str
+) -> None:
+    result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": role})
+    assert result == 0
+    assert set(guidance) == {"kind", "role", "required_inputs", "optional_inputs", "required_inputs_when", "input_contracts"}
+    assert guidance["kind"] == "inputs"
+    assert guidance["role"] == role
+    assert guidance["required_inputs"] == required
+    assert optional in guidance["optional_inputs"]
+    assert guidance["required_inputs_when"] == []
+    assert guidance["input_contracts"] == [{"path": str(_ROLES_DIR / f"{role}.parent.md"), "section": "入力"}]
+
+
+def test_inputs_uses_the_requested_version_and_returns_conditions(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "plugin"
+    manifest = root / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text('{"name": "agent-toolkit", "version": "0.0.1"}', encoding="utf-8")
+    roles = task_documents.role_document_directory(root)
+    roles.mkdir(parents=True)
+    role = roles / "exec-review.subagent.md"
+    role.write_text(
+        "---\nmode: delegate\nmodel_type: review\nwrites_worktree: false\n"
+        "required_inputs: [種別]\noptional_inputs: [資料]\n"
+        "required_inputs_when:\n- when: {種別: 特別}\n  inputs: [資料]\n"
+        "---\n\n役割本文は入力案内に含めない。\n",
+        encoding="utf-8",
+    )
+    parent = roles / "exec-review.parent.md"
+    parent.write_text("# 親契約\n\n```text\n起動対象: exec-review.subagent.md\n```\n\n## 渡す入力\n", encoding="utf-8")
+    result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": str(role)})
+    assert result == 0
+    assert guidance == {
+        "kind": "inputs",
+        "role": "exec-review",
+        "required_inputs": ["種別"],
+        "optional_inputs": ["資料"],
+        "required_inputs_when": [{"when": {"種別": "特別"}, "inputs": ["資料"]}],
+        "input_contracts": [{"path": str(parent.resolve()), "section": "渡す入力"}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("fields", "diagnostic"),
+    [
+        ({}, "subagent_md_path"),
+        ({"subagent_md_path": "missing-role"}, "役割名に対応する文書が無い"),
+        ({"subagent_md_path": "roles/exec-review.subagent.md"}, "役割名に区切り文字"),
+        ({"subagent_md_path": "exec-review", "extra_params": {"レビュー基準": "非公開の入力値"}}, "だけを渡す"),
+        ({"subagent_md_path": "exec-review", "prompt": None}, "だけを渡す"),
+        ({"subagent_md_path": "exec-review", "extra_params": "非公開の入力値"}, "extra_params"),
+    ],
+)
+def test_inputs_rejects_invalid_requests_without_echoing_input_values(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], fields: dict, diagnostic: str
+) -> None:
+    result, failure = _generate(tmp_path, capsys, {"kind": "inputs", **fields})
+    assert result == 1
+    assert diagnostic in failure["error"]
+    assert "非公開の入力値" not in failure["error"]
+    assert "再実行" in failure["next_action"]
+
+
 def test_start_and_builtin_prompt_share_input_contract(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run_script.dispatch(argparse.Namespace(script_name="delegation-prompt", script_args=["--help"])) == 0
     help_text = capsys.readouterr().out
-    assert all(field in help_text for field in ("initial", "subagent_md_path", "extra_params", "--input"))
+    assert all(field in help_text for field in ("inputs", "initial", "subagent_md_path", "extra_params", "--input"))
     (tmp_path / "lane-01.json").write_text('{"lane": "lane-01", "base_branch": "develop"}\n', encoding="utf-8")
     params = {
         "担当種別": "レーン担当",
@@ -60,7 +133,8 @@ def test_start_and_builtin_prompt_share_input_contract(tmp_path: pathlib.Path, c
 
 def test_continuation_uses_existing_launch_record(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run_script.dispatch(argparse.Namespace(script_name="delegation-prompt", script_args=["--help"])) == 0
-    help_text = capsys.readouterr().out
+    # argparseは説明を空白なしの位置でも折り返すため、語の照合では改行と空白を除く。 pyfltr: allow-comment
+    help_text = "".join(capsys.readouterr().out.split())
     assert all(field in help_text for field in ("continuation", "history_file", "instruction", "extra_params", "prompt"))
     document = _ROLES_DIR / "exec-review.subagent.md"
     history_path = tmp_path / "既存記録.json"

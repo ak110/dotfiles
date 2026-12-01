@@ -215,7 +215,7 @@ def test_reference_counts_as_delivery_only_when_the_full_body_is_available(can_s
                 "last_assistant_message": "確認しました。",
                 "stop_hook_active": False,
             },
-            10,
+            len('{"terminalSequence": "\\u0007"}'),
         ),
     ],
     ids=["session_start", "user_prompt_submit", "pretooluse", "posttooluse", "stop"],

@@ -2,6 +2,24 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
+## agent-basics/skills/fetch-sources/references/x-posts.md：投稿の同定と本文の取得：2026年11月30日
+
+[FxEmbedのOpenAPI 2.0.0](https://github.com/FxEmbed/FxEmbed/blob/main/docs/specs/fxtwitter-openapi.json)と、Linuxで認証情報を付けないHTTPS通信を照合した。
+`/2/status/2111056183385833515` と `/2/status/2116278013398557171` は最終HTTP 200、JSONの数値 `code` 200だった。
+記事は `status.article.content.blocks[].text` の連結、記事日時は `status.article.created_at`、投稿日時は `status.created_at` から取得した。
+記事に埋め込み一覧 `content.entityMap` と画像情報 `media_entities` があり、通常投稿には写真URL `status.media.photos[0].url` が1件あった。
+写真URLへ別にリクエストし、HTTP 200のPNG実体（1200×853ピクセル）を得た。
+`2126722800920691090` の `/2/thread` は `thread[]` 3件、`/2/conversation` の `ranking_mode=recency` は `replies[]` 5件と `cursor.bottom` を返した。
+返信側の `replying_to` には親投稿の `status` と `screen_name` があった。
+`/2/profile/FxTwitter/statuses` と `/2/profile/NASA/statuses` はともにHTTP 404だった。
+一覧を取得した実績とは扱わず、アカウント不在とも判断しない。
+
+再検証は参照資料「投稿の同定と本文の取得」の例に上の投稿IDを与え、HTTPコードとJSONを保存する。
+通常投稿・記事・写真・返信で必要な値を別々に取り出し、写真の確認では「添付写真の保存と確認」を使う。
+一覧では成功時の `results[]` と、未取得時の診断を区別する。
+HTTP 429やブロックの応答を受けたら、同じ会話では再試行せず、他経路にも切り替えない。
+以下のv1の節は当時の観測であり、現在の実行手順には使わない。
+
 ## agent-basics/skills/fetch-sources/references/x-posts.md：投稿の同定と本文の取得：2026年10月10日
 
 2026年10月10日、FxEmbedの公開原本を読解した。

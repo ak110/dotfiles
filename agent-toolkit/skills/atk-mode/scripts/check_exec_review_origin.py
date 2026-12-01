@@ -94,22 +94,14 @@ def _acceptable(verdict: str, evidence: str, *, pending_observation: bool) -> bo
 def _validate_scopes(
     result: str,
     parent: pathlib.Path,
-    reviewed_head: str | None,
     scopes: list[list[str]],
-    conditions: dict[str, set[str]],
-    *,
-    pending_observation: bool,
 ) -> None:
     names = {name for name, _ in scopes}
     evidence = _scope_evidence(result, parent, names)
     if names != evidence.keys():
         raise ValueError("固定対象のWI集合と、返却に記した固定対象証拠のWI集合が一致しない")
-    versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
-    if versions != [reviewed_head]:
-        raise ValueError("返却したレビューHEADが採用に使うレビューHEADと一致しない")
     differences = []
     for name, expected in scopes:
-        _check_verdicts(name, conditions[name], result, pending_observation=pending_observation)
         if failures := _scope_differences(_scope_names(pathlib.Path(expected)), _scope_names(evidence[name])):
             differences.append(f"{name}: {'、'.join(failures)}")
     if differences:
@@ -128,16 +120,16 @@ def main() -> int:
         default=[],
         help="固定対象のWI名と元の対象一覧。実物に対応する一覧は返却の固定対象証拠から読む。",
     )
-    parser.add_argument("--review-head", help="固定対象の照合時に使う、受理対象のレビューHEAD。")
+    parser.add_argument("--review-head", help="条件別判定の照合時に使う、受理対象のレビューHEAD。")
     parser.add_argument("--review-contract", type=pathlib.Path, metavar="PATH", help="独立文脈レビューで検収した条件表。")
     parser.add_argument(
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
     )
     args = parser.parse_args()
-    if bool(args.scope) != bool(args.review_head) or bool(args.scope) != bool(args.review_contract):
-        parser.error("--scope・--review-head・--review-contractは組み合わせて指定する")
-    if args.pending_observation and not args.scope:
-        parser.error("--pending-observationは固定対象の検査と合わせて指定する")
+    if bool(args.review_head) != bool(args.review_contract) or args.scope and not args.review_contract:
+        parser.error("--review-headと--review-contractは組み合わせる。--scopeの検査には両方を指定する")
+    if args.pending_observation and not args.review_contract:
+        parser.error("--pending-observationは条件別判定の検査と合わせて指定する")
     try:
         paths = {path.name: path for path in args.originals}
         if len(paths) != len(args.originals):
@@ -145,24 +137,24 @@ def main() -> int:
         originals = {name: path.read_text(encoding="utf-8") for name, path in paths.items()}
         result = args.result.read_text(encoding="utf-8")
         review_contract.validate_origin_verdicts(result, originals)
-        if args.scope:
-            names = [name for name, _ in args.scope]
-            if any(name not in originals for name in names) or len(names) != len(set(names)):
+        if args.review_contract:
+            versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
+            if versions != [args.review_head]:
+                raise ValueError("返却したレビューHEADが採用に使うレビューHEADと一致しない")
+            scoped_names = [name for name, _ in args.scope]
+            if any(name not in originals for name in scoped_names) or len(scoped_names) != len(set(scoped_names)):
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
             table = args.review_contract.read_text(encoding="utf-8")
-            conditions = _condition_ids(table, originals, paths, names)
-            _validate_scopes(
-                result,
-                args.result.resolve().parent,
-                args.review_head,
-                args.scope,
-                conditions,
-                pending_observation=args.pending_observation,
-            )
+            for name, expected in _condition_ids(table, originals, paths, list(originals)).items():
+                _check_verdicts(name, expected, result, pending_observation=args.pending_observation)
+        if args.scope:
+            _validate_scopes(result, args.result.resolve().parent, args.scope)
     except (ValueError, OSError) as error:
         print(f"原文要求の判定を受理できない: {error}", file=sys.stderr)
         return 1
     print("逐語引用の照合行と原文要求行がそろっている")
+    if args.review_contract:
+        print("指定のレビューHEADの条件別判定がそろっている")
     if args.scope:
         print("固定した元の対象と実物に対応する対象識別子がそろっている")
     return 0

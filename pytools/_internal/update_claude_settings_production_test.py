@@ -33,7 +33,6 @@ class TestProductionManagedSettings:
         data = json.loads(path.read_text(encoding="utf-8"))
         assert "Stop" not in data["hooks"]
         assert all(group.get("matcher") != "AskUserQuestion" for group in data["hooks"]["PreToolUse"])
-        assert (data.get("env", {}).get("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL") == "true") is (suffix == "posix")
 
     def test_managed_settings_declares_no_deny_rules(self):
         data = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
