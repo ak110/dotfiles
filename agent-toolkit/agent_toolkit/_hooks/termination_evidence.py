@@ -9,7 +9,7 @@ lazy import argparse
 lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
-lazy from agent_toolkit._common import automated_prompt, next_action, runtime_inserted, session_state
+lazy from agent_toolkit._common import agents_server_tools, automated_prompt, next_action, runtime_inserted, session_state
 lazy from agent_toolkit._hooks import agent_id
 lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.termination_evidence_decisions import record_decision
@@ -171,7 +171,10 @@ def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, An
                         started = json.loads(started)
                     except ValueError:
                         started = None
-                if isinstance(started, dict) and isinstance(started.get("session_id"), str):
+                if record.get("started_response_only"):
+                    if isinstance(started, dict) and (child := agents_server_tools.async_started_child_id(started)):
+                        work["async_targets"].setdefault(child, tool_id)
+                elif isinstance(started, dict) and isinstance(started.get("session_id"), str):
                     work["async_targets"][started["session_id"]] = tool_id
         _compact(data)
         return state

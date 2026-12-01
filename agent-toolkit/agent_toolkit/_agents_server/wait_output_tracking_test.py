@@ -74,6 +74,26 @@ def _start_child(session: state.SessionState, tool_use_id: str, child_id: str) -
     )
 
 
+@pytest.mark.parametrize("collection_first", [True, False])
+def test_async_start_replies_do_not_restore_a_collected_child(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, collection_first: bool
+) -> None:
+    monkeypatch.setattr(
+        session_registry, "resolve", lambda _child: session_registry.SessionResolution(session_registry.Resolution.MISSING)
+    )
+    parent = state.SessionState("parent", str(tmp_path), engine="claude")
+    result = {"request_status": "started", "session_id": "child"}
+    if not collection_first:
+        wait_output_tracking.consume_agents_server_tool_result(parent, "start_status", {}, result)
+        activity_token = parent.claude_child_completion_tokens["child"]
+        wait_output_tracking.consume_agents_server_tool_result(parent, "start_submit", {}, result)
+        assert parent.claude_child_completion_tokens["child"] == activity_token
+    wait_output_tracking.consume_agents_wait_output(parent, '{"session_id":"child","status":"completed"}\n')
+    wait_output_tracking.consume_agents_server_tool_result(parent, "start_submit", {}, result)
+    wait_output_tracking.consume_agents_server_tool_result(parent, "start_status", {}, result)
+    assert not parent.live_child_session_ids and not parent.terminal_child_session_ids
+
+
 @pytest.mark.parametrize("namespace", ["mcp__plugin_agent-toolkit_agents_server__", "mcp__agents_server__", ""])
 @pytest.mark.parametrize("delivery", ["reply_started", "reply_ambiguous", "steered", "reply_failed"])
 @pytest.mark.parametrize("result_form", ["structured", "text"])
