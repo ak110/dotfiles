@@ -378,3 +378,65 @@ def test_real_return_contracts_generate_in_isolated_fixture(tmp_path) -> None:
     after_wording_change = target.read_bytes()
     subject.sync_return_contracts(tmp_path)
     assert target.read_bytes() == after_wording_change
+
+
+def test_return_sync_rejects_worker_procedure_in_output(tmp_path, monkeypatch) -> None:
+    role, relative, title, level = subject.RETURN_TARGETS[0]
+    monkeypatch.setattr(subject, "RETURN_TARGETS", ((role, relative, title, level),))
+    source = task_documents.role_document_directory(tmp_path / "agent-toolkit") / f"{role}.subagent.md"
+    source.parent.mkdir(parents=True)
+    target = tmp_path / "agent-toolkit" / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f"<!-- return-contract:{role}:start -->\n<!-- return-contract:{role}:end -->\n", encoding="utf-8")
+    before = target.read_bytes()
+    form = "## 出力\n\n```text\n状態: completed\n```\n\n欄が無い時は「なし」と書く。\n"
+    source.write_text(form + "未読の資料は返却前に回収する。\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="担当の作業手順"):
+        subject.sync_return_contracts(tmp_path)
+    assert target.read_bytes() == before
+    source.write_text(form, encoding="utf-8")
+    subject.sync_return_contracts(tmp_path)
+    assert "状態: completed" in target.read_text(encoding="utf-8")
+
+
+def test_input_contract_rejects_worker_procedure_in_caller_input(tmp_path: Path) -> None:
+    source = task_documents.role_document_directory(tmp_path) / "new-role.subagent.md"
+    source.parent.mkdir(parents=True)
+    header = (
+        "---\nmode: delegate\nmodel_type: chores\nrequired_inputs: [比較先]\nwrites_worktree: false\n---\n# 役割\n\n## 入力\n\n"
+    )
+    procedure = "入力の記載によらず、自分でも比較先を探す。\n"
+    source.write_text(
+        header + "<!-- caller-input:start -->\n- `比較先`: 比べる画面。\n" + procedure + "<!-- caller-input:end -->\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="担当の作業手順"):
+        task_documents.input_contract_body(source)
+    source.write_text(
+        header + "<!-- caller-input:start -->\n- `比較先`: 比べる画面。\n<!-- caller-input:end -->\n\n" + procedure,
+        encoding="utf-8",
+    )
+    assert "自分でも" not in task_documents.input_contract_body(source)
+
+
+@pytest.mark.parametrize("matching", [True, False])
+def test_input_contract_of_continuation_role_points_to_continuation(tmp_path: Path, matching: bool) -> None:
+    roles = task_documents.role_document_directory(tmp_path)
+    roles.mkdir(parents=True)
+    (roles / "owner.subagent.md").write_text(
+        "---\nmode: delegate\nmodel_type: execute\nrequired_inputs: [担当]\nwrites_worktree: true\n"
+        "continuations:\n- instruction: 後段開始\n  required: [区分]\n  optional: [証拠]\n---\n# 継続元\n",
+        encoding="utf-8",
+    )
+    (roles / "owner.parent.md").write_text("# 継続元の起動\n", encoding="utf-8")
+    optional = "[証拠]" if matching else "[]"
+    target = roles / "later.subagent.md"
+    target.write_text(
+        f"---\nmode: delegate\nmodel_type: execute\nrequired_inputs: [区分]\noptional_inputs: {optional}\n"
+        "writes_worktree: true\n---\n# 後段\n",
+        encoding="utf-8",
+    )
+    body = task_documents.input_contract_body(target)
+    assert ("instruction: 後段開始" in body) is matching
+    assert ("owner.parent.md" in body) is matching
+    assert ("whole_contract_path" in body) is not matching

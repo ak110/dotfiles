@@ -130,7 +130,7 @@ CIで検証したcommit: <失敗したCIの対象commitの完全OID>
 診断: <失敗の内容と分かっている原因>
 CI記録: <既存のCI記録の所在>
 残る工程: <残る監視と延期adoptの対象>
-再開位置: 修正を統合したベースbranchの次のpushからCI確認を再開
+再開位置: agent-toolkit:process-wi/references/process-wi-ci-fix.md「検証またはCIの失敗」手順5
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。

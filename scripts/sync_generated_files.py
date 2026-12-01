@@ -83,6 +83,7 @@ def sync_return_contracts(root: Path = REPO_ROOT) -> None:
         source = task_documents.require_role_document(plugin, role)
         path = plugin / relative
         body = _return_body(source.read_text(encoding="utf-8"), role)
+        task_documents.require_caller_facing(body, source, "「出力」")
         # コード例の見出しは出力リテラルなので、フェンス外だけ階層を変える。
         lines = []
         fenced = False
