@@ -29,7 +29,7 @@ lazy from agent_toolkit._common.process_loop_session import is_process_loop_sess
 lazy from agent_toolkit._common.send_to_user import is_completion
 lazy from agent_toolkit._common.session_state import read_state  # noqa: E402  # pylint: disable=wrong-import-position
 lazy from agent_toolkit._hooks import agents_server_observations, delivered_repost_gate
-lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
+lazy from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.background_tasks import pending_async_status
 lazy from agent_toolkit._hooks.background_tasks_notifications import queued_task_notification_contents
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
@@ -320,7 +320,12 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
                     "hookEventName": "Stop",
                     "additionalContext": "\n\n".join(notifications),
                 }
-            elif session_id and not is_antigravity_payload(payload) and _waits_for_input(session_id, payload):
+            elif (
+                session_id
+                and not is_antigravity_payload(payload)
+                and is_main_agent_context(payload)
+                and _waits_for_input(session_id, payload)
+            ):
                 result["terminalSequence"] = "\a"
         if user_messages:
             result["systemMessage"] = "\n\n".join(user_messages)

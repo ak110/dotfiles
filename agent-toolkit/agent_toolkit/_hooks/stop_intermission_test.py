@@ -177,11 +177,11 @@ def test_correction_recovery_sends_once(tmp_path: pathlib.Path, repl: bool, warn
         ]
     entries.extend(delivered)
     entries.append({"type": "attachment", "attachment": {"commandMode": "task-notification", "prompt": _TASK}})
-    assert not stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message="…")))
+    assert stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message="…"))) == {"terminalSequence": "\a"}
     entries.append(_human("別の不具合を直して。"))
     body = "新しい成果を報告する。"
     entries.append({"type": "assistant", "message": {"content": [{"type": "text", "text": body}]}})
-    assert not stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message=body)))
+    assert stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message=body))) == {"terminalSequence": "\a"}
 
 
 def _ui_result(call: str, receipt: dict | bool) -> dict:

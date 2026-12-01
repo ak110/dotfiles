@@ -235,7 +235,7 @@ test("反映予約はターン後に公開コマンドを一度実行し結果�
   if (runtimeStopEvidence) {
     const receipt = receipts.get(reservation);
     expect({ id: reservation, ok: receipt?.ok, reason: receipt?.reason }).toEqual(runtimeStopEvidence.receipt);
-    expect(runtimeStopEvidence.output).toEqual({});
+    expect(runtimeStopEvidence.output).toEqual({ terminalSequence: "\u0007" });
   }
   acknowledged = true;
   const completed = { answer: runtimeStopEvidence?.answer ?? "…", durationMs: 0, isAborted: false, turnId: "runtime-ui-turn", reason: "answer" as const };
