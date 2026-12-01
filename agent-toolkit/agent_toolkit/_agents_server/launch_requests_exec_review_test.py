@@ -6,15 +6,151 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import json
 import pathlib
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools
+from agent_toolkit._agents_server import launch_requests, launch_requests_materials, mcp_tools
+from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._plan import review_contract
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+_WI_FIRST = "20261028-130047-001.md"
+_WI_SECOND = "20261028-130047-002.md"
+_WI_REFERENCE = "20261028-130047-003.md"
+_WI_EXCLUDED = "20261028-130047-004.md"
+
+
+@pytest.mark.parametrize("separator", [" ", "\n", ", ", "、", "，", "､", "; ", "；"])
+@pytest.mark.parametrize("saved", [False, True], ids=["direct", "absolute-path"])
+def test_exec_review_legacy_wi_names(tmp_path: pathlib.Path, separator: str, saved: bool) -> None:
+    record = f"{_WI_FIRST}{separator}{_WI_SECOND}"
+    if saved:
+        path = tmp_path / "wi record.md"
+        path.write_text(record + "\n", encoding="utf-8")
+        record = str(path)
+    assert launch_requests_materials.exec_review_wi_names({"WI記録": record}) == {_WI_FIRST, _WI_SECOND}
+
+
+@pytest.mark.parametrize(
+    "record, expected",
+    [
+        pytest.param("対象WI:", "行が空", id="empty"),
+        pytest.param(f"対象WI: {_WI_FIRST}\n対象WI: {_WI_SECOND}", "行が重複", id="duplicate"),
+        pytest.param(f"参考: {_WI_FIRST}", "WIファイル名だけ", id="prose"),
+        pytest.param(f" 対象WI: {_WI_FIRST}", "WIファイル名だけ", id="not-at-line-start"),
+        pytest.param(f"対象WI: {_WI_FIRST} を確認する", "WIファイル名だけ", id="prose-in-target"),
+        pytest.param(f"対象WI: {_WI_FIRST}、./{_WI_SECOND}", "WIファイル名だけ", id="path-in-target"),
+        pytest.param(f"対象WI: {_WI_FIRST}.bak", "WIファイル名だけ", id="longer-name"),
+        pytest.param(f"{_WI_FIRST},", "WIファイル名だけ", id="trailing-separator"),
+    ],
+)
+@pytest.mark.parametrize("saved", [False, True], ids=["direct", "absolute-path"])
+@pytest.mark.asyncio
+async def test_exec_review_invalid_wi_record_preflight(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, record: str, expected: str, saved: bool
+) -> None:
+    if saved:
+        path = tmp_path / "wi record.md"
+        path.write_text(record + "\n", encoding="utf-8")
+        record = str(path)
+    params = {
+        "レビュー基準": "WI",
+        "WI記録": record,
+        "開始時のHEAD": "abc1234",
+        "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
+    }
+    sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
+    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    lookup = Mock()
+    monkeypatch.setattr(wi_entries, "read_named_entries", lookup)
+    with pytest.raises(ActionableError, match=f"WI記録.*{expected}") as rejected:
+        await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+    assert "対象WI:" in rejected.value.next_action
+    assert "start" in rejected.value.next_action
+    lookup.assert_not_called()
+    sender.assert_not_awaited()
+
+
+@pytest.mark.parametrize("source", ["queue", "saved-originals"])
+@pytest.mark.parametrize("case", ["valid", "valid-direct", "missing-body", "missing-condition", "plan-and-wi"])
+@pytest.mark.asyncio
+async def test_exec_review_explicit_wi_targets_preflight(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str, case: str
+) -> None:
+    notes = tmp_path / "notes"
+    directory = notes / "2026" / "10"
+    directory.mkdir(parents=True)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    originals = {}
+    rows = ["| WI | 条件番号 | 区分 | 内容 | 出典 |", "| --- | --- | --- | --- | --- |"]
+    for name in (_WI_FIRST, _WI_SECOND):
+        if name != _WI_SECOND or case != "missing-body":
+            original = (tmp_path if source == "saved-originals" else directory) / name
+            original.write_text(
+                "---\ntype: awi\nsource: fix\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n"
+                "# 要求\n## 完成条件\n- 条件\n",
+                encoding="utf-8",
+            )
+            originals[name] = str(original)
+        rows.append(f"| {name} | 2 | 主要完成状態 | 要求 | H1 |")
+        if name != _WI_SECOND or case != "missing-condition":
+            rows.append(f"| {name} | 1 | 補足条件 | 条件 | 完成条件1 |")
+    contract = tmp_path / "contract.md"
+    contract.write_text("\n".join(rows), encoding="utf-8")
+    targets = _WI_SECOND if case == "plan-and-wi" else f"{_WI_FIRST}、{_WI_SECOND}"
+    record = f"参考: {_WI_REFERENCE}\n対象WI: {targets}\n対象外: {_WI_EXCLUDED}\n"
+    if case != "valid-direct":
+        record_path = tmp_path / "wi record.md"
+        record_path.write_text(record, encoding="utf-8")
+        record = str(record_path)
+    params = {
+        "レビュー基準": "WI",
+        "WI記録": record,
+        "開始時のHEAD": "abc1234",
+        "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
+        "review_contract": str(contract),
+    }
+    if case == "plan-and-wi":
+        plan = tmp_path / "plan.md"
+        plan.write_text(f"# 計画\n## 概要\n### 計画メタ情報\n- 関連WI:\n  - {_WI_FIRST}: 要求\n", encoding="utf-8")
+        params.update({"レビュー基準": "計画、WI", "計画": str(plan)})
+    if source == "saved-originals":
+        manifest = tmp_path / "originals.json"
+        manifest.write_text(json.dumps(originals), encoding="utf-8")
+        params["評価用WI原本"] = str(manifest)
+    queue_lookup = Mock(wraps=wi_entries.read_named_entries)
+    saved_lookup = Mock(wraps=review_contract.read_wi_originals)
+    monkeypatch.setattr(wi_entries, "read_named_entries", queue_lookup)
+    monkeypatch.setattr(review_contract, "read_wi_originals", saved_lookup)
+    sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
+    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    if case in {"valid", "valid-direct", "plan-and-wi"}:
+        response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+        assert response["session_id"] == "review"
+        sender.assert_awaited_once()
+    else:
+        with pytest.raises(ActionableError) as rejected:
+            await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+        message = str(rejected.value)
+        if case == "missing-body":
+            material = "評価用WI原本" if source == "saved-originals" else "AWI本文を取得できません"
+            assert material in message
+        else:
+            assert f"{_WI_SECOND}: 主要完成状態 1/1件、補足条件 0/1件" in message
+        assert _WI_SECOND in message
+        assert _WI_REFERENCE not in message and _WI_EXCLUDED not in message
+        sender.assert_not_awaited()
+    if source == "saved-originals":
+        saved_lookup.assert_called_once_with(tmp_path / "originals.json", {_WI_FIRST, _WI_SECOND})
+        queue_lookup.assert_not_called()
+    else:
+        queue_lookup.assert_called_once_with(notes, [(_WI_FIRST, _WI_FIRST), (_WI_SECOND, _WI_SECOND)], target_repo=None)
+        saved_lookup.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -292,6 +428,7 @@ async def test_exec_review_basis_preflight_rejects_before_launch(
     "params",
     [
         {"レビュー基準": "計画、WI"},
+        {"レビュー基準": "計画", "WI記録": f"参考: {_WI_REFERENCE}"},
         {"レビュー基準": "CI記録", "CI記録": "記録", "修正系列の開始時のHEAD": "abc1234", "原因commitOID": "def5678"},
         {"レビュー基準": "WI", "WI記録": "記録なし", "開始時のHEAD": "abc1234"},
     ],

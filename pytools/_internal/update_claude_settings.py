@@ -15,6 +15,7 @@ import typing
 from pathlib import Path
 
 lazy import pytilpack.jsonc
+lazy from agent_toolkit._atk import claude_code_mode
 
 from pytools._internal import (
     common,
@@ -32,7 +33,6 @@ _MANAGED_SETTINGS_RELATIVE = Path("share") / "claude_settings_json_managed.json"
 _SETTINGS_PATH = Path.home() / ".claude" / "settings.json"
 _MANAGED_CONFIG_RELATIVE = Path("share") / "claude_json_managed.json"
 _CONFIG_PATH = Path.home() / ".claude.json"
-_STOP_BELL_ENV = "AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL"
 _BELL_COMMAND = r"""printf %s '{"terminalSequence":"\u0007"}'"""
 _INPUT_BELL_MATCHER = "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input"
 
@@ -107,6 +107,7 @@ _REMOVED_HOOK_REGISTRATIONS: tuple[removal_registry.Registered[tuple[str, str, s
 # share/claude_settings_json_managed.* から廃止した env キーを列挙する。
 # dict は再帰マージのため、配布元から削除してもユーザー設定に残り続ける。ここで明示的に除去する。
 _REMOVED_ENV_KEYS: tuple[removal_registry.Registered[str], ...] = (
+    removal_registry.Registered("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL", datetime.date(2026, 12, 1)),
     removal_registry.Registered("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", datetime.date(2026, 11, 18)),
     removal_registry.Registered("CLAUDE_CODE_AUTO_COMPACT_WINDOW", datetime.date(2026, 11, 18)),
     removal_registry.Registered("CLAUDE_CODE_ENABLE_FUNCTION_HOOKS", datetime.date(2026, 11, 15)),
@@ -300,29 +301,12 @@ def _platform_overrides(base_path: Path, *, platform: str | None = None) -> list
     return [override] if override.exists() else []
 
 
-def _claude_code_mode_enabled() -> bool:
-    try:
-        from agent_toolkit._atk import config as atk_config  # pylint: disable=import-outside-toplevel
-
-        return atk_config.resolve_mutable_setting("claude_code_mode") != "false"
-    except Exception:  # pylint: disable=broad-exception-caught
-        return True
-
-
 def effective_managed_settings(base: dict, overrides: list[dict]) -> dict:
     managed = copy.deepcopy(base)
     for override in overrides:
         _merge(managed, override)
-    if isinstance(env := managed.get("env"), dict):
-        if "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" in env and not _claude_code_mode_enabled():
-            managed["env"] = {**env, "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"}
-            env = managed["env"]
-        if not sys.platform.startswith("linux") and _STOP_BELL_ENV in env:
-            # POSIX上書きはmacOSにも適用するが、Stopベルの既定値はLinuxだけへ配布する。  # pyfltr: allow-comment
-            if remaining := {key: value for key, value in env.items() if key != _STOP_BELL_ENV}:
-                managed["env"] = remaining
-            else:
-                del managed["env"]
+    if isinstance(env := managed.get("env"), dict) and claude_code_mode.ENV in env and not claude_code_mode.enabled():
+        managed["env"] = {**env, claude_code_mode.ENV: "0"}
     return typing.cast("dict[str, typing.Any]", _substitute_home_placeholder(managed))
 
 
@@ -353,13 +337,6 @@ def _updated_settings_data(
             del data["attribution"]
     _strip_removed_list_items(data, removed_list_item_substrings)
     _strip_stale_labeled_list_items(data, managed, stale_labeled_list_paths)
-    if (
-        isinstance(env := data.get("env"), dict)
-        and _STOP_BELL_ENV in env
-        and isinstance(managed_env := managed.get("env"), dict)
-        and _STOP_BELL_ENV in managed_env
-    ):
-        managed = {**managed, "env": {**managed_env, _STOP_BELL_ENV: env[_STOP_BELL_ENV]}}
     _merge(data, managed)
     return data
 

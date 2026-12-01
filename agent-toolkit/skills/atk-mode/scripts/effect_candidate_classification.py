@@ -72,7 +72,13 @@ def classify(
     retains_period: bool,
     includes: Callable[[str, str], bool],
     first_parent_packages: frozenset[str] = frozenset(),
+    development: Mapping[str, str] | None = None,
 ) -> Result:
+    """`development`は開発版の版文字列から、その版を作ったcommitへの対応である。
+
+    開発版は公開版の列に無いため、対応commitを祖先に持つかで稼働を判定する。pyfltr: allow-comment
+    """
+    built = development or {}
     if adopted is None:
         return Result(name, "記録不明", "処理日時不明")
     affected = tuple(changes)
@@ -98,7 +104,12 @@ def classify(
         published.append(qualifying[0])
         versions = {release.version for release in qualifying}
         seen = tuple(row for row in observations.get(change.package, ()) if row.time >= adopted)
-        current = tuple(row for row in seen if row.version in versions)
+        current = tuple(
+            row
+            for row in seen
+            if row.version in versions
+            or ((commit := built.get(row.version)) is not None and all(includes(c, commit) for c in change.commits))
+        )
         if not current:
             if not retains_period:
                 return Result(name, "記録不明", "期間外の記録", tuple(published))

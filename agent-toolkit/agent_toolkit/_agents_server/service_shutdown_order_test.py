@@ -1,9 +1,11 @@
 import asyncio
+import contextlib
 import itertools
 import json
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
 import uuid
@@ -183,10 +185,9 @@ def _launchable_source(
     return source, retained, processes
 
 
-@pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
-def test_idle_service_exits_and_next_mcp_restarts_it(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool
-) -> None:
+def _idle_caller(
+    tmp_path: pathlib.Path, *, isolated: bool
+) -> tuple[pathlib.Path, dict[str, str], runtime_environment.CallerContext, pathlib.Path]:
     state_root = tmp_path / "state"
     environment = {**os.environ, "XDG_STATE_HOME": str(state_root), "LOCALAPPDATA": str(state_root)}
     if isolated:
@@ -196,7 +197,15 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
         environment.pop(service_distribution.SCOPE_ENV, None)
     environment.pop(service_forward.DEFER_PUBLISH_ENV, None)
     caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="idle-test")
-    directory = service_transport.namespace(caller)
+    return state_root, environment, caller, service_transport.namespace(caller)
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
+def test_idle_service_exits_and_next_mcp_restarts_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool
+) -> None:
+    state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=isolated)
     source, retained, processes = _launchable_source(tmp_path, monkeypatch)
     with service_lifetime.guard(state_root):
         first = service_forward.ensure_service(caller, source)
@@ -287,6 +296,90 @@ with service_transport.connect(spec["endpoint"], spec["process"]) as peer:
     reply = service_transport.receive(peer)
     assert reply["id"] == 2 and "result" in reply, reply
 """
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize(
+    ("isolated", "published", "exits"),
+    [(False, True, True), (True, False, True), (False, False, False)],
+    ids=["shared-published", "isolated", "shared-unpublished"],
+)
+def test_idle_service_exits_after_source_distribution_changes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool, published: bool, exits: bool
+) -> None:
+    """複製元の配布物が更新されて複製と一致しなくても、接続が無ければアイドル終了する。  pyfltr: allow-comment
+
+    標準名前空間では、公開承認前の複製元を次回の起動先にしない保護が一致の判定と別に残る。
+    """
+    state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=isolated)
+    source, retained, processes = _launchable_source(tmp_path, monkeypatch)
+    with service_lifetime.guard(state_root):
+        first = service_forward.ensure_service(caller, source)
+        assert pathlib.Path(first["root"]) == retained
+        (source / "agent_toolkit" / "updated.py").write_text("VALUE = 2\n", encoding="utf-8")
+        assert service_distribution.identity(retained) != service_distribution.identity(source)
+        if published:
+            with (directory / "startup.lock").open("a+", encoding="utf-8") as startup:
+                file_lock.acquire_lock(startup)
+                service_distribution.publish(directory, service_distribution.identity(source))
+        if exits:
+            assert processes[0].wait(timeout=8) == 0
+            assert not (directory / "G1.json").exists()
+            current = GenerationRegistry(directory).current()
+            assert current is not None and not current["ready"] and pathlib.Path(current["root"]) == source
+            shutil.rmtree(retained)
+            shutil.copytree(source, retained)
+            second = service_forward.ensure_service(caller, source)
+            assert second["process"] != first["process"]
+            assert service_rpc.request_sync(second, "ping", {}, timeout=5) == {"generation": "G1"}
+            assert processes[1].wait(timeout=8) == 0
+        else:
+            with pytest.raises(subprocess.TimeoutExpired):
+                processes[0].wait(timeout=4)
+            current = GenerationRegistry(directory).current()
+            assert current is not None and current["ready"] and pathlib.Path(current["root"]) == retained
+        shutil.rmtree(retained)
+
+
+@pytest.mark.parametrize("dependent", [True, False], ids=["dependent", "no-dependent"])
+def test_idle_exit_waits_for_dependent_generation_even_if_source_changed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, dependent: bool
+) -> None:
+    """複製元と一致しなくても、依存する世代がある間はアイドル終了しない。  pyfltr: allow-comment"""
+    source, retained, _processes = _launchable_source(tmp_path, monkeypatch)
+    (source / "agent_toolkit" / "updated.py").write_text("VALUE = 2\n", encoding="utf-8")
+    directory = tmp_path / "services" / "agents-server-isolated-test"
+    directory.mkdir(parents=True)
+    current = {"generation": "G1", "epoch": 1, "process": "1:own", "root": str(retained)}
+    registry = Mock()
+    registry.current.return_value = current
+    coordinator = Mock(directory=directory, generation="G1", target={"process": "1:own"}, registry=registry)
+    coordinator.has_dependent_generation.return_value = dependent
+    with contextlib.ExitStack() as cleanup:
+        assert service._lock_idle_exit(coordinator, cleanup) is not dependent  # pylint: disable=protected-access
+    if dependent:
+        registry.withdraw_idle.assert_not_called()
+    else:
+        registry.withdraw_idle.assert_called_once_with(current, source.resolve())
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの管理サービスにSIGTERMを送る")
+def test_isolated_service_without_connections_exits_on_sigterm(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """接続の無い隔離名前空間のサービスは、アイドル終了を待たずにSIGTERMで終了する。  pyfltr: allow-comment
+
+    2026-11-30に隔離名前空間のサービスがSIGTERMの後も残った観測の確認。
+    """
+    state_root, _environment, caller, directory = _idle_caller(tmp_path, isolated=True)
+    assert "-isolated-" in directory.name
+    _source, _retained, processes = _launchable_source(tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0")
+    with service_lifetime.guard(state_root):
+        first = service_forward.ensure_service(caller, _source)
+        assert service_rpc.request_sync(first, "ping", {}, timeout=5) == {"generation": "G1"}
+        with pytest.raises(subprocess.TimeoutExpired):
+            processes[0].wait(timeout=1.5)
+        processes[0].send_signal(signal.SIGTERM)
+        assert processes[0].wait(timeout=15) == 0
 
 
 @pytest.mark.skipif(os.name == "nt", reason="実行ファイル名とプロセス名が異なるホストCLIはシンボリックリンクで再現する")

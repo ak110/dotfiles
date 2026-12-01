@@ -16,7 +16,7 @@ from agent_toolkit._common import host_homes, private_notes, session_record_path
 from agent_toolkit._common.session_family import _codex_text_blocks, _load_records, _record_timestamp, _text_blocks
 from effect_candidate_classification import Observation, Release, Result, classify
 from effect_candidate_queue import pending
-from effect_record_observations import RecordEvent, Runtime, observations
+from effect_record_observations import DEVELOPMENT_VERSION, RecordEvent, Runtime, observations
 from effect_release_evidence import History
 from session_evidence_execution import command_file_inputs, command_input_observations, prints_file_body, shell_simple_commands
 from session_evidence_stats import _parse_cli_timestamp
@@ -151,6 +151,29 @@ def _release_histories() -> tuple[dict[str, History], dict[str, dict[str, tuple[
     return histories, catalogs, frozenset(plugins)
 
 
+def _development_versions(
+    records: Mapping[str, list[Observation]],
+    histories: Mapping[str, History],
+    catalogs: Mapping[str, Mapping[str, tuple[Release, ...]]],
+    plugins: frozenset[str],
+) -> dict[str, str]:
+    """記録に現れた開発版を、配布元のリポジトリの履歴で一意に定まるcommitへ解決する。
+
+    解決できない開発版は対応に含めず、呼出し側で稼働の根拠から外す。pyfltr: allow-comment
+    """
+    resolved: dict[str, str] = {}
+    for repo in plugins:
+        versions = {
+            row.version: int(match["count"])
+            for package in catalogs[repo]
+            for row in records.get(package, ())
+            if (match := DEVELOPMENT_VERSION.fullmatch(row.version)) is not None
+        }
+        commits = histories[repo].development_commits(versions.values())
+        resolved.update({version: commits[count] for version, count in versions.items() if count in commits})
+    return resolved
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="採用済みAWIの効果確認待ちを、公開・稼働・適用機会の候補の根拠で分類して並べる。"
@@ -188,7 +211,11 @@ def main(argv: list[str] | None = None) -> int:
             for observation in observations(events, since, until, expected_paths=requested):
                 records[observation.package].append(observation)
         retained = oldest is not None and oldest <= since
-        seen = {key: tuple(rows) for key, rows in records.items()}
+        development = _development_versions(records, histories, catalogs, plugins)
+        seen = {
+            key: tuple(row for row in rows if row.version in development or not DEVELOPMENT_VERSION.fullmatch(row.version))
+            for key, rows in records.items()
+        }
         results = []
         for item in queue:
             if item.detail is not None or (history := histories.get(item.repository)) is None:
@@ -204,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
                 retains_period=retained,
                 includes=history.includes,
                 first_parent_packages=frozenset(catalog) if item.repository in plugins else frozenset(),
+                development=development,
             )
             results.append((result, item.reason))
         totals: collections.Counter[str] = collections.Counter(

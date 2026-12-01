@@ -78,6 +78,8 @@ startup_documents:
 - `対象HEAD`: 起動側が固定した完全OID。
   行がなければ、直接起動と旧入力との互換のため着手時のHEADを固定する。
 - `WI記録`と`開始時のHEAD`: 計画に無いWIの、ファイル名、要求、完成条件、由来、採否の記録（計画にあるWIは本担当が取得する）。
+  WI名だけを列挙するか、説明を併記する場合は`対象WI: <WI名の一覧>`を1行置く。
+  その行の外のWI名は対象に加えない。
   計画が無い時も同じ手順で検証結果を読み、WI記録が原本の所在を示す場合はそこから読める。
 - `review_contract`: `CI記録`、計画外の`WI`、新形式AWIで必須とする。
   単一条項の直接の契約か、契約を書いたMarkdownの絶対パスで受け取る（形式は`agent-toolkit:exec-review/references/review-contract.md`「review_contractの書式」）。
@@ -160,7 +162,8 @@ Git管理外のデータはGitから戻せず、レビュー工程で失うと�
 原要求の判定に必要な代表操作・実機の証拠を先に確かめ、判定行への対応は判定記録の形式に従う。
 対象集合が決まっている作業は、review-standardsの「原要求と利用結果」で実物を確かめる。
 `agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」に従って、元の対象と実物の対応を残す。
-review-standardsの「指摘内容」とレビュー手順書の「返却前の処理」で確認を終え、未解決の指摘が0件なら合格として返す。
+review-standardsの「指摘内容」とレビュー手順書の「返却前の処理」で確認を終える。
+未解決の指摘が0件でも、必須条件（`agent-toolkit:exec-review/references/review-record.md`「条件別判定行の形式」）の達成を確かめるまでは合格としない（未達は実装、根拠不足は検証へ戻す）。
 `追加改善`の指摘も未解決数に含めてレビューイーの採否を受けるが、それだけを理由に再レビューを要としない。
 
 ## 出力

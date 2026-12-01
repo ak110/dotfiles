@@ -83,7 +83,7 @@ def test_final_text_needs_no_delivery(earlier: list[dict], tmp_path: pathlib.Pat
     body = "検証が終わりました。失敗はありません。"
     work = _call("Bash", "run-test", {"command": "pytest"})
     entries = [_HUMAN, _SEND_NOTICE, *earlier, work, _result("run-test"), _text(body)]
-    assert not _stop(entries, tmp_path, last_assistant_message=body)
+    assert _stop(entries, tmp_path, last_assistant_message=body) == {"terminalSequence": "\a"}
 
 
 @pytest.mark.parametrize(

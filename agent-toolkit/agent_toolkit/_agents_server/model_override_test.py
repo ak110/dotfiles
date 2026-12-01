@@ -12,6 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from agent_toolkit._agents_server import backends, launch_requests, mcp_tools, session_handoff
 from agent_toolkit._atk.wi import repo
 from agent_toolkit._atk.wi.uwi_body import ANSWER_MARKER
+from agent_toolkit._common import state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing.agents_server_support import (
     _complete,
@@ -34,6 +35,96 @@ def _lane_inputs(root: pathlib.Path, *wis: str) -> dict[str, str]:
     rows = [{"WI": wi, "レーン": params["レーン識別子"]} for wi in wis]
     selection.write_text(json.dumps({"選定": rows}, ensure_ascii=False), encoding="utf-8")
     return {**params, "選定結果の出力先ファイル": str(selection)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["ok", "other-wi", "selection-model", "other-parent", "cancelled"])
+async def test_lane_routes_only_verified_wi_to_the_implementation_model(tmp_path, monkeypatch, case):
+    requested = "codex:astra/high"
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:explicit/medium")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
+    monkeypatch.setattr(repo, "resolve_repo_id_or_raise", lambda *_args, **_kwargs: _REPO)
+    other = "20261126-224649-002.md"
+    target = other if case == "other-wi" else _WI
+    entry = tmp_path / "notes" / "2026" / "11" / target
+    entry.parent.mkdir(parents=True)
+    model_comment = "取消" if case == "cancelled" else requested
+    entry.write_text(
+        f"---\nstate: processing\ntarget_repo: {_REPO}\ntype: awi\n---\n\n## ユーザーコメント\n\n実装担当: {model_comment}\n",
+        encoding="utf-8",
+    )
+    params = _lane_inputs(tmp_path, _WI, other)
+    lane = params["レーン識別子"]
+    selection = pathlib.Path(params["選定結果の出力先ファイル"])
+    selection.write_text(
+        json.dumps(
+            {
+                "選定": [
+                    {
+                        "WI": _WI,
+                        "レーン": lane,
+                        "担当モデル": {"実装担当": "codex:explicit/high" if case == "selection-model" else requested},
+                    },
+                    {"WI": other, "レーン": "lane-02", "担当モデル": {"実装担当": requested}},
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    registered = state_paths.state_dir() / "lanes" / "scope" / f"{lane}.json"
+    registered.parent.mkdir(parents=True)
+    registered.write_text(
+        json.dumps(
+            {"lane": lane, "base_branch": params["統合先branch"], "worktree": str(tmp_path), "selection_file": str(selection)}
+        ),
+        encoding="utf-8",
+    )
+    params["所有登録"] = str(registered)
+    async with _manager_with_fake("codex") as (manager, backend):
+        context = _record(monkeypatch, manager, tmp_path / "human.jsonl")
+        monkeypatch.setattr(manager, "launcher_session_id", lambda: context.return_value["launcher_session_id"])
+        monkeypatch.setattr(session_handoff, "prepare_prompt", lambda original: original.prompt)
+        catalog = await backend.list_models()
+        monkeypatch.setattr(launch_requests.codex_models, "list_models", lambda: catalog)
+        parent = await mcp_tools.start(cwd=str(tmp_path), subagent_md_path="exec", label="lane", extra_params=params)
+        parent_state = manager.sessions[parent["session_id"]]
+        parent_state.publish_registry = True
+        if case == "other-parent":
+            parent_state.task_role = "exec-review.subagent.md"
+        await parent_state.publish_registration_async()
+        context.return_value["launcher_session_id"] = parent_state.session_id
+        start = {
+            "cwd": str(tmp_path),
+            "subagent_md_path": "exec",
+            "label": "実装の担当名",
+            "extra_params": {
+                "担当種別": "実装担当",
+                "対象WI": target,
+                "実装範囲": "指定ファイルを改稿する",
+                "書込担当一覧": json.dumps([parent_state.session_id]),
+                "引き継ぎ記録先": str(tmp_path / "implementation.md"),
+            },
+            "model_type": requested,
+            "model_override": "user_instruction",
+            "model_override_evidence": f"wi:{target}",
+        }
+        if case != "ok":
+            with pytest.raises(ToolError, match="起動していない"):
+                await mcp_tools.mcp.call_tool("start", start)
+            assert backend.start_calls == [("explicit", "medium", "delegate")]
+            return
+
+        child = await mcp_tools.start(**start)
+        assert backend.start_calls == [("explicit", "medium", "delegate"), ("gpt-6-astra", "high", "delegate")]
+        child_state = manager.sessions[child["session_id"]]
+        _complete(child_state)
+        override = {key: start[key] for key in ("model_type", "model_override", "model_override_evidence")}
+        successor = await mcp_tools.start(handoff_from=child_state.session_id, **override)
+        assert backend.start_calls[-1] == ("gpt-6-astra", "high", "delegate")
+        successor_state = manager.sessions[successor["session_id"]]
+        _complete(successor_state)
+        await mcp_tools.mcp.call_tool("send_message", {"session_id": successor_state.session_id, "prompt": "検証を続ける"})
 
 
 def _human(text: str) -> dict[str, Any]:

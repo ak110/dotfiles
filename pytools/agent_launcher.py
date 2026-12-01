@@ -17,7 +17,8 @@ from collections.abc import Callable
 from typing import NoReturn
 
 from agent_toolkit._common import startup_features
-lazy from agent_toolkit._common import codex_models, completion_exit, host_homes
+lazy from agent_toolkit._atk import claude_code_mode
+lazy from agent_toolkit._common import claude_connection, codex_models, completion_exit, host_homes
 
 from pytools._internal import common
 from pytools._internal.cli import enable_completion
@@ -299,25 +300,11 @@ def _run_completion_launcher(command: list[str], wrapper: str, home: pathlib.Pat
                 session = state["session"]
                 print("このセッションの完了報告:")
                 print(message)
-                resume = f"{wrapper} --resume {session}"
                 print("同じ起動方法で再開:")
-                if _claude_code_mode_enabled():
-                    setting = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1"
-                    print(f'cmd /d /c "set {setting}&& {resume}"' if os_name == "nt" else f"{setting} {resume}")
-                else:
-                    print(resume)
+                print(f"{wrapper} --resume {session}")
         except OSError:
             pass
     return status if os_name == "nt" or status >= 0 else 128 - status
-
-
-def _claude_code_mode_enabled() -> bool:
-    try:
-        from agent_toolkit._atk import config as atk_config  # pylint: disable=import-outside-toplevel
-
-        return atk_config.resolve_mutable_setting("claude_code_mode") != "false"
-    except Exception:  # pylint: disable=broad-exception-caught
-        return True
 
 
 def _run_model(
@@ -349,10 +336,12 @@ def _run_model(
     del which
     if command_name == "claude" and _has_claude_model(argv):
         model_args = tuple(option for option in model_args if not option.startswith("--model="))
-    if command_name == "claude" and not _claude_code_mode_enabled():
-        os.environ["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] = "0"
-    if command_name == "claude" and not full and _claude_conversation(argv):
-        model_args = _claude_startup_arguments(model_args)
+    if command_name == "claude" and _claude_conversation(argv):
+        try:
+            model_args, argv = _claude_conversation_arguments(model_args, argv, full=full)
+        except (OSError, ValueError) as error:
+            print(f"--settingsの値を読めません: {error}", file=sys.stderr)
+            return 2
     if family is not None:
         try:
             model_args = _codex_model_args(command_bin, family, argv)
@@ -664,15 +653,53 @@ def _claude_conversation(arguments: list[str]) -> bool:
     return True
 
 
-def _claude_startup_arguments(model_args: tuple[str, ...]) -> tuple[str, ...]:
-    settings = dict(startup_features.CLAUDE_SETTINGS)
-    result = []
+def _settings_value(value: str) -> dict[str, object]:
+    text = value if value.lstrip().startswith("{") else pathlib.Path(value).read_text(encoding="utf-8")
+    settings = json.loads(text)
+    if not isinstance(settings, dict):
+        raise ValueError(f"JSONのオブジェクトではない: {value}")
+    return settings
+
+
+def _claude_conversation_arguments(
+    model_args: tuple[str, ...], argv: list[str], *, full: bool
+) -> tuple[tuple[str, ...], list[str]]:
+    """会話を始める起動の引数へ、起動単位の設定を1つの`--settings`にまとめて加える。
+
+    Claude Codeはユーザー設定の`env`をプロセスの環境変数より優先するため、`claude_code_mode`の値は
+    ユーザー設定より優先される`--settings`の`env`で渡す。
+    既定の設定、ラッパー固有の設定、ユーザーが渡した設定の順に重ね、Code Modeの値は設定どおりにする。
+    ファイルの指定は内容を読んで同じJSONへまとめる。読めない値は`ValueError`を送出する。pyfltr: allow-comment
+    """
+    settings: dict[str, object] = {} if full else dict(startup_features.CLAUDE_SETTINGS)
+    result: list[str] = []
     for option in model_args:
         if option.startswith("--settings="):
-            settings.update(json.loads(option.partition("=")[2]))
+            settings.update(_settings_value(option.partition("=")[2]))
         else:
             result.append(option)
-    return (*result, f"--settings={json.dumps(settings, separators=(',', ':'))}", "--no-chrome")
+    remaining: list[str] = []
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        index += 1
+        if token == "--":
+            remaining.extend(argv[index - 1 :])
+            break
+        if token.startswith("--settings="):
+            settings.update(_settings_value(token.partition("=")[2]))
+        elif token == "--settings":
+            if index == len(argv):
+                raise ValueError("--settingsに値が無い")
+            settings.update(_settings_value(argv[index]))
+            index += 1
+        else:
+            remaining.append(token)
+            if token in _CLAUDE_VALUE_OPTIONS | {"--model"} and index < len(argv) and not argv[index].startswith("-"):
+                remaining.append(argv[index])
+                index += 1
+    merged = claude_connection.merge_settings(json.dumps(settings), claude_code_mode.settings_env(), None, isolate_auth=False)
+    return (*result, f"--settings={merged}", *(() if full else ("--no-chrome",))), remaining
 
 
 def _codex_model_args(binary: str, family: str, argv: list[str]) -> tuple[str, ...]:

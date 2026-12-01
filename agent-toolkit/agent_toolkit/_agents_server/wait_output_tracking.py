@@ -10,7 +10,7 @@ from typing import Any
 from agent_toolkit._agents_server import tool_names, wait_summary
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import TERMINAL_STATUSES, SessionState
-from agent_toolkit._common import background_output, session_layout, session_registry
+from agent_toolkit._common import agents_server_tools, background_output, session_layout, session_registry
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_agents_wait_command
@@ -20,6 +20,7 @@ from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_agents_wait_c
 _AGENTS_WAIT_TOOL_USE = "atk agents wait"
 _CHILD_SESSION_OPERATIONS = {
     **dict.fromkeys(tool_names.RECORDED_START_OPERATIONS, "activate"),
+    **dict.fromkeys(agents_server_tools.ASYNC_START_RESULT_OPERATIONS, "activate_async"),
     "send_message": "resume",
     "kill": "terminal",
     "stop": "release",
@@ -115,6 +116,11 @@ def consume_agents_server_tool_result(
     result = parsed
     normalized = _agents_server_tool_name(tool_name)
     operation = _CHILD_SESSION_OPERATIONS.get(normalized or "")
+    if operation == "activate_async":
+        child = agents_server_tools.async_started_child_id(result)
+        if child is not None and child not in session.observed_child_start_ids:
+            session.record_child_activity(child)
+        return
     if operation in {"activate", "resume"}:
         if operation == "resume" and result.get("delivery") == "reply_failed":
             return
@@ -208,6 +214,8 @@ def consume_agents_wait_background_outputs(session: SessionState) -> None:
 def _discard_initial_turn_collections(
     session: SessionState, children: set[str], observed_activity: dict[str, str] | None = None
 ) -> None:
+    # 最初の起動成功応答より明示回収が先でも、同じ起動要求の照会で復活させない。 pyfltr: allow-comment
+    session.observed_child_start_ids.update(child for child in children if session_layout.valid_session_id(child))
     tracked = session.live_child_session_ids | session.terminal_child_session_ids
     for child in children & tracked:
         if not session_layout.valid_session_id(child):
@@ -260,6 +268,7 @@ def _lines_outside_wait_bodies(text: str) -> list[str]:
 
 
 def _discard_collected(session: SessionState, collected: set[str]) -> None:
+    session.observed_child_start_ids.update(collected)
     session.live_child_session_ids.difference_update(collected)
     session.discard_child_completions(collected)
 

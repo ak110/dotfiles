@@ -18,14 +18,14 @@ from agent_toolkit._agents_server import (
     engine_availability,
     launch_prompts,
     launch_requests,
-    manager_wait,
+    manager_mode_start,
     plugin_root,
+    result_contract,
     session_handoff,
     session_identity,
     state,
     status_file,
     subagent_contract,
-    tool_names,
     unavailable_candidates,
     unstarted_switch,
     wait_targets,
@@ -37,11 +37,9 @@ from agent_toolkit._agents_server.input_validation import (
     validate_cwd,
     validate_model_effort,
     validate_prompt,
-    validate_shell_request,
 )
 from agent_toolkit._agents_server.launch_requests import (
     MODEL_TYPE_NEXT_ACTION,
-    shell_default_label,
     wrap_delivery_body,
 )
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
@@ -50,7 +48,6 @@ from agent_toolkit._agents_server.responses import excluded_candidate_payload
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionInitializationTimeoutError
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
-from agent_toolkit._agents_server.tool_descriptions import shell_prompt
 from agent_toolkit._atk import claude_connection as _claude_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import (
@@ -239,7 +236,7 @@ async def check_model_override(
     ]
 
 
-class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
+class ManagerStart(manager_mode_start.ManagerModeStart):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
     def model_override_context(self) -> tuple[dict[str, Any], pathlib.Path | None]:
         return self.launcher_record_context(), self._state_root()
 
@@ -453,6 +450,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         preferred_codex_quota: dict[str, Any] | None = None
         uncertain_start = False
         display_label = label if label is not None else launch_kind
+        result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
             parent_model = await run_file_operation(self.launcher_model) if launch_kind == "delegate" else None
         for candidate_index, candidate in enumerate(candidates):
@@ -472,11 +470,8 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                     initial_documents = await run_file_operation(
                         self._startup_documents, startup_document, startup_inputs, engine, cwd
                     )
-                    delivery_body = (
-                        resource_instructions
-                        + "\n\n"
-                        + wrap_delivery_body(launch_requests.with_startup_documents(prompt, initial_documents))
-                    )
+                    initial_body = launch_requests.with_startup_documents(prompt, initial_documents)
+                    delivery_body = resource_instructions + "\n\n" + wrap_delivery_body(initial_body + result_guidance)
                     if await run_file_operation(
                         advice_request.advice_request_eligible,
                         parent_model,
@@ -718,15 +713,18 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         successor_type = model_type if model_type is not None else inherited_type
         if document is None:
             launch_requests.validate_model_type_for_mode(predecessor.launch_kind, successor_type)
+        wi_task, reason, evidence, inherited = _model_override.handoff_override(
+            predecessor, role_type, model_type, model_override, model_override_evidence
+        )
         warnings = await check_model_override(
             self,
             successor_type,
             default_type=role_type or previous_phase,
-            reason=model_override,
-            evidence=model_override_evidence,
-            inherited=model_type is None,
+            reason=reason,
+            evidence=evidence,
+            inherited=inherited,
             launch_kind=predecessor.launch_kind,
-            wi_task=_model_override.wi_task_context(predecessor, role_type) if role_type is not None else None,
+            wi_task=wi_task,
             launch={
                 "mode": "handoff",
                 "cwd": cwd,
@@ -945,56 +943,3 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
         if session.codex_auto_reset_pending:
             return False
         return session.result_available or session.model_output_observed or session.usage_limit_resume_at is not None
-
-    async def start_explore(
-        self,
-        prompt: str,
-        cwd: str,
-        *,
-        label: str | None = None,
-        model_type: str | None = None,
-    ) -> dict[str, Any]:
-        resolved_type = model_type or tool_names.START_MODE_MODEL_TYPES["explore"]
-        return await self.start(
-            resolved_type,
-            prompt,
-            cwd,
-            launch_kind="explore",
-            label=label,
-        )
-
-    async def start_shell(
-        self,
-        command: str,
-        cwd: str,
-        summary_policy: str,
-        *,
-        label: str | None = None,
-        model_type: str | None = None,
-    ) -> dict[str, Any]:
-        validate_shell_request(command, summary_policy)
-        resolved_type = model_type or tool_names.START_MODE_MODEL_TYPES["shell"]
-        return await self.start(
-            resolved_type,
-            shell_prompt(command, summary_policy),
-            cwd,
-            launch_kind="shell",
-            label=label if label is not None else shell_default_label(command),
-        )
-
-    async def start_write(
-        self,
-        prompt: str,
-        cwd: str,
-        *,
-        label: str | None = None,
-        model_type: str | None = None,
-    ) -> dict[str, Any]:
-        resolved_type = model_type or tool_names.START_MODE_MODEL_TYPES["write"]
-        return await self.start(
-            resolved_type,
-            prompt,
-            cwd,
-            launch_kind="write",
-            label=label,
-        )

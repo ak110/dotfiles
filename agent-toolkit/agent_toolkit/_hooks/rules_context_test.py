@@ -268,6 +268,9 @@ def test_session_start_guides_main_to_entry_with_one_line(
     )
     for notice in (rules_context.ENTRY_START_NOTICE, rules_context.ENTRY_COMPACT_NOTICE):
         assert output.count(notice) == (1 if notice == expected else 0)
+    reading_guidance = ("両方の出力上限", "連結せず", "未取得の範囲だけ")
+    for requirement in reading_guidance:
+        assert (requirement in output) is (expected is not None and host == "codex")
     if expected is None:
         return
     assert "\n" not in expected and "agent-toolkit:atk-mode" in expected
@@ -324,3 +327,38 @@ def test_delegated_compaction_points_to_its_own_work_contract(
     (rules_context.main if host == "claude" else rules_context_codex.main)(json.dumps(payload))
     output = _output(capsys)
     assert (str(work_contract.record_path(session_id)) in output) == (agent_id is None)
+
+
+@pytest.mark.parametrize("mode", ("false", "true"))
+def test_session_start_aligns_user_settings_code_mode_once(
+    mode: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CODE_MODE", mode)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args, **_kwargs: tmp_path)
+    expected = "0" if mode == "false" else "1"
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        json.dumps({"env": {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1" if expected == "0" else "0", "OTHER": "x"}}),
+        encoding="utf-8",
+    )
+    outputs = []
+    for session in ("conversation-a", "conversation-b"):
+        rules_context.main(
+            json.dumps(
+                {
+                    "hook_event_name": "SessionStart",
+                    "source": "startup",
+                    "session_id": session,
+                    "transcript_path": str(tmp_path / f"{session}.jsonl"),
+                }
+            )
+        )
+        outputs.append(_output(capsys))
+    assert json.loads(settings.read_text(encoding="utf-8")) == {
+        "env": {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": expected, "OTHER": "x"}
+    }
+    assert f'`"{expected}"`へ書き換えた。素の`claude`では次の起動から反映される。' in outputs[0]
+    assert "claude_code_mode" not in outputs[1]

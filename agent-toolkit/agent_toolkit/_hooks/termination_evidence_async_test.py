@@ -21,6 +21,45 @@ from agent_toolkit._testing.termination_evidence_support import public_decision,
 pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
 
 
+@pytest.mark.parametrize("first", ["start_status", "start_submit"])
+def test_async_start_success_is_the_only_child_registered_for_wait_evidence(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    supply_commit(tmp_path)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "evidence-test")
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+
+    def observe(operation: str, child: str, status: str, call_id: str) -> None:
+        payload = {
+            "session_id": "evidence-test",
+            "tool_name": f"mcp__plugin_agent-toolkit_agents_server__{operation}",
+            "tool_use_id": call_id,
+            "tool_input": {"request_id": f"request-{child}"},
+            "tool_response": {
+                "structuredContent": {
+                    "request_status": status,
+                    "session_id": child,
+                    "status": "running",
+                    "cwd": str(tmp_path),
+                }
+            },
+        }
+        termination_evidence.observe_tool(json.dumps(payload), after=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert posttooluse.main(json.dumps(payload)) == 0
+
+    observe("start_submit", "pending", "pending", "receipt")
+    observe("start_status", "failed", "failed", "failure")
+    observe("start_status", "../bad", "started", "invalid")
+    observe(first, "child", "started", "first-response")
+    observe("start_submit" if first == "start_status" else "start_status", "child", "started", "repeated-response")
+    state = session_state.read_state("evidence-test")
+    assert set(state["agents_server_sessions"]) == {"child"}
+    work = state[termination_evidence.STATE_KEY]["works"]["work-1"]
+    assert work["async_targets"] == {"child": "first-response"}
+
+
 def test_public_wait_decision_uses_cli_lock_after_observation_attempt(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

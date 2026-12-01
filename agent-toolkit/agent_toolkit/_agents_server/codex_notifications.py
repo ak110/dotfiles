@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import typing
+from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -14,6 +15,7 @@ from agent_toolkit._agents_server import (
     compaction_metrics,
     configured_model,
     context_usage,
+    lane_recovery,
     result_contract,
     resume_waits,
     wait_output_tracking,
@@ -52,6 +54,74 @@ _NON_MODEL_OUTPUT_ITEM_TYPES = frozenset({"userMessage", "hookPrompt", "contextC
 
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
+
+# (thread, turn)ごとに観測した圧縮の事実。`turn/completed`で失敗の理由の根拠に使い、取り出して消す。  pyfltr: allow-comment
+# 圧縮前フックの停止と圧縮の完了だけを記録するため、件数は圧縮が起きたturnの数に限られる。  pyfltr: allow-comment
+_TURN_COMPACTION_EVIDENCE: dict[tuple[str, str], dict[str, str]] = {}
+
+
+def _compaction_evidence(session: SessionState) -> dict[str, str] | None:
+    return _TURN_COMPACTION_EVIDENCE.setdefault((session.session_id, session.turn_id), {}) if session.turn_id else None
+
+
+def _forget_compaction_evidence(session_id: str) -> None:
+    for key in [key for key in _TURN_COMPACTION_EVIDENCE if key[0] == session_id]:
+        del _TURN_COMPACTION_EVIDENCE[key]
+
+
+def _precompact_stop_text(run: object) -> str | None:
+    if not isinstance(run, dict) or run.get("eventName") != "preCompact" or run.get("status") != "stopped":
+        return None
+    entries = run.get("entries")
+    texts = (
+        [
+            entry["text"]
+            for entry in entries
+            if isinstance(entry, dict) and entry.get("kind") == "stop" and isinstance(entry.get("text"), str)
+        ]
+        if isinstance(entries, list)
+        else []
+    )
+    return " ".join(texts)
+
+
+def _classify_stop(status: str, error: Any, evidence: Mapping[str, str], compaction_in_progress: bool) -> tuple[str, Any]:
+    """依頼していない停止と失敗へ、観測した事実に見合う停止理由を`error`へ残す。  pyfltr: allow-comment
+
+    圧縮前フックの停止と、圧縮のitemが完了する前のturnの終了は、圧縮が停止の原因である事実として扱う。
+    圧縮の完了後の失敗は時間の前後しか分からないため、理由を不明とし、その根拠を残す。
+    """
+    base = dict(error) if isinstance(error, dict) else {"message": error} if isinstance(error, str) and error else {}
+    if (stop_text := evidence.get("precompact_stop")) is not None and status in {"failed", "interrupted"}:
+        return "failed", {
+            **base,
+            "message": base.get("message") or "Codexの圧縮前フックがturnを止めた",
+            lane_recovery.STOP_REASON_KEY: lane_recovery.STOP_PRECOMPACT_HOOK,
+            lane_recovery.STOP_EVIDENCE_KEY: "同じturnのhook/completedがeventName=preCompact・status=stoppedを通知した"
+            + (f": {stop_text}" if stop_text else ""),
+        }
+    if status != "failed" or lane_recovery.STOP_REASON_KEY in base:
+        return status, error
+    if compaction_in_progress:
+        return status, {
+            **base,
+            "message": base.get("message") or "Codexの圧縮の途中でturnが失敗した",
+            lane_recovery.STOP_REASON_KEY: lane_recovery.STOP_COMPACTION,
+            lane_recovery.STOP_EVIDENCE_KEY: (
+                "contextCompactionのitem/startedに対応するitem/completedより先にturn/completedが届いた"
+            ),
+        }
+    if base:
+        return status, error
+    return status, {
+        "message": "Codexがturnを失敗で終えたが、理由を通知しなかった",
+        lane_recovery.STOP_REASON_KEY: lane_recovery.STOP_UNKNOWN,
+        lane_recovery.STOP_EVIDENCE_KEY: (
+            "同じturnで圧縮が完了した後に失敗したが、因果関係を示す通知は無い（時間の前後だけ）"
+            if "compacted" in evidence
+            else "turn/completedにerrorが無く、同じturnに圧縮・フックの停止の通知も無い"
+        ),
+    }
 
 
 class CodexNotificationsMixin:
@@ -177,6 +247,7 @@ class CodexNotificationsMixin:
             session.api_error = None
         turn = params.get("turn")
         if method == "turn/started":
+            _forget_compaction_evidence(session.session_id)
             session.record_turn_sent()
             if isinstance(turn, dict):
                 turn_id = turn.get("id")
@@ -205,6 +276,9 @@ class CodexNotificationsMixin:
                 error = "turn/completed did not contain turn"
             if status not in TERMINAL_STATUSES:
                 status = "failed"
+            evidence = _TURN_COMPACTION_EVIDENCE.pop((session.session_id, session.turn_id), {})
+            if not failure_pending_completion and not session.interrupt_requested:
+                status, error = _classify_stop(status, error, evidence, bool(session.compaction_started_at_ms))
             changed = (
                 await configured_model.changed_model_error(session)
                 if status == "failed"
@@ -273,6 +347,11 @@ class CodexNotificationsMixin:
                 # 継続の送信はMCP層の常駐監視（`_monitor_auto_resume`）が行う。確認を終える前の過負荷は起動時の候補切替が扱う。
                 session.status = "running"
             session.compaction_started_at_ms.clear()
+        elif method == "hook/completed":
+            if (stop_text := _precompact_stop_text(params.get("run"))) is not None and (
+                evidence := _compaction_evidence(session)
+            ) is not None:
+                evidence["precompact_stop"] = stop_text
         elif method == "turn/plan/updated":
             plan = params.get("plan")
             if isinstance(plan, list):
@@ -297,6 +376,8 @@ class CodexNotificationsMixin:
                 session.record_current_item_start(None)
                 if not (session.interrupt_requested and session.result_available and item.get("type") == "agentMessage"):
                     await self._consume_item(session, item)
+                if item.get("type") == "contextCompaction" and (evidence := _compaction_evidence(session)) is not None:
+                    evidence["compacted"] = ""
                 await compaction_metrics.observe_compaction_item(session, method, params)
         elif method == "item/agentMessage/delta":
             delta = params.get("delta")

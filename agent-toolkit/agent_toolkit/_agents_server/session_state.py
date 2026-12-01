@@ -96,6 +96,7 @@ class SessionState:
     live_tasks: dict[str, contracts.LiveTask] = dataclasses.field(default_factory=dict)
     live_child_session_ids: set[str] = dataclasses.field(default_factory=set)
     terminal_child_session_ids: set[str] = dataclasses.field(default_factory=set)
+    observed_child_start_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     claude_child_completion_tokens: dict[str, str] = dataclasses.field(default_factory=dict)
     claude_child_resume_retry_turn: int | None = None
 
@@ -174,6 +175,7 @@ class SessionState:
         self.hold = hold
 
     def record_child_activity(self, child: str) -> None:
+        self.observed_child_start_ids.add(child)
         self.live_child_session_ids.add(child)
         self.terminal_child_session_ids.discard(child)
         if self.engine == "claude":

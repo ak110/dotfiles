@@ -13,9 +13,9 @@ from collections.abc import Callable
 
 import psutil
 
+from agent_toolkit._atk import claude_code_mode, managed_temp, usage_limit_policy, usage_refresh
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
-from agent_toolkit._atk import managed_temp, usage_limit_policy, usage_refresh
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk.wi import process_loop_compaction as _compaction
 from agent_toolkit._atk.wi import process_loop_control as _control
@@ -218,7 +218,7 @@ def _build_session_argv(
             _clear_rate_limit_request(env, identifier)
         settings = _claude_settings.merge_settings(
             _pl_env.dialog_timeout_settings(),
-            overrides,
+            {**overrides, **claude_code_mode.settings_env(connection_kind=connection.kind)},
             None,
             force_file=bool(connection.api_env_file),
             key_helper_command=_claude_settings.api_key_helper(connection.api_env_file) if connection.api_env_file else None,
@@ -455,11 +455,7 @@ def _run_started_process_session(
         print(f"Claude hook診断ログ: {hook_debug_log}")
     _process_loop_log.append("session_start")
     session_started_at = time.monotonic()
-    launch_env = _pl_env.session_env(
-        env,
-        orchestrator,
-        claude_connection_kind=claude_connection.kind if claude_connection is not None else None,
-    )
+    launch_env = _pl_env.session_env(env, orchestrator)
     if orchestrator == "claude":
         service_distribution.prepare_process_loop_mcp_environment(
             launch_env, session_path, root=pathlib.Path(__file__).resolve().parents[3]
