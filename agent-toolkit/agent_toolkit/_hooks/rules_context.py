@@ -173,6 +173,14 @@ def compose_session_start(
                     "常駐では成果の報告後も同じ会話で取り込みか待機へ戻り、終了は"
                     "`agent-toolkit:process-loop/SKILL.md`「中断と再開」の条件に限る。"
                 )
+            elif (
+                skill_modes.invocation_scope(
+                    str(data.get("skill") or ""), data.get("arguments") if isinstance(data.get("arguments"), str) else None
+                )
+                == skill_modes.PROCESS_LOOP_INSPECT_SCOPE
+            ):
+                # 点検は異常を統括へ届けて終わる起動であり、報告用UWIの保存と過去の照会を求めない。  # pyfltr: allow-comment
+                guidance = "この起動は報告用UWIを保存しない。点検の終え方は起動したスキルの手順に従ってください。"
             else:
                 guidance = (
                     "作業を始める前に、`agent-toolkit:manage-wi/references/answer-transitions.md`を全文読み、"
