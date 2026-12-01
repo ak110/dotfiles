@@ -11,10 +11,11 @@ Claudeの認証、Codexの認証の所在、従量課金の週次上限は、`at
 設定画面では、ローカルの共有設定を「全ホスト共通」で編集する。
 共有先が一致しないホストの値は「設定対象ホスト」で選んだホストの欄で編集する。
 
-同じprivate-notesを同期する環境では、従量課金の製品ごとの週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）と利用上限の待機方針を共有する。
-Codexのprovider ID（`codex_payg_provider`）も共有する。
-provider IDの定義と認証は各端末の`config.toml`と環境変数に置き、共有しない。
-共有したIDがある端末の`config.toml`に無い場合は、「設定」に端末名・キーとともに警告が出る。
+従量課金の製品ごとの週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）とCodexのprovider ID（`codex_payg_provider`）は、端末ごとに設定する。
+端末ごとにアカウントと契約が異なるためで、同じprivate-notesを同期する環境でも共有しない。
+利用上限の待機方針は共有する。
+provider IDの定義と認証は各端末の`config.toml`と環境変数に置く。
+設定したIDがその端末の`config.toml`に無い場合は、「設定」に端末名・キーとともに警告が出る。
 共有設定ファイルの場所は`atk config show`の標準エラーで確認できる。
 特定のホストだけ変えるには`atk config temporary`か環境変数を使う。
 
@@ -133,9 +134,10 @@ Claude統括が上限で停止した場合は、旧CLIの終了確認後に同�
 
 ### 認証の用意
 
-ClaudeのAPI接続は、接続用の環境変数を共有設定の`claude_credits_env`（クレジット）・`claude_payg_env`（従量課金）へ保存する。
+ClaudeのAPI接続は、接続用の環境変数を端末ごとの設定の`claude_credits_env`（クレジット）・`claude_payg_env`（従量課金）へ保存する。
+資格情報を共有のリポジトリへ複製しないため、private-notesを同期する環境でも端末ごとに保存する。
 Anthropicへ直接接続する場合は、[Claude ConsoleのAPI keys](https://platform.claude.com/settings/keys)で発行したキーを`ANTHROPIC_API_KEY`へ記入し、Consoleで課金設定も用意する。
-`atk serve`の「設定」→「接続・資格情報」→「全ホスト共通」で、対応するキーの「保存値」へ入力する。
+`atk serve`の「設定」→「接続・資格情報」で、端末の欄の対応するキーの「保存値」へ入力する。
 CLIでは`atk config set claude_payg_env <KEY=VALUEの複数行文字列>`で保存し、`atk config get claude_payg_env`で確認する。
 
 ```dotenv

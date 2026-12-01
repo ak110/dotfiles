@@ -40,6 +40,10 @@
   エージェントが急ぎのバグ修正などで続行すべきと判断できる余地を残すため、`start`の`claude_quota_override`（理由文字列）で1回だけ回避できる（設定による解除は2026年12月1日に撤去した。設定は必要最小限にという本人の是正）。
 - 対話Claude CodeのCode Modeは共有設定`claude_code_mode`（既定`true`）で制御し、仕事環境など従量課金APIを使う環境では`false`にして無効化できる。
   `payg`接続での`process-loop`起動時は自動で無効にする（2026年11月30日、ユーザー要望）。
+- 接続先・資格情報・従量課金の週次予算は、private-notesで共有せずホストごとの設定に置く。
+  対象は`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_payg_provider`・`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`である。
+  別のアカウントのサブスクリプションで動かすホストへ同じAPIキーや接続先が適用されることを避けるためである（2026年12月1日、ユーザー指示）。
+  atk serveの利用枠の画面は、表示しているホストから見えるアカウントだけを示す。
 
 ## 工程別モデル設定とプリセットの考え方
 
