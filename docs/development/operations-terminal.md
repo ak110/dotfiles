@@ -10,7 +10,8 @@ tmuxセッション名は`main`に固定し、デタッチ時にSSH接続も終�
 
 ## Claude Code入力待ちの通知ベル
 
-Linuxでは、Claude Codeの入力待ち時に端末ベルを鳴らす設定を`share/claude_settings_json_managed.posix.json`で配布する。
+Claude Codeの入力待ちでは端末ベルを鳴らす。
+応答の終了はagent-toolkitの`Stop`フックが全てのOSで鳴らし、質問と許可待ちは`share/claude_settings_json_managed.posix.json`がLinuxとmacOSへ配布する`Notification`のhookが鳴らす。
 tmux内では`monitor-bell`（tmuxの初期値は有効）がwindowへベルフラグを設定し、catppuccinの`@catppuccin_window_flags "icon"`設定によりwindow名へベルアイコンが表示される。
 catppuccinが提供する`icon`の書式はcurrent・lastなど全フラグをアイコン化するため、`@catppuccin_window_flags_icon_format`をベル分岐だけへ上書きし、表示対象をベルアイコンに限定する。
 
@@ -21,12 +22,12 @@ catppuccinが提供する`icon`の書式はcurrent・lastなど全フラグを�
 - アイドル（`idle_prompt`）はベルの対象に含めない。
   応答終了の約60秒後に発火するため、背景のサブエージェント・コマンドの完了を待ってターンを終えた場合も入力待ちと同じ扱いで発火し、ユーザーの入力を要さない待機でベルが鳴るためである
 - 応答が終わって入力待ちに戻ったときは、agent-toolkitの`Stop`フックが最終判定と同じ応答でベルを返す。
-  agent-toolkit単体の既定は無効で、Linuxの配布設定は`AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL=true`で有効にする。
+  全てのOSで鳴らし、鳴らすかどうかの設定を設けない（2026年12月1日のユーザー指示）。
   常駐ループから起動した自律セッションと、背景のサブエージェント・コマンドが未完了の場合は鳴らさない。
   ユーザーが独自に追加したStopフックによる継続は、agent-toolkitの判定対象外とする
 - ベルを鳴らすかどうかは、遮断・継続の判定と並行して決めない。
   判定後の通知か、判定する主体の出力で鳴らす
-- Windowsはtmux運用外のため、ベルの各設定は`share/claude_settings_json_managed.win32.json`へ追加しない
+- Windowsはtmux運用外のため、`Notification`のベルのhookは`share/claude_settings_json_managed.win32.json`へ追加しない
 - tmux本体はアタッチ済みセッションの現在のwindowへベルフラグを設定しないため、アクティブなwindow自身ではベルアイコンが増えない（仕様どおりの挙動であり是正対象ではない）
 
 ## tmuxウィンドウのコマンド実行中表示

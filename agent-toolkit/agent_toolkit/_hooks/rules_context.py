@@ -64,6 +64,11 @@ ENTRY_COMPACT_NOTICE = (
 
 文脈を引き継がずに始まる会話のメインへ届ける。委譲先へは起動の本文が入口を届けるため、案内しない。
 """
+
+_CODEX_ENTRY_READ_NOTICE = (
+    "最初に規範を読む時から、資料の大きさを確かめ、内側のコマンドと外側のセルの両方の出力上限に収まる範囲で取得してください。"
+    "複数の資料を1回の取得に連結せず、省略されたら未取得の範囲だけを読み直してください。"
+)
 BACKGROUND_TASKS_DISABLED_NOTICE = (
     "この`Claude Code`では`Bash`のバックグラウンド実行が無効で、`run_in_background`は使えない。"
     "バックグラウンド指定を試さないでください。"
@@ -204,6 +209,8 @@ def compose_session_start(
             parts.append(_llm_notice(delegated_compact_notice(launch, own_contract)))
     elif source in _CONTEXT_LOSING_SOURCES:
         parts.append(_llm_notice(ENTRY_COMPACT_NOTICE if source == "compact" else ENTRY_START_NOTICE))
+        if host == "codex":
+            parts.append(_llm_notice(_CODEX_ENTRY_READ_NOTICE))
     if host == "claude" and not delegated and os.environ.get("AGENT_TOOLKIT_RUN_SKILL_ID"):
         parts.append(_llm_notice("この実行は画面が無いため、ユーザー向けの本文は最終応答に書いてください。"))
     elif host == "claude" and not delegated:

@@ -13,8 +13,8 @@ description: >
 資料の種別と取得する内容から手段を選び、取得した内容を根拠に使えるかはwriting-standardsの事実の調査の基準で判定する。
 取得手段が無ければ、資料の所在と取得手順を示し、本文は未取得として扱う。
 
-Xの投稿本文・日時・添付写真、アカウントの投稿一覧・検索結果を取得する前は、`agent-basics:fetch-sources/references/x-posts.md`を全文読む。
-Xは通常のWebページの取得では本文が得られず、投稿の同定、FxTwitter APIでの取得、写真の保存の手順がそこにあるためである。
+Xの投稿本文・日時・添付写真、スレッド・リプライ一覧、アカウントの投稿一覧・検索結果を取得する前は、`agent-basics:fetch-sources/references/x-posts.md`を全文読む。
+Xは通常のWebページの取得では本文が得られず、投稿の同定、FxTwitter API v2での取得、写真の保存の手順がそこにあるためである。
 
 ## Webページの本文の取得
 

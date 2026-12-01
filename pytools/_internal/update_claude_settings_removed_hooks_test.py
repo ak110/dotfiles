@@ -19,7 +19,10 @@ from pytools._internal.update_claude_settings_test_helpers import (
 
 class TestStripRemovedHooks:
     @pytest.mark.parametrize("platform", ["linux", "darwin"])
-    @pytest.mark.parametrize("user_setting", [{}, {"AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL": "false"}])
+    @pytest.mark.parametrize(
+        "user_setting",
+        [{}, {"AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL": "false"}, {"AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL": "true"}],
+    )
     def test_bell_migration_preserves_other_registrations_and_matches_preview(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, user_setting: dict
     ) -> None:
@@ -70,9 +73,7 @@ class TestStripRemovedHooks:
         assert user_pretooluse in hooks["PreToolUse"]
         assert hooks["Notification"] == [user_notification, managed_notification]
         assert hooks["Stop"] == [user_stop]
-        expected_default = {"AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL": "true"} if platform == "linux" else {}
-        assert updated["env"] == {**managed.get("env", {}), **expected_default, "USER_KEY": "keep", **user_setting}
-        assert ("AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL" in managed.get("env", {})) is (platform == "linux")
+        assert updated["env"] == {**managed.get("env", {}), "USER_KEY": "keep"}
         assert update_claude_settings(_PROD_MANAGED_SETTINGS, target, overrides=overrides) is False
 
     def test_removed_hook_is_dropped_from_existing(self, tmp_path: Path):

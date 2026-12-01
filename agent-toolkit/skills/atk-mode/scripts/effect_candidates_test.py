@@ -10,6 +10,7 @@ from agent_toolkit._atk import config_settings, run_script
 from agent_toolkit._testing import git_repository
 from effect_candidate_classification import Change, Observation, Release, classify
 from effect_candidate_queue import _delivered
+from effect_release_evidence import History
 
 _PLUGIN = "github.com/example/dotfiles"
 _TAGGED = "github.com/example/utility"
@@ -134,6 +135,64 @@ def test_reads_runtime_versions_from_claude_code_records(
         "記録不明",
         "実行時の版不明: agent-toolkit",
     )
+
+
+def test_development_versions_resolve_to_the_commit_with_that_ancestor_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, queue = tmp_path / "dotfiles", tmp_path / "private-notes"
+    git_repository.init_repository(repo, initial_branch="main")
+    manifest = ".claude-plugin/marketplace.json"
+    base = _commit(repo, {manifest: _marketplace("1.0.0"), "agent-toolkit/changed.py": "before"})
+    fixed = _commit(repo, {"agent-toolkit/changed.py": "after"})
+    public = _commit(repo, {manifest: _marketplace("1.1.0")})
+    git_repository.git_output(repo, "update-ref", "refs/remotes/origin/main", public)
+    git_repository.git_output(repo, "update-ref", "refs/remotes/origin/develop", public)
+    git_repository.git_output(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    item = _wi(queue, 1, _PLUGIN, base, fixed)
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_: {_PLUGIN: {"path": str(repo)}})
+    record = tmp_path / "session.jsonl"
+    retention = _claude_user("2026-11-27T00:00:00Z", "agent-basics plugin root: /installed/agent-basics/7.0.0")
+
+    def classify_version(version: str) -> tuple[str, str]:
+        root = f"/cache/agents-server-plugin-root-shared-abc/{version}"
+        notice = f'<atk-auto kind="cli-runtime">\n起動部分: {root}/scripts/atk\n</atk-auto>'
+        events = (
+            retention,
+            _claude_user("2026-11-29T00:00:00Z", notice),
+            _claude_read("2026-11-29T00:01:00Z", f"{root}/changed.py"),
+        )
+        _write(record, "".join(json.dumps(event) + "\n" for event in events))
+        args = ["--", "--since", _SINCE, "--until", _UNTIL, "--private-notes", str(queue), "--record", str(record)]
+        assert run_script.dispatch(argparse.Namespace(script_name="effect-candidates", script_args=args)) == 0
+        found = json.loads(capsys.readouterr().out.splitlines()[0])
+        assert found["name"] == item.name
+        return found["state"], found["reason"]
+
+    # 祖先数2は修正commit、1は修正前のbaseを指す。公開版の番号（9.9.9）は照合に使わない。pyfltr: allow-comment
+    assert classify_version("9.9.9.2") == ("観測可能", "稼働中の適用候補あり")
+    assert classify_version("1.0.0.3") == ("観測可能", "稼働中の適用候補あり")
+    assert classify_version("1.1.0.1") == ("配布未確認", "旧版稼働: agent-toolkit")
+    assert classify_version("1.1.0.99") == ("記録不明", "実行時の版不明: agent-toolkit")
+
+
+def test_development_commit_count_shared_by_merged_branches_is_not_resolved(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    git_repository.init_repository(repo, initial_branch="main")
+    root = _commit(repo, {"a.txt": "root"})
+    git_repository.git_output(repo, "switch", "--quiet", "-c", "side")
+    side = _commit(repo, {"b.txt": "side"})
+    git_repository.git_output(repo, "switch", "--quiet", "main")
+    main = _commit(repo, {"c.txt": "main"})
+    git_repository.git_output(repo, "merge", "--quiet", "--no-edit", "side")
+    merged = git_repository.git_output(repo, "rev-parse", "HEAD").strip()
+    git_repository.git_output(repo, "update-ref", "refs/remotes/origin/develop", merged)
+    found = History(repo).development_commits([1, 2, 4])
+    # 枝のside・mainはどちらも祖先数2で一意に定まらない。pyfltr: allow-comment
+    assert {side, main}.isdisjoint(found.values())
+    assert found == {1: root, 4: merged}
 
 
 @pytest.mark.parametrize(

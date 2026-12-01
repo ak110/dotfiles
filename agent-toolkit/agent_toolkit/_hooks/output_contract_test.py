@@ -514,14 +514,12 @@ def test_stop_records_only_delivered_warnings_and_allows_later_occurrences(tmp_p
 
 
 @pytest.mark.parametrize(
-    ("setting", "background", "expected"),
-    [(None, [], {}), ("true", [], {"terminalSequence": "\a"}), ("true", [{"type": "subagent", "id": "child"}], {})],
+    ("background", "expected"),
+    [([], {"terminalSequence": "\a"}), ([{"type": "subagent", "id": "child"}], {})],
 )
-def test_claude_stop_public_entry_returns_bell_only_for_input_wait(tmp_path, setting, background, expected) -> None:
+def test_claude_stop_public_entry_returns_bell_only_for_input_wait(tmp_path, background, expected) -> None:
     payload, environment = _build_fixture("Stop", "stop", tmp_path)
     environment.pop("AGENT_TOOLKIT_OWNER_SESSION", None)
-    if setting is not None:
-        environment["AGENT_TOOLKIT_CONFIG_CLAUDE_STOP_BELL"] = setting
     payload.update({"stop_hook_active": True, "background_tasks": background, "last_assistant_message": "完了した。"})
     result = subprocess.run(
         [sys.executable, str(_HOOK_SCRIPT), "stop"],

@@ -45,7 +45,7 @@ def test_repeated_calls_in_one_process_follow_input_and_session_state(
     context = warning["hookSpecificOutput"]["additionalContext"]
     assert 'source="queued_notification_advisor" kind="warn"' in context
     assert "repeat-task" in context
-    assert stop(empty_transcript) == {}
+    assert stop(empty_transcript) == {"terminalSequence": "\a"}
     assert stop(queued) == {}
     assert stop(queued, "another-session") == warning
 

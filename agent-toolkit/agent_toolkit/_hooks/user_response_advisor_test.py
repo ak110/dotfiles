@@ -288,8 +288,8 @@ def test_missing_response_notifies_again_after_resolution_or_new_input(tmp_path,
     first = _stop(entries, tmp_path, capsys)
     assert "user_response_advisor" in first["hookSpecificOutput"]["additionalContext"]
     assert not _stop(entries, tmp_path, capsys, agent_id="skipped-child")
-    assert not _stop(entries, tmp_path, capsys)
-    assert not _stop([*entries, _assistant("回答した。")], tmp_path, capsys)
+    assert _stop(entries, tmp_path, capsys) == {"terminalSequence": "\a"}
+    assert _stop([*entries, _assistant("回答した。")], tmp_path, capsys) == {"terminalSequence": "\a"}
     assert "user_response_advisor" in _stop(entries, tmp_path, capsys)["hookSpecificOutput"]["additionalContext"]
     next_input = [*entries, _QUEUED, _assistant("…")]
     assert "user_response_advisor" in _stop(next_input, tmp_path, capsys)["hookSpecificOutput"]["additionalContext"]
