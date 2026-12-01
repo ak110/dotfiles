@@ -13,7 +13,7 @@ import pytest
 
 from agent_toolkit._atk import orchestrator, run_skill
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import process_loop_env, process_loop_log, process_loop_session
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_env, process_loop_log, process_loop_session
 
 
 def test_agy_probe_works_without_tier_settings(tmp_path: pathlib.Path) -> None:
@@ -49,12 +49,12 @@ def test_process_loop_agy_interactive_and_resume(
         assert kwargs["cwd"] == tmp_path
         return subprocess.CompletedProcess(argv, 0)
 
-    monkeypatch.setattr(process_loop_session.subprocess, "run", execute)
+    monkeypatch.setattr(process_loop_cli_monitor.subprocess, "run", execute)
 
     def launch(argv: list[str], env: dict[str, str], cwd: pathlib.Path, **_kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         return execute(argv, env=env, cwd=cwd)
 
-    monkeypatch.setattr(process_loop_session, "_run_cli_session", launch)
+    monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", launch)
     monkeypatch.setattr(process_loop_env, "reset_console", lambda: None)
     monkeypatch.setattr(process_loop_log, "append", lambda *_args, **_kwargs: None)
     args = argparse.Namespace(resume=resume)

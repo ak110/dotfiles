@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config, config_env, config_settings, lane
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_session_argv
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import display_time, service_distribution, session_registry
@@ -51,7 +52,7 @@ def test_only_claude_process_loop_launch_passes_the_published_mcp_root(
         return subprocess.CompletedProcess(argv, 0)
 
     monkeypatch.setattr(service_distribution, "prepare_process_loop_mcp_environment", prepare)
-    monkeypatch.setattr(_pl_session, "_run_cli_session", run)
+    monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", run)
     monkeypatch.setattr(_pl_session, "_publish_session_result", lambda *_args, **_kwargs: None)
     assert _pl_session._run_started_process_session(  # pylint: disable=protected-access
         tmp_path,
@@ -91,7 +92,9 @@ def test_unconfigured_process_session_preserves_parent_auth(
         observed.update(env=kwargs["env"], settings=json.loads(argv[argv.index("--settings") + 1]))
         return subprocess.CompletedProcess(argv, 0)
 
-    monkeypatch.setattr(_pl_session, "_run_cli_session", lambda argv, env, cwd, **_kwargs: launch(argv, env=env, cwd=cwd))
+    monkeypatch.setattr(
+        process_loop_cli_monitor, "run_cli_session", lambda argv, env, cwd, **_kwargs: launch(argv, env=env, cwd=cwd)
+    )
     monkeypatch.setattr(lane, "cleanup_session", lambda _session, **_kwargs: {"retained": False})
     _pl_session.run_process_session(
         argparse.Namespace(resume=resume, no_update=True),
@@ -207,7 +210,7 @@ def test_codex_orchestrator_probe_start_and_resume_use_selected_provider(
     assert _provider_option(probes[0]) == "my-payg"
     assert any(item.startswith("model_providers.my-payg={") and "payg.example.test" in item for item in probes[0])
     for resume_pending, resume in ((False, None), (True, "orchestrator-thread")):
-        argv, _, _ = _pl_session._build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
+        argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
             argparse.Namespace(resume=resume),
             "作業",
             dict(env),

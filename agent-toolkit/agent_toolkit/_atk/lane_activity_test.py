@@ -17,7 +17,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk.wi import process_loop_session
+from agent_toolkit._atk.wi import process_loop_session, process_loop_session_argv
 from agent_toolkit._common import session_layout, session_registry, session_release, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import worktrees as git_worktrees
@@ -374,7 +374,7 @@ def test_process_loop_child_exit_leaves_cleanup_to_repository_owner(
         # 外部ホストの起動だけを有限の実プロセスへ差し替え、CLI・登録・Git・回収は実物を使う。
         return [sys.executable, str(script), str(repo), str(selected), str(snapshot), str(exit_code)], None, None
 
-    monkeypatch.setattr(process_loop_session, "_build_session_argv", child_argv)
+    monkeypatch.setattr(process_loop_session_argv, "build_session_argv", child_argv)
     args = argparse.Namespace()
 
     def execute() -> bool:

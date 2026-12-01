@@ -17,7 +17,7 @@ import psutil
 import pytest
 
 from agent_toolkit._atk import claude_connection
-from agent_toolkit._atk.wi import process_loop_compaction, process_loop_control, process_loop_log
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_compaction, process_loop_control, process_loop_log
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import (
@@ -281,7 +281,7 @@ def test_codex_usage_limit_child_continues_next_iteration(
         "RESUME": "1" if resume else "0",
         "COMPLETED": str(marker),
     }
-    from_rollout = _pl_session._codex_usage_limit.from_rollout  # pylint: disable=protected-access
+    from_rollout = process_loop_cli_monitor._codex_usage_limit.from_rollout  # pylint: disable=protected-access
     release = marker.with_name(marker.name + ".release")
 
     def observed_rollout(*args: Any, **kwargs: Any) -> Any:
@@ -301,7 +301,7 @@ def test_codex_usage_limit_child_continues_next_iteration(
                 timeout = 0.05
             return super().wait(timeout=timeout)
 
-    monkeypatch.setattr(_pl_session._codex_usage_limit, "from_rollout", observed_rollout)  # pylint: disable=protected-access
+    monkeypatch.setattr(process_loop_cli_monitor._codex_usage_limit, "from_rollout", observed_rollout)  # pylint: disable=protected-access
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
     finished: list[bool] = []
     started = time.monotonic()
@@ -425,7 +425,7 @@ def test_unreclaimed_descendants_reach_owner_from_every_stop_site(
         request_file = tmp_path / "claude/agent-toolkit-function-hooks/rate-limit-limited-session.txt"
         request_file.parent.mkdir(parents=True)
         request_file.write_text("requested", encoding="utf-8")
-        monkeypatch.setattr(_pl_session, "_attach_orchestrator_child", lambda *_args: None)
+        monkeypatch.setattr(process_loop_cli_monitor, "_attach_orchestrator_child", lambda *_args: None)
 
     def started_process(_identity: Any) -> None:
         if site == "exception":
@@ -468,7 +468,7 @@ def test_idle_claude_cli_stops_only_for_unwaited_weekly_limit(
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", policy)
     env = {**os.environ, "CLAUDE_CONFIG_DIR": str(tmp_path), _pl_env.PROCESS_LOOP_SESSION_ID_ENV: "weekly-limit"}
-    monkeypatch.setattr(_pl_session, "_attach_orchestrator_child", lambda *_args: None)
+    monkeypatch.setattr(process_loop_cli_monitor, "_attach_orchestrator_child", lambda *_args: None)
     monkeypatch.setattr(claude_usage_limit, "RECHECK_SECONDS", 0)
     connection = claude_connection.Connection("subscription")
     resets_at = int(time.time()) + 3600
@@ -478,7 +478,7 @@ def test_idle_claude_cli_stops_only_for_unwaited_weekly_limit(
     if reactivated:
         path.write_text("started", encoding="utf-8")
         os.utime(path, (1, 1))
-        monkeypatch.setattr(_pl_session, "_last_record_update", lambda *_: path.stat().st_mtime)
+        monkeypatch.setattr(process_loop_cli_monitor, "_last_record_update", lambda *_: path.stat().st_mtime)
 
     def refresh(selected, _env):
         if reactivated:
@@ -510,9 +510,9 @@ def test_idle_claude_cli_stall_stops_while_usage_refresh_hangs(tmp_path: pathlib
     # 実例: 上限の照会が戻らず無出力の監視ごと止まり、終了しない統括が5時間残った。  pyfltr: allow-comment
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
     env = {**os.environ, "CLAUDE_CONFIG_DIR": str(tmp_path), _pl_env.PROCESS_LOOP_SESSION_ID_ENV: "hung-refresh"}
-    monkeypatch.setattr(_pl_session, "_attach_orchestrator_child", lambda *_args: None)
+    monkeypatch.setattr(process_loop_cli_monitor, "_attach_orchestrator_child", lambda *_args: None)
     monkeypatch.setattr(claude_usage_limit, "RECHECK_SECONDS", 0)
-    monkeypatch.setattr(_pl_session, "_last_record_update", lambda *_: 1.0)
+    monkeypatch.setattr(process_loop_cli_monitor, "_last_record_update", lambda *_: 1.0)
     monkeypatch.setattr(_pl_session._process_loop_log, "append", lambda *_args, **_kwargs: None)  # pylint: disable=protected-access
     release = threading.Event()
     started: list[float] = []

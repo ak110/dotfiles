@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import claude_connection, orchestrator
-from agent_toolkit._atk.wi import process_loop_env, process_loop_session
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_env, process_loop_session
 from agent_toolkit._testing import git_repository
 
 
@@ -23,7 +23,7 @@ def _run_cli_route(route: str, tmp_path: pathlib.Path, monkeypatch: pytest.Monke
         ) -> subprocess.CompletedProcess[bytes]:
             return subprocess.run(argv, env=env, cwd=cwd, check=False)
 
-        monkeypatch.setattr(process_loop_session, "_run_cli_session", launch)
+        monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", launch)
         monkeypatch.setattr(process_loop_env, "create_hook_debug_log", lambda *_args, **_kwargs: tmp_path / "hooks.log")
         process_loop_session.run_process_session(
             argparse.Namespace(resume=None, no_update=True),

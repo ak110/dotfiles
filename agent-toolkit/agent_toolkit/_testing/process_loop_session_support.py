@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import lane
+from agent_toolkit._atk.wi import process_loop_cli_monitor
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import session_registry
@@ -25,7 +26,9 @@ def _run_claude_session(
     launch: Callable[..., subprocess.CompletedProcess[bytes]],
 ) -> None:
     """Claudeのオーケストレーターを1回起動し、本起動の`subprocess.run`を`launch`で受ける。"""
-    monkeypatch.setattr(_pl_session, "_run_cli_session", lambda argv, env, cwd, **_kwargs: launch(argv, env=env, cwd=cwd))
+    monkeypatch.setattr(
+        process_loop_cli_monitor, "run_cli_session", lambda argv, env, cwd, **_kwargs: launch(argv, env=env, cwd=cwd)
+    )
     monkeypatch.setattr(lane, "cleanup_session", lambda _session, **_kwargs: {"retained": False})
     args = argparse.Namespace(resume=None, no_update=True, worktree="custom")
     assert _pl_session.run_process_session(
@@ -118,13 +121,13 @@ def _isolate_process_loop_commands(monkeypatch: pytest.MonkeyPatch, tmp_path: pa
             return _ORIGINAL_CODEX_SESSION(argv, env, cwd, **kwargs)
         return subprocess.run(argv, check=False, env=env, cwd=cwd, creationflags=_pl_env.session_creation_flags("codex"))
 
-    monkeypatch.setattr(_pl_session, "_run_cli_session", run_codex)
+    monkeypatch.setattr(process_loop_cli_monitor, "run_cli_session", run_codex)
 
 
 _ORIGINAL_RUN = subprocess.run
 
 
-_ORIGINAL_CODEX_SESSION = _pl_session._run_cli_session  # pylint: disable=protected-access  # noqa: SLF001
+_ORIGINAL_CODEX_SESSION = process_loop_cli_monitor.run_cli_session  # pylint: disable=protected-access  # noqa: SLF001
 
 
 _PROCESS_LOOP_SESSION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"

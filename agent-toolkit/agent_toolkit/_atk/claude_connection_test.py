@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit._atk import claude_connection as connection
 from agent_toolkit._atk import config, config_env, orchestrator
-from agent_toolkit._atk.wi import process_loop_env, process_loop_session
+from agent_toolkit._atk.wi import process_loop_env, process_loop_session, process_loop_session_argv
 from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import state_paths
 
@@ -213,7 +213,7 @@ def test_process_loop_reclaims_settings_when_session_start_log_fails(
         settings.SettingsFile, settings.merge_settings(None, {"CUSTOM_CONNECTION": "value"}, None, force_file=True)
     ) as owned:
         monkeypatch.setattr(
-            process_loop_session, "_build_session_argv", lambda *_args, **_kwargs: (["claude", owned], None, None)
+            process_loop_session_argv, "build_session_argv", lambda *_args, **_kwargs: (["claude", owned], None, None)
         )
 
         def failed_log(*_args: Any, **_kwargs: Any) -> None:
@@ -312,7 +312,7 @@ def test_orchestrator_passes_code_mode_in_settings_layer(
         selected = connection.Connection(conn_kind, str(api))
     monkeypatch.setattr(connection, "apply_current_settings", lambda value, **_kwargs: value)
     env: dict[str, str] = {}
-    argv, _, _ = process_loop_session._build_session_argv(  # pylint: disable=protected-access
+    argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access
         argparse.Namespace(resume=None),
         "作業",
         env,

@@ -11,8 +11,8 @@ import time
 import pytest
 
 from agent_toolkit._atk.wi import process_loop as _process_loop
+from agent_toolkit._atk.wi import process_loop_cli_monitor, process_loop_log, process_loop_session_argv
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
-from agent_toolkit._atk.wi import process_loop_log
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common import process_loop_session
@@ -74,7 +74,7 @@ class TestProcessLoopPromptAndEnv:
         self, tmp_path: pathlib.Path, orchestrator: str, resume: str | None
     ) -> None:
         prompt = _pl_session.build_process_loop_prompt()
-        argv, _, _ = _pl_session._build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
+        argv, _, _ = process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
             argparse.Namespace(resume=resume),
             prompt,
             dict(os.environ),
@@ -313,7 +313,7 @@ def test_session_env_lets_coordinator_be_identified_by_id(
     tmp_path: pathlib.Path, orchestrator: str, resume: str | None, once: bool
 ) -> None:
     env = {**os.environ, "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM": "previous-launch"}
-    _pl_session._build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
+    process_loop_session_argv.build_session_argv(  # pylint: disable=protected-access  # noqa: SLF001
         argparse.Namespace(resume=resume, once=once),
         _pl_session.build_process_loop_prompt(),
         env,
@@ -357,7 +357,7 @@ def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_r
     env[process_loop_session.ONCE_ENV] = "1" if once else "0"
     import sys  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    result = _pl_session._run_cli_session(  # pylint: disable=protected-access
+    result = process_loop_cli_monitor.run_cli_session(  # pylint: disable=protected-access
         [sys.executable, "-c", "import time; time.sleep(4)"], env, tmp_path, orchestrator="claude"
     )
     assert result.returncode == 0
