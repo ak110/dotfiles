@@ -68,6 +68,18 @@ Codex CLI 0.157.1の`spawn_agent`公開スキーマでは`fork_turns="all"`が�
 Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略または`"all"`の全履歴forkを示す。
 再検証は両ホストの起動スキーマを取得し、親のモデルとeffortの継承条件を確かめる。
 
+## agent-toolkit/skills/delegate/SKILL.md：実行手段：2026年12月1日
+
+2026-12-01、Codex CLI 0.172.0の`codex exec`で、合成依頼から`spawn_agent`を`fork_turns`の省略・`"none"`・`"all"`で1回ずつ呼ばせ、会話記録を読んだ。
+親の記録の`function_call`の`arguments`では、`task_name`と`fork_turns`は平文、`message`は`gAAAAA`で始まる暗号文だった。
+子へ届く`agent_message`の本文も同じ暗号文（`encrypted_content`）で、平文の依頼文はクライアントの記録のどこにも無かった。
+省略と`"all"`の子は記録の先頭に`forked_from_id`を持ち、`"none"`の子は`parent_thread_id`だけを持った。
+確かめたのはクライアントの記録に平文の依頼文が無いことまでである。
+同日のeuryaleではagent-toolkitのhookが未信頼で、PreToolUseが受け取る入力は記録できていない。
+このため、hookが依頼文から役割の起動の2つの形（`/atk-mode subagent <役割名>`と役割文書の絶対パス）を見分けられるかは確認できなかった。
+`fork_turns`だけでは正規のforkと区別できないため、起動前の遮断は置いていない（WI `20261130-041509-001.md`、到達点B）。
+再検証はhookを信頼した状態で`AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP`を指定して同じ合成依頼を`codex exec`で実行し、`spawn_agent`のPreToolUseの入力に平文の`message`と`fork_turns`があるかを確かめる。
+
 ## agent-toolkit/skills/atk-mode/references/agent-documents.md：コンテキスト境界：2026年9月27日
 
 2026-09-27、Claude Code 2.1.283の公式資料<https://code.claude.com/docs/en/sub-agents>とCodex CLI 0.157.1の`spawn_agent`公開スキーマで、通常起動とforkの履歴入力が異なることを確認した。
