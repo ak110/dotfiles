@@ -648,7 +648,11 @@ def test_forwarder_recovers_when_published_generation_closes_while_startup_lock_
                         assert time.monotonic() < deadline, "転送プロセスが起動ロックを待たない"
                         time.sleep(0.02)
                     # pyfltr: allow-comment 公開先は接続口を閉じた後も生存し、受付世代のまま残っている。
-                    assert (tmp_path / f"closed-{processes[0].pid}").exists() and processes[0].poll() is None
+                    # pyfltr: allow-comment 終了処理の待機の印は、接続口を閉じた後に書かれる。
+                    while not (tmp_path / f"closed-{processes[0].pid}").exists():
+                        assert time.monotonic() < deadline, "公開先が終了処理の待機に入らない"
+                        time.sleep(0.02)
+                    assert processes[0].poll() is None
                     current = GenerationRegistry(directory).current()
                     assert current is not None and current["process"] == first["process"]
                     gate.unlink()
