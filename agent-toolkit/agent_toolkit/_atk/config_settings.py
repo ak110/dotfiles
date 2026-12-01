@@ -171,6 +171,8 @@ WI_ATTACHMENT_LIMIT_DEFAULTS = {
 
 
 AUTO_RESET_KEYS = ("claude_auto_reset",)
+# 旧版のSSH先ホストはまだこれらのキーでリセット権を自動で使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
+RETIRED_RESET_KEYS = ("codex_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
     **MODEL_DEFAULTS,

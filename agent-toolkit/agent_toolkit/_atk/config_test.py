@@ -240,7 +240,7 @@ def test_cli_usage_recommends_only_manual_claude_reset_when_enabled(tmp_path, ca
     assert recommended() is False
 
 
-@pytest.mark.parametrize("key", ["codex_auto_reset", "claude_auto_reset"])
+@pytest.mark.parametrize("key", ["claude_auto_reset"])
 def test_reset_flag_reads_writes_without_reviving_old_authorization(tmp_path, capsys, monkeypatch, key):
     path = _write_config(tmp_path, {key: "true"})
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "true")

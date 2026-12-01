@@ -1,0 +1,8 @@
+from agent_toolkit._atk.usage_refresh import codex_account, codex_permission_account
+
+
+def test_workspace_routing_is_not_the_permission_account() -> None:
+    account = {"type": "chatgpt", "email": "synthetic@example.invalid"}
+    auth = {"account": account, "workspaceRouting": {"chatgptAccountId": "synthetic-workspace"}}
+    assert codex_account(auth) == "synthetic-workspace"
+    assert codex_permission_account(auth) != codex_account(auth)

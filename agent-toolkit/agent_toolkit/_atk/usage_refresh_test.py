@@ -19,7 +19,7 @@ def isolated_observations(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(usage_refresh, "_CLOCK", _ActivityClock())
     monkeypatch.setattr(usage_refresh, "_ACTIVE", {})
     monkeypatch.setattr(usage_refresh, "_SECONDS", {})
-    config.update_settings({"action": "set", "key": "codex_auto_reset", "value": "true"})
+    config.update_settings({"action": "set", "key": "claude_auto_reset", "value": "true"})
 
 
 def test_usage_report_percent_and_extra_spend_are_distinct() -> None:

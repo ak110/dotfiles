@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from agent_toolkit._agents_server import backends
+from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
 from agent_toolkit._common import codex_models, codex_reserve
@@ -43,7 +43,7 @@ async def check_start(model_type: str | None) -> None:
         return
     reserve = await current()
     if reserve is not None and reserve.reached:
-        raise backends.StartCandidateUnavailable(reserve.describe(), next_action=NEXT_ACTION, scope="launch_engine")
+        raise StartCandidateUnavailable(reserve.describe(), next_action=NEXT_ACTION, scope="launch_engine")
 
 
 async def check_reply(*, subscription: bool) -> None:

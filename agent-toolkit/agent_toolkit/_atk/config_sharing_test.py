@@ -94,7 +94,6 @@ def test_every_mutable_key_has_one_storage() -> None:
     assert all(config_settings.HOST_SETTING_REASONS.values())
     assert {
         *config_settings.AUTO_RESET_KEYS,
-        "codex_credits_provider",
         "codex_payg_provider",
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
@@ -188,11 +187,6 @@ def test_local_only_repository_stays_on_host(hosts):
         ("", {"codex_payg_provider": "openai"}, []),
         ("", {"codex_payg_provider": ""}, []),
         ("not toml = [", {"codex_payg_provider": "my-payg"}, ["unchecked"]),
-        (
-            '[model_providers.p]\nname = "x"\n',
-            {"codex_payg_provider": "p", "codex_credits_provider": "p"},
-            ["conflict", "conflict"],
-        ),
     ],
 )
 def test_provider_warnings_only_for_unusable_ids(tmp_path, toml, providers, states):

@@ -57,7 +57,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             ],
         ),
         ("工程別モデル", "models", ["execute_model", "codex_fast_mode", "agents_concurrency"]),
-        ("接続・資格情報", "connections", ["claude_payg_weekly_budget_usd", "claude_credits_env", "codex_credits_provider"]),
+        ("接続・資格情報", "connections", ["claude_payg_weekly_budget_usd", "claude_credits_env", "codex_payg_provider"]),
     ):
         if mobile:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -182,7 +182,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SERVE_PORT", "54001")
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
-    ordinary_keys = config_settings.MUTABLE_KEY_DEFAULTS.keys() - {"repositories", "codex_auto_reset", "claude_auto_reset"}
+    ordinary_keys = config_settings.MUTABLE_KEY_DEFAULTS.keys() - {"repositories", "claude_auto_reset"}
     rows = page.locator("[data-setting]")
     await playwright.async_api.expect(rows).to_have_count(len(ordinary_keys))
     assert set(await rows.evaluate_all("elements => elements.map(row => row.dataset.setting)")) == ordinary_keys

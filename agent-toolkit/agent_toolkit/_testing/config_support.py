@@ -40,7 +40,6 @@ _DEFAULTS = {
 }
 
 _CONNECTION_KEYS = (
-    "codex_credits_provider",
     "codex_payg_provider",
     "claude_payg_weekly_budget_usd",
     "codex_payg_weekly_budget_usd",

@@ -33,7 +33,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monkeypatch, tmp_path, provider_environment, caplog):
     del provider_environment
-    set_connections(monkeypatch, "credits,subscription,payg")
+    set_connections(monkeypatch, "subscription,payg")
     caplog.set_level(logging.INFO, logger="agent-toolkit.agents-server.codex")
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
@@ -63,16 +63,16 @@ async def test_turn_start_rejection_keeps_diagnostic_log_for_generic_error(monke
                 message = result["error"]["message"]
                 assert message.startswith("Codex connection rejected the request")
                 assert f"session_id={session.session_id}" in message
-                assert "paid-a" not in message and "payg provider refused" not in message
-                assert "paid-a" not in json.dumps(started)
+                assert "paid-b" not in message and "payg provider refused" not in message
+                assert "paid-b" not in json.dumps(started)
                 logged = [
                     r.getMessage()
                     for r in caplog.records
                     if session.session_id in r.getMessage() and "汎用文言" in r.getMessage()
                 ]
 
-                assert len(logged) == 2
-                assert "provider=paid-a" in logged[0] and "provider=paid-b" in logged[1]
+                assert len(logged) == 1
+                assert "provider=paid-b" in logged[0]
                 assert all("payg provider refused the turn" in line and "code=-32600" in line for line in logged)
             finally:
                 await root.close()
@@ -85,7 +85,7 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
 ):
     """RPC拒否を実監視から継続し、各API候補を一度だけ試して安全な終了を回収する。"""
     del provider_environment
-    set_connections(monkeypatch, "credits,subscription,payg")
+    set_connections(monkeypatch, "subscription,payg")
     async with manager.AgentsServerManager() as root:
         client = ProviderClient()
         client.allowed = subscription
@@ -122,7 +122,7 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
                 root._wait_timeouts["main"] = 3
                 result = await asyncio.wait_for(root.wait(), 5)
                 assert result["status"] == "failed"
-                assert attempted_turns == ["paid-a", "openai", "paid-b"]
+                assert attempted_turns == (["openai", "paid-b"] if subscription else ["paid-b"])
                 session = root.sessions["thread-codex"]
                 assert not session.codex_provider_resume_pending
                 assert not session.awaiting_auto_resume and session.pending_result is None
@@ -130,7 +130,7 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
                     [started, result, (await root.list_sessions()), (await root.show_session(session.session_id))]
                 )
                 assert "modelProvider" not in public and "providerDetails" not in public
-                assert "private-value" not in public and "paid-a" not in public and "paid-b" not in public
+                assert "private-value" not in public and "paid-b" not in public
                 assert all(
                     params["threadId"] == session.session_id for method, params in client.requests if method == "thread/resume"
                 )
@@ -357,7 +357,7 @@ async def test_provider_transition_preserves_pending_children(monkeypatch, tmp_p
 async def test_turn_start_failure_keeps_provider_details_private(monkeypatch, tmp_path, provider_environment, subscription):
     """構造化された失敗情報から有限回の継続を判定し、追加の接続先情報は公開結果へ入れない。"""
     del provider_environment
-    set_connections(monkeypatch, "credits,subscription,payg")
+    set_connections(monkeypatch, "subscription,payg")
     client = ProviderClient()
     client.allowed = subscription
     original_request = client.request
@@ -382,7 +382,7 @@ async def test_turn_start_failure_keeps_provider_details_private(monkeypatch, tm
                 break
             await backend.send_message(session, codex_providers.CONTINUE_PROMPT)
         assert session.status == "failed"
-        assert {"paid-a", "paid-b"} <= session.codex_attempted_provider_ids
+        assert "paid-b" in session.codex_attempted_provider_ids
         public = json.dumps([session.public_status(), session.previous_result()])
         assert "modelProvider" not in public and "providerDetails" not in public
-        assert "private-value" not in public and "paid-a" not in public and "paid-b" not in public
+        assert "private-value" not in public and "paid-b" not in public

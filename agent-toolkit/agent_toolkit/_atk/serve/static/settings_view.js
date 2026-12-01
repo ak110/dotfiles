@@ -1,6 +1,7 @@
 import {BASE_PATH} from "./common.js";
 
-const resetSettings = new Set(["claude_auto_reset"]);
+// 旧版のSSH先ホストが返す撤去済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
+const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
 
 const SETTING_NAMES = {
   execute_model: "実装のモデル", review_model: "レビューのモデル", review_fast_model: "一括置換後レビューのモデル",
