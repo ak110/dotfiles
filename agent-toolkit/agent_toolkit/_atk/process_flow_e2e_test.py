@@ -483,6 +483,45 @@ def test_restart_review_accepts_candidate_without_previous_merge(flow: _Flow) ->
     assert f"対応commit: {head[:7]}" in flow.ok("wi", "show", first, "--skip-pull")
 
 
+@pytest.mark.cpu_limit(2.0, reason="複数WIの候補から1件の成果を外す再レビューと、最終化の対応を公開CLIで通す。")
+def test_restart_review_drops_one_wi_from_multi_wi_candidate(flow: _Flow) -> None:
+    first = _add_awi(flow, "first")
+    second = _add_awi(flow, "second")
+    selection, _ = _generate(flow, {first: "lane-01", second: "lane-01"})
+    record = _create_lane(flow, selection, "lane-01")
+    kept = _implement(flow, record, first)
+    _review(flow, record, first)
+    head = _implement(flow, record, second)
+    _review(flow, record, second)
+    _advance_target(flow)
+    ready = flow.tmp / "verification-ready"
+    check = [sys.executable, "-c", "import pathlib,sys; sys.exit(0 if pathlib.Path(sys.argv[1]).exists() else 3)", str(ready)]
+    both = [
+        {"name": first, "commands": [_adopt(flow, first, kept)]},
+        {"name": second, "commands": [_adopt(flow, second, head)]},
+    ]
+    code, _, err = _integrate(flow, record, head, _manifest(flow, both, verification=[check]))
+    assert code != 0 and "verification-0" in err, err
+    worktree = pathlib.Path(record["worktree"])
+    # 候補を作り直す: secondの成果を外し、firstだけのHEADへ戻して再レビューする。  pyfltr: allow-comment
+    git_repository.run_git(worktree, "reset", "--quiet", "--hard", kept)
+    ready.touch()
+    code, _, err = _integrate(flow, record, kept, _manifest(flow, both, verification=[check]), "--restart-review")
+    assert code != 0 and second in err and "--restart-review" in err, err
+    assert not (flow.repo / "src" / f"{_stem(flow, first)}.py").exists()
+    only_first: list[dict[str, Any]] = [
+        {"name": first, "commands": [_adopt(flow, first, kept)]},
+        {"name": second, "commands": []},
+    ]
+    manifest = _manifest(flow, only_first, verification=[check], processed_wis=[first])
+    code, result, err = _integrate(flow, record, kept, manifest, "--restart-review")
+    assert code == 0 and result["phase"] == "finalized", err
+    # 統合先に入るのはfirstの成果だけで、最終化で採用したのもfirstだけである。  pyfltr: allow-comment
+    assert (flow.repo / "src" / f"{_stem(flow, first)}.py").is_file()
+    assert not (flow.repo / "src" / f"{_stem(flow, second)}.py").exists()
+    assert _state(flow, first) == "adopted" and _state(flow, second) == "processing"
+
+
 @pytest.mark.cpu_limit(2.0, reason="他レーンによる先行統合の後のマージなしの統合を公開CLIで通す。")
 def test_no_merge_after_other_lane_integrated_previous_work(flow: _Flow) -> None:
     first = _add_awi(flow, "first")

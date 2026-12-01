@@ -59,11 +59,18 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, manif
     検証からやり直す。止めるのは、外したcommitの`WI:`が今回最終化するWIを指し、再レビューしたHEADの側に
     同じWIのcommitが無い場合で、統合先に成果の無いWIを採用する誤りを防ぐ。
     """
-    ancestor = git_command.run(["merge-base", "--is-ancestor", previous, reviewed], tree, check=False).returncode
+    result = git_command.run(
+        ["merge-base", "--is-ancestor", previous, reviewed], tree, check=False, capture_output=True, text=True
+    )
+    ancestor = result.returncode
     if ancestor == 0:
         return
     if ancestor != 1:
-        raise ValueError(f"前回検証したHEAD（{previous}）と再レビューしたHEADの祖先判定が終了{ancestor}で失敗した")
+        raise ValueError(
+            f"前回検証したHEAD（{previous}）と再レビューしたHEAD（{reviewed}）の祖先判定が終了{ancestor}で失敗した:"
+            f" {result.stderr.strip() or '診断なし'}。両方のOIDがレーンの作業ツリー{tree}にあるかを"
+            "`git cat-file -e <OID>`で確かめ、無ければ前回の候補を取得し直してから同じ--restart-reviewを再実行する"
+        )
     lost = sorted(
         (_wi_trailers(tree, previous, reviewed) & _lane_integration_input.finalization_wis(manifest))
         - _wi_trailers(tree, reviewed, previous)
@@ -79,9 +86,16 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, manif
 def _reviewed_in_target(worktree: pathlib.Path, target: pathlib.Path, reviewed: str) -> bool:
     """--no-mergeで、レビュー済みHEADがレーンの履歴にあり統合先にも統合済みかを返す。  pyfltr: allow-comment"""
     for tree in (worktree, target):
-        ancestor = git_command.run(["merge-base", "--is-ancestor", reviewed, "HEAD"], tree, check=False).returncode
+        result = git_command.run(
+            ["merge-base", "--is-ancestor", reviewed, "HEAD"], tree, check=False, capture_output=True, text=True
+        )
+        ancestor = result.returncode
         if ancestor not in {0, 1}:
-            raise ValueError(f"レビュー済みHEADと{tree}の祖先判定が終了{ancestor}で失敗した")
+            raise ValueError(
+                f"レビュー済みHEAD（{reviewed}）と{tree}のHEADの祖先判定が終了{ancestor}で失敗した:"
+                f" {result.stderr.strip() or '診断なし'}。--reviewed-headに実際にレビューしたHEADの完全なOIDを渡し、"
+                "そのOIDが作業ツリーにあるかを`git cat-file -e <OID>`で確かめて同じ操作を再実行する"
+            )
         if ancestor:
             return False
     return True
