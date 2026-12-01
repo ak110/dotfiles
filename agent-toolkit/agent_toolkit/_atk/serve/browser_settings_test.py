@@ -311,7 +311,7 @@ async def test_settings_temporary_repository_and_array_operations(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_engine_order_explains_only_engine_order_changes_and_applies(
+async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -323,12 +323,15 @@ async def test_settings_engine_order_explains_only_engine_order_changes_and_appl
     await nav.get_by_text("工程別モデル", exact=True).click()
     engine_order = page.locator('details[data-editor="engine-order:claude-primary"]')
     await engine_order.locator("> summary").click()
-    await playwright.async_api.expect(engine_order).to_contain_text(
-        "各工程のモデルとeffortは今の設定のまま、ClaudeとCodexのどちらを先に使うかだけを切り替えます。"
-    )
     execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')
-    await playwright.async_api.expect(execute_row.locator("td")).to_have_text(["Codex", "Claude 変わる"])
-    await playwright.async_api.expect(engine_order.locator("> summary")).to_contain_text("工程の先頭が変わる")
+    before, after = execute_row.locator("td").nth(0), execute_row.locator("td").nth(1)
+    current = config_settings.MODEL_DEFAULTS["execute_model"].split(",")
+    await playwright.async_api.expect(before.locator("li")).to_have_text(current)
+    await playwright.async_api.expect(after.locator("li")).to_have_text(list(reversed(current)))
+    await playwright.async_api.expect(after.locator('li:first-child [data-state="running"]')).to_have_text(current[-1])
+    await playwright.async_api.expect(after).to_have_class("settings-different")
+    cli_row = engine_order.locator('tr[data-engine-order-key="cli_model"]')
+    await playwright.async_api.expect(cli_row.locator("td.settings-different")).to_have_count(0)
     await engine_order.get_by_role("button", name="適用").click()
     await playwright.async_api.expect(page.get_by_text("設定を保存しました。", exact=True)).to_have_count(1)
     assert all(

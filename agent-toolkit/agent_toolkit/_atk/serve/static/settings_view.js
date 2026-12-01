@@ -362,30 +362,31 @@ export function createSettingsView({
     return target;
   }
 
-  const ENGINE_LABELS = {claude: "Claude", codex: "Codex", agy: "agy", opencode: "OpenCode"};
-
   function leadingEngine(candidates) {
-    const engine = String(candidates ?? "").split(",")[0].trim().split(":")[0];
-    return displayName(ENGINE_LABELS, engine) || "未指定";
+    return String(candidates ?? "").split(",")[0].trim().split(":")[0];
   }
 
   // エンジン順はモデル名とeffortを変えず、各工程の候補のうちどのエンジンを先に使うかだけを入れ替える。  pyfltr: allow-comment
-  // 候補の全文を並べるとモデルを入れ替える操作に見えるため、工程ごとの先頭エンジンの変化を主に示す。  pyfltr: allow-comment
+  // 今と適用後の候補を同じ部品の順序付きの並びで示し、並び替わるだけであることを文で説明せずに見せる。  pyfltr: allow-comment
+  function candidateList(candidates) {
+    const list = element("ol", "", "engine-order-candidates");
+    for (const [index, candidate] of String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).entries()) {
+      const chip = element("span", candidate, "status-chip");
+      if (index === 0) chip.dataset.state = "running";
+      const item = element("li");
+      item.append(chip);
+      list.append(item);
+    }
+    return list;
+  }
+
   function engineOrderEditor(name, values, data, apply, scopeNote) {
-    const rows = Object.entries(values).map(([key, saved]) => {
-      const current = data.settings[key]?.effective;
-      return {key, current, saved, before: leadingEngine(current), after: leadingEngine(saved)};
-    });
-    const changed = rows.filter(row => row.before !== row.after).length;
     const detail = element("details", "", "settings-engine-order");
     detail.dataset.editor = `engine-order:${name}`;
-    const summary = element("summary", `エンジン順 ${name}`);
-    summary.append(" ", element("span", changed ? `${changed}工程の先頭が変わる` : "今と同じ", "status-chip"));
-    detail.append(summary);
+    detail.append(element("summary", `エンジン順 ${name}`));
     if (scopeNote) detail.append(element("p", scopeNote));
-    detail.append(element("p", "各工程のモデルとeffortは今の設定のまま、ClaudeとCodexのどちらを先に使うかだけを切り替えます。"));
     const table = element("table");
-    table.createCaption().textContent = `${name}を適用した時に先に使うエンジン`;
+    table.setAttribute("aria-label", `エンジン順 ${name}`);
     const headers = table.createTHead().insertRow();
     for (const text of ["工程", "今", "適用後"]) {
       const header = element("th", text);
@@ -393,32 +394,24 @@ export function createSettingsView({
       headers.append(header);
     }
     const body = table.createTBody();
-    for (const row of rows) {
-      const line = body.insertRow();
-      line.dataset.engineOrderKey = row.key;
-      line.toggleAttribute("data-different", row.before !== row.after);
-      const heading = element("th", displayName(SETTING_NAMES, row.key).replace(/のモデル$/u, ""));
+    for (const [key, saved] of Object.entries(values)) {
+      const current = data.settings[key]?.effective;
+      const row = body.insertRow();
+      row.dataset.engineOrderKey = key;
+      const heading = element("th", displayName(SETTING_NAMES, key).replace(/のモデル$/u, ""));
       heading.scope = "row";
-      line.append(heading);
-      line.insertCell().textContent = row.before;
-      const after = line.insertCell();
-      after.textContent = row.after;
-      if (row.before !== row.after) {
-        after.className = "settings-different";
-        after.append(" ", element("span", "変わる", "status-chip"));
-      }
+      row.append(heading);
+      row.insertCell().append(candidateList(current));
+      const cell = row.insertCell();
+      cell.append(candidateList(saved));
+      if (leadingEngine(current) !== leadingEngine(saved)) cell.className = "settings-different";
     }
     const scroll = element("div", "", "settings-comparison-scroll");
     scroll.append(table);
-    detail.append(scroll);
-    const full = element("details");
-    full.append(element("summary", "保存する候補の全文"));
-    for (const row of rows) full.append(element("p", `${row.key}: ${row.saved}`));
-    detail.append(full);
     const output = settingResult();
     const actions = element("div", "", "form-actions");
     actions.append(button("適用", () => apply({action: "engine-order", engine_order: name}, output)));
-    detail.append(actions, output);
+    detail.append(scroll, actions, output);
     return detail;
   }
 

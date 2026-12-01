@@ -153,7 +153,7 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 `atk config engine-order <名前>`は`write_model`を除く7工程について、各工程でClaude・Codexのどちらを先に使うか（エンジン順）を一括で切り替える。
 各`*_model`に定義したモデル名とeffortは変えず、候補の並び順だけを入れ替える。
 引数を省くか`show`を指定すると、各エンジン順の並び替え結果を保存せずに表示する。
-`atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと工程ごとに今と適用後の先頭エンジンを見比べて適用できる。
+`atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと、工程ごとに今と適用後の候補の並びを見比べて適用できる。
 
 普段は`codex-near-primary`（初期値と同じ）を使い、Claudeに余裕がある時は`codex-balanced`、さらに余裕があれば`claude-balanced`・`claude-primary`、Claudeが尽きた時は`codex-primary`を選ぶ。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直した時から効く。

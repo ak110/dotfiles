@@ -94,6 +94,22 @@
   vertical-align: top;
 }
 #settings-comparison .settings-comparison-scroll thead { display: table-header-group; }
+.engine-order-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.engine-order-candidates > li + li::before {
+  content: "→" / "";
+  margin-inline-end: var(--space-1);
+  color: var(--color-secondary-text);
+}
+.settings-engine-order .settings-comparison-scroll :is(th, td) { vertical-align: top; }
+.settings-engine-order .settings-different { background: var(--color-primary-quiet); }
 #settings-comparison .settings-comparison-scroll tr { display: table-row; }
 
 @media (min-width: 62rem) {
