@@ -99,7 +99,7 @@ atk config set chores_model opencode:local/qwen3.8-27b
 ```
 
 OpenCodeは各工程へ直接指定でき、`orchestrate_model`と`cli_model`はClaude・Codex・agyの候補を使う。
-5プリセットと、プリセットが並べ替える7キーの対応は[工程別モデル設定](claude-code-models.md#工程別モデル設定)を参照する。
+5つのエンジン順と、エンジン順が並べ替える7キーの対応は[工程別モデル設定](claude-code-models.md#工程別モデル設定)を参照する。
 
 ## dotfilesプラグイン
 

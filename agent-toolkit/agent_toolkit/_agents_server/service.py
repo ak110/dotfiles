@@ -278,10 +278,12 @@ async def _rpc(
             result = coordinator.owns(arguments["parent"], arguments["session_id"])
         elif operation in {"public_call", "owned_call"} and isinstance(arguments, dict):
             caller = _caller(arguments["caller"], allow_detached=operation == "public_call")
-            caller_directory = (await run_file_operation(service_transport.namespace, caller)).resolve()
+            caller_directories = [
+                directory.resolve() for directory in await run_file_operation(service_transport.namespaces, caller)
+            ]
             target_directory = coordinator.directory.resolve()
-            if caller_directory != target_directory:
-                raise service_rpc.scope_mismatch(caller_directory, target_directory)
+            if target_directory not in caller_directories:
+                raise service_rpc.scope_mismatch(caller_directories[0], target_directory)
             params = CallToolRequestParams.model_validate(arguments["params"])
             with runtime_environment.bind(caller):
                 if operation == "owned_call":

@@ -43,9 +43,9 @@ MODEL_DEFAULTS = {
     "write_model": "agy:gemini-4-neon/medium",
 }
 
-PRESET_MODEL_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
+ENGINE_ORDER_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
 
-PRESET_ENGINE_PREFERENCE: dict[str, dict[str, str]] = {
+ENGINE_ORDERS: dict[str, dict[str, str]] = {
     "codex-balanced": {
         "cli_model": "claude",
         "orchestrate_model": "codex",
@@ -102,17 +102,17 @@ def reorder_candidates_for_engine(candidates: str, preferred_engine: str) -> str
     return ",".join([*preferred, *others])
 
 
-def preset_models(preset: str, current: Mapping[str, str] | None = None) -> dict[str, str]:
-    preferences = PRESET_ENGINE_PREFERENCE[preset]
+def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> dict[str, str]:
+    preferences = ENGINE_ORDERS[name]
     base = MODEL_DEFAULTS if current is None else current
     return {
         key: reorder_candidates_for_engine(base.get(key, MODEL_DEFAULTS[key]), engine) for key, engine in preferences.items()
     }
 
 
-PRESET_MODELS: dict[str, dict[str, str]] = {preset: preset_models(preset) for preset in PRESET_ENGINE_PREFERENCE}
+ENGINE_ORDER_MODELS: dict[str, dict[str, str]] = {name: engine_order_models(name) for name in ENGINE_ORDERS}
 
-APPLY_PRESET_SHOW = "show"
+ENGINE_ORDER_SHOW = "show"
 
 # IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を
 # 未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。
@@ -312,17 +312,21 @@ def load_config_strict() -> dict[str, Any]:
     return data
 
 
-def shared_settings_path() -> pathlib.Path | None:
+def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None:
+    """共有設定のパスを返す。  pyfltr: allow-comment
+
+    `fetch_if_stale`は値を読むだけの入口が指定し、`atk wi`を使わないホストでも他ホストの変更が届くよう、
+    最終取得が古ければ裏の取得を予約する。同期で送信する書込の入口は、予約したworkerの送信と衝突するため指定しない。
+    """
     root = private_notes.default_private_notes(runtime_environment.home())
     if not root.is_dir():
         return None
-    # 共有設定を読むだけで`atk wi`を使わないホストでも他ホストの変更が届くよう、  # pyfltr: allow-comment
-    # 読む入口の全てが通るここで取得を予約する。  # pyfltr: allow-comment
-    # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも  # pyfltr: allow-comment
-    # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。  # pyfltr: allow-comment
-    from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
+    if fetch_if_stale:
+        # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも  # pyfltr: allow-comment
+        # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。  # pyfltr: allow-comment
+        from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
 
-    background_sync.schedule_if_stale(root)
+        background_sync.schedule_if_stale(root)
     return root.resolve() / SHARED_SETTINGS_FILENAME
 
 
@@ -587,7 +591,7 @@ def persistent_repository_registration(repo_id: str) -> dict[str, Any]:
 def _merged_repositories(local: object, *, require_complete: str | None = None) -> dict[str, dict[str, Any]]:
     if not isinstance(local, str):
         raise ValueError("repositoriesの保存値はJSON文字列で指定する")
-    path = shared_settings_path()
+    path = shared_settings_path(fetch_if_stale=True)
     shared = load_shared_settings(path).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
     merged = config_repositories.merge(config_repositories.parse_shared(shared or "{}"), local_entries)
@@ -651,7 +655,7 @@ def raw_mutable_setting(
         return local[key]
     if key in SHARED_SETTING_KEYS:
         if shared is None:
-            path = shared_settings_path()
+            path = shared_settings_path(fetch_if_stale=True)
             shared = load_shared_settings(path) if path is not None else {}
         return shared.get(key, default if fallback is None else fallback)
     return default if fallback is None else fallback

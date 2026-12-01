@@ -678,36 +678,98 @@ export function createSettingsView({content, navigation, actions}) {
     temporaries.set(host, replacement);
   }
 
-  let presetBlock;
-  function renderPresets() {
-    const local = data("");
-    if (presetBlock || !local?.presets || !Object.keys(local.presets).length) return;
-    presetBlock = element("div", "", "settings-presets");
-    for (const [preset, values] of Object.entries(local.presets)) {
-      if (Object.keys(values).some(name => !local.settings[name] || local.settings[name].read_only)) continue;
-      const detail = element("details", "", "settings-row");
-      detail.dataset.preset = preset;
-      const summary = element("summary");
-      summary.append(element("strong", preset, "settings-row-label"), element("span", "プリセット", "settings-current-values"));
-      const body = element("div", "", "settings-row-body");
-      for (const [name, value] of Object.entries(values)) body.append(element("p", `${name}: ${value}`));
-      const output = element("p", "", "settings-row-result");
-      output.setAttribute("role", "status");
-      const footer = element("div", "", "form-actions");
-      footer.append(button("適用", () => actions.run("", {action: "preset", preset}, output)));
-      body.append(footer, output);
-      detail.append(summary, body);
-      presetBlock.append(detail);
+  function leadingEngine(candidates) {
+    return String(candidates ?? "").split(",")[0].trim().split(":")[0];
+  }
+
+  // エンジン順はモデル名とeffortを変えず、各工程の候補のうちどのエンジンを先に使うかだけを入れ替える。  pyfltr: allow-comment
+  // 今と適用後の候補を同じ部品の縦の並びで示し、並び替わるだけであることを文で説明せずに見せる。  pyfltr: allow-comment
+  function candidateList(candidates) {
+    const list = element("ol", "", "engine-order-candidates");
+    for (const [index, candidate] of String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).entries()) {
+      const chip = element("span", "", index === 0 ? "status-chip engine-order-first" : "status-chip");
+      // 狭い幅では、エンジン・モデル・effortの区切りで折り返す。  pyfltr: allow-comment
+      for (const [partIndex, part] of candidate.split(/(?<=[:/])/).entries()) {
+        if (partIndex > 0) chip.append(document.createElement("wbr"));
+        chip.append(part);
+      }
+      const item = element("li");
+      item.append(chip);
+      list.append(item);
     }
-    const candidates = element("details", "", "settings-row");
-    const summary = element("summary");
-    summary.append(element("strong", "モデル候補の例", "settings-row-label"));
-    candidates.append(summary);
-    const body = element("div", "", "settings-row-body");
-    for (const [engine, models] of Object.entries(local.model_candidates ?? {})) body.append(element("p", `${engine}: ${models.join(", ")}`));
-    candidates.append(body);
-    presetBlock.append(candidates);
-    sections.get("models").append(presetBlock);
+    return list;
+  }
+
+  function engineOrderTable(name, values, local) {
+    const table = element("table");
+    table.setAttribute("aria-label", `エンジン順 ${name}`);
+    const headers = table.createTHead().insertRow();
+    for (const text of ["工程", "今", "適用後"]) {
+      const header = element("th", text);
+      header.scope = "col";
+      headers.append(header);
+    }
+    const body = table.createTBody();
+    for (const [key, saved] of Object.entries(values)) {
+      const current = local.settings[key]?.effective;
+      const row = body.insertRow();
+      row.dataset.engineOrderKey = key;
+      const heading = element("th", key);
+      heading.scope = "row";
+      row.append(heading);
+      row.insertCell().append(candidateList(current));
+      const cell = row.insertCell();
+      cell.append(candidateList(saved));
+      if (leadingEngine(current) !== leadingEngine(saved)) cell.className = "engine-order-changed";
+    }
+    return table;
+  }
+
+  // 開閉と適用の結果の表示を保つため、各エンジン順の部品は作り直さず、表だけを最新の値で差し替える。  pyfltr: allow-comment
+  let engineOrderBlock;
+  const engineOrderTables = new Map();
+  function renderEngineOrders() {
+    const local = data("");
+    if (!local?.engine_orders || !Object.keys(local.engine_orders).length) return;
+    if (!engineOrderBlock) {
+      engineOrderBlock = element("div", "", "settings-engine-orders");
+      sections.get("models").append(engineOrderBlock);
+    }
+    for (const [name, values] of Object.entries(local.engine_orders)) {
+      if (Object.keys(values).some(key => !local.settings[key] || local.settings[key].read_only)) continue;
+      let scroll = engineOrderTables.get(name);
+      if (!scroll) {
+        const detail = element("details", "", "settings-row settings-engine-order");
+        detail.dataset.engineOrder = name;
+        const summary = element("summary");
+        summary.append(element("strong", `エンジン順 ${name}`, "settings-row-label"));
+        scroll = element("div", "", "settings-comparison-scroll");
+        scroll.tabIndex = 0;
+        scroll.setAttribute("role", "region");
+        scroll.setAttribute("aria-label", `エンジン順 ${name}`);
+        const body = element("div", "", "settings-row-body");
+        const output = element("p", "", "settings-row-result");
+        output.setAttribute("role", "status");
+        const footer = element("div", "", "form-actions");
+        footer.append(button("適用", () => actions.run("", {action: "engine-order", engine_order: name}, output)));
+        body.append(scroll, footer, output);
+        detail.append(summary, body);
+        engineOrderBlock.append(detail);
+        engineOrderTables.set(name, scroll);
+      }
+      scroll.replaceChildren(engineOrderTable(name, values, local));
+    }
+    if (!engineOrderBlock.querySelector("[data-model-candidates]")) {
+      const candidates = element("details", "", "settings-row");
+      candidates.dataset.modelCandidates = "";
+      const summary = element("summary");
+      summary.append(element("strong", "モデル候補の例", "settings-row-label"));
+      candidates.append(summary);
+      const body = element("div", "", "settings-row-body");
+      for (const [engine, models] of Object.entries(local.model_candidates ?? {})) body.append(element("p", `${engine}: ${models.join(", ")}`));
+      candidates.append(body);
+      engineOrderBlock.append(candidates);
+    }
   }
 
   function renderWarnings() {
@@ -781,7 +843,7 @@ export function createSettingsView({content, navigation, actions}) {
       if (resetSettings.has(key) || key === "repositories") continue;
       reconcileSetting(key);
     }
-    renderPresets();
+    renderEngineOrders();
     reconcileRepositories();
     renderWarnings();
     renderHostFailures();

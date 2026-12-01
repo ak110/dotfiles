@@ -72,6 +72,12 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 - コミットフックはステージ済みファイルに対し、整形し、軽量なlint、構文チェック、秘密鍵検出を実行する。
   pytestとリポジトリ全体を調べる検査は変更範囲の`pyfltr run`とCIで実行する。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確認する。
+- 手順を通す試験: 手順書か、それが呼ぶ実装を変えたら、手順を通す2つの試験を含める。
+  試験は`agent-toolkit/agent_toolkit/_atk/process_flow_e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py`である。
+  手順書は`agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`である。
+  呼ばれる実装は、`agent-toolkit/agent_toolkit/_atk/`の`lane*.py`と`wi/`、`agent-toolkit/agent_toolkit/_agents_server/`である。
+  `agent-toolkit/skills/atk-mode/scripts/`の選定のスクリプト（`check_selection*.py`・`selection_*.py`）も含む。
+  統合時の自動検証（`scripts/pyfltr_precommit.py`の`--integration-cross-contracts`）の回帰は`scripts/pyfltr_precommit_verification_test.py`にある。
 - 役割の新設では役割一覧を走査する`scripts/sync_generated_files_test.py`、`start`の公開入力の受理条件の変更では`agent-toolkit/agent_toolkit/_agents_server`全体を対象にする。
 - 会話・委譲の環境変数入力を足す時は、`_testing/isolation.py`の共通隔離との対応を`agent-toolkit/session_environment_invariant_test.py`で確かめる。
 - WI画面のアセットと擬似DOM: `_atk/serve/static/`の`common.js`、`wi.js`、`wi_*.js`、`index.html`と`_testing/serve_support.py`を変えたら、serveモジュール全体を実行する。

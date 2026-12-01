@@ -607,6 +607,7 @@ def test_release_deadline_keeps_delegated_cap(
 @pytest.mark.cpu_limit(
     4.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大2.191秒。"
 )
+@pytest.mark.timeout(20)
 async def test_lane_releases_retained_executor_through_owner_monitor(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -134,6 +134,7 @@ async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]
 @pytest.mark.cpu_limit(
     2.5, reason="準備済みruntimeで実MCPのschemaを取得し、サービス・共有リスナーの回収まで確認する（Linux CI CPU合計1.084秒）。"
 )
+@pytest.mark.timeout(35)
 async def test_stdio_initializes_and_lists_tools(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     async with _stdio_client(tmp_path, launcher_environment) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
@@ -168,6 +169,7 @@ async def test_stdio_initializes_and_lists_tools(tmp_path: pathlib.Path, launche
         "schema試験と同じ起動・回収境界（Linux CI CPU合計1.084秒）。"
     ),
 )
+@pytest.mark.timeout(35)
 async def test_stdio_tool_results(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     async with _stdio_client(tmp_path, launcher_environment) as client:
         result = await client.call_tool("list", {})
@@ -335,6 +337,7 @@ async def _mcp_at(root: pathlib.Path, tmp_path: pathlib.Path, environment: dict[
 @pytest.mark.cpu_limit(
     3.5, reason="実MCPを二世代に接続し、配布物照合と子プロセスへの配送を検証する（Linux並列時のCPU合計3.000秒）"
 )
+@pytest.mark.timeout(40)
 async def test_process_loop_mcp_reconnects_to_existing_child_in_old_generation(
     tmp_path: pathlib.Path,
     launcher_environment: dict[str, str],
@@ -672,6 +675,7 @@ class _LaunchedServer:
         "CI CPU合計最大0.862秒）。"
     ),
 )
+@pytest.mark.timeout(20)
 def test_launcher_records_stdin_close_exit(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     with _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize()
@@ -719,6 +723,7 @@ def test_launcher_check_dependencies_exits_silently(tmp_path: pathlib.Path, laun
 
 @pytest.mark.parametrize("capture", [False, True], ids=["before-capture", "after-capture"])
 @pytest.mark.cpu_limit(2.0, reason="実MCPの管理サービスを起動し、試験例外後に独立した起動元と本体の終了を待つ。")
+@pytest.mark.timeout(40)
 def test_launcher_reclaims_service_after_test_failure(
     tmp_path: pathlib.Path, launcher_environment: dict[str, str], capture: bool
 ) -> None:
@@ -743,6 +748,7 @@ def test_launcher_reclaims_service_after_test_failure(
         "実旧入口とlauncherへSIGTERM/SIGINTを送り、公開終了状態を同じ入力で比較する必要がある（Linux CI CPU合計最大1.353秒）。"
     ),
 )
+@pytest.mark.timeout(55)
 def test_launcher_preserves_signal_exit_status(
     tmp_path: pathlib.Path,
     signum: signal.Signals,
@@ -778,6 +784,7 @@ def test_launcher_preserves_signal_exit_status(
     3.0,
     reason=("実launcher/MCPのserverをSIGKILLし、終了ログとreader回収を検証する（Linux CI CPU合計最大1.339秒）。"),
 )
+@pytest.mark.timeout(30)
 def test_launcher_records_server_kill(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     with _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize()
@@ -800,6 +807,7 @@ def test_launcher_records_server_kill(tmp_path: pathlib.Path, launcher_environme
     2.25,
     reason=("実launcherとMCPを起動しSIGKILL後の終了記録と子孫回収を確認する境界（Linux CI CPU合計最大0.926秒）。"),
 )
+@pytest.mark.timeout(30)
 def test_launcher_and_server_kill_is_incomplete(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     with _LaunchedServer(tmp_path, launcher_environment) as server:
         server.initialize()

@@ -108,6 +108,15 @@ def cmd_add(
         )
 
 
+def _warn_basis_mismatch(error: _add_drafts.BasisMismatch) -> _add_drafts.BasisMismatch:
+    """`--dry-run`では基点の不一致を警告にして、冒頭の抽出と原稿の検証を続ける。  pyfltr: allow-comment
+
+    投入前レビューは冒頭の抽出と原稿の診断を要し、基点の照合は保存時に同じ判定で再び確かめるため。
+    """
+    _outcome.report_warning(f"保存時は拒否される: {error.reason}", next_action=error.next_action)
+    return error
+
+
 def _cmd_add(
     args: argparse.Namespace,
     private_notes: pathlib.Path,
@@ -191,6 +200,7 @@ def _cmd_add(
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
     draft_basis = None
+    basis_mismatch: _add_drafts.BasisMismatch | None = None
     try:
         draft = getattr(args, "draft_base", None)
         if draft is not None:
@@ -202,7 +212,12 @@ def _cmd_add(
             draft_basis = _add_drafts.DraftBasis(
                 target_repo, local_worktree, draft[0], draft[1], force=getattr(args, "force", False)
             )
-            draft_basis.verify(commit_branch)
+            try:
+                draft_basis.verify(commit_branch)
+            except _add_drafts.BasisMismatch as error:
+                if not args.dry_run:
+                    raise
+                basis_mismatch = _warn_basis_mismatch(error)
             target_commit = draft_basis.oid
         else:
             target_commit = (
@@ -260,7 +275,11 @@ def _cmd_add(
             advance = None
             if draft_basis is not None:
                 _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, resolved_branch)
-                advance = draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
+                if basis_mismatch is None:
+                    try:
+                        advance = draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
+                    except _add_drafts.BasisMismatch as error:
+                        basis_mismatch = _warn_basis_mismatch(error)
             preview_retries = (
                 namespace is not None
                 and args.type == WI_TYPE_AWI
@@ -312,7 +331,14 @@ def _cmd_add(
                         print(f"    {line}" if line else "")
             for message in messages:
                 warn_prevention_coverage(message, entry_type=args.type)
-            _outcome.report_success("投入前の検証が成立した（--dry-runのため保存していない）")
+            if basis_mismatch is None:
+                _outcome.report_success("投入前の検証が成立した（--dry-runのため保存していない）")
+            else:
+                _outcome.report_warning(
+                    "起草の基点の照合を除く投入前の検証が成立した（--dry-runのため保存していない）。"
+                    f"保存は基点の照合で拒否される: {basis_mismatch.reason}",
+                    next_action=basis_mismatch.next_action,
+                )
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)
             if args.type == WI_TYPE_AWI:

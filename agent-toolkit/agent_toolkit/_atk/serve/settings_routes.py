@@ -29,7 +29,7 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
             and isinstance(key, str)
             and key in config_settings.SHARED_SETTING_KEYS
         )
-        if action in ("preset", "repo", "reset-reissue") or writes_shared:
+        if action in ("engine-order", "repo", "reset-reissue") or writes_shared:
             return int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) + 20
     return 100 if operation.endswith(" --observe-usage") else 20
 

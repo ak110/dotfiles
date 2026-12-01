@@ -141,7 +141,7 @@ def test_ssh_probe_connection_failure_does_not_try_unelevated(monkeypatch, save)
 @pytest.mark.parametrize(
     ("payload", "shared"),
     [
-        ({"action": "preset", "preset": "codex-near-primary"}, True),
+        ({"action": "engine-order", "engine_order": "codex-near-primary"}, True),
         ({"action": "set", "key": "execute_model", "value": "claude:opus"}, True),
         ({"action": "set", "key": "serve_port", "value": "25000"}, False),
         ({"action": "temporary-clear"}, False),

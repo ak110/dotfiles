@@ -8,10 +8,10 @@ import pathlib
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import host_observation, service_rpc, service_transport
+from agent_toolkit._agents_server import host_observation, service_rpc, service_transport, shared_roots, status_reader
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import help_text as _help
-from agent_toolkit._common import delegated_session, runtime_environment
+from agent_toolkit._common import delegated_session, runtime_environment, session_layout
 from agent_toolkit._common.next_action import recover_from_failure, report, with_next_action
 
 TOOLS = {"start": "start", "send-message": "send_message", "kill": "kill", "stop": "stop"}
@@ -41,7 +41,7 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     arguments = _load_arguments(args)
     caller = _caller(environment)
     registry = GenerationRegistry(service_transport.namespace(caller))
-    current = registry.current()
+    current = _conversation_generation(registry, caller.environment) or registry.current()
     if current is None:
         report(
             f"管理サービスが起動していないため、{tool}を実行していません。管理領域: {registry.directory}",
@@ -64,7 +64,14 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         "params": {"name": tool, "arguments": arguments},
     }
     try:
-        result = service_rpc.request_sync(current, "public_call", payload, timeout=_response_timeout(arguments))
+        try:
+            result = service_rpc.request_sync(current, "public_call", payload, timeout=_response_timeout(arguments))
+        except service_rpc.RequestNotSentError:
+            # pyfltr: allow-comment 会話の状態を持つ世代が接続口を閉じていれば、未送信なので受付中の世代へ送り直せる。
+            fallback = registry.current()
+            if fallback is None or fallback["generation"] == current["generation"]:
+                raise
+            result = service_rpc.request_sync(fallback, "public_call", payload, timeout=_response_timeout(arguments))
     except service_rpc.RequestNotSentError as error:
         print(service_rpc.unsent_call(tool, error).message)
         return 1
@@ -78,6 +85,31 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
         if item.get("type") == "text":
             print(item["text"])
     return 1 if result.get("isError") else 0
+
+
+def _conversation_generation(registry: GenerationRegistry, environment: Mapping[str, str]) -> dict[str, Any] | None:
+    """呼出元の会話の状態を書いている生存中の世代を返す。  pyfltr: allow-comment
+
+    世代交代の後も、起動中の会話の状態は旧い世代が書き続け、受付中の世代は同じ会話の操作を拒否する。
+    MCPの接続を失った会話がCLIで操作を続けられるよう、会話の状態を持つ世代へ送る。
+    """
+    identity = shared_roots.resolve_status_file_identity(environment)
+    if identity is None:
+        return None
+    path = session_layout.status_directory(identity.root_session_id, registry.directory.parent.parent) / identity.file_name
+    try:
+        payload = status_reader.read_payload(path)
+    except OSError, UnicodeError, ValueError:
+        return None
+    writer = payload.get("writer_process")
+    if not isinstance(writer, dict) or not status_reader.heartbeat_is_current(payload, status_reader.heartbeat_cutoff()):
+        return None
+    pid = writer.get("pid")
+    for entry in registry.generations().values():
+        process = entry.get("process")
+        if isinstance(process, str) and process.split(":", 1)[0] == str(pid) and service_transport.process_alive(process):
+            return entry
+    return None
 
 
 def _response_timeout(arguments: Mapping[str, Any]) -> float:
