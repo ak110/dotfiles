@@ -259,6 +259,44 @@ def test_inspection_launches_one_process_at_a_time(monkeypatch, tmp_path):
     assert launched == [["run-skill", "--args", "inspect", "--work-dir", str(tmp_path), "agent-toolkit:process-loop"]] * 2
 
 
+def test_alert_checks_launch_once_per_worktree_without_overlap(monkeypatch, tmp_path):
+    first, second = tmp_path / "a", tmp_path / "b"
+    repos = [
+        types.SimpleNamespace(worktree=first, branch="develop"),
+        types.SimpleNamespace(worktree=first, branch="master"),
+        types.SimpleNamespace(worktree=second, branch=None),
+    ]
+    launched: list[list[str]] = []
+    processes: dict[str, _Process] = {}
+
+    def spawn(arguments, cwd, log_name):
+        del log_name
+        launched.append(arguments)
+        processes[str(cwd)] = _Process()
+        return processes[str(cwd)]
+
+    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", lambda: repos)
+    monkeypatch.setattr(process_loop_schedule, "_spawn", spawn)
+    monkeypatch.setattr(process_loop_schedule, "_alert_checks", {})
+    assert process_loop_schedule.launch_alert_checks() == 2
+    assert launched == [
+        ["wi", "check-alerts", "--periodic", "--target-repo", str(first)],
+        ["wi", "check-alerts", "--periodic", "--target-repo", str(second)],
+    ]
+    processes[str(first)].running = False
+    assert process_loop_schedule.launch_alert_checks() == 1
+    assert launched[-1] == ["wi", "check-alerts", "--periodic", "--target-repo", str(first)]
+
+
+def test_alert_checks_survive_configuration_error(monkeypatch):
+    def broken():
+        raise ValueError("登録先のGit作業ツリーを解決できない")
+
+    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", broken)
+    monkeypatch.setattr(process_loop_schedule, "_alert_checks", {})
+    assert process_loop_schedule.launch_alert_checks() == 0
+
+
 def test_review_batch_launch_failure_is_logged_not_raised(monkeypatch, tmp_path):
     def spawn(*_args):
         raise OSError("起動できない")

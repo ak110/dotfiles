@@ -81,7 +81,7 @@ def build_process_loop_prompt(
             "前任の子を agents_server の transfer_ownership で引き取る。"
             "前任の会話は predecessor_session_id に渡す。個別に引き取るときは同じ呼び出しに session_id も加える。"
             "引き継ぎ記録を書いた会話や earlier_predecessors が直前の会話と異なる場合は、それらの子も引き取る。"
-            "引き継ぎ記録がある場合は、そこから全体作業契約・選定原本・開始時集合JSONの所在を得る。"
+            "引き継ぎ記録がある場合は、そこから全体作業契約・選定原本の所在を得る。"
             "記録と実際の所有・状態を照合し、途中で止まった引き取り、結果・通知の回収、公開を未完了の段階から続ける。"
             "保存・送達済みの報告や、完了した選定・統合・公開を繰り返さない。"
         )
@@ -756,6 +756,8 @@ def _run_cli_session(
     scheduled = env.get(_coordinator_identity.ONCE_ENV) != "1"
     next_refresh = last_usage_check + _schedule.EVALUATE_INTERVAL_SECONDS
     next_inspection = last_usage_check + _schedule.INSPECTION_INTERVAL_SECONDS
+    # CI失敗の定期確認は巡回の開始直後にも行い、その後は点検と同じ周期で起動する。  # pyfltr: allow-comment
+    next_alert_check = last_usage_check
     refresh_call: _BackgroundCall[None] | None = None
     usage_check: tuple[_BackgroundCall[_claude_usage_limit.UsageLimitState | None], float] | None = None
     rollout: pathlib.Path | None = None
@@ -922,6 +924,9 @@ def _run_cli_session(
                         if now_monotonic >= next_inspection:
                             _schedule.launch_inspection(cwd)
                             next_inspection = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
+                        if now_monotonic >= next_alert_check:
+                            _schedule.launch_alert_checks()
+                            next_alert_check = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
                     updated = _last_record_update(identifier, env, started_at)
                     if (
                         orchestrator == "claude"

@@ -28,7 +28,7 @@ from typing import Any
 from filelock import FileLock
 
 from agent_toolkit._atk.wi import process_loop_log
-from agent_toolkit._common import display_time, process_loop_session, state_paths
+from agent_toolkit._common import display_time, process_loop_session, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
 
@@ -56,6 +56,7 @@ _POLL_SECONDS = 2.0
 _LOG_MAX_BYTES = 1_000_000
 
 _inspection: subprocess.Popen[bytes] | None = None
+_alert_checks: dict[str, subprocess.Popen[bytes]] = {}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -360,7 +361,7 @@ def _child_environment() -> dict[str, str]:
 def observe_service_versions() -> tuple[str, ...]:
     """`atk serve versions`の照合結果から、稼働版と公開版の不一致の行だけを返す。  pyfltr: allow-comment"""
     try:
-        result = subprocess.run(  # noqa: S603  # 自身の配布物のCLIを固定の引数で起動する。
+        result = process_tree.run_with_timeout(
             _atk_command("serve", "versions"),
             env=_child_environment(),
             stdin=subprocess.DEVNULL,
@@ -381,7 +382,7 @@ def host_version(engine: str) -> str | None:
     if executable is None:
         return None
     try:
-        result = subprocess.run(  # noqa: S603  # 統括の実行ファイルの版の表示だけを求める。
+        result = process_tree.run_with_timeout(
             [executable, "--version"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -564,6 +565,34 @@ def launch_inspection(cwd: pathlib.Path) -> bool:
         return False
     process_loop_log.append("inspection_launched", pid=_inspection.pid)
     return True
+
+
+def launch_alert_checks() -> int:
+    """巡回の対象ごとにCI失敗とIssue・PRの定期確認を背景で起動し、起動した件数を返す。
+
+    対象外の登録・確認間隔・`--no-alerts`は`atk wi check-alerts --periodic`が判定するため、ここでは絞らない。
+    同じ対象の前回の確認が動いていれば重ねない。  pyfltr: allow-comment
+    """
+    try:
+        repositories = _configured_repositories()
+    except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # 設定の不備で巡回の監視を止めない
+        process_loop_log.append("alert_check_skipped", error=type(error).__name__, detail=str(error))
+        return 0
+    launched = 0
+    for worktree in dict.fromkeys(repo.worktree for repo in repositories):
+        key = str(worktree)
+        previous = _alert_checks.get(key)
+        if previous is not None and previous.poll() is None:
+            continue
+        try:
+            _alert_checks[key] = _spawn(
+                ["wi", "check-alerts", "--periodic", "--target-repo", key], worktree, "process-loop-alerts.log"
+            )
+        except OSError as error:
+            process_loop_log.append("alert_check_launch_failed", target=key, error=type(error).__name__, detail=str(error))
+            continue
+        launched += 1
+    return launched
 
 
 def launch_review_batch(cwd: pathlib.Path) -> bool:

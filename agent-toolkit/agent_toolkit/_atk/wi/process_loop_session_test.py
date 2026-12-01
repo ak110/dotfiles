@@ -6,6 +6,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -345,6 +346,13 @@ def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_r
     monkeypatch.setattr(process_loop_schedule, "INSPECTION_INTERVAL_SECONDS", 1.5)
     monkeypatch.setattr(process_loop_schedule, "refresh", refreshed.append)
     monkeypatch.setattr(process_loop_schedule, "launch_inspection", inspections.append)
+    alert_checks: list[float] = []
+
+    def launch_alert_checks() -> int:
+        alert_checks.append(time.monotonic())
+        return 0
+
+    monkeypatch.setattr(process_loop_schedule, "launch_alert_checks", launch_alert_checks)
     env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_TOOLKIT_PROCESS_LOOP")}
     env[process_loop_session.ONCE_ENV] = "1" if once else "0"
     import sys  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
@@ -354,7 +362,10 @@ def test_monitor_refreshes_schedule_and_launches_inspection_while_orchestrator_r
     )
     assert result.returncode == 0
     if once:
-        assert not refreshed and not inspections
+        assert not refreshed and not inspections and not alert_checks
         return
     assert refreshed
     assert inspections and set(inspections) == {tmp_path} and len(inspections) <= 2
+    # CI失敗の定期確認は最初の判定で起動し、点検の周期より前に重ねて起動しない。  # pyfltr: allow-comment
+    assert 1 <= len(alert_checks) <= 3
+    assert len(alert_checks) == 1 or alert_checks[1] - alert_checks[0] >= 1.5
