@@ -112,8 +112,8 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Claude委譲保護・Code Mode、`atk serve`の待受と参照元を切り替えるとき。\n対象と出力: 工程別モデル・接続・予算・保護・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（`serve_port`など）は`config.json`へ保存する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約（委譲先は`credits,subscription[,payg]`、統括は`subscription[,credits][,payg]`。週次枠が90%以上にひっ迫時は統括で`payg`を先頭）とし、従量課金の許可と週次上限は`payg_weekly_budget_usd`（初期値`0`、数値USD、または`unlimited`）で制御する。`claude_worker_quota_guard`（初期値`true`）はClaudeの週次枠が上限到達見込みのとき新規Claudeサブスク委譲を警告付きで抑制する。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`・`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`と`cli_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_plans_root`は計画の参照元のパス（空文字列は未指定）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
-        "epilog": "実行例:\n\n  atk config set execute_model codex:sol/high,claude:opus[1m]/medium\n  atk config set payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n\n"
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: 8工程のモデル候補・推論の深さ、agents_serverのCodexの速度、Claude・Codexの接続認証・従量課金週次予算・Claude委譲保護・Code Mode、`atk serve`の待受と参照元を切り替えるとき。\n対象と出力: 工程別モデル・接続・予算・保護・Code Mode・Codexの速度などの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesが無い場合とホスト固有キー（`serve_port`など）は`config.json`へ保存する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。接続順は役割別の固定規約（委譲先は`credits,subscription[,payg]`、統括は`subscription[,credits][,payg]`。週次枠が90%以上にひっ迫時は統括で`payg`を先頭）とし、従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`とCodex用の`codex_payg_weekly_budget_usd`（どちらも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。`claude_worker_quota_guard`（初期値`true`）はClaudeの週次枠が上限到達見込みのとき新規Claudeサブスク委譲を警告付きで抑制する。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`・`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つ（`openai`も可）を受理し、初期値は空。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`claude_usage_limit_wait`と`codex_usage_limit_wait`は各engineの利用上限で解除を待つ方針であり、never（待たない）、five-hour（5時間上限だけ待つ）、always（全ての利用上限で待つ）を受理する。両方の初期値はfive-hour。`codex_fast_mode`は`auto`・`true`・`false`を受理する。各工程の`*_model`は`<claude|codex|agy>:<model>[/<effort>]`または`opencode:<provider>/<model>[@<effort>]`をASCIIカンマで区切る。effort省略時はmedium。`orchestrate_model`と`cli_model`はopencodeを受理しない。Codexの`astra`・`sol`・`terra`・`luna`は起動時に同系列の最新バージョンへ解決し、バージョン付き完全IDは固定する。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_plans_root`は計画の参照元のパス（空文字列は未指定）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n復元・後始末: 元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "epilog": "実行例:\n\n  atk config set execute_model codex:sol/high,claude:opus[1m]/medium\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n\n"
         + CONNECTION_GUIDE_NOTICE,
     },
     "atk config add": {
@@ -228,8 +228,23 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk lane": {
         "summary": "レーン資源の作成と終了時回収を管理する",
-        "description": "レーン資源の作成と終了時回収を管理する。\n\n目的: 専用worktree・branchと所有sessionを同じ操作で登録し、session終了時に安全な資源を回収する。\n利用場面: process-wiのレーンを準備するとき、終了後の残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、deleteはremoved・retainedとresult_pathをJSONで返す。所有登録と回収結果への参照は状態ディレクトリのlanes/<session_id>/へ置く。回収結果は専用資源の外のmanaged-tempへ保存し、既存の7日保持へ委ねる。delete --listは全sessionの登録と前回結果を読み、削除しない。delete --lane lane-NNは指定した1本だけを同じ条件で回収し、他のレーンと登録外資源には触れない。\n前提: 所有sessionは環境から解決し、解決できない場合は--session-idを指定する。\n復元・後始末: 利用が終わったレーンをdeleteで回収する。通常終了時はagents-exit-session、巡回では統括がセッションを終える前に同じ回収条件を使う。保持した対象は結果の理由を解消してdeleteを再実行する。",
+        "description": "レーン資源の作成と終了時回収を管理する。\n\n目的: 専用worktree・branchと所有sessionを同じ操作で登録し、session終了時に安全な資源を回収する。\n利用場面: process-wiのレーンを準備するとき、終了後の残存資源を再回収するとき。\n対象と出力: createは準備済み資源とrecord_path、表示番号display_lane（--lane lane-<先頭WIのID>では作成時の最小の空き番号）、deleteはremoved・retainedとresult_pathをJSONで返す。所有登録と回収結果への参照は状態ディレクトリのlanes/<session_id>/へ置く。回収結果は専用資源の外のmanaged-tempへ保存し、既存の7日保持へ委ねる。delete --listは全sessionの登録と前回結果を読み、削除しない。delete --lane <割当識別子>は指定した1本だけを同じ条件で回収し、他のレーンと登録外資源には触れない。\n前提: 所有sessionは環境から解決し、解決できない場合は--session-idを指定する。\n復元・後始末: 利用が終わったレーンをdeleteで回収する。通常終了時はagents-exit-session、巡回では統括がセッションを終える前に同じ回収条件を使う。保持した対象は結果の理由を解消してdeleteを再実行する。",
         "epilog": "実行例:\n\n  atk lane create --repo <リポジトリの絶対パス> --base-branch develop --lane lane-01 --selection-file <選定YAMLの絶対パス>\n  atk lane delete",
+    },
+    "atk trial-worktree": {
+        "summary": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する",
+        "description": "試行用worktreeを所有者と処分条件の登録付きで作成・回収する。\n\n目的: レビュー・検証・測定・評価のために一時的に作るworktreeと専用ブランチを、作成時に所有者と処分条件へ対応付け、使い終えたら回収する。\n利用場面: 対象worktreeを変えずに別のHEADで検証・測定するとき。レーン本体（atk lane create）、隔離実装、ユーザーが任意に作るworktreeには使わない。\n対象と出力: createはmanaged-temp内に作成し、id・path・refをJSONで返す。finishは処分の可否を照合してGitで除去し、path・removed・reasonをJSONで返す。登録は状態rootの.sweep/trial-worktrees/へ置く。\n前提: 所有者は祖先の対話CLI本体（取得できなければ--owner-pid）。無視対象のファイルは試行の生成物として捨て、追跡ファイルの変更・未追跡ファイル・合成コミットは--discardを指定した時だけ捨てる。\n復元・後始末: 所有者の終了や中断で残った試行は、managed-tempの日次掃引とatk lane deleteが同じ判定で再試行する。--holdの試行は所有者の終了後もfinish --consumedまで保持する。Gitのロック、稼働中の利用、記録後の変更、別のworktreeやrefからの参照がある試行は保持する。",
+        "epilog": "実行例:\n\n  atk trial-worktree create <managed-temp内の絶対パス> --repo <元のworktree> --base <完全OID>\n  atk trial-worktree finish <id> --expected-path <作成先の絶対パス>\n  atk trial-worktree finish <id> --discard --expected-path <作成先の絶対パス>",
+    },
+    "atk trial-worktree create": {
+        "summary": "試行用worktreeを作成して所有者と処分条件を登録する",
+        "description": "試行用worktreeを作成して所有者と処分条件を登録する。\n\n目的: Gitの共通ディレクトリ、作成先、初期OID、専用ref、所有者を、worktreeの作成前に登録する。\n利用場面: レビュー対象HEADや測定用の基点を、元のworktreeを変えずに取り出すとき。\n対象と出力: --branchを指定すると専用ローカルブランチrefs/heads/atk-trial/<id>を作り、省略するとdetachedで作る。--discardを指定すると、finishを経ずに残った場合も試行内の変更を捨てて回収してよいと登録する。id・path・refをJSONで返す。\n前提: 作成先はmanaged-temp内の未存在のパスで、親ディレクトリが存在すること。別のworktreeや既存の試行と重ねない。\n復元・後始末: 使い終えたらfinishで回収する。作成の途中で中断した場合も、登録から作成した範囲だけを再試行で回収する。",
+        "epilog": "実行例:\n\n  atk trial-worktree create <managed-temp内の絶対パス> --repo <元のworktree> --base <完全OID>\n  atk trial-worktree create <managed-temp内の絶対パス> --branch --hold\n  atk trial-worktree create <managed-temp内の絶対パス> --base <完全OID> --discard",
+    },
+    "atk trial-worktree finish": {
+        "summary": "試行用worktreeの使用を終え、処分条件を満たせば回収する",
+        "description": "試行用worktreeの使用を終え、処分条件を満たせば回収する。\n\n目的: 所有者の使用終了を記録し、Gitの登録・refと稼働中の利用を照合してから、Gitでworktreeを除去し専用refを削除する。\n利用場面: 試行の消費工程（検証、結果の受領、採点など）が全て終わったとき。\n対象と出力: path・removed・reasonをJSONで返す。回収できなかった場合は終了コード1とし、保持の理由をreasonに示す。\n前提: --discardは試行の中の追跡ファイルの変更・未追跡ファイル・未統合の合成コミットを捨ててよい時だけ指定する。--discardで記録した状態から後で変わった内容は保持する。--holdで作った試行は--consumedが必要。\n復元・後始末: 保持された試行は理由を解消して同じfinishを再実行するか、日次掃引の再試行に任せる。",
+        "epilog": "実行例:\n\n  atk trial-worktree finish <id> --expected-path <作成先の絶対パス>\n  atk trial-worktree finish <id> --consumed --discard --expected-path <作成先の絶対パス>",
     },
     "atk worktree-stash": {
         "summary": "worktree固有refへ変更を退避する",
@@ -255,7 +270,8 @@ HELP["atk agents"]["description"] += (
     "表示前の確認はsend_to_user_preflight、"
     "会話圧縮の予約はcompact_conversation、同一会話への変更反映予約はapply_runtime_changesを使う。"
     "正式に引き継いだ子の通知・終了結果はcollect_handoffで回収する。"
-    "これらはCLIから実行できない。CLIはwaitで自分が起動した子の待機・回収、notifyで委譲元への通知、"
+    "終了した前任の子や孫の所有の引き取りはtransfer_ownershipで行う。"
+    "これらはCLIから実行できない。CLIはwaitで自分が起動した子と所有を引き取った子の待機・回収、notifyで委譲元への通知、"
     "listで一覧、showで詳細、logsで記録の表示を行う。"
 )
 HELP["atk lane integrate"]["description"] += (
@@ -283,6 +299,8 @@ HELP["atk wi add"]["description"] += (
     "scopeは補わないので、起動時と同じ範囲を指定する。"
     "\n保留での保存: --holdはAWIをholdへ保存し、inboxを経ずに自動処理の対象から外す。"
     "`atk wi unhold`でinboxへ戻す。UWI・--batch・--process-wi-timingとの併用は拒否する。"
+    "\n単回実行の対象: --process-wi-timingはprocess-wiとprocess-loop --onceの単回実行で、AWIを実行の対象へ加える（this-run）か"
+    "キューに残す（next-run）かを指定する。常駐のprocess-loopには対象の区切りが無いため指定せず投入し、指定は警告して無視する。"
 )
 HELP["atk worktree-stash save"]["description"] += (
     "\nGC保護: 作成した退避はworktreeとラベルごとの共有refでも保護し、その成立後に今回の共有stashだけを取り除く。"
@@ -341,7 +359,7 @@ HELP["atk wi add"]["description"] += (
     "\n"
     "1. 環境変数、コマンドライン引数、別名の一時設定ファイルなど、Gitの追跡対象を変えない手段を優先する。\n"
     "2. 追跡対象を一時的に変える時は、測定の前に`git status --porcelain=v1`の出力と変更するファイルの内容を退避する。\n"
-    "   変更するファイルか、測定で書き換わりうるパスに既存の差分がある時は、`git worktree add --detach`で作った検証用worktreeの中で測定する。\n"
+    "   変更するファイルか、測定で書き換わりうるパスに既存の差分がある時は、`atk trial-worktree create`で作った検証用worktreeの中で測定し、測定後に`atk trial-worktree finish`で回収する。\n"
     "3. 元の作業ツリーで測定した時は、変えたファイルを退避した内容で戻す。\n"
     "   `git -c submodule.recurse=false checkout`と`git clean`は、測定前に差分が無かったパスだけに実行し、初期化済みのサブモジュールのHEAD、ブランチ、作業内容を保つ。\n"
     "4. 測定後の`git status`が退避した測定前の状態と合わない時は、後続へ進まず、差分の内容と退避先のパスをユーザーへ報告する。\n"

@@ -103,7 +103,10 @@ def test_agents_wait_shares_deadline_with_result_wait_and_added_target(
     capsys: pytest.CaptureFixture[str],
     contended: bool,
 ) -> None:
-    """取得途中の解放と動的対象追加があっても、結果待ちまで一回の期限で終了する。"""
+    """取得途中の解放と動的対象追加があっても、結果待ちまで一回の期限で終了する。
+
+    開始から120秒を過ぎた結果待ちは、確認の周期を延ばす（`_poll_seconds`）。 pyfltr: allow-comment
+    """
     _set_ttl_environment(monkeypatch, {})
     _write_own_status(wait_environment, [{"session_id": "session-1"}])
     directory, run_path = _write_current_wait_run(tmp_path, target="session-1", status="running")
@@ -150,7 +153,7 @@ def test_agents_wait_shares_deadline_with_result_wait_and_added_target(
     captured = capsys.readouterr()
     assert not captured.err
     assert _running_body(json.loads(captured.out)) == {"session_id": "session-1", "status": "running"}
-    assert sleeps == [1.0, 1.0, 0.5]
+    assert sleeps == [1.0, 5.0, 0.5]
     assert clock[0] == 270.0
     assert json.loads((directory / "current.json").read_text(encoding="utf-8"))["run_id"] == "run-1"
     assert json.loads(run_path.read_text(encoding="utf-8"))["targets"] == ["session-1", "session-2"]
@@ -192,3 +195,12 @@ def test_cli_and_mcp_wait_limits_differ_only_by_delegation(
 
     assert asyncio.run(manager._resolve_wait_timeout("main")) == mcp_limit  # pylint: disable=protected-access
     assert _observe_cli_wait_limit(monkeypatch, wait_environment, capsys, cli_limit) == cli_limit
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "expected"),
+    [(0.0, 1.0), (29.9, 1.0), (30.0, 2.0), (119.9, 2.0), (120.0, 5.0), (3000.0, 5.0)],
+)
+def test_poll_interval_grows_with_wait_duration(elapsed: float, expected: float) -> None:
+    """待機が長引くほど確認の周期を延ばし、最長でも5秒にとどめる。 pyfltr: allow-comment"""
+    assert agents_wait._poll_seconds(elapsed) == expected  # pylint: disable=protected-access

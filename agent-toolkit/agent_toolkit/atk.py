@@ -33,6 +33,7 @@ lazy from agent_toolkit._atk import review_table_cli as _review_table_cli  # noq
 lazy from agent_toolkit._atk import run_script as _run_script  # noqa: E402
 lazy from agent_toolkit._atk import run_skill as _run_skill  # noqa: E402
 lazy from agent_toolkit._atk import setup_project as _setup_project  # noqa: E402
+lazy from agent_toolkit._atk import trial_worktree as _trial_worktree
 lazy from agent_toolkit._atk import usage_refresh as _usage_refresh
 lazy from agent_toolkit._atk import user_events_summary as _user_events_summary  # noqa: E402
 lazy from agent_toolkit._atk import wait_schedule as _wait_schedule_cmd
@@ -107,6 +108,7 @@ _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None
     ("agents-exit-session", lambda parser: _agents_exit_session.build_parser(parser)),
     ("lane", lambda parser: _lane.build_parser(parser)),
     ("worktree-stash", lambda parser: _worktree_stash.build_parser(parser, command_dest="worktree_stash_subcommand")),
+    ("trial-worktree", lambda parser: _trial_worktree.build_parser(parser)),
 )
 """トップレベルのサブコマンドと引数を登録する関数の対応。`review-table`・`review-audit`は自身でサブコマンドを登録する。"""
 # pylint: enable=unnecessary-lambda
@@ -280,6 +282,10 @@ def serve_agents_version() -> tuple[bool, str | None]:
     return _agents_runtime_version.observe()
 
 
+def serve_isolated_agents_version() -> tuple[str, str | None] | None:
+    return _agents_runtime_version.observe_isolated()
+
+
 def serve_agent_listing(include_terminated: bool) -> list[dict[str, Any]]:
     return _agent_listing(include_terminated=include_terminated)
 
@@ -297,12 +303,14 @@ _COMMANDS: dict[str, Callable[[_Invocation], int]] = {
         home=invocation.home,
         agent_listing=serve_agent_listing,
         agents_version=serve_agents_version,
+        isolated_agents_version=serve_isolated_agents_version,
     ),
     "worktree-stash": lambda invocation: _worktree_stash.dispatch(
         invocation.args,
         command_dest="worktree_stash_subcommand",
         private_notes=_private_notes.default_private_notes(invocation.home),
     ),
+    "trial-worktree": lambda invocation: _trial_worktree.dispatch(invocation.args),
     "config": lambda invocation: _config_cmd.dispatch(
         invocation.args,
         invocation.home,
@@ -342,6 +350,7 @@ def main(
         ("agents",): "list",
         ("lane",): "--help",
         ("worktree-stash",): "--help",
+        ("trial-worktree",): "--help",
         ("review-table",): "--help",
         ("review-audit",): "--help",
     }
@@ -449,6 +458,9 @@ def _skips_managed_temp_sweep(args: argparse.Namespace) -> bool:
             )
         case "agents":
             return args.agents_subcommand in {"list", "show", "logs", "notify"}
+        case "trial-worktree":
+            # 自身が掃引のロックを取るため、同じ起動で始めた掃引と競合して失敗しないよう起動しない。  # pyfltr: allow-comment
+            return True
         case _:
             return False
 

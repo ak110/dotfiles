@@ -31,3 +31,25 @@ async def test_agents_version_comes_from_live_accepting_generation(tmp_path, ver
         stop.set()
         await asyncio.wait_for(server, timeout=10)
     assert runtime_version.agents_running(directory) is None
+
+
+def test_version_observation_selects_normal_namespace_separately(tmp_path, monkeypatch):
+    shared = tmp_path / "agents-server"
+    isolated = tmp_path / "agents-server-isolated-test"
+    observed = []
+    monkeypatch.setattr(runtime_version.service_distribution, "normal_namespace", lambda _caller: shared)
+    monkeypatch.setattr(runtime_version.service_transport, "namespace", lambda _caller: isolated)
+    monkeypatch.setattr(runtime_version.service_transport, "plugin_caller", lambda caller, _root: caller)
+
+    def read(directory):
+        observed.append(directory)
+        return {shared: "1.2.3", isolated: "1.2.2"}[directory]
+
+    monkeypatch.setattr(runtime_version, "agents_running", read)
+    assert runtime_version.observe() == (False, None)
+    assert observed == []
+    shared.mkdir()
+    (shared / "generations.json").touch()
+    assert runtime_version.observe() == (True, "1.2.3")
+    assert runtime_version.observe_isolated() == (isolated.name, "1.2.2")
+    assert observed == [shared, isolated]

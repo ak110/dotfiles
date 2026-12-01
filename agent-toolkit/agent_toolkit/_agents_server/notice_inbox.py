@@ -4,8 +4,9 @@ import dataclasses
 import json
 import logging
 import pathlib
+from collections import defaultdict
 
-from agent_toolkit._agents_server import status_reader
+from agent_toolkit._agents_server import delegation_ownership, shared_layout, status_reader
 from agent_toolkit._agents_server.result_projection import public_notice
 from agent_toolkit._agents_server.shared_layout import notices_directory
 from agent_toolkit._common import session_launchers, session_registry
@@ -17,12 +18,49 @@ def recipient_matches(
     recipient_session_id: str | None,
     owner_status_file: str | None,
     state_root: pathlib.Path | None = None,
+    *,
+    observed_writer: dict | None = None,
 ) -> bool | None:
-    owner = status_reader.load_root(root_session_id, state_root).sessions.get(session_id, {}).get("owner_status_file")
+    if (transfer := delegation_ownership.lookup(session_id, state_root)) is not None:
+        return (
+            transfer.owner == recipient_session_id
+            and root_session_id == transfer.source_root
+            and owner_status_file == transfer.source_writer
+        )
+    sessions = status_reader.load_root(root_session_id, state_root).sessions if observed_writer is None else observed_writer
+    owner = sessions.get(session_id, {}).get("owner_status_file")
     if owner is not None:
         return owner == owner_status_file
     launcher = session_launchers.read_launcher(session_registry.registry_directory(state_root) / f"{session_id}.json")
     return None if launcher is None else launcher == recipient_session_id
+
+
+def pending_names(
+    root: str,
+    writer: str,
+    recipient: str,
+    state_root: pathlib.Path | None = None,
+    *,
+    only: set[str] | None = None,
+) -> dict[str, tuple[set[str], str | None]]:
+    directory = notices_directory(root, state_root)
+    grouped: dict[str, set[str]] = defaultdict(set)
+    for file in directory.glob("*.*.json"):
+        sender, marker, sequence = file.name.removesuffix(".json").partition(".")
+        if not marker or not sequence or not shared_layout.valid_session_id(sender):
+            continue
+        if only is not None and sender not in only:
+            continue
+        grouped[sender].add(file.name)
+    if not grouped:
+        return {}
+    sessions = status_reader.load_root(root, state_root).sessions
+    result = {}
+    for sender, names in grouped.items():
+        if recipient_matches(root, sender, recipient, writer, state_root, observed_writer=sessions) is True:
+            label = sessions.get(sender, {}).get("label")
+            result[sender] = names, label if isinstance(label, str) else None
+    return result
 
 
 @dataclasses.dataclass(frozen=True)

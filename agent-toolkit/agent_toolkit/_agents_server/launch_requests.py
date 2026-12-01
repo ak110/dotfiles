@@ -74,6 +74,11 @@ _REQUIRED_INPUT_NAME_PATTERN = task_documents.INPUT_NAME_PATTERN
 _TASK_MODEL_TYPES = launch_prompts.TASK_MODEL_TYPES
 
 _TASK_DOCUMENT_SUFFIX = task_documents.TASK_DOCUMENT_SUFFIX
+LEGACY_PUBLICATION_ROLE = "session-termination"
+"""公開担当の旧役割名。旧版の統括・依頼文が渡す旧名と旧パスを`publication`へ解決する移行期間に使う。  pyfltr: allow-comment"""
+PUBLICATION_ROLE = "publication"
+_LEGACY_PUBLICATION_DOCUMENT = f"{LEGACY_PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
+_PUBLICATION_DOCUMENT = f"{PUBLICATION_ROLE}{_TASK_DOCUMENT_SUFFIX}"
 
 
 _TASK_DOCUMENT_PATH_GUIDANCE = (
@@ -109,8 +114,33 @@ def _accepted_role_names() -> list[str]:
     ]
 
 
+def _publication_for_legacy_document(document: pathlib.Path) -> pathlib.Path | None:
+    """役割文書の置き場所にある旧名の公開担当を、サーバー自身の版の`publication`へ解決する。  pyfltr: allow-comment
+
+    旧版の配布物に実在する旧文書と、改名後の版で消えたサーバー自身の旧パスだけを移行の対象にする。
+    外部の文書や任意の同名のパスは対象にしない。
+    """
+    if document.name != _LEGACY_PUBLICATION_DOCUMENT:
+        return None
+    resolved = document.resolve()
+    owner = task_documents.role_document_plugin_root(resolved)
+    if resolved.name != _LEGACY_PUBLICATION_DOCUMENT or owner is None:
+        return None
+    server_root = plugin_root.SERVER_PLUGIN_ROOT
+    own_roots = {server_root.resolve(), plugin_root.plugin_source_root(server_root).resolve()}
+    if resolved.is_file():
+        if not task_documents.is_agent_toolkit_plugin_root(owner):
+            return None
+    elif owner not in own_roots:
+        return None
+    return task_documents.find_role_document(server_root, _PUBLICATION_DOCUMENT)
+
+
 def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = False) -> pathlib.Path:
-    """`subagent_md_path`の絶対パスはそのまま、役割名はサーバー自身のplugin rootの役割文書へ解決する。
+    """`subagent_md_path`の絶対パスか役割名を、起動に使う役割文書へ解決する。  pyfltr: allow-comment
+
+    絶対パスはそのまま、役割名はサーバー自身のplugin rootの役割文書へ解決する。
+    公開担当の旧役割名と旧パスは、移行期間として`publication`へ解決する。
 
     置き場所は`task_documents.ROLE_DOCUMENT_DIRECTORY`が定める。
     入力案内では起動時に使う配布物の保持・使用登録を行わない。 pyfltr: allow-comment
@@ -131,14 +161,17 @@ def resolve_task_document_path(subagent_md_path: str, *, for_inputs: bool = Fals
                 reason += f"。現在の役割文書: {current}"
             raise ActionableError(reason, next_action="プラグイン更新後は会話を再起動し、新しいスキル本文を読み直す")
         owner = task_documents.role_document_plugin_root(task_document)
-        if owner is None or for_inputs:
+        if owner is None:
+            return task_document
+        if publication := _publication_for_legacy_document(task_document):
+            return publication
+        if for_inputs:
             return task_document
         return plugin_root.resolve_stable_plugin_root(owner) / task_document.relative_to(owner)
     is_role_name = not any(part in subagent_md_path for part in ("/", "\\", _TASK_DOCUMENT_SUFFIX))
     if is_role_name and subagent_md_path:
-        candidate = task_documents.find_role_document(
-            plugin_root.SERVER_PLUGIN_ROOT, f"{subagent_md_path}{_TASK_DOCUMENT_SUFFIX}"
-        )
+        role = PUBLICATION_ROLE if subagent_md_path == LEGACY_PUBLICATION_ROLE else subagent_md_path
+        candidate = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, f"{role}{_TASK_DOCUMENT_SUFFIX}")
         if candidate is not None:
             return candidate
     reason = "役割名に区切り文字か`.subagent.md`を含む" if not is_role_name else "役割名に対応する文書が無い"
@@ -250,6 +283,8 @@ def validate_start_label(label: str | None) -> None:
 
 def task_document_label(subagent_md_path: str, extra_params: Mapping[str, str]) -> str:
     name = pathlib.PurePath(subagent_md_path).name.removesuffix(_TASK_DOCUMENT_SUFFIX)
+    if name == LEGACY_PUBLICATION_ROLE:
+        name = PUBLICATION_ROLE
     lane = extra_params.get("レーン識別子", "").strip()
     label = f"{lane}-{name}" if lane else name
     return label if _valid_label(label) else "task"
@@ -397,7 +432,11 @@ def current_role_model(session: SessionState | SessionResumeState, *, include_ex
     original = task_documents.launched_task_document(session.prompt)
     if original is None:
         return None
-    current = task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, original.name) or original
+    current = (
+        _publication_for_legacy_document(original)
+        or task_documents.find_role_document(plugin_root.SERVER_PLUGIN_ROOT, original.name)
+        or original
+    )
     declaration = task_documents.read_declaration(current)
     return declaration.model_type if isinstance(declaration, task_documents.TaskDocumentDeclaration) else None
 

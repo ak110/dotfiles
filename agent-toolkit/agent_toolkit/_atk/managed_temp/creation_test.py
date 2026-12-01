@@ -9,7 +9,7 @@ import stat
 import pytest
 
 from agent_toolkit._atk import managed_temp
-from agent_toolkit._atk.managed_temp import paths
+from agent_toolkit._atk.managed_temp import paths, sweep, work_dir
 
 pytestmark = pytest.mark.windows
 
@@ -92,3 +92,34 @@ def test_create_rejects_invalid_prefix_and_outside_session_root(tmp_path: pathli
     created = managed_temp.create_managed_temp("work")
     assert created.parent == managed_temp.temp_root_path()
     assert not list(created.iterdir())
+
+
+@pytest.mark.parametrize("target", ["outside", "nonempty", "link", "output", "experiment", "pytest", "handoff"])
+def test_work_dir_rejects_other_directories_and_evidence(
+    target: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID", "work-dir")
+    session = managed_temp.resolve_session_temp("work-dir")
+    other = tmp_path / "other"
+    other.mkdir(mode=0o700)
+    directory = {
+        "outside": other,
+        "nonempty": session / "work",
+        "link": session / "link",
+        "output": session / "ATK-output-proof",
+        "experiment": session / "quality-experiment",
+        "pytest": session / "pytest-verification-proof",
+        "handoff": session / "handoff-copy",
+    }[target]
+    if target == "link":
+        directory.symlink_to(other, target_is_directory=True)
+    elif target != "outside":
+        directory.mkdir(mode=0o700)
+    if target == "nonempty":
+        (directory / "keep.txt").write_text("keep", encoding="ascii")
+    with pytest.raises(SystemExit) as failure:
+        work_dir.main([str(directory), "--owner-pid", str(os.getppid())])
+    assert failure.value.code == 2
+    assert "作業用ディレクトリをマークできない" in capsys.readouterr().err
+    assert not (directory / sweep.WORK_OWNER_FILE).exists()

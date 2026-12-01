@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock
 import pytest
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import service_context, service_io, service_transport, service_turns
+from agent_toolkit._agents_server import service_context, service_io, service_rpc, service_transport, service_turns
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import effort_requests, process_identity, runtime_environment, session_registry, session_release
@@ -388,3 +388,63 @@ async def test_monitor_stops_reading_release_request_past_deadline(monkeypatch, 
                 await asyncio.sleep(0.05)
     assert sorted(reads) == expired
     assert not any(path.exists() for path in expired)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("alive", "failure", "propagates"),
+    [
+        (False, FileNotFoundError(2, "受付先の発見記録だけが残る"), False),
+        (True, FileNotFoundError(2, "起動途中で一時的に失敗"), True),
+        (False, RuntimeError("受付先が拒否した"), True),
+    ],
+)
+async def test_disconnect_forward_to_exited_current_is_not_an_error(monkeypatch, tmp_path, caplog, alive, failure, propagates):
+    """終了済みの現行受付先への切断の転送の失敗だけを警告1行に留め、他の失敗は従来どおり伝える。  pyfltr: allow-comment"""
+    pool = service_context.ServiceManagers(state_root=tmp_path)
+    coordinator = ServiceCoordinator(
+        {"generation": "G1", "epoch": 1, "process": "1:own"}, tmp_path, pool, AsyncMock(), AsyncMock()
+    )
+    current = {"generation": "G2", "epoch": 2, "process": "2:current"}
+    monkeypatch.setattr(coordinator.registry, "current", lambda: current)
+    requested: list[tuple] = []
+
+    async def failing_request(target, operation, arguments, **_kwargs):
+        requested.append((target["generation"], operation, arguments))
+        raise failure
+
+    monkeypatch.setattr(service_rpc, "request", failing_request)
+    monkeypatch.setattr(service_transport, "process_alive", lambda identity: alive)
+    caplog.set_level("DEBUG", logger="agent-toolkit.agents-server.service")
+    if propagates:
+        with pytest.raises(type(failure)):
+            await coordinator.disconnect("conn-1")
+        assert not [record for record in caplog.records if "切断の転送を省略" in record.getMessage()]
+    else:
+        await coordinator.disconnect("conn-1")
+        records = [record for record in caplog.records if record.name == "agent-toolkit.agents-server.service"]
+        assert len(records) == 1
+        assert records[0].levelname == "WARNING"
+        assert "G2" in records[0].getMessage()
+    assert requested == [("G2", "disconnect", {"connection_id": "conn-1"})]
+
+
+@pytest.mark.asyncio
+async def test_disconnect_forwards_to_live_current_generation(monkeypatch, tmp_path):
+    """現行受付が生きている通常の切断は従来どおり転送して成功する。自分が現行なら転送しない。  pyfltr: allow-comment"""
+    pool = service_context.ServiceManagers(state_root=tmp_path)
+    own = {"generation": "G1", "epoch": 1, "process": "1:own"}
+    coordinator = ServiceCoordinator(own, tmp_path, pool, AsyncMock(), AsyncMock())
+    current = {"generation": "G2", "epoch": 2, "process": "2:current"}
+    monkeypatch.setattr(coordinator.registry, "current", lambda: current)
+    requested: list[tuple] = []
+
+    async def request(target, operation, arguments, **_kwargs):
+        requested.append((target["generation"], operation, arguments))
+        return {}
+
+    monkeypatch.setattr(service_rpc, "request", request)
+    await coordinator.disconnect("conn-1")
+    current = own
+    await coordinator.disconnect("conn-2")
+    assert requested == [("G2", "disconnect", {"connection_id": "conn-1"})]

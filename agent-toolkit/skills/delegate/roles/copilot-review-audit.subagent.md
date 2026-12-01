@@ -41,7 +41,7 @@ writes_worktree: false
 1. 状態（open、closed、merged）を問わず全てのPull Requestからレビューを列挙し、判定対象として残るCopilot由来のレビュー本文を取得する。
    インラインコメントやthreadを伴わない本文だけのレビューもあるため、未解決threadの有無にかかわらずレビュー全体を列挙する。
 2. Copilot由来のインラインコメントとレビューthreadは、未解決のレビューthreadがあるPull Requestからだけ取得する。
-   要修正としてAWIへ記録した指摘のthreadは未解決のまま残るため、次回以降の監査でも取得対象に入る。
+   要修正としてAWIへ記録した指摘のthreadは未解決のまま残るため、以降の監査でも取得対象に入る。
 3. Copilot由来かどうかは、authorの`__typename`が`Bot`で、かつlogin名に大文字小文字を区別せず`copilot`を含むことで判定する。
    login名だけで判定すると、その文字列を含む人間のアカウントの指摘へ返信や解決をしてしまうためである。
 

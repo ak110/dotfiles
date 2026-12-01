@@ -196,8 +196,8 @@ def _cmd_config_show(home: pathlib.Path) -> int:
         temporary = usage_settings.temporary_settings()
         active = [
             key
-            for key in sorted(shared)
-            if key in settings
+            for key in settings
+            if key in shared
             and key not in local
             and key not in temporary
             and not runtime_environment.environment().get(_config_env_name(key))
@@ -329,7 +329,6 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     state = usage_settings.read_settings()
     windows = config_usage.profile_windows(usage)
     repositories = settings["repositories"]["effective"]
-    budget = payg_budget_status(include_usage_when_disabled=True)
     return {
         "settings": settings,
         "codex_fast_start": _fast_start_snapshot(),
@@ -338,7 +337,9 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "presets": resolved_presets(local=local, shared=shared),
         "temporary": {"values": temporary, "until": state.get("until")},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
-        "payg_budget": budget.to_json(),
+        "payg_budget": {
+            engine: payg_budget_status(engine, include_usage_when_disabled=True).to_json() for engine in ("claude", "codex")
+        },
         "provider_warnings": codex_provider_check.provider_warnings(
             {
                 key: value

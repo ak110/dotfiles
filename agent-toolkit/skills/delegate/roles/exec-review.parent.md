@@ -42,6 +42,9 @@
 ## 条件と行動
 
 各工程の前に、exec-reviewの該当する節に従う。
+レーン内の実行レビューのsession識別名は、agents_serverが所有登録の表示番号（`atk lane create`が記録した`lane-NN`の番号）から`lane-NN-exec-review`と付ける。
+`label`を指定しても、自由本文（delegate・write）で起動しても同じ名前になるため、レーンの担当では名前を指定しない。
+レーンに属さない起動は指定した名前を使う。
 
 - 起動の入力を決める前は「起動」、返却を受領する前は「完成条件証拠の受領確認」、差分外の既存不良を受領する前は「返却に含まれる既存不良の受領」に従う。
 - 修正を指示する前は「レビュー修正」、再レビューに進む前は「ラウンドの遷移」、収束を判定する前は「収束と統合への引渡し」に従う。
@@ -52,7 +55,7 @@
 - 返却の`達成`行の根拠を受領確認する前と、判定行の形式を確かめる時は、`agent-toolkit:exec-review/references/review-record.md`を読む。
 - 完成条件証拠の検収時に、計画や委譲プロンプトから複数のWI名を取得する場合は、manage-wiの状態と依存の形式に従う。
 - 差分外の不良を受領して対処時機を決める前は、delegateの「受領後の扱い」に従う。
-- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`を読む。
+- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」を読む。
 
 ほかに次を守る。
 

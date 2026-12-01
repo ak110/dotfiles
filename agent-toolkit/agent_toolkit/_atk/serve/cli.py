@@ -161,7 +161,13 @@ def run(
         asyncio.run(_serve(private_notes, config, agent_listing, weekly=True, agents_version=agents_version))
 
 
-def show_versions(args: argparse.Namespace, *, home: pathlib.Path, agents_version: versions.AgentsVersion | None) -> int:
+def show_versions(
+    args: argparse.Namespace,
+    *,
+    home: pathlib.Path,
+    agents_version: versions.AgentsVersion | None,
+    isolated_agents_version: versions.IsolatedAgentsVersion | None = None,
+) -> int:
     if args.published is not None and versions.full_oid(args.published) is None:
         args.serve_parser.error("--publishedには公開コミットの完全OIDを指定してください。")
     repo = versions.dotfiles_checkout(home)
@@ -174,5 +180,9 @@ def show_versions(args: argparse.Namespace, *, home: pathlib.Path, agents_versio
         serve_address = (config.host, config.port)
     version = agents_version()[1] if not args.skip_agents_server and agents_version else None
     return versions.show_versions(
-        repo, published=args.published, serve_address=serve_address, agents=(not args.skip_agents_server, version)
+        repo,
+        published=args.published,
+        serve_address=serve_address,
+        agents=(not args.skip_agents_server, version),
+        isolated_agents=isolated_agents_version() if not args.skip_agents_server and isolated_agents_version else None,
     )

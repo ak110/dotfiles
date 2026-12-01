@@ -108,7 +108,8 @@ async def test_public_start_usage_limit_and_mixed_causes(
 ) -> None:
     _agy_environment(tmp_path, monkeypatch, "opt-in")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "unused-payg")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     candidates = "codex:gpt-6-sol/medium" + (",agy:gemini-test/medium" if mixed else "")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", candidates)
     client = _LimitedClient(known_reset)

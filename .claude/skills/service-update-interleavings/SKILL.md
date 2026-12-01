@@ -1,5 +1,5 @@
 ---
-verified-digest: 7b7eb7d621d8361630f7e2573e63f8a3b0d7f6038e30cea2f2059f549f850e08
+verified-digest: 3c27d6db059497d01bffcd2fd04d4a04fa0d7c055df30a115443560bf72529da
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -59,6 +59,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv ru
     射影と登録は代用し、射影の静止だけを`publisher.stages`まで待たせる。
   - 範囲は、更新1件、受理済みのturn1件、後続の起動1件、期限1回、終了要求1回である。
     同じ取消を公開元が確定の後に送る順序は、公開元の手順が生成しないため範囲の外とする。
+  - レーンの自動引き継ぎの走査（`_recover_stopped_lanes`）が発行する`start`は、`later.admit`と同じ`gate.admit(new_turn=True)`を通る後続の起動として扱う。
+    走査は更新の準備中（`_updates`が空でない間）には新たに始めず、受付中の起動（`start_requests.tasks`）にも数えない。
+    後続の起動が2件以上同時に届く順序は範囲の外とする。
 
 ## 性質と害
 
@@ -128,5 +131,8 @@ WI 20261129-171031-001の完成条件も根拠にした。
   - `abort_update`が確定済みの準備も取り消す変異は、範囲の外の順序でしか違いが出ないため違反にならない（範囲の外の変異）。
   - 修正前のコード: 受理済みのturnが終わらない5シナリオで性質3が破れた。
   - 変異を戻した後、全7シナリオで違反なしの結果へ戻ったことを確かめた。
+- 2026年12月1日、レーンの自動引き継ぎの走査（commit 9f07ad4cd）への追従で、変更なしの再実行が全7シナリオで違反なしだった。
+  `TurnGate.freeze`が受付処理中の新しいturnの終了を待たない変異で、公開元が判断する5シナリオが性質1、判断しない2シナリオが性質3で破れることを確かめて戻した。
+  戻した後は全7シナリオが違反なしへ戻った。
 - 性質2の受理済みのturnを取り消す変異は、準備の取消がticketへ触れる経路を持たないため作っていない。
 - 変更後も、守る性質の向きにコードを一時的に壊して失敗することを確かめてから戻す。

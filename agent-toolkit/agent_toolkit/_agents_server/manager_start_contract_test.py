@@ -366,7 +366,8 @@ async def _start_execute_task(cwd: pathlib.Path) -> dict[str, Any]:
 async def test_prelaunch_candidate_exhaustion(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """全候補が型付きの事前判定で不成立のとき、候補ごとの理由と次の操作を公開startの失敗で返す。"""
     monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")  # pylint: disable=protected-access
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
     async with manager.AgentsServerManager(None) as current:
         probes = {engine: UnavailableProbeBackend(current.sessions, engine) for engine in ("codex", "claude")}
@@ -411,7 +412,8 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
 ) -> None:
     """Codexが利用上限で試す接続先を持たない起動は、次のengineの候補で起動し、除外の理由と解除予定を応答へ載せる。"""
     monkeypatch.setenv(atk_config._config_env_name("codex_payg_provider"), "unused-payg")  # pylint: disable=protected-access
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium,claude:test/medium")
     clients: list[_UsageLimitedCodexClient] = []
     for _ in range(2):

@@ -23,6 +23,13 @@ def _identifier(value: str) -> str:
 type _Identifier = Annotated[str, AfterValidator(_identifier)]
 
 
+HANDOFF_RECEIPT_PREFIX = "待機結果の保存先: "
+
+
+def handoff_receipt_line(path: pathlib.Path) -> str:
+    return f"{HANDOFF_RECEIPT_PREFIX}{path}"
+
+
 class CurrentRun(BaseModel):
     """current.jsonが持つrun参照。run本体とは別の保存契約を持つ。"""
 
@@ -48,7 +55,13 @@ class RunningRun(_Run):
         )
 
     def publish(
-        self, output: str, exit_code: int, stream: Literal["stdout", "stderr"], *, result_turns: dict[str, int] | None = None
+        self,
+        output: str,
+        exit_code: int,
+        stream: Literal["stdout", "stderr"],
+        *,
+        result_turns: dict[str, int] | None = None,
+        retain_for_handoff: bool = False,
     ) -> PublishedRun:
         return PublishedRun.model_validate(
             {
@@ -58,6 +71,7 @@ class RunningRun(_Run):
                 "exit_code": exit_code,
                 "stream": stream,
                 "continuable": False,
+                **({"retain_for_handoff": True} if retain_for_handoff else {}),
                 **({"result_turns": result_turns} if result_turns else {}),
             }
         )
@@ -69,6 +83,7 @@ class _ResultRun(_Run):
     stream: Literal["stdout", "stderr"] = "stdout"
     continuable: bool = False
     result_turns: dict[_Identifier, int] = Field(default_factory=dict)
+    retain_for_handoff: bool = False
 
 
 class PublishedRun(_ResultRun):

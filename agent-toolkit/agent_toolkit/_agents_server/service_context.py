@@ -16,6 +16,7 @@ from typing import Any
 
 from mcp.types import CallToolRequestParams
 
+from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import (
     effort_control,
     service_io,
@@ -101,6 +102,35 @@ class ServiceManagers:
             return {"sessions": [], "unreachable": []}
 
         return await collect(parent, include_terminated)  # pylint: disable=not-callable
+
+    async def logical_children(
+        self, manager: object, listed: list[dict[str, Any]], *, include_terminated: bool
+    ) -> list[dict[str, Any]]:
+        owner = next((key for key, item in self.conversations.items() if item.manager is manager), None)
+        if owner is None:
+            return listed
+        incoming = await run_file_operation(ownership.children, owner, self._state_root)
+        outgoing = await run_file_operation(ownership.physical_children, owner, self._state_root)
+        removed = {item.session_id for item in outgoing if item.owner != owner}
+        result = [item for item in listed if item["session_id"] not in removed]
+        by_parent: dict[str, set[str]] = {}
+        for grant in incoming:
+            by_parent.setdefault(grant.physical_parent, set()).add(grant.session_id)
+        for physical_parent, targets in by_parent.items():
+            origin = self.conversations.get(physical_parent)
+            if origin is not None:
+                with self._bound(origin):
+                    source = await origin.manager.list_sessions(include_terminated=include_terminated)
+                result.extend(item for item in source["sessions"] if item["session_id"] in targets)
+            if self.foreign_sessions is not None:
+                foreign = await self.foreign_sessions(physical_parent, include_terminated)
+                local_ids = {item["session_id"] for item in result}
+                result.extend(
+                    item
+                    for item in foreign["sessions"]
+                    if item["session_id"] in targets and item["session_id"] not in local_ids
+                )
+        return result
 
     async def generations(self) -> list[dict[str, object]]:
         if self._projections is None:
@@ -485,11 +515,14 @@ class ServiceManagers:
         params: CallToolRequestParams,
         *,
         identifier_override: str | None = None,
+        transfer: ownership.Transfer | None = None,
     ) -> AsyncGenerator[AgentsServerManager]:
         caller = runtime_environment.current()
         if caller is None:
             raise RuntimeError("管理サービスの呼出元contextがありません")
-        identifier, env, native_codex = self.caller_identity(caller, params, identifier_override=identifier_override)
+        identifier, env, native_codex = self.caller_identity(
+            caller, params, identifier_override=transfer.physical_parent if transfer is not None else identifier_override
+        )
         if not identifier:
             identifier = caller.connection_id or "mcp-" + uuid.uuid4().hex
         if not shared_roots.valid_session_id(identifier):
@@ -501,23 +534,24 @@ class ServiceManagers:
                 gate = runtime.gate if runtime else None
 
                 async with gate.admit(new_turn=True) if gate else contextlib.nullcontext():
-                    conversation = await self._create_conversation(identifier, caller, env, native_codex)
+                    conversation = await self._create_conversation(identifier, caller, env, native_codex, transfer=transfer)
                     self.conversations[identifier] = conversation
-            bound = runtime_environment.CallerContext(
-                env,
-                caller.cwd,
-                conversation.caller.credit_shortages,
-                caller.connection_id,
-                caller.parent_settings,
-                caller.host_process,
-            )
-            conversation.caller = bound
-            conversation.manager._caller_context = bound
-            if caller.connection_id:
-                conversation.connections.add(caller.connection_id)
-            if caller.host_process is not None:
-                host = process_identity.ProcessIdentity.parse(caller.host_process)
-                conversation.hosts[host.pid] = host
+            if transfer is None:
+                bound = runtime_environment.CallerContext(
+                    env,
+                    caller.cwd,
+                    conversation.caller.credit_shortages,
+                    caller.connection_id,
+                    caller.parent_settings,
+                    caller.host_process,
+                )
+                conversation.caller = bound
+                conversation.manager._caller_context = bound
+                if caller.connection_id:
+                    conversation.connections.add(caller.connection_id)
+                if caller.host_process is not None:
+                    host = process_identity.ProcessIdentity.parse(caller.host_process)
+                    conversation.hosts[host.pid] = host
             conversation.active += 1
         try:
             with self._bound(conversation):
@@ -558,8 +592,17 @@ class ServiceManagers:
         caller: runtime_environment.CallerContext,
         env: dict[str, str],
         native_codex: bool,
+        *,
+        transfer: ownership.Transfer | None = None,
     ) -> Conversation:
-        if native_codex and not env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION"):
+        if transfer is not None:
+            host = None if transfer.source_writer == "root.json" else identifier
+            identity = shared_roots.StatusFileIdentity(transfer.source_root, transfer.source_writer, host)
+            if native_codex:
+                env["CODEX_THREAD_ID"] = identifier
+            else:
+                env["CLAUDE_CODE_SESSION_ID"] = identifier
+        elif native_codex and not env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION"):
             env["CODEX_THREAD_ID"] = identifier
             identity = shared_roots.StatusFileIdentity(identifier, "root.json", None)
         else:

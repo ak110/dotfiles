@@ -14,12 +14,14 @@ from agent_toolkit._common import session_cost_records, session_record_paths, se
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
 SPEND_CACHE_SECONDS = 60.0
-_spend_cache: dict[tuple[str, float], tuple[float, float]] = {}
+ENGINES = ("claude", "codex")
+_spend_cache: dict[tuple[str, str, float], tuple[float, float]] = {}
 _spend_cache_lock = threading.Lock()
 
 
 @dataclasses.dataclass(frozen=True)
 class PaygBudgetStatus:
+    engine: str
     raw: str
     budget_usd: float | None
     unlimited: bool
@@ -35,6 +37,7 @@ class PaygBudgetStatus:
 
     def to_json(self) -> dict[str, Any]:
         return {
+            "engine": self.engine,
             "setting": self.raw,
             "budget_usd": self.budget_usd,
             "unlimited": self.unlimited,
@@ -77,12 +80,18 @@ def week_start_jst(now: datetime.datetime | None = None) -> datetime.datetime:
     return monday.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def _is_payg_record(info: session_registry.ResumeInfo, *, codex_payg_provider: str) -> bool:
-    if info.engine == "claude":
+def budget_setting_key(engine: str) -> str:
+    if engine not in ENGINES:
+        raise KeyError(engine)
+    return f"{engine}_payg_weekly_budget_usd"
+
+
+def _is_payg_record(info: session_registry.ResumeInfo, *, engine: str, codex_payg_provider: str) -> bool:
+    if info.engine != engine:
+        return False
+    if engine == "claude":
         return info.claude_connection == "payg"
-    if info.engine == "codex":
-        return bool(codex_payg_provider) and info.codex_model_provider == codex_payg_provider
-    return False
+    return bool(codex_payg_provider) and info.codex_model_provider == codex_payg_provider
 
 
 def _session_record_entries(path: pathlib.Path) -> list[dict[str, Any]]:
@@ -101,7 +110,9 @@ def _session_record_entries(path: pathlib.Path) -> list[dict[str, Any]]:
     return entries
 
 
-def _iter_payg_session_ids(*, codex_payg_provider: str, start_ts: float, state_root: pathlib.Path | None = None) -> list[str]:
+def _iter_payg_session_ids(
+    *, engine: str, codex_payg_provider: str, start_ts: float, state_root: pathlib.Path | None = None
+) -> list[str]:
     directory = session_registry.registry_directory(state_root)
     if not directory.is_dir():
         return []
@@ -118,12 +129,13 @@ def _iter_payg_session_ids(*, codex_payg_provider: str, start_ts: float, state_r
         except OSError, ValueError:
             continue
         info = resolution.resume_info
-        if info is not None and _is_payg_record(info, codex_payg_provider=codex_payg_provider):
+        if info is not None and _is_payg_record(info, engine=engine, codex_payg_provider=codex_payg_provider):
             session_ids.append(session_id)
     return session_ids
 
 
 def weekly_payg_spend_usd(
+    engine: str,
     *,
     codex_payg_provider: str = "",
     now: datetime.datetime | None = None,
@@ -133,7 +145,9 @@ def weekly_payg_spend_usd(
 ) -> float:
     start = week_start_jst(now)
     start_ts = start.timestamp()
-    session_ids = _iter_payg_session_ids(codex_payg_provider=codex_payg_provider, start_ts=start_ts, state_root=state_root)
+    session_ids = _iter_payg_session_ids(
+        engine=engine, codex_payg_provider=codex_payg_provider, start_ts=start_ts, state_root=state_root
+    )
     if not session_ids:
         return 0.0
     locator = session_record_paths.RecordLocator(claude_home=claude_home, codex_home=codex_home, state_root=state_root)
@@ -171,21 +185,23 @@ def weekly_payg_spend_usd(
     return total
 
 
-def _cached_weekly_spend(codex_payg_provider: str, start: datetime.datetime) -> float:
-    key = (codex_payg_provider, start.timestamp())
+def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.datetime) -> float:
+    key = (engine, codex_payg_provider, start.timestamp())
     current = time.monotonic()
     with _spend_cache_lock:
         cached = _spend_cache.get(key)
         if cached is not None and current - cached[0] < SPEND_CACHE_SECONDS:
             return cached[1]
-    used = weekly_payg_spend_usd(codex_payg_provider=codex_payg_provider)
+    used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider)
     with _spend_cache_lock:
-        _spend_cache.clear()
+        for stale in [cached_key for cached_key in _spend_cache if cached_key[0] == engine]:
+            del _spend_cache[stale]
         _spend_cache[key] = (current, used)
     return used
 
 
 def check_payg_budget(
+    engine: str,
     raw_budget: str,
     *,
     codex_payg_provider: str = "",
@@ -196,6 +212,7 @@ def check_payg_budget(
     start = week_start_jst(now)
     if budget == 0.0 and not include_usage_when_disabled:
         return PaygBudgetStatus(
+            engine=engine,
             raw=normalize_budget(raw_budget),
             budget_usd=0.0,
             unlimited=False,
@@ -204,13 +221,14 @@ def check_payg_budget(
             allowed=False,
         )
     used = (
-        _cached_weekly_spend(codex_payg_provider, start)
+        _cached_weekly_spend(engine, codex_payg_provider, start)
         if now is None
-        else weekly_payg_spend_usd(codex_payg_provider=codex_payg_provider, now=now)
+        else weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=now)
     )
     unlimited = budget is None
     allowed = unlimited or (budget is not None and budget > 0.0 and used < budget)
     return PaygBudgetStatus(
+        engine=engine,
         raw=normalize_budget(raw_budget),
         budget_usd=budget,
         unlimited=unlimited,

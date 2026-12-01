@@ -165,7 +165,7 @@ async def test_start_reads_legacy_launch_kind_line(monkeypatch: pytest.MonkeyPat
         "external-write-review.subagent.md",
         "lane-integration.subagent.md",
         "reader-fit-review.subagent.md",
-        "session-termination.subagent.md",
+        "publication.subagent.md",
     ],
 )
 def test_observed_delegation_prompts_include_required_inputs(task_name: str, tmp_path: pathlib.Path) -> None:
@@ -359,7 +359,7 @@ async def test_start_accepts_independent_wi_draft_review(tmp_path: pathlib.Path,
         ("copilot-review-audit", "execute"),
         ("defect-investigation", "execute"),
         ("lane-integration", "execute"),
-        ("session-termination", "execute"),
+        ("publication", "execute"),
         ("exec-review", "review"),
         ("usability-review", "review"),
         ("wi-draft-review", "review"),
@@ -395,6 +395,42 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
     await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
     assert manager.start.await_args.args[0] == expected
     assert "usage" not in manager.start.await_args.kwargs
+
+
+@pytest.mark.parametrize("reference", ["役割名", "更新済みのパス", "旧配布物", "外部文書"])
+@pytest.mark.asyncio
+async def test_publication_start_migrates_only_toolkit_roles(
+    reference: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """公開担当の旧役割名と旧版の配布物のパスだけを新しい役割へ解決し、外部の同名文書は拒否する。  pyfltr: allow-comment"""
+    publication = launch_requests.resolve_task_document_path("publication")
+    legacy = "session-termination"
+    if reference == "更新済みのパス":
+        legacy = str(publication.with_name("session-termination.subagent.md"))
+    if reference in {"旧配布物", "外部文書"}:
+        root = tmp_path / "other"
+        previous = root / "skills/delegate/roles/session-termination.subagent.md"
+        previous.parent.mkdir(parents=True)
+        previous.write_text("# 旧文書\n", encoding="utf-8")
+        legacy = str(previous)
+        if reference == "旧配布物":
+            manifest = root / ".claude-plugin/plugin.json"
+            manifest.parent.mkdir()
+            manifest.write_text('{"name":"agent-toolkit","version":"1.0.0"}', encoding="utf-8")
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": "publication"}))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    inputs = _observed_input_params(publication.name, tmp_path)
+    if reference == "外部文書":
+        with pytest.raises(ActionableError, match="is not an agent-toolkit task document"):
+            await mcp_tools.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
+        manager.start.assert_not_awaited()
+        return
+
+    await mcp_tools.start(str(tmp_path), subagent_md_path=legacy, extra_params=inputs)
+    assert manager.start.await_args.args[0] == "execute"
+    assert manager.start.await_args.kwargs["startup_document"] == publication.resolve()
+    assert manager.start.await_args.kwargs["label"] == "publication"
+    assert manager.start.await_args.kwargs["startup_inputs"] == inputs
 
 
 @pytest.mark.parametrize("stage", [None, "本文", "方針"])

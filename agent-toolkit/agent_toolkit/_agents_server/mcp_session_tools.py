@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import pathlib
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from agent_toolkit._agents_server import result_projection, state, subagent_contract
+from agent_toolkit._agents_server import lane_naming, result_projection, state, subagent_contract
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.tool_descriptions import (
     COMMAND_DESCRIPTION,
@@ -33,7 +34,7 @@ from agent_toolkit._agents_server.tool_descriptions import (
     StartMode,
     parameter_description,
 )
-from agent_toolkit._common import agents_server_tools, session_launchers, session_registry, startup_features
+from agent_toolkit._common import agents_server_tools, session_launchers, session_registry, startup_features, task_documents
 from agent_toolkit._common.next_action import ActionableError
 
 if TYPE_CHECKING:
@@ -207,6 +208,8 @@ def register_session_tools(
                     launch_kind=launch_kind,
                 )
                 context = await run_file_operation(_manager().launcher_record_context)
+                role = pathlib.PurePath(subagent_md_path).name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
+                lane_label = await run_file_operation(lane_naming.role_label, cwd, role, params)
                 task_prompt = launch_requests.with_launcher_record(task_prompt, context)
                 state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None)
                 task_prompt = await subagent_contract.prepare_launch(
@@ -217,7 +220,8 @@ def register_session_tools(
                     task_prompt,
                     cwd,
                     launch_kind=launch_kind,
-                    label=label if label is not None else launch_requests.task_document_label(subagent_md_path, params),
+                    label=lane_naming.choose(lane_label, label)
+                    or launch_requests.task_document_label(subagent_md_path, params),
                     startup_document=document,
                     explicit_role_model=model_type is not None,
                     startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
@@ -238,7 +242,8 @@ def register_session_tools(
                     launcher_session_id=launcher,
                 )
                 delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, prompt, warnings)
-                response = await _manager().start(model_type, delegate_prompt, cwd, label=label)
+                lane_label = await run_file_operation(lane_naming.write_label, cwd)
+                response = await _manager().start(model_type, delegate_prompt, cwd, label=lane_naming.choose(lane_label, label))
                 if warnings:
                     response.setdefault("warnings", []).extend(warnings)
                 public = public_start_response(response)
@@ -251,7 +256,10 @@ def register_session_tools(
             elif mode == "write":
                 assert prompt is not None
                 delivered = await subagent_contract.prepare_launch(prompt, prompt, warnings)
-                response = await _manager().start_write(delivered, cwd, label=label, model_type=model_type)
+                lane_label = await run_file_operation(lane_naming.write_label, cwd)
+                response = await _manager().start_write(
+                    delivered, cwd, label=lane_naming.choose(lane_label, label), model_type=model_type
+                )
             else:
                 assert command is not None and summary_policy is not None
                 response = await _manager().start_shell(command, cwd, summary_policy, label=label, model_type=model_type)
@@ -456,7 +464,10 @@ def register_session_tools(
                 )
             ),
         ] = False,
+        predecessor_session_id: Annotated[str | None, Field(description="指定時は引き取り可能な前任の子を調べる。")] = None,
     ) -> dict[str, Any]:
+        if predecessor_session_id is not None:
+            raise ActionableError("前任の照会には共有管理サービスが必要です", next_action="agents_serverへの接続を確認する")
         manager = _manager()
         response = await manager.list_sessions(include_terminated=include_terminated)
         response["queried_server_instance"] = session_registry.owner_server_instance()
@@ -467,6 +478,9 @@ def register_session_tools(
             response["sessions"].extend(item for item in foreign["sessions"] if item["session_id"] not in listed)
             if foreign["unreachable"]:
                 response["unreachable_generations"] = foreign["unreachable"]
+            response["sessions"] = await service.logical_children(
+                manager, response["sessions"], include_terminated=include_terminated
+            )
             await service.annotate_foreign_owners(response["sessions"])
         if service is not None and (generations := await service.generations()):
             response["server_generations"] = generations

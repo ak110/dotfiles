@@ -16,6 +16,9 @@
 ## 判定基準
 
 公開版のバージョンは、`.claude/skills/release-dotfiles/SKILL.md`「developとmasterのリリース運用」でのみ更新する。
+常駐の公開（process-loopの統括が続けて行う公開）では公開担当が対象と種別を決め、自分が所有する準備用worktreeで採番・生成物の同期・検証・commitを行ってから統合する。
+手順は`agent-toolkit:delegate/roles/publication.subagent.md`「生成物とpush」にある。
+準備用worktreeの所有と排他は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」にある。
 `develop`では、`update-dotfiles`がコミット数を付けた開発版（例: `2.322.3.123`）をローカル導入用に生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverも開発版に対応する保持先を使う。
 

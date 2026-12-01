@@ -101,6 +101,18 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/defined-names.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/process-wi/references/process-wi-immediate-fix.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/delegate/roles/session-termination.parent.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/delegate/roles/session-termination.subagent.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}:process-wi-all-repos", _SESSION_RECORDS): 2,
     (
         f"{_PLUGIN_PREFIX}:process-wi-all-repos",

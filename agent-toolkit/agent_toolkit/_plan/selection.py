@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 import typing
 
 DECISIONS_KEY = "選定"
@@ -13,6 +14,8 @@ DECISIONS_KEY = "選定"
 
 WI_KEY = "WI"
 LANE_KEY = "レーン"
+# 割当の識別子。初回は表示番号と同じ`lane-NN`、回収後の番号を使う新設の割当は先頭WIのIDから作る。  # pyfltr: allow-comment
+LANE_ID = re.compile(r"lane-(?:[0-9]{2}|[0-9]{8}-[0-9]{6}-[0-9]{3})\Z")
 WRITE_FILES_KEY = "書込対象"
 PUBLIC_WRITE_FILES_KEY = "公開工程の書込対象"
 EXCLUDED_PATHS_KEY = "書き込まない反映先"

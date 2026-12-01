@@ -36,7 +36,7 @@ _TOKEN_RE = re.compile(r"[0-9a-f]{4}\Z")
 _PORTABLE_REFERENCE_RE = re.compile(re.escape(PORTABLE_PLAN_PREFIX) + r"[^\s`<>\"']+")
 _ADJUNCT_REFERENCE_RE = re.compile(re.escape(PLAN_ADJUNCT_REFERENCE_PREFIX) + r"[^\s`<>\"']*")
 _FORBIDDEN_NAME_CHARACTERS = frozenset('/\\:*?"<>|')
-_PROCESS_LANE_PATTERN = re.compile(r"lane-(?P<number>[0-9]{2})\Z")
+_PROCESS_LANE_PATTERN = re.compile(r"lane-(?P<number>[0-9]{2}|[0-9]{8}-[0-9]{6}-[0-9]{3})\Z")
 _TIMESTAMPED_NAME_PATTERN = re.compile(r"[0-9]{2}-[0-9]{4}_.+\Z")
 _DEFAULT_MAX_ATTEMPTS = 100
 
@@ -70,7 +70,7 @@ def _validate_plan_name(plan_name: str) -> str:
 def process_lane_plan_name(lane_identifier: str, *, now: datetime.datetime | None = None) -> str:
     match = _PROCESS_LANE_PATTERN.fullmatch(lane_identifier)
     if match is None:
-        raise ValueError("レーン識別子は`lane-NN`の2桁形式で指定してください")
+        raise ValueError("レーン識別子は`lane-NN`か`lane-<先頭WIのID>`で指定してください")
     current = datetime.datetime.now().astimezone() if now is None else now
     if current.tzinfo is None:
         raise ValueError("計画名の生成時刻にはタイムゾーンが必要です")
@@ -402,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     name_group.add_argument(
         "--lane",
-        help="lane-NN形式のレーン識別子。実行環境のローカル時刻の日時を含むprocess-wi用stemを生成する。",
+        help="lane-NNかlane-<先頭WIのID>のレーン識別子。実行環境のローカル時刻の日時を含むprocess-wi用stemを生成する。",
     )
     parser.add_argument(
         "--private-notes",

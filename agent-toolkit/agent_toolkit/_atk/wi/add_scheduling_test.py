@@ -13,6 +13,7 @@ from agent_toolkit._atk.wi import add as add_module
 from agent_toolkit._atk.wi import frontmatter, readiness
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import process_loop_session
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
@@ -352,12 +353,14 @@ def test_public_add_hold_rejects_unsupported_combinations(
     assert message in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("once", [True, False])
 def test_public_add_hold_in_process_wi_warns_and_keeps_hold(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], once: bool
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv(process_loop_session.ONCE_ENV, "1" if once else "0")
     args = _cmd_add_args(tmp_path, "本文")
     with pytest.raises(SystemExit) as finished:
         atk.main(
@@ -367,7 +370,8 @@ def test_public_add_hold_in_process_wi_warns_and_keeps_hold(
         )
     assert finished.value.code == 0
     err = capsys.readouterr().err
-    assert "保留として保存する" in err
-    assert "今回の選定には加えない" in err
+    # 単回実行だけが実行の対象を持つ。常駐の保留は通常の保留と同じく警告しない。  # pyfltr: allow-comment
+    assert ("保留として保存する" in err) == once
+    assert ("この実行の対象には加えない" in err) == once
     (saved,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
     assert "state: hold" in saved.read_text(encoding="utf-8")

@@ -12,8 +12,6 @@ import datetime
 import enum
 import errno
 import functools
-import hashlib
-import json
 import os
 import pathlib
 import re
@@ -25,13 +23,12 @@ import typing
 
 import psutil
 
-from agent_toolkit._atk.managed_temp import creation, git_cleanup, paths, permissions, resources
+from agent_toolkit._atk.managed_temp import creation, git_cleanup, legacy_state, paths, permissions, resources, trial_registry
 from agent_toolkit._atk.managed_temp.cleanup_times import CleanupTimes, update_time
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError, ManagedTempPermissionError
 from agent_toolkit._atk.managed_temp.removal import plugin_root_in_use, remove_tree
 from agent_toolkit._atk.managed_temp.sweep_lock import persistent_lock_path, sweep_access
 from agent_toolkit._common import (
-    file_lock,
     plugin_root_leases,
     private_directory,
     process_identity,
@@ -42,7 +39,6 @@ from agent_toolkit._common import (
 _RECORD_NAME = ".sweep/last-sweep"
 _PRESSURE_RECORD_NAME = ".sweep/last-pressure"
 _PRESSURE_INTERVAL_NS = 300 * 1_000_000_000
-_OLD_SCHEDULE_NAME = ".sweep/schedule"
 """対象ごとの予定表を持っていた版の記録。読まずに削除する。"""
 _NANOSECONDS_PER_SECOND = 1_000_000_000
 _SWEEP_INTERVAL_NS = 86_400 * _NANOSECONDS_PER_SECOND
@@ -63,6 +59,9 @@ pytestが起動する子プロセスの`atk`は実ディスクの空きを見て
 """
 OWNER_FILE = ".owner-process"
 """作成プロセスの識別を記録するファイル名。長時間書き込まない実行中の領域を、最終更新の猶予だけでは使用中と区別できないため残す。"""
+WORK_OWNER_FILE = ".work-dir-owner"
+PYTEST_WORK_PREFIX = "pytest-verification-"
+_RESERVED_PREFIXES = ("atk-output", "quality-experiment", "work-contract", "handoff")
 _TOP_RECLAIMED = 5
 _PRESSURE_GRACE_NS = 3600 * _NANOSECONDS_PER_SECOND
 """空きの不足で回収する際に残す、配下を含む最終更新からの猶予。
@@ -70,8 +69,6 @@ _PRESSURE_GRACE_NS = 3600 * _NANOSECONDS_PER_SECOND
 作成直後の領域は、実行中のコマンドが書き込む途中でもセッション登録や使用記録をまだ持たず、使用中と区別できない。
 これを回収すると、空きが不足した起動と同時に動く別のコマンドの記録を消して失敗させる。
 """
-_LEGACY_REGISTRY_SUFFIX = ".json"
-_LEGACY_CLEANUP_LOCK_SUFFIX = ".json.cleanup.lock"
 
 
 class SweepResult(typing.NamedTuple):
@@ -93,6 +90,7 @@ class SpacePressure(typing.NamedTuple):
     reclaimed_bytes: int
     top_reclaimed: tuple[tuple[str, int], ...]
     """回収量の多い順の対象名とバイト数。作成者が回収しなかった大きな領域を振り返りで見つけるための記録。"""
+    top_retained: tuple[tuple[str, int, str], ...] = ()
 
     @property
     def still_low(self) -> bool:
@@ -229,149 +227,6 @@ def _inspect_under(
     return latest, registered, size
 
 
-def _legacy_lock_path(state_root: pathlib.Path, path: pathlib.Path) -> pathlib.Path:
-    """旧版が対象の回収中に保持するcleanupロックのパスを返す。"""
-    return state_root / f"{hashlib.sha256(os.fsencode(path)).hexdigest()}{_LEGACY_CLEANUP_LOCK_SUFFIX}"
-
-
-def _legacy_marker(area: pathlib.Path) -> dict[str, typing.Any] | None:
-    """不在だけをNoneとする。読取不能なら削除に使う旧版のロックも特定できない。"""
-    marker = area / paths.LEGACY_MARKER_NAME
-    try:
-        metadata = marker.lstat()
-    except FileNotFoundError:
-        return None
-    if not stat.S_ISREG(metadata.st_mode) or paths.is_link(metadata):
-        raise ManagedTempError(f"旧形式の管理記録が通常ファイルではない: {marker}")
-    try:
-        record = json.loads(marker.read_text(encoding="utf-8"))
-    except (UnicodeError, ValueError) as error:
-        raise ManagedTempError(f"旧形式の管理記録を読めない: {marker}: {error}") from error
-    if not isinstance(record, dict):
-        raise ManagedTempError(f"旧形式の管理記録がオブジェクトではない: {marker}")
-    return record
-
-
-@contextlib.contextmanager
-def _try_lock(path: pathlib.Path) -> typing.Generator[bool]:
-    """競合時は待たずに偽を渡す。旧版の状態を個別に扱う場合は開けない対象も次回へ残す。"""
-    try:
-        handle = path.open("a+", encoding="utf-8")
-    except OSError:
-        yield False
-        return
-    with handle:
-        try:
-            file_lock.acquire_lock(handle, blocking=False)
-        except OSError:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            file_lock.release_lock(handle)
-
-
-def _unlink_released_lock(path: pathlib.Path) -> None:
-    """解放して閉じたロックファイルを削除する。他のプロセスが開いていて削除できなければ次の調査まで残す。
-
-    Windowsは開いているファイルを削除できないため、ロックの保持中には削除しない。
-    """
-    with contextlib.suppress(PermissionError):
-        path.unlink(missing_ok=True)
-
-
-def _remove_legacy_area(state_root: pathlib.Path, area: pathlib.Path, marker: dict[str, typing.Any]) -> bool:
-    """旧marker付きの領域を、旧版のcleanupロックを待たずに取れた場合だけ削除する。取れなければ偽を返す。"""
-    recorded = marker.get("path")
-    original = pathlib.Path(recorded) if isinstance(recorded, str) and pathlib.Path(recorded).is_absolute() else area
-    lock_path = _legacy_lock_path(state_root, original)
-    collected = False
-    with _try_lock(lock_path) as locked:
-        if not locked:
-            return False
-        remove_tree(area)
-        registry = lock_path.with_name(lock_path.name.removesuffix(".cleanup.lock"))
-        if not os.path.lexists(original) and not any(state_root.glob(f"{registry.name}.consuming-*")):
-            registry.unlink(missing_ok=True)
-            collected = True
-    if collected:
-        _unlink_released_lock(lock_path)
-    return True
-
-
-def _sweep_legacy_state(state_root: pathlib.Path) -> None:
-    """旧版の登録簿・会話参照・cleanupロックのうち、対象が無くロックを取れたものだけを個別に回収する。
-
-    旧版プロセスが解決に使う間は残すため、対象が実在する登録・参照と、消費途中状態を持つ登録は保持する。
-    """
-    for name in (
-        (state_root / _OLD_SCHEDULE_NAME),
-        (state_root / ".sweep-schedule"),
-        (state_root.parent / ".managed-temp-sweep-gate"),
-    ):
-        name.unlink(missing_ok=True)
-    with os.scandir(state_root) as entries:
-        names = sorted(entry.name for entry in entries if entry.is_file(follow_symlinks=False))
-    consuming = {name.partition(".consuming-")[0] for name in names if ".consuming-" in name}
-    for name in names:
-        if name.endswith(_LEGACY_REGISTRY_SUFFIX) and len(name) == 64 + len(_LEGACY_REGISTRY_SUFFIX):
-            if name in consuming:
-                continue
-            try:
-                record = json.loads((state_root / name).read_text(encoding="utf-8"))
-            except OSError, UnicodeError, ValueError:
-                continue
-            target = record.get("path") if isinstance(record, dict) else None
-            if not isinstance(target, str) or os.path.lexists(target):
-                continue
-            with _try_lock(state_root / f"{name}.cleanup.lock") as locked:
-                if locked:
-                    (state_root / name).unlink(missing_ok=True)
-            if locked:
-                _unlink_released_lock(state_root / f"{name}.cleanup.lock")
-        elif name.endswith(_LEGACY_CLEANUP_LOCK_SUFFIX):
-            registry = name.removesuffix(".cleanup.lock")
-            if registry in names or registry in consuming:
-                continue
-            with _try_lock(state_root / name) as locked:
-                pass
-            if locked:
-                _unlink_released_lock(state_root / name)
-    for reference, target in _legacy_session_references(state_root, skip_unreadable=True):
-        if os.path.lexists(target):
-            continue
-        lock = reference.with_suffix(".lock")
-        with _try_lock(lock) as locked:
-            if locked:
-                reference.unlink(missing_ok=True)
-        if locked:
-            _unlink_released_lock(lock)
-
-
-def _legacy_session_references(state_root: pathlib.Path, *, skip_unreadable: bool) -> typing.Iterator[tuple[pathlib.Path, str]]:
-    sessions = state_root / ".sessions"
-    try:
-        with os.scandir(sessions) as entries:
-            references = sorted(sessions / entry.name for entry in entries if entry.is_file(follow_symlinks=False))
-    except FileNotFoundError:
-        return
-    for reference in references:
-        if "." in reference.name:
-            continue
-        try:
-            record = json.loads(reference.read_text(encoding="utf-8"))
-        except FileNotFoundError, UnicodeError, ValueError:
-            continue
-        except OSError:
-            if skip_unreadable:
-                continue
-            raise
-        target = record.get("path") if isinstance(record, dict) else None
-        if isinstance(target, str):
-            yield reference, target
-
-
 def _sweep_entries(temp_root: pathlib.Path, state_root: pathlib.Path) -> list[pathlib.Path]:
     children = sorted(temp_root.iterdir())
     try:
@@ -446,9 +301,9 @@ def _remove(state_root: pathlib.Path, child: pathlib.Path, metadata: os.stat_res
                 observed = resources.process_references()
                 if observed is None or any(reference.is_relative_to(child) for reference in observed):
                     return False
-            marker = _legacy_marker(child)
+            marker = legacy_state.legacy_marker(child)
         if marker is not None:
-            return _remove_legacy_area(state_root, child, marker)
+            return legacy_state.remove_legacy_area(state_root, child, marker)
     remove_tree(child)
     return True
 
@@ -480,8 +335,13 @@ def owner_alive(token: str) -> bool:
         return True
 
 
-def _marked_owner_alive(area: pathlib.Path) -> bool | None:
-    marker = area / OWNER_FILE
+def pressure_reserved(name: str) -> bool:
+    folded = name.casefold()
+    return any(folded == prefix or folded.startswith(prefix + "-") for prefix in _RESERVED_PREFIXES)
+
+
+def _marked_owner_alive(area: pathlib.Path, filename: str = OWNER_FILE) -> bool | None:
+    marker = area / filename
     try:
         metadata = marker.lstat()
         if not stat.S_ISREG(metadata.st_mode) or paths.is_link(metadata):
@@ -503,7 +363,7 @@ def has_live_owner(area: pathlib.Path) -> bool:
             candidates.extend(area / entry.name for entry in children if entry.is_dir(follow_symlinks=False))
         for candidate in candidates:
             with permissions.directory(candidate) if _DESCRIPTOR_WALK else contextlib.nullcontext():
-                if _marked_owner_alive(candidate):
+                if any(_marked_owner_alive(candidate, filename) for filename in (OWNER_FILE, WORK_OWNER_FILE)):
                     return True
     return False
 
@@ -551,11 +411,13 @@ def _clean_finished_work(
     area: pathlib.Path,
     *,
     has_git: bool,
+    trials: frozenset[pathlib.Path],
     recorded_sessions: typing.Callable[[], dict[pathlib.Path, str]],
     references: typing.Callable[[], list[pathlib.Path] | None],
     failed: list[tuple[pathlib.Path, str]],
     now_ns: int,
     times: CleanupTimes,
+    notes: list[str] | None = None,
 ) -> list[pathlib.Path]:
     if not area.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-"):
         return []
@@ -600,7 +462,8 @@ def _clean_finished_work(
             children.clear()
             try:
                 marker = directory / ".git"
-                if directory == area or paths.is_link(marker.lstat()):
+                # 登録した試行は所有と処分条件を持つ試行の判定だけで回収する。  # pyfltr: allow-comment
+                if directory == area or directory in trials or paths.is_link(marker.lstat()):
                     continue
                 metadata = directory.lstat()
                 if (gitdir := git_cleanup.registered_gitdir(marker, area)) is None or not unused(directory, metadata):
@@ -619,12 +482,14 @@ def _clean_finished_work(
 
                 if git_cleanup.remove(directory, gitdir, still_unused):
                     removed.append(directory)
+                elif notes is not None:
+                    notes.append(f"{directory.name}: 変更・固有コミットまたはロックを持つ登録済みworktree")
             except subprocess.CalledProcessError as error:
                 failed.append((directory, error.stderr.strip() if error.stderr else str(error)))
             except (OSError, ManagedTempError, subprocess.TimeoutExpired) as error:
                 failed.append((directory, str(error)))
 
-    for verification in area.glob("pytest-verification-*"):
+    for verification in area.glob(f"{PYTEST_WORK_PREFIX}*"):
         try:
             metadata = verification.lstat()
             if paths.is_link(metadata) or not stat.S_ISDIR(metadata.st_mode) or _marked_owner_alive(verification) is not False:
@@ -635,7 +500,33 @@ def _clean_finished_work(
                 removed.append(verification)
         except (OSError, ManagedTempError) as error:
             if os.path.lexists(verification):
-                failed.append((verification, _failure_reason(error)))
+                failed.append((verification, _failure_reason(error, verification)))
+
+    work_notes = notes if notes is not None else []
+    for work in area.iterdir() if notes is not None else ():
+        try:
+            metadata = work.lstat()
+            if (
+                pressure_reserved(work.name)
+                or paths.is_link(metadata)
+                or not stat.S_ISDIR(metadata.st_mode)
+                or _marked_owner_alive(work, WORK_OWNER_FILE) is not False
+            ):
+                continue
+            if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+                continue
+            _latest, registered, _size = _inspect_tree(work, now_ns, times)
+            if registered:
+                work_notes.append(f"{work.name}: 登録済みworktreeを含む")
+                continue
+            if unused(work, metadata) and _marked_owner_alive(work, WORK_OWNER_FILE) is False:
+                remove_tree(work)
+                removed.append(work)
+            else:
+                work_notes.append(f"{work.name}: 使用中のプロセスが参照している")
+        except (OSError, ManagedTempError) as error:
+            if os.path.lexists(work):
+                failed.append((work, _failure_reason(error, work)))
     return removed
 
 
@@ -671,6 +562,7 @@ def _reclaim_space(
     after_daily_sweep: bool,
     caches_only: bool,
     times: CleanupTimes,
+    trials: frozenset[pathlib.Path] | None,
 ) -> SpacePressure | None:
     try:
         usage = _disk_usage(temp_root)
@@ -682,12 +574,14 @@ def _reclaim_space(
     # 失敗や中断でも次の起動による即時の全走査を避ける。
     _save_sweep_time(state_root, now_ns, record_name=_PRESSURE_RECORD_NAME)
     try:
-        legacy_sessions = {pathlib.Path(target) for _, target in _legacy_session_references(state_root, skip_unreadable=False)}
+        references = legacy_state.legacy_session_references(state_root, skip_unreadable=False)
+        legacy_sessions = {pathlib.Path(target) for _, target in references}
     except OSError as error:
         failed.append((pathlib.Path(error.filename or state_root / ".sessions"), _failure_reason(error)))
         legacy_sessions = None
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
+    retained: dict[pathlib.Path, tuple[int, str]] = {}
 
     def candidate(child: pathlib.Path) -> _PressureCandidate | None:
         metadata = child.lstat()
@@ -702,7 +596,7 @@ def _reclaim_space(
                     directory
                     and (
                         child.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-")
-                        or isinstance((_legacy_marker(child) or {}).get("session_id"), str)
+                        or isinstance((legacy_state.legacy_marker(child) or {}).get("session_id"), str)
                     )
                 )
             )
@@ -710,6 +604,7 @@ def _reclaim_space(
                 return None
             latest, has_git, size = _inspect_entry(child, metadata, now_ns, times)
             if latest >= now_ns - _PRESSURE_GRACE_NS:
+                retained[child] = (size, "直前の更新からの猶予")
                 return None
             if has_git:
                 if not session or caches_only:
@@ -739,7 +634,7 @@ def _reclaim_space(
         except FileNotFoundError:
             continue
         except (OSError, ManagedTempError) as error:
-            failed.append((child, _failure_reason(error)))
+            failed.append((child, _failure_reason(error, child)))
     candidates.sort(key=lambda item: (item.latest, item.path.name))
     sizes: list[tuple[str, int]] = []
     free = usage.free
@@ -759,32 +654,39 @@ def _reclaim_space(
             ):
                 continue
             if contents_only:
+                notes: list[str] = []
                 removed = (
                     _clean_finished_work(
                         child,
-                        has_git=scope == _ReclaimScope.WORKTREE_CONTENTS,
+                        has_git=scope == _ReclaimScope.WORKTREE_CONTENTS and trials is not None,
+                        trials=trials or frozenset(),
                         recorded_sessions=recorded_sessions,
                         references=references,
                         failed=failed,
                         now_ns=now_ns,
                         times=times,
+                        notes=notes,
                     )
                     if not caches_only
                     else []
                 )
                 if scope == _ReclaimScope.CONTENTS:
                     removed.extend(_clean_regenerable(child, references, failed, latest, times, now_ns))
+                left = _tree_bytes(child) if removed or notes else size
+                if left:
+                    retained[child] = (left, "、".join(notes) or "期限内で、回収できる作業用ディレクトリや再生成物がない")
                 if not removed:
                     continue
                 deleted.extend(removed)
-                size = max(0, size - _tree_bytes(child))
+                size = max(0, size - left)
             else:
                 if not _remove(state_root, child, current.metadata):
                     continue
                 deleted.append(child)
         except (OSError, ManagedTempError) as error:
             if os.path.lexists(child):
-                failed.append((child, _failure_reason(error)))
+                failed.append((child, _failure_reason(error, child)))
+                retained[child] = (size, "回収処理が失敗した")
             continue
         sizes.append((child.name, size))
         try:
@@ -792,14 +694,35 @@ def _reclaim_space(
         except OSError:
             free = usage.free + sum(size for _name, size in sizes)
     sizes.sort(key=lambda item: item[1], reverse=True)
-    return SpacePressure(usage.total, usage.free, free, sum(size for _name, size in sizes), tuple(sizes[:_TOP_RECLAIMED]))
+    remaining: list[tuple[str, int, str]] = []
+    if free < floor:
+        remaining = [(path.name, size, reason) for path, (size, reason) in retained.items() if os.path.lexists(path)]
+        remaining.sort(key=lambda item: (-item[1], item[0]))
+    return SpacePressure(
+        usage.total,
+        usage.free,
+        free,
+        sum(size for _name, size in sizes),
+        tuple(sizes[:_TOP_RECLAIMED]),
+        tuple(remaining[:_TOP_RECLAIMED]),
+    )
 
 
-def _failure_reason(error: OSError | ManagedTempError) -> str:
+def _failure_reason(error: OSError | ManagedTempError, target: pathlib.Path | None = None) -> str:
     """失敗理由を文字列で返す形式を保ち、回復操作を持つ例外の案内も受信側へ渡す。"""
     if isinstance(error, ManagedTempError):
-        return f"{error}。次の操作: {error.next_action}"
-    return str(error)
+        reason = f"{error}。次の操作: {error.next_action}"
+    else:
+        reason = str(error)
+        if error.filename and pathlib.Path(error.filename).is_absolute():
+            target = pathlib.Path(error.filename)
+    if target is not None and _permission_denied(error):
+        try:
+            metadata = target.lstat()
+        except OSError:
+            return reason
+        return f"{reason} (uid={metadata.st_uid}, gid={metadata.st_gid})"
+    return reason
 
 
 def _permission_denied(error: OSError | ManagedTempError) -> bool:
@@ -822,7 +745,13 @@ def automatic_sweep_status(now: datetime.datetime) -> tuple[bool, bool]:
 
 
 @plugin_root_leases.reuse_process_observation()
-def sweep_managed_temp(*, now: datetime.datetime, max_age_days: int = paths.MAX_AGE_DAYS, force: bool = False) -> SweepResult:
+def sweep_managed_temp(
+    *,
+    now: datetime.datetime,
+    max_age_days: int = paths.MAX_AGE_DAYS,
+    force: bool = False,
+    retry_trials: typing.Callable[[pathlib.Path], list[pathlib.Path]] | None = None,
+) -> SweepResult:
     """一時root直下で配下を含む最終更新から`max_age_days`を超えた対象を削除し、削除結果と失敗を返す。
 
     通常ファイルも同じ期限の対象とする。外部gitdirと逆参照が一致する登録済みworktree、
@@ -851,13 +780,21 @@ def sweep_managed_temp(*, now: datetime.datetime, max_age_days: int = paths.MAX_
                 cutoff_ns,
                 daily=not caches_only and (force or _sweep_due(state_root, now_ns)),
                 caches_only=caches_only,
+                retry_trials=retry_trials,
             )
     except OSError as error:
         return SweepResult([], ((pathlib.Path(error.filename or state_root), _failure_reason(error)),))
 
 
 def _sweep_locked(
-    temp_root: pathlib.Path, state_root: pathlib.Path, now_ns: int, cutoff_ns: int, *, daily: bool, caches_only: bool
+    temp_root: pathlib.Path,
+    state_root: pathlib.Path,
+    now_ns: int,
+    cutoff_ns: int,
+    *,
+    daily: bool,
+    caches_only: bool,
+    retry_trials: typing.Callable[[pathlib.Path], list[pathlib.Path]] | None = None,
 ) -> SweepResult:
     pressure_due = _sweep_due(state_root, now_ns, record_name=_PRESSURE_RECORD_NAME, interval_ns=_PRESSURE_INTERVAL_NS)
     if not daily and not pressure_due:
@@ -874,9 +811,10 @@ def _sweep_locked(
     deleted: list[pathlib.Path] = []
     failed: list[tuple[pathlib.Path, str]] = []
     permission_candidates: list[pathlib.Path] = []
+    trials = trial_registry.sweep_trials(state_root, retry_trials, deleted, failed)
     if daily:
         _daily_sweep(
-            temp_root, state_root, now_ns, cutoff_ns, protected_sessions, times, deleted, failed, permission_candidates
+            temp_root, state_root, now_ns, cutoff_ns, protected_sessions, times, deleted, failed, permission_candidates, trials
         )
     pressure = None
     if pressure_due:
@@ -891,6 +829,7 @@ def _sweep_locked(
             after_daily_sweep=daily,
             caches_only=caches_only,
             times=times,
+            trials=trials,
         )
     if failed and deleted:
         # 再生成物の回収に失敗しても、続く期限・空き容量の掃引で親ごと回収できれば対処は不要。
@@ -898,7 +837,7 @@ def _sweep_locked(
         failed = [(path, reason) for path, reason in failed if path not in removed and removed.isdisjoint(path.parents)]
     if daily:
         with contextlib.suppress(OSError):
-            _sweep_legacy_state(state_root)
+            legacy_state.sweep_legacy_state(state_root)
         _save_sweep_time(state_root, now_ns)
     still_failed = {path for path, _reason in failed}
     candidates = tuple(path for path in permission_candidates if path in still_failed)
@@ -915,6 +854,7 @@ def _daily_sweep(
     deleted: list[pathlib.Path],
     failed: list[tuple[pathlib.Path, str]],
     permission_candidates: list[pathlib.Path],
+    trials: frozenset[pathlib.Path] | None,
 ) -> None:
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
@@ -938,7 +878,8 @@ def _daily_sweep(
                 deleted.extend(
                     _clean_finished_work(
                         child,
-                        has_git=has_git,
+                        has_git=has_git and trials is not None,
+                        trials=trials or frozenset(),
                         recorded_sessions=recorded_sessions,
                         references=references,
                         failed=failed,
@@ -962,11 +903,11 @@ def _daily_sweep(
                 continue
         except (OSError, ManagedTempError) as error:
             if os.path.lexists(child):
-                failed.append((child, _failure_reason(error)))
+                failed.append((child, _failure_reason(error, child)))
         # 全体の走査・削除が失敗しても、別に確認できる未使用キャッシュは回収する。
         try:
             if child.is_dir() and not _protected(child, child.lstat(), protected_sessions):
                 deleted.extend(_clean_regenerable(child, references, failed, latest, times, now_ns))
         except (OSError, ManagedTempError) as error:
             if os.path.lexists(child):
-                failed.append((child, _failure_reason(error)))
+                failed.append((child, _failure_reason(error, child)))

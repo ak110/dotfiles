@@ -838,7 +838,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     assert f"{scopes[1].key}: 反映後観測の根拠未確認" not in transferred
     assert f"{nested_observation}: 統括が決めた移管" not in transferred
 
-    publication_role = "/roles/session-termination.subagent.md"
+    publication_role = "/roles/publication.subagent.md"
     publication_checkout = tmp_path / "publisher-worktree"
     git_repository.run_git(repo, "worktree", "add", "--detach", str(publication_checkout), head)
     git_repository.run_git(repo, "worktree", "lock", str(publication_checkout))
@@ -866,7 +866,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         publish_closed(
             publisher,
             session_registry.LaunchInfo(
-                task_role="session-termination.subagent.md",
+                task_role="publication.subagent.md",
                 prompt=f"起動\n入力:\n延期adopt: {deferred_input}\n",
                 final_responses=((0, final),),
             ),

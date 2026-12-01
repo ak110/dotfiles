@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import logging
 import os
 import pathlib
 from typing import TYPE_CHECKING, Any
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 from pydantic import TypeAdapter
 
+from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import (
     lane_recovery,
     manager_start,
@@ -32,8 +34,10 @@ from agent_toolkit._agents_server.service_force import (
     _pending_launch,
     _record_launch_failure,
 )
+from agent_toolkit._agents_server.service_handoff import ServiceHandoff
 from agent_toolkit._agents_server.service_session_move import ServiceSessionMove, _caller_payload, _restore_caller
 from agent_toolkit._agents_server.service_start_requests import HANDOFF_FAILED, StartRequests, handoff_completed_error
+from agent_toolkit._agents_server.shared_layout import valid_session_id
 from agent_toolkit._common import runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
 
@@ -46,6 +50,7 @@ if TYPE_CHECKING:
 
 _RESULT = TypeAdapter(CallToolResult | InputRequiredResult)
 _OWNER_PROBE_SECONDS = 10.0
+_LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
 
 def _show_handoff(
@@ -99,7 +104,7 @@ async def _forward_call(target: dict, operation: str, params: CallToolRequestPar
         ) from error
 
 
-class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint: disable=abstract-method
+class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHandoff):  # pylint: disable=abstract-method
     if TYPE_CHECKING:  # pylint: disable=unused-argument
         directory: pathlib.Path
         projections: ProjectionHub
@@ -129,8 +134,20 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
     async def disconnect(self, identifier: str) -> None:
         self.managers.disconnect(identifier)
         current = self._current()
-        if current["generation"] != self.generation:
+        if current["generation"] == self.generation:
+            return
+        try:
             await service_rpc.request(current, "disconnect", {"connection_id": identifier})
+        except OSError as error:
+            # pyfltr: allow-comment 終了済みの受付先の状態はプロセスと共に失われる。生存中なら実際の失敗として伝える。
+            if service_transport.process_alive(current["process"]):
+                raise
+            _LOG.warning(
+                "終了済みの現行受付先への切断の転送を省略しました: generation=%s %s: %s",
+                current["generation"],
+                type(error).__name__,
+                error,
+            )
 
     def _client(self, backend: Any, identifier: str) -> Any:
         if backend is None:
@@ -251,8 +268,14 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                 await self._recheck_send_epoch(identifier, send_epoch)
                 if params.name == "send_message":
                     await self._check_handoff_send(parent, conversation.manager, identifier)
-                conversation.caller = dataclasses.replace(caller, credit_shortages=conversation.caller.credit_shortages)
-                conversation.manager._caller_context = conversation.caller
+                transfer = await run_file_operation(ownership.lookup, identifier, self.directory.parent.parent)
+                if transfer is None:
+                    conversation.caller = dataclasses.replace(caller, credit_shortages=conversation.caller.credit_shortages)
+                    conversation.manager._caller_context = conversation.caller
+                else:
+                    requesting, _environment, _codex = self.managers.caller_identity(caller, params)
+                    if requesting != transfer.owner or parent != transfer.physical_parent:
+                        raise ownership.transferred_error(identifier, transfer.owner)
                 with self.managers._bound(conversation):
                     selected = mcp_tools._SELECTED_MANAGER.set(conversation.manager)
                     try:
@@ -286,6 +309,65 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
         if current["generation"] != self.generation:
             value = await _forward_call(current, "public_call", params, {"caller": _caller_payload(caller)})
             return _RESULT.validate_python(value)
+        arguments = params.arguments or {}
+        root = self.directory.parent.parent
+        identifier = arguments.get("session_id")
+        if params.name == "transfer_ownership" or params.name == "list" and arguments.get("predecessor_session_id"):
+            async with self.managers.scope(params) as manager:
+                successor = next(key for key, item in self.managers.conversations.items() if item.manager is manager)
+                predecessor = arguments.get("predecessor_session_id")
+                if (
+                    predecessor is not None
+                    and not isinstance(predecessor, str)
+                    or identifier is not None
+                    and not isinstance(identifier, str)
+                ):
+                    raise ActionableError("識別子は文字列で渡す必要があります", next_action="会話IDとsession_idを確認する")
+                value = await self._handoff_sessions(
+                    successor, manager, predecessor=predecessor, identifier=identifier, inspect=params.name == "list"
+                )
+                return CallToolResult(
+                    structured_content=value, content=[TextContent(type="text", text=json.dumps(value, ensure_ascii=False))]
+                )
+        if (
+            params.name in {"show", "send_message", "kill", "stop"}
+            and isinstance(identifier, str)
+            and valid_session_id(identifier)
+        ):
+            lock = (
+                contextlib.nullcontext()
+                if params.name == "show"
+                else ownership.operation_lock(
+                    root,
+                    identifier,
+                    force=_force_target(params.name, arguments) is not None,
+                    blocking=params.name == "send_message",
+                )
+            )
+            async with contextlib.AsyncExitStack() as stack:
+                try:
+                    await stack.enter_async_context(lock)
+                except OSError as error:
+                    raise ActionableError(
+                        f"先行の操作を待機中または所有の確認ができません: {error}",
+                        next_action="showでsessionと処理中の操作を確認し、先行処理の後に再実行する",
+                    ) from error
+                transfer = await run_file_operation(ownership.lookup, identifier, root)
+                if transfer is not None:
+                    authority, _environment, _native = self.managers.caller_identity(caller, params)
+                    if authority != transfer.owner:
+                        raise ownership.transferred_error(identifier, transfer.owner)
+                return await self._call_local(context, params, caller, transfer=transfer)
+        return await self._call_local(context, params, caller)
+
+    async def _call_local(
+        self,
+        context: Any,
+        params: CallToolRequestParams,
+        caller: runtime_environment.CallerContext,
+        *,
+        transfer: ownership.Transfer | None = None,
+    ) -> Any:
         if params.name in {"start", "send_to_user"}:
             root = plugin_root.SERVER_PLUGIN_ROOT
             if not root.is_dir():
@@ -312,7 +394,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                     next_action="MCP接続元の会話IDを確認する。会話IDを提供できないホストは同期のstartを使う",
                 )
             return await self.start_requests.call(owner, params, self._start_detached)
-        async with self.managers.scope(params) as manager, contextlib.AsyncExitStack() as scopes:
+        async with self.managers.scope(params, transfer=transfer) as manager, contextlib.AsyncExitStack() as scopes:
             parent = next(key for key, item in self.managers.conversations.items() if item.manager is manager)
             arguments = params.arguments or {}
             identifier = arguments.get("session_id")
@@ -387,7 +469,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove):  # pylint:
                             "移譲可能な終了境界を待っています。新しい入力は未配送です",
                             next_action="showで状態を確認し、現在の処理の終了後に同じ入力を送る",
                         )
-                    return await self.call_tool(context, params)
+                    return await self._call_local(context, params, caller, transfer=transfer)
             send_epoch = None
             if params.name == "send_message" and isinstance(identifier, str) and session_launchers.valid_launcher(identifier):
                 send_epoch = await self._require_unfenced(identifier)

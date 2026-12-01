@@ -178,13 +178,14 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
       未配布の採用版は、work-contractの「記録する内容」「更新する時点」に従う。
    3. 変更した文書に`<役割名>.parent.md`かその`起動対象:`の`<役割名>.subagent.md`があれば、両方を同じplugin rootから採用する。
       読み直す本文は手順2の`<役割名>.parent.md`だけとし、`<役割名>.subagent.md`の本文は読まない。
-      統合済みworktreeのplugin rootに全ての起動対象が実在し、delegateの「`<役割名>.parent.md`を持つ委譲の起動」の起動契約（生成した入力・返却の契約）に合うかを確かめる。
+      統合済みworktreeのplugin rootに全ての起動対象が実在し、`agent-toolkit:delegate/references/delegation-launch.md`「`<役割名>.parent.md`を持つ委譲の起動」の起動契約（生成した入力・返却の契約）に合うかを確かめる。
       合う場合だけそのplugin rootへ移り、それ以外は起動開始時のplugin rootを使い続ける。
    4. 最後の独立したレビューの後に統合中に加わった変更（merge後の検証失敗の是正など）は、変更後のHEADで成功した直接影響範囲の検証と照らし合わせる。
       再レビューを省いた変更では、変えた定義・文言・構成の変更前の値から利用側を自分でたどり、提出された検証範囲と比べる（契約の変更が無ければ繰り返さない）。
 8. 受領を確定する前に、自分の既存の作業記録（引き継ぎ記録、進捗記録、作業契約）から、このレーンかそのWIに関係する未処置の中継（例: 成果物の所在を別のレーンへ伝える）と後続の条件（例: 公開後の観測の再開条件）を探し、ここで実施するか、担当と再開条件を記録してから確定する。
 9. 受領条件か意味確認が成り立たなければ、観測値を同じthreadへ返して是正を求める。
-10. 受領を確定し、消費する工程を終えたら`atk lane delete`でレーンの資源を回収する（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」）。
+10. 受領を確定し、消費する工程を終えたら、他のレーンの終了を待たずにそのレーンの資源を回収する。
+    回収は`atk lane delete --lane <レーン識別子>`で行う（`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」）。
     公開工程へは、`agent-toolkit:process-wi/references/process-wi-publishing.md`冒頭の開始条件が成り立ってから進む（再送と是正のレーンも同じ）。
 
 返す報告に含める項目: 受領した返却と判定（差し戻しと理由を含む）、送った継続の指示、保存したUWI、統合結果（`phase: finalized`と統合後のHEAD）、手順8の中継と後続の条件の処置、未達と再開先。

@@ -63,14 +63,14 @@ atk wi process-loop abort
 atk wi process-loop instruct '次の処理へ適用する指示'
 ```
 
-`abort`は次の巡回会話の起動を止める予約であり、現在の会話を中断する場合はその会話に直接依頼する。
+`abort`は新たな担当の起動を止め、稼働中の作業を回収して常駐実行を止める要求であり、即時停止ではない。
 登録した全リポジトリを1つの統括会話が処理し、その対話CLIが端末のフォアグラウンドに表示されるため、画面を見て直接入力できる。
 前回の会話は、`resume`で予約した場合だけ再開する。
-`instruct`は次に実起動する1会話へ指示を渡す。
+`instruct`は稼働中の統括会話へ指示を渡し、未配送なら次に起動する統括会話へ渡す。
 中断した処理は `atk wi process-loop resume ID` で次回の再開を予約する。
 予約コマンド自体は会話を起動しない。
 `resume`をIDなしで実行した予約はCodexの会話選択に使える。
-Claude Codeで巡回を起動するとIDなしの予約では会話を起動せず、予約を保持する。
+Claude Codeで常駐実行を起動するとIDなしの予約では会話を起動せず、予約を保持する。
 `atk wi process-loop status`で直近の会話IDを確認し、IDを指定して予約し直す。
 Claude Codeでは起動元の`atk wi process-loop`が同じ会話を圧縮してから再開するため、手動で圧縮する必要はない。
 `resume-cancel`で未消費の予約を取り消せる。
@@ -78,8 +78,12 @@ Claude Codeでは起動元の`atk wi process-loop`が同じ会話を圧縮して
 
 登録全体を1回だけ処理する場合は、会話で `/agent-toolkit:atk-mode process-wi all-repos` を実行する。
 `atk wi process-loop --once` は、起動した会話が終わった後に次の会話を起動しない指定である。
+Claude Codeの自動タイトルと `atk serve` のセッション一覧では、常駐の統括は `process-loop`、単回起動は `process-loop --once`、手動の全体処理は `process-wi all-repos` と表示される。
+セッション一覧の `publication` は、統合後の公開を担う担当である。
+手動の単回実行（`process-wi`と`process-loop --once`）の対象へAWIを加えるかは`atk wi add`の`--process-wi-timing`で選ぶ（詳細は`atk wi add --help`）。
+常駐実行の間はこの指定を無視してAWIをキューに残し、常駐実行の選定で扱う。
 単回の終了コードと`status`で照会できる操作要求は、[WIの登録と回答](claude-code-wi.md)を参照する。
-各リポジトリの結果は巡回会話の報告で確かめる。
+各リポジトリの結果は統括会話の報告で確かめる。
 
 CIの失敗だけを1回確認してAWIとして登録する場合は、`atk wi check-alerts --target-repo <リポジトリの絶対パス>`を実行する（省略時は現在の作業ツリー）。
 AWIの処理は始めず、取得に失敗した場合は理由を示して終了コード1で終わる。

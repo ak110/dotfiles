@@ -26,7 +26,8 @@ writes_worktree: true
 ## 入力
 
 必須の入力は`統合区分`、`実行レビュー済みHEAD`、`計画ファイル名一覧`、`AWI終了区分`、`書込担当一覧`であり、任意の入力は`完成条件証拠`と`プロジェクト固有の公開後の操作の順序`である。
-`所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`、`引き継ぎ記録先`は、レーン担当の起動時に受け取った値を使う（`agent-toolkit:delegate/references/exec-lane-contract.md`「入力」で、レーン担当には起動時に届いている）。
+`所有登録`、`統合先worktree`、`統合先branch`、`レーン開始時刻`、`引き継ぎ記録先`は、レーン担当（`agent-toolkit:delegate/roles/exec.subagent.md`）の起動時に受け取った値を使う。
+これらの説明は`agent-toolkit:delegate/references/exec-lane-contract.md`「入力」にあり、レーン担当には起動時に届いている。
 値の意味は統合の手順の「入力」で確かめる。
 
 ## 処理
@@ -52,6 +53,8 @@ writes_worktree: true
    ローカルの全体検証を追加せず、全体はpublish-changesの「検証とCI」へ渡す。
 3. 成功した候補を、代表レーンのmanifestと`atk lane integrate`の既存の排他で一括してfast-forwardする。
    ベースが進んだ場合は最新のベースで候補と影響範囲を見直し、変わった入力の証拠だけを取り直す。
+   代表レーン以外の作業ツリーで組んだ候補は、統括の承認を得て`--candidate-record`で候補の所有登録を渡す。
+   候補の所有登録は同じ所有sessionが`atk lane create`で作った登録とする（`agent-toolkit:process-wi/references/lane-integration-format.md`「マージありの統合」手順4）。
    他のレーンの担当は、原HEADが取り込まれたことを確かめ、自分の専用worktreeも成功した同じ候補へfast-forwardする。
    共通の成功証拠をmanifestの空の`verification`に対応付け、同じCLIで各自の計画・WI・選定を最終化する。
    合成候補の内容を変えず、変更範囲の検証を繰り返さない（リポジトリ固有の必須の受理操作は保つ）。

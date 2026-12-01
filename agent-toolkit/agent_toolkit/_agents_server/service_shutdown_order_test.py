@@ -1,11 +1,14 @@
 import asyncio
+import contextlib
 import itertools
 import json
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import uuid
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
@@ -27,7 +30,14 @@ from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_resources import ResourceBroker
-from agent_toolkit._common import file_lock, process_identity, runtime_environment, service_distribution, session_registry
+from agent_toolkit._common import (
+    file_lock,
+    process_identity,
+    process_tree,
+    runtime_environment,
+    service_distribution,
+    session_registry,
+)
 from agent_toolkit._testing import service_lifetime
 
 
@@ -183,10 +193,9 @@ def _launchable_source(
     return source, retained, processes
 
 
-@pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
-def test_idle_service_exits_and_next_mcp_restarts_it(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool
-) -> None:
+def _idle_caller(
+    tmp_path: pathlib.Path, *, isolated: bool
+) -> tuple[pathlib.Path, dict[str, str], runtime_environment.CallerContext, pathlib.Path]:
     state_root = tmp_path / "state"
     environment = {**os.environ, "XDG_STATE_HOME": str(state_root), "LOCALAPPDATA": str(state_root)}
     if isolated:
@@ -196,7 +205,15 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
         environment.pop(service_distribution.SCOPE_ENV, None)
     environment.pop(service_forward.DEFER_PUBLISH_ENV, None)
     caller = runtime_environment.CallerContext(environment, tmp_path, connection_id="idle-test")
-    directory = service_transport.namespace(caller)
+    return state_root, environment, caller, service_transport.namespace(caller)
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize("isolated", [False, True], ids=["shared", "isolated"])
+def test_idle_service_exits_and_next_mcp_restarts_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool
+) -> None:
+    state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=isolated)
     source, retained, processes = _launchable_source(tmp_path, monkeypatch)
     with service_lifetime.guard(state_root):
         first = service_forward.ensure_service(caller, source)
@@ -256,8 +273,8 @@ def test_idle_service_exits_and_next_mcp_restarts_it(
 _EXPIRED_CONVERSATION = """
 from agent_toolkit._agents_server import service_context, state_resume
 _create = service_context.ServiceManagers._create_conversation
-async def _create_with_expired(self, identifier, *args):
-    conversation = await _create(self, identifier, *args)
+async def _create_with_expired(self, identifier, *args, **kwargs):
+    conversation = await _create(self, identifier, *args, **kwargs)
     conversation.manager.expired_sessions["expired-child"] = state_resume.SessionResumeState(
         "expired-child", conversation.caller.cwd.as_posix(), None, None, "claude"
     )
@@ -287,6 +304,90 @@ with service_transport.connect(spec["endpoint"], spec["process"]) as peer:
     reply = service_transport.receive(peer)
     assert reply["id"] == 2 and "result" in reply, reply
 """
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize(
+    ("isolated", "published", "exits"),
+    [(False, True, True), (True, False, True), (False, False, False)],
+    ids=["shared-published", "isolated", "shared-unpublished"],
+)
+def test_idle_service_exits_after_source_distribution_changes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, isolated: bool, published: bool, exits: bool
+) -> None:
+    """複製元の配布物が更新されて複製と一致しなくても、接続が無ければアイドル終了する。  pyfltr: allow-comment
+
+    標準名前空間では、公開承認前の複製元を次回の起動先にしない保護が一致の判定と別に残る。
+    """
+    state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=isolated)
+    source, retained, processes = _launchable_source(tmp_path, monkeypatch)
+    with service_lifetime.guard(state_root):
+        first = service_forward.ensure_service(caller, source)
+        assert pathlib.Path(first["root"]) == retained
+        (source / "agent_toolkit" / "updated.py").write_text("VALUE = 2\n", encoding="utf-8")
+        assert service_distribution.identity(retained) != service_distribution.identity(source)
+        if published:
+            with (directory / "startup.lock").open("a+", encoding="utf-8") as startup:
+                file_lock.acquire_lock(startup)
+                service_distribution.publish(directory, service_distribution.identity(source))
+        if exits:
+            assert processes[0].wait(timeout=8) == 0
+            assert not (directory / "G1.json").exists()
+            current = GenerationRegistry(directory).current()
+            assert current is not None and not current["ready"] and pathlib.Path(current["root"]) == source
+            shutil.rmtree(retained)
+            shutil.copytree(source, retained)
+            second = service_forward.ensure_service(caller, source)
+            assert second["process"] != first["process"]
+            assert service_rpc.request_sync(second, "ping", {}, timeout=5) == {"generation": "G1"}
+            assert processes[1].wait(timeout=8) == 0
+        else:
+            with pytest.raises(subprocess.TimeoutExpired):
+                processes[0].wait(timeout=4)
+            current = GenerationRegistry(directory).current()
+            assert current is not None and current["ready"] and pathlib.Path(current["root"]) == retained
+        shutil.rmtree(retained)
+
+
+@pytest.mark.parametrize("dependent", [True, False], ids=["dependent", "no-dependent"])
+def test_idle_exit_waits_for_dependent_generation_even_if_source_changed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, dependent: bool
+) -> None:
+    """複製元と一致しなくても、依存する世代がある間はアイドル終了しない。  pyfltr: allow-comment"""
+    source, retained, _processes = _launchable_source(tmp_path, monkeypatch)
+    (source / "agent_toolkit" / "updated.py").write_text("VALUE = 2\n", encoding="utf-8")
+    directory = tmp_path / "services" / "agents-server-isolated-test"
+    directory.mkdir(parents=True)
+    current = {"generation": "G1", "epoch": 1, "process": "1:own", "root": str(retained)}
+    registry = Mock()
+    registry.current.return_value = current
+    coordinator = Mock(directory=directory, generation="G1", target={"process": "1:own"}, registry=registry)
+    coordinator.has_dependent_generation.return_value = dependent
+    with contextlib.ExitStack() as cleanup:
+        assert service._lock_idle_exit(coordinator, cleanup) is not dependent  # pylint: disable=protected-access
+    if dependent:
+        registry.withdraw_idle.assert_not_called()
+    else:
+        registry.withdraw_idle.assert_called_once_with(current, source.resolve())
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.skipif(os.name == "nt", reason="POSIXの管理サービスにSIGTERMを送る")
+def test_isolated_service_without_connections_exits_on_sigterm(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """接続の無い隔離名前空間のサービスは、アイドル終了を待たずにSIGTERMで終了する。  pyfltr: allow-comment
+
+    2026-11-30に隔離名前空間のサービスがSIGTERMの後も残った観測の確認。
+    """
+    state_root, _environment, caller, directory = _idle_caller(tmp_path, isolated=True)
+    assert "-isolated-" in directory.name
+    _source, _retained, processes = _launchable_source(tmp_path, monkeypatch, setup="service._IDLE_SECONDS = 3600.0")
+    with service_lifetime.guard(state_root):
+        first = service_forward.ensure_service(caller, _source)
+        assert service_rpc.request_sync(first, "ping", {}, timeout=5) == {"generation": "G1"}
+        with pytest.raises(subprocess.TimeoutExpired):
+            processes[0].wait(timeout=1.5)
+        processes[0].send_signal(signal.SIGTERM)
+        assert processes[0].wait(timeout=15) == 0
 
 
 @pytest.mark.skipif(os.name == "nt", reason="実行ファイル名とプロセス名が異なるホストCLIはシンボリックリンクで再現する")
@@ -446,3 +547,124 @@ async def test_shutdown_request_cancels_stuck_preparation_and_ignores_unresponsi
         await asyncio.gather(serving, return_exceptions=True)
         if holder is not None:
             await asyncio.gather(holder, return_exceptions=True)
+
+
+# pyfltr: allow-comment 終了要求を受けた世代は接続口と転送プロセスとの接続を閉じた後も、gateファイルが消えるまで生存する。
+_GATED_SHUTDOWN = """
+import asyncio, os, pathlib
+_gate = pathlib.Path({gate!r})
+_close = service.ProjectionHub.close
+async def _gated_close(self):
+    if _gate.exists():
+        (_gate.parent / f"closed-{{os.getpid()}}").touch()
+        while _gate.exists():
+            await asyncio.sleep(0.02)
+    return await _close(self)
+service.ProjectionHub.close = _gated_close
+service._IDLE_SECONDS = 3600.0
+"""
+
+# pyfltr: allow-comment MCPの転送プロセス。配布物の識別と起動経路は_launchable_sourceと同じ置換を当てる。
+_FORWARDER = """
+import pathlib, sys
+from agent_toolkit._agents_server import service_forward
+service_forward.code_identity = lambda *_args: ("G1", "1.0.0")
+service_forward.plugin_environment.prepared_python = lambda *_args: None
+service_forward._StartupDiscovery.start = lambda _self: False
+raise SystemExit(service_forward.forward(root=pathlib.Path(sys.argv[1])))
+"""
+
+_INITIALIZE_REQUEST = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "order-test", "version": "1"}},
+}
+
+
+def _blocked_on(lock: pathlib.Path, pid: int) -> bool:
+    inode = lock.stat().st_ino
+    for line in pathlib.Path("/proc/locks").read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if "->" not in fields:
+            continue
+        kind, _mode, _access, holder, device = fields[fields.index("->") + 1 :][:5]
+        if kind == "FLOCK" and int(holder) == pid and int(device.rsplit(":", 1)[1]) == inode:
+            return True
+    return False
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(sys.platform != "linux", reason="/proc/locksで転送プロセスの起動ロック待ちを観測する")
+def test_forwarder_recovers_when_published_generation_closes_while_startup_lock_is_held(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """公開先が接続口を閉じた後も生存し、終了まで別の処理が起動ロックを持つ順序でも、転送プロセスは代替を起動する。
+
+    2026-11-30の独立文脈レビューで、公開先のプロセスが生きていれば接続先として返す近道の版は、
+    この順序で接続を拒否されて終了コード1になった。 pyfltr: allow-comment
+    """
+    state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=False)
+    gate = tmp_path / "gate"
+    source, _retained, processes = _launchable_source(tmp_path, monkeypatch, setup=_GATED_SHUTDOWN.format(gate=str(gate)))
+    code = pathlib.Path(service.__file__).resolve().parents[2]
+    replacement = None
+    with service_lifetime.guard(state_root):
+        first = service_forward.ensure_service(caller, source)
+        try:
+            with process_tree.process_scope(
+                [sys.executable, "-c", _FORWARDER, str(source)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                cwd=tmp_path,
+                env={**environment, "PYTHONPATH": str(code)},
+            ) as forwarder:
+                assert forwarder.stdin is not None and forwarder.stdout is not None
+                stdin, stdout = forwarder.stdin, forwarder.stdout
+
+                def request(message: dict) -> dict:
+                    stdin.write(json.dumps(message).encode() + b"\n")
+                    stdin.flush()
+                    while True:
+                        line = stdout.readline()
+                        assert line, f"応答の前に転送プロセスが終了した（終了コード {forwarder.wait(5)}）"
+                        reply = json.loads(line)
+                        if reply.get("id") == message["id"]:
+                            return reply
+
+                assert request(_INITIALIZE_REQUEST)["result"]["serverInfo"]["name"] == "agents_server"
+                stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode() + b"\n")
+                assert request({"jsonrpc": "2.0", "id": 2, "method": "ping"}) == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+                lock = directory / "startup.lock"
+                with lock.open("a+", encoding="utf-8") as startup:
+                    file_lock.acquire_lock(startup)
+                    gate.touch()
+                    processes[0].send_signal(signal.SIGTERM)
+                    deadline = time.monotonic() + 20
+                    while not _blocked_on(lock, forwarder.pid):
+                        exited = forwarder.poll()
+                        assert exited is None, f"公開先の終了中に転送プロセスが終了した（終了コード {exited}）"
+                        assert time.monotonic() < deadline, "転送プロセスが起動ロックを待たない"
+                        time.sleep(0.02)
+                    # pyfltr: allow-comment 公開先は接続口を閉じた後も生存し、受付世代のまま残っている。
+                    # pyfltr: allow-comment 終了処理の待機の印は、接続口を閉じた後に書かれる。
+                    while not (tmp_path / f"closed-{processes[0].pid}").exists():
+                        assert time.monotonic() < deadline, "公開先が終了処理の待機に入らない"
+                        time.sleep(0.02)
+                    assert processes[0].poll() is None
+                    current = GenerationRegistry(directory).current()
+                    assert current is not None and current["process"] == first["process"]
+                    gate.unlink()
+                    assert processes[0].wait(timeout=15) == 0
+                reply = request({"jsonrpc": "2.0", "id": 3, "method": "ping"})
+                assert reply == {"jsonrpc": "2.0", "id": 3, "result": {}}
+                replacement = GenerationRegistry(directory).current()
+                assert replacement is not None and replacement["process"] != first["process"]
+                stdin.close()
+                assert forwarder.wait(timeout=15) == 0
+        finally:
+            gate.unlink(missing_ok=True)
+            if replacement is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(int(replacement["process"].split(":", 1)[0]), signal.SIGTERM)

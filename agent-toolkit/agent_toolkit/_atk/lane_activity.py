@@ -224,8 +224,14 @@ def _external_process_paths() -> Iterator[tuple[pathlib.Path, str]]:
             continue
         for argument in argv:
             candidate = pathlib.Path(argument.split("=", 1)[-1])
-            if candidate.is_absolute():
-                yield candidate, f"外部プロセスが資源を参照中: pid={process.pid}"
+            if not candidate.is_absolute():
+                continue
+            # 名前付きパイプ（\\.\pipe\...）など解決できない引数はworktreeを指さない。  # pyfltr: allow-comment
+            try:
+                resolved = candidate.resolve()
+            except OSError:
+                continue
+            yield resolved, f"外部プロセスが資源を参照中: pid={process.pid}"
 
 
 def worktree_activity(
@@ -326,7 +332,7 @@ def _exited_and_collected(session_id: str, state_root: pathlib.Path) -> bool:
 
 def has_unignored_changes(worktree: pathlib.Path, *, read_only: bool = False) -> bool:
     if not read_only:
-        _prepare_unignored(worktree)
+        prepare_unignored(worktree)
     return bool(
         _lane_records.git(
             worktree,
@@ -339,7 +345,7 @@ def has_unignored_changes(worktree: pathlib.Path, *, read_only: bool = False) ->
     )
 
 
-def _prepare_unignored(worktree: pathlib.Path) -> None:
+def prepare_unignored(worktree: pathlib.Path) -> None:
     tracked: set[str] = set()
     for name in _lane_records.git(worktree, "ls-files", "--cached", "-z").split("\0"):
         if name:

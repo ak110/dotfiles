@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +21,7 @@ import mcp.types
 import pytest
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp_types import PROTOCOL_VERSION_META_KEY
 
 from agent_toolkit._agents_server import service_forward, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
@@ -811,3 +813,146 @@ def test_deferred_publication_keeps_responsive_current_owner(
     assert raised.value.next_action == "再試行する"
     if current_state == "unresponsive":
         assert any("現行の受付先も応答しません" in note for note in raised.value.__notes__)
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "rejected", "pending"])
+def test_reconnect_replays_only_a_successful_initialize(monkeypatch, outcome):
+    class Peer:
+        def __init__(self):
+            self.era = None
+            self.replies: deque[dict[str, Any]] = deque([{"ready": True, "protocol": 1}])
+
+        def poll(self, _timeout):
+            return bool(self.replies)
+
+        def request(self, message):
+            method = message.get("method")
+            if "id" not in message:
+                return
+            if method == "initialize" and self is first and outcome == "pending":
+                return
+            modern = PROTOCOL_VERSION_META_KEY in message.get("params", {}).get("_meta", {})
+            expected = "modern" if modern else "legacy"
+            if self.era is None:
+                self.era = expected
+            reply = {"jsonrpc": "2.0", "id": message["id"]}
+            if self.era != expected or (method == "initialize" and self.era == "modern"):
+                reply["error"] = {"code": -32600}
+            elif method == "tools/list":
+                reply["result"] = {"tools": [{"name": "start"}]}
+            elif method == "tools/call" and message["params"]["name"] == "start":
+                reply["result"] = {"structuredContent": {"session_id": "started-after-switch"}}
+            else:
+                assert method == "initialize"
+                reply["result"] = {"protocolVersion": "2025-11-25"}
+            self.replies.append(reply)
+
+    first, second = Peer(), Peer()
+    sent: list[tuple[Peer, dict]] = []
+    delivered = threading.Event()
+    bridge, outputs = _bridge(monkeypatch, None)
+    os.close(bridge._stdin)
+    bridge._stdin, host = os.pipe()
+    modern_params = {"_meta": {PROTOCOL_VERSION_META_KEY: "2026-07-28"}}
+
+    def send(peer, message):
+        sent.append((peer, message))
+        peer.request(message)
+        if peer is first and message.get("method") == "notifications/initialized" or message.get("id") == 4:
+            delivered.set()
+
+    def receive(peer):
+        if not peer.replies:
+            raise EOFError
+        return peer.replies.popleft()
+
+    def host_request(identifier, method, params):
+        write_host({"jsonrpc": "2.0", "id": identifier, "method": method, "params": params})
+
+    def write_host(message):
+        os.write(host, json.dumps(message).encode() + b"\n")
+
+    monkeypatch.setattr(service_transport, "send", send)
+    monkeypatch.setattr(service_transport, "receive", receive)
+    monkeypatch.setattr(service_transport, "disconnect", lambda _peer: None)
+    try:
+        assert bridge.attach(first)
+        bridge.reader.start()
+        if outcome != "accepted":
+            host_request(1, "tools/list", modern_params)
+        host_request(2, "initialize", {"protocolVersion": "2025-11-25"})
+        write_host({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        assert delivered.wait(5)
+        with pytest.raises(EOFError):
+            bridge.receive(first)
+        assert first.era == ("legacy" if outcome == "accepted" else "modern")
+        bridge.detach(first)
+        assert bridge.attach(second)
+        methods = [message["method"] for peer, message in sent if peer is second and "method" in message]
+        assert methods == (["initialize", "notifications/initialized"] if outcome == "accepted" else [])
+        assert any(item.get("method") == "notifications/tools/list_changed" for item in outputs) == (outcome == "accepted")
+
+        params = {} if outcome == "accepted" else modern_params
+        delivered.clear()
+        host_request(3, "tools/list", params)
+        host_request(4, "tools/call", {**params, "name": "start", "arguments": {}})
+        assert delivered.wait(5)
+        with pytest.raises(EOFError):
+            bridge.receive(second)
+        transferred = {message["id"]: message for message in outputs if message.get("id") in (3, 4)}
+        assert transferred[3]["result"] == {"tools": [{"name": "start"}]}
+        assert transferred[4]["result"] == {"structuredContent": {"session_id": "started-after-switch"}}
+    finally:
+        os.close(host)
+        bridge.reader.join(5)
+        bridge.close()
+
+
+@pytest.mark.parametrize("available", (True, False))
+def test_reconnect_attempts_published_generation_before_launching(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, available: bool
+) -> None:
+    def record(identifier: str) -> dict:
+        return {"generation": identifier, "endpoint": identifier, "process": identifier, "root": str(tmp_path)}
+
+    original, published, recovered = (record(identifier) for identifier in ("original", "published", "recovered"))
+    launches: list[pathlib.Path] = []
+    attempted: list[str] = []
+    bridge, _outputs = _bridge(monkeypatch, None)
+    bridge.pending.clear()
+    monkeypatch.setattr(bridge.reader, "start", lambda: None)
+    monkeypatch.setattr(bridge.watchdog, "start", lambda: None)
+    monkeypatch.setattr(bridge.reader, "join", lambda timeout=None: None)
+    monkeypatch.setattr(bridge.watchdog, "join", lambda timeout=None: None)
+    monkeypatch.setattr(bridge, "attach", lambda _peer: True)
+    monkeypatch.setattr(bridge, "detach", lambda _peer: None)
+    monkeypatch.setattr(service_forward, "_Forwarder", lambda _caller: bridge)
+    monkeypatch.setattr(service_transport, "plugin_caller", lambda caller, _root: caller)
+    monkeypatch.setattr(service_transport, "namespace", lambda _caller: tmp_path)
+    monkeypatch.setattr(
+        service_forward, "GenerationRegistry", lambda directory: SimpleNamespace(directory=directory, current=lambda: published)
+    )
+
+    def ensure(_caller, root, *, python=None):
+        launches.append(root)
+        return original if len(launches) == 1 else recovered
+
+    @contextlib.contextmanager
+    def connect(endpoint, expected_process):
+        assert endpoint == expected_process
+        attempted.append(endpoint)
+        if endpoint == "published" and not available:
+            raise ConnectionRefusedError("公開済み世代が受付を終了した")
+        yield endpoint
+
+    def receive(peer):
+        if peer != "original":
+            bridge.input_closed = True
+        raise EOFError
+
+    monkeypatch.setattr(service_forward, "ensure_service", ensure)
+    monkeypatch.setattr(service_transport, "connect", connect)
+    monkeypatch.setattr(bridge, "receive", receive)
+    assert service_forward.forward(root=tmp_path, environment={service_forward.DEFER_PUBLISH_ENV: "1"}) == 0
+    assert launches == [tmp_path] * (1 if available else 2)
+    assert attempted == (["original", "published"] if available else ["original", "published", "recovered"])

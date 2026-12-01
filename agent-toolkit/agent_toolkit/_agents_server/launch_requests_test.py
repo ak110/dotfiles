@@ -424,7 +424,7 @@ async def test_start_rejects_removed_wait_exception_input(monkeypatch: pytest.Mo
 
 @pytest.mark.asyncio
 async def test_start_rejects_removed_last_pushed_commit_input(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    task_document = launch_requests.resolve_task_document_path("session-termination")
+    task_document = launch_requests.resolve_task_document_path("publication")
     manager = TaskManager(start=AsyncMock())
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     extra_params = _observed_input_params(task_document.name, tmp_path) | {"直前にpushしたcommit": "abc1234"}

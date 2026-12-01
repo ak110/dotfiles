@@ -44,8 +44,14 @@ from agent_toolkit._atk.wi.filenames import MISSING_DEPENDENCY_NEXT_ACTION
 from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import process_loop_session
 
-_DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、次回の選定で扱います（next-run）。"
+_DEFAULT_TIMING_INFO = "--process-wi-timingを省略したため、この単回実行の対象に加えずキューに残します（next-run）。"
+
+
+def _continuous_process_loop() -> bool:
+    # 委譲先も環境印を継承して常駐側に含めるため、会話IDの一致で限定しない。  # pyfltr: allow-comment
+    return os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1" and os.environ.get(process_loop_session.ONCE_ENV) != "1"
 
 
 def _resolve_process_wi_timing(
@@ -55,7 +61,7 @@ def _resolve_process_wi_timing(
     matches_submit_bindings: Callable[[object, str], bool],
 ) -> str | None:
     timing = getattr(args, "process_wi_timing", None)
-    if args.type != WI_TYPE_AWI:
+    if args.type != WI_TYPE_AWI or _continuous_process_loop():
         return None
     in_process_wi = os.environ.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") == "1" or args.source == "process-wi"
     if not in_process_wi and data.get("source") == "process-wi":
@@ -69,8 +75,8 @@ def _resolve_process_wi_timing(
         in_process_wi = True
     if in_process_wi and timing is None and getattr(args, "hold", False):
         _outcome.report_warning(
-            "process-wi実行中のAWIを保留として保存するため、今回の選定には加えない。",
-            next_action="今回の選定に加える場合は--holdの代わりに--process-wi-timing this-runを指定する",
+            "process-wiの単回実行中のAWIを保留として保存するため、この実行の対象には加えない。",
+            next_action="この実行の対象に加える場合は--holdの代わりに--process-wi-timing this-runを指定する",
         )
         return None
     return "next-run" if in_process_wi and timing is None else timing
@@ -134,6 +140,11 @@ def _cmd_add(
         messages = [message]
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
+    if args.type == WI_TYPE_AWI and _continuous_process_loop() and getattr(args, "process_wi_timing", None) is not None:
+        _outcome.report_warning(
+            "常駐のprocess-loopには対象の区切りが無いため、--process-wi-timingを無視してキューへ保存する。",
+            next_action="引数を外して投入する。着手はprocess-loopの選定が取り込み契機ごとに判定する",
+        )
     for message in messages:
         try:
             if is_agent_environment() and _user_comment.has_reserved_heading(message):

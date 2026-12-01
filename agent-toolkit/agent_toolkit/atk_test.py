@@ -440,7 +440,9 @@ def test_report_space_pressure_warns_with_free_and_total_when_still_low(
 
     monkeypatch.delenv(_sweep.MIN_FREE_RATIO_ENV, raising=False)
     gib = 1024**3
-    pressure = _managed_temp.SpacePressure(100 * gib, 3 * gib, 3 * gib, 0, ())
+    pressure = _managed_temp.SpacePressure(
+        100 * gib, 3 * gib, 3 * gib, 0, (), (("session-x/quality-experiment", 4 * gib, "保存資料"),)
+    )
 
     _auto_sweep._report_space_pressure(pressure)  # pylint: disable=protected-access
 
@@ -450,6 +452,8 @@ def test_report_space_pressure_warns_with_free_and_total_when_still_low(
     assert "回収できる対象が無い" not in output.err
     assert "作成者が終了すると次の起動で回収できる" not in output.err
     assert "空き 3.0GiB / 容量 100.0GiB" in output.err
+    assert "session-x/quality-experiment=4.00GiB（保存資料）" in output.err
+    assert "この会話が作った作業用ディレクトリ" in output.err
 
 
 @pytest.mark.usefixtures("_isolate_agent_and_managed_temp_environment")

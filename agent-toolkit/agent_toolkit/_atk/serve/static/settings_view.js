@@ -8,7 +8,8 @@ const SETTING_NAMES = {
   orchestrate_model: "process-loop以外の統括とrun-skillのモデル", cli_model: "process-loop統括CLIのモデル", write_model: "文書執筆のモデル",
   codex_fast_mode: "Codexの高速モード",
   codex_credits_provider: "Codexの有限クレジットの接続先", codex_payg_provider: "Codexの従量課金の接続先",
-  payg_weekly_budget_usd: "従量課金APIの週次予算上限（USD）",
+  claude_payg_weekly_budget_usd: "Claudeの従量課金APIの週次予算上限（USD）",
+  codex_payg_weekly_budget_usd: "Codexの従量課金APIの週次予算上限（USD）",
   claude_worker_quota_guard: "Claude週次枠ひっ迫時の新規委譲保護",
   claude_code_mode: "対話Claude CodeのCode Mode",
   claude_usage_limit_wait: "Claudeの利用枠の待機条件", codex_usage_limit_wait: "Codexの利用枠の待機条件",
@@ -326,15 +327,16 @@ export function createSettingsView({
 
   function groupId(key) {
     return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
-      key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
+      key.endsWith("_model") ? "models" : key === "codex_fast_mode" || key === "agents_concurrency" ? "model_options" :
       (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
       key === "repositories" ? "repos" : /usage|reset|quota_guard/.test(key) ? "usage" :
       /payg_weekly_budget|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
   }
 
+  // 表示順はサーバーが返す定義順（MUTABLE_KEY_DEFAULTSの順）に従い、ここで並べ替えない。  pyfltr: allow-comment
   function orderedSettings(settings) {
     return Object.entries(settings).sort(([left], [right]) =>
-      Number(right === "remote_hosts") - Number(left === "remote_hosts") || left.localeCompare(right, "en"));
+      Number(right === "remote_hosts") - Number(left === "remote_hosts"));
   }
 
   let sharedEditors = new Map();
@@ -569,9 +571,11 @@ export function createSettingsView({
     const settings = orderedSettings(data.settings).filter(([key]) => !resetSettings.has(key));
     const hostTitle = `このホストだけ（${state.host || "ローカル"}）`;
     const scopes = {};
-    for (const id of ["models", "connections", "usage", "automation", "repos", "serve", "other"]) {
-      addScope(groups[id], id, "shared", "全ホスト共通");
-      scopes[id] = addScope(groups[id], id, "host", hostTitle);
+    const scopeParents = {...groups, model_options: groups.models};
+    for (const id of ["models", "model_options", "connections", "usage", "automation", "repos", "serve", "other"]) {
+      const suffix = id === "model_options" ? ": 高速モード・同時実行数" : "";
+      addScope(scopeParents[id], id, "shared", `全ホスト共通${suffix}`);
+      scopes[id] = addScope(scopeParents[id], id, "host", `${hostTitle}${suffix}`);
     }
     for (const [key, item] of settings) {
       if ((!state.host && item.shared) || (state.host && sameSharedSetting(data, key))) continue;

@@ -101,7 +101,7 @@ def record_delivery(text: str) -> None:
             values = mapping.get(item["key"], [])
             values = list(values) if isinstance(values, list) else []
             if item.get("merge_snapshot") == "1":
-                updates = _snapshot_names(values) | _snapshot_names([item["value"]])
+                updates = snapshot_names(values) | snapshot_names([item["value"]])
                 values = [json.dumps(sorted(updates), ensure_ascii=False)]
             elif item.get("replace") == "1":
                 values = [item["value"]]
@@ -118,7 +118,7 @@ def record_delivery(text: str) -> None:
 _WI_SNAPSHOT_FIELD = "new_wi_notice_snapshot"
 
 
-def _snapshot_names(previous: object) -> set[str]:
+def snapshot_names(previous: object) -> set[str]:
     if not isinstance(previous, list) or not previous or not isinstance(previous[-1], str):
         return set()
     try:
@@ -131,7 +131,7 @@ def _snapshot_names(previous: object) -> set[str]:
 def new_wi_preview(session_id: str, recipient: str, rows: Sequence[NewWorkItem]) -> tuple[str, str]:
     identifiers = {row.filename: row for row in rows}
     saved = read_state(session_id).get(_WI_SNAPSHOT_FIELD)
-    known = _snapshot_names(saved.get(recipient)) if isinstance(saved, dict) else set()
+    known = snapshot_names(saved.get(recipient)) if isinstance(saved, dict) else set()
     policy = rules()
     added = [
         row.label(omit_defaults=policy["omit_defaults"])
