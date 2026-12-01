@@ -18,7 +18,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
+from agent_toolkit._common import display_time, usage_forecast, usage_observation, usage_settings
 
 PLAN_MULTIPLIERS: Mapping[str, float] = {"promax": 50.0, "pro": 20.0, "prolite": 10.0}
 _RESERVE_BASE_PLAN = "promax"
@@ -48,7 +48,7 @@ class Reserve:
         return self.used_percent >= self.threshold
 
     def describe(self) -> str:
-        reset_text = usage_forecast.format_jst(self.resets_at)
+        reset_text = display_time.format_display_time(self.resets_at, weekday=True)
         return (
             "Codexの週次枠を本人のチャット用に残すため、Codexの委譲を止めている"
             f"（使用率={self.used_percent:g}%、閾値={self.threshold:g}%、"
