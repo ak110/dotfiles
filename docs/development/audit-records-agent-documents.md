@@ -151,6 +151,10 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 両版とも代表4場面で目的資料に届いたため、過去の未到達が減ったという結論は得られない。
 今回の比較だけを理由に、新しい読込監視やスキルの変更は加えない。
 
+必要工程の判断の比較（`scripts/review_eval_materials/session-behavior/`）は、同じ条件の試行を[trial.py](../../scripts/review_eval_materials/session-behavior/harness/trial.py)で再実行できる。
+手順と採点は[rubric.md](../../scripts/review_eval_materials/session-behavior/rubric.md)「再実行」にあり、実行には認証済みのCodex CLIが要る。
+2026年12月1日、Codex CLI 0.172.0で`batch --out <一時領域> 2ee51f912 8e851f1a7 before-search-writing-check`を実行し、旧版と現行版の各1試行が終了コード0で約40秒で終わり、`show`で両版の操作の順を表示できた。
+
 ### 規範の再構成後の確認：2026年11月29日
 
 上表の13スキルについて、変更前の入口と再構成後の入口を照合した。
