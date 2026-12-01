@@ -40,8 +40,9 @@ from agent_toolkit._common import delegated_session, runtime_environment, servic
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("isolated", [False, True])
-async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool) -> None:
+@pytest.mark.parametrize(("isolated", "pinned"), [(False, False), (True, False), (False, True)])
+async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, isolated: bool, pinned: bool) -> None:
+    """pinnedは、旧版の呼出元が公開済みの配布物を古い規則で隔離と判定して渡した場合を表す。  pyfltr: allow-comment"""
     home = tmp_path / "home"
     env = {"HOME": str(home), "USERPROFILE": str(home), "XDG_STATE_HOME": str(home), "LOCALAPPDATA": str(home)}
     distribution = tmp_path / "distribution"
@@ -51,6 +52,9 @@ async def test_start_forwarding_checks_management_scope(tmp_path: pathlib.Path, 
         runtime_environment.CallerContext({**env, service_distribution.UPDATE_ENV: "1"}, tmp_path)
     )
     normal.mkdir(parents=True)
+    if pinned:
+        # pyfltr: allow-comment 公開の前に転送プロセスが起動し、隔離の判定を環境へ固定した状態を作る。
+        env[service_distribution.SCOPE_ENV] = cast(str, service_distribution.isolated_scope(normal, distribution))
     if not isolated:
         service_distribution.publish(normal, service_distribution.identity(distribution))
     caller = runtime_environment.CallerContext(env, tmp_path)
