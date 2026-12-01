@@ -285,16 +285,33 @@ def resolved_presets(*, local: dict[str, str] | None = None, shared: dict[str, s
     return {preset: _config_settings.preset_models(preset, current) for preset in _config_settings.PRESET_ENGINE_PREFERENCE}
 
 
-def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
-    stored = _config_settings.load_config_strict()
-    local = _config_settings.local_setting_strings(stored)
+def _saved_public_value(key: str, local: dict[str, str], shared: dict[str, str], shared_sync: bool) -> str:
+    default = _config_settings.MUTABLE_KEY_DEFAULTS[key]
+    stored = (
+        shared.get(key, default) if shared_sync and key in _config_settings.SHARED_SETTING_KEYS else local.get(key, default)
+    )
+    return env_values.public(key, stored)
+
+
+def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, str], bool]:
+    local = _config_settings.local_setting_strings(_config_settings.load_config_strict())
     shared_path = _config_settings.shared_settings_path()
     shared = _config_settings.load_shared_settings(shared_path) if shared_path is not None else {}
     shared_sync = shared_path is not None and git_sync.has_remote(shared_path.parent)
+    return local, shared_path, shared, shared_sync
+
+
+def saved_setting_value(key: str) -> str:
+    local, _, shared, shared_sync = _setting_sources()
+    return _saved_public_value(key, local, shared, shared_sync)
+
+
+def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
+    local, shared_path, shared, shared_sync = _setting_sources()
     temporary = usage_settings.temporary_settings()
     settings = {}
     for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
-        shared_key = key in env_values.SETTING_FILES or shared_sync and key in _config_settings.SHARED_SETTING_KEYS
+        shared_key = shared_sync and key in _config_settings.SHARED_SETTING_KEYS
         failure = None
         try:
             effective = resolve_mutable_setting(key, local=local, shared=shared, temporary=temporary)
@@ -305,11 +322,10 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
                 failure += f"。次の操作: {error.next_action}"
         source = _mutable_source(key, local, shared, temporary)
         description = _config_settings.setting_description(key)
-        saved_value = shared.get(key, default) if shared_key else local.get(key, default)
         settings[key] = {
             "effective": env_values.public(key, effective) if isinstance(effective, str) else effective,
             **({"error": failure} if failure else {}),
-            "saved": env_values.public(key, saved_value),
+            "saved": _saved_public_value(key, local, shared, shared_sync),
             "default": default,
             "source": source,
             "shared": shared_key,
@@ -335,7 +351,6 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     repositories = settings["repositories"]["effective"]
     return {
         "settings": settings,
-        "codex_fast_start": _fast_start_snapshot(),
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _setting_paths(home),
         "presets": resolved_presets(local=local, shared=shared),
@@ -469,7 +484,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
 def _verify_saved_setting(key: str, value: str) -> None:
     effective = resolve_mutable_setting(key)
     if key in env_values.SETTING_FILES:
-        saved = _config_settings.load_shared_settings(config_env.path()).get(key, "")
+        saved = _config_settings.local_setting_strings(_config_settings.load_config_strict()).get(key, "")
         expected = env_values.restore(key, value, saved)
         if env_values.parse(effective) == env_values.parse(expected):
             return

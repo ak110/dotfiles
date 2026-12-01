@@ -5,7 +5,6 @@ import pytilpack.quart
 import pytilpack.sse
 import quart
 
-from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.serve import agent_routes, settings_routes, usage_routes, versions, web_push
 from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import entry_index as _entry_index
@@ -93,8 +92,6 @@ def create_app(
     web_push.register(
         app,
         lambda: runtime.operations.entries_with_warnings({"type": "all", "status": "active", "answered": "all"})[0],
-        enabled=atk_config.resolve_mutable_setting("serve_web_push") == "true",
-        details=atk_config.resolve_mutable_setting("serve_web_push_details") == "true",
     )
     _runtime.register_lifecycle(app, runtime, plans, sessions)
 

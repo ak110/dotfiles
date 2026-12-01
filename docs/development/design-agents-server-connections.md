@@ -6,10 +6,10 @@
 
 Codexの接続先は工程別モデル候補と別に扱う。
 役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDが、主接続先と後続の順を持つ。
-provider IDは`codex_credits_provider`・`codex_payg_provider`が持ち、`subscription`は`openai`とする。
-種別とprovider IDの対応は`_atk/codex_connection.py`が設定から解決し、クレジットと従量課金へ同じIDを設定することは拒否する。
-保持したproviderから種別を一意に判定するためである。
-`codex_credits_provider`・`codex_payg_provider`のどちらも設定しない場合はCodexの通常設定へ従い、冷再開の前に`config/read`から実効providerを解決する。
+provider IDは`codex_payg_provider`が持ち、`subscription`は`openai`とする。
+Codexはクレジットの接続を使わない（2026-12-01の本人の指示。[週次利用枠の設計記録](design-agents-server-codex-reset.md)）。
+種別とprovider IDの対応は`_atk/codex_connection.py`が設定から解決する。
+`codex_payg_provider`を設定しない場合はCodexの通常設定へ従い、冷再開の前に`config/read`から実効providerを解決する。
 `subscription`はChatGPTログインの場合だけ使い、APIキーのアカウントでは除いて`openai`をAPI種別へ設定する方法を診断へ出す。
 未定義・認証不備のAPIは後続候補へ進める。
 全候補が使えなければ指定外の通常接続へ戻さず失敗する。

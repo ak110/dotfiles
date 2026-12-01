@@ -530,10 +530,6 @@
         <h2 id="settings-heading" class="visually-hidden">設定</h2>
         <div class="settings-layout">
           <div class="settings-index">
-            <div class="settings-toolbar">
-              <label for="settings-host">設定対象ホスト</label>
-              <select id="settings-host" disabled><option value="">ローカル</option></select>
-            </div>
             <search class="settings-search">
               <label for="settings-search">設定を検索</label>
               <input id="settings-search" name="setting" type="search">
@@ -551,17 +547,6 @@
             <p id="settings-no-matches" class="empty-state" role="status" hidden>一致する設定はありません。検索語を変えてください。</p>
             <div id="settings-content"></div>
           </section>
-        </div>
-        <div class="settings-host-details">
-          <details id="settings-compare">
-            <summary>ホスト別の設定を比較</summary>
-            <div id="settings-shared" class="secondary-text"></div>
-            <div id="settings-comparison"></div>
-          </details>
-          <details id="settings-fast-detail">
-            <summary><span id="settings-fast-state"></span></summary>
-            <p id="settings-fast-reason"></p>
-          </details>
         </div>
       </div>
     </main>

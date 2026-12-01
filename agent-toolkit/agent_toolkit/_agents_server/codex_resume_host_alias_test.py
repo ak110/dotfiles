@@ -47,7 +47,6 @@ class _HostAliasClient(FakeCodexClient):
 async def test_start_release_and_cold_resume_publish_host_alias_before_resume_rpc(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_AUTO_RESET", "false")
     started_writers: list[str] = []
     resolved_parents: list[str] = []
     initial_client = _HostAliasClient(started_writers, resolved_parents)

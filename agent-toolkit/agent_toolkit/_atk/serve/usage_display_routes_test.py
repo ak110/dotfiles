@@ -25,11 +25,11 @@ def _usage_client_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     return app.test_client()
 
 
-@pytest.mark.parametrize("engine", ["codex", "claude"])
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.asyncio
-async def test_reset_setting_reports_save_separately_from_observation(usage_client, tmp_path, monkeypatch, engine, enabled):
-    key = f"{engine}_auto_reset"
+async def test_reset_setting_reports_save_separately_from_observation(usage_client, tmp_path, monkeypatch, enabled):
+    engine = "claude"
+    key = "claude_auto_reset"
     config.update_settings({"action": "set", "key": key, "value": str(not enabled).lower()})
     initial = await usage_client.get("/api/usage")
     assert (await initial.get_json())["reset_settings"][engine]["enabled"] is not enabled
@@ -53,6 +53,14 @@ async def test_reset_setting_reports_save_separately_from_observation(usage_clie
     assert payload["reset_settings"] == {engine: {"enabled": enabled}}
     assert "再取得" in payload["observation_error"]
     assert config.resolve_mutable_setting(key) == str(enabled).lower()
+
+
+@pytest.mark.asyncio
+async def test_codex_reset_setting_is_not_offered(usage_client) -> None:
+    payload = await (await usage_client.get("/api/usage")).get_json()
+    assert set(payload["reset_settings"]) == {"claude"}
+    rejected = await usage_client.post("/api/usage/reset-setting", json={"engine": "codex", "enabled": True})
+    assert rejected.status_code == 400
 
 
 @pytest.mark.asyncio
@@ -94,7 +102,7 @@ async def test_display_refresh_at_five_minutes_with_reset_disabled(usage_client,
         return []
 
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
-    assert config.resolve_mutable_setting("codex_auto_reset") == "false"
+    assert config.resolve_mutable_setting("claude_auto_reset") == "false"
     initial = await usage_client.post("/api/usage/refresh", json={"force": False})
     assert initial.status_code == 200
     now += 299

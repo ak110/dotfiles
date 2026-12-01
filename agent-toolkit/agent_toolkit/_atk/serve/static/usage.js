@@ -236,7 +236,7 @@ function renderResetSetting(parent, engine, setting) {
   choice.name = "enabled";
   choice.id = `usage-${engine}-auto-reset`;
   choice.checked = resetDrafts.get(engine) ?? (setting?.enabled === true);
-  const label = element("label", engine === "claude" ? "手動リセットを推奨する" : "リセット権を自動で使う");
+  const label = element("label", "手動リセットを推奨する");
   label.htmlFor = choice.id;
   const save = element("button", "保存");
   save.id = `${choice.id}-save`;
@@ -382,8 +382,8 @@ function render(payload, reportFailure = false) {
         recovery.append(element("p", `${kind} · ${state}`));
       }
     } else if (refreshUnavailable) recovery.append(element("p", "在庫は未取得です。", "secondary-text"));
-    renderResetSetting(recovery, engine, payload.reset_settings?.[engine]);
     if (engine === "claude") {
+      renderResetSetting(recovery, engine, payload.reset_settings?.[engine]);
       recovery.append(element("h4", "追加利用", "section-heading"));
       extra(recovery, metadata);
     }

@@ -142,7 +142,7 @@ def test_integration_argv_covers_cross_contracts_even_if_sources_are_omitted(
             "LABEL = 'long'\n",
             "LABEL = 'short'\n",
             "shared-codex-launch",
-            {"codex_auto_reset_backend_test.py", "codex_resume_test.py"},
+            {"codex_interrupt_test.py", "codex_resume_test.py"},
         ),
         (
             "scripts/sync_generated_files.py",

@@ -40,8 +40,6 @@
   "agent-toolkit/agent_toolkit/_agents_server/claude_settings_test.py::test_api_switched_delegate_auto_resume_returns_to_subscription_after_reset[before-reset]": 1.076,
   "agent-toolkit/agent_toolkit/_agents_server/claude_settings_test.py::test_api_switched_delegate_auto_resume_returns_to_subscription_after_reset[still-limited]": 1.172,
   "agent-toolkit/agent_toolkit/_agents_server/cli_turn_test.py::test_close_reclaims_descendant_started_after_first_listing": 1.284,
-  "agent-toolkit/agent_toolkit/_agents_server/codex_auto_reset_backend_test.py::test_overall_permission_deadline_does_not_cancel_confirmed_consume[False]": 1.044,
-  "agent-toolkit/agent_toolkit/_agents_server/codex_auto_reset_backend_test.py::test_overall_permission_deadline_does_not_cancel_confirmed_consume[True]": 1.089,
   "agent-toolkit/agent_toolkit/_agents_server/codex_interrupt_test.py::test_undetermined_kill_records_stage_and_connection[silent_app_server-\\u5fdc\\u7b54\\u5f85\\u3061-0/256]": 1.026,
   "agent-toolkit/agent_toolkit/_agents_server/codex_interrupt_test.py::test_undetermined_kill_records_stage_and_connection[stalled_consumer-\\u5fdc\\u7b54\\u5f85\\u3061-256/256]": 1.058,
   "agent-toolkit/agent_toolkit/_agents_server/codex_plugin_root_legacy_test.py::test_legacy_plugin_root_real_mcp_lifecycle": 20.359,

@@ -144,5 +144,3 @@ class AppServerManager(
         self._archive_tasks: dict[str, asyncio.Task[None]] = {}
         self._writer_session_ids: dict[str, str] = {}
         self._resume_close_events: dict[str, asyncio.Event] = {}
-        self._auto_reset_monitors: dict[str, asyncio.Task[None]] = {}
-        self._auto_reset_checks: dict[str, asyncio.Task[None]] = {}

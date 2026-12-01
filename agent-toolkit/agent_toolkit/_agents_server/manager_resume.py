@@ -182,17 +182,6 @@ class ManagerResume(manager_registry.ManagerRegistry):
             raise
 
     async def _advance_pending_result(self, session: SessionState) -> None:
-        expiry = session.usage_limit_resume_at
-        if (
-            session.engine == "codex"
-            and session.usage_limit_wait_count == 0
-            and expiry is not None
-            and asyncio.get_running_loop().time() >= expiry
-        ):
-            self._publish_pending_result(session)
-            return
-        if session.codex_auto_reset_pending:
-            return
         if session.result_contract_recovery_pending:
             if session.result_contract_recovery_consumed:
                 return

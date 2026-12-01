@@ -8,13 +8,14 @@ Claudeの認証、Codexの認証の所在、従量課金の週次上限は、`at
 
 ## 接続の使い分け
 
-設定画面では、ローカルの共有設定を「全ホスト共通」で編集する。
-共有先が一致しないホストの値は「設定対象ホスト」で選んだホストの欄で編集する。
+設定画面では、共有する設定を項目内の「共通」の入力欄で編集する。
+ホストごとの設定は、項目を開くと全ホストの入力欄が並び、まとめて保存できる。
 
-同じprivate-notesを同期する環境では、従量課金の製品ごとの週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）と利用上限の待機方針を共有する。
-Codexのprovider ID（`codex_credits_provider`・`codex_payg_provider`）も共有する。
-provider IDの定義と認証は各端末の`config.toml`と環境変数に置き、共有しない。
-共有したIDがある端末の`config.toml`に無い場合は、「設定」に端末名・キーとともに警告が出る。
+従量課金の製品ごとの週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）とCodexのprovider ID（`codex_payg_provider`）は、端末ごとに設定する。
+端末ごとにアカウントと契約が異なるためで、同じprivate-notesを同期する環境でも共有しない。
+利用上限の待機方針は共有する。
+provider IDの定義と認証は各端末の`config.toml`と環境変数に置く。
+設定したIDがその端末の`config.toml`に無い場合は、「設定」に端末名・キーとともに警告が出る。
 共有設定ファイルの場所は`atk config show`の標準エラーで確認できる。
 特定のホストだけ変えるには`atk config temporary`か環境変数を使う。
 
@@ -25,29 +26,29 @@ provider IDの定義と認証は各端末の`config.toml`と環境変数に置�
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |
 | `subscription` | サブスクリプション（ClaudeのPro・Max、ChatGPTのプラン） | Claudeは`claude auth login`、Codexは`codex login`によるChatGPTログイン |
-| `credits` | 有限のAPIクレジット | ClaudeはAPI接続の環境変数を保存した共有設定、Codexは`config.toml`のprovider定義 |
-| `payg` | 従量課金API | `credits`と同じ形式で、接続先とキーを別に用意する |
+| `credits` | 有限のAPIクレジット（Claudeのみ。Codexではクレジットを自動で使わない） | API接続の環境変数を保存した共有設定 |
+| `payg` | 従量課金API | Claudeは`credits`と同じ形式で接続先とキーを別に用意する。Codexは`config.toml`のprovider定義 |
 
 Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意する。
 画面を開けない場合は`atk config set <キー> <値>`で保存する。
 
 | キー | 内容 | 初期値 |
 | --- | --- | --- |
-| `codex_credits_provider`・`codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義したprovider ID（`openai`も指定できる） | 空 |
+| `codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義したprovider ID（`openai`も指定できる） | 空 |
 | `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（KEY=VALUE） | 空 |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で週次上限、`unlimited`で無制限）。それぞれの製品の使用額だけと比べる | `0` |
 
 接続の使用順は役割別の固定規約とする（認証を設定していない種別は自動で除く）。
 
-- 委譲先: `credits` → `subscription` →（その製品の週次上限の予算内なら）`payg`。
-- 統括担当: `subscription` →（Codexのみ）`credits` →（予算内なら）`payg`。
+- 委譲先: （Claudeのみ）`credits` → `subscription` →（その製品の週次上限の予算内なら）`payg`。
+- 統括担当: `subscription` →（予算内なら）`payg`。
   ただし週次枠の使用率が90%以上にひっ迫している間は`payg`を先頭にする。
 
 従量課金は、その製品の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）へ正の数値または`unlimited`を設定した環境だけで使う。
 その製品の今週（月曜0:00 JST起点）の推定使用額が上限に達すると、新規の`payg`起動とフォールバックを自動で抑止する。
 
 - エンジンごとのAPI接続のキーをどちらも設定していない場合は、親の環境変数と通常の認証（ClaudeはAPIキー・Bedrock・Vertexなど、Codexは`config.toml`の通常設定）をそのまま使い、別の接続へ切り替えない。
-  API接続のキーは、Claudeでは`claude_credits_env`・`claude_payg_env`、Codexでは`codex_credits_provider`・`codex_payg_provider`である。
+  API接続のキーは、Claudeでは`claude_credits_env`・`claude_payg_env`、Codexでは`codex_payg_provider`である。
 - 接続を設定していて、ある役割で使える接続が1つも無い場合は、原因と設定方法を表示して起動を止める。
 - 認証の値が空の種別は候補から除く。
   値を設定したのに読めないか、認証・接続方式の変数が無い場合は、キー名と修正方法を表示して候補から除く。
@@ -55,7 +56,7 @@ Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意す
   そのため`claude` CLIで起動するClaudeの統括担当（`atk wi process-loop`・`atk run-skill`）は`credits`を候補から除く。
   Agent SDKで起動する`agents_server`のClaudeは`credits`を使う。
 - Codexの`subscription`はprovider `openai`をChatGPTログインで使う場合だけを指す。
-  APIキーでログインしている場合は`subscription`を候補から除いて診断を表示するため、`codex_payg_provider`（クレジットなら`codex_credits_provider`）へ`openai`を設定する。
+  APIキーでログインしている場合は`subscription`を候補から除いて診断を表示するため、`codex_payg_provider`へ`openai`を設定する。
 
 委譲先は`subscription`の利用上限、`credits`の残高不足、`payg`の不受理で、同じ会話のまま使用順の次の接続へ移る。
 解除を待つ設定（`claude_usage_limit_wait`・`codex_usage_limit_wait`）の対象の利用上限では、移らずに解除を待つ。
@@ -133,9 +134,10 @@ Claude統括が上限で停止した場合は、旧CLIの終了確認後に同�
 
 ### 認証の用意
 
-ClaudeのAPI接続は、接続用の環境変数を共有設定の`claude_credits_env`（クレジット）・`claude_payg_env`（従量課金）へ保存する。
+ClaudeのAPI接続は、接続用の環境変数を端末ごとの設定の`claude_credits_env`（クレジット）・`claude_payg_env`（従量課金）へ保存する。
+資格情報を共有のリポジトリへ複製しないため、private-notesを同期する環境でも端末ごとに保存する。
 Anthropicへ直接接続する場合は、[Claude ConsoleのAPI keys](https://platform.claude.com/settings/keys)で発行したキーを`ANTHROPIC_API_KEY`へ記入し、Consoleで課金設定も用意する。
-`atk serve`の「設定」→「接続・資格情報」→「全ホスト共通」で、対応するキーの「保存値」へ入力する。
+`atk serve`の「設定」→「接続・資格情報」で、端末の欄の対応するキーの「保存値」へ入力する。
 CLIでは`atk config set claude_payg_env <KEY=VALUEの複数行文字列>`で保存し、`atk config get claude_payg_env`で確認する。
 
 ```dotenv

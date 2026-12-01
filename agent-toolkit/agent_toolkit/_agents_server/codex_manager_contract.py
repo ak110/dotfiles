@@ -10,7 +10,6 @@ from collections.abc import Coroutine
 from typing import Any
 
 from agent_toolkit._agents_server import (
-    codex_auto_reset,
     codex_providers,
     codex_resume_state,
     session_identity,
@@ -30,8 +29,6 @@ class CodexManager(typing.Protocol):
     _archive_tasks: dict[str, asyncio.Task[None]]
     _writer_session_ids: dict[str, str]
     _resume_close_events: dict[str, asyncio.Event]
-    _auto_reset_monitors: dict[str, asyncio.Task[None]]
-    _auto_reset_checks: dict[str, asyncio.Task[None]]
     sessions: dict[str, SessionState]
     _condition: asyncio.Condition
     _publish_registry: bool
@@ -140,24 +137,7 @@ class CodexManager(typing.Protocol):
 
     async def _wait_after_steer_rejection(self, session: SessionState, expected_turn_id: str, client: Any) -> str: ...
 
-    async def _auto_reset_configured(self, session: SessionState) -> bool: ...
-    def _hold_usage_limit_failure(
-        self, session: SessionState, limit: codex_usage_limit.UsageLimitState | None, *, auto_reset: bool
-    ) -> bool: ...
-
-    def _auto_reset_eligible(self, session: SessionState) -> bool: ...
-
-    def _start_auto_reset_monitor(self, session: SessionState, client: JsonRpcProcess) -> None: ...
-
-    async def _monitor_auto_reset(self, session: SessionState, client: JsonRpcProcess) -> None: ...
-
-    def _start_auto_reset_check(self, session: SessionState) -> None: ...
-
-    async def _check_auto_reset(self, session: SessionState, client: JsonRpcProcess, turn_seq: int) -> None: ...
-
-    async def _cancel_auto_reset_check(self, session_id: str) -> None: ...
-
-    async def _stop_auto_reset(self, session_id: str) -> None: ...
+    def _hold_usage_limit_failure(self, session: SessionState, limit: codex_usage_limit.UsageLimitState | None) -> bool: ...
 
     async def start(
         self,
@@ -249,12 +229,6 @@ class CodexManager(typing.Protocol):
 
     @staticmethod
     async def _read_usage_limit_failure(session: SessionState, error: Any) -> codex_usage_limit.UsageLimitState | None: ...
-
-    @staticmethod
-    def _auto_reset_check_done(task: asyncio.Task[None]) -> None: ...
-
-    @staticmethod
-    def _apply_auto_reset_result(session: SessionState, result: codex_auto_reset.AutoResetResult | None) -> None: ...
 
     @staticmethod
     def _track_subagent_thread(

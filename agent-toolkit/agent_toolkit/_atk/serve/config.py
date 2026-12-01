@@ -26,10 +26,6 @@ class ServeConfig:
     port_source: str = "atk config"
 
 
-def _path_or_none(key: str) -> str | None:
-    return _config.resolve_mutable_setting(key) or None
-
-
 def resolve_config(*, host: str | None = None, port: int | None = None) -> ServeConfig:
     """CLI、`AGENT_TOOLKIT_SERVE_HOST`・`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の実効値の順で設定を解決する。
 
@@ -56,10 +52,7 @@ def resolve_config(*, host: str | None = None, port: int | None = None) -> Serve
     return ServeConfig(
         resolved_host,
         resolved_port,
-        PlansConfig(
-            root=_path_or_none("serve_plans_root"),
-            remote_hosts=remote_hosts,
-        ),
+        PlansConfig(remote_hosts=remote_hosts),
         SessionsConfig(remote_hosts=remote_hosts),
         host_source=(
             "--host"
