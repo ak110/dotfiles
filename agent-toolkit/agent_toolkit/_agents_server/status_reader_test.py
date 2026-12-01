@@ -60,7 +60,7 @@ def _row(session_id: str, turn_seq: int | None, status: str = "running") -> dict
     row: dict[str, object] = {
         "session_id": session_id,
         "status": status,
-        "label": "session-termination",
+        "label": "publication",
         "updated_at": "2026-11-29T00:00:00+00:00",
     }
     if turn_seq is not None:

@@ -23,7 +23,9 @@ _WriteRecord = Callable[[pathlib.Path, Mapping[str, Any]], None]
 
 
 class _PrintOutput(Protocol):
-    def __call__(self, output: str, stream: str | None, *, run_path: pathlib.Path | None = None) -> list[dict[str, Any]]: ...
+    def __call__(
+        self, output: str, stream: str | None, *, run_path: pathlib.Path | None = None, offer_receipt: bool = False
+    ) -> list[dict[str, Any]]: ...
 
 
 _CONSUMED_NEXT_ACTION = (
@@ -237,17 +239,21 @@ def publish(
     continuable: bool = False,
     result_turns: dict[str, int] | None = None,
     recipient_session_id: str | None = None,
+    retain_for_handoff: bool = False,
 ) -> int:
     output = _public_wait_output(output, stream)
     value = read_run(run_path)
     if not isinstance(value, wait_run.RunningRun):
         raise WaitStateReadError(f"公開する待機runがrunningではありません: {run_path}")
-    published = value.publish(_without_bodies(output, stream), code, stream, result_turns=result_turns)
+    published = value.publish(
+        _without_bodies(output, stream), code, stream, result_turns=result_turns, retain_for_handoff=retain_for_handoff
+    )
     write_record(run_path, published.model_dump(exclude_unset=True))
-    rows = print_output(output, stream, run_path=run_path)
+    rows = print_output(output, stream, run_path=run_path, offer_receipt=code == 0)
     write_record(run_path, published.deliver(continuable=continuable).model_dump(exclude_unset=True))
     _remember_progress_receipts(recipient_session_id, run_path, rows, code)
-    _remove_wait_stash(run_path)
+    if not retain_for_handoff:
+        _remove_wait_stash(run_path)
     return code
 
 
@@ -266,6 +272,7 @@ def consume(
     write_record: _WriteRecord,
     print_output: _PrintOutput,
     recipient_session_id: str | None = None,
+    may_collect: Callable[[str], bool] | None = None,
 ) -> int:
     value = read_run(run_path)
     if value is None:
@@ -283,10 +290,28 @@ def consume(
         return 8
     if not isinstance(value, wait_run.PublishedRun):
         return fail(f"先行する待機の終了時の結果が公開されていません: {run_path}", 8, next_action=PRECEDING_WAIT_NEXT_ACTION)
-    rows = print_output(_public_wait_output(value.output, value.stream), value.stream, run_path=run_path)
-    write_record(run_path, value.consume().model_dump(exclude_unset=True))
+    output = value.output
+    withheld = False
+    if value.stream == "stdout" and may_collect is not None:
+        retained = []
+        for line in split_lines(output):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            identifier = row.get("session_id") if isinstance(row, dict) else None
+            if isinstance(identifier, str) and not may_collect(identifier):
+                withheld = True
+            else:
+                retained.append(line)
+        output = "\n".join(retained)
+    rows = print_output(
+        _public_wait_output(output, value.stream), value.stream, run_path=run_path, offer_receipt=value.retain_for_handoff
+    )
+    consumed_run = value.model_copy(update={"output": output}).consume()
+    write_record(run_path, consumed_run.model_dump(exclude_unset=True))
     _remember_progress_receipts(recipient_session_id, run_path, rows, value.exit_code)
-    _remove_wait_stash(run_path)
+    if not withheld and not value.retain_for_handoff:
+        _remove_wait_stash(run_path)
     return value.exit_code
 
 
@@ -321,7 +346,12 @@ def _with_body(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def print_public(
-    output: str, stream: str | None, *, agent_environment: Callable[[], bool], run_path: pathlib.Path | None = None
+    output: str,
+    stream: str | None,
+    *,
+    agent_environment: Callable[[], bool],
+    run_path: pathlib.Path | None = None,
+    offer_receipt: bool = False,
 ) -> list[dict[str, Any]]:
     """待機結果を前景へ書く。  pyfltr: allow-comment
 
@@ -347,8 +377,11 @@ def print_public(
     notices_reference, warning = wait_summary.prepare_notices_reference(rows, _write_notices, run_path)
     if warning is not None:
         print(warning, file=sys.stderr, flush=True)
-    summary = wait_summary.render(rows, reserved_bytes=len(others.encode("utf-8")), notices_reference=notices_reference)
-    sys.stdout.write(summary + others)
+    receipt = wait_run.handoff_receipt_line(run_path) + "\n" if offer_receipt and run_path is not None else ""
+    summary = wait_summary.render(
+        rows, reserved_bytes=len((receipt + others).encode("utf-8")), notices_reference=notices_reference
+    )
+    sys.stdout.write(receipt + summary + others)
     sys.stdout.flush()
     return rows
 

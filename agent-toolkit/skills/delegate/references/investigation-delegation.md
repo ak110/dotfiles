@@ -36,7 +36,7 @@
 
 自分の作業が持ち込んだのではない既存の不具合を、AWIを起草せずに、見つけたエージェントが元の文脈で直す時に使う。
 文脈を分けるのは調査だけで、修正は見つけたエージェント自身が行う。
-AWIとして登録して処理する場合（`process-wi`の即時対応、次のセッションへ引き継ぐ不具合など）は、add-wiの起動契約（`agent-toolkit:delegate/roles/add-wi.parent.md`）を使う。
+AWIとして登録して処理する場合（`process-wi`の処理中に見つけた不良の正式対応、次のセッションへ引き継ぐ不具合など）は、add-wiの起動契約（`agent-toolkit:delegate/roles/add-wi.parent.md`）を使う。
 委譲先の手順はdefect-investigationの役割文書にあり、委譲元は読まない。
 
 ### 起動方法

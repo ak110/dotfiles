@@ -94,7 +94,7 @@ _LEGACY_WRITE_OVERLAP_KEYS = _WRITE_OVERLAP_KEYS | {"パス1", "パス2", "段�
 _MODEL_ROLES = ("実装担当", "実行レビュー担当")
 _NEXT_ALLOCATION_SETS = "`初回配分`の`候補WI`・`レーン割当`と`追加WI`を、初回の元候補と初回確定後の追加の区分へ直す"
 _NEXT_SELECTED_SET = "初回割当にあるWIの項目を`選定`に残し、初回確定後に加えたWIを`追加WI`へ記録する"
-_NEXT_INITIAL_LANE = "`選定`の初回割当にある項目の`レーン`を、`初回配分`の`レーン割当`と同じ値へ戻す"
+_NEXT_INITIAL_LANE = "初回割当を保ち、未着手WIを移すときは--transfer-wiを使う"
 _NEXT_COMPONENT_COVER = "`不可分成分`が初回の実施対象WIを過不足なく1回ずつ覆うよう、初回選定の結合条件の記録から直す"
 _NEXT_EDGE_PAIR = "結合条件の`WI1`・`WI2`を、同じ不可分成分の異なる構成WIへ直す"
 _NEXT_EDGE_FAILURE = (
@@ -623,8 +623,12 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
     if selected != set(assignments) | added:
         errors.append(violation("選定のWI集合が初回割当と追加WIの和に一致しない", next_action=_NEXT_SELECTED_SET))
     current = {item[_selection.WI_KEY]: item[_selection.LANE_KEY] for item in items}
-    if any(current.get(name) != lane for name, lane in assignments.items()):
-        errors.append(violation("初回のレーン割当が現在の選定から失われている", next_action=_NEXT_INITIAL_LANE))
+    for item in items:
+        name = item[_selection.WI_KEY]
+        lane = item[_selection.LANE_KEY]
+        history = item.get(_selection.TRANSFERRED_FROM_KEY, [])
+        if name in assignments and assignments[name] != (history[0] if history else lane):
+            errors.append(violation(f"{name}: 初回のレーン割当が移管元と一致しない", next_action=_NEXT_INITIAL_LANE))
     groups: list[dict[str, typing.Any]] = data["不可分成分"]
     members = [name for group in groups for name in group["WI"]]
     active = {name for name, lane in assignments.items() if lane != _LANE_NONE}
@@ -634,7 +638,7 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
                 "初回配分の不可分成分が初回の実施対象WIを過不足なく1回ずつ覆っていない", next_action=_NEXT_COMPONENT_COVER
             )
         )
-    writes, stages = current_write_stages(selection)
+    writes, _ = current_write_stages(selection)
     for group in groups:
         names = set(group["WI"])
         links: dict[str, set[str]] = {name: set() for name in names}
@@ -645,7 +649,7 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
                     violation("結合条件のWIの組が不可分成分の異なる構成項目を指していない", next_action=_NEXT_EDGE_PAIR)
                 )
                 continue
-            failures = allocation_edge_failures(edge, writes, stages)
+            failures = allocation_edge_failures(edge, writes, None)
             if failures:
                 errors.append(
                     violation(
@@ -702,10 +706,13 @@ def current_write_stages(selection: dict[str, object]) -> tuple[dict[str, list[s
     return writes, stages
 
 
-def allocation_edge_failures(edge: dict[str, typing.Any], writes: dict[str, list[str]], stages: dict[str, int]) -> list[str]:
-    """結合の辺が成立しない条件を、比べた値とともに列で返す。空列は成立を表す。
+def allocation_edge_failures(
+    edge: dict[str, typing.Any], writes: dict[str, list[str]], stages: dict[str, int] | None
+) -> list[str]:
+    """結合の辺が成立しない条件を、比べた値とともに列で返す。空列は成立を表す。  pyfltr: allow-comment
 
-    書込重複は根拠の定義と段階比較に加え、両端のパスの重なりと段階の一致を選定の現在値（`writes`・`stages`）から判定する。
+    書込重複は根拠の定義と段階比較に加え、両端のパスの重なりを確かめる。
+    初回配分の両端は同じ初回レーンのため、移管後の段階を使わず `stages=None` を渡す。
     依存と再開計画は根拠が保持する元入力の値から判定し、元入力との一致は呼出側が確かめる。意味の検収はメインが行う。
     """
     first, second, kind, evidence = (edge[key] for key in ("WI1", "WI2", "種別", "根拠"))
@@ -738,7 +745,7 @@ def allocation_edge_failures(edge: dict[str, typing.Any], writes: dict[str, list
     left, right = writes.get(first, []), writes.get(second, [])
     if not any(_paths_overlap(one, other) for one in left for other in right):
         failures.append(f"両端の`書込対象`のパスが重ならない: {first}={left}、{second}={right}")
-    if stages.get(first, 1) != stages.get(second, 1):
+    if stages is not None and stages.get(first, 1) != stages.get(second, 1):
         failures.append(f"両端のレーンの段階が異なる: {first}={stages.get(first, 1)}、{second}={stages.get(second, 1)}")
     return failures
 

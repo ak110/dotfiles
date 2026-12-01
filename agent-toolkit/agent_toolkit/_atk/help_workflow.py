@@ -181,6 +181,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "巡回を担う対話セッションを起動・再起動する。\n\n目的: 現在の作業ディレクトリで巡回スキルを起動し、終了後に次のセッションを開く。\n利用場面: 巡回を続けたいとき。1セッションで終える場合は--onceを使う。\n対象と出力: 対話CLIを前景で起動する。正常終了後は再開予約または新規会話で起動し、異常終了が3回続けば診断ログを案内して非0で終了する。\n前提: 利用可能な統括向けのCLIとモデル設定があること。WIの選定、公開、更新は起動したセッションが担う。\n復元・後始末: --once、シグナル、中断要求では再起動しない。追加指示は稼働中の巡回会話への配送時か次の実起動時、再開予約は実起動時に消費する。",
         "epilog": "実行例:\n\n  atk wi process-loop\n  atk wi process-loop --once",
     },
+    "atk wi process-loop rotate": {
+        "summary": "統括の次の会話への交代を予約する",
+        "description": "統括の次の会話への交代を予約する。\n\n目的: レーンを動かしたまま別の会話へ統括を交代する。\n利用場面: 成果報告を保存・送達した後や、ホストの更新・モデル変更で会話を替えるとき。\n対象と出力: 現在の会話IDと引き継ぎ記録の絶対パスを登録する。予約後は atk agents-exit-session で終了する。\n前提: 中断要求のない常駐の対話統括から、引き継ぎ記録を指定する。\n復元・後始末: 後任が起動入力の記録からレーンと未完了の作業を引き取る。",
+        "epilog": "実行例:\n\n  atk wi process-loop rotate --handoff-file <引き継ぎ記録の絶対パス>\n  atk agents-exit-session",
+    },
     "atk wi process-loop abort": {
         "summary": "process-loopへ新たな選定を止めて終了するよう要求する",
         "description": "process-loopへ新たな選定を止めて終了するよう要求する。\n\n目的: 稼働中のprocess-loopへ中断を要求し、次のツール実行後に巡回会話へ届け、新たな選定を止めて書き込み担当と公開の結果を回収し、完了報告を保存して終了させる。\n利用場面: 進行中の成果を回収してprocess-loopを安全に止めたいとき。\n対象と出力: 中断要求の状態ファイルを作成し、中断要求を設定したことを標準出力へ書く。会話を強制停止せず、巡回会話へ中断を通知する。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。稼働中の巡回会話が無い場合は次回起動時に中断する。--onceの会話と委譲先には通知しない。\n復元・後始末: 要求は`atk wi process-loop abort-cancel`で解除できる。process-loopが中断で終了した時点でも解除される。",
@@ -273,7 +278,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk lane delete": {
         "summary": "所有sessionの安全なレーン資源をまとめて回収する",
-        "description": "所有sessionの安全なレーン資源をまとめて回収する。\n\n目的: 記録された所有sessionのレーン資源を安全条件で回収する。\n利用場面: sessionの最後と、終了処理が保持した対象の再回収。\n対象と出力: 全登録を先に判定し、removedとretainedの理由・残る操作、実体が無いため登録だけを回収したmissing、result_pathをJSONで返す。--listでは全sessionの登録と前回結果を読み、--session-idで1所有sessionへ限定できる。読取は作成と削除を行わない。未回収がある場合は終了1、入力不正は2。\n前提: 主repoから照会したGit登録と所有記録が一致し、担当と外部プロセスが終了し、存在するworktreeがcleanで、branchが統合先へ到達するか、finalizedの統合入力HEADを保ち、選定の統合状態が統合済みであること。worktreeのパス、Git登録、branchが全て無いと確定した登録は、これらの判定を省いて回収する。worktreeのパスが無くGit登録だけが残る場合はその登録を強制解除し、branchが残る場合は統合済み判定を続ける。終了済み・未解放でcwdが対象worktree配下の委譲sessionは、所有agents_serverへ解放を要求してから使用中を再判定する。実行中・所有側無応答・解放後の残存資源は保持し、session_idと公開stop後の同じlane deleteの再実行を案内する。確認不能は保持する。\n復元・後始末: worktreeのパスが無い登録では固有delete手順を実行せず、警告と最後に記録したHEADを残す。存在する資源は固有delete手順、worktree、branch、旧配置の登録が持つ個別managed-tempの順で回収する。組込み回収では、既知のキャッシュ・仮想環境・生成出力だけが残る登録済みレーンも回収する。判別できない無視対象は保持する。WorktreeRemoveが設定された作業ツリーの撤去はhookが担う。部分失敗は登録を保持し、同じ操作で残る処理から続ける。主作業ツリー、他sessionの登録、証拠とsessionのmanaged-tempは削除しない。",
+        "description": "所有sessionの安全なレーン資源をまとめて回収する。\n\n目的: 記録された所有sessionのレーン資源を安全条件で回収する。\n利用場面: sessionの最後と、終了処理が保持した対象の再回収。\n対象と出力: 全登録を先に判定し、removedとretainedの理由・残る操作、実体が無いため登録だけを回収したmissing、result_pathをJSONで返す。--listでは全sessionの登録と前回結果を読み、--session-idで1所有sessionへ限定できる。読取は作成と削除を行わない。未回収がある場合は終了1、入力不正は2。\n前提: 主repoから照会したGit登録と所有記録が一致し、担当と外部プロセスが終了し、存在するworktreeがcleanで、branchが統合先へ到達するか、finalizedの統合入力HEADを保ち、選定の統合状態が統合済みであること。worktreeのパス、Git登録、branchが全て無いと確定した登録は、これらの判定を省いて回収する。worktreeのパスが無くGit登録だけが残る場合はその登録を強制解除し、branchが残る場合は統合済み判定を続ける。終了済み・未解放でcwdが対象worktree配下の委譲sessionは、所有agents_serverへ解放を要求してから使用中を再判定する。実行中・所有側無応答・解放後の残存資源は保持し、session_idと公開stop後の同じlane deleteの再実行を案内する。確認不能は保持する。\n復元・後始末: worktreeのパスが無い登録では固有delete手順を実行せず、警告と最後に記録したHEADを残す。存在する資源は固有delete手順、worktree、branch、旧配置の登録が持つ個別managed-tempの順で回収する。組込み回収では、既知のキャッシュ・仮想環境・生成出力だけが残る登録済みレーンも回収する。判別できない無視対象は保持する。WorktreeRemoveが設定された作業ツリーの撤去はhookが担う。部分失敗は登録を保持し、同じ操作で残る処理から続ける。主作業ツリー、他sessionの登録、証拠とsessionのmanaged-tempは削除しない。\n試行用worktree: --laneを省いた回収では、atk trial-worktreeで登録した試行も同じ機会に再試行し、結果をtrialsに返す。試行の保持はレーンの未回収に数えない。",
         "epilog": "実行例:\n\n  atk lane delete --session-id <作成した所有session>",
     },
     "atk lane recover": {

@@ -1,6 +1,7 @@
 import contextlib
 import dataclasses
 import json
+import os
 import pathlib
 import re
 import sys
@@ -11,9 +12,12 @@ from typing import Literal, cast
 
 from filelock import FileLock
 
+from agent_toolkit._atk import agents_exit_session, lane_records
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
+from agent_toolkit._common import process_loop_session
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.delegated_session import is_delegated
 
 
 @dataclasses.dataclass(frozen=True)
@@ -100,6 +104,29 @@ def cmd_process_loop_resume_cancel() -> None:
     with _resume_lock():
         _resume_path().unlink(missing_ok=True)
     _outcome.report_success("未消費の再開予約を取り消した")
+
+
+def cmd_process_loop_rotate(path: pathlib.Path) -> None:
+    session_id = process_loop_session.identified_process_loop_session_id(os.environ)
+    if (
+        session_id is None
+        or lane_records.current_session_id() not in (None, session_id)
+        or is_delegated(os.environ)
+        or os.environ.get(process_loop_session.ONCE_ENV) == "1"
+        or agents_exit_session.identify_current_host() is None
+    ):
+        raise ValueError("交代は常駐の対話統括から予約してください")
+    if not path.is_absolute() or not path.is_file():
+        raise ValueError("引き継ぎ記録には読み取り可能なファイルの絶対パスを指定してください")
+    path = path.resolve(strict=True)
+    with path.open(encoding="utf-8") as stream:
+        if not stream.read(1):
+            raise ValueError("引き継ぎ記録が空です")
+    with _resume_lock():
+        if _process_loop_abort_path().exists():
+            raise ValueError("中断要求があるため交代は予約しません。中断を続けるか、abort-cancelで解除してください")
+        process_loop_session.reserve_rotation(session_id, path, os.environ)
+    _outcome.report_success("統括の交代を予約した。atk agents-exit-session で終了してください")
 
 
 # 端末が連続するBELを1回へまとめないよう、鳴動の間に置く待機秒。

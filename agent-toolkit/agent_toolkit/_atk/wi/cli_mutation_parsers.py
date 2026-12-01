@@ -145,7 +145,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "AWIへ詳細化済みの印（frontmatterのdetailed: true）を付ける。"
             "計画を作る時点でadd-awi-by-userと同じ水準へ詳細化した本文を新規に保存する場合に使い、"
-            "次の巡回の選定で詳細化の対象から外す。UWI・--batchとは併用できない。"
+            "選定後の詳細化の対象から外す。UWI・--batchとは併用できない。"
         ),
     )
     add.add_argument(
@@ -163,7 +163,11 @@ def _add_wi_add_parser(sub: Any) -> None:
     add.add_argument(
         "--process-wi-timing",
         choices=("this-run", "next-run"),
-        help="process-wi実行中のAWIを今回（this-run）か次回（next-run）へ渡す指定。省略時は次回扱いと通知する。",
+        help=(
+            "process-wiとprocess-loop --onceの単回実行で、AWIを実行の対象へ加える（this-run）か、"
+            "キューに残す（next-run）かの指定。単回実行で省略するとnext-runとして通知する。"
+            "常駐のprocess-loopには対象の区切りが無いため指定せず投入する（指定は警告して無視する）。"
+        ),
     )
     _arguments.add_target_repo_arg(
         add,

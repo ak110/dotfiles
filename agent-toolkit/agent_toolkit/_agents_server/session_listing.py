@@ -7,6 +7,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     context_usage,
+    delegation_ownership,
     result_projection,
     retained_results,
     shared_layout,
@@ -19,7 +20,7 @@ _RIGHT_SEPARATOR = " · "
 
 
 def list_groups(
-    *, human: bool, root_session_id: str | None, include_terminated: bool
+    *, human: bool, root_session_id: str | None, include_terminated: bool, logical_owner: str | None = None
 ) -> list[tuple[str, list[dict[str, Any]]]]:
     living_roots = session_activity.living_root_session_ids() if human else frozenset()
     root_ids = (
@@ -28,12 +29,28 @@ def list_groups(
         else ([root_session_id] if root_session_id else [])
     )
     groups = [(root_id, load_sessions(root_id)) for root_id in root_ids]
+    if not human and logical_owner is not None:
+        groups = _list_logical_children(logical_owner, root_session_id, groups)
     if not include_terminated:
         groups = [
             (root_id, [s for s in sessions if s.get("status") == "running" or s.get("result_available") is True])
             for root_id, sessions in groups
         ]
     return [(root_id, sessions) for root_id, sessions in groups if sessions or root_id in living_roots]
+
+
+def _list_logical_children(
+    owner: str, root: str | None, groups: list[tuple[str, list[dict[str, Any]]]]
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    outgoing = {grant.session_id for grant in delegation_ownership.physical_children(owner) if grant.owner != owner}
+    sessions = {row["session_id"]: row for _, group in groups for row in group if row["session_id"] not in outgoing}
+    sources: dict[str, set[str]] = {}
+    for transfer in delegation_ownership.children(owner):
+        if transfer.source_root != root:
+            sources.setdefault(transfer.source_root, set()).add(transfer.session_id)
+    for source, targets in sources.items():
+        sessions.update((item["session_id"], item) for item in load_sessions(source) if item["session_id"] in targets)
+    return [(root or owner, sorted(sessions.values(), key=lambda item: str(item.get("started_at", ""))))]
 
 
 def tree_rows(

@@ -22,7 +22,7 @@ reuse・reedit・amendのno-edit・fixup・squashと、ファイルや実行位�
 Claude Codeのメインが調査を`Agent`ツールで委譲し、待機の定期再確認を委譲先の起動後に装着した事象をユーザーが何度も指摘した。
 条文はセッション開始時の文脈にあったが、ツールを選ぶ時点と起動の直前に読まれる文面に手掛かりが無かった。
 そこで、選択の時点の語彙と起動直前の文面へ手掛かりを置き、hookは使わない。
-`agent-toolkit/skills/delegate/SKILL.md`「実行手段」は比べる相手として`Agent`ツールの名前を含める。
+`agent-toolkit/skills/delegate/references/delegation-launch.md`「実行手段」は比べる相手として`Agent`ツールの名前を含める。
 `agents_server`のサーバー`instructions`は本サーバーを標準とすることを示す。
 `start`の公開説明は、`CronCreate`を使える実行主体が最初の呼び出しの前に定期再確認を装着することを示す。
 Claude Codeはツールを遅延読み込みし、スキーマを取得する最初の呼び出しの直前に`start`の説明を読む。

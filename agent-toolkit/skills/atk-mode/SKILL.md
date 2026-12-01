@@ -158,7 +158,6 @@ agent-toolkitの文書は次の語をこの意味で使う。
 - **レーン**: process-wiで処理対象を割り当てる単位。
   専用のbranchとworktreeを持ち、レーン担当が計画から統合までを担う（process-wi）。
 - **選定工程・レーン工程・公開工程**: process-wiの3つの工程（process-wi、publish-changes）。
-- **即時対応**: 処理中に見つけた不良を、影響に応じてその場で直すか正式な改善WIにするかを決めて行うこと（process-wi）。
 - **画面差分**: エンドユーザーが操作する画面の追加・変更。
   ユーザビリティレビューの対象になる（exec-review）。
 - **セッション記録**: Claude Code・Codexの会話の記録ファイル（review-session）。

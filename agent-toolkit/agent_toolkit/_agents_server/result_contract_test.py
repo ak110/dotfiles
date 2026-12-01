@@ -588,7 +588,7 @@ def _role_session(name: str, **fields: Any) -> state.SessionState:
 
 
 def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
-    session = _role_session("session-termination.subagent.md")
+    session = _role_session("publication.subagent.md")
     document = task_documents.launched_task_document(session.prompt)
     assert document is not None
     output = document.read_text(encoding="utf-8").split("\n## 出力\n", maxsplit=1)[1]
@@ -608,7 +608,7 @@ def test_publication_role_accepts_ci_correction_and_success_examples() -> None:
         ("add-wi.subagent.md", "待機中: 01a1d000", True),
         ("add-wi.subagent.md", "結果: 調査済み\n続行できない区分: owner_input\n続行できない理由: 対象の確定が必要", True),
         (
-            "session-termination.subagent.md",
+            "publication.subagent.md",
             "続行できない区分: external_wait\n続行できない理由: CIの照会に必要なサービスの復旧待ち\nCIの結果: 未判定",
             True,
         ),
@@ -713,7 +713,7 @@ async def test_role_free_text_recovery_preserves_effort_once(
         ("exec.subagent.md", "状態: unfinished", False),
         ("exec.subagent.md", "状態: completed extra", False),
         ("add-wi.subagent.md", "状態: drafted", True),
-        ("session-termination.subagent.md", "状態: incomplete", False),
+        ("publication.subagent.md", "状態: incomplete", False),
     ],
 )
 def test_role_state_values_match_declaration(role, value, valid):

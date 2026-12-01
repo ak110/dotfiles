@@ -4,7 +4,10 @@ from agent_toolkit._common.process_loop_session import (
     claim_process_loop_session,
     is_identified_process_loop_session,
     is_process_loop_session,
+    prepare_rotation_launch,
+    rotation_predecessors,
 )
+from agent_toolkit._common.state_paths import state_dir
 
 
 @pytest.mark.parametrize(
@@ -74,3 +77,14 @@ def test_identified_requires_passed_or_claimed_id() -> None:
     assert is_process_loop_session("any", environ)
     assert not is_identified_process_loop_session("any", environ)
     assert is_identified_process_loop_session("parent", {**environ, "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "parent"})
+
+
+def test_rotation_lineage_is_bound_to_the_first_session_start() -> None:
+    env = {**_CLAIM, "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM": "launch-2"}
+    prepare_rotation_launch(env, "predecessor")
+    claim_process_loop_session("successor", env)
+    claim_process_loop_session("nested", env)
+
+    assert rotation_predecessors("successor", state_root=state_dir()) == {"predecessor"}
+    assert not rotation_predecessors("nested")
+    assert not rotation_predecessors("../successor")

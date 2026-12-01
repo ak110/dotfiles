@@ -6,6 +6,7 @@ import typing
 
 import pytest
 import yaml
+from agent_toolkit._atk import lane_records
 from agent_toolkit._testing.selection_check_support import (
     _awi,
     _dispatch,
@@ -342,9 +343,81 @@ def test_new_addition_counts_only_unfinished_lanes_after_transfer(
         assert lanes == ["lane-01", "lane-02"]
 
 
-@pytest.mark.parametrize(
-    "case", ["initial", "integrated", "frozen-plan", "unknown-wi", "same-lane", "unknown-lane", "no-update"]
-)
+@pytest.mark.parametrize("compact", [False, True])
+def test_transfer_preserves_initial_allocation(
+    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, compact: bool
+) -> None:
+    repo, notes = env
+
+    def edit(data: dict[str, typing.Any]) -> None:
+        if compact:
+            data["レーン順序"] = [{"レーン": row["レーン"]} for row in data.pop("レーンの所要時間")]
+            data.pop("見込みの補正", None)
+
+    path = _selection(tmp_path, repo, notes, edit=edit)
+    before = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if compact:
+        assert (
+            _dispatch(
+                str(path), "--transfer-wi", "a.md", "--to-lane", "lane-02", "--output", str(path), "--work-dir", str(repo)
+            )
+            == 0
+        )
+    else:
+        assert _transfer(path, repo, tmp_path, "a.md", "lane-02", {"lane-02": _COST}) == 0
+    after = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert after["初回配分"] == before["初回配分"]
+    assert after["追加WI"] == before["追加WI"]
+    item = next(item for item in after["選定"] if item["WI"] == "a.md")
+    assert item["レーン"] == "lane-02"
+    assert item["移管元レーン"] == ["lane-01"]
+    for lane, expected in (("lane-01", []), ("lane-02", ["a.md", "b.md", "c.md"])):
+        saved = {"selection_file": str(path), "lane": lane, "selection": {"lane_wis": ["古い割当"]}}
+        assert lane_records.selection_state(saved)["lane_wis"] == expected
+
+
+def test_transfer_rejects_wi_frozen_by_git_integration(
+    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, notes = env
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    path = _selection(tmp_path, repo, notes)
+    folder = lane_records.session_directory("test-owner")
+    folder.mkdir(parents=True)
+    record = folder / "lane-01.json"
+    record.write_text(
+        json.dumps(
+            {
+                "session_id": "test-owner",
+                "lane": "lane-01",
+                "record_path": str(record),
+                "selection_file": str(path),
+                "integration": {
+                    "phase": "git-integrated",
+                    "input": {"manifest": {"wis": [{"name": "a.md", "commands": []}]}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = path.read_bytes()
+    assert _transfer(path, repo, tmp_path, "a.md", "lane-02", {"lane-02": _COST}) == 2
+    assert path.read_bytes() == before
+
+
+def test_legacy_transfer_rejects_leaving_an_unfinished_prerequisite(
+    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes = env
+    path = _selection(tmp_path, repo, notes)
+    _awi(notes, "c.md", "`target-2.md`を変える。", dependencies=["b.md"])
+    before = path.read_bytes()
+    assert _transfer(path, repo, tmp_path, "c.md", "lane-03", {"lane-02": _COST, "lane-03": _COST}) == 2
+    assert "未完の先行WI" in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("case", ["integrated", "frozen-plan", "unknown-wi", "same-lane", "unknown-lane", "no-update"])
 def test_transfer_rejects_ineligible_and_keeps_file(
     env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, case: str
 ) -> None:
@@ -358,9 +431,7 @@ def test_transfer_rejects_ineligible_and_keeps_file(
 
     path = _selection(tmp_path, repo, notes, edit=edit)
     before = path.read_bytes()
-    wi, lane = {"initial": ("a.md", "lane-02"), "unknown-wi": ("zzz.md", "lane-02"), "same-lane": ("c.md", "lane-02")}.get(
-        case, ("c.md", "lane-03")
-    )
+    wi, lane = {"unknown-wi": ("zzz.md", "lane-02"), "same-lane": ("c.md", "lane-02")}.get(case, ("c.md", "lane-03"))
     if case == "unknown-lane":
         lane = "lane-99"
     updates = {} if case == "no-update" else {"lane-02": _COST, lane: _COST}

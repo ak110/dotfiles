@@ -63,6 +63,7 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk wi process-loop instruct-cancel",
         "atk wi process-loop resume",
         "atk wi process-loop resume-cancel",
+        "atk wi process-loop rotate",
         "atk wi-processing-lists checkout",
         "atk wi-processing-lists commit",
         "atk config set",
@@ -99,6 +100,8 @@ VALUE_OUTPUT_COMMANDS = frozenset(
         "atk lane delete",
         "atk lane integrate",
         "atk lane recover",
+        "atk trial-worktree create",
+        "atk trial-worktree finish",
     }
 )
 """値出力型のリーフサブコマンド。標準出力の値と構造化データを結果通知とする。"""

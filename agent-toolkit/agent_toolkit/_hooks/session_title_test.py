@@ -86,6 +86,7 @@ def test_plan_writes_update_automatic_title(
     session = "plan-title"
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ONCE", raising=False)
     if loop:
         monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
         monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
@@ -114,7 +115,7 @@ def test_plan_writes_update_automatic_title(
             assert not output or "sessionTitle" not in json.loads(output)["hookSpecificOutput"]
             continue
         current = json.loads(output)["hookSpecificOutput"]["sessionTitle"]
-        assert current == ("process-wi all-repos" if loop else "process-wi " + name.split("_", 1)[1].removesuffix(".md"))
+        assert current == ("process-loop" if loop else "process-wi " + name.split("_", 1)[1].removesuffix(".md"))
     user_prompt_submit.main(json.dumps({"session_id": session, "prompt": "続ける", "session_title": "手動名"}))
     output = capsys.readouterr().out
     assert not output or "sessionTitle" not in json.loads(output)["hookSpecificOutput"]
@@ -144,16 +145,29 @@ def _hook_title(session: str, current: str, capsys: pytest.CaptureFixture[str]) 
     return json.loads(output)["hookSpecificOutput"].get("sessionTitle")
 
 
-@pytest.mark.parametrize("route", ["explicit", "process-loop"])
-def test_all_repos_title_stays_across_plan_switches(
-    route: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("route", "expected"),
+    [
+        ("explicit", "process-wi all-repos"),
+        ("process-loop", "process-loop"),
+        ("process-loop-once", "process-loop --once"),
+    ],
+)
+def test_orchestrator_title_stays_across_plan_switches(
+    route: str,
+    expected: str,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     session = "all-repos-title"
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", raising=False)
-    if route == "process-loop":
+    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ONCE", raising=False)
+    if route.startswith("process-loop"):
         monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
         monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
+        monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ONCE", "1" if route == "process-loop-once" else "0")
     arguments = "all-repos" if route == "explicit" else ""
     posttooluse.main(
         json.dumps(
@@ -167,13 +181,13 @@ def test_all_repos_title_stays_across_plan_switches(
     )
     capsys.readouterr()
     current = _hook_title(session, "", capsys)
-    assert current == "process-wi all-repos"
+    assert current == expected
     for name in ("31-1000_pyfltr.md", "31-1001_lc.md"):
         _write_plan(session, tmp_path, name)
         capsys.readouterr()
 
         assert _hook_title(session, current, capsys) is None
-    if route == "process-loop":
+    if route != "explicit":
         posttooluse.main(
             json.dumps(
                 {
