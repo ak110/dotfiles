@@ -48,7 +48,7 @@ def _connection_launch(
     _atk_config.save_mutable_settings(
         {
             "claude_payg_env": "ANTHROPIC_API_KEY=selected-test-key\nANTHROPIC_BASE_URL=https://api.example.test\n",
-            "payg_weekly_budget_usd": "unlimited" if "payg" in order else "0",
+            "claude_payg_weekly_budget_usd": "unlimited" if "payg" in order else "0",
         }
     )
     if order == "payg":
@@ -82,7 +82,8 @@ def _configure_codex_orchestrator(monkeypatch: pytest.MonkeyPatch, tmp_path: pat
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_FAST_MODEL", "codex:gpt-6-luna/medium")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "my-credits" if "credits" in order else "")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "my-payg" if "payg" in order else "unused-payg")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited" if "payg" in order else "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited" if "payg" in order else "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited" if "payg" in order else "0")
     return {**os.environ, "CODEX_HOME": str(codex_home)}
 
 

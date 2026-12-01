@@ -95,7 +95,8 @@ def test_cli_descendants_receive_only_configured_empty_keys(
 @pytest.mark.parametrize("content", ["# empty\n", "invalid", "ANTHROPIC_API_KEY=\n", "ANTHROPIC_API_KEY=key\n"])
 def test_api_only_has_no_implicit_authentication(monkeypatch: pytest.MonkeyPatch, role: str, content: str) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", content)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", raising=False)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "parent-api")
@@ -112,7 +113,8 @@ def test_subscription_with_disallowed_payg_reaches_cli_isolated(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-key")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", raising=False)
     monkeypatch.setattr(orchestrator, "_probe_model", lambda *_args, **_kwargs: "model")
     observed: list[dict[str, str]] = []

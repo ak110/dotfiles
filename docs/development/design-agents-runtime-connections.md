@@ -33,7 +33,7 @@ Claude SDKの初期化応答がMCP接続失敗を示す場合、新規起動・�
 `test_mcp_reconnect_is_once_per_new_and_resumed_process`と`test_slow_mcp_recovery_keeps_start_budget_and_updates_show`を実行する。
 このテストはテストダブルによる契約の検証であり、実Claude CLIと外部MCPサーバーの接続障害は再現していない。
 
-Codexの接続先は、役割別の固定接続順、`payg_weekly_budget_usd`、および種別ごとのprovider IDから決める。
+Codexの接続先は、役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDから決める。
 委譲先は待機対象外のサブスク利用上限とAPIの不受理で、状態互換性を確認して使用順の次の候補へ同じ会話を移す。
 統括担当は会話の中で切り替えない。
 `codex_credits_provider`・`codex_payg_provider`のどちらも設定しない場合はCodex通常設定に従い代替試行しない。

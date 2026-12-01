@@ -1,7 +1,7 @@
 """Claude会話の役割と利用可能な認証から、接続候補と隔離した環境を決める。  pyfltr: allow-comment
 
 接続はサブスクリプション（`subscription`）、有限のAPIクレジット（`credits`）、従量課金API（`payg`）の3種別で、
-認証を共有設定の種別別env項目、従量課金の許可と週次上限を`payg_weekly_budget_usd`が持つ。
+認証を共有設定の種別別env項目、従量課金の許可と週次上限を`claude_payg_weekly_budget_usd`が持つ。
 使用順は役割別の固定規約（委譲先は`credits,subscription[,payg]`、統括は`subscription[,payg]`。
 週次枠が90%以上にひっ迫時は統括で`payg`を先頭にする）。
 認証を設定していない環境は、親環境と通常の認証解決を引き継ぐ`inherit`接続だけを使う。
@@ -58,7 +58,7 @@ class Candidates:
             raise ValueError(
                 f"Claude接続候補がありません。{reasons}。"
                 "`claude auth login`または`atk config set claude_credits_env` / `claude_payg_env`と"
-                "`payg_weekly_budget_usd`を確認する"
+                "`claude_payg_weekly_budget_usd`を確認する"
             )
         return self.connections[0]
 
@@ -112,7 +112,7 @@ def candidates(role: str, *, env: Mapping[str, str] | None = None, cli: bool = F
         if warning and kind in order:
             warnings.append(warning)
     if "payg" in api_files and "payg" not in order:
-        budget = payg_budget_status()
+        budget = payg_budget_status("claude")
         if budget.budget_usd is not None and budget.budget_usd > 0:
             diagnostics.append(
                 f"payg: 今週の推定使用額(${budget.used_usd:.2f})が上限(${budget.budget_usd:.2f})に達しているため除外"

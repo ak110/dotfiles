@@ -37,7 +37,8 @@ MODEL_ORDER_POLICY = (
 def allowed_temporary_key(key: str) -> bool:
     return key in {
         *config_settings.MODEL_DEFAULTS,
-        "payg_weekly_budget_usd",
+        "claude_payg_weekly_budget_usd",
+        "codex_payg_weekly_budget_usd",
         "claude_worker_quota_guard",
         "claude_code_mode",
         "codex_fast_mode",
@@ -409,7 +410,8 @@ def dispatch(
                 for key in affected:
                     print(f"  対象: {key}")
             print(f"一時指定の期限: {temporary['until'] or '明示解除まで'}")
-            for key, value in sorted(temporary["values"].items()):
+            order = {key: index for index, key in enumerate(config_settings.MUTABLE_KEY_DEFAULTS)}
+            for key, value in sorted(temporary["values"].items(), key=lambda item: order.get(item[0], len(order))):
                 status = "適用期間内" if key in effective else "期限切れ"
                 print(f"{key}: {value}（{status}）")
         else:
@@ -429,11 +431,15 @@ def dispatch(
     reset_advice = claude_manual_reset_advice(
         claude_rights, display_windows(visible_windows), enabled=resolve("claude_auto_reset") == "true", now=time.time()
     )
-    budget = payg_budget.check_payg_budget(
-        resolve("payg_weekly_budget_usd"),
-        codex_payg_provider=resolve("codex_payg_provider"),
-        include_usage_when_disabled=True,
-    )
+    budgets = [
+        payg_budget.check_payg_budget(
+            engine,
+            resolve(payg_budget.budget_setting_key(engine)),
+            codex_payg_provider=resolve("codex_payg_provider"),
+            include_usage_when_disabled=True,
+        )
+        for engine in payg_budget.ENGINES
+    ]
     if not args.json:
         print(MODEL_ORDER_POLICY)
         for engine in ("claude", "codex"):
@@ -443,16 +449,18 @@ def dispatch(
             settings.get("refresh_failures", []) if settings.get("refresh_context") == usage_settings.context_id() else []
         )
         _quota_report(observed, visible_windows, failures)
-        if budget.unlimited:
-            print(f"従量課金 週次予算: 無制限（今週の推定使用額=${budget.used_usd:.2f}）")
-        elif budget.budget_usd is not None and budget.budget_usd > 0:
-            remaining = budget.remaining_usd or 0.0
-            print(
-                f"従量課金 週次予算: 上限=${budget.budget_usd:.2f}、今週の推定使用額=${budget.used_usd:.2f}、"
-                f"残額=${remaining:.2f}（月曜0:00 JST起点）"
-            )
-        else:
-            print("従量課金 週次予算: 禁止（0）")
+        for budget in budgets:
+            label = f"{budget.engine.capitalize()} 従量課金 週次予算"
+            if budget.unlimited:
+                print(f"{label}: 無制限（今週の推定使用額=${budget.used_usd:.2f}）")
+            elif budget.budget_usd is not None and budget.budget_usd > 0:
+                remaining = budget.remaining_usd or 0.0
+                print(
+                    f"{label}: 上限=${budget.budget_usd:.2f}、今週の推定使用額=${budget.used_usd:.2f}、"
+                    f"残額=${remaining:.2f}（月曜0:00 JST起点）"
+                )
+            else:
+                print(f"{label}: 禁止（0）")
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
@@ -504,7 +512,7 @@ def dispatch(
                 "refresh_failures": settings.get("refresh_failures", []),
                 "running_sessions": running,
                 "application_boundary": "稼働中のturnは終了させず、次の新規起動・継続境界で実効候補を適用",
-                "payg_budget": budget.to_json(),
+                "payg_budget": {budget.engine: budget.to_json() for budget in budgets},
                 "claude_worker_quota_guard": resolve("claude_worker_quota_guard") == "true",
                 "claude_reset_inventory": claude_rights,
                 "claude_reset_advice": reset_advice,

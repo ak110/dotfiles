@@ -24,7 +24,7 @@ def _configure(
     payg_budget: str = "0",
     subscription: bool = True,
 ) -> None:
-    updates: dict[str, str] = {"payg_weekly_budget_usd": payg_budget}
+    updates: dict[str, str] = {"claude_payg_weekly_budget_usd": payg_budget}
     if credits_env:
         updates["claude_credits_env"] = credits_env
     if payg_env:
@@ -61,7 +61,9 @@ def test_candidates_skip_unconfigured_kinds(
         subscription="subscription" in available,
     )
     if available == {"subscription"}:
-        config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=unused-payg\n", "payg_weekly_budget_usd": "0"})
+        config.save_mutable_settings(
+            {"claude_payg_env": "ANTHROPIC_API_KEY=unused-payg\n", "claude_payg_weekly_budget_usd": "0"}
+        )
     choices = connection.candidates(role)
     expected = orchestrator_expected if role == "orchestrator" else delegate_expected
     assert [item.kind for item in choices.connections] == expected
@@ -78,7 +80,7 @@ def test_payg_is_used_only_when_budget_allows(monkeypatch: pytest.MonkeyPatch, r
     assert not choices.connections
     with pytest.raises(ValueError, match="Claude接続候補がありません"):
         choices.require_first()
-    with pytest.raises(ValueError, match="payg_weekly_budget_usd"):
+    with pytest.raises(ValueError, match="claude_payg_weekly_budget_usd"):
         choices.require_first()
 
 

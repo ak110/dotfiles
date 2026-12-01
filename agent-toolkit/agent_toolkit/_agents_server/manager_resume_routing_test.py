@@ -115,7 +115,8 @@ async def test_single_api_connection_keeps_usage_limit_wait(
 ) -> None:
     """API認証だけを持つ会話は残高不足の解除を待ち、接続先を変えない。"""
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_CLAUDE_{kind.upper()}_ENV", "ANTHROPIC_API_KEY=test-api-key\n")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     # 起動時に保持したOAuthも除き、他の試験でprepareした接続値を持ち越さない。
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)

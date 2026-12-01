@@ -11,7 +11,7 @@ Claudeの認証、Codexの認証の所在、従量課金の週次上限は、`at
 設定画面では、ローカルの共有設定を「全ホスト共通」で編集する。
 共有先が一致しないホストの値は「設定対象ホスト」で選んだホストの欄で編集する。
 
-同じprivate-notesを同期する環境では、従量課金の週次上限（`payg_weekly_budget_usd`）、利用上限の待機方針、Codexのprovider ID（`codex_credits_provider`・`codex_payg_provider`）を共有する。
+同じprivate-notesを同期する環境では、従量課金の製品ごとの週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）、利用上限の待機方針、Codexのprovider ID（`codex_credits_provider`・`codex_payg_provider`）を共有する。
 provider IDの定義と認証は各端末の`config.toml`と環境変数に置き、共有しない。
 共有したIDがある端末の`config.toml`に無い場合は、「設定」に端末名・キーとともに警告が出る。
 共有設定ファイルの場所は`atk config show`の標準エラーで確認できる。
@@ -34,16 +34,16 @@ Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意す
 | --- | --- | --- |
 | `codex_credits_provider`・`codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義したprovider ID（`openai`も指定できる） | 空 |
 | `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（KEY=VALUE） | 空 |
-| `payg_weekly_budget_usd` | 従量課金APIの週次上限（USD。`0`で禁止、数値で週次上限、`unlimited`で無制限） | `0` |
+| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で週次上限、`unlimited`で無制限）。それぞれの製品の使用額だけと比べる | `0` |
 
 接続の使用順は役割別の固定規約とする（認証を設定していない種別は自動で除く）。
 
-- 委譲先: `credits` → `subscription` →（`payg_weekly_budget_usd`の予算内なら）`payg`。
+- 委譲先: `credits` → `subscription` →（その製品の週次上限の予算内なら）`payg`。
 - 統括担当: `subscription` →（Codexのみ）`credits` →（予算内なら）`payg`。
   ただし週次枠の使用率が90%以上にひっ迫している間は`payg`を先頭にする。
 
-従量課金は`payg_weekly_budget_usd`へ正の数値または`unlimited`を設定した環境だけで使う。
-今週（月曜0:00 JST起点）の推定使用額が上限に達すると、新規の`payg`起動とフォールバックを自動で抑止する。
+従量課金は、その製品の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）へ正の数値または`unlimited`を設定した環境だけで使う。
+その製品の今週（月曜0:00 JST起点）の推定使用額が上限に達すると、新規の`payg`起動とフォールバックを自動で抑止する。
 
 - エンジンごとのAPI接続のキーをどちらも設定していない場合は、親の環境変数と通常の認証（ClaudeはAPIキー・Bedrock・Vertexなど、Codexは`config.toml`の通常設定）をそのまま使い、別の接続へ切り替えない。
   API接続のキーは、Claudeでは`claude_credits_env`・`claude_payg_env`、Codexでは`codex_credits_provider`・`codex_payg_provider`である。
@@ -89,10 +89,11 @@ Codexの会話は移った接続を使い続け、新しい会話だけを使用
 
 ### 緊急時だけ従量課金を許可する
 
-通常は`payg_weekly_budget_usd=0`（または仕事環境の上限額）を使い、緊急に追加支出が必要なときだけ一時指定で上限を緩める。
+通常は製品ごとの週次上限を`0`（または仕事環境の上限額）にし、緊急に追加支出が必要なときだけ一時指定で上限を緩める。
 
 ```sh
-atk config temporary set payg_weekly_budget_usd unlimited
+atk config temporary set claude_payg_weekly_budget_usd unlimited
+atk config temporary set codex_payg_weekly_budget_usd unlimited
 atk config temporary set claude_usage_limit_wait never
 atk config temporary set codex_usage_limit_wait never
 atk config temporary show
