@@ -465,7 +465,8 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
         result.handoffs[session] = info.launch_info.created_at
     role = _role(info)
     inputs = task_documents.task_prompt_inputs(info.launch_info.prompt)
-    if role == "session-termination":
+    # 旧名は改名前に起動した公開担当の記録を読むために受ける。  # pyfltr: allow-comment
+    if role in {"publication", "session-termination"}:
         _publication_result(result, info, terminal, scan.now)
         if terminal:
             _read_deferred_observations(result, info, inputs, scan.by_wi)

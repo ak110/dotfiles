@@ -33,24 +33,24 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
 - 実行レビューは、実装を担当していない独立した担当が行う。
 - 人間由来の変更で不採用とする範囲がある場合は、ユーザーの確認を得てから終える。
 - 処理対象のWIは手順1で固定する。
-  途中の追加は、ユーザーの明示の追加と、即時対応で今回追加と判定した正式改善AWIに限る。
+  単回実行であり、途中の追加はユーザーの明示の追加に限り、他の新着と処理中に保存したWIはキューに残す。
   回答済みUWIからwrite-planの「詳細化」で作ったAWIも加えてよい。
 - 同じ対象worktreeに属する全ての項目を1件の実行レビューにまとめ、異なる対象worktreeの項目を同じ計画や実行レビューに混ぜない。
 
 ## 見つけた既存不良の扱い
 
-即時対応（`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」）に従う。
-直接修正の担当・基点・時機は同書「レーンの変更範囲へ加える修正の認可」に従い、統合後の独立した修正は統合先の担当が現行のHEADで行う。
+`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」に従う。
+直接修正の担当・基点は同節の手順4に従い、統合後の独立した修正は統合先の担当が現行のHEADで行う。
 
 1. 実行レビューから返された差分外の既存不良は、exec-reviewの「返却に含まれる既存不良の受領」に従い、役割`add-wi`の専念型の投入担当へ渡す。
-   対処の時機は「即時対応」で判定し、今回追加とした正式改善AWIは既存の対応表へ加え、同じworktreeで凍結済みの計画を保って追加の計画・実装・独立文脈レビューへ進む。
+   同じ実行へ加えるとユーザーが明示した正式改善AWIは既存の対応表へ加え、同じworktreeで凍結済みの計画を保って追加の計画・実装・独立文脈レビューへ進む。
    保存済みの返却と計画・WIの原本を読み、実行全体の終了前に処置を検収する。
-   元のレビューの収束やAWIの保存だけを是正の完了とせず、共通の先送り条件に当たる場合は事実・残作業・再開条件を保つ。
+   元のレビューの収束やAWIの保存だけを是正の完了とせず、キューに残す正式対応は事実・残作業・再開条件を本文に保つ。
 2. 公開工程（手順8）の開始前に見つけた不良は、観測した事象、進行への影響、直接修正する範囲を確かめる。
    必要な修正の後、観測結果、差分、検証結果、未完了の正式対応を`add-wi`の役割文書（委譲元向け）の要求として渡し、`source: process-wi`のAWIとして保存する。
-3. 今回の作業で混入させた不良と、初期選定した要求に属する類似箇所は、元の要求の範囲で是正する（独立した改善の追加は即時対応の対処時機の判定を経る）。
-4. 公開工程の開始後に見つけた不良も、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「対象外の不良と是正要求」に従い、公開を妨げる不良の修正と次のセッションの停止・遮断へ即時に対応する。
-   独立した不良は即時対応で正式対応の時機を判定して委譲し、追加統合後の再公開は`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」に従う。
+3. この作業で混入させた不良と、初期選定した要求に属する類似箇所は、元の要求の範囲で是正する（独立した改善はWIとして保存する）。
+4. 公開工程の開始後に見つけた不良も同節に従い、公開を妨げる不良と次のセッションを停止・遮断する不良をその場で直す。
+   独立した不良の正式対応はWIとして保存し、追加統合後の再公開は`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」に従う。
 
 ## 実行順
 
@@ -60,7 +60,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
 1. 取得と対応表:
    - 処理可能なWI（processable）の一覧と各WIの本文を取得する。
      初回の一覧に`--snapshot-output <開始時集合JSONの絶対パス>`を付ける。
-     選定側の随時の確認と30分ごとの点検は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従い、同じ開始時の集合を保つ。
+     開始時の集合と新着の確認は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」の単回実行の扱いに従い、同じ開始時の集合を保つ。
    - `atk wi show --pull --all --type=uwi --answered=yes --status=processable --target-repo=<対象リポジトリの絶対パス> --target-branch=auto`で回答済みのUWIの本文も取得する。
      `source: run-skill`のUWIも対象にし、扱いは`agent-toolkit:process-wi/references/process-wi-selection.md`「処理対象の決定」に従う。
      回答済みのUWIは実装前にmanage-wiの「回答済みUWIの取り込み」に従って終えるか処理対象へ加える。
@@ -76,7 +76,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
    - 初回の`atk wi start-processing <ファイル名>... --target-repo=<対応worktreeの絶対パス>`には、対応表のうち開始前に`inbox`だった全件をworktreeごとに渡し、処理開始済みの項目は重ねて遷移させない。
      中断した実行を再開する場合と、回答済みUWIや依存の解消・`unhold`で`inbox`へ戻った元の項目を加える場合も、作業の再開前に`atk wi show --pull`で対応表の全件の状態を照会し、`inbox`の項目を同じ操作で`processing`へ移す。
      途中で失敗した場合は、CLIの診断と残った状態を同じ対応表に記録し、未完了の工程から再開する。
-   - ユーザーの明示の追加、「見つけた既存不良の扱い」で今回追加とした正式改善AWI、回答済みUWIから作ったAWIは対応表へ反映して比較の基準を更新する。
+   - ユーザーの明示の追加、回答済みUWIから作ったAWIは対応表へ反映して比較の基準を更新する。
      集合の固定後の追加は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」の基準で扱う。
 2. `atk wi`の`adopt`や`reject`に`--commit`を渡す場合は`--target-repo`に対象worktreeの絶対パスを、それ以外の操作では保存された`target_repo`を使う。
    Gitの起点の比較、実装、検証、commit、レビューには対応表のworktreeと開始時のHEADを使い、別のworktreeや複製元のHEADで代用しない。

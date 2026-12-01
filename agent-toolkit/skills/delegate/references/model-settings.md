@@ -24,7 +24,7 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
 
 | `model_type` | 対応する工程・役割 |
 | --- | --- |
-| `execute` | WI選定、レーン分け、計画、実装と修正（割り当て済みの範囲なら自由本文の`delegate`も可）、原因分析、観点選定、候補判定、結論の統合。`exec`・`add-wi`・`copilot-review-audit`・`defect-investigation`・`lane-integration`・`session-termination` |
+| `execute` | WI選定、レーン分け、計画、実装と修正（割り当て済みの範囲なら自由本文の`delegate`も可）、原因分析、観点選定、候補判定、結論の統合。`exec`・`add-wi`・`copilot-review-audit`・`defect-investigation`・`lane-integration`・`publication` |
 | `chores` | 定型の追随作業、中規模の読み取り・要約・走査。`refine-prompt`の省略時 |
 | `chores_fast` | 定型走査、軽微な作業、コマンド実行。自由本文の`explore`・`shell`の省略時 |
 | `review` | 実行レビュー、ユーザビリティレビュー、投入前レビュー。`exec-review`・`usability-review`・`wi-draft-review` |

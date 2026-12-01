@@ -51,7 +51,7 @@
 - 返却の`達成`行の根拠を受領確認する前と、判定行の形式を確かめる時は、`agent-toolkit:exec-review/references/review-record.md`を読む。
 - 完成条件証拠の検収時に、計画や委譲プロンプトから複数のWI名を取得する場合は、manage-wiの状態と依存の形式に従う。
 - 差分外の不良を受領して対処時機を決める前は、delegateの「受領後の扱い」に従う。
-- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`を読む。
+- process-wi中に差分外の既存不良や正式改善AWIを受領した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」を読む。
 
 ほかに次を守る。
 

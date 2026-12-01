@@ -298,6 +298,8 @@ HELP["atk wi add"]["description"] += (
     "scopeは補わないので、起動時と同じ範囲を指定する。"
     "\n保留での保存: --holdはAWIをholdへ保存し、inboxを経ずに自動処理の対象から外す。"
     "`atk wi unhold`でinboxへ戻す。UWI・--batch・--process-wi-timingとの併用は拒否する。"
+    "\n単回実行の対象: --process-wi-timingはprocess-wiとprocess-loop --onceの単回実行で、AWIを実行の対象へ加える（this-run）か"
+    "キューに残す（next-run）かを指定する。常駐のprocess-loopには対象の区切りが無いため指定せず投入し、指定は警告して無視する。"
 )
 HELP["atk worktree-stash save"]["description"] += (
     "\nGC保護: 作成した退避はworktreeとラベルごとの共有refでも保護し、その成立後に今回の共有stashだけを取り除く。"

@@ -127,7 +127,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
     if args.batch and args.hold:
         args.subparser.error(
             "--holdは--batchと併用できません。--batchは保存状態をinboxへ揃えて取り込むため、--holdを外すとinboxに入ります。"
-            "保留のまま保存する新規AWIは、巡回（process-wi）の外で、--batchを使わずに通常の投入へ--holdを付けてください。"
+            "保留のまま保存する新規AWIは、--batchを外し、通常の投入へ--holdを付けてください。"
         )
     if args.batch:
         conflicting = [
@@ -158,7 +158,7 @@ def _validate_add_args(args: argparse.Namespace) -> None:
     if args.hold and args.process_wi_timing is not None:
         args.subparser.error(
             "--holdは--process-wi-timingと併用できません。"
-            "巡回の時機を指定する項目は--holdを外して投入し、保留が要る項目は巡回の外で--holdを付けて投入してください。"
+            "単回実行の対象を指定するなら--holdを外し、保留で保存するなら--process-wi-timingを外してください。"
         )
 
 

@@ -20,15 +20,11 @@ PROCESS_LOOP_GOAL_BODY = (
     "このセッションが統括として担当するagent-toolkit:process-wi all-reposの工程を完遂する"
     "（正当な先送りを結果へ記録した終了を含み、終了後に常駐が行う検収は含まない）"
 )
-"""`atk wi process-loop`が統括セッションへ渡す目的文の本体。
+"""旧版の`atk wi process-loop`が統括セッションへ渡した目的文の本体。  pyfltr: allow-comment
 
-統括自身の担当範囲を主語にし、正当な先送りで終える回と、統括の終了後に常駐が行う検収を区別して示す。
-括弧書きは起動にホストの`/goal`を使っていた時期に字義解釈の誤拒否へ備えて加えたもので、
-セッション記録から過去の統括を判別する`session_records.py`が同じ本文を使うため変えずに保つ。
-工程と終了条件は`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`「結果と終了」が所有する。
-子セッションの目的文は、この本文の後ろへ入口`atk-mode`の起動の文（`skill_modes.entry_launch`）を続ける。
-最初のプロンプトを組み立てる側と、セッション記録から統括を判別する側が同じ値を使う。
-最初のプロンプトは`atk-auto`要素で囲むため、記録側は本文の包含で判定する。
+現在の統括の起動文は`_atk/wi/process_loop_session.py`の`build_process_loop_prompt`が`process-loop`の入口から組み立て、この本文を使わない。
+`session_records.py`などが過去のセッション記録から旧版の統括を判別するために残すので、本文は変えない。
+旧版は最初のプロンプトを`atk-auto`要素で囲んだため、記録側は本文の包含で判定する。
 """
 
 OBSERVATION_RESUME_HEADING = "反映後の観測の再開記録"

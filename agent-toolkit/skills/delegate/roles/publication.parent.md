@@ -1,7 +1,7 @@
 # 公開担当の起動と受領
 
 ```text
-起動対象: session-termination.subagent.md
+起動対象: publication.subagent.md
 ```
 
 公開工程は、検収済みの変更をCIの成功を確かめてからユーザーへ届けるためにある。
@@ -34,8 +34,8 @@
 
 ## 渡す入力
 
-<!-- input-contract:session-termination:start -->
-<!-- 生成元: skills/delegate/roles/session-termination.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->
+<!-- input-contract:publication:start -->
+<!-- 生成元: skills/delegate/roles/publication.subagent.mdのrequired_inputs・optional_inputs。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
 起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
@@ -47,7 +47,7 @@
 - 必須入力名: `bump種別`、`引き継ぎ記録先`
 - 任意入力名: `プロジェクト固有の公開後の操作`、`延期adopt`、`公開対象のadopt済みAWI`
 
-<!-- input-contract:session-termination:end -->
+<!-- input-contract:publication:end -->
 
 既決の公開判断を引き継ぐため、必須入力と該当する任意入力を確定する。
 
@@ -73,7 +73,7 @@
 1. 常駐では統括が対象ごとに公開担当を起動し、他のレーンの実装と統合を並行して続ける。
    手動の単回実行は、計画と既決のbump判断を保ってメインが直接実行することを通常とする。
    公開担当へ委譲するかはdelegateで決める（既決のbumpの判断を引き継ぐ）。
-2. 直接実行では、実行する前に`agent-toolkit:delegate/roles/session-termination.subagent.md`の「入力」から「延期adoptの終了」までと「出力」の公開結果を読み、その手順と読み込みの条件を自分へ適用する。
+2. 直接実行では、実行する前に`agent-toolkit:delegate/roles/publication.subagent.md`の「入力」から「延期adoptの終了」までと「出力」の公開結果を読み、その手順と読み込みの条件を自分へ適用する。
    公開担当と同じ前提・操作・記録で公開するためである。
    同書の公開担当は自分、委譲元への返却は自分の既存の進捗記録への保存として扱い、「出力」の公開結果の項目を残す。
    役割の起動、返却待ち、自分へのメッセージ送信と、本書「受領と検収」の委譲した返却との照合は省き、公開状態と未終了の項目など該当する手順だけを適用する。
@@ -88,7 +88,7 @@
    | 引数 | 値 |
    | --- | --- |
    | `cwd` | 「起動前の前提」手順3で確定した主作業ツリーの絶対パス |
-   | `subagent_md_path` | `session-termination` |
+   | `subagent_md_path` | `publication` |
    | `extra_params` | `## 渡す入力`の名前付き入力 |
 
    起動の結果に返ったsessionの識別子を既存の進捗記録へ残す。
@@ -99,8 +99,8 @@
    再開時は`bump種別`を`bump不要`にし、既存の`引き継ぎ記録先`を渡す。
 4. CIの検収と公開後の操作が終わり、新しいcommitが無ければ起動し直さずに本書「受領と検収」へ進む。
 
-<!-- return-contract:session-termination:start -->
-<!-- 生成元: skills/delegate/roles/session-termination.subagent.md「出力」。手動編集しない。 -->
+<!-- return-contract:publication:start -->
+<!-- 生成元: skills/delegate/roles/publication.subagent.md「出力」。手動編集しない。 -->
 ## 公開担当の返却契約
 
 成功時は次の固有形式のみを返す。
@@ -138,7 +138,7 @@ CI記録: <既存のCI記録の所在>
 CI照会不能（CI定義判定、baseline作成、CI監視の前提不足）や公開後操作の前提不足の場合は、`CI修正待ち`とはせず、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能の受渡し」に従う。
 対象、失敗した操作とその対象、診断結果、確認済みの工程、成功済みの公開後操作、残りの工程、再開位置を記載する。
 1行に収まらない証拠は原本の所在を同じ行内に明記する。
-<!-- return-contract:session-termination:end -->
+<!-- return-contract:publication:end -->
 
 ## 受領と検収
 

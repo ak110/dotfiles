@@ -58,7 +58,7 @@ WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取
 目標から必要な作業を構成する依頼は、通常の対話と、単一リポジトリのprocess-wiへの追加指示で受け付ける。
 通常の対話は既存の作業契約と計画へ、process-wiは選定工程の明示された目標からの実行へつなぐ。
 メインが全体の作業構成・結果の採否・方針転換・完了を所有し、局所の担当が設計・実装、独立した担当が実行レビューを担う。
-通常のキュー処理は初回の対象と配分を保ち、開始後の新着の確認と今回追加の判断はprocess-wiの「即時対応」（開始後に追加されたWIの確認）に従う。
+通常のキュー処理は初回の対象と配分を保ち、開始後の新着は常駐では`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で取り込み、手動の単回実行では明示の追加と目標に必要な作業だけを加える。
 
 要求の登録は、ユーザーが`atk wi add`、`/atk-mode add-awi-by-user`、`/atk-mode implement`、`atk serve`のWI管理画面から行うほか、処理中のエージェントと振り返り（`/atk-mode review-session`）からも投入できる。
 本文の形式と由来はdraft-wi、状態と依存関係はmanage-wiが定める。
@@ -67,7 +67,7 @@ WIでの指定は`agent-toolkit:draft-wi/references/wi-saving.md`「投入と取
 会話中に回答を得た事項はUWIとして重ねて登録せず、回答を得ないまま終わった確認事項はUWIへ引き継ぐ。
 保存の条件、自律モードでの確認の手段、UWIへの切り替えはconfirm-with-userの手段の選択に従う。
 ユーザーは`atk wi answer`か`atk serve`から回答する。
-回答済みの確認UWIは、常駐では今回追加の可否を判定し、手動の単回実行では次回のprocess-wiでメインが取り込む（回答後の状態遷移はmanage-wiが定める）。
+回答済みの確認UWIは、常駐では取り込み契機ごとに選定へ加えるかを判定し、手動の単回実行では後のprocess-wiの選定でメインが取り込む（回答後の状態遷移はmanage-wiが定める）。
 先に同じ対象リポジトリ・同じ起動単位の`atk run-skill`が起動した時も、処理中・終了済みの項目には着手しない。
 `source`が`run-skill`の場合は`scope`のスキルを解決して承認後の手順を使い、解決できなければ入力と診断を保持し、登録・配置を確かめる。
 不具合は`agent-basics:bugfix`で認可内の是正後に再照会し、未解決の影響・試行・再開条件を返す。

@@ -10,7 +10,7 @@
    同じ会話の再開では、取得済みの対象一覧・候補・所有を再利用する。
    初回は各対象の登録元を直接編集せず、「worktreeと資源」で残存登録と稼働中のwriterを調べる。
    同じ対象と系統を使用中なら保留し、空いている対象は固有手順か既存のWorktreeCreateで系統の先端から専用作業ツリーを準備する。
-2. 今回の起動または再開へ引き継いだ未検収のupdate-dotfiles実行がある場合だけ、`agent-toolkit:process-wi/references/process-wi-selection.md`「直前の同期結果の検分」の更新ログの確認を、選定と担当の起動と並行して始める。
+2. この起動または再開へ引き継いだ未検収のupdate-dotfiles実行がある場合だけ、`agent-toolkit:process-wi/references/process-wi-selection.md`「直前の同期結果の検分」の更新ログの確認を、選定と担当の起動と並行して始める。
    対象が複数でも同じ更新の実行の確認は1つにまとめる。
 3. 取り込み契機ごとに、統括が全対象で共通の `atk wi pull` を1回行う。
    その後、対象ごとの一覧では `--pull` の代わりに `--skip-pull` を指定し、同じ取得結果を使う。
@@ -27,7 +27,7 @@
    取得した候補・readiness・対象worktree・対象別の`lane_session_id`を使う。
    計画・実行レビューは対象worktreeごとに分け、開始時のCI点検、監査、UWIも対象ごとに行う。
    公開・CI・リリース・延期adoptは統括の別の流れで、対象ごとに公開担当を起動して行う。
-7. 開始後は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従い、進捗点検と公開単位の検収のたびにレーンの過不足を見直す。
+7. 開始後は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」に従い、進捗点検と公開単位の検収のたびにレーンの過不足を見直す。
    初回・追加・再開とも、process-loopで「後続に使う改善の先行」を選んだ時は、同節で着手できる項目だけを起動・追送する。
    対象ごとに、処理可能で未着手のWIと稼働中のレーンに割り当たっていない`processing`のWIの件数を、`atk agents list`と選定原本で確かめた稼働中のレーンの数と比べる。
    `agent-toolkit:process-wi/references/progress-evidence.md`の点検の証拠で候補を確かめ、空き枠への新規レーン起動と、稼働中のレーンへの未着手・引き継ぎWIの重複しない配送（delegateの「停滞の検知と巻き取り」）に使う。
@@ -50,7 +50,7 @@
 2. 新規と既存の区別には取得した`snapshot_file`（初回の取得と同じ全状態・全種別の識別子の集合）を使い、本文を持つ候補一覧とは別に持つ。
    本人再開時も初回の集合を引き継ぎ、欠落か破損があれば原本を回復する。
    候補は取り込み契機ごとに取得し、追加分を選定原本へ追記する。
-   新着、既存WIの再開、内部依存待ちの追加は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」で判定する。
+   新着、既存WIの再開、内部依存待ちの追加は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で判定する。
    常駐では処理済みの対象も含める。
    既存レーンへ加えられる候補を先に扱い、新設にだけレーン数の空きを求める。
 3. 回答済みのUWI、候補の分類、開始時のCI点検は`agent-toolkit:process-wi/references/process-wi-selection.md`を使う。
@@ -72,22 +72,22 @@
 4. 配下のレーン担当の確認事項・担当外の発見・改善点は統括へ届く。
    手動の単回実行では実行全体で1件にまとめる。
    配下の担当は祖先の対話CLIを終える`atk agents-exit-session`を呼ばず、返却と終了観測を統括へ渡す。
-   統括は対象別の結果を確定し、巡回を続ける場合は随時取り込みと並行する公開へ戻る。
-5. 統括は、自分が観測した不良・是正要求・改善点と、配下の担当からの報告へ、即時対応の対処時機の判定（`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「即時対応」）を適用する。
+   統括は対象別の結果を確定し、常駐では随時取り込みと並行する公開へ戻る。
+5. 統括は、自分が観測した不良・是正要求・改善点と、配下の担当からの報告へ`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」を適用する。
    - 受け取った時に処置の根拠と残る前提を検収し、独立した別要求はその時点から起草を進める（投入準備の前倒しは`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」）。
    - 委譲先が不要・担当外とした事象も、統括が根拠と保つべき成果を確かめて処置を決める。
-   - 今回追加とした正式改善AWIは対象の担当へ渡し、保存済みの正式名、選定への追加、担当への追送を確かめる。
-   - 最小の直接修正の担当・基点・時機は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「レーンの変更範囲へ加える修正の認可」で決め、統合済みの対象の独立した修正をレーンへ繰り返し加えない。
+   - 保存したWIは正式名を受け取ってから`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」へ渡し、選定への追加と担当への追送を確かめる。
+   - 最小の直接修正の担当・基点は同節の手順4で決め、統合済みの対象の独立した修正をレーンへ繰り返し加えない。
    - 回避と正式対応AWIだけの報告では、残る工程か次のセッションで同じ停止が起きない根拠を確かめ、根拠が無ければ書き込みを担う配下の担当へ直接の修正を指示して検証結果を受け取る。
 6. 配下の担当を待つ間の進捗点検では、delegateの「成果物側の観測」に従い、活動の有無と、工程の所要・反復の妥当性を分けて判断する。
 
 ## 登録集合
 
 登録集合は、`atk config repos`の`repositories`のうち`process_loop`が有効な項目のローカルworktreeで決まる。
-直接編集は`edit=allow`のリポジトリだけで行い、`awi`・`deny`・未登録は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「レーンの変更範囲へ加える修正の認可」の扱いに従う。
+直接編集は`edit=allow`のリポジトリだけで行い、`awi`・`deny`・未登録は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」手順4の扱いに従う。
 検証OSの選定はprocess-wiの「検証環境」に従い、登録した`platforms`を各担当へ引き継ぐ。
-登録の変更は次回の取得から反映され、処理中の集合は取得時点のまま保たれる。
-開始の判定と更新は巡回のセッションで行い、ランチャー（統括を起動する`atk wi process-loop`）は`resume`で登録された再開の予約を消費して起動する。
+登録の変更は次の取り込み契機の取得から反映され、処理中の集合は取得時点のまま保たれる。
+開始の判定と更新は統括のセッションで行い、ランチャー（統括を起動する`atk wi process-loop`）は`resume`で登録された再開の予約を消費して起動する。
 
 予約なしの異常終了で、完了を報告せずに終えた対象は完了扱いにならず、次の統括は残っているレーンの所有登録、準備済みworktree、WIキューの状態から引き継ぐ。
 統括CLIの終了後は`atk agents list`と実プロセスで配下の生存を確かめ、未統合のレーンとdirtyなworktreeを保った状態でdelegateの「後任の起動と子の回収」に進む。

@@ -47,7 +47,8 @@ description: >
   担当からの返却の受領と検収の条件は`agent-toolkit:process-wi/references/lane-receipt.md`にある。
 - レーン担当として計画・実装・実行レビュー・統合準備を進める時は`agent-toolkit:process-wi/references/process-wi-execution.md`に従う。
   統合の引数、manifest、計画の最終化、AWIの終了は`agent-toolkit:process-wi/references/lane-integration-format.md`にある。
-- 不良・是正要求・改善を観測か受領した時、ユーザーが時機として「即時対応」と指示した時、30分ごとの点検と公開工程の開始前は、`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`で即時対応を判定する。
+- 不良・是正要求・改善を観測か受領した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で、その場で直すかWIとして保存して選定へ渡すかを決める。
+- 常駐の取り込み契機（起動・再開、枠の空き、新着の通知、30分点検、公開単位の検収、保存済みWIの受領）では、`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で新着・未着手のWIを判定する。
 - 処理対象WIを加える時、必須是正レーンを足す時、同一主題の追加指示を受けた時、上流へ投入する時は`agent-toolkit:process-wi/references/process-wi-additions.md`に従う。
 - 修正commitが必要なCI失敗か全体検証の失敗を扱う時は`agent-toolkit:process-wi/references/process-wi-ci-fix.md`に従う。
 - 公開工程を始める時は`agent-toolkit:process-wi/references/process-wi-publishing.md`に従う。
@@ -63,15 +64,15 @@ WIから受入までの工程の責務と受け渡しを確かめたい時は、
 
 ## 用語
 
-atk-modeの用語（レーン、選定工程・レーン工程・公開工程、即時対応、処理対象WI一覧、レビュー指摘管理表）に加え、この作業では次の語を使う。
+atk-modeの用語（レーン、選定工程・レーン工程・公開工程、処理対象WI一覧、レビュー指摘管理表）に加え、この作業では次の語を使う。
 
 - **メイン**: メインエージェント。
-- **処理対象WI**: メインが選定で確定した、1回の実行で処理するAWIの集合。
-  ユーザーの明示の追加、明示された目標から具体化した必要作業、即時対応で今回追加と判定した正式改善AWIも含む。
+- **処理対象WI**: メインが選定で確定し、選定原本に載せたAWIの集合。
+  ユーザーの明示の追加、明示された目標から具体化した必要作業、常駐中に取り込んだWIも含む。
 - **レーン担当**: 各レーンの計画、実装、レビュー指摘の修正、履歴の統合、主作業ツリーへの統合を同じスレッドで担う担当。
   担当の種別にはレーン担当、レビュー修正担当、CI修正担当があり、区分は`exec`の役割文書（委譲先向け）の操作区分で決まる。
 - **主作業ツリー**: マージ先のbranchをcheckoutしている作業ツリー。
-  巡回では、統括が対象リポジトリと系統ごとに準備した作業ツリーを指し、統括自身の起動cwdとは区別する。
+  process-loopとall-reposでは、統括が対象リポジトリと系統ごとに準備した作業ツリーを指し、統括自身の起動cwdとは区別する。
   この作業ツリーはマージ先のbranchの代わりに、それを追跡する専用branch（`worktree-`で始まる名前）をcheckoutしている。
   publish-changesの公開状態の4項目のうちbranch名の項目は、`# branch.upstream`がマージ先のbranchの追跡refであることで確かめる。
   公開用に別のbranch名が必要な場合もHEADを切り替えずに`git push <remote> <ベースブランチ>:refs/heads/<公開用branch>`で送り、中間commitの検証などで切り替えた場合は工程の終わりに専用branchへ戻す。
@@ -89,8 +90,8 @@ atk-modeの用語（レーン、選定工程・レーン工程・公開工程、
   担当の範囲の一部を委譲する場合も作業ツリーを保護し、計画、検収、commitの対応の記録、統合、メインへの返却はレーン担当が責任を持つ。
 - ユーザー由来の要求の全部か一部を不採用にする場合は、先にユーザーの確認かUWIの回答を得てから採否を確定する。
 - 選定で確定した処理対象WIを最後まで処理する。
-  常駐の候補は`agent-toolkit:process-wi/references/process-wi-immediate-fix.md`「開始後に追加されたWIの確認」に従って取り込み、CLIが未終了WIから算定する上限でレーン数を増減する。
-  手動の単回実行では初回のready一覧と従来の次回判定を保つ。
+  常駐の候補は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」に従って取り込み、CLIが未終了WIから算定する上限でレーン数を増減する。
+  手動の単回実行では初回のready一覧を保ち、明示の追加と目標に必要な作業以外の新着はキューに残す。
   追加は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」の対象に限り、元の選定結果へ追記してレーンへ渡す。
 - 対象リポジトリへpushするのは公開担当だけとする。
   前回の公開の後に新しい成果を統合した場合は、追加差分で公開担当を起動し直す。
