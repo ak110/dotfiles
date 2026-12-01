@@ -53,6 +53,22 @@ from agent_toolkit._common.next_action import ActionableError, recover_from_fail
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.wait")
+_POLL_SCHEDULE = ((30.0, 1.0), (120.0, 2.0))
+_POLL_MAX_SECONDS = 5.0
+
+
+def _poll_seconds(elapsed: float) -> float:
+    """待機の開始からの経過秒に応じた次の確認までの秒数を返す。
+
+    待機の1周は全sessionの状態・通知・所有者の生存を読み直し、数十〜数百ミリ秒のCPUを使う。
+    統括と各レーンが常に1本ずつ待機するため、待機が長引くほど周期を延ばして合計の負荷を抑える。
+    結果の受け取りの遅れは最大でも最長の周期にとどまる。 pyfltr: allow-comment
+    """
+    for until, seconds in _POLL_SCHEDULE:
+        if elapsed < until:
+            return seconds
+    return _POLL_MAX_SECONDS
+
 
 # 次の操作の文面。待機の結果を受け取った主体が、再待機・調査・巻き取りのどれへ進むかを応答だけで決められるようにする。
 _RERUN_WAIT_NEXT_ACTION = "`atk agents wait`を再実行して待機を続ける"
@@ -439,7 +455,8 @@ def _wait_for_result(
         owns_lock = False
         run_path: pathlib.Path | None = None
         # 排他の取得と結果の回収は同じ一回の待機期限を消費する。
-        deadline = time.monotonic() + get_cli_wait_timeout("main")
+        started = time.monotonic()
+        deadline = started + get_cli_wait_timeout("main")
         try:
             try:
                 acquire_lock(lock_file, blocking=False)
@@ -735,7 +752,7 @@ def _wait_for_result(
                     )
                     _LOG.info("wait_return reason=timeout session_id=%s", selected or "none")
                     return _publish_wait_result(run_path, output, 3, continuable=True)
-                time.sleep(min(1.0, remaining))
+                time.sleep(min(_poll_seconds(now - started), remaining))
         finally:
             if owns_lock and not lock_file.closed:
                 release_lock(lock_file)
