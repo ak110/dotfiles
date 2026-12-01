@@ -15,6 +15,7 @@ import typing
 from pathlib import Path
 
 lazy import pytilpack.jsonc
+lazy from agent_toolkit._atk import claude_code_mode
 
 from pytools._internal import (
     common,
@@ -300,25 +301,12 @@ def _platform_overrides(base_path: Path, *, platform: str | None = None) -> list
     return [override] if override.exists() else []
 
 
-def _claude_code_mode_enabled() -> bool:
-    try:
-        from agent_toolkit._atk import config as atk_config  # pylint: disable=import-outside-toplevel
-
-        return atk_config.resolve_mutable_setting("claude_code_mode") != "false"
-    except Exception:  # pylint: disable=broad-exception-caught
-        return True
-
-
 def effective_managed_settings(base: dict, overrides: list[dict]) -> dict:
     managed = copy.deepcopy(base)
     for override in overrides:
         _merge(managed, override)
-    if (
-        isinstance(env := managed.get("env"), dict)
-        and "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" in env
-        and not _claude_code_mode_enabled()
-    ):
-        managed["env"] = {**env, "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"}
+    if isinstance(env := managed.get("env"), dict) and claude_code_mode.ENV in env and not claude_code_mode.enabled():
+        managed["env"] = {**env, claude_code_mode.ENV: "0"}
     return typing.cast("dict[str, typing.Any]", _substitute_home_placeholder(managed))
 
 
