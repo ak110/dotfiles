@@ -261,11 +261,12 @@ def test_compaction_keeps_cross_label_reversal_and_partial_delivery() -> None:
     assert session_conversation.compact_assistant_reports(events)[0] == events
 
 
-def test_compaction_compares_understanding_fields_not_their_layout() -> None:
-    compact = _utterance("assistant", "発話の理解: 確認する。補う前提: A\n別案: B\n分類: 非是正")
+@pytest.mark.parametrize("category", ["承認", "承認・依頼", "非是正"])
+def test_compaction_compares_understanding_fields_not_their_layout(category: str) -> None:
+    compact = _utterance("assistant", f"発話の理解: 確認する。補う前提: A\n別案: B\n分類: {category}")
     listed = {
         **compact,
-        "text": "発話の理解\n分類: 非是正\n- 確認する。\n- 補う前提: A\n- 別案: B",
+        "text": f"発話の理解\n分類: {category}\n- 確認する。\n- 補う前提: A\n- 別案: B",
         "delivery": "send_to_user",
     }
     changed = {**listed, "text": str(listed["text"]).replace("前提: A", "前提: C")}

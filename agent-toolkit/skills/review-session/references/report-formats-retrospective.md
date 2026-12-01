@@ -76,7 +76,7 @@ batchは同じ判断材料と区分を報告用UWIの1件へ集約し、対象ID
 - 候補一覧の候補に対応する行は、行末の括弧に候補ID（`c0006`の形。複数は読点で区切る）を書く。
 - ローカルな終了操作とその訂正・続行のうち、除外区分の`non-changing-request`で除外した事象は、候補一覧に残っていても報告から除く（`mandatory_candidates`の報告義務より優先し、問題、見送りの理由、除外の理由も書かない）。
 - それ以外で評価が必須とされた候補（1行JSONの`mandatory_candidates`）は、次のどれかの行で扱う。
-  `### 確定した問題と対策`の行、根拠の先頭に除外区分（interpret-user-inputの「ユーザー介入と確認の判定」の区分。`single-inquiry`、`non-changing-request`、`unexplained-refusal`、`necessary-confirmation`、`credential-report`、`definition-body-read`では`definition-read-context`も可）を書いた`判定済み`の行（例: `根拠: non-changing-request: <観測>`）、`未確定`の行、欠陥ではないと判定した`再発防止策なし`の行。
+  `### 確定した問題と対策`の行、根拠の先頭に除外区分（`agent-toolkit:interpret-user-input/references/intervention.md`「ユーザー介入と確認の判定」の区分。`single-inquiry`、`non-changing-request`、`unexplained-refusal`、`necessary-confirmation`、`credential-report`、`definition-body-read`では`definition-read-context`も可）を書いた`判定済み`の行（例: `根拠: non-changing-request: <観測>`）、`未確定`の行、欠陥ではないと判定した`再発防止策なし`の行。
   準備の結果に過去の同種記録があれば、`再発防止策なし`の反復欄にそのうち1件以上のファイル名と、前回の処置で再発を防げなかった条件を書く。
 - 1行JSONの`improvement_lines`の各行も、2つのH3のどちらかで扱う（同じ内容の行は1つにまとめてよい）。
 - `definition-body-read`と`definition-read-unresolved`では、準備が`launch_check`を`suspected`とした箇所について、取得の有無、目的、成否を個別に書く。
