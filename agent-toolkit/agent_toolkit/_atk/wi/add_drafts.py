@@ -242,6 +242,10 @@ def warn_already_registered(name: str) -> None:
 DRAFT_BASIS_NEXT = "上流があれば取得し、無ければ宛先ブランチを使って基点を選び直す。影響する前提を調べ、原稿を検収し直す"
 
 
+class BasisMismatch(WebInputError):
+    """起草の基点が宛先の系統・先端と一致しない。保存は拒否し、`--dry-run`は警告にする。  pyfltr: allow-comment"""
+
+
 @dataclasses.dataclass(frozen=True)
 class DraftBasis:
     repo: str
@@ -286,12 +290,12 @@ class DraftBasis:
         branch = branch_ref.removeprefix("refs/heads/")
         if registered_branch is not None:
             if registered_branch != branch:
-                raise WebInputError("起草のベースが登録済みの宛先系統と一致しない", next_action=DRAFT_BASIS_NEXT)
+                raise BasisMismatch("起草のベースが登録済みの宛先系統と一致しない", next_action=DRAFT_BASIS_NEXT)
             ref = f"refs/remotes/origin/{branch}"
         else:
             current_branch = git("symbolic-ref", "--quiet", "HEAD")
             if current_branch.returncode != 0 or current_branch.stdout.strip() != branch_ref:
-                raise WebInputError("起草のベースが宛先worktreeの現在のブランチと一致しない", next_action=DRAFT_BASIS_NEXT)
+                raise BasisMismatch("起草のベースが宛先worktreeの現在のブランチと一致しない", next_action=DRAFT_BASIS_NEXT)
             result = git("for-each-ref", "--format=%(refname)%09%(upstream)", branch_ref)
             if result.returncode != 0:
                 raise WebInputError("起草のベースrefを照会できない", next_action=DRAFT_BASIS_NEXT)
@@ -356,7 +360,7 @@ class DraftBasis:
 
     def _reject(self, reason: str, next_action: str) -> None:
         if not self.force:
-            raise WebInputError(reason, next_action=f"{next_action}。基点のまま保存してよければ--forceを指定する")
+            raise BasisMismatch(reason, next_action=f"{next_action}。基点のまま保存してよければ--forceを指定する")
         outcome.report_warning(reason, next_action="宛先refが進んだ分の影響を、着手時に確かめる")
 
     def _advance(self, git: collections.abc.Callable[..., subprocess.CompletedProcess[str]], tip: str) -> BasisAdvance:

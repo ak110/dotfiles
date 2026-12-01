@@ -135,8 +135,8 @@ def test_advanced_basis_without_overlap_is_accepted_with_note(tmp_path, capsys, 
 )
 def test_advanced_basis_with_overlap_is_rejected(tmp_path, capsys, destination, reference, change, overlapped):
     destination.advance(change)
-    for options in (("--dry-run",), ()):
-        assert _add(tmp_path, destination, _body(reference), options=options) == 1
+    for options, code in ((("--dry-run",), 0), ((), 1)):
+        assert _add(tmp_path, destination, _body(reference), options=options) == code
         err = capsys.readouterr().err
         assert "原稿の参照するパスを変えた" in err
         assert "1件目の原稿: " + "、".join(overlapped) in err
@@ -144,9 +144,21 @@ def test_advanced_basis_with_overlap_is_rejected(tmp_path, capsys, destination, 
     assert not _saved(tmp_path)
 
 
+def test_dry_run_extracts_opening_and_warns_on_basis_mismatch(tmp_path, capsys, destination):
+    destination.advance(_write("src/app.py"))
+    assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--dry-run",)) == 0
+    output = capsys.readouterr()
+    assert "冒頭本文:" in output.out
+    assert "# 参照した文書を直す" in output.out
+    assert "警告: 保存時は拒否される: 起草の基点から取得済みの宛先refの先端までの1件のコミットが" in output.err
+    assert "起草の基点の照合を除く投入前の検証が成立した" in output.err
+    assert "投入前の検証が成立した" not in output.out
+    assert not _saved(tmp_path)
+
+
 def test_overlap_is_judged_per_draft(tmp_path, capsys, destination):
     destination.advance(_write("src/app.py"))
-    assert _add(tmp_path, destination, _body("`docs/guide.md`"), _body("`src/app.py`"), options=("--dry-run",)) == 1
+    assert _add(tmp_path, destination, _body("`docs/guide.md`"), _body("`src/app.py`")) == 1
     err = capsys.readouterr().err
     assert "2件目の原稿: src/app.py" in err
     assert "1件目の原稿" not in err
@@ -155,8 +167,8 @@ def test_overlap_is_judged_per_draft(tmp_path, capsys, destination):
 def test_body_without_repository_path_is_rejected(tmp_path, capsys, destination):
     destination.advance(_write("docs/guide.md"))
     body = "# 名前だけで参照する\n\n## 反映内容と反映先\n\n`atk wi add`の`refs/remotes/origin/main`と照合する and/or を直す。\n"
-    for options in (("--dry-run",), ()):
-        assert _add(tmp_path, destination, body, options=options) == 1
+    for options, code in ((("--dry-run",), 0), ((), 1)):
+        assert _add(tmp_path, destination, body, options=options) == code
         err = capsys.readouterr().err
         assert "1件目の原稿の本文にリポジトリ相対パスが無く" in err
         assert "上流があれば取得し" in err
