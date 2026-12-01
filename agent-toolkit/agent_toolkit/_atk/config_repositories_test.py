@@ -129,12 +129,7 @@ def test_reject_invalid_attributes(item: dict, tmp_path: pathlib.Path) -> None:
     assert not config_settings.config_file_path().exists()
 
 
-def test_array_update_and_path_normalization(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """重複成功・不在失敗・非配列拒否と、全パス設定の正規化を確認する。"""
+def test_array_update_and_list_matches_show(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     key = "remote_hosts"
     assert _main(tmp_path, "config", "add", key, "host") == 0
     before = config_settings.config_file_path().read_bytes()
@@ -144,14 +139,6 @@ def test_array_update_and_path_normalization(
     assert "host" in capsys.readouterr().err
     assert _main(tmp_path, "config", "remove", key, "host") == 0
     assert _main(tmp_path, "config", "add", "repositories", "host") == 2
-    monkeypatch.chdir(tmp_path)
-    for path_key in config_settings.PATH_KEYS:
-        assert _main(tmp_path, "config", "set", path_key, "./relative/../value") == 0
-        assert _saved(tmp_path)[path_key] == str(tmp_path / "value")
-        assert _main(tmp_path, "config", "set", path_key, "~/value") == 0
-        assert _saved(tmp_path)[path_key] == str(pathlib.Path.home() / "value")
-        assert _main(tmp_path, "config", "set", path_key, "") == 0
-        assert _saved(tmp_path)[path_key] == ""
     capsys.readouterr()
     assert _main(tmp_path, "config", "list") == 0
     listed = capsys.readouterr().out

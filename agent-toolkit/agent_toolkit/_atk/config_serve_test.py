@@ -30,7 +30,6 @@ def test_serve_settings_round_trip_through_public_cli_and_serve_resolution(tmp_p
     values = {
         "serve_host": "0.0.0.0",
         "serve_port": "28767",
-        "serve_plans_root": "/srv/plans",
         "remote_hosts": '["remote-host", "stheno"]',
     }
     for key, value in values.items():
@@ -41,7 +40,7 @@ def test_serve_settings_round_trip_through_public_cli_and_serve_resolution(tmp_p
     assert serve_config.resolve_config() == serve_config.ServeConfig(
         "0.0.0.0",
         28767,
-        serve_config.PlansConfig(root="/srv/plans", remote_hosts=("remote-host", "stheno")),
+        serve_config.PlansConfig(remote_hosts=("remote-host", "stheno")),
         serve_config.SessionsConfig(remote_hosts=("remote-host", "stheno")),
     )
 

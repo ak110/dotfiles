@@ -118,13 +118,13 @@ def test_shared_settings_and_preset_without_local_copy(tmp_path, monkeypatch):
     assert codex_connection.managed()
     assert claude_connection.candidates("delegate", cli=True).require_first().kind == "inherit"
     assert codex_connection.provider_entries("delegate") == (("subscription", "openai"),)
-    assert not _config_file(tmp_path).exists()
+    assert _saved(tmp_path) == {"codex_payg_provider": "custom-payg"}
     assert _main(tmp_path, "config", "apply-preset", "claude-primary") == 0
     config_module.update_settings({"action": "set", "key": "serve_port", "value": "45401"})
     shared = json.loads((notes / "atk-config.json").read_text(encoding="utf-8"))
     assert shared["review_model"].startswith("claude:")
-    assert "serve_port" not in shared
-    assert _saved(tmp_path) == {"serve_port": "45401"}
+    assert "serve_port" not in shared and "codex_payg_provider" not in shared
+    assert _saved(tmp_path) == {"codex_payg_provider": "custom-payg", "serve_port": "45401"}
 
 
 class TestCodexFastMode:
@@ -240,7 +240,7 @@ def test_cli_usage_recommends_only_manual_claude_reset_when_enabled(tmp_path, ca
     assert recommended() is False
 
 
-@pytest.mark.parametrize("key", ["codex_auto_reset", "claude_auto_reset"])
+@pytest.mark.parametrize("key", ["claude_auto_reset"])
 def test_reset_flag_reads_writes_without_reviving_old_authorization(tmp_path, capsys, monkeypatch, key):
     path = _write_config(tmp_path, {key: "true"})
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "true")

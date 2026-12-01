@@ -19,16 +19,15 @@
 Codexのprovider IDを空にし、従量課金予算を`0`にする。
 
 ```bash
-atk config set codex_credits_provider ''
 atk config set codex_payg_provider ''
 atk config set claude_payg_weekly_budget_usd 0
 atk config set codex_payg_weekly_budget_usd 0
 ```
 
-サブスクリプションとAPIクレジットを使う環境（私用環境など）では、Claudeの`claude_credits_env`またはCodexの`codex_credits_provider`を設定する。
+サブスクリプションとAPIクレジットを使う環境（私用環境など）では、Claudeの`claude_credits_env`を設定する。
+Codexはクレジットの接続を使わない。
 
 ```bash
-atk config set codex_credits_provider my-credits
 atk config set codex_payg_provider ''
 atk config set claude_payg_weekly_budget_usd 0
 atk config set codex_payg_weekly_budget_usd 0
@@ -38,7 +37,6 @@ atk config set codex_payg_weekly_budget_usd 0
 次の例はCodexだけに従量課金を許す。
 
 ```bash
-atk config set codex_credits_provider my-credits
 atk config set codex_payg_provider my-payg
 atk config set claude_payg_weekly_budget_usd 0
 atk config set codex_payg_weekly_budget_usd 20

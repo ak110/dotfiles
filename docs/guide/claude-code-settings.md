@@ -138,19 +138,19 @@ Windowsでは`%LOCALAPPDATA%\agent-toolkit`を使い、`%APPDATA%`（Roaming）�
 
 同じprivate-notesを同期する端末では、`atk config set`で変更できる設定を、次の例外を除いてprivate-notesの`atk-config.json`で共有する。
 
-- `agents_concurrency`、`dotfiles_mode`、`serve_host`、`serve_port`、`serve_plans_root`、`remote_hosts`
+- `agents_concurrency`、`dotfiles_mode`、`serve_host`、`serve_port`、`remote_hosts`
 - 週次処理を実行する端末を選ぶ`weekly_*_auto_start`と`weekly_research_x_api`
+- 接続の6項目（`claude_credits_env`、`claude_payg_env`、`weekly_research_x_env`、`codex_payg_provider`、`claude_payg_weekly_budget_usd`、`codex_payg_weekly_budget_usd`）
 
+接続の6項目は、端末ごとにアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため端末に保存する。
 リポジトリでは編集可否、検証OS、系統、GitHubの取り込み設定を共有する。
 cloneの場所と巡回の有無は端末ごとに保存する。
 端末ごとの保存先のパスは共有しない。
-Claudeの認証情報とXのBearerトークンは[接続用の共有設定](claude-code-connections.md#認証の用意)へ保存する。
-Codexは[接続先のIDだけを共有する](claude-code-connections.md#接続の使い分け)。
+Claudeの認証情報とXのBearerトークンは[端末ごとの接続設定](claude-code-connections.md#認証の用意)へ保存する。
 
-同期先の無い環境では、接続用の3項目を除く設定を端末に保存する。
-`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`は同期先がなくてもprivate-notesの`atk-config.json`へ保存する。
+同期先の無い環境では、全ての設定を端末に保存する。
 環境変数と一時指定は従来どおり保存値より優先する。
-ただし、利用枠の `codex_auto_reset` と `claude_auto_reset` は保存値だけで決まる。
+ただし、利用枠の `claude_auto_reset` は保存値だけで決まる。
 
 同期先へ届かない間にcommitした共有設定は、届いた後の同期で同期先の内容の上へ載せ直す。
 その間に別の端末が変えたキーは残し、この端末が変えたキーだけを反映する。
@@ -176,4 +176,3 @@ originが無くパスでしか識別できない登録は、端末側だけに�
 廃止されたキーや未知のキーが`config.json`か`atk-config.json`に残っていても、読み込み時に無視する。
 共有設定キーがローカルの`config.json`にもある場合は、ローカルの値を使う。
 共有設定の値を使うには、ローカルの`config.json`から該当キーを消す。
-例外として、認証などのenvの値を持つキー（`claude_credits_env`、`claude_payg_env`、`weekly_research_x_env`）は、共有設定の値を先に使う。

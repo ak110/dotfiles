@@ -119,22 +119,17 @@ async def test_api_primary_registry_restores_after_release(monkeypatch, tmp_path
         {"type": "reasoning", "summary": [], "encrypted_content": "fake-reasoning-state"},
     ],
 )
-@pytest.mark.parametrize("primary", ["openai", "paid-a"])
 @pytest.mark.asyncio
-async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tmp_path, provider_environment, item, primary):
+async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tmp_path, provider_environment, item):
     monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     del provider_environment
 
-    if primary == "openai":
-        set_connections(monkeypatch, "subscription,payg")
-    else:
-        set_connections(monkeypatch, "credits,payg", credits_provider="paid-a", payg="paid-b")
+    primary = "openai"
+    set_connections(monkeypatch, "subscription,payg")
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     record = tmp_path / "rollout.jsonl"
     client = ProviderClient()
     client.primary = primary
-    if primary == "paid-a":
-        client.account_type = "apiKey"
     client.rollout_path = record
     original_request = client.request
     starts = 0
@@ -165,11 +160,7 @@ async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tm
         await complete(backend, session)
         await root.send_message(session.session_id, "検証は最後にまとめる")
         session.agent_message = "編集を完了し、検証が残っている"
-        failure = (
-            {"codexErrorInfo": "usageLimitExceeded"}
-            if primary == "openai"
-            else {"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}}}
-        )
+        failure = {"codexErrorInfo": "usageLimitExceeded"}
         original = write_resume_rollout(record, session.session_id, primary, item)
         await complete(backend, session, failure)
         before = sum(method == "turn/start" for method, _params in client.requests)

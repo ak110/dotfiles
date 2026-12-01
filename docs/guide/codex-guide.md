@@ -145,22 +145,15 @@ CodexのStopフックは説明言語だけを判定し、完了報告の起動�
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先と、Codexで動く`atk wi process-loop`の統括担当は、サブスクリプション・APIクレジット・従量課金APIを役割ごとの固定の使用順で使い分ける。
+`agents_server`のCodex委譲先と、Codexで動く`atk wi process-loop`の統括担当は、サブスクリプションと従量課金APIを役割ごとの固定の使用順で使い分ける。
+Codexではクレジットの接続を自動で使わない。
 使用順と設定例は、Claudeと共通の[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照する。
 本節はCodex固有のprovider定義だけを扱う。
 
 サブスクリプション（`subscription`）ではCodexへ`codex login`でChatGPTログインし、provider `openai`を使う。
-APIクレジット（`credits`）と従量課金API（`payg`）ではCodexの`config.toml`に接続先とAPIキーの環境変数名をproviderとして定義し、APIキーをその環境変数へ設定する。
-2つのAPIは接続先とキーが別のため、providerも別の名前で定義する。
+従量課金API（`payg`）ではCodexの`config.toml`に接続先とAPIキーの環境変数名をproviderとして定義し、APIキーをその環境変数へ設定する。
 
 ```toml
-[model_providers.my-credits]
-name = "my-credits"
-base_url = "https://credits.example.com/v1"
-wire_api = "responses"
-env_key = "MY_CREDITS_API_KEY"
-requires_openai_auth = false
-
 [model_providers.my-payg]
 name = "my-payg"
 base_url = "https://payg.example.com/v1"
@@ -170,14 +163,12 @@ requires_openai_auth = false
 ```
 
 ```bash
-export MY_CREDITS_API_KEY='<APIクレジットのキー>'
 export MY_PAYG_API_KEY='<従量課金APIのキー>'
-atk config set codex_credits_provider my-credits
 atk config set codex_payg_provider my-payg
 ```
 
 provider IDは同じprivate-notesを使う端末で共有するため、各端末の`config.toml`に同じIDの定義を置く。
-APIキーでCodexへログインしている場合は、`openai`を`codex_payg_provider`（クレジットなら`codex_credits_provider`）へ設定する。
+APIキーでCodexへログインしている場合は、`openai`を`codex_payg_provider`へ設定する。
 API料金は接続先の課金規則に従い、同じ会話の継続にも発生する。
 ChatGPTのtokenをAPIキーとして使わない。
 候補が使えない場合は診断を確認し、`config.toml`の接続先定義または認証を修正してから再試行する。
@@ -188,21 +179,17 @@ ChatGPTのtokenをAPIキーとして使わない。
 `atk run-skill`、`atk wi process-loop`、`agents_server`の委譲先は、Codexの利用上限の解除後に自動で作業を続ける。
 待つ範囲は`codex_usage_limit_wait`で選ぶ（[工程別モデル設定](claude-code-models.md#工程別モデル設定)を参照）。
 
-`agents_server`のCodex委譲先でリセット権を自動で使うには、同じprivate-notesを使う全端末を更新してから、`atk serve`の「利用枠」でCodexの「リセット権を自動で使う」を有効にして保存する。
-既定は無効。
-旧許可・旧保存値・旧環境変数では有効にならない。
-CLIでは `atk config get codex_auto_reset` で確認し、必要なときに `atk config set codex_auto_reset true` で保存する。
-
-消費の前に共有先で予約を確定する。
-共有先がない場合や同期できない場合、未確定の別試行が残る場合には送信しない。
-既存試行を回復するときは同じキーと送信内容を使う。
-[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)を参照。
-自動リセットが有効な間はモデルを呼ばずに利用枠を確認し、成功後に利用枠を再取得して同じ会話の再開を判定する。
-APIキー接続は対象外で、アカウントのemailを取得できない場合もcreditを消費せず診断を記録する。
-在庫が無い場合やresetが成立しない場合は、既存の利用上限待機設定に従う。
-
 ユーザーが端末で`codex`を実行して開いた対話画面は、利用上限の解除後に自動では再開しない。
 解除後に新しい発話を送って続ける。
+
+## 週次枠の取り置き
+
+Codexの週次枠を使い果たすと、本人がChatGPTでチャットできなくなる。
+`agents_server`は、週次の使用率が契約プランの閾値（promaxで95%、Pro 200で87.5%、Pro 100で75%、Plus以下と不明なプランは50%）に届いたら、サブスクリプションを使うCodexの委譲を新規に起動せず、既存の会話の新しいturnも開始しない。
+新規の起動はClaudeなど次の候補へ進み、既存の会話への送信は理由と次回のリセット時刻を返す。
+実行中のturnは止めない。
+閾値と現在のプランは`atk config usage`の「Codex週次の取り置き」で確かめる。
+リセット権を自動で使う機能は無い。
 
 ## Codex CLI本体
 

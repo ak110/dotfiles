@@ -24,7 +24,6 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.usage_settings import validate_permissions
 lazy from agent_toolkit._atk import config_repositories
 lazy from agent_toolkit._atk.wi import background_sync  # pylint: disable=cyclic-import
 
@@ -131,27 +130,20 @@ def serve_default_port(platform: str | None = None) -> int:
 SERVE_KEY_DEFAULTS = {
     "serve_host": "127.0.0.1",
     "serve_port": str(serve_default_port()),
-    "serve_plans_root": "",
     "remote_hosts": "[]",
-    "serve_web_push": "false",
-    "serve_web_push_details": "false",
 }
-
-SERVE_PATH_KEYS = frozenset({"serve_plans_root"})
 
 SERVE_HOSTS_KEYS = frozenset({"remote_hosts"})
 
 CONNECTION_KINDS = ("subscription", "credits", "payg")
 
 CONNECTION_DEFAULTS = {
-    "codex_credits_provider": "",
     "codex_payg_provider": "",
 }
 
-PATH_KEYS = SERVE_PATH_KEYS
 ARRAY_KEYS = SERVE_HOSTS_KEYS
 
-PROVIDER_KEYS = frozenset({"codex_credits_provider", "codex_payg_provider"})
+PROVIDER_KEYS = frozenset({"codex_payg_provider"})
 
 PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
 
@@ -166,15 +158,9 @@ WEEKLY_KEY_DEFAULTS = {
 WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS.values()), "weekly_research_x_api"})
 
 
-WI_ATTACHMENT_LIMIT_DEFAULTS = {
-    "wi_attachment_file_mib": "5",
-    "wi_attachment_item_mib": "20",
-    "wi_attachment_total_mib": "500",
-}
-
-
-AUTO_RESET_KEYS = ("codex_auto_reset", "claude_auto_reset")
-LEGACY_RESET_PERMISSIONS = "usage_reset_permissions"
+AUTO_RESET_KEYS = ("claude_auto_reset",)
+# 旧版のSSH先ホストはまだこれらのキーでリセット権を自動で使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
+RETIRED_RESET_KEYS = ("codex_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
     **MODEL_DEFAULTS,
@@ -185,7 +171,6 @@ MUTABLE_KEY_DEFAULTS = {
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
-    "claude_worker_quota_guard": "true",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
     "claude_usage_limit_wait": "five-hour",
@@ -197,7 +182,6 @@ MUTABLE_KEY_DEFAULTS = {
     "agents_concurrency": "2.5x",
     "dotfiles_mode": "full",
     **SERVE_KEY_DEFAULTS,
-    **WI_ATTACHMENT_LIMIT_DEFAULTS,
 }
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
@@ -206,13 +190,18 @@ HOST_SETTING_REASONS = {
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
-    "serve_plans_root": "各端末の計画の保存パスのため",
     "remote_hosts": "接続元ごとにSSHの別名の対応先と許す接続が異なるため",
     "weekly_meta_auto_start": "同じキューに対して定時起動する1台を選ぶため",
     "weekly_architecture_auto_start": "設計点検を実行する端末とその費用を選ぶため",
     "weekly_ui_sweep_auto_start": "画面の起動・検証環境を持つ端末を選ぶため",
     "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
     "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
+    "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
+    "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
+    "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
+    "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
+    "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
+    "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
 }
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
@@ -221,7 +210,7 @@ SPLIT_SETTING_KEYS = frozenset({"repositories"})
 
 SHARED_SETTING_KEYS = frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.keys() - SPLIT_SETTING_KEYS
 
-SHARED_FILE_KEYS = SHARED_SETTING_KEYS | SPLIT_SETTING_KEYS | {LEGACY_RESET_PERMISSIONS}
+SHARED_FILE_KEYS = SHARED_SETTING_KEYS | SPLIT_SETTING_KEYS
 
 CLAUDE_ENV_FILENAMES = {"credits": "claude-credits.env", "payg": "claude-payg.env"}
 X_MAX_POSTS = 100
@@ -422,11 +411,8 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 
 
 SETTING_CHOICES = {
-    "serve_web_push": ("true", "false"),
-    "serve_web_push_details": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
-    "claude_worker_quota_guard": ("true", "false"),
     "claude_code_mode": ("true", "false"),
     "codex_usage_limit_wait": ("never", "five-hour", "always"),
     "codex_fast_mode": ("auto", "true", "false"),
@@ -444,13 +430,10 @@ _SETTING_DESCRIPTIONS = {
     "cli_model": "process-loopの統括CLIを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
     "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
-    "codex_auto_reset": "共有予約で排他してCodexのリセット権を自動で使う",
     "claude_auto_reset": "Claudeのリセット権を手動で使う目安をatk config usageで示す",
-    "codex_credits_provider": "Codexの有限クレジット用provider ID",
     "codex_payg_provider": "Codexの従量課金用provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
-    "claude_worker_quota_guard": "Claudeの週次枠が上限に達する見込みのとき新規Claude委譲起動を警告付きで抑制する",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
@@ -462,18 +445,13 @@ _SETTING_DESCRIPTIONS = {
     "dotfiles_mode": "dotfilesの配布範囲",
     "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
-    "serve_web_push": "WI画面を閉じていてもWeb Push通知を送る",
-    "serve_web_push_details": "Web Push通知にWIのタイトルと対象リポジトリを含める",
     "remote_hosts": "設定・処理対象WI一覧・エージェント・セッションのSSH接続先",
-    "serve_plans_root": "処理対象WI一覧と付属記録の表示先の上書き。既定はprivate-notesとClaudeの設定下にある新旧の保存先",
 }
 
 
 def setting_format(key: str) -> str:
     if key in env_values.SETTING_FILES:
-        return "1行1つのKEY=VALUE。秘密値の[REDACTED]は保持、行を削除すると変数を削除"
-    if key in WI_ATTACHMENT_LIMIT_DEFAULTS:
-        return "正の整数（MiB）"
+        return "1行1つのKEY=VALUE。行を削除すると変数を削除"
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
     if key in MODEL_DEFAULTS:
@@ -482,8 +460,6 @@ def setting_format(key: str) -> str:
         return f"{standard}{opencode}。候補はASCIIカンマ区切り。effortを省略するとmedium"
     if key in PAYG_BUDGET_KEYS:
         return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
-    if key in PATH_KEYS:
-        return "パス1つ、または未指定を表す空文字列"
     if key in PROVIDER_KEYS:
         return "config.tomlのprovider ID 1つ、または空文字列"
     if key in ARRAY_KEYS:
@@ -493,14 +469,16 @@ def setting_format(key: str) -> str:
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 2.5x）、またはoff",
         "serve_host": "空でないホスト名またはIPアドレス",
         "serve_port": "1から65535までの整数",
-        "codex_auto_reset": "trueまたはfalse（既定はfalse）",
         "claude_auto_reset": "trueまたはfalse（既定はfalse）",
     }.get(key, "設定値")
 
 
 def setting_description(key: str) -> str:
     if key in env_values.SETTING_FILES:
-        return "全ホストで共有する接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は伏せ字で表示する。"
+        return (
+            "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は[REDACTED]と表示し、"
+            "[REDACTED]のまま保存すると元の値を保つ。"
+        )
     return _SETTING_DESCRIPTIONS.get(key, key)
 
 
@@ -512,9 +490,6 @@ def validate_mutable_setting(key: str, value: str) -> None:
             raise ValueError(f"受理可能値: {setting_format(key)}")
     elif key in PAYG_BUDGET_KEYS:
         payg_budget.parse_budget(value)
-    elif key in WI_ATTACHMENT_LIMIT_DEFAULTS:
-        if not value.isdecimal() or len(value) > 9 or int(value) < 1:
-            raise ValueError("1から999999999までの整数（MiB）で指定する")
     elif key in PROVIDER_KEYS:
         if any(char.isspace() or char == "," for char in value):
             raise ValueError("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
@@ -524,15 +499,10 @@ def validate_mutable_setting(key: str, value: str) -> None:
     elif key == "serve_port":
         if not value.isdecimal() or not 1 <= int(value) <= 65535:
             raise ValueError("1から65535までの整数で指定する")
-    elif key in SERVE_PATH_KEYS:
-        if "\n" in value or "\r" in value or "\0" in value:
-            raise ValueError("パス1つ、または未指定を表す空文字列で指定する")
     elif key in SERVE_HOSTS_KEYS:
         parse_remote_hosts(value)
     elif key == "repositories":
         config_repositories.parse_local(value)
-    elif key == LEGACY_RESET_PERMISSIONS:
-        validate_permissions(value)
     elif key in AUTO_RESET_KEYS:
         if value not in {"true", "false"}:
             raise ValueError(f"受理可能値: {setting_format(key)}")
@@ -678,10 +648,6 @@ def raw_mutable_setting(
         local = local_setting_strings(load_config_strict())
     if key in SPLIT_SETTING_KEYS:
         return json.dumps(_merged_repositories(local.get(key, "{}")), ensure_ascii=False)
-    if key in env_values.SETTING_FILES:
-        path = shared_settings_path(fetch_if_stale=True)
-        shared = shared if shared is not None else load_shared_settings(path) if path is not None else {}
-        return shared.get(key, local.get(key, default))
     if key in local:
         return local[key]
     if key in SHARED_SETTING_KEYS:
@@ -694,8 +660,6 @@ def raw_mutable_setting(
 
 def normalize_setting(key: str, value: str) -> str:
     """検証済みの値を保存・表示する正規形へ揃える。"""
-    if key in PATH_KEYS:
-        return config_repositories.normalize_path(value)
     if key == "repositories":
         return json.dumps(config_repositories.parse_local(value), ensure_ascii=False)
     if key in PAYG_BUDGET_KEYS:

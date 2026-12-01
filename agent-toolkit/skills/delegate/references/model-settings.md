@@ -81,7 +81,7 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
   前任の状態から後任の候補や完了を推測しない。
   試行の照会、失効、子の結果は継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）の「後任の起動と子の回収」で扱う。
 - 作業の進行や優先順位を見積もる時は、`atk config usage`（または`--json`）で各利用枠のリセットまでの見込みと今週の従量課金使用額・残額を確認できる。
-- `claude_worker_quota_guard`が有効でClaude週次全体枠が上限に達する見込みの時、新規Claudeサブスクリプション委譲は抑制される。
+- Claude週次全体枠が上限に達する見込みの時、新規Claudeサブスクリプション委譲は抑制される。
   緊急のバグ修正などで今すぐClaude委譲を続行すべきと判断した場合に限り、`start`の`claude_quota_override`へ具体的な理由を渡して続行する。
 
 ### 本人指定による上書き
@@ -109,7 +109,7 @@ effortは、要求した品質を受理するまでの総費用で比べる（�
   effortを省くと`medium`になる。
 - 現在の値は`atk config show`か`atk config get <キー>...`、プリセットは`atk config apply-preset show`で表示する（初期値は`codex-near-primary`と同じ）。
   `atk config apply-preset <名前>`は`write_model`を除く7キーについて、現在のモデル名・effortを保ったままエンジン順だけを一括で並べ替える。
-- モデル・従量課金予算・保護ガード・Code Modeを変更する`atk config set`、`apply-preset <名前>`、一時指定の保存・解除、および同じ書き込みを行う`atk config update`は、ユーザーが変更を指示した時だけ実行する。
+- モデル・従量課金予算・Code Modeを変更する`atk config set`、`apply-preset <名前>`、一時指定の保存・解除、および同じ書き込みを行う`atk config update`は、ユーザーが変更を指示した時だけ実行する。
   Claude Codeでは操作の直前に確認し、確認を出せないホストではユーザー本人に端末か設定画面での操作を依頼する。
   エージェントによる`atk config update`で事前に入力を判別できない場合も、保護対象の書き込みを見逃さないよう同じ扱いとする。
 - 環境変数`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`が空でない間は、保存値よりその値を使う。

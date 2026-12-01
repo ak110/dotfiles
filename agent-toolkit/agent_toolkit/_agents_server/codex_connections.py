@@ -10,7 +10,6 @@ import uuid
 from typing import Any
 
 from agent_toolkit._agents_server import (
-    api_credits,
     codex_providers,
     codex_resume_state,
     resume_waits,
@@ -316,12 +315,6 @@ class CodexConnectionsMixin:
                 {"status": session.status, "agent_message": session.agent_message, "error": session.error}
             )
         )
-
-        kind = codex_connection.provider_kind(
-            session.codex_model_provider, subscription_provider=session.codex_subscription_provider
-        )
-        if kind == "credits":
-            api_credits.record_shortage("codex")
         session.status = "running"
         return True
 

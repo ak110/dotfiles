@@ -107,7 +107,6 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ("atk config temporary clear", True),
         ("atk config set review_model codex:sol", True),
         ("atk config set claude_payg_weekly_budget_usd 10", True),
-        ("atk config set claude_worker_quota_guard false", True),
         ("atk config set claude_code_mode false", True),
         ("cat <<EOF\n$(atk config set codex_payg_weekly_budget_usd 10)\nEOF", True),
         ('cat <<EOF\n$(printf %s "$(atk config set claude_payg_weekly_budget_usd 10)")\nEOF', True),

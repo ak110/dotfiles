@@ -50,7 +50,7 @@ def enabled(*, force: bool = False) -> bool:
     now = time.monotonic()
     if force or now - _CLOCK.checked_at >= 60:
         try:
-            value = any(config.resolve_mutable_setting(key) == "true" for key in ("codex_auto_reset", "claude_auto_reset"))
+            value = config.resolve_mutable_setting("claude_auto_reset") == "true"
         except (OSError, ValueError, KeyError) as error:
             _LOG.warning("リセット設定を読めないため稼働時間の記録を見送る: %s", error)
             value = False
@@ -388,7 +388,7 @@ def codex_permission_account(auth: dict[str, Any]) -> str:
     return hashlib.sha256(email.encode("utf-8")).hexdigest() if isinstance(email, str) and email.strip() else ""
 
 
-async def _codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) -> dict[str, Any]:
     auth = await request("account/read", {"refreshToken": False})
     account = auth.get("account")
     if not isinstance(account, dict) or account.get("type") != "chatgpt":
@@ -482,7 +482,7 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
     """turnを起動しない読取だけを行い、片側の失敗でも取得できた側を保持する。"""
     errors = []
     try:
-        asyncio.run(codex_models.with_app_server(_codex_usage))
+        asyncio.run(codex_models.with_app_server(read_codex_usage))
     except (OSError, RuntimeError, ValueError) as error:
         errors.append(f"Codex: {type(error).__name__}: {error}")
     try:
