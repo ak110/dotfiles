@@ -5,11 +5,14 @@ import pathlib
 import subprocess
 from collections.abc import Callable
 
+import filelock
+
 from agent_toolkit._atk import config_settings as _settings
 from agent_toolkit._atk import outcome
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._atk import config_repository_readers, git_sync
+lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._atk.wi import sync as wi_sync
 lazy from agent_toolkit._git import command as git_command
 
@@ -84,7 +87,7 @@ def update_shared_settings(
     notes = path.parent
     next_action = f"{notes}のGit同期の状態を確認し、未同期の変更を解消してから再実行する"
     try:
-        with wi_sync.repo_lock(notes):
+        with background_sync.exclusive(notes), wi_sync.repo_lock(notes):
             reachable = _sync(notes, path, allow_offline=allow_offline)
             if git_command.output(["status", "--porcelain", "--ignored=matching", "--", path.name], notes):
                 raise _next_action.ActionableError(
@@ -112,4 +115,8 @@ def update_shared_settings(
                 )
     except subprocess.SubprocessError as error:
         raise _next_action.ActionableError(f"{path}の保存・同期に失敗した: {error}", next_action=next_action) from error
+    except filelock.Timeout as error:
+        raise _next_action.ActionableError(
+            f"{path}を保存できない: private-notesの裏の同期が終わらない", next_action="裏の同期の終了を待って再実行する"
+        ) from error
     return changed != current
