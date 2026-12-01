@@ -17,7 +17,6 @@ lazy import asyncio
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._hooks import timing
 lazy from agent_toolkit._atk.agents_exit_session import function_hook_paths
-lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 lazy from agent_toolkit._common import completion_exit, function_hook_requests
 lazy from agent_toolkit._common.function_hook_requests import cleanup, enqueue
 lazy from agent_toolkit._common.message_format import AUTO_INSERTED_ELEMENT, opening_tag
@@ -336,8 +335,6 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
 
 def _waits_for_input(session_id: str, payload: dict) -> bool:
     try:
-        if resolve_mutable_setting("claude_stop_bell") != "true":
-            return False
         if is_process_loop_session(session_id, os.environ):
             return False
         source = payload.get("transcript_path")
