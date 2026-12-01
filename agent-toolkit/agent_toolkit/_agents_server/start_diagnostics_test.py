@@ -1,9 +1,6 @@
 import asyncio
 import datetime
-import json
-import os
 import pathlib
-import subprocess
 from typing import Any
 
 import pytest
@@ -24,50 +21,18 @@ from agent_toolkit._testing import agents_server_support
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-def _agy_environment(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cause: str) -> list[list[str]]:
-    home = tmp_path / "agy-home"
-    settings = home / ".gemini" / "antigravity-cli" / "settings.json"
-    settings.parent.mkdir(parents=True)
-    body = {} if cause == "opt-in" else {"modelProvider": "gemini"}
-    settings.write_text(json.dumps(body), encoding="utf-8")
-    monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(home))
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    if cause != "key":
-        monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key-not-for-model-use")
-    monkeypatch.setattr(antigravity.shutil, "which", lambda *_a, **_k: None if cause == "missing-cli" else "agy")
-    probes: list[list[str]] = []
-
-    def version_probe(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        probes.append(command)
-        assert "GEMINI_API_KEY" not in kwargs["env"]
-        if cause == "probe-error":
-            raise OSError("version probe failed")
-        return subprocess.CompletedProcess(command, 0, "1.5.12" if cause == "old-cli" else "1.5.13")
-
-    monkeypatch.setattr(antigravity.process_tree, "run_with_timeout", version_probe)
+def _missing_agy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(antigravity.shutil, "which", lambda *_a, **_k: None)
 
     async def no_model_process(*_args: Any, **_kwargs: Any) -> Any:
         pytest.fail("前提不成立なのにモデルCLIを起動した")
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", no_model_process)
-    return probes
 
 
-@pytest.mark.parametrize(
-    ("cause", "operation", "probe_count"),
-    [
-        ("opt-in", '"modelProvider": "gemini"', 0),
-        ("key", "起動元へGEMINI_API_KEYを設定", 0),
-        ("missing-cli", "導入", 0),
-        ("old-cli", "1.5.13以降へ更新", 1),
-        ("probe-error", "agy --version", 1),
-    ],
-)
 @pytest.mark.asyncio
-async def test_public_start_agy_preconditions(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cause: str, operation: str, probe_count: int
-) -> None:
-    probes = _agy_environment(tmp_path, monkeypatch, cause)
+async def test_public_start_agy_missing_cli(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _missing_agy(monkeypatch)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "agy:gemini-test/medium")
     async with manager.AgentsServerManager(None) as current:
         monkeypatch.setattr(mcp_tools, "_MANAGER", current)
@@ -75,10 +40,8 @@ async def test_public_start_agy_preconditions(
             await mcp_tools.mcp.call_tool("start", {"mode": "write", "cwd": str(tmp_path), "prompt": "起草"})
         reason, action = str(error.value).split(NEXT_ACTION_PREFIX, 1)
         assert "agy" in reason and "gemini-test" in reason
-        assert "agy:gemini-test/medium" in action and operation in action
+        assert "agy:gemini-test/medium" in action and "導入" in action
         assert "待" not in action
-        assert "synthetic-key-not-for-model-use" not in str(error.value)
-        assert len(probes) == probe_count
         assert not current.sessions
 
 
@@ -106,7 +69,7 @@ class _LimitedClient(agents_server_support.FakeCodexClient):
 async def test_public_start_usage_limit_and_mixed_causes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, known_reset: bool, mixed: bool
 ) -> None:
-    _agy_environment(tmp_path, monkeypatch, "opt-in")
+    _missing_agy(monkeypatch)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "unused-payg")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "0")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
@@ -131,8 +94,8 @@ async def test_public_start_usage_limit_and_mixed_causes(
             assert "解除時刻は不明" in action
         assert "atk config set" not in action and "API課金" not in action
         if mixed:
-            assert "Gemini APIキー方式" in reason
-            assert action.index("modelProvider") < action.index("codex:gpt-6-sol/medium")
+            assert "agyが見つかりません" in reason
+            assert action.index("導入") < action.index("codex:gpt-6-sol/medium")
         assert not current.sessions
         assert [method for method, _ in client.requests] == ["config/read", "account/read", "account/rateLimits/read"]
 
@@ -179,7 +142,7 @@ async def test_public_start_unknown_reason_is_not_a_retry_or_authentication_diag
 async def test_public_start_preserves_successful_fallback_and_prelaunch_denial(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, denied: bool
 ) -> None:
-    _agy_environment(tmp_path, monkeypatch, "key")
+    _missing_agy(monkeypatch)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "agy:gemini-test/medium,claude:test/medium")
     async with manager.AgentsServerManager(None) as current:
         selected = agents_server_support.OutputObservedBackend(current.sessions, "claude", current._condition)  # pylint: disable=protected-access
@@ -202,5 +165,5 @@ async def test_public_start_preserves_successful_fallback_and_prelaunch_denial(
             response = result.structured_content
             assert response["engine"] == "claude"
             assert response["excluded_candidates"][0]["engine"] == "agy"
-            assert "GEMINI_API_KEY" in response["excluded_candidates"][0]["reason"]
+            assert "agyが見つかりません" in response["excluded_candidates"][0]["reason"]
             assert selected.start_calls == [("test", "medium", "write")]

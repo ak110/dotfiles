@@ -62,11 +62,10 @@ Fable限定などの対象を、他モデルや別の枠の回復へ読み替え
 キーの用途・初期値・形式は「設定」の「工程別モデル」で確認する。
 OpenCodeの導入とprovider定義は[README](dotfiles-settings.md#opencodeの委譲先)を参照。
 
-`agy`を委譲先に使うには、対応版を導入し、`~/.gemini/antigravity-cli/settings.json`で`"modelProvider": "gemini"`を選び、起動元に`GEMINI_API_KEY`を設定する。
-設定またはキーがない場合は個人ログインで起動せず、次の候補へ進む。
-再開・追送でも同じ条件を確認する。
-条件の根拠は[AntigravityのFAQ](https://antigravity.google/docs/faq)と[CLI認証の説明](https://antigravity.google/docs/install?tab=cli)を2026年11月22日に確認した。
-キーを引数やログに入れない。
+`agy`を委譲先に使うには、`agy`を導入して認証（Googleアカウントでのログインか、Gemini APIキー）を済ませ、起動元のPATHから呼べるようにする。
+委譲では`agy`をそのまま起動し、認証方式は`agy`に設定したものを使う。
+`agy`が見つからない場合は次の候補へ進む。
+改変しない`agy`を別のエージェントからsubagentとして呼ぶ使い方とheadless利用は、[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めている（2026年12月1日に確認）。
 
 ```bash
 atk config show
