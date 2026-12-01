@@ -136,7 +136,7 @@ def notation_warning(texts: Iterable[str]) -> str | None:
         for line in _visible_lines(text):
             if found := _MACHINE_NOTATION.search(line):
                 return _llm_notice(
-                    f"ユーザーへ届く本文の時刻「{found[0].strip()}」がUTC・`T`区切り・タイムゾーン表記を含む。",
+                    f"ユーザーへ届く本文の時刻「{found[0].strip()}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
                     tag="warn",
                     removable_cause=False,
                     fix="時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",

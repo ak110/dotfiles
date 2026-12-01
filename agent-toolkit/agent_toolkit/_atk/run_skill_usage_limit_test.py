@@ -12,7 +12,7 @@ import types
 import pytest
 
 from agent_toolkit._atk import orchestrator, run_skill, run_skill_state
-from agent_toolkit._common import claude_usage_limit
+from agent_toolkit._common import claude_usage_limit, display_time
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, _startup_input
 
@@ -148,7 +148,7 @@ def test_claude_session_retry_pauses_without_waiting_for_cli_exit(engine_env, mo
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "15", "nonwaiting-skill"], capsys)
     assert code == run_skill.USAGE_LIMIT_PAUSE_EXIT_CODE
     assert len(_records(engine_env, "session")) == 1
-    reset = "1970-01-01T00:16:50+00:00"
+    reset = display_time.format_display_time(1010.0)
     assert "seven_day" in err and reset in err and "run-skill --resume" in err
     log = _log_files(engine_env)[0].read_text(encoding="utf-8")
     assert reset in log and "run-skill --resume" in log
