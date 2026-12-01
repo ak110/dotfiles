@@ -63,6 +63,9 @@ pytestが起動する子プロセスの`atk`は実ディスクの空きを見て
 """
 OWNER_FILE = ".owner-process"
 """作成プロセスの識別を記録するファイル名。長時間書き込まない実行中の領域を、最終更新の猶予だけでは使用中と区別できないため残す。"""
+WORK_OWNER_FILE = ".work-dir-owner"
+PYTEST_WORK_PREFIX = "pytest-verification-"
+_RESERVED_PREFIXES = ("atk-output", "quality-experiment", "work-contract", "handoff")
 _TOP_RECLAIMED = 5
 _PRESSURE_GRACE_NS = 3600 * _NANOSECONDS_PER_SECOND
 """空きの不足で回収する際に残す、配下を含む最終更新からの猶予。
@@ -93,6 +96,7 @@ class SpacePressure(typing.NamedTuple):
     reclaimed_bytes: int
     top_reclaimed: tuple[tuple[str, int], ...]
     """回収量の多い順の対象名とバイト数。作成者が回収しなかった大きな領域を振り返りで見つけるための記録。"""
+    top_retained: tuple[tuple[str, int, str], ...] = ()
 
     @property
     def still_low(self) -> bool:
@@ -480,8 +484,13 @@ def owner_alive(token: str) -> bool:
         return True
 
 
-def _marked_owner_alive(area: pathlib.Path) -> bool | None:
-    marker = area / OWNER_FILE
+def pressure_reserved(name: str) -> bool:
+    folded = name.casefold()
+    return any(folded == prefix or folded.startswith(prefix + "-") for prefix in _RESERVED_PREFIXES)
+
+
+def _marked_owner_alive(area: pathlib.Path, filename: str = OWNER_FILE) -> bool | None:
+    marker = area / filename
     try:
         metadata = marker.lstat()
         if not stat.S_ISREG(metadata.st_mode) or paths.is_link(metadata):
@@ -503,7 +512,7 @@ def has_live_owner(area: pathlib.Path) -> bool:
             candidates.extend(area / entry.name for entry in children if entry.is_dir(follow_symlinks=False))
         for candidate in candidates:
             with permissions.directory(candidate) if _DESCRIPTOR_WALK else contextlib.nullcontext():
-                if _marked_owner_alive(candidate):
+                if any(_marked_owner_alive(candidate, filename) for filename in (OWNER_FILE, WORK_OWNER_FILE)):
                     return True
     return False
 
@@ -557,6 +566,7 @@ def _clean_finished_work(
     failed: list[tuple[pathlib.Path, str]],
     now_ns: int,
     times: CleanupTimes,
+    notes: list[str] | None = None,
 ) -> list[pathlib.Path]:
     if not area.name.startswith(f"{creation.SESSION_TEMP_PREFIX}-"):
         return []
@@ -621,12 +631,14 @@ def _clean_finished_work(
 
                 if git_cleanup.remove(directory, gitdir, still_unused):
                     removed.append(directory)
+                elif notes is not None:
+                    notes.append(f"{directory.name}: 変更・固有コミットまたはロックを持つ登録済みworktree")
             except subprocess.CalledProcessError as error:
                 failed.append((directory, error.stderr.strip() if error.stderr else str(error)))
             except (OSError, ManagedTempError, subprocess.TimeoutExpired) as error:
                 failed.append((directory, str(error)))
 
-    for verification in area.glob("pytest-verification-*"):
+    for verification in area.glob(f"{PYTEST_WORK_PREFIX}*"):
         try:
             metadata = verification.lstat()
             if paths.is_link(metadata) or not stat.S_ISDIR(metadata.st_mode) or _marked_owner_alive(verification) is not False:
@@ -637,7 +649,33 @@ def _clean_finished_work(
                 removed.append(verification)
         except (OSError, ManagedTempError) as error:
             if os.path.lexists(verification):
-                failed.append((verification, _failure_reason(error)))
+                failed.append((verification, _failure_reason(error, verification)))
+
+    work_notes = notes if notes is not None else []
+    for work in area.iterdir() if notes is not None else ():
+        try:
+            metadata = work.lstat()
+            if (
+                pressure_reserved(work.name)
+                or paths.is_link(metadata)
+                or not stat.S_ISDIR(metadata.st_mode)
+                or _marked_owner_alive(work, WORK_OWNER_FILE) is not False
+            ):
+                continue
+            if hasattr(os, "geteuid") and metadata.st_uid != os.geteuid():
+                continue
+            _latest, registered, _size = _inspect_tree(work, now_ns, times)
+            if registered:
+                work_notes.append(f"{work.name}: 登録済みworktreeを含む")
+                continue
+            if unused(work, metadata) and _marked_owner_alive(work, WORK_OWNER_FILE) is False:
+                remove_tree(work)
+                removed.append(work)
+            else:
+                work_notes.append(f"{work.name}: 使用中のプロセスが参照している")
+        except (OSError, ManagedTempError) as error:
+            if os.path.lexists(work):
+                failed.append((work, _failure_reason(error, work)))
     return removed
 
 
@@ -691,6 +729,7 @@ def _reclaim_space(
         legacy_sessions = None
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
+    retained: dict[pathlib.Path, tuple[int, str]] = {}
 
     def candidate(child: pathlib.Path) -> _PressureCandidate | None:
         metadata = child.lstat()
@@ -713,6 +752,7 @@ def _reclaim_space(
                 return None
             latest, has_git, size = _inspect_entry(child, metadata, now_ns, times)
             if latest >= now_ns - _PRESSURE_GRACE_NS:
+                retained[child] = (size, "直前の更新からの猶予")
                 return None
             if has_git:
                 if not session or caches_only:
@@ -742,7 +782,7 @@ def _reclaim_space(
         except FileNotFoundError:
             continue
         except (OSError, ManagedTempError) as error:
-            failed.append((child, _failure_reason(error)))
+            failed.append((child, _failure_reason(error, child)))
     candidates.sort(key=lambda item: (item.latest, item.path.name))
     sizes: list[tuple[str, int]] = []
     free = usage.free
@@ -762,6 +802,7 @@ def _reclaim_space(
             ):
                 continue
             if contents_only:
+                notes: list[str] = []
                 removed = (
                     _clean_finished_work(
                         child,
@@ -772,23 +813,28 @@ def _reclaim_space(
                         failed=failed,
                         now_ns=now_ns,
                         times=times,
+                        notes=notes,
                     )
                     if not caches_only
                     else []
                 )
                 if scope == _ReclaimScope.CONTENTS:
                     removed.extend(_clean_regenerable(child, references, failed, latest, times, now_ns))
+                left = _tree_bytes(child) if removed or notes else size
+                if left:
+                    retained[child] = (left, "、".join(notes) or "期限内で、回収できる作業用ディレクトリや再生成物がない")
                 if not removed:
                     continue
                 deleted.extend(removed)
-                size = max(0, size - _tree_bytes(child))
+                size = max(0, size - left)
             else:
                 if not _remove(state_root, child, current.metadata):
                     continue
                 deleted.append(child)
         except (OSError, ManagedTempError) as error:
             if os.path.lexists(child):
-                failed.append((child, _failure_reason(error)))
+                failed.append((child, _failure_reason(error, child)))
+                retained[child] = (size, "回収処理が失敗した")
             continue
         sizes.append((child.name, size))
         try:
@@ -796,14 +842,35 @@ def _reclaim_space(
         except OSError:
             free = usage.free + sum(size for _name, size in sizes)
     sizes.sort(key=lambda item: item[1], reverse=True)
-    return SpacePressure(usage.total, usage.free, free, sum(size for _name, size in sizes), tuple(sizes[:_TOP_RECLAIMED]))
+    remaining: list[tuple[str, int, str]] = []
+    if free < floor:
+        remaining = [(path.name, size, reason) for path, (size, reason) in retained.items() if os.path.lexists(path)]
+        remaining.sort(key=lambda item: (-item[1], item[0]))
+    return SpacePressure(
+        usage.total,
+        usage.free,
+        free,
+        sum(size for _name, size in sizes),
+        tuple(sizes[:_TOP_RECLAIMED]),
+        tuple(remaining[:_TOP_RECLAIMED]),
+    )
 
 
-def _failure_reason(error: OSError | ManagedTempError) -> str:
+def _failure_reason(error: OSError | ManagedTempError, target: pathlib.Path | None = None) -> str:
     """失敗理由を文字列で返す形式を保ち、回復操作を持つ例外の案内も受信側へ渡す。"""
     if isinstance(error, ManagedTempError):
-        return f"{error}。次の操作: {error.next_action}"
-    return str(error)
+        reason = f"{error}。次の操作: {error.next_action}"
+    else:
+        reason = str(error)
+        if error.filename and pathlib.Path(error.filename).is_absolute():
+            target = pathlib.Path(error.filename)
+    if target is not None and _permission_denied(error):
+        try:
+            metadata = target.lstat()
+        except OSError:
+            return reason
+        return f"{reason} (uid={metadata.st_uid}, gid={metadata.st_gid})"
+    return reason
 
 
 def _permission_denied(error: OSError | ManagedTempError) -> bool:
@@ -984,11 +1051,11 @@ def _daily_sweep(
                 continue
         except (OSError, ManagedTempError) as error:
             if os.path.lexists(child):
-                failed.append((child, _failure_reason(error)))
+                failed.append((child, _failure_reason(error, child)))
         # 全体の走査・削除が失敗しても、別に確認できる未使用キャッシュは回収する。
         try:
             if child.is_dir() and not _protected(child, child.lstat(), protected_sessions):
                 deleted.extend(_clean_regenerable(child, references, failed, latest, times, now_ns))
         except (OSError, ManagedTempError) as error:
             if os.path.lexists(child):
-                failed.append((child, _failure_reason(error)))
+                failed.append((child, _failure_reason(error, child)))
