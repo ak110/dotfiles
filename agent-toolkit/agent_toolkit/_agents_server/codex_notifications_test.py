@@ -17,7 +17,6 @@ from agent_toolkit._agents_server import (
     codex_notifications,
     codex_providers,
     codex_quota,
-    codex_reset,
     codex_rpc,
     responses,
     service_io,
@@ -166,7 +165,7 @@ async def test_quota_reconfirmation_is_coalesced_and_preserves_failed_inventory(
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(usage_refresh, "enabled", lambda: True)
-    monkeypatch.setattr(codex_reset, "AUTO_RESET_CHECK_INTERVAL", 0.02)
+    monkeypatch.setattr(codex_notifications, "QUOTA_RETRY_INTERVAL", 0.02)
     usage_settings.record_metadata(
         "codex",
         {"account": "fixture", "contract": "pro", "reset_available_count": 1},
