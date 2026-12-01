@@ -458,10 +458,6 @@ def test_integration_uses_worktree_with_target_branch(flow: _Flow) -> None:
     assert _rows(selection)[first]["統合状態"] == "統合済み"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="G1 で直す: --restart-reviewが前回検証したHEADを祖先に求め、成果を外した候補で「git merge-baseが終了1」で止まる",
-)
 @pytest.mark.cpu_limit(2.0, reason="検証の失敗・候補の作り直し・再レビュー・再開を公開CLIで通す。")
 def test_restart_review_accepts_candidate_without_previous_merge(flow: _Flow) -> None:
     first, selection, record, head = _one_lane(flow)
@@ -484,13 +480,9 @@ def test_restart_review_accepts_candidate_without_previous_merge(flow: _Flow) ->
     assert git_repository.run_git(flow.repo, "merge-base", "--is-ancestor", head, "HEAD").returncode == 0
     assert (flow.repo / "README.md").is_file() and (flow.repo / "src" / "first.py").is_file()
     assert _state(flow, first) == "adopted"
-    assert head in flow.ok("wi", "show", first, "--skip-pull")
+    assert f"対応commit: {head[:7]}" in flow.ok("wi", "show", first, "--skip-pull")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="G1 で直す: --no-mergeが現在HEADとレビュー済みHEADの一致を求め、前回分を他レーンが統合した後の次のWIで通らない",
-)
 @pytest.mark.cpu_limit(2.0, reason="他レーンによる先行統合の後のマージなしの統合を公開CLIで通す。")
 def test_no_merge_after_other_lane_integrated_previous_work(flow: _Flow) -> None:
     first = _add_awi(flow, "first")
@@ -524,10 +516,6 @@ def test_no_merge_after_other_lane_integrated_previous_work(flow: _Flow) -> None
     assert _state(flow, first) == "adopted"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="G1 で直す: atk wi add --dry-runが基点の食い違いだけで拒否し、投入前レビュー用の冒頭の抽出を出さない",
-)
 def test_dry_run_reports_opening_when_draft_base_is_stale(flow: _Flow) -> None:
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     (flow.repo / "src" / "model.py").write_text("x = 2\n", encoding="utf-8")
