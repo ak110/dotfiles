@@ -7,7 +7,7 @@ import time
 import pytest
 
 from agent_toolkit._atk import config, config_usage, usage_refresh
-from agent_toolkit._common import state_paths, usage_observation, usage_settings
+from agent_toolkit._common import display_time, state_paths, usage_observation, usage_settings
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
@@ -178,6 +178,7 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
             if hasattr(time, "tzset"):
                 time.tzset()
             assert _main(tmp_path, "config", "usage") == 0
+            shown_at = {seconds: display_time.format_display_time(seconds, weekday=True) for seconds in (1000, 2000, 3000, 0)}
     finally:
         if hasattr(time, "tzset"):
             time.tzset()
@@ -188,10 +189,13 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
         "Codex · 5時間 · 第1枠",
         "Codex · 週 · 第2枠",
     ]
-    assert "観測残量=68%、次回リセット=1970/01/01(木) 09:33 JST" in observations[0]
-    assert "前回の使用率の観測=1970/01/01(木) 09:00 JST" in observations[0]
-    assert "観測残量=90%、次回リセット=1970/01/01(木) 09:16 JST" in observations[1]
-    assert "観測残量=19.5%、次回リセット=1970/01/01(木) 09:50 JST" in observations[2]
+    if hasattr(time, "tzset"):
+        assert shown_at[2000] == {"UTC": "1970-01-01(木) 00:33", "Asia/Tokyo": "1970-01-01(木) 09:33"}[tz]
+    assert f"観測残量=68%、次回リセット={shown_at[2000]}、" in observations[0]
+    assert f"前回の使用率の観測={shown_at[0]}" in observations[0]
+    assert f"観測残量=90%、次回リセット={shown_at[1000]}、" in observations[1]
+    assert f"観測残量=19.5%、次回リセット={shown_at[3000]}、" in observations[2]
+    assert not any(marker in report for marker in ("JST", "UTC", "+00:00", "+09:00"))
     assert "取得失敗: Claude: 接続できない" in report
 
     assert _main(tmp_path, "config", "usage", "--json") == 0

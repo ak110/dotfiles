@@ -42,6 +42,7 @@ from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     codex_fast_mode,
     codex_models,
+    display_time,
     env_values,
     runtime_environment,
     usage_observation,
@@ -229,7 +230,8 @@ def _auto_fast_report() -> str:
     start = _fast_start_snapshot()
     if start is None:
         return "Codex自動速度: 起動時判定の記録なし"
-    return f"Codex自動速度: 最後の起動時判定 {start['speed']}（{start['source']}） — {start['at']}、{start['reason']}"
+    judged_at = display_time.format_display_iso(start["at"])
+    return f"Codex自動速度: 最後の起動時判定 {start['speed']}（{start['source']}） — {judged_at}、{start['reason']}"
 
 
 def _report_candidate_warnings(warnings: list[str]) -> None:

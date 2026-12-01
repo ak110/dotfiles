@@ -11,7 +11,7 @@ import pathlib
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from agent_toolkit._common import host_homes, session_record_paths
+from agent_toolkit._common import display_time, host_homes, session_record_paths
 from agent_toolkit._common.claude_usage_limit import RECHECK_SECONDS
 
 _MTIME_SLACK_SECONDS = 60.0
@@ -36,7 +36,7 @@ class UsageLimitState:
 
     def describe(self) -> str:
         """待機する利用枠と解除予定を説明する。"""
-        resets = self.resets_at_iso() or "不明（一定間隔で確認する）"
+        resets = display_time.format_display_time(self.resets_at, unknown="不明（一定間隔で確認する）")
         return f"Codexの利用上限（{self.limit_type or '不明'}）の解除待ち。解除予定: {resets}"
 
 

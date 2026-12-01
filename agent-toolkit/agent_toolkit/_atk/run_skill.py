@@ -49,6 +49,7 @@ from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
 from agent_toolkit._common import codex_usage_limit as _codex_usage_limit
 from agent_toolkit._common import console_title as _console_title
 from agent_toolkit._common import diagnostic_process, recorded_process, session_review, skill_modes, weekly_work
+from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common import session_registry as _registry
@@ -696,7 +697,7 @@ def _remove_expired_logs(log_dir: pathlib.Path, *, now: float) -> None:
 
 
 def _write_header(log: typing.TextIO, *, repo_root: pathlib.Path, args: argparse.Namespace) -> None:
-    _log_line(log, f"開始時刻: {datetime.datetime.now().astimezone().isoformat(timespec='seconds')}")
+    _log_line(log, f"開始時刻: {_display_time.format_display_time(datetime.datetime.now().astimezone(), seconds=True)}")
     _log_line(log, f"対象リポジトリ: {repo_root}")
     _log_line(log, f"スキル: {args.skill}")
     _log_line(log, f"スキルへ渡す引数: {args.args if args.args is not None else 'なし'}")

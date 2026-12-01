@@ -18,6 +18,7 @@ import filelock
 import psutil
 
 from agent_toolkit._atk.environment import is_human_terminal
+from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._git import command as _git_command
 
@@ -137,7 +138,8 @@ def _describe_holder(lock_file: str) -> str:
     try:
         record = json.loads(_holder_path(lock_file).read_text(encoding="utf-8"))
         pid = int(record["pid"])
-        description = f"PID {pid}、起動 {record['started_at']}、コマンド `{record['command']}`"
+        started = _display_time.format_display_iso(str(record["started_at"]), seconds=True)
+        description = f"PID {pid}、起動 {started}、コマンド `{record['command']}`"
     except OSError, ValueError, KeyError, TypeError:
         return "記録が無いため特定できない"
     if not psutil.pid_exists(pid):

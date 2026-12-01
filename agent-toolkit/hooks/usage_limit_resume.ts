@@ -1,5 +1,6 @@
 import type { EngineInterface, On, SessionRateLimit, Timer } from "claude-code";
 import { automatedMessage, startNextTurn } from "./automated_message.ts";
+import { formatDisplayTime } from "./display_time.ts";
 import { pluginLaunchCommand, pluginLaunchRoot } from "./plugin_launch.ts";
 import { exitStatePath } from "./session_exit.ts";
 
@@ -138,6 +139,18 @@ function cancel($: EngineInterface, state: Reservation): void {
   $.ui.status(undefined);
 }
 
+// TZ環境変数がIANA名なら表示に使い、無いか解釈できなければmodランタイムのローカル時刻にする。 pyfltr: allow-comment
+async function statusTimeZone($: EngineInterface): Promise<string | undefined> {
+  const zone = (await $.env.get("TZ")) || undefined;
+  if (zone === undefined) return undefined;
+  try {
+    new Intl.DateTimeFormat("en-CA", { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
+}
+
 async function schedule(
   $: EngineInterface,
   state: Reservation,
@@ -145,6 +158,7 @@ async function schedule(
 ): Promise<void> {
   cancel($, state);
   const mine = state.generation;
+  const timeZone = await statusTimeZone($);
   const now = await $.clock.now();
   if (mine !== state.generation) return;
 
@@ -160,7 +174,7 @@ async function schedule(
 
   state.stopped = false;
   const label = serverError ? "サーバー側の一時的なAPIエラーの後に再開予定" : "利用上限の解除後に再開予定";
-  $.ui.status(`${label}: ${new Date(now + delay).toISOString()}`);
+  $.ui.status(`${label}: ${formatDisplayTime(now + delay, timeZone)}`);
   state.timer = $.clock.after(delay, async () => {
     if (mine !== state.generation) return;
     const current = knownReset ? undefined : maximumWindow((await $.session.usage()).rateLimits);
