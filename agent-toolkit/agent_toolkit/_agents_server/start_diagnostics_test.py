@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     unavailable_candidates,
 )
+from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 from agent_toolkit._testing import agents_server_support
 
@@ -126,7 +127,7 @@ async def test_public_start_usage_limit_and_mixed_causes(
         reason, action = str(error.value).split(NEXT_ACTION_PREFIX, 1)
         assert "利用上限" in reason
         assert "codex:gpt-6-sol/medium" in action and "待" in action and "同じ工程名で再試行" in action
-        assert ("2033-05-18T03:33:20+00:00" in action) is known_reset
+        assert (display_time.format_display_time(2_000_000_000) in action) is known_reset
         if not known_reset:
             assert "解除時刻は不明" in action
         assert "atk config set" not in action and "API課金" not in action
