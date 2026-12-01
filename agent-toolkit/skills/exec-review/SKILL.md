@@ -41,7 +41,9 @@ description: >
    - `CI記録`だけの基準は`agent-toolkit:exec-review/references/exec-review-launch-ci.md`を読む。
    - 引き継ぎ再レビューは`agent-toolkit:exec-review/references/exec-review-launch-handover.md`を読む。
      契約を作り直す時は、直前の契約か初回の計画を基準にし、方式見直しで確定した境界が未反映なら管理表の応答から要求と認可を確かめて加える。
-4. 入力を次の表で決める（入力名と説明の所在は、役割の本文を開かずに`atk run-script delegation-prompt`の`kind: inputs`で得る。呼び出し方はdelegateの「`<役割名>.parent.md`を持つ委譲の起動」）。
+4. 入力を次の表で決める。
+   入力名と説明の所在は、役割の本文を開かずに`atk run-script delegation-prompt`の`kind: inputs`で得る。
+   呼び出し方は`agent-toolkit:delegate/references/delegation-launch.md`「`<役割名>.parent.md`を持つ委譲の起動」にある。
 
    | 入力 | 値 |
    | --- | --- |
