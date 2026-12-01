@@ -19,6 +19,7 @@
   - 作業の名指し: `entry_work`は本人の明示の起動とエージェントによる対象スキルの起動の両方で上書きする。
     `named_work`は本人の明示の起動（`/atk-mode <作業>`か`/<作業>`）だけで上書きし、`implement`の保留解除の後の完了報告の案内（`implement_completion.py`）とWI受付の編集境界の通知（`intake_edit.py`）が使う。
     `implement`の手順は`add-awi-by-user`を使うため、`entry_work`では本人が始めた作業を判定できない。
+    `named_work_origin`は`named_work`を記録した時点の記録のパスと長さ（バイト）を保持し、完了報告の後の自動終了の要求（`completion_exit_gate.py`）が、名指しした作業がその後に完了報告で終わったかを確かめる起点に使う。
   - 成果作業: 成功した対象スキルの開始、自身のリポジトリ編集、計画・WIの保存、commit・pushを`deliverables`へ記録する。
   - 作業の対象: 観測したリポジトリのルートを`repositories`へ、成功した編集の相対パスを`edits`へ記録する。
     Gitの`-C`、シェルの移動先と静的に確定した書込先を使い、所属不明は`null`で保持する。
