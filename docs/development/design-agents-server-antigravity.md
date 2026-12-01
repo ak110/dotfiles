@@ -6,7 +6,7 @@
 
 委譲起動は改変しない`agy`を`-p`のheadlessで起動し、認証方式（個人ログインかGemini APIキー）は`agy`自身の設定に任せる。
 agents_serverは認証を上書きする引数を渡さず、資格情報も読まない。
-委譲時のagyは利用者が端末で直接起動した場合と同じ認証で動くため、従量課金に同意したかの判定はagents_serverの責務に含めない。
+委譲時のagyはユーザーが端末で直接起動した場合と同じ認証で動くため、従量課金に同意したかの判定はagents_serverの責務に含めない。
 [追加規約](https://antigravity.google/terms)の6条（2026年12月1日確認）は、改変しないharnessを別のharnessからtoolやsubagentとして呼ぶことと、CLIのheadless利用を許可する。
 同条が禁止するのは、発行された資格情報（OAuthトークンなど）を公式runtimeの外で使うこと、runtimeの改変・迂回、生のモデルproxyとしての転用、権利の共有・転売で、この委譲はいずれにも当たらない。
 同日の[公式FAQ](https://antigravity.google/docs/faq)は個人プランで`agy -p`を第三者エージェントで包む使い方を非対応と書いたままだが、契約である規約本文を優先する。
