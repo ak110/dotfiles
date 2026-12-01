@@ -244,8 +244,6 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
     if item is None:
         raise ValueError(f"移管対象WIが保存済み選定に無い: {name}")
     source = str(item[_selection.LANE_KEY])
-    if name not in typing.cast(list[str], result.get(_selection.ADDED_WIS_KEY, [])):
-        raise ValueError(f"{name}: 追加済みでないWIは移管できない（初回割当は保持する）")
     if source == "なし":
         raise ValueError(f"{name}: レーンが`なし`のWIは移管できない")
     if not destination.strip() or destination == "なし":

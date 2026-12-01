@@ -96,6 +96,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="所有登録の絶対パス。")
+    integrate_parser.add_argument(
+        "--candidate-record",
+        type=pathlib.Path,
+        metavar="PATH",
+        help="統括が使用を承認した、同じ所有sessionとリポジトリにある合成候補の所有登録。省略時は--recordの作業ツリー。",
+    )
     integrate_parser.add_argument("--reviewed-head", required=True, help="受理済みレビュー対象HEAD。")
     integrate_parser.add_argument(
         "--target-worktree", type=pathlib.Path, help="統合先worktreeの絶対パス。省略すると所有登録のrepoを使う。"
