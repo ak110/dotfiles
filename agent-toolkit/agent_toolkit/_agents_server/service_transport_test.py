@@ -137,7 +137,8 @@ async def test_list_show_and_send_explain_the_same_foreign_management_scope(tmp_
     monkeypatch.setattr(managers, "scope", scope)
     remote = AsyncMock()
     monkeypatch.setattr(service_rpc, "request", remote)
-    with runtime_environment.bind(runtime_environment.CallerContext({}, tmp_path)):
+    home = {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}
+    with runtime_environment.bind(runtime_environment.CallerContext(home, tmp_path)):
         listed = await mcp_tools.list_sessions(include_terminated=True)
         shown = await coordinator.call_tool(
             None, CallToolRequestParams(name="show", arguments={"session_id": session.session_id})
@@ -409,7 +410,7 @@ async def _owns(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None
     manager = coordinator.managers.conversations["parent"].manager
 
     @contextlib.asynccontextmanager
-    async def scope(_params: CallToolRequestParams):
+    async def scope(_params: CallToolRequestParams, **_kwargs):
         yield manager
 
     async def owner(_identifier: str) -> dict:
