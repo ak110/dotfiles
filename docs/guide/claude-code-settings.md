@@ -150,7 +150,7 @@ Codexは[接続先のIDだけを共有する](claude-code-connections.md#接続�
 同期先の無い環境では、接続用の3項目を除く設定を端末に保存する。
 `claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`は同期先がなくてもprivate-notesの`atk-config.json`へ保存する。
 環境変数と一時指定は従来どおり保存値より優先する。
-ただし、利用枠の `codex_auto_reset` と `claude_auto_reset` は保存値だけで決まる。
+ただし、利用枠の `claude_auto_reset` は保存値だけで決まる。
 
 同期先へ届かない間にcommitした共有設定は、届いた後の同期で同期先の内容の上へ載せ直す。
 その間に別の端末が変えたキーは残し、この端末が変えたキーだけを反映する。
