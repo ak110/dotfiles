@@ -198,6 +198,35 @@ async def test_pause_does_not_interrupt_save_and_detach_waits():
     await client.disconnect()
 
 
+@pytest.mark.parametrize("session_id", ["s1", None])
+@pytest.mark.asyncio
+async def test_finish_message_saves_only_the_receiving_session(session_id):
+    """取り込んだsessionが分かればそのsessionだけを保存して確認応答し、無ければ全体を保存する。  pyfltr: allow-comment"""
+    broker = ResourceBroker("G1")
+    saves = []
+
+    async def save():
+        saves.append("all")
+
+    async def save_sessions(identifiers):
+        saves.append(identifiers)
+
+    async def close():
+        pass
+
+    identifier = broker.register({"close": close})
+    await broker.emit(identifier, {"message": sdk_event_codec().encode(SystemMessage(subtype="init", data={}))})
+    runtime = Runtime("G1", {"generation": "G1"}, broker, save, save_sessions=save_sessions)
+    client = SdkResource.attach(runtime, {"identifier": identifier, "origin": runtime.target, "sequence": 0})
+    stream = client.receive_messages()
+    await anext(stream)
+    await client.finish_message(session_id)
+    assert saves == ([{"s1"}] if session_id else ["all"])
+    assert (await client.detach())["sequence"] == 1
+    await stream.aclose()
+    await client.disconnect()
+
+
 @pytest.mark.asyncio
 async def test_owner_cancel_scope_cleanup_retry_and_cancelled_operations():
     broker = ResourceBroker("G1")

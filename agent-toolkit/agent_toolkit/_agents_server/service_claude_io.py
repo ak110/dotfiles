@@ -173,12 +173,17 @@ class SdkResource:
     async def _send_control_request(self, request: dict, timeout: float = 60) -> Any:
         return await self._call("_send_control_request", request=request, timeout=timeout)
 
-    async def finish_message(self) -> None:
+    async def finish_message(self, session_id: str | None = None) -> None:
         async with self._finish_lock:
             if self._pending is None:
                 return
             try:
-                await self.resource.runtime.save()
+                runtime = self.resource.runtime
+                # 1通が変えるのはそのsessionの状態だけで、全sessionの保存は主スレッドを占める。  # pyfltr: allow-comment
+                if session_id is not None and runtime.save_sessions is not None:
+                    await runtime.save_sessions({session_id})
+                else:
+                    await runtime.save()
                 await self.resource.operation("acknowledge", sequence=self._pending)
                 self._sequence = self._pending
             finally:

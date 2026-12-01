@@ -513,13 +513,13 @@ def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitSta
             try:
                 root = pathlib.Path(current["root"])
                 source = service_distribution.source_root(root)
-                if source != root:
-                    if service_distribution.identity(root) != service_distribution.identity(source):
-                        return False
-                    if "-isolated-" not in coordinator.directory.name and service_distribution.isolated_scope(
-                        coordinator.directory, source
-                    ):
-                        return False
+                # pyfltr: allow-comment 複製元の更新で内容が一致しなくても終了し、次回の起動は複製元から世代を決め直す。
+                if (
+                    source != root
+                    and "-isolated-" not in coordinator.directory.name
+                    and service_distribution.isolated_scope(coordinator.directory, source)
+                ):
+                    return False
                 coordinator.registry.withdraw_idle(current, source)
             except OSError, ValueError, KeyError, TypeError:
                 return False
