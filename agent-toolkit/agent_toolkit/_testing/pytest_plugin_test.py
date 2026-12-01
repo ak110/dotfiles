@@ -200,7 +200,7 @@ async def test_forbid_backend_process_rejects_every_supported_backend(
     monkeypatch.setattr(claude_agent_sdk, "ClaudeSDKClient", unexpected_client)
     monkeypatch.setattr(asyncio.get_running_loop(), "subprocess_exec", unexpected_process)
     if engine == "agy":
-        monkeypatch.setattr(antigravity, "_gemini_delegation_binary", lambda _environment: "agy")
+        monkeypatch.setattr(antigravity, "_delegation_binary", lambda _environment: "agy")
     backend = backends.create_backend(
         engine,
         {},

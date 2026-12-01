@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import os
-import pathlib
-import re
 import shutil
-import subprocess
 from typing import Any
 
 from agent_toolkit._agents_server import context_usage, resume_waits
@@ -24,65 +19,17 @@ from agent_toolkit._agents_server.launch_prompts import (
 )
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionOwnerGoneError
 from agent_toolkit._agents_server.state import LaunchKind, SessionState
-from agent_toolkit._common import antigravity_cli, host_homes, process_tree
+from agent_toolkit._common import antigravity_cli, host_homes
 from agent_toolkit._common.antigravity_cli import build_command
 from agent_toolkit._common.message_format import auto_message
 
 _MODEL_OUTPUT_STEP_TYPES = frozenset({"agent_response", "tool"})
-_MINIMUM_GEMINI_VERSION = (1, 5, 13)
 
 
-def _gemini_delegation_binary(environment: dict[str, str]) -> str:
-    home = pathlib.Path(environment.get("USERPROFILE" if os.name == "nt" else "HOME", ""))
-    if not home.is_absolute():
-        raise ActionableRuntimeError(
-            "agy委譲に使うホームディレクトリを確認できません",
-            next_action="起動元のHOME（WindowsではUSERPROFILE）を実在するホームの絶対パスに直す",
-        )
-    try:
-        settings = json.loads((home / ".gemini" / "antigravity-cli" / "settings.json").read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        settings = None
-    if not isinstance(settings, dict) or settings.get("modelProvider") != "gemini":
-        raise ActionableRuntimeError(
-            "agy委譲にはGemini APIキー方式の明示選択が必要です",
-            next_action=(
-                "ユーザーがGemini APIキー方式を選ぶ場合は、"
-                '`~/.gemini/antigravity-cli/settings.json`で`"modelProvider": "gemini"`を明示選択する。'
-                "認証方式を自動で変更せず、個人ログインで代替しない"
-            ),
-        )
-    if not environment.get("GEMINI_API_KEY", "").strip():
-        raise ActionableRuntimeError(
-            "agy委譲にGEMINI_API_KEYが設定されていません",
-            next_action="ユーザーが起動元へGEMINI_API_KEYを設定する。キーの値を引数やログへ出さない",
-        )
+def _delegation_binary(environment: dict[str, str]) -> str:
     executable = shutil.which("agy", path=environment.get("PATH", ""))
     if executable is None:
-        raise ActionableRuntimeError(
-            "agyが見つかりません", next_action="Gemini APIキー方式に対応するagyを導入し、起動元のPATHへ加える"
-        )
-    # 認証やモデル呼び出しを行わない版数照会に、APIキーを渡さない。
-    probe_env = {key: value for key, value in environment.items() if key != "GEMINI_API_KEY"}
-    try:
-        version = process_tree.run_with_timeout(
-            [executable, "--version"],
-            env=probe_env,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=5,
-            check=True,
-        ).stdout.strip()
-    except (OSError, subprocess.SubprocessError) as error:
-        raise ActionableRuntimeError(
-            "agyのバージョンを確認できません", next_action="起動元で`agy --version`の診断を確認し、CLIの導入状態を直す"
-        ) from error
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or tuple(map(int, version.split("."))) < _MINIMUM_GEMINI_VERSION:
-        raise ActionableRuntimeError(
-            "agyをGemini APIキー方式を固定できるバージョンへ更新してください",
-            next_action="agyを1.5.13以降へ更新し、起動元で`agy --version`を確認する",
-        )
+        raise ActionableRuntimeError("agyが見つかりません", next_action="agyを導入して認証を済ませ、起動元のPATHへ加える")
     return executable
 
 
@@ -152,9 +99,9 @@ class AntigravityManager(CliTurnManager):
     async def prepare_command(
         self, prompt: str, model: str | None, effort: str | None, conversation_id: str | None, environment: dict[str, str]
     ) -> list[str]:
-        executable = await run_file_operation(_gemini_delegation_binary, environment)
+        executable = await run_file_operation(_delegation_binary, environment)
         command = self.build_command(prompt, model, effort, conversation_id)
-        return [executable, "--settings", '{"modelProvider":"gemini"}', *command[1:]]
+        return [executable, *command[1:]]
 
     async def send_message(self, session: SessionState, prompt: str) -> dict[str, Any]:
         """保留した待機結果を引き継ぎ、同じ会話へ継続を配送する。"""
