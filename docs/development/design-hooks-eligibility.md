@@ -23,6 +23,8 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | 同 Git commitの書式 | warn | ローカルコミットを止めず、本文の書式とWIファイル名を警告する |
 | 同 終端後option・atk出力接続・読み取り述語stderr・rev-parse | 回復可能な支援、warn | 失敗や結果誤認の原因と正しい入力を一度示す。実害保護へ一般化しない |
 | 同 WindowsのPATH | 回復可能な支援、warn | Windows上のClaude CodeのBashに限り、ドライブ文字の分断を案内する |
+| 同 コンテナーのroot bind mount（`shell_checks_container.py`） | 回復可能な支援、warn | rootで動くコンテナーがホストのディレクトリへ書き込み、ユーザーが消せないroot所有のファイルを残すのを起動前に知らせる |
+| `pretooluse/user_facing_checks.py` | 記述言語・支援、warn | AskUserQuestion・ExitPlanModeの本文の言語・文字化け・見送りの句を送る前に知らせ、ユーザーが読めない本文が届くのを防ぐ |
 | `pretooluse/task_document_launch.py` | 起動支援、warn | 必須入力の不足、宣言外の説明、自由本文の起動形式を知らせる |
 | `pretooluse/content_checks.py` | 回復可能な支援、warn | 文字化け、ツール境界タグ、PowerShellの改行、lockfile・manifestを対象とし、再編集・再生成を案内する |
 | `pretooluse/dispatch.py` 背景出力 | 関連操作の支援 | 途中出力の取扱いを案内する |
@@ -39,6 +41,18 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `queued_notification_advisor.py` | warn | 未配送対象の受領を一度案内し、通常の終了は止めない |
 | 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:confirm-with-user/SKILL.md`、手段は`agent-toolkit:confirm-with-user/references/delivery.md`が定める |
 | `subagent_stop_advisor.py` | warn | 空の返却を知らせる。内部返却の言語は判定しない |
+| `repository_protection.py` | 実害保護、block | 別の環境へ渡すべき変更をその場で直接編集・commitする事故を防ぐ。`atk config repos`の明示登録の編集可否だけで判定し、解除の手段を同じ通知で示す |
+| `completion_exit_gate.py`・`run_skill_report_gate.py`・`delivered_repost_gate.py` | 終了工程、Stopの判定 | 完了報告の後の自動終了、`atk run-skill`の報告保存、途中の本文の送り方を確かめ、本人が終了を尋ね直す手戻りを防ぐ。判断の経緯は[Stopの判定](design-hooks-stop-handler.md)と[終了工程の証拠](design-hooks-termination-evidence.md)にある |
+| `norm_excuse_gate.py` | warn | 既存の規範を理由に再発防止を見送る報告を知らせ、起きた誤りへの対処が見送られるのを防ぐ（[確認と承認](concepts-confirmation-decisions.md#確認と承認)の決定）。言い回しは遮断しない |
+| `improvement_status_advisor.py` | warn | 原因を調べないままの`不要`と区分の無い後回しを送達・終了の前に知らせ、報告すべき改善点が登録されずに失われるのを防ぐ |
+| `permission_denial_notice.py` | 回復可能な支援、warn | 権限拒否の後に質問・報告・終了へ進む前に既存の確認手順を一度示し、拒否の迂回や確認漏れを防ぐ。新しい許可や再試行はしない |
+| `clock_claims.py` | 事実の支援、warn | 報告や引数に書いた現在時刻を同じ主体の時刻観測と比べ、推測した時刻を事実として残すのを防ぐ |
+| `review_receipt.py` | 受領の支援、warn | レビュー結果の受領で案内した規範を読んだ証拠を、指摘の採否や報告の前に確かめる |
+| `implement_completion.py` | 関連操作の支援 | `implement`で保留を解いた直後に完了報告の残りの工程を案内し、未保存の原稿や自動終了の抜けを防ぐ |
+| `uwi_completion.py`（`posttooluse.py`から呼ぶ） | 観測・配送 | この会話が投入したUWIへのユーザーの回答を知らせ、回答を待つ工程が見落とさずに再開できるようにする |
+| `process_wi_notifications.py` | 観測・配送 | 巡回の開始時集合と取り込んだWIを比べ、未通知の新着と回答を統括へ届けて見落としを防ぐ |
+| `precompact.py` | 費用の支援 | 原本記録から復元できる会話では、圧縮の要約を復元の案内中心に短くするよう求める |
+| `git_commit_msg.py` | warn | Gitで直接作ったcommitの本文もツール経由と同じ規則で検査し、書式とWIとの対応の誤りを公開前に直せるようにする。既存のGit hookを先に実行する |
 | `permissionrequest.py` | 権限応答 | Claude Codeの設定済みの自動許可を返す。新たな遮断・反復通知を持たない |
 | `session_end_cleanup.py`・`session_activity.py`・`stopfailure_notifier.py` | 記録と回収 | 状態の寿命、活動、API失敗を記録する。StopFailureは出力で遮断・通知できず、利用上限の再開予約だけを既存modへ渡す |
 | TS `register.ts`・`send_to_user.tsx` | 公開範囲・入力・言語の保護 | 自moduleのメイン専用toolと文字列入力を守り、言語checker障害は許可して一度通知する |

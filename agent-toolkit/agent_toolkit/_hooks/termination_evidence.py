@@ -20,6 +20,7 @@ lazy from agent_toolkit._hooks.termination_evidence_operations import (
 )
 lazy from agent_toolkit._hooks.termination_evidence_state import (
     NAMED_WORK_KEY,
+    NAMED_WORK_ORIGIN_KEY,
     STATE_KEY,
     _compact,
     _current_work,
@@ -54,7 +55,7 @@ __all__ = [
 ]
 
 
-def observe_user(payload_text: str, *, entry_work: str | None = None) -> None:
+def observe_user(payload_text: str, *, named_work: str | None = None) -> None:
     payload = _parse(payload_text)
     if payload is None:
         return
@@ -78,10 +79,15 @@ def observe_user(payload_text: str, *, entry_work: str | None = None) -> None:
         if not isinstance(reference, str) or not reference:
             data["sequence"] += 1
             reference = f"input-{data['sequence']}"
-        _store_input(data, reference, prompt, human=human, offset=_position(payload))
-        if human and entry_work is not None:
-            data["entry_work"] = entry_work
-            data[NAMED_WORK_KEY] = entry_work
+        offset = _position(payload)
+        _store_input(data, reference, prompt, human=human, offset=offset)
+        if human and named_work is not None:
+            data[NAMED_WORK_KEY] = named_work
+            path = payload.get("transcript_path")
+            if isinstance(path, str) and path:
+                data[NAMED_WORK_ORIGIN_KEY] = {"transcript_path": path, "offset": offset}
+            else:
+                data.pop(NAMED_WORK_ORIGIN_KEY, None)
         _compact(data)
         return state
 
@@ -151,8 +157,6 @@ def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, An
                 continue
             record["observed"] = True
             if record["kind"] == "deliverable":
-                if entry_work := record.get("entry_work"):
-                    data["entry_work"] = entry_work
                 known_labels = work.setdefault("deliverables", [])
                 known_labels.extend(label for label in record["labels"] if label not in known_labels)
                 if "repository" in record:

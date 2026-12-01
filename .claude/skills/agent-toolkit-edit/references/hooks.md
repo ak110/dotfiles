@@ -1,6 +1,7 @@
 # hookの実装の規約
 
 agent-toolkitの配布物と個人用のhook、`atk`の出力を新設・変更する時の、このリポジトリでの差分の規約である。
+hookと`atk`の出力が、受け取るエージェントの作業を止めずに必要な判断材料だけを届けるようにする。
 一般の基準は`agent-basics:agent-document-standards/references/claude-hooks.md`と`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`にある。
 配置と起動を変える時は最初の3節、遮断・警告と配送を変える時は「agents_serverのツール呼び出しを判定するhook」から「出力フィールドの使い分け」、CLIの出力を変える時は最後の節を使う。
 

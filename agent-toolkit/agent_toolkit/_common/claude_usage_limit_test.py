@@ -6,7 +6,7 @@ from typing import Any, cast
 import claude_agent_sdk
 import pytest
 
-from agent_toolkit._common import claude_usage_limit
+from agent_toolkit._common import claude_usage_limit, display_time
 
 
 @pytest.mark.parametrize("limit_type", ["seven_day", "seven_day_opus", "seven_day_sonnet", "five_hour"])
@@ -80,6 +80,8 @@ def test_stream_json_lines_yield_latest_limit_session_and_result() -> None:
     assert state is not None
     assert state.resets_at_iso() == "2030-03-17T17:46:40+00:00"
     assert "seven_day" in state.describe()
+    assert f"解除予定: {display_time.format_display_time(1_900_000_000)}" in state.describe()
+    assert "+00:00" not in state.describe()
     assert claude_usage_limit.session_id_from_stream_lines(lines) == "conversation"
     assert claude_usage_limit.result_from_stream_lines(lines) == {
         "type": "result",

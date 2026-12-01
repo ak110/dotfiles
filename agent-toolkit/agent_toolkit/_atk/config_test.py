@@ -15,7 +15,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import claude_connection, codex_connection, config_settings, git_sync, usage_refresh
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import codex_fast_mode, state_paths, usage_settings
+from agent_toolkit._common import codex_fast_mode, display_time, state_paths, usage_settings
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import (
     _config_file,
@@ -82,7 +82,7 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
     expected = "起動時判定の記録なし"
     if source is not None:
         label = {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[source]
-        expected = f"最後の起動時判定 高速（{label}） — {instant.isoformat()}、planType=business"
+        expected = f"最後の起動時判定 高速（{label}） — {display_time.format_display_time(instant)}、planType=business"
     assert f"Codex自動速度: {expected}\n" in shown.err
     assert _main(tmp_path, "config", "get", "codex_fast_mode") == 0
     assert capsys.readouterr().out == "auto\n"

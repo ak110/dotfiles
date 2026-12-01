@@ -20,7 +20,6 @@
 
 import contextlib
 import dataclasses
-import datetime
 import json
 import math
 import os
@@ -35,7 +34,7 @@ from typing import Any
 
 import psutil
 
-from agent_toolkit._common import file_lock
+from agent_toolkit._common import display_time, file_lock
 from agent_toolkit._git import command
 
 RECORD_NAME = "update-dotfiles-index-lock.json"
@@ -192,11 +191,7 @@ class Diagnosis:
 
     def text(self, guidance: str) -> str:
         """ロックの所在、待機、候補、残存物と、次の行動の案内を1つの文にまとめる。"""
-        modified = (
-            "不明"
-            if self.modified_ns is None
-            else datetime.datetime.fromtimestamp(self.modified_ns / 1e9).astimezone().strftime("%Y-%m-%d %H:%M:%S")
-        )
+        modified = display_time.format_display_time(None if self.modified_ns is None else self.modified_ns / 1e9, seconds=True)
         candidates = ", ".join(f"{item.name}(PID {item.pid})" for item in self.assessment.candidates) or "なし"
         parts = [
             f"ロック: {self.lock}（更新日時 {modified}、待機 {self.waited_seconds:.0f}秒）。",

@@ -24,6 +24,15 @@ _MASKED = re.compile(
 )
 _MINUTES = re.compile(r"(2[0-3]|[01]?\d)(?::|時)([0-5]\d)分?")
 _CLAIM = re.compile(r"^(?:現在時刻|dateで確認)[:：]\s*(.+)$")
+_DISPLAY = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?")
+_HOUR_MINUTE = r"(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d"
+_SECONDS = r":[0-5]\d(?:[.,]\d{1,9})?"
+_MACHINE_NOTATION = re.compile(
+    r"\d{4}-\d\d-\d\dT\d\d:\d\d"
+    rf"|{_HOUR_MINUTE}(?:{_SECONDS})?(?:Z(?![A-Za-z0-9])|\s*\(?(?:UTC|GMT|JST)(?![A-Za-z]))"
+    # 「13:50-14:00」のような時間帯を外すため、`-`のオフセットは秒まである時刻に限る。 pyfltr: allow-comment
+    rf"|{_HOUR_MINUTE}(?:{_SECONDS}[+-]|\+)\d\d:?\d\d(?!\d)"
+)
 
 
 def observe(payload: dict, command: object, session_id: str) -> None:
@@ -72,7 +81,8 @@ def warning(texts: Iterable[str], payload: dict | None = None, *, skip_masked: b
                 continue
             value = match[1].rstrip("。")
             short = _MINUTES.fullmatch(value)
-            if short is None and _ISO.fullmatch(value) is None:
+            display = _DISPLAY.fullmatch(value)
+            if short is None and display is None and _ISO.fullmatch(value) is None:
                 continue
             session_id = payload.get("session_id")
             if not isinstance(session_id, str) or not session_id:
@@ -82,6 +92,12 @@ def warning(texts: Iterable[str], payload: dict | None = None, *, skip_masked: b
             matches_clock = observed == value
             if short is not None and isinstance(observed, str):
                 matches_clock = observed[11:16] == f"{int(short[1]):02d}:{short[2]}"
+            if display is not None and isinstance(observed, str):
+                try:
+                    observed_local = datetime.datetime.fromisoformat(observed).astimezone()
+                except ValueError:
+                    observed_local = None
+                matches_clock = observed_local is not None and observed_local.strftime("%Y-%m-%d %H:%M") == value[:16]
             if line.startswith("dateで確認") and not matches_clock:
                 return _llm_notice(
                     "同じ呼出主体の対応する日時取得結果を確認できない。",
@@ -91,7 +107,9 @@ def warning(texts: Iterable[str], payload: dict | None = None, *, skip_masked: b
                 )
             now = datetime.datetime.now(datetime.UTC)
             try:
-                if short is None:
+                if display is not None:
+                    delta = abs((now - datetime.datetime.fromisoformat(value).astimezone()).total_seconds())
+                elif short is None:
                     delta = abs((now - datetime.datetime.fromisoformat(value)).total_seconds())
                 elif line.startswith("dateで確認") and isinstance(observed, str):
                     delta = abs((now - datetime.datetime.fromisoformat(observed)).total_seconds())
@@ -109,6 +127,19 @@ def warning(texts: Iterable[str], payload: dict | None = None, *, skip_masked: b
                     tag="warn",
                     removable_cause=False,
                     fix="時計の値を取得し直し、観測時点を確認してください。",
+                )
+    return None
+
+
+def notation_warning(texts: Iterable[str]) -> str | None:
+    for text in texts:
+        for line in _visible_lines(text):
+            if found := _MACHINE_NOTATION.search(line):
+                return _llm_notice(
+                    f"ユーザーへ届く本文の時刻「{found[0].strip()}」が`UTC`・`T`区切り・タイムゾーン表記を含む。",
+                    tag="warn",
+                    removable_cause=False,
+                    fix="時刻はローカル時刻で`2026-12-01 13:50`の形（タイムゾーン表記なし・空白区切り）に直してください。",
                 )
     return None
 

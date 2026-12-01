@@ -14,6 +14,7 @@ from scripts.verification_scan_rules import scan_files
 ALLOWED_BLOCK_HOOKS = {
     "repository-protection": "認可の境界。登録の編集可否を変えるのはユーザーの判断",
     "pretooluse": "統合フック。安全・認可・公開契約の判定だけを遮断し、資料の取得の観測に依存する判定は警告にする",
+    "completion_exit_gate": "完了報告の後の自動終了の要求の漏れ。要求の実行で解消し、作業・待ちが不明なら止めない",
 }
 
 ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {

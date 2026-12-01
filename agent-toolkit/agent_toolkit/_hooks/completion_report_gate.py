@@ -54,7 +54,9 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     prerequisite = completion_prerequisite(payload, session_id)
     warning = None
     try:
-        warning = clock_claims.warning([text], payload)
+        warning = "\n\n".join(
+            part for part in (clock_claims.warning([text], payload), clock_claims.notation_warning([text])) if part
+        )
     except Exception as error:  # noqa: BLE001 -- 時刻の照会が故障しても委譲状態の判定を返す
         _log_check_error(session_id, "clock", error)
     body = "\n\n".join(part for part in (prerequisite, warning) if part)

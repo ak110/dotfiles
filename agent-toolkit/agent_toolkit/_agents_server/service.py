@@ -16,14 +16,21 @@ from multiprocessing import connection
 from typing import Any
 
 import anyio
-import psutil
 from anyio.abc import ObjectReceiveStream, ObjectSendStream
 from mcp.server.lowlevel import Server
 from mcp.shared.message import SessionMessage
 from mcp.types import CallToolRequestParams, JSONRPCMessage
 from pydantic import TypeAdapter
 
-from agent_toolkit._agents_server import logging_config, mcp_tools, mcp_transport, service_io, service_rpc, service_transport
+from agent_toolkit._agents_server import (
+    host_observation,
+    logging_config,
+    mcp_tools,
+    mcp_transport,
+    service_io,
+    service_rpc,
+    service_transport,
+)
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
@@ -51,7 +58,6 @@ _MESSAGE = TypeAdapter(JSONRPCMessage)
 _IDLE_SECONDS = 5 * 60
 # 終了要求の後、作業を保持しない世代が処理中の接続の応答を待つ上限。  pyfltr: allow-comment
 _SHUTDOWN_GRACE_SECONDS = 10.0
-_HOST_EXECUTABLES = frozenset({"codex", "claude", "agy", "antigravity", "opencode", "gemini"})
 
 
 @dataclasses.dataclass
@@ -140,29 +146,6 @@ def _caller(payload: dict[str, Any], *, allow_detached: bool = False) -> runtime
     )
 
 
-def _host(peer_pid: int) -> tuple[dict | None, str | None]:
-    """uv等の中間親を越え、認証した転送側の祖先CLIだけを所有主体として観測する。"""
-    try:
-        for process in process_identity.parents(psutil.Process(peer_pid)):
-            # pyfltr: allow-comment ネイティブ版Claude Codeは実行ファイル名が版番号のため、プロセス名でも判定する。
-            names = {pathlib.Path(process.exe()).name, process.name()}
-            if not any(name.lower().removesuffix(".exe") in _HOST_EXECUTABLES for name in names):
-                continue
-            arguments = process.cmdline()
-            settings = None
-            for index, value in enumerate(arguments):
-                if value.startswith("--settings="):
-                    settings = value.removeprefix("--settings=") or None
-                elif value == "--settings" and index + 1 < len(arguments):
-                    settings = arguments[index + 1]
-            if settings and not settings.lstrip().startswith("{"):
-                settings = str((pathlib.Path(process.cwd()) / settings).resolve())
-            return process_identity.ProcessIdentity.capture(process).payload(), settings
-    except psutil.Error:
-        return None, None
-    return None, None
-
-
 async def serve_peer(
     peer: connection.Connection,
     directory: pathlib.Path,
@@ -186,7 +169,7 @@ async def serve_peer(
                 peer_state.pending.discard("rpc")
             return
         caller = _caller(payload)
-        host, settings = await asyncio.to_thread(_host, peer_pid)
+        host, settings = await asyncio.to_thread(host_observation.observe_host, peer_pid)
         caller = dataclasses.replace(caller, host_process=host, parent_settings=settings or caller.parent_settings)
         connection_id = caller.connection_id
         peer_state.redirect_supported = payload.get("forwarder_protocol") == 1

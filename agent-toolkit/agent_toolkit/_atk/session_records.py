@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import contextlib
-import datetime
 import io
 import json
 import pathlib
@@ -17,7 +16,7 @@ from typing import Any
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.wi.constants import PROCESS_LOOP_GOAL_BODY, PROCESS_WI_GOAL_BODY
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common import host_homes, session_state, skill_modes
+from agent_toolkit._common import display_time, host_homes, session_state, skill_modes
 from agent_toolkit._common.agy_records import normalize_entries
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -389,4 +388,4 @@ def last_agent_message(path: pathlib.Path, engine: str) -> str:
 
 
 def format_modified_at(path: pathlib.Path) -> str:
-    return datetime.datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
+    return display_time.format_display_time(path.stat().st_mtime)

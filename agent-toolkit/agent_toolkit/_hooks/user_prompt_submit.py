@@ -200,7 +200,7 @@ def main(payload_text: str) -> int:
     initial_notices: list[str] = []
     try:
         if is_normal_prompt and named_work is not None and not payload.get("agent_id"):
-            termination_evidence.observe_user(payload_text, entry_work=named_work)
+            termination_evidence.observe_user(payload_text, named_work=named_work)
         else:
             termination_evidence.observe_user(payload_text)
     except (OSError, ValueError, TypeError, KeyError) as error:

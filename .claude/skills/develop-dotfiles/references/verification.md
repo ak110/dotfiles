@@ -9,7 +9,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
 
 ## 統合と公開の値
 
-統合の流れは `agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」に従う。
+統合の流れは `agent-toolkit:process-wi/references/lane-receipt.md`「統合キュー」と `agent-toolkit:delegate/roles/lane-integration.subagent.md`「複数レーンの集約」 に従う。
 ローカルとCIの分担は `agent-basics:check-execution/references/verification-scope.md`「ローカルとCIの分担」に従う。
 
 | プロジェクト差分 | dotfilesの値 |

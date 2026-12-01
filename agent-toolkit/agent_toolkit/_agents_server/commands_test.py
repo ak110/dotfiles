@@ -15,7 +15,17 @@ from agent_toolkit._atk import environment
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 
 
-@pytest.mark.parametrize("operation", ["start", "send_message", "kill", "stop"])
+@pytest.mark.parametrize(
+    "operation",
+    [
+        "permissions",
+        "send_to_user",
+        "send_to_user_preflight",
+        "compact_conversation",
+        "apply_runtime_changes",
+        "collect_handoff",
+    ],
+)
 def test_mcp_only_operations_are_actionable_errors(operation: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit, match="2"):
         atk.main(["agents", operation])
@@ -28,7 +38,15 @@ def test_mcp_only_operations_are_actionable_errors(operation: str, capsys: pytes
     assert "ALL_TOOLS" in captured.err
 
 
-@pytest.mark.parametrize("operation", ["wait", "notify", "list", "show", "logs", "effort"])
+def test_mcp_tool_name_guides_to_cli_send_message(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        atk.main(["agents", "send_message"])
+    assert "atk agents send-message --schema" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "operation", ["wait", "notify", "list", "show", "logs", "effort", "start", "send-message", "kill", "stop"]
+)
 def test_existing_agents_operations_keep_help(operation: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", operation, "--help"])
