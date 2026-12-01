@@ -113,7 +113,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
    旧形式の`想定外事象:`行は履歴として受理し、未達と判断に必要な影響を結果へ残す。
 4. 不良、是正要求、改善点を受け取ったら、起動のmode、ホスト、階層によらず、受け取った者が対処のタイミングを決める。
    見つけた不良は同じセッションで是正し、先送りできるのはatk-modeの方針が認める場合だけである。
-   process-wiの実行中は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で、その場の最小の修正と正式対応のAWIを分けて決める。
+   process-wiの実行中は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で、進行を戻す暫定の修正と、構造を無くす正式対応のAWIを分けて決める。
    権限外なら判定の材料を委譲元へ渡し、権限内の作業は続ける。
    保存済みのAWIの正式名を受け取ったら、常駐のprocess-loopでは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」、手動の単回実行では同じ資料の「処理対象WIの追加」へ接続し、是正の結果まで追跡する。
    原因分析、起草、投入前の検収を独立した担当に分ける構成は保ち、登録の完了と修正結果の検収を分ける。
