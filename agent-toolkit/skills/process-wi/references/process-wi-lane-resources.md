@@ -82,8 +82,10 @@
 
 ## レーンworktreeの扱い
 
-1. 統合・最終化の検収と消費の工程を終えたレーンは、巡回全体の終了を待たずに、メインが`atk lane delete`で回収する。
-   公開中の公開単位に含まれるレーンだけは、その単位の検収まで回収を止める（`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」）。
+1. 統合・最終化の検収と消費の工程を終えたレーンは、巡回全体の終了を待たずに、メインが`atk lane delete --lane <レーン識別子>`でそのレーンだけを回収する。
+   公開中の公開単位に含まれるレーンだけは、その単位の検収まで回収を止め、公開担当から検収結果を受領した後に同じレーンの回収を試みる（`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」）。
+   未回収の結果、未統合の差分、使用中、回収の失敗で保持した資源と番号は、保持理由を解消した時点で同じ回収を再実行する。
+   回収で空いた番号は、次に作る割当へ`atk lane create`が回す（識別子と番号の区別は`agent-toolkit:process-wi/references/process-wi-selection.md`「対象と保存先」手順3）。
    同じthreadへの追加は、保存したcommit・計画・引き継ぎを使い、`atk lane create`で環境を作り直してから再開する。
 2. 回収の順は、`--commands-file`に渡したdeleteコマンド、worktree、branch、以前の構成の個別managed-tempとする。
    回収時は主作業リポジトリから実体のパス、Git登録、branchの有無を照会し、全てが無いと確定した登録だけを、警告と最後に記録したHEADを残して回収する。

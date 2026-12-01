@@ -937,7 +937,7 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
 def recover(session_id: str, lanes: list[str] | None = None) -> dict[str, typing.Any]:
     for lane_id in lanes or []:
         if not _lane_records.LANE.fullmatch(lane_id):
-            raise ValueError("レーンはlane-NNで指定する")
+            raise ValueError("レーンは割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
     directory = _lane_records.session_directory(session_id)
     if not directory.is_dir():
         raise ValueError(f"所有sessionの登録が無い: {session_id}。`atk lane delete --list`で所有sessionを確認する")

@@ -28,7 +28,10 @@ SESSION_ENV = "AGENT_TOOLKIT_LANE_SESSION_ID"
 
 ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
-LANE = re.compile(r"lane-[0-9]{2}\Z")
+LANE = selection.LANE_ID
+
+# 固定作成先と担当名に使う表示番号。割当の識別子とは寿命が異なり、回収後に別の割当へ回る。  # pyfltr: allow-comment
+LANE_SLOT = re.compile(r"lane-[0-9]{2}\Z")
 
 TIMEOUT = 120
 
@@ -77,7 +80,7 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
 
     統合はrebase・検証・最終化の間この排他だけを保持し、所有session共通の`locked`を持ち続けない。
     他のレーンの統合と短い区間の操作を待たせないためである。
-    取得順はレーン単位、統合先単位、所有session単位の順に固定し、逆順の取得を作らない。
+    取得順はレーン単位、統合先単位、所有session単位、作成先の番号の順に固定し、逆順の取得を作らない。 pyfltr: allow-comment
     """
     record_path.parent.mkdir(parents=True, exist_ok=True)
     with record_path.with_suffix(".lock").open("a+", encoding="utf-8") as stream:
@@ -93,9 +96,17 @@ def lane_locked(record_path: pathlib.Path, *, blocking: bool = True) -> Generato
             file_lock.release_lock(stream)
 
 
+def target_locked(record: dict[str, typing.Any], branch: str) -> contextlib.AbstractContextManager[None]:
+    return _keyed_locked(f"{record['common_dir']}\0{branch}")
+
+
+def placement_locked(common_dir: str, scope: str | None) -> contextlib.AbstractContextManager[None]:
+    return _keyed_locked(f"{common_dir}\0placement:{scope or ''}")
+
+
 @contextlib.contextmanager
-def target_locked(record: dict[str, typing.Any], branch: str) -> Generator[None]:
-    key = hashlib.sha256(f"{record['common_dir']}\0{branch}".encode()).hexdigest()[:32]
+def _keyed_locked(name: str) -> Generator[None]:
+    key = hashlib.sha256(name.encode()).hexdigest()[:32]
     directory = state_paths.state_dir() / "lane-targets"
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / f"{key}.lock").open("a+", encoding="utf-8") as stream:
@@ -188,6 +199,11 @@ def exclude_placement(main: pathlib.Path) -> None:
 
 def resource_name(lane: str, scope: str | None = None) -> str:
     return f"process-wi-{lane}" if scope is None else f"process-wi-{scope}-{lane}"
+
+
+def display_lane(record: dict[str, typing.Any]) -> str:
+    # 番号を記録しない以前の登録は、割当の識別子が番号を兼ねる。  # pyfltr: allow-comment
+    return record.get("display_lane") or record["lane"]
 
 
 def fixed_worktree(repo: pathlib.Path, lane: str, scope: str | None = None) -> pathlib.Path:

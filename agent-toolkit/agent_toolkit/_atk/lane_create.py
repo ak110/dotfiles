@@ -145,10 +145,51 @@ def transfer(source: pathlib.Path, destination: pathlib.Path, args: argparse.Nam
     os.replace(source, destination)
 
 
+def _occupied(common: str, path: pathlib.Path) -> set[str]:
+    names: set[str] = set()
+    for entry in _lane_records.list_resources()["records"]:
+        record = entry["record"]
+        if record.get("common_dir") != common or _lane_records.recovered(record) or entry["record_path"] == str(path):
+            continue
+        names.update(value for value in (record.get("worktree"), record.get("hook_name")) if isinstance(value, str))
+    return names
+
+
+def _held_by_other_allocation(common: str, worktree: pathlib.Path, lane: str) -> bool:
+    for entry in _lane_records.list_resources()["records"]:
+        record = entry["record"]
+        if (
+            record.get("common_dir") == common
+            and record.get("worktree") == str(worktree)
+            and record.get("lane") != lane
+            and not _lane_records.recovered(record)
+        ):
+            return True
+    return False
+
+
+def _free_slot(repo: pathlib.Path, scope: str | None, occupied: set[str]) -> tuple[str, pathlib.Path]:
+    registered = _lane_records.worktrees(repo)
+    for number in range(1, 100):
+        slot = f"lane-{number:02d}"
+        worktree = _lane_records.fixed_worktree(repo, slot, scope)
+        if (
+            str(worktree) not in occupied
+            and _lane_records.resource_name(slot, scope) not in occupied
+            and str(worktree) not in registered
+            and not worktree.exists()
+        ):
+            return slot, worktree
+    raise ValueError("固定作成先に空き番号が無い。`atk lane delete --list`で保持理由を確かめ、回収してから再実行する")
+
+
 def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
     """準備の前に所有を登録し、準備済み資源を返す。失敗時も登録を保持する。"""
     if not _lane_records.LANE.fullmatch(args.lane):
-        raise ValueError("レーンはlane-NNで指定する")
+        raise ValueError("レーンはlane-NNか、新設の割当ではlane-<先頭WIのID>で指定する")
+    automatic = not _lane_records.LANE_SLOT.fullmatch(args.lane)
+    if automatic and args.worktree is not None:
+        raise ValueError("lane-<先頭WIのID>の割当は固定作成先の空き番号を使うため、--worktreeと併用しない")
     for path in (args.repo, args.selection_file, args.worktree, args.commands_file, args.reuse_record):
         if path is not None and not path.is_absolute():
             raise ValueError("repo・選定・作成先・手順・再利用記録は絶対パスで指定する")
@@ -160,7 +201,10 @@ def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
         raise ValueError("WorktreeCreate hookとcreate手順は同時に指定できない")
     source, source_owner = reuse_source(args, session_id)
     scope = _branch_scope(repo, args.base_branch)
-    fixed = None if args.worktree else _lane_records.fixed_worktree(repo, args.lane, scope)
+    fixed = None if args.worktree or automatic else _lane_records.fixed_worktree(repo, args.lane, scope)
+    if fixed is not None and _held_by_other_allocation(common, fixed, args.lane):
+        # 番号を引き継いだ新しい割当が使用中なら、元の割当を保ったまま空き番号で準備し直す。  # pyfltr: allow-comment
+        fixed, automatic = None, True
     if (
         fixed is not None
         and source is None
@@ -224,40 +268,49 @@ def create(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any]:
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
         if branch in _lane_records.branches(repo):
             raise ValueError(f"専用branchが既にある: {branch}。所有登録のあるレーンを再利用するか別名を指定する")
-        if fixed is None:
-            worktree = args.worktree.resolve()
-            if worktree.exists():
-                raise ValueError(f"作成先が既にある: {worktree}。未使用の作成先を指定する")
-        else:
-            worktree = fixed
-            if worktree.exists() or str(worktree) in _lane_records.worktrees(repo):
-                raise ValueError(
-                    f"固定作成先に所有登録の無い資源がある: {worktree}。"
-                    "内容とGit登録を確認し、成果を保存してから移動または削除して再実行する"
-                )
-            _lane_records.exclude_placement(_lane_records.main_worktree(repo))
-            worktree.parent.mkdir(parents=True, exist_ok=True)
-        record: dict[str, typing.Any] = {
-            "session_id": session_id,
-            "lane": args.lane,
-            "repo": str(repo),
-            "common_dir": common,
-            "base_branch": args.base_branch,
-            "branch": branch,
-            "worktree": str(worktree),
-            "managed_temp": None,
-            "selection_file": str(args.selection_file.resolve()),
-            "commands": commands,
-            "procedure_timeout": args.timeout,
-            "initial_head": initial_head,
-            "record_path": str(path),
-            "ready": False,
-            "teardown_done": False,
-            "project_hook": project_hook,
-            "hook_name": _lane_records.resource_name(args.lane, scope),
-        }
-        _lane_records.require_selection(record)
-        _lane_records.save(path, record)
+        # 同時の作成要求が同じ番号を選ばないよう、所有登録の保存までを排他する。  # pyfltr: allow-comment
+        with _lane_records.placement_locked(common, scope):
+            display = args.lane
+            if automatic:
+                display, worktree = _free_slot(repo, scope, _occupied(common, path))
+            elif fixed is None:
+                worktree = args.worktree.resolve()
+                if worktree.exists():
+                    raise ValueError(f"作成先が既にある: {worktree}。未使用の作成先を指定する")
+            else:
+                worktree = fixed
+                if str(worktree) in (occupied := _occupied(common, path)):
+                    display, worktree = _free_slot(repo, scope, occupied)
+                elif worktree.exists() or str(worktree) in _lane_records.worktrees(repo):
+                    raise ValueError(
+                        f"固定作成先に所有登録の無い資源がある: {worktree}。"
+                        "内容とGit登録を確認し、成果を保存してから移動または削除して再実行する"
+                    )
+            if fixed is not None or automatic:
+                _lane_records.exclude_placement(_lane_records.main_worktree(repo))
+                worktree.parent.mkdir(parents=True, exist_ok=True)
+            record: dict[str, typing.Any] = {
+                "session_id": session_id,
+                "lane": args.lane,
+                "display_lane": display,
+                "repo": str(repo),
+                "common_dir": common,
+                "base_branch": args.base_branch,
+                "branch": branch,
+                "worktree": str(worktree),
+                "managed_temp": None,
+                "selection_file": str(args.selection_file.resolve()),
+                "commands": commands,
+                "procedure_timeout": args.timeout,
+                "initial_head": initial_head,
+                "record_path": str(path),
+                "ready": False,
+                "teardown_done": False,
+                "project_hook": project_hook,
+                "hook_name": _lane_records.resource_name(display, scope),
+            }
+            _lane_records.require_selection(record)
+            _lane_records.save(path, record)
         prepare(record, path)
         return dict(_lane_records.record_summary(record), record_path=str(path), reused=False)
 

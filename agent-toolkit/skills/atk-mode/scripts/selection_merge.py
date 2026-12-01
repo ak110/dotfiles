@@ -426,6 +426,14 @@ def merge_selection(
         raise TemporaryLaneCollisionError(
             f"既存レーンと同じ名前の仮名を別の最終レーンへ写す対応は、合流前の配置で既存分との組を記録できない: {collided}"
         )
+    for final in sorted(set(mapping.values()) - existing_lanes):
+        members = {str(item[_selection.WI_KEY]) for item in second if mapping.get(str(item[_selection.LANE_KEY])) == final}
+        identifier = final.removeprefix("lane-")
+        if _selection.LANE_ID.fullmatch(final) is None or (len(identifier) > 2 and f"{identifier}.md" not in members):
+            raise ValueError(
+                f"{final}: 新設の最終レーンはlane-NNか、割り当てたWIの1件のIDを使うlane-<WIのID>で指定する。"
+                "回収済みの番号を新しい割当に使う場合もlane-<WIのID>とし、番号はatk lane createが決める"
+            )
     if cost_updates is not None:
         errors = selection_contract.cost_update_errors(cost_updates, set(mapping.values()))
         if errors:

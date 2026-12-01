@@ -771,7 +771,7 @@ class ManagerStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancest
                 prompt,
                 cwd,
                 launch_kind=predecessor.launch_kind,
-                label=predecessor.label or None,
+                label=await run_file_operation(session_handoff.successor_label, cwd, predecessor.label or None),
                 excluded_candidates=excluded,
                 explicit_role_model=model_type is not None or launch_requests.role_model_was_explicit(predecessor),
                 task_role=predecessor.task_role,

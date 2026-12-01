@@ -53,7 +53,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser = help_text.add_command(children, "create", **help_text.HELP["atk lane create"])
     create_parser.add_argument("--repo", type=pathlib.Path, required=True, help="対象repoの絶対パス。")
     create_parser.add_argument("--base-branch", required=True, help="統合先branch。")
-    create_parser.add_argument("--lane", required=True, help="lane-NN。")
+    create_parser.add_argument(
+        "--lane", required=True, help="選定の割当識別子。lane-NNは同じ番号、lane-<先頭WIのID>は最小の空き番号に作成する。"
+    )
     create_parser.add_argument("--selection-file", type=pathlib.Path, required=True, help="統合状態を読む選定YAML。")
     create_parser.add_argument("--branch", help="専用branch名。省略するとsessionとlaneから決める。")
     create_parser.add_argument(
@@ -74,7 +76,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument("--session-id", help="所有session。省略すると実行環境から解決する。")
     delete_parser = help_text.add_command(children, "delete", **help_text.HELP["atk lane delete"])
     delete_parser.add_argument("--session-id", help="回収する所有session。省略すると実行環境から解決する。")
-    delete_parser.add_argument("--lane", help="回収する1本のlane-NN。省略すると所有sessionの全登録を回収する。")
+    delete_parser.add_argument(
+        "--lane", help="回収する1本の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると所有sessionの全登録を回収する。"
+    )
     delete_parser.add_argument("--list", action="store_true", help="全sessionの登録と前回結果を読み、削除しない。")
     delete_parser.add_argument("--repo", type=pathlib.Path, help="登録外資源を調べる対象。回収時は統合先worktreeを指定する。")
     delete_parser.add_argument(
@@ -84,7 +88,12 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     recover_parser = help_text.add_command(children, "recover", **help_text.HELP["atk lane recover"])
     recover_parser.add_argument("--session-id", required=True, help="回復する旧登録の所有session。")
-    recover_parser.add_argument("--lane", action="append", default=None, help="対象のlane-NN。省略すると全登録。複数指定可能。")
+    recover_parser.add_argument(
+        "--lane",
+        action="append",
+        default=None,
+        help="対象の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると全登録。複数指定可能。",
+    )
     integrate_parser = help_text.add_command(children, "integrate", **help_text.HELP["atk lane integrate"])
     integrate_parser.add_argument("--record", type=pathlib.Path, required=True, help="所有登録の絶対パス。")
     integrate_parser.add_argument("--reviewed-head", required=True, help="受理済みレビュー対象HEAD。")
@@ -190,7 +199,7 @@ def dispatch(args: argparse.Namespace) -> int:
             only = None
             if args.lane:
                 if not _lane_records.LANE.fullmatch(args.lane):
-                    raise ValueError("レーンはlane-NNで指定する")
+                    raise ValueError("レーンは選定の割当識別子（lane-NNかlane-<先頭WIのID>）で指定する")
                 only = _lane_records.session_directory(session_id) / f"{args.lane}.json"
                 if not only.is_file():
                     raise ValueError(f"指定したレーンの登録が無い: {args.lane}")
@@ -206,6 +215,7 @@ def dispatch(args: argparse.Namespace) -> int:
         if args.lane_subcommand == "create" and is_agent_environment():
             keys = ("session_id", "lane", "record_path", "worktree", "branch", "base_branch", "initial_head", "ready", "reused")
             shown = {key: result[key] for key in keys}
+            shown["display_lane"] = _lane_records.display_lane(result)
             prepare = result.get("procedure_results", {}).get("prepare")
             if prepare:
                 path_keys = ("record_path", "stdout_path", "stderr_path")
