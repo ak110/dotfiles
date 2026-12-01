@@ -1,13 +1,13 @@
 import {BASE_PATH} from "./common.js";
 
-const resetSettings = new Set(["usage_reset_permissions", "codex_auto_reset", "claude_auto_reset"]);
+const resetSettings = new Set(["claude_auto_reset"]);
 
 const SETTING_NAMES = {
   execute_model: "実装のモデル", review_model: "レビューのモデル", review_fast_model: "一括置換後レビューのモデル",
   chores_model: "補助作業のモデル", chores_fast_model: "軽量な補助作業のモデル",
   orchestrate_model: "process-loop以外の統括とrun-skillのモデル", cli_model: "process-loop統括CLIのモデル", write_model: "文書執筆のモデル",
   codex_fast_mode: "Codexの高速モード",
-  codex_credits_provider: "Codexの有限クレジットの接続先", codex_payg_provider: "Codexの従量課金の接続先",
+  codex_payg_provider: "Codexの従量課金の接続先",
   claude_payg_weekly_budget_usd: "Claudeの従量課金APIの週次予算上限（USD）",
   codex_payg_weekly_budget_usd: "Codexの従量課金APIの週次予算上限（USD）",
   claude_worker_quota_guard: "Claude週次枠ひっ迫時の新規委譲保護",

@@ -137,7 +137,7 @@ def _codex_orchestrator_providers(
         raise ValueError(
             "Codexの統括担当に使える接続がありません。"
             + "".join(f"{message}。" for message in diagnostics)
-            + "`codex_credits_provider`・`codex_payg_provider`・`codex_payg_weekly_budget_usd`の設定を確認する"
+            + "`codex_payg_provider`・`codex_payg_weekly_budget_usd`の設定を確認する"
         )
     return tuple(provider for _, provider in entries)
 

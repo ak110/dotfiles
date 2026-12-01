@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     admission,
     advice_request,
     backends,
+    codex_weekly_reserve,
     engine_availability,
     launch_prompts,
     launch_requests,
@@ -490,6 +491,8 @@ class ManagerStart(manager_mode_start.ManagerModeStart):  # pylint: disable=too-
             try:
                 if engine == "claude":
                     await run_file_operation(_check_claude_worker_quota_guard, model_type)
+                elif engine == "codex":
+                    await codex_weekly_reserve.check_start(model_type)
                 session = await self._start_until_initialized(
                     engine,
                     delivery_body,
@@ -940,6 +943,4 @@ class ManagerStart(manager_mode_start.ManagerModeStart):  # pylint: disable=too-
 
     @staticmethod
     def _start_outcome_observed(session: SessionState) -> bool:
-        if session.codex_auto_reset_pending:
-            return False
         return session.result_available or session.model_output_observed or session.usage_limit_resume_at is not None

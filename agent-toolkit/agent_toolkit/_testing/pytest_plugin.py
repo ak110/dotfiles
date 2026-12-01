@@ -787,6 +787,10 @@ async def _skipped_plugin_preflight(_cwd: str) -> None:
     pass
 
 
+async def _no_codex_usage_refresh() -> None:
+    return None
+
+
 async def _forbidden_backend_process(*args: Any, **_kwargs: Any) -> Any:
     """実backendの子プロセス起動を拒否し、差し替えていない呼び出しを実行環境によらず失敗させる。"""
     raise _backend_process_forbidden(args)
@@ -853,7 +857,7 @@ def agents_server_isolation(
 ) -> None:
     """agents_serverのmanagerとMCPツールのテストを、事前確認・子プロセス・共有リスナー・待機時間から切り離す。"""
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
-    monkeypatch.setattr("agent_toolkit._agents_server.codex_auto_reset.enabled", lambda: False)
+    monkeypatch.setattr("agent_toolkit._agents_server.codex_weekly_reserve.refresh", _no_codex_usage_refresh)
 
 
 @pytest.fixture(name="index_path")

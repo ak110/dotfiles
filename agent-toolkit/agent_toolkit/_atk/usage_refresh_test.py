@@ -281,7 +281,7 @@ async def test_codex_permission_account_tracks_identified_account(next_read, kee
             }
         return {"accountId": "workspace"}
 
-    await usage_refresh._codex_usage(request)  # pylint: disable=protected-access
+    await usage_refresh.read_codex_usage(request)
     permission = usage_settings.read_metadata("codex")["permission_account"]
     assert permission == hashlib.sha256(b"user@example.test").hexdigest()
     assert b"user@example.test" not in (tmp_path / "usage-observations.sqlite3").read_bytes()

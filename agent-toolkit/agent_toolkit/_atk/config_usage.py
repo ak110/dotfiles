@@ -16,6 +16,7 @@ from agent_toolkit._atk import config_settings, help_text
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_usage_limit,
+    codex_reserve,
     payg_budget,
     registry_index,
     session_registry,
@@ -386,6 +387,20 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         )
 
 
+def _codex_reserve(metadata: dict[str, Any]) -> dict[str, Any]:
+    observed = codex_reserve.observed()
+    if observed is None:
+        contract = str(metadata.get("contract") or "")
+        plan = "" if contract.startswith("unknown") else contract
+        return {"plan": plan, "threshold": codex_reserve.threshold(plan), "used_percent": None, "reached": False}
+    return {
+        "plan": observed.plan,
+        "threshold": observed.threshold,
+        "used_percent": observed.used_percent,
+        "reached": observed.reached,
+    }
+
+
 def dispatch(
     args: argparse.Namespace,
     *,
@@ -440,6 +455,7 @@ def dispatch(
         )
         for engine in payg_budget.ENGINES
     ]
+    reserve = _codex_reserve(metadata["codex"])
     if not args.json:
         print(MODEL_ORDER_POLICY)
         for engine in ("claude", "codex"):
@@ -464,6 +480,12 @@ def dispatch(
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
+        used = reserve["used_percent"]
+        print(
+            f"Codex 週次の取り置き: プラン={reserve['plan'] or '不明'}、閾値={reserve['threshold']:g}%、"
+            f"使用率={'未取得' if used is None else f'{used:g}%'}"
+            f"（閾値以上ではCodexの委譲を止める{'。現在停止中' if reserve['reached'] else ''}）"
+        )
         registered = sum(right["count"] for right in claude_rights)
         print(f"Claude リセット権 登録在庫: {registered}回（対象・期限はconfig usage --json）")
         for advice in reset_advice:
@@ -514,6 +536,7 @@ def dispatch(
                 "application_boundary": "稼働中のturnは終了させず、次の新規起動・継続境界で実効候補を適用",
                 "payg_budget": {budget.engine: budget.to_json() for budget in budgets},
                 "claude_worker_quota_guard": resolve("claude_worker_quota_guard") == "true",
+                "codex_weekly_reserve": reserve,
                 "claude_reset_inventory": claude_rights,
                 "claude_reset_advice": reset_advice,
             },

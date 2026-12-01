@@ -24,7 +24,6 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.usage_settings import validate_permissions
 lazy from agent_toolkit._atk import config_repositories
 
 CONFIG_FILENAME = "config.json"
@@ -143,14 +142,13 @@ SERVE_HOSTS_KEYS = frozenset({"remote_hosts"})
 CONNECTION_KINDS = ("subscription", "credits", "payg")
 
 CONNECTION_DEFAULTS = {
-    "codex_credits_provider": "",
     "codex_payg_provider": "",
 }
 
 PATH_KEYS = SERVE_PATH_KEYS
 ARRAY_KEYS = SERVE_HOSTS_KEYS
 
-PROVIDER_KEYS = frozenset({"codex_credits_provider", "codex_payg_provider"})
+PROVIDER_KEYS = frozenset({"codex_payg_provider"})
 
 PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
 
@@ -172,8 +170,7 @@ WI_ATTACHMENT_LIMIT_DEFAULTS = {
 }
 
 
-AUTO_RESET_KEYS = ("codex_auto_reset", "claude_auto_reset")
-LEGACY_RESET_PERMISSIONS = "usage_reset_permissions"
+AUTO_RESET_KEYS = ("claude_auto_reset",)
 
 MUTABLE_KEY_DEFAULTS = {
     **MODEL_DEFAULTS,
@@ -220,7 +217,7 @@ SPLIT_SETTING_KEYS = frozenset({"repositories"})
 
 SHARED_SETTING_KEYS = frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.keys() - SPLIT_SETTING_KEYS
 
-SHARED_FILE_KEYS = SHARED_SETTING_KEYS | SPLIT_SETTING_KEYS | {LEGACY_RESET_PERMISSIONS}
+SHARED_FILE_KEYS = SHARED_SETTING_KEYS | SPLIT_SETTING_KEYS
 
 CLAUDE_ENV_FILENAMES = {"credits": "claude-credits.env", "payg": "claude-payg.env"}
 X_MAX_POSTS = 100
@@ -434,9 +431,7 @@ _SETTING_DESCRIPTIONS = {
     "cli_model": "process-loopの統括CLIを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
     "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
-    "codex_auto_reset": "共有予約で排他してCodexのリセット権を自動で使う",
     "claude_auto_reset": "Claudeのリセット権を手動で使う目安をatk config usageで示す",
-    "codex_credits_provider": "Codexの有限クレジット用provider ID",
     "codex_payg_provider": "Codexの従量課金用provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
@@ -483,7 +478,6 @@ def setting_format(key: str) -> str:
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 2.5x）、またはoff",
         "serve_host": "空でないホスト名またはIPアドレス",
         "serve_port": "1から65535までの整数",
-        "codex_auto_reset": "trueまたはfalse（既定はfalse）",
         "claude_auto_reset": "trueまたはfalse（既定はfalse）",
     }.get(key, "設定値")
 
@@ -521,8 +515,6 @@ def validate_mutable_setting(key: str, value: str) -> None:
         parse_remote_hosts(value)
     elif key == "repositories":
         config_repositories.parse_local(value)
-    elif key == LEGACY_RESET_PERMISSIONS:
-        validate_permissions(value)
     elif key in AUTO_RESET_KEYS:
         if value not in {"true", "false"}:
             raise ValueError(f"受理可能値: {setting_format(key)}")
