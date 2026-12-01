@@ -31,9 +31,12 @@ from agent_toolkit._atk import run_script
         ("outside-record", "正式な返却と同じディレクトリ"),
     ],
 )
-def test_review_fixed_scope_binding(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str, diagnosis: str
+@pytest.mark.parametrize("fixed_scope", [True, False], ids=["fixed-scope", "without-scope"])
+def test_review_condition_binding(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str, diagnosis: str, fixed_scope: bool
 ) -> None:
+    if not fixed_scope and case in {"evidence-missing", "missing-path", "duplicate-path", "unexpected-path", "outside-record"}:
+        pytest.skip("固定対象を照合する場合だけ対象一覧を必要とする")
     name = "20261128-232501-001.md"
     original = tmp_path / name
     phrase = "対象2件から機能を利用できる。"
@@ -67,7 +70,7 @@ def test_review_fixed_scope_binding(
     )
     head = "a" * 40
     state = "未達" if case == "not-achieved" else "達成"
-    evidence = "" if case in {"legacy", "evidence-missing"} else f"{name} 固定対象証拠: {scope}\n"
+    evidence = "" if not fixed_scope or case in {"legacy", "evidence-missing"} else f"{name} 固定対象証拠: {scope}\n"
     condition = f"{name} 完成条件1: 達成 — 根拠: 受入操作\n"
     if case == "condition-missing":
         condition = ""
@@ -99,14 +102,16 @@ def test_review_fixed_scope_binding(
     arguments = [str(report), str(original)]
     if case not in {"legacy", "origin-only"}:
         selected_head = "b" * 40 if case == "unmatched-head" else head
-        arguments.extend(["--review-head", selected_head, "--review-contract", str(contract), "--scope", name, str(expected)])
+        arguments.extend(["--review-head", selected_head, "--review-contract", str(contract)])
+        if fixed_scope:
+            arguments.extend(["--scope", name, str(expected)])
     if case == "pending-observation":
         arguments.append("--pending-observation")
     code = run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=arguments))
     output = capsys.readouterr()
     assert code == int(bool(diagnosis)), output.err
     assert diagnosis in output.err
-    assert ("固定した元の対象" in output.out) == (case in {"actual", "pending-observation"})
+    assert ("固定した元の対象" in output.out) == (fixed_scope and case in {"actual", "pending-observation"})
 
 
 @pytest.mark.parametrize(

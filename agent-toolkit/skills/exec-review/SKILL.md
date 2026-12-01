@@ -41,13 +41,13 @@ description: >
    - `CI記録`だけの基準は`agent-toolkit:exec-review/references/exec-review-launch-ci.md`を読む。
    - 引き継ぎ再レビューは`agent-toolkit:exec-review/references/exec-review-launch-handover.md`を読む。
      契約を作り直す時は、直前の契約か初回の計画を基準にし、方式見直しで確定した境界が未反映なら管理表の応答から要求と認可を確かめて加える。
-4. 入力を次の表で決める（入力名は役割`exec-review`の委譲元向け役割文書の「入力」にある）。
+4. 入力を次の表で決める（入力名と説明の所在は、役割の本文を開かずに`atk run-script delegation-prompt`の`kind: inputs`で得る。呼び出し方はdelegateの「`<役割名>.parent.md`を持つ委譲の起動」）。
 
    | 入力 | 値 |
    | --- | --- |
    | `レビュー基準` | 手順2の基準名だけ。資料は基準ごとの入力へ渡す |
    | `計画` | 処理対象WI一覧の絶対パス |
-   | `WI記録` | 全対象WIのファイル名、原文の要求、完成条件、由来、採否 |
+   | `WI記録` | 対象WIの名前だけ。要求・完成条件・由来・採否も渡すなら、記録内に`対象WI: <WI名の一覧>`の行を1行置き、参考・除外などの記述はその行の外に置く |
    | `開始時のHEAD` | 専用branchなら起動の直前に`git merge-base <専用branch> <ベースbranch>`で解決した分岐元（計画の有無によらない）。それ以外で`計画`を含まずに`WI`を渡す時（`CI記録`との併用を含む）は作業開始時のHEAD |
    | `対象HEAD` | 起動の直前に対象worktreeで`git rev-parse HEAD`を実行して得た完全OID |
    | `引き継ぎ記録先` | delegate の委譲文の作り方で決める |
@@ -84,9 +84,11 @@ description: >
 4. `読者別探索`の申告が返却契約の定める全ての申告対象と想定読者を覆い、各ファイルの値が返却契約の条件を満たすことを確かめ、満たさなければ同じ担当に探索と判定をやり直させる。
    Git管理下の対象は、`git diff --name-only --diff-filter=d <レビュー開始時点> <レビューHEAD> -- '*.md' '*.md.tmpl'`から`review_contract`で判定対象外としたcommitだけによる変更を除いて求める。
 5. 未解決の指摘が1件以上なら、本書「レビュー修正」へ進む。
-6. 未解決の指摘が0件なら、対象WI集合の本文を取得する。
+6. 未解決の指摘が0件なら合格の候補として、計画の関連WIと`WI記録`の明示対象の本文を取得する。
+   返却に現れるWI名や参考・除外の記述から対象を増やさない。
+   必須条件の達成を確かめるまでは合格としない。
    `agent-toolkit:exec-review/references/review-record.md`「条件別判定行の形式」の原文要求と引用照合を先に検収し、合格しなければ受理せず、不足の補完か実装の修正に戻る。
-   続いて`agent-toolkit:exec-review/references/review-record-acceptance.md`「統合時の完成条件判定」で全ての判定行を検収する。
+   続いて`agent-toolkit:exec-review/references/review-record-acceptance.md`「統合時の完成条件判定」で全条件の機械照合と証拠の検収を終える。
    `達成`行は所在と観測内容の組に加え、指定の記録とcommitの差分（`git show <レビューHEAD>:<パス>`）を実際に読んで確かめる。
    実物で不足を確認した条件は実装へ戻し、証拠だけ不足する条件は観測を補う。
    再レビューでは更新した書類だけでなく、新しい版の実物で未達が解消したことを確かめる。

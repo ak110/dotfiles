@@ -325,6 +325,10 @@ def check_lane_owner_inputs(params: Mapping[str, str]) -> None:
 
 
 _REVIEW_BASES = ("計画", "CI記録", "WI")
+_REVIEW_BASIS_SEPARATOR = re.compile(r"[、,，､]")
+_REVIEW_WI_NAME = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md")
+_REVIEW_WI_SEPARATOR = re.compile(r"\s*[,、，､;；]\s*|\s+")
+_REVIEW_WI_TARGET = "対象WI:"
 
 _REVIEW_BASIS_INPUTS: dict[str, tuple[str, ...]] = {
     "計画": ("計画",),
@@ -349,7 +353,7 @@ def _review_basis_error(reason: str) -> ActionableError:
 
 def _check_review_bases(params: Mapping[str, str]) -> None:
     value = params.get("レビュー基準", "").strip()
-    items = [item.strip() for item in re.split(r"[、,，､]", value)]
+    items = [item.strip() for item in _REVIEW_BASIS_SEPARATOR.split(value)]
     unknown = [item for item in items if item not in _REVIEW_BASES]
     if not value or unknown:
         shown = "、".join(f"`{item}`" for item in unknown) or "空の値"
@@ -367,15 +371,51 @@ def _check_review_bases(params: Mapping[str, str]) -> None:
         _material_paths("計画", params["計画"])
 
 
+def _review_wi_record_error(reason: str) -> ActionableError:
+    return ActionableError(
+        f"exec-reviewの起動入力が不成立です: `WI記録`: {reason}。委譲先は起動していない。",
+        next_action=(
+            "`WI記録`の値または絶対パスで渡すUTF-8の記録に、対象のWIファイル名だけを書く。"
+            "複数の名前は読点か空白で区切る。説明を併記する場合は行頭に `対象WI:` を置いた1行に"
+            "対象のファイル名だけを書き、説明は別の行に置いて `start` を再発行する"
+        ),
+    )
+
+
+def _review_wi_record_names(record: str) -> set[str]:
+    value = record.strip()
+    path = pathlib.Path(value)
+    if "\n" not in value and "\r" not in value and path.is_absolute():
+        if not path.is_file():
+            raise _review_wi_record_error(f"通常ファイルを参照できない: {path}")
+        try:
+            record = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            raise _review_wi_record_error(f"記録ファイルをUTF-8で読めない: {path}: {error}") from error
+    if record.strip() == "記録なし":
+        return set()
+    targets = [
+        line.removeprefix(_REVIEW_WI_TARGET).strip() for line in record.splitlines() if line.startswith(_REVIEW_WI_TARGET)
+    ]
+    if len(targets) > 1:
+        raise _review_wi_record_error("`対象WI:` の行が重複している")
+    if targets and not targets[0]:
+        raise _review_wi_record_error("`対象WI:` の行が空")
+    names = _REVIEW_WI_SEPARATOR.split(targets[0] if targets else record.strip())
+    if any(_REVIEW_WI_NAME.fullmatch(name) is None for name in names):
+        raise _review_wi_record_error("`対象WI:` の行または記録全体がWIファイル名だけの列挙ではない")
+    return set(names)
+
+
 def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
+    basis = params.get("レビュー基準")
+    bases = _REVIEW_BASES if basis is None else tuple(item.strip() for item in _REVIEW_BASIS_SEPARATOR.split(basis))
     names: set[str] = set()
-    if plan := params.get("計画"):
+    if "計画" in bases and (plan := params.get("計画")):
         for path in _material_paths("計画", plan):
             names.update(related_wis.plan_related_wis(path.read_text(encoding="utf-8"), path))
-    record = params.get("WI記録", "")
-    if record and "\n" not in record and pathlib.Path(record).is_absolute():
-        record = _material_paths("WI記録", record)[0].read_text(encoding="utf-8")
-    names.update(re.findall(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.md", record))
+    if "WI" in bases and (record := params.get("WI記録")):
+        names.update(_review_wi_record_names(record))
     return names
 
 
