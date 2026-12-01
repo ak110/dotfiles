@@ -46,6 +46,7 @@ from agent_toolkit._agents_server.wait_delivery import read_run as _read_run
 from agent_toolkit._agents_server.wait_delivery import saved_wait_recovery as _saved_wait_recovery
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_agent_environment, is_human_terminal
+from agent_toolkit._atk.wi import process_loop_schedule
 from agent_toolkit._common import delegated_session, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
@@ -119,6 +120,7 @@ _FAILED_RESULT_NEXT_ACTION = (
     "継続できなければ作業を巻き取る"
 )
 _INTERRUPTED_RESULT_NEXT_ACTION = "中断を要求していない場合は同じsessionへ`send_message`で継続するか、作業を巻き取る"
+_PROCESS_LOOP_SIGNAL_NEXT_ACTION = "次にやることを読んで処置し、終了を待つ場合は`atk agents wait`を再実行する"
 _BODY_FILE_NEXT_ACTION = (
     "回収した結果は退避して保持しているため、managed-tempへ書き込めない原因（容量や権限）を解消してから"
     "`atk agents wait`を再実行し、同じ結果を受け取る"
@@ -526,6 +528,10 @@ def _wait_for_result(
             # 委譲先セッションでもMCPクライアントの上限に由来する短縮を適用しない（`get_cli_wait_timeout`）。
             # 委譲元がメイン会話かサブエージェントかを判定できないため、MCPと同じくmainのbucketを用いる。
             body_writer = _BodyFileWriter()
+            # 巡回の統括自身の待機だけが、起動コマンドが判定した次にやることと追加指示でも戻る。  # pyfltr: allow-comment
+            signal_session = process_loop_schedule.orchestrator_session_id(env)
+            if signal_session != recipient_session_id:
+                signal_session = None
             while True:
                 current_origins, target_error = _target_origins(
                     own_status_path,
@@ -732,6 +738,20 @@ def _wait_for_result(
                         run_path, with_next_action(read_failure, _READ_FAILURE_NEXT_ACTION), 6, stream="stderr"
                     )
 
+                if (
+                    signal_session is not None
+                    and process_loop_schedule.has_signal(signal_session)
+                    and (signal := process_loop_schedule.take_signal(signal_session))
+                ):
+                    _LOG.info("wait_return reason=process_loop_signal")
+                    row = {
+                        "status": "process_loop_signal",
+                        "next_action": _PROCESS_LOOP_SIGNAL_NEXT_ACTION,
+                        "agent_message": signal,
+                    }
+                    return _publish_wait_result(
+                        run_path, json.dumps(row, ensure_ascii=False, separators=(",", ":")), 0, continuable=True
+                    )
                 now = time.monotonic()
                 retained = {session_id: _session_is_retained(status_paths, session_id) for session_id in ordered_ids}
                 selected = next((session_id for session_id in ordered_ids if retained[session_id] is not False), None)

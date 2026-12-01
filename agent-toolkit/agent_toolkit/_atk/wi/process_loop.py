@@ -10,6 +10,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.wi import process_loop_control as control
 from agent_toolkit._atk.wi import process_loop_env as env
 from agent_toolkit._atk.wi import process_loop_log as log
+from agent_toolkit._atk.wi import process_loop_schedule as schedule
 from agent_toolkit._atk.wi import process_loop_session as session
 from agent_toolkit._common import process_loop_session as coordinator
 from agent_toolkit._common import process_tree
@@ -57,10 +58,15 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
                 resume_request_id=request.request_id if request is not None else None,
                 rotation_predecessor=rotation_predecessor,
             )
+            if not once:
+                try:
+                    schedule.begin_segment(time.time(), supports_rotation=supports_rotation, engine=engine)
+                except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
+                    log.append("schedule_begin_failed", error=type(error).__name__, detail=str(error))
             prompt = (
-                session.build_resume_prompt()
+                session.build_resume_prompt(schedule=not once)
                 if request is not None
-                else session.build_process_loop_prompt(rotation_predecessor, handoff)
+                else session.build_process_loop_prompt(rotation_predecessor, handoff, schedule=not once)
             )
             normal = session.run_process_session(
                 launch,
@@ -78,6 +84,7 @@ def _run_loop(*, once: bool, no_alerts: bool, alert_interval: int) -> int:
                 if reserved := log.pending_rotation(identifier, child_env):
                     handoff = identifier, reserved
                     previous = identifier
+                    schedule.launch_review_batch(cwd)
                 elif request is None or previous in (None, identifier):
                     previous = identifier if handoff is not None or not normal else None
         except control.ResumeChanged:

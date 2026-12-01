@@ -376,3 +376,14 @@ def test_batch_startup_input_separates_procedure_from_termination(monkeypatch, c
     before, contract = _output(capsys).split("終了契約", 1)
     assert _ANSWER_TRANSITIONS in before and "review-session/references/review-session-batch.md" in before
     assert _COMPLETION_PLAYBOOK in contract and "batch.md" not in contract
+
+
+@pytest.mark.parametrize(("arguments", "requires_report"), [("inspect", False), ("other", True)])
+def test_process_loop_inspection_startup_does_not_require_report(monkeypatch, capsys, arguments, requires_report):
+    """巡回の点検は報告用UWIを保存しないため、完了報告の手順書と過去の実行の照会を案内しない。  pyfltr: allow-comment"""
+    data = {"source": "run-skill", "skill": "agent-toolkit:process-loop", "arguments": arguments}
+    monkeypatch.setenv("AGENT_TOOLKIT_SESSION_START_INPUT", json.dumps(data))
+    assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "startup"}), host="claude") == 0
+    context = _output(capsys)
+    assert (_COMPLETION_PLAYBOOK in context) == requires_report
+    assert (_ANSWER_TRANSITIONS in context) == requires_report

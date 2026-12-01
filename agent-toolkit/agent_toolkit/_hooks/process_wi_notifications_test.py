@@ -79,7 +79,7 @@ def test_circuit_notifies_new_processable_work_once(
     def unexpected_scan(*_args: object, **_kwargs: object) -> None:
         pytest.fail("変更の目印が同じままキューを走査した")
 
-    monkeypatch.setattr(process_wi_notifications, "_scan", unexpected_scan)
+    monkeypatch.setattr(process_wi_notifications.queue_changes, "scan", unexpected_scan)
     assert process_wi_notifications.build_notice(_SESSION) is None
 
 
@@ -112,7 +112,7 @@ def test_circuit_rechecks_suppressed_answer_without_scanning_queue(
     def unexpected_scan(*_args: object, **_kwargs: object) -> None:
         pytest.fail("変更の目印が同じままキューを走査した")
 
-    monkeypatch.setattr(process_wi_notifications, "_scan", unexpected_scan)
+    monkeypatch.setattr(process_wi_notifications.queue_changes, "scan", unexpected_scan)
     assert process_wi_notifications.build_notice(_SESSION) is None
     if sender_action == "exit":
         living.clear()

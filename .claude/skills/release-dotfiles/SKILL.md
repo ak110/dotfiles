@@ -23,7 +23,7 @@ description: >
 協調モード（自律モードの外の作業）は`agent-toolkit:atk-mode/SKILL.md`、公開担当は`agent-toolkit:process-wi/SKILL.md`「用語」の意味で使う。
 統括はprocess-wiかprocess-loopを進めるメイン、公開単位は1回の`develop`へのpushで公開する統合済みのcommitのまとまりを指す。
 通常変更をまとめてPR・CI・同期の固定費を抑えながら、公開済みの変更を`master`で待たせすぎないため、3時間を目安にまとめ、6時間以内にマージする。
-統括が公開単位のCI成功時と30分点検で判定し、公開を委譲する時は、公開担当にCI成功直後の判定と、必要なPRの作成・マージ・検収を割り当てる。
+統括が公開単位のCI成功時と、起動コマンドのrelease_checkの項目を受けた時に判定し、公開を委譲する時は、公開担当にCI成功直後の判定と、必要なPRの作成・マージ・検収を割り当てる。
 この範囲に当たらない作業では、手順4で採番してからリリースPRを手で作り、マージの後は`merge-pr`の手順でブランチの同期、CI、必要なリリースを検収する。
 
 1. `develop`へpushする前に、`rust/claude-statusline/`配下の差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`rust/claude-statusline/Cargo.toml`の`version`を上げる。
@@ -80,13 +80,13 @@ description: >
    共通CIを再利用した場合も、マージした完全OIDのCI結果を`merge-pr`の手順で確かめる。
 6. `master`へのリリースを確認した公開単位ごとに `update-dotfiles` から稼働中のバージョンの確認まで続ける。
    ホストごとの追跡系統に対応する公開OID・配布物のバージョンを `docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」の手順へ渡す。
-   巡回では統括にプラグイン・MCPの反映と、必要な場合の統括の交代（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）を引き継ぎ、その結果と導入済みの両サービスのバージョンの一致が揃うまで公開完了を返さない。
+   巡回では統括に、交代によるプラグイン・MCPの反映（`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」）を引き継ぎ、その結果と導入済みの両サービスのバージョンの一致が揃うまで公開完了を返さない。
    反映に失敗したら、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
 7. 採用記録から `master` へ反映した使い方の変更を特定し、公開されたバージョンのガイドを確かめる。
    `agent-toolkit:process-wi/references/process-wi-publishing.md`「使い方が変わる変更」に従って設定の要否を環境ごとに確かめ、専用の案内UWIを登録する。
    `develop`へのpushだけの段階では案内UWIを登録せず、後日のリリースでも同じ採用記録から再開する。
 8. PRの作成かマージに失敗した時点で、失敗したリリース工程だけを止め、自動の再試行とロールバックはしない。
-   実行とCIの原本から失敗した工程を診断し、次の30分点検で手順2から判定し直す。
+   実行とCIの原本から失敗した工程を診断し、次のrelease_checkの項目で手順2から判定し直す。
    本人の権限や操作が要る原因の時だけUWIにする。
 
 返す報告に含める項目: PRのURL、マージコミットの完全OID、CIとReleaseのrunの結果、環境別の公開OIDと両サービスの確認結果、再開後の確認結果、登録した案内UWI、停止した場合の外部の状態と再開に必要な情報。

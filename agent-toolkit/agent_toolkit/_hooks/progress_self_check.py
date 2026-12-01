@@ -936,12 +936,7 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         else ("", None)
     )
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
-    phase_instruction = (
-        "\n工程の所要と手続きの反復は`agent-toolkit:process-loop/SKILL.md`の30分点検で確かめてください。"
-        if is_process_loop
-        else ""
-    )
-    substance = new_wis + instruction + phase_instruction + orphans
+    substance = new_wis + instruction + orphans
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(elapsed_text + previous_text + substance, tag="notice", repeat_identity=substance)
     if text and wi_snapshot is not None:

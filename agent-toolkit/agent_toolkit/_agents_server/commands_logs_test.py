@@ -4,6 +4,7 @@ from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
+import datetime
 import json
 import pathlib
 
@@ -12,7 +13,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._agents_server import commands, shared_layout
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_commands_support import _LONG_REPLY, _write_jsonl, _write_mixed_claude_record
 
@@ -88,7 +89,11 @@ def test_agents_logs_markdown_keeps_turns_and_tool_result_together(
     assert "# Session: 調査記録" in output
     assert "| セッションID | session-1 |" in output
     assert "| ブランチ | develop |" in output
-    assert "| 期間 | 2026-09-24 00:00:00 UTC 〜 2026-09-24 00:00:02 UTC |" in output
+    start, end = (
+        display_time.format_display_time(datetime.datetime(2026, 9, 24, 0, 0, second, tzinfo=datetime.UTC), seconds=True)
+        for second in (0, 2)
+    )
+    assert f"| 期間 | {start} 〜 {end} |" in output
     assert "## Human\n\n調査して" in output
     assert "## Assistant\n\n調べます" in output
     assert "<summary>Tool: Bash" in output

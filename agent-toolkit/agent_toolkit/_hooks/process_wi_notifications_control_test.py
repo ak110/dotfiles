@@ -91,3 +91,35 @@ def test_native_subagent_does_not_consume_control(capsys):
     assert posttooluse.main(payload) == 0
     assert "メインだけへ届ける指示" not in capsys.readouterr().out
     assert process_loop_log.read_instructions() == ["メインだけへ届ける指示"]
+
+
+@pytest.mark.usefixtures("circuit")
+def test_schedule_items_reach_the_running_circuit_once(monkeypatch):
+    from agent_toolkit._atk.wi import process_loop_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    monkeypatch.setattr(process_loop_schedule, "host_version", lambda _engine: None)
+    monkeypatch.setattr(process_loop_schedule, "_record_baseline", dict)
+    monkeypatch.setattr(process_loop_schedule, "_configured_repositories", tuple)
+    monkeypatch.setattr(process_loop_schedule, "observe_service_versions", lambda: ("agents_server: 不一致",))
+    assert process_wi_notifications.build_control_notice(_SESSION) is None
+    process_loop_schedule.begin_segment(1_000_000.0, supports_rotation=True, engine="claude")
+    notice = process_wi_notifications.build_control_notice(_SESSION) or ""
+    assert process_loop_schedule.HEADING in notice and "agents_server: 不一致" in notice
+    assert process_wi_notifications.build_control_notice(_SESSION) is None
+    process_loop_schedule.refresh(1_010_800.0)
+    assert "区切りの時機" in (process_wi_notifications.build_control_notice(_SESSION) or "")
+    assert process_wi_notifications.build_control_notice(_SESSION) is None
+
+
+@pytest.mark.usefixtures("circuit")
+def test_schedule_is_not_read_while_the_state_file_is_unchanged(monkeypatch):
+    from agent_toolkit._atk.wi import process_loop_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    process_loop_schedule.mark_delivered("someone", ["x"])
+    assert process_wi_notifications.build_control_notice(_SESSION) is None
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("状態ファイルが変わらないのに判定を読んだ")
+
+    monkeypatch.setattr(process_loop_schedule, "take_signal", unexpected)
+    assert process_wi_notifications.build_control_notice(_SESSION) is None

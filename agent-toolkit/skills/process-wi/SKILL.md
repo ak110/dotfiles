@@ -48,7 +48,7 @@ description: >
 - レーン担当として計画・実装・実行レビュー・統合準備を進める時は`agent-toolkit:process-wi/references/process-wi-execution.md`に従う。
   統合の引数、manifest、計画の最終化、AWIの終了は`agent-toolkit:process-wi/references/lane-integration-format.md`にある。
 - 不良・是正要求・改善を観測か受領した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で、その場で直すかWIとして保存して選定へ渡すかを決める。
-- 常駐の取り込み契機（起動・再開、枠の空き、新着の通知、30分点検、公開単位の検収、保存済みWIの受領）では、`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で新着・未着手のWIを判定する。
+- 常駐の取り込み契機（起動・交代・再開、枠の空き、new_workの項目、点検担当の通知、公開単位の検収、保存済みWIの受領）では、`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で新着・未着手のWIを判定する。
 - 処理対象WIを加える時、必須是正レーンを足す時、同一主題の追加指示を受けた時、上流へ投入する時は`agent-toolkit:process-wi/references/process-wi-additions.md`に従う。
 - 修正commitが必要なCI失敗か全体検証の失敗を扱う時は`agent-toolkit:process-wi/references/process-wi-ci-fix.md`に従う。
 - 公開工程を始める時は`agent-toolkit:process-wi/references/process-wi-publishing.md`に従う。
@@ -113,14 +113,15 @@ all-reposの統括が対象worktreeで処理する場合は、`agent-toolkit:pro
    監査の結果が一部の候補の判断に必要な場合は、その判断だけを待ち、独立した候補の選定と開始できるレーンの起動を進める。
 3. `agent-toolkit:process-wi/references/process-wi-lanes.md`「レーンと資源」に従い、初回と着手条件が変わった時に、選定要約と実際の起動結果を照合する。
    着手できるレーンに担当がいなければ、資源を準備して起動する。
-   frontmatterに`merge_branch`を持つマージ用AWIはレーンを割り当てず、implementの「マージ用AWIの処理」に従ってメインが直接取り込み、公開工程へ合流する。
+   frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マージ用AWIの処理」に従って取り込み、公開工程へ合流する。
+   手動の実行ではレーンを割り当てずにメインが直接取り込み、巡回（process-loop）ではレーンへ割り当ててレーン担当が取り込む。
    Claude Codeでは、各段階の最初の起動を全て終えてから、同書「各段階の全初期通常レーン起動後の会話圧縮」へ進む。
 4. メインは各レーンからのユーザー判断の通知を中継し、レーン間の書き込み競合と依存を調停する。
 5. `統合準備完了`を返したレーンには、`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」に従い、選定結果の`先行レーン`が全て統合済みなら`統合許可`を出す。
    各レーンは`atk lane integrate`で統合から計画の最終化、AWIの終了、選定結果への統合済みの記録までを終え、メインは返された`統合完了`を同書「統合の指示と受領」の受領条件で検収する。
 6. 処理中に加えた処理対象WIも、`agent-toolkit:process-wi/references/process-wi-additions.md`「処理中に確定した必須是正レーン」で既存のレーンへ割り当て、同じレーン担当のスレッドで収束させて統合する。
 7. 常駐の統括は統合済みの公開単位から、手動の単回実行は全てのレーンと監査の処置の確定後に、`agent-toolkit:process-wi/references/process-wi-publishing.md`に従って公開と報告を完遂する。
-   常駐ではprocess-loopの「巡回する」の随時取り込みと公開を同じ会話で続け、終了はprocess-loopの「中断と再開」の条件に限る。
+   常駐ではprocess-loopの固定の手順で取り込みと公開を続け、公開単位の検収ごとに交代し、終了はprocess-loopの「中断と再開」の条件に限る。
 
 ## 検証環境
 

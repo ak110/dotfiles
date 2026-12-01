@@ -24,6 +24,7 @@ from agent_toolkit._atk.wi import process_loop_control as _control
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_identity as startup_identity
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
+from agent_toolkit._atk.wi import process_loop_schedule as _schedule
 from agent_toolkit._common import antigravity_cli, display_time, process_tree, service_distribution, skill_modes
 from agent_toolkit._common import automated_prompt as _automated_prompt
 from agent_toolkit._common import claude_connection as _claude_settings
@@ -51,7 +52,15 @@ class ClaudeUsageLimit(Exception):
         self.limit = limit
 
 
-def build_process_loop_prompt(previous: str | None = None, handoff: tuple[str, pathlib.Path] | None = None) -> str:
+def _with_schedule(body: str, schedule: bool) -> str:
+    """起動コマンドが判定した次にやることを本文の末尾へ足し、その区間の起動で配送済みにする。  pyfltr: allow-comment"""
+    notice = _schedule.take_for_launch() if schedule else ""
+    return f"{body}\n\n{notice}" if notice else body
+
+
+def build_process_loop_prompt(
+    previous: str | None = None, handoff: tuple[str, pathlib.Path] | None = None, *, schedule: bool = False
+) -> str:
     body = skill_modes.entry_launch("process-loop", free_text=False)
     if previous is not None:
         recovery: dict[str, object] = {"predecessor_session_id": previous}
@@ -72,12 +81,12 @@ def build_process_loop_prompt(previous: str | None = None, handoff: tuple[str, p
             "前任の子を agents_server の transfer_ownership で引き取る。"
             "前任の会話は predecessor_session_id に渡す。個別に引き取るときは同じ呼び出しに session_id も加える。"
             "引き継ぎ記録を書いた会話や earlier_predecessors が直前の会話と異なる場合は、それらの子も引き取る。"
-            "引き継ぎ記録がある場合は、そこから全体作業契約・選定原本・開始時集合JSONの所在を得る。"
+            "引き継ぎ記録がある場合は、そこから全体作業契約・選定原本の所在を得る。"
             "記録と実際の所有・状態を照合し、途中で止まった引き取り、結果・通知の回収、公開を未完了の段階から続ける。"
             "保存・送達済みの報告や、完了した選定・統合・公開を繰り返さない。"
         )
     return _automated_prompt.wrap(
-        body,
+        _with_schedule(body, schedule),
         source=_automated_prompt.SOURCE_PROCESS_LOOP,
         kind=_automated_prompt.KIND_GOAL,
     )
@@ -87,11 +96,14 @@ def resolve_orchestrator_specs() -> list[tuple[str, str, str]]:
     return _orchestrator.resolve_specs(rerun_action="process-loopを再起動する", model_type="cli")
 
 
-def build_resume_prompt() -> str:
+def build_resume_prompt(*, schedule: bool = False) -> str:
     return _automated_prompt.wrap(
-        "圧縮後の復元通知がある場合は、それに従って作業契約と要約から状態を戻してください。"
-        "保存済みの要求・認可・元の目的と成果を確認し、最初の未完了工程から続行してください。"
-        "未達の目的を達成扱いに変えず、成功済みの操作は繰り返さないでください。",
+        _with_schedule(
+            "圧縮後の復元通知がある場合は、それに従って作業契約と要約から状態を戻してください。"
+            "保存済みの要求・認可・元の目的と成果を確認し、最初の未完了工程から続行してください。"
+            "未達の目的を達成扱いに変えず、成功済みの操作は繰り返さないでください。",
+            schedule,
+        ),
         source=_automated_prompt.SOURCE_PROCESS_LOOP,
         kind="resume",
     )
@@ -698,6 +710,13 @@ class _BackgroundCall[T]:
         return self._result
 
 
+def _refresh_schedule() -> None:
+    try:
+        _schedule.refresh(time.time())
+    except Exception as error:  # noqa: BLE001  # 時機の判定の失敗で巡回を止めない
+        _process_loop_log.append("schedule_refresh_failed", error=type(error).__name__, detail=str(error))
+
+
 def _last_record_update(identifier: str | None, env: dict[str, str], started_at: float) -> float:
     record = (
         _record_paths.find_session_record(
@@ -734,6 +753,12 @@ def _run_cli_session(
     """
     started_at = time.time()
     last_usage_check = time.monotonic()
+    scheduled = env.get(_coordinator_identity.ONCE_ENV) != "1"
+    next_refresh = last_usage_check + _schedule.EVALUATE_INTERVAL_SECONDS
+    next_inspection = last_usage_check + _schedule.INSPECTION_INTERVAL_SECONDS
+    # CI失敗の定期確認は巡回の開始直後にも行い、その後は点検と同じ周期で起動する。  # pyfltr: allow-comment
+    next_alert_check = last_usage_check
+    refresh_call: _BackgroundCall[None] | None = None
     usage_check: tuple[_BackgroundCall[_claude_usage_limit.UsageLimitState | None], float] | None = None
     rollout: pathlib.Path | None = None
     published: str | None = None
@@ -891,6 +916,17 @@ def _run_cli_session(
                 except subprocess.TimeoutExpired:
                     if orchestrator == "claude":
                         _raise_claude_usage_limit(process, env, identifier, on_residual, known=known, pins=pins)
+                    if scheduled and (now_monotonic := time.monotonic()) >= next_refresh:
+                        # 判定は外部の照会を伴うため別スレッドで行い、前回の終了前は重ねない。  # pyfltr: allow-comment
+                        if refresh_call is None or refresh_call.wait(0):
+                            refresh_call = _BackgroundCall(_refresh_schedule)
+                        next_refresh = now_monotonic + _schedule.EVALUATE_INTERVAL_SECONDS
+                        if now_monotonic >= next_inspection:
+                            _schedule.launch_inspection(cwd)
+                            next_inspection = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
+                        if now_monotonic >= next_alert_check:
+                            _schedule.launch_alert_checks()
+                            next_alert_check = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
                     updated = _last_record_update(identifier, env, started_at)
                     if (
                         orchestrator == "claude"

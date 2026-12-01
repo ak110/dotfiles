@@ -83,6 +83,22 @@ def test_prevention_line_is_required_only_for_new_records() -> None:
     assert plan_sections.cause_record_errors(f"{record}\n- 再発防止:", saved_record=True)
 
 
+def test_structure_line_is_required_only_for_new_records() -> None:
+    record = _RECORD.replace(f"{_plan_fixture.cause_record_line('構造')}\n", "")
+    assert "構造" not in record
+    assert plan_sections.cause_record_errors(record) == [
+        f"`構造:`の行が無い（書く内容: {_plan_format.CAUSE_RECORD_REQUIRED_LABELS['構造']}）"
+    ]
+    assert not plan_sections.cause_record_errors(record, saved_record=True)
+    # 旧版の行頭語（処置・広がり）を読み替える保存済みの記録でも、構造の行は任意である。  pyfltr: allow-comment
+    previous = record.replace("対策:", "処置:").replace("類似見直し:", "広がり:")
+    previous = previous.replace(f"{_plan_fixture.cause_record_line('回帰防止')}\n", "")
+    assert not plan_sections.cause_record_errors(previous, saved_record=True)
+    assert plan_sections.cause_record_errors(f"{record}\n- 構造:", saved_record=True)
+    assert not plan_sections.cause_record_errors(_RECORD)
+    assert not plan_sections.cause_record_errors(_RECORD, saved_record=True)
+
+
 @pytest.mark.parametrize(
     ("text", "accepted"),
     [

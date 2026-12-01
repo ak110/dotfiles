@@ -1,7 +1,7 @@
 """原因分析の記録（AWIの`## 原因分析`と計画のバグ調査の記録）の行頭語の解析と検査。  pyfltr: allow-comment
 
 記録の形は`agent-basics:bugfix`の`SKILL.md`「記録」が定める。
-バグ単位ごとに`期待:`・`原因:`・`対策:`・`回帰防止:`・`類似見直し:`・`再発防止:`・`確認:`の行を置き、条件が成立した時だけ`再発:`の行を加える。
+バグ単位ごとに`期待:`・`原因:`・`構造:`・`対策:`・`回帰防止:`・`類似見直し:`・`再発防止:`・`確認:`の行を置き、条件が成立した時だけ`再発:`の行を加える。
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ _EMPTY_TEXT_CHARS = " \t\u3000*_`~"
 
 _PREVIOUS_SHORT_RECORD_LABELS = frozenset({"期待", "処置"})
 
-_SAVED_RECORD_OPTIONAL_LABELS = frozenset({"再発防止"})
+_SAVED_RECORD_OPTIONAL_LABELS = frozenset({"再発防止", "構造"})
 
 
 class CauseRecordLine(NamedTuple):
