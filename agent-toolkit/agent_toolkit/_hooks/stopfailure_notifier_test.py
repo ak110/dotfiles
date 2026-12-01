@@ -11,9 +11,10 @@ from unittest.mock import Mock
 
 import pytest
 
+from agent_toolkit._atk.wi import process_loop_cli_monitor
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
 from agent_toolkit._atk.wi import process_loop_session as _pl_session
-from agent_toolkit._atk.wi.process_loop_session import _raise_claude_usage_limit
+from agent_toolkit._atk.wi.process_loop_cli_monitor import _raise_claude_usage_limit
 from agent_toolkit._common import process_loop_session, process_tree
 from agent_toolkit._hooks import stopfailure_notifier
 from agent_toolkit._testing import fork_runner as _fork_runner
@@ -161,7 +162,7 @@ def test_stopfailure_rate_limit_reaches_the_coordinator_monitor(
         monkeypatch.setenv(_pl_env.PROCESS_LOOP_SESSION_ID_ENV, session_id)
     process = Mock()
     stop = Mock()
-    monkeypatch.setattr(_pl_session, "_stop_orchestrator", stop)
+    monkeypatch.setattr(process_loop_cli_monitor, "_stop_orchestrator", stop)
     for source in ("nested", session_id):
         assert stopfailure_notifier.main(json.dumps({"session_id": source, "prompt_id": "p1", "error": "rate_limit"})) == 0
         if source != session_id:

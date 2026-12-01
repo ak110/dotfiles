@@ -38,8 +38,8 @@ from agent_toolkit._agents_server import (
     wait_targets,
 )
 from agent_toolkit._agents_server import manager as server_manager
+from agent_toolkit._atk.wi import process_loop_cli_monitor
 from agent_toolkit._atk.wi import process_loop_env as _pl_env
-from agent_toolkit._atk.wi import process_loop_session
 from agent_toolkit._common import process_tree, reclaim_records, recorded_process, session_registry, state_paths
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import (
@@ -601,7 +601,7 @@ def test_process_loop_record_stays_running_while_claude_child_survives(
             identity = session_registry.ProcessIdentity.of(child.pid)
             assert identity is not None
 
-            process_loop_session._attach_orchestrator_child(identifier, identity)  # pylint: disable=protected-access
+            process_loop_cli_monitor._attach_orchestrator_child(identifier, identity)  # pylint: disable=protected-access
             assert [process.pid for process in session_registry.resolve(identifier).executor_processes] == [child.pid]
 
             payload = json.loads(record.read_text(encoding="utf-8"))
