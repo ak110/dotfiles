@@ -326,15 +326,16 @@ export function createSettingsView({
 
   function groupId(key) {
     return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
-      key.endsWith("_model") || key === "codex_fast_mode" || key === "agents_concurrency" ? "models" :
+      key.endsWith("_model") ? "models" : key === "codex_fast_mode" || key === "agents_concurrency" ? "model_options" :
       (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
       key === "repositories" ? "repos" : /usage|reset|quota_guard/.test(key) ? "usage" :
       /payg_weekly_budget|provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
   }
 
+  // 表示順はサーバーが返す定義順（MUTABLE_KEY_DEFAULTSの順）に従い、ここで並べ替えない。  pyfltr: allow-comment
   function orderedSettings(settings) {
     return Object.entries(settings).sort(([left], [right]) =>
-      Number(right === "remote_hosts") - Number(left === "remote_hosts") || left.localeCompare(right, "en"));
+      Number(right === "remote_hosts") - Number(left === "remote_hosts"));
   }
 
   let sharedEditors = new Map();
@@ -569,9 +570,11 @@ export function createSettingsView({
     const settings = orderedSettings(data.settings).filter(([key]) => !resetSettings.has(key));
     const hostTitle = `このホストだけ（${state.host || "ローカル"}）`;
     const scopes = {};
-    for (const id of ["models", "connections", "usage", "automation", "repos", "serve", "other"]) {
-      addScope(groups[id], id, "shared", "全ホスト共通");
-      scopes[id] = addScope(groups[id], id, "host", hostTitle);
+    const scopeParents = {...groups, model_options: groups.models};
+    for (const id of ["models", "model_options", "connections", "usage", "automation", "repos", "serve", "other"]) {
+      const suffix = id === "model_options" ? ": 高速モード・同時実行数" : "";
+      addScope(scopeParents[id], id, "shared", `全ホスト共通${suffix}`);
+      scopes[id] = addScope(scopeParents[id], id, "host", `${hostTitle}${suffix}`);
     }
     for (const [key, item] of settings) {
       if ((!state.host && item.shared) || (state.host && sameSharedSetting(data, key))) continue;

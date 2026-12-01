@@ -35,6 +35,23 @@ def test_unset_write_model_displays_and_resolves_default(tmp_path, capsys):
     assert not _config_file(tmp_path).exists()
 
 
+def test_config_list_orders_stage_models_top_down_with_write_last(tmp_path, capsys):
+    expected = [
+        "cli_model",
+        "orchestrate_model",
+        "execute_model",
+        "review_model",
+        "review_fast_model",
+        "chores_model",
+        "chores_fast_model",
+        "write_model",
+    ]
+    assert _main(tmp_path, "config", "list") == 0
+    keys = [line.split(" ", 1)[0] for line in capsys.readouterr().out.splitlines()]
+    assert [key for key in keys if key.endswith("_model")] == expected
+    assert keys.index("codex_fast_mode") > keys.index("write_model")
+
+
 @pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write"])
 def test_public_model_round_trip_and_environment_precedence(tmp_path, monkeypatch, capsys, stage):
     key = f"{stage}_model"

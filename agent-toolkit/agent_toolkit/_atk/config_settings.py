@@ -29,18 +29,18 @@ lazy from agent_toolkit._atk import config_repositories
 
 CONFIG_FILENAME = "config.json"
 
-MODEL_TYPES = ("execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "cli", "write")
+MODEL_TYPES = ("cli", "orchestrate", "execute", "review", "review_fast", "chores", "chores_fast", "write")
 
 """工程ごとに直接解決するモデル候補列の種別。"""
 
 MODEL_DEFAULTS = {
+    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
+    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
     "execute_model": "codex:sol/high,claude:opus[1m]/medium",
     "review_model": "codex:sol/medium,claude:sonnet[1m]/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium",
     "chores_model": "codex:sol/medium,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/medium,claude:haiku/low",
-    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
-    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
@@ -48,49 +48,49 @@ PRESET_MODEL_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
 
 PRESET_ENGINE_PREFERENCE: dict[str, dict[str, str]] = {
     "codex-balanced": {
+        "cli_model": "claude",
+        "orchestrate_model": "codex",
         "execute_model": "claude",
         "review_model": "codex",
         "review_fast_model": "codex",
         "chores_model": "codex",
         "chores_fast_model": "codex",
-        "orchestrate_model": "codex",
-        "cli_model": "claude",
     },
     "codex-near-primary": {
+        "cli_model": "claude",
+        "orchestrate_model": "codex",
         "execute_model": "codex",
         "review_model": "codex",
         "review_fast_model": "codex",
         "chores_model": "codex",
         "chores_fast_model": "codex",
-        "orchestrate_model": "codex",
-        "cli_model": "claude",
     },
     "codex-primary": {
+        "cli_model": "codex",
+        "orchestrate_model": "codex",
         "execute_model": "codex",
         "review_model": "codex",
         "review_fast_model": "codex",
         "chores_model": "codex",
         "chores_fast_model": "codex",
-        "orchestrate_model": "codex",
-        "cli_model": "codex",
     },
     "claude-balanced": {
+        "cli_model": "claude",
+        "orchestrate_model": "claude",
         "execute_model": "claude",
         "review_model": "codex",
         "review_fast_model": "codex",
         "chores_model": "claude",
         "chores_fast_model": "claude",
-        "orchestrate_model": "claude",
-        "cli_model": "claude",
     },
     "claude-primary": {
+        "cli_model": "claude",
+        "orchestrate_model": "claude",
         "execute_model": "claude",
         "review_model": "claude",
         "review_fast_model": "claude",
         "chores_model": "claude",
         "chores_fast_model": "claude",
-        "orchestrate_model": "claude",
-        "cli_model": "claude",
     },
 }
 

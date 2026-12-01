@@ -409,7 +409,8 @@ def dispatch(
                 for key in affected:
                     print(f"  対象: {key}")
             print(f"一時指定の期限: {temporary['until'] or '明示解除まで'}")
-            for key, value in sorted(temporary["values"].items()):
+            order = {key: index for index, key in enumerate(config_settings.MUTABLE_KEY_DEFAULTS)}
+            for key, value in sorted(temporary["values"].items(), key=lambda item: order.get(item[0], len(order))):
                 status = "適用期間内" if key in effective else "期限切れ"
                 print(f"{key}: {value}（{status}）")
         else:

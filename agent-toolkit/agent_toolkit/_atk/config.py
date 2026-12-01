@@ -196,8 +196,8 @@ def _cmd_config_show(home: pathlib.Path) -> int:
         temporary = usage_settings.temporary_settings()
         active = [
             key
-            for key in sorted(shared)
-            if key in settings
+            for key in settings
+            if key in shared
             and key not in local
             and key not in temporary
             and not runtime_environment.environment().get(_config_env_name(key))

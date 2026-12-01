@@ -29,13 +29,13 @@ def _recovery_old_values(*, multiple=False):
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
 _DEFAULTS = {
+    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
+    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
     "execute_model": "codex:sol/high,claude:opus[1m]/medium",
     "review_model": "codex:sol/medium,claude:sonnet[1m]/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium",
     "chores_model": "codex:sol/medium,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/medium,claude:haiku/low",
-    "orchestrate_model": "codex:sol/high,claude:opus[1m]/medium",
-    "cli_model": "claude:opus[1m]/medium,codex:sol/high",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
