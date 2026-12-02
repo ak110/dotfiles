@@ -38,6 +38,10 @@ PowerShellスクリプトのローカル完全検証は`pwsh`と`PSScriptAnalyze
 
 各コマンドの詳細は`Makefile`を参照する。
 
+CIの`pytest (3.15)`はUbuntu公式パッケージのGit 2.34.1（最低対応版）で通常のテストを実行する。
+agent-toolkit本体の対象テストは、同じ最低Gitを使うtoolkitの分割ジョブでも実行する。
+ローカルでは環境変数`AGENT_TOOLKIT_TEST_GIT`へGitの実行ファイルの絶対パスを指定して同じテストを実行できる。
+
 ### CI環境のDocker再現検証
 
 CI固有の失敗（依存ライブラリ不足等）をローカルで調査する場合、CIワークフローが使用する
