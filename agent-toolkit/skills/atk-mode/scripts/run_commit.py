@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -42,11 +43,21 @@ _PREK_HOOK = re.compile(
 )
 _HOOK_CONFIG = ".pre-commit-config.yaml"
 _PYFLTR_HOOK_ENTRY = "uv run --project . --frozen python scripts/pyfltr_precommit.py --hook"
+_COMMIT_HOOKS = (
+    "pre-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "post-rewrite",
+    "reference-transaction",
+    "post-index-change",
+    "pre-auto-gc",
+)
 
 
-def _hook_path(root: pathlib.Path, env: dict[str, str]) -> pathlib.Path:
+def _hooks_directory(root: pathlib.Path, env: dict[str, str]) -> pathlib.Path:
     result = git_command.run(
-        ["rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"],
+        ["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
         cwd=root,
         env=env,
         capture_output=True,
@@ -55,21 +66,59 @@ def _hook_path(root: pathlib.Path, env: dict[str, str]) -> pathlib.Path:
     return pathlib.Path(os.fsdecode(result.stdout.removesuffix(b"\n")))
 
 
-def _dotfiles_hook_handles_slot(arguments: list[str]) -> bool:
+def _executable_hook(path: pathlib.Path) -> bool:
+    try:
+        return stat.S_ISREG(path.stat().st_mode) and os.access(path, os.X_OK)
+    except FileNotFoundError, NotADirectoryError:
+        return False
+
+
+def _has_fsmonitor_command(root: pathlib.Path, env: dict[str, str]) -> bool:
+    configured = git_command.run(["config", "--get", "core.fsmonitor"], cwd=root, env=env, capture_output=True)
+    if configured.returncode == 1:
+        return False
+    configured.check_returncode()
+    setting = configured.stdout.rstrip(b"\n").lower()
+    return setting not in {b"", b"false", b"no", b"off", b"0"}
+
+
+def _skip_outer_slot(arguments: list[str]) -> bool:
     if "--" in arguments or any(name not in _INDEX_ONLY_OPTIONS for name, _ in git_invocation.git_commit_options(arguments)):
         return False
     root_query = git_command.run(["rev-parse", "--show-toplevel"], capture_output=True, check=True)
     root = pathlib.Path(os.fsdecode(root_query.stdout.removesuffix(b"\n")))
     environment = dict(os.environ)
-    hook = _hook_path(root, environment)
-    if not hook.is_file() or not os.access(hook, os.X_OK):
+    directory = _hooks_directory(root, environment)
+    if _has_fsmonitor_command(root, environment):
         return False
-    source = hook.read_text(encoding="utf-8")
-    if commit_hook_environment.is_pre_commit_forwarder(hook.parent, source):
-        target = _hook_path(root, commit_hook_environment.original_environment(hook.parent, environment))
-        if target.resolve().parent == hook.parent.resolve() or not target.is_file() or not os.access(target, os.X_OK):
+    original_directory = None
+    pre_commit = None
+    for name in _COMMIT_HOOKS:
+        if name == "post-rewrite" and "--amend" not in arguments:
+            continue
+        hook = directory / name
+        if not _executable_hook(hook):
+            continue
+        source = hook.read_text(encoding="utf-8")
+        if commit_hook_environment.is_forwarder(name, directory, source):
+            if original_directory is None:
+                original = commit_hook_environment.original_environment(directory, environment)
+                original_directory = _hooks_directory(root, original)
+                if original_directory.resolve() == directory.resolve():
+                    return False
+            hook = original_directory / name
+            if not _executable_hook(hook):
+                continue
+            source = hook.read_text(encoding="utf-8")
+        if name != "pre-commit":
             return False
-        hook, source = target, target.read_text(encoding="utf-8")
+        pre_commit = hook, source
+    if pre_commit is None:
+        return True
+    return _dotfiles_hook_handles_slot(root, *pre_commit)
+
+
+def _dotfiles_hook_handles_slot(root: pathlib.Path, hook: pathlib.Path, source: str) -> bool:
     if not _PREK_HOOK.fullmatch(source) or hook.with_suffix(".legacy").exists():
         return False
     if "--config=" not in source and any(
@@ -168,11 +217,11 @@ def main(argv: list[str] | None = None) -> int:
         if remaining > 0:
             try:
                 with git_command.timeout_scope(remaining):
-                    child_holds_slot = _dotfiles_hook_handles_slot(arguments)
+                    skip_outer_slot = _skip_outer_slot(arguments)
             except OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, yaml.YAMLError, re.error:
-                child_holds_slot = False
+                skip_outer_slot = False
         else:
-            child_holds_slot = False
+            skip_outer_slot = False
         if time.monotonic() >= deadline:
             next_action.report(
                 "Gitの起動前に時間上限に達した。commitは開始していない",
@@ -181,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             return 124
         slot = (
             contextlib.nullcontext()
-            if child_holds_slot
+            if skip_outer_slot
             else execution_slot.hold(label="git commit", should_abort=lambda: time.monotonic() >= deadline)
         )
         with (

@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import pathlib
 import shlex
@@ -11,7 +12,7 @@ import psutil
 import pytest
 import yaml
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import commit_hook_environment, process_tree
 from agent_toolkit._testing import git_repository
 
 
@@ -121,16 +122,25 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.parametrize("forwarding", [False, True])
 def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], forwarding: bool
 ) -> None:
     environment = dict(os.environ)
     environment["PATH"] = host_environ().get("PATH", "")
+    environment.pop(commit_hook_environment.HOOKS_ENV, None)
+    environment.pop("GIT_CONFIG_PARAMETERS", None)
     environment.update(PYTHONPATH=str(run_script.PLUGIN_ROOT), PYFLTR_CACHE_DIR=str(tmp_path / "cache"))
     repo = git_repository.init_repository(tmp_path / "repo", files={"tracked": "base"}, commit_message="基点")
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
     (repo / "tracked").write_text("changed", encoding="utf-8")
     git_repository.run_git(repo, "add", "tracked")
+    hooks = repo / ".git" / "hooks"
+    hook = hooks / "commit-msg"
+    hook.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+    hook.chmod(0o755)
+    if forwarding:
+        _install_test_forwarders(tmp_path, environment)
     held = tmp_path / "held"
     holder_code = (
         "import pathlib,sys,time\nfrom pyfltr.command import execution_slot as slot\n"
@@ -155,6 +165,74 @@ def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(
     assert "commitは開始していない" in stderr.read_text(encoding="utf-8")
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
     assert git_repository.git_output(repo, "diff", "--cached", "--name-only") == "tracked"
+
+
+def _install_test_forwarders(tmp_path: pathlib.Path, environment: dict[str, str]) -> None:
+    forwarders = tmp_path / "forwarders"
+    plugin = tmp_path / "plugin"
+    launcher = plugin / "scripts" / "launch.py"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(
+        f"import os, sys\nos.execv({sys.executable!r}, [{sys.executable!r}, '-m',"
+        " 'agent_toolkit._hooks.git_commit_msg', *sys.argv[2:]])\n",
+        encoding="utf-8",
+    )
+    target = plugin / "agent_toolkit" / "_hooks" / "git_commit_msg.py"
+    target.parent.mkdir(parents=True)
+    target.touch()
+    commit_hook_environment.install(forwarders, plugin)
+    environment[commit_hook_environment.HOOKS_ENV] = str(forwarders)
+    environment["GIT_CONFIG_PARAMETERS"] = commit_hook_environment.config_parameter(forwarders)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.parametrize("forwarding", [False, True])
+def test_public_commit_without_executable_checks_finishes_before_slot_is_released(
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], forwarding: bool
+) -> None:
+    environment = dict(os.environ)
+    environment["PATH"] = host_environ().get("PATH", "")
+    environment.pop(commit_hook_environment.HOOKS_ENV, None)
+    environment.pop("GIT_CONFIG_PARAMETERS", None)
+    trace = tmp_path / "git-trace.jsonl"
+    environment.update(
+        PYTHONPATH=str(run_script.PLUGIN_ROOT), PYFLTR_CACHE_DIR=str(tmp_path / "cache"), GIT_TRACE2_EVENT=str(trace)
+    )
+    repo = git_repository.init_repository(tmp_path / "repo", files={"tracked": "base"}, commit_message="基点")
+    if forwarding:
+        _install_test_forwarders(tmp_path, environment)
+    held = tmp_path / "held"
+    holder_code = (
+        "import pathlib,sys,time\nfrom pyfltr.command import execution_slot as slot\n"
+        "with slot.hold(label='holder'):\n pathlib.Path(sys.argv[1]).touch(); time.sleep(60)\n"
+    )
+    command = [
+        sys.executable,
+        "-m",
+        "agent_toolkit.atk",
+        "run-script",
+        "commit-with-timeout",
+        "--",
+        "--timeout",
+        "12",
+        "--",
+        "--allow-empty",
+        "-m",
+        "枠待ちなしの確認",
+    ]
+    with process_tree.process_scope([sys.executable, "-c", holder_code, str(held)], env=environment) as holder:
+        deadline = time.monotonic() + 10
+        while not held.exists() and holder.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert held.exists()
+        with process_tree.process_scope(command, cwd=repo, env=environment) as commit:
+            assert commit.wait(timeout=15) == 0
+        assert holder.poll() is None
+        holder.kill()
+
+    events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+    assert any(event.get("hook_name") == "pre-commit" for event in events) is forwarding
+    assert git_repository.git_output(repo, "log", "-1", "--format=%s") == "枠待ちなしの確認"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="SIGINTとprekの退避復元の入口はPOSIX専用")
