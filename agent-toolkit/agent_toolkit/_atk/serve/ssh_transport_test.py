@@ -96,7 +96,7 @@ async def test_unsupported_client_preserves_standalone_ssh(monkeypatch: pytest.M
 
 def test_transport_uses_client_configuration_when_control_options_are_explicit(tmp_path, monkeypatch):
     monkeypatch.setattr(ssh_transport, "_can_own_control", lambda *_args: False)
-    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: pytest.fail("利用者の設定で接続を共有する"))
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: pytest.fail("ユーザーの設定で接続を共有する"))
     transport = ssh_transport._Transport(tmp_path)
     try:
         assert transport.path("peer", 1) is None

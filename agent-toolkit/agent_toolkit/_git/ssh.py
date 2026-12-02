@@ -5,6 +5,7 @@ import shlex
 import stat
 from collections.abc import Mapping
 
+from agent_toolkit._common import private_directory
 from agent_toolkit._common.atomic_file import atomic_write
 
 _DEFAULT = ("ssh", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3")
@@ -23,7 +24,7 @@ def command(environment: Mapping[str, str]) -> str:
     if len(os.fsencode(directory / f"{scope}.{'0' * 40}")) > 97:
         return PLAIN_COMMAND
     try:
-        directory.mkdir(mode=0o700, exist_ok=True)
+        directory.mkdir(mode=private_directory.MODE, exist_ok=True)
         if not _private_directory(directory):
             return PLAIN_COMMAND
         config = directory / f"config.{scope}"
