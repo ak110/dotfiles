@@ -44,6 +44,7 @@ def _source(tmp_path: Path) -> Path:
         "skills/long/SKILL.md": "---\r\nname: long\r\ndescription: 長い工程を実行する\r\n---\r\n" + "全文を読む。\r\n" * 2000,
         "agent_toolkit/hook.py": "print('{}')\n",
         "agent_toolkit/hook_test.py": "# 配布しない試験。\n",
+        "hooks/hooks.codex.json": '{"hooks":{"PostToolUse":[]}}\n',
         "scripts/atk-hook": "# hook入口。\n",
         "scripts/atk-hook.cmd": "@exit /b 0\r\n",
         "scripts/launch.py": "# MCP入口。\n",
@@ -100,6 +101,8 @@ def test_sync_delivers_native_plugin_and_repairs_drift(source: Path) -> None:
     assert Path(environment["UV_PROJECT_ENVIRONMENT"]).is_relative_to(runtime)
     assert not (target / ".venv").exists()
     events = json.loads((target / "hooks.json").read_text())["agent-toolkit"]
+    codex_hooks = Path("hooks/hooks.codex.json")
+    assert (target / codex_hooks).read_bytes() == (source / "agent-toolkit" / codex_hooks).read_bytes()
     assert set(events) == {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"}
     for event, groups in events.items():
         handler = groups[0]["hooks"][0] if event in {"PreToolUse", "PostToolUse"} else groups[0]
