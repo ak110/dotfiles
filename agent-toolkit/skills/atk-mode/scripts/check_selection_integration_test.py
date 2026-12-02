@@ -333,6 +333,37 @@ def test_reopen_wi_keeps_explicit_pending_item_of_other_integrated_lane(
     assert _dispatch(str(path), "--require-integrated", "--publication-lane", "lane-01") == 1
 
 
+@pytest.mark.parametrize(
+    ("selected", "same_lane", "prior_lane", "expected"),
+    [
+        ("urgent.md", "統合済み", "統合済み", 0),
+        ("urgent.md", "統合済み", "未統合", 1),
+        ("urgent.md", "未統合", "統合済み", 1),
+        ("normal.md", "統合済み", "統合済み", 1),
+        ("unknown.md", "統合済み", "統合済み", 2),
+    ],
+)
+def test_publication_wi_checks_partial_integration_and_prior_lane(
+    tmp_path: pathlib.Path, selected: str, same_lane: str, prior_lane: str, expected: int
+) -> None:
+    path = _write_selection(
+        tmp_path / "state.yaml",
+        [
+            {"WI": "prior.md", "レーン": "lane-01", "統合状態": prior_lane},
+            {"WI": "urgent.md", "レーン": "lane-02", "統合状態": same_lane},
+            {"WI": "normal.md", "レーン": "lane-02"},
+        ],
+        [
+            {"レーン": "lane-01", "統合状態": prior_lane},
+            {"レーン": "lane-02", "先行レーン": ["lane-01"], "段階": 2},
+        ],
+    )
+    before = path.read_bytes()
+    assert _dispatch(str(path), "--require-integrated", "--publication-wi", selected) == expected
+    assert _dispatch(str(path), "--require-integrated", "--publication-lane", "lane-02") == 1
+    assert path.read_bytes() == before
+
+
 def test_public_command_records_integrated_lane(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path) -> None:
     repo, notes = env
     _awi(notes, "a.md", "`README.md`を変える。")

@@ -40,9 +40,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "取得済みの先端で必要な検証が通ったか確認する。\n\n"
             "目的: 検証したコミットと取り込むコミットを一致させる。検証していない内容が統合されるのを防ぐ。\n"
             "利用場面: マージ用WIの取り込み直前。\n"
-            "対象と出力: 指定した先端の完全OIDで、必要なCIかCI非対象時の同等検証を確認する。\n"
+            "対象と出力: 指定した先端の完全OIDのpush・手動CIを確認する。作業ブランチがCI対象外で実行が無ければ、取り込み先のpush CIが確認できるか、同等検証の記録があるかで判定する。\n"
             "前提: WIにtarget_repoとmerge_branchを記録し、そのブランチの先端を取得していること。\n"
-            "復元・後始末: WIとGitは変更しない。取り込み先の既知のCI失敗なら、処理中は`atk wi hold --state=processing <ファイル名>`で保留し、holdへの移行を確認する。修正後のベースブランチを作業ブランチへmergeしてpushし、新しい先端のCI成功後に保留を解く。"
+            "復元・後始末: WIとGitは変更しない。取り込み先の既知のCI失敗なら、処理中は`atk wi hold --state=processing <ファイル名>`で保留し、holdへの移行を確認する。修正後のベースブランチを作業ブランチへmergeしてpushし、新しい先端で同じ確認に成功してから保留を解く。"
         ),
         "epilog": "実行例:\n\n  atk wi verify-merge <WIのファイル名> --head <40桁のSHA>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only\n\n先端のOIDは取り込むブランチを取得してから `git rev-parse <取り込むブランチ>` で確認する。",
     },

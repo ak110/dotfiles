@@ -25,6 +25,54 @@ _ORIGINALS = {
 }
 
 
+@pytest.mark.parametrize("label", ["本人の発話", "ユーザーの発話"])
+def test_legacy_quote_list_keeps_only_the_quoted_speech(label: str) -> None:
+    original = (
+        "---\ntype: awi\n---\n\n# 目的\n\n"
+        f"{label}（統括会話 claude:example、2026-11-30）:\n"
+        "- 「キャッシュは指定の場所へ置いて。」\n"
+        "- 「起動部分を分けて。」\n"
+        "- 統括の提案に「OK」。\n"
+        "\n- 「別のリストは含めない。」\n"
+        "\n## 反映内容と反映先\n\n- 「実装担当の提案。」\n"
+        "\n## ユーザー指摘の逐語引用\n\n> 正規の引用。\n"
+    )
+    assert review_contract.quoted_passages(original) == [
+        "キャッシュは指定の場所へ置いて。",
+        "起動部分を分けて。",
+        "> 正規の引用。",
+    ]
+    assert review_contract.quoted_passages(f"```md\n{original}\n```") == []
+    assert review_contract.quoted_passages(f"{label}（統括会話 claude:example）:") == []
+
+
+@pytest.mark.parametrize(
+    ("header", "sections", "expected"),
+    [
+        ("type: awi", "", None),
+        ("type: awi", "## 完成条件\n\n- 確認する。\n", (1, None)),
+        ("type: awi\nsource: process-wi", "## 適用範囲\n\n- 対象。\n\n## 完成条件\n\n- 確認する。\n", (1, None)),
+        ("type: awi\nsource: process-wi", "## 反映内容と反映先\n\n- 変更する。\n", (0, 1)),
+        ("type: uwi", "## 完成条件\n\n- 確認する。\n", None),
+    ],
+)
+def test_condition_counts_follow_the_wi_format(header: str, sections: str, expected: tuple[int, int | None] | None) -> None:
+    assert review_contract.required_counts(f"---\n{header}\n---\n\n# 目的\n\n{sections}") == expected
+
+
+@pytest.mark.parametrize("quote", ["対応したとする。", "根拠の無い要求。", "貼り付けた発話。"])
+def test_raw_origin_cannot_be_replaced_by_outcome_or_pasted_text(quote: str) -> None:
+    raw = (
+        "---\ntype: awi\n---\n\n# 原文\n\n残る作業を確認する。\n"
+        "\n```\n貼り付けた発話。\n```\n\n## 処理結果\n\n対応したとする。\n"
+    )
+    prefix = f"{_FIRST} 原文要求1「"
+    suffix = "」: 達成 — 根拠: 作業を確認した。"
+    review_contract.validate_origin_verdicts(prefix + "残る作業を確認する。" + suffix, {_FIRST: raw})
+    with pytest.raises(ValueError, match="原文形式の本文に一致する原文要求"):
+        review_contract.validate_origin_verdicts(prefix + quote + suffix, {_FIRST: raw})
+
+
 def test_numbered_conditions_preserve_multiline_content_for_each_wi() -> None:
     review_contract.validate(_TABLE, _REQUIRED, originals=_ORIGINALS)
 

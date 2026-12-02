@@ -4,6 +4,7 @@ import subprocess
 from typing import Any
 
 import pyfltr_precommit
+import pyfltr_precommit_verification
 import pytest
 from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
@@ -508,9 +509,9 @@ def test_integration_keeps_only_commands_without_coverage(
         )
         return 9
 
-    monkeypatch.setattr(pyfltr_precommit, "_integration_record_run", record_run)
-    monkeypatch.setattr(pyfltr_precommit, "_archived_coverage_problem", coverage)
-    monkeypatch.setattr(pyfltr_precommit, "_run_cross_checks", rerun)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_integration_record_run", record_run)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", coverage)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
     assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(path)]) == 9
 
 
@@ -543,7 +544,7 @@ def test_integration_evidence_requires_unchanged_explicit_configuration(
             else None
         ),
     )
-    assert pyfltr_precommit._integration_record_run(record, repository, executable) == (
+    assert pyfltr_precommit_verification._integration_record_run(record, repository, executable) == (
         ("01VERIFIED", None) if configuration == "same" else None
     )
 
@@ -562,7 +563,7 @@ def test_followup_type_evidence_allows_only_plain_markdown_changes(
         stream.write("# after\n")
     current = commit_all(root, "最新の候補")
     monkeypatch.delenv("PYTHONPATH", raising=False)
-    assert pyfltr_precommit._type_check_neutral_docs(root, old, current) == (
+    assert pyfltr_precommit_verification._type_check_neutral_docs(root, old, current) == (
         frozenset({changed}) if changed == "docs/spec.md" else None
     )
 
@@ -578,7 +579,9 @@ def test_followup_keeps_new_cross_test_and_reuses_only_type_evidence(
     commit_all(root, "合成後の必須対象")
     monkeypatch.chdir(root)
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
-    monkeypatch.setattr(pyfltr_precommit, "_integration_record_run", lambda *_args: ("01VERIFIED", frozenset({"docs/spec.md"})))
+    monkeypatch.setattr(
+        pyfltr_precommit_verification, "_integration_record_run", lambda *_args: ("01VERIFIED", frozenset({"docs/spec.md"}))
+    )
     used = []
 
     def archive(_tool, _root, _run, required, *, builtin_ty, **_kwargs):
@@ -590,8 +593,8 @@ def test_followup_keeps_new_cross_test_and_reuses_only_type_evidence(
         assert required == {"pytest": {"other_test.py"}}
         return 9
 
-    monkeypatch.setattr(pyfltr_precommit, "_archived_coverage_problem", archive)
-    monkeypatch.setattr(pyfltr_precommit, "_run_cross_checks", rerun)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", archive)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
     proof = tmp_path / "record.json"
     assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(proof)]) == 9
     assert used == [{"ty": {"proxy_helper.py"}}]

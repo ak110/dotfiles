@@ -212,7 +212,7 @@ def test_lane_selection_rejects_duplicate_wi_across_plans(repo: tuple[pathlib.Pa
     assert any("計画間で関連WIが重複する" in error for error in errors), errors
 
 
-def test_cli_accepts_prior_plan_for_added_lane_wi(repo: tuple[pathlib.Path, str]) -> None:
+def test_cli_accepts_integrated_prior_plan_for_added_lane_wi(repo: tuple[pathlib.Path, str]) -> None:
     work_dir, _base = repo
     prior_name = "20260831-000000-002.md"
     current_name = _plan_fixture.WI_FILES[0][0]
@@ -227,7 +227,12 @@ def test_cli_accepts_prior_plan_for_added_lane_wi(repo: tuple[pathlib.Path, str]
     selection_path = work_dir / "selection.yaml"
     selection_path.write_text(
         yaml.safe_dump(
-            {"decisions": [{"awi": name, "lane": "lane-01", "詳細化要否": "詳細化あり"} for name in (prior_name, current_name)]}
+            {
+                "選定": [
+                    {"WI": prior_name, "レーン": "lane-01", "統合状態": "統合済み"},
+                    {"WI": current_name, "レーン": "lane-01"},
+                ]
+            }
         ),
         encoding="utf-8",
     )
