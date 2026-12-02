@@ -343,7 +343,7 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
         await expect(expired.get_by_text("使用率不明", exact=True)).to_be_visible()
         await expired.locator("summary[data-warning]").press("Enter")
         await expect(expired.locator(".metric-observation-detail")).to_have_text(
-            re.compile(r"前回の観測はリセット前です。観測時刻: \d{4}-")
+            re.compile(r"リセット予定時刻を過ぎています。観測時刻: \d{4}-")
         )
         await expired.locator("summary[data-warning]").press("Enter")
         await expect(unknown.get_by_text("使用率不明", exact=True)).to_be_visible()

@@ -109,6 +109,10 @@ function observationTime(seconds) {
   return `観測時刻: ${Number.isFinite(seconds) ? displayTimeFromSeconds(seconds) : "不明"}`;
 }
 
+function unavailableUsageReason(expired) {
+  return expired ? "リセット予定時刻を過ぎています。" : "使用率の値を取得できません。";
+}
+
 function keepOpenObservations(previous, next) {
   const open = new Set([...previous.querySelectorAll(".metric-observation-mark[open] summary")].map(node => node.id));
   for (const summary of next.querySelectorAll(".metric-observation-toggle")) {
@@ -144,7 +148,7 @@ function quota(window, now, id, prediction, refreshFailed) {
     }
   } else {
     reading.append(element("span", "使用率不明", "metric-unavailable"));
-    const reason = expired ? "前回の観測はリセット前です。" : "使用率の値を取得できません。";
+    const reason = unavailableUsageReason(expired);
     reading.append(observationMark(id, `${reason}${observationTime(observed)}`));
   }
   row.append(reading);
@@ -524,7 +528,7 @@ function renderAntigravity(result, stale) {
       } else {
         const reading = element("div", "", "metric-reading");
         reading.append(element("span", "使用率不明", "metric-unavailable"));
-        const reason = expired ? "前回の観測はリセット前です。" : "使用率の値を取得できません。";
+        const reason = unavailableUsageReason(expired);
         reading.append(observationMark(id, reason + observationTime(result.observed_at)));
         row.append(reading);
       }

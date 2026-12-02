@@ -106,7 +106,7 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
     await expect(weekly.locator("summary")).to_have_count(0)
     for title, reason in (
         ("Missing", "使用率の値を取得できません。"),
-        ("Expired", "前回の観測はリセット前です。"),
+        ("Expired", "リセット予定時刻を過ぎています。"),
     ):
         row = rows.filter(has=page.get_by_role("heading", name=title, exact=True))
         await expect(row.get_by_text("使用率不明")).to_be_visible()
