@@ -111,3 +111,16 @@ def test_two_urgent_wis_fit_the_single_available_lane(dependent: bool) -> None:
     assert [row["WI"] for row in ordered] == [first, second]
     with pytest.raises(ValueError, match="同じレーン|レーン数が上限"):
         selection_compact.compact_selection({"選定": [items[0], {**items[1], "レーン": "lane-02"}]}, facts)
+
+
+def test_regenerated_scope_uses_current_priority_without_new_arrival() -> None:
+    first, second, new = "01-old.md", "02-old.md", "03-old.md"
+    facts = [dict(_facts()[name], staleness={"status": "current"}) for name in (first, second, new)]
+    facts[1].update(priority="urgent", priority_reason=_REASON)
+    rows = [{"WI": name, "レーン": "lane-01"} for name in (second, first)]
+    with pytest.raises(ValueError, match="着手できる候補に割当がない"):
+        selection_compact.compact_selection({"選定": rows}, facts)
+    scoped, _ = selection_compact.compact_selection({"選定": rows}, facts, names={first, second})
+    assert [row["WI"] for row in cast(list[dict[str, str]], scoped["選定"])] == [second, first]
+    with pytest.raises(ValueError, match="urgentをlane-01の通常WIより先"):
+        selection_compact.compact_selection({"選定": rows[::-1]}, facts, names={first, second})
