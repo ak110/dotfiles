@@ -107,6 +107,7 @@ def test_comment_check_runs_before_other_checks(tmp_path: pathlib.Path, failure:
     )
     hooks[0]["entry"] = shlex.join([sys.executable, "-m", "pyfltr.comment_check"])
     hooks[1]["entry"] = shlex.join([sys.executable, str(pathlib.Path(pyfltr_precommit.__file__).resolve()), "--hook"])
+    hooks[1]["env"]["PATH"] = os.pathsep.join((str(pathlib.Path(sys.executable).parent), os.environ["PATH"]))
     config = repo / "prek-test.json"
     config.write_text(json.dumps({"repos": [{"repo": "local", "hooks": hooks}]}), encoding="utf-8")
     commit_all(repo, "検査設定")
