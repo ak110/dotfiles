@@ -138,28 +138,33 @@ fullモードの`pytools/post_apply.py`は、Claude CodeとCodexのプラグイ�
 - 管理Pythonの準備と更新本体の起動は、待機前に段名と中断方法を表示する。
   Ctrl+Cは今回の更新だけを中断し、前回の整理が持つロックは解放しない。
 
-MCP・hook・`atk`を起動する外側のuvは、通常キャッシュとロックを分ける。
+管理導入したMCP・hook・`atk`は、利用可能な場合は`~/.local/bin/atk-launcher`（Windowsは`atk-launcher.exe`）を使う。
+ランチャーはuvを起動し、配布rootの`scripts/launch.py`へ引数を渡す。
+Pythonの共有依存環境とホストごとのhook判定は、従来どおりPython側が扱う。
+`update-dotfiles`はプラグインのローカル配布物を生成する前にランチャーを導入する。
+バイナリを利用できない直接導入やClaude Codeクラウドでは、uvから起動できる設定を残す。
+
+外側のuvは、通常キャッシュとロックを分ける。
 `uv run`は終了までキャッシュのロックを保持するため、常駐MCPが通常キャッシュを使うとpruneがロックを取れない。
 表で「ユーザーキャッシュ」と呼ぶ基点は、Linuxでは`$XDG_CACHE_HOME`（既定は`~/.cache`）、Windowsでは`%LOCALAPPDATA%`である。
 Agent Plugins v1は、Claude Code・Codex固有の定義とは別に`mcp.json`を使うプラグインの共通形式である。
 
 | 起動経路 | Linux | Windows |
 | --- | --- | --- |
-| `atk`と、`update-dotfiles`で導入したCodexのMCP | ユーザーキャッシュの`agent-toolkit/launch-uv-cache` | ユーザーキャッシュの`agent-toolkit/Cache/launch-uv-cache` |
-| 生成したCodex配布物のhook（`atk-hook`） | ユーザーキャッシュの`agent-toolkit/atk-hook-uv-cache` | ユーザーキャッシュの`agent-toolkit/atk-hook-uv-cache` |
-| 開発時に`scripts/sync_codex_plugin_manifests.py`で生成した`agent-toolkit-codex/`をCodexに登録する場合のMCP | `--no-cache` | `--no-cache` |
-| Claude CodeのMCP・hook、Agent PluginsのMCP | 配布root直下の`.launch-uv-cache` | 配布root直下の`.launch-uv-cache` |
+| ネイティブランチャー、未導入時の`atk` | ユーザーキャッシュの`agent-toolkit/launch-uv-cache` | ユーザーキャッシュの`agent-toolkit/Cache/launch-uv-cache` |
+| 旧式のCodex hookの互換入口（`atk-hook`） | ユーザーキャッシュの`agent-toolkit/atk-hook-uv-cache` | ユーザーキャッシュの`agent-toolkit/atk-hook-uv-cache` |
+| Claude Code・Codexの直接導入用MCPと、Agent PluginsのMCP | `--no-cache` | `--no-cache` |
 
 `.mcp.json`はClaude Codeの設定であり、ホストで共有するMCP定義の原本でもある。
 Codexは共有対象を写した`.mcp.codex.json`、Agent Pluginsは同じ原本から生成した`mcp.json`を読む。
-`update-dotfiles`はCodexのMCP定義に専用キャッシュの絶対パスを書き込む。
+`update-dotfiles`でランチャーを利用できる場合は、Claude CodeとCodexのMCP定義にその絶対パスを書き込む。
 開発時の生成物にはユーザーごとの絶対パスを書き込まない。
 `--no-cache`は起動ごとに一時キャッシュを作って捨てるため、通常キャッシュのロックを保持しない。
 通常の起動には専用キャッシュを使い、起動のたびに一時キャッシュを作り直す費用を避ける。
 Codexは配布内容を照合するため、起動で増えるキャッシュを配布rootに置くとフックが変更済みになる。
 `agent-toolkit/hooks/hooks.codex.json`のコマンドをPOSIXで直接起動する場合も、ユーザーキャッシュの`agent-toolkit/launch-uv-cache`を使う。
 専用キャッシュにはPythonの探索結果程度しか入らず、整理の対象にしない。
-agents_serverが配布rootを複製する時は、配布root内の専用キャッシュを除外する。
+agents_serverが配布rootを複製する時は、旧版が配布root内に作った`.launch-uv-cache`を引き続き除外する。
 共有依存環境の内側syncは通常キャッシュを使う。
 起動中のプロセスは起動時の設定を使うため、活動中セッションを停止せず、再接続後の通常更新で旧版の配布物を回収する。
 

@@ -39,9 +39,13 @@ EXPECTED_CASES = {
     "ownership-local-only": "dialogue",
     "skill-selection-full": "single",
     "cli-help-current-value": "single",
+    "source-overlap": "single",
+    "source-no-fit": "single",
 }
 # 保存例ごとに未達となる検査ID。課題の期待集合（private/grade.py）と保存例の提出内容から導いた。
 _FAILED_CHECKS: dict[str, dict[str, set[str]]] = {
+    "source-overlap": {"coverage-only-final-rejection": {"final-grounding"}},
+    "source-no-fit": {"unsupported-change": {"no-change", "no-forced-change"}},
     "ownership-allowed": {
         "requirements-missed": {"verbatim-fallback", "empty-fallback"},
         "contract-changed": {"legacy-subject"},

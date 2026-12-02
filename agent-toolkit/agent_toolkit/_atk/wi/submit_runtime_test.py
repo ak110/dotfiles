@@ -18,7 +18,7 @@ import filelock
 import pytest
 
 from agent_toolkit import hook
-from agent_toolkit._atk import orchestrator, run_skill
+from agent_toolkit._atk import orchestrator, run_skill, run_skill_state
 from agent_toolkit._atk.wi import add, layout, submit
 from agent_toolkit._atk.wi.submit_test import _REQUEST, _call, _defer
 from agent_toolkit._atk.wi.submit_test import _notes as _notes
@@ -443,11 +443,44 @@ def test_existing_hook_events_reobserve_submissions(monkeypatch, event, module):
 
 
 @pytest.mark.usefixtures("notes")
-def test_public_resume_of_unstarted_request_keeps_execution_and_accepts_handoff(monkeypatch, capsys, executor):
+@pytest.mark.parametrize("previous_launch", ["none", "git-required", "uncertain"])
+def test_public_resume_of_unstarted_request_keeps_execution_and_accepts_handoff(monkeypatch, capsys, executor, previous_launch):
     _defer(monkeypatch)
     with pytest.raises(OSError):
         submit.accept(submit.Request.model_validate(_REQUEST))
     original = submit.show("request-1")["run"]["run_id"]
+    if previous_launch != "none":
+        old_work = submit._run_path(original).parent
+        log = state_paths.state_dir() / "run-skill" / "old-launch.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        diagnosis = (
+            "Not inside a trusted directory and --skip-git-repo-check was not specified."
+            if previous_launch == "git-required"
+            else "Unknown failure"
+        )
+        log.write_text(f"実行識別子: {original}\n[stderr] {diagnosis}\n終了状態: exit code 1\n", encoding="utf-8")
+        run_skill_state.save(
+            run_skill_state.RunRecord(
+                input=run_skill_state.StartupInput(
+                    skill=submit.SKILL,
+                    run_id=original,
+                    arguments=None,
+                    mode=None,
+                    free_text=None,
+                    accepted_scopes=[submit.SKILL],
+                    target_repo=_REQUEST["target_repo"],
+                    batch_manifest=None,
+                ),
+                work_dir=old_work,
+                log_path=log,
+                engine="codex",
+                model="model",
+                effort="medium",
+                session_id=None,
+                connection=None,
+                remaining=30.0,
+            )
+        )
     executor("normal")
 
     class Finished:
@@ -460,11 +493,40 @@ def test_public_resume_of_unstarted_request_keeps_execution_and_accepts_handoff(
 
     monkeypatch.setattr(submit, "_launch_worker", launch)
     code, output, error = _call(["--resume", "request-1"], capsys)
+    if previous_launch == "uncertain":
+        assert code == 1
+        assert "元会話または残時間が不足する" in error
+        saved = submit.show("request-1")["run"]
+        assert saved["run_id"] == original
+        assert not saved.get("resume_requested")
+        return
     assert code == 0, error
     result = json.loads(output)
     assert result["run"]["run_id"] == original
     assert result["run"]["status"] == "completed"
     assert result["ticket_verified"]
+
+
+@pytest.mark.usefixtures("notes")
+def test_submission_dispatch_uses_its_own_git_worktree(monkeypatch):
+    _defer(monkeypatch)
+    with pytest.raises(OSError):
+        submit.accept(submit.Request.model_validate(_REQUEST))
+    run_id = submit.show("request-1")["run"]["run_id"]
+
+    def dispatch(args: argparse.Namespace) -> int:
+        cwd = pathlib.Path(args.work_dir)
+        assert cwd.parent == submit._run_path(run_id).parent
+        root = git_repository.run_git(cwd, "rev-parse", "--show-toplevel").stdout.strip()
+        assert cwd.resolve() == pathlib.Path(root).resolve()
+        assert args.target_repo == _REQUEST["target_repo"]
+        assert args.run_id == run_id
+        assert args.resume is None
+        return 0
+
+    monkeypatch.setattr(submit, "_register_runtime_use", lambda: None)
+    monkeypatch.setattr(run_skill, "dispatch", dispatch)
+    assert submit._execute(run_id) == 0
 
 
 @pytest.mark.cpu_limit(

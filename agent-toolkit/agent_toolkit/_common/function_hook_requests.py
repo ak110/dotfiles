@@ -100,9 +100,10 @@ def enqueue(
 
 
 class HookRequestRejected(ValueError):
-    def __init__(self, reason: str, *, resend: bool = False) -> None:
+    def __init__(self, reason: str, *, resend: bool = False, not_delivered: bool = False) -> None:
         super().__init__(reason)
         self.resend = resend
+        self.not_delivered = not_delivered or resend
 
 
 async def request(session_id: str, operation: str, inputs: dict[str, Any], *, timeout: float = 10) -> dict[str, Any]:
@@ -120,8 +121,11 @@ async def request(session_id: str, operation: str, inputs: dict[str, Any], *, ti
                 result = None
             if isinstance(result, dict) and result.get("id") == identifier:
                 if result.get("ok") is not True:
+                    rejected = result.get("ok") is False
                     raise HookRequestRejected(
-                        str(result.get("reason", "modがリクエストを拒否した")), resend=result.get("resend") is True
+                        str(result.get("reason", "modがリクエストを拒否した")),
+                        resend=rejected and result.get("resend") is True,
+                        not_delivered=rejected and result.get("notDelivered") is True,
                     )
                 apply_by = result.get("applyBy")
                 if operation == "apply_runtime_changes" and isinstance(apply_by, (int, float)):

@@ -110,21 +110,16 @@ def assignment_status(*, processable_count: int | None, assigned: bool | None) -
 
 
 def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: float) -> bool:
-    from agent_toolkit._atk.wi.constants import OBSERVATION_RESUME_HEADING  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import markdown_headings  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import observation_record  # pylint: disable=import-outside-toplevel
     from agent_toolkit._git import command as git  # pylint: disable=import-outside-toplevel
 
-    markers = [
-        token.map[1]
-        for token, name in markdown_headings.top_level_atx_headings(body, 2)
-        if name.strip() == OBSERVATION_RESUME_HEADING and token.map is not None
-    ]
-    if not markers or not path.is_relative_to(notes):
+    modes = observation_record.latest_lines(body)
+    if not modes or not path.is_relative_to(notes):
         return False
-    lines = body.splitlines()
-    row = next((i for i in range(markers[-1], len(lines)) if lines[i].strip()), None)
-    if row is None or lines[row].strip() != "- 再開区分: 再実装へ戻す":
+    mode = next((i for i, line in enumerate(modes) if line.strip()), None)
+    if mode is None or modes[mode].strip() != "- 再開区分: 再実装へ戻す":
         return False
+    row = observation_record.records(body)[-1].body_start + mode
     result = git.run(
         ["blame", "--line-porcelain", "-L", f"{row + 1},{row + 1}", "--", str(path.relative_to(notes))],
         cwd=notes,
@@ -374,7 +369,7 @@ def collect_progress_findings(
     from agent_toolkit._agents_server import progress_evidence, progress_evidence_lifecycle, progress_history  # pylint: disable=import-outside-toplevel
     from agent_toolkit._agents_server.progress_history import processing_times  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import constants, headings, uwi_scan  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import constants, observation_record, uwi_scan  # pylint: disable=import-outside-toplevel
 
     assigned = progress_evidence.assignments(session_id, progress, state, now)
     processing_times_at = cache(processing_times)
@@ -455,7 +450,7 @@ def collect_progress_findings(
             owner = assigned.for_wi(key, wi)
             event = assigned.started.get(identity)
             reflected, waiting, _ = records.get(wi, (None, None, None))
-            resume = headings.last_h2_section_lines(body, constants.OBSERVATION_RESUME_HEADING) or ()
+            resume = observation_record.latest_lines(body) or ()
             mode = next((line.rstrip() for line in resume if line.strip()), "")
             if waiting is True or scope.readiness.blocked_reasons.get(wi):
                 status = "待機中"

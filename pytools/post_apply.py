@@ -16,7 +16,7 @@ import time
 import traceback
 from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import filelock
@@ -48,6 +48,7 @@ from pytools._internal import (
     restore_agent_toolkit_acl,
     restore_codex_logs,
     setup_agy_cli,
+    setup_atk_launcher,
     setup_atk_serve,
     setup_bin_path,
     setup_claude_cli,
@@ -208,9 +209,10 @@ class _StepSpec:
 
 
 def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
-    return post_apply_outcome.PostApplyOutcome(
-        changed=codex_plugin_manifests.sync(codex_plugin_manifests.repo_root(), for_install=True)
-    )
+    root = codex_plugin_manifests.repo_root()
+    setup = setup_atk_launcher.setup_atk_launcher(root)
+    projected = codex_plugin_manifests.sync(root, for_install=True)
+    return replace(setup, changed=setup.changed or projected)
 
 
 def _install_antigravity_web_guidance() -> post_apply_outcome.PostApplyOutcome:
@@ -275,7 +277,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
         _CODEX_LOGS, restore_codex_logs.run, after=(_CODEX_LINKS,), platforms=_LINUX, host_resources=True, full_only=True
     ),
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
-    _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, full_only=True),
+    _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, after=(_CODEX_CLI,), full_only=True),
     _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI, _CODEX_SNAPSHOT), full_only=True),
     # installed_plugins.json が更新後の版を指してから現行版を判定する。
     _StepSpec("Claude Code plugin cache の旧版削除", prune_claude_plugin_cache.run, after=(_CLAUDE_PLUGIN,), full_only=True),

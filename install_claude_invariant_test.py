@@ -54,8 +54,7 @@ def test_configures_both_agents_without_deploying_rules(kind: str, tmp_path: pat
         "codex plugin marketplace add ak110/dotfiles --json",
         "codex plugin marketplace upgrade ak110-dotfiles --json",
         "codex plugin add agent-toolkit@ak110-dotfiles --json",
-        "uv run --cache-dir ",
-        "/.launch-uv-cache --no-config --no-project --python 3.15 python",
+        "uv run --no-cache --no-config --no-project --python 3.15 python",
         "scripts/launch.py",
         "agents_server_mcp.py --check-dependencies",
     ]

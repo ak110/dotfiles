@@ -458,7 +458,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     _arguments.add_target_repo_arg(set_dependencies, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")
 
     observation = _atk_help.add_command(sub, "record-observation", **_atk_help.HELP["atk wi record-observation"])
-    observation.add_argument("filename", metavar="FILENAME", help="再開記録を追記する未終了AWI。")
+    observation.add_argument("filename", metavar="FILENAME", help="再開記録を更新する未終了AWI。")
     observation.add_argument("resume", choices=("needs-verify", "reimplement"), help="観測だけを再開するか、再実装へ戻すか。")
     observation.add_argument("--body-file", required=True, metavar="PATH", help="見出しと再開区分を含まない記録の詳細。")
     _arguments.add_target_repo_arg(observation, help_extra="省略時は現在の作業リポジトリと一致するか確かめる。")

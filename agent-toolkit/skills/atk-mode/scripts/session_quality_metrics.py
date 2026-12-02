@@ -2,11 +2,12 @@ import collections
 import datetime
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from agent_toolkit._common.json_lines import split_lines
 from session_evidence_extract import _CollectedRecord, _parse_timestamp, _record_timestamp
+from session_evidence_tool_calls_definitions import _cell_object_fields, _cell_tokens
 from session_evidence_tool_calls_records import _record_tool_calls, _recorded_input, _recorded_result
 
 
@@ -26,6 +27,26 @@ def _result_text(value: Any, depth: int = 0) -> str:
             _result_text(value[key], depth + 1) for key in ("output", "content", "text", "agent_message") if key in value
         )
     return ""
+
+
+def _ci_result_text(raw: str) -> str:
+    try:
+        event = json.loads(raw)
+    except ValueError, RecursionError:
+        return _result_text(raw)
+    if isinstance(event, dict) and event.get("type") == "CommandExecution":
+        output = event.get("aggregated_output")
+        if isinstance(output, str):
+            if output.lstrip().startswith('"'):
+                try:
+                    decoded = json.loads(output)
+                except ValueError, RecursionError:
+                    pass
+                else:
+                    if isinstance(decoded, str):
+                        output = decoded
+            return _result_text(output)
+    return _result_text(raw)
 
 
 def _shown_run(value: str, depth: int = 0) -> dict[str, Any] | None:
@@ -123,15 +144,175 @@ def _run_outcome(shown: dict[str, Any]) -> str:
     )
 
 
+_CI_RESULT_LINE = re.compile(r"(?m)^([^\n:]+): completed/(success|failure|timed_out|cancelled|skipped) (https?://\S+)")
+_CI_WRITTEN_BASELINE = re.compile(r"(?m)^\[wait_ci\] baseline保存: (.+) \(0件\)\s*$")
+
+
+def _ci_argument(command: str, name: str) -> str | None:
+    pattern = rf"""(?<!\S)--{name}(?:[ =]+)(?:"([^"]+)"|'([^']+)'|([^\s;&|"'`]+))"""
+    matches = [next(part for part in match.groups() if part is not None) for match in re.finditer(pattern, command)]
+    if len(matches) == 1 and not any(char in matches[0] for char in "$%{}\\"):
+        return matches[0]
+    return None
+
+
+def _ci_repository(value: str) -> str:
+    normalized = re.sub(r"(?i)^(?:https?://|ssh://)", "", value)
+    if match := re.fullmatch(r"[^@/]+@([^:/]+)[:/](.+)", normalized):
+        normalized = f"{match[1]}/{match[2]}"
+    return normalized.rstrip("/").removesuffix(".git").casefold()
+
+
+def _ci_checkout(entries: dict[int, dict[str, Any]]) -> tuple[str, str, str] | None:
+    scopes: set[tuple[str, str, str]] = set()
+    for entry in entries.values():
+        if entry.get("type") != "session_meta" or not isinstance(payload := entry.get("payload"), dict):
+            continue
+        git = payload.get("git")
+        root = payload.get("cwd")
+        if not isinstance(git, dict) or not isinstance(root, str) or not root:
+            continue
+        branch, remote = git.get("branch"), git.get("repository_url")
+        if not isinstance(branch, str) or branch in {"", "HEAD"} or not isinstance(remote, str):
+            continue
+        name = _ci_repository(remote)
+        if not re.fullmatch(r"[^/\s]+/[^/\s]+(?:/[^/\s]+)+", name):
+            continue
+        ref = branch if branch.startswith("refs/heads/") else f"refs/heads/{branch}"
+        scopes.add((root, name, ref))
+    return next(iter(scopes)) if len(scopes) == 1 else None
+
+
+_CI_START_OPERATIONS = frozenset({"start", "start_submit", "start_status"})
+
+
+def _ci_literal(value: str) -> str | None:
+    if value.startswith('"'):
+        try:
+            decoded = json.loads(value)
+        except ValueError:
+            return None
+        return decoded if isinstance(decoded, str) else None
+    if value.startswith(("'", "`")) and "\\" not in value and "${" not in value:
+        return value[1:-1]
+    return None
+
+
+def _ci_cell_fields(tokens: list[str], depth: int = 0) -> dict[str, Any]:
+    if depth > 2:
+        return {}
+    fields, dynamic = _cell_object_fields(tokens)
+    if dynamic:
+        return {}
+    result: dict[str, Any] = {}
+    for key, value in fields.items():
+        key = key.replace(r"\u8a08\u753b", "計画")
+        if key in {"arguments", "extra_params"}:
+            result[key] = _ci_cell_fields(value, depth + 1)
+        elif key in {"subagent_md_path", "request_id", "計画"} and len(value) == 1:
+            result[key] = _ci_literal(value[0])
+    return result
+
+
+def _ci_launch_input(tool: str, command: str, inputs: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    prefix = "mcp__agents_server__"
+    if tool.startswith(prefix) and (operation := tool.removeprefix(prefix)) in _CI_START_OPERATIONS:
+        return operation, inputs
+    if tool.rsplit(".", 1)[-1] == "exec" and prefix in command:
+        tokens = _cell_tokens(command)
+        locations = [index for index, token in enumerate(tokens) if token == "tools"]
+        if len(locations) != 1:
+            return None
+        index = locations[0]
+        attribute = tokens[index + 1 : index + 4]
+        if (
+            len(attribute) == 3
+            and attribute[0] == "."
+            and attribute[1].startswith(prefix)
+            and (operation := attribute[1].removeprefix(prefix)) in _CI_START_OPERATIONS
+            and attribute[2] == "("
+        ):
+            depth = 1
+            for end in range(index + 4, len(tokens)):
+                depth += (tokens[end] == "(") - (tokens[end] == ")")
+                if depth == 0:
+                    return operation, _ci_cell_fields(tokens[index + 4 : end])
+    if command.startswith("agents_server ") and (
+        call := re.fullmatch(r"agents_server (start|start_submit|start_status) (\{.*\})", command)
+    ):
+        try:
+            args = json.loads(call[2])
+        except ValueError:
+            return None
+        if isinstance(args, dict):
+            return call[1], args
+    return None
+
+
+def _ci_review_launch_table(inputs: dict[str, Any]) -> str | None:
+    role, extra = inputs.get("subagent_md_path"), inputs.get("extra_params")
+    if not isinstance(role, str) or re.split(r"[/\\]", role)[-1] not in {"exec-review", "exec-review.subagent.md"}:
+        return None
+    plan = extra.get("計画") if isinstance(extra, dict) else None
+    if isinstance(plan, str) and plan.endswith(".md"):
+        for path in (PurePosixPath(plan), PureWindowsPath(plan)):
+            if path.is_absolute():
+                return f"{path.stem}.exec-review.tsv"
+    return None
+
+
+def _ci_child_checkouts(collected: list[_CollectedRecord]) -> dict[str, set[tuple[str | None, tuple[str, str, str]]]]:
+    evidence: dict[str, set[tuple[str | None, tuple[str, str, str]]]] = collections.defaultdict(set)
+    for item in collected:
+        session = item.record_id.partition(":")[2]
+        if (
+            item.role != "main"
+            and re.fullmatch(r"[0-9a-f-]{36}", session)
+            and (checkout := _ci_checkout({record.line: record.entry for record in item.records})) is not None
+        ):
+            evidence[session].add((item.source_record, checkout))
+    return evidence
+
+
+def _ci_publication_table(command: str, run_url: str, baselines: dict[str, tuple[str, str, str, str]]) -> str | None:
+    path = _ci_argument(command, "baseline")
+    if path is None or path not in baselines or "--follow-cancelled" in command:
+        return None
+    table, repository, ref, sha = baselines[path]
+    provided_repo = _ci_argument(command, "repo")
+    provided_ref = _ci_argument(command, "ref")
+    if "--repo" in command:
+        if provided_repo is None:
+            return None
+        normalized = _ci_repository(provided_repo)
+        if normalized != repository and f"github.com/{normalized}" != repository:
+            return None
+    if "--ref" in command and provided_ref != ref:
+        return None
+    if "--sha" in command and _ci_argument(command, "sha") != sha:
+        return None
+    expected = _ci_repository(run_url).split("/actions/runs/", 1)[0].split("/-/pipelines/", 1)[0]
+    if "/" in repository and (repository == expected or expected == f"github.com/{repository}"):
+        return table
+    return None
+
+
 def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     reviewed_heads: dict[tuple[str, str], str] = {}
+    ci_run_works: dict[str, str] = {}
+    ci_review_tables: dict[tuple[str, str, str], set[str]] = collections.defaultdict(set)
+    legacy_ci_sources: set[str] = set()
+    ci_child_checkouts = _ci_child_checkouts(collected)
     for item in collected:
-        pending: dict[str, str] = {}
+        pending: dict[str, tuple[str, list[str]]] = {}
         entries = {record.line: record.entry for record in item.records}
         calls = _record_tool_calls(item.records)
         active_tables: list[str] = []
         review_sessions: dict[str, list[str]] = {}
+        ci_review_sessions: dict[str, str] = {}
+        ci_review_requests: dict[str, str] = {}
+        ci_baselines: dict[str, tuple[str, str, str, str]] = {}
         cwd = next(
             (
                 entry.get("cwd") or entry.get("payload", {}).get("cwd")
@@ -158,16 +339,32 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
             handle = inputs.get("session_id", inputs.get("cell_id"))
             if handle is None and (match := re.search(r"(?:session_id|cell_id)\s*:\s*[\"']?(\d+)", call.text)):
                 handle = match[1]
-            command = pending.get(str(handle), call.text)
+            command, command_tables = pending.get(str(handle), (call.text, active_tables))
             raw = _recorded_result(entries[call.result_line], call.call_id) or ""
             result_sessions = re.findall(r'"session_id"\s*:\s*"([0-9a-f-]{36})"', raw)
             if len(active_tables) == 1 and "start" in command and "agents_server" in command:
                 for session in result_sessions:
                     review_sessions[session] = active_tables.copy()
+            if launch := _ci_launch_input(call.tool, command, inputs):
+                operation, arguments = launch
+                request = arguments.get("request_id")
+                request_id = request if isinstance(request, str) and re.fullmatch(r"[0-9a-f-]{36}", request) else None
+                if operation == "start_status":
+                    table = ci_review_requests.get(request_id) if request_id is not None else None
+                elif operation == "start_submit":
+                    inner = arguments.get("arguments")
+                    table = _ci_review_launch_table(inner) if isinstance(inner, dict) else None
+                    if table is not None and request_id is not None:
+                        ci_review_requests[request_id] = table
+                else:
+                    table = _ci_review_launch_table(arguments)
+                sessions = set(result_sessions)
+                if table is not None and len(sessions) == 1:
+                    ci_review_sessions[next(iter(sessions))] = table
             for handle in re.findall(r'"session_id"\s*:\s*(\d+)', raw):
-                pending[handle] = command
+                pending[handle] = command, command_tables
             if match := re.search(r"Script running with cell ID (\S+)", raw):
-                pending[match[1]] = command
+                pending[match[1]] = command, command_tables
             body = _result_text(raw)
             common: dict[str, Any] = {
                 "work": f"table:{active_tables[0]}" if len(active_tables) == 1 else item.record_id,
@@ -258,6 +455,15 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                             else f"{item.record_id}:review:{match[1]}"
                         )
                         reviewed_heads[context, match[1]] = work
+                        if outcome == "success" and session is not None and session in ci_review_sessions:
+                            scopes = {
+                                (checkout[1], checkout[2])
+                                for parent, checkout in ci_child_checkouts.get(session, set())
+                                if parent in {item.record_id, None}
+                            }
+                            if len(scopes) == 1:
+                                repository, ref = next(iter(scopes))
+                                ci_review_tables[repository, ref, match[1]].add(ci_review_sessions[session])
                         events.append(
                             {
                                 **common,
@@ -292,9 +498,23 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                         }
                     )
             if "wait_ci" in command or "wait-ci" in command:
-                for match in re.finditer(
-                    r"(?m)^([^\n:]+): completed/(success|failure|timed_out|cancelled|skipped) (https?://\S+)", body
-                ):
+                if _CI_RESULT_LINE.search(body):
+                    legacy_ci_sources.add(item.record_id)
+                ci_body = _ci_result_text(raw)
+                if baseline := _ci_argument(command, "write-baseline"):
+                    ci_baselines.pop(baseline, None)
+                    repo = _ci_argument(command, "repo")
+                    ref = _ci_argument(command, "ref")
+                    saved = _CI_WRITTEN_BASELINE.search(ci_body)
+                    sha = _ci_argument(command, "sha")
+                    if repo and ref and sha and saved and saved[1] == baseline:
+                        repository = _ci_repository(repo)
+                        if repository.count("/") == 1:
+                            repository = f"github.com/{repository}"
+                        tables = ci_review_tables.get((repository, ref, sha), set())
+                        if len(tables) == 1:
+                            ci_baselines[baseline] = next(iter(tables)), repository, ref, sha
+                for match in _CI_RESULT_LINE.finditer(ci_body):
                     outcome = (
                         "success"
                         if match[2] == "success"
@@ -302,23 +522,31 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                         if match[2] in {"failure", "timed_out"}
                         else "not-performed"
                     )
+                    table = _ci_publication_table(command, match[3], ci_baselines)
+                    context = f"table:{table}" if table else item.record_id
+                    work = f"{context}:{match[1]}"
+                    if ci_run_works.setdefault(match[3], work) != work:
+                        continue
                     events.append(
                         {
                             **common,
-                            "work": f"{common['work']}:{match[1]}",
+                            "work": work,
+                            "review_tables": [table] if table else [],
                             "stage": "ci",
                             "identity": match[3],
-                            "outcome": outcome if len(active_tables) == 1 else "unknown",
+                            "observed_outcome": outcome,
+                            "outcome": outcome if table else "unknown",
                         }
                     )
 
-    works = {event["source"].rsplit(":", 1)[0] for event in events}
-    if not works and collected:
-        works.add(collected[0].record_id)
+    original_works = legacy_ci_sources | {event["source"].rsplit(":", 1)[0] for event in events if event["stage"] != "ci"}
+    if not original_works and collected:
+        original_works.add(collected[0].record_id)
+    ci_works = original_works | {event["source"].rsplit(":", 1)[0] for event in events if event["stage"] == "ci"}
     timestamps = [value for item in collected for record in item.records if (value := _record_timestamp(record)) is not None]
     if timestamps:
-        for work in works:
-            for stage in ("review", "final-verification", "ci"):
+        for stage, works in (("review", original_works), ("final-verification", original_works), ("ci", ci_works)):
+            for work in works:
                 if not any(event["source"].rsplit(":", 1)[0] == work and event["stage"] == stage for event in events):
                     events.append(
                         {
@@ -337,13 +565,41 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
 
 
 def first_pass_metrics(
-    events: list[dict[str, Any]], since: datetime.datetime, until: datetime.datetime, *, include_ci_success_urls: bool = False
+    events: list[dict[str, Any]],
+    since: datetime.datetime,
+    until: datetime.datetime,
+    *,
+    include_ci_success_urls: bool = False,
+    observations_only: bool = False,
 ) -> list[dict[str, Any]]:
     """段階別の分子・観測分母を返し、版変更でも初回失敗を保持する。"""
     units: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
     for event in events:
         units[event["work"], event["stage"]].append(event)
     groups: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+    def group_for(row: dict[str, Any]) -> dict[str, Any]:
+        day = row["timestamp"].astimezone().date()
+        week = (day - datetime.timedelta(days=day.weekday())).isoformat()
+        key = (week, row["workflow"], row["stage"])
+        return groups.setdefault(
+            key,
+            {
+                "kind": "cost-metrics-first-pass",
+                "week": week,
+                "workflow": key[1],
+                "stage": row["stage"],
+                "since": since.isoformat(),
+                "until": until.isoformat(),
+                "first_success_count": 0,
+                "observed_count": 0,
+                "unknown_count": 0,
+                "not_performed_count": 0,
+                "unresolved_count": 0,
+                "units": [],
+            },
+        )
+
     for (work, stage), records in sorted(units.items()):
         unique: dict[str, dict[str, Any]] = {}
         for row in sorted(records, key=lambda row: (row["timestamp"], row["source"])):
@@ -358,6 +614,14 @@ def first_pass_metrics(
             else:
                 unique[identity] = row
         records = list(unique.values())
+        if stage == "ci":
+            for row in records:
+                if row["outcome"] == "unknown" and "observed_outcome" in row and since <= row["timestamp"] <= until:
+                    group_for(row).setdefault("ci_observations", []).append(
+                        {"url": row["identity"], "outcome": row["observed_outcome"], "source": row["source"]}
+                    )
+        if observations_only:
+            continue
         versions = [row["version"] for row in records if row.get("version") is not None]
         scopes = [row["scope"] for row in records if row.get("scope") is not None]
         scope_changes = sum(left != right for left, right in zip(scopes, scopes[1:], strict=False)) if scopes else None
@@ -365,26 +629,7 @@ def first_pass_metrics(
         first = records[0]
         if not since <= first["timestamp"] <= until:
             continue
-        day = first["timestamp"].astimezone().date()
-        week = (day - datetime.timedelta(days=day.weekday())).isoformat()
-        key = (week, first["workflow"], stage)
-        group = groups.setdefault(
-            key,
-            {
-                "kind": "cost-metrics-first-pass",
-                "week": week,
-                "workflow": key[1],
-                "stage": stage,
-                "since": since.isoformat(),
-                "until": until.isoformat(),
-                "first_success_count": 0,
-                "observed_count": 0,
-                "unknown_count": 0,
-                "not_performed_count": 0,
-                "unresolved_count": 0,
-                "units": [],
-            },
-        )
+        group = group_for(first)
         outcome = first["outcome"] if first.get("initial", True) else "unknown"
         group["observed_count"] += outcome in {"success", "failure"}
         group["first_success_count"] += outcome == "success"

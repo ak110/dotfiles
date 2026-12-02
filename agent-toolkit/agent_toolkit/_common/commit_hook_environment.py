@@ -12,11 +12,13 @@ from agent_toolkit._common import atomic_file, host_homes
 HOOKS_ENV = "AGENT_TOOLKIT_COMMIT_HOOKS"
 _CLAUDE_ROOT_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_ROOT"
 _CLAUDE_UV_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_UV"
+_CLAUDE_CACHE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_LAUNCH_CACHE"
+_CLAUDE_NATIVE_ENV = "AGENT_TOOLKIT_COMMIT_CLAUDE_NATIVE"
 
 _LAUNCHER = "scripts/launch.py"
 _TARGET = "agent_toolkit/_hooks/git_commit_msg.py"
-# plugin_environment.LAUNCH_UV_CACHEと同じ専用キャッシュ。相手がこのモジュールを読むため複写する。  # pyfltr: allow-comment
-_LAUNCH_UV_CACHE = ".launch-uv-cache"
+_LEGACY_CACHE = ".launch-uv-cache"
+_CLAUDE_CACHE_REFERENCE = f"${{{_CLAUDE_CACHE_ENV}:-${{{_CLAUDE_ROOT_ENV}:?}}/{_LEGACY_CACHE}}}"
 _UV_ARGUMENTS = ("--no-config", "--no-project", "--python", "3.15", "python")
 
 
@@ -88,7 +90,7 @@ def original_environment(directory: pathlib.Path, environment: Mapping[str, str]
         original[key] = restored
     else:
         original.pop(key, None)
-    for name in (HOOKS_ENV, _CLAUDE_ROOT_ENV, _CLAUDE_UV_ENV):
+    for name in (HOOKS_ENV, _CLAUDE_ROOT_ENV, _CLAUDE_UV_ENV, _CLAUDE_CACHE_ENV, _CLAUDE_NATIVE_ENV):
         original.pop(name, None)
     return original
 
@@ -106,13 +108,19 @@ def atk_environment(arguments: Sequence[str], environment: dict[str, str]) -> di
 
 
 def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
-    uv = _validate_installation(directory, root).absolute()
-    _install(directory, _claude_runner(directory))
+    from agent_toolkit._common import plugin_environment
+
+    _validate_installation(directory, root)
+    launcher = plugin_environment.native_launcher()
+    uv = _uv_path()
+    _install(directory, _claude_runner(directory), claude=True)
     setting = shlex.quote(config_parameter(directory))
     return (
         f"export {HOOKS_ENV}={shlex.quote(directory.as_posix())}\n"
         f"export {_CLAUDE_ROOT_ENV}={shlex.quote(root.as_posix())}\n"
         f"export {_CLAUDE_UV_ENV}={shlex.quote(uv.as_posix())}\n"
+        f"export {_CLAUDE_CACHE_ENV}={shlex.quote(plugin_environment.launch_uv_cache().as_posix())}\n"
+        f"export {_CLAUDE_NATIVE_ENV}={shlex.quote(launcher.as_posix() if launcher else '')}\n"
         f'case " ${{GIT_CONFIG_PARAMETERS-}}" in\n'
         f'  *" "{setting}) ;;\n'
         f'  *) export GIT_CONFIG_PARAMETERS="${{GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }}"{setting} ;;\n'
@@ -121,21 +129,26 @@ def install_claude(directory: pathlib.Path, root: pathlib.Path) -> str:
 
 
 def _claude_runner(directory: pathlib.Path) -> str:
+    root = f"${{{_CLAUDE_ROOT_ENV}:?}}"
+    # 配布の更新後も、共用hookを読む既存セッションには新しい変数がない。  # pyfltr: allow-comment
     return (
-        f'"${{{_CLAUDE_UV_ENV}:?}}" run --cache-dir "${{{_CLAUDE_ROOT_ENV}:?}}/{_LAUNCH_UV_CACHE}" '
-        f"{shlex.join(_UV_ARGUMENTS)} "
-        f'"${{{_CLAUDE_ROOT_ENV}:?}}/{_LAUNCHER}" "${{{_CLAUDE_ROOT_ENV}:?}}/{_TARGET}" ' + shlex.quote(directory.as_posix())
+        f'"${{{_CLAUDE_UV_ENV}:?}}" run --cache-dir "{_CLAUDE_CACHE_REFERENCE}" {shlex.join(_UV_ARGUMENTS)} '
+        f'"{root}/{_LAUNCHER}" "{root}/{_TARGET}" {shlex.quote(directory.as_posix())}'
     )
 
 
 def install(directory: pathlib.Path, root: pathlib.Path) -> bool:
-    uv = _validate_installation(directory, root)
+    from agent_toolkit._common import plugin_environment
+
+    _validate_installation(directory, root)
+    if (launcher := plugin_environment.native_launcher()) is not None:
+        return _install(directory, shlex.join([launcher.as_posix(), root.as_posix(), _TARGET, directory.as_posix()]))
     runner = shlex.join(
         [
-            uv.as_posix(),
+            _uv_path().as_posix(),
             "run",
             "--cache-dir",
-            (root / _LAUNCH_UV_CACHE).as_posix(),
+            plugin_environment.launch_uv_cache().as_posix(),
             *_UV_ARGUMENTS,
             (root / _LAUNCHER).as_posix(),
             (root / _TARGET).as_posix(),
@@ -145,37 +158,67 @@ def install(directory: pathlib.Path, root: pathlib.Path) -> bool:
     return _install(directory, runner)
 
 
-def _validate_installation(directory: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
+def _validate_installation(directory: pathlib.Path, root: pathlib.Path) -> None:
     if not directory.is_absolute() or not root.is_absolute():
         raise ValueError("Git hookの固定配置と配布先は絶対パスで指定する")
-    uv = shutil.which("uv")
-    if not uv:
-        raise FileNotFoundError("Git hookの起動に必要なuvが見つからない")
     if not (root / _LAUNCHER).is_file() or not (root / _TARGET).is_file():
         raise FileNotFoundError(f"Git hookの配布先が揃っていない: {root}")
-    return pathlib.Path(uv)
 
 
-def _hook_source(name: str, runner: str) -> str:
-    return f'#!/bin/sh\noriginal_cwd=$PWD\ncd / || exit 1\nexec {runner} {name} "$original_cwd" "$@"\n'
+def _uv_path() -> pathlib.Path:
+    if uv := shutil.which("uv"):
+        return pathlib.Path(uv).absolute()
+    raise FileNotFoundError("Git hookの起動に必要なuvが見つからない")
+
+
+def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | None = None) -> str:
+    arguments = f'{name} "$original_cwd" "$@"'
+    native = ""
+    if session_directory is not None:
+        launcher = f"${{{_CLAUDE_NATIVE_ENV}:-}}"
+        root = f"${{{_CLAUDE_ROOT_ENV}:?}}"
+        paths = shlex.join([_TARGET, session_directory.as_posix()])
+        native = f'if [ -x "{launcher}" ]; then\n    exec "{launcher}" "{root}" {paths} {arguments}\nfi\n'
+    return f"#!/bin/sh\noriginal_cwd=$PWD\ncd / || exit 1\n{native}exec {runner} {arguments}\n"
 
 
 def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
-    if source == _hook_source(name, _claude_runner(directory)):
+    claude = _claude_runner(directory)
+    if source == _hook_source(name, claude, session_directory=directory):
+        return True
+    if any(
+        source == _hook_source(name, claude.replace(_CLAUDE_CACHE_REFERENCE, old_cache, 1))
+        for old_cache in (f"${{{_CLAUDE_CACHE_ENV}:?}}", f"${{{_CLAUDE_ROOT_ENV}:?}}/{_LEGACY_CACHE}")
+    ):
         return True
     runner = source.removeprefix(_hook_source(name, "").partition("exec ")[0] + "exec ")
     runner = runner.removesuffix(f' {name} "$original_cwd" "$@"\n')
     try:
-        uv, run, cache_option, cache, *arguments, launcher, target, hooks = shlex.split(runner)
+        argv = shlex.split(runner)
     except ValueError:
         return False
+    if len(argv) == 4:
+        launcher, root_arg, target, hooks = argv
+        return (
+            pathlib.Path(launcher).name in {"atk-launcher", "atk-launcher.exe"}
+            and pathlib.Path(launcher).is_absolute()
+            and pathlib.Path(root_arg).is_absolute()
+            and target == _TARGET
+            and pathlib.Path(hooks) == directory
+            and source == _hook_source(name, shlex.join(argv))
+        )
+    if len(argv) < 7:
+        return False
+    uv, run, cache_option, *arguments, launcher, target, hooks = argv
     root = pathlib.Path(launcher).parent.parent
+    if cache_option != "--cache-dir" or not arguments:
+        return False
+    cache, *arguments = arguments
     return (
-        pathlib.Path(uv).name == "uv"
+        pathlib.Path(uv).name in {"uv", "uv.exe"}
         and pathlib.Path(uv).is_absolute()
         and run == "run"
-        and cache_option == "--cache-dir"
-        and pathlib.Path(cache) == root / _LAUNCH_UV_CACHE
+        and _forwarder_cache(pathlib.Path(cache), root)
         and tuple(arguments) == _UV_ARGUMENTS
         and pathlib.Path(launcher) == root / _LAUNCHER
         and pathlib.Path(target) == root / _TARGET
@@ -184,11 +227,21 @@ def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
     )
 
 
-def _install(directory: pathlib.Path, runner: str) -> bool:
+def _forwarder_cache(cache: pathlib.Path, root: pathlib.Path) -> bool:
+    return cache == root / _LEGACY_CACHE or (
+        cache.is_absolute()
+        and (
+            cache.parts[-2:] == ("agent-toolkit", "launch-uv-cache")
+            or cache.parts[-3:] == ("agent-toolkit", "Cache", "launch-uv-cache")
+        )
+    )
+
+
+def _install(directory: pathlib.Path, runner: str, *, claude: bool = False) -> bool:
     changed = False
     for name in _HOOKS:
         path = directory / name
-        source = _hook_source(name, runner)
+        source = _hook_source(name, runner, session_directory=directory if claude else None)
         if not path.is_file() or path.read_text(encoding="utf-8") != source:
             atomic_file.atomic_write(path, source)
             changed = True

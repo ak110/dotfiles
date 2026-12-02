@@ -13,6 +13,7 @@ from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_watch
 from agent_toolkit._common import message_format, session_conversation_rows, session_cost_slim
+from agent_toolkit._common.send_to_user import UNKNOWN_DELIVERY_ACTION
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._atk.serve.sessions_remote import RemoteSessionClient
@@ -164,6 +165,8 @@ def _report_status(event: session_record_format.SessionEvent | None) -> str:
     data = _json_object(text)
     if data is not None and data.get("ok") is True:
         return "delivered"
+    if UNKNOWN_DELIVERY_ACTION in text:
+        return "unknown"
     if any(message in text for message in _REPORT_UNAVAILABLE):
         return "unavailable"
     if data is not None or (event.detail or {}).get("is_error") is True or text.startswith("Permission denied"):

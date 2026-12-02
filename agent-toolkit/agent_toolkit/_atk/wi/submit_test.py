@@ -46,7 +46,8 @@ assert playbook.is_absolute() and playbook.as_posix().endswith("/" + submit._PLA
 assert startup["skill"] == submit.SKILL and startup["accepted_scopes"] == [submit.SKILL]
 assert "同名のスキルは起動しない。入口のスキル`agent-toolkit:atk-mode`を起動し" in sys.argv[-1]
 run = json.loads(path.read_text(encoding="utf-8"))
-assert pathlib.Path.cwd() == pathlib.Path(run["work_dir"])
+assert pathlib.Path.cwd() == path.parent / "checkout"
+assert (pathlib.Path.cwd() / ".git").is_dir()
 assert not any(name in os.environ for name in (
     "AGENT_TOOLKIT_OWNER_SESSION", "CODEX_THREAD_ID", "AGENT_TOOLKIT_LANE_SESSION_ID",
     "AGENT_TOOLKIT_RESTART_SPEC", "AGENT_TOOLKIT_HANDOFF_PATH", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION",

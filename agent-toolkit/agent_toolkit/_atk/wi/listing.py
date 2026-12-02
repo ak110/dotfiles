@@ -21,7 +21,7 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import effect_check as _effect_check
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
-from agent_toolkit._atk.wi import headings as _wi_headings
+from agent_toolkit._atk.wi import observation_record as _wi_observation
 from agent_toolkit._atk.wi import priority as _priority
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import snapshot as _wi_snapshot
@@ -29,7 +29,6 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
-    OBSERVATION_RESUME_HEADING,
     WI_PROCESSABLE_STATES,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
@@ -683,9 +682,9 @@ def recorded_observation_wis(snapshot: RepositorySnapshot, *, selected: frozense
     for path, _repo, text, state, kind in snapshot.entries:
         if state != WI_STATE_PROCESSING or kind != WI_TYPE_AWI:
             continue
-        lines = _wi_headings.last_h2_section_lines(text, OBSERVATION_RESUME_HEADING) or ()
-        mode = next((line.rstrip() for line in lines if line.strip()), "")
-        if mode == OBSERVATION_ONLY_RESUME_LINE or (not lines and path.name in selected):
+        lines = _wi_observation.latest_lines(text)
+        mode = next((line.rstrip() for line in lines or () if line.strip()), "")
+        if mode == OBSERVATION_ONLY_RESUME_LINE or (lines is None and path.name in selected):
             names.append(path.name)
     return tuple(sorted(names))
 

@@ -205,11 +205,11 @@ function openRelativeSession(delta) {
   navigateRelative(visibleSessions, isSelectedSession, delta, (target) => openSession(target.host, target.engine, target.path));
 }
 
-// 取得中に再び呼ばれた処理は新しい要求を並行して発行せず、進行中の取得の完了後に1回だけ取り直す。
+// 取得中に再び呼ばれた処理は新しいリクエストを並行して発行せず、進行中の取得の完了後に1回だけ取り直す。  // pyfltr: allow-comment
 // `refresh`通知は新しい記録の作成ごとに届き、一覧の取得より短い間隔で続くことがある。
-// 要求を重ねるとサーバーで同じ走査が重なり、他の画面の応答も待たされる。
+// リクエストを重ねるとサーバーで同じ走査が重なり、他の画面の応答も待たされる。  // pyfltr: allow-comment
 // 呼び出し元へは取り直しまで含めた完了を返す。
-// `operation`を渡すと、1回の実行を契機の受信から表示完了までの1件の操作として記録する。まとめた要求は
+// `operation`を渡すと、1回の実行を契機の受信から表示完了までの1件の操作として記録する。まとめた呼び出しは  // pyfltr: allow-comment
 // 最初の受信時刻から測り、実行待ちの時間を含める。`run`へは操作の`timing`（無ければ呼出し側の値）を渡す。
 function coalesced(run, operation = null) {
   let inFlight = null;
