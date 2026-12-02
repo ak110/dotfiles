@@ -26,7 +26,7 @@ pushは委譲元が担う。
   統合の開始時に全ての返却ファイルを読み、採用予定のAWI群が重複も漏れもなく覆われていることを確かめる。
   各AWIには統合時の完成条件の判定（exec-reviewの「統合時の完成条件判定」）を適用し、各`達成`行に所在と観測内容の組があることも確かめる。
   再レビュー不要の修正で採否を変える条件は、同手順で受理した指摘管理表と検証記録を使う。
-  固定対象の統合時は、`review-record-acceptance.md`「固定対象の確認」の`atk run-script check-exec-review-origin`を`verification`へ入れる。
+  固定対象の統合時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」の`atk run-script check-exec-review-origin`を`verification`へ入れる。
   受領時に使った`--adoption-head`と`--local-fix`もそのコマンドへ渡す。
   統合入力のHEADと`レビューHEAD`は区別して持つ。
 - `計画ファイル名一覧`: 重複の無いファイル名の順序付きのJSON配列（計画を作らなかったレーンでは`[]`）。
