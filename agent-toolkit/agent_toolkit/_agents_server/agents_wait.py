@@ -432,7 +432,11 @@ def _wait_for_result(
     ordered_ids = sorted(origins)
     own_sessions = _read_sessions(own_status_path)
     if not ordered_ids and (not own_status_path.exists() or own_sessions is not None):
-        if root_resolution is not None and not root_resolution.mapping_confirmed:
+        if (
+            root_resolution is not None
+            and root_resolution.root_session_id == root_session_id
+            and not root_resolution.mapping_confirmed
+        ):
             reason, next_action = shared_roots.unconfirmed_root_recovery(root_resolution, "atk agents wait")
             return _fail(reason, 4, next_action=next_action)
         awaiting = continuation_wait.continuation_notices(recipient_session_id, set(), state_root)

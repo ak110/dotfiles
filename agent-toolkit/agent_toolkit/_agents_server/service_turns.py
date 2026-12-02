@@ -5,7 +5,7 @@ import contextlib
 import contextvars
 import dataclasses
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable
 from typing import Any
 
 
@@ -35,6 +35,7 @@ class TurnGate:
         self.current = dict(target)
         self._condition = asyncio.Condition()
         self._freezes: set[str] = set()
+        self._preparing = asyncio.Event()
         self._tickets: dict[str, tuple[Ticket, int]] = {}
         self._paused: set[str] = set()
 
@@ -89,7 +90,20 @@ class TurnGate:
     async def freeze(self, token: str) -> None:
         async with self._condition:
             self._freezes.add(token)
+            self._preparing.set()
             await self._condition.wait_for(lambda: not any(ticket.new_turn for ticket, _ in self._tickets.values()))
+
+    async def observe_until_preparing(self, observe: Awaitable[object]) -> None:
+        watching = asyncio.ensure_future(observe)
+        preparing = asyncio.create_task(self._preparing.wait())
+        try:
+            done, _ = await asyncio.wait((watching, preparing), return_when=asyncio.FIRST_COMPLETED)
+            if watching in done:
+                watching.result()
+        finally:
+            watching.cancel()
+            preparing.cancel()
+            await asyncio.gather(watching, preparing, return_exceptions=True)
 
     def holders(self) -> list[str]:
         return sorted(
@@ -100,6 +114,8 @@ class TurnGate:
         """準備失敗した1起動だけを解除し、他の更新の静止を維持する。"""
         async with self._condition:
             self._freezes.discard(token)
+            if not self._freezes:
+                self._preparing.clear()
             self._condition.notify_all()
 
     async def observe_current(self, target: dict[str, Any]) -> None:

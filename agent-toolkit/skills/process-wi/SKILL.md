@@ -12,6 +12,7 @@ description: >
 ユーザーの入力か`atk run-skill`・`atk wi process-loop`の起動入力が名指しした時に使う。
 手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`で、継続して処理し続ける時はprocess-loopが統括する。
 メインはモードを選び、「不変条件」と「メインが読む対象の境界」を守りながら、工程ごとに下の「工程と手順書」が示すreferencesを読んで進める。
+メインが定期報告の通知を受けたら、`agent-toolkit:report-to-user/references/progress-reporting.md`「端末別の定期報告」に従う。
 
 ## モードの選択
 
@@ -43,13 +44,15 @@ description: >
 - 含めた理由・除外した理由・選定の構成を尋ねられたら、`agent-toolkit:process-wi/references/process-wi-selection-explanation.md`に従って説明する。
 - 対象がGitHub上にある時は、選定の前に`agent-toolkit:process-wi/references/process-wi-review-audit.md`で自動コードレビュー監査の要否を決める。
 - レーンの専用worktreeを作成・再利用・回収する時と、後段レーンの先行調査をする時は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`に従う。
-- レーンを起動し、統合を許可・受領し、失敗から再開し、完了させる時は`agent-toolkit:process-wi/references/process-wi-lanes.md`に従う。
+- レーンの起動・実装と採否は`agent-toolkit:process-wi/references/process-wi-lanes.md`、統合・回復・完了は`agent-toolkit:process-wi/references/process-wi-lane-integration.md`に従う。
+  統合の許可と受領は`agent-toolkit:process-wi/references/lane-receipt.md`に従う。
   担当からの返却の受領と検収の条件は`agent-toolkit:process-wi/references/lane-receipt.md`にある。
 - レーン担当として計画・実装・実行レビュー・統合準備を進める時は`agent-toolkit:process-wi/references/process-wi-execution.md`に従う。
   統合の引数、manifest、計画の最終化、AWIの終了は`agent-toolkit:process-wi/references/lane-integration-format.md`にある。
 - 不良・是正要求・改善を観測か受領した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」で、その場で直すかWIとして保存して選定へ渡すかを決める。
 - 常駐の取り込み契機（起動・交代・再開、枠の空き、new_workの項目、点検担当の通知、公開単位の検収、保存済みWIの受領）では、`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で新着・未着手のWIを判定する。
-- 処理対象WIを加える時、必須是正レーンを足す時、同一主題の追加指示を受けた時、上流へ投入する時は`agent-toolkit:process-wi/references/process-wi-additions.md`に従う。
+- 処理対象WIを加える時は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`に従う。
+- 必須是正レーンを足す時、同一主題の追加指示を受けた時、上流へ投入する時は`agent-toolkit:process-wi/references/process-wi-additions.md`に従う。
 - 修正commitが必要なCI失敗か全体検証の失敗を扱う時は`agent-toolkit:process-wi/references/process-wi-ci-fix.md`に従う。
 - 公開工程を始める時は`agent-toolkit:process-wi/references/process-wi-publishing.md`に従う。
 - 延期adopt、反映後の観測、報告前の保存状態の確認は`agent-toolkit:process-wi/references/process-wi-observation.md`に従う。
@@ -77,7 +80,7 @@ atk-modeの用語（レーン、選定工程・レーン工程・公開工程、
   publish-changesの公開状態の4項目のうちbranch名の項目は、`# branch.upstream`がマージ先のbranchの追跡refであることで確かめる。
   公開用に別のbranch名が必要な場合もHEADを切り替えずに`git push <remote> <ベースブランチ>:refs/heads/<公開用branch>`で送り、中間commitの検証などで切り替えた場合は工程の終わりに専用branchへ戻す。
 - **公開担当**: 公開工程（push、CI、検証の失敗の修正、プロジェクト固有の公開後の操作、延期adoptなど）を担う委譲先。
-  委譲の範囲は`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」で決まる。
+  委譲の範囲は`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開担当の起動と並行工程」で決まる。
 
 ## 不変条件
 
@@ -92,10 +95,10 @@ atk-modeの用語（レーン、選定工程・レーン工程・公開工程、
 - 選定で確定した処理対象WIを最後まで処理する。
   常駐の候補は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」に従って取り込み、CLIが未終了WIから算定する上限でレーン数を増減する。
   手動の単回実行では初回のready一覧を保ち、明示の追加と目標に必要な作業以外の新着はキューに残す。
-  追加は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」の対象に限り、元の選定結果へ追記してレーンへ渡す。
+  追加は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」の対象に限り、元の選定結果へ追記してレーンへ渡す。
 - 対象リポジトリへpushするのは公開担当だけとする。
   前回の公開の後に新しい成果を統合した場合は、追加差分で公開担当を起動し直す。
-  その時点のベースブランチを通常どおりpushし、pushしたcommitのCIの通過を検収する（`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」）。
+  その時点のベースブランチを通常どおりpushし、pushしたcommitのCIの通過を検収する（`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開状態の検収と再起動」）。
 - 処理対象WI一覧とレビュー指摘管理表は、参照する全ての工程を終えてから片付ける。
   レーンの専用branchと専用worktreeは、`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」の時点で、所有登録とGit状態を確かめ直してから回収する。
 - メインの作業ディレクトリが実行環境の隔離worktree（Claude Codeの`EnterWorktree`など）の中にある場合は、専用worktreeの作成と回収が対象リポジトリのGit共通ディレクトリを変えるため、隔離を解いてから次へ進む。
@@ -160,7 +163,7 @@ GitHub CopilotのレビューとDependabotアラートの監査はリポジト�
 3. 作業を失わない形で残す。
    未統合の差分は各担当のworktreeとbranchに残し、選定YAML、計画、引き継ぎ記録の保存状態を確かめる。
 4. 再開の記録を会話の外へ書く。
-   書き方はwork-contractの「圧縮と再開の後の復元」に従う。
+   書き方は`agent-toolkit:work-contract/references/continuing-work.md`「圧縮と再開の後の復元」に従う。
    工程・検証結果・再開位置は、選定・WI・計画と保存した出力から戻す。
 5. ユーザーへ、工程の中の現在位置、保存済みのものと会話の中にしか無いもの（パスで示す）、作ったcommitと作業ツリーがcleanかどうか、再開の最初の操作を伝える。
    これは一時停止の連絡であり、作業完了報告とは別に扱う。

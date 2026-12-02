@@ -27,6 +27,7 @@ writes_worktree: false
 
 1. `pending取得結果`を読み、監査の入力を確定する。
    `なし`なら本書「取得」の代替取得を使う。
+   `引き継ぎ記録先`の扱いは`agent-toolkit:process-wi/references/process-wi-review-audit.md`「自動コードレビュー監査担当の起動と受領」に従う。
 2. Copilotのレビューは、本書「対象」から「判定済みの記録」までを行う。
 3. Dependabotアラートは、Copilotのレビューの監査を終えた時点で`agent-toolkit:process-wi/references/process-wi-dependabot-audit.md`を読み、その手順で判定する。
    アラートの分類・却下・記録の条件はこの資料にしか無いためである。
@@ -51,12 +52,13 @@ writes_worktree: false
    `reviews`には未判定のCopilot由来レビューのPR番号とdatabaseId、`threads`には未解決のCopilot由来threadを持つPR番号が入る。
    `reviews`の各本文は「判定」のREST APIで取得し、インラインコメントは`threads`の各PRに対してだけ取得する。
 2. pendingのJSONを受け取れない環境では、次のGraphQLクエリで監査対象を直接取得する。
-   レビューの列挙とレビューthreadの取得は別々に行い、`pageInfo.hasNextPage`がfalseになるまで直前の`endCursor`を`-F cursor=<END_CURSOR>`で渡して繰り返す（初回は`cursor`を指定しない）。
+   レビューの列挙とレビューthreadの取得は別々に行い、`pageInfo.hasNextPage`がfalseになるまで直前の`endCursor`を`-F cursor=<END_CURSOR>`で渡して繰り返す（PR一覧の初回は`cursor`を指定しない）。
+   一覧に含まれるレビューとレビューthreadは既に各先頭ページを取得しているため、そのコレクションの`endCursor`から続ける。
 
    全てのPull Requestの番号と、`reviews`・`reviewThreads`の先頭ページを取得するクエリ:
 
    ```sh
-   gh api graphql -F owner=<OWNER> -F name=<REPO> -f query='query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(first:100,after:$cursor,states:[OPEN,CLOSED,MERGED]){nodes{number reviews(first:20){nodes{databaseId author{__typename login}} pageInfo{hasNextPage}} reviewThreads(first:100){nodes{id isResolved comments(first:1){nodes{databaseId author{__typename login}}}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}}'
+   gh api graphql -F owner=<OWNER> -F name=<REPO> -f query='query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(first:100,after:$cursor,states:[OPEN,CLOSED,MERGED]){nodes{number reviews(first:20){nodes{databaseId author{__typename login}} pageInfo{hasNextPage endCursor}} reviewThreads(first:100){nodes{id isResolved comments(first:1){nodes{databaseId author{__typename login}}}} pageInfo{hasNextPage endCursor}}} pageInfo{hasNextPage endCursor}}}}'
    ```
 
    `reviews`の`hasNextPage`がtrueのPull Requestの追加ページを取得するクエリ:
@@ -108,8 +110,9 @@ writes_worktree: false
 
 1. 「是正済み」か「根拠付き対応不要」に分けた指摘に限り、監査担当がその分類と根拠を対象リポジトリへ書き込み、threadを解決済みにする。
    「要修正」のthreadは未解決のまま残し、「指摘なし」のレビュー本文へは書き込みを避ける。
-   判定の根拠は投稿する本文に書き、`review-audit.json`は索引として使う。
-2. この書き込みは、操作の内容・対象・範囲を明記したユーザーの発言を保持する採用済みのWI `20260908-090053-001.md`で包括的に承認されている。
+   レビュー本文に未処置の「要修正」が混在する間は、同じ本文の他の判定も通常のPRコメントには投稿せず、個別の分類を委譲元へ報告する。
+   判定の根拠は投稿する本文に書き、判定済みの項目は`atk review-audit list`の出力で確認する。
+2. この書き込みの運用は、ユーザーの質問を受けて起票・採用したprivate-notesの`2026/09/20260908-090053-001.md`の判断に基づく。
    同WIが保持するユーザーの発言は次のとおりである。
 
    ```text
@@ -119,7 +122,9 @@ writes_worktree: false
    そのため、監査ごとの個別の確認は省く。
 
 3. 返信やコメントの文面はいったんファイルへ保存し、投稿の直前にreview-external-writesで点検し、レビュー結果を反映した文面だけを投稿する。
-   本文には、対象の指摘の識別子（レビュー本文ならdatabaseId、threadなら対象ファイルと該当行）、判定の分類、判定の根拠（確かめた現行の成果物の位置か、対応不要と判断した理由）を書く。
+   本文には指摘の識別子、判定の分類、判定の根拠（確かめた現行の成果物の位置か、対応不要と判断した理由）を書く。
+   通常コメントではレビュー本文のdatabaseIdに加え、どの指摘かが元の本文内で一意に分かる位置または内容を各判定に付ける。
+   threadの返信には対象ファイルと該当行を示す。
 4. 未解決のレビューthreadは、返信の成功を確かめてからthreadを解決する。
 
    ```sh
@@ -128,14 +133,15 @@ writes_worktree: false
    ```
 
    `<RESOLUTION_REASON>`は分類に応じて次の値にする。
-   読み取り用の型`PullRequestReviewThread`は`resolutionReason`を返さないため、後続の判定は解決状態とこの表の対応で行う。
+   読み取り用の型`PullRequestReviewThread`は`resolutionReason`を返さない。
+   分類と根拠は返信本文で確認し、解決状態だけで分類しない。
 
    | 分類 | `<RESOLUTION_REASON>` |
    | --- | --- |
    | 是正済み | `ADDRESSED` |
    | 根拠付き対応不要 | `WONT_FIX` |
 
-   返信かthreadの解決が0以外で終わった指摘は、手順6のとおり記録の完了から除く。
+   返信かthreadの解決が0以外で終わった指摘は、この節の手順6のとおり記録の完了から除く。
 
 5. threadを伴わないレビュー本文は、Pull Requestへ通常のコメントとして投稿する。
 
@@ -143,14 +149,18 @@ writes_worktree: false
    gh pr comment <PR> --repo <OWNER>/<REPO> --body-file <BODY_FILE>
    ```
 
-   投稿の成否は手順6で判定する。
+   投稿の成否はこの節の手順6で判定する。
 
-6. 記録の完了とするのは書き込みが終了コード0で成功した指摘だけであり、0以外で失敗した指摘は「判定済みの記録」の対象からも除く。
+6. 記録の完了とするのは、書き込みが終了コード0で成功した指摘、または対象PRの既存の通常コメントで手順3と同じdatabaseId・個別の指摘・分類・根拠の一致を確かめた指摘である。
+   このいずれも確認できない指摘は「判定済みの記録」の対象から除く。
+   個別の指摘を特定できない旧コメントは照合不能として報告し、対応する可能性のある指摘を再投稿も記録完了もしない。
 
 ### 判定済みの記録
 
-1. 書き込みに成功したレビュー本文と「指摘なし」と分けたレビュー本文のdatabaseIdを、`atk review-audit mark --repo <OWNER>/<REPO> <ID>...`で記録する（今後の監査で同じ本文を読み直さないため）。
+1. 全指摘について「判定結果のGitHubへの記録」手順6の完了を確認したレビュー本文と、「指摘なし」のレビュー本文のdatabaseIdを、`atk review-audit mark --repo <OWNER>/<REPO> <ID>...`で記録する（今後の監査で同じ本文を読み直さないため）。
 2. 「要修正」のレビュー本文は、関連するAWIが終わるまで判定対象に残す（修正後の監査で「是正済み」としてGitHubへ記録するため）。
+   同じ本文に他の判定が混在しても、未処置の「要修正」があれば通常のPRコメントへの投稿とdatabaseIdの記録を保留する。
+   再取得した本文について投稿する前に「判定結果のGitHubへの記録」手順6で照合し、同じ指摘の判定を再投稿しない。
    記録するのはレビュー本文のdatabaseIdだけであり、インラインコメントはthreadの解決状態が同じ役割を果たす。
 3. 判定の記録の読み書きは必ず`atk review-audit`を通す（保存のパスと形式はこのコマンドの仕様に従う）。
    記録先は対象リポジトリの外の状態ディレクトリであり、成果物を変更しない制約の対象の外にある。

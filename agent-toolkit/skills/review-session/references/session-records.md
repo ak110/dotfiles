@@ -230,5 +230,5 @@ atk run-script session-review-evidence -- --catalog-claude-project <projectの�
 
 ## 会話の少量取得
 
-復元、進捗点検、状況照会、引き継ぎ、操作の調査で会話を少量だけ取得する時は、work-contractの「会話の少量取得」に従う。
+復元、進捗点検、状況照会、引き継ぎ、操作の調査で会話を少量だけ取得する時は、`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」に従う。
 抽出には`atk run-script session-review-prepare -- --conversation-only`を使う。

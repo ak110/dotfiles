@@ -35,7 +35,7 @@ AWIは後続の`process-wi`の担当への作業依頼、UWIはユーザーへ�
 ### 出所と観測の取得
 
 `確定済みの観測`は、対象と条件が一致する範囲で、取得済みの記録位置と保存出力を再利用する。
-前後の発話と操作の位置はwork-contractの会話の少量取得で探し、要求・判断・認可は次の`--user-events`と必要な`--detail`で原文と直前の提案を比べて確定する。
+前後の発話と操作の位置は`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」で探し、要求・判断・認可は次の`--user-events`と必要な`--detail`で原文と直前の提案を比べて確定する。
 
 ```sh
 atk run-script session-review-evidence -- --delegation-record root --user-events

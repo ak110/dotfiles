@@ -37,7 +37,7 @@
 
 対象リポジトリがGitHub上にある場合は、選定を始める前に未判定（pending）の有無を確かめ、必要な監査を`agent-toolkit:process-wi/references/process-wi-review-audit.md`「自動コードレビュー監査担当の起動と受領」に従って起動する。
 監査の終了と追加WIの投入の完了は、独立した既存候補の選定・レーン起動と並行して待つ。
-同じ実行へ追加するWIは、保存結果の正式なファイル名を受領した直後に`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」へ渡す。
+同じ実行へ追加するWIは、保存結果の正式なファイル名を受領した直後に`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」へ渡す。
 
 ## 明示された目標からの実行
 
@@ -60,7 +60,7 @@
 
 ### 再開と完了判定
 
-中断と圧縮の後は、work-contractの「圧縮と再開の後の復元」で作業を戻す。
+中断と圧縮の後は、`agent-toolkit:work-contract/references/continuing-work.md`「圧縮と再開の後の復元」で作業を戻す。
 完了は目標と観測結果を比べて判断し、ユーザー判断待ちと未達を区別する。
 
 ## 対象と保存先
@@ -220,7 +220,7 @@
 
 ## 保存後の意味検収
 
-追加選定の入力と保存は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」に従う。
+追加選定の入力と保存は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」に従う。
 
 終了コード0は、構文とレーン関係の機械的な確認だけを示す。
 初回、修正後、追加選定のいずれでも、選定YAMLと元のWI本文（AWIも`atk wi show`で取得する）を読み、次を確かめる。

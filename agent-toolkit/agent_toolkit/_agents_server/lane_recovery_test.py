@@ -5,6 +5,7 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import asyncio
 import json
+import logging
 import os
 import pathlib
 from typing import Any
@@ -18,7 +19,9 @@ from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._atk import config, lane_activity, lane_records
 from agent_toolkit._atk.wi import process_loop_log
 from agent_toolkit._common import runtime_environment, session_registry, state_paths
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
+from agent_toolkit._testing.git_repository import init_repository
 
 ROOT = "root-loop"
 
@@ -330,6 +333,41 @@ async def test_process_loop_starts_one_successor_for_each_unfinished_lane_withou
             )
         assert again.is_error
         assert len(backend.start_calls) - launches == len(expected)
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["none", "head", "processed", "unobserved"])
+async def test_automatic_successor_recovers_only_after_progress_or_missing_evidence(tmp_path, monkeypatch, caplog, change):
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    _publish_root(tmp_path)
+    lanes = _Lanes(tmp_path, monkeypatch)
+    async with _manager_with_fake("claude") as (manager, backend):
+        service, caller = await _service(tmp_path, monkeypatch, manager)
+        worktree, first = await _start_lane(service, caller, manager, lanes, "lane-01")
+        if change != "unobserved":
+            init_repository(worktree, commit_message="自動後任の起動基点")
+        selections = lanes.selections["lane-01"]
+        selections["lane_wis"].append("b.md")
+        _complete(first, message="状態: completed")
+        launches = len(backend.start_calls)
+        with caplog.at_level(logging.INFO):
+            await service._recover_stopped_lanes()
+            root = service.managers.conversations[ROOT]
+            successor = manager.sessions[root.handoff_successors[first.session_id]]
+            successor.task_role, successor.prompt, successor.model_output_observed = first.task_role, first.prompt, True
+            recorded = await service.start_requests.read_handoff(ROOT, first.session_id)
+            assert recorded is not None
+            assert ("automatic_progress" in recorded) == (change != "unobserved")
+            if change == "head":
+                git_command.run(["commit", "--allow-empty", "-m", "進捗"], cwd=worktree, check=True, capture_output=True)
+            if change == "processed":
+                selections["processed_wis"].append("a.md")
+            _complete(successor, message="状態: completed")
+            await service._recover_stopped_lanes()
+        assert ("cause=no_progress" in caplog.text) == (change == "none")
+        assert (successor.session_id in root.handoff_successors) == (change != "none")
+        assert len(backend.start_calls) - launches == (1 if change == "none" else 2)
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
