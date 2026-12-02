@@ -20,8 +20,7 @@ WIの採否・計画・実装・検証・修正・統合を同じthreadでつな
 作成・統合・回収はlane CLIの責務で、`atk lane create`の所有登録を使う。
 書き込みの境界は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「書き込み所有権とレーンの境界」に従う。
 
-選定の`書込対象`は初期配分の見込みである。
-WIの要求内で編集先を加える判断と、要求を超える場合の通知は`agent-toolkit:process-wi/references/implementation.md`「実装」に従う。
+WIの要求内で編集先を決める判断と、要求を超える場合の通知は`agent-toolkit:process-wi/references/implementation.md`「実装」に従う。
 
 ## 継続する工程
 

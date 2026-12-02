@@ -20,45 +20,20 @@ from check_selection_common import (
     InputError,
     Violation,
     _is_integrated,
-    _string_list,
-)
-from check_selection_decisions import (
-    check_decision,
+    load_target_seconds,
 )
 from check_selection_lanes import (
-    _NEXT_OVERLAP_MISSING,
     _check_estimate_records,
-    _check_lane_overlaps,
     _check_lane_stages,
     _check_resume_plan_lanes,
     _completion_estimate,
-    missing_overlap_reason,
 )
 from check_selection_loading import (
     _check_allocation_sources,
     load_selection,
 )
-from check_selection_norms import (
-    _check_public_write_rationales,
-    check_norm_spec,
-    load_norm_conditions,
-    load_target_seconds,
-)
-from check_selection_paths import reflected_paths
 
 _NEXT_MISSING_BODY = "`atk wi list`の出力で対象のWIファイル名を確かめ、選定の`WI`をprivate-notesにあるファイル名へ直す"
-
-
-def _guide_rerecord(errors: list[Violation], pairs: dict[tuple[str, str, str], list[str]], action: str) -> list[Violation]:
-    reasons = {missing_overlap_reason(*key): values for key, values in pairs.items()}
-    guided: list[Violation] = []
-    for error in errors:
-        if error.next_action == _NEXT_OVERLAP_MISSING:
-            listed = reasons.get(error.reason)
-            reason = f"{error.reason}（未判定の組: {'、'.join(listed)}）" if listed else error.reason
-            error = Violation(reason, next_action=action)
-        guided.append(error)
-    return guided
 
 
 def check(
@@ -69,7 +44,6 @@ def check(
     *,
     selection: dict[str, object] | None = None,
     validate_execution: bool = True,
-    state_update: bool = False,
     merged_wis: frozenset[str] = frozenset(),
 ) -> list[Violation]:
     if selection is None:
@@ -86,8 +60,6 @@ def check(
         raise InputError(f"private-notesが実在しない: {private_notes}", next_action=_FIX_PRIVATE_NOTES)
     integrated_lanes = _selection.integrated_lanes(selection)
 
-    pending = [item for item in items if not _is_integrated(item, integrated_lanes)]
-    conditions = load_norm_conditions(work_dir) if any(_needs_body_check(item, body_wis) for item in pending) else []
     errors: list[Violation] = []
     work_repo: str | None = None
     for decision in items:
@@ -98,9 +70,6 @@ def check(
         )
         if not (needs_body_check or checks_new_assignment):
             continue
-        write_files = _string_list(decision, _selection.WRITE_FILES_KEY)
-        public_write_files = _string_list(decision, _selection.PUBLIC_WRITE_FILES_KEY)
-        excluded_paths = _string_list(decision, _selection.EXCLUDED_PATHS_KEY)
         try:
             source = _plan_file.find_wi_source(awi, private_notes)
         except OSError as error:
@@ -155,34 +124,8 @@ def check(
                         ),
                     )
                 )
-        if _is_integrated(decision, integrated_lanes):
-            continue
-        declared_paths = frozenset([*write_files, *public_write_files, *excluded_paths])
-        reflected = reflected_paths(body, work_dir, declared_paths=declared_paths)
-        errors.extend(
-            check_decision(
-                awi,
-                reflected,
-                write_files,
-                public_write_files,
-                excluded_paths,
-                work_dir,
-                typing.cast(list[dict[str, str]], decision.get(_selection.DERIVED_NEW_PATHS_KEY, [])),
-                allow_committed_deletions=state_update,
-            )
-        )
-        errors.extend(check_norm_spec(awi, decision, conditions))
     errors.extend(_check_resume_plan_lanes(items))
     errors.extend(_check_lane_stages(items, costs))
-    errors.extend(
-        _check_lane_overlaps(
-            items,
-            costs,
-            typing.cast(list[dict[str, object]], selection.get(_selection.LANE_OVERLAPS_KEY, [])),
-            integrated_lanes,
-        )
-    )
-    errors.extend(_check_public_write_rationales(pending, work_dir))
     if _selection.LANE_ORDER_KEY not in selection:
         errors.extend(
             _check_estimate_records(selection, costs, load_target_seconds(work_dir), validate_execution=validate_execution)
@@ -287,7 +230,7 @@ def summary_lines(
     lines.append(f"本文検査対象: {json.dumps(checked, ensure_ascii=False)}")
     if history:
         lines.append("履歴表示: これから実行する配分の目標内成立は検収していない。")
-    lines.append("形式・書込予定の妥当性と全体の関係を確認した。分類と配分の意味はWIの元本文と限定調査の結果で検収する。")
+    lines.append("形式と全体の関係を確認した。分類と配分の意味はWIの元本文と限定調査の結果で検収する。")
     if plan is not None:
         lines.append("資源・費用の根拠と巨大WIの承認は原記録から意味を検収する。数値の計算成功だけで保証しない。")
     return lines

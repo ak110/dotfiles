@@ -107,13 +107,11 @@ def _candidates(flow: _Flow, name: str) -> pathlib.Path:
 
 
 def _judgment(flow: _Flow, name: str, assignments: dict[str, str]) -> pathlib.Path:
-    """選定担当の意味判断（割当と書込対象）だけを書く。
+    """選定担当の意味判断（割当）だけを書く。
 
     鮮度・N・上限などは後段のCLIが候補原本から確定する。  pyfltr: allow-comment
     """
-    document = {
-        "選定": [{"WI": wi, "レーン": lane, "書込対象": [f"src/{_stem(flow, wi)}.py"]} for wi, lane in assignments.items()]
-    }
+    document = {"選定": [{"WI": wi, "レーン": lane} for wi, lane in assignments.items()]}
     path = flow.tmp / f"{name}.yaml"
     path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
     return path

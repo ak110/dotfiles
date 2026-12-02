@@ -118,20 +118,11 @@ def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp
         return progress_self_check._point_text("fixture", snapshot, 4000.0, {})
 
     result = point(can_start=True)
-    assert "配分候補の書込対象未確認1件" in result
-    assert "処理可能な担当なし1件" in result
-    assert "上限を使用中" in point(can_start=True, full=True)
-    assigned.writes.update({(repo.key, name): frozenset() for name in (*names[:2], names[-1])})
-    result = point(can_start=True)
     assert "稼働2/3レーン、処理可能な担当なし1件" in result
     assert names[-1] in result
+    assert "書込対象" not in result
+    assert "上限を使用中" in point(can_start=True, full=True)
     assert "稼働2/3レーン" not in point(can_start=False)
-    assigned.writes[(repo.key, names[0])] = frozenset({"shared.py"})
-    assigned.writes[(repo.key, names[-1])] = frozenset({"shared.py"})
-    result = point(can_start=True)
-    assert "稼働中の担当と書込対象が重なるため待機1件" in result
-    assert "処理可能な担当なし1件" in result
-    assert "書込対象が重ならない配分候補" not in result
 
 
 @pytest.mark.parametrize(
@@ -359,23 +350,22 @@ def test_publication_progress_distinguishes_ci_correction_from_interruption(tmp_
         assert assignments.publication_results[tmp_path] == (stamp, expected, None)
 
 
-def test_wi_elapsed_uses_separate_observed_work_sizes(tmp_path):
+def test_wi_elapsed_uses_same_target_median_without_write_size_bucketing(tmp_path):
     key = "github.com/example/foo"
-    names = [f"20261129-000000-{i:03}.md" for i in range(1, 10)]
-    starts = {name: 100.0 if i < 6 else 1000.0 for i, name in enumerate(names)}
+    names = [f"20261129-000000-{i:03}.md" for i in range(1, 8)]
+    starts = {name: 100.0 if i < 4 else 1000.0 for i, name in enumerate(names)}
 
     def row(name, age, state):
         stamp = datetime.datetime.fromtimestamp(starts[name] + age, datetime.UTC).isoformat()
         return Path(name), key, f"## 処理結果\n\n- 処理日時: {stamp}", state, "awi"
 
-    records = tuple(row(name, 300 if i < 3 else 1500, "adopted") for i, name in enumerate(names[:6]))
-    pending = tuple(row(name, 0, "processing") for name in names[6:])
+    records = tuple(row(name, 300 if i < 3 else 1500, "adopted") for i, name in enumerate(names[:4]))
+    pending = tuple(row(name, 0, "processing") for name in names[4:])
     scope = RepositorySnapshot(
         ConfiguredRepository(key, tmp_path, tmp_path / ".git"), (*records, *pending), ReadinessResult(), tmp_path
     )
-    writes = {(key, n): frozenset({"one.py"} if n in (*names[:3], names[6]) else {"one.py", "two.py"}) for n in names[:8]}
-    result = progress_self_check.time_overruns(scope, starts, {}, 1800.0, writes=writes, waiting=frozenset({names[8]}))
-    assert result == (((names[6], 800.0, 300.0, 3, False),), ())
+    result = progress_self_check.time_overruns(scope, starts, {}, 1800.0, waiting=frozenset({names[6]}))
+    assert result == (((names[4], 800.0, 300.0, 4, False), (names[5], 800.0, 300.0, 4, False)), ())
 
 
 @pytest.mark.parametrize("occupied", [False, True])
@@ -586,9 +576,8 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
         {wi: 1200.0},
         {},
         None,
-        {wi: frozenset({"old.py"})},
     )
-    new = progress_evidence._LaneSelection(common, frozenset(), frozenset(), frozenset(), {}, {}, None, {})
+    new = progress_evidence._LaneSelection(common, frozenset(), frozenset(), frozenset(), {}, {}, None)
     old_info = ResumeInfo(
         "codex",
         str(tmp_path),
@@ -643,5 +632,4 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
     assert assigned.selection == set()
     assert assigned.for_wi(key, wi) is False
     assert assigned.selected_by[(key, wi)] == 1200.0
-    assert assigned.writes[(key, wi)] == frozenset({"old.py"})
     assert assigned.lane_pending == {(key, "new"): set()}

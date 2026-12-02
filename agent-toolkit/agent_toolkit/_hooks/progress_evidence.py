@@ -45,7 +45,6 @@ class Assignments:
     ended_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     failed_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     selection: set[tuple[str, str]] = dataclasses.field(default_factory=set)
-    writes: dict[tuple[str, str], frozenset[str]] = dataclasses.field(default_factory=dict)
     integrated_marks: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     integrations: dict[tuple[str, str], tuple[str, str]] = dataclasses.field(default_factory=dict)
     integration_times: dict[tuple[str, str], float] = dataclasses.field(default_factory=dict)
@@ -167,7 +166,6 @@ class _LaneSelection:
     selected_by: dict[str, float]
     integrated_at: dict[str, tuple[str, str, str | None]]
     verification: tuple[str, str] | None
-    writes: dict[str, frozenset[str]]
 
 
 def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] | None:
@@ -271,14 +269,6 @@ def _current_lane(
             for name in processed
             if name in integrated
         }
-    writes = {
-        name: frozenset(paths)
-        for row in decisions or ()
-        if isinstance(row, dict)
-        and isinstance(name := row.get(wi_selection.WI_KEY), str)
-        and isinstance(paths := row.get(wi_selection.WRITE_FILES_KEY), list)
-        and all(isinstance(path, str) for path in paths)
-    }
     return _LaneSelection(
         pathlib.Path(record["common_dir"]).resolve(),
         pending,
@@ -287,7 +277,6 @@ def _current_lane(
         selected_by,
         integrated_at,
         _verification_failure(record, path.with_name(f"{lane}-integration")),
-        writes,
     )
 
 
@@ -505,14 +494,6 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
         result.lane_pending.setdefault((key, session), set())
         if lane.verification is not None:
             result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
-    for name, paths in lane.writes.items():
-        for _, common, key in scan.by_wi.get(name, ()):
-            identity = key, name
-            if common == lane.common_dir:
-                if active:
-                    result.writes[identity] = paths
-                else:
-                    result.writes.setdefault(identity, paths)
     for name in names:
         restarted = name in integrated and name in starts and starts[name][1]
         keys = [key for _, directory, key in scan.by_wi.get(name, ()) if directory == lane.common_dir]

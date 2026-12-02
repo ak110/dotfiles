@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import collections.abc
 import graphlib
-import itertools
 import os
 import pathlib
 import re
@@ -21,10 +20,8 @@ from check_selection_common import (
     _LANE_NONE,
     _LEGACY_SECONDS_KEYS,
     Violation,
-    _is_integrated,
     _string_list,
 )
-from check_selection_paths import _covers
 
 _OBSERVATION_PLAN_RE = re.compile(r"計画:\s*(.+?)）?\s*$")
 
@@ -70,44 +67,6 @@ _NEXT_PRIOR_MISSING = "段階2以上のレーンの`先行レーン`へ、先に
 
 
 _NEXT_PRIOR_INVALID = "`先行レーン`を、選定に存在し自レーンより前の段階にあるレーンへ直す"
-
-
-_NEXT_OVERLAP_DUPLICATE = "`レーン間の重なり`の記録を共通パスごとに1件へ直す"
-
-
-_NEXT_OVERLAP_SURPLUS = "`レーン間の重なり`の記録を、実際に`書込対象`を共有するレーンの組と共通パスへ直す"
-
-
-_NEXT_OVERLAP_SAME_DEFINITION = "`判定`を`交わる`へ直すか、両レーンの定義を互いに独立した値へ直す"
-
-
-_NEXT_OVERLAP_SAME_STAGE = "定義が交わる2つのレーンを同じレーンへまとめるか、`段階`と`先行レーン`で順に処理する"
-
-
-_NEXT_OVERLAP_MISSING = "共通パスごとに双方の定義と判定を`レーン間の重なり`へ1件記録する"
-
-
-_NEXT_OVERLAP_MISSING_MERGE = (
-    "表示のレーン名は合流後の名前とする。括弧内の未判定の組ごとに、追加YAMLの`レーン間の重なり`へ、"
-    "追加WIの側を追加YAMLのレーン名（仮名）、既存WIの側を既存のレーン名とし、括弧内の名前で共通パスと双方の定義と判定を記録する。"
-    "既存の記録は合流前の既存WIどうしの組だけを判定済みとして扱う"
-)
-
-
-_NEXT_OVERLAP_MISSING_TRANSFER = (
-    "移管で組が変わる共通パスは移管前の記録を除いている。括弧内の組を全て判定し、移管後のレーン名で共通パスと双方の定義と判定を1件に記録する。"
-    "その記録を`--extend-write-targets`のYAMLの`レーン間の重なり`へ置き、同じ移管操作と組で再実行する"
-)
-
-
-def missing_overlap_reason(left: str, right: str, path: str) -> str:
-    return f"{left}と{right}: 重複パスの記録不足: {path}"
-
-
-_NEXT_PRIOR_UNFOUNDED = "`先行レーン`から、別段階の書込予定の重複とその連鎖に基づかないレーンを除く"
-
-
-_NEXT_PRIOR_REQUIRED = "別段階の書込予定が重なる前段へ直接または推移的に到達するよう`先行レーン`を記録する"
 
 
 def _check_estimate_records(
@@ -353,28 +312,6 @@ def _check_lane_stages(items: collections.abc.Sequence[object], costs: collectio
     return errors
 
 
-def overlapping_pairs(
-    items: collections.abc.Sequence[object],
-) -> collections.abc.Iterator[tuple[dict[str, object], dict[str, object], tuple[str, str], set[str]]]:
-    assigned = [
-        item
-        for item in items
-        if isinstance(item, dict) and isinstance(item.get(_selection.LANE_KEY), str) and item[_selection.LANE_KEY] != _LANE_NONE
-    ]
-    for left, right in itertools.combinations(assigned, 2):
-        low, high = sorted((str(left[_selection.LANE_KEY]), str(right[_selection.LANE_KEY])))
-        if low == high:
-            continue
-        overlaps = {
-            second if _covers(first, second) else first
-            for first in _string_list(left, _selection.WRITE_FILES_KEY)
-            for second in _string_list(right, _selection.WRITE_FILES_KEY)
-            if _covers(first, second) or _covers(second, first)
-        }
-        if overlaps:
-            yield left, right, (low, high), overlaps
-
-
 def derives_lane_order(selection: dict[str, object]) -> bool:
     return all(
         isinstance(row, dict) and _selection.STAGE_KEY not in row and _selection.PRIOR_LANES_KEY not in row
@@ -382,35 +319,7 @@ def derives_lane_order(selection: dict[str, object]) -> bool:
     )
 
 
-def _independent_overlaps(
-    records: list[dict[str, object]],
-) -> dict[tuple[str, str, str], set[tuple[str, ...]] | None]:
-    independent: dict[tuple[str, str, str], set[tuple[str, ...]] | None] = {}
-    for row in records:
-        if row["判定"] != "交わらない":
-            continue
-        first = {part.strip() for part in _string_list(row, "レーン1の定義")}
-        second = {part.strip() for part in _string_list(row, "レーン2の定義")}
-        if first and second and not first & second:
-            left, right = sorted((str(row["レーン1"]), str(row["レーン2"])))
-            pairs = row.get(selection_contract.JUDGED_PAIRS_KEY)
-            independent[left, right, str(row["共通パス"])] = (
-                None if pairs is None else {tuple(pair) for pair in typing.cast(list[list[str]], pairs)}
-            )
-    return independent
-
-
-def _pair_independent(
-    independent: dict[tuple[str, str, str], set[tuple[str, ...]] | None],
-    key: tuple[str, str, str],
-    pair: tuple[str, ...],
-) -> bool:
-    pairs = independent.get(key, set())
-    return pairs is None or pair in pairs
-
-
 def derive_lane_order(selection: dict[str, object]) -> None:
-    items = _selection.decisions(selection) or []
     costs = typing.cast(list[dict[str, object]], _selection.lane_costs(selection) or [])
     rows = {str(row[_selection.LANE_KEY]): row for row in costs}
     order = {lane: index for index, lane in enumerate(rows)}
@@ -421,21 +330,11 @@ def derive_lane_order(selection: dict[str, object]) -> None:
     for lane, prior in dependencies.items():
         if unknown := prior - rows.keys():
             raise ValueError(f"{lane}: 開始依存が選定にない: {sorted(unknown)}")
-    records = typing.cast(list[dict[str, object]], selection.get(_selection.LANE_OVERLAPS_KEY, []))
-    independent = _independent_overlaps(records)
-    for left, right, lanes, paths in overlapping_pairs(items):
-        if _is_integrated(left, integrated) or _is_integrated(right, integrated):
-            continue
-        pair = overlap_wi_pair(left, right)
-        if all(_pair_independent(independent, (*lanes, path), pair) for path in paths):
-            continue
-        earlier, later = sorted(lanes, key=order.__getitem__)
-        dependencies[later].add(earlier)
     active = {lane: prior - integrated for lane, prior in dependencies.items()}
     try:
         sorted_lanes = list(graphlib.TopologicalSorter(active).static_order())
     except graphlib.CycleError as error:
-        raise ValueError(f"開始依存と書込の統合順が循環する: {error.args[1]}") from error
+        raise ValueError(f"開始依存の統合順が循環する: {error.args[1]}") from error
     stages: dict[str, int] = {}
     for lane in sorted_lanes:
         stages[lane] = 1 + max((stages[prior] for prior in active[lane]), default=0)
@@ -443,115 +342,3 @@ def derive_lane_order(selection: dict[str, object]) -> None:
         rows[lane][_selection.PRIOR_LANES_KEY] = sorted(dependencies[lane], key=order.__getitem__)
     selection.pop("lane_costs", None)
     selection[_selection.lane_rows_key(selection)] = costs
-
-
-def overlap_wi_pair(left: dict[str, object], right: dict[str, object]) -> tuple[str, ...]:
-    return tuple(sorted((str(left[_selection.WI_KEY]), str(right[_selection.WI_KEY]))))
-
-
-def _check_lane_overlaps(
-    items: collections.abc.Sequence[object],
-    costs: collections.abc.Sequence[object],
-    records: list[dict[str, object]],
-    integrated: set[str],
-) -> list[Violation]:
-    stages = {
-        row[_selection.LANE_KEY]: (row.get(_selection.STAGE_KEY, 1), row.get(_selection.PRIOR_LANES_KEY, []))
-        for row in costs
-        if isinstance(row, dict)
-        and isinstance(row.get(_selection.LANE_KEY), str)
-        and isinstance(row.get(_selection.STAGE_KEY, 1), int)
-        and isinstance(row.get(_selection.PRIOR_LANES_KEY, []), list)
-    }
-    expected: dict[tuple[str, str, str], set[tuple[str, ...]]] = {}
-    shared: dict[tuple[str, str, str], set[tuple[str, ...]]] = {}
-    dependencies: dict[str, set[str]] = {}
-    historical: dict[str, set[str]] = {}
-    independent = _independent_overlaps(records)
-    for left, right, lanes, overlaps in overlapping_pairs(items):
-        pair = overlap_wi_pair(left, right)
-        for path in overlaps:
-            shared.setdefault((*lanes, path), set()).add(pair)
-        left_stage, right_stage = (stages.get(lane, (1, []))[0] for lane in lanes)
-        pending = not (_is_integrated(left, integrated) or _is_integrated(right, integrated))
-        if left_stage == right_stage:
-            if pending:
-                for path in overlaps:
-                    expected.setdefault((*lanes, path), set()).add(pair)
-        else:
-            earlier, later = lanes if left_stage < right_stage else reversed(lanes)
-            historical.setdefault(later, set()).add(earlier)
-            if pending and any(not _pair_independent(independent, (*lanes, path), pair) for path in overlaps):
-                dependencies.setdefault(later, set()).add(earlier)
-    errors: list[Violation] = []
-    seen: set[tuple[str, str, str]] = set()
-    for record in records:
-        left, right = sorted((str(record["レーン1"]), str(record["レーン2"])))
-        path = str(record["共通パス"])
-        key = (left, right, path)
-        label = f"{left}と{right}: {path}"
-        if key in seen:
-            errors.append(Violation(f"{label}: 重なりの記録が重複", next_action=_NEXT_OVERLAP_DUPLICATE))
-        seen.add(key)
-        if key not in shared:
-            errors.append(Violation(f"{label}: 余剰の重なりの記録", next_action=_NEXT_OVERLAP_SURPLUS))
-            continue
-        if selection_contract.JUDGED_PAIRS_KEY in record:
-            pairs = {tuple(pair) for pair in typing.cast(list[list[str]], record[selection_contract.JUDGED_PAIRS_KEY])}
-            if pairs - shared[key]:
-                errors.append(Violation(f"{label}: 判定済みWIの組が現在の重なりに無い", next_action=_NEXT_OVERLAP_SURPLUS))
-            if missing := expected.get(key, set()) - pairs:
-                names = "、".join("と".join(pair) for pair in sorted(missing))
-                errors.append(
-                    Violation(
-                        f"{missing_overlap_reason(left, right, path)}（未判定の組: {names}）", next_action=_NEXT_OVERLAP_MISSING
-                    )
-                )
-        if key not in expected:
-            continue
-        if record["判定"] == "交わらない":
-            first = typing.cast(list[str], record["レーン1の定義"])
-            second = typing.cast(list[str], record["レーン2の定義"])
-            if {value.strip() for value in first} & {value.strip() for value in second}:
-                errors.append(Violation(f"{label}: 交わらない判定の定義が同一", next_action=_NEXT_OVERLAP_SAME_DEFINITION))
-            continue
-        errors.append(Violation(f"{label}: 同じ段階で定義が交わる", next_action=_NEXT_OVERLAP_SAME_STAGE))
-    for left, right, path in sorted(expected.keys() - seen):
-        errors.append(Violation(missing_overlap_reason(left, right, path), next_action=_NEXT_OVERLAP_MISSING))
-    starts = {
-        str(row[_selection.LANE_KEY]): start
-        for row in costs
-        if isinstance(row, dict)
-        and _selection.LANE_KEY in row
-        and isinstance(start := row.get(_selection.START_DEPENDENCIES_KEY, []), list)
-    }
-    for lane, (_, prior) in stages.items():
-        if lane in integrated:
-            continue
-        for predecessor in prior:
-            if predecessor in integrated:
-                continue
-            if predecessor not in starts.get(lane, []) and not _reachable(lane, predecessor, historical):
-                errors.append(Violation(f"{lane}: 根拠の無い直列化: {predecessor}", next_action=_NEXT_PRIOR_UNFOUNDED))
-    actual = {lane: set(prior) for lane, (_, prior) in stages.items()}
-    for lane, predecessors in dependencies.items():
-        for predecessor in predecessors:
-            if not _reachable(lane, predecessor, actual):
-                errors.append(
-                    Violation(f"{lane}: 交わる先行レーン{predecessor}への依存がない", next_action=_NEXT_PRIOR_REQUIRED)
-                )
-    return errors
-
-
-def _reachable(lane: str, target: str, dependencies: dict[str, set[str]]) -> bool:
-    """`lane`から先行関係を直接または推移的にたどって`target`へ到達するかを返す。循環があっても探索は停止する。"""
-    pending = list(dependencies.get(lane, ()))
-    seen: set[str] = set()
-    while pending:
-        current = pending.pop()
-        if current == target:
-            return True
-        if current not in seen:
-            seen.add(current)
-            pending.extend(dependencies.get(current, ()))
-    return False

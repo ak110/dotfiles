@@ -19,27 +19,12 @@ from agent_toolkit._plan import selection as _selection
 from check_selection_common import (
     _FIX_CONTENT,
     InputError,
-)
-from check_selection_decisions import (
-    _NEXT_BROAD,
-    _NEXT_DERIVED,
-    _NEXT_EXCLUDED,
-    _NEXT_SECTION_OVERLAP,
-    _NEXT_WRITE_PATH,
+    load_target_seconds,
 )
 from check_selection_lanes import (
     _NEXT_CORRECTION,
-    _NEXT_OVERLAP_DUPLICATE,
-    _NEXT_OVERLAP_MISSING,
-    _NEXT_OVERLAP_MISSING_MERGE,
-    _NEXT_OVERLAP_MISSING_TRANSFER,
-    _NEXT_OVERLAP_SAME_DEFINITION,
-    _NEXT_OVERLAP_SAME_STAGE,
-    _NEXT_OVERLAP_SURPLUS,
     _NEXT_PRIOR_INVALID,
     _NEXT_PRIOR_MISSING,
-    _NEXT_PRIOR_REQUIRED,
-    _NEXT_PRIOR_UNFOUNDED,
     _NEXT_RESUME_PLAN,
     _NEXT_STAGE_SEQUENCE,
     _check_estimate_records,
@@ -55,12 +40,6 @@ from check_selection_loading import (
     load_selection,
     validate_compact_transfer,
 )
-from check_selection_norms import (
-    _NEXT_NORM_SPEC,
-    _NEXT_PUBLIC_RATIONALE,
-    load_target_seconds,
-)
-from check_selection_paths import clear_caches, reflected_paths
 from check_selection_state import (
     _handoff_observations,
     _mark_integrated,
@@ -69,15 +48,11 @@ from check_selection_state import (
     _resolve_work_dir,
     _save_selection,
 )
-from check_selection_verify import _guide_rerecord, check, summary_lines
+from check_selection_verify import check, summary_lines
 from selection_merge import (
     TemporaryLaneCollisionError,
-    extend_write_targets,
-    freeze_overlap_pairs,
-    merge_rerecord_pairs,
     merge_selection,
     reopen_wis,
-    transfer_rerecord_pairs,
     transfer_wi,
 )
 
@@ -105,7 +80,6 @@ def _lock_transfer(locks: contextlib.ExitStack, output: pathlib.Path, name: str,
 
 def main(argv: list[str] | None = None) -> int:
 
-    clear_caches()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selection_file", type=pathlib.Path, metavar="PATH", help="メインが保存した選定結果の絶対パス")
     parser.add_argument("--generate", action="store_true", help="対象系統の候補原本から初回の選定を生成する")
@@ -116,7 +90,6 @@ def main(argv: list[str] | None = None) -> int:
         "--history", action="store_true", help="保存済み選定の履歴を表示する。実行配分の成立判定や更新と併用しない"
     )
     parser.add_argument("--merge", type=pathlib.Path, metavar="PATH", help="追加選定YAMLのパス。-は標準入力の意味判断")
-    parser.add_argument("--extend-write-targets", type=pathlib.Path, metavar="PATH", help="書込対象の追加入力YAML。-は標準入力")
     parser.add_argument("--lane-map", type=pathlib.Path, metavar="PATH", help="追加レーンから最終レーンへの対応JSON")
     parser.add_argument("--output", type=pathlib.Path, metavar="PATH", help="全体チェックに成功した選定結果の保存先")
     parser.add_argument("--require-integrated", action="store_true", help="公開前に全レーンの統合完了を読み取り専用で確認する")
@@ -170,7 +143,6 @@ def main(argv: list[str] | None = None) -> int:
                 args.require_integrated,
                 args.merge,
                 args.transfer_wi,
-                args.extend_write_targets,
                 args.mark_integrated,
                 args.reopen_wi,
                 args.handoff_observation,
@@ -202,7 +174,6 @@ def main(argv: list[str] | None = None) -> int:
         args.lane_map,
         args.candidate_file,
         args.mark_integrated,
-        args.extend_write_targets,
         args.lane_cost_updates,
         args.body_wi,
         args.transfer_wi,
@@ -276,24 +247,7 @@ def main(argv: list[str] | None = None) -> int:
         or args.mark_integrated is not None
         or args.body_wi is not None
     ):
-        parser.error(
-            "--transfer-wi・--to-lane・--outputは組で指定し、--extend-write-targets以外の更新操作・--body-wiと併用しない"
-        )
-    if args.extend_write_targets is not None and (
-        args.output is None
-        or any(
-            value is not None
-            for value in (
-                args.merge,
-                args.lane_map,
-                args.candidate_file,
-                args.mark_integrated,
-                args.body_wi,
-            )
-        )
-        or (args.lane_cost_updates is not None and args.transfer_wi is None)
-    ):
-        parser.error("--extend-write-targetsは--outputと組で指定し、--transfer-wi以外の更新操作・--body-wiと併用しない")
+        parser.error("--transfer-wi・--to-lane・--outputは組で指定し、他の更新操作・--body-wiと併用しない")
     if args.candidate_file is not None and (args.mark_integrated is not None or args.output is None):
         parser.error("--candidate-fileは--outputと組で指定し、--mark-integratedと併用しない")
     if args.candidate_file is not None and args.output is not None and args.candidate_file.resolve() == args.output.resolve():
@@ -305,7 +259,6 @@ def main(argv: list[str] | None = None) -> int:
     if (
         args.mark_integrated is None
         and args.reopen_wi is None
-        and args.extend_write_targets is None
         and args.transfer_wi is None
         and not inline_merge
         and not (args.output is not None and args.merge is None and args.lane_map is None)
@@ -317,7 +270,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--lane-cost-updatesは--merge・--lane-map・--outputまたは--transfer-wiとともに指定する")
     body_wis = set(args.body_wi) if args.body_wi is not None else None
 
-    rerecord: tuple[dict[tuple[str, str, str], list[str]], str] | None = None
     merged_wis: frozenset[str] = frozenset()
     try:
         original_output = _output_contents(args.output) if args.output is not None else None
@@ -335,7 +287,6 @@ def main(argv: list[str] | None = None) -> int:
                 args.merge,
                 args.mark_integrated,
                 args.reopen_wi,
-                args.extend_write_targets,
                 args.transfer_wi,
                 args.handoff_observation,
             )
@@ -393,27 +344,6 @@ def main(argv: list[str] | None = None) -> int:
                     str(error),
                     next_action="移管対象・移管先を確かめ、同じ移管操作を再実行する。移管できない種別のWIは元レーンで扱う",
                 ) from error
-        if args.extend_write_targets is not None:
-            try:
-                text = (
-                    sys.stdin.read()
-                    if args.extend_write_targets == pathlib.Path("-")
-                    else args.extend_write_targets.read_text(encoding="utf-8")
-                )
-                addition = yaml.safe_load(text)
-                selection = extend_write_targets(selection, addition)
-            except (OSError, UnicodeError, ValueError, yaml.YAMLError) as error:
-                raise InputError(
-                    str(error),
-                    next_action=(
-                        "--extend-write-targetsのYAMLを直して再実行する。`選定`の各項目へ`WI`と追加の`書込対象`、"
-                        "必要な`導出した新設先`の4欄（`パス`・`反映範囲`・`要求`・`配置根拠`）、"
-                        "更新する場合は更新後の`プロジェクト規範の指定`（文字列）を置き、"
-                        "`レーン間の重なり`へ共通パス・双方の定義・判定を置く"
-                    ),
-                ) from error
-        if args.transfer_wi is not None:
-            rerecord = transfer_rerecord_pairs(selection), _NEXT_OVERLAP_MISSING_TRANSFER
         if args.mark_integrated is not None:
             rows = typing.cast(list[dict[str, object]], _selection.lane_costs(selection))
             unknown = set(args.mark_integrated) - {str(row[_selection.LANE_KEY]) for row in rows}
@@ -478,7 +408,6 @@ def main(argv: list[str] | None = None) -> int:
                 }
                 if inline_merge and body_wis is None:
                     body_wis = set(merged_wis)
-                rerecord = merge_rerecord_pairs(selection, addition, merged), _NEXT_OVERLAP_MISSING_MERGE
                 selection = merged
             except TemporaryLaneCollisionError as error:
                 raise InputError(
@@ -492,7 +421,6 @@ def main(argv: list[str] | None = None) -> int:
             if structural or models:
                 raise InputError("\n".join([*models, *structural]), next_action=_FIX_CONTENT)
         if args.mark_integrated is not None:
-            freeze_overlap_pairs(selection)
             _mark_integrated(selection, set(args.mark_integrated), processed_wis)
         if reorder:
             try:
@@ -503,7 +431,6 @@ def main(argv: list[str] | None = None) -> int:
         if (
             args.output is not None
             and args.mark_integrated is None
-            and args.extend_write_targets is None
             and args.transfer_wi is None
             and args.handoff_observation is None
         ):
@@ -515,14 +442,11 @@ def main(argv: list[str] | None = None) -> int:
             body_wis,
             selection=selection,
             validate_execution=not args.history and args.mark_integrated is None and args.handoff_observation is None,
-            state_update=args.mark_integrated is not None,
             merged_wis=merged_wis,
         )
     except InputError as error:
         _next_action.report(error.reason, next_action=error.next_action)
         return 2
-    if rerecord is not None:
-        errors = _guide_rerecord(errors, *rerecord)
     for error in errors:
         print(error.reason, file=sys.stderr)
     if errors:
@@ -533,12 +457,6 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.merge is not None and not inline_merge and args.output.resolve() == args.merge.resolve():
                 raise OSError("追加YAMLを保存先に指定できない")
-            if (
-                args.extend_write_targets not in (None, pathlib.Path("-"))
-                and args.output.resolve() == args.extend_write_targets.resolve()
-            ):
-                raise OSError("書込対象の追加入力YAMLを保存先に指定できない")
-            freeze_overlap_pairs(selection)
             with contextlib.ExitStack() as locks:
                 if transfer_source is not None:
                     assert args.transfer_wi is not None and args.to_lane is not None
@@ -582,26 +500,11 @@ if __name__ == "__main__":
 
 
 __all__ = [
-    "_NEXT_BROAD",
     "_NEXT_CORRECTION",
-    "_NEXT_DERIVED",
-    "_NEXT_EXCLUDED",
-    "_NEXT_NORM_SPEC",
-    "_NEXT_OVERLAP_DUPLICATE",
-    "_NEXT_OVERLAP_MISSING",
-    "_NEXT_OVERLAP_SAME_DEFINITION",
-    "_NEXT_OVERLAP_SAME_STAGE",
-    "_NEXT_OVERLAP_SURPLUS",
     "_NEXT_PRIOR_INVALID",
     "_NEXT_PRIOR_MISSING",
-    "_NEXT_PRIOR_REQUIRED",
-    "_NEXT_PRIOR_UNFOUNDED",
-    "_NEXT_PUBLIC_RATIONALE",
     "_NEXT_RESUME_PLAN",
-    "_NEXT_SECTION_OVERLAP",
     "_NEXT_SOURCE_MISMATCH",
     "_NEXT_STAGE_SEQUENCE",
-    "_NEXT_WRITE_PATH",
     "load_selection",
-    "reflected_paths",
 ]

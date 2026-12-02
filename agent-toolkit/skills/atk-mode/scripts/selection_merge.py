@@ -1,34 +1,18 @@
 from __future__ import annotations
 
-import collections.abc
 import copy
 import typing
 
 import selection_contract
 from agent_toolkit._plan import selection as _selection
-from check_selection_lanes import _resume_plan_id, derive_lane_order, derives_lane_order, overlap_wi_pair, overlapping_pairs
+from check_selection_lanes import _resume_plan_id, derive_lane_order, derives_lane_order
 
 _Rows = list[dict[str, object]]
-
-_RecordKey = tuple[str, str, str]
-_Pair = tuple[tuple[str, ...], str]
-_PAIRS = selection_contract.JUDGED_PAIRS_KEY
 _SECONDS = {"implementation_seconds": "実装秒数", "integration_seconds": "統合秒数"}
-_NORM_SPEC_KEY = "プロジェクト規範の指定"
-# 追加入力の`選定`の各項目が持てる欄。追加操作は「自身の追記で成立し得る全体検査の違反を、同じ追加入力で解消できる」
-# ことを不変条件とするため、`check_selection.py`のうち`書込対象`に連動して別の欄を求める検査
-# （導出記録、レーン間の重なり、プロジェクト規範の指定、区分間の重複）の解消手段をここで受け付ける。
-# `書込対象`に連動する検査を`check_selection.py`へ加えるときは、この集合と`extend_write_targets`も見直す。
-_EXTEND_FIELDS = frozenset({_selection.WI_KEY, _selection.WRITE_FILES_KEY, _selection.DERIVED_NEW_PATHS_KEY, _NORM_SPEC_KEY})
 
 
 class TemporaryLaneCollisionError(ValueError):
     pass
-
-
-def _covers(entry: str, path: str) -> bool:
-    """`check_selection.py`の同名の判定と同じく、`entry`が`path`と同じか、末尾`/`の範囲として配下に含むかを返す。"""
-    return entry == path or (entry.endswith("/") and path.startswith(entry))
 
 
 def _rows(data: dict[str, object], *, costs: bool = False) -> _Rows:
@@ -40,154 +24,6 @@ def _pin_integrated_items(items: _Rows, integrated: set[str]) -> None:
         lane = item.get(_selection.LANE_KEY, item.get("lane"))
         if lane in integrated and _selection.lane_owns(item, lane):
             item.setdefault(_selection.INTEGRATION_STATE_KEY, _selection.INTEGRATED)
-
-
-def _retarget_overlaps(
-    records: collections.abc.Iterable[tuple[dict[str, object], collections.abc.Callable[[str], str]]],
-) -> _Rows:
-    overlaps: dict[tuple[str, str, str], dict[str, object]] = {}
-    for record, rename in records:
-        left, right = rename(str(record["レーン1"])), rename(str(record["レーン2"]))
-        if left == right:
-            continue
-        definitions = (record["レーン1の定義"], record["レーン2の定義"])
-        if right < left:
-            left, right = right, left
-            definitions = definitions[::-1]
-        key = (left, right, str(record["共通パス"]))
-        if key not in overlaps:
-            overlaps[key] = {
-                "レーン1": left,
-                "レーン2": right,
-                "共通パス": record["共通パス"],
-                "レーン1の定義": [],
-                "レーン2の定義": [],
-                "判定": record["判定"],
-                _PAIRS: [],
-            }
-        target = overlaps[key]
-        if target["判定"] != record["判定"]:
-            raise ValueError(f"{key}: 合わせる重なりの判定が異なる。メインの意味判断で入力をそろえる")
-        pairs = typing.cast(list[list[str]], target[_PAIRS]) + typing.cast(list[list[str]], record[_PAIRS])
-        target[_PAIRS] = [list(pair) for pair in sorted({tuple(pair) for pair in pairs})]
-        for field, values in zip(("レーン1の定義", "レーン2の定義"), definitions, strict=True):
-            target[field] = list(dict.fromkeys([*typing.cast(list[str], target[field]), *typing.cast(list[str], values)]))
-    return list(overlaps.values())
-
-
-def _record_key(record: dict[str, object]) -> _RecordKey:
-    left, right = sorted((str(record["レーン1"]), str(record["レーン2"])))
-    return left, right, str(record["共通パス"])
-
-
-def _pair_keys(items: _Rows) -> dict[_Pair, _RecordKey]:
-    return {
-        (overlap_wi_pair(left, right), path): (*lanes, path)
-        for left, right, lanes, paths in overlapping_pairs(items)
-        for path in paths
-    }
-
-
-def _lanes(items: _Rows) -> dict[str, str]:
-    return {str(item[_selection.WI_KEY]): str(item[_selection.LANE_KEY]) for item in items}
-
-
-def _freeze_pairs(records: _Rows, items: _Rows) -> None:
-    settled = {
-        str(item[_selection.WI_KEY]) for item in items if item.get(_selection.INTEGRATION_STATE_KEY) == _selection.INTEGRATED
-    }
-    groups: dict[_RecordKey, list[list[str]]] = collections.defaultdict(list)
-    for (pair, _), key in _pair_keys(items).items():
-        if not settled.intersection(pair):
-            groups[key].append(list(pair))
-    for record in records:
-        record.setdefault(_PAIRS, sorted(groups[_record_key(record)]))
-
-
-def freeze_overlap_pairs(selection: dict[str, object]) -> None:
-    items = _rows(selection)
-    _pin_integrated_items(items, _selection.integrated_lanes(selection))
-    _freeze_pairs(typing.cast(_Rows, selection.get(_selection.LANE_OVERLAPS_KEY, [])), items)
-
-
-def _carry_overlaps(sources: collections.abc.Sequence[tuple[_Rows, _Rows]], items: _Rows) -> _Rows:
-    after_lanes = _lanes(items)
-    settled = {
-        str(item[_selection.WI_KEY]) for item in items if item.get(_selection.INTEGRATION_STATE_KEY) == _selection.INTEGRATED
-    }
-    judged: dict[tuple[int, _RecordKey], set[_Pair]] = collections.defaultdict(set)
-    judges: dict[_Pair, set[tuple[int, _RecordKey]]] = collections.defaultdict(set)
-    renames: dict[tuple[int, _RecordKey], dict[str, str]] = collections.defaultdict(dict)
-    for index, (records, placed) in enumerate(sources):
-        _freeze_pairs(records, placed)
-        recorded = {_record_key(record): record[_PAIRS] for record in records}
-        before_lanes = _lanes(placed)
-        for pair, key in _pair_keys(placed).items():
-            if list(pair[0]) in typing.cast(list[list[str]], recorded.get(key, [])):
-                judged[index, key].add(pair)
-                judges[pair].add((index, key))
-                renames[index, key].update((before_lanes[wi], after_lanes[wi]) for wi in pair[0])
-    targets: dict[_RecordKey, set[_Pair]] = collections.defaultdict(set)
-    for pair, key in _pair_keys(items).items():
-        targets[key].add(pair)
-    kept: set[tuple[int, _RecordKey]] = set()
-    for pairs in targets.values():
-        origins = set().union(*(judges.get(pair, set()) for pair in pairs))
-        covered = set().union(*(judged[origin] for origin in origins))
-        if covered <= pairs and all(pair in covered or settled.intersection(pair[0]) for pair in pairs):
-            kept |= origins
-    return _retarget_overlaps(
-        (record, renames[origin].__getitem__)
-        for index, (records, _) in enumerate(sources)
-        for record in records
-        if (origin := (index, _record_key(record))) in kept
-    )
-
-
-def _rerecord_pairs(items: _Rows, judged: set[_Pair], labels: dict[str, str]) -> dict[_RecordKey, list[str]]:
-    settled = {
-        str(item[_selection.WI_KEY]) for item in items if item.get(_selection.INTEGRATION_STATE_KEY) == _selection.INTEGRATED
-    }
-    pairs: dict[_RecordKey, list[str]] = collections.defaultdict(list)
-    for pair, key in _pair_keys(items).items():
-        if pair not in judged and not settled.intersection(pair[0]):
-            pairs[key].append("と".join(f"{wi}（{labels[wi]}）" for wi in sorted(pair[0])))
-    return {key: sorted(values) for key, values in pairs.items()}
-
-
-def merge_rerecord_pairs(
-    existing: dict[str, object], added: dict[str, object], merged: dict[str, object]
-) -> dict[_RecordKey, list[str]]:
-    first = _rows(existing)
-    _pin_integrated_items(first, _selection.integrated_lanes(existing))
-    added_items = _rows(added)
-    for item in added_items:
-        item.pop(_selection.INTEGRATION_STATE_KEY, None)
-    placed = [*added_items, *first]
-    judged: set[_Pair] = set()
-    for records, items in (
-        (existing.get(_selection.LANE_OVERLAPS_KEY, []), first),
-        (added.get(_selection.LANE_OVERLAPS_KEY, []), placed),
-    ):
-        rows = copy.deepcopy(typing.cast(_Rows, records))
-        _freeze_pairs(rows, items)
-        recorded = {_record_key(record): record[_PAIRS] for record in rows}
-        judged.update(
-            pair
-            for pair, key in _pair_keys(items).items()
-            if list(pair[0]) in typing.cast(list[list[str]], recorded.get(key, []))
-        )
-    return _rerecord_pairs(_rows(merged), judged, _lanes(placed))
-
-
-def transfer_rerecord_pairs(transferred: dict[str, object]) -> dict[_RecordKey, list[str]]:
-    items = _rows(transferred)
-    judged = {
-        (tuple(pair), str(record["共通パス"]))
-        for record in typing.cast(_Rows, transferred.get(_selection.LANE_OVERLAPS_KEY, []))
-        for pair in typing.cast(list[list[str]], record.get(_PAIRS, []))
-    }
-    return _rerecord_pairs(items, judged, _lanes(items))
 
 
 def _costs(data: dict[str, object]) -> _Rows:
@@ -220,7 +56,6 @@ def reopen_wis(existing: dict[str, object], names: list[str], *, new_plan: bool 
     targets = {lane_of(by_wi[name]) for name in names}
     if "なし" in targets:
         raise ValueError("レーンが`なし`のWIは元レーンで再開できない")
-    freeze_overlap_pairs(result)
     _pin_integrated_items(items, _selection.integrated_lanes(existing))
     for name in names:
         by_wi[name].pop(_selection.OBSERVATION_OWNER_KEY, None)
@@ -269,7 +104,6 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
     elif cost_updates is not None:
         raise ValueError("現形式の移管に費用更新は要らない")
     _pin_integrated_items(items, _selection.integrated_lanes(result))
-    placed = [dict(item) for item in items]
     item[_selection.LANE_KEY] = destination
     item.pop(_selection.INTEGRATION_STATE_KEY, None)
     history = typing.cast(list[str], item.get(_selection.TRANSFERRED_FROM_KEY, []))
@@ -281,94 +115,10 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
         if any(source in typing.cast(list[str], row.get(_selection.PRIOR_LANES_KEY, [])) for row in costs):
             raise ValueError(f"{source}: 移管で空になるレーンを先行レーンとして参照するレーンがある")
         costs = [row for row in costs if row[_selection.LANE_KEY] != source]
-    records = typing.cast(_Rows, result.get(_selection.LANE_OVERLAPS_KEY, []))
-    result[_selection.LANE_OVERLAPS_KEY] = _carry_overlaps([(records, placed)], items)
     result.pop("decisions", None)
     result.pop("lane_costs", None)
     result[_selection.DECISIONS_KEY] = items
     result[_selection.lane_rows_key(result)] = costs
-    errors, models = selection_contract.structure_errors(result)
-    if errors or models:
-        raise ValueError("\n".join([*models, *errors]))
-    return result
-
-
-def extend_write_targets(existing: dict[str, object], addition: object) -> dict[str, object]:
-    allowed = {_selection.DECISIONS_KEY, _selection.LANE_OVERLAPS_KEY}
-    if not isinstance(addition, dict) or set(addition) - allowed:
-        raise ValueError("追加入力の最上位は`選定`・`レーン間の重なり`だけを持つ写像とする")
-    updates = addition.get(_selection.DECISIONS_KEY, [])
-    overlaps = addition.get(_selection.LANE_OVERLAPS_KEY, [])
-    if not isinstance(updates, list) or not isinstance(overlaps, list):
-        raise ValueError("追加入力の`選定`・`レーン間の重なり`は列とする")
-    result = copy.deepcopy(existing)
-    freeze_overlap_pairs(result)
-
-    items = typing.cast(_Rows, result.get(_selection.DECISIONS_KEY, result.get("decisions")))
-    by_wi = {str(item.get(_selection.WI_KEY, item.get("awi"))): item for item in items}
-    fields = (_selection.WRITE_FILES_KEY, _selection.DERIVED_NEW_PATHS_KEY)
-    for update in updates:
-        if not isinstance(update, dict) or set(update) - _EXTEND_FIELDS:
-            raise ValueError(
-                "追加入力の`選定`の各項目は`WI`・`書込対象`・`導出した新設先`・`プロジェクト規範の指定`だけを持つ写像とする"
-            )
-        name = update.get(_selection.WI_KEY)
-        if not isinstance(name, str) or name not in by_wi:
-            raise ValueError(f"書込対象の追加先WIが保存済み選定に無い: {name}")
-        item = by_wi[name]
-        if item.get(_selection.LANE_KEY, item.get("lane")) == "なし":
-            raise ValueError(f"{name}: レーンが`なし`の項目へ書込対象を追加できない")
-        if _NORM_SPEC_KEY in update:
-            spec = update[_NORM_SPEC_KEY]
-            if not isinstance(spec, str):
-                raise ValueError(f"{name}: 追加入力の`{_NORM_SPEC_KEY}`は文字列とする")
-
-            item["project_notes" if "project_notes" in item and _NORM_SPEC_KEY not in item else _NORM_SPEC_KEY] = spec
-        added = update.get(_selection.WRITE_FILES_KEY, [])
-        excluded_key = next(
-            (key for key in (_selection.EXCLUDED_PATHS_KEY, "excluded_paths") if key in item), _selection.EXCLUDED_PATHS_KEY
-        )
-        excluded = item.get(excluded_key)
-        if isinstance(added, list) and isinstance(excluded, list):
-            item[excluded_key] = [
-                non_write
-                for non_write in excluded
-                if not any(
-                    isinstance(write, str) and isinstance(non_write, str) and _covers(write, non_write) for write in added
-                )
-            ]
-        for field in fields:
-            if field not in update:
-                continue
-            values = update[field]
-            if not isinstance(values, list):
-                raise ValueError(f"{name}: 追加入力の`{field}`は列とする")
-            key = (
-                "write_files" if field == _selection.WRITE_FILES_KEY and "write_files" in item and field not in item else field
-            )
-            target = typing.cast(list[object], item.setdefault(key, []))
-            target.extend(copy.deepcopy(value) for value in values if value not in target)
-    if overlaps:
-        target = typing.cast(list[object], result.setdefault(_selection.LANE_OVERLAPS_KEY, []))
-        additions = copy.deepcopy(overlaps)
-        structural = selection_contract.overlap_structure_errors(additions)
-        if structural:
-            raise ValueError("\n".join(structural))
-        updated = _rows(result)
-        _pin_integrated_items(updated, _selection.integrated_lanes(result))
-        previous = {_record_key(value): value for value in typing.cast(_Rows, target)}
-        implicit = {_record_key(value) for value in additions if _PAIRS not in value}
-        _freeze_pairs(additions, updated)
-        for value in additions:
-            key = _record_key(value)
-            old = previous.get(key, {})
-            if key in implicit and {k: v for k, v in old.items() if k != _PAIRS} == {
-                k: v for k, v in value.items() if k != _PAIRS
-            }:
-                both = typing.cast(list[list[str]], old[_PAIRS]) + typing.cast(list[list[str]], value[_PAIRS])
-                value[_PAIRS] = [list(pair) for pair in sorted({tuple(pair) for pair in both})]
-        replaced = {_record_key(value) for value in additions}
-        target[:] = [value for value in typing.cast(_Rows, target) if _record_key(value) not in replaced] + additions
     errors, models = selection_contract.structure_errors(result)
     if errors or models:
         raise ValueError("\n".join([*models, *errors]))
@@ -444,8 +194,6 @@ def merge_selection(
 
     for item in second:
         item.pop(_selection.INTEGRATION_STATE_KEY, None)
-    added_placed = [*(dict(item) for item in second), *first]
-    for item in second:
         item[_selection.LANE_KEY] = destination(str(item[_selection.LANE_KEY]))
 
     added_costs = _costs(added)
@@ -489,19 +237,10 @@ def merge_selection(
                 prior[key] = list(dict.fromkeys(values))
     for lane, update in typing.cast(dict[str, dict[str, object]], cost_updates or {}).items():
         costs[lane].update(update)
-    overlaps = _carry_overlaps(
-        [
-            (typing.cast(_Rows, existing.get(_selection.LANE_OVERLAPS_KEY, [])), first),
-            (typing.cast(_Rows, added.get(_selection.LANE_OVERLAPS_KEY, [])), added_placed),
-        ],
-        [*first, *second],
-    )
     result: dict[str, object] = {
         _selection.DECISIONS_KEY: [*first, *second],
         _selection.lane_rows_key(existing): list(costs.values()),
     }
-    if overlaps:
-        result[_selection.LANE_OVERLAPS_KEY] = overlaps
     if compact:
         for key in ("未割当", "公開待ち"):
             if waiting := added.get(key):

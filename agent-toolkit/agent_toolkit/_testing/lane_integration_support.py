@@ -108,7 +108,6 @@ def _integration_selection(path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, 
             {
                 "WI": "20261023-000000-001.md",
                 "レーン": "lane-01",
-                "書込対象": [],
                 "鮮度": {"status": "current", "later_commit_count": 0},
             }
         ],

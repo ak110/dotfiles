@@ -240,7 +240,6 @@ def time_overruns(
     now: float,
     *,
     selection: frozenset[tuple[str, str]] = frozenset(),
-    writes: dict[tuple[str, str], frozenset[str]] | None = None,
     waiting: frozenset[str] = frozenset(),
     completed: frozenset[str] = frozenset(),
 ) -> tuple[tuple[tuple[str, float, float, int, bool], ...], tuple[str, ...]] | None:
@@ -252,23 +251,17 @@ def time_overruns(
 
     if processing is None:
         return None
-    write_sets = writes or {}
     key = scope.repository.key
-
-    def size(name: str) -> int | None:
-        files = write_sets.get((key, name))
-        return len(files) if files is not None else None
-
-    history: dict[int | None, list[float]] = {}
+    durations: list[float] = []
     for path, _, body, state, kind in scope.entries:
         if state == constants.WI_STATE_ADOPTED and kind == constants.WI_TYPE_AWI and path.name in processing:
             lines = headings.last_h2_section_lines(body, "処理結果") or ()
             ended = checked(partial(read_timestamp, evidence_field(lines, "処理日時"), now), None)
             if ended is not None and ended > processing[path.name]:
-                history.setdefault(size(path.name), []).append(ended - processing[path.name])
-    estimates = {count: (median(elapsed), len(elapsed)) for count, elapsed in history.items() if len(elapsed) >= 3}
-    if not estimates:
+                durations.append(ended - processing[path.name])
+    if len(durations) < 3:
         return None
+    estimate = (median(durations), len(durations))
     overdue = []
     missing = []
     ready = frozenset(scope.readiness.ready)
@@ -286,7 +279,7 @@ def time_overruns(
         from_selection = stamp is None
         if stamp is None:
             stamp = selection_stamp
-        if stamp is None or (estimate := estimates.get(size(name))) is None:
+        if stamp is None:
             missing.append(name)
         elif now - stamp > estimate[0]:
             overdue.append((name, now - stamp, *estimate, from_selection))
@@ -582,7 +575,6 @@ def _point_text(
                 assigned.selected_by,
                 now,
                 selection=frozenset(assigned.selection),
-                writes=assigned.writes,
                 completed=frozenset(wi for wi, (reflected, _, _) in records.items() if reflected is True),
                 waiting=frozenset(
                     wi
@@ -703,7 +695,6 @@ def _point_text(
             )
             if available:
                 verify_capacity = True
-                details.extend(_write_capacity(key, unassigned, assigned))
         assignment = assignment_status(
             processable_count=len(ready),
             assigned=True if key in assigned.targets else False if complete and key not in assigned.uncertain else None,
@@ -746,23 +737,6 @@ def _point_text(
         + f"\n対象別の進行点検（{checked}、{len(progress.repositories)}対象）: "
         + "。\n".join(details)
         + "。 観測は`agent-toolkit:process-wi/references/process-wi-observation.md`へ、担当・着手は選定と実受領の照合へ戻る。"
-    )
-
-
-def _write_capacity(key: str, names: set[str], assigned: progress_evidence.Assignments) -> tuple[str, ...]:
-    active = {identity for identity in assigned.wis if identity[0] == key}
-    writes = {path for identity in active for path in assigned.writes.get(identity, ())}
-    overlaps = {wi for wi in names if writes.intersection(assigned.writes.get((key, wi), ()))}
-    rest = names - overlaps
-    unknown = rest if active - assigned.writes.keys() else {wi for wi in rest if (key, wi) not in assigned.writes}
-    return tuple(
-        f"{key}: {label}{len(matches)}件（例 {min(matches)}）"
-        for label, matches in (
-            ("稼働中の担当と書込対象が重なるため待機", overlaps),
-            ("配分候補の書込対象未確認", unknown),
-            ("書込対象が重ならない配分候補", rest - unknown),
-        )
-        if matches
     )
 
 

@@ -5,8 +5,7 @@ description: >
   dotfilesリポジトリで`AGENTS.md`、`agent-toolkit/skills/`、
   `agent-basics/skills/`、`.claude/skills/`などのエージェント向け文書を変更・削除・縮小するときとその差分を実行レビューするとき、
   変更した規範を同じセッションへ適用するとき、規範を変更したセッションで会話圧縮後に作業を続けるとき、
-  dotfilesの規範を変えるWIを起草・投入前レビューするとき、変更または新設したスキルを起動するとき、`agent-toolkit:atk-mode`の作業`process-wi`のメインがAWIごとに
-  `プロジェクト規範の指定`を記述するとき、新しい仕組み（hook、自動チェック、永続状態、配送経路、規範の条文など）を
+  dotfilesの規範を変えるWIを起草・投入前レビューするとき、変更または新設したスキルを起動するとき、新しい仕組み（hook、自動チェック、永続状態、配送経路、規範の条文など）を
   加える計画の起草・実行レビューや仕組みの撤去をするとき、および不具合の原因が過去の対策と同じと判定したときに起動する。
 ---
 
@@ -22,7 +21,6 @@ dotfilesの規範を変える担当は、ユーザーが確定した方針と、
 | 規範を追記・新設・移動する置き場所を選ぶ、置き場所を実行レビューで判定する | `.claude/skills/edit-dotfiles-norms/references/norm-layer-map.md`と`agent-basics:agent-document-standards/references/agent-documents-basics.md`「置き場所の選定」 |
 | 不具合の原因が過去の対策と同じかを分類する、同じ原因と判定して記録する | `.claude/skills/edit-dotfiles-norms/references/recurrence-record.md` |
 | 規範を編集する作業を始める（モデルIDとホストのバージョンの点検） | `.claude/skills/edit-dotfiles-norms/references/model-host-audit.md` |
-| `agent-toolkit:atk-mode`の作業`process-wi`の選定工程でAWIごとの`プロジェクト規範の指定`を書く | `.claude/skills/edit-dotfiles-norms/references/project-norm-designation.md` |
 | 確認するかを決める | `agent-toolkit:confirm-with-user/SKILL.md`「確認要否の判定」 |
 
 ## 読込表

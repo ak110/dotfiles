@@ -62,7 +62,7 @@ def _prepare(
         yaml.safe_dump(
             {
                 "選定": [
-                    {"WI": wi, "レーン": lane_id, "書込対象": [], "鮮度": {"status": "current", "later_commit_count": 0}}
+                    {"WI": wi, "レーン": lane_id, "鮮度": {"status": "current", "later_commit_count": 0}}
                     for lane_id, wis in _WIS.items()
                     for wi in wis
                 ],

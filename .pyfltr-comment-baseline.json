@@ -8962,9 +8962,6 @@
   "agent-toolkit/skills/atk-mode/scripts/check_selection_allocation_test.py": {
     "巨大成分と独立成分の配分も候補件数から決まる上限へそろえる。": 1
   },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_derived_test.py": {
-    "同じHEADのホスト移転・パス改名でも、保存値を揃えるまで初期・追加の検査で拒否する。": 1
-  },
   "agent-toolkit/skills/atk-mode/scripts/check_selection_diagnostics_test.py": {
     "修正対象と必要な操作を契約から指定し、実装の診断定数を期待値に使わない。": 1,
     "選定入力の失敗診断を検証する。": 1
@@ -8986,18 +8983,6 @@
   },
   "agent-toolkit/skills/atk-mode/scripts/check_selection_loading.py": {
     "選定結果を読み、YAML構文、欄名、必須の欄および値の型を確かめて返す。 ファイルを開けない失敗はパスの誤りとして、読めた内容の誤りは選定結果の修正として、別の次の操作を付けて送出する。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_norms.py": {
-    "`work_dir`の`pyproject.toml`から`[tool.agent-toolkit.pick-wi-check]`の表を読む。表が無ければNoneを返す。": 1,
-    "`work_dir`の`pyproject.toml`から`プロジェクト規範の指定`の条件を読む。表が無ければ空の一覧を返す。": 1,
-    "`work_dir`の`pyproject.toml`が定める1回の処理の目標所要秒数を読む。設定が無ければNoneを返す。 目標はプロジェクトごとの方針のため配布物に値を持たず、プロジェクトの検査設定から受け取る。": 1,
-    "条件に当たる項目の`プロジェクト規範の指定`が、条件の求める記載を持つか確かめて違反の行を返す。 書込予定の区分だけを対象とし、参照先の分類を要求しない。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_paths.py": {
-    "文章とインラインコードに明示されたリポジトリ相対パスの集合を返す。 インラインコードは、内容全体が解決可能なパスの場合に空白を含めて1つの候補とし、非ASCIIの文字を含む パス（`docs/dev/ログ監視.md`、`ログ/a.md`）も末尾まで読む。文章の中のパスはASCIIの文字で区切って探し、 直後に文字か数字の非ASCII文字が続く場合は、その位置から伸ばした文字列のうち作業ツリーに実在する最長のパスを候補とする。 実在するパスが無く、ASCIIの部分が`/`で終わらず最後の要素に`.`も持たない場合（`docs/design/LLM`）は、 パスの途中で終わった部分として採らない。 抽出結果は、作業ツリーに実在するパスか、実在する祖先を持つ完全なファイル名の新設先に限る。 `/`を含む候補のうち、末尾が`/`のディレクトリ範囲は実在するディレクトリだけを採用する。 実在しないファイルの候補は、追跡ファイルのパス末尾と1件だけ一致すればその追跡ファイルへ読み替え、 それ以外は`_new_file_path`の新設先の条件で採る。 `/`を含まない候補は、`work_dir`直下に実在するファイルの場合だけ採る。 ディレクトリに続き区切り記号で列挙されたファイル名は、そのディレクトリ内の候補として同じ条件で採る。 孤立した語はコマンド名や識別子であることが多く、作業ツリー直下の実在ファイルだけを採用する。 直後にグロブ記号が続く語は、グロブや波括弧展開の途中で途切れた断片であり個別のパスを指さないため採らない。": 1
-  },
-  "agent-toolkit/skills/atk-mode/scripts/check_selection_paths_test.py": {
-    "多様な表記を混ぜた反映先から、本文が指すファイルと範囲だけを抽出する。 グロブの断片、不在の範囲、拡張子の欠けた名前、ファイルの「の」に続く定義名（`Worker.run`など）を 抽出すると、期待する集合に無い架空のパスが加わって失敗する。架空のパスがメインへ渡ると、 本文の新設先や過大範囲の判定へ誤った候補が渡る。": 1
   },
   "agent-toolkit/skills/atk-mode/scripts/check_selection_test.py": {
     "UWIの判断材料と回答から抽出し、参照先の非書込列挙を求めない。": 1,
@@ -10608,9 +10593,6 @@
   "private_directory_invariant_test.py": {
     "所有者だけが使うディレクトリの作成を`agent_toolkit._common.private_directory`へ集めたことを検証する。 Windowsで`mode=0o700`の`mkdir`と`tempfile.mkdtemp`は、OWNER RIGHTSだけに依存する保護付きDACLを付ける。 昇格したプロセスがその配下へ書いたファイルを、同じユーザーの非昇格のプロセスが読めなくなる（2026-11-19）。": 1,
     "試験の隔離環境はプロセスごとに作成して破棄し、昇格の異なるプロセスと共有しない。": 1
-  },
-  "project_norm_spec_invariant_test.py": {
-    "`pyproject.toml`の`プロジェクト規範の指定`の条件が、`edit-dotfiles-norms`の規範と同じ対象範囲を持つことを確かめる。 `atk run-script pick-wi-check`は設定の条件だけを消費するため、スキルが定める規範の範囲と設定が一致しないと、 スキルの手順で書くべき指定の欠落を選定時に検出しなくなる。設定の削除、条件の縮小、スキル側の範囲の変更を このテストの失敗として検出する。設定と規範の双方を読むため、両者を包含するリポジトリ直下へ置く。": 1
   },
   "pytest_fixture_registration_invariant_test.py": {
     "fixture登録を収集順から切り離すため、conftestの配置と共通登録を検査する。 pytestがディレクトリのcollectorを再生成すると下位conftestのfixtureが失われるため、 明示要求型もagent_toolkit._testing.pytest_pluginへ置く。": 1
