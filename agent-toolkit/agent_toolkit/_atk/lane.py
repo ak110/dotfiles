@@ -203,6 +203,8 @@ def dispatch(args: argparse.Namespace) -> int:
                 for entry in _lane_records.list_resources(session_id)["records"]:
                     record = entry["record"]
                     target = pathlib.Path(record["repo"])
+                    if _lane_records.path_absent(target):
+                        continue
                     if any(caller.is_relative_to(path) for path in _lane_records.worktrees(target)):
                         repo = pathlib.Path(_lane_records.git(caller, "rev-parse", "--show-toplevel"))
                         base = record["base_branch"]

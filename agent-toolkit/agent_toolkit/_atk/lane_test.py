@@ -14,7 +14,7 @@ import sys
 import pytest
 import yaml
 
-from agent_toolkit._atk import lane, managed_temp, run_script
+from agent_toolkit._atk import lane, lane_activity, lane_records, managed_temp, run_script
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
@@ -534,3 +534,104 @@ def test_hook_cannot_adopt_preexisting_worktree(
     record = listed["records"][0]["record"]
     assert not record["ready"] and record["worktree"] == str(_fixed(repo, "lane-01"))
     assert pathlib.Path(record["record_path"]).is_file()
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        "absent",
+        "implicit",
+        "integrated",
+        "unmerged",
+        "dirty",
+        "busy",
+        "replacement",
+        "late-replacement",
+        "unknown-common",
+        "unreadable-registration",
+        "missing-base",
+        "custom-delete",
+    ],
+)
+@pytest.mark.cpu_limit(3.0, reason="実Gitで統合先だけが消えた後の回収と保持を公開操作で確認する。")
+def test_delete_after_integration_worktree_is_removed(tmp_path, monkeypatch, capsys, variant):
+    monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: None)
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="初期状態")
+    target = tmp_path / "integration"
+    git_repository.run_git(repo, "worktree", "add", "--detach", str(target))
+    selected = tmp_path / "selection.yaml"
+    _selection(selected)
+    marker = tmp_path / "delete-ran"
+    extra = ()
+    if variant == "custom-delete":
+        commands = tmp_path / "commands.json"
+        commands.write_text(
+            json.dumps({"delete": [sys.executable, "-c", "import pathlib,sys;pathlib.Path(sys.argv[1]).touch()", str(marker)]}),
+            encoding="utf-8",
+        )
+        extra = ("--commands-file", str(commands))
+    owner = "lane-test-session"
+    code, record, stderr = _create_in(capsys, monkeypatch, owner, target, selected, *extra)
+    assert code == 0, stderr
+    worktree = pathlib.Path(record["worktree"])
+    record_path = pathlib.Path(record["record_path"])
+    stored = json.loads(record_path.read_text(encoding="utf-8"))
+    git_repository.run_git(repo, "worktree", "remove", str(target))
+    if variant in {"absent", "implicit"}:
+        git_repository.run_git(repo, "worktree", "remove", str(worktree))
+        git_repository.run_git(repo, "branch", "-D", record["branch"])
+    elif variant == "unmerged":
+        git_repository.run_git(worktree, "commit", "--allow-empty", "-m", "残す未統合成果")
+    elif variant == "dirty":
+        (worktree / "notes.txt").write_text("残す変更", encoding="utf-8")
+    elif variant == "busy":
+        monkeypatch.setattr(lane_activity, "process_activity", lambda _worktree: "使用中の対照")
+    elif variant == "replacement":
+        git_repository.init_repository(target, initial_branch="main", commit_message="別リポジトリ")
+    elif variant == "late-replacement":
+
+        def replace_during_inspection(_worktree):
+            git_repository.init_repository(target, initial_branch="main", commit_message="別リポジトリ")
+            return None
+
+        monkeypatch.setattr(lane_activity, "process_activity", replace_during_inspection)
+    elif variant == "unknown-common":
+        lane_records.save(record_path, {**stored, "common_dir": str(tmp_path / "unknown.git")})
+    elif variant == "unreadable-registration":
+        (pathlib.Path(stored["common_dir"]) / "worktrees" / worktree.name / "gitdir").unlink()
+    elif variant == "missing-base":
+        git_repository.run_git(repo, "branch", "-m", "main", "retained-main")
+
+    before = record_path.read_bytes()
+    base_head = git_repository.git_output(repo, "rev-parse", "HEAD")
+    base_branch = git_repository.git_output(repo, "symbolic-ref", "HEAD")
+    delete = () if variant == "implicit" else ("--session-id", owner)
+    code, result, stderr = _invoke(capsys, "delete", *delete, "--lane", "lane-01")
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == base_head
+    assert git_repository.git_output(repo, "symbolic-ref", "HEAD") == base_branch
+    assert (repo / ".git").is_dir()
+    assert not marker.exists()
+    if variant in {"absent", "implicit", "integrated"}:
+        assert code == 0, (result, stderr)
+        assert result["removed"] == ["lane-01"] and not result["retained"]
+        assert [entry["lane"] for entry in result["missing"]] == ([] if variant == "integrated" else ["lane-01"])
+        assert not record_path.exists() and not worktree.exists()
+        assert record["branch"] not in lane_records.branches(repo)
+    else:
+        assert code == 1, stderr
+        assert not result["removed"] and not result["missing"]
+        assert len(result["retained"]) == 1
+        expected_reason = {
+            "unmerged": "含まれないcommit",
+            "dirty": "未追跡",
+            "busy": "使用中の対照",
+            "replacement": "Git共通ディレクトリ",
+            "late-replacement": "Git共通ディレクトリ",
+            "unknown-common": "照会",
+            "unreadable-registration": "worktreeの場所を読めない",
+            "missing-base": "統合先branch",
+            "custom-delete": "delete",
+        }[variant]
+        assert expected_reason in result["retained"][0]["reason"]
+        assert record_path.read_bytes() == before
+        assert worktree.exists() and record["branch"] in lane_records.branches(repo)
