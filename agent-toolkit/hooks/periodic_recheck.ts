@@ -25,13 +25,22 @@ const WAIT_SCHEDULE_TIMEOUT_MS = 60_000;
 // 既往はmodの読込ごとに初期化し、再読込後の最初の失敗は届ける。
 const deliveredFailures = new Map<string, string>();
 
+// pyfltr: allow-comment Codex backendの委譲先は前者の印を持たないため、Python版と同様に所有元の印も使う。
+export async function isDelegated($: EngineInterface): Promise<boolean> {
+  return (await $.env.get("AGENT_TOOLKIT_DELEGATED_SESSION")) === "1" || Boolean(await $.env.get("AGENT_TOOLKIT_OWNER_SESSION"));
+}
+
 // 装着できなかった事実は許可とツールの公開状態の確認を要するため`warn`とする。
-function notMounted(reason: string): string {
+function notMounted(reason: string, permission = false): string {
   return automatedMessage(
     "periodic-recheck",
     "warn",
     `待機状況の定期確認taskを自動作成できなかった（理由: ${reason}）。` +
       "理由に示したツールの許可と公開状態を確認せよ。" +
+      (permission
+        ? "許可設定の確認先はユーザーの `~/.claude/settings.json`（`CLAUDE_CONFIG_DIR` 指定時はその配下の `settings.json`）、" +
+          "プロジェクトの `.claude/settings.json` と `.claude/settings.local.json`。セッションの権限モードも確認せよ。"
+        : "") +
       "確認できるまでは、委譲先とバックグラウンドタスクの完了通知を待って結果を回収せよ。",
   );
 }
@@ -88,10 +97,10 @@ export function parseSchedule(stdout: string): Schedule | undefined {
 async function mount($: EngineInterface): Promise<string | undefined> {
   const listDecision = (await $.tool.check({ tool: "CronList", input: {} })).decision;
   if (listDecision !== "allow") {
-    return notMounted(`\`CronList\`の許可の判定が\`${listDecision}\``);
+    return notMounted(`\`CronList\`の許可の判定が\`${listDecision}\``, true);
   }
   const listed = await $.tool.call({ tool: "CronList" });
-  if (listed.deny !== undefined) return notMounted(`\`CronList\`が拒否された: ${listed.deny}`);
+  if (listed.deny !== undefined) return notMounted(`\`CronList\`が拒否された: ${listed.deny}`, true);
   if (listed.isError === true) return notMounted(`\`CronList\`が失敗した: ${listed.text ?? "本文なし"}`);
   const markedIds = parseCronJobs(listed.result).filter((job) => isMarked(job.prompt)).map((job) => job.id);
   if (holdsTask(markedIds)) return undefined;
@@ -113,17 +122,17 @@ async function mount($: EngineInterface): Promise<string | undefined> {
   // 作成前に回収能力も確認する。既存IDが無い段階では検査専用IDを使い、削除は呼ばない。
   try {
     const deleteDecision = (await $.tool.check({ tool: "CronDelete", input: { id: "periodic-recheck-capability-check" } })).decision;
-    if (deleteDecision !== "allow") return notMounted(`\`CronDelete\`の許可の判定が\`${deleteDecision}\``);
+    if (deleteDecision !== "allow") return notMounted(`\`CronDelete\`の許可の判定が\`${deleteDecision}\``, true);
   } catch (error) {
     return notMounted(`\`CronDelete\`の能力確認が失敗した: ${String(error)}`);
   }
   const input = { cron, prompt: parsed.prompt, recurring: true };
   const createDecision = (await $.tool.check({ tool: "CronCreate", input })).decision;
   if (createDecision !== "allow") {
-    return notMounted(`\`CronCreate\`の許可の判定が\`${createDecision}\``);
+    return notMounted(`\`CronCreate\`の許可の判定が\`${createDecision}\``, true);
   }
   const created = await $.tool.call({ tool: "CronCreate", ...input });
-  if (created.deny !== undefined) return notMounted(`\`CronCreate\`が拒否された: ${created.deny}`);
+  if (created.deny !== undefined) return notMounted(`\`CronCreate\`が拒否された: ${created.deny}`, true);
   if (created.isError === true) return notMounted(`\`CronCreate\`が失敗した: ${created.text ?? "本文なし"}`);
   const createdTask: unknown = created.result;
   if (typeof createdTask !== "object" || createdTask === null || !("id" in createdTask) || typeof createdTask.id !== "string") {
@@ -136,7 +145,11 @@ async function mount($: EngineInterface): Promise<string | undefined> {
 // 同じ会話へ同じ失敗の警告を重ねず、作成の成功と既にtaskを持つ場合は既往を破棄する。
 export async function mountPeriodicRecheck($: EngineInterface): Promise<string> {
   let warning: string | undefined;
-  try { warning = await mount($); }
+  try {
+    // pyfltr: allow-comment agents_serverのClaude委譲先は既存の完了通知で再開する。
+    if (await isDelegated($)) return "";
+    warning = await mount($);
+  }
   catch (error) { warning = notMounted(`装着処理の例外: ${String(error)}`); }
   return changedWarning(deliveredFailures, await $.session.id(), warning) ?? "";
 }
