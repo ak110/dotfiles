@@ -26,6 +26,7 @@ from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._atk import run_skill_batch_observation as _batch_observation
 lazy from agent_toolkit._atk import run_skill_state as _run_state
 
 TIMEOUT_EXIT_CODE = 124
@@ -308,6 +309,11 @@ def run_locked(
                 if isinstance(settings, _claude_settings.SettingsFile):
                     resources.enter_context(settings)
                 launch_argv = [*argv[:-1], "--settings", settings, argv[-1]]
+            observation = None
+            if (batch_path := getattr(args, "batch_manifest", None)) and scope == session_review.BATCH_SCOPE:
+                with contextlib.suppress(OSError, ValueError, RuntimeError):
+                    log.flush()
+                    observation = _batch_observation.start(pathlib.Path(batch_path), log_path)
             try:
                 process = resources.enter_context(
                     _process_tree.process_scope(
@@ -362,6 +368,16 @@ def run_locked(
                 allow_connection_switch=allow_connection_switch,
                 **({"isolated_private_notes": notes} if notes is not None else {}),
             )
+            if observation is not None:
+                with contextlib.suppress(OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                    _batch_observation.finish(
+                        observation,
+                        log,
+                        log_path,
+                        str(repo_root),
+                        complete=output.exit_code == 0,
+                        session_id=writer.record.session_id,
+                    )
         remaining = writer.record.remaining
         code = output.exit_code
         assert code is not None

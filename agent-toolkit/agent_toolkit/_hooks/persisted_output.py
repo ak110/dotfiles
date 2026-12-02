@@ -13,10 +13,10 @@ CodexのPostToolUseは`persistedOutputPath`を持たない（出力は切り詰�
 import pathlib
 
 lazy from agent_toolkit._common import next_action as _next_action
+lazy from agent_toolkit._common.full_reads import full_reads
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import message_format as _message_format
 lazy from agent_toolkit._hooks.agent_id import resolve_hook_agent_id
-lazy from agent_toolkit._hooks.full_reads import full_reads
 
 _SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 _HOOK_ID = "posttooluse"

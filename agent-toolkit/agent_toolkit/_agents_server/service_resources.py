@@ -17,6 +17,7 @@ class ResourceBroker:
         self.owner_identity = owner_identity or origin_generation
         self._resources: dict[str, dict[str, Any]] = {}
         self._event_limit = 256
+        self.emitted_events = 0
 
     def register(self, operations: dict[str, Callable[..., Awaitable[Any]]]) -> str:
         if "close" not in operations or any(not callable(value) for value in operations.values()):
@@ -88,6 +89,7 @@ class ResourceBroker:
                 raise PermissionError("解放中の資源のイベントが上限に達しています")
             resource["sequence"] += 1
             resource["events"].append({"sequence": resource["sequence"], "payload": payload})
+            self.emitted_events += 1
             resource["condition"].notify_all()
 
     def backlog(self, resource_id: str) -> tuple[int, int] | None:

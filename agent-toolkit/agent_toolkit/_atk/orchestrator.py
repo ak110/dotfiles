@@ -198,8 +198,10 @@ def select_available_with_provider(
     probe_models: dict[str, str] = {}
     role = context.role
     two_pass = role == "orchestrate"
+    missing_claude: ValueError | None = None
 
     def _claude_conns(payg_mode: str) -> tuple[_connection.Connection, ...]:
+        nonlocal missing_claude
         if not any(engine == "claude" for engine, _, _ in candidates):
             return ()
         choices = _connection.candidates(role, env=env, cli=True, payg_mode=payg_mode)
@@ -212,8 +214,11 @@ def select_available_with_provider(
                 pass
             else:
                 conns = (saved, *(item for item in conns if item.kind != saved.kind))
-        if not conns and not two_pass:
-            choices.require_first()
+        if not conns and (missing_claude is None or choices.diagnostics):
+            try:
+                choices.require_first()
+            except ValueError as error:
+                missing_claude = error
         return conns
 
     def _codex_provs(payg_mode: str) -> tuple[str | None, ...]:
@@ -244,6 +249,11 @@ def select_available_with_provider(
         ]
         if payg_candidates:
             pass_configs.append(("only", payg_candidates, payg_claude, payg_codex))
+
+    if missing_claude is not None and not any(conns for _, _, conns, _ in pass_configs):
+        if all(engine == "claude" for engine, _, _ in candidates):
+            raise NoAvailableCandidateError("claude", 1, str(missing_claude)) from missing_claude
+        _notify(context, str(missing_claude), "設定済みの別の候補を試す")
 
     while True:
         last_failure = (candidates[-1][0], 1, "")
