@@ -320,16 +320,10 @@ def test_plugin_add_registers_only_hooks_that_remain_active(
     assert [notice.command for notice in outcome.notices] == ([None] if expect_notice == "deferred" else [])
 
 
-@pytest.mark.parametrize("same_content", [True, False], ids=["same-content", "changed-content"])
-def test_same_version_trusts_hooks_including_launch_cache(
-    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, same_content: bool
+@pytest.mark.parametrize("difference", ["none", "hook", "launch-cache"])
+def test_same_version_trusts_hooks_only_for_unmodified_bundle(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, difference: str
 ) -> None:
-    """版が変わらない実行でも、配布元と同じ内容の導入済み実体なら、uvの専用キャッシュを含めて信頼する。 pyfltr: allow-comment
-
-    hookとMCPの初回起動は配布rootの直下に専用キャッシュを作り、Codexはそれも内容ハッシュへ含めるため、
-    信頼の後に作られるとhookは変更済みとなって動かない。信頼の前にキャッシュを作り、作った後の内容で信頼する。
-    配布元と内容が異なる実体は信頼せず、`/hooks`を案内する。
-    """
     plugin_id = "agent-toolkit@ak110-dotfiles"
     hook_path = "hooks/hooks.codex.json"
     cache = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.3"
@@ -337,18 +331,12 @@ def test_same_version_trusts_hooks_including_launch_cache(
     (source / "hooks").mkdir()
     (source / hook_path).write_text("{}", encoding="utf-8")
     (source / "agent_toolkit").mkdir()
-    (source / "agent_toolkit/hook.py").write_text("hook" if same_content else "changed", encoding="utf-8")
+    (source / "agent_toolkit/hook.py").write_text("changed" if difference == "hook" else "hook", encoding="utf-8")
     shutil.copytree(source / "hooks", cache / "hooks")
     shutil.copytree(source / ".codex-plugin", cache / ".codex-plugin")
-    (cache / ".launch-uv-cache").mkdir()
-    (cache / ".launch-uv-cache/first").write_text("first launch", encoding="utf-8")
-    prepared: list[Path] = []
-
-    def prepare(path: Path) -> None:
-        prepared.append(path)
-        (path / ".launch-uv-cache/hook-launch").write_text("hook launch", encoding="utf-8")
-
-    monkeypatch.setattr(codex_hook_trust, "prepare_launch_cache", prepare)
+    if difference == "launch-cache":
+        (cache / ".launch-uv-cache").mkdir()
+        (cache / ".launch-uv-cache/first").write_text("first launch", encoding="utf-8")
     _set_json_responses(monkeypatch, [_local_marketplace(plugin_env), _installed_state()])
     registered: dict[str, dict[str, str]] = {}
 
@@ -370,9 +358,8 @@ def test_same_version_trusts_hooks_including_launch_cache(
 
     outcome = install_codex_plugins.run()
 
-    assert prepared == ([cache] if same_content else [])
-    assert bool(registered) is same_content
-    assert [notice.command for notice in outcome.notices] == ([] if same_content else ["/hooks"])
+    assert bool(registered) is (difference == "none")
+    assert [notice.command for notice in outcome.notices] == ([] if difference == "none" else ["/hooks"])
 
 
 __all__ = ["plugin_env_fixture"]

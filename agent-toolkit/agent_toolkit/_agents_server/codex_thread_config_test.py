@@ -225,7 +225,7 @@ async def test_agents_server_config_uses_the_stable_plugin_root() -> None:
     assert args == [
         "run",
         "--cache-dir",
-        str(expected_root / ".launch-uv-cache"),
+        str(plugin_environment.launch_uv_cache()),
         "--no-config",
         "--no-project",
         "--python",
@@ -237,7 +237,7 @@ async def test_agents_server_config_uses_the_stable_plugin_root() -> None:
     assert pathlib.Path(args[-2]).is_file()
     assert (expected_root / args[-1]).is_file()
     definition = json.loads((expected_root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
-    assert args == [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(expected_root)) for arg in definition["args"]]
+    assert args[3:] == [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(expected_root)) for arg in definition["args"][3:]]
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "shell", "write"])

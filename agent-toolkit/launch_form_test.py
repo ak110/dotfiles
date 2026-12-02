@@ -93,7 +93,7 @@ def test_launcher_uses_same_environment_in_directory_with_virtualenv(
     selected = plugin_environment.project_environment(root, environment)
     venv.EnvBuilder(with_pip=False, symlinks=False).create(selected)
     plugin_environment.publish_prepared_environment(root, environment)
-    command = [uv, *plugin_environment.launch_uv_arguments(root)[1:]]
+    command = [uv, *plugin_environment.launch_uv_arguments(tmp_path / "launch-cache")[1:]]
     chosen = subprocess.run(
         [*command, "-c", "import sys; print(sys.executable)"],
         cwd=caller,
@@ -128,7 +128,7 @@ def test_outer_launch_does_not_wait_for_uv_cache_cleanup(
     """更新後の整理がuvの通常キャッシュを全消去して排他している間も、外側の起動は待たずに完走する。
 
     整理の独立プロセスは全消去を最長600秒続け、通常キャッシュを使うuvの操作はその間ロックを待つ。
-    外側の起動は配布rootの専用キャッシュを使い、起動ごとに一時キャッシュを作らずに同じ内容を再利用する。
+    外側の起動はユーザー領域の専用キャッシュを使い、起動ごとに一時キャッシュを作らずに同じ内容を再利用する。
     全消去と同じく通常キャッシュのロックを排他で保持し、待機の上限を2秒へ縮めた対照の起動がロック待ちで失敗することも確かめる。
     pyfltr: allow-comment
     """
@@ -148,8 +148,8 @@ def test_outer_launch_does_not_wait_for_uv_cache_cleanup(
     selected = plugin_environment.project_environment(root, environment)
     venv.EnvBuilder(with_pip=False, symlinks=False).create(selected)
     plugin_environment.publish_prepared_environment(root, environment)
-    outer = [uv, *plugin_environment.launch_uv_arguments(root)[1:]]
-    cache = root / plugin_environment.LAUNCH_UV_CACHE
+    cache = tmp_path / "launch-cache"
+    outer = [uv, *plugin_environment.launch_uv_arguments(cache)[1:]]
     entries: list[list[str]] = []
     with (shared / ".lock").open("a", encoding="utf-8") as cleanup:
         fcntl.flock(cleanup, fcntl.LOCK_EX)
