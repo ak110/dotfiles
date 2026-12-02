@@ -18,6 +18,7 @@ from agent_toolkit._testing.wi_mutations_transitions_support import _patch_bulk_
 from agent_toolkit.atk_test import _FIXED_DT, _GitCall, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 
+@pytest.mark.parametrize("bulk", [False, True])
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
 @pytest.mark.parametrize(
     ("action", "source", "destination"),
@@ -34,6 +35,7 @@ def test_public_transitions_locate_user_fields(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    bulk: bool,
     newline: str,
     action: str,
     source: str,
@@ -51,7 +53,8 @@ def test_public_transitions_locate_user_fields(
     for name, (kind, body) in bodies.items():
         text = f"---\nstate: {source}\ntarget_repo: github.com/example/foo\ntype: {kind}\n---\n\n{body}"
         _test_entry_path(notes, name).write_bytes(text.replace("\n", newline).encode())
-    args = ["wi", action, *bodies]
+    args = ["wi", action]
+    args += ["--all", "--yes", "--skip-pull", "--target-repo=github.com/example/foo"] if bulk else list(bodies)
     with pytest.raises(SystemExit) as result:
         atk.main(args, home=tmp_path, now=_FIXED_DT)
     assert result.value.code == 0
@@ -136,12 +139,14 @@ def test_transition_notice_does_not_add_type_validation(
     assert entry_state_of(path) == "hold"
 
 
+@pytest.mark.parametrize("bulk", [False, True])
 @pytest.mark.parametrize("cooldown", [False, True])
 @pytest.mark.parametrize("state", ["processing", "adopted", "rejected"])
 def test_public_append_return_preserves_unfinished_record(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    bulk: bool,
     cooldown: bool,
     state: str,
 ) -> None:
@@ -155,9 +160,13 @@ def test_public_append_return_preserves_unfinished_record(
         atk.main(["wi", "edit", path.name, "--append", "--body-file", str(body_file)], home=tmp_path)
     assert appended.value.code == 0
     _set_state(path, state)
-    args = ["wi", "return-to-inbox", path.name]
-    if state != "processing":
-        args += ["--state", state]
+    args = ["wi", "return-to-inbox"]
+    if bulk:
+        args += ["--all", "--yes", "--status", state, "--skip-pull", "--target-repo", "github.com/example/foo"]
+    else:
+        args += [path.name]
+        if state != "processing":
+            args += ["--state", state]
     if cooldown:
         args += ["--cooldown-days", "3"]
     with pytest.raises(SystemExit) as returned:

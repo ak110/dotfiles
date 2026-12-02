@@ -19,7 +19,7 @@ WIの共通処理は`agent-toolkit/agent_toolkit/_atk/wi/`配下の責務ごと�
 SSHの`ConnectTimeout`を渡す案は、接続を確立した後の応答停止とHTTPSの通信を覆えないため採らない。
 時間上限の無い外部コマンドの起動を検出するチェックを置く案は、常駐サーバーや対話型のエディターなど意図して無期限とする起動の例外を保守する費用が上回るため採らない。
 
-一覧を限定する条件（状態、回答状況、`source`、`target_repo`）の判定は`filters.py`の1つの実装を`atk wi list`・`grep`・`show`とWI画面の一覧が使う。
+一覧を限定する条件（状態、回答状況、`source`、`target_repo`）の判定は`filters.py`の1つの実装を`atk wi list`・`grep`・`show`・一括遷移とWI画面の一覧が使う。
 以前はCLIと画面が別々に実装し、`source`の否定指定と、識別子へ正規化できない`target_repo`の扱いが分かれていた。
 正規化できない`target_repo`の指定値は保存値と原値のまま比べる。
 WI画面が示す`target_repo`の選択肢には、正規化できない保存値が原値のまま入るためである。

@@ -201,12 +201,13 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     start_processing.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="+",
-        help="処理開始するAWIまたはUWIのファイル名。1個以上を指定する。",
+        nargs="*",
+        help="処理開始するAWIまたはUWIのファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _inbox_filename_completer  # type: ignore[attr-defined]
+    _arguments.add_bulk_transition_args(start_processing, action_label="処理開始")
     _arguments.add_target_repo_arg(
         start_processing,
-        help_extra="指定時はfrontmatterと一致するか検証する。",
+        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
         multiple=True,
     )
     start_processing.set_defaults(subparser=start_processing)
@@ -215,8 +216,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     hold.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="+",
-        help="保留するファイル名。1個以上を指定する。",
+        nargs="*",
+        help="保留するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _holdable_filename_completer
     hold.add_argument(
         "--state",
@@ -225,11 +226,13 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help=(
             "終了した項目、またはエージェント環境で処理中の項目を保留する場合に指定する。"
             "省略時はinboxまたはprocessingから保留する。ただしエージェント環境ではprocessingの項目を保留せず失敗する。"
+            "--allとは併用できない。"
         ),
     )
+    _arguments.add_bulk_transition_args(hold, action_label="保留")
     _arguments.add_target_repo_arg(
         hold,
-        help_extra="指定時はfrontmatterと一致するか検証する。",
+        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
         multiple=True,
     )
     hold.set_defaults(subparser=hold)
@@ -238,12 +241,13 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     unhold.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="+",
-        help="保留を解除するファイル名。1個以上を指定する。",
+        nargs="*",
+        help="保留を解除するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _hold_filename_completer
+    _arguments.add_bulk_transition_args(unhold, action_label="保留解除")
     _arguments.add_target_repo_arg(
         unhold,
-        help_extra="指定時はfrontmatterと一致するか検証する。",
+        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
         multiple=True,
     )
     unhold.set_defaults(subparser=unhold)
@@ -252,8 +256,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     return_to_inbox.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="+",
-        help="差し戻すファイル名。1個以上を指定する。",
+        nargs="*",
+        help="差し戻すファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _returnable_filename_completer  # type: ignore[attr-defined]
     return_to_inbox.add_argument(
         "--cooldown-days",
@@ -266,11 +270,12 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         "--state",
         choices=(_wi_constants.WI_STATE_REJECTED, _wi_constants.WI_STATE_ADOPTED),
         default=None,
-        help="adoptedまたはrejectedから差し戻す場合に指定する。省略時はprocessingから差し戻す。",
+        help="adoptedまたはrejectedから差し戻す場合に指定する。省略時はprocessingから差し戻す。--allとは併用できない。",
     )
+    _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
     _arguments.add_target_repo_arg(
         return_to_inbox,
-        help_extra="指定時はfrontmatterと一致するか検証する。",
+        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
         multiple=True,
     )
     return_to_inbox.set_defaults(subparser=return_to_inbox)
@@ -281,8 +286,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     reject.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="+",
-        help="不採用とするファイル名。1個以上を指定する。",
+        nargs="*",
+        help="不採用とするファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _active_filename_completer  # type: ignore[attr-defined]
     _arguments.add_note_args(
         reject,
@@ -307,11 +312,15 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     reject.add_argument(
         "--if-inbox",
         action="store_true",
-        help=("pull後も全対象がinboxにある場合だけ不採用とし、processingへ移った対象があれば全体を変更しない。"),
+        help=(
+            "pull後も全対象がinboxにある場合だけ不採用とし、processingへ移った対象があれば全体を変更しない。"
+            "--allとは併用できない。"
+        ),
     )
+    _arguments.add_bulk_transition_args(reject, action_label="不採用")
     _arguments.add_target_repo_arg(
         reject,
-        help_extra="指定時はfrontmatterと一致するか検証する。",
+        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
         multiple=True,
     )
     reject.set_defaults(subparser=reject)
@@ -320,14 +329,15 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     rm.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="+",
-        help="削除するファイル名。1個以上を指定する。",
+        nargs="*",
+        help="削除するファイル名。--allと併用せず、個別削除では1個以上を指定する。",
     ).completer = _removable_filename_completer  # type: ignore[attr-defined]
+    _arguments.add_bulk_transition_args(rm, action_label="削除")
     rm.add_argument(
         "--state",
         choices=_wi_constants.WI_STATES,
         default=None,
-        help="個別削除で探索する状態を明示する。",
+        help="個別削除で探索する状態を明示する。--allとは併用できない。",
     )
     rm.add_argument(
         "--force",
@@ -340,7 +350,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     _arguments.add_target_repo_arg(
         rm,
-        help_extra="指定時はfrontmatterと一致するか検証する。",
+        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は削除対象を限定する。",
         multiple=True,
     )
     rm.set_defaults(subparser=rm)

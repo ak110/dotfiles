@@ -88,13 +88,57 @@ def add_note_args(parser: argparse.ArgumentParser, *, help_text: str) -> None:
     )
 
 
+def add_bulk_transition_args(parser: Any, *, action_label: str) -> None:
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help=f"--target-repoとフィルターに一致する全項目を{action_label}する。確認時は候補一覧を表示する。",
+    )
+    parser.add_argument(
+        "--type",
+        choices=("all", *_wi_constants.WI_TYPES),
+        action="append",
+        default=None,
+        help="--allの対象種別。省略時は全種別を対象とする。",
+    )
+    parser.add_argument(
+        "--status",
+        dest="status",
+        choices=("all", "active", "processable", *_wi_constants.WI_STATES),
+        action="append",
+        default=None,
+        help="--allの対象状態。省略時はactiveを対象とする。listと同じ集合名を受理する。",
+    )
+    parser.add_argument(
+        "--answered",
+        choices=("all", "yes", "no"),
+        action="append",
+        default=None,
+        help="--allのUWI回答状況。省略時は全ての回答状況を対象とする。",
+    )
+    add_source_arg(parser, multiple=True)
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help=f"--allによる一括{action_label}の候補一覧と確認入力を省略する。",
+    )
+    parser.add_argument(
+        "--skip-pull",
+        action="store_true",
+        help=(
+            f"{action_label}対象の選定・確認をremote同期せずローカル状態で行う"
+            f"（{action_label}の直前は毎回同期する）。--all指定時のみ有効。"
+        ),
+    )
+
+
 def add_adopt_parser(sub: Any) -> None:
     adopt = _atk_help.add_command(sub, "adopt", **_atk_help.HELP["atk wi adopt"])
     adopt.add_argument(
         "filenames",
         metavar="FILENAME",
-        nargs="+",
-        help="採用するファイル名。1個以上を指定する。",
+        nargs="*",
+        help="採用するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _wi_filenames.make_filename_completer(_wi_constants.WI_ACTIVE_STATES)  # type: ignore[attr-defined]
     add_note_args(
         adopt,
@@ -120,9 +164,10 @@ def add_adopt_parser(sub: Any) -> None:
     )
     adopt.add_argument("--effect-check", choices=("pending", "not_required"), help="後日の効果確認を明示するときだけ指定する。")
     adopt.add_argument("--effect-check-reason", help="確認要否の理由（not_requiredでは必須、1行）。")
+    add_bulk_transition_args(adopt, action_label="採用")
     add_target_repo_arg(
         adopt,
-        help_extra="指定時はfrontmatterと一致するか検証する。",
+        help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
         multiple=True,
     )
     adopt.set_defaults(subparser=adopt)
