@@ -18,6 +18,7 @@ import json
 import pathlib
 import re
 import subprocess
+import time
 import urllib.parse
 from collections.abc import Callable
 from typing import Any
@@ -30,6 +31,7 @@ from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_alert_keys
 from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import json_command as _json_command
+from agent_toolkit._common import network_retry
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt, diagnostic_line_excerpt, redact_secrets
 from agent_toolkit._git import command as _git_command
@@ -189,7 +191,7 @@ def run_alert_json_command(
             return AlertCollectError(f"{operation}が失敗しました（exit={failure.returncode}）: {failure.stderr.strip()}")
         return AlertCollectError(f"{operation}の応答をJSONとして解析できません: {failure.detail}")
 
-    payload = _json_command.run(command, timeout, error_factory=error_factory, strict_stderr=False, env=env)
+    payload = _json_command.run(command, timeout, error_factory=error_factory, strict_stderr=False, env=env, retry_read=True)
     if not isinstance(payload, expected_type):
         excerpt = diagnostic_excerpt(json.dumps(payload, ensure_ascii=False), prefix_chars=200)
         raise AlertCollectError(f"{operation}の応答形状が不正です: {excerpt!r}")
@@ -198,7 +200,12 @@ def run_alert_json_command(
 
 def _run_alert_text_command(command: list[str], *, timeout: float, operation: str, env: dict[str, str] | None = None) -> str:
     try:
-        result = _process_tree.run_with_timeout(command, capture_output=True, check=False, timeout=timeout, env=env)
+        result = network_retry.retry_result(
+            lambda remaining: _process_tree.run_with_timeout(
+                command, capture_output=True, check=False, timeout=remaining, env=env
+            ),
+            deadline=time.monotonic() + timeout,
+        )
     except subprocess.TimeoutExpired as exc:
         raise AlertCollectError(f"{operation}がタイムアウトしました") from exc
     except FileNotFoundError as exc:

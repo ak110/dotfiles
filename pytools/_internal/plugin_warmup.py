@@ -3,6 +3,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -14,7 +15,14 @@ from pathlib import Path
 
 import psutil
 from agent_toolkit._atk.managed_temp import auto_sweep
-from agent_toolkit._common import plugin_environment, plugin_environment_cleanup, process_tree, session_review
+from agent_toolkit._common import (
+    network_failures,
+    network_retry,
+    plugin_environment,
+    plugin_environment_cleanup,
+    process_tree,
+    session_review,
+)
 
 from pytools._internal import claude_common, common, install_codex_plugins, log_format, post_apply_outcome
 
@@ -207,7 +215,7 @@ def prepare_targets(targets: Callable[[], list[Path]], *, tag: str) -> PreparedT
             legacy.append(target)
             continue
         if key not in prepared:
-            result = _run_command([*bootstrap, "--prepare", str(target)])
+            result = _run_command([*bootstrap, "--prepare", str(target)], retry_dependencies=True)
             result.report(target=log_format.home_short(target), tag=tag)
             prepared[key] = result
         result = prepared[key]
@@ -470,9 +478,15 @@ def run_command(cmd: Sequence[str], *, target: str, tag: str) -> bool:
     return _run_command(cmd).report(target=target, tag=tag)
 
 
-def _run_command(cmd: Sequence[str]) -> CommandOutcome:
+def _run_command(cmd: Sequence[str], *, retry_dependencies: bool = False) -> CommandOutcome:
     started = time.monotonic()
-    result = common.run_subprocess(list(cmd), timeout=_WARMUP_TIMEOUT, tag=Path(cmd[0]).stem)
+
+    def run(remaining: float) -> subprocess.CompletedProcess[str] | None:
+        return common.run_subprocess(list(cmd), timeout=remaining, tag=Path(cmd[0]).stem)
+
+    result = (
+        run_with_uv_dependency_retry(run, deadline=started + _WARMUP_TIMEOUT) if retry_dependencies else run(_WARMUP_TIMEOUT)
+    )
     return CommandOutcome(list(cmd), result, time.monotonic() - started)
 
 
@@ -518,6 +532,45 @@ class CommandOutcome:
         message = f"{summary}。手動で`{command}`を実行する"
         logger.warning(log_format.format_status(tag, message))
         return False
+
+
+def _uv_dependency_failure(error: Exception) -> bool:
+    """uv自身が依存を取得できず、スクリプトの開始前に失敗した診断だけを選ぶ。 pyfltr: allow-comment"""
+    if not isinstance(error, subprocess.CalledProcessError) or error.returncode not in {1, 2}:
+        return False
+    stderr = common.strip_ansi(error.stderr or "").lstrip()
+    if (
+        not re.search(r"^ *(?:error: |× Failed to (?:download|install) )", stderr, re.MULTILINE)
+        or not re.search(r"^ *(?:error: |cause: |[├╰]─▶ )Request failed after ", stderr, re.MULTILINE)
+        or not re.search(r"^ *(?:cause: |[├╰]─▶ )Failed to fetch: ", stderr, re.MULTILINE)
+    ):
+        return False
+    if status := re.search(r"HTTP status (?:client|server) error \((\d{3})\b", stderr):
+        return int(status[1]) in network_failures.TRANSIENT_HTTP_STATUS_CODES
+    return network_failures.is_transient_process_failure(error.returncode, stderr)
+
+
+def run_with_uv_dependency_retry(
+    run: Callable[[float], subprocess.CompletedProcess[str] | None],
+    *,
+    deadline: float,
+) -> subprocess.CompletedProcess[str] | None:
+    """uvが対象の処理を起動する前に依存の取得で失敗した場合だけ再試行する。 pyfltr: allow-comment"""
+    result: subprocess.CompletedProcess[str] | None = None
+
+    def attempt(remaining: float) -> subprocess.CompletedProcess[str] | None:
+        nonlocal result
+        result = run(remaining)
+        if result is not None and result.returncode != 0:
+            raise subprocess.CalledProcessError(result.returncode, "uv", stderr=result.stderr)
+        return result
+
+    try:
+        return network_retry.retry_call(
+            attempt, deadline=deadline, max_retries=2, retry_if=_uv_dependency_failure, logger=logger
+        )
+    except subprocess.CalledProcessError:
+        return result
 
 
 async def check_command(

@@ -3,6 +3,7 @@ import base64
 import contextlib
 import datetime
 import json
+import math
 import pathlib
 import re
 import subprocess
@@ -14,8 +15,10 @@ import quart
 from agent_toolkit._atk import config, config_settings, git_sync, usage_refresh
 from agent_toolkit._atk.serve import ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.serve.remote import SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
+from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.process_tree import run_with_timeout
 
 
@@ -42,7 +45,7 @@ class _RemoteNotSent(WebInputError):
     pass
 
 
-def _settings_control_path(host: str, timeout: int) -> str | None:
+def _settings_control_path(host: str, timeout: float) -> str | None:
     try:
         return ssh_transport.control_path(host, timeout)
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
@@ -52,20 +55,64 @@ def _settings_control_path(host: str, timeout: int) -> str | None:
 def _ssh(host: str, operation: str, payload: dict[str, typing.Any] | None = None) -> subprocess.CompletedProcess[bytes]:
     # pyfltr: allow-comment Windowsのcmd.exeとPOSIXシェルで同じコマンドを使えるように、自由入力は標準入力で渡す。
     timeout = _setting_timeout(operation, payload)
-    started = time.monotonic()
-    command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", host, operation]
-    socket = _settings_control_path(host, timeout)
-    if socket is not None:
-        command[1:1] = ssh_transport.client_options(socket)
-    remaining = timeout if socket is None else timeout - (time.monotonic() - started)
-    if remaining <= 0:
-        raise _RemoteNotSent("SSH先への接続が時間内に完了しませんでした", next_action="接続先とSSHの接続を確認する")
-    return run_with_timeout(
-        command,
-        input=json.dumps(payload).encode("ascii") if payload is not None else b"",
-        capture_output=True,
-        timeout=remaining,
-        check=False,
+    packet = json.dumps(payload).encode("ascii") if payload is not None else b""
+
+    def attempt(socket: str | None, remaining: float) -> subprocess.CompletedProcess[bytes]:
+        return run_with_timeout(
+            ["ssh", *ssh_transport.client_options(socket), *SSH_SESSION_OPTIONS, "--", host, operation],
+            input=packet,
+            capture_output=True,
+            timeout=remaining,
+            check=False,
+        )
+
+    return _run_setting_attempts(host, operation, payload, timeout, attempt)
+
+
+def _can_retry_setting_read(operation: str, payload: dict[str, typing.Any] | None) -> bool:
+    return payload is None and (
+        operation in {"uname -s", "atk config snapshot --help"} or operation.startswith("atk config snapshot --read-only")
+    )
+
+
+def _run_setting_attempts(
+    host: str,
+    operation: str,
+    payload: dict[str, typing.Any] | None,
+    timeout: int,
+    launch: typing.Callable[[str | None, float], subprocess.CompletedProcess[bytes]],
+) -> subprocess.CompletedProcess[bytes]:
+    retry = _can_retry_setting_read(operation, payload)
+    use_shared = True
+
+    def attempt(remaining: float) -> subprocess.CompletedProcess[bytes]:
+        nonlocal use_shared
+        socket = None
+        if use_shared:
+            use_shared = False
+            start = time.monotonic()
+            try:
+                socket = _settings_control_path(host, remaining)
+            except _RemoteNotSent as error:
+                if retry and isinstance(failure := error.__cause__, subprocess.CalledProcessError):
+                    return subprocess.CompletedProcess(failure.cmd, failure.returncode, b"", failure.stderr)
+                raise
+            if socket is not None or ssh_transport.enabled():
+                remaining -= time.monotonic() - start
+            if remaining <= 0:
+                raise _RemoteNotSent("SSH先への接続が時間内に完了しませんでした", next_action="接続先とSSHの接続を確認する")
+        return launch(socket, remaining)
+
+    if not retry:
+        return attempt(timeout)
+    return network_retry.retry_result(
+        attempt,
+        deadline=time.monotonic() + timeout,
+        max_retries=2,
+        retry_if=lambda error: (
+            isinstance(error, subprocess.CalledProcessError)
+            and network_failures.is_transient_process_failure(error.returncode, error.stderr, ssh=True)
+        ),
     )
 
 
@@ -82,18 +129,23 @@ def _ssh_unelevated(
         script += "$packet | "
     script += "& atk @atkArgs 2>$null\nexit $global:LASTEXITCODE\n"
     timeout = _setting_timeout(operation, payload)
-    command = ["ssh-unelevated", "--timeout", str(timeout)]
-    socket = _settings_control_path(host, timeout)
-    if socket is not None:
-        command.extend(("--control-path", socket))
-    command.extend(("--", host, "-"))
-    try:
+    retry = _can_retry_setting_read(operation, payload)
+
+    def launch(socket: str | None, remaining: float) -> subprocess.CompletedProcess[bytes]:
+        command = ["ssh-unelevated", "--timeout", str(math.ceil(remaining))]
+        if socket is not None:
+            command.extend(("--control-path", socket))
+        command.extend(("--", host, "-"))
         return run_with_timeout(
             command,
             input=script.encode("utf-8"),
             capture_output=True,
+            timeout=remaining if retry else None,
             check=False,
         )
+
+    try:
+        return _run_setting_attempts(host, operation, payload, timeout, launch)
     except FileNotFoundError as error:
         raise ValueError("SSH先の設定を非昇格で操作するため、ローカルにssh-unelevatedを導入してください") from error
 

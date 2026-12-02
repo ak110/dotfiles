@@ -52,20 +52,6 @@ def read_record_tail(path: pathlib.Path) -> tuple[bytes, int]:
 SUBSCRIBER_QUEUE_SIZE = 16
 
 
-# SSH接続時に共通付与するオプション。鍵認証失敗時にパスワードプロンプトでハングしないようにする。
-SSH_BASE_OPTIONS = ("-o", "BatchMode=yes")
-
-
-SSH_WATCH_OPTIONS = (
-    "-o",
-    "ConnectTimeout=5",
-    "-o",
-    "ServerAliveInterval=10",
-    "-o",
-    "ServerAliveCountMax=3",
-)
-
-
 STDERR_EXCERPT_MAX_CHARS = _atk_serve_remote.STDERR_EXCERPT_MAX_CHARS
 
 
@@ -312,6 +298,7 @@ class SessionsState:
 
     host_status: dict[str, str] = dataclasses.field(default_factory=dict)
     clients: dict[str, RemoteSessionClient] = dataclasses.field(default_factory=dict)
+    rpc_timeouts: dict[tuple[str, str], tuple[float, int]] = dataclasses.field(default_factory=dict)
     tasks: list[asyncio.Task[None]] = dataclasses.field(default_factory=list)
 
     record_watch: session_watch.RecordWatch | None = None

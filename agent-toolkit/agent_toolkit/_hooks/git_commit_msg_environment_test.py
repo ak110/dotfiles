@@ -448,8 +448,10 @@ def test_managed_git_hook_runs_native_launcher(tmp_path: pathlib.Path, monkeypat
     else:
         commit_hook_environment.install(directory, root)
         settings = ""
-    hook = directory / "pre-commit"
-    assert commit_hook_environment.is_pre_commit_forwarder(directory, hook.read_text(encoding="utf-8"))
+    for event in ("pre-commit", "commit-msg"):
+        source = (directory / event).read_text(encoding="utf-8")
+        assert commit_hook_environment.is_forwarder(event, directory, source)
+        assert not commit_hook_environment.is_forwarder("post-commit", directory, source)
     repo = init_repository(tmp_path / "repo")
     run_git(repo, "config", "core.hooksPath", directory.as_posix())
     env_file = tmp_path / "session.env"

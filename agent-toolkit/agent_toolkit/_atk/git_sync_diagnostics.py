@@ -7,6 +7,7 @@ import sys
 from typing import Protocol
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._common import network_failures
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._git import command as _git_command
@@ -170,43 +171,18 @@ def report_rebase_failure(private_notes: pathlib.Path, *, result_runner: GitResu
     )
 
 
-_AUTH_FAILURE_MARKERS = (
-    "Authentication failed",
-    "Permission denied",
-    "could not read Username",
-    "could not read Password",
-    "The requested URL returned error: 401",
-    "The requested URL returned error: 403",
-)
-"""gitの出力のうち認証の失敗を示す語句。"""
-
-_NETWORK_FAILURE_MARKERS = (
-    "Could not resolve host",
-    "Could not resolve hostname",
-    "Connection timed out",
-    "Connection refused",
-    "Network is unreachable",
-    "Operation timed out",
-    "unable to access",
-)
-"""gitの出力のうちネットワーク接続の失敗を示す語句。"""
-
-_NON_FAST_FORWARD_MARKERS = ("non-fast-forward", "[rejected]", "fetch first", "Not possible to fast-forward")
-"""gitの出力のうちupstreamがローカルより進んでいることを示す語句。"""
-
-
 def _sync_failure_next_action(resolved: pathlib.Path, error: subprocess.CalledProcessError) -> tuple[str, str]:
     """gitの出力から失敗の原因を分類し、原因の説明と次の操作を返す。"""
     outputs = [output for output in (error.output, error.stderr) if isinstance(output, str)]
     text = "\n".join(outputs)
     retry = "解消後、失敗した`atk`操作を再実行すると同期を完了できる"
-    if any(marker in text for marker in _AUTH_FAILURE_MARKERS):
+    if any(marker.lower() in text.lower() for marker in network_failures.AUTH_FAILURE_MARKERS):
         return (
             "remoteの認証に失敗した",
             f"`git -C {resolved} remote -v`で接続先を確認し、認証情報（SSH鍵または資格情報）を設定する。{retry}。"
             "認証情報を設定できない場合はユーザーへ報告する",
         )
-    if any(marker in text for marker in _NETWORK_FAILURE_MARKERS):
+    if network_failures.is_transient_process_failure(error.returncode, text):
         return (
             "remoteへ接続できなかった",
             recover_from_failure(
@@ -216,7 +192,7 @@ def _sync_failure_next_action(resolved: pathlib.Path, error: subprocess.CalledPr
                 retry="接続を回復し、先行操作の未適用を確認した場合だけ再実行する",
             ),
         )
-    if any(marker in text for marker in _NON_FAST_FORWARD_MARKERS):
+    if any(marker.lower() in text.lower() for marker in network_failures.NON_FAST_FORWARD_MARKERS):
         return (
             "upstreamにローカルへ無いcommitがある",
             f"`git -C {resolved} status`と`git -C {resolved} log --left-right --oneline HEAD...@{{u}}`で差分を確認し、"

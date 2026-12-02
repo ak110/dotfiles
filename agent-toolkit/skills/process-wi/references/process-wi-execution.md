@@ -39,12 +39,13 @@ WIの要求内で編集先を決める判断と、要求を超える場合の通
 2. 実装: 公開された呼び出し手段、入力・初期状態、期待結果、検出したい失敗を実装前に定める（受入シナリオ。check-executionが扱う）。
    WIのユーザー指定が実装にあれば、`agent-toolkit:process-wi/references/implementation.md`「レーン内の分担」で該当WIの実装だけを`実装担当`へ割り当てる。
    レーン自身のモデルが異なっても、計画と独立した準備は続ける。
-   同じファイル・節・主題を変えるAWIは調査・編集・検証・レビューをまとめ、commitは実装単位で切る。
+   同じファイル・節・主題を変えるAWIは調査・編集・検証・レビューをまとめ、commitは実装単位で分ける。
    - 実行単位、受入確認と通常検証の使い分け、起動形はverify-changesで決める。
      規範の試行・検証資源の分離・常駐サービスの公開前観測は`agent-toolkit:atk-mode/references/workflow-phases.md`で該当する条件を使う。
    - レーンで試験用のComposeや一時コンテナーを使うなら、起動前に`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「試験用コンテナーの引き継ぎ」で対象の識別と回収方法を記録する。
    - `agent-toolkit:process-wi/references/implementation.md`で実装、自己検収、commitを終える。
      レビュー修正にも同じ手順を使う。
+     gvで同じビルド領域を使うcargo検査を先に実行した場合は、その終了状態を回収してから、既存のGitフックを有効にしたままコミットする。
      不具合は同じ入力で再現してから直す。
      `検証結果`は原本を参照し、残工程があれば担当と再開先を返す。
 3. 実行レビュー: 計画別の基準と開始HEADを保ち、検証時のバージョン・入力条件・要求別の観測箇所を同じ検証記録へ対応付ける。

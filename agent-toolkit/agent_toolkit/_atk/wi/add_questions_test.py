@@ -3,6 +3,7 @@
 # pylint: disable=protected-access,subprocess-run-check
 
 import pathlib
+import subprocess
 from collections.abc import Iterator
 
 import pytest
@@ -14,6 +15,7 @@ from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.add_validation import validate_retrospective_report
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import (
     _add_body_input_args,
@@ -79,6 +81,29 @@ def test_run_report_sync_ignores_later_answer_and_state(tmp_path: pathlib.Path, 
     assert _gap_reason(notes) == unreached
     git_repository.run_git(notes, "push", "origin", "HEAD")
     assert add_module.has_synced_run_report(notes, run_id="run-1", scope="my-skill")
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("failed_command", ["ls-remote", "fetch"])
+def test_report_sync_distinguishes_remote_failure_from_missing_report(tmp_path, monkeypatch, failed_command):
+    notes = git_repository.init_repository(tmp_path / "notes", files={"README": "base\n"}, commit_message="base")
+    origin = git_repository.init_bare_repository(tmp_path / "origin.git")
+    git_repository.run_git(notes, "remote", "add", "origin", str(origin))
+    git_repository.run_git(notes, "push", "-u", "origin", "HEAD")
+    original = git_command.run
+
+    def run(args, cwd, **kwargs):
+        if args[0] == failed_command:
+            raise subprocess.CalledProcessError(128, args, stderr="Connection reset by peer; token=probe-test")
+        if args[0] == "ls-remote":
+            return subprocess.CompletedProcess(args, 0, f"{'a' * 40}\trefs/heads/main\n", "")
+        return original(args, cwd, **kwargs)
+
+    monkeypatch.setattr(git_command, "run", run)
+    gap = add_module.check_run_report_sync(notes, run_id="run-1", scope="my-skill")
+    assert gap is not None and gap.reason == "リモートとの通信結果を確認できない"
+    assert "Connection reset by peer" in str(gap.detail["diagnostic"])
+    assert "probe-test" not in str(gap.detail["diagnostic"])
 
 
 def _gap_reason(notes: pathlib.Path) -> str | None:

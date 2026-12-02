@@ -19,6 +19,7 @@ import itertools
 import json
 import pathlib
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,7 +30,7 @@ from typing import Any
 from agent_toolkit._atk import config, config_settings, research_subscriptions, research_x_budget, weekly_schedule
 from agent_toolkit._atk.wi import layout, sync
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
-from agent_toolkit._common import env_values, session_review
+from agent_toolkit._common import env_values, network_retry, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
 
@@ -216,11 +217,16 @@ def commit_positions(slot: str) -> bool:
 
 def default_fetch(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT, **headers})
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310  # 取得先は固定のhttpsのURLに限る。
+
+    def read(remaining: float) -> tuple[int, bytes]:
+        with urllib.request.urlopen(request, timeout=remaining) as response:  # noqa: S310  # 取得先は固定のhttpsのURLに限る。
             return response.status, response.read()
+
+    try:
+        return network_retry.retry_call(read, deadline=time.monotonic() + TIMEOUT_SECONDS)
     except urllib.error.HTTPError as error:
-        return error.code, error.read()
+        with error:
+            return error.code, error.read()
 
 
 class _XNoRedirect(urllib.request.HTTPRedirectHandler):

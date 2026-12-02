@@ -2,477 +2,28 @@
 
 from __future__ import annotations
 
-import base64
 import concurrent.futures
 import contextlib
-import csv
 import dataclasses
 import functools
-import hashlib
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import time
 import typing
-from collections.abc import Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk import lane_prepare_outputs, lane_retirement, managed_temp
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk.managed_temp import permissions as temp_permissions
+from agent_toolkit._atk import lane_retirement, lane_worktree_cleanup, managed_temp
+from agent_toolkit._atk.lane_worktree_cleanup import PROJECTION_MANIFEST as PROJECTION_MANIFEST
+from agent_toolkit._atk.lane_worktree_cleanup import _hashed_output_blocker as _hashed_output_blocker
+from agent_toolkit._atk.lane_worktree_cleanup import _matches_projection_file as _matches_projection_file
+from agent_toolkit._atk.lane_worktree_cleanup import _projection_fingerprints as _projection_fingerprints
+from agent_toolkit._atk.lane_worktree_cleanup import projection_manifest as projection_manifest
 from agent_toolkit._common import worktree_hooks
 from agent_toolkit._git import worktrees as git_worktrees
-
-_CACHE_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
-
-
-def _starts_with_regular_file(path: pathlib.Path, prefix: bytes) -> bool:
-    if path.is_symlink() or not path.is_file():
-        return False
-    with path.open("rb") as handle:
-        return handle.read(len(prefix)) == prefix
-
-
-def _recorded_venv_files(root: pathlib.Path) -> dict[pathlib.Path, tuple[str, str]]:
-    installed: dict[pathlib.Path, tuple[str, str]] = {}
-    for site in (root / "Lib" / "site-packages", *root.glob("lib/python*/site-packages")):
-        for record in site.glob("*.dist-info/RECORD"):
-            if record.is_symlink() or not record.is_file() or not record.resolve().is_relative_to(root):
-                continue
-            with record.open(encoding="utf-8", newline="") as source:
-                for row in csv.reader(source, strict=True):
-                    if len(row) == 3:
-                        target = pathlib.Path(os.path.normpath(site / row[0]))
-                        if target.is_relative_to(root):
-                            installed[target.relative_to(root)] = (row[1], row[2])
-    return installed
-
-
-def _is_bytecode(relative: pathlib.Path) -> bool:
-    return relative.parent.name == "__pycache__" and relative.suffix == ".pyc"
-
-
-def _record_matches(path: pathlib.Path, recorded: tuple[str, str]) -> bool:
-    digest, length = recorded
-    if not digest and not length:
-        return path.name == "RECORD" and path.parent.name.endswith(".dist-info")
-    if not length.isdecimal() or path.stat().st_size != int(length):
-        return False
-    algorithm, _, encoded = digest.partition("=")
-    if algorithm != "sha256":
-        return False
-    with path.open("rb") as source:
-        computed = hashlib.file_digest(source, "sha256").digest()
-    return base64.urlsafe_b64encode(computed).decode("ascii").rstrip("=") == encoded
-
-
-def _venv_file(root: pathlib.Path, relative: pathlib.Path, installed: dict[pathlib.Path, tuple[str, str]]) -> bool:
-    if relative in installed:
-        return _record_matches(root / relative, installed[relative])
-    if _is_bytecode(relative):
-        return True
-    if len(relative.parts) == 1:
-        return relative.name in {".gitignore", ".lock", "CACHEDIR.TAG", "pyvenv.cfg", "lib64"}
-    if len(relative.parts) != 2 or relative.parts[0] not in {"bin", "Scripts"}:
-        return False
-    return bool(
-        re.fullmatch(r"python(?:w|3(?:\.\d+)?)?(?:\.exe)?", relative.name)
-        or relative.name
-        in {
-            "activate",
-            "activate.bat",
-            "activate.csh",
-            "activate.fish",
-            "activate.nu",
-            "activate.ps1",
-            "activate_this.py",
-            "deactivate.bat",
-            "activate.xsh",
-            "pydoc.bat",
-        }
-    )
-
-
-def _cache_file(root: pathlib.Path, relative: pathlib.Path) -> bool:
-    if len(relative.parts) == 1:
-        return relative.name in {"CACHEDIR.TAG", ".gitignore"} or (
-            root.name == ".pytest_cache" and relative.name == "README.md"
-        )
-    if root.name == ".ruff_cache":
-        return (
-            len(relative.parts) == 2
-            and bool(re.fullmatch(r"\d+\.\d+\.\d+.*", relative.parts[0]))
-            and relative.name.isascii()
-            and relative.name.isdecimal()
-        )
-    return relative.as_posix() in {"v/cache/nodeids", "v/cache/lastfailed", "v/cache/stepwise"}
-
-
-PROJECTION_MANIFEST = pathlib.Path(".agent-toolkit-generated-files.json")
-_HASH_ONLY_ROOTS = frozenset({".hypothesis", "rust/claude-statusline/target", "agent-toolkit/.claude-plugin/types"})
-
-
-def projection_manifest(root_name: str, outputs: Mapping[pathlib.Path, tuple[bytes, int]]) -> tuple[bytes, int]:
-    files = {path.as_posix(): hashlib.sha256(content).hexdigest() for path, (content, _mode) in sorted(outputs.items())}
-    return (json.dumps({"root": root_name, "files": files}, ensure_ascii=False) + "\n").encode(), 0o644
-
-
-def _projection_fingerprints(path: pathlib.Path) -> dict[str, str] | None:
-    marker = path / PROJECTION_MANIFEST
-    if marker.is_symlink() or not marker.is_file():
-        return None
-    try:
-        decoded = json.loads(marker.read_text(encoding="utf-8"))
-    except OSError, UnicodeError, ValueError:
-        return None
-    if not isinstance(decoded, dict) or decoded.get("root") != path.name:
-        return None
-    files = decoded.get("files")
-    if not isinstance(files, dict) or not files or PROJECTION_MANIFEST.as_posix() in files:
-        return None
-    if any(not isinstance(value, str) or re.fullmatch(r"[a-f0-9]{64}", value) is None for value in files.values()):
-        return None
-    return files
-
-
-def _matches_projection_file(path: pathlib.Path, expected: str | None) -> bool:
-    if expected is None or path.is_symlink() or not path.is_file():
-        return False
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest() == expected
-
-
-def _hashed_output_blocker(worktree: pathlib.Path, relative: pathlib.Path) -> pathlib.Path | None:
-    path = worktree
-    for part in relative.parts:
-        path /= part
-        if path.is_symlink() or path.is_junction() or not path.is_dir():
-            return path.relative_to(worktree)
-    fingerprints = _projection_fingerprints(path)
-    if fingerprints is None:
-        return relative
-
-    def on_error(error: OSError) -> typing.Never:
-        raise error
-
-    pending = set(fingerprints)
-    projected_dirs = {parent.as_posix() for name in pending for parent in pathlib.PurePosixPath(name).parents}
-    for directory, folders, files in path.walk(on_error=on_error):
-        for name in (*folders, *files):
-            child = directory / name
-            key = child.relative_to(path).as_posix()
-            if (
-                name.casefold() == ".git"
-                or child.is_symlink()
-                or child.is_junction()
-                or (name in folders and key not in projected_dirs)
-            ):
-                return child.relative_to(worktree)
-            if name in files and key != PROJECTION_MANIFEST.as_posix():
-                if not _matches_projection_file(child, fingerprints.get(key)):
-                    return child.relative_to(worktree)
-                pending.remove(key)
-    return relative if pending else None
-
-
-def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
-    relative = pathlib.Path(raw)
-    if not raw.endswith("/") or relative.is_absolute() or ".." in relative.parts:
-        return False
-    path = worktree / relative
-    if path.is_symlink() or path.is_junction() or not path.is_dir():
-        return False
-    if path.name == "__pycache__":
-        return all(child.is_file() and not child.is_symlink() and child.suffix == ".pyc" for child in path.iterdir())
-    if path.name in {".pytest_cache", ".ruff_cache"}:
-        recognized = _starts_with_regular_file(path / "CACHEDIR.TAG", _CACHE_SIGNATURE)
-    elif relative == pathlib.Path(".venv"):
-        recognized = _starts_with_regular_file(path / "pyvenv.cfg", b"home = ")
-    elif relative == pathlib.Path("agent-toolkit-codex"):
-        recognized = _starts_with_regular_file(path / "GENERATED.md", "# 自動生成ファイル".encode())
-    elif relative.as_posix() in {"agent-toolkit-agy", "agent-basics-agy"}:
-        manifest = path / "plugin.json"
-        if manifest.is_symlink() or not manifest.is_file() or not (worktree / ".claude-plugin" / "marketplace.json").is_file():
-            return False
-        metadata = json.loads(manifest.read_text(encoding="utf-8"))
-        recognized = isinstance(metadata, dict) and metadata.get("name") == path.name.removesuffix("-agy")
-    else:
-        return False
-    if not recognized:
-        return False
-
-    def on_error(error: OSError) -> typing.Never:
-        raise error
-
-    is_venv = relative == pathlib.Path(".venv")
-    try:
-        installed = _recorded_venv_files(path) if is_venv else {}
-    except csv.Error:
-        return False
-    is_cache = path.name in {".pytest_cache", ".ruff_cache"}
-    fingerprints = None if is_venv or is_cache else _projection_fingerprints(path)
-    if not is_venv and not is_cache and fingerprints is None:
-        return False
-    projected_dirs = {
-        parent.as_posix() for relative in fingerprints or () for parent in pathlib.PurePosixPath(relative).parents
-    }
-    for directory, folders, files in path.walk(on_error=on_error):
-        if ".git" in {name.casefold() for name in (*folders, *files)}:
-            return False
-        if any((directory / name).is_junction() for name in folders):
-            return False
-        if fingerprints is not None and any(
-            name != "__pycache__" and (directory / name).relative_to(path).as_posix() not in projected_dirs for name in folders
-        ):
-            return False
-        for name in files:
-            file = directory / name
-            child = file.relative_to(path)
-            if is_venv:
-                if not _venv_file(path, child, installed):
-                    return False
-                if child == pathlib.Path("lib64") and (not file.is_symlink() or file.resolve() != path / "lib"):
-                    return False
-            elif is_cache:
-                if not _cache_file(path, child):
-                    return False
-            elif (
-                fingerprints is not None
-                and child != PROJECTION_MANIFEST
-                and not _is_bytecode(child)
-                and not _matches_projection_file(file, fingerprints.get(child.as_posix()))
-            ):
-                return False
-    return True
-
-
-@dataclasses.dataclass
-class _WorktreeData:
-    reasons: list[str] = dataclasses.field(default_factory=list)
-    generated_untracked: bool = False
-    prepare_inventory: lane_prepare_outputs.Inventory = dataclasses.field(default_factory=dict)
-
-    @property
-    def reason(self) -> str | None:
-        return "; ".join(self.reasons) or None
-
-
-def _status_paths(status: Iterable[str]) -> Iterable[tuple[str, str]]:
-    entries = iter(status)
-    for entry in entries:
-        match entry[:2]:
-            case "? " | "! ":
-                yield entry[0], entry[2:]
-            case "1 ":
-                yield "tracked", entry.split(" ", 8)[8]
-            case "2 ":
-                yield "tracked", entry.split(" ", 9)[9]
-                renamed = next(entries, "")
-                if not renamed:
-                    raise ValueError("git statusのrename前のパスを確認できない")
-                yield "tracked", renamed
-            case "u ":
-                yield "tracked", entry.split(" ", 10)[10]
-            case "" | "# ":
-                continue
-            case _:
-                raise ValueError(f"git statusの出力種別を確認できない: {entry[:2]!r}")
-
-
-def _worktree_data(
-    worktree: pathlib.Path,
-    protected_paths: Iterable[str],
-    *,
-    record: dict[str, typing.Any] | None = None,
-    inspect_ignored: bool = True,
-    read_only: bool = False,
-    gitdir: pathlib.Path | None = None,
-    status: list[str] | None = None,
-) -> _WorktreeData:
-    result = _WorktreeData()
-    path = worktree.resolve()
-    nested = sorted(other for other in map(pathlib.Path, protected_paths) if other != path and other.is_relative_to(path))
-    if nested:
-        result.reasons.append("別のworktreeを内包するため回収しない: " + ", ".join(str(other) for other in nested))
-    if gitdir is None:
-        gitdir = pathlib.Path(_lane_records.git(worktree, "rev-parse", "--absolute-git-dir"))
-    locked = os.path.lexists(gitdir / "locked")
-    if locked:
-        result.reasons.append("ロック中のworktreeは回収しない")
-    if not (read_only or nested or locked):
-        _lane_activity.prepare_unignored(worktree)
-    operations = sorted(name for name in _GIT_OPERATIONS if os.path.lexists(gitdir / name))
-    if operations:
-        result.reasons.append(f"worktreeでGit操作が中断中: {', '.join(operations)}")
-    if status is None:
-        inspect_args = ("--ignored=matching",) if inspect_ignored else ()
-        try:
-            status = _lane_records.git(
-                worktree,
-                "--no-optional-locks",
-                "status",
-                "--porcelain=v2",
-                *inspect_args,
-                "--untracked-files=normal",
-                "--ignore-submodules=none",
-                "-z",
-            ).split("\0")
-        except _lane_records.record_errors() as error:
-            result.reasons.append(str(error))
-            return result
-
-    roots: list[pathlib.Path] = []
-    blocked: set[pathlib.Path] = set()
-    if record and inspect_ignored:
-        outputs = record.get("prepare_outputs", {})
-        if not isinstance(outputs, dict):
-            raise ValueError("準備出力の所有記録を確認できない")
-        raw_roots = outputs.get("roots", record.get("commands", {}).get("prepare_outputs", []))
-        if not isinstance(raw_roots, list) or not all(isinstance(raw, str) for raw in raw_roots):
-            raise ValueError("準備出力の所有記録を確認できない")
-        roots = [lane_prepare_outputs.relative_path(raw) for raw in raw_roots]
-        if roots:
-            recorded = outputs.get("entries", {}) if record.get("ready") else {}
-            result.prepare_inventory, blocked = lane_prepare_outputs.compare(worktree, roots, recorded)
-    dirty = set()
-    ignored = set()
-    for code, raw in _status_paths(status):
-        if code == "tracked":
-            dirty.add(raw)
-            continue
-        relative = pathlib.Path(raw)
-        covered = any(relative.is_relative_to(root) for root in roots)
-        below = [root for root in roots if root.is_relative_to(relative)]
-        if covered or below:
-            if below and not covered:
-                blocked.update(lane_prepare_outputs.siblings(worktree, relative, below))
-            if code == "?":
-                result.generated_untracked = True
-        elif code == "?":
-            dirty.add(raw)
-        elif not record or not record.get("ready"):
-            ignored.add(raw)
-        else:
-            try:
-                if raw.endswith("/") and raw.removesuffix("/") in _HASH_ONLY_ROOTS:
-                    blocker = _hashed_output_blocker(worktree, relative)
-                    if blocker is not None:
-                        ignored.add(blocker.as_posix())
-                elif not _registered_generated_directory(worktree, raw):
-                    ignored.add(raw)
-            except _lane_records.record_errors() as error:
-                result.reasons.append(f"無視対象を確認できない: {raw}: {error}")
-    if dirty:
-        result.reasons.append(f"未commitまたは未追跡の変更がある: {', '.join(sorted(dirty))}")
-    if ignored:
-        result.reasons.append(f"Gitの無視対象または新たな変更がある: {', '.join(sorted(ignored))}")
-    if blocked:
-        result.reasons.append(f"準備出力として確認できない: {', '.join(sorted(path.as_posix() for path in blocked))}")
-    return result
-
-
-def _registered_worktree_data(
-    record: dict[str, typing.Any], worktree: pathlib.Path, trees: dict[str, str], *, inspect_ignored: bool = True
-) -> _WorktreeData:
-    listed = _lane_records.list_resources()
-    if listed["errors"]:
-        return _WorktreeData(["所有登録を確認できないため回収しない"])
-    protected_paths = (
-        {str(pathlib.Path(item["record"]["worktree"]).resolve()) for item in listed["records"]}
-        | set(trees)
-        | lane_retirement.integration_worktrees(record["common_dir"])
-    )
-    return _worktree_data(worktree, protected_paths, record=record, inspect_ignored=inspect_ignored)
-
-
-def _remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data: _WorktreeData) -> None:
-    temp_permissions.prepare_tree(worktree)
-    if data.generated_untracked:
-        # 未追跡の準備出力だけを取り除き、通常のgit worktree removeによるGit側の再判定を残す。  # pyfltr: allow-comment
-        index = _lane_records.git(worktree, "ls-files", "--stage", "-z")
-        if any(entry.startswith("160000 ") for entry in index.split("\0")):
-            raise ValueError("submoduleを含むworktreeは準備出力が未追跡のままでは回収しない")
-        untracked = _lane_records.git(worktree, "ls-files", "--others", "--exclude-standard", "-z")
-        paths = [pathlib.Path(raw) for raw in untracked.split("\0") if raw]
-        lane_prepare_outputs.remove_untracked(worktree, paths, data.prepare_inventory)
-    _lane_records.git(repo, "worktree", "remove", str(worktree))
-
-
-def _protected_worktree(repo: pathlib.Path, worktree: pathlib.Path, common_dir: str) -> bool:
-    path = worktree.resolve()
-    return (
-        path == git_worktrees.list_worktrees(repo, timeout=_lane_records.TIMEOUT)[0].path.resolve()
-        or pathlib.Path.cwd().is_relative_to(path)
-        or str(path) in lane_retirement.integration_worktrees(common_dir)
-    )
-
-
-def _eligibility(
-    record: dict[str, typing.Any],
-    repo: pathlib.Path,
-    state: _lane_records.ResourceState,
-    *,
-    wait_release: bool,
-    retire_integrated: bool,
-) -> _WorktreeData:
-    data = _WorktreeData()
-    origin = pathlib.Path(record["repo"])
-    worktree = pathlib.Path(record["worktree"])
-    if state.absent:
-        return data
-    if not record.get("ready"):
-        return _WorktreeData(["作成または環境準備が未完了"])
-    selected = _lane_records.selection_state(record)["integrated"]
-    if not selected and (not retire_integrated or not state.branch):
-        return _WorktreeData(["選定の統合状態が未統合"])
-    if repo != origin and record["base_branch"] not in _lane_records.branches(repo):
-        return _WorktreeData(["登録の統合先branchを確認できない"])
-    if state.worktree_path:
-        activity = _lane_activity.worktree_activity(worktree, wait_release=wait_release)
-        if activity:
-            return _WorktreeData([activity])
-    trees = _lane_records.worktrees(repo)
-    if state.worktree_registered and (worktree in {origin, repo} or _protected_worktree(repo, worktree, record["common_dir"])):
-        return _WorktreeData(["主・呼出元・統合先のworktreeを回収しない"])
-    if state.branch and (
-        record["branch"] in {"worktree-process-loop", record["base_branch"]}
-        or record["branch"] in lane_retirement.upstream_branches(repo)
-    ):
-        return _WorktreeData(["統合先またはupstreamを設定したbranchを回収しない"])
-    if state.worktree_registered:
-        if trees.get(str(worktree)) != record["branch"]:
-            return _WorktreeData(["worktreeの登録が所有記録と異なる"])
-        if state.worktree_path:
-            if worktree.is_symlink() or worktree.is_junction() or _lane_records.common(worktree) != record["common_dir"]:
-                return _WorktreeData(["worktreeのGit共通ディレクトリが所有記録と異なる"])
-            use_delete_procedure = bool(record["commands"].get("delete") and not record["teardown_done"])
-            if repo != origin and (record.get("project_hook") or use_delete_procedure):
-                procedure = "WorktreeRemove hookの確認" if record.get("project_hook") else "delete手順"
-                return _WorktreeData([f"{procedure}に必要な統合先worktreeがない: {origin}"])
-            use_remove_hook = bool(record.get("project_hook") and worktree_hooks.configured(repo, "WorktreeRemove"))
-            has_prepare_outputs = bool(record.get("prepare_outputs") or record["commands"].get("prepare_outputs"))
-            data = _registered_worktree_data(
-                record,
-                worktree,
-                trees,
-                inspect_ignored=not use_remove_hook and (not use_delete_procedure or has_prepare_outputs or not selected),
-            )
-    elif state.worktree_path:
-        return _WorktreeData(["登録の無いworktreeが残っている"])
-    if state.branch:
-        try:
-            if selected:
-                _lane_records.branch_is_integrated(record, repo)
-            else:
-                lane_retirement.prove(record, repo)
-        except _lane_records.record_errors() as error:
-            if not data.reason:
-                raise
-            data.reasons.insert(0, str(error))
-    return data
 
 
 def retained_resource(path: pathlib.Path, error: BaseException) -> dict[str, str]:
@@ -518,7 +69,9 @@ def cleanup_session(
                     result["recovered"].append({"record_path": str(path), **record["recovery"]})
                     continue
                 held = record.get("selection")
-                data = _eligibility(record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated)
+                data = lane_worktree_cleanup.eligibility(
+                    record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated
+                )
                 if record.get("selection") != held:
                     _lane_records.save(path, record)
                 if reason := data.reason:
@@ -574,7 +127,9 @@ def cleanup_session(
                     and any(entry["lane"] == record["lane"] for entry in result["missing"])
                 ):
                     raise ValueError("回収直前にレーンの実体が見つかった。同じ回収操作を再実行する")
-                data = _eligibility(record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated)
+                data = lane_worktree_cleanup.eligibility(
+                    record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated
+                )
                 if reason := data.reason:
                     raise ValueError(reason)
                 if _cleanup_state(record, repo) != state:
@@ -585,7 +140,9 @@ def cleanup_session(
                     _lane_records.save(path, record)
                     if record["commands"].get("delete"):
                         state = _cleanup_state(record, repo)
-                        data = _eligibility(record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated)
+                        data = lane_worktree_cleanup.eligibility(
+                            record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated
+                        )
                         if reason := data.reason:
                             raise ValueError(reason)
                 if _cleanup_state(record, repo) != state:
@@ -608,7 +165,7 @@ def cleanup_session(
                         raise ValueError("WorktreeRemove hookの後にworktreeが残っている。hookを直して同じ回収操作を再実行する")
                 elif state.worktree_registered:
                     if state.worktree_path:
-                        _remove_registered_worktree(repo, pathlib.Path(record["worktree"]), data)
+                        lane_worktree_cleanup.remove_registered_worktree(repo, pathlib.Path(record["worktree"]), data)
                     else:
                         _lane_records.git(repo, "worktree", "remove", "--force", record["worktree"])
                 if _cleanup_state(record, repo).branch:
@@ -673,7 +230,7 @@ def _orphan_cleanup_input(
             raise ValueError("worktreeのGit共通ディレクトリが異なる")
         if activity := _lane_activity.worktree_activity(worktree, wait_release=False, read_only=read_only):
             raise ValueError(activity)
-        if reason := _worktree_data(worktree, trees, read_only=read_only).reason:
+        if reason := lane_worktree_cleanup.inspect_worktree(worktree, trees, read_only=read_only).reason:
             raise ValueError(reason)
     ref = f"refs/heads/{branch}" if branch else "HEAD"
     if branch and (_has_branch_config(repo, branch) or (worktree is not None and _has_branch_config(worktree, branch))):
@@ -708,9 +265,6 @@ def _worktree_age(path: str | None, now: float) -> int | None:
         return None
     # 作成時刻が無い場合はGit登録時に作る.gitファイルを使い、内容編集で古さが変わるworktree本体を使わない。pyfltr: allow-comment
     return int(max(0, now - getattr(stat, "st_birthtime", stat.st_mtime)))
-
-
-_GIT_OPERATIONS = ("rebase-apply", "rebase-merge", "BISECT_START", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -763,7 +317,9 @@ class _ReadOnlyOrphanBatch:
             "-z",
         ).split("\0")
         protected_paths = (str(path) for path in self.activity.owners) if worktree in self.parents else ()
-        if reason := _worktree_data(worktree, protected_paths, read_only=True, gitdir=gitdir, status=status).reason:
+        if reason := lane_worktree_cleanup.inspect_worktree(
+            worktree, protected_paths, read_only=True, gitdir=gitdir, status=status
+        ).reason:
             raise ValueError(reason)
         if branch and (
             f"branch.{branch}".casefold() in self.config_sections
@@ -921,9 +477,9 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
     trees = _lane_records.worktrees(repo)
     registered = str(worktree) in trees
     use_remove_hook = False
-    data = _WorktreeData()
+    data = lane_worktree_cleanup.WorktreeData()
     if registered:
-        if _protected_worktree(repo, worktree, record["common_dir"]):
+        if lane_worktree_cleanup.protected_worktree(repo, worktree, record["common_dir"]):
             raise ValueError("主・呼出元・統合先のworktreeを回復で撤去しない")
         if trees[str(worktree)] != record["branch"]:
             raise ValueError("worktreeの登録が所有記録と異なる")
@@ -934,7 +490,9 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
             if activity:
                 raise ValueError(activity)
             use_remove_hook = bool(record.get("project_hook") and worktree_hooks.configured(repo, "WorktreeRemove"))
-            data = _registered_worktree_data(record, worktree, trees, inspect_ignored=not use_remove_hook)
+            data = lane_worktree_cleanup.inspect_registered_worktree(
+                record, worktree, trees, inspect_ignored=not use_remove_hook
+            )
             if reason := data.reason:
                 raise ValueError(reason)
     elif os.path.lexists(worktree):
@@ -959,7 +517,7 @@ def recover_record(record: dict[str, typing.Any], path: pathlib.Path) -> None:
             if remaining.worktree_path or remaining.worktree_registered:
                 raise ValueError("WorktreeRemove hookの後にworktreeが残っている。hookを直して同じ回復操作を再実行する")
         elif worktree.exists():
-            _remove_registered_worktree(repo, worktree, data)
+            lane_worktree_cleanup.remove_registered_worktree(repo, worktree, data)
         else:
             _lane_records.git(repo, "worktree", "remove", "--force", str(worktree))
     recovery["phase"] = "done"

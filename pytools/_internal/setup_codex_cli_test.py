@@ -456,7 +456,7 @@ def test_run_retries_transient_http_status(monkeypatch, tmp_path: Path, status_c
         return responses.pop(0)
 
     monkeypatch.setattr(setup_codex_cli.time, "sleep", lambda delay: None)
-    monkeypatch.setattr(setup_codex_cli.random, "uniform", lambda start, end: 0.0)
+    monkeypatch.setattr("random.uniform", lambda start, _end: start)
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
@@ -480,7 +480,7 @@ def test_run_retries_transient_transport_error(monkeypatch, tmp_path: Path, erro
         return httpx.Response(200, content=b"installer")
 
     monkeypatch.setattr(setup_codex_cli.time, "sleep", lambda delay: None)
-    monkeypatch.setattr(setup_codex_cli.random, "uniform", lambda start, end: 0.0)
+    monkeypatch.setattr("random.uniform", lambda start, _end: start)
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "prepend_path", lambda path: None)
     monkeypatch.setattr(setup_codex_cli.setup_cli_common, "warn_about_npm_launchers", lambda *args, **kwargs: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
@@ -516,7 +516,7 @@ def test_run_stops_retrying_after_finite_attempts(monkeypatch, tmp_path: Path) -
         return httpx.Response(500)
 
     monkeypatch.setattr(setup_codex_cli.time, "sleep", delays.append)
-    monkeypatch.setattr(setup_codex_cli.random, "uniform", lambda start, end: 0.0)
+    monkeypatch.setattr("random.uniform", lambda start, _end: start)
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
         assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
 
@@ -536,15 +536,15 @@ def test_run_adds_jitter_to_retry_delays(monkeypatch, tmp_path: Path) -> None:
 
     def fixed_jitter(start: float, end: float) -> float:
         jitter_ranges.append((start, end))
-        return 0.125
+        return 1.25
 
     monkeypatch.setattr(setup_codex_cli.time, "sleep", delays.append)
-    monkeypatch.setattr(setup_codex_cli.random, "uniform", fixed_jitter)
+    monkeypatch.setattr("random.uniform", fixed_jitter)
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
         assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
 
-    assert jitter_ranges == [(0, 0.25), (0, 0.25)]
-    assert delays == [0.375, 0.625]
+    assert jitter_ranges == [(1.0, 1.5), (1.0, 1.5)]
+    assert delays == [0.3125, 0.625]
 
 
 def test_run_removes_temporary_file_when_write_fails(monkeypatch, tmp_path: Path) -> None:

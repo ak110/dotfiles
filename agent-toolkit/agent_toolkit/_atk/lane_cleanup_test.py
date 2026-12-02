@@ -921,9 +921,9 @@ def test_missing_integration_worktree_does_not_authorize_removing_main(tmp_path,
 
 
 def test_packaged_cleanup_preserves_projection_without_manifest(tmp_path):
-    from agent_toolkit._atk import lane_cleanup  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import lane_worktree_cleanup  # pylint: disable=import-outside-toplevel
 
     root = tmp_path / "agent-toolkit-codex"
     root.mkdir()
     (root / "GENERATED.md").write_text("# 自動生成ファイル\n", encoding="utf-8")
-    assert not lane_cleanup._registered_generated_directory(tmp_path, root.name + "/")  # pylint: disable=protected-access
+    assert not lane_worktree_cleanup._registered_generated_directory(tmp_path, root.name + "/")  # pylint: disable=protected-access

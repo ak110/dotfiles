@@ -182,17 +182,17 @@ def _hook_source(name: str, runner: str, *, session_directory: pathlib.Path | No
     return f"#!/bin/sh\noriginal_cwd=$PWD\ncd / || exit 1\n{native}exec {runner} {arguments}\n"
 
 
-def is_pre_commit_forwarder(directory: pathlib.Path, source: str) -> bool:
+def is_forwarder(name: str, directory: pathlib.Path, source: str) -> bool:
     claude = _claude_runner(directory)
-    if source == _hook_source("pre-commit", claude, session_directory=directory):
+    if source == _hook_source(name, claude, session_directory=directory):
         return True
     if any(
-        source == _hook_source("pre-commit", claude.replace(_CLAUDE_CACHE_REFERENCE, old_cache, 1))
+        source == _hook_source(name, claude.replace(_CLAUDE_CACHE_REFERENCE, old_cache, 1))
         for old_cache in (f"${{{_CLAUDE_CACHE_ENV}:?}}", f"${{{_CLAUDE_ROOT_ENV}:?}}/{_LEGACY_CACHE}")
     ):
         return True
-    runner = source.removeprefix(_hook_source("pre-commit", "").partition("exec ")[0] + "exec ")
-    runner = runner.removesuffix(' pre-commit "$original_cwd" "$@"\n')
+    runner = source.removeprefix(_hook_source(name, "").partition("exec ")[0] + "exec ")
+    runner = runner.removesuffix(f' {name} "$original_cwd" "$@"\n')
     try:
         argv = shlex.split(runner)
     except ValueError:
@@ -205,7 +205,7 @@ def is_pre_commit_forwarder(directory: pathlib.Path, source: str) -> bool:
             and pathlib.Path(root_arg).is_absolute()
             and target == _TARGET
             and pathlib.Path(hooks) == directory
-            and source == _hook_source("pre-commit", shlex.join(argv))
+            and source == _hook_source(name, shlex.join(argv))
         )
     if len(argv) < 7:
         return False
@@ -223,8 +223,7 @@ def is_pre_commit_forwarder(directory: pathlib.Path, source: str) -> bool:
         and pathlib.Path(launcher) == root / _LAUNCHER
         and pathlib.Path(target) == root / _TARGET
         and pathlib.Path(hooks) == directory
-        and source
-        == _hook_source("pre-commit", shlex.join([uv, run, cache_option, cache, *arguments, launcher, target, hooks]))
+        and source == _hook_source(name, shlex.join([uv, run, cache_option, cache, *arguments, launcher, target, hooks]))
     )
 
 
