@@ -3,7 +3,13 @@ from __future__ import annotations
 import typing
 
 from agent_toolkit._plan import selection as _selection
-from selection_contract import check_urgent_candidates, detail_requirement, lane_bound, unfinished_assignment
+from selection_contract import (
+    check_urgent_candidates,
+    check_urgent_order,
+    detail_requirement,
+    lane_bound,
+    unfinished_assignment,
+)
 
 _LANE_NONE = "なし"
 _STALENESS_KEY = "鮮度"
@@ -70,6 +76,7 @@ def compact_selection(
     for name, position in indexes.items():
         if any(indexes.get(prior, -1) >= position for prior in facts[name].get("prerequisites", [])):
             raise ValueError(f"{name}: 先行WIより後ろへ置く")
+    check_urgent_order(selected.values(), facts)
     lanes = set(allocation.values()) - {_LANE_NONE}
     merge_targets = {item.get(_selection.LANE_KEY) for item in _selection.decisions(existing) or () if isinstance(item, dict)}
     count = len(placed.keys() | scope)

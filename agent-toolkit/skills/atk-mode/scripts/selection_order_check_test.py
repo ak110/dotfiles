@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
+import selection_compact
 import selection_contract
 
 _REASON = "担当を起動できない。証拠は起動ログ。修正の配布後に解除する。"
@@ -74,3 +75,24 @@ def test_urgent_without_reason_is_rejected() -> None:
     facts["08-urgent.md"]["priority_reason"] = " "
     with pytest.raises(ValueError, match="08-urgent.md"):
         _check(facts, {"01-old.md"}, set())
+
+
+@pytest.mark.parametrize(("urgent_first", "reason"), [(True, ""), (False, ""), (False, "01-old.mdの成果を先に使う")])
+def test_selection_records_when_urgent_cannot_be_first(urgent_first: bool, reason: str) -> None:
+    names = ["01-old.md", "08-urgent.md"]
+    if urgent_first:
+        names.reverse()
+    original_facts = _facts()
+    facts = [dict(original_facts[name], staleness={"status": "current"}) for name in names]
+    items = [{"WI": name, "レーン": "lane-01"} for name in names]
+    if reason:
+        next(row for row in items if row["WI"] == "08-urgent.md")["優先着手できない理由"] = reason
+        next(fact for fact in facts if fact["filename"] == "08-urgent.md")["prerequisites"] = ["01-old.md"]
+    if not urgent_first and not reason:
+        with pytest.raises(ValueError, match="urgentをlane-01の通常WIより先に置く"):
+            selection_compact.compact_selection({"選定": items}, facts)
+    else:
+        selected, _ = selection_compact.compact_selection({"選定": items}, facts)
+        ordered = cast(list[dict[str, str]], selected["選定"])
+        assert [row["WI"] for row in ordered] == names
+        assert ordered[-1].get("優先着手できない理由", "") == reason
