@@ -80,7 +80,7 @@ atk-modeの用語（レーン、選定工程・レーン工程・公開工程、
   publish-changesの公開状態の4項目のうちbranch名の項目は、`# branch.upstream`がマージ先のbranchの追跡refであることで確かめる。
   公開用に別のbranch名が必要な場合もHEADを切り替えずに`git push <remote> <ベースブランチ>:refs/heads/<公開用branch>`で送り、中間commitの検証などで切り替えた場合は工程の終わりに専用branchへ戻す。
 - **公開担当**: 公開工程（push、CI、検証の失敗の修正、プロジェクト固有の公開後の操作、延期adoptなど）を担う委譲先。
-  委譲の範囲は`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」で決まる。
+  委譲の範囲は`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開担当の起動と並行工程」で決まる。
 
 ## 不変条件
 
@@ -98,7 +98,7 @@ atk-modeの用語（レーン、選定工程・レーン工程・公開工程、
   追加は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」の対象に限り、元の選定結果へ追記してレーンへ渡す。
 - 対象リポジトリへpushするのは公開担当だけとする。
   前回の公開の後に新しい成果を統合した場合は、追加差分で公開担当を起動し直す。
-  その時点のベースブランチを通常どおりpushし、pushしたcommitのCIの通過を検収する（`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」）。
+  その時点のベースブランチを通常どおりpushし、pushしたcommitのCIの通過を検収する（`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開状態の検収と再起動」）。
 - 処理対象WI一覧とレビュー指摘管理表は、参照する全ての工程を終えてから片付ける。
   レーンの専用branchと専用worktreeは、`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」の時点で、所有登録とGit状態を確かめ直してから回収する。
 - メインの作業ディレクトリが実行環境の隔離worktree（Claude Codeの`EnterWorktree`など）の中にある場合は、専用worktreeの作成と回収が対象リポジトリのGit共通ディレクトリを変えるため、隔離を解いてから次へ進む。

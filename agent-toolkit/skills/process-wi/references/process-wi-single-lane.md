@@ -50,7 +50,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
    必要な修正の後、観測結果、差分、検証結果、未完了の正式対応を`add-wi`の役割文書（委譲元向け）の要求として渡し、`source: process-wi`のAWIとして保存する。
 3. この作業で混入させた不良と、初期選定した要求に属する類似箇所は、元の要求の範囲で是正する（独立した改善はWIとして保存する）。
 4. 公開工程の開始後に見つけた不良も同節に従い、公開を妨げる不良と次のセッションを停止・遮断する不良をその場で直す。
-   独立した不良の正式対応はWIとして保存し、追加統合後の再公開は`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」に従う。
+   独立した不良の正式対応はWIとして保存し、追加統合後の再公開は`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開状態の検収と再起動」に従う。
 
 ## 実行順
 
@@ -112,7 +112,7 @@ write-planの「詳細化」に従い、印の無い `source: user` のAWIも、
      起動済みの`wait_ci.py`のバックグラウンドタスクを保ち、フォアグラウンドを占有せずにターンを終え、完了通知を受けた後に同じ入力と保存出力からCIの結果を回収する。
    - 中断や会話圧縮の後は、注入された要約を起点に計画、WI、資源の登録、CIの監視出力、担当別の引き継ぎ記録から状態を復元し、要約に書かれた作業順などで選定の集合を置き換えない。
      process-loopの中断で退避した成果は、各WIの再開記録が指すWIごとの一時commit（`agent-toolkit:process-loop/SKILL.md`「中断と再開」）から読む。
-   - 公開後に追加の修正を統合して再公開する場合は、`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開状態の検収と再起動」に従う。
+   - 公開後に追加の修正を統合して再公開する場合は、`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開状態の検収と再起動」に従う。
 9. 報告の前に、`agent-toolkit:process-wi/references/process-wi-observation.md`「報告前に確かめる保存状態」を適用する。
    初回・直接処置・追加・延期の全対象について、現在のキューと保存済みの採否・再開条件の一致を確かめ、未達は未達として報告する。
    一時的に作ったレビュー指摘管理表は、正式な保存か回収の契約に従って処理する。

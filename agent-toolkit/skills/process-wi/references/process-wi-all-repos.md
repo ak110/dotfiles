@@ -78,7 +78,7 @@
    配下の担当は祖先の対話CLIを終える`atk agents-exit-session`を呼ばず、返却と終了観測を統括へ渡す。
    統括は対象別の結果を確定し、常駐では随時取り込みと並行する公開へ戻る。
 5. 統括は、自分が観測した不良・是正要求・改善点と、配下の担当からの報告へ`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」を適用する。
-   - 受け取った時に処置の根拠と残る前提を検収し、独立した別要求はその時点から起草を進める（投入準備の前倒しは`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」）。
+   - 受け取った時に処置の根拠と残る前提を検収し、独立した別要求はその時点から起草を進める（投入準備の前倒しは`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開担当の起動と並行工程」）。
    - 不良・改善候補の受領時、公開単位の検収時、点検通知の受領時に、直近3時間に控えたか起票した候補を、利用主体の損失とそれを起こした仕組みの組で束ねる（`agent-basics:bugfix`「バグの類型」）。
      3時間は個々の発生にだけ適用する。
      対策は `atk wi list --skip-pull --type=awi --state=all --summary-only --target-repo <対象>` で全状態・全期間を得る。
