@@ -58,6 +58,7 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
   保存した出力のpytestの終了状態と収集件数を確かめて、横断検証の結果に充てる。
   横断テストだけを実行する形は`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）である。
   レーンの限定実行は、`.claude/skills/develop-dotfiles/references/verification-execution.md`「検証コマンドの実行」の条件に従い、変更が直接影響する横断テストを指定する。
+  パッケージ全体を走査する構造試験は横断テストとして選び、パッケージの通常の試験一式は追加しない。
   直接pytestで切り分ける場合も、同じ影響範囲のテストを指定する。
   前提条件と再検証の手順は`docs/development/audit-records-project-verification.md`に記載されている。
   該当節は「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」である。
