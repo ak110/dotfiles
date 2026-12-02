@@ -106,7 +106,7 @@ async def _process_loop_cli(
 @pytest.mark.windows
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.cpu_limit(8.0, reason="隔離した2配布物で公開MCP、管理CLI、更新の公開と回収を同じ試行で通す。")
+@pytest.mark.cpu_limit(8.0, reason="隔離した2配布物で公開MCP、管理コマンド、更新の公開と回収を同じ試行で通す。")
 async def test_process_loop_tools_cross_real_deferred_publication(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, service_environment: dict[str, str]
 ) -> None:
