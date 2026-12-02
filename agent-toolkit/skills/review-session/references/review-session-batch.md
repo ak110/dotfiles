@@ -86,7 +86,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      実行レビューは、配布日以降に2回目の合否を判定できた表が初めて50件に達した回に累計の合格率を95%と比べて報告する。
      それまでは判定済み件数だけを示し、未達とは扱わない。
      この集計の配布日は `2026-11-26` とし、`--release-date` に渡す。
-   - 公開CIの初回失敗は `atk run-script cost-metrics -- --since <下限> --until <上限> --ci-failure-evidence` を2期間で1回ずつ実行して調べる。
+   - 公開CIの初回失敗は `atk run-script cost-metrics -- --since <下限> --until <上限> --only ci` を2期間で1回ずつ実行して調べる。
      前期間は開始の7日前から開始の1マイクロ秒前まで、当期間は開始から終了の1マイクロ秒前までとする。
      上下限は同じ時差を付けた日時で渡す（両端を含む）。
      暦週別の行は実行ごとにまとめ、暦週を比較期間と混同しない。
@@ -105,7 +105,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      `stage: ci` の失敗単位を `agent-toolkit:review-session/references/session-records.md`「初回品質とレビューの指標」で分類する。
      件数、未判定の理由、設定変更に当たる原因の有無を横断の集計欄に残す。
      設定変更に当たる原因があれば手順3でAWIにし、hookで増える所要と省けるCIの往復を比べる。
-   - MCPは `atk run-script cost-metrics -- --since <下限> --until <上限>` を使い、公開CIの取得とは分ける。
+   - MCPは `atk run-script cost-metrics -- --since <下限> --until <上限> --only mcp` を使い、公開CIの取得とは分ける。
      両期間とも下限を含み、上限は含まない。
      前期間の上限は開始日時、当期間の上限は終了日時とし、上限から1マイクロ秒を引かない。
      `cost-metrics-mcp-tool-call` の版別の件数と所要を比べ、入力不正・予期しない失敗・所要が増えたツールを調べる。

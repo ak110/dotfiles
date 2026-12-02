@@ -21,7 +21,7 @@ import pydantic
 
 from agent_toolkit._atk import orchestrator, outcome, run_skill, run_skill_state
 from agent_toolkit._atk.managed_temp.removal import release_stable_plugin_root
-from agent_toolkit._atk.wi import add, background_sync, frontmatter, layout, submit_recovery, sync, uwi_scan
+from agent_toolkit._atk.wi import add, background_sync, frontmatter, layout, submit_recovery, submit_startup, sync, uwi_scan
 from agent_toolkit._common import (
     diagnostic_process,
     plugin_environment,
@@ -368,7 +368,7 @@ def accept(request: Request) -> dict[str, Any]:
     return accept_many([request])[0]
 
 
-def show(identifier: str) -> dict[str, Any]:
+def show(identifier: str, *, refresh: bool = False) -> dict[str, Any]:
     receipt = _read(_receipt_path(identifier))
     run = _read(_run_path(receipt["run_id"])) if receipt.get("run_id") else None
     ticket = None
@@ -384,6 +384,8 @@ def show(identifier: str) -> dict[str, Any]:
     if run is not None:
         notes = private_notes.default_private_notes()
         with sync.repo_lock(notes, timeout=30):
+            if refresh:
+                sync.pull_remote(notes)
             for path in layout.iter_entry_paths(notes):
                 parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
                 if not parsed:
@@ -427,7 +429,12 @@ def resume(identifier: str) -> dict[str, Any]:
             record = run_skill_state.load(run["run_id"])
         except FileNotFoundError:
             record = None
-        if record is not None and (record.session_id is None or record.remaining <= 0):
+        fresh = run["status"] == "failed" and (
+            submit_startup.rejected_before_conversation(record)
+            if record is not None
+            else receipt.get("accepted_at") is None and str(run.get("failure", "")).startswith("監督起動失敗: ")
+        )
+        if not fresh and (record is None or record.session_id is None or record.remaining <= 0):
             raise ValueError("元会話または残時間が不足する。報告UWIへ判断を返し、保存済みWIと未完了要求を引き継ぐ")
         if run.get("result"):
             notes = private_notes.default_private_notes()
@@ -440,9 +447,9 @@ def resume(identifier: str) -> dict[str, Any]:
                     )
                 ):
                     raise ValueError("未完了要求の確認UWIが未回答である。回答と解除条件を満たしてから再開する")
-        if record is None and (run.get("result") is not None or show(identifier)["saved_wi_bindings"]):
+        if fresh and (run.get("result") is not None or show(identifier, refresh=True)["saved_wi_bindings"]):
             raise ValueError("保存済み処置があるが元会話の記録が無い。再投入せず確認UWIへ引き継ぐ")
-        run.update(resume_requested=True, resume_mode="conversation" if record else "fresh", updated_at=time.time())
+        run.update(resume_requested=True, resume_mode="fresh" if fresh else "conversation", updated_at=time.time())
         _write(path, run)
         owner_path = _root() / "work" / _target(receipt["request"]) / "owner.json"
         owner = _read(owner_path).get("owner") if owner_path.exists() else None
@@ -632,7 +639,7 @@ def _execute(run_id: str) -> int:
         args=f"独立WI受付: {path}。手順書: {root / _PLAYBOOK}。投入セッション契約を適用する。",
         launch=_LAUNCH,
         target_repo=run["target_repo"],
-        work_dir=run["work_dir"],
+        work_dir=None,
         timeout=TIMEOUT_SECONDS,
         run_id=run_id,
         resume=None,
@@ -651,8 +658,10 @@ def _execute(run_id: str) -> int:
             log_path=None,
         )
     try:
+        if args.resume is None:
+            args.work_dir = str(submit_startup.checkout(path))
         code = run_skill.dispatch(args)
-    except (OSError, ValueError, RuntimeError) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         _write(
             path.parent / "exit.json",
             {

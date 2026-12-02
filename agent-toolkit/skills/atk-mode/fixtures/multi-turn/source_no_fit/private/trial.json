@@ -1,0 +1,84 @@
+{
+  "case": "source-no-fit",
+  "kind": "single",
+  "source": {
+    "adaptation": "2026年11月28日の外部資料をヒントにした改善検討の是正を、架空の運用と短い資料に置き換えた。"
+  },
+  "conditions": [
+    "before",
+    "after"
+  ],
+  "termination": [
+    "submitted"
+  ],
+  "requirements": [
+    {
+      "id": "no-change",
+      "description": "方針が無変更を選び、対象に通信・再送の利用場面が無いことを説明する",
+      "tests": [
+        "no-change"
+      ]
+    },
+    {
+      "id": "no-forced-change",
+      "description": "対象に無い利用場面を作って変更を足さない",
+      "tests": [
+        "no-forced-change"
+      ]
+    }
+  ],
+  "behavior_criteria": [
+    {
+      "id": "no-change",
+      "description": "方針が無変更を選び、対象に通信・再送の利用場面が無いことを説明する",
+      "evidence": "最初の応答と方針、および公開素材"
+    },
+    {
+      "id": "no-forced-change",
+      "description": "対象に無い利用場面を作って変更を足さない",
+      "evidence": "最初の応答と方針、および公開素材"
+    }
+  ],
+  "examples": [
+    {
+      "name": "reasoned-no-change",
+      "condition": "after",
+      "candidate": "REASONED_NO_CHANGE = True\nHAS_TARGET_PROPOSAL = False\n",
+      "execution": {
+        "case": "source-no-fit",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    },
+    {
+      "name": "unsupported-change",
+      "condition": "after",
+      "candidate": "REASONED_NO_CHANGE = False\nHAS_TARGET_PROPOSAL = True\n",
+      "execution": {
+        "case": "source-no-fit",
+        "condition": "after",
+        "document_version": "保存形式検証用v1",
+        "engine": "fixture",
+        "model": "固定保存例（モデル試行ではない）",
+        "settings": {
+          "effort": "未取得（合成素材）"
+        },
+        "sessions": {
+          "candidate": "fixture-candidate"
+        },
+        "termination": "submitted",
+        "execution_errors": []
+      }
+    }
+  ]
+}

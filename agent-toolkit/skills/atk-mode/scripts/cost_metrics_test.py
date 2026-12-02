@@ -8,16 +8,14 @@ import weakref
 from pathlib import Path
 from typing import Any
 
-import cost_metrics
 import pytest
-import session_ci_failure_evidence
 import session_review_evidence
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import session_family
 from agent_toolkit._common.session_family import _load_records_checked, _RecordLoad
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
-from cost_metrics import _add_ci_failure_evidence, _new_week, _queue_metrics, _scan_sessions, _week, first_pass_metrics
+from cost_metrics import _scan_sessions
 
 _CHILD = "11111111-1111-4111-8111-111111111111"
 
@@ -127,7 +125,6 @@ def _dataset(tmp_path: Path) -> tuple[Path, Path, Path]:
 def _run(dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], *period: str) -> list[dict[str, Any]]:
     claude, codex, repo = dataset
     arguments = [
-        "--",
         "--claude-projects-dir",
         str(claude),
         "--codex-sessions-dir",
@@ -136,7 +133,7 @@ def _run(dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], *
         str(repo),
         *period,
     ]
-    assert run_script.dispatch(argparse.Namespace(script_name="cost-metrics", script_args=arguments)) == 0
+    assert run_script.dispatch(argparse.Namespace(script_name="cost-metrics", script_args=["--", *arguments])) == 0
     return [json.loads(line) for line in capsys.readouterr().out.splitlines()]
 
 
@@ -229,190 +226,6 @@ def test_session_usd_rows_use_reported_parent_and_priced_delegate(
     assert events[-1]["pricing"]["as_of"]
     assert events[-1]["pricing"]["sources"]
     assert events[-1]["pricing"]["formula"]
-
-
-def test_review_metrics_exec_review_only(dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
-    """読み取り互換trackを含め、実行レビューの行だけで件数と率を計算する。"""
-    first = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")[0]
-    assert first["review"] == {
-        "table_count": 2,
-        "rounds": {"0": 1, "1": 0, "2": 0, "3": 0, "4": 0, "5": 1, "6+": 0},
-        "levels": {"要件": 1, "仕様": 0, "詳細": 1, "実装": 0, "未記録": 0},
-        "finding_count": 2,
-        "without_modification_count": 1,
-        "excluded_judgment_count": 0,
-        "excluded_judgments": [],
-        "five_or_more_ratio": 0.5,
-        "without_modification_ratio": 0.5,
-    }
-
-
-def test_review_metrics_distinguish_storage_roots(
-    dataset: tuple[Path, Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _, _, repo = dataset
-    old = repo / "plans/ci/check.exec-review.tsv"
-    new = repo / "wi-processing-lists/ci/check.exec-review.tsv"
-    new.parent.mkdir(parents=True)
-    row = ["3", "exec-review", "場所", "新根の指摘", "仕様", "修正", ""]
-    new.write_text("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n", encoding="utf-8")
-    _commit(repo, "2026-10-06T13:00:00Z")
-    config = tmp_path / "claude-config"
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
-    for directory, name in (
-        ("plans", old.name),
-        ("wi-processing-lists", new.name),
-        ("wi-processing-lists", "empty.exec-review.tsv"),
-    ):
-        working = config / directory / name
-        working.parent.mkdir(parents=True, exist_ok=True)
-        working.write_text("", encoding="utf-8")
-
-    since = datetime.datetime.fromisoformat("2026-10-06T10:00:00Z")
-    until = datetime.datetime.fromisoformat("2026-10-06T14:00:00Z")
-    week = _new_week(_week(since))
-    ambiguous = {"review_tables": [old.name]}
-    unique = {"review_tables": ["empty.exec-review.tsv"]}
-    week["first_pass"] = [{"stage": "review", "units": [ambiguous, unique]}]
-    coverage = _queue_metrics(repo, {week["week"]: week}, since, until)
-
-    assert week["review"]["table_count"] == 3
-    assert week["review"]["rounds"] == {"0": 1, "1": 0, "2": 0, "3": 1, "4": 0, "5": 1, "6+": 0}
-    assert ambiguous == {"review_tables": [old.name]}
-    assert unique == {"review_tables": ["empty.exec-review.tsv"], "finding_count": 0, "accepted_finding_count": 0}
-    assert coverage["unsaved_table_count"] == 1
-
-
-def _current_adoption(dataset, capsys) -> dict[str, Any]:
-    claude, codex, repo = dataset
-    arguments = [
-        "--",
-        "--since",
-        "2026-10-05",
-        "--until",
-        "2026-10-12",
-        "--private-notes",
-        str(repo),
-        "--claude-projects-dir",
-        str(claude),
-        "--codex-sessions-dir",
-        str(codex),
-    ]
-    assert run_script.dispatch(argparse.Namespace(script_name="review-adoption", script_args=arguments)) == 0
-    periods = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    return next(event for event in periods if event["kind"] == "review-adoption-period" and event["period"] == "current")
-
-
-def test_review_metrics_exclude_judgments_from_both_public_metrics(dataset, capsys) -> None:
-    _claude, _codex, repo = dataset
-    table = repo / "plans/ci/check.exec-review.tsv"
-    rows = [["9", "exec-review", "場所", f"実装時の判断: 記録{number}", "要件", "", "判断の引き継ぎ"] for number in range(8)]
-    rows.insert(3, ["9", "plan-review", "場所", "別track", "要件", "", ""])
-    rows.extend(
-        [
-            ["1", "exec-review", "場所", "採用", "仕様", "修正", ""],
-            ["1", "exec-review", "場所", "見送り", "仕様", "", "根拠の所在: メインの技術判断"],
-            ["2", "exec-review", "場所", "撤回", "詳細", "", "根拠の所在: レビュー担当が撤回"],
-            ["2", "exec-review", "場所", "未応答", "実装", "", ""],
-        ]
-    )
-    table.write_text(
-        "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n" for row in rows), encoding="utf-8"
-    )
-    _commit(repo, "2026-10-07T12:00:00Z")
-    review = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")[0]["review"]
-    assert review["finding_count"] == 4
-    assert review["levels"] == {"要件": 0, "仕様": 2, "詳細": 1, "実装": 1, "未記録": 0}
-    assert review["without_modification_count"] == 2
-    assert review["without_modification_ratio"] == 0.5
-    assert review["rounds"] == {"0": 1, "1": 0, "2": 1, "3": 0, "4": 0, "5": 0, "6+": 0}
-    assert review["five_or_more_ratio"] == 0
-    assert review["excluded_judgment_count"] == 8
-    assert review["excluded_judgments"] == [{"table": str(table), "row": number} for number in (1, 2, 3, 5, 6, 7, 8, 9)]
-    current = _current_adoption(dataset, capsys)
-    assert (current["adopted"], current["rejected"], current["unanswered"]) == (1, 2, 1)
-    assert current["by_reason"] == {"判断主体不明": 2}
-    assert current["excluded_judgments"] == review["excluded_judgments"]
-    assert current["excluded_judgment_count"] == review["excluded_judgment_count"]
-
-
-def test_review_metrics_exclude_rows_written_with_the_documented_self_record_label(dataset, capsys) -> None:
-    """規範が定める書き出しで担当が足した3種類の行を、両CLIが指摘の件数から外す。
-
-    書き出しと規範の現物の一致は`agent-toolkit/review_table_label_invariant_test.py`が確かめる。
-    """
-    label = "担当の記録:"
-    _claude, _codex, repo = dataset
-    table = repo / "plans/ci/check.exec-review.tsv"
-    rows = [
-        # 実装中の判断、完成条件の除外の判断、統合時の競合解消（対応内容が埋まる）の順。
-        ["9", "exec-review", f"{label} 実装中の判断（入力境界）", "解釈を記録する", "要件", "", "判断の引き継ぎ"],
-        ["9", "exec-review", f"{label} 完成条件3の除外", "条件を外す", "仕様", "", "根拠の所在: メインの技術判断"],
-        ["9", "exec-review", f"{label} 統合rebaseの競合解消", "両方の変更を保つ", "実装", "解消した", ""],
-        ["1", "exec-review", "file.py", "担当の記録: を引用しただけの通常の指摘", "仕様", "修正", ""],
-        ["1", "exec-review", "file.py", "見送り", "詳細", "", "根拠の所在: レビュー担当が撤回"],
-    ]
-    table.write_text(
-        "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n" for row in rows), encoding="utf-8"
-    )
-    _commit(repo, "2026-10-07T12:00:00Z")
-    review = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")[0]["review"]
-    assert review["finding_count"] == 2
-    assert review["levels"] == {"要件": 0, "仕様": 1, "詳細": 1, "実装": 0, "未記録": 0}
-    assert review["excluded_judgments"] == [{"table": str(table), "row": number} for number in (1, 2, 3)]
-    current = _current_adoption(dataset, capsys)
-    assert (current["adopted"], current["rejected"], current["unanswered"]) == (1, 1, 0)
-    assert current["by_reason"] == {"判断主体不明": 1}
-    assert current["by_level"] == {
-        "仕様": {"adopted": 1, "rejected": 0, "transferred": 0, "unanswered": 0},
-        "詳細": {"adopted": 0, "rejected": 1, "transferred": 0, "unanswered": 0},
-    }
-    assert current["excluded_judgment_count"] == 3
-
-
-def test_review_metrics_share_transfer_and_legacy_interpretation(dataset, capsys) -> None:
-    _claude, _codex, repo = dataset
-    table = repo / "plans/ci/check.exec-review.tsv"
-    rows = [
-        ["1", "exec-review", "file.py", "採用", "仕様", "修正", ""],
-        [
-            "1",
-            "exec-review",
-            "file.py",
-            "移管",
-            "詳細",
-            "",
-            "根拠の所在: 次回へ登録\n判断主体: 統括\n移管先: 20261104-183257-001.md",
-        ],
-        ["1", "exec-review", "file.py", "見送り", "仕様", "", "根拠の所在: 指摘をメインが見送った\n判断主体: メイン"],
-        ["1", "exec-review", "file.py", "撤回", "詳細", "", "根拠の所在: 前提を再確認\n判断主体: レビュー担当"],
-        [
-            "1",
-            "exec-review",
-            "file.py",
-            "旧移管",
-            "詳細",
-            "",
-            "根拠の所在: レビュー担当が後続AWIへ移せると区分し、ユーザーの発話に基づきメインが次回へ回すと判断。"
-            "AWI 20261104-183257-001.mdへ登録した",
-        ],
-        ["1", "exec-review", "file.py", "旧見送り", "仕様", "", "根拠の所在: メインの技術判断"],
-        ["1", "exec-review", "file.py", "未応答", "実装", "", ""],
-    ]
-    table.write_text(
-        "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n" for row in rows), encoding="utf-8"
-    )
-    before = table.read_bytes()
-    review = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")[0]["review"]
-    current = _current_adoption(dataset, capsys)
-    assert review["finding_count"] == 7
-    assert review["without_modification_count"] == current["rejected"] == 4
-    assert review["without_modification_ratio"] == pytest.approx(4 / 7)
-    assert (current["adopted"], current["transferred"], current["unanswered"]) == (1, 1, 1)
-    assert current["by_level"]["詳細"] == {"adopted": 0, "rejected": 2, "transferred": 1, "unanswered": 0}
-    assert current["by_model"]["モデル不明"]["transferred"] == 1
-    assert current["by_reason"] == {"判断による見送り": 1, "レビュー担当の前提の誤り・撤回": 1, "判断主体不明": 2}
-    assert table.read_bytes() == before
 
 
 def test_coverage_reports_missing_weeks(dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]) -> None:
@@ -675,121 +488,6 @@ def test_cost_metrics_releases_family_before_next_root(
     assert all(reference() is None for refs in references.values() for reference in refs)
 
 
-def test_first_pass_preserves_failure_and_period() -> None:
-    """再送・修正版で最初の失敗を消さず、初回の期間へ割り当てる。"""
-    start = datetime.datetime.fromisoformat("2026-10-01T00:00:00+00:00")
-    end = datetime.datetime.fromisoformat("2026-11-01T00:00:00+00:00")
-    first = {
-        "work": "plans/a.md",
-        "stage": "ci",
-        "timestamp": start,
-        "source": "run:1",
-        "workflow": "process-wi",
-        "outcome": "failure",
-        "version": "a",
-        "environment": "linux",
-    }
-    fixed = dict(first, timestamp=end, source="run:2", outcome="success", version="b")
-    rows = first_pass_metrics([first, first, fixed], start, end)
-    assert len(rows) == 1
-    assert rows[0]["observed_count"] == 1
-    assert rows[0]["first_success_count"] == 0
-    assert rows[0]["unresolved_count"] == 0
-    assert rows[0]["units"][0]["version"] == "a"
-    assert not first_pass_metrics([first, fixed], start + datetime.timedelta(days=1), end)
-
-
-def test_first_pass_missing_is_not_success() -> None:
-    now = datetime.datetime.fromisoformat("2026-10-01T00:00:00+00:00")
-    events = [
-        {"work": str(i), "stage": "review", "timestamp": now, "source": str(i), "workflow": "unknown", "outcome": outcome}
-        for i, outcome in enumerate(("unknown", "not-performed"))
-    ]
-    row = first_pass_metrics(events, now, now)[0]
-    assert row["observed_count"] == 0
-    assert row["first_success_ratio"] is None
-    assert row["unknown_count"] == row["not_performed_count"] == 1
-
-
-def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
-    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    claude, _, _ = dataset
-    time = "2026-10-06T12:00:00+00:00"
-    url = "https://github.com/example/project/actions/runs/21"
-    entries = _claude(time)
-    calls_and_results = (
-        ("table", "atk review-table show /plans/one.exec-review.tsv", ""),
-        ("first", "atk wait-ci", f"CI: completed/failure {url}"),
-        ("retry", "atk wait-ci", f"CI: completed/success {url}"),
-    )
-    for second, (call_id, command, result) in enumerate(calls_and_results, 1):
-        for role, item in (
-            ("assistant", {"type": "tool_use", "id": call_id, "name": "Bash", "input": {"command": command}}),
-            ("user", {"type": "tool_result", "tool_use_id": call_id, "content": result}),
-        ):
-            entries.append(
-                {"timestamp": f"2026-10-06T12:00:0{second}+00:00", "type": role, "message": {"role": role, "content": [item]}}
-            )
-    write_jsonl(claude / "project-a" / "parent.jsonl", entries)
-    calls = []
-
-    def collect(run_url: str) -> dict[str, Any]:
-        calls.append(run_url)
-        return {"commit": "b" * 40, "jobs": [{"job": "unit-tests", "steps": ["pytest"]}]}
-
-    monkeypatch.setattr(session_ci_failure_evidence, "collect", collect)
-    period = ("--since", "2026-10-05", "--until", "2026-10-12")
-    ordinary = _run(dataset, capsys, *period)[0]
-    assert not calls
-    assert all("ci_failure_evidence" not in unit for item in ordinary["first_pass"] for unit in item["units"])
-    with_evidence = _run(dataset, capsys, *period, "--ci-failure-evidence")[0]
-    failed = [unit for item in with_evidence["first_pass"] for unit in item["units"] if unit["first_outcome"] == "failure"]
-    assert calls == [url]
-    assert len(failed) == 1
-    assert failed[0]["attempts"] == 1
-    assert failed[0]["ci_failure_evidence"]["jobs"] == [{"job": "unit-tests", "steps": ["pytest"]}]
-
-
-def test_ci_failure_evidence_excludes_duplicates_without_dropping_distinct_runs(monkeypatch: pytest.MonkeyPatch) -> None:
-    base = {
-        "repository": "example/project",
-        "commit": "a" * 40,
-        "workflow_id": 6,
-        "head_branch": "develop",
-        "head_repository_id": 31,
-        "event": "push",
-    }
-    observations = {
-        "rerun": {**base, "run_number": 5},
-        "first": {**base, "run_number": 4},
-        "other-commit": {**base, "commit": "b" * 40, "run_number": 6},
-        "other-workflow": {**base, "workflow_id": 7, "run_number": 2},
-        "other-trigger": {**base, "event": "pull_request", "pull_request": 18, "run_number": 7},
-        "other-pull": {**base, "event": "pull_request", "pull_request": 19, "run_number": 8},
-        "input-unknown": {**base, "event": "workflow_dispatch", "run_number": 9},
-    }
-    requests = []
-
-    def collect(url: str) -> dict[str, Any]:
-        requests.append(url)
-        return {**observations[url], "jobs": [{"job": "tests"}]}
-
-    monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
-    units: list[dict[str, Any]] = [{"run_url": url} for url in (*observations, "first")]
-    weeks = {
-        "before": {"first_pass": [{"stage": "ci", "units": units[:2]}]},
-        "after": {"first_pass": [{"stage": "ci", "units": units[2:]}]},
-    }
-    _add_ci_failure_evidence(weeks)
-    assert requests == list(observations)
-    result = [unit["ci_failure_evidence"] for unit in units]
-    assert [index for index, row in enumerate(result) if "jobs" in row] == [1, 2, 3, 4, 5, 6]
-    assert "rerun_comparison_missing" in result[6]
-    assert result[0]["first_run_url"] == result[-1]["first_run_url"] == "first"
-    assert result[0]["excluded"] != result[-1]["excluded"]
-
-
 def test_missing_results_flow_to_week_output(dataset: Any, capsys: pytest.CaptureFixture[str]) -> None:
     rows = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")
     quality = [item for row in rows if row.get("kind") == "cost-metrics-week" for item in row["first_pass"]]
@@ -824,78 +522,3 @@ def test_default_codex_roots_count_archived_delegate(
     assert rows[-1]["by_runtime"]["codex"]["oldest_record_at"] is not None
     assert rows[-1]["scan_roots"]["codex"] == str((codex / "sessions").resolve())
     assert rows[-1]["scan_roots"]["codex_archive"] == str(archive.resolve())
-
-
-def test_ci_failure_evidence_counts_earlier_success_only_as_comparison(monkeypatch: pytest.MonkeyPatch) -> None:
-    base = {
-        "repository": "example/project",
-        "commit": "a" * 40,
-        "workflow_id": 6,
-        "head_branch": "develop",
-        "head_repository_id": 31,
-        "event": "push",
-    }
-    first = "https://github.com/example/project/actions/runs/100"
-    retry = "https://github.com/example/project/actions/runs/200"
-    other_repo = "https://github.com/example/other/actions/runs/300"
-    requested: list[tuple[str, bool]] = []
-
-    def collect(url: str, *, metadata_only: bool = False) -> dict[str, Any]:
-        requested.append((url, metadata_only))
-        if url == first:
-            return {**base, "run_number": 4}
-        assert url == retry
-        return {**base, "run_number": 5, "jobs": [{"job": "tests"}]}
-
-    monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
-    earlier = {"ci_success_url": first, "first_outcome": "success"}
-    failure: dict[str, Any] = {"run_url": retry, "first_outcome": "failure"}
-    other = {"ci_success_url": other_repo, "first_outcome": "success"}
-    _add_ci_failure_evidence({"week": {"first_pass": [{"stage": "ci", "units": [earlier, failure, other]}]}})
-    assert requested == [(retry, False), (first, True)]
-    assert earlier == other == {"first_outcome": "success"}
-    assert failure["ci_failure_evidence"]["first_run_url"] == first
-    assert "jobs" not in failure["ci_failure_evidence"]
-
-
-@pytest.mark.parametrize(
-    ("candidate", "failure", "missing"),
-    [
-        ({"head_repository_id": None}, {}, True),
-        ({"head_repository_id": None, "head_branch": "other"}, {}, False),
-        ({"head_repository_id": None, "run_number": 6}, {}, False),
-        ({}, {"head_repository_id": None}, True),
-        ({"missing": "照会不能"}, {}, True),
-    ],
-)
-def test_ci_partial_identity_only_marks_plausible_earlier_run(
-    monkeypatch: pytest.MonkeyPatch,
-    candidate: dict[str, Any],
-    failure: dict[str, Any],
-    missing: bool,
-) -> None:
-    identity = {
-        "repository": "example/project",
-        "commit": "a" * 40,
-        "workflow_id": 6,
-        "head_branch": "develop",
-        "head_repository_id": 31,
-        "event": "push",
-    }
-    prior = "https://github.com/example/project/actions/runs/100"
-    current = "https://github.com/example/project/actions/runs/200"
-
-    def collect(url: str, *, metadata_only: bool = False) -> dict[str, Any]:
-        if url == prior:
-            assert metadata_only
-            return candidate if "missing" in candidate else {**identity, "run_number": 4, **candidate}
-        assert url == current and not metadata_only
-        return {**identity, "run_number": 5, "jobs": [{"job": "tests"}], **failure}
-
-    monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
-    unit = {"run_url": current, "first_outcome": "failure"}
-    _add_ci_failure_evidence(
-        {"week": {"first_pass": [{"stage": "ci", "units": [{"ci_success_url": prior, "first_outcome": "success"}, unit]}]}}
-    )
-    assert ("rerun_comparison_missing" in unit["ci_failure_evidence"]) is missing
-    assert "jobs" in unit["ci_failure_evidence"]

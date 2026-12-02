@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import os
@@ -10,9 +11,9 @@ import pathlib
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import run_skill_batch, weekly_schedule
+from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import frontmatter
+from agent_toolkit._atk.wi import frontmatter, submit, submit_startup
 from agent_toolkit._common import session_review
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
@@ -103,6 +104,34 @@ def test_codex_session_receives_goal_without_slash_command(
     sessions = _records(engine_env, "session")
     assert sessions[0]["argv"][:6] == ["codex", "exec", "--model", "gpt-5.6-sol", "-c", "model_reasoning_effort=low"]
     assert sessions[0]["argv"][-1].startswith('<atk-auto source="run-skill" kind="goal">')
+
+
+def test_run_skill_launches_codex_in_receipt_checkout_without_git_override(
+    engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_orchestrate_environment(monkeypatch, "codex:test-model/low")
+    receipt = tmp_path / "receipt"
+    receipt.mkdir()
+    root = submit_startup.checkout(receipt / "run.json")
+    code = run_skill.dispatch(
+        argparse.Namespace(
+            skill=submit.SKILL,
+            args="隔離した独立WI受付",
+            target_repo="github.com/example/test",
+            work_dir=str(root),
+            launch=submit._LAUNCH,  # pylint: disable=protected-access
+            timeout=60,
+            run_id="a" * 32,
+            resume=None,
+            lock_timeout=0,
+            log_path=None,
+        )
+    )
+    assert code == 0
+    [session] = _records(engine_env, "session")
+    assert pathlib.Path(session["cwd"]).resolve() == root.resolve()
+    assert "--skip-git-repo-check" not in session["argv"]
+    assert pathlib.Path(git_repository.git_output(root, "rev-parse", "--show-toplevel")).resolve() == root.resolve()
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
