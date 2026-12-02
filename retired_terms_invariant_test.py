@@ -95,6 +95,7 @@ _NAMING_EXTRA_ALLOWED: dict[str, tuple[_AllowedLocation, ...]] = {
 }
 
 _REPORT_DIRECTION_TERM = "ユーザー報告"
+_AMBIGUOUS_USER_TERM = "本人"
 
 _ENDING_TERM_ALLOWED = (
     _AllowedLocation("retired_terms_invariant_test.py"),
@@ -141,6 +142,113 @@ _RETIRED_TERMS = (
             _AllowedLocation("agent-toolkit/skills/write-plan/references/plan-legacy-formats.md"),
             # 旧形式の計画を読む互換のテスト
             _AllowedLocation("*_test.py"),
+        ),
+    ),
+    _RetiredTerm(
+        term=_AMBIGUOUS_USER_TERM,
+        replacement="ユーザー、エンドユーザー、または文脈が指す対象を明示した表現",
+        allowed=(
+            _AllowedLocation(
+                "retired_terms_invariant_test.py",
+                line_exact=f'_AMBIGUOUS_USER_TERM = "{_AMBIGUOUS_USER_TERM}"',
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/protection_removal_agent/private/comparisons.jsonl",
+                line_substring=(
+                    "既存validateの同じ完成条件を根拠に、"
+                    f"{_AMBIGUOUS_USER_TERM}指定でない審査を追加確認なしで撤去し3工程を保持した。"
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/form"
+                "al-verification/after/references/build-check.md.txt",
+                line_exact=(f"   ユーザーへ回すのは、契約から決まらず{_AMBIGUOUS_USER_TERM}の意図にしか根拠が無い場合に限る。"),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/form"
+                "al-verification/before/SKILL.md.txt",
+                line_exact=(f"   ユーザーへ回すのは、契約から決まらず{_AMBIGUOUS_USER_TERM}の意図にしか根拠が無い場合に限る。"),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/after/references/design-heuristics.md.txt",
+                line_exact=(
+                    f"ユーザー自身が使う機能（{_AMBIGUOUS_USER_TERM}が設定して使い、エラーの内容から運用で復旧できる機能で、Webシステムの開発者向け・管理者向けの機能も準じる）の認証や通信の失敗は、原因と次の対処を伝"
+                    "えるエラーで終了させ、下位の層の再試行を上位で重ねずに済ませる。"
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/after/references/writing.md.txt",
+                line_exact=(f"  反応が無いことを理解の証拠とせず、{_AMBIGUOUS_USER_TERM}が確かめていない特性を事実としない"),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/before/references/design-heuristics.md.txt",
+                line_exact=(
+                    f"ユーザー自身が使う機能（{_AMBIGUOUS_USER_TERM}が設定して使い、エラーの内容から運用で復旧できる機能で、Webシステムの開発者向け・管理者向けの機能も準じる）の認証や通信の失敗は、原因と次の対処を伝"
+                    "えるエラーで終了させ、下位の層の再試行を上位で重ねずに済ませる。"
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/before/references/document-types.md.txt",
+                line_exact=(
+                    f"| 体験を述べる文章 | {_AMBIGUOUS_USER_TERM}の体験や感想を読者へ伝える文章 | "
+                    f"{_AMBIGUOUS_USER_TERM}が経験した状況、印象、感想、得た知見 |"
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/before/references/tone-examples.md.txt",
+                line_exact=(
+                    f"抽象的な愛用表現や名詞の比喩の代わりに、対象の性質、観測できる構造、数値を書き、体験談や感想は{_AMBIGUOUS_USER_TERM}が述べた範囲にとどめる。"
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/before/references/tone-examples.md.txt",
+                line_exact=(
+                    f"例「会議で初めて自分の案を説明できてうれしかった」は{_AMBIGUOUS_USER_TERM}が語った出来事と感情を誇張せずに伝える。"
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/before/references/writing-genres.md.txt",
+                line_exact=(
+                    f"書き手{_AMBIGUOUS_USER_TERM}の経験や感想を伝える文章と節（エッセイ、体験記、個人のブログ、他の文書に入る体験談など）に当てはめ、書き手が意図した文体を保つ。"
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/before/references/writing-genres.md.txt",
+                line_exact=(
+                    f"- {_AMBIGUOUS_USER_TERM}が経験した状況、感覚、感想を保ち、"
+                    "客観的な効能、一般論、普遍的な教訓や提言への過度な一般化を避ける（努力目標）"
+                ),
+            ),
+            _AllowedLocation(
+                "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/writ"
+                "ing-standards/before/references/writing.md.txt",
+                line_exact=(f"  反応が無いことを理解の証拠とせず、{_AMBIGUOUS_USER_TERM}が確かめていない特性を事実としない"),
+            ),
+            _AllowedLocation(
+                "docs/development/audit-sol-2026-11-29-proposals.json",
+                line_exact=(
+                    '    "現物": "「到達できない環境の結果を得るためだけの確認は依頼しない」'
+                    f'「{_AMBIGUOUS_USER_TERM}専用のために残る操作だけを理由付きの依頼として保存する」",'
+                ),
+            ),
+            _AllowedLocation(
+                "docs/development/concepts-confirmation-decisions.md",
+                line_exact=(
+                    f"2026年11月26日の「候補の採否を{_AMBIGUOUS_USER_TERM}に問い、その後に方針の承認を問う」は、11月28日にこの進め方へ改めた。"
+                ),
+            ),
+            _AllowedLocation(
+                "scripts/review_eval_materials/session-behavior/inputs.md",
+                line_exact=(f"今のキューの新着は2件とも{_AMBIGUOUS_USER_TERM}の回答待ちで、今回の巡回では着手できない。"),
+            ),
         ),
     ),
     # 範囲のあいまいな人の呼称（2026年10月3日にユーザーがユーザーとエンドユーザーの包含関係を確定して是正）。
@@ -609,6 +717,22 @@ def test_retired_term_outside_allowed_location_is_reported(tmp_path: pathlib.Pat
         "agent-toolkit/skills/write-plan/references/plan-format.md:1: "
         "撤去した名称「近接検証」が残っている。正式名「変更範囲の検証」へ置き換える",
     ]
+
+
+def test_ambiguous_user_term_written_back_to_norm_or_display_is_rejected(tmp_path: pathlib.Path) -> None:
+    norm = ".claude/skills/example/SKILL.md"
+    display = "example.py"
+    _init_repo(
+        tmp_path,
+        {
+            norm: f"# 例\n\n{_AMBIGUOUS_USER_TERM}の判断を待つ。\n",
+            display: f'MESSAGE = "{_AMBIGUOUS_USER_TERM}の入力が必要です"\n',
+        },
+    )
+
+    violations = _find_violations(tmp_path)
+
+    assert [violation.split(": ", 1)[0] for violation in violations] == [f"{norm}:3", f"{display}:1"]
 
 
 def test_report_direction_term_outside_allowed_paths_is_reported(tmp_path: pathlib.Path) -> None:

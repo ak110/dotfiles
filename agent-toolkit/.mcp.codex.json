@@ -6,8 +6,7 @@
       "command": "uv",
       "args": [
         "run",
-        "--cache-dir",
-        "./.launch-uv-cache",
+        "--no-cache",
         "--no-config",
         "--no-project",
         "--python",

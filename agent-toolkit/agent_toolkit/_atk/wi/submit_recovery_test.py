@@ -29,7 +29,7 @@ def test_failed_recovery_waits_for_existing_questions_and_survives_lost_save_res
 ) -> None:
     questions = add.add_entries(
         notes,
-        messages=["# 本人固有の判断\n\n対象の利用範囲を確定する。"],
+        messages=["# ユーザー固有の判断\n\n対象の利用範囲を確定する。"],
         target_repo="github.com/example/product",
         source="agent",
         now=datetime.datetime.now(datetime.UTC),

@@ -25,6 +25,7 @@ from agent_toolkit._common import dotfiles_mode, process_tree, runtime_environme
 from agent_toolkit._git import command as git
 
 from pytools._internal import (
+    antigravity_plugin,
     claude_common,
     common,
     install_codex_plugins,
@@ -367,7 +368,7 @@ def _approved_scripts(registered: Path | None, installed: Sequence[Path]) -> set
     marketplace = Path("plugins", "cache", claude_common.MARKETPLACE_NAME, "agent-toolkit")
     homes = (claude_common.CLAUDE_HOME, install_codex_plugins.CODEX_HOME)
     caches = {(home / marketplace).resolve() for home in homes}
-    approved = {registered / "agent-toolkit" / _SCRIPT_RELATIVE} if registered is not None else set()
+    approved = set(_checkout_targets(registered))
     for script in installed:
         try:
             project = script.parents[1].resolve(strict=True)
@@ -379,14 +380,17 @@ def _approved_scripts(registered: Path | None, installed: Sequence[Path]) -> set
     return approved
 
 
+def _checkout_targets(checkout: Path | None) -> tuple[Path, ...]:
+    if checkout is None:
+        return ()
+    return tuple(checkout / name / _SCRIPT_RELATIVE for name in (antigravity_plugin.PLUGIN_DIRECTORY, "agent-toolkit"))
+
+
 def _targets() -> list[Path]:
-    """Claude CodeとCodexの実参照先を重複なく列挙する。"""
     installed = plugin_warmup.agent_toolkit_targets(
         _INSTALLED_PLUGINS_PATH,
         claude_relative=_SCRIPT_RELATIVE,
         codex_relative=_SCRIPT_RELATIVE,
         tag=_TAG,
     )
-    checkout = common.find_dotfiles_root()
-    worktree_target = checkout / "agent-toolkit" / _SCRIPT_RELATIVE if checkout is not None else None
-    return plugin_warmup.existing_targets([*installed, worktree_target], tag=_TAG)
+    return plugin_warmup.existing_targets([*installed, *_checkout_targets(common.find_dotfiles_root())], tag=_TAG)

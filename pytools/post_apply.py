@@ -224,6 +224,7 @@ _MISE = "mise セットアップ"
 _CODEX_CLI = "Codex CLI の導入と更新"
 _CLAUDE_CLI = "Claude Code CLI の導入と更新"
 _AGY_CLI = "Antigravity CLI の導入"
+_AGY_PLUGIN = "Antigravity plugin の生成と登録"
 _OPENCODE_CLI = "OpenCode CLI の導入"
 _GEMINI_SETTINGS = "Gemini 設定"
 _CLAUDE_PLUGIN = "Claude Code plugin のインストール"
@@ -286,13 +287,15 @@ DEFAULT_STEPS: list[_StepSpec] = [
         after=(_CODEX_CLAUDE_MCP, _CODEX_SNAPSHOT, _CODEX_LINKS, _CLEANUP),
         full_only=True,
     ),
-    _StepSpec(_AGENTS_WARMUP, warmup_agents_server.run, after=(_CLAUDE_PLUGIN, _CODEX_PLUGIN, _ATK_ACL), full_only=True),
+    _StepSpec(
+        _AGENTS_WARMUP, warmup_agents_server.run, after=(_CLAUDE_PLUGIN, _CODEX_PLUGIN, _AGY_PLUGIN, _ATK_ACL), full_only=True
+    ),
     _StepSpec(_LEGACY_CODEX_MCP, remove_legacy_codex_mcp_from_claude.run, after=(_CLAUDE_CLI, _CODEX_PLUGIN), full_only=True),
     # settings.json（plugin導入）と~/.claude.json（MCP移行）を読んでマージして書き戻す。
     _StepSpec("Claude 設定", update_claude_settings.run, after=(_CLAUDE_PLUGIN, _LEGACY_CODEX_MCP), full_only=True),
     _StepSpec(_GEMINI_SETTINGS, update_gemini_settings.run, full_only=True),
     _StepSpec(
-        "Antigravity plugin の生成と登録",
+        _AGY_PLUGIN,
         antigravity_plugin.run,
         after=(_AGY_CLI, _CODEX_SNAPSHOT, _GEMINI_SETTINGS),
         full_only=True,

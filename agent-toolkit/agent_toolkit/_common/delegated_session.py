@@ -67,10 +67,10 @@ def owner_session_id(environ: Mapping[str, str]) -> str | None:
     return environ.get(OWNER_SESSION_ENV) or None
 
 
-CURRENT_CONVERSATION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
-"""ホストが実行中の会話へ設定する識別子の環境変数名。Claude Codeを先に読む。
+CURRENT_CONVERSATION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")
+"""ホストが実行中の会話へ設定する識別子の環境変数名。  pyfltr: allow-comment
 
-Codexはシェルへ`CODEX_THREAD_ID`を渡すが、Codex CLIが直接起動するMCPサーバーには渡さない。
+CodexとAntigravityはシェルに会話IDを渡すが、CLIが直接起動するMCPサーバーには渡さない。
 """
 
 

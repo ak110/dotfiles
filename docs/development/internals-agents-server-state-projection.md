@@ -40,7 +40,9 @@ CLIはhubの応答を待たずに原本を回収でき、転送元は応答後�
 子環境へ伝達するルートセッション識別子には、Managerが保持する`StatusFileWriter.root_session_id`を使用する。
 環境変数にownerが存在せずManagerが自動生成したルート識別子であっても、Codex App Serverの子環境、thread開始・再開時のMCP環境とhosts索引、Claude SDKの新規・再開環境、およびAntigravityの子環境に対して共通の入力として渡される。
 各バックエンドはこの入力情報に基づいて通知先の所有者を決定する。
-Antigravity環境ではルート識別子の伝達のみを保証しており、固有の通知元識別子の解決や通知の成功可否は個別の課題として扱う。
+Antigravityの委譲先へは書き込み主体の識別子も渡し、初期化イベントで得た実会話IDを`hosts`索引へ登録する。
+実会話IDを持たないMCPと、`ANTIGRAVITY_CONVERSATION_ID`を持つシェルは、同じ書き込み主体へ到達する。
+シェルの通知は書き込み主体の識別子ではなく実会話IDで保存し、委譲元が待つ子sessionへ対応付ける。
 計画の所有記録やUWIの投入元を解決するルールは本伝達の契約とは異なり、Managerが生成したプロセス専用のルート（`mcp-`で始まる識別子）は特定の会話を表すものではないため、所有会話や投入元の記録対象から除外される。
 この判定ロジックは`agent-toolkit/agent_toolkit/_plan/owner_records.py`の`resolve_conversation_session_id`が管理している。
 CodexのPostToolUseフックは、所有セッション識別子が存在する一方で環境変数から書き込み主体を解決できない場合、入力JSONに含まれる検証済みの現在セッション識別子を`AGENT_TOOLKIT_STATUS_HOST_SESSION`相当の値として補完する。
@@ -76,7 +78,9 @@ PostToolUseフックは、レスポンス内に`root_session_id`が含まれて�
 `atk agents list`および`atk agents wait`は、索引または現在のセッション識別子自身の状態ディレクトリを参照して、ルートセッションとの対応関係を確認する。
 対応が確認できず対象セッションが0件の場合は、CLIが特定したルート識別子を提示し、MCPの`list`を1回実行してから同じCLIを再実行するよう復旧手順を案内する。
 対応関係の確認が完了している状態での0件は、通常の空状態として処理する。
-索引のキーとなる現在のセッション識別子は、所有者セッションがあればその値、無ければ`_common/delegated_session.py`の`current_conversation_session_id`（`CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`の順）とする。
+所有者セッションがあればその識別子を索引のキーにする。
+なければ`_common/delegated_session.py`の`current_conversation_session_id`で実会話IDを求める。
+参照順は`CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID`とする。
 ownerを持たないCodex最上位の会話は、索引が確認済みのrootを指す場合に、その`root.json`を待機対象として読む。
 MCPが要求から会話を識別した場合は会話IDのroot、識別できない場合はプロセスごとのrootを使う。
 索引が無い場合の`atk agents wait`は、MCPの`list`応答の`root_session_id`を`--root-session-id`へ渡す回復操作を案内する。

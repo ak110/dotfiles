@@ -545,7 +545,7 @@ async def _disconnect(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -
     await coordinator.disconnect("conn-1")
 
 
-_DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
+DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch], Awaitable[None]]] = {
     "service_coordinator.ServiceCoordinator.publish": _publish,
     "service_coordinator.ServiceCoordinator._commit": _commit,
     "service_coordinator.ServiceCoordinator._deferred": _deferred,
@@ -565,52 +565,13 @@ _DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch]
 }
 
 
-@pytest.mark.parametrize("caller", sorted(_DENIED_GENERATION_SCENES))
+@pytest.mark.parametrize("caller", sorted(DENIED_GENERATION_SCENES))
 @pytest.mark.asyncio
 async def test_callers_treat_denied_query_of_reused_pid_as_exited_generation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caller: str
 ) -> None:
     _deny_reused_pid(monkeypatch)
-    await _DENIED_GENERATION_SCENES[caller](tmp_path, monkeypatch)
-
-
-class _LivenessCalls(ast.NodeVisitor):
-    def __init__(self, module: str) -> None:
-        self.scope = [module]
-        self.found: set[str] = set()
-
-    def _enter(self, node: ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) -> None:
-        self.scope.append(node.name)
-        self.generic_visit(node)
-        self.scope.pop()
-
-    visit_ClassDef = visit_FunctionDef = visit_AsyncFunctionDef = _enter
-
-    def visit_Call(self, node: ast.Call) -> None:
-        function = node.func
-        if (
-            isinstance(function, ast.Attribute)
-            and isinstance(function.value, ast.Name)
-            and function.value.id == "service_transport"
-            and function.attr in {"process_alive", "process_identity"}
-            and not (function.attr == "process_identity" and ast.unparse(node.args[0]) == "os.getpid()")
-        ):
-            self.found.add(".".join(self.scope))
-        self.generic_visit(node)
-
-
-@pytest.mark.cpu_limit(
-    1.5,
-    reason="同じパッケージの全モジュールを構文解析して呼び出し元を集める（ローカル実測0.70秒、CI実測0.58秒）。",
-)
-def test_denied_generation_scenes_cover_every_liveness_caller() -> None:
-    found: set[str] = set()
-    for path in sorted(pathlib.Path(service_transport.__file__).parent.glob("*.py")):
-        if not path.name.endswith("_test.py"):
-            visitor = _LivenessCalls(path.stem)
-            visitor.visit(ast.parse(path.read_text(encoding="utf-8")))
-            found |= visitor.found
-    assert found == set(_DENIED_GENERATION_SCENES)
+    await DENIED_GENERATION_SCENES[caller](tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize(

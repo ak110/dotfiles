@@ -43,7 +43,7 @@ Stopの登録は共通ハンドラー1件とする。
 
 ## 完了報告の後の自動終了の要求
 
-本人が明示の起動で`add-awi-by-user`・`implement`・`process-user-comments`を名指しした会話を、`completion_exit_gate.py`の対象とする。
+ユーザーが明示の起動で`add-awi-by-user`・`implement`・`process-user-comments`を名指しした会話を、`completion_exit_gate.py`の対象とする。
 同じターンに`send_to_user`の`kind: "completion"`の送達が成功したのに`atk agents-exit-session --after-completion`を呼ばずに終えるStopを遮断し、呼び出しを求める。
 呼び出しの手順は完了報告の手順書にだけあり、手順書を読まずに報告を送った会話では呼ばれなかった（2026年11月26日から30日の`add-awi-by-user`の19会話中15会話）。
 案内だけでは無視された時に呼ばれないまま残るため遮断とし、終了するかの判定は呼ばれたコマンドとターン終了時の判定に任せる。

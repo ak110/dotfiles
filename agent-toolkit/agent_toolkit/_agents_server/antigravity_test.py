@@ -9,10 +9,11 @@ import sys
 from typing import Any
 
 import pytest
+from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import antigravity, launch_prompts, mcp_tools, session_errors
+from agent_toolkit._agents_server import antigravity, launch_prompts, mcp_tools, service_context, session_errors, shared_roots
 from agent_toolkit._agents_server import state as shared_state
-from agent_toolkit._common import mcp_environment, session_registry, state_paths
+from agent_toolkit._common import mcp_environment, runtime_environment, session_registry, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
 
 _FAKE_AGY = """#!{python}
@@ -47,12 +48,17 @@ async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytes
         with pytest.raises(session_errors.DelegateBackendError, match="環境観測完了"):
             await backend.start("環境確認", str(tmp_path))
         forbidden = mcp_environment._NON_INHERITABLE_NAMES - {  # pylint: disable=protected-access
+            "ai_agent",
             "agent_toolkit_owner_session",
             "agent_toolkit_delegated_session",
+            "agent_toolkit_status_host_session",
         }
         assert not forbidden.intersection(name.casefold() for name in captured)
         assert captured["AGENT_TOOLKIT_OWNER_SESSION"] == "selected-owner"
         assert captured["AGENT_TOOLKIT_DELEGATED_SESSION"] == "1"
+        assert captured["AI_AGENT"] == "1"
+        assert captured["AGENT_TOOLKIT_STATUS_HOST_SESSION"] != "source-context"
+        assert "ANTIGRAVITY_CONVERSATION_ID" not in captured
 
 
 def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
@@ -469,7 +475,7 @@ def test_model_output_step_is_observed_and_notified(tmp_path: pathlib.Path, monk
     assert after_output
 
 
-def test_start_and_reply_use_manager_root(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_start_reply_and_resume_share_writer(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _install_fake_agy(tmp_path, monkeypatch)
     captured = tmp_path / "roots.jsonl"
     fake.write_text(
@@ -477,11 +483,13 @@ def test_start_and_reply_use_manager_root(tmp_path: pathlib.Path, monkeypatch: p
             "import sys\n",
             f'import sys\nimport os\nif sys.argv[1:] != ["--version"]:\n'
             f'    with open({str(captured)!r}, "a", encoding="utf-8") as stream:\n'
-            '        stream.write(json.dumps(os.environ.get("AGENT_TOOLKIT_OWNER_SESSION")) + "\\n")\n',
+            '        stream.write(json.dumps([os.environ["AGENT_TOOLKIT_OWNER_SESSION"],'
+            ' os.environ.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")]) + "\\n")\n',
         ),
         encoding="utf-8",
     )
     monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "other-root")
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
 
     async def scenario() -> None:
         async with antigravity.AntigravityManager(root_session_id="manager-root") as manager:
@@ -491,9 +499,53 @@ def test_start_and_reply_use_manager_root(tmp_path: pathlib.Path, monkeypatch: p
             await manager.send_message(session, "続行")
             while not session.terminal:
                 await asyncio.sleep(0.02)
+        async with antigravity.AntigravityManager(root_session_id="manager-root") as replacement:
+            resumed = await replacement.resume(session.session_id, "再開", str(tmp_path), turn_seq=session.turn_seq)
+            while not resumed.terminal:
+                await asyncio.sleep(0.02)
 
     asyncio.run(scenario())
-    assert [json.loads(line) for line in captured.read_text(encoding="utf-8").splitlines()] == ["manager-root", "manager-root"]
+    observations = [json.loads(line) for line in captured.read_text(encoding="utf-8").splitlines()]
+    writer = observations[0][1]
+    assert isinstance(writer, str) and writer not in {"manager-root", "conv-1"}
+    assert observations == [["manager-root", writer]] * 3
+    shell = {
+        "AGENT_TOOLKIT_OWNER_SESSION": "manager-root",
+        "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+        "AGENT_TOOLKIT_STATUS_HOST_SESSION": writer,
+        "ANTIGRAVITY_CONVERSATION_ID": "conv-1",
+    }
+    assert shared_roots.resolve_status_owner_identity(shell, tmp_path) == shared_roots.StatusFileIdentity(
+        "manager-root", f"{writer}.json", writer
+    )
+
+
+@pytest.mark.parametrize("shell_first", [False, True])
+@pytest.mark.asyncio
+async def test_agy_mcp_and_shell_share_service_scope(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, shell_first: bool
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    mcp_env = {
+        "AGENT_TOOLKIT_OWNER_SESSION": "manager-root",
+        "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+        "AGENT_TOOLKIT_STATUS_HOST_SESSION": "writer",
+    }
+    shell = dict(mcp_env, ANTIGRAVITY_CONVERSATION_ID="conv")
+    shared_roots.write_host_alias("manager-root", "writer", "conv", tmp_path)
+    identity = shared_roots.StatusFileIdentity("manager-root", "writer.json", "writer")
+    for env in (mcp_env, shell):
+        assert shared_roots.resolve_status_owner_identity(env, tmp_path) == identity
+    params = CallToolRequestParams(name="list")
+    async with service_context.ServiceManagers(state_root=tmp_path) as managers:
+        first, second = (shell, mcp_env) if shell_first else (mcp_env, shell)
+        with runtime_environment.bind(runtime_environment.CallerContext(first, tmp_path)):
+            async with managers.scope(params) as original:
+                assert original.launcher_session_id() == "conv"
+        with runtime_environment.bind(runtime_environment.CallerContext(second, tmp_path)):
+            async with managers.scope(params) as repeat:
+                assert repeat is original
+        assert list(managers.conversations) == ["writer"]
 
 
 @pytest.mark.parametrize("launch_kind", ["delegate", "shell", "write"])

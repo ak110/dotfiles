@@ -222,7 +222,7 @@ export function register(on: On): void {
         $.ui.invalidate("ui.render");
         const target = state.effortTarget;
         try {
-          // modの子プロセスにはBash用の会話IDが付かないため、実会話APIのIDをCLIの本人確認へ渡す。
+          // modの子プロセスにはBash用の会話IDが付かないため、実会話APIのIDを、呼び出し元の判定のためにCLIへ渡す。
           const result = await $.process.run(pluginLaunchCommand($.plugin.root, "agent_toolkit/atk.py", ["agents", "effort", direction, target]), { timeoutMs: 35_000, env: { CLAUDE_CODE_SESSION_ID: await $.session.id() } });
           if (result.isStdoutTruncated || result.isStderrTruncated) throw new Error("effort応答が切り詰められた。再送せず現在値を確認せよ。");
           let value: Record<string, unknown>;

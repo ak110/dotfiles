@@ -107,6 +107,15 @@ def test_cli_turn_child_receives_caller_project_environment(
     assert {key: env.get(key) for key in _OBSERVED} == {"UV_PROJECT_ENVIRONMENT": user, **dict.fromkeys(_OBSERVED[1:])}
 
 
+@pytest.mark.parametrize("parent", [None, "claude"])
+def test_cli_turn_marks_child_as_agent(monkeypatch: pytest.MonkeyPatch, parent: str | None) -> None:
+    if parent is None:
+        monkeypatch.delenv("AI_AGENT", raising=False)
+    else:
+        monkeypatch.setenv("AI_AGENT", parent)
+    assert cli_turn._child_env(None)["AI_AGENT"] == "1"  # pylint: disable=protected-access
+
+
 @pytest.mark.parametrize("bound", [True, False], ids=["caller-context", "process-environment"])
 @pytest.mark.parametrize("user", [None, "/caller/project-env"], ids=["user-unset", "user-set"])
 @pytest.mark.asyncio

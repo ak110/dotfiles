@@ -12,12 +12,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import plugin_environment
-
 from pytools._internal import common, post_apply_outcome
 
-# 新しい版の依存環境を初めて作る場合を含め、post-applyのウォームアップと同じ上限で待つ。  # pyfltr: allow-comment
-LAUNCH_PREPARE_TIMEOUT = 660.0
 TRUST_NOTICE = post_apply_outcome.PostApplyNotice(
     message=(
         "Codexの入力欄で`/hooks`を実行し、agent-toolkitの未信頼・変更済みフックの定義を確認して信頼してください。"
@@ -33,11 +29,8 @@ _HASH = r"sha256:[0-9a-f]{64}"
 _HOOKS = Path("hooks", "hooks.codex.json")
 
 
-def bundle_hash(source: Path, *, excluded: frozenset[str] = frozenset()) -> str | None:
-    """Codex 0.171のplugin_fingerprint.rsと同じ形式で計算する。 pyfltr: allow-comment
-
-    `excluded`は直下の名前を計算から外す。Codexと同じ値を求める時は空にし、内容の比較だけに使う。
-    """
+def bundle_hash(source: Path) -> str | None:
+    """Codex 0.171のplugin_fingerprint.rsと同じ形式で計算する。 pyfltr: allow-comment"""
     if not (source / _HOOKS).is_file():
         return None
     digest = hashlib.sha256(b"codex-plugin-bundle-v1")
@@ -46,8 +39,6 @@ def bundle_hash(source: Path, *, excluded: frozenset[str] = frozenset()) -> str 
         while pending:
             path = pending.pop()
             if path.name in {"__pycache__", ".venv"} or path.name.endswith((".pyc", ".egg-info")):
-                continue
-            if path.parent == source and path.name in excluded:
                 continue
             relative = os.fsencode(str(path.relative_to(source))) if path != source else b""
             digest.update(len(relative).to_bytes(8, "little"))
@@ -224,37 +215,7 @@ def notice_required(result: dict[str, Any] | None, plugin_id: str) -> bool:
 
 
 def installed_bundle(source: Path | None, cache: Path) -> str | None:
-    """配布元と同じ内容の導入済み実体について、Codexがhookの信頼に照合する内容ハッシュを返す。 pyfltr: allow-comment
-
-    hookとMCPの起動は外側のuvの専用キャッシュ（`LAUNCH_UV_CACHE`）を配布rootの直下に作り、
-    Codexはそれも内容ハッシュへ含める。信頼した後の最初の起動でキャッシュが作られると、hookは変更済みとなり動かない。
-    そのため信頼の前にキャッシュを作り、キャッシュを除いた内容が配布元と一致する時だけ、キャッシュを含む値を返す。
-    """
     if source is None or not cache.is_dir():
         return None
-    excluded = frozenset({plugin_environment.LAUNCH_UV_CACHE})
-    expected = bundle_hash(source, excluded=excluded)
-    if expected is None or bundle_hash(cache, excluded=excluded) != expected:
-        return None
-    prepare_launch_cache(cache)
-    return bundle_hash(cache)
-
-
-def prepare_launch_cache(cache: Path) -> None:
-    """hookと同じ起動部分で配布rootの専用キャッシュを作る。 pyfltr: allow-comment
-
-    uvの`python -c`だけではhookの起動が作るキャッシュの項目と一致しない。
-    post-applyはdotfilesの仮想環境の中で動くため、継承した`VIRTUAL_ENV`を外し、hookの起動と同じインタープリターの情報を置く。
-    """
-    launcher = cache / "scripts" / "launch.py"
-    uv = common.resolve_uv_path()
-    if uv is None or not launcher.is_file():
-        return
-    _uv, *arguments = plugin_environment.launch_uv_arguments(cache)
-    common.run_subprocess(
-        [str(uv), *arguments, str(launcher), "--prepare", "agent_toolkit/atk.py"],
-        timeout=LAUNCH_PREPARE_TIMEOUT,
-        tag="uv",
-        cwd=Path(cache.anchor),
-        env_overrides={"VIRTUAL_ENV": ""},
-    )
+    expected = bundle_hash(source)
+    return expected if expected is not None and bundle_hash(cache) == expected else None

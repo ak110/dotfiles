@@ -8,7 +8,8 @@
 ## Codexのagents_server起動
 
 1. `agents_server`の`start`はネイティブの委譲とは別の仕組みで、モデルの指定はモデル設定の資料（`agent-toolkit:delegate/references/model-settings.md`）の「工程別モデル設定」に従う。
-2. `engine=claude`の指定は`spawn_agent`へ置き換えず、`agents_server`から起動し、候補列を渡す場合は手順1の資料に従って上書きの区分と根拠を付ける。
+2. `engine=claude`の指定は`spawn_agent`へ置き換えず、`agents_server`から起動する。
+   候補列を渡す条件と入力は手順1の資料に従う。
    指定のengineを実行する手段が無い時は、未完了として返すか、続行できない理由を報告する。
 3. 起動の入力（通常の起動の`whole_contract_path`を含む）と依頼文は、`agent-toolkit:delegate/references/delegation-launch.md`「送信」に従う。
    起動後のturnが可用性のエラーで終わった時は、継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）の引き継ぎ起動に従う。

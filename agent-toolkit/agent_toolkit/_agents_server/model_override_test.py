@@ -1,18 +1,14 @@
 from __future__ import annotations
 
 import datetime
-import json
 import pathlib
-from typing import Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import backends, launch_requests, mcp_tools, session_handoff
-from agent_toolkit._atk.wi import repo
-from agent_toolkit._atk.wi.uwi_body import ANSWER_MARKER
-from agent_toolkit._common import state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
 from agent_toolkit._testing.agents_server_support import (
     _complete,
@@ -23,358 +19,45 @@ from agent_toolkit._testing.agents_server_support import (
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 _MODEL = "codex:explicit/high"
-_OWNER = "trusted-session"
-_PROOF = f"session:{_OWNER}:1"
-_WI = "20261126-224649-001.md"
-_REPO = "github.com/example/project"
-
-
-def _lane_inputs(root: pathlib.Path, *wis: str) -> dict[str, str]:
-    params = _observed_input_params("exec.subagent.md", root)
-    selection = root / "selection.yaml"
-    rows = [{"WI": wi, "レーン": params["レーン識別子"]} for wi in wis]
-    selection.write_text(json.dumps({"選定": rows}, ensure_ascii=False), encoding="utf-8")
-    return {**params, "選定結果の出力先ファイル": str(selection)}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["ok", "other-wi", "selection-model", "other-parent", "cancelled"])
-async def test_lane_routes_only_verified_wi_to_the_implementation_model(tmp_path, monkeypatch, case):
-    requested = "codex:astra/high"
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:explicit/medium")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
-    monkeypatch.setattr(repo, "resolve_repo_id_or_raise", lambda *_args, **_kwargs: _REPO)
-    other = "20261126-224649-002.md"
-    target = other if case == "other-wi" else _WI
-    entry = tmp_path / "notes" / "2026" / "11" / target
-    entry.parent.mkdir(parents=True)
-    model_comment = "取消" if case == "cancelled" else requested
-    entry.write_text(
-        f"---\nstate: processing\ntarget_repo: {_REPO}\ntype: awi\n---\n\n## ユーザーコメント\n\n実装担当: {model_comment}\n",
-        encoding="utf-8",
-    )
-    params = _lane_inputs(tmp_path, _WI, other)
-    lane = params["レーン識別子"]
-    selection = pathlib.Path(params["選定結果の出力先ファイル"])
-    selection.write_text(
-        json.dumps(
-            {
-                "選定": [
-                    {
-                        "WI": _WI,
-                        "レーン": lane,
-                        "担当モデル": {"実装担当": "codex:explicit/high" if case == "selection-model" else requested},
-                    },
-                    {"WI": other, "レーン": "lane-02", "担当モデル": {"実装担当": requested}},
-                ],
-            },
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-    registered = state_paths.state_dir() / "lanes" / "scope" / f"{lane}.json"
-    registered.parent.mkdir(parents=True)
-    registered.write_text(
-        json.dumps(
-            {"lane": lane, "base_branch": params["統合先branch"], "worktree": str(tmp_path), "selection_file": str(selection)}
-        ),
-        encoding="utf-8",
-    )
-    params["所有登録"] = str(registered)
+@pytest.mark.parametrize("route", ["task", "delegate", "explore"])
+async def test_public_start_accepts_user_override_without_conversation_or_wi(tmp_path, monkeypatch, route):
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
+    setup: dict[str, object] = {"cwd": str(tmp_path), "model_type": _MODEL, "model_override": "user_instruction"}
+    if route == "task":
+        setup.update(subagent_md_path="exec", extra_params=_observed_input_params("exec.subagent.md", tmp_path))
+    else:
+        setup.update(mode=route, prompt="このレビューだけ指定のモデルを使う")
     async with _manager_with_fake("codex") as (manager, backend):
-        context = _record(monkeypatch, manager, tmp_path / "human.jsonl")
-        monkeypatch.setattr(manager, "launcher_session_id", lambda: context.return_value["launcher_session_id"])
-        monkeypatch.setattr(session_handoff, "prepare_prompt", lambda original: original.prompt)
-        catalog = await backend.list_models()
-        monkeypatch.setattr(launch_requests.codex_models, "list_models", lambda: catalog)
-        parent = await mcp_tools.start(cwd=str(tmp_path), subagent_md_path="exec", label="lane", extra_params=params)
-        parent_state = manager.sessions[parent["session_id"]]
-        parent_state.publish_registry = True
-        if case == "other-parent":
-            parent_state.task_role = "exec-review.subagent.md"
-        await parent_state.publish_registration_async()
-        context.return_value["launcher_session_id"] = parent_state.session_id
-        start = {
-            "cwd": str(tmp_path),
-            "subagent_md_path": "exec",
-            "label": "実装の担当名",
-            "extra_params": {
-                "担当種別": "実装担当",
-                "対象WI": target,
-                "実装範囲": "指定ファイルを改稿する",
-                "書込担当一覧": json.dumps([parent_state.session_id]),
-                "引き継ぎ記録先": str(tmp_path / "implementation.md"),
-            },
-            "model_type": requested,
-            "model_override": "user_instruction",
-            "model_override_evidence": f"wi:{target}",
-        }
-        if case != "ok":
-            with pytest.raises(ToolError, match="起動していない"):
-                await mcp_tools.mcp.call_tool("start", start)
-            assert backend.start_calls == [("explicit", "medium", "delegate")]
-            return
-
-        child = await mcp_tools.start(**start)
-        assert backend.start_calls == [("explicit", "medium", "delegate"), ("gpt-6-astra", "high", "delegate")]
-        child_state = manager.sessions[child["session_id"]]
-        _complete(child_state)
-        override = {key: start[key] for key in ("model_type", "model_override", "model_override_evidence")}
-        successor = await mcp_tools.start(handoff_from=child_state.session_id, **override)
-        assert backend.start_calls[-1] == ("gpt-6-astra", "high", "delegate")
-        successor_state = manager.sessions[successor["session_id"]]
-        _complete(successor_state)
-        await mcp_tools.mcp.call_tool("send_message", {"session_id": successor_state.session_id, "prompt": "検証を続ける"})
-
-
-def _human(text: str) -> dict[str, Any]:
-    return {"type": "user", "origin": {"kind": "human"}, "message": {"content": text}}
-
-
-def _queued_image(text: str, *, origin: str | None = "human", image_text: str = "") -> dict[str, Any]:
-    attachment: dict[str, Any] = {
-        "type": "queued_command",
-        "prompt": [
-            {"type": "text", "text": text[:5]},
-            {"type": "image", "source": {"data": "aW1hZ2U="}, "text": image_text},
-            {"type": "text", "text": text[5:]},
-        ],
-    }
-    if origin is not None:
-        attachment["origin"] = {"kind": origin}
-    return {"type": "attachment", "attachment": attachment}
-
-
-def _record(monkeypatch: pytest.MonkeyPatch, manager: Any, path: pathlib.Path, *, engine: str = "claude") -> Mock:
-    context = Mock(
-        return_value={
-            "status": "resolved",
-            "launcher_session_id": _OWNER,
-            "record_engine": engine,
-            "record_path": str(path),
-        },
-    )
-    monkeypatch.setattr(manager, "launcher_record_context", context)
-    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
-    return context
-
-
-def _save(path: pathlib.Path, *records: dict[str, Any]) -> None:
-    path.write_text("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8")
-
-
-async def _instruction(inputs: dict[str, Any]) -> str:
-    with pytest.raises(ToolError, match="委譲先は起動していない") as rejected:
-        await mcp_tools.mcp.call_tool("start", inputs)
-    return "モデル指定: " + str(rejected.value).rsplit("モデル指定: ", 1)[-1]
-
-
-@pytest.mark.parametrize(
-    "invalid",
-    [
-        "implicit",
-        "negative",
-        "mention",
-        "other-session",
-        "other-target",
-        "agent-summary",
-        "expanded",
-        "cancelled",
-        "cancelled-by-image-caption",
-        "queued-peer",
-        "queued-originless",
-        "queued-image-metadata",
-    ],
-)
-@pytest.mark.asyncio
-async def test_user_override_refuses_nonmatching_evidence(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, invalid: str
-) -> None:
-    record = tmp_path / "session.jsonl"
-    inputs: dict[str, Any] = {
-        "cwd": str(tmp_path),
-        "mode": "delegate",
-        "prompt": "画面の品質を判定する",
-        "model_type": _MODEL,
-        "model_override": "user_instruction",
-        "model_override_evidence": _PROOF,
-    }
-    async with _manager_with_fake("codex") as (manager, backend):
-        _record(monkeypatch, manager, record)
-        approved = await _instruction(inputs)
-        entries = [_human(approved)]
-        if invalid == "implicit":
-            entries = [_human("作り手と異なるモデルで画面を判定する")]
-        elif invalid == "negative":
-            entries = [_human(approved + " は使わない")]
-        elif invalid == "mention":
-            entries = [_human("候補例: " + approved)]
-        elif invalid == "other-session":
-            inputs["model_override_evidence"] = "session:another-session:1"
-        elif invalid == "other-target":
-            inputs["prompt"] = "設定ファイルを調べる"
-        elif invalid == "agent-summary":
-            entries = [{"type": "assistant", "message": {"content": approved}}]
-        elif invalid == "expanded":
-            inputs["model_type"] += ",codex:unapproved/high"
-        elif invalid == "cancelled":
-            entries.append(_human("やはり上書きは取り消して、設定を使う。"))
-        elif invalid == "cancelled-by-image-caption":
-            entries.append(_queued_image("やはり上書きは取り消して、設定を使う。"))
-        elif invalid == "queued-peer":
-            entries = [_queued_image(approved, origin="peer")]
-        elif invalid == "queued-originless":
-            entries = [_queued_image(approved, origin=None)]
-        elif invalid == "queued-image-metadata":
-            entries = [_queued_image("", image_text=approved)]
-        _save(record, *entries)
-        with pytest.raises(ToolError, match="役割起動ではmodel_typeを省き、自由本文では目的に合う工程名"):
-            await mcp_tools.mcp.call_tool("start", inputs)
-        assert not backend.start_calls
-
-
-@pytest.mark.parametrize("kind", ["session", "queued-image", "codex", "wi", "answer", "plain"])
-@pytest.mark.asyncio
-async def test_public_start_accepts_scoped_human_selection(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, kind: str
-) -> None:
-    record = tmp_path / "session.jsonl"
-    inputs: dict[str, Any] = {
-        "cwd": str(tmp_path),
-        "mode": "explore",
-        "prompt": "指定した対象を処理する",
-        "label": pathlib.Path(_WI).stem,
-        "model_type": _MODEL,
-        "model_override": "user_instruction",
-        "model_override_evidence": _PROOF,
-    }
-    if kind == "wi":
-        inputs.pop("prompt")
-        inputs.update(mode="task", subagent_md_path="exec", extra_params=_lane_inputs(tmp_path, _WI))
-    async with _manager_with_fake("codex") as (manager, backend):
-        _record(monkeypatch, manager, record, engine="codex" if kind == "codex" else "claude")
-        approved = await _instruction(inputs)
-        if kind in {"session", "plain"}:
-            if kind == "plain":
-                approved = f"{tmp_path}で{inputs['mode']}の「{inputs['prompt']}」は{_MODEL}で。"
-            _save(record, _human(approved))
-        elif kind == "queued-image":
-            _save(
-                record,
-                _human("前の指示"),
-                _queued_image(approved, image_text="別のモデルを使って"),
-                _queued_image("機械入力", origin="peer"),
-            )
-            inputs["model_override_evidence"] = f"session:{_OWNER}:2"
-        elif kind == "codex":
-            _save(record, {"type": "event_msg", "payload": {"type": "user_message", "message": approved}})
-        else:
-            notes = tmp_path / "notes"
-            entry = notes / "2026" / "11" / _WI
-            entry.parent.mkdir(parents=True)
-            monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-            monkeypatch.setattr(repo, "resolve_repo_id_or_raise", lambda *_args, **_kwargs: _REPO)
-            inputs["model_override_evidence"] = f"{kind}:{_WI}"
-            if kind == "wi":
-                content = "type: awi\n"
-                body = f"## ユーザーコメント\n\n{approved}\n"
-            else:
-                content = f"type: uwi\nsubmitter_session: {_OWNER}\n"
-                body = f"## 質問\n\n{approved}\n\n## 回答\n{ANSWER_MARKER}\n{approved}\n"
-            entry.write_text(f"---\nstate: processing\ntarget_repo: {_REPO}\n{content}---\n\n{body}", encoding="utf-8")
-        await mcp_tools.mcp.call_tool("start", inputs)
-        launch_kind = "delegate" if kind == "wi" else "explore"
-        assert backend.start_calls == [("explicit", "high", launch_kind)]
-
-
-@pytest.mark.asyncio
-async def test_same_config_copied_as_candidates_is_not_authorization(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", _MODEL)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:reviewed/medium")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_FAST_MODEL", "codex:reviewed-fast/low")
-    record = tmp_path / "session.jsonl"
-    _save(record, _human("実装はexecuteを使う。"))
-    inputs: dict[str, Any] = {"cwd": str(tmp_path), "mode": "delegate", "prompt": "この変更を担当する"}
-    async with _manager_with_fake("codex") as (manager, backend):
-        context = _record(monkeypatch, manager, record)
-        with pytest.raises(ToolError, match="委譲先は起動していない"):
-            await mcp_tools.mcp.call_tool(
-                "start",
-                {**inputs, "model_type": _MODEL, "model_override": "user_instruction", "model_override_evidence": _PROOF},
-            )
-        assert not backend.start_calls
-        context.reset_mock()
-        for phase in ("execute", "review", "review_fast"):
-            await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": phase})
-        context.assert_not_called()
-        assert backend.start_calls == [
-            ("explicit", "high", "delegate"),
-            ("reviewed", "medium", "delegate"),
-            ("reviewed-fast", "low", "delegate"),
-        ]
-
-
-@pytest.mark.asyncio
-async def test_handoff_override_is_bound_to_successor_before_release(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    record = tmp_path / "session.jsonl"
-    inputs: dict[str, Any] = {
-        "cwd": str(tmp_path),
-        "mode": "explore",
-        "prompt": "調査する",
-        "model_type": _MODEL,
-        "model_override": "user_instruction",
-        "model_override_evidence": _PROOF,
-    }
-    async with _manager_with_fake("codex") as (manager, backend):
-        _record(monkeypatch, manager, record)
-        approved = await _instruction(inputs)
-        _save(record, _human(approved))
-        original = await mcp_tools.start(**inputs)
-        child = manager.sessions[original["session_id"]]
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        first = await mcp_tools.mcp.call_tool("start", setup)
+        assert isinstance(first, CallToolResult) and first.structured_content is not None
+        child = manager.sessions[first.structured_content["session_id"]]
         _complete(child, message="残作業")
-        release = AsyncMock(wraps=backend.release_session)
-        monkeypatch.setattr(backend, "release_session", release)
-        with pytest.raises(ToolError, match="委譲先は起動していない"):
-            await mcp_tools.mcp.call_tool("start", {"handoff_from": child.session_id})
-        with pytest.raises(ToolError, match="委譲先は起動していない"):
-            await mcp_tools.mcp.call_tool(
-                "start",
-                {
-                    "handoff_from": child.session_id,
-                    "model_type": _MODEL,
-                    "model_override": "user_instruction",
-                    "model_override_evidence": _PROOF,
-                },
-            )
-        release.assert_not_awaited()
-        assert backend.start_calls == [("explicit", "high", "explore")]
+        await launch_requests.reject_stale_role_reply(child)
+        second = await mcp_tools.mcp.call_tool("start", {"handoff_from": child.session_id})
+        assert isinstance(second, CallToolResult) and second.structured_content is not None
+        successor = manager.sessions[second.structured_content["session_id"]]
+        assert successor.model == "explicit"
+        assert successor.model_override_record is not None
+        kind = "delegate" if route == "task" else route
+        assert backend.start_calls == [("explicit", "high", kind)] * 2
 
 
 @pytest.mark.asyncio
-async def test_role_override_requires_human_selection_before_the_backend(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
-) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:implementation/high")
-    record = tmp_path / "session.jsonl"
-    inputs = {
-        "cwd": str(tmp_path),
-        "subagent_md_path": "exec",
-        "extra_params": _observed_input_params("exec.subagent.md", tmp_path),
-    }
-    override = {**inputs, "model_type": _MODEL, "model_override": "user_instruction", "model_override_evidence": _PROOF}
+async def test_public_handoff_accepts_new_user_override_without_evidence(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "codex:configured/medium")
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
     async with _manager_with_fake("codex") as (manager, backend):
-        _record(monkeypatch, manager, record)
-        approved = await _instruction(override)
-        assert " | execute | " in approved
-        assert not backend.start_calls
-        await mcp_tools.mcp.call_tool("start", inputs)
-        _save(record, _human(approved))
-        await mcp_tools.mcp.call_tool("start", override)
-        assert backend.start_calls == [("implementation", "high", "delegate"), ("explicit", "high", "delegate")]
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        first = await mcp_tools.start(cwd=str(tmp_path), mode="delegate", model_type="review", prompt="依頼")
+        _complete(manager.sessions[first["session_id"]], message="残作業")
+        await mcp_tools.mcp.call_tool(
+            "start", {"handoff_from": first["session_id"], "model_type": _MODEL, "model_override": "user_instruction"}
+        )
+        assert backend.start_calls == [("configured", "medium", "delegate"), ("explicit", "high", "delegate")]
 
 
 @pytest.mark.asyncio
@@ -474,10 +157,14 @@ async def test_observation_can_use_configured_phase_but_not_override_it(monkeypa
         with pytest.raises(ToolError, match="週間上限.*起動していない"):
             await mcp_tools.mcp.call_tool(
                 "start",
-                {**inputs, "model_type": "codex:luna/low", "model_override": "observation", "model_override_evidence": "観測"},
+                {**inputs, "model_type": "codex:luna/low", "model_override": "observation"},
             )
         assert not backend.start_calls
-        await mcp_tools.mcp.call_tool("start", inputs)
+        accepted = await mcp_tools.mcp.call_tool(
+            "start", {**inputs, "model_type": "chores_fast", "model_override": "observation"}
+        )
+        assert isinstance(accepted, CallToolResult) and accepted.structured_content is not None
+        assert "warnings" not in accepted.structured_content
         assert backend.start_calls == [("configured", "high", "explore")]
 
 
@@ -552,170 +239,3 @@ async def test_claude_fallback_combines_rejection_and_weekly_report(monkeypatch,
             with pytest.raises(ToolError, match="週間上限"):
                 await mcp_tools.mcp.call_tool("start", fallback)
             assert not backend.start_calls
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "author,comment,assignment",
-    [
-        ("human", '担当モデル: {実装担当: "codex:explicit/high"}', "same"),
-        ("human", "実装担当: `codex:explicit/high`", "same"),
-        ("agent", "実装担当: `codex:explicit/high`", "same"),
-        ("human", "> 実装担当: `codex:explicit/high`", "same"),
-        ("human", '担当モデル: {実装担当: "codex:other/high", 実装担当: "codex:explicit/high"}', "same"),
-        ("human", "実装担当: `codex:explicit/high`", "unassigned"),
-        ("human", "実装担当: `codex:explicit/high`", "other"),
-        ("human", "実装担当: `codex:explicit/high`", "multiple"),
-    ],
-)
-async def test_existing_wi_model_requires_a_matching_user_field(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, author: str, comment: str, assignment: str
-) -> None:
-    notes = tmp_path / "notes"
-    entry = notes / "2026" / "11" / _WI
-    entry.parent.mkdir(parents=True)
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setattr(repo, "resolve_repo_id_or_raise", lambda *_args, **_kwargs: _REPO)
-    section = "ユーザーコメント" if author == "human" else "実装案"
-    entry.write_text(
-        f"---\nstate: processing\ntarget_repo: {_REPO}\ntype: awi\n---\n\n## {section}\n\n{comment}\n",
-        encoding="utf-8",
-    )
-    other = "20261126-224649-002.md"
-    assignments = {"same": (_WI,), "unassigned": (), "other": (other,), "multiple": (_WI, other)}
-    inputs = {
-        "cwd": str(tmp_path),
-        "subagent_md_path": "exec",
-        "label": entry.stem,
-        "extra_params": _lane_inputs(tmp_path, *assignments[assignment]),
-        "model_type": _MODEL,
-        "model_override": "user_instruction",
-        "model_override_evidence": f"wi:{_WI}",
-    }
-    async with _manager_with_fake("codex") as (manager, backend):
-        _record(monkeypatch, manager, tmp_path / "session.jsonl")
-        if assignment != "same" or author != "human" or comment.startswith(">") or "codex:other" in comment:
-            with pytest.raises(ToolError, match="起動していない"):
-                await mcp_tools.mcp.call_tool("start", inputs)
-            assert not backend.start_calls
-        else:
-            await mcp_tools.mcp.call_tool("start", inputs)
-            assert backend.start_calls == [("explicit", "high", "delegate")]
-
-
-@pytest.mark.parametrize("route", ["handoff", "reply", "restored-reply", "restored-handoff"])
-@pytest.mark.parametrize(
-    "change",
-    [
-        "same",
-        "configured",
-        "legacy",
-        "legacy-cancelled",
-        "other-wi",
-        "unspecified",
-        "cancelled",
-        "other-role",
-        "other-candidate",
-        "free-body",
-    ],
-)
-@pytest.mark.asyncio
-async def test_wi_model_for_handoff_and_completed_reply(tmp_path, monkeypatch, route, change):
-    requested = "codex:astra/high"
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:configured/high")
-    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
-    monkeypatch.setattr(repo, "resolve_repo_id_or_raise", lambda *_args, **_kwargs: _REPO)
-    entry = tmp_path / "notes" / "2026" / "11" / _WI
-    entry.parent.mkdir(parents=True)
-
-    def save_comment(comment, *, target=entry):
-        target.write_text(
-            f"---\nstate: processing\ntarget_repo: {_REPO}\ntype: awi\n---\n\n{comment}\n",
-            encoding="utf-8",
-        )
-
-    saved_comment = f"## ユーザーコメント\n\n実装担当: {requested}"
-    save_comment(saved_comment)
-    inputs = {
-        "model_type": requested,
-        "model_override": "user_instruction",
-        "model_override_evidence": f"wi:{_WI}",
-    }
-    async with _manager_with_fake("codex") as (manager, backend):
-        record = tmp_path / "session.jsonl"
-        _save(record, _human("保存済みのWIを続ける。"))
-        _record(monkeypatch, manager, record)
-        monkeypatch.setattr(manager, "launcher_session_id", lambda: _OWNER)
-        monkeypatch.setattr(session_handoff, "prepare_prompt", lambda original: original.prompt)
-        catalog = await backend.list_models()
-        monkeypatch.setattr(launch_requests.codex_models, "list_models", lambda: catalog)
-        params = _lane_inputs(tmp_path, _WI)
-        if change in {"configured", "free-body"}:
-            monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", requested)
-        if change == "free-body":
-            _, prompt, _, _ = launch_requests.task_document_request("exec", params, launcher_session_id=_OWNER)
-            first = await mcp_tools.start(
-                cwd=str(tmp_path), mode="delegate", label=entry.stem, model_type="execute", prompt=prompt
-            )
-        else:
-            first = await mcp_tools.start(
-                cwd=str(tmp_path),
-                subagent_md_path="exec",
-                label=entry.stem,
-                extra_params=params,
-                model_type=None if change == "configured" else requested,
-                model_override=None if change == "configured" else "user_instruction",
-                model_override_evidence=None if change == "configured" else inputs["model_override_evidence"],
-            )
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:configured/high")
-        child = manager.sessions[first["session_id"]]
-        if change.startswith("legacy"):
-            child.task_role = None
-        if route.startswith("restored"):
-            child.publish_registry = True
-        _complete(child, message="計画を保存した")
-        if route.startswith("restored"):
-            await child.publish_registration_async()
-            del manager.sessions[child.session_id]
-        assert backend.start_calls == [("gpt-6-astra", "high", "delegate")]
-
-        if change == "other-wi":
-            other = entry.with_name("20261126-224649-002.md")
-            save_comment(saved_comment, target=other)
-            _lane_inputs(tmp_path, other.name)
-            inputs["model_override_evidence"] = f"wi:{other.name}"
-        elif change == "unspecified":
-            save_comment("## 実装案\n\n" + saved_comment.splitlines()[-1])
-        elif change.endswith("cancelled"):
-            save_comment("## ユーザーコメント\n\n実装担当: 取消")
-        elif change == "other-role":
-            save_comment(saved_comment.replace("実装担当", "実行レビュー担当"))
-        elif change == "other-candidate":
-            save_comment(saved_comment.replace("astra/high", "astra/medium"))
-
-        if route.endswith("handoff"):
-            operation = mcp_tools.mcp.call_tool("start", {"handoff_from": child.session_id, **inputs})
-        else:
-            operation = mcp_tools.mcp.call_tool("send_message", {"session_id": child.session_id, "prompt": "実装開始"})
-
-        if change in {"same", "legacy", "configured"}:
-            await operation
-            if route.endswith("handoff"):
-                assert backend.start_calls == [("gpt-6-astra", "high", "delegate")] * 2
-                successor = manager.sessions["codex-session-2"]
-                _complete(successor)
-                save_comment("## ユーザーコメント\n\n実装担当: 取消")
-                with pytest.raises(ToolError, match="追送は配送していない"):
-                    await mcp_tools.mcp.call_tool("send_message", {"session_id": successor.session_id, "prompt": "実装開始"})
-                assert backend.send_calls == 0
-            elif route == "restored-reply":
-                assert backend.resume_calls == [child.session_id]
-            else:
-                assert backend.send_calls == 1
-        else:
-            with pytest.raises(ToolError, match="委譲先は起動していない|追送は配送していない"):
-                await operation
-            assert len(backend.start_calls) == 1
-            assert not backend.release_calls
-            assert backend.send_calls == 0
-            assert not backend.resume_calls

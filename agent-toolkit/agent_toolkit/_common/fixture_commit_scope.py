@@ -9,7 +9,7 @@ from typing import Final, Literal
 
 import psutil
 
-from agent_toolkit._common import atomic_file, process_identity
+from agent_toolkit._common import atomic_file, delegated_session, process_identity
 
 SCOPE_ENV = "AGENT_TOOLKIT_FIXTURE_COMMIT_SCOPE"
 _RUN_RECORD = "fixture-commit-run.json"
@@ -47,7 +47,7 @@ def _active_run(root: pathlib.Path, session_id: str) -> tuple[process_identity.P
 
 
 def session(environment: Mapping[str, str]) -> str:
-    return environment.get("CLAUDE_CODE_SESSION_ID") or environment.get("CODEX_THREAD_ID", "")
+    return delegated_session.current_conversation_session_id(environment) or ""
 
 
 def process_scope(environment: Mapping[str, str]) -> pathlib.Path | None:

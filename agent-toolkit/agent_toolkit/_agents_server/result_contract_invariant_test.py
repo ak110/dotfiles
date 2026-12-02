@@ -42,6 +42,6 @@ def test_reader_fit_multiline_fields(tmp_path: pathlib.Path, status: str, field:
             lines.append("  続行できない区分: owner_input")
         lines.append(f"  {name}:")
         if name != field or not empty:
-            lines.append("    本人の入力が必要なため未確定")
+            lines.append("    ユーザーの入力が必要なため未確定")
     reason = _reader_fit_reason(session, "\n".join(lines))
     assert (reason is not None) is empty

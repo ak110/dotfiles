@@ -55,6 +55,18 @@ def test_child_env_strips_conversation_context_and_preserves_explicit_session_va
     assert session["CLAUDE_CODE_RETRY_WATCHDOG"] == "1"
 
 
+@pytest.mark.parametrize(("engine", "expected"), [("agy", "1"), ("claude", None), ("codex", None)])
+@pytest.mark.parametrize("parent", [None, "claude"])
+def test_session_env_marks_only_agy_as_agent(
+    monkeypatch: pytest.MonkeyPatch, engine: str, expected: str | None, parent: str | None
+) -> None:
+    if parent is None:
+        monkeypatch.delenv("AI_AGENT", raising=False)
+    else:
+        monkeypatch.setenv("AI_AGENT", parent)
+    assert orchestrator.session_env(orchestrator.child_env(), engine).get("AI_AGENT") == expected
+
+
 @pytest.mark.parametrize("mode", ["fallback", "retry", "failure", "earliest"])
 def test_codex_probe_fallback_and_all_candidates_retry(
     tmp_path: pathlib.Path,

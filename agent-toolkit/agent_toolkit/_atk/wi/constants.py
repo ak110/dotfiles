@@ -113,11 +113,32 @@ BULK_SOURCE_STATES = {
     "reject": (WI_STATE_INBOX, WI_STATE_PROCESSING, WI_STATE_HOLD),
     "remove": WI_USER_REMOVABLE_STATES,
 }
-"""操作ごとの遷移元状態集合。 pyfltr: allow-comment
+"""操作ごとの遷移元状態集合。`--all`の候補はこの集合に属する項目だけとする。
 
-各値は、ファイル名指定時の暗黙解決が探索する状態と`TRANSITION_EXPLICIT_STATES`が受理する状態の和集合と一致する。
-`remove`と`hold`は呼出主体で値が変わるため、本表は非エージェント環境の値を持つ。
+各値は、個別指定時の暗黙解決が探索する状態と`TRANSITION_EXPLICIT_STATES`が受理する状態の和集合と一致する。
+`remove`と`hold`は呼出主体で値が変わるため、本表は非エージェント環境の値を持ち、
+エージェント環境の値は`bulk_source_states`が返す。
 """
+
+BULK_ACTION_LABELS = {
+    "start-processing": "処理開始",
+    "hold": "保留",
+    "unhold": "保留解除",
+    "return-to-inbox": "差し戻し",
+    "adopt": "採用",
+    "reject": "不採用",
+    "remove": "削除",
+}
+"""一括操作の候補0件、確認および確認後の一致判定を伝える各メッセージが使う操作名。"""
+
+
+def bulk_source_states(action: str, *, actor_is_agent: bool) -> tuple[str, ...]:
+    if action == "remove":
+        return WI_AGENT_REMOVABLE_STATES if actor_is_agent else WI_USER_REMOVABLE_STATES
+    if action == "hold" and actor_is_agent:
+        return tuple(state for state in BULK_SOURCE_STATES[action] if state != WI_STATE_PROCESSING)
+    return BULK_SOURCE_STATES[action]
+
 
 WI_TYPE_AWI = "awi"
 """frontmatterの`type`がエージェントワークアイテムであることを示す値。"""

@@ -1,5 +1,5 @@
 ---
-verified-digest: a67baa7adcb1b8c6d025cd5405312e79742afc84a9446e8c49f5c27ac839fcf8
+verified-digest: 0294a8f6f7f70979719939669a0cb9bbf79defc1cbbb88714c701ab5e1041198
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -170,6 +170,11 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   一時複製の`config_shared_merge.continue_rebase`を、共有設定に限らず全ての競合を載せ直すcommit側で解決するよう変異させると、`conflict`の10通り目で性質2（内容の衝突で止まる）が破れた。
 - 2026年12月1日に、人向けの時刻の表示だけを変えた`git_sync_lock.py`・`background_sync.py`（2daeac0d8）で全シナリオを実行し、性質は全て成立した（`separate-clones`の既知の反例は同じ98通り）。
 - 2026年12月1日のef3a2f197は対象のうち`background_sync_test.py`の単体試験（予約の入口の判定）だけを変え、検査が実行するコードと網羅検査の枠組みは前回の全シナリオの実行時と同じだったため、全シナリオを再実行せずに記録を進めた。
+- 2026年12月2日に、WIの一括指定を復元した版で全6シナリオの1,639通りをLinuxで実行した。
+  `separate-clones`の既知の98通りを除き、性質の違反は無かった。
+  裏の同期の補助試験も18件成功した。
+  網羅検査は共有の同期処理の性質を確かめる。
+  一括指定の候補選定・確認・適用直前の照合は、一括操作のCLI試験で別に確かめる。
 - workerの場合は一時複製の`background_sync.py`のrebaseに`-Xtheirs`を加えた。
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。

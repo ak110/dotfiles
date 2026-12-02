@@ -14,7 +14,7 @@ import stat
 
 from agent_toolkit._atk.managed_temp import paths
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import private_directory
+from agent_toolkit._common import delegated_session, private_directory
 
 SESSION_TEMP_PREFIX = "session"
 """会話ごとに再利用するセッションのmanaged-tempの接頭辞。
@@ -97,7 +97,7 @@ def create_session_temp(prefix: str, session_root: pathlib.Path | str) -> pathli
 
 
 def create_output_temp(prefix: str) -> pathlib.Path:
-    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+    session_id = delegated_session.current_conversation_session_id(os.environ)
     if session_id:
         return create_session_temp(prefix, resolve_session_temp(session_id))
     return create_managed_temp(prefix)

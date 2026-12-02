@@ -456,7 +456,7 @@ def test_public_add_warns_about_missing_recurrence_line_for_repeated_complaints(
     capsys: pytest.CaptureFixture[str],
     quote: str,
 ) -> None:
-    """本人が過去の指摘の反復を述べた逐語引用には、`再発:`の行を求める。 pyfltr: allow-comment"""
+    """ユーザーが過去の指摘の反復を述べた逐語引用には、`再発:`の行を求める。 pyfltr: allow-comment"""
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")

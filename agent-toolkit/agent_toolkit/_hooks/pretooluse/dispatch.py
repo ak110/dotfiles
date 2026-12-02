@@ -361,7 +361,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             if is_codex:
                 return Decision(
                     block="モデル・接続設定または一時指定を書き換えるには、変更内容と理由を伝え、"
-                    "ユーザー本人に atk config または atk serve の設定画面での操作を依頼してください。"
+                    "ユーザーに atk config または atk serve の設定画面での操作を依頼してください。"
                 )
             return dataclasses.replace(shell, ask="モデル・接続設定または一時指定の変更を許可しますか。")
         return shell

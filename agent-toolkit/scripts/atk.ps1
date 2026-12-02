@@ -5,7 +5,11 @@ $PSNativeCommandUseErrorActionPreference = $false
 $root = Split-Path -Parent $PSScriptRoot
 $scriptPath = Join-Path $root 'agent_toolkit/atk.py'
 $launch = Join-Path $root 'scripts/launch.py'
-$cache = Join-Path $root '.launch-uv-cache'
+$localCacheHome = $env:LOCALAPPDATA
+if (-not $localCacheHome) {
+    $localCacheHome = [Environment]::GetFolderPath('LocalApplicationData')
+}
+$cache = Join-Path $localCacheHome 'agent-toolkit/Cache/launch-uv-cache'
 $arguments = @($args)
 # PowerShell treats a native argument equal to --% as syntax, even when splatted.
 # Pass the argument file to the native binder.

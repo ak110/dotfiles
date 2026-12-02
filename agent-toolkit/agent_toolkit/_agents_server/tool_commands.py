@@ -12,7 +12,7 @@ from agent_toolkit._agents_server import host_observation, service_rpc, service_
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk import help_text as _help
 from agent_toolkit._common import delegated_session, runtime_environment, session_layout
-from agent_toolkit._common.next_action import recover_from_failure, report, with_next_action
+from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report, with_next_action
 
 TOOLS = {"start": "start", "send-message": "send_message", "kill": "kill", "stop": "stop"}
 # pyfltr: allow-comment startは担当の起動の完了まで応答しないため、応答を待つ上限を長めにとる。
@@ -41,7 +41,11 @@ def dispatch(args: argparse.Namespace, environment: Mapping[str, str]) -> int:
     arguments = _load_arguments(args)
     caller = _caller(environment)
     registry = GenerationRegistry(service_transport.namespace(caller))
-    current = _conversation_generation(registry, caller.environment) or registry.current()
+    try:
+        current = _conversation_generation(registry, caller.environment) or registry.current()
+    except ActionableError as error:
+        report(str(error), next_action=error.next_action)
+        return 4
     if current is None:
         report(
             f"管理サービスが起動していないため、{tool}を実行していません。管理領域: {registry.directory}",
@@ -93,7 +97,7 @@ def _conversation_generation(registry: GenerationRegistry, environment: Mapping[
     世代交代の後も、起動中の会話の状態は旧い世代が書き続け、受付中の世代は同じ会話の操作を拒否する。
     MCPの接続を失った会話がCLIで操作を続けられるよう、会話の状態を持つ世代へ送る。
     """
-    identity = shared_roots.resolve_status_file_identity(environment)
+    identity = shared_roots.resolve_status_owner_identity(environment, registry.directory.parent.parent)
     if identity is None:
         return None
     path = session_layout.status_directory(identity.root_session_id, registry.directory.parent.parent) / identity.file_name
