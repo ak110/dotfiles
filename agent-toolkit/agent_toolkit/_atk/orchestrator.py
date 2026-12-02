@@ -248,7 +248,11 @@ def select_available_with_provider(
         claude_limits: list[tuple[str, UsageLimitState]] = []
         codex_limits: list[tuple[str, UsageLimitState]] = []
         retry_claude = False
-        for _payg_mode, pass_candidates, claude_connections, codex_providers in pass_configs:
+        for pass_index, (_payg_mode, pass_candidates, claude_connections, codex_providers) in enumerate(pass_configs):
+            has_later_claude = any(
+                any(engine == "claude" for engine, _, _ in later_candidates)
+                for _, later_candidates, _, _ in pass_configs[pass_index + 1 :]
+            )
             for orchestrator, model, effort in pass_candidates:
                 connections = claude_connections if orchestrator == "claude" else (None,)
                 providers = codex_providers if orchestrator == "codex" else (None,)
@@ -278,7 +282,7 @@ def select_available_with_provider(
                         assert failure is not None
                         last_failure = failure
                 if candidate_claude_limits:
-                    if not two_pass:
+                    if not has_later_claude:
                         # 同じClaude会話を保つ。接続候補をすべて評価した後だけ解除を待つ。
                         now = time.time()
 
