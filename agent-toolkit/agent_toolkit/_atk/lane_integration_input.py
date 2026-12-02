@@ -13,7 +13,7 @@ import tomllib
 import typing
 
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import run_command
+from agent_toolkit._atk import outcome, run_command
 from agent_toolkit._common import atomic_file
 from agent_toolkit._plan import structure as _plan_structure
 
@@ -351,6 +351,11 @@ def verify(
                 _lane_records.save(pathlib.Path(record["record_path"]), record)
                 break
         else:
+            if sources:
+                outcome.report_warning(
+                    f"統合の{key}に再利用できる成功記録がない",
+                    next_action="統合時は必須検査を一度実行する",
+                )
             state["completed"] = [value for value in state["completed"] if value != key]
             integration_command(
                 record,
