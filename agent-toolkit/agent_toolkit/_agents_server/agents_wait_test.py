@@ -635,6 +635,8 @@ def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestra
     if caller != "plain":
         monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
         monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
+    if caller == "orchestrator":
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     if caller == "delegated":
         monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     process_loop_log.append_instruction("公開を急ぐ")
@@ -661,6 +663,7 @@ def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_en
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
     monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "root-session")
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0.0)
     notices = iter(("agents_serverの負荷が注意線を超えた", ""))
     monkeypatch.setattr(
@@ -674,3 +677,20 @@ def test_orchestrator_wait_reports_service_load_at_deadline(monkeypatch, wait_en
     with pytest.raises(SystemExit, match="3"):
         atk.main(["agents", "wait"])
     assert _running_body(json.loads(capsys.readouterr().out))["session_id"] == "session-1"
+
+
+def test_process_loop_wait_without_current_conversation_diagnoses_identity_not_empty_targets(
+    monkeypatch, wait_environment, capsys
+):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", "root-session")
+    for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    _write_own_status(wait_environment, [])
+    with pytest.raises(SystemExit, match="4"):
+        atk.main(["agents", "wait"])
+    result = capsys.readouterr()
+    assert not result.out
+    assert "現在のClaude Code会話IDを確認できません" in result.err
+    assert "待機対象の登録が0件" not in result.err

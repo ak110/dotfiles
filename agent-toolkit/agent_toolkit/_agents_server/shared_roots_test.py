@@ -128,6 +128,58 @@ def test_nested_codex_wait_uses_writer_confirmed_under_its_own_root(tmp_path: pa
     assert shared_roots.resolve_conversation_root_session_id(env, tmp_path) == "old-root"
 
 
+@pytest.mark.parametrize("alias", ["current-conversation", "loop-conversation", None])
+def test_process_loop_claude_wait_uses_current_conversation_not_old_alias(tmp_path: pathlib.Path, alias: str | None) -> None:
+    environment = {
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "loop-conversation",
+        "CLAUDE_CODE_SESSION_ID": "current-conversation",
+    }
+    for root in ("current-conversation", "loop-conversation"):
+        shared_layout.status_directory(root, tmp_path).mkdir(parents=True)
+    if alias is not None:
+        shared_roots.write_root_alias("current-conversation", alias, tmp_path)
+    expected = shared_roots.StatusFileIdentity("current-conversation", "root.json", None)
+    assert shared_roots.resolve_wait_identity(environment, None, tmp_path) == expected
+    assert shared_roots.resolve_wait_identity(environment, "current-conversation", tmp_path) == expected
+    with pytest.raises(ValueError, match="一致しません"):
+        shared_roots.resolve_wait_identity(environment, "loop-conversation", tmp_path)
+
+
+@pytest.mark.parametrize("claude", [False, True], ids=["unidentified-host", "claude"])
+def test_process_loop_wait_without_host_conversation_uses_host_marker(tmp_path: pathlib.Path, claude: bool) -> None:
+    environment = {
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+        "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "loop-conversation",
+    }
+    if claude:
+        environment["CLAUDECODE"] = "1"
+    for root in ("current-conversation", "loop-conversation"):
+        shared_layout.status_directory(root, tmp_path).mkdir(parents=True)
+    shared_roots.write_root_alias("current-conversation", "current-conversation", tmp_path)
+    if claude:
+        for root in (None, "current-conversation", "loop-conversation"):
+            with pytest.raises(ValueError, match="現在のClaude Code会話IDを確認できません"):
+                shared_roots.resolve_wait_identity(environment, root, tmp_path)
+    else:
+        assert shared_roots.resolve_wait_identity(environment, None, tmp_path) == shared_roots.StatusFileIdentity(
+            "loop-conversation", "root.json", None
+        )
+
+
+def test_process_loop_claude_wait_requires_writer_proof_for_a_different_root(tmp_path: pathlib.Path) -> None:
+    environment = {"AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1", "CLAUDE_CODE_SESSION_ID": "current-conversation"}
+    shared_layout.status_directory("other-root", tmp_path).mkdir(parents=True)
+    shared_roots.write_root_alias("current-conversation", "other-root", tmp_path)
+    with pytest.raises(ValueError, match="書込主体を確認できません"):
+        shared_roots.resolve_wait_identity(environment, None, tmp_path)
+    shared_roots.write_host_alias("other-root", "writer", "current-conversation", tmp_path)
+    shared_layout.status_directory("current-conversation", tmp_path).mkdir()
+    assert shared_roots.resolve_wait_identity(environment, None, tmp_path) == shared_roots.StatusFileIdentity(
+        "other-root", "writer.json", "writer"
+    )
+
+
 def test_conversation_root_resolution_rejects_invalid_alias(tmp_path: pathlib.Path) -> None:
     environment = {"CLAUDE_CODE_SESSION_ID": "current-session"}
     aliases = shared_layout.aliases_directory(tmp_path)
