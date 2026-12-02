@@ -245,6 +245,7 @@ def select_available_with_provider(
 
     while True:
         last_failure = (candidates[-1][0], 1, "")
+        claude_limits: list[tuple[str, UsageLimitState]] = []
         codex_limits: list[tuple[str, UsageLimitState]] = []
         retry_claude = False
         for _payg_mode, pass_candidates, claude_connections, codex_providers in pass_configs:
@@ -255,7 +256,7 @@ def select_available_with_provider(
                     continue
                 if orchestrator == "codex" and not providers:
                     continue
-                claude_limits: list[tuple[str, UsageLimitState]] = []
+                candidate_claude_limits: list[tuple[str, UsageLimitState]] = []
                 for connection, provider in ((connection, provider) for connection in connections for provider in providers):
                     candidate = f"{orchestrator}:{model}/{effort}"
                     if connection is not None:
@@ -270,26 +271,33 @@ def select_available_with_provider(
                         return orchestrator, model, effort, provider, connection
                     usage_limit, failure = outcome
                     if usage_limit is not None:
-                        limits = claude_limits if orchestrator == "claude" else codex_limits
+                        limits = candidate_claude_limits if orchestrator == "claude" else codex_limits
                         limits.append((candidate, usage_limit))
                         last_failure = (orchestrator, 1, usage_limit.describe())
                     else:
                         assert failure is not None
                         last_failure = failure
-                if claude_limits:
-                    # 同じClaude会話を保つ。接続候補をすべて評価した後だけ解除を待つ。
-                    now = time.time()
+                if candidate_claude_limits:
+                    if not two_pass:
+                        # 同じClaude会話を保つ。接続候補をすべて評価した後だけ解除を待つ。
+                        now = time.time()
 
-                    def delay_seconds(item: tuple[str, UsageLimitState], observed_at: float = now) -> float:
-                        return item[1].delay_seconds(observed_at)
+                        def delay_seconds(item: tuple[str, UsageLimitState], observed_at: float = now) -> float:
+                            return item[1].delay_seconds(observed_at)
 
-                    candidate, usage_limit = min(claude_limits, key=delay_seconds)
-                    _wait_for_usage_limit(candidate, usage_limit, context)
-                    retry_claude = True
-                    break
+                        candidate, usage_limit = min(candidate_claude_limits, key=delay_seconds)
+                        _wait_for_usage_limit(candidate, usage_limit, context)
+                        retry_claude = True
+                        break
+                    claude_limits.extend(candidate_claude_limits)
             if retry_claude:
                 break
         if retry_claude:
+            continue
+        if claude_limits:
+            now = time.time()
+            candidate, usage_limit = min(claude_limits, key=lambda item: item[1].delay_seconds(now))
+            _wait_for_usage_limit(candidate, usage_limit, context)
             continue
         if not codex_limits:
             raise NoAvailableCandidateError(*last_failure)

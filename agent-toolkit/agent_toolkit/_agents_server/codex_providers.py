@@ -198,7 +198,7 @@ async def select(
             if config_resolution.PAYG_MODE.get() == "exclude" and any(
                 usable(kind, candidate) is True for kind, candidate in codex_connection.provider_entries(role, payg_mode="only")
             ):
-                from agent_toolkit._agents_server.backends import (  # pylint: disable=import-outside-toplevel
+                from agent_toolkit._agents_server.codex_protocol import (  # pylint: disable=import-outside-toplevel
                     StartCandidateUnavailable,
                 )
 

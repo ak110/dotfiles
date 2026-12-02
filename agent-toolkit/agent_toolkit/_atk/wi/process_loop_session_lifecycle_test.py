@@ -41,11 +41,14 @@ def test_process_loop_restarts_limited_claude_after_owned_exit(
     host_environ: Callable[[], dict[str, str]],
     hold: bool,
 ) -> None:
+    from agent_toolkit._atk import config_resolution  # pylint: disable=import-outside-toplevel
+
     monkeypatch.setenv(
         "AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=test-key\nANTHROPIC_BASE_URL=https://payg.example.test\n"
     )
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "100")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setattr(config_resolution, "payg_has_sufficient_remaining", lambda _engine, **_kwargs: False)
     binary = tmp_path / "claude"
     binary.write_text(
         f"#!{sys.executable}\n"

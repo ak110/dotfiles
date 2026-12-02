@@ -143,7 +143,7 @@ class ClaudeServerManager(ClaudeStream):
             and config_resolution.PAYG_MODE.get() == "exclude"
             and claude_connection.candidates(role, env=inherited_env, payg_mode="only").connections
         ):
-            from agent_toolkit._agents_server.backends import StartCandidateUnavailable
+            from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 
             raise StartCandidateUnavailable(
                 "Claudeのサブスクリプション・クレジット接続が無いため1巡目では起動せず、他候補を先に試す",
