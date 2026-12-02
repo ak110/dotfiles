@@ -20,6 +20,7 @@ _MTIME_SLACK_SECONDS = 60.0
 
 記録内の時刻と更新時刻のずれ（更新時刻の粒度、ネットワークファイルシステムの時計）を吸収する。
 """
+_APPEND_GUARD_BYTES = 256
 
 
 @dataclasses.dataclass(frozen=True)
@@ -141,6 +142,7 @@ class RolloutCursor:
         self._path: pathlib.Path | None = None
         self._stamp: tuple[int, int, int, int, int] | None = None
         self._offset = 0
+        self._append_guard = b""
         self._limits = _RolloutLimits()
         self._result: UsageLimitState | None = None
 
@@ -152,9 +154,13 @@ class RolloutCursor:
                 stamp = _rollout_stamp(os.fstat(stream.fileno()))
                 previous = self._stamp
                 if path != self._path or previous is None or stamp[:2] != previous[:2] or stamp[2] <= previous[2]:
-                    offset, limits = 0, _RolloutLimits()
+                    offset, limits, guard = 0, _RolloutLimits(), b""
                 else:
-                    offset, limits = self._offset, dataclasses.replace(self._limits)
+                    offset, limits, guard = self._offset, dataclasses.replace(self._limits), self._append_guard
+                    # 同じinodeでも切り詰めと再生成が確認の間に進むと、前回より大きくなる。  # pyfltr: allow-comment
+                    stream.seek(offset - len(guard))
+                    if stream.read(len(guard)) != guard:
+                        offset, limits, guard = 0, _RolloutLimits(), b""
                 stream.seek(offset)
                 result = limits.latest
                 while offset < stamp[2] and (line := stream.readline(stamp[2] - offset)):
@@ -166,11 +172,13 @@ class RolloutCursor:
                         break
                     limits.accept(line)
                     offset += len(line)
+                    guard = (guard + line[-_APPEND_GUARD_BYTES:])[-_APPEND_GUARD_BYTES:]
                     result = limits.latest
         except OSError:
             self._stamp = None
             return None
         self._path, self._stamp, self._offset, self._limits, self._result = path, stamp, offset, limits, result
+        self._append_guard = guard
         return result
 
 

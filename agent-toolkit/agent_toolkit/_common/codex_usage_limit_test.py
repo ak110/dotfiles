@@ -142,6 +142,14 @@ def test_rollout_cursor_does_not_parse_unchanged_or_preceding_committed_lines(
 
     path.write_bytes(limited + b"\n")
     assert codex_usage_limit.from_rollout(path, cursor=cursor) == codex_usage_limit.UsageLimitState(None)
+    before = path.stat()
+    path.write_bytes((start + b"\n") * 10)
+    after = path.stat()
+    assert (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino)
+    assert after.st_size > before.st_size
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) is None
+    path.write_bytes(limited + b"\n")
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) == codex_usage_limit.UsageLimitState(None)
     replacement = tmp_path / "replacement.jsonl"
     replacement.write_bytes(start + b"\n" + start + b"\n")
     replacement.replace(path)
