@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import os
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -109,7 +110,7 @@ def assignment_status(*, processable_count: int | None, assigned: bool | None) -
     return "unknown" if assigned is None else "action"
 
 
-def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: float) -> bool:
+def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: float, revision: str | None = None) -> bool:
     from agent_toolkit._atk.wi import observation_record  # pylint: disable=import-outside-toplevel
     from agent_toolkit._git import command as git  # pylint: disable=import-outside-toplevel
 
@@ -121,11 +122,20 @@ def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: floa
         return False
     row = observation_record.records(body)[-1].body_start + mode
     result = git.run(
-        ["blame", "--line-porcelain", "-L", f"{row + 1},{row + 1}", "--", str(path.relative_to(notes))],
+        [
+            "blame",
+            "--line-porcelain",
+            "-L",
+            f"{row + 1},{row + 1}",
+            *([revision] if revision else []),
+            "--",
+            str(path.relative_to(notes)),
+        ],
         cwd=notes,
         capture_output=True,
         text=True,
         timeout=2.0,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
         recover_stale_lock=False,
     )
     if result.returncode:
@@ -289,7 +299,7 @@ def inspect_scope(
     scope: RepositorySnapshot,
     assigned: progress_evidence.Assignments,
     now: float,
-    processing_times: Callable[[pathlib.Path, float], dict[str, float] | None],
+    processing_times: Callable[[pathlib.Path, float, str], dict[str, float] | None],
 ) -> ScopeEvidence:
     from agent_toolkit._agents_server import progress_evidence_lifecycle  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi import constants, listing  # pylint: disable=import-outside-toplevel
@@ -315,7 +325,7 @@ def inspect_scope(
     ):
         overruns = time_overruns(
             scope,
-            processing_times(scope.private_notes, now),
+            processing_times(scope.private_notes, now, scope.revision or "HEAD"),
             assigned.selected_by,
             now,
             selection=frozenset(assigned.selection),
@@ -454,7 +464,12 @@ def collect_progress_findings(
             mode = next((line.rstrip() for line in resume if line.strip()), "")
             if waiting is True or scope.readiness.blocked_reasons.get(wi):
                 status = "待機中"
-            elif owner is True and event and event[1] and current_restart(scope.private_notes, path, body, event[0]):
+            elif (
+                owner is True
+                and event
+                and event[1]
+                and current_restart(scope.private_notes, path, body, event[0], scope.revision)
+            ):
                 status = "実再開を確認"
             elif wi in observations and reflected is True:
                 status = "反映後の観測・採否が残る"

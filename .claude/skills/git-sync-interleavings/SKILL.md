@@ -1,5 +1,5 @@
 ---
-verified-digest: 460c52eceff75c2ff0a67060ed9833973c634133ac658014c368888e22a7d3ae
+verified-digest: bb62f12a70794c04cbcc571c5e0400d14fc5d8708a715cf1d617c1bc2a65cb10
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -165,7 +165,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`verifies`の対象に含める。
-  既に受け取った候補の絞り込みや表示だけを変えた時は、一括CLIの試験で確かめる。
+  既に受け取った候補を限定する処理や表示だけを変えた時は、一括CLIの試験で確かめる。
   `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定の渡し方を変える時は、同期境界の変更として検証する。
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で拾う。
@@ -198,3 +198,5 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。
 - 変更後も、守る性質の向きにコードを一時的に変えて失敗することを確かめてから戻す。
+- 2026年12月3日に着手識別子を進捗点検の記録にも渡す版で、Linuxの全6シナリオの1,639通りを検証した。
+  既知の98通り以外の違反は無かった。

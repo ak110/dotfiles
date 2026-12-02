@@ -7,7 +7,7 @@ import sys
 import time
 
 from agent_toolkit._agents_server import progress_findings
-from agent_toolkit._atk.wi.listing import progress_wi_snapshot
+from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, progress_wi_snapshot
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_state import read_state
 
@@ -25,7 +25,7 @@ def _resolve_session_id(explicit: str | None) -> str:
     )
 
 
-def _collect_all(session_id: str, now: float) -> dict[str, progress_findings.ProgressCategory]:
+def _collect_all(session_id: str, now: float) -> tuple[dict[str, progress_findings.ProgressCategory], ProgressWiSnapshot]:
     state = read_state(session_id)
     progress = progress_wi_snapshot(session_id, track_merges=True, include_current=True)
     if progress is None:
@@ -34,26 +34,15 @@ def _collect_all(session_id: str, now: float) -> dict[str, progress_findings.Pro
             next_action="`atk wi list --configured-repos` で対象設定とキューの状態を確認する。",
         )
     categories: dict[str, progress_findings.ProgressCategory] = {}
-    if progress.new_wis is not None:
-        pending_merges, regular, tracked = progress_findings.classify_new_wis(progress.new_wis)
-        if pending_merges:
-            items = tuple(row.label(omit_defaults=True) for row in pending_merges)
-            categories["pending_merge"] = progress_findings.ProgressCategory(
-                "pending_merge", progress_findings.CATEGORY_LABELS["pending_merge"], items, items[0]
-            )
-        if regular:
-            items = tuple(row.label(omit_defaults=True) for row in regular)
-            categories["new_wi"] = progress_findings.ProgressCategory(
-                "new_wi", progress_findings.CATEGORY_LABELS["new_wi"], items, items[0]
-            )
-        if tracked:
-            items = tuple(row.label(omit_defaults=True) for row in tracked)
-            categories["tracked_merge"] = progress_findings.ProgressCategory(
-                "tracked_merge", progress_findings.CATEGORY_LABELS["tracked_merge"], items, items[0]
-            )
+    groups = progress_findings.classify_new_wis(progress.new_wis or ())
+    for key, rows in zip(("pending_merge", "new_wi", "tracked_merge"), groups, strict=True):
+        items = tuple(row.label(omit_defaults=True) for row in rows)
+        categories[key] = progress_findings.ProgressCategory(
+            key, progress_findings.CATEGORY_LABELS[key], items, items[0] if items else ""
+        )
     findings, _, _, _, _ = progress_findings.collect_progress_findings(session_id, progress, now, state)
     categories.update(findings)
-    return categories
+    return categories, progress
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -77,23 +66,33 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         session_id = _resolve_session_id(args.session_id)
-        categories = _collect_all(session_id, time.time())
+        categories, progress = _collect_all(session_id, time.time())
     except ActionableError as error:
         print(f"{error.message}\n次の操作: {error.next_action}", file=sys.stderr)
         return 2
     selected: dict[str, progress_findings.ProgressCategory]
     selected = {key: categories[key] for key in args.category if key in categories} if args.category else categories
     if args.as_json:
-        payload = {
+        payload: dict[str, dict[str, object]] = {
             key: {"label": cat.label, "count": len(cat.items), "items": list(cat.items)} for key, cat in selected.items()
         }
+        for key, cat in selected.items():
+            if reasons := progress.unconfirmed.get(key):
+                payload[key].update(count=None, confirmed_count=len(cat.items), unconfirmed=list(reasons))
+        payload["snapshot"] = {"revision": progress.revision, "freshness": progress.freshness}
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
+    print(progress.freshness)
     if not selected:
         print("該当する要対応項目はない。")
         return 0
     for key, cat in selected.items():
-        print(f"[{key}] {cat.label}（{len(cat.items)}件）")
+        if reasons := progress.unconfirmed.get(key):
+            print(f"[{key}] {cat.label}（未確認、確認分{len(cat.items)}件）")
+            for reason in reasons:
+                print(f"- 未確認: {reason}")
+        else:
+            print(f"[{key}] {cat.label}（{len(cat.items)}件）")
         for item in cat.items:
             print(f"- {item}")
     return 0

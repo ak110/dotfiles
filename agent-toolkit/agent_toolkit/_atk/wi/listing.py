@@ -23,6 +23,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filters as _wi_filters
 from agent_toolkit._atk.wi import observation_record as _wi_observation
 from agent_toolkit._atk.wi import priority as _priority
+from agent_toolkit._atk.wi import progress_source as _progress_source
 from agent_toolkit._atk.wi import readiness as _wi_readiness
 from agent_toolkit._atk.wi import snapshot as _wi_snapshot
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -64,6 +65,7 @@ class RepositorySnapshot:
     readiness: ReadinessResult
     private_notes: pathlib.Path
     problem: str | None = None
+    revision: str | None = None
 
     @property
     def candidates(self) -> tuple[_wi_entries.EntryRecord, ...]:
@@ -638,6 +640,14 @@ class ProgressWiSnapshot:
     registered: tuple[_config.ConfiguredRepository, ...]
     baseline_error: str | None = None
     initial_readiness: dict[str, tuple[float, frozenset[str]]] = dataclasses.field(default_factory=dict)
+    revision: str | None = None
+    unconfirmed: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+
+    @property
+    def freshness(self) -> str:
+        if self.revision is None:
+            return "WIの確定版を取得できないため、鮮度は未確認。"
+        return f"WIの基点: ローカルの確定版 {self.revision}。同期先の最新版かは未確認。"
 
 
 def _sync_progress_notes(private_notes: pathlib.Path) -> None:
@@ -655,9 +665,8 @@ def _current_progress(
     private_notes: pathlib.Path,
     registered: tuple[_config.ConfiguredRepository, ...],
     *,
-    baseline_error: str,
     branch_settings: _wi_branches.Registry | None,
-    sync: bool = True,
+    sync: bool,
 ) -> ProgressWiSnapshot:
     if not private_notes.is_dir():
         raise ValueError("private-notesを読めない")
@@ -666,7 +675,7 @@ def _current_progress(
         if sync:
             _sync_progress_notes(private_notes)
         snapshots = configured_repo_snapshot(private_notes, registered, branch_settings=branch_settings, partial_results=True)
-        return ProgressWiSnapshot(None, snapshots, registered, baseline_error)
+        return ProgressWiSnapshot(None, snapshots, registered)
 
 
 def status_snapshot(private_notes: pathlib.Path, target: str | None, *, pull: bool) -> ProgressWiSnapshot:
@@ -674,7 +683,7 @@ def status_snapshot(private_notes: pathlib.Path, target: str | None, *, pull: bo
     repositories = _config.resolve_configured_repositories(settings=settings)
     registries = _config.repository_branch_settings(settings=settings)
     registered = tuple(repo for repo in repositories if target is None or repo.repo_id == target)
-    return _current_progress(private_notes, registered, baseline_error="", branch_settings=registries, sync=pull)
+    return _current_progress(private_notes, registered, branch_settings=registries, sync=pull)
 
 
 def recorded_observation_wis(snapshot: RepositorySnapshot, *, selected: frozenset[str] = frozenset()) -> tuple[str, ...]:
@@ -689,6 +698,84 @@ def recorded_observation_wis(snapshot: RepositorySnapshot, *, selected: frozense
     return tuple(sorted(names))
 
 
+_PROGRESS_CATEGORIES = ("pending_merge", "new_wi", "tracked_merge")
+
+
+def _read_progress_scopes(
+    notes: pathlib.Path,
+    repositories: tuple[_config.ConfiguredRepository, ...],
+    branches: _wi_branches.Registry | None,
+) -> tuple[str | None, tuple[RepositorySnapshot, ...], str | None]:
+    try:
+        revision, entries = _progress_source.committed_entries(notes)
+    except (OSError, ValueError, ActionableError, subprocess.SubprocessError) as error:
+        reason = f"WIの確定版を読めない（{type(error).__name__}）"
+        return None, tuple(RepositorySnapshot(repo, (), ReadinessResult(), notes, reason) for repo in repositories), reason
+    scopes = configured_repo_snapshot(notes, repositories, entries=entries, branch_settings=branches, partial_results=True)
+    return revision, tuple(dataclasses.replace(scope, revision=revision) for scope in scopes), None
+
+
+def _read_progress_baseline(row: dict) -> frozenset[_wi_snapshot.Identifier]:
+    return _wi_snapshot.read(pathlib.Path(row["path"]), expected_digest=row["digest"]) - {
+        tuple(identifier) for identifier in row.get("unanswered", ())
+    }
+
+
+def _progress_rows(
+    scope: RepositorySnapshot,
+    baseline: frozenset[_wi_snapshot.Identifier] | None,
+    session_id: str,
+    track_merges: bool,  # noqa: FBT001
+    uncertain: dict[str, list[str]],
+) -> dict[str, NewWorkItem]:
+    rows = {}
+    ready = set(scope.readiness.ready)
+    waiting = set(scope.readiness.internal_dependency_waits)
+    candidates = [
+        entry
+        for entry in scope.entries
+        if entry[3] in WI_PROCESSABLE_STATES
+        and (entry[3] == WI_STATE_PROCESSING or entry[0].name in ready or entry[0].name in waiting)
+        and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(entry[2]))
+    ]
+    new = {entry[0] for entry in _wi_snapshot.new_entries(candidates, baseline)} if baseline is not None else set()
+    started = _wi_snapshot.processing_started(session_id, scope.private_notes) if new else {}
+    with _git_command.timeout_scope(3.0):
+        for path, _repo, body, state, kind in candidates:
+            source = parse_source(body) or "未指定"
+            if source != "未指定" and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", source):
+                source = "その他"
+            has_branch = bool((parse_frontmatter(body) or ({}, ""))[0].get("merge_branch"))
+            merge = track_merges and kind == WI_TYPE_AWI and source == "implement" and has_branch and path.name in ready
+            if state == WI_STATE_PROCESSING:
+                if path not in new:
+                    continue
+                claim = started.get(path.name)
+                if (
+                    not claim
+                    or not scope.revision
+                    or not _progress_source.matches_processing_claim(scope.private_notes, path, body, scope.revision, claim)
+                ):
+                    category = "pending_merge" if source == "implement" and has_branch else "new_wi"
+                    why = f"{scope.repository.key} / {path.name}: 確定版とセッションの着手記録を照合できない"
+                    uncertain[category].append(why)
+                    if merge:
+                        uncertain["tracked_merge"].append(why)
+                    continue
+                if not merge:
+                    continue
+            elif path not in new and not merge:
+                continue
+            rows[path.name] = NewWorkItem(
+                path.name,
+                source,
+                has_branch,
+                state if merge else None,
+                answered_inbox=kind == WI_TYPE_UWI and state == WI_STATE_INBOX,
+            )
+    return rows
+
+
 def progress_wi_snapshot(
     session_id: str,
     *,
@@ -698,172 +785,118 @@ def progress_wi_snapshot(
     registered: tuple[_config.ConfiguredRepository, ...] | None = None,
     branch_settings: _wi_branches.Registry | None = None,
 ) -> ProgressWiSnapshot | None:
-    saved = _wi_snapshot.progress_sources(session_id)
+    try:
+        saved = _wi_snapshot.progress_sources(session_id)
+    except OSError, ValueError, KeyError, TypeError:
+        saved = {}
+        start_error = "開始時集合の登録を読めない"
+    else:
+        start_error = None
+    usable = {
+        key: row
+        for key, row in saved.items()
+        if isinstance(row, dict)
+        and all(isinstance(row.get(field), str) and row[field] for field in ("repo", "notes", "path", "digest"))
+        and (row.get("branch") is None or isinstance(row["branch"], str))
+        and "branch" in row
+    }
+    if len(usable) != len(saved):
+        start_error = "開始時集合の登録が不正"
+    saved = usable
     if not saved and not include_current:
         return None
-    if include_current and (registered is None or branch_settings is None):
-        settings = _config_settings.repository_settings()
+    if registered is None or branch_settings is None:
+        settings = _config_settings.repository_settings(read_only=True)
         if registered is None:
             registered = _config.resolve_configured_repositories(settings=settings)
         if branch_settings is None:
             branch_settings = _config.repository_branch_settings(settings=settings)
-    elif registered is None:
-        registered = _config.resolve_configured_repositories()
-    if include_current and targets is not None:
-        registered = tuple(
-            repo for repo in registered if (repo.repo_id, None) in targets or (repo.repo_id, repo.branch) in targets
-        )
-    if not saved:
-        return _current_progress(
-            _private_notes.default_private_notes(), registered, baseline_error="開始時集合なし", branch_settings=branch_settings
-        )
     by_key = {(repo.repo_id, repo.branch): repo for repo in registered}
-    scopes = {(row["repo"], row["branch"]): row for row in saved.values()}
-    if targets is not None:
-        selected = {}
-        for repo, branch in targets:
-            matched = {
-                scope: row
-                for scope, row in scopes.items()
-                if scope[0] == repo and (branch is None or scope[1] in (None, branch))
-            }
-            if not matched:
-                if not include_current:
-                    return None
-                return _current_progress(
-                    _private_notes.default_private_notes(),
-                    registered,
-                    baseline_error="開始時集合と対象が一致しない",
-                    branch_settings=branch_settings,
-                )
-            selected.update(matched)
-        scopes = selected
-    notes = {row["notes"] for row in scopes.values()}
-    if len(notes) != 1:
-        if include_current:
-            return _current_progress(
-                _private_notes.default_private_notes(),
-                registered,
-                baseline_error="開始時の保存先が一致しない",
-                branch_settings=branch_settings,
-            )
-        raise ValueError("開始時の対象と現在の登録が一致しない")
-    comparisons = {}
-    for scope, row in scopes.items():
-        current = {key for key in by_key if key[0] == scope[0] and (scope[1] is None or key[1] == scope[1])}
-        if not current:
-            matches = sorted(f"{repo} / {branch or '系統なし'}" for repo, branch in by_key if repo == scope[0])
-            error = ActionableError(
-                f"開始時の対象に対応する現在の登録がない: {scope[0]} / {scope[1] or '系統なし'}。"
-                f"現在の登録: {', '.join(matches) or 'なし'}。",
-                next_action=(
-                    "atk config repos listで登録を確認するか、元の開始時集合を使って"
-                    "同じリポジトリ・系統のWIを手動照合してください。"
-                    "開始時集合を現在の集合で置き換えないでください。"
-                ),
-            )
-            if not include_current:
-                raise error
-            try:
-                return _current_progress(
-                    pathlib.Path(next(iter(notes))),
-                    registered,
-                    baseline_error=error.message.replace("\n", " "),
-                    branch_settings=branch_settings,
-                )
-            except (OSError, ValueError, subprocess.CalledProcessError) as current_error:
-                raise ActionableError(
-                    f"{error.reason}現在の候補を取得できない（{type(current_error).__name__}）。",
-                    next_action=error.next_action,
-                ) from current_error
-        for key in current:
-            if targets is None or any(
-                repo == key[0] and (branch is None or branch == key[1] or (scope[1] is None and (repo, branch) not in by_key))
-                for repo, branch in targets
-            ):
-                comparisons[key] = row
-    private_notes = pathlib.Path(notes.pop())
-    if not private_notes.is_dir():
-        raise ValueError("private-notesを読めない")
-    try:
-        baselines = {
-            scope: _wi_snapshot.read(pathlib.Path(row["path"]), expected_digest=row["digest"])
-            - {tuple(identifier) for identifier in row.get("unanswered", ())}
-            for scope, row in comparisons.items()
-        }
-    except ActionableError:
-        if not include_current:
-            raise
-        return _current_progress(
-            private_notes, registered, baseline_error="開始時集合を読めない", branch_settings=branch_settings
-        )
+    saved_scopes = {(row["repo"], row["branch"]): row for row in saved.values()}
+    compared = {}
+    selected = []
+    for key, repo in by_key.items():
+        row = saved_scopes.get(key) or saved_scopes.get((key[0], None))
+        if targets is not None and not any(
+            target == key[0]
+            and (branch in (None, key[1]) or (row and row["branch"] is None and (target, branch) not in by_key))
+            for target, branch in targets
+        ):
+            continue
+        selected.append(repo)
+        if row:
+            compared[key] = row
+
+    notes = {row["notes"] for row in compared.values()}
+    private_notes = pathlib.Path(next(iter(notes))) if len(notes) == 1 else _private_notes.default_private_notes()
+    if not include_current and not compared:
+        return None
+    repositories = tuple(selected) if include_current else tuple(by_key[key] for key in compared)
+    revision, scopes, source_error = _read_progress_scopes(private_notes, repositories, branch_settings)
     rows: dict[str, NewWorkItem] = {}
-    with _wi_sync.repo_lock(private_notes, timeout=0):
-        _sync_progress_notes(private_notes)
-        scope_repositories = registered if include_current else tuple(by_key[scope] for scope in comparisons)
-        snapshots = configured_repo_snapshot(
-            private_notes, scope_repositories, branch_settings=branch_settings, partial_results=include_current
+    unknown: dict[str, list[str]] = {category: [] for category in _PROGRESS_CATEGORIES}
+    unmatched = {
+        repo if branch is None else f"{repo}@{branch}"
+        for (repo, branch) in saved_scopes
+        if not any(key[0] == repo and (branch is None or key[1] == branch) for key in compared)
+        and (targets is None or any(target == repo and requested in (None, branch) for target, requested in targets))
+    }
+    baseline_error = source_error or start_error
+    if start_error:
+        for category in _PROGRESS_CATEGORIES:
+            unknown[category].append(start_error)
+    if unmatched:
+        removed = "、".join(sorted(unmatched))
+        current = "、".join(repo.key for repo in selected) or "なし"
+        baseline_error = (
+            f"開始時の対象（{removed}）に対応する現在の登録がない（現在: {current}）。"
+            "`atk config repos list`で登録を確認するか、開始時集合を手動照合してください"
         )
-        started = _wi_snapshot.processing_started(session_id, private_notes)
-        for snapshot in snapshots:
-            repo = snapshot.repository
-            baseline = baselines.get((repo.repo_id, repo.branch))
-            if baseline is None:
-                continue
-            ready_or_waiting = {*snapshot.readiness.ready, *snapshot.readiness.internal_dependency_waits}
-            new_candidates = [
-                entry
-                for entry in snapshot.entries
-                if entry[3] in WI_PROCESSABLE_STATES
-                and (entry[3] == WI_STATE_PROCESSING or entry[0].name in ready_or_waiting)
-                and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(entry[2]))
-            ]
-            for path, _repo, body, state, kind in _wi_snapshot.new_entries(new_candidates, baseline):
-                source = parse_source(body) or "未指定"
-                if source != "未指定" and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", source):
-                    source = "その他"
-                branch = (parse_frontmatter(body) or ({}, ""))[0].get("merge_branch")
-                own = state == WI_STATE_PROCESSING and path.name in started
-                merge_pending = (
-                    state
-                    if track_merges
-                    and kind == WI_TYPE_AWI
-                    and source == "implement"
-                    and branch
-                    and path.name in snapshot.readiness.ready
-                    and (own or state != WI_STATE_PROCESSING)
-                    else None
-                )
-                if own and merge_pending is None:
-                    continue
-                rows[path.name] = NewWorkItem(
-                    path.name,
-                    source,
-                    bool(branch),
-                    merge_pending,
-                    answered_inbox=kind == WI_TYPE_UWI and state == WI_STATE_INBOX,
-                )
-            if track_merges:
-                for path, _repo, body, state, kind in new_candidates:
-                    if path.name in rows or kind != WI_TYPE_AWI or state == WI_STATE_PROCESSING:
-                        continue
-                    if path.name not in snapshot.readiness.ready or parse_source(body) != "implement":
-                        continue
-                    branch = (parse_frontmatter(body) or ({}, ""))[0].get("merge_branch")
-                    if branch:
-                        rows[path.name] = NewWorkItem(path.name, "implement", True, state)
+        for category in _PROGRESS_CATEGORIES:
+            unknown[category].append(baseline_error)
+    complete_baselines: set[tuple[str, str | None]] = set()
+    for scope in scopes:
+        repo = scope.repository
+        row = compared.get((repo.repo_id, repo.branch))
+        reason = scope.problem
+        if reason is None:
+            if row is None:
+                reason = start_error or ("開始時集合なし" if not saved else "開始時集合と対象が一致しない")
+            elif row["notes"] != str(private_notes):
+                reason = "開始時の保存先が一致しない"
+            else:
+                try:
+                    baseline = _read_progress_baseline(row)
+                except ActionableError, TypeError, ValueError:
+                    reason = "開始時集合を読めない"
+                else:
+                    complete_baselines.add((repo.repo_id, repo.branch))
+                    rows.update(_progress_rows(scope, baseline, session_id, track_merges, unknown))
+            if reason and track_merges:
+                rows.update(_progress_rows(scope, None, session_id, track_merges, unknown))
+        if reason:
+            baseline_error = baseline_error or reason
+            for category in _PROGRESS_CATEGORIES:
+                unknown[category].append(f"{repo.key}: {reason}")
+    if not scopes and not start_error and (source_error or not saved):
+        for category in _PROGRESS_CATEGORIES:
+            unknown[category].append(baseline_error or "開始時集合なし")
+
     initial_readiness = {
         by_key[key].key: (stamp, frozenset(names))
-        for key, source in comparisons.items()
-        if isinstance(stamp := source.get("ready_checked_at"), float)
+        for key, source in compared.items()
+        if key in complete_baselines
+        and isinstance(stamp := source.get("ready_checked_at"), float)
         and key[1] == source.get("branch")
         and isinstance(names := source.get("ready"), list)
         and all(isinstance(name, str) for name in names)
     }
     return ProgressWiSnapshot(
-        None if not rows and any(snapshot.problem for snapshot in snapshots) else tuple(rows[name] for name in sorted(rows)),
-        snapshots,
-        registered,
-        baseline_error="取得できない対象あり" if any(snapshot.problem for snapshot in snapshots) else None,
+        tuple(rows[name] for name in sorted(rows)) if complete_baselines or rows else None,
+        scopes,
+        tuple(selected),
+        baseline_error=baseline_error,
         initial_readiness=initial_readiness,
+        revision=revision,
+        unconfirmed={category: tuple(reasons) for category, reasons in unknown.items() if reasons},
     )

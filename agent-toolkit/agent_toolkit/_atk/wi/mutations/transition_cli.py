@@ -5,6 +5,7 @@ import datetime
 import pathlib
 import shlex
 import typing
+import uuid
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
@@ -40,6 +41,7 @@ def _bulk_transition(
     now: datetime.datetime,
     *,
     action: str,
+    claim: str | None = None,
 ) -> list[str]:
     note = getattr(args, "note", None)
     commit = getattr(args, "commit", None)
@@ -63,6 +65,7 @@ def _bulk_transition(
             cooldown_days=cooldown_days,
             local_worktree=local_worktree,
             skip_push=skip_push,
+            claim=claim,
             inbox_with_commit=inbox_with_commit,
             effect_check=getattr(args, "effect_check", None),
             effect_check_reason=getattr(args, "effect_check_reason", None),
@@ -167,10 +170,11 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
 
 
 def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
+    claim = uuid.uuid4().hex
     if args.all:
-        filenames = _bulk_transition(args, private_notes, now, action="start-processing")
+        filenames = _bulk_transition(args, private_notes, now, action="start-processing", claim=claim)
         if filenames:
-            _wi_snapshot.remember_processing_started(private_notes, filenames)
+            _wi_snapshot.remember_processing_started(private_notes, filenames, claim)
             _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
             _report_user_fields(private_notes, filenames)
         return
@@ -178,12 +182,13 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
     filenames = transition_entries(
         private_notes,
         action="start-processing",
+        claim=claim,
         actor_is_agent=is_agent_environment(),
         filenames=args.filenames,
         now=now,
         target_repo=args.target_repo,
     )
-    _wi_snapshot.remember_processing_started(private_notes, filenames)
+    _wi_snapshot.remember_processing_started(private_notes, filenames, claim)
     _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)
 

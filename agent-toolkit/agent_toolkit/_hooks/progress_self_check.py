@@ -85,7 +85,9 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
-def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
+def _throughput_history(
+    notes: pathlib.Path, now: float, revision: str = "HEAD"
+) -> tuple[dict[str, int], dict[str, int]] | None:
     from functools import partial  # pylint: disable=import-outside-toplevel
 
     from agent_toolkit._agents_server.progress_history import checked  # pylint: disable=import-outside-toplevel
@@ -105,7 +107,7 @@ def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int]
                 "--no-renames",
                 "-z",
                 "--diff-filter=AM",
-                "HEAD",
+                revision,
                 "--",
             ],
             cwd=notes,
@@ -205,17 +207,18 @@ def _throughput_text(
     from agent_toolkit._agents_server.progress_history import checked, read_timestamp  # pylint: disable=import-outside-toplevel
 
     cutoff = previous if previous is not None and 0 <= previous < now else now - SELF_CHECK_INTERVAL_SECONDS
-    scopes: dict[pathlib.Path, set[str]] = defaultdict(set)
+    scopes: dict[tuple[pathlib.Path, str], set[str]] = defaultdict(set)
     good = [scope for scope in progress.repositories if scope.problem is None]
     for scope in good:
-        scopes[scope.private_notes].update(path.name for path, *_ in scope.entries)
+        scopes[scope.private_notes, scope.revision or "HEAD"].update(path.name for path, *_ in scope.entries)
     ready = {path.name for scope in good for path, *_ in scope.candidates}
     active = {session for _, session in assigned.lane_worktrees}
     additions: dict[str, int] = {}
     adopted: dict[str, int] = {}
-    complete = len(good) == len(progress.registered)
-    for notes, names in scopes.items():
-        history = _throughput_history(notes, now)
+    queue_complete = len(good) == len(progress.registered) and (progress.revision is not None or not progress.unconfirmed)
+    complete = queue_complete
+    for (notes, revision), names in scopes.items():
+        history = _throughput_history(notes, now, revision)
         if history is None:
             complete = False
             continue
@@ -236,8 +239,9 @@ def _throughput_text(
         return f"{n}件" if known else f"未確認（確認分{n}件）"
 
     figures = (
-        f"adopted {suffix(count(adopted), complete)}、統合済み（観測待ち）{suffix(count(integrated), assigned.complete)}、"
-        f"新規{suffix(count(additions), complete)}、処理可能の残り{suffix(len(ready), len(good) == len(progress.registered))}"
+        f"adopted {suffix(count(adopted), complete)}、"
+        f"統合済み（観測待ち）{suffix(count(integrated), assigned.complete and queue_complete)}、"
+        f"新規{suffix(count(additions), complete)}、処理可能の残り{suffix(len(ready), queue_complete)}"
     )
     if (queue := status_resources.queue_pressure(now)) is not None:
         slots, waiting, longest = queue
@@ -370,9 +374,10 @@ def _new_wi_text(
         point_text = f"対象別の進行は未確認。{error.message}" + unavailable
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         point_text = f"対象別の進行は未確認（{type(error).__name__}）。" + unavailable
+    freshness = "\n" + progress.freshness if progress.revision or progress.unconfirmed else ""
     if (rows := progress.new_wis) is None:
         text = f"新着WIは未確認（{progress.baseline_error or '開始時集合なし'}）。"
-        return text + point_text, ""
+        return text + freshness + point_text, ""
     pending_merges, regular, tracked = classify_new_wis(rows)
     parts: list[str] = []
     if pending_merges:
@@ -382,11 +387,12 @@ def _new_wi_text(
             "（統合だけで成果が届くため最初に取り込む。レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）。"
         )
     if regular:
+        counted = f"確認分{len(regular)}件" if "new_wi" in progress.unconfirmed else f"計{len(regular)}件"
         parts.append(
-            f"処理可能な新着WI: 計{len(regular)}件（例 {regular[0].filename}。"
+            f"処理可能な新着WI: {counted}（例 {regular[0].filename}。"
             f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category new_wi`）。"
         )
-    else:
+    elif "new_wi" not in progress.unconfirmed:
         parts.append("処理可能な新着WI: 計0件。")
     if tracked:
         if len(tracked) == 1:
@@ -396,7 +402,11 @@ def _new_wi_text(
                 f"取り込み結果待ち（再割当不要）: {len(tracked)}件（例 {tracked[0].filename}。"
                 f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category tracked_merge`）。"
             )
-    return " ".join(parts) + point_text, _answered_wi_text(session_id, rows, process_loop=True)
+    from agent_toolkit._agents_server.progress_findings import CATEGORY_LABELS  # pylint: disable=import-outside-toplevel
+
+    for key, reasons in progress.unconfirmed.items():
+        parts.append(f"{CATEGORY_LABELS[key]}は未確認（例 {reasons[0]}）。")
+    return " ".join(parts) + freshness + point_text, _answered_wi_text(session_id, rows, process_loop=True)
 
 
 def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process_loop: bool) -> str:
