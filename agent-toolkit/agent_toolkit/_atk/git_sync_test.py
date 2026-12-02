@@ -220,7 +220,8 @@ def test_lock_records_holder_while_held_and_bounds_git_operations(tmp_path: path
     limits: list[float] = []
 
     def record(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        limits.append(kwargs["timeout"])
+        if command == ["git", "fetch"]:
+            limits.append(kwargs["timeout"])
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     with pytest.MonkeyPatch.context() as patch:
@@ -236,7 +237,7 @@ def test_lock_records_holder_while_held_and_bounds_git_operations(tmp_path: path
 
     assert not holder_file.exists()
     assert 0 < limits[0] <= _atk_git_sync.LOCK_HOLD_TIMEOUT_SECONDS
-    assert limits[1] == _git_command.TRANSFER_TIMEOUT_SECONDS
+    assert limits[1] == pytest.approx(_git_command.TRANSFER_TIMEOUT_SECONDS, abs=1.0)
 
 
 def test_pull_reports_git_timeout_as_single_sync_failure(

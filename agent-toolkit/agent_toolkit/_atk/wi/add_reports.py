@@ -45,6 +45,13 @@ _CANDIDATE_LIMIT = 5
 """報告用UWIが見つからない時に示す、近い候補の上限件数。  pyfltr: allow-comment"""
 
 
+def _report_communication_gap(error: OSError | subprocess.SubprocessError) -> RunReportGap:
+    stderr = getattr(error, "stderr", None)
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", errors="replace")
+    return RunReportGap("リモートとの通信結果を確認できない", {"diagnostic": redact_secrets(stderr or str(error))})
+
+
 def has_synced_run_report(private_notes: pathlib.Path, *, run_id: str, scope: str) -> bool:
     """当該実行の起動単位`scope`の報告UWIが、保存本文と同じ内容でcommit・必要なpushへ到達したかを返す。
 
@@ -78,14 +85,20 @@ def check_run_report_sync(
                 return RunReportGap("追跡ブランチを解決できない", {"private_notes": str(private_notes)})
             remote = _git_command.output(["config", f"branch.{branch.branch}.remote"], private_notes).strip()
             merge_ref = _git_command.output(["config", f"branch.{branch.branch}.merge"], private_notes).strip()
-            remote_tip = _git_command.run(
-                ["ls-remote", "--exit-code", remote, merge_ref],
-                private_notes,
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            ).stdout.split()
+            try:
+                remote_query = _git_command.run(
+                    ["ls-remote", "--exit-code", remote, merge_ref],
+                    private_notes,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                if remote_query.returncode == 2:
+                    return RunReportGap("リモートの追跡先が無い", {"remote": remote, "merge_ref": merge_ref})
+                remote_query.check_returncode()
+            except (OSError, subprocess.SubprocessError) as error:
+                return _report_communication_gap(error)
+            remote_tip = remote_query.stdout.split()
             if not remote_tip:
                 return RunReportGap("リモートの追跡先が無い", {"remote": remote, "merge_ref": merge_ref})
             remote_revision = remote_tip[0]
@@ -97,14 +110,17 @@ def check_run_report_sync(
                 timeout=30,
             )
             if known.returncode != 0:
-                _git_command.run(
-                    ["fetch", "--no-tags", remote, merge_ref],
-                    private_notes,
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                )
+                try:
+                    _git_command.run(
+                        ["fetch", "--no-tags", remote, merge_ref],
+                        private_notes,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                except (OSError, subprocess.SubprocessError) as error:
+                    return _report_communication_gap(error)
         gap: RunReportGap | None = None
         candidates: list[dict[str, object]] = []
         matched = 0

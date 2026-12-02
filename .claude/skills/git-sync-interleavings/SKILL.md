@@ -1,5 +1,5 @@
 ---
-verified-digest: 6a38f7a50a255ec46ce0f6b77be78e1656fa498ebd11665b4a9cbcb4c324ad90
+verified-digest: dbd7d1618adf115e033af4ecffa4b52b3e1ee98b8e9c31bece552e74d35db61a
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -65,7 +65,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 - 1手順は、`agent_toolkit._git.command._launch`を通る1回のGitの起動、`git_sync_lock._RepoLock.acquire`の最初の取得、1つの項目の書き換えである。
 - 止める手順は、remoteへの操作（`fetch`、`push`）、複数の主体が使うcloneのロックの取得、そのcloneへのロックの外の操作である。
   共有しないcloneへの操作と、ロックの保持者のそのcloneへの操作は止めずに続けて実行する。
-  配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無の照会も停止の対象外とする。
+  配置の照会（`rev-parse --git-common-dir`・`--git-path`）と、構成を変更しないシナリオでのupstreamの有無や`core.sshCommand`の照会も停止の対象外とする。
   ロックの外の操作は性質「共有cloneの操作はロックの内側」の違反として記録する。
 - sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やremoteの読み取り同士の重複探索を省く。
   参照を変えなかった`push`は実行後に読み取りとして報告し、分岐点に戻るときの判定には実行前の操作種別を使う。
@@ -125,6 +125,11 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 | --- | --- | --- |
 | `worker-external` | A@x項目1、W@x、C@z項目2 | AとCは更新各1回、Wは裏の同期を1回起動 |
 | `worker-conflict` | A@x項目1、W@x、B@y項目1 | AとBは更新各1回、Wは裏の同期を1回起動 |
+
+2026年12月2日は、裏の同期が通信失敗時に排他を解放して待ち、Gitの通信を再試行する変更を加えた。
+circe（Linux）で上の6シナリオを完走し、それぞれ403・17・395・199・38・587通りの順序を調べた。
+`separate-clones`の既知の反例だけが残り、他の性質は成立した。
+通信失敗そのものはこの列挙の範囲外で、排他を解放して待ち、次の操作なしに回復する経路は`background_sync_test.py`で確かめる。
 
 上限は3主体とする。
 従来のシナリオでは各更新主体が1回ずつ更新する。

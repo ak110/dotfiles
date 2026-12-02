@@ -611,7 +611,7 @@ class Operations:
         result = wi_background_sync.run(self.private_notes)
         if result is False:
             status = wi_background_sync.read_status(self.private_notes)
-            if status.get("state") in {"failed", "recovery-required"}:
+            if status.get("state") in {"failed", "recovery-required", "retry-pending"}:
                 raise ValueError(status.get("reason") or "private-notesの同期を完了できない")
         return result
 

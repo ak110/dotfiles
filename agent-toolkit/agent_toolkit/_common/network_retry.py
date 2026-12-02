@@ -135,3 +135,27 @@ async def retry_call_async[T](
         return await attempt()
     except _RetryFailure as error:
         raise error.original from None
+
+
+def retry_result[T: (str, bytes)](
+    operation: Callable[[float], subprocess.CompletedProcess[T]],
+    *,
+    deadline: float,
+    max_retries: int = 3,
+    retry_if: Callable[[Exception], bool] = is_transient_error,
+) -> subprocess.CompletedProcess[T]:
+    last: subprocess.CompletedProcess[T] | None = None
+
+    def attempt(remaining: float) -> subprocess.CompletedProcess[T]:
+        nonlocal last
+        result = operation(remaining)
+        last = result
+        result.check_returncode()
+        return result
+
+    try:
+        return retry_call(attempt, deadline=deadline, max_retries=max_retries, retry_if=retry_if)
+    except subprocess.CalledProcessError:
+        if last is None:
+            raise
+        return last

@@ -374,7 +374,7 @@ def _run_forge_json_command(
             return RunListError(f"{description} failed (exit={failure.returncode}): {failure.stderr.strip()}")
         return RunListError(f"{description} returned invalid JSON: {failure.detail}")
 
-    return _json_command.run(command, subprocess_timeout, error_factory=error_factory, env=env)
+    return _json_command.run(command, subprocess_timeout, error_factory=error_factory, env=env, retry_read=True)
 
 
 def _github_ci_configured(repository: str, sha: str, subprocess_timeout: float) -> bool | None:

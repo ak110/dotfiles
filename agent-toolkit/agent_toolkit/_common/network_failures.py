@@ -1,6 +1,7 @@
 """依存を導入する前の update-dotfiles が読むため、標準ライブラリだけで動かす。 pyfltr: allow-comment"""
 
 import errno
+import re
 import socket
 import subprocess
 import urllib.error
@@ -30,6 +31,7 @@ NETWORK_FAILURE_MARKERS = (
     "early EOF",
     "unexpected disconnect",
     "The remote end hung up unexpectedly",
+    "i/o timeout",
 )
 
 _PERMANENT_MARKERS = (
@@ -41,11 +43,15 @@ _PERMANENT_MARKERS = (
     "bad configuration option",
     "bad stdio forwarding specification",
     "administratively prohibited",
+    "too many authentication failures",
+    "no supported authentication methods available",
+    "bad owner or permissions",
 )
 _NETWORK_ERRNOS = frozenset(
     {errno.ECONNABORTED, errno.ECONNREFUSED, errno.ECONNRESET, errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ETIMEDOUT}
 )
 TRANSIENT_HTTP_STATUS_CODES = (408, 429, 500, 502, 503, 504, 529)
+_HTTP_STATUS = re.compile(r"\b(?:http(?:/\d(?:\.\d)?)? |the requested url returned error: )(\d{3})\b")
 
 
 def is_transient_process_failure(returncode: int, stderr: str | bytes | None, *, ssh: bool = False) -> bool:
@@ -58,6 +64,8 @@ def is_transient_process_failure(returncode: int, stderr: str | bytes | None, *,
         return False
     if ssh:
         return returncode == 255
+    if status := _HTTP_STATUS.search(text):
+        return int(status[1]) in TRANSIENT_HTTP_STATUS_CODES
     return any(marker.lower() in text for marker in NETWORK_FAILURE_MARKERS)
 
 

@@ -6,6 +6,7 @@ import re
 import subprocess
 import threading
 import time
+import types
 
 import pytest
 
@@ -200,6 +201,47 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     background_sync.prepare_read(notes, skip=False, force=True)
     assert "以前の診断" not in capsys.readouterr().err
     assert background_sync.read_status(notes)["state"] == "synced"
+
+
+@pytest.mark.parametrize("failure_operation", ["fetch", "push"])
+def test_worker_retries_network_failure_without_blocking_local_save(tmp_path, monkeypatch, capsys, failure_operation):
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    notes = git_repository.init_repository(
+        tmp_path / "notes", initial_branch="main", origin=str(remote), files={".gitkeep": ""}
+    )
+    git_repository.commit_all(notes, "initialize")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    (notes / "local").write_text("未送信", encoding="utf-8")
+    git_repository.commit_all(notes, "未送信")
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
+    attempts = []
+    waits = []
+    git_run = background_sync.git.run
+
+    def first_attempt_fails(args, *positional, **kwargs):
+        if args[0] == failure_operation and not attempts:
+            attempts.append(args)
+            raise subprocess.CalledProcessError(128, args, stderr=b"Connection reset by peer")
+        return git_run(args, *positional, **kwargs)
+
+    def observe_wait(seconds):
+        waits.append(seconds)
+        assert background_sync.read_status(notes)["state"] == "retry-pending"
+        assert "Connection reset by peer" in background_sync.read_status(notes)["reason"]
+        assert background_sync.finish_local_save(notes, 0, skip=True) == 0
+        notice = capsys.readouterr()
+        assert "未送信" in notice.out
+        assert "atk wi pull" not in notice.err
+        assert background_sync.run(notes) is None
+        with background_sync.exclusive(notes, timeout=0), sync.repo_lock(notes, timeout=0):
+            pass
+
+    monkeypatch.setattr(background_sync.git, "run", first_attempt_fails)
+    monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=observe_wait))
+    assert background_sync.run(notes, retry_transient=True) is True
+    assert waits == [5.0]
+    assert background_sync.read_status(notes)["state"] == "synced"
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "HEAD")
 
 
 @pytest.mark.parametrize(("age", "scheduled"), [(sync.PULL_MIN_INTERVAL_SECONDS + 1, True), (1.0, False)])

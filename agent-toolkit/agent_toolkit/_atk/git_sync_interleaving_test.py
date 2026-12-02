@@ -146,6 +146,8 @@ def _subcommand(args: list[str]) -> str:
 
 
 def _git_op(args: list[str], cwd: object) -> _Op | None:
+    if args == ["config", "--get", "core.sshCommand"]:
+        return None
     if args[:1] == ["rev-parse"] and (
         any(word in ("--git-common-dir", "--git-path") for word in args)
         or args == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]

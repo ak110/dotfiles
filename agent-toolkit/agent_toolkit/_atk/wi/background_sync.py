@@ -19,10 +19,15 @@ import filelock
 from agent_toolkit._atk import git_sync, outcome
 from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_MIGRATION_MESSAGE
 from agent_toolkit._atk.wi import sync
-from agent_toolkit._common import display_time, state_paths
+from agent_toolkit._common import display_time, network_failures, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.windows_job import HIDDEN_DETACHED_CREATIONFLAGS
 from agent_toolkit._git import command as git
+
+_INITIAL_RETRY_SECONDS = 5.0
+_MAX_RETRY_SECONDS = 300.0
+_RETRY_WARNING_AFTER_SECONDS = 1800.0
 
 
 def _files(notes: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
@@ -44,7 +49,7 @@ def _report(path: pathlib.Path, state: str, *, last_fetch: float | None, reason:
     atomic_write(path, json.dumps({"state": state, "at": time.time(), "last_fetch": last_fetch, "reason": reason}))
 
 
-def run(notes: pathlib.Path) -> bool | None:
+def run(notes: pathlib.Path, *, retry_transient: bool = False) -> bool | None:
     if not sync.has_remote(notes):
         return False
     lock, path = _files(notes)
@@ -52,16 +57,38 @@ def run(notes: pathlib.Path) -> bool | None:
     request = lock.with_suffix(".request")
     while True:
         try:
-            with filelock.FileLock(lock, timeout=0):
+            with filelock.FileLock(lock.with_suffix(".worker"), timeout=0):
                 generation = _generation(request)
-                for _ in range(3):
-                    if not _synchronize(notes, path):
-                        break
+                _run_worker(notes, lock, path, retry_transient=retry_transient)
         except filelock.Timeout:
             return None
         if _generation(request) == generation:
             break
     return read_status(notes).get("state") == "synced"
+
+
+def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, retry_transient: bool) -> None:
+    delay = _INITIAL_RETRY_SECONDS
+    while True:
+        # workerの所有は保つが、通信復旧待ちの間は明示同期を妨げない。  # pyfltr: allow-comment
+        with filelock.FileLock(lock, timeout=0 if delay == _INITIAL_RETRY_SECONDS else delay):
+            for _ in range(3):
+                if not _synchronize(notes, path):
+                    break
+        if not retry_transient or read_status(notes).get("state") != "retry-pending":
+            return
+        time.sleep(delay)
+        delay = min(delay * 2, _MAX_RETRY_SECONDS)
+
+
+def _record_git_failure(status: pathlib.Path, error: subprocess.CalledProcessError, last_fetch: float | None) -> bool:
+    raw = error.stderr
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", errors="replace")
+    reason = diagnostic_excerpt(raw or str(error), tail_chars=650, collapse_whitespace=True).strip()
+    temporary = network_failures.is_transient_process_failure(error.returncode, raw)
+    _report(status, "retry-pending" if temporary else "failed", last_fetch=last_fetch, reason=reason)
+    return not temporary and any(marker.lower() in (raw or "").lower() for marker in network_failures.NON_FAST_FORWARD_MARKERS)
 
 
 def _generation(request: pathlib.Path) -> str | None:
@@ -116,8 +143,7 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
             try:
                 git.run(["push", "--", remote, f"{head}:{ref}"], cwd=notes, check=True, capture_output=True)
             except subprocess.CalledProcessError as error:
-                _report(status, "failed", last_fetch=last_fetch, reason=f"送信に失敗した（終了コード {error.returncode}）")
-                return True
+                return _record_git_failure(status, error, last_fetch)
         with sync.repo_lock(notes):
             current = git.output(["rev-parse", "HEAD"], notes)
         pending = current != head
@@ -125,6 +151,8 @@ def _synchronize(notes: pathlib.Path, status: pathlib.Path) -> bool:
         return pending
     except git_sync.RebaseInProgressError as error:
         _report(status, "recovery-required", last_fetch=last_fetch, reason=str(error))
+    except subprocess.CalledProcessError as error:
+        _record_git_failure(status, error, last_fetch)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         _report(status, "failed", last_fetch=last_fetch, reason=str(error))
     return False
@@ -266,6 +294,18 @@ def finish_local_save(notes: pathlib.Path, exit_code: int, *, skip: bool, wait_f
     unhealthy = warn_if_unhealthy(notes)
     if exit_code:
         return exit_code
+    status = read_status(notes)
+    if status.get("state") == "retry-pending":
+        last_fetch = status.get("last_fetch")
+        if isinstance(last_fetch, (int, float)) and time.time() - last_fetch >= _RETRY_WARNING_AFTER_SECONDS:
+            when = display_time.format_display_time(last_fetch)
+            print(
+                f"警告: private-notesの取得が30分以上成功していない（最終取得: {when}）: "
+                f"{status.get('reason') or '通信の一時失敗'}。裏で再試行します。",
+                file=sys.stderr,
+            )
+        else:
+            outcome.report_info("private-notesは未送信です。通信が回復したら裏で同期します。")
     if not skip and sync.has_remote(notes):
         try:
             if wait_for_worker:
@@ -302,7 +342,7 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
     # 稼働中のworkerに追送を伝え、最後の送信と親の新しいcommitが交差しても次の取得を行う。  # pyfltr: allow-comment
     atomic_write(lock.with_suffix(".request"), uuid.uuid4().hex)
     try:
-        with filelock.FileLock(lock, timeout=0):
+        with filelock.FileLock(lock.with_suffix(".worker"), timeout=0):
             pass
     except filelock.Timeout:
         return
@@ -311,7 +351,7 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
     previous = environment.get("PYTHONPATH")
     environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
     worker = subprocess.Popen(  # noqa: SIM115  # pylint: disable=consider-using-with
-        [sys.executable, "-P", "-m", __name__, str(notes.resolve())],
+        [sys.executable, "-P", "-m", __name__, str(notes.resolve()), *(["--once"] if wait_for_worker else [])],
         env=environment,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -321,9 +361,11 @@ def schedule(notes: pathlib.Path, *, wait_for_worker: bool = False) -> None:
     )
     if wait_for_worker:
         worker.wait()
+        if read_status(notes).get("state") == "retry-pending":
+            schedule(notes)
     else:
         threading.Thread(target=worker.wait, daemon=True).start()
 
 
 if __name__ == "__main__":
-    run(pathlib.Path(sys.argv[1]))
+    run(pathlib.Path(sys.argv[1]), retry_transient="--once" not in sys.argv[2:])
