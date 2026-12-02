@@ -46,7 +46,12 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.send_to_user import CLAUDE_TOOL_NAME, COMPLETION_KIND, normalize_completion_message
+from agent_toolkit._common.send_to_user import (
+    CLAUDE_TOOL_NAME,
+    COMPLETION_KIND,
+    UNKNOWN_DELIVERY_ACTION,
+    normalize_completion_message,
+)
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import completion_exit, send_misdetection, sent_warnings
@@ -127,7 +132,7 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
                 check=send_misdetection.rejection_check(str(error)),
             )
         elif operation == "send_to_user":
-            next_action = _UI_UNAVAILABLE_NEXT_ACTIONS[operation]["claude"]
+            next_action = _UI_UNAVAILABLE_NEXT_ACTIONS[operation]["claude"] if error.not_delivered else UNKNOWN_DELIVERY_ACTION
         elif operation == "apply_runtime_changes":
             next_action = (
                 "先行の予約があればすぐにターンを終え、結果を待つ。通知を失った場合は、適用状況を確認してから再予約する"
@@ -143,7 +148,12 @@ async def _ui_request(operation: str, inputs: dict[str, Any], *, original_messag
                 "CLAUDE_CODE_SESSION_ID"
             )
         host = "codex" if is_codex else "claude"
-        raise ActionableError(str(error), next_action=_UI_UNAVAILABLE_NEXT_ACTIONS[operation][host]) from error
+        next_action = (
+            UNKNOWN_DELIVERY_ACTION
+            if operation == "send_to_user" and not is_codex
+            else _UI_UNAVAILABLE_NEXT_ACTIONS[operation][host]
+        )
+        raise ActionableError(str(error), next_action=next_action) from error
 
 
 @contextlib.asynccontextmanager

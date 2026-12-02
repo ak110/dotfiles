@@ -23,7 +23,7 @@ async def test_one_ui_success_per_rejection(tmp_path, monkeypatch, check, first_
         return await send_retry.deliver(request, {"message": body}, sid, {check} if claimed else set(), body)
 
     request.side_effect = ActionableError("配置できなかった", next_action="原稿を保持する")
-    request.side_effect.__cause__ = function_hook_requests.HookRequestRejected("配置不可")
+    request.side_effect.__cause__ = function_hook_requests.HookRequestRejected("配置不可", not_delivered=True)
     with pytest.raises(ActionableError):
         await deliver(first_claimed)
     request.side_effect = None
