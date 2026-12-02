@@ -662,6 +662,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         else:
                             candidate.handoff_predecessor = predecessor
                             handoff_record["candidate"] = candidate.session_id
+                            if automatic is not None and automatic.progress is not None:
+                                handoff_record["automatic_progress"] = automatic.progress
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
                     async def finish_handoff(response: dict[str, Any]) -> None:

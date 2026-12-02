@@ -518,6 +518,18 @@ class ServiceCoordinator(ServiceSessionControl):
             lane_recovery.recoverable_assignment, session, request, owner, conversation.caller.environment, state_root
         ):
             return
+        progress = await run_file_operation(lane_recovery.capture_progress, session, state_root)
+        if progress is not None and session.handoff_predecessor is not None:
+            previous = await self.start_requests.read_handoff(owner, session.handoff_predecessor)
+            if lane_recovery.did_not_progress(session.session_id, previous, progress):
+                _LOG.info(
+                    "lane_recovery_skipped root=%s predecessor=%s reason=%s cause=no_progress",
+                    root,
+                    session.session_id,
+                    reason,
+                )
+                return
+        request = dataclasses.replace(request, progress=progress)
         params = CallToolRequestParams(name="start", arguments={"handoff_from": request.predecessor})
         with lane_recovery.AUTOMATIC_HANDOFF.set(request):
             result = await self.call_tool(None, params)

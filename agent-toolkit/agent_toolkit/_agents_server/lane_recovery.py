@@ -11,6 +11,8 @@ import contextvars
 import dataclasses
 import json
 import pathlib
+import re
+import subprocess
 from collections.abc import Mapping
 
 lazy import yaml
@@ -20,6 +22,7 @@ from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import lane_activity, lane_records
 from agent_toolkit._atk.wi import process_loop_log
 from agent_toolkit._common import process_loop_session, session_launchers, session_registry, task_documents
+from agent_toolkit._git import command as git_command
 
 STOP_REASON_KEY = "stopReason"
 STOP_EVIDENCE_KEY = "stopEvidence"
@@ -38,6 +41,7 @@ class Recovery:
     predecessor: str
     turn_seq: int
     reason: str
+    progress: dict[str, object] | None = None
 
 
 AUTOMATIC_HANDOFF: contextvars.ContextVar[Recovery | None] = contextvars.ContextVar("automatic_lane_handoff", default=None)
@@ -146,12 +150,31 @@ def recoverable_assignment(
         or active_root(owner, environment, state_root) != request.root
     ):
         return False
+    record = _lane_record(session, state_root)
+    if record is None:
+        return False
+    integration = record.get("integration")
+    if isinstance(integration, dict) and integration.get("phase") == "finalized":
+        return False
+    try:
+        selection = lane_records.read_selection(record)
+    except OSError, ValueError, yaml.YAMLError:
+        return False
+    if selection is None or not set(selection["lane_wis"]) - set(selection["processed_wis"]):
+        return False
+    worktree = pathlib.Path(session.cwd)
+    return not lane_activity.unowned_writers((worktree,), frozenset()) and (
+        not after_release or lane_activity.process_activity(worktree) is None
+    )
+
+
+def _lane_record(session: SessionState, state_root: pathlib.Path) -> dict | None:
     try:
         params = task_documents.task_prompt_inputs(session.prompt)
     except ValueError:
-        return False
+        return None
     if params.get("担当種別") != "レーン担当":
-        return False
+        return None
     worktree = pathlib.Path(session.cwd)
     lane = params.get("レーン識別子", "")
     path = pathlib.Path(params.get("所有登録", ""))
@@ -163,11 +186,11 @@ def recoverable_assignment(
         or not worktree.is_absolute()
         or not worktree.is_dir()
     ):
-        return False
+        return None
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
     except OSError, UnicodeError, ValueError:
-        return False
+        return None
     if (
         not isinstance(record, dict)
         or record.get("worktree") != session.cwd
@@ -176,16 +199,34 @@ def recoverable_assignment(
         or record.get("teardown_done")
         or record.get("ready") is not True
     ):
-        return False
-    integration = record.get("integration")
-    if isinstance(integration, dict) and integration.get("phase") == "finalized":
-        return False
+        return None
+    return record
+
+
+def capture_progress(session: SessionState, state_root: pathlib.Path) -> dict[str, object] | None:
+    record = _lane_record(session, state_root)
+    if record is None:
+        return None
     try:
         selection = lane_records.read_selection(record)
-    except OSError, ValueError, yaml.YAMLError:
+        processed = selection.get("processed_wis") if selection is not None else None
+        if not isinstance(processed, list) or any(not isinstance(name, str) for name in processed):
+            return None
+        worktree = pathlib.Path(session.cwd)
+        if not (worktree / ".git").exists():
+            return None
+        head = git_command.run(
+            ["rev-parse", "--verify", "HEAD"], cwd=worktree, capture_output=True, text=True, check=True, timeout=2
+        ).stdout.strip()
+    except OSError, ValueError, subprocess.SubprocessError, yaml.YAMLError:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
+        return None
+    return {"head": head, "processed_wis": sorted(set(processed))}
+
+
+def did_not_progress(session_id: str, previous: dict | None, current: dict[str, object] | None) -> bool:
+    if current is None or previous is None or previous.get("state") != "started":
         return False
-    if selection is None or not set(selection["lane_wis"]) - set(selection["processed_wis"]):
-        return False
-    return not lane_activity.unowned_writers((worktree,), frozenset()) and (
-        not after_release or lane_activity.process_activity(worktree) is None
-    )
+    result = previous.get("result")
+    return isinstance(result, dict) and result.get("session_id") == session_id and previous.get("automatic_progress") == current
