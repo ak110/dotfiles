@@ -18,6 +18,24 @@ from pytools._internal.codex_plugin_manifests_test_helpers import _proxy_endpoin
 from pytools._internal.codex_plugin_manifests_test_helpers import manifest_root_fixture as manifest_root_fixture
 
 
+def test_local_marketplace_uses_native_launcher(manifest_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    launcher = manifest_root / "user bin" / "atk-launcher"
+    monkeypatch.setattr(plugin_environment, "native_launcher", lambda: launcher)
+    assert subject.sync(manifest_root, for_install=True)
+    local = subject.local_marketplace(manifest_root)
+    claude = json.loads((local / subject.MCP_SOURCE).read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
+    assert claude["command"] == str(launcher)
+    assert claude["args"] == ["${CLAUDE_PLUGIN_ROOT}", "agent_toolkit/agents_server_mcp.py"]
+    codex_path = local / subject.CODEX_PLUGIN_ROOT_TARGET / ".mcp.codex.json"
+    codex = json.loads(codex_path.read_text(encoding="utf-8"))["mcpServers"]["agents_server"]
+    assert codex["command"] == str(launcher)
+    assert codex["args"] == [".", "agent_toolkit/agents_server_mcp.py"]
+    assert codex["cwd"] == "./"
+    hooks_path = local / subject.CODEX_PLUGIN_ROOT_TARGET / subject.HOOKS_TARGET.relative_to("agent-toolkit")
+    hooks = json.loads(hooks_path.read_text(encoding="utf-8"))["hooks"]
+    assert "--codex-root --hook agent_toolkit/hook.py" in hooks["SessionStart"][0]["hooks"][0]["command"]
+
+
 def test_local_develop_marketplace_uses_commit_count_without_modifying_release_manifest(manifest_root: Path) -> None:
     def git(*args: str) -> None:
         subprocess.run(

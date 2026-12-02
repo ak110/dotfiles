@@ -3,6 +3,7 @@
 import asyncio
 import binascii
 import contextlib
+import logging
 import pathlib
 import signal
 import struct
@@ -10,16 +11,92 @@ import subprocess
 import typing
 import zlib
 
+import hypercorn.asyncio
+import hypercorn.config
 import pytest
+from hypercorn.typing import ASGIFramework
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import assets, config, state
+from agent_toolkit._atk.serve import assets, config, runtime, state
 from agent_toolkit._atk.serve import cli as serve
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.plans import views as serve_plan_views
 from agent_toolkit._testing.serve_cli_support import _unused_local_port
+
+
+@pytest.mark.parametrize("length", [6, 3, None], ids=["incomplete", "complete", "sse"])
+@pytest.mark.asyncio
+async def test_serve_finishes_or_aborts_stream_according_to_http_body_length(
+    caplog: pytest.LogCaptureFixture, length: int | None
+) -> None:
+    body = b"abc" if length is not None else b"data: ready\n\n"
+    response_headers = (
+        [(b"content-length", str(length).encode())] if length is not None else [(b"content-type", b"text/event-stream")]
+    )
+
+    async def stream_response(scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
+        if scope["type"] == "lifespan":
+            while True:
+                message = await receive()
+                await send({"type": message["type"] + ".complete"})
+                if message["type"] == "lifespan.shutdown":
+                    return
+        await send({"type": "http.response.start", "status": 200, "headers": response_headers})
+        await send({"type": "http.response.body", "body": body, "more_body": True})
+        await asyncio.Future()
+
+    shutdown = asyncio.Event()
+    port = _unused_local_port()
+    server_config = hypercorn.config.Config()
+    server_config.bind = [f"127.0.0.1:{port}"]
+    server_config.errorlog = logging.getLogger("isolated_http_shutdown")
+    server_config.graceful_timeout = 1
+    app = typing.cast("ASGIFramework", runtime.ShutdownAwareAsgi(stream_response, shutdown))
+    server = asyncio.create_task(hypercorn.asyncio.serve(app, server_config, shutdown_trigger=shutdown.wait))
+    writer: asyncio.StreamWriter | None = None
+    try:
+        async with asyncio.timeout(5):
+            while True:
+                try:
+                    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                    break
+                except OSError:
+                    await asyncio.sleep(0.01)
+            writer.write(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            await writer.drain()
+            headers = await reader.readuntil(b"\r\n\r\n")
+            assert headers.startswith(b"HTTP/1.1 200")
+            if length is None:
+                assert b"transfer-encoding: chunked" in headers.lower()
+                assert int(await reader.readline(), 16) == len(body)
+            else:
+                assert f"content-length: {length}\r\n".encode() in headers.lower()
+            assert await reader.readexactly(len(body)) == body
+            if length is None:
+                assert await reader.readexactly(2) == b"\r\n"
+            started = asyncio.get_running_loop().time()
+            shutdown.set()
+            if length is None:
+                assert await reader.read() == b"0\r\n\r\n"
+            elif length > len(body):
+                with pytest.raises(asyncio.IncompleteReadError) as result:
+                    await reader.readexactly(length - len(body))
+                assert result.value.partial == b""
+            else:
+                assert await reader.read() == b""
+            await asyncio.shield(server)
+            assert asyncio.get_running_loop().time() - started < 3
+        assert "Too little data for declared Content-Length" not in caplog.text
+    finally:
+        if writer is not None:
+            writer.close()
+            await writer.wait_closed()
+        if not server.done():
+            server.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await server
 
 
 def test_config_precedence_and_platform_ports(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

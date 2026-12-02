@@ -106,7 +106,7 @@ WIか計画の本文と管理表の応答が一致しない場合は管理表の
 
 選定結果の`再開位置`が`反映後の観測だけが残る`で始まる項目と、引き継ぎ記録（旧形式の計画では進捗ログの最終行）が「反映後の観測だけが残る」を示す再開では、既存の実装commitを実装し直さずに観測だけを行う。
 
-1. AWI本文末尾の`## 反映後の観測の再開記録`を、`agent-toolkit:process-wi/references/process-wi-observation.md`「反映後の観測の再開記録」の書式で読む。
+1. AWI本文の最新の正式な`## 反映後の観測の再開記録`を、`agent-toolkit:process-wi/references/process-wi-observation.md`「反映後の観測の再開記録」の書式と終端に従って読む。
    既に取得した実体が無ければ`atk wi-processing-lists checkout <保存元の絶対パス>`で取得し、出力された絶対パスを使う。
    保存元の解決は同書「反映後の観測の再開記録」に従い、別の保存先の同名ファイルを使わない。
    起動条件が足りないか変わっている場合は、`agent-toolkit:process-wi/references/process-wi-observation.md`「延期adoptと反映後の観測」に従って実際の実装や設定から補い、実行できることを確定してから認可と操作を判断する。

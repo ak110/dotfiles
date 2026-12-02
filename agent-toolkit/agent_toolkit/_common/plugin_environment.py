@@ -20,9 +20,11 @@ from pathlib import Path
 from typing import BinaryIO
 lazy import logging
 
-lazy import platformdirs
-
 from agent_toolkit._common import inherited_venv
+from agent_toolkit._common.native_launch import launch_tool_command as launch_tool_command
+from agent_toolkit._common.native_launch import launch_uv_arguments as launch_uv_arguments
+from agent_toolkit._common.native_launch import launch_uv_cache as launch_uv_cache
+from agent_toolkit._common.native_launch import native_launcher as native_launcher
 lazy from agent_toolkit._common import shell_tokens, windows_powershell
 
 RUNTIME_DATA_ENV = "AGENT_TOOLKIT_RUNTIME_DATA"
@@ -344,31 +346,12 @@ def _record_source(root: Path, target: Path) -> None:
     temporary.replace(path)
 
 
-def launch_uv_cache() -> Path:
-    return Path(platformdirs.user_cache_dir("agent-toolkit", appauthor=False)) / "launch-uv-cache"
-
-
-def launch_uv_arguments(cache: Path | None) -> list[str]:
-    """Codexが照合する配布物に書き込まず、通常のuvキャッシュの整理ともロックを分ける。 pyfltr: allow-comment"""
-    return [
-        "uv",
-        "run",
-        *(["--no-cache"] if cache is None else ["--cache-dir", str(cache)]),
-        "--no-config",
-        "--no-project",
-        "--python",
-        "3.15",
-        "python",
-    ]
-
-
 def launch_command(root: Path, target: Path) -> list[str]:
     """配布root内のスクリプトを、配布root外の依存環境で起動するargvを返す。
 
     配布rootをuvのprojectに指定するとそこへ仮想環境が作成されるため、案内文もlaunch.pyを使う。
     """
-    resolved = root.resolve()
-    return [*launch_uv_arguments(launch_uv_cache()), str(resolved / "scripts" / "launch.py"), str(target)]
+    return launch_tool_command(root, str(target))
 
 
 def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str]:

@@ -93,6 +93,7 @@
 報告用を除くUWIには、`agent-toolkit:draft-wi/references/awi-body.md`の各節と原因分析の項目を除いて当てる。
 
 - 必要性: 完成条件は、起草者が足した条件も含め、元の目的に対する必要性と由来を`agent-toolkit:draft-wi/references/awi-body-completion.md`「完成条件」で判定する。
+  拘束と推奨を区別しない手段の記述と、拘束の根拠なく手段に依存する完成条件は、目標と制約の判定へ直す。
   ユーザーの明示要求や必要な品質を変える場合は、confirm-with-userで確認の要否を決める。
 - 原文との対応: writing-standardsの「原文の保持」に従う。
   回答済みの注記は、送達した質問だけに付ける。
