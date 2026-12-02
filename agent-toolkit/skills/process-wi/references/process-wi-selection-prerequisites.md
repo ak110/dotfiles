@@ -1,7 +1,5 @@
 # WI選定の前提
 
-選定メインは、候補の取得前に該当する節を使う。
-
 ## 直前の同期結果の検分
 
 選定を始める前に、`atk config show`の`state_dir`直下の`sync-report.json`を確認する。
