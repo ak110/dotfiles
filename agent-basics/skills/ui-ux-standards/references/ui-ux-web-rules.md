@@ -5,7 +5,7 @@ Web画面・単体HTMLの実装とレビューで、変更する操作・表示�
 採用技術は「Web技術の選択」（原則9）、性能は計測結果に対応する箇所（原則3）で決める。
 操作結果は`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」のテストで判定する。
 使いやすさは`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「完了前の実描画確認」で判定する。
-参考資料（[Vercel Web Interface Guidelinesの取得時点の原文](https://github.com/vercel-labs/web-interface-guidelines/blob/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1/command.md)、Impeccableの操作とコンポーネントの基準）を日本語へ再構成し、英語の表記に固有の規則を除いた。
+参考資料（[Vercel Web Interface Guidelinesの取得時点の原文](https://github.com/vercel-labs/web-interface-guidelines/blob/e3d624baaf29dc1fc645aff3e38f03e564d2d6b1/command.md)、Impeccableの操作とコンポーネントの基準、[Make Interfaces Feel Better](https://github.com/jakubkrehel/make-interfaces-feel-better)）から、言語や実装を問わず適用できる規則を選び、日本語へ再構成した。
 原典と著作権・許諾表示（MIT License、Apache License 2.0）は[第三者表示](../../../THIRD-PARTY-NOTICES.md)にある。
 
 ## Web技術の選択
@@ -59,9 +59,21 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
 - `overflow: hidden`や`auto`の祖先に切り取られる絶対配置のドロップダウンには、`dialog`、Popover API、portalなどを使う。
   fixed配置を選ぶ場合は、祖先が包含ブロックを作っていないかも確かめる
 
+## 角丸と文字の折り返し
+
+- 角丸の面を近接して入れ子にする場合は、外側の半径を内側の半径と間の余白の和にする。
+  余白が広いか別の面として扱う場合は、半径を個別に決める
+- 短い見出しが複数行になり、行の長さの差が目立つ場合は `text-wrap: balance` を使える。
+  短〜中程度の説明文・キャプション・一覧の項目では、最終行が極端に短くなる場合に `text-wrap: pretty` を使える。
+  いずれも未対応のブラウザーでは既定の折り返しを保ち、長文・コード・整形済みテキストには適用しない
+
 ## アニメーション、画像、パフォーマンス
 
 - 設計は`agent-basics:ui-ux-standards/references/ui-ux.md`「画面の動き」に従い、Webでは動き軽減を`prefers-reduced-motion`メディア特性で判定し、動かすプロパティは`transform`と`opacity`を優先する
+- 動きを伴う操作の状態切替には、途中から逆方向へ切り替えられる CSS トランジションを使う。
+  `@keyframes` は一度だけの演出と読み込み中の表示に限る
+- 動かすプロパティを列挙し、`transition: all` や Tailwind の `transition-all` で一括指定しない。
+  動きの最初にカクつきを実測した場合だけ、該当する `transform`、`opacity`、`filter` に `will-change` を指定して効果を確かめる
 - 画像には幅と高さを指定してCLSを防ぎ、仮想スクロールの採否は件数ではなく実際の描画負荷で決める
 
 改善候補は、`agent-basics:ui-ux-standards/references/ui-ux-topics.md`「アクセシビリティと性能」の同じ条件での測定から、実測した問題に作用するものだけを採用する。
@@ -77,7 +89,9 @@ URLで決まる現在地は、画面の見出し、ナビゲーションの現�
 - ダークテーマなどの配色は、スクロールバー、フォームなどのネイティブ要素、選択範囲、キャレット、フォーカスリングにも適用する
 - テーマと操作状態ごとに、背景と文字（補足を含む）の対比をSC 1.4.3、操作要素の識別に必要な図形・境界と隣接色の対比をSC 1.4.11で確かめる。
   [WCAG 2.2](https://www.w3.org/TR/WCAG22/)は適合判定に用い、原文や訳文は転載しない（[文書の許諾](https://www.w3.org/copyright/document-license-2023/)）
-- 下線は`text-underline-offset`で文字から離し、表の数値には`font-variant-numeric: tabular-nums`を使う
+- 下線は`text-underline-offset`で文字から離し、表の数値や表示中に値が変わる数値には`font-variant-numeric: tabular-nums`を使う
+- テーマや操作状態で色が変わる操作アイコンのSVGは `currentColor` で描き、状態ごとに画像を替えず文字色と不透明度で制御する。
+  固定のアプリアイコンや、色分け自体が情報を持つ図には適用しない
 - 日付と数値は`Intl`などで地域設定に合わせ、SSRとハイドレーションを併用する場合は日時の描画とイベントハンドラーがサーバーとクライアントで一致するかを確かめる
 
 図、グラフ、進捗、状態バッジは各テーマで文字・線・背景・フォーカスの対比を確認する。

@@ -301,7 +301,9 @@
   min-width: 8rem;
   color: var(--color-secondary-text);
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
+#screen-wi #entry-count { font-variant-numeric: tabular-nums; }
 #screen-wi .loading-state::before,
 #screen-plans .loading-state::before {
   display: inline-block;
