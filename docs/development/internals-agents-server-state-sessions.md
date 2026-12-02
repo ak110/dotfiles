@@ -230,4 +230,4 @@ Codexの進行中itemと受信時刻、過負荷と利用上限それぞれの�
 世代間の保存形では、稼働中の別版と互換になるよう、従来の個別項目へ射影して渡す。
 別経路で次turnが始まった場合は予約を除き、重複再開しない。
 Claudeの接続済みeffortは`claude_applied_effort`で希望値と区別し、同じ会話の次turn設定を所有タスクへ渡す。
-Codexは既存のturn/start、OpenCodeとAntigravityは既存のturn別引数を使う。
+Codexは既存のturn/start、OpenCodeは既存のturn別引数、Antigravityは次のturnを開く時の`session/set_config_option`を使う。

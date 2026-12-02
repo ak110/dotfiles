@@ -53,7 +53,7 @@ Codexの最上位には背景の完了通知で会話が再開する待機が無
 通常の対象別検収を終えていない場合、次の統括は保存済みの結果と残工程から再開する。
 
 終了要求を送るのは、統括の会話IDを確定でき、hook入力の会話IDと一致する場合に限る（`agent_toolkit/_common/process_loop_session.py`の`is_identified_process_loop_session`）。
-終了工程は祖先をたどって最初の対話CLIを止め、非対話の`codex exec`や`agy -p`は停止対象から外して、さらに上の祖先を調べる。
+終了工程は祖先をたどって最初の対話CLIを止め、非対話の`codex exec`・`agy -p`・`agy acp`は停止対象から外して、さらに上の祖先を調べる。
 このため、環境印だけで判定すると、統括が入れ子で起動した非対話CLIのhookから外側の統括へSIGTERMが届きうる（2026年11月19日の独立検証で、環境印があり会話IDが無い起動では任意の会話IDのCodex入力が遮断されることを確認）。
 会話IDを起動前に決められない新規起動のCodex・agyとpicker再開は、起動ごとに`AGENT_TOOLKIT_PROCESS_LOOP_SESSION_CLAIM`へ新しい値を渡し、最初の委譲先でないSessionStartの会話IDをセッション状態へ確保する。
 統括のSessionStartは入れ子のCLIの起動より先に発火するため、後から始まった会話のSessionStartは確保済みの値を変えない。

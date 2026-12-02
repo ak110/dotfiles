@@ -129,7 +129,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    到着済みの上り通知と未受領の結果は `atk agents wait` で回収する。
    まだ到着していなければここで待たず、process-loopの固定の手順2へ進み、手順5の待機で回収する。
    状態確認・中断・追送には既存の `show`・`kill`・`send_message` を使う。
-   AntigravityとOpenCodeのレーンへの追送はturn終了後に行う。
+   実行中のレーンへ再開・追加の指示を届ける時機は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理中に確定した必須是正レーン」手順5に従う。
 4. 検証・統合・公開の成功を再利用し、公開途中なら記録した公開OIDと稼働版を比べて未完の工程から続ける。
    dotfilesの公開反映からの再開では、公開操作の原本が示すOIDに対して`atk serve versions --published <公開OID>`で稼働版を検収してから次の公開へ進む。
    共有サービスの版と統括のMCP接続は別に検収し、CLIが選ぶ隔離領域だけが旧版でも共有側を未反映とは判定しない。

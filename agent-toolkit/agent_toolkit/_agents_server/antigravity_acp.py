@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncGenerator
+from typing import Any
+
+from agent_toolkit._agents_server.cli_turn import decode_event
+from agent_toolkit._agents_server.session_errors import DelegateBackendError
+from agent_toolkit._common import stream_lines
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+
+
+class AcpSession:
+    def __init__(self, process: asyncio.subprocess.Process) -> None:
+        assert process.stdin is not None and process.stdout is not None
+        self._output = process.stdin
+        self._input = stream_lines.iter_lines(process.stdout)
+        self.session_id = ""
+        self._next = 0
+        self._cancel_sent = False
+        self.turn_done = asyncio.Event()
+
+    async def close_input(self) -> None:
+        self._output.close()
+
+    async def _send(self, message: dict[str, Any]) -> None:
+        self._output.write((json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False) + "\n").encode())
+        await self._output.drain()
+
+    async def _exchange(self, method: str, params: dict[str, Any]) -> AsyncGenerator[dict[str, Any]]:
+        self._next += 1
+        request = self._next
+        await self._send({"id": request, "method": method, "params": params})
+        async for raw in self._input:
+            message = decode_event(raw)
+            if message is None or message.get("jsonrpc") != "2.0":
+                continue
+            if "method" in message:
+                if "id" in message:
+                    await self._send({"id": message["id"], "error": {"code": -32601, "message": "Unsupported client method"}})
+                elif message.get("method") == "session/update":
+                    yield message
+                continue
+            if message.get("id") == request:
+                error = message.get("error")
+                if isinstance(error, dict):
+                    text = diagnostic_excerpt(str(error.get("message", "")), prefix_chars=600)
+                    raise DelegateBackendError(f"Antigravity ACP {method} failed ({error.get('code')}): {text}")
+                if not isinstance(message.get("result"), dict):
+                    raise DelegateBackendError(f"Antigravity ACP {method} returned no result")
+                yield message
+                return
+        raise DelegateBackendError(f"Antigravity ACP ended before the response to {method}")
+
+    async def _request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        async for message in self._exchange(method, params):
+            if "result" in message:
+                return message["result"]
+        raise DelegateBackendError(f"Antigravity ACP {method} returned no result")
+
+    async def open(self, cwd: str, existing: str | None, system: str, model: str | None, effort: str | None) -> str:
+        server = await self._request("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+        if server.get("protocolVersion") != 1:
+            raise DelegateBackendError("Antigravity ACP does not support protocol version 1")
+        options: dict[str, Any] = {"cwd": cwd, "mcpServers": []}
+        if existing is None:
+            options["_meta"] = {"antigravity": {"systemPrompt": {"append": system}}}
+            session = await self._request("session/new", options)
+            identifier = session.get("sessionId")
+        else:
+            options["sessionId"] = existing
+            session = await self._request("session/load", options)
+            identifier = session.get("sessionId", existing)
+        if not isinstance(identifier, str) or not identifier or (existing is not None and identifier != existing):
+            raise DelegateBackendError("Antigravity ACP returned an unexpected sessionId")
+        self.session_id = identifier
+        values = {
+            item["id"]: item.get("currentValue")
+            for item in session.get("configOptions", ())
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+        for name, value in (("model", model), ("thought_level", effort), ("mode", "auto")):
+            if value is not None and value != values.get(name):
+                await self._request("session/set_config_option", {"sessionId": identifier, "configId": name, "value": value})
+        return identifier
+
+    async def prompt(self, text: str) -> AsyncGenerator[dict[str, Any]]:
+        async for message in self._exchange(
+            "session/prompt", {"sessionId": self.session_id, "prompt": [{"type": "text", "text": text}]}
+        ):
+            yield message
+
+    async def cancel(self) -> None:
+        if not self._cancel_sent:
+            await self._send({"method": "session/cancel", "params": {"sessionId": self.session_id}})
+            self._cancel_sent = True

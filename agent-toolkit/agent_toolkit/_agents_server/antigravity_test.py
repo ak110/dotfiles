@@ -1,17 +1,17 @@
-"""Antigravity CLI backendのコマンド構築とstream-jsonの消費を検証する。"""
-
 import asyncio
 import json
 import os
 import pathlib
 import stat
 import sys
+from textwrap import indent
 from typing import Any
 
 import pytest
 from mcp.types import CallToolRequestParams
 
 from agent_toolkit._agents_server import antigravity, launch_prompts, mcp_tools, service_context, session_errors, shared_roots
+from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._common import mcp_environment, runtime_environment, session_registry, state_paths
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
@@ -21,13 +21,45 @@ import json
 import sys
 
 args = sys.argv[1:]
-assert "--settings" not in args
-conversation = args[args.index("--conversation") + 1] if "--conversation" in args else "conv-1"
-prompt = args[args.index("-p") + 1]
-print(json.dumps({{"event": "init", "conversation_id": conversation, "init": {{"model": "gemini-3.8-flash"}}}}), flush=True)
-print(json.dumps({{"event": "step_update", "step_update": {{"text_delta": "調査中"}}}}), flush=True)
-response = "状態: completed\\n結果: " + prompt[-20:]
-print(json.dumps({{"event": "result", "result": {{"status": "SUCCESS", "response": response}}}}), flush=True)
+assert args == ["acp", "--dangerously-skip-permissions"]
+conversation = "conv-1"
+system = ""
+
+def emit(**fields):
+    print(json.dumps({{"jsonrpc": "2.0", **fields}}), flush=True)
+
+def update(kind, **fields):
+    emit(method="session/update", params={{"sessionId": conversation, "update": {{"sessionUpdate": kind, **fields}}}})
+
+for line in sys.stdin:
+    message = json.loads(line)
+    assert message["jsonrpc"] == "2.0"
+    params = message.get("params", {{}})
+    match message["method"]:
+        case "initialize":
+            assert params["protocolVersion"] == 1
+            emit(id=message["id"], result={{"protocolVersion": 1}})
+        case "session/new":
+            system = params["_meta"]["antigravity"]["systemPrompt"]["append"]
+            emit(id=message["id"], result={{"sessionId": conversation}})
+        case "session/load":
+            conversation = params["sessionId"]
+            emit(id=message["id"], result={{}})
+        case "session/set_config_option":
+            assert params["configId"] in {{"model", "thought_level", "mode"}}
+            emit(id=message["id"], result={{}})
+        case "session/prompt":
+            prompt = params["prompt"][0]["text"]
+            response = "状態: completed\\n結果: " + prompt[-20:]
+            update("usage_update", used=100, size=8192)
+            if prompt == "中断する作業":
+                update("agent_message_chunk", content={{"type": "text", "text": "途中の出力"}})
+                cancel = json.loads(sys.stdin.readline())
+                assert cancel["method"] == "session/cancel" and cancel["params"]["sessionId"] == conversation
+                emit(id=message["id"], result={{"stopReason": "cancelled"}})
+            else:
+                update("agent_message_chunk", content={{"type": "text", "text": response}})
+                emit(id=message["id"], result={{"stopReason": "end_turn"}})
 """
 
 
@@ -74,28 +106,13 @@ def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -
     return fake
 
 
-def test_build_command_passes_model_effort_and_conversation() -> None:
+def test_build_command_uses_acp_and_not_prompt_or_model_arguments() -> None:
     command = antigravity.AntigravityManager.build_command(
         prompt="推敲して", model="gemini-3.8-flash", effort="medium", conversation_id="conv-1"
     )
 
-    assert command[0] == "agy"
-    assert command[command.index("-p") + 1] == "推敲して"
-    assert command[command.index("--output-format") + 1] == "stream-json"
-    assert command[command.index("--model") + 1] == "gemini-3.8-flash"
-    assert command[command.index("--effort") + 1] == "medium"
-    assert command[command.index("--conversation") + 1] == "conv-1"
-    assert "--dangerously-skip-permissions" in command
-
-    assert command[command.index("--print-timeout") + 1] == "3600s"
-
-
-def test_build_command_omits_absent_options() -> None:
-    command = antigravity.build_command("推敲して", None, None, None)
-
-    assert "--model" not in command
-    assert "--effort" not in command
-    assert "--conversation" not in command
+    assert command == ["agy", "acp", "--dangerously-skip-permissions"]
+    assert antigravity.AntigravityManager.RUN_TIMEOUT == 3600
 
 
 @pytest.mark.asyncio
@@ -121,20 +138,17 @@ async def test_explore_reaches_cli_on_start_and_resume(tmp_path: pathlib.Path, m
 
 
 @pytest.mark.parametrize(
-    ("payload", "expected_status"),
+    ("reason", "message", "expected_status"),
     [
-        ({"status": "completed", "response": "整えた"}, "completed"),
-        ({"status": "SUCCESS", "response": "整えた"}, "completed"),
-        ({"status": "interrupted"}, "interrupted"),
-        ({"status": "failed", "error": {"message": "利用上限"}}, "failed"),
-        ({"status": "completed"}, "failed"),
+        ("end_turn", "整えた", "completed"),
+        ("cancelled", "途中の出力", "interrupted"),
+        ("max_tokens", "途中の出力", "failed"),
+        ("end_turn", "", "failed"),
     ],
 )
-def test_result_values_maps_status(payload: dict[str, Any], expected_status: str) -> None:
-    """`result`イベントの状態を終了状態へ対応付け、本文の無い完了は失敗として扱う。"""
-    session = shared_state.SessionState(session_id="conv-1", cwd=".", engine="agy")
-
-    assert antigravity.result_values(session, payload)["status"] == expected_status
+def test_result_values_maps_status(reason: str, message: str, expected_status: str) -> None:
+    session = shared_state.SessionState(session_id="conv-1", cwd=".", engine="agy", agent_message=message)
+    assert antigravity.result_values(session, {"stopReason": reason})["status"] == expected_status
 
 
 def test_decode_event_ignores_non_json_lines() -> None:
@@ -178,17 +192,13 @@ def test_start_reports_missing_cli_with_installation_action(tmp_path: pathlib.Pa
 
 
 def test_delegate_prompt_carries_language_condition(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """通常委譲の本文先頭に、言語条件を含む委譲先の通知と起動の本文が届く。
-
-    Antigravityはプロジェクト規範を読み込まないため、起動の本文に無いと委譲先へ言語の定めが届かない。
-    言語条件の文言は原本（`agent-toolkit:delegate/references/subagent.md`「委譲を受けた担当であることの通知」）が持つため、節の到達で確かめる。
-    """
     fake = _install_fake_agy(tmp_path, monkeypatch)
     captured = tmp_path / "prompt.txt"
     fake.write_text(
         _FAKE_AGY.format(python=sys.executable).replace(
-            'prompt = args[args.index("-p") + 1]\n',
-            f'prompt = args[args.index("-p") + 1]\nopen({str(captured)!r}, "w", encoding="utf-8").write(prompt)\n',
+            '            emit(id=message["id"], result={"sessionId": conversation})\n',
+            f'            open({str(captured)!r}, "w", encoding="utf-8").write(system)\n'
+            '            emit(id=message["id"], result={"sessionId": conversation})\n',
         ),
         encoding="utf-8",
     )
@@ -207,7 +217,7 @@ def test_delegate_prompt_carries_language_condition(tmp_path: pathlib.Path, monk
     prompt = captured.read_text(encoding="utf-8")
     assert prompt.startswith(launch_prompts.launch_prompt("delegate"))
     assert launch_prompts.base_instructions() in prompt
-    assert prompt.endswith("原稿を推敲して")
+    assert "原稿を推敲して" not in prompt
 
 
 def test_send_message_starts_a_new_turn_on_the_same_conversation(
@@ -245,7 +255,7 @@ def test_each_turn_records_owner_and_cli_processes(tmp_path: pathlib.Path, monke
     gates.mkdir()
     # この試験は生存するCLIの識別を要求するため、workerでの照会と保存が終わるまで子を保持する。
     # 他の_FAKE_AGY利用試験はイベント・本文・子環境が対象で、終了後のCLI識別を要求しない。
-    marker = 'print(json.dumps({"event": "step_update"'
+    marker = "for line in sys.stdin:"
     waiting = f"""
 import os
 import pathlib
@@ -253,6 +263,9 @@ import time
 
 gates = pathlib.Path({str(gates)!r})
 (gates / (str(os.getpid()) + ".waiting")).touch()
+"""
+    output_marker = '            update("usage_update"'
+    wait_for_registration = """
 deadline = time.monotonic() + 10
 while not (gates / str(os.getpid())).exists():
     if time.monotonic() >= deadline:
@@ -260,8 +273,12 @@ while not (gates / str(os.getpid())).exists():
     time.sleep(0.01)
 """
     source = fake.read_text(encoding="utf-8")
-    assert source.count(marker) == 1
-    fake.write_text(source.replace(marker, waiting + marker), encoding="utf-8")
+    assert source.count(marker) == source.count(output_marker) == 1
+    source = source.replace(marker, waiting + marker)
+    fake.write_text(
+        source.replace(output_marker, indent(wait_for_registration, " " * 12) + output_marker),
+        encoding="utf-8",
+    )
     original_attach = antigravity.AntigravityManager._attach_session  # pylint: disable=protected-access
 
     async def attach_and_release(
@@ -330,9 +347,10 @@ def test_stream_events_are_saved_across_turns(tmp_path: pathlib.Path, monkeypatc
     asyncio.run(scenario())
 
     records = [json.loads(line) for line in (log_directory / "conv-1.jsonl").read_text().splitlines()]
-    assert [record["event"] for record in records] == ["init", "step_update", "result"] * 2
-    assert records[2]["result"]["response"].endswith("最初の依頼")
-    assert records[5]["result"]["response"].endswith("次の依頼")
+    updates = [record["params"]["update"] for record in records if record.get("method") == "session/update"]
+    assert [item["sessionUpdate"] for item in updates] == ["usage_update", "agent_message_chunk"] * 2
+    assert updates[1]["content"]["text"].endswith("最初の依頼")
+    assert updates[3]["content"]["text"].endswith("次の依頼")
     assert stat.S_IMODE(log_directory.stat().st_mode) == 0o700
     assert stat.S_IMODE((log_directory / "conv-1.jsonl").stat().st_mode) == 0o600
 
@@ -396,12 +414,12 @@ def test_event_log_write_failure_does_not_fail_session(
     assert "イベントログへの書き込みに失敗" in caplog.text
 
 
-def test_send_message_rejects_an_unfinished_turn() -> None:
+def test_send_message_refuses_to_replace_an_unreachable_turn() -> None:
     session = shared_state.SessionState(session_id="conv-1", cwd=".", engine="agy", status="running")
 
     async def scenario() -> None:
         async with antigravity.AntigravityManager() as manager:
-            with pytest.raises(ValueError, match="has not finished") as raised:
+            with pytest.raises(ValueError, match="先行turnの終了を確認できない") as raised:
                 await manager.send_message(session, "続けて")
             assert isinstance(raised.value, ActionableError)
             assert f"{NEXT_ACTION_PREFIX}`atk agents wait`" in raised.value.message
@@ -409,45 +427,26 @@ def test_send_message_rejects_an_unfinished_turn() -> None:
     asyncio.run(scenario())
 
 
-_GATED_AGY = """#!{python}
-import json
-import pathlib
-import sys
-import time
-
-gate_dir = pathlib.Path({gate_dir!r})
-
-
-def emit(payload):
-    print(json.dumps(payload), flush=True)
-
-
-def wait_for(name):
-    while not (gate_dir / name).exists():
-        time.sleep(0.01)
-
-
-emit({{"event": "init", "conversation_id": "conv-1", "init": {{"model": "gemini-3.8-flash"}}}})
-for step_type in ("user_input", "system_message", "error_message"):
-    emit({{"event": "step_update", "step_update": {{"conversation_id": "conv-1", "state": "DONE", "step_type": step_type}}}})
-wait_for("output")
-emit({{"event": "step_update", "step_update": {{"conversation_id": "conv-1", "state": "DONE", "step_type": "agent_response"}}}})
-wait_for("finish")
-emit({{"event": "result", "result": {{"status": "SUCCESS", "response": "状態: completed\\n結果: 完了"}}}})
-"""
-
-
 def test_model_output_step_is_observed_and_notified(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """可用性失敗の前に届く種別は出力に数えず、本文キーの無い`agent_response`で待機側へ通知する。"""
     gate_dir = tmp_path / "gates"
     gate_dir.mkdir()
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    fake = bin_dir / "agy"
-    fake.write_text(_GATED_AGY.format(python=sys.executable, gate_dir=str(gate_dir)), encoding="utf-8")
-    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    source = fake.read_text(encoding="utf-8")
+    marker = '            update("usage_update"'
+    waiting = f"""
+import pathlib
+import time
+gate_dir = pathlib.Path({str(gate_dir)!r})
+update("user_message_chunk", content={{"type": "text", "text": "入力"}})
+while not (gate_dir / "output").exists():
+    time.sleep(0.01)
+update("agent_thought_chunk")
+while not (gate_dir / "finish").exists():
+    time.sleep(0.01)
+"""
+    assert source.count(marker) == 1
+    fake.write_text(source.replace(marker, indent(waiting, " " * 12) + marker), encoding="utf-8")
     monkeypatch.setattr(antigravity, "_delegation_binary", lambda _env: str(fake))
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     log_directory = tmp_path / "logs"
 
     async def scenario() -> tuple[bool, bool]:
@@ -455,8 +454,7 @@ def test_model_output_step_is_observed_and_notified(tmp_path: pathlib.Path, monk
         async with antigravity.AntigravityManager(condition=condition, log_directory=log_directory) as manager:
             session = await manager.start("調査して", str(tmp_path))
             log_file = log_directory / "conv-1.jsonl"
-            # 記録の追記とその行の処理は同じ同期区間で行われるため、4行目の出現は3件の`step_update`を処理し終えたことを示す。
-            while not log_file.exists() or len(log_file.read_text(encoding="utf-8").splitlines()) < 4:
+            while not log_file.exists() or len(log_file.read_text(encoding="utf-8").splitlines()) < 3:
                 await asyncio.sleep(0.01)
             before_output = session.model_output_observed
             (gate_dir / "output").touch()
@@ -473,6 +471,72 @@ def test_model_output_step_is_observed_and_notified(tmp_path: pathlib.Path, monk
 
     assert not before_output
     assert after_output
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interrupt", [False, True])
+async def test_cancel_or_replace_preserves_the_previous_turn(tmp_path, monkeypatch, interrupt):
+    _install_fake_agy(tmp_path, monkeypatch)
+    async with antigravity.AntigravityManager() as backend:
+        session = await backend.start("中断する作業", str(tmp_path))
+        async with asyncio.timeout(10):
+            while not session.model_output_observed:
+                await asyncio.sleep(0.01)
+            if interrupt:
+                await backend.interrupt(session)
+                while not session.terminal:
+                    await asyncio.sleep(0.01)
+                assert session.status == "interrupted" and session.agent_message == "途中の出力"
+            result = await backend.send_message(session, "次の作業")
+            previous = result["previous_result"]
+            assert previous["status"] == "interrupted" and previous["agent_message"] == "途中の出力"
+            while not session.terminal:
+                await asyncio.sleep(0.01)
+        assert session.turn_seq == 2 and session.session_id == "conv-1"
+        assert session.agent_message.endswith("次の作業")
+        assert session.context_tokens == 100 and session.context_window == 8192
+
+
+@pytest.mark.asyncio
+async def test_kill_distinguishes_acp_cancel_delivery_from_terminal_result(tmp_path, monkeypatch):
+    fake = _install_fake_agy(tmp_path, monkeypatch)
+    signal = tmp_path / "received"
+    finish = tmp_path / "finish"
+    marker = '                emit(id=message["id"], result={"stopReason": "cancelled"})'
+    source = fake.read_text(encoding="utf-8")
+    assert source.count(marker) == 1
+    fake.write_text(
+        source.replace(
+            marker,
+            indent(
+                f"import pathlib, time\n"
+                f"pathlib.Path({str(signal)!r}).touch()\n"
+                f"while not pathlib.Path({str(finish)!r}).exists():\n    time.sleep(0.01)\n",
+                " " * 16,
+            )
+            + marker,
+        ),
+        encoding="utf-8",
+    )
+    async with server_manager.AgentsServerManager() as manager:
+        backend = manager._backend("agy")  # pylint: disable=protected-access
+        session = await backend.start("中断する作業", str(tmp_path))
+        async with asyncio.timeout(10):
+            while not session.model_output_observed:
+                await asyncio.sleep(0.01)
+            with pytest.raises(TimeoutError, match="delivered but the turn did not terminate"):
+                await manager.kill(session.session_id, timeout=0.3)
+            while not signal.exists():
+                await asyncio.sleep(0.01)
+            assert not session.terminal
+            monkeypatch.setattr(antigravity, "START_AVAILABILITY_TIMEOUT", 0.05)
+            with pytest.raises(ActionableError, match="追送はまだ送っていない"):
+                await manager.send_message(session.session_id, "次の作業")
+            assert session.turn_seq == 1
+            finish.touch()
+            while not session.terminal:
+                await asyncio.sleep(0.01)
+        assert session.status == "interrupted"
 
 
 def test_start_reply_and_resume_share_writer(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -567,10 +631,10 @@ async def test_start_and_resume_deliver_public_wait_notice(
     captured = tmp_path / "prompts.jsonl"
     fake.write_text(
         _FAKE_AGY.format(python=sys.executable).replace(
-            'prompt = args[args.index("-p") + 1]\n',
-            'prompt = args[args.index("-p") + 1]\n'
-            f'with open({str(captured)!r}, "a", encoding="utf-8") as out:\n'
-            '    out.write(json.dumps(prompt) + "\\n")\n',
+            '            prompt = params["prompt"][0]["text"]\n',
+            '            prompt = params["prompt"][0]["text"]\n'
+            f'            with open({str(captured)!r}, "a", encoding="utf-8") as out:\n'
+            '                out.write(json.dumps(system + prompt) + "\\n")\n',
         ),
         encoding="utf-8",
     )
@@ -591,13 +655,12 @@ async def test_start_and_resume_deliver_public_wait_notice(
     assert "この環境では操作を記録する。" in prompts[0]
     assert "更新した環境規範。" in prompts[1]
     assert "この環境では操作を記録する。" not in prompts[1]
-    for prompt in prompts:
-        assert launch_prompts.PUBLIC_WAIT_NOTICE in prompt
-        assert "atk agents wait" in prompt
-        assert launch_prompts.auto_resume_notice() not in prompt
-        assert 'kind="auto-resume"' not in prompt
-        assert 'kind="cli-runtime"' in prompt
-        assert f'path="{rule}"' in prompt
+    assert launch_prompts.PUBLIC_WAIT_NOTICE in prompts[0]
+    assert "atk agents wait" in prompts[0]
+    assert launch_prompts.auto_resume_notice() not in prompts[0]
+    assert 'kind="cli-runtime"' in prompts[0]
+    assert 'kind="cli-runtime"' not in prompts[1]
+    assert all(f'path="{rule}"' in prompt for prompt in prompts)
 
 
 @pytest.mark.asyncio
@@ -617,9 +680,8 @@ async def test_pending_child_result_is_held_and_continues_same_conversation(
             while not session.terminal:
                 await asyncio.sleep(0.01)
         session.live_child_session_ids.add("child-session")
-        await backend.process_event(
-            session, {"event": "result", "result": {"status": "SUCCESS", "response": "待機中: child-session"}}
-        )
+        session.agent_message = "待機中: child-session"
+        await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
         assert session.awaiting_auto_resume
         assert not session.terminal
         assert session.pending_result is not None
@@ -633,9 +695,8 @@ async def test_pending_child_result_is_held_and_continues_same_conversation(
         assert session.agent_message.endswith("子が完了したため継続")
         assert not session.awaiting_auto_resume
         session.live_child_session_ids.add("second-child")
-        await backend.process_event(
-            session, {"event": "result", "result": {"status": "SUCCESS", "response": "状態: completed\n結果: 完了"}}
-        )
+        session.agent_message = "状態: completed\n結果: 完了"
+        await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
         assert not session.terminal
         assert session.awaiting_auto_resume
         assert session.live_child_session_ids == {"second-child"}

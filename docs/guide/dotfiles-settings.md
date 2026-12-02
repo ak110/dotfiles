@@ -37,7 +37,8 @@ aquaがGitHub artifact attestations検証のために`api.github.com`へアク�
 ## Antigravity CLI
 
 `update-dotfiles`はAntigravity CLI（`agy`）も導入する。
-日本語の技術文書の推敲に使い、`agents_server`からはモデルを明示指定したときだけ選べる。
+`agents_server`の工程別モデル候補で使える。
+Antigravityの委譲先には実行中にも追送でき、先行turnを中断して同じ会話で新しい指示を実行する。
 
 初回はブラウザでの認証を要する。
 `agy`を対話で起動して認証を済ませるまで、`agents_server`からは使えない。
