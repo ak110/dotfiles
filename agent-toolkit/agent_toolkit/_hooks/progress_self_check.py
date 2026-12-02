@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 import pathlib
@@ -96,32 +97,6 @@ def _number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return float(value)
-
-
-def _submitted_at(name: str) -> float | None:
-    from datetime import datetime  # pylint: disable=import-outside-toplevel
-
-    from agent_toolkit._common.wi_layout import DATED_NAME  # pylint: disable=import-outside-toplevel
-
-    if not DATED_NAME.fullmatch(name):
-        return None
-    try:
-        return datetime.strptime(name[:15], "%Y%m%d-%H%M%S").timestamp()
-    except ValueError, OSError, OverflowError:
-        return None
-
-
-def _start_ages(late: list[tuple[str, float]], now: float) -> str:
-    def ages(label: str, times: list[tuple[float, str]]) -> str:
-        oldest = sorted(times)[:3]
-        examples = "、".join(name for _, name in oldest)
-        return f"{label}{len(times)}件・最長{_format_elapsed(now - oldest[0][0])}: {examples}"
-
-    ready = ages("着手可能", [(stamp, name) for name, stamp in late])
-    submissions = [(stamp, name) for name, _ in late if (stamp := _submitted_at(name)) is not None and stamp <= now]
-    if not submissions:
-        return f"{ready}、投入時刻未確認"
-    return f"{ready}、{ages('投入', submissions)}（ファイル名の時刻）"
 
 
 def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: float) -> bool:
@@ -295,7 +270,6 @@ _QUEUE_MULTIPLIER = 3
 _WAIT_SECONDS = 15 * 60
 _CPU_MULTIPLIER = 2
 _OVERRUN_MULTIPLIER = 2
-_OVERRUN_LISTED = 3
 
 
 def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
@@ -513,19 +487,33 @@ def _throughput_text(
     )
 
 
-def _point_text(
+_DETAIL_COMMAND = "atk run-script progress-check-detail"
+_REPRESENTATIVE_CHARS = 80
+
+
+@dataclasses.dataclass(frozen=True)
+class ProgressCategory:
+    key: str
+    label: str
+    items: tuple[str, ...]
+    representative: str
+
+
+def _clip(text: str, limit: int = _REPRESENTATIVE_CHARS) -> str:
+    single = " ".join(text.split())
+    return single if len(single) <= limit else single[: limit - 1] + "…"
+
+
+def collect_progress_findings(
     session_id: str,
     progress: ProgressWiSnapshot,
     now: float,
     state: dict,
-    *,
-    previous: float | None = None,
-    transcript_records: list[dict] | None = None,
-) -> str:
+) -> tuple[dict[str, ProgressCategory], progress_evidence.Assignments, set[str], set[str], bool]:
     from functools import cache, partial  # pylint: disable=import-outside-toplevel
 
     from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import constants, headings  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import constants, headings, uwi_scan  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.wi.listing import recorded_observation_wis  # pylint: disable=import-outside-toplevel
     from agent_toolkit._hooks import progress_evidence  # pylint: disable=import-outside-toplevel
 
@@ -534,9 +522,22 @@ def _point_text(
 
     processing_times_at = cache(processing_times)
     complete = assigned.complete
-    details: list[str] = []
+    overrun_rows: list[tuple[float, str, str, str]] = []
+    unpushed_rows: list[tuple[str, str]] = []
+    old_integrated_rows: list[tuple[str, str, str]] = []
+    observation_owner_rows: list[tuple[str, str]] = []
+    late_start_rows: list[tuple[float, str, str]] = []
+    unassigned_rows: list[tuple[str, str, int, int, bool]] = []
+    unassigned_target_rows: list[tuple[str, int, str]] = []
+    handoff_rows: list[tuple[str, str, str]] = []
+    lane_issue_rows: list[tuple[str, str, str]] = []
+    stalled_rows: list[tuple[float, str, str, str, float, float]] = []
+    transfer_rows: list[str] = []
+    answered_uwi_rows: list[tuple[str, str]] = []
+    unconfirmed_rows: list[tuple[str, str]] = []
+
     if assigned.plan_missing:
-        details.append("稼働レーンの計画を取得できない。選定と作業用の計画を照合する")
+        unconfirmed_rows.append(("", "稼働レーンの計画を取得できない"))
     ready_by_target: dict[str, set[str]] = {}
     external_waits: dict[str, set[str]] = {}
     observation_wait: set[str] = set()
@@ -545,7 +546,7 @@ def _point_text(
     for scope in progress.repositories:
         key = scope.repository.key
         if scope.problem:
-            details.append(f"{key}: 現在の候補を取得できない（{scope.problem}）。共通の候補取得を確認する")
+            unconfirmed_rows.append((key, f"候補取得不可（{_clip(scope.problem, 40)}）"))
             continue
         selected_observations = frozenset(name for target, name in assigned.observation_only if target == key)
         observations = frozenset(recorded_observation_wis(scope, selected=selected_observations))
@@ -558,15 +559,22 @@ def _point_text(
         } | {name for name, (_, waiting, _) in records.items() if waiting is True}
         unknown_observation = []
         missing: set[str] = set()
-        late_start = []
         unknown_start = []
         candidates = {entry[0].name: entry for entry in scope.candidates}
         ready = set(scope.readiness.ready).intersection(candidates)
         ready_by_target[key] = ready
+        for path, _, body, entry_state, kind in scope.entries:
+            if (
+                kind == constants.WI_TYPE_UWI
+                and entry_state == constants.WI_STATE_INBOX
+                and uwi_scan.is_uwi_answered(body)
+                and assigned.for_wi(key, path.name) is not True
+            ):
+                answered_uwi_rows.append((key, path.name))
         if any(
-            state == constants.WI_STATE_PROCESSING
-            or (state == constants.WI_STATE_INBOX and (key, path.name) in assigned.selection)
-            for path, _, _, state, kind in scope.entries
+            entry_state == constants.WI_STATE_PROCESSING
+            or (entry_state == constants.WI_STATE_INBOX and (key, path.name) in assigned.selection)
+            for path, _, _, entry_state, kind in scope.entries
             if kind == constants.WI_TYPE_AWI
         ):
             overruns = time_overruns(
@@ -583,21 +591,17 @@ def _point_text(
                 ),
             )
             if overruns is None:
-                details.append(f"{key}: 採用までの実測を未確認（経過の超過は判定できない）")
+                unconfirmed_rows.append((key, "採用までの実測未確認"))
             else:
                 overdue, unknown = overruns
                 if unknown:
-                    details.append(f"{key}: 経過の起点または見込み未確認{len(unknown)}件（例 {unknown[0]}）")
+                    unconfirmed_rows.append((key, f"経過の起点未確認{len(unknown)}件（例 {unknown[0]}）"))
                 if any(elapsed > expected * _OVERRUN_MULTIPLIER for _, elapsed, expected, _, _ in overdue):
                     remarks.add("見込み超過")
-                for wi, elapsed, expected, samples, fallback in sorted(overdue, key=lambda item: -item[1])[:_OVERRUN_LISTED]:
-                    since = "確認できた選定時点から少なくとも" if fallback else "processingから"
-                    text = f"採用{samples}件の中央値{_format_elapsed(expected)}"
-                    details.append(
-                        f"{key} {wi}: 見込み超過（{since}{_format_elapsed(elapsed)}、{text}）。レーンの現物を確認する"
-                    )
-                if len(overdue) > _OVERRUN_LISTED:
-                    details.append(f"{key}: 見込み超過は計{len(overdue)}件（上位{_OVERRUN_LISTED}件のみ表示）")
+                for wi, elapsed, expected, samples, fallback in overdue:
+                    since = "選定確認から" if fallback else "processingから"
+                    detail = f"{since}{_format_elapsed(elapsed)}、採用{samples}件中央値{_format_elapsed(expected)}"
+                    overrun_rows.append((-elapsed, key, wi, detail))
         old_marks = {wi for target, wi in assigned.integrated_marks if target == key}
         current = {
             entry[0].name: (entry[0], entry[2])
@@ -605,7 +609,7 @@ def _point_text(
             if entry[0].name in old_marks and entry[3] in constants.WI_PROCESSABLE_STATES and entry[4] == constants.WI_TYPE_AWI
         }
         for wi in progress_evidence.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
-            details.append(f"{key} {wi}: 統合済み・ローカルの追跡先に未反映。公開担当の結果を確認する")
+            unpushed_rows.append((key, wi))
         for wi, (path, body) in sorted(current.items()):
             identity = (key, wi)
             owner = assigned.for_wi(key, wi)
@@ -620,12 +624,12 @@ def _point_text(
             elif wi in observations and reflected is True:
                 status = "反映後の観測・採否が残る"
             elif wi in ready and mode == "- 再開区分: 再実装へ戻す":
-                status = "再実装が残る。現在の割当と実再開を照合する"
+                status = "再実装が残る"
             elif wi in ready and owner is False:
-                status = "処理可能・担当なし。現行の成果と再開条件を照合する"
+                status = "処理可能・担当なし"
             else:
                 status = "現在の担当・成果を未確認"
-            details.append(f"{key} {wi}: 旧統合済み表示と現状を照合（{status}）")
+            old_integrated_rows.append((key, wi, status))
         for wi in sorted(observations):
             reflected, waiting, available = records.get(wi, (None, None, None))
             if wi not in ready and scope.readiness.blocked_reasons.get(wi):
@@ -641,15 +645,15 @@ def _point_text(
                 now=now,
             )
             if status == "action":
-                details.append(f"{key} {wi}: 反映後観測の担当なし")
+                observation_owner_rows.append((key, wi))
             elif status == "unknown":
                 unknown_observation.append(wi)
                 facts = {"反映": reflected, "待機": waiting, "担当": owner, "観測可能時刻": available}
                 missing.update(label for label, value in facts.items() if value is None)
         if unknown_observation:
-            details.append(
-                f"{key}: 反映後観測の根拠未確認{len(unknown_observation)}件"
-                f"（未確認: {'、'.join(sorted(missing))}、例 {unknown_observation[0]}）"
+            missing_text = "、".join(sorted(missing))
+            unconfirmed_rows.append(
+                (key, f"反映後観測の根拠未確認{len(unknown_observation)}件（{missing_text}、例 {unknown_observation[0]}）")
             )
 
         initial_time, initial_names = progress.initial_readiness.get(key, (None, frozenset()))
@@ -657,9 +661,9 @@ def _point_text(
             identity = (key, wi)
             if assigned.for_wi(key, wi) is False:
                 if (handoff := assigned.pending_handoffs.get(identity)) is not None:
-                    details.append(f"{key} {wi}: {handoff}。完了返却と次の担当を確認する")
+                    handoff_rows.append((key, wi, handoff))
                 elif identity in assigned.failed_wis:
-                    details.append(f"{key} {wi}: 担当が途中で終了。検証・引き継ぎの結果を確認する")
+                    handoff_rows.append((key, wi, "担当が途中で終了"))
             event = assigned.started.get(identity)
             if identity not in assigned.selection:
                 continue
@@ -673,26 +677,21 @@ def _point_text(
                 now=now,
             )
             if status == "action" and checked_at is not None:
-                late_start.append((wi, checked_at))
+                late_start_rows.append((checked_at, key, wi))
             elif status == "unknown":
                 unknown_start.append(wi)
-        if late_start:
-            details.append(f"{key}: 着手・再開待ち{len(late_start)}件（{_start_ages(late_start, now)}）")
         if unknown_start:
-            details.append(f"{key}: 着手・再開の根拠未確認{len(unknown_start)}件（例 {unknown_start[0]}）")
+            unconfirmed_rows.append((key, f"着手・再開の根拠未確認{len(unknown_start)}件（例 {unknown_start[0]}）"))
         live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
-        unassigned = {
+        unassigned = sorted(
             wi for wi in ready - observations if (key, wi) not in assigned.selection and assigned.for_wi(key, wi) is False
-        }
+        )
         if unassigned:
             remarks.add("担当のいないWI")
         if live_lanes and unassigned:
             available = len(live_lanes) < scope.lane_limit
-            detail = "空きあり" if available else "上限を使用中"
-            details.append(
-                f"{key}: 稼働{len(live_lanes)}/{scope.lane_limit}レーン、処理可能な担当なし{len(unassigned)}件"
-                f"（{detail}。例 {min(unassigned)}）。選定と計画の割当を確認する"
-            )
+            for wi in unassigned:
+                unassigned_rows.append((key, wi, len(live_lanes), scope.lane_limit, available))
             if available:
                 verify_capacity = True
         assignment = assignment_status(
@@ -700,17 +699,15 @@ def _point_text(
             assigned=True if key in assigned.targets else False if complete and key not in assigned.uncertain else None,
         )
         if assignment == "action":
-            details.append(f"{key}: 対象担当なし（処理可能{len(ready)}件、例 {min(ready)}）")
+            unassigned_target_rows.append((key, len(ready), min(ready)))
         elif assignment == "unknown":
-            details.append(f"{key}: 対象の稼働担当未確認（処理可能{len(ready)}件）")
-    if verify_capacity:
-        details.append(_verification_capacity())
+            unconfirmed_rows.append((key, f"対象の稼働担当未確認（処理可能{len(ready)}件）"))
     for key, issue in progress_evidence.publication_problems(progress, assigned):
-        details.append(f"{key}: {issue}")
+        lane_issue_rows.append((key, "公開", issue))
     for key, session, issue in progress_evidence.verification_problems(assigned):
-        details.append(f"{key}: {issue}（{session}）。通常の統合検証の記録と再開位置を確認する")
+        lane_issue_rows.append((key, session, issue))
     for key, session, issue in progress_evidence.review_problems(assigned):
-        details.append(f"{key}: {issue}（{session}）。指摘と現在の修正・検証結果を照合する")
+        lane_issue_rows.append((key, session, issue))
     for (key, session), remaining in assigned.lane_pending.items():
         raw_activity = assigned.last_activity.get(session)
         activity = progress_evidence.checked(partial(progress_evidence.read_timestamp, raw_activity, now), None)
@@ -722,21 +719,101 @@ def _point_text(
         if received and not received.intersection(ready_by_target.get(key, ())):
             continue
         label = "停滞" if received else "遊休"
-        details.append(
-            f"{key}: レーンの{label}候補（{session}、最終活動から{_format_elapsed(now - activity)}、"
-            f"最新commitから{_format_elapsed(now - latest)}）。差分・検証・レビューの現物を確認する"
-        )
+        stalled_rows.append((-(now - activity), key, session, label, now - activity, now - latest))
     if (root := find_session_temp(session_id)) is not None:
-        details.extend(transfers(root, assigned, frozenset(row.key for row in progress.registered), now))
+        for line in transfers(root, assigned, frozenset(row.key for row in progress.registered), now):
+            if "根拠未確認" in line:
+                unconfirmed_rows.append(("", line))
+            else:
+                transfer_rows.append(line)
+
+    categories: dict[str, ProgressCategory] = {}
+    if answered_uwi_rows:
+        ordered = sorted(set(answered_uwi_rows))
+        items = tuple(f"{target} {wi}" for target, wi in ordered)
+        categories["answered_uwi"] = ProgressCategory("answered_uwi", "回答済みで未着手のUWI", items, _clip(items[0]))
+    if overrun_rows:
+        ordered_overruns = sorted(overrun_rows)
+        items = tuple(f"{target} {wi}（{detail}）" for _, target, wi, detail in ordered_overruns)
+        categories["overrun"] = ProgressCategory("overrun", "見込み超過", items, _clip(items[0]))
+    if unpushed_rows:
+        ordered = sorted(set(unpushed_rows))
+        items = tuple(f"{target} {wi}" for target, wi in ordered)
+        categories["unpushed"] = ProgressCategory("unpushed", "統合済み・未反映", items, _clip(items[0]))
+    if old_integrated_rows:
+        ordered_old = sorted(old_integrated_rows)
+        items = tuple(f"{target} {wi}（{status}）" for target, wi, status in ordered_old)
+        categories["old_integrated"] = ProgressCategory("old_integrated", "旧統合済み表示の要照合", items, _clip(items[0]))
+    if observation_owner_rows:
+        ordered = sorted(set(observation_owner_rows))
+        items = tuple(f"{target} {wi}" for target, wi in ordered)
+        categories["observation_owner"] = ProgressCategory("observation_owner", "反映後観測の担当なし", items, _clip(items[0]))
+    if late_start_rows:
+        ordered_late = sorted(late_start_rows)
+        items = tuple(f"{target} {wi}（着手可能から{_format_elapsed(now - stamp)}）" for stamp, target, wi in ordered_late)
+        categories["late_start"] = ProgressCategory("late_start", "着手・再開待ち", items, _clip(items[0]))
+    if unassigned_rows:
+        ordered_unassigned = sorted(unassigned_rows)
+        items = tuple(
+            f"{target} {wi}（稼働{live}/{limit}・{'空きあり' if avail else '上限を使用中'}）"
+            for target, wi, live, limit, avail in ordered_unassigned
+        )
+        categories["unassigned"] = ProgressCategory("unassigned", "処理可能な担当なし", items, _clip(items[0]))
+    if unassigned_target_rows:
+        ordered_targets = sorted(unassigned_target_rows)
+        items = tuple(f"{target}（処理可能{count}件、例 {sample}）" for target, count, sample in ordered_targets)
+        categories["unassigned_target"] = ProgressCategory("unassigned_target", "対象担当なし", items, _clip(items[0]))
+    if handoff_rows:
+        ordered_handoffs = sorted(handoff_rows)
+        items = tuple(f"{target} {wi}（{reason}）" for target, wi, reason in ordered_handoffs)
+        categories["handoff"] = ProgressCategory("handoff", "担当の引継・途中終了", items, _clip(items[0]))
+    if lane_issue_rows:
+        ordered_issues = sorted(lane_issue_rows)
+        items = tuple(f"{target} {subject}: {issue}" for target, subject, issue in ordered_issues)
+        categories["lane_issue"] = ProgressCategory("lane_issue", "公開・検証・レビューの要確認", items, _clip(items[0]))
+    if stalled_rows:
+        ordered_stalled = sorted(stalled_rows)
+        items = tuple(
+            f"{target} {session}（{label}候補、活動{_format_elapsed(act)}・commit{_format_elapsed(com)}）"
+            for _, target, session, label, act, com in ordered_stalled
+        )
+        categories["stalled"] = ProgressCategory("stalled", "レーンの停滞・遊休候補", items, _clip(items[0]))
+    if transfer_rows:
+        ordered_transfers = sorted(transfer_rows)
+        categories["transfer"] = ProgressCategory(
+            "transfer", "移管の要照合", tuple(ordered_transfers), _clip(ordered_transfers[0])
+        )
+    if unconfirmed_rows:
+        ordered_unconfirmed = sorted(set(unconfirmed_rows))
+        items = tuple(f"{target}: {summary}" if target else summary for target, summary in ordered_unconfirmed)
+        categories["unconfirmed"] = ProgressCategory("unconfirmed", "未確認", items, _clip(items[0]))
+    return categories, assigned, observation_wait, remarks, verify_capacity
+
+
+def _point_text(
+    session_id: str,
+    progress: ProgressWiSnapshot,
+    now: float,
+    state: dict,
+    *,
+    previous: float | None = None,
+    transcript_records: list[dict] | None = None,
+) -> str:
+    categories, assigned, observation_wait, remarks, verify_capacity = collect_progress_findings(
+        session_id, progress, now, state
+    )
     throughput = _throughput_text(progress, assigned, observation_wait, now, previous, remarks, transcript_records or [])
-    if not details:
+    if not categories and not verify_capacity:
         return throughput
+    lines = [f"{cat.label}: {len(cat.items)}件（例 {cat.representative}）" for cat in categories.values()]
+    if verify_capacity:
+        lines.append(_verification_capacity())
     checked = display_time.format_display_time(now)
     return (
         throughput
-        + f"\n対象別の進行点検（{checked}、{len(progress.repositories)}対象）: "
-        + "。\n".join(details)
-        + "。 観測は`agent-toolkit:process-wi/references/process-wi-observation.md`へ、担当・着手は選定と実受領の照合へ戻る。"
+        + f"\n進行点検（{checked}、{len(progress.repositories)}対象）:\n"
+        + "\n".join(lines)
+        + f"\n詳細照会: `{_DETAIL_COMMAND} -- --session-id {session_id}`（種類指定は `--category <種類>`）。"
     )
 
 
@@ -805,20 +882,36 @@ def _new_wi_text(
     if (rows := progress.new_wis) is None:
         text = f"新着WIは未確認（{progress.baseline_error or '開始時集合なし'}）。"
         return text + point_text, None
-    pending_merges = [row for row in rows if row.merge_pending and row.merge_pending != "processing"]
+    pending_merges = [
+        row
+        for row in rows
+        if row.merge_pending != "processing" and (row.merge_pending or (row.source == "implement" and row.has_merge_branch))
+    ]
     tracked = [row for row in rows if row.merge_pending == "processing"]
-    regular = [row for row in rows if not row.merge_pending]
-    text, snapshot = _notice.new_wi_preview(session_id, recipient, regular)
+    regular = [row for row in rows if row not in pending_merges and row not in tracked]
+    parts: list[str] = []
     if pending_merges:
         names = "、".join(row.filename for row in pending_merges)
-        text = (
+        parts.append(
             f"取り込み前のマージ用AWI {len(pending_merges)}件: {names}"
-            "（統合だけで成果が届くため最初に取り込む。レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）。 "
-            + text
+            "（統合だけで成果が届くため最初に取り込む。レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）。"
         )
+    if regular:
+        parts.append(
+            f"処理可能な新着WI: 計{len(regular)}件（例 {regular[0].filename}。"
+            f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category new_wi`）。"
+        )
+    else:
+        parts.append("処理可能な新着WI: 計0件。")
     if tracked:
-        text += " 取り込み結果待ち（再割当不要）: " + "、".join(row.filename for row in tracked) + "。"
-    return text + point_text, snapshot
+        if len(tracked) == 1:
+            parts.append(f"取り込み結果待ち（再割当不要）: {tracked[0].filename}。")
+        else:
+            parts.append(
+                f"取り込み結果待ち（再割当不要）: {len(tracked)}件（例 {tracked[0].filename}。"
+                f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category tracked_merge`）。"
+            )
+    return " ".join(parts) + point_text, None
 
 
 def _orphan_worktree_notice(cwd: object, now: float) -> str:

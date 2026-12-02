@@ -421,7 +421,8 @@ def test_process_loop_point_lists_merge_candidate(monkeypatch):
     assert progress_self_check.claim_notice(payload, now=1.0) is None
     assert progress_self_check.claim_notice(payload, now=1800.0) is None
     notice = progress_self_check.claim_notice(payload, now=1801.0)
-    assert notice and f"{name} (source: implement、merge_branch: あり)" in notice
+    assert notice and f"取り込み前のマージ用AWI 1件: {name}" in notice
+    assert "最初に取り込む" in notice and "一時停止の対象外" in notice
 
 
 def test_process_loop_point_shows_local_candidates_without_initial_scope(tmp_path, monkeypatch):
@@ -690,39 +691,53 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         assert acquired == before + 1
         return notice
 
+    def detail_lines(offset=0, category=None):
+        now = time.time() + offset
+        progress = listing.progress_wi_snapshot(sid, include_current=True)
+        assert progress is not None
+        categories, *_ = progress_self_check.collect_progress_findings(sid, progress, now, session_state.read_state(sid))
+        if category is None:
+            return [item for row in categories.values() for item in row.items]
+        selected = categories.get(category)
+        return list(selected.items) if selected is not None else []
+
     first = tick()
-    assert "対象の稼働担当未確認" in first
-    assert f"着手・再開の根拠未確認1件（例 {waiting}）" in first
-    assert "反映後観測の根拠未確認" in first
+    assert "未確認:" in first
     assert "github.com/example/unregistered" not in first
-    assert f"{old_mark}: 旧統合済み表示と現状を照合（現在の担当・成果を未確認）" in first
+    assert f"旧統合済み表示の要照合: 1件（例 {scopes[0].key} {old_mark}（現在の担当・成果を未確認）" in first
+    first_unconfirmed = detail_lines(category="unconfirmed")
+    assert any("対象の稼働担当未確認" in line for line in first_unconfirmed)
+    assert any(f"着手・再開の根拠未確認1件（例 {waiting}）" in line for line in first_unconfirmed)
+    assert any("反映後観測の根拠未確認" in line for line in first_unconfirmed)
     log_start(handoff, "着手待ち", waiting)
     deliver(worker, f"受領WI: {selection_only}")
     deliver(worker, f"計画検査完了\n計画ファイル: {managed / 'plan.md'}\n統合区分: マージあり\nAWI: {waiting}")
-    assert f"{old_mark}: 旧統合済み表示と現状を照合（処理可能・担当なし" in tick()
+    assert f"{old_mark}（処理可能・担当なし" in tick()
     observation_record(old_mark, mode="reimplement")
     boundary = int(time.time())
     monkeypatch.setattr(progress_self_check, "current_restart", lambda _notes, _path, _body, at: at >= boundary)
-    assert f"{old_mark}: 旧統合済み表示と現状を照合（再実装が残る" in tick()
+    assert f"{old_mark}（再実装が残る" in tick()
     deliver(worker, f"受領WI: {old_mark}")
     log_start(handoff, "実再開", old_mark)
-    assert f"{old_mark}: 旧統合済み表示と現状を照合（実再開を確認）" in tick(offset=1)
+    assert f"{old_mark}（実再開を確認）" in tick(offset=1)
     git_repository.run_git(repo, "worktree", "add", "--detach", str(orphan), head)
     notice = tick(offset=_INTERVAL + 60)
-    assert f"{scopes[0].key} {observation}: 反映後観測の担当なし" in notice
-    assert f"{scopes[0].key}: 着手・再開待ち1件（着手可能1件・最長31分: {waiting}、投入1件" in notice
+    assert f"反映後観測の担当なし: 1件（例 {scopes[0].key} {observation}）" in notice
+    assert f"着手・再開待ち: 1件（例 {scopes[0].key} {waiting}（着手可能から31分）" in notice
+    assert "対象担当なし: 3件（例 " in notice
+    unassigned_targets = detail_lines(offset=_INTERVAL + 60, category="unassigned_target")
     for scope in scopes[1:4]:
-        assert f"{scope.key}: 対象担当なし（処理可能1件" in notice
+        assert any(f"{scope.key}（処理可能1件" in line for line in unassigned_targets)
     assert scopes[4].key not in notice
     assert f"回収可能な登録外worktree 1件: {orphan}" in notice
     git_repository.run_git(repo, "worktree", "remove", str(orphan))
 
     observation_record(observation, earliest=future)
-    assert f"{scopes[0].key} {observation}: 反映後観測の担当なし" not in tick()
+    assert "反映後観測の担当なし:" not in tick()
     observation_record(selection_only, mode="reimplement")
-    assert "反映後観測の根拠未確認" not in tick()
+    assert all("反映後観測の根拠未確認" not in line for line in detail_lines(category="unconfirmed"))
     observation_record(observation)
-    assert f"{scopes[0].key} {observation}: 反映後観測の担当なし" in tick()
+    assert f"反映後観測の担当なし: 1件（例 {scopes[0].key} {observation}）" in tick()
 
     nested_id = sid + "-direct-lane"
     nested_selection, nested_handoff, nested_launch = lane_inputs(
@@ -750,14 +765,20 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     )
     deliver(nested_id, f"受領WI: {nested_waiting}")
     assigned_notice = tick()
-    assert f"{scopes[1].key}: 着手・再開の根拠未確認1件" in assigned_notice
-    assert f"{scopes[3].key}: 対象担当なし（処理可能1件" in assigned_notice
+    assert "未確認:" in assigned_notice
+    assert any(f"{scopes[1].key}: 着手・再開の根拠未確認1件" in line for line in detail_lines(category="unconfirmed"))
+    assert "対象担当なし: 2件（例 " in assigned_notice
+    assert any(f"{scopes[3].key}（処理可能1件" in line for line in detail_lines(category="unassigned_target"))
 
     log_start(nested_handoff, "実着手", nested_waiting)
-    assert f"{scopes[1].key}: 着手・再開" not in tick()
+    assert all(f"{scopes[1].key}: 着手・再開" not in line for line in detail_lines())
     log_start(nested_handoff, "着手待ち", nested_waiting)
-    assert f"{scopes[1].key}: 着手・再開待ち1件" not in tick()
-    assert f"{scopes[1].key}: 着手・再開待ち1件" in tick(offset=_INTERVAL + 60)
+    assert "着手・再開待ち:" not in tick()
+    assert f"着手・再開待ち: 2件（例 {scopes[0].key} {waiting}" in tick(offset=_INTERVAL + 60)
+    assert any(
+        f"{scopes[1].key} {nested_waiting}（着手可能から" in line
+        for line in detail_lines(offset=_INTERVAL + 60, category="late_start")
+    )
     log_start(nested_handoff, "実再開", nested_waiting)
     log_start(handoff, "実再開", waiting)
     assert "着手・再開待ち" not in tick(offset=_INTERVAL + 60)
@@ -768,7 +789,8 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     deliver(worker, f"計画検査完了\n計画ファイル: {managed / 'plan.md'}\n統合区分: マージあり\nAWI: {waiting}")
     observation_received = tick()
     assert "反映後観測の" not in observation_received
-    assert f"{scopes[3].key}: 対象担当なし（処理可能1件" in observation_received
+    assert "対象担当なし: 2件（例 " in observation_received
+    assert any(f"{scopes[3].key}（処理可能1件" in line for line in detail_lines(category="unassigned_target"))
 
     def publish_closed(session, launch_info, *, cwd=repo):
         session_registry.publish(
@@ -782,7 +804,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     publish_closed(worker, launch)
     updated["sessions"] = [row for row in updated["sessions"] if row["session_id"] != worker]
     projection.write_text(json.dumps(updated), encoding="utf-8")
-    assert f"{scopes[0].key} {observation}: 反映後観測の担当なし" in tick()
+    assert f"反映後観測の担当なし: 1件（例 {scopes[0].key} {observation}）" in tick()
 
     nested_observation = "20261126-140000-001.md"
     nested_path = _write_awi_file(notes, nested_observation, source="implement", target_repo=scopes[1].repo_id)
@@ -794,7 +816,7 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     decision["選定"].append({"レーン": "lane-02", "WI": nested_observation})
     nested_selection.write_text(json.dumps(decision, ensure_ascii=False), encoding="utf-8")
     deliver(nested_id, f"受領WI: {nested_observation}")
-    nested_alert = f"{scopes[1].key} {nested_observation}: 反映後観測の担当なし"
+    nested_alert = f"{scopes[1].key} {nested_observation}"
     successor = nested_id + "-next"
     transfer = json.dumps(
         {"対象": scopes[1].key, "WI": nested_observation, "旧担当": nested_id, "新担当": successor},
@@ -802,14 +824,15 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
     )
     (managed / "work-contract.md").write_text(f"## 完遂事項\n\n- 移管: {transfer}\n", encoding="utf-8")
     before_transfer = tick()
-    assert nested_alert not in before_transfer
+    assert nested_alert not in detail_lines(category="observation_owner")
+    assert "移管の要照合: 1件（例 " in before_transfer
     assert "統括が決めた移管（未実行）" in before_transfer
     publish_closed(nested_id, nested_launch)
     updated["sessions"] = [row for row in updated["sessions"] if row["session_id"] != nested_id]
     projection.write_text(json.dumps(updated), encoding="utf-8")
-    assert nested_alert in tick()
+    assert nested_alert in detail_lines(category="observation_owner")
     observation_record(nested_observation, scope=scopes[1], earliest=future)
-    assert nested_alert not in tick()
+    assert nested_alert not in detail_lines(category="observation_owner")
     observation_record(nested_observation, scope=scopes[1])
     session_registry.publish(
         successor,
@@ -831,11 +854,12 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         },
     )
     pending_transfer = tick()
-    assert f"{scopes[1].key}: 反映後観測の根拠未確認1件" in pending_transfer
+    assert "未確認:" in pending_transfer
+    assert any(f"{scopes[1].key}: 反映後観測の根拠未確認1件" in line for line in detail_lines(category="unconfirmed"))
     assert "統括が決めた移管（起動受付のみ・実受領未確認）" in pending_transfer
     deliver(successor, f"受領WI: {nested_observation}\n受領WI: {nested_waiting}")
     transferred = tick()
-    assert f"{scopes[1].key}: 反映後観測の根拠未確認" not in transferred
+    assert all(f"{scopes[1].key}: 反映後観測の根拠未確認" not in line for line in detail_lines(category="unconfirmed"))
     assert f"{nested_observation}: 統括が決めた移管" not in transferred
 
     publication_role = "/roles/publication.subagent.md"
@@ -874,9 +898,9 @@ def test_posttooluse_reads_observation_start_and_assignment_from_normal_records(
         )
 
     finish_publication(sid + "-different-branch", f"{scopes[0].key}@different")
-    assert f"{scopes[0].key}: 反映後観測の根拠未確認" not in tick()
+    assert all(f"{scopes[0].key}: 反映後観測の根拠未確認" not in line for line in detail_lines(category="unconfirmed"))
     finish_publication(sid + "-publish", scopes[0].key)
-    assert f"{scopes[0].key}: 反映後観測の根拠未確認1件" in tick()
+    assert any(f"{scopes[0].key}: 反映後観測の根拠未確認1件" in line for line in detail_lines(category="unconfirmed"))
     git_repository.run_git(repo, "worktree", "unlock", str(publication_checkout))
     git_repository.run_git(repo, "worktree", "remove", str(publication_checkout))
 
@@ -991,20 +1015,24 @@ def test_pending_merge_awi_repeats_every_check_including_initial_baseline(
         encoding="utf-8",
     )
     regular = _write_awi_file(notes, "20261201-174000-001.md", source="process-loop")
+    regular_second = _write_awi_file(notes, "20261201-174001-001.md", source="process-loop")
 
     payload = {"session_id": sid, "cwd": str(tmp_path)}
     assert progress_self_check.claim_notice(payload, now=1.0) is None
     first = progress_self_check.claim_notice(payload, now=1801.0)
     assert first is not None
-    assert initial_merge.name in first and new_merge.name in first and regular.name in first
+    assert initial_merge.name in first and new_merge.name in first
     assert "最初に取り込む" in first and "一時停止の対象外" in first
+    assert f"新着WI: 計2件（例 {regular.name}" in first
+    assert regular_second.name not in first
     notice_module.record_delivery(first)
 
     second = progress_self_check.claim_notice(payload, now=3601.0)
     assert second is not None
     assert initial_merge.name in second and new_merge.name in second
     assert "最初に取り込む" in second and "一時停止の対象外" in second
-    assert regular.name not in second
+    assert f"新着WI: 計2件（例 {regular.name}" in second
+    assert regular_second.name not in second
     notice_module.record_delivery(second)
 
     with pytest.raises(SystemExit, match="0"):

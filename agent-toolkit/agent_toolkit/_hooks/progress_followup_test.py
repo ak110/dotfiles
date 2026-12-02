@@ -88,10 +88,11 @@ def test_overrun_warning_lists_only_the_top_wis(tmp_path, monkeypatch):
         tmp_path,
     )
     result = progress_self_check._point_text("fixture", ProgressWiSnapshot((), (scope,), (repo,)), 90000.0, {})
-    assert result.count("見込み超過（") == progress_self_check._OVERRUN_LISTED
+    assert "見込み超過: 20件（例 " in result
     assert names[-1] in result
+    assert names[-2] not in result
     assert names[0] not in result
-    assert "見込み超過は計20件" in result
+    assert "progress-check-detail" in result
 
 
 def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp_path, monkeypatch):
@@ -118,11 +119,11 @@ def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp
         return progress_self_check._point_text("fixture", snapshot, 4000.0, {})
 
     result = point(can_start=True)
-    assert "稼働2/3レーン、処理可能な担当なし1件" in result
+    assert "処理可能な担当なし: 1件（例 " in result
     assert names[-1] in result
     assert "書込対象" not in result
     assert "上限を使用中" in point(can_start=True, full=True)
-    assert "稼働2/3レーン" not in point(can_start=False)
+    assert "処理可能な担当なし:" not in point(can_start=False)
 
 
 @pytest.mark.parametrize(
@@ -633,3 +634,85 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
     assert assigned.for_wi(key, wi) is False
     assert assigned.selected_by[(key, wi)] == 1200.0
     assert assigned.lane_pending == {(key, "new"): set()}
+
+
+def test_compact_progress_notice_stays_within_budget_and_detail_script_returns_all(tmp_path, monkeypatch, capsys):
+    from agent_toolkit import atk  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import listing  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.formatters import NewWorkItem  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_state  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import output_budget  # pylint: disable=import-outside-toplevel
+
+    sid = "compact-budget-session"
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", sid)
+    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    overrun_names = [f"20261201-010000-{index:03}.md" for index in range(1, 25)]
+    unpushed_names = [f"20261201-020000-{index:03}.md" for index in range(1, 12)]
+    old_names = [f"20261201-030000-{index:03}.md" for index in range(1, 9)]
+    uwi_names = [f"20261201-040000-{index:03}.md" for index in range(1, 13)]
+    new_wis = (
+        NewWorkItem("20261201-050000-001.md", "implement", True, "inbox"),
+        NewWorkItem("20261201-050000-002.md", "implement", True, "inbox"),
+        *(NewWorkItem(f"20261201-060000-{index:03}.md", "process-loop", False) for index in range(1, 16)),
+    )
+    entries = (
+        *((Path(name), repo.key, "", "processing", "awi") for name in overrun_names),
+        *((Path(name), repo.key, "", "processing", "awi") for name in unpushed_names),
+        *((Path(name), repo.key, "", "inbox", "awi") for name in old_names),
+        *((Path(name), repo.key, "\n## 回答\n\n案Aを採用する。\n", "inbox", "uwi") for name in uwi_names),
+    )
+    assigned = progress_evidence.Assignments(complete=True)
+    assigned.targets.add(repo.key)
+    assigned.integrated_marks.update((repo.key, name) for name in old_names)
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
+    overdue = tuple((name, 10000.0 + index * 60, 600.0, 3, False) for index, name in enumerate(overrun_names))
+    monkeypatch.setattr(progress_self_check, "time_overruns", lambda *_args, **_kwargs: (overdue, ()))
+    monkeypatch.setattr(progress_evidence, "awaiting_push", lambda *_args: tuple(unpushed_names))
+    scope = RepositorySnapshot(repo, entries, ReadinessResult(ready=tuple(old_names)), tmp_path)
+    snapshot = ProgressWiSnapshot(new_wis, (scope,), (repo,))
+    monkeypatch.setattr(listing, "progress_wi_snapshot", lambda *_args, **_kwargs: snapshot)
+
+    payload = {"session_id": sid, "cwd": str(tmp_path)}
+    assert progress_self_check.claim_notice(payload, now=1.0) is None
+    first = progress_self_check.claim_notice(payload, now=1801.0)
+    second = progress_self_check.claim_notice(payload, now=3601.0)
+    assert first is not None and second is not None
+    for body in (first, second):
+        assert "取り込み前のマージ用AWI 2件: 20261201-050000-001.md、20261201-050000-002.md" in body
+        assert "処理可能な新着WI: 計15件（例 20261201-060000-001.md" in body
+        assert "20261201-060000-002.md" not in body
+        assert "回答済みで未着手のUWI: 12件（例 " in body
+        assert "見込み超過: 24件（例 " in body
+        assert "統合済み・未反映: 11件（例 " in body
+        assert "旧統合済み表示の要照合: 8件（例 " in body
+        assert "WI処理量:" in body and "律速の観測:" in body and "点検時刻:" in body
+        assert "atk run-script progress-check-detail" in body
+        assert len(body) <= output_budget.NOTICE_BODY_CHARS
+        combined = body + "\n" + "別の通常通知。" * 20
+        response = {"hookSpecificOutput": {"additionalContext": combined}}
+        assert not output_budget.bound_response(response, sid)
+        assert output_budget.OVER_LIMIT_MARKER not in response["hookSpecificOutput"]["additionalContext"]
+
+    before_state = session_state.read_state(sid)
+    with pytest.raises(SystemExit) as exited:
+        atk.main(["run-script", "progress-check-detail", "--", "--session-id", sid, "--json"], home=tmp_path)
+    assert exited.value.code == 0
+    detail = json.loads(capsys.readouterr().out)
+    assert detail["pending_merge"]["count"] == 2
+    assert detail["new_wi"]["count"] == 15
+    assert detail["answered_uwi"]["count"] == 12
+    assert detail["overrun"]["count"] == 24
+    assert detail["unpushed"]["count"] == 11
+    assert detail["old_integrated"]["count"] == 8
+    assert session_state.read_state(sid) == before_state
+
+    with pytest.raises(SystemExit) as filtered_exit:
+        atk.main(
+            ["run-script", "progress-check-detail", "--", "--session-id", sid, "--category", "overrun", "--json"],
+            home=tmp_path,
+        )
+    assert filtered_exit.value.code == 0
+    filtered = json.loads(capsys.readouterr().out)
+    assert list(filtered.keys()) == ["overrun"]
+    assert len(filtered["overrun"]["items"]) == 24

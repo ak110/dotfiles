@@ -528,3 +528,33 @@ def test_progress_reuses_previous_hourly_goal_and_requires_pressure_values():
     assert "別の打ち手" in (delivered_repost_gate._missing_progress(checks, report + same) or "")
     assert "打ち手" in (delivered_repost_gate._missing_progress(checks, report + "打ち手: レーン数の増減：未定") or "")
     assert delivered_repost_gate._missing_progress(checks, report + changed) is None
+
+
+def test_throughput_gate_reads_compact_progress_self_check_notice(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
+    from agent_toolkit._atk.config import ConfiguredRepository  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.readiness import ReadinessResult  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import progress_evidence, progress_self_check  # pylint: disable=import-outside-toplevel
+
+    repo = ConfiguredRepository("github.com/example/foo", tmp_path, tmp_path / ".git")
+    assigned = progress_evidence.Assignments(complete=True)
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
+    scope = RepositorySnapshot(
+        repo,
+        ((pathlib.Path("20261201-010000-001.md"), repo.key, "", "inbox", "awi"),),
+        ReadinessResult(ready=("20261201-010000-001.md",)),
+        tmp_path,
+    )
+    body = progress_self_check._point_text("compact-gate", ProgressWiSnapshot((), (scope,), (repo,)), 3600.0, {})
+    wrapped = f'<atk-auto source="progress-self-check" kind="notice">\n{body}\n</atk-auto>'
+    path = tmp_path / "transcript.jsonl"
+    entry = {
+        "type": "attachment",
+        "attachment": {"type": "hook_additional_context", "hookEvent": "PostToolUse", "content": [wrapped]},
+    }
+    path.write_text(json.dumps(entry, ensure_ascii=False) + "\n", encoding="utf-8")
+    records = delivered_repost_gate.throughput_records(str(path))
+    assert len(records) == 1
+    assert records[0]["time"] == 3600
+    assert "adopted " in records[0]["figures"]
+    assert "CPUの1分load" in records[0]["bottlenecks"]
