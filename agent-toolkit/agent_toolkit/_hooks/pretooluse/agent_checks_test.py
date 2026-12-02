@@ -655,13 +655,14 @@ class TestAgentTaskLaunchIndependence:
 def test_generic_agent_warning_does_not_block_start(
     tmp_path: pathlib.Path, tool_name: str, agent_type: str | None, expects_warning: bool
 ) -> None:
+    tool_input = {"prompt": "担当の作業を進める。"}
+    if agent_type is not None:
+        tool_input["subagent_type"] = agent_type
     payload = {
         "session_id": "generic-start",
         "tool_name": tool_name,
-        "tool_input": {"prompt": "担当の作業を進める。"},
+        "tool_input": tool_input,
     }
-    if agent_type is not None:
-        payload["tool_input"]["subagent_type"] = agent_type
     env = _plan_file_state_env(tmp_path)
     result = _run(payload, env_overrides=env)
     assert result.returncode == 0 and not result.stderr
