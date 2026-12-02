@@ -205,7 +205,7 @@ def _entry(
         "filename": path.name,
         "important": metadata.get("important") is True,
         "answered": answered,
-        "awaiting_observation": _awaiting_observation(kind, state, text),
+        "awaiting_observation": _awaiting_observation(kind, state, body),
         "cooldown_until": cooldown.isoformat() if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),
         "target_repo": _json_compatible(metadata.get("target_repo")),

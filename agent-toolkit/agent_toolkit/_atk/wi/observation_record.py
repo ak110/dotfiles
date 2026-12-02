@@ -48,6 +48,8 @@ def sections(text: str) -> list[Section]:
 
 
 def records(text: str) -> list[Section]:
+    if OBSERVATION_RESUME_HEADING not in text:
+        return []
     return [section for section in sections(text) if section.heading == OBSERVATION_RESUME_HEADING]
 
 
