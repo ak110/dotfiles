@@ -13,7 +13,7 @@ import tomllib
 import typing
 from collections.abc import Iterable
 
-from agent_toolkit._atk import run_command
+from agent_toolkit._atk import run_command, verification_pyfltr
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._git import command as git_command
 from pyfltr import verification_sync
@@ -24,7 +24,6 @@ from pytools._internal.common import format_cli_error, run_subprocess
 
 _QUERY_TIMEOUT_SECONDS = 60
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
-_REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
 _SHARDS_SCRIPT = (
     pathlib.Path(__file__).resolve().parents[1]
     / ".claude"
@@ -34,42 +33,6 @@ _SHARDS_SCRIPT = (
     / "full_pytest_shards.py"
 )
 _OVERRIDE_CHECK = "ty"
-
-_NON_NARROWING_FLAGS = frozenset(
-    {
-        "--no-fix",
-        "--ui",
-        "--no-ui",
-        "--quiet",
-        "--no-quiet",
-        "-v",
-        "--verbose",
-        "--exit-zero-even-if-formatted",
-        "--fail-fast",
-        "--no-cache",
-        "--no-exclude",
-        "--no-always-targets",
-    }
-)
-# 値を取る引数のうち、試験の対象を変えないもの。`--commands`はpytestの成功を別に確かめるため受け入れる。  pyfltr: allow-comment
-_NEUTRAL_VALUE_OPTIONS = frozenset({"--output-format", "--commands"})
-# 並列数と打ち切り数だけを変える `--pytest-args`（`-n 2 --maxfail=10` など）を受け入れる。  pyfltr: allow-comment
-# 打ち切り数は失敗時だけ作用し、pytestの成功を要件とする再利用の判定では対象を狭めない。  pyfltr: allow-comment
-_NEUTRAL_PYTEST_OPTIONS = frozenset({"-n", "--numprocesses", "--maxfail"})
-
-
-def _pytest_basetemp(args: Iterable[str]) -> str | None:
-    tokens = iter(args)
-    basetemp = None
-    for token in tokens:
-        name, separator, value = token.partition("=")
-        if not separator:
-            value = next(tokens, "")
-        if name == pytest_verification_area.OPTION and value and basetemp is None:
-            basetemp = value
-        elif name not in _NEUTRAL_PYTEST_OPTIONS or not (value.isdecimal() or (name != "--maxfail" and value == "auto")):
-            raise ValueError("試験範囲を変えない引数と確認できない")
-    return basetemp
 
 
 class Reuse(typing.NamedTuple):
@@ -136,7 +99,7 @@ def _complete_integration_evidence(
             value = json.loads(path.read_text(encoding="utf-8"))
         except OSError, ValueError:
             continue
-        if isinstance(value, dict) and value.get("argv") == command:
+        if isinstance(value, dict) and value.get("argv_digest") == run_command.argv_digest(command):
             report = run_command.reusable_success(path, command, root)
             if report is not None and _integration_config_unchanged(report):
                 return path
@@ -234,13 +197,7 @@ def _integration_record_run(path: pathlib.Path, root: pathlib.Path, pyfltr: str)
         if not path.is_absolute():
             return None
         record = json.loads(path.read_text(encoding="utf-8"))
-        argv = record["argv"]
-        if not isinstance(argv, list) or len(argv) < 2 or not all(isinstance(arg, str) for arg in argv):
-            return None
-        executable = shutil.which(argv[0])
-        if executable is None or pathlib.Path(executable).resolve() != pathlib.Path(pyfltr).resolve() or argv[1] != "run":
-            return None
-        if "--no-fix" not in argv or "--output-format=jsonl" not in argv or run_basetemp(argv[1:]) is not None:
+        if not isinstance(record, dict) or "pyfltr_run" not in record:
             return None
         head = git_command.run(
             ["rev-parse", "--verify", "HEAD"], root, capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
@@ -256,7 +213,7 @@ def _integration_record_run(path: pathlib.Path, root: pathlib.Path, pyfltr: str)
                 return None
         previous = old if docs is not None else None
         if (
-            report := run_command.reusable_success(path, argv, root, equivalent_head=previous)
+            report := run_command.reusable_pyfltr_run(path, pyfltr, root, equivalent_head=previous)
         ) and _integration_config_unchanged(report):
             with pathlib.Path(report["stdout_path"]).open(encoding="utf-8") as stream:
                 header = json.loads(stream.readline())
@@ -437,7 +394,7 @@ def _builtin_ty_input(root: pathlib.Path, argv: list[str], started: int) -> bool
 def _archived_basetemp_problem(argv: list[str], record: dict[str, typing.Any], basetemp: pathlib.Path) -> str:
     try:
         options = argv[argv.index("pytest") + 1 :]
-        value = _pytest_basetemp(options[:-1] if options[-1:] == ["--tb=short"] else options)
+        value = verification_pyfltr.pytest_basetemp(options[:-1] if options[-1:] == ["--tb=short"] else options)
         if (
             value is not None
             and pytest_verification_area.fixtures(value) == basetemp
@@ -581,37 +538,7 @@ def _query_json(pyfltr: str, root: pathlib.Path, arguments: list[str]) -> dict[s
 
 
 def run_basetemp(argv: object, *, disable_pytest: bool = False) -> pathlib.Path | None:
-    if not isinstance(argv, list) or any(not isinstance(token, str) for token in argv):
-        raise ValueError("argvが文字列配列でない")
-    if not argv or argv[0] not in _REUSABLE_SUBCOMMANDS:
-        raise ValueError("argvの先頭はrun、ci、fastのいずれかにする")
-    pytest_args = None
-    tokens = iter(argv[1:])
-    for token in tokens:
-        if token in _NON_NARROWING_FLAGS:
-            continue
-        if token in _NEUTRAL_VALUE_OPTIONS:
-            if next(tokens, None) is None:
-                raise ValueError(f"argv不適合: {token}の値が無い")
-            continue
-        if token.split("=", 1)[0] in _NEUTRAL_VALUE_OPTIONS and "=" in token:
-            continue
-        if disable_pytest and token == "--disable=pytest":
-            continue
-        name, separator, value = token.partition("=")
-        if name == "--pytest-args":
-            if pytest_args is not None:
-                raise ValueError("argv不適合: --pytest-argsは1回だけ指定する")
-            pytest_args = value if separator else next(tokens, None)
-            if pytest_args is None:
-                raise ValueError("argv不適合: --pytest-argsの値が無い")
-            continue
-        if token.startswith("-"):
-            raise ValueError(f"argv不適合: {token}は試験範囲を変えない引数と確認できない")
-    try:
-        value = _pytest_basetemp(shlex.split(pytest_args or ""))
-    except ValueError as error:
-        raise ValueError(f"argv不適合: --pytest-args={pytest_args}: {error}") from error
+    value = verification_pyfltr.run_options(argv, disable_pytest=disable_pytest).basetemp
     return None if value is None else pytest_verification_area.fixtures(value)
 
 
@@ -659,19 +586,17 @@ def _shards_problem(root: pathlib.Path, record: pathlib.Path, argv: list[str], r
         detail = {key: value for key, value in report.items() if key not in {"conditions", "collected"} and value}
         return f"分割実行の判定が成功でない: {json.dumps(detail, ensure_ascii=False)}"
     conditions = report["conditions"]
-    if conditions["targets"]:
+    if conditions["targets_digest"] != run_command.argv_digest([]):
         return "分割実行が全量でない: 対象を限定している"
-    try:
-        if _pytest_basetemp(conditions["pytest_args"]) is not None:
-            raise ValueError("--basetempは分割実行では使わない")
-    except ValueError as error:
-        return f"分割実行の追加引数が不適合: {shlex.join(conditions['pytest_args'])}: {error}"
+    if conditions["integration_compatible"] is not True:
+        return "分割実行の追加引数が不適合"
     tokens = iter(argv[1:])
     for token in tokens:
         name, separator, value = token.partition("=")
         if (
             name == "--pytest-args"
-            and shlex.split((value if separator else next(tokens, None)) or "") != conditions["pytest_args"]
+            and run_command.argv_digest(shlex.split((value if separator else next(tokens, None)) or ""))
+            != conditions["pytest_args_digest"]
         ):
             return "runの--pytest-argsが分割実行の追加引数と一致しない"
     collected = {nodeid.split("::", 1)[0] for nodeid in report["collected"]}
@@ -684,7 +609,7 @@ def _argv_targets(argv: list[str]) -> list[str]:
     targets: list[str] = []
     tokens = iter(argv[1:])
     for token in tokens:
-        if token in _NEUTRAL_VALUE_OPTIONS or token == "--pytest-args":
+        if token in verification_pyfltr.NEUTRAL_VALUE_OPTIONS or token == "--pytest-args":
             next(tokens)
         elif not token.startswith("-"):
             targets.append(token)

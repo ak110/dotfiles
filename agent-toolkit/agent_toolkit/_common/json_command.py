@@ -1,8 +1,11 @@
 import dataclasses
 import json
 import subprocess
+import time
 from collections.abc import Callable, Mapping
 from typing import Any, Literal
+
+lazy from agent_toolkit._common import network_retry
 
 FailureKind = Literal["timeout", "not-found", "decode", "exit", "json"]
 
@@ -27,10 +30,17 @@ def run(
     error_factory: Callable[[Failure], Exception],
     strict_stderr: bool = True,
     env: Mapping[str, str] | None = None,
+    retry_read: bool = False,
 ) -> Any:
     """コマンドを実行してJSONを返し、失敗は呼び出し側指定の例外へ変換する。"""
     try:
-        result = subprocess.run(command, capture_output=True, check=False, timeout=timeout, env=env)
+        if retry_read:
+            result = network_retry.retry_result(
+                lambda remaining: subprocess.run(command, capture_output=True, check=False, timeout=remaining, env=env),
+                deadline=time.monotonic() + timeout,
+            )
+        else:
+            result = subprocess.run(command, capture_output=True, check=False, timeout=timeout, env=env)
     except subprocess.TimeoutExpired as exc:
         raise error_factory(Failure("timeout", tuple(command), timeout)) from exc
     except FileNotFoundError as exc:

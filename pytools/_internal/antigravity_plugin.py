@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
+from agent_toolkit._common import plugin_environment
 
 from pytools._internal import common, post_apply_outcome
 
@@ -102,22 +103,25 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
         )
         result[Path("agents") / f"{name}.md"] = (definition.encode("utf-8"), 0o644)
     handlers = {}
+    native = plugin_environment.native_launcher()
     for event in EVENTS:
+        args = (
+            [str(native), str(target), "--hook", "agent_toolkit/hook.py", "antigravity", event]
+            if native is not None
+            else [str(target / ("scripts/atk-hook.cmd" if os.name == "nt" else "scripts/atk-hook")), "antigravity", event]
+        )
         handler = {
             "type": "command",
-            "command": _command(
-                [
-                    str(target / ("scripts/atk-hook.cmd" if os.name == "nt" else "scripts/atk-hook")),
-                    "antigravity",
-                    event,
-                ]
-            ),
+            "command": _command(args),
             "timeout": 30,
         }
         handlers[event] = [{"matcher": "*", "hooks": [handler]}] if event.endswith("ToolUse") else [handler]
     result[Path("hooks.json")] = (_json({"agent-toolkit": handlers}), 0o644)
     mcp = json.loads((source / ".mcp.json").read_text(encoding="utf-8"))
     servers = {"agents_server": mcp["mcpServers"]["agents_server"]}
+    if native is not None:
+        servers["agents_server"]["command"] = str(native)
+        servers["agents_server"]["args"] = [str(target), "agent_toolkit/agents_server_mcp.py"]
 
     servers = _project_paths(servers, target)
     result[Path("mcp_config.json")] = (_json({"mcpServers": servers}), 0o644)

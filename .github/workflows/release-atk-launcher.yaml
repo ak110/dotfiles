@@ -1,0 +1,120 @@
+name: Release atk-launcher
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+    branches:
+      - master
+    types:
+      - completed
+
+permissions: {}
+
+jobs:
+  source:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'master' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: クレートのGitツリーから公開タグを決める
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f rust/atk-launcher/Cargo.toml ]]; then
+            oid=$(git rev-parse HEAD:rust/atk-launcher)
+            echo "tag=atk-launcher-$oid" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: source
+    if: needs.source.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: release-${{ needs.source.outputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      attestations: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      TAG: ${{ needs.source.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 公開済みかを確認
+        id: existing
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            linux_asset=atk-launcher-x86_64-unknown-linux-musl
+            windows_asset=atk-launcher-x86_64-pc-windows-msvc.exe
+            state=$(gh release view "$TAG" --json isDraft,assets --jq \
+              '[.isDraft, ([.assets[].name] | sort | join(" "))] | @tsv')
+            if [[ "$state" == "false"$'\t'"$windows_asset $linux_asset" ]]; then
+              echo "同じソースの配布物は公開済み: $TAG"
+              exit 0
+            fi
+            echo "Releaseが未公開か配布物が不足している: $TAG" >&2
+            exit 1
+          fi
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.existing.outputs.publish == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: atk-launcher-release-*
+          path: assets
+          merge-multiple: true
+      - name: ビルド来歴を検証して公開
+        if: steps.existing.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets=(
+            assets/atk-launcher-x86_64-unknown-linux-musl
+            assets/atk-launcher-x86_64-pc-windows-msvc.exe
+          )
+          for asset in "${assets[@]}"; do
+            test -s "$asset"
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yaml" \
+              --source-ref refs/heads/master --source-digest "$HEAD_SHA" \
+              --deny-self-hosted-runners
+          done
+          notes=$(cat <<EOF
+          atk-launcherのLinux・Windows用バイナリ。照会先はクレートのGitツリーで決定する。
+
+          ダウンロードしたファイルのビルド来歴を確認するには、認証済みのGitHub CLIで次を実行する。
+
+          \`\`\`bash
+          gh attestation verify <ファイル名> --repo $GITHUB_REPOSITORY \\
+            --signer-workflow $GITHUB_REPOSITORY/.github/workflows/ci.yaml \\
+            --source-ref refs/heads/master --source-digest $HEAD_SHA
+          \`\`\`
+          EOF
+          )
+          # リポジトリ全体の latest はstatusLineの導入に使われる。
+          gh release create "$TAG" "${assets[@]}" --target "$HEAD_SHA" \
+            --latest=false --title "$TAG" --notes "$notes"

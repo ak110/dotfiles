@@ -150,12 +150,12 @@ async def test_proxy_contract_is_shared_with_codex_backend(manifest_root: Path, 
 @pytest.mark.parametrize("index", [0, 1], ids=["plugin-agents-server", "backend-agents-server"])
 @pytest.mark.cpu_limit(
     1.5,
-    reason="実Codexから起動・再開したMCP子へのproxy要求と環境の配送を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.576秒。",
+    reason="実Codexから起動・再開したMCP子からproxyへのHTTPリクエストと環境の配送を検収する最小の状態列。所有thread合計CPUのLinux観測最大0.576秒。",
 )
 async def test_codex_stdio_inherits_proxy_environment(
     manifest_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proxy_endpoint: tuple[str, list[str]], index: int
 ) -> None:
-    """実Codexの起動・再開で保存先と公開overrideを保持し、専用proxyへ要求が届く。
+    """実Codexの起動・再開で保存先と公開overrideを保持し、専用proxyへHTTPリクエストが届く。
 
     実Codexの起動は1件あたり2回かかるため、設定ごとに試験を分けて60秒の上限を各設定が個別に持つ。
     """

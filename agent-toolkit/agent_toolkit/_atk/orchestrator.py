@@ -521,7 +521,7 @@ def _probe_candidate_owned(
                     **claude_code_mode.settings_env(connection_kind=connection.kind),
                 },
                 None,
-                force_file=bool(probe_env.get("ANTHROPIC_API_KEY") or probe_env.get("ANTHROPIC_AUTH_TOKEN")),
+                force_file=True,
                 isolate_auth=connection.kind != "inherit",
                 isolation_keys=_connection.isolation_keys(connection),
                 cwd=cwd,

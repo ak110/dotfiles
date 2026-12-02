@@ -160,7 +160,7 @@ def _query_graphql(owner: str, name: str, query: str, *, number: int | None = No
     def failure(error: _json_command.Failure) -> Exception:
         return _graphql_error(f"Copilot監査対象の取得に失敗した: {error.kind}: {error.detail or error.stderr.strip()}")
 
-    response = _json_command.run(command, _GH_TIMEOUT, error_factory=failure, strict_stderr=False)
+    response = _json_command.run(command, _GH_TIMEOUT, error_factory=failure, strict_stderr=False, retry_read=True)
     if not isinstance(response, dict) or response.get("errors") or not isinstance(response.get("data"), dict):
         raise _graphql_error("Copilot監査対象のGraphQL応答が不正または部分失敗である")
     return response["data"]
@@ -247,7 +247,7 @@ def _gh_rest(path: str, *, operation: str, paginate: bool = False, not_found_ok:
         return _dependabot_error(f"{operation}に失敗した: {error.kind}: {error.detail or error.stderr.strip()}")
 
     try:
-        return _json_command.run(command, _GH_TIMEOUT, error_factory=failure, strict_stderr=False)
+        return _json_command.run(command, _GH_TIMEOUT, error_factory=failure, strict_stderr=False, retry_read=True)
     except _NotFound:
         return None
 

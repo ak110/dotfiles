@@ -71,6 +71,8 @@ exit "$rc"
    `required=true`の直接importのテストと、`reference_contracts`、`cross_contracts`のテストを引数へ加える。
    残る候補は実際の利用関係から採否を決める。
    `cross_contracts`は変更した実ファイルを直接読むテスト、共有の走査範囲、スクリプトの利用関係、役割文書の入出力などから必要なテストを選ぶ。
+   共有の振る舞いは、`scripts/verification_targets.py`の`_SHARED_BEHAVIORS`が結ぶ実装を差分が変え、その入口をテストが使う場合に選ぶ。
+   対応の定義がない実行経路や名前・文字列が一致するだけの候補は、実際の利用関係から採否を決める。
    基底クラスのメソッド署名が変わった時は、静的にたどれる派生実装を`type_checks`に返す。
    `type_checks`のパスを対象に加え、`ty`を実行する。
    `cross_contracts`と`type_checks`は、個別検証ではHEADからの差分と明示した未追跡ファイル、`--against`指定時はその基点からの差分で決まる。

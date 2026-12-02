@@ -52,6 +52,7 @@ push前で1人の担当が専有する作業ツリーでは、本書「プッシ
 2. fixupとamendの前に、変更したファイルへ正式なformatterを実行してその差分を検収し、対象のcommitに属する差分だけをステージングする。
    `git status --short`で未ステージの差分が残っていないことを確かめてからcommitする。
    pre-commitのhookが新しい差分を作ると、ステージ済みと未ステージの差分が同じファイルに並存してcommitが成立しない（本書「失敗時の扱い」）。
+   マージcommitをamendする場合は、ステージング後かつamend前に`git write-tree`を実行し、返ったツリーの完全OIDを保持する。
 3. 操作の直前に本書「履歴確認の起動形」の`git log`を単独で実行して対象を特定し直し、`git blame`、`git log -p -n 20 -- <ファイル>`、`git show --stat <sha>`で統合先を確定する。
 4. autosquashの後は、全てのfixupを作った直後のHEADと`<最古fixup対象>^`で次を実行する。
 
@@ -62,13 +63,16 @@ push前で1人の担当が専有する作業ツリーでは、本書「プッシ
    このコマンドは、最終のツリー、件数、制御用の件名（`fixup!`など）が残っていないこと、fixup対象以外の変更内容が保たれていることを検収し、新旧の対応表を作る。
    `reword:`の対象もfixup対象に含む。
 
-5. amendの後は、amendの直前に保持したHEADとその親OIDで次を実行し、新旧が同じ親を持つ異なる1件ずつであることを検収して、1対1の対応表を作る。
-   amendは内容を変える操作であるため、ツリーとパッチの一致は検収しない。
+5. amendの後は、amendの直前に保持したHEADとその第1親のOIDで次を実行する。
+   旧新のHEADが異なる1件ずつで、第1親を基点とし、順序を含めた親の列が変わっていない場合に1対1の対応表を作る。
 
    ```text
-   atk run-script history-compare -- --operation amend --work-dir <worktreeの絶対パス> --old-base <保持した親OID> --old-head <amend直前HEAD> --new-base <保持した親OID> --new-head <amend後HEAD> --output <managed-temp内の対応表JSONの絶対パス>
+   atk run-script history-compare -- --operation amend --work-dir <worktreeの絶対パス> --old-base <保持した第1親OID> --old-head <amend直前HEAD> --new-base <保持した第1親OID> --new-head <amend後HEAD> --output <managed-temp内の対応表JSONの絶対パス>
    ```
 
+   マージcommitでは`--expected-tree <手順2で保持したツリーの完全OID>`を加える。
+   新HEADのツリーがこの値に一致することを確かめ、旧HEADと新HEADのツリーの一致は求めない。
+   単一親のamendではこの引数を省略できる。
    手順4か5が0以外で終わったら、本書「失敗時の扱い」へ進む。
 6. 書き換えた後は、各中間状態のHEADへ`git -c submodule.recurse=false checkout <参照>`で切り替えて変更範囲の検証をやり直し、同じ形で元へ戻る。
    `git log -1 --format=%B <統合後sha>`で最終のメッセージを確かめ、ステージングの状態と`git show HEAD:<path>`で反映の漏れが無いことを確かめる。
@@ -103,7 +107,8 @@ push前で1人の担当が専有する作業ツリーでは、本書「プッシ
 
 1. 操作前後の履歴、index、作業ツリーを比べ、変更済みの範囲、差分がどの成果に属するか、公開済みかを確かめる。
    認可された担当の範囲で原因を解消でき、成果と公開済みの履歴を保てる場合は、同じ担当が復旧と再試行を続ける。
-2. 履歴を変えていないamendとfixupの失敗では、formatterなどが足した差分を検収し、そのcommitに属する差分だけをステージングして再試行する。
+2. マージcommitのamend前に期待ツリーを記録し忘れた場合は、amend後のHEADのツリーを事前値の代わりにせず、検収済みの対応表を発行しない。
+   履歴を変えていないamendとfixupの失敗では、formatterなどが足した差分を検収し、そのcommitに属する差分だけをステージングして再試行する。
    履歴の変更の途中で失敗した場合は、変更済みの範囲を確定し、保存した操作前の記録との差を確かめて、成果を保ったまま続けるか戻す。
    帰属の分からない差分の破棄、公開済みの履歴の書き換え、認可の範囲の拡大、ユーザー固有の値が必要な場合は、その不足だけを委譲元へ返す。
 3. `rebase.updateRefs=false`を付けずにrebaseしたと分かった場合は、保存したローカルブランチの参照のOID一覧と今を比べる。

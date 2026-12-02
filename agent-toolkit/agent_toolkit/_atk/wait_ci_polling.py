@@ -8,7 +8,6 @@ import time
 from collections.abc import Callable
 
 from agent_toolkit._atk.wait_ci_forge import (
-    _default_run_list_fn,
     _follow_shas,
     _gh_job_list,
     _github_ci_configured,
@@ -16,6 +15,7 @@ from agent_toolkit._atk.wait_ci_forge import (
     _glab_job_list,
     _is_ancestor_of_ref,
     _parse_repository,
+    _waiting_run_list_fn,
 )
 from agent_toolkit._atk.wait_ci_records import (
     _MAX_CONSECUTIVE_SNAPSHOT_FAILURES,
@@ -34,9 +34,10 @@ from agent_toolkit._atk.wait_ci_records import (
     FollowShasFn,
     JobListFn,
     JobRecord,
+    RunDiscovery,
     RunListError,
-    RunListFn,
     RunRecord,
+    WaitRunListFn,
     _all_completed,
     _emit_cancelled_jobs,
     _emit_failure_summary,
@@ -55,31 +56,37 @@ def _snapshot_jobs(runs: list[RunRecord], job_list_fn: JobListFn) -> list[JobRec
     return [{**job, "runId": run["databaseId"]} for run in runs for job in job_list_fn(run)]
 
 
+def _discover(result: list[RunRecord] | RunDiscovery) -> RunDiscovery:
+    return result if isinstance(result, RunDiscovery) else RunDiscovery(result)
+
+
 def _fetch_snapshot(
     sha: str,
-    run_list_fn: RunListFn,
+    run_list_fn: WaitRunListFn,
     job_list_fn: JobListFn,
     expected_ids: set[int] | None = None,
     excluded_ids: frozenset[int] = frozenset(),
-) -> tuple[list[RunRecord], list[JobRecord], set[int]]:
-    candidates = run_list_fn(sha)
+) -> tuple[list[RunRecord], list[JobRecord], set[int], tuple[str, ...]]:
+    discovery = _discover(run_list_fn(sha))
+    candidates = discovery.runs
     _run_ids(candidates)
     superseded_ids = _superseded_cancelled_ids(candidates)
     new_runs = [
         run for run in candidates if run["databaseId"] not in excluded_ids and not _is_excluded_run(run, superseded_ids)
     ]
     runs = new_runs if expected_ids is None else [run for run in new_runs if run["databaseId"] in expected_ids]
-    return runs, _snapshot_jobs(runs, job_list_fn), superseded_ids
+    return runs, _snapshot_jobs(runs, job_list_fn), superseded_ids, discovery.issues
 
 
 def _fetch_follow_snapshot(
     follow_shas: set[str],
-    run_list_fn: RunListFn,
+    run_list_fn: WaitRunListFn,
     job_list_fn: JobListFn,
     expected_ids: set[int] | None = None,
     excluded_ids: frozenset[int] = frozenset(),
-) -> tuple[list[RunRecord], list[JobRecord], set[int]]:
-    candidates = [run for follow_sha in follow_shas for run in run_list_fn(follow_sha)]
+) -> tuple[list[RunRecord], list[JobRecord], set[int], tuple[str, ...]]:
+    discoveries = [_discover(run_list_fn(follow_sha)) for follow_sha in sorted(follow_shas)]
+    candidates = [run for discovery in discoveries for run in discovery.runs]
     _run_ids(candidates)
     superseded_ids = _superseded_cancelled_ids(candidates)
     new_runs = [
@@ -90,7 +97,12 @@ def _fetch_follow_snapshot(
         and not _is_excluded_run(run, superseded_ids)
     ]
     runs = new_runs if expected_ids is None else [run for run in new_runs if run["databaseId"] in expected_ids]
-    return runs, _snapshot_jobs(runs, job_list_fn), superseded_ids
+    return (
+        runs,
+        _snapshot_jobs(runs, job_list_fn),
+        superseded_ids,
+        tuple(issue for discovery in discoveries for issue in discovery.issues),
+    )
 
 
 def _is_excluded_run(run: RunRecord, superseded_ids: set[int]) -> bool:
@@ -159,7 +171,7 @@ def _wait_for_completion(
     timeout: float,
     poll_interval: float,
     expected_ids: set[int],
-    fetch_fn: Callable[[], tuple[list[RunRecord], list[JobRecord], set[int]]],
+    fetch_fn: Callable[[], tuple[list[RunRecord], list[JobRecord], set[int], tuple[str, ...]]],
     select_fn: Callable[[list[RunRecord]], list[RunRecord]],
     forge: str,
     repository: str,
@@ -173,9 +185,8 @@ def _wait_for_completion(
 ) -> tuple[int, list[RunRecord], float]:
     while True:
         try:
-            candidates, jobs, superseded_ids = fetch_fn()
+            candidates, jobs, superseded_ids, issues = fetch_fn()
             expected_ids -= superseded_ids
-            consecutive_failures = 0
         except RunListError as exc:
             consecutive_failures += 1
             elapsed = now_fn() - start
@@ -190,6 +201,17 @@ def _wait_for_completion(
             _print(elapsed, f"追加登録されたrunを待機対象へ追加（{len(added)}件）")
             expected_ids |= added
         runs = select_fn(candidates)
+        if issues:
+            consecutive_failures += 1
+            _print(elapsed, f"run候補の取得が不完全（{len(runs)}件は監視）: {'; '.join(issues)}")
+            early = _report_new_failures(runs, jobs, forge, repository, reported, save)
+            if early is not None:
+                return early, runs, elapsed
+            if elapsed >= timeout or consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
+                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository)), runs, elapsed
+            sleep_fn(poll_interval)
+            continue
+        consecutive_failures = 0
         if len(runs) < len(expected_ids):
             noun = "期待後続run集合" if follow_mode else "期待run集合"
             _print(elapsed, f"{noun}の一部が取得結果から欠落（{len(runs)}/{len(expected_ids)}）")
@@ -243,7 +265,7 @@ def wait_for_ci(
     forge: str = "github",
     sleep_fn: Callable[[float], None] = time.sleep,
     now_fn: Callable[[], float] = time.monotonic,
-    run_list_fn: RunListFn | None = None,
+    run_list_fn: WaitRunListFn | None = None,
     job_list_fn: JobListFn | None = None,
     ancestor_check_fn: AncestorCheckFn | None = None,
     follow_shas_fn: FollowShasFn | None = None,
@@ -277,7 +299,7 @@ def wait_for_ci(
     """
     use_default_fetchers = run_list_fn is None and job_list_fn is None
     if run_list_fn is None:
-        run_list_fn = _default_run_list_fn(forge, repository, ref, subprocess_timeout)
+        run_list_fn = _waiting_run_list_fn(forge, repository, ref, subprocess_timeout)
     if job_list_fn is None:
         job_fetcher = _glab_job_list if forge == "gitlab" else _gh_job_list
         job_list_fn = functools.partial(job_fetcher, repository, subprocess_timeout=subprocess_timeout)
@@ -302,13 +324,15 @@ def wait_for_ci(
     while True:
         last_call_failed = False
         try:
-            runs, jobs, superseded_ids = _fetch_snapshot(sha, run_list_fn, job_list_fn, excluded_ids=baseline_ids)
-            consecutive_failures = 0
+            runs, jobs, superseded_ids, issues = _fetch_snapshot(sha, run_list_fn, job_list_fn, excluded_ids=baseline_ids)
             expected_ids -= superseded_ids
             expected_ids |= _run_ids(runs)
             early = _report_new_failures(runs, jobs, forge, repository, reported, save_failures)
             if early is not None:
                 return early
+            if issues:
+                raise RunListError("run候補の取得が不完全: " + "; ".join(issues))
+            consecutive_failures = 0
         except RunListError as exc:
             consecutive_failures += 1
             last_call_failed = True
@@ -387,7 +411,7 @@ def _follow_cancelled(
     *,
     sleep_fn: Callable[[float], None],
     now_fn: Callable[[], float],
-    run_list_fn: RunListFn,
+    run_list_fn: WaitRunListFn,
     job_list_fn: JobListFn,
     follow_shas_fn: FollowShasFn,
     forge: str,
@@ -418,18 +442,20 @@ def _follow_cancelled(
         follow_shas |= current_shas
         last_call_failed = False
         try:
-            candidates, jobs, superseded_ids = _fetch_follow_snapshot(
+            candidates, jobs, superseded_ids, issues = _fetch_follow_snapshot(
                 follow_shas,
                 run_list_fn,
                 job_list_fn,
                 excluded_ids=excluded_ids,
             )
-            consecutive_failures = 0
             expected_ids -= superseded_ids
             expected_ids |= _run_ids(candidates)
             early = _report_new_failures(candidates, jobs, forge, repository, reported, save)
             if early is not None:
                 return early
+            if issues:
+                raise RunListError("後続run候補の取得が不完全: " + "; ".join(issues))
+            consecutive_failures = 0
         except RunListError as exc:
             consecutive_failures += 1
             last_call_failed = True

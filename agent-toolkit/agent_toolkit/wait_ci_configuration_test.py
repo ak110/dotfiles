@@ -96,6 +96,8 @@ class TestGithubCiConfiguration:
         """tree取得のCLI失敗時はrun登録猶予へ後退する。"""
 
         def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            if any("/check-suites?" in arg for arg in command):
+                return subprocess.CompletedProcess(command, 0, b'[{"total_count":0,"check_suites":[]}]', b"")
             if command[1:2] == ["api"]:
                 return subprocess.CompletedProcess(command, 1, b"", f"HTTP {status}".encode())
             return subprocess.CompletedProcess(command, 0, b"[]", b"")

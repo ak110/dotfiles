@@ -7,12 +7,18 @@ from __future__ import annotations
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
 import contextlib
+import json
+import os
 import pathlib
+import secrets
+import stat
+import sys
 from types import SimpleNamespace
 from typing import Any
 
 import claude_agent_sdk
 import pytest
+from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 
 from agent_toolkit._agents_server import claude, claude_options, session_errors
 from agent_toolkit._common import claude_connection as claude_settings
@@ -51,6 +57,36 @@ def test_settings_files_have_independent_ownership(monkeypatch: pytest.MonkeyPat
     assert pathlib.Path(second).exists()
     claude_settings.cleanup_settings(SimpleNamespace(settings=second))
     assert parent.exists()
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.parametrize("parent_mode", ["absent", "inline", "file"])
+def test_sdk_launch_uses_owned_settings_path(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, parent_mode: str) -> None:
+    marker = secrets.token_hex()
+    parent = tmp_path / "parent.json"
+    parent_content = json.dumps({"env": {"CUSTOM_CONNECTION": marker}})
+    if parent_mode == "file":
+        parent.write_text(parent_content, encoding="utf-8")
+    settings = {"absent": None, "inline": parent_content, "file": str(parent)}[parent_mode]
+    monkeypatch.setattr(claude_options, "_parent_settings", lambda: settings)
+    monkeypatch.setattr(claude_settings, "state_dir", lambda: tmp_path / "state")
+    options = claude_options._build_options(str(tmp_path), None, None)
+    assert isinstance(options.settings, claude_settings.SettingsFile)
+    with options.settings as owned:
+        path = pathlib.Path(owned)
+        options.cli_path = sys.executable
+        argv = SubprocessCLITransport(prompt="", options=options)._build_command()
+        if any(marker in argument for argument in argv):
+            pytest.fail("SDKの起動引数に合成値がある", pytrace=False)
+        assert argv[argv.index("--settings") + 1] == owned
+        received = json.loads(path.read_text(encoding="utf-8"))["env"].get("CUSTOM_CONNECTION")
+        if received != (None if parent_mode == "absent" else marker):
+            pytest.fail("設定の継承結果が異なる", pytrace=False)
+        if os.name != "nt":
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not path.exists()
+    if parent_mode == "file" and parent.read_text(encoding="utf-8") != parent_content:
+        pytest.fail("親設定が変わった", pytrace=False)
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

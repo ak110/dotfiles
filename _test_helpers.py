@@ -179,18 +179,12 @@ def make_command_stubs(
         uv_stub.write_text(
             "#!/bin/sh\n"
             'printf \'uv %s\\n\' "$*" >> "$CLI_STUB_LOG"\n'
-            'if [ "$1" = run ] && [ "$2" = --cache-dir ]; then\n'
-            '    case "$3" in */.launch-uv-cache) ;; *) exit 8 ;; esac\n'
-            '    [ "$#" -ge 10 ] && [ "$4" = --no-config ] && [ "$5" = --no-project ] && [ "$6" = --python ] && '
-            '[ "$7" = 3.15 ] && [ "$8" = python ] || exit 8\n'
-            '    [ "${3%/.launch-uv-cache}/scripts/launch.py" = "$9" ] || exit 8\n'
-            "    exit 0\n"
-            "fi\n"
             'if [ "$#" -lt 9 ] || [ "$1" != run ] || [ "$2" != --no-cache ] || [ "$3" != --no-config ] || '
             '[ "$4" != --no-project ] || [ "$5" != --python ] || [ "$6" != 3.15 ] || '
             '[ "$7" != python ]; then\n'
             "    exit 8\n"
             "fi\n"
+            'case "$8" in */scripts/launch.py) exit 0 ;; esac\n'
             '[ "$8" = - ] || exit 8\n'
             "shift 7\n"
             f'exec {python_command} "$@"\n',

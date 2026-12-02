@@ -418,10 +418,11 @@ def test_plugin_pull_recovers_from_stale_lock(monkeypatch: pytest.MonkeyPatch, t
     codes = iter([1, 0])
     calls: list[int] = []
 
-    def once(*_args: object, **_kwargs: object) -> int:
+    def once(*_args: object, **_kwargs: object) -> update_dotfiles_process._GitPullAttempt:
         calls.append(1)
-        update_dotfiles_runtime.last_stderr_tail = f"fatal: Unable to create '{lock}': File exists."
-        return next(codes)
+        diagnostic = f"fatal: Unable to create '{lock}': File exists."
+        update_dotfiles_runtime.last_stderr_tail = diagnostic
+        return update_dotfiles_process._GitPullAttempt(next(codes), diagnostic)
 
     monkeypatch.setattr(update_dotfiles_process, "_run_git_pull_once", once)
     assert update_dotfiles_process.run_git_pull(1, 3, timeout=10, plugin=plugin) == 0
@@ -446,10 +447,11 @@ def test_plugin_pull_does_not_retry_when_lock_is_live(
     _live_record(lock)
     calls: list[int] = []
 
-    def once(*_args: object, **_kwargs: object) -> int:
+    def once(*_args: object, **_kwargs: object) -> update_dotfiles_process._GitPullAttempt:
         calls.append(1)
-        update_dotfiles_runtime.last_stderr_tail = f"fatal: Unable to create '{lock}': File exists."
-        return 128
+        diagnostic = f"fatal: Unable to create '{lock}': File exists."
+        update_dotfiles_runtime.last_stderr_tail = diagnostic
+        return update_dotfiles_process._GitPullAttempt(128, diagnostic)
 
     monkeypatch.setattr(update_dotfiles_process, "_run_git_pull_once", once)
     assert update_dotfiles_process.run_git_pull(1, 3, timeout=1, plugin=plugin) == 128
@@ -566,15 +568,16 @@ def test_plugin_pull_shares_deadline_with_retry(monkeypatch: pytest.MonkeyPatch,
     timeouts: list[float | None] = []
     codes = iter([1, 0])
 
-    def once(*_args: object, timeout: float | None, **_kwargs: object) -> int:
+    def once(*_args: object, timeout: float | None, **_kwargs: object) -> update_dotfiles_process._GitPullAttempt:
         timeouts.append(timeout)
         time.sleep(0.3)
-        update_dotfiles_runtime.last_stderr_tail = f"fatal: Unable to create '{lock}': File exists."
-        return next(codes)
+        diagnostic = f"fatal: Unable to create '{lock}': File exists."
+        update_dotfiles_runtime.last_stderr_tail = diagnostic
+        return update_dotfiles_process._GitPullAttempt(next(codes), diagnostic)
 
     monkeypatch.setattr(update_dotfiles_process, "_run_git_pull_once", once)
     assert update_dotfiles_process.run_git_pull(1, 3, timeout=10, plugin=plugin) == 0
-    assert timeouts[0] == 10
+    assert timeouts[0] is not None and 0 < timeouts[0] <= 10
     assert timeouts[1] is not None
     assert timeouts[1] < 9.7
 

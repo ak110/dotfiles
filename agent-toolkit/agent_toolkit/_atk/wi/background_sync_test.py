@@ -6,6 +6,7 @@ import re
 import subprocess
 import threading
 import time
+import types
 
 import pytest
 
@@ -202,6 +203,47 @@ def test_failure_warning_remains_until_explicit_receive_succeeds(tmp_path, monke
     assert background_sync.read_status(notes)["state"] == "synced"
 
 
+@pytest.mark.parametrize("failure_operation", ["fetch", "push"])
+def test_worker_retries_network_failure_without_blocking_local_save(tmp_path, monkeypatch, capsys, failure_operation):
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    notes = git_repository.init_repository(
+        tmp_path / "notes", initial_branch="main", origin=str(remote), files={".gitkeep": ""}
+    )
+    git_repository.commit_all(notes, "initialize")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    (notes / "local").write_text("未送信", encoding="utf-8")
+    git_repository.commit_all(notes, "未送信")
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
+    attempts = []
+    waits = []
+    git_run = background_sync.git.run
+
+    def first_attempt_fails(args, *positional, **kwargs):
+        if args[0] == failure_operation and not attempts:
+            attempts.append(args)
+            raise subprocess.CalledProcessError(128, args, stderr=b"Connection reset by peer")
+        return git_run(args, *positional, **kwargs)
+
+    def observe_wait(seconds):
+        waits.append(seconds)
+        assert background_sync.read_status(notes)["state"] == "retry-pending"
+        assert "Connection reset by peer" in background_sync.read_status(notes)["reason"]
+        assert background_sync.finish_local_save(notes, 0, skip=True) == 0
+        notice = capsys.readouterr()
+        assert "未送信" in notice.out
+        assert "atk wi pull" not in notice.err
+        assert background_sync.run(notes) is None
+        with background_sync.exclusive(notes, timeout=0), sync.repo_lock(notes, timeout=0):
+            pass
+
+    monkeypatch.setattr(background_sync.git, "run", first_attempt_fails)
+    monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=observe_wait))
+    assert background_sync.run(notes, retry_transient=True) is True
+    assert waits == [5.0]
+    assert background_sync.read_status(notes)["state"] == "synced"
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "HEAD")
+
+
 @pytest.mark.parametrize(("age", "scheduled"), [(sync.PULL_MIN_INTERVAL_SECONDS + 1, True), (1.0, False)])
 def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_path, monkeypatch, age, scheduled):
     """`atk wi`を使わないホストでも、共有設定を読む入口から古い取得を予約する。  pyfltr: allow-comment"""
@@ -244,3 +286,39 @@ def test_shared_settings_read_continues_when_schedule_fails(tmp_path, monkeypatc
     monkeypatch.setattr(background_sync, "schedule", fail)
     assert config_settings.shared_settings_path(fetch_if_stale=True) is not None
     assert capsys.readouterr().err == ""
+
+
+def test_worker_keeps_recovery_pending_while_explicit_sync_holds_lock(tmp_path, monkeypatch):
+    from contextlib import ExitStack
+
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync, "_INITIAL_RETRY_SECONDS", 0.01)
+    attempts = []
+    waits = []
+
+    def synchronize(_notes, status):
+        attempts.append(1)
+        background_sync._report(status, "retry-pending" if len(attempts) == 1 else "synced", last_fetch=None)
+        return False
+
+    with ExitStack() as lock:
+
+        def wait(seconds):
+            waits.append(seconds)
+            assert len(attempts) == 1 and background_sync.read_status(notes)["state"] == "retry-pending"
+            if len(waits) == 1:
+                lock.enter_context(background_sync.exclusive(notes, timeout=0))
+            elif len(waits) == 2:
+                lock.close()
+            else:
+                pytest.fail("明示同期の終了後も復旧しない")
+
+        monkeypatch.setattr(background_sync, "_synchronize", synchronize)
+        monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=wait))
+        assert background_sync.run(notes, retry_transient=True) is True
+    assert len(attempts) == 2
+    assert waits == [0.01, 0.02]
+    assert background_sync.read_status(notes)["state"] == "synced"

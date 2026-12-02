@@ -129,7 +129,7 @@ class ReclaimError(RuntimeError):
             if _reap_owned_child(self.child):
                 self.child = None
             else:
-                residual.append(f"{self.child.pid}: {self.child.args!r}")
+                residual.append(f"{self.child.pid}: 回収未確認")
         self.residual = residual + [f"生成の停止を確認できない: {reason}" for reason in self.unresolved]
         return self.residual
 
@@ -683,7 +683,7 @@ def stop_owned_process(
         # 生成停止を確認できない場合は、残存一覧に無い子孫も再試行で辿れるよう所有対象全体を保持する。
         owned = [target for target in result.targets if target.pid != process.pid]
     if process.poll() is None:
-        residual.append(f"{process.pid}: {process.args!r}")
+        residual.append(f"{process.pid}: 回収未確認")
         with contextlib.suppress(psutil.Error):
             owned.append(psutil.Process(process.pid))
     if not residual:
@@ -904,10 +904,10 @@ def _holds_resources(process: psutil.Process) -> bool:
 
 def describe(process: psutil.Process) -> str:
     try:
-        command = " ".join(process.cmdline())
+        name = process.name()
     except psutil.Error, OSError:
-        command = ""
-    return f"{process.pid}: {command}" if command else str(process.pid)
+        return str(process.pid)
+    return f"{process.pid}: {name}"
 
 
 def identity(pid: int) -> dict[str, int | float | str]:
@@ -942,11 +942,11 @@ def residual_message(residual: list[str], *, context: str, retryable: bool = Tru
         # 再試行を終えて解放済みのため、停止操作の再実行では回収されない。
         unresolved = (
             "所有は解放済みで停止操作を再実行しても回収されないため、"
-            "`ps -o pid,ppid,lstart,args -e`などで一覧のPIDの後に起動した不要なプロセスを探して同じ手順で終了させる"
+            "`ps -o pid,ppid,lstart,comm -e`などで一覧のPIDの後に起動した不要なプロセスを探して同じ手順で終了させる"
         )
     return (
         f"委譲先の子孫プロセスを回収できませんでした: context={context} residual={residual}。"
-        "次の操作: 一覧のPIDと起動コマンドで対象を確かめ、不要なら終了させる"
+        "次の操作: 一覧のPIDと実行ファイル名で対象を確かめ、不要なら終了させる"
         "（POSIXは`kill -KILL <PID>`、Windowsは`taskkill /PID <PID> /T /F`）。"
         f"{unresolved}"
     )

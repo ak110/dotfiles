@@ -82,6 +82,42 @@ def test_keeps_current_and_three_most_recent_installs(plugins_root: Path) -> Non
     assert all(path.is_dir() for path in [current, *recent])
 
 
+def test_keeps_versions_registered_under_the_opposite_name(plugins_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = _make_version(plugins_root, "mkt", "first", "1", 30)
+    second = _make_version(plugins_root, "mkt", "second", "1", 30)
+    markers = [path / ".dotfiles-retired-holders.json" for path in (first, second)]
+    for marker in markers:
+        marker.write_text("{}", encoding="utf-8")
+    _write_installed(plugins_root, {"first@mkt": [second], "second@mkt": [first]})
+    locked = []
+    cache_lock = claude_plugin_references.cache_lock
+
+    def record_lock(path: Path):
+        locked.append(path.resolve())
+        return cache_lock(path)
+
+    monkeypatch.setattr(claude_plugin_references, "cache_lock", record_lock)
+
+    assert not prune_claude_plugin_cache.run().changed
+    assert locked == [first.parent.resolve(), second.parent.resolve()]
+    assert all(marker.is_file() for marker in markers)
+
+
+def test_keeps_mismatched_version_when_its_own_plugin_has_a_current_version(plugins_root: Path) -> None:
+    mismatched = _make_version(plugins_root, "mkt", "tool", "0", 30)
+    removable = _make_version(plugins_root, "mkt", "tool", "1", 20)
+    _make_version(plugins_root, "mkt", "tool", "2", 10)
+    _make_version(plugins_root, "mkt", "tool", "3", 5)
+    current = _make_version(plugins_root, "mkt", "tool", "4", 2)
+    marker = mismatched / ".dotfiles-retired-holders.json"
+    marker.write_text("{}", encoding="utf-8")
+    _write_installed(plugins_root, {"other@mkt": [mismatched], "tool@mkt": [current]})
+
+    assert prune_claude_plugin_cache.run().changed
+    assert not removable.exists()
+    assert marker.is_file()
+
+
 def test_keeps_newest_non_current_version_without_successor(plugins_root: Path) -> None:
     current = _make_version(plugins_root, "mkt", "tool", "1.0.0", 30)
     newest = _make_version(plugins_root, "mkt", "tool", "2.0.0", 20)

@@ -119,13 +119,11 @@ def _holder_path(lock_file: str) -> pathlib.Path:
 
 
 def _write_holder(lock_file: str) -> None:
-    """待つ側が原因を示せるよう、ロックを取得したプロセスのPID・起動時刻・コマンドラインを記録する。"""
     try:
         process = psutil.Process()
         record = {
             "pid": process.pid,
             "started_at": datetime.datetime.fromtimestamp(process.create_time()).astimezone().isoformat(timespec="seconds"),
-            "command": " ".join(process.cmdline()),
         }
         _holder_path(lock_file).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     except OSError, psutil.Error:
@@ -138,8 +136,9 @@ def _describe_holder(lock_file: str) -> str:
     try:
         record = json.loads(_holder_path(lock_file).read_text(encoding="utf-8"))
         pid = int(record["pid"])
-        started = _display_time.format_display_iso(str(record["started_at"]), seconds=True)
-        description = f"PID {pid}、起動 {started}、コマンド `{record['command']}`"
+        timestamp = datetime.datetime.fromisoformat(record["started_at"])
+        started = _display_time.format_display_iso(timestamp.isoformat(), seconds=True)
+        description = f"PID {pid}、起動 {started}"
     except OSError, ValueError, KeyError, TypeError:
         return "記録が無いため特定できない"
     if not psutil.pid_exists(pid):

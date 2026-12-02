@@ -28,6 +28,25 @@ def test_restore_inheritance_leaves_posix_directories_unchanged(tmp_path: pathli
     assert stat.S_IMODE(directory.stat().st_mode) == 0o700
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windowsのファイル作成時ACLを実APIで確かめる")
+@pytest.mark.parametrize("permissive_parent", [False, True])
+def test_create_user_only_file_protects_empty_file(tmp_path: pathlib.Path, permissive_parent: bool) -> None:
+    if permissive_parent:
+        subprocess.run(["icacls", str(tmp_path), "/grant", "*S-1-1-0:(OI)(CI)R"], check=True, capture_output=True)
+    path = tmp_path / "owned.json"
+    descriptor = windows_security.create_user_only_file(path)
+    try:
+        assert os.fstat(descriptor).st_size == 0
+    finally:
+        os.close(descriptor)
+    acl = windows_security.dacl_sddl(path)
+    assert acl.startswith("D:P") and acl.count("(") == 1
+    assert windows_security.user_sid() in acl
+    with pytest.raises(FileExistsError):
+        windows_security.create_user_only_file(path)
+    assert path.stat().st_size == 0
+
+
 @pytest.fixture(name="profile")
 def _profile(tmp_path: pathlib.Path) -> pathlib.Path:
     if sys.platform != "win32":

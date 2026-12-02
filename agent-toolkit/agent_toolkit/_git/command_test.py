@@ -155,10 +155,12 @@ def test_run_applies_default_timeout_by_subcommand_kind(
     limits: list[float] = []
 
     def record(command: list[str], *, timeout: float, **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
-        limits.append(timeout)
+        if command == ["git", *args]:
+            limits.append(timeout)
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(subject, "_launch", record)
+    monkeypatch.setattr(subject.time, "monotonic", lambda: 100.0)
 
     subject.run(args)
     subject.run(args, timeout=7)

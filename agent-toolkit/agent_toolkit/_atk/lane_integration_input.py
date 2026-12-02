@@ -18,6 +18,17 @@ from agent_toolkit._common import atomic_file
 from agent_toolkit._plan import structure as _plan_structure
 
 
+def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    if "verification" not in manifest:
+        return manifest
+    return {
+        **manifest,
+        "verification": [
+            run_command.argv_digest(argv) if isinstance(argv, list) else argv for argv in manifest["verification"]
+        ],
+    }
+
+
 def integration_input(
     args: argparse.Namespace, record: dict[str, typing.Any], *, reviewed: str, target: pathlib.Path
 ) -> dict[str, typing.Any]:
@@ -167,7 +178,7 @@ def _continues_frozen_wis(
     identity = integration["input"]
     if phase == "finalized" and (
         integration.get("selection_integrated", True)
-        or manifest != identity["manifest"]
+        or manifest_snapshot(manifest) != manifest_snapshot(identity["manifest"])
         or not identity["reviewed_head"].startswith(args.reviewed_head.lower())
         or args.no_merge != identity["no_merge"]
     ):
@@ -398,7 +409,7 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
             "最終化入力の補完ではレビューHEADと統合先を変更しない。変更する場合はGit統合前に--restart-reviewで再開し、"
             "Git統合後は前回と同じレビューHEADと統合先を指定する"
         )
-    old, new = previous["manifest"], identity["manifest"]
+    old, new = manifest_snapshot(previous["manifest"]), identity["manifest"]
     if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
     if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):

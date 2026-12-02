@@ -24,9 +24,7 @@ from agent_toolkit._atk.serve.plans.roots import (
     REMOTE_BACKOFF_MAX_SEC,
     REMOTE_STREAM_LIMIT_BYTES,
     RPC_REQUEST_TIMEOUT_SEC,
-    SSH_BASE_OPTIONS,
     SSH_TIMEOUT_SEC,
-    SSH_WATCH_OPTIONS,
     BroadcastState,
     LineSource,
     SshRunner,
@@ -48,9 +46,7 @@ _stderr_excerpt = _atk_serve_remote.stderr_excerpt
 
 async def default_ssh_runner(host: str, op: str, args: list[str]) -> str:
     """SSH経由でこの画面のリモートヘルパーを単発実行し、stdoutをUTF-8文字列で返す。"""
-    return await _atk_serve_remote.run_remote_helper(
-        REMOTE_BOOTSTRAP, host, op, args, ssh_options=SSH_BASE_OPTIONS, timeout=SSH_TIMEOUT_SEC
-    )
+    return await _atk_serve_remote.run_remote_read(REMOTE_BOOTSTRAP, host, op, args, timeout=SSH_TIMEOUT_SEC)
 
 
 def _check_read_error(payload: typing.Mapping[str, typing.Any]) -> None:
@@ -358,7 +354,7 @@ class RemoteWatcher:
         proc, self._stderr_task = await _atk_serve_remote.start_resident_helper(
             REMOTE_BOOTSTRAP,
             self.host,
-            ssh_options=(*SSH_BASE_OPTIONS, *SSH_WATCH_OPTIONS),
+            ssh_options=_atk_serve_remote.SSH_SESSION_OPTIONS,
             stream_limit=REMOTE_STREAM_LIMIT_BYTES,
             logger=logger,
             label="リモートwatch",

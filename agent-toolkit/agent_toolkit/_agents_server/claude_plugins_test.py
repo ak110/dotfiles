@@ -217,7 +217,7 @@ async def test_unloaded_scope_without_install_path_is_ignored(tmp_path: Path, in
 async def test_copy_failure_preserves_previous_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inventory: SimpleNamespace, at: int | str
 ) -> None:
-    """コピー途中の失敗では固定pathに以前の完全な内容を残し、SDK要求を送らない。"""
+    """コピー途中の失敗では固定pathに以前の完全な内容を残し、SDKの制御リクエストを送らない。"""
     root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
     inventory.items = [_installed(root)]
     options = _options(tmp_path, root)

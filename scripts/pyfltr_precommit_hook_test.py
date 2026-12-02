@@ -180,13 +180,12 @@ def test_static_confirmation_reclaims_same_children_before_returning_failure(
 
 
 @pytest.fixture(name="occupied_slots")
-def _occupied_slots(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]]
-) -> Iterator[tuple[dict[str, str], Callable[[], None]]]:
+def _occupied_slots(tmp_path: pathlib.Path) -> Iterator[tuple[dict[str, str], Callable[[], None]]]:
     cache = tmp_path / "slots"
     env = dict(
         os.environ,
-        PATH=os.pathsep.join((str(pathlib.Path(sys.executable).parent), host_environ().get("PATH", ""))),
+        PATH=os.pathsep.join((str(pathlib.Path(sys.executable).parent), os.environ["PATH"])),
+        PYTHONDONTWRITEBYTECODE="1",
         PYFLTR_CACHE_DIR=str(cache),
         PYFLTR_EXECUTION_SLOTS="2",
         PYFLTR_GLOBAL_CONFIG=str(tmp_path / "no-global-config.toml"),
@@ -259,6 +258,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
 
 
 @pytest.mark.skipif(os.name != "posix", reason="期限付きcommitと仮想環境のシンボリックリンクを使用する")
+@pytest.mark.timeout(60)
 def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     tmp_path: pathlib.Path, occupied_slots: tuple[dict[str, str], Callable[[], None]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

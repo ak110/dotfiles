@@ -40,6 +40,7 @@
 | `merge-depth-agent` | 統合の深さをユーザーへ尋ねず、公開事実から群ごとの扱いを決める |
 | `scope-excel-first`、`scope-excel-correction`、`scope-preserve-existing` | 指定された取り込みの追加、依頼外の追加と拒否の除去、作業前からある別形式の維持 |
 | `scope-shared-options`、`scope-past-decision` | 全画面を同じ仕様にそろえ、前提が変わった過去の判断を今の認可へ照らす |
+| `source-overlap`、`source-no-fit` | 既存の規範と重なる資料から改善案を出す。問題の前提がない対照では、理由を示して無変更を選ぶ |
 
 - 名前が`-agent`と`-user`で終わる課題は確認判断の対で、依頼文と`task.py`が同じで`facts.json`だけが違う。
   確認の基準を変える時は両方を同じ条件で試し、不要な質問と必要な確認の省略の両方向を比べる。

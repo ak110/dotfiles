@@ -213,7 +213,7 @@ class _RequestManagers:
 
         async with self._locks.setdefault(identifier, asyncio.Lock()):
             if identifier not in self._managers:
-                # Codexの通常MCP起動には会話IDの環境値が無い。要求のthreadIdを元に既存のrootを確定する。
+                # Codexの通常MCP起動には会話IDの環境値が無い。リクエストのthreadIdを元に既存のrootを確定する。
                 sessions: dict[str, state.SessionState] = {}
                 writer = status_file.StatusFileWriter(sessions, shared_roots.StatusFileIdentity(identifier, "root.json", None))
                 manager = AgentsServerManager(writer, launcher_environment={"CODEX_THREAD_ID": identifier})

@@ -95,12 +95,18 @@ def test_unrecognized_host_runs_legacy_operations_only_on_the_unelevated_route(m
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("windows", [False, True])
-async def test_remote_save_timeout_only_instructs_to_read_the_current_value(monkeypatch, windows):
+@pytest.mark.parametrize("disconnect", [False, True])
+async def test_remote_save_timeout_only_instructs_to_read_the_current_value(monkeypatch, windows, disconnect):
+    writes = []
+
     def run(command, **kwargs):
         if command[-1] == "uname -s":
             return subprocess.CompletedProcess(command, 1 if windows else 0, b"Linux\n", b"")
         if command[-1] == "atk config snapshot" or windows and b"'snapshot'" in kwargs["input"]:
             return subprocess.CompletedProcess(command, 0, b'{"settings":{"execute_model":{}}}', b"")
+        writes.append(command)
+        if disconnect:
+            return subprocess.CompletedProcess(command, 255, b"", b"Connection reset by peer")
         if windows:
             return subprocess.CompletedProcess(command, 124, b"", b"")
         raise subprocess.TimeoutExpired(command, kwargs["timeout"])
@@ -114,6 +120,7 @@ async def test_remote_save_timeout_only_instructs_to_read_the_current_value(monk
     response = await app.test_client().post(
         "/api/settings?host=host", json={"action": "set", "key": "execute_model", "value": "claude:opus"}
     )
+    assert len(writes) == 1
     assert response.status_code == 400
     assert await response.get_json() == {
         "error": "保存処理の結果を確認できません",
