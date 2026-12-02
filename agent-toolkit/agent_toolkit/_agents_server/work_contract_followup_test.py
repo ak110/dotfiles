@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import pathlib
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -96,8 +97,10 @@ async def test_public_start_delivers_whole_contract_reference(
     response = await mcp_tools.start(str(tmp_path), mode=mode, **inputs)
     prompt = manager.start.await_args.args[1]
     assert f"全体作業契約: {whole}" in prompt
-    assert "目的: A全体\n保持対象: Aの利点・X・Y・ZZ\n" in prompt
-    assert f'kind="startup-document">\n資料: {whole}\n' in prompt
+    assert "Read" in prompt
+    assert f"本文識別子: {hashlib.sha256(whole.read_bytes()).hexdigest()}" in prompt
+    assert "目的: A全体\n保持対象: Aの利点・X・Y・ZZ\n" not in prompt
+    assert f'kind="startup-document">\n資料: {whole}\n' not in prompt
     explicit = handoff_input in {"新規", "継続"}
     designation = handoff_input if explicit else "新規"
     expected_count = 2 if mode == "task" and handoff_input is None else 1

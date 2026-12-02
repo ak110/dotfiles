@@ -277,6 +277,10 @@ def test_multiple_reasons_report_the_first_contract_violation(tmp_path: pathlib.
         ("状態: completed", True),
         ("続行できない区分: owner_input\n続行できない理由: 入力が必要", True),
         ("待機中: child", True),
+        ("残りは子の完了で再開する。\n\n待機中: child\n", True),
+        ("残りは子の完了で再開する。\n待機中: child\nほかの結果もある。", False),
+        ("待機の書式例:\n```text\n待機中: child\n```", False),
+        ("待機の書式例:\n```text\n待機中: child", False),
         ("```\n状態: completed\n```", False),
     ],
 )
@@ -345,7 +349,8 @@ async def test_backend_terminal_boundary_checks_task_result(
             await backend._consume_result_message(session, ResultMessage(message))  # noqa: SLF001
     elif engine == "agy":
         async with antigravity.AntigravityManager() as backend:
-            await backend.process_event(session, {"event": "result", "result": {"status": "SUCCESS", "response": message}})
+            session.agent_message = message
+            await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
     else:
         async with opencode.OpenCodeManager() as backend:
             backend.finish_process(session, 0, "", False)
@@ -550,11 +555,11 @@ async def test_cli_result_recovery_is_reserved_before_waiting_for_delivery(
 async def test_antigravity_contract_hold_keeps_result_with_pending_child(tmp_path: pathlib.Path) -> None:
     """孫session待機が併存しても、形式回復へ渡す結果を旧本文で上書きしない。"""
     session = _task_session(tmp_path)
-    session.agent_message = "古い進捗"
+    session.agent_message = "続行できない理由: 入力が必要"
     session.live_child_session_ids.add("child")
-    message = "続行できない理由: 入力が必要"
+    message = session.agent_message
     async with antigravity.AntigravityManager() as backend:
-        await backend.process_event(session, {"event": "result", "result": {"status": "SUCCESS", "response": message}})
+        await backend.process_event(session, {"result": {"stopReason": "end_turn"}})
     assert session.result_contract_recovery_pending
     assert session.pending_result is not None and session.pending_result["agent_message"] == message
 

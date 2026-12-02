@@ -95,7 +95,7 @@
 受領ごとの検収の手順と差し戻しの条件はこれらにしか無く、読まずに受理すると不足した返却を通すためである。
 
 - 計画の準備、実装の完了、質問の下書き、続行不能、統合の準備と完了の返却を受領する前は、`agent-toolkit:process-wi/references/lane-receipt.md`を読む。
-- 統合の返却が、mergeの競合で必要な判断か、統合先との組合せだけで起きた変更範囲の検証の失敗への是正commitを示す時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`を読む。
+- 統合の返却で競合の判断か、統合先との組合せで必要になった是正commitを受け取る時は、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「mergeの競合」「統合後の変更範囲の検証の失敗」を読む。
 - 統合の返却で検証結果の警告の判定を受領する時は、`agent-toolkit:process-wi/references/lane-integration-format.md`を読む。
 - 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`で、修正後の証拠を該当する条件に対応付ける。
 

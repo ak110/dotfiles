@@ -52,7 +52,7 @@
    atk run-script session-review-prepare -- --agents-session-id <委譲先のsession_id> --conversation-only --conversation-window
    ```
 
-   出力の`conversation_path`が抜粋の保存先で、件数とバイトの上限はwork-contractスキルの「会話の少量取得」で指定する。
+   出力の`conversation_path`が抜粋の保存先で、件数とバイトの上限は`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」で指定する。
    依頼の内容は委譲元が持っているため、記録の全文は読まず、足りない箇所だけを`atk agents show`などで補う。
 2. 助言を返すか担当を巻き取るかを選ぶ。
    基準は継続と復旧の資料（`agent-toolkit:delegate/references/delegation-recovery.md`）の「継続と新規起動」にある。

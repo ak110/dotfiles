@@ -26,7 +26,7 @@ INITIAL_FREEFORM_RESULT_GUIDANCE = (
     "続行できないときは、該当する結果の行を次の2行に置き換える。インデントは揃える。\n"
     f"{_CLASSIFICATION_PREFIX} <所定の区分>\n"
     f"{_REASON_PREFIX} <不足する前提と再開条件>\n"
-    "完了通知で同じセッションが再開される対象を待つだけなら、次の1行で返す。\n"
+    "完了通知で同じセッションが再開される対象を待つだけなら、最後の行に次の待機表明を置く。前に状況を書いてよい。\n"
     "待機中: <実行識別子>"
 )
 
@@ -36,8 +36,10 @@ def initial_result_guidance(launch_kind: str, role: object) -> str:
 
 
 def is_wait_statement(message: object) -> bool:
-    """既存の待機表明だけを、通常の終了結果と区別する。"""
-    return isinstance(message, str) and re.fullmatch(r"待機中: [^\r\n]+", message.strip()) is not None
+    if not isinstance(message, str) or not (body := message.strip()):
+        return False
+    last_line = body.splitlines()[-1]
+    return re.fullmatch(r"待機中: [^\r\n]+", last_line) is not None and bool(_visible_result_lines(body)[-1])
 
 
 RECOVERY_NEXT_ACTION = (

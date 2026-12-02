@@ -61,7 +61,7 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
 
 1. `続行できない理由`と完成条件の変更・除外の判断要請は、exec-reviewの「エスカレーションの事由別の扱い」で事由を分け、要る回答だけを同じthreadへ返して元の節へ戻る。
 2. 確認事項、事後承認の対象、人間由来の要求の不採用・部分採用の通知は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「実装とレビュー」手順4と「採否の確定と終了区分」手順1で扱う。
-3. 統合の返却がmergeの競合の判断か、統合先との組合せだけで起きた検証の失敗の是正commitを示したら、同書「mergeの競合」「統合後の変更範囲の検証の失敗」のメインの段に従う。
+3. 統合の返却に競合の判断か、統合先との組合せだけで失敗した検証の是正commitがあれば、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「mergeの競合」「統合後の変更範囲の検証の失敗」のメインの段に従う。
 
 ## 統合キュー
 
@@ -140,7 +140,7 @@ WIへ直接書かれた質問（AWIの`## ユーザーコメント`、UWIの`## 
      再レビュー不要の修正で採否を変える条件は、受領時に使った指摘管理表と検証記録を保つ。
      `agent-toolkit:process-wi/references/lane-integration-format.md`「入力」の`完成条件証拠`の確認をし、欠ければレビューの起動元へ差し戻す。
      各AWIの全行をexec-reviewの「統合時の完成条件判定」で検収し、固定対象がある場合はexec-reviewの「固定対象の確認」の照合を統合の検証へ加える。
-     内部の群では、群の局所の判定に加えて`agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」手順1の群間の検収を求める。
+     内部の群では、群の局所の判定に加えて`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「統合とAWI終了」手順1の群間の検収を求める。
    - レビューの収束: 全ての計画がexec-reviewの「収束と統合への引渡し」の収束の条件を満たし、返却と走査記録の既存の不良の処置（exec-reviewの「返却に含まれる既存不良の受領」）も終わっている。
    - 画面差分: あれば`usability-review`の役割文書（委譲元向け）で双方の判定と修正後の描画の証拠を検収する。
      合格の類例の比較に製品内の同種画面と共通スタイルの判定があるか、同種画面が無ければ探した範囲と外見の比較根拠があるかを確かめる。

@@ -16,9 +16,10 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
 - `exec_review_receipt_sources`: 実行レビューの終了行が指定した取得資料と、主体が取得した版を保持する。
   `atk review-table respond`の直前に資料の取得を確認する。
   compactのSessionStartでは取得結果を捨て、clearでは対象の資料指定も捨てる。
-- `whole_contract_launch`: 委譲先が起動時に受け取った全体作業契約の所在と版（起動の本文の`kind="startup-document"`の要素が示す本文識別子）。
+- `whole_contract_launch`: 委譲先が起動時に受け取った全体作業契約の所在と版（起動の本文の`kind="work-contract-reference"`の要素が示す本文識別子）。
   最初の判定で`agents_server`の登録簿の起動本文から求めて保持し、登録簿にまだ無いsessionは記録せず次の操作で求め直す。
-  起動の本文に契約の全文が無い起動では空の値を記録し、更新を案内しない。
+  起動本文の契約参照に原本の絶対パスとSHA-256がそろわない場合は空の値を記録し、更新を案内しない。
+  契約本文の有無は判定しない。
   セッション状態と同じ寿命で保持する。
 - `work_contract_input_sequence`: UserPromptSubmitが実ユーザー入力ごとに進める整数。
   初期値は0で、機械注入の間は値を保つ。

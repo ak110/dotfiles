@@ -91,6 +91,8 @@ def outputs(root: Path, plugin_name: str = "agent-toolkit") -> dict[Path, tuple[
     if plugin_name == "agent-basics":
         result[PROJECTION_MANIFEST] = projection_manifest(target.name, result)
         return result
+    codex_hooks = Path("hooks/hooks.codex.json")
+    result[codex_hooks] = ((source / codex_hooks).read_bytes(), 0o644)
     for role in sorted((source / ROLE_DOCUMENT_DIRECTORY).glob("*.subagent.md"), key=lambda path: path.name):
         name = role.name.removesuffix(".subagent.md")
         definition = (

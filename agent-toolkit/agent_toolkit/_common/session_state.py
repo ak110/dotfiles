@@ -244,11 +244,14 @@ PROCESS_WI_STATE_KEY = "process_wi_skill_invoked"
 `atk agents-exit-session`の起動で偽へ戻す。
 """
 
+PROCESS_WI_STARTED_AT_KEY = "process_wi_started_at"
+
 
 def set_process_wi_invoked(state: dict) -> dict | None:
     if state.get(PROCESS_WI_STATE_KEY, False):
         return None
     state[PROCESS_WI_STATE_KEY] = True
+    state[PROCESS_WI_STARTED_AT_KEY] = time.time()
     return state
 
 

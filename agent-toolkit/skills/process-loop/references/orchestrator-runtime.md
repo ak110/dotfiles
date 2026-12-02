@@ -18,7 +18,7 @@
 | run-skill・claude | 非対話の`claude -p --model … --effort …`。初回入力は目的文 | 報告用UWIの保存を確かめられない場合はStop hookが警告する。バックグラウンドタスクの完了待ちのturn終了は許し、完了通知で再開する。最終応答でCLIが終わり、起動元が報告の保存を検収する | 利用上限の解除後は`claude -p --resume`で自動再開。明示再開は`atk run-skill --resume <RUN_ID>` |
 | run-skill・codex | 非対話の`codex exec --model … -c model_reasoning_effort=… --json <目的文>` | 同上 | 利用上限の解除後は`codex exec resume`で自動再開。明示再開はRUN_ID |
 | run-skill・agy | 非対話の`agy -p <目的文> --model … --effort … --output-format stream-json` | 同上（変換層経由） | 明示再開は`--conversation`。利用上限の自動再開はCLI出力から上限を検出できた場合だけ |
-| agents_server通常委譲 | claudeはClaude Agent SDK、codexはApp Serverの`turn/start`、agyは`agy -p`へ、prompt・`model`・`effort`を渡す | turnの結果を管理して公開する。対話端末の入力待ちとは別の管理 | `send_message`は実行中turnへ配送し、終了済みなら同じ会話を再開する（AntigravityとOpenCodeは実行中turnへの配送を拒否する）。`kill`はturnへの中断要求 |
+| agents_server通常委譲 | claudeはClaude Agent SDK、codexはApp Serverの`turn/start`、agyは`agy acp`へ、prompt・`model`・`effort`を渡す | turnの結果を管理して公開する。対話端末の入力待ちとは別の管理 | `send_message`は実行中turnへ配送し、終了済みなら同じ会話を再開する。Antigravityは先行turnを中断して新たなturnを開始し、OpenCodeは実行中の配送を拒否する。`kill`はturnへの中断要求 |
 | ユーザーが直接操作する対話中のメイン | ユーザーが起動引数と入力を選ぶ。統括用ランチャーは適用されない | turn終了後は入力を待つ。統括とrun-skill向けのStop hookの続行判定は働かない | ユーザーの入力とホストの再開操作。Claude Codeの`/restart`・`/update`は同じPID・会話IDで再起動し、modが自身のバックグラウンドwaitを停止した場合だけ自動で続行する |
 
 process-loopとrun-skillは、最初の入力で作業を名指しする。
@@ -150,13 +150,14 @@ dotfiles以外のリリース周期と実施条件は各プロジェクトの規
 ## 中断と終了
 
 - `abort`による中断要求の通知かユーザーの中断を受けたら、新たな対象の選定を止め、書き込み担当と公開の結果を回収し、未達の工程を記録して完了報告後に終了する。
+  終了時に続ける範囲はユーザーの明示した指示と`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「完了報告と終了」の中断時の扱いで決める。
   未commitの成果を持つレーン担当には、終了の前にWIごとの退避を指示する。
   WIと変更の対応を知るのはレーン担当であり、レーン単位にまとめると再開する担当が各WIの成果を推定し直すためである。
   - レーン担当は、WIごとに本文へ`WI: <ファイル名>`の行を持つ一時commitを作る。
     hookの診断で通常のcommitが止まる時は、commit-changesの「hookの打ち切りと退避の復元」の形で退避する。
   - 1つの変更を複数のWIに分けられない時は共有の一時commitにまとめ、WIごとに属するファイル（とハンク）と共有する他のWIを引き継ぎ記録へ書く。
   - 各WIの本文へ追記する再開記録には、そのWIの一時commitのOID（共有なら共有commitとそのWIに属するファイル）を書き、レーン全体の退避だけを指す記録にしない。
-    語と欄はレーン担当の引き継ぎ記録（work-contractの引き継ぎ記録）と同じものを使う。
+    語と欄はレーン担当の引き継ぎ記録（`agent-toolkit:work-contract/references/continuing-work.md`「引き継ぎ記録」）と同じものを使う。
   - 一時commitの`WI:`行は`adopt`の対応commitの検索に当たるため、再開した担当は統合の前に一時commitを通常のcommitへまとめ直す。
   - レーン担当が応答せず分割を頼めない時だけ、統括が退避をレーン担当の後任へ指示し、再開記録に「WIとの対応は未確定」と書いて、再開する担当の最初の工程として対応の確定を残す。
 - `completion_report: true`を付けた完了報告と、その後の`atk agents-exit-session`による通常終了は、`--once`の単回実行、`abort`、ユーザーの中断の時だけ行う。

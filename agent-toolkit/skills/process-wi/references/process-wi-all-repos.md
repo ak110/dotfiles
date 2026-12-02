@@ -78,7 +78,7 @@
    配下の担当は祖先の対話CLIを終える`atk agents-exit-session`を呼ばず、返却と終了観測を統括へ渡す。
    統括は対象別の結果を確定し、常駐では随時取り込みと並行する公開へ戻る。
 5. 統括は、自分が観測した不良・是正要求・改善点と、配下の担当からの報告へ`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」を適用する。
-   - 受け取った時に処置の根拠と残る前提を検収し、独立した別要求はその時点から起草を進める（投入準備の前倒しは`agent-toolkit:process-wi/references/process-wi-publishing.md`「公開担当の起動と並行工程」）。
+   - 受け取った時に処置の根拠と残る前提を検収し、独立した別要求はその時点から起草を進める（投入準備の前倒しは`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`「公開担当の起動と並行工程」）。
    - 不良・改善候補の受領時、公開単位の検収時、点検通知の受領時に、直近3時間に控えたか起票した候補を、利用主体の損失とそれを起こした仕組みの組で束ねる（`agent-basics:bugfix`「バグの類型」）。
      3時間は個々の発生にだけ適用する。
      対策は `atk wi list --skip-pull --type=awi --state=all --summary-only --target-repo <対象>` で全状態・全期間を得る。
@@ -113,7 +113,8 @@
 再開では既存の作業ツリーと未完了の成果を再利用する。
 対象の準備前に、`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」の手順1・2で、前回の残存資源を回収する。
 配下のレーンは`agent-toolkit:process-wi/references/process-wi-lanes.md`の公開`atk`操作で作り、対象別の`lane_session_id`を保つ。
-準備・統合・実行レビューは同書と`exec`の役割文書（委譲元向け）へ、公開とCIの検収は`agent-toolkit:process-wi/references/process-wi-publishing.md`へつなぐ。
+準備・統合・実行レビューは同書と`exec`の役割文書（委譲元向け）へつなぐ。
+公開とCIの検収は`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`へつなぐ。
 
 ## 統括の交代
 
@@ -135,7 +136,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
 2. `atk wi process-loop rotate --handoff-file <記録の絶対パス>` の受理を確認してから `atk agents-exit-session` を実行する。
    交代用の完了報告は作らない。
    配下のwriterの終了を求めず、通常終了の所有解放と実行中・未統合のレーン資源の回収は行わない。
-3. 後任は起動入力で渡された記録を読み、work-contractの「圧縮と再開の後の復元」に従う。
+3. 後任は起動入力で渡された記録を読み、`agent-toolkit:work-contract/references/continuing-work.md`「圧縮と再開の後の復元」に従う。
    次の判断に使うユーザーの決定は、引き継ぎの帰属をそのまま使わず原文と照合する。
    型の対策の起草中の束と正式名待ちの状態は、候補の控え・全体作業契約・引き継ぎ記録から戻す。
    引き継ぎ・全体作業契約から対象・系統と選定原本の絶対パスを復元し、「開始と振り分け」の全対象共通の `atk wi pull` を行う。
@@ -149,7 +150,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    到着済みの上り通知と未受領の結果は `atk agents wait` で回収する。
    まだ到着していなければここで待たず、process-loopの固定の手順2へ進み、「待機」で `atk agents wait` を使って回収する。
    状態確認・中断・追送には既存の `show`・`kill`・`send_message` を使う。
-   AntigravityとOpenCodeのレーンへの追送はturn終了後に行う。
+   実行中のレーンへ再開・追加の指示を届ける時機は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理中に確定した必須是正レーン」手順5に従う。
 4. 検証・統合・公開の成功を再利用し、公開途中なら記録した公開OIDと稼働版を比べて未完の工程から続ける。
    dotfilesの公開反映からの再開では、同じ公開操作の記録にある対象ホストの公開OIDと配布経路を対で取得する。
    `docs/development/operations-services.md`の公開検収手順に沿って、`atk serve versions --published <公開OID> --published-branch <developまたはmaster>`で稼働版を検収してから次の公開へ進む。
@@ -166,7 +167,8 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    明示resumeと会話選択画面からの再開では、実際のworktreeと残っているwriterを確かめ、対象の所有を確定してから元の作業を続け、選ばれなかった対象へ結果を転用しない。
    リポジトリ担当・レーン担当の交代と同じ管理サービス内の世代移行は、delegateの「継続と新規起動」の手順9に従う。
 3. 統括の交代では配下を保ち、通常終了の回収は単回実行とabort・ユーザーの中断に適用する。
-   通常終了では、配下のwriterと公開の結果を回収し、通常終了の所有を解放して資源を回収する。
+   通常終了では、配下のwriterと公開の結果を回収する。
+   中断時に続ける範囲は`agent-toolkit:process-loop/references/orchestrator-runtime.md`「中断と終了」に従う。
    通常終了では、統括自身も対象への書き込みを終えたことを確かめてから、セッション終了前に所有を解放する。
    対象ごとに `atk lane delete --session-id <レーン所有session> --repo <統合先worktree>` で回収する。
    異常終了で残った資源は、次の統括が「worktreeと資源」に従って判定する。

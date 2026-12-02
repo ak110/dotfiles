@@ -24,7 +24,7 @@
    Nは対象リポジトリ・系統で機械算定した候補数。
    処理を続けられる`processing`、着手可能な項目、候補内で依存が閉じる項目を一度ずつ数える。
    個別指定で起動するときだけ指定集合内の候補で数える。
-   追加は`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」の手順で、その時点の候補から算定する。
+   追加は`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」の手順で、その時点の候補から算定する。
 5. 依存を満たし、同じ作業の読込や検証を共有する配分を上限内で選ぶ。
    1. 候補内の同じリポジトリの`depends_on`と同じ再開計画を持つ項目は、分割不能な連結成分として同じレーンへ置く。
       同じ再開計画かは、作業先の絶対パスか、観測のみの記録の保存元で比べる。

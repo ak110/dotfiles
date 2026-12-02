@@ -6,6 +6,7 @@ import sys
 import typing
 from asyncio.subprocess import Process
 from collections.abc import Callable
+from textwrap import indent
 
 import psutil
 import pytest
@@ -15,6 +16,30 @@ from agent_toolkit._agents_server.cli_turn import CliTurnManager
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import late_descendant
+
+_ACP_OPEN = """
+import json, sys
+def acp_open(identifier):
+    for line in sys.stdin:
+        request = json.loads(line)
+        method = request["method"]
+        if method == "session/prompt":
+            return request["id"]
+        result = {}
+        if method == "initialize":
+            result = {"protocolVersion": 1}
+        elif method == "session/new":
+            result = {"sessionId": identifier}
+        print(json.dumps({"jsonrpc":"2.0", "id": request["id"], "result": result}), flush=True)
+"""
+
+
+def _acp_update(identifier: str, kind: str, **fields: object) -> dict:
+    return {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {"sessionId": identifier, "update": {"sessionUpdate": kind, **fields}},
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -34,20 +59,12 @@ async def test_large_jsonl_event_is_preserved_through_backend(
 ) -> None:
     full_body = "資料の全文開始\n" + "日本語の規範本文。\n" * 10_000 + "資料の全文終了"
     final_message = "状態: completed\n結果: 全文を確認した"
-    if manager_type is antigravity.AntigravityManager:
+    agy = manager_type is antigravity.AntigravityManager
+    if agy:
         events = [
-            {"event": "init", "conversation_id": "large-conversation"},
-            {
-                "event": "step_update",
-                "step_update": {
-                    "step_index": 1,
-                    "step_type": "tool",
-                    "state": "ERROR",
-                    "tool_name": "read_file",
-                    "tool_info": {"error": {"message": full_body}},
-                },
-            },
-            {"event": "result", "result": {"status": "SUCCESS", "response": final_message}},
+            _acp_update("large-conversation", "tool_call_update", status="failed", rawOutput=full_body),
+            _acp_update("large-conversation", "agent_message_chunk", content={"type": "text", "text": final_message}),
+            {"jsonrpc": "2.0", "id": 6, "result": {"stopReason": "end_turn"}},
         ]
     else:
         events = [
@@ -60,12 +77,14 @@ async def test_large_jsonl_event_is_preserved_through_backend(
             {"type": "text", "sessionID": "large-conversation", "part": {"text": final_message}},
         ]
     lines = [json.dumps(event, ensure_ascii=False).encode() for event in events]
-    assert len(lines[1]) > 64 * 1024
+    assert len(lines[0 if agy else 1]) > 64 * 1024
     data = tmp_path / "events.jsonl"
     data.write_bytes(b"\n".join(lines) + (b"\n" if final_lf else b""))
     emitter = tmp_path / "emit.py"
     emitter.write_text(
-        "import pathlib, sys\nsys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())\n", encoding="utf-8"
+        (_ACP_OPEN + 'assert acp_open("large-conversation") == 6\n' if agy else "")
+        + "import pathlib, sys\nsys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())\n",
+        encoding="utf-8",
     )
     monkeypatch.setattr(manager_type, "build_command", staticmethod(lambda *_args: [sys.executable, str(emitter), str(data)]))
     monkeypatch.setattr(manager_type, "system_prompt", staticmethod(lambda _kind: "受入の固定入力"))
@@ -78,8 +97,11 @@ async def test_large_jsonl_event_is_preserved_through_backend(
         assert session.status == "completed", session.error
         assert session.agent_message == final_message
     records = [json.loads(line) for line in (log_directory / "large-conversation.jsonl").read_text().splitlines()]
-    # OpenCodeの入力補足記録を保持し、CLIが出力した3イベントの全fieldを比較する。
-    observed = [record for record in records if record.get("type") != "agent_toolkit_input"]
+    observed = [
+        {key: value for key, value in record.items() if key != "timestamp"}
+        for record in records
+        if record.get("type") != "agent_toolkit_input" and record.get("method") != "session/ready"
+    ]
     assert observed == events
 
 
@@ -93,10 +115,10 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
     host_environ: Callable[[], dict[str, str]],
 ) -> None:
     script = tmp_path / "runtime.py"
-    event = (
-        {"event": "init", "conversation_id": "shutdown"}
+    startup = (
+        indent(_ACP_OPEN + "acp_open('shutdown')\n", "    ")
         if manager_type is antigravity.AntigravityManager
-        else {"type": "step_start", "sessionID": "shutdown"}
+        else f"    print({json.dumps(json.dumps({'type': 'step_start', 'sessionID': 'shutdown'}))}, flush=True)\n"
     )
     script.write_text(
         "import json, os, pathlib, signal, subprocess, sys, time\n"
@@ -107,7 +129,8 @@ async def test_close_reclaims_descendants_when_kill_wait_stalls(
         "if not leaf:\n"
         "    subprocess.Popen([sys.executable, __file__, str(directory), 'leaf'],\n"
         "        stdout=subprocess.DEVNULL, start_new_session=True)\n"
-        f"    print({json.dumps(json.dumps(event))}, flush=True)\n" + late_descendant.held_source(tmp_path / "runtime.release"),
+        + startup
+        + late_descendant.held_source(tmp_path / "runtime.release"),
         encoding="utf-8",
     )
     monkeypatch.setattr(
@@ -180,9 +203,7 @@ async def test_start_returns_failed_session_when_bookkeeping_after_init_fails(
 ) -> None:
     """initの後の記録処理が失敗しても、開始は初期化の上限まで待たずに原因を持つ失敗のsessionを返す。"""
     emitter = tmp_path / "emit.py"
-    emitter.write_text(
-        f"print({json.dumps({'event': 'init', 'conversation_id': 'after-init'})!r}, flush=True)\n", encoding="utf-8"
-    )
+    emitter.write_text(_ACP_OPEN + "acp_open('after-init')\n", encoding="utf-8")
     monkeypatch.setattr(
         antigravity.AntigravityManager, "build_command", staticmethod(lambda *_args: [sys.executable, str(emitter)])
     )
@@ -220,13 +241,14 @@ async def test_send_message_fails_when_next_turn_cannot_launch(tmp_path: pathlib
     作業ディレクトリの削除後の追送で、届いていない指示を開始済みと報告しないことを確かめる。
     """
     first_result = "状態: completed\n結果: 初回の結果"
-    events = [
-        {"event": "init", "conversation_id": "next-turn"},
-        {"event": "result", "result": {"status": "SUCCESS", "response": first_result}},
-    ]
+    update = _acp_update("next-turn", "agent_message_chunk", content={"type": "text", "text": first_result})
     emitter = tmp_path / "emit.py"
     emitter.write_text(
-        "".join(f"print({json.dumps(event, ensure_ascii=False)!r}, flush=True)\n" for event in events), encoding="utf-8"
+        _ACP_OPEN
+        + "if (request := acp_open('next-turn')) is not None:\n"
+        + f"    print({json.dumps(update, ensure_ascii=False)!r}, flush=True)\n"
+        + "    print(json.dumps({'jsonrpc':'2.0','id':request,'result':{'stopReason':'end_turn'}}), flush=True)\n",
+        encoding="utf-8",
     )
     monkeypatch.setattr(
         antigravity.AntigravityManager, "build_command", staticmethod(lambda *_args: [sys.executable, str(emitter)])
