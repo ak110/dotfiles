@@ -1,10 +1,9 @@
 import ast
-import pathlib
 
 import pytest
 
-from agent_toolkit._agents_server import service_transport
 from agent_toolkit._agents_server.service_transport_test import DENIED_GENERATION_SCENES
+from scripts.verification_scan_rules import scan_files
 
 
 class _LivenessCalls(ast.NodeVisitor):
@@ -38,9 +37,8 @@ class _LivenessCalls(ast.NodeVisitor):
 )
 def test_denied_generation_scenes_cover_every_liveness_caller() -> None:
     found: set[str] = set()
-    for path in sorted(pathlib.Path(service_transport.__file__).parent.glob("*.py")):
-        if not path.name.endswith("_test.py"):
-            visitor = _LivenessCalls(path.stem)
-            visitor.visit(ast.parse(path.read_text(encoding="utf-8")))
-            found |= visitor.found
+    for path in scan_files(__file__):
+        visitor = _LivenessCalls(path.stem)
+        visitor.visit(ast.parse(path.read_text(encoding="utf-8")))
+        found |= visitor.found
     assert found == set(DENIED_GENERATION_SCENES)
