@@ -36,7 +36,11 @@ from agent_toolkit._agents_server.service_force import (
 )
 from agent_toolkit._agents_server.service_handoff import ServiceHandoff
 from agent_toolkit._agents_server.service_session_move import ServiceSessionMove, _caller_payload, _restore_caller
-from agent_toolkit._agents_server.service_start_requests import HANDOFF_FAILED, StartRequests, handoff_completed_error
+from agent_toolkit._agents_server.service_start_requests import (
+    StartRequests,
+    handoff_completed_error,
+    handoff_failure_diagnostics,
+)
 from agent_toolkit._agents_server.shared_layout import valid_session_id
 from agent_toolkit._common import runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
@@ -714,7 +718,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                                 "model_type": response["model_type"],
                             }
                         elif response["status"] == "failed":
-                            handoff_record["diagnostics"] = [HANDOFF_FAILED]
+                            handoff_record["diagnostics"] = handoff_failure_diagnostics(response)
                         else:
                             return
                         handoff_record.pop("candidate", None)

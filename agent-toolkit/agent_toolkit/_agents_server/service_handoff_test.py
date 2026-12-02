@@ -193,6 +193,11 @@ async def test_handoff_retries_only_a_confirmed_start_failure(tmp_path, monkeypa
         request_id = shown.structured_content["handoff_request_id"]
         observed = await call("start_status", request_id=request_id)
         assert observed.structured_content["request_status"] == ("failed" if confirmed_failure else "unknown")
+        if stage == "excluded":
+            assert observed.structured_content["diagnostics"] == [
+                "後任を起動できませんでした",
+                "claude:first/high: 利用不可",
+            ]
         assert "handoff_candidate" not in observed.structured_content
         assert (await call("start", handoff_from=predecessor, handoff_record_only=True)).is_error
         retry = {"handoff_from": predecessor, "handoff_record_only": True, "handoff_retry_failed": request_id}

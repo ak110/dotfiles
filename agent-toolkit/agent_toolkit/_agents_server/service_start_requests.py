@@ -19,12 +19,23 @@ from agent_toolkit._agents_server.service_transport import process_alive
 from agent_toolkit._agents_server.shared_roots import valid_session_id
 from agent_toolkit._common import file_lock
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger(__name__)
 _USE_SAME_ID = "同じ要求IDで`start_status`を照会する。成否不明の要求を別のIDで起動し直さない"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
+
+
+def handoff_failure_diagnostics(response: dict[str, Any]) -> list[str]:
+    return [
+        HANDOFF_FAILED,
+        *(
+            redact_secrets(f"{item['engine']}:{item['model']}/{item['effort']}: {item['reason']}")
+            for item in response.get("excluded_candidates", ())
+        ),
+    ]
 
 
 def handoff_completed_error(predecessor: str, successor: str) -> ActionableError:
