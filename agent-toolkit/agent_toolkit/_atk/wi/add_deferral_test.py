@@ -16,7 +16,6 @@ from agent_toolkit._testing.wi_add_support import (
     _cmd_add_args,
     _patch_cmd_add_operations,
     _run_public_add,
-    _write_origin_review,
 )
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
@@ -257,8 +256,6 @@ def test_add_lists_candidates_without_changing_result(
     text = _draft()
 
     args = _cmd_add_args(tmp_path, text, source="test", dry_run=dry_run)
-    review = _write_origin_review(tmp_path, text, "計画で決めずに今比較して結論を出して")
-    args.origin_review = [review]
     _run_public_add(args, notes, _FIXED_DT, tmp_path)
 
     output = capsys.readouterr()
@@ -313,8 +310,7 @@ def test_edit_lists_candidates_without_changing_result(
     path = _write_awi_file(notes, "deferral.md", body=AGENT_AWI_BODY)
     text = _draft()
 
-    review = _write_origin_review(tmp_path, text, "計画で決めずに今比較して結論を出して")
-    args = [*_edit_body_args(tmp_path, path.name, text), "--origin-review", review]
+    args = _edit_body_args(tmp_path, path.name, text)
     with pytest.raises(SystemExit) as finished:
         atk.main([*args, *(["--dry-run"] if dry_run else [])], home=tmp_path)
 

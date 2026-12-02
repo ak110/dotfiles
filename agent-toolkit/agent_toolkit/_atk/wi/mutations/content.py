@@ -18,7 +18,6 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import headings as _headings
-from agent_toolkit._atk.wi import origin_review
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
@@ -264,19 +263,6 @@ def _require_interactive_awi_metadata(original: str, edited: str) -> None:
         )
 
 
-def _warn_origin_review(previous: str, updated: str, *, draft: str | None, reviews: tuple[str, ...]) -> None:
-    metadata, body = _frontmatter.parse_frontmatter(updated) or ({}, updated)
-    if _constants.normalized_wi_type(metadata.get("type")) == WI_TYPE_AWI:
-        origin_review.warn(
-            updated if draft is None else draft,
-            body=body,
-            entry_type=WI_TYPE_AWI,
-            reviews=reviews,
-            previous=previous,
-            updated=updated,
-        )
-
-
 def _require_unchanged_draft_retry_fingerprint(previous: str, updated: str) -> None:
     key = _add_drafts.RETRY_FINGERPRINT
     absent = object()
@@ -297,8 +283,6 @@ def edit_entry_content(
     expected_content: str | None = None,
     finalized_content: dict[str, str] | None = None,
     allow_terminal: bool = False,
-    origin_reviews: tuple[str, ...] = (),
-    draft: str | None = None,
 ) -> bool:
     editable_states = (
         (*WI_EDITABLE_STATES, _constants.WI_STATE_ADOPTED, _constants.WI_STATE_REJECTED)
@@ -307,10 +291,6 @@ def edit_entry_content(
     )
     if state not in editable_states:
         raise WebInputError("編集可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
-
-    def validate(previous: str, updated: str) -> None:
-        _require_unchanged_draft_retry_fingerprint(previous, updated)
-        _warn_origin_review(previous, updated, draft=draft, reviews=origin_reviews)
 
     directory = private_notes / state
     return _edit_entry(
@@ -322,7 +302,7 @@ def edit_entry_content(
         storage=storage,
         expected_content=expected_content,
         commit_message="chore: edit wi item",
-        content_validator=validate,
+        content_validator=_require_unchanged_draft_retry_fingerprint,
         content_transformer=invalidate_repo_bound_metadata,
         finalized_content=finalized_content,
     )
@@ -352,7 +332,6 @@ def append_entry_content(
     def validate(previous: str, updated: str) -> None:
         if _wi_entries.entry_type_of(path, previous) == WI_TYPE_UWI:
             raise WebInputError("UWIには追記できません", next_action="--appendを外して本文全体を置き換える")
-        _warn_origin_review(previous, updated, draft=None, reviews=())
 
     return _append_entry(
         private_notes,
@@ -591,10 +570,9 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     if args.dry_run:
         if args.cooldown_until is not None:
             args.subparser.error("--dry-runは--cooldown-untilと併用できません。")
-        if args.append and (args.opening_output is not None or args.compare_opening_file is not None):
+        if args.append and args.opening_output is not None:
             args.subparser.error(
-                "--append --dry-runでは--opening-outputと--compare-opening-fileを指定できません。"
-                "追記本文は標準出力で確認してください。"
+                "--append --dry-runでは--opening-outputを指定できません。追記本文は標準出力で確認してください。"
             )
         if args.filename is None or args.body_file is None:
             args.subparser.error("--dry-runではFILENAMEと--body-fileを指定してください。")
@@ -711,21 +689,6 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         except ActionableError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)
-    if args.compare_opening_file is not None and not args.dry_run:
-        # 保存より前に冒頭を比較し、不一致なら対象WIを書き換えない。
-        # 本文が保存済みと同じでも比較の失敗を成功扱いしないよう、差分なしの判定より先に比較する。
-        assert message is not None
-        assert args.body_file is not None
-        try:
-            _add.compare_draft_openings(
-                [message],
-                [str(pathlib.Path(args.body_file).expanduser().resolve())],
-                compare_paths=args.compare_opening_file,
-                is_uwi=is_uwi,
-            )
-        except WebInputError as error:
-            _outcome.report_failure(f"編集を拒否した: {error.reason}", next_action=error.next_action)
-            sys.exit(1)
     if edited == original and not args.dry_run:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
@@ -737,10 +700,7 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
         sys.exit(1)
-    reviews = tuple(getattr(args, "origin_review", None) or ())
     try:
-        if args.dry_run:
-            _warn_origin_review(original, edited, draft=message, reviews=reviews)
         if tmp_path is not None:
             _require_unchanged_draft_retry_fingerprint(original, edited)
             if not is_uwi:
@@ -775,7 +735,6 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             _add.print_draft_openings(
                 [message],
                 [str(pathlib.Path(args.body_file).expanduser().resolve())],
-                compare_paths=args.compare_opening_file,
                 is_uwi=is_uwi,
                 output_paths=args.opening_output,
             )
@@ -799,8 +758,6 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             expected_content=original,
             finalized_content=finalized_content,
             allow_terminal=_uwi_scan.is_report(original),
-            origin_reviews=reviews,
-            draft=message,
         )
     except RuntimeError:
         if tmp_path is None:

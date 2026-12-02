@@ -108,7 +108,7 @@ try {
                     $toolCode = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('tool', 'dir') -Probe
                     if ($toolCode -ne 0) { throw 'pytoolsの導入先を取得できません。update-dotfilesを再実行してください。' }
                     $toolDir = $script:lastStageOutput
-                    $restartCode = Invoke-UpdateStage '管理Pythonの更新' continue 60 (Join-Path $toolDir 'pytools\Scripts\python.exe') @(
+                    $restartCode = Invoke-UpdateStage '管理Pythonの更新' continue 150 (Join-Path $toolDir 'pytools\Scripts\python.exe') @(
                         '-c', 'from pytools._internal.setup_media_remote import run; outcome=run(); print(outcome.failure or str()); raise SystemExit(bool(outcome.failure))'
                     )
                     if ($restartCode -ne 0) { throw 'メディアリモコンを再起動できません。dotfiles-post-applyを実行してください。' }

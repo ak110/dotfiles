@@ -14,8 +14,8 @@ import pathlib
 lazy from collections.abc import Callable, Iterator, Mapping
 
 lazy from agent_toolkit._common import shell_cwd
+lazy from agent_toolkit._common.shell_file_reads import invocation_read_paths, sed_read_range
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
-lazy from agent_toolkit._hooks.pretooluse.large_reads import invocation_read_paths, sed_read_range
 
 
 def response_text(response: object) -> str:

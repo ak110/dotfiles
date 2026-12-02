@@ -36,9 +36,11 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
 
 import json
 import re
+import time
 lazy import asyncio
 lazy import shlex
 
+from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._hooks.bugfix_gate import QUOTED_MATERIAL_RE, observe_verification
 from agent_toolkit._hooks.notice import _WARN_TAG, begin_delivery, emit_response, new_notices, set_warning_session_id
@@ -105,7 +107,7 @@ importするため、循環importを避けて本モジュールに置く。
 """
 
 _EXAMPLE_WORDS = ("例えば", "たとえば", "例として", "その手の", "に限らず", "だけじゃない")
-_INVESTIGATION_WORDS = ("確認", "調査", "調べ", "見直", "点検", "洗い出", "探し", "チェック", "レビュー")
+_INVESTIGATION_WORDS = re.compile(r"確認|調査|調べ|見直|点検|洗(?:い)?出|探し|チェック|レビュー")
 
 
 def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | None:
@@ -119,7 +121,7 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
         "「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。"
         "明示された限定は保ち、例示以外の候補を探してから範囲を確定してください。"
     )
-    if any(word in text for word in _INVESTIGATION_WORDS):
+    if _INVESTIGATION_WORDS.search(text):
         body += (
             "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、"
             "起動・初回読込・検収・統合を含む総費用で比べてください。"
@@ -222,13 +224,7 @@ def _set_plan_mode_invoked(state: dict) -> dict | None:
     return state
 
 
-def _parse_hook_payload(payload_text: str) -> tuple[dict, str, str, dict, str, str] | None:
-    try:
-        payload = json.loads(payload_text)
-    except json.JSONDecodeError, ValueError:
-        return None
-    if not isinstance(payload, dict):
-        return None
+def _parse_hook_payload(payload: dict) -> tuple[dict, str, str, dict, str, str] | None:
     session_id = payload.get("session_id", "")
     if not isinstance(session_id, str) or not session_id:
         return None
@@ -556,7 +552,21 @@ def _mount_periodic_recheck(session_id: str) -> list[str]:
 def main(payload_text: str) -> int:
     begin_delivery()
     notices: list[str] = []
-    parsed = _parse_hook_payload(payload_text)
+    report_notice = ""
+    try:
+        payload = json.loads(payload_text)
+    except json.JSONDecodeError, ValueError:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    tool = payload.get("tool_name")
+    if (
+        isinstance(tool, str)
+        and (tool == "functions.exec" or tool.startswith(MCP_NAMESPACES))
+        and (operation := _agents_server_observations.operation_notice(payload, now=time.time())) is not None
+    ):
+        notices.append(_llm_notice(operation))
+    parsed = _parse_hook_payload(payload)
     if parsed is not None:
         payload, session_id, tool_name, tool_input, cwd, event_name = parsed
         function_hook_requests.cleanup(session_id)
@@ -593,6 +603,12 @@ def main(payload_text: str) -> int:
             _persisted_output.observe(payload, session_id, tool_name, tool_input, cwd)
         if (self_check_notice := _progress_self_check.claim_notice(payload)) is not None:
             notices.append(self_check_notice)
+        if self_check_notice or (
+            event_name == "PostToolUse"
+            and tool_name in (ATK_SHELL_TOOLS | {"exec_command"})
+            and _agents_server_observations.runs_agents_wait(tool_input.get("command", tool_input.get("cmd")))
+        ):
+            report_notice = _progress_self_check.report_notice(payload)
     try:
         termination_evidence.observe_tool(payload_text, after=True)
     except (OSError, ValueError, TypeError, KeyError) as error:
@@ -610,12 +626,6 @@ def main(payload_text: str) -> int:
                 ),
             )
         )
-    try:
-        payload = json.loads(payload_text)
-    except json.JSONDecodeError, ValueError:
-        payload = None
-    if not isinstance(payload, dict):
-        payload = {}
     updated_output = _persisted_output.replacement(payload)
     session = payload.get("session_id")
     routine = [text for text in notices if 'source="process-loop-control"' not in text]
@@ -623,6 +633,8 @@ def main(payload_text: str) -> int:
         new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", routine)
     )
     notices = list(dict.fromkeys(text for text in notices if text in fresh or 'source="process-loop-control"' in text))
+    if report_notice:
+        notices.append(report_notice)
     if notices or updated_output is not None:
         event_name = payload.get("hook_event_name", "PostToolUse")
         if event_name not in {"PostToolUse", "PostToolUseFailure"}:

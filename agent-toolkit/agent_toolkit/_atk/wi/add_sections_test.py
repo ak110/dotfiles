@@ -18,7 +18,6 @@ from agent_toolkit._testing.wi_add_support import (
     _cmd_add_args,
     _patch_cmd_add_operations,
     _run_public_add,
-    _write_origin_review,
 )
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
@@ -221,7 +220,6 @@ def test_add_accepts_optional_sections_in_order(
         "\n\n## 完成条件\n結果\n\n## ユーザー指摘の逐語引用\n原文"
     )
     args = _cmd_add_args(tmp_path, message, source="test", dry_run=True)
-    args.origin_review = [_write_origin_review(tmp_path, message, "原文")]
     _run_public_add(args, notes, _FIXED_DT, tmp_path)
     assert capsys.readouterr().err == ""
 

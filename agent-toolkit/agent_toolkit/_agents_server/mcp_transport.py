@@ -15,7 +15,7 @@ import anyio
 from anyio.abc import ObjectReceiveStream, ObjectSendStream
 from mcp.server.context import ServerRequestContext
 from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.shared.message import SessionMessage
 from mcp.types import (
     CallToolRequestParams,
@@ -27,13 +27,71 @@ from mcp.types import (
     TextContent,
     ToolAnnotations,
 )
+from pydantic import ValidationError
 
-from agent_toolkit._agents_server import logging_config
+from agent_toolkit._agents_server import logging_config, tool_call_metrics
 from agent_toolkit._agents_server.session_errors import DelegateBackendError, SessionInitializationTimeoutError
-from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, schema_text
+from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, StartMode, schema_text
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
+lazy from agent_toolkit._agents_server import launch_requests
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
+_START_MODES = typing.get_args(StartMode)
+_WAITING_STATUS = {
+    "collect_handoff": ("running",),
+    "kill": ("starting", "running"),
+    "show": ("starting", "running"),
+    "start": ("starting",),
+}
+
+
+def _start_input_error(error: ActionableError) -> bool:
+    origin = error.__traceback__
+    if origin is None:
+        return False
+    while origin.tb_next is not None:
+        origin = origin.tb_next
+    # 同じActionableErrorでも起動の失敗はあるため、入力だけを検証する送出元に限る。 pyfltr: allow-comment
+    return origin.tb_frame.f_code in {
+        launch_requests.require_start_cwd.__code__,
+        launch_requests.validate_handoff_inputs.__code__,
+        launch_requests.validate_model_type_for_mode.__code__,
+        launch_requests.validate_start_inputs.__code__,
+        launch_requests.validate_start_label.__code__,
+    }
+
+
+def _exception_result(tool: str, error: BaseException) -> tool_call_metrics.Result:
+    sdk_unexpected = False
+    while isinstance(error, ToolError):
+        sdk_unexpected |= isinstance(error, UnexpectedToolError)
+        if error.__cause__ is None:
+            return "unexpected_error" if sdk_unexpected else "invalid_input"
+        error = error.__cause__
+    if isinstance(error, PermissionError) or (
+        isinstance(error, ActionableError) and isinstance(error.__cause__, PermissionError)
+    ):
+        return "authorization_denied"
+    if (isinstance(error, ValidationError) and not sdk_unexpected) or (
+        tool == "start" and isinstance(error, ActionableError) and _start_input_error(error)
+    ):
+        return "invalid_input"
+    if isinstance(error, anyio.get_cancelled_exc_class()):
+        return "cancelled"
+    return "unexpected_error"
+
+
+def _response_result(tool: str, response: CallToolResult | InputRequiredResult) -> tool_call_metrics.Result:
+    if isinstance(response, InputRequiredResult):
+        return "waiting"
+    if response.is_error:
+        return "unexpected_error"
+    fields = response.structured_content or {}
+    if tool == "start_status" and fields.get("request_status") == "pending":
+        return "waiting"
+    if fields.get("status") in _WAITING_STATUS.get(tool, ()):
+        return "waiting"
+    return "success"
 
 
 class _InitializationLogTracker:
@@ -223,12 +281,42 @@ class AgentsServerMCP(MCPServer[None]):
     ) -> ListToolsResult:
         return ListToolsResult(tools=await self.list_tools())
 
+    def _start_metrics(self, params: CallToolRequestParams) -> tool_call_metrics.Call | None:
+        instance = logging_config.current_server_instance()
+        if instance is None:
+            return None
+        tool = params.name if self._tool_input_schema(params.name) is not None else "未登録"
+        mode = None
+        if tool == "start":
+            arguments = params.arguments or {}
+            if "mode" not in arguments:
+                mode = "省略"
+            else:
+                value = arguments["mode"]
+                mode = value if isinstance(value, str) and value in _START_MODES else "その他"
+        return tool_call_metrics.Call.start(instance, tool, mode)
+
     async def _call_registered_tool(
         self, _context: ServerRequestContext[None] | None, params: CallToolRequestParams
     ) -> CallToolResult | InputRequiredResult:
+        call = None
+        with contextlib.suppress(Exception):
+            call = self._start_metrics(params)
+        result: tool_call_metrics.Result = "unexpected_error"
         try:
-            async with self._request_scope(params) if self._request_scope is not None else contextlib.nullcontext():
-                return await self.call_tool(params.name, params.arguments or {})
+            try:
+                async with self._request_scope(params) if self._request_scope is not None else contextlib.nullcontext():
+                    response = await self.call_tool(params.name, params.arguments or {})
+                    if call is not None:
+                        with contextlib.suppress(Exception):
+                            result = _response_result(call.tool, response)
+                    return response
+            except BaseException as error:
+                result = "unexpected_error"
+                if call is not None:
+                    with contextlib.suppress(Exception):
+                        result = _exception_result(call.tool, error)
+                raise
         except ActionableError as error:
             return CallToolResult(content=[TextContent(type="text", text=error.message)], is_error=True)
         except ToolError as error:
@@ -236,3 +324,7 @@ class AgentsServerMCP(MCPServer[None]):
             if "次の操作:" not in text:
                 text = with_next_action(text, "ツールの説明で引数の受理形式を確かめて再発行する")
             return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+        finally:
+            if call is not None:
+                with contextlib.suppress(Exception):
+                    call.finish(result)

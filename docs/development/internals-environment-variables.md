@@ -11,6 +11,8 @@
   設定コマンドはこの誤記を見つけると正規名を案内する。
   `atk run-skill --isolated-private-notes`は正規名で隔離先を子に渡す。
   子が解決した先と親が実行記録に保存した先が一致する場合だけ、報告を保存する。
+- `AGENT_TOOLKIT_PLAN_SAVE_EVIDENCE`: レーン統合が起動する標準の計画保存にだけ渡す内部変数。
+  保存したバンドルとローカルcommitの照合用の記録先を指定する。
 - `AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV`・`AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV`: Claudeの共有接続envを上書きする複数行の`KEY=VALUE`。
   設定の確認時は秘密値だけを伏せ、起動時は`_common/env_values.py`で読み取る。
 - `AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV`: Xの共有接続envを上書きする複数行の`KEY=VALUE`。
@@ -42,7 +44,11 @@
 - `AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID`: process-loopがClaude会話の新規起動またはID指定再開時に子セッションへ渡す会話ID。
   hook入力の`session_id`と突き合わせ、環境変数の印を継承した入れ子の別会話を、自律終了、空転防止ガード、計画保存通知、セッション名設定、および観測ログの対象から除外する。
 - `AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT`: 通常のClaude統括を起動する時点で確認した公開済み配布物の絶対パス。
-  MCP起動時にClaudeの実会話IDが統括の会話IDと一致し、通常の管理領域に受付世代がない場合だけ接続候補にする。
+  通常のClaude統括のMCPと対象の管理操作は、実会話IDが統括の会話IDと一致する時に通常の管理領域の受付世代を優先する。
+  受付世代がない場合に限り、この配布物を接続候補にする。
+  対象の管理操作は `atk agents` の `list`、`show`、`wait`、`start`、`send-message`、`kill`、`stop` の実行に限る。
+  `notify` や `--help`・`-h`・`--schema` を指定した表示では、この配布先を選択しない。
+  明示隔離と更新用の起動経路は変えない。
 - `AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION`: 常駐実行がセッション起動時に渡す追加指示の本文。
   `rules_context`が委譲先を除くメインセッション開始時のコンテキストへ配置する。
 - `AGENT_TOOLKIT_SESSION_START_INPUT`: process-loop・run-skillが渡す起動元、スキル、モードと可変入力のJSON。

@@ -88,6 +88,19 @@
 
 #agents-app .agent-row[data-attention] { background: var(--color-warning-quiet); }
 
+.metric-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.metric-observation-mark { max-inline-size: min(100%, 25rem); }
+.metric-observation-toggle {
+  display: inline-grid;
+  min-inline-size: var(--control-height);
+  min-block-size: var(--control-height);
+  place-items: center;
+  cursor: pointer;
+}
+.metric-observation-toggle::-webkit-details-marker { display: none; }
+.metric-observation-toggle[data-warning] { color: var(--color-warning); }
+.metric-observation-detail { color: var(--color-secondary-text); }
+
 .metric-snapshot-value {
   color: var(--color-secondary-text);
   font-weight: var(--weight-heading);

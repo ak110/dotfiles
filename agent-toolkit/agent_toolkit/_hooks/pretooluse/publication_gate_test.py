@@ -341,7 +341,7 @@ def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch):
     assert listing.progress_new_wis(session) == ()
     tracked = listing.progress_new_wis(session, track_merges=True)
     assert tracked is not None and tracked[0].merge_pending == "processing"
-    pending = progress_self_check._new_wi_text(session, session)  # pylint: disable=protected-access
+    pending, _answered = progress_self_check._new_wi_text(session, session)  # pylint: disable=protected-access
     assert item.name in pending and "取り込み結果待ち" in pending
 
     adopted = item.read_text(encoding="utf-8").replace("state: processing", "state: adopted")

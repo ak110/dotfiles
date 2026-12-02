@@ -3,13 +3,17 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import logging
 import pathlib
 import sqlite3
 from collections.abc import AsyncGenerator, Generator
 
 from agent_toolkit._common import file_lock, session_layout, state_paths
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._agents_server.file_operations import run_file_operation
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -96,6 +100,22 @@ def physical_children(physical_parent: str, root: pathlib.Path | None = None) ->
         return [
             _transfer(row) for row in _select(connection, "SELECT * FROM ownership WHERE physical_parent = ?", physical_parent)
         ]
+
+
+def refresh_statusline(root: pathlib.Path) -> bool:
+    try:
+        with _connect(root, write=True) as connection:
+            assert connection is not None
+            # 所有の更新と直列化し、古い一覧で上書きしない。pyfltr: allow-comment
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute("SELECT session_id, owner, source_root, source_writer FROM ownership ORDER BY session_id")
+            keys = ("session_id", "owner", "source_root", "source_writer")
+            payload = {"version": 1, "sessions": [dict(zip(keys, row, strict=True)) for row in rows]}
+            atomic_write(_database(root).parent.parent / "delegation-statusline.json", json.dumps(payload))
+    except OSError, sqlite3.Error:
+        _LOG.warning("statusLineの参照を更新できない。移譲済みの担当を指定してtransfer_ownershipを再実行する", exc_info=True)
+        return False
+    return True
 
 
 def move(

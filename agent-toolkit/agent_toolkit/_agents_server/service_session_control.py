@@ -434,9 +434,11 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         else contextlib.nullcontext()
                     )
                     async with fence:
-                        operation = _forward_call(
-                            owner, "owned_call", params, {"parent": parent, "caller": _caller_payload(caller)}
-                        )
+                        caller_data = _caller_payload(caller)
+                        if caller.connection_id is None:
+                            # pyfltr: allow-comment 旧世代のowned_callは文字列を要求する。接続を持たないCLIは空文字列で伝える。
+                            caller_data["connection_id"] = ""
+                        operation = _forward_call(owner, "owned_call", params, {"parent": parent, "caller": caller_data})
                         value = (
                             await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
                             if force_id is not None
@@ -662,6 +664,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         else:
                             candidate.handoff_predecessor = predecessor
                             handoff_record["candidate"] = candidate.session_id
+                            if automatic is not None and automatic.progress is not None:
+                                handoff_record["automatic_progress"] = automatic.progress
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
                     async def finish_handoff(response: dict[str, Any]) -> None:

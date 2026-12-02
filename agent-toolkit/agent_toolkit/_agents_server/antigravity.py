@@ -1,12 +1,14 @@
-"""Antigravity CLIのコマンドとstream-jsonを、共通のturn実行処理へ接続する。"""
-
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
+from collections.abc import AsyncGenerator
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, resume_waits
+from agent_toolkit._agents_server import context_usage, result_projection, resume_waits
 from agent_toolkit._agents_server import plugin_root as plugin_roots
+from agent_toolkit._agents_server.antigravity_acp import AcpSession
 from agent_toolkit._agents_server.cli_turn import CliTurnManager, decode_event, finalize_turn
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.launch_prompts import (
@@ -17,12 +19,12 @@ from agent_toolkit._agents_server.launch_prompts import (
     python_runtime_instructions,
 )
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionOwnerGoneError
-from agent_toolkit._agents_server.state import LaunchKind, SessionState
+from agent_toolkit._agents_server.state import START_AVAILABILITY_TIMEOUT, LaunchKind, SessionState
 from agent_toolkit._common import antigravity_cli, host_homes
-from agent_toolkit._common.antigravity_cli import build_command
 from agent_toolkit._common.message_format import auto_message
+from agent_toolkit._common.next_action import ActionableError
 
-_MODEL_OUTPUT_STEP_TYPES = frozenset({"agent_response", "tool"})
+_AUTO_APPROVE = "--dangerously-skip-permissions"
 
 
 def _delegation_binary(environment: dict[str, str]) -> str:
@@ -33,7 +35,6 @@ def _delegation_binary(environment: dict[str, str]) -> str:
 
 
 def _system_prompt(launch_kind: LaunchKind) -> str:
-    """役割、公開待機、保持配布物と委譲元のユーザー規範を本文先頭へ渡す。"""
     root = plugin_roots.SERVER_PLUGIN_ROOT
     parts = [
         launch_prompt(launch_kind),
@@ -43,7 +44,11 @@ def _system_prompt(launch_kind: LaunchKind) -> str:
     ]
     if launch_kind in LIGHTWEIGHT_LAUNCH_KINDS:
         parts.append(python_runtime_instructions())
+    return "\n\n".join(parts)
 
+
+def _user_rules() -> str:
+    parts: list[str] = []
     config = host_homes.claude_config_dir()
     candidates = [config / "CLAUDE.md", *sorted((config / "rules").rglob("*.md"))]
     for path in candidates:
@@ -63,37 +68,40 @@ def _system_prompt(launch_kind: LaunchKind) -> str:
     return "\n\n".join(parts)
 
 
-def _event_text(payload: dict[str, Any]) -> str:
-    for key in ("response", "text", "text_delta", "message", "summary"):
-        value = payload.get(key)
-        if isinstance(value, str) and value.strip():
-            return value
-    return ""
-
-
 def result_values(session: SessionState, payload: dict[str, Any]) -> dict[str, Any]:
-    raw_status = payload.get("status")
-    status = raw_status.lower() if isinstance(raw_status, str) else raw_status
-    agent_message = _event_text(payload) or session.agent_message
-    if status in {"completed", "success", "ok"} and agent_message.strip():
+    stop = payload.get("stopReason")
+    agent_message = session.agent_message
+    if stop == "end_turn" and agent_message.strip():
         return {"status": "completed", "agent_message": agent_message, "error": None}
-    if status in {"interrupted", "cancelled", "canceled"}:
+    if stop == "cancelled":
         return {"status": "interrupted", "agent_message": agent_message, "error": None}
-    error = payload.get("error")
-    message = error if isinstance(error, str) and error else "Antigravity CLI returned no assistant output"
-    if isinstance(error, dict):
-        message = str(error.get("message") or error)
+    message = f"Antigravity ACP ended without an assistant result (stopReason={stop})"
     return {"status": "failed", "agent_message": agent_message, "error": {"message": message}}
 
 
 class AntigravityManager(CliTurnManager):
-    """Antigravityのイベント解釈とCLI引数を所有する。"""
-
     ENGINE = "agy"
     NAME = "Antigravity CLI"
     LOG = logging.getLogger("agent-toolkit.agents-server.antigravity")
-    build_command = staticmethod(build_command)
+    INTERACTIVE_STDIO = True
+    RUN_TIMEOUT = 3600
+    RECORD_INPUT = True
     system_prompt = staticmethod(_system_prompt)
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._acp: dict[str, AcpSession] = {}
+        self._rules: dict[str, str] = {}
+        self._new_text: set[str] = set()
+
+    @staticmethod
+    def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
+        del prompt, model, effort, conversation_id
+        return ["agy", "acp", _AUTO_APPROVE]
+
+    def format_turn_prompt(self, launch_kind: LaunchKind, prompt: str) -> str:
+        del launch_kind
+        return prompt
 
     async def prepare_command(
         self, prompt: str, model: str | None, effort: str | None, conversation_id: str | None, environment: dict[str, str]
@@ -101,6 +109,71 @@ class AntigravityManager(CliTurnManager):
         executable = await run_file_operation(_delegation_binary, environment)
         command = self.build_command(prompt, model, effort, conversation_id)
         return [executable, *command[1:]]
+
+    async def events(
+        self,
+        process: asyncio.subprocess.Process,
+        cwd: str,
+        prompt: str,
+        model: str | None,
+        effort: str | None,
+        conversation_id: str | None,
+        launch_kind: LaunchKind,
+    ) -> AsyncGenerator[dict[str, Any]]:
+        acp = AcpSession(process)
+        try:
+            rules = await run_file_operation(_user_rules)
+            digest = hashlib.sha256(rules.encode()).hexdigest()
+            system = f"{self.system_prompt(launch_kind)}\n\n{rules}" if conversation_id is None else ""
+            name = await acp.open(cwd, conversation_id, system, model, effort)
+            self._acp[name] = acp
+            if conversation_id is not None and self._rules.get(name) != digest:
+                prompt = f"{rules}\n\n{prompt}" if rules else prompt
+            self._rules[name] = digest
+            yield {"method": "session/ready", "params": {"sessionId": name}}
+            async for event in acp.prompt(prompt):
+                yield event
+        finally:
+            if self._acp.get(acp.session_id) is acp:
+                self._acp.pop(acp.session_id, None)
+            self._new_text.discard(acp.session_id)
+            acp.turn_done.set()
+            await acp.close_input()
+
+    async def prepare_active_reply(self, session: SessionState) -> None:
+        if (acp := self._acp.get(session.session_id)) is not None:
+            try:
+                async with asyncio.timeout(START_AVAILABILITY_TIMEOUT):
+                    await acp.cancel()
+                    await acp.turn_done.wait()
+                if session.terminal:
+                    return
+            except ConnectionError, TimeoutError:
+                pass
+        raise ActionableError(
+            "Antigravity ACPの先行turnの終了を確認できない。追送はまだ送っていない。",
+            next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
+        )
+
+    async def interrupt(self, session: SessionState) -> None:
+        if session.terminal:
+            return
+        session.interrupt_requested = True
+        session.touch()
+        try:
+            if (acp := self._acp.get(session.session_id)) is None:
+                await super().interrupt(session)
+            else:
+                try:
+                    await acp.cancel()
+                except ConnectionError as error:
+                    raise ActionableError(
+                        "Antigravity ACPとの通信が終了し、中断要求の到達を確認できない。",
+                        next_action="先行turnの終了を`atk agents wait`で確認する",
+                    ) from error
+        finally:
+            session.interrupt_requested = False
+            await self._notify_waiters()
 
     async def send_message(self, session: SessionState, prompt: str) -> dict[str, Any]:
         """保留した待機結果を引き継ぎ、同じ会話へ継続を配送する。"""
@@ -116,36 +189,21 @@ class AntigravityManager(CliTurnManager):
 
     @staticmethod
     def event_session_id(payload: dict[str, Any]) -> str | None:
-        return antigravity_cli.event_session_id(payload)
+        return payload["params"]["sessionId"] if payload.get("method") == "session/ready" else None
 
     async def process_event(self, session: SessionState, payload: dict[str, Any]) -> bool:
-        kind = payload.get("type") or payload.get("event")
-        body = payload.get(kind) if isinstance(kind, str) else None
-        body = body if isinstance(body, dict) else payload
-        if kind == "step_update":
-            if body.get("step_type") == "agent_response":
-                usage = body.get("usage")
-                usage = usage if isinstance(usage, dict) else {}
-                total = context_usage.valid_number(usage.get("total_tokens"))
-                cached = context_usage.valid_number(usage.get("cache_read_tokens"))
-                context_usage.record_context_usage(
-                    session, total + cached if total is not None and cached is not None else None, None
-                )
-            text = _event_text(body)
-            if text:
-                session.set_progress(text)
-            output_step = body.get("step_type") in _MODEL_OUTPUT_STEP_TYPES
-            if output_step:
-                session.model_output_observed = True
-            if text or output_step:
-                await self._notify_waiters()
-        elif kind == "result":
+        if payload.get("method") == "session/update":
+            await self._update(session, payload.get("params"))
+        elif isinstance(body := payload.get("result"), dict):
+            usage = body.get("usage")
+            if session.context_tokens is None and isinstance(usage, dict):
+                context_usage.record_context_usage(session, usage.get("totalTokens"), session.context_window)
             finalize_turn(session, result_values(session, body))
             if session.result_contract_recovery_pending:
                 # 形式回復が保持した今回の本文を、孫待機用の旧状態で上書きしない。
                 await self._notify_waiters()
                 return True
-            if resume_waits.has_pending_auto_resume_targets(session):
+            if session.status == "completed" and resume_waits.has_pending_auto_resume_targets(session):
                 resume_waits.begin_auto_resume_wait(
                     session, {"status": session.status, "agent_message": session.agent_message, "error": session.error}
                 )
@@ -155,10 +213,35 @@ class AntigravityManager(CliTurnManager):
             return True
         return False
 
+    async def _update(self, session: SessionState, params: object) -> None:
+        if not isinstance(params, dict) or params.get("sessionId") != session.session_id:
+            return
+        update = params.get("update")
+        if not isinstance(update, dict):
+            return
+        kind = update.get("sessionUpdate")
+        if kind == "usage_update":
+            context_usage.record_context_usage(session, update.get("used"), update.get("size"))
+        elif kind == "agent_message_chunk":
+            content = update.get("content")
+            if isinstance(content, dict) and content.get("type") == "text" and isinstance(text := content.get("text"), str):
+                if session.session_id in self._new_text:
+                    self._new_text.discard(session.session_id)
+                    session.agent_message = ""
+                session.agent_message += text
+                session.model_output_observed = True
+                session.set_progress(session.agent_message)
+                await self._notify_waiters()
+        elif kind in {"tool_call", "agent_thought_chunk"}:
+            if kind == "tool_call":
+                self._new_text.add(session.session_id)
+            session.model_output_observed = True
+            await self._notify_waiters()
+
 
 def check_dependencies() -> None:
     """コマンド列の構築を通し、モジュールの読み込みだけで失敗しないことを確かめる。"""
-    build_command("", None, None, None)
+    AntigravityManager.build_command("", None, None, None)
 
 
 __all__ = ["AntigravityManager", "SessionOwnerGoneError", "check_dependencies", "decode_event"]

@@ -89,7 +89,7 @@ startup_documents:
 
 - `レーン担当`がWIの詳細化、計画の作成、再開、実行レビューの起動と収束、統合の準備を始める前は、レーンの手順書`agent-toolkit:process-wi/references/process-wi-execution.md`の該当する節を使う。
   起動時に配送済みなら同じ本文を取り直さない。
-- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「レーンの変更範囲の検証の失敗」を読む。
+- 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「レーンの変更範囲の検証の失敗」を読む。
 - 詳細化・計画・実装・修正を内部の担当へ分けるかは、delegateで決める。
 - 計画の起草か実装の途中で完成条件を対象から外すか変える前は、`agent-toolkit:process-wi/references/implementation.md`「完成条件の必要性と変更」を読む。
 - 実装を始める前（`実装開始`の受領後、待機しない`計画検査完了`の通知後、修正の入力の受領後、`実装担当`は起動の受領後）は、実装の手順書`agent-toolkit:process-wi/references/implementation.md`を全文読む。

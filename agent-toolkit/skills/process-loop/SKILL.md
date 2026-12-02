@@ -17,6 +17,7 @@ description: >
 ## 固定の手順
 
 起動・交代・再開の直後は手順1から始め、待機から戻るたびに手順1へ戻る。
+定期報告の通知を受けたら、`agent-toolkit:report-to-user/references/progress-reporting.md`「端末別の定期報告」に従う。
 
 1. 起動入力か通知にある「起動コマンドが判定した次にやること」と、コマンド側の記録（`atk config repos list`の登録、`atk agents list`の配下、WIキュー、選定原本、公開担当の返却）を読む。
    起動入力が引き継ぎ記録を示せば、process-wiのall-reposの「統括の交代」の手順3で配下を引き取ってから進む。
@@ -25,6 +26,7 @@ description: >
 2. 処理可能なWIを選定し、レーンへ配分する。
    process-wiで対象ごとの設定・認可と候補を確かめ、配分はprocess-wiのall-reposの「開始と振り分け」で行う。
    新着と未着手の取り込みは`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で判定する。
+   交代・再開直後や、枠が空いた時は、`agent-toolkit:process-loop/references/orchestrator-runtime.md`「着手可能な未割当の照合」で現行の選定原本とキューを確かめる。
    同じファイルを編集する候補は既存レーンへの合流から比べ、既存レーンに加えられる候補は上限を理由に延期しない。
    通常の担当を起動する前に、下の「後続に使う改善の先行」の要否を判断する。
 3. 終わったレーンの返却を`agent-toolkit:process-wi/references/lane-receipt.md`で検収し、統合をレーン担当へ指示する。
@@ -36,7 +38,9 @@ description: >
    統括自身は反映のためだけに同じ会話でプラグインとMCPを読み直さず（`apply_runtime_changes`などで巡回が止まるため）、次の「統括の交代」で移った新しい会話で新しい版を使う。
    公開単位を1つ検収したら、process-wiのall-reposの「統括の交代」で新しい会話へ交代する。
    rotateの項目を受けた時も、担当への指示の送信やWIの状態変更など原子的な操作を終えた区切りで同じく交代する。
-5. 待機は1つだけにする。
+5. 状況照会や点検では `atk status` を使い、要対応と未確認の範囲を確かめる。
+   同期や起動は照会と分け、処置先と解除条件を現物から決める。
+6. 待機は1つだけにする。
    配下が稼働中なら`atk agents wait`、配下が無ければ`atk wi process-loop wait`を、どちらもバックグラウンドで起動し、`待機中: <タスクID>`の行でターンを終える。
    自分の待機が動いていれば重ねて起動せず、結果は完了通知で受け取り、実行中の待機の出力ファイルをReadで確かめない。
    `status: process_loop_signal`の行か`atk wi process-loop wait`の本文を受けたら、その項目を手順1から処置する。

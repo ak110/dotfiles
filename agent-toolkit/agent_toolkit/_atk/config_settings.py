@@ -93,16 +93,13 @@ ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
 }
 
 
-def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...], *, defaults: str = "") -> str:
+def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...]) -> str:
     parts = [part.strip() for part in candidates.split(",") if part.strip()]
-    default_parts = [part.strip() for part in defaults.split(",") if part.strip()]
     ordered: list[str] = []
     matched_engines: set[str] = set()
     for engine in engine_order:
         prefix = f"{engine}:"
         matched = [part for part in parts if part.startswith(prefix)]
-        if not matched:
-            matched = [part for part in default_parts if part.startswith(prefix)]
         ordered.extend(matched)
         matched_engines.add(engine)
     others = [part for part in parts if part.partition(":")[0] not in matched_engines]
@@ -113,8 +110,7 @@ def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> 
     preferences = ENGINE_ORDERS[name]
     base = MODEL_DEFAULTS if current is None else current
     return {
-        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines, defaults=MODEL_DEFAULTS[key])
-        for key, engines in preferences.items()
+        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines) for key, engines in preferences.items()
     }
 
 
@@ -188,6 +184,8 @@ MUTABLE_KEY_DEFAULTS = {
     **WEEKLY_KEY_DEFAULTS,
     # agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。
     "agents_concurrency": "2.5x",
+    "progress_report_minutes": "0",
+    "progress_report_argv": "[]",
     "dotfiles_mode": "full",
     **SERVE_KEY_DEFAULTS,
 }
@@ -195,6 +193,8 @@ MUTABLE_KEY_DEFAULTS = {
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
+    "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
+    "progress_report_argv": "送信操作とその認可が端末に依存するため",
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
@@ -443,6 +443,8 @@ _SETTING_DESCRIPTIONS = {
     },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
     "agents_concurrency": "委譲先の同時実行数の上限",
+    "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
+    "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",
     "dotfiles_mode": "dotfilesの配布範囲",
     "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
@@ -468,6 +470,8 @@ def setting_format(key: str) -> str:
     return {
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 2.5x）、またはoff",
+        "progress_report_minutes": "0以上の整数（分）",
+        "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
         "serve_host": "空でないホスト名またはIPアドレス",
         "serve_port": "1から65535までの整数",
         "claude_auto_reset": "trueまたはfalse（既定はfalse）",
@@ -481,6 +485,13 @@ def setting_description(key: str) -> str:
             "[REDACTED]のまま保存すると元の値を保つ。"
         )
     return _SETTING_DESCRIPTIONS.get(key, key)
+
+
+def parse_progress_report_argv(value: str) -> tuple[str, ...]:
+    args = json.loads(value)
+    if not isinstance(args, list) or any(not isinstance(arg, str) or not arg.strip() or "\0" in arg for arg in args):
+        raise ValueError(setting_format("progress_report_argv"))
+    return tuple(args)
 
 
 def validate_mutable_setting(key: str, value: str) -> None:
@@ -509,6 +520,12 @@ def validate_mutable_setting(key: str, value: str) -> None:
             raise ValueError(f"受理可能値: {setting_format(key)}")
     elif key == "agents_concurrency":
         parse_agents_concurrency(value)
+    elif key == "progress_report_minutes":
+        if not value.isascii() or not value.isdecimal():
+            raise ValueError(setting_format(key))
+        int(value)
+    elif key == "progress_report_argv":
+        parse_progress_report_argv(value)
     elif key in MODEL_DEFAULTS:
         validate_stage_model_candidates(value)
         if key in {"orchestrate_model", "cli_model"} and any(
@@ -567,12 +584,12 @@ def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | Non
         ) from error
 
 
-def repository_settings(*, check_paths: bool = True) -> dict[str, dict[str, Any]]:
+def repository_settings(*, check_paths: bool = True, read_only: bool = False) -> dict[str, dict[str, Any]]:
     data = load_config_strict()
     explicit = runtime_environment.environment().get(config_env_name("repositories"))
     if explicit:
         return config_repositories.parse(explicit, check_paths=check_paths)
-    merged = _merged_repositories(data.get("repositories", "{}"))
+    merged = _merged_repositories(data.get("repositories", "{}"), fetch_if_stale=not read_only)
     if check_paths:
         for repo_id, item in merged.items():
             if item["process_loop"] and item.get("path"):
@@ -586,10 +603,12 @@ def persistent_repository_registration(repo_id: str) -> dict[str, Any]:
     return _merged_repositories(load_config_strict().get("repositories", "{}"), require_complete=repo_id).get(repo_id, {})
 
 
-def _merged_repositories(local: object, *, require_complete: str | None = None) -> dict[str, dict[str, Any]]:
+def _merged_repositories(
+    local: object, *, require_complete: str | None = None, fetch_if_stale: bool = True
+) -> dict[str, dict[str, Any]]:
     if not isinstance(local, str):
         raise ValueError("repositoriesの保存値はJSON文字列で指定する")
-    path = shared_settings_path(fetch_if_stale=True)
+    path = shared_settings_path(fetch_if_stale=fetch_if_stale)
     shared = load_shared_settings(path).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
     merged = config_repositories.merge(config_repositories.parse_shared(shared or "{}"), local_entries)

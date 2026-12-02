@@ -11,6 +11,7 @@ use crate::render::DEFAULT_COLUMNS;
 
 mod rendering;
 mod state;
+mod transferred;
 
 pub(crate) use rendering::render_state_files;
 pub(crate) use state::{read_state_files, state_directory};
@@ -88,7 +89,8 @@ pub(crate) fn render_for_session(root_session_id: &str) -> Vec<String> {
     ) else {
         return Vec::new();
     };
-    let files = read_state_files(&directory);
+    let mut files = read_state_files(&directory);
+    transferred::apply_ownership(&directory, root_session_id, &mut files);
     render_state_files(&files, statusline_columns(terminal_columns()), Utc::now())
 }
 

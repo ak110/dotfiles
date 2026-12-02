@@ -2127,11 +2127,6 @@
     "保持期限を過ぎた書込主体索引をactivate時に回収する。": 1,
     "同期・非同期の結果保存でエラーだけを伏せ、会話本文と判定コードを保つ。": 1
   },
-  "agent-toolkit/agent_toolkit/_agents_server/status_reader.py": {
-    "一覧の旧形式との互換性は保ち、壊れた生存情報を完全な資源集計とは扱わない。": 1,
-    "同じrootの状態を更新時刻で重複排除し、欠損のある観測には取得失敗を添える。": 1,
-    "読み取れたsessionと、完全な集計を妨げた取得失敗を保持する。": 1
-  },
   "agent-toolkit/agent_toolkit/_agents_server/task_document_frontmatter_test.py": {
     "起動側の入力契約へ、条件と条件付きの必須入力名を生成する。": 1
   },
@@ -2335,8 +2330,8 @@
     "Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。": 1,
     "Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。": 1,
     "候補中のCodex系列名を実行時の完全IDへ解決する。": 1,
-    "実行系の一覧と異なる候補の警告に添える次の操作。": 1,
-    "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1
+    "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1,
+    "実行系の一覧と異なる候補の警告に添える次の操作。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_connections_test.py": {
     "config connectionsの契約を検証する。": 1
@@ -5155,6 +5150,11 @@
     "計画保存先リポジトリの管理ロック除外を検証する。": 1,
     "選択されたOS別実装が既存ロックへの非ブロッキング取得を拒否する。": 1
   },
+  "agent-toolkit/agent_toolkit/_common/full_reads.py": {
+    "Claude Codeの`Read`が現在の全文を返した、`wanted`が真のファイルを返す。": 1,
+    "ツール呼び出しが、ファイルの現在の全文をモデルへ返したかを判定する。 Claude Codeの`Read`は、応答の`file.content`が現在の全文と一致したものを数える。`offset`・`limit`の値は信じず、 範囲を限った読取、トークン上限で本文を省略した読取（`truncatedByTokenCap`）、旧版の読取を数えない。 シェルの読取は、出力をリダイレクトしない本文表示と、1行目から始まる`sed -n`の行範囲の表示を候補にし、 結果が現在の全文を含むものを数える。Codexの結果は終了コードを含まないため、全文を含むことを読取の成功とする。 途中で終わる範囲の読取、省略された結果、失敗した読取は全文を含まないため数えない。": 1,
+    "ファイルがスキルの入口なら、所有pluginとスキルの名前を返す。 入口は`SKILL.md`とAntigravity向けの全文`references/antigravity-full-instructions.md`とする。 所有pluginは実在するmanifestの`name`から求める。": 1
+  },
   "agent-toolkit/agent_toolkit/_common/function_hook_requests.py": {
     "MCPと会話内mod間の期限付きリクエスト。": 1,
     "modが処理済み・期限切れと確認した一時要求を単発で回収する。": 1,
@@ -5995,6 +5995,11 @@
     "作成途中でhookが失敗してもGitによる作成へ切り替えず、作成済みの実体を残す。": 1,
     "公式仕様の入力どおりにcommand hookへ対象のcwd、名前、所有sessionを渡し、作成時の返却先を撤去の入力へ引き継ぐ。": 1
   },
+  "agent-toolkit/agent_toolkit/_common/status_reader.py": {
+    "一覧の旧形式との互換性は保ち、壊れた生存情報を完全な資源集計とは扱わない。": 1,
+    "同じrootの状態を更新時刻で重複排除し、欠損のある観測には取得失敗を添える。": 1,
+    "読み取れたsessionと、完全な集計を妨げた取得失敗を保持する。": 1
+  },
   "agent-toolkit/agent_toolkit/_git/command.py": {
     "Gitがロック作成で失敗した場合に、待機と残存ロックの回収を行い、同じコマンドを1回だけ再実行する。 Gitはロック作成に失敗した時点で変更を始めていないため、再実行は安全である。 待機は`timeout_scope`の残りと呼び出しの`timeout`以内に収める。 ロックが解消しなかった場合は、元のGitのエラーに判定結果を添えた結果を返す。": 1,
     "`git`の子プロセスを起動する共通関数。 agent-toolkitの非テストのコードは`git`を直接起動せず、本モジュールの関数を通す。 `scripts/check_script_imports.py`が`_git/`配下の外での`[\"git\", ...]`の起動を失敗にする。 テキストで受け取る出力は常にUTF-8として復号し、復号できないバイトは置換文字へ置き換える。 デフォルトの時間上限: `run`は、呼び出し側が`timeout`を渡さず`timeout_scope`の期限も無い場合、 大域オプションを除いた最初のサブコマンドの区分から上限を決める。 外部の応答が止まっても有限の時間で終わり、共有ロックを保持したまま後続を止めないためである。 - データを転送するリモートとの通信（`fetch`、`pull`、`push`、`clone`、`submodule`、`remote update`）: 300秒 - データを転送しないリモートとの通信（`ls-remote`、`remote update`以外の`remote`）: 60秒 - ローカルの照会（`rev-parse`、`status`、`config`、`log`、`cat-file`、`diff`など）: 30秒 - 作業ツリーを書き換える操作と、どの区分にも当たらないサブコマンド: 120秒 値は2026年11月10日の計測（`ls-remote`約1.2秒、1週間分の`fetch`約8秒、全履歴54MiBの`clone`約258秒、 2,076ファイルの取り出し約4.6秒、`status`約0.2秒）の数十倍とし、遅い回線や大きなリポジトリでも打ち切らず、 ユーザーが停止と判断して手作業で止めるより先に終わる長さにした。 呼び出し側が`timeout`を渡すのは、処理の性質からデフォルト値より短く終えたい場合（表示用の補助的な照会など）と、 デフォルト値を超える転送を見込む場合である。 時間上限の付く呼び出しは常に子孫まで止める起動を使う。gitが起動したsshなどがパイプを保持したまま残ると、 親だけを止める起動は時間切れの後も戻らないためである。": 1,
@@ -6350,11 +6355,6 @@
     "送達が無い、または送達が失敗したターンの本文は再掲に当たらない。": 1,
     "送達後の終了応答と、未送達の本文への切替をStop入力で確かめる。": 1
   },
-  "agent-toolkit/agent_toolkit/_hooks/full_reads.py": {
-    "Claude Codeの`Read`が現在の全文を返した、`wanted`が真のファイルを返す。": 1,
-    "ツール呼び出しが、ファイルの現在の全文をモデルへ返したかを判定する。 Claude Codeの`Read`は、応答の`file.content`が現在の全文と一致したものを数える。`offset`・`limit`の値は信じず、 範囲を限った読取、トークン上限で本文を省略した読取（`truncatedByTokenCap`）、旧版の読取を数えない。 シェルの読取は、出力をリダイレクトしない本文表示と、1行目から始まる`sed -n`の行範囲の表示を候補にし、 結果が現在の全文を含むものを数える。Codexの結果は終了コードを含まないため、全文を含むことを読取の成功とする。 途中で終わる範囲の読取、省略された結果、失敗した読取は全文を含まないため数えない。": 1,
-    "ファイルがスキルの入口なら、所有pluginとスキルの名前を返す。 入口は`SKILL.md`とAntigravity向けの全文`references/antigravity-full-instructions.md`とする。 所有pluginは実在するmanifestの`name`から求める。": 1
-  },
   "agent-toolkit/agent_toolkit/_hooks/host.py": {
     "hookの入力がCodexから届いたかを返す。 Codexはターン単位のhook入力へ非空文字列の`turn_id`を付加する。 CodexのUserPromptSubmitは発話（`prompt`）とともにモデル名（`model`）も渡し、 Claude CodeのUserPromptSubmitは`model`を渡さない。このため`prompt`と`model`を併せ持つ入力もCodexと判定する。 ツール名の推測は判定に使わない。": 1,
     "hookの入力を送ったホスト（Claude CodeかCodexか）を判定する。 各イベントのエントリーポイントは本モジュールの`is_codex_payload`だけでホストを判定し、判定の規則を1か所に保つ。": 1,
@@ -6363,7 +6363,7 @@
   "agent-toolkit/agent_toolkit/_hooks/improvement_status_advisor.py": {
     "Claude Codeメインの直接応答に該当する報告行があれば、非遮断の通知を返す。": 1,
     "`不要`の理由の先頭に置く区分名。": 1,
-    "書式と区分の定義元は`agent-toolkit:report-to-user/references/main-reporting.md`「進捗報告」にある。通知は区分を本文に挙げる。": 1
+    "区分は`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗報告」とそろえる。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/improvement_status_advisor_test.py": {
     "`improvement_status_advisor`が、改善点の報告の書式と未調査の理由を送達の前後に通知することを確かめる。": 1
@@ -8489,7 +8489,7 @@
     "「原因は未確定だが、既存AWIへ引き継ぎ済み」のように逆接が続く形は、後段の処置・担当を理由にしているため除く。": 1,
     "判定は区分名と冒頭の語句との文字列照合だけとし、理由の意味は推定しない。送達は止めない。": 1,
     "引用と字下げのコード例を除き、項目記号と字下げを外した報告の本文行。": 1,
-    "書式と区分の定義元は`skills/report-to-user/references/main-reporting.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。": 1,
+    "書式と区分の定義元は`skills/report-to-user/references/progress-reporting.md`「進捗報告」にある。警告は区分を本文に挙げ、定義元を読まずに直せるようにする。": 1,
     "気付いた改善点の行。送達ツールでは、30分点検の「改善案:」に続く項目も報告として受け取る。": 1,
     "自動挿入の要素とフェンス内を除いた行。Pythonの`runtime_inserted.report_lines`と同じ境界にし、フェンスの境界はnullで返す。": 1
   },

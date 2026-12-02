@@ -23,7 +23,7 @@ hookと`agents_server`は読込表を解析せず、条件の判定と資料の�
 
 ## 起動時の配送
 
-`agents_server`は委譲先の起動の本文へ、担当が判断を始める前に読む資料の全文を入れる。
+`agents_server`は委譲先を起動する時、固定した版の指示・規範を起動本文に入れる。
 役割に固有の資料は、軽量の起動も含めて役割文書のfrontmatterの`startup_documents`で宣言する。
 共通の初動は委譲先の入口に置く。
 品質原則の索引と事実・返却の資料は、入口が示す制約や返却時の基準と重なるため一律には入れない。
@@ -34,7 +34,10 @@ hookと`agents_server`は読込表を解析せず、条件の判定と資料の�
   `when`は宣言済みの入力名と文字列の値の組であり、起動の入力が全ての組と一致する時だけ資料を入れる。
   解析は`agent-toolkit/agent_toolkit/_common/task_documents.py`の`parse_startup_documents`が行い、形式の誤りは起動前に拒否する。
 - 読込表の読み方は列名から分かるため、`agent-basics:writing-standards/references/read-method.md`は一律に入れない。
-- 全体作業契約は、起動の入力が示す記録の全文を同じ形式で入れる（`agent-toolkit/agent_toolkit/_agents_server/launch_requests.py`の`whole_contract_reference`）。
+- 全体作業契約は作業中に変わる記録なので、`kind="work-contract-reference"`に絶対パスと本文のSHA-256だけを載せ、着手前に原本を読む操作を案内する（`launch_requests.whole_contract_reference`）。
+- 委譲先の入口・役割文書・役割の起動時資料は、スキルの起動と同様に担当が最初に従う指示として本文を渡す。
+  ユーザーの規範は、常時読込を行わないホストでも同じように使えるよう、引き続き本文を渡す。
+  これらは担当が更新する記録ではなく、別途読ませても読取の往復が増えるだけである。
 
 ### 本文の形式
 
@@ -46,8 +49,8 @@ hookと`agents_server`は読込表を解析せず、条件の判定と資料の�
 役割文書の無い依頼文では末尾へ加える。
 
 起動の本文から資料ごとの所在と版を読み取る関数は`startup_documents.delivered_versions`である。
-委譲先の作業契約の案内（`agent-toolkit/agent_toolkit/_hooks/work_contract.py`の`delegated_notice`）はこの版を使う。
-起動時に入れた全体作業契約の版から原本が更新された時に、更新後の版ごと主体ごとに1回だけ案内し、本文の配送と遮断はしない。
+委譲先の全体作業契約の案内（`agent-toolkit/agent_toolkit/_hooks/work_contract.py`の`delegated_notice`）は、`kind="work-contract-reference"`にある版を使う。
+起動時の版から原本が更新された時に、更新後の版ごと主体ごとに1回だけ案内し、本文の配送と遮断はしない。
 
 ### 資料の解決
 

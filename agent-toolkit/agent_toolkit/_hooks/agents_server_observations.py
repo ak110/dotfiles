@@ -9,6 +9,7 @@ Stopの未観測作業の警告（`agents_server_session_advisor`）・Stopの�
 """
 
 import dataclasses
+import hashlib
 import json
 import os
 import pathlib
@@ -93,6 +94,9 @@ _AGENTS_SERVER_SESSION_CWD_KEY = "agents_server_cwd_by_session"
 
 _AGENTS_SERVER_SESSION_STATE_KEY = "agents_server_sessions"
 
+_OPERATION_OBSERVATIONS = "recent_tool_operation_observations"
+_OPERATION_WINDOW_SECONDS = 300
+
 
 _UNREGISTERED_WAIT_TARGET_FIX = (
     "`atk agents wait`はこのセッションを待機対象として扱わないため、終了は`agents_server`の`show`で確認してください。"
@@ -111,6 +115,134 @@ def _extract_agents_server_structured_response(tool_response: object) -> dict:
             return {}
         return _extract_agents_server_structured_response(parsed) if isinstance(parsed, dict) else {}
     return {}
+
+
+def _exec_envelope_outcome(response: object) -> str | None:
+    if isinstance(response, dict):
+        response = response.get("content")
+    if isinstance(response, list) and len(response) >= 2:
+        header, message = response[:2]
+        if not all(isinstance(block, dict) and block.get("type") in {"input_text", "text"} for block in (header, message)):
+            return None
+        response = f"{header.get('text', '')}{message.get('text', '')}"
+    if not isinstance(response, str):
+        return None
+    header, separator, output = response.partition("\nOutput:\n")
+    lines = header.splitlines()
+    if not separator or len(lines) != 2 or not lines[1].startswith("Wall time "):
+        return None
+    if lines[0] == "Script failed" and output.startswith("Script error:"):
+        return "実行失敗"
+    return "前進" if lines[0] == "Script completed" else None
+
+
+def _operation_outcome(payload: dict, tool_name: str) -> str | None:
+    if payload.get("hook_event_name") == "PostToolUseFailure":
+        return "実行失敗"
+    if payload.get("hook_event_name") != "PostToolUse":
+        return None
+    response = payload.get("tool_response")
+    if tool_name == "functions.exec" and (outcome := _exec_envelope_outcome(response)) is not None:
+        return outcome
+    if isinstance(response, str):
+        try:
+            response = json.loads(response)
+        except json.JSONDecodeError:
+            return None
+    if not isinstance(response, dict):
+        return None
+    value = _extract_agents_server_structured_response(response)
+    if any(part.get(key) is True for part in (response, value) for key in ("isError", "is_error", "timed_out")):
+        return "実行失敗"
+    if tool_name == "functions.exec":
+        exit_code = value.get("exit_code")
+        return (
+            ("前進" if exit_code == 0 else "実行失敗")
+            if isinstance(exit_code, int) and not isinstance(exit_code, bool)
+            else None
+        )
+    if tool_name.endswith("__start_status"):
+        match value.get("request_status"):
+            case "pending":
+                return "起動結果を待機中"
+            case "unknown" | "not_found":
+                return "起動結果が未確定"
+            case "failed":
+                return "実行失敗"
+            case "started":
+                return "前進" if isinstance(value.get("session_id"), str) else None
+            case _:
+                return None
+    if tool_name.endswith("__start_submit"):
+        return None
+    if isinstance(value.get("sessions"), list) or isinstance(value.get("session_id"), str):
+        return "前進"
+    if "error" in value and "status" not in value:
+        return "実行失敗"
+    return None
+
+
+def operation_notice(payload: dict, *, now: float) -> str | None:
+    tool_name = payload.get("tool_name")
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id or not isinstance(tool_name, str):
+        return None
+    if tool_name in AGENTS_SERVER_HOOK_TOOL_NAMES:
+        family, operation = "agents_server", tool_name.rsplit("__", 1)[-1]
+    elif tool_name == "functions.exec":
+        family = operation = tool_name
+    else:
+        return None
+    if (outcome := _operation_outcome(payload, tool_name)) is None:
+        return None
+    args = payload.get("tool_input")
+    if isinstance(args, dict):
+        target = tuple(args.get(key, "") for key in ("request_id", "session_id", "cwd", "input"))
+        target = tuple(value[:1024] if isinstance(value, str) else "" for value in target)
+    else:
+        target = (args[:1024],) if isinstance(args, str) else ()
+    signature = hashlib.sha256(json.dumps([operation, target]).encode()).hexdigest()
+    notice = None
+
+    def record(state: dict) -> dict | None:
+        nonlocal notice
+        observations = state.get(_OPERATION_OBSERVATIONS, {})
+        previous = observations.get(family, {})
+        elapsed = now - previous.get("at", -_OPERATION_WINDOW_SECONDS)
+        if elapsed < 0:
+            return None
+        if elapsed >= _OPERATION_WINDOW_SECONDS:
+            previous = {}
+        last_progress = previous.get("progress")
+        count = 0
+        if outcome == "前進":
+            if previous.get("status") == outcome and last_progress == operation:
+                return None
+            last_progress = operation
+        else:
+            same_status = previous.get("status") == outcome
+            same_target = previous.get("signature") == signature
+            contiguous = same_status and (same_target or outcome == "実行失敗")
+            count = min(previous.get("count", 0) + 1, 3) if contiguous else 1
+            if count == 2:
+                scope = "同じ操作で" if same_target else f"{previous['operation']}と{operation}で"
+                progress = f"最後に応答を確認した操作: {last_progress}。" if last_progress else "直近の前進は未確認。"
+                notice = (
+                    f"{family}: {scope}「{outcome}」が続いた。{progress}"
+                    "同じ前提の再試行で新しい証拠が得られるかを確かめ、個別の入力と共通の依存先を別々に調べてください。"
+                    "処理中や送達の不明は失敗と区別し、元の操作を重複して起動しないでください。"
+                )
+        current = {
+            "at": now,
+            "operation": operation,
+            "status": outcome,
+            "signature": signature,
+            "count": count,
+            "progress": last_progress,
+        }
+        return {**state, _OPERATION_OBSERVATIONS: {**observations, family: current}}
+
+    return notice if update_state(session_id, record) else None
 
 
 def _agents_server_response_failed(response: object, *, moved_to_background: bool) -> bool:

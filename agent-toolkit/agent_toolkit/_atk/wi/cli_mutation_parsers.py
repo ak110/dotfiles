@@ -2,7 +2,7 @@ from typing import Any
 
 from agent_toolkit._atk.wi.cli_parser_support import (
     _active_filename_completer,
-    _add_draft_comparison_arg,
+    _add_opening_output_arg,
     _cooldown_days,
     _editable_filename_completer,
     _hold_filename_completer,
@@ -14,11 +14,6 @@ from agent_toolkit._atk.wi.cli_parser_support import (
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
-
-_ORIGIN_REVIEW_HELP = (
-    "原要求の独立検収結果JSONの絶対パス。「全て」などの全称表現は範囲対応へ記録する。"
-    "「とか」「など」「みたいな」だけでは範囲対応を要求しない。"
-)
 
 
 def _add_wi_add_parser(sub: Any) -> None:
@@ -33,7 +28,6 @@ def _add_wi_add_parser(sub: Any) -> None:
             "引用符・改行を含む長文をシェルのエスケープを介さずに渡す場合に使う。"
         ),
     )
-    add.add_argument("--origin-review", metavar="PATH", action="append", help=_ORIGIN_REVIEW_HELP)
     placement = add.add_mutually_exclusive_group()
     placement.add_argument(
         "--batch",
@@ -193,7 +187,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         ),
     )
     add.set_defaults(subparser=add)
-    _add_draft_comparison_arg(add)
+    _add_opening_output_arg(add)
 
 
 def _add_mq_transition_parsers(sub: Any) -> None:
@@ -371,7 +365,6 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     effect.add_argument("--corrective-awi", help="効果不足の是正先AWIの保存済みファイル名")
     effect.add_argument("--reason", help="判定の理由（pending・not_requiredでは必須）")
     edit = _atk_help.add_command(sub, "edit", **_atk_help.HELP["atk wi edit"])
-    edit.add_argument("--origin-review", metavar="PATH", action="append", help=_ORIGIN_REVIEW_HELP)
     edit.add_argument(
         "filename",
         metavar="FILENAME",
@@ -440,7 +433,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     )
     _arguments.add_target_repo_arg(edit, help_extra="指定時は対象ファイル名のfrontmatterと一致するか検証する。")
     edit.set_defaults(subparser=edit)
-    _add_draft_comparison_arg(edit)
+    _add_opening_output_arg(edit)
 
     set_dependencies = _atk_help.add_command(sub, "set-dependencies", **_atk_help.HELP["atk wi set-dependencies"])
     set_dependencies.add_argument(

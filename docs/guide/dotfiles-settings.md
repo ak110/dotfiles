@@ -6,8 +6,7 @@
 
 ## GitHubトークンの設定（任意）
 
-mise経由でインストールされる一部ツール（`jq`・`actionlint`・`pinact`など）では
-aquaがGitHub artifact attestations検証のために`api.github.com`へアクセスする。
+mise経由でインストールされる一部ツール（`jq`・`actionlint`・`pinact`など）はGitHub APIへアクセスする（経路は[miseの導入と再評価](../development/operations-mise.md#github-apiへの接続)を参照）。
 未認証では1時間あたり60リクエストのIPベース制限があり、`update-dotfiles`実行時に
 `API rate limit exceeded`で失敗することがあり、OSを問わず発生し得る。
 
@@ -37,7 +36,9 @@ aquaがGitHub artifact attestations検証のために`api.github.com`へアク�
 ## Antigravity CLI
 
 `update-dotfiles`はAntigravity CLI（`agy`）も導入する。
-日本語の技術文書の推敲に使い、`agents_server`からはモデルを明示指定したときだけ選べる。
+エージェントの工程別モデル候補や、[対象の日本語文面を扱う執筆モデル](claude-code-models.md)として使う。
+公開コメントは執筆モデルの自動利用の対象外で、執筆に使う候補は `write_model` で変更できる。
+Antigravityの委譲先には実行中にも追送でき、先行turnを中断して同じ会話で新しい指示を実行する。
 
 初回はブラウザでの認証を要する。
 `agy`を対話で起動して認証を済ませるまで、`agents_server`からは使えない。
@@ -61,13 +62,10 @@ statuslineをClaude Codeと同じ体裁で表示する場合は、Antigravity CL
 導入に失敗した場合は警告の原因を解消して再実行し、`opencode --version`で確認する。
 OpenCodeは`agents_server`の委譲先として使い、作業全体を統括するorchestratorには使わない。
 
-対話ホストとして使うOpenCodeには、後処理がagent-toolkitとagent-basicsのスキルと、入口の起動を求める案内を導入する。
-グローバルの`skills/agent-toolkit-<名前>/`と`skills/agent-basics-<名前>/`から検出し、例えば`agent-toolkit-atk-mode`を`skill`ツールで読める。
+対話ホストとして使うOpenCodeには、後処理がagent-toolkitとagent-basicsのスキルと、入口の起動を求める案内を導入する（導入の構成は[OpenCodeの対話ホストへの導入](../development/architecture-distribution.md#opencodeの対話ホストへの導入)を参照）。
 配置先は`XDG_CONFIG_HOME`、未設定ならLinux・Windowsとも`~/.config`配下の`opencode/`である。
 `OPENCODE_CONFIG_DIR`でOpenCodeの設定ディレクトリを明示している場合は、その場所へ導入する。
-既存設定の`instructions`へ専用の`agent-toolkit.md`だけを追加し、既存の接続設定・権限・規範を保持する。
-`agent-toolkit.md`は、作業の前と会話の圧縮の後に`agent-toolkit-atk-mode`のスキルを読むことを求める数行の案内で、規範の本文は含まない。
-OpenCodeはフックを登録しないため、この案内が入口の起動を求める。
+既存の接続設定・権限・規範は保持する。
 MCPサーバーとClaude Code用hookは登録しない。
 反映は`update-dotfiles`後の新しいOpenCodeセッションで確認する。
 スキルの検出と自動選択の設定は[OpenCodeのskills仕様](https://opencode.ai/docs/skills/)に従う。
@@ -91,7 +89,7 @@ Qwen3.8-27BなどのOpenAI互換エンドポイントは、[OpenCodeのprovider�
 ```
 
 agent-toolkit側では使う工程の候補列へ`opencode:<provider>/<model>[@<effort>]`を直接指定する。
-モデル内の`/`を保持し、`@`より後をOpenCodeの`--variant`へ渡す。
+モデルIDに`/`を含む場合もそのまま書き、推論の深さなどの指定は`@`の後に書く。
 
 ```bash
 atk config set review_model opencode:local/qwen3.8-27b,claude:sonnet/medium
@@ -118,13 +116,13 @@ plugins/
 本体の適用と後処理を終えてから、プラグイン名の昇順に次を行う。
 
 1. `.chezmoi-source/`があれば、その配布物をホームへ適用する
-2. `post_apply.py`があれば、プラグインのディレクトリで`uv run --no-project --script`により実行する
+2. `post_apply.py`があれば、プラグインのディレクトリで`uv run --no-project --script post_apply.py`を実行する
 
 本体と配布先が重なるファイルはプラグインの内容で上書きし、プラグイン名と配布先を警告する。
 プラグイン同士では、名前順で後のものが優先する。
 プラグインのテンプレートから本体の`.chezmoidata.toml`のデータは参照できない。
 
-`update-dotfiles`は本体のpull後に、`.git`を持つプラグインも名前順にpullする。
+`update-dotfiles`は、`.git`を持つプラグインもpullする。
 プラグインのpullが失敗すると更新を停止する。
-applyや`post_apply.py`の失敗は後処理の失敗として返し、他のプラグインの処理は継続する。
-applyが失敗したプラグインの`post_apply.py`は実行しない。
+applyや`post_apply.py`の失敗は後処理の失敗として返し、他のプラグインの処理は継続する（処理の順序は[dotfilesプラグインの適用と更新](../development/operations-update.md#dotfilesプラグインの適用と更新)を参照）。
+applyに失敗したプラグインの`post_apply.py`は実行しない。

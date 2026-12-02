@@ -16,6 +16,7 @@ from agent_toolkit._common import runtime_environment
 
 directory, parent, session_id, turn, failure, finish, mode = sys.argv[1:]
 directory, failure, finish = pathlib.Path(directory), pathlib.Path(failure), pathlib.Path(finish)
+generation = os.environ.get("TEST_AGENTS_PREVIOUS_GENERATION", "old")
 listen = service_transport.listen
 
 
@@ -43,11 +44,19 @@ async def hold_turn(coordinator):
     service_coordinator._FREEZE_SECONDS = 1.0
     entered = asyncio.Event()
 
+    async def observing():
+        while not pathlib.Path("finish-hold").exists():
+            await asyncio.sleep(0.05)
+
     async def held():
         async with coordinator.gate.admit(new_turn=True, session_id="held"):
-            entered.set()
-            while not pathlib.Path("finish-hold").exists():
-                await asyncio.sleep(0.05)
+            if mode == "observe_delivered":
+                watcher = asyncio.create_task(coordinator.gate.observe_until_preparing(observing()))
+                entered.set()
+                await watcher
+            else:
+                entered.set()
+                await observing()
 
     async def later():
         while not coordinator._updates:
@@ -65,7 +74,7 @@ async def main():
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     signal.signal(signal.SIGTERM, lambda *_args: loop.call_soon_threadsafe(stop.set))
-    serving = asyncio.create_task(service.run(directory, "old", stop=stop))
+    serving = asyncio.create_task(service.run(directory, generation, stop=stop))
     while (managers := mcp_tools._SERVICE_MANAGERS) is None or managers.before_controls is None:
         if serving.done():
             await serving
@@ -102,12 +111,32 @@ async def main():
                 await runtime.broker.emit(identifier, {"end": True})
                 client = SdkResource(service_io.Resource(runtime, identifier, runtime.target))
                 manager._backend("claude")._sdk_clients[session_id] = client
+            if mode in {"observe_delivered", "legacy_observation"}:
+                session.status = "running"
+                session.announced = True
+                session.turn_seq = 1
+                session.record_turn_started("test-turn")
+
+                async def steer(received, body):
+                    assert received is session and "確認中の指示" in body
+                    with pathlib.Path("delivered-steer").open("a", encoding="utf-8") as output:
+                        print("steered", file=output)
+                    return {"delivery": "steered", "status": session.status}
+
+                manager._backend("codex").send_message = steer
             await manager.save_control_state()
-    if mode == "hold_turn":
+    if mode in {"hold_turn", "observe_delivered", "legacy_observation"}:
         await hold_turn(coordinator)
     while not finish.exists() and not serving.done():
         await asyncio.sleep(0.05)
+    if mode in {"observe_delivered", "legacy_observation"}:
+        session.status = "completed"
+        session.agent_message = "旧世代の作業結果"
     session.record_turn_completed()
+    if mode in {"observe_delivered", "legacy_observation"}:
+        with managers._bound(managers.conversations[parent]):
+            session.touch()
+            await manager.save_control_state()
     await serving
 
 

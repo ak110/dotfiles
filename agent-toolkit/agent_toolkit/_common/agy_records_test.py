@@ -25,6 +25,24 @@ def test_stream_agent_response_preserves_text_and_original(text_field: str) -> N
     assert normalized["message"]["content"] == [{"type": "text", "text": "調査中"}]
 
 
+def test_acp_and_legacy_events_render_in_the_same_log() -> None:
+    old = {"event": "result", "result": {"response": "旧会話の返却"}}
+    ask = {"type": "agent_toolkit_input", "engine": "agy", "prompt": "継続の依頼"}
+    update = {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "timestamp": "2026-12-02T00:00:00Z",
+        "params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ACPの返却"}}},
+    }
+    entries = agy_records.normalize_entries([old, ask, update])
+    assert [entry["_agy_original"] for entry in entries] == [old, ask, update]
+    assert [(entry["type"], entry["message"]["content"][0]["text"]) for entry in entries] == [
+        ("assistant", "旧会話の返却"),
+        ("user", "継続の依頼"),
+        ("assistant", "ACPの返却"),
+    ]
+
+
 def test_native_records_preserve_original_and_hook_view(tmp_path: Path) -> None:
     entries = [
         {

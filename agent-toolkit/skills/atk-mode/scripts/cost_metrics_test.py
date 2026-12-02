@@ -8,14 +8,16 @@ import weakref
 from pathlib import Path
 from typing import Any
 
+import cost_metrics
 import pytest
+import session_ci_failure_evidence
 import session_review_evidence
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import session_family
 from agent_toolkit._common.session_family import _load_records_checked, _RecordLoad
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
-from cost_metrics import _new_week, _queue_metrics, _scan_sessions, _week, first_pass_metrics
+from cost_metrics import _add_ci_failure_evidence, _new_week, _queue_metrics, _scan_sessions, _week, first_pass_metrics
 
 _CHILD = "11111111-1111-4111-8111-111111111111"
 
@@ -709,6 +711,85 @@ def test_first_pass_missing_is_not_success() -> None:
     assert row["unknown_count"] == row["not_performed_count"] == 1
 
 
+def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude, _, _ = dataset
+    time = "2026-10-06T12:00:00+00:00"
+    url = "https://github.com/example/project/actions/runs/21"
+    entries = _claude(time)
+    calls_and_results = (
+        ("table", "atk review-table show /plans/one.exec-review.tsv", ""),
+        ("first", "atk wait-ci", f"CI: completed/failure {url}"),
+        ("retry", "atk wait-ci", f"CI: completed/success {url}"),
+    )
+    for second, (call_id, command, result) in enumerate(calls_and_results, 1):
+        for role, item in (
+            ("assistant", {"type": "tool_use", "id": call_id, "name": "Bash", "input": {"command": command}}),
+            ("user", {"type": "tool_result", "tool_use_id": call_id, "content": result}),
+        ):
+            entries.append(
+                {"timestamp": f"2026-10-06T12:00:0{second}+00:00", "type": role, "message": {"role": role, "content": [item]}}
+            )
+    write_jsonl(claude / "project-a" / "parent.jsonl", entries)
+    calls = []
+
+    def collect(run_url: str) -> dict[str, Any]:
+        calls.append(run_url)
+        return {"commit": "b" * 40, "jobs": [{"job": "unit-tests", "steps": ["pytest"]}]}
+
+    monkeypatch.setattr(session_ci_failure_evidence, "collect", collect)
+    period = ("--since", "2026-10-05", "--until", "2026-10-12")
+    ordinary = _run(dataset, capsys, *period)[0]
+    assert not calls
+    assert all("ci_failure_evidence" not in unit for item in ordinary["first_pass"] for unit in item["units"])
+    with_evidence = _run(dataset, capsys, *period, "--ci-failure-evidence")[0]
+    failed = [unit for item in with_evidence["first_pass"] for unit in item["units"] if unit["first_outcome"] == "failure"]
+    assert calls == [url]
+    assert len(failed) == 1
+    assert failed[0]["attempts"] == 1
+    assert failed[0]["ci_failure_evidence"]["jobs"] == [{"job": "unit-tests", "steps": ["pytest"]}]
+
+
+def test_ci_failure_evidence_excludes_duplicates_without_dropping_distinct_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = {
+        "repository": "example/project",
+        "commit": "a" * 40,
+        "workflow_id": 6,
+        "head_branch": "develop",
+        "head_repository_id": 31,
+        "event": "push",
+    }
+    observations = {
+        "rerun": {**base, "run_number": 5},
+        "first": {**base, "run_number": 4},
+        "other-commit": {**base, "commit": "b" * 40, "run_number": 6},
+        "other-workflow": {**base, "workflow_id": 7, "run_number": 2},
+        "other-trigger": {**base, "event": "pull_request", "pull_request": 18, "run_number": 7},
+        "other-pull": {**base, "event": "pull_request", "pull_request": 19, "run_number": 8},
+        "input-unknown": {**base, "event": "workflow_dispatch", "run_number": 9},
+    }
+    requests = []
+
+    def collect(url: str) -> dict[str, Any]:
+        requests.append(url)
+        return {**observations[url], "jobs": [{"job": "tests"}]}
+
+    monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
+    units: list[dict[str, Any]] = [{"run_url": url} for url in (*observations, "first")]
+    weeks = {
+        "before": {"first_pass": [{"stage": "ci", "units": units[:2]}]},
+        "after": {"first_pass": [{"stage": "ci", "units": units[2:]}]},
+    }
+    _add_ci_failure_evidence(weeks)
+    assert requests == list(observations)
+    result = [unit["ci_failure_evidence"] for unit in units]
+    assert [index for index, row in enumerate(result) if "jobs" in row] == [1, 2, 3, 4, 5, 6]
+    assert "rerun_comparison_missing" in result[6]
+    assert result[0]["first_run_url"] == result[-1]["first_run_url"] == "first"
+    assert result[0]["excluded"] != result[-1]["excluded"]
+
+
 def test_missing_results_flow_to_week_output(dataset: Any, capsys: pytest.CaptureFixture[str]) -> None:
     rows = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")
     quality = [item for row in rows if row.get("kind") == "cost-metrics-week" for item in row["first_pass"]]
@@ -743,3 +824,78 @@ def test_default_codex_roots_count_archived_delegate(
     assert rows[-1]["by_runtime"]["codex"]["oldest_record_at"] is not None
     assert rows[-1]["scan_roots"]["codex"] == str((codex / "sessions").resolve())
     assert rows[-1]["scan_roots"]["codex_archive"] == str(archive.resolve())
+
+
+def test_ci_failure_evidence_counts_earlier_success_only_as_comparison(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = {
+        "repository": "example/project",
+        "commit": "a" * 40,
+        "workflow_id": 6,
+        "head_branch": "develop",
+        "head_repository_id": 31,
+        "event": "push",
+    }
+    first = "https://github.com/example/project/actions/runs/100"
+    retry = "https://github.com/example/project/actions/runs/200"
+    other_repo = "https://github.com/example/other/actions/runs/300"
+    requested: list[tuple[str, bool]] = []
+
+    def collect(url: str, *, metadata_only: bool = False) -> dict[str, Any]:
+        requested.append((url, metadata_only))
+        if url == first:
+            return {**base, "run_number": 4}
+        assert url == retry
+        return {**base, "run_number": 5, "jobs": [{"job": "tests"}]}
+
+    monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
+    earlier = {"ci_success_url": first, "first_outcome": "success"}
+    failure: dict[str, Any] = {"run_url": retry, "first_outcome": "failure"}
+    other = {"ci_success_url": other_repo, "first_outcome": "success"}
+    _add_ci_failure_evidence({"week": {"first_pass": [{"stage": "ci", "units": [earlier, failure, other]}]}})
+    assert requested == [(retry, False), (first, True)]
+    assert earlier == other == {"first_outcome": "success"}
+    assert failure["ci_failure_evidence"]["first_run_url"] == first
+    assert "jobs" not in failure["ci_failure_evidence"]
+
+
+@pytest.mark.parametrize(
+    ("candidate", "failure", "missing"),
+    [
+        ({"head_repository_id": None}, {}, True),
+        ({"head_repository_id": None, "head_branch": "other"}, {}, False),
+        ({"head_repository_id": None, "run_number": 6}, {}, False),
+        ({}, {"head_repository_id": None}, True),
+        ({"missing": "照会不能"}, {}, True),
+    ],
+)
+def test_ci_partial_identity_only_marks_plausible_earlier_run(
+    monkeypatch: pytest.MonkeyPatch,
+    candidate: dict[str, Any],
+    failure: dict[str, Any],
+    missing: bool,
+) -> None:
+    identity = {
+        "repository": "example/project",
+        "commit": "a" * 40,
+        "workflow_id": 6,
+        "head_branch": "develop",
+        "head_repository_id": 31,
+        "event": "push",
+    }
+    prior = "https://github.com/example/project/actions/runs/100"
+    current = "https://github.com/example/project/actions/runs/200"
+
+    def collect(url: str, *, metadata_only: bool = False) -> dict[str, Any]:
+        if url == prior:
+            assert metadata_only
+            return candidate if "missing" in candidate else {**identity, "run_number": 4, **candidate}
+        assert url == current and not metadata_only
+        return {**identity, "run_number": 5, "jobs": [{"job": "tests"}], **failure}
+
+    monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
+    unit = {"run_url": current, "first_outcome": "failure"}
+    _add_ci_failure_evidence(
+        {"week": {"first_pass": [{"stage": "ci", "units": [{"ci_success_url": prior, "first_outcome": "success"}, unit]}]}}
+    )
+    assert ("rerun_comparison_missing" in unit["ci_failure_evidence"]) is missing
+    assert "jobs" in unit["ci_failure_evidence"]

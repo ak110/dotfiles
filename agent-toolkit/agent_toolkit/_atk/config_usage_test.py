@@ -186,15 +186,15 @@ def test_human_usage_report_matches_normalized_display_without_changing_json(tmp
     observations = [line for line in report.splitlines() if "観測残量=" in line]
     assert [line.split(": ")[0] for line in observations] == [
         "Claude · 週 · 全体",
-        "Codex · 5時間 · 第1枠",
         "Codex · 週 · 第2枠",
+        "Codex · 5時間 · 第1枠",
     ]
     if hasattr(time, "tzset"):
         assert shown_at[2000] == {"UTC": "1970-01-01(木) 00:33", "Asia/Tokyo": "1970-01-01(木) 09:33"}[tz]
     assert f"観測残量=68%、次回リセット={shown_at[2000]}、" in observations[0]
     assert f"前回の使用率の観測={shown_at[0]}" in observations[0]
-    assert f"観測残量=90%、次回リセット={shown_at[1000]}、" in observations[1]
-    assert f"観測残量=19.5%、次回リセット={shown_at[3000]}、" in observations[2]
+    assert f"観測残量=90%、次回リセット={shown_at[1000]}、" in observations[2]
+    assert f"観測残量=19.5%、次回リセット={shown_at[3000]}、" in observations[1]
     assert not any(marker in report for marker in ("JST", "UTC", "+00:00", "+09:00"))
     assert "取得失敗: Claude: 接続できない" in report
 
@@ -329,8 +329,8 @@ def test_usage_output_includes_claude_weekly_quota_guard(
 @pytest.mark.parametrize(
     ("contract", "session_active", "expected_labels"),
     [
-        ("team", True, ["Claude · 5時間 · 全体", "Claude · 週 · 全体", "Claude · 週 · Fable"]),
-        ("team", False, ["Claude · 5時間 · 全体", "Claude · 週 · 全体", "Claude · 週 · Fable"]),
+        ("team", True, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable"]),
+        ("team", False, ["Claude · 週 · 全体", "Claude · 5時間 · 全体", "Claude · 週 · Fable"]),
         ("max", None, ["Claude · 週 · 全体", "Claude · 週 · Fable"]),
     ],
     ids=["team_session_active", "team_weekly_active", "max"],

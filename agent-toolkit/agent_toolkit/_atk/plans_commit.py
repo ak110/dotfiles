@@ -6,6 +6,7 @@ import pathlib
 from agent_toolkit._atk import git_sync as _atk_git_sync
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_checkout as _plans_checkout
+from agent_toolkit._atk import plans_save_evidence as _save_evidence
 from agent_toolkit._atk import plans_storage as _plans_storage
 from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.wi import background_sync as _background_sync
@@ -190,7 +191,24 @@ def commit_plan(
             bundle = _plans_bundle.plan_bundle(private_notes, relative_main, directory=directory)
         relative_paths = tuple(_plans_bundle.as_relative_notes_path(path, private_notes) for path in bundle)
         message = f"chore: update plan {_plans_storage.plan_display_name(relative_main)}"
+        evidence_path = os.environ.get(_save_evidence.ENV)
+        evidence = (
+            _save_evidence.record(
+                pathlib.Path(evidence_path),
+                private_notes,
+                directory,
+                relative_main,
+                bundle,
+                working_bundle,
+                working_main=working_main if working_bundle else None,
+                checked_out=checkout_record is not None,
+            )
+            if evidence_path is not None
+            else None
+        )
         _atk_git_sync.commit_and_push(private_notes, message, relative_paths, skip_push=True)
+        if evidence_path is not None and evidence is not None:
+            _save_evidence.record_commit(pathlib.Path(evidence_path), evidence, private_notes)
         if checkout_record is not None:
             _plans_storage.remove_checked_out_working_bundle(working_bundle, snapshots, requested_relative)
             _plans_checkout.remove_checkout_record(requested_relative, directory=directory)

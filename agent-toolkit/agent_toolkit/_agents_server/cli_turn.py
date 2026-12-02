@@ -8,6 +8,7 @@ import os
 import pathlib
 import typing
 import uuid
+from collections.abc import AsyncGenerator
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -59,6 +60,7 @@ class CliTurnManager:
     LOG: typing.ClassVar[logging.Logger]
     RUN_TIMEOUT: typing.ClassVar[float | None] = None
     RECORD_INPUT: typing.ClassVar[bool] = False
+    INTERACTIVE_STDIO: typing.ClassVar[bool] = False
 
     @staticmethod
     def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
@@ -85,6 +87,25 @@ class CliTurnManager:
 
     async def process_event(self, session: SessionState, payload: dict[str, Any]) -> bool:
         raise NotImplementedError
+
+    async def events(
+        self,
+        process: asyncio.subprocess.Process,
+        cwd: str,
+        prompt: str,
+        model: str | None,
+        effort: str | None,
+        conversation_id: str | None,
+        launch_kind: LaunchKind,
+    ) -> AsyncGenerator[dict[str, Any]]:
+        del cwd, prompt, model, effort, conversation_id, launch_kind
+        assert process.stdout is not None
+        async for line in stream_lines.iter_lines(process.stdout):
+            if (payload := decode_event(line)) is not None:
+                yield payload
+
+    def format_turn_prompt(self, launch_kind: LaunchKind, prompt: str) -> str:
+        return f"{self.system_prompt(launch_kind)}\n\n{prompt}"
 
     def finish_process(self, session: SessionState, returncode: int | None, stderr: str, finalized: bool) -> None:
         """CLI終了時の公開契約を検収する。"""
@@ -217,12 +238,10 @@ class CliTurnManager:
             if repair_result_contract:
                 if not session.result_contract_recovery_pending or not session.result_contract_recovery_consumed:
                     raise RuntimeError("返却形式の回復を予約した保留結果がありません")
-            elif not session.terminal:
-                raise ActionableError(
-                    f"the active {self.NAME} turn has not finished", next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION
-                )
-            if not repair_result_contract:
+            else:
                 await launch_requests.reject_stale_role_reply(session)
+                if not session.terminal:
+                    await self.prepare_active_reply(session)
             previous_result = session.previous_result()
             await self._stop_owned_task(session.session_id)
             await self._start_turn(
@@ -238,6 +257,12 @@ class CliTurnManager:
                 turn_seq=session.turn_seq + 1,
             )
         return {"delivery": "reply_started", "previous_result": previous_result}
+
+    async def prepare_active_reply(self, session: SessionState) -> None:
+        del session
+        raise ActionableError(
+            f"the active {self.NAME} turn has not finished", next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION
+        )
 
     async def interrupt(self, session: SessionState) -> None:
         if session.terminal:
@@ -322,7 +347,7 @@ class CliTurnManager:
         initialized: asyncio.Future[SessionState] = loop.create_future()
         task: asyncio.Task[Any] = asyncio.create_task(
             self._run(
-                f"{self.system_prompt(launch_kind)}\n\n{prompt}",
+                self.format_turn_prompt(launch_kind, prompt),
                 cwd,
                 model,
                 effort,
@@ -403,6 +428,7 @@ class CliTurnManager:
                         *command,
                         cwd=cwd,
                         env=environment,
+                        stdin=asyncio.subprocess.PIPE if self.INTERACTIVE_STDIO else None,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
                     )
@@ -411,14 +437,18 @@ class CliTurnManager:
                     raise session_errors.DelegateBackendError(f"failed to start {self.NAME} ({command[0]}): {exc}") from exc
                 resources.push_async_callback(_terminate, process)
                 assert process.stdout is not None
-                if session is not None:
+                if session is not None and not self.INTERACTIVE_STDIO:
                     await self._attach_session(session, process, turn_seq)
                     if not initialized.done():
                         initialized.set_result(session)
-                async for line in stream_lines.iter_lines(process.stdout):
-                    payload = decode_event(line)
-                    if payload is None:
-                        continue
+                events = self.events(process, cwd, prompt, model, effort, conversation_id, launch_kind)
+                resources.push_async_callback(events.aclose)
+                async for payload in events:
+                    if self.INTERACTIVE_STDIO and session is not None and not initialized.done():
+                        if self.event_session_id(payload) != session.session_id:
+                            raise session_errors.DelegateBackendError(f"{self.NAME} returned an unexpected session_id")
+                        await self._attach_session(session, process, turn_seq)
+                        initialized.set_result(session)
                     if self.event_session_id(payload) is not None and session is None:
                         session = await self._create_session(
                             payload,
@@ -450,6 +480,7 @@ class CliTurnManager:
                                 session.session_id,
                                 {
                                     "type": "agent_toolkit_input",
+                                    "engine": self.ENGINE,
                                     "timestamp": utc_now(),
                                     "session_id": session.session_id,
                                     "prompt": prompt,
@@ -459,7 +490,8 @@ class CliTurnManager:
                                 },
                             )
                             input_recorded = True
-                        await run_file_operation(self._append_event, session.session_id, payload)
+                        event = {"timestamp": utc_now(), **payload} if self.INTERACTIVE_STDIO else payload
+                        await run_file_operation(self._append_event, session.session_id, event)
                         finalized = await self.process_event(session, payload) or finalized
                 stderr_text = await _read_stderr(process)
                 await process.wait()

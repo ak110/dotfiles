@@ -78,7 +78,7 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 端末で `codex_fast_mode` が `auto` の場合、`atk config show` はこのホストでの最後の委譲起動時の速度、時刻、理由、判定の出所を標準エラーに表示する。
 記録がなければその旨を表示する。
 `atk serve` の設定画面は `codex_fast_mode` の設定値だけを表示する。
-自動判定は契約の取得に失敗すると再試行し、同じワークスペースと接続を確認できる短時間に限って直前の成功判定を使う。
+自動判定の再試行と直前の結果の再利用は[Codex fast modeの設計](../development/design-agents-server-start.md#codexの起動速度)を参照。
 `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`の環境変数を設定すると保存値より優先する。
 保存済みのモデル候補は初期値を変えても書き換えない。
 以前の設定キー`usage_auto_allocation`は使われないため、環境変数で指定している場合は解除する。
@@ -129,18 +129,19 @@ orchestrate、対話中のメインと軽量起動は対象外である。
 Claude Codeの[advisor](https://code.claude.com/docs/en/advisor)は、全会話を読む別モデルへの追加相談で、呼び出すたびにそのモデルの使用量が加わる。
 [Ultracode](https://code.claude.com/docs/en/model-config#adjust-effort-level)は動的なワークフローを構成する設定で、effortとは別の機能である。
 追加する場合は、既存の委譲・独立文脈レビューと役割が重ならないか、相談や作業構成にかかる費用を含めて比較する。
-独立した文脈で成果物を確かめるレビューは維持し、advisorやUltracodeの常時有効化を前提にしない。
 
 agent-toolkitには、advisorとは別に、委譲先が自分を起動した委譲元へ助言を求める仕組みがある。
-委譲元が別エンジンのモデルか、同じエンジンで上位のモデルである場合に、委譲先は自力で進められなくなった時点で助言を依頼できる。
-委譲元は委譲先の会話の抜粋（省略時は16,000バイトまで）だけを読んで助言を返すため、会話全体を読むadvisorより追加の使用量が小さく、Codexなどの委譲先でも使える。
-設定は不要で、対象になる組み合わせでは自動で有効になる。
+委譲元は委譲先の会話の抜粋だけを読んで助言を返すため、会話全体を読むadvisorより追加の使用量が小さく、Codexなどの委譲先でも使える。
+設定は不要で、対象になる組み合わせ（[助言の経路の設計](../development/design-delegation.md)を参照）では自動で有効になる。
 
-自由本文で割り当て済みの実装・修正を委譲する場合は、`start(mode=delegate, model_type=execute)` が `execute_model` を使う。
-レーンの実装は所定の `exec` の役割で起動する。
+実装・修正の委譲には `execute_model` を使う（エージェントの起動手順は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)にある）。
 `write_model` の既定値は `agy:gemini-4-neon/medium` で、設定済みの値があればそちらを使う。
-執筆モデルを使うのは、ユーザーが指定した場合に限る。
-執筆モデルを使ってほしいと通常の言葉で伝えればよく、後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
+PR・MR・イシュー・Releaseの日本語本文を作成・編集するときは、下書きを執筆モデルで書き直す。
+READMEや利用ガイドなどで日本語の節を追加するか、節単位以上で改稿するときも同様である。
+タイトルだけの作成・編集、誤字や数語の訂正、表やコード例だけの変更は対象にしない。
+執筆モデルが使えないときは、下書きのまま、既存の文章チェックと文面に応じたレビューへ進む。
+コメントなど対象外の文面では、これまでどおりユーザーが執筆モデルを指定した場合だけ使う。
+後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
 設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)は別の手順である。
 
 `atk config engine-order <名前>`は`write_model`を除く7工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
@@ -192,5 +193,5 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 それ以外の枠はCodexの自動リセットを有効にした場合は先に確認し、resetしなければ使用順の残りの接続先や次のモデル候補を使う。
 利用上限で待つ間は、`agents_server`の委譲先、`atk wi process-loop`、`atk run-skill`が解除後に同じ会話で作業を続け、待機理由と予定時刻を表示する。
 ユーザーが起動したClaude Codeの会話も、agent-toolkitのFunction hooksを有効にしていれば解除後に自動で再開する。
-解除予定が不明な場合は300秒ごとに再確認するため、待機中もClaude Codeを起動したままにする。
+解除予定が不明な場合も定期的に再確認して再開するため、待機中はClaude Codeを起動したままにする。
 [Remote Control](https://code.claude.com/docs/en/remote-control)で接続している間も同じく再開する。

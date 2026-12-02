@@ -8,6 +8,7 @@ import pyfltr_precommit_verification
 import pytest
 from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
+from check_file_lines import MARKDOWN_LIMIT, check_repository
 
 
 @pytest.mark.parametrize("failure", ["missing-file", "git-listing"])
@@ -265,12 +266,9 @@ def test_preflight_rejects_known_pytest_scope_omissions(planned: list[str]) -> N
     assert pyfltr_precommit.main(["--check-argv", json.dumps(planned)]) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="20261201-154124-001: 統合の自動検証がfile-linesとtextlintを実行せず、CIで初めて落ちる",
-)
+@pytest.mark.parametrize(("case", "expected"), [("lines", 1), ("textlint-error", 1), ("textlint-warning", 0), ("empty", 0)])
 def test_lane_integration_verification_runs_file_lines_and_textlint(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, case: str, expected: int
 ) -> None:
     """`atk lane integrate`が本リポジトリの設定から組む統合時の検証argvで、合成候補の静的検査を実行する。
 
@@ -279,10 +277,28 @@ def test_lane_integration_verification_runs_file_lines_and_textlint(
     pyfltr: allow-comment
     """
     repository = _repository(tmp_path)
+    target = "scope.txt"
+    if case == "lines":
+        target = "scope.md"
+        source = repository / target
+        source.write_text("先頭\n\n" + "本文\n" * (MARKDOWN_LIMIT - 12) + "\n末尾\n", encoding="utf-8")
+        commit_all(repository, "行数上限を満たす共通の本文")
     base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
-    # 横断試験を要しない変更にし、統合時の静的検査だけの有無を観測する。  pyfltr: allow-comment
-    (repository / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
-    commit_all(repository, "合成候補")
+    if case != "empty":
+        source = repository / target
+        if case == "lines":
+            common = source.read_text(encoding="utf-8")
+            prefix, suffix = "追記A\n" * 5, "追記B\n" * 5
+            for branch, separate in (("first-lane", prefix + common), ("second-lane", common + suffix)):
+                run_git(repository, "switch", "-c", branch, base)
+                source.write_text(separate, encoding="utf-8")
+                commit_all(repository, branch)
+                assert check_repository(repository) == 0
+            run_git(repository, "merge", "--no-edit", "first-lane")
+            assert source.read_text(encoding="utf-8") == prefix + common + suffix
+        else:
+            source.write_text("変更本文\n", encoding="utf-8")
+            commit_all(repository, "合成候補")
     monkeypatch.chdir(repository)
     monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
     calls: list[list[str]] = []
@@ -291,13 +307,59 @@ def test_lane_integration_verification_runs_file_lines_and_textlint(
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if argv[0] == "pyfltr":
             calls.append(argv[1:])
-            return subprocess.CompletedProcess(argv, 0, "", "")
+            assert kwargs["env"]["DOTFILES_FILE_LINES_ALL"] == "1"
+            status = check_repository(repository) if case == "lines" else expected
+            return subprocess.CompletedProcess(argv, status, "", "")
         return native(argv, check=kwargs.pop("check", False), **kwargs)
 
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
     configured = ["--verification-manages-slot", "--integration-cross-contracts"]
-    assert pyfltr_precommit.main([*configured, base]) == 0
-    assert any("file-lines" in " ".join(call) and "textlint" in " ".join(call) for call in calls), calls
+    assert pyfltr_precommit.main([*configured, base]) == expected
+    assert calls == (
+        [] if case == "empty" else [["run", "--no-fix", "--no-always-targets", "--commands=file-lines,textlint", target]]
+    )
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_integration_checks_digest_and_discovers_top_level_invariants(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stale: bool
+) -> None:
+    repository = _repository(tmp_path)
+    monkeypatch.chdir(repository)
+    skill = repository / ".claude/skills/model/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nverifies: [src/a.py]\n---\n\n# 検証\n", encoding="utf-8")
+    commit_all(repository, "対象を定義した検査")
+    pyfltr_precommit_verification.verification_sync.update(skill)
+    commit_all(repository, "対応する検査の記録")
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
+    root_test = "new_invariant_test.py"
+    toolkit_test = "agent-toolkit/other_invariant_test.py"
+    nested_test = "src/nested_invariant_test.py"
+    for name in (root_test, toolkit_test, nested_test):
+        path = repository / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("def test_invariant():\n    assert False\n", encoding="utf-8")
+    if stale:
+        (repository / "src/a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repository, "新しい横断試験を追加")
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    native = subprocess.run
+    tests: list[str] = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        if argv[0] == "pyfltr":
+            if "--commands=pytest" in argv:
+                tests.extend(value for value in argv if value.endswith("_test.py"))
+                return subprocess.CompletedProcess(argv, 7)
+            return subprocess.CompletedProcess(argv, 0)
+        return native(argv, check=kwargs.pop("check", False), **kwargs)
+
+    monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == (1 if stale else 7)
+    assert tests == ([] if stale else [toolkit_test, root_test])
+    if stale:
+        assert "verification-sync:" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("scope", ["none", "incomplete", "covering", "scan-incomplete", "scan-covering"])
@@ -333,6 +395,8 @@ def test_integration_cross_contracts_does_not_use_history_without_evidence(
 
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if argv[0] == "pyfltr":
+            if "--commands=file-lines,textlint" in argv:
+                return subprocess.CompletedProcess(argv, 0)
             calls.append(argv[1:])
             return subprocess.CompletedProcess(argv, 7)
         return native(argv, check=kwargs.pop("check", False), **kwargs)
@@ -410,6 +474,8 @@ def test_integration_runs_override_type_check_even_without_cross_test(
 
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if argv[0] == "pyfltr":
+            if "--commands=file-lines,textlint" in argv:
+                return subprocess.CompletedProcess(argv, 0)
             pyfltr_calls.append(argv)
             return subprocess.CompletedProcess(argv, 7)
         return native(argv, check=kwargs.pop("check", False), **kwargs)
@@ -460,6 +526,8 @@ def test_new_integration_run_requires_success_of_each_required_command(
 
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
         if argv[0] == "pyfltr":
+            if "--commands=file-lines,textlint" in argv:
+                return subprocess.CompletedProcess(argv, 0)
             executed.append(argv)
             records = [
                 {
@@ -512,7 +580,83 @@ def test_integration_keeps_only_commands_without_coverage(
     monkeypatch.setattr(pyfltr_precommit_verification, "_integration_record_run", record_run)
     monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", coverage)
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *_args: 0)
     assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(path)]) == 9
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_integration_runs_the_ci_import_command_once_without_path_filters(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: bool
+) -> None:
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            "pyproject.toml": """[tool.pyfltr.custom-commands.check-script-imports]
+path = "uv"
+args = ["run", "--no-project", "--script", "scripts/check_script_imports.py"]
+""",
+            "docs.md": "before\n",
+        },
+        commit_message="基点",
+    )
+    base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+    (root / "docs.md").write_text("after\n", encoding="utf-8")
+    commit_all(root, "文書だけ変更した合成候補")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    calls: list[list[str]] = []
+
+    def execute(
+        argv: list[str], cwd: pathlib.Path, timeout: float, *, verification: bool, capture_inputs: bool
+    ) -> tuple[dict[str, str], int, None]:
+        assert cwd == root and timeout > 0 and verification and not capture_inputs
+        calls.append(argv)
+        return {"record_path": "/record.json"}, int(failure), None
+
+    def static_check(*_args: object) -> int:
+        calls.append(["static"])
+        return 0
+
+    monkeypatch.setattr(pyfltr_precommit_verification.run_command, "execute", execute)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", static_check)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", lambda *_args: 0)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == int(failure)
+    assert calls == [
+        ["uv", "run", "--no-project", "--script", "scripts/check_script_imports.py"],
+        *([] if failure else [["static"]]),
+    ]
+
+
+def test_complete_integration_evidence_requires_the_same_base_and_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base, other = "a" * 40, "b" * 40
+    proof = tmp_path / "proof.json"
+    command = [
+        "uv",
+        "run",
+        "--frozen",
+        "python",
+        "scripts/pyfltr_precommit.py",
+        "--verification-manages-slot",
+        "--integration-cross-contracts",
+        base,
+    ]
+    proof.write_text(json.dumps({"argv": command}), encoding="utf-8")
+    checked = []
+
+    def check(path, argv, root):
+        assert (path, argv, root) == (proof, command, tmp_path)
+        checked.append(path)
+        return {"wrapper_exit_code": 0} if len(checked) == 1 else None
+
+    monkeypatch.setattr(pyfltr_precommit_verification.run_command, "reusable_success", check)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_integration_config_unchanged", lambda _: True)
+    accept = pyfltr_precommit_verification._complete_integration_evidence
+    assert accept(tmp_path, other, [proof]) is None
+    assert not checked
+    assert accept(tmp_path, base, [proof]) == proof
+    assert accept(tmp_path, base, [proof]) is None
 
 
 @pytest.mark.parametrize("configuration", ["same", "changed", "unknown"])
@@ -595,6 +739,7 @@ def test_followup_keeps_new_cross_test_and_reuses_only_type_evidence(
 
     monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", archive)
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *_args: 0)
     proof = tmp_path / "record.json"
     assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(proof)]) == 9
     assert used == [{"ty": {"proxy_helper.py"}}]
@@ -617,9 +762,10 @@ def test_verify_run_requires_reader_even_when_changed_document_is_not_an_argumen
     base = commit_all(repository, "init")
     (repository / "docs/spec.txt").write_text("後", encoding="utf-8")
     commit_all(repository, "本文を変更")
-    argv = ["run", "--no-always-targets", "--commands=pytest", reader if include_reader else "other_test.py"]
+    review = {**pyfltr_precommit.consumer_tests(repository, [], base=base), "decisions": []}
+    argv = ["run", "--no-always-targets", "--commands=pytest", "docs/spec.txt", reader if include_reader else "other_test.py"]
     _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv)
-    result = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base)
+    result = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base, review=review)
     if include_reader:
         assert result.run_id == "01RUN"
     else:

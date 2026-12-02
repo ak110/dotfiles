@@ -144,7 +144,9 @@ def test_compact_original_read_to_same_session_resume(tmp_path, monkeypatch, cap
     )
     assert compact.returncode == 0
     context = json.loads(compact.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert "目的: 作業を完了する" in context
+    assert work_contract.short_notice(contract) in context
+    assert "目的: 作業を完了する" not in context
+    assert contract.read_text(encoding="utf-8") == "目的: 作業を完了する\n"
     body = _prepare_from_notice(context, tmp_path / "manual", capsys).read_text(encoding="utf-8")
     assert all(f"- ユーザー: 【返答の記録なし】{prompt}\n" in body for prompt in instructions)
     # 自然文の採否はエージェントの責務であり、この試験では判定済みの契約を消費側へ渡す。

@@ -65,12 +65,13 @@ async def _delivered(
 async def test_role_launch_delivers_contract_and_declared_document(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """通常の委譲の役割には、全体作業契約と役割が宣言した手順書の全文が届く。"""
     _prepare_exec_review_plan(tmp_path)
     prompt = await _delivered(monkeypatch, tmp_path, "exec-review")
     declared = set(_declared_documents("exec-review"))
     assert declared
-    assert startup_documents.delivered_versions(prompt).keys() == {tmp_path / "work-contract.md", *declared}
+    assert not startup_documents.delivered_versions(prompt)
+    assert f"全体作業契約: {tmp_path / 'work-contract.md'}" in prompt
+    assert _body(tmp_path / "work-contract.md") not in prompt
     _assert_only_declared_bodies(prompt, declared)
 
 
@@ -122,7 +123,8 @@ async def test_revised_document_is_delivered_on_next_launch(monkeypatch: pytest.
     second = await _delivered(monkeypatch, tmp_path, str(role), {"対象": "値"})
     assert "改訂前の手順。" in first and "改訂前の手順。" not in second
     assert "改訂後の手順。" in second
-    assert startup_documents.delivered_versions(first)[playbook] != startup_documents.delivered_versions(second)[playbook]
+    assert playbook not in startup_documents.delivered_versions(first)
+    assert playbook not in startup_documents.delivered_versions(second)
 
 
 @pytest.mark.asyncio

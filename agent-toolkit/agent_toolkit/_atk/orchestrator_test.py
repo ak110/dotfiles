@@ -8,8 +8,38 @@ import types
 
 import pytest
 
-from agent_toolkit._atk import orchestrator
+from agent_toolkit._atk import claude_connection, orchestrator
 from agent_toolkit._common import claude_usage_limit, codex_usage_limit, mcp_environment
+
+
+@pytest.mark.parametrize("claude_first", [False, True])
+def test_no_claude_connection_still_probes_configured_codex(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, claude_first: bool
+) -> None:
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *args, **kwargs: claude_connection.Candidates((), ("subscription: 認証がありません",), role="orchestrator"),
+    )
+    attempts: list[str] = []
+
+    def probe(engine: str, *_args: object, **_kwargs: object) -> None:
+        attempts.append(engine)
+
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    claude = ("claude", "opus", "medium")
+    codex = ("codex", "gpt-6.2-sol", "medium")
+    diagnostics: list[str] = []
+    context = orchestrator.ProbeContext("test", "OK", notify=lambda message, _next: diagnostics.append(message))
+    ordered = [claude, codex] if claude_first else [codex, claude]
+
+    assert orchestrator.select_available(ordered, {}, tmp_path, context) == codex
+    assert attempts == ["codex"]
+    assert any("subscription: 認証がありません" in message for message in diagnostics)
+
+    with pytest.raises(orchestrator.NoAvailableCandidateError, match="Claude接続候補がありません"):
+        orchestrator.select_available([claude], {}, tmp_path, context)
+    assert attempts == ["codex"]
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])

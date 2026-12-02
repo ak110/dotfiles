@@ -16,6 +16,56 @@ _PLUGIN = "agent-" + "toolkit"
 _MISSING_REFERENCE = f"{_PLUGIN}/agent_toolkit/_atk/wi.py"
 
 
+def test_integration_compares_changed_wait_reader_with_unchanged_peer(tmp_path: pathlib.Path) -> None:
+    status = f"{_PLUGIN}/agent_toolkit/_atk/status_resources.py"
+    progress = f"{_PLUGIN}/agent_toolkit/_hooks/progress_self_check.py"
+    root = init_repository(
+        tmp_path / "repo", files={status: "x = 1\n", progress: "x = 2\n", "unrelated.py": "x = 3\n"}, commit_message="init"
+    )
+    assert verification_targets.duplicate_scope(root, [status]) == ([status], sorted([status, progress]))
+
+
+@pytest.mark.parametrize(
+    ("leftover", "delete_provider"),
+    [
+        ("from pkg import provider\n\ndef execute():\n    return provider.read()\n", False),
+        ("def execute():\n    import pkg.provider\n", True),
+    ],
+)
+def test_integration_selects_leftover_import_and_its_runtime_test(
+    tmp_path: pathlib.Path, leftover: str, delete_provider: bool
+) -> None:
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            "pkg/__init__.py": "",
+            "pkg/provider.py": "def read():\n    return 1\n",
+            "pkg/caller.py": leftover,
+            "pkg/caller_test.py": "from pkg.caller import execute\n\ndef test_execute():\n    assert execute() == 1\n",
+            "unrelated.py": "from pathlib import Path\n\ndef execute():\n    return Path('other').read()\n",
+        },
+        commit_message="init",
+    )
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    provider = root / "pkg/provider.py"
+    if delete_provider:
+        provider.unlink()
+    else:
+        provider.write_text("def other():\n    return 1\n", encoding="utf-8")
+    scope, _ = verification_targets.integration_scope(root, base)
+    assert {"path": "pkg/caller.py", "reason": "removed-import"} in scope.type_checks
+    assert {"test": "pkg/caller_test.py", "reason": "removed-import"} in scope.tests
+    assert not any(row["path"] == "unrelated.py" for row in scope.type_checks)
+    if delete_provider:
+        return
+    (root / "pkg/caller.py").write_text(
+        "from pkg.provider import other\n\ndef execute():\n    return other()\n", encoding="utf-8"
+    )
+    scope, _ = verification_targets.integration_scope(root, base)
+    assert {"path": "pkg/caller.py", "reason": "removed-import"} in scope.type_checks
+    assert {"test": "pkg/caller_test.py", "reason": "removed-import"} in scope.tests
+
+
 def test_direct_and_named_consumers(tmp_path: pathlib.Path) -> None:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     for name, body in {
@@ -493,7 +543,8 @@ def test_removed_non_reference_target_does_not_require_reference_check(tmp_path:
 
 
 @pytest.mark.parametrize("include", [False, True])
-def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathlib.Path, include: bool) -> None:
+@pytest.mark.parametrize("compared", [False, True])
+def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathlib.Path, include: bool, compared: bool) -> None:
     root = init_repository(
         tmp_path / "repo",
         files={
@@ -502,7 +553,9 @@ def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathl
         },
         commit_message="init",
     )
-    snapshot = consumer_tests(root, ["helper.py"])
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() if compared else None
+    (root / "helper.py").write_text("VALUE = 2\n", encoding="utf-8")
+    snapshot = consumer_tests(root, ["helper.py"], base=base)
     assert [(row["test"], row["required"]) for row in snapshot["candidates"]] == [
         ("agent_toolkit_reference_invariant_test.py", False)
     ]
@@ -515,7 +568,7 @@ def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathl
         }
     ]
     review = {**snapshot, "decisions": decisions}
-    with_check = consumer_tests(root, ["helper.py", "agent_toolkit_reference_invariant_test.py"])
+    with_check = consumer_tests(root, ["helper.py", "agent_toolkit_reference_invariant_test.py"], base=base)
     assert with_check["candidates"] == snapshot["candidates"]
     assert required_tests(snapshot, review) == (["agent_toolkit_reference_invariant_test.py"] if include else [])
     assert required_tests(with_check, review) == ["agent_toolkit_reference_invariant_test.py"]
@@ -543,8 +596,8 @@ def test_static_read_is_required_from_git_diff_not_argv(
     (root / path).write_text("changed", encoding="utf-8")
     expected = [{"test": reader, "reason": "direct-file-read:docs/spec.txt"}]
     with_source = consumer_tests(root, [path], base=base)
-    assert with_source["cross_contracts"] == consumer_tests(root, [], base=base)["cross_contracts"] == expected
-    assert required_tests(consumer_tests(root, [], base=base)) == [reader]
+    without_sources = consumer_tests(root, [], base=base)
+    assert with_source == without_sources and with_source["cross_contracts"] == expected
     assert {(candidate["test"], candidate["required"]) for candidate in with_source["candidates"]} == {
         (reader, False),
         (mention, False),
@@ -560,11 +613,45 @@ def test_static_read_is_required_from_git_diff_not_argv(
     evidence = tmp_path / "consumer-review.json"
     evidence.write_text(json.dumps(review), encoding="utf-8")
     monkeypatch.chdir(root)
-    for target, options in ((path, ["--consumer-review", str(evidence)]), (mention, [])):
+    options = ["--consumer-review", str(evidence)]
+    with pytest.raises(SystemExit, match="2"):
+        precommit_main(["--check-argv", "[]", "--against", base, "--consumer-review", "missing.json"])
+    assert "--consumer-tests --against <同じ比較元の完全OID>" in capsys.readouterr().err
+    for target in (path, mention):
         argv = ["run", "--commands=pytest", target]
         assert precommit_main(["--check-argv", json.dumps(argv), "--against", base, *options]) == 1
         assert reader in capsys.readouterr().err
-    assert precommit_main(["--check-argv", json.dumps(["run", "--commands=pytest", reader]), "--against", base]) == 0
+    assert precommit_main(["--check-argv", json.dumps(["run", "--commands=pytest", reader]), "--against", base, *options]) == 0
+    commit_all(root, "候補を変更")
+    assert precommit_main(["--check-argv", json.dumps(["run", "--commands=pytest", reader]), "--against", base, *options]) == 1
+    diagnostic = capsys.readouterr().err
+    assert "一致しない" in diagnostic
+    assert "--consumer-tests --against <同じ比較元の完全OID>" in diagnostic
+
+
+def test_comparison_keeps_only_the_referenced_same_name_document(tmp_path: pathlib.Path) -> None:
+    source = "first/SKILL.md"
+    actual = "first_reader_test.py"
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            source: "前",
+            "other/SKILL.md": "不変",
+            actual: "from pathlib import Path\ndef test_read():\n    assert (Path('first') / 'SKILL.md').read_text()\n",
+            "other_reader_test.py": (
+                "from pathlib import Path\ndef test_read():\n    assert Path('other/SKILL.md').read_text()\n"
+            ),
+            "name_only_test.py": "REFERENCE = 'SKILL.md'\n",
+        },
+    )
+    base = commit_all(root, "基点")
+    (root / source).write_text("後", encoding="utf-8")
+    without_targets = consumer_tests(root, [], base=base)
+    with_targets = consumer_tests(root, [source, actual, "other/SKILL.md"], base=base)
+    assert with_targets == without_targets
+    assert without_targets["sources"] == [source]
+    assert {(row["source"], row["test"]) for row in without_targets["candidates"]} == {(source, actual)}
+    assert actual in required_tests(without_targets)
 
 
 def test_entry_length_check_is_required_when_only_entry_changes(
@@ -609,14 +696,29 @@ def test_fixed_sibling_and_literal_reads_are_required(
     base = commit_all(root, "init")
     (root / "spec.txt").write_text("後", encoding="utf-8")
     readers = ["literal_test.py", "open_test.py", "sibling_test.py"]
-    assert required_tests(consumer_tests(root, [], base=base)) == readers
+    snapshot = consumer_tests(root, [], base=base)
+    review = {
+        **snapshot,
+        "decisions": [
+            {"source": "spec.txt", "test": name, "include": False, "reason": reason}
+            for name, reason in (
+                ("other_test.py", "違うパスを明示して読む"),
+                ("moved_test.py", "移動後の異なる作業ディレクトリから読む"),
+                ("mention_test.py", "ファイル名への言及だけで読み取りはない"),
+            )
+        ],
+    }
+    assert required_tests(snapshot, review) == readers
     assert sorted(row["test"] for row in verification_targets.cross_scope(root, base).tests) == readers
+    evidence = tmp_path / "review.json"
+    evidence.write_text(json.dumps(review), encoding="utf-8")
+    options = ["--against", base, "--consumer-review", str(evidence)]
     monkeypatch.chdir(root)
     argv = ["run", "--commands=pytest", readers[0]]
-    assert precommit_main(["--check-argv", json.dumps(argv), "--against", base]) == 1
+    assert precommit_main(["--check-argv", json.dumps(argv), *options]) == 1
     diagnostic = capsys.readouterr().err
     assert all(reader in diagnostic for reader in readers[1:])
-    assert precommit_main(["--check-argv", json.dumps(argv + readers[1:]), "--against", base]) == 0
+    assert precommit_main(["--check-argv", json.dumps(argv + readers[1:]), *options]) == 0
 
 
 def test_inherited_override_is_required_through_export_alias(

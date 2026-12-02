@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 import pathlib
@@ -41,7 +42,12 @@ from agent_toolkit._agents_server.state import (
     SessionResumeState,
     SessionState,
 )
-from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS, START_MODE_EXAMPLES, START_MODE_INPUTS
+from agent_toolkit._agents_server.tool_descriptions import (
+    HANDOFF_MODEL_INPUTS,
+    START_MODE_EXAMPLES,
+    START_MODE_INPUTS,
+    WRITE_USE_POLICY,
+)
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import (
@@ -49,7 +55,6 @@ from agent_toolkit._common import (
     delegated_session,
     runtime_environment,
     session_registry,
-    startup_documents,
     task_documents,
 )
 from agent_toolkit._common.markdown_headings import parse_headings, without_literal_blocks
@@ -470,11 +475,11 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
                 f"工程と候補を確認し、`start`の`handoff_from`へ`{session.session_id}`を、"
                 + phase_input
                 + (
-                    "。`write`は今回の執筆をユーザーが指示した場合だけ選ぶ"
+                    f"。{WRITE_USE_POLICY}"
                     if current == "write"
-                    else "。今回だけの上書きは、ユーザーが指定した場合にmodel_override=user_instructionを渡す"
+                    else "。今回だけの上書きは、ユーザーが指定した場合にmodel_override=user_instructionを渡す。"
                 )
-                + "。後任へ未配送の指示を渡す"
+                + "後任へ未配送の指示を渡す"
             ),
         )
 
@@ -692,25 +697,28 @@ def whole_contract_reference(
     whole_contract_path: str | None = None,
     launcher_session_id: str | None = None,
 ) -> str:
-    """解決済みの全体契約の参照と本文を、担当の判断が始まる前に同じ起動本文へ届ける。"""
     path = _resolve_whole_contract(whole_contract_path, launcher_session_id)
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise ActionableError(
+            f"全体作業契約の版を確認できない: {path}: {error}。委譲先は起動していない。",
+            next_action=_WHOLE_CONTRACT_REISSUE,
+        ) from error
     body = (
         f"{delegated_session.WHOLE_CONTRACT_LINE_PREFIX}{path}\n"
-        "直後の要素に全体作業契約の本文がある。同じ版を取り直さず、割当が全体の要求を満たす範囲と、維持する成果・検収に使う証拠を確かめる。"
+        f"{delegated_session.WHOLE_CONTRACT_DIGEST_PREFIX}{digest}\n"
+        "着手前にRead（他のホストではその読み取り手段）で原本を全文読み、割当の位置付け、守る成果、検収の証拠を確かめる。"
         "全体記録の更新は委譲元が所有する。"
     )
-    return (
-        auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
-        + "\n\n"
-        + startup_documents.render([path])
-    )
+    return auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
 
 
 def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:
     record_line = f"引き継ぎ記録先: {path}（新規）\n" if path is not None else ""
     return auto_message(
         record_line + "継続なら既存の引き継ぎ記録を読む。原本から戻せない再開情報がなければファイルを作らない。"
-        f"{root / 'skills/work-contract/SKILL.md'}「引き継ぎ記録」に従う。",
+        f"{root / 'skills/work-contract/references/continuing-work.md'}「引き継ぎ記録」に従う。",
         source="agents-server",
         kind="work-contract",
     )

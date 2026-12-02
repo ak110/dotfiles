@@ -13,6 +13,13 @@ _OID = r"[0-9a-f]{40}"
 _LOCAL_FIX = re.compile(rf"受理した完成条件: (\S+) 完成条件([^\s:]+) @ ({_OID}) — (.+)")
 
 
+def _originals(original_paths: list[pathlib.Path]) -> tuple[dict[str, pathlib.Path], dict[str, str]]:
+    paths = {path.name: path for path in original_paths}
+    if len(paths) != len(original_paths):
+        raise ValueError("同じWI名の原本を複数指定できない")
+    return paths, {name: path.read_text(encoding="utf-8") for name, path in paths.items()}
+
+
 def _scope_names(path: pathlib.Path) -> list[str]:
     names = path.read_text(encoding="utf-8").splitlines()
     if not names or any(not name.strip() for name in names):
@@ -154,8 +161,14 @@ def _validate_scopes(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="実行レビューの原文要求の判定を検証する")
-    parser.add_argument("result", type=pathlib.Path, metavar="PATH", help="正式な実行レビュー返却の保存ファイル")
-    parser.add_argument("originals", type=pathlib.Path, metavar="PATH", nargs="+", help="今回確認するAWIの保存本文")
+    parser.add_argument(
+        "paths",
+        type=pathlib.Path,
+        metavar="PATH",
+        nargs="+",
+        help="正式な実行レビュー返却、次いで今回確認するAWIの保存本文。雛形を出す場合はAWI本文だけ。",
+    )
+    parser.add_argument("--emit-template", action="store_true", help="条件表の順で未記入の完成条件判定を出力する。")
     parser.add_argument(
         "--scope",
         nargs=2,
@@ -172,6 +185,13 @@ def main() -> int:
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
     )
     args = parser.parse_args()
+    if args.emit_template:
+        if args.scope or args.review_head or args.local_fix or args.adoption_head or args.pending_observation:
+            parser.error("--emit-templateは--review-contractとAWI本文だけを使う")
+        return _emit_template(args.paths, args.review_contract)
+    if len(args.paths) < 2:
+        parser.error("通常の検査は実行レビュー返却と1件以上のAWI本文を指定する")
+    report, *original_paths = args.paths
     if args.review_contract and not args.review_head or args.scope and not args.review_contract:
         parser.error("--review-contractの検査には--review-head、--scopeの検査にはその両方を指定する")
     if args.review_head and not re.fullmatch(_OID, args.review_head):
@@ -184,11 +204,8 @@ def main() -> int:
         if not re.fullmatch(_OID, args.adoption_head) or args.adoption_head == args.review_head:
             parser.error("--adoption-headには初回のレビューHEADと異なる完全OIDを指定する")
     try:
-        paths = {path.name: path for path in args.originals}
-        if len(paths) != len(args.originals):
-            raise ValueError("同じWI名の原本を複数指定できない")
-        originals = {name: path.read_text(encoding="utf-8") for name, path in paths.items()}
-        result = args.result.read_text(encoding="utf-8")
+        paths, originals = _originals(original_paths)
+        result = report.read_text(encoding="utf-8")
         review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
         if args.review_head:
             versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
@@ -210,7 +227,7 @@ def main() -> int:
                     name, expected, result, corrected.get(name, set()), pending_observation=args.pending_observation
                 )
         if args.scope:
-            _validate_scopes(result, args.result.resolve().parent, args.scope)
+            _validate_scopes(result, report.resolve().parent, args.scope)
     except (ValueError, OSError) as error:
         print(f"原文要求の判定を受理できない: {error}", file=sys.stderr)
         return 1
@@ -219,6 +236,22 @@ def main() -> int:
         print("指定のレビューHEADの条件別判定がそろっている")
     if args.scope:
         print("固定した元の対象と実物に対応する対象識別子がそろっている")
+    return 0
+
+
+def _emit_template(original_paths: list[pathlib.Path], contract: pathlib.Path | None) -> int:
+    try:
+        if contract is None:
+            raise ValueError("--emit-templateには--review-contractを指定する")
+        paths, originals = _originals(original_paths)
+        table = contract.read_text(encoding="utf-8")
+        conditions = _condition_ids(table, originals, paths, list(originals))
+        for name, number, kind, _, _ in review_contract.condition_rows(table):
+            if kind in {"主要完成状態", "補足条件"} and number in conditions.get(name, ()):
+                print(f"{name} 完成条件{number}: 未達 — 根拠: 未記入")
+    except (ValueError, OSError) as error:
+        print(f"完成条件の雛形を出せない: {error}", file=sys.stderr)
+        return 1
     return 0
 
 

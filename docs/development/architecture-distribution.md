@@ -37,12 +37,21 @@ Codex向け`agents_server`は`cwd`をplugin rootに固定し、Claude Code向け
 | 単体インストーラー | Gitマーケットプレイス`ak110/dotfiles` | 双方のプラグイン、共有`agents_server` MCP、`atk`、旧版が配置した規範の削除 |
 | dotfiles `post_apply` | ローカル生成物 | 単体導入の対象に加え、Codex向け`AGENTS.md`（個人用の規範の埋め込み）と共有リンク、OpenCode向けスキルと入口の案内 |
 
+## スキルの廃止と移設
+
+11月19日の構成変更では、内部用の`wi-standards`と`user-confirmation-and-report`を廃止し、内容を責務の合うスキルへ移した。
+`refine-prompt`と`review-external-writes`は当時、入口`atk-mode`の手順書へ移した。
+11月30日の更新では両スキルを再び独立させた。
+`add-awi-by-user`・`review-session`・`export-session`などの作業も、この更新から入口で名指しする形と同名のスキルを直接起動する形を使える。
+
 ## OpenCodeの対話ホストへの導入
 
 `pytools/_internal/install_opencode_toolkit.py`は、OpenCode CLI導入後のfullモードの後処理として動く。
 `skills/agent-toolkit-<名前>/`と`skills/agent-basics-<名前>/`へスキル本体と付属資源をコピーする。
 独自スキルは保持し、専用の所有markerがある配布先だけで更新・廃止した資源を同期する。
 `agent-toolkit.md`には`atk-auto`境界の内側に、作業の前と会話の圧縮の後に`agent-toolkit-atk-mode`のスキルを読む案内と、plugin rootとスキル名の対応だけを置き、規範の本文は載せない。
+既存設定の`instructions`へは専用の`agent-toolkit.md`だけを追加し、OpenCodeはフックを登録しないため、この案内が入口の起動を求める。
+例えば`agent-toolkit-atk-mode`を`skill`ツールで読める。
 グローバル`AGENTS.md`とClaude互換規範の読み込み順位、既存のprovider・permission・mcpなどの値を保持する。
 この導入はMCP登録、TS hook移植と単体インストーラーの対象追加を含まない。
 ホストが定める検出と読込の契約は[skills](https://opencode.ai/docs/skills/)と[rules](https://opencode.ai/docs/rules/)にある。
