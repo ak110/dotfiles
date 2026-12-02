@@ -90,15 +90,20 @@ def manual_slot(now: datetime.datetime) -> datetime.date:
     return latest_scheduled_slot(now) or latest_slot(now)
 
 
+def _encode_slot_id(work: str, day: datetime.date, *, utc: bool = False) -> str:
+    prefix = "u" if utc else ""
+    return work + "@" + prefix + day.isoformat()
+
+
 def slot_id(work: str, slot: datetime.date) -> str:
     if work not in WORKS:
         raise ValueError(f"週次の作業ではない: {work}")
     if isinstance(slot, datetime.datetime):
         local = slot.astimezone()
         if local.weekday() == SLOT_WEEKDAY and local.time() == SLOT_TIME:
-            return f"{work}@{local.date().isoformat()}"
-        return f"{work}@u{slot.astimezone(datetime.UTC).date().isoformat()}"
-    return f"{work}@{slot.isoformat()}"
+            return _encode_slot_id(work, local.date())
+        return _encode_slot_id(work, slot.astimezone(datetime.UTC).date(), utc=True)
+    return _encode_slot_id(work, slot)
 
 
 def parse_slot_id(value: str) -> tuple[str, datetime.date]:
@@ -221,9 +226,9 @@ def completed_slot(work: str, slot: datetime.date) -> str | None:
         # 旧日曜の境界をUTCの日付へそろえ、1日が隣接する旧枠の両方に入らないようにする。  # pyfltr: allow-comment
         first, end = _legacy_utc_day(slot), _legacy_utc_day(slot + _WEEK)
         dates = (first + datetime.timedelta(days=offset) for offset in range((end - first).days))
-        return _completed(work, (identifier, *(f"{work}@u{date.isoformat()}" for date in dates)))
+        return _completed(work, (identifier, *(_encode_slot_id(work, date, utc=True) for date in dates)))
     utc_date = slot.astimezone(datetime.UTC).date()
     legacy = slot_id(work, _legacy_slot_for_utc_day(utc_date))
     # アカウントの時差変更で同じ回の観測日時がUTCの日付をまたいでも、同じ回を再実行しない。  # pyfltr: allow-comment
-    adjusted = tuple(f"{work}@u{(utc_date + datetime.timedelta(days=days)).isoformat()}" for days in (-1, 0, 1))
+    adjusted = tuple(_encode_slot_id(work, utc_date + datetime.timedelta(days=days), utc=True) for days in (-1, 0, 1))
     return _completed(work, (identifier, legacy, *adjusted))

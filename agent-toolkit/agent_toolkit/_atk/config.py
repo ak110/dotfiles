@@ -216,7 +216,7 @@ def _stage_model_candidate_warnings(key: str, value: str) -> list[tuple[str, str
                 action = (
                     error.next_action
                     if isinstance(error, _next_action.ActionableError)
-                    else f"このホストで{engine}のCLIと認証を確認して一覧を再取得する"
+                    else f"このホストで{engine}のCLIと認証を確認して一覧を再取得してください"
                 )
                 warnings.append((f"このホストの{engine}の一覧を取得できず、候補を確かめていません。理由: {reason}", action))
         catalog = catalogs.get(engine)
