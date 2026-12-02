@@ -14,7 +14,7 @@ const antigravityRefreshScope = document.getElementById("usage-antigravity-refre
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
 const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 1});
 let antigravityPending = false;
-let antigravityObservedAt;
+let antigravityData;
 const providerNames = {claude: "Claude", codex: "Codex"};
 const providers = Object.keys(providerNames);
 let pending = false;
@@ -87,21 +87,26 @@ function usageProgress(title, fraction, stale, warned) {
   return progress;
 }
 
-function observationMark(description) {
-  const hint = element("span", "", "metric-observation-mark");
-  hint.tabIndex = 0;
-  hint.setAttribute("role", "img");
-  hint.setAttribute("aria-label", description);
-  hint.title = description;
+function observationMark(id, description, warning = true) {
+  const hint = element("details", "", "metric-observation-mark");
+  const toggle = element("summary", "", "metric-observation-toggle");
+  toggle.id = `${id}-observation`;
+  if (warning) toggle.dataset.warning = "";
+  toggle.title = description;
   const namespace = "http://www.w3.org/2000/svg";
   const icon = document.createElementNS(namespace, "svg");
   icon.classList.add("app-icon");
   icon.setAttribute("aria-hidden", "true");
   const use = document.createElementNS(namespace, "use");
-  use.setAttribute("href", "#icon-alert-triangle");
+  use.setAttribute("href", warning ? "#icon-alert-triangle" : "#icon-chevron-down");
   icon.append(use);
-  hint.append(icon);
+  toggle.append(icon, element("span", warning ? "観測の注意" : "観測の詳細", "visually-hidden"));
+  hint.append(toggle, element("p", description, "metric-observation-detail"));
   return hint;
+}
+
+function observationTime(seconds) {
+  return `観測時刻: ${Number.isFinite(seconds) ? displayTimeFromSeconds(seconds) : "不明"}`;
 }
 
 function quota(window, now, id, prediction, refreshFailed) {
@@ -120,18 +125,20 @@ function quota(window, now, id, prediction, refreshFailed) {
   const observed = window.usage_observed_at ?? window.observed_at;
   const older = Number.isFinite(observed) && now - observed >= 3600;
   const stale = measured && (older || refreshFailed || observed !== window.observed_at || !Number.isFinite(observed));
-  const reading = element("p", "", "metric-reading");
+  const reading = element("div", "", "metric-reading");
   if (measured) {
     reading.append(element("span", `使用率 ${fraction}%`, stale ? "metric-snapshot-value" : "metric-value"));
     if (stale) {
       row.dataset.stale = "";
-      const source = Number.isFinite(observed) ?
-        `前回の使用率の観測: ${displayTimeFromSeconds(observed)}${older ? "（1時間以上前）" : ""}` : "使用率の観測時刻は不明";
-      reading.append(observationMark(source));
+      const reason = refreshFailed ? "最新の使用率を取得できません。" :
+        older ? "使用率の観測は1時間以上前です。" :
+          observed !== window.observed_at ? "使用率は前回の観測の値です。" : "使用率がいつの値かを確認できません。";
+      reading.append(observationMark(id, `${reason}${observationTime(observed)}`));
     }
   } else {
     reading.append(element("span", "使用率不明", "metric-unavailable"));
-    if (expired) reading.append(observationMark("前回の観測はリセット前"));
+    const reason = expired ? "前回の観測はリセット前です。" : "使用率の値を取得できません。";
+    reading.append(observationMark(id, `${reason}${observationTime(observed)}`));
   }
   row.append(reading);
   const bar = element("div", "", "metric-track");
@@ -367,9 +374,16 @@ function render(payload, reportFailure = false) {
   let focusTarget;
   if (view.contains(active) && active.id) {
     focusTarget = [...body.querySelectorAll("[id]")].find(node => node.id === active.id);
+    if (!focusTarget && active.classList.contains("metric-observation-toggle")) {
+      focusTarget = body.querySelector(`[id="${active.id.replace(/-observation$/, "")}"]`);
+    }
   }
   if (!focusTarget && view.contains(active) && active.tagName === "A") {
     focusTarget = [...body.querySelectorAll("a")].find(link => link.href === active.href);
+  }
+  const openObservations = new Set([...view.querySelectorAll(".metric-observation-mark[open] summary")].map(node => node.id));
+  for (const summary of body.querySelectorAll(".metric-observation-toggle")) {
+    if (openObservations.has(summary.id)) summary.parentElement.open = true;
   }
   for (const child of [...view.children]) {
     if (child !== antigravity) child.remove();
@@ -453,50 +467,14 @@ async function updateAntigravity(force) {
     antigravityLoading.hidden = false;
     antigravityRefreshScope.textContent = "再取得の対象: Claude、Codex";
     antigravityRefreshScope.hidden = false;
-    antigravityStatus.textContent = `前回の観測: ${displayTimeFromSeconds(antigravityObservedAt)}`;
+    antigravityStatus.textContent = `前回の観測: ${displayTimeFromSeconds(antigravityData?.observed_at)}`;
   }
   try {
     const result = await request("/api/usage/antigravity", {force});
-    const now = Date.now() / 1000;
-    const groups = new Map();
-    for (const window of result.windows) {
-      if (!groups.has(window.group)) groups.set(window.group, []);
-      groups.get(window.group).push(window);
-    }
-    const content = document.createDocumentFragment();
-    const isWeekly = window => /^(?:Weekly Remaining|Weekly Limit Remaining)$/.test(window.name);
-    for (const [name, windows] of groups) {
-      const group = element("section");
-      group.setAttribute("role", "group");
-      group.setAttribute("aria-label", name);
-      group.append(element("h4", name));
-      for (const window of windows.slice().sort((left, right) => Number(isWeekly(right)) - Number(isWeekly(left)))) {
-        const row = element("article", "", "list-row metric-row");
-        const title = isWeekly(window) ? "週" : window.name;
-        row.append(element("h5", title));
-        const showRemaining = Number.isFinite(window.remaining_fraction) &&
-          (!Number.isFinite(window.resets_at) || window.resets_at > now);
-        if (showRemaining) {
-          const reading = element("p", `使用率 ${percent.format(1 - window.remaining_fraction)}`,
-            result.stale ? "metric-snapshot-value" : "metric-value");
-          const bar = element("div", "", "metric-track");
-          bar.append(usageProgress(`${name}・${title}`, 100 * (1 - window.remaining_fraction), result.stale, false));
-          row.append(reading, bar);
-        } else {
-          row.append(element("p", "使用率不明", "metric-unavailable"));
-        }
-        const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
-        values(row, [[expired ? "前回のリセット予定" : "次回リセット", resetTime(window.resets_at, now)]]);
-        group.append(row);
-      }
-      content.append(group);
-    }
-    antigravityObservedAt = result.observed_at;
-    antigravityWindows.replaceChildren(content);
-    antigravity.hidden = !groups.size;
-    setAntigravityObservation(result.stale);
+    renderAntigravity(result, result.stale);
+    antigravityData = result;
   } catch {
-    if (!antigravity.hidden) setAntigravityObservation(true);
+    if (antigravityData) renderAntigravity(antigravityData, true);
   } finally {
     antigravityPending = false;
     antigravityLoading.hidden = true;
@@ -505,13 +483,51 @@ async function updateAntigravity(force) {
   }
 }
 
-function setAntigravityObservation(stale) {
-  const observationTime = displayTimeFromSeconds(antigravityObservedAt);
-  const heading = document.getElementById("usage-antigravity-heading");
-  heading.title = `取得時刻: ${observationTime}`;
-  const reason = stale ? `前回の観測: ${observationTime}。最新の利用枠を取得できません。` : "";
-  antigravityStatus.textContent = reason;
-  antigravityObservation.replaceChildren(...(reason ? [observationMark(reason)] : []));
+function renderAntigravity(result, stale) {
+  const now = Date.now() / 1000;
+  const groups = new Map();
+  for (const window of result.windows) {
+    if (!groups.has(window.group)) groups.set(window.group, []);
+    groups.get(window.group).push(window);
+  }
+  const content = document.createDocumentFragment();
+  const isWeekly = window => /^(?:Weekly Remaining|Weekly Limit Remaining)$/.test(window.name);
+  for (const [name, windows] of groups) {
+    const group = element("section");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", name);
+    group.append(element("h4", name));
+    for (const window of windows.slice().sort((left, right) => Number(isWeekly(right)) - Number(isWeekly(left)))) {
+      const row = element("article", "", "list-row metric-row");
+      const title = isWeekly(window) ? "週" : window.name;
+      row.append(element("h5", title));
+      const showRemaining = Number.isFinite(window.remaining_fraction) &&
+        (!Number.isFinite(window.resets_at) || window.resets_at > now);
+      if (showRemaining) {
+        if (stale) row.dataset.stale = "";
+        const reading = element("p", `${stale ? "前回の" : ""}使用率 ${percent.format(1 - window.remaining_fraction)}`,
+          stale ? "metric-snapshot-value" : "metric-value");
+        const bar = element("div", "", "metric-track");
+        bar.append(usageProgress(`${name}・${title}`, 100 * (1 - window.remaining_fraction), stale, false));
+        row.append(reading, bar);
+      } else {
+        row.append(element("p", "使用率不明", "metric-unavailable"));
+      }
+      const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
+      values(row, [[expired ? "前回のリセット予定" : "次回リセット", resetTime(window.resets_at, now)]]);
+      group.append(row);
+    }
+    content.append(group);
+  }
+  antigravityWindows.replaceChildren(content);
+  antigravity.hidden = !groups.size;
+  const reason = stale ? "最新の利用枠を取得できません。" : "";
+  antigravityStatus.textContent = reason ? `前回の観測。${reason}${observationTime(result.observed_at)}` : "";
+  const mark = observationMark("usage-antigravity-heading", reason + observationTime(result.observed_at), stale);
+  mark.open = antigravityObservation.firstElementChild?.open ?? false;
+  const keepFocus = antigravityObservation.contains(document.activeElement);
+  antigravityObservation.replaceChildren(mark);
+  if (keepFocus) mark.firstElementChild.focus({preventScroll: true});
 }
 
 function updateProviders(force) {
