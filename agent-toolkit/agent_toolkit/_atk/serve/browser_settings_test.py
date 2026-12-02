@@ -113,6 +113,8 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     port = page.locator('[data-setting="serve_port"]')
     await playwright.async_api.expect(port.get_by_label("ローカル")).to_be_hidden()
     await _open_setting(port)
+    await playwright.async_api.expect(port.get_by_label("ローカル")).to_have_attribute("inputmode", "numeric")
+    await playwright.async_api.expect(port.get_by_text(re.compile("1[～〜]65535"))).to_have_count(0)
     source = port.get_by_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）", exact=False)
     await playwright.async_api.expect(source).to_be_visible()
     await port.get_by_label("ローカル").fill("65536")
@@ -260,13 +262,16 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="今")).to_have_count(0)
     assert not config_settings.load_config()
     await engine_order.get_by_role("button", name="適用").click()
-    await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("保存しました。")
+    await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("claude-primary を保存しました。")
     assert all(
         config_settings.load_config()[name] == value
         for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
     )
     await playwright.async_api.expect(engine_order.locator("td.engine-order-changed")).to_have_count(0)
     await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="適用後", exact=True)).to_be_visible()
+    await order.select_option("codex-balanced")
+    await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="適用後（未適用）")).to_be_visible()
+    await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("claude-primary を保存しました。")
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -71,7 +71,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly).to_contain_text("観測残量・使用率とも不明")
+        await expect(weekly).to_contain_text("使用率不明")
         await expect(weekly).to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
@@ -118,10 +118,9 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
         await expect(page.get_by_text(label, exact=True)).to_have_count(0)
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
     await page.get_by_role("button", name="再取得").click()
-    await expect(inventory).to_have_count(0)
+    await expect(inventory.locator("dd")).to_have_text("未取得")
     await expect(balance).to_have_count(0)
-    missing = page.get_by_text("未取得: 在庫", exact=False)
-    await expect(missing).not_to_contain_text("クレジット残高")
+    await expect(page.get_by_text("期限は取得できません。")).to_have_count(0)
 
 
 @pytest.mark.cpu_limit(0.75, reason="更新操作で複数モデルとClaudeの各状態を実ブラウザーで照合する。CI実測は0.509秒。")
@@ -249,7 +248,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
     reason="実Chromium・HTTPでのナビゲーションを測る。共有ブラウザーの準備と終了は全体上限だけに計上する",
     call_limit=0.65,
 )
-async def test_settings_link_opens_the_local_usage_screen(
+async def test_main_navigation_opens_local_usage_without_duplicate_settings_link(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     config_settings.save_config({"remote_hosts": '["fixture-remote"]'})
@@ -267,7 +266,8 @@ async def test_settings_link_opens_the_local_usage_screen(
     settings = page.locator("#screen-settings")
     await expect(settings).not_to_contain_text("fixture-remote-window")
     navigation_started = time.monotonic()
-    await settings.get_by_role("link", name="利用枠の使用率とリセット権を見る").click()
+    await expect(settings.get_by_role("link", name="利用枠の使用率とリセット権を見る")).to_have_count(0)
+    await settings.get_by_role("navigation", name="画面").get_by_role("link", name="利用枠", exact=True).click()
     usage = page.locator("#screen-usage")
     await expect(usage.get_by_role("checkbox", name="手動リセットを推奨する")).to_be_enabled()
     await expect(usage).not_to_contain_text("fixture-remote-window")

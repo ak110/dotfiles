@@ -327,30 +327,16 @@ async def test_agent_activity_records_drive_root_states(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_agent_filter_abandons_old_failure(screen_harness: _ScreenHarness) -> None:
+async def test_agent_screen_always_excludes_terminated_without_result(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    first = asyncio.Event()
-    release = asyncio.Event()
-
-    async def serve_list(route: playwright.async_api.Route) -> None:
-        if "terminated=0" in route.request.url:
-            first.set()
-            await release.wait()
-            await route.fulfill(status=503)
-        else:
-            await route.fulfill(json={"roots": []})
-
-    await page.route("**/api/agents/list?*", serve_list)
-    try:
+    async with page.expect_request("**/api/agents/list?*") as observed:
         await page.goto(screen_harness.base_url + "/agents")
-        await asyncio.wait_for(first.wait(), 5)
-        async with page.expect_response(lambda response: "terminated=1" in response.url):
-            await page.locator("#agents-terminated").check()
-        await playwright.async_api.expect(page.locator("#agents-overview")).to_be_hidden()
-        await playwright.async_api.expect(page.locator("#agents-hosts")).to_contain_text("稼働中の会話・委譲先はありません。")
-        await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
-    finally:
-        release.set()
+    assert "terminated=0" in (await observed.value).url
+    screen = page.locator("#screen-agents")
+    expect = playwright.async_api.expect
+    await expect(screen.get_by_role("checkbox")).to_have_count(0)
+    await expect(screen.get_by_role("heading", name="確認が必要なホスト")).to_have_count(0)
+    await expect(screen.get_by_role("heading", name="ホスト別の稼働状況")).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -380,7 +366,16 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     await expect(panel.get_by_text("一覧は未取得です。")).to_be_visible()
     await expect(banner).not_to_contain_text("前回取得")
 
-    roots = [{"id": "fixture-root", "status": "running", "engine": "codex", "children": []}]
+    roots = [
+        {
+            "id": "fixture-root",
+            "name": "検証担当",
+            "status": "running",
+            "engine": "codex",
+            "record": {"engine": "codex", "id": "fixture-root"},
+            "children": [],
+        }
+    ]
     await banner.get_by_role("button", name="再取得").click()
     row = panel.locator('[data-agent-id="fixture-root"]')
     await expect(row).to_contain_text("稼働中")
@@ -388,7 +383,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     content = page.locator("#agents-app")
     await expect(content).to_be_focused(timeout=1000)
     await page.keyboard.press("Tab")
-    assert await content.evaluate("el => el.contains(document.activeElement)")
+    await expect(row.get_by_role("link", name="検証担当")).to_be_focused()
 
     roots = None
     await page.clock.fast_forward(2100)

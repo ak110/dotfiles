@@ -1,4 +1,4 @@
-import {BASE_PATH, formatDisplayTime} from "./common.js";
+import {formatDisplayTime} from "./common.js";
 
 // 旧版のSSH先ホストが返す撤去済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
@@ -45,7 +45,6 @@ function reflection(key, item, data) {
   if (data.listen?.[key] && data.listen[key][1] !== "atk config") return "起動時の指定を外して再起動した後";
   if (key === "remote_hosts") return "保存後。計画・セッションは次回起動時";
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
-  if (key === "dotfiles_mode") return "次のdotfiles更新時";
   return null;
 }
 
@@ -372,7 +371,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function updateDetails(record, key, item) {
     const lines = [];
-    if (item.format) lines.push(`形式: ${item.format}`);
+    if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
     if (item.default !== undefined) lines.push(`初期値: ${item.default || "未指定"}`);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
@@ -743,8 +742,10 @@ export function createSettingsView({content, navigation, actions}) {
       engineOrderChanges = element("div", "", "settings-comparison-scroll");
       const output = element("p", "", "settings-row-result");
       output.setAttribute("role", "status");
-      engineOrderApply = button("適用", () =>
-        actions.run("", {action: "engine-order", engine_order: engineOrderSelect.value}, output));
+      engineOrderApply = button("適用", () => {
+        const name = engineOrderSelect.value;
+        return actions.run("", {action: "engine-order", engine_order: name}, output, `${name} を保存しました。`);
+      });
       field.append(label, engineOrderSelect, engineOrderApply);
       item.append(field, engineOrderChanges, output);
       engineOrderBlock.append(item);
@@ -857,12 +858,6 @@ export function createSettingsView({content, navigation, actions}) {
     for (const [host, block] of temporaries) if (!state.names.includes(host)) {
       block.remove();
       temporaries.delete(host);
-    }
-    if (!sections.get("usage").querySelector("[data-usage-link]")) {
-      const usageLink = element("a", "利用枠の使用率とリセット権を見る");
-      usageLink.href = BASE_PATH + "/usage";
-      usageLink.dataset.usageLink = "";
-      sections.get("usage").append(usageLink);
     }
     actions.changed();
   }

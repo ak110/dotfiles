@@ -414,14 +414,12 @@
     <main id="agents-app" tabindex="-1" aria-labelledby="agents-heading">
       <div class="workspace">
         <h2 id="agents-heading" class="visually-hidden">エージェント</h2>
-        <section class="monitor-overview" aria-labelledby="agents-overview-heading">
-          <h3 id="agents-overview-heading" class="section-heading">確認が必要なホスト</h3>
-          <p id="agents-overview" class="secondary-text" role="status"></p>
+        <section class="monitor-overview" aria-label="ホストの注意">
+          <p id="agents-overview" class="visually-hidden" role="status"></p>
           <ul id="agents-attention" class="monitor-links" hidden></ul>
         </section>
         <div class="monitor-list-heading">
           <h3 class="section-heading">ホスト別の稼働状況</h3>
-          <label class="display-option"><input id="agents-terminated" type="checkbox">結果のない終了済みの委譲先も表示</label>
         </div>
         <p id="agents-error" role="status" hidden></p>
         <div id="agents-hosts"></div>
@@ -577,9 +575,10 @@
           <section id="usage-antigravity" class="metric-section" aria-labelledby="usage-antigravity-heading" hidden>
             <header class="metric-provider">
               <h3 id="usage-antigravity-heading" class="section-heading">Antigravity</h3>
+              <span id="usage-antigravity-observation"></span>
               <progress id="usage-antigravity-loading" class="monitor-progress" aria-label="Antigravityを再取得中" hidden></progress>
             </header>
-            <p id="usage-antigravity-status" class="secondary-text" role="status"></p>
+            <p id="usage-antigravity-status" class="visually-hidden" role="status"></p>
             <div id="usage-antigravity-windows"></div>
           </section>
         </div>
