@@ -19,7 +19,7 @@ async def test_runtime_warning_displays_versions_and_can_recheck(
 ) -> None:
     app = _browser_app(tmp_path, tmp_path)
     serve_app.register_version_routes(app, tmp_path, "a" * 40)
-    mismatch = {"service": "atk serve", "status": "mismatch", "detail": "稼働バージョン: " + "a" * 40}
+    mismatch = {"service": "atk serve", "status": "mismatch", "detail": "稼働バージョン: 2.310.1.100"}
     pending = {"service": "agents_server", "status": "mismatch", "detail": "公開バージョン: 2.310.2（世代 f9785bcc94d3）"}
     warnings = [mismatch, pending]
 

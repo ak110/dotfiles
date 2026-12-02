@@ -702,7 +702,7 @@ def whole_contract_reference(
     return (
         auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
         + "\n\n"
-        + startup_documents.render([path])
+        + startup_documents.render([path], track_changes=True)
     )
 
 
