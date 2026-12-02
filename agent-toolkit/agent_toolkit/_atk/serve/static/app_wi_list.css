@@ -148,7 +148,7 @@
   margin: 0;
   padding: var(--space-1);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
+  border-radius: calc(var(--radius-small) + var(--space-1));
   background: var(--color-background);
 }
 #screen-wi .wi-display-mode label {
@@ -301,7 +301,9 @@
   min-width: 8rem;
   color: var(--color-secondary-text);
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
+#screen-wi #entry-count { font-variant-numeric: tabular-nums; }
 #screen-wi .loading-state::before,
 #screen-plans .loading-state::before {
   display: inline-block;
