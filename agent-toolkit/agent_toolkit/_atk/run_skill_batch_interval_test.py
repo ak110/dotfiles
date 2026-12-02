@@ -12,7 +12,7 @@ import filelock
 import pytest
 
 from agent_toolkit import atk, hook
-from agent_toolkit._atk import run_script, run_skill, run_skill_batch, weekly_command, weekly_schedule
+from agent_toolkit._atk import run_script, run_skill, run_skill_batch, weekly_account, weekly_schedule
 from agent_toolkit._atk.wi import add
 from agent_toolkit._common import (
     diagnostic_process,
@@ -32,7 +32,7 @@ def observed_week(monkeypatch):
     monkeypatch.setattr(
         weekly_schedule, "latest_scheduled_slot", lambda now: weekly_schedule.slot_start(weekly_schedule.latest_slot(now))
     )
-    monkeypatch.setattr(weekly_command, "confirm_current_account", lambda: True)
+    monkeypatch.setattr(weekly_account, "confirm_current_account", lambda: True)
 
 
 @pytest.fixture

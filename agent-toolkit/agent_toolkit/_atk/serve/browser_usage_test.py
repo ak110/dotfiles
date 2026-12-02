@@ -179,17 +179,20 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     browser_rows = await rows.evaluate_all(
         """rows => rows.map(row => {
             const provider = row.closest(".metric-section").querySelector(".metric-provider h3").textContent;
-            const name = row.querySelector("h4").textContent;
-            const remaining = row.querySelector(":scope > p > span.secondary-text").textContent.split("観測残量 ")[1];
+            const name = row.querySelector("h5").getAttribute("aria-label");
+            const used = row.querySelector("progress").value;
             const recovery = row.querySelector("dd").textContent.split("（")[0];
-            return [provider + " · " + name, remaining, recovery];
+            return [provider + " · " + name, used, recovery];
         })"""
     )
-    assert [tuple(row) for row in browser_rows] == cli
+    assert [tuple(row) for row in browser_rows] == [
+        (name, 100 - float(remaining.rstrip("%")), recovery) for name, remaining, recovery in cli
+    ]
+    await playwright.async_api.expect(rows.first).not_to_contain_text("観測残量")
     codex_recovery = page.locator("#usage-codex-recovery").locator("..")
     inventory = codex_recovery.locator("dt").filter(has_text=re.compile(r"^在庫$")).locator("..").locator("dd")
     if count is None:
-        await playwright.async_api.expect(codex_recovery.get_by_text(re.compile(r"未取得: .*在庫"))).to_be_visible()
+        await playwright.async_api.expect(inventory).to_have_text("未取得")
         assert "Codex リセット権 在庫: 未取得" in report
     else:
         await playwright.async_api.expect(inventory).to_have_text(f"{count}回")
@@ -198,12 +201,18 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     codex_report = next(line for line in report.splitlines() if line.startswith("Codex · 5時間"))
     assert ("前回の使用率の観測" in codex_report) is (failure_context == "current")
     assert ("枠の観測=" in codex_report) is (failure_context != "current")
-    codex = rows.nth(1)
+    codex = rows.filter(has=page.get_by_role("heading", name="5時間 · 第1枠", exact=True))
     name = "5時間 · 第1枠の前回の使用率" if failure_context == "current" else "5時間 · 第1枠の使用率"
     await playwright.async_api.expect(codex.get_by_role("progressbar", name=name, exact=True)).to_have_attribute("value", "10")
     previous = re.search(r"前回の使用率の観測=([^\n]+)", report)
     assert previous is not None
-    await playwright.async_api.expect(rows.first.get_by_text(f"前回の使用率の観測: {previous[1]}")).to_be_visible()
+    await playwright.async_api.expect(rows.first.locator("summary[data-warning]")).to_have_attribute(
+        "title", re.compile(re.escape(f"観測時刻: {previous[1]}"))
+    )
+    if failure_context == "current":
+        await playwright.async_api.expect(codex.locator("summary[data-warning]")).to_have_attribute(
+            "title", re.compile(r"最新の使用率を取得できません。観測時刻: ")
+        )
     await playwright.async_api.expect(rows.first.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute(
         "value", "32"
     )
@@ -318,11 +327,26 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
             return Math.abs(needle.left - scale.left - scale.width / 2) < 1 &&
                 label.left >= scale.left && label.right <= scale.right;
         }""")
-        await expect(stale.get_by_text("前回の使用率の観測: 2026-11-27(金) 07:00（1時間以上前）")).to_be_visible()
+        mark = stale.locator("summary[data-warning]")
+        explanation = stale.locator(".metric-observation-detail")
+        await expect(explanation).to_be_hidden()
+        if width < 400:
+            await mark.click()
+        else:
+            await mark.press("Enter")
+        await expect(explanation).to_be_visible()
+        await expect(explanation).to_have_text("使用率の観測は1時間以上前です。観測時刻: 2026-11-27(金) 07:00")
+        await mark.press("Space")
+        await expect(explanation).to_be_hidden()
         await expect(stale.get_by_role("progressbar", name="週 · 全体の前回の使用率")).to_have_attribute("value", "32")
         await expect(expired.get_by_text("前回のリセット予定")).to_be_visible()
-        await expect(expired.get_by_text("使用率不明（前回の観測はリセット前）")).to_be_visible()
-        await expect(unknown.get_by_text("観測残量・使用率とも不明")).to_be_visible()
+        await expect(expired.get_by_text("使用率不明", exact=True)).to_be_visible()
+        await expired.locator("summary[data-warning]").press("Enter")
+        await expect(expired.locator(".metric-observation-detail")).to_have_text(
+            re.compile(r"リセット予定時刻を過ぎています。観測時刻: \d{4}-")
+        )
+        await expired.locator("summary[data-warning]").press("Enter")
+        await expect(unknown.get_by_text("使用率不明", exact=True)).to_be_visible()
         for unavailable in (expired, unknown):
             await expect(unavailable.get_by_role("progressbar")).to_have_count(0)
 
@@ -441,10 +465,10 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await refresh.click()
     await expect(card).to_be_visible()
     await expect(headings).to_have_text(["Claude", "Codex", "Antigravity"])
-    await expect(card.locator(".metric-row h4")).to_have_text("週")
+    await expect(card.locator(".metric-row h5")).to_have_text("週")
     await expect(card.locator(".metric-value")).to_have_text("使用率 60%")
-    await expect(card.get_by_text("観測残量 40%")).to_be_visible()
-    await expect(card.get_by_text(re.compile(r"\d{4}-\d\d-\d\d\(.\) \d\d:\d\d"))).to_have_count(2)
+    await expect(card.get_by_text("観測残量 40%")).to_have_count(0)
+    await expect(card.get_by_text(re.compile(r"\d{4}-\d\d-\d\d\(.\) \d\d:\d\d")).filter(visible=True)).to_have_count(1)
     await expect(card.get_by_text("JST")).to_have_count(0)
     await expect(card.locator(".metric-details dd")).to_contain_text("（")
 
@@ -469,10 +493,20 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await expect(refresh).to_have_accessible_description("")
     await expect(card.get_by_role("status")).to_contain_text("最新の利用枠を取得できません")
     await expect(card.get_by_role("status")).to_contain_text("前回の観測")
-    await expect(card.get_by_text("使用率 60%", exact=True)).to_be_visible()
+    warning = card.locator("summary[data-warning]")
+    await warning.press("Enter")
+    explanation = card.locator(".metric-observation-detail")
+    await expect(explanation).to_be_visible()
+    await expect(explanation).to_have_text(re.compile(r"最新の利用枠を取得できません。観測時刻: \d{4}-"))
+    await expect(card.get_by_text("前回の使用率 60%", exact=True)).to_be_visible()
+    await expect(card.get_by_role("progressbar", name="Gemini Models・週の前回の使用率")).to_be_visible()
     await expect(page.locator("#update-status")).to_be_hidden()
 
     mode = "available"
     await refresh.click()
-    await expect(card.get_by_role("status")).to_contain_text("取得時刻")
+    await expect(card.get_by_role("status")).to_be_empty()
+    await expect(warning).to_have_count(0)
+    await expect(explanation).to_be_visible()
+    await expect(explanation).to_have_text(re.compile(r"^観測時刻: \d{4}-"))
+    await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
     await expect(card.get_by_role("status")).not_to_contain_text("再取得中")

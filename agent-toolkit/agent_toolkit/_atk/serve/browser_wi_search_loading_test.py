@@ -112,7 +112,9 @@ async def test_clear_filters_stays_busy_through_repos_and_entries(browser_harnes
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    await _open_filters(page)
+    await page.get_by_role("radio", name="条件検索", exact=True).check()
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("条件検索")
+    await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
     repos_started = asyncio.Event()
     release_repos = asyncio.Event()
     entries_started = asyncio.Event()

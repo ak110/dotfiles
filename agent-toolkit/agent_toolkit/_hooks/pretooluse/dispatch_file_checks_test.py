@@ -289,9 +289,11 @@ class TestUserFacingTextChecks:
             {"tool_name": "AskUserQuestion", "tool_input": {"questions": []}},
             {
                 "tool_name": "AskUserQuestion",
-                "tool_input": {"questions": [{"question": "質問文", "header": "見出し", "options": "invalid"}]},
+                "tool_input": {
+                    "questions": [{"question": "確認区分: 選好: 対象範囲\n質問文", "header": "見出し", "options": "invalid"}]
+                },
             },
-            _user_facing_payload("question", "確認する対象を選択してください。"),
+            _user_facing_payload("question", "確認区分: 選好: 対象範囲\n確認する対象を選択してください。"),
             {"tool_name": "ExitPlanMode", "tool_input": {"plan": "計画に従って実装する。"}},
         ],
     )

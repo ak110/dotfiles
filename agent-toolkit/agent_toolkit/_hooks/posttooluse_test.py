@@ -10,10 +10,72 @@ import pytest
 from agent_toolkit._agents_server import agents_wait, result_projection, shared_layout, wait_targets
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import state_paths
-from agent_toolkit._common.session_state import update_state
+from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._testing.posttooluse_support import _isolate_conversation, _load_posttooluse_module, _write_root_status
 
 _POSTTOOLUSE_MODULE = _load_posttooluse_module()
+
+
+@pytest.mark.parametrize(
+    ("event", "tools", "response"),
+    [
+        (
+            "PostToolUseFailure",
+            ("mcp__plugin_agent-toolkit_agents_server__start", "mcp__plugin_agent-toolkit_agents_server__show"),
+            {},
+        ),
+        ("PostToolUse", ("mcp__agents_server__start", "mcp__agents_server__show"), {"isError": True}),
+        ("PostToolUse", ("functions.exec", "functions.exec"), {"exit_code": 1}),
+        (
+            "PostToolUse",
+            ("functions.exec", "functions.exec"),
+            [
+                {"type": "input_text", "text": "Script failed\nWall time 0.9 seconds\nOutput:\n"},
+                {"type": "input_text", "text": "Script error:\nテスト用の失敗"},
+            ],
+        ),
+    ],
+)
+def test_stalled_operations_are_reported_before_success_or_user_input(capsys, event, tools, response):
+    def observe(tool, target):
+        payload = {
+            "hook_event_name": event,
+            "session_id": "stalled-tool-session",
+            "tool_name": tool,
+            "tool_input": {"session_id": target},
+            "tool_response": response,
+        }
+        assert _POSTTOOLUSE_MODULE.main(json.dumps(payload)) == 0
+        return capsys.readouterr().out
+
+    assert "実行失敗」が続いた" not in observe(tools[0], "first")
+    shown = observe(tools[1], "second")
+    assert "実行失敗」が続いた" in shown
+    assert "個別の入力" in shown and "共通の依存先" in shown
+    assert "実行失敗」が続いた" not in observe(tools[1], "second")
+    assert not read_state("stalled-tool-session").get("agents_server_sessions")
+
+
+def test_pending_start_does_not_register_session_and_progress_ends_the_streak(capsys):
+    def observe(request, status):
+        payload = {
+            "hook_event_name": "PostToolUse",
+            "session_id": "pending-tool-session",
+            "tool_name": "mcp__agents_server__start_status",
+            "tool_input": {"request_id": request},
+            "tool_response": {"structuredContent": status},
+        }
+        assert _POSTTOOLUSE_MODULE.main(json.dumps(payload)) == 0
+        return capsys.readouterr().out
+
+    request = "request"
+    assert "が続いた" not in observe(request, {"request_status": "pending"})
+    assert not read_state("pending-tool-session").get("agents_server_sessions")
+    assert "が続いた" not in observe("another-request", {"request_status": "pending"})
+    assert "が続いた" not in observe(request, {"request_status": "pending"})
+    assert "が続いた" not in observe(request, {"request_status": "started", "session_id": "child", "status": "running"})
+    assert "が続いた" not in observe(request, {"request_status": "pending"})
+    assert "起動結果を待機中」が続いた" in observe(request, {"request_status": "pending"})
 
 
 def test_list_response_writes_conversation_root_alias(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

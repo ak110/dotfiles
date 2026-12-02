@@ -200,6 +200,7 @@ agent-toolkitの文書は次の語をこの意味で使う。
 - commitする、履歴を書き換える、未commitの差分を破棄する: commit-changes。
   push・公開・CIを扱う: publish-changes
 - コマンドを実行・待機する、一時ファイルを置く、設定領域（`/etc`など）を変更する前に退避する: run-commands
+- エンドユーザー向け日本語文書の節を追加・改稿する: `agent-toolkit:delegate/references/delegation-launch.md`「日本語の文面の書き直し」
 - 外部へ投稿する前: review-external-writes。
   指示文を評価する: refine-prompt
 - Claude Code固有の操作: host-claude-code。

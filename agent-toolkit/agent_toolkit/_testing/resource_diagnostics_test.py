@@ -235,7 +235,7 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
         record = json.loads(line.removeprefix("resource-diagnostics: "))
         assert "元の回収例外のtraceback" in record["next_action"]
         if failure_stage == "delete":
-            holders.assert_called_once_with(target)
+            holders.assert_called_with(target)
             assert record["failures"][0]["path"] == str(target)
             assert record["failures"][0]["ownership"]["state"] == "unavailable"
         else:

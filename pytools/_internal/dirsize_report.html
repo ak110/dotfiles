@@ -16,19 +16,22 @@ button:hover { background: #e7eff3; } button:disabled { cursor: default; color: 
 input[type=checkbox] { width: 24px; min-height: 24px; margin-inline-end: 10px; }
 .path, td:first-child, #candidate-path { overflow-wrap: anywhere; }
 .summary { padding: 20px; background: #e3eef1; border-radius: 6px; }
+#time { overflow-wrap: anywhere; }
 #total { font-size: 1.7rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .controls, .pager { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0; }
 .controls label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-#search { max-width: 100%; } .table-wrap { overflow-x: auto; }
+.controls label[for="search"], #search { min-inline-size: 0; max-inline-size: 100%; }
+.table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; background: white; }
 th, td { padding: 12px; text-align: start; border-bottom: 1px solid #c4ced4; vertical-align: top; }
 th { background: #e9eff2; } td { font-variant-numeric: tabular-nums; }
 td:first-child { min-width: 160px; } .num { white-space: nowrap; }
 #treemap { position: relative; height: 320px; background: #e4eaed; }
-.tile { position: absolute; box-sizing: border-box; border: 1px solid #f5f7f8; overflow: hidden; background: #24647b; color: white; padding: 6px; font-size: 12px; }
+.tile { position: absolute; box-sizing: border-box; border: 1px solid #f5f7f8; overflow: hidden; background: #24647b; color: white; padding: 6px; font-size: 0.875rem; }
 .tile:nth-child(2n) { background: #4a637d; } .tile:nth-child(3n) { background: #306b5b; }
 .skip { position: absolute; top: -60px; } .skip:focus { top: 0; background: white; padding: 12px; }
 #candidate { border: 1px solid #a4b6bf; padding: 16px; background: white; }
+.candidate-intro code { font-size: 0.875rem; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #eaf0f3; padding: 16px; }
 details { margin: 16px 0; } li { overflow-wrap: anywhere; margin-block: 8px; }
 @media (max-width: 500px) { main { padding: 16px; } th, td { padding: 8px; } }
@@ -61,7 +64,7 @@ details { margin: 16px 0; } li { overflow-wrap: anywhere; margin-block: 8px; }
 <div class="table-wrap"><table><thead><tr><th scope="col">パス / 種類</th><th scope="col">サイズ</th><th scope="col">前回比</th><th scope="col">取得状態 / 整理の影響</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pager"><button id="prev" type="button">前のページ</button><span id="page"></span><button id="next" type="button">次のページ</button></div>
 <h2>整理候補とスクリプト</h2>
-<p>uvキャッシュ全体を選んだ場合だけ、<code>uv cache prune</code>のスクリプトを生成できる。
+<p class="candidate-intro">uvキャッシュ全体を選んだ場合だけ、<code>uv cache prune</code>のスクリプトを生成できる。
 未使用キャッシュとuvのキャッシュ内に保存されたPython実行環境を整理する操作で、表示した総容量がそのまま回収される保証はない。
 次回の再取得・環境再作成が必要になる場合があり、オフライン時は再取得できない。</p>
 <div id="candidate"><p id="candidate-reason"></p><label id="candidate-label" hidden><input type="checkbox" id="choose">uvキャッシュルート全体を選択 <span id="candidate-path"></span></label></div>
