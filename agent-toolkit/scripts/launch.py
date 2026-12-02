@@ -106,11 +106,19 @@ def main() -> int:
         if options.persist_claude_env:
             plugin_environment.persist_claude_environment(root, os.environ)
         caller_environment = dict(os.environ)
-        if target == root / _AGENTS_SERVER_TARGET and not options.arguments and not options.prepare:
+        mcp_launch = target == root / _AGENTS_SERVER_TARGET and not options.arguments
+        cli_launch = (
+            target == root / "agent_toolkit" / "atk.py"
+            and len(options.arguments) >= 2
+            and options.arguments[0] == "agents"
+            and options.arguments[1] in {"list", "show", "wait", "start", "send-message", "kill", "stop"}
+            and not {"--help", "-h", "--schema"}.intersection(options.arguments[2:])
+        )
+        if (mcp_launch or cli_launch) and not options.prepare:
             from agent_toolkit._common import service_distribution
 
             try:
-                published_root = service_distribution.process_loop_mcp_launch_root(root, caller_environment, Path.cwd())
+                published_root = service_distribution.process_loop_published_root(root, caller_environment, Path.cwd())
             except (OSError, ValueError) as error:
                 next_action.report(
                     str(error),
@@ -123,11 +131,16 @@ def main() -> int:
                 return 1
             if published_root != root:
                 caller_environment["CLAUDE_PLUGIN_ROOT"] = str(published_root)
-                arguments = [sys.executable, str(published_root / "scripts" / "launch.py"), str(_AGENTS_SERVER_TARGET)]
-                if os.name == "nt":
-                    return _run_agents_server(arguments, caller_environment, record_diagnostics=False)
-                os.execve(sys.executable, arguments, caller_environment)
-                return 1
+                if mcp_launch:
+                    arguments = [sys.executable, str(published_root / "scripts" / "launch.py"), str(_AGENTS_SERVER_TARGET)]
+                    if os.name == "nt":
+                        return _run_agents_server(arguments, caller_environment, record_diagnostics=False)
+                    os.execve(sys.executable, arguments, caller_environment)
+                    return 1
+                root = published_root
+                target = (root / "agent_toolkit" / "atk.py").resolve()
+                if not target.is_relative_to(root) or not target.is_file():
+                    raise OSError("公開済み配布物にCLIの起動対象がありません")
         if target == root / "agent_toolkit" / "atk.py":
             from agent_toolkit._common import commit_hook_environment
 

@@ -90,7 +90,7 @@ def prepare_process_loop_mcp_environment(environment: dict[str, str], cwd: pathl
             environment[PROCESS_LOOP_MCP_ROOT_ENV] = str(selected)
 
 
-def process_loop_mcp_launch_root(root: pathlib.Path, environment: Mapping[str, str], cwd: pathlib.Path) -> pathlib.Path:
+def process_loop_published_root(root: pathlib.Path, environment: Mapping[str, str], cwd: pathlib.Path) -> pathlib.Path:
     actual_session = environment.get("CLAUDE_CODE_SESSION_ID")
     if (
         not actual_session
@@ -102,8 +102,8 @@ def process_loop_mcp_launch_root(root: pathlib.Path, environment: Mapping[str, s
     if approved := _published_mcp_root(root, runtime_environment.CallerContext(environment, cwd)):
         return approved
     raise ActionableError(
-        "統括のMCPを通常の管理領域へ接続できません。公開済みの配布物を確認できませんでした",
-        next_action="通常の管理領域で正式な配布物を準備・反映し、同じ統括の会話でMCPに再接続する",
+        "統括を通常の管理領域へ接続できません。公開済みの配布物を確認できませんでした",
+        next_action="通常の管理領域で正式な配布物を準備・反映し、同じ統括の会話で接続し直す",
     )
 
 

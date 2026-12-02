@@ -42,7 +42,9 @@
 - `AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID`: process-loopがClaude会話の新規起動またはID指定再開時に子セッションへ渡す会話ID。
   hook入力の`session_id`と突き合わせ、環境変数の印を継承した入れ子の別会話を、自律終了、空転防止ガード、計画保存通知、セッション名設定、および観測ログの対象から除外する。
 - `AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT`: 通常のClaude統括を起動する時点で確認した公開済み配布物の絶対パス。
-  MCP起動時にClaudeの実会話IDが統括の会話IDと一致し、通常の管理領域に受付世代がない場合だけ接続候補にする。
+  通常のClaude統括のMCPと `atk agents` の起動は、実会話IDが統括の会話IDと一致する時に通常の管理領域の受付世代を優先する。
+  受付世代がない場合に限り、この配布物を接続候補にする。
+  明示隔離と更新用の起動経路は変えない。
 - `AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION`: 常駐実行がセッション起動時に渡す追加指示の本文。
   `rules_context`が委譲先を除くメインセッション開始時のコンテキストへ配置する。
 - `AGENT_TOOLKIT_SESSION_START_INPUT`: process-loop・run-skillが渡す起動元、スキル、モードと可変入力のJSON。
