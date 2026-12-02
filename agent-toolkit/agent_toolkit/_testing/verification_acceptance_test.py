@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 import watchdog.observers
+from pyfltr.command import execution_slot
 
 from agent_toolkit._atk.lane_test import prepare_lane_verification
 from agent_toolkit._common import atomic_file, process_tree
@@ -180,6 +181,44 @@ def test_two_independent_verifications_run_together_and_third_waits(tmp_path: pa
         for label, process in (("second", second), ("third", third)):
             (tmp_path / f"{label}.release").touch()
             assert process.wait(timeout=10) == 0
+
+
+@pytest.mark.skipif(not hasattr(execution_slot, "RESERVE_SHORT_SLOT_ENV"), reason="短い枠を持つpyfltrが必要")
+@pytest.mark.timeout(45)
+def test_focused_pytest_finishes_while_another_normal_request_waits(tmp_path: pathlib.Path) -> None:
+    environment = {**_environment(tmp_path), "PYFLTR_EXECUTION_SLOTS": "2", "PYFLTR_RESERVE_SHORT_SLOT": "1"}
+    environment.pop("PYTEST_ADDOPTS", None)
+    (tmp_path / "sample_test.py").write_text("def test_sample():\n    pass\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.pytest.ini_options]\n"
+        "addopts=['-p', 'agent_toolkit._testing.pytest_plugin', '-m', 'not browser and not live_agents']\n",
+        encoding="utf-8",
+    )
+    with contextlib.ExitStack() as stack:
+        first = stack.enter_context(_process(_driver("hold", tmp_path, "first"), environment, tmp_path))
+        _wait(tmp_path / "first.ready", first)
+        broad = stack.enter_context(
+            _process(
+                _driver("entry", tmp_path, "broad", "-m", "pytest", "-q", "--slot-short", "sample_test.py"),
+                environment,
+                tmp_path,
+            )
+        )
+        _wait(tmp_path / "broad.waiting", broad)
+        focused = stack.enter_context(
+            _process(
+                _driver("entry", tmp_path, "focused", "-m", "pytest", "-q", "--slot-short", "sample_test.py::test_sample"),
+                environment,
+                tmp_path,
+            )
+        )
+        stdout, stderr = focused.communicate(timeout=20)
+        assert focused.returncode == 0 and "1 passed" in stdout, f"{stdout}\n{stderr}"
+        assert broad.poll() is None and first.poll() is None
+        (tmp_path / "first.release").touch()
+        assert first.wait(timeout=10) == 0
+        stdout, stderr = broad.communicate(timeout=20)
+        assert broad.returncode == 0 and "1 passed" in stdout, f"{stdout}\n{stderr}"
 
 
 def _driver(mode: str, root: pathlib.Path, label: str, *argv: str) -> list[str]:

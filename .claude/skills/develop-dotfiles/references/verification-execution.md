@@ -19,6 +19,31 @@
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
 
+### 開発環境で短い検証を先に進める
+
+総枠2の同じ受付を使い、開始済みの検証は止めない。
+短い検証枠に対応するpyfltrを使う時は、同じ枠へ参加する検証を同じ版と `PYFLTR_RESERVE_SHORT_SLOT=1` にそろえる。
+通常の検証は同時に1件までとなり、もう一方の枠で短い検証を進める。
+短い結果を先に得られる代わりに、通常の検証が続く時は全件の完走が延びることがある。
+旧版や予約を無効にした検証が同じ枠に加わると、空き枠は保証されない。
+
+- 短時間と実測した少数ファイルの静的検査は、実効設定が全体を読まないことを確かめて `pyfltr run --slot-short` を使う。
+- 短時間と実測したpytestのnode IDは、通常マーカーの選択を保った `uv run --frozen pytest -n 0 --slot-short <node ID>` で1つだけ指定する。
+  ファイル全体、並列、ブラウザー、ライブ、未分類は通常の枠を使う。
+- 統合の横断検証は今までどおり通常の検証として扱う。
+  子が枠を管理する場合は統合側で先に取得しない。
+  既存の再利用条件、収集だけのpytest、少数ファイルのcommit前静的検査は変えない。
+
+配布版が未対応の間だけ、検収済みpyfltrのwheelを専用の開発環境に入れて試せる。
+先に作業ツリーごとの専用パスを `UV_PROJECT_ENVIRONMENT` に指定し、`uv sync --frozen` で現行の環境を作る。
+そこへ `uv pip install --python "$UV_PROJECT_ENVIRONMENT/bin/python" --no-deps <wheel>` でpyfltrだけを入れる。
+対象の開発セッションで `UV_NO_SYNC=true` と予約の設定を継承させ、`uv run --frozen pyfltr --version` で版を照合する。
+統合のCLIも同じ開発環境の `uv run --frozen python -m agent_toolkit.atk lane integrate` から起動する。
+配布CLIや常駐プロセスを差し替えず、対象のセッションを閉じれば通常の環境に戻る。
+共有キャッシュを分けて実行上限を増やさない。
+
+### 実行の記録と検証範囲
+
 シェルからの起動は`agent-toolkit:verify-changes/SKILL.md`「統合実行ツール経由の起動」に従う。
 Codexで共有枠を取るpyfltr検証には、枠待ちの結果を回収できるように次の起動形を使う。
 呼出元のmanaged-tempに実行専用のprefixを決め、標準出力・標準エラー・終了コードを別々に残す。
