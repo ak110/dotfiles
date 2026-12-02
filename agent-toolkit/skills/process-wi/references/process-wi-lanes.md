@@ -158,7 +158,7 @@
    `終了しない`項目と延期の対象は採否を確定しない。
    失敗した場合は、同じmanifestとレビュー対象のHEADで、同じ公開操作から未完了の工程を再開する。
 4. 統合前の稼働の判定では、所有セッション、合意済みの`書込担当一覧`、統合を呼ぶ担当の委譲元の連鎖を共通の認可の集合とする。
-   合意済みの担当は`--writer-session`で指定する（`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」）。
+   自動除外されない合意済みの書込担当は`--writer-session`で指定する（`agent-toolkit:process-wi/references/lane-integration-format.md`「公開統合操作」）。
    完了済みのレーンと所属WIの記録は、追加の作業に備えて保つ。
 5. 資源は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」に従い、ターンごとの`SessionEnd`では回収しない。
    未統合、dirty、稼働中、状態不明、途中で失敗した対象は、理由と残る操作を回収対象の外へ保存し、再実行では残りから再開する。

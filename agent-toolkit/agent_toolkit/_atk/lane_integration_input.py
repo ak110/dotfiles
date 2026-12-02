@@ -497,14 +497,11 @@ def assert_integration_tree(
             "REVERT_HEAD",
             "index.lock",
             "HEAD.lock",
-            *(("packed-refs.lock",) if tree == target else ()),
             f"refs/heads/{expected}.lock",
         ):
             if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
                 raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
-        if tree != target:
-            packed_refs_lock = _lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", "packed-refs.lock")
-            _wait_for_packed_refs(pathlib.Path(packed_refs_lock))
+    _wait_for_packed_refs(pathlib.Path(record["common_dir"]) / "packed-refs.lock")
     return worktree
 
 

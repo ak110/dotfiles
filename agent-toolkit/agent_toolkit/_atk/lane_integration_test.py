@@ -903,7 +903,9 @@ def test_integrate_defaults_target_worktree_and_branch_from_record(
     assert (target / "feature.txt").read_text(encoding="utf-8") == "成果"
 
 
-@pytest.mark.parametrize("lock_case", ["released", "persistent", "MERGE_HEAD", "rebase-merge", "index.lock"])
+@pytest.mark.parametrize(
+    "lock_case", ["released", "persistent", "released-late", "persistent-late", "MERGE_HEAD", "rebase-merge", "index.lock"]
+)
 def test_integrate_waits_only_for_shared_packed_refs_lock(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lock_case: str
 ) -> None:
@@ -912,14 +914,26 @@ def test_integrate_waits_only_for_shared_packed_refs_lock(
     worktree = pathlib.Path(record["worktree"])
     head = git_repository.commit_all(worktree, "成果")
     manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
-    lock_name = "packed-refs.lock" if lock_case in {"released", "persistent"} else lock_case
+    behavior, _, timing = lock_case.partition("-") if lock_case.endswith("-late") else (lock_case, "", "")
+    lock_name = "packed-refs.lock" if behavior in {"released", "persistent"} else lock_case
     lock = pathlib.Path(git_repository.git_output(worktree, "rev-parse", "--path-format=absolute", "--git-path", lock_name))
-    lock.touch()
+    initial_target = git_repository.git_output(repo, "rev-parse", "HEAD")
+    if timing == "late":
+        native_git = lane_records.git
+
+        def lock_during_target_check(tree: pathlib.Path, *argv: str) -> str:
+            if tree == repo and argv[-2:] == ("--git-path", "HEAD.lock"):
+                lock.touch()
+            return native_git(tree, *argv)
+
+        monkeypatch.setattr(lane_records, "git", lock_during_target_check)
+    else:
+        lock.touch()
     calls: list[float] = []
 
     def sleep(secs: float) -> None:
         calls.append(secs)
-        if lock_case == "released":
+        if behavior == "released":
             lock.unlink()
 
     monkeypatch.setattr(
@@ -928,12 +942,13 @@ def test_integrate_waits_only_for_shared_packed_refs_lock(
         SimpleNamespace(monotonic=lambda: sum(calls), time=lambda: lock.stat().st_mtime + 5.0, sleep=sleep),
     )
     code, integrated, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
-    if lock_case == "released":
+    if behavior == "released":
         assert code == 0 and integrated["phase"] == "finalized", stderr
         assert calls == [lane_integration_input._PACKED_REFS_POLL_SECONDS]
     else:
         assert code == 2 and lock.exists(), stderr
-        if lock_case == "persistent":
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == initial_target
+        if behavior == "persistent":
             assert str(lock) in stderr and "待機 2.00秒" in stderr and "更新から 5.00秒" in stderr
         else:
             assert not calls and f"Gitの中断状態がある: {worktree}: {lock_name}" in stderr
