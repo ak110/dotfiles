@@ -2,6 +2,7 @@
 
 import pathlib
 import subprocess
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -108,7 +109,7 @@ def test_dry_run_saves_warning_at_its_position_without_moving_terminal_output(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     argv = _add_argv(tmp_path, [_draft("警告を保存", None)])
-    target = add_cli
+    target: ModuleType = add_cli
     if operation == "edit":
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         path = _write_awi_file(notes, "draft.md", body=AGENT_AWI_BODY)
