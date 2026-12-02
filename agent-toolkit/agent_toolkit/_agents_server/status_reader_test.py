@@ -17,10 +17,9 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
-    status_reader,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 
 _ROOT = "root-session"

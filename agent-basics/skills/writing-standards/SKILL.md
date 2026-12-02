@@ -59,7 +59,7 @@ description: >
 - 文の口調を書き換える処置を選ぶ時（口語表現の警告、textlintのAI文体の指摘を含む）は、`agent-basics:writing-standards/references/tone-examples.md` の例を読む。
 - プログラムの出力メッセージ（エラー、警告、ログ、CLIの出力やヘルプ、hookなどがエージェントへ渡す通知）を新設・変更・レビューする時は、`agent-basics:writing-standards/references/program-messages.md` を読む。
   受信側が次の判断に使う内容と書き方がそこにあるため。
-- 成果物、報告、回答、委譲の依頼文へ事実の主張を書く時と、その裏付けを調べる時は、`agent-basics:writing-standards/references/investigation.md` を読む。
+- 成果物、報告、回答、委譲の依頼文へ事実の主張を書く時、その裏付けを調べる時、記録やデータを集計・分析に使う時は、`agent-basics:writing-standards/references/investigation.md` を読む。
   実行・測定・検証の結果を報告・判定する時（エージェントCLIや共有状態を扱うツールを検証で起動する時、性能を測る時を含む）も同じである。
   根拠と主張の一致、調査の進め方、測定の条件がそこにあるため。
 - 観測で前提が崩れて次の確認を選ぶ時、経験を保存・再利用する時、観測に基づいてエージェント向け文書の技術的な条文を新設・改訂する時も、`agent-basics:writing-standards/references/investigation.md` を読む。

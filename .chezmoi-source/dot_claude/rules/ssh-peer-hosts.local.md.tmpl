@@ -23,6 +23,9 @@
 {{ if eq $peer "stheno" }}
 - 読み取りは `ssh stheno` で行う。
   既定シェルはcmd.exeで、UACにより昇格している。
+  PowerShellで読み取る時は、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated stheno <PowerShellスクリプトのファイル>` を使う。
+  `-Command "…"` では、PowerShellに届く前にcmd.exeが引用符を解釈し、`%…%` を環境変数として展開する。
+  `-EncodedCommand` の命令の先頭で `$ProgressPreference='SilentlyContinue'` を設定すると、進捗表示が標準エラーにCLIXMLで出るのを防げる。
 - `update-dotfiles`、`codex`、`claude`、`uv`、ファイルの作成など状態を書く操作は、`ssh-unelevated stheno <PowerShellスクリプトのファイル>` で非昇格の権限で行う。
   ユーザーがsthenoにログオンしていることが前提で、スクリプトのファイル名を省くと標準入力を使う。
   昇格したセッションで作ったファイルは、普段の非昇格のプロセスから読めなくなる。
