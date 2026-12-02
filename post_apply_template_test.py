@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -394,6 +395,7 @@ def _split_runs(marker: re.Pattern[str], text: str) -> list[tuple[str, str, str,
         (True, 0, False, False, False, False, False),
         (False, 17, True, False, False, False, False),
         (False, 0, False, True, False, False, False),
+        (False, 0, False, "catalog", False, False, False),
         (False, 17, False, False, True, False, False),
         (False, 17, False, False, False, True, False),
         (True, 0, False, False, False, False, True),
@@ -405,16 +407,11 @@ def test_windows_python_bootstrap_process_ownership(
     blocked: bool,
     upgrade_exit: int,
     preview: bool,
-    inventory_error: bool,
+    inventory_error: bool | Literal["catalog"],
     missing: bool,
     report_failure: bool,
     up_to_date: bool,
 ) -> None:
-    """Windowsは実Job、POSIXは段APIのProcess代用を使い、停止・更新・復帰か見送りを実行する。
-
-    再起動できないプロセスが使用中でも、最新のpatch版が導入済みなら見送りを失敗にしない。
-    keyは同じpatch版の新しいビルドを区別しないため、使用中でなければ導入済みの版によらず更新する。
-    """
     log = tmp_path / "calls"
     fake_uv = tmp_path / ("uv.exe" if os.name == "nt" else "uv")
     tool_python = tmp_path / "tools/pytools/Scripts/python.exe"
@@ -433,14 +430,14 @@ def test_windows_python_bootstrap_process_ownership(
         AGENT_TOOLKIT_PROCESS_LOOP_SESSION="0",
         PREVIEW_PATH="C:\\uv\\python\\cpython-3.15.0a7\\python.exe" if preview else "",
         FIND_EXIT="2" if missing else "0",
-        CIM_FAIL="1" if inventory_error else "0",
+        CIM_FAIL="1" if inventory_error is True else "0",
         BOOTSTRAP_IS_WINDOWS="1" if os.name == "nt" else "0",
         BOOTSTRAP_SCRIPT=str(REPO_ROOT / "libexec/update_bootstrap.ps1"),
         BOOTSTRAP_UV=str(fake_uv),
         BOOTSTRAP_BINARY=str(fake_uv),
         UPDATE_DOTFILES_BOOTSTRAP_REPORT=str(tmp_path / "state/agent-toolkit/update-bootstrap-11-22.json"),
         PYTHON_BASE="C:\\appdata\\uv\\python",
-        PYTHON_DOWNLOADS='[{"key":"cpython-3.15.3-windows-x86_64-none"}]',
+        PYTHON_DOWNLOADS="[]" if inventory_error == "catalog" else '[{"key":"cpython-3.15.3-windows-x86_64-none"}]',
         PYTHON_INSTALLED=(
             '[{"key":"cpython-3.15.3-windows-x86_64-none"},{"key":"cpython-3.15.2-windows-x86_64-none"}]'
             if up_to_date
@@ -468,7 +465,7 @@ public class Program {
         if (args.Length < 2) return 0;
         if (args[0] == "python" && args[1] == "install") {
             Console.Error.WriteLine("Python 3.15 is already on the latest supported patch release");
-            File.AppendAllText(log, "upgrade\\n");
+            File.AppendAllText(log, "install:" + String.Join(" ", args, 2, args.Length - 2) + "\\n");
             return int.Parse(Environment.GetEnvironmentVariable("UPGRADE_EXIT"));
         }
         if (args[0] == "tool" && args[1] == "dir") Console.WriteLine(Environment.GetEnvironmentVariable("TOOL_BASE"));
@@ -507,7 +504,7 @@ public class Program {
             'if [[ "$1 $2" == "self update" ]]; then echo "info: Checking for updates..."; exit 0; fi\n'
             'if [[ "$1 $2" == "python install" ]]; then '
             'echo "Python 3.15 is already on the latest supported patch release" >&2; '
-            'printf "upgrade\\n" >> "$BOOTSTRAP_LOG"; exit "$UPGRADE_EXIT"; fi\n'
+            'printf "install:%s\\n" "${*:3}" >> "$BOOTSTRAP_LOG"; exit "$UPGRADE_EXIT"; fi\n'
             'if [[ "$1 $2" == "tool dir" ]]; then printf "%s\\n" "$TOOL_BASE"; fi\n'
             'if [[ "$1 $2" == "python dir" ]]; then printf "%s\\n" "$PYTHON_BASE"; fi\n'
             'if [[ "$1 $2" == "python list" ]]; then\n'
@@ -612,7 +609,8 @@ public class Program {
         assert recovered_state == "-"
     elif inventory_error:
         assert not log.exists()
-        assert "inventory unavailable" in result.stderr
+        expected = "管理Python 3.15の導入版を特定できない" if inventory_error == "catalog" else "inventory unavailable"
+        assert expected in result.stderr
     elif not missing:
-        assert log.read_text(encoding="utf-8").splitlines() == ["upgrade", "restart"]
+        assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3", "restart"]
         assert ("pre-release" in result.stderr) is preview
