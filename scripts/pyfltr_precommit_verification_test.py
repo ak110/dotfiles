@@ -584,6 +584,81 @@ def test_integration_keeps_only_commands_without_coverage(
     assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(path)]) == 9
 
 
+@pytest.mark.parametrize("failure", [False, True])
+def test_integration_runs_the_ci_import_command_once_without_path_filters(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure: bool
+) -> None:
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            "pyproject.toml": """[tool.pyfltr.custom-commands.check-script-imports]
+path = "uv"
+args = ["run", "--no-project", "--script", "scripts/check_script_imports.py"]
+""",
+            "docs.md": "before\n",
+        },
+        commit_message="基点",
+    )
+    base = run_git(root, "rev-parse", "HEAD").stdout.strip()
+    (root / "docs.md").write_text("after\n", encoding="utf-8")
+    commit_all(root, "文書だけ変更した合成候補")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda name: name)
+    calls: list[list[str]] = []
+
+    def execute(
+        argv: list[str], cwd: pathlib.Path, timeout: float, *, verification: bool, capture_inputs: bool
+    ) -> tuple[dict[str, str], int, None]:
+        assert cwd == root and timeout > 0 and verification and not capture_inputs
+        calls.append(argv)
+        return {"record_path": "/record.json"}, int(failure), None
+
+    def static_check(*_args: object) -> int:
+        calls.append(["static"])
+        return 0
+
+    monkeypatch.setattr(pyfltr_precommit_verification.run_command, "execute", execute)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", static_check)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", lambda *_args: 0)
+    assert pyfltr_precommit.main(["--integration-cross-contracts", base]) == int(failure)
+    assert calls == [
+        ["uv", "run", "--no-project", "--script", "scripts/check_script_imports.py"],
+        *([] if failure else [["static"]]),
+    ]
+
+
+def test_complete_integration_evidence_requires_the_same_base_and_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base, other = "a" * 40, "b" * 40
+    proof = tmp_path / "proof.json"
+    command = [
+        "uv",
+        "run",
+        "--frozen",
+        "python",
+        "scripts/pyfltr_precommit.py",
+        "--verification-manages-slot",
+        "--integration-cross-contracts",
+        base,
+    ]
+    proof.write_text(json.dumps({"argv": command}), encoding="utf-8")
+    checked = []
+
+    def check(path, argv, root):
+        assert (path, argv, root) == (proof, command, tmp_path)
+        checked.append(path)
+        return {"wrapper_exit_code": 0} if len(checked) == 1 else None
+
+    monkeypatch.setattr(pyfltr_precommit_verification.run_command, "reusable_success", check)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_integration_config_unchanged", lambda _: True)
+    accept = pyfltr_precommit_verification._complete_integration_evidence
+    assert accept(tmp_path, other, [proof]) is None
+    assert not checked
+    assert accept(tmp_path, base, [proof]) == proof
+    assert accept(tmp_path, base, [proof]) is None
+
+
 @pytest.mark.parametrize("configuration", ["same", "changed", "unknown"])
 def test_integration_evidence_requires_unchanged_explicit_configuration(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, configuration: str

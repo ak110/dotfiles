@@ -15,7 +15,12 @@ from agent_toolkit._git import command as git_command
 from pytools._internal import repository_references
 from pytools._internal.common import format_cli_error
 from scripts.verification_scan_rules import required_scan_tests
-from scripts.verification_script_uses import required_override_checks, required_read_tests, required_script_tests
+from scripts.verification_script_uses import (
+    removed_import_users,
+    required_override_checks,
+    required_read_tests,
+    required_script_tests,
+)
 
 _HELP_TEST = "agent-toolkit/agent_toolkit/atk_help_test.py"
 _LINK_TEST = "markdown_link_anchor_invariant_test.py"
@@ -39,6 +44,7 @@ _GENERIC_DOCUMENT_NAMES = frozenset({"README.md", "SKILL.md"})
 _PATH_JOIN = re.compile(r"""["']\)?\s*/\s*["']""")
 _HELP_CHANGE = re.compile(r"\b(add_parser|add_subparsers|register_subcommand|help_text)\b|\bhelp\s*=|--help")
 _STOP_CHANGE = re.compile(r"\.(?:kill|terminate|stop_owned_process|reclaim_processes|reclaim_unreaped)\b|\btimeout\s*=")
+_WAIT_READERS = frozenset({_TOOLKIT + "_atk/status_resources.py", _TOOLKIT + "_hooks/progress_self_check.py"})
 
 
 def _diff(root: pathlib.Path, base: str, *args: str) -> bytes:
@@ -273,6 +279,12 @@ def integration_scope(root: pathlib.Path, base: str) -> tuple[CrossScope, list[s
     paths = _listed_paths(root, "--", "*.py")
     scope = _cross_scope_with_paths(root, base, changes, paths)
     needed = {row["test"] for row in scope.tests}
+    for user in sorted(removed_import_users(root, paths, changes, base=base)):
+        scope.type_checks.append({"path": user, "reason": "removed-import"})
+        test = user if _is_test(pathlib.PurePosixPath(user)) else user.removesuffix(".py") + "_test.py"
+        if test not in needed and root / test in paths and (root / test).is_file():
+            scope.tests.append({"test": test, "reason": "removed-import"})
+            needed.add(test)
     for path in sorted(paths):
         relative = path.relative_to(root)
         name = relative.as_posix()
@@ -284,6 +296,20 @@ def integration_scope(root: pathlib.Path, base: str) -> tuple[CrossScope, list[s
         ):
             scope.tests.append({"test": name, "reason": "integration-invariant"})
     return scope, sorted(name for name, status in changes.items() if status in {"A", "M", "T"})
+
+
+def duplicate_scope(root: pathlib.Path, changed: Iterable[str]) -> tuple[list[str], list[str]]:
+    focused = sorted(name for name in changed if name.endswith(".py") and (root / name).is_file())
+    if not focused:
+        return [], []
+    modules = set().union(
+        *(_imported_modules(ast.parse((root / name).read_bytes(), filename=name), root / name) for name in focused)
+    )
+    paths = _listed_paths(root, "--", "*.py")
+    peers = {path.relative_to(root).as_posix() for path in paths if path.is_file() and _module_name(path) in modules}
+    if _WAIT_READERS.intersection(focused):
+        peers.update(path for path in _WAIT_READERS if root / path in paths and (root / path).is_file())
+    return focused, sorted(peers.union(focused))
 
 
 def _cross_scope_with_paths(root: pathlib.Path, base: str, changes: Mapping[str, str], paths: set[pathlib.Path]) -> CrossScope:

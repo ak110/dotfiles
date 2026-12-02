@@ -717,3 +717,49 @@ def required_override_checks(
                 for source, parent, method in _ancestor_matches(sources, signatures, name, node, methods):
                     rows.add((name, f"override:{source}:{parent}.{method}"))
     return [{"path": path, "reason": reason} for path, reason in sorted(rows)]
+
+
+def removed_import_users(
+    root: pathlib.Path, paths: Iterable[pathlib.Path], changes: Mapping[str, str], *, base: str
+) -> set[str]:
+    changed = {name for name in changes if name.endswith(".py")}
+    sources = _Sources(root, base, changed)
+    removed: set[tuple[str, str]] = set()
+    for name in changed:
+        if changes[name] == "D":
+            removed.add((name, ""))
+        elif changes[name] != "A":
+            previous = sources.module(name, old=True)
+            current = sources.module(name)
+            removed.update((name, symbol) for symbol in previous.bindings.keys() - current.bindings.keys())
+    if not removed:
+        return set()
+    words = {symbol or pathlib.PurePosixPath(name).stem for name, symbol in removed}
+    words.update(
+        pathlib.PurePosixPath(name).parent.name for name, symbol in removed if not symbol and name.endswith("/__init__.py")
+    )
+    shortlist = re.compile(r"\b(?:" + "|".join(re.escape(word) for word in sorted(words) if word) + r")\b")
+    result = set()
+    for path in paths:
+        name = path.relative_to(root).as_posix()
+        if not path.is_file():
+            continue
+        references: set[str] = set()
+        for old in (False, True) if name in changed else (False,):
+            if shortlist.search(sources.read(name, old=old)):
+                references.update(_module_import_references(sources.module(name, old=old)))
+        for reference in references:
+            chain = sources.reexport_chain(reference, name, old=True, explicit=False)
+            if any((source, symbol) in removed or (source, "") in removed for source, symbol in chain):
+                result.add(name)
+                break
+    return result
+
+
+def _module_import_references(module: _Module) -> Iterator[str]:
+    yield from (reference for kind, reference in _uses(module.body, module.package, {}) if kind == "import")
+    for statement in ast.walk(ast.Module(body=module.body, type_ignores=[])):
+        if isinstance(statement, ast.Import):
+            yield from (alias.name for alias in statement.names)
+        elif isinstance(statement, ast.ImportFrom):
+            yield from (reference for _, reference in _imports([statement], module.package))

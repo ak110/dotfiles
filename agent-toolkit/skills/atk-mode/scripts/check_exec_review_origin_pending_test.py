@@ -11,8 +11,14 @@ from agent_toolkit._atk import run_script
         ("延期", 0),
         ("全件延期", 0),
         ("公開後", 0),
+        ("延期句点", 0),
+        ("公開後句点", 0),
+        ("空白", 0),
+        ("全角コロン", 0),
         ("通常採用", 1),
+        ("通常採用句点", 1),
         ("理由なし", 1),
+        *((f"{case}/{kind}", 1) for case in ("句点だけ", "類似語") for kind in ("完成条件", "原文要求", "引用照合")),
         ("違う逐語", 1),
         ("未達", 1),
         ("欠落", 1),
@@ -29,6 +35,7 @@ from agent_toolkit._atk import run_script
 def test_origin_acceptance_defers_only_matching_units(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str, expected: int
 ) -> None:
+    case, _, affected_kind = case.partition("/")
     original = tmp_path / "20261201-113807-001.md"
     report = tmp_path / "review.md"
     table = tmp_path / "contract.md"
@@ -47,12 +54,14 @@ def test_origin_acceptance_defers_only_matching_units(
     fixed.write_text("docs/guide.md\n", encoding="utf-8")
     observed.write_text("docs/other.md\n" if case == "固定対象変更" else "docs/guide.md\n", encoding="utf-8")
     head = "b" * 40
-    qualifier = "公開後" if case == "公開後" else "延期"
-    deferred = f"{qualifier}: 実機更新後に確認する"
+    qualifier = "公開後" if case in {"公開後", "公開後句点"} else "延期"
+    separator = {"延期句点": "。", "公開後句点": "。", "通常採用句点": "。", "空白": " ", "全角コロン": "："}.get(case, ": ")
+    deferred = f"{qualifier}{separator}実機更新後に確認する"
+    invalid = {"句点だけ": "延期。", "類似語": "延期中。実機更新後に確認する"}.get(case, "")
     wi = "20261201-113807-002.md" if case == "別WI" else name
     unit = "Linuxで長押しを確認する。" if case == "違う逐語" else "Windowsで長押しを確認する。"
     verdict = "未達" if case == "未達" else "根拠不足"
-    evidence = "延期: " if case == "理由なし" else deferred
+    evidence = "延期: " if case == "理由なし" else invalid if affected_kind == "原文要求" else deferred
     row = f"{wi} 原文要求2「{unit}」: {verdict} — 根拠: {evidence}\n"
     first_verdict = f"根拠不足 — 根拠: {deferred}" if case == "全件延期" else "達成 — 根拠: 記述を確認した"
     extra = {
@@ -60,12 +69,14 @@ def test_origin_acceptance_defers_only_matching_units(
         "原本にない引用": f"{name} 引用照合2: 根拠不足 — 根拠: {deferred}。原文要求2\n",
     }.get(case, "")
     refs = "原文要求1" if case == "参照なし" else "原文要求1・2"
+    condition_evidence = invalid if affected_kind == "完成条件" else deferred
+    citation_evidence = invalid if affected_kind == "引用照合" else f"{deferred}。{refs}"
     report.write_text(
         f"レビューHEAD: {head}\n"
         f"{name} 固定対象証拠: {observed}\n"
-        f"{name} 完成条件反映1: 根拠不足 — 根拠: {deferred}\n"
+        f"{name} 完成条件反映1: 根拠不足 — 根拠: {condition_evidence}\n"
         f"{name} 原文要求1「ガイドに操作を書く。」: {first_verdict}\n"
-        f"{name} 引用照合1: 根拠不足 — 根拠: {deferred}。{refs}\n"
+        f"{name} 引用照合1: 根拠不足 — 根拠: {citation_evidence}\n"
         + row * (0 if case == "欠落" else 2 if case == "重複" else 1)
         + extra,
         encoding="utf-8",
@@ -81,7 +92,7 @@ def test_origin_acceptance_defers_only_matching_units(
         name,
         str(fixed),
     ]
-    if case != "通常採用":
+    if case not in {"通常採用", "通常採用句点"}:
         argv.append("--pending-observation")
     if case == "局所修正":
         argv.extend(["--local-fix", str(table), "1", "--adoption-head", "a" * 40])
