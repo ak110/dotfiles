@@ -34,7 +34,9 @@
      冒頭の抽出は出ず、追記原稿の所在と実際に挿入される追記本文が出るので、それを抽出の代わりに後続の検収へ渡す。
    - 宛先を調べ直して更新する場合は、`--draft-base <宛先ブランチ> <完全OID>`を指定し、原稿のfrontmatterへ`target_commit`を書かない。
      同じ宛先を更新する場合は`--target-repo <宛先worktree>`でも宛先worktreeを指定できる。
-     宛先リポジトリを変える場合は、新しい宛先worktreeで実行し、`--target-repo`を付けない。
+     宛先リポジトリを変える場合は、原稿のfrontmatterの`target_repo`を新しい宛先の識別子（例: `github.com/org/new-repo`）にする。
+     新しい宛先worktreeで`atk wi edit <ファイル名> --dry-run --body-file <原稿の絶対パス> --draft-base <宛先ブランチ> <完全OID>`を実行する（`--target-repo`は付けない）。
+     本保存は同じ入力から`--dry-run`だけを外し、新しい宛先と版を読み戻す。
    - `source`は`agent-toolkit:draft-wi/references/origin-and-approval.md`「由来と`source`」で決め、原稿のfrontmatterに指定済みなら`--source`を省く。
    - UWIの新規では`--type=uwi`と、その問いに必要な回答形式の指定を加える。
    - 作業用の抽出先を固定する場合は`--opening-output <抽出先の絶対パス>`を付け、複数原稿では`--body-file`と同じ順に反復する。

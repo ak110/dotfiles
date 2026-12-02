@@ -465,10 +465,6 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
             "UWIの質問見出しまたは回答見出しがありません",
             next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name),
         )
-    if not stored_body[marker_index + len(_uwi.ANSWER_MARKER) :].strip():
-        _uwi_body.require_question_grounds(
-            normalized_message_body, source=updated_data.get("source"), question_type=question_type
-        )
     question_heading_end = question_heading_index + len(_uwi.QUESTION_HEADING)
     updated_body = (
         stored_body[:question_heading_end]
@@ -765,6 +761,11 @@ def _cmd_edit(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             entry_type = parsed_edited[0].get("type") if parsed_edited is not None else None
             if parsed_edited is not None:
                 metadata, body = parsed_edited
+                if is_uwi and not _uwi_scan.is_uwi_answered(original):
+                    question = body.rpartition(f"\n{_uwi.ANSWER_HEADING}")[0] or body
+                    _uwi_body.require_question_grounds(
+                        question, source=metadata.get("source"), question_type=metadata.get("question_type")
+                    )
                 if entry_type == WI_TYPE_UWI and metadata.get("question_type") == _constants.QUESTION_TYPE_REPORT:
                     _add_validation.validate_retrospective_report(private_notes, body, metadata)
             _add_validation.warn_cause_analysis_format(

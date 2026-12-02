@@ -359,6 +359,10 @@ def test_edit_records_basis_for_changed_repo_only_from_new_destination(tmp_path,
     assert "編集後のtarget_repoと一致しない" in capsys.readouterr().err
     assert saved.read_bytes() == original
     monkeypatch.chdir(other.repo)
+    with pytest.raises(SystemExit) as dry_run:
+        atk.main([*args, "--dry-run"], home=tmp_path, now=_FIXED_DT)
+    assert dry_run.value.code == 0, capsys.readouterr().err
+    assert saved.read_bytes() == original
     with pytest.raises(SystemExit) as success:
         atk.main(args, home=tmp_path, now=_FIXED_DT)
     assert success.value.code == 0, capsys.readouterr().err

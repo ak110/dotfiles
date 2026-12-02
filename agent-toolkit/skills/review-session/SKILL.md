@@ -230,7 +230,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 ## 設計の点検と画面の巡回の報告
 
 書き込み成果は結果UWIの1件に限る。
-`atk wi add --type=uwi --question-type=report --source run-skill --scope <範囲> --target-repo <報告先> --body-file <原稿>` で保存する。
+`atk wi add --type=uwi --source run-skill --scope <範囲> --target-repo <報告先> --body-file <原稿>` に次の回答形式の指定を加えて保存する。
 範囲は `agent-toolkit:` に `review-session architecture` または `review-session ui-sweep` を連結した1引数とする。
 報告先は起動入力の値を使う。
 原稿のfrontmatterには `run_skill_report: true` を指定する。
@@ -242,9 +242,10 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 これで画面側の`serve/wi_operations.py`の独自抽出を省き、CLIの`--summary-only`の出力形式は保てる。
 互換処理と補償コードの見分け方はdesign-standardsの「責務帰属（SRP）分析の観点」にある。
 
-保存時に `--question-type=choice --choices "推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る"` を指定する。
-提案が無ければ、結果を確認する問いに `--question-type=yes-no` を指定する。
-UWI本文に、巡回がユーザーの実際の回答を読み、選ばれた提案だけをAWIにする手順を書く。
-回答前のAWIは登録しない。
-AWI原稿のfrontmatterの `proposal_id` には報告の `weekly_slot` と提案識別子を `/` で連結した値（例: `architecture@2026-11-22/P1`）を指定する。
+提案の採否を問う場合は `--question-type=choice --choices "推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る"` を指定する。
+この場合は、巡回が回答を読み、選ばれた提案だけを回答後にAWIにする手順をUWI本文に書く。
+AWI原稿のfrontmatterの `proposal_id` には、報告の `weekly_slot` と提案識別子を `/` で連結した値（例: `architecture@2026-11-22/P1`）を指定する。
 同じ提案の再登録を防ぐため、再処理でも同じ値を使う。
+提案がなく、ユーザーにしか確かめられない結果を問う場合は `--question-type=yes-no` を指定する。
+質問の根拠は、confirm-with-userの「確認要否の判定」に従い、原稿の判断材料に記す。
+ユーザーの判断を要しない結果だけなら `--question-type=report` を指定し、回答を求めず、UWIの保存で報告を終える。
