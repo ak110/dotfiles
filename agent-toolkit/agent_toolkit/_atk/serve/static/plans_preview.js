@@ -178,7 +178,7 @@ export function createPlanPreview({
       const url = URL.createObjectURL(new Blob([source], {type: "image/svg+xml"}));
       previewObjectUrls.add(url);
       image.onerror = () => {
-        // 同じHTMLの再同期では画像DOMとURLを再利用し、要求の世代だけが進む。 pyfltr: allow-comment
+        // 同じHTMLの再同期では画像DOMとURLを再利用し、プレビュー更新の世代だけが進む。 pyfltr: allow-comment
         if (figure.isConnected && target === fileQuery(selection.host, selection.path, selection.source)) {
           showDiagramError(figure, "SVG図を描画できませんでした");
         }

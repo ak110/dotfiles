@@ -129,7 +129,7 @@ def render_index(
     else:
         root_dirs = {plans_context.hostname: local_root_info}
     # 3画面が共通に使う値（`BASE_PATH`とSSEの無通信判定時間）は`serve-bootstrap`へ、計画ファイル画面だけが
-    # 使う値は`plans-bootstrap`へ置く。資産ファイルは要求ごとに変わらないため、要求ごとに変わる値だけを埋め込む。
+    # 使う値は`plans-bootstrap`へ置く。リクエストごとに変わる値だけを埋め込む。  pyfltr: allow-comment
     serve_bootstrap = {
         "base_path": base_path,
         "stall_ms": int(_runtime.SSE_STALL_SEC * 1000),
@@ -178,7 +178,7 @@ def register_shell_routes(app: quart.Quart) -> None:
     @app.get("/static/<name>.js")
     async def javascript(name: str) -> quart.Response:
         # 3画面のESモジュールは全て同じ方式で配信する。モジュールは相対パスで互いを読み込み、
-        # 要求ごとに変わる値はHTMLのJSONブロックから読むため、本文を要求ごとに書き換えない。
+        # リクエストごとに変わる値はHTMLのJSONブロックから読むため、本文をリクエストごとに書き換えない。  pyfltr: allow-comment
         body = assets.SCRIPTS.get(f"{name}.js")
         if body is None:
             raise FileNotFoundError(f"{name}.js")

@@ -100,18 +100,18 @@ class BoundedWorkers:
 
 
 _SHUTDOWN_RESPONSE_BODY = json.dumps(
-    {"error": "atk serveが停止処理中のため要求を中断しました。再起動後に画面を再読み込みする"}, ensure_ascii=False
+    {"error": "atk serveが停止処理中のためリクエストを中断しました。再起動後に画面を再読み込みする"}, ensure_ascii=False
 ).encode("utf-8")
 
 
 class ShutdownAwareAsgi:
-    """HTTPの各要求の処理を停止要求と競合させ、停止要求が先なら要求を打ち切って応答を完了する。
+    """停止要求が先なら処理中のHTTPリクエストを打ち切り、応答を完了する。  pyfltr: allow-comment
 
     hypercornは停止時に`server.wait_closed()`で全接続の終了を待ってから`graceful_timeout`を適用するため、
-    処理に時間のかかる要求（一覧・検索の走査やリモート取得）が接続を保持すると停止がその完了まで待つ。
+    処理に時間のかかるリクエスト（一覧・検索の走査やリモート取得）が接続を保持すると停止がその完了まで待つ。
     アプリのASGI呼び出しの1箇所で打ち切り、今後加えるハンドラーも書き足さずに対象とする。
-    応答を開始していない要求には503を返す。`BoundedWorkers.run`は`asyncio.shield`で同期処理の完了を保つため、
-    WIの変更処理は要求を打ち切っても途中で止まらない。
+    応答を開始していないリクエストには503を返す。`BoundedWorkers.run`は`asyncio.shield`で同期処理の完了を保つため、
+    WIの変更処理はリクエストを打ち切っても途中で止まらない。
     """
 
     def __init__(self, inner: typing.Any, shutdown: asyncio.Event) -> None:
