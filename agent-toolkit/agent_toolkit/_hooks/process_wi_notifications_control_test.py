@@ -38,11 +38,18 @@ def test_abort_notifies_once_and_again_after_cancel(capsys, observe_cancel):
 
 
 @pytest.mark.usefixtures("circuit")
-def test_instructions_are_delivered_to_running_circuit_not_next_launcher():
-    process_loop_log.append_instruction("現在の変更を先に検証する")
-    process_loop_log.append_instruction("公開結果も回収する")
-    notice = process_wi_notifications.build_control_notice(_SESSION) or ""
-    assert "現在の変更を先に検証する" in notice and "公開結果も回収する" in notice
+def test_instructions_are_delivered_to_running_circuit_not_next_launcher(capsys):
+    body = "現在の変更を先に検証する"
+    process_loop_log.append_instruction(body, origin="user")
+    process_loop_log.append_instruction(body, origin="agent", session_id="通知元", sender_action="inspect")
+    process_loop_log.instruction_path().write_text(body, encoding="utf-8")
+    payload = json.dumps({"session_id": _SESSION, "tool_name": "Read", "tool_input": {}, "tool_response": "本文"})
+    assert posttooluse.main(payload) == 0
+    notice = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert notice.count(body) == 3
+    assert all(notice.count(f'origin="{origin}"') == 1 for origin in ("user", "agent", "unknown"))
+    assert 'sender-session="通知元"' in notice and 'sender-action="inspect"' in notice
+    assert notice.count("<forwarded-user-input ") == 1
     assert not process_loop_log.read_instructions()
     with process_loop_log.launch_instructions() as instructions:
         assert not instructions
@@ -55,9 +62,8 @@ def test_instructions_are_delivered_to_running_circuit_not_next_launcher():
 def test_instructions_locked_by_launcher_are_not_delivered_twice():
     process_loop_log.append_instruction("起動時に届ける指示")
     with process_loop_log.launch_instructions() as instructions:
-        assert instructions == "起動時に届ける指示"
+        assert "起動時に届ける指示" in instructions and 'origin="unknown"' in instructions
         assert process_wi_notifications.build_control_notice(_SESSION) is None
-        assert process_loop_log.read_instructions() == [instructions]
     assert process_wi_notifications.build_control_notice(_SESSION) is None
 
 
@@ -81,7 +87,7 @@ def test_control_does_not_reach_excluded_conversations(monkeypatch, excluded):
     process_loop_log.append_instruction("対象外には届けない指示")
     assert process_wi_notifications.build_control_notice(_SESSION) is None
     assert process_loop_log.abort_path().exists()
-    assert process_loop_log.read_instructions() == ["対象外には届けない指示"]
+    assert process_loop_log.read_instructions() == [process_loop_log.Instruction("対象外には届けない指示")]
 
 
 @pytest.mark.usefixtures("circuit")
@@ -90,7 +96,7 @@ def test_native_subagent_does_not_consume_control(capsys):
     payload = json.dumps({"session_id": _SESSION, "agent_id": "child", "tool_name": "Read", "tool_input": {}})
     assert posttooluse.main(payload) == 0
     assert "メインだけへ届ける指示" not in capsys.readouterr().out
-    assert process_loop_log.read_instructions() == ["メインだけへ届ける指示"]
+    assert process_loop_log.read_instructions() == [process_loop_log.Instruction("メインだけへ届ける指示")]
 
 
 @pytest.mark.usefixtures("circuit")

@@ -647,7 +647,7 @@ def test_orchestrator_wait_returns_on_process_loop_signal_only_for_the_orchestra
     assert (exited.value.code == 0) is (caller == "orchestrator")
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
     if caller != "orchestrator":
-        assert process_loop_log.read_instructions() == ["公開を急ぐ"]
+        assert process_loop_log.read_instructions() == [process_loop_log.Instruction("公開を急ぐ")]
         assert all(row.get("status") != "process_loop_signal" for row in rows)
         return
     assert [row["status"] for row in rows] == ["process_loop_signal"]

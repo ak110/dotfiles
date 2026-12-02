@@ -26,9 +26,16 @@ MCPサーバーの`SessionState`やセッション登録簿自体の更新は、
 | 状態 | 保存先 | 読む主体と更新する主体・寿命 |
 | --- | --- | --- |
 | 次回再開予約 | state_dirの`process-wi-resume.json`と同名stemの`.lock` | `process_loop_control.py`のresume/cancelが保存・置換・取消し、statusと常駐が読む。予約・abort操作と、Claude Codeの圧縮開始から実Popenまでを同じ有限ロックで排他する。実起動成功だけが世代一致の予約を消費し、圧縮だけが失敗した時も予約を保って起動へ進む。準備・更新・実起動の失敗や中断では予約を保持する |
-| 次回の追加指示 | state_dirの`process-wi-instructions`と`.lock` | `process_loop_log.py`の追加・取消と実起動が同じ有限ロックで更新する。実起動の引数へ渡し、起動成功後に1回消費する |
+| 次回の追加指示 | state_dirの`process-wi-instructions.v1`、旧本文の`process-wi-instructions`、共通の`process-wi-instructions.lock` | `process_loop_log.py`は本文と出所を組にして保持し、旧本文は出所不明として読む。追加・取消と取り出しは共通の有限ロック内で処理する。次回起動はPopen成功時、稼働中の通知・待機は本文を取り出した時に消費する |
 | picker等で選択した実ID/cwdと所有確定のACK | managed-tempの`startup-identity-*`配下 | 起動側がnonce・所有PID世代と応答先を既存SessionStart入力へ載せ、hookが実ID/cwdを返す。起動側が選択対象の所有・manifestを確定してACKする。hookは所有側の生存と120秒期限を確認し、実行の保護と7日保持に従う |
 | 非対話Codex/Antigravityの実IDを含むJSON出力 | managed-tempの`process-loop-stream-*`配下 | `process_loop_cli_monitor.py`が通常ファイルへstdoutを保存し、既存のinit/thread.started解析で実IDを取得する。読み取り用FDは別に開き、パイプのEOF待ちや読取スレッドを追加しない。出力の保存先をworkerログへ渡し、7日保持に従う |
+
+追加指示の取り出しは、共通ロックの内側で旧・新版の保管を`process-wi-instructions.pending`へ移す。
+途中のエラーや実起動前のプロセス終了後には、`status`と次の取り出しが通常の保管と未確定の分を合わせて読む。
+消費の確定は未確定のディレクトリを1回の名前変更で対象から外す。
+名前変更に失敗した時、通知・待機では本文を返さず保持し、Popen成功を観測済みなら配送済みの印を置いて再配送から外す。
+Popen後に起動元が終了するなど消費を確定できなかった場合は再配送され得る。
+再送を試す前に受領と稼働中のプロセスを確かめる。
 
 統括はセッション終了前のレーン検収で、integration.phaseが`finalized`のものだけを完了として受理する。
 `git-integrated`は後処理が残る中間状態として保持する。

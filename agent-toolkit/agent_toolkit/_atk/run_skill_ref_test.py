@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _setup_notes
 
 
@@ -28,7 +29,7 @@ def test_synced_report_with_branch_tag_collision(
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-namespace")
     wi_add.add_entries(
         notes,
-        messages=["---\nrun_skill_report: true\n---\n実行結果を確認してください。"],
+        messages=[f"---\nrun_skill_report: true\n---\n実行結果を確認してください。\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
         target_repo="github.com/example/repo",
         source="run-skill",
         now=datetime.datetime(2026, 10, 18),

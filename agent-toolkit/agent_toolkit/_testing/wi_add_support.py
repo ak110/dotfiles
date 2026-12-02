@@ -16,6 +16,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.git_fakes import fake_git_worktree_remote_response as _fake_git_worktree_remote_response
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
@@ -101,7 +102,7 @@ def _with_cause(body: str, value: str) -> str:
 
 def _choice_argv(tmp_path: pathlib.Path, choices: list[str]) -> list[str]:
     body = tmp_path / "choice.md"
-    body.write_text("どの案を選びますか？", encoding="utf-8")
+    body.write_text(f"どの案を選びますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", encoding="utf-8")
     argv = [
         "wi",
         "add",

@@ -172,7 +172,7 @@ class TestEditBodyFile:
         ("depends_on", "[other.md]", "atk wi set-dependencies"),
         ("cooldown_until", "2026-08-15T00:00:00+00:00", "--cooldown-until"),
         ("effect_check", "confirmed", "atk wi effect-check"),
-        ("target_commit", "b" * 40, "target_commitを除いて"),
+        ("target_commit", "b" * 40, "target_commitを除き、調べ直した版は--draft-base BRANCH OIDで指定する"),
         ("plan_file", "/tmp/plan.md", "plan_fileを除いて"),
     ],
 )

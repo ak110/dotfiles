@@ -5,4 +5,10 @@ AGENT_AWI_BODY = f"本文\n\n{AGENT_AWI_SECTIONS}"
 """投入が成立する`source`付き通常AWIの最小本文。"""
 
 
-__all__ = ["AGENT_AWI_BODY", "AGENT_AWI_SECTIONS"]
+UWI_DECISION_FIELDS = (
+    "ユーザーにしか決められない点: 選好として、一覧の表示を日付順にするか決める。\n"
+    "エージェントが代われない理由: どちらの順でも仕様と試験を満たすため、ユーザーが作業しやすい順序までは判定できない。"
+)
+
+
+__all__ = ["AGENT_AWI_BODY", "AGENT_AWI_SECTIONS", "UWI_DECISION_FIELDS"]

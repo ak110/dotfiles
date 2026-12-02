@@ -119,6 +119,8 @@ atk wi grep --summary-only --state=all --target-repo=<対象リポジトリの�
 
 ## AWIの粒度と統合
 
+要求を同じリポジトリの別AWIへ移した後の元の項目は、`agent-toolkit:manage-wi/SKILL.md`「別のAWIへ統合した場合」に従う。
+
 同時に起草する要求と未処理（`inbox`・`hold`）の既存AWIを、実際に一緒に変える対象と検収・公開の単位で比べる。
 別件にする制約は手順3を優先する。
 
