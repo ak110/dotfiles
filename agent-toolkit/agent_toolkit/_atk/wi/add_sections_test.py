@@ -22,13 +22,16 @@ from agent_toolkit._testing.wi_add_support import (
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS as _AGENT_AWI_SECTIONS
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
 def test_public_add_post_approval_uses_fixed_choices(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    args = _cmd_add_args(tmp_path, "実施した対応で問題ありませんか？", source="test", entry_type="uwi")
+    args = _cmd_add_args(
+        tmp_path, f"実施した対応で問題ありませんか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", source="test", entry_type="uwi"
+    )
     args.question_type = "post-approval"
     _run_public_add(args, notes, _FIXED_DT, tmp_path)
     paths = list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))

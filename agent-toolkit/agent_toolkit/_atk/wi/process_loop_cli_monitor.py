@@ -313,7 +313,7 @@ def run_cli_session(
                             detail=str(error),
                         )
                     _argv.clear_rate_limit_request(env, env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV])
-                with _process_loop_log.launch_instructions() as instructions:
+                with _process_loop_log.launch_instructions(starting_process=True) as instructions:
                     if instructions:
                         argv = [*argv[:-1], f"{argv[-1]}\n\n追加指示:\n{instructions}"]
                     if publish_resume is not None:

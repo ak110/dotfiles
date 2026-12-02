@@ -178,7 +178,6 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    候補の原本と再開情報は検収まで保つ。
 4. `abort`、`abort-cancel`、`status`、`instruct`、`instruct-cancel`、`resume`、`resume-cancel`はOSアカウントごとに保たれる。
    `abort`と未消費の`instruct`は、稼働中の巡回会話へ次のツール実行後の通知として届く。
-   `instruct`は本文を届けた時点で消費され、そのメインが現在の会話で対象に関係する部分を適用する。
-   稼働中の巡回会話へ未配送の指示は、次に実際に起動する1会話へ渡る。
+   `instruct`の消費と受信後の判断は`agent-toolkit:process-loop/references/orchestrator-runtime.md`「追加指示を受け取った時」に従う。
 
 返す報告に含める項目: 対象ごとの担当の割当と理由、受領した返却、`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`が定める結果と終了の項目。

@@ -9,6 +9,7 @@ from agent_toolkit._atk.wi import add, frontmatter, layout, sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import session_review
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 _REPO = "github.com/test/package"
 _STORAGE = sync.Storage(local_only=True)
@@ -57,7 +58,7 @@ def test_weekly_result_uwi_records_slot(notes, monkeypatch, question_type, repor
     header = "---\nrun_skill_report: true\n---\n" if report else ""
     names = _add(
         notes,
-        [f"{header}# 提案一覧\n\n提案"],
+        [f"{header}# 提案一覧\n\n提案\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
         source="run-skill",
         entry_type="uwi",
         scope=scope,
@@ -73,11 +74,11 @@ def test_failure_report_from_launcher_has_no_slot(notes, monkeypatch):
     monkeypatch.delenv(session_review.WEEKLY_SLOT_ENV, raising=False)
     names = _add(
         notes,
-        ["---\nrun_skill_report: true\n---\n# 失敗\n\n失敗した"],
+        ["---\nrun_skill_report: true\n---\n# 報告: 振り返りの起動が失敗した\n\n失敗した"],
         source="run-skill",
         entry_type="uwi",
         scope=session_review.RESEARCH_SCOPE,
-        question_type="post-approval",
+        question_type="report",
     )
     assert "weekly_slot" not in _saved(notes)[names[0]][0]
 
@@ -119,11 +120,11 @@ def test_new_weekly_report_without_proposals_completes_slot(notes, monkeypatch, 
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, slot)
     names = _add(
         notes,
-        [f"---\nrun_skill_report: true\n---\n# {result}\n\n点検した範囲。"],
+        [f"---\nrun_skill_report: true\n---\n# 報告: {result}\n\n点検した範囲。"],
         source="run-skill",
         entry_type="uwi",
         scope=f"agent-toolkit:review-session {mode}",
-        question_type="post-approval",
+        question_type="report",
     )
     assert _saved(notes)[names[0]][0]["weekly_slot"] == slot
     assert weekly_schedule.completed_slot(mode, datetime.date(2026, 11, 22))

@@ -92,7 +92,7 @@ WIの調査版の後に交代と所有の引き取りが統合され、WIが新�
 起動コマンドが統括の会話の外で行う仕事は次のとおりである。
 
 - 30分ごとに、統括と会話を共有しない点検担当を`atk run-skill --args inspect agent-toolkit:process-loop`で起動する。
-  点検担当は読み取りだけを行い、異常があれば`atk wi process-loop instruct --body-file`で統括へ届ける。
+  点検担当は読み取りだけを行い、異常があれば[定期点検の手順](../../agent-toolkit/skills/process-loop/references/periodic-inspection.md)の出所付きの操作で統括へ届ける。
 - 登録対象ごとに`atk wi check-alerts --periodic`を定期に実行する（保存されたAWIはnew_workの項目で届く）。
 - 交代の時点で、前区間の振り返りとして`atk run-skill --args batch agent-toolkit:review-session`を背景で起動する。
 

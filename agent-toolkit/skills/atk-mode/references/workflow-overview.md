@@ -18,7 +18,7 @@
 process-loopの起動・待機・制御を扱う前に`atk wi process-loop --help`で条件を確かめる。
 公開されている主な操作は、中断を要求する`abort`、追加指示を与える`instruct`、状態を確かめる`status`である。
 `abort`と未消費の`instruct`は、稼働中の巡回会話へ次のツール実行後の通知として届き、即時停止ではない。
-`instruct`は本文を届けた時点で消費し、未配送なら次の実起動へ渡す。
+`instruct`の消費と受領の違いは`agent-toolkit:process-loop/references/orchestrator-runtime.md`「追加指示を受け取った時」を参照する。
 常駐、単回実行、再開の予約、制御操作の違いはprocess-loopが持つ。
 process-loopはホームディレクトリなどから実行し、`process_loop`が有効な対象は`atk wi list --configured-repos`で確かめる。
 

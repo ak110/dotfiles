@@ -292,7 +292,7 @@ def take_signal(session_id: str, *, instructions: bool = True, lock_timeout: flo
         if shown:
             _record_delivered(state, session_id, [item.id for item in shown])
             parts.append(render(items))
-    if instructions and process_loop_log.instruction_path().exists():
+    if instructions and process_loop_log.has_instructions():
         with process_loop_log.launch_instructions(timeout=lock_timeout) as body:
             pass
         if body:
