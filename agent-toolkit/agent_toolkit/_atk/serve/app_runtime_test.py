@@ -3,6 +3,7 @@
 import asyncio
 import datetime
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -12,7 +13,7 @@ import typing
 import pytest
 
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, sessions_remote, state, timings, wi_operations
+from agent_toolkit._atk.serve import config, sessions_remote, ssh_transport, state, timings, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve.plans import remote as serve_plan_remote
@@ -43,6 +44,7 @@ async def test_worker_exit_is_request_failure(tmp_path: pathlib.Path) -> None:
 async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     """停止要求の時点で常駐接続を止め、`after_serving`までの間に常駐SSHを起動し直さない。
 
@@ -50,7 +52,30 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     新しい常駐SSHを起動する。停止要求で止めないと、`after_serving`まで再接続を繰り返す。
     """
     started: list[str] = []
+    masters: list[subprocess.Popen[typing.Any]] = []
     real_exec = asyncio.create_subprocess_exec
+    real_popen = subprocess.Popen
+
+    def clean_up_masters() -> None:
+        for process in masters:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=2)
+
+    request.addfinalizer(clean_up_masters)
+
+    def fake_popen(cmd: typing.Any, *args: typing.Any, **kwargs: typing.Any) -> subprocess.Popen[typing.Any]:
+        if isinstance(cmd, list) and cmd[:2] == ["ssh", "-MN"]:
+            path = pathlib.Path(cmd[cmd.index("-S") + 1].replace("%%", "%"))
+            script = (
+                "import socket, sys, threading; s = socket.socket(socket.AF_UNIX); "
+                "s.bind(sys.argv[1]); threading.Event().wait()"
+            )
+            # pyfltr: allow-comment ソケットのパス長制限に対し、pytestの実行領域の深さに依存させない。
+            process = real_popen([sys.executable, "-c", script, path.name], *args, cwd=path.parent, **kwargs)
+            masters.append(process)
+            return process
+        return real_popen(cmd, *args, **kwargs)
 
     async def fake_exec(*cmd: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
         started.append(" ".join(str(part) for part in cmd))
@@ -59,6 +84,8 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
         return await real_exec(sys.executable, "-c", script, **kwargs)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(ssh_transport, "_runtime_directory", lambda: tmp_path if os.name == "posix" else None)
     monkeypatch.setattr(sessions_remote, "BACKOFF_INITIAL_SEC", 0.01)
     monkeypatch.setattr(serve_plan_remote, "REMOTE_BACKOFF_INITIAL_SEC", 0.01)
     current_state = state.ServeState(tmp_path)
@@ -82,6 +109,8 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
                 break
             await asyncio.sleep(0.01)
         assert len(started) >= 4
+        assert len(masters) == (1 if os.name == "posix" else 0)
+        assert all(process.poll() is None for process in masters)
 
         tasks = [*sessions_context.state.tasks, *plans_context.state.remote_tasks]
         current_state.request_shutdown()
@@ -94,7 +123,9 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
         count = len(started)
         assert all(task.done() for task in tasks)
 
-        assert len(started) == count
+    assert len(started) == count
+    assert len(masters) == (1 if os.name == "posix" else 0)
+    assert all(process.poll() is not None for process in masters)
 
 
 @pytest.mark.asyncio
