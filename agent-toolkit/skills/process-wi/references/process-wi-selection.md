@@ -97,6 +97,8 @@
 3. 通常と追加の候補は、現在処理できる項目と同じ対象系統の候補内で依存が閉じる項目をCLIが算定する。
    依存順は`prerequisites`を使う。
    新規・既存とも、継続する支障の根拠があるWIの優先区分を`agent-toolkit:manage-wi/references/states-and-dependencies.md`「状態と依存」で見直す。
+   優先区分を保存し直した場合に限り、同じ対象系統・候補条件でJSONLを取り直して優先の値を現行化する。
+   巡回開始時のWI識別子集合は初回取得の記録のまま保ち、新着は通常の追加手順で扱う。
    候補の並べ方は変えず、配分の根拠に先行するWI、先行できない条件、独立した公開単位を記す。
    依存と書込範囲が独立し、レーン上限の範囲で分けられる場合は、優先WIを通常WIの統合を待たない公開単位へ割り当てる。
    同じレーンに置く場合は、先行するWIと依存・保留・認可を満たしてからの着手順を担当へ渡す。
@@ -193,11 +195,12 @@
 
 1. 初回取得の候補一覧と割当に必要なWIの本文から、WIごとの割当と着手前に必要な先行レーンを決める。
    書式は`agent-toolkit:process-wi/references/process-wi-selection-format.md`「選定の生成入力」に従う。
-2. 最初に取得した同じ対象系統の候補JSONLを渡し、割当を確かめて保存する。
+2. 同じ対象系統の候補JSONLを渡し、割当を確かめて保存する。
+   優先区分を変えていなければ最初に取得したJSONLを使い、変更した場合は「処理対象の決定」で取り直したJSONLを使う。
    WI名を限定する起動は`--wi <WI名>`を反復して渡す。
 
    ```text
-   atk run-script pick-wi-check -- <判断YAML> --generate --candidate-file <初回の候補JSONL> --output <pick-wi.yaml> --work-dir <対象worktree>
+   atk run-script pick-wi-check -- <判断YAML> --generate --candidate-file <候補JSONL> --output <pick-wi.yaml> --work-dir <対象worktree>
    ```
 
    終了コード0の出力でN・上限・割当・先行の待ちを確認する。

@@ -96,3 +96,18 @@ def test_selection_records_when_urgent_cannot_be_first(urgent_first: bool, reaso
         ordered = cast(list[dict[str, str]], selected["選定"])
         assert [row["WI"] for row in ordered] == names
         assert ordered[-1].get("優先着手できない理由", "") == reason
+
+
+@pytest.mark.parametrize("dependent", [False, True])
+def test_two_urgent_wis_fit_the_single_available_lane(dependent: bool) -> None:
+    first, second = "08-urgent.md", "09-urgent.md"
+    facts = [dict(_facts()[name], staleness={"status": "current"}) for name in (first, second)]
+    if dependent:
+        facts[1]["prerequisites"] = [first]
+    items = [{"WI": name, "レーン": "lane-01"} for name in (first, second)]
+    selected, count = selection_compact.compact_selection({"選定": items}, facts)
+    assert count == 2 and selection_contract.lane_bound(count) == 1
+    ordered = cast(list[dict[str, str]], selected["選定"])
+    assert [row["WI"] for row in ordered] == [first, second]
+    with pytest.raises(ValueError, match="同じレーン|レーン数が上限"):
+        selection_compact.compact_selection({"選定": [items[0], {**items[1], "レーン": "lane-02"}]}, facts)

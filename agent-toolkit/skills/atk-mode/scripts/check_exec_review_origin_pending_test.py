@@ -9,6 +9,7 @@ from agent_toolkit._atk import run_script
     ("case", "expected"),
     [
         ("延期", 0),
+        ("全件延期", 0),
         ("公開後", 0),
         ("通常採用", 1),
         ("理由なし", 1),
@@ -18,6 +19,8 @@ from agent_toolkit._atk import run_script
         ("重複", 1),
         ("別WI", 1),
         ("参照なし", 1),
+        ("余分な延期", 1),
+        ("原本にない引用", 1),
         ("別HEAD", 1),
         ("固定対象変更", 1),
         ("局所修正", 2),
@@ -51,15 +54,20 @@ def test_origin_acceptance_defers_only_matching_units(
     verdict = "未達" if case == "未達" else "根拠不足"
     evidence = "延期: " if case == "理由なし" else deferred
     row = f"{wi} 原文要求2「{unit}」: {verdict} — 根拠: {evidence}\n"
+    first_verdict = f"根拠不足 — 根拠: {deferred}" if case == "全件延期" else "達成 — 根拠: 記述を確認した"
+    extra = {
+        "余分な延期": f"{name} 原文要求3「原本にない要求。」: 根拠不足 — 根拠: {deferred}\n",
+        "原本にない引用": f"{name} 引用照合2: 根拠不足 — 根拠: {deferred}。原文要求2\n",
+    }.get(case, "")
     refs = "原文要求1" if case == "参照なし" else "原文要求1・2"
     report.write_text(
         f"レビューHEAD: {head}\n"
         f"{name} 固定対象証拠: {observed}\n"
         f"{name} 完成条件反映1: 根拠不足 — 根拠: {deferred}\n"
-        f"{name} 原文要求1「ガイドに操作を書く。」: 達成 — 根拠: 記述を確認した\n"
+        f"{name} 原文要求1「ガイドに操作を書く。」: {first_verdict}\n"
         f"{name} 引用照合1: 根拠不足 — 根拠: {deferred}。{refs}\n"
-        + row
-        * (0 if case == "欠落" else 2 if case == "重複" else 1),
+        + row * (0 if case == "欠落" else 2 if case == "重複" else 1)
+        + extra,
         encoding="utf-8",
     )
     argv = [
@@ -81,3 +89,16 @@ def test_origin_acceptance_defers_only_matching_units(
     request = argparse.Namespace(script_name="check-exec-review-origin", script_args=argv)
     assert run_script.dispatch(request) == expected, capsys.readouterr().err
     assert report.read_bytes() == original_result
+
+
+@pytest.mark.parametrize(("head", "expected"), [("b" * 40, 0), ("c" * 40, 1)])
+def test_raw_adoption_checks_head_without_condition_table(tmp_path: pathlib.Path, head: str, expected: int) -> None:
+    original = tmp_path / "20261201-113807-001.md"
+    report = tmp_path / "review.md"
+    original.write_text("# 原文\n\n長押しを確認する。\n", encoding="utf-8")
+    report.write_text(
+        f"レビューHEAD: {'b' * 40}\n{original.name} 原文要求1「長押しを確認する。」: 達成 — 根拠: 検証した\n",
+        encoding="utf-8",
+    )
+    args = [str(report), str(original), "--review-head", head]
+    assert run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=args)) == expected

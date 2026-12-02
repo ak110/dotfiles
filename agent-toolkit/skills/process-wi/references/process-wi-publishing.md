@@ -83,7 +83,13 @@ process-loopで「後続に使う改善の先行」を選んだ時は、公開�
    atk run-script pick-wi-check -- <選定YAMLの絶対パス> --require-integrated --publication-lane <公開単位のレーン>
    ```
 
-   部分統合したレーンは、独立して検収済みのWIを`--publication-wi <WI名>`で毎件指定する。
+   部分統合したレーンは、そのレーンの`--publication-lane`を付けず、独立して検収済みのWIを`--publication-wi <WI名>`で毎件指定する。
+   例えば、同じレーンの優先WIだけが統合済みなら次を使う。
+
+   ```text
+   atk run-script pick-wi-check -- <選定YAMLの絶対パス> --require-integrated --publication-wi <統合済みの優先WI名>
+   ```
+
    同じレーン内で必要な先行WIも対象に含め、別レーンの先行条件は維持する。
    選定の原本から未統合のWIを外したり、部分統合をレーン全体の統合済みとして記録したりしない。
    終了コード0を確かめてから手順2へ進む。

@@ -318,12 +318,12 @@ def _validate_passage(
     exclusions: dict[int, list[str]],
     requirements: Mapping[str, tuple[str, str, str]],
     *,
-    pending_observation: bool,
+    matched_deferred: set[str] | None,
 ) -> list[str]:
     if len(matching) != 1:
         return [f"{label}: 判定が無いか重複している"]
     verdict, evidence = matching[0]
-    deferred = pending_observation and pending_observation_verdict(verdict, evidence)
+    deferred = matched_deferred is not None and pending_observation_verdict(verdict, evidence)
     if not deferred and verdict in {"未達", "根拠不足"}:
         return [f"{label}: {verdict}"]
 
@@ -348,6 +348,8 @@ def _validate_passage(
         else:
             del pending[index]
             has_deferred_unit |= deferred_unit
+            if deferred_unit and matched_deferred is not None:
+                matched_deferred.add(number)
     if deferred and not has_deferred_unit:
         errors.append(f"{label}: 延期した原文要求行の参照が無い")
     if verdict == "達成" and not numbers:
@@ -388,7 +390,8 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             quoted_passages(original) + _origin_passages(original, "ユーザーコメント") + _origin_passages(original, "回答")
         )
         recorded = requirements.get(name, {})
-        if raw_units := _raw_origin_units(original):
+        raw_units = _raw_origin_units(original)
+        if raw_units:
             if not any(
                 quote in raw_units
                 and (verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence)))
@@ -400,6 +403,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             for number, (quote, _, _) in recorded.items():
                 if quote not in allowed:
                     errors.append(f"{name} 原文要求{number}: 原文形式の本文または引用と一致しない")
+        matched_deferred: set[str] = set()
         for index, passage in enumerate(passages, 1):
             errors.extend(
                 _validate_passage(
@@ -408,8 +412,15 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
                     quotes.get(name, {}).get(index, []),
                     exclusions.get(name, {}).get(index, {}),
                     recorded,
-                    pending_observation=pending_observation,
+                    matched_deferred=matched_deferred if pending_observation else None,
                 )
             )
+        if pending_observation:
+            for number, (quote, verdict, evidence) in recorded.items():
+                if pending_observation_verdict(verdict, evidence) and number not in matched_deferred and quote not in raw_units:
+                    errors.append(f"{name} 原文要求{number}: 延期を原本の本文・引用と照合できない")
+            for index, matches in quotes.get(name, {}).items():
+                if index > len(passages) and any(pending_observation_verdict(*match) for match in matches):
+                    errors.append(f"{name} 引用照合{index}: 原本にない引用を延期している")
     if errors:
         raise ValueError("\n".join(errors))

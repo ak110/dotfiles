@@ -172,8 +172,10 @@ def main() -> int:
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
     )
     args = parser.parse_args()
-    if bool(args.review_head) != bool(args.review_contract) or args.scope and not args.review_contract:
-        parser.error("--review-headと--review-contractは組み合わせる。--scopeの検査には両方を指定する")
+    if args.review_contract and not args.review_head or args.scope and not args.review_contract:
+        parser.error("--review-contractの検査には--review-head、--scopeの検査にはその両方を指定する")
+    if args.review_head and not re.fullmatch(_OID, args.review_head):
+        parser.error("--review-headには完全OIDを指定する")
     if args.pending_observation and not args.review_contract:
         parser.error("--pending-observationは条件別判定の検査と合わせて指定する")
     if args.local_fix or args.adoption_head:
@@ -188,10 +190,11 @@ def main() -> int:
         originals = {name: path.read_text(encoding="utf-8") for name, path in paths.items()}
         result = args.result.read_text(encoding="utf-8")
         review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
-        if args.review_contract:
+        if args.review_head:
             versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
             if versions != [args.review_head]:
                 raise ValueError("返却したレビューHEADが採用に使うレビューHEADと一致しない")
+        if args.review_contract:
             scoped_names = [name for name, _ in args.scope]
             if any(name not in originals for name in scoped_names) or len(scoped_names) != len(set(scoped_names)):
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
