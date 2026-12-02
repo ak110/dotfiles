@@ -18,9 +18,9 @@ renderEntries([{state: 'inbox', filename: 'bad.md', reason: 'UTF-8として読�
 const announced = elements['result-status'].textContent;
 const warning = elements['list-warning'].textContent;
 const awiCells = elements['entry-list'].children[2].children[0].children;
-const meta = awiCells.find(cell => cell.classList.contains('entry-meta'));
-const kindState = awiCells.find(cell => cell.classList.contains('status-cell')).children.map(child => child.textContent);
-const targetCell = meta.children.find(cell => cell.classList.contains('target-repo-cell'));
+const kind = awiCells.find(cell => cell.classList.contains('entry-kind')).textContent;
+const states = awiCells.find(cell => cell.classList.contains('status-cell')).children.map(child => child.textContent);
+const targetCell = awiCells.find(cell => cell.classList.contains('target-repo-cell'));
 const summary = awiCells.find(cell => cell.classList.contains('summary-cell')).textContent;
 elements['result-status'].textContent = '変更しない';
 renderEntries([], false);
@@ -31,7 +31,8 @@ process.stdout.write(JSON.stringify({
   count: elements['entry-count'].textContent,
   warning,
   announced,
-  kindState,
+  kind,
+  states,
   targetLabel: targetCell.textContent,
   targetAria: targetCell.attributes['aria-label'],
   rowAria: elements['entry-list'].children[2].children[0].attributes['aria-label'],
@@ -47,8 +48,9 @@ process.stdout.write(JSON.stringify({
         "count": "表示中: 3件（未回答の質問 1件）",
         "warning": "［WI / node-test / /notes / inbox/bad.md］一覧から除外したファイル: UTF-8として読み取れません",
         "announced": "3件を表示",
-        "kindState": ["AWI", "inbox", "計画あり"],
-        "targetLabel": "example/a-very-long-repository-name",
+        "kind": "AWI",
+        "states": ["inbox", "計画あり"],
+        "targetLabel": "a-very-long-repository-name",
         "targetAria": "対象リポジトリ: github.com/example/a-very-long-repository-name",
         "rowAria": "f.md、github.com/example/a-very-long-repository-name、AWI、inbox、計画あり、本文",
         "summary": "本文",
@@ -238,7 +240,7 @@ process.stdout.write(JSON.stringify({normalUrls, searchUrls, retainedTarget, can
   copied}));
 """
     )
-    normal = "/atk/api/entries?view=normal&type=all&status=active&answered=all&period=2w"
+    normal = "/atk/api/entries?view=normal&type=all&status=active&answered=all"
     search = (
         "/atk/api/entries?type=uwi&status=adopted&answered=yes&period=8w&important=yes"
         "&target_repo=missing%2Frepo&source_kind=unset&q=keyword"

@@ -94,16 +94,13 @@ ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
 }
 
 
-def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...], *, defaults: str = "") -> str:
+def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...]) -> str:
     parts = [part.strip() for part in candidates.split(",") if part.strip()]
-    default_parts = [part.strip() for part in defaults.split(",") if part.strip()]
     ordered: list[str] = []
     matched_engines: set[str] = set()
     for engine in engine_order:
         prefix = f"{engine}:"
         matched = [part for part in parts if part.startswith(prefix)]
-        if not matched:
-            matched = [part for part in default_parts if part.startswith(prefix)]
         ordered.extend(matched)
         matched_engines.add(engine)
     others = [part for part in parts if part.partition(":")[0] not in matched_engines]
@@ -114,8 +111,7 @@ def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> 
     preferences = ENGINE_ORDERS[name]
     base = MODEL_DEFAULTS if current is None else current
     return {
-        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines, defaults=MODEL_DEFAULTS[key])
-        for key, engines in preferences.items()
+        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines) for key, engines in preferences.items()
     }
 
 

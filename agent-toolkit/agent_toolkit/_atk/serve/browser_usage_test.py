@@ -179,7 +179,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     browser_rows = await rows.evaluate_all(
         """rows => rows.map(row => {
             const provider = row.closest(".metric-section").querySelector(".metric-provider h3").textContent;
-            const name = row.querySelector("h4").textContent;
+            const name = row.querySelector("h5").getAttribute("aria-label");
             const remaining = row.querySelector(":scope > p > span.secondary-text").textContent.split("観測残量 ")[1];
             const recovery = row.querySelector("dd").textContent.split("（")[0];
             return [provider + " · " + name, remaining, recovery];
@@ -198,7 +198,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     codex_report = next(line for line in report.splitlines() if line.startswith("Codex · 5時間"))
     assert ("前回の使用率の観測" in codex_report) is (failure_context == "current")
     assert ("枠の観測=" in codex_report) is (failure_context != "current")
-    codex = rows.nth(1)
+    codex = rows.filter(has=page.get_by_role("heading", name="5時間 · 第1枠", exact=True))
     name = "5時間 · 第1枠の前回の使用率" if failure_context == "current" else "5時間 · 第1枠の使用率"
     await playwright.async_api.expect(codex.get_by_role("progressbar", name=name, exact=True)).to_have_attribute("value", "10")
     previous = re.search(r"前回の使用率の観測=([^\n]+)", report)
@@ -441,7 +441,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await refresh.click()
     await expect(card).to_be_visible()
     await expect(headings).to_have_text(["Claude", "Codex", "Antigravity"])
-    await expect(card.locator(".metric-row h4")).to_have_text("週")
+    await expect(card.locator(".metric-row h5")).to_have_text("週")
     await expect(card.locator(".metric-value")).to_have_text("使用率 60%")
     await expect(card.get_by_text("観測残量 40%")).to_be_visible()
     await expect(card.get_by_text(re.compile(r"\d{4}-\d\d-\d\d\(.\) \d\d:\d\d"))).to_have_count(2)

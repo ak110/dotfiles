@@ -5,7 +5,7 @@ import {
   TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, wiState
 } from "./wi_state.js";
 import {
-  entrySelectionFromUrl, entryStateText, entryTitle, refreshCooldownDisplays, stateLabel
+  entrySelectionFromUrl, entryStateText, refreshCooldownDisplays, stateLabel
 } from "./wi_list_render.js";
 import {
   renderWaitingProgress
@@ -162,16 +162,12 @@ function renderAttachmentReferences(content, entry) {
   }
 }
 
-function renderDetailView(entry, part, heading) {
-  const title = entryTitle(entry);
-  heading.textContent = title;
+function renderDetailView(entry, part) {
+  part('detail-filename').textContent = entry.filename;
+  const status = part('detail-state');
+  status.dataset.state = entry.state;
+  status.textContent = entryStateText(entry);
   part('detail-view').hidden = false;
-  const filename = part('detail-filename');
-  filename.textContent = entry.filename;
-  filename.classList.toggle('visually-hidden', title === entry.filename);
-  const state = part('detail-state');
-  state.textContent = entryStateText(entry);
-  state.dataset.state = entry.state;
   const content = part('detail-content');
   content.innerHTML = entry.body_html ?? entry.content_html ?? '';
   if (entry.kind === 'uwi') {
@@ -183,8 +179,6 @@ function renderDetailView(entry, part, heading) {
   }
   renderAttachmentReferences(content, entry);
   linkWiReferences(content, entry);
-  const first = content.firstElementChild;
-  if (first?.matches('h1:not([id])') && first.childElementCount === 0 && first.textContent.trim() === title) first.remove();
   renderMetadata(entry, part('detail-metadata'));
   part('readonly-notice').hidden = EDITABLE_STATES.has(entry.state);
 }
@@ -200,9 +194,11 @@ export function setDetailMode(mode) {
   const held = wiState.currentEntry?.state === 'hold';
   const terminal = wiState.currentEntry && TERMINAL_STATES.has(wiState.currentEntry.state);
   byId('edit-panel').hidden = !editing;
+  byId('cancel-detail-edit-button').hidden = !editing && !commenting;
   // 回答できるUWIは閲覧中から回答欄を表示し、回答と他の操作を切り替えなしで行えるようにする。
   const answering = !mutating && wiState.currentEntry?.kind === 'uwi' && (Boolean(mutable) || wiState.displayMode === 'waiting');
   byId('answer-panel').hidden = !answering;
+  byId('answer-input').required = wiState.currentEntry?.answered !== true;
   const waiting = wiState.displayMode === 'waiting' && answering;
   byId('save-answer-button').hidden = waiting;
   byId('save-next-answer-button').hidden = !waiting;
@@ -298,11 +294,11 @@ export function displayEntry(entry) {
   }
   if (wiState.waitingSavedFilename !== entry.filename) wiState.waitingSavedFilename = '';
   if (!keepTypedAnswer) byId('answer-input').value = entry.answer || '';
-  refreshCooldownDisplays();
   wiState.detailRefreshRequired = false;
   byId('decision-note').value = '';
   setTextMessage('detail-alert', '');
-  renderDetailView(entry, byId, byId('detail-heading'));
+  renderDetailView(entry, byId);
+  refreshCooldownDisplays();
   renderAnswerChoices(entry);
   setDetailMode('view');
   updateCurrentRowSelection();
@@ -593,3 +589,16 @@ export function enterDecision(action) {
   setDetailMode(`decide-${action}`);
   byId('decision-note').focus();
 }
+
+document.getElementById('cancel-detail-edit-button')?.addEventListener('click', () => {
+  const entry = wiState.currentEntry;
+  if (!entry) return;
+  const editing = !byId('edit-panel').hidden;
+  const unsaved = editing ? byId('edit-content').value !== entry.content :
+    byId('user-comment-input').value !== (entry.user_comment || '');
+  if (unsaved && !window.confirm('入力した変更を破棄しますか？')) return;
+  setDetailMode('view');
+  const origin = byId(editing ? 'edit-button' : 'user-comment-button');
+  if (!editing) byId('detail-more').open = true;
+  origin.focus();
+});

@@ -167,7 +167,7 @@ function handleSearchInput(event) {
 function handleClearFilters(event) {
   const button = event.currentTarget;
   const wasFocused = button === document.activeElement;
-  void clearFilters();
+  void clearFilters({mode: 'search'});
   if (wasFocused && button.getClientRects().length === 0) {
     byId('search-input').focus();
   }
@@ -186,7 +186,7 @@ function bindEvents() {
   byId('create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('empty-create-button').addEventListener('click', event => openCreateDialog(event.currentTarget));
   byId('clear-filters-button').addEventListener('click', handleClearFilters);
-  byId('empty-clear-button').addEventListener('click', () => clearFilters());
+  byId('empty-clear-button').addEventListener('click', () => clearFilters({mode: 'search'}));
   const filterOptions = document.querySelector('#screen-wi .filters details');
   const closeFilterOptions = () => { filterOptions.open = false; };
   byId('wi-mode-normal').addEventListener('click', closeFilterOptions);
@@ -319,7 +319,7 @@ function initializeApp() {
 async function init() {
   bindEvents();
   const detailBody = byId("detail-dialog-body");
-  attachScrollEdges(detailBody, byId("detail-scroll-actions"), detailBody);
+  attachScrollEdges(detailBody, byId("detail-scroll-actions"), detailBody, {icons: true});
   resyncWhenVisible(() => {
     refreshCooldownDisplays();
     return initialization.then(() => reloadFromExternalChange());

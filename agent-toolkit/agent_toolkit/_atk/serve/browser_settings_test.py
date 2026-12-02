@@ -246,25 +246,23 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
     await page.goto(screen_harness.base_url + "/settings")
     nav = page.get_by_role("navigation", name="設定の分類")
     await nav.get_by_text("工程別モデル", exact=True).click()
-    engine_order = page.locator('[data-engine-order="claude-primary"]')
-    await _open_setting(engine_order)
+    engine_order = page.locator("[data-engine-order]")
+    order = engine_order.get_by_label("engine-order")
+    await order.select_option("claude-primary")
     execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')
-    before, after = execute_row.locator("td").nth(0), execute_row.locator("td").nth(1)
+    after = execute_row.locator("td")
     current = config_settings.MODEL_DEFAULTS["execute_model"].split(",")
-    await playwright.async_api.expect(before.locator("li")).to_have_text(current)
-    await playwright.async_api.expect(after.locator("li")).to_have_text(list(reversed(current)))
-    await playwright.async_api.expect(after.locator(".engine-order-first")).to_have_text(current[-1])
+    expected = [entry.split(":", 1)[0] for entry in reversed(current)]
+    await playwright.async_api.expect(after).to_contain_text(" → ".join(expected))
     await playwright.async_api.expect(after).to_have_class("engine-order-changed")
-    cli_row = engine_order.locator('tr[data-engine-order-key="cli_model"]')
-    await playwright.async_api.expect(cli_row.locator("td.engine-order-changed")).to_have_count(0)
+    await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="今")).to_have_count(0)
+    assert not config_settings.load_config()
     await engine_order.get_by_role("button", name="適用").click()
     await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("保存しました。")
     assert all(
         config_settings.load_config()[name] == value
         for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
     )
-    # 適用後は今の列が保存値へ追従し、先頭が変わる行の印が消える。  pyfltr: allow-comment
-    await playwright.async_api.expect(before.locator("li")).to_have_text(list(reversed(current)))
     await playwright.async_api.expect(engine_order.locator("td.engine-order-changed")).to_have_count(0)
 
 

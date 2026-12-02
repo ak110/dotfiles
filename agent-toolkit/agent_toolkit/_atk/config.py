@@ -270,12 +270,16 @@ def _shared_settings_identity(path: pathlib.Path) -> str | None:
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
-def _current_model_values(*, local: dict[str, str] | None = None, shared: dict[str, str] | None = None) -> dict[str, str]:
+def _current_model_values(
+    *, local: dict[str, str] | None = None, shared: dict[str, str] | None = None, strict: bool = False
+) -> dict[str, str]:
     values: dict[str, str] = {}
     for key in _config_settings.ENGINE_ORDER_KEYS:
         try:
             values[key] = resolve_mutable_setting(key, local=local, shared=shared)
         except ValueError:
+            if strict:
+                raise
             values[key] = _config_settings.MODEL_DEFAULTS[key]
     return values
 
@@ -395,7 +399,7 @@ def update_settings(payload: dict[str, Any]) -> None:
         name = operation_text(payload, "engine_order")
         if name not in _config_settings.ENGINE_ORDERS:
             raise ValueError("登録済みのエンジン順を選んでください")
-        save_mutable_settings(_config_settings.engine_order_models(name, _current_model_values()))
+        save_mutable_settings(_config_settings.engine_order_models(name, _current_model_values(strict=True)))
         return
     if action == "repo":
         operation = operation_text(payload, "operation")
@@ -522,7 +526,7 @@ def _cmd_config_engine_order(args: argparse.Namespace) -> None:
             for key, value in order_settings.items():
                 print(f"  {key}: {value}")
         return
-    settings = _config_settings.engine_order_models(args.engine_order, _current_model_values())
+    settings = _config_settings.engine_order_models(args.engine_order, _current_model_values(strict=True))
     save_mutable_settings(settings)
     _outcome.report_success(f"工程別モデル設定のエンジン順を「{args.engine_order}」へ切り替えて保存した: {len(settings)}件")
     for key, value in settings.items():

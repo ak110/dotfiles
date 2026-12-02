@@ -99,7 +99,7 @@ function appendTextCell(row, className, value) {
 }
 
 function targetRepoDisplay(value) {
-  return value?.split('/').slice(-2).join('/') || '—';
+  return value?.split('/').at(-1) || '—';
 }
 
 export function entryTitle(entry) {
@@ -131,20 +131,17 @@ function renderEntry(entry) {
   button.setAttribute('aria-current', String(entryKey(wiState.currentEntry) === entryKey(entry)));
 
   const summary = entryTitle(entry);
-  const summaryCell = appendTextCell(button, 'summary-cell text-clip', summary);
-  summaryCell.title = summary;
-  const meta = appendCell(button, 'entry-meta');
-  appendTextCell(meta, 'filename-cell text-clip', entry.filename).title = entry.filename;
-  const targetRepo = appendTextCell(meta, 'target-repo-cell text-clip', targetRepoDisplay(entry.target_repo));
+  const filename = appendTextCell(button, 'filename-cell', entry.filename);
+  if (entry.updated_at) filename.title = `更新: ${formatDisplayTime(entry.updated_at)}`;
+  appendTextCell(button, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
+  const status = appendCell(button, 'status-cell');
+  const targetRepo = appendTextCell(button, 'target-repo-cell', targetRepoDisplay(entry.target_repo));
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
     targetRepo.setAttribute('aria-label', `対象リポジトリ: ${entry.target_repo}`);
   }
-  const status = appendCell(button, 'status-cell');
-  const kind = document.createElement('span');
-  kind.className = 'entry-kind';
-  kind.textContent = KIND_LABELS[entry.kind] || KIND_LABELS.unknown;
-  status.append(kind);
+  const summaryCell = appendTextCell(button, 'summary-cell text-clip', summary);
+  summaryCell.title = summary;
   const badge = document.createElement('span');
   badge.className = 'status-chip state-badge';
   badge.dataset.state = entry.state;
@@ -235,8 +232,6 @@ function renderEntry(entry) {
   return item;
 }
 
-// 日常確認の期間だけを制限し、条件検索の入力値はモード往復の間もDOMへ保持する。
-const DEFAULT_PERIOD = '2w';
 const PERIOD_LABELS = {'2w': '直近2週間', '4w': '直近4週間', '8w': '直近8週間'};
 
 function hasNonStateFilters() {
@@ -329,7 +324,7 @@ export function buildQuery(page = wiState.currentPage) {
     return parameters;
   }
   if (wiState.displayMode === 'normal') {
-    return new URLSearchParams({view: 'normal', type: 'all', status: 'active', answered: 'all', period: DEFAULT_PERIOD, page: String(page)});
+    return new URLSearchParams({view: 'normal', type: 'all', status: 'active', answered: 'all', page: String(page)});
   }
   parameters.set('type', byId('kind-filter').value);
   parameters.set('status', byId('state-filter').value);
@@ -413,7 +408,8 @@ function renderEffectiveConditions() {
       (query.has('target_repo') ? `、対象リポジトリ: ${query.get('target_repo')}` : '、全リポジトリ');
     return;
   }
-  const labels = [stateLabel(query.get('status')), PERIOD_LABELS[query.get('period')] || '全期間'];
+  const labels = [stateLabel(query.get('status'))];
+  if (wiState.displayMode === 'search') labels.push(PERIOD_LABELS[query.get('period')] || '全期間');
   for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
     ['important', '重要'], ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source_kind', '出所']]) {
     const value = query.get(key);
@@ -432,6 +428,7 @@ export function setDisplayMode(mode) {
   byId('wi-mode-search').checked = mode === 'search';
   byId('wi-mode-waiting').checked = mode === 'waiting';
   byId('waiting-filters').hidden = mode !== 'waiting';
+  byId('clear-filters-button').hidden = mode !== 'search';
   updateCopyAllScope();
   renderEffectiveConditions();
 }

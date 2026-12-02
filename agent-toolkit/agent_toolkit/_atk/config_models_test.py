@@ -105,19 +105,19 @@ def test_engine_order_preserves_custom_model_names_and_efforts(tmp_path, capsys)
     assert _main(tmp_path, "config", "engine-order", "claude-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
-    assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh,agy:gemini-4-neon/medium"
+    assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh"
     assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
     assert _main(tmp_path, "config", "engine-order", "codex-balanced") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
-    assert saved["execute_model"] == "agy:gemini-4-neon/medium,codex:astra/xhigh,claude:opus/high"
+    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
     assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
     assert "agy:" not in saved["orchestrate_model"]
     assert "agy:" not in saved["cli_model"]
     assert _main(tmp_path, "config", "engine-order", "codex-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
-    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high,agy:gemini-4-neon/medium"
+    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
     assert saved["cli_model"] == "codex:sol/medium,claude:sonnet/low"
 
 

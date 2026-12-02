@@ -221,7 +221,7 @@ export async function saveAnswer({next = false} = {}) {
   if (advance && (wiState.waitingSavedFilename === wiState.currentEntry.filename || wiState.currentEntry.answered !== false ||
       !MUTABLE_STATES.has(wiState.currentEntry.state))) return;
   const answer = byId('answer-input').value;
-  setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() ? '' : '回答を入力してください。');
+  setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() || wiState.currentEntry.answered ? '' : '回答を入力してください。');
   if (firstInvalid([byId('answer-input')])) return;
   const key = entryKey(wiState.currentEntry);
   const sessionGeneration = wiState.detailSessionGeneration;
@@ -231,8 +231,8 @@ export async function saveAnswer({next = false} = {}) {
     answer,
     expected_content: wiState.currentEntry.content
   };
-  const matchesSaved = entry => entry.answered === true && !byId('answer-panel').hidden &&
-    byId('answer-input').value === answer && entry.answer === answer.trim();
+  const matchesSaved = entry => entry.answered === Boolean(answer.trim()) && !byId('answer-panel').hidden &&
+    byId('answer-input').value === answer && (entry.answer || '') === answer.trim();
   clearDialogMessages('detail');
   const answeredEntry = {...wiState.currentEntry};
   const showNext = advance ? async message => {
@@ -254,7 +254,8 @@ export async function saveAnswer({next = false} = {}) {
     await (runDetailMutation('answer', {
       container: byId('detail-shell'), button: byId(advance ? 'save-next-answer-button' : 'save-answer-button')
     }, timing => api('/api/entries/answer', {method: 'POST', body: JSON.stringify(payload), timing}), result =>
-      result.state === 'adopted' ? `${key}の回答を保存し、採用済み（adopted）へ移しました。` : `${key}へ回答しました。`,
+      result.state === 'adopted' ? `${key}の回答を保存し、採用済み（adopted）へ移しました。` :
+        answer.trim() ? `${key}へ回答しました。` : `${key}の回答を削除しました。`,
     showNext, matchesSaved));
   } catch (error) {
     if (error.payload?.code === 'edit_conflict') {
