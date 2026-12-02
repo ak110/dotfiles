@@ -106,6 +106,6 @@ def _add_opening_output_arg(parser: argparse.ArgumentParser) -> None:
         action="append",
         help=(
             "--dry-runの冒頭抜粋を指定先に保存する。複数原稿では--body-fileと同じ件数・順序で反復指定する。"
-            "標準出力の全体の保存先（「出力保存先:」）は変えない。"
+            "標準出力と警告の保存先（「出力保存先:」）は変えない。"
         ),
     )

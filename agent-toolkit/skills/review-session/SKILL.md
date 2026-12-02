@@ -230,7 +230,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 ## 設計の点検と画面の巡回の報告
 
 書き込み成果は結果UWIの1件に限る。
-`atk wi add --type=uwi --source run-skill --scope <範囲> --target-repo <報告先> --body-file <原稿>` で保存する。
+`atk wi add --type=uwi --question-type=report --source run-skill --scope <範囲> --target-repo <報告先> --body-file <原稿>` で保存する。
 範囲は `agent-toolkit:` に `review-session architecture` または `review-session ui-sweep` を連結した1引数とする。
 報告先は起動入力の値を使う。
 原稿のfrontmatterには `run_skill_report: true` を指定する。

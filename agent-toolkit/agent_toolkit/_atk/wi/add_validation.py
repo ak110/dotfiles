@@ -288,10 +288,13 @@ def _report_cause_problem(reason: str, *, strict: bool, next_action: str) -> Non
     outcome.report_warning(reason, next_action=next_action)
 
 
+def item_source(frontmatter: dict[str, object], source: str | None) -> str | None:
+    value = frontmatter.get("source", source)
+    return value if isinstance(value, str) else source
+
+
 def _normalize_agent_source(frontmatter: dict[str, object], source: str | None) -> None:
-    raw_source = frontmatter.get("source", source)
-    item_source = raw_source if isinstance(raw_source, str) else source
-    if not item_source or item_source == "human":
+    if item_source(frontmatter, source) in (None, "", "human"):
         frontmatter["source"] = "agent"
         outcome.report_warning(
             "エージェント環境でsourceが未指定かhumanのため、agentとして保存する。",
@@ -505,4 +508,7 @@ def _validate_add_entries(
             else "post-approval形式の選択肢は固定です",
             next_action="--choicesを外して再投入する",
         )
+    if entry_type == WI_TYPE_UWI:
+        for frontmatter, body in parsed_messages:
+            _uwi.require_question_grounds(body, source=item_source(frontmatter, source), question_type=question_type)
     return parsed_messages, normalized_target_repo, normalized_cooldown
