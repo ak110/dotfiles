@@ -17,7 +17,7 @@ from typing import Any
 from agent_toolkit._agents_server import codex_quota, engine_availability
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._atk import codex_connection, usage_refresh
+from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
 from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, runtime_environment
 
 CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。"
@@ -195,6 +195,17 @@ async def select(
             available.append(candidate)
     if primary is None:
         if not available:
+            if config_resolution.PAYG_MODE.get() == "exclude" and any(
+                usable(kind, candidate) is True for kind, candidate in codex_connection.provider_entries(role, payg_mode="only")
+            ):
+                from agent_toolkit._agents_server.backends import (  # pylint: disable=import-outside-toplevel
+                    StartCandidateUnavailable,
+                )
+
+                raise StartCandidateUnavailable(
+                    "Codexのサブスクリプション接続が無いため1巡目では起動せず、他候補を先に試す",
+                    scope="launch_engine",
+                )
             raise ValueError(
                 "Codexの利用可能な接続がありません。"
                 + "".join(f"{message}。" for message in diagnostics)

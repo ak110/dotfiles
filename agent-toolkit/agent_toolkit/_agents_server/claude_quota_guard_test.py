@@ -153,8 +153,11 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
         _install_backend(manager, "agy", agy)
         _install_backend(manager, "codex", codex)
         result = await manager.start("execute", "作業", str(tmp_path))
+        started_session = manager.sessions[result["session_id"]]
     assert result["engine"] == "claude"
     assert observed_payg_modes == ["only"]
+    assert ("claude", "opus[1m]", "medium") not in started_session.excluded_candidates
+    assert all(item["engine"] != "claude" for item in result.get("excluded_candidates", []))
 
     atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "0"})
     async with _manager_with_fake("claude") as (manager, _claude_backend):

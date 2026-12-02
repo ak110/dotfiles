@@ -551,7 +551,7 @@ class ManagerStart(manager_mode_start.ManagerModeStart):  # pylint: disable=too-
                             effort,
                             model_type=model_type,
                             launch_kind=launch_kind,
-                            excluded_candidates=frozenset(excluded),
+                            excluded_candidates=frozenset(item for item in excluded if item != candidate),
                             request_prompt=prompt,
                         )
                     except backends.StartCandidateUnavailable as exc:
@@ -656,8 +656,9 @@ class ManagerStart(manager_mode_start.ManagerModeStart):  # pylint: disable=too-
                     diagnostics = session.claude_connection_diagnostics + session.claude_mcp_diagnostics
                     if diagnostics:
                         response["warnings"] = list(diagnostics)
-                    if excluded:
-                        response["excluded_candidates"] = excluded_candidate_payload(excluded, excluded_session_ids)
+                    effective_excluded = {item: reason for item, reason in excluded.items() if item != candidate}
+                    if effective_excluded:
+                        response["excluded_candidates"] = excluded_candidate_payload(effective_excluded, excluded_session_ids)
                     if self._status_writer is not None:
                         response["root_session_id"] = self._status_writer.root_session_id
                     unavailable_reason = self._unavailable_reason(session)
