@@ -113,7 +113,8 @@
 再開では既存の作業ツリーと未完了の成果を再利用する。
 対象の準備前に、`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーン資源の作成・再利用・回収」の手順1・2で、前回の残存資源を回収する。
 配下のレーンは`agent-toolkit:process-wi/references/process-wi-lanes.md`の公開`atk`操作で作り、対象別の`lane_session_id`を保つ。
-準備・統合・実行レビューは同書と`exec`の役割文書（委譲元向け）へ、公開とCIの検収は`agent-toolkit:process-wi/references/process-wi-publishing.md`へつなぐ。
+準備・統合・実行レビューは同書と`exec`の役割文書（委譲元向け）へつなぐ。
+公開とCIの検収は`agent-toolkit:process-wi/references/process-wi-publishing-execution.md`へつなぐ。
 
 ## 統括の交代
 
