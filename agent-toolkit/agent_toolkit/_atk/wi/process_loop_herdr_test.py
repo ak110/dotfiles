@@ -18,13 +18,14 @@ def test_herdr_metadata_accepts_success_without_json(monkeypatch):
 def test_herdr_notification_requires_continuous_block_and_does_not_repeat(monkeypatch):
     calls = []
     agent_status = "blocked"
+    state_change_seq = 1
 
     def call(*args):
         calls.append(args)
         if args[:2] == ("status", "--json"):
             return {"server": {"running": True}}
         if args[:2] == ("agent", "get"):
-            return {"result": {"agent": {"agent_status": agent_status}}}
+            return {"result": {"agent": {"agent_status": agent_status, "state_change_seq": state_change_seq}}}
         return {"result": {}}
 
     observer = process_loop_herdr.HerdrWatch("herdr", "w1:p1", {})
@@ -45,6 +46,13 @@ def test_herdr_notification_requires_continuous_block_and_does_not_repeat(monkey
     observer.observe(920, "root", refresh_metadata=False)
     observer.observe(1520, "root", refresh_metadata=False)
     assert sum(args[:2] == ("notification", "show") for args in calls) == 2
+
+    state_change_seq = 5
+    observer.observe(1600, "root", refresh_metadata=False)
+    observer.observe(2199, "root", refresh_metadata=False)
+    assert sum(args[:2] == ("notification", "show") for args in calls) == 2
+    observer.observe(2200, "root", refresh_metadata=False)
+    assert sum(args[:2] == ("notification", "show") for args in calls) == 3
 
 
 def test_herdr_report_disables_on_missing_server_and_logs_once(monkeypatch):

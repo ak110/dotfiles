@@ -35,6 +35,7 @@ class HerdrWatch:
         self.pane = pane
         self.env = env
         self.blocked_since: float | None = None
+        self.state_change_seq: int | None = None
         self.notified = False
         self.server_checked = False
         self.metadata_ready = False
@@ -93,11 +94,15 @@ class HerdrWatch:
                 )
                 self.metadata_ready = True
             agent = self._call("agent", "get", self.pane).get("result", {}).get("agent", {})
+            seq = agent.get("state_change_seq")
+            if type(seq) is not int:
+                seq = None
             if agent.get("agent_status") != "blocked":
                 self.blocked_since = None
                 self.notified = False
-            elif self.blocked_since is None:
+            elif self.blocked_since is None or seq != self.state_change_seq:
                 self.blocked_since = now
+                self.notified = False
             elif now - self.blocked_since >= BLOCKED_SECONDS and not self.notified:
                 self._call(
                     "notification",
@@ -107,6 +112,7 @@ class HerdrWatch:
                     f"ペイン {self.pane} を開いて承認または質問の画面を確認してください。",
                 )
                 self.notified = True
+            self.state_change_seq = seq
         except (OSError, ValueError, AttributeError, subprocess.SubprocessError, process_tree.ReclaimError) as error:
             self.failed = True
             process_loop_log.append("herdr_observation_failed", session_id=root, error=type(error).__name__)
