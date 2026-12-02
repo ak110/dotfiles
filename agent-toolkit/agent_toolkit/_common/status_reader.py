@@ -6,8 +6,7 @@ import json
 import pathlib
 from typing import Any
 
-from agent_toolkit._agents_server import shared_layout
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_layout, session_registry
 
 HEARTBEAT_EXPIRY_SECONDS = 120
 _ACTIVE_STATUSES = frozenset({"starting", "running"})
@@ -42,7 +41,7 @@ def root_has_live_writer(
 ) -> bool:
     if cutoff is None:
         cutoff = heartbeat_cutoff()
-    for path in shared_layout.list_status_files(root_session_id, state_root):
+    for path in session_layout.list_status_files(root_session_id, state_root):
         try:
             payload = read_payload(path)
         except OSError, UnicodeError, ValueError:
@@ -56,7 +55,7 @@ def ownerless_root_session_ids(exclude: str | None, state_root: pathlib.Path | N
     cutoff = heartbeat_cutoff()
     return [
         root_session_id
-        for root_session_id in shared_layout.list_root_session_ids(state_root)
+        for root_session_id in session_layout.list_root_session_ids(state_root)
         if root_session_id != exclude and not root_has_live_writer(root_session_id, state_root, cutoff=cutoff)
     ]
 
@@ -117,7 +116,7 @@ def load_root(
     if cutoff is None:
         cutoff = heartbeat_cutoff()
     try:
-        paths = shared_layout.list_status_files(root_session_id, state_root, strict=True)
+        paths = session_layout.list_status_files(root_session_id, state_root, strict=True)
     except OSError as exc:
         snapshot.failures.append(f"{root_session_id}: {type(exc).__name__}")
         return snapshot
