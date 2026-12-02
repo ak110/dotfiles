@@ -153,6 +153,9 @@ def register_session_tools(
         mode = mode or agents_server_tools.default_start_mode(
             subagent_md_path=subagent_md_path, prompt=prompt, whole_contract_path=whole_contract_path
         )
+        ignored_contract = whole_contract_path is not None and mode in {"explore", "write", "shell"}
+        if ignored_contract:
+            whole_contract_path = None
         launch_requests.validate_start_label(label)
         if cwd is None:
             launch_requests.require_start_cwd()
@@ -266,6 +269,13 @@ def register_session_tools(
                 response = await _manager().start_shell(command, cwd, summary_policy, label=label, model_type=model_type)
         if mode != "task" and warnings:
             response.setdefault("warnings", []).extend(warnings)
+        if ignored_contract:
+            response.setdefault("warnings", []).append(
+                {
+                    "scope": "startup-input",
+                    "message": f"`whole_contract_path`は軽量起動（mode={mode}）で使わないため無視しました",
+                }
+            )
         return public_start_response(response)
 
     class _HandoffOptions(TypedDict, total=False):

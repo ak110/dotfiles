@@ -88,6 +88,7 @@ class Conversation:
     active: int = 0
     started_children: set[str] = dataclasses.field(default_factory=set)
     handoff_successors: dict[str, str] = dataclasses.field(default_factory=dict)
+    last_start_rejection: bytes | None = None
 
 
 class ServiceManagers:

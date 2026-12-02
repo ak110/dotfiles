@@ -17,6 +17,7 @@ from pydantic import TypeAdapter
 from agent_toolkit._agents_server import (
     api_credits,
     lane_recovery,
+    launch_requests,
     manager_start,
     mcp_tools,
     plugin_root,
@@ -41,6 +42,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     StartRequests,
     handoff_completed_error,
     handoff_failure_diagnostics,
+    note_start_result,
 )
 from agent_toolkit._agents_server.shared_layout import valid_session_id
 from agent_toolkit._common import runtime_environment, session_launchers, session_registry
@@ -728,7 +730,11 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         handoff_record["state"] = "started" if published else "failed"
                         await self.start_requests.update_handoff(predecessor, handoff_record)
 
+                    resolved_documents: list[pathlib.Path] = []
                     with (
+                        launch_requests.ON_TASK_DOCUMENT_RESOLVED.set(
+                            resolved_documents.append if params.name == "start" else None
+                        ),
                         manager_start.START_RESOURCE_GUARD.set(guard if epoch is not None else None),
                         manager_start.HANDOFF_RESERVE.set(reserve_handoff if isinstance(predecessor, str) else None),
                         manager_start.HANDOFF_CANDIDATE.set(record_candidate if isinstance(predecessor, str) else None),
@@ -747,6 +753,16 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                         await self.start_requests.update_handoff(predecessor, handoff_record)
                     if params.name == "show" and isinstance(identifier, str):
                         return _show_handoff(result, origin, identifier, attempt, registered)
+                    if params.name == "start":
+                        if isinstance(result, CallToolResult):
+                            origin.last_start_rejection, result = note_start_result(
+                                origin.last_start_rejection,
+                                arguments,
+                                result,
+                                resolved_role=resolved_documents[-1] if resolved_documents else None,
+                            )
+                        else:
+                            origin.last_start_rejection = None
                     if params.name == "start" and isinstance(result, CallToolResult) and not result.is_error:
                         details = result.structured_content or {}
                         successor = details.get("session_id")

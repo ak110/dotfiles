@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import datetime
 import logging
 import pathlib
@@ -53,6 +54,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
+_REPLY_AT_TIMEOUT: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("reply_at_timeout", default=None)
 
 
 REPLY_DELIVERIES = frozenset({"reply_started", "reply_failed", "reply_ambiguous"})
@@ -144,12 +146,26 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         assert task is not None
         sends = self._active_sends.setdefault(session_id, set())
         sends.add(task)
+        reply_token = _REPLY_AT_TIMEOUT.set(None)
         try:
             async with asyncio.timeout(float(timeout)):
                 return await self._send_message_response(
                     session_id, prompt, instruction, extra_params, contract_changes, supplement, new_assignment
                 )
         except TimeoutError as exc:
+            if (reply := _REPLY_AT_TIMEOUT.get()) is not None and reply["delivery"] != "reply_ambiguous":
+                return {
+                    **reply,
+                    "warnings": [
+                        {
+                            "scope": "post-delivery",
+                            "message": (
+                                "配送結果は確定したが、後処理の状態は未確定です。"
+                                "追加の結果が必要なら`show`で対象を確認してください。"
+                            ),
+                        }
+                    ],
+                }
             if isinstance(exc.__cause__, AdmissionWaitCancelled):
                 raise ActionableTimeoutError(
                     f"send_message timed out: {session_id}; message was not delivered (waiting for a slot)",
@@ -157,7 +173,10 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 ) from exc
             raise ActionableTimeoutError(
                 f"send_message timed out: {session_id}; delivery is undetermined",
-                next_action="`atk agents wait`で状態を確認し、指示が届いていないと判断した場合だけ`send_message`を再送する",
+                next_action=(
+                    "同じ本文をすぐに再送せず、`show`で対象の状態を、必要に応じて`atk agents wait`で結果を確認する。"
+                    "未配送と確かめられた場合だけ`send_message`を再送する"
+                ),
             ) from exc
         except asyncio.CancelledError:
             if session_id not in self._force_stopping:
@@ -167,6 +186,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 next_action="停止の結果を確認してから必要な指示を追送する",
             ) from None
         finally:
+            _REPLY_AT_TIMEOUT.reset(reply_token)
             sends.discard(task)
             if not sends:
                 self._active_sends.pop(session_id, None)
@@ -218,6 +238,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             require_working_directory(current.cwd, session_id)
         delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
         response = await self._deliver_message(session_id, delivery_prompt)
+        _REPLY_AT_TIMEOUT.set({key: response[key] for key in ("delivery", "label", "error") if key in response})
         if contract_changes:
             launch_prompt = current.prompt if current is not None and current.launch_kind != "shell" else ""
             await subagent_contract.record_followup(response, session_id, contract_changes, launch_prompt)
@@ -378,6 +399,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                         previous_result,
                     )
             delivery = result["delivery"]
+            _REPLY_AT_TIMEOUT.set({"delivery": delivery, "label": session.label})
             await session.drain_registration()
             if delivery in {"reply_started", "reply_ambiguous"}:
                 session.reset_progress()

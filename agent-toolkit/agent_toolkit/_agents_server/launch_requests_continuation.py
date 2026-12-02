@@ -121,10 +121,12 @@ def continuation_prompt(
     undeclared = [name for name in params if name not in contract.accepted]
     minimal = {name: params.get(name, f"<{name}>") for name in contract.required}
     if missing or undeclared:
+        optional = sorted(set(contract.accepted) - set(contract.required))
         raise ActionableError(
             f"継続入力の違反: 必須欠落={missing}; 宣言外の項目・行={undeclared}",
             next_action="最小の再実行形: "
-            + json.dumps({"instruction": contract.instruction, "extra_params": minimal}, ensure_ascii=False),
+            + json.dumps({"instruction": contract.instruction, "extra_params": minimal}, ensure_ascii=False)
+            + f"。任意で渡せる項目: {', '.join(optional) or 'なし'}",
         )
     for name in contract.path_lists:
         if name not in params:
