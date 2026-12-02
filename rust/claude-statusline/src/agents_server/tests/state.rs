@@ -1,4 +1,22 @@
+use super::super::state::parse_alias;
 use super::*;
+
+#[test]
+fn alias_parser_accepts_only_current_version_and_valid_id() {
+    assert_eq!(
+        parse_alias(&format!(
+            r#"{{"version":{STATE_VERSION},"root_session_id":"root-2"}}"#
+        )),
+        Some("root-2".to_owned())
+    );
+    assert_eq!(parse_alias(r#"{"root_session_id":"root-2"}"#), None);
+    assert_eq!(
+        parse_alias(&format!(
+            r#"{{"version":{STATE_VERSION},"root_session_id":"../root-2"}}"#
+        )),
+        None
+    );
+}
 
 #[test]
 fn state_directory_follows_platformdirs_rules() {

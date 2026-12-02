@@ -15,6 +15,28 @@ import pytest
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _PS = shutil.which("powershell.exe") or shutil.which("pwsh")
 
+
+@pytest.mark.skipif(_PS is None, reason="PowerShellが利用できない")
+def test_stage_command_line_quotes_empty_quotes_and_trailing_backslash() -> None:
+    assert _PS is not None
+    result = subprocess.run(
+        [
+            _PS,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            r""". './libexec/update_stage_job.ps1'; ConvertTo-WindowsCommandLine @('', 'a"b', 'C:\space path\')""",
+        ],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout.strip() == r'''"" "a\"b" "C:\space path\\"'''
+
+
 # 同じ代用品で、PowerShellの実Process起動・待機・子孫回収まで通す。
 _NATIVE_SOURCE = r"""
 using System;

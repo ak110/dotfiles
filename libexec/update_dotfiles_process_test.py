@@ -39,6 +39,43 @@ from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_ag
 from pytools._internal import common  # noqa: E402  # pylint: disable=wrong-import-position
 
 
+@pytest.mark.parametrize(("text", "expected"), [("0", None), ("5", 5)])
+def test_parse_git_timeout_without_environment(text: str, expected: int | None) -> None:
+    assert update_dotfiles_process.parse_git_timeout(text) == expected
+
+
+@pytest.mark.parametrize("text", ["", "one", "-1"])
+def test_parse_git_timeout_rejects_invalid_values(text: str) -> None:
+    with pytest.raises(ValueError):
+        update_dotfiles_process.parse_git_timeout(text)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("git@github.com:owner/repo.git", "https://github.com/owner/repo.git"),
+        ("ssh://git@github.com/owner/repo", "https://github.com/owner/repo"),
+        ("git@github.com:owner/..", None),
+        ("git@example.com:owner/repo", None),
+    ],
+)
+def test_github_https_url_is_limited_to_same_github_repository(url: str, expected: str | None) -> None:
+    assert update_dotfiles_process.github_https_url(url) == expected
+
+
+@pytest.mark.parametrize(
+    ("operation", "action", "expected"),
+    [
+        ("MERGE_HEAD", None, "git merge --continue"),
+        ("sequencer", None, "git cherry-pickまたはgit revert"),
+        (True, None, "進行中のGit操作が終了してから"),
+        ("MERGE_HEAD", "競合を先に解消してください。", "競合を先に解消してください。"),
+    ],
+)
+def test_skip_message_preserves_operation_specific_action(operation: str | bool, action: str | None, expected: str) -> None:
+    assert expected in update_dotfiles_git.skip_message("進行中の操作", operation, action)
+
+
 def test_run_git_pull_disables_mise_auto_install(monkeypatch: pytest.MonkeyPatch) -> None:
     """工程1のサブプロセス起動が`MISE_AUTO_INSTALL=0`を含む環境で実行される。"""
     calls: list[list[str]] = []

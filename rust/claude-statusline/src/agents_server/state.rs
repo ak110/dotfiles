@@ -31,17 +31,19 @@ pub(crate) fn state_directory(
         .join(format!("{root_session_id}.json"));
     let resolved_root = fs::read_to_string(alias_path)
         .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-        .and_then(|value| {
-            if value.get("version")?.as_u64()? != STATE_VERSION {
-                return None;
-            }
-            value.get("root_session_id")?.as_str().map(str::to_string)
-        })
-        .filter(|value| valid_session_id(value))
+        .and_then(|raw| parse_alias(&raw))
         .filter(|value| agents_server_directory.join(value).is_dir())
         .unwrap_or_else(|| root_session_id.to_string());
     Some(agents_server_directory.join(resolved_root))
+}
+
+pub(super) fn parse_alias(raw: &str) -> Option<String> {
+    let value = serde_json::from_str::<Value>(raw).ok()?;
+    if value.get("version")?.as_u64()? != STATE_VERSION {
+        return None;
+    }
+    let root = value.get("root_session_id")?.as_str()?;
+    valid_session_id(root).then(|| root.to_owned())
 }
 
 pub(super) fn valid_session_id(session_id: &str) -> bool {

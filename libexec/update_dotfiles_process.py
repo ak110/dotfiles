@@ -19,7 +19,10 @@ from pytools._internal import sync_report
 
 def git_timeout() -> int | None:
     """Git pullの待機上限を環境変数から返す。`0`は上限なしを表す。"""
-    raw_value = os.environ.get(update_dotfiles_runtime.GIT_TIMEOUT_ENV)
+    return parse_git_timeout(os.environ.get(update_dotfiles_runtime.GIT_TIMEOUT_ENV))
+
+
+def parse_git_timeout(raw_value: str | None) -> int | None:
     if raw_value is None:
         return update_dotfiles_runtime.GIT_TIMEOUT_DEFAULT_SEC
     try:
@@ -179,6 +182,13 @@ def _recover_plugin_pull_lock(
     return result.code
 
 
+def github_https_url(remote_url: str) -> str | None:
+    match = re.fullmatch(r"(?:git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", remote_url)
+    if match is None or any(part in {".", ".."} for part in match[1].split("/")):
+        return None
+    return f"https://github.com/{match[1]}"
+
+
 def _github_transport_recovery(remote_url: str | None, *, timeout: float | None) -> tuple[str, str] | None:
     """非対話のGitHub SSH取得が停滞したときだけ、同じrepoのHTTPS取得を選ぶ。
 
@@ -187,8 +197,8 @@ def _github_transport_recovery(remote_url: str | None, *, timeout: float | None)
     """
     if not remote_url or timeout is None or sys.stdin.isatty():
         return None
-    match = re.fullmatch(r"(?:git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", remote_url)
-    if match is None or any(part in {".", ".."} for part in match[1].split("/")):
+    https = github_https_url(remote_url)
+    if https is None:
         return None
     environment = update_dotfiles_runtime.git_env()
     environment["GIT_TERMINAL_PROMPT"] = "0"
@@ -219,7 +229,6 @@ def _github_transport_recovery(remote_url: str | None, *, timeout: float | None)
                 raise GitReclaimError(
                     "Git取得の事前確認を回収できません。update-dotfiles logsで原因を確認してください。"
                 ) from error
-            https = f"https://github.com/{match[1]}"
             print("GitHub SSHの取得が停滞したため、今回の取得を同じリポジトリのHTTPSへ切り替えます。", flush=True)
             update_dotfiles_runtime.logger.warning("GitHub SSHの事前確認が時間切れ。今回の取得だけHTTPSへ切替")
             return remote_url, https

@@ -36,11 +36,29 @@ def _parents(oids: set[str], worktree: pathlib.Path) -> dict[str, tuple[str, ...
     return {parts[0]: tuple(parts[1:]) for line in output.splitlines() if (parts := line.split())}
 
 
+def _changed_by_user(output: str, requests: dict[str, str]) -> set[str] | None:
+    user_content: set[str] = set()
+    current = ""
+    for line in output.splitlines():
+        if line.startswith(":"):
+            if line.partition("\t")[2] != "mise.lock":
+                user_content.add(current)
+        elif line.strip():
+            current = line.split()[0]
+            if current not in requests:
+                return None
+    return user_content
+
+
+def _stash_parent_candidates(parents: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+    return {oid: values for oid, values in parents.items() if len(values) in {2, 3}}
+
+
 def _generated_only(oids: set[str], worktree: pathlib.Path) -> tuple[set[str], dict[str, str]] | None:
     parents = _parents(oids, worktree)
     if parents is None:
         return None
-    candidates = {oid: values for oid, values in parents.items() if len(values) in {2, 3}}
+    candidates = _stash_parent_candidates(parents)
     auxiliary = _parents({parent for values in candidates.values() for parent in values[1:]}, worktree)
     if auxiliary is None:
         return None
@@ -64,20 +82,13 @@ def _generated_only(oids: set[str], worktree: pathlib.Path) -> tuple[set[str], d
     )
     if output is None:
         return None
-    user_content: set[str] = set()
-    current = ""
-    for line in output.splitlines():
-        if line.startswith(":"):
-            if line.partition("\t")[2] != "mise.lock":
-                user_content.add(current)
-        elif line.strip():
-            current = line.split()[0]
-            if current not in requests:
-                outcome.report_failure(
-                    "退避の変更内容を判定できませんでした。退避データは保持しています。",
-                    next_action="update-dotfiles logsでGitの出力を確認してください。",
-                )
-                return None
+    user_content = _changed_by_user(output, requests)
+    if user_content is None:
+        outcome.report_failure(
+            "退避の変更内容を判定できませんでした。退避データは保持しています。",
+            next_action="update-dotfiles logsでGitの出力を確認してください。",
+        )
+        return None
     generated = {oid for oid, values in candidates.items() if not ({oid, *values[1:]} & user_content)}
     if not generated:
         return set(), {}
@@ -97,6 +108,36 @@ def _generated_only(oids: set[str], worktree: pathlib.Path) -> tuple[set[str], d
     return {oid for oid in generated if candidates[oid][0] not in unique_history}, roots
 
 
+class _MigrationConflict(ValueError):
+    pass
+
+
+def plan_migration(
+    old_refs: dict[str, str], refs: dict[str, str], generated: set[str], retention_roots: dict[str, str], protection_prefix: str
+) -> tuple[list[str], list[str], int, int]:
+    commands: list[str] = []
+    details: list[str] = []
+    removed = protected = 0
+    for ref, oid in old_refs.items():
+        shared_ref = protection_prefix + ref.removeprefix("refs/worktree/")
+        shared_oid = refs.get(shared_ref)
+        if shared_oid is not None and shared_oid != oid:
+            raise _MigrationConflict(ref)
+        if oid in generated:
+            commands.append(f"delete {ref} {oid}")
+            if shared_oid is not None:
+                commands.append(f"delete {shared_ref} {oid}")
+            details.append(f"mise.lockだけの旧退避を削除: {ref} oid={oid}")
+            removed += 1
+        elif shared_oid is None:
+            commands.extend((f"verify {ref} {oid}", f"create {shared_ref} {oid}"))
+            details.append(f"復旧用の旧退避を保護: {ref} oid={oid}")
+            protected += 1
+    if removed:
+        commands = [*(f"verify {ref} {oid}" for ref, oid in retention_roots.items()), *commands]
+    return commands, details, removed, protected
+
+
 def _migrate_old(worktree: pathlib.Path, protection_prefix: str) -> int:
     """固定ロック下で旧退避を一括分類し、回収・保護を1つのGitトランザクションで行う。"""
     output = _git_output(
@@ -112,34 +153,18 @@ def _migrate_old(worktree: pathlib.Path, protection_prefix: str) -> int:
     if cleanup is None:
         return 1
     generated, retention_roots = cleanup
-    commands: list[str] = []
-    details: list[str] = []
-    removed = protected = 0
-    for ref, oid in old_refs.items():
-        shared_ref = protection_prefix + ref.removeprefix("refs/worktree/")
-        shared_oid = refs.get(shared_ref)
-        if shared_oid is not None and shared_oid != oid:
-            outcome.report_failure(
-                f"過去の退避と保護用データの内容が一致しません: {ref}。退避データは保持しています。",
-                next_action=(
-                    "git for-each-ref refs/worktree/ refs/atk/worktree-stash/で両参照を確認し、"
-                    "update-dotfiles logsで停止した操作を調べてください。"
-                ),
-            )
-            return 1
-        if oid in generated:
-            commands.append(f"delete {ref} {oid}")
-            if shared_oid is not None:
-                commands.append(f"delete {shared_ref} {oid}")
-            details.append(f"mise.lockだけの旧退避を削除: {ref} oid={oid}")
-            removed += 1
-        elif shared_oid is None:
-            commands.extend((f"verify {ref} {oid}", f"create {shared_ref} {oid}"))
-            details.append(f"復旧用の旧退避を保護: {ref} oid={oid}")
-            protected += 1
+    try:
+        commands, details, removed, protected = plan_migration(old_refs, refs, generated, retention_roots, protection_prefix)
+    except _MigrationConflict as error:
+        outcome.report_failure(
+            f"過去の退避と保護用データの内容が一致しません: {error}。退避データは保持しています。",
+            next_action=(
+                "git for-each-ref refs/worktree/ refs/atk/worktree-stash/で両参照を確認し、"
+                "update-dotfiles logsで停止した操作を調べてください。"
+            ),
+        )
+        return 1
     if commands:
-        if removed:
-            commands = [*(f"verify {ref} {oid}" for ref, oid in retention_roots.items()), *commands]
         transaction = "\n".join(("start", *commands, "prepare", "commit", ""))
         if _git_output(["update-ref", "--stdin"], worktree, input_text=transaction) is None:
             return 1

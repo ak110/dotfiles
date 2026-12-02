@@ -12,6 +12,37 @@ import update_dotfiles_report as report  # noqa: E402  # pylint: disable=wrong-i
 import update_dotfiles_runtime as runtime  # noqa: E402  # pylint: disable=wrong-import-position
 
 
+def test_parse_bootstrap_failure_sources_without_io() -> None:
+    assert report.parse_env_failures("無関係\n実行: 失敗\tsaved\n") == [report.BootstrapFailure("実行", "失敗", True)]
+    assert report.parse_report_payload('[{"title":"実行","detail":"失敗","saved":1},{}]') == [
+        report.BootstrapFailure("実行", "失敗")
+    ]
+    assert report.parse_report_payload("{}") == []
+
+
+def test_advance_state_builds_unique_candidates_and_resets_when_failures_stop() -> None:
+    first, candidates = report.advance_state({}, [("実行", "code 3")])
+    (key,) = first
+    assert first == {key: {"count": 1, "saved": False}}
+    assert candidates == []
+
+    second, candidates = report.advance_state(first, [("実行", "code 8"), ("実行", "code 10")])
+    assert second == {key: {"count": 2, "saved": False}}
+    assert candidates == []
+    assert report.advance_state(second, []) == ({}, [])
+
+    third, candidates = report.advance_state(second, [("実行", "code 11"), ("実行", "code 9")])
+    assert third == {key: {"count": 3, "saved": False}}
+    assert candidates == [(key, "実行", "code <number>")]
+
+    saved = {key: {"count": 3, "saved": True}, "recovering-key": {"count": 5, "saved": True}}
+    assert report.advance_state(saved, [("実行", "code 7")]) == (
+        {key: {"count": 4, "saved": True}},
+        [(key, "実行", "code <number>")],
+    )
+    assert saved == {key: {"count": 3, "saved": True}, "recovering-key": {"count": 5, "saved": True}}
+
+
 @pytest.mark.parametrize("available", [True, False])
 def test_repeated_failure_reports_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, available: bool) -> None:
     """3回連続の失敗だけを投入し、成功した回があれば連続回数を戻す。"""

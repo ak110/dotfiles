@@ -14,6 +14,28 @@ from agent_toolkit._testing import git_repository
 pytestmark = pytest.mark.windows
 
 
+def test_plan_migration_protects_user_data_and_verifies_retention_roots() -> None:
+    old = {"refs/worktree/update-dotfiles-1": "generated", "refs/worktree/update-dotfiles-2": "edited"}
+    commands, _, removed, protected = update_dotfiles_stash.plan_migration(
+        old, old, {"generated"}, {"refs/heads/main": "base"}, "refs/atk/worktree-stash/test/"
+    )
+    assert (removed, protected) == (1, 1)
+    assert commands == [
+        "verify refs/heads/main base",
+        "delete refs/worktree/update-dotfiles-1 generated",
+        "verify refs/worktree/update-dotfiles-2 edited",
+        "create refs/atk/worktree-stash/test/update-dotfiles-2 edited",
+    ]
+
+
+def test_plan_migration_rejects_conflicting_protection() -> None:
+    ref = "refs/worktree/update-dotfiles-1"
+    old = {ref: "source"}
+    refs = {**old, "refs/atk/worktree-stash/test/update-dotfiles-1": "different"}
+    with pytest.raises(ValueError, match=ref):
+        update_dotfiles_stash.plan_migration(old, refs, set(), {}, "refs/atk/worktree-stash/test/")
+
+
 @pytest.fixture(autouse=True)
 def _leaf_git_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(command, "_launch", subprocess.run)
