@@ -25,7 +25,6 @@ agent-toolkitの実効設定は`atk config list`で一覧表示し、`atk config
 配布した値へ戻すには、`~/.claude/settings.json`の`modelSettings.<モデル>.autoCompactWindow`を削除する。
 トップレベルの`autoCompactWindow`は`update-dotfiles`が設定を更新するたびに配布した値で上書きするため、全モデル共通の値を手で変えても次の更新で戻る。
 値を変えて残すには`/autocompact`を使う（[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
-以前に配布していた`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`と`env.CLAUDE_CODE_AUTO_COMPACT_WINDOW`は、`/autocompact`より優先されて会話の途中で変えられないため、設定更新時に除去する。
 
 ### Code Mode
 
@@ -56,26 +55,25 @@ Code Modeを使うかは共有設定`claude_code_mode`（`atk config set claude_
 claude-plugins-officialのプラグインは次の方針で扱う。
 
 - 推奨: `typescript-lsp`（必要な`typescript-language-server`と`typescript`は`update-dotfiles`の`full`モードで導入する）
-- 無効: `context7`（認証が必要なため推奨を廃止し、インストール済みなら自動で無効化）
+- 無効: `context7`（インストール済みなら自動で無効化）
 - 任意: `skill-creator`
 - 参照のみ（有効化しない）: `plugin-dev`・`mcp-server-dev`（エージェントが品質基準の案内に従って資料として読むため導入は不要。有効化するとスキルが自動で起動し、質問が増える）
-- 無効: `pyright-lsp`（Claude Codeがインストールを推奨するが誤動作が発生するため、インストール後に`Disable`）
-- 無効: `claude-md-management`（`CLAUDE.local.md`を`.claude.local.md`と誤認し、`AGENTS.md`を走査しないため、インストール済みなら自動で無効化）
+- 無効: `pyright-lsp`（Claude Codeがインストールを推奨するが、インストール後に`Disable`）
+- 無効: `claude-md-management`（インストール済みなら自動で無効化）
 
-TypeScriptのコンパイラーは最新版を使い、`typescript-lsp`には言語サーバーが必要とする6系列を自動で併設・接続する。
+各プラグインを無効にする理由は[Claude Codeの設定の配布](../development/operations-claude-settings.md#配布する設定と除去する旧設定)を参照。
 
 ### Modsの確認と停止
 
 CLIは`claude --version`で2.1.287以降か確認する。
-旧`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`は不要で、設定更新時に除去する。
 `/plugin`のInstalledタブで読み込まれたModを確認し、個別に無効化できる。
 agent-toolkitのModを読み込んだ会話では、更新後に `apply_runtime_changes` で再読み込みを予約できる。
 反映の結果は同じ会話に届く。
 Modを読み込んでいない場合は `/reload-plugins` を使う。
 `agents_server` や `pyfltr` への接続が失敗したときはModがあればClaudeが自分で再接続を予約できる。
 Modがなければ `/mcp` を使う。
-`/restart`と`/update`は、委譲先の終了を待つバックグラウンドコマンド`atk agents wait`を実行している場合、自身の会話の待機だけを停止する。
-再起動後は同じ会話で待機と作業を自動で続ける。
+Modを有効にしたメインの会話で単独のバックグラウンド処理として`atk agents wait`を実行していた場合は、手動の`/restart`や`/update`の後も同じ会話で待機を続ける。
+再開の条件は[背景完了と自動再開の設計](../development/design-agents-server-background-resume.md#再起動をまたぐ待機)にある。
 ほかのバックグラウンド処理やCode ModeのREPL内実行は停止せず、実行中はClaude Code本体が再起動を拒否することがある。
 `disableAllHooks: true`はユーザーのModsに加えて設定hookとstatuslineも止めるため、個別停止を優先する。
 組織の制御や読み込まれない場合は[公式の読み込み条件](https://code.claude.com/docs/en/plugins/mods/overview#turn-mods-on-or-off)を参照。
@@ -131,18 +129,15 @@ server-managed settingsで配信する場合は、サーバーがその会話の
 
 設定ディレクトリは、Linuxでは`$XDG_CONFIG_HOME/agent-toolkit`、未指定なら`~/.config/agent-toolkit`である。
 Windowsでは`%LOCALAPPDATA%\agent-toolkit`を使い、`%APPDATA%`（Roaming）は使わない。
-呼出元が`LOCALAPPDATA`を渡さない場合は`%USERPROFILE%\AppData\Local\agent-toolkit`へ置く。
 実際のパスは`atk config get config_dir`で確認する。
 
 ### 設定の共有
 
-同じprivate-notesを同期する端末では、`atk config set`で変更できる設定を、次の例外を除いてprivate-notesの`atk-config.json`で共有する。
+同じprivate-notesを同期する端末では、`atk config set`で変更できる設定を、待受や同時実行数など端末ごとの設定を除いてprivate-notesの`atk-config.json`で共有する（端末ごとに保存するキーは[設定の保存先](../development/design-serve-shell.md#設定の保存先)を参照）。
 
-- `agents_concurrency`、`dotfiles_mode`、`serve_host`、`serve_port`、`remote_hosts`
-- 週次処理を実行する端末を選ぶ`weekly_*_auto_start`と`weekly_research_x_api`
-- 接続の6項目（`claude_credits_env`、`claude_payg_env`、`weekly_research_x_env`、`codex_payg_provider`、`claude_payg_weekly_budget_usd`、`codex_payg_weekly_budget_usd`）
-
-接続の6項目は、端末ごとにアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため端末に保存する。
+Claudeの接続先は`claude_credits_env`と`claude_payg_env`、Xの接続先は`weekly_research_x_env`を端末に保存する。
+`codex_payg_provider`と、両者の従量課金上限（`claude_payg_weekly_budget_usd`、`codex_payg_weekly_budget_usd`）も端末に保存する。
+アカウントや契約が異なっても、端末の資格情報と課金設定は共有先へ複製しない。
 リポジトリでは編集可否、検証OS、系統、GitHubの取り込み設定を共有する。
 cloneの場所と巡回の有無は端末ごとに保存する。
 端末ごとの保存先のパスは共有しない。

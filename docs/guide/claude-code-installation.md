@@ -53,7 +53,7 @@ setupの制限時間とネットワーク設定は[クラウド環境の設定](
 ## 旧い常時規範の回収
 
 以前のagent-toolkitは、常時読み込む規範をホームへ配置していた。
-現在は入口のスキル`atk-mode`と作業ごとの手順書が規範を持ち、セッション開始時と会話の圧縮の後にフックが`atk-mode`の起動を求める。
+現在の規範の配置は[規範の配送の設計](../development/design-hosts-rules-delivery.md)を参照。
 旧い規範のファイルが残ると、廃止したスキルの起動を求める指示が読まれ続けるため、導入の形に応じて回収する。
 
 - dotfilesユーザー: `update-dotfiles`の後処理が`~/.claude/rules/agent-toolkit/`と`~/.codex/agent-toolkit/rules/`を削除する。

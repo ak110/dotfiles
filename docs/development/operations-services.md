@@ -51,6 +51,9 @@ developを追跡するホスト（私用のstheno・euryale）はdevelopへのpu
    新しい版は、`agent-toolkit:process-wi/references/process-wi-all-repos.md`「統括の交代」で移った新しい会話で使う。
    サービスを導入していないホストではそのサービスだけを `--skip-serve` または `--skip-agents-server` で外す。
    照会に失敗しただけのサービスは外さない。
+4. Codexプラグインを更新した公開担当は、自分がCodex以外で作業していても、更新先の共有daemonを確認する。
+   [daemonの再起動の確認](operations-codex.md#daemonの再起動の確認)に従って反映し、接続中の作業を失う場合はその手順で延期する。
+   developのみの公開とmasterへのリリースの両方に適用する。
 
 `atk serve` は実プロセスが起動時に確定したcheckoutのOIDを返す。
 起動対象に未コミットの変更がある時はOIDを確定しない。

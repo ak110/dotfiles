@@ -21,13 +21,13 @@ agent-toolkitを導入すると、同じマーケットプレイスのagent-basi
 ## Codexへの導入
 
 Codexのプラグイン画面で`ak110-dotfiles`マーケットプレイスの`agent-basics`を選び、プロジェクトで有効にする。
-基本の起動スキルと読込表はClaude Codeと共通であり、ツール`Skill`を使えない環境では該当する`SKILL.md`を読む。
+基本の起動スキルと読込表はClaude Codeと共通である。
 agent-toolkitと併用する場合は、Codexでは両プラグインを明示的に導入・更新する。
 
 ## Agent Plugins 1.0.0
 
 `agent-basics/plugin.json`と同じディレクトリの`skills/`を、Agent Plugins対応ホストへ渡す。
-manifestはClaude固有の依存宣言を持たず、独立パッケージとして利用できる。
+独立パッケージとして利用できる。
 
 ## 単独導入のbootstrap
 
@@ -44,8 +44,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/ak110/dotfiles/master/instal
 pwsh -NoProfile -File ./install-claude.ps1 -BasicsOnly
 ```
 
-Bash版の単独導入はJSONの読取りに既存のPython 3を使う。
-PowerShell版はPowerShellのJSON処理を使う。
+Bash版の単独導入はPython 3を前提とする。
 uvはtoolkitも導入する場合の前提である。
 
 ## 適用範囲
