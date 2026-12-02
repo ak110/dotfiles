@@ -93,6 +93,31 @@ def _weekly_limit_active(session: SessionState, *, wall_now: float, loop_now: fl
     return False
 
 
+def _selects_configured_candidates(model_type: str, phase: str | None, launch_kind: LaunchKind) -> bool:
+    if model_type in _atk_config.MODEL_TYPES:
+        return False
+    try:
+        selected = set(_atk_config.parse_stage_model_candidates(model_type))
+    except ValueError:
+        return False
+    if phase is not None:
+        phases = (phase,)
+    elif launch_kind == "write":
+        phases = ("write",)
+    else:
+        phases = ("review", "review_fast", "chores", "chores_fast")
+        if launch_kind == "delegate":
+            phases += ("execute",)
+    for candidate_phase in phases:
+        try:
+            configured = _atk_config.parse_unresolved_model_candidates(candidate_phase)
+        except ValueError:
+            continue
+        if selected.issubset(configured):
+            return True
+    return False
+
+
 async def check_model_override(
     manager: ManagerStartLifecycle,
     model_type: str | None,
@@ -103,11 +128,18 @@ async def check_model_override(
     launch: Mapping[str, Any],
     launch_kind: LaunchKind = "delegate",
     fallback_phase: str | None = None,
+    allow_configured_selection: bool = True,
 ) -> list[dict[str, str]]:
     if (
         model_type is None
         or model_type == "write"
         or (model_type in _atk_config.MODEL_TYPES and (default_type is None or model_type == default_type))
+    ):
+        return []
+    if (
+        allow_configured_selection
+        and reason in {None, "observation"}
+        and await run_file_operation(_selects_configured_candidates, model_type, default_type, launch_kind)
     ):
         return []
     next_action = "該当する工程名で起動し直す。taskではmodel_typeを省略できる。"
@@ -276,6 +308,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             reason=override,
             evidence=model_override_evidence,
             launch_kind=predecessor.launch_kind,
+            allow_configured_selection=model_type is not None or role_type is not None or previous_phase is not None,
             launch={
                 "mode": "handoff",
                 "cwd": cwd,
