@@ -111,12 +111,12 @@ def build_control_notice(session_id: str) -> str | None:
     except OSError, UnicodeError:
         pass
     try:
-        if process_loop_log.instruction_path().exists():
+        if process_loop_log.has_instructions():
             with process_loop_log.launch_instructions(timeout=0) as instructions:
                 pass
             if instructions:
                 notices.append("process-loopへの追加指示:\n" + instructions)
-    except OSError, UnicodeError, filelock.Timeout:
+    except OSError, UnicodeError, ValueError, filelock.Timeout:
         pass
     try:
         # 毎ツール呼び出しの経路のため、判定の状態ファイルが前回から変わった時だけ読む。  # pyfltr: allow-comment

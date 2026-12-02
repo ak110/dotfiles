@@ -146,7 +146,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    MCPの `transfer_ownership` の `predecessor_session_id` に前任を指定して子を全件引き取る。
    途中で後任が交代した場合は、起動入力の系列をたどり、引き継ぎ記録の全件と現在の所有者を突き合わせる。
    個別に引き取る場合は、その子の前任を `predecessor_session_id` に指定し、`session_id` を加える。
-   `atk agents list` と比べ、`agent-toolkit:process-wi/references/process-wi-lanes.md`「各段階の全初期通常レーン起動後の会話圧縮」の復元手順で担当と待機対象を戻す。
+   所有を引き取った後は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「各段階の全初期通常レーン起動後の会話圧縮」の手順2で、横断状況を確認してから担当と待機対象を戻す。
    到着済みの上り通知と未受領の結果は `atk agents wait` で回収する。
    まだ到着していなければここで待たず、process-loopの固定の手順2へ進み、「待機」で `atk agents wait` を使って回収する。
    状態確認・中断・追送には既存の `show`・`kill`・`send_message` を使う。
@@ -178,7 +178,6 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    候補の原本と再開情報は検収まで保つ。
 4. `abort`、`abort-cancel`、`status`、`instruct`、`instruct-cancel`、`resume`、`resume-cancel`はOSアカウントごとに保たれる。
    `abort`と未消費の`instruct`は、稼働中の巡回会話へ次のツール実行後の通知として届く。
-   `instruct`は本文を届けた時点で消費され、そのメインが現在の会話で対象に関係する部分を適用する。
-   稼働中の巡回会話へ未配送の指示は、次に実際に起動する1会話へ渡る。
+   `instruct`の消費と受信後の判断は`agent-toolkit:process-loop/references/orchestrator-runtime.md`「追加指示を受け取った時」に従う。
 
 返す報告に含める項目: 対象ごとの担当の割当と理由、受領した返却、`agent-toolkit:process-wi/references/process-wi-all-repos-results.md`が定める結果と終了の項目。

@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 _REPO = "github.com/test/package"
 _STORAGE = sync.Storage(local_only=True)
@@ -27,9 +28,14 @@ def _notes():
 
 
 def _save(notes, header="", *, source="run-skill", question_type="report", saved_details=None, destination=None):
+    body = (
+        "# 報告: 処理結果\n\n確認した。"
+        if question_type == "report"
+        else f"# 表示順を決める\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+    )
     return add.add_entries(
         notes if destination is None else destination,
-        messages=[f"{header}# 報告: 処理結果\n\n確認した。"],
+        messages=[header + body],
         target_repo=_REPO,
         source=source,
         now=datetime.datetime.now(datetime.UTC),

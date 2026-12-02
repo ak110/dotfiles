@@ -291,9 +291,16 @@ def test_wait_returns_on_instruction_and_times_out_otherwise(capsys):
     clock = _Clock()
     assert process_loop_schedule.wait_for_signal(30, clock=clock, sleep=clock.sleep) == 3
     assert clock.now >= 30
-    process_loop_log.append_instruction("公開を急ぐ")
+    body = "公開を急ぐ"
+    process_loop_log.append_instruction(body, origin="user")
+    process_loop_log.append_instruction(body, origin="agent", session_id="inspect-session", sender_action="inspect")
+    process_loop_log.instruction_path().write_text(body, encoding="utf-8")
     assert process_loop_schedule.wait_for_signal(30, clock=clock, sleep=clock.sleep) == 0
-    assert "公開を急ぐ" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert output.count(body) == 3
+    assert all(output.count(f'origin="{origin}"') == 1 for origin in ("user", "agent", "unknown"))
+    assert 'sender-session="inspect-session"' in output and 'sender-action="inspect"' in output
+    assert output.count("<forwarded-user-input ") == 1
     assert not process_loop_log.read_instructions()
 
 
@@ -322,7 +329,7 @@ def test_wait_rejects_conversations_other_than_the_orchestrator(monkeypatch, exc
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "another")
     process_loop_log.append_instruction("届けない")
     assert process_loop_schedule.wait_for_signal(1) == 1
-    assert process_loop_log.read_instructions() == ["届けない"]
+    assert process_loop_log.read_instructions() == [process_loop_log.Instruction("届けない")]
 
 
 class _Process:

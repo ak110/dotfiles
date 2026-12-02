@@ -192,10 +192,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=_DEFAULT_TIMEOUT_SECONDS,
         help=f"スクリプトの実行の上限秒（既定{_DEFAULT_TIMEOUT_SECONDS}）",
     )
+    parser.add_argument("--control-path", type=pathlib.Path, help="既存のPOSIX OpenSSH管理接続の絶対パス")
     parser.add_argument("host", help="sshの接続先")
     parser.add_argument("script", nargs="?", default="-", help="PowerShellスクリプトのファイル（省略か-で標準入力）")
     enable_completion(parser)
     args = parser.parse_args(argv)
+    if args.control_path is not None and (os.name != "posix" or not args.control_path.is_absolute()):
+        parser.error("--control-pathはPOSIXの既存の管理接続を絶対パスで指定する")
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -214,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         if posix and not all(hasattr(os, name) for name in ("waitid", "WNOWAIT", "WEXITED", "WNOHANG", "P_PID")):
             raise SshReclaimError("この環境はsshの終了を回収前に確認できない")
         with process_scope(
-            build_ssh_command(args.host),
+            build_ssh_command(args.host, control_path=args.control_path),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -252,7 +255,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     sys.exit(outcome.exit_code)
 
 
-def build_ssh_command(host: str) -> list[str]:
+def build_ssh_command(host: str, *, control_path: pathlib.Path | None = None) -> list[str]:
     """接続先で起動部を実行するsshのコマンド行を返す。
 
     起動部は、標準入力のbase64をUTF-8の本文へ戻して実行する。
@@ -275,7 +278,20 @@ def build_ssh_command(host: str) -> list[str]:
         "[Text.Encoding]::ASCII.GetString($m.ToArray()))))"
     )
     encoded = base64.b64encode(bootstrap.encode("utf-16-le")).decode("ascii")
-    return ["ssh", "-o", "BatchMode=yes", "--", host, f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}"]
+    control = (
+        []
+        if control_path is None
+        else ["-S", str(control_path).replace("%", "%%"), "-o", "ControlMaster=no", "-o", "ProxyCommand=false"]
+    )
+    return [
+        "ssh",
+        *control,
+        "-o",
+        "BatchMode=yes",
+        "--",
+        host,
+        f"powershell -NoProfile -NonInteractive -EncodedCommand {encoded}",
+    ]
 
 
 def build_payload(script: str, run_id: str, timeout: int) -> bytes:

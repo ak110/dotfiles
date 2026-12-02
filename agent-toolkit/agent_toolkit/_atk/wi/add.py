@@ -29,6 +29,7 @@ from agent_toolkit._atk.wi.add_validation import (
     _target_repo_error,
     _validate_add_entries,
     body_is_effectively_empty,
+    item_source,
     normalize_choices,
     normalize_cooldown_until,
     parse_entry_message,
@@ -125,11 +126,6 @@ def item_scope(data: dict[str, object], scope: str | None) -> str | None:
     return scope if scope is not None else body_scope if isinstance(body_scope, str) else None
 
 
-def _item_source(data: dict[str, object], source: str | None) -> str | None:
-    value = data.get("source", source)
-    return value if isinstance(value, str) else source
-
-
 def validate_report_destination(
     private_notes: pathlib.Path,
     reports: Iterable[tuple[object, object]],
@@ -169,7 +165,7 @@ def needs_run_skill_report_mark(data: dict[str, object], *, source: str | None, 
     return (
         "run_skill_report" not in data
         and bool(os.environ.get(run_skill_state.RUN_ID_ENV))
-        and _item_source(data, source) == "run-skill"
+        and item_source(data, source) == "run-skill"
         and kind == QUESTION_TYPE_REPORT
     )
 
@@ -373,7 +369,7 @@ def add_entries_locked(
             )
         except WebInputError as error:
             raise _target_repo_error(raw_target_repo, error) from error
-        item_source = _item_source(frontmatter, source)
+        effective_source = item_source(frontmatter, source)
         if insertions is not None:
             filename = insertions[index].filename
             item_dependencies = insertions[index].depends_on
@@ -386,8 +382,8 @@ def add_entries_locked(
         frontmatter_data.update(type=entry_type, state=initial_state)
         if target_commit is not None and item_target_repo == target_repo and item_branch == target_commit_branch:
             frontmatter_data["target_commit"] = target_commit
-        if item_source:
-            frontmatter_data["source"] = item_source
+        if effective_source:
+            frontmatter_data["source"] = effective_source
         frontmatter_data.update((key, value) for key, value in frontmatter.items() if key not in _RESERVED_FRONTMATTER_KEYS)
         for key in (_add_drafts.FINGERPRINT, "github_source"):
             if key in frontmatter:
@@ -511,7 +507,7 @@ def add_entries(
     if entry_type == WI_TYPE_UWI and question_type == QUESTION_TYPE_REPORT:
         validate_report_destination(
             private_notes,
-            ((_item_source(data, source), data.get("target_repo", normalized_target_repo)) for data, _ in parsed_messages),
+            ((item_source(data, source), data.get("target_repo", normalized_target_repo)) for data, _ in parsed_messages),
             home=home,
         )
     item_branches, target_commit_branch = resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)

@@ -15,6 +15,7 @@ from agent_toolkit._common.process_loop_session import REPORT_SAVED_AT_KEY
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 
@@ -228,7 +229,7 @@ def test_public_add_validates_effective_source(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("AI_AGENT", "1")
-    body = _AGENT_AWI_BODY if entry_type == "awi" else "変更を承認するか？"
+    body = _AGENT_AWI_BODY if entry_type == "awi" else f"変更を承認するか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
     message = f"---\nsource: {body_source}\n---\n\n{body}" if body_source is not None else body
     args = _cmd_add_args(tmp_path, message, source=cli_source, entry_type=entry_type)
     _run_public_add(args, notes, _FIXED_DT, tmp_path)
@@ -247,7 +248,7 @@ def test_public_add_normalizes_human_source_in_multiple_inputs(
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("AI_AGENT", "1")
-    body = _AGENT_AWI_BODY if entry_type == "awi" else "変更を承認するか？"
+    body = _AGENT_AWI_BODY if entry_type == "awi" else f"変更を承認するか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
     args = _cmd_add_args(tmp_path, body, source="agent", entry_type=entry_type)
     second = tmp_path / "human.md"
     second.write_text(f"---\nsource: human\n---\n\n{body}", encoding="utf-8")
@@ -303,7 +304,7 @@ def test_cmd_add_accepts_frontmatter_source_in_agent_environment(
     assert len(list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))) == 1
 
 
-def test_cmd_add_accepts_uwi_without_required_sections(
+def test_cmd_add_accepts_uwi_without_awi_sections(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -311,7 +312,7 @@ def test_cmd_add_accepts_uwi_without_required_sections(
     _patch_cmd_add_operations(monkeypatch)
 
     _run_public_add(
-        _cmd_add_args(tmp_path, "質問本文", source="test", entry_type=WI_TYPE_UWI),
+        _cmd_add_args(tmp_path, f"質問本文\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", source="test", entry_type=WI_TYPE_UWI),
         notes,
         _FIXED_DT,
         tmp_path,
@@ -332,7 +333,7 @@ def test_cmd_add_records_codex_report_save(tmp_path: pathlib.Path, monkeypatch: 
     if case == "delegated":
         monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "report-thread")
     body = (
-        "設定変更を承認しますか？"
+        f"設定変更を承認しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
         if case == "ordinary"
         else "---\ncompletion_report: true\n---\n\n# 報告: 2026年11月23日のdotfilesの作業結果"
     )
@@ -355,7 +356,9 @@ def test_cmd_add_report_is_saved_without_waiting_for_answer(
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "report-session")
     body = (
-        "# 報告: WI投入受付の結果\n\n処理結果を1件保存した。" if question_type == "report" else "どちらの表示名を使いますか？"
+        "# 報告: WI投入受付の結果\n\n処理結果を1件保存した。"
+        if question_type == "report"
+        else f"どちらの表示名を使いますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
     )
     args = _cmd_add_args(tmp_path, body, source="process-wi", entry_type=WI_TYPE_UWI)
     args.question_type = question_type

@@ -155,7 +155,13 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
         )
     else:
         storage = sync.Storage(local_only=True)
-        message = frontmatter.serialize_frontmatter({"permission_request": json.dumps(request, ensure_ascii=False)}, question)
+        fields = (
+            "ユーザーにしか決められない点: 拒否された操作を指定の範囲で許可するか。\n"
+            "エージェントが代われない理由: ホストが操作を拒否し、許可済みの操作では対象を処置できない。"
+        )
+        message = frontmatter.serialize_frontmatter(
+            {"permission_request": json.dumps(request, ensure_ascii=False)}, f"{question}\n\n## 判断材料\n\n{fields}"
+        )
         filename = add.add_entries(
             notes,
             messages=[message],

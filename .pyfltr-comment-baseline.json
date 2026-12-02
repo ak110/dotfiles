@@ -4780,7 +4780,7 @@
     "製品側の待機集合から独立受付を外すための所有移管票。": 1,
     "記録した同じ実行者へ停止を再試行してから確定する。": 1
   },
-  "agent-toolkit/agent_toolkit/_atk/wi/submit_test.py": {
+  "agent-toolkit/agent_toolkit/_atk/wi/submit_runtime_test.py": {
     "Win32のDETACHED_PROCESS=0x8、CREATE_NO_WINDOW=0x08000000、CREATE_NEW_PROCESS_GROUP=0x200。": 1,
     "acceptへ所有権を渡し、所有移管失敗時の停止・回収を検証する。": 1,
     "実際の既存ロックを保持した利用側を用意し、公開dispatchの排他結果を確認する。": 1,

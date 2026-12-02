@@ -37,6 +37,7 @@ from agent_toolkit._hooks import plugin_resources
 from agent_toolkit._hooks.notice import begin_delivery, emit_response, forget_subject_notices, new_notices
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import claude_code_mode
+lazy from agent_toolkit._atk.wi.process_loop_log import Instruction
 lazy from agent_toolkit._common import (
     host_homes,
     plugin_roots,
@@ -62,7 +63,6 @@ lazy from agent_toolkit._hooks import (
     work_contract,
 )
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
-lazy from agent_toolkit._hooks.message_format import xml_message
 lazy from agent_toolkit._hooks.review_receipt import forget_reads as forget_review_receipt_reads
 lazy from agent_toolkit._hooks.termination_evidence_state import completion_playbook_path
 
@@ -118,7 +118,6 @@ def delegated_compact_notice(launch: work_contract.DelegatedLaunch | None, own_c
 CLAUDE_CODE_OUTPUT_LIMIT = 10_000
 
 PROCESS_LOOP_INSTRUCTION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION"
-PROCESS_LOOP_INSTRUCTION_ELEMENT = message_format.FORWARDED_USER_INPUT_ELEMENT
 
 
 def _resumed_for_original_goal_only() -> bool:
@@ -212,18 +211,7 @@ def compose_session_start(
                 )
         instruction = os.environ.get(PROCESS_LOOP_INSTRUCTION_ENV, "").strip() or startup_instruction
         if instruction:
-            parts.append(
-                xml_message(
-                    PROCESS_LOOP_INSTRUCTION_ELEMENT,
-                    instruction,
-                    {
-                        "from": "agent-toolkit/process-loop",
-                        "origin": "user",
-                        "source": "atk wi process-loop instruct",
-                        "scope": "element body",
-                    },
-                )
-            )
+            parts.append(Instruction(instruction).render())
     if delegated:
         if source == "compact":
             parts.append(_llm_notice(delegated_compact_notice(launch, own_contract)))

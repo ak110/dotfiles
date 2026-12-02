@@ -590,6 +590,7 @@ async def test_show_keeps_owner_and_queried_generation_distinct(
     coordinator, session, _backend = _coordinator(tmp_path, monkeypatch)
     manager = coordinator.managers.conversations["parent"].manager
     manager.sessions.clear()
+    manager.status_owner.return_value = ("caller-root", "root.json")
     coordinator.target["server_instance"] = "queried-instance"
 
     @contextlib.asynccontextmanager
@@ -603,7 +604,7 @@ async def test_show_keeps_owner_and_queried_generation_distinct(
     if moving:
         coordinator._uncertain[session.session_id] = "移譲の結果を確認できない"
 
-    original = {"session_id": session.session_id, "status": "running"}
+    original = {"session_id": session.session_id, "status": "running", "root_session_id": "old-root"}
     request = AsyncMock(
         return_value={
             "result": {
@@ -622,7 +623,12 @@ async def test_show_keeps_owner_and_queried_generation_distinct(
         assert result.structured_content is None
         request.assert_not_awaited()
     else:
-        expected = {**original, "owner_server_instance": "old-owner", "queried_server_instance": "queried-instance"}
+        expected = {
+            **original,
+            "root_session_id": "caller-root",
+            "owner_server_instance": "old-owner",
+            "queried_server_instance": "queried-instance",
+        }
         assert not result.is_error
         assert result.structured_content == expected
         assert json.loads(result.content[0].text) == expected
