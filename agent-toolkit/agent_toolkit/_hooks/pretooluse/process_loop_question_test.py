@@ -72,7 +72,7 @@ def test_warns_once_for_only_missing_confirmation_fields_without_blocking_repeti
     context = _additional_context(first)
     assert context.count("確認区分と対象がない") == 1
     assert "質問1、質問3、質問4" in context
-    assert "技術・QCD・既存の認可" in context
+    assert "技術・`QCD`・既存の認可" in context
     assert "ツールや手続きを直して実行する案" in context
 
 
