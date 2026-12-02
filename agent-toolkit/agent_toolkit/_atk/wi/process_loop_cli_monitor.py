@@ -250,7 +250,6 @@ def run_cli_session(
     refresh_call: _BackgroundCall[None] | None = None
     usage_check: tuple[_BackgroundCall[_claude_usage_limit.UsageLimitState | None], float] | None = None
     rollout: pathlib.Path | None = None
-    rollout_cursor = _codex_usage_limit.RolloutCursor()
     activity = _ActivityRecord()
     published: str | None = None
     identity_pending = True
@@ -465,11 +464,7 @@ def run_cli_session(
                             pins=pins,
                         )
                         return subprocess.CompletedProcess(argv, 1)
-                    if rollout is not None and _codex_usage_limit.from_rollout(rollout, cursor=rollout_cursor) is not None:
-                        # 切り詰め後の末尾が偶然同じ場合にも、停止は現在の原本で確認する。  # pyfltr: allow-comment
-                        rollout_cursor = _codex_usage_limit.RolloutCursor()
-                        if _codex_usage_limit.from_rollout(rollout, cursor=rollout_cursor) is None:
-                            continue
+                    if orchestrator == "codex" and rollout is not None and _codex_usage_limit.from_rollout(rollout) is not None:
                         _process_loop_log.append("session_usage_limit", rollout_path=str(rollout))
                         _stop_orchestrator(
                             process,

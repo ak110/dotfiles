@@ -422,7 +422,7 @@ def test_unreclaimed_descendants_reach_owner_from_every_stop_site(
     elif site == "codex-usage-limit":
         rollout = tmp_path / "x.jsonl"
         monkeypatch.setattr(codex_usage_limit, "find_session_rollout", lambda *_args, **_kwargs: rollout)
-        monkeypatch.setattr(codex_usage_limit, "from_rollout", lambda _path, **_kwargs: object())
+        monkeypatch.setattr(codex_usage_limit, "from_rollout", lambda _path: object())
         monkeypatch.setattr(session_record_paths, "codex_session_id", lambda _path: "codex-session")
     elif site == "claude-usage-limit":
         env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] = "limited-session"
