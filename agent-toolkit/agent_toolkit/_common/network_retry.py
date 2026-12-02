@@ -3,11 +3,17 @@ import subprocess
 import time
 from collections.abc import Awaitable, Callable
 
-import pytilpack.functools
-import pytilpack.http
-
 from agent_toolkit._common import network_failures
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+
+# pyfltr: allow-comment update-dotfilesの依存導入前は同じGit起動部をローカルの退避操作だけに使う。
+try:
+    from pytilpack import functools as _retry_functools
+    from pytilpack import http as _retry_http
+except ModuleNotFoundError as error:
+    if error.name != "pytilpack":
+        raise
+    _retry_functools = _retry_http = None
 
 _LOG = logging.getLogger(__name__)
 _MAX_DELAY = 30.0
@@ -17,7 +23,7 @@ _JITTER = 0.5
 def is_transient_error(error: Exception) -> bool:
     if isinstance(error, subprocess.TimeoutExpired):
         return False
-    status = pytilpack.http.get_status_code_from_exception(error)
+    status = _retry_http.get_status_code_from_exception(error) if _retry_http is not None else None
     if status is not None:
         return status in network_failures.TRANSIENT_HTTP_STATUS_CODES
     return network_failures.is_transient_exception(error) or (
@@ -74,7 +80,9 @@ class _Schedule:
         return True
 
     def decorator[**P, T](self, operation: Callable[P, T]) -> Callable[P, T]:
-        return pytilpack.functools.retry(
+        if _retry_functools is None:
+            return operation
+        return _retry_functools.retry(
             max_retries=self.max_retries,
             initial_delay=self.initial_delay,
             max_delay=_MAX_DELAY / (1 + _JITTER),

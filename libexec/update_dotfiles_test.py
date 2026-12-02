@@ -191,7 +191,7 @@ def test_agent_toolkit_environment_is_prepared_right_after_git_update(
     assert len(prepare) == 1
     assert calls[prepare[0]][-2:] == ["--prepare", "agent_toolkit/atk.py"]
     stage_index = {tuple(call[:2]): index for index, call in enumerate(calls) if call[0] == "chezmoi"}
-    plugin_pull = [index for index, call in enumerate(calls) if call[:3] == ["git", "-C", str(plugin)]]
+    plugin_pull = [index for index, call in enumerate(calls) if call[:3] == ["git", "-C", str(plugin)] and "pull" in call[3:]]
     assert len(plugin_pull) == 1
     assert stage_index["chezmoi", "git"] < prepare[0] < plugin_pull[0] < stage_index["chezmoi", "init"]
     assert stage_index["chezmoi", "init"] < stage_index["chezmoi", "apply"]

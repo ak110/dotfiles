@@ -199,14 +199,18 @@ def _get_installer(client: httpx.Client, url: str) -> httpx.Response:
         response.raise_for_status()
         return response
 
+    def retryable(error: Exception) -> bool:
+        if isinstance(error, httpx.HTTPStatusError):
+            status = error.response.status_code
+            return status == 429 or 500 <= status <= 599
+        return isinstance(error, (httpx.NetworkError, httpx.TimeoutException)) or network_retry.is_transient_error(error)
+
     return network_retry.retry_call(
         fetch,
         deadline=time.monotonic() + _HTTP_RETRY_ATTEMPTS * (_HTTP_TIMEOUT + 1),
         max_retries=_HTTP_RETRY_ATTEMPTS - 1,
         initial_delay=_HTTP_RETRY_BASE_DELAY,
-        retry_if=lambda error: (
-            isinstance(error, (httpx.NetworkError, httpx.TimeoutException)) or network_retry.is_transient_error(error)
-        ),
+        retry_if=retryable,
         logger=logger,
     )
 

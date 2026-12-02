@@ -72,6 +72,20 @@ def test_does_not_retry_outside_deadline_and_propagates_the_original_failure():
     assert len(seen) == 1
 
 
+def test_without_project_dependencies_keeps_original_failure(monkeypatch):
+    monkeypatch.setattr(network_retry, "_retry_functools", None)
+    error = subprocess.CalledProcessError(128, ["git", "fetch"], stderr=b"Connection reset by peer")
+    seen = []
+
+    def attempt(remaining):
+        seen.append(remaining)
+        raise error
+
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        network_retry.retry_call(attempt, deadline=time.monotonic() + 3)
+    assert caught.value is error and len(seen) == 1
+
+
 def test_async_uses_same_policy_for_one_shot_read():
     async def test():
         loop_observed_wait = asyncio.Event()

@@ -190,7 +190,8 @@ def test_installer_uses_common_windows_trust_source(monkeypatch: pytest.MonkeyPa
         def __init__(self, **kwargs: object) -> None:
             options.append(kwargs)
 
-        def get(self, url: str) -> httpx.Response:
+        def get(self, url: str, *, timeout: float) -> httpx.Response:
+            assert 0 < timeout <= 30
             return httpx.Response(200, content=b"installer", request=httpx.Request("GET", url))
 
         def close(self) -> None:

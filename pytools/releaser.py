@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._common import network_failures, network_retry
+from agent_toolkit._common.process_tree import run_with_timeout
 from agent_toolkit._git import stale_lock
 lazy import yaml
 
@@ -325,7 +326,7 @@ def _run_gh_json_read(
         raise ValueError("attemptsは1以上で指定してください。")
 
     def read(remaining: float) -> subprocess.CompletedProcess[str]:
-        result = subprocess.run(
+        result = run_with_timeout(
             args,
             capture_output=True,
             text=True,

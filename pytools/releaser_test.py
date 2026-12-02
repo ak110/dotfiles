@@ -168,6 +168,12 @@ class TestMainSmoke:
         assert "Traceback" not in captured.err
 
 
+@pytest.fixture
+def _mock_gh_read_entry(monkeypatch):
+    monkeypatch.setattr(releaser, "run_with_timeout", lambda *args, **kwargs: subprocess.run(*args, **kwargs))
+
+
+@pytest.mark.usefixtures("_mock_gh_read_entry")
 class TestGhReadPolicy:
     """GitHub読取コマンドの再試行契約を検証する。"""
 
@@ -281,6 +287,7 @@ class TestCheckRunsSuccess:
         assert expected_command in str(exc_info.value)
 
 
+@pytest.mark.usefixtures("_mock_gh_read_entry")
 class TestWatchRun:
     """watch失敗後のrun状態判定を検証する。"""
 
