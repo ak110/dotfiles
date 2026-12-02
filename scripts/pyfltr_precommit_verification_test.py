@@ -642,7 +642,7 @@ def test_complete_integration_evidence_requires_the_same_base_and_record(
         "--integration-cross-contracts",
         base,
     ]
-    proof.write_text(json.dumps({"argv": command}), encoding="utf-8")
+    proof.write_text(json.dumps({"argv_digest": pyfltr_precommit.run_command.argv_digest(command)}), encoding="utf-8")
     checked = []
 
     def check(path, argv, root):
@@ -674,17 +674,15 @@ def test_integration_evidence_requires_unchanged_explicit_configuration(
     result.write_text('{"kind":"header","run_id":"01VERIFIED"}\n', encoding="utf-8")
     record = tmp_path / "record.json"
     executable = str(tmp_path / "pyfltr")
-    argv = [executable, "run", "--no-fix", "--output-format=jsonl", "other_test.py"]
     repository = init_repository(tmp_path / "repo", commit_message="初期")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
-    record.write_text(json.dumps({"argv": argv, "git_head": head}), encoding="utf-8")
-    monkeypatch.setattr(pyfltr_precommit.shutil, "which", lambda path: path)
+    record.write_text(json.dumps({"pyfltr_run": {}, "git_head": head}), encoding="utf-8")
     monkeypatch.setattr(
         pyfltr_precommit.run_command,
-        "reusable_success",
+        "reusable_pyfltr_run",
         lambda path, args, root, equivalent_head=None: (
             {"stdout_path": str(result), "timing": {"command_started_at": boundary}}
-            if (path, args, root, equivalent_head) == (record, argv, repository, None)
+            if (path, args, root, equivalent_head) == (record, executable, repository, None)
             else None
         ),
     )

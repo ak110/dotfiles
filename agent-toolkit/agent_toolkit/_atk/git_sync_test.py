@@ -150,9 +150,9 @@ _LOCK_HOLDER_LAUNCHER = (
 def test_wi_add_stops_at_lock_wait_limit_and_names_holder(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """別プロセスがロックを保持し続けると、`atk wi add`は待機上限で失敗し、保持者のPIDとコマンドラインを示す。
+    """別プロセスがロックを保持し続けると、`atk wi add`は待機上限で失敗し、保持者のPIDを示す。
 
-    待機上限の省略時の値が無期限の場合、保持者が終わる60秒後まで戻らず、失敗もしない。
+    待機上限の省略時の値が無期限の場合、保持者が終わる60秒後まで戻らず、失敗もしない。pyfltr: allow-comment
     保持者は中継役を経由して起動する。起動したプロセスのPIDとロックを取得したプロセスのPIDが異なる構成でも、
     失敗行が後者を示すことを確かめる。保持側は正常終了させ、中継役が子を回収してから後始末を終える。
     """
@@ -210,7 +210,7 @@ def test_wi_add_stops_at_lock_wait_limit_and_names_holder(
     error = capsys.readouterr().err
     failure = next(line for line in error.splitlines() if line.startswith("失敗: "))
     assert f"PID {holder_pid}、" in failure
-    assert "hold_lock.py" in failure
+    assert "hold_lock.py" not in failure
     assert str(_atk_git_sync.repo_lock_path(notes)) in failure
     assert any(line.startswith("次の操作: ") for line in error.splitlines())
 

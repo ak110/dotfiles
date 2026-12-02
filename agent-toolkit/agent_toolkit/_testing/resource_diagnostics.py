@@ -6,7 +6,6 @@
 
 import contextlib
 import ctypes
-import dataclasses
 import datetime
 import json
 import os
@@ -25,8 +24,8 @@ from agent_toolkit._common import process_tree
 
 def _slot_process(pid: int) -> dict[str, Any]:
     try:
-        return psutil.Process(pid).as_dict(attrs=["pid", "ppid", "create_time", "cmdline"], ad_value="unavailable")
-    except psutil.Error as error:
+        return psutil.Process(pid).as_dict(attrs=["pid", "ppid", "create_time", "name"], ad_value="unavailable")
+    except (psutil.Error, OSError) as error:
         return {"pid": pid, "unavailable": type(error).__name__}
 
 
@@ -58,10 +57,7 @@ def _slot_files(directory: pathlib.Path) -> dict[str, Any]:
             entry["size"] = path.lstat().st_size
             if path.is_symlink() or not path.is_file():
                 entry["unavailable"] = "not_regular_file"
-            else:
-                entry["content"] = path.read_text(encoding="utf-8")
-                entry["read"] = "success"
-        except (OSError, UnicodeError) as error:
+        except OSError as error:
             entry["unavailable"] = type(error).__name__
         entries.append(entry)
     return {"entries": entries}
@@ -75,7 +71,12 @@ def _save_slot_wait() -> pathlib.Path:
         "lock_dir": str(directory),
         "owner_files": _slot_files(directory),
         "owners": [
-            {**dataclasses.asdict(owner), "observed": _slot_process(owner.pid)} for owner in execution_slot.read_owners()
+            {
+                "pid": owner.pid,
+                "create_time": owner.create_time,
+                "observed": _slot_process(owner.pid),
+            }
+            for owner in execution_slot.read_owners()
         ],
         "ancestry": _slot_ancestry(),
     }

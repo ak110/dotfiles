@@ -2,11 +2,12 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import stat
 import subprocess
 import sys
 from collections.abc import Callable
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import pytest
 from agent_toolkit._common.completion_exit import LAUNCH_ENV
@@ -492,6 +493,8 @@ def test_claude_completion_after_child_exit(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    marker = secrets.token_hex()
+    paths: list[pathlib.Path] = []
     child_hint = "Resume this session with:\nclaude --resume session-a"
     actual_wait = agent_launcher._wait_for_claude
     events: list[dict] = [
@@ -527,6 +530,9 @@ def test_claude_completion_after_child_exit(
         f"""import json, os, pathlib, sys
 root = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"])
 launch = os.environ["AGENT_TOOLKIT_COMPLETION_LAUNCH_ID"]
+with open(sys.argv[1], encoding="utf-8") as source:
+    if json.load(source)["env"]["CUSTOM_TEST_VALUE"] != os.environ["SYNTHETIC_EXPECTATION"]:
+        raise RuntimeError("設定が子に届かない")
 state = {state!r}
 if state != "missing":
     directory = root / "agent-toolkit-function-hooks"
@@ -546,17 +552,22 @@ sys.exit({status})
 
     def wait(command: list[str], env: dict[str, str]) -> int:
         assert command[-2:] == ["--resume", "session-a"]
-        return actual_wait([sys.executable, str(fake)], env)
+        if any(marker in value for value in command):
+            pytest.fail("合成値が引数にある", pytrace=False)
+        path = pathlib.Path(next(value.partition("=")[2] for value in command if value.startswith("--settings=")))
+        paths.append(path)
+        return actual_wait([sys.executable, str(fake), str(path)], {**env, "SYNTHETIC_EXPECTATION": marker})
 
     monkeypatch.setattr(agent_launcher, "_wait_for_claude", wait)
     with pytest.raises(SystemExit) as error:
         getattr(agent_launcher, f"main_{wrapper}")(
-            ["--resume", "session-a"],
+            ["--settings", json.dumps({"env": {"CUSTOM_TEST_VALUE": marker}}), "--resume", "session-a"],
             home=tmp_path,
             resolve=lambda *_: pathlib.Path("claude"),
             isatty=lambda _: True,
         )
     assert error.value.code == status
+    assert len(paths) == 1 and not paths[0].exists()
     output = capfd.readouterr().out
     assert output.startswith(child_hint + "\n")
     if display:
@@ -772,21 +783,58 @@ def test_claude_code_mode_is_passed_in_settings_layer(
         encoding="utf-8",
     )
     commands: list[list[str]] = []
+    settings: dict[str, Any] = {}
     runtime = tmp_path / "claude.exe"
     arguments = ["--settings", str(user_settings), "-n", "name", "hello"]
+
+    def read_child_settings(command: list[str]) -> int:
+        commands.append(command)
+        matches = [argument for argument in command if argument.startswith("--settings=")]
+        assert len(matches) == 1
+        path = pathlib.Path(matches[0].partition("=")[2])
+        settings.update(json.loads(path.read_text(encoding="utf-8")))
+        return 0
+
     with pytest.raises(SystemExit, match="0"):
         agent_launcher.main_poteto_mode(
             [*(["--full"] if full else []), *arguments],
             os_name="nt",
             home=tmp_path,
             resolve=lambda *_: runtime,
-            run=_capture_command(commands),
+            run=read_child_settings,
         )
     settings_arguments = [argument for argument in commands[0] if argument.startswith("--settings")]
     assert len(settings_arguments) == 1
-    settings = json.loads(settings_arguments[0].partition("=")[2])
+    assert not pathlib.Path(settings_arguments[0].partition("=")[2]).exists()
     assert settings["env"] == {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": expected, "USER_ONLY": "kept"}
     assert settings["theme"] == "dark"
     assert settings["enabledPlugins"]["pstack@pstack-claude"] is True
     assert ("syncClaudeAiPlugins" in settings) is not full
     assert commands[0][-3:] == ["-n", "name", "hello"]
+
+
+@pytest.mark.parametrize("completion", [False, True])
+def test_claude_reclaims_owned_settings_when_child_cannot_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, completion: bool
+) -> None:
+    paths: list[pathlib.Path] = []
+    marker = secrets.token_hex()
+
+    def fail_launch(command: list[str], _env: dict[str, str]) -> int:
+        if any(marker in value for value in command):
+            pytest.fail("合成値が引数にある", pytrace=False)
+        path = pathlib.Path(next(value.partition("=")[2] for value in command if value.startswith("--settings=")))
+        assert path.is_file()
+        paths.append(path)
+        raise FileNotFoundError
+
+    monkeypatch.setattr(agent_launcher, "_wait_for_claude", fail_launch)
+    with pytest.raises(SystemExit) as exc:
+        agent_launcher.main_sonnet(
+            ["--settings", json.dumps({"env": {"CUSTOM_TEST_VALUE": marker}}), "--resume", "session-a"],
+            resolve=lambda *_: tmp_path / "missing",
+            home=tmp_path,
+            isatty=lambda _: completion,
+        )
+    assert exc.value.code == 127
+    assert len(paths) == 1 and not paths[0].exists()

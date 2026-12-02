@@ -100,8 +100,7 @@ record() {
     evidence="$(<"${scratch}/evidence-dir")"
     count="$(find "${evidence}" -maxdepth 1 -name '*.rc' | wc -l)"
     LAST_PREFIX="$(printf '%s/%02d-%s' "${evidence}" "$((count + 1))" "${label}")"
-    printf '%q ' "$@" >"${LAST_PREFIX}.cmd"
-    printf '\n' >>"${LAST_PREFIX}.cmd"
+    printf '%s\n' "${1##*/}" >"${LAST_PREFIX}.cmd"
     isolated "${scratch}" "$@" >"${LAST_PREFIX}.out" 2>"${LAST_PREFIX}.err" || status=$?
     printf '%s\n' "${status}" >"${LAST_PREFIX}.rc"
     printf '== %s（終了コード%s）\n' "${LAST_PREFIX}" "${status}"
@@ -164,7 +163,7 @@ cleanup() {
         printf '失敗: 作業領域の環境で動くプロセスが残っている。起動した時の識別子で止めてから再実行する\n' >&2
         while IFS= read -r file; do
             pid="${file#/proc/}"
-            ps -o pid=,args= -p "${pid%/environ}" >&2 || true
+            ps -o pid=,ppid=,lstart=,comm= -p "${pid%/environ}" >&2 || true
         done <<<"${remaining}"
         return 1
     fi

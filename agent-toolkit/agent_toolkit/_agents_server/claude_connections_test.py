@@ -455,10 +455,10 @@ async def test_subscription_sdk_and_settings_isolate_custom_api_keys_on_resume(
     )
     monkeypatch.setattr(child_environment, "_INHERITED", {})
     child_environment.prepare(os.environ)
-    options: list[Any] = []
+    options: list[tuple[Any, dict[str, Any]]] = []
 
     def factory(value: Any) -> QueueClaudeClient:
-        options.append(value)
+        options.append((value, json.loads(pathlib.Path(value.settings).read_text(encoding="utf-8"))))
         return QueueClaudeClient(
             [[claude_agent_sdk.SystemMessage("init", {"session_id": "claude-env"}), AssistantMessage("開始")]]
         )
@@ -471,8 +471,7 @@ async def test_subscription_sdk_and_settings_isolate_custom_api_keys_on_resume(
         finally:
             prompt.close()
         assert len(options) == 2
-        for value in options:
-            settings = json.loads(value.settings)
+        for value, settings in options:
             for key in keys:
                 assert key not in settings["env"]
                 assert key not in value.env

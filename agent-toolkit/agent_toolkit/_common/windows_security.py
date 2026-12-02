@@ -54,6 +54,7 @@ _SECURITY_IMPERSONATION = 2
 _TOKEN_USER = 1
 _TOKEN_ELEVATION = 20
 _READ_CONTROL = 0x00020000
+_DELETE = 0x00010000
 _WRITE_DAC = 0x00040000
 _FILE_GENERIC_READ = 0x00120089
 _FILE_GENERIC_WRITE = 0x00120116
@@ -64,6 +65,9 @@ _ERROR_NO_TOKEN = 1008
 _FILE_READ_ATTRIBUTES = 0x0080
 _FILE_SHARE_READ = 0x1
 _FILE_SHARE_WRITE = 0x2
+_CREATE_NEW = 1
+_ERROR_FILE_EXISTS = 80
+_FILE_ATTRIBUTE_NORMAL = 0x80
 _FILE_OPEN_FOR_BACKUP_INTENT = 0x00004000
 _FILE_OPEN_REPARSE_POINT = 0x00200000
 _OBJ_CASE_INSENSITIVE = 0x40
@@ -87,6 +91,10 @@ class _GenericMapping(ctypes.Structure):
         ("execute", wintypes.DWORD),
         ("all", wintypes.DWORD),
     ]
+
+
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = [("length", wintypes.DWORD), ("descriptor", ctypes.c_void_p), ("inherit", wintypes.BOOL)]
 
 
 class _SidAndAttributes(ctypes.Structure):
@@ -164,6 +172,10 @@ def _api() -> tuple[Any, Any]:
             [pointer, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(wintypes.LPWSTR), pointer],
             wintypes.BOOL,
         ),
+        "ConvertStringSecurityDescriptorToSecurityDescriptorW": (
+            [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(pointer), pointer],
+            wintypes.BOOL,
+        ),
         "InitializeAcl": ([pointer, wintypes.DWORD, wintypes.DWORD], wintypes.BOOL),
         "OpenProcessToken": ([wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)], wintypes.BOOL),
         "OpenThreadToken": (
@@ -184,6 +196,10 @@ def _api() -> tuple[Any, Any]:
         "ConvertStringSidToSidW": ([wintypes.LPCWSTR, ctypes.POINTER(pointer)], wintypes.BOOL),
     }
     kernel_signatures = {
+        "CreateFileW": (
+            [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, pointer, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE],
+            wintypes.HANDLE,
+        ),
         "GetFileInformationByHandleEx": ([wintypes.HANDLE, ctypes.c_int, pointer, wintypes.DWORD], wintypes.BOOL),
         "GetFinalPathNameByHandleW": ([wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD], wintypes.DWORD),
         "GetCurrentProcess": ([], wintypes.HANDLE),
@@ -335,6 +351,42 @@ def _handle_descriptor(handle: Any, native: str) -> bytes:
         lambda buffer, size, needed: advapi.GetKernelObjectSecurity(handle, _ACCESS_CHECK_INFORMATION, buffer, size, needed),
         native,
     )
+
+
+def create_user_only_file(path: pathlib.Path) -> int:
+    """書込みより先に、同じハンドルで作成時のDACLを確かめる。pyfltr: allow-comment"""
+    if sys.platform != "win32":
+        raise NotImplementedError("Windowsのファイル作成時ACLが必要です")
+    import msvcrt
+
+    advapi, kernel = _api()
+    native = _native(path)
+    text = f"D:P(A;;0x{_FILE_GENERIC_READ | _FILE_GENERIC_WRITE | _DELETE:x};;;{user_sid()})"
+    descriptor = ctypes.c_void_p()
+    if not advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(text, _SDDL_REVISION_1, ctypes.byref(descriptor), None):
+        raise _error(_windows.get_last_error(), path)
+    try:
+        expected = _descriptor_sddl(descriptor, native)
+        attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
+        handle = kernel.CreateFileW(
+            native, _FILE_GENERIC_WRITE, 0, ctypes.byref(attributes), _CREATE_NEW, _FILE_ATTRIBUTE_NORMAL, None
+        )
+        if handle == ctypes.c_void_p(-1).value:
+            code = _windows.get_last_error()
+            if code == _ERROR_FILE_EXISTS:
+                raise FileExistsError(errno.EEXIST, "設定ファイルは既に存在します", path)
+            raise _error(code, path)
+    finally:
+        kernel.LocalFree(descriptor)
+    try:
+        if _descriptor_sddl(_handle_descriptor(handle, native), native) != expected:
+            raise PermissionError(errno.EACCES, "設定ファイルの作成時のアクセス制限を確認できません", path)
+        return msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY | os.O_NOINHERIT)
+    except BaseException:
+        kernel.CloseHandle(handle)
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+        raise
 
 
 def dacl_sddl(path: pathlib.Path | str) -> str:

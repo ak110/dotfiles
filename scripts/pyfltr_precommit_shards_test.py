@@ -28,8 +28,8 @@ def _record(
 ) -> None:
     # full_pytest_shards.pyが成功時に残す保存先を、実行せずに同じ形で作る。  pyfltr: allow-comment
     args = _ARGS if pytest_args is None else pytest_args
-    key = shards.fingerprint(repository, 2, args, [])
-    conditions = {"head": shards._head(repository), "shards": 2, "pytest_args": args, "targets": []}  # pylint: disable=protected-access
+    conditions = shards.record_conditions(shards._head(repository), 2, args, [])  # pylint: disable=protected-access
+    key = shards.fingerprint(repository, conditions)
     record.mkdir(parents=True)
     (record / "conditions.json").write_text(json.dumps(conditions), encoding="utf-8")
     split = {"collection": list(tests), "shard-1-of-2": list(tests[::2]), "shard-2-of-2": list(tests[1::2])}

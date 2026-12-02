@@ -538,7 +538,6 @@ cpu_limit = "0.5"
 # 成功した試験の大きな一時環境を、その試験の終了時に回収する。
 tmp_path_retention_policy = "failed"
 addopts = [
-    "--showlocals",
     "-p", "no:cacheprovider",
     "-p", "agent_toolkit._testing.pytest_plugin",
     "-m", "not browser and not live_agents",

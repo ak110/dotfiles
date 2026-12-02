@@ -190,7 +190,13 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         if candidate_path != path:
             identity["candidate_record"] = str(candidate_path)
         digest = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+        identity["manifest"] = _lane_integration_input.manifest_snapshot(manifest)
         state: dict[str, typing.Any] | None = record.get("integration")
+        if state is not None:
+            saved_input = state["input"]
+            saved_input["manifest"] = _lane_integration_input.manifest_snapshot(saved_input["manifest"])
+            if "previous_manifest" in state:
+                state["previous_manifest"] = _lane_integration_input.manifest_snapshot(state["previous_manifest"])
         if (
             state is not None
             and state["phase"] == "finalized"

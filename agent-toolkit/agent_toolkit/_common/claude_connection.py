@@ -130,7 +130,13 @@ def merge_settings(
         return content
     directory = state_dir() / "agents-server" / (root or f"settings-{uuid.uuid4()}") / "claude-settings"
     directory.mkdir(parents=True, exist_ok=True)
-    fd, path = tempfile.mkstemp(prefix="settings-", suffix=".json", dir=directory)
+    if os.name == "nt":
+        from agent_toolkit._common import windows_security
+
+        path = str(directory / f"settings-{uuid.uuid4()}.json")
+        fd = windows_security.create_user_only_file(pathlib.Path(path))
+    else:
+        fd, path = tempfile.mkstemp(prefix="settings-", suffix=".json", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(content)
