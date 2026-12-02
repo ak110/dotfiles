@@ -272,16 +272,9 @@ def _run_report_content(content: str) -> tuple[dict[str, object], str] | None:
     return {key: value for key, value in data.items() if key != "state"}, body.rsplit(_uwi.ANSWER_MARKER, 1)[0]
 
 
-def compare_draft_openings(
-    messages: list[str], sources: list[str], *, compare_paths: list[str] | None = None, is_uwi: bool = False
-) -> list[tuple[str, str]]:
-    if compare_paths is not None and len(compare_paths) != len(messages):
-        raise WebInputError(
-            f"原稿と冒頭比較ファイルの件数が一致しない: 原稿={len(messages)}、比較={len(compare_paths)}",
-            next_action="--body-fileと--compare-opening-fileを同じ件数、同じ対応順で指定して再実行する",
-        )
+def draft_openings(messages: list[str], sources: list[str], *, is_uwi: bool = False) -> list[tuple[str, str]]:
     openings: list[tuple[str, str]] = []
-    for index, (message, source) in enumerate(zip(messages, sources, strict=True)):
+    for message, source in zip(messages, sources, strict=True):
         raw = message.removeprefix("\ufeff")
         normalized = _frontmatter.normalize_newlines(raw)
         parsed = _frontmatter.parse_frontmatter(normalized)
@@ -304,23 +297,6 @@ def compare_draft_openings(
                 len(lines),
             )
             opening = "".join(lines[start:end])
-        if compare_paths is not None:
-            comparison = pathlib.Path(compare_paths[index]).expanduser()
-            try:
-                expected = comparison.read_bytes().decode("utf-8")
-            except (OSError, UnicodeDecodeError) as error:
-                raise WebInputError(
-                    f"冒頭比較ファイルをUTF-8として読めない: {comparison}（{error}）",
-                    next_action="--compare-opening-fileのパス・読取権限・UTF-8の文字コードを確認して再実行する",
-                ) from error
-            if opening != expected:
-                raise WebInputError(
-                    f"原稿の冒頭と比較ファイルが一致しない: 原稿={source}、比較={comparison}",
-                    next_action=(
-                        "--compare-opening-fileを外して現行原稿でdry-runを実行し、"
-                        "返された冒頭保存先を比較ファイルとして指定し直す"
-                    ),
-                )
         openings.append((source, opening))
     return openings
 
@@ -329,13 +305,12 @@ def print_draft_openings(
     messages: list[str],
     sources: list[str],
     *,
-    compare_paths: list[str] | None = None,
     output_paths: list[str] | None = None,
     is_uwi: bool = False,
 ) -> None:
     saved: list[tuple[str, pathlib.Path, str]] = []
     try:
-        openings = compare_draft_openings(messages, sources, compare_paths=compare_paths, is_uwi=is_uwi)
+        openings = draft_openings(messages, sources, is_uwi=is_uwi)
         targets = [pathlib.Path(path).expanduser().resolve() for path in output_paths or ()]
         if output_paths is not None:
             if len(targets) != len(openings) or len(set(targets)) != len(targets):
@@ -343,11 +318,11 @@ def print_draft_openings(
                     "冒頭抜粋の保存先が原稿と一対一で対応しない",
                     next_action="原稿と同じ件数・順序で異なる--opening-outputを指定する",
                 )
-            inputs = {pathlib.Path(path).expanduser().resolve() for path in [*sources, *(compare_paths or ())]}
+            inputs = {pathlib.Path(path).expanduser().resolve() for path in sources}
             if inputs.intersection(targets):
                 raise WebInputError(
-                    "冒頭抜粋の出力先と原稿または比較入力が同じ",
-                    next_action="作業用の--opening-outputを原稿・比較入力と異なるパスに指定する",
+                    "冒頭抜粋の出力先と原稿が同じ",
+                    next_action="作業用の--opening-outputを原稿と異なるパスに指定する",
                 )
         for index, (source, opening) in enumerate(openings):
             if targets:
