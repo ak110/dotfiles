@@ -10,12 +10,62 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_integration
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args, _integration_selection
-from agent_toolkit._testing.lane_support import _create, _invoke
+from agent_toolkit._testing.lane_support import _create, _create_in, _invoke
 
 _WI = "20261023-000000-001.md"
 _OTHER = "20261023-000000-099.md"
+
+
+def test_composed_lane_verifies_once_and_both_lanes_finalize(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, first = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    selected_second = selected.with_name("selected-second.yaml")
+    selected_second.write_text(
+        selected.read_text(encoding="utf-8").replace(_WI, _OTHER).replace("lane-01", "lane-02"), encoding="utf-8"
+    )
+    notes = selected.parent / "notes"
+    wi_entry_files.entry_path(notes, _OTHER, state="processing").write_text(
+        wi_entry_files.entry_path(notes, _WI, state="processing").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    code, second, stderr = _create_in(capsys, monkeypatch, first["session_id"], repo, selected_second, lane_id="lane-02")
+    assert code == 0, stderr
+    first_tree, second_tree = (pathlib.Path(record["worktree"]) for record in (first, second))
+    _commit(first_tree, "first.txt", _WI)
+    second_head = _commit(second_tree, "second.txt", _OTHER)
+    git_repository.run_git(first_tree, "merge", "--quiet", "--no-edit", second_head)
+    composed = git_repository.git_output(first_tree, "rev-parse", "HEAD")
+    counter = tmp_path / "calls"
+    verification = [
+        [
+            sys.executable,
+            "-c",
+            "import pathlib,sys; "
+            "assert pathlib.Path('first.txt').is_file() and pathlib.Path('second.txt').is_file(); "
+            "with_marker = pathlib.Path(sys.argv[1]); with_marker.touch(exist_ok=False)",
+            str(counter),
+        ]
+    ]
+    manifest = tmp_path / "composed.json"
+    manifest.write_text(
+        json.dumps({"plans": [], "wis": [{"name": _WI, "commands": []}], "verification": verification}),
+        encoding="utf-8",
+    )
+    code, result, stderr = _invoke(capsys, *_integration_args(first, repo, manifest, composed))
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == composed
+    git_repository.run_git(second_tree, "merge", "--ff-only", composed)
+    finalize = tmp_path / "finalize.json"
+    finalize.write_text(
+        json.dumps({"plans": [], "wis": [{"name": _OTHER, "commands": []}], "verification": []}), encoding="utf-8"
+    )
+    code, result, stderr = _invoke(capsys, *_integration_args(second, repo, finalize, second_head), "--no-merge")
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert "verification-0" not in result["results"]
+    assert counter.exists() and git_repository.git_output(repo, "rev-parse", "HEAD") == composed
 
 
 def _commit(tree: pathlib.Path, name: str, wi: str) -> str:

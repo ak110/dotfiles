@@ -687,9 +687,10 @@ def test_verify_run_requires_reader_even_when_changed_document_is_not_an_argumen
     base = commit_all(repository, "init")
     (repository / "docs/spec.txt").write_text("後", encoding="utf-8")
     commit_all(repository, "本文を変更")
-    argv = ["run", "--no-always-targets", "--commands=pytest", reader if include_reader else "other_test.py"]
+    review = {**pyfltr_precommit.consumer_tests(repository, [], base=base), "decisions": []}
+    argv = ["run", "--no-always-targets", "--commands=pytest", "docs/spec.txt", reader if include_reader else "other_test.py"]
     _install_pyfltr(monkeypatch, repository, pytest_started_at=_iso(60), argv=argv)
-    result = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base)
+    result = pyfltr_precommit.find_reusable_run(repository, "pyfltr", run_id="01RUN", base=base, review=review)
     if include_reader:
         assert result.run_id == "01RUN"
     else:
