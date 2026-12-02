@@ -738,11 +738,14 @@ def _wait_for_result(
                         run_path, with_next_action(read_failure, _READ_FAILURE_NEXT_ACTION), 6, stream="stderr"
                     )
 
-                if (
-                    signal_session is not None
-                    and process_loop_schedule.has_signal(signal_session)
-                    and (signal := process_loop_schedule.take_signal(signal_session))
-                ):
+                signal = ""
+                if signal_session is not None and process_loop_schedule.has_signal(signal_session):
+                    signal = process_loop_schedule.take_signal(signal_session) or ""
+                now = time.monotonic()
+                remaining = deadline - now
+                if signal_session is not None and not signal and remaining <= 0:
+                    signal = process_loop_schedule.claim_service_load_notice(signal_session, environ=env)
+                if signal:
                     _LOG.info("wait_return reason=process_loop_signal")
                     row = {
                         "status": "process_loop_signal",
@@ -752,8 +755,6 @@ def _wait_for_result(
                     return _publish_wait_result(
                         run_path, json.dumps(row, ensure_ascii=False, separators=(",", ":")), 0, continuable=True
                     )
-                now = time.monotonic()
-                remaining = deadline - now
                 if remaining <= 0:
                     selected = next(
                         (

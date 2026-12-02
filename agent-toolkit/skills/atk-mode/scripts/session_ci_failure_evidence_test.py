@@ -1,0 +1,164 @@
+import io
+import zipfile
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import session_ci_failure_evidence as evidence
+
+
+def test_collect_matches_failures_to_the_first_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    repo = "ak110/dotfiles"
+    attempt = f"repos/{repo}/actions/runs/21/attempts/1"
+    native = {
+        "conclusion": "failure",
+        "head_sha": sha,
+        "id": 31,
+        "name": "pytest-toolkit",
+        "steps": [{"name": "pytest", "conclusion": "failure"}],
+    }
+    aggregate = {
+        **native,
+        "id": 32,
+        "name": "required",
+        "steps": [{"name": "必須checkの全実行結果確認", "conclusion": "failure"}],
+    }
+    lint = {
+        **native,
+        "id": 33,
+        "name": "python-lint-other (3.15)",
+        "steps": [{"name": "Python 3.15 pytest以外の検査", "conclusion": "failure"}],
+    }
+
+    def github(endpoint: str, *, paginate: bool = False) -> object:
+        if endpoint == attempt:
+            return {"id": 21, "head_sha": sha, "run_attempt": 1, "conclusion": "failure"}
+        assert endpoint == f"{attempt}/jobs?per_page=100" and paginate
+        return [
+            {"total_count": 4, "jobs": [native, aggregate]},
+            {"total_count": 4, "jobs": [lint, {"conclusion": "success"}]},
+        ]
+
+    seen = []
+
+    def config(target: str, commit: str) -> dict[str, object]:
+        seen.append((target, commit))
+        return {"hooks": [{"id": "pyfltr", "files": r"\.py$", "stages": ["pre-commit"]}]}
+
+    monkeypatch.setattr(evidence, "_github", github)
+    monkeypatch.setattr(evidence, "_hook_configuration", config)
+    result = evidence.collect(f"https://github.com/{repo}/actions/runs/21")
+    assert seen == [(repo, sha)]
+    assert result["commit"] == sha
+    assert [(job["job"], job["steps"]) for job in result["jobs"]] == [
+        ("pytest-toolkit", ["pytest"]),
+        ("python-lint-other (3.15)", ["Python 3.15 pytest以外の検査"]),
+    ]
+    assert result["aggregation_jobs"] == ["required"]
+    assert result["pre_commit"]["hooks"][0]["stages"] == ["pre-commit"]
+    assert result["jobs"][0]["junit"] == {"missing": "このpytestジョブに対応するJUnitの名前が不明"}
+    assert "junit" not in result["jobs"][1]
+
+
+def test_supported_job_without_matching_artifact_reports_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    commit = "a" * 40
+    job = {"id": 31, "name": "pytest-root", "head_sha": commit, "conclusion": "failure"}
+
+    def github(endpoint: str, *, paginate: bool = False) -> Any:
+        if endpoint.endswith("/attempts/1"):
+            return {"id": 21, "head_sha": commit, "run_attempt": 1, "conclusion": "failure"}
+        assert paginate
+        if "/jobs?" in endpoint:
+            return [{"total_count": 1, "jobs": [job]}]
+        assert "/artifacts?" in endpoint
+        return [{"artifacts": []}]
+
+    monkeypatch.setattr(evidence, "_github", github)
+    monkeypatch.setattr(evidence, "_hook_configuration", lambda *_: {})
+    result = evidence.collect("https://github.com/owner/project/actions/runs/21")
+    assert result["jobs"][0]["junit"] == {"missing": "初回試行とジョブに対応するJUnitを特定できない"}
+
+
+def test_later_failure_is_not_counted_as_a_first_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def github(endpoint: str) -> dict[str, object]:
+        assert endpoint.endswith("/attempts/1")
+        return {"id": 21, "head_sha": "a" * 40, "run_attempt": 1, "conclusion": "success"}
+
+    monkeypatch.setattr(evidence, "_github", github)
+    result = evidence.collect("https://github.com/owner/project/actions/runs/21")
+    assert result["excluded"] == "初回試行は失敗していない"
+    assert "jobs" not in result
+
+
+def test_junit_reports_only_failed_nodes_with_explicit_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "report.xml",
+            """<testsuite>
+                <testcase name="ok">
+                    <properties><property name="nodeid" value="commands_test.py::test_ok"/></properties>
+                </testcase>
+                <testcase name="bad"><failure>CPU上限: commands_test.py::test_bad[two]: diagnostic</failure></testcase>
+                <testcase name="unclear"><error>diagnostic without the node ID</error></testcase>
+            </testsuite>""",
+        )
+    sha = "a" * 40
+    run_url = "https://github.com/ak110/dotfiles/actions/runs/21"
+    expected_name = "pytest-toolkit-junit-1-of-3"
+
+    def github(endpoint: str, *, paginate: bool = False) -> object:
+        if endpoint.endswith("/attempts/1"):
+            return {"id": 21, "head_sha": sha, "run_attempt": 1, "conclusion": "failure"}
+        assert paginate
+        if "/jobs?" in endpoint:
+            return [
+                {
+                    "total_count": 1,
+                    "jobs": [
+                        {
+                            "conclusion": "failure",
+                            "head_sha": sha,
+                            "id": 31,
+                            "name": "pytest-toolkit (3.15, 1/3)",
+                            "started_at": "2026-11-29T03:00:00Z",
+                            "completed_at": "2026-11-29T03:01:00Z",
+                        }
+                    ],
+                }
+            ]
+        assert "/artifacts?" in endpoint
+        return [
+            {
+                "artifacts": [
+                    {
+                        "id": 41,
+                        "name": expected_name,
+                        "size_in_bytes": len(buffer.getvalue()),
+                        "expired": False,
+                        "created_at": "2026-11-29T03:00:30Z",
+                    },
+                    {
+                        "id": 42,
+                        "name": expected_name,
+                        "size_in_bytes": len(buffer.getvalue()),
+                        "expired": False,
+                        "created_at": "2026-11-29T03:02:00Z",
+                    },
+                ]
+            }
+        ]
+
+    def download(args: list[str], **_kwargs: object) -> SimpleNamespace:
+        assert args[-1].endswith("/artifacts/41/zip")
+        return SimpleNamespace(stdout=buffer.getvalue())
+
+    monkeypatch.setattr(evidence, "_github", github)
+    monkeypatch.setattr(evidence, "_hook_configuration", lambda *_: {})
+    monkeypatch.setattr(evidence.process_tree, "run_with_timeout", download)
+    assert evidence.collect(run_url)["jobs"][0]["junit"] == {
+        "artifact_id": 41,
+        "node_ids": ["commands_test.py::test_bad[two]"],
+        "unresolved_node_count": 1,
+    }

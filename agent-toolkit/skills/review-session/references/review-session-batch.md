@@ -57,6 +57,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    - レビュー統計は対象ごとに取り直さず、横断の集計欄で扱う。
      manifestの`started_at`を終了日時、7日前の同じ時刻を開始日時とし、両方のレビュー集計で同じ日時を使う。
      各コマンドは1回の実行で指定の期間とその直前の同じ長さの期間を集計する。
+     横断の集計が済んだら該当する行を `確定: <結果>` とし、再開時は未確定の集計だけを行う。
    - `atk run-script review-adoption -- --since <開始日時> --until <終了日時>`で実行レビューの採否を集計する。
      不採用率の高いモデルやlevel、同じ理由区分の不採用の反復、前の期間からの増加を分析の候補にする。
      不採用の理由は`review-adoption-rejection`の行の管理表を読んで判断し、移管（`transferred`）は不採用率の候補から除く。
@@ -81,6 +82,29 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      実行レビューは、配布日以降に2回目の合否を判定できた表が初めて50件に達した回に累計の合格率を95%と比べて報告する。
      それまでは判定済み件数だけを示し、未達とは扱わない。
      この集計の配布日は `2026-11-26` とし、`--release-date` に渡す。
+   - 公開CIの初回失敗は `atk run-script cost-metrics -- --since <下限> --until <上限> --ci-failure-evidence` を2期間で1回ずつ実行して調べる。
+     前期間は開始の7日前から開始の1マイクロ秒前まで、当期間は開始から終了の1マイクロ秒前までとする。
+     上下限は同じ時差を付けた日時で渡す（両端を含む）。
+     暦週別の行は実行ごとにまとめ、暦週を比較期間と混同しない。
+     自動照合は各実行の範囲に限られ、成功だけの期間の出力には照会に使える実行URLが残らない。
+     自動で除外されていない各失敗について、`ci_failure_evidence`のリポジトリ・workflow ID・commitから、期間を限定せず先行実行を確認する。
+     GitHub Actionsでは [workflowの実行一覧](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow) を使う。
+
+     ```bash
+     gh api --paginate --slurp "repos/${repo}/actions/workflows/${workflow_id}/runs?head_sha=${commit}&per_page=100"
+     ```
+
+     `repo`には所有者とリポジトリ名を、`workflow_id`と`commit`には失敗のworkflow IDと完全OIDを入れる。
+     成否を問わず、失敗より小さい実行番号で起動条件が一致するものがあれば、失敗を後続として除く。
+     起動条件はイベント、起動元リポジトリ、ブランチ、PRからの起動ではPR番号まで比べる。
+     取得失敗・上限到達・照合に必要な値の欠落で先行の有無を確定できない場合、失敗は初回未確定とし、原因分類の分母に入れない。
+     `stage: ci` の失敗単位を `agent-toolkit:review-session/references/session-records.md`「初回品質とレビューの指標」で分類する。
+     件数、未判定の理由、設定変更に当たる原因の有無を横断の集計欄に残す。
+     設定変更に当たる原因があれば手順3でAWIにし、hookで増える所要と省けるCIの往復を比べる。
+   - MCPは `atk run-script cost-metrics -- --since <下限> --until <上限>` を使い、公開CIの取得とは分ける。
+     両期間とも下限を含み、上限は含まない。
+     前期間の上限は開始日時、当期間の上限は終了日時とし、上限から1マイクロ秒を引かない。
+     `cost-metrics-mcp-tool-call` の版別の件数と所要を比べ、入力不正・予期しない失敗・所要が増えたツールを調べる。
    - レーンを独立の対象として準備した場合、起動元の会話の確認には `session-review-evidence --claude-session-id <起動元ID>` を使う（Codexは `--codex-thread-id`）。
      起動元からレーンの記録を取得するには `session-review-prepare --agents-session-id <レーンID>` を使う。
      統括が検収後に `stop` していないレーンは従来どおり統括の素材に含める。

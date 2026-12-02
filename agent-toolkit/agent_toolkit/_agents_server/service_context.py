@@ -99,6 +99,7 @@ class ServiceManagers:
         self._monitor_task: asyncio.Task[None] | None = None
         self._projections = projections
         self.before_controls: Callable[[], Awaitable[bool]] | None = None
+        self.observe_load: Callable[[int], Awaitable[None]] | None = None
 
         self.foreign_sessions: Callable[[str, bool], Awaitable[dict[str, list]]] | None = None
 
@@ -388,11 +389,16 @@ class ServiceManagers:
         repeated_failures = 0
         while True:
             try:
-                owners = {
-                    session_id: conversation
-                    for conversation in tuple(self.conversations.values())
-                    for session_id in conversation.manager.sessions
-                }
+                owners = {}
+                active = 0
+                observe_load = self.observe_load
+                for conversation in self.conversations.values():
+                    for session_id, session in conversation.manager.sessions.items():
+                        owners[session_id] = conversation
+                        if observe_load is not None and session.status == "running":
+                            active += 1
+                if observe_load is not None:
+                    await observe_load(active)
                 effort_requests_found = await run_file_operation(effort_requests.pending, state_root=self._state_root)
                 release_requests_found = await run_file_operation(session_release.pending, self._state_root)
                 active_controls = {identifier: task for identifier, task in active_controls.items() if not task.done()}

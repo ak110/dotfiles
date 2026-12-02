@@ -11,6 +11,7 @@ import os
 import pathlib
 import signal
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from multiprocessing import connection
 from typing import Any
@@ -28,6 +29,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
     mcp_transport,
     service_io,
+    service_load,
     service_rpc,
     service_transport,
 )
@@ -75,10 +77,12 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
         peer: service_transport.AsyncPeer,
         state: _PeerState,
         acknowledge: Callable[[], Awaitable[None]],
+        workload: service_load.Recorder,
     ) -> None:
         self._peer = peer
         self._state = state
         self._acknowledge = acknowledge
+        self._workload = workload
 
     async def receive(self) -> SessionMessage | Exception:
         while True:
@@ -94,7 +98,9 @@ class _ReceiveStream(ObjectReceiveStream[SessionMessage | Exception]):
             self._state.redirect_acknowledged = True
         if "method" in payload and "id" in payload:
             self._state.pending.add(payload["id"])
-        return SessionMessage(_MESSAGE.validate_python(payload))
+        message = SessionMessage(_MESSAGE.validate_python(payload))
+        self._workload.ingress_events += 1
+        return message
 
     async def aclose(self) -> None:
         await self._peer.close()
@@ -154,6 +160,7 @@ async def serve_peer(
     projections: ProjectionHub,
     coordinator: ServiceCoordinator,
     peer_state: _PeerState,
+    workload: service_load.Recorder,
 ) -> None:
     owned = service_transport.AsyncPeer(peer)
     connection_id = None
@@ -161,6 +168,7 @@ async def serve_peer(
         peer_pid = service_transport.authenticate(peer, server=True)
         payload = await owned.call(service_transport.receive)
         if payload.get("kind") == "rpc":
+            workload.ingress_events += 1
             peer_state.pending.discard("handshake")
             peer_state.pending.add("rpc")
             try:
@@ -196,7 +204,9 @@ async def serve_peer(
             tracker = mcp_transport._InitializationLogTracker()
             try:
                 await server.run(
-                    mcp_transport._InitializationLoggingReceiveStream(_ReceiveStream(owned, peer_state, acknowledge), tracker),
+                    mcp_transport._InitializationLoggingReceiveStream(
+                        _ReceiveStream(owned, peer_state, acknowledge, workload), tracker
+                    ),
                     mcp_transport._InitializationLoggingSendStream(peer_state.sender, tracker),
                     server.create_initialization_options(),
                 )
@@ -358,6 +368,17 @@ async def run(
                         "epoch": GenerationRegistry(directory).generations().get(generation, {}).get("epoch", 0),
                     }
                     coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
+                    workload = service_load.Recorder(directory, generation, target["process"])
+
+                    async def observe_load(active: int) -> None:
+                        await workload.sample(
+                            at=loop.time(),
+                            wall_time=time.time(),
+                            active=active,
+                            events=workload.ingress_events + resources.emitted_events,
+                        )
+
+                    managers.observe_load = observe_load
                     runtime = coordinator.bind_runtime(service_io.Runtime(generation, target, resources))
                     with service_transport.listen(address) as listener, service_io.bind(runtime):
                         atomic_write(ready, json.dumps(target))
@@ -432,7 +453,9 @@ async def run(
                             peers.add(peer)
                             peer_states[peer] = _PeerState()
                             task = asyncio.create_task(
-                                serve_peer(peer, directory, resources, registry, projections, coordinator, peer_states[peer])
+                                serve_peer(
+                                    peer, directory, resources, registry, projections, coordinator, peer_states[peer], workload
+                                )
                             )
                             tasks.add(task)
 
