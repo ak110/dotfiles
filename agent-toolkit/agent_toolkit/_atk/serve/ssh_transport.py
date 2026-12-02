@@ -1,3 +1,4 @@
+import contextlib
 import os
 import pathlib
 import stat
@@ -5,9 +6,11 @@ import subprocess
 import tempfile
 import threading
 import time
+from dataclasses import dataclass, field
 
 import quart
 
+from agent_toolkit._common import private_directory
 from agent_toolkit._common.process_tree import stop_process_tree
 
 _APP_KEY = "atk_remote_ssh_transport"
@@ -77,11 +80,18 @@ def client_options(socket: str | None) -> tuple[str, ...]:
     return ("-S", socket.replace("%", "%%"), "-o", "ControlMaster=no", "-o", "ProxyCommand=false")
 
 
+@dataclass
+class _Peer:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    connection: tuple[pathlib.Path, subprocess.Popen[bytes]] | None = None
+
+
 class _Transport:
     def __init__(self, runtime: pathlib.Path) -> None:
         self._runtime = runtime
-        self._directory: tempfile.TemporaryDirectory[str] | None = None
-        self._peers: dict[str, tuple[pathlib.Path, subprocess.Popen[bytes]]] = {}
+        self._resources = contextlib.ExitStack()
+        self._directory: pathlib.Path | None = None
+        self._peers: dict[str, _Peer] = {}
         self._lock = threading.Lock()
         self._closed = False
         self._next_socket = 0
@@ -89,25 +99,30 @@ class _Transport:
     def path(self, host: str, timeout: float) -> str:
         deadline = time.monotonic() + timeout
         command = ["ssh", *_LEADER_FLAGS, "--", host]
-        if timeout <= 0 or not self._lock.acquire(timeout=timeout):
-            raise subprocess.TimeoutExpired(command, timeout)
-        try:
+        with self._lock:
             if self._closed:
                 raise OSError("リモート接続の受付を終了しました")
-            previous = self._peers.get(host)
+            peer = self._peers.get(host)
+            if peer is None:
+                peer = self._peers[host] = _Peer()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not peer.lock.acquire(timeout=remaining):
+            raise subprocess.TimeoutExpired(command, timeout)
+        try:
+            with self._lock:
+                if self._closed:
+                    raise OSError("リモート接続の受付を終了しました")
+            previous = peer.connection
             if previous is not None and previous[1].poll() is None:
                 if previous[0].is_socket():
                     return str(previous[0])
                 stop_process_tree(previous[1])
             if deadline <= time.monotonic():
                 raise subprocess.TimeoutExpired(command, timeout)
-            if self._directory is None:
-                self._directory = tempfile.TemporaryDirectory(prefix="atk-ssh-", dir=self._runtime)
             if previous is not None:
                 previous[0].unlink(missing_ok=True)
-            directory = pathlib.Path(self._directory.name)
-            path = directory / str(self._next_socket)
-            self._next_socket += 1
+            path = self._allocate()
+            directory = path.parent
             with tempfile.TemporaryFile(dir=directory) as errors:
                 process = subprocess.Popen(
                     ["ssh", *_LEADER_FLAGS, "-S", str(path).replace("%", "%%"), "--", host],
@@ -128,21 +143,34 @@ class _Transport:
                     stop_process_tree(process)
                     path.unlink(missing_ok=True)
                     raise
-            self._peers[host] = (path, process)
+            peer.connection = (path, process)
             return str(path)
         finally:
-            self._lock.release()
+            peer.lock.release()
+
+    def _allocate(self) -> pathlib.Path:
+        with self._lock:
+            if self._closed:
+                raise OSError("リモート接続の受付を終了しました")
+            if self._directory is None:
+                self._directory = self._resources.enter_context(private_directory.temporary(self._runtime, "atk-ssh-"))
+            path = self._directory / str(self._next_socket)
+            self._next_socket += 1
+            return path
 
     def close(self) -> None:
         with self._lock:
+            if self._closed:
+                return
             self._closed = True
-            for _, process in self._peers.values():
-                if process.poll() is None:
-                    stop_process_tree(process)
+            peers = tuple(self._peers.values())
             self._peers.clear()
-            if self._directory is not None:
-                self._directory.cleanup()
-                self._directory = None
+        for peer in peers:
+            with peer.lock:
+                if peer.connection is not None and peer.connection[1].poll() is None:
+                    stop_process_tree(peer.connection[1])
+        self._resources.close()
+        self._directory = None
 
 
 def _wait_for_socket(path: pathlib.Path, process: subprocess.Popen[bytes], command: list[str], deadline: float) -> None:

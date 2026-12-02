@@ -1,6 +1,7 @@
 import concurrent.futures
 import pathlib
 import subprocess
+import threading
 
 import pytest
 import quart
@@ -48,6 +49,33 @@ def test_transport_reuses_live_peer_and_separates_new_generation(
     assert not pathlib.Path(second).parent.exists()
     with pytest.raises(OSError, match="受付を終了"):
         transport.path("first", 10)
+
+
+def test_slow_peer_does_not_hold_up_a_different_peer(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stalled = threading.Event()
+    release = threading.Event()
+    monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: _Process())
+    monkeypatch.setattr(ssh_transport, "stop_process_tree", lambda _process: None)
+
+    def wait_for_socket(_path, _process, command, _deadline):
+        if command[-1] == "slow":
+            stalled.set()
+            assert release.wait(5)
+
+    monkeypatch.setattr(ssh_transport, "_wait_for_socket", wait_for_socket)
+    transport = ssh_transport._Transport(tmp_path)  # pylint: disable=protected-access
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(transport.path, "slow", 10)
+            try:
+                assert stalled.wait(5)
+                fast = transport.path("fast", 0.5)
+                assert not pending.done()
+            finally:
+                release.set()
+            assert pending.result(timeout=5) != fast
+    finally:
+        transport.close()
 
 
 @pytest.mark.asyncio
