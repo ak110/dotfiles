@@ -52,6 +52,9 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     新しい常駐SSHを起動する。停止要求で止めないと、`after_serving`まで再接続を繰り返す。
     """
     started: list[str] = []
+    expected_helpers = {f'"{serve_plan_remote.REMOTE_BOOTSTRAP}"', f'"{sessions_remote.REMOTE_BOOTSTRAP}"'}
+    started_helpers: set[str] = set()
+    helpers_ready = asyncio.Event()
     masters: list[subprocess.Popen[typing.Any]] = []
     real_exec = asyncio.create_subprocess_exec
     real_popen = subprocess.Popen
@@ -81,7 +84,12 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
         started.append(" ".join(str(part) for part in cmd))
 
         script = "import os, sys; os.close(1); sys.stdin.read()"
-        return await real_exec(sys.executable, "-c", script, **kwargs)
+        process = await real_exec(sys.executable, "-c", script, **kwargs)
+        if cmd[-1] == "serve" and cmd[-2] in expected_helpers:
+            started_helpers.add(cmd[-2])
+            if started_helpers == expected_helpers:
+                helpers_ready.set()
+        return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
@@ -104,11 +112,9 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
         sessions_context=sessions_context,
     )
     async with app.test_app():  # ty: ignore[invalid-context-manager]
-        for _ in range(500):
-            if len(started) >= 4:
-                break
-            await asyncio.sleep(0.01)
-        assert len(started) >= 4
+        assert plans_context.state.remote_tasks, "リモート計画の監視を起動していない"
+        assert sessions_context.state.tasks, "リモートセッションの監視を起動していない"
+        await asyncio.wait_for(helpers_ready.wait(), timeout=5)
         assert len(masters) == (1 if os.name == "posix" else 0)
         assert all(process.poll() is None for process in masters)
 
