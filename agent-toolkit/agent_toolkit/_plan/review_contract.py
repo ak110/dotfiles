@@ -151,7 +151,8 @@ def validate(
         original = (originals or {}).get(name, "")
         for index, _ in enumerate(quoted_passages(original), 1):
             reference = f"引用{index}"
-            if sum(row[2] == "原文照合" and bool(row[3]) and row[4] == reference for row in own) != 1:
+            sources = {reference, f"{name} {reference}"}
+            if sum(row[2] == "原文照合" and bool(row[3]) and row[4] in sources for row in own) != 1:
                 errors.append(f"{name}: {reference} に対応する原文照合行が無いか重複している")
         numbered = {str(number): item for number, item in completion_conditions(original)}
         excluded = excluded_reflections(original)
