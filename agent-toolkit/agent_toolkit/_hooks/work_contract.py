@@ -29,7 +29,7 @@ RETURN_CRITERION = (
 )
 
 
-SHORT_NOTICE = "作業契約の原本をRead（他のホストではその読み取り手段）で全文読み、現行の目的と要求を確認してください: "
+SHORT_NOTICE = "作業契約の原本を読み取りツールで全文読み、現行の目的と要求を確認してください: "
 
 
 def short_notice(path: pathlib.Path) -> str:
