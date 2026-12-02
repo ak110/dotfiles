@@ -126,6 +126,52 @@ def test_cli_html_candidate_selection_download_and_search(
     assert calls == [["uv", "cache", "dir", "--no-config"]]
 
 
+def test_cli_html_at_narrow_width_with_large_default_text(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: playwright.sync_api.Browser,
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "sample.txt").write_bytes(b"x" * 17)
+    dirsize_test.mock_uv(monkeypatch, tmp_path / "outside")
+    output = tmp_path / "report"
+    data = dirsize_test.run_report(monkeypatch, target, output)
+    expect = playwright.sync_api.expect
+    with browser.new_context(viewport={"width": 390, "height": 780}) as context:
+        page = context.new_page()
+        cdp = context.new_cdp_session(page)
+        code = page.get_by_text("uv cache prune", exact=True)
+        sizes = []
+        for standard, fixed in [(16, 13), (32, 26)]:
+            cdp.send("Page.setFontSizes", {"fontSizes": {"standard": standard, "fixed": fixed}})
+            page.goto((output / "report.html").as_uri())
+            expect(page.locator("html")).to_have_css("font-size", f"{standard}px")
+            sizes.append(code.evaluate("(el) => parseFloat(getComputedStyle(el).fontSize)"))
+        assert sizes[0] >= 14 and sizes[1] > sizes[0]
+
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390
+        for control in (page.get_by_role("searchbox"), page.locator("label[for=search]")):
+            box = control.bounding_box()
+            assert box is not None and 0 <= box["x"] < box["x"] + box["width"] <= 390
+        time = page.locator("#time")
+        expect(time).to_have_text(f"取得時刻: {data['time']}")
+        assert time.evaluate(
+            "(el) => el.scrollWidth <= el.clientWidth && el.clientHeight > parseFloat(getComputedStyle(el).lineHeight)"
+        )
+        assert page.locator(".table-wrap").evaluate("(el) => el.scrollWidth > el.clientWidth")
+        for _ in range(3):
+            page.keyboard.press("Tab")
+        expect(page.get_by_role("searchbox")).to_be_focused()
+        page.keyboard.insert_text("sample")
+        expect(page.get_by_role("cell").first).to_contain_text("sample.txt")
+        expect(page.get_by_role("cell", name="17 B", exact=True)).to_be_visible()
+        page.keyboard.insert_text("-missing")
+        expect(page.locator("#count")).to_have_text("一致するパスなし。検索条件・表示範囲を変更する。")
+        page.keyboard.press("Tab")
+        expect(page.get_by_label("表示範囲")).to_be_focused()
+
+
 def test_search_matches_ascii_path_with_turkish_locale(tmp_path, monkeypatch, browser):
     target = tmp_path / "target"
     target.mkdir()
