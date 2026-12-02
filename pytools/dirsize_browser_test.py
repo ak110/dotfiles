@@ -126,6 +126,55 @@ def test_cli_html_candidate_selection_download_and_search(
     assert calls == [["uv", "cache", "dir", "--no-config"]]
 
 
+def test_cli_html_paging_keeps_keyboard_operation_in_view(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: playwright.sync_api.Browser,
+) -> None:
+    target = tmp_path / ("deeply-nested-" * 5) / "fixture"
+    target.mkdir(parents=True)
+    for index in range(117):
+        (target / f"project-{index:03d}-list.txt").write_bytes(b"x" * (index + 1))
+    dirsize_test.mock_uv(monkeypatch, tmp_path / "outside")
+    output = tmp_path / "report"
+    dirsize_test.run_report(monkeypatch, target, output)
+
+    with browser.new_context(viewport={"width": 320, "height": 840}) as context:
+        page = context.new_page()
+        page.goto((output / "report.html").as_uri())
+        search = page.get_by_role("searchbox", name="パスを検索")
+        scope = page.get_by_label("表示範囲")
+        previous = page.get_by_role("button", name="前のページ")
+        following = page.get_by_role("button", name="次のページ")
+        number = page.locator("#page")
+        rows = page.locator("#rows > tr")
+        expect = playwright.sync_api.expect
+        search.focus()
+        for _ in range(3):
+            page.keyboard.press("Tab")
+            if following.evaluate("button => document.activeElement === button"):
+                break
+        expect(following).to_be_focused()
+        for active, count, label in [(previous, 18, "2 / 2"), (following, 100, "1 / 2")]:
+            page.keyboard.press("Enter")
+            expect(rows).to_have_count(count)
+            expect(number).to_have_text(label)
+            expect(number).to_be_in_viewport(ratio=1)
+            expect(rows.last).to_be_in_viewport()
+            expect(active).to_be_focused()
+            expect(active).to_be_enabled()
+            expect(active).to_be_in_viewport(ratio=1)
+
+        search.focus()
+        page.keyboard.type("project-116")
+        expect(search).to_be_focused()
+        expect(rows).to_have_count(1)
+        expect(number).to_have_text("1 / 1")
+        expect(rows).to_contain_text(["project-116-list.txt"])
+        scope.select_option("directory")
+        expect(rows).to_have_count(0)
+
+
 def test_cli_html_at_narrow_width_with_large_default_text(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
