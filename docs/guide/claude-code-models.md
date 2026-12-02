@@ -141,7 +141,7 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 `write_model` の既定値は `agy:gemini-4-neon/medium` で、設定済みの値があればそちらを使う。
 執筆モデルを使うのは、ユーザーが指定した場合に限る。
 執筆モデルを使ってほしいと通常の言葉で伝えればよく、後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
-設定した候補を使う場合と、[候補を直接指定する場合の本人確認](../../agent-toolkit/skills/delegate/references/model-settings.md#本人指定による上書き)は別の手順である。
+設定した候補を使う場合と、[ユーザーが候補を直接指定する場合](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)は別の手順である。
 
 `atk config engine-order <名前>`は`write_model`を除く7工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
 各`*_model`に定義したモデル名とeffortは保ったまま候補の並び順を入れ替え、新しいエンジン順に含まれていて現在値に無いエンジンがあれば既定値（`MODEL_DEFAULTS`）から補う（`cli_model`と`orchestrate_model`は`agy`を補わない）。
@@ -149,7 +149,7 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 `atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと、工程ごとに今と適用後の候補の並びを見比べて適用できる（変更が入る工程に印が付く）。
 
 普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他のエンジン順を選ぶ。
-`execute`は次のレーンから、`orchestrate`は担当が起動し直した時から効く。
+`execute`は次のレーンから、`orchestrate`は担当が起動し直した時から有効である。
 
 | エンジン順 | execute | orchestrate | cli | chores・chores_fast | review・review_fast |
 | --- | --- | --- | --- | --- | --- |

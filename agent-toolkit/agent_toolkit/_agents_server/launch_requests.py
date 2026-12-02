@@ -453,7 +453,9 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
             reason = f"役割のmodel_typeが{session.model_type}から{current}へ変更された"
         else:
             try:
-                if not await run_file_operation(_role_reply_matches, session, current):
+                if not model_override.user_instruction_was_recorded(session, phase=current) and not await run_file_operation(
+                    _configured_role_contains, session, current
+                ):
                     reason = f"終了した担当のモデルが現行の工程{current}の候補に含まれない"
             except (OSError, ValueError, RuntimeError) as error:
                 reason = f"現行の工程{current}と起動情報を比較できない: {error}"
@@ -469,22 +471,11 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
                 + (
                     "。`write`は今回の執筆をユーザーが指示した場合だけ選ぶ"
                     if current == "write"
-                    else "。今回だけの工程または候補列の上書きは後任起動で根拠を照合する"
+                    else "。今回だけの上書きは、ユーザーが指定した場合にmodel_override=user_instructionを渡す"
                 )
                 + "。後任へ未配送の指示を渡す"
             ),
         )
-
-
-def _role_reply_matches(session: SessionState | SessionResumeState, phase: str) -> bool:
-    try:
-        if _configured_role_contains(session, phase):
-            return True
-    except OSError, ValueError, RuntimeError:
-        if model_override.wi_reply_matches(session, phase):
-            return True
-        raise
-    return model_override.wi_reply_matches(session, phase)
 
 
 def _configured_role_contains(session: SessionState | SessionResumeState, phase: str) -> bool:

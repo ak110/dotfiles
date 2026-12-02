@@ -78,7 +78,8 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 `Agent`ツールのサブエージェントとCodexの組み込み委譲先のスキルの列は観測していないため「未確認」とした。
 
 ユーザーがモデル比較を指示した再検証では、`start`の`model_type`に比較するモデル、`model_override`に`user_instruction`を指定する。
-`model_override_evidence`には`agent-toolkit:delegate/references/model-settings.md`「本人指定による上書き」で定める原文・回答の所在を渡す。
+観測当時は `model_override_evidence` に原文・回答の所在を渡した。
+この入力は現行のユーザー指定には使わない。
 ツールを使わない指示とともに同じ問いを渡す。
 問いは初期コンテキストの文書一覧と、次の各見出しの直後の1文である。
 見出しは`01-agent.md`「QCDと3段判定」、`02-agent-operations.md`「ツール・コマンド運用」、`rules-subagent.md`「確認事項の即時通知」である。
@@ -168,7 +169,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `check-execution` | 変更前に基点を記録する。`agent-basics:check-execution/references/diagnostics.md`と、検証範囲・受入・性能の資料は工程に応じて取得する。 |
 | `explain` | 仕組みの説明と障害診断を分ける。診断は`bugfix`へ渡す。 |
 | `fetch-sources` | Web、X、添付資料に応じて取得経路を選び、委譲の取得失敗も扱う。 |
-| `formal-verification` | 害と検証で減らせるリスクを比べる。作ると決めた後に`agent-basics:formal-verification/references/build-check.md`、運用・統合は`agent-basics:formal-verification/references/maintain-check.md`を読む。 |
+| `formal-verification` | 害と検証によるリスク低減の効果を比べる。作ると決めた後に`agent-basics:formal-verification/references/build-check.md`、運用・統合は`agent-basics:formal-verification/references/maintain-check.md`を読む。 |
 | `harden-from-history` | 反復する失敗と対策の費用を比べ、個別の診断と原因是正は`bugfix`へ渡す。 |
 | `review-standards` | 初回の観点は`agent-basics:review-standards/references/reviewer.md`、実行レビューは`agent-basics:review-standards/references/reviewer-execution.md`、採否は`agent-basics:review-standards/references/reviewee.md`を読む。 |
 | `search` | 先に母集団と手段を定め、不在・件数の判定では結果の完全性を確かめる。 |

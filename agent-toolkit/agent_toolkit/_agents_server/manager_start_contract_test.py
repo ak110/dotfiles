@@ -18,7 +18,6 @@ from agent_toolkit._agents_server import (
     launch_requests,
     manager,
     mcp_tools,
-    model_override,
     record_paths,
     session_errors,
     shared_layout,
@@ -217,8 +216,6 @@ async def test_public_start_keeps_connection_and_mcp_diagnostics(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mcp_diagnostic: str
 ) -> None:
 
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
-
     class DiagnosticBackend(ObservedBackend):
         async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
             session = await super().start(*args, **kwargs)
@@ -235,7 +232,6 @@ async def test_public_start_keeps_connection_and_mcp_diagnostics(
             prompt="処理",
             model_type="claude:test/medium",
             model_override="user_instruction",
-            model_override_evidence="ユーザーが診断対象のモデルを指定した想定",
         )
         assert response["warnings"][:2] == ["接続設定の診断", mcp_diagnostic]
         assert len(response["warnings"]) == 3 and response["warnings"][2]["scope"] == "model-override"
