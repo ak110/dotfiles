@@ -115,10 +115,6 @@ def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple
     return None, None
 
 
-def latest_published(repo: pathlib.Path, *, local_only: bool = False) -> str | None:
-    return latest_publication(repo, local_only=local_only)[0]
-
-
 @functools.lru_cache(maxsize=4)
 def _published_plugin(repo: pathlib.Path, revision: str, development: bool) -> str:
     manifest = json.loads(_git(repo, "show", f"{revision}:{_MANIFEST}"))

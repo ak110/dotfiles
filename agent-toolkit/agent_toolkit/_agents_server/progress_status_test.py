@@ -164,3 +164,39 @@ def test_quiet_lane_distinguishes_live_commands_from_a_stall(tmp_path, monkeypat
     assert report.lanes[0]["command_active"] is worker
     assert [item["kind"] for item in report.attention] == ([] if worker else ["lane_stalled"])
     assert report.sessions == [{"model": "model", "session_id": lane[1], "seconds_since_activity": 1880}]
+
+
+@pytest.mark.parametrize(("branch", "version"), [("develop", "1.2.3.1"), ("master", "1.2.3")])
+def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, capsys, branch, version):
+    repo_id = "github.com/ak110/dotfiles"
+    checkout = git_repository.init_repository(tmp_path / "dotfiles", origin=f"https://{repo_id}.git", initial_branch=branch)
+    _setup_notes(tmp_path)
+    for relative, text in (
+        ("libexec/update_dotfiles.py", ""),
+        ("agent-toolkit/.claude-plugin/plugin.json", '{"version":"1.2.3"}'),
+        ("agent-toolkit/agent_toolkit/__init__.py", ""),
+    ):
+        path = checkout / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    published = git_repository.commit_all(checkout, "publish")
+    git_repository.run_git(checkout, "update-ref", f"refs/remotes/origin/{branch}", published)
+    git_repository.run_git(checkout, "branch", f"--set-upstream-to=origin/{branch}", branch)
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps({repo_id: {"edit": "allow", "path": str(checkout), "process_loop": True}}),
+    )
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    monkeypatch.setenv("AI_AGENT", "1")
+    monkeypatch.setattr(progress_status.versions, "serve_running", lambda *_args: published)
+    monkeypatch.setattr(progress_status.runtime_version, "observe", lambda: (True, "0.0.0/old"))
+
+    with pytest.raises(SystemExit) as result:
+        atk.main(["status", "--target-repo", str(checkout)], home=tmp_path)
+
+    assert result.value.code == 0
+    rows = json.loads(capsys.readouterr().out)["repositories"]
+    observed = {item["service"]: item for item in rows[0]["versions"]}
+    assert observed["atk serve"]["status"] == "match"
+    assert observed["agents_server"]["status"] == "mismatch"
+    assert observed["agents_server"]["published"].partition("/")[0] == version

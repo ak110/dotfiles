@@ -218,7 +218,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
         repository = scope.repository
         if repository.common_dir != checkout / ".git":
             continue
-        published = versions.latest_published(checkout, local_only=True)
+        published, branch = versions.latest_publication(checkout, local_only=True)
         serve_revision = None
         try:
             config = serve_config.resolve_config(read_only=True)
@@ -230,6 +230,7 @@ def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathli
         observed = versions.check_versions(
             checkout,
             published,
+            published_branch=branch,
             serve_revision=serve_revision,
             include_serve=True,
             agents=runtime_version.observe(),
