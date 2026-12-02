@@ -22,6 +22,8 @@
   委譲先であるかの判定（`is_delegated`）は、この印または後述の`AGENT_TOOLKIT_OWNER_SESSION`のいずれかを保持している場合を対象とし、常駐実行の終了保証を最上位セッションに限定する判定などに使用する。
 - `AGENT_TOOLKIT_OWNER_SESSION`: 委譲先が取得または作成した計画バンドルの所有元として記録する、委譲元セッションの識別子。
   `agents_server`が起動した子セッションのみが保持するため、Codex backendの委譲先を含めてメイン向けの入口の起動の案内の追加を省略する判定にも使用する。
+- `AGENT_TOOLKIT_STATUS_HOST_SESSION`: CodexのMCPとCLI backendの委譲先に渡す共有状態の書き込み主体の識別子。
+  実会話IDとの対応は`hosts`索引に保存し、Antigravityの実会話IDは新しい委譲先へ継承しない。
 - `AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND`: `agents_server`がClaude backendおよびCodex backendの委譲先へ渡す起動区分（`delegate`、`explore`、`shell`、`write`）。
   Function hooks moduleは参照しない。
 - `AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT`: Codex backendが開始・再開時に選んだagent-toolkitの資料rootの絶対パス。
@@ -77,3 +79,6 @@ Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロ
 
 会話内パネルのeffort操作は、`$.session.id()`の実会話IDを`process.run`の`CLAUDE_CODE_SESSION_ID`へ渡す。
 `effort_requests.py`の既存の本人・直接親の判定を使い、対象担当のIDを呼び出し元として渡さない。
+
+Antigravity・OpenCodeの委譲先とAntigravityの統括を起動する時は、親の会話環境を除去した後に`AI_AGENT=1`を設定する。
+親のホスト名は継承せず、端末上でもエージェント実行と判断できるようにする。

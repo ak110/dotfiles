@@ -80,7 +80,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         "--lane", help="回収する1本の割当識別子（lane-NNかlane-<先頭WIのID>）。省略すると所有sessionの全登録を回収する。"
     )
     delete_parser.add_argument("--list", action="store_true", help="全sessionの登録と前回結果を読み、削除しない。")
-    delete_parser.add_argument("--repo", type=pathlib.Path, help="登録外資源を調べる対象。回収時は統合先worktreeを指定する。")
+    delete_parser.add_argument(
+        "--repo", type=pathlib.Path, help="登録外資源の照会先。統合先worktreeがなく、登録済みレーンだけを回収する時は省く。"
+    )
     delete_parser.add_argument(
         "--retire-integrated",
         action="store_true",
@@ -203,6 +205,8 @@ def dispatch(args: argparse.Namespace) -> int:
                 for entry in _lane_records.list_resources(session_id)["records"]:
                     record = entry["record"]
                     target = pathlib.Path(record["repo"])
+                    if _lane_records.path_absent(target):
+                        continue
                     if any(caller.is_relative_to(path) for path in _lane_records.worktrees(target)):
                         repo = pathlib.Path(_lane_records.git(caller, "rev-parse", "--show-toplevel"))
                         base = record["base_branch"]

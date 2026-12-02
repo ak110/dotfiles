@@ -540,13 +540,15 @@ _HANDOFF_SESSION: tuple[str | None] | None = None
 def capture_handoff_session() -> None:
     global _HANDOFF_SESSION  # pylint: disable=global-statement
     if _HANDOFF_SESSION is None:
-        _HANDOFF_SESSION = ((shared_roots.resolve_root_session_id(os.environ) or os.environ.get("CODEX_THREAD_ID")),)
+        _HANDOFF_SESSION = (
+            shared_roots.resolve_root_session_id(os.environ) or delegated_session.current_conversation_session_id(os.environ),
+        )
 
 
 def _owner_conversation(launcher_session_id: str | None) -> str | None:
     environment = runtime_environment.environment()
     captured = (
-        shared_roots.resolve_root_session_id(environment) or environment.get("CODEX_THREAD_ID")
+        shared_roots.resolve_root_session_id(environment) or delegated_session.current_conversation_session_id(environment)
         if runtime_environment.current() is not None or _HANDOFF_SESSION is None
         else _HANDOFF_SESSION[0]
     )

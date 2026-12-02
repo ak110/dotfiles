@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from agent_toolkit._atk import config as toolkit_config
-from agent_toolkit._common import mcp_environment
+from agent_toolkit._common import mcp_environment, plugin_environment
 
 from pytools._internal import codex_plugin_manifests as subject
 from pytools._internal.codex_plugin_manifests_test_helpers import _CODEX_HOOK_PREFIX, _basics_plugin_data, _plugin_data
@@ -41,6 +41,12 @@ def test_local_develop_marketplace_uses_commit_count_without_modifying_release_m
         assert version(local / path) == "1.0.0.1"
     assert version(manifest_root / subject.PLUGIN_SOURCE) == "1.2.3"
     assert version(manifest_root / subject.BASICS_PLUGIN_TARGET) == "1.0.0"
+    codex_mcp = json.loads((local / subject.CODEX_PLUGIN_ROOT_TARGET / ".mcp.codex.json").read_text(encoding="utf-8"))
+    assert codex_mcp["mcpServers"]["agents_server"]["args"][:3] == [
+        "run",
+        "--cache-dir",
+        str(plugin_environment.launch_uv_cache()),
+    ]
     assert not subject.sync(manifest_root, for_install=True)
 
     changed = Path("agent-toolkit/marker.txt")
@@ -161,8 +167,7 @@ def test_sync_is_deterministic(manifest_root: Path) -> None:
                 "command": "uv",
                 "args": [
                     "run",
-                    "--cache-dir",
-                    "./.launch-uv-cache",
+                    "--no-cache",
                     "--no-config",
                     "--no-project",
                     "--python",

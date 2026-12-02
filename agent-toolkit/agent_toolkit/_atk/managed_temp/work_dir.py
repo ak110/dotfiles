@@ -9,7 +9,7 @@ import psutil
 
 from agent_toolkit._atk.managed_temp import creation, paths, sweep
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._common import process_identity, session_activity
+from agent_toolkit._common import delegated_session, process_identity, session_activity
 from agent_toolkit._common.next_action import with_next_action
 
 
@@ -29,7 +29,7 @@ def _owner(owner_pid: int | None) -> process_identity.ProcessIdentity:
 
 
 def _mark(directory: pathlib.Path, owner_pid: int | None) -> None:
-    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+    session_id = delegated_session.current_conversation_session_id(os.environ)
     session = creation.find_session_temp(session_id) if session_id else None
     if (
         session is None

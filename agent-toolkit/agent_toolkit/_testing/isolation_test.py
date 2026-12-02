@@ -99,6 +99,7 @@ def test_windows_known_folders_use_isolated_overrides(monkeypatch: pytest.Monkey
 
 def test_commit_hook_context_does_not_escape_nested_test_repository(tmp_path: pathlib.Path) -> None:
     environment = dict(os.environ)
+    environment.pop("PYTEST_ADDOPTS", None)
     names = subprocess.run(
         ["git", "rev-parse", "--local-env-vars"],
         capture_output=True,

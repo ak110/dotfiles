@@ -18,7 +18,7 @@ lazy import psutil
 lazy import yaml
 
 from agent_toolkit._atk import lane_prepare_outputs, managed_temp, run_command
-from agent_toolkit._common import atomic_file, file_lock, state_paths
+from agent_toolkit._common import atomic_file, delegated_session, file_lock, state_paths
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
 from agent_toolkit._git import worktrees as git_worktrees
@@ -49,7 +49,7 @@ def record_errors() -> tuple[type[BaseException], ...]:
 
 
 def current_session_id() -> str | None:
-    for name in (SESSION_ENV, "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+    for name in (SESSION_ENV, *delegated_session.CURRENT_CONVERSATION_ENVS):
         value = os.environ.get(name)
         if value and ID.fullmatch(value):
             return value
@@ -153,13 +153,56 @@ class ResourceState:
         return not (self.worktree_path or self.worktree_registered or self.branch)
 
 
-def resource_state(record: dict[str, typing.Any]) -> ResourceState:
-    repo = pathlib.Path(record["repo"])
+def validate_repository(record: dict[str, typing.Any], repo: pathlib.Path) -> None:
     if common(repo) != record["common_dir"]:
         raise ValueError("repoのGit共通ディレクトリが所有記録と異なる")
+
+
+def path_absent(path: pathlib.Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def cleanup_repository(record: dict[str, typing.Any]) -> pathlib.Path:
+    repo = pathlib.Path(record["repo"])
+    if path_absent(repo):
+        anchor = pathlib.Path(record["common_dir"])
+        try:
+            validate_repository(record, anchor)
+            candidates = git_worktrees.list_worktrees(anchor, timeout=TIMEOUT, strict_locations=True)
+            worktree = pathlib.Path(record["worktree"])
+            for candidate in sorted(candidates, key=lambda item: item.path == worktree):
+                if candidate.bare or not candidate.path.is_dir():
+                    continue
+                lookup = candidate.path.resolve()
+                if (
+                    common(lookup) == record["common_dir"]
+                    and pathlib.Path(git(lookup, "rev-parse", "--show-toplevel")) == lookup
+                ):
+                    return lookup
+        except (OSError, ValueError) as error:
+            raise ValueError(f"統合先 {repo} がなく、同じリポジトリを照会できない: {error}") from error
+        raise ValueError(f"統合先 {repo} がなく、同じリポジトリを照会できる作業ツリーがない")
+    validate_repository(record, repo)
+    return repo
+
+
+def resource_state(record: dict[str, typing.Any], *, lookup: pathlib.Path | None = None) -> ResourceState:
+    origin = pathlib.Path(record["repo"])
+    repo = origin if lookup is None else lookup
+    validate_repository(record, repo)
     worktree = pathlib.Path(record["worktree"])
-    registered = str(worktree) in worktrees(repo)
-    return ResourceState(os.path.lexists(worktree), registered, record["branch"] in branches(repo))
+    if repo == origin:
+        registered = str(worktree) in worktrees(repo)
+        exists = os.path.lexists(worktree)
+    else:
+        trees = git_worktrees.list_worktrees(repo, timeout=TIMEOUT, strict_locations=True)
+        registered = any(entry.path.resolve() == worktree for entry in trees)
+        exists = not path_absent(worktree)
+    return ResourceState(exists, registered, record["branch"] in branches(repo))
 
 
 def branch_is_integrated(record: dict[str, typing.Any], repo: pathlib.Path) -> bool:

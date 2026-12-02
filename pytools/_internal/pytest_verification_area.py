@@ -5,6 +5,7 @@ from collections.abc import Iterable
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.managed_temp import paths, sweep
+from agent_toolkit._common import delegated_session
 
 PREFIX = sweep.PYTEST_WORK_PREFIX
 OPTION = "--basetemp"
@@ -28,7 +29,7 @@ def reserved(path: str) -> bool:
 
 def fixtures(value: str) -> pathlib.Path:
     path = pathlib.Path(value)
-    session_id = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+    session_id = delegated_session.current_conversation_session_id(os.environ)
     session = managed_temp.find_session_temp(session_id) if session_id else None
     parent = path.parent
     if (

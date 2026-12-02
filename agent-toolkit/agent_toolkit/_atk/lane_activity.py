@@ -10,7 +10,14 @@ lazy import psutil
 
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
-from agent_toolkit._common import registry_index, session_launchers, session_layout, session_release, state_paths
+from agent_toolkit._common import (
+    delegated_session,
+    registry_index,
+    session_launchers,
+    session_layout,
+    session_release,
+    state_paths,
+)
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktrees as git_worktrees
@@ -173,7 +180,7 @@ def caller_chain() -> frozenset[str]:
     """
     directory = session_registry.registry_directory()
     chain: set[str] = set()
-    for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+    for name in delegated_session.CURRENT_CONVERSATION_ENVS:
         current = os.environ.get(name)
         while current and _lane_records.ID.fullmatch(current) and current not in chain:
             chain.add(current)

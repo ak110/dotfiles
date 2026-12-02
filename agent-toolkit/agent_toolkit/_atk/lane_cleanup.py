@@ -404,17 +404,23 @@ def _remove_registered_worktree(repo: pathlib.Path, worktree: pathlib.Path, data
 def _protected_worktree(repo: pathlib.Path, worktree: pathlib.Path, common_dir: str) -> bool:
     path = worktree.resolve()
     return (
-        path == _lane_records.main_worktree(repo)
+        path == git_worktrees.list_worktrees(repo, timeout=_lane_records.TIMEOUT)[0].path.resolve()
         or pathlib.Path.cwd().is_relative_to(path)
         or str(path) in lane_retirement.integration_worktrees(common_dir)
     )
 
 
-def _eligibility(record: dict[str, typing.Any], *, wait_release: bool = True, retire_integrated: bool = False) -> _WorktreeData:
+def _eligibility(
+    record: dict[str, typing.Any],
+    repo: pathlib.Path,
+    state: _lane_records.ResourceState,
+    *,
+    wait_release: bool,
+    retire_integrated: bool,
+) -> _WorktreeData:
     data = _WorktreeData()
-    repo = pathlib.Path(record["repo"])
+    origin = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
-    state = _lane_records.resource_state(record)
     if state.absent:
         return data
     if not record.get("ready"):
@@ -422,15 +428,18 @@ def _eligibility(record: dict[str, typing.Any], *, wait_release: bool = True, re
     selected = _lane_records.selection_state(record)["integrated"]
     if not selected and (not retire_integrated or not state.branch):
         return _WorktreeData(["選定の統合状態が未統合"])
+    if repo != origin and record["base_branch"] not in _lane_records.branches(repo):
+        return _WorktreeData(["登録の統合先branchを確認できない"])
     if state.worktree_path:
         activity = _lane_activity.worktree_activity(worktree, wait_release=wait_release)
         if activity:
             return _WorktreeData([activity])
     trees = _lane_records.worktrees(repo)
-    if state.worktree_registered and _protected_worktree(repo, worktree, record["common_dir"]):
+    if state.worktree_registered and (worktree in {origin, repo} or _protected_worktree(repo, worktree, record["common_dir"])):
         return _WorktreeData(["主・呼出元・統合先のworktreeを回収しない"])
     if state.branch and (
-        record["branch"] == "worktree-process-loop" or record["branch"] in lane_retirement.upstream_branches(repo)
+        record["branch"] in {"worktree-process-loop", record["base_branch"]}
+        or record["branch"] in lane_retirement.upstream_branches(repo)
     ):
         return _WorktreeData(["統合先またはupstreamを設定したbranchを回収しない"])
     if state.worktree_registered:
@@ -439,8 +448,11 @@ def _eligibility(record: dict[str, typing.Any], *, wait_release: bool = True, re
         if state.worktree_path:
             if worktree.is_symlink() or worktree.is_junction() or _lane_records.common(worktree) != record["common_dir"]:
                 return _WorktreeData(["worktreeのGit共通ディレクトリが所有記録と異なる"])
-            use_remove_hook = bool(record.get("project_hook") and worktree_hooks.configured(repo, "WorktreeRemove"))
             use_delete_procedure = bool(record["commands"].get("delete") and not record["teardown_done"])
+            if repo != origin and (record.get("project_hook") or use_delete_procedure):
+                procedure = "WorktreeRemove hookの確認" if record.get("project_hook") else "delete手順"
+                return _WorktreeData([f"{procedure}に必要な統合先worktreeがない: {origin}"])
+            use_remove_hook = bool(record.get("project_hook") and worktree_hooks.configured(repo, "WorktreeRemove"))
             has_prepare_outputs = bool(record.get("prepare_outputs") or record["commands"].get("prepare_outputs"))
             data = _registered_worktree_data(
                 record,
@@ -470,6 +482,12 @@ def retained_resource(path: pathlib.Path, error: BaseException) -> dict[str, str
     return retained
 
 
+def _cleanup_state(record: dict[str, typing.Any], repo: pathlib.Path) -> _lane_records.ResourceState:
+    if _lane_records.cleanup_repository(record) != repo:
+        raise ValueError("回収直前にGitの照会先が変わった。同じ回収操作を再実行する")
+    return _lane_records.resource_state(record, lookup=repo)
+
+
 def cleanup_session(
     session_id: str | None, *, only: pathlib.Path | None = None, wait_release: bool = True, retire_integrated: bool = False
 ) -> dict[str, typing.Any]:
@@ -494,18 +512,19 @@ def cleanup_session(
                 record = json.loads(path.read_text(encoding="utf-8"))
                 if record["session_id"] != session_id or path.stem != record["lane"]:
                     raise ValueError("登録の所有sessionまたはlaneが異なる")
-                state = _lane_records.resource_state(record)
+                repo = _lane_records.cleanup_repository(record)
+                state = _lane_records.resource_state(record, lookup=repo)
                 if _lane_records.recovered(record) and not state.absent:
                     result["recovered"].append({"record_path": str(path), **record["recovery"]})
                     continue
                 held = record.get("selection")
-                reason = _eligibility(record, wait_release=wait_release, retire_integrated=retire_integrated).reason
+                data = _eligibility(record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated)
                 if record.get("selection") != held:
                     _lane_records.save(path, record)
-                if reason:
+                if reason := data.reason:
                     result["retained"].append({"record_path": str(path), "reason": reason})
                 else:
-                    if not state.worktree_path:
+                    if not state.worktree_path and (repo == pathlib.Path(record["repo"]) or state.absent):
                         integration = record.get("integration")
                         recovery = record.get("recovery")
                         last_head = (
@@ -525,7 +544,7 @@ def cleanup_session(
                             }
                         )
                     if retire_integrated and state.branch and not _lane_records.selection_state(record)["integrated"]:
-                        proof = lane_retirement.prove(record, pathlib.Path(record["repo"]))
+                        proof = lane_retirement.prove(record, repo)
                         result.setdefault("retirement_inputs", []).append(
                             {
                                 "record_path": str(path),
@@ -547,20 +566,30 @@ def cleanup_session(
         _lane_records.save(result_index, {"session_id": session_id, "result_path": str(result_path)})
         for path, record in records:
             try:
-                data = _eligibility(record, wait_release=wait_release, retire_integrated=retire_integrated)
+                repo = _lane_records.cleanup_repository(record)
+                state = _lane_records.resource_state(record, lookup=repo)
+                if (
+                    not state.absent
+                    and repo != pathlib.Path(record["repo"])
+                    and any(entry["lane"] == record["lane"] for entry in result["missing"])
+                ):
+                    raise ValueError("回収直前にレーンの実体が見つかった。同じ回収操作を再実行する")
+                data = _eligibility(record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated)
                 if reason := data.reason:
                     raise ValueError(reason)
-                state = _lane_records.resource_state(record)
+                if _cleanup_state(record, repo) != state:
+                    raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
                 if not record["teardown_done"] and state.worktree_path:
                     _lane_records.procedure(record, "delete")
                     record["teardown_done"] = True
                     _lane_records.save(path, record)
                     if record["commands"].get("delete"):
-                        data = _eligibility(record, wait_release=wait_release, retire_integrated=retire_integrated)
+                        state = _cleanup_state(record, repo)
+                        data = _eligibility(record, repo, state, wait_release=wait_release, retire_integrated=retire_integrated)
                         if reason := data.reason:
                             raise ValueError(reason)
-                repo = pathlib.Path(record["repo"])
-                state = _lane_records.resource_state(record)
+                if _cleanup_state(record, repo) != state:
+                    raise ValueError("回収直前にレーン資源が変わった。同じ回収操作を再実行する")
                 if (
                     state.worktree_registered
                     and record.get("project_hook")
@@ -574,7 +603,7 @@ def cleanup_session(
                         record["procedure_timeout"],
                         diagnostics_directory=_lane_records.hook_diagnostics(record, "WorktreeRemove"),
                     )
-                    remaining = _lane_records.resource_state(record)
+                    remaining = _lane_records.resource_state(record, lookup=repo)
                     if remaining.worktree_path or remaining.worktree_registered:
                         raise ValueError("WorktreeRemove hookの後にworktreeが残っている。hookを直して同じ回収操作を再実行する")
                 elif state.worktree_registered:
@@ -582,7 +611,9 @@ def cleanup_session(
                         _remove_registered_worktree(repo, pathlib.Path(record["worktree"]), data)
                     else:
                         _lane_records.git(repo, "worktree", "remove", "--force", record["worktree"])
-                if _lane_records.resource_state(record).branch:
+                if _cleanup_state(record, repo).branch:
+                    if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
+                        raise ValueError("登録の統合先branchを確認できない")
                     if retire_integrated and not _lane_records.selection_state(record)["integrated"]:
                         lane_retirement.prove(record, repo)
                     else:
@@ -600,6 +631,7 @@ def cleanup_session(
                 result["removed"].append(record["lane"])
             except (OSError, ValueError, KeyError, subprocess.SubprocessError, managed_temp.ManagedTempError) as error:
                 result["retained"].append(retained_resource(path, error))
+                result["missing"] = [entry for entry in result["missing"] if entry["lane"] != record["lane"]]
             result["pending"].remove(record["lane"])
             _lane_records.save(result_path, result)
         for retained in result["retained"]:

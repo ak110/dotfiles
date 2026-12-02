@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._atk import config as toolkit_config
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST, projection_manifest
-from agent_toolkit._common import mcp_environment, next_action
+from agent_toolkit._common import mcp_environment, next_action, plugin_environment
 
 from pytools._internal import common
 
@@ -45,12 +45,8 @@ SHARED_MCP_SERVER_NAMES = frozenset({"agents_server"})
 LAUNCH_UV_CACHE = ".launch-uv-cache"
 
 
-def _uv_launch_args(root: str) -> tuple[str, ...]:
-    """配布rootの専用キャッシュを使う外側のuvの引数を返す。
-
-    理由は`plugin_environment.launch_uv_arguments`に従う。pyfltr: allow-comment
-    """
-    return ("run", "--cache-dir", f"{root}/{LAUNCH_UV_CACHE}", "--no-config", "--no-project", "--python", "3.15", "python")
+def _codex_mcp_launch_args(cache: Path | None) -> list[str]:
+    return [*plugin_environment.launch_uv_arguments(cache)[1:], "scripts/launch.py", "agent_toolkit/agents_server_mcp.py"]
 
 
 # hookの起動自体の失敗（uvやPythonの起動失敗、スクリプト不在）は終了コード2で終わることがあり、
@@ -70,7 +66,8 @@ def _hook_command(name: str, *, persist_environment: bool = False) -> str:
 
 def _codex_hook_command(name: str) -> str:
     return (
-        f'cd / && uv run --cache-dir "${{PLUGIN_ROOT}}/{LAUNCH_UV_CACHE}" --no-config --no-project --python 3.15 python '
+        'cd / && uv run --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/launch-uv-cache" '
+        "--no-config --no-project --python 3.15 python "
         f'"${{PLUGIN_ROOT}}/scripts/launch.py" agent_toolkit/hook.py {name}{HOOK_FAILURE_SUFFIX}'
     )
 
@@ -298,11 +295,12 @@ def _codex_mcp(source: dict[str, Any]) -> dict[str, Any]:
     agents_server = servers.get("agents_server")
     if agents_server is not None:
         agents_server.clear()
+        # 配布元ではユーザーのキャッシュの絶対パスが未確定。直接導入でも配布物の中には作らない。  # pyfltr: allow-comment
         agents_server.update(
             {
                 "type": "stdio",
                 "command": "uv",
-                "args": [*_uv_launch_args("."), "scripts/launch.py", "agent_toolkit/agents_server_mcp.py"],
+                "args": _codex_mcp_launch_args(None),
                 "cwd": "./",
             }
         )
@@ -443,7 +441,11 @@ def _differences(expected: dict[Path, str], existing: dict[Path, str]) -> tuple[
 
 
 def _codex_root_outputs(
-    root: Path, generated: dict[Path, str], *, files: dict[Path, tuple[bytes, int]] | None = None
+    root: Path,
+    generated: dict[Path, str],
+    *,
+    files: dict[Path, tuple[bytes, int]] | None = None,
+    launch_cache: Path | None = None,
 ) -> dict[Path, tuple[bytes, int]]:
     """`agent-toolkit-codex/`へ通常ファイルとして投影する内容とmodeを返す。"""
     if files is None:
@@ -452,6 +454,13 @@ def _codex_root_outputs(
     hooks = HOOKS_TARGET.relative_to("agent-toolkit")
     if hooks in outputs:
         outputs[hooks] = (_local_codex_hook_manifest(generated[HOOKS_TARGET]).encode(), outputs[hooks][1])
+    mcp_path = MCP_CODEX_TARGET.relative_to("agent-toolkit")
+    if launch_cache is not None and mcp_path in outputs:
+        content, mode = outputs[mcp_path]
+        config = json.loads(content)
+        if "agents_server" in config["mcpServers"]:
+            config["mcpServers"]["agents_server"]["args"] = _codex_mcp_launch_args(launch_cache)
+        outputs[mcp_path] = ((json.dumps(config, ensure_ascii=False, indent=2) + "\n").encode(), mode)
     outputs[Path("GENERATED.md")] = (CODEX_ROOT_NOTICE.encode(), 0o644)
     outputs[PROJECTION_MANIFEST] = projection_manifest(CODEX_PLUGIN_ROOT_TARGET.name, outputs)
     return outputs
@@ -526,7 +535,9 @@ def _local_marketplace_outputs(root: Path, generated: dict[Path, str]) -> dict[P
     result.update(
         {
             CODEX_PLUGIN_ROOT_TARGET / path: item
-            for path, item in _codex_root_outputs(root, generated, files=toolkit_files).items()
+            for path, item in _codex_root_outputs(
+                root, generated, files=toolkit_files, launch_cache=plugin_environment.launch_uv_cache()
+            ).items()
         }
     )
     return result

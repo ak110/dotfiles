@@ -42,6 +42,7 @@ class TestDefaultSteps:
         "Claude Code plugin のインストール": {"Claude Code CLI の導入と更新", "Codex plugin snapshot の生成"},
         "Claude Code plugin cache の旧版削除": {"Claude Code plugin のインストール"},
         "agents_serverのuv環境ウォームアップ": {
+            "Antigravity plugin の生成と登録",
             "Claude Code plugin のインストール",
             "Codex plugin のインストール",
             "agent-toolkit 状態ディレクトリのACL修復 (Windows)",

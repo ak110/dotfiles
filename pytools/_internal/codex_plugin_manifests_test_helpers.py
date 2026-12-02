@@ -24,7 +24,8 @@ _CODEX_PLUGIN_VALIDATOR = _CODEX_HOME / "skills/.system/plugin-creator/scripts/v
 _CODEX_PLUGIN_VALIDATOR_AVAILABLE = shutil.which("codex") is not None and _CODEX_PLUGIN_VALIDATOR.is_file()
 
 _CODEX_HOOK_PREFIX = (
-    'cd / && uv run --cache-dir "${PLUGIN_ROOT}/.launch-uv-cache" --no-config --no-project --python 3.15 python '
+    'cd / && uv run --cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/agent-toolkit/launch-uv-cache" '
+    "--no-config --no-project --python 3.15 python "
     '"${PLUGIN_ROOT}/scripts/launch.py" agent_toolkit/hook.py '
 )
 

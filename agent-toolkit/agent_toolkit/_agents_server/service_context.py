@@ -32,7 +32,14 @@ from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.mcp_tools import _manager_lifespan
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_projection import ProjectionHub, ServiceStatusWriter
-from agent_toolkit._common import effort_requests, process_identity, runtime_environment, session_registry, session_release
+from agent_toolkit._common import (
+    delegated_session,
+    effort_requests,
+    process_identity,
+    runtime_environment,
+    session_registry,
+    session_release,
+)
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
@@ -579,9 +586,10 @@ class ServiceManagers:
         if identifier_override is not None:
             identifier = identifier_override
         if identifier is None:
-            identifier = (
-                env.get("CODEX_THREAD_ID") or env.get("CLAUDE_CODE_SESSION_ID") or env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
-            )
+            identifier = delegated_session.current_conversation_session_id(env)
+            writer = env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
+            if not identifier or (writer and not native_codex and not env.get("CLAUDE_CODE_SESSION_ID")):
+                identifier = writer
         if identifier and not shared_roots.valid_session_id(identifier):
             raise ActionableError("MCP接続の会話IDが不正", next_action="接続元の会話識別子を確認して再接続する")
         return identifier, env, native_codex
@@ -606,7 +614,12 @@ class ServiceManagers:
             env["CODEX_THREAD_ID"] = identifier
             identity = shared_roots.StatusFileIdentity(identifier, "root.json", None)
         else:
-            identity = shared_roots.resolve_status_file_identity(env) or shared_roots.create_process_root_identity()
+            writer = env.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
+            identity_env = env
+            if writer and writer == identifier:
+                # agyの実会話IDは通知の送信元に使うため保持する。  # pyfltr: allow-comment
+                identity_env = {key: value for key, value in env.items() if key != "ANTIGRAVITY_CONVERSATION_ID"}
+            identity = shared_roots.resolve_status_file_identity(identity_env) or shared_roots.create_process_root_identity()
         sessions: dict[str, state.SessionState] = {}
         writer = (
             status_file.StatusFileWriter(sessions, identity)
