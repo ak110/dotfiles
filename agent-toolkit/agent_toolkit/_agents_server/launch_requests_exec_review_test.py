@@ -285,6 +285,23 @@ async def test_exec_review_condition_table_preflight(
         sender.assert_not_awaited()
 
 
+def _review_start_inputs(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, rows: list[str]
+) -> tuple[dict[str, str], AsyncMock]:
+    contract = tmp_path / "contract.md"
+    contract.write_text("\n".join(rows), encoding="utf-8")
+    params = {
+        "レビュー基準": "WI",
+        "WI記録": name,
+        "開始時のHEAD": "abc1234",
+        "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
+        "review_contract": str(contract),
+    }
+    sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
+    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    return params, sender
+
+
 @pytest.mark.parametrize("form", ["ordered", "bullet", "paragraph"])
 @pytest.mark.parametrize("coverage", ["whole-section", "partial", "wrong-wi", "number-prefix", "complete", "reason"])
 @pytest.mark.asyncio
@@ -325,17 +342,7 @@ async def test_exec_review_reflection_item_coverage_preflight(tmp_path, monkeypa
                     content = "背景であり完成判定に使わない。"
             rows.append(f"| {row_name} | {number + 1} | {kind} | {content} | {source} |")
     rows.append(f"| {name} | 1 | 補足条件 | 条件 | 完成条件1 |")
-    contract = tmp_path / "contract.md"
-    contract.write_text("\n".join(rows), encoding="utf-8")
-    params = {
-        "レビュー基準": "WI",
-        "WI記録": name,
-        "開始時のHEAD": "abc1234",
-        "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
-        "review_contract": str(contract),
-    }
-    sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
-    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    params, sender = _review_start_inputs(tmp_path, monkeypatch, name, rows)
     if coverage in {"complete", "reason"}:
         response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
         assert response["session_id"] == "review"
@@ -476,3 +483,49 @@ async def test_exec_review_basis_preflight_accepts_contract_inputs(
     response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=extra)
     assert response["session_id"] == "review"
     sender.assert_awaited_once()
+
+
+@pytest.mark.parametrize("source_form", ["bare", "qualified", "wrong-number", "wrong-wi", "duplicate", "prose"])
+@pytest.mark.asyncio
+async def test_exec_review_quote_sources_preflight(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source_form: str
+) -> None:
+    notes = tmp_path / "notes"
+    directory = notes / "2026" / "10"
+    directory.mkdir(parents=True)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    name = _WI_FIRST
+    quotes = [f"原文{number}。" for number in range(1, 12)]
+    quote_section = "\n\n".join(f"> {quote}" for quote in quotes)
+    (directory / name).write_text(
+        "---\ntype: awi\nsource: process-wi\nstate: inbox\ntarget_repo: github.com/ak110/dotfiles\n---\n\n"
+        f"# 要求\n\n## 反映内容と反映先\n\n- 条件を満たす。\n\n## ユーザー指摘の逐語引用\n\n{quote_section}\n",
+        encoding="utf-8",
+    )
+    rows = [
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |",
+        "| --- | --- | --- | --- | --- |",
+        f"| {name} | 反映1 | 主要完成状態 | 条件を満たす。 | 反映内容1 |",
+    ]
+    for number, quote in enumerate(quotes, 1):
+        source = f"引用{number}"
+        if source_form == "qualified":
+            source = f"{name} {source}"
+        elif number == 1:
+            source = {
+                "wrong-number": f"{name} 引用11",
+                "wrong-wi": f"{_WI_SECOND} 引用1",
+                "prose": f"参照: {name} 引用1",
+            }.get(source_form, source)
+        rows.append(f"| {name} | 引用{number} | 原文照合 | {quote} | {source} |")
+    if source_form == "duplicate":
+        rows.append(f"| {name} | 別の条件 | 原文照合 | {quotes[0]} | {name} 引用1 |")
+    params, sender = _review_start_inputs(tmp_path, monkeypatch, name, rows)
+    if source_form in {"bare", "qualified"}:
+        response = await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+        assert response["session_id"] == "review"
+        sender.assert_awaited_once()
+    else:
+        with pytest.raises(ActionableError, match="引用1 に対応する原文照合行が無いか重複"):
+            await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
+        sender.assert_not_awaited()

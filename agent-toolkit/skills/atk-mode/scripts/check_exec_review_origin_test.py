@@ -107,7 +107,7 @@ def test_review_condition_binding(
         "| --- | --- | --- | --- | --- |\n"
         f"| {name} | 反映1 | 主要完成状態 | {phrase} | 反映内容1 |\n"
         f"| {name} | 1 | 補足条件 | {phrase} | 完成条件1 |\n"
-        f"| {name} | 引用1 | 原文照合 | {phrase} | 引用1 |\n",
+        f"| {name} | 引用1 | 原文照合 | {phrase} | {name} 引用1 |\n",
         encoding="utf-8",
     )
     report_dir = tmp_path / "review"
