@@ -394,7 +394,7 @@ _install_codex_plugin() {
     if [ "$plugin_name" = "agent-toolkit" ]; then
         local installed_root hook_configuration
         installed_root=$(cd "$CODEX_PLUGIN_CACHE_ROOT/$expected_version" && pwd -P) || return 1
-        hook_configuration=$(cd / && uv run --cache-dir "$installed_root/.launch-uv-cache" --no-config --no-project --python 3.15 python "$installed_root/scripts/launch.py" --prepare-if-missing scripts/install_git_hooks.py) || return 1
+        hook_configuration=$(cd / && uv run --no-cache --no-config --no-project --python 3.15 python "$installed_root/scripts/launch.py" --prepare-if-missing scripts/install_git_hooks.py) || return 1
         if [ "$hook_configuration" = "changed" ]; then CODEX_PLUGIN_UPDATED=1; fi
     fi
     echo "Codex側の$plugin_name プラグインを設定しました。"
@@ -435,12 +435,12 @@ _warm_agents_server_path() {
         return 0
     fi
     project_root="$(dirname "$(dirname "$script_path")")"
-    if ! uv run --cache-dir "$project_root/.launch-uv-cache" --no-config --no-project --python 3.15 python "$project_root/scripts/launch.py" --prepare "$script_path" </dev/null >/dev/null; then
+    if ! uv run --no-cache --no-config --no-project --python 3.15 python "$project_root/scripts/launch.py" --prepare "$script_path" </dev/null >/dev/null; then
         echo "agents_serverのuv環境ウォームアップに失敗しました: $script_path" >&2
         echo "次の操作: install-claude.shを再実行してください。" >&2
         return 0
     fi
-    if ! uv run --cache-dir "$project_root/.launch-uv-cache" --no-config --no-project --python 3.15 python "$project_root/scripts/launch.py" "$script_path" --check-dependencies </dev/null >/dev/null; then
+    if ! uv run --no-cache --no-config --no-project --python 3.15 python "$project_root/scripts/launch.py" "$script_path" --check-dependencies </dev/null >/dev/null; then
         echo "agents_serverの依存検査に失敗しました: $script_path" >&2
         echo "次の操作: install-claude.shを再実行してください。" >&2
     fi

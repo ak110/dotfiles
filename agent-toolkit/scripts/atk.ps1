@@ -23,6 +23,13 @@ runpy.run_path(launch, run_name='__main__')
 '@
 $argumentsFile = [IO.Path]::GetTempFileName()
 try {
+    $launcher = Join-Path $env:USERPROFILE '.local/bin/atk-launcher.exe'
+    if (Test-Path -LiteralPath $launcher -PathType Leaf) {
+        $launchArguments = @('--prepare-if-missing', $scriptPath) + $arguments
+        [IO.File]::WriteAllText($argumentsFile, (ConvertTo-Json -Compress -InputObject ([string[]]$launchArguments)))
+        & $launcher $root --argv-json $argumentsFile
+        exit $LASTEXITCODE
+    }
     [IO.File]::WriteAllText($argumentsFile, (ConvertTo-Json -Compress -InputObject ([string[]]$arguments)))
     uv.exe run --cache-dir $cache --no-config --no-project --python 3.15 python -P -c $bootstrap $launch $scriptPath $argumentsFile
     exit $LASTEXITCODE

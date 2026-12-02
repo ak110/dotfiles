@@ -88,7 +88,7 @@ import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-positio
 import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
 import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
 import update_dotfiles_stages  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit._common import dotfiles_mode, process_tree  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._common import dotfiles_mode, plugin_environment, process_tree  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_process import run_git_pull  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_runtime import child_env  # noqa: E402  # pylint: disable=wrong-import-position
 
@@ -227,14 +227,12 @@ def _prepare_agent_toolkit_environment(total: int, *, timeout: float | None = No
         update_dotfiles_runtime.logger.info("%s: minimalのため省略（agent-toolkitを導入しない）", title)
         return
     plugin_root = update_dotfiles_runtime.DOTFILES_ROOT / "agent-toolkit"
-    launcher = plugin_root / "scripts" / "launch.py"
-    cache = plugin_root / ".launch-uv-cache"
-    argv = ["uv", "run", "--cache-dir", str(cache), "--no-config", "--no-project", "--python", "3.15", "python", str(launcher)]
+    argv = plugin_environment.launch_tool_command(plugin_root, "--prepare", "agent_toolkit/atk.py")
     returncode, _ = _run_step(
         1,
         total,
         title,
-        [*argv, "--prepare", "agent_toolkit/atk.py"],
+        argv,
         capture=True,
         show_heading=False,
         timeout=timeout,
@@ -243,9 +241,7 @@ def _prepare_agent_toolkit_environment(total: int, *, timeout: float | None = No
         update_dotfiles_runtime.continue_after_failure(
             title,
             "後段のpost-applyのウォームアップが同じ準備を再試行する。続けて失敗する場合は"
-            f'`uv run --cache-dir "{cache}" --no-config --no-project --python 3.15 python '
-            f'"{launcher}" --prepare agent_toolkit/atk.py`'
-            "を実行して診断を確かめてください。",
+            "`update-dotfiles`を再実行してウォームアップの診断を確かめてください。",
             update_dotfiles_runtime.last_stderr_tail,
         )
 

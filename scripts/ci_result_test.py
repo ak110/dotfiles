@@ -61,8 +61,8 @@ def _workflow_job_names() -> set[str]:
                 assert owner_values is not None, values
                 values = json.loads(owner_values[1])
             names.update(formatted[1].format(value) for value in values)
-        elif job_id == "statusline-build":
-            names.update(f"statusline-build ({entry['os']})" for entry in job["strategy"]["matrix"]["include"])
+        elif job_id in {"statusline-build", "atk-launcher-build"}:
+            names.update(name.replace("${{ matrix.os }}", entry["os"]) for entry in job["strategy"]["matrix"]["include"])
         else:
             names.add(name)
     return names
@@ -85,6 +85,9 @@ def _workflow_job_names() -> set[str]:
         "browser-second-step-skipped",
         "missing-pylint-cross-module",
         "failed-pylint-cross-module",
+        "missing-atk-launcher-build",
+        "failed-atk-launcher-build",
+        "skipped-atk-launcher-build",
     ],
 )
 def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evidence: str) -> None:
@@ -139,6 +142,12 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         jobs.remove(next(job for job in jobs if job["name"] == "pylint (3.15) (cross-module)"))
     elif evidence == "failed-pylint-cross-module":
         next(job for job in jobs if job["name"] == "pylint (3.15) (cross-module)")["conclusion"] = "failure"
+    elif evidence.endswith("-atk-launcher-build"):
+        build = next(job for job in jobs if job["name"] == "atk-launcher-build (windows-latest)")
+        if evidence == "missing-atk-launcher-build":
+            jobs.remove(build)
+        else:
+            build["conclusion"] = "failure" if evidence == "failed-atk-launcher-build" else "skipped"
 
     def pages(path: str, key: str) -> list[dict[str, Any]]:
         if key == "workflow_runs":

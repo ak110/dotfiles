@@ -18,6 +18,8 @@ _DEVELOP_CHECKS = frozenset(
         "browser-e2e",
         *_BROWSER_SHARDS,
         "rust-lint",
+        "atk-launcher-build (ubuntu-latest)",
+        "atk-launcher-build (windows-latest)",
         "statusline-version",
         "plugin-version",
         "python-lint-other (3.15)",

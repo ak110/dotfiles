@@ -348,6 +348,12 @@ def launch_uv_cache() -> Path:
     return Path(platformdirs.user_cache_dir("agent-toolkit", appauthor=False)) / "launch-uv-cache"
 
 
+def native_launcher() -> Path | None:
+    name = "atk-launcher.exe" if os.name == "nt" else "atk-launcher"
+    path = Path.home() / ".local" / "bin" / name
+    return path if path.is_file() and os.access(path, os.X_OK) else None
+
+
 def launch_uv_arguments(cache: Path | None) -> list[str]:
     """Codexが照合する配布物に書き込まず、通常のuvキャッシュの整理ともロックを分ける。 pyfltr: allow-comment"""
     return [
@@ -367,8 +373,14 @@ def launch_command(root: Path, target: Path) -> list[str]:
 
     配布rootをuvのprojectに指定するとそこへ仮想環境が作成されるため、案内文もlaunch.pyを使う。
     """
+    return launch_tool_command(root, str(target))
+
+
+def launch_tool_command(root: Path, *arguments: str) -> list[str]:
     resolved = root.resolve()
-    return [*launch_uv_arguments(launch_uv_cache()), str(resolved / "scripts" / "launch.py"), str(target)]
+    if (launcher := native_launcher()) is not None:
+        return [str(launcher), str(resolved), *arguments]
+    return [*launch_uv_arguments(launch_uv_cache()), str(resolved / "scripts" / "launch.py"), *arguments]
 
 
 def cli_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str]:
