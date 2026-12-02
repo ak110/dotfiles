@@ -25,7 +25,7 @@ lazy import httpx
 lazy import yaml
 
 from pytools._internal.cli import enable_completion, setup_logging
-from pytools._internal.common import format_cli_error
+from pytools._internal.common import format_cli_error, process_scope
 from pytools._internal.release_publications import PublicationLookupError, PublicationReader, stable_release_tag
 
 logger = logging.getLogger(__name__)
@@ -150,17 +150,23 @@ def _resolve_release_target(branch: str) -> _ReleaseTarget:
     return _ReleaseTarget(host, repository, branch, sha)
 
 
+def _run_release_command(args: list[str], *, timeout: float, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+    with process_scope(
+        args,
+        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ) as process:
+        stdout, stderr = process.communicate(input_text, timeout=timeout)
+        return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+
+
 def _read_release_history(*args: str) -> str:
     try:
-        result = subprocess.run(
-            ["git", *args],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-            timeout=30,
-        )
+        result = _run_release_command(["git", *args], timeout=30)
     except (subprocess.SubprocessError, OSError) as error:
         raise _ReleaserError(f"履歴を確認できません: {error}") from error
     if result.returncode != 0:
@@ -651,7 +657,7 @@ def _dispatch_release_workflow(target: _ReleaseTarget, bump: str) -> int:
     # 応答を失った場合もサーバー側では起動済みかもしれないため、POSTは再送しない。  pyfltr: allow-comment
     guidance = f"gh run list --repo={target.gh_repo} --workflow=release.yamlで確認し、確認前に再dispatchしないでください。"
     try:
-        result = subprocess.run(
+        result = _run_release_command(
             [
                 "gh",
                 "api",
@@ -665,18 +671,13 @@ def _dispatch_release_workflow(target: _ReleaseTarget, bump: str) -> int:
                 "--input",
                 "-",
             ],
-            input=json.dumps(
+            input_text=json.dumps(
                 {
                     "ref": target.branch,
                     "inputs": {"bump": bump, "expected_sha": target.sha},
                     "return_run_details": True,
                 }
             ),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
             timeout=_GH_READ_TIMEOUT_SEC,
         )
     except subprocess.TimeoutExpired as e:

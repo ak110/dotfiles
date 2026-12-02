@@ -103,6 +103,11 @@ def test_uwi_creation_answer_and_pretooluse(
     )
     if legacy:
         message = f"`Bash`で`printf ok`を`{work}`から実行する今回の操作を許可するか。"
+    message += (
+        "\n\n## 判断材料\n\n"
+        "ユーザーにしか決められない点: この操作を許可するか。\n"
+        "エージェントが代われない理由: 実行主体は自分の操作を承認できない。"
+    )
     filename = add.add_entries(
         notes,
         messages=[message],

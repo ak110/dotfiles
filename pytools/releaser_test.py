@@ -748,12 +748,13 @@ class TestWatchRun:
 
 
 def test_dispatch_binds_repo_ref_commit_and_response_run() -> None:
-    with patch("pytools.releaser.subprocess.run", return_value=_completed_process(stdout='{"workflow_run_id": 37}')) as run:
+    response = _completed_process(stdout='{"workflow_run_id": 37}')
+    with patch("pytools.releaser._run_release_command", return_value=response) as run:
         assert _dispatch_release_workflow(_TARGET, "PATCH") == 37
     argv = run.call_args.args[0]
     assert "/repos/octo/project/actions/workflows/release.yaml/dispatches" in argv
     assert argv[argv.index("--hostname") + 1] == "github.com"
-    assert json.loads(run.call_args.kwargs["input"]) == {
+    assert json.loads(run.call_args.kwargs["input_text"]) == {
         "ref": "master",
         "inputs": {"bump": "PATCH", "expected_sha": _SHA},
         "return_run_details": True,
@@ -763,8 +764,17 @@ def test_dispatch_binds_repo_ref_commit_and_response_run() -> None:
 @pytest.mark.parametrize("response", ["", "{}", '{"workflow_run_id": true}', '{"workflow_run_id": 0}'])
 def test_dispatch_does_not_fall_back_or_retry_without_run_id(response: str) -> None:
     with (
-        patch("pytools.releaser.subprocess.run", return_value=_completed_process(stdout=response)) as run,
+        patch("pytools.releaser._run_release_command", return_value=_completed_process(stdout=response)) as run,
         pytest.raises(_ReleaserError, match="確認前に再dispatchしない"),
+    ):
+        _dispatch_release_workflow(_TARGET, "PATCH")
+    run.assert_called_once()
+
+
+def test_dispatch_does_not_retry_after_timeout() -> None:
+    with (
+        patch("pytools.releaser._run_release_command", side_effect=subprocess.TimeoutExpired("gh api", 30)) as run,
+        pytest.raises(_ReleaserError, match="時間切れ.*確認前に再dispatchしない"),
     ):
         _dispatch_release_workflow(_TARGET, "PATCH")
     run.assert_called_once()
