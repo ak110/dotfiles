@@ -4,7 +4,7 @@ import json
 import pathlib
 from collections import Counter
 
-from agent_toolkit._common import atomic_file, markdown_headings, session_review
+from agent_toolkit._common import atomic_file, markdown_headings, review_batch_observation, session_review
 
 
 def _analysis_ids(targets: list[session_review.PendingGeneration]) -> list[str]:
@@ -57,8 +57,7 @@ def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
                 "",
                 "## 横断の集計",
                 "",
-                "- 採否集計: 未着手",
-                "- 2回目の合格率: 未着手",
+                *(f"- {label}: 未着手" for label in review_batch_observation.AGGREGATES.values()),
                 "- hookの所要: 未着手",
                 "- CI履歴: 未着手",
                 "",

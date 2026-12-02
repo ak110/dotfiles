@@ -7,7 +7,7 @@ import pathlib
 lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
-lazy from agent_toolkit._common import automated_prompt, runtime_inserted, session_state
+lazy from agent_toolkit._common import automated_prompt, review_batch_observation, runtime_inserted, session_state
 lazy from agent_toolkit._common.transcript import queued_prompt_text
 lazy from agent_toolkit._hooks import agent_id, agents_server_observations, plugin_resources
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
@@ -26,7 +26,7 @@ TARGET_ENTRY_WORKS = ("add-awi-by-user", "implement", "process-user-comments", "
 
 
 def completion_playbook_path() -> pathlib.Path:
-    return plugin_resources.skill_document_path("report-to-user/SKILL.md")
+    return plugin_resources.skill_document_path(review_batch_observation.REPORT_PLAYBOOK)
 
 
 def termination_evidence_reference() -> str:

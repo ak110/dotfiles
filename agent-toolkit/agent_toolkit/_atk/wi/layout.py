@@ -1,5 +1,5 @@
 import pathlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
@@ -10,8 +10,10 @@ from agent_toolkit._common.wi_layout import entry_path
 __all__ = ["entry_path", "entry_state_from_metadata", "entry_state_of", "iter_entry_paths", "unique_dated_entry_path"]
 
 
-def iter_entry_paths(private_notes: pathlib.Path) -> Iterator[pathlib.Path]:
-    yield from _wi_layout.iter_entry_paths(private_notes, legacy_states=WI_STATES)
+def iter_entry_paths(
+    private_notes: pathlib.Path, *, on_error: Callable[[OSError], None] | None = None
+) -> Iterator[pathlib.Path]:
+    yield from _wi_layout.iter_entry_paths(private_notes, legacy_states=WI_STATES, on_error=on_error)
 
 
 def unique_dated_entry_path(private_notes: pathlib.Path, filename: str) -> pathlib.Path | None:

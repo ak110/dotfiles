@@ -3,6 +3,7 @@
 # pylint: disable=protected-access,subprocess-run-check
 
 import pathlib
+from collections.abc import Iterator
 
 import pytest
 
@@ -58,6 +59,7 @@ def test_run_report_sync_ignores_later_answer_and_state(tmp_path: pathlib.Path, 
     assert add_module.has_synced_run_report(notes, run_id="run-1", scope="my-skill")
     missing = add_module.check_run_report_sync(notes, run_id="run-2", scope="my-skill")
     assert missing is not None and missing.reason == "報告用UWIが無い"
+    assert missing.confirmed_unsynced
     assert missing.detail["candidates"] == [
         {
             "file": report.name,
@@ -80,7 +82,42 @@ def _gap_reason(notes: pathlib.Path) -> str | None:
     """同期を確認できなかった段階の区分を返す。真偽値の判定と同じ結果になることも確かめる。  pyfltr: allow-comment"""
     gap = add_module.check_run_report_sync(notes, run_id="run-1", scope="my-skill")
     assert add_module.has_synced_run_report(notes, run_id="run-1", scope="my-skill") is (gap is None)
+    if gap is not None:
+        assert gap.confirmed_unsynced
     return None if gap is None else gap.reason
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("report_dir", ["2026/11", "inbox"])
+def test_run_report_sync_distinguishes_unreadable_layout_from_unsaved(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, report_dir: str
+) -> None:
+    notes = git_repository.init_repository(tmp_path / "notes")
+    directory = notes / report_dir
+    directory.mkdir(parents=True, exist_ok=True)
+    report = directory / "20261129-030000-001.md"
+    report.write_text(
+        "---\nstate: inbox\ntype: uwi\nsource: run-skill\nscope: my-skill\n"
+        "run_skill_report: true\nrun_skill_run_id: run-1\n---\n\n# 報告\n分析した。\n",
+        encoding="utf-8",
+    )
+    git_repository.commit_all(notes, "report")
+    iterdir = pathlib.Path.iterdir
+
+    def deny_report_dir(path: pathlib.Path) -> Iterator[pathlib.Path]:
+        if path == directory:
+            raise PermissionError(13, "permission denied", str(path))
+        return iterdir(path)
+
+    with monkeypatch.context() as unreadable:
+        unreadable.setattr(pathlib.Path, "iterdir", deny_report_dir)
+        gap = add_module.check_run_report_sync(notes, run_id="run-1", scope="my-skill")
+        assert gap is not None
+        assert gap.detail["path"] == str(directory)
+        assert not gap.confirmed_unsynced
+    assert _gap_reason(notes) is None
+    absent = add_module.check_run_report_sync(notes, run_id="run-2", scope="my-skill")
+    assert absent is not None and absent.confirmed_unsynced
 
 
 @pytest.mark.parametrize("dry_run", [[], ["--dry-run"]])

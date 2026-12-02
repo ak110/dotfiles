@@ -5,8 +5,8 @@ import shlex
 
 import pytest
 
+from agent_toolkit._common.shell_file_reads import bash_read_paths, sed_read_range
 from agent_toolkit._hooks.pretooluse import operation_skills
-from agent_toolkit._hooks.pretooluse.large_reads import bash_read_paths, sed_read_range
 
 
 @pytest.mark.parametrize(

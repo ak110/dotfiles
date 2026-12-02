@@ -129,7 +129,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 1. 起動時から遡る7日間と、その前の7日間を分け、`atk wi list --state=all --target-repo=all --jsonl` で集める。
    採否・効果状態は投入日で区切り、`scope`と`run_skill_report`は`atk wi show`のfrontmatterで確かめる。
    直前のmeta報告、関連する確認UWIの回答、`棚卸し実施日`を持つ最新のmeta報告は期間・リポジトリを限定せず取得し、未分析だった束も引き継ぐ。
-2. 初段では、対象期間のAWI（`source: session-review`、`source: add-awi-by-user`、`source: process-loop`、`source: process-wi`、`source`なし）の題名・冒頭、全WIの記入欄、報告用以外のUWIの本文、前回のmeta報告だけを読む。
+2. 初段は対象期間のAWI（`source: session-review`、`source: add-awi-by-user`、`source: process-loop`、`source: process-wi`、`source`なし）の題名・冒頭、全WIの記入欄、報告用以外のUWI本文、前回のmeta報告を読む。
    記入欄の「ユーザーコメント」「回答」「ユーザー指摘の逐語引用」を起点に、題名ではなく利用主体から見た損失で束ねる。
    比較期間は題名と件数を取り、全文を読むのは反復する束に関係するAWI・batch報告と確認UWIの回答に限る。
 3. 配布済み対策の後の再発、記録された効果不足、ユーザーが述べた反復、対象期間に独立した複数の発生のいずれかを反復と判定する（同じ事象の重複起票は別に数えない）。
@@ -162,6 +162,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 | 警告の発火 | 確認待ちの理由にある `source` ごとの件数と会話数を `atk run-script warning-count -- --source <名前> --since <開始> --until <終了>` で2期間分取得する。観測したホストと期間を記し、抜粋や会話の識別子を共有しない |
 | 委譲の継続 | 工程の既定のモデル・effortを選び直す時に、継続を送った委譲と継続なしの未完了を、帰属したturnのengine・model・effort・役割別に`atk run-script continuation-count -- --since <開始> --until <終了>`で2期間分取得する。期間は実行ホストの登録簿にある委譲の起動日時で選ぶため、出力の`host`が同じ2期間を比べる。自動の回復は作業を残した返却かを判別できない（`auto_left_work_unidentified`）。返却数・委譲数の母数、除外と欠測（受け入れと費用を含む）を添えてdelegateのモデルとeffortの選び方にある総コストの比較へつなぎ、母数の少ない組や判別不能を0件や悪化と読まない |
 | 修正の割合と種類 | 非mergeの `git log` で件名が`fix`から始まる数と割合。その修正の規範変更、規範だけの変更、`*_test.py`・`*.test.ts`・`*.test.tsx`・`scripts/check_*.py`の新設、削除行が上回る件数（区分は重複可）。モデル別には、変更を書いたモデル（最初の`Co-Authored-By`）ごとのcommit数、追加行の中央値、7日以内にfixで書き換えられたcommitの割合を `atk run-script fix-rework -- --since <開始> --until <終了>` で取る。観測に7日を要するため、両期間とも終了を実行日の7日前以前に置き、`excluded_unobserved_commits`が0であることを確かめる。任せた作業の種類がモデルごとに違うため、モデル間の差を性質と決めつけず、同じモデルの2期間の変化を要求外の追加の点検と工程別のモデル・effortの選び直しに使う |
+| batchの工程 | `atk run-script cost-metrics -- --batch-observation --since <開始> --until <終了>` で、実施を確認・対象外・未観測・明確な未達の件数を集計する。同じ長さの2期間を比べ、未観測を未達に数えない |
 | CIの結果 | developのCIの実行結果別件数と失敗率。取得が件数上限に達したら期間を分割し、成功・失敗の母集団をそろえる。同じジョブの反復は `gh run view` で失敗の段と最初のエラーを比べる |
 
 ## 週次の外部情報の調査
