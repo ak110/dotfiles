@@ -438,6 +438,7 @@ def _wait_for_result(
             return _fail(reason, 4, next_action=next_action)
         awaiting = continuation_wait.continuation_notices(recipient_session_id, set(), state_root)
         if awaiting:
+            continuation_wait.add_integration_queue_actions(awaiting, recipient_session_id, state_root)
             _print_public("\n".join(json.dumps(row, ensure_ascii=False) for row in awaiting), None)
             return 0
         return _absent_wait_result(identity.file_name, current_run_path, released_interruptions)
@@ -574,6 +575,7 @@ def _wait_for_result(
                         ),
                     ]
                     awaiting = continuation_wait.continuation_notices(recipient_session_id, set(), state_root)
+                    continuation_wait.add_integration_queue_actions(awaiting, recipient_session_id, state_root)
                     if interrupted_sessions:
                         absent_message += "; " + _interrupted_sessions_text(interrupted_sessions)
                         if awaiting:
@@ -718,6 +720,7 @@ def _wait_for_result(
                     continuable = all(item.get("status") == "running" for item in collected)
                     wait_run.add_first_review_reply_actions(collected, result_turns, run_path.parent, state_root)
                     collected.extend(continuation_wait.continuation_notices(recipient_session_id, set(ordered_ids), state_root))
+                    continuation_wait.add_integration_queue_actions(collected, recipient_session_id, state_root)
                     output = "\n".join(json.dumps(item, ensure_ascii=False, separators=(",", ":")) for item in collected)
                     _LOG.info(
                         "wait_return reason=collected count=%d session_ids=%s",
