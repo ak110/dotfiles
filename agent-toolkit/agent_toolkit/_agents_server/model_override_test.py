@@ -22,6 +22,39 @@ _MODEL = "codex:explicit/high"
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["task", "delegate", "handoff"])
+async def test_configured_review_candidate_can_be_selected_without_override(monkeypatch, tmp_path, route):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_FAST_MODEL", "claude:sonnet/high,claude:haiku/medium")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:opus/high")
+    monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)
+    inputs: dict[str, object] = {"cwd": str(tmp_path), "model_type": "claude:haiku/medium"}
+    async with _manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        if route == "task":
+            role = "reader-fit-review"
+            inputs.update(subagent_md_path=role, extra_params=_observed_input_params(f"{role}.subagent.md", tmp_path))
+        else:
+            inputs.update(mode="delegate", prompt="レビューする")
+        if route == "handoff":
+            started = await mcp_tools.start(cwd=str(tmp_path), mode="delegate", prompt="調査", model_type="review_fast")
+            child = manager.sessions[started["session_id"]]
+            _complete(child, message="残作業")
+            inputs = {"handoff_from": child.session_id, "model_type": inputs["model_type"]}
+        before = len(backend.start_calls)
+        for outside in ("claude:haiku/xhigh", "claude:haiku/medium,claude:unknown/high"):
+            with pytest.raises(ToolError, match="候補外の起動"):
+                await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": outside})
+        if route != "delegate":
+            with pytest.raises(ToolError, match="候補外の起動"):
+                await mcp_tools.mcp.call_tool("start", {**inputs, "model_type": "claude:opus/high"})
+        assert len(backend.start_calls) == before
+        accepted = await mcp_tools.mcp.call_tool("start", inputs)
+        assert isinstance(accepted, CallToolResult) and accepted.structured_content is not None
+        assert manager.sessions[accepted.structured_content["session_id"]].model_override_record is None
+        assert backend.start_calls[-1][:2] == ("haiku", "medium")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("route", ["task", "delegate", "explore"])
 async def test_public_start_accepts_user_override_without_conversation_or_wi(tmp_path, monkeypatch, route):
     monkeypatch.setattr(session_handoff, "prepare_prompt", lambda predecessor: predecessor.prompt)

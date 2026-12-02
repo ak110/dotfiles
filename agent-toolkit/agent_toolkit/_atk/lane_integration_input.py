@@ -303,6 +303,7 @@ def verify(
     cwd: pathlib.Path,
     *,
     prefix: str = "verification",
+    reuse_records: bool = True,
 ) -> None:
 
     for index, invocation in enumerate(argvs):
@@ -310,7 +311,7 @@ def verify(
         git_diff_check = run_command.is_git_diff_check(argv)
         key = f"{prefix}-{index}"
         sources = []
-        if not git_diff_check:
+        if reuse_records and not git_diff_check:
             sources.extend(state["input"]["manifest"].get("verification_records", []))
             previous = state.get("results", {}).get(key, {}).get("record_path")
             if previous:

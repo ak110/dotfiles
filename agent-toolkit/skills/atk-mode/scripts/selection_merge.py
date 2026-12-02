@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import typing
 
+import selection_compact
 import selection_contract
 from agent_toolkit._plan import selection as _selection
 from check_selection_lanes import _resume_plan_id, derive_lane_order, derives_lane_order
@@ -86,7 +87,9 @@ def transfer_wi(existing: dict[str, object], name: str, destination: str, cost_u
     if destination == source:
         raise ValueError(f"{name}: 移管先が現在のレーン{source}と同じ")
     if item.get(_selection.INTEGRATION_STATE_KEY) == _selection.INTEGRATED or source in _selection.integrated_lanes(result):
-        raise ValueError(f"{name}: 統合済みのWIは移管できない")
+        placed, _integrated, _handed_off = selection_compact.partition_existing(result)
+        if _selection.LANE_ORDER_KEY not in result or name not in placed:
+            raise ValueError(f"{name}: 統合済みのWIは移管できない")
     if _resume_plan_id(item.get("再開位置")) is not None:
         raise ValueError(f"{name}: 凍結した再開計画を持つWIは移管できない。元レーンで再開する")
     costs = _costs(result)
