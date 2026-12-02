@@ -213,8 +213,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop instruct": {
         "summary": "稼働中か次に起動する1会話へ渡す追加指示を保持する",
-        "description": "稼働中か次に起動する1会話へ渡す追加指示を保持する。\n\n目的: 稼働中の巡回会話があれば次のツール実行後にその会話へ、無ければ次に起動する1会話へ追加指示を届ける。\n利用場面: 巡回中または次に起動する会話に方針を伝えるとき。\n対象と出力: 追加指示の状態ファイルへ本文を追記し、保持中の件数を標準出力へ書く。保持済みの本文と完全一致する投入は追記せず、追加指示が変更されなかったことを書く。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。保持中の合計が上限を超える投入は非0で終了する。\n復元・後始末: 保持は`atk wi process-loop instruct-cancel`で破棄できる。稼働中の巡回会話へ届けた時点か次の起動時に消費する。--onceの会話と委譲先には通知しない。",
-        "epilog": "実行例:\n\n  atk wi process-loop instruct 'まず既存のテストコードを読んでから実装する'\n  atk wi process-loop instruct --body-file <本文ファイルの絶対パス>",
+        "description": "稼働中か次に起動する1会話へ渡す追加指示を保持する。\n\n目的: 稼働中の巡回会話があれば次のツール実行後にその会話へ、無ければ次に起動する1会話へ追加指示を届ける。\n利用場面: 巡回中または次に起動する会話に方針を伝えるとき。\n対象と出力: 本文と出所を保持し、件数を標準出力へ書く。本文と出所がともに一致する投入は重ねて保持しない。出所を特定できない本文も保持するが、ユーザー由来とは扱わない。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。手入力の--from-userは対話端末で使う。エージェント送信は--from-agentでスキル・処理名を渡す。環境から会話IDを得られない場合は、確認できた自分の会話IDを--sender-sessionで渡す。保持中の合計が上限を超える投入は非0で終了する。\n復元・後始末: 保持は`atk wi process-loop instruct-cancel`で破棄できる。稼働中の通知・待機では取り出した時、次回起動では実起動に成功した時に消費する。--onceの会話と委譲先には通知しない。",
+        "epilog": "実行例:\n\n  atk wi process-loop instruct --from-user 'まず既存のテストコードを読んでから実装する'\n  atk wi process-loop instruct --from-agent agent-toolkit:process-loop/inspect --body-file <本文ファイルの絶対パス>",
     },
     "atk wi process-loop wait": {
         "summary": "統括が次にやることか追加指示が現れるまで待つ",

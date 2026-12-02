@@ -15,13 +15,19 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
+import json
 import os
+import shutil
 import time
+import uuid
 from collections.abc import Generator, Mapping
 from pathlib import Path
+from typing import Literal
 
 from filelock import FileLock
 
+from agent_toolkit._common import message_format
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import locked_rotate_and_append as _locked_rotate_and_append
@@ -30,8 +36,49 @@ from agent_toolkit._common.process_loop_session import is_process_loop_session, 
 _MAX_BYTES = 1_000_000
 _ABORT_FILENAME = "process-wi-abort"
 _INSTRUCTION_FILENAME = "process-wi-instructions"
+_SOURCED_INSTRUCTION_FILENAME = "process-wi-instructions.v1"
 INSTRUCTION_SEPARATOR = "\n---\n"
 INSTRUCTION_MAX_CHARS = 2000
+
+InstructionOrigin = Literal["user", "agent", "unknown"]
+
+
+@dataclasses.dataclass(frozen=True)
+class Instruction:
+    body: str
+    origin: InstructionOrigin = "unknown"
+    session_id: str | None = None
+    sender_action: str | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.body, str)
+            or self.origin not in ("user", "agent", "unknown")
+            or (self.session_id is not None and not isinstance(self.session_id, str))
+            or (self.sender_action is not None and not isinstance(self.sender_action, str))
+        ):
+            raise ValueError("追加指示の本文か出所が不正")
+
+    def source_label(self) -> str:
+        if self.origin == "user":
+            return "ユーザーの手入力"
+        if self.origin == "agent":
+            return f"エージェント（会話: {self.session_id or '不明'}、スキル・処理: {self.sender_action or '不明'}）"
+        return "不明"
+
+    def render(self) -> str:
+        attributes = {"from": "agent-toolkit/process-loop", "origin": self.origin, "scope": "element body"}
+        if self.origin == "user":
+            return message_format.xml_message(
+                message_format.FORWARDED_USER_INPUT_ELEMENT,
+                self.body,
+                {**attributes, "source": "atk wi process-loop instruct"},
+            )
+        if self.origin == "agent":
+            attributes.update(
+                {"sender-session": self.session_id or "unknown", "sender-action": self.sender_action or "unknown"}
+            )
+        return message_format.auto_message(self.body, source="process-loop", kind="instruction", attributes=attributes)
 
 
 def log_path() -> Path:
@@ -55,35 +102,111 @@ def instruction_path() -> Path:
     return log_path().parent / _INSTRUCTION_FILENAME
 
 
-def read_instructions() -> list[str]:
-    path = instruction_path()
+def sourced_instruction_path() -> Path:
+    return instruction_path().with_name(_SOURCED_INSTRUCTION_FILENAME)
+
+
+def _pending_instruction_path() -> Path:
+    return instruction_path().with_suffix(".pending")
+
+
+def _pending_delivered_path() -> Path:
+    return _pending_instruction_path() / "delivered"
+
+
+def has_instructions() -> bool:
+    return (
+        sourced_instruction_path().exists()
+        or instruction_path().exists()
+        or (_pending_instruction_path().exists() and not _pending_delivered_path().exists())
+    )
+
+
+def _read_legacy_instructions(path: Path) -> list[Instruction]:
     try:
         body = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return []
-    return [item for item in body.split(INSTRUCTION_SEPARATOR) if item]
+    return [Instruction(item) for item in body.split(INSTRUCTION_SEPARATOR) if item]
 
 
-def append_instruction(body: str) -> tuple[bool, str]:
-    """追加指示を追記し、追記したかどうかとユーザーへ示す要旨を返す。
+def _read_sourced_instructions(path: Path) -> list[Instruction]:
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("追加指示の保持形式が不正")
+    try:
+        return [Instruction(**row) for row in rows]
+    except TypeError as error:
+        raise ValueError("追加指示の保持形式が不正") from error
 
-    保持済みのいずれかと完全一致する本文は、誤操作による二重投入として追記しない。
-    追記後の合計が`INSTRUCTION_MAX_CHARS`を超える投入は拒否する。
-    """
+
+def _read_instructions() -> list[Instruction]:
+    pending = _pending_instruction_path()
+    pending_instructions = not _pending_delivered_path().exists()
+    legacy = [*(sorted(pending.glob("*.legacy")) if pending_instructions else []), instruction_path()]
+    sourced = [*(sorted(pending.glob("*.v1")) if pending_instructions else []), sourced_instruction_path()]
+    return [
+        *(item for path in legacy for item in _read_legacy_instructions(path)),
+        *(item for path in sourced for item in _read_sourced_instructions(path)),
+    ]
+
+
+def read_instructions() -> list[Instruction]:
+    if not has_instructions():
+        return []
+    with FileLock(instruction_path().with_suffix(".lock"), timeout=10):
+        return _read_instructions()
+
+
+@contextlib.contextmanager
+def _stage_instruction_consumption(*, launched_before_commit: bool = False) -> Generator[None]:
+    pending = _pending_instruction_path()
+    consumed = pending.with_suffix(f".consumed-{uuid.uuid4().hex}")
+    if _pending_delivered_path().exists():
+        pending.replace(consumed)
+        shutil.rmtree(consumed, ignore_errors=True)
+    pending.mkdir(exist_ok=True)
+    for kind, path in (("legacy", instruction_path()), ("v1", sourced_instruction_path())):
+        index = len(list(pending.glob(f"*.{kind}")))
+        with contextlib.suppress(FileNotFoundError):
+            path.replace(pending / f"{index:06}.{kind}")
+    yield
+    try:
+        pending.replace(consumed)
+    except OSError:
+        if not launched_before_commit:
+            raise
+        atomic_write(_pending_delivered_path(), "")
+    else:
+        shutil.rmtree(consumed, ignore_errors=True)
+
+
+def append_instruction(
+    body: str,
+    *,
+    origin: InstructionOrigin = "unknown",
+    session_id: str | None = None,
+    sender_action: str | None = None,
+) -> tuple[bool, str]:
     path = instruction_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(path.with_suffix(".lock"), timeout=10):
         text = body.strip()
         if not text:
             return False, "本文が空である"
-        existing = read_instructions()
-        if text in existing:
-            return False, "同じ本文が保持済みである"
-        merged = [*existing, text]
-        total = len(INSTRUCTION_SEPARATOR.join(merged))
+        instruction = Instruction(text, origin, session_id, sender_action)
+        existing = _read_instructions()
+        if instruction in existing:
+            return False, "同じ本文と出所の追加指示が保持済みである"
+        merged = [*existing, instruction]
+        total = len(INSTRUCTION_SEPARATOR.join(item.body for item in merged))
         if total > INSTRUCTION_MAX_CHARS:
             return False, f"保持中の合計が上限{INSTRUCTION_MAX_CHARS}文字を超える（投入後{total}文字）"
-        atomic_write(path, INSTRUCTION_SEPARATOR.join(merged))
+        rows = [dataclasses.asdict(item) for item in [*_read_sourced_instructions(sourced_instruction_path()), instruction]]
+        atomic_write(sourced_instruction_path(), json.dumps(rows, ensure_ascii=False))
         return True, f"保持中の追加指示は{len(merged)}件である"
 
 
@@ -91,20 +214,24 @@ def discard_instructions() -> int:
     path = instruction_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(path.with_suffix(".lock"), timeout=10):
-        count = len(read_instructions())
-        instruction_path().unlink(missing_ok=True)
+        count = len(_read_instructions())
+        if count:
+            with _stage_instruction_consumption():
+                pass
         return count
 
 
 @contextlib.contextmanager
-def launch_instructions(*, timeout: float = 10) -> Generator[str]:
+def launch_instructions(*, timeout: float = 10, starting_process: bool = False) -> Generator[str]:
     path = instruction_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(path.with_suffix(".lock"), timeout=timeout):
-        instructions = read_instructions()
-        yield INSTRUCTION_SEPARATOR.join(instructions)
-        if instructions:
-            path.unlink(missing_ok=True)
+        instructions = _read_instructions()
+        if not instructions:
+            yield ""
+        else:
+            with _stage_instruction_consumption(launched_before_commit=starting_process):
+                yield "\n\n".join(item.render() for item in instructions)
 
 
 def recent_session_ids() -> tuple[tuple[str, str], ...]:

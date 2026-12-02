@@ -23,6 +23,14 @@ _RUN_ID = "0123456789abcdef"
 _requires_pwsh = pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未導入")
 
 
+def test_existing_control_path_changes_only_ssh_transport(tmp_path: pathlib.Path) -> None:
+    existing = _cli.build_ssh_command("peer")
+    socket = tmp_path / "socket%1"
+    shared = _cli.build_ssh_command("peer", control_path=socket)
+    assert shared[1:7] == ["-S", str(socket).replace("%", "%%"), "-o", "ControlMaster=no", "-o", "ProxyCommand=false"]
+    assert [shared[0], *shared[7:]] == existing
+
+
 @pytest.mark.skipif(not hasattr(os, "WNOWAIT"), reason="waitidのWNOWAITが必要")
 @pytest.mark.parametrize(("exit_code", "inherit"), [(0, False), (23, False), (0, True)])
 def test_posix_reclaims_helpers_after_ssh_exits(exit_code: int, inherit: bool) -> None:

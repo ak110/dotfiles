@@ -16,6 +16,7 @@ import subprocess
 import threading
 import typing
 
+from agent_toolkit._atk.serve import ssh_transport
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _LOG = logging.getLogger(__name__)
@@ -357,8 +358,22 @@ async def run_remote_helper(
         f"print('{_HELPER_FINISHED} {request}', result, file=sys.stderr, flush=True); "
         "sys.exit(result)"
     )
-    _, stdout = await _launch(host, ssh_options, ["-c", f'"{code}"', op, *args], timeout=timeout, request=request)
+    options, remaining = await _shared_ssh_options(host, ssh_options, timeout)
+    _, stdout = await _launch(host, options, ["-c", f'"{code}"', op, *args], timeout=remaining, request=request)
     return stdout.decode("utf-8")
+
+
+async def _shared_ssh_options(host: str, options: tuple[str, ...], timeout: float) -> tuple[tuple[str, ...], float]:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    try:
+        socket = await asyncio.to_thread(ssh_transport.control_path, host, timeout)
+    except subprocess.CalledProcessError as error:
+        raise RemoteHelperError(error.returncode, error.stderr or b"") from error
+    if socket is None:
+        return options, timeout
+    shared_options = (*ssh_transport.client_options(socket), *options)
+    return shared_options, _time_left(deadline, ["ssh", *shared_options, host])
 
 
 async def send_rpc_request[T](
@@ -411,11 +426,12 @@ async def start_resident_helper(
     常駐の起動は成否が後から分かるため、起動の前に同じ依存のPythonを単発SSHで起動して、索引へ出ずに起動できる
     Pythonの版を`_launch`で確かめる。
     """
-    python, _ = await _launch(host, ssh_options, ["-c", "pass"], timeout=_PREPARE_TIMEOUT_SEC)
+    options, remaining = await _shared_ssh_options(host, ssh_options, _PREPARE_TIMEOUT_SEC)
+    python, _ = await _launch(host, options, ["-c", "pass"], timeout=remaining)
 
     proc = await asyncio.create_subprocess_exec(
         "ssh",
-        *ssh_options,
+        *options,
         host,
         *remote_command_argv(bootstrap, "serve", [], python=python, offline=True),
         stdin=asyncio.subprocess.PIPE,

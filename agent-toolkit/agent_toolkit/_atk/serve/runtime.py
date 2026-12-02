@@ -12,6 +12,7 @@ import quart
 from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
+from agent_toolkit._atk.serve import ssh_transport
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
@@ -99,18 +100,18 @@ class BoundedWorkers:
 
 
 _SHUTDOWN_RESPONSE_BODY = json.dumps(
-    {"error": "atk serveが停止処理中のため要求を中断しました。再起動後に画面を再読み込みする"}, ensure_ascii=False
+    {"error": "atk serveが停止処理中のためリクエストを中断しました。再起動後に画面を再読み込みする"}, ensure_ascii=False
 ).encode("utf-8")
 
 
 class ShutdownAwareAsgi:
-    """HTTPの各要求の処理を停止要求と競合させ、停止要求が先なら要求を打ち切って応答を完了する。
+    """停止要求が先なら処理中のHTTPリクエストを打ち切り、応答を完了する。  pyfltr: allow-comment
 
     hypercornは停止時に`server.wait_closed()`で全接続の終了を待ってから`graceful_timeout`を適用するため、
-    処理に時間のかかる要求（一覧・検索の走査やリモート取得）が接続を保持すると停止がその完了まで待つ。
+    処理に時間のかかるリクエスト（一覧・検索の走査やリモート取得）が接続を保持すると停止がその完了まで待つ。
     アプリのASGI呼び出しの1箇所で打ち切り、今後加えるハンドラーも書き足さずに対象とする。
-    応答を開始していない要求には503を返す。`BoundedWorkers.run`は`asyncio.shield`で同期処理の完了を保つため、
-    WIの変更処理は要求を打ち切っても途中で止まらない。
+    応答を開始していないリクエストには503を返す。`BoundedWorkers.run`は`asyncio.shield`で同期処理の完了を保つため、
+    WIの変更処理はリクエストを打ち切っても途中で止まらない。
     """
 
     def __init__(self, inner: typing.Any, shutdown: asyncio.Event) -> None:
@@ -295,6 +296,7 @@ def register_lifecycle(
     @app.before_serving
     async def start_background_tasks() -> None:
         try:
+            ssh_transport.install(app)
             await serve_plans.start_local_watchers_async(plans)
             serve_plans.start_remote_watchers(plans)
             await serve_sessions.start_local_watch_async(sessions)
@@ -334,13 +336,16 @@ def register_lifecycle(
             background.append(runtime.warmup_task)
             runtime.warmup_task = None
         previous = await asyncio.gather(*background, return_exceptions=True)
-        outcomes = await asyncio.gather(
-            serve_sessions.stop_remote_clients(sessions),
-            serve_sessions.stop_local_watch_async(sessions),
-            serve_plans.stop_remote_watchers(plans),
-            serve_plans.stop_local_watchers_async(plans),
-            return_exceptions=True,
-        )
+        try:
+            outcomes = await asyncio.gather(
+                serve_sessions.stop_remote_clients(sessions),
+                serve_sessions.stop_local_watch_async(sessions),
+                serve_plans.stop_remote_watchers(plans),
+                serve_plans.stop_local_watchers_async(plans),
+                return_exceptions=True,
+            )
+        finally:
+            await asyncio.to_thread(ssh_transport.close, app)
         for outcome in (*previous, *outcomes):
             if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
                 raise outcome

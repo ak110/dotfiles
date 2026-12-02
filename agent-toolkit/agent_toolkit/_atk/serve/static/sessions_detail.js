@@ -298,12 +298,12 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       : "";
   }
 
-  // 推定費用は子孫の全記録を読むため、本文の表示を待たせないよう別の要求で取得する。  // pyfltr: allow-comment
+  // 推定費用は子孫の全記録を読むため、本文の表示を待たせないよう別のリクエストで取得する。  // pyfltr: allow-comment
   // 子孫の多い記録では算出に十数秒かかり、追記のたびに詳細を取り直す記録では、取り直しごとに結果を捨てると  // pyfltr: allow-comment
-  // 金額が表示されないまま算出だけが重なる。そのため算出中の要求は記録ごとに1件へまとめ、届いた結果は  // pyfltr: allow-comment
+  // 金額が表示されないまま算出だけが重なる。そのため算出中のリクエストは記録ごとに1件へまとめ、届いた結果は  // pyfltr: allow-comment
   // その時点で表示している同じ記録の詳細へ反映する。算出中に記録が追記された場合は、届いた後にもう1回だけ取り直す。  // pyfltr: allow-comment
-  // 別の記録を開いた時点で前の記録の要求は中止する。ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、  // pyfltr: allow-comment
-  // うち3本はSSEが使う）、算出の長い要求が残ると次の詳細の取得が接続の空きを待つためである。  // pyfltr: allow-comment
+  // 別の記録を開いた時点で前の記録のリクエストは中止する。ブラウザーの同じホストへの同時接続数は限られ（HTTP/1.1で6本、  // pyfltr: allow-comment
+  // うち3本はSSEが使う）、算出の長いリクエストが残ると次の詳細の取得が接続の空きを待つためである。  // pyfltr: allow-comment
   let costRequest = null;
 
   function costKey(detail) {

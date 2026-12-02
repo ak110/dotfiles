@@ -320,6 +320,34 @@ _EXPLICIT_ROOT_NEXT_ACTION = (
 )
 
 
+def _process_loop_claude_wait_identity(
+    environment: Mapping[str, str],
+    state_root: pathlib.Path | None,
+) -> StatusFileIdentity | None:
+    if environment.get("AGENT_TOOLKIT_PROCESS_LOOP_SESSION") != "1" or _delegated_session.is_delegated(environment):
+        return None
+    current = environment.get("CLAUDE_CODE_SESSION_ID")
+    if not current and (
+        _delegated_session.current_conversation_session_id(environment) or environment.get("CLAUDECODE") != "1"
+    ):
+        return None
+    if not current or not valid_session_id(current):
+        raise ActionableError(
+            "巡回の通常待機で現在のClaude Code会話IDを確認できません。巡回IDだけでは待機先を確定できません。",
+            next_action="現在のClaude Code会話のシェルから再実行し、会話IDが届かない場合はホストの起動経路を確認する",
+        )
+    resolution = _resolve_conversation_root(current, state_root)
+    if resolution is not None and resolution.mapping_confirmed and resolution.root_session_id != current:
+        if (writer := _confirmed_host_writer(resolution.root_session_id, current, state_root)) is not None:
+            return writer
+        if not status_directory(current, state_root).is_dir():
+            raise ActionableError(
+                "巡回の通常待機で現在のClaude Code会話に対応する書込主体を確認できません。",
+                next_action="現在のClaude Code会話でMCPの`list`を呼び出し、書込先が確認できてから同じ会話で再実行する",
+            )
+    return StatusFileIdentity(current, "root.json", None)
+
+
 def resolve_wait_identity(
     environment: Mapping[str, str],
     explicit_root_session_id: str | None,
@@ -330,7 +358,7 @@ def resolve_wait_identity(
     ownerを持たないCodex最上位の会話は書込主体を環境から解決できない。この会話のMCPはプロセス専用ルートの
     `root.json`へ書くため、索引が確認済みのルートを指す場合だけ、そのルートの`root.json`を読む。
     """
-    direct = _codex_wait_identity(environment, state_root)
+    direct = _codex_wait_identity(environment, state_root) or _process_loop_claude_wait_identity(environment, state_root)
     inferred = None if direct is not None else resolve_conversation_root(environment, state_root)
     identity = direct if direct is not None else resolve_status_owner_identity(environment, state_root)
     if explicit_root_session_id is None:

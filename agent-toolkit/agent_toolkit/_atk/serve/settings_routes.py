@@ -12,6 +12,7 @@ import typing
 import quart
 
 from agent_toolkit._atk import config, config_settings, git_sync, usage_refresh
+from agent_toolkit._atk.serve import ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
@@ -37,13 +38,33 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
     return 100 if operation.endswith(" --observe-usage") else 20
 
 
+class _RemoteNotSent(WebInputError):
+    pass
+
+
+def _settings_control_path(host: str, timeout: int) -> str | None:
+    try:
+        return ssh_transport.control_path(host, timeout)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise _RemoteNotSent("SSH先に接続できません", next_action="接続先とSSHの接続を確認する") from error
+
+
 def _ssh(host: str, operation: str, payload: dict[str, typing.Any] | None = None) -> subprocess.CompletedProcess[bytes]:
     # pyfltr: allow-comment Windowsのcmd.exeとPOSIXシェルで同じコマンドを使えるように、自由入力は標準入力で渡す。
+    timeout = _setting_timeout(operation, payload)
+    started = time.monotonic()
+    command = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", host, operation]
+    socket = _settings_control_path(host, timeout)
+    if socket is not None:
+        command[1:1] = ssh_transport.client_options(socket)
+    remaining = timeout if socket is None else timeout - (time.monotonic() - started)
+    if remaining <= 0:
+        raise _RemoteNotSent("SSH先への接続が時間内に完了しませんでした", next_action="接続先とSSHの接続を確認する")
     return run_with_timeout(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", host, operation],
+        command,
         input=json.dumps(payload).encode("ascii") if payload is not None else b"",
         capture_output=True,
-        timeout=_setting_timeout(operation, payload),
+        timeout=remaining,
         check=False,
     )
 
@@ -60,9 +81,15 @@ def _ssh_unelevated(
         script += f"$packet = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String('{encoded}'))\n"
         script += "$packet | "
     script += "& atk @atkArgs 2>$null\nexit $global:LASTEXITCODE\n"
+    timeout = _setting_timeout(operation, payload)
+    command = ["ssh-unelevated", "--timeout", str(timeout)]
+    socket = _settings_control_path(host, timeout)
+    if socket is not None:
+        command.extend(("--control-path", socket))
+    command.extend(("--", host, "-"))
     try:
         return run_with_timeout(
-            ["ssh-unelevated", "--timeout", str(_setting_timeout(operation, payload)), "--", host, "-"],
+            command,
             input=script.encode("utf-8"),
             capture_output=True,
             check=False,
@@ -170,7 +197,10 @@ def _remote_snapshot(
 
 
 def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.Any = None) -> None:
-    snapshot, runner = _remote_snapshot(host)
+    try:
+        snapshot, runner = _remote_snapshot(host)
+    except _RemoteNotSent as error:
+        raise _unsent_remote_save() from error
     _check_expected(payload, expected, lambda key: snapshot["settings"].get(key, {}).get("saved"))
     action = payload.get("action")
     if action in ("set", "temporary", "array-add", "array-remove"):
@@ -190,12 +220,22 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         update_payload = None
     try:
         result = runner(host, operation, update_payload)
+    except _RemoteNotSent as error:
+        raise _unsent_remote_save() from error
     except subprocess.TimeoutExpired as error:
         raise _unconfirmed_remote_save() from error
-    if runner is _ssh_unelevated and result.returncode == 124:
+    # pyfltr: allow-comment SSHの255は相手の開始通知を失った切断でも返る。起動後は未送信と断定しない。
+    if result.returncode == 255 or (runner is _ssh_unelevated and result.returncode in {124, 125}):
         raise _unconfirmed_remote_save()
     if result.returncode != 0:
         raise ValueError("SSH先のatkが設定を保存できませんでした。SSH先で設定と値の書式を確認してください")
+
+
+def _unsent_remote_save() -> WebInputError:
+    return WebInputError(
+        "SSH先に接続できず、保存要求は送信されませんでした",
+        next_action="接続先とSSHの接続を確認する",
+    )
 
 
 def _unconfirmed_remote_save() -> WebInputError:
