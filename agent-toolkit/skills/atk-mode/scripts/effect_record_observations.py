@@ -15,6 +15,12 @@ _PLUGIN_ROOT = re.compile(
     rf"(?P<package>agent-toolkit|agent-basics) plugin root:\s*"
     rf"(?P<root>(?:[A-Za-z]:[/\\]|/)[^<>\r\n]*?[/\\](?P<version>{_VERSION}))(?=[\s<]|$)"
 )
+_BASICS_RUNTIME = re.compile(
+    r"^agent-basics plugin root:[ \t]*(?P<root>(?:[A-Za-z]:[/\\]|/)[^<>\r\n]+?)"
+    rf"[ \t]*\r?\nagent-basics plugin version:[ \t]*(?P<version>{_VERSION})[ \t]*\r?$",
+    re.MULTILINE,
+)
+_VERSION_COMPONENT = re.compile(_VERSION)
 _PLUGIN_CALL = re.compile(
     rf"(?P<root>(?:[A-Za-z]:[/\\]|/).+?[/\\](?P<package>agent-toolkit|agent-basics|"
     rf"agents-server-plugin-root-shared-[A-Za-z0-9_-]+)[/\\](?P<version>{_VERSION}))"
@@ -73,6 +79,10 @@ def observations(
         changes = list(event.reported_runtime)
         for body in event.runtime_announcements:
             changes.extend(_runtime(match) for match in _PLUGIN_ROOT.finditer(body))
+            for notice in _BASICS_RUNTIME.finditer(body):
+                root = notice["root"]
+                if not _VERSION_COMPONENT.fullmatch(re.split(r"[/\\]", root)[-1]):
+                    changes.append(Runtime("agent-basics", notice["version"], root))
             for notice in _LAUNCHER.finditer(body):
                 if (found := _PLUGIN_CALL.fullmatch(notice["path"])) is not None:
                     changes.append(_runtime(found))

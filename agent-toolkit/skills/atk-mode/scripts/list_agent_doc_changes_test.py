@@ -3,6 +3,7 @@ import json
 import pathlib
 
 import pytest
+from agent_toolkit._agents_server.launch_requests_materials import _check_reader_materials
 from agent_toolkit._atk import run_script
 from agent_toolkit._testing import git_repository
 
@@ -137,3 +138,59 @@ def test_public_review_risk_includes_deleted_and_renamed_source(
     assert _run(capsys, "--repo", str(repository), "--review-risk", base, head) == (0, "通常\n", "")
     code, out, err = _run(capsys, "--repo", str(repository), "--review-risk", base, "missing")
     assert code != 0 and not out and "再実行" in err
+
+
+def test_saved_materials_match_the_launch_input(repository: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    base = _commit_all(repository, "base")
+    (repository / "agent-toolkit/skills/sample/roles/old.subagent.md").rename(repository / "guide.md")
+    _write(repository / "README.md", "本文を改める\n")
+    _write(repository / "docs/文書.md.tmpl", "追加した文書\n")
+    head = _commit_all(repository, "change")
+    _write(repository / "README.md", "未コミットの本文\n")
+
+    code, out, err = _run(capsys, "--repo", str(repository), base, head, "--reader-inputs", str(repository.parent / "review"))
+    assert (code, err) == (0, "")
+    result = json.loads(out)
+    assert (result["repository"], result["base"], result["head"]) == (str(repository), base, head)
+    (group,) = result["起動単位"]
+    assert group["paths"] == ["README.md", "guide.md", "docs/文書.md.tmpl"]
+    assert pathlib.Path(group["成果物"][0]).read_text(encoding="utf-8") == "本文を改める\n"
+    assert pathlib.Path(group["比較資料"][1]["比較元本文"]).read_text(encoding="utf-8") == "旧\n"
+    assert group["比較資料"][2]["比較元本文"] == "新規"
+    assert group["比較資料"][2]["今回差分"] == "全文"
+    _check_reader_materials(
+        {
+            "成果物": json.dumps(group["成果物"]),
+            "比較資料": json.dumps(group["比較資料"]),
+            "修正範囲": f"{base}..{head}",
+        }
+    )
+
+
+def test_reader_inputs_split_on_file_and_character_limits(repository: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    base = _commit_all(repository, "base")
+    for i in range(61):
+        _write(repository / "a" / f"{i:02}.md", "文書\n")
+    _write(repository / "b/long.md", "あ" * 26_000 + "\n")
+    _write(repository / "c/guide.md", "最後の文書\n")
+    head = _commit_all(repository, "change")
+
+    code, out, err = _run(capsys, "--repo", str(repository), base, head, "--reader-inputs", str(repository.parent / "review"))
+    assert (code, err) == (0, "")
+    groups = [group["paths"] for group in json.loads(out)["起動単位"]]
+    assert groups == [[f"a/{i:02}.md" for i in range(60)], ["a/60.md"], ["b/long.md"], ["c/guide.md"]]
+
+
+def test_reader_inputs_keep_a_skill_together_when_a_batch_nears_the_character_limit(
+    repository: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = _commit_all(repository, "base")
+    _write(repository / "README.md", "前半\n" + "あ" * 16_000 + "\n")
+    paths = ["skills/help/SKILL.md", "skills/help/references/guide.md"]
+    for path in paths:
+        _write(repository / path, "範囲\n" + "い" * 5_000 + "\n")
+    head = _commit_all(repository, "change")
+
+    code, out, err = _run(capsys, "--repo", str(repository), base, head, "--reader-inputs", str(repository.parent / "review"))
+    assert (code, err) == (0, "")
+    assert [group["paths"] for group in json.loads(out)["起動単位"]] == [["README.md"], paths]
