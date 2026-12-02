@@ -3,11 +3,14 @@ import json
 import pathlib
 
 import pyfltr_precommit
+import pyfltr_precommit_verification
 import pytest
 from _pyfltr_precommit_test_support import _install_pyfltr, _iso, _repository
 from agent_toolkit._testing.git_repository import commit_all
 
-_SPEC = importlib.util.spec_from_file_location("full_pytest_shards_verify_subject", pyfltr_precommit._SHARDS_SCRIPT)  # pylint: disable=protected-access
+_SPEC = importlib.util.spec_from_file_location(
+    "full_pytest_shards_verify_subject", pyfltr_precommit_verification._SHARDS_SCRIPT
+)  # pylint: disable=protected-access
 assert _SPEC is not None and _SPEC.loader is not None
 shards = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(shards)

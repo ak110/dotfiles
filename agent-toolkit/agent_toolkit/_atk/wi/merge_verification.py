@@ -7,12 +7,13 @@ import pathlib
 import re
 import subprocess
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 
 from agent_toolkit._atk import outcome, wait_ci_forge, wait_ci_polling
-from agent_toolkit._atk.wi import frontmatter, merge_ci_failures, sync
+from agent_toolkit._atk.wait_ci_records import RunRecord
+from agent_toolkit._atk.wi import branches, frontmatter, merge_ci_failures, sync
 from agent_toolkit._atk.wi.mutations.targets import resolve_editable_targets
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
@@ -31,11 +32,17 @@ _DOTFILES_PYTEST = frozenset(
 _RETRY = (
     "対象ブランチと完全OIDのCIを確認し、必要なジョブが成功した後で同じ操作を再実行する。"
     "取り込み先の既知の失敗なら、処理中は `atk wi hold --state=processing <ファイル名>` で保留し、holdへの移行を確認する。"
-    "修正後のベースブランチを作業ブランチへmergeしてpushし、新しいOIDのCI成功後に"
+    "修正後のベースブランチを作業ブランチへmergeしてpushし、新しいOIDでverify-mergeが成功してから"
     "保留を解いて`atk wi unhold`し、取り込み直す"
 )
 
 type MergeInput = tuple[object, object, object, object]
+_PUBLISH_CI = "取り込み先ブランチへのpush後、公開工程のCI成功を確認する"
+
+
+class Verification(NamedTuple):
+    message: str
+    info: str | None = None
 
 
 def merge_input(text: str) -> MergeInput | None:
@@ -144,7 +151,7 @@ def _might_push(on: object, branch: str) -> bool:
     return not (isinstance(ignored, list) and branch in ignored)
 
 
-def _declared_github_exclusion(sha: str, branch: str) -> bool:
+def _github_workflows(sha: str) -> list[tuple[str, object]] | None:
     try:
         rows = (
             git_command.run(
@@ -163,18 +170,58 @@ def _declared_github_exclusion(sha: str, branch: str) -> bool:
             and (path := pathlib.PurePosixPath(raw)).parent.as_posix() == ".github/workflows"
             and path.suffix in {".yaml", ".yml"}
         ]
-        if not paths:
-            return False
+        workflows: list[tuple[str, object]] = []
         for file in paths:
             source = git_command.run(
                 ["show", f"{sha}:{file.as_posix()}"], check=True, capture_output=True, timeout=_TIMEOUT
             ).stdout.decode("utf-8")
             workflow = yaml.load(source, Loader=yaml.BaseLoader)  # noqa: S506
-            if not isinstance(workflow, dict) or _might_push(workflow.get("on"), branch):
-                return False
+            if not isinstance(workflow, dict):
+                return None
+            name = workflow.get("name", file.as_posix())
+            if not isinstance(name, str):
+                return None
+            workflows.append((name, workflow.get("on")))
     except OSError, subprocess.SubprocessError, UnicodeError, ValueError, yaml.YAMLError:
+        return None
+    return workflows
+
+
+def _declared_github_exclusion(sha: str, branch: str) -> bool:
+    workflows = _github_workflows(sha)
+    return bool(workflows) and not any(_might_push(on, branch) for _, on in workflows or ())
+
+
+def _github_push_confirmed(sha: str, workflow: str, branch: str) -> bool:
+    workflows = _github_workflows(sha)
+    events = [on for name, on in workflows or () if name == workflow]
+    if len(events) != 1:
         return False
-    return True
+    on = events[0]
+    if isinstance(on, str):
+        return on == "push"
+    if isinstance(on, list):
+        return "push" in on
+    if not isinstance(on, dict) or "push" not in on:
+        return False
+    settings = on["push"]
+    if settings == "":
+        return True
+    if not isinstance(settings, dict) or settings.keys() - {"branches", "branches-ignore", "tags", "tags-ignore"}:
+        return False
+    if "branches" in settings and "branches-ignore" in settings:
+        return False
+    for key in ("branches", "branches-ignore"):
+        if key in settings:
+            patterns = settings[key]
+            if (
+                not isinstance(patterns, list)
+                or not patterns
+                or any(not isinstance(pattern, str) or not re.fullmatch(r"[A-Za-z0-9_./-]+", pattern) for pattern in patterns)
+            ):
+                return False
+            return _might_push(on, branch)
+    return not settings
 
 
 def validate_input(inputs: MergeInput) -> tuple[str, str, object, str]:
@@ -195,7 +242,109 @@ def validate_input(inputs: MergeInput) -> tuple[str, str, object, str]:
     return repository, branch, local, workflow
 
 
-def _check_ci(repository: str, branch: str, sha: str, workflow: str) -> str | None:
+def _no_run_verification(
+    text: str, repository: str, forge: str, location: str, branch: str, sha: str, workflow: str
+) -> Verification | None:
+    config_missing = False
+    if forge == "github":
+        absent = (
+            _declared_github_exclusion(sha, branch) or wait_ci_forge._github_ci_configured(location, sha, _TIMEOUT) is False  # pylint: disable=protected-access
+        )
+    else:
+        errors = wait_ci_forge._gitlab_ci_exclusion(  # pylint: disable=protected-access
+            location, sha, branch, _TIMEOUT, include_missing_config=True
+        )
+        absent = errors is not None
+        config_missing = errors == ["Missing CI config file"]
+    if absent:
+        target_branch = branches.stored(text)
+        if target_branch is None and not config_missing:
+            target_branch = branches.effective(text, repository, branches.registry())
+        if not config_missing and target_branch and target_branch != branch:
+            if forge == "github":
+                publish_ci = _github_push_confirmed(sha, workflow, target_branch)
+            else:
+                publish_ci = _gitlab_push_confirmed(location, sha, target_branch)
+            if publish_ci:
+                return Verification(
+                    f"対象OID {sha} は作業ブランチのCI対象外",
+                    f"{target_branch}: {_PUBLISH_CI}",
+                )
+        return None
+    raise ActionableError(f"対象OID {sha} のpush CIが未確認", next_action=_RETRY)
+
+
+def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
+    # dry runのlocal includeは取り込み先の版を読み得る。候補OIDの静的展開と照合する。 pyfltr: allow-comment
+    lint = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT)  # pylint: disable=protected-access
+    if not (
+        lint
+        and lint.get("valid") is True
+        and isinstance(lint.get("jobs"), list)
+        and lint["jobs"]
+        and isinstance(merged := lint.get("merged_yaml"), str)
+        and merged.strip()
+    ):
+        return False
+    candidate = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT, dry_run=False)  # pylint: disable=protected-access
+    return bool(
+        candidate
+        and candidate.get("valid") is True
+        and candidate.get("merged_yaml") == merged
+        and _gitlab_rules_independent_of_commit(merged)
+    )
+
+
+def _gitlab_rules_independent_of_commit(merged: str) -> bool:
+    try:
+        config = yaml.load(merged, Loader=yaml.BaseLoader)  # noqa: S506
+    except yaml.YAMLError:
+        return False
+    if not isinstance(config, dict):
+        return False
+    branch_context = {
+        "CI_COMMIT_BRANCH",
+        "CI_COMMIT_REF_NAME",
+        "CI_COMMIT_REF_PROTECTED",
+        "CI_COMMIT_TAG",
+        "CI_DEFAULT_BRANCH",
+        "CI_PIPELINE_SOURCE",
+    }
+    pending: list[object] = [config]
+    seen: set[int] = set()
+    while pending:
+        node = pending.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, dict):
+            if node.keys() & {"changes", "exists", "only", "except"}:
+                return False
+            if isinstance(condition := node.get("if"), str):
+                variables = set(re.findall(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)", condition))
+                if variables - branch_context:
+                    return False
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+    return True
+
+
+def _run_groups(runs: list[RunRecord], fetched: list[RunRecord], sha: str) -> list[list[RunRecord]]:
+    by_id = {run.get("databaseId"): run for run in fetched}
+    groups = []
+    for run in runs:
+        group = [run]
+        for child_id in run.get("downstreamPipelineIds", ()):
+            child = by_id.get(child_id)
+            if child is None or child.get("headSha") != sha:
+                raise ActionableError(f"対象OID {sha} の子パイプラインを確認できない: {child_id}", next_action=_RETRY)
+            group.append(child)
+        groups.append(group)
+    return groups
+
+
+def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) -> Verification | None:
     try:
         forge, location = wait_ci_forge._resolve_forge("auto", repository)  # pylint: disable=protected-access
         fetch = wait_ci_forge._default_run_list_fn(forge, location, branch, _TIMEOUT)  # pylint: disable=protected-access
@@ -206,39 +355,40 @@ def _check_ci(repository: str, branch: str, sha: str, workflow: str) -> str | No
         fetched = fetch(sha)
         if len(fetched) >= 1000:
             raise ActionableError("CI一覧が取得上限1000件に達し、必要な実行を確定できない", next_action=_RETRY)
+        events = ("push", "workflow_dispatch") if forge == "github" else ("push", "api", "web")
         runs = [
             run
             for run in fetched
             if run.get("headSha") == sha
-            and run.get("event") == "push"
+            and run.get("event") in events
             and (forge != "github" or run.get("workflowName") == workflow)
         ]
         wait_ci_polling._run_ids(runs)  # pylint: disable=protected-access
         superseded = wait_ci_polling._superseded_cancelled_ids(runs)  # pylint: disable=protected-access
         runs = [run for run in runs if run["databaseId"] not in superseded]
         if not runs:
-            absent = (
-                _declared_github_exclusion(sha, branch) or wait_ci_forge._github_ci_configured(location, sha, _TIMEOUT) is False  # pylint: disable=protected-access
-                if forge == "github"
-                else wait_ci_forge._gitlab_ci_exclusion(location, sha, branch, _TIMEOUT) is not None  # pylint: disable=protected-access
-            )
-            if absent:
-                return None
-            raise ActionableError(f"対象OID {sha} のpush CIが未確認", next_action=_RETRY)
-        if any(run.get("status") != "completed" or run.get("conclusion") != "success" for run in runs):
-            states = ", ".join(f"{run['databaseId']}:{run.get('status')}/{run.get('conclusion')}" for run in runs)
+            return _no_run_verification(text, repository, forge, location, branch, sha, workflow)
+        groups = _run_groups(runs, fetched, sha) if forge == "gitlab" else [[run] for run in runs]
+        members = [run for group in groups for run in group]
+        if any(run.get("status") != "completed" or run.get("conclusion") != "success" for run in members):
+            states = ", ".join(f"{run['databaseId']}:{run.get('status')}/{run.get('conclusion')}" for run in members)
             jobs_of = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
-            detail = merge_ci_failures.describe(forge, location, runs, jobs_of, _TIMEOUT)
+            detail = merge_ci_failures.describe(forge, location, members, jobs_of, _TIMEOUT)
             raise ActionableError(f"対象OID {sha} のCIが成功していない: {states}{detail}", next_action=_RETRY)
         jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
-        if not all(_configured_checks_executed(jobs(location, run, _TIMEOUT), dotfiles=dotfiles) for run in runs):
+        if not all(
+            _configured_checks_executed([job for run in group for job in jobs(location, run, _TIMEOUT)], dotfiles=dotfiles)
+            for group in groups
+        ):
             raise ActionableError(f"対象OID {sha} の実ジョブの成功を確認できない", next_action=_RETRY)
     except wait_ci_forge.RunListError as error:
         raise ActionableError(f"対象OIDのCIを取得できない: {error}", next_action=_RETRY) from error
-    return f"対象OID {sha} のpush CI成功: {', '.join(str(run['databaseId']) for run in runs)}"
+    push_count = sum(run.get("event") == "push" for run in runs)
+    kind = "push" if push_count == len(runs) else "push・手動起動" if push_count else "手動起動"
+    return Verification(f"対象OID {sha} の{kind} CI成功: {', '.join(str(run['databaseId']) for run in runs)}")
 
 
-def check(text: str, *, head: str) -> str:
+def check(text: str, *, head: str) -> Verification:
     inputs = merge_input(text)
     if inputs is None:
         raise ActionableError("マージ用WIの情報が無い", next_action="対象リポジトリとmerge_branchを保存する")
@@ -246,7 +396,7 @@ def check(text: str, *, head: str) -> str:
     sha = head
     if _SHA.fullmatch(sha) is None:
         raise ActionableError("取得した先端の完全OIDが必要", next_action=_RETRY)
-    return _check_ci(repository, branch, sha, workflow) or _check_local_evidence(local, repository, sha)
+    return _check_ci(text, repository, branch, sha, workflow) or Verification(_check_local_evidence(local, repository, sha))
 
 
 def cmd_verify_merge(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
@@ -254,8 +404,10 @@ def cmd_verify_merge(args: argparse.Namespace, private_notes: pathlib.Path) -> N
         (path,) = resolve_editable_targets([args.filename], private_notes)
         content = frontmatter.decode_entry_text(path.read_bytes())
     try:
-        message = check(content, head=args.head)
+        verified = check(content, head=args.head)
     except ActionableError as error:
         outcome.report_failure(str(error), next_action=error.next_action)
         raise SystemExit(1) from error
-    outcome.report_success(message)
+    outcome.report_success(verified.message)
+    if verified.info is not None:
+        outcome.report_info(verified.info)

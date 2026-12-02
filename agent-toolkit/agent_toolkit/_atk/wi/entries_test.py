@@ -176,14 +176,11 @@ def test_entry_metadata_is_parsed_once_per_acquisition(tmp_path: pathlib.Path, o
 
     with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
         for count in (1, 2):
-            selected = acquire()
-            assert [(item[1], item[4]) for item in selected] == [("github.com/example/repo", "awi")]
-            assert formatters.parse_source(selected[0][2]) == "001"
-            assert formatters.body_summary(selected[0][2]) == "要約"
+            (selected,) = acquire()
+            body = selected[2]
+            formatters.parse_source(body)
+            formatters.body_summary(body)
             assert parser.call_count == count
-        path.write_text(text.replace("001\n---", "002\n---"), encoding="utf-8")
-        assert not acquire()
-        assert parser.call_count == 3
 
 
 @pytest.mark.parametrize(
@@ -198,11 +195,28 @@ def test_named_read_preserves_special_input_values(tmp_path: pathlib.Path, text:
     path = tmp_path / "2026" / "10" / "20261018-000000-001.md"
     path.parent.mkdir(parents=True)
     path.write_text(text, encoding="utf-8")
-    with mock.patch.object(frontmatter, "parse_frontmatter", wraps=frontmatter.parse_frontmatter) as parser:
-        selected, missing = _wi_entries.read_named_entries(tmp_path, [(path.name, path.name)], target_repo=None)
-        assert not missing
-        assert selected[0][1:] == (repo, text, "unknown", kind)
-        assert parser.call_count == 1
+    selected, missing = _wi_entries.read_named_entries(tmp_path, [(path.name, path.name)], target_repo=None)
+    assert not missing
+    assert selected[0][1:] == (repo, text, "unknown", kind)
+
+
+def test_named_read_filters_the_latest_source(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "2026" / "10" / "20261018-000000-001.md"
+    path.parent.mkdir(parents=True)
+    body = "---\nstate: inbox\ntarget_repo: github.com/example/repo\ntype: awi\nsource: 001\n---\n\n要約\n"
+    targets = [(path.name, path.name)]
+    path.write_text(body, encoding="utf-8")
+
+    selected, missing = _wi_entries.read_named_entries(tmp_path, targets, target_repo=None, source="001")
+    assert not missing
+    assert len(selected) == 1
+    assert formatters.parse_source(selected[0][2]) == "001"
+    assert formatters.body_summary(selected[0][2]) == "要約"
+
+    path.write_text(body.replace("source: 001", "source: 002"), encoding="utf-8")
+    selected, missing = _wi_entries.read_named_entries(tmp_path, targets, target_repo=None, source="001")
+    assert not selected
+    assert missing == [path.name]
 
 
 def test_acquired_text_preserves_literal_scalars_and_typed_schedule(tmp_path: pathlib.Path) -> None:

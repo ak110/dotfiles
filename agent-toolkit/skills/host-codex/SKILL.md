@@ -96,7 +96,8 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 4. `exec_command`の初回の`yield_time_ms`は公開の上限30000ms以内とし、コマンド自身にも有限の期限を持たせる。
    長い終了待ちの所有者と回収時間は、本書「agents_serverの二層待機」で選ぶ。
 5. `apply_patch`で既存のファイルを全面的に置き換える時も、同じパスへのUpdateを使う（1つのpatchで同じパスをDeleteとAddに分けると適用に失敗する）。
-6. 明示の指示が無い限り、Officeファイルは原本を変えずに扱う。
+6. Codexのプラグインを更新した担当は、共有のapp-server daemonの再起動も自分で担い、ユーザーへ依頼しない（再起動の条件と手順はプロジェクトの案内に従う）。
+7. 明示の指示が無い限り、Officeファイルは原本を変えずに扱う。
    共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:writing-standards/references/shared-office-documents.md`を全文読む。
    CSVの符号化は利用側の仕様とcoding-standardsの符号化の基本原則に従って決める。
 

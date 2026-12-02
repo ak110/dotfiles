@@ -1,16 +1,35 @@
 import pathlib
 import subprocess
+import sys
+import time
 import types
 from typing import Any
 
 import pytest
 
 from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule
-from agent_toolkit._common import process_loop_session
+from agent_toolkit._common import process_loop_session, state_paths
 from agent_toolkit._testing import git_repository
 
 _START = 1_000_000.0
 _SESSION = "circuit-session"
+
+
+def test_background_check_is_reaped_without_waiting_for_next_check(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(process_loop_schedule, "_atk_command", lambda *_: [sys.executable, "-c", "raise SystemExit(7)"])
+    child = process_loop_schedule._spawn([], tmp_path, "check.log")  # pylint: disable=protected-access
+    try:
+        deadline = time.monotonic() + 5
+        while child.returncode is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert child.returncode == 7
+        assert (tmp_path / "check.log").is_file()
+    finally:
+        child.wait(timeout=3)
 
 
 def _context(
@@ -200,7 +219,7 @@ def _push_branch(repository: pathlib.Path, branch: str) -> None:
     git_repository.run_git(repository, "push", "--quiet", "origin", f"{branch}:{branch}")
 
 
-def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_path):
+def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_path, monkeypatch):
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
     work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
     _push_branch(work, "main")
@@ -221,6 +240,32 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     assert observed.unreleased_at is not None
     released = process_loop_schedule.observe_repository(types.SimpleNamespace(worktree=work, branch="main", key="repo"))
     assert released is not None and released.unreleased_at is None and released.unpublished_wis == 0
+
+    notes = tmp_path / "notes"
+    month = notes / "2026" / "12"
+    month.mkdir(parents=True)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    urgent = "20261202-193800-001.md"
+    urgent_path = month / urgent
+    urgent_path.write_text("---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n", encoding="utf-8")
+    before = process_loop_schedule.observe_repository(repo)
+    assert before is not None and before.unpublished_urgent == ()
+    git_repository.commit_all(work, f"fix: 優先\n\nWI: {urgent}")
+    current = process_loop_schedule.observe_repository(repo)
+    assert current is not None and current.oldest_unpublished == observed.oldest_unpublished
+    assert current.unpublished_urgent == (urgent,)
+    assert observed.oldest_unpublished_at is not None
+    now = observed.oldest_unpublished_at + 60
+    previous = process_loop_schedule.Context(now, False, (observed,))
+    active = process_loop_schedule.Context(now, False, (current,))
+    previous_notice = process_loop_schedule.evaluate(now, previous)[0]
+    current_notice = process_loop_schedule.evaluate(now, active)[0]
+    repeat_notice = process_loop_schedule.evaluate(now + 60, active)[0]
+    assert previous_notice.id != current_notice.id == repeat_notice.id
+    assert "期限を待たず" in current_notice.text and urgent in current_notice.text
+    urgent_path.write_text("---\ntype: awi\ntarget_repo: other\npriority: urgent\n---\n", encoding="utf-8")
+    different_target = process_loop_schedule.observe_repository(repo)
+    assert different_target is not None and different_target.unpublished_urgent == ()
 
 
 @pytest.fixture(name="orchestrator")
@@ -288,6 +333,10 @@ class _Process:
 
     def poll(self) -> int | None:
         return None if self.running else 0
+
+    def wait(self) -> int:
+        self.running = False
+        return 0
 
 
 def test_inspection_launches_one_process_at_a_time(monkeypatch, tmp_path):

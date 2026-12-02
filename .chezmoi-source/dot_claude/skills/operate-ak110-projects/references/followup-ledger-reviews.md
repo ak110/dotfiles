@@ -2,6 +2,7 @@
 
 設定やCIの現在の推奨形は、pyfltrの`docs/guide/recommended.md`と`docs/guide/recommended-nonpython.md`を正とし、台帳へ写さない。
 各項目は既存成果物を見直す条件と方法を示し、プラグインの更新だけでは済まない作業を扱う。
+並行処理・常駐・公開・時刻・画面の実行時の振る舞いの見直しは`followup-ledger-reviews-runtime.md`にある。
 
 ## 失敗や警告の文面に次の操作を書く
 

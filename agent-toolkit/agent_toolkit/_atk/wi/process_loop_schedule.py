@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping
 from typing import Any
@@ -75,6 +76,7 @@ class RepositoryObservation:
     oldest_unpublished_at: float | None = None
     unreleased_at: float | None = None
     """系統ブランチが既定ブランチと異なり、既定ブランチへ未反映のcommitがある時の最古のcommitの時刻。  pyfltr: allow-comment"""
+    unpublished_urgent: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -123,16 +125,19 @@ def evaluate(now: float, context: Context) -> list[Item]:
     for repo in context.repositories:
         if repo.unpublished_wis >= 1 and repo.oldest_unpublished_at is not None:
             due = repo.unpublished_wis >= PUBLISH_COUNT or now - repo.oldest_unpublished_at >= PUBLISH_SECONDS
+            urgent = "、".join(repo.unpublished_urgent)
+            urgency = f" 優先WI {urgent} を含むため、汎用の期限を待たずに公開担当を起動する。" if urgent else ""
+            identity = f":urgent:{hashlib.sha256(urgent.encode()).hexdigest()[:16]}" if urgent else ""
             items.append(
                 Item(
-                    f"publish:{repo.target}:{repo.oldest_unpublished}:{int(due)}",
+                    f"publish:{repo.target}:{repo.oldest_unpublished}:{int(due)}{identity}",
                     "publish",
                     repo.target,
                     f"公開（{repo.target}）: 未公開の統合{repo.unpublished_wis}件、最古の未公開commit "
                     f"{display_time.format_display_time(repo.oldest_unpublished_at)}"
                     f"（{_elapsed(now - repo.oldest_unpublished_at)}経過）。"
                     f"汎用の期限（10件か最初の未公開commitから2時間30分）に{'達した' if due else '未達'}。"
-                    "期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する",
+                    + (urgency or "期限に達したか、対象のプロジェクト規範が即時の公開を定める場合は公開担当を起動する"),
                 )
             )
         if repo.unreleased_at is not None:
@@ -329,6 +334,29 @@ def _branch(repo: Any) -> str | None:
     return current or None
 
 
+def _unpublished_urgent(names: set[str], target: str) -> tuple[str, ...]:
+    from agent_toolkit._atk.wi import layout, priority, uwi_scan  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.entry_text import parse_frontmatter  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    notes = uwi_scan.private_notes_root()
+    if not names or notes is None:
+        return ()
+    result = []
+    for name in sorted(names):
+        path = layout.unique_dated_entry_path(notes, name)
+        if path is None:
+            continue
+        try:
+            parsed = parse_frontmatter(path.read_text(encoding="utf-8"))
+        except OSError, UnicodeError:
+            continue
+        if parsed is not None:
+            metadata, _ = parsed
+            if metadata.get("target_repo") == target and priority.priority_of(metadata) == priority.URGENT:
+                result.append(name)
+    return tuple(result)
+
+
 def observe_repository(repo: Any) -> RepositoryObservation | None:
     """登録対象の系統ブランチの未公開の統合と、既定ブランチへの未反映を観測する。  pyfltr: allow-comment"""
     branch = _branch(repo)
@@ -361,6 +389,7 @@ def observe_repository(repo: Any) -> RepositoryObservation | None:
         oldest[0] if oldest else None,
         oldest[1] if oldest else None,
         unreleased_at,
+        _unpublished_urgent(names, repo.key.partition("@")[0]),
     )
 
 
@@ -597,7 +626,7 @@ def _spawn(arguments: list[str], cwd: pathlib.Path, log_name: str) -> subprocess
     log_path.parent.mkdir(parents=True, exist_ok=True)
     file_lock.rotate_if_needed(log_path, _LOG_MAX_BYTES)
     with log_path.open("ab") as log:
-        return subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with  # 自身の配布物のCLIを固定の引数で背景起動し、待たない。
+        child = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with  # 待機は呼び出し元ではなく回収スレッドが行う
             _atk_command(*arguments),
             cwd=cwd,
             env=_child_environment(),
@@ -606,6 +635,8 @@ def _spawn(arguments: list[str], cwd: pathlib.Path, log_name: str) -> subprocess
             stderr=log,
             creationflags=windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
+    threading.Thread(target=child.wait, name="process-loop-check-reaper", daemon=True).start()
+    return child
 
 
 def launch_inspection(cwd: pathlib.Path) -> bool:

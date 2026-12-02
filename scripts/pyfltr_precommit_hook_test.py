@@ -107,6 +107,7 @@ def test_comment_check_runs_before_other_checks(tmp_path: pathlib.Path, failure:
     )
     hooks[0]["entry"] = shlex.join([sys.executable, "-m", "pyfltr.comment_check"])
     hooks[1]["entry"] = shlex.join([sys.executable, str(pathlib.Path(pyfltr_precommit.__file__).resolve()), "--hook"])
+    hooks[1]["env"]["PATH"] = os.pathsep.join((str(pathlib.Path(sys.executable).parent), os.environ["PATH"]))
     config = repo / "prek-test.json"
     config.write_text(json.dumps({"repos": [{"repo": "local", "hooks": hooks}]}), encoding="utf-8")
     commit_all(repo, "検査設定")
@@ -247,7 +248,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
     )
     (repo / ".venv").symlink_to(pathlib.Path(sys.executable).parent.parent, target_is_directory=True)
     (repo / "scripts").mkdir()
-    for name in ("pyfltr_precommit.py", "pyfltr_precommit_fast.py"):
+    for name in ("pyfltr_precommit.py", "pyfltr_precommit_fast.py", "pyfltr_precommit_verification.py"):
         shutil.copyfile(project / "scripts" / name, repo / "scripts" / name)
     commit_all(repo, "検証ランチャー")
     env.update(

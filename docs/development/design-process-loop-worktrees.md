@@ -4,6 +4,7 @@
 
 ## process-loopのworktree隔離
 
+巡回する会話は、登録した対象と系統ごとに専用worktreeを用意する。
 `atk wi process-loop`が起動した統括は、影響範囲の大きい主作業ツリーを直接編集せず、対象の処理を始める前に既存の`atk`操作でworktreeを準備する。
 
 worktreeの作成前と再利用前に、`.claude/worktrees/`がGitの無視対象であることを確認する。

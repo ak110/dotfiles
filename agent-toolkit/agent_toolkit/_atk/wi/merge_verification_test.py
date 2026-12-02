@@ -1,6 +1,7 @@
 import hashlib
 import json
 import subprocess
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -56,7 +57,7 @@ def test_ci_success_requires_exact_oid_and_execution(monkeypatch, runs, jobs, al
     monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     if allowed:
-        assert merge_verification.check(_body(), head=_COMMIT).startswith(f"対象OID {_COMMIT} のpush CI成功")
+        assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のpush CI成功")
     else:
         with pytest.raises(ActionableError) as failure:
             merge_verification.check(_body(), head=_COMMIT)
@@ -88,7 +89,7 @@ def test_equivalent_evidence_is_only_for_proven_non_ci_target(tmp_path, monkeypa
         with pytest.raises(ActionableError, match="CIが未確認"):
             merge_verification.check(_body(evidence), head=_COMMIT)
     else:
-        assert merge_verification.check(_body(evidence), head=_COMMIT).startswith("CI非対象")
+        assert merge_verification.check(_body(evidence), head=_COMMIT).message.startswith("CI非対象")
         for changes in ({"commit": "b" * 40}, {"argv": ["true"]}, {"exit_code": False}, {"output_sha256": "f" * 64}):
             _write_evidence(evidence, review, {**values, **changes})
             with pytest.raises(ActionableError, match="同等の検証記録"):
@@ -131,7 +132,7 @@ def test_does_not_count_unrelated_or_skipped_ci(monkeypatch, workflow, jobs, all
     monkeypatch.setattr(wait_ci_forge, "_github_ci_configured", lambda *_args: True)
     monkeypatch.setattr(merge_verification, "_declared_github_exclusion", lambda *_args: False)
     if allowed:
-        assert merge_verification.check(_body(), head=_COMMIT).startswith(f"対象OID {_COMMIT} のpush CI成功")
+        assert merge_verification.check(_body(), head=_COMMIT).message.startswith(f"対象OID {_COMMIT} のpush CI成功")
     else:
         with pytest.raises(ActionableError):
             merge_verification.check(_body(), head=_COMMIT)
@@ -185,7 +186,9 @@ def test_cmd_edit_checks_merge_metadata_before_persisting_it(tmp_path, monkeypat
     assert path.read_bytes() == original
 
 
-@pytest.mark.parametrize(("source", "allowed"), [("push", True), ("web", False), ("merge_request_event", False), (None, False)])
+@pytest.mark.parametrize(
+    ("source", "allowed"), [("push", True), ("api", True), ("web", True), ("merge_request_event", False), (None, False)]
+)
 def test_gitlab_merge_gate_preserves_observed_pipeline_source(monkeypatch, source, allowed):
     repository = "gitlab.example.com/group/project"
     body = _body().replace(_REPO, repository)
@@ -201,9 +204,10 @@ def test_gitlab_merge_gate_preserves_observed_pipeline_source(monkeypatch, sourc
         return [{"id": 8, "name": "test", "status": "success", "allow_failure": False}]
 
     monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", forge_json)
-    monkeypatch.setattr(wait_ci_forge, "_gitlab_ci_exclusion", lambda *_args: None)
+    monkeypatch.setattr(wait_ci_forge, "_gitlab_ci_exclusion", lambda *_args, **_kwargs: None)
     if allowed:
-        assert merge_verification.check(body, head=_COMMIT).endswith("push CI成功: 7")
+        kind = "push" if source == "push" else "手動起動"
+        assert merge_verification.check(body, head=_COMMIT).message.endswith(f"{kind} CI成功: 7")
     else:
         with pytest.raises(ActionableError, match="CIが未確認"):
             merge_verification.check(body, head=_COMMIT)
@@ -248,3 +252,140 @@ def test_failed_ci_reports_failed_jobs_and_tests_without_the_full_log(monkeypatc
     assert message.count("test_slow") == 1
     assert len(message) < 400
     assert requested == [["gh", "run", "view", "--repo", "example/test", "--job", "2", "--log-failed"]]
+
+
+@pytest.mark.parametrize(("status", "conclusion"), [("completed", "success"), ("completed", "failure"), ("in_progress", None)])
+def test_github_dispatch_cannot_fall_back_to_publication_ci(monkeypatch, status, conclusion):
+    run = {
+        "databaseId": 4,
+        "headSha": _COMMIT,
+        "status": status,
+        "conclusion": conclusion,
+        "event": "workflow_dispatch",
+        "workflowName": "CI",
+    }
+    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [run])
+    monkeypatch.setattr(wait_ci_forge, "_gh_job_list", lambda *_args: [{"name": "test", "conclusion": "success"}])
+
+    def unexpected(*_args):
+        pytest.fail("対象OIDでCIが実行されていたため、公開先のCIを照会しない")
+
+    monkeypatch.setattr(merge_verification, "_github_workflows", unexpected)
+    if conclusion == "success":
+        assert "手動起動 CI成功: 4" in merge_verification.check(_body(), head=_COMMIT).message
+    else:
+        with pytest.raises(ActionableError, match="CIが成功していない"):
+            merge_verification.check(_body(), head=_COMMIT)
+
+
+@pytest.mark.parametrize(
+    ("alternatives", "expected"),
+    [
+        ([("CI", {"push": {"branches": ["develop"]}})], True),
+        ([("CI", {"pull_request": ""})], False),
+        ([("CI", {"pull_request": ""}), ("Other", {"push": {"branches": ["develop"]}})], False),
+    ],
+)
+def test_github_publication_needs_the_selected_workflow(monkeypatch, alternatives, expected):
+    body = _body().replace("merge_branch: fix/demo", "merge_branch: fix/demo\ntarget_branch: develop")
+    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [])
+    monkeypatch.setattr(merge_verification, "_github_workflows", lambda sha: alternatives if sha == _COMMIT else None)
+    if expected:
+        assert "公開工程のCI成功" in (merge_verification.check(body, head=_COMMIT).info or "")
+    else:
+        with pytest.raises(ActionableError, match="同等の検証結果が無い"):
+            merge_verification.check(body, head=_COMMIT)
+
+
+_BRANCH_RULE = """test: {rules: [{if: '$CI_COMMIT_BRANCH == "develop"'}], script: [make test]}"""
+
+
+@pytest.mark.parametrize(
+    ("target_jobs", "merged", "candidate_yaml", "allowed"),
+    [
+        ([{"name": "test"}], _BRANCH_RULE, _BRANCH_RULE, True),
+        ([{"name": "test"}], _BRANCH_RULE, "test: {script: [other]}", False),
+        ([{"name": "test"}], "test: {rules: [{exists: [Makefile]}]}", "test: {rules: [{exists: [Makefile]}]}", False),
+        ([{"name": "test"}], "test: {only: {changes: [src/**]}}", "test: {only: {changes: [src/**]}}", False),
+        (
+            [{"name": "test"}],
+            'test: {only: {variables: ["$CI_COMMIT_TITLE"]}}',
+            'test: {only: {variables: ["$CI_COMMIT_TITLE"]}}',
+            False,
+        ),
+        (
+            [{"name": "test"}],
+            'test: {except: {variables: ["$CI_COMMIT_TITLE"]}}',
+            'test: {except: {variables: ["$CI_COMMIT_TITLE"]}}',
+            False,
+        ),
+        ([{"name": "test"}], 'test: {rules: [{if: "$CI_COMMIT_TITLE"}]}', 'test: {rules: [{if: "$CI_COMMIT_TITLE"}]}', False),
+        ([], _BRANCH_RULE, _BRANCH_RULE, False),
+        (None, None, None, False),
+    ],
+)
+def test_gitlab_publication_queries_target_ref_at_candidate_oid(monkeypatch, target_jobs, merged, candidate_yaml, allowed):
+    body = _body().replace(_REPO, "gitlab.example.com/group/project")
+    body = body.replace("merge_branch: fix/demo", "merge_branch: fix/demo\ntarget_branch: develop")
+    refs = []
+    monkeypatch.setattr(wait_ci_forge, "_default_run_list_fn", lambda *_args: lambda _sha: [])
+
+    def response(command, *_args, **_kwargs):
+        query = parse_qs(urlsplit(command[2]).query)
+        assert query["content_ref"] == [_COMMIT]
+        assert query["include_jobs"] == ["true"]
+        (ref,) = query["dry_run_ref"]
+        (dry_run,) = query["dry_run"]
+        refs.append((ref, dry_run))
+        if ref == "fix/demo":
+            return {
+                "valid": False,
+                "jobs": [],
+                "errors": ["The pipeline did not run. Review the workflow:rules configuration for the pipeline."],
+            }
+        if target_jobs is None:
+            raise wait_ci_forge.RunListError("fixture: CI Lint unavailable")
+        return {"valid": True, "jobs": target_jobs, "merged_yaml": merged if dry_run == "true" else candidate_yaml}
+
+    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", response)
+    if allowed:
+        assert "公開工程のCI成功" in (merge_verification.check(body, head=_COMMIT).info or "")
+    else:
+        with pytest.raises(ActionableError, match="同等の検証結果が無い"):
+            merge_verification.check(body, head=_COMMIT)
+    assert refs == [("fix/demo", "true"), ("develop", "true")] + ([("develop", "false")] if target_jobs else [])
+
+
+@pytest.mark.parametrize(
+    ("status", "sha", "error"),
+    [
+        ("success", _COMMIT, None),
+        ("failed", _COMMIT, "CIが成功していない"),
+        ("success", "b" * 40, "子パイプラインを確認できない"),
+    ],
+)
+def test_gitlab_bridge_only_parent_uses_its_candidate_child_jobs(monkeypatch, status, sha, error):
+    body = _body().replace(_REPO, "gitlab.example.com/group/project")
+
+    def response(command, *_args, **_kwargs):
+        if command[:3] == ["glab", "ci", "list"]:
+            return [{"id": 7, "project_id": 3, "sha": _COMMIT, "source": "api", "status": "success"}]
+        route = command[2].split("pipelines/")[1].split("?")[0]
+        match route:
+            case "7/bridges":
+                return [{"downstream_pipeline": {"id": 8, "project_id": 3}}]
+            case "8":
+                return {"id": 8, "project_id": 3, "sha": sha, "source": "parent_pipeline", "status": status}
+            case "8/bridges" | "7/jobs":
+                return []
+            case "8/jobs":
+                return [{"id": 9, "name": "test", "status": status, "allow_failure": False}]
+            case _:
+                pytest.fail(f"予期しないGitLab照会: {command}")
+
+    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", response)
+    if error is None:
+        assert "手動起動 CI成功: 7" in merge_verification.check(body, head=_COMMIT).message
+    else:
+        with pytest.raises(ActionableError, match=error):
+            merge_verification.check(body, head=_COMMIT)

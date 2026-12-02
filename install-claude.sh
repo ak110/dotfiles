@@ -572,7 +572,7 @@ plugin_cli_dir=$(
         [ -x "$candidate/atk" ] || continue
         version_dir=${candidate%/*}
         printf '%s\t%s\n' "${version_dir##*/}" "$candidate"
-    done | sort -t "$(printf '\t')" -k1,1V | tail -1 | cut -f2-
+    done | LC_ALL=C sort -t "$(printf '\t')" -k1,1V | tail -1 | cut -f2-
 )
 if [ -z "$plugin_cli_dir" ] || [ ! -x "$plugin_cli_dir/atk" ]; then
     echo "atk: agent-toolkit プラグインが見つかりません。install-claude.sh を再実行してください。" >&2
