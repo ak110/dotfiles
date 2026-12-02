@@ -127,7 +127,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する。
   結果UWIの回答で変更できる。
   直接追加するには `atk run-script research-sources -- --add-account=<アカウント>` または `--add-query=<検索語>` を使う。
   削除には `--remove-account` または `--remove-query` を使う。
-  X APIは `weekly_research_x_api` を `true` にするまで呼ばない。
+  X APIは `weekly_research_x_api` を `true` にし、担当ホストに週次専用の承認残額を登録するまで呼ばない。
   最低取得枠が上限に収まる場合は全購読を毎週読み、超える場合は週ごとに対象を入れ替える。
   Xの検索は直近7日が対象のため、輪番で読まなかった週の投稿は取得できないことがある。
   `X_BEARER_TOKEN=値`は、週次調査を実行する端末の設定画面で`weekly_research_x_env`へ入力する。
@@ -135,6 +135,33 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する。
   保存先と秘密値の保持・削除は[接続設定](claude-code-connections.md#認証の用意)と同じである。
   1回の上限は100投稿・20ユーザー
 - `agent-toolkit:atk-mode export-session`: Claude CodeとCodexのセッション記録をMarkdownへ出力する
+
+### 週次Xの承認残額を登録する
+
+週次の設定担当が行う。
+すでに利用開始を設定していても、その設定から残額は引き継がない。
+件数・レート制限・請求周期の金額上限は、週次の承認残額に代えられない。
+Xだけが未設定・残額不足の場合も、他の情報源の調査は続く。
+
+1. 旧版からの移行時は旧版の送信が終わるまで待ち、以後は承認で指定された1台の同じOSユーザー・状態領域だけで実行する。
+   認可された読み取り手段で、[X Developer Consoleの課金](https://docs.x.com/x-api/getting-started/pricing#spending-limits)から設定中のアプリの現行請求周期・上限・確定消費、ユーザーと投稿の読取単価を確かめる。
+   承認のうち週次に配分された額と、そのうちすでに使った額を確かめる。
+   共通上限がある場合は手動と週次を事前に配分し、合計を上限内に収める。
+   既送信・進行中・課金不明のうち確定消費に含まれると確かめられない最大費用を控除に含める。
+2. 確認できた値をJSONオブジェクトへ書き、`atk run-script research-sources -- --install-x-approval <JSONファイル>`を実行する。
+   `host`は実行ホストの`socket.gethostname()`の値、`billing_start`・`billing_end`・`expires_at`は時差付き日時（終了時刻は枠に含まない）。
+   金額には週次配分（`weekly_cap`）、その確定消費（`weekly_spent`）、請求枠（`billing_cap`）、その確定消費（`billing_spent`）、未確定分（`unconfirmed`）を指定する。
+   `post_price`・`user_price`は承認期間を通じたリソースごとの上限単価。
+   金額の単位は100万分の1米ドルとし、消費額と単価は端数を切り上げ、上限は切り捨てる。
+   `uncertain_slot`には移行時に課金不明の要求がある週の回識別子（例: `research@2026-11-29`）、なければ`null`を指定する。
+   JSONに資格情報は書かない。
+3. 登録はXに通信せず、同じ請求周期の上書きも行わない。
+   状態は`atk config get state_dir`配下の`session-review/weekly/research-x-approval.sqlite3`にあり、削除、複製、バックアップからの巻き戻しで残額を補充しない。
+   枠からは送信前に最大費用を確保し、成功・通信切断でも返さない。
+   課金の有無が不明な同じ情報源は同じ回に自動で送らない。
+   次の請求周期でも各値を確かめてから登録する。
+   残額・認可・適用単価が不明になった場合は`weekly_research_x_api`を`false`にして有料分だけを止め、確認項目を週次結果に残す。
+   アカウントへの認証操作が必要な場合だけユーザーに確認し、資格情報や新しい支出を求めない。
 
 ## 更新と削除
 

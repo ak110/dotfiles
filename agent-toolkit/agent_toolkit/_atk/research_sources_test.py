@@ -1,13 +1,16 @@
 import argparse
 import datetime
 import json
+import socket
 import typing
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import research_sources, research_subscriptions, run_script, run_skill
+from agent_toolkit._atk import research_sources, research_subscriptions, research_x_budget, run_script, run_skill
 from agent_toolkit._common import private_notes, session_review
 from agent_toolkit._testing import git_repository
 
@@ -104,6 +107,7 @@ def _x_settings(monkeypatch, tmp_path):
     env_file = tmp_path / "x-api.env"
     env_file.write_text(f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}\n", encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
+    _install_budget()
     _subscriptions(accounts=["poteto", "mattpocockuk"])
     _subscriptions(queries=["claude code hooks"])
     return env_file
@@ -111,6 +115,110 @@ def _x_settings(monkeypatch, tmp_path):
 
 def _by_source(result):
     return {source["source"]: source for source in result["sources"]}
+
+
+def _approval_input(**changes):
+    return {
+        "host": socket.gethostname(),
+        "billing_start": "2026-11-01T00:00:00+00:00",
+        "billing_end": "2026-12-01T00:00:00+00:00",
+        "expires_at": "2026-12-01T00:00:00+00:00",
+        "weekly_cap": 10000,
+        "weekly_spent": 0,
+        "billing_cap": 10000,
+        "billing_spent": 0,
+        "unconfirmed": 0,
+        "post_price": 1,
+        "user_price": 5,
+        "uncertain_slot": None,
+    } | changes
+
+
+def _install_budget(**changes):
+    return research_x_budget.install(research_sources.x_approval_path(), _approval_input(**changes), _TOKEN, now=_NOW)
+
+
+@pytest.mark.parametrize(("left", "expected"), [(50, 1), (60, 2)])
+def test_same_approval_serializes_the_reservation_without_serializing_the_send(left, expected):
+    assert _install_budget(weekly_cap=100, weekly_spent=35, unconfirmed=65 - left) == left
+    budget_path = research_sources.x_approval_path()
+    ready = Barrier(2, timeout=5)
+    sent = Barrier(2, timeout=5) if expected == 2 else None
+
+    def request(size):
+        def fake_send(url, _headers):
+            if sent is not None:
+                sent.wait()
+            return 200, b'{"data":[]}'
+
+        approval = research_x_budget.Approval(budget_path, _SLOT, _TOKEN, lambda: _NOW)
+        fetch = research_sources._approved_x_fetch(fake_send, approval)
+        ready.wait()
+        url = f"{research_sources.X_API_BASE}/users/{size}/tweets?max_results={size}"
+        try:
+            fetch(url, {})
+        except research_sources.SourceError:
+            return 0
+        return size
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        charges = list(pool.map(request, (35, 25)))
+    assert sum(charge > 0 for charge in charges) == expected
+    assert sum(charges) <= left
+    with pytest.raises(research_x_budget.BudgetError, match="上書きできない"):
+        _install_budget()
+
+
+@pytest.mark.parametrize("bound", ["absent", "different-host", "different-key", "expired"])
+def test_unverified_approval_stops_only_paid_x(monkeypatch, bound):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
+    _subscriptions(queries=["claude code hooks"])
+    now = _NOW
+    if bound != "absent":
+        _install_budget()
+    if bound == "different-host":
+        monkeypatch.setattr(socket, "gethostname", lambda: "not-approved")
+    if bound == "different-key":
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}=unbound")
+    if bound == "expired":
+        now += datetime.timedelta(days=10)
+    fetch = _Recorded(_base_responses())
+    results = _by_source(research_sources.collect(_SLOT, fetch=fetch, now=now))
+    assert fetch.x_calls() == []
+    assert "--install-x-approval" in results["x:search:claude code hooks"]["reason"]
+    assert results["changelog:claude-code"]["status"] == "read"
+
+
+def test_uncertain_send_survives_collector_restart(monkeypatch):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
+    _subscriptions(queries=["one query"])
+    _install_budget(weekly_cap=500)
+    first = _Recorded(_base_responses())
+    research_sources.collect(_SLOT, fetch=first, now=_NOW)
+    assert len(first.x_calls()) == 1
+    second = _Recorded(_base_responses())
+    results = _by_source(research_sources.collect(_SLOT, fetch=second, now=_NOW + datetime.timedelta(minutes=1)))
+    assert second.x_calls() == []
+    assert "自動再送しない" in results["x:search:one query"]["reason"]
+
+
+def test_later_page_uses_the_migrated_remaining_amount(monkeypatch):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "true")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_ENV", f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}")
+    _subscriptions(accounts=["poteto"])
+    monkeypatch.setattr(research_sources.config_settings, "X_MAX_POSTS", 10)
+    session_review.write(
+        research_sources.positions_path(),
+        {"user_ids": {"poteto": "123"}, "gaps": {"x:account:poteto": {"since_id": "100", "until_id": "190"}}},
+    )
+    assert _install_budget(weekly_cap=100, weekly_spent=83, billing_cap=150, billing_spent=135, unconfirmed=3) == 12
+    fetch = _Recorded(_base_responses() | {f"{research_sources.X_API_BASE}/users/123/tweets": (200, b'{"data":[],"meta":{}}')})
+    results = _by_source(research_sources.collect(_SLOT, fetch=fetch, now=_NOW))
+    assert len(fetch.x_calls()) == 1
+    assert "until_id=190" in fetch.x_calls()[0]
+    assert "最大費用を確保できない" in results["x:account:poteto"]["reason"]
 
 
 def test_without_usage_start_x_api_is_not_called(x_settings):
@@ -324,8 +432,9 @@ def test_records_keep_no_full_post_text(x_settings, monkeypatch):
     output = json.dumps(result, ensure_ascii=False)
     assert _FULL_TEXT in output
     research_sources.commit_positions(_SLOT)
-    stored = "".join(path.read_text(encoding="utf-8") for path in session_review.directory().rglob("*") if path.is_file())
-    assert _FULL_TEXT[:40] not in stored
+    stored = b"".join(path.read_bytes() for path in session_review.directory().rglob("*") if path.is_file())
+    assert _FULL_TEXT[:40].encode() not in stored
+    assert _TOKEN.encode() not in stored
     event = {"type": "user", "message": {"content": [{"type": "tool_result", "content": output}]}}
     summarized = run_skill.summarize_event_line(json.dumps(event, ensure_ascii=False))
     assert _FULL_TEXT[:40] not in summarized
