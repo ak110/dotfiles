@@ -19,7 +19,7 @@ Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロ�
 | 対象 | スキル |
 | --- | --- |
 | `agent-toolkit/`・`agent-basics/`と`.claude-plugin/marketplace.json`の編集、バージョンの更新、権限設定の配置 | `agent-toolkit-edit` |
-| エージェント向け文書の改訂と追従、自セッションへの適用、`プロジェクト規範の指定` | `edit-dotfiles-norms` |
+| エージェント向け文書の改訂と追従、自セッションへの適用 | `edit-dotfiles-norms` |
 | ロールが使うファイル群、配布元と配布先の対応 | `dotfiles-repo-layout` |
 | `pytools/`、`scripts/`、`libexec/`、`bin/`、`rust/`の配置と実装 | `pytools-edit` |
 | LinuxとWindowsのペアファイルの同期 | `sync-platform-pair` |

@@ -12,6 +12,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     codex_providers,
     codex_resume_state,
+    configured_model,
     resume_waits,
     shared_roots,
     turn_state,
@@ -326,7 +327,7 @@ class CodexConnectionsMixin:
         """
         if not session.codex_model_provider or not session.turn_completed or session.turn_start_ambiguous:
             return False
-        if codex_connection.role_of(session.model_type) == "orchestrator":
+        if codex_connection.role_of(session.model_type) in {"cli", "orchestrator"}:
             return False
         result = session.pending_result
         status = result["status"] if result is not None else session.status
@@ -339,9 +340,15 @@ class CodexConnectionsMixin:
             return False
         if session.codex_provider_resume_pending:
             return True
-        return status == "failed" and codex_providers.fallback_failure(
-            error, subscription=session.codex_model_provider == session.codex_subscription_provider
-        )
+        is_subscription = session.codex_model_provider == session.codex_subscription_provider
+        if (
+            status == "failed"
+            and is_subscription
+            and codex_providers.fallback_failure(error, subscription=True)
+            and configured_model.has_other_pass1_candidate(session)
+        ):
+            return False
+        return status == "failed" and codex_providers.fallback_failure(error, subscription=is_subscription)
 
     @staticmethod
     async def _apply_connection_order(session: SessionState, client: Any) -> codex_providers.ProviderSelection | None:

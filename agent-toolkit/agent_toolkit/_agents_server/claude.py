@@ -50,7 +50,7 @@ from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError, SessionOwnerGoneError
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, begin_reply
-from agent_toolkit._atk import claude_connection
+from agent_toolkit._atk import claude_connection, config_resolution
 from agent_toolkit._common import claude_connection as connection_settings
 from agent_toolkit._common.next_action import ActionableError
 
@@ -133,10 +133,22 @@ class ClaudeServerManager(ClaudeStream):
         request_prompt: str | None = None,
         result_contract_recovery_consumed: bool = False,
     ) -> SessionState:
-        role = "orchestrator" if model_type == "cli" else "delegate"
-        choices = claude_connection.candidates(role, env=child_environment.inherited())
+        role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
+        inherited_env = child_environment.inherited()
+        choices = claude_connection.candidates(role, env=inherited_env)
         failures = list(choices.diagnostics)
         connections = choices.connections
+        if (
+            not connections
+            and config_resolution.PAYG_MODE.get() == "exclude"
+            and claude_connection.candidates(role, env=inherited_env, payg_mode="only").connections
+        ):
+            from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
+
+            raise StartCandidateUnavailable(
+                "Claudeのサブスクリプション・クレジット接続が無いため1巡目では起動せず、他候補を先に試す",
+                scope="launch_engine",
+            )
         if role == "delegate":
             # 同じプロセスで直前に残高不足を観測した場合は、クレジットで失敗して切り替える往復を省く。
             connections = api_credits.order(connections, _connection_kind, engine="claude")
@@ -237,7 +249,7 @@ class ClaudeServerManager(ClaudeStream):
             if isinstance(prompt, ChildCompletionPrompt):
                 prompt.child_delivery.reply_key = (existing_session.turn_seq, existing_session.started_at)
         selected = connection_kind
-        role = "orchestrator" if model_type == "cli" else "delegate"
+        role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
         _LOG.info("claude_connection_attempt connection=%s role=%s resumed=true", selected, role)
         try:
             session = await self._start_owned_task(
@@ -320,32 +332,33 @@ class ClaudeServerManager(ClaudeStream):
         )
         loop = asyncio.get_running_loop()
         initialized: asyncio.Future[SessionState] = loop.create_future()
-        task: asyncio.Task[Any] = asyncio.create_task(
-            self._run(
-                prompt,
-                cwd,
-                model,
-                effort,
-                options,
-                initialized,
-                expected_session_id=session_id,
-                model_type=model_type,
-                launch_kind=launch_kind,
-                excluded_candidates=excluded_candidates,
-                turn_seq=turn_seq,
-                diagnostic=diagnostic,
-                api_env_file=api_env_file,
-                connection_kind=connection_kind,
-                existing_session=existing_session,
-                request_prompt=request_prompt
-                if request_prompt is not None
-                else prompt
-                if isinstance(prompt, str)
-                else handoff_prompt,
-                result_contract_recovery_consumed=result_contract_recovery_consumed,
-                adopted_client=adopted_client,
+        with config_resolution.payg_mode_scope("all"):
+            task: asyncio.Task[Any] = asyncio.create_task(
+                self._run(
+                    prompt,
+                    cwd,
+                    model,
+                    effort,
+                    options,
+                    initialized,
+                    expected_session_id=session_id,
+                    model_type=model_type,
+                    launch_kind=launch_kind,
+                    excluded_candidates=excluded_candidates,
+                    turn_seq=turn_seq,
+                    diagnostic=diagnostic,
+                    api_env_file=api_env_file,
+                    connection_kind=connection_kind,
+                    existing_session=existing_session,
+                    request_prompt=request_prompt
+                    if request_prompt is not None
+                    else prompt
+                    if isinstance(prompt, str)
+                    else handoff_prompt,
+                    result_contract_recovery_consumed=result_contract_recovery_consumed,
+                    adopted_client=adopted_client,
+                )
             )
-        )
         self._tasks.add(task)
         task.add_done_callback(self._forget_task)
         try:

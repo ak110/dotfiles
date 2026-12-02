@@ -62,7 +62,7 @@ def _inputs(
     )
     judgments = tmp_path / "judgments.yaml"
     document: dict[str, Any] = {
-        "選定": [{"WI": name, "レーン": "lane-01", "書込対象": ["src/model.py"]} for name in names],
+        "選定": [{"WI": name, "レーン": "lane-01"} for name in names],
         "見込みの補正": {"係数": 1, "参照した記録": [], "除外した記録": []},
         "レーンの所要時間": [
             {
@@ -110,7 +110,7 @@ def _merge_args(
     ]
 
 
-@pytest.mark.parametrize("kind", ["書込重複", "依存", "再開計画"])
+@pytest.mark.parametrize("kind", ["依存", "再開計画"])
 def test_public_generation_uses_candidate_facts_and_typed_edges_once(
     environment: tuple[pathlib.Path, pathlib.Path],
     tmp_path: pathlib.Path,
@@ -120,13 +120,7 @@ def test_public_generation_uses_candidate_facts_and_typed_edges_once(
     names = ["first.md", "second.md"]
     _wi(notes, names[0])
     _wi(notes, names[1], [names[0]])
-    evidence = (
-        {"定義1": ["modelの変更"], "定義2": ["modelの変更"], "段階比較": "同段階で同じ定義を処理する"}
-        if kind == "書込重複"
-        else {"依存元": names[1]}
-        if kind == "依存"
-        else {}
-    )
+    evidence = {"依存元": names[1]} if kind == "依存" else {}
     facts, judgments = _inputs(tmp_path, names, edges=[{"WI1": names[0], "WI2": names[1], "種別": kind, "根拠": evidence}])
     if kind == "再開計画":
         value = yaml.safe_load(judgments.read_text(encoding="utf-8"))
@@ -143,10 +137,7 @@ def test_public_generation_uses_candidate_facts_and_typed_edges_once(
     assert initial["候補WI"] == names and initial["レーン割当"] == dict.fromkeys(names, "lane-01")
     assert initial["不可分成分"][0]["WI"] == names
     generated = initial["不可分成分"][0]["結合条件"][0]["根拠"]
-    if kind == "書込重複":
-        # パスと段階は選定が所有するため、根拠は意味判断の3欄だけを持つ。
-        assert set(generated) == {"定義1", "定義2", "段階比較"}
-    elif kind == "依存":
+    if kind == "依存":
         assert generated["depends_on"] == [names[0]] and generated["リポジトリ1"] == "github.com/test/repo"
     else:
         assert generated["計画1"] == generated["計画2"] == "/absolute/plans/shared.md"
@@ -406,20 +397,10 @@ def test_minimal_selection_generation_merge_and_integration(
     phase_correction: bool,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """非書込の未列挙と必要最小限の重なり記録で、生成・合流・統合状態を保存する。"""
     repo, notes = environment
-    reference = repo / "AGENTS.md"
-    reference.write_text("# 参照規範\n", encoding="utf-8")
-    (repo / "pyproject.toml").write_text(
-        '[[tool.agent-toolkit.pick-wi-check.norm-spec]]\nname = "規範"\npaths = ["AGENTS.md"]\n'
-        'require-text = ["規範変更時の必須記載"]\n',
-        encoding="utf-8",
-    )
     names = ["first.md", "second.md", *(f"planned-{index}.md" for index in range(9))]
     for name in names:
         _wi(notes, name)
-        source = entry_path(notes, name)
-        source.write_text(source.read_text(encoding="utf-8") + "`AGENTS.md`を参照する。\n", encoding="utf-8")
     facts, judgments = _inputs(tmp_path, names)
     data = yaml.safe_load(judgments.read_text(encoding="utf-8"))
     for row in data["選定"][1:]:
@@ -437,18 +418,7 @@ def test_minimal_selection_generation_merge_and_integration(
         for row in data["レーンの所要時間"]:
             row.update({"実装秒数": 200, "統合秒数": 30})
     if staged:
-        data["レーンの所要時間"][1].update({"段階": 2, "先行レーン": ["lane-01"]})
-    else:
-        data["レーン間の重なり"] = [
-            {
-                "レーン1": "lane-01",
-                "レーン2": "lane-02",
-                "共通パス": "src/model.py",
-                "レーン1の定義": ["入力"],
-                "レーン2の定義": ["表示"],
-                "判定": "交わらない",
-            }
-        ]
+        data["レーンの所要時間"][1].update({"段階": 2, "先行レーン": ["lane-01"], "着手前に必要なレーン": ["lane-01"]})
     judgments.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     output = tmp_path / "selection.yaml"
     assert _dispatch(str(judgments), "--candidate-file", str(facts), "--output", str(output), "--work-dir", str(repo)) == 0
@@ -463,7 +433,7 @@ def test_minimal_selection_generation_merge_and_integration(
     assert "全体の完了見込み秒数" not in saved
     initial = saved["初回配分"]
     assert all("書き込まない反映先" not in item for item in saved["選定"])
-    assert bool(saved.get("レーン間の重なり")) != staged
+    assert "レーン間の重なり" not in saved
     assert _dispatch(str(output), "--work-dir", str(repo)) == 0
     assert _dispatch(str(output), "--mark-integrated", "lane-01", "--output", str(output), "--work-dir", str(repo)) == 0
     _wi(notes, "added.md")
@@ -472,9 +442,6 @@ def test_minimal_selection_generation_merge_and_integration(
     if phase_correction:
         added["見込みの補正"] = {**data["見込みの補正"], "共有待ち秒数": 25}
         added["レーンの所要時間"][0].update({"実装秒数": 200, "統合秒数": 30})
-    if not staged:
-        # lane-01へ合流するadded.mdとlane-02のsecond.mdの組は、既存の記録が判定していないため追加側へ記録する。
-        added["レーン間の重なり"] = [{**data["レーン間の重なり"][0], "レーン1の定義": ["追加の入力"]}]
     addition.write_text(yaml.safe_dump(added, allow_unicode=True), encoding="utf-8")
     assert _dispatch(*_merge_args(tmp_path, repo, output, facts, addition, "added.md")) == 0
     merged_report = capsys.readouterr().out

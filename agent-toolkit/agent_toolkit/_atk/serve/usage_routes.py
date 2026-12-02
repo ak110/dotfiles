@@ -8,7 +8,7 @@ import quart
 from agent_toolkit._atk import config, config_usage, usage_refresh
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import process_tree, usage_observation, usage_settings
+from agent_toolkit._common import claude_quota_guard, process_tree, usage_observation, usage_settings
 
 _WINDOW_FIELDS = (
     "engine",
@@ -54,6 +54,14 @@ def _reset_setting() -> dict[str, Any]:
     return {"enabled": enabled}
 
 
+def _claude_quota_guard(now: float) -> dict[str, Any]:
+    try:
+        enabled = config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
+    except OSError, ValueError:
+        enabled = True
+    return claude_quota_guard.status(enabled=enabled, now=now)
+
+
 def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
     state = usage_settings.read_settings() if refresh is None else refresh
     profiles = {engine: usage_settings.read_metadata(engine) for engine in _METADATA_FIELDS}
@@ -68,6 +76,7 @@ def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
             for engine, fields in _METADATA_FIELDS.items()
         },
         "reset_settings": reset_settings,
+        "claude_quota_guard": _claude_quota_guard(now),
         "claude_inventory": [
             {key: entry[key] for key in ("scope", "count", "until")} for entry in state.get("claude_reset_inventory", [])
         ],

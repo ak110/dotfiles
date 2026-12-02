@@ -30,6 +30,7 @@ from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcR
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, utc_now
+from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import plugin_environment, process_tree, runtime_environment, windows_job
 from agent_toolkit._common.diagnostic_redaction import DiagnosticTail
@@ -175,8 +176,9 @@ class JsonRpcProcess:
             self._working_directory,
             self.process.pid,
         )
-        self._reader_task = asyncio.create_task(self._read_stdout())
-        self._stderr_task = asyncio.create_task(self._read_stderr())
+        with config_resolution.payg_mode_scope("all"):
+            self._reader_task = asyncio.create_task(self._read_stdout())
+            self._stderr_task = asyncio.create_task(self._read_stderr())
         self._initialization_stage = "process_started"
         _LOG.info("Codex App Server初期化段階: %s", self.initialization_diagnostic())
         try:

@@ -163,3 +163,84 @@ def test_probe_uses_low_tier_model_and_lightweight_startup(
         assert "--ignore-user-config" in argv and "--ignore-rules" in argv
         assert "--skip-git-repo-check" in argv
         assert argv[-1] == "可用性の確認"
+
+
+def test_select_available_with_provider_two_pass_payg_for_orchestrate_and_cli_half_budget(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._atk import claude_connection, codex_connection  # pylint: disable=import-outside-toplevel
+
+    calls: list[tuple[str, str | None]] = []
+
+    def fake_probe(engine, _probe_models, _env, _cwd, _candidate, context, *, codex_provider=None):
+        kind = context.claude_connection.kind if engine == "claude" and context.claude_connection else codex_provider
+        calls.append((engine, kind))
+        if engine == "claude" and kind == "subscription":
+            return (None, ("claude", 1, "limit"))
+        if engine == "codex" and kind == "openai":
+            return (None, ("codex", 1, "limit"))
+        if engine == "claude" and kind == "payg" and fail_claude_payg:
+            return (None, ("claude", 1, "limit"))
+        return None
+
+    fail_claude_payg = False
+    sub = claude_connection.Connection(kind="subscription")
+    payg = claude_connection.Connection(kind="payg")
+
+    def fake_claude_candidates(_role, env=None, *, cli=False, payg_mode="all"):
+        del env, cli
+        if payg_mode == "exclude":
+            return claude_connection.Candidates(connections=(sub,))
+        if payg_mode == "only":
+            return claude_connection.Candidates(connections=(payg,))
+        return claude_connection.Candidates(connections=(sub, payg))
+
+    def fake_codex_providers(_env, *, role="orchestrate", payg_mode="all"):
+        del role
+        if payg_mode == "exclude":
+            return (("subscription", "openai"),), ()
+        if payg_mode == "only":
+            return (("payg", "my-payg"),), ()
+        return (("subscription", "openai"), ("payg", "my-payg")), ()
+
+    monkeypatch.setattr(orchestrator, "_probe_candidate", fake_probe)
+    monkeypatch.setattr(claude_connection, "candidates", fake_claude_candidates)
+    monkeypatch.setattr(codex_connection, "managed", lambda: True)
+    monkeypatch.setattr(codex_connection, "orchestrator_providers", fake_codex_providers)
+
+    candidates = [("claude", "opus[1m]", "high"), ("codex", "sol", "high")]
+    engine, model, effort, provider, connection = orchestrator.select_available_with_provider(
+        candidates, {}, tmp_path, orchestrator.ProbeContext(title="t", prompt="p", role="orchestrate")
+    )
+    assert (engine, model, effort, provider) == ("claude", "opus[1m]", "high", None)
+    assert connection is not None and connection.kind == "payg"
+    assert calls == [
+        ("claude", "subscription"),
+        ("codex", "openai"),
+        ("claude", "payg"),
+    ]
+
+    fail_claude_payg = True
+    calls.clear()
+    engine, model, effort, provider, connection = orchestrator.select_available_with_provider(
+        candidates, {}, tmp_path, orchestrator.ProbeContext(title="t", prompt="p", role="orchestrate")
+    )
+    assert (engine, model, effort, provider, connection) == ("codex", "sol", "high", "my-payg", None)
+    assert calls == [
+        ("claude", "subscription"),
+        ("codex", "openai"),
+        ("claude", "payg"),
+        ("codex", "my-payg"),
+    ]
+
+    fail_claude_payg = False
+    calls.clear()
+    engine, model, effort, provider, connection = orchestrator.select_available_with_provider(
+        candidates, {}, tmp_path, orchestrator.ProbeContext(title="t", prompt="p", role="cli")
+    )
+    assert (engine, model, effort, provider) == ("claude", "opus[1m]", "high", None)
+    assert connection is not None and connection.kind == "payg"
+    assert calls == [
+        ("claude", "subscription"),
+        ("claude", "payg"),
+    ]

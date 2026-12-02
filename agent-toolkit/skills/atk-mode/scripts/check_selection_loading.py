@@ -42,19 +42,13 @@ def _check_allocation_sources(selection: dict[str, object], private_notes: pathl
     items = {
         item[_selection.WI_KEY]: item for item in typing.cast(list[dict[str, typing.Any]], _selection.decisions(selection))
     }
-    writes, stages = selection_contract.current_write_stages(selection)
     sources: dict[str, dict[str, typing.Any]] = {}
     errors: list[Violation] = []
     for group in data["不可分成分"]:
         for edge in group["結合条件"]:
             first, second, kind, evidence = (edge[key] for key in ("WI1", "WI2", "種別", "根拠"))
 
-            if (
-                kind == "書込重複"
-                or first not in items
-                or second not in items
-                or selection_contract.allocation_edge_failures(edge, writes, stages)
-            ):
+            if first not in items or second not in items or selection_contract.allocation_edge_failures(edge):
                 continue
             mismatches: list[str] = []
             if kind == "依存":
@@ -331,8 +325,8 @@ def load_selection(
             additional=additional,
             already_selected=_selected_wis(existing) if existing else frozenset(),
         )
-    elif not additional:
-        _drop_write_scope_reasons(selection)
+    else:
+        _drop_deprecated_fields(selection)
     if reorder and isinstance(selection, dict):
         costs = _selection.lane_costs(selection)
         if costs is not None:
@@ -368,10 +362,47 @@ def load_selection(
     return typing.cast(dict[str, object], selection)
 
 
-def _drop_write_scope_reasons(selection: object) -> None:
+def _drop_deprecated_fields(selection: object) -> None:
+    """廃止した旧欄と`書込重複`の結合条件を検査の前に読み捨てる。  pyfltr: allow-comment"""
     if not isinstance(selection, dict):
         return
+    for key in _selection.DEPRECATED_TOP_LEVEL_KEYS:
+        selection.pop(key, None)
     items = selection.get(_selection.DECISIONS_KEY, selection.get("decisions"))
     for item in items if isinstance(items, list) else []:
         if isinstance(item, dict):
-            item.pop(_selection.WRITE_SCOPE_REASONS_KEY, None)
+            for key in _selection.DEPRECATED_DECISION_KEYS:
+                item.pop(key, None)
+    initial = selection.get(_selection.INITIAL_ALLOCATION_KEY)
+    if isinstance(initial, dict) and isinstance(initial.get("不可分成分"), list):
+        rebuilt: list[object] = []
+        for component in initial["不可分成分"]:
+            if not isinstance(component, dict) or not isinstance(component.get("結合条件"), list):
+                rebuilt.append(component)
+                continue
+            raw_edges = component["結合条件"]
+            if not any(isinstance(edge, dict) and edge.get("種別") == "書込重複" for edge in raw_edges):
+                rebuilt.append(component)
+                continue
+            kept_edges = [edge for edge in raw_edges if not (isinstance(edge, dict) and edge.get("種別") == "書込重複")]
+            members = component.get("WI")
+            if not selection_contract.is_string_list(members) or not members:
+                rebuilt.append({**component, "結合条件": kept_edges})
+                continue
+            links: dict[str, set[str]] = {name: set() for name in members}
+            for edge in kept_edges:
+                if isinstance(edge, dict) and edge.get("WI1") in links and edge.get("WI2") in links:
+                    links[edge["WI1"]].add(edge["WI2"])
+                    links[edge["WI2"]].add(edge["WI1"])
+            remaining = set(members)
+            while remaining:
+                seed = next(name for name in members if name in remaining)
+                connected = selection_contract._connected_members(links, seed)  # pylint: disable=protected-access
+                rebuilt.append(
+                    {
+                        "WI": [name for name in members if name in connected],
+                        "結合条件": [edge for edge in kept_edges if isinstance(edge, dict) and edge.get("WI1") in connected],
+                    }
+                )
+                remaining -= connected
+        initial["不可分成分"] = rebuilt

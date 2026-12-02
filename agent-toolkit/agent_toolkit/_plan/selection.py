@@ -16,9 +16,6 @@ WI_KEY = "WI"
 LANE_KEY = "レーン"
 # 割当の識別子。初回は表示番号と同じ`lane-NN`、回収後の番号を使う新設の割当は先頭WIのIDから作る。  # pyfltr: allow-comment
 LANE_ID = re.compile(r"lane-(?:[0-9]{2}|[0-9]{8}-[0-9]{6}-[0-9]{3})\Z")
-WRITE_FILES_KEY = "書込対象"
-PUBLIC_WRITE_FILES_KEY = "公開工程の書込対象"
-EXCLUDED_PATHS_KEY = "書き込まない反映先"
 LANE_ORDER_KEY = "レーン順序"
 LANE_COSTS_KEY = "レーンの所要時間"
 RATIONALE_KEY = "根拠"
@@ -30,12 +27,9 @@ _LEGACY_PLAN_REQUIREMENT_KEY = "計画要否"
 STAGE_KEY = "段階"
 PRIOR_LANES_KEY = "先行レーン"
 START_DEPENDENCIES_KEY = "着手前に必要なレーン"
-LANE_OVERLAPS_KEY = "レーン間の重なり"
 SINGLE_STAGE_ESTIMATE_KEY = "単一段階案の完了見込み秒数"
 STAGED_ESTIMATE_KEY = "段階案の完了見込み秒数"
 NO_STAGED_PLAN = "成立する段階案なし"
-PUBLIC_WRITE_RATIONALES_KEY = "公開工程の規範根拠"
-WRITE_SCOPE_REASONS_KEY = "書込範囲の理由"
 ESTIMATE_CORRECTION_KEY = "見込みの補正"
 IMPLEMENTATION_COEFFICIENT_KEY = "実装係数"
 INTEGRATION_COEFFICIENT_KEY = "統合係数"
@@ -47,7 +41,6 @@ TARGET_OVERRUN_COMPARISON_KEY = "目標超過時の配分比較"
 PROCESS_ESTIMATE_KEY = "全工程の見込み"
 UNCORRECTED_IMPLEMENTATION_KEY = "補正前の実装秒数"
 UNCORRECTED_INTEGRATION_KEY = "補正前の統合秒数"
-DERIVED_NEW_PATHS_KEY = "導出した新設先"
 INTEGRATION_STATE_KEY = "統合状態"
 NOT_INTEGRATED = "未統合"
 INTEGRATED = "統合済み"
@@ -57,6 +50,22 @@ INITIAL_ALLOCATION_KEY = "初回配分"
 ADDED_WIS_KEY = "追加WI"
 ADDITION_ALLOCATIONS_KEY = "追加時の配分"
 TRANSFERRED_FROM_KEY = "移管元レーン"
+
+DEPRECATED_DECISION_KEYS: typing.Final[frozenset[str]] = frozenset(
+    {
+        "書込対象",
+        "write_files",
+        "公開工程の書込対象",
+        "公開工程の規範根拠",
+        "導出した新設先",
+        "書込範囲の理由",
+        "書き込まない反映先",
+        "excluded_paths",
+        "プロジェクト規範の指定",
+        "project_notes",
+    }
+)
+DEPRECATED_TOP_LEVEL_KEYS: typing.Final[frozenset[str]] = frozenset({"レーン間の重なり"})
 
 
 def correction_coefficients(correction: dict[str, object]) -> tuple[float, float]:
@@ -118,10 +127,7 @@ _LEGACY_DECISION_KEYS: typing.Final[dict[str, str]] = {
     "awi": WI_KEY,
     "lane": LANE_KEY,
     "staleness": "鮮度",
-    "write_files": WRITE_FILES_KEY,
-    "excluded_paths": EXCLUDED_PATHS_KEY,
     "terminal_order": "プロジェクト固有の公開後の操作の順序",
-    "project_notes": "プロジェクト規範の指定",
     "upstream_submission": "上流投入",
     "upstream_target_repo": "上流投入先",
     "upstream_request": "上流要求",
@@ -144,7 +150,6 @@ def decisions(selection: object) -> list[object] | None:
     normalized = [_normalize(item, _LEGACY_DECISION_KEYS) for item in items]
     for item in normalized:
         if isinstance(item, dict):
-            item.setdefault(PUBLIC_WRITE_FILES_KEY, [])
             item.pop(_LEGACY_PLAN_REQUIREMENT_KEY, None)
     return normalized
 

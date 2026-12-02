@@ -20,11 +20,10 @@ def test_selection_template_names_fields_read_by_selection_checks() -> None:
     template = _h2_section(text, "選定結果の書式").split("```yaml\n", maxsplit=1)[1].split("```", maxsplit=1)[0]
     fields = set(re.findall(r"^\s*([^\s:#'-][^:]*):", template, flags=re.MULTILINE))
     expected = {
-        selection.WRITE_FILES_KEY,
-        selection.PUBLIC_WRITE_FILES_KEY,
-        selection.EXCLUDED_PATHS_KEY,
+        selection.WI_KEY,
+        selection.LANE_KEY,
         selection.START_DEPENDENCIES_KEY,
-        selection.LANE_OVERLAPS_KEY,
+        selection.INTEGRATION_STATE_KEY,
     }
     assert expected <= fields, expected - fields
 

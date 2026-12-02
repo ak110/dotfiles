@@ -58,11 +58,11 @@ def build_session_argv(
                 info.claude_api_env_file,
             )
         else:
-            choices = _connection.candidates("orchestrator", env=env, cli=True)
+            choices = _connection.candidates("cli", env=env, cli=True)
             for diagnostic in choices.warnings:
                 print(diagnostic, file=sys.stderr)
             connection = choices.require_first()
-        connection = _connection.apply_current_settings(connection, role="orchestrator", env=env, cli=True)
+        connection = _connection.apply_current_settings(connection, role="cli", env=env, cli=True)
         prepared = _connection.connection_environment(env, connection)
         # 対話起動は未承認の環境APIキーで確認画面を表示するため、helperから取得する。
         if connection.kind != "inherit":

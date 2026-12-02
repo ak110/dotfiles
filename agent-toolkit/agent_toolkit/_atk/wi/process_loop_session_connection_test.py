@@ -275,9 +275,12 @@ def test_codex_orchestrator_resume_keeps_saved_provider_until_removed_from_order
 def test_limited_claude_probe_selects_next_connection_for_same_session_launch(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, resume: bool
 ) -> None:
+    from agent_toolkit._atk import config_resolution  # pylint: disable=import-outside-toplevel
+
     config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=selected-test-key\n"})
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "100")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
+    monkeypatch.setattr(config_resolution, "payg_has_sufficient_remaining", lambda _engine, **_kwargs: False)
     if resume:
         session_registry.publish(
             "saved-claude",
@@ -341,7 +344,7 @@ def test_limited_claude_probe_selects_next_connection_for_same_session_launch(
     assert len(launched) == 1
     if resume:
         assert "--resume=saved-claude" in launched[0]
-    assert env.get("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD") == "unlimited"
+    assert env.get("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD") == "100"
 
 
 @pytest.mark.parametrize("binary", [False, True])

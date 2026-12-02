@@ -28,7 +28,10 @@ STALE_SECONDS = 300.0
 
 
 def threshold(plan: str | None) -> float:
-    multiplier = PLAN_MULTIPLIERS.get(plan or "")
+    name = (plan or "").strip().lower()
+    multiplier = PLAN_MULTIPLIERS.get(name)
+    if multiplier is None and "_" in name:
+        multiplier = PLAN_MULTIPLIERS.get(name.rsplit("_", 1)[-1])
     if multiplier is None:
         return FLOOR_THRESHOLD
     value = 100.0 - _RESERVE_PERCENT_OF_BASE * (PLAN_MULTIPLIERS[_RESERVE_BASE_PLAN] / multiplier)

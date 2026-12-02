@@ -21,28 +21,24 @@ def test_public_check_limits_body_scope(
 ) -> None:
     repo, notes = env
     _awi(notes, "new.md", "`src/model.py`を変更する。")
-    _awi(notes, "second.md", "`README.md`を変更する。")
     decisions: list[dict[str, typing.Any]] = [
-        {"WI": "old.md", "レーン": "lane-01", "書込対象": []},
-        {"WI": "new.md", "レーン": "lane-01", "書込対象": ["src/model.py"]},
-        {"WI": "second.md", "レーン": "lane-01", "書込対象": ["../README.md"]},
-        {"WI": "none.md", "レーン": "なし", "書込対象": []},
+        {"WI": "old.md", "レーン": "lane-01"},
+        {"WI": "new.md", "レーン": "lane-01"},
+        {"WI": "second.md", "レーン": "lane-01"},
+        {"WI": "none.md", "レーン": "なし"},
     ]
     path = _write_selection(tmp_path / "selection.yaml", decisions)
     args = (str(path), "--work-dir", str(repo))
     scope = ("--body-wi", "new.md", "--body-wi", "second.md", "--body-wi", "new.md", "--body-wi", "none.md")
     assert _dispatch(*args, *scope) == 1
     result = capsys.readouterr()
-    assert "second.md: `書込対象`のパスの不正: ../README.md" in result.err
+    assert "second.md: 本文を特定できない" in result.err
     assert "old.md:" not in result.err
-    assert "不正な要素" in result.err
-    decisions[2]["書込対象"] = ["README.md"]
-    _write_selection(path, decisions)
+    _awi(notes, "second.md", "`README.md`を変更する。")
     assert _dispatch(*args, *scope) == 0
     result = capsys.readouterr()
     assert result.err == ""
     assert '本文検査対象: ["new.md", "second.md"]' in result.out
-    assert "分類と配分の意味はWIの元本文" in result.out
     assert _dispatch(*args) == 1
     assert "old.md: 本文を特定できない" in capsys.readouterr().err
 
@@ -50,10 +46,8 @@ def test_public_check_limits_body_scope(
 @pytest.mark.parametrize(
     ("violation", "expected", "code"),
     [
-        ("overlap", "重複パスの記録不足", 1),
         ("resume", "同じ再開計画を別レーン", 1),
         ("stage", "後段に先行レーンがない", 1),
-        ("public", "`公開工程の書込対象`の根拠不足", 1),
         ("structure", "未知の欄", 2),
         ("model-type", "担当別のengine:model/effort", 2),
     ],
@@ -68,19 +62,14 @@ def test_public_check_keeps_global_checks(
 ) -> None:
     repo, notes = env
     _awi(notes, "new.md", "`README.md`を変更する。")
-    old: dict[str, typing.Any] = {"WI": "old.md", "レーン": "lane-01", "書込対象": ["src/model.py"]}
-    other: dict[str, typing.Any] = {"WI": "other.md", "レーン": "lane-02", "書込対象": []}
-    new = {"WI": "new.md", "レーン": "lane-03", "書込対象": ["README.md"]}
+    old: dict[str, typing.Any] = {"WI": "old.md", "レーン": "lane-01"}
+    other: dict[str, typing.Any] = {"WI": "other.md", "レーン": "lane-02"}
+    new = {"WI": "new.md", "レーン": "lane-03"}
     costs: list[dict[str, typing.Any]] = [{"レーン": f"lane-0{number}"} for number in range(1, 4)]
-    if violation == "overlap":
-        other["書込対象"] = ["src/model.py"]
-    elif violation == "resume":
+    if violation == "resume":
         old["再開位置"] = other["再開位置"] = "/plans/shared.md"
     elif violation == "stage":
         costs[0]["段階"] = 2
-    elif violation == "public":
-        old["公開工程の書込対象"] = ["README.md"]
-        old["公開工程の規範根拠"] = []
     elif violation == "structure":
         old["unknown"] = True
     else:
@@ -91,39 +80,6 @@ def test_public_check_keeps_global_checks(
     assert expected in result.err
     assert "本文を特定できない" not in result.err
     assert result.out == ""
-
-
-@pytest.mark.parametrize("violation", ["classification", "norm-spec"])
-def test_public_check_applies_body_rules_only_to_selected_wis(
-    tmp_path: pathlib.Path,
-    env: tuple[pathlib.Path, pathlib.Path],
-    capsys: pytest.CaptureFixture[str],
-    violation: str,
-) -> None:
-    repo, notes = env
-    _awi(notes, "old.md", "`src/model.py`を変更する。")
-    _awi(notes, "new.md", "`README.md`を変更する。")
-    old: dict[str, typing.Any] = {"WI": "old.md", "レーン": "lane-01", "書込対象": ["src/model.py"]}
-    if violation == "classification":
-        old["書き込まない反映先"] = ["src/model.py"]
-        expected = "区分間の重複"
-    else:
-        (repo / "pyproject.toml").write_text(
-            '[[tool.agent-toolkit.pick-wi-check.norm-spec]]\nname = "仕様"\npaths = ["src/"]\nrequire-text = ["設計を読む"]\n',
-            encoding="utf-8",
-        )
-        expected = "プロジェクト規範の指定の不足"
-    path = _write_selection(
-        tmp_path / "selection.yaml",
-        [old, {"WI": "new.md", "レーン": "lane-01", "書込対象": ["README.md"]}],
-    )
-    args = (str(path), "--work-dir", str(repo))
-    assert _dispatch(*args, "--body-wi", "new.md") == 0
-    assert capsys.readouterr().err == ""
-    assert _dispatch(*args, "--body-wi", "old.md") == 1
-    assert f"old.md: {expected}" in capsys.readouterr().err
-    assert _dispatch(*args) == 1
-    assert f"old.md: {expected}" in capsys.readouterr().err
 
 
 def test_public_check_rejects_unknown_body_wi(
@@ -137,71 +93,8 @@ def test_public_check_rejects_unknown_body_wi(
     assert result.out == ""
 
 
-def test_reports_uncovered_broad_and_invalid_exclusion(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    _awi(notes, "a.md", "`src/model.py`と`docs/development/design.md`を変える。")
-    _awi(notes, "b.md", "`src/model.py`を変える。")
-    _awi(notes, "c.md", "`src/model.py`を変える。`README.md`は変更しない。")
-    decisions: list[dict[str, typing.Any]] = [
-        {"awi": "a.md", "lane": "lane-01", "write_files": ["src/model.py"]},
-        {"awi": "b.md", "lane": "lane-01", "write_files": ["src/"]},
-        {"awi": "c.md", "lane": "lane-02", "write_files": ["src/model.py"], "excluded_paths": ["README.md", "LICENSE"]},
-    ]
-
-    assert _run(tmp_path, repo, decisions) == 1
-
-    err = capsys.readouterr().err
-    assert "b.md: 広すぎる範囲: src/" in err
-    assert "c.md: 書き込まない反映先の不正: LICENSE" in err
-    assert "c.md: 書き込まない反映先の不正: README.md" not in err
-    assert "次の操作: " in err
-
-
-def test_reads_current_field_names_like_legacy_ones(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    _awi(notes, "a.md", "`src/model.py`と`docs/development/design.md`を変える。")
-    _awi(notes, "c.md", "`src/model.py`を変える。`README.md`は変更しない。")
-    _awi(notes, "d.md", "`docs/development/design.md`を変える。")
-    decisions = [
-        {"WI": "a.md", "レーン": "lane-01", "書込対象": ["src/model.py"]},
-        {"WI": "c.md", "レーン": "lane-02", "書込対象": ["src/model.py"], "書き込まない反映先": ["LICENSE"]},
-        {"WI": "d.md", "レーン": "なし", "書込対象": []},
-    ]
-
-    assert _run(tmp_path, repo, decisions) == 1
-
-    err = capsys.readouterr().err
-    assert "c.md: 書き込まない反映先の不正: LICENSE" in err
-    assert "d.md" not in err
-
-
-def test_accepts_covered_selection_and_skips_out_of_scope_decisions(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    reflected = (
-        "`src/model.py:12-20`と新設の`src/new_module.py`、範囲`src/`を変える。"
-        "`atk wi add`、`/abs/path.py`、`~/x.md`、`$ROOT/a.py`、`<file>`、`*.py`、`https://example.com/a/b`、`missing/dir/x.py`、`model.py`は反映先ではない。"
-    )
-    _awi(notes, "a.md", reflected)
-    _awi(notes, "b.md", "`docs/development/design.md`を変える。")
-    (notes / "processing" / "u.md").write_text("---\ntype: uwi\n---\n\n## 質問\n\nどちらか？\n", encoding="utf-8")
-    decisions: list[dict[str, typing.Any]] = [
-        {"awi": "a.md", "lane": "lane-01", "write_files": ["src/"]},
-        {"awi": "b.md", "lane": "なし", "write_files": []},
-        {"awi": "u.md", "lane": "lane-01", "write_files": ["src/"]},
-    ]
-
-    assert _run(tmp_path, repo, decisions) == 0
-    assert capsys.readouterr().err == ""
-
-
 @pytest.mark.parametrize("legacy", [False, True])
-def test_legacy_write_scope_reasons_are_dropped(
+def test_legacy_deprecated_fields_are_dropped(
     env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], legacy: bool
 ) -> None:
     repo, notes = env
@@ -211,102 +104,25 @@ def test_legacy_write_scope_reasons_are_dropped(
     path = _write_selection(tmp_path / "selection.yaml", [item])
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     items = data["decisions" if legacy else "選定"]
-    # 旧版では必須パスと記録の不一致（余分な記録と空の理由）で拒否された記録を置く。
     items[0]["書込範囲の理由"] = [{"パス": "README.md", "理由": " "}, {"パス": "README.md", "理由": "重複"}]
+    items[0]["公開工程の書込対象"] = ["README.md"]
+    items[0]["公開工程の規範根拠"] = []
+    items[0]["プロジェクト規範の指定"] = "旧規範"
+    data["レーン間の重なり"] = [{"レーン1": "lane-01", "レーン2": "lane-02", "共通パス": "README.md"}]
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     assert _dispatch(str(path), "--work-dir", str(repo)) == 0
-    assert "書込範囲の理由" not in capsys.readouterr().err
+    assert capsys.readouterr().err == ""
     assert _dispatch(str(path), "--mark-integrated", "lane-01", "--output", str(path), "--work-dir", str(repo)) == 0
-    assert "書込範囲の理由" not in path.read_text(encoding="utf-8")
-    addition = tmp_path / "extend.yaml"
-    addition.write_text(
-        yaml.safe_dump(
-            {"選定": [{"WI": "a.md", "書込対象": ["README.md"], "書込範囲の理由": [{"パス": "README.md", "理由": "x"}]}]},
-            allow_unicode=True,
-        ),
-        encoding="utf-8",
-    )
-    before = path.read_bytes()
-    assert _dispatch(str(path), "--work-dir", str(repo), "--extend-write-targets", str(addition), "--output", str(path)) == 2
-    assert path.read_bytes() == before
-
-
-def test_public_write_target_covers_reflection_and_can_be_shared_across_lanes(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """公開工程所有の同じpathは反映先を覆うが、別レーンの書込競合には加えない。"""
-    repo, notes = env
-    _awi(notes, "a.md", "`README.md`と`docs/development/design.md`を変える。")
-    _awi(notes, "b.md", "`README.md`と`src/model.py`を変える。")
-    decisions: list[dict[str, typing.Any]] = [
-        {
-            "WI": "a.md",
-            "レーン": "lane-01",
-            "書込対象": ["docs/development/design.md"],
-            "公開工程の書込対象": ["README.md"],
-        },
-        {
-            "WI": "b.md",
-            "レーン": "lane-02",
-            "書込対象": ["src/model.py"],
-            "公開工程の書込対象": ["README.md"],
-        },
-    ]
-    costs = [{"レーン": lane, "根拠": "同一レーン案と分割案を比較した"} for lane in ("lane-01", "lane-02")]
-    (repo / "AGENTS.md").write_text("# 規範\n\n## 公開工程\n", encoding="utf-8")
-    for item in decisions:
-        item["公開工程の規範根拠"] = [{"パス": "README.md", "規範ファイル": "AGENTS.md", "節": "公開工程"}]
-    selection = _write_selection(tmp_path / "selection.yaml", decisions, costs)
-
-    assert check_selection.main(["--work-dir", str(repo), str(selection)]) == 0, capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    "public_value,expected",
-    [
-        ("README.md", "`公開工程の書込対象`が文字列の列ではない"),
-        (["README.md"], "区分間の重複: README.md"),
-    ],
-)
-def test_rejects_invalid_or_overlapping_public_write_target(
-    tmp_path: pathlib.Path,
-    env: tuple[pathlib.Path, pathlib.Path],
-    capsys: pytest.CaptureFixture[str],
-    public_value: object,
-    expected: str,
-) -> None:
-    repo, notes = env
-    _awi(notes, "a.md", "`README.md`を変える。")
-    decisions = [
-        {
-            "WI": "a.md",
-            "レーン": "lane-01",
-            "書込対象": ["README.md"],
-            "公開工程の書込対象": public_value,
-        }
-    ]
-
-    expected_exit = 2 if not isinstance(public_value, list) else 1
-    assert _run(tmp_path, repo, decisions) == expected_exit
-    stderr = capsys.readouterr().err
-    assert expected in stderr
-    if isinstance(public_value, list):
-        assert "区分間で重複するパスは、所有する1区分だけへ残す" in stderr
-
-
-def test_rejects_public_write_target_without_repository_rule_section_rationale(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    _awi(notes, "a.md", "`README.md`を変える。")
-    decisions = [
-        {"WI": "a.md", "レーン": "lane-01", "書込対象": [], "公開工程の書込対象": ["README.md"], "公開工程の規範根拠": []}
-    ]
-
-    assert _run(tmp_path, repo, decisions) == 1
-    stderr = capsys.readouterr().err
-    assert "`公開工程の書込対象`の根拠不足" in stderr
-    assert "`公開工程の規範根拠`" in stderr
+    saved = path.read_text(encoding="utf-8")
+    for obsolete in (
+        "書込対象",
+        "書込範囲の理由",
+        "公開工程の書込対象",
+        "公開工程の規範根拠",
+        "プロジェクト規範の指定",
+        "レーン間の重なり",
+    ):
+        assert obsolete not in saved
 
 
 @pytest.mark.parametrize(
@@ -347,8 +163,8 @@ def test_rejects_same_resume_plan_in_different_lanes(
         plan.write_text(body, encoding="utf-8")
     working.with_suffix(".created.json").write_text('{"date":"2026-10-05"}\n', encoding="utf-8")
     decisions = [
-        {"WI": names[0], "レーン": "lane-01", "書込対象": [], "再開位置": first_resume.format(working=working)},
-        {"WI": names[1], "レーン": "lane-02", "書込対象": [], "再開位置": second_resume.format(working=working)},
+        {"WI": names[0], "レーン": "lane-01", "再開位置": first_resume.format(working=working)},
+        {"WI": names[1], "レーン": "lane-02", "再開位置": second_resume.format(working=working)},
     ]
 
     assert _run(tmp_path, repo, decisions) == 1
@@ -378,50 +194,11 @@ def test_accepts_resume_plan_boundaries(
         _awi(notes, name, "反映先のパスを持たない説明。")
     same_plan = first_resume.endswith(" の実装") and second_resume.endswith(" のレビュー")
     decisions: list[dict[str, typing.Any]] = [
-        {"WI": "a.md", "レーン": "lane-01", "書込対象": [], "再開位置": first_resume},
-        {"WI": "b.md", "レーン": "lane-01" if same_plan else "lane-02", "書込対象": [], "再開位置": second_resume},
+        {"WI": "a.md", "レーン": "lane-01", "再開位置": first_resume},
+        {"WI": "b.md", "レーン": "lane-01" if same_plan else "lane-02", "再開位置": second_resume},
     ]
 
     assert _run(tmp_path, repo, decisions) == 0, capsys.readouterr().err
-
-
-def test_uwi_paths_in_answer_and_materials_require_classification(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """UWIの判断材料と回答から抽出し、参照先の非書込列挙を求めない。"""
-    repo, notes = env
-    body = (
-        "---\ntype: uwi\nsource: process-wi\n---\n\n## 質問\n\nこの対応で問題無いか？\n\n"
-        "## 判断材料\n\n`docs/development/design.md`の記述に従って対応した。\n\n"
-        "## 回答\n\n<!-- ユーザーはこの行以降に回答を追記する -->\n`src/model.py`の判定も直して。\n"
-    )
-    (notes / "processing" / "u.md").write_text(body, encoding="utf-8")
-
-    assert check_selection.reflected_paths(body, repo) == {"src/model.py", "docs/development/design.md"}
-    assert _run(tmp_path, repo, [{"WI": "u.md", "レーン": "lane-01", "書込対象": ["src/model.py"]}]) == 0
-    assert not capsys.readouterr().err
-
-
-def test_detects_observed_selection_defects(
-    tmp_path: pathlib.Path, env: tuple[pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    _awi(
-        notes,
-        "statusline.md",
-        "`rust/claude-statusline/src/agents_server.rs`、`agent-toolkit/agent_toolkit/_agents_server/status_file.py`、"
-        "`docs/development/design.md`を変える。",
-    )
-    _awi(notes, "update.md", "`bin/update-dotfiles`、`bin/update-dotfiles.cmd`、`scripts/update_dotfiles.py`を変える。")
-    decisions = [
-        {"awi": "statusline.md", "lane": "lane-01", "write_files": ["rust/claude-statusline/"]},
-        {"awi": "update.md", "lane": "lane-02", "write_files": ["bin/update-dotfiles", "pytools/"]},
-    ]
-
-    assert _run(tmp_path, repo, decisions) == 1
-
-    err = capsys.readouterr().err
-    assert "statusline.md: 広すぎる範囲: rust/claude-statusline/" in err
 
 
 def test_reports_missing_body_as_violation(
@@ -429,7 +206,7 @@ def test_reports_missing_body_as_violation(
 ) -> None:
     repo, _notes = env
 
-    assert _run(tmp_path, repo, [{"awi": "absent.md", "lane": "lane-01", "write_files": []}]) == 1
+    assert _run(tmp_path, repo, [{"awi": "absent.md", "lane": "lane-01"}]) == 1
     assert "absent.md: 本文を特定できない" in capsys.readouterr().err
 
 
@@ -448,9 +225,8 @@ def test_selection_values_with_yaml_syntax_characters_round_trip(
         "- WI: 'a.md'\n"
         "  レーン: 'lane-01'\n"
         "  鮮度: {status: current, later_commit_count: 0}\n"
-        "  書込対象: ['src/model.py']\n"
         f"  担当モデル: {{実装担当: '{model}'}}\n"
-        "  プロジェクト規範の指定: '観点群: 実装漏れと横展開 # 見出し, [括弧] {波括弧} と ''引用符'' の値'\n"
+        "  再開位置: '観点群: 実装漏れと横展開 # 見出し, [括弧] {波括弧} と ''引用符'' の値'\n"
         "レーンの所要時間:\n"
         "- レーン: 'lane-01'\n"
         "  実装秒数: 600\n"
@@ -472,7 +248,7 @@ def test_selection_values_with_yaml_syntax_characters_round_trip(
     loaded = check_selection.load_selection(selection)
     decision = typing.cast(list[dict[str, object]], loaded["選定"])[0]
     assert decision["担当モデル"] == {"実装担当": model}
-    assert decision["プロジェクト規範の指定"] == "観点群: 実装漏れと横展開 # 見出し, [括弧] {波括弧} と '引用符' の値"
+    assert decision["再開位置"] == "観点群: 実装漏れと横展開 # 見出し, [括弧] {波括弧} と '引用符' の値"
     assert typing.cast(list[dict[str, object]], loaded["レーンの所要時間"])[0]["根拠"] == "同一レーン案: 3000秒\n分割案: 2000秒"
 
 
@@ -493,7 +269,7 @@ def test_compact_selection_keeps_candidate_scope_and_dependency_order(
 
     def write(names: list[str]) -> None:
         judgment.write_text(
-            yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01", "書込対象": []} for name in names]}),
+            yaml.safe_dump({"選定": [{"WI": name, "レーン": "lane-01"} for name in names]}),
             encoding="utf-8",
         )
 
@@ -634,7 +410,7 @@ def test_generation_keeps_the_existing_repository_snapshot_until_addition(
     judgment = tmp_path / "judgment.yaml"
     judgment.write_text(
         yaml.safe_dump(
-            {"選定": [{"WI": prior, "レーン": "lane-01", "書込対象": []}], "公開待ち": {follower: [prior]}},
+            {"選定": [{"WI": prior, "レーン": "lane-01"}], "公開待ち": {follower: [prior]}},
             allow_unicode=True,
         ),
         encoding="utf-8",
@@ -660,7 +436,7 @@ def test_transfer_keeps_unfinished_prerequisite_with_its_follower(
     _awi(notes, follower, "後続", state="inbox", dependencies=[prior])
     _awi(notes, other, "独立", state="inbox")
     rows = [
-        {"WI": name, "レーン": lane, "書込対象": [], "鮮度": {"status": "current"}, "詳細化要否": "詳細化あり"}
+        {"WI": name, "レーン": lane, "鮮度": {"status": "current"}, "詳細化要否": "詳細化あり"}
         for name, lane in [(prior, "lane-01"), (follower, "lane-01"), (other, "lane-02")]
     ]
     selection = {"選定": rows, "レーン順序": [{"レーン": "lane-01"}, {"レーン": "lane-02"}], "追加WI": [prior, follower]}

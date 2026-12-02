@@ -38,7 +38,7 @@ def _selection(
         target = f"target-{index}.md"
         (repo / target).write_text("x", encoding="utf-8")
         _awi(notes, name, f"`{target}`を変える。")
-        decisions.append({"WI": name, "レーン": lane, "書込対象": [target]})
+        decisions.append({"WI": name, "レーン": lane})
     path = _write_selection(tmp_path / "selection.yaml", decisions)
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     data["初回配分"] = _initial_allocation(decisions[:1])
@@ -59,141 +59,6 @@ def _transfer(
         str(path), "--transfer-wi", wi, "--to-lane", lane, "--lane-cost-updates", str(cost_file), "--output", str(path),
         "--work-dir", str(repo), *extra,
     )  # fmt: skip
-
-
-def _overlap(left: str, right: str, left_definitions: list[str], right_definitions: list[str]) -> dict[str, object]:
-    return {
-        "レーン1": left,
-        "レーン2": right,
-        "共通パス": "README.md",
-        "レーン1の定義": left_definitions,
-        "レーン2の定義": right_definitions,
-        "判定": "交わらない",
-    }
-
-
-def _share_readme(notes: pathlib.Path, data: dict[str, typing.Any], names: set[str]) -> None:
-    """指定WIの書込対象と本文へ、共通パス`README.md`を加える。"""
-    for index, item in enumerate(data["選定"]):
-        if item["WI"] in names:
-            item["書込対象"].append("README.md")
-            _awi(notes, item["WI"], f"`target-{index}.md`と`README.md`を変える。")
-
-
-def test_transfer_records_new_overlap_with_extend_write_targets(
-    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path
-) -> None:
-    repo, notes = env
-    path = _selection(tmp_path, repo, notes, edit=lambda data: _share_readme(notes, data, {"b.md", "c.md"}))
-    before = path.read_bytes()
-    updates = {"lane-02": _COST, "lane-03": _COST}
-    assert _transfer(path, repo, tmp_path, "c.md", "lane-03", updates) == 1
-    assert path.read_bytes() == before
-    addition = tmp_path / "overlaps.yaml"
-    record = _overlap("lane-02", "lane-03", ["bの節"], ["cの節"])
-    addition.write_text(yaml.safe_dump({"レーン間の重なり": [record]}, allow_unicode=True), encoding="utf-8")
-    assert _transfer(path, repo, tmp_path, "c.md", "lane-03", updates, "--extend-write-targets", str(addition)) == 0
-    after = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert next(item["レーン"] for item in after["選定"] if item["WI"] == "c.md") == "lane-03"
-    assert after["レーン間の重なり"] == [{**record, "判定済みWIの組": [["b.md", "c.md"]]}]
-
-
-@pytest.mark.parametrize("case", ["emptied", "partner", "merged"])
-def test_transfer_retargets_overlap_records(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, case: str) -> None:
-    repo, notes = env
-    sharing, existing, wi, lane, updated, expected = {
-        "emptied": (
-            {"b.md", "d.md"},
-            [_overlap("lane-02", "lane-03", ["bの節"], ["dの節"])],
-            "d.md",
-            "lane-02",
-            ["lane-02"],
-            [],
-        ),
-        "partner": (
-            {"a.md", "c.md"},
-            [_overlap("lane-01", "lane-02", ["aの節"], ["cの節"])],
-            "c.md",
-            "lane-03",
-            ["lane-02", "lane-03"],
-            [_overlap("lane-01", "lane-03", ["aの節"], ["cの節"])],
-        ),
-        "merged": (
-            {"a.md", "c.md", "d.md"},
-            [
-                _overlap("lane-01", "lane-02", ["aの節"], ["cの節"]),
-                _overlap("lane-01", "lane-03", ["aの節"], ["dの節"]),
-                _overlap("lane-02", "lane-03", ["cの節"], ["dの節"]),
-            ],
-            "c.md",
-            "lane-03",
-            ["lane-02", "lane-03"],
-            [_overlap("lane-01", "lane-03", ["aの節"], ["cの節", "dの節"])],
-        ),
-    }[case]
-
-    def edit(data: dict[str, typing.Any]) -> None:
-        _share_readme(notes, data, sharing)
-        data["レーン間の重なり"] = existing
-
-    path = _selection(tmp_path, repo, notes, edit=edit)
-    assert _transfer(path, repo, tmp_path, wi, lane, dict.fromkeys(updated, _COST)) == 0
-    if expected:
-        expected[0]["判定済みWIの組"] = [["a.md", "c.md"]] + ([["a.md", "d.md"]] if case == "merged" else [])
-    assert yaml.safe_load(path.read_text(encoding="utf-8"))["レーン間の重なり"] == expected
-
-
-@pytest.mark.parametrize("case", ["new-pair-under-existing-record", "split-record"])
-def test_transfer_drops_records_whose_wi_pairs_change(
-    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str
-) -> None:
-    repo, notes = env
-    sharing, existing, rejudged = {
-        "new-pair-under-existing-record": (
-            {"b.md", "c.md", "d.md"},
-            [_overlap("lane-02", "lane-03", ["節X"], ["dの節"])],
-            [_overlap("lane-02", "lane-03", ["bの節"], ["cの節", "dの節"])],
-        ),
-        "split-record": (
-            {"a.md", "b.md", "c.md"},
-            [_overlap("lane-01", "lane-02", ["aの節"], ["bの節", "cの節"])],
-            [
-                _overlap("lane-01", "lane-02", ["aの節"], ["bの節"]),
-                _overlap("lane-01", "lane-03", ["aの節"], ["cの節"]),
-                _overlap("lane-02", "lane-03", ["bの節"], ["cの節"]),
-            ],
-        ),
-    }[case]
-
-    def edit(data: dict[str, typing.Any]) -> None:
-        _share_readme(notes, data, sharing)
-        data["レーン間の重なり"] = existing
-
-    path = _selection(tmp_path, repo, notes, edit=edit)
-    assert _dispatch(str(path), "--work-dir", str(repo)) == 0
-    before = path.read_bytes()
-    updates = {"lane-02": _COST, "lane-03": _COST}
-    capsys.readouterr()
-    assert _transfer(path, repo, tmp_path, "c.md", "lane-03", updates) == 1
-    err = capsys.readouterr().err
-    assert all(f"{r['レーン1']}と{r['レーン2']}: 重複パスの記録不足: README.md（未判定の組: " in err for r in rejudged)
-    assert "--extend-write-targets" in err and "移管後のレーン名" in err
-    assert {
-        "new-pair-under-existing-record": "（未判定の組: b.md（lane-02）とc.md（lane-03）、b.md（lane-02）とd.md（lane-03））",
-        "split-record": "lane-01とlane-02: 重複パスの記録不足: README.md（未判定の組: a.md（lane-01）とb.md（lane-02））",
-    }[case] in err
-    assert path.read_bytes() == before
-    addition = tmp_path / "overlaps.yaml"
-    addition.write_text(yaml.safe_dump({"レーン間の重なり": rejudged}, allow_unicode=True), encoding="utf-8")
-    assert _transfer(path, repo, tmp_path, "c.md", "lane-03", updates, "--extend-write-targets", str(addition)) == 0
-    pairs = (
-        [[["b.md", "c.md"], ["b.md", "d.md"]]]
-        if case == "new-pair-under-existing-record"
-        else [[["a.md", "b.md"]], [["a.md", "c.md"]], [["b.md", "c.md"]]]
-    )
-    assert yaml.safe_load(path.read_text(encoding="utf-8"))["レーン間の重なり"] == [
-        {**row, "判定済みWIの組": judged} for row, judged in zip(rejudged, pairs, strict=True)
-    ]
 
 
 def test_transfer_moves_added_wi_and_updates_costs(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path) -> None:
@@ -236,46 +101,6 @@ def test_transfer_into_integrated_lane_keeps_existing_items_integrated(
     before = path.read_bytes()
     assert _transfer(path, repo, tmp_path, "d.md", "lane-02", updates) == 2
     assert path.read_bytes() == before
-
-
-def test_transfer_into_integrated_lane_carries_record_beside_unrecorded_integrated_pair(
-    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path
-) -> None:
-    """移管先の統合済み項目との組は全体検査が記録を求めないため、判定済みの組の記録の付け替えを妨げない。
-
-    統合済みのlane-03のdはaと`README.md`を共有するが、a-dの記録は無い。a-cの記録はcの移管先へ付け替わる。
-    """
-    repo, notes = env
-
-    def edit(data: dict[str, typing.Any]) -> None:
-        _share_readme(notes, data, {"a.md", "c.md", "d.md"})
-        next(row for row in data["レーンの所要時間"] if row["レーン"] == "lane-03")["統合状態"] = "統合済み"
-        data["レーン間の重なり"] = [_overlap("lane-01", "lane-02", ["aの節"], ["cの節"])]
-
-    path = _selection(tmp_path, repo, notes, edit=edit)
-    assert _dispatch(str(path), "--work-dir", str(repo)) == 0
-    assert _transfer(path, repo, tmp_path, "c.md", "lane-03", {"lane-02": _COST, "lane-03": _COST}) == 0
-    after = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert after["レーン間の重なり"] == [
-        {**_overlap("lane-01", "lane-03", ["aの節"], ["cの節"]), "判定済みWIの組": [["a.md", "c.md"]]}
-    ]
-
-    before = path.read_bytes()
-    assert _dispatch(str(path), "--work-dir", str(repo), "--reopen-wi", "d.md", "--output", str(path)) == 1
-    assert path.read_bytes() == before
-
-    record = after["レーン間の重なり"][0]
-    record["レーン2の定義"].append("dの節")
-    record["判定済みWIの組"].append(["a.md", "d.md"])
-    addition = tmp_path / "decide-before-reopen.yaml"
-    addition.write_text(yaml.safe_dump({"レーン間の重なり": [record]}, allow_unicode=True), encoding="utf-8")
-    assert _dispatch(str(path), "--work-dir", str(repo), "--extend-write-targets", str(addition), "--output", str(path)) == 0
-    decided = path.read_bytes()
-    del record["判定済みWIの組"]
-    addition.write_text(yaml.safe_dump({"レーン間の重なり": [record]}, allow_unicode=True), encoding="utf-8")
-    assert _dispatch(str(path), "--work-dir", str(repo), "--extend-write-targets", str(addition), "--output", str(path)) == 0
-    assert path.read_bytes() == decided
-    assert _dispatch(str(path), "--work-dir", str(repo), "--reopen-wi", "d.md", "--output", str(path)) == 0
 
 
 def test_transfer_drops_emptied_source_lane(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path) -> None:
@@ -436,21 +261,6 @@ def test_transfer_rejects_ineligible_and_keeps_file(
         lane = "lane-99"
     updates = {} if case == "no-update" else {"lane-02": _COST, lane: _COST}
     assert _transfer(path, repo, tmp_path, wi, lane, updates) == 2
-    assert path.read_bytes() == before
-
-
-def test_transfer_keeps_whole_check(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path) -> None:
-    """移管後の全体検査（書込対象の競合）に違反する移管は拒否し、保存しない。"""
-    repo, notes = env
-
-    def edit(data: dict[str, typing.Any]) -> None:
-        data["選定"][2]["書込対象"] = ["target-3.md"]
-        data["レーンの所要時間"][2].update({"段階": 2, "先行レーン": ["lane-01"]})
-        data["単一段階案の完了見込み秒数"] = 1320
-
-    path = _selection(tmp_path, repo, notes, edit=edit)
-    before = path.read_bytes()
-    assert _transfer(path, repo, tmp_path, "c.md", "lane-03", {"lane-02": _COST, "lane-03": _COST}) != 0
     assert path.read_bytes() == before
 
 

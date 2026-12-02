@@ -2,7 +2,6 @@
 
 import json
 import pathlib
-import typing
 
 import check_selection_loading
 import pytest
@@ -19,8 +18,6 @@ from agent_toolkit._testing.selection_check_support import (
     _awi,
     _dispatch,
     _initial_allocation,
-    _overlap_record,
-    _track,
     _write_selection,
     additional_active_items,
 )
@@ -333,41 +330,6 @@ def test_reopen_wi_keeps_explicit_pending_item_of_other_integrated_lane(
     assert _dispatch(str(path), "--require-integrated", "--publication-lane", "lane-01") == 1
 
 
-@pytest.mark.parametrize("state,expected", [(None, 1), ("未統合", 1), ("統合済み", 0)])
-def test_public_check_overlap_uses_integration_state(
-    env: tuple[pathlib.Path, pathlib.Path],
-    tmp_path: pathlib.Path,
-    state: str | None,
-    expected: int,
-) -> None:
-    """同段階の2レーンが同じ定義を書く選定は、片方が統合済みの場合だけ競合として拒否しない。"""
-    repo, notes = env
-    for name in ("a.md", "b.md"):
-        _awi(notes, name, "`README.md`を変える。")
-    path = _write_selection(
-        tmp_path / "state.yaml",
-        [
-            {"WI": "a.md", "レーン": "lane-01", "書込対象": ["README.md"]},
-            {"WI": "b.md", "レーン": "lane-02", "書込対象": ["README.md"]},
-        ],
-    )
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    data["レーン間の重なり"] = [
-        {
-            "レーン1": "lane-01",
-            "レーン2": "lane-02",
-            "共通パス": "README.md",
-            "レーン1の定義": ["f"],
-            "レーン2の定義": ["f"],
-            "判定": "交わる",
-        }
-    ]
-    if state is not None:
-        data["レーンの所要時間"][0]["統合状態"] = state
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    assert _dispatch(str(path), "--work-dir", str(repo)) == expected
-
-
 def test_public_command_records_integrated_lane(env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path) -> None:
     repo, notes = env
     _awi(notes, "a.md", "`README.md`を変える。")
@@ -396,7 +358,7 @@ def test_marks_only_processed_wis_and_requires_every_wi(env: tuple[pathlib.Path,
     args = (str(path), "--mark-integrated", "lane-01", "--output", str(path), "--work-dir", str(repo))
     good = path.read_bytes()
     invalid = yaml.safe_load(good)
-    invalid["選定"][1]["書込対象"] = ["src/"]
+    invalid["レーンの所要時間"][0]["段階"] = 3
     path.write_text(yaml.safe_dump(invalid, allow_unicode=True), encoding="utf-8")
     bad = path.read_bytes()
     assert _dispatch(*args, "--mark-integrated-wis", '["done.md"]') == 1
@@ -427,12 +389,9 @@ def test_partial_integration_keeps_existing_precedence_readable(
         _awi(notes, name, f"`{target}`を変更する。")
     path = _write_selection(
         tmp_path / "selection.yaml",
-        [{"WI": name, "レーン": lane, "書込対象": [target]} for name, lane, target in cases],
+        [{"WI": name, "レーン": lane} for name, lane, _ in cases],
         [{"レーン": "lane-01"}, {"レーン": "lane-02", "段階": 2, "先行レーン": ["lane-01"]}, {"レーン": "lane-03"}],
     )
-    source = yaml.safe_load(path.read_bytes())
-    source["レーン間の重なり"] = [_overlap_record("src/model.py", "交わる")]
-    path.write_text(yaml.safe_dump(source, allow_unicode=True), encoding="utf-8")
     args = (str(path), "--work-dir", str(repo))
     assert _dispatch(*args) == 0
     assert _dispatch(*args, "--mark-integrated", "lane-01", "--mark-integrated-wis", '["a.md"]', "--output", str(path)) == 0
@@ -447,51 +406,22 @@ def test_partial_integration_keeps_existing_precedence_readable(
     assert _dispatch(*args, "--require-integrated") == 1
 
 
-@pytest.mark.parametrize("problem", ["unknown-state", "state-type", "unknown-prior", "broad", "invalid-path", "conflict"])
+@pytest.mark.parametrize("problem", ["unknown-state", "state-type", "unknown-prior"])
 def test_state_update_preserves_output_on_failure(
     env: tuple[pathlib.Path, pathlib.Path],
     tmp_path: pathlib.Path,
     problem: str,
 ) -> None:
-    """不正な状態・完了履歴の未知参照・未統合の別レーンの違反・残る未統合競合は、既存の保存先を更新しない。
-
-    記録するレーンの項目は作業ツリーの状態を前提とする判定から外れるため、本文の違反は未統合の別レーンの項目へ置く。
-    """
     repo, notes = env
-    decisions = []
-    for number in (1, 2, 3):
-        name = f"{number}.md"
-        _awi(notes, name, "`README.md`を変える。")
-        decisions.append({"WI": name, "レーン": f"lane-0{number}", "書込対象": ["README.md"]})
-    if problem in ("broad", "invalid-path"):
-        _awi(notes, "other.md", "`src/model.py`を変える。")
-        decisions = [decisions[0], {"WI": "other.md", "レーン": "lane-02", "書込対象": ["src/model.py"]}]
-    path = _write_selection(tmp_path / "state.yaml", decisions)
+    _awi(notes, "1.md", "`README.md`を変える。")
+    path = _write_selection(tmp_path / "state.yaml", [{"WI": "1.md", "レーン": "lane-01"}])
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if problem not in ("conflict", "broad", "invalid-path"):
-        data["選定"] = data["選定"][:1]
-        data["レーンの所要時間"] = data["レーンの所要時間"][:1]
-        data["初回配分"] = _initial_allocation(data["選定"])
     row = data["レーンの所要時間"][0]
     if problem in ("unknown-state", "state-type"):
         row["統合状態"] = "完了" if problem == "unknown-state" else []
-    elif problem == "unknown-prior":
+    else:
         row["統合状態"] = "統合済み"
         row["先行レーン"] = ["lane-99"]
-    elif problem in ("broad", "invalid-path"):
-        data["選定"][1]["書込対象"] = ["src/"] if problem == "broad" else ["docs/../src/model.py"]
-    else:
-        data["レーン間の重なり"] = [
-            {
-                "レーン1": left,
-                "レーン2": right,
-                "共通パス": "README.md",
-                "レーン1の定義": ["f"],
-                "レーン2の定義": ["f"],
-                "判定": "交わる",
-            }
-            for left, right in (("lane-01", "lane-02"), ("lane-01", "lane-03"), ("lane-02", "lane-03"))
-        ]
     path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     before = path.read_bytes()
     assert _dispatch(str(path), "--mark-integrated", "lane-01", "--output", str(path), "--work-dir", str(repo)) != 0
@@ -528,50 +458,96 @@ def test_mark_integrated_accepts_renamed_write_target(
     assert "src/model.py" not in capsys.readouterr().err
 
 
-def test_integrated_items_do_not_block_later_operations(
+def test_legacy_deprecated_fields_are_dropped_on_merge_and_integration(
     env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo, notes = env
-    path = _integrated_lane_selection(tmp_path, notes)
-    (repo / "src/model.py").rename(repo / "src/model2.py")
-    assert _dispatch(str(path), "--mark-integrated", "lane-01", "--output", str(path), "--work-dir", str(repo)) == 0
-    assert _dispatch(str(path), "--work-dir", str(repo)) == 0
-    assert _dispatch(str(path), "--mark-integrated", "lane-02", "--output", str(path), "--work-dir", str(repo)) == 0
-    addition = tmp_path / "extend.yaml"
-    addition.write_text(
-        yaml.safe_dump({"選定": [{"WI": "c.md", "書込対象": ["scripts/update_dotfiles.py"]}]}, allow_unicode=True),
+    for name in ("a.md", "b.md", "c.md"):
+        _awi(notes, name, "`README.md`を変える。")
+    path = _write_selection(
+        tmp_path / "legacy.yaml",
+        [
+            {
+                "WI": "a.md",
+                "レーン": "lane-01",
+                "書込対象": ["removed/deleted.md"],
+                "公開工程の書込対象": ["removed/public.md"],
+                "公開工程の規範根拠": [{"パス": "removed/public.md", "規範ファイル": "missing.md", "節": "なし"}],
+                "導出した新設先": [{"パス": "removed/new.py", "反映範囲": "removed/", "要求": "旧", "配置根拠": "旧"}],
+                "書き込まない反映先": ["README.md"],
+                "プロジェクト規範の指定": "古い規範の指定",
+            },
+            {"WI": "b.md", "レーン": "lane-02", "書込対象": ["README.md"]},
+            *additional_active_items(repo, notes, "lane-02", 9),
+        ],
+    )
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["レーン間の重なり"] = [
+        {
+            "レーン1": "lane-01",
+            "レーン2": "lane-02",
+            "共通パス": "README.md",
+            "レーン1の定義": ["旧"],
+            "レーン2の定義": ["旧"],
+            "判定": "交わる",
+        }
+    ]
+    data["初回配分"]["不可分成分"][0] = {
+        "WI": ["a.md"],
+        "結合条件": [
+            {
+                "WI1": "a.md",
+                "WI2": "a.md",
+                "種別": "書込重複",
+                "根拠": {"定義1": ["f"], "定義2": ["f"], "段階比較": "同段階"},
+            }
+        ],
+    }
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    added = tmp_path / "added.yaml"
+    added.write_text(
+        yaml.safe_dump(
+            {
+                "選定": [{"WI": "c.md", "レーン": "lane-09", "鮮度": {"status": "current", "later_commit_count": 0}}],
+                "見込みの補正": {"係数": 1, "参照した記録": [], "除外した記録": []},
+                "レーンの所要時間": [
+                    {
+                        "レーン": "lane-09",
+                        "実装秒数": 10,
+                        "統合秒数": 2,
+                        "補正前の実装秒数": 10,
+                        "補正前の統合秒数": 2,
+                        "根拠": "追加",
+                    }
+                ],
+            },
+            allow_unicode=True,
+        ),
         encoding="utf-8",
     )
-    output = tmp_path / "extended.yaml"
-    assert _dispatch(str(path), "--work-dir", str(repo), "--extend-write-targets", str(addition), "--output", str(output)) == 0
-    result = yaml.safe_load(output.read_text(encoding="utf-8"))
-    assert result["選定"][2]["書込対象"] == ["docs/development/design.md", "scripts/update_dotfiles.py"]
-    assert "src/model.py" not in capsys.readouterr().err
-
-
-def test_mark_integrated_does_not_recheck_another_lanes_removed_path(
-    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    path = _integrated_lane_selection(tmp_path, notes)
-    retired = "src/retired.py"
-    (repo / retired).write_text("value = 1\n", encoding="utf-8")
-    git_repository.commit_all(repo, "既存のファイル")
-    selection = yaml.safe_load(path.read_bytes())
-    selection["選定"][1]["書込対象"].append(retired)
-    path.write_text(yaml.safe_dump(selection, allow_unicode=True), encoding="utf-8")
-    assert _dispatch(str(path), "--work-dir", str(repo)) == 0
-    (repo / retired).unlink()
-    git_repository.commit_all(repo, "別レーンで廃止")
-    assert _dispatch(str(path), "--work-dir", str(repo)) != 0
-    assert retired in capsys.readouterr().err
-
+    mapping = tmp_path / "map.json"
+    mapping.write_text(json.dumps({"lane-09": "lane-02"}), encoding="utf-8")
+    merge_args = (str(path), "--merge", str(added), "--lane-map", str(mapping), "--output", str(path), "--work-dir", str(repo))
+    assert _dispatch(*merge_args) == 0
     assert _dispatch(str(path), "--mark-integrated", "lane-01", "--output", str(path), "--work-dir", str(repo)) == 0
-    assert retired not in capsys.readouterr().err
-    result = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert result["選定"][0]["統合状態"] == "統合済み"
-    assert result["選定"][1].get("統合状態", "未統合") == "未統合"
-    assert result["選定"][1]["書込対象"] == ["README.md", retired]
+    assert _dispatch(str(path), "--mark-integrated", "lane-02", "--output", str(path), "--work-dir", str(repo)) == 0
+    assert _dispatch(str(path), "--require-integrated") == 0
+    saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert "レーン間の重なり" not in saved
+    forbidden = {
+        "書込対象",
+        "公開工程の書込対象",
+        "公開工程の規範根拠",
+        "導出した新設先",
+        "書込範囲の理由",
+        "書き込まない反映先",
+        "プロジェクト規範の指定",
+    }
+    assert all(not (forbidden & set(item)) for item in saved["選定"])
+    assert all(
+        edge.get("種別") != "書込重複" for component in saved["初回配分"]["不可分成分"] for edge in component["結合条件"]
+    )
+    assert "removed/deleted.md" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("source", ["mark-integrated", "lane-row-only", "concurrent"])
@@ -657,141 +633,8 @@ def test_merged_lane_keeps_integrated_items_exempt(
     (repo / "src/model.py").rename(repo / "src/model2.py")
     assert _dispatch(str(path), "--work-dir", str(repo)) == 0
 
-    (repo / "pytools/post_apply.py").unlink()
-    (repo / "pytools").rmdir()
-    assert _dispatch(str(path), "--work-dir", str(repo)) == 0
-    (repo / "pytools").write_text("新設先の途中にあるファイル", encoding="utf-8")
-    assert _dispatch(str(path), "--work-dir", str(repo)) == 1
-
-
-@pytest.mark.parametrize("state", ["未統合", "統合済み"])
-@pytest.mark.parametrize("change", ["directory", "abbreviation", "norm-spec", "public-heading"])
-def test_integrated_items_tolerate_worktree_changes(
-    env: tuple[pathlib.Path, pathlib.Path],
-    tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
-    state: str,
-    change: str,
-) -> None:
-    repo, notes = env
-    item: dict[str, typing.Any] = {"WI": "a.md", "レーン": "lane-01", "書込対象": ["src/model.py"]}
-    if change == "directory":
-        _awi(notes, "a.md", "`src/`配下を整理する。")
-        item["書込対象"] = ["src/"]
-    elif change == "abbreviation":
-        _track(repo)
-        _awi(notes, "a.md", "`src/model.py`と`post_apply.py`を変更する。")
-        item["書込対象"] = ["src/model.py", "pytools/post_apply.py"]
-    elif change == "public-heading":
-        _awi(notes, "a.md", "`README.md`を変更する。")
-        item["書込対象"] = []
-        item["公開工程の書込対象"] = ["README.md"]
-    else:
-        _awi(notes, "a.md", "`src/model.py`を変更する。")
-    path = _write_selection(tmp_path / "selection.yaml", [item], [{"レーン": "lane-01", "統合状態": state}])
-    assert _dispatch(str(path), "--work-dir", str(repo)) == 0
-    if change == "directory":
-        (repo / "src").rename(repo / "src-new")
-        expected, diagnostic = 1, "`書込対象`のパスの不正: src/"
-    elif change == "abbreviation":
-        _track(repo, "scripts/post_apply.py")
-        expected, diagnostic = 2, "略記 `post_apply.py` の候補が複数ある"
-    elif change == "norm-spec":
-        (repo / "pyproject.toml").write_text(
-            '[[tool.agent-toolkit.pick-wi-check.norm-spec]]\nname = "仕様"\npaths = ["src/"]\nrequire-text = ["設計を読む"]\n',
-            encoding="utf-8",
-        )
-        expected, diagnostic = 1, "プロジェクト規範の指定の不足"
-    else:
-        (repo / "TEST_RULES.md").write_text("# 検査用規範\n\n## 公開の手順\n", encoding="utf-8")
-        expected, diagnostic = 1, "`公開工程の書込対象`の根拠不足"
-    capsys.readouterr()
-    if state == "統合済み":
-        assert _dispatch(str(path), "--work-dir", str(repo)) == 0
-        assert diagnostic not in capsys.readouterr().err
-    else:
-        assert _dispatch(str(path), "--work-dir", str(repo)) == expected
-        assert diagnostic in capsys.readouterr().err
-
-
-def test_unintegrated_missing_write_target_still_rejected(
-    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    repo, notes = env
-    path = _integrated_lane_selection(tmp_path, notes)
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    data["選定"][1]["書込対象"] = ["README.md", "src/missing.py"]
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    before = path.read_bytes()
-    assert _dispatch(str(path), "--mark-integrated", "lane-01", "--output", str(path), "--work-dir", str(repo)) == 1
-    assert path.read_bytes() == before
-    assert (
-        "b.md: `書込対象`のパスの不正: src/missing.py: 未作成のパスで、本文の反映先にも`導出した新設先`にも無い"
-        in capsys.readouterr().err
-    )
-    assert _dispatch(str(path), "--work-dir", str(repo)) == 1
-
 
 __all__ = ["fixture_env"]
-
-
-@pytest.mark.parametrize("old_overlap", [False, True])
-def test_merge_derives_order_after_applying_new_write_target(
-    env: tuple[pathlib.Path, pathlib.Path], tmp_path: pathlib.Path, old_overlap: bool
-) -> None:
-    repo, notes = env
-    shared, old = "src/model.py", "src/independent.py"
-    for path in (shared, old):
-        (repo / path).write_text("x", encoding="utf-8")
-    chosen = shared if old_overlap else old
-    for name, target in (("a.md", shared), ("b.md", chosen), ("c.md", shared)):
-        _awi(notes, name, f"`{target}`を変更する。")
-    source = _write_selection(
-        tmp_path / "selection.yaml",
-        [
-            {"WI": "a.md", "レーン": "lane-01", "書込対象": [shared]},
-            {"WI": "b.md", "レーン": "lane-02", "書込対象": [chosen]},
-            *additional_active_items(repo, notes, "lane-02", 8),
-        ],
-        [{"レーン": "lane-01", "段階": 2, "先行レーン": ["lane-02"]}, {"レーン": "lane-02", "段階": 1}]
-        if old_overlap
-        else None,
-    )
-    extra = _write_selection(tmp_path / "addition.yaml", [{"WI": "c.md", "レーン": "lane-99", "書込対象": [shared]}])
-    raw = yaml.safe_load(extra.read_text(encoding="utf-8"))
-    del raw["初回配分"]
-    facts = tmp_path / "candidates.jsonl"
-    staleness = raw["選定"][0].pop("鮮度")
-    facts.write_text(
-        json.dumps({"filename": "c.md", "state": "inbox", "ready": True, "staleness": staleness}) + "\n", encoding="utf-8"
-    )
-    del raw["レーンの所要時間"][0]["根拠"]
-    raw["単一段階案の完了見込み秒数"] = 1320
-    extra.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
-    mapping = tmp_path / "mapping.json"
-    mapping.write_text(json.dumps({"lane-99": "lane-02"}), encoding="utf-8")
-    assert (
-        _dispatch(
-            str(source),
-            "--merge",
-            str(extra),
-            "--candidate-file",
-            str(facts),
-            "--lane-map",
-            str(mapping),
-            "--output",
-            str(source),
-            "--work-dir",
-            str(repo),
-        )
-        == 0
-    )
-    saved = yaml.safe_load(source.read_text(encoding="utf-8"))
-    predecessor, successor = ("lane-02", "lane-01") if old_overlap else ("lane-01", "lane-02")
-    assert {row["レーン"]: (row["段階"], row["先行レーン"]) for row in saved["レーンの所要時間"]} == {
-        predecessor: (1, []),
-        successor: (2, [predecessor]),
-    }
 
 
 def test_revalidation_cannot_save_missing_detail_requirement_without_source(env, tmp_path, capsys):

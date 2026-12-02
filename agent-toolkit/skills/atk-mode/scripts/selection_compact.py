@@ -17,11 +17,10 @@ def compact_selection(
 ) -> tuple[dict[str, object], int]:
     if not isinstance(judgments, dict) or set(judgments) - {
         _selection.DECISIONS_KEY,
-        _selection.LANE_OVERLAPS_KEY,
         _selection.LANE_ORDER_KEY,
         "公開待ち",
     }:
-        raise ValueError("判断入力は選定・必要なレーン順序・重なりの判断だけを指定する")
+        raise ValueError("判断入力は選定・必要なレーン順序・公開待ちだけを指定する")
     source_items = _selection.decisions(judgments)
     if source_items is None or any(not isinstance(item, dict) for item in source_items):
         raise ValueError("判断入力の選定はWIごとの写像の列にする")
@@ -94,8 +93,6 @@ def compact_selection(
         _selection.DECISIONS_KEY: list(selected.values()),
         _selection.LANE_ORDER_KEY: [by_lane.get(lane, {_selection.LANE_KEY: lane}) for lane in new_lanes],
     }
-    if overlaps := judgments.get(_selection.LANE_OVERLAPS_KEY):
-        generated[_selection.LANE_OVERLAPS_KEY] = overlaps
     if unassigned:
         generated["未割当"] = unassigned
     if waiting:

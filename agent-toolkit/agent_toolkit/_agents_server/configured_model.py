@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import datetime
 import logging
+import shutil
 from typing import Any
 
 from agent_toolkit._agents_server import engine_availability, unavailable_candidates
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._atk import config, config_settings
-from agent_toolkit._common import codex_models
+from agent_toolkit._atk import claude_connection, codex_connection, config, config_settings
+from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
 
@@ -71,3 +72,58 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
         "apiErrorStatus": 429,
         "configuredModelChanged": True,
     }
+
+
+def _engine_pass1_available(engine: str, model_type: str) -> bool:
+    if engine == "codex":
+        reserve = codex_reserve.observed()
+        if reserve is not None and reserve.reached:
+            return False
+        if codex_connection.managed():
+            return any(
+                kind == "subscription"
+                for kind, _ in codex_connection.provider_entries(codex_connection.role_of(model_type), payg_mode="exclude")
+            )
+        return True
+    if engine == "claude":
+        role = "orchestrate" if model_type == "orchestrate" else "delegate"
+        choices = claude_connection.candidates(role, payg_mode="exclude").connections
+        if not choices:
+            return False
+        if choices[0].kind == "credits":
+            return True
+        if config.resolve_mutable_setting("claude_worker_quota_guard") == "true":
+            _, prediction = claude_quota_guard.observed()
+            if claude_quota_guard.exceeds_threshold(prediction):
+                return False
+        return True
+    if engine == "agy":
+        return shutil.which("agy") is not None
+    return True
+
+
+def has_other_pass1_candidate(session: SessionState) -> bool:
+    model_type = session.model_type
+    if model_type is None or model_type == "cli":
+        return False
+    try:
+        candidates = config.parse_unresolved_model_candidates(model_type)
+        recorded = unavailable_candidates.load_unavailable_candidates(
+            model_type,
+            session.launch_kind,
+            now=datetime.datetime.now(datetime.UTC),
+        )
+    except OSError, ValueError:
+        return False
+    for candidate in candidates:
+        engine = candidate[0]
+        if engine == session.engine:
+            continue
+        if candidate in recorded and not (
+            (engine == "claude" and recorded[candidate] == engine_availability.LEGACY_CLAUDE_RATE_LIMIT_REASON)
+            or (engine == "codex" and engine_availability.codex_quota_exclusion(recorded[candidate]))
+        ):
+            continue
+        if _engine_pass1_available(engine, model_type):
+            return True
+    return False

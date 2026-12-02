@@ -800,13 +800,13 @@ def progress_wi_snapshot(
             if baseline is None:
                 continue
             ready_or_waiting = {*snapshot.readiness.ready, *snapshot.readiness.internal_dependency_waits}
-            new_candidates = (
+            new_candidates = [
                 entry
                 for entry in snapshot.entries
                 if entry[3] in WI_PROCESSABLE_STATES
                 and (entry[3] == WI_STATE_PROCESSING or entry[0].name in ready_or_waiting)
                 and not (entry[4] == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(entry[2]))
-            )
+            ]
             for path, _repo, body, state, kind in _wi_snapshot.new_entries(new_candidates, baseline):
                 source = parse_source(body) or "未指定"
                 if source != "未指定" and not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", source):
@@ -826,6 +826,15 @@ def progress_wi_snapshot(
                 if own and merge_pending is None:
                     continue
                 rows[path.name] = NewWorkItem(path.name, source, bool(branch), merge_pending)
+            if track_merges:
+                for path, _repo, body, state, kind in new_candidates:
+                    if path.name in rows or kind != WI_TYPE_AWI or state == WI_STATE_PROCESSING:
+                        continue
+                    if path.name not in snapshot.readiness.ready or parse_source(body) != "implement":
+                        continue
+                    branch = (parse_frontmatter(body) or ({}, ""))[0].get("merge_branch")
+                    if branch:
+                        rows[path.name] = NewWorkItem(path.name, "implement", True, state)
     initial_readiness = {
         by_key[key].key: (stamp, frozenset(names))
         for key, source in comparisons.items()

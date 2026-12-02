@@ -13,7 +13,7 @@ from agent_toolkit._testing.selection_check_support import additional_active_ite
 
 
 def _item(wi: str, lane: str) -> dict[str, object]:
-    return {"WI": wi, "レーン": lane, "鮮度": {"status": "current", "later_commit_count": 0}, "書込対象": ["README.md"]}
+    return {"WI": wi, "レーン": lane, "鮮度": {"status": "current", "later_commit_count": 0}}
 
 
 def _cost(lane: str, **extra: object) -> dict[str, object]:
@@ -25,17 +25,6 @@ def _cost(lane: str, **extra: object) -> dict[str, object]:
         "補正前の統合秒数": 2,
         "根拠": lane + "の根拠",
         **extra,
-    }
-
-
-def _overlap(left: str, right: str, judgment: str = "交わらない") -> dict[str, object]:
-    return {
-        "レーン1": left,
-        "レーン2": right,
-        "共通パス": "README.md",
-        "レーン1の定義": [left + "の節"],
-        "レーン2の定義": [right + "の節"],
-        "判定": judgment,
     }
 
 
@@ -61,7 +50,6 @@ def fixture_inputs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> t
                 "選定": [_item("a.md", "lane-01"), _item("b.md", "lane-02"), *active],
                 "見込みの補正": {"係数": 1, "参照した記録": [], "除外した記録": []},
                 "レーンの所要時間": [_cost("lane-01"), _cost("lane-02")],
-                "レーン間の重なり": [_overlap("lane-01", "lane-02")],
                 "初回配分": _allocation({"a.md": "lane-01", "b.md": "lane-02", **{row["WI"]: "lane-01" for row in active}}, 11),
             },
             allow_unicode=True,
@@ -74,16 +62,6 @@ def fixture_inputs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> t
                 "選定": [_item("c.md", "lane-03"), _item("d.md", "lane-04")],
                 "見込みの補正": {"係数": 1, "参照した記録": [], "除外した記録": []},
                 "レーンの所要時間": [_cost("lane-03"), _cost("lane-04")],
-                "レーン間の重なり": [
-                    _overlap(left, right)
-                    for left, right in (
-                        ("lane-03", "lane-04"),
-                        ("lane-01", "lane-03"),
-                        ("lane-01", "lane-04"),
-                        ("lane-02", "lane-03"),
-                        ("lane-02", "lane-04"),
-                    )
-                ],
             },
             allow_unicode=True,
         ),
@@ -278,9 +256,6 @@ def test_public_merge_accepts_new_final_lane_with_room(
             "レーンの所要時間": [],
             "初回配分": _allocation({}, 21 if case == "empty-room" else 0),
         }
-        addition = yaml.safe_load(added.read_text(encoding="utf-8"))
-        addition["レーン間の重なり"] = [_overlap("lane-03", "lane-04")]
-        added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
     if case != "empty":
         addition = yaml.safe_load(added.read_text(encoding="utf-8"))
         count = 9 if case in {"integrated", "empty-room"} else 8
@@ -324,7 +299,7 @@ def test_public_merge_accepts_new_final_lane_with_room(
         assert _dispatch(str(existing), "--work-dir", str(repo)) == 0
 
 
-@pytest.mark.parametrize("case", ["limit", "resume", "overlap"])
+@pytest.mark.parametrize("case", ["limit", "resume"])
 def test_new_final_lane_keeps_whole_selection_constraints(
     inputs: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
     tmp_path: pathlib.Path,
@@ -339,62 +314,46 @@ def test_new_final_lane_keeps_whole_selection_constraints(
     if case == "resume":
         original["選定"][0]["再開位置"] = "/plans/shared.md"
         addition["選定"][0]["再開位置"] = "/plans/shared.md"
-    if case == "overlap":
-        for record in addition["レーン間の重なり"]:
-            if "lane-03" in (record["レーン1"], record["レーン2"]):
-                record["判定"] = "交わる"
     existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
     added.write_text(yaml.safe_dump(addition, allow_unicode=True), encoding="utf-8")
     mapping = tmp_path / "map.json"
     mapping.write_text(json.dumps({"lane-03": "lane-99", "lane-04": "lane-01"}), encoding="utf-8")
     before = {path: path.read_bytes() for path in (existing, added, mapping)}
     assert _merge_into_existing(repo, existing, added, mapping) == 1
-    expected = {"limit": "上限", "resume": "同じ再開計画", "overlap": "同じ段階で定義が交わる"}[case]
+    expected = {"limit": "上限", "resume": "同じ再開計画"}[case]
     assert expected in capsys.readouterr().err
     assert all(path.read_bytes() == value for path, value in before.items())
 
 
-@pytest.mark.parametrize("reassign", [False, True])
 def test_merge_resets_reassigned_lane_state(
     inputs: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
     tmp_path: pathlib.Path,
-    reassign: bool,
 ) -> None:
     repo, existing, added = inputs
     original = yaml.safe_load(existing.read_text(encoding="utf-8"))
     for row in original["レーンの所要時間"]:
         row["統合状態"] = "統合済み"
-    if reassign:
-        for record in original["レーン間の重なり"]:
-            record["判定"] = "交わる"
-            record["レーン1の定義"] = record["レーン2の定義"] = ["共通の契約"]
     existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
     data = yaml.safe_load(added.read_text(encoding="utf-8"))
     active = additional_active_items(repo, repo.parent / "notes", "lane-03", 9)
     data["選定"].extend(active)
-    for record in data["レーン間の重なり"]:
-        if reassign:
-            record["判定"] = "交わる"
-            record["レーン1の定義"] = record["レーン2の定義"] = ["共通の契約"]
     added.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     mapping = tmp_path / "map.json"
     mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
     output = tmp_path / "whole.yaml"
 
     before = existing.read_bytes()
-    expected = 1 if reassign else 0
     assert (
         _dispatch(
             str(existing), "--merge", str(added), "--lane-map", str(mapping), "--output", str(output), "--work-dir", str(repo)
         )
-        == expected
+        == 0
     )
     assert existing.read_bytes() == before
-    if not reassign:
-        result = yaml.safe_load(output.read_text(encoding="utf-8"))
-        assert result["初回配分"] == original["初回配分"]
-        assert result["追加WI"] == ["c.md", "d.md", *(item["WI"] for item in active)]
-        assert _dispatch(str(output), "--work-dir", str(repo)) == 0
+    result = yaml.safe_load(output.read_text(encoding="utf-8"))
+    assert result["初回配分"] == original["初回配分"]
+    assert result["追加WI"] == ["c.md", "d.md", *(item["WI"] for item in active)]
+    assert _dispatch(str(output), "--work-dir", str(repo)) == 0
 
 
 def test_merge_preserves_initial_allocation_and_resets_only_destination(
@@ -433,7 +392,6 @@ def test_merge_cannot_hide_initial_limit_violation(
     original["初回配分"]["レーン割当"]["a.md"] = "lane-08"
     original["選定"][0]["レーン"] = "lane-08"
     original["レーンの所要時間"].append(_cost("lane-08"))
-    original["レーン間の重なり"].append(_overlap("lane-08", "lane-02"))
     existing.write_text(yaml.safe_dump(original, allow_unicode=True), encoding="utf-8")
     mapping = tmp_path / "map.json"
     mapping.write_text(json.dumps({"lane-03": "lane-01", "lane-04": "lane-02"}), encoding="utf-8")
@@ -519,9 +477,7 @@ def test_public_merge_combines_costs_and_both_definitions_once(
     ]
     assert [(cost["実装秒数"], cost["統合秒数"]) for cost in result["レーンの所要時間"]] == [(20, 4), (20, 4)]
     assert all("根拠" in cost["根拠"] for cost in result["レーンの所要時間"])
-    (overlap,) = result["レーン間の重なり"]
-    assert set(overlap["レーン1の定義"]) == {"lane-01の節", "lane-03の節"}
-    assert set(overlap["レーン2の定義"]) == {"lane-02の節", "lane-04の節"}
+    assert "レーン間の重なり" not in result
 
 
 @pytest.mark.parametrize(

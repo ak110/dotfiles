@@ -17,7 +17,7 @@ import secrets
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import agents_server_tools
-from agent_toolkit._common.next_action import ActionableError, recover_from_failure
+from agent_toolkit._common.next_action import recover_from_failure
 
 # 委譲の観測でだけ使う依存（設定・利用枠・pydanticまで読み込む）は、通常のBashのPostToolUseで毎回読み込まない。
 lazy from agent_toolkit._agents_server import launch_prompts, shared_layout, shared_roots, wait_targets
@@ -780,61 +780,3 @@ def _registered_wait_targets(root_session_id: str, owner_status_file: str) -> se
         return {path.stem for path in directory.glob("*.json")}
     except OSError:
         return set()
-
-
-def progress_coverage(
-    session_id: str, *, activity: dict[str, str] | None = None
-) -> tuple[str | None, dict[str, str | None] | None]:
-    """欠損のない同じルートの表示投影から稼働候補を返す。  pyfltr: allow-comment"""
-    from agent_toolkit._agents_server import status_reader  # pylint: disable=import-outside-toplevel
-
-    identity = shared_roots.resolve_conversation_root(os.environ)
-    if identity is None or identity.current_session_id != session_id or not identity.mapping_confirmed:
-        return None, None
-    root = identity.root_session_id
-    parents: dict[str, str | None] = {}
-    owner_seen = False
-    cutoff = status_reader.heartbeat_cutoff()
-    try:
-        writer = shared_roots.resolve_wait_identity(os.environ, None)
-        if writer is None or writer.root_session_id != root:
-            return root, None
-        paths = shared_layout.list_status_files(root, strict=True)
-        if len(paths) > 32:
-            return root, None
-        for path in paths:
-            if path.is_symlink() or path.stat().st_size > 512 * 1024:
-                return root, None
-            payload = status_reader.read_payload(path)
-            rows = payload.get("sessions")
-            if payload.get("version") != 1 or not isinstance(rows, list) or not isinstance(payload.get("heartbeat_at"), str):
-                return root, None
-            if not status_reader.heartbeat_is_current(payload, cutoff):
-                if rows:
-                    return root, None
-                continue
-            if not session_registry.ProcessIdentity.parse(payload.get("writer_process")).exists():
-                return root, None
-            host = payload.get("host_session_id")
-            if host is not None and not session_launchers.valid_launcher(host):
-                return root, None
-            owner_seen |= path.name == writer.file_name and (writer.host_session_id is None or host == writer.host_session_id)
-            for row in rows:
-                if (
-                    not isinstance(row, dict)
-                    or not isinstance(identifier := row.get("session_id"), str)
-                    or not shared_layout.valid_session_id(identifier)
-                    or not isinstance(status := row.get("status"), str)
-                ):
-                    return root, None
-                if status not in _agents_server_state.TERMINAL_STATUSES:
-                    if identifier in parents and parents[identifier] != host:
-                        return root, None
-                    parents[identifier] = host
-                    if activity is not None and isinstance(stamp := row.get("updated_at"), str):
-                        activity[identifier] = stamp
-            if len(parents) > 128:
-                return root, None
-    except OSError, ValueError, ActionableError:
-        return root, None
-    return root, parents if owner_seen else None

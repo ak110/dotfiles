@@ -37,6 +37,12 @@ def test_forecast_reached_expired_zero_early_missing() -> None:
         == "expired"
     )
     assert (
+        usage_forecast.forecast(
+            {"used_percent": 100, "rejected": True, "resets_at": now - 10, "duration_seconds": WEEK}, now=now
+        ).kind
+        == "expired"
+    )
+    assert (
         usage_forecast.forecast({"used_percent": 0, "resets_at": now + 100, "duration_seconds": WEEK}, now=now).kind == "zero"
     )
     assert (

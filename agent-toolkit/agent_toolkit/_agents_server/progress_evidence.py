@@ -12,16 +12,17 @@ from collections.abc import Callable
 from functools import cache, partial
 from typing import TYPE_CHECKING, Literal
 
-from agent_toolkit._common import json_lines, task_documents
-from agent_toolkit._common.wi_layout import DATED_NAME
-from agent_toolkit._git import command as git
-from agent_toolkit._hooks.progress_history import (
+from agent_toolkit._agents_server.progress_history import (
     checked,
     evidence_field,
+    progress_coverage,
     read_timestamp,
     review_requests,
     review_response_times,
 )
+from agent_toolkit._common import json_lines, task_documents
+from agent_toolkit._common.wi_layout import DATED_NAME
+from agent_toolkit._git import command as git
 
 if TYPE_CHECKING:
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
@@ -45,7 +46,6 @@ class Assignments:
     ended_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     failed_wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     selection: set[tuple[str, str]] = dataclasses.field(default_factory=set)
-    writes: dict[tuple[str, str], frozenset[str]] = dataclasses.field(default_factory=dict)
     integrated_marks: set[tuple[str, str]] = dataclasses.field(default_factory=set)
     integrations: dict[tuple[str, str], tuple[str, str]] = dataclasses.field(default_factory=dict)
     integration_times: dict[tuple[str, str], float] = dataclasses.field(default_factory=dict)
@@ -167,7 +167,6 @@ class _LaneSelection:
     selected_by: dict[str, float]
     integrated_at: dict[str, tuple[str, str, str | None]]
     verification: tuple[str, str] | None
-    writes: dict[str, frozenset[str]]
 
 
 def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] | None:
@@ -271,14 +270,6 @@ def _current_lane(
             for name in processed
             if name in integrated
         }
-    writes = {
-        name: frozenset(paths)
-        for row in decisions or ()
-        if isinstance(row, dict)
-        and isinstance(name := row.get(wi_selection.WI_KEY), str)
-        and isinstance(paths := row.get(wi_selection.WRITE_FILES_KEY), list)
-        and all(isinstance(path, str) for path in paths)
-    }
     return _LaneSelection(
         pathlib.Path(record["common_dir"]).resolve(),
         pending,
@@ -287,7 +278,6 @@ def _current_lane(
         selected_by,
         integrated_at,
         _verification_failure(record, path.with_name(f"{lane}-integration")),
-        writes,
     )
 
 
@@ -327,14 +317,13 @@ def _role(info: ResumeInfo) -> str | None:
 
 def assignments(session_id: str, snapshot: ProgressWiSnapshot, state: dict, now: float) -> Assignments:
     from agent_toolkit._atk import managed_temp  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import agents_server_observations  # pylint: disable=import-outside-toplevel
 
     result = Assignments()
     tracked = state.get("agents_server_sessions", {})
     root = managed_temp.find_session_temp(session_id)
     if not isinstance(tracked, dict) or len(tracked) > 256 or root is None:
         return result
-    owner, live = agents_server_observations.progress_coverage(session_id, activity=result.last_activity)
+    owner, live = progress_coverage(session_id, activity=result.last_activity)
     result.complete = live is not None
     result.live_sessions = frozenset(live) if live is not None else None
     owned = owner or session_id
@@ -505,14 +494,6 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
         result.lane_pending.setdefault((key, session), set())
         if lane.verification is not None:
             result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
-    for name, paths in lane.writes.items():
-        for _, common, key in scan.by_wi.get(name, ()):
-            identity = key, name
-            if common == lane.common_dir:
-                if active:
-                    result.writes[identity] = paths
-                else:
-                    result.writes.setdefault(identity, paths)
     for name in names:
         restarted = name in integrated and name in starts and starts[name][1]
         keys = [key for _, directory, key in scan.by_wi.get(name, ()) if directory == lane.common_dir]

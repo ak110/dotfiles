@@ -105,12 +105,19 @@ def test_engine_order_preserves_custom_model_names_and_efforts(tmp_path, capsys)
     assert _main(tmp_path, "config", "engine-order", "claude-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
-    assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh"
+    assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh,agy:gemini-4-neon/medium"
     assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
+    assert _main(tmp_path, "config", "engine-order", "codex-balanced") == 0
+    capsys.readouterr()
+    saved = _saved(tmp_path)
+    assert saved["execute_model"] == "agy:gemini-4-neon/medium,codex:astra/xhigh,claude:opus/high"
+    assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
+    assert "agy:" not in saved["orchestrate_model"]
+    assert "agy:" not in saved["cli_model"]
     assert _main(tmp_path, "config", "engine-order", "codex-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
-    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
+    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high,agy:gemini-4-neon/medium"
     assert saved["cli_model"] == "codex:sol/medium,claude:sonnet/low"
 
 
@@ -198,15 +205,25 @@ def test_direct_candidates_preserve_order_and_bypass_saved_settings(tmp_path):
     assert path.read_bytes() == before
 
 
-def test_execute_uses_high_by_default_but_keeps_explicit_candidates(tmp_path, monkeypatch):
+def test_execute_uses_medium_by_default_but_keeps_explicit_candidates(tmp_path, monkeypatch):
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", raising=False)
     parse = config_module.parse_unresolved_model_candidates
-    assert ("codex", "sol", "high") in parse("execute")
+    assert parse("execute") == [
+        ("agy", "gemini-4-neon", "medium"),
+        ("codex", "sol", "medium"),
+        ("claude", "opus[1m]", "medium"),
+    ]
     assert parse("codex:sol/low") == [("codex", "sol", "low")]
-    _write_config(tmp_path, {"execute_model": "codex:sol/medium"})
-    assert parse("execute") == [("codex", "sol", "medium")]
+    _write_config(tmp_path, {"execute_model": "codex:sol/high"})
+    assert parse("execute") == [("codex", "sol", "high")]
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:sol/low")
     assert parse("execute") == [("codex", "sol", "low")]
+
+
+def test_hydrogen_model_accepted_without_warning(tmp_path, capsys):
+    assert _main(tmp_path, "config", "set", "chores_fast_model", "agy:gemini-4-hydrogen/medium") == 0
+    assert not capsys.readouterr().err
+    assert config_module.resolve_mutable_setting("chores_fast_model") == "agy:gemini-4-hydrogen/medium"
 
 
 def test_family_catalog_tracks_latest_without_rewriting_saved_value(tmp_path, monkeypatch, capsys):

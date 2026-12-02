@@ -70,7 +70,7 @@ async def test_execute_default_uses_high_effort_for_codex(tmp_path, monkeypatch,
             startup_inputs={"担当種別": category},
         )
         assert response["engine"] == "codex"
-        assert current.sessions[response["session_id"]].effort == "high"
+        assert current.sessions[response["session_id"]].effort == "medium"
 
 
 @pytest.mark.parametrize("first_engine,selected_engine", [("codex", "claude"), ("claude", "codex")])

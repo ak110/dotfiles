@@ -143,32 +143,41 @@ agent-toolkitには、advisorとは別に、委譲先が自分を起動した委
 執筆モデルを使ってほしいと通常の言葉で伝えればよく、後任も含め、設定済みの執筆モデルを使うために専用の指定行や原文の所在を渡す必要はない。
 設定した候補を使う場合と、[候補を直接指定する場合の本人確認](../../agent-toolkit/skills/delegate/references/model-settings.md#本人指定による上書き)は別の手順である。
 
-`atk config engine-order <名前>`は`write_model`を除く7工程について、各工程でClaude・Codexのどちらを先に使うか（エンジン順）を一括で切り替える。
-各`*_model`に定義したモデル名とeffortは変えず、候補の並び順だけを入れ替える。
+`atk config engine-order <名前>`は`write_model`を除く7工程について、各工程でagy・Codex・Claudeをどの順に使うか（エンジン順）を一括で切り替える。
+各`*_model`に定義したモデル名とeffortは保ったまま候補の並び順を入れ替え、新しいエンジン順に含まれていて現在値に無いエンジンがあれば既定値（`MODEL_DEFAULTS`）から補う（`cli_model`と`orchestrate_model`は`agy`を補わない）。
 引数を省くか`show`を指定すると、各エンジン順の並び替え結果を保存せずに表示する。
-`atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと、工程ごとに今と適用後の候補の並びを見比べて適用できる。
+`atk serve`の設定画面の「工程別モデル」でも、各エンジン順を開くと、工程ごとに今と適用後の候補の並びを見比べて適用できる（変更が入る工程に印が付く）。
 
-普段は`codex-near-primary`（初期値と同じ）を使い、Claudeに余裕がある時は`codex-balanced`、さらに余裕があれば`claude-balanced`・`claude-primary`、Claudeが尽きた時は`codex-primary`を選ぶ。
+普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他のエンジン順を選ぶ。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直した時から効く。
 
 | エンジン順 | execute | orchestrate | cli | chores・chores_fast | review・review_fast |
 | --- | --- | --- | --- | --- | --- |
-| `codex-primary` | Codex | Codex | Codex | Codex | Codex |
-| `codex-near-primary`（初期値と同じ） | Codex | Codex | Claude | Codex | Codex |
-| `codex-balanced` | Claude | Codex | Claude | Codex | Codex |
-| `claude-balanced` | Claude | Claude | Claude | Claude | Codex |
-| `claude-primary` | Claude | Claude | Claude | Claude | Claude |
+| `codex-primary` | Codex→Claude→agy | Codex→Claude | Codex→Claude | Codex→Claude→agy | Codex→Claude→agy |
+| `codex-near-primary` | Codex→Claude→agy | Codex→Claude | Claude→Codex | Codex→Claude→agy | Codex→Claude→agy |
+| `codex-balanced`（初期値と同じ） | agy→Codex→Claude | Codex→Claude | Claude→Codex | agy→Codex→Claude | Claude→agy→Codex |
+| `claude-balanced` | Claude→Codex→agy | Claude→Codex | Claude→Codex | Claude→Codex→agy | Codex→Claude→agy |
+| `claude-primary` | Claude→Codex→agy | Claude→Codex | Claude→Codex | Claude→Codex→agy | Claude→Codex→agy |
 
 その他の主な設定は次のとおりである。
 
 | キー | 内容 |
 | --- | --- |
 | `codex_fast_mode` | 初期値は`auto`。対象契約のサブスクリプション接続で、追加料金なしの提供期間中だけfast modeを使う。`true`は常に有効、`false`は常に無効 |
+| `claude_worker_quota_guard` | 初期値は`true`（端末ごとの設定）。Claudeの週次枠の見込み使用率が90%を超えた時に、Claudeのサブスクリプション委譲の新規起動を止めるか。`false`にするとペース保護を無効化する |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限に達した時に解除を待つ範囲。`five-hour`（初期値）は5時間枠だけ、`always`は週次枠なども待ち、`never`は待たずに次の候補へ進む |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値は`0`（従量課金を使わない）。正の数値または`unlimited`を指定し、その製品の使用額だけと比べる |
 | `claude_code_mode` | 初期値は`true`。対話Claude CodeでCode Modeを有効にするか。仕事環境で無効にする場合は`false`を設定する |
 
-未設定の環境では、executeは`codex:sol/high,claude:opus[1m]/medium`、cliは`claude:opus[1m]/medium,codex:sol/high`の順に試す。
+未設定の環境では、次の順で候補を試す。
+
+- execute: `agy:gemini-4-neon/medium,codex:sol/medium,claude:opus[1m]/medium`
+- review: `claude:sonnet[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium`
+- review_fast: `claude:haiku/medium,agy:gemini-4-hydrogen/medium,codex:luna/medium`
+- chores: `agy:gemini-4-neon/medium,codex:sol/medium,claude:sonnet[1m]/low`
+- chores_fast: `agy:gemini-4-hydrogen/medium,codex:luna/medium,claude:haiku/low`
+- cli: `claude:opus[1m]/medium,codex:sol/high`
+
 以前に保存した候補列はそのまま使う。
 
 同じprivate-notesを同期する環境では、工程別モデル、`codex_fast_mode`、リセット設定を共有する。

@@ -57,13 +57,6 @@ def _write_selection(
     legacy = any("awi" in decision for decision in decisions)
     for decision in decisions:
         decision.setdefault("staleness" if "awi" in decision else "鮮度", {"status": "current", "later_commit_count": 0})
-        public = decision.get("公開工程の書込対象", [])
-        if isinstance(public, list) and public and "公開工程の規範根拠" not in decision:
-            norm = path.parent / "repo" / "TEST_RULES.md"
-            norm.write_text("# 検査用規範\n\n## 公開工程\n", encoding="utf-8")
-            decision["公開工程の規範根拠"] = [
-                {"パス": entry, "規範ファイル": "TEST_RULES.md", "節": "公開工程"} for entry in public
-            ]
     if costs is None:
         lanes = {str(decision.get("lane", decision.get("レーン"))) for decision in decisions} - {"なし"}
         costs = [{"レーン": lane} for lane in sorted(lanes)]
@@ -107,26 +100,6 @@ def _dispatch(*args: str) -> int:
     return run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=["--", *args]))
 
 
-def _derived(path: str, scope: str = "src/") -> dict[str, str]:
-    return {
-        "パス": path,
-        "反映範囲": scope,
-        "要求": "結果を保存する入口を新設する",
-        "配置根拠": "既存model.pyの保存処理と同じ配置にする",
-    }
-
-
-def _overlap_record(path: str, judgment: str = "交わらない") -> dict[str, typing.Any]:
-    return {
-        "レーン1": "lane-01",
-        "レーン2": "lane-02",
-        "共通パス": path,
-        "レーン1の定義": ["入力の検査"],
-        "レーン2の定義": ["結果の表示"],
-        "判定": judgment,
-    }
-
-
 def _track(repo: pathlib.Path, *relatives: str) -> None:
     for relative in relatives:
         (repo / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -139,59 +112,6 @@ def _write_files(repo: pathlib.Path, *relatives: str) -> None:
     for relative in relatives:
         (repo / relative).parent.mkdir(parents=True, exist_ok=True)
         (repo / relative).write_text("x\n", encoding="utf-8")
-
-
-# 本リポジトリの`pyproject.toml`。設定の削除や条件の縮小で検出が消える退行を、実物の設定で検出する。
-_DOTFILES_PYPROJECT = pathlib.Path(__file__).resolve().parents[3] / "pyproject.toml"
-
-
-_READ_REQUEST = (
-    "docs/development/concepts.mdの全文と、変更対象の名前でgit log --grepを検索したcommit本文を計画の採否確定前に読む"
-)
-
-
-def _norm_spec_selection(
-    tmp_path: pathlib.Path, decisions: list[dict[str, typing.Any]], specs: dict[str, str | None]
-) -> pathlib.Path:
-    for decision in decisions:
-        spec = specs.get(decision["WI"])
-        if spec is not None:
-            decision["プロジェクト規範の指定"] = spec
-    path = _write_selection(tmp_path / "selection.yaml", decisions)
-    document = yaml.safe_load(path.read_text(encoding="utf-8"))
-
-    wis = [item["WI"] for item in decisions if item["レーン"] != "なし"]
-    nodes = []
-    previous: list[str] = []
-    for phase in ("選定", "実装", "レビュー", "検証", "統合", "公開", "後始末", "報告"):
-        nodes.append(
-            {
-                "ID": phase,
-                "工程": phase,
-                "WI": wis if phase in {"実装", "レビュー", "検証", "統合"} else [],
-                "先行工程": previous,
-                "資源": {"実装": "モデル", "レビュー": "モデル", "検証": "検証"}.get(phase, "直列"),
-                "秒数": 1,
-                "算定": "残量/速度",
-                "残量": 1,
-                "速度": 1,
-                "根拠": "規範指定の試験用仕事量",
-                "未確認前提": [],
-            }
-        )
-        previous = [phase]
-    document["全工程の見込み"] = {
-        "並列数": {
-            "モデル同時数": 1,
-            "検証同時数": 1,
-            "資源上限": 1,
-            "サービス上限": 1,
-            "根拠": {"資源": "試験用", "サービス": "試験用", "費用": "試験用", "検証": "試験用"},
-        },
-        "工程": nodes,
-    }
-    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
-    return path
 
 
 def additional_active_items(repo: pathlib.Path, notes: pathlib.Path, lane: str, count: int) -> list[dict[str, typing.Any]]:
@@ -207,7 +127,6 @@ def additional_active_items(repo: pathlib.Path, notes: pathlib.Path, lane: str, 
                 "WI": stem + ".md",
                 "レーン": lane,
                 "鮮度": {"status": "current", "later_commit_count": 0},
-                "書込対象": [target],
             }
         )
     return items

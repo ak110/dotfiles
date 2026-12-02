@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pathlib
 import time
 
 import pytest
@@ -29,7 +30,18 @@ def _record(percent: float, plan: str = "promax") -> None:
 
 @pytest.mark.parametrize(
     ("plan", "expected"),
-    [("promax", 95.0), ("pro", 87.5), ("prolite", 75.0), ("plus", 50.0), ("go", 50.0), ("", 50.0), (None, 50.0)],
+    [
+        ("promax", 95.0),
+        ("pro", 87.5),
+        ("prolite", 75.0),
+        ("self_serve_business_prolite", 75.0),
+        ("self_serve_business_pro", 87.5),
+        ("self_serve_business_promax", 95.0),
+        ("plus", 50.0),
+        ("go", 50.0),
+        ("", 50.0),
+        (None, 50.0),
+    ],
 )
 def test_threshold_follows_plan_with_floor(plan, expected) -> None:
     assert codex_reserve.threshold(plan) == expected
@@ -106,3 +118,39 @@ async def test_steer_into_running_turn_is_not_stopped(tmp_path, monkeypatch) -> 
         await backend.send_message(session, "追加の指示")
         assert any(method == "turn/steer" for method, _ in client.requests)
         assert _turn_starts(client) == 1
+
+
+@pytest.mark.asyncio
+async def test_codex_api_key_only_defers_to_pass2_payg(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_toolkit._agents_server import backends, codex_providers
+    from agent_toolkit._atk import config as atk_config
+    from agent_toolkit._atk import config_resolution
+
+    atk_config.save_mutable_settings(
+        {
+            "codex_payg_provider": "openai",
+            "codex_payg_weekly_budget_usd": "50",
+        }
+    )
+
+    async def fake_request(method: str, _params: dict[str, object]) -> dict[str, object]:
+        if method == "config/read":
+            return {"config": {"model_providers": {"openai": {"requires_openai_auth": True}}}}
+        if method == "account/read":
+            return {"account": {"type": "apiKey"}}
+        return {}
+
+    monkeypatch.setattr(codex_providers.codex_fast_mode, "observe_selection_auth", lambda *_a, **_kw: _noop())
+    with config_resolution.payg_mode_scope("exclude"):
+        with pytest.raises(backends.StartCandidateUnavailable) as exc_info:
+            await codex_providers.select(fake_request, str(tmp_path), role="delegate")
+        assert exc_info.value.scope == "launch_engine"
+
+    with config_resolution.payg_mode_scope("only"):
+        selection = await codex_providers.select(fake_request, str(tmp_path), role="delegate")
+    assert selection.primary == "openai"
+    assert selection.subscription is False
+
+
+async def _noop() -> None:
+    return None

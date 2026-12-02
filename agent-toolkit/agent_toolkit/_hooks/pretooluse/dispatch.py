@@ -145,7 +145,9 @@ lazy from agent_toolkit._hooks.pretooluse.warning_context import (
     format_warning_context,
 )
 
-_PROTECTED_POLICY_KEYS = frozenset({"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode"})
+_PROTECTED_POLICY_KEYS = frozenset(
+    {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode", "claude_worker_quota_guard"}
+)
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
 _SHELL_TOOL_NAMES: frozenset[str] = frozenset({"Bash", "PowerShell", "exec_command", "functions.exec_command"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(

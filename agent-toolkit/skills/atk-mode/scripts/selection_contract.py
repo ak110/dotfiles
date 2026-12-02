@@ -16,7 +16,6 @@ from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._plan import selection as _selection
 from agent_toolkit._plan import selection_estimate as _estimate
 
-JUDGED_PAIRS_KEY = "判定済みWIの組"
 EXCLUSION_CONFIRMATION_KEY = "除外確認"
 EXCLUSION_RECORDS_KEY = "除外記録"
 
@@ -26,19 +25,14 @@ _UPSTREAM_TARGETS_KEY = "上流投入先"
 _IMPLEMENTATION_SECONDS_KEY = "実装秒数"
 _INTEGRATION_SECONDS_KEY = "統合秒数"
 _BLOCKERS_KEY = "続行できない理由"
-_DECISION_STRING_KEYS = ("再開位置", "プロジェクト固有の公開後の操作の順序", "プロジェクト規範の指定", "上流投入", "上流要求")
+_DECISION_STRING_KEYS = ("再開位置", "プロジェクト固有の公開後の操作の順序", "上流投入", "上流要求")
 _DECISION_KEYS = frozenset(
     {
         _selection.WI_KEY,
         _selection.LANE_KEY,
         _STALENESS_KEY,
-        _selection.WRITE_FILES_KEY,
-        _selection.PUBLIC_WRITE_FILES_KEY,
-        _selection.PUBLIC_WRITE_RATIONALES_KEY,
         _selection.MODEL_TYPES_KEY,
         _selection.DETAIL_REQUIREMENT_KEY,
-        _selection.EXCLUDED_PATHS_KEY,
-        _selection.DERIVED_NEW_PATHS_KEY,
         _selection.INTEGRATION_STATE_KEY,
         _selection.OBSERVATION_OWNER_KEY,
         _selection.TRANSFERRED_FROM_KEY,
@@ -46,7 +40,7 @@ _DECISION_KEYS = frozenset(
         *_DECISION_STRING_KEYS,
     }
 )
-_DECISION_REQUIRED_KEYS = (_selection.WI_KEY, _selection.LANE_KEY, _STALENESS_KEY, _selection.WRITE_FILES_KEY)
+_DECISION_REQUIRED_KEYS = (_selection.WI_KEY, _selection.LANE_KEY, _STALENESS_KEY)
 # 旧形式の選定結果は秒数と先行レーンを英字の欄名で持つ。`_selection.lane_costs`が新しい欄名へそろえない欄名も、
 # 版の異なるpickerが書いた選定結果を未知の欄として拒否しないよう既知の欄に含める。
 _LEGACY_SECONDS_KEYS = {"implementation_seconds": _IMPLEMENTATION_SECONDS_KEY, "integration_seconds": _INTEGRATION_SECONDS_KEY}
@@ -74,7 +68,6 @@ _TOP_LEVEL_KEYS = frozenset(
         _selection.LANE_COSTS_KEY,
         "lane_costs",
         _BLOCKERS_KEY,
-        _selection.LANE_OVERLAPS_KEY,
         _selection.SINGLE_STAGE_ESTIMATE_KEY,
         _selection.STAGED_ESTIMATE_KEY,
         _selection.ESTIMATE_CORRECTION_KEY,
@@ -88,19 +81,13 @@ _TOP_LEVEL_KEYS = frozenset(
         "公開待ち",
     }
 )
-_WRITE_OVERLAP_KEYS = frozenset({"定義1", "定義2", "段階比較"})
-# 変更前の版が書込重複の根拠へ複製した欄。保存済みの選定YAMLを読めるよう受理し、判定には使わない。
-_LEGACY_WRITE_OVERLAP_KEYS = _WRITE_OVERLAP_KEYS | {"パス1", "パス2", "段階1", "段階2"}
 _MODEL_ROLES = ("実装担当", "実行レビュー担当")
 _NEXT_ALLOCATION_SETS = "`初回配分`の`候補WI`・`レーン割当`と`追加WI`を、初回の元候補と初回確定後の追加の区分へ直す"
 _NEXT_SELECTED_SET = "初回割当にあるWIの項目を`選定`に残し、初回確定後に加えたWIを`追加WI`へ記録する"
 _NEXT_INITIAL_LANE = "初回割当を保ち、未着手WIを移すときは--transfer-wiを使う"
 _NEXT_COMPONENT_COVER = "`不可分成分`が初回の実施対象WIを過不足なく1回ずつ覆うよう、初回選定の結合条件の記録から直す"
 _NEXT_EDGE_PAIR = "結合条件の`WI1`・`WI2`を、同じ不可分成分の異なる構成WIへ直す"
-_NEXT_EDGE_FAILURE = (
-    "診断行が示す条件を直す。書込重複は両端の`書込対象`とレーンの`段階`を、"
-    "依存と再開計画は根拠を元のWIのfrontmatterと`再開位置`の値へそろえる"
-)
+_NEXT_EDGE_FAILURE = "診断行が示す条件を直す。依存と再開計画は根拠を元のWIのfrontmatterと`再開位置`の値へそろえる"
 _NEXT_COMPONENT_LINK = "不可分成分の構成WIを有効な結合条件で連結させるか、初回選定の記録から成分を分け直す"
 _NEXT_COMPONENT_LANE = "不可分成分の全WIを同じ初回レーンへ割り当てる"
 _NEXT_LANE_BOUND = (
@@ -378,12 +365,7 @@ def _generated_edge(
     if first not in decisions or second not in decisions or not isinstance(edge["根拠"], dict):
         raise ValueError("結合条件のWIと根拠を判断入力の選定へ対応付ける")
     evidence = edge["根拠"]
-    if kind == "書込重複":
-        # パスと段階は選定の`書込対象`と`段階`が所有し、`pick-wi-check`の実行時にその現在値から重なりを判定する。
-        # 根拠へ複製すると、保存後の書込対象の追加で全ての辺を同時に書き換える必要が生じる。
-        if set(evidence) != _WRITE_OVERLAP_KEYS:
-            raise ValueError("書込重複の判断は定義1・定義2・段階比較だけを指定する。パスと段階は選定の現在値から判定する")
-    elif kind == "再開計画":
+    if kind == "再開計画":
         if evidence:
             raise ValueError("再開計画の根拠は空写像で指定する。各WIの再開位置から生成する")
         for index, name in enumerate((first, second), 1):
@@ -395,7 +377,7 @@ def _generated_edge(
         for index, name in enumerate((first, second), 1):
             evidence[f"リポジトリ{index}"] = metadata(name).get("target_repo", "")
     else:
-        raise ValueError("結合条件の種別は依存・再開計画・書込重複のいずれかを明示する")
+        raise ValueError("結合条件の種別は依存・再開計画のいずれかを明示する")
     return edge
 
 
@@ -444,15 +426,6 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
             errors.append(f"`{_selection.DECISIONS_KEY}`の{index}件目が写像ではない")
             continue
         label = item.get(_selection.WI_KEY) if isinstance(item.get(_selection.WI_KEY), str) else f"{index}件目"
-        errors.extend(_derived_structure_errors(str(label), item.get(_selection.DERIVED_NEW_PATHS_KEY, [])))
-        errors.extend(
-            _record_structure_errors(
-                str(label),
-                _selection.PUBLIC_WRITE_RATIONALES_KEY,
-                item.get(_selection.PUBLIC_WRITE_RATIONALES_KEY, []),
-                {"パス", "規範ファイル", "節"},
-            )
-        )
         errors.extend(f"{label}: 未知の欄: {key}" for key in item if key not in _DECISION_KEYS)
         errors.extend(f"{label}: 必須の欄がない: {key}" for key in _DECISION_REQUIRED_KEYS if key not in item)
         errors.extend(
@@ -476,16 +449,10 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
             errors.append(f"{label}: 公開後の観測担当は、統合済みでないレーン所属項目に統括を指定する")
         if _STALENESS_KEY in item and not isinstance(item[_STALENESS_KEY], dict):
             errors.append(f"{label}: `{_STALENESS_KEY}`が写像ではない: {item[_STALENESS_KEY]!r}")
-        errors.extend(
-            f"{label}: `{key}`が文字列の列ではない: {item[key]!r}"
-            for key in (
-                _selection.WRITE_FILES_KEY,
-                _selection.PUBLIC_WRITE_FILES_KEY,
-                _selection.EXCLUDED_PATHS_KEY,
-                _selection.TRANSFERRED_FROM_KEY,
+        if _selection.TRANSFERRED_FROM_KEY in item and not is_string_list(item[_selection.TRANSFERRED_FROM_KEY]):
+            errors.append(
+                f"{label}: `{_selection.TRANSFERRED_FROM_KEY}`が文字列の列ではない: {item[_selection.TRANSFERRED_FROM_KEY]!r}"
             )
-            if key in item and not is_string_list(item[key])
-        )
         upstream_targets = item.get(_UPSTREAM_TARGETS_KEY, _LANE_NONE)
         if upstream_targets != _LANE_NONE and not is_string_list(upstream_targets):
             errors.append(f"{label}: `{_UPSTREAM_TARGETS_KEY}`が文字列の列ではない: {upstream_targets!r}")
@@ -538,7 +505,6 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
     blockers = selection.get(_BLOCKERS_KEY, [])
     if not is_string_list(blockers):
         errors.append(f"`{_BLOCKERS_KEY}`が文字列の列ではない: {blockers!r}")
-    errors.extend(overlap_structure_errors(selection.get(_selection.LANE_OVERLAPS_KEY, [])))
     if _selection.INITIAL_ALLOCATION_KEY in selection:
         errors.extend(_allocation_structure_errors(selection[_selection.INITIAL_ALLOCATION_KEY]))
     added = selection.get(_selection.ADDED_WIS_KEY, [])
@@ -555,7 +521,6 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
 
 
 def _allocation_structure_errors(value: object) -> list[str]:
-    """初回配分が、書込対象の追加後も選定の確認に使う集合・割当・成分の3欄を所定の型で持つか確かめ、誤りを返す。"""
     if not isinstance(value, dict) or set(value) != {"候補WI", "レーン割当", "不可分成分"}:
         return ["初回配分には候補WI・レーン割当・不可分成分の3欄を指定する"]
     errors: list[str] = []
@@ -586,7 +551,7 @@ def _allocation_structure_errors(value: object) -> list[str]:
                 errors.append(f"{label}: 結合条件にはWI1・WI2・種別・根拠を指定する")
             elif (
                 not all(isinstance(edge[key], str) and edge[key].strip() for key in ("WI1", "WI2"))
-                or edge["種別"] not in ("依存", "再開計画", "書込重複")
+                or edge["種別"] not in ("依存", "再開計画")
                 or not isinstance(edge["根拠"], dict)
             ):
                 errors.append(f"{label}: 結合条件のWI・種別・構造化した根拠を直す")
@@ -638,7 +603,6 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
                 "初回配分の不可分成分が初回の実施対象WIを過不足なく1回ずつ覆っていない", next_action=_NEXT_COMPONENT_COVER
             )
         )
-    writes, _ = current_write_stages(selection)
     for group in groups:
         names = set(group["WI"])
         links: dict[str, set[str]] = {name: set() for name in names}
@@ -649,7 +613,7 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
                     violation("結合条件のWIの組が不可分成分の異なる構成項目を指していない", next_action=_NEXT_EDGE_PAIR)
                 )
                 continue
-            failures = allocation_edge_failures(edge, writes, None)
+            failures = allocation_edge_failures(edge)
             if failures:
                 errors.append(
                     violation(
@@ -696,23 +660,9 @@ def allocation_errors(selection: dict[str, object]) -> list[_next_action.Actiona
     return errors
 
 
-def current_write_stages(selection: dict[str, object]) -> tuple[dict[str, list[str]], dict[str, int]]:
-    """書込重複の判定に使う、選定の現在の各WIの`書込対象`と、そのWIのレーンの`段階`を返す。"""
-    items = typing.cast(list[dict[str, typing.Any]], _selection.decisions(selection))
-    costs = typing.cast(list[dict[str, typing.Any]], _selection.lane_costs(selection))
-    lane_stages = {row[_selection.LANE_KEY]: row.get(_selection.STAGE_KEY, 1) for row in costs}
-    writes = {item[_selection.WI_KEY]: list(item.get(_selection.WRITE_FILES_KEY, [])) for item in items}
-    stages = {item[_selection.WI_KEY]: lane_stages.get(item[_selection.LANE_KEY], 1) for item in items}
-    return writes, stages
-
-
-def allocation_edge_failures(
-    edge: dict[str, typing.Any], writes: dict[str, list[str]], stages: dict[str, int] | None
-) -> list[str]:
+def allocation_edge_failures(edge: dict[str, typing.Any]) -> list[str]:
     """結合の辺が成立しない条件を、比べた値とともに列で返す。空列は成立を表す。  pyfltr: allow-comment
 
-    書込重複は根拠の定義と段階比較に加え、両端のパスの重なりを確かめる。
-    初回配分の両端は同じ初回レーンのため、移管後の段階を使わず `stages=None` を渡す。
     依存と再開計画は根拠が保持する元入力の値から判定し、元入力との一致は呼出側が確かめる。意味の検収はメインが行う。
     """
     first, second, kind, evidence = (edge[key] for key in ("WI1", "WI2", "種別", "根拠"))
@@ -731,23 +681,7 @@ def allocation_edge_failures(
         elif plans[0] in ("なし", "計画なし"):
             failures.append(f"計画が再開計画を指さない: {plans[0]}")
         return failures
-    if set(evidence) not in (_WRITE_OVERLAP_KEYS, _LEGACY_WRITE_OVERLAP_KEYS):
-        return [_evidence_keys_failure(evidence, _WRITE_OVERLAP_KEYS)]
-    failures = [
-        f"{key}が空でない文字列の空でない列ではない: {evidence[key]!r}"
-        for key in ("定義1", "定義2")
-        if not is_string_list(evidence[key]) or not evidence[key] or any(not value.strip() for value in evidence[key])
-    ]
-    if not failures and not set(evidence["定義1"]) & set(evidence["定義2"]):
-        failures.append(f"定義が交わらない: 定義1={evidence['定義1']}、定義2={evidence['定義2']}")
-    if not isinstance(evidence["段階比較"], str) or not evidence["段階比較"].strip():
-        failures.append(f"段階比較が空: {evidence['段階比較']!r}")
-    left, right = writes.get(first, []), writes.get(second, [])
-    if not any(_paths_overlap(one, other) for one in left for other in right):
-        failures.append(f"両端の`書込対象`のパスが重ならない: {first}={left}、{second}={right}")
-    if stages is not None and stages.get(first, 1) != stages.get(second, 1):
-        failures.append(f"両端のレーンの段階が異なる: {first}={stages.get(first, 1)}、{second}={stages.get(second, 1)}")
-    return failures
+    return [f"結合条件の種別が依存・再開計画ではない: {kind!r}"]
 
 
 def _dependency_edge_failures(first: str, second: str, evidence: dict[str, typing.Any]) -> list[str]:
@@ -774,26 +708,6 @@ def _evidence_keys_failure(evidence: dict[str, typing.Any], expected: typing.Abs
     return f"根拠の欄が{'・'.join(sorted(expected))}ではない: 実際の欄={'・'.join(sorted(map(str, evidence)))}"
 
 
-def _paths_overlap(left: str, right: str) -> bool:
-    """同じパスか、末尾`/`の範囲が他方を含むかを返す。"""
-    return left == right or left.endswith("/") and right.startswith(left) or right.endswith("/") and left.startswith(right)
-
-
-def _derived_structure_errors(label: str, records: object) -> list[str]:
-    """導出記録は要求と配置根拠を失わない4欄の列として受け取る。"""
-    field = _selection.DERIVED_NEW_PATHS_KEY
-    if not isinstance(records, list):
-        return [f"{label}: `{field}`が列ではない"]
-    keys = {"パス", "反映範囲", "要求", "配置根拠"}
-    errors: list[str] = []
-    for index, record in enumerate(records, 1):
-        if not isinstance(record, dict) or set(record) != keys:
-            errors.append(f"{label}: `{field}`の{index}件目の欄を{', '.join(sorted(keys))}へそろえる")
-        elif any(not isinstance(value, str) or not value.strip() for value in record.values()):
-            errors.append(f"{label}: `{field}`の{index}件目の全値を空でない文字列にする")
-    return errors
-
-
 def cost_update_errors(value: object, destinations: set[str]) -> list[str]:
     """最終レーンへ渡す費用更新だけを受理する。省略は呼出側で判定する。"""
     if not isinstance(value, dict):
@@ -818,36 +732,6 @@ def cost_update_errors(value: object, destinations: set[str]) -> list[str]:
         rationale = row[_selection.RATIONALE_KEY]
         if not isinstance(rationale, str) or not rationale.strip():
             errors.append(f"{lane}: `{_selection.RATIONALE_KEY}`を空でない文字列にする")
-    return errors
-
-
-def overlap_structure_errors(records: object) -> list[str]:
-    """重なりの各記録が所定の欄と型を持つか確かめる。空列の記録欠落は共有パスの処理で判定する。"""
-    if not isinstance(records, list):
-        return [f"`{_selection.LANE_OVERLAPS_KEY}`が列ではない"]
-    errors: list[str] = []
-    keys = {"レーン1", "レーン2", "共通パス", "レーン1の定義", "レーン2の定義", "判定"}
-    for index, record in enumerate(records, 1):
-        label = f"{_selection.LANE_OVERLAPS_KEY}の{index}件目"
-        if not isinstance(record, dict) or set(record) - {JUDGED_PAIRS_KEY} != keys:
-            errors.append(f"{label}: 欄を{', '.join(sorted(keys))}へそろえる")
-            continue
-        for key in ("レーン1", "レーン2", "共通パス"):
-            if not isinstance(record[key], str) or not record[key].strip():
-                errors.append(f"{label}: {key}が空でない文字列ではない")
-        for key in ("レーン1の定義", "レーン2の定義"):
-            value = record[key]
-            if not is_string_list(value) or not value or any(not item.strip() for item in value):
-                errors.append(f"{label}: {key}が空でない定義の列ではない")
-        pairs = record.get(JUDGED_PAIRS_KEY, [])
-        if not isinstance(pairs, list) or any(
-            not is_string_list(pair) or len(pair) != 2 or not all(pair) or pair[0] >= pair[1] for pair in pairs
-        ):
-            errors.append(f"{label}: {JUDGED_PAIRS_KEY}は昇順の異なるWI名2つの列を並べる")
-        elif len({tuple(pair) for pair in pairs}) != len(pairs):
-            errors.append(f"{label}: {JUDGED_PAIRS_KEY}に重複がある")
-        if record["判定"] not in ("交わる", "交わらない"):
-            errors.append(f"{label}: 判定は交わるか交わらないを指定する")
     return errors
 
 

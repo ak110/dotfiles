@@ -204,7 +204,9 @@ def test_new_wis_survive_branch_registration_during_the_same_conversation(tmp_pa
     payload = {"session_id": session, "cwd": str(tmp_path)}
     assert progress_self_check.claim_notice(payload, now=1.0) is None
     notice = progress_self_check.claim_notice(payload, now=1801.0)
-    assert notice is not None and all(notice.count(name) == 1 for name in names.values())
+    assert notice is not None
+    assert f"処理可能な新着WI: 計2件（例 {names['develop']}" in notice
+    assert "progress-check-detail" in notice
     assert old.name not in notice and outside.name not in notice
     rows = listing.progress_new_wis(session, targets=frozenset({(repo, destination)}))
     assert rows is not None
@@ -317,7 +319,9 @@ def test_own_processing_wis_leave_progress_notice(tmp_path, monkeypatch):
 
     assert progress_self_check.claim_notice(payload, now=1.0) is None
     notice = progress_self_check.claim_notice(payload, now=1801.0)
-    assert notice is not None and outside in notice and names[2] in notice
+    assert notice is not None
+    assert f"処理可能な新着WI: 計2件（例 {names[2]}" in notice
+    assert "progress-check-detail" in notice
     assert all(name not in notice for name in names[:2])
 
 
@@ -337,7 +341,7 @@ def test_new_merge_stays_pending_until_adoption(tmp_path, monkeypatch):
     assert listing.progress_new_wis(session) == ()
     tracked = listing.progress_new_wis(session, track_merges=True)
     assert tracked is not None and tracked[0].merge_pending == "processing"
-    pending, _ = progress_self_check._new_wi_text(session, session)  # pylint: disable=protected-access
+    pending = progress_self_check._new_wi_text(session, session)  # pylint: disable=protected-access
     assert item.name in pending and "取り込み結果待ち" in pending
 
     adopted = item.read_text(encoding="utf-8").replace("state: processing", "state: adopted")

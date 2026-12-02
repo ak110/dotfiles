@@ -26,7 +26,10 @@
   週次上限は2026年12月1日のユーザー要望で製品別の`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`（既定`0`、数値のUSDか`unlimited`）に分け、それぞれの製品の使用額だけと比べる。
   全環境で初期値のままだったため、旧キー`payg_weekly_budget_usd`からの移行処理は持たない（同日のユーザー指示）。
   Codexは2026年12月1日の本人の指示でクレジットの接続を使わず、委譲先・統括とも`subscription[,payg]`とする。
-  統括は通常`subscription`を先頭にし、週次枠の使用率が90%以上にひっ迫した時と上限到達時だけ予算内の`payg`へ切り替える（2026年11月30日、ユーザー回答）。
+  統括のうち`cli_model`（`atk wi process-loop`の統括CLI）は、従量課金の週次予算が`unlimited`か残額が週次予算の半分以上の間は最初から`payg`を先頭にしてサブスクリプションの消費を抑える（2026年12月2日、ユーザー発話）。
+  `cli_model`で残額が半分を下回った時は`subscription`を先頭にし、週次枠の使用率が90%以上にひっ迫した時と上限到達時だけ予算内の`payg`へ切り替える（2026年11月30日、ユーザー回答）。
+  `cli_model`以外の全工程（委譲先と`orchestrate_model`）では、どのモデル候補もサブスクリプション（Claude委譲先は`credits`と`subscription`、agyは自身の認証）で起動できない時だけ、2巡目として予算内の`payg`を使う（2026年12月2日、ユーザー発話）。
+  実行中の委譲先が待たない利用上限で拒否された時も、他候補が1巡目で起動できる間は同じ会話のまま`payg`へ移らず引き継ぎを案内し、どの候補も起動できない時だけ`payg`へ移る（同日、ユーザー発話）。
   週次予算の使用額は、既存の`session_cost`と`model_pricing`を使って`payg`接続セッションの推定USDを月曜0:00 JST起点で合算する。
   委譲先の固定順は、失効する前払いのクレジットを先に使い、サブスクリプションを次に使う順とする。
   継続・再開する会話は、Claude統括CLIの利用上限時の切替を除き保持した接続を使い、その種別が現在の使用順に含まれない場合に次の継続で使用順の先頭の利用可能な候補へ移す。
@@ -35,37 +38,48 @@
   Codexは新規の会話だけを使用順の先頭から評価し、移った会話は移行先を維持する（2026年10月9日、ユーザー指示。既存API会話を維持する理由はキャッシュ効率）。
   切替の事実とprovider名を委譲元の応答・通知・公開状態や継続指示へ加えない（同日、ユーザー指示。委譲先の混乱を避けるため）。
   エンドユーザー向けの説明と条件ごとの設定例は`docs/guide/claude-code-connections.md`「接続の使い分け」にあり、`atk config --help`からその節のURLを案内する（2026年10月29日、ユーザー指示）。
-- Claude週次枠の保護は、設定によらず常に働き、新規のClaudeサブスク委譲を、対話セッションを含めて一律に警告付きで抑制する（2026年11月30日、ユーザー回答）。
-  抑制するのは、Claudeの週次全体枠が「上限に達する見込み（`exhausted`）」か「到達済み（`reached`）」の時である。
-  エージェントが急ぎのバグ修正などで続行すべきと判断できる余地を残すため、`start`の`claude_quota_override`（理由文字列）で1回だけ回避できる（設定による解除は2026年12月1日に撤去した。設定は必要最小限にという本人の是正）。
+- Claude週次枠のペース保護は、端末ごとの設定`claude_worker_quota_guard`（初期値`true`）が有効な環境で働く。
+  新規のClaudeサブスク委譲を、対話セッションを含めて一律に警告付きで抑制する（2026年11月30日、ユーザー回答）。
+  端末ごとの入切は、Claudeのリセット権を使う週にペース保護を切にして上限まで使い切るための設定である（2026年12月2日、ユーザー発話）。
+  抑制するのは、Claudeの週次全体枠の残り時間ペースでの見込み使用率が90%を超えた時、または到達済み（`reached`）の時である（10%のマージンを置き、リセット直前の100%付近で止まらないようにするため。2026年12月2日、ユーザー発話）。
+  リセット予定時刻を過ぎた観測では止めず、古い観測は取り直してから判定する。
+  エージェントが急ぎのバグ修正などで続行すべきと判断できる余地を残すため、`start`の`claude_quota_override`（理由文字列）で1回だけ回避できる。
 - 対話Claude CodeのCode Modeは共有設定`claude_code_mode`（既定`true`）で制御し、仕事環境など従量課金APIを使う環境では`false`にして無効化できる。
   `payg`接続での`process-loop`起動時は自動で無効にする（2026年11月30日、ユーザー要望）。
-- 接続先・資格情報・従量課金の週次予算は、private-notesで共有せずホストごとの設定に置く。
-  対象は`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_payg_provider`・`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`である。
-  別のアカウントのサブスクリプションで動かすホストへ同じAPIキーや接続先が適用されることを避けるためである（2026年12月1日、ユーザー指示）。
+- 接続先・資格情報・従量課金の週次予算・Claude週次ペース保護の入切は、private-notesで共有せずホストごとの設定に置く。
+  対象は`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_payg_provider`である。
+  従量課金予算2キー（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`）と`claude_worker_quota_guard`も同じくホストごとの設定とする。
+  別のアカウントのサブスクリプションで動かすホストへ同じAPIキーや接続先・保護設定が適用されることを避けるためである（2026年12月1日・12月2日、ユーザー指示）。
   atk serveの利用枠の画面は、表示しているホストから見えるアカウントだけを示す。
 
 ## 工程別モデル設定とエンジン順の考え方
 
-- Codexの利用枠を先に使うため、初期値は`codex-near-primary`と同じにする（2026年11月28日、ユーザー発話）
+- 各エンジンの利用枠の性質と適性に合わせて次のように使い分ける（2026年12月2日、ユーザー発話）。
+  - Claudeは週次のリセット日時が固定でリセット権も次のリセット日時を変えないため、ペースを守って使い、リセット権を使う週だけペース保護（`claude_worker_quota_guard`）を切にして使い切る。
+  - Codexは不定期のリセットがあるので優先して使い、本人のチャット用の取り置きだけ残す。
+  - agyは5時間枠で週次枠を持たないため残さず使う。
+  - Codexは実装では作り込みすぎ、レビューでは細かい指摘に偏る傾向があるため、実装とレビューの両方を同時に担わせることを避ける。
+- この方針に基づき、まずagyの5時間枠を使い切る方向で`execute`・`chores`・`chores_fast`の先頭にagyを置き、溢れた分をCodexへ、さらに溢れた分をClaudeへ回す。
+  `review`・`review_fast`はClaudeを先頭に置き、次にagy、最後にCodexを置く。
+  この配置を持つ`codex-balanced`を新しい初期値と同じにする（2026年12月2日、ユーザー発話）。
+- `execute_model`は3エンジンとも`medium`、軽い工程（`review_fast`・`chores_fast`）のagy候補は`gemini-4-hydrogen`を使う（同日、ユーザー発話）。
 - 画面で見るprocess-loopの統括（`cli_model`）はできるだけClaudeで動かす。
-  CodexのUIを避けたいことが、`cli_model`を`orchestrate_model`（process-loop以外の統括と`atk run-skill`）から分けた理由である（同日、ユーザー回答）
-- Claudeが余った分だけ、`codex-balanced`→`claude-balanced`→`claude-primary`の順に一段ずつClaudeへ寄せる。
-  `execute`はレーンごとに起動し直して切り替えがすぐ反映されるため最初の段でClaudeを先頭にし、`orchestrate`は長く動き続けるため`claude-balanced`からClaudeを先頭にする。
-  適性としてClaudeは実装と調整、Codexはレビューに向くと想定し、`review`系は`claude-primary`だけでClaude先頭にする（同日、ユーザー回答）
-- `codex-primary`はClaudeが尽きた時用で、`cli_model`もCodex先頭にする
-- エンジン順（`atk config engine-order`）の適用は各`*_model`に定義されたモデル名とeffortを保ったまま、エンジンの並び順だけを入れ替える（2026年11月30日、ユーザー回答）
+  CodexのUIを避けたいことが、`cli_model`を`orchestrate_model`（process-loop以外の統括と`atk run-skill`）から分けた理由である（2026年11月28日、ユーザー回答）。
+  `cli_model`と`orchestrate_model`はagyを候補へ補わず、ClaudeとCodexの2エンジン順のまま扱う（2026年12月2日、ユーザー発話）。
+- 他の4つのエンジン順（`codex-primary`・`codex-near-primary`・`claude-balanced`・`claude-primary`）は従来の先頭エンジンとClaude・Codexの相対順を保つ。
+  これら4種では`execute`・`review`・`review_fast`・`chores`・`chores_fast`の3番目に`agy`を置く。
+- エンジン順（`atk config engine-order`）の適用は各`*_model`に定義されたモデル名とeffortを保ったまま、エンジンの並び順を入れ替え、現在値に無いエンジンがあれば既定値から補う（2026年11月30日、ユーザー回答。補完は2026年12月2日、ユーザー発話）。
 - 利用上限後の再開は、起動形態ごとに扱う。
   解除待ちのagents_serverの委譲先と背景wait・定期再確認は保持する。
-  初期の候補は委譲でCodexが先、統括でClaude Codeが先（2026年11月23日、ユーザー指示）。
+  2026年11月23日時点では初期の候補を委譲でCodex先頭、統括でClaude Code先頭としていたが、2026年12月2日に上記3エンジン構成（`codex-balanced`）へ改めた。
   初期の待機設定ではCodexの5時間枠の解除を待ち、週次枠などは使えるreset許可で消費しなければ次の候補へ進む。
-  利用枠の観測値は候補順に影響させない
+  利用枠の観測値は候補順に影響させない。
 - 端末で`codex`を直接起動した対話画面は、利用上限の解除後に自動再開しない。
   外部からの`codex queue`は画面を閉じた会話も無人で再開させ、送信側が画面の終了を判別できないためである（2026年10月24日の実機観測、[design-agents-runtime-handoff-resume.md](design-agents-runtime-handoff-resume.md)）。
-  解除後は発話で続ける
+  解除後は発話で続ける。
 - 使用順は先頭から評価し、認証が未設定の種別は除く。
-  使える接続が1〜2種しかない環境でも同じ使用順のまま設定済みの接続だけを使うためである
+  使える接続が1〜2種しかない環境でも同じ使用順のまま設定済みの接続だけを使うためである。
 - Codexの`subscription`はprovider `openai`をChatGPTログインで使う場合だけを指し、APIキーのアカウントでは候補から除いて`codex_payg_provider`への`openai`の設定を案内する。
-  従量課金が明記した役割だけで使われることを、アカウント種別によらず保つためである
-- APIクレジットはClaude APIとAgent SDKを対象とし、Claude Codeを対象外とするため、`claude` CLIで起動するClaudeの統括担当（process-loop）は`credits`を除く
-- 上限の解除予定時刻は所有MCPサーバーのメモリーだけに置き、解放後の再開は保持した接続を使う
+  従量課金が明記した役割だけで使われることを、アカウント種別によらず保つためである。
+- APIクレジットはClaude APIとAgent SDKを対象とし、Claude Codeを対象外とするため、`claude` CLIで起動するClaudeの統括担当（process-loop）は`credits`を除く。
+- 上限の解除予定時刻は所有MCPサーバーのメモリーだけに置き、解放後の再開は保持した接続を使う。

@@ -41,9 +41,9 @@ def _configure(
         ({"credits"}, [], ["credits"]),
         ({"payg"}, ["payg"], ["payg"]),
         ({"subscription", "credits"}, ["subscription"], ["credits", "subscription"]),
-        ({"subscription", "payg"}, ["subscription", "payg"], ["subscription", "payg"]),
+        ({"subscription", "payg"}, ["payg", "subscription"], ["subscription", "payg"]),
         ({"credits", "payg"}, ["payg"], ["credits", "payg"]),
-        ({"subscription", "credits", "payg"}, ["subscription", "payg"], ["credits", "subscription", "payg"]),
+        ({"subscription", "credits", "payg"}, ["payg", "subscription"], ["credits", "subscription", "payg"]),
     ],
 )
 def test_candidates_skip_unconfigured_kinds(
@@ -128,10 +128,10 @@ def test_cli_uses_all_api_isolation_files(monkeypatch: pytest.MonkeyPatch) -> No
         monkeypatch,
         credits_env="ANTHROPIC_API_KEY=credits-key\nCREDITS_ONLY=credits\n",
         payg_env="ANTHROPIC_AUTH_TOKEN=payg-key\nPAYG_ONLY=payg\n",
-        payg_budget="unlimited",
+        payg_budget="0",
     )
     parent = {"CREDITS_ONLY": "parent", "PAYG_ONLY": "parent", "CLAUDE_CODE_OAUTH_TOKEN": "subscription"}
-    selected = connection.candidates("orchestrator", env=parent, cli=True).require_first()
+    selected = connection.candidates("cli", env=parent, cli=True).require_first()
     assert selected.kind == "subscription"
     assert connection.connection_environment(parent, selected) == {"CLAUDE_CODE_OAUTH_TOKEN": "subscription"}
 

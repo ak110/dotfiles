@@ -169,9 +169,3 @@ PNG・JPEG・GIF・WebP以外はダウンロードする。
 添付はprivate-notesのGitでWIとともに同期する。
 実データや秘匿値を含まないことを保存前に確かめる。
 `atk wi detach <WIファイル名> <添付名>` やWIの削除後も、添付はGit履歴に残り、累計容量は戻らない。
-
-## 選定結果の確認設定
-
-対象リポジトリの`pyproject.toml`に`[tool.agent-toolkit.pick-wi-check]`の`norm-spec`を置くと、AWIの選定時に、条件に当たる項目へ指定の規範を書くことを求められる。
-各条件は`paths`と`suffixes`か`agent-doc = true`（エージェント向け文書）で対象を選び、`require-paths = true`か`require-text`で求める記載を指定する。
-設定の誤りは、場所と直し方を示して終了コード2で報告される。

@@ -46,6 +46,7 @@ SCRIPT_PATHS = {
     "research-sources": pathlib.Path("skills/atk-mode/scripts/research_sources.py"),
     "writing-check-dash": pathlib.Path("agent_toolkit/_atk/check_dash.py"),
     "wi-quote-check": pathlib.Path("skills/atk-mode/scripts/wi_quote_check.py"),
+    "progress-check-detail": pathlib.Path("skills/atk-mode/scripts/progress_check_detail.py"),
 }
 
 

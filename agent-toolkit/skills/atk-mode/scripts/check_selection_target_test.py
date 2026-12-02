@@ -112,7 +112,7 @@ def _generate(
         encoding="utf-8",
     )
     document: dict[str, Any] = {
-        "選定": [{"WI": name, "レーン": "lane-01", "書込対象": ["src/model.py"]} for name in names],
+        "選定": [{"WI": name, "レーン": "lane-01"} for name in names],
         "見込みの補正": {
             "実装係数": 1,
             "統合係数": 1,
@@ -395,7 +395,7 @@ def test_lane_limit_stays_rejected_alongside_estimate_warnings(environment, tmp_
 
     _wi(notes, "second.md")
     (repo / "src/other.py").write_text("pass\n", encoding="utf-8")
-    saved["選定"].append({**saved["選定"][0], "WI": "second.md", "レーン": "lane-02", "書込対象": ["src/other.py"]})
+    saved["選定"].append({**saved["選定"][0], "WI": "second.md", "レーン": "lane-02"})
     saved["レーンの所要時間"].append({**saved["レーンの所要時間"][0], "レーン": "lane-02"})
     selection = tmp_path / "two-lanes.yaml"
     selection.write_text(yaml.safe_dump(saved, allow_unicode=True), encoding="utf-8")

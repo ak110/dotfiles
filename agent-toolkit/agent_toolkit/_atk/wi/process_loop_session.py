@@ -134,6 +134,7 @@ def select_available_orchestrator(
         record_wait=_record_usage_limit_wait,
         claude_connection=selected,
         codex_providers=_codex_orchestrator_providers(candidates, env, info),
+        role="cli",
     )
     try:
         return _orchestrator.select_available_with_provider(candidates, env, cwd, context)
@@ -150,10 +151,10 @@ def _codex_orchestrator_providers(
         return ()
     saved = info.codex_model_provider if info is not None and info.engine == "codex" else None
     if saved is not None and not _codex_connection.outside_order(
-        saved, "orchestrator", subscription_provider=info.codex_subscription_provider if info is not None else None
+        saved, "cli", subscription_provider=info.codex_subscription_provider if info is not None else None
     ):
         return (saved,)
-    entries, diagnostics = _codex_connection.orchestrator_providers(env)
+    entries, diagnostics = _codex_connection.orchestrator_providers(env, role="cli")
     for diagnostic in diagnostics:
         print(diagnostic, file=sys.stderr)
     if not entries:

@@ -359,7 +359,13 @@ def test_revalidated_legacy_selection_drives_plan_check(repo, tmp_path, monkeypa
     )
     saved = yaml.safe_load(selection.read_bytes())
     assert saved["初回配分"] == before["初回配分"]
-    assert saved["選定"] == [before["選定"][0], {**before["選定"][1], "詳細化要否": "詳細化なし"}]
+    assert saved["選定"] == [
+        {k: v for k, v in before["選定"][0].items() if k not in {"書込対象", "公開工程の書込対象"}},
+        {
+            **{k: v for k, v in before["選定"][1].items() if k not in {"書込対象", "公開工程の書込対象"}},
+            "詳細化要否": "詳細化なし",
+        },
+    ]
 
     plan_path = work_dir / "plan.md"
     related = (required,) if include_required else (optional,)

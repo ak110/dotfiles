@@ -1,0 +1,523 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import contextvars
+import datetime
+import functools
+import logging
+import pathlib
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from typing import Any
+
+from agent_toolkit._agents_server import (
+    backends,
+    engine_availability,
+    launch_requests,
+    manager_mode_start,
+    session_handoff,
+    state,
+    status_file,
+    subagent_contract,
+    unavailable_candidates,
+    wait_targets,
+)
+from agent_toolkit._agents_server import model_override as _model_override
+from agent_toolkit._agents_server.codex_protocol import AppServerError
+from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.input_validation import validate_cwd
+from agent_toolkit._agents_server.launch_requests import MODEL_TYPE_NEXT_ACTION
+from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
+from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
+from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
+from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._common import codex_models, startup_features, task_documents, usage_settings
+from agent_toolkit._common.next_action import ActionableError
+
+_LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
+
+START_RESOURCE_GUARD: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
+    "START_RESOURCE_GUARD", default=None
+)
+HANDOFF_RESERVE: contextvars.ContextVar[Callable[[str], Awaitable[None]] | None] = contextvars.ContextVar(
+    "HANDOFF_RESERVE", default=None
+)
+HANDOFF_FINISH: contextvars.ContextVar[Callable[[dict[str, Any]], Awaitable[None]] | None] = contextvars.ContextVar(
+    "HANDOFF_FINISH", default=None
+)
+HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaitable[None]] | None] = contextvars.ContextVar(
+    "HANDOFF_CANDIDATE", default=None
+)
+CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
+
+
+async def _finish_unstarted_handoff() -> None:
+    if finish := HANDOFF_FINISH.get():
+        await finish({"status": "failed"})
+
+
+@contextlib.asynccontextmanager
+async def _confirm_prelaunch_failure(*, confirmed: bool = True) -> AsyncGenerator[None]:
+    try:
+        yield
+    except Exception:
+        if confirmed:
+            await _finish_unstarted_handoff()
+        raise
+
+
+def _weekly_limit_active(session: SessionState, *, wall_now: float, loop_now: float) -> bool:
+    resume_at = session.usage_limit_resume_at
+    if session.status != "failed" and (session.status != "running" or resume_at is None or resume_at <= loop_now):
+        return False
+    error = (session.pending_result or {}).get("error") if resume_at is not None else session.error
+    if not isinstance(error, dict):
+        return False
+    if session.engine == "claude":
+        limit = session.usage_limit
+        return (
+            error.get("apiErrorStatus") == 429
+            and limit is not None
+            and limit.is_wait_target
+            and limit.limit_type in {"seven_day", "seven_day_opus", "seven_day_sonnet"}
+            and limit.resets_at is not None
+            and limit.resets_at > wall_now
+        )
+    if session.engine != "codex" or error.get("codexErrorInfo") != "usageLimitExceeded":
+        return False
+    usage = error.get("usageLimit")
+    resets = usage.get("resetsAt") if isinstance(usage, dict) and usage.get("type") == "seven_day" else None
+    if isinstance(resets, str):
+        with contextlib.suppress(ValueError, OverflowError, OSError):
+            return usage_settings.deadline(resets) > wall_now
+    return False
+
+
+async def check_model_override(
+    manager: ManagerStartLifecycle,
+    model_type: str | None,
+    *,
+    default_type: str | None = None,
+    reason: str | None = None,
+    evidence: str | None = None,
+    inherited: bool = False,
+    launch: Mapping[str, Any],
+    launch_kind: LaunchKind = "delegate",
+    fallback_phase: str | None = None,
+    wi_task: Mapping[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    if (
+        model_type is None
+        or model_type == "write"
+        or (model_type in _atk_config.MODEL_TYPES and (default_type is None or model_type == default_type))
+    ):
+        return []
+    next_action = (
+        f"開始する工程名（役割の工程: {default_type or '役割文書を参照'}）をmodel_typeへ明示する。"
+        if inherited
+        else "該当する工程名で起動し直す。taskではmodel_typeを省略できる。"
+    )
+    if inherited or reason not in ("user_instruction", "fallback_failure") or not (evidence or "").strip():
+        raise ActionableError(
+            "候補外の起動には本人指定または全候補の週間上限を根拠とするmodel_overrideが必要です。委譲先は起動していない。",
+            next_action=next_action + "本人指定にはmodel_override=user_instructionと根拠を渡す。"
+            "同じWIの担当モデルの指定はmodel_override_evidence=wi:<WI名.md>で参照する。",
+        )
+    assert evidence is not None
+    if reason == "user_instruction":
+        if len(model_type.splitlines()) != 1 or "\r" in model_type or "\n" in model_type:
+            raise ActionableError("モデルの指定は1行で渡す。委譲先は起動していない。", next_action=next_action)
+        launcher, state_root = await run_file_operation(manager.model_override_context)
+        await run_file_operation(
+            _model_override.require,
+            evidence,
+            model_type,
+            default_type or launch["mode"],
+            launch=launch,
+            launcher=launcher,
+            state_root=state_root,
+            wi_task=wi_task,
+        )
+    if reason == "fallback_failure":
+        known_phase = default_type or fallback_phase
+        requested_phase = evidence.removeprefix("phase:") if evidence.startswith("phase:") else None
+        phase = known_phase or requested_phase
+        if (
+            phase not in _atk_config.MODEL_TYPES
+            or phase is None
+            or (requested_phase is not None and requested_phase != phase)
+            or (known_phase is None and phase in {"cli", "write"})
+            or not await manager.has_weekly_limit_for_all(phase, launch_kind, launch)
+        ):
+            raise ActionableError(
+                "工程設定の全候補に、今回の起動区分に対応する週間上限を確認できない。委譲先は起動していない。",
+                next_action=next_action + "設定内の継続手段を使う。同じWIに候補外の本人指定があれば"
+                "model_override=user_instructionとmodel_override_evidence=wi:<WI名.md>を渡す。",
+            )
+    return [
+        {
+            "scope": "model-override",
+            "message": (
+                f"モデル設定の上書き: 工程={default_type or '候補列直接指定'}; 指定値={model_type}; "
+                f"区分={reason}; 根拠={evidence.strip()}。{next_action}"
+            ),
+        }
+    ]
+
+
+class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
+    async def _start_with_admission(
+        self,
+        model_type: str,
+        prompt: str,
+        cwd: str,
+        *,
+        launch_kind: LaunchKind,
+        label: str | None,
+        excluded_candidates: Mapping[ModelCandidate, str] | None = None,
+        startup_document: pathlib.Path | None = None,
+        startup_inputs: Mapping[str, str] | None = None,
+        explicit_role_model: bool = False,
+        task_role: str | None = None,
+    ) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def model_override_context(self) -> tuple[dict[str, Any], pathlib.Path | None]:
+        return self.launcher_record_context(), self._state_root()
+
+    async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: Mapping[str, Any]) -> bool:
+        try:
+            candidates, excluded, _ = await self._resolve_start_candidates(phase, launch_kind=launch_kind)
+        except ActionableError:
+            return False
+        needed = set(candidates) | excluded.keys()
+        cwd = pathlib.Path(launch["cwd"])
+        wall_now = datetime.datetime.now(datetime.UTC).timestamp()
+        loop_now = asyncio.get_running_loop().time()
+        # 古い拒否より、後から起動した同じ候補の観測を優先する。pyfltr: allow-comment
+        for session in reversed(self.sessions.values()):
+            if session.model_type != phase or session.launch_kind != launch_kind or pathlib.Path(session.cwd) != cwd:
+                continue
+            candidate = state.selected_candidate(session)
+            if candidate is not None and candidate in needed:
+                if not _weekly_limit_active(session, wall_now=wall_now, loop_now=loop_now):
+                    return False
+                needed.remove(candidate)
+        return not needed and bool(candidates)
+
+    async def _resolve_start_candidates(
+        self,
+        model_type: str,
+        *,
+        launch_kind: LaunchKind,
+        excluded_candidates: Mapping[ModelCandidate, str] | None = None,
+    ) -> tuple[list[ModelCandidate], dict[ModelCandidate, str], ModelCandidate]:
+        await self._drain_candidate_records()
+        try:
+            candidates = await run_file_operation(
+                _atk_config.parse_unresolved_model_candidates,
+                model_type,
+            )
+        except ValueError as error:
+            raise ActionableError(str(error), next_action=MODEL_TYPE_NEXT_ACTION) from error
+        preferred = candidates[0] if candidates else None
+        unsupported = dict(excluded_candidates or {})
+        candidates = [candidate for candidate in candidates if candidate not in unsupported]
+        if codex_models.needs_catalog(candidates):
+            catalog_error = None
+            try:
+                catalog = await backends.model_catalog(self._backend(backends.CODEX_ENGINE)).list_models()
+            except (AppServerError, SessionInitializationTimeoutError, codex_models.CatalogResponseError) as error:
+                catalog_error = str(error)
+                catalog = []
+            resolved = []
+            for candidate in candidates:
+                if catalog_error is not None and codex_models.requires_catalog(candidate):
+                    unsupported[candidate] = catalog_error
+                    continue
+                try:
+                    resolved_candidate = codex_models.resolve_candidate(candidate, catalog)
+                    if candidate == preferred:
+                        preferred = resolved_candidate
+                    resolved.append(resolved_candidate)
+                except codex_models.CatalogResolutionError as error:
+                    unsupported[candidate] = str(error)
+            candidates = [candidate for candidate in resolved if candidate not in unsupported]
+        if not candidates:
+            raise ActionableError(
+                "no model candidates remain: " + "; ".join(unsupported.values()), next_action=MODEL_TYPE_NEXT_ACTION
+            )
+        assert preferred is not None
+        recorded = await run_file_operation(
+            unavailable_candidates.load_unavailable_candidates,
+            model_type,
+            launch_kind,
+            now=datetime.datetime.now(datetime.UTC),
+        )
+        excluded = {
+            candidate: recorded[candidate]
+            for candidate in candidates
+            if candidate in recorded
+            and backends.excludes_with_recorded_reason(candidate[0], recorded[candidate])
+            and not (candidate[0] == "codex" and engine_availability.codex_quota_exclusion(recorded[candidate]))
+        }
+        remaining = [item for item in candidates if item not in excluded]
+        if not remaining:
+            return candidates, unsupported, preferred
+        return remaining, excluded | unsupported, preferred
+
+    async def start_handoff(
+        self,
+        session_id: str,
+        *,
+        model_type: str | None = None,
+        model_override: str | None = None,
+        model_override_evidence: str | None = None,
+        record_only: bool = False,
+        cwd: str | None = None,
+    ) -> dict[str, Any]:
+        current = await self.resolve_handoff_predecessor(session_id)
+        predecessor = SessionResumeState.from_session(current) if isinstance(current, SessionState) else current
+        assert predecessor.model_type is not None
+        if cwd is None:
+            require_working_directory(predecessor.cwd, session_id)
+            cwd = predecessor.cwd
+        else:
+            validate_cwd(cwd)
+        document = task_documents.launched_task_document(predecessor.prompt)
+        role_type = await run_file_operation(launch_requests.current_role_model, predecessor, include_explicit=True)
+        previous_phase = predecessor.model_type if predecessor.model_type in _atk_config.MODEL_TYPES else None
+        inherited_type = predecessor.model_type
+        if inherited_type in _atk_config.MODEL_TYPES and role_type and not launch_requests.role_model_was_explicit(predecessor):
+            inherited_type = role_type
+        successor_type = model_type if model_type is not None else inherited_type
+        if document is None:
+            launch_requests.validate_model_type_for_mode(predecessor.launch_kind, successor_type)
+        wi_task, reason, evidence, inherited = _model_override.handoff_override(
+            predecessor, role_type, model_type, model_override, model_override_evidence
+        )
+        warnings = await check_model_override(
+            self,
+            successor_type,
+            default_type=role_type or previous_phase,
+            reason=reason,
+            evidence=evidence,
+            inherited=inherited,
+            launch_kind=predecessor.launch_kind,
+            wi_task=wi_task,
+            launch={
+                "mode": "handoff",
+                "cwd": cwd,
+                "handoff_from": predecessor.session_id,
+                "label": predecessor.label or None,
+                **({"subagent_md_path": str(document)} if document is not None else {}),
+            },
+        )
+        reason = session_handoff.availability_reason(
+            predecessor.engine,
+            predecessor.status,
+            session_handoff.predecessor_error(predecessor),
+        )
+        candidate = state.selected_candidate(predecessor)
+        excluded = (
+            {candidate: reason}
+            if candidate is not None
+            and reason is not None
+            and not (predecessor.engine == "codex" and engine_availability.codex_quota_exclusion(reason))
+            else {}
+        )
+        prepare = (
+            functools.partial(session_handoff.prepare_prompt, record_only=True)
+            if record_only
+            else session_handoff.prepare_prompt
+        )
+        prompt = await run_file_operation(prepare, predecessor)
+        if predecessor.launch_kind != "shell":
+            prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
+        if reserve := HANDOFF_RESERVE.get():
+            await reserve(cwd)
+        async with _confirm_prelaunch_failure():
+            if isinstance(current, SessionState):
+                # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
+                await self._backend(current.engine).release_session(current)
+        with (
+            startup_features.selection(predecessor.startup_profile),
+            state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
+        ):
+            response = await self._start_with_admission(
+                successor_type,
+                prompt,
+                cwd,
+                launch_kind=predecessor.launch_kind,
+                label=await run_file_operation(session_handoff.successor_label, cwd, predecessor.label or None),
+                excluded_candidates=excluded,
+                explicit_role_model=model_type is not None or launch_requests.role_model_was_explicit(predecessor),
+                task_role=predecessor.task_role,
+            )
+        response["cwd"] = cwd
+        if warnings:
+            response.setdefault("warnings", []).extend(warnings)
+        if finish := HANDOFF_FINISH.get():
+            if response["status"] not in {"running", "completed"} and (failed := self.sessions.get(response["session_id"])):
+                await self._backend(failed.engine).release_session(failed)
+            await finish(response)
+        return response
+
+    async def _save_started_session(self, session: SessionState) -> list[dict[str, str]]:
+        """開始済みの情報を公開し、共有状態などの補助的な保存に失敗してもsessionが存在しないとは扱わない。"""
+        warnings: list[dict[str, str]] = []
+        if self._status_writer is not None:
+            session.owner_root_session_id = self._status_writer.root_session_id
+        try:
+            session.touch()
+        except OSError as error:
+            _LOG.exception("開始済みsessionの共有状態更新に失敗: session_id=%s", session.session_id)
+            warnings.append({"scope": "shared-state", "message": str(error)})
+        await session.drain_registration()
+        await self._drain_diagnostics()
+        registration_error = await session.publish_registration_async()
+        if registration_error is not None:
+            warnings.append({"scope": "registration", "message": registration_error})
+        if session.announced:
+            try:
+                await self._drain_candidate_records()
+            except OSError as error:
+                warnings.append({"scope": "shared-state", "message": str(error)})
+        writer = self._status_writer
+        if writer is None:
+            return warnings
+        saved = False
+        try:
+            await writer.flush_async()
+            saved = True
+        except status_file.ProjectionWriteError as error:
+            warnings.append({"scope": "projection", "message": str(error)})
+        except OSError as error:
+            _LOG.exception(
+                "開始済みsessionの結果・共有状態保存に失敗: session_id=%s writer=%s", session.session_id, writer.path
+            )
+            warnings.append({"scope": "shared-state", "message": str(error)})
+        if session.announced and not saved:
+            # 正常時は既存の表示・hook登録を使い、表示へ届かない起動だけを同じ待機登録へ補う。
+            try:
+                await run_file_operation(
+                    wait_targets.retain_wait_targets,
+                    writer.root_session_id,
+                    writer.path.name,
+                    [session.session_id],
+                    writer.state_root,
+                )
+            except OSError as error:
+                _LOG.exception("開始済みsessionの待機登録に失敗: session_id=%s writer=%s", session.session_id, writer.path)
+                warnings.append({"scope": "wait-target", "message": str(error)})
+        return warnings
+
+    async def _start_until_initialized(
+        self,
+        engine: str,
+        prompt: str,
+        cwd: str,
+        model: str | None,
+        effort: str | None,
+        *,
+        model_type: str,
+        launch_kind: LaunchKind,
+        excluded_candidates: frozenset[ModelCandidate],
+        request_prompt: str,
+    ) -> SessionState:
+        """初期化の上限超過だけを同じ候補で再試行し、全試行の超過を例外で確定する。
+
+        上限超過はbackendがそのsessionの資源を解放してから返るため、再試行は新しい起動として成立する。
+        上限超過が続けば例外を上位へ返し、engineごとの候補切替条件を適用する。
+        """
+        last_timeout: SessionInitializationTimeoutError | None = None
+        timeout_diagnostics: list[str] = []
+        for attempt in range(1, state.SESSION_INITIALIZATION_ATTEMPTS + 1):
+            _LOG.info(
+                "session初期化を開始します: engine=%s attempt=%d/%d model_type=%s launch_kind=%s",
+                engine,
+                attempt,
+                state.SESSION_INITIALIZATION_ATTEMPTS,
+                model_type,
+                launch_kind,
+            )
+            if guard := START_RESOURCE_GUARD.get():
+                await guard(None)
+            try:
+                session = await self._backend(engine).start(
+                    prompt,
+                    cwd,
+                    model,
+                    effort,
+                    model_type=model_type,
+                    launch_kind=launch_kind,
+                    excluded_candidates=excluded_candidates,
+                    request_prompt=request_prompt,
+                )
+                _LOG.info(
+                    "session初期化が完了しました: engine=%s attempt=%d/%d session_id=%s",
+                    engine,
+                    attempt,
+                    state.SESSION_INITIALIZATION_ATTEMPTS,
+                    session.session_id,
+                )
+                return session
+            except ImportError as exc:
+                reason = backends.start_dependency_failure(engine, exc)
+                if reason is None:
+                    raise
+                raise backends.StartCandidateUnavailable(reason) from exc
+            except SessionInitializationTimeoutError as exc:
+                last_timeout = exc
+                timeout_diagnostics.append(f"attempt={attempt}: {exc}")
+                _LOG.warning(
+                    "session初期化timeout: engine=%s attempt=%d/%d exception_type=%s exception=%s",
+                    engine,
+                    attempt,
+                    state.SESSION_INITIALIZATION_ATTEMPTS,
+                    type(exc).__name__,
+                    exc,
+                )
+                if attempt < state.SESSION_INITIALIZATION_ATTEMPTS:
+                    _LOG.warning("session初期化が上限へ達したため同じ候補で再試行します: engine=%s, 試行=%d", engine, attempt)
+        assert last_timeout is not None
+        raise SessionInitializationTimeoutError(
+            f"{engine} session initialization timed out on every attempt: "
+            f"attempts={state.SESSION_INITIALIZATION_ATTEMPTS}, cwd={cwd}, "
+            f"model_type={model_type}, launch_kind={launch_kind}, "
+            f"diagnostics=[{'; '.join(timeout_diagnostics)}]"
+        ) from last_timeout
+
+    async def _abandon_unavailable_session(self, session: SessionState) -> None:
+        """次候補へ進む前に、可用性の失敗で終了したsessionの全資源を解放する。"""
+        await self._backend(session.engine).release_session(session)
+        await session.drain_registration()
+        self._cancel_retention_timer(session.session_id)
+        self.sessions.pop(session.session_id, None)
+        if self._status_writer is not None and session.finalized_at is not None:
+            await self._status_writer.delete_result_async(
+                session.session_id, collector="start-unavailable", expected_end=(session.turn_seq, session.finalized_at)
+            )
+            self._status_writer.schedule()
+
+    async def _await_start_outcome(self, session: SessionState, timeout: float = state.START_AVAILABILITY_TIMEOUT) -> None:
+        """起動直後の可用性失敗を確定するため、上限付きで終了を待つ。
+
+        engineの可用性失敗は最初のモデル出力より前に生じるため、モデル出力を観測した時点で待機を打ち切る。
+        Claudeでは、APIの応答開始（`message_start`）をモデル出力の観測とする。
+        Weekly limitか5時間の利用上限の解除待ちへ入った時点でも打ち切り、`start`は`running`を返す。
+        上限内に終了もモデル出力もしないsessionと、打ち切ったsessionは通常の実行中として扱い、
+        以降は`atk agents wait`が観測する。
+        """
+        if self._start_outcome_observed(session):
+            return
+        with contextlib.suppress(TimeoutError):
+            async with self._condition:
+                await asyncio.wait_for(
+                    self._condition.wait_for(lambda: self._start_outcome_observed(session)),
+                    timeout=timeout,
+                )
+
+    @staticmethod
+    def _start_outcome_observed(session: SessionState) -> bool:
+        return session.result_available or session.model_output_observed or session.usage_limit_resume_at is not None

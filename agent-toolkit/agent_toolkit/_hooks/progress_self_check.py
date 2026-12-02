@@ -6,8 +6,24 @@ import math
 import os
 import pathlib
 import time
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
+from agent_toolkit._agents_server.progress_findings import (
+    SELF_CHECK_INTERVAL_SECONDS,
+    WAIT_SECONDS,
+    CheckStatus,
+    ProgressCategory,
+    assignment_status,
+    classify_new_wis,
+    collect_progress_findings,
+    current_restart,
+    format_elapsed,
+    observation_status,
+    start_status,
+    time_overruns,
+    transfer_status,
+    transfers,
+)
 from agent_toolkit._common import display_time, process_loop_session
 from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.next_action import ActionableError
@@ -18,10 +34,26 @@ from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
 
 if TYPE_CHECKING:
-    from agent_toolkit._atk.wi.listing import ProgressWiSnapshot, RepositorySnapshot
-    from agent_toolkit._hooks import progress_evidence
+    from agent_toolkit._agents_server import progress_evidence
+    from agent_toolkit._atk.wi.listing import ProgressWiSnapshot
 
-SELF_CHECK_INTERVAL_SECONDS = 30 * 60
+__all__ = [
+    "SELF_CHECK_INTERVAL_SECONDS",
+    "STATE_KEY",
+    "SOURCE",
+    "CheckStatus",
+    "ProgressCategory",
+    "assignment_status",
+    "claim_notice",
+    "collect_progress_findings",
+    "current_restart",
+    "observation_status",
+    "start_status",
+    "time_overruns",
+    "transfer_status",
+    "transfers",
+]
+
 STATE_KEY = "progress_self_check"
 SOURCE = "progress-self-check"
 _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
@@ -34,62 +66,14 @@ _SELF_CHECK_NOTICE_BODY = (
 )
 _DELEGATED_NOTICE_BODY = "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
 
-
-type CheckStatus = Literal["clear", "waiting", "unknown", "action"]
-
-
-def observation_status(
-    *,
-    reflected: bool | None,
-    assigned: bool | None,
-    waiting: bool | None,
-    available_since: float | None,
-    now: float,
-) -> CheckStatus:
-    if waiting is True or reflected is False:
-        return "waiting"
-    if reflected is None or assigned is None or waiting is None:
-        return "unknown"
-    if assigned:
-        return "clear"
-    if available_since is None or not math.isfinite(available_since) or available_since > now:
-        return "unknown"
-    return "action" if now - available_since >= SELF_CHECK_INTERVAL_SECONDS else "clear"
-
-
-def start_status(
-    *,
-    selected: bool | None,
-    started: bool | None,
-    waiting: bool | None,
-    ready_since: float | None,
-    now: float,
-) -> CheckStatus:
-    if selected is False or started is True:
-        return "clear"
-    if waiting is True:
-        return "waiting"
-    if selected is None or started is None or waiting is None:
-        return "unknown"
-    if ready_since is None or not math.isfinite(ready_since) or ready_since > now:
-        return "unknown"
-    return "action" if now - ready_since >= SELF_CHECK_INTERVAL_SECONDS else "clear"
-
-
-def assignment_status(*, processable_count: int | None, assigned: bool | None) -> CheckStatus:
-    if processable_count is None:
-        return "unknown"
-    if processable_count == 0 or assigned is True:
-        return "clear"
-    return "unknown" if assigned is None else "action"
-
-
-def _format_elapsed(seconds: float) -> str:
-    minutes = int(seconds // 60)
-    if minutes < 60:
-        return f"{minutes}分"
-    hours, rest = divmod(minutes, 60)
-    return f"{hours}時間{rest}分" if rest else f"{hours}時間"
+_THROUGHPUT_WINDOW = 3 * 60 * 60
+_TARGET_CHECK_INTERVAL = 60 * 60
+_INITIAL_TARGET = 30
+_TARGET_INCREASE = 1.2
+_TARGET_STREAK = 2
+_QUEUE_MULTIPLIER = 3
+_CPU_MULTIPLIER = 2
+_DETAIL_COMMAND = "atk run-script progress-check-detail"
 
 
 def _number(value: object) -> float | None:
@@ -98,219 +82,12 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
-def _submitted_at(name: str) -> float | None:
-    from datetime import datetime  # pylint: disable=import-outside-toplevel
-
-    from agent_toolkit._common.wi_layout import DATED_NAME  # pylint: disable=import-outside-toplevel
-
-    if not DATED_NAME.fullmatch(name):
-        return None
-    try:
-        return datetime.strptime(name[:15], "%Y%m%d-%H%M%S").timestamp()
-    except ValueError, OSError, OverflowError:
-        return None
-
-
-def _start_ages(late: list[tuple[str, float]], now: float) -> str:
-    def ages(label: str, times: list[tuple[float, str]]) -> str:
-        oldest = sorted(times)[:3]
-        examples = "、".join(name for _, name in oldest)
-        return f"{label}{len(times)}件・最長{_format_elapsed(now - oldest[0][0])}: {examples}"
-
-    ready = ages("着手可能", [(stamp, name) for name, stamp in late])
-    submissions = [(stamp, name) for name, _ in late if (stamp := _submitted_at(name)) is not None and stamp <= now]
-    if not submissions:
-        return f"{ready}、投入時刻未確認"
-    return f"{ready}、{ages('投入', submissions)}（ファイル名の時刻）"
-
-
-def current_restart(notes: pathlib.Path, path: pathlib.Path, body: str, at: float) -> bool:
-    from agent_toolkit._atk.wi.constants import OBSERVATION_RESUME_HEADING  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import markdown_headings  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._git import command as git  # pylint: disable=import-outside-toplevel
-
-    markers = [
-        token.map[1]
-        for token, name in markdown_headings.top_level_atx_headings(body, 2)
-        if name.strip() == OBSERVATION_RESUME_HEADING and token.map is not None
-    ]
-    if not markers or not path.is_relative_to(notes):
-        return False
-    lines = body.splitlines()
-    row = next((i for i in range(markers[-1], len(lines)) if lines[i].strip()), None)
-    if row is None or lines[row].strip() != "- 再開区分: 再実装へ戻す":
-        return False
-    result = git.run(
-        ["blame", "--line-porcelain", "-L", f"{row + 1},{row + 1}", "--", str(path.relative_to(notes))],
-        cwd=notes,
-        capture_output=True,
-        text=True,
-        timeout=2.0,
-        recover_stale_lock=False,
-    )
-    if result.returncode:
-        return False
-    fields = result.stdout.splitlines()
-    if not fields or not fields[0].split() or not fields[0].split()[0].strip("0"):
-        return False
-    boundary = next((line.removeprefix("committer-time ") for line in fields if line.startswith("committer-time ")), "")
-    return boundary.isascii() and boundary.isdigit() and len(boundary) < 12 and at >= int(boundary)
-
-
-def transfer_status(
-    assigned: progress_evidence.Assignments, *, target: str, wi: str, previous: str, successor: str | None, waiting: bool
-) -> str:
-    live = assigned.live_sessions
-    received = successor is not None and (successor, target, wi) in assigned.receipts
-    ended = previous in assigned.terminal_sessions
-    if ended and received:
-        return "完了"
-    if waiting:
-        return "待機中"
-    if live is None:
-        return "操作・終了の根拠未確認"
-    if successor is not None and successor in live:
-        return "新担当が実受領済み・旧担当の終了待ち" if received else "起動受付のみ・実受領未確認"
-    if not assigned.complete or (previous not in live and not ended):
-        return "操作・終了の根拠未確認"
-    return "未実行" if previous in live else "旧担当は終了・新担当の実受領なし"
-
-
-def transfers(
-    root: pathlib.Path,
-    assigned: progress_evidence.Assignments,
-    targets: frozenset[str],
-    now: float,
-) -> tuple[str, ...]:
-    import json  # pylint: disable=import-outside-toplevel
-    from functools import partial  # pylint: disable=import-outside-toplevel
-
-    from agent_toolkit._agents_server.shared_layout import valid_session_id  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import headings  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common.wi_layout import DATED_NAME  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import progress_evidence  # pylint: disable=import-outside-toplevel
-
-    contract = root / "work-contract.md"
-    if not contract.is_file():
-        return ()
-    body = progress_evidence.checked(partial(progress_evidence.read_evidence, contract), None)
-    if body is None:
-        return ("統括が決めた移管の根拠未確認（作業契約を読めない）",)
-    prefix = "- 移管: "
-    details: list[str] = []
-    scheduled: dict[tuple[str, str, str], str] = {}
-    for line in headings.last_h2_section_lines(body, "完遂事項") or ():
-        if not line.startswith(prefix):
-            continue
-        row = progress_evidence.checked(partial(json.loads, line.removeprefix(prefix)), None)
-        if not isinstance(row, dict):
-            details.append("統括が決めた移管の根拠未確認（作業契約の移管行が不正）")
-            continue
-        target, wi, previous, successor = (row.get(key) for key in ("対象", "WI", "旧担当", "新担当"))
-        if (
-            not isinstance(target, str)
-            or not isinstance(wi, str)
-            or not isinstance(previous, str)
-            or target not in targets
-            or not DATED_NAME.fullmatch(wi)
-            or previous == successor
-            or not valid_session_id(previous)
-            or (successor is not None and (not isinstance(successor, str) or not valid_session_id(successor)))
-        ):
-            details.append("統括が決めた移管の根拠未確認（対象・担当の対応を確かめる）")
-            continue
-        deadline = progress_evidence.checked(
-            partial(progress_evidence.read_timestamp, row.get("再確認時刻"), now, future=True), None
-        )
-        reason = row.get("待機理由")
-        waiting = deadline is not None and deadline > now and isinstance(reason, str) and bool(reason.strip())
-        status = transfer_status(assigned, target=target, wi=wi, previous=previous, successor=successor, waiting=waiting)
-        if status == "待機中" and deadline is not None:
-            scheduled[(previous, target, wi)] = f"{row['再確認時刻']}、{reason}"
-        if status != "完了":
-            suffix = f"（{scheduled[(previous, target, wi)]}）" if (previous, target, wi) in scheduled else ""
-            details.append(f"{target} {wi}: 統括が決めた移管（{status}）{suffix}。作業契約と担当の操作・受領を照合する")
-    return tuple(details)
-
-
-def time_overruns(
-    scope: RepositorySnapshot,
-    processing: dict[str, float] | None,
-    selected: dict[tuple[str, str], float],
-    now: float,
-    *,
-    selection: frozenset[tuple[str, str]] = frozenset(),
-    writes: dict[tuple[str, str], frozenset[str]] | None = None,
-    waiting: frozenset[str] = frozenset(),
-    completed: frozenset[str] = frozenset(),
-) -> tuple[tuple[tuple[str, float, float, int, bool], ...], tuple[str, ...]] | None:
-    from functools import partial  # pylint: disable=import-outside-toplevel
-    from statistics import median  # pylint: disable=import-outside-toplevel
-
-    from agent_toolkit._atk.wi import constants, headings  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks.progress_evidence import checked, evidence_field, read_timestamp  # pylint: disable=import-outside-toplevel
-
-    if processing is None:
-        return None
-    write_sets = writes or {}
-    key = scope.repository.key
-
-    def size(name: str) -> int | None:
-        files = write_sets.get((key, name))
-        return len(files) if files is not None else None
-
-    history: dict[int | None, list[float]] = {}
-    for path, _, body, state, kind in scope.entries:
-        if state == constants.WI_STATE_ADOPTED and kind == constants.WI_TYPE_AWI and path.name in processing:
-            lines = headings.last_h2_section_lines(body, "処理結果") or ()
-            ended = checked(partial(read_timestamp, evidence_field(lines, "処理日時"), now), None)
-            if ended is not None and ended > processing[path.name]:
-                history.setdefault(size(path.name), []).append(ended - processing[path.name])
-    estimates = {count: (median(elapsed), len(elapsed)) for count, elapsed in history.items() if len(elapsed) >= 3}
-    if not estimates:
-        return None
-    overdue = []
-    missing = []
-    ready = frozenset(scope.readiness.ready)
-    for path, _, _, state, kind in scope.entries:
-        name = path.name
-        if kind != constants.WI_TYPE_AWI or name in (waiting | completed) or name in scope.readiness.blocked_reasons:
-            continue
-        identity = (key, name)
-        selection_stamp = selected.get(identity)
-        if state != constants.WI_STATE_PROCESSING and (
-            state != constants.WI_STATE_INBOX or name not in ready or (selection_stamp is None and identity not in selection)
-        ):
-            continue
-        stamp = processing.get(path.name) if state == constants.WI_STATE_PROCESSING else None
-        from_selection = stamp is None
-        if stamp is None:
-            stamp = selection_stamp
-        if stamp is None or (estimate := estimates.get(size(name))) is None:
-            missing.append(name)
-        elif now - stamp > estimate[0]:
-            overdue.append((name, now - stamp, *estimate, from_selection))
-    return tuple(sorted(overdue)), tuple(sorted(missing))
-
-
-_THROUGHPUT_WINDOW = 3 * 60 * 60
-_TARGET_CHECK_INTERVAL = 60 * 60
-_INITIAL_TARGET = 30
-_TARGET_INCREASE = 1.2
-_TARGET_STREAK = 2
-_QUEUE_MULTIPLIER = 3
-_WAIT_SECONDS = 15 * 60
-_CPU_MULTIPLIER = 2
-_OVERRUN_MULTIPLIER = 2
-_OVERRUN_LISTED = 3
-
-
 def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
     from functools import partial  # pylint: disable=import-outside-toplevel
 
+    from agent_toolkit._agents_server.progress_evidence import checked  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common.wi_layout import DATED_NAME  # pylint: disable=import-outside-toplevel
     from agent_toolkit._git import command as git  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks.progress_evidence import checked  # pylint: disable=import-outside-toplevel
 
     history = checked(
         partial(
@@ -447,7 +224,7 @@ def _throughput_text(
     from collections import defaultdict  # pylint: disable=import-outside-toplevel
     from functools import partial  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._hooks.progress_evidence import checked, read_timestamp  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.progress_evidence import checked, read_timestamp  # pylint: disable=import-outside-toplevel
 
     cutoff = previous if previous is not None and 0 <= previous < now else now - SELF_CHECK_INTERVAL_SECONDS
     scopes: dict[pathlib.Path, set[str]] = defaultdict(set)
@@ -466,7 +243,7 @@ def _throughput_text(
             continue
         for observed, collected in zip(history, (additions, adopted), strict=True):
             collected.update({name: stamp for name, stamp in observed.items() if name in names})
-    integrated = {name: time for (_, name), time in assigned.integration_times.items() if name in observation_wait}
+    integrated = {name: stamp for (_, name), stamp in assigned.integration_times.items() if name in observation_wait}
     handoffs = [checked(partial(read_timestamp, stamp, now), None) for stamp in assigned.handoffs.values()]
     recent_handoffs = sum(stamp is not None and now - _TARGET_CHECK_INTERVAL < stamp <= now for stamp in handoffs)
     if active and assigned.complete and recent_handoffs >= len(active):
@@ -486,8 +263,8 @@ def _throughput_text(
     )
     if (queue := _queue_pressure(now)) is not None:
         slots, waiting, longest = queue
-        queue_text = f"検証枠の待ち{waiting}件（{slots}枠、最大{_format_elapsed(longest)}）"
-        if waiting >= slots * _QUEUE_MULTIPLIER or longest >= _WAIT_SECONDS:
+        queue_text = f"検証枠の待ち{waiting}件（{slots}枠、最大{format_elapsed(longest)}）"
+        if waiting >= slots * _QUEUE_MULTIPLIER or longest >= WAIT_SECONDS:
             remarks.add("検証枠の飽和")
     else:
         queue_text = "検証枠の待ち未確認"
@@ -509,11 +286,12 @@ def _throughput_text(
     target_text = "\n" + target[0] if target else ""
     backlog_text = (
         f"\n点検時刻: {int(now)}。"
-        "\n点検の契約は`agent-toolkit:process-wi/references/progress-evidence.md`「処理量と打ち手」。最初の報告に4件数と律速の値を入れ、該当時は打ち手を記す。"
+        "\n点検の契約は`agent-toolkit:process-wi/references/progress-evidence.md`「処理量と打ち手」。"
+        "最初の報告に4件数と律速の値を入れ、該当時は打ち手を記す。"
     )
     triggers = f"\n要打ち手: {'、'.join(sorted(remarks))}。" if remarks else ""
     return (
-        f"\nWI処理量: {figures}。区間{_format_elapsed(now - cutoff)}。"
+        f"\nWI処理量: {figures}。区間{format_elapsed(now - cutoff)}。"
         f"\n律速の観測: {queue_text}、{cpu_text}、交代{suffix(handoff_count, assigned.complete)}、"
         f"実行レビュー2回目以降の不合格{suffix(failures, assigned.complete and not assigned.review_history_missing)}。"
         f"{backlog_text}{target_text}{triggers}"
@@ -529,240 +307,21 @@ def _point_text(
     previous: float | None = None,
     transcript_records: list[dict] | None = None,
 ) -> str:
-    from functools import cache, partial  # pylint: disable=import-outside-toplevel
-
-    from agent_toolkit._atk.managed_temp import find_session_temp  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import constants, headings  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi.listing import recorded_observation_wis  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import progress_evidence  # pylint: disable=import-outside-toplevel
-
-    assigned = progress_evidence.assignments(session_id, progress, state, now)
-    from agent_toolkit._hooks.progress_history import processing_times  # pylint: disable=import-outside-toplevel
-
-    processing_times_at = cache(processing_times)
-    complete = assigned.complete
-    details: list[str] = []
-    if assigned.plan_missing:
-        details.append("稼働レーンの計画を取得できない。選定と作業用の計画を照合する")
-    ready_by_target: dict[str, set[str]] = {}
-    external_waits: dict[str, set[str]] = {}
-    observation_wait: set[str] = set()
-    remarks: set[str] = set()
-    verify_capacity = False
-    for scope in progress.repositories:
-        key = scope.repository.key
-        if scope.problem:
-            details.append(f"{key}: 現在の候補を取得できない（{scope.problem}）。共通の候補取得を確認する")
-            continue
-        selected_observations = frozenset(name for target, name in assigned.observation_only if target == key)
-        observations = frozenset(recorded_observation_wis(scope, selected=selected_observations))
-        records = progress_evidence.read_reflections(scope, observations, now)
-        observation_wait.update(observations)
-        external_waits[key] = {
-            name
-            for name, reason in scope.readiness.blocked_reasons.items()
-            if reason in {"dependency-unmet-external", "cooldown-until"}
-        } | {name for name, (_, waiting, _) in records.items() if waiting is True}
-        unknown_observation = []
-        missing: set[str] = set()
-        late_start = []
-        unknown_start = []
-        candidates = {entry[0].name: entry for entry in scope.candidates}
-        ready = set(scope.readiness.ready).intersection(candidates)
-        ready_by_target[key] = ready
-        if any(
-            state == constants.WI_STATE_PROCESSING
-            or (state == constants.WI_STATE_INBOX and (key, path.name) in assigned.selection)
-            for path, _, _, state, kind in scope.entries
-            if kind == constants.WI_TYPE_AWI
-        ):
-            overruns = time_overruns(
-                scope,
-                processing_times_at(scope.private_notes, now),
-                assigned.selected_by,
-                now,
-                selection=frozenset(assigned.selection),
-                writes=assigned.writes,
-                completed=frozenset(wi for wi, (reflected, _, _) in records.items() if reflected is True),
-                waiting=frozenset(
-                    wi
-                    for wi, (_, waiting, available) in records.items()
-                    if waiting is True or (available is not None and available > now)
-                ),
-            )
-            if overruns is None:
-                details.append(f"{key}: 採用までの実測を未確認（経過の超過は判定できない）")
-            else:
-                overdue, unknown = overruns
-                if unknown:
-                    details.append(f"{key}: 経過の起点または見込み未確認{len(unknown)}件（例 {unknown[0]}）")
-                if any(elapsed > expected * _OVERRUN_MULTIPLIER for _, elapsed, expected, _, _ in overdue):
-                    remarks.add("見込み超過")
-                for wi, elapsed, expected, samples, fallback in sorted(overdue, key=lambda item: -item[1])[:_OVERRUN_LISTED]:
-                    since = "確認できた選定時点から少なくとも" if fallback else "processingから"
-                    text = f"採用{samples}件の中央値{_format_elapsed(expected)}"
-                    details.append(
-                        f"{key} {wi}: 見込み超過（{since}{_format_elapsed(elapsed)}、{text}）。レーンの現物を確認する"
-                    )
-                if len(overdue) > _OVERRUN_LISTED:
-                    details.append(f"{key}: 見込み超過は計{len(overdue)}件（上位{_OVERRUN_LISTED}件のみ表示）")
-        old_marks = {wi for target, wi in assigned.integrated_marks if target == key}
-        current = {
-            entry[0].name: (entry[0], entry[2])
-            for entry in scope.entries
-            if entry[0].name in old_marks and entry[3] in constants.WI_PROCESSABLE_STATES and entry[4] == constants.WI_TYPE_AWI
-        }
-        for wi in progress_evidence.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
-            details.append(f"{key} {wi}: 統合済み・ローカルの追跡先に未反映。公開担当の結果を確認する")
-        for wi, (path, body) in sorted(current.items()):
-            identity = (key, wi)
-            owner = assigned.for_wi(key, wi)
-            event = assigned.started.get(identity)
-            reflected, waiting, _ = records.get(wi, (None, None, None))
-            resume = headings.last_h2_section_lines(body, constants.OBSERVATION_RESUME_HEADING) or ()
-            mode = next((line.rstrip() for line in resume if line.strip()), "")
-            if waiting is True or scope.readiness.blocked_reasons.get(wi):
-                status = "待機中"
-            elif owner is True and event and event[1] and current_restart(scope.private_notes, path, body, event[0]):
-                status = "実再開を確認"
-            elif wi in observations and reflected is True:
-                status = "反映後の観測・採否が残る"
-            elif wi in ready and mode == "- 再開区分: 再実装へ戻す":
-                status = "再実装が残る。現在の割当と実再開を照合する"
-            elif wi in ready and owner is False:
-                status = "処理可能・担当なし。現行の成果と再開条件を照合する"
-            else:
-                status = "現在の担当・成果を未確認"
-            details.append(f"{key} {wi}: 旧統合済み表示と現状を照合（{status}）")
-        for wi in sorted(observations):
-            reflected, waiting, available = records.get(wi, (None, None, None))
-            if wi not in ready and scope.readiness.blocked_reasons.get(wi):
-                waiting = True
-            owner = assigned.for_wi(key, wi)
-            if owner is False and not complete:
-                owner = None
-            status = observation_status(
-                reflected=reflected,
-                assigned=owner,
-                waiting=waiting,
-                available_since=available,
-                now=now,
-            )
-            if status == "action":
-                details.append(f"{key} {wi}: 反映後観測の担当なし")
-            elif status == "unknown":
-                unknown_observation.append(wi)
-                facts = {"反映": reflected, "待機": waiting, "担当": owner, "観測可能時刻": available}
-                missing.update(label for label, value in facts.items() if value is None)
-        if unknown_observation:
-            details.append(
-                f"{key}: 反映後観測の根拠未確認{len(unknown_observation)}件"
-                f"（未確認: {'、'.join(sorted(missing))}、例 {unknown_observation[0]}）"
-            )
-
-        initial_time, initial_names = progress.initial_readiness.get(key, (None, frozenset()))
-        for wi in sorted(ready - observations):
-            identity = (key, wi)
-            if assigned.for_wi(key, wi) is False:
-                if (handoff := assigned.pending_handoffs.get(identity)) is not None:
-                    details.append(f"{key} {wi}: {handoff}。完了返却と次の担当を確認する")
-                elif identity in assigned.failed_wis:
-                    details.append(f"{key} {wi}: 担当が途中で終了。検証・引き継ぎの結果を確認する")
-            event = assigned.started.get(identity)
-            if identity not in assigned.selection:
-                continue
-            started = event[1] if event is not None else None
-            checked_at = event[0] if event is not None else initial_time if wi in initial_names else None
-            status = start_status(
-                selected=True,
-                started=started,
-                waiting=False,
-                ready_since=checked_at,
-                now=now,
-            )
-            if status == "action" and checked_at is not None:
-                late_start.append((wi, checked_at))
-            elif status == "unknown":
-                unknown_start.append(wi)
-        if late_start:
-            details.append(f"{key}: 着手・再開待ち{len(late_start)}件（{_start_ages(late_start, now)}）")
-        if unknown_start:
-            details.append(f"{key}: 着手・再開の根拠未確認{len(unknown_start)}件（例 {unknown_start[0]}）")
-        live_lanes = {session for target, session in assigned.lane_worktrees if target == key}
-        unassigned = {
-            wi for wi in ready - observations if (key, wi) not in assigned.selection and assigned.for_wi(key, wi) is False
-        }
-        if unassigned:
-            remarks.add("担当のいないWI")
-        if live_lanes and unassigned:
-            available = len(live_lanes) < scope.lane_limit
-            detail = "空きあり" if available else "上限を使用中"
-            details.append(
-                f"{key}: 稼働{len(live_lanes)}/{scope.lane_limit}レーン、処理可能な担当なし{len(unassigned)}件"
-                f"（{detail}。例 {min(unassigned)}）。選定と計画の割当を確認する"
-            )
-            if available:
-                verify_capacity = True
-                details.extend(_write_capacity(key, unassigned, assigned))
-        assignment = assignment_status(
-            processable_count=len(ready),
-            assigned=True if key in assigned.targets else False if complete and key not in assigned.uncertain else None,
-        )
-        if assignment == "action":
-            details.append(f"{key}: 対象担当なし（処理可能{len(ready)}件、例 {min(ready)}）")
-        elif assignment == "unknown":
-            details.append(f"{key}: 対象の稼働担当未確認（処理可能{len(ready)}件）")
-    if verify_capacity:
-        details.append(_verification_capacity())
-    for key, issue in progress_evidence.publication_problems(progress, assigned):
-        details.append(f"{key}: {issue}")
-    for key, session, issue in progress_evidence.verification_problems(assigned):
-        details.append(f"{key}: {issue}（{session}）。通常の統合検証の記録と再開位置を確認する")
-    for key, session, issue in progress_evidence.review_problems(assigned):
-        details.append(f"{key}: {issue}（{session}）。指摘と現在の修正・検証結果を照合する")
-    for (key, session), remaining in assigned.lane_pending.items():
-        raw_activity = assigned.last_activity.get(session)
-        activity = progress_evidence.checked(partial(progress_evidence.read_timestamp, raw_activity, now), None)
-        if activity is not None and now - activity >= _WAIT_SECONDS and remaining <= external_waits.get(key, set()):
-            remarks.add("遊休")
-    stalled = progress_evidence.stalled_lanes(assigned, now, SELF_CHECK_INTERVAL_SECONDS)
-    for key, session, activity, latest in stalled:
-        received = {wi for owner, target, wi in assigned.receipts if owner == session and target == key}
-        if received and not received.intersection(ready_by_target.get(key, ())):
-            continue
-        label = "停滞" if received else "遊休"
-        details.append(
-            f"{key}: レーンの{label}候補（{session}、最終活動から{_format_elapsed(now - activity)}、"
-            f"最新commitから{_format_elapsed(now - latest)}）。差分・検証・レビューの現物を確認する"
-        )
-    if (root := find_session_temp(session_id)) is not None:
-        details.extend(transfers(root, assigned, frozenset(row.key for row in progress.registered), now))
+    categories, assigned, observation_wait, remarks, verify_capacity = collect_progress_findings(
+        session_id, progress, now, state
+    )
     throughput = _throughput_text(progress, assigned, observation_wait, now, previous, remarks, transcript_records or [])
-    if not details:
+    if not categories and not verify_capacity:
         return throughput
+    lines = [f"[{cat.key}] {cat.label}: {len(cat.items)}件（例 {cat.representative}）" for cat in categories.values()]
+    if verify_capacity:
+        lines.append(_verification_capacity())
     checked = display_time.format_display_time(now)
     return (
         throughput
-        + f"\n対象別の進行点検（{checked}、{len(progress.repositories)}対象）: "
-        + "。\n".join(details)
-        + "。 観測は`agent-toolkit:process-wi/references/process-wi-observation.md`へ、担当・着手は選定と実受領の照合へ戻る。"
-    )
-
-
-def _write_capacity(key: str, names: set[str], assigned: progress_evidence.Assignments) -> tuple[str, ...]:
-    active = {identity for identity in assigned.wis if identity[0] == key}
-    writes = {path for identity in active for path in assigned.writes.get(identity, ())}
-    overlaps = {wi for wi in names if writes.intersection(assigned.writes.get((key, wi), ()))}
-    rest = names - overlaps
-    unknown = rest if active - assigned.writes.keys() else {wi for wi in rest if (key, wi) not in assigned.writes}
-    return tuple(
-        f"{key}: {label}{len(matches)}件（例 {min(matches)}）"
-        for label, matches in (
-            ("稼働中の担当と書込対象が重なるため待機", overlaps),
-            ("配分候補の書込対象未確認", unknown),
-            ("書込対象が重ならない配分候補", rest - unknown),
-        )
-        if matches
+        + f"\n進行点検（{checked}、{len(progress.repositories)}対象）:\n"
+        + "\n".join(lines)
+        + f"\n詳細照会: `{_DETAIL_COMMAND} -- --session-id {session_id}`（種類指定は `--category <種類>`）。"
     )
 
 
@@ -787,7 +346,7 @@ def _new_wi_text(
     *,
     include_current: bool = True,
     transcript_path: object = None,
-) -> tuple[str, str | None]:
+) -> str:
     from agent_toolkit._atk.wi.listing import progress_wi_snapshot  # pylint: disable=import-outside-toplevel
     from agent_toolkit._hooks.delivered_repost_gate import (  # pylint: disable=import-outside-toplevel
         throughput_records,
@@ -812,14 +371,13 @@ def _new_wi_text(
                 unavailable = unavailable_throughput(now, initial_target_pending=True)
         progress = progress_wi_snapshot(session_id, track_merges=True, include_current=include_current)
     except ActionableError as error:
-        return f"新着WIは未確認。対象別の進行も未確認。{error.message}" + unavailable, None
+        return f"新着WIは未確認。対象別の進行も未確認。{error.message}" + unavailable
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         return (
-            f"新着WIは未確認（{type(error).__name__}）。対象別の進行も未確認。`atk wi list`で確かめてください。" + unavailable,
-            None,
+            f"新着WIは未確認（{type(error).__name__}）。対象別の進行も未確認。`atk wi list`で確かめてください。" + unavailable
         )
     if progress is None:
-        return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable, None
+        return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable
     try:
         point_text = (
             _point_text(session_id, progress, now, context, previous=previous, transcript_records=records)
@@ -830,12 +388,31 @@ def _new_wi_text(
         point_text = f"対象別の進行は未確認（{type(error).__name__}）。" + unavailable
     if (rows := progress.new_wis) is None:
         text = f"新着WIは未確認（{progress.baseline_error or '開始時集合なし'}）。"
-        return text + point_text, None
-    tracked = [row for row in rows if row.merge_pending == "processing"]
-    text, snapshot = _notice.new_wi_preview(session_id, recipient, [row for row in rows if row.merge_pending != "processing"])
+        return text + point_text
+    pending_merges, regular, tracked = classify_new_wis(rows)
+    parts: list[str] = []
+    if pending_merges:
+        names = "、".join(row.filename for row in pending_merges)
+        parts.append(
+            f"取り込み前のマージ用AWI {len(pending_merges)}件: {names}"
+            "（統合だけで成果が届くため最初に取り込む。レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象外）。"
+        )
+    if regular:
+        parts.append(
+            f"処理可能な新着WI: 計{len(regular)}件（例 {regular[0].filename}。"
+            f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category new_wi`）。"
+        )
+    else:
+        parts.append("処理可能な新着WI: 計0件。")
     if tracked:
-        text += " 取り込み結果待ち（再割当不要）: " + "、".join(row.filename for row in tracked) + "。"
-    return text + point_text, snapshot
+        if len(tracked) == 1:
+            parts.append(f"取り込み結果待ち（再割当不要）: {tracked[0].filename}。")
+        else:
+            parts.append(
+                f"取り込み結果待ち（再割当不要）: {len(tracked)}件（例 {tracked[0].filename}。"
+                f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category tracked_merge`）。"
+            )
+    return " ".join(parts) + point_text
 
 
 def _orphan_worktree_notice(cwd: object, now: float) -> str:
@@ -914,16 +491,16 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     if not update_state(session_id, update) or elapsed is None:
         return None
     elapsed_text = (
-        f"この主体の初回観測から{_format_elapsed(elapsed)}たった。"
+        f"この主体の初回観測から{format_elapsed(elapsed)}たった。"
         if elapsed >= 0
         else "初回観測の保存時刻が通知生成時刻より後にあるため、経過時間は不明。"
     )
     main_agent = is_main_agent_context(payload)
     parent_notice = main_agent and not is_delegated(os.environ)
     instruction = _SELF_CHECK_NOTICE_BODY if parent_notice else _DELEGATED_NOTICE_BODY
-    previous_text = f"前回の通知から{_format_elapsed(since_notice)}たった。" if since_notice is not None else ""
+    previous_text = f"前回の通知から{format_elapsed(since_notice)}たった。" if since_notice is not None else ""
     is_process_loop = main_agent and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
-    new_wis, wi_snapshot = (
+    new_wis = (
         _new_wi_text(
             session_id,
             agent_id,
@@ -933,12 +510,10 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
             transcript_path=payload.get("transcript_path"),
         )
         if is_process_loop
-        else ("", None)
+        else ""
     )
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
     substance = new_wis + instruction + orphans
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(elapsed_text + previous_text + substance, tag="notice", repeat_identity=substance)
-    if text and wi_snapshot is not None:
-        _notice.stage_new_wi_preview(text, session_id, agent_id, wi_snapshot)
     return text or None

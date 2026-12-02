@@ -303,3 +303,64 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
     assert (claude["budget_usd"], claude["used_usd"], claude["remaining_usd"], claude["allowed"]) == (25.0, 7.5, 17.5, True)
     codex = payload["payg_budget"]["codex"]
     assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)
+
+
+def test_usage_output_includes_claude_weekly_quota_guard(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "true")
+    assert _main(tmp_path, "config", "usage") == 0
+    lines = capsys.readouterr().out.splitlines()
+    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
+    assert "有効" in guard_line and "90%" in guard_line
+
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["claude_weekly_quota_guard"]["enabled"] is True
+    assert payload["claude_weekly_quota_guard"]["threshold"] == 90
+
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
+    assert _main(tmp_path, "config", "usage") == 0
+    lines = capsys.readouterr().out.splitlines()
+    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
+    assert "無効" in guard_line
+
+
+@pytest.mark.parametrize(
+    ("contract", "session_active", "expected_labels"),
+    [
+        ("team", True, ["Claude · 5時間 · 全体", "Claude · 週 · 全体", "Claude · 週 · Fable"]),
+        ("team", False, ["Claude · 5時間 · 全体", "Claude · 週 · 全体", "Claude · 週 · Fable"]),
+        ("max", None, ["Claude · 週 · 全体", "Claude · 週 · Fable"]),
+    ],
+    ids=["team_session_active", "team_weekly_active", "max"],
+)
+def test_claude_team_and_max_reports_in_config_usage(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    contract: str,
+    session_active: bool | None,
+    expected_labels: list[str],
+) -> None:
+    limits: list[dict[str, object]] = [
+        {"kind": "weekly_all", "group": "weekly", "percent": 69, "resets_at": 604800, "is_active": not session_active},
+        {
+            "kind": "weekly_scoped",
+            "group": "weekly",
+            "percent": 32,
+            "resets_at": 604800,
+            "scope": {"model": {"display_name": "Fable"}, "surface": None},
+            "is_active": False,
+        },
+    ]
+    if session_active is not None:
+        limits.insert(
+            0, {"kind": "session", "group": "session", "percent": 58, "resets_at": 18000, "is_active": session_active}
+        )
+    usage_settings.record_metadata("claude", {"account": "local-claude", "contract": contract})
+    usage_refresh.record_claude_report({"rate_limits": {"limits": limits}}, contract=contract)
+    assert _main(tmp_path, "config", "usage") == 0
+    report = capsys.readouterr().out
+    labels = [line.split(": ")[0] for line in report.splitlines() if "観測残量=" in line]
+    assert labels == expected_labels
+    assert ("Claude · 5時間 · 全体" in labels) is (contract == "team")
