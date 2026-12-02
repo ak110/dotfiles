@@ -15,8 +15,10 @@ import re
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from agent_toolkit._git import stale_lock
 lazy import yaml
@@ -32,9 +34,6 @@ _CI_RUN_APPEAR_INTERVAL_SEC = 5
 
 _CI_COMPLETE_TIMEOUT_SEC = 1800
 _CI_COMPLETE_INTERVAL_SEC = 15
-# workflow_dispatch起動後に新規runが確認できるまでの待機上限。
-_DISPATCH_RUN_APPEAR_TIMEOUT_SEC = 120
-_DISPATCH_RUN_APPEAR_INTERVAL_SEC = 5
 _GH_READ_ATTEMPTS = 3
 _GH_READ_TIMEOUT_SEC = 60
 _GH_TRANSIENT_ERROR_PATTERN = re.compile(
@@ -57,6 +56,18 @@ _ACCEPTABLE_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 
 class _ReleaserError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class _ReleaseTarget:
+    host: str
+    repository: str
+    branch: str
+    sha: str
+
+    @property
+    def gh_repo(self) -> str:
+        return f"{self.host}/{self.repository}"
 
 
 def main() -> None:
@@ -91,10 +102,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _run_release_flow(bump: str) -> None:
     git_root = _get_git_root()
-    _ensure_default_branch()
+    branch = _ensure_default_branch()
     _ensure_clean_working_tree()
+    target = _resolve_release_target(branch)
     _push_to_remote()
-    _wait_for_ci(git_root)
+    _wait_for_ci(git_root, target)
 
     workflow_path = git_root / _RELEASE_WORKFLOW_RELATIVE
     if not workflow_path.exists():
@@ -102,11 +114,37 @@ def _run_release_flow(bump: str) -> None:
         return
 
     _check_release_workflow(workflow_path)
-    last_run_id = _get_latest_release_run_id()
-    _dispatch_release_workflow(bump)
-    new_run_id = _wait_for_new_release_run(last_run_id)
-    _watch_run(new_run_id)
+    run_id = _dispatch_release_workflow(target, bump)
+    state = _view_run(target.gh_repo, run_id)
+    if state.get("headSha") != target.sha:
+        raise _ReleaserError(
+            f"release run {run_id} のコミットが一致しません"
+            f"（期待: {target.sha}、実際: {state.get('headSha')}）。"
+            f"gh run view {run_id} --repo {target.gh_repo} で確認し、確認前に再dispatchしないでください。"
+        )
+    _watch_run(target.gh_repo, run_id)
     _sync_local_repo()
+
+
+def _resolve_release_target(branch: str) -> _ReleaseTarget:
+    sha = _get_head_sha()
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise _ReleaserError("HEADの完全なコミットIDを取得できません。git rev-parse HEADで確認してください。")
+    data = _run_gh_json_read(["gh", "repo", "view", "--json=nameWithOwner,url,defaultBranchRef"])
+    if not isinstance(data, dict):
+        raise _ReleaserError("GitHubリポジトリの情報を取得できません。gh repo viewで確認してください。")
+    repository = data.get("nameWithOwner")
+    url = data.get("url")
+    host = urlparse(url).hostname if isinstance(url, str) else None
+    default_ref = data.get("defaultBranchRef")
+    if not host or not isinstance(repository, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+        raise _ReleaserError("GitHubリポジトリを特定できません。gh repo viewで確認してください。")
+    if not isinstance(default_ref, dict) or default_ref.get("name") != branch:
+        raise _ReleaserError(
+            f"GitHubのデフォルトブランチとローカルの対象 '{branch}' が一致しません。"
+            "gh repo viewとorigin/HEADを確認してください。"
+        )
+    return _ReleaseTarget(host, repository, branch, sha)
 
 
 def _show_unreleased(parser: argparse.ArgumentParser) -> None:
@@ -179,11 +217,12 @@ def _get_latest_release_tag() -> str | None:
     return result.stdout.strip()
 
 
-def _ensure_default_branch() -> None:
+def _ensure_default_branch() -> str:
     current = _get_current_branch()
     default = _get_default_branch()
     if current != default:
         raise _ReleaserError(f"デフォルトブランチ '{default}' で実行してください（現在: '{current}'）。")
+    return default
 
 
 def _get_current_branch() -> str:
@@ -251,15 +290,15 @@ def _push_to_remote() -> None:
     subprocess.run(["git", "push"], check=True)
 
 
-def _wait_for_ci(git_root: Path) -> None:
+def _wait_for_ci(git_root: Path, target: _ReleaseTarget) -> None:
     """release.yaml以外のworkflow runが完了するまで待機する。"""
     if not _has_non_release_workflow(git_root):
         logger.info("release.yaml以外のworkflowが無いためCI待機をスキップする。")
         return
-    sha = _get_head_sha()
-    release_name = _get_release_workflow_name()
+    sha = target.sha
+    release_name = _get_release_workflow_name(target)
 
-    runs = _wait_for_non_release_runs(sha, release_name)
+    runs = _wait_for_non_release_runs(target, release_name)
     if runs is None:
         logger.warning(
             "コミット %s に対するCI runが見つかりません。ブランチフィルター等の対象外の可能性があるためCI待機をスキップする。"
@@ -270,7 +309,7 @@ def _wait_for_ci(git_root: Path) -> None:
         )
         return
 
-    final_runs = _wait_for_runs_complete(sha, release_name)
+    final_runs = _wait_for_runs_complete(target, release_name)
     _check_runs_success(final_runs)
 
 
@@ -296,7 +335,7 @@ def _get_head_sha() -> str:
     return result.stdout.strip()
 
 
-def _get_release_workflow_name() -> str:
+def _get_release_workflow_name(target: _ReleaseTarget) -> str:
     """`release.yaml`ワークフローの`name`をGitHub APIから取得する。
 
     ワークフローがGitHub側へ未登録の場合はファイル名で代替する
@@ -308,7 +347,9 @@ def _get_release_workflow_name() -> str:
             "api",
             "-H",
             "Accept: application/vnd.github+json",
-            f"/repos/:owner/:repo/actions/workflows/{_RELEASE_WORKFLOW_FILENAME}",
+            "--hostname",
+            target.host,
+            f"/repos/{target.repository}/actions/workflows/{_RELEASE_WORKFLOW_FILENAME}",
         ],
         capture_output=True,
         text=True,
@@ -384,6 +425,7 @@ def _subprocess_text(value: str | bytes | None) -> str:
 
 
 def _list_runs_for_commit(
+    repo: str,
     sha: str,
     *,
     attempts: int = _GH_READ_ATTEMPTS,
@@ -396,6 +438,7 @@ def _list_runs_for_commit(
             "gh",
             "run",
             "list",
+            f"--repo={repo}",
             f"--commit={sha}",
             "--json=databaseId,status,conclusion,workflowName,name",
             "--limit=50",
@@ -412,10 +455,10 @@ def _list_runs_for_commit(
     return data
 
 
-def _wait_for_non_release_runs(sha: str, release_name: str) -> list[dict[str, Any]] | None:
+def _wait_for_non_release_runs(target: _ReleaseTarget, release_name: str) -> list[dict[str, Any]] | None:
     deadline = time.monotonic() + _CI_RUN_APPEAR_TIMEOUT_SEC
     while time.monotonic() < deadline:
-        runs = _list_runs_for_commit(sha)
+        runs = _list_runs_for_commit(target.gh_repo, target.sha)
         non_release = [r for r in runs if r.get("workflowName") != release_name]
         if non_release:
             return non_release
@@ -424,11 +467,11 @@ def _wait_for_non_release_runs(sha: str, release_name: str) -> list[dict[str, An
     return None
 
 
-def _wait_for_runs_complete(sha: str, release_name: str) -> list[dict[str, Any]]:
+def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[dict[str, Any]]:
     """非release runが全て完了するまで待機する。"""
     deadline = time.monotonic() + _CI_COMPLETE_TIMEOUT_SEC
     while time.monotonic() < deadline:
-        runs = _list_runs_for_commit(sha)
+        runs = _list_runs_for_commit(target.gh_repo, target.sha)
         non_release = [r for r in runs if r.get("workflowName") != release_name]
         in_progress = [r for r in non_release if r.get("status") in _IN_PROGRESS_STATUSES]
         if not in_progress:
@@ -437,7 +480,7 @@ def _wait_for_runs_complete(sha: str, release_name: str) -> list[dict[str, Any]]
         time.sleep(_CI_COMPLETE_INTERVAL_SEC)
     raise _ReleaserError(
         f"CI完了待機がタイムアウトしました。"
-        f"gh run list --commit={sha}でrun IDを取得し、gh run view "
+        f"gh run list --repo={target.gh_repo} --commit={target.sha}でrun IDを取得し、gh run view "
         f"<id>で完了を確認してからreleaserを再実行してください。"
     )
 
@@ -526,76 +569,64 @@ def _validate_release_workflow_dict(data: Any) -> None:
             f".github/workflows/release.yamlのbump.optionsへ不足値を追加してreleaserを再実行してください。"
         )
 
-
-def _list_release_runs(
-    *,
-    attempts: int = _GH_READ_ATTEMPTS,
-    timeout: float = _GH_READ_TIMEOUT_SEC,
-    sleep: collections.abc.Callable[[float], None] = time.sleep,
-    random_uniform: collections.abc.Callable[[float, float], float] = random.uniform,
-) -> list[dict[str, Any]]:
-    data = _run_gh_json_read(
-        [
-            "gh",
-            "run",
-            "list",
-            f"--workflow={_RELEASE_WORKFLOW_FILENAME}",
-            "--json=databaseId,status,createdAt",
-            "--limit=5",
-        ],
-        attempts=attempts,
-        timeout=timeout,
-        sleep=sleep,
-        random_uniform=random_uniform,
-    )
-    if not isinstance(data, list):
+    expected_sha = inputs.get("expected_sha")
+    if not isinstance(expected_sha, dict) or expected_sha.get("required") is not True or expected_sha.get("type") != "string":
         raise _ReleaserError(
-            "GitHub APIのrelease run一覧応答が配列ではありません。"
-            "gh run list --workflow=release.yamlで実行状態を確認してください。"
-            "確認前に再dispatchしないでください。"
+            "release.yamlに必須の文字列入力 `expected_sha` がありません。"
+            "受信側のSHA照合をデフォルトブランチへ反映してから起動してください。"
         )
-    return data
 
 
-def _get_latest_release_run_id() -> int | None:
-    """dispatch前の状態確認用。`release.yaml`の最新run IDを返す。"""
-    runs = _list_release_runs()
-    if not runs:
-        return None
-    db_id = runs[0].get("databaseId")
-    if db_id is None:
-        return None
-    return int(db_id)
-
-
-def _dispatch_release_workflow(bump: str) -> None:
-    logger.info("release.yamlをworkflow_dispatchで起動する（bump=%s）。", bump)
-    subprocess.run(
-        ["gh", "workflow", "run", _RELEASE_WORKFLOW_FILENAME, f"--field=bump={bump}"],
-        check=True,
-    )
-
-
-def _wait_for_new_release_run(last_id: int | None) -> int:
-    deadline = time.monotonic() + _DISPATCH_RUN_APPEAR_TIMEOUT_SEC
-    while time.monotonic() < deadline:
-        for run in _list_release_runs():
-            db_id = run.get("databaseId")
-            if db_id is None:
-                continue
-            run_id = int(db_id)
-            if last_id is None or run_id > last_id:
-                logger.info("新規release run検出: id=%s", run_id)
-                return run_id
-        time.sleep(_DISPATCH_RUN_APPEAR_INTERVAL_SEC)
-    raise _ReleaserError(
-        "dispatch後の新規runが検出できませんでした。"
-        "gh run list --workflow=release.yamlで実行状態を確認してください。"
-        "確認前に再dispatchしないでください。"
-    )
+def _dispatch_release_workflow(target: _ReleaseTarget, bump: str) -> int:
+    logger.info("release.yamlを起動する（%s %s %s、bump=%s）。", target.gh_repo, target.branch, target.sha, bump)
+    # 応答を失った場合もサーバー側では起動済みかもしれないため、POSTは再送しない。  pyfltr: allow-comment
+    guidance = f"gh run list --repo={target.gh_repo} --workflow=release.yamlで確認し、確認前に再dispatchしないでください。"
+    try:
+        result = subprocess.run(
+            [
+                "gh",
+                "api",
+                "--hostname",
+                target.host,
+                "--method",
+                "POST",
+                "-H",
+                "X-GitHub-Api-Version: 2022-11-28",
+                f"/repos/{target.repository}/actions/workflows/{_RELEASE_WORKFLOW_FILENAME}/dispatches",
+                "--input",
+                "-",
+            ],
+            input=json.dumps(
+                {
+                    "ref": target.branch,
+                    "inputs": {"bump": bump, "expected_sha": target.sha},
+                    "return_run_details": True,
+                }
+            ),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=_GH_READ_TIMEOUT_SEC,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise _ReleaserError(f"release.yamlの起動応答を待って時間切れになりました。{guidance}") from e
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or f"終了コード {result.returncode}"
+        raise _ReleaserError(f"release.yamlの起動に失敗しました: {detail}。{guidance}")
+    try:
+        data = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        data = None
+    run_id = data.get("workflow_run_id") if isinstance(data, dict) else None
+    if type(run_id) is not int or run_id <= 0:
+        raise _ReleaserError(f"起動応答に有効なrun IDがありません。{guidance}")
+    return run_id
 
 
 def _view_run(
+    repo: str,
     run_id: int,
     *,
     attempts: int = _GH_READ_ATTEMPTS,
@@ -604,7 +635,7 @@ def _view_run(
     random_uniform: collections.abc.Callable[[float, float], float] = random.uniform,
 ) -> dict[str, Any]:
     data = _run_gh_json_read(
-        ["gh", "run", "view", str(run_id), "--json=status,conclusion"],
+        ["gh", "run", "view", str(run_id), f"--repo={repo}", "--json=status,conclusion,headSha"],
         attempts=attempts,
         timeout=timeout,
         sleep=sleep,
@@ -619,6 +650,7 @@ def _view_run(
 
 
 def _watch_run(
+    repo: str,
     run_id: int,
     *,
     attempts: int = _GH_READ_ATTEMPTS,
@@ -630,7 +662,7 @@ def _watch_run(
     logger.info("release run %s の完了を待機する。", run_id)
     for attempt in range(attempts):
         result = subprocess.run(
-            ["gh", "run", "watch", str(run_id), "--compact", "--exit-status"],
+            ["gh", "run", "watch", str(run_id), f"--repo={repo}", "--compact", "--exit-status"],
             check=False,
         )
         if result.returncode == 0:
@@ -638,6 +670,7 @@ def _watch_run(
             return
 
         state = _view_run(
+            repo,
             run_id,
             attempts=attempts,
             timeout=timeout,

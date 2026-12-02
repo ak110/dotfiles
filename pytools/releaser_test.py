@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -13,16 +14,22 @@ from pytools import releaser
 from pytools.releaser import (
     _build_parser,
     _check_runs_success,
+    _dispatch_release_workflow,
     _ensure_clean_working_tree,
-    _list_release_runs,
     _list_runs_for_commit,
     _ReleaserError,
+    _ReleaseTarget,
     _run_release_flow,
     _sync_local_repo,
     _validate_release_workflow_dict,
+    _wait_for_ci,
     _watch_run,
     main,
 )
+
+_REPO = "github.com/octo/project"
+_SHA = "a" * 40
+_TARGET = _ReleaseTarget("github.com", "octo/project", "master", _SHA)
 
 
 @pytest.mark.parametrize("collision", ["none", "tag", "branch"])
@@ -51,6 +58,7 @@ class TestValidateReleaseWorkflow:
             "on": {
                 "workflow_dispatch": {
                     "inputs": {
+                        "expected_sha": {"type": "string", "required": True},
                         "bump": {
                             "options": ["PATCH", "MINOR", "MAJOR"],
                         },
@@ -67,6 +75,9 @@ class TestValidateReleaseWorkflow:
             "on:\n"
             "  workflow_dispatch:\n"
             "    inputs:\n"
+            "      expected_sha:\n"
+            "        type: string\n"
+            "        required: true\n"
             "      bump:\n"
             "        options:\n"
             "          - PATCH\n"
@@ -94,6 +105,12 @@ class TestValidateReleaseWorkflow:
         data = self._build_valid_data()
         data["on"]["workflow_dispatch"]["inputs"]["bump"]["options"] = ["PATCH", "MINOR"]
         with pytest.raises(_ReleaserError, match="MAJOR"):
+            _validate_release_workflow_dict(data)
+
+    def test_old_receiver_is_not_dispatched(self) -> None:
+        data = self._build_valid_data()
+        del data["on"]["workflow_dispatch"]["inputs"]["expected_sha"]
+        with pytest.raises(_ReleaserError, match="expected_sha"):
             _validate_release_workflow_dict(data)
 
     def test_options_not_list(self) -> None:
@@ -185,14 +202,16 @@ class TestGhReadPolicy:
             "unexpected EOF",
         ],
     )
-    def test_transient_release_list_failure_recovers(self, stderr: str) -> None:
+    def test_transient_commit_list_failure_recovers(self, stderr: str) -> None:
         sleeps: list[float] = []
         results = [
             _completed_process(returncode=1, stderr=stderr),
             _completed_process(stdout='[{"databaseId": 2}]'),
         ]
         with patch("pytools.releaser.subprocess.run", side_effect=results) as run:
-            runs = _list_release_runs(
+            runs = _list_runs_for_commit(
+                _REPO,
+                _SHA,
                 attempts=2,
                 timeout=7,
                 sleep=sleeps.append,
@@ -211,7 +230,8 @@ class TestGhReadPolicy:
         ]
         with patch("pytools.releaser.subprocess.run", side_effect=results):
             runs = _list_runs_for_commit(
-                "abc",
+                _REPO,
+                _SHA,
                 attempts=2,
                 timeout=4,
                 sleep=sleeps.append,
@@ -228,7 +248,7 @@ class TestGhReadPolicy:
             ) as run,
             pytest.raises(_ReleaserError, match="HTTP 404: Not Found"),
         ):
-            _list_release_runs(attempts=3)
+            _list_runs_for_commit(_REPO, _SHA, attempts=3)
         assert run.call_count == 1
 
     def test_retry_exhaustion_preserves_last_stderr(self) -> None:
@@ -242,7 +262,9 @@ class TestGhReadPolicy:
             patch("pytools.releaser.subprocess.run", side_effect=results),
             pytest.raises(_ReleaserError, match="HTTP 503: last"),
         ):
-            _list_release_runs(
+            _list_runs_for_commit(
+                _REPO,
+                _SHA,
                 sleep=sleeps.append,
                 random_uniform=_upper_bound,
             )
@@ -256,7 +278,7 @@ class TestGhReadPolicy:
             ) as run,
             pytest.raises(_ReleaserError, match="response parse context"),
         ):
-            _list_release_runs(attempts=3)
+            _list_runs_for_commit(_REPO, _SHA, attempts=3)
         assert run.call_count == 1
 
 
@@ -291,6 +313,7 @@ class TestWatchRun:
         ]
         with patch("pytools.releaser.subprocess.run", side_effect=results) as run:
             _watch_run(
+                _REPO,
                 42,
                 attempts=2,
                 timeout=6,
@@ -309,7 +332,7 @@ class TestWatchRun:
             _completed_process(stdout='{"status": "completed", "conclusion": "success"}'),
         ]
         with patch("pytools.releaser.subprocess.run", side_effect=results) as run:
-            _watch_run(42, attempts=2, sleep=sleeps.append, random_uniform=_upper_bound)
+            _watch_run(_REPO, 42, attempts=2, sleep=sleeps.append, random_uniform=_upper_bound)
         assert run.call_count == 3
         assert sleeps == [1.0]
 
@@ -323,7 +346,7 @@ class TestWatchRun:
             patch("pytools.releaser.subprocess.run", side_effect=results),
             pytest.raises(_ReleaserError, match="conclusion=failure") as exc_info,
         ):
-            _watch_run(42)
+            _watch_run(_REPO, 42)
         assert expected_command in str(exc_info.value)
 
     def test_incomplete_run_restarts_watch(self) -> None:
@@ -334,12 +357,12 @@ class TestWatchRun:
             _completed_process(),
         ]
         with patch("pytools.releaser.subprocess.run", side_effect=results) as run:
-            _watch_run(42, sleep=sleeps.append, random_uniform=_upper_bound)
+            _watch_run(_REPO, 42, sleep=sleeps.append, random_uniform=_upper_bound)
         watch_calls = [call for call in run.call_args_list if call.args[0][2] == "watch"]
         assert len(watch_calls) == 2
         assert [call.args[0] for call in watch_calls] == [
-            ["gh", "run", "watch", "42", "--compact", "--exit-status"],
-            ["gh", "run", "watch", "42", "--compact", "--exit-status"],
+            ["gh", "run", "watch", "42", f"--repo={_REPO}", "--compact", "--exit-status"],
+            ["gh", "run", "watch", "42", f"--repo={_REPO}", "--compact", "--exit-status"],
         ]
         assert sleeps == [1.0]
 
@@ -357,7 +380,7 @@ class TestWatchRun:
             patch("pytools.releaser.subprocess.run", side_effect=results),
             pytest.raises(_ReleaserError, match="状態取得が再試行上限"),
         ):
-            _watch_run(42, sleep=sleeps.append, random_uniform=_upper_bound)
+            _watch_run(_REPO, 42, sleep=sleeps.append, random_uniform=_upper_bound)
         assert sleeps == [1.0, 2.0]
 
     def test_unclassifiable_view_is_api_error(self) -> None:
@@ -369,7 +392,7 @@ class TestWatchRun:
             patch("pytools.releaser.subprocess.run", side_effect=results),
             pytest.raises(_ReleaserError, match="状態を判定できません"),
         ):
-            _watch_run(42)
+            _watch_run(_REPO, 42)
 
     def test_completed_view_without_conclusion_is_api_error(self) -> None:
         results = [
@@ -380,28 +403,95 @@ class TestWatchRun:
             patch("pytools.releaser.subprocess.run", side_effect=results),
             pytest.raises(_ReleaserError, match="完了結果を取得できません"),
         ):
-            _watch_run(42)
+            _watch_run(_REPO, 42)
 
-    def test_dispatch_is_not_repeated_after_watch_failure(self, tmp_path: Path) -> None:
-        root = tmp_path
-        workflow_path = root / ".github" / "workflows" / "release.yaml"
+    @pytest.mark.parametrize("actual_sha", [_SHA, "b" * 40, None])
+    def test_release_watches_only_the_dispatched_run(self, tmp_path: Path, actual_sha: str | None) -> None:
+        workflow_path = tmp_path / ".github" / "workflows" / "release.yaml"
         workflow_path.parent.mkdir(parents=True)
         workflow_path.write_text("name: release\n", encoding="utf-8")
         with (
-            patch("pytools.releaser._get_git_root", return_value=root),
-            patch("pytools.releaser._ensure_default_branch"),
+            patch("pytools.releaser._get_git_root", return_value=tmp_path),
+            patch("pytools.releaser._ensure_default_branch", return_value="master"),
             patch("pytools.releaser._ensure_clean_working_tree"),
+            patch("pytools.releaser._get_head_sha", side_effect=[_SHA, "b" * 40]) as head,
+            patch(
+                "pytools.releaser._run_gh_json_read",
+                return_value={
+                    "nameWithOwner": "octo/project",
+                    "defaultBranchRef": {"name": "master"},
+                    "url": "https://github.com/octo/project",
+                },
+            ),
             patch("pytools.releaser._push_to_remote"),
-            patch("pytools.releaser._wait_for_ci"),
+            patch("pytools.releaser._wait_for_ci") as ci,
             patch("pytools.releaser._check_release_workflow"),
-            patch("pytools.releaser._get_latest_release_run_id", return_value=1),
-            patch("pytools.releaser._dispatch_release_workflow") as dispatch,
-            patch("pytools.releaser._wait_for_new_release_run", return_value=2),
-            patch("pytools.releaser._watch_run", side_effect=_ReleaserError("API取得失敗")),
-            pytest.raises(_ReleaserError, match="API取得失敗"),
+            patch("pytools.releaser._dispatch_release_workflow", return_value=37) as dispatch,
+            patch("pytools.releaser._view_run", return_value={"headSha": actual_sha}) as view,
+            patch("pytools.releaser._watch_run") as watch,
+            patch("pytools.releaser._sync_local_repo") as sync,
         ):
-            _run_release_flow("PATCH")
-        dispatch.assert_called_once_with("PATCH")
+            if actual_sha == _SHA:
+                _run_release_flow("PATCH")
+                watch.assert_called_once_with(_REPO, 37)
+                sync.assert_called_once()
+            else:
+                with pytest.raises(_ReleaserError, match="コミットが一致しません"):
+                    _run_release_flow("PATCH")
+                watch.assert_not_called()
+                sync.assert_not_called()
+        head.assert_called_once()
+        ci.assert_called_once_with(tmp_path, _TARGET)
+        dispatch.assert_called_once_with(_TARGET, "PATCH")
+        view.assert_called_once_with(_REPO, 37)
+
+
+def test_dispatch_binds_repo_ref_commit_and_response_run() -> None:
+    with patch("pytools.releaser.subprocess.run", return_value=_completed_process(stdout='{"workflow_run_id": 37}')) as run:
+        assert _dispatch_release_workflow(_TARGET, "PATCH") == 37
+    argv = run.call_args.args[0]
+    assert "/repos/octo/project/actions/workflows/release.yaml/dispatches" in argv
+    assert argv[argv.index("--hostname") + 1] == "github.com"
+    assert json.loads(run.call_args.kwargs["input"]) == {
+        "ref": "master",
+        "inputs": {"bump": "PATCH", "expected_sha": _SHA},
+        "return_run_details": True,
+    }
+
+
+@pytest.mark.parametrize("response", ["", "{}", '{"workflow_run_id": true}', '{"workflow_run_id": 0}'])
+def test_dispatch_does_not_fall_back_or_retry_without_run_id(response: str) -> None:
+    with (
+        patch("pytools.releaser.subprocess.run", return_value=_completed_process(stdout=response)) as run,
+        pytest.raises(_ReleaserError, match="確認前に再dispatchしない"),
+    ):
+        _dispatch_release_workflow(_TARGET, "PATCH")
+    run.assert_called_once()
+
+
+def test_ci_queries_the_captured_repo_and_sha(tmp_path: Path) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yaml").touch()
+    with patch(
+        "pytools.releaser.subprocess.run",
+        side_effect=[
+            _completed_process(stdout='{"name": "Release"}'),
+            _completed_process(stdout='[{"workflowName": "CI", "status": "completed", "conclusion": "success"}]'),
+            _completed_process(stdout='[{"workflowName": "CI", "status": "completed", "conclusion": "success"}]'),
+        ],
+    ) as run:
+        _wait_for_ci(tmp_path, _TARGET)
+    assert run.call_count == 3
+    for invocation in run.call_args_list[1:]:
+        assert f"--repo={_REPO}" in invocation.args[0]
+        assert f"--commit={_SHA}" in invocation.args[0]
+
+
+def test_ci_skip_does_not_resolve_a_new_commit(tmp_path: Path) -> None:
+    with patch("pytools.releaser._get_head_sha") as head:
+        _wait_for_ci(tmp_path, _TARGET)
+    head.assert_not_called()
 
 
 def _completed_process(
