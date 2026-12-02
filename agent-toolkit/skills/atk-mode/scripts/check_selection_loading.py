@@ -202,16 +202,17 @@ def validate_compact_transfer(work_dir: pathlib.Path, selection: dict[str, objec
     snapshot = selection_snapshot(_plan_file.private_notes_root(), work_dir)
     if moved not in {entry[0].name for entry in snapshot.candidates}:
         raise ValueError(f"{moved}: 現在の対象系統の候補にないWIは移管できない")
-    placed = selection_contract.unfinished_assignment(selection)
+    placed, integrated, _handed_off = selection_compact.partition_existing(selection)
     positions = {name: index for index, name in enumerate(placed)}
     for follower, prerequisites in snapshot.readiness.internal_prerequisites:
         if follower not in placed or (follower != moved and moved not in prerequisites):
             continue
+        unfinished = tuple(prior for prior in prerequisites if prior not in integrated)
         if any(
             prior not in placed or placed[prior] != placed[follower] or positions[prior] >= positions[follower]
-            for prior in prerequisites
+            for prior in unfinished
         ):
-            raise ValueError(f"{follower}: 未完の先行WI {prerequisites} と同じレーンの後ろへ置く")
+            raise ValueError(f"{follower}: 未完の先行WI {unfinished} と同じレーンの後ろへ置く")
 
 
 def compact_resumption_count(
@@ -221,12 +222,15 @@ def compact_resumption_count(
     candidates = {record[0].name for record in snapshot.candidates}
     if blocked := set(names) - candidates:
         raise ValueError(f"再開時点で候補に入らないWI: {sorted(blocked)}。キューの状態と未完の依存を確かめる")
-    held = set(selection_contract.unfinished_assignment(old).values()) - {"なし"}
-    lanes = set(selection_contract.unfinished_assignment(reopened).values()) - {"なし"}
-    limit = selection_contract.lane_bound(len(candidates))
+    before, _completed, _not_owned = selection_compact.partition_existing(old)
+    after, integrated, handed_off = selection_compact.partition_existing(reopened)
+    held = set(before.values())
+    lanes = set(after.values())
+    count = len(candidates - integrated - handed_off)
+    limit = selection_contract.lane_bound(count)
     if lanes - held and len(lanes) > limit:
-        raise ValueError(f"N={len(candidates)}、上限B={limit}: 元レーンの再起動に空きがない")
-    return len(candidates)
+        raise ValueError(f"N={count}、上限B={limit}: 元レーンの再起動に空きがない")
+    return count
 
 
 def load_inline_addition(
