@@ -1,0 +1,3 @@
+config:
+  # 初回入力をそのまま送る素材は見出しを持たない。
+  first-line-h1: false

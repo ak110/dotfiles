@@ -385,7 +385,7 @@ def _codex_session_prune_start_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: 
 
 
 def _codex_snapshot_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    del tmp_path
+    monkeypatch.setattr(post_apply.codex_plugin_manifests, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(post_apply.codex_plugin_manifests, "sync", _raise(OSError("派生JSONの書き込みに失敗")))
 
 

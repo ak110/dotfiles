@@ -4,8 +4,7 @@
       "command": "uv",
       "args": [
         "run",
-        "--cache-dir",
-        "${CLAUDE_PLUGIN_ROOT}/.launch-uv-cache",
+        "--no-cache",
         "--no-config",
         "--no-project",
         "--python",

@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import os
 import pathlib
@@ -6,15 +7,22 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 import quart
 
 from agent_toolkit._common import private_directory
-from agent_toolkit._common.process_tree import stop_process_tree
+from agent_toolkit._common.process_tree import run_with_timeout, stop_process_tree
 
 _APP_KEY = "atk_remote_ssh_transport"
 _CONNECT_TIMEOUT = 5.0
+_IDLE_TIMEOUT = 600.0
+_CONTROL_PROBE = (
+    "Include ~/.ssh/config\nHost *\nInclude /etc/ssh/ssh_config\nHost *\n"
+    "    ControlMaster autoask\n    ControlPersist 599\n    ControlPath /unallocated-atk-ssh-probe/control\n"
+)
+_PROBE_OPTIONS = {"controlmaster autoask", "controlpersist 599", "controlpath /unallocated-atk-ssh-probe/control"}
 _LEADER_FLAGS = (
     "-MN",
     "-o",
@@ -59,13 +67,25 @@ def install(app: quart.Quart) -> None:
         app.extensions[_APP_KEY] = _Transport(runtime)
 
 
-def control_path(host: str, timeout: float) -> str | None:
+def _active_transport() -> _Transport | None:
     if not quart.has_app_context():
         return None
     transport = quart.current_app.extensions.get(_APP_KEY)
-    if not isinstance(transport, _Transport):
-        return None
-    return transport.path(host, timeout)
+    return transport if isinstance(transport, _Transport) else None
+
+
+def control_path(host: str, timeout: float) -> str | None:
+    transport = _active_transport()
+    return None if transport is None else transport.path(host, timeout)
+
+
+def enabled() -> bool:
+    return _active_transport() is not None
+
+
+def track_resident(socket: str | None, process: asyncio.subprocess.Process) -> None:
+    if socket is not None and (transport := _active_transport()) is not None:
+        transport.track_resident(socket, process.wait)
 
 
 def close(app: quart.Quart) -> None:
@@ -84,6 +104,14 @@ def client_options(socket: str | None) -> tuple[str, ...]:
 class _Peer:
     lock: threading.Lock = field(default_factory=threading.Lock)
     connection: tuple[pathlib.Path, subprocess.Popen[bytes]] | None = None
+    timer: threading.Timer | None = None
+    opt_out_until: float = 0.0
+
+
+@dataclass
+class _Lease:
+    last_use: float
+    residents: set[asyncio.Future[int]] = field(default_factory=set)
 
 
 class _Transport:
@@ -92,11 +120,12 @@ class _Transport:
         self._resources = contextlib.ExitStack()
         self._directory: pathlib.Path | None = None
         self._peers: dict[str, _Peer] = {}
+        self._leases: dict[str, _Lease] = {}
         self._lock = threading.Lock()
         self._closed = False
         self._next_socket = 0
 
-    def path(self, host: str, timeout: float) -> str:
+    def path(self, host: str, timeout: float) -> str | None:
         deadline = time.monotonic() + timeout
         command = ["ssh", *_LEADER_FLAGS, "--", host]
         with self._lock:
@@ -112,17 +141,22 @@ class _Transport:
             with self._lock:
                 if self._closed:
                     raise OSError("リモート接続の受付を終了しました")
+            if time.monotonic() < peer.opt_out_until:
+                return None
             previous = peer.connection
-            if previous is not None and previous[1].poll() is None:
-                if previous[0].is_socket():
-                    return str(previous[0])
-                stop_process_tree(previous[1])
+            if previous is not None and previous[1].poll() is None and previous[0].is_socket():
+                self._note_use(peer, previous[0])
+                return str(previous[0])
+            self._stop(peer)
             if deadline <= time.monotonic():
                 raise subprocess.TimeoutExpired(command, timeout)
-            if previous is not None:
-                previous[0].unlink(missing_ok=True)
             path = self._allocate()
             directory = path.parent
+            if not _can_own_control(host, directory / "ssh-config-probe", deadline - time.monotonic()):
+                peer.opt_out_until = time.monotonic() + _IDLE_TIMEOUT
+                return None
+            if deadline <= time.monotonic():
+                raise subprocess.TimeoutExpired(command, timeout)
             with tempfile.TemporaryFile(dir=directory) as errors:
                 process = subprocess.Popen(
                     ["ssh", *_LEADER_FLAGS, "-S", str(path).replace("%", "%%"), "--", host],
@@ -144,6 +178,7 @@ class _Transport:
                     path.unlink(missing_ok=True)
                     raise
             peer.connection = (path, process)
+            self._note_use(peer, path)
             return str(path)
         finally:
             peer.lock.release()
@@ -154,9 +189,63 @@ class _Transport:
                 raise OSError("リモート接続の受付を終了しました")
             if self._directory is None:
                 self._directory = self._resources.enter_context(private_directory.temporary(self._runtime, "atk-ssh-"))
+                (self._directory / "ssh-config-probe").write_text(_CONTROL_PROBE, encoding="utf-8")
             path = self._directory / str(self._next_socket)
             self._next_socket += 1
             return path
+
+    def _note_use(self, peer: _Peer, path: pathlib.Path) -> None:
+        with self._lock:
+            now = time.monotonic()
+            self._leases.setdefault(str(path), _Lease(now)).last_use = now
+        if peer.timer is None:
+            self._schedule(peer, _IDLE_TIMEOUT)
+
+    def _schedule(self, peer: _Peer, delay: float) -> None:
+        peer.timer = threading.Timer(delay, self._expire, (peer,))
+        peer.timer.daemon = True
+        peer.timer.start()
+
+    def _expire(self, peer: _Peer) -> None:
+        with peer.lock:
+            if threading.current_thread() is not peer.timer or peer.connection is None:
+                return
+            peer.timer = None
+            with self._lock:
+                lease = self._leases[str(peer.connection[0])]
+                remaining = _IDLE_TIMEOUT if lease.residents else lease.last_use + _IDLE_TIMEOUT - time.monotonic()
+            if remaining > 0:
+                self._schedule(peer, remaining)
+            else:
+                self._stop(peer)
+
+    def track_resident(self, socket: str, wait_for_exit: Callable[[], Awaitable[int]]) -> None:
+        with self._lock:
+            lease = self._leases.get(socket)
+            if lease is None:
+                return
+            waiter = asyncio.ensure_future(wait_for_exit())
+            lease.residents.add(waiter)
+
+        def released(task: asyncio.Future[int]) -> None:
+            with self._lock:
+                lease.residents.discard(task)
+                lease.last_use = time.monotonic()
+
+        waiter.add_done_callback(released)
+
+    def _stop(self, peer: _Peer) -> None:
+        if peer.timer is not None:
+            peer.timer.cancel()
+            peer.timer = None
+        if peer.connection is not None:
+            path, process = peer.connection
+            if process.poll() is None:
+                stop_process_tree(process)
+            path.unlink(missing_ok=True)
+            with self._lock:
+                self._leases.pop(str(path), None)
+            peer.connection = None
 
     def close(self) -> None:
         with self._lock:
@@ -167,10 +256,27 @@ class _Transport:
             self._peers.clear()
         for peer in peers:
             with peer.lock:
-                if peer.connection is not None and peer.connection[1].poll() is None:
-                    stop_process_tree(peer.connection[1])
+                self._stop(peer)
         self._resources.close()
         self._directory = None
+
+
+def _can_own_control(host: str, config: pathlib.Path, timeout: float) -> bool:
+    if timeout <= 0:
+        return False
+    try:
+        result = run_with_timeout(
+            ["ssh", "-F", str(config), "-G", "--", host],
+            capture_output=True,
+            check=False,
+            timeout=min(timeout, _CONNECT_TIMEOUT),
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return False
+    return result.returncode == 0 and _PROBE_OPTIONS.issubset(result.stdout.splitlines())
 
 
 def _wait_for_socket(path: pathlib.Path, process: subprocess.Popen[bytes], command: list[str], deadline: float) -> None:

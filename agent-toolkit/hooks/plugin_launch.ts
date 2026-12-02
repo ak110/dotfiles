@@ -6,5 +6,5 @@ export function pluginLaunchRoot(root: string): string {
 
 export function pluginLaunchCommand(root: string, target: string, args: readonly string[] = []): string[] {
   const launchRoot = pluginLaunchRoot(root);
-  return ["uv", "run", "--cache-dir", `${launchRoot}/.launch-uv-cache`, "--no-config", "--no-project", "--python", "3.15", "python", `${launchRoot}/scripts/launch.py`, `${launchRoot}/${target}`, ...args];
+  return ["uv", "run", "--no-cache", "--no-config", "--no-project", "--python", "3.15", "python", `${launchRoot}/scripts/launch.py`, `${launchRoot}/${target}`, ...args];
 }

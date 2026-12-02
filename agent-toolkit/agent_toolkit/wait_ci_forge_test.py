@@ -377,3 +377,130 @@ class TestGlabJobList:
         )
         with pytest.raises(wait_ci.RunListError):
             _glab_job_list("group/repository", _run(), 1.0)
+
+
+_GH_TEST_SHA = "ab" * 20
+
+
+def _gh_api_run(run_id: int, **changes: Any) -> dict[str, Any]:
+    return {
+        "id": run_id,
+        "check_suite_id": 30,
+        "repository": {"full_name": "owner/repository"},
+        "head_sha": _GH_TEST_SHA,
+        "head_branch": "main",
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "name": "CI",
+        **changes,
+    }
+
+
+def _gh_page(key: str, rows: list[dict[str, Any]], *, total: int | None = None) -> dict[str, Any]:
+    return {"total_count": len(rows) if total is None else total, key: rows}
+
+
+def _gh_suite() -> dict[str, Any]:
+    return {
+        "id": 30,
+        "app": {"slug": "github-actions"},
+        "head_sha": _GH_TEST_SHA,
+        "head_branch": "main",
+    }
+
+
+def test_wait_discovery_keeps_distinct_push_run_ids_and_ordinary_manual_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(command, _timeout, _description):
+        if command[:3] == ["gh", "run", "list"]:
+            return [_run(db_id=1), _run(db_id=80, event="workflow_dispatch")]
+        assert "--hostname" in command and "github.example.com" in command
+        assert command[-2:] == ["--paginate", "--slurp"]
+        if "/check-suites?" in command[4]:
+            return [_gh_page("check_suites", [_gh_suite()])]
+        assert "check_suite_id=30" in command[4]
+        return [
+            _gh_page("workflow_runs", [_gh_api_run(1), _gh_api_run(2)], total=5),
+            _gh_page(
+                "workflow_runs",
+                [_gh_api_run(3, event="pull_request"), _gh_api_run(4, head_branch="other"), _gh_api_run(5, head_sha="c" * 40)],
+                total=5,
+            ),
+        ]
+
+    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
+    get = wait_ci_forge._waiting_run_list_fn("github", "github.example.com/owner/repository", "refs/heads/main", 10)
+    result = get(_GH_TEST_SHA)
+    assert isinstance(result, wait_ci_forge.RunDiscovery)
+    assert not result.issues
+    assert [item["databaseId"] for item in result.runs] == [1, 80, 2]
+    assert result.runs[1]["event"] == "workflow_dispatch"
+
+
+@pytest.mark.parametrize("total", [0, 1000])
+def test_wait_discovery_recovers_all_linked_check_pages_without_claiming_completeness(
+    monkeypatch: pytest.MonkeyPatch, total: int
+) -> None:
+    def run(command, _timeout, _description):
+        if command[:3] == ["gh", "run", "list"]:
+            return []
+        endpoint = command[4]
+        if "/check-suites?" in endpoint:
+            return [_gh_page("check_suites", [_gh_suite()])]
+        if "check_suite_id=" in endpoint:
+            return [_gh_page("workflow_runs", [], total=total)]
+        if "/check-runs?" in endpoint:
+            assert "filter=all" in endpoint and command[-2:] == ["--paginate", "--slurp"]
+            return [
+                _gh_page(
+                    "check_runs",
+                    [
+                        {
+                            "id": number,
+                            "name": "CI",
+                            "details_url": f"https://github.com/owner/repository/actions/runs/{number}/job/8",
+                        }
+                    ],
+                    total=2,
+                )
+                for number in (10, 11)
+            ]
+        assert endpoint.endswith(("/10", "/11"))
+        return _gh_api_run(int(endpoint.rsplit("/", 1)[-1]))
+
+    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
+    get = wait_ci_forge._waiting_run_list_fn("github", "owner/repository", "main", 10)
+    result = get(_GH_TEST_SHA)
+    assert isinstance(result, wait_ci_forge.RunDiscovery)
+    assert [item["databaseId"] for item in result.runs] == [10, 11]
+    assert result.issues
+    assert any("上限1000件" in issue for issue in result.issues) is bool(total)
+
+
+def test_baseline_tolerates_only_an_explicit_unpublished_commit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    reason = f"No commit found for SHA: {_GH_TEST_SHA} (HTTP 422)"
+
+    def run(command, _timeout, _description):
+        if command[:3] == ["gh", "run", "list"]:
+            return []
+        raise wait_ci.RunListError(reason)
+
+    monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", run)
+    args = [
+        "--forge=github",
+        "--repo=owner/repository",
+        "--ref=main",
+        "--source-ref=HEAD",
+        f"--sha={_GH_TEST_SHA}",
+        "--write-baseline",
+    ]
+    absent = tmp_path / "absent.json"
+    assert wait_ci.main([*args, str(absent)]) == wait_ci.EXIT_SUCCESS
+    assert json.loads(absent.read_text())["run_ids"] == []
+
+    reason = "authentication failed (HTTP 401)"
+    failed = tmp_path / "failed.json"
+    assert wait_ci.main([*args, str(failed)]) == wait_ci.EXIT_GH_ERROR
+    assert not failed.exists()

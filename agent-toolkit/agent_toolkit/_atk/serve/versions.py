@@ -3,6 +3,7 @@ import functools
 import http.client
 import io
 import json
+import logging
 import os
 import pathlib
 import re
@@ -11,6 +12,7 @@ import tarfile
 from collections.abc import Callable, Iterator
 from typing import Literal
 
+from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 from agent_toolkit._common.service_code_identity import code_digest
 from agent_toolkit._git import command as git_command
 
@@ -21,6 +23,7 @@ _OID = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 IDENTITY_PATH = "/api/runtime-identity"
 _GIT_ERRORS = (OSError, subprocess.SubprocessError, ValueError)
+_LOGGER = logging.getLogger(__name__)
 Service = Literal["atk serve", "agents_server"]
 type AgentsVersion = Callable[[], tuple[bool, str | None]]
 type IsolatedAgentsVersion = Callable[[], tuple[str, str | None] | None]
@@ -114,12 +117,18 @@ def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple
         if local_only:
             tracking = f"refs/remotes/origin/{tracking_branch}"
             return full_oid(_git(repo, "rev-parse", "--verify", tracking)), route
-        oid, returned_ref = _git(repo, "ls-remote", "--exit-code", "--refs", "origin", ref).split()
-        if returned_ref == ref:
-            return full_oid(oid), route
     except _GIT_ERRORS:
-        pass
-    return None, None
+        return None, None
+    try:
+        oid, returned_ref = _git(repo, "ls-remote", "--exit-code", "--refs", "origin", ref).split()
+    except _GIT_ERRORS as error:
+        stderr = error.stderr if isinstance(error, subprocess.CalledProcessError | subprocess.TimeoutExpired) else None
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        reason = diagnostic_excerpt(stderr or type(error).__name__, collapse_whitespace=True, tail_chars=320)
+        _LOGGER.warning("公開版のGit照会に失敗しました: %s", reason)
+        return None, None
+    return (full_oid(oid), route) if returned_ref == ref else (None, None)
 
 
 @functools.lru_cache(maxsize=8)

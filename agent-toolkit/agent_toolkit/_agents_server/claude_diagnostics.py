@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import datetime
 import logging
-import os
 import pathlib
 from typing import Any
 
@@ -105,10 +104,10 @@ def _message_summary(message: Any) -> str:
 
 
 def _describe_child_processes(pid: int | None) -> list[str]:
-    """委譲先プロセスが起動した子プロセスをPIDと起動コマンドで列挙する。
+    """委譲先プロセスが起動した子プロセスをPIDと実行ファイル名で列挙する。
 
     `/proc`を持たない実行環境や、列挙の途中で終了したプロセスでは、その分を空として扱う。
-    診断の付随情報であり、取得できないことを初期化の失敗として扱わない。
+    診断の付随情報であり、取得できないことを初期化の失敗として扱わない。pyfltr: allow-comment
     """
     if pid is None:
         return []
@@ -122,11 +121,9 @@ def _describe_child_processes(pid: int | None) -> list[str]:
         return []
     for child_pid in sorted(child_pids):
         try:
-            cmdline = pathlib.Path(f"/proc/{child_pid}/cmdline").read_bytes()
-        except OSError:
+            children.append(process_tree.describe(psutil.Process(child_pid)))
+        except psutil.Error, OSError:
             continue
-        command = " ".join(os.fsdecode(part) for part in cmdline.split(b"\0") if part)
-        children.append(f"{child_pid}: {command[:_INITIALIZATION_MESSAGE_SUMMARY_LIMIT_CHARS]}")
     return children
 
 

@@ -82,13 +82,16 @@ def test_plugin_pulls_precede_chezmoi(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
 
     assert update_dotfiles.main() == 0
+    calls = [call for call in calls if "rev-parse" not in call]
     assert calls[0][:2] == ["chezmoi", "git"]
     assert calls[1:3] == [
         ["git", "-C", str(tmp_path / "plugins" / name), "-c", "submodule.recurse=false", "pull", "--rebase"]
         for name in ("10-first", "20-last")
     ]
     assert calls[3][:2] == ["chezmoi", "init"]
-    assert timeouts == [17, 17, 17]
+    assert timeouts[0] == 17
+    assert len(timeouts) == 5
+    assert all(budget is not None and 0 < budget <= 17 for budget in timeouts)
 
 
 @pytest.mark.parametrize("timeout", [False, True])
@@ -106,7 +109,7 @@ def test_plugin_pull_failure_continues_update(
     calls: list[list[str]] = []
 
     def popen(argv: list[str], **kwargs: Any) -> _FakePopen:
-        if argv[0] == "chezmoi":
+        if argv[0] == "chezmoi" or "rev-parse" in argv:
             return _FakePopen(argv, calls, **kwargs)
         if timeout:
             return _TimeoutPopen(argv, calls, error_text="partial plugin error")
@@ -188,7 +191,7 @@ def test_agent_toolkit_environment_is_prepared_right_after_git_update(
     assert len(prepare) == 1
     assert calls[prepare[0]][-2:] == ["--prepare", "agent_toolkit/atk.py"]
     stage_index = {tuple(call[:2]): index for index, call in enumerate(calls) if call[0] == "chezmoi"}
-    plugin_pull = [index for index, call in enumerate(calls) if call[:3] == ["git", "-C", str(plugin)]]
+    plugin_pull = [index for index, call in enumerate(calls) if call[:3] == ["git", "-C", str(plugin)] and "pull" in call[3:]]
     assert len(plugin_pull) == 1
     assert stage_index["chezmoi", "git"] < prepare[0] < plugin_pull[0] < stage_index["chezmoi", "init"]
     assert stage_index["chezmoi", "init"] < stage_index["chezmoi", "apply"]
@@ -479,3 +482,73 @@ def test_production_injection_covers_non_bootstrap_declarations() -> None:
         "chezmoi apply (post-apply実行)",
         "更新失敗の起票",
     }
+
+
+@pytest.mark.parametrize(
+    ("scope", "failure", "attempts", "exit_status", "continued"),
+    [
+        ("main", "transient", 3, 0, True),
+        ("main", "auth", 1, 128, False),
+        ("main", "changed-head", 1, 128, False),
+        ("main", "rebase", 1, 128, False),
+        ("main", "timeout", 1, 1, False),
+        ("main", "budget", 1, 128, False),
+        ("plugin", "transient", 3, 0, True),
+        ("plugin", "exhausted", 4, 1, True),
+    ],
+)
+def test_update_git_network_retries(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    scope: str,
+    failure: str,
+    attempts: int,
+    exit_status: int,
+    continued: bool,
+) -> None:
+    plugin = tmp_path / "plugins" / "sample"
+    (plugin / ".git").mkdir(parents=True)
+    if failure == "rebase":
+        (tmp_path / "rebase-merge").mkdir()
+    monkeypatch.setattr(update_dotfiles_runtime, "DOTFILES_ROOT", tmp_path)
+    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
+    if failure == "budget":
+        monkeypatch.setenv("UPDATE_DOTFILES_GIT_TIMEOUT_SEC", "5")
+    calls: list[list[str]] = []
+    delays: list[float] = []
+    pull_count = 0
+
+    def git_value(*argv: str, **_kwargs: object) -> str:
+        if argv[-1] == "HEAD":
+            return "advanced" if failure == "changed-head" and pull_count else "fixture-head"
+        return str(tmp_path / argv[-1])
+
+    def popen(argv: list[str], **kwargs: Any) -> _FakePopen:
+        nonlocal pull_count
+        pull_scope = "main" if argv[0] == "chezmoi" else "plugin"
+        if "pull" not in argv or pull_scope != scope:
+            return _FakePopen(argv, calls, **kwargs)
+        pull_count += 1
+        diagnostic = "Connection reset by peer"
+        if failure == "timeout":
+            return _TimeoutPopen(argv, calls, error_text=diagnostic)
+        if failure == "auth":
+            diagnostic = "Permission denied (publickey)"
+        if failure == "transient" and pull_count >= 3:
+            return _FakePopen(argv, calls, **kwargs)
+        return _FakePopen(argv, calls, returncode=128, error_text=diagnostic, **kwargs)
+
+    monkeypatch.setattr(update_dotfiles_process, "git_value", git_value)
+    monkeypatch.setattr(update_dotfiles_process.time, "sleep", delays.append)
+    monkeypatch.setattr(update_dotfiles_process, "kill_process_tree", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
+
+    assert update_dotfiles.main() == exit_status
+    assert pull_count == attempts
+    assert delays == [5, 10, 20][: attempts - 1]
+    assert any(call[:2] == ["chezmoi", "apply"] for call in calls) == continued
+    assert capsys.readouterr().err.count("Git取得を再試行します") == attempts - 1
+    log = update_dotfiles_runtime.LOG_PATH.read_text(encoding="utf-8")
+    assert log.count("Git取得を再試行します") == attempts - 1

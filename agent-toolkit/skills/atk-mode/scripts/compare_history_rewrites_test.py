@@ -148,6 +148,87 @@ def test_amend_mapping_is_saved_as_one_pair(
     capsys.readouterr()
 
 
+@pytest.fixture
+def amended_merge(repo: pathlib.Path) -> tuple[str, str, str, str, str]:
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-b", "topic")
+    topic = _commit(repo, "topic.txt", "枝", "枝の作業")
+    _git(repo, "checkout", "main")
+    _git(repo, "merge", "--no-ff", "--no-edit", "topic")
+    old = _git(repo, "rev-parse", "HEAD")
+    (repo / "topic.txt").write_text("改訂", encoding="utf-8")
+    _git(repo, "add", "--", "topic.txt")
+    staged = _git(repo, "write-tree")
+    _git(repo, "commit", "--amend", "--no-verify", "--no-edit")
+    return base, topic, old, _git(repo, "rev-parse", "HEAD"), staged
+
+
+def test_amend_of_merge_preserves_parent_order_and_matches_pre_amend_tree(
+    repo: pathlib.Path, tmp_path: pathlib.Path, amended_merge: tuple[str, str, str, str, str]
+) -> None:
+    base, _, old, new, staged = amended_merge
+    assert _git(repo, "rev-parse", f"{old}^{{tree}}") != staged
+    output = tmp_path / "merge-amend.json"
+    assert _compare(repo, output, "amend", (base, old, base, new), "--expected-tree", staged) == 0
+    assert json.loads(output.read_text(encoding="utf-8")) == {old: new}
+
+
+@pytest.mark.parametrize(
+    ("violation", "diagnostic"),
+    [
+        ("parent", "親が順序も含めて一致しません"),
+        ("first-parent-order", "第1親"),
+        ("remaining-parent-order", "親が順序も含めて一致しません"),
+        ("base", "第1親"),
+        ("tree", "一致しません"),
+        ("missing-tree", "amend後の値で代用せず"),
+    ],
+)
+def test_merge_amend_rejects_each_unverified_input(
+    repo: pathlib.Path,
+    tmp_path: pathlib.Path,
+    amended_merge: tuple[str, str, str, str, str],
+    capsys: pytest.CaptureFixture[str],
+    violation: str,
+    diagnostic: str,
+) -> None:
+    base, topic, old, new, staged = amended_merge
+    expected_tree = ["--expected-tree", staged]
+    if violation == "parent":
+        new = _git(repo, "commit-tree", staged, "-p", base, "-p", old, "-m", "異なる親")
+    elif violation == "first-parent-order":
+        new = _git(repo, "commit-tree", staged, "-p", topic, "-p", base, "-m", "入れ替え")
+    elif violation == "remaining-parent-order":
+        extra = _git(repo, "commit-tree", staged, "-p", base, "-m", "第3親")
+        old = _git(repo, "commit-tree", staged, "-p", base, "-p", topic, "-p", extra, "-m", "元の順序")
+        new = _git(repo, "commit-tree", staged, "-p", base, "-p", extra, "-p", topic, "-m", "異なる順序")
+    elif violation == "base":
+        base = topic
+    elif violation == "tree":
+        expected_tree = ["--expected-tree", _git(repo, "rev-parse", f"{old}^{{tree}}")]
+    else:
+        expected_tree = []
+    output = tmp_path / "merge-amend.json"
+    assert _compare(repo, output, "amend", (base, old, base, new), *expected_tree) == 1
+    assert not output.exists()
+    assert diagnostic in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("operation", ["rebase", "autosquash"])
+def test_series_operations_still_reject_merge_commits(
+    repo: pathlib.Path,
+    tmp_path: pathlib.Path,
+    amended_merge: tuple[str, str, str, str, str],
+    operation: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base, _, old, new, _ = amended_merge
+    output = tmp_path / "merge-series.json"
+    assert _compare(repo, output, operation, (base, old, base, new)) == 1
+    assert not output.exists()
+    assert "単一親系列ではありません" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("violation", ["base", "count", "same"])
 @pytest.mark.cpu_limit(
     2.0,

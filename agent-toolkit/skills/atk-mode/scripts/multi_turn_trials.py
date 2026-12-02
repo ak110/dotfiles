@@ -41,6 +41,8 @@ CASES = (
     "ownership-local-only",
     "skill-selection-full",
     "cli-help-current-value",
+    "source-overlap",
+    "source-no-fit",
 )
 
 

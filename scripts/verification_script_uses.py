@@ -6,6 +6,7 @@ import subprocess
 import symtable
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from functools import cached_property
 from importlib.util import resolve_name
 
@@ -18,6 +19,15 @@ _RUN_SCRIPT = "agent_toolkit._atk.run_script"
 _REGISTRY = f"{_PLUGIN}/agent_toolkit/_atk/run_script.py"
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _SCOPES = (*_FUNCTIONS, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+@dataclass(frozen=True)
+class SharedBehavior:
+    name: str
+    entry: str
+    implementations: tuple[tuple[str, str], ...]
+    context_keywords: frozenset[str] = frozenset()
+    context_method: str = ""
 
 
 def _names(target: ast.AST) -> Iterator[str]:
@@ -142,6 +152,7 @@ def _uses(
     parameters: frozenset[str] = frozenset(),
     class_scope: bool = False,
     function_scope: bool = False,
+    behaviors: tuple[SharedBehavior, ...] = (),
 ) -> Iterator[tuple[str, str]]:
     nodes = list(_scope_nodes(body))
     bound = _binding_counts(nodes)
@@ -149,6 +160,8 @@ def _uses(
     imports = inherited | {
         name: value for name, value in _imports(body, package) if bound[name] == 1 and name not in parameters
     }
+    if behaviors:
+        yield from (("shared-behavior", name) for name in _behavior_calls(nodes, imports, bound, behaviors))
     arguments = []
     for node in nodes:
         if isinstance(node, ast.Name | ast.Attribute) and (reference := _qualified(node, imports)):
@@ -165,11 +178,54 @@ def _uses(
                 outer if class_scope else imports,
                 parameters=frozenset(child.arg for child in ast.iter_child_nodes(node.args) if isinstance(child, ast.arg)),
                 function_scope=True,
+                behaviors=behaviors,
             )
         elif isinstance(node, ast.ClassDef):
-            yield from _uses(node.body, package, outer if class_scope else imports, class_scope=True)
+            yield from _uses(node.body, package, outer if class_scope else imports, class_scope=True, behaviors=behaviors)
     if function_scope:
         yield from (("dispatch", name) for name in _local_dispatches(body, nodes, imports, bound, arguments))
+
+
+def _behavior_calls(
+    nodes: list[ast.AST], imports: dict[str, str], bound: Counter[str], behaviors: tuple[SharedBehavior, ...]
+) -> Iterator[str]:
+    calls: dict[str, list[ast.Call]] = {}
+    for node in nodes:
+        if isinstance(node, ast.Call) and (name := _qualified(node.func, imports)):
+            calls.setdefault(name, []).append(node)
+    for behavior in behaviors:
+        entries = {
+            call
+            for call in calls.get(behavior.entry, ())
+            if not behavior.context_keywords
+            or any(
+                kw.arg in behavior.context_keywords and not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+                for kw in call.keywords
+            )
+        }
+        if entries and (not behavior.context_method or _enters_context(nodes, entries, bound, behavior.context_method)):
+            yield behavior.name
+
+
+def _enters_context(nodes: list[ast.AST], entries: set[ast.Call], bound: Counter[str], method: str) -> bool:
+    created = {
+        name: value.end_lineno or value.lineno
+        for name, _, value in _assignments(node for node in nodes if isinstance(node, ast.stmt))
+        if isinstance(value, ast.Call) and value in entries and bound[name] == 1
+    }
+    return any(
+        isinstance(node, ast.withitem)
+        and isinstance(context := node.context_expr, ast.Call)
+        and isinstance(attribute := context.func, ast.Attribute)
+        and attribute.attr == method
+        and (
+            isinstance(attribute.value, ast.Call)
+            and attribute.value in entries
+            or isinstance(attribute.value, ast.Name)
+            and context.lineno > created.get(attribute.value.id, context.lineno)
+        )
+        for node in nodes
+    )
 
 
 def _package(path: str) -> str:
@@ -258,7 +314,15 @@ class _Module:
             name = pending.pop()
             if name in definitions:
                 continue
-            if node := self.definitions.get(name):
+            owner, _, member = name.partition(".")
+            node = self.definitions.get(owner)
+            if member:
+                node = (
+                    next((method for method in node.body if isinstance(method, _FUNCTIONS) and method.name == member), None)
+                    if isinstance(node, ast.ClassDef)
+                    else None
+                )
+            if node:
                 definitions[name] = ast.dump(node)
                 pending.update(_global_reads(node))
             elif name in self.imports:
@@ -460,6 +524,41 @@ def required_script_tests(
             elif kind == "import" and sources.reexport_changed(reference, name):
                 found.add((name, f"static-reexport:{reference}"))
     return [{"test": test, "reason": reason} for test, reason in sorted(found)]
+
+
+def required_behavior_tests(
+    root: pathlib.Path,
+    test_paths: Iterable[pathlib.Path],
+    changed: set[str],
+    *,
+    base: str,
+    behaviors: tuple[SharedBehavior, ...],
+) -> list[dict[str, str]]:
+    sources = _Sources(root, base, changed)
+    affected = tuple(
+        behavior
+        for behavior in behaviors
+        if any(
+            path in changed and sources.module(path).fingerprint(symbol) != sources.module(path, old=True).fingerprint(symbol)
+            for path, symbol in behavior.implementations
+        )
+    )
+    if not affected:
+        return []
+    hints = {part for behavior in affected for part in behavior.entry.split(".")[-2:]}
+    selected = set()
+    for path in test_paths:
+        name = path.relative_to(root).as_posix()
+        body = sources.read(name)
+        if not any(hint in body for hint in hints):
+            continue
+        module = sources.module(name)
+        selected.update(
+            (name, f"shared-behavior:{reference}")
+            for kind, reference in _uses(module.body, module.package, {}, behaviors=affected)
+            if kind == "shared-behavior"
+        )
+    return [{"test": test, "reason": reason} for test, reason in sorted(selected)]
 
 
 def _literal_path(value: ast.AST) -> pathlib.Path | None:

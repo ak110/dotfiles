@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import wait_ci_forge
 from agent_toolkit._atk.wait_ci_records import RunListError
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import network_retry, process_tree
 
 _MAX_JOBS = 3
 _MAX_NAMES = 10
@@ -28,11 +29,14 @@ def failed_names(log: str) -> list[str]:
 def _github_log(location: str, job: Mapping[str, Any], timeout: float) -> str:
     target = wait_ci_forge._parse_repository(location)  # pylint: disable=protected-access
     repo = target.project_path if target.hostname in (None, "github.com") else f"{target.hostname}/{target.project_path}"
-    result = process_tree.run_with_timeout(
-        ["gh", "run", "view", "--repo", repo, "--job", str(job["databaseId"]), "--log-failed"],
-        capture_output=True,
-        timeout=timeout,
-        check=False,
+    result = network_retry.retry_result(
+        lambda remaining: process_tree.run_with_timeout(
+            ["gh", "run", "view", "--repo", repo, "--job", str(job["databaseId"]), "--log-failed"],
+            capture_output=True,
+            timeout=remaining,
+            check=False,
+        ),
+        deadline=time.monotonic() + timeout,
     )
     return result.stdout.decode("utf-8", errors="replace")
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import secrets
 import shlex
 import signal
 import subprocess
@@ -23,6 +24,53 @@ def _holds_resources(process: psutil.Process) -> bool:
         return process.is_running() and process.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
     except psutil.NoSuchProcess:
         return False
+
+
+def test_argv_digest_distinguishes_argument_boundaries_and_order() -> None:
+    argv = ["tool", "α", "a b", "c"]
+    digest = run_command.argv_digest(argv)
+    assert digest == run_command.argv_digest(list(argv))
+    assert all(
+        run_command.argv_digest(other) != digest
+        for other in (["tool", "α", "a", "b c"], ["tool", "a b", "α", "c"], ["tool", "α", "a  b", "c"])
+    )
+
+
+def test_wrapper_record_and_progress_do_not_copy_child_arguments(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = secrets.token_hex()
+    monkeypatch.setattr(run_command, "is_human_terminal", lambda: True)
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: tmp_path)
+    metadata, code, failure = run_command.execute([sys.executable, "-c", "import sys; sys.exit(7)", marker], tmp_path, 10)
+    output = capsys.readouterr()
+    raw = pathlib.Path(metadata["record_path"]).read_text(encoding="utf-8")
+    if any(marker in text for text in (raw, output.out, output.err)):
+        pytest.fail("検証引数が診断に含まれる", pytrace=False)
+    assert code == 7 and failure is None and "実行中" in output.err
+
+
+@pytest.mark.parametrize(
+    ("program", "args", "accepted"),
+    [
+        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--pytest-args=-n 2", "sample_test.py"], True),
+        ("pyfltr", ["run", "--no-fix", "--output-format", "jsonl"], True),
+        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--output-format=text"], False),
+        ("pyfltr", ["run", "--output-format=jsonl"], False),
+        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--pytest-args=-k selection"], False),
+        ("pyfltr", ["run", "--no-fix", "--output-format=jsonl", "--pytest-args=--basetemp fixtures"], False),
+        ("other", ["run", "--no-fix", "--output-format=jsonl"], False),
+    ],
+)
+def test_individual_verification_evidence_uses_actual_launch_options(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, program: str, args: list[str], accepted: bool
+) -> None:
+    executable = tmp_path / program
+    monkeypatch.setattr(run_command.shutil, "which", lambda *_args, **_kwargs: str(executable))
+    evidence = run_command._pyfltr_run_evidence([program, *args], tmp_path, {})
+    assert evidence == (
+        {"schema": "pyfltr-run-v1", "executable": run_command.argv_digest([str(executable.resolve())])} if accepted else None
+    )
 
 
 @pytest.mark.skipif(os.name != "posix", reason="ホストからのプロセスグループSIGINTを再現する")
@@ -220,7 +268,7 @@ def test_execute_reports_running_state_to_human_terminal(monkeypatch, tmp_path, 
     if agent:
         assert not observed[0].err
     else:
-        assert "実行中" in observed[0].err and str(release) in observed[0].err
+        assert "実行中" in observed[0].err and str(tmp_path) in observed[0].err and str(release) not in observed[0].err
     assert pathlib.Path(metadata["stdout_path"]).read_bytes() == b"child-out\n"
     assert pathlib.Path(metadata["stderr_path"]).read_bytes() == b"child-err\n"
     assert json.loads(pathlib.Path(metadata["record_path"]).read_text(encoding="utf-8")) == metadata
@@ -357,7 +405,8 @@ def test_execute_records_exit_modes_and_streams(tmp_path: pathlib.Path, exit_cod
     argv = [sys.executable, "-c", f"import sys; print('out'); print('err', file=sys.stderr); sys.exit({exit_code})"]
     metadata, code, failure = run_command.execute(argv, tmp_path, 60)
     assert code == exit_code and failure is None
-    assert metadata["argv"] == argv and metadata["cwd"] == str(tmp_path)
+    assert "argv" not in metadata and metadata["argv_digest"] == run_command.argv_digest(argv)
+    assert metadata["cwd"] == str(tmp_path)
     assert metadata["child_exit_code"] == metadata["wrapper_exit_code"] == exit_code
     assert _saved(metadata, "stdout_path") == b"out\n"
     assert _saved(metadata, "stderr_path") == b"err\n"

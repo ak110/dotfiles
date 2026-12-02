@@ -1,4 +1,19 @@
-"""履歴操作の検収と完全OID対応表の生成。検収しない対応は保存しない。
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+import tempfile
+
+from agent_toolkit._atk import outcome
+from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._git import command as git_command
+
+_HELP_DESCRIPTION = """履歴操作の検収と完全OID対応表の生成。検収しない対応は保存しない。
 
 本スクリプトは履歴を読み取るだけで、認可・公開済みの確認・操作の実行は呼出側が所有する。
 rebaseは変更内容の一意な対応を検収する。統合先に既にある同一変更は、旧commitの変更が新baseに残っている
@@ -15,23 +30,9 @@ rebaseは変更内容の一意な対応を検収する。統合先に既にあ�
 件名、相対順を検収し、残る変更内容は通常と同じ基準で比べる。
 `git range-diff`の表示は差分の類似度による割当であり、同一内容の組の入替えを区別しないため、完全OID対応の根拠にしない。
 autosquashはtree・件数・制御件名・fixup対象以外の変更内容の不変を検収する。
-amendは内容の変更を前提とし、旧新が同じbaseの直上の異なる1commitどうしであることだけを検収する。
+amendは旧新が異なる1commitで、baseと順序付きの親が一致することを検収する。
+マージcommitではamend前に記録したステージ済みツリーと新HEADのツリーも照合する。
 """
-
-from __future__ import annotations
-
-import argparse
-import hashlib
-import json
-import os
-import pathlib
-import re
-import subprocess
-import tempfile
-
-from agent_toolkit._atk import outcome
-from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._git import command as git_command
 
 _CONTROL = ("fixup! ", "squash! ", "amend! ")
 _ACTION = (
@@ -40,7 +41,9 @@ _ACTION = (
     "その旧commitと外したパスを--exclude-pathへ反復指定する。それ以外の内容変化は履歴操作を中止して委譲元へ返す"
 )
 _AMEND_ACTION = (
-    "--old-baseと--new-baseへamend前HEADの親、--old-headへamend直前のHEAD、--new-headへamend後のHEADを指定して再実行する。"
+    "--old-baseと--new-baseへamend前HEADの第1親、--old-headへamend直前のHEAD、--new-headへamend後のHEADを指定する。"
+    "マージcommitの--expected-treeにはamend前にgit write-treeで記録したOIDを渡す。"
+    "事前に記録していなければamend後の値で代用せず、対応表を発行しない。"
     "2件以上のcommitを書き換えた場合は--operation rebaseかautosquashで検収する"
 )
 
@@ -453,18 +456,30 @@ def _autosquash(work_dir: pathlib.Path, old: list[str], new: list[str]) -> dict[
     return mapping
 
 
-def _amend(old_base: str, new_base: str, old: list[str], new: list[str]) -> dict[str, str]:
+def _amend(
+    work_dir: pathlib.Path, old_base: str, old_head: str, new_base: str, new_head: str, expected_tree: str | None
+) -> dict[str, str]:
     if old_base != new_base:
         raise ValueError(f"amendの旧新のbaseが異なります: old-base={old_base}, new-base={new_base}")
-    if len(old) != 1 or len(new) != 1:
-        raise ValueError(f"amendの旧新の系列はそれぞれbaseの直上の1件である必要があります: old={old}, new={new}")
-    if old == new:
-        raise ValueError(f"amendの旧新HEADが同じOIDです: {old[0]}")
-    return {old[0]: new[0]}
+    if old_head == new_head:
+        raise ValueError(f"amendの旧新HEADが同じOIDです: {old_head}")
+    old_parents = _git(work_dir, "show", "-s", "--format=%P", old_head).split()
+    new_parents = _git(work_dir, "show", "-s", "--format=%P", new_head).split()
+    if old_parents[:1] != [old_base] or new_parents[:1] != [new_base]:
+        raise ValueError("amendの旧新HEADは、それぞれbaseを第1親とする直上の1件である必要があります")
+    if old_parents != new_parents:
+        raise ValueError(f"amendの旧新HEADの親が順序も含めて一致しません: old={old_parents}, new={new_parents}")
+    if len(old_parents) > 1 and expected_tree is None:
+        raise ValueError("マージcommitのamendには、事前に記録したツリーのOIDを--expected-treeへ指定してください")
+    if expected_tree is not None:
+        tree = _git(work_dir, "rev-parse", "--verify", f"{new_head}^{{tree}}").strip()
+        if expected_tree != tree:
+            raise ValueError(f"amend後のツリーが--expected-treeと一致しません: expected={expected_tree}, actual={tree}")
+    return {old_head: new_head}
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=_HELP_DESCRIPTION)
     parser.add_argument("--operation", choices=("rebase", "autosquash", "amend"), required=True, help="検収する履歴操作")
     parser.add_argument(
         "--work-dir", type=pathlib.Path, metavar="DIR", required=True, help="Git比較を実行するworktreeの絶対パス"
@@ -473,6 +488,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument(f"--{endpoint}", required=True, help="baseを除くheadまでの系列の端点commit")
     parser.add_argument(
         "--output", type=pathlib.Path, metavar="PATH", required=True, help="検収済みの完全OID対応を保存するJSONの絶対パス"
+    )
+    parser.add_argument(
+        "--expected-tree", metavar="OID", help="amend前のgit write-treeが返した完全OID。マージcommitのamendには必須"
     )
     parser.add_argument(
         "--resolved-conflict",
@@ -503,35 +521,38 @@ def main(argv: list[str] | None = None) -> int:
             _git(args.work_dir, "rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}").strip()
             for value in (args.old_base, args.old_head, args.new_base, args.new_head)
         )
-        old = _series(args.work_dir, old_base, old_head)
-        new = _series(args.work_dir, new_base, new_head, allow_empty=args.operation == "rebase")
         if args.resolved_conflict and args.operation != "rebase":
             raise ValueError("--resolved-conflictは--operation rebaseだけで指定できます")
         if args.exclude_path and args.operation != "rebase":
             raise ValueError("--exclude-pathは--operation rebaseだけで指定できます")
-        if args.operation == "rebase":
-            conflicts = {
-                _git(args.work_dir, "rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}").strip()
-                for value in args.resolved_conflict or []
-            }
-            exclusions = _exclusions(args.work_dir, old, args.exclude_path or [])
-            upstream, rewritten = _upstream_mapping(
-                args.work_dir, old, new, old_base, new_base, conflicts | set(exclusions), conflicts, set(exclusions)
-            )
-            mapping = _rebase(
-                args.work_dir,
-                [oid for oid in old if oid not in upstream],
-                new,
-                conflicts - set(rewritten),
-                exclusions,
-                added_paths,
-                removed_paths,
-            )
-            mapping.update(upstream)
-        elif args.operation == "autosquash":
-            mapping = _autosquash(args.work_dir, old, new)
+        if args.expected_tree is not None and args.operation != "amend":
+            raise ValueError("--expected-treeは--operation amendだけで指定できます")
+        if args.operation == "amend":
+            mapping = _amend(args.work_dir, old_base, old_head, new_base, new_head, args.expected_tree)
         else:
-            mapping = _amend(old_base, new_base, old, new)
+            old = _series(args.work_dir, old_base, old_head)
+            new = _series(args.work_dir, new_base, new_head, allow_empty=args.operation == "rebase")
+            if args.operation == "rebase":
+                conflicts = {
+                    _git(args.work_dir, "rev-parse", "--verify", "--end-of-options", f"{value}^{{commit}}").strip()
+                    for value in args.resolved_conflict or []
+                }
+                exclusions = _exclusions(args.work_dir, old, args.exclude_path or [])
+                upstream, rewritten = _upstream_mapping(
+                    args.work_dir, old, new, old_base, new_base, conflicts | set(exclusions), conflicts, set(exclusions)
+                )
+                mapping = _rebase(
+                    args.work_dir,
+                    [oid for oid in old if oid not in upstream],
+                    new,
+                    conflicts - set(rewritten),
+                    exclusions,
+                    added_paths,
+                    removed_paths,
+                )
+                mapping.update(upstream)
+            else:
+                mapping = _autosquash(args.work_dir, old, new)
         atomic_write(args.output, json.dumps(mapping, ensure_ascii=False, indent=2) + "\n")
     except (OSError, UnicodeError, ValueError, subprocess.TimeoutExpired) as error:
         outcome.report_failure(str(error), next_action=_AMEND_ACTION if args.operation == "amend" else _ACTION)

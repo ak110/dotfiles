@@ -115,3 +115,38 @@ def test_missing_plugins_succeeds(plugin_root: Path, empty: bool) -> None:
     outcome = apply_dotfiles_plugins.run()
     assert outcome.failure is None
     assert not outcome.changed
+
+
+@pytest.mark.parametrize("transient", [False, True])
+def test_retries_only_uv_dependency_download(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, transient: bool) -> None:
+    plugin = tmp_path / "plugins" / "local"
+    plugin.mkdir(parents=True)
+    (plugin / "post_apply.py").touch()
+    monkeypatch.setattr(common, "find_dotfiles_root", lambda: tmp_path)
+    monkeypatch.setattr(common, "resolve_uv_path", lambda: Path("uv"))
+    monkeypatch.setattr(shutil, "which", lambda _command: "chezmoi")
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+    timeouts: list[float] = []
+
+    def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        timeouts.append(kwargs["timeout"])
+        if len(timeouts) > 1:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        diagnostic = (
+            "error: Request failed after 3 retries\n"
+            "  cause: Failed to fetch: http://127.0.0.1:1/simple/pkg/\n"
+            "  cause: Connection reset by peer\n"
+            if transient
+            else "Traceback (most recent call last):\nConnectionResetError: Connection reset by peer\n"
+        )
+        return subprocess.CompletedProcess(cmd, 2, "", diagnostic)
+
+    monkeypatch.setattr(common, "run_subprocess", run)
+    result = apply_dotfiles_plugins.run()
+    assert len(timeouts) == (2 if transient else 1)
+    assert result.changed is transient
+    if transient:
+        assert 0 < timeouts[1] < timeouts[0] <= 180
+        assert result.failure is None
+    else:
+        assert result.failure is not None and "ConnectionResetError" in result.failure

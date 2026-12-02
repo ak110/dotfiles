@@ -81,6 +81,22 @@
    組み込みの回復では、未追跡の変更に加えて、Gitの無視対象でも回収可能と確認できないファイルがあれば、対象パスを示して保持する。
    回復を終えた登録は固定の作成先の所有・回収の判定から外れ、残ったbranchとHEADは`atk lane delete --list`の出力で確かめられる。
 
+### lc・gvのLinuxレーンを準備する
+
+統括は、既存の開発用Gitフックを変えずに検査を始められるよう、必要な依存の導入と実在確認だけを`--commands-file`の`prepare`で実行する。
+両方とも専用worktreeで`mise trust`を行い、`mise exec -- pnpm install --frozen-lockfile`で追跡済みのlockfileから依存を入れる。
+レーンから`mise run setup-linux`や`prek install`を呼ばない。
+
+- lc: OS側の.NET実行用ライブラリを前提とし、`mise install`をpnpmの導入より先に行う。
+  `mise exec -- dotnet --list-sdks`と`mise exec -- pnpm exec markdownlint-cli2 --version`が成功し、対象SDKとworktreeのNode依存を使えることを確かめる。
+- gv: ホストにclang・lld・llvm、対象RustツールチェーンとWindows用ターゲット、cargo-xwinがあることを確かめる。
+  同じホストで検証済みの`.mise.local.toml`のクロスビルド設定をレーンへ渡し、絶対パスのcargo runnerをレーン自身の`scripts/cargo_runner_linux.sh`へ付け替えてから`mise trust`する。
+  共有のツール・SDKと設定が指すディレクトリ、およびpnpmの依存が実在することを確かめる。
+  前提が無ければ不足項目を返し、レーン準備から`sudo apt-get`などのホスト側の導入を起動しない。
+
+新規作成した`.mise.local.toml`と`node_modules`を回収する場合は`prepare_outputs`へ宣言する。
+初回検査を始められることと既存フックが変わっていないことを、`ready`とは別に確認する。
+
 ## レーンworktreeの扱い
 
 1. 統合・最終化の検収と消費の工程を終えたレーンは、実行全体の終了を待たずに、メインが`atk lane delete --lane <レーン識別子>`でそのレーンだけを回収する。

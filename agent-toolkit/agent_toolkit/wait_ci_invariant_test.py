@@ -81,7 +81,7 @@ def _parse_documented_example(example: str, tmp_path: pathlib.Path) -> argparse.
         mock.patch.object(wait_ci, "_wait_from_record", stop_after_checks),
         mock.patch.object(wait_ci, "_matches_local_push_target", return_value=True),
         mock.patch.object(wait_ci, "_resolve_sha", lambda *_args: "a" * 40),
-        mock.patch.object(wait_ci, "_default_run_list_fn", stop_after_checks),
+        mock.patch.object(wait_ci, "_waiting_run_list_fn", stop_after_checks),
         pytest.raises(_ParsedExample),
     ):
         wait_ci.main(tokens)

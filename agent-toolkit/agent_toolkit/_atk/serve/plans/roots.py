@@ -39,10 +39,6 @@ MARKDOWN_CACHE_MAX_ENTRIES = 128
 MARKDOWN_CACHE_MAX_BYTES = 16 * 1024 * 1024
 
 
-# SSH接続時に共通付与するオプション。
-# `BatchMode=yes`で鍵認証失敗時にパスワードプロンプトでハングしないようにする。
-SSH_BASE_OPTIONS = ("-o", "BatchMode=yes")
-
 SSH_TIMEOUT_SEC = 30.0
 
 STDERR_EXCERPT_MAX_CHARS = _atk_serve_remote.STDERR_EXCERPT_MAX_CHARS
@@ -50,15 +46,6 @@ STDERR_EXCERPT_MAX_CHARS = _atk_serve_remote.STDERR_EXCERPT_MAX_CHARS
 RPC_REQUEST_TIMEOUT_SEC = 30.0
 # SSHによる代替の検索を同時に実行する上限（全ホスト合計）。
 DEFAULT_REMOTE_SEARCH_LIMIT = 4
-
-SSH_WATCH_OPTIONS = (
-    "-o",
-    "ConnectTimeout=5",
-    "-o",
-    "ServerAliveInterval=10",
-    "-o",
-    "ServerAliveCountMax=3",
-)
 
 REMOTE_BACKOFF_INITIAL_SEC = 1.0
 REMOTE_BACKOFF_MAX_SEC = 30.0

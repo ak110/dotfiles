@@ -73,6 +73,15 @@ JobRecord = dict[str, Any]
 RunListFn = Callable[[str], list[RunRecord]]
 
 
+@dataclasses.dataclass(frozen=True)
+class RunDiscovery:
+    runs: list[RunRecord]
+    issues: tuple[str, ...] = ()
+
+
+WaitRunListFn = Callable[[str], list[RunRecord] | RunDiscovery]
+
+
 JobListFn = Callable[[RunRecord], list[JobRecord]]
 
 

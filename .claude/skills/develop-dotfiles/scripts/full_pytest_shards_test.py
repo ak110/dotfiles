@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import secrets
 from pathlib import Path
 
 import pytest
@@ -99,14 +100,15 @@ def test_fingerprint_changes_with_uncommitted_and_untracked_content(tmp_path) ->
     init_repository(tmp_path)
     (tmp_path / "case_test.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
     commit_all(tmp_path, "init")
-    base = subject.fingerprint(tmp_path, 2, [], [])
-    assert subject.fingerprint(tmp_path, 2, [], []) == base
-    assert subject.fingerprint(tmp_path, 3, [], []) != base
+    conditions = subject.record_conditions("fixture", 2, [], [])
+    base = subject.fingerprint(tmp_path, conditions)
+    assert subject.fingerprint(tmp_path, conditions) == base
+    assert subject.fingerprint(tmp_path, {**conditions, "shards": 3}) != base
     (tmp_path / "new_test.py").write_text("def test_b():\n    pass\n", encoding="utf-8")
-    untracked = subject.fingerprint(tmp_path, 2, [], [])
+    untracked = subject.fingerprint(tmp_path, conditions)
     assert untracked != base
     (tmp_path / "case_test.py").write_text("def test_a():\n    assert False\n", encoding="utf-8")
-    assert subject.fingerprint(tmp_path, 2, [], []) not in {base, untracked}
+    assert subject.fingerprint(tmp_path, conditions) not in {base, untracked}
 
 
 def test_record_dir_inside_the_worktree_is_rejected(tmp_path) -> None:
@@ -121,7 +123,40 @@ def test_recorded_report_uses_the_conditions_of_the_last_run(monkeypatch, tmp_pa
     assert subject.main(["--record-dir", str(tmp_path), "--shards", "2"]) == 0
     report = subject.recorded_report(subject._ROOT, tmp_path)  # pylint: disable=protected-access
     assert report["status"] == "passed"
-    assert report["conditions"] == {"head": "head-1", "shards": 2, "pytest_args": ["--maxfail=10"], "targets": []}
+    assert report["conditions"] == subject.record_conditions("head-1", 2, ["--maxfail=10"], [])
     assert report["collected"] == ["a", "b"]
     monkeypatch.setattr(subject, "_head", lambda _root: "head-2")
     assert subject.recorded_report(subject._ROOT, tmp_path)["status"] == "incomplete"  # pylint: disable=protected-access
+
+
+def test_shard_records_keep_only_fingerprints(monkeypatch, tmp_path, capsys) -> None:
+    marker = secrets.token_hex()
+    root = subject._ROOT  # pylint: disable=protected-access
+    conditions = subject.record_conditions("fixture", 2, ["-k", marker], [])
+    assert conditions["integration_compatible"] is False
+    monkeypatch.setattr(subject, "_head", lambda _root: "fixture")
+    monkeypatch.setattr(subject, "fingerprint", lambda *_args: "same")
+    calls: list[str] = []
+    monkeypatch.setattr(subject, "run_unit", _fake_run(calls))
+    assert subject.main(["--record-dir", str(tmp_path), "--shards", "2", f"--pytest-args=-k {marker}"]) == 0
+    saved = tmp_path / "conditions.json"
+    if marker in saved.read_text(encoding="utf-8") or marker in capsys.readouterr().out:
+        pytest.fail("追加引数が自前の実行記録にある", pytrace=False)
+    assert subject.recorded_report(root, tmp_path)["status"] == "passed"
+    saved.write_text(json.dumps({**conditions, "pytest_args": ["-k", marker]}), encoding="utf-8")
+    assert subject.recorded_report(root, tmp_path)["status"] == "incomplete"
+
+
+def test_run_unit_does_not_copy_full_invocation(monkeypatch, tmp_path) -> None:
+    marker = secrets.token_hex()
+
+    def child(command, **_kwargs):
+        if not any(marker in argument for argument in command):
+            pytest.fail("追加引数が実行する子に届かなかった", pytrace=False)
+        return 0
+
+    monkeypatch.setattr(subject.subprocess, "call", child)
+    directory = tmp_path / "unit"
+    result = subject.run_unit(tmp_path, directory, "collection", 2, ["-k", marker], [], "digest")
+    if marker in (directory / "result.json").read_text(encoding="utf-8") or "argv" in result:
+        pytest.fail("分割単位の実行記録が引数を転記した", pytrace=False)

@@ -296,3 +296,48 @@ class TestNextActionOnNonZeroExit:
         next_action = _next_action(capsys.readouterr().err)
         assert "`--write-baseline`" in next_action
         assert "`--wait-sha`" in next_action
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_wait_does_not_report_success_or_unregistered_for_incomplete_discovery(
+    partial: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_toolkit._atk.wait_ci_records import RunDiscovery
+
+    monitored = []
+
+    def jobs(run):
+        monitored.append(run["databaseId"])
+        return [_job()]
+
+    result = _run_wait(
+        lambda _sha: RunDiscovery([_run()] if partial else [], ("check suite 30: 未照合の候補あり",)),
+        registration_grace=0,
+        job_list_fn=jobs,
+    )
+    assert result == wait_ci.EXIT_GH_ERROR
+    assert monitored == ([1] if partial else [])
+    output = capsys.readouterr()
+    assert "未照合の候補あり" in output.out + output.err
+    assert "run未登録" not in output.out + output.err
+
+
+def test_wait_monitors_supplemental_runs_again_during_completion() -> None:
+    from agent_toolkit._atk.wait_ci_records import RunDiscovery
+
+    calls = 0
+    monitored = []
+
+    def discover(_sha):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return RunDiscovery([_run(db_id=2)])
+        return RunDiscovery([_run(db_id=2), _run(db_id=3)])
+
+    def jobs(run):
+        monitored.append(run["databaseId"])
+        return [_job()]
+
+    assert _run_wait(discover, registration_grace=0, job_list_fn=jobs, baseline_ids=frozenset({1})) == wait_ci.EXIT_SUCCESS
+    assert monitored == [2, 2, 3]

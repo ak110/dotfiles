@@ -651,20 +651,20 @@ def _uninstall_deprecated(name: str, raw_data: object) -> bool:
     return False
 
 
-def _cache_operation_lock(name: str):
+def _plugin_cache_parent(name: str) -> Path:
     if not name or name in {".", ".."} or "/" in name or "\\" in name:
         raise ValueError("plugin名が不正")
-    directory = claude_common.INSTALLED_PLUGINS_PATH.parent / "cache" / claude_common.MARKETPLACE_NAME / name
-    return claude_plugin_references.cache_lock(directory)
+    return (claude_common.INSTALLED_PLUGINS_PATH.parent / "cache" / claude_common.MARKETPLACE_NAME / name).resolve()
 
 
-def _is_managed_cache(directory: Path) -> bool:
-    root = claude_common.INSTALLED_PLUGINS_PATH.parent / "cache"
-    return directory.resolve().is_relative_to(root.resolve())
+def _in_plugin_cache(directory: Path, plugin_dir: Path) -> bool:
+    root = (claude_common.INSTALLED_PLUGINS_PATH.parent / "cache").resolve()
+    return root in plugin_dir.parents and directory.parent.resolve() == plugin_dir and directory.resolve().parent == plugin_dir
 
 
 def _install_plugin(name: str) -> bool:
-    with _cache_operation_lock(name):
+    plugin_dir = _plugin_cache_parent(name)
+    with claude_plugin_references.cache_lock(plugin_dir):
         result = claude_common.run_claude(
             ["plugin", "install", f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user", "-y"],
             timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
@@ -681,14 +681,15 @@ def _install_plugin(name: str) -> bool:
             )
             return False
         current = _plugin_cache_directory(name)
-        if current is not None and _is_managed_cache(current):
+        if current is not None and _in_plugin_cache(current, plugin_dir):
             claude_plugin_references.mark_current(current)
         logger.info(log_format.format_status(name, "インストールしました"))
         return True
 
 
 def _update_plugin(name: str) -> bool:
-    with _cache_operation_lock(name):
+    plugin_dir = _plugin_cache_parent(name)
+    with claude_plugin_references.cache_lock(plugin_dir):
         result = claude_common.run_claude(
             ["plugin", "update", f"{name}@{claude_common.MARKETPLACE_NAME}", "--scope=user"],
             timeout=claude_common.PLUGIN_OPERATION_TIMEOUT,
@@ -705,7 +706,7 @@ def _update_plugin(name: str) -> bool:
             )
             return False
         current = _plugin_cache_directory(name)
-        if current is not None and _is_managed_cache(current):
+        if current is not None and _in_plugin_cache(current, plugin_dir):
             claude_plugin_references.mark_current(current)
         logger.info(log_format.format_status(name, "更新しました"))
         return True
@@ -741,7 +742,7 @@ def _missing_plugin_cache_files(name: str, cache_dir: Path) -> list[str]:
 
 
 def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired", "deferred"]:
-    """導入先の実体が揃っていることを確認し、欠落を 1 回だけ修復する。
+    """導入先の実体が揃っていることを確認し、欠落を 1 回だけ修復する。 pyfltr: allow-comment
 
     修復した場合は`repaired`、稼働中の参照を守るため修復を延期した場合は`deferred`、それ以外は`unchanged`を返す。
 
@@ -750,7 +751,7 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
     必須ファイルを欠いたまま後続の工程が共有環境の起動に必要なファイルを確認できないと、
     そのディレクトリがプロジェクトとして解決されず `ModuleNotFoundError` で終わる。
 
-    導入先を解決できない場合と、導入先が plugin cache の外にある場合は、検査できなかったことと
+    導入先を解決できない場合と、導入先が確保した plugin cache の直下にない場合は、検査できなかったことと
     探索先を警告して`unchanged`を返す。導入そのものの欠落は `_verify_target_plugins` が扱うため、
     本関数では新しい失敗経路を増やさない。
 
@@ -758,7 +759,8 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
     このため導入先を参照するプロセスか稼働中のClaude Codeセッション（起動時刻を問わない）があれば、
     `claude_plugin_references`の判定に従って削除せず延期し、参照の終了後の`update-dotfiles`で修復する。
     """
-    with _cache_operation_lock(name):
+    plugin_dir = _plugin_cache_parent(name)
+    with claude_plugin_references.cache_lock(plugin_dir):
         cache_dir = _plugin_cache_directory(name)
         if cache_dir is None:
             source = log_format.home_short(claude_common.INSTALLED_PLUGINS_PATH)
@@ -770,12 +772,11 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
                 ),
             )
             return "unchanged"
-        if not _is_managed_cache(cache_dir):
-            short = log_format.home_short(cache_dir)
+        if not _in_plugin_cache(cache_dir, plugin_dir):
             logger.info(
                 log_format.format_status(
                     name,
-                    f"plugin cache の外にある導入先のため検査を省略: {short}。配置を保持したため対応不要（処理は継続した）",
+                    f"確保した plugin cache の直下にない導入先のため検査を省略: {log_format.home_short(cache_dir)}。",
                 ),
             )
             return "unchanged"
@@ -817,6 +818,16 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
             message = f"plugin cache の修復インストールに失敗しました: {log_format.home_short(cache_dir)}"
             raise RuntimeError(f"{name}: {message}")
         repaired_dir = _plugin_cache_directory(name) or cache_dir
+        if not _in_plugin_cache(repaired_dir, plugin_dir):
+            logger.warning(
+                log_format.format_status(
+                    name,
+                    "再インストール後の導入先が確保した plugin cache の直下にないため検査を延期: "
+                    f"{log_format.home_short(repaired_dir)}。"
+                    "`claude plugin list --json`でこのpluginの導入状態を確認して`update-dotfiles`を再実行する",
+                ),
+            )
+            return "deferred"
         missing = _missing_plugin_cache_files(name, repaired_dir)
         if missing:
             command = f"claude plugin install {name}@{claude_common.MARKETPLACE_NAME} --scope=user -y"
@@ -830,15 +841,14 @@ def _ensure_plugin_cache_complete(name: str) -> Literal["unchanged", "repaired",
 
 
 def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
-    """導入先の版ディレクトリから、主作業ツリー由来の開発用生成物を削除する。
+    """導入先の版ディレクトリから、主作業ツリー由来の開発用生成物を削除する。 pyfltr: allow-comment
 
     戻り値は（1件以上削除したか、削除に失敗した件数、参照中のため保持したか）。
-    削除はplugin cacheの内側にある導入先の直下で、symlinkでないディレクトリに限る。
-    導入先を解決できない場合とcacheの外の場合は`_ensure_plugin_cache_complete`が報告するため、ここでは何もしない。
+    削除は対象pluginのcacheに属する版の直下で、symlinkでないディレクトリに限る。
+    導入先を確認できない場合は`_ensure_plugin_cache_complete`が報告するため、ここでは何もしない。
     """
-    cache_root = claude_common.INSTALLED_PLUGINS_PATH.parent / "cache"
     cache_dir = _plugin_cache_directory(name)
-    if cache_dir is None or not cache_dir.is_relative_to(cache_root):
+    if cache_dir is None or not _in_plugin_cache(cache_dir, _plugin_cache_parent(name)):
         return False, 0, False
     targets = [
         cache_dir / artifact

@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 
 import pytest
 import quart
@@ -48,7 +49,7 @@ def test_known_items_survive_state_changes_removal_and_restart(tmp_path, monkeyp
     push.update_subscription(ENDPOINT, {"endpoint": ENDPOINT})
     sent = []
 
-    def send(_subscription, payload, _key_path):
+    def send(_subscription, payload, _key_path, _timeout):
         sent.append(json.loads(payload)["url"])
         return 201
 
@@ -74,7 +75,7 @@ def test_only_expired_subscriptions_are_deleted_and_processing_continues(tmp_pat
         push.update_subscription(endpoint, {"endpoint": endpoint})
     sent = []
 
-    def send(subscription, _payload, _key_path):
+    def send(subscription, _payload, _key_path, _timeout):
         endpoint = subscription["endpoint"]
         sent.append(endpoint)
         status = outcomes[endpoints.index(endpoint)]
@@ -83,11 +84,48 @@ def test_only_expired_subscriptions_are_deleted_and_processing_continues(tmp_pat
         return status
 
     monkeypatch.setattr(web_push, "_send", send)
+    _fast_retry(monkeypatch)
     push.scan([])
     push.scan([{**UWI, "filename": "new.md"}])
-    assert sent == endpoints
+    assert sent == [*endpoints[:2], *([endpoints[2]] * 3), *([endpoints[3]] * 3), *endpoints[4:]]
     assert list(push._subscriptions()) == endpoints[2:]
-    assert len(caplog.records) == 3
+    assert sum(record.levelno == logging.WARNING for record in caplog.records) == 5
+    assert ENDPOINT not in caplog.text
+
+
+def _fast_retry(monkeypatch):
+    retry = web_push.network_retry.retry_call
+    monkeypatch.setattr(
+        web_push.network_retry, "retry_call", lambda function, **kwargs: retry(function, initial_delay=0.01, **kwargs)
+    )
+
+
+def test_temporary_failure_retries_and_failed_recipient_remains_pending_after_restart(tmp_path, monkeypatch, caplog):
+    _fast_retry(monkeypatch)
+    push = web_push.WebPush(tmp_path)
+    first, second = f"{ENDPOINT}/1", f"{ENDPOINT}/2"
+    for endpoint in (first, second):
+        push.update_subscription(endpoint, {"endpoint": endpoint})
+    outcomes = {first: iter([503, 201]), second: iter([500, 500, 500, 201])}
+    calls = []
+
+    def send(subscription, _payload, _key_path, remaining):
+        endpoint = subscription["endpoint"]
+        calls.append(endpoint)
+        assert 0 < remaining <= 5
+        return next(outcomes[endpoint])
+
+    monkeypatch.setattr(web_push, "_send", send)
+    push.scan([])
+    entries = [{**UWI, "filename": "new.md"}]
+    push.scan(entries)
+    first_state = json.loads(push.known_path.read_text(encoding="utf-8"))
+    assert first_state["known"] == [] and len(first_state["pending"]["new.md"]) == 1
+    restarted = web_push.WebPush(tmp_path)
+    restarted.scan(entries)
+    restarted.scan(entries)
+    assert calls == [first, first, second, second, second, second]
+    assert json.loads(push.known_path.read_text(encoding="utf-8")) == {"known": ["new.md"], "pending": {}}
     assert ENDPOINT not in caplog.text
 
 

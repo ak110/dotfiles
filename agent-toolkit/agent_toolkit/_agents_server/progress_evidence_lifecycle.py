@@ -455,10 +455,9 @@ def stalled_lanes(
 def reflection(
     scope: RepositorySnapshot, text: str, now: float, ancestry: Callable[[pathlib.Path, str, str], Publication]
 ) -> Reflection:
-    from agent_toolkit._atk.wi import headings  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi.constants import OBSERVATION_RESUME_HEADING  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import observation_record  # pylint: disable=import-outside-toplevel
 
-    lines = headings.last_h2_section_lines(text, OBSERVATION_RESUME_HEADING) or ()
+    lines = observation_record.latest_lines(text) or ()
     waiting = evidence_field(lines, "観測待機")
     wait_until = checked(partial(read_timestamp, evidence_field(lines, "観測できる最も早い時刻"), now, future=True), None)
     if wait_until is not None and wait_until > now:
