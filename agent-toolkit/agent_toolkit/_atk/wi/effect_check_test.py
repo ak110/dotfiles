@@ -672,6 +672,7 @@ def test_public_effect_check_defaults_worktree_to_cwd_and_checked_on_to_today(
 ) -> None:
     notes, worktree, path = effect_repository
     monkeypatch.chdir(worktree)
+    before = datetime.date.today()
     with pytest.raises(SystemExit) as finished:
         atk.main(
             [
@@ -687,5 +688,7 @@ def test_public_effect_check_defaults_worktree_to_cwd_and_checked_on_to_today(
             ],
             home=notes.parent,
         )
+    after = datetime.date.today()
     assert finished.value.code == 0
-    assert f'"checked_on": "{datetime.date.today().isoformat()}"' in path.read_text(encoding="utf-8")
+    saved = path.read_text(encoding="utf-8")
+    assert any(f'"checked_on": "{day.isoformat()}"' in saved for day in (before, after))

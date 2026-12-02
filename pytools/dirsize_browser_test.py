@@ -62,6 +62,11 @@ def test_cli_html_candidate_selection_download_and_search(
         page.goto((output / "report.html").as_uri())
         expect = playwright.sync_api.expect
         expect(page.get_by_role("heading", name="容量レポート", exact=True)).to_be_visible()
+        tile_style = page.locator(".tile").first
+        expect(tile_style).to_have_css("font-size", "14px")
+        page.locator("html").evaluate("(root) => { root.style.fontSize = '32px'; }")
+        expect(tile_style).to_have_css("font-size", "28px")
+        page.locator("html").evaluate("(root) => { root.style.removeProperty('font-size'); }")
         areas = page.locator(".tile").evaluate_all(
             "tiles => tiles.map(t => ({title:t.title, area:parseFloat(t.style.width)*parseFloat(t.style.height)}))"
         )
