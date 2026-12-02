@@ -338,10 +338,23 @@ def _run_model(
         model_args = tuple(option for option in model_args if not option.startswith("--model="))
     if command_name == "claude" and _claude_conversation(argv):
         try:
-            model_args, argv = _claude_conversation_arguments(model_args, argv, full=full)
+            model_args, argv, settings_file = _claude_conversation_arguments(model_args, argv, full=full)
         except (OSError, ValueError) as error:
-            print(f"--settingsの値を読めません: {error}", file=sys.stderr)
+            print(f"--settingsを準備できません: {type(error).__name__}", file=sys.stderr)
             return 2
+        if settings_file is not None:
+            with settings_file:
+                command = [command_bin, *model_args, *argv]
+                try:
+                    if wrapper in {"opus", "sonnet", "fable"} and _can_retain_claude_output(argv, isatty):
+                        return _run_completion_launcher(command, wrapper, home, os_name)
+                    if os_name == "nt" and run is not _run_command:
+                        return run(command)
+                    status = _wait_for_claude(command, dict(os.environ))
+                except FileNotFoundError:
+                    print(f"{command_name}コマンドが見つかりません。", file=sys.stderr)
+                    return 127
+                return status if os_name == "nt" or status >= 0 else 128 - status
     if family is not None:
         try:
             model_args = _codex_model_args(command_bin, family, argv)
@@ -657,13 +670,13 @@ def _settings_value(value: str) -> dict[str, object]:
     text = value if value.lstrip().startswith("{") else pathlib.Path(value).read_text(encoding="utf-8")
     settings = json.loads(text)
     if not isinstance(settings, dict):
-        raise ValueError(f"JSONのオブジェクトではない: {value}")
+        raise ValueError("設定がJSONのオブジェクトではない")
     return settings
 
 
 def _claude_conversation_arguments(
     model_args: tuple[str, ...], argv: list[str], *, full: bool
-) -> tuple[tuple[str, ...], list[str]]:
+) -> tuple[tuple[str, ...], list[str], claude_connection.SettingsFile | None]:
     """会話を始める起動の引数へ、起動単位の設定を1つの`--settings`にまとめて加える。
 
     Claude Codeはユーザー設定の`env`をプロセスの環境変数より優先するため、`claude_code_mode`の値は
@@ -679,6 +692,7 @@ def _claude_conversation_arguments(
         else:
             result.append(option)
     remaining: list[str] = []
+    user_settings = False
     index = 0
     while index < len(argv):
         token = argv[index]
@@ -687,8 +701,10 @@ def _claude_conversation_arguments(
             remaining.extend(argv[index - 1 :])
             break
         if token.startswith("--settings="):
+            user_settings = True
             settings.update(_settings_value(token.partition("=")[2]))
         elif token == "--settings":
+            user_settings = True
             if index == len(argv):
                 raise ValueError("--settingsに値が無い")
             settings.update(_settings_value(argv[index]))
@@ -698,8 +714,14 @@ def _claude_conversation_arguments(
             if token in _CLAUDE_VALUE_OPTIONS | {"--model"} and index < len(argv) and not argv[index].startswith("-"):
                 remaining.append(argv[index])
                 index += 1
-    merged = claude_connection.merge_settings(json.dumps(settings), claude_code_mode.settings_env(), None, isolate_auth=False)
-    return (*result, f"--settings={merged}", *(() if full else ("--no-chrome",))), remaining
+    merged = claude_connection.merge_settings(
+        json.dumps(settings), claude_code_mode.settings_env(), None, force_file=user_settings, isolate_auth=False
+    )
+    return (
+        (*result, f"--settings={merged}", *(() if full else ("--no-chrome",))),
+        remaining,
+        merged if isinstance(merged, claude_connection.SettingsFile) else None,
+    )
 
 
 def _codex_model_args(binary: str, family: str, argv: list[str]) -> tuple[str, ...]:

@@ -79,10 +79,10 @@ def _reclaim_targets(targets: list[typing.Any]) -> list[typing.Any]:
 
 
 def stop_process_tree(process: subprocess.Popen[typing.Any], *, stdin_grace_seconds: float = 0) -> list[str]:
-    """所有する子と停止前に列挙した子孫を回収し、残存のPIDとコマンドを返す。
+    """所有する子と停止前に列挙した子孫を回収し、残存のPIDと名前を返す。
 
     stdin_grace_secondsを指定した呼出元は、標準入力のEOFによる正常終了を先に待つ。
-    その場合もEOFより前に子孫を列挙し、子の終了後に残る子孫まで回収する。
+    その場合もEOFより前に子孫を列挙し、子の終了後に残る子孫まで回収する。pyfltr: allow-comment
     """
     return stop_owned_process(process, stdin_grace_seconds=stdin_grace_seconds)[0]
 
@@ -99,7 +99,7 @@ def stop_owned_process(
     descriptions: dict[int, str] = {}
     for target in targets:
         with contextlib.suppress(psutil.Error, OSError):
-            descriptions[target.pid] = f"{target.pid}: {' '.join(target.cmdline())}"
+            descriptions[target.pid] = f"{target.pid}: {target.name()}"
     if stdin_grace_seconds:
         if process.stdin is not None:
             with contextlib.suppress(OSError):
@@ -112,7 +112,7 @@ def stop_owned_process(
     owned = [target for target in alive if target.pid != process.pid]
     residual = [descriptions.get(target.pid, str(target.pid)) for target in owned]
     if process.poll() is None:
-        residual.append(descriptions.get(process.pid, f"{process.pid}: {process.args!r}"))
+        residual.append(descriptions.get(process.pid, f"{process.pid}: 実行ファイル名を取得できない"))
         owned.extend(target for target in alive if target.pid == process.pid)
     return residual, owned
 

@@ -6,6 +6,7 @@ import errno
 import json
 import os
 import pathlib
+import secrets
 import subprocess
 import sys
 import time
@@ -27,7 +28,8 @@ def test_slot_wait_records_processes_once_after_delay(
     """待機pollを通し、閾値前の無出力と、保持者記録・実親列の一度だけの保存を確認する。"""
     clock = types.SimpleNamespace(value=0.0)
     monkeypatch.setattr(resource_diagnostics, "time", types.SimpleNamespace(monotonic=lambda: clock.value))
-    owner = execution_slot.SlotOwner(os.getpid(), 1.0, "test", "test", "git commit")
+    marker = secrets.token_hex()
+    owner = execution_slot.SlotOwner(os.getpid(), 1.0, "test", "test", marker)
     monkeypatch.setattr(execution_slot, "read_owners", lambda: [owner])
     monkeypatch.setattr(resource_diagnostics.managed_temp, "create_managed_temp", lambda _prefix: tmp_path)
     probe = resource_diagnostics.slot_wait_probe(delay=10)
@@ -37,7 +39,10 @@ def test_slot_wait_records_processes_once_after_delay(
     clock.value = 10
     assert probe() is False
     assert str(tmp_path / "diagnostic.json") in capsys.readouterr().err
-    record = json.loads((tmp_path / "diagnostic.json").read_text(encoding="utf-8"))
+    raw = (tmp_path / "diagnostic.json").read_text(encoding="utf-8")
+    if marker in raw:
+        pytest.fail("保持者の任意ラベルが診断に含まれる", pytrace=False)
+    record = json.loads(raw)
     assert record["event"] == "execution_slot_wait"
     assert record["owners"][0]["create_time"] == 1.0
     observed = record["owners"][0]["observed"]
@@ -46,14 +51,15 @@ def test_slot_wait_records_processes_once_after_delay(
     assert ancestry[0]["pid"] == os.getpid()
     assert ancestry[0]["ppid"] == os.getppid()
     assert ancestry[1]["pid"] == os.getppid()
-    assert ancestry[0]["cmdline"] and ancestry[0]["create_time"] > 0
+    assert ancestry[0]["name"] and "cmdline" not in ancestry[0] and ancestry[0]["create_time"] > 0
     clock.value = 20
     assert probe() is False
     assert not capsys.readouterr().err
 
 
-def test_slot_owner_read_failure_is_preserved(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """実APIが吸収するファイル読取失敗を、保持者不在と区別してディスクへ残す。"""
+def test_slot_wait_records_owner_file_metadata_without_copying_contents(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
     directory = tmp_path / "locks"
     directory.mkdir()
     owner_file = directory / "execution.owner.json"
@@ -72,7 +78,7 @@ def test_slot_owner_read_failure_is_preserved(monkeypatch: pytest.MonkeyPatch, t
     assert probe() is False
     record = json.loads((tmp_path / "diagnostic.json").read_text(encoding="utf-8"))
     assert not record["owners"]
-    assert record["owner_files"]["entries"] == [{"name": "execution.owner.json", "size": 2, "unavailable": "PermissionError"}]
+    assert record["owner_files"]["entries"] == [{"name": "execution.owner.json", "size": 2}]
 
 
 @pytest.mark.parametrize("save_fails", [False, True])

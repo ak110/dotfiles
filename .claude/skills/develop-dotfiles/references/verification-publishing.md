@@ -42,6 +42,11 @@
      同じ候補でコマンドを分けて検証した場合は、`uv run --frozen python -m agent_toolkit._atk.run_command -- pyfltr run --no-fix --output-format=jsonl <検証の引数>`の成功記録を引き継ぐ。
      候補全体を直接検証する場合は、同じ実行記録の入口の `--` の後に `uv run --frozen python scripts/pyfltr_precommit.py --verification-manages-slot --integration-cross-contracts <統合先の完全OID>` を渡す。
      この記録で横断検証の実行自体を省く場合は、基点と候補HEAD、作業ツリーの絶対パス、コマンド、実行条件、検証入力が同じ時だけ全体の成功を再利用する。
+     コマンドは`argv_digest`を比べる。
+     個別のpyfltr実行も`--integration-evidence`か`DOTFILES_INTEGRATION_EVIDENCE`へ渡す。
+     横断検証は個別記録の`pyfltr_run`で実行形式の適合と実行ファイルの一致を確かめる。
+     設定や試験範囲も確かめ、適合しない検証は実行し直す。
+     引数全文を持つ旧形式の記録は再利用しない。
      検証手順を直接実行する場合は、その`record_path`を`--integration-evidence`へ渡す。
      `atk lane integrate`から同じ記録を使う場合は、検証の開始前に作業ツリー外の固定の参照パスを決め、両方に`DOTFILES_INTEGRATION_EVIDENCE`を渡す（記録が複数ならOSのパス区切りを使う）。
      `PYFLTR_GLOBAL_CONFIG`は両方で同じ絶対パスの設定ファイルを指定し、実行後に変更しない。
@@ -141,7 +146,8 @@
    公開担当は、引き継ぎがその記録に対応し、実行ホストがeuryaleであることを確かめる。
    個別記録では、`git_head`が送る完全OID、`git_status`が空の配列、`execution_conditions`がnullでないことを確かめる。
    `execution_conditions`は実行前後のHEADが同じで作業ツリーが両方ともcleanだった場合だけ記録される。
-   `argv`がCIの登録と一致し、`child_exit_code`と`wrapper_exit_code`がともに0、時間切れ・シグナル・失敗が無ければ、同チェックを繰り返さない。
+   CIの登録と同じ引数列から`agent_toolkit._atk.run_command.argv_digest`で求めた値が記録の`argv_digest`と一致することを確かめる。
+   `child_exit_code`と`wrapper_exit_code`がともに0で、時間切れ・シグナル・失敗が無ければ、同チェックを繰り返さない。
    ホスト・実行前後の状態・成功のいずれかを立証できなければ、euryaleで公開する候補のcleanな作業ツリーに切り替え、次を実行する。
    `uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --no-project --script scripts/check_script_imports.py`
    証拠が無いか一致しなければ候補を送らず、同じ組で検証し、失敗は是正後の候補で確かめ直す。

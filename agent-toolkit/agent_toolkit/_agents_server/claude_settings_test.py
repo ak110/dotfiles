@@ -72,7 +72,7 @@ async def test_subscription_launch_drops_parent_api_auth(
         await backend.start("作業", str(tmp_path))
         options = seen[0]
         assert not options.env.get("ANTHROPIC_API_KEY") and not options.env.get("ANTHROPIC_AUTH_TOKEN")
-        settings = json.loads(options.settings)
+        settings = json.loads(pathlib.Path(options.settings).read_text(encoding="utf-8"))
         assert "ANTHROPIC_API_KEY" not in settings["env"] and "ANTHROPIC_AUTH_TOKEN" not in settings["env"]
         assert settings["env"]["CUSTOM"] == "kept"
         assert not settings["apiKeyHelper"]
@@ -112,7 +112,7 @@ async def test_explicit_subscription_orchestrator_without_api_file_isolates_sdk_
         assert session.claude_connection == "subscription"
         assert environments[0].get("CLAUDE_CODE_OAUTH_TOKEN") == "test-subscription"
         assert not environments[0].get("ANTHROPIC_API_KEY")
-        selected_settings = json.loads(seen[0].settings)
+        selected_settings = json.loads(pathlib.Path(seen[0].settings).read_text(encoding="utf-8"))
         assert not selected_settings["env"].get("ANTHROPIC_AUTH_TOKEN")
         assert not selected_settings["apiKeyHelper"]
 
@@ -188,7 +188,7 @@ async def test_unconfigured_start_and_cold_resume_preserve_parent_auth(
         effective = {**os.environ, **options.env}
         assert effective["ANTHROPIC_API_KEY"] == "parent-key"
         assert effective["CLAUDE_CODE_USE_BEDROCK"] == "1"
-        settings = json.loads(options.settings)
+        settings = json.loads(pathlib.Path(options.settings).read_text(encoding="utf-8"))
         assert settings["apiKeyHelper"] == "parent-helper"
         assert settings["env"]["ANTHROPIC_AUTH_TOKEN"] == "settings-token"
         return FakeClaudeClient(

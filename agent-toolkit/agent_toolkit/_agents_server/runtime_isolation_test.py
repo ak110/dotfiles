@@ -152,7 +152,7 @@ async def test_handoff_path_reaches_both_backends(tmp_path: pathlib.Path, monkey
     environments: list[dict[str, str]] = []
 
     def factory(options: Any) -> QueueClaudeClient:
-        settings = json.loads(options.settings)
+        settings = json.loads(pathlib.Path(options.settings).read_text(encoding="utf-8"))
         environments.append({**settings["env"], **options.env})
         return QueueClaudeClient(
             [[claude_agent_sdk.SystemMessage("init", {"session_id": "handoff"}), AssistantMessage("開始")]]

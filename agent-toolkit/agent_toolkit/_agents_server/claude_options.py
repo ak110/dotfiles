@@ -94,7 +94,7 @@ def _build_options(
     共有状態を所有するManagerから受け取ったrootを委譲先へ渡す。
     親の`--settings`層へ同じenvを合成し、ユーザー・project設定のenvより優先させる。
     親を取得・解析できない場合はenvだけのsettingsを使う。
-    親の設定がファイルの場合は内容をargvへ展開せず、起動ごとに作成した所有者だけが読めるファイルを渡す。
+    合成した設定は内容をargvへ展開せず、起動ごとに作成した所有者だけが読めるファイルを渡す。pyfltr: allow-comment
     軽量起動はSkillを明示除外し、基準の参照にはReadを使う。
 
     起動区分によらず権限モードをbypass系にしない。Claude Codeのセッション間メッセージの受信方針は、
@@ -186,7 +186,7 @@ def _build_options(
             _parent_settings(),
             env,
             root_session_id,
-            force_file=api_env_file is not None,
+            force_file=True,
             isolate_auth=isolate_auth,
             isolation_keys=connection_settings.isolation_keys(connection),
             cwd=cwd,
