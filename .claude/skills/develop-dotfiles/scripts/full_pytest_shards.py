@@ -28,17 +28,21 @@ _CONDITIONS = "conditions.json"
 
 
 def record_conditions(head: str, count: int, pytest_args: list[str], targets: list[str]) -> dict[str, object]:
+    pytest_options = None
     try:
-        compatible = verification_pyfltr.pytest_basetemp(pytest_args) is None
+        options = verification_pyfltr.pytest_options(pytest_args)
+        if options.basetemp is None:
+            pytest_options = {"known": True, **options._asdict()}
     except ValueError:
-        compatible = False
+        pass
     return {
         "schema": "pytest-shards-v2",
         "head": head,
         "shards": count,
         "pytest_args_digest": run_command.argv_digest(pytest_args),
         "targets_digest": run_command.argv_digest(targets),
-        "integration_compatible": compatible,
+        "integration_compatible": pytest_options is not None,
+        "pytest_options": pytest_options,
     }
 
 

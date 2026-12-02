@@ -1,6 +1,5 @@
 """予定の検証範囲と、保存済みの実行結果を検査する。pyfltr: allow-comment"""
 
-import datetime
 import importlib.util
 import json
 import os
@@ -13,6 +12,7 @@ import tomllib
 import typing
 from collections.abc import Iterable
 
+import pyfltr_precommit_archive_input as archive_input
 from agent_toolkit._atk import run_command, verification_pyfltr
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._git import command as git_command
@@ -23,7 +23,6 @@ from pytools._internal import pytest_verification_area
 from pytools._internal.common import format_cli_error, run_subprocess
 
 _QUERY_TIMEOUT_SECONDS = 60
-_EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 _SHARDS_SCRIPT = (
     pathlib.Path(__file__).resolve().parents[1]
     / ".claude"
@@ -63,11 +62,26 @@ def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.
                 latest = _latest_change_ns(root, excluded=docs)
                 if not isinstance(latest, int):
                     continue
+                shown = _query_json(pyfltr, root, ["show-run", run_id, "--output-format", "json"])
+                if isinstance(shown, str) or not isinstance(meta := shown.get("meta"), dict):
+                    continue
+                structured = "verification_input" in meta
+                if structured and isinstance(
+                    archive_input.structured_verification_input(meta["verification_input"], pytest_external=False), str
+                ):
+                    continue
                 for command, paths in list(remaining.items()):
                     if docs is not None and command != _OVERRIDE_CHECK:
                         continue
                     if not _archived_coverage_problem(
-                        pyfltr, root, run_id, {command: paths}, latest=latest, basetemp=None, builtin_ty=docs is not None
+                        pyfltr,
+                        root,
+                        run_id,
+                        {command: paths},
+                        latest=latest,
+                        basetemp=None,
+                        builtin_ty=docs is not None,
+                        structured=structured,
                     ):
                         print(f"合成候補の{command}にrun {run_id}の成功を再利用する。")
                         del remaining[command]
@@ -111,7 +125,7 @@ def _integration_config_unchanged(report: dict[str, typing.Any]) -> bool:
     if not config.is_absolute() or not config.is_file():
         return False
     try:
-        boundary = _to_ns(report.get("timing", {}).get("command_started_at"))
+        boundary = archive_input.to_ns(report.get("timing", {}).get("command_started_at"))
         return all(
             max(_upper_bound_ns(stat.st_mtime_ns), _upper_bound_ns(stat.st_ctime_ns)) < boundary
             for stat in (config.lstat(), config.stat())
@@ -313,7 +327,12 @@ def _archived_coverage_problem(
     latest: int,
     basetemp: pathlib.Path | None,
     builtin_ty: bool = False,
+    structured: bool = False,
 ) -> str:
+    if structured:
+        return _structured_coverage_problem(
+            pyfltr, root, run_id, required, latest=latest, basetemp=basetemp, builtin_ty=builtin_ty
+        )
     commands = set(required)
     if basetemp is not None:
         commands.add("pytest")
@@ -337,7 +356,7 @@ def _archived_coverage_problem(
         argv, count = record.get("commandline"), record.get("files")
         if (
             record.get("status") != "succeeded"
-            or _to_ns(record.get("launch_boundary_at") or record.get("started_at")) <= latest
+            or archive_input.to_ns(record.get("launch_boundary_at") or record.get("started_at")) <= latest
             or not isinstance(argv, list)
             or not isinstance(count, int)
             or not 0 < count < len(argv)
@@ -346,7 +365,9 @@ def _archived_coverage_problem(
             return f"指定runで{command}の実検査対象と成功を確認できない"
         if builtin_ty and (
             command != _OVERRIDE_CHECK
-            or not _builtin_ty_input(root, typing.cast("list[str]", argv[:-count]), _to_ns(record.get("started_at")))
+            or not _builtin_ty_input(
+                root, typing.cast("list[str]", argv[:-count]), archive_input.to_ns(record.get("started_at"))
+            )
         ):
             return "追随前の型検査がMarkdown本文を入力にしないことを確認できない"
         if (
@@ -362,9 +383,70 @@ def _archived_coverage_problem(
     return ""
 
 
-def _builtin_ty_input(root: pathlib.Path, argv: list[str], started: int) -> bool:
-    if argv[:5] != ["uv", "run", "--frozen", "ty", "check"]:
-        return False
+def _structured_coverage_problem(
+    pyfltr: str,
+    root: pathlib.Path,
+    run_id: str,
+    required: dict[str, set[str]],
+    *,
+    latest: int,
+    basetemp: pathlib.Path | None,
+    builtin_ty: bool = False,
+    require_pytest: bool = False,
+) -> str:
+    commands = set(required)
+    if basetemp is not None or require_pytest:
+        commands.add("pytest")
+    static = sorted(commands - {"pytest"})
+    tools: dict[str, object] = {}
+    query = ["show-run", run_id, "--output-format=json"]
+    if static:
+        detail = _query_json(pyfltr, root, [*query, f"--commands={','.join(static)}", "--execution-details"])
+        if isinstance(detail, str):
+            return detail
+        if (
+            detail.get("kind") != "static_check_execution"
+            or detail.get("run_id") != run_id
+            or not archive_input.recorded_cwd_within(root, detail.get("cwd"))
+            or not isinstance(value := detail.get("tools"), dict)
+        ):
+            return "指定runの静的検査の実行単位を確認できない"
+        tools = value
+    for command in sorted(commands):
+        result = _query_json(pyfltr, root, [*query, f"--commands={command}"])
+        if isinstance(result, str):
+            return result
+        record = result.get("command")
+        if (
+            not isinstance(record, dict)
+            or record.get("command") != command
+            or record.get("status") != "succeeded"
+            or type(record.get("returncode")) is not int
+            or record["returncode"] != 0
+            or archive_input.to_ns(record.get("launch_boundary_at") or record.get("started_at")) <= latest
+        ):
+            return f"指定runで{command}の新しい成功を確認できない"
+        if builtin_ty and (
+            command != _OVERRIDE_CHECK or not _ty_executables_fresh(archive_input.to_ns(record.get("started_at")))
+        ):
+            return "追随前の型検査がMarkdown本文を入力にしないことを確認できない"
+        if command == "pytest":
+            actual = archive_input.recorded_pytest_paths(root, record, latest, basetemp, allow_basetemp=require_pytest)
+        else:
+            tool = tools.get(command)
+            actual = (
+                archive_input.recorded_static_paths(root, tool, builtin_ty=builtin_ty)
+                if (isinstance(tool, dict) and tool.get("command") == command)
+                else None
+            )
+        if not actual:
+            return f"指定runで{command}の実検査対象と設定を確認できない"
+        if missing := sorted(path for path in required.get(command, ()) if root / path not in actual):
+            return f"指定runの{command}で未検査の必須対象: {', '.join(missing)}"
+    return ""
+
+
+def _ty_executables_fresh(started: int) -> bool:
     for command in ("uv", "ty"):
         executable = shutil.which(command)
         if executable is None:
@@ -375,6 +457,12 @@ def _builtin_ty_input(root: pathlib.Path, argv: list[str], started: int) -> bool
             return False
         if max(_upper_bound_ns(stat.st_mtime_ns), _upper_bound_ns(stat.st_ctime_ns)) >= started:
             return False
+    return True
+
+
+def _builtin_ty_input(root: pathlib.Path, argv: list[str], started: int) -> bool:
+    if argv[:5] != ["uv", "run", "--frozen", "ty", "check"] or not _ty_executables_fresh(started):
+        return False
     options = iter(argv[5:])
     for arg in options:
         if arg in {"--python-version", "--output-format", "--error", "--warn", "--ignore"}:
@@ -399,7 +487,9 @@ def _archived_basetemp_problem(argv: list[str], record: dict[str, typing.Any], b
             value is not None
             and pytest_verification_area.fixtures(value) == basetemp
             and pytest_verification_area.used_during(
-                basetemp, started_ns=_to_ns(record.get("started_at")), finished_ns=_to_ns(record.get("finished_at"))
+                basetemp,
+                started_ns=archive_input.to_ns(record.get("started_at")),
+                finished_ns=archive_input.to_ns(record.get("finished_at")),
             )
         ):
             return ""
@@ -446,12 +536,16 @@ def find_reusable_run(
     if isinstance(shown, str):
         return Reuse(None, shown)
     meta = shown.get("meta", {})
+    if not isinstance(meta, dict):
+        return Reuse(None, "指定runの概要を確認できない")
     cwd = meta.get("cwd")
     archived_argv = meta.get("argv", [])
     if not isinstance(cwd, str) or not cwd or pathlib.Path(cwd).resolve() != root:
         return Reuse(None, "cwdが現在の作業ツリーと一致しない")
     if f"pyfltr {meta.get('version')}" != version.stdout.strip():
         return Reuse(None, "pyfltrの版が現在と一致しない")
+    if "verification_input" in meta:
+        return _reusable_structured_run(root, pyfltr, run_id, meta, latest=latest, review=review, base=base, shards=shards)
     try:
         basetemp = run_basetemp(archived_argv, disable_pytest=shards is not None)
     except ValueError as exc:
@@ -461,7 +555,7 @@ def find_reusable_run(
     if shards is not None:
         if meta.get("status") != "completed" or meta.get("exit_code") != 0:
             return Reuse(None, "指定runが成功していない")
-        if _to_ns(meta.get("started_at")) <= latest:
+        if archive_input.to_ns(meta.get("started_at")) <= latest:
             return Reuse(None, "現在の内容でpytestが成功した実行が無い")
     else:
         passed = [
@@ -469,7 +563,7 @@ def find_reusable_run(
         ]
         if not passed:
             return Reuse(None, "指定runでpytestの成功を確認できない")
-        if all(_to_ns(row.get("launch_boundary_at") or row.get("started_at")) <= latest for row in passed):
+        if all(archive_input.to_ns(row.get("launch_boundary_at") or row.get("started_at")) <= latest for row in passed):
             return Reuse(None, "現在の内容でpytestが成功した実行が無い")
 
     required = required_run_targets(root, archived_argv, review, base=base, pytest_external=shards is not None)
@@ -480,6 +574,47 @@ def find_reusable_run(
         if problem := _shards_problem(root, shards, archived_argv, required.pop("pytest", set())):
             return Reuse(None, problem)
     if problem := _archived_coverage_problem(pyfltr, root, run_id, required, latest=latest, basetemp=basetemp):
+        return Reuse(None, problem)
+    return Reuse(run_id, "")
+
+
+def _reusable_structured_run(
+    root: pathlib.Path,
+    pyfltr: str,
+    run_id: str,
+    meta: dict[str, typing.Any],
+    *,
+    latest: int,
+    review: object,
+    base: str | None,
+    shards: pathlib.Path | None,
+) -> Reuse:
+    options = archive_input.structured_verification_input(meta["verification_input"], pytest_external=shards is not None)
+    if isinstance(options, str):
+        return Reuse(None, options)
+    area = options.pytest_options[0]
+    try:
+        basetemp = pytest_verification_area.fixtures(area) if area is not None else None
+    except ValueError as exc:
+        return Reuse(None, str(exc))
+    if (shards is not None or basetemp is not None) and (
+        meta.get("status") != "completed" or type(meta.get("exit_code")) is not int or meta["exit_code"] != 0
+    ):
+        return Reuse(None, "指定runが成功していない")
+    if shards is not None and archive_input.to_ns(meta.get("started_at")) <= latest:
+        return Reuse(None, "現在の内容で指定runが成功した実行が無い")
+    required = _required_verification_targets(
+        root, options.mode, options.targets, options.selected, review, base=base, pytest_external=shards is not None
+    )
+    if isinstance(required, str):
+        return Reuse(None, required)
+    if shards is not None and (
+        problem := _shards_problem(root, shards, [], required.pop("pytest", set()), pytest_options=options.pytest_options)
+    ):
+        return Reuse(None, problem)
+    if problem := _structured_coverage_problem(
+        pyfltr, root, run_id, required, latest=latest, basetemp=basetemp, require_pytest=shards is None
+    ):
         return Reuse(None, problem)
     return Reuse(run_id, "")
 
@@ -545,8 +680,6 @@ def run_basetemp(argv: object, *, disable_pytest: bool = False) -> pathlib.Path 
 def required_run_targets(
     root: pathlib.Path, argv: list[str], review: object, *, base: str | None = None, pytest_external: bool = False
 ) -> dict[str, set[str]] | str:
-    if argv[0] == "fast":
-        return "実行範囲不足: fastのpytestは不変条件試験だけなので、最終検証にはrunまたはciを使う"
     tokens = iter(argv[1:])
     selected = None
     for token in tokens:
@@ -555,9 +688,25 @@ def required_run_targets(
         )
         if commands is not None:
             selected = set(commands.split(","))
+    return _required_verification_targets(
+        root, argv[0], _argv_targets(argv), selected, review, base=base, pytest_external=pytest_external
+    )
+
+
+def _required_verification_targets(
+    root: pathlib.Path,
+    mode: str,
+    targets: list[str],
+    selected: set[str] | None,
+    review: object,
+    *,
+    base: str | None,
+    pytest_external: bool,
+) -> dict[str, set[str]] | str:
+    if mode == "fast":
+        return "実行範囲不足: fastのpytestは不変条件試験だけなので、最終検証にはrunまたはciを使う"
     if selected is not None and "pytest" not in selected and not pytest_external:
         return "argv不適合: --commandsにpytestが含まれていない"
-    targets = _argv_targets(argv)
     execution_files = [target for target in targets if target.endswith(".py") or (root / target).is_file()]
     try:
         snapshot = consumer_tests(root, execution_files, base=base)
@@ -575,7 +724,14 @@ def required_run_targets(
     return _required_by_command(required, typed)
 
 
-def _shards_problem(root: pathlib.Path, record: pathlib.Path, argv: list[str], required: set[str]) -> str:
+def _shards_problem(
+    root: pathlib.Path,
+    record: pathlib.Path,
+    argv: list[str],
+    required: set[str],
+    *,
+    pytest_options: tuple[str | None, int | str | None, int | None] | None = None,
+) -> str:
     spec = importlib.util.spec_from_file_location("full_pytest_shards", _SHARDS_SCRIPT)
     if spec is None or spec.loader is None:
         return f"分割実行のスクリプトを読み込めない: {_SHARDS_SCRIPT}"
@@ -590,15 +746,19 @@ def _shards_problem(root: pathlib.Path, record: pathlib.Path, argv: list[str], r
         return "分割実行が全量でない: 対象を限定している"
     if conditions["integration_compatible"] is not True:
         return "分割実行の追加引数が不適合"
-    tokens = iter(argv[1:])
-    for token in tokens:
-        name, separator, value = token.partition("=")
-        if (
-            name == "--pytest-args"
-            and run_command.argv_digest(shlex.split((value if separator else next(tokens, None)) or ""))
-            != conditions["pytest_args_digest"]
-        ):
-            return "runの--pytest-argsが分割実行の追加引数と一致しない"
+    if pytest_options is not None:
+        if archive_input.recorded_pytest_options(conditions.get("pytest_options")) != pytest_options:
+            return "runのpytest設定が分割実行の追加引数と一致することを確認できない"
+    else:
+        tokens = iter(argv[1:])
+        for token in tokens:
+            name, separator, value = token.partition("=")
+            if (
+                name == "--pytest-args"
+                and run_command.argv_digest(shlex.split((value if separator else next(tokens, None)) or ""))
+                != conditions["pytest_args_digest"]
+            ):
+                return "runの--pytest-argsが分割実行の追加引数と一致しない"
     collected = {nodeid.split("::", 1)[0] for nodeid in report["collected"]}
     if missing := sorted(required - collected):
         return f"分割実行で未収集の必須試験: {', '.join(missing)}"
@@ -614,15 +774,3 @@ def _argv_targets(argv: list[str]) -> list[str]:
         elif not token.startswith("-"):
             targets.append(token)
     return targets
-
-
-def _to_ns(value: typing.Any) -> int:
-    if not isinstance(value, str):
-        return -1
-    try:
-        parsed = datetime.datetime.fromisoformat(value)
-    except ValueError:
-        return -1
-    if parsed.tzinfo is None:
-        return -1
-    return (parsed - _EPOCH) // datetime.timedelta(microseconds=1) * 1_000

@@ -648,6 +648,7 @@ def test_integration_keeps_only_commands_without_coverage(
 
     monkeypatch.setattr(pyfltr_precommit_verification, "_integration_record_run", record_run)
     monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", coverage)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_query_json", lambda *_args: {"meta": {}})
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *_args: 0)
     assert pyfltr_precommit.main(["--integration-cross-contracts", base, "--integration-evidence", str(path)]) == 9
@@ -805,6 +806,7 @@ def test_followup_keeps_new_cross_test_and_reuses_only_type_evidence(
         return 9
 
     monkeypatch.setattr(pyfltr_precommit_verification, "_archived_coverage_problem", archive)
+    monkeypatch.setattr(pyfltr_precommit_verification, "_query_json", lambda *_args: {"meta": {}})
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_cross_checks", rerun)
     monkeypatch.setattr(pyfltr_precommit_verification, "_run_integration_static", lambda *_args: 0)
     proof = tmp_path / "record.json"
