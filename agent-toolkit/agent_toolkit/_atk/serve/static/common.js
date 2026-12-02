@@ -34,58 +34,6 @@ function readBootstrap() {
   return element ? JSON.parse(element.textContent) : {};
 }
 
-if (bootstrap.runtime_versions === true) {
-  const notice = document.getElementById("runtime-version-status");
-  const button = notice.querySelector("button");
-  const status = notice.querySelector("[role=status]");
-  const details = notice.querySelector("details");
-  const list = details.querySelector("ul");
-  let detailsText = "";
-
-  function renderVersions(warnings) {
-    const mismatches = warnings.filter(item => item.status === "mismatch").map(item => item.service);
-    const unchecked = warnings.some(item => item.status === "unavailable");
-    const summary = [
-      mismatches.length && `${mismatches.join("・")}：更新の反映待ち`,
-      unchecked && "公開されたバージョンとの一致を確認できません",
-    ].filter(Boolean).join("。");
-    if (status.textContent !== summary) status.textContent = summary;
-    const next = warnings.map(item => item.detail).join("\n");
-    if (next !== detailsText) {
-      list.replaceChildren(...warnings.map(item => {
-        const line = document.createElement("li");
-        line.textContent = item.detail;
-        return line;
-      }));
-      detailsText = next;
-    }
-    list.hidden = !detailsText;
-    if (!warnings.length && notice.contains(document.activeElement)) {
-      focusScreenContent(document.body.dataset.screen);
-    }
-    notice.hidden = warnings.length === 0;
-    if (!warnings.length) details.open = false;
-  }
-
-  async function checkRuntimeVersions() {
-    if (button.hasAttribute("aria-disabled")) return;
-    button.setAttribute("aria-disabled", "true");
-    try {
-      const response = await fetch(`${BASE_PATH}/api/runtime-versions?view=browser`, {signal: AbortSignal.timeout(35000)});
-      const warnings = response.ok ? await response.json() : null;
-      if (!Array.isArray(warnings)) throw new Error("runtime versions unavailable");
-      renderVersions(warnings);
-    } catch {
-      renderVersions([{status: "unavailable", detail: "接続してからバージョンを再確認してください。"}]);
-    } finally {
-      button.removeAttribute("aria-disabled");
-    }
-  }
-  button.addEventListener("click", checkRuntimeVersions);
-  void checkRuntimeVersions();
-  setInterval(checkRuntimeVersions, 30 * 60 * 1000);
-}
-
 const updateErrors = new Map();
 const updateStatus = document.getElementById("update-status");
 

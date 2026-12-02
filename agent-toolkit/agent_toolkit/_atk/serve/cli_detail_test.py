@@ -140,7 +140,7 @@ def test_operations_source_empty_filter_returns_items_with_missing_or_empty_sour
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("count", [0, 1, 100, 101])
+@pytest.mark.parametrize("count", [0, 1, 300, 301])
 async def test_entries_api_paginates_at_one_hundred_entries(tmp_path: pathlib.Path, count: int) -> None:
     inbox = tmp_path / "inbox"
     inbox.mkdir()
@@ -159,15 +159,15 @@ async def test_entries_api_paginates_at_one_hundred_entries(tmp_path: pathlib.Pa
 
     assert response.status_code == 200
     payload = await response.get_json()
-    expected_page_count = max(1, math.ceil(count / 100))
-    assert len(payload["entries"]) == min(count, 100)
+    expected_page_count = max(1, math.ceil(count / 300))
+    assert len(payload["entries"]) == min(count, 300)
     assert payload["pagination"] == {
         "page": 1,
-        "page_size": 100,
+        "page_size": 300,
         "page_count": expected_page_count,
         "total_count": count,
     }
-    if count == 101:
+    if count == 301:
         second = await app.test_client().get("/api/entries?status=inbox&page=2")
         second_payload = await second.get_json()
         assert len(second_payload["entries"]) == 1

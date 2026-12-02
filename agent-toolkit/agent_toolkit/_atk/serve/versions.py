@@ -69,7 +69,7 @@ def _git(repo: pathlib.Path, *args: str) -> str:
         check=True,
         text=True,
         timeout=5,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"},
         recover_stale_lock=False,
     ).stdout.strip()
 
@@ -96,12 +96,15 @@ def startup_revision(repo: pathlib.Path) -> str | None:
     return None
 
 
-def latest_published(repo: pathlib.Path) -> str | None:
+def latest_published(repo: pathlib.Path, *, local_only: bool = False) -> str | None:
     try:
         branch = _git(repo, "symbolic-ref", "HEAD")
         remote, ref = _git(repo, "for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", branch).split()
         if remote != "origin" or not ref.startswith("refs/heads/"):
             return None
+        if local_only:
+            tracking = f"refs/remotes/origin/{ref.removeprefix('refs/heads/')}"
+            return full_oid(_git(repo, "rev-parse", "--verify", tracking))
         oid, returned_ref = _git(repo, "ls-remote", "--exit-code", "--refs", "origin", ref).split()
         if returned_ref == ref:
             return full_oid(oid)
@@ -120,7 +123,13 @@ def _published_plugin(repo: pathlib.Path, revision: str, development: bool) -> s
         count = _git(repo, "rev-list", "--count", revision)
         version = f"{version}.{count}"
     archive = git_command.run(
-        ["archive", revision, _MODULES], repo, capture_output=True, check=True, timeout=5, recover_stale_lock=False
+        ["archive", revision, _MODULES],
+        repo,
+        capture_output=True,
+        check=True,
+        timeout=5,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        recover_stale_lock=False,
     ).stdout
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as package:
         modules = {

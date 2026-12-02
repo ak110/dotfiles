@@ -39,7 +39,7 @@ def _question(root: pathlib.Path, filename: str, *, important: bool = False, rep
 @pytest.mark.asyncio(loop_scope="session")
 async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
-    names = [f"20200101-000000-{index:03d}.md" for index in range(101)]
+    names = [f"20200101-000000-{index:03d}.md" for index in range(301)]
     for index, name in enumerate(names):
         _question(harness.root, name, repo="a" if index % 2 == 0 else "b")
     important = _question(harness.root, "20210101-000000-001.md", important=True, repo="b")
@@ -59,21 +59,21 @@ async def test_waiting_keyboard_save_skip_page_boundary_and_last_item(browser_ha
     assert important.read_text(encoding="utf-8").endswith("はい\n")
     await page.keyboard.press("Escape")
     await page.locator(".entry-select").last.click()
-    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[99])
+    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[299])
     await page.get_by_role("button", name="保存せず次へ", exact=True).click()
-    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[100])
-    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("101 / 102")
+    await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(names[300])
+    await playwright.async_api.expect(page.locator("#waiting-progress")).to_contain_text("301 / 302")
 
     await page.keyboard.press("Escape")
     await page.get_by_label("判断待ちの対象リポジトリ", exact=True).select_option("github.com/example/b")
-    await playwright.async_api.expect(page.locator(".entry-select")).to_have_count(50)
+    await playwright.async_api.expect(page.locator(".entry-select")).to_have_count(150)
     await page.locator(".entry-select").last.click()
     await page.get_by_role("button", name="保存せず次へ", exact=True).focus()
     await page.keyboard.press("Enter")
     await playwright.async_api.expect(page.locator("#detail-dialog")).not_to_be_visible()
     assert harness.operations.answer_calls == 1
     await page.get_by_role("radio", name="通常表示", exact=True).check()
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("直近2週間")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_have_text("通常表示: active")
 
 
 @pytest.mark.asyncio(loop_scope="session")
