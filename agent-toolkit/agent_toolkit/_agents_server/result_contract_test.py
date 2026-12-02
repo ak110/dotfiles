@@ -277,6 +277,10 @@ def test_multiple_reasons_report_the_first_contract_violation(tmp_path: pathlib.
         ("状態: completed", True),
         ("続行できない区分: owner_input\n続行できない理由: 入力が必要", True),
         ("待機中: child", True),
+        ("残りは子の完了で再開する。\n\n待機中: child\n", True),
+        ("残りは子の完了で再開する。\n待機中: child\nほかの結果もある。", False),
+        ("待機の書式例:\n```text\n待機中: child\n```", False),
+        ("待機の書式例:\n```text\n待機中: child", False),
         ("```\n状態: completed\n```", False),
     ],
 )
