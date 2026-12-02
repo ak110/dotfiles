@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import outcome, weekly_account
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
 from agent_toolkit._common import file_lock, session_review, usage_settings, weekly_work
 from agent_toolkit._common.atomic_file import atomic_write
@@ -54,35 +54,6 @@ def dispatch(args: argparse.Namespace) -> int:
     return uninstall()
 
 
-def _claude_connection():
-    from agent_toolkit._atk import claude_connection  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    return next(
-        item for item in claude_connection.candidates("delegate").connections if item.kind in {"subscription", "inherit"}
-    )
-
-
-def confirm_current_account() -> bool:
-    from agent_toolkit._atk import usage_refresh  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-
-    try:
-        connection = _claude_connection()
-        if not usage_refresh.claude_account_matches(connection, None):
-            usage_refresh.refresh_claude(connection, None)
-        return True
-    except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as error:
-        _warn_reset_unavailable(error)
-        return False
-
-
-def _warn_reset_unavailable(error: Exception) -> None:
-    reason = redact_secrets(str(error)) or "Claudeのサブスクリプション接続が無い"
-    outcome.report_warning(
-        f"Claudeの週間上限を確認できないため、週次の自動起動を見送った: {reason}",
-        next_action="`atk config usage --refresh`でClaudeの週間利用枠を取得してください",
-    )
-
-
 def _refresh_reset(now: float) -> None:
     from agent_toolkit._atk import usage_refresh  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -102,7 +73,7 @@ def _refresh_reset(now: float) -> None:
             except FileNotFoundError, ValueError:
                 pass
             atomic_write(record, str(now))
-            usage_refresh.refresh_claude(_claude_connection(), None)
+            usage_refresh.refresh_claude(weekly_account.subscription_connection(), None)
         finally:
             file_lock.release_lock(lock)
 
@@ -116,7 +87,7 @@ def run_due() -> int:
         try:
             _refresh_reset(now)
         except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as error:
-            _warn_reset_unavailable(error)
+            weekly_account.warn_reset_unavailable(error)
             return 0
         if weekly_schedule.latest_scheduled_slot(datetime.datetime.fromtimestamp(now, datetime.UTC)) is None:
             outcome.report_warning(

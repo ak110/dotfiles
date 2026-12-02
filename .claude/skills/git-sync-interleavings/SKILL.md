@@ -162,7 +162,7 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
   境界と実Gitの補助試験は`verifies`の対象に含める。
   既に受け取った候補の絞り込みや表示だけを変えた時は、一括CLIの試験で確かめる。
   `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定の渡し方を変える時は、同期境界の変更として検証する。
-  一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行や送信を行わない。
+  一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で拾う。
   WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えた時は`_atk_update`を合わせる。
 - 検査が働くことは、`git_sync.py`の一時的な複製へ次の変異を適用し、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で確かめた。

@@ -119,15 +119,9 @@ def test_subagent_start_separates_temp_files_and_reuses_agent_directory(
 def test_hook_reports_unaccepted_child_failure_at_next_start(tmp_path, monkeypatch, capsys, host, event, error, mode):
     """実native子の受付前失敗を、次の規範配送で一度報告しpendingを保持する。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "true")
-    if mode == "batch":
-        weekly_schedule.write_record(
-            "meta",
-            {
-                "completed_slot": weekly_schedule.slot_id(
-                    "meta", weekly_schedule.latest_slot(datetime.datetime.now(datetime.UTC))
-                )
-            },
-        )
+    slot = datetime.datetime(2026, 11, 30, 14, tzinfo=datetime.UTC)
+    monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: slot if mode == "meta" else None)
+    monkeypatch.setattr(weekly_schedule, "enabled", lambda work: work == "meta")
     session_review.record(
         {
             "hook_event_name": "SessionStart",
@@ -148,6 +142,7 @@ def test_hook_reports_unaccepted_child_failure_at_next_start(tmp_path, monkeypat
     monkeypatch.setattr(run_skill_batch.subprocess, "Popen", spawn)
     run_skill_batch.hook_request({"hook_event_name": event, "session_id": "source-main"}, host=host)
     assert session_review.pending()
+    monkeypatch.setattr(weekly_schedule, "latest_scheduled_slot", lambda _now: None)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_SESSION_REVIEW_AUTO_START", "false")
     monkeypatch.setattr(rules_context, "compose_session_start", lambda *args, **kwargs: None)
     payload = json.dumps({"hook_event_name": "SessionStart", "source": "startup"})
