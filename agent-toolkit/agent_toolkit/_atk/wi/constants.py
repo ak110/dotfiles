@@ -9,6 +9,18 @@ pyfltr: allow-comment
 import typing
 
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._common.wi_layout import (
+    WI_TYPE_AWI as WI_TYPE_AWI,
+)
+from agent_toolkit._common.wi_layout import (
+    WI_TYPE_UWI as WI_TYPE_UWI,
+)
+from agent_toolkit._common.wi_layout import (
+    WI_TYPES as WI_TYPES,
+)
+from agent_toolkit._common.wi_layout import (
+    normalized_wi_type as normalized_wi_type,
+)
 
 PROCESS_WI_GOAL_BODY = "`agent-toolkit:process-wi`を完遂してください。"
 """単一対象を処理していた頃の`atk wi process-loop`が子セッションへ渡した目的文の本体。
@@ -140,9 +152,6 @@ def bulk_source_states(action: str, *, actor_is_agent: bool) -> tuple[str, ...]:
     return BULK_SOURCE_STATES[action]
 
 
-WI_TYPE_AWI = "awi"
-"""frontmatterの`type`がエージェントワークアイテムであることを示す値。"""
-
 DETAILED_KEY = "detailed"
 """計画を作る時点の詳細化を終えたAWIを示すfrontmatterのキー。  pyfltr: allow-comment
 
@@ -163,28 +172,6 @@ DETAILED_SOURCES = ("add-awi-by-user", "process-user-comments", "implement")
 
 def requires_detail_for_plan(source: object) -> bool:
     return source != "user" and source not in DETAILED_SOURCES
-
-
-WI_TYPE_UWI = "uwi"
-"""frontmatterの`type`がユーザーワークアイテムであることを示す値。"""
-
-WI_TYPES = (WI_TYPE_AWI, WI_TYPE_UWI)
-"""frontmatterの`type`が取り得る値の全体。"""
-
-LEGACY_WI_TYPES = {"feedback": WI_TYPE_AWI, "tbd": WI_TYPE_UWI}
-"""旧形式で保存された`type`値と、現行の値の対応。
-
-private-notesには旧値を持つ項目が残り得る。
-本表は読み取り時にだけ参照する。書き込み時は常に現行の値を保存する。
-"""
-
-
-def normalized_wi_type(value: object) -> str | None:
-    if not isinstance(value, str) or not value:
-        return None
-    if value in WI_TYPES:
-        return value
-    return LEGACY_WI_TYPES.get(value)
 
 
 def unrepairable_entry_next_action(name: str) -> str:

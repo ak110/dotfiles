@@ -25,6 +25,15 @@ function claudeScopedTarget(scope) {
   return "対象不明";
 }
 
+export function quotaScope(window) {
+  if (window.engine === "codex") {
+    return window.limit_name && window.limit_name !== window.window_id ? window.limit_name : "全体";
+  }
+  if (window.window_id === "weekly_scoped") return claudeScopedTarget(window.scope);
+  return window.window_id === "session" || window.window_id === "weekly_all" ||
+    window.window_id === "seven_day_overage_included" ? "全体" : window.window_id;
+}
+
 export function quotaName(window) {
   const {window_id: kind, scope, duration_seconds: seconds, limit_name: name} = window;
   if (window.engine === "claude" && kind === "seven_day_overage_included") return "週の利用枠（追加利用分を含む）";

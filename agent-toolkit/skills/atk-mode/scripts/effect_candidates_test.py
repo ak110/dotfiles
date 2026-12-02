@@ -137,6 +137,51 @@ def test_reads_runtime_versions_from_claude_code_records(
     )
 
 
+@pytest.mark.parametrize(
+    ("suffix", "observable"),
+    [
+        ("\nagent-basics plugin version: 7.1.0", True),
+        ("", False),
+        ('\n</atk-auto>\n<atk-auto kind="other">\nagent-basics plugin version: 7.1.0', False),
+    ],
+)
+def test_unversioned_agent_basics_record_uses_version_only_in_same_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], suffix: str, *, observable: bool
+) -> None:
+    repo, queue = tmp_path / "dotfiles", tmp_path / "private-notes"
+    git_repository.init_repository(repo, initial_branch="main")
+    manifest = ".claude-plugin/marketplace.json"
+    skill = "agent-basics/skills/example/SKILL.md"
+    base = _commit(repo, {manifest: _marketplace("1.0.0"), skill: "before"})
+    fixed = _commit(repo, {skill: "after"})
+    public = _commit(repo, {manifest: _marketplace("1.0.0").replace("7.0.0", "7.1.0")})
+    git_repository.git_output(repo, "update-ref", "refs/remotes/origin/main", public)
+    git_repository.git_output(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    item = _wi(queue, 1, _PLUGIN, base, fixed)
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_: {_PLUGIN: {"path": str(repo)}})
+    record = tmp_path / "session.jsonl"
+    root = "/installed/.local-plugin-marketplace/agent-basics"
+    moment = "2026-11-29T00:00:00Z"
+    announcement = (
+        '<atk-auto kind="cli-runtime">\n'
+        "起動部分: /cache/agent-toolkit/1.0.0/scripts/atk\n"
+        f"agent-basics plugin root: {root}{suffix}\n</atk-auto>"
+    )
+    events = [
+        _claude_hook(_ADOPTED, "起動部分: /cache/agent-toolkit/1.0.0/scripts/atk"),
+        _claude_hook(moment, announcement),
+        _claude_read(moment, f"{root}/skills/example/SKILL.md"),
+    ]
+    _write(record, "".join(json.dumps(event) + "\n" for event in events))
+    args = ["--", "--since", _SINCE, "--until", _UNTIL, "--private-notes", str(queue), "--record", str(record)]
+    assert run_script.dispatch(argparse.Namespace(script_name="effect-candidates", script_args=args)) == 0
+    found = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert found["name"] == item.name
+    assert (found["state"], found["reason"]) == (
+        ("観測可能", "稼働中の適用候補あり") if observable else ("記録不明", "実行時の版不明: agent-basics")
+    )
+
+
 def test_development_versions_resolve_to_the_commit_with_that_ancestor_count(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

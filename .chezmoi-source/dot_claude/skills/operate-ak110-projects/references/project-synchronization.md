@@ -100,7 +100,8 @@ CI定義や検証設定の改善は「設定」の「CIとテスト」に記録�
 | 設定 | 依存と開発ツール | `references/followup-ledger-settings-dependencies.md` |
 | 設定 | CIとテスト | `references/followup-ledger-settings-testing.md` |
 | 設定 | 品質基準とスキル | `references/followup-ledger-settings-skills.md` |
-| 見直し | 全て | `references/followup-ledger-reviews.md` |
+| 見直し | 並行処理・常駐・公開・時刻・画面の実行時の振る舞い | `references/followup-ledger-reviews-runtime.md` |
+| 見直し | その他 | `references/followup-ledger-reviews.md` |
 
 プラグインや配布物の更新だけで他のプロジェクトへ届きプロジェクト側の作業が生じない変更と、agent-toolkitの内部機構、dotfiles固有の個人設定、各プロジェクトのアプリケーションロジックの変更は記録しない。
 

@@ -329,7 +329,7 @@ def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | Non
     if _LOCAL_SAVE.get():
         ensure_mutation_allowed(private_notes)
         return
-    _pull_remote(private_notes, before_update=before_update)
+    pull_remote(private_notes, before_update=before_update)
     migrate_legacy_reservations(private_notes)
     _atk_wi_legacy.migrate_legacy_layout(
         private_notes,
@@ -339,8 +339,8 @@ def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | Non
     )
 
 
-def _pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
-    """remoteをfetchし、同等終了の安全な回復を含めてupstreamへ統合する。"""
+def pull_remote(private_notes: pathlib.Path, *, before_update: Callable[[], None] | None = None) -> None:
+    """remoteの更新を取り込む。旧形式の移行や送信は行わない。  pyfltr: allow-comment"""
     assert_repo_lock_held(private_notes)
     _atk_git_sync.pull(
         private_notes,

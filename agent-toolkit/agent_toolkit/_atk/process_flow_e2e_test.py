@@ -348,10 +348,6 @@ def _advance_target(flow: _Flow) -> None:
     git_repository.commit_all(flow.repo, "他レーンの先行統合")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="20261201-152703-001: 延期adoptで統合済みのWIが候補に残り、追加が「着手できる候補に割当がない」で止まる",
-)
 @pytest.mark.cpu_limit(2.0, reason="選定・統合・延期adopt・追加の選定を公開CLIで通す。Linuxの所有CPUの観測は0.90秒。")
 def test_deferred_adopt_does_not_block_next_selection(flow: _Flow) -> None:
     first, others, selection = _initial_two_lanes(flow)
@@ -373,10 +369,6 @@ def test_deferred_adopt_does_not_block_next_selection(flow: _Flow) -> None:
     assert set(others) <= set(_rows(selection))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="20261201-152701-001: manifestの最終化argvが作成時の配布物のatkを指し、世代交代の後の再開で終了125になる",
-)
 @pytest.mark.cpu_limit(2.0, reason="統合の中断と世代交代の後の再開を公開CLIで通す。")
 def test_integration_resumes_after_generation_change(flow: _Flow) -> None:
     first, selection, record, head = _one_lane(flow)
@@ -415,10 +407,6 @@ def test_integration_resumes_after_generation_change(flow: _Flow) -> None:
     assert _rows(selection)[first]["統合状態"] == "統合済み"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="20261201-153028-001: 他のworktreeが一時的に作るpacked-refs.lockを中断状態と誤判定して終了2になる",
-)
 @pytest.mark.cpu_limit(2.0, reason="一時的なロックの下での統合を公開CLIで通す。")
 def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
     first, selection, record, head = _one_lane(flow)
@@ -438,10 +426,6 @@ def test_integration_waits_for_transient_packed_refs_lock(flow: _Flow) -> None:
     assert _rows(selection)[first]["統合状態"] == "統合済み"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="20261201-153022-001: --target-worktreeの省略時に主checkoutを統合先にし、統合先branchを持つworktreeを使わない",
-)
 @pytest.mark.cpu_limit(2.0, reason="統合先branchを別のworktreeに持つリポジトリでの統合を公開CLIで通す。")
 def test_integration_uses_worktree_with_target_branch(flow: _Flow) -> None:
     first, selection, record, head = _one_lane(flow)

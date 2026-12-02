@@ -43,17 +43,18 @@ atk wi process-loop
 登録していないリポジトリへもAWIを登録できる（常駐実行の処理対象にはならない）。
 直接編集してよいリポジトリは`--edit allow`、AWIだけを投入するものは`--edit awi`、編集しないものは`--edit deny`で登録する。
 未登録は編集不可として扱われ、編集ツールと`git commit`が拒否される。
-編集を依頼した未登録リポジトリは、エージェントが登録内容を確認してから設定を進める。
 同じprivate-notesを使う別の端末で登録済みなら、`atk config repos set github.com/example/project --path ~/project`でcloneを関連付けるだけで使える。
 cloneの無い対象も`atk config repos add github.com/example/project --edit awi`のように登録できる。
 検証OSを限定する場合は`atk config repos set ~/project-a --platforms windows`のように指定する（未指定はLinuxとWindows）。
 保守ブランチと次期開発ブランチのように作業が入るブランチが複数あるリポジトリは、ブランチを系統として登録すると系統ごとに処理される（[ブランチの系統](claude-code-wi.md#ブランチの系統)）。
 ほかの配列設定は`atk config add remote_hosts remote-host`と`atk config remove remote_hosts remote-host`で要素単位に操作できる。
-巡回する会話が、登録した対象と系統ごとに専用worktreeを用意する。
 統括担当をCodexにする場合は、起動前に`atk config set cli_model codex:sol/high,claude:opus[1m]/medium`を実行する。
 
-AWIを投入中のリポジトリは、その投入を待つ間だけ保留する。
-未回答の確認がある場合は、回答に依存する項目だけを保留し、同じリポジトリの独立した作業も続ける。
+起動後に担当不在や未公開の変更、確認できない情報を調べる時は `atk status` を使う。
+ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応を、系統の登録があれば系統別に確認できる。
+対象を絞る操作と同期の違いは [process-loopと再開予約](claude-code-wi.md#process-loopと再開予約) を参照。
+
+未回答の確認があっても、回答に依存しない作業は続く。
 
 常駐中の操作は次のコマンドで行う。
 
@@ -63,10 +64,9 @@ atk wi process-loop abort
 atk wi process-loop instruct '次の処理へ適用する指示'
 ```
 
-`abort`は新たな担当の起動を止め、稼働中の作業を回収して常駐実行を止める要求であり、即時停止ではない。
+`abort`と`instruct`が届く先と適用される範囲は[巡回の中断と追加指示](claude-code-wi.md#巡回の中断と追加指示)を参照。
 登録した全リポジトリを1つの統括会話が処理し、その対話CLIが端末のフォアグラウンドに表示されるため、画面を見て直接入力できる。
 前回の会話は、`resume`で予約した場合だけ再開する。
-`instruct`は稼働中の統括会話へ指示を渡し、未配送なら次に起動する統括会話へ渡す。
 中断した処理は `atk wi process-loop resume ID` で次回の再開を予約する。
 予約コマンド自体は会話を起動しない。
 `resume`をIDなしで実行した予約はCodexの会話選択に使える。
@@ -110,7 +110,8 @@ PATH=/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 終了コード0は報告用UWIの保存（upstreamがあればpush）まで成功したこと、1は報告の保存に失敗したこと、124は時間上限に達したことを示す。
 ログは`atk config get state_dir`が示すディレクトリの`run-skill/`に保存される。
-未完了の実行入力とログは保持し、完了済みの記録とログは最終更新から30日を過ぎた実行開始時に回収する。
+未完了の実行入力とログは保持する。
+完了済みの記録とログは、最終更新から30日を過ぎた次の実行開始時に回収する。
 破壊的な操作など判断が必要な対応は実施されずにUWIとして届く。
 回答済みの承認は、次に起動するprocess-wiまたは同じスキルの定期実行が、そのスキルの手順で実施する。
 結果報告への回答は、次回の同じスキルの実行が扱う。
@@ -120,7 +121,7 @@ PATH=/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 1. ログの「実行識別子」を控える
 2. `RUN_ID`を控えた実行識別子へ置き換え、`atk run-skill --resume RUN_ID`を実行する
-3. 元の会話・実行ID・報告先・batchの準備範囲・残時間を引き継いだ続行が、報告の同期を確認して成功することを確認する
+3. 続行が報告の同期を確認して成功することを確認する
 
 再開時はスキル名・対象・cwd・引数・時間上限を変更しない。
 完了済みの実行を再度指定しても、会話の再起動は行わない。

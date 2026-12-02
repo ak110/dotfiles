@@ -31,7 +31,8 @@
 7. 開始後は、点検担当の通知、new_workの項目、公開単位の検収のたびにレーンの過不足を見直す。
    追加の対象は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」で決め、手動の単回実行では同節の単回の扱い（ユーザーの明示と目標に必要な作業だけを加える）に従う。
    初回・追加・再開とも、process-loopで「後続に使う改善の先行」を選んだ時は、同節で着手できる項目だけを起動・追送する。
-   対象ごとに、処理可能で未着手のWIと稼働中のレーンに割り当たっていない`processing`のWIの件数を、`atk agents list`と選定原本で確かめた稼働中のレーンの数と比べる。
+   対象ごとの処理可能な件数と稼働レーン数を `atk status` で比べ、追加配分の候補を得る。
+   未確認の割当・書込範囲は選定原本と照合する。
    `agent-toolkit:process-wi/references/progress-evidence.md`の点検の証拠で候補を確かめ、空き枠への新規レーン起動と、稼働中のレーンへの未着手・引き継ぎWIの重複しない配送（delegateの「停滞の検知と巻き取り」）に使う。
    稼働中のレーンが担当している`processing`は起動・追加に渡さず、その他の`processing`は保存済みの再開位置から続ける。
    `atk agents list`にいないだけでは終了とは判断せず、開始時の集合と有効な選定・所有を保ち、レーン上限は追加時点の算定を使う。
@@ -139,11 +140,12 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    個別に引き取る場合は、その子の前任を `predecessor_session_id` に指定し、`session_id` を加える。
    `atk agents list` と比べ、`agent-toolkit:process-wi/references/process-wi-lanes.md`「各段階の全初期通常レーン起動後の会話圧縮」の復元手順で担当と待機対象を戻す。
    到着済みの上り通知と未受領の結果は `atk agents wait` で回収する。
-   まだ到着していなければここで待たず、process-loopの固定の手順2へ進み、手順5の待機で回収する。
+   まだ到着していなければここで待たず、process-loopの固定の手順2へ進み、「待機」で `atk agents wait` を使って回収する。
    状態確認・中断・追送には既存の `show`・`kill`・`send_message` を使う。
    AntigravityとOpenCodeのレーンへの追送はturn終了後に行う。
 4. 検証・統合・公開の成功を再利用し、公開途中なら記録した公開OIDと稼働版を比べて未完の工程から続ける。
-   dotfilesの公開反映からの再開では、公開操作の原本が示すOIDに対して`atk serve versions --published <公開OID>`で稼働版を検収してから次の公開へ進む。
+   dotfilesの公開反映からの再開では、同じ公開操作の記録にある対象ホストの公開OIDと配布経路を対で取得する。
+   `docs/development/operations-services.md`の公開検収手順に沿って、`atk serve versions --published <公開OID> --published-branch <developまたはmaster>`で稼働版を検収してから次の公開へ進む。
    共有サービスの版と統括のMCP接続は別に検収し、CLIが選ぶ隔離領域だけが旧版でも共有側を未反映とは判定しない。
    復元が済むまで引き継ぎ記録を保つ。
    再開直後の追加候補の確認には「取得済み候補の受領」を使う。

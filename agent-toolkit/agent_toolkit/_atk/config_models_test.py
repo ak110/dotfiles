@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._atk import config_settings
-from agent_toolkit._common import codex_models
+from agent_toolkit._common import codex_models, effort
 from agent_toolkit._testing.config_support import (
     _DEFAULTS,
     _config_file,
@@ -18,6 +20,20 @@ from agent_toolkit._testing.config_support import (
 )
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
+
+
+@pytest.fixture(autouse=True)
+def model_catalogs(monkeypatch):
+    monkeypatch.setitem(
+        config_module._MODEL_CATALOGS,
+        "agy",
+        lambda: {
+            "gemini-4-argon": ["medium"],
+            "gemini-4-hydrogen": ["medium"],
+            "gemini-4-neon": ["medium"],
+        },
+    )
+    monkeypatch.setitem(config_module._MODEL_CATALOGS, "codex", lambda: {"gpt-6-sol": ["high", "medium"], "sol": None})
 
 
 def test_unset_write_model_displays_and_resolves_default(tmp_path, capsys):
@@ -105,19 +121,19 @@ def test_engine_order_preserves_custom_model_names_and_efforts(tmp_path, capsys)
     assert _main(tmp_path, "config", "engine-order", "claude-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
-    assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh,agy:gemini-4-neon/medium"
+    assert saved["execute_model"] == "claude:opus/high,codex:astra/xhigh"
     assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
     assert _main(tmp_path, "config", "engine-order", "codex-balanced") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
-    assert saved["execute_model"] == "agy:gemini-4-neon/medium,codex:astra/xhigh,claude:opus/high"
+    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
     assert saved["cli_model"] == "claude:sonnet/low,codex:sol/medium"
     assert "agy:" not in saved["orchestrate_model"]
     assert "agy:" not in saved["cli_model"]
     assert _main(tmp_path, "config", "engine-order", "codex-primary") == 0
     capsys.readouterr()
     saved = _saved(tmp_path)
-    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high,agy:gemini-4-neon/medium"
+    assert saved["execute_model"] == "codex:astra/xhigh,claude:opus/high"
     assert saved["cli_model"] == "codex:sol/medium,claude:sonnet/low"
 
 
@@ -277,12 +293,41 @@ def test_removed_and_unknown_engine_orders_are_rejected_without_writing(tmp_path
 
 
 def test_unknown_model_and_effort_warn_but_persist(tmp_path, capsys):
-    value = "codex:new-model/ultra"
+    value = "codex:new-model/hgih"
     assert _main(tmp_path, "config", "set", "chores_model", value) == 0
     diagnostic = capsys.readouterr().err
-    assert "モデル名`new-model`" in diagnostic and "effort`ultra`" in diagnostic
+    assert "モデル名" in diagnostic and "effort" in diagnostic and value in diagnostic
     assert diagnostic.count("警告: ") == 2 and diagnostic.count("次の操作: ") == 1
     assert _saved(tmp_path) == {"chores_model": value}
+
+
+def test_live_catalog_accepts_new_model_and_checks_its_effort(tmp_path, capsys, monkeypatch):
+    monkeypatch.setitem(config_module._MODEL_CATALOGS, "codex", lambda: {"new-from-host": ["low"]})
+    assert _main(tmp_path, "config", "set", "write_model", "codex:new-from-host/low") == 0
+    assert not capsys.readouterr().err
+    assert _main(tmp_path, "config", "set", "write_model", "codex:new-from-host/high") == 0
+    observed = capsys.readouterr().err
+    assert "effort" in observed and "モデル名" not in observed
+
+
+def test_missing_catalog_is_reported_once_without_refusing_save(tmp_path, capsys, monkeypatch):
+    def missing():
+        raise FileNotFoundError("synthetic: agyが見つかりません")
+
+    monkeypatch.setitem(config_module._MODEL_CATALOGS, "agy", missing)
+    value = "agy:one/low,agy:two/high,claude:unlisted/medium"
+    assert _main(tmp_path, "config", "set", "write_model", value) == 0
+    observed = capsys.readouterr().err
+    assert observed.count("警告:") == 1
+    assert "候補を確かめていません" in observed and "agyが見つかりません" in observed
+    assert _saved(tmp_path)["write_model"] == value
+
+
+def test_claude_model_is_not_checked_but_unknown_effort_warns(tmp_path, capsys):
+    assert _main(tmp_path, "config", "set", "write_model", "claude:new-from-host/ultra") == 0
+    assert not capsys.readouterr().err
+    assert _main(tmp_path, "config", "set", "write_model", "claude:new-from-host/hgih") == 0
+    assert "effort" in capsys.readouterr().err
 
 
 def test_catalog_failure_is_deferred_and_explicit_id_needs_no_catalog(tmp_path, monkeypatch, capsys):
@@ -299,3 +344,28 @@ def test_catalog_failure_is_deferred_and_explicit_id_needs_no_catalog(tmp_path, 
 
     monkeypatch.setattr(codex_models, "list_models", fail_catalog)
     assert config_module.resolve_model_candidates("execute") == [("codex", "gpt-6-sol", "high")]
+
+
+@pytest.mark.parametrize(
+    ("available", "action"),
+    [(False, "Antigravity CLIを導入"), (True, "Antigravityにログインし直し")],
+)
+def test_catalog_warning_keeps_saving_and_explains_how_to_restore_agy(tmp_path, monkeypatch, capsys, available, action):
+    def binary(_env):
+        if not available:
+            raise FileNotFoundError
+        return "agy"
+
+    def models(command, **_kwargs):
+        return subprocess.CompletedProcess(command, 1, "", "authentication failed: secret-in-diagnostic")
+
+    monkeypatch.setattr(effort.antigravity_cli, "binary", binary)
+    monkeypatch.setattr(effort.process_tree, "run_with_timeout", models)
+    monkeypatch.setitem(config_module._MODEL_CATALOGS, "agy", effort.agy_models)
+    value = "agy:user-model/high"
+    assert _main(tmp_path, "config", "set", "execute_model", value) == 0
+    error = capsys.readouterr().err
+    assert "一覧を取得できず" in error
+    assert action in error
+    assert "secret-in-diagnostic" not in error
+    assert _saved(tmp_path)["execute_model"] == value

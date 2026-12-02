@@ -30,6 +30,7 @@ from agent_toolkit._agents_server.launch_requests_inputs import (
     with_startup_documents,
     wrap_delivery_body,
 )
+from agent_toolkit._agents_server.launch_requests_materials import prepare_reader_materials
 from agent_toolkit._agents_server.launch_requests_preflight import (
     PREFLIGHT_COMMANDS,
     _check_plugin_commands_sync,
@@ -40,7 +41,12 @@ from agent_toolkit._agents_server.state import (
     SessionResumeState,
     SessionState,
 )
-from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS, START_MODE_EXAMPLES, START_MODE_INPUTS
+from agent_toolkit._agents_server.tool_descriptions import (
+    HANDOFF_MODEL_INPUTS,
+    START_MODE_EXAMPLES,
+    START_MODE_INPUTS,
+    WRITE_USE_POLICY,
+)
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._common import (
@@ -469,11 +475,11 @@ async def reject_stale_role_reply(session: SessionState | SessionResumeState) ->
                 f"工程と候補を確認し、`start`の`handoff_from`へ`{session.session_id}`を、"
                 + phase_input
                 + (
-                    "。`write`は今回の執筆をユーザーが指示した場合だけ選ぶ"
+                    f"。{WRITE_USE_POLICY}"
                     if current == "write"
-                    else "。今回だけの上書きは、ユーザーが指定した場合にmodel_override=user_instructionを渡す"
+                    else "。今回だけの上書きは、ユーザーが指定した場合にmodel_override=user_instructionを渡す。"
                 )
-                + "。後任へ未配送の指示を渡す"
+                + "後任へ未配送の指示を渡す"
             ),
         )
 
@@ -792,7 +798,9 @@ def task_document_request(
                 "通常委譲の作業記録先を用意できません。委譲先は起動していない。",
                 next_action="managed-tempの診断を確認し、記録先を確保してからstartを再発行する",
             )
-    inputs = dict(extra_params)
+    inputs = dict(
+        prepare_reader_materials(extra_params) if task_document.name == "reader-fit-review.subagent.md" else extra_params
+    )
     if handoff_path is not None and _HANDOFF_INPUT_NAME not in inputs:
         inputs[_HANDOFF_INPUT_NAME] = f"{handoff_path}（新規）"
     role = task_document.name.removesuffix(_TASK_DOCUMENT_SUFFIX)

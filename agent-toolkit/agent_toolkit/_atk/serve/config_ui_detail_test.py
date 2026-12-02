@@ -49,13 +49,18 @@ def test_assets_render_three_contextual_empty_states() -> None:
         """
 entries = [];
 renderEmptyState();
-const active = {
+const activeState = () => ({
   message: elements['empty-state-message'].textContent,
   allStates: !elements['empty-all-states-button'].hidden,
   allPeriods: !elements['empty-all-periods-button'].hidden
-};
-elements['search-input'].value = 'none';
+});
+const active = activeState();
 setDisplayMode('search');
+elements['state-filter'].value = 'active';
+elements['period-filter'].value = '2w';
+renderEmptyState();
+const recentActive = activeState();
+elements['search-input'].value = 'none';
 renderEmptyState();
 const filtered = {
   message: elements['empty-state-message'].textContent,
@@ -77,11 +82,12 @@ const all = {
   create: !elements['empty-create-button'].hidden,
   allPeriods: !elements['empty-all-periods-button'].hidden
 };
-process.stdout.write(JSON.stringify({active, filtered, recent, all}));
+process.stdout.write(JSON.stringify({active, recentActive, filtered, recent, all}));
 """
     )
     assert result == {
-        "active": {"message": "直近2週間に作成された対応中の項目はありません。", "allStates": True, "allPeriods": True},
+        "active": {"message": "対応中の項目はありません。", "allStates": True, "allPeriods": False},
+        "recentActive": {"message": "直近2週間に作成された対応中の項目はありません。", "allStates": True, "allPeriods": True},
         "filtered": {"message": "条件に一致する項目はありません。", "clear": True},
         "recent": {"message": "直近2週間に作成された項目はありません。", "create": False, "allPeriods": True},
         "all": {"message": "項目はまだありません。", "create": True, "allPeriods": False},

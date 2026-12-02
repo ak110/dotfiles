@@ -31,7 +31,7 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     page = harness.page
     await page.goto(harness.base_url + "/")
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    assert not await page.locator(".filters details").evaluate("element => element.open")
+    assert await page.locator("#wi-filter-toggle").get_attribute("aria-expanded") == "false"
     await _open_filters(page)
 
     warning = page.get_by_role("alert").filter(has_text="一覧から除外したファイルの警告")
@@ -47,14 +47,14 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     assert "UTF-8として保存し直す" in warning_text
     assert await page.locator('#entry-list .entry-select[data-kind="unknown"]').count() == 1
 
-    awi_row = page.locator('#entry-list .entry-select[data-kind="awi"]').filter(has_text="awi.md")
+    awi_row = page.locator('#entry-list .entry-row:has(.entry-select[data-key="awi.md"])')
     assert await awi_row.locator(".entry-kind").text_content() == "AWI"
     assert await awi_row.locator(".plan-badge").text_content() == "計画あり"
     assert await awi_row.locator(".state-badge").text_content() == "inbox"
-    assert await awi_row.locator(".filename-cell").text_content() == "awi.md"
+    assert await awi_row.locator(".entry-select").text_content() == "awi.md"
     assert await awi_row.locator(".summary-cell").text_content() == "編集対象の本文"
 
-    empty_row = page.locator("#entry-list .entry-select").filter(has_text="empty.md")
+    empty_row = page.locator('#entry-list .entry-row:has(.entry-select[data-key="empty.md"])')
     assert await empty_row.locator(".plan-badge").count() == 0
     await empty_row.click()
     empty_dialog = page.locator("#detail-dialog")
@@ -130,12 +130,12 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     async with page.expect_response(
         lambda response: (
             response.request.method == "GET"
-            and response.url.endswith("/api/entries?view=normal&type=all&status=active&answered=all&period=2w&page=1")
+            and response.url.endswith("/api/entries?type=all&status=all&answered=all&period=all&page=1")
         )
     ):
         await page.locator("#clear-filters-button").click()
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
-    await playwright.async_api.expect(page.locator("#result-status")).to_have_text("4件を表示")
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text="awi.md")).to_be_visible()
+    await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
 
     async with page.expect_response(
         lambda response: (
@@ -166,30 +166,62 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
 async def test_filter_control_keeps_position_and_closes_when_returning_to_normal(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
-    summary = page.locator(".wi-filter-actions summary")
-    details = page.locator(".wi-filter-actions details")
+    summary = page.locator("#wi-filter-toggle")
     expect = playwright.async_api.expect
     for width in (1366, 390, 320):
         await page.set_viewport_size({"width": width, "height": 700})
         before = await summary.bounding_box()
         assert before is not None
         await summary.press("Enter")
-        await expect(details).to_have_attribute("open", "")
+        await expect(summary).to_have_attribute("aria-expanded", "true")
         after = await summary.bounding_box()
         assert after is not None
         assert (after["x"], after["y"]) == pytest.approx((before["x"], before["y"]))
         await page.get_by_label("条件検索", exact=True).check()
         await page.get_by_label("通常表示", exact=True).check()
-        await expect(details).not_to_have_attribute("open", "")
+        await expect(summary).to_have_attribute("aria-expanded", "false")
         await expect(page.get_by_label("通常表示", exact=True)).to_be_focused()
         await summary.press("Enter")
         await page.locator('label[for="wi-mode-normal"], label:has(#wi-mode-normal)').click()
-        await expect(details).not_to_have_attribute("open", "")
+        await expect(summary).to_have_attribute("aria-expanded", "false")
         await page.get_by_label("判断待ち", exact=True).check()
         waiting = await summary.bounding_box()
         assert waiting is not None
         assert (waiting["x"], waiting["y"]) == pytest.approx((before["x"], before["y"]))
         await page.get_by_label("通常表示", exact=True).check()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_clear_conditions_is_only_available_in_search_even_before_initialization(
+    browser_harness: _BrowserHarness,
+) -> None:
+    page = browser_harness.page
+    requested = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delay_wi(route: playwright.async_api.Route) -> None:
+        requested.set()
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/static/wi.js", delay_wi)
+    await page.goto(browser_harness.base_url + "/", wait_until="commit")
+    buttons = page.get_by_role("button", name="条件をクリア", exact=True)
+    expect = playwright.async_api.expect
+    try:
+        await asyncio.wait_for(requested.wait(), timeout=5)
+        await expect(page.locator("#wi-mode-normal")).to_be_checked()
+        await expect(buttons).to_have_count(0)
+    finally:
+        release.set()
+    await expect(page.locator("#entry-list .entry-select").first).to_be_visible()
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await expect(buttons).to_have_count(0)
+    await page.get_by_role("radio", name="条件検索", exact=True).check()
+    await expect(page.locator("#clear-filters-button")).to_be_visible()
+    await page.locator("#clear-filters-button").click()
+    await expect(page.locator("#wi-mode-search")).to_be_checked()
+    await expect(page.locator("#clear-filters-button")).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -208,7 +240,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await _open_filters(page)
     await playwright.async_api.expect(page.get_by_label("状態", exact=True)).to_have_value("all")
     await playwright.async_api.expect(page.get_by_label("期間", exact=True)).to_have_value("all")
-    await page.get_by_label("検索", exact=True).fill("過去の採用項目")
+    await page.get_by_label("ワークアイテムを検索", exact=True).fill("過去の採用項目")
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
     await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
     await page.get_by_label("状態", exact=True).select_option("rejected")
@@ -217,10 +249,10 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await page.get_by_label("期間", exact=True).select_option("8w")
     await page.get_by_label("対象リポジトリ", exact=True).select_option("adopted/repo")
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
-    await page.locator(".filters summary").click()
+    await page.locator("#wi-filter-toggle").click()
     await page.get_by_role("radio", name="通常表示", exact=True).check()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_have_text("通常表示: active、直近2週間")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_have_text("通常表示: active")
     await page.get_by_role("radio", name="条件検索", exact=True).check()
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
     await page.get_by_role("button", name="今すぐ同期", exact=True).click()
@@ -228,19 +260,19 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await _open_filters(page)
     await playwright.async_api.expect(page.get_by_label("対象リポジトリ", exact=True)).to_have_value("adopted/repo")
     await playwright.async_api.expect(page.get_by_label("期間", exact=True)).to_have_value("8w")
-    await page.get_by_label("検索", exact=True).fill("")
+    await page.get_by_label("ワークアイテムを検索", exact=True).fill("")
     await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
     await playwright.async_api.expect(page.locator("#pagination-status")).to_contain_text("全2件")
-    await page.locator(".filters summary").click()
+    await page.locator("#wi-filter-toggle").click()
     await page.locator("#clear-filters-button").click()
-    await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
-    await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
+    await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
+    await playwright.async_api.expect(page.locator("#entry-list .entry-select").filter(has_text=old_name)).to_be_visible()
     await _open_filters(page)
     for field in ("kind", "state", "period", "answer", "important"):
         await playwright.async_api.expect(page.locator(f"#{field}-filter")).to_have_value("all")
     for field in ("target", "source"):
         await playwright.async_api.expect(page.locator(f"#{field}-filter")).to_have_value("")
-    await playwright.async_api.expect(page.get_by_label("検索", exact=True)).to_have_value("")
+    await playwright.async_api.expect(page.get_by_label("ワークアイテムを検索", exact=True)).to_have_value("")
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
@@ -255,7 +287,7 @@ async def test_clear_search_preserves_keyboard_position(
     await page.goto(browser_harness.base_url + "/")
     rows = page.locator("#entry-list .entry-select")
     await playwright.async_api.expect(rows).to_have_count(4)
-    search = page.get_by_role("searchbox", name="検索", exact=True)
+    search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
     await search.fill("検索結果にない語" if source == "empty" else "編集対象")
     await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
     if source == "toolbar-open":
@@ -264,16 +296,16 @@ async def test_clear_search_preserves_keyboard_position(
     await button.focus()
     await playwright.async_api.expect(button).to_be_focused()
     await page.keyboard.press("Enter")
-    await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
-    await playwright.async_api.expect(rows).to_have_count(4)
+    await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
+    await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
     await playwright.async_api.expect(search).to_have_value("")
-    if source == "toolbar-open":
+    if source != "empty":
         await playwright.async_api.expect(button).to_be_focused()
     else:
         await playwright.async_api.expect(button).to_be_hidden()
         await playwright.async_api.expect(search).to_be_focused()
         await page.keyboard.press("Tab")
-        await playwright.async_api.expect(page.locator(".filters summary")).to_be_focused()
+        await playwright.async_api.expect(page.locator("#wi-filter-toggle")).to_be_focused()
 
 
 @pytest.mark.parametrize(("width", "height", "filters_open"), [(1366, 900, False), (390, 844, True), (320, 450, False)])
@@ -286,14 +318,14 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await page.goto(browser_harness.base_url + "/")
     rows = page.locator("#entry-list .entry-select")
     await playwright.async_api.expect(rows).to_have_count(4)
-    search = page.get_by_role("searchbox", name="検索", exact=True)
+    search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
     await search.fill("検索結果にない語")
     button = page.locator("#empty-clear-button")
     await playwright.async_api.expect(button).to_be_visible()
 
     async def fail_normal_list(route: playwright.async_api.Route) -> None:
         query = parse_qs(urlsplit(route.request.url).query)
-        if "q" not in query and query.get("status") == ["active"] and query.get("period") == ["2w"]:
+        if "q" not in query and query.get("status") == ["all"] and query.get("period") == ["all"]:
             await route.fulfill(status=503, json={"message": "一覧を一時取得できません"})
         else:
             await route.continue_()
@@ -318,12 +350,12 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     await playwright.async_api.expect(button).to_be_focused()
     await page.unroute(pattern, fail_normal_list)
     await page.keyboard.press("Enter")
-    await playwright.async_api.expect(rows).to_have_count(4)
+    await playwright.async_api.expect(rows.filter(has_text="awi.md")).to_be_visible()
     await playwright.async_api.expect(error).to_be_hidden()
     await playwright.async_api.expect(button).to_be_hidden()
     await playwright.async_api.expect(search).to_be_focused()
     await page.keyboard.press("Tab")
-    await playwright.async_api.expect(page.locator(".filters summary")).to_be_focused()
+    await playwright.async_api.expect(page.locator("#wi-filter-toggle")).to_be_focused()
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -336,7 +368,7 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
     await page.goto(browser_harness.base_url + "/")
     rows = page.locator("#entry-list .entry-select")
     await playwright.async_api.expect(rows).to_have_count(4)
-    await page.get_by_role("searchbox", name="検索", exact=True).fill("検索結果にない語")
+    await page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True).fill("検索結果にない語")
     button = page.locator("#empty-clear-button")
     await playwright.async_api.expect(button).to_be_visible()
     requested = asyncio.Event()
@@ -353,7 +385,7 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
     await page.route("**/api/entries?*", pause_list)
     await button.focus()
     await page.keyboard.press("Enter")
-    next_focus = page.locator(".filters summary")
+    next_focus = page.locator("#wi-filter-toggle")
     try:
         await asyncio.wait_for(requested.wait(), timeout=5)
         await playwright.async_api.expect(button).to_be_focused()
@@ -364,7 +396,7 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
         await playwright.async_api.expect(page.get_by_text("WI一覧を取得できません。", exact=True)).to_be_visible()
         await playwright.async_api.expect(button).to_be_visible()
     else:
-        await playwright.async_api.expect(rows).to_have_count(4)
+        await playwright.async_api.expect(rows).to_have_count(12)
         await playwright.async_api.expect(button).to_be_hidden()
     await playwright.async_api.expect(next_focus).to_be_focused()
 
@@ -377,7 +409,7 @@ async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_h
     await page.goto(browser_harness.base_url + "/")
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     await _open_filters(page)
-    search = page.get_by_label("検索", exact=True)
+    search = page.get_by_label("ワークアイテムを検索", exact=True)
     request_urls: list[str] = []
     page.on("request", lambda request: request_urls.append(request.url) if "/api/entries?" in request.url else None)
     await search.dispatch_event("compositionstart")
@@ -421,7 +453,7 @@ async def test_work_item_search_ime_and_pending_input_return_to_normal(browser_h
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_period_filter_limits_work_items_to_recent_by_default(browser_harness: _BrowserHarness) -> None:
+async def test_period_filter_is_applied_only_in_search(browser_harness: _BrowserHarness) -> None:
     harness = browser_harness
     page = harness.page
     now = datetime.datetime.now()
@@ -438,7 +470,7 @@ async def test_period_filter_limits_work_items_to_recent_by_default(browser_harn
     rows = page.locator("#entry-list .entry-select")
     await playwright.async_api.expect(period).to_have_value("all")
     await playwright.async_api.expect(rows.filter(has_text=names[1])).to_have_count(1)
-    await playwright.async_api.expect(rows.filter(has_text=names[20])).to_have_count(0)
+    await playwright.async_api.expect(rows.filter(has_text=names[20])).to_have_count(1)
 
     await period.select_option("4w")
     await playwright.async_api.expect(rows.filter(has_text=names[20])).to_have_count(1)
@@ -452,9 +484,9 @@ async def test_period_filter_limits_work_items_to_recent_by_default(browser_harn
 
     await page.locator("#clear-filters-button").click()
     await playwright.async_api.expect(period).to_have_value("all")
-    await playwright.async_api.expect(rows.filter(has_text=names[20])).to_have_count(0)
+    await playwright.async_api.expect(rows.filter(has_text=names[20])).to_have_count(1)
     await playwright.async_api.expect(rows.filter(has_text=names[1])).to_have_count(1)
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("直近2週間")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("全期間")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -591,7 +623,7 @@ async def test_work_item_important_toggle_badge_and_filter(
     await page.get_by_label("状態", exact=True).select_option("all")
     await page.get_by_label("重要", exact=True).select_option("yes")
     row = page.locator(f'.entry-select[data-key="{filename}"]')
-    await playwright.async_api.expect(row.locator(".important-badge")).to_have_text("重要")
+    await playwright.async_api.expect(row.locator("..").locator("..").locator(".important-badge")).to_have_text("重要")
     await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("、重要、"))
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     await row.focus()
@@ -602,7 +634,7 @@ async def test_work_item_important_toggle_badge_and_filter(
     await playwright.async_api.expect(row).to_have_count(0)
     await page.get_by_label("重要", exact=True).select_option("no")
     await playwright.async_api.expect(row).to_be_visible()
-    await playwright.async_api.expect(row.locator(".important-badge")).to_have_count(0)
+    await playwright.async_api.expect(row.locator("..").locator("..").locator(".important-badge")).to_have_count(0)
     saved_paths = list(browser_harness.root.rglob(filename))
     assert len(saved_paths) == 1
     assert "important:" not in saved_paths[0].read_text(encoding="utf-8")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import shutil
 from typing import Any
 
 from agent_toolkit._agents_server import context_usage, resume_waits
@@ -27,10 +26,10 @@ _MODEL_OUTPUT_STEP_TYPES = frozenset({"agent_response", "tool"})
 
 
 def _delegation_binary(environment: dict[str, str]) -> str:
-    executable = shutil.which("agy", path=environment.get("PATH", ""))
-    if executable is None:
-        raise ActionableRuntimeError("agyが見つかりません", next_action="agyを導入して認証を済ませ、起動元のPATHへ加える")
-    return executable
+    try:
+        return antigravity_cli.binary(environment)
+    except FileNotFoundError as error:
+        raise ActionableRuntimeError(str(error), next_action="agyを導入して認証を済ませ、起動元のPATHへ加える") from error
 
 
 def _system_prompt(launch_kind: LaunchKind) -> str:

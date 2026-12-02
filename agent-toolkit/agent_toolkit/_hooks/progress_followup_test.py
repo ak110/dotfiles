@@ -123,6 +123,11 @@ def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp
     assert "処理可能な担当なし: 1件（例 " in result
     assert names[-1] in result
     assert "書込対象" not in result
+    assert "追加配分は未確定" in result
+    assigned.writes.update({(repo.key, name): frozenset({name}) for name in names})
+    assert "配分可能" in point(can_start=True)
+    assigned.writes[(repo.key, names[-1])] = frozenset({names[0]})
+    assert "配分可能" not in point(can_start=True)
     assert "上限を使用中" in point(can_start=True, full=True)
     assert "処理可能な担当なし:" not in point(can_start=False)
 
@@ -526,14 +531,14 @@ def test_progress_reports_threshold_boundaries_without_making_missing_history_ze
     assigned = progress_evidence.Assignments(complete=True, selection={(repo.key, wi)})
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
     monkeypatch.setattr(progress_self_check, "_throughput_history", lambda *_args: None)
-    monkeypatch.setattr(progress_self_check, "_queue_pressure", lambda _now: (2, 5, 899))
+    monkeypatch.setattr(progress_self_check.status_resources, "queue_pressure", lambda _now: (2, 5, 899))
     monkeypatch.setattr(progress_self_check, "_load_pressure", lambda: (7.9, 4))
     point = progress_self_check._point_text("fixture", snapshot, current, {})
     assert "adopted 未確認" in point
     assert "処理可能の残り1件" in point
     assert "要打ち手:" not in point
 
-    monkeypatch.setattr(progress_self_check, "_queue_pressure", lambda _now: (2, 6, 10))
+    monkeypatch.setattr(progress_self_check.status_resources, "queue_pressure", lambda _now: (2, 6, 10))
     monkeypatch.setattr(progress_self_check, "_load_pressure", lambda: (8.0, 4))
     assigned.selection.clear()
     point = progress_self_check._point_text("fixture", snapshot, current, {})
@@ -610,7 +615,7 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
             state=session_registry.Resolution.RUNNING,
             resume_info=live_info,
             handoff_info=None,
-            live_executors=(object(),),
+            live_executors=(SimpleNamespace(pid=1),),
             resume_pending=False,
             owner_root_session_id="root",
         ),

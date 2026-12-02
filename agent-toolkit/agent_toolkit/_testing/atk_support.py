@@ -15,7 +15,7 @@ from agent_toolkit._atk import plans as _plans_module
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import alerts as _wi_alerts
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi.mutations import transitions as _mutation_transitions
+from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
 from agent_toolkit._common import codex_models
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing import wi_bodies as _wi_bodies
@@ -216,7 +216,7 @@ def _prepare_sync_mutation(entry: str, monkeypatch: pytest.MonkeyPatch) -> list[
                 (notes / "started.txt").write_text("started\n", encoding="utf-8")
                 _wi_sync.commit_and_push(notes, "chore: start", ["started.txt"])
 
-        monkeypatch.setattr(_mutation_transitions, "cmd_start_processing", commit_in_lock)
+        monkeypatch.setattr(_transition_cli, "cmd_start_processing", commit_in_lock)
         return ["wi", "start-processing", "awi.md"]
     monkeypatch.setattr(_plans_module, "dispatch", lambda *_args: 0)
     return ["plans", "commit", "01-0900_example.md"]

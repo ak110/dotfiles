@@ -3,7 +3,7 @@ import json
 import os
 import pathlib
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -136,7 +136,11 @@ def checked[T](read: Callable[[], T], default: T) -> T:
 
 
 def progress_coverage(
-    session_id: str, *, activity: dict[str, str] | None = None
+    session_id: str,
+    *,
+    activity: dict[str, str] | None = None,
+    sessions: dict[str, dict] | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> tuple[str | None, dict[str, str | None] | None]:
     """欠損のない同じルートの表示投影から稼働候補を返す。  pyfltr: allow-comment"""
     import os  # pylint: disable=import-outside-toplevel
@@ -150,7 +154,8 @@ def progress_coverage(
     from agent_toolkit._common import session_launchers, session_registry  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common.next_action import ActionableError  # pylint: disable=import-outside-toplevel
 
-    identity = shared_roots.resolve_conversation_root(os.environ)
+    env = os.environ if environment is None else environment
+    identity = shared_roots.resolve_conversation_root(env)
     if identity is None or identity.current_session_id != session_id or not identity.mapping_confirmed:
         return None, None
     root = identity.root_session_id
@@ -158,7 +163,7 @@ def progress_coverage(
     owner_seen = False
     cutoff = status_reader.heartbeat_cutoff()
     try:
-        writer = shared_roots.resolve_wait_identity(os.environ, None)
+        writer = shared_roots.resolve_wait_identity(env, None)
         if writer is None or writer.root_session_id != root:
             return root, None
         paths = shared_layout.list_status_files(root, strict=True)
@@ -189,6 +194,8 @@ def progress_coverage(
                     or not isinstance(status := row.get("status"), str)
                 ):
                     return root, None
+                if sessions is not None:
+                    sessions[identifier] = {**row, "parent_session_id": host}
                 if status not in _agents_server_state.TERMINAL_STATUSES:
                     if identifier in parents and parents[identifier] != host:
                         return root, None

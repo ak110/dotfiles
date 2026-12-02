@@ -26,8 +26,8 @@ provider IDの定義と認証は各端末の`config.toml`と環境変数に置�
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |
 | `subscription` | サブスクリプション（ClaudeのPro・Max、ChatGPTのプラン） | Claudeは`claude auth login`、Codexは`codex login`によるChatGPTログイン |
-| `credits` | 有限のAPIクレジット（Claudeのみ。Codexではクレジットを自動で使わない） | API接続の環境変数を保存した共有設定 |
-| `payg` | 従量課金API | Claudeは`credits`と同じ形式で接続先とキーを別に用意する。Codexは`config.toml`のprovider定義 |
+| `credits` | 有限のAPIクレジット（Claudeのみ。Codexではクレジットを自動で使わない） | 対象端末の`claude_credits_env`へ保存するAPI接続の環境変数 |
+| `payg` | 従量課金API | Claudeは`credits`と同じ形式で対象端末の`claude_payg_env`へ接続先とキーを保存する。Codexは`config.toml`のprovider定義 |
 
 Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意する。
 画面を開けない場合は`atk config set <キー> <値>`で保存する。
@@ -62,7 +62,7 @@ Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意す
 ただし、実行中の委譲先が待たない利用上限で拒否された時、その工程の別モデル候補がサブスクリプション（または`credits`・agy）で起動できる間は、同じ会話のまま`payg`へは移らず別モデルへの引き継ぎを案内し、どの候補も1巡目で起動できない時だけ`payg`へ移る。
 解除を待つ設定（`claude_usage_limit_wait`・`codex_usage_limit_wait`）の対象の利用上限では、移らずに解除を待つ。
 工程別モデル設定を変えた後、変更前のモデルで動く委譲先が利用上限で拒否された場合は、別モデルへの引き継ぎ起動を案内する。
-案内に従った後任は新しい会話として、変更後の設定と、前任の起動本文・追加指示・最終応答の記録を受け取る。
+案内に従った後任は、変更後の設定で新しい会話として作業を引き継ぐ（引き継ぐ記録は[引き継ぎ起動の設計](../development/design-agents-runtime-handoff-resume.md)を参照）。
 設定を変えていない場合と、モデル候補を直接指定した委譲先では、元の待機・接続切替を保つ。
 `credits`の残高不足を観測してから1時間は、新しい委譲先で`credits`を使用順の最後へ回す。
 Claudeの統括担当は、起動時と再開時に利用可能な接続を確かめ、本作業にも同じ接続を使う。
@@ -114,26 +114,17 @@ Claude統括が上限で停止した場合は、旧CLIの終了確認後に同�
 ### 委譲先のモデルを指定して切り替える
 
 作業を依頼しているエージェントへ、委譲先と切り替え先のモデルを指示する。
-前任の終了後に`start`の`handoff_from`に前任の識別子を渡して引き継ぐ。
-前任に適用されたユーザー指定は、`model_type`を省くと後任へ引き継ぐ。
-設定へ戻す時は工程名を指定する。
-ユーザーが新しい候補を指定した場合は、`model_type`に候補列、`model_override`に`user_instruction`を指定する。
-ユーザーは切替先のモデルと対象の委譲を伝えればよい。
-[上書きの手順](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)で会話の行番号やWIの参照は求めない。
-前任の会話を要約するモデルは呼ばず、新しい会話へ記録を渡す。
+前任が終了したら、エージェントが前任の記録を要約せずに新しい会話へ渡す。
+会話の行番号やWIを指定する必要はない（[引き継ぎの設計](../development/design-agents-runtime-handoff-resume.md)）。
 切替元・切替先はClaude・Codex・Antigravity・OpenCodeに対応する。
 
 ### 同時に動かす委譲先の上限
 
 `agents_server`は、マシン全体で作業中の委譲先の数が上限に達すると、新しい起動と止まった委譲先への追送を空きが出るまで待たせる。
 役割・エンジン・起動ディレクトリを問わず合算する。
-子の結果を`atk agents wait`で待っている委譲元と、子の起動が待たされている委譲元は数えない（委譲元の枠で子や孫の起動が止まらないようにするため）。
-上限は起動を許可する時点で判定する。
-許可の後に依頼元が待機へ入らず作業を続けると、依頼元1件につき最大1件だけ一時的に上限を超える。
 上限は既定で論理CPU数の2.5倍で、`atk config set agents_concurrency <値>`で変えられる。
 値は係数（例: `3x`）、絶対値（例: `12`）、`off`（制限しない）のいずれかとする。
-待たされた起動は、起動結果の`admission_wait_seconds`に待った秒数が入る。
-止まった委譲先への追送で待った場合は、`atk agents list`と`show`の最後の操作に待った秒数が現れる。
+数える対象と判定の時点は[起動契約の設計](../development/design-agents-server-start.md#同時に動かす委譲先の上限)を参照。
 
 ### 認証の用意
 
@@ -152,9 +143,7 @@ ANTHROPIC_API_KEY=YOUR_API_KEY
 `ANTHROPIC_AUTH_TOKEN`は`ANTHROPIC_API_KEY`より優先するため、直接接続用の項目にはAPIキーだけを書く。
 変数の意味は[Claude Codeの認証仕様](https://code.claude.com/docs/en/authentication#authentication-precedence)を参照。
 
-保存先はprivate-notesの`atk-config.json`で、Gitの同期先があれば認証情報も全ホストへ同期する。
-同期先がなくても同じ共有ファイルへ保存し、端末固有の`config.json`には保存しない。
-値は保存先では平文であり、private-notesとそのGit履歴へのアクセスを制限する。
+値は端末の設定ファイルに平文で保存するため、そのファイルへのアクセスを制限する。
 画面とCLIでは、名前に`KEY`・`TOKEN`・`SECRET`・`PASSWORD`を含む変数の値を`[REDACTED]`に伏せ、URL・リージョン・モデル名はそのまま表示する。
 伏せ字を変えずに保存すると秘密値を保持し、新しい値で上書きできる。
 変数の行を消すとその変数を削除し、空欄で保存するとその項目を空にする。
@@ -163,4 +152,3 @@ ANTHROPIC_API_KEY=YOUR_API_KEY
 
 CodexのAPI接続は、`config.toml`へ接続先とAPIキーの環境変数名をproviderとして定義する。
 定義の書き方は[Codex利用ガイド](codex-guide.md#codexのサブスクとapi接続先)を参照。
-以降の設定例では、APIクレジットのproviderを`my-credits`、従量課金APIのproviderを`my-payg`という名前で定義した場合を示す。

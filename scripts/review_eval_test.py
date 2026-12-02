@@ -234,7 +234,7 @@ def test_prepare_rebuilds_worktree_and_launch_values(tmp_path, monkeypatch, caps
 
 
 @pytest.mark.parametrize("form", ["list", "paragraph", "legacy"])
-@pytest.mark.parametrize("supplement_form", ["list", "paragraph", "ordered"])
+@pytest.mark.parametrize("supplement_form", ["list", "paragraph", "ordered", "zero"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
@@ -256,6 +256,7 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
         "list": ("- 条件A\n- 条件B | 縦線\n", "- ", 1),
         "paragraph": ("条件A\n\n条件B | 縦線\n", "", 1),
         "ordered": ("3. 条件A\n3. 条件B | 縦線\n", "3. ", 3),
+        "zero": ("0. 条件A\n0. 条件B | 縦線\n", "0. ", 0),
     }[supplement_form]
     second_number = first_number + 1
     (entries / "20261001-000000-001.md").write_text(
@@ -273,12 +274,15 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
     (entries / "20261001-000000-004.md").write_text(
         head.replace("source: fix\n", "") + "# 人間由来\n## 完成条件\n- 条件\n", encoding="utf-8"
     )
+    (entries / "20261001-000000-005.md").write_text(
+        head.replace("source: fix\n", "") + "# 原文形式\n\n原文を照合する。\n", encoding="utf-8"
+    )
     plan_dir = notes / "plans/2026/10"
     plan_dir.mkdir(parents=True)
     (plan_dir / "01-0000_case.md").write_text(
         "# 計画\n## 概要\n### 計画メタ情報\n- 関連WI:\n"
         "  - 20261001-000000-001.md: 新形式\n  - 20261001-000000-002.md: 旧形式\n"
-        "  - 20261001-000000-003.md: 旧形式\n  - 20261001-000000-004.md: 人間由来\n",
+        "  - 20261001-000000-003.md: 旧形式\n  - 20261001-000000-004.md: 人間由来\n  - 20261001-000000-005.md: 原文形式\n",
         encoding="utf-8",
     )
     (plan_dir / "01-0000_case.wi-commits.jsonl").write_text(
@@ -328,11 +332,11 @@ async def test_prepare_builds_condition_table_accepted_by_launch_preflight(
         assert f"| 20261001-000000-001.md | {first_number + 3} | 主要完成状態 |" in contract
         assert "ファイルB \\| 文書を更新する。" in contract
         assert "| 20261001-000000-001.md 反映内容2 |" in contract
-    assert "20261001-000000-002.md" not in contract
-    assert "20261001-000000-003.md" not in contract
-    assert "20261001-000000-004.md" not in contract
+    for n in range(2, 5):
+        assert f"| 20261001-000000-00{n}.md | 1 | 補足条件 | - 条件 | 完成条件 1 |" in contract
+    assert "20261001-000000-005.md" not in contract
     originals = json.loads(pathlib.Path(extra_params["評価用WI原本"]).read_text(encoding="utf-8"))
-    assert set(originals) == {f"20261001-000000-00{n}.md" for n in range(1, 5)}
+    assert set(originals) == {f"20261001-000000-00{n}.md" for n in range(1, 6)}
     assert pathlib.Path(originals["20261001-000000-001.md"]).read_bytes() == original_bytes
     saved_text = pathlib.Path(originals["20261001-000000-001.md"]).read_text(encoding="utf-8")
     (entries / "20261001-000000-001.md").write_text(

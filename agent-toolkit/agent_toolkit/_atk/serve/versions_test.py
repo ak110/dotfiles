@@ -40,9 +40,10 @@ def _publication(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, st
 
 
 def test_versions_command_passes_published_oid(monkeypatch, tmp_path):
-    def show(repo, *, published, serve_address, agents, isolated_agents):
+    def show(repo, *, published, published_branch, serve_address, agents, isolated_agents):
         assert repo == tmp_path
         assert published == "1" * 40
+        assert published_branch is None
         assert serve_address is None
         assert agents == (True, None)
         assert isolated_agents is None
@@ -59,7 +60,7 @@ def test_versions_command_passes_published_oid(monkeypatch, tmp_path):
 @pytest.mark.parametrize("shared_status", ("match", "older", "unavailable"))
 def test_cli_isolated_version_does_not_decide_publication(publication, monkeypatch, capsys, shared_status):
     _origin, checkout, published = publication
-    shared_identity = versions.published_plugin(checkout, published)
+    shared_identity = versions.published_plugin(checkout, published, "develop")
     assert shared_identity is not None
     older_identity = "0.9.0/" + "b" * 64
     shared = {"match": shared_identity, "older": older_identity, "unavailable": None}[shared_status]
@@ -67,7 +68,7 @@ def test_cli_isolated_version_does_not_decide_publication(publication, monkeypat
     monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
     parser = argparse.ArgumentParser()
     command.build_parser(parser)
-    args = parser.parse_args(["versions", "--published", published, "--skip-serve"])
+    args = parser.parse_args(["versions", "--published", published, "--published-branch", "develop", "--skip-serve"])
     result = command.dispatch(
         args,
         home=checkout,
@@ -85,7 +86,7 @@ def test_cli_isolated_version_does_not_decide_publication(publication, monkeypat
 @pytest.mark.asyncio
 async def test_two_publications_require_runtime_activation(publication, tmp_path):
     origin, checkout, first = publication
-    running_agents = versions.published_plugin(checkout, first)
+    running_agents = versions.published_plugin(checkout, first, "develop")
     assert running_agents is not None
     notes = tmp_path / "notes"
     notes.mkdir()
@@ -101,8 +102,9 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
     previous = first
     for version in ("1.0.1", "1.0.2"):
         published = publish(origin, version)
-        assert versions.latest_published(checkout) == published
-        assert versions.published_plugin(checkout, published) is None
+        assert versions.latest_publication(checkout, local_only=True) == (previous, "develop")
+        assert versions.latest_publication(checkout) == (published, "develop")
+        assert versions.published_plugin(checkout, published, "develop") is None
         unavailable = await (await client.get("/api/runtime-versions")).get_json()
         assert "agents_server: バージョンを取得できません" in unavailable[1]
         git(checkout, "pull", "--ff-only")
@@ -111,20 +113,22 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         warnings = await (await client.get("/api/runtime-versions")).get_json()
         assert warnings == [
             f"atk serve: 公開バージョンと不一致（未反映）（稼働バージョン: {previous}、公開バージョン: {published}）",
-            versions.VersionCheck("agents_server", running_agents, versions.published_plugin(checkout, published)).message(),
+            versions.VersionCheck(
+                "agents_server", running_agents, versions.published_plugin(checkout, published, "develop")
+            ).message(),
         ]
         assert warnings[1].startswith("agents_server: 公開バージョンと不一致")
         assert version in warnings[1]
 
         client = start()
         assert await (await client.get("/api/runtime-versions")).get_json() == warnings[1:]
-        running_agents = versions.published_plugin(checkout, published)
+        running_agents = versions.published_plugin(checkout, published, "develop")
         assert await (await client.get("/api/runtime-identity")).get_json() == {"revision": published}
         assert not await (await client.get("/api/runtime-versions")).get_json()
         previous = published
 
     publish(checkout, "1.0.3")
-    assert versions.latest_published(checkout) == previous
+    assert versions.latest_publication(checkout)[0] == previous
     assert not await (await client.get("/api/runtime-versions")).get_json()
     git(checkout, "remote", "set-url", "origin", str(tmp_path / "missing"))
     warnings = await (await client.get("/api/runtime-versions")).get_json()
@@ -138,7 +142,7 @@ def test_agents_digest_matches_published_modules_and_detects_local_changes(publi
     module = root / "agent_toolkit" / "main.py"
     version = "1.0.0.1"
     generation = code_digest(version, [(module.relative_to(root), module.read_bytes())])
-    expected = versions.published_plugin(checkout, published)
+    expected = versions.published_plugin(checkout, published, "develop")
     assert expected == f"{version}/{generation}"
 
     changed_generation = code_digest(version, [(module.relative_to(root), b"locally modified")])
@@ -147,18 +151,18 @@ def test_agents_digest_matches_published_modules_and_detects_local_changes(publi
 
 def test_unbumped_develop_publications_distinguish_runtime_versions(publication):
     origin, checkout, first = publication
-    previous = versions.published_plugin(checkout, first)
+    previous = versions.published_plugin(checkout, first, "develop")
     assert previous is not None and previous.startswith("1.0.0.1/")
     git(origin, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "update")
     git(checkout, "pull", "--ff-only")
-    current = versions.latest_published(checkout)
-    expected = versions.published_plugin(checkout, current)
+    current = versions.latest_publication(checkout)[0]
+    expected = versions.published_plugin(checkout, current, "develop")
     assert expected is not None and expected.startswith("1.0.0.2/")
     result = versions.VersionCheck("agents_server", previous, expected)
     assert result.status == "mismatch"
     assert "稼働バージョン: 1.0.0.1、公開バージョン: 1.0.0.2" in result.message()
     git(checkout, "switch", "-c", "master")
-    released = versions.published_plugin(checkout, current)
+    released = versions.published_plugin(checkout, current, "master")
     assert released is not None and released.startswith("1.0.0/")
 
 
@@ -167,3 +171,63 @@ def test_startup_revision_does_not_identify_dirty_package(publication):
     assert versions.startup_revision(checkout) == published
     (checkout / "agent-toolkit" / "agent_toolkit" / "local.py").touch()
     assert versions.startup_revision(checkout) is None
+
+
+@pytest.mark.parametrize("route", (None, "develop", "master"))
+def test_same_oid_requires_publication_route(publication, monkeypatch, capsys, route):
+    origin, checkout, published = publication
+    git(origin, "branch", "master", published)
+    git(checkout, "switch", "-c", "local-name")
+    identity = versions.published_plugin(checkout, published, route or "develop")
+    assert identity is not None
+    monkeypatch.setattr(versions, "dotfiles_checkout", lambda _home: checkout)
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    argv = ["versions", "--published", published, "--skip-serve"]
+    if route is not None:
+        argv.extend(("--published-branch", route))
+    result = command.dispatch(parser.parse_args(argv), home=checkout, agents_version=lambda: (True, identity))
+    output = capsys.readouterr().out
+    assert result == (1 if route is None else 0)
+    assert ("公開の配布経路を特定できません" in output) is (route is None)
+
+
+def test_explicit_oid_without_route_rejects_unreachable_origin(publication, capsys):
+    _origin, checkout, published = publication
+    identity = versions.published_plugin(checkout, published, "develop")
+    assert identity is not None
+    git(checkout, "remote", "set-url", "origin", str(checkout / "missing-origin"))
+    assert versions.show_versions(checkout, published=published, serve_address=None, agents=(True, identity)) == 1
+    assert "公開の配布経路を特定できません" in capsys.readouterr().out
+
+
+def test_explicit_route_rejects_identity_from_the_other_route(publication):
+    origin, checkout, published = publication
+    git(origin, "branch", "master", published)
+    identity = versions.published_plugin(checkout, published, "develop")
+    assert identity is not None
+    result = versions.show_versions(
+        checkout, published=published, published_branch="master", serve_address=None, agents=(True, identity)
+    )
+    assert result == 1
+
+
+@pytest.mark.parametrize("advanced", ("develop", "master"))
+def test_explicit_oid_does_not_guess_from_a_single_matching_tip(publication, advanced):
+    origin, checkout, revision = publication
+    git(origin, "branch", "master", revision)
+    git(origin, "switch", advanced)
+    publish(origin, "1.0.1")
+    branch = "master" if advanced == "develop" else "develop"
+    identity = versions.published_plugin(checkout, revision, branch)
+    assert identity is not None
+    assert versions.show_versions(checkout, published=revision, serve_address=None, agents=(True, identity)) == 1
+
+
+@pytest.mark.parametrize("actions", ([], ["logs"]))
+def test_explicit_route_rejected_outside_versions(tmp_path, actions):
+    parser = argparse.ArgumentParser()
+    command.build_parser(parser)
+    with pytest.raises(SystemExit) as error:
+        command.dispatch(parser.parse_args([*actions, "--published-branch", "develop"]), home=tmp_path)
+    assert error.value.code == 2

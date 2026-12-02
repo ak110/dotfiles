@@ -338,11 +338,16 @@ def _launch(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedPro
 
 
 def _probe_model(orchestrator: str) -> str:
-    for key in ("chores_fast_model", "review_fast_model"):
+    keys = ("chores_fast_model", "review_fast_model")
+    if orchestrator == "agy":
+        keys += ("chores_model", "review_model", "write_model", "execute_model", "orchestrate_model", "cli_model")
+    for key in keys:
         for engine, model, _effort in _config.parse_stage_model_candidates(_config.resolve_mutable_setting(key)):
             if engine == orchestrator:
                 return _config.resolve_catalog([(engine, model, _PROBE_EFFORT)])[0][1]
-    model = {"claude": "haiku", "codex": "luna", "agy": "gemini-3.8-flash"}.get(orchestrator)
+    if orchestrator == "agy":
+        raise ValueError("Antigravityの候補がありません。atk config set chores_fast_modelで候補を設定してください")
+    model = {"claude": "haiku", "codex": "luna"}.get(orchestrator)
     if model is None:
         raise ValueError(f"軽量可用性プローブに対応しないengine: {orchestrator}")
     return _config.resolve_catalog([(orchestrator, model, _PROBE_EFFORT)])[0][1]

@@ -2335,7 +2335,7 @@
     "Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。": 1,
     "Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。": 1,
     "候補中のCodex系列名を実行時の完全IDへ解決する。": 1,
-    "参考一覧外のモデル候補の警告に添える次の操作。": 1,
+    "実行系の一覧と異なる候補の警告に添える次の操作。": 1,
     "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_connections_test.py": {
@@ -2356,18 +2356,14 @@
     "config serveの契約を検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_settings.py": {
-    "Antigravity CLIの`--model`は、`agy models`が返す推論の深さ込みの完全スラッグと、": 1,
     "IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を": 1,
     "Windowsだけ別の番号にして衝突を避ける。": 1,
     "agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。": 1,
     "platformdirsの設定ディレクトリ解決規約に従い、設定ファイル配置ディレクトリを返す。 `appauthor=False`はWindowsでappnameが二重階層になる挙動を防ぐ。": 1,
-    "「agent-toolkit/agent_toolkit/_atk/config.py：Antigravity CLIのモデル指定：2026年9月18日」が持つ。": 1,
     "変更可能な設定の検証前の値を、環境変数、保存値、初期値の順に解決して返す。未知のキーは`KeyError`を送出する。": 1,
-    "実物を確認した日付と再検証手段は`docs/development/audit-records.md`の": 1,
     "工程ごとに直接解決するモデル候補列の種別。": 1,
     "未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。": 1,
-    "検証済みの値を保存・表示する正規形へ揃える。": 1,
-    "深さを除いたベース名の双方を受理する。本ツールは深さを`--effort`で別に渡すためベース名を置く。": 1
+    "検証済みの値を保存・表示する正規形へ揃える。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_test.py": {
     "configの契約を検証する。": 1,

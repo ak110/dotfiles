@@ -34,15 +34,10 @@ if ($ReportOnly) {
     Remove-Item -LiteralPath $file.FullName -Force
     exit 0
 }
-function Test-PythonPatchPending {
-    # keyはビルド日付を含まず、同じpatch版の新しいビルドを検出できない。更新できない回の見送りの判定にだけ使う。
-    $listed = @{}
-    foreach ($source in '--only-downloads', '--only-installed') {
-        $code = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'list', 'cpython-3.15', $source, '--managed-python', '--output-format', 'json') -Probe
-        if ($code -ne 0) { return $true }
-        $listed[$source] = @($script:lastStageOutput | ConvertFrom-Json | ForEach-Object { $_ } | ForEach-Object { $_.key })
-    }
-    return @($listed['--only-downloads'] | Where-Object { $_ -notin $listed['--only-installed'] }).Count -gt 0
+function Get-ManagedPythonKeys([string] $Source) {
+    $code = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'list', 'cpython-3.15', $Source, '--managed-python', '--output-format', 'json') -Probe
+    if ($code -ne 0) { throw '管理Pythonの版を取得できないため更新を見送ります。' }
+    $script:lastStageOutput | ConvertFrom-Json | ForEach-Object { $_ } | ForEach-Object { $_.key }
 }
 
 try {
@@ -83,7 +78,12 @@ try {
         $locking = @(Get-PytoolsEnvLockingProcess -Directory $pythonRoot -ExcludeIds $excluded | Where-Object { $_.IsMediaRemote -or $_.ExecutablePath -match '\\cpython-3\.15[^\\]*\\' })
         $unrestorable = @($locking | Where-Object { -not $_.IsMediaRemote })
         $state = Join-Path $env:LOCALAPPDATA 'agent-toolkit\python-upgrade-deferred.txt'
-        if ($unrestorable.Count -and -not (Test-PythonPatchPending)) {
+        $downloads = @(Get-ManagedPythonKeys '--only-downloads')
+        if ($downloads.Count -ne 1 -or $downloads[0] -notmatch '^cpython-(3\.15\.[0-9]+(?:(?:a|b|rc)[0-9]+)?)-') {
+            throw '管理Python 3.15の導入版を特定できないため更新を見送ります。'
+        }
+        $requirement = "cpython-$($Matches[1])"
+        if ($unrestorable.Count -and $downloads[0] -in @(Get-ManagedPythonKeys '--only-installed')) {
             Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
         } elseif ($unrestorable.Count) {
             $count = 0
@@ -99,7 +99,7 @@ try {
             try {
                 $stopped = @($locking)
                 Invoke-PytoolsMediaRemoteStop -Processes $locking
-                $code = Invoke-UpdateStage '管理Pythonの更新' continue 900 $UvPath @('python', 'install', '--upgrade', '3.15')
+                $code = Invoke-UpdateStage '管理Pythonの更新' continue 900 $UvPath @('python', 'install', $requirement)
                 if ($code -eq 0) { Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue }
             } finally {
                 if ($stopped.Count) {
@@ -108,7 +108,7 @@ try {
                     $toolCode = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('tool', 'dir') -Probe
                     if ($toolCode -ne 0) { throw 'pytoolsの導入先を取得できません。update-dotfilesを再実行してください。' }
                     $toolDir = $script:lastStageOutput
-                    $restartCode = Invoke-UpdateStage '管理Pythonの更新' continue 60 (Join-Path $toolDir 'pytools\Scripts\python.exe') @(
+                    $restartCode = Invoke-UpdateStage '管理Pythonの更新' continue 150 (Join-Path $toolDir 'pytools\Scripts\python.exe') @(
                         '-c', 'from pytools._internal.setup_media_remote import run; outcome=run(); print(outcome.failure or str()); raise SystemExit(bool(outcome.failure))'
                     )
                     if ($restartCode -ne 0) { throw 'メディアリモコンを再起動できません。dotfiles-post-applyを実行してください。' }

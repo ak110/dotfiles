@@ -1,4 +1,4 @@
-import {BASE_PATH, formatDisplayTime} from "./common.js";
+import {formatDisplayTime} from "./common.js";
 
 // 旧版のSSH先ホストが返す撤去済みのリセット設定も編集欄に出さない。 pyfltr: allow-comment
 const resetSettings = new Set(["claude_auto_reset", "codex_auto_reset", "usage_reset_permissions"]);
@@ -45,7 +45,6 @@ function reflection(key, item, data) {
   if (data.listen?.[key] && data.listen[key][1] !== "atk config") return "起動時の指定を外して再起動した後";
   if (key === "remote_hosts") return "保存後。計画・セッションは次回起動時";
   if (key.startsWith("serve_")) return "次回のatk serve起動時";
-  if (key === "dotfiles_mode") return "次のdotfiles更新時";
   return null;
 }
 
@@ -324,7 +323,10 @@ export function createSettingsView({content, navigation, actions}) {
     const summary = element("summary");
     const name = element("strong", title, "settings-row-label");
     const current = element("span", "", "settings-current-values");
-    const unsaved = element("span", "未保存", "settings-draft-state");
+    const unsaved = element("span", "", "settings-draft-state");
+    unsaved.setAttribute("role", "img");
+    unsaved.setAttribute("aria-label", "未保存");
+    unsaved.title = "未保存";
     unsaved.hidden = true;
     summary.append(name, current, unsaved);
     const body = element("div", "", "settings-row-body");
@@ -369,7 +371,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   function updateDetails(record, key, item) {
     const lines = [];
-    if (item.format) lines.push(`形式: ${item.format}`);
+    if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
     if (item.default !== undefined) lines.push(`初期値: ${item.default || "未指定"}`);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
@@ -682,94 +684,112 @@ export function createSettingsView({content, navigation, actions}) {
     return String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).join(",");
   }
 
-  // エンジン順はモデル名とeffortを変えず、各工程の候補の並び替えと不足エンジンの補完だけを行う。  pyfltr: allow-comment
-  // 今と適用後の候補を同じ部品の縦の並びで示し、変化を文で説明せずに見せる。  pyfltr: allow-comment
-  function candidateList(candidates) {
-    const list = element("ol", "", "engine-order-candidates");
-    for (const [index, candidate] of String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).entries()) {
-      const chip = element("span", "", index === 0 ? "status-chip engine-order-first" : "status-chip");
-      // 狭い幅では、エンジン・モデル・effortの区切りで折り返す。  pyfltr: allow-comment
-      for (const [partIndex, part] of candidate.split(/(?<=[:/])/).entries()) {
-        if (partIndex > 0) chip.append(document.createElement("wbr"));
-        chip.append(part);
-      }
-      const item = element("li");
-      item.append(chip);
-      list.append(item);
-    }
-    return list;
-  }
+  let engineOrderBlock;
+  let engineOrderSelect;
+  let engineOrderChanges;
+  let engineOrderApply;
+  let engineOrderTouched = false;
 
-  function engineOrderTable(name, values, local) {
+  function engineOrderTable(values, local) {
     const table = element("table");
-    table.setAttribute("aria-label", `エンジン順 ${name}`);
+    table.setAttribute("aria-label", "適用後のエンジン順");
     const headers = table.createTHead().insertRow();
-    for (const text of ["工程", "今", "適用後"]) {
-      const header = element("th", text);
-      header.scope = "col";
-      headers.append(header);
+    for (const text of ["モデル設定", "適用後"]) {
+      const heading = element("th", text);
+      heading.scope = "col";
+      headers.append(heading);
     }
     const body = table.createTBody();
-    for (const [key, saved] of Object.entries(values)) {
-      const current = local.settings[key]?.effective;
+    for (const [key, reordered] of Object.entries(values)) {
       const row = body.insertRow();
       row.dataset.engineOrderKey = key;
       const heading = element("th", key);
       heading.scope = "row";
       row.append(heading);
-      row.insertCell().append(candidateList(current));
       const cell = row.insertCell();
-      cell.append(candidateList(saved));
-      if (normalizeCandidates(current) !== normalizeCandidates(saved)) cell.className = "engine-order-changed";
+      const candidates = normalizeCandidates(reordered).split(",").filter(Boolean);
+      cell.textContent = candidates.map(model => model.split(":", 1)[0]).join(" → ");
+      if (normalizeCandidates(local.settings[key]?.effective) !== normalizeCandidates(reordered)) {
+        cell.className = "engine-order-changed";
+        cell.append(element("span", "変更あり", "engine-order-mark"));
+      }
+    }
+    if (body.querySelector(".engine-order-changed")) {
+      headers.cells[1].textContent = "適用後（未適用）";
+      table.setAttribute("aria-label", "適用後のエンジン順（未適用）");
     }
     return table;
   }
 
-  // 開閉と適用の結果の表示を保つため、各エンジン順の部品は作り直さず、表だけを最新の値で差し替える。  pyfltr: allow-comment
-  let engineOrderBlock;
-  const engineOrderTables = new Map();
   function renderEngineOrders() {
     const local = data("");
     if (!local?.engine_orders || !Object.keys(local.engine_orders).length) return;
+    const orders = Object.entries(local.engine_orders).filter(([, values]) =>
+      Object.keys(values).every(key => local.settings[key] && !local.settings[key].read_only && !local.settings[key].error));
     if (!engineOrderBlock) {
       engineOrderBlock = element("div", "", "settings-engine-orders");
       sections.get("models").append(engineOrderBlock);
+      const item = element("div", "", "settings-row settings-engine-order");
+      item.dataset.engineOrder = "";
+      const field = element("div", "", "settings-engine-order-field");
+      const label = element("label", "engine-order");
+      engineOrderSelect = control([""], false, {"": "未選択"});
+      label.htmlFor = engineOrderSelect.id;
+      engineOrderSelect.addEventListener("change", () => {
+        engineOrderTouched = true;
+        renderEngineOrders();
+      });
+      engineOrderChanges = element("div", "", "settings-comparison-scroll");
+      const output = element("p", "", "settings-row-result");
+      output.setAttribute("role", "status");
+      engineOrderApply = button("適用", () => {
+        const name = engineOrderSelect.value;
+        return actions.run("", {action: "engine-order", engine_order: name}, output, `${name} を保存しました。`);
+      });
+      field.append(label, engineOrderSelect, engineOrderApply);
+      item.append(field, engineOrderChanges, output);
+      engineOrderBlock.append(item);
     }
-    for (const [name, values] of Object.entries(local.engine_orders)) {
-      if (Object.keys(values).some(key => !local.settings[key] || local.settings[key].read_only)) continue;
-      let scroll = engineOrderTables.get(name);
-      if (!scroll) {
-        const detail = element("details", "", "settings-row settings-engine-order");
-        detail.dataset.engineOrder = name;
-        const summary = element("summary");
-        summary.append(element("strong", `エンジン順 ${name}`, "settings-row-label"));
-        scroll = element("div", "", "settings-comparison-scroll");
-        scroll.tabIndex = 0;
-        scroll.setAttribute("role", "region");
-        scroll.setAttribute("aria-label", `エンジン順 ${name}`);
-        const body = element("div", "", "settings-row-body");
-        const output = element("p", "", "settings-row-result");
-        output.setAttribute("role", "status");
-        const footer = element("div", "", "form-actions");
-        footer.append(button("適用", () => actions.run("", {action: "engine-order", engine_order: name}, output)));
-        body.append(scroll, footer, output);
-        detail.append(summary, body);
-        engineOrderBlock.append(detail);
-        engineOrderTables.set(name, scroll);
-      }
-      scroll.replaceChildren(engineOrderTable(name, values, local));
+    const options = ["", ...orders.map(([name]) => name)];
+    const active = engineOrderSelect.value;
+    if (JSON.stringify([...engineOrderSelect.options].map(option => option.value)) !== JSON.stringify(options)) {
+      engineOrderSelect.replaceChildren(...options.map(name => {
+        const option = element("option", name || "未選択");
+        option.value = name;
+        return option;
+      }));
     }
-    if (!engineOrderBlock.querySelector("[data-model-candidates]")) {
-      const candidates = element("details", "", "settings-row");
+    const exact = orders.find(([, values]) => Object.entries(values).every(([key, reordered]) =>
+      normalizeCandidates(reordered) === normalizeCandidates(local.settings[key]?.effective)));
+    engineOrderSelect.value = engineOrderTouched && options.includes(active) ? active : exact?.[0] ?? "";
+    const values = local.engine_orders[engineOrderSelect.value];
+    engineOrderChanges.replaceChildren(...(values ? [engineOrderTable(values, local)] : []));
+    engineOrderApply.disabled = !values || !engineOrderChanges.querySelector(".engine-order-changed");
+    let candidates = engineOrderBlock.querySelector("[data-model-candidates]");
+    if (!candidates) {
+      candidates = element("details", "", "settings-row");
       candidates.dataset.modelCandidates = "";
       const summary = element("summary");
-      summary.append(element("strong", "モデル候補の例", "settings-row-label"));
+      summary.append(element("strong", "ホストごとに取得したモデル候補", "settings-row-label"));
       candidates.append(summary);
-      const body = element("div", "", "settings-row-body");
-      for (const [engine, models] of Object.entries(local.model_candidates ?? {})) body.append(element("p", `${engine}: ${models.join(", ")}`));
-      candidates.append(body);
+      candidates.append(element("div", "", "settings-row-body"));
       engineOrderBlock.append(candidates);
     }
+    const groups = [];
+    for (const host of state.names) {
+      const snapshot = data(host);
+      if (!ready(host) || (host && !snapshot?.model_candidate_engines)) continue;
+      const models = Object.entries(snapshot?.model_candidates ?? {});
+      if (!models.length) continue;
+      const group = element("div");
+      group.append(element("strong", hostLabel(host)));
+      for (const [engine, names] of models) {
+        group.append(element("p", `${engine}: ${names.join(", ")}`));
+      }
+      groups.push(group);
+    }
+    candidates.hidden = !groups.length;
+    candidates.querySelector(".settings-row-body").replaceChildren(...groups);
   }
 
   function renderWarnings() {
@@ -852,12 +872,6 @@ export function createSettingsView({content, navigation, actions}) {
     for (const [host, block] of temporaries) if (!state.names.includes(host)) {
       block.remove();
       temporaries.delete(host);
-    }
-    if (!sections.get("usage").querySelector("[data-usage-link]")) {
-      const usageLink = element("a", "利用枠の使用率とリセット権を見る");
-      usageLink.href = BASE_PATH + "/usage";
-      usageLink.dataset.usageLink = "";
-      sections.get("usage").append(usageLink);
     }
     actions.changed();
   }

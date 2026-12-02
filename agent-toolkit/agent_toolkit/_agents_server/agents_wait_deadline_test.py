@@ -120,6 +120,14 @@ def test_agents_wait_shares_deadline_with_result_wait_and_added_target(
         assert not blocking, "期限を持つ合流は非blocking取得を使う"
         original_acquire(lock_file, blocking=False)
 
+    response_times: list[float] = []
+    original_response = agents_wait._running_response  # pylint: disable=protected-access
+
+    def running_response(*args, **kwargs):
+        response_times.append(clock[0])
+        return original_response(*args, **kwargs)
+
+    monkeypatch.setattr(agents_wait, "_running_response", running_response)
     with lock_path.open("a+b") as lock_file:
         if contended:
             original_acquire(lock_file, blocking=False)
@@ -155,6 +163,7 @@ def test_agents_wait_shares_deadline_with_result_wait_and_added_target(
     assert _running_body(json.loads(captured.out)) == {"session_id": "session-1", "status": "running"}
     assert sleeps == [1.0, 5.0, 0.5]
     assert clock[0] == 270.0
+    assert response_times == [270.0]
     assert json.loads((directory / "current.json").read_text(encoding="utf-8"))["run_id"] == "run-1"
     assert json.loads(run_path.read_text(encoding="utf-8"))["targets"] == ["session-1", "session-2"]
 
