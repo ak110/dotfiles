@@ -106,7 +106,9 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     )
     integrate_parser.add_argument("--reviewed-head", required=True, help="受理済みレビュー対象HEAD。")
     integrate_parser.add_argument(
-        "--target-worktree", type=pathlib.Path, help="統合先worktreeの絶対パス。省略すると所有登録のrepoを使う。"
+        "--target-worktree",
+        type=pathlib.Path,
+        help="統合先worktreeの絶対パス。省略すると統合先branchをcheckoutしているworktreeを使う。",
     )
     integrate_parser.add_argument(
         "--target-branch", help="統合先branch。省略すると所有登録のbase_branchを使う。指定時は所有登録と同じ値にする。"
