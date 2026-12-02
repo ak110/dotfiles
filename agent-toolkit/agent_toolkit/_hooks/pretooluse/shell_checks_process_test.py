@@ -10,11 +10,15 @@ import subprocess
 import pytest
 
 from agent_toolkit._hooks.pretooluse import shell_checks
-from agent_toolkit._hooks.pretooluse.shell_checks_process import _check_bash_process_kill_by_pattern
+from agent_toolkit._hooks.pretooluse.shell_checks_process import _check_bash_process_kill_by_pattern, _runs_arguments
 from agent_toolkit._testing.helpers import auto_message_opening_attributes
 from agent_toolkit._testing.pretooluse_support import _additional_context, _run
 from agent_toolkit._testing.shell_checks_support import _denial_reason
 from agent_toolkit._testing.shell_checks_support import _existing_work_contract as _existing_work_contract
+
+
+def test_read_only_awk_arguments_are_classified_as_data() -> None:
+    assert not _runs_arguments("awk", ("awk", "{print}", "input.txt"))
 
 
 class TestBashProcessKillByPattern:

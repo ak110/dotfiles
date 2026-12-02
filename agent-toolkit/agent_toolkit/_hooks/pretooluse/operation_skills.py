@@ -10,9 +10,9 @@ lazy from collections.abc import Sequence
 lazy from agent_toolkit._common import shell_cwd
 lazy from agent_toolkit._common.bash_invocations import STATIC_UNKNOWN, extract_bash_invocations
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
+lazy from agent_toolkit._common.shell_file_reads import python_file_paths
 lazy from agent_toolkit._common.uv_arguments import is_python_token
 lazy from agent_toolkit._hooks import tool_input as _tool_input
-lazy from agent_toolkit._hooks.pretooluse.large_reads import python_file_paths
 
 
 def _python_write_paths(code: str) -> list[str]:

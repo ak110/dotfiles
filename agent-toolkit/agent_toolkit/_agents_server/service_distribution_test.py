@@ -116,7 +116,7 @@ def test_process_loop_reconnect_uses_new_approved_distribution(
     service_distribution.prepare_process_loop_mcp_environment(environment, tmp_path, root=old)
     assert environment[service_distribution.PROCESS_LOOP_MCP_ROOT_ENV] == str(old)
     active_parent = {**environment, "CLAUDE_CODE_SESSION_ID": "parent"}
-    assert service_distribution.process_loop_mcp_launch_root(dev, active_parent, tmp_path) == old
+    assert service_distribution.process_loop_published_root(dev, active_parent, tmp_path) == old
     registry = GenerationRegistry(directory)
     registry.reserve("current", new, "2.320.0")
     registry.publish("current", endpoint="current-endpoint", process="1:start")
@@ -126,14 +126,14 @@ def test_process_loop_reconnect_uses_new_approved_distribution(
     cache.mkdir()
     cached_file = cache / "CACHEDIR.TAG"
     cached_file.write_text("起動時に作られたキャッシュ", encoding="utf-8")
-    assert service_distribution.process_loop_mcp_launch_root(dev, active_parent, tmp_path) == new
+    assert service_distribution.process_loop_published_root(dev, active_parent, tmp_path) == new
     cached_file.write_text("起動で更新されたキャッシュ", encoding="utf-8")
-    assert service_distribution.process_loop_mcp_launch_root(dev, active_parent, tmp_path) == new
+    assert service_distribution.process_loop_published_root(dev, active_parent, tmp_path) == new
     shutil.rmtree(cache)
-    assert service_distribution.process_loop_mcp_launch_root(dev, active_parent, tmp_path) == new
+    assert service_distribution.process_loop_published_root(dev, active_parent, tmp_path) == new
     (new / "scripts" / "launch.py").write_text("公開後の書き換え", encoding="utf-8")
     with pytest.raises(ActionableError, match="公開済みの配布物を確認できません"):
-        service_distribution.process_loop_mcp_launch_root(dev, active_parent, tmp_path)
+        service_distribution.process_loop_published_root(dev, active_parent, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -162,7 +162,7 @@ def test_published_root_hint_does_not_join_another_context(
     }
     state_access = pytest.fail
     monkeypatch.setattr(state_paths, "state_dir", lambda: state_access("通常領域の照合を始めた"))
-    assert service_distribution.process_loop_mcp_launch_root(dev, environment, tmp_path) == dev
+    assert service_distribution.process_loop_published_root(dev, environment, tmp_path) == dev
 
 
 def test_repeated_namespace_checks_do_not_reread_distribution(tmp_path, monkeypatch):

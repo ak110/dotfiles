@@ -4,6 +4,7 @@ from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
+import hashlib
 import pathlib
 import re
 import shutil
@@ -383,9 +384,11 @@ def test_role_request_front_loads_all_inputs_before_references(
         "ホストの起動時資料本文",
         "委譲元記録",
         document.read_text(encoding="utf-8"),
-        "# 全体契約の本文",
+        f"全体作業契約: {whole}",
+        hashlib.sha256(whole.read_bytes()).hexdigest(),
     ):
         assert body in references and body not in instructions
+    assert "# 全体契約の本文" not in prompt
     assert references.index("ホストの起動時資料本文") < references.index(role_body)
     assert 'kind="work-contract"' in references and 'kind="work-contract-reference"' in references
     assert task_documents.launched_task_document(prompt) == document

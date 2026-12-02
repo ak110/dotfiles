@@ -106,18 +106,25 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert versions.latest_publication(checkout) == (published, "develop")
         assert versions.published_plugin(checkout, published, "develop") is None
         unavailable = await (await client.get("/api/runtime-versions")).get_json()
+        assert "atk serve: 公開バージョンと不一致（未反映）" in unavailable[0]
+        assert "公開バージョン: 配布バージョン不明" in unavailable[0]
+        assert published not in unavailable[0]
         assert "agents_server: バージョンを取得できません" in unavailable[1]
         git(checkout, "pull", "--ff-only")
 
         assert await (await client.get("/api/runtime-identity")).get_json() == {"revision": previous}
         warnings = await (await client.get("/api/runtime-versions")).get_json()
         assert warnings == [
-            f"atk serve: 公開バージョンと不一致（未反映）（稼働バージョン: {previous}、公開バージョン: {published}）",
+            "atk serve: 公開バージョンと不一致（未反映）（稼働バージョン: "
+            f"{versions.revision_version(checkout, previous)}、"
+            f"公開バージョン: {versions.revision_version(checkout, published)}）",
             versions.VersionCheck(
                 "agents_server", running_agents, versions.published_plugin(checkout, published, "develop")
             ).message(),
         ]
         assert warnings[1].startswith("agents_server: 公開バージョンと不一致")
+        assert previous not in warnings[0] and published not in warnings[0]
+        assert version in warnings[0]
         assert version in warnings[1]
 
         client = start()

@@ -184,6 +184,8 @@ MUTABLE_KEY_DEFAULTS = {
     **WEEKLY_KEY_DEFAULTS,
     # agents_serverが同時に作業させる委譲先の上限。論理CPU数への係数（例: 2.5x）、絶対値、offを受け付ける。
     "agents_concurrency": "2.5x",
+    "progress_report_minutes": "0",
+    "progress_report_argv": "[]",
     "dotfiles_mode": "full",
     **SERVE_KEY_DEFAULTS,
 }
@@ -191,6 +193,8 @@ MUTABLE_KEY_DEFAULTS = {
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
+    "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
+    "progress_report_argv": "送信操作とその認可が端末に依存するため",
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
@@ -439,6 +443,8 @@ _SETTING_DESCRIPTIONS = {
     },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
     "agents_concurrency": "委譲先の同時実行数の上限",
+    "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
+    "progress_report_argv": "WI処理中の進捗報告に使う端末の送信操作（本文を最後の引数で渡す）",
     "dotfiles_mode": "dotfilesの配布範囲",
     "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
@@ -464,6 +470,8 @@ def setting_format(key: str) -> str:
     return {
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 2.5x）、またはoff",
+        "progress_report_minutes": "0以上の整数（分）",
+        "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
         "serve_host": "空でないホスト名またはIPアドレス",
         "serve_port": "1から65535までの整数",
         "claude_auto_reset": "trueまたはfalse（既定はfalse）",
@@ -477,6 +485,13 @@ def setting_description(key: str) -> str:
             "[REDACTED]のまま保存すると元の値を保つ。"
         )
     return _SETTING_DESCRIPTIONS.get(key, key)
+
+
+def parse_progress_report_argv(value: str) -> tuple[str, ...]:
+    args = json.loads(value)
+    if not isinstance(args, list) or any(not isinstance(arg, str) or not arg.strip() or "\0" in arg for arg in args):
+        raise ValueError(setting_format("progress_report_argv"))
+    return tuple(args)
 
 
 def validate_mutable_setting(key: str, value: str) -> None:
@@ -505,6 +520,12 @@ def validate_mutable_setting(key: str, value: str) -> None:
             raise ValueError(f"受理可能値: {setting_format(key)}")
     elif key == "agents_concurrency":
         parse_agents_concurrency(value)
+    elif key == "progress_report_minutes":
+        if not value.isascii() or not value.isdecimal():
+            raise ValueError(setting_format(key))
+        int(value)
+    elif key == "progress_report_argv":
+        parse_progress_report_argv(value)
     elif key in MODEL_DEFAULTS:
         validate_stage_model_candidates(value)
         if key in {"orchestrate_model", "cli_model"} and any(

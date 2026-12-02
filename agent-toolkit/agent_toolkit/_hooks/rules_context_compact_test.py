@@ -8,8 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from agent_toolkit._atk.wi import listing
+from agent_toolkit._atk.wi.formatters import NewWorkItem
 from agent_toolkit._common import session_review, session_review_analysis
-from agent_toolkit._common.session_state import update_state
+from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, update_state
 from agent_toolkit._hooks import (
     agents_server_observations,
     agents_server_session_advisor,
@@ -19,6 +21,33 @@ from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID
 from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_modules
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 from agent_toolkit._testing.rules_context_support import _output
+
+
+@pytest.mark.parametrize("result", ["answer", "failed", "unselected", "delegated"])
+def test_compact_restores_answered_uwi_notice(tmp_path, monkeypatch, capsys, result):
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    if result == "delegated":
+        monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    sid = "answer-stage"
+    setattr_in_managed_temp_modules(monkeypatch, "_state_root_path", lambda: tmp_path / "external-state")
+    monkeypatch.setattr(rules_context, "compose_session_start", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(rules_context.managed_temp, "resolve_session_temp", lambda *_args: tmp_path)
+    update_state(sid, lambda state: {**state, PROCESS_WI_STATE_KEY: True})
+
+    def load(_session):
+        if result == "failed":
+            raise ValueError("一覧未取得")
+        if result == "unselected":
+            return None
+        return (NewWorkItem("20261123-145959-001.md", "process-wi", False, answered_inbox=True),)
+
+    monkeypatch.setattr(listing, "progress_new_wis", load)
+    assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "compact", "session_id": sid})) == 0
+    output = _output(capsys)
+    assert ("20261123-145959-001.md" in output and "--category answered_uwi" in output) == (result == "answer")
+    assert ("--answered=yes" in output and "未確認（ValueError）" in output) == (result == "failed")
 
 
 @pytest.mark.parametrize("host", ["claude", "codex", "agy"])

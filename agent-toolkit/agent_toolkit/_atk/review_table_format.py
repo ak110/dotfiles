@@ -395,17 +395,28 @@ def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_
         f"記録する値は{_LABEL_DEFINITION}を参照"
     )
 
-    def value(label: str) -> str:
-        values = _label_values(body, label)
-        if len(values) == 1 and values[0]:
-            return values[0]
-        example = "\n入力例: 採否: 採用" if label == "採否:" else ""
-        raise _ActionableError(f"{_row_position(row_id)}の{label}が1件ないか空である", next_action=next_action + example)
+    def require_values(*labels: str) -> dict[str, str]:
+        values = {}
+        defects = {}
+        for label in labels:
+            matches = _label_values(body, label)
+            if len(matches) == 1 and matches[0]:
+                values[label] = matches[0]
+            else:
+                defects[label] = "欠落" if not matches else "重複" if len(matches) > 1 else "空欄"
+        if defects:
+            detail = "、".join(f"{label} {reason}" for label, reason in defects.items())
+            example = "\n入力例: 採否: 採用" if "採否:" in defects else ""
+            raise _ActionableError(f"{_row_position(row_id)}の採否本文の書式不備: {detail}", next_action=next_action + example)
+        return values
 
-    disposition = value("採否:")
+    values = require_values(
+        "採否:", "判定対象:", "発生条件と頻度:", "最大の影響:", "処置量:", "比較の根拠:", "同一論点の前回行:"
+    )
+    disposition = values["採否:"]
     if disposition not in ("採用", "不採用", "移管"):
         raise _ActionableError(f"{_row_position(row_id)}の採否が正規値ではない", next_action=next_action)
-    scope = value("判定対象:")
+    scope = values["判定対象:"]
     if scope not in ("元の要件・完成条件の未達", "通常利用での実害", "追加改善", "追加要求"):
         raise _ActionableError(
             f"{_row_position(row_id)}の判定対象が正規値ではない",
@@ -416,10 +427,7 @@ def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_
     added = classification(issue) == "要求追加" or scope == "追加要求"
     if disposition == "採用" and (added or scope == "追加改善"):
         raise _ActionableError(f"{_row_position(row_id)}の追加分は元の修正に採用できない", next_action=next_action)
-    for label in ("発生条件と頻度:", "最大の影響:", "処置量:", "比較の根拠:"):
-        value(label)
-
-    related = value("同一論点の前回行:")
+    related = values["同一論点の前回行:"]
     round_value = int(_normalized(row[0]))
     origin = carried_origin(issue) if classification(issue) == REREGISTERED_CLASSIFICATION else None
     preceding_origin = (
@@ -443,8 +451,7 @@ def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_
             and not preceding[2].strip().startswith(_OWN_RECORD_PREFIX)
         ):
             if disposition == "採用":
-                for label in ("維持:", "縮小:", "置換:", "保つ要求:", "方式の結論:"):
-                    value(label)
+                require_values("維持:", "縮小:", "置換:", "保つ要求:", "方式の結論:")
             return disposition
     raise _ActionableError(
         f"{_row_position(row_id)}の同一論点の前回行が直前ラウンドの指摘を指していない", next_action=next_action

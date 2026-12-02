@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import collections
+import datetime
+import json
+import math
+import statistics
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+_RESULTS = (
+    "success",
+    "invalid_input",
+    "authorization_denied",
+    "cancelled",
+    "waiting",
+    "unexpected_error",
+    "unknown",
+)
+
+
+def measure(
+    path: Path, since: datetime.datetime, until: datetime.datetime, week: Callable[[datetime.datetime], str]
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    starts: dict[tuple[str, str], tuple[datetime.datetime, str, str]] = {}
+    ends: dict[tuple[str, str], tuple[datetime.datetime, str, str, str, float]] = {}
+    oldest: datetime.datetime | None = None
+    malformed = unreadable = dropped = 0
+    for file in (path.with_suffix(path.suffix + ".1"), path):
+        try:
+            with file.open("rb") as stream:
+                for line in stream:
+                    try:
+                        row = json.loads(line)
+                        if not isinstance(row, dict):
+                            raise ValueError
+                        moment = datetime.datetime.fromisoformat(row["timestamp"])
+                        tool, version, instance, call = (row[key] for key in ("tool", "version", "instance_id", "call_id"))
+                        if moment.tzinfo is None or not all(
+                            isinstance(value, str) and value for value in (tool, version, instance)
+                        ):
+                            raise ValueError
+                        if isinstance(call, bool) or not isinstance(call, (str, int)):
+                            raise ValueError
+                        oldest = moment if oldest is None else min(oldest, moment)
+                        if since <= moment < until:
+                            missed = row.get("dropped", 0)
+                            if isinstance(missed, int) and not isinstance(missed, bool) and missed >= 0:
+                                dropped += missed
+                        if row["phase"] == "start":
+                            if since <= moment < until:
+                                starts[(instance, str(call))] = (moment, tool, version)
+                        elif row["phase"] == "end":
+                            if moment >= until or moment < since:
+                                continue
+                            result, elapsed = row["result"], row["elapsed_ms"]
+                            if result not in _RESULTS[:-1] or (
+                                isinstance(elapsed, bool)
+                                or not isinstance(elapsed, (int, float))
+                                or not math.isfinite(elapsed)
+                                or elapsed < 0
+                            ):
+                                raise ValueError
+                            ends[(instance, str(call))] = (moment, tool, version, result, elapsed)
+                        else:
+                            raise ValueError
+                    except KeyError, UnicodeError, ValueError, TypeError, OverflowError, RecursionError:
+                        malformed += 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            unreadable += 1
+
+    values: dict[tuple[str, str, str], list[tuple[str, float | None]]] = collections.defaultdict(list)
+    for key, (started, tool, version) in starts.items():
+        end = ends.get(key)
+        result, elapsed = (
+            (end[3], end[4]) if end is not None and end[0] >= started and end[1:3] == (tool, version) else ("unknown", None)
+        )
+        values[(week(started), tool, version)].append((result, elapsed))
+
+    rows = []
+    for (period, tool, version), calls in sorted(values.items()):
+        latency = sorted(elapsed for _, elapsed in calls if elapsed is not None)
+        counts = collections.Counter(result for result, _ in calls)
+        rows.append(
+            {
+                "kind": "cost-metrics-mcp-tool-call",
+                "week": period,
+                "tool": tool,
+                "version": version,
+                "count": len(calls),
+                "results": {result: counts[result] for result in _RESULTS},
+                "median_ms": statistics.median(latency) if latency else None,
+                "p95_ms": latency[math.ceil(len(latency) * 0.95) - 1] if latency else None,
+            }
+        )
+    return rows, {
+        "oldest_at": oldest.isoformat() if oldest is not None else None,
+        "period_start_not_retained": oldest is None or oldest > since,
+        "malformed_rows": malformed,
+        "unreadable_files": unreadable,
+        "dropped_rows_reported": dropped,
+        "ends_without_in_period_start": len(ends.keys() - starts.keys()),
+    }

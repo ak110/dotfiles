@@ -310,7 +310,7 @@ _EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複)
 
 
 def pending_observation_verdict(verdict: str, evidence: str) -> bool:
-    return verdict == "根拠不足" and bool(re.fullmatch(r"(?:延期|公開後)(?:[:：]\s*|\s+)\S.*", evidence))
+    return verdict == "根拠不足" and bool(re.fullmatch(r"(?:延期|公開後)(?:[:：。]\s*|\s+)\S.*", evidence))
 
 
 def _validate_passage(

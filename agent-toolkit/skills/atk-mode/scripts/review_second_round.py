@@ -30,6 +30,7 @@ def _withdrawn(row: list[str]) -> bool:
 def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
     passed = failed = undetermined = initial_issues = 0
     classifications: collections.Counter[str] = collections.Counter()
+    second: collections.Counter[str] = collections.Counter()
     maximum: collections.Counter[int] = collections.Counter()
     for rows in tables:
         track = [(number, row) for number, row in enumerate(rows, 1) if row[1] == "exec-review"]
@@ -40,7 +41,10 @@ def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
         for _, row in issues:
             if int(row[0]) >= 2:
                 category = format_table.classification(row[3])
-                classifications[category if category in _CLASSIFICATIONS else "区分なし"] += 1
+                category = category if category in _CLASSIFICATIONS else "区分なし"
+                classifications[category] += 1
+                if int(row[0]) == 2:
+                    second[category] += 1
         first = [number for number, row in issues if int(row[0]) == 1]
         initial_issues += bool(first)
         if any(int(row[0]) == 2 for _, row in issues):
@@ -59,6 +63,7 @@ def exec_period(tables: list[list[list[str]]]) -> dict[str, Any]:
         "failed": failed,
         "undetermined": undetermined,
         "pass_rate": rate(passed, failed),
+        "second_classifications": {category: second[category] for category in _CLASSIFICATIONS},
         "later_classifications": {category: classifications[category] for category in _CLASSIFICATIONS},
         "maximum_round_distribution": dict(sorted(maximum.items())),
     }

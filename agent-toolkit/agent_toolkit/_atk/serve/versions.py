@@ -34,6 +34,9 @@ class VersionCheck:
     service: Service
     running: str | None
     published: str | None
+    # 比較はGitの版で行い、読み手にはOIDの代わりに配布バージョンを示す。 pyfltr: allow-comment
+    running_label: str | None = None
+    published_label: str | None = None
 
     @property
     def status(self) -> Literal["unavailable", "match", "mismatch"]:
@@ -45,12 +48,16 @@ class VersionCheck:
         status = {"match": "一致", "mismatch": "公開バージョンと不一致（未反映）", "unavailable": "バージョンを取得できません"}[
             self.status
         ]
-        return f"{self.service}: {status}（稼働バージョン: {_label(self.running)}、公開バージョン: {_label(self.published)}）"
+        running = self.running_label or _label(self.running)
+        published = self.published_label or _label(self.published)
+        return f"{self.service}: {status}（稼働バージョン: {running}、公開バージョン: {published}）"
 
 
 def _label(identity: str | None) -> str:
     if identity is None:
         return "取得不能"
+    if full_oid(identity) is not None:
+        return "配布バージョン不明"
     return identity.partition("/")[0]
 
 
@@ -124,8 +131,8 @@ def latest_publication(repo: pathlib.Path, *, local_only: bool = False) -> tuple
     return (full_oid(oid), route) if returned_ref == ref else (None, None)
 
 
-@functools.lru_cache(maxsize=4)
-def _published_plugin(repo: pathlib.Path, revision: str, development: bool) -> str:
+@functools.lru_cache(maxsize=8)
+def _revision_version(repo: pathlib.Path, revision: str, development: bool) -> str:
     manifest = json.loads(_git(repo, "show", f"{revision}:{_MANIFEST}"))
     version = _release_version(manifest.get("version")) if isinstance(manifest, dict) else None
     if version is None:
@@ -133,6 +140,22 @@ def _published_plugin(repo: pathlib.Path, revision: str, development: bool) -> s
     if development:
         count = _git(repo, "rev-list", "--count", revision)
         version = f"{version}.{count}"
+    return version
+
+
+def revision_version(repo: pathlib.Path, revision: str | None) -> str | None:
+    """Gitの版に対応する配布バージョン（developでは開発版の番号）を返す。取得できなければNone。  pyfltr: allow-comment"""
+    if revision is None or full_oid(revision) is None:
+        return None
+    try:
+        return _revision_version(repo, revision, _git(repo, "branch", "--show-current") == "develop")
+    except _GIT_ERRORS:
+        return None
+
+
+@functools.lru_cache(maxsize=4)
+def _published_plugin(repo: pathlib.Path, revision: str, development: bool) -> str:
+    version = _revision_version(repo, revision, development)
     archive = git_command.run(
         ["archive", revision, _MODULES],
         repo,
@@ -199,7 +222,15 @@ def check_versions(
 ) -> list[VersionCheck]:
     checks = []
     if include_serve:
-        checks.append(VersionCheck("atk serve", serve_revision, published))
+        checks.append(
+            VersionCheck(
+                "atk serve",
+                serve_revision,
+                published,
+                running_label=revision_version(repo, serve_revision),
+                published_label=revision_version(repo, published),
+            )
+        )
     include_agents, agents_version = agents
     if include_agents:
         checks.append(VersionCheck("agents_server", agents_version, published_plugin(repo, published, published_branch)))
@@ -228,7 +259,7 @@ def show_versions(
         include_serve=serve_address is not None,
         agents=agents,
     )
-    print(f"公開コミット: {target or '取得不能'}")
+    print(f"公開バージョン: {revision_version(repo, target) or '取得不能'}")
     for check in checks:
         print(check.message())
     if isolated_agents is not None:

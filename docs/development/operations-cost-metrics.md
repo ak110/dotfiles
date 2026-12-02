@@ -16,6 +16,29 @@
 | `unsaved_table_count` | Claude Codeの設定ディレクトリ直下の`wi-processing-lists/`と旧`plans/`にある表のうち、対応する保存先区分に同名の表がない件数。集計からは除く |
 | `missing_token_records` | 最古の読めた記録より前に始まる週ではtrueとなる。この週の0は使用量0の証拠にならない |
 
+`first_pass` の `stage: ci` で初回失敗だった単位には、記録が示した `run_url` が付く。
+`--ci-failure-evidence` を指定する場合だけ、外部から分類材料を取得し、同じ単位の `ci_failure_evidence` に加える。
+取得には対象のGitHub Actionsの実行URLと、その実行・ログ・成果物・リポジトリの内容を `gh` で読み取れる権限が要る。
+URLがない場合や権限が足りない場合は材料の未取得であり、失敗がなかったとは判定しない。
+GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJUnitのnode ID、同じcommitのhook設定を示す。
+後の試行と同じ初回実行の重複記録は `excluded` とし、原因の分類に含めない。
+収集した成功・失敗の実行のうち、同じcommitとworkflowで、イベント・起動元リポジトリ・ブランチが同じ後続のpushを除外する。
+PRからの起動は、これらに加えて同じPR番号の場合に除外する。
+対象の集約jobは `aggregation_jobs`、取れない材料は `missing` で区別する。
+手動起動や起動条件を特定できない実行は、再実行か判断できないことを `rerun_comparison_missing` で示す。
+先行実行の情報が欠け、起動条件の一致を判定できない場合も同じ欄に示す。
+振り返りでCI失敗の原因を分類するときは、この欄が付いた実行を確定した初回失敗の母数に含めない。
+通常の `first_pass` は記録された初回の合否と母数をそのまま集計する。
+設定の宣言値だけでは、実行されたコマンドや試験と、検出した欠陥は特定できない。
+
+`cost-metrics-mcp-tool-call` は、週・ツール・サーバーの版ごとに結果別件数と所要の中央値・95パーセンタイルを返す。
+呼び出しは開始週に数える。
+所要は期間内の開始と終了を同じサーバー起動・呼び出しIDで照合できたものだけを、ミリ秒で集計する。
+終了だけが残った呼び出しは件数に加えない。
+開始だけが残った呼び出しは結果不明とし、記録の欠落数や対象期間より最古の記録が新しい場合は `cost-metrics-coverage` の `mcp_tool_calls` で区別する。
+`--batch-observation` は非同期振り返りの起動区間ごとに、期待した工程の実施を確認・対象外・未観測・明確な未達を数える。
+出力は専用の1行だけであり、通常の集計も要る場合は `--batch-observation` なしで別に実行する。
+
 他に、ルートごとの推定費用（`cost-metrics-session`）、hook通知の件数（`cost-metrics-hook-notice`）、読めた記録の範囲（`cost-metrics-coverage`）の行を返す。
 推定費用（`estimated_usd`）は単価不明や記録不足があるとnullになり、`known_usd`と`unknown_responses`・`unknown_tokens`が算出できた部分と不明の量を示す。
 `unknown_models`は単価不明の応答数をモデル名別に示す。

@@ -288,7 +288,13 @@ async def test_monitor_ticks_do_not_enumerate_host_processes(monkeypatch, tmp_pa
         monkeypatch.setattr(coordinator.registry, "current", lambda: target)
         assert getattr(pool.before_controls, "__self__", None) is coordinator
         ticks = []
+        observed_agents = []
         original_resume = manager._process_auto_resume
+
+        async def observe_load(active: int) -> None:
+            observed_agents.append(active)
+
+        pool.observe_load = observe_load
 
         async def counted(**kwargs):
             ticks.append(1)
@@ -301,6 +307,8 @@ async def test_monitor_ticks_do_not_enumerate_host_processes(monkeypatch, tmp_pa
                     await asyncio.sleep(0.05)
         manager.sessions.pop("waiting", None)
     assert len(ticks) >= 3
+    assert len(observed_agents) >= 3
+    assert set(observed_agents) == {1}
     assert not calls
 
 

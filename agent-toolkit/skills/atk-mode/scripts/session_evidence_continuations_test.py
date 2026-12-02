@@ -221,10 +221,11 @@ def test_delivered_text_removes_only_the_trailing_contract_notice() -> None:
     assert continuations.delivered_text(body + "\n\n" + notice) == body
 
 
-def test_wait_statement_inside_longer_return_is_not_a_wait() -> None:
+def test_only_the_final_wait_statement_counts() -> None:
     role = continuations.Role("delegate")
     assert continuations.return_state("待機中: task-1", role) == "wait"
-    assert continuations.return_state("途中経過\n待機中: task-1", role) == "no_success_line"
+    assert continuations.return_state("途中経過\n待機中: task-1", role) == "wait"
+    assert continuations.return_state("待機中: task-1\n途中経過", role) == "no_success_line"
 
 
 def test_tally_attributes_each_event_to_the_turn_that_returned() -> None:

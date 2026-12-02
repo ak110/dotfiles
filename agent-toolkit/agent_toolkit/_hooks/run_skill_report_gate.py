@@ -18,6 +18,7 @@
 委譲先での実行可否: 委譲先は最上位セッションの報告を保存しないため、hook入力と環境印で除外する。
 """
 
+import datetime
 import json
 import os
 import subprocess
@@ -93,23 +94,27 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         append_stop_log(session_id, "approve_run_skill_pending_async", {})
         return "approve", ""
 
+    checked = {"run_id": run_id, "checked_at": datetime.datetime.now(datetime.UTC).isoformat()}
     try:
         notes = run_skill_isolation.report_destination(_private_notes.default_private_notes())
     except (OSError, subprocess.SubprocessError, ValueError) as error:
-        append_stop_log(session_id, "run_skill_report_check_error", {"error": str(error)})
+        append_stop_log(session_id, "run_skill_report_check_error", {**checked, "error": str(error)})
         return "notify_user", _notice(
             "観測用の`run-skill`の保存先を確認できない。",
             tag="warn",
             removable_cause=True,
             fix="報告を保存せず、起動元で実行記録と隔離環境を確認してください。",
         )
+    confirmed_unsynced = False
     try:
-        saved = _wi_add.has_synced_run_report(notes, run_id=run_id, scope=scope)
+        gap = _wi_add.check_run_report_sync(notes, run_id=run_id, scope=scope)
+        saved = gap is None
+        confirmed_unsynced = gap is not None and gap.confirmed_unsynced
     except (OSError, subprocess.SubprocessError, ValueError) as error:
-        append_stop_log(session_id, "run_skill_report_check_error", {"error": f"{type(error).__name__}: {error}"})
+        append_stop_log(session_id, "run_skill_report_check_error", {**checked, "error": f"{type(error).__name__}: {error}"})
         saved = False
     if saved:
-        append_stop_log(session_id, "approve_run_skill_report_saved", {})
+        append_stop_log(session_id, "approve_run_skill_report_saved", checked)
         return "approve", ""
 
     if scope == _weekly_work.DEFINITIONS["ui-sweep"].scope:
@@ -121,7 +126,11 @@ def evaluate(payload_text: str) -> tuple[str, str]:
             append_stop_log(session_id, "approve_run_skill_evidence_delivery_failed", {"run_id": run_id, "scope": scope})
             return "approve", ""
 
-    append_stop_log(session_id, "warn_run_skill_report_unsaved", {"run_id": run_id, "scope": scope})
+    append_stop_log(
+        session_id,
+        "warn_run_skill_report_unsaved",
+        {**checked, "scope": scope, "report_check": "unsaved" if confirmed_unsynced else "unknown"},
+    )
     reason = _notice(
         _REASON_BODY,
         tag="warn",

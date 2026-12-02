@@ -1,5 +1,6 @@
 """分析済みのbatchを報告の保存状態から確定する。  pyfltr: allow-comment"""
 
+import contextlib
 import pathlib
 from typing import Any
 
@@ -8,6 +9,7 @@ import filelock
 from agent_toolkit._atk import outcome, run_skill_state
 from agent_toolkit._atk.wi import add
 from agent_toolkit._common import session_review
+lazy from agent_toolkit._atk import run_skill_batch_observation
 
 
 def finish_deferred(manifest: dict[str, Any], path: pathlib.Path, error: filelock.Timeout) -> int:
@@ -36,6 +38,9 @@ def resume_finished_analysis(manifest: dict[str, Any], path: pathlib.Path) -> in
             scope=manifest.get("report_scope", session_review.LEGACY_BATCH_SCOPE),
         ):
             return None
+        if log_path := manifest.get("log_path"):
+            with contextlib.suppress(OSError, ValueError):
+                run_skill_batch_observation.childless(pathlib.Path(log_path), manifest["run_id"])
         return complete_batch(manifest, path)
     except filelock.Timeout as error:
         return finish_deferred(manifest, path, error)

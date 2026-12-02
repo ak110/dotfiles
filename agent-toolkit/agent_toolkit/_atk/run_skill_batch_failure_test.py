@@ -11,7 +11,14 @@ import threading
 
 import pytest
 
-from agent_toolkit._atk import run_skill, run_skill_batch, run_skill_batch_evidence, run_skill_batch_test
+from agent_toolkit._atk import (
+    claude_connection,
+    orchestrator,
+    run_skill,
+    run_skill_batch,
+    run_skill_batch_evidence,
+    run_skill_batch_test,
+)
 from agent_toolkit._atk.run_skill_progress import Progress
 from agent_toolkit._common import session_activity, session_review
 
@@ -21,6 +28,43 @@ def _isolate_session_inputs(monkeypatch):
     monkeypatch.delenv(session_review.LAUNCH_ENV, raising=False)
     # 失敗の保存と復旧を検証する。実ホストの会話は合成した対象の入力に含めない。
     monkeypatch.setattr(session_activity, "host_processes", lambda: ())
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.cpu_limit(1.25, reason="準備時の実Gitと既存の報告保存・確定処理を通す。")
+def test_batch_finishes_when_another_configured_candidate_can_start(tmp_path, monkeypatch):
+    # pylint: disable=protected-access
+    notes = run_skill_batch_test._notes()
+    run_skill_batch_test._target(tmp_path, "one")
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *args, **kwargs: claude_connection.Candidates(
+            (), ("subscription: claude auth loginでサブスクリプションへログインする",), role="orchestrator"
+        ),
+    )
+    monkeypatch.setattr(orchestrator, "_probe_candidate", lambda *args, **kwargs: None)
+    calls: list[dict] = []
+    report = run_skill_batch_test._report_and_finish(notes, monkeypatch, calls)
+
+    def execute(args):
+        codex = ("codex", "gpt-6.2-sol", "medium")
+        assert (
+            orchestrator.select_available(
+                [("claude", "opus", "medium"), codex],
+                {},
+                pathlib.Path(args.work_dir),
+                orchestrator.ProbeContext("test", "OK", notify=lambda *_: None),
+            )
+            == codex
+        )
+        return report(args)
+
+    assert run_skill_batch.dispatch(run_skill_batch_test._args("manual"), execute) == 0
+    assert [target["session_id"] for target in calls[0]["prepared"]] == ["one"]
+    assert session_review.read(pathlib.Path(calls[0]["manifest_path"]))["status"] == "completed"
+    assert not session_review.pending()
+    assert not run_skill_batch_test._failure_awis(notes)
 
 
 @pytest.mark.usefixtures("leaf_git_commands")

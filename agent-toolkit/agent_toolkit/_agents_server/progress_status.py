@@ -13,7 +13,14 @@ from collections.abc import Mapping
 from functools import cache, partial
 from typing import Any
 
-from agent_toolkit._agents_server import progress_evidence, progress_findings, progress_history, runtime_version, shared_roots
+from agent_toolkit._agents_server import (
+    progress_evidence,
+    progress_evidence_lifecycle,
+    progress_findings,
+    progress_history,
+    runtime_version,
+    shared_roots,
+)
 from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.serve import config as serve_config
@@ -109,7 +116,7 @@ def _repository(
             )
         if missing:
             report.unknown("duration", "経過の起点または比較できる実績がない", key, wis=missing)
-    for wi in progress_evidence.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
+    for wi in progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
         report.issue("integrated_not_published", key, wi=wi)
 
 
@@ -164,11 +171,11 @@ def _sessions(
         report.sessions.append(row)
     if assigned.review_history_missing or assigned.plan_missing:
         report.unknown("review", "管理表または対応する計画を確認できない")
-    for target, session, description in progress_evidence.review_problems(assigned):
+    for target, session, description in progress_evidence_lifecycle.review_problems(assigned):
         report.issue("review_unresolved", target, session_id=session, description=description)
     for (target, wi), description in sorted(assigned.pending_handoffs.items()):
         report.issue("handoff_pending", target, wi=wi, description=description)
-    for target, session, activity, commit in progress_evidence.stalled_lanes(
+    for target, session, activity, commit in progress_evidence_lifecycle.stalled_lanes(
         assigned, now, progress_findings.SELF_CHECK_INTERVAL_SECONDS, active_commands=active_commands
     ):
         report.issue(
@@ -304,7 +311,7 @@ def collect(private_notes: pathlib.Path, target: str | None, *, pull: bool, home
             continue
         observed = progress_findings.inspect_scope(scope, assigned, now, processing_times)
         _repository(report, scope, observed, assigned, now)
-    active_commands = progress_evidence.worktree_activity(assigned)
+    active_commands = progress_evidence_lifecycle.worktree_activity(assigned)
     _sessions(
         report,
         assigned,
@@ -312,7 +319,7 @@ def collect(private_notes: pathlib.Path, target: str | None, *, pull: bool, home
         now,
         filter_targets=frozenset(repo.key for repo in progress.registered) if target else None,
     )
-    for key, problem in progress_evidence.publication_problems(progress, assigned):
+    for key, problem in progress_evidence_lifecycle.publication_problems(progress, assigned):
         report.issue("publication_pending", key, description=problem)
     _versions(report, progress, home)
     if target:

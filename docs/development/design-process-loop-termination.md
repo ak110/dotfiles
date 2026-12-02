@@ -17,7 +17,7 @@
 現行の統括の中断と再開は[process-loop「中断と再開」](../../agent-toolkit/skills/process-loop/SKILL.md)に従う。
 所有登録は選定原本から写したレーンのWI集合と統合状態、rebase後の対応表と検証記録も持つため、managed-tempにある選定原本が失効した後の再開と回収も同じ所有登録から判定する。
 再開する工程は選定結果の再開位置、引き継ぎ記録、commit履歴、レビュー指摘管理表から決める。
-その後、[中断レーンの再開](../../agent-toolkit/skills/process-wi/references/process-wi-lanes.md)と`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」に従って、新しいレーン担当へ計画があれば必要な計画と、既存worktree・branch・現在HEADを渡す。
+その後、[中断レーンの再開](../../agent-toolkit/skills/process-wi/references/process-wi-lane-integration.md)と`agent-toolkit:process-wi/references/process-wi-execution.md`「再開」に従って、新しいレーン担当へ計画があれば必要な計画と、既存worktree・branch・現在HEADを渡す。
 資源を再利用するときは旧所有主体の終了を確認し、`atk lane create`の`--reuse-record <record_path>`へ所有登録のパスを渡して新しい所有sessionへ移す。
 この再開は保存した状態からの復元であり、親は中断した会話履歴を新しい会話へ複製しない。
 対応する計画や所有を一意に確定できない場合は、既存の再開手順が続行できない理由を返す。

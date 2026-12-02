@@ -96,7 +96,7 @@ _NEXT_LANE_BOUND = (
     "メインの直接作業・別のサブエージェント・既存レーンへの合流を品質・費用・時間で比較し、"
     "診断が示す時点の上限内のレーンへまとめ、複数成分は同じレーンで順に扱う。"
     "担当者の選択とレーンという資源の数を区別し、"
-    "`agent-toolkit:process-wi/references/process-wi-additions.md`「処理対象WIの追加」手順5に従う"
+    "`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」手順5に従う"
 )
 
 
