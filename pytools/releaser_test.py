@@ -175,14 +175,14 @@ class TestGhReadPolicy:
         "stderr",
         [
             "HTTP 500",
-            "HTTP 599",
-            "request timeout",
-            "request timed out",
-            "connection reset",
+            "HTTP 529",
+            "Connection timed out",
+            "Connection reset by peer",
             "connection refused",
-            "temporary failure",
+            "Could not resolve host",
+            "unexpected disconnect",
+            "early EOF",
             "TLS handshake timeout",
-            "unexpected EOF",
         ],
     )
     def test_transient_release_list_failure_recovers(self, stderr: str) -> None:
@@ -191,15 +191,17 @@ class TestGhReadPolicy:
             _completed_process(returncode=1, stderr=stderr),
             _completed_process(stdout='[{"databaseId": 2}]'),
         ]
-        with patch("pytools.releaser.subprocess.run", side_effect=results) as run:
+        with (
+            patch("pytools.releaser.subprocess.run", side_effect=results) as run,
+            patch("time.sleep", sleeps.append),
+            patch("random.uniform", _upper_bound),
+        ):
             runs = _list_release_runs(
                 attempts=2,
                 timeout=7,
-                sleep=sleeps.append,
-                random_uniform=_upper_bound,
             )
         assert runs == [{"databaseId": 2}]
-        assert sleeps == [1.0]
+        assert sleeps == [1.5]
         assert run.call_count == 2
         assert run.call_args_list[0].kwargs["timeout"] == 7
 
@@ -209,16 +211,18 @@ class TestGhReadPolicy:
             subprocess.TimeoutExpired(["gh", "run", "list"], 4, stderr=b"HTTP 502"),
             _completed_process(stdout='[{"databaseId": 3}]'),
         ]
-        with patch("pytools.releaser.subprocess.run", side_effect=results):
+        with (
+            patch("pytools.releaser.subprocess.run", side_effect=results),
+            patch("time.sleep", sleeps.append),
+            patch("random.uniform", _upper_bound),
+        ):
             runs = _list_runs_for_commit(
                 "abc",
                 attempts=2,
                 timeout=4,
-                sleep=sleeps.append,
-                random_uniform=_upper_bound,
             )
         assert runs == [{"databaseId": 3}]
-        assert sleeps == [1.0]
+        assert sleeps == [1.5]
 
     def test_permanent_failure_is_not_retried(self) -> None:
         with (
@@ -241,12 +245,11 @@ class TestGhReadPolicy:
         with (
             patch("pytools.releaser.subprocess.run", side_effect=results),
             pytest.raises(_ReleaserError, match="HTTP 503: last"),
+            patch("time.sleep", sleeps.append),
+            patch("random.uniform", _upper_bound),
         ):
-            _list_release_runs(
-                sleep=sleeps.append,
-                random_uniform=_upper_bound,
-            )
-        assert sleeps == [1.0, 2.0]
+            _list_release_runs()
+        assert sleeps == [1.5, 3.0]
 
     def test_invalid_json_is_not_retried_and_preserves_stderr(self) -> None:
         with (
@@ -289,7 +292,11 @@ class TestWatchRun:
             _completed_process(returncode=1, stderr="HTTP 500"),
             _completed_process(stdout=f'{{"status": "completed", "conclusion": "{conclusion}"}}'),
         ]
-        with patch("pytools.releaser.subprocess.run", side_effect=results) as run:
+        with (
+            patch("pytools.releaser.subprocess.run", side_effect=results) as run,
+            patch("time.sleep", sleeps.append),
+            patch("random.uniform", _upper_bound),
+        ):
             _watch_run(
                 42,
                 attempts=2,
@@ -298,7 +305,7 @@ class TestWatchRun:
                 random_uniform=_upper_bound,
             )
         assert run.call_count == 3
-        assert sleeps == [1.0]
+        assert sleeps == [1.5]
         assert run.call_args_list[1].kwargs["timeout"] == 6
 
     def test_view_not_found_right_after_dispatch_recovers(self) -> None:
@@ -308,10 +315,14 @@ class TestWatchRun:
             _completed_process(returncode=1, stderr="failed to get run: HTTP 404: Not Found"),
             _completed_process(stdout='{"status": "completed", "conclusion": "success"}'),
         ]
-        with patch("pytools.releaser.subprocess.run", side_effect=results) as run:
+        with (
+            patch("pytools.releaser.subprocess.run", side_effect=results) as run,
+            patch("time.sleep", sleeps.append),
+            patch("random.uniform", _upper_bound),
+        ):
             _watch_run(42, attempts=2, sleep=sleeps.append, random_uniform=_upper_bound)
         assert run.call_count == 3
-        assert sleeps == [1.0]
+        assert sleeps == [1.5]
 
     def test_completed_failure_guides_job_logs_with_escape_sequences(self) -> None:
         expected_command = "gh api repos/<owner>/<repo>/actions/jobs/<job ID>/logs --allow-escape-sequences"

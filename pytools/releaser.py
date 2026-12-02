@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._git import stale_lock
 lazy import yaml
 
@@ -37,15 +38,6 @@ _DISPATCH_RUN_APPEAR_TIMEOUT_SEC = 120
 _DISPATCH_RUN_APPEAR_INTERVAL_SEC = 5
 _GH_READ_ATTEMPTS = 3
 _GH_READ_TIMEOUT_SEC = 60
-_GH_TRANSIENT_ERROR_PATTERN = re.compile(
-    r"HTTP\s+5\d{2}\b|timeout|timed out|connection reset|connection refused|temporary failure|TLS handshake timeout|EOF",
-    re.IGNORECASE,
-)
-_GH_RUN_VIEW_TRANSIENT_ERROR_PATTERN = re.compile(
-    rf"{_GH_TRANSIENT_ERROR_PATTERN.pattern}|HTTP\s+404\b",
-    re.IGNORECASE,
-)
-
 _BUMP_CHOICES = ("patch", "minor", "major")
 _RELEASE_WORKFLOW_FILENAME = "release.yaml"
 _RELEASE_WORKFLOW_RELATIVE = Path(".github/workflows") / _RELEASE_WORKFLOW_FILENAME
@@ -327,54 +319,66 @@ def _run_gh_json_read(
     *,
     attempts: int = _GH_READ_ATTEMPTS,
     timeout: float = _GH_READ_TIMEOUT_SEC,
-    sleep: collections.abc.Callable[[float], None] = time.sleep,
-    random_uniform: collections.abc.Callable[[float, float], float] = random.uniform,
-    transient_pattern: re.Pattern[str] = _GH_TRANSIENT_ERROR_PATTERN,
+    retry_not_found: bool = False,
 ) -> Any:
     if attempts < 1:
         raise ValueError("attemptsは1以上で指定してください。")
 
-    for attempt in range(attempts):
+    def read(remaining: float) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=min(timeout, remaining),
+        )
+        result.check_returncode()
+        return result
+
+    def retryable(error: Exception) -> bool:
+        # pyfltr: allow-comment ghの読取りだけなので、子プロセスの時間切れでも再送してよい。
+        if isinstance(error, subprocess.TimeoutExpired):
+            return True
+        if isinstance(error, subprocess.CalledProcessError):
+            stderr = (error.stderr or "").lower()
+            if any(marker.lower() in stderr for marker in network_failures.AUTH_FAILURE_MARKERS):
+                return False
+            if status := re.search(r"\bhttp\s+(\d{3})\b", stderr):
+                code = int(status[1])
+                return (retry_not_found and code == 404) or code in network_failures.TRANSIENT_HTTP_STATUS_CODES
+            # pyfltr: allow-comment ghはGoのnet/httpを使うため、この書き方の接続失敗も返す。
+            if any(
+                marker in stderr for marker in ("tls handshake timeout", "i/o timeout", "temporary failure in name resolution")
+            ):
+                return True
+        return network_retry.is_transient_error(error)
+
+    try:
+        result = network_retry.retry_call(
+            read,
+            deadline=time.monotonic() + attempts * timeout + 1.5 * (2 ** (attempts - 1) - 1),
+            max_retries=attempts - 1,
+            retry_if=retryable,
+            logger=logger,
+        )
+    except subprocess.TimeoutExpired as error:
+        detail = _subprocess_text(error.stderr) or f"{error.timeout:g}秒でタイムアウトしました。"
+    except subprocess.CalledProcessError as error:
+        detail = _subprocess_text(error.stderr) or f"終了コード {error.returncode}"
+    else:
         try:
-            result = subprocess.run(
-                args,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
-                timeout=timeout,
-            )
-        except subprocess.TimeoutExpired as e:
-            stderr = _subprocess_text(e.stderr)
-            detail = stderr or f"{timeout:g}秒でタイムアウトしました。"
-        else:
-            stderr = result.stderr.strip()
-            if result.returncode == 0:
-                try:
-                    return json.loads(result.stdout)
-                except json.JSONDecodeError as e:
-                    detail = stderr or str(e)
-                    raise _ReleaserError(
-                        f"GitHub APIの応答を解析できませんでした: {detail}。"
-                        f"gh auth statusと接続状態を確認し、releaserを再実行してください。"
-                    ) from None
-            detail = stderr or f"終了コード {result.returncode}"
-            if not transient_pattern.search(stderr):
-                raise _ReleaserError(
-                    f"GitHub APIから情報を取得できませんでした: {detail}。"
-                    f"gh auth statusと接続状態を確認し、releaserを再実行してください。"
-                )
-
-        if attempt + 1 == attempts:
+            return json.loads(result.stdout)
+        except json.JSONDecodeError as error:
+            detail = result.stderr.strip() or str(error)
             raise _ReleaserError(
-                f"GitHub APIから情報を取得できませんでした: {detail}。"
-                f"gh auth statusと接続状態を確認し、releaserを再実行してください。"
-            )
-        delay_limit = float(2**attempt)
-        sleep(random_uniform(0.0, delay_limit))
-
-    raise AssertionError("unreachable")
+                f"GitHub APIの応答を解析できませんでした: {detail}。"
+                "gh auth statusと接続状態を確認し、releaserを再実行してください。"
+            ) from None
+    raise _ReleaserError(
+        f"GitHub APIから情報を取得できませんでした: {detail}。gh auth statusと接続状態を確認し、releaserを再実行してください。"
+    )
 
 
 def _subprocess_text(value: str | bytes | None) -> str:
@@ -388,8 +392,6 @@ def _list_runs_for_commit(
     *,
     attempts: int = _GH_READ_ATTEMPTS,
     timeout: float = _GH_READ_TIMEOUT_SEC,
-    sleep: collections.abc.Callable[[float], None] = time.sleep,
-    random_uniform: collections.abc.Callable[[float, float], float] = random.uniform,
 ) -> list[dict[str, Any]]:
     data = _run_gh_json_read(
         [
@@ -402,8 +404,6 @@ def _list_runs_for_commit(
         ],
         attempts=attempts,
         timeout=timeout,
-        sleep=sleep,
-        random_uniform=random_uniform,
     )
     if not isinstance(data, list):
         raise _ReleaserError(
@@ -531,8 +531,6 @@ def _list_release_runs(
     *,
     attempts: int = _GH_READ_ATTEMPTS,
     timeout: float = _GH_READ_TIMEOUT_SEC,
-    sleep: collections.abc.Callable[[float], None] = time.sleep,
-    random_uniform: collections.abc.Callable[[float, float], float] = random.uniform,
 ) -> list[dict[str, Any]]:
     data = _run_gh_json_read(
         [
@@ -545,8 +543,6 @@ def _list_release_runs(
         ],
         attempts=attempts,
         timeout=timeout,
-        sleep=sleep,
-        random_uniform=random_uniform,
     )
     if not isinstance(data, list):
         raise _ReleaserError(
@@ -600,16 +596,12 @@ def _view_run(
     *,
     attempts: int = _GH_READ_ATTEMPTS,
     timeout: float = _GH_READ_TIMEOUT_SEC,
-    sleep: collections.abc.Callable[[float], None] = time.sleep,
-    random_uniform: collections.abc.Callable[[float, float], float] = random.uniform,
 ) -> dict[str, Any]:
     data = _run_gh_json_read(
         ["gh", "run", "view", str(run_id), "--json=status,conclusion"],
         attempts=attempts,
         timeout=timeout,
-        sleep=sleep,
-        random_uniform=random_uniform,
-        transient_pattern=_GH_RUN_VIEW_TRANSIENT_ERROR_PATTERN,
+        retry_not_found=True,
     )
     if not isinstance(data, dict):
         raise _ReleaserError(
@@ -641,8 +633,6 @@ def _watch_run(
             run_id,
             attempts=attempts,
             timeout=timeout,
-            sleep=sleep,
-            random_uniform=random_uniform,
         )
         status = state.get("status")
         conclusion = state.get("conclusion")

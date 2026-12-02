@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 _TMUX_PLUGINS_DIR = Path.home() / ".tmux" / "plugins"
 _TAG = "tmux plugins"
+_GIT_TRANSFER_TIMEOUT = 60
 _GIT_ORIGIN_BASE_ENV = "DOTFILES_TMUX_PLUGIN_ORIGIN_BASE"
 _GITHUB_PREFIX = "https://github.com/"
 
@@ -112,6 +113,7 @@ def _clone(plugin: _Plugin) -> bool:
             str(plugin.dest),
         ],
         tag=_TAG,
+        timeout=_GIT_TRANSFER_TIMEOUT,
     )
     if result is None or result.returncode != 0:
         logger.warning(
@@ -143,6 +145,7 @@ def _update_to_tag(plugin: _Plugin) -> bool:
         ["git", "-C", str(plugin.dest), "fetch", "--depth", "1", "origin", plugin.pin],
         repo=plugin.dest,
         tag=_TAG,
+        timeout=_GIT_TRANSFER_TIMEOUT,
     )
     if fetch is None or fetch.returncode != 0:
         logger.warning(
@@ -174,6 +177,7 @@ def _update_to_branch(plugin: _Plugin) -> bool:
         ["git", "-C", str(plugin.dest), "pull", "--ff-only"],
         repo=plugin.dest,
         tag=_TAG,
+        timeout=_GIT_TRANSFER_TIMEOUT,
     )
     if result is None or result.returncode != 0:
         logger.warning(
