@@ -1,5 +1,6 @@
 """公式応答の単位・欠損・対象の違いを観測値へ保つ。"""
 
+import datetime
 import hashlib
 import json
 import pathlib
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._atk import config, config_usage, usage_refresh
+from agent_toolkit._atk import config, config_usage, usage_refresh, weekly_schedule
 from agent_toolkit._atk.usage_refresh import _ActivityClock
 from agent_toolkit._common import state_paths, usage_observation, usage_settings
 from agent_toolkit._common.claude_connection import Connection
@@ -448,3 +449,38 @@ def test_weekly_validation_failure_does_not_discard_observation() -> None:
     assert usage_settings.read_metadata("codex")["weekly_window"] is None
     windows = usage_observation.snapshot()["current_windows"]
     assert [(row["used_percent"], row["resets_at"]) for row in windows] == [(20, 3600)]
+
+
+def test_weekly_restarts_from_the_observed_reset_when_claude_does_not_report_plan(monkeypatch):
+    moment = datetime.datetime(2026, 1, 9, 17, tzinfo=datetime.UTC)
+    reset = moment - datetime.timedelta(hours=13)
+    monkeypatch.setattr(usage_refresh.time, "time", moment.timestamp)
+    data = {"email": "synthetic@example.test", "loggedIn": True}
+
+    def run(argv, **_kwargs):
+        if "auth" in argv:
+            content = data
+        else:
+            content = {
+                "usage_report": {
+                    "rate_limits": {
+                        "limits": [
+                            {"kind": "weekly_all", "percent": 1, "resets_at": reset.isoformat()},
+                        ]
+                    }
+                }
+            }
+        return SimpleNamespace(returncode=0, stdout=json.dumps(content))
+
+    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    selected = usage_refresh.claude_connection.Connection("inherit")
+    windows = usage_refresh.refresh_claude(selected, None)
+    assert windows[0].contract.startswith("unknown")
+    assert weekly_schedule.latest_scheduled_slot(moment) == reset + datetime.timedelta(hours=12)
+    monkeypatch.setattr(usage_refresh.time, "time", lambda: moment.timestamp() + 10)
+    assert usage_refresh.claude_account_matches(selected, None)
+    data["email"] = "different@example.test"
+    assert not usage_refresh.claude_account_matches(selected, None)
+    data.update(email="synthetic@example.test", subscriptionType="new-plan")
+    usage_settings.record_metadata("claude", {"contract": "old-plan"})
+    assert not usage_refresh.claude_account_matches(selected, None)

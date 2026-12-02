@@ -46,7 +46,9 @@ def resume(
     slot = args.resume_record.weekly_slot
     try:
         work, date = weekly_schedule.parse_slot_id(slot or "")
-        if work != definition.mode or date.weekday() != weekly_schedule.SLOT_WEEKDAY:
+        if work != definition.mode or (
+            not (slot or "").startswith(f"{work}@u") and date.weekday() != weekly_schedule.SLOT_WEEKDAY
+        ):
             raise ValueError
     except ValueError:
         outcome.report_failure(
