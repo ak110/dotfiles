@@ -10,7 +10,8 @@
 振り返りの類似範囲を狭める規範欠陥もこの判定に含める。
 現在発生中の不良は、残工程への作用によらず先送りせず正式対応へ進める。
 潜在不良・効率改善では、次のセッションの停止・遮断・やり直しへの影響を判定する。
-その場で直す項目は`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」または`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」へ渡す。
+その場で直す項目は、常駐なら`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」へ渡す。
+単回実行なら`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」へ渡す。
 独立した改善はAWIとして保存して選定の優先度・依存・認可・上限で着手を決める。
 品質不良や保守改善という名前だけでは対象外にしない。
 調査を委譲するのは、原因分析と類似見直しの過程で得る無関係な情報を、メインと修正を担うレーンの文脈へ入れないためである。
@@ -19,7 +20,7 @@
 AWIの登録自体は別に確かめる（`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」手順4）。
 原因と対象が定まった不良では調査を分ける目的が成立せず、AWIの処理を待ってから直すと投入担当とレーン担当が同じ検証を二重に実行するためである。
 修正は計画の実装と別のcommitにし、両方を終えてから変更範囲の検証を1回実行する。
-認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（`agent-toolkit/skills/process-wi/references/process-wi-lanes.md`「レーンの変更範囲の検証の失敗」）。
+認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（`agent-toolkit/skills/process-wi/references/process-wi-lane-integration.md`「レーンの変更範囲の検証の失敗」）。
 実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」手順4）。
 commitメッセージには計画外の既存不良の修正であることと修正理由だけを書く。
 公開commit本文の読み手は内部の認可記録へ到達できないためである。

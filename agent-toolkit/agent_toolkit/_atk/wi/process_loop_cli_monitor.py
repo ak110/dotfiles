@@ -30,6 +30,7 @@ from agent_toolkit._common import process_loop_session as _coordinator_identity
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.next_action import recover_from_failure
+lazy from agent_toolkit._atk.wi import process_loop_herdr as _herdr
 
 _PRUNE_CHILDREN_INTERVAL_SECONDS = 30.0
 
@@ -243,6 +244,10 @@ def run_cli_session(
     last_usage_check = time.monotonic()
     next_prune = last_usage_check + _PRUNE_CHILDREN_INTERVAL_SECONDS
     scheduled = env.get(_coordinator_identity.ONCE_ENV) != "1"
+    herdr_watch = _herdr.HerdrWatch.detect(env) if env.get("HERDR_ENV") == "1" else None
+    herdr_call: _BackgroundCall[None] | None = None
+    next_herdr = last_usage_check
+    next_herdr_metadata = last_usage_check
     next_refresh = last_usage_check + _schedule.EVALUATE_INTERVAL_SECONDS
     next_inspection = last_usage_check + _schedule.INSPECTION_INTERVAL_SECONDS
     # CI失敗の定期確認は巡回の開始直後にも行い、その後は点検と同じ周期で起動する。  # pyfltr: allow-comment
@@ -415,6 +420,23 @@ def run_cli_session(
                 except subprocess.TimeoutExpired:
                     if orchestrator == "claude":
                         _raise_claude_usage_limit(process, env, identifier, on_residual, known=known, pins=pins)
+                    if (
+                        herdr_watch is not None
+                        and not herdr_watch.failed
+                        and published is not None
+                        and (herdr_now := time.monotonic()) >= next_herdr
+                        and (herdr_call is None or herdr_call.wait(0))
+                    ):
+                        refresh_metadata = herdr_now >= next_herdr_metadata
+                        herdr_call = _BackgroundCall(
+                            lambda now, root, refresh: herdr_watch.observe(now, root, refresh_metadata=refresh),
+                            herdr_now,
+                            published,
+                            refresh_metadata,
+                        )
+                        next_herdr = herdr_now + _herdr.STATUS_INTERVAL_SECONDS
+                        if refresh_metadata:
+                            next_herdr_metadata = herdr_now + _schedule.EVALUATE_INTERVAL_SECONDS
                     if scheduled and (now_monotonic := time.monotonic()) >= next_refresh:
                         # 判定は外部の照会を伴うため別スレッドで行い、前回の終了前は重ねない。  # pyfltr: allow-comment
                         if refresh_call is None or refresh_call.wait(0):

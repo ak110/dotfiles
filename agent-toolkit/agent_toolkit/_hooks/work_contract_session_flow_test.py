@@ -83,7 +83,7 @@ def test_compaction_delivers_the_contract_reference(
     context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
     assert str(path) in context and "Read" in context
     assert "「更新する時点」" in context
-    assert "`agent-toolkit/skills/work-contract/SKILL.md`「追加入力の統合」" in context
+    assert "`agent-toolkit/skills/work-contract/references/continuing-work.md`「追加入力の統合」" in context
 
 
 @pytest.mark.parametrize("initial_prompt", [None, "調査を進めて", '<atk-auto source="process-loop">/goal 作業</atk-auto>'])

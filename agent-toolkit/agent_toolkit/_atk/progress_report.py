@@ -66,10 +66,10 @@ def send_report(session_id: str, body: str) -> int:
         raise ValueError("委譲先は進捗報告の送信操作を実行しない")
     active = delegated_session.current_conversation_session_id(os.environ)
     if active and active != session_id:
-        raise ValueError("この会話の処理回ではない。自分のセッションIDを指定する")
+        raise ValueError("この会話で実行したprocess-wiではない。自分のセッションIDを指定する")
     state = session_state.read_state(session_id)
     if (started := _run_start(state)) is None:
-        raise ValueError("進行中のWI処理回を特定できない")
+        raise ValueError("進行中のprocess-wiの実行を特定できない")
     minutes, argv = _settings()
     if not minutes or not argv:
         raise ValueError("進捗報告の間隔と送信操作を両方設定する")
@@ -87,7 +87,7 @@ def send_report(session_id: str, body: str) -> int:
         return current
 
     if not session_state.update_state(session_id, record):
-        raise ValueError("送信操作は終了0だが、この処理回へ成功時刻を保存できない。重複送信を避けるため送信先で確認する")
+        raise ValueError("送信操作は終了0だが、この実行へ成功時刻を保存できない。重複送信を避けるため送信先で確認する")
     print("進捗報告を送信し、成功時刻を記録した。")
     return 0
 

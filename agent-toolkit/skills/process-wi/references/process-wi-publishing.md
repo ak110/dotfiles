@@ -240,7 +240,7 @@ process-loopで「後続に使う改善の先行」を選んだ時は、公開�
    単独・統括・委譲先のどれも、作業の終了と公開では同期のreview-sessionを工程の対象外とし、作業完了報告は非同期の振り返りの結果とは独立して送る。
 5. 終了時の回収主体と時点も同じ節に従う。
    メインは終了の要求の前に、run-commandsの「プロセス終了の安全規定」に従う。
-   返却に未回収の対象があれば`agent-toolkit:process-wi/references/process-wi-lanes.md`「未回収レーンの再回収」に従い、認可の範囲で再回収する。
+   返却に未回収の対象があれば`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「未回収レーンの再回収」に従い、認可の範囲で再回収する。
    保持が残る対象は、report-to-userの完了報告の手順に従い、使用中の保護とユーザーへの個別UWIを区別する。
    回収の失敗をホストの終了要求の成功で覆わず、後の`atk lane delete --list`へ引き継ぐ。
    統括は各担当の終了結果と続行の予定、保持すべき成果を検収し、既存のレーンの回収条件に従う。

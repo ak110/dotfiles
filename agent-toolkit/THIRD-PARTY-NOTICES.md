@@ -80,7 +80,7 @@ SOFTWARE.
     取り込み先は`skills/delegate/SKILL.md`である。
     1単位を検収まで通してから並行に広げる、委譲の仕組みの費用を数える。
   - `skills/poteto-mode/playbooks/session-pickup.md`。
-    取り込み先は`skills/work-contract/SKILL.md`「圧縮と再開の後の復元」と`skills/delegate/references/delegation-recovery.md`である。
+    取り込み先は`skills/work-contract/references/continuing-work.md`「圧縮と再開の後の復元」と`skills/delegate/references/delegation-recovery.md`である。
     再開の起点を自分で持ち、前の記録を読んでやり直さない。
     残る作業に関わる主張だけを確かめ直し、前の自己申告の成功を証拠にしない。
     引き継いだものとやり直したものを分けて報告する。

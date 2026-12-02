@@ -5,7 +5,7 @@
 
 - 実行する側: 「入力」と「公開統合操作」を使い、実装が無い時は「マージなしの統合」に分岐する。
   manifestの最終化のargvは「計画最終化」「AWI行の終了」で確定する。
-- 受け取る側: `agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」の手順で、成果と最終化を確かめる。
+- 受け取る側: `agent-toolkit:process-wi/references/process-wi-lane-integration.md`「統合とAWI終了」の手順で、成果と最終化を確かめる。
   統合操作の入力・結果はこの資料の契約と比べる。
 
 pushは委譲元が担う。
@@ -155,7 +155,7 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
    候補の所有登録は、同じ所有sessionが`atk lane create`で候補の作業ツリーに作った登録で、リポジトリと統合先branchが`--record`と同じものに限る。
    候補の作業ツリーはレーンのHEADと統合先を祖先に持ち、その作業ツリーのHEADが`--reviewed-head`と一致する必要がある。
 5. 統合先が進んだ場合は変更されずに`target_advanced`と終了1が返るので、現在のHEADを`--reviewed-head`へ渡し、`--restart-review`で追加のmergeと検証へ戻る。
-   競合した場合と検証が失敗した場合は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「mergeの競合」「統合後の変更範囲の検証の失敗」へ進む。
+   競合した場合と検証が失敗した場合は、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「mergeの競合」「統合後の変更範囲の検証の失敗」へ進む。
 6. Git統合の後は、同じ入力で未完了の計画の保存、WIの終了、選定の更新だけを再開し、未完了の最終化のargvだけを補う場合は`--amend-finalization`を使う。
    Git統合の後に選定とmanifestへ未処置の追加WIの行（`commands`が空）が加わっても、処置済みの集合と操作が変わらなければ前回の最終化入力で再開でき、別の所有登録は作らない。
    追加WIは未統合のまま同じ所有登録で後続に残り、成功済みの最終化の操作は繰り返されない。

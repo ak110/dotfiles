@@ -105,7 +105,7 @@
    書き込み先は次のとおりとし、書き込み主体の交代はdelegateの作業ツリーの保護に従う。
    - レーンに割り当てていない主題: `agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」手順5で担当と資源を比べ、ファイルを変える場合は選定の所属レーンの専用worktreeで直す。
      主作業ツリーへの統合とWI終了には、`agent-toolkit:process-wi/references/lane-receipt.md`「統合の許可」の条件をそのまま適用する。
-     `agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」の条件も、そのまま適用する。
+     `agent-toolkit:process-wi/references/process-wi-lane-integration.md`「統合とAWI終了」の条件も、そのまま適用する。
      最小限の直接修正は`agent-toolkit:process-wi/references/process-wi-lanes.md`「処理中に見つけた不良の扱い」に従う。
    - レーンの主題: レーン担当へ追加の指示として返すことを基本とする。
      レーン担当の終了を確かめた後は、メインがそのレーンの専用worktreeを引き取ってよい。

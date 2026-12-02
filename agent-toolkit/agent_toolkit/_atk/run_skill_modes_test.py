@@ -131,6 +131,14 @@ def test_batch_rejects_finish_without_report_and_resumes_prepared_scope(engine_e
     completed = session_review.read(path)
     assert completed["status"] == "completed" and completed["prepared"] == failed["prepared"]
     assert "| one | 完了 |" in analysis.read_text(encoding="utf-8")
+    log = pathlib.Path(completed["log_path"]).read_text(encoding="utf-8")
+    records = [
+        json.loads(line.removeprefix("[batch-observation] "))
+        for line in log.splitlines()
+        if line.startswith("[batch-observation] ")
+    ]
+    assert len(records) == 2 and records[0]["log_offset"] < records[1]["log_offset"]
+    assert any(item["verdict"] == "未観測" for item in records[1]["items"])
     assert session_review.previous_scope(failed["targets"][0]) is not None
     assert not session_review.pending()
 

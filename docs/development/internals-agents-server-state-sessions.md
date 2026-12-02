@@ -1,6 +1,6 @@
 # agents_serverの共有状態と読み書きの担当：セッション登録と再開・解放
 
-会話の少量取得の基準は`agent-toolkit:work-contract/SKILL.md`「会話の少量取得」にある。
+会話の少量取得の基準は`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」にある。
 
 ## セッション登録と再開・解放
 
@@ -93,7 +93,7 @@ PostToolUseフックはこの引き継ぎ起動時に限りレスポンスから
 通常の起動時には、指定された入力のcwdとmodel_typeを検証して受け付ける。
 引き継ぎに必要な会話ログの抽出には、`atk run-script session-review-prepare`の`--conversation-only`オプションを使用する。
 指定した記録から会話のbundleを生成し、候補文書、比較資料、統計データの生成とfailure ledgerの更新を省く。
-少量表示と保存済みbundleからの継続取得は、`agent-toolkit:work-contract/SKILL.md`「会話の少量取得」に従う。
+少量表示と保存済みbundleからの継続取得は、`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」に従う。
 生成されたログデータの保存期間は、managed-tempの保持期限に従う。
 
 - 外部所有の復元状態は`ManagerRegistry`の`_RegistryResumeState`として管理し、各利用側は共通の`_refresh_resume_state`を呼び出して共有登録情報の最新ターンと状態を再確認する。

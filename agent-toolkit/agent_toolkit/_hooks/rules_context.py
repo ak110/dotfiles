@@ -40,6 +40,7 @@ lazy from agent_toolkit._atk import claude_code_mode
 lazy from agent_toolkit._common import (
     host_homes,
     plugin_roots,
+    review_batch_observation,
     session_activity,
     session_review,
     session_review_analysis,
@@ -191,14 +192,14 @@ def compose_session_start(
                 guidance = "この起動は報告用UWIを保存しない。点検の終え方は起動したスキルの手順に従ってください。"
             else:
                 guidance = (
-                    "作業を始める前に、`agent-toolkit:manage-wi/references/answer-transitions.md`を全文読み、"
+                    f"作業を始める前に、`agent-toolkit:{review_batch_observation.ANSWER_TRANSITIONS}`を全文読み、"
                     "「`atk run-skill`の過去の実行のUWI」に従って過去の実行のUWIを照会してください。"
                 )
                 if data.get("batch_manifest"):
                     # batchの手順書は起動から保存までの手順全体であり、終了契約に含めない。
                     guidance += (
                         "\nbatchの起動から保存までは、"
-                        "`agent-toolkit:review-session/references/review-session-batch.md`を全文読んで従ってください。"
+                        f"`agent-toolkit:{review_batch_observation.BATCH_PLAYBOOK}`を全文読んで従ってください。"
                     )
                 guidance += f"\n次の終了契約: 完了報告の手順書`{completion_playbook_path()}`の全文を読んでください。"
             if not resume_only:

@@ -58,7 +58,7 @@
 
 ### 再開と完了判定
 
-中断と圧縮の後は、work-contractの「圧縮と再開の後の復元」で作業を戻す。
+中断と圧縮の後は、`agent-toolkit:work-contract/references/continuing-work.md`「圧縮と再開の後の復元」で作業を戻す。
 完了は目標と観測結果を比べて判断し、ユーザー判断待ちと未達を区別する。
 
 ## 対象と保存先

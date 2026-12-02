@@ -32,7 +32,8 @@ from agent_toolkit._hooks import notice as _notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
-lazy from agent_toolkit._atk import lane_cleanup, lane_records
+lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
+lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence
@@ -138,31 +139,6 @@ def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int]
     return additions, adoptions
 
 
-def _queue_pressure(now: float) -> tuple[int, int, float] | None:
-    from itertools import islice  # pylint: disable=import-outside-toplevel
-
-    from pyfltr import file_lock  # pylint: disable=import-outside-toplevel
-    from pyfltr.command import execution_slot  # pylint: disable=import-outside-toplevel
-
-    try:
-        root = execution_slot.default_lock_dir()
-        pending = list(islice(root.glob("execution.wait-*"), 257))
-        if len(pending) > 256:
-            return None
-        ages = []
-        for path in pending:
-            if path.is_symlink() or (held := file_lock.probe_lock(path)) is None:
-                return None
-            if held:
-                try:
-                    ages.append(max(0.0, now - path.stat().st_mtime))
-                except FileNotFoundError:
-                    continue
-        return execution_slot.slot_count(), len(ages), max(ages, default=0.0)
-    except AttributeError, OSError, ValueError:
-        return None
-
-
 def _load_pressure() -> tuple[float, int] | None:
     try:
         return os.getloadavg()[0], len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
@@ -263,7 +239,7 @@ def _throughput_text(
         f"adopted {suffix(count(adopted), complete)}、統合済み（観測待ち）{suffix(count(integrated), assigned.complete)}、"
         f"新規{suffix(count(additions), complete)}、処理可能の残り{suffix(len(ready), len(good) == len(progress.registered))}"
     )
-    if (queue := _queue_pressure(now)) is not None:
+    if (queue := status_resources.queue_pressure(now)) is not None:
         slots, waiting, longest = queue
         queue_text = f"検証枠の待ち{waiting}件（{slots}枠、最大{format_elapsed(longest)}）"
         if waiting >= slots * _QUEUE_MULTIPLIER or longest >= WAIT_SECONDS:
@@ -564,7 +540,8 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     elif parent_notice:
         answered = answered_wi_notice(session_id, process_loop=False)
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
-    substance = new_wis + instruction + orphans
+    load = claim_service_load_notice(session_id, now=current_time) if parent_notice and is_process_loop else ""
+    substance = new_wis + instruction + orphans + load
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(
             elapsed_text + previous_text + substance + answered,

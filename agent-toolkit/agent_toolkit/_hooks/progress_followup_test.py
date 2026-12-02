@@ -535,14 +535,14 @@ def test_progress_reports_threshold_boundaries_without_making_missing_history_ze
     assigned = progress_evidence.Assignments(complete=True, selection={(repo.key, wi)})
     monkeypatch.setattr(progress_evidence, "assignments", lambda *_args: assigned)
     monkeypatch.setattr(progress_self_check, "_throughput_history", lambda *_args: None)
-    monkeypatch.setattr(progress_self_check, "_queue_pressure", lambda _now: (2, 5, 899))
+    monkeypatch.setattr(progress_self_check.status_resources, "queue_pressure", lambda _now: (2, 5, 899))
     monkeypatch.setattr(progress_self_check, "_load_pressure", lambda: (7.9, 4))
     point = progress_self_check._point_text("fixture", snapshot, current, {})
     assert "adopted 未確認" in point
     assert "処理可能の残り1件" in point
     assert "要打ち手:" not in point
 
-    monkeypatch.setattr(progress_self_check, "_queue_pressure", lambda _now: (2, 6, 10))
+    monkeypatch.setattr(progress_self_check.status_resources, "queue_pressure", lambda _now: (2, 6, 10))
     monkeypatch.setattr(progress_self_check, "_load_pressure", lambda: (8.0, 4))
     assigned.selection.clear()
     point = progress_self_check._point_text("fixture", snapshot, current, {})

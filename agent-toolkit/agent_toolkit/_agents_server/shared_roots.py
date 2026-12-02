@@ -34,8 +34,8 @@ from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import registry_forwarding
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
-lazy from agent_toolkit._agents_server import status_reader
 lazy from agent_toolkit._agents_server.retained_results import read_retained_result
+lazy from agent_toolkit._common import status_reader
 
 
 @dataclasses.dataclass(frozen=True)

@@ -1,19 +1,22 @@
-r"""PreToolUse統合フックのうち、TaskStop、agents_serverの可否を判定する。 pyfltr: allow-comment"""
+r"""PreToolUse統合フックで、委譲先の起動・操作を判定する。 pyfltr: allow-comment"""
 
 from __future__ import annotations
 
+lazy import os
 lazy import time
 
 from agent_toolkit._agents_server import (
     tool_names as _agents_server_tool_names,
 )
+lazy from agent_toolkit._common import delegated_session
 lazy from agent_toolkit._common.session_state import (
     read_state,
 )
 lazy from agent_toolkit._common.task_stop_state import has_recent_completion, target_ids
 lazy from agent_toolkit._hooks import agents_server_observations as _agents_server_observations
+lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.pretooluse.decision import Decision
-lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice
+lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 
 # Claude CodeとCodexが生成するagents_serverの完全修飾MCP tool名。
 _AGENTS_SERVER_NAMESPACES = _agents_server_tool_names.MCP_NAMESPACES
@@ -35,6 +38,30 @@ _AGENTS_SERVER_TOOL_NAMES = (
 # hooks.json・hooks.codex.jsonのPreToolUse matcherが被覆すべきagents_serverツール名の全体。
 # 集合の一致を確かめるテスト（pretooluse/dispatch_test.py）が実装側の集合として参照するため、下線接頭辞を付けない。
 AGENTS_SERVER_HOOK_TOOL_NAMES = _AGENTS_SERVER_TOOL_NAMES
+
+_GENERIC_AGENT_TYPES = frozenset({"general-purpose", "Explore", "Plan", "claude"})
+
+
+def generic_agent_notice(payload: dict, tool_input: dict) -> str | None:
+    if payload.get("runtime") == "agy" or delegated_session.is_lightweight_delegated(os.environ):
+        return None
+    agent_type = tool_input.get("subagent_type", "")
+    if not isinstance(agent_type, str):
+        return None
+    agent_type = agent_type or "general-purpose"
+    if agent_type not in _GENERIC_AGENT_TYPES:
+        return None
+    mode = "`explore`" if agent_type == "Explore" else "`delegate`または役割文書を指定する`task`"
+    return _llm_notice(
+        f"組み込みの汎用定義`{agent_type}`による起動です。",
+        tag=_WARN_TAG,
+        subject=agent_type,
+        removable_cause=False,
+        fix=(
+            f"次回は対応する`mode`（{mode}）で`agents_server`の`start`を使ってください。"
+            "組み込みのツールが必要な場合は、`agent-toolkit:delegate`「起動手段」の手順3を読み、理由を報告してください。"
+        ),
+    )
 
 
 def _check_task_stop(session_id: str, tool_input: dict) -> str | None:

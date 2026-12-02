@@ -44,7 +44,8 @@ description: >
 - 含めた理由・除外した理由・選定の構成を尋ねられたら、`agent-toolkit:process-wi/references/process-wi-selection-explanation.md`に従って説明する。
 - 対象がGitHub上にある時は、選定の前に`agent-toolkit:process-wi/references/process-wi-review-audit.md`で自動コードレビュー監査の要否を決める。
 - レーンの専用worktreeを作成・再利用・回収する時と、後段レーンの先行調査をする時は`agent-toolkit:process-wi/references/process-wi-lane-resources.md`に従う。
-- レーンを起動し、統合を許可・受領し、失敗から再開し、完了させる時は`agent-toolkit:process-wi/references/process-wi-lanes.md`に従う。
+- レーンの起動・実装と採否は`agent-toolkit:process-wi/references/process-wi-lanes.md`、統合・回復・完了は`agent-toolkit:process-wi/references/process-wi-lane-integration.md`に従う。
+  統合の許可と受領は`agent-toolkit:process-wi/references/lane-receipt.md`に従う。
   担当からの返却の受領と検収の条件は`agent-toolkit:process-wi/references/lane-receipt.md`にある。
 - レーン担当として計画・実装・実行レビュー・統合準備を進める時は`agent-toolkit:process-wi/references/process-wi-execution.md`に従う。
   統合の引数、manifest、計画の最終化、AWIの終了は`agent-toolkit:process-wi/references/lane-integration-format.md`にある。
@@ -162,7 +163,7 @@ GitHub CopilotのレビューとDependabotアラートの監査はリポジト�
 3. 作業を失わない形で残す。
    未統合の差分は各担当のworktreeとbranchに残し、選定YAML、計画、引き継ぎ記録の保存状態を確かめる。
 4. 再開の記録を会話の外へ書く。
-   書き方はwork-contractの「圧縮と再開の後の復元」に従う。
+   書き方は`agent-toolkit:work-contract/references/continuing-work.md`「圧縮と再開の後の復元」に従う。
    工程・検証結果・再開位置は、選定・WI・計画と保存した出力から戻す。
 5. ユーザーへ、工程の中の現在位置、保存済みのものと会話の中にしか無いもの（パスで示す）、作ったcommitと作業ツリーがcleanかどうか、再開の最初の操作を伝える。
    これは一時停止の連絡であり、作業完了報告とは別に扱う。

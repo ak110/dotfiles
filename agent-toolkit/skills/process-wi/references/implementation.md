@@ -73,7 +73,7 @@ exec-reviewでレビュー指摘を修正する時も、この手順で実装す
     引数とシェルの扱いはsearchに従う。
 14. 変更範囲の検証は、`agent-toolkit:delegate/references/exec-lane-contract.md`「操作の直前に判定する前提」で取得したコマンドを使い、verify-changesの実行のしかたで実行する。
     結果はverify-changesの完成条件証拠の検証記録の形で残す。
-    書き込みを分けた場合の実行の時点と範囲は「レーン内の分担」に従い、失敗したら`agent-toolkit:process-wi/references/process-wi-lanes.md`「レーンの変更範囲の検証の失敗」へ進む。
+    書き込みを分けた場合の実行の時点と範囲は「レーン内の分担」に従い、失敗したら`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「レーンの変更範囲の検証の失敗」へ進む。
 15. 結果に影響する実装、テスト、入力値、利用側の期待値をそろえ、commit-changesのcommitとフックの検証の時点で、最終の変更範囲の検証を実行し、手動の観測は有限の回数に限って行う。
     保存済みの成功と、失敗に限った再実行の結果を合わせる時は、check-executionの実行条件と再実行に従う。
 16. 実装を終える前に、手順4のシナリオを受入シナリオで自己検収し、公開された呼び出し手段と入力値で期待結果と実際の結果が一致することを確かめる。
@@ -130,7 +130,7 @@ exec-reviewでレビュー指摘を修正する時も、この手順で実装す
   レーンは担当の終了、clean、commit、差分、版付きの検証結果を確かめて順に統合する。
   統合の後は重複する生成物を原本から同期し、対象語の残存、直接影響範囲、変更範囲の検証を終えて、一時のworktreeとbranchを回収する。
   OIDが変わっただけで検証の記録を捨てず、結果が変わりうる項目と統合後に初めて成り立つ項目だけを観測し直す。
-  群ごとのレビューの開始と群をまたぐ検収は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」の手順1にある。
+  群ごとのレビューの開始と群をまたぐ検収は、`agent-toolkit:process-wi/references/process-wi-lane-integration.md`「統合とAWI終了」の手順1にある。
   内部の群は別のレーンや別の要求にせず、計画、検収、commitの対応、統合、メインへの返却はレーンが持つ。
 - 担当のモデル: ユーザーのモデル指定が下位の書き込み担当にも適用される場合だけ、その値を下位担当の`model_type`へ渡す。
   指定がある場合は`model_override=user_instruction`を渡す。
