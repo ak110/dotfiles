@@ -75,7 +75,15 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
                 "s.bind(sys.argv[1]); threading.Event().wait()"
             )
             # pyfltr: allow-comment ソケットのパス長制限に対し、pytestの実行領域の深さに依存させない。
-            process = real_popen([sys.executable, "-c", script, path.name], *args, cwd=path.parent, **kwargs)
+            assert not args and kwargs.keys() == {"stdin", "stdout", "stderr", "start_new_session"}
+            process = real_popen(
+                [sys.executable, "-c", script, path.name],
+                cwd=path.parent,
+                stdin=kwargs["stdin"],
+                stdout=kwargs["stdout"],
+                stderr=kwargs["stderr"],
+                start_new_session=kwargs["start_new_session"],
+            )
             masters.append(process)
             return process
         return real_popen(cmd, *args, **kwargs)
