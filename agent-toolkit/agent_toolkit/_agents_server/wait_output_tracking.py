@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import pathlib
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -98,10 +100,42 @@ async def consume_agents_wait_background_outputs_async(session: SessionState) ->
 
 def _read_background_outputs(paths: tuple[str, ...]) -> set[str]:
     collected: set[str] = set()
-    for path in paths:
+    for name in paths:
         with contextlib.suppress(OSError, UnicodeError):
-            collected |= _collected_from_wait_output(pathlib.Path(path).read_text(encoding="utf-8"))
+            path = pathlib.Path(name)
+            direct, saved = _read_wait_file(path, summary=True)
+            collected.update(direct)
+            collected.update(_collected_from_saved_outputs(saved))
     return collected
+
+
+def _file_stamp(path: pathlib.Path) -> tuple[int, int, int, int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _read_wait_file(path: pathlib.Path, *, summary: bool) -> tuple[frozenset[str], tuple[pathlib.Path, ...]]:
+    stamp = _file_stamp(path)
+    earliest = time.time_ns() - 2_000_000_000
+    # pyfltr: allow-comment 秒精度のファイル時刻では、同じ秒の同サイズ書き換えを識別できない。
+    if any(value % 1_000_000_000 == 0 and value >= earliest for value in stamp[-2:]):
+        return _parse_wait_file(path, stamp, summary=summary)
+    return _cached_wait_file(path, stamp, summary=summary)
+
+
+def _parse_wait_file(
+    path: pathlib.Path, stamp: tuple[int, int, int, int, int], *, summary: bool
+) -> tuple[frozenset[str], tuple[pathlib.Path, ...]]:
+    body = path.read_text(encoding="utf-8")
+    if _file_stamp(path) != stamp:
+        raise OSError("待機出力が読取中に更新された")
+    if summary:
+        collected, saved = _wait_output_sources(body)
+        return frozenset(collected), saved
+    return frozenset(_collected_session_ids(body)), ()
+
+
+_cached_wait_file = functools.lru_cache(maxsize=128)(_parse_wait_file)
 
 
 def consume_agents_server_tool_result(
@@ -240,15 +274,25 @@ def _collected_from_wait_output(text: str) -> set[str]:
     要約が表示する委譲先の本文は待機の出力を引用して終了行や保存先の行と同じ形の行を含み得るため、
     本文の範囲の行は回収の根拠から外す。
     """
+    collected, saved = _wait_output_sources(text)
+    return collected | _collected_from_saved_outputs(saved)
+
+
+def _wait_output_sources(text: str) -> tuple[set[str], tuple[pathlib.Path, ...]]:
     lines = _lines_outside_wait_bodies(text)
-    collected = _collected_session_ids("\n".join(lines))
-    for line in lines:
-        if not line.startswith(_AGENTS_WAIT_SAVED_PREFIX):
-            continue
+    return _collected_session_ids("\n".join(lines)), tuple(
+        pathlib.Path(line.removeprefix(_AGENTS_WAIT_SAVED_PREFIX).strip())
+        for line in lines
+        if line.startswith(_AGENTS_WAIT_SAVED_PREFIX)
+    )
+
+
+def _collected_from_saved_outputs(paths: tuple[pathlib.Path, ...]) -> set[str]:
+    collected: set[str] = set()
+    for path in paths:
         with contextlib.suppress(OSError, UnicodeError):
-            collected |= _collected_session_ids(
-                pathlib.Path(line.removeprefix(_AGENTS_WAIT_SAVED_PREFIX).strip()).read_text(encoding="utf-8")
-            )
+            rows, _ = _read_wait_file(path, summary=False)
+            collected.update(rows)
     return collected
 
 
