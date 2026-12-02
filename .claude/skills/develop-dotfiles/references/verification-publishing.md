@@ -137,7 +137,7 @@
    一致する`atk lane integrate`の証拠は再利用する。
    全体の`check-script-imports`には、統合時の横断検証の記録（`verification-project-0`）の`stdout_path`にある「合成候補のcheck-script-imports（全体）」の記録を使う。
    「横断検証を再利用する」と出力された時や記録に`reused_from`がある時は、参照元の記録の`stdout_path`をたどり、同チェックを実行した記録を得る。
-   統合担当は、検査を実行したホストの`hostname`の観測と、実行元の個別記録の絶対パスを、公開への既存の引き継ぎに残す。
+   レーン担当は、検査を実行したホストの`hostname`の観測と、実行元の個別記録の絶対パスを、公開への既存の引き継ぎに残す。
    公開担当は、引き継ぎがその記録に対応し、実行ホストがeuryaleであることを確かめる。
    個別記録では、`git_head`が送る完全OID、`git_status`が空の配列、`execution_conditions`がnullでないことを確かめる。
    `execution_conditions`は実行前後のHEADが同じで作業ツリーが両方ともcleanだった場合だけ記録される。
