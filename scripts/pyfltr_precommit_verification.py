@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 import typing
 from collections.abc import Iterable
 
@@ -16,7 +17,7 @@ from agent_toolkit._atk import run_command
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._git import command as git_command
 from pyfltr import verification_sync
-from verification_targets import consumer_tests, integration_scope, required_tests, uncovered_tests
+from verification_targets import consumer_tests, duplicate_scope, integration_scope, required_tests, uncovered_tests
 
 from pytools._internal import pytest_verification_area
 from pytools._internal.common import format_cli_error, run_subprocess
@@ -79,7 +80,14 @@ class Reuse(typing.NamedTuple):
 def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.Sequence[pathlib.Path] = ()) -> int:
     root = pathlib.Path.cwd()
     try:
+        if reused := _complete_integration_evidence(root, base, evidence):
+            print(f"同じ合成候補と基点の横断検証を再利用する: {reused}")
+            return 0
         scope, changed = integration_scope(root, base)
+        if status := _run_import_check(root):
+            return status
+        if status := _run_duplicate_check(root, changed):
+            return status
         if status := _run_integration_static(pyfltr, root, changed):
             return status
         required = scope.by_command(_OVERRIDE_CHECK)
@@ -104,6 +112,98 @@ def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.
         print(f"横断試験の範囲または実行情報を取得できない: {exc}", file=sys.stderr)
         return 1
     return _run_cross_checks(pyfltr, root, remaining) if remaining else 0
+
+
+def _complete_integration_evidence(
+    root: pathlib.Path, base: str, evidence: typing.Sequence[pathlib.Path]
+) -> pathlib.Path | None:
+    if not evidence or not base or any(char not in "0123456789abcdefABCDEF" for char in base) or len(base) not in (40, 64):
+        return None
+    command = [
+        "uv",
+        "run",
+        "--frozen",
+        "python",
+        "scripts/pyfltr_precommit.py",
+        "--verification-manages-slot",
+        "--integration-cross-contracts",
+        base,
+    ]
+    for path in evidence:
+        if not path.is_absolute():
+            continue
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            continue
+        if isinstance(value, dict) and value.get("argv") == command:
+            report = run_command.reusable_success(path, command, root)
+            if report is not None and _integration_config_unchanged(report):
+                return path
+    return None
+
+
+def _integration_config_unchanged(report: dict[str, typing.Any]) -> bool:
+    config = pathlib.Path(os.environ.get("PYFLTR_GLOBAL_CONFIG", ""))
+    if not config.is_absolute() or not config.is_file():
+        return False
+    try:
+        boundary = _to_ns(report.get("timing", {}).get("command_started_at"))
+        return all(
+            max(_upper_bound_ns(stat.st_mtime_ns), _upper_bound_ns(stat.st_ctime_ns)) < boundary
+            for stat in (config.lstat(), config.stat())
+        )
+    except AttributeError, OSError, TypeError, ValueError:
+        return False
+
+
+def _run_duplicate_check(root: pathlib.Path, changed: list[str]) -> int:
+    config = root / "pyproject.toml"
+    if not config.is_file() or "arid" not in tomllib.loads(config.read_text(encoding="utf-8")).get("tool", {}):
+        return 0
+    focused, paths = duplicate_scope(root, changed)
+    if not focused:
+        return 0
+    argv = [
+        "uv",
+        "run",
+        "--frozen",
+        "arid",
+        "--config",
+        str(config),
+        "--project-root",
+        str(root),
+        "--format=json",
+        *[part for name in focused for part in ("--focus", str(root / name))],
+        *[str(root / name) for name in paths],
+    ]
+    return _run_recorded_check(root, argv, f"重複検査（変更{len(focused)}、対象{len(paths)}）")
+
+
+def _run_import_check(root: pathlib.Path) -> int:
+    config = root / "pyproject.toml"
+    if not config.is_file():
+        return 0
+    commands = tomllib.loads(config.read_text(encoding="utf-8")).get("tool", {}).get("pyfltr", {}).get("custom-commands", {})
+    if "check-script-imports" not in commands:
+        return 0
+    command = commands["check-script-imports"]
+    executable = command.get("path") if isinstance(command, dict) else None
+    arguments = command.get("args") if isinstance(command, dict) else None
+    if not isinstance(executable, str) or not isinstance(arguments, list) or not all(isinstance(arg, str) for arg in arguments):
+        raise ValueError("check-script-importsのpathまたはargsが不正です")
+    return _run_recorded_check(root, [executable, *arguments], "check-script-imports（全体）")
+
+
+def _run_recorded_check(root: pathlib.Path, argv: list[str], label: str) -> int:
+    record, status, failure = run_command.execute(argv, root, 120, verification=True, capture_inputs=False)
+    print(f"合成候補の{label}: {record.get('record_path')}")
+    for field, stream in (("stdout_path", sys.stdout), ("stderr_path", sys.stderr)):
+        if output := record.get(field):
+            stream.write(pathlib.Path(output).read_text(encoding="utf-8", errors="replace"))
+    if failure:
+        print(failure, file=sys.stderr)
+    return status
 
 
 def _run_integration_static(pyfltr: str, root: pathlib.Path, changed: list[str]) -> int:
@@ -155,14 +255,9 @@ def _integration_record_run(path: pathlib.Path, root: pathlib.Path, pyfltr: str)
             if docs is None:
                 return None
         previous = old if docs is not None else None
-        if report := run_command.reusable_success(path, argv, root, equivalent_head=previous):
-            global_config = pathlib.Path(os.environ.get("PYFLTR_GLOBAL_CONFIG", ""))
-            if not global_config.is_absolute() or not global_config.is_file():
-                return None
-            boundary = _to_ns(report.get("timing", {}).get("command_started_at"))
-            for stat in (global_config.lstat(), global_config.stat()):
-                if max(_upper_bound_ns(stat.st_mtime_ns), _upper_bound_ns(stat.st_ctime_ns)) >= boundary:
-                    return None
+        if (
+            report := run_command.reusable_success(path, argv, root, equivalent_head=previous)
+        ) and _integration_config_unchanged(report):
             with pathlib.Path(report["stdout_path"]).open(encoding="utf-8") as stream:
                 header = json.loads(stream.readline())
             if header.get("kind") == "header" and isinstance(run_id := header.get("run_id"), str):
