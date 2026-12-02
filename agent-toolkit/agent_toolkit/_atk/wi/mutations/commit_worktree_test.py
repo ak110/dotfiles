@@ -67,9 +67,10 @@ def test_commit_transition_from_outside_worktree(
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("bulk", [False, True], ids=["named", "bulk"])
 @pytest.mark.parametrize("trailer", [True, False])
 def test_adopt_without_commit_records_commit_found_by_wi_trailer(
-    trailer: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    trailer: bool, bulk: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     notes = tmp_path / "notes"
     target = tmp_path / "target"
@@ -82,6 +83,8 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
         "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\nsource: test\n---\n\n要求\n",
         encoding="utf-8",
     )
+    other = source.with_name("other.md")
+    other.write_text(source.read_text(encoding="utf-8").replace("example/target", "example/other"), encoding="utf-8")
     git_repository.git_output(notes, "add", ".")
     git_repository.git_output(notes, "commit", "-q", "-m", "base")
     (target / "content.txt").write_text("反映済み\n", encoding="utf-8")
@@ -96,7 +99,7 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
             [
                 "wi",
                 "adopt",
-                "entry.md",
+                *(["--all", "--yes"] if bulk else ["entry.md"]),
                 "--target-repo",
                 str(target),
                 "--effect-check=not_required",
@@ -108,3 +111,5 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
     assert captured.value.code == 0, capsys.readouterr()
     text = source.read_text(encoding="utf-8")
     assert ("- 対応commit件名: feat: 要求を反映する" in text) is trailer
+    assert ("effect_check: not_required" in text) is trailer
+    assert "state: processing\n" in other.read_text(encoding="utf-8")
