@@ -12,6 +12,7 @@ description: >
 ユーザーの入力か`atk run-skill`・`atk wi process-loop`の起動入力が名指しした時に使う。
 手動の入口は`/atk-mode process-wi [single-lane|all-repos] [追加指示]`で、継続して処理し続ける時はprocess-loopが統括する。
 メインはモードを選び、「不変条件」と「メインが読む対象の境界」を守りながら、工程ごとに下の「工程と手順書」が示すreferencesを読んで進める。
+メインが定期報告の通知を受けたら、`agent-toolkit:report-to-user/references/main-reporting.md`「端末別の定期報告」に従う。
 
 ## モードの選択
 

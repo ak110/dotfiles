@@ -30,6 +30,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
 from agent_toolkit._hooks import notice as _notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
+from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
 
@@ -493,6 +494,16 @@ def _orphan_worktree_notice(cwd: object, now: float) -> str:
             "`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」手順2で理由と内容を調べ、回収か保持かを決める。"
         )
     return "".join(f"\n{line}" for line in lines)
+
+
+def report_notice(payload: dict) -> str:
+    from agent_toolkit._atk import progress_report  # pylint: disable=import-outside-toplevel
+
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not is_main_agent_context(payload):
+        return ""
+    body = progress_report.due_notice(session_id, time.time())
+    return llm_notice(body, "progress-report", tag="notice") if body else ""
 
 
 def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: bool = False) -> str | None:

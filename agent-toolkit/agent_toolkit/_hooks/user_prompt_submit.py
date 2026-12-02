@@ -224,6 +224,7 @@ def main(payload_text: str) -> int:
         and prompt.split("\n", 1)[0].strip() == PERIODIC_RECHECK_MARKER
     )
     self_check_notice = _progress_self_check.claim_notice(payload, periodic_recheck=periodic_recheck)
+    report_notice = _progress_self_check.report_notice(payload) if self_check_notice else ""
 
     # 公式契約では`prompt`はユーザーの送信本文である。実装版2.1.221で観測した
     # `<task-notification>`通知がユーザー発話として届く場合だけを防御的に除外し、一般的な入力契約とは扱わない。
@@ -245,6 +246,8 @@ def main(payload_text: str) -> int:
             )
         if self_check_notice is not None:
             harness_notices.append(self_check_notice)
+        if report_notice:
+            harness_notices.append(report_notice)
         if harness_notices := new_notices(session_id, resolve_hook_agent_id(payload), "user_prompt_submit", harness_notices):
             _emit_hook_output(additional_context="\n".join(harness_notices))
         return 0
@@ -276,6 +279,8 @@ def main(payload_text: str) -> int:
             notices.append(boundary)
     if self_check_notice is not None:
         notices.append(self_check_notice)
+    if report_notice:
+        notices.append(report_notice)
 
     if match is not None:
         if named_by_entry:

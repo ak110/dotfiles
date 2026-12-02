@@ -17,6 +17,7 @@ description: >
 ## 固定の手順
 
 起動・交代・再開の直後は手順1から始め、待機から戻るたびに手順1へ戻る。
+定期報告の通知を受けたら、`agent-toolkit:report-to-user/references/main-reporting.md`「端末別の定期報告」に従う。
 
 1. 起動入力か通知にある「起動コマンドが判定した次にやること」と、コマンド側の記録（`atk config repos list`の登録、`atk agents list`の配下、WIキュー、選定原本、公開担当の返却）を読む。
    起動入力が引き継ぎ記録を示せば、process-wiのall-reposの「統括の交代」の手順3で配下を引き取ってから進む。
