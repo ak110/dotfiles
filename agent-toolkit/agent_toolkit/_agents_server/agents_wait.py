@@ -9,6 +9,7 @@ import sys
 import time
 import uuid
 from collections.abc import Mapping
+from contextlib import ExitStack
 from typing import Any, Literal
 
 from agent_toolkit._agents_server import (
@@ -46,12 +47,13 @@ from agent_toolkit._agents_server.wait_delivery import read_run as _read_run
 from agent_toolkit._agents_server.wait_delivery import saved_wait_recovery as _saved_wait_recovery
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_agent_environment, is_human_terminal
-from agent_toolkit._atk.wi import process_loop_schedule
+from agent_toolkit._atk.wi import process_loop_log, process_loop_schedule
 from agent_toolkit._common import delegated_session, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
+lazy from agent_toolkit._agents_server import agents_wait_changes
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.wait")
 _POLL_SCHEDULE = ((30.0, 1.0), (120.0, 2.0))
@@ -453,7 +455,7 @@ def _wait_for_result(
         print(f"終了時の結果・通知を待機中: {', '.join(ordered_ids) or identity.file_name}", file=sys.stderr, flush=True)
     lock_directory.mkdir(parents=True, exist_ok=True)
     lock_path = lock_directory / f"{identity.file_name}.lock"
-    with lock_path.open("a+b") as lock_file:
+    with ExitStack() as resources, lock_path.open("a+b") as lock_file:
         owns_lock = False
         run_path: pathlib.Path | None = None
         # 排他の取得と結果の回収は同じ一回の待機期限を消費する。
@@ -532,7 +534,40 @@ def _wait_for_result(
             signal_session = process_loop_schedule.orchestrator_session_id(env)
             if signal_session != recipient_session_id:
                 signal_session = None
+            wakeup = None
+            watched_ids = set(ordered_ids)
+            watched_files = delegation_ownership.change_paths(state_root)
+            registry_directory = session_registry.registry_directory(state_root)
+            if deadline > started:
+                notices = shared_layout.notices_directory(root_session_id, state_root)
+                owned_targets = shared_layout.wait_targets_directory(root_session_id, identity.file_name, state_root)
+
+                def accepts_change(path: pathlib.Path) -> bool:
+                    if path.parent == owned_targets:
+                        return True
+                    if path.parent == notices:
+                        return path.name.partition(".")[0] in watched_ids
+                    session_id = shared_layout.result_session_id(path)
+                    if session_id is None:
+                        return False
+                    if session_id in watched_ids:
+                        return True
+                    result, _ = _read_result(path)
+                    return result is not None and result.get("owner_status_file", "root.json") == identity.file_name
+
+                watched_files.update(registry_directory / f"{session_id}.json" for session_id in ordered_ids)
+                if signal_session is not None:
+                    watched_files.update((process_loop_schedule.state_path(), process_loop_log.instruction_path()))
+                wakeup = resources.enter_context(
+                    agents_wait_changes.observe(
+                        {result_directory, notices, owned_targets},
+                        watched_files,
+                        accepts=accepts_change,
+                    )
+                )
             while True:
+                if wakeup is not None:
+                    wakeup.clear()
                 current_origins, target_error = _target_origins(
                     own_status_path,
                     result_directory,
@@ -588,6 +623,9 @@ def _wait_for_result(
                         stream="stderr",
                     )
                 for session_id in sorted(set(current_origins) - set(ordered_ids)):
+                    if wakeup is not None:
+                        watched_files.add(registry_directory / f"{session_id}.json")
+                        watched_ids.add(session_id)
                     ordered_ids.append(session_id)
                     ordered_ids.sort()
                     if is_human_terminal():
@@ -776,7 +814,14 @@ def _wait_for_result(
                     )
                     _LOG.info("wait_return reason=timeout session_id=%s", selected or "none")
                     return _publish_wait_result(run_path, output, 3, continuable=True)
-                time.sleep(min(_poll_seconds(now - started), remaining))
+                poll_delay = _poll_seconds(now - started)
+                if wakeup is None:
+                    time.sleep(min(poll_delay, remaining))
+                # 状態投影だけの変化、所有プロセスの終了、旧世代での変更は期限付きの再照合で回収する。  # pyfltr: allow-comment
+                elif wakeup.wait(min(_POLL_MAX_SECONDS, remaining)):
+                    throttle = min(now + poll_delay, deadline) - time.monotonic()
+                    if throttle > 0:
+                        time.sleep(throttle)
         finally:
             if owns_lock and not lock_file.closed:
                 release_lock(lock_file)
