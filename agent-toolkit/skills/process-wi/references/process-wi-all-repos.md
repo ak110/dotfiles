@@ -123,6 +123,10 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    交代用の完了報告は作らない。
    配下のwriterの終了を求めず、通常終了の所有解放と実行中・未統合のレーン資源の回収は行わない。
 3. 後任は起動入力で渡された記録を読み、work-contractの「圧縮と再開の後の復元」に従う。
+   引き継ぎ・全体作業契約から対象・系統と選定原本の絶対パスを復元し、「開始と振り分け」の全対象共通の `atk wi pull` を行う。
+   成功後、追加配分や待機に進む前に
+   `agent-toolkit:process-wi/references/process-wi-additions.md`「着手可能な未割当の照合」を行う。
+   引き継ぎにWI名が無いことは候補から外す理由にしない。
    MCPの `transfer_ownership` の `predecessor_session_id` に前任を指定して子を全件引き取る。
    途中で後任が交代した場合は、起動入力の系列をたどり、引き継ぎ記録の全件と現在の所有者を突き合わせる。
    個別に引き取る場合は、その子の前任を `predecessor_session_id` に指定し、`session_id` を加える。

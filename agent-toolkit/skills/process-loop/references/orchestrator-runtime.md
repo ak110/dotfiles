@@ -31,6 +31,7 @@ agents_serverの配送結果と、受信側が本文を読んで処置したこ�
 
 CLIは対話セッションを起動し、そのセッションが複数リポジトリの仕事を進める。
 統括の手順はprocess-loopの本文、対象ごとの配分はprocess-wiのall-reposの手順を使う。
+交代・再開直後と枠が空いた時は、`agent-toolkit:process-wi/references/process-wi-additions.md`「着手可能な未割当の照合」で、通知や引き継ぎにない候補も確かめる。
 `--once`は対話CLIが終了した後に再起動しない指定である。
 Codexの上限を検出した単回実行の終了0はCLIの停止を示す。
 処理の完遂は、統括が保存した対象別の結果と残工程で確かめる。
