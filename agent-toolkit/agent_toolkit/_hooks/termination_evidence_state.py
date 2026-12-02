@@ -217,14 +217,14 @@ def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
 
 
 NAMED_WORK_KEY = "named_work"
-"""本人が明示の起動で最後に名指しした入口の作業を保持する鍵。
+"""ユーザーが明示の起動で最後に名指しした入口の作業を保持する鍵。
 
 エージェントによる対象スキルの起動（`implement`の手順が`add-awi-by-user`を使うなど）では上書きしない。  pyfltr: allow-comment
 """
 
 
 def named_work(state: dict[str, Any], session_id: str) -> str | None:
-    """本人が明示の起動（`/atk-mode <作業>`か`/<作業>`）で最後に名指しした作業を返す。
+    """ユーザーが明示の起動（`/atk-mode <作業>`か`/<作業>`）で最後に名指しした作業を返す。
 
     別の作業を明示の起動で名指しするたびに上書きされるため、起動なしの発話や回答が続いても同じ作業の続きとして扱う。
     記録が無い会話、別の会話や旧版の記録では`None`を返す。  pyfltr: allow-comment

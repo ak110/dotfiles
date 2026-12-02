@@ -173,7 +173,7 @@ def test_stop_does_not_treat_denied_send_as_delivered(
     assert _has_advisor_notice(_stop(entries, tmp_path, capsys)) is not resend
 
 
-# test-copy-contract: hook処置の発話と本人への回答をStopで区別し、両送達経路での誤分類を検出する。
+# test-copy-contract: hook処置の発話とユーザーへの回答をStopで区別し、両送達経路での誤分類を検出する。
 @pytest.mark.parametrize("via_send", [False, True])
 @pytest.mark.parametrize("answer", ["", "\n結果はAです。"])
 def test_hook_notice_handling_does_not_answer_human_by_itself(

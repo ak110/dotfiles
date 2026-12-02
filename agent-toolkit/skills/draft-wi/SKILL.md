@@ -9,7 +9,7 @@ description: >
 # WIの起草
 
 このスキルは、AWI（エージェントが処理する作業項目）とUWI（ユーザーが回答・確認する作業項目）を、原要求と現物から起草し、意味を検収して保存する。
-本人と後続の担当が本文だけで目的・対象・結果を判定でき、本人だけが決められる事項は質問へ分かれた状態を作る。
+ユーザーと後続の担当が本文だけで目的・対象・結果を判定でき、ユーザーだけが決められる事項は質問へ分かれた状態を作る。
 
 文章の書き方はwriting-standardsに従う。
 報告用UWIはreport-to-userの報告用UWIの手順で書き、確認して保存する。
@@ -25,7 +25,7 @@ description: >
 - 質問のUWIを書く時は`agent-toolkit:draft-wi/references/uwi-format.md`を読む。
   ユーザーが他のファイルを開かずに回答できる構成と、載せる情報の基準がそこにあるため。
 - 要求や完成条件の出所、承認、`source`、逐語転記、ユーザー専用の記入欄を扱う時は`agent-toolkit:draft-wi/references/origin-and-approval.md`を読む。
-  本人が求めた範囲とエージェントが補った条件を原文で分けないと、補った条件を要件として保存してしまうため。
+  ユーザーが求めた範囲とエージェントが補った条件を原文で分けないと、補った条件を要件として保存してしまうため。
 - 観測した不具合の原因分析をWIへ記録する時は`agent-toolkit:draft-wi/references/analysis-records.md`を読む。
   バグ単位の分け方と記録先がそこにあるため。
 - 宛先リポジトリが複数ある時は`agent-toolkit:draft-wi/references/cross-repository-submission.md`を読む。
@@ -137,7 +137,7 @@ atk wi grep --summary-only --state=all --target-repo=<対象リポジトリの�
 
 本文は対象と目的で組み直し、要求ごとの節で出所、採否、完成条件を判別できるようにする。
 ユーザーの逐語引用は全て保つ。
-結果が競合したら統合前に解消し、技術で決まらない選択は本人に確かめる。
+結果が競合したら統合前に解消し、技術で決まらない選択はユーザーに確かめる。
 バグ単位は`agent-toolkit:draft-wi/references/analysis-records.md`の「バグ単位の分け方」で分ける。
 
 既存AWIの更新では、原文・確認回答・起票時の観測から、既存の各成果と追加する各成果の対応先を確かめる。

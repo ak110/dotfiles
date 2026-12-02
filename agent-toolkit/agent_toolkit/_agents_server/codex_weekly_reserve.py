@@ -12,7 +12,7 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
 NEXT_ACTION = (
     "Codexの委譲は週次枠のリセット後に再開する。急ぎの作業はClaudeなど別エンジンの候補で起動する。"
-    "本人のChatGPT・Codexの利用には影響しない。"
+    "ユーザーのChatGPT・Codexの利用には影響しない。"
 )
 
 

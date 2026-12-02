@@ -76,7 +76,7 @@ def validate_report_body(body: str, choices: object) -> None:
     if choices or any(line.strip() == "## 選択肢と帰結" for line in body.splitlines()):
         raise WebInputError(
             "報告は選択肢を持たない",
-            next_action="choicesと`## 選択肢と帰結`を除き、本人の判断が必要な事項は別の質問のUWIとして投入する",
+            next_action="choicesと`## 選択肢と帰結`を除き、ユーザーの判断が必要な事項は別の質問のUWIとして投入する",
         )
 
 

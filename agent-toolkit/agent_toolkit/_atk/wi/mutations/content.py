@@ -52,7 +52,7 @@ _USER_COMMENT_BROKEN_NEXT_ACTION = recover_from_failure(
     component="WIのユーザーコメント",
     evidence="保存原本",
     first_step="`atk wi show {name}`でユーザーコメント節の構造を確認する",
-    retry="本人のコメントを改変せず、構造の不良を解消してから再試行する",
+    retry="ユーザーのコメントを改変せず、構造の不良を解消してから再試行する",
 )
 _BROKEN_STORED_NEXT_ACTION = recover_from_failure(
     component="WIの本文",

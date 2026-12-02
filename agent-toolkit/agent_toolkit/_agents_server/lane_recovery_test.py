@@ -101,7 +101,9 @@ def _session(**fields: Any) -> state.SessionState:
         pytest.param({"message": "計画作成完了"}, None, id="plan-created"),
         pytest.param({"message": "計画なし準備完了"}, None, id="no-plan-ready"),
         pytest.param({"message": "待機中: child-1"}, None, id="live-wait"),
-        pytest.param({"message": "続行できない区分: user_decision\n続行できない理由: 本人の判断"}, None, id="cannot-continue"),
+        pytest.param(
+            {"message": "続行できない区分: user_decision\n続行できない理由: ユーザーの判断"}, None, id="cannot-continue"
+        ),
         pytest.param({"message": "", "interrupt_requested": True}, None, id="requested-interrupt"),
         pytest.param({"message": "", "status": "interrupted"}, None, id="interrupted"),
         pytest.param({"message": "", "model_output_observed": False}, None, id="never-started"),
@@ -278,7 +280,7 @@ _LANE_ENDS = {
     "lane-05": ("統合完了", None, "completed", False),
     "lane-06": ("統合準備完了\nレビューHEAD: abc", None, "completed", False),
     "lane-07": ("待機中: child", None, "completed", False),
-    "lane-08": ("続行できない区分: user_decision\n続行できない理由: 本人の判断", None, "completed", False),
+    "lane-08": ("続行できない区分: user_decision\n続行できない理由: ユーザーの判断", None, "completed", False),
     "lane-09": ("", None, "interrupted", False),
     "lane-10": ("", {"stopReason": "unknown", "message": "理由不明"}, "failed", False),
     "lane-11": ("", None, "running", False),

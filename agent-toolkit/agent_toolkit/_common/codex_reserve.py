@@ -1,6 +1,6 @@
-"""Codexの週次枠を本人のチャット用に残すため、委譲を止める使用率の閾値を契約プランから決める。
+"""Codexの週次枠をユーザーのチャット用に残すため、委譲を止める使用率の閾値を契約プランから決める。
 
-本人の分としてpromaxの週次枠の5%に相当する量を残し、閾値（%）を「100 − 5 ×（promaxの倍率 ÷ そのプランの倍率）」とする。
+ユーザーの分としてpromaxの週次枠の5%に相当する量を残し、閾値（%）を「100 − 5 ×（promaxの倍率 ÷ そのプランの倍率）」とする。
 式ではPlus以下が0%以下になり委譲を全く使えなくなるため、週次枠の半分を残す50%を下限とする。
 Plusを1とした倍率は2026-12-01に取得した。公式の料金ページ https://learn.chatgpt.com/docs/pricing は倍率を示さないため、
 二次資料 https://nerdschalk.com/chatgpt-pro-100-vs-200-vs-500-prices-usage-limits/ と
@@ -53,7 +53,7 @@ class Reserve:
     def describe(self) -> str:
         reset_text = display_time.format_display_time(self.resets_at, weekday=True)
         return (
-            "Codexの週次枠を本人のチャット用に残すため、Codexの委譲を止めている"
+            "Codexの週次枠をユーザーのチャット用に残すため、Codexの委譲を止めている"
             f"（使用率={self.used_percent:g}%、閾値={self.threshold:g}%、"
             f"プラン={self.plan or '不明'}、次回リセット={reset_text}）"
         )

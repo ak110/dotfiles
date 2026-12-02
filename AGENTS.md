@@ -5,7 +5,7 @@ dotfilesは、chezmoiで `.chezmoi-source/` を `~/.*` に配布し、小さなC
 使い方だけを尋ねられたら案内して終える。
 作業を求められたら、品質基準は `agent-basics`、WI・委譲・認可・完了報告は `agent-toolkit`、dotfiles固有の判断は下表から選ぶ。
 
-このリポジトリのコマンド（`update-dotfiles`など）は本人が使う道具である。
+このリポジトリのコマンド（`update-dotfiles`など）はユーザーが使う道具である。
 設計・実装・レビューでは、同じユーザーの悪意あるプロセスやUACを越える攻撃を脅威モデルに含めない。
 Pythonは標準ライブラリだけの簡単な確認なら `python3`、プロジェクトのモジュールや依存を使うなら `uv run --frozen python` で起動する。
 規範中の `python -c` は呼び方の例であり、実行ファイル `python` の存在を前提にしない。

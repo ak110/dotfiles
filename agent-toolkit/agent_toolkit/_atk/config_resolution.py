@@ -96,7 +96,7 @@ def connection_order(
         if effective_mode == "exclude":
             return ("subscription",)
         return ("subscription", "payg") if budget.allowed else ("subscription",)
-    # Codexはクレジットの接続を自動の候補に含めない（本人の指示、2026-12-01）。 pyfltr: allow-comment
+    # Codexはクレジットの接続を自動の候補に含めない（ユーザーの指示、2026-12-01）。 pyfltr: allow-comment
     base = ("subscription",) if engine == "codex" else ("credits", "subscription")
     if effective_mode == "exclude":
         return base

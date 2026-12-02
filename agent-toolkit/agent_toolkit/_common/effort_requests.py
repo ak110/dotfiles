@@ -48,7 +48,7 @@ def _actor_session(environment: Mapping[str, str], state_root: pathlib.Path | No
     nearest = min(distance for distance, _identifier in matched)
     identifiers = {identifier for distance, identifier in matched if distance == nearest}
     if len(identifiers) != 1:
-        raise ValueError("呼出元の会話ID候補が複数あるため本人を確定できない")
+        raise ValueError("呼出元の会話ID候補が複数あるため呼び出し元セッションを確定できない")
     return next(iter(identifiers))
 
 
