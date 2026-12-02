@@ -86,8 +86,12 @@ def remove_finalized_working_bundle(
     for source in ordered_sources:
         finalize_plan_file(source, destination_by_name[source.name], snapshots[source][1])
     _plans_bundle.remove_working_residue(working_bundle[0].parent / relative_main.name)
+    remove_empty_working_directories(working_bundle[0].parent, working_root)
+
+
+def remove_empty_working_directories(parent: pathlib.Path, working_root: pathlib.Path) -> None:
     root = working_root.resolve(strict=False)
-    for directory in (working_bundle[0].parent, working_bundle[0].parent.parent):
+    for directory in (parent, parent.parent):
         if directory != root and directory.is_relative_to(root):
             try:
                 directory.rmdir()
@@ -110,6 +114,15 @@ def remove_checked_out_working_bundle(
     snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
     relative_main: pathlib.Path,
 ) -> None:
+    remove_working_files(working_bundle, snapshots, relative_main)
+    _plans_bundle.remove_working_residue(working_bundle[0].parent / relative_main.name)
+
+
+def remove_working_files(
+    working_bundle: tuple[pathlib.Path, ...],
+    snapshots: dict[pathlib.Path, tuple[tuple[int, int], bytes]],
+    relative_main: pathlib.Path,
+) -> None:
     for source in working_bundle:
         identity, content = snapshots[source]
         current = source.stat(follow_symlinks=False)
@@ -120,7 +133,6 @@ def remove_checked_out_working_bundle(
             )
     for source in sorted(working_bundle, key=lambda path: (path.name == relative_main.name, path.name)):
         source.unlink()
-    _plans_bundle.remove_working_residue(working_bundle[0].parent / relative_main.name)
 
 
 def bundle_contents(bundle: Iterable[pathlib.Path]) -> dict[str, bytes]:

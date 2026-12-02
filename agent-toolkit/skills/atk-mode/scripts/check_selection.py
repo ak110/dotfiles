@@ -10,6 +10,7 @@ import subprocess
 import sys
 import typing
 
+import check_selection_unassigned
 import selection_contract
 import yaml
 from agent_toolkit._atk import lane_integration_input, lane_records
@@ -174,7 +175,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--lane-cost-updates", type=pathlib.Path, metavar="PATH", help="最終レーンの確定した秒数と根拠のJSON（統合時だけ）"
     )
+    parser.add_argument("--unassigned-ready", action="store_true", help="現在の対象系統にある着手可能な未割当AWIを表示する")
+    parser.add_argument(
+        "--deferral-record",
+        action="append",
+        type=pathlib.Path,
+        default=[],
+        metavar="PATH",
+        help="既存の配分延期記録の絶対パス。対象WIを記した行を照合結果から参照する。反復指定可",
+    )
     args = parser.parse_args(argv)
+    if args.unassigned_ready:
+        allowed = {"selection_file", "work_dir", "unassigned_ready", "deferral_record"}
+        if args.work_dir is None or any(value for key, value in vars(args).items() if key not in allowed):
+            parser.error("--unassigned-readyには--work-dirを指定し、読み取り・更新の他の操作と併用しない")
+        try:
+            check_selection_unassigned.show(args.selection_file, args.work_dir, args.deferral_record)
+        except (InputError, OSError, ValueError, subprocess.SubprocessError, _next_action.ActionableError) as error:
+            _next_action.report(
+                str(error), next_action="対象と系統に対応する選定原本・worktree・WIキューを復元し、同じ照合を再実行する"
+            )
+            return 2
+        return 0
+    if args.deferral_record:
+        parser.error("--deferral-recordは--unassigned-readyと組で指定する")
     inline_merge = args.merge == pathlib.Path("-")
     if args.generate and (
         args.output is None

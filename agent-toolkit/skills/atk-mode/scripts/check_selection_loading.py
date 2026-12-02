@@ -304,6 +304,7 @@ def load_selection(
     candidate_file: pathlib.Path | None = None,
     reorder: bool = False,
     existing: dict[str, object] | None = None,
+    allow_empty: bool = False,
 ) -> dict[str, object]:
     """選定結果を読み、YAML構文、欄名、必須の欄および値の型を確かめて返す。
 
@@ -331,6 +332,8 @@ def load_selection(
         )
     else:
         _drop_deprecated_fields(selection)
+    if allow_empty and selection == {_selection.DECISIONS_KEY: []}:
+        return typing.cast(dict[str, object], selection)
     if reorder and isinstance(selection, dict):
         costs = _selection.lane_costs(selection)
         if costs is not None:

@@ -99,7 +99,7 @@ def test_process_loop_mcp_runs_published_launcher_before_dependency_selection(
     monkeypatch.setattr(sys, "argv", ["launch.py", "--project", str(dev), str(target)])
     monkeypatch.setattr(
         service_distribution,
-        "process_loop_mcp_launch_root",
+        "process_loop_published_root",
         lambda root, _environment, _cwd: approved if root == dev else root,
     )
 
@@ -319,3 +319,28 @@ def test_exit_paths_release_own_lease_and_keep_services_copy(tmp_path, monkeypat
 
     assert not own.exists()
     assert (root / path.relative_to(source)).is_file()
+
+
+def test_process_loop_cli_selects_approved_distribution_before_dependency_selection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    launch = _load_launch()
+    dev = tmp_path / "development"
+    approved = tmp_path / "published"
+    target = pathlib.Path("agent_toolkit/atk.py")
+    for root in (dev, approved):
+        (root / target).parent.mkdir(parents=True)
+        (root / target).touch()
+    arguments = ["agents", "send-message", "--arguments", "{}"]
+    monkeypatch.setattr(sys, "argv", ["launch.py", "--project", str(dev), str(target), *arguments])
+    monkeypatch.setattr(service_distribution, "process_loop_published_root", lambda root, _env, _cwd: approved)
+    chosen: list[pathlib.Path] = []
+
+    def choose(root: pathlib.Path, _env: object) -> pathlib.Path:
+        chosen.append(root)
+        raise OSError("環境選定の入口")
+
+    monkeypatch.setattr(launch.plugin_environment, "project_environment", choose)
+    assert launch.main() == 1
+    assert chosen == [approved]
