@@ -164,6 +164,9 @@ def test_claude_resume_launch_preserves_reservation_on_failure(
         "            f.write(json.dumps({'type':'user','message':message})+'\\n')\n"
         "else:\n"
         "    assert '--resume=saved-session' in sys.argv and '追加指示' in sys.argv[-1]\n"
+        "    assert all(sys.argv[-1].count(f'origin=\"{origin}\"') == 1 for origin in ('user', 'agent', 'unknown'))\n"
+        "    assert sys.argv[-1].count('<forwarded-user-input ') == 1\n"
+        "    assert 'sender-session=\"sender-session\"' in sys.argv[-1] and 'sender-action=\"inspect\"' in sys.argv[-1]\n"
         "    (root / 'interactive-called').touch()\n",
         encoding="utf-8",
     )
@@ -193,7 +196,9 @@ def test_claude_resume_launch_preserves_reservation_on_failure(
     process_loop_control.cmd_process_loop_resume(resume)
     request = process_loop_control.read_resume_request()
     assert request is not None
-    process_loop_control.cmd_process_loop_instruct("保持する指示")
+    process_loop_log.append_instruction("保持する指示", origin="agent", session_id="sender-session", sender_action="inspect")
+    process_loop_log.append_instruction("保持する指示", origin="user")
+    process_loop_log.instruction_path().write_text("保持する指示", encoding="utf-8")
     if case == "cancelled":
         process_loop_control.cmd_process_loop_resume_cancel()
 
@@ -236,7 +241,7 @@ def test_claude_resume_launch_preserves_reservation_on_failure(
                 launch()
             assert identifier in str(caught.value)
             assert process_loop_control.read_resume_request() == request
-        assert process_loop_log.read_instructions() == ["保持する指示"]
+        assert [item.body for item in process_loop_log.read_instructions()] == ["保持する指示"] * 3
     assert (tmp_path / "interactive-called").exists() == resumed
     assert (tmp_path / "compaction-called").exists() == (case in {"success", "nonzero", "timeout", "no-boundary"})
 

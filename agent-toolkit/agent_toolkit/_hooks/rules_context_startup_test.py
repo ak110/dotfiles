@@ -220,8 +220,8 @@ def test_session_start_injects_process_loop_instruction(
     delegated_output = _output(capsys)
 
     assert "既存のテストコードを先に読む" in main_output
-    assert f"<{rules_context.PROCESS_LOOP_INSTRUCTION_ELEMENT} " in main_output
-    assert 'origin="user"' in main_output
+    assert 'kind="instruction"' in main_output and 'origin="unknown"' in main_output
+    assert "<forwarded-user-input " not in main_output
     assert "既存のテストコードを先に読む" not in delegated_output
 
 

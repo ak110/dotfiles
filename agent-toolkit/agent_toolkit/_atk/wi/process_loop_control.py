@@ -12,12 +12,12 @@ from typing import Literal, cast
 
 from filelock import FileLock
 
-from agent_toolkit._atk import agents_exit_session, lane_records
+from agent_toolkit._atk import agents_exit_session, environment, lane_records, run_skill_state
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import process_loop_log as _process_loop_log
 from agent_toolkit._common import process_loop_session
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.delegated_session import is_delegated
+from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
 
 
 @dataclasses.dataclass(frozen=True)
@@ -177,12 +177,33 @@ def cmd_process_loop_status() -> None:
     print(recent_session_diagnostic())
     instructions = _process_loop_log.read_instructions()
     print(f"保持中の追加指示: {len(instructions)}件")
-    for index, body in enumerate(instructions, start=1):
-        print(f"[{index}] {body}")
+    for index, instruction in enumerate(instructions, start=1):
+        print(f"[{index}] 出所: {instruction.source_label()}\n{instruction.body}")
 
 
-def cmd_process_loop_instruct(body: str) -> None:
-    appended, summary = _process_loop_log.append_instruction(body)
+def cmd_process_loop_instruct(
+    body: str, *, from_user: bool = False, sender_action: str | None = None, sender_session: str | None = None
+) -> None:
+    session = current_conversation_session_id(os.environ)
+    run_id = os.environ.get(run_skill_state.RUN_ID_ENV)
+    agent = bool(
+        session or run_id or sender_action is not None or is_delegated(os.environ) or environment.is_agent_environment()
+    )
+    if from_user and (agent or sender_session is not None or not environment.is_human_terminal()):
+        raise ValueError("--from-userはエージェント環境でない対話端末でだけ指定する")
+    if sender_action is not None and not sender_action.strip():
+        raise ValueError("--from-agentにスキルまたは処理の名前を指定する")
+    if sender_session is not None and (sender_action is None or not _valid_session_id(sender_session)):
+        raise ValueError("--sender-sessionは--from-agentと送信元自身の会話IDを指定する")
+    if not session and run_id:
+        with contextlib.suppress(OSError, ValueError):
+            session = run_skill_state.load(run_id).session_id
+    if session and sender_session and sender_session != session:
+        raise ValueError("--sender-sessionが現在の会話IDと一致しない")
+    origin: _process_loop_log.InstructionOrigin = "user" if from_user else "agent" if agent else "unknown"
+    appended, summary = _process_loop_log.append_instruction(
+        body, origin=origin, session_id=session or sender_session, sender_action=sender_action
+    )
     if not appended:
         if summary.startswith("保持中の合計") or summary == "本文が空である":
             next_action = (

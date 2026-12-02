@@ -287,7 +287,12 @@ def dispatch(
             "abort": _process_loop_control.cmd_process_loop_abort,
             "abort-cancel": _process_loop_control.cmd_process_loop_abort_cancel,
             "status": _process_loop_control.cmd_process_loop_status,
-            "instruct": lambda: _process_loop_control.cmd_process_loop_instruct(_instruct_body(args)),
+            "instruct": lambda: _process_loop_control.cmd_process_loop_instruct(
+                _instruct_body(args),
+                from_user=args.from_user,
+                sender_action=args.from_agent,
+                sender_session=args.sender_session,
+            ),
             "instruct-cancel": _process_loop_control.cmd_process_loop_instruct_cancel,
             "resume": lambda: _process_loop_control.cmd_process_loop_resume(args.value),
             "resume-cancel": _process_loop_control.cmd_process_loop_resume_cancel,
