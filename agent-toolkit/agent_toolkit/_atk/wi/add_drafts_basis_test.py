@@ -93,10 +93,11 @@ def test_equal_basis_is_accepted_without_note(tmp_path, capsys, destination):
     ("reference", "changes"),
     [
         ("`src/app.py`", [_write("docs/guide.md")]),
+        ("src の説明は `docs/guide.md`", [_write("src/app.py")]),
         ("`src/lib`", [_write("src/libx.py"), _write("docs/guide.md")]),
         ("src/lib/ と old.md", [_write("docs/guide.md"), _rename("src/app.py", "src/main.py")]),
     ],
-    ids=["unrelated", "similar-name", "two-commits"],
+    ids=["unrelated", "bare-root-directory", "similar-name", "two-commits"],
 )
 def test_advanced_basis_without_overlap_is_accepted_with_note(tmp_path, capsys, destination, reference, changes):
     latest = [destination.advance(change, f"upstream {index}") for index, change in enumerate(changes)][-1]
@@ -130,8 +131,10 @@ def test_advanced_basis_without_overlap_is_accepted_with_note(tmp_path, capsys, 
         ("`old.md`", _rename("old.md", "docs/old.md"), ["old.md"]),
         ("`docs/old.md`（無いことを確かめた）", _rename("old.md", "docs/old.md"), ["docs/old.md"]),
         ("`src/lib/`", _write("src/lib/util.py"), ["src/lib/util.py"]),
+        ("`src/`", _write("src/app.py"), ["src/app.py"]),
+        ("`old.md`", _write("old.md"), ["old.md"]),
     ],
-    ids=["modified", "added", "renamed-old", "renamed-new", "directory"],
+    ids=["modified", "added", "renamed-old", "renamed-new", "directory", "explicit-root-directory", "root-file"],
 )
 def test_advanced_basis_with_overlap_is_rejected(tmp_path, capsys, destination, reference, change, overlapped):
     destination.advance(change)
@@ -294,3 +297,75 @@ def test_retry_with_only_basis_result_changed_is_not_saved_again(tmp_path, capsy
     assert "同じ原稿は登録済みのため再登録しなかった" in capsys.readouterr().err
     (saved,) = _saved(tmp_path)
     assert _NOTE not in saved
+
+
+@pytest.mark.parametrize("explicit_worktree", [False, True])
+def test_edit_accepts_updated_basis_in_destination(tmp_path, capsys, destination, monkeypatch, explicit_worktree):
+    assert _add(tmp_path, destination, _body("src/app.py")) == 0
+    (saved,) = layout.iter_entry_paths(tmp_path / "private-notes")
+    latest = destination.advance(_write("docs/guide.md"))
+    body_file = tmp_path / "edit.md"
+    body_file.write_text(_body("src/app.py"), encoding="utf-8")
+    monkeypatch.chdir(destination.repo if not explicit_worktree else tmp_path)
+    args = ["wi", "edit", saved.name, "--body-file", str(body_file), "--draft-base", "main", latest]
+    if explicit_worktree:
+        args += ["--target-repo", str(destination.repo)]
+    with pytest.raises(SystemExit) as preview:
+        atk.main([*args, "--dry-run"], home=tmp_path, now=_FIXED_DT)
+    assert preview.value.code == 0, capsys.readouterr().err
+    assert f"target_commit: {destination.base}" in saved.read_text(encoding="utf-8")
+    with pytest.raises(SystemExit) as finished:
+        atk.main(args, home=tmp_path, now=_FIXED_DT)
+    assert finished.value.code == 0, capsys.readouterr().err
+    assert f"target_commit: {latest}" in saved.read_text(encoding="utf-8")
+
+
+def test_edit_rejects_overlap_and_preserves_old_basis(tmp_path, capsys, destination, monkeypatch):
+    assert _add(tmp_path, destination, _body("src/app.py")) == 0
+    (saved,) = layout.iter_entry_paths(tmp_path / "private-notes")
+    destination.advance(_write("src/app.py"))
+    original = saved.read_bytes()
+    body_file = tmp_path / "edit.md"
+    body_file.write_text(_body("src/app.py"), encoding="utf-8")
+    monkeypatch.chdir(destination.repo)
+    args = ["wi", "edit", saved.name, "--body-file", str(body_file), "--draft-base", "main", destination.base]
+    with pytest.raises(SystemExit) as preview:
+        atk.main([*args, "--dry-run"], home=tmp_path, now=_FIXED_DT)
+    assert preview.value.code == 0
+    assert "保存時は拒否される" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as failed:
+        atk.main(args, home=tmp_path, now=_FIXED_DT)
+    assert failed.value.code == 1
+    assert "原稿の参照するパスを変えた" in capsys.readouterr().err
+    assert saved.read_bytes() == original
+
+
+def test_edit_records_basis_for_changed_repo_only_from_new_destination(tmp_path, capsys, destination, monkeypatch):
+    assert _add(tmp_path, destination, _body("src/app.py")) == 0
+    (saved,) = layout.iter_entry_paths(tmp_path / "private-notes")
+    other = _Destination(tmp_path / "other")
+    git_repository.run_git(other.repo, "remote", "set-url", "origin", "https://github.com/example/new-destination.git")
+    body_file = tmp_path / "edit.md"
+    body_file.write_text(
+        "---\ntarget_repo: github.com/example/new-destination\n---\n\n" + _body("src/app.py"),
+        encoding="utf-8",
+    )
+    args = ["wi", "edit", saved.name, "--body-file", str(body_file), "--draft-base", "main", other.base]
+    original = saved.read_bytes()
+    monkeypatch.chdir(destination.repo)
+    with pytest.raises(SystemExit) as failure:
+        atk.main(args, home=tmp_path, now=_FIXED_DT)
+    assert failure.value.code == 1
+    assert "編集後のtarget_repoと一致しない" in capsys.readouterr().err
+    assert saved.read_bytes() == original
+    monkeypatch.chdir(other.repo)
+    with pytest.raises(SystemExit) as dry_run:
+        atk.main([*args, "--dry-run"], home=tmp_path, now=_FIXED_DT)
+    assert dry_run.value.code == 0, capsys.readouterr().err
+    assert saved.read_bytes() == original
+    with pytest.raises(SystemExit) as success:
+        atk.main(args, home=tmp_path, now=_FIXED_DT)
+    assert success.value.code == 0, capsys.readouterr().err
+    content = saved.read_text(encoding="utf-8")
+    assert "target_repo: github.com/example/new-destination" in content
+    assert f"target_commit: {other.base}" in content

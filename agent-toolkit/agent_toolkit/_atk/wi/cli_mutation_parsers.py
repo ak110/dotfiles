@@ -72,7 +72,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "本文と引数の検証だけを行い、private-notes、remoteおよび対象リポジトリのいずれも変更せずに終了する。"
             "原稿ごとの冒頭抜粋を標準出力とmanaged-tempへ出し、AWIでは先送りの候補を標準出力へ示す。"
-            "その実行の標準出力の全体（複数原稿でも1ファイル）をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
+            "その実行の標準出力と標準エラーの警告・次の操作（複数原稿でも1ファイル）をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
             "検証が成立しない場合と、冒頭・出力の保存に失敗した場合は終了コード1で終わる。--batchとは併用できない。"
         ),
     )
@@ -377,6 +377,13 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         ),
     ).completer = _editable_filename_completer  # type: ignore[attr-defined]
     edit.add_argument(
+        "--draft-base",
+        nargs=2,
+        metavar=("BRANCH", "OID"),
+        help="AWIを調べ直した宛先ブランチと完全OID。投入時と同じ基点の照合を行い、target_commitに記録する。",
+    )
+    edit.add_argument("--force", action="store_true", help="--draft-baseの拒否を警告に変えて指定した基点を記録する。")
+    edit.add_argument(
         "--body-file",
         metavar="PATH",
         default=None,
@@ -427,7 +434,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
             "FILENAMEと--body-fileによる本文置換または追記（--append）を保存と同じ検証にかけ、保存せずに結果を返す。"
             "private-notesとremoteを変えず、更新同期（pull）もしない。"
             "追記では手元の現在の本文に保存と同じ位置で挿入し、追記原稿と挿入される追記本文を標準出力に示す。"
-            "その実行の標準出力の全体をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
+            "その実行の標準出力と標準エラーの警告・次の操作をmanaged-tempへ保存し、最後の行に「出力保存先:」で絶対パスを示す。"
             "保存に失敗した場合は非0で終了する。--cooldown-untilとは併用できない。"
         ),
     )

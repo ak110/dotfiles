@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file, _write_uwi_file
 
 
@@ -26,7 +27,8 @@ def test_public_dry_run_extracts_received_opening(tmp_path, monkeypatch, capsys,
     _patch_cmd_add_operations(monkeypatch)
     opening = "# 表題\n\n質問と理由。  \n\n```text\n## 引用\n```\n\n\n".replace("\n", newline)
     body = tmp_path / "draft.md"
-    body.write_bytes((opening + "## 反映内容と反映先\n対象\n".replace("\n", newline)).encode())
+    rest = f"## 判断材料\n\n{UWI_DECISION_FIELDS}\n" if entry_type == "uwi" else "## 反映内容と反映先\n対象\n"
+    body.write_bytes((opening + rest.replace("\n", newline)).encode())
     argv = ["wi", operation, "--target-repo", "github.com/example/repo", "--body-file", str(body), "--dry-run"]
     stored = None
     original = b""
@@ -92,7 +94,8 @@ def test_dry_run_opening_preserves_raw_input(
     _patch_cmd_add_operations(monkeypatch)
     args = _cmd_add_args(tmp_path, "", entry_type=entry_type, dry_run=True)
     expected = "# 質問の表題\n\n問いと理由。  \n推奨回答は了承。\n\n```text\n## 引用\n```\n\n\n".replace("\n", newline)
-    raw = "---\nsource: test\n---\n\n".replace("\n", newline) + expected + "## 反映内容と反映先\n対象\n".replace("\n", newline)
+    rest = f"## 判断材料\n\n{UWI_DECISION_FIELDS}\n" if entry_type == "uwi" else "## 反映内容と反映先\n対象\n"
+    raw = "---\nsource: test\n---\n\n".replace("\n", newline) + expected + rest.replace("\n", newline)
     sources = [tmp_path / "body.md", tmp_path / "other.md"]
     for source in sources:
         source.write_bytes(raw.encode())
@@ -148,7 +151,7 @@ def test_wrapped_uwi_preview_matches_saved_question(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _root: None)
     opening = "反映してよいですか。\n\n変更の内容を説明します。\n"
     body = tmp_path / "draft.md"
-    body.write_bytes(("## 質問\n\n" + opening).replace("\n", newline).encode())
+    body.write_bytes((f"## 質問\n\n{opening}\n## 判断材料\n\n{UWI_DECISION_FIELDS}\n").replace("\n", newline).encode())
     preview = tmp_path / "opening.md"
     argv = ["wi", operation, "--target-repo", "github.com/example/repo", "--body-file", str(body)]
     if operation == "edit":
@@ -160,7 +163,7 @@ def test_wrapped_uwi_preview_matches_saved_question(tmp_path, monkeypatch, capsy
     with pytest.raises(SystemExit) as dry_run:
         atk.main([*argv, "--dry-run", "--opening-output", str(preview)], home=tmp_path)
     assert dry_run.value.code == 0, capsys.readouterr().err
-    assert preview.read_bytes() == opening.replace("\n", newline).encode()
+    assert preview.read_bytes() == (opening + "\n").replace("\n", newline).encode()
     with pytest.raises(SystemExit) as save:
         atk.main(argv, home=tmp_path)
     assert save.value.code == 0, capsys.readouterr().err

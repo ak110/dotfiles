@@ -60,6 +60,10 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
         default=None,
         help="追加指示の本文を書いたUTF-8のファイル。BODYと同時には指定できない。",
     )
+    instruction_origin = instruct.add_mutually_exclusive_group()
+    instruction_origin.add_argument("--from-user", action="store_true", help="ユーザーが対話端末で直接入力する。")
+    instruction_origin.add_argument("--from-agent", metavar="ACTION", help="送信元が使ったスキルまたは処理の名前。")
+    instruct.add_argument("--sender-session", metavar="ID", help="環境から取得できない場合に指定する送信元自身の会話ID。")
     _atk_help.add_command(loop_sub, "instruct-cancel", **_atk_help.HELP["atk wi process-loop instruct-cancel"])
     wait = _atk_help.add_command(loop_sub, "wait", **_atk_help.HELP["atk wi process-loop wait"])
     wait.add_argument(

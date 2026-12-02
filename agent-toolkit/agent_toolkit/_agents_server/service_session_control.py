@@ -53,6 +53,28 @@ _OWNER_PROBE_SECONDS = 10.0
 _LOG = logging.getLogger("agent-toolkit.agents-server.service")
 
 
+def _with_caller_root(result: Any, caller: AgentsServerManager) -> Any:
+    if not isinstance(result, CallToolResult) or result.is_error or result.structured_content is None:
+        return result
+    content = result.structured_content
+    if "root_session_id" not in content:
+        return result
+    root, _writer = caller.status_owner()
+    if content["root_session_id"] == root:
+        return result
+    public = dict(content)
+    if root is None:
+        public.pop("root_session_id")
+    else:
+        public["root_session_id"] = root
+    return result.model_copy(
+        update={
+            "structured_content": public,
+            "content": [TextContent(type="text", text=json.dumps(public, ensure_ascii=False))],
+        }
+    )
+
+
 def _show_handoff(
     result: Any, origin: Conversation, identifier: str, attempt: dict[str, Any] | None, registered: str | None = None
 ) -> Any:
@@ -390,7 +412,10 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                     next_action="MCP接続元の会話IDを確認する。会話IDを提供できないホストは同期のstartを使う",
                 )
             return await self.start_requests.call(owner, params, self._start_detached)
-        async with self.managers.scope(params, transfer=transfer) as manager, contextlib.AsyncExitStack() as scopes:
+        async with self.managers.scope(params) as caller_manager, contextlib.AsyncExitStack() as scopes:
+            manager = caller_manager
+            if transfer is not None:
+                manager = await scopes.enter_async_context(self.managers.scope(params, transfer=transfer))
             parent = next(key for key, item in self.managers.conversations.items() if item.manager is manager)
             arguments = params.arguments or {}
             identifier = arguments.get("session_id")
@@ -445,8 +470,9 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                             else await operation
                         )
                     if not value.get("move_required"):
-                        result = mcp_tools.relay_result(
-                            params.name, _RESULT.validate_python(value["result"]), owner, self.target
+                        result = _with_caller_root(
+                            mcp_tools.relay_result(params.name, _RESULT.validate_python(value["result"]), owner, self.target),
+                            caller_manager,
                         )
                         return (
                             _show_handoff(result, origin, identifier, attempt, registered) if params.name == "show" else result
@@ -500,7 +526,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
             if show_local and isinstance(identifier, str):
                 selected = mcp_tools._SELECTED_MANAGER.set(manager)
                 try:
-                    shown = await mcp_tools.mcp._call_registered_tool(context, params)
+                    shown = _with_caller_root(await mcp_tools.mcp._call_registered_tool(context, params), caller_manager)
                     return _show_handoff(shown, origin, identifier, attempt, registered)
                 finally:
                     mcp_tools._SELECTED_MANAGER.reset(selected)
@@ -707,6 +733,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                             result = await self._force_dispatch(force_id, float(arguments.get("timeout", 270)), operation)
                         else:
                             result = await operation
+                    if params.name in {"show", "send_message"} and manager is not caller_manager:
+                        result = _with_caller_root(result, caller_manager)
                     if handoff_record and isinstance(predecessor, str) and handoff_record["state"] == "pending":
                         handoff_record["state"] = "unknown"
                         await self.start_requests.update_handoff(predecessor, handoff_record)
