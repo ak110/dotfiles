@@ -100,11 +100,9 @@ async def check_model_override(
     default_type: str | None = None,
     reason: str | None = None,
     evidence: str | None = None,
-    inherited: bool = False,
     launch: Mapping[str, Any],
     launch_kind: LaunchKind = "delegate",
     fallback_phase: str | None = None,
-    wi_task: Mapping[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     if (
         model_type is None
@@ -112,55 +110,33 @@ async def check_model_override(
         or (model_type in _atk_config.MODEL_TYPES and (default_type is None or model_type == default_type))
     ):
         return []
-    next_action = (
-        f"開始する工程名（役割の工程: {default_type or '役割文書を参照'}）をmodel_typeへ明示する。"
-        if inherited
-        else "該当する工程名で起動し直す。taskではmodel_typeを省略できる。"
-    )
-    if inherited or reason not in ("user_instruction", "fallback_failure") or not (evidence or "").strip():
-        raise ActionableError(
-            "候補外の起動にはユーザー指定または全候補の週間上限を根拠とするmodel_overrideが必要です。委譲先は起動していない。",
-            next_action=next_action + "ユーザー指定にはmodel_override=user_instructionと根拠を渡す。"
-            "同じWIの担当モデルの指定はmodel_override_evidence=wi:<WI名.md>で参照する。",
-        )
-    assert evidence is not None
+    next_action = "該当する工程名で起動し直す。taskではmodel_typeを省略できる。"
     if reason == "user_instruction":
         if len(model_type.splitlines()) != 1 or "\r" in model_type or "\n" in model_type:
             raise ActionableError("モデルの指定は1行で渡す。委譲先は起動していない。", next_action=next_action)
-        launcher, state_root = await run_file_operation(manager.model_override_context)
-        await run_file_operation(
-            _model_override.require,
-            evidence,
-            model_type,
-            default_type or launch["mode"],
-            launch=launch,
-            launcher=launcher,
-            state_root=state_root,
-            wi_task=wi_task,
-        )
-    if reason == "fallback_failure":
+    elif reason == "fallback_failure":
         known_phase = default_type or fallback_phase
-        requested_phase = evidence.removeprefix("phase:") if evidence.startswith("phase:") else None
-        phase = known_phase or requested_phase
+        phase = evidence.removeprefix("phase:") if evidence and evidence.startswith("phase:") else None
         if (
-            phase not in _atk_config.MODEL_TYPES
-            or phase is None
-            or (requested_phase is not None and requested_phase != phase)
+            phase is None
+            or phase not in _atk_config.MODEL_TYPES
+            or (known_phase is not None and phase != known_phase)
             or (known_phase is None and phase in {"cli", "write"})
             or not await manager.has_weekly_limit_for_all(phase, launch_kind, launch)
         ):
             raise ActionableError(
                 "工程設定の全候補に、今回の起動区分に対応する週間上限を確認できない。委譲先は起動していない。",
-                next_action=next_action + "設定内の継続手段を使う。同じWIに候補外のユーザー指定があれば"
-                "model_override=user_instructionとmodel_override_evidence=wi:<WI名.md>を渡す。",
+                next_action=next_action + "設定内の継続手段を使う。",
             )
+    else:
+        raise ActionableError(
+            "候補外の起動には、ユーザー指定または全候補の週間上限を示すmodel_overrideが必要です。委譲先は起動していない。",
+            next_action=next_action + "ユーザーが明示した場合だけmodel_override=user_instructionを渡す。",
+        )
     return [
         {
             "scope": "model-override",
-            "message": (
-                f"モデル設定の上書き: 工程={default_type or '候補列直接指定'}; 指定値={model_type}; "
-                f"区分={reason}; 根拠={evidence.strip()}。{next_action}"
-            ),
+            "message": (f"モデル設定の上書き: 工程={default_type or '候補列直接指定'}; 指定値={model_type}; 区分={reason}。"),
         }
     ]
 
@@ -181,9 +157,6 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
         task_role: str | None = None,
     ) -> dict[str, Any]:
         raise NotImplementedError
-
-    def model_override_context(self) -> tuple[dict[str, Any], pathlib.Path | None]:
-        return self.launcher_record_context(), self._state_root()
 
     async def has_weekly_limit_for_all(self, phase: str, launch_kind: LaunchKind, launch: Mapping[str, Any]) -> bool:
         try:
@@ -293,18 +266,16 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
         successor_type = model_type if model_type is not None else inherited_type
         if document is None:
             launch_requests.validate_model_type_for_mode(predecessor.launch_kind, successor_type)
-        wi_task, reason, evidence, inherited = _model_override.handoff_override(
-            predecessor, role_type, model_type, model_override, model_override_evidence
-        )
+        override = model_override
+        if model_type is None:
+            override = "user_instruction" if _model_override.user_instruction_was_recorded(predecessor) else None
         warnings = await check_model_override(
             self,
             successor_type,
             default_type=role_type or previous_phase,
-            reason=reason,
-            evidence=evidence,
-            inherited=inherited,
+            reason=override,
+            evidence=model_override_evidence,
             launch_kind=predecessor.launch_kind,
-            wi_task=wi_task,
             launch={
                 "mode": "handoff",
                 "cwd": cwd,

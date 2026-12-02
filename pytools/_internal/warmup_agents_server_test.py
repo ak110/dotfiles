@@ -18,7 +18,13 @@ import mcp
 import mcp.client.stdio
 import pytest
 from agent_toolkit._agents_server import service_forward
-from agent_toolkit._common import plugin_environment, plugin_environment_cleanup, process_tree, session_review
+from agent_toolkit._common import (
+    plugin_environment,
+    plugin_environment_cleanup,
+    process_tree,
+    service_distribution,
+    session_review,
+)
 from agent_toolkit._testing import git_repository, late_descendant
 
 from pytools._internal import common as _common
@@ -803,7 +809,12 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
     project = repository / "agent-toolkit"
     _write_script(project / _warmup._SCRIPT_RELATIVE)  # pylint: disable=protected-access
     _write_script(candidate / "agent_toolkit" / "agents_server_mcp.py")
-    for root in (project, candidate):
+    agy = primary / "agent-toolkit-agy"
+    roots_with_service = [project, candidate]
+    if origin == "primary":
+        _write_script(agy / _warmup._SCRIPT_RELATIVE)  # pylint: disable=protected-access
+        roots_with_service.append(agy)
+    for root in roots_with_service:
         _write_script(root / "agent_toolkit" / "_agents_server" / "service.py")
     monkeypatch.chdir(primary if cwd_is_primary else linked)
     monkeypatch.setattr(_common, "find_dotfiles_root", lambda: None if origin == "unknown" else repository)
@@ -821,6 +832,8 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
     startups: list[pathlib.Path] = []
     connections: list[pathlib.Path] = []
     published: list[pathlib.Path] = []
+    publication_directory = tmp_path / "published"
+    publication_directory.mkdir()
 
     async def check(command, **_kwargs):
         if command[-1] != "--check-dependencies":
@@ -850,6 +863,7 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
 
     def publish(_caller, root: pathlib.Path, **_kwargs):
         published.append(root)
+        service_distribution.publish(publication_directory, service_distribution.identity(root))
 
     monkeypatch.setattr(_warmup.plugin_warmup, "check_command", check)
     monkeypatch.setattr(mcp.client.stdio, "stdio_client", stdio)
@@ -870,10 +884,12 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
         assert _prepared(calls) == [str(installed / "agent_toolkit" / "agents_server_mcp.py")]
         assert "共有管理サービスの起動と公開を省略" not in caplog.text
     else:
-        roots = [installed, project]
+        roots = [installed, agy, project] if origin == "primary" else [installed, project]
     assert startups == [root / "agent_toolkit" / "agents_server_mcp.py" for root in roots]
     assert connections == startups
     assert published == roots
+    if origin == "primary":
+        assert service_distribution.isolated_scope(publication_directory, agy) is None
     assert bool(saves) is not blocked
     assert cleanups == startups
     if blocked:

@@ -64,13 +64,13 @@ def resolve_status_file_identity(environment: Mapping[str, str]) -> StatusFileId
     if owner is None:
         return None
 
-    host_session_id: str | None = None
-    if environment.get(_delegated_session.DELEGATED_SESSION_ENV):
-        host_session_id = environment.get("CLAUDE_CODE_SESSION_ID")
-    elif environment.get("CODEX_THREAD_ID"):
-        host_session_id = environment.get("CODEX_THREAD_ID")
-    elif environment.get("AGENT_TOOLKIT_STATUS_HOST_SESSION"):
-        host_session_id = environment.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
+    host_session_id = (
+        (environment.get("CLAUDE_CODE_SESSION_ID") if environment.get(_delegated_session.DELEGATED_SESSION_ENV) else None)
+        or environment.get("CODEX_THREAD_ID")
+        or environment.get("ANTIGRAVITY_CONVERSATION_ID")
+        or environment.get("AGENT_TOOLKIT_STATUS_HOST_SESSION")
+        or None
+    )
     if host_session_id is not None and not valid_session_id(host_session_id):
         return None
     if host_session_id is None and _delegated_session.owner_session_id(environment) is not None:

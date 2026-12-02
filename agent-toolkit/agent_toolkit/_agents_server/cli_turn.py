@@ -7,6 +7,7 @@ import logging
 import os
 import pathlib
 import typing
+import uuid
 from typing import Any
 
 from agent_toolkit._agents_server import (
@@ -17,6 +18,7 @@ from agent_toolkit._agents_server import (
     session_errors,
     session_identity,
     shared_layout,
+    shared_roots,
 )
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
@@ -44,6 +46,7 @@ def _child_env(root_session_id: str | None) -> dict[str, str]:
     env = dict(runtime_environment.environment())
     inherited_venv.strip_inherited_venv(env)
     mcp_environment.strip_conversation_context(env)
+    env["AI_AGENT"] = "1"
     env[_delegated_session.DELEGATED_SESSION_ENV] = "1"
     if root_session_id is not None:
         env[_delegated_session.OWNER_SESSION_ENV] = root_session_id
@@ -134,6 +137,7 @@ class CliTurnManager:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._task_sessions: dict[asyncio.Task[Any], str] = {}
         self._processes: dict[str, asyncio.subprocess.Process] = {}
+        self._writer_session_ids: dict[str, str] = {}
 
     async def start(
         self,
@@ -249,6 +253,7 @@ class CliTurnManager:
     async def release_session(self, session: SessionState) -> None:
         await self._stop_owned_task(session.session_id)
         await session.drain_registration()
+        self._writer_session_ids.pop(session.session_id, None)
 
     async def close(self) -> None:
         await finish_task(asyncio.create_task(self._close()))
@@ -380,9 +385,18 @@ class CliTurnManager:
         stderr_text = ""
         finalized = False
         input_recorded = False
+        root_session_id = self._root_session_id
         try:
             async with contextlib.AsyncExitStack() as resources, asyncio.timeout(self.RUN_TIMEOUT):
-                environment = _child_env(self._root_session_id)
+                environment = _child_env(root_session_id)
+                writer_session_id = None
+                if root_session_id is not None:
+                    writer_session_id = await self._writer_session_id(root_session_id, conversation_id)
+                    environment["AGENT_TOOLKIT_STATUS_HOST_SESSION"] = writer_session_id
+                    if session is not None:
+                        await run_file_operation(
+                            shared_roots.write_host_alias, root_session_id, writer_session_id, session.session_id
+                        )
                 command = await self.prepare_command(prompt, model, effort, conversation_id, environment)
                 try:
                     process = await asyncio.create_subprocess_exec(
@@ -417,6 +431,11 @@ class CliTurnManager:
                             turn_seq=turn_seq,
                             conversation_id=conversation_id,
                         )
+                        if root_session_id is not None and writer_session_id is not None:
+                            await run_file_operation(
+                                shared_roots.write_host_alias, root_session_id, writer_session_id, session.session_id
+                            )
+                            self._writer_session_ids[session.session_id] = writer_session_id
                         session.prompt = request_prompt or ""
                         session.result_contract_recovery_consumed = result_contract_recovery_consumed
                         await self._attach_session(session, process, turn_seq)
@@ -472,6 +491,16 @@ class CliTurnManager:
                     initialized, turn_seq, asyncio.CancelledError(), session=session
                 ):
                     await self._notify_waiters()
+
+    async def _writer_session_id(self, root_session_id: str, conversation_id: str | None) -> str:
+        if conversation_id is not None:
+            if existing := self._writer_session_ids.get(conversation_id):
+                return existing
+            identity = shared_roots.StatusFileIdentity(root_session_id, f"{conversation_id}.json", conversation_id)
+            owner = await run_file_operation(shared_roots.resolve_host_writer, identity, None)
+            if owner.host_session_id is not None and owner != identity:
+                return owner.host_session_id
+        return uuid.uuid4().hex
 
     def _append_event(self, session_id: str, payload: dict[str, Any]) -> None:
         if self._log_directory is None:

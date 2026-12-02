@@ -7,13 +7,13 @@ from __future__ import annotations
 import pathlib
 from types import SimpleNamespace
 from typing import Any, Literal, TypedDict
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import launch_requests, mcp_tools, model_override, tool_descriptions
+from agent_toolkit._agents_server import launch_requests, mcp_tools, tool_descriptions
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX, ActionableError
@@ -29,10 +29,9 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 class _OverrideInputs(TypedDict):
     model_override: Literal["user_instruction"]
-    model_override_evidence: str
 
 
-_OVERRIDE: _OverrideInputs = {"model_override": "user_instruction", "model_override_evidence": "ユーザーが検証用のモデルを指定"}
+_OVERRIDE: _OverrideInputs = {"model_override": "user_instruction"}
 
 
 @pytest.mark.asyncio
@@ -40,7 +39,6 @@ async def test_start_observation_is_bound_before_returning_to_mcp(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     """公開startは応答より先に、実際に起動したsessionへ起動識別子を渡す。"""
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -54,7 +52,6 @@ async def test_start_observation_is_bound_before_returning_to_mcp(
 
 @pytest.mark.asyncio
 async def test_start_tools_accept_model_type_override(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     requested = _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -87,7 +84,6 @@ async def test_start_tools_accept_model_type_override(monkeypatch: pytest.Monkey
 
 @pytest.mark.asyncio
 async def test_start_tools_use_task_settings_without_override(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     requested = _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -119,7 +115,6 @@ async def test_start_tools_use_task_settings_without_override(monkeypatch: pytes
 async def test_role_override_warning_keeps_requested_candidate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, role: str, override: str | None
 ) -> None:
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     requested = _recording_candidates(monkeypatch)
     document = launch_requests.resolve_task_document_path(role)
     async with _manager_with_fake("codex") as (manager, _):
@@ -138,14 +133,14 @@ async def test_role_override_warning_keeps_requested_candidate(
             assert override is not None
             assert "execute" in warnings[0]["message"]
             assert override in warnings[0]["message"]
-            assert "省略" in warnings[0]["message"]
+            assert "区分=user_instruction" in warnings[0]["message"]
+            assert "根拠=" not in warnings[0]["message"]
 
 
 @pytest.mark.asyncio
 async def test_free_prompt_direct_candidates_warn_without_rejection(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     requested = _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -158,7 +153,6 @@ async def test_free_prompt_direct_candidates_warn_without_rejection(
 
 @pytest.mark.asyncio
 async def test_start_label_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, _):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -297,7 +291,6 @@ async def test_start_rejects_role_only_model_types_for_freeform_modes(
 async def test_start_freeform_modes_keep_lightweight_stages_and_explicit_candidates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, mode: tool_descriptions.StartMode
 ) -> None:
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     requested = _recording_candidates(monkeypatch)
     models = ["review", "review_fast", "chores", "chores_fast", "write", "codex:model/high"]
     async with _manager_with_fake("codex") as (manager, _backend):
@@ -322,7 +315,6 @@ async def test_start_freeform_modes_keep_lightweight_stages_and_explicit_candida
 async def test_start_routes_each_mode_to_launch_kind_model_and_label(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setattr(model_override, "require", lambda *_args, **_kwargs: None)
     requested: list[str] = []
 
     def candidates(model_type: str, **_kwargs: Any) -> list[tuple[str, str, str]]:
@@ -405,8 +397,6 @@ async def test_start_uses_configured_write_without_model_override(
     tmp_path: pathlib.Path,
     route: str,
 ) -> None:
-    require = Mock(side_effect=AssertionError("設定済みの工程をユーザー発話と照合した"))
-    monkeypatch.setattr(model_override, "require", require)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "codex:drafting/medium")
     contract = tmp_path / "work-contract.md"
     contract.write_text("目的: 文案を起草する。", encoding="utf-8")
@@ -433,7 +423,6 @@ async def test_start_uses_configured_write_without_model_override(
         assert manager.sessions[result.structured_content["session_id"]].model_type == "write"
         assert "warnings" not in result.structured_content
         assert backend.start_calls == [("drafting", "medium", "delegate" if route == "delegate" else "write")]
-        require.assert_not_called()
 
 
 @pytest.mark.asyncio

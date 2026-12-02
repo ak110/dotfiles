@@ -192,7 +192,7 @@ def claim_persistent_warning(message: str, *, session_id: str | None = None) -> 
     session_id = session_id or next(
         (
             os.environ[key]
-            for key in ("AGENT_TOOLKIT_OWNER_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
+            for key in (delegated_session.OWNER_SESSION_ENV, *delegated_session.CURRENT_CONVERSATION_ENVS)
             if os.environ.get(key)
         ),
         None,

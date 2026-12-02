@@ -1,6 +1,7 @@
 import dataclasses
 import itertools
 import pathlib
+import stat
 import subprocess
 from collections.abc import Iterable
 
@@ -91,7 +92,7 @@ def _entry(path: pathlib.Path, gitdir: pathlib.Path, *, bare: bool, locked: bool
     return Worktree(path=path, branch=branch, head_ref=head_ref, detached=detached, bare=bare, locked=locked, prunable=prunable)
 
 
-def list_worktrees(repo: pathlib.Path, *, timeout: float | None = None) -> list[Worktree]:
+def list_worktrees(repo: pathlib.Path, *, timeout: float | None = None, strict_locations: bool = False) -> list[Worktree]:
     common_value = _git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], timeout).rstrip("\n")
     common = pathlib.Path(common_value)
     bare_value = _git(repo, ["config", "--bool", "--default", "false", "core.bare"], timeout).strip()
@@ -99,13 +100,31 @@ def list_worktrees(repo: pathlib.Path, *, timeout: float | None = None) -> list[
     entries = [_entry(main_path, common, bare=bare_value == "true", locked=False, prunable=False)]
     registry = common / "worktrees"
     try:
-        identifiers = sorted(child for child in registry.iterdir() if child.is_dir()) if registry.is_dir() else []
+        if strict_locations:
+            try:
+                registry.lstat()
+            except FileNotFoundError:
+                identifiers = []
+            else:
+                identifiers = sorted(child for child in registry.iterdir() if stat.S_ISDIR(child.stat().st_mode))
+        else:
+            identifiers = sorted(child for child in registry.iterdir() if child.is_dir()) if registry.is_dir() else []
     except OSError as error:
         raise WorktreeListError(f"worktree登録を読めない: {registry}: {error}") from error
     for gitdir in identifiers:
-        location = (_read_text(gitdir / "gitdir") or "").rstrip()
+        try:
+            if strict_locations:
+                location = (gitdir / "gitdir").read_text(encoding="utf-8", errors="surrogateescape").rstrip("\n")
+            else:
+                location = (_read_text(gitdir / "gitdir") or "").rstrip()
+        except OSError as error:
+            raise WorktreeListError(f"worktreeの場所を読めない: {gitdir}: {error}") from error
         if not location:
+            if strict_locations:
+                raise WorktreeListError(f"worktreeの場所が空: {gitdir}")
             continue
+        if strict_locations and not pathlib.Path(location).is_absolute():
+            location = (gitdir / location).resolve().as_posix()
         locked = (gitdir / "locked").exists()
 
         prunable = not locked and not pathlib.Path(location).exists()

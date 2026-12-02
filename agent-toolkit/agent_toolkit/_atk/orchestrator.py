@@ -133,6 +133,8 @@ def session_env(
     result = env.copy()
     if orchestrator == "claude":
         result["CLAUDE_CODE_RETRY_WATCHDOG"] = "1"
+    elif orchestrator == "agy":
+        result["AI_AGENT"] = "1"
     if platform == "nt" and orchestrator == "codex":
         shim_dir = pathlib.Path(__file__).resolve().parents[1] / "windows-shims"
         inherited_path = result.get("PATH", "")

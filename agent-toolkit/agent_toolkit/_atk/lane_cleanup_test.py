@@ -902,6 +902,24 @@ def test_selected_lane_retains_unknown_ignored_directory(tmp_path, monkeypatch, 
         assert item.is_file()
 
 
+@pytest.mark.cpu_limit(2.0, reason="消失した統合先の代替照会でも主作業ツリーが保護されることを実Gitで判定する。")
+def test_missing_integration_worktree_does_not_authorize_removing_main(tmp_path, monkeypatch, capsys, idle_lane):
+    repo, _selected, record = _create(tmp_path, monkeypatch, capsys)
+    target = tmp_path / "integration"
+    git_repository.run_git(repo, "worktree", "add", "--detach", str(target))
+    git_repository.run_git(repo, "worktree", "remove", str(target))
+    path = pathlib.Path(record["record_path"])
+    lane_records.save(path, {**record, "repo": str(target), "worktree": str(repo), "branch": "main"})
+    before = path.read_bytes()
+    head = git_repository.git_output(repo, "rev-parse", "HEAD")
+    code, result, _stderr = _invoke(capsys, "delete", "--session-id", "lane-test-session", "--lane", "lane-01")
+    assert code == 1
+    assert not result["removed"]
+    assert "主・呼出元・統合先のworktree" in result["retained"][0]["reason"]
+    assert path.read_bytes() == before
+    assert git_repository.git_output(repo, "rev-parse", "refs/heads/main") == head
+
+
 def test_packaged_cleanup_preserves_projection_without_manifest(tmp_path):
     from agent_toolkit._atk import lane_cleanup  # pylint: disable=import-outside-toplevel
 
