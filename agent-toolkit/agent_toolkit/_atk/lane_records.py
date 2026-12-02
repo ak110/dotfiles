@@ -18,7 +18,7 @@ lazy import psutil
 lazy import yaml
 
 from agent_toolkit._atk import lane_prepare_outputs, managed_temp, run_command
-from agent_toolkit._common import atomic_file, file_lock, state_paths
+from agent_toolkit._common import atomic_file, delegated_session, file_lock, state_paths
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import worktree_exclude
 from agent_toolkit._git import worktrees as git_worktrees
@@ -49,7 +49,7 @@ def record_errors() -> tuple[type[BaseException], ...]:
 
 
 def current_session_id() -> str | None:
-    for name in (SESSION_ENV, "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+    for name in (SESSION_ENV, *delegated_session.CURRENT_CONVERSATION_ENVS):
         value = os.environ.get(name)
         if value and ID.fullmatch(value):
             return value

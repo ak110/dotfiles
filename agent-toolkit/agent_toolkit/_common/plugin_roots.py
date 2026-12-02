@@ -14,6 +14,7 @@ from collections.abc import Generator, Iterable
 from typing import Any
 
 from agent_toolkit._common import process_tree, runtime_environment
+lazy from agent_toolkit._common import service_distribution
 
 
 class PluginRootError(ValueError):
@@ -267,7 +268,10 @@ def sibling_plugin_root(name: str, toolkit_root: pathlib.Path) -> pathlib.Path |
         and native.is_file()
         and json.loads(native.read_text(encoding="utf-8")).get("name") == "agent-toolkit"
     )
-    sibling = toolkit_root.parent / (name + "-agy" if agy else name)
+    suffix = name + "-agy" if agy else name
+    sibling = toolkit_root.parent / suffix
+    if not sibling.is_dir():
+        sibling = service_distribution.source_root(toolkit_root).parent / suffix
     manifest = sibling / ".claude-plugin/plugin.json"
     if (
         manifest.is_file()

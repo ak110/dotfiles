@@ -19,7 +19,7 @@ from pyfltr.command import execution_slot
 
 from agent_toolkit._atk import managed_temp, outcome
 from agent_toolkit._atk.environment import is_human_terminal
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import delegated_session, process_tree
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.inherited_venv import strip_inherited_venv
 from agent_toolkit._git import command as _git_command
@@ -49,10 +49,9 @@ _VOLATILE_ENVIRONMENT_NAMES = frozenset(
         "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID",
         "CLAUDE_CODE_MESSAGING_SOCKET",
         "CLAUDE_CODE_MESSAGING_TOKEN",
-        "CLAUDE_CODE_SESSION_ID",
+        *delegated_session.CURRENT_CONVERSATION_ENVS,
         "CLAUDE_PID",
         "CODEX_SESSION_ID",
-        "CODEX_THREAD_ID",
         "CODEX_TOOL_CALL_ID",
         "DBUS_SESSION_BUS_ADDRESS",
         "SSH_CLIENT",

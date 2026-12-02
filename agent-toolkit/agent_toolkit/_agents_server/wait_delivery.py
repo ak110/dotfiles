@@ -13,7 +13,7 @@ from typing import Any, Literal, Protocol
 
 from agent_toolkit._agents_server import result_projection, shared_layout, state, wait_run, wait_summary
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._common import private_directory, process_loop_session, session_state
+from agent_toolkit._common import delegated_session, private_directory, process_loop_session, session_state
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import report
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -58,7 +58,7 @@ class BodyFileWriter:
 
     def _resolve_directory(self) -> pathlib.Path:
         if self._directory is None:
-            session_id = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+            session_id = delegated_session.current_conversation_session_id(os.environ)
             if session_id:
                 directory = _managed_temp.resolve_session_temp(session_id) / _BODY_DIRECTORY_NAME
                 directory.mkdir(mode=private_directory.MODE, exist_ok=True)
