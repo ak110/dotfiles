@@ -91,6 +91,8 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     async def fake_exec(*cmd: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
         started.append(" ".join(str(part) for part in cmd))
 
+        if cmd[-1] != "serve":
+            return await real_exec(sys.executable, "-c", "print('[]')", **kwargs)
         script = "import os, sys; os.close(1); sys.stdin.read()"
         process = await real_exec(sys.executable, "-c", script, **kwargs)
         if cmd[-1] == "serve" and cmd[-2] in expected_helpers:
@@ -102,6 +104,7 @@ async def test_shutdown_request_stops_remote_connections_without_reconnecting(
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
     monkeypatch.setattr(ssh_transport, "_runtime_directory", lambda: tmp_path if os.name == "posix" else None)
+    monkeypatch.setattr(ssh_transport, "_can_own_control", lambda *_args: True)
     monkeypatch.setattr(sessions_remote, "BACKOFF_INITIAL_SEC", 0.01)
     monkeypatch.setattr(serve_plan_remote, "REMOTE_BACKOFF_INITIAL_SEC", 0.01)
     current_state = state.ServeState(tmp_path)

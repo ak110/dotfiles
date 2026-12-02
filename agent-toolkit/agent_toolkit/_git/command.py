@@ -35,13 +35,11 @@ import time
 import typing
 from collections.abc import Generator, Mapping, Sequence
 
+lazy import agent_toolkit._git.ssh as ssh
 lazy from agent_toolkit._common import network_failures, network_retry, process_tree
 
 # stale_lockはcommandを使うため、遅延importで実行時の循環を避ける。
-lazy from agent_toolkit._git import (
-    ssh,
-    stale_lock,  # pylint: disable=cyclic-import
-)
+lazy from agent_toolkit._git import stale_lock  # pylint: disable=cyclic-import
 
 type _Cwd = str | pathlib.Path | None
 type _Stream = int | typing.IO[typing.Any] | None
