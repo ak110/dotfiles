@@ -98,7 +98,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi rm": {
         "summary": "指定項目またはフィルターに一致する項目を削除する",
-        "description": "指定項目またはフィルターに一致する項目を削除する。\n\n目的: 指定した項目、または対象リポジトリでフィルターに一致する項目をまとめて削除する。\n利用場面: 自身の誤りで投入した項目を整理するとき。統合済みと移管済みの元項目を除去するとき。引用符・改行・バッククォートを含むメモは`--note-file`でシェルのエスケープを介さず渡す。\n対象と出力: private-notesから対象ファイルを削除し、commitとpushを行う。人間環境では全状態、エージェント環境ではinboxとholdを対象にできる。`--all`では`wi list`と同じ`--type`、`--status`、`--answered`および`--source`で候補を限定し、確認を求める場合だけ削除の前に一覧表示する。\n前提: 個別削除ではFILENAMEを1件以上、一括削除では`--all`と`--target-repo`を指定する。`--note-file`はUTF-8ファイルの絶対パスで指定する。processingの項目を削除するには`--force`を指定する。指定が無ければ削除を拒否する。\n復元・後始末: 削除した内容はprivate-notesのGit履歴に残るため、必要な場合はそのcommitから復元する。",
+        "description": "指定項目またはフィルターに一致する項目を削除する。\n\n目的: 指定した項目、または対象リポジトリでフィルターに一致する項目をまとめて削除する。\n利用場面: 自身の誤りで投入した項目を整理するとき。統合先で要求を満たし参照されていない元項目か、検収済みの移管元を除去するとき。引用符・改行・バッククォートを含むメモは`--note-file`でシェルのエスケープを介さず渡す。\n対象と出力: private-notesから対象ファイルを削除し、commitとpushを行う。人間環境では全状態、エージェント環境ではinboxとholdを対象にできる。`--all`では`wi list`と同じ`--type`、`--status`、`--answered`および`--source`で候補を限定し、確認を求める場合だけ削除の前に一覧表示する。\n前提: 個別削除ではFILENAMEを1件以上、一括削除では`--all`と`--target-repo`を指定する。`--note-file`はUTF-8ファイルの絶対パスで指定する。processingの項目を削除するには`--force`を指定する。指定が無ければ削除を拒否する。\n復元・後始末: 削除した内容はprivate-notesのGit履歴に残るため、必要な場合はそのcommitから復元する。",
         "epilog": "実行例:\n\n  atk wi rm <WIのファイル名>\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi edit": {
@@ -213,8 +213,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop instruct": {
         "summary": "稼働中か次に起動する1会話へ渡す追加指示を保持する",
-        "description": "稼働中か次に起動する1会話へ渡す追加指示を保持する。\n\n目的: 稼働中の巡回会話があれば次のツール実行後にその会話へ、無ければ次に起動する1会話へ追加指示を届ける。\n利用場面: 巡回中または次に起動する会話に方針を伝えるとき。\n対象と出力: 追加指示の状態ファイルへ本文を追記し、保持中の件数を標準出力へ書く。保持済みの本文と完全一致する投入は追記せず、追加指示が変更されなかったことを書く。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。保持中の合計が上限を超える投入は非0で終了する。\n復元・後始末: 保持は`atk wi process-loop instruct-cancel`で破棄できる。稼働中の巡回会話へ届けた時点か次の起動時に消費する。--onceの会話と委譲先には通知しない。",
-        "epilog": "実行例:\n\n  atk wi process-loop instruct 'まず既存のテストコードを読んでから実装する'\n  atk wi process-loop instruct --body-file <本文ファイルの絶対パス>",
+        "description": "稼働中か次に起動する1会話へ渡す追加指示を保持する。\n\n目的: 稼働中の巡回会話があれば次のツール実行後にその会話へ、無ければ次に起動する1会話へ追加指示を届ける。\n利用場面: 巡回中または次に起動する会話に方針を伝えるとき。\n対象と出力: 本文と出所を保持し、件数を標準出力へ書く。本文と出所がともに一致する投入は重ねて保持しない。出所を特定できない本文も保持するが、ユーザー由来とは扱わない。\n前提: process-loopと同じOSアカウントの状態ディレクトリを使う。手入力の--from-userは対話端末で使う。エージェント送信は--from-agentでスキル・処理名を渡す。環境から会話IDを得られない場合は、確認できた自分の会話IDを--sender-sessionで渡す。保持中の合計が上限を超える投入は非0で終了する。\n復元・後始末: 保持は`atk wi process-loop instruct-cancel`で破棄できる。稼働中の通知・待機では取り出した時、次回起動では実起動に成功した時に消費する。--onceの会話と委譲先には通知しない。",
+        "epilog": "実行例:\n\n  atk wi process-loop instruct --from-user 'まず既存のテストコードを読んでから実装する'\n  atk wi process-loop instruct --from-agent agent-toolkit:process-loop/inspect --body-file <本文ファイルの絶対パス>",
     },
     "atk wi process-loop wait": {
         "summary": "統括が次にやることか追加指示が現れるまで待つ",

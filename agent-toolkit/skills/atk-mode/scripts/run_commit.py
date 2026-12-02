@@ -82,6 +82,15 @@ def _has_fsmonitor_command(root: pathlib.Path, env: dict[str, str]) -> bool:
     return setting not in {b"", b"false", b"no", b"off", b"0"}
 
 
+def _has_configured_commit_hook(root: pathlib.Path, env: dict[str, str], *, amend: bool) -> bool:
+    result = git_command.run(["config", "--null", "--get-regexp", r"^hook\..*\.event$"], cwd=root, env=env, capture_output=True)
+    if result.returncode == 1:
+        return False
+    result.check_returncode()
+    events = {os.fsencode(name) for name in _COMMIT_HOOKS if name != "post-rewrite" or amend}
+    return any(entry.partition(b"\n")[2] in events for entry in result.stdout.split(b"\0"))
+
+
 def _skip_outer_slot(arguments: list[str]) -> bool:
     if "--" in arguments or any(name not in _INDEX_ONLY_OPTIONS for name, _ in git_invocation.git_commit_options(arguments)):
         return False
@@ -89,7 +98,9 @@ def _skip_outer_slot(arguments: list[str]) -> bool:
     root = pathlib.Path(os.fsdecode(root_query.stdout.removesuffix(b"\n")))
     environment = dict(os.environ)
     directory = _hooks_directory(root, environment)
-    if _has_fsmonitor_command(root, environment):
+    if _has_fsmonitor_command(root, environment) or _has_configured_commit_hook(
+        root, environment, amend="--amend" in arguments
+    ):
         return False
     original_directory = None
     pre_commit = None
@@ -103,6 +114,8 @@ def _skip_outer_slot(arguments: list[str]) -> bool:
         if commit_hook_environment.is_forwarder(name, directory, source):
             if original_directory is None:
                 original = commit_hook_environment.original_environment(directory, environment)
+                if _has_configured_commit_hook(root, original, amend="--amend" in arguments):
+                    return False
                 original_directory = _hooks_directory(root, original)
                 if original_directory.resolve() == directory.resolve():
                     return False

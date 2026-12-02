@@ -9,7 +9,7 @@ import pytest
 import quart
 
 from agent_toolkit._atk import git_sync
-from agent_toolkit._atk.serve import settings_routes, shell_routes
+from agent_toolkit._atk.serve import settings_routes, shell_routes, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.wi.web_input import WebInputError
 
@@ -369,3 +369,75 @@ async def test_remote_catalog_is_refreshed_without_delaying_settings_and_only_on
         assert fetches == [host]
     finally:
         await app.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("windows", "phase"),
+    [
+        (windows, phase)
+        for windows in (False, True)
+        for phase in ("connect-timeout", "connect-failure", "lost-result", "success")
+    ]
+    + [(True, "wrapper-marker-lost")],
+)
+async def test_settings_save_distinguishes_unsent_from_unconfirmed_and_never_replays(monkeypatch, windows, phase):
+    acquisitions = []
+    saved = "old"
+    updates = 0
+    dispatches = 0
+
+    def connect(host, timeout):
+        acquisitions.append((host, timeout))
+        if len(acquisitions) == 3:
+            if phase == "connect-timeout":
+                raise subprocess.TimeoutExpired(["ssh"], timeout)
+            if phase == "connect-failure":
+                raise subprocess.CalledProcessError(255, ["ssh"], stderr=b"Connection refused")
+        return "/managed/socket"
+
+    def run(command, **kwargs):
+        nonlocal updates, saved, dispatches
+        if command[-1] == "uname -s":
+            return subprocess.CompletedProcess(command, 1 if windows else 0, b"Linux\n", b"")
+        if command[-1].startswith("atk config snapshot") or windows and b"'snapshot'" in kwargs["input"]:
+            return subprocess.CompletedProcess(
+                command, 0, json.dumps({"settings": {"serve_host": {"saved": saved}}}).encode(), b""
+            )
+        assert (command[0] == "ssh-unelevated") == windows
+        assert ("--control-path" if windows else "-S") in command
+        dispatches += 1
+        updates += 1
+        saved = "new"
+        failure = 255 if phase == "wrapper-marker-lost" or not windows else 125
+        return subprocess.CompletedProcess(
+            command, failure if phase in {"lost-result", "wrapper-marker-lost"} and updates == 1 else 0
+        )
+
+    monkeypatch.setattr(ssh_transport, "control_path", connect)
+    monkeypatch.setattr(settings_routes, "run_with_timeout", run)
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    client = app.test_client()
+    payload = {"action": "set", "key": "serve_host", "value": "new"}
+    response = await client.post("/api/settings?host=host", json=payload)
+    result = await response.get_json()
+    if phase.startswith("connect-"):
+        assert (response.status_code, updates, dispatches) == (400, 0, 0)
+        assert "送信されませんでした" in result["error"]
+    elif phase in {"lost-result", "wrapper-marker-lost"}:
+        assert (response.status_code, updates, dispatches) == (400, 1, 1)
+        assert result == {
+            "error": "保存処理の結果を確認できません",
+            "next_action": "設定画面を再読み込みし、SSH先の現在の値を確認する",
+        }
+    else:
+        assert (response.status_code, updates) == (200, 1)
+    read = await client.get("/api/settings?host=host")
+    assert read.status_code == 200
+    assert (await read.get_json())["settings"]["serve_host"]["saved"] == saved
+    before = updates
+    assert (await client.post("/api/settings?host=host", json=payload)).status_code == 200
+    assert updates == before + 1

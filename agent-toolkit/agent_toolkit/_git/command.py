@@ -222,7 +222,13 @@ def run(
         if limit <= 0:
             raise _timeout_error(args, limit, cwd)
         try:
-            result = _network_operation(args, index, cwd, capture_output, limit, env, stdout, stderr, text, recover_stale_lock)
+            with timeout_scope(limit):
+                result = _network_operation(
+                    args, index, cwd, capture_output, limit, env, stdout, stderr, text, recover_stale_lock
+                )
+                deadline = _DEADLINE.get()
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise _timeout_error(args, limit, cwd, stdout=result.stdout, stderr=result.stderr)
         except subprocess.TimeoutExpired as error:
             raise _timeout_error(args, limit, cwd, stdout=error.output, stderr=error.stderr) from None
     else:
@@ -364,6 +370,8 @@ def _attempt(
         timeout = remaining if timeout is None else min(timeout, remaining)
     elif timeout is None:
         timeout = default_timeout(args)
+    if timeout <= 0:
+        raise _timeout_error(args, 0, cwd)
     try:
         return _launch(
             command_line(args),

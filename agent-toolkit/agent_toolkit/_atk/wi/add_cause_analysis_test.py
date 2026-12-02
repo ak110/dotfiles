@@ -19,6 +19,7 @@ from agent_toolkit._testing.wi_add_support import (
 )
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
 
 _RECORD = plan_fixture.cause_record()
@@ -272,7 +273,12 @@ def test_add_saves_undetermined_cause_in_uwi(
     monkeypatch.setenv("CLAUDECODE", "1")
 
     add_cli.cmd_add(
-        _cmd_add_args(tmp_path, f"どちらを選ぶか？\n\n## 判断材料\n\n{material}", source="test", entry_type=WI_TYPE_UWI),
+        _cmd_add_args(
+            tmp_path,
+            f"どちらを選ぶか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}\n\n{material}",
+            source="test",
+            entry_type=WI_TYPE_UWI,
+        ),
         notes,
         _FIXED_DT,
         tmp_path,

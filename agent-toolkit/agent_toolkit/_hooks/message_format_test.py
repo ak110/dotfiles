@@ -118,7 +118,12 @@ def test_run_skill_generated_probe_and_goal_reach_shared_receiver(
             context.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", kwargs["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"])
             wi_add.add_entries(
                 notes,
-                messages=["---\nrun_skill_report: true\n---\n定期実行の結果を確認してください。"],
+                messages=[
+                    "---\nrun_skill_report: true\n---\n定期実行の結果を承認するか。\n\n"
+                    "## 判断材料\n\n"
+                    "ユーザーにしか決められない点: 定期実行の結果を採用するか。\n"
+                    "エージェントが代われない理由: 結果の報告はできるが、採用の承認は代行できない。"
+                ],
                 target_repo="github.com/example/repo",
                 source="run-skill",
                 now=datetime.datetime(2026, 10, 18),

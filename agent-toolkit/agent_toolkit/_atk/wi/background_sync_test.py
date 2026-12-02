@@ -286,3 +286,39 @@ def test_shared_settings_read_continues_when_schedule_fails(tmp_path, monkeypatc
     monkeypatch.setattr(background_sync, "schedule", fail)
     assert config_settings.shared_settings_path(fetch_if_stale=True) is not None
     assert capsys.readouterr().err == ""
+
+
+def test_worker_keeps_recovery_pending_while_explicit_sync_holds_lock(tmp_path, monkeypatch):
+    from contextlib import ExitStack
+
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    monkeypatch.setattr(background_sync.state_paths, "state_dir", lambda: tmp_path / "state")
+    monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
+    monkeypatch.setattr(background_sync, "_INITIAL_RETRY_SECONDS", 0.01)
+    attempts = []
+    waits = []
+
+    def synchronize(_notes, status):
+        attempts.append(1)
+        background_sync._report(status, "retry-pending" if len(attempts) == 1 else "synced", last_fetch=None)
+        return False
+
+    with ExitStack() as lock:
+
+        def wait(seconds):
+            waits.append(seconds)
+            assert len(attempts) == 1 and background_sync.read_status(notes)["state"] == "retry-pending"
+            if len(waits) == 1:
+                lock.enter_context(background_sync.exclusive(notes, timeout=0))
+            elif len(waits) == 2:
+                lock.close()
+            else:
+                pytest.fail("明示同期の終了後も復旧しない")
+
+        monkeypatch.setattr(background_sync, "_synchronize", synchronize)
+        monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=time.time, sleep=wait))
+        assert background_sync.run(notes, retry_transient=True) is True
+    assert len(attempts) == 2
+    assert waits == [0.01, 0.02]
+    assert background_sync.read_status(notes)["state"] == "synced"

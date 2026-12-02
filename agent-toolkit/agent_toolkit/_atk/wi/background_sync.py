@@ -69,14 +69,20 @@ def run(notes: pathlib.Path, *, retry_transient: bool = False) -> bool | None:
 
 def _run_worker(notes: pathlib.Path, lock: pathlib.Path, path: pathlib.Path, *, retry_transient: bool) -> None:
     delay = _INITIAL_RETRY_SECONDS
+    recovering = False
     while True:
         # workerの所有は保つが、通信復旧待ちの間は明示同期を妨げない。  # pyfltr: allow-comment
-        with filelock.FileLock(lock, timeout=0 if delay == _INITIAL_RETRY_SECONDS else delay):
-            for _ in range(3):
-                if not _synchronize(notes, path):
-                    break
+        try:
+            with filelock.FileLock(lock, timeout=delay if recovering else 0):
+                for _ in range(3):
+                    if not _synchronize(notes, path):
+                        break
+        except filelock.Timeout:
+            if not recovering:
+                raise
         if not retry_transient or read_status(notes).get("state") != "retry-pending":
             return
+        recovering = True
         time.sleep(delay)
         delay = min(delay * 2, _MAX_RETRY_SECONDS)
 

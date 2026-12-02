@@ -20,12 +20,15 @@ from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_add_support import (
     _add_body_input_args,
     _choice_argv,
+    _cmd_add_args,
     _patch_add_git,
     _patch_cmd_add_operations,
     _prepare_notes,
+    _run_public_add,
 )
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS as _AGENT_AWI_SECTIONS
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
@@ -210,6 +213,32 @@ def test_public_add_choice_requires_two_options(
         atk.main(argv, home=tmp_path, now=_FIXED_DT)
     assert failed.value.code != 0
     assert "2件以上" in capsys.readouterr().err
+    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Windowsで2つの検査が終了0で完走するかを確認してもらえますか？",
+        "管理者を追加しました。問題ありませんか？\n\n## 判断材料\n\nユーザーにしか決められない点: ",
+        f"選びますか？\n\n## 判断材料\n\n```text\n{UWI_DECISION_FIELDS}\n```",
+        f"選びますか？\n\n## 別の節\n\n{UWI_DECISION_FIELDS}",
+    ],
+)
+def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys, message, dry_run):
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI, dry_run=dry_run)
+
+    with pytest.raises(SystemExit) as failed:
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+
+    assert failed.value.code == 1
+    diagnostic = capsys.readouterr().err
+    assert "ユーザーにしか決められない点:" in diagnostic
+    assert "エージェントが代われない理由:" in diagnostic
+    assert "確認要否の判定" in diagnostic
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 

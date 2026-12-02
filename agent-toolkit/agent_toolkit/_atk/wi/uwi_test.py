@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import add as add_module
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_uwi_support import _body_file_args, _invoke_uwi_add, _make_uwi_add_fake
 from agent_toolkit._testing.wi_uwi_support import _clear_agent_environment as _clear_agent_environment
@@ -95,7 +96,7 @@ class TestUwiAdd:
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
-        question = "この方針を採用しますか？\n\n## 判断材料\n\n既存の挙動を確認した。"
+        question = f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
 
         assert _invoke_uwi_add(tmp_path, str(myrepo), body=prefix + question + suffix).code == 0
         path = _fixed_path(notes, f"{_FIXED_TIMESTAMP}-001.md")
@@ -481,7 +482,7 @@ class TestUwiAddSourceOption:
             "hold",
             "--source",
             "session-hold",
-            body="保留理由",
+            body=f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}",
         )
         assert result.code == 0
 

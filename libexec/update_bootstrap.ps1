@@ -34,10 +34,10 @@ if ($ReportOnly) {
     Remove-Item -LiteralPath $file.FullName -Force
     exit 0
 }
-function Get-ManagedPythonKeys([string] $Source) {
+function Get-ManagedPythonEntries([string] $Source) {
     $code = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'list', 'cpython-3.15', $Source, '--managed-python', '--output-format', 'json') -Probe
     if ($code -ne 0) { throw '管理Pythonの版を取得できないため更新を見送ります。' }
-    $script:lastStageOutput | ConvertFrom-Json | ForEach-Object { $_ } | ForEach-Object { $_.key }
+    $script:lastStageOutput | ConvertFrom-Json | ForEach-Object { $_ }
 }
 
 try {
@@ -78,12 +78,19 @@ try {
         $locking = @(Get-PytoolsEnvLockingProcess -Directory $pythonRoot -ExcludeIds $excluded | Where-Object { $_.IsMediaRemote -or $_.ExecutablePath -match '\\cpython-3\.15[^\\]*\\' })
         $unrestorable = @($locking | Where-Object { -not $_.IsMediaRemote })
         $state = Join-Path $env:LOCALAPPDATA 'agent-toolkit\python-upgrade-deferred.txt'
-        $downloads = @(Get-ManagedPythonKeys '--only-downloads')
+        $downloads = @(Get-ManagedPythonEntries '--only-downloads' | ForEach-Object { $_.key })
         if ($downloads.Count -ne 1 -or $downloads[0] -notmatch '^cpython-(3\.15\.[0-9]+(?:(?:a|b|rc)[0-9]+)?)-') {
             throw '管理Python 3.15の導入版を特定できないため更新を見送ります。'
         }
         $requirement = "cpython-$($Matches[1])"
-        if ($unrestorable.Count -and $downloads[0] -in @(Get-ManagedPythonKeys '--only-installed')) {
+        $expectedPython = Join-Path (Join-Path $pythonRoot $downloads[0]) 'python.exe'
+        $installed = @(Get-ManagedPythonEntries '--only-installed' | Where-Object {
+            $_.key -eq $downloads[0] -and $_.path -and
+            [string]::Equals(
+                $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_.path),
+                $expectedPython, [StringComparison]::OrdinalIgnoreCase)
+        })
+        if ($installed.Count -and (Test-Path -LiteralPath $expectedPython -PathType Leaf)) {
             Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue
         } elseif ($unrestorable.Count) {
             $count = 0

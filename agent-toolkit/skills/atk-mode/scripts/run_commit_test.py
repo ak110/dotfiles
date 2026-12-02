@@ -122,9 +122,9 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
-@pytest.mark.parametrize("forwarding", [False, True])
+@pytest.mark.parametrize("hook_kind", ["file", "forwarded", "configured"])
 def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(
-    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], forwarding: bool
+    tmp_path: pathlib.Path, host_environ: Callable[[], dict[str, str]], hook_kind: str
 ) -> None:
     environment = dict(os.environ)
     environment["PATH"] = host_environ().get("PATH", "")
@@ -136,10 +136,13 @@ def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(
     (repo / "tracked").write_text("changed", encoding="utf-8")
     git_repository.run_git(repo, "add", "tracked")
     hooks = repo / ".git" / "hooks"
-    hook = hooks / "commit-msg"
+    hook = tmp_path / "configured-hook" if hook_kind == "configured" else hooks / "commit-msg"
     hook.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
     hook.chmod(0o755)
-    if forwarding:
+    if hook_kind == "configured":
+        git_repository.run_git(repo, "config", "hook.regression.event", "commit-msg")
+        git_repository.run_git(repo, "config", "hook.regression.command", str(hook))
+    if hook_kind == "forwarded":
         _install_test_forwarders(tmp_path, environment)
     held = tmp_path / "held"
     holder_code = (

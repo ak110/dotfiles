@@ -77,3 +77,48 @@ def test_ssh_defaults_do_not_replace_configured_commands(tmp_path, monkeypatch, 
         assert "ServerAliveCountMax=3" in seen[0]
     else:
         assert seen[0] == ("custom-ssh" if override == "environment" else "")
+
+
+@pytest.mark.parametrize("verb", ["pull", "fetch"])
+@pytest.mark.parametrize("inspection_seconds", [7.9, 8.0])
+def test_retry_preserves_whole_deadline_after_head_probe_or_lock_recovery(tmp_path, monkeypatch, verb, inspection_seconds):
+    from types import SimpleNamespace
+
+    now = 100.0
+    transfers = []
+    probes = 0
+    clock = SimpleNamespace(monotonic=lambda: now)
+    monkeypatch.setattr(command, "time", clock)
+    monkeypatch.setattr(network_retry, "time", clock)
+
+    def launch(argv, **kwargs):
+        nonlocal now, probes
+        if argv[1:3] == ["rev-parse", "--verify"]:
+            return subprocess.CompletedProcess(argv, 0, b"base\n", b"")
+        if argv[1:3] == ["rev-parse", "--path-format=absolute"]:
+            probes += 1
+            if probes == 3:
+                now += inspection_seconds
+            return subprocess.CompletedProcess(argv, 0, b"merge-head\nrebase-merge\nrebase-apply\n", b"")
+        assert argv[1:] == [verb]
+        transfers.append(kwargs["timeout"])
+        if len(transfers) == 1:
+            diagnostic = b"Connection reset by peer" if verb == "pull" else b"unable to create .lock"
+            return subprocess.CompletedProcess(argv, 128, b"", diagnostic)
+        now += 0.2
+        return subprocess.CompletedProcess(argv, 0, b"late", b"")
+
+    def recover(*_args, **_kwargs):
+        nonlocal now
+        now += inspection_seconds
+        return SimpleNamespace(retry=True)
+
+    retry = network_retry.retry_call
+    monkeypatch.setattr(network_retry, "retry_call", lambda op, **kwargs: retry(op, initial_delay=0.001, **kwargs))
+    monkeypatch.setattr(command, "_launch", launch)
+    monkeypatch.setattr(command.stale_lock, "recover_after_failure", recover)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(subprocess.TimeoutExpired) as error:
+        command.run([verb], cwd=tmp_path, timeout=8, capture_output=True, env={"GIT_SSH_COMMAND": "ssh"})
+    assert error.value.timeout == 8
+    assert transfers == pytest.approx([8.0, 0.1] if inspection_seconds < 8 else [8.0])
