@@ -104,6 +104,24 @@ _SHUTDOWN_RESPONSE_BODY = json.dumps(
 ).encode("utf-8")
 
 
+def _fixed_http1_body_length(scope: dict[str, typing.Any], response: dict[str, typing.Any]) -> int | None:
+    status = response["status"]
+    method = scope.get("method")
+    if (
+        scope.get("http_version") not in {"1.0", "1.1"}
+        or method == "HEAD"
+        or status < 200
+        or status in {204, 304}
+        or (method == "CONNECT" and status < 300)
+    ):
+        return None
+    headers = {name.lower(): value for name, value in response.get("headers", ())}
+    if b"transfer-encoding" in headers:
+        return None
+    length = headers.get(b"content-length", b"").split(b",", 1)[0].strip()
+    return int(length) if length.isdigit() else None
+
+
 class ShutdownAwareAsgi:
     """停止要求が先なら処理中のHTTPリクエストを打ち切り、応答を完了する。  pyfltr: allow-comment
 
@@ -122,14 +140,20 @@ class ShutdownAwareAsgi:
         if scope.get("type") != "http":
             await self._inner(scope, receive, send)
             return
-        progress = {"started": False, "completed": False}
+        started = completed = False
+        remaining: int | None = None
 
         async def tracked_send(message: dict[str, typing.Any]) -> None:
-            if message.get("type") == "http.response.start":
-                progress["started"] = True
-            elif message.get("type") == "http.response.body" and not message.get("more_body", False):
-                progress["completed"] = True
+            nonlocal started, completed, remaining
+            message_type = message.get("type")
+            if message_type == "http.response.start":
+                started = True
+                remaining = _fixed_http1_body_length(scope, message)
+            elif message_type == "http.response.body" and not message.get("more_body", False):
+                completed = True
             await send(message)
+            if remaining is not None and message_type == "http.response.body":
+                remaining -= len(message.get("body", b""))
 
         request_task = asyncio.ensure_future(self._inner(scope, receive, tracked_send))
         stop_task = asyncio.ensure_future(self._shutdown.wait())
@@ -146,9 +170,9 @@ class ShutdownAwareAsgi:
         request_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await request_task
-        if progress["completed"]:
+        if completed:
             return
-        if not progress["started"]:
+        if not started:
             await send(
                 {
                     "type": "http.response.start",
@@ -157,6 +181,9 @@ class ShutdownAwareAsgi:
                 }
             )
             await send({"type": "http.response.body", "body": _SHUTDOWN_RESPONSE_BODY, "more_body": False})
+            return
+        if remaining is not None and remaining > 0:
+            # pyfltr: allow-comment 正常終端を送るとh11が本文長不足を検出する。Hypercornに接続を閉じさせる。
             return
         await send({"type": "http.response.body", "body": b"", "more_body": False})
 
