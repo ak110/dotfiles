@@ -20,7 +20,7 @@ import typing
 from collections.abc import Iterable, Mapping
 
 from agent_toolkit._atk import lane_activity as _lane_activity
-from agent_toolkit._atk import lane_prepare_outputs, lane_retirement, managed_temp
+from agent_toolkit._atk import lane_launch_cache, lane_prepare_outputs, lane_retirement, managed_temp
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
 from agent_toolkit._common import worktree_hooks
@@ -183,6 +183,8 @@ def _registered_generated_directory(worktree: pathlib.Path, raw: str) -> bool:
     if not raw.endswith("/") or relative.is_absolute() or ".." in relative.parts:
         return False
     path = worktree / relative
+    if relative == lane_launch_cache.RELATIVE_PATH:
+        return not path.parent.is_symlink() and not path.parent.is_junction() and lane_launch_cache.recognized(path)
     if path.is_symlink() or path.is_junction() or not path.is_dir():
         return False
     if path.name == "__pycache__":
