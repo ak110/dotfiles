@@ -92,6 +92,9 @@ continuations:
 
 ## 手順
 
+タイトルと冒頭で、読者が依頼の意図を確かめられなくなる問題は、`agent-toolkit:draft-wi/references/draft-semantic-review.md`「ユーザーが読む部分」に従って指摘する。
+意味と読みやすさを変えない表現の推敲は対象外とする。
+
 再判定を受けたら、方針や原稿本文を読む前に`指摘の扱い`のファイルを読む。
 `agent-toolkit:draft-wi/references/draft-semantic-review.md`「初回と再判定・差戻し」手順2の定義を満たさない指摘は「確認結果なし」とする。
 原稿や起草者の要求分類より先に原文を読み、利用主体、開始状態、最終的に得る結果を確定し、それを比較元として方針、原稿、証拠を検収する。
