@@ -25,7 +25,7 @@ lazy import httpx
 lazy import yaml
 
 from pytools._internal.cli import enable_completion, setup_logging
-from pytools._internal.common import format_cli_error, process_scope
+from pytools._internal.common import ProcessReclaimError, format_cli_error, process_scope
 from pytools._internal.release_publications import PublicationLookupError, PublicationReader, stable_release_tag
 
 logger = logging.getLogger(__name__)
@@ -682,6 +682,8 @@ def _dispatch_release_workflow(target: _ReleaseTarget, bump: str) -> int:
         )
     except subprocess.TimeoutExpired as e:
         raise _ReleaserError(f"release.yamlの起動応答を待って時間切れになりました。{guidance}") from e
+    except ProcessReclaimError as e:
+        raise _ReleaserError(f"release.yamlの起動に使った子プロセスを回収できません: {e.residual}。{guidance}") from e
     if result.returncode != 0:
         detail = result.stderr.strip() or result.stdout.strip() or f"終了コード {result.returncode}"
         raise _ReleaserError(f"release.yamlの起動に失敗しました: {detail}。{guidance}")

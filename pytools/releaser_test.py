@@ -12,6 +12,7 @@ from agent_toolkit._git import stale_lock
 from agent_toolkit._testing import git_repository
 
 from pytools import releaser
+from pytools._internal.common import ProcessReclaimError
 from pytools.releaser import (
     _build_parser,
     _check_runs_success,
@@ -771,13 +772,21 @@ def test_dispatch_does_not_fall_back_or_retry_without_run_id(response: str) -> N
     run.assert_called_once()
 
 
-def test_dispatch_does_not_retry_after_timeout() -> None:
+@pytest.mark.parametrize(
+    ("failure", "diagnostic"),
+    [
+        (subprocess.TimeoutExpired("gh api", 30), "時間切れ"),
+        (ProcessReclaimError(["PID 123"], []), "子プロセスを回収できません.*PID 123"),
+    ],
+)
+def test_dispatch_does_not_retry_after_timeout(failure: Exception, diagnostic: str) -> None:
     with (
-        patch("pytools.releaser._run_release_command", side_effect=subprocess.TimeoutExpired("gh api", 30)) as run,
-        pytest.raises(_ReleaserError, match="時間切れ.*確認前に再dispatchしない"),
+        patch("pytools.releaser._run_release_command", side_effect=failure) as run,
+        pytest.raises(_ReleaserError, match=diagnostic + ".*確認前に再dispatchしない") as error,
     ):
         _dispatch_release_workflow(_TARGET, "PATCH")
     run.assert_called_once()
+    assert "呼出元を再実行" not in str(error.value)
 
 
 def test_ci_queries_the_captured_repo_and_sha(tmp_path: Path) -> None:
