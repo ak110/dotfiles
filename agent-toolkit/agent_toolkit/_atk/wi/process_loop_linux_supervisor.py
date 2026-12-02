@@ -47,23 +47,28 @@ class LinuxSupervisor:
                     pass_fds=(child.fileno(),),
                 )
             try:
-                parent.settimeout(_START_TIMEOUT)
-                ready = parent.recv(4096)
+                try:
+                    parent.settimeout(_START_TIMEOUT)
+                    ready = parent.recv(4096)
+                except OSError as error:
+                    raise SupervisorLost(
+                        f"監督PID {supervisor.pid}から巡回エンジンの起動応答を受け取れない: {error}"
+                    ) from error
                 if ready == b"unsupported":
                     yield None
-                elif ready.startswith(b"started "):
+                elif ready.startswith(b"started ") and ready.removeprefix(b"started ").isdigit():
                     pid = int(ready.removeprefix(b"started "))
                     yield cls(parent, pid)
                 elif ready.startswith(b"launch "):
                     raise OSError(ready.removeprefix(b"launch ").decode(errors="replace"))
                 else:
-                    raise SupervisorLost("巡回エンジンの起動を監督から確認できない")
+                    raise SupervisorLost(f"監督PID {supervisor.pid}から巡回エンジンの起動を確認できない")
             finally:
                 parent.close()
                 try:
                     supervisor.wait(timeout=_STOP_TIMEOUT + 1)
                 except subprocess.TimeoutExpired as error:
-                    raise SupervisorLost("巡回エンジン監督自体の終了を確認できない") from error
+                    raise SupervisorLost(f"巡回エンジン監督PID {supervisor.pid}の終了を確認できない") from error
 
     def acknowledge_identity(self) -> None:
         self._send(b"identified")
@@ -136,7 +141,7 @@ class LinuxSupervisor:
         self._closed = True
 
 
-def _reap(engine: subprocess.Popen[bytes]) -> bool:
+def _reap(engine: subprocess.Popen[bytes], sent: dict[int, signal.Signals] | None = None) -> bool:
     while True:
         try:
             pid, status = os.waitpid(-1, os.WNOHANG)
@@ -144,6 +149,8 @@ def _reap(engine: subprocess.Popen[bytes]) -> bool:
             return True
         if not pid:
             return False
+        if sent is not None:
+            sent.pop(pid, None)
         if pid == engine.pid and engine.returncode is None:
             engine.returncode = os.waitstatus_to_exitcode(status)
 
@@ -151,18 +158,23 @@ def _reap(engine: subprocess.Popen[bytes]) -> bool:
 def _reclaim(engine: subprocess.Popen[bytes]) -> None:
     children = pathlib.Path(f"/proc/self/task/{os.getpid()}/children")
     initial = time.monotonic()
+    sent: dict[int, signal.Signals] = {}
     # /procの空一覧は回収の証拠にせず、waitpidのECHILDまで続ける。  # pyfltr: allow-comment
-    while not _reap(engine):
+    while not _reap(engine, sent):
         elapsed = time.monotonic() - initial
         if elapsed >= _STOP_TIMEOUT - 1:
             raise SupervisorLost("巡回エンジンの子孫の回収が時間内に完了しない")
         signum = signal.SIGTERM if elapsed < _TERM_GRACE else signal.SIGKILL
         for value in children.read_text(encoding="ascii").split():
+            pid = int(value)
+            if sent.get(pid) == signum:
+                continue
             # 単一の回収主体で、子のPIDを再利用可能にするwaitpidを挟まずにpidfdを開く。  # pyfltr: allow-comment
             with contextlib.suppress(ProcessLookupError):
-                fd = os.pidfd_open(int(value))
+                fd = os.pidfd_open(pid)
                 try:
                     signal.pidfd_send_signal(fd, signum)
+                    sent[pid] = signum
                 finally:
                     os.close(fd)
         time.sleep(0.01)
@@ -211,6 +223,7 @@ def _supervise(channel: socket.socket, argv: list[str]) -> None:
             if channel in readable:
                 request = channel.recv(64)
                 if request == b"release" and engine.returncode is not None:
+                    _reap(engine)
                     channel.sendall(b"release")
                     return
                 if request != b"identified" or identified:

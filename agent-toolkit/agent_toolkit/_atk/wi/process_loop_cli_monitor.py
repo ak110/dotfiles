@@ -67,6 +67,23 @@ def _attach_orchestrator_child(identifier: str, child: _registry.ProcessIdentity
     )
 
 
+def _unconfirmed_supervisor(
+    error: _supervision.SupervisorLost, *, context: str, known: Collection[psutil.Process] = ()
+) -> process_tree.ReclaimError:
+    return process_tree.ReclaimError(
+        [f"生成の停止を確認できない: {error}"], list(known), context=context, unresolved=[str(error)]
+    )
+
+
+def _report_reclaim_failure(
+    failure: process_tree.ReclaimError,
+    on_residual: Callable[[process_tree.ReclaimError], None] | None,
+) -> None:
+    process_tree.log_residual(failure.residual, context=failure.context)
+    if on_residual is not None:
+        on_residual(failure)
+
+
 def _stop_orchestrator(
     process: subprocess.Popen[bytes] | _supervision.LinuxSupervisor,
     *,
@@ -79,18 +96,14 @@ def _stop_orchestrator(
         try:
             process.stop()
         except _supervision.SupervisorLost as error:
-            failure = process_tree.ReclaimError(
-                [f"生成の停止を確認できない: {error}"], list(known or ()), context=context, unresolved=[str(error)]
-            )
+            failure = _unconfirmed_supervisor(error, context=context, known=known or ())
         else:
             failure = None
     else:
         failure = process_tree.stop_owned_process(process, context=context, known=known or (), pins=pins)
     if failure is None:
         return
-    process_tree.log_residual(failure.residual, context=context)
-    if on_residual is not None:
-        on_residual(failure)
+    _report_reclaim_failure(failure, on_residual)
     raise failure
 
 
@@ -347,6 +360,10 @@ def run_cli_session(
                                     creationflags=_pl_env.session_creation_flags(orchestrator),
                                 )
                             )
+                    except _supervision.SupervisorLost as error:
+                        failure = _unconfirmed_supervisor(error, context="process-loop launch")
+                        _report_reclaim_failure(failure, on_residual)
+                        raise failure from error
                     except OSError:
                         if publish_resume is not None:
                             publish_resume(_registry.PublicationState.RESULT_INTERRUPTED)
@@ -359,8 +376,8 @@ def run_cli_session(
                     known.add(psutil.Process(process.pid))
             else:
                 known.update(process_tree.collect_descendants(process.pid, pins=pins, include_root=True))
-            identity = _registry.ProcessIdentity.of(process.pid)
-            if identity is None:
+            engine_identity = _registry.ProcessIdentity.of(process.pid)
+            if engine_identity is None:
                 raise _next_action.ActionableError(
                     "統括CLIのPIDと起動時刻を取得できない",
                     next_action=recover_from_failure(
@@ -371,7 +388,7 @@ def run_cli_session(
                     ),
                 )
             if on_process_started is not None:
-                on_process_started(identity)
+                on_process_started(engine_identity)
             if isinstance(process, _supervision.LinuxSupervisor):
                 process.acknowledge_identity()
             while True:
@@ -411,7 +428,7 @@ def run_cli_session(
                     captured.get("session_id") if captured is not None else env.get(_pl_env.PROCESS_LOOP_SESSION_ID_ENV)
                 )
                 if identifier is not None and identifier != published:
-                    identity = _registry.ProcessIdentity.of(process.pid)
+                    identity = engine_identity if supervised else _registry.ProcessIdentity.of(process.pid)
                     if orchestrator == "claude" and identity is not None and captured is None:
                         _attach_orchestrator_child(identifier, identity)
                     else:
