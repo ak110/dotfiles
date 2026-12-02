@@ -8,6 +8,7 @@ import math
 import pathlib
 import re
 import sys
+import time
 import tomllib
 import typing
 
@@ -17,7 +18,9 @@ from agent_toolkit._common import atomic_file
 from agent_toolkit._plan import structure as _plan_structure
 
 
-def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -> dict[str, typing.Any]:
+def integration_input(
+    args: argparse.Namespace, record: dict[str, typing.Any], *, reviewed: str, target: pathlib.Path
+) -> dict[str, typing.Any]:
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict) or set(manifest) - {
         "plans",
@@ -82,7 +85,7 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
             or len(processed) != len(set(processed))
         ):
             raise ValueError("processed_wisはmanifestのwisに含まれるWI名だけを重複なしの配列で指定する")
-    manifest = _restore_finalization_wis(record, manifest, names, expected)
+    manifest = _restore_finalization_wis(args, record, manifest, names, expected, reviewed=reviewed, target=target)
     names = {row["name"] for row in manifest["wis"]}
     if expected != names and not _continues_frozen_wis(args, record, manifest, names, expected):
         raise ValueError("manifestのWI集合が選定の今回のレーン集合と一致しない")
@@ -110,12 +113,27 @@ def integration_input(args: argparse.Namespace, record: dict[str, typing.Any]) -
 
 
 def _restore_finalization_wis(
-    record: dict[str, typing.Any], manifest: dict[str, typing.Any], names: set[str], expected: set[str]
+    args: argparse.Namespace,
+    record: dict[str, typing.Any],
+    manifest: dict[str, typing.Any],
+    names: set[str],
+    expected: set[str],
+    *,
+    reviewed: str,
+    target: pathlib.Path,
 ) -> dict[str, typing.Any]:
     integration = record.get("integration") or {}
     if integration.get("phase") not in {"git-integrated", "finalized"}:
         return manifest
-    old = integration["input"]["manifest"]
+    identity = integration["input"]
+    if (
+        identity["reviewed_head"] != reviewed
+        or identity["target"] != str(target)
+        or identity["branch"] != args.target_branch
+        or identity["no_merge"] != args.no_merge
+    ):
+        return manifest
+    old = identity["manifest"]
     old_rows = {row["name"]: row for row in old["wis"]}
     new_rows = {row["name"]: row for row in manifest["wis"]}
     processed = set(processed_wis(old))
@@ -207,12 +225,18 @@ def finalization_values(state: dict[str, typing.Any], started: datetime.datetime
 
 
 def expand(record: dict[str, typing.Any], values: dict[str, str] | None, argv: list[str]) -> list[str]:
-    if not values:
-        return argv
-    replacements = values
+    if values:
+        argv = _expand_finalization_values(record, values, argv)
+    if argv:
+        program = pathlib.Path(argv[0])
+        if program.is_absolute() and program.parts[-2:] == ("scripts", "atk") and not program.exists():
+            return atk_script(*argv[1:])
+    return argv
 
+
+def _expand_finalization_values(record: dict[str, typing.Any], values: dict[str, str], argv: list[str]) -> list[str]:
     def replace(text: str) -> str:
-        return REFERENCE.sub(lambda match: replacements.get(match.group(1), match.group(0)), text)
+        return REFERENCE.sub(lambda match: values.get(match.group(1), match.group(0)), text)
 
     def resolve(match: re.Match[str]) -> str:
         name, separator, file = match.group(1).partition(":")
@@ -397,6 +421,46 @@ def has_worktree_changes(tree: pathlib.Path) -> bool:
     return any(entry and not entry.startswith(("# ", "1 .M SC.. ")) for entry in status.split("\0"))
 
 
+def default_target_worktree(repo: pathlib.Path, branch: str) -> pathlib.Path:
+    repo = repo.resolve()
+    registered = _lane_records.worktrees(repo)
+    if registered.get(str(repo)) == branch:
+        return repo
+    targets = sorted(path for path, checked_out in registered.items() if checked_out == branch)
+    if len(targets) == 1:
+        return pathlib.Path(targets[0])
+    if targets:
+        raise ValueError(
+            f"統合先branch {branch} をcheckoutするworktreeが複数ある: {targets}。--target-worktree <絶対パス>で指定する"
+        )
+    raise ValueError(
+        f"統合先branch {branch} をcheckoutするworktreeがない。"
+        f"git worktree listで確認し、{branch}をcheckoutした後に--target-worktree <絶対パス>で指定する"
+    )
+
+
+_PACKED_REFS_WAIT_SECONDS = 2.0
+_PACKED_REFS_POLL_SECONDS = 0.05
+
+
+def _wait_for_packed_refs(lock: pathlib.Path) -> None:
+    started = time.monotonic()
+    while True:
+        try:
+            updated = lock.stat().st_mtime
+        except FileNotFoundError:
+            return
+        elapsed = time.monotonic() - started
+        remaining = _PACKED_REFS_WAIT_SECONDS - elapsed
+        if remaining <= 0:
+            age = max(0.0, time.time() - updated)
+            raise ValueError(
+                f"共有Gitロックが残っている: {lock}（待機 {elapsed:.2f}秒、更新から {age:.2f}秒）。"
+                "gitプロセスの稼働を確かめ、動いていないと確認できた場合だけロックを手動で除いて再実行する"
+            )
+        time.sleep(min(_PACKED_REFS_POLL_SECONDS, remaining))
+
+
 def assert_integration_tree(
     record: dict[str, typing.Any], target: pathlib.Path, branch: str, *, target_state: bool = True
 ) -> pathlib.Path:
@@ -410,7 +474,16 @@ def assert_integration_tree(
     if not record.get("ready") or _lane_records.common(target) != record["common_dir"]:
         raise ValueError("準備状態または統合先のGit共通ディレクトリが所有記録と異なる")
     for tree, expected in ((worktree, record["branch"]), (target, branch)):
-        if _lane_records.worktrees(tree).get(str(tree)) != expected or _lane_records.common(tree) != record["common_dir"]:
+        registered = _lane_records.worktrees(tree)
+        actual = registered.get(str(tree))
+        if tree == target and actual != expected:
+            candidates = sorted(path for path, checked_out in registered.items() if checked_out == expected)
+            suggestion = f"--target-worktree {candidates[0]}" if len(candidates) == 1 else "--target-worktree <絶対パス>"
+            raise ValueError(
+                f"worktreeとbranchの登録が所有記録と異なる: {tree}（期待: {expected}、現在: {actual or 'なし'}、"
+                f"候補: {candidates}）。{suggestion}を指定する"
+            )
+        if actual != expected or _lane_records.common(tree) != record["common_dir"]:
             raise ValueError(f"worktreeとbranchの登録が所有記録と異なる: {tree}")
         if tree == target and not target_state:
             continue
@@ -424,11 +497,11 @@ def assert_integration_tree(
             "REVERT_HEAD",
             "index.lock",
             "HEAD.lock",
-            "packed-refs.lock",
             f"refs/heads/{expected}.lock",
         ):
             if pathlib.Path(_lane_records.git(tree, "rev-parse", "--path-format=absolute", "--git-path", name)).exists():
                 raise ValueError(f"Gitの中断状態がある: {tree}: {name}")
+    _wait_for_packed_refs(pathlib.Path(record["common_dir"]) / "packed-refs.lock")
     return worktree
 
 

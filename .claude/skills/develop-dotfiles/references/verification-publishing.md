@@ -29,6 +29,9 @@
      合成後のファイルに対して、`cross_contracts`の必須試験と`type_checks`の派生実装に対する`ty`を実行する。
      統合先が進んだ場合は新しい組で対象を確かめ、入力が変わった証拠だけを取り直す。
      `atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`から必須の横断検証を呼ぶ。
+     自動検証は網羅検査の更新記録と、差分がある時はリポジトリ直下および`agent-toolkit/`直下の横断の不変条件を確かめる。
+     追加・変更・型変更されたファイルがあれば、`file-lines`は全追跡ファイル、textlintはその変更ファイルだけを検査する。
+     textlintはerrorがあれば終了1、warningだけなら終了0で、終了の内訳は`pyfltr show-run <run_id>`で確かめる。
      合成候補で必要な試験と`ty`の成功を再利用できなければ該当の検証を実行し、失敗ならfast-forwardしない。
      同じ候補でコマンドを分けて検証した場合は、`uv run --frozen python -m agent_toolkit._atk.run_command -- pyfltr run --no-fix --output-format=jsonl <検証の引数>`の成功記録を引き継ぐ。
      検証手順を直接実行する場合は、その`record_path`を`--integration-evidence`へ渡す。

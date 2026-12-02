@@ -64,7 +64,7 @@ def _agy_models() -> model_catalog.Catalog:
             ),
         )
     models: model_catalog.Catalog = {}
-    # ベース名と深さを分ける根拠は audit-records-antigravity.md の2026年9月18日の記録。  # pyfltr: allow-comment
+    # agent-toolkit/agent_toolkit/_common/effort.py：Antigravity CLIのモデル指定：2026年9月18日  # pyfltr: allow-comment
     for line in result.stdout.splitlines():
         slug, tab, _label = line.strip().partition("\t")
         if not tab or not slug or any(character.isspace() for character in slug):
