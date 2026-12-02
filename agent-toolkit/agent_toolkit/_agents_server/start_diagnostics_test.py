@@ -23,7 +23,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 def _missing_agy(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(antigravity.shutil, "which", lambda *_a, **_k: None)
+    monkeypatch.setattr(antigravity.antigravity_cli.shutil, "which", lambda *_a, **_k: None)
 
     async def no_model_process(*_args: Any, **_kwargs: Any) -> Any:
         pytest.fail("前提不成立なのにモデルCLIを起動した")

@@ -348,10 +348,6 @@ def _advance_target(flow: _Flow) -> None:
     git_repository.commit_all(flow.repo, "他レーンの先行統合")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="20261201-152703-001: 延期adoptで統合済みのWIが候補に残り、追加が「着手できる候補に割当がない」で止まる",
-)
 @pytest.mark.cpu_limit(2.0, reason="選定・統合・延期adopt・追加の選定を公開CLIで通す。Linuxの所有CPUの観測は0.90秒。")
 def test_deferred_adopt_does_not_block_next_selection(flow: _Flow) -> None:
     first, others, selection = _initial_two_lanes(flow)

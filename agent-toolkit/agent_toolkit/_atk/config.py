@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import pathlib
+import subprocess
 import sys
 from collections.abc import Callable
 from typing import Any, cast
@@ -43,7 +44,9 @@ from agent_toolkit._common import (
     codex_fast_mode,
     codex_models,
     display_time,
+    effort,
     env_values,
+    model_catalog,
     runtime_environment,
     usage_observation,
     usage_settings,
@@ -51,6 +54,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import state_paths as _state_paths
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 lazy from agent_toolkit._atk import codex_provider_check, git_sync
 lazy from agent_toolkit._atk.wi import background_sync
 lazy from agent_toolkit._git import command as git_command
@@ -151,25 +155,88 @@ def _setting_paths(home: pathlib.Path) -> dict[str, str]:
 
 _UNKNOWN_CANDIDATE_NEXT_ACTION = "意図した名前か確認し、誤記なら同じキーへ`atk config set <KEY> <VALUE>`で設定し直す"
 
-"""参考一覧外のモデル候補の警告に添える次の操作。"""
+"""実行系の一覧と異なる候補の警告に添える次の操作。"""
 
 
-def _stage_model_candidate_warnings(key: str, value: str) -> list[str]:
-    warnings: list[str] = []
+def _codex_names() -> model_catalog.Catalog:
+    catalog = [item for item in codex_models.list_models() if not item.get("hidden")]
+    names: model_catalog.Catalog = {}
+    for item in catalog:
+        model = item.get("model") or item.get("id")
+        if isinstance(model, str) and model:
+            raw = item.get("supportedReasoningEfforts")
+            names[model] = (
+                sorted(
+                    {
+                        level
+                        for entry in raw
+                        if isinstance(entry, dict) and isinstance(level := entry.get("reasoningEffort"), str)
+                    }
+                )
+                if isinstance(raw, list)
+                else None
+            )
+    for family in codex_models.FAMILIES:
+        try:
+            model = codex_models.latest_model(family, catalog)
+        except ValueError:
+            continue
+        if model in names:
+            names[family] = names[model]
+    return names
+
+
+_MODEL_CATALOGS = {"codex": lambda: model_catalog.get("codex", _codex_names), "agy": effort.agy_models}
+_MODEL_CATALOG_ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
+
+
+def refresh_model_catalogs() -> None:
+    for load in _MODEL_CATALOGS.values():
+        try:
+            load()
+        except _MODEL_CATALOG_ERRORS:
+            continue
+
+
+def _stage_model_candidate_warnings(key: str, value: str) -> list[tuple[str, str]]:
+    warnings: list[tuple[str, str]] = []
     if key not in _config_settings.MODEL_DEFAULTS:
         return warnings
-    candidates = value.split(",")
-    for candidate in candidates:
-        engine, model, effort = _parse_stage_model(candidate)
-        shown = candidate
+    catalogs: dict[str, model_catalog.Catalog | None] = {}
+    for candidate in value.split(","):
+        engine, model, level = _parse_stage_model(candidate)
         if engine == "opencode":
             continue
-        models = ", ".join(sorted(_config_settings.KNOWN_MODELS[engine]))
-        if model not in _config_settings.KNOWN_MODELS[engine]:
-            warnings.append(f"設定キー`{key}`の候補`{shown}`のモデル名`{model}`は主に使うモデルの一覧（{models}）にありません")
-        if effort is not None and effort not in _config_settings.KNOWN_EFFORTS:
-            efforts = ", ".join(sorted(_config_settings.KNOWN_EFFORTS))
-            warnings.append(f"設定キー`{key}`の候補`{shown}`のeffort`{effort}`は主に使う値の一覧（{efforts}）にありません")
+        if engine in _MODEL_CATALOGS and engine not in catalogs:
+            try:
+                catalogs[engine] = _MODEL_CATALOGS[engine]()
+            except _MODEL_CATALOG_ERRORS as error:
+                catalogs[engine] = None
+                reason = " ".join(redact_secrets(str(error)).split())
+                action = (
+                    error.next_action
+                    if isinstance(error, _next_action.ActionableError)
+                    else f"このホストで{engine}のCLIと認証を確認して一覧を再取得してください"
+                )
+                warnings.append((f"このホストの{engine}の一覧を取得できず、候補を確かめていません。理由: {reason}", action))
+        catalog = catalogs.get(engine)
+        if catalog is not None and model not in catalog and not (engine == "codex" and model in codex_models.FAMILIES):
+            warnings.append(
+                (
+                    f"設定キー`{key}`の候補`{candidate}`のモデル名`{model}`は、このホストの{engine}から取得した一覧にありません",
+                    _UNKNOWN_CANDIDATE_NEXT_ACTION,
+                )
+            )
+        levels = catalog.get(model) if catalog is not None else None
+        allowed = effort.ORDER if levels is None else levels
+        if level is not None and level not in allowed:
+            accepted = ", ".join(allowed) or "なし"
+            warnings.append(
+                (
+                    f"設定キー`{key}`の候補`{candidate}`のeffort`{level}`は、確認できる値（{accepted}）にありません",
+                    _UNKNOWN_CANDIDATE_NEXT_ACTION,
+                )
+            )
     return warnings
 
 
@@ -236,10 +303,13 @@ def _auto_fast_report() -> str:
     return f"Codex自動速度: 最後の起動時判定 {start['speed']}（{start['source']}） — {judged_at}、{start['reason']}"
 
 
-def _report_candidate_warnings(warnings: list[str]) -> None:
-    if warnings:
-        message = "\n".join([warnings[0], *(f"{_outcome.WARNING_PREFIX}{warning}" for warning in warnings[1:])])
-        _outcome.report_warning(message, next_action=_UNKNOWN_CANDIDATE_NEXT_ACTION)
+def _report_candidate_warnings(warnings: list[tuple[str, str]]) -> None:
+    grouped: dict[str, list[str]] = {}
+    for message, action in warnings:
+        grouped.setdefault(action, []).append(message)
+    for action, messages in grouped.items():
+        message = ("\n" + _outcome.WARNING_PREFIX).join(messages)
+        _outcome.report_warning(message, next_action=action)
 
 
 def _shared_settings_identity(path: pathlib.Path) -> str | None:
@@ -369,7 +439,12 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             },
             runtime_environment.environment(),
         ),
-        "model_candidates": {engine: sorted(names) for engine, names in _config_settings.KNOWN_MODELS.items()},
+        "model_candidates": {
+            engine: sorted(name for name in catalog if engine != "codex" or name not in codex_models.FAMILIES)
+            for engine in _MODEL_CATALOGS
+            if (catalog := model_catalog.cached(engine)) is not None
+        },
+        "model_candidate_engines": tuple(_MODEL_CATALOGS),
         "usage": config_usage.cli_windows(windows),
         "can_observe_usage": True,
         "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
@@ -587,6 +662,7 @@ def build_parser(config: argparse.ArgumentParser) -> None:
         parser = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk config {name}"])
         if name == "snapshot":
             parser.add_argument("--read-only", action="store_true", help="設定を変更または保存せずに読み取る。")
+            parser.add_argument("--observe-model-catalog", action="store_true", help="実行系が返すモデル候補を取得する。")
             parser.add_argument("--observe-usage", action="store_true", help="読み取り専用で利用枠の観測も更新する。")
     for name in ("add", "remove"):
         array = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk config {name}"])
@@ -623,6 +699,10 @@ def dispatch(
             return _cmd_config_show(home)
         elif sub == "snapshot":
             read_only = getattr(args, "read_only", False)
+            if getattr(args, "observe_model_catalog", False):
+                if not read_only:
+                    raise ValueError("--observe-model-catalogには--read-onlyが必要です")
+                refresh_model_catalogs()
             if getattr(args, "observe_usage", False):
                 if not read_only:
                     raise ValueError("--observe-usageには--read-onlyが必要です")

@@ -60,6 +60,7 @@ def test_review_condition_binding(
     original = tmp_path / name
     phrase = "対象2件から機能を利用できる。"
     original.write_text(
+        f"---\ntype: awi\nsource: process-wi\n---\n\n"
         f"## 反映内容と反映先\n\n- {phrase}\n\n## 完成条件\n\n1. {phrase}\n\n## ユーザー指摘の逐語引用\n\n> {phrase}\n",
         encoding="utf-8",
     )
@@ -189,3 +190,60 @@ def test_review_scope_accepts_each_wi_from_a_shared_report(
     if pending:
         arguments.append("--pending-observation")
     assert run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=arguments)) == expected
+
+
+@pytest.mark.parametrize(
+    ("defect", "diagnosis"),
+    [
+        ("", ""),
+        ("no-major", "主要完成状態 0/1件"),
+        ("no-supplement", "補足条件 0/1件"),
+        ("no-exclusion", "原文単位ごとの除外が無い"),
+        ("wrong-quote", "逐語・達成判定を照合できない"),
+        ("no-verdict", "判定が無いか重複している"),
+        ("no-raw", "原文形式の本文に一致する原文要求の達成行が無い"),
+    ],
+)
+def test_mixed_wi_formats_bind_only_explicit_conditions_and_keep_legacy_quotes(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], defect: str, diagnosis: str
+) -> None:
+    raw, modern, legacy = (tmp_path / f"20261130-102047-00{index}.md" for index in (1, 2, 3))
+    raw.write_text("---\ntype: awi\n---\n\n# 後始末\n\n残る作業を確認する。\n", encoding="utf-8")
+    modern.write_text(
+        "---\ntype: awi\nsource: process-wi\n---\n\n## 反映内容と反映先\n\n- 検査する。\n",
+        encoding="utf-8",
+    )
+    legacy.write_text(
+        "# 目的\n\nユーザーの発話（統括会話 claude:example、2026-11-30）:\n"
+        "- 「起動部分を分けて。」\n- 「キャッシュを移して。」\n- 統括の提案に「OK」。\n"
+        "\n## 完成条件\n\n1. 起動できる。\n",
+        encoding="utf-8",
+    )
+    contract = tmp_path / "contract.md"
+    major = f"| {modern.name} | 反映1 | 主要完成状態 | 検査する。 | 反映内容1 |\n"
+    supplement = f"| {legacy.name} | 1 | 補足条件 | 起動できる。 | 完成条件1 |\n"
+    contract.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n| --- | --- | --- | --- | --- |\n"
+        + ("" if defect == "no-major" else major)
+        + ("" if defect == "no-supplement" else supplement)
+        + f"| {legacy.name} | 引用1 | 原文照合 | 起動部分を分けて。 | 引用1 |\n"
+        + f"| {legacy.name} | 引用2 | 原文照合 | 割当外 | 引用2 |\n",
+        encoding="utf-8",
+    )
+    report = tmp_path / "review.md"
+    head = "a" * 40
+    quote = "別の提案。" if defect == "wrong-quote" else "起動部分を分けて。"
+    report.write_text(
+        f"レビューHEAD: {head}\n"
+        f"{legacy.name} 引用照合1: 達成 — 根拠: 原文要求1\n"
+        f"{legacy.name} 原文要求1「{quote}」: 達成 — 根拠: 起動の試験\n"
+        f"{legacy.name} 引用照合2: 除外 — 根拠: キャッシュは別の割当\n"
+        + ("" if defect == "no-exclusion" else f"{legacy.name} 引用除外2.1: 割当外 — 根拠: キャッシュの別担当\n")
+        + f"{modern.name} 完成条件反映1: 達成 — 根拠: 検査の試験\n"
+        + ("" if defect == "no-verdict" else f"{legacy.name} 完成条件1: 達成 — 根拠: 起動の試験\n")
+        + ("" if defect == "no-raw" else f"{raw.name} 原文要求1「残る作業を確認する。」: 達成 — 根拠: 作業記録\n"),
+        encoding="utf-8",
+    )
+    args = [str(report), str(raw), str(modern), str(legacy), "--review-head", head, "--review-contract", str(contract)]
+    assert run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=args)) == bool(diagnosis)
+    assert diagnosis in capsys.readouterr().err

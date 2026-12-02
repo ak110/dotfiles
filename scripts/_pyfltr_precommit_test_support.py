@@ -4,9 +4,10 @@ import pathlib
 import subprocess
 from typing import Any
 
-import pyfltr_precommit
+import pyfltr_precommit_verification
 import pytest
 from agent_toolkit._testing.git_repository import commit_all, init_repository
+from verification_targets import uncovered_tests
 
 _VERSION = "3.30.1"
 
@@ -92,7 +93,7 @@ def _install_pyfltr(
             files = sorted(
                 path.relative_to(repository).as_posix()
                 for path in repository.rglob("*.py")
-                if not pyfltr_precommit.uncovered_tests(repository, [path.relative_to(repository).as_posix()], planned)
+                if not uncovered_tests(repository, [path.relative_to(repository).as_posix()], planned)
             )
             detail = []
             for row in command_rows:
@@ -115,5 +116,5 @@ def _install_pyfltr(
             return subprocess.CompletedProcess(cmd, 0, json.dumps(payload), "")
         return subprocess.CompletedProcess(cmd, 0, json.dumps(shown), "")
 
-    monkeypatch.setattr(pyfltr_precommit, "run_subprocess", _fake)
+    monkeypatch.setattr(pyfltr_precommit_verification, "run_subprocess", _fake)
     return calls

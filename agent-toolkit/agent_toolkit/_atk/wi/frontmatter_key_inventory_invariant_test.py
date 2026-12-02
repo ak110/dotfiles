@@ -19,7 +19,7 @@ _FIELD_USES = {
     "legacy_operation_approval": ("operation_permissionsの旧承認処理", "旧形式の承認の消費を記録する。手入力しない"),
     "merge_branch": ("merge_verification", "取り込むブランチを識別する"),
     "merge_ci_workflow": ("merge_verification", "マージ前に成功を求めるCIを識別する"),
-    "merge_local_verification": ("merge_verification", "マージ前に行ったローカル検証を記録する"),
+    "merge_local_verification": ("merge_verification", "作業ブランチと取り込み先のCIが使えない時の同等検証を記録する"),
     "operation_approval": ("operation_permissions", "対象操作への回答と承認状態を結び付ける。手入力しない"),
     "operation_approval_last_use": ("atk wi showで消費記録を読む", "承認を消費した実行を追跡する。手入力しない"),
     "permission_request": ("operation_permissions", "承認対象の操作を限定する。手入力しない"),

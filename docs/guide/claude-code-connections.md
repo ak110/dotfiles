@@ -26,8 +26,8 @@ provider IDの定義と認証は各端末の`config.toml`と環境変数に置�
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |
 | `subscription` | サブスクリプション（ClaudeのPro・Max、ChatGPTのプラン） | Claudeは`claude auth login`、Codexは`codex login`によるChatGPTログイン |
-| `credits` | 有限のAPIクレジット（Claudeのみ。Codexではクレジットを自動で使わない） | API接続の環境変数を保存した共有設定 |
-| `payg` | 従量課金API | Claudeは`credits`と同じ形式で接続先とキーを別に用意する。Codexは`config.toml`のprovider定義 |
+| `credits` | 有限のAPIクレジット（Claudeのみ。Codexではクレジットを自動で使わない） | 対象端末の`claude_credits_env`へ保存するAPI接続の環境変数 |
+| `payg` | 従量課金API | Claudeは`credits`と同じ形式で対象端末の`claude_payg_env`へ接続先とキーを保存する。Codexは`config.toml`のprovider定義 |
 
 Claudeの認証には[種別ごとの環境変数](#認証の用意)を用意する。
 画面を開けない場合は`atk config set <キー> <値>`で保存する。
@@ -143,9 +143,7 @@ ANTHROPIC_API_KEY=YOUR_API_KEY
 `ANTHROPIC_AUTH_TOKEN`は`ANTHROPIC_API_KEY`より優先するため、直接接続用の項目にはAPIキーだけを書く。
 変数の意味は[Claude Codeの認証仕様](https://code.claude.com/docs/en/authentication#authentication-precedence)を参照。
 
-保存先はprivate-notesの`atk-config.json`で、Gitの同期先があれば認証情報も全ホストへ同期する。
-同期先がなくても同じ共有ファイルへ保存し、端末固有の`config.json`には保存しない。
-値は保存先では平文であり、private-notesとそのGit履歴へのアクセスを制限する。
+値は端末の設定ファイルに平文で保存するため、そのファイルへのアクセスを制限する。
 画面とCLIでは、名前に`KEY`・`TOKEN`・`SECRET`・`PASSWORD`を含む変数の値を`[REDACTED]`に伏せ、URL・リージョン・モデル名はそのまま表示する。
 伏せ字を変えずに保存すると秘密値を保持し、新しい値で上書きできる。
 変数の行を消すとその変数を削除し、空欄で保存するとその項目を空にする。
@@ -154,4 +152,3 @@ ANTHROPIC_API_KEY=YOUR_API_KEY
 
 CodexのAPI接続は、`config.toml`へ接続先とAPIキーの環境変数名をproviderとして定義する。
 定義の書き方は[Codex利用ガイド](codex-guide.md#codexのサブスクとapi接続先)を参照。
-以降の設定例では、APIクレジットのproviderを`my-credits`、従量課金APIのproviderを`my-payg`という名前で定義した場合を示す。
