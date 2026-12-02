@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 import pathlib
@@ -49,7 +50,6 @@ from agent_toolkit._common import (
     delegated_session,
     runtime_environment,
     session_registry,
-    startup_documents,
     task_documents,
 )
 from agent_toolkit._common.markdown_headings import parse_headings, without_literal_blocks
@@ -692,18 +692,21 @@ def whole_contract_reference(
     whole_contract_path: str | None = None,
     launcher_session_id: str | None = None,
 ) -> str:
-    """解決済みの全体契約の参照と本文を、担当の判断が始まる前に同じ起動本文へ届ける。"""
     path = _resolve_whole_contract(whole_contract_path, launcher_session_id)
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError as error:
+        raise ActionableError(
+            f"全体作業契約の版を確認できない: {path}: {error}。委譲先は起動していない。",
+            next_action=_WHOLE_CONTRACT_REISSUE,
+        ) from error
     body = (
         f"{delegated_session.WHOLE_CONTRACT_LINE_PREFIX}{path}\n"
-        "直後の要素に全体作業契約の本文がある。同じ版を取り直さず、割当が全体の要求を満たす範囲と、維持する成果・検収に使う証拠を確かめる。"
+        f"{delegated_session.WHOLE_CONTRACT_DIGEST_PREFIX}{digest}\n"
+        "着手前にRead（他のホストではその読み取り手段）で原本を全文読み、割当の位置付け、守る成果、検収の証拠を確かめる。"
         "全体記録の更新は委譲元が所有する。"
     )
-    return (
-        auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
-        + "\n\n"
-        + startup_documents.render([path])
-    )
+    return auto_message(body, source="agents-server", kind=delegated_session.WHOLE_CONTRACT_KIND)
 
 
 def handoff_notice(path: pathlib.Path | None, root: pathlib.Path) -> str:

@@ -104,10 +104,6 @@ def delegated_compact_notice(launch: work_contract.DelegatedLaunch | None, own_c
 
 
 CLAUDE_CODE_OUTPUT_LIMIT = 10_000
-# 圧縮後に作業契約の後へ続く通知（原文の抽出先、資料の再取得案内）へ残す文字数。
-_COMPACTION_RESERVE = 1_500
-# 作業契約の通知の囲みと固定文の文字数の見込み。本文を載せるかの判定に使う。
-_CONTRACT_NOTICE_OVERHEAD = 600
 
 PROCESS_LOOP_INSTRUCTION_ENV = "AGENT_TOOLKIT_PROCESS_LOOP_INSTRUCTION"
 PROCESS_LOOP_INSTRUCTION_ELEMENT = message_format.FORWARDED_USER_INPUT_ELEMENT
@@ -256,7 +252,7 @@ def _compact_recovery_context() -> str:
     )
 
 
-def session_temp_notice(session_temp: pathlib.Path | str, *, contract: pathlib.Path | None = None) -> str:
+def session_temp_notice(session_temp: pathlib.Path | str) -> str:
     """セッションのmanaged-tempの所在と、一時ファイルの置き場所を選ぶ時点で従う行動を対にした通知本文を返す。
 
     所在だけを示す通知では、一時ファイルを作成する時点で`/tmp`が選ばれ、後始末の削除が権限判定に拒否された。
@@ -265,13 +261,8 @@ def session_temp_notice(session_temp: pathlib.Path | str, *, contract: pathlib.P
     対象プロジェクトの除外設定に一致する祖先のパスでテストを失敗させ、無関係なテストを改変したため、
     テスト・ツールの一時領域は変えないことを同じ本文で示す。
     """
-    if contract is not None and contract.parent == pathlib.Path(session_temp):
-        location = "このセッションのmanaged-tempは、次の原本の親ディレクトリである。\n"
-    else:
-        location = f"このセッションのmanaged-temp: {session_temp}\n"
-    if contract is not None:
-        location += work_contract.short_notice(contract) + "\n"
-    return location + (
+    return (
+        f"このセッションのmanaged-temp: {session_temp}\n"
         "一時ファイルは直下へ置いてください。`/tmp`は使わないでください。"
         "テスト・ツールは`TMPDIR`などの一時領域の環境変数を変えずに実行してください。"
         "委譲先のmanaged-temp・専用一時領域の通知を優先してください。"
@@ -489,23 +480,16 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 work_contract.reset_notice(session_id)
             if session_temp is not None:
                 temp_text = _subagent_temp_notice(session_temp, payload.get("agent_id"))
-                contract_context = None
-                if source == "compact" and not delegated and work_contract.exists(session_id):
-                    # 圧縮後の通知と資料の再取得案内にも上限内の余白を残す。契約の本文と案内が収まらなければ、
-                    # 一時領域の通知へ契約の所在の1行だけを加え、最終出力全体を上限へ収める。
-                    used = len(content or "") + len(_llm_notice(temp_text)) + 4
-                    budget = CLAUDE_CODE_OUTPUT_LIMIT - used - _COMPACTION_RESERVE
-                    contract_notice = work_contract.notice(
-                        session_id, budget=max(0, min(work_contract.NOTICE_BODY_LIMIT, budget - _CONTRACT_NOTICE_OVERHEAD))
-                    )
-                    if contract_notice is not None and len(contract_notice) + _CONTRACT_NOTICE_OVERHEAD <= budget:
-                        contract_context = _llm_notice(contract_notice)
-                    else:
-                        temp_text = session_temp_notice(session_temp, contract=work_contract.record_path(session_id))
                 temp_context = _llm_notice(temp_text)
                 content = f"{content}\n\n{temp_context}" if content else temp_context
-                if contract_context:
-                    content += f"\n\n{contract_context}"
+            if (
+                source == "compact"
+                and not delegated
+                and subject == MAIN_AGENT_ID
+                and (contract_notice := work_contract.notice(session_id))
+            ):
+                context = _llm_notice(contract_notice)
+                content = f"{content}\n\n{context}" if content else context
             if source == "compact":
                 recovery = _compact_recovery_context()
                 if host == "claude" and subject == MAIN_AGENT_ID:
