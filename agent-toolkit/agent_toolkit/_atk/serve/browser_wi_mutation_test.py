@@ -636,7 +636,7 @@ async def test_answered_uwi_can_be_returned_to_waiting(browser_harness: _Browser
     page = harness.page
     path = _entry_path(harness.root, "previously-answered.md")
     initial = "---\ntype: uwi\nstate: inbox\n---\n\n## 質問\n\n確認したいこと\n\n## 回答\n\n"
-    path.write_text(initial + "旧回答\n", encoding="utf-8")
+    path.write_text(initial + "<!-- ユーザーはこの行以降に回答を追記する -->\n旧回答\n", encoding="utf-8")
     await page.goto(harness.base_url + "/?filename=previously-answered.md")
     detail = page.locator("#detail-dialog")
     field = detail.locator("#answer-input")
@@ -646,6 +646,6 @@ async def test_answered_uwi_can_be_returned_to_waiting(browser_harness: _Browser
     await detail.locator("#save-answer-button").click()
     await expect(page.locator("#operation-notice-message")).to_contain_text("回答を削除しました")
     assert "旧回答" not in path.read_text(encoding="utf-8")
-    await page.get_by_text("判断待ち", exact=True).click()
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
     row = page.locator('.entry-select[data-key="previously-answered.md"]')
     await expect(row).to_have_attribute("data-unanswered-uwi", "true")

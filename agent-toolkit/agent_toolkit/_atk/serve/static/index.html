@@ -197,6 +197,7 @@
           <textarea id="user-comment-input" aria-describedby="user-comment-input-hint user-comment-input-error"></textarea>
           <p id="user-comment-input-error" class="inline-error" hidden></p>
           <div class="user-comment-actions">
+            <button id="cancel-detail-comment-button" class="button-secondary" type="button">閲覧に戻る</button>
             <button id="save-user-comment-button" class="button-primary" type="button" hidden>コメントを保存</button>
           </div>
         </section>
@@ -211,14 +212,15 @@
           <p id="waiting-progress" class="secondary-text" role="status" hidden></p>
           <div id="answer-choices" class="answer-choices" aria-label="回答候補" hidden></div>
           <div class="answer-row">
-            <label for="answer-input" class="visually-hidden">質問への回答（必須）</label>
-            <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-input-error" required></textarea>
+            <label id="answer-input-label" for="answer-input" class="visually-hidden">質問への回答（必須）</label>
+            <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-clear-hint answer-input-error" required></textarea>
             <button id="save-answer-button" class="button-primary" type="button">回答を保存</button>
           </div>
           <div class="answer-choices">
             <button id="save-next-answer-button" class="button-primary" type="button" hidden>保存して次へ</button>
             <button id="skip-answer-button" class="button-secondary" type="button" hidden>保存せず次へ</button>
           </div>
+          <p id="answer-clear-hint" class="field-hint" hidden>空にして保存すると未回答に戻ります。</p>
           <p id="answer-input-error" class="inline-error" hidden></p>
         </section>
         <details id="detail-more" class="detail-more">

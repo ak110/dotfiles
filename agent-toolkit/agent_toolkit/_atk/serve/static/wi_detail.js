@@ -194,11 +194,14 @@ export function setDetailMode(mode) {
   const held = wiState.currentEntry?.state === 'hold';
   const terminal = wiState.currentEntry && TERMINAL_STATES.has(wiState.currentEntry.state);
   byId('edit-panel').hidden = !editing;
-  byId('cancel-detail-edit-button').hidden = !editing && !commenting;
+  byId('cancel-detail-edit-button').hidden = !editing;
   // 回答できるUWIは閲覧中から回答欄を表示し、回答と他の操作を切り替えなしで行えるようにする。
   const answering = !mutating && wiState.currentEntry?.kind === 'uwi' && (Boolean(mutable) || wiState.displayMode === 'waiting');
   byId('answer-panel').hidden = !answering;
-  byId('answer-input').required = wiState.currentEntry?.answered !== true;
+  const answered = wiState.currentEntry?.answered === true;
+  byId('answer-input').required = !answered;
+  byId('answer-input-label').textContent = answered ? '質問への回答' : '質問への回答（必須）';
+  byId('answer-clear-hint').hidden = !answered;
   const waiting = wiState.displayMode === 'waiting' && answering;
   byId('save-answer-button').hidden = waiting;
   byId('save-next-answer-button').hidden = !waiting;
@@ -588,7 +591,7 @@ export function enterDecision(action) {
   byId('decision-note').focus();
 }
 
-document.getElementById('cancel-detail-edit-button')?.addEventListener('click', () => {
+function cancelDetailEdit() {
   const entry = wiState.currentEntry;
   if (!entry) return;
   const editing = !byId('edit-panel').hidden;
@@ -599,4 +602,7 @@ document.getElementById('cancel-detail-edit-button')?.addEventListener('click', 
   const origin = byId(editing ? 'edit-button' : 'user-comment-button');
   if (!editing) byId('detail-more').open = true;
   origin.focus();
-});
+}
+
+byId('cancel-detail-edit-button').addEventListener('click', cancelDetailEdit);
+byId('cancel-detail-comment-button').addEventListener('click', cancelDetailEdit);
