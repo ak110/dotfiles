@@ -25,6 +25,7 @@ from agent_toolkit._atk.wi import add, layout, submit
 from agent_toolkit._common import diagnostic_process, process_tree, recorded_process, session_registry, state_paths
 from agent_toolkit._testing import git_repository, late_descendant
 from agent_toolkit._testing.process_loop_support import set_orchestrate_environment
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
 _REQUEST: dict[str, Any] = {
     "request_id": "request-1",
@@ -44,6 +45,7 @@ if "availability-probe" in sys.argv[-1]:
     print(json.dumps({{"type": "result", "is_error": False}}))
     sys.exit(0)
 from agent_toolkit._atk.wi import add, submit
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._common import private_notes
 startup = json.loads(os.environ["AGENT_TOOLKIT_SESSION_START_INPUT"])
 path = pathlib.Path(re.search(r"独立WI受付: (.*?)。", startup["arguments"]).group(1))
@@ -61,7 +63,8 @@ assert not any(name in os.environ for name in (
 notes = private_notes.default_private_notes()
 primary = min(item["request_id"] for item in run["requests"])
 binding = json.dumps(dict([(startup["run_id"], [primary])]))
-body = "---\\nwi_submit_bindings: " + binding + "\\n---\\n# 確認\\n確定要求を確認した。"
+body = "---\\nwi_submit_bindings: " + binding
+body += "\\n---\\n# 確認\\n確定要求を確認した。\\n\\n## 判断材料\\n\\n" + UWI_DECISION_FIELDS
 saved = add.add_entries(notes, messages=[body], target_repo=run["target_repo"],
     source="agent", now=datetime.datetime.now(datetime.UTC), entry_type="uwi", question_type="yes-no")
 result = submit.Result(run_id=startup["run_id"], results=[submit.Disposition(
@@ -109,9 +112,9 @@ if not concurrent and mode in {"normal", "concurrent-once"}:
     ) for item in run["request_ids"]]))
     notes = private_notes.default_private_notes()
     if not add.has_synced_run_report(notes, run_id=run_id, scope=submit.SKILL):
-        add.add_entries(notes, messages=["---\\nrun_skill_report: true\\n---\\n\\n処置を完了した。"],
+        add.add_entries(notes, messages=["---\\nrun_skill_report: true\\n---\\n\\n# 報告: 処置を完了した。"],
             target_repo=run["target_repo"], source="run-skill", now=datetime.datetime.now(datetime.UTC),
-            entry_type="uwi", question_type="yes-no", scope=submit.SKILL)
+            entry_type="uwi", question_type="report", scope=submit.SKILL)
 (path.parent / "exit.json").write_text(json.dumps({"code": code, "concurrent": concurrent}))
 sys.exit(code)
 """
@@ -530,7 +533,12 @@ def test_finish_checks_execution_set_real_wi_and_preserves_completed_disposition
         submit.finish(result)
     filename = add.add_entries(
         notes,
-        messages=["---\nwi_submit_bindings: " + json.dumps({run_id: ["request-1"]}) + "\n---\n確認用の正式WI"],
+        messages=[
+            "---\nwi_submit_bindings: "
+            + json.dumps({run_id: ["request-1"]})
+            + "\n---\n確認用の正式WI\n\n## 判断材料\n\n"
+            + UWI_DECISION_FIELDS
+        ],
         target_repo=_REQUEST["target_repo"],
         source="agent",
         now=datetime.datetime.now(datetime.UTC),
@@ -902,7 +910,12 @@ def test_public_show_recovers_saved_wi_before_finish_and_same_report(notes, monk
     run_id = submit.show("request-1")["run"]["run_id"]
     filename = add.add_entries(
         notes,
-        messages=["---\nwi_submit_bindings: " + json.dumps({run_id: ["request-1"]}) + "\n---\n保存済みの処置"],
+        messages=[
+            "---\nwi_submit_bindings: "
+            + json.dumps({run_id: ["request-1"]})
+            + "\n---\n保存済みの処置\n\n## 判断材料\n\n"
+            + UWI_DECISION_FIELDS
+        ],
         target_repo=_REQUEST["target_repo"],
         source="agent",
         now=datetime.datetime.now(datetime.UTC),
@@ -931,7 +944,12 @@ def test_incomplete_submission_waits_for_confirmation_answer(notes, monkeypatch,
     run_id = submit.show("request-1")["run"]["run_id"]
     filename = add.add_entries(
         notes,
-        messages=["---\nwi_submit_bindings: " + json.dumps({run_id: ["request-1"]}) + "\n---\n確認が必要"],
+        messages=[
+            "---\nwi_submit_bindings: "
+            + json.dumps({run_id: ["request-1"]})
+            + "\n---\n確認が必要\n\n## 判断材料\n\n"
+            + UWI_DECISION_FIELDS
+        ],
         target_repo=_REQUEST["target_repo"],
         source="agent",
         now=datetime.datetime.now(datetime.UTC),

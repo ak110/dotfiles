@@ -23,6 +23,7 @@ from agent_toolkit._atk.wi import headings as _headings
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
+from agent_toolkit._atk.wi import uwi_body as _uwi_body
 from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
 from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
@@ -463,6 +464,10 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
         raise WebInputError(
             "UWIの質問見出しまたは回答見出しがありません",
             next_action=_BROKEN_STORED_NEXT_ACTION.format(name=path.name),
+        )
+    if not stored_body[marker_index + len(_uwi.ANSWER_MARKER) :].strip():
+        _uwi_body.require_question_grounds(
+            normalized_message_body, source=updated_data.get("source"), question_type=question_type
         )
     question_heading_end = question_heading_index + len(_uwi.QUESTION_HEADING)
     updated_body = (

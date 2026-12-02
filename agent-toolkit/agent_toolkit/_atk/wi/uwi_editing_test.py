@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import uwi as uwi_module
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_uwi_support import _body_file_args, _invoke_uwi_add, _make_uwi_add_fake
 from agent_toolkit._testing.wi_uwi_support import _clear_agent_environment as _clear_agent_environment
@@ -143,7 +144,12 @@ class TestUwiEdit:
         myrepo = tmp_path / "myrepo"
         myrepo.mkdir()
         monkeypatch.setattr(subprocess, "run", _make_uwi_add_fake(myrepo))
-        assert _invoke_uwi_add(tmp_path, str(myrepo), body="この方針を採用しますか？").code == 0
+        assert (
+            _invoke_uwi_add(
+                tmp_path, str(myrepo), body=f"この方針を採用しますか？\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+            ).code
+            == 0
+        )
         filename = f"{_FIXED_TIMESTAMP}-001.md"
         capsys.readouterr()
         with pytest.raises(SystemExit) as shown:
