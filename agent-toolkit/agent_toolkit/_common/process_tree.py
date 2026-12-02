@@ -228,10 +228,13 @@ class ProcessIdentityPins:
 
     def retain(self, process: psutil.Process) -> bool:
         with self._lock:
-            if self._closed or (key := _key(process)) is None:
+            if self._closed:
                 return False
             if sys.platform != "win32":
+                # Windows以外ではhandleを保持しない。停止する時は別途、対象の世代を確認する。  # pyfltr: allow-comment
                 return process.is_running()
+            if (key := _key(process)) is None:
+                return False
             if key not in self._retained:
                 self._retained[key] = self._handles.enter_context(_retain_windows_process(process))
             return self._retained[key]

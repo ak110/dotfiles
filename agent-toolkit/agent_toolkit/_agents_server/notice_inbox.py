@@ -27,7 +27,11 @@ def recipient_matches(
             and root_session_id == transfer.source_root
             and owner_status_file == transfer.source_writer
         )
-    sessions = status_reader.load_root(root_session_id, state_root).sessions if observed_writer is None else observed_writer
+    sessions = (
+        status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
+        if observed_writer is None
+        else observed_writer
+    )
     owner = sessions.get(session_id, {}).get("owner_status_file")
     if owner is not None:
         return owner == owner_status_file
@@ -54,7 +58,7 @@ def pending_names(
         grouped[sender].add(file.name)
     if not grouped:
         return {}
-    sessions = status_reader.load_root(root, state_root).sessions
+    sessions = status_reader.load_root(root, state_root, reconcile_registry=False).sessions
     result = {}
     for sender, names in grouped.items():
         if recipient_matches(root, sender, recipient, writer, state_root, observed_writer=sessions) is True:

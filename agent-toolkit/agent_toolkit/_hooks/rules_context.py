@@ -39,6 +39,7 @@ from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import claude_code_mode
 lazy from agent_toolkit._common import (
     host_homes,
+    plugin_roots,
     session_activity,
     session_review,
     session_review_analysis,
@@ -232,7 +233,12 @@ def compose_session_start(
                 "最後の回答は通常のテキストで書き、送った本文を繰り返さないでください。"
             )
         )
-    cli = plugin_environment.cli_instructions(plugin_resources.plugin_root())
+    toolkit_root = plugin_resources.plugin_root()
+    cli = plugin_environment.cli_instructions(toolkit_root)
+    if not delegated and startup_allowed and host in {"claude", "codex"}:
+        with contextlib.suppress(plugin_roots.PluginRootError):
+            basics_root = plugin_roots.resolve_plugin_root("agent-basics", toolkit_root, host)
+            cli = f"{cli}\n{plugin_roots.agent_basics_runtime_notice(basics_root, host)}"
     if host == "claude" and wait_schedule.background_tasks_disabled():
         cli = f"{cli}\n\n{BACKGROUND_TASKS_DISABLED_NOTICE}"
     parts.append(_llm_notice(cli))

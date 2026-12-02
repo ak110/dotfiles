@@ -765,17 +765,31 @@ export function createSettingsView({content, navigation, actions}) {
     const values = local.engine_orders[engineOrderSelect.value];
     engineOrderChanges.replaceChildren(...(values ? [engineOrderTable(values, local)] : []));
     engineOrderApply.disabled = !values || !engineOrderChanges.querySelector(".engine-order-changed");
-    if (!engineOrderBlock.querySelector("[data-model-candidates]")) {
-      const candidates = element("details", "", "settings-row");
+    let candidates = engineOrderBlock.querySelector("[data-model-candidates]");
+    if (!candidates) {
+      candidates = element("details", "", "settings-row");
       candidates.dataset.modelCandidates = "";
       const summary = element("summary");
-      summary.append(element("strong", "モデル候補の例", "settings-row-label"));
+      summary.append(element("strong", "ホストごとに取得したモデル候補", "settings-row-label"));
       candidates.append(summary);
-      const body = element("div", "", "settings-row-body");
-      for (const [engine, models] of Object.entries(local.model_candidates ?? {})) body.append(element("p", `${engine}: ${models.join(", ")}`));
-      candidates.append(body);
+      candidates.append(element("div", "", "settings-row-body"));
       engineOrderBlock.append(candidates);
     }
+    const groups = [];
+    for (const host of state.names) {
+      const snapshot = data(host);
+      if (!ready(host) || (host && !snapshot?.model_candidate_engines)) continue;
+      const models = Object.entries(snapshot?.model_candidates ?? {});
+      if (!models.length) continue;
+      const group = element("div");
+      group.append(element("strong", hostLabel(host)));
+      for (const [engine, names] of models) {
+        group.append(element("p", `${engine}: ${names.join(", ")}`));
+      }
+      groups.push(group);
+    }
+    candidates.hidden = !groups.length;
+    candidates.querySelector(".settings-row-body").replaceChildren(...groups);
   }
 
   function renderWarnings() {

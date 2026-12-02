@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._common import codex_models, process_tree
+from agent_toolkit._common import antigravity_cli, codex_models, model_catalog, next_action, process_tree, runtime_environment
 
 ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
@@ -35,6 +35,53 @@ def catalog_levels(model: str, catalog: Iterable[Mapping[str, Any]]) -> tuple[st
     raise ValueError(f"model/listにモデル{model}が無い")
 
 
+def _agy_models() -> model_catalog.Catalog:
+    environment = dict(runtime_environment.environment())
+    try:
+        executable = antigravity_cli.binary(environment)
+    except FileNotFoundError as error:
+        raise next_action.ActionableError(
+            "agyがPATHに見つからない", next_action="Antigravity CLIを導入し、`agy models`で一覧を確認する"
+        ) from error
+    result = process_tree.run_with_timeout(
+        [executable, "models"],
+        env=environment,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=20,
+    )
+    if result.returncode:
+        # CLIの診断原文には認証情報が入る場合があるため、失敗の種類だけを伝える。  # pyfltr: allow-comment
+        authentication = re.search(r"auth|log[ -]?in|sign[ -]?in|unauthorized|401|403", result.stderr, re.IGNORECASE)
+        raise next_action.ActionableError(
+            f"agy modelsが終了{result.returncode}" + ("（認証を確認できない）" if authentication else ""),
+            next_action=(
+                "Antigravityにログインし直し、`agy models`で一覧を確認する"
+                if authentication
+                else "このホストで`agy models`を実行し、表示された原因を直す"
+            ),
+        )
+    models: model_catalog.Catalog = {}
+    # agent-toolkit/agent_toolkit/_common/effort.py：Antigravity CLIのモデル指定：2026年9月18日  # pyfltr: allow-comment
+    for line in result.stdout.splitlines():
+        slug, tab, _label = line.strip().partition("\t")
+        if not tab or not slug or any(character.isspace() for character in slug):
+            continue
+        name, _, level = slug.rpartition("-")
+        if name and level in ORDER:
+            levels = models.get(name) or []
+            models[name] = [*levels, level]
+        else:
+            models.setdefault(slug, None)
+    return models
+
+
+def agy_models() -> model_catalog.Catalog:
+    return model_catalog.get("agy", _agy_models)
+
+
 def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:
     """Claudeの既知モデル、またはCLIが公開するモデル一覧から受理値を求める。"""
     if not model:
@@ -52,14 +99,12 @@ def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:
         raise ValueError(f"Claudeモデル{model}の受理段が未定義")
     if engine not in {"agy", "opencode"}:
         raise ValueError(f"engine {engine}の受理段が未定義")
-    command = ["agy", "models"] if engine == "agy" else ["opencode", "models", model.split("/", 1)[0], "--verbose"]
+    if engine == "agy":
+        return ordered(agy_models().get(model) or ())
+    command = ["opencode", "models", model.split("/", 1)[0], "--verbose"]
     result = process_tree.run_with_timeout(
         command, capture_output=True, encoding="utf-8", errors="replace", check=True, timeout=20
     )
-    if engine == "agy":
-        slugs = {line.split()[0] for line in result.stdout.splitlines() if line.strip()}
-        return ordered(value for value in ORDER if f"{model}-{value}" in slugs)
-
     decoder = json.JSONDecoder()
     for match in re.finditer(r"(?m)^\{", result.stdout):
         item, _end = decoder.raw_decode(result.stdout[match.start() :])

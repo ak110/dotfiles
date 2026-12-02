@@ -332,10 +332,11 @@ class TestConfigSet:
         assert "失敗: 未知の設定キーを指定した: execute_fix_model" in captured.err
 
     def test_write_model_candidate_warnings_identify_only_unknown_candidate(
-        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         known = "agy:gemini-4-neon/medium"
-        unknown = "claude:unknown-model/medium"
+        unknown = "agy:unknown-model/medium"
+        monkeypatch.setitem(config_module._MODEL_CATALOGS, "agy", lambda: {"gemini-4-neon": ["medium"]})
 
         assert _main(tmp_path, "config", "set", "write_model", f"{known},{unknown}") == 0
         captured = capsys.readouterr()
@@ -360,10 +361,12 @@ class TestConfigSet:
 @pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "cli", "write"])
 def test_show_keeps_unknown_values_without_repeating_set_warnings(tmp_path, monkeypatch, capsys, stage):
     key = f"{stage}_model"
-    unknown = "codex:unknown-model/ultra"
+    unknown = "codex:unknown-model/hgih"
+    monkeypatch.setitem(config_module._MODEL_CATALOGS, "codex", lambda: {"other": ["high"]})
+    monkeypatch.setitem(config_module._MODEL_CATALOGS, "agy", lambda: {"gemini-4-argon": ["medium"]})
     assert _main(tmp_path, "config", "set", key, unknown) == 0
     diagnostic = capsys.readouterr().err
-    assert "モデル名`unknown-model`" in diagnostic and "effort`ultra`" in diagnostic
+    assert "モデル名`unknown-model`" in diagnostic and "effort`hgih`" in diagnostic
     saved = _config_file(tmp_path).read_bytes()
     for arguments in [("show",), (), ("get", key)]:
         assert _main(tmp_path, "config", *arguments) == 0

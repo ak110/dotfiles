@@ -34,7 +34,7 @@ lazy from agent_toolkit._atk.wi.mutations import content as _mutation_content
 lazy from agent_toolkit._atk.wi.mutations import dependencies as _mutation_dependencies
 lazy from agent_toolkit._atk.wi.mutations import priority as _mutation_priority
 lazy from agent_toolkit._atk.wi.mutations import targets as _mutation_targets
-lazy from agent_toolkit._atk.wi.mutations import transitions as _mutation_transitions
+lazy from agent_toolkit._atk.wi.mutations import transition_cli as _transition_cli
 lazy from agent_toolkit._common import next_action as _next_action
 lazy from agent_toolkit._common import private_notes as _private_notes
 
@@ -345,13 +345,13 @@ def dispatch(
         **{key: lambda: _attachments.cmd_attachments(args, private_notes) for key in ("attach", "attachments", "detach")},
         "list": lambda: _listing.cmd_list(args, private_notes),
         "show": lambda: _show.cmd_show(args, private_notes),
-        "start-processing": lambda: _mutation_transitions.cmd_start_processing(args, private_notes, now),
-        "hold": lambda: _mutation_transitions.cmd_hold(args, private_notes, now),
-        "unhold": lambda: _mutation_transitions.cmd_unhold(args, private_notes, now),
-        "return-to-inbox": lambda: _mutation_transitions.cmd_return_to_inbox(args, private_notes, now),
-        "adopt": lambda: _mutation_transitions.cmd_adopt(args, private_notes, now),
-        "reject": lambda: _mutation_transitions.cmd_reject(args, private_notes, now),
-        "rm": lambda: _mutation_transitions.cmd_rm(args, private_notes),
+        "start-processing": lambda: _transition_cli.cmd_start_processing(args, private_notes, now),
+        "hold": lambda: _transition_cli.cmd_hold(args, private_notes, now),
+        "unhold": lambda: _transition_cli.cmd_unhold(args, private_notes, now),
+        "return-to-inbox": lambda: _transition_cli.cmd_return_to_inbox(args, private_notes, now),
+        "adopt": lambda: _transition_cli.cmd_adopt(args, private_notes, now),
+        "reject": lambda: _transition_cli.cmd_reject(args, private_notes, now),
+        "rm": lambda: _transition_cli.cmd_rm(args, private_notes),
         "edit": lambda: _mutation_content.cmd_edit(args, private_notes),
         "verify-merge": lambda: _merge_verification.cmd_verify_merge(args, private_notes),
         "record-observation": lambda: _mutation_content.cmd_record_observation(args, private_notes),

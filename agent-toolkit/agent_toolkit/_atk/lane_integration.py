@@ -128,9 +128,13 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
         if record["session_id"] != session_id or record["record_path"] != str(path):
             raise ValueError("統合するレーンの書込所有を確認できない")
         args.target_branch = args.target_branch or record["base_branch"]
-        target = (args.target_worktree or pathlib.Path(record["repo"])).resolve()
         if args.target_branch != record["base_branch"]:
             raise ValueError("統合先branchが所有登録と異なる")
+        target = (
+            args.target_worktree.resolve()
+            if args.target_worktree is not None
+            else _lane_integration_input.default_target_worktree(pathlib.Path(record["repo"]), args.target_branch)
+        )
         worktree = _lane_integration_input.assert_integration_tree(record, target, args.target_branch, target_state=False)
         change_tree = worktree
         candidate = record
@@ -162,7 +166,10 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                 "合意しない担当は終了を待ってから同じlane integrateを再実行する。"
                 "読み取りだけの補助の担当は、作業ディレクトリをレーンの作業ツリーの外にして起動し直してもよい"
             )
-        manifest = _lane_integration_input.integration_input(args, record)
+        if not re.fullmatch(r"[0-9a-fA-F]{7,64}", args.reviewed_head):
+            raise ValueError("reviewed-headは7文字以上の一意なcommit OIDで指定する")
+        reviewed = _lane_records.git(worktree, "rev-parse", "--verify", f"{args.reviewed_head}^{{commit}}")
+        manifest = _lane_integration_input.integration_input(args, record, reviewed=reviewed, target=target)
         if (
             "lane_started_at" in manifest
             and "lane_started_at" in record
@@ -173,9 +180,6 @@ def integrate(args: argparse.Namespace, session_id: str) -> dict[str, typing.Any
                 f"lane_started_atが所有登録の最初のレーン開始時刻と異なる: {record['lane_started_at']}。"
                 "担当の置換や追加統合でも最初の起点を渡す"
             )
-        if not re.fullmatch(r"[0-9a-fA-F]{7,64}", args.reviewed_head):
-            raise ValueError("reviewed-headは7文字以上の一意なcommit OIDで指定する")
-        reviewed = _lane_records.git(worktree, "rev-parse", "--verify", f"{args.reviewed_head}^{{commit}}")
         identity = {
             "reviewed_head": reviewed,
             "target": str(target),

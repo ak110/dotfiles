@@ -566,8 +566,8 @@ def test_check_alerts_help_exposes_finite_operation_without_saving(
     [
         (
             "verify-merge",
-            "CI非対象時の同等検証:",
-            ("merge_local_verification", "output_sha256", "同等検証記録SHA-256", "push後"),
+            "作業ブランチがpush CIの対象外の場合:",
+            ("手動CI", "公開工程", "merge_local_verification", "output_sha256", "同等検証記録SHA-256"),
         ),
         (
             "show",

@@ -171,6 +171,8 @@ async def test_exec_review_explicit_wi_targets_preflight(
         "old",
         "old-scope",
         "human",
+        "legacy-table",
+        "legacy-table-missing-condition",
     ],
 )
 @pytest.mark.parametrize("input_kind", ["record", "record-file", "plan"])
@@ -189,7 +191,7 @@ async def test_exec_review_condition_table_preflight(
         body += "## 実現性\n可能\n"
     elif defect == "old-scope":
         body += "## 適用範囲\n範囲\n"
-    elif defect == "human":
+    elif defect in {"human", "legacy-table", "legacy-table-missing-condition"}:
         body = body.replace("source: fix\n", "")
     elif defect.startswith("zero"):
         body = body.removesuffix("- 条件\n") + "".join(f"{number}. 条件{number}\n" for number in range(15))
@@ -216,6 +218,10 @@ async def test_exec_review_condition_table_preflight(
         content = header + supplement
     elif defect == "supplement":
         content = header + major
+    elif defect == "legacy-table":
+        content = header + supplement
+    elif defect == "legacy-table-missing-condition":
+        content = header
     elif defect == "duplicate":
         content = header + major + supplement.replace("| 1 |", "| 2 |")
     elif defect == "multiple":
@@ -258,7 +264,7 @@ async def test_exec_review_condition_table_preflight(
     document = launch_requests.resolve_task_document_path("exec-review")
     sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
     monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
-    if defect in {"valid", "zero", "old", "old-scope", "human"}:
+    if defect in {"valid", "zero", "old", "old-scope", "human", "legacy-table"}:
         response = await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
         assert response["session_id"] == "review"
         sender.assert_awaited_once()

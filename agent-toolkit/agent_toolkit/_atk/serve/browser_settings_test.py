@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import threading
 
 import playwright.async_api
@@ -275,6 +276,35 @@ async def test_settings_engine_order_shows_reordered_candidates_and_applies(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_settings_lists_only_the_host_model_catalogs(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "refresh_model_catalogs", lambda: None)
+    monkeypatch.setattr(
+        config.model_catalog, "cached", lambda engine: {"catalog-model": ["high"]} if engine == "codex" else None
+    )
+    remotes = _remotes(tmp_path, monkeypatch, ("other-host", "offline"))
+    remotes.failures["offline"] = OSError("offline")
+    local = remotes.local
+
+    def remote(host, **kwargs):
+        data, _runner = remotes.snapshot(host, **kwargs)
+        data["model_candidate_engines"] = list(local["model_candidate_engines"])
+        data["model_candidates"] = {"agy": ["other-model"]}
+        return data, lambda *_args: subprocess.CompletedProcess([], 1, b"", b"")
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote)
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("工程別モデル", exact=True).click()
+    details = page.locator("[data-model-candidates]")
+    await _open_setting(details)
+    await playwright.async_api.expect(details.locator("summary")).to_have_text("ホストごとに取得したモデル候補")
+    await playwright.async_api.expect(details.locator("p")).to_have_text(["codex: catalog-model", "agy: other-model"])
+    await playwright.async_api.expect(details.locator(".settings-row-body strong")).to_have_text(["ローカル", "other-host"])
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_settings_host_scope_and_native_deadline(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -305,6 +335,7 @@ class _FakeRemotes:
         if host in self.failures:
             raise self.failures[host]
         data = copy.deepcopy(self.local)
+        data.pop("model_candidate_engines", None)
         for key, value in self.values[host].items():
             data["settings"][key].update(saved=value, effective=value)
         data["repositories"] = copy.deepcopy(self.repositories.get(host, data.get("repositories", {})))
