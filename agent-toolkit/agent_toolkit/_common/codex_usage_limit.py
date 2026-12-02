@@ -7,6 +7,7 @@ import datetime
 import itertools
 import json
 import math
+import os
 import pathlib
 from collections.abc import Iterable, Iterator
 from typing import Any
@@ -102,29 +103,79 @@ def from_rate_limits(rate_limits: Any) -> UsageLimitState:
     return UsageLimitState(resets_at, limit_type)
 
 
-def from_rollout(path: pathlib.Path) -> UsageLimitState | None:
+@dataclasses.dataclass
+class _RolloutLimits:
     latest: UsageLimitState | None = None
     rate_limits: Any = None
-    try:
-        for record in _records(path):
-            payload = record.get("payload")
-            if record.get("type") != "event_msg" or not isinstance(payload, dict):
-                continue
-            kind = payload.get("type")
-            if kind == "token_count":
-                rate_limits = payload.get("rate_limits")
-            elif kind == "task_started":
-                latest = None
-            elif kind == "task_complete":
-                error = payload.get("error")
-                latest = (
-                    from_rate_limits(rate_limits)
-                    if isinstance(error, dict) and error.get("codex_error_info") == "usage_limit_exceeded"
-                    else None
-                )
-    except OSError:
-        return None
-    return latest
+
+    def accept(self, line: bytes) -> None:
+        try:
+            record = json.loads(line.decode("utf-8", errors="replace"))
+        except ValueError:
+            return
+        payload = record.get("payload") if isinstance(record, dict) and record.get("type") == "event_msg" else None
+        if not isinstance(payload, dict):
+            return
+        kind = payload.get("type")
+        if kind == "token_count":
+            self.rate_limits = payload.get("rate_limits")
+        elif kind == "task_started":
+            self.latest = None
+        elif kind == "task_complete":
+            error = payload.get("error")
+            self.latest = (
+                from_rate_limits(self.rate_limits)
+                if isinstance(error, dict) and error.get("codex_error_info") == "usage_limit_exceeded"
+                else None
+            )
+
+
+def _rollout_stamp(metadata: os.stat_result) -> tuple[int, int, int, int, int]:
+    return metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns
+
+
+class RolloutCursor:
+    """同じロールアウトの確定行を保持し、追記を利用上限の判定へ加える。  pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self._path: pathlib.Path | None = None
+        self._stamp: tuple[int, int, int, int, int] | None = None
+        self._offset = 0
+        self._limits = _RolloutLimits()
+        self._result: UsageLimitState | None = None
+
+    def read(self, path: pathlib.Path) -> UsageLimitState | None:
+        try:
+            if path == self._path and _rollout_stamp(path.stat()) == self._stamp:
+                return self._result
+            with path.open("rb") as stream:
+                stamp = _rollout_stamp(os.fstat(stream.fileno()))
+                previous = self._stamp
+                if path != self._path or previous is None or stamp[:2] != previous[:2] or stamp[2] <= previous[2]:
+                    offset, limits = 0, _RolloutLimits()
+                else:
+                    offset, limits = self._offset, dataclasses.replace(self._limits)
+                stream.seek(offset)
+                result = limits.latest
+                while offset < stamp[2] and (line := stream.readline(stamp[2] - offset)):
+                    if not line.endswith(b"\n"):
+                        # 改行前の完全なJSONは読めるが、その行は次回に続きがないか確かめる。  # pyfltr: allow-comment
+                        tentative = dataclasses.replace(limits)
+                        tentative.accept(line)
+                        result = tentative.latest
+                        break
+                    limits.accept(line)
+                    offset += len(line)
+                    result = limits.latest
+        except OSError:
+            self._stamp = None
+            return None
+        self._path, self._stamp, self._offset, self._limits, self._result = path, stamp, offset, limits, result
+        return result
+
+
+def from_rollout(path: pathlib.Path, *, cursor: RolloutCursor | None = None) -> UsageLimitState | None:
+    return (RolloutCursor() if cursor is None else cursor).read(path)
 
 
 def from_thread(thread_id: str | None, *, codex_home: pathlib.Path | None = None) -> UsageLimitState | None:

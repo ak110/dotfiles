@@ -421,7 +421,7 @@ def test_unreclaimed_descendants_reach_owner_from_every_stop_site(
     elif site == "codex-usage-limit":
         rollout = tmp_path / "x.jsonl"
         monkeypatch.setattr(codex_usage_limit, "find_session_rollout", lambda *_args, **_kwargs: rollout)
-        monkeypatch.setattr(codex_usage_limit, "from_rollout", lambda _path: object())
+        monkeypatch.setattr(codex_usage_limit, "from_rollout", lambda _path, **_kwargs: object())
         monkeypatch.setattr(session_record_paths, "codex_session_id", lambda _path: "codex-session")
     elif site == "claude-usage-limit":
         env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] = "limited-session"
@@ -507,6 +507,28 @@ def test_idle_claude_cli_stops_only_for_unwaited_weekly_limit(
     else:
         assert run().returncode == 0
     assert calls == ([] if policy == "always" else [connection])
+
+
+def test_orchestrator_activity_resolves_known_record_once(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "session.jsonl"
+    path.touch()
+    os.utime(path, (100, 100))
+    calls = []
+
+    def find(identifier, **_homes):
+        calls.append(identifier)
+        return session_record_paths.SessionRecord("claude", (path,))
+
+    monkeypatch.setattr(session_record_paths, "find_session_record", find)
+    activity = process_loop_cli_monitor._ActivityRecord()  # pylint: disable=protected-access
+    update = process_loop_cli_monitor._last_record_update  # pylint: disable=protected-access
+    assert update("original", {}, 90, activity) == 100
+    os.utime(path, (110, 110))
+    assert update("original", {}, 90, activity) == 110
+    assert update("original", {}, 90, activity) == 110
+    assert calls == ["original"]
+    assert update("next", {}, 90, activity) == 110
+    assert calls == ["original", "next"]
 
 
 def test_idle_claude_cli_stall_stops_while_usage_refresh_hangs(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

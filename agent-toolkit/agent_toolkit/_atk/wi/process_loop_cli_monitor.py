@@ -170,17 +170,41 @@ def _refresh_schedule() -> None:
         _process_loop_log.append("schedule_refresh_failed", error=type(error).__name__, detail=str(error))
 
 
-def _last_record_update(identifier: str | None, env: dict[str, str], started_at: float) -> float:
-    record = (
-        _record_paths.find_session_record(
-            identifier,
-            codex_home=_host_homes.codex_home(env),
-            claude_home=_host_homes.claude_config_dir(env),
+class _ActivityRecord:
+    def __init__(self) -> None:
+        self.identifier: str | None = None
+        self.paths: tuple[pathlib.Path, ...] = ()
+        self.next_lookup = 0.0
+
+
+def _last_record_update(
+    identifier: str | None,
+    env: dict[str, str],
+    started_at: float,
+    activity: _ActivityRecord,
+    force: bool = False,
+) -> float:
+    if identifier is None:
+        return started_at
+    if activity.identifier != identifier:
+        activity.identifier, activity.paths, activity.next_lookup = identifier, (), 0.0
+    now = time.monotonic()
+    if force or (not activity.paths and now >= activity.next_lookup):
+        record = _record_paths.find_session_record(
+            identifier, codex_home=_host_homes.codex_home(env), claude_home=_host_homes.claude_config_dir(env)
         )
-        if identifier is not None
-        else None
-    )
-    return max((path.stat().st_mtime for path in record.paths), default=started_at) if record else started_at
+        activity.paths = () if record is None else record.paths
+        activity.next_lookup = now + 5.0
+    updates = []
+    retained = []
+    for path in activity.paths:
+        try:
+            updates.append(path.stat().st_mtime)
+        except FileNotFoundError:
+            continue
+        retained.append(path)
+    activity.paths = tuple(retained)
+    return max(updates, default=started_at)
 
 
 def run_cli_session(
@@ -214,7 +238,11 @@ def run_cli_session(
     refresh_call: _BackgroundCall[None] | None = None
     usage_check: tuple[_BackgroundCall[_claude_usage_limit.UsageLimitState | None], float] | None = None
     rollout: pathlib.Path | None = None
+    rollout_cursor = _codex_usage_limit.RolloutCursor()
+    activity = _ActivityRecord()
     published: str | None = None
+    identity_pending = True
+    captured = None
     # 時間上限なし: 長時間の子セッションの実行そのものであり、無出力の監視と中断は呼び出し側の待機ループが扱う。
     with contextlib.ExitStack() as resources, process_tree.ProcessIdentityPins() as pins:
         stream_reader = None
@@ -307,11 +335,14 @@ def run_cli_session(
                     if target not in known:
                         known.append(target)
                 receive_identity()
-                captured = startup_identity.read(env)
-                if captured is not None and captured.get("session_id"):
-                    if captured.get("host") != orchestrator:
-                        raise ValueError("SessionStartの実行engineが起動したCLIと一致しない")
-                    env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] = captured["session_id"]
+                if identity_pending:
+                    captured = startup_identity.read(env)
+                    if captured is None:
+                        identity_pending = False
+                    elif captured.get("session_id"):
+                        if captured.get("host") != orchestrator:
+                            raise ValueError("SessionStartの実行engineが起動したCLIと一致しない")
+                        env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] = captured["session_id"]
                 if (
                     orchestrator == "codex"
                     and not streamed
@@ -355,6 +386,7 @@ def run_cli_session(
                         on_session_started(identifier)
                     if captured is not None:
                         startup_identity.acknowledge(env)
+                        identity_pending = False
                     published = identifier
                 try:
                     returncode = process.wait(timeout=1)
@@ -380,7 +412,7 @@ def run_cli_session(
                         if now_monotonic >= next_alert_check:
                             _schedule.launch_alert_checks()
                             next_alert_check = now_monotonic + _schedule.INSPECTION_INTERVAL_SECONDS
-                    updated = _last_record_update(identifier, env, started_at)
+                    updated = _last_record_update(identifier, env, started_at, activity)
                     if (
                         orchestrator == "claude"
                         and identifier is not None
@@ -394,7 +426,7 @@ def run_cli_session(
                     if identifier is not None and usage_check is not None and usage_check[0].wait(1.0):
                         (call, checked_update), usage_check = usage_check, None
                         limit = call.result()
-                        latest_update = _last_record_update(identifier, env, started_at)
+                        latest_update = _last_record_update(identifier, env, started_at, activity, limit is not None)
                         if limit is not None and latest_update == checked_update and process.poll() is None:
                             _stop_orchestrator(
                                 process,
@@ -405,7 +437,10 @@ def run_cli_session(
                             )
                             raise ClaudeUsageLimit(identifier, limit) from None
                         updated = latest_update
-                    if time.time() - updated > 9600:
+                    if (
+                        time.time() - updated > 9600
+                        and time.time() - _last_record_update(identifier, env, started_at, activity, True) > 9600
+                    ):
                         _process_loop_log.append("session_stalled", session_id=identifier or "")
                         _stop_orchestrator(
                             process,
@@ -415,7 +450,7 @@ def run_cli_session(
                             pins=pins,
                         )
                         return subprocess.CompletedProcess(argv, 1)
-                    if orchestrator == "codex" and rollout is not None and _codex_usage_limit.from_rollout(rollout) is not None:
+                    if rollout is not None and _codex_usage_limit.from_rollout(rollout, cursor=rollout_cursor) is not None:
                         _process_loop_log.append("session_usage_limit", rollout_path=str(rollout))
                         _stop_orchestrator(
                             process,

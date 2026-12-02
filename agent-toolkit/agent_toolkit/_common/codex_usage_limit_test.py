@@ -109,6 +109,47 @@ def test_rollout_skips_line_cut_inside_multibyte_character(tmp_path: pathlib.Pat
     assert codex_usage_limit.from_rollout(path) == codex_usage_limit.UsageLimitState(1200, "five_hour")
 
 
+def test_rollout_cursor_does_not_parse_unchanged_or_preceding_committed_lines(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "rollout.jsonl"
+    start = b'{"type":"event_msg","payload":{"type":"task_started"}}'
+    limited = b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}'
+    original = codex_usage_limit.json.loads
+    parsed = []
+
+    def loads(data: str) -> Any:
+        parsed.append(data)
+        return original(data)
+
+    monkeypatch.setattr(codex_usage_limit.json, "loads", loads)
+    path.write_bytes(start + b"\n" + limited[:30])
+    cursor = codex_usage_limit.RolloutCursor()
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) is None
+    assert len(parsed) == 2
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) is None
+    assert len(parsed) == 2
+
+    with path.open("ab") as output:
+        output.write(limited[30:] + b"\n")
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) == codex_usage_limit.UsageLimitState(None)
+    assert parsed[2:] == [(limited + b"\n").decode()]
+
+    with path.open("ab") as output:
+        output.write(start)
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) is None
+    assert parsed[3:] == [start.decode()]
+
+    path.write_bytes(limited + b"\n")
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) == codex_usage_limit.UsageLimitState(None)
+    replacement = tmp_path / "replacement.jsonl"
+    replacement.write_bytes(start + b"\n" + start + b"\n")
+    replacement.replace(path)
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) is None
+    path.unlink()
+    assert codex_usage_limit.from_rollout(path, cursor=cursor) is None
+
+
 def _write_rollout(path: pathlib.Path, events: list[dict[str, Any]], *, mtime: float | None = None) -> pathlib.Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(json.dumps(event) for event in events) + "\n", encoding="utf-8")
