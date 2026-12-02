@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import pathlib
 
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 from agent_toolkit._common.json_lines import split_lines
-from agent_toolkit._common.output_policy import REVIEW_RECEIPT_STATE, current_document_read
+from agent_toolkit._common.output_policy import REVIEW_RECEIPT_STATE
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_segments import extract_execution_segments
 from agent_toolkit._common.shell_tokens import is_agents_wait_command, is_atk_command
@@ -93,14 +92,9 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
         required, presented = _wait_delivery(response_text(response))
     elif is_mcp_delivery(tool_name):
         presented = _mcp_delivery(response)
-    read: dict[str, list[str] | str] = {}
+    read = {path.name: True for path in full_reads(tool_name, tool_input, response, cwd, _review_document)}
     if tool_name == "Skill" and tool_input.get("skill") in ("agent-basics:review-standards", "review-standards"):
-        read["SKILL.md"] = "activated"
-    for path in full_reads(tool_name, tool_input, response, cwd, _review_document):
-        try:
-            read[path.name] = [str(path), hashlib.sha256(path.read_bytes()).hexdigest()]
-        except OSError:
-            continue
+        read["SKILL.md"] = True
     if not required and not read and not presented:
         return []
     actor = resolve_hook_agent_id(payload)
@@ -128,9 +122,7 @@ def _receipt(payload: dict, session_id: str) -> dict:
 
 def _missing(prior: dict) -> list[str]:
     seen = prior.get("read", {})
-    return [
-        name for name in prior.get("required", []) if name in _GUIDANCE and not current_document_read(seen.get(_GUIDANCE[name]))
-    ]
+    return [name for name in prior.get("required", []) if name in _GUIDANCE and seen.get(_GUIDANCE[name]) is not True]
 
 
 def missing_before_response(payload: dict, session_id: str, tool_input: dict) -> list[str]:

@@ -1,7 +1,6 @@
 # pylint: disable=protected-access
 """posttooluseの契約テスト。"""
 
-import hashlib
 import json
 import pathlib
 
@@ -11,6 +10,7 @@ from agent_toolkit._agents_server import agents_wait, result_projection, shared_
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.session_state import update_state
+from agent_toolkit._hooks.review_receipt import forget_reads
 from agent_toolkit._testing.posttooluse_support import _isolate_conversation, _load_posttooluse_module, _write_root_status
 
 _POSTTOOLUSE_MODULE = _load_posttooluse_module()
@@ -244,9 +244,6 @@ def test_start_registers_wait_target_for_delegated_caller(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.parametrize("via", ["terminal", "jsonl", "mcp"])
 def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(tmp_path, via) -> None:
-    document = tmp_path / "reviewee.md"
-    document.write_text("既読の本文", encoding="utf-8")
-    digest = hashlib.sha256(document.read_bytes()).hexdigest()
     recipient = "6e52e871-44ac-4011-a502-97e16b3a7b0b"
     item = {"status": "completed", "agent_message": "指摘1件", "next_action": "個別のエラーを確かめてください。"}
     first = result_projection.with_result_next_action(item, "example-review")
@@ -256,9 +253,7 @@ def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(t
         recipient,
         lambda state: {
             **state,
-            "exec_review_receipt_sources": {
-                "main": {"read": {"SKILL.md": "activated", "reviewee.md": [str(document), digest]}}
-            },
+            "exec_review_receipt_sources": {"main": {"read": {"SKILL.md": True, "reviewee.md": True}}},
         },
     )
     assert result_projection.concise_review_receipt(first, recipient) == first
@@ -292,5 +287,5 @@ def test_receipt_shortens_only_guidance_already_read_and_received_by_recipient(t
     assert result_projection.concise_review_receipt(first, None) == first
     changed = result_projection.with_result_next_action(item, "reader-fit-review")
     assert result_projection.concise_review_receipt(changed, recipient) == changed
-    document.write_text("新しい版", encoding="utf-8")
+    forget_reads(recipient, "main", retain_requirements=True)
     assert result_projection.concise_review_receipt(first, recipient) == first
