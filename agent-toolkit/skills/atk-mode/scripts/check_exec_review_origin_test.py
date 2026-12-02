@@ -6,6 +6,44 @@ import pytest
 from agent_toolkit._atk import run_script
 
 
+def test_emit_review_template_uses_contract_order_and_does_not_pass_as_evidence(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    original = tmp_path / "20261201-160001-001.md"
+    original.write_text(
+        "## 反映内容と反映先\n\n- 公開操作を追加する。\n\n## 完成条件\n\n1. 操作の結果を返す。\n",
+        encoding="utf-8",
+    )
+    contract = tmp_path / "contract.md"
+    contract.write_text(
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        f"| {original.name} | 1 | 補足条件 | 操作の結果を返す。 | 完成条件1 |\n"
+        f"| {original.name} | 反映1 | 主要完成状態 | 公開操作を追加する。 | 反映内容1 |\n",
+        encoding="utf-8",
+    )
+
+    def run(*args: str) -> int:
+        return run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=list(args)))
+
+    template = ["--emit-template", "--review-contract", str(contract), str(original)]
+    assert run(*template) == 0
+    rows = capsys.readouterr().out
+    assert rows.splitlines() == [f"{original.name} 完成条件{number}: 未達 — 根拠: 未記入" for number in ("1", "反映1")]
+    report = tmp_path / "report.md"
+    head = "a" * 40
+    report.write_text(f"レビューHEAD: {head}\n{rows}", encoding="utf-8")
+    verify = [str(report), str(original), "--review-head", head, "--review-contract", str(contract)]
+    assert run(*verify) == 1
+    assert "完成条件1: 未達" in capsys.readouterr().err
+    report.write_text(f"レビューHEAD: {head}\n" + rows.replace("未達 — 根拠: 未記入", "達成 — 根拠: 操作で結果を得た"))
+    assert run(*verify) == 0
+    capsys.readouterr()
+    contract.write_text("条件表がない。\n", encoding="utf-8")
+    assert run(*template) == 1
+    assert "完成条件の雛形を出せない" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("case", "diagnosis"),
     [
