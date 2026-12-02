@@ -8,10 +8,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import enum
 import hashlib
 import os
 import sys
+from collections.abc import Callable, Generator
 
 from agent_toolkit._common import delegated_session, message_format, session_state
 from agent_toolkit._common import next_action as _next_action
@@ -171,12 +174,29 @@ def report_failure(message: str, *, next_action: str) -> None:
     print(_next_action.with_next_action(f"{FAILURE_PREFIX}{message}", next_action), file=sys.stderr)
 
 
+_stderr_warning_record: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar(
+    "_stderr_warning_record", default=None
+)
+
+
+@contextlib.contextmanager
+def recording_stderr_warnings(record: Callable[[str], None]) -> Generator[None]:
+    """現在の操作が標準エラーへ出す警告を、画面表示と別に記録する。  pyfltr: allow-comment"""
+    token = _stderr_warning_record.set(record)
+    try:
+        yield
+    finally:
+        _stderr_warning_record.reset(token)
+
+
 def report_warning(message: str, *, next_action: str, to_stderr: bool = True, source: str | None = None) -> None:
     """警告行と次に行う操作の行を書く。出力先はその警告を発生させた処理の現在の出力先を呼び出し側が指定する。
 
     警告の出力条件は`agent-basics:writing-standards/references/writing.md`「構成・構造」に従う。
     """
     text = _next_action.with_next_action(f"{WARNING_PREFIX}{message}", next_action)
+    if to_stderr and (record := _stderr_warning_record.get()) is not None:
+        record(text + "\n")
     print(
         message_format.auto_message(text, source=source, kind="warn") if source else text,
         file=sys.stderr if to_stderr else sys.stdout,
