@@ -16,7 +16,9 @@ from pytools._internal import repository_references
 from pytools._internal.common import format_cli_error
 from scripts.verification_scan_rules import required_scan_tests
 from scripts.verification_script_uses import (
+    SharedBehavior,
     removed_import_users,
+    required_behavior_tests,
     required_override_checks,
     required_read_tests,
     required_script_tests,
@@ -31,6 +33,22 @@ _HOOK_BUDGET_TEST = "agent-toolkit/agent_toolkit/hook_budget_test.py"
 _ROLE_DOCUMENT_TEST = "agent-toolkit/task_documents_invariant_test.py"
 _TOOLKIT = "agent-toolkit/agent_toolkit/"
 _SERVER = _TOOLKIT + "_agents_server/"
+_SERVE = _TOOLKIT + "_atk/serve/"
+_SHARED_BEHAVIORS = (
+    SharedBehavior(
+        "serve-remote-lifecycle",
+        "agent_toolkit._atk.serve.app.create_app",
+        (
+            (_SERVE + "app.py", "create_app"),
+            (_SERVE + "runtime.py", "register_lifecycle"),
+            (_SERVE + "remote.py", "run_remote_helper"),
+            (_SERVE + "remote.py", "start_resident_helper"),
+            *((_SERVE + "ssh_transport.py", name) for name in ("install", "control_path", "close", "client_options")),
+        ),
+        context_keywords=frozenset({"plans_context", "sessions_context"}),
+        context_method="test_app",
+    ),
+)
 _CODEX_LAUNCH_TESTS = tuple(_SERVER + name for name in ("codex_interrupt_test.py", "codex_resume_test.py"))
 _CODEX_LAUNCH_SOURCES = frozenset(
     _SERVER + name for name in ("launch_requests.py", "manager.py", "manager_start.py", "codex_start.py")
@@ -104,6 +122,7 @@ def _scoped_contracts(root: pathlib.Path, base: str, changes: Mapping[str, str],
     sources = (name for name in changes if not _is_test(pathlib.PurePosixPath(name)))
     rows = required_read_tests(root, tests, changes) + required_scan_tests(changes)
     rows += required_script_tests(root, tests, sources, base=base)
+    rows += required_behavior_tests(root, tests, set(changes), base=base, behaviors=_SHARED_BEHAVIORS)
     return CrossScope(
         [row for row in rows if (root / row["test"]).is_file()],
         required_override_checks(root, python, changes, base=base),

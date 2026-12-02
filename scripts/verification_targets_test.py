@@ -12,8 +12,47 @@ from agent_toolkit._testing.lane_support import _create, _invoke
 from pyfltr_precommit import main as precommit_main
 from verification_targets import consumer_tests, required_tests, uncovered_tests
 
+from scripts.verification_script_uses import SharedBehavior
+
 _PLUGIN = "agent-" + "toolkit"
 _MISSING_REFERENCE = f"{_PLUGIN}/agent_toolkit/_atk/wi.py"
+
+
+@pytest.mark.parametrize("implementation", ["provider.py", "registration.py", "unrelated.py"])
+def test_shared_behavior_selects_only_tests_that_use_its_entry(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, implementation: str
+) -> None:
+    behavior = SharedBehavior(
+        "cache-refresh", "pkg.entry.refresh", (("pkg/provider.py", "read"), ("pkg/registration.py", "start"))
+    )
+    monkeypatch.setattr(verification_targets, "_SHARED_BEHAVIORS", (behavior,))
+    source = {
+        "provider.py": "def read():\n    return 1\n",
+        "registration.py": "from .provider import read\ndef start():\n    return read() + 1\n",
+        "unrelated.py": "def read():\n    return 1\n",
+    }
+    root = init_repository(
+        tmp_path / "repo",
+        files={
+            **{f"pkg/{name}": value for name, value in source.items()},
+            "pkg/entry.py": "from .registration import start\ndef refresh():\n    return start()\n",
+            "pkg/cache_test.py": "from .entry import refresh as run\ndef test_refresh():\n    assert run() == 2\n",
+            "pkg/mention_test.py": 'def test_text():\n    assert "pkg.entry.refresh()"\n',
+            "pkg/import_only_test.py": "from .entry import refresh\ndef test_unused():\n    assert refresh\n",
+            "pkg/shadow_test.py": "from .entry import refresh\ndef test_other(refresh):\n    refresh()\n",
+        },
+        commit_message="基点",
+    )
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    path = f"pkg/{implementation}"
+    (root / path).write_text(source[implementation].replace("1", "2"), encoding="utf-8")
+    expected = (
+        [{"test": "pkg/cache_test.py", "reason": "shared-behavior:cache-refresh"}] if implementation != "unrelated.py" else []
+    )
+    snapshot = consumer_tests(root, [path], base=base)
+    assert [item for item in snapshot["cross_contracts"] if item["reason"].startswith("shared-behavior:")] == expected
+    scope, _ = verification_targets.integration_scope(root, base)
+    assert [item for item in scope.tests if item["reason"].startswith("shared-behavior:")] == expected
 
 
 def test_integration_compares_changed_wait_reader_with_unchanged_peer(tmp_path: pathlib.Path) -> None:
