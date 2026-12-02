@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import io
 import itertools
 import json
 import math
+import os
 import pathlib
 from collections.abc import Iterable, Iterator
 from typing import Any
@@ -19,6 +21,8 @@ _MTIME_SLACK_SECONDS = 60.0
 
 記録内の時刻と更新時刻のずれ（更新時刻の粒度、ネットワークファイルシステムの時計）を吸収する。
 """
+
+_TAIL_BYTES = 64 * 1024
 
 
 @dataclasses.dataclass(frozen=True)
@@ -55,15 +59,18 @@ def thread_id_from_stream_lines(lines: Iterable[str]) -> str | None:
 
 
 def _records(path: pathlib.Path) -> Iterator[dict[str, Any]]:
-
     with path.open(encoding="utf-8", errors="replace") as stream:
-        for line in stream:
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(record, dict):
-                yield record
+        yield from _decode_records(stream)
+
+
+def _decode_records(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            yield record
 
 
 def used_percent(window: dict[str, Any]) -> float | None:
@@ -103,28 +110,52 @@ def from_rate_limits(rate_limits: Any) -> UsageLimitState:
 
 
 def from_rollout(path: pathlib.Path) -> UsageLimitState | None:
-    latest: UsageLimitState | None = None
-    rate_limits: Any = None
     try:
-        for record in _records(path):
-            payload = record.get("payload")
-            if record.get("type") != "event_msg" or not isinstance(payload, dict):
-                continue
-            kind = payload.get("type")
-            if kind == "token_count":
-                rate_limits = payload.get("rate_limits")
-            elif kind == "task_started":
-                latest = None
-            elif kind == "task_complete":
-                error = payload.get("error")
-                latest = (
-                    from_rate_limits(rate_limits)
-                    if isinstance(error, dict) and error.get("codex_error_info") == "usage_limit_exceeded"
-                    else None
-                )
+        with path.open("rb") as stream:
+            before = os.fstat(stream.fileno())
+            offset = max(0, before.st_size - _TAIL_BYTES)
+            stream.seek(offset)
+            tail = stream.read(_TAIL_BYTES)
+        if len(tail) == before.st_size - offset and _version(before) == _version(path.stat()):
+            if offset:
+                _, _, tail = tail.partition(b"\n")
+            with io.StringIO(tail.decode("utf-8", errors="replace"), newline=None) as lines:
+                known, latest = _limit_state(_decode_records(lines), complete=offset == 0)
+            if known:
+                return latest
+    except OSError:
+        pass
+    try:
+        return _limit_state(_records(path), complete=True)[1]
     except OSError:
         return None
-    return latest
+
+
+def _version(stat: os.stat_result) -> tuple[int, int, int, int, int]:
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _limit_state(records: Iterable[dict[str, Any]], *, complete: bool) -> tuple[bool, UsageLimitState | None]:
+    outcome_known = limits_known = complete
+    latest: UsageLimitState | None = None
+    rate_limits: Any = None
+    for record in records:
+        payload = record.get("payload")
+        if record.get("type") != "event_msg" or not isinstance(payload, dict):
+            continue
+        kind = payload.get("type")
+        if kind == "token_count":
+            rate_limits = payload.get("rate_limits")
+            limits_known = True
+        elif kind == "task_started":
+            latest = None
+            outcome_known = True
+        elif kind == "task_complete":
+            error = payload.get("error")
+            limited = isinstance(error, dict) and error.get("codex_error_info") == "usage_limit_exceeded"
+            outcome_known = not limited or limits_known
+            latest = from_rate_limits(rate_limits) if limited and limits_known else None
+    return outcome_known, latest
 
 
 def from_thread(thread_id: str | None, *, codex_home: pathlib.Path | None = None) -> UsageLimitState | None:

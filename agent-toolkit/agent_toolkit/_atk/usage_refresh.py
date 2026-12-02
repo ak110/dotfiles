@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Awaitable, Callable, Generator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from agent_toolkit._atk import claude_connection, config
@@ -21,16 +21,25 @@ from agent_toolkit._common import (
     claude_usage_limit,
     codex_models,
     codex_weekly,
+    host_homes,
     json_lines,
     process_tree,
     usage_observation,
     usage_settings,
 )
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.file_lock import acquire_lock, release_lock
+from agent_toolkit._common.file_lock import acquire_lock, acquire_with_deadline, release_lock
 
 _ACTIVE: dict[str, tuple[str, str]] = {}
 _SECONDS: dict[str, float] = {}
+_CLAUDE_PROXY_ENV = ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY")
+_CLAUDE_TRANSPORT_ENV = ("CLAUDE_CODE_CERT_STORE", "NODE_TLS_REJECT_UNAUTHORIZED")
+_CLAUDE_PRIVATE_TRANSPORT_ENV = (
+    "NODE_EXTRA_CA_CERTS",
+    "CLAUDE_CODE_CLIENT_CERT",
+    "CLAUDE_CODE_CLIENT_KEY",
+    "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+)
 
 
 @dataclass
@@ -44,6 +53,8 @@ class _ActivityClock:
 _CLOCK = _ActivityClock()
 _LOG = logging.getLogger("agent-toolkit.usage")
 DISPLAY_REFRESH_INTERVAL_SEC = 300
+_CLAUDE_MAX_SHARED_AGE_SECONDS = 30
+_CLAUDE_USAGE_TIMEOUT_SECONDS = 30
 
 
 def enabled(*, force: bool = False) -> bool:
@@ -452,9 +463,96 @@ def claude_account_matches(selected: claude_connection.Connection, environment: 
 def refresh_claude(
     selected: claude_connection.Connection,
     environment: Mapping[str, str] | None,
+    *,
+    force: bool = False,
 ) -> list[usage_observation.QuotaWindow]:
-    identity, contract, settings, command_environment = _claude_identity(selected, environment)
+    requested_at = time.time()
+    identity, contract, settings, environment = _claude_identity(selected, environment)
     usage_settings.record_metadata("claude", {"account": identity, "contract": contract})
+    proxy = [environment.get(name, "") for name in _CLAUDE_PROXY_ENV]
+    if (
+        selected.kind not in {"inherit", "subscription"}
+        or contract.startswith("unknown:")
+        or any(
+            environment.get(name)
+            for name in claude_settings.AUTH_ENV | {"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"}
+        )
+        or any("@" in value for value in proxy)
+        or any(environment.get(name) for name in _CLAUDE_PRIVATE_TRANSPORT_ENV)
+    ):
+        return _request_claude_usage(settings, environment, identity, contract)
+    context = [
+        identity,
+        contract,
+        str(host_homes.claude_config_dir(environment)),
+        environment.get("HOME"),
+        environment.get("USERPROFILE"),
+        shutil.which("claude", path=environment.get("PATH")),
+        settings,
+        proxy,
+        [environment.get(name) for name in _CLAUDE_TRANSPORT_ENV],
+    ]
+    key = "claude-refresh:" + hashlib.sha256(json.dumps(context).encode()).hexdigest()
+    return _share_claude_usage(
+        key,
+        identity,
+        contract,
+        requested_at if force else None,
+        lambda: _request_claude_usage(settings, environment, identity, contract),
+    )
+
+
+def _share_claude_usage(
+    key: str,
+    identity: str,
+    contract: str,
+    requested_at: float | None,
+    request: Callable[[], list[usage_observation.QuotaWindow]],
+) -> list[usage_observation.QuotaWindow]:
+    path = usage_settings.settings_path().with_suffix(".claude-refresh.lock")
+    with contextlib.ExitStack() as resources:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lock = resources.enter_context(path.open("a+b"))
+            acquire_with_deadline(
+                lambda: acquire_lock(lock, blocking=False),
+                timeout=_CLAUDE_USAGE_TIMEOUT_SECONDS,
+                poll_interval=0.1,
+                target=str(path),
+            )
+        except OSError:
+            return request()
+        resources.callback(release_lock, lock)
+        now = time.time()
+        cached = _shared_claude_windows(key, identity, contract, now)
+        if cached and (requested_at is None or all(window.observed_at > requested_at for window in cached)):
+            return cached
+        windows = request()
+        if windows:
+            usage_settings.record_metadata(key, {"windows": [asdict(window) for window in windows]})
+        return windows
+
+
+def _shared_claude_windows(key: str, identity: str, contract: str, now: float) -> list[usage_observation.QuotaWindow]:
+    try:
+        windows = [usage_observation.QuotaWindow(**row) for row in usage_settings.read_metadata(key).get("windows", ())]
+        if all(
+            window.engine == "claude"
+            and window.account == identity
+            and window.contract == contract
+            and now - _CLAUDE_MAX_SHARED_AGE_SECONDS <= window.observed_at <= now
+            and (window.resets_at is None or window.resets_at > now)
+            for window in windows
+        ):
+            return windows
+    except OSError, TypeError, ValueError:
+        pass
+    return []
+
+
+def _request_claude_usage(
+    settings: str, environment: Mapping[str, str], identity: str, contract: str
+) -> list[usage_observation.QuotaWindow]:
     result = process_tree.run_with_timeout(
         [
             "claude",
@@ -472,12 +570,12 @@ def refresh_claude(
             "--",
             "/usage",
         ],
-        env=command_environment,
+        env=environment,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=30,
+        timeout=_CLAUDE_USAGE_TIMEOUT_SECONDS,
         check=False,
     )
     if result.returncode != 0:
@@ -496,7 +594,7 @@ def refresh_claude(
     return windows
 
 
-def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None) -> list[str]:
+def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None, force: bool = False) -> list[str]:
     """turnを起動しない読取だけを行い、片側の失敗でも取得できた側を保持する。"""
     errors = []
     try:
@@ -509,7 +607,7 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
             for item in claude_connection.candidates("delegate", env=environment).connections
             if item.kind in {"subscription", "inherit"}
         )
-        refresh_claude(selected, environment)
+        refresh_claude(selected, environment, force=force)
     except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
         errors.append(f"Claude: {type(error).__name__}: {error}")
     if not quiet:
@@ -607,7 +705,7 @@ def _refresh_locked(
                 )
             ):
                 return state
-            errors = refresh(quiet=True, environment=environment)
+            errors = refresh(quiet=True, environment=environment, force=force)
             with path.with_suffix(".lock").open("a+", encoding="utf-8") as settings_lock:
                 acquire_lock(settings_lock)
                 try:

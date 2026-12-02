@@ -37,6 +37,11 @@ def _database(root: pathlib.Path | None) -> pathlib.Path:
     return (state_paths.state_dir() if root is None else root) / "agents-server" / "sessions" / "delegation-owners.sqlite3"
 
 
+def change_paths(root: pathlib.Path | None) -> set[pathlib.Path]:
+    path = _database(root)
+    return {path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-journal")}
+
+
 @contextlib.contextmanager
 def _connect(root: pathlib.Path | None, *, write: bool = False) -> Generator[sqlite3.Connection | None]:
     path = _database(root)
