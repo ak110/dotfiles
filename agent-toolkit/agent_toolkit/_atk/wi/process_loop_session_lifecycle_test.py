@@ -290,11 +290,12 @@ def test_codex_usage_limit_child_continues_next_iteration(
         "RESUME": "1" if resume else "0",
         "COMPLETED": str(marker),
     }
-    from_rollout = process_loop_cli_monitor._codex_usage_limit.from_rollout  # pylint: disable=protected-access
+    rollout_monitor = process_loop_cli_monitor._codex_usage_limit.RolloutMonitor  # pylint: disable=protected-access
+    check = rollout_monitor.check
     release = marker.with_name(marker.name + ".release")
 
     def observed_rollout(*args: Any, **kwargs: Any) -> Any:
-        result = from_rollout(*args, **kwargs)
+        result = check(*args, **kwargs)
         if new_turn:
             assert result is None
             release.touch()
@@ -310,7 +311,7 @@ def test_codex_usage_limit_child_continues_next_iteration(
                 timeout = 0.05
             return super().wait(timeout=timeout)
 
-    monkeypatch.setattr(process_loop_cli_monitor._codex_usage_limit, "from_rollout", observed_rollout)  # pylint: disable=protected-access
+    monkeypatch.setattr(rollout_monitor, "check", observed_rollout)
     monkeypatch.setattr(subprocess, "Popen", ReadyPopen)
     finished: list[bool] = []
     started = time.monotonic()
@@ -426,8 +427,11 @@ def test_unreclaimed_descendants_reach_owner_from_every_stop_site(
         monkeypatch.setattr(_pl_session.time, "time", lambda: next(clock, started + 9601))
     elif site == "codex-usage-limit":
         rollout = tmp_path / "x.jsonl"
+        rollout.write_text(
+            '{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n',
+            encoding="utf-8",
+        )
         monkeypatch.setattr(codex_usage_limit, "find_session_rollout", lambda *_args, **_kwargs: rollout)
-        monkeypatch.setattr(codex_usage_limit, "from_rollout", lambda _path: object())
         monkeypatch.setattr(session_record_paths, "codex_session_id", lambda _path: "codex-session")
     elif site == "claude-usage-limit":
         env[_pl_env.PROCESS_LOOP_SESSION_ID_ENV] = "limited-session"

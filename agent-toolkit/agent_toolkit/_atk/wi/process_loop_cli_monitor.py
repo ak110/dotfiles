@@ -257,6 +257,7 @@ def run_cli_session(
     refresh_call: _BackgroundCall[None] | None = None
     usage_check: tuple[_BackgroundCall[_claude_usage_limit.UsageLimitState | None], float] | None = None
     rollout: pathlib.Path | None = None
+    rollout_monitor = _codex_usage_limit.RolloutMonitor()
     activity = _ActivityRecord()
     published: str | None = None
     identity_pending = True
@@ -491,7 +492,7 @@ def run_cli_session(
                             pins=pins,
                         )
                         return subprocess.CompletedProcess(argv, 1)
-                    if orchestrator == "codex" and rollout is not None and _codex_usage_limit.from_rollout(rollout) is not None:
+                    if rollout is not None and rollout_monitor.check(rollout) is not None:
                         _process_loop_log.append("session_usage_limit", rollout_path=str(rollout))
                         _stop_orchestrator(
                             process,

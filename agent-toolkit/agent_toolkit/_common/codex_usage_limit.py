@@ -10,6 +10,7 @@ import json
 import math
 import os
 import pathlib
+import time
 from collections.abc import Iterable, Iterator
 from typing import Any
 
@@ -23,6 +24,7 @@ _MTIME_SLACK_SECONDS = 60.0
 """
 
 _TAIL_BYTES = 64 * 1024
+type _Version = tuple[int, int, int, int, int]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -111,6 +113,34 @@ def from_rate_limits(rate_limits: Any) -> UsageLimitState:
 
 def from_rollout(path: pathlib.Path) -> UsageLimitState | None:
     try:
+        return _read_rollout(path)
+    except OSError:
+        return None
+
+
+class RolloutMonitor:
+    def __init__(self) -> None:
+        self._clear: tuple[pathlib.Path, _Version] | None = None
+
+    def check(self, path: pathlib.Path) -> UsageLimitState | None:
+        try:
+            version = _version(path.stat())
+            # pyfltr: allow-comment 秒単位の時刻の場合、直近に同じサイズで書き換えても時刻が一致し得る。
+            fresh_coarse_stamp = any(ns % 1_000_000_000 == 0 and ns >= time.time_ns() - 2_000_000_000 for ns in version[-2:])
+            if not fresh_coarse_stamp and self._clear == (path, version):
+                return None
+            self._clear = None
+            result = _read_rollout(path)
+            if result is None and not fresh_coarse_stamp and _version(path.stat()) == version:
+                self._clear = (path, version)
+            return result
+        except OSError:
+            self._clear = None
+            return None
+
+
+def _read_rollout(path: pathlib.Path) -> UsageLimitState | None:
+    try:
         with path.open("rb") as stream:
             before = os.fstat(stream.fileno())
             offset = max(0, before.st_size - _TAIL_BYTES)
@@ -125,13 +155,10 @@ def from_rollout(path: pathlib.Path) -> UsageLimitState | None:
                 return latest
     except OSError:
         pass
-    try:
-        return _limit_state(_records(path), complete=True)[1]
-    except OSError:
-        return None
+    return _limit_state(_records(path), complete=True)[1]
 
 
-def _version(stat: os.stat_result) -> tuple[int, int, int, int, int]:
+def _version(stat: os.stat_result) -> _Version:
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 

@@ -4,6 +4,8 @@ import datetime
 import json
 import os
 import pathlib
+from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -153,6 +155,51 @@ def test_rollout_recovers_limits_before_recent_part(tmp_path: pathlib.Path) -> N
         + b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
     )
     assert codex_usage_limit.from_rollout(path) == codex_usage_limit.UsageLimitState(1200, "seven_day")
+
+
+def test_rollout_monitor_rereads_only_when_the_record_changes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "rollout.jsonl"
+    path.write_bytes(b'{"type":"ignored"}\n' * 4000)
+    read = codex_usage_limit._records  # pylint: disable=protected-access
+    scanned: list[pathlib.Path] = []
+
+    def count_read(path: pathlib.Path) -> Iterator[dict[str, Any]]:
+        scanned.append(path)
+        return read(path)
+
+    def now_ns() -> int:
+        return path.stat().st_ctime_ns + 3_000_000_000
+
+    monkeypatch.setattr(codex_usage_limit, "_records", count_read)
+    monkeypatch.setattr(codex_usage_limit, "time", SimpleNamespace(time_ns=now_ns))
+    monitor = codex_usage_limit.RolloutMonitor()
+    for _ in range(4):
+        assert monitor.check(path) is None
+    assert scanned == [path]
+    with path.open("ab") as stream:
+        stream.write(
+            b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
+        )
+    assert monitor.check(path) == codex_usage_limit.UsageLimitState(None)
+    assert scanned == [path, path]
+
+
+def test_rollout_monitor_does_not_reuse_recent_second_precision_stamp(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "rollout.jsonl"
+    limited = b'{"type":"event_msg","payload":{"type":"task_complete","error":{"codex_error_info":"usage_limit_exceeded"}}}\n'
+    path.write_bytes(b" " * (len(limited) - 1) + b"\n")
+    stat = path.stat()
+    second = 1_000_000_000
+    clock = stat.st_ctime_ns // second * second
+    stamp = (stat.st_dev, stat.st_ino, stat.st_size, clock, clock)
+    monkeypatch.setattr(codex_usage_limit, "_version", lambda _stat: stamp)
+    monkeypatch.setattr(codex_usage_limit, "time", SimpleNamespace(time_ns=lambda: clock))
+    monitor = codex_usage_limit.RolloutMonitor()
+    assert monitor.check(path) is None
+    path.write_bytes(limited)
+    assert monitor.check(path) == codex_usage_limit.UsageLimitState(None)
 
 
 def _write_rollout(path: pathlib.Path, events: list[dict[str, Any]], *, mtime: float | None = None) -> pathlib.Path:
