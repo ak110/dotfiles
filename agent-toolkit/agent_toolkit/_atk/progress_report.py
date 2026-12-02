@@ -95,7 +95,7 @@ def send_report(session_id: str, body: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="端末に設定した操作でWI処理の進捗報告を送る。")
     parser.add_argument("--session-id", required=True, help="進行中のWI処理を担うメインのセッションID")
-    parser.add_argument("--body-file", required=True, type=pathlib.Path, help="送信するUTF-8のMarkdown本文")
+    parser.add_argument("--body-file", required=True, type=pathlib.Path, metavar="PATH", help="送信するUTF-8のMarkdown本文")
     args = parser.parse_args(argv)
     try:
         return send_report(args.session_id, args.body_file.read_text(encoding="utf-8"))
