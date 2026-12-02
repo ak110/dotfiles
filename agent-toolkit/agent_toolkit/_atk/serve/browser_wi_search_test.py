@@ -590,7 +590,7 @@ async def test_work_item_important_toggle_badge_and_filter(
     await page.get_by_label("状態", exact=True).select_option("all")
     await page.get_by_label("重要", exact=True).select_option("yes")
     row = page.locator(f'.entry-select[data-key="{filename}"]')
-    await playwright.async_api.expect(row.locator(".important-badge")).to_have_text("重要")
+    await playwright.async_api.expect(row.locator("..").locator("..").locator(".important-badge")).to_have_text("重要")
     await playwright.async_api.expect(row).to_have_attribute("aria-label", re.compile("、重要、"))
     assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     await row.focus()
@@ -601,7 +601,7 @@ async def test_work_item_important_toggle_badge_and_filter(
     await playwright.async_api.expect(row).to_have_count(0)
     await page.get_by_label("重要", exact=True).select_option("no")
     await playwright.async_api.expect(row).to_be_visible()
-    await playwright.async_api.expect(row.locator(".important-badge")).to_have_count(0)
+    await playwright.async_api.expect(row.locator("..").locator("..").locator(".important-badge")).to_have_count(0)
     saved_paths = list(browser_harness.root.rglob(filename))
     assert len(saved_paths) == 1
     assert "important:" not in saved_paths[0].read_text(encoding="utf-8")
