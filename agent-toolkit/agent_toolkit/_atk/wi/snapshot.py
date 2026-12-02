@@ -144,17 +144,26 @@ def _read_start(directory: pathlib.Path) -> dict | None:
 
 
 @contextlib.contextmanager
-def _start_lock(root: pathlib.Path) -> Generator[None]:
-    with (root / f"{_START_DIRECTORY}.lock").open("a+b") as lock_file:
-        file_lock.acquire_lock(lock_file)
+def _start_lock(root: pathlib.Path, session_id: str) -> Generator[None]:
+    with contextlib.ExitStack() as stack:
         try:
-            yield
-        finally:
-            file_lock.release_lock(lock_file)
+            lock_file = stack.enter_context((root / f"{_START_DIRECTORY}.lock").open("a+b"))
+            file_lock.acquire_lock(lock_file)
+        except OSError as error:
+
+            def mark_before_claim(state: dict) -> dict:
+                if _LEGACY_START in state or _registered_directory(state) is not None or (root / _START_DIRECTORY).is_dir():
+                    return state
+                return {**state, _START_UNAVAILABLE: True}
+
+            _record_unavailable(session_id, error, mark_before_claim)
+            raise
+        stack.callback(file_lock.release_lock, lock_file)
+        yield
 
 
-def _record_unavailable(session_id: str, error: Exception) -> None:
-    if not session_state.update_state(session_id, lambda state: {**state, _START_UNAVAILABLE: True}):
+def _record_unavailable(session_id: str, error: Exception, mark: Callable[[dict], dict] | None = None) -> None:
+    if not session_state.update_state(session_id, mark or (lambda state: {**state, _START_UNAVAILABLE: True})):
         raise ActionableError(
             "処理の開始時集合と失敗の記録を保存できない",
             next_action="保存先の障害を解消して初回取得の原本を回復する。現在の一覧を開始時集合の代わりに使わない",
@@ -221,14 +230,14 @@ def record_list_start(
 
     directory = None
     try:
-        with _start_lock(root):
+        with _start_lock(root, session_id):
             state = session_state.read_state(session_id)
-            if state.get(_START_UNAVAILABLE):
-                raise OSError("初回取得で保存できなかった")
             if _LEGACY_START not in state:
                 registered = _registered_directory(state)
                 name = f"{_START_DIRECTORY}-{uuid.uuid4().hex}" if direct else _START_DIRECTORY
                 directory = registered or root / name
+                if state.get(_START_UNAVAILABLE) and _read_start(directory) is None:
+                    raise OSError("初回取得で保存できなかった")
                 if registered is None and direct:
                     location = str(directory.resolve())
                     if not session_state.update_state(session_id, lambda current: {**current, _START_LOCATION: location}):

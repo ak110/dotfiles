@@ -365,6 +365,61 @@ def test_first_circuit_list_contract(tmp_path, monkeypatch, configured, explicit
     assert bool(snapshot.progress_sources(session)) != save_failed
 
 
+@pytest.mark.parametrize("phase", ["resolve", "open-lock", "acquire-lock", "claim"])
+def test_failed_first_circuit_list_does_not_replace_the_initial_set(tmp_path, monkeypatch, phase):
+    notes = _setup_notes(tmp_path)
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+    repo = "github.com/example/foo"
+    repository = config.ConfiguredRepository(repo, tmp_path, tmp_path / ".git", "main")
+    monkeypatch.setattr(config, "resolve_configured_repositories", lambda: (repository,))
+    session = "first-list-failure"
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID", session)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+    _write_awi_file(notes, "20261124-085015-001.md", target_repo=repo)
+    lock_name = "wi-circuit-start.lock"
+    output = tmp_path / "baseline.json"
+    args = ["wi", "list", "--skip-pull", "--count", "--configured-repos", "--snapshot-output", str(output)]
+
+    def reject(*_args, **_kwargs):
+        raise OSError("初回取得の隔離障害")
+
+    with monkeypatch.context() as first:
+        if phase == "open-lock":
+            original_open = pathlib.Path.open
+
+            def open_path(path, *args, **kwargs):
+                if path.name == lock_name:
+                    reject()
+                return original_open(path, *args, **kwargs)
+
+            first.setattr(pathlib.Path, "open", open_path)
+        elif phase == "acquire-lock":
+            original_acquire = snapshot.file_lock.acquire_lock
+
+            def acquire(handle, **kwargs):
+                if pathlib.Path(handle.name).name == lock_name:
+                    reject()
+                original_acquire(handle, **kwargs)
+
+            first.setattr(snapshot.file_lock, "acquire_lock", acquire)
+        elif phase == "claim":
+            first.setattr(snapshot, "_claim_start", reject)
+        else:
+            first.setattr(snapshot.managed_temp, "resolve_session_temp", reject)
+        with pytest.raises(SystemExit) as result:
+            atk.main(args, home=tmp_path)
+        assert result.value.code != 0
+
+    _write_awi_file(notes, "20261124-085015-002.md", target_repo=repo)
+    with pytest.raises(SystemExit) as result:
+        atk.main(args, home=tmp_path)
+    assert result.value.code != 0
+    assert not output.exists()
+    assert not snapshot.progress_sources(session)
+
+
 def test_point_keeps_available_target_when_another_readiness_fails(tmp_path, monkeypatch):
     notes = _setup_notes(tmp_path)
     git_repository.init_repository(notes, initial_branch="main")
