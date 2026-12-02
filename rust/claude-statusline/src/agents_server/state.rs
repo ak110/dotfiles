@@ -44,7 +44,7 @@ pub(crate) fn state_directory(
     Some(agents_server_directory.join(resolved_root))
 }
 
-fn valid_session_id(session_id: &str) -> bool {
+pub(super) fn valid_session_id(session_id: &str) -> bool {
     !session_id.is_empty()
         && session_id
             .chars()
@@ -63,20 +63,21 @@ pub(crate) fn read_state_files(directory: &Path) -> Vec<StateFile> {
         .collect::<Vec<_>>();
     paths.sort();
     let mut files = paths
-        .into_iter()
-        .filter_map(|path| {
-            let file_name = path.file_name()?.to_str()?.to_string();
-            let raw = fs::read_to_string(path).ok()?;
-            let value = serde_json::from_str::<Value>(&raw).ok()?;
-            parse_state_file(file_name, &value, Utc::now())
-        })
+        .iter()
+        .filter_map(|path| read_state_file(path))
         .collect::<Vec<_>>();
     let results = directory.join("results");
     retain_displayed_sessions(&mut files, |session| has_result(&results, session));
     files
 }
 
-fn has_result(directory: &Path, session: &Session) -> bool {
+pub(super) fn read_state_file(path: &Path) -> Option<StateFile> {
+    let file_name = path.file_name()?.to_str()?.to_string();
+    let value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    parse_state_file(file_name, &value, Utc::now())
+}
+
+pub(super) fn has_result(directory: &Path, session: &Session) -> bool {
     if !valid_session_id(&session.session_id) {
         return false;
     }

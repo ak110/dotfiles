@@ -55,6 +55,18 @@ uvはtoolkitも導入する場合の前提である。
 agent-toolkitはこれらの運用を提供し、品質判断でagent-basicsを参照する。
 併用時の導入と最初の操作は[agent-toolkitのREADME](https://github.com/ak110/dotfiles/tree/master/agent-toolkit)を参照。
 
+## 動画制作
+
+短編や長編の動画を作るときは [video-production](skills/video-production/SKILL.md) を使う。
+手元素材で全編を試写してから、有料生成が必要なカットと費用を確かめる。
+
+- Claude Codeは `/agent-basics:video-production` を起動する。
+- Codexはagent-basicsを有効にし、スキルの選択欄から `video-production` を選ぶ。
+- Agent Plugins対応ホストは、プラグインの `video-production` を選ぶ。
+  スキルを選べないホストでは、上のリンクから手順を開く。
+
+所定の動画生成サービスや有料契約は不要で、試写と差し替えには手元の編集環境を使う。
+
 ## Web実装の追加ガイド
 
 Web技術の選択基準は本プラグインだけで利用でき、Nodeやagent-toolkitは必須ではない。
