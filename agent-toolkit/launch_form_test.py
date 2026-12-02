@@ -604,6 +604,8 @@ def test_prepare_timeout_reclaims_its_descendants(
             yield process
 
     monkeypatch.setattr(launcher, "_server_lifetime", lifetime)
+    # 子孫が起動する前の準備時間は、待機タイムアウトを試すための予算に含めない。  # pyfltr: allow-comment
+    monkeypatch.setattr(launcher, "time", SimpleNamespace(monotonic=lambda: 0.0))
     monkeypatch.setattr(launcher, "_PREPARE_TIMEOUT", 0.01)
     assert launcher._prepare(root, "fake-uv", environment) == 1
     assert plugin_environment.prepared_python(root, environment) is None
