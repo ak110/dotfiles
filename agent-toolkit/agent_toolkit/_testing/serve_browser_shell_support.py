@@ -90,7 +90,7 @@ class _DelayedResponse:
     async def finish(self, page: playwright.async_api.Page) -> None:
 
         if urllib.parse.urlsplit(self.url).path.startswith("/api/entries/"):
-            row = page.locator('.entry-select[data-key="awi.md"]').locator("xpath=..")
+            row = page.locator(".entry-row").filter(has=page.locator('.entry-select[data-key="awi.md"]'))
             await playwright.async_api.expect(row).to_have_attribute("aria-busy", "true")
 
             def completed():

@@ -142,7 +142,7 @@ async def test_entries_api_filters_source_kind_and_preserves_raw_source_filters(
 async def test_entries_api_omits_pagination_without_explicit_page_and_clamps_final_page(
     tmp_path: pathlib.Path,
 ) -> None:
-    for index in range(101):
+    for index in range(301):
         entry_path(tmp_path, f"entry-{index:03d}.md").write_text(
             "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n本文\n",
             encoding="utf-8",
@@ -160,12 +160,12 @@ async def test_entries_api_omits_pagination_without_explicit_page_and_clamps_fin
     complete_payload = await complete.get_json()
     clamped_payload = await clamped.get_json()
     assert set(complete_payload) == {"entries", "warnings"}
-    assert len(complete_payload["entries"]) == 101
+    assert len(complete_payload["entries"]) == 301
     assert clamped_payload["pagination"] == {
         "page": 2,
-        "page_size": 100,
+        "page_size": 300,
         "page_count": 2,
-        "total_count": 101,
+        "total_count": 301,
     }
     assert len(clamped_payload["entries"]) == 1
     assert clamped_payload["entries"][0]["filename"] == complete_payload["entries"][-1]["filename"]

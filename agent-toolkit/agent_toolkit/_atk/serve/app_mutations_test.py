@@ -543,3 +543,32 @@ async def test_web_input_error_response_keeps_next_action_from_any_validation(tm
 
     assert response.status_code == 400
     assert await response.get_json() == {"error": "別の入力検証の理由", "next_action": "別の入力を直して再実行する"}
+
+
+@pytest.mark.asyncio
+async def test_answer_api_clears_previously_saved_answer(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @contextlib.contextmanager
+    def lock(_path: pathlib.Path, **_kwargs: object) -> typing.Generator[None]:
+        yield
+
+    monkeypatch.setattr(_wi_sync, "repo_lock", lock)
+    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
+    monkeypatch.setattr(_wi_sync, "commit_and_push", lambda *_args, **_kwargs: None)
+    path = _fixed_path(tmp_path, "clear-answer.md")
+    unanswered = (
+        "---\nstate: inbox\ntarget_repo: github.com/example/foo\ntype: uwi\n---\n\n"
+        "## 質問\n\n質問です。\n\n## 回答\n\n<!-- ユーザーはこの行以降に回答を追記する -->\n"
+    )
+    answered = unanswered + "保存済みの回答\n"
+    path.write_text(answered, encoding="utf-8")
+    app = serve_app.create_app(tmp_path, config.ServeConfig("127.0.0.1", 28766), state.ServeState(tmp_path))
+    client = app.test_client()
+
+    result = await client.post(
+        "/api/entries/answer",
+        json={"filename": path.name, "state": "inbox", "answer": "", "expected_content": answered},
+    )
+    assert result.status_code == 200
+    saved = await (await client.get("/api/entries?view=waiting")).get_json()
+    assert [entry["filename"] for entry in saved["entries"]] == [path.name]
+    assert path.read_text(encoding="utf-8").strip() == unanswered.strip()

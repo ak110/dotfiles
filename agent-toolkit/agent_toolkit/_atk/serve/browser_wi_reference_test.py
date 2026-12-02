@@ -38,7 +38,7 @@ async def test_work_item_summary_keeps_both_destinations(browser_harness: _Brows
     await page.goto(browser_harness.base_url + "/")
     expect = playwright.async_api.expect
     own = page.locator(f'.entry-select[data-key="{_SOURCE}"]')
-    row = own.locator("..")
+    row = own.locator("..").locator("..")
     summary = row.locator(".summary-cell")
     reference = summary.get_by_role("link", name=_TARGET, exact=True)
     await expect(reference).to_be_visible()

@@ -561,12 +561,13 @@ async def test_detail_save_response_lost(browser_harness: _BrowserHarness, opera
     await page.reload()
     row = page.locator('.entry-select[data-key="target.md"]')
     await playwright.async_api.expect(row).to_be_visible()
+    summary = page.locator(".entry-row").filter(has=row).locator(".summary-cell")
     if operation == "save":
-        await playwright.async_api.expect(row).to_contain_text(marker)
+        await playwright.async_api.expect(summary).to_contain_text(marker)
     elif operation == "answer":
         await playwright.async_api.expect(row).to_have_attribute("data-unanswered-uwi", "false")
     else:
-        await playwright.async_api.expect(row).to_contain_text("変更操作の対象")
+        await playwright.async_api.expect(summary).to_contain_text("変更操作の対象")
     if "filename=target.md" not in page.url:
         await row.click()
     await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(marker)
@@ -608,7 +609,8 @@ async def test_uwi_question_heading_and_answer_controls(
     await page.goto(f"{harness.base_url}/?filename=target.md")
     detail = page.locator("#detail-dialog")
     await detail.wait_for(state="visible")
-    await playwright.async_api.expect(detail.locator("#detail-heading")).to_have_text(title)
+    await playwright.async_api.expect(detail.locator("#detail-heading")).to_have_text("target.md inbox")
+    await playwright.async_api.expect(detail.locator("#detail-content")).to_contain_text(title)
     choices = detail.locator("#answer-choices")
     field = detail.locator("#answer-input")
     if options:
@@ -627,3 +629,24 @@ async def test_uwi_question_heading_and_answer_controls(
     await playwright.async_api.expect(page.locator("#operation-notice-message")).to_contain_text("回答しました")
     assert harness.operations.answer_calls == 1
     assert path.read_text(encoding="utf-8").endswith(answer + "\n")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_answered_uwi_can_be_returned_to_waiting(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    page = harness.page
+    path = _entry_path(harness.root, "previously-answered.md")
+    initial = "---\ntype: uwi\nstate: inbox\n---\n\n## 質問\n\n確認したいこと\n\n## 回答\n\n"
+    path.write_text(initial + "<!-- ユーザーはこの行以降に回答を追記する -->\n旧回答\n", encoding="utf-8")
+    await page.goto(harness.base_url + "/?filename=previously-answered.md")
+    detail = page.locator("#detail-dialog")
+    field = detail.locator("#answer-input")
+    expect = playwright.async_api.expect
+    await expect(field).to_have_value("旧回答")
+    await field.fill("")
+    await detail.locator("#save-answer-button").click()
+    await expect(page.locator("#operation-notice-message")).to_contain_text("回答を削除しました")
+    assert "旧回答" not in path.read_text(encoding="utf-8")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    row = page.locator('.entry-select[data-key="previously-answered.md"]')
+    await expect(row).to_have_attribute("data-unanswered-uwi", "true")

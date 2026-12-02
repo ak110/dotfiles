@@ -1,0 +1,379 @@
+from __future__ import annotations
+
+import argparse
+import collections
+import dataclasses
+import datetime
+import ipaddress
+import json
+import os
+import pathlib
+import subprocess
+from collections.abc import Mapping
+from functools import cache, partial
+from typing import Any
+
+from agent_toolkit._agents_server import progress_evidence, progress_findings, progress_history, runtime_version, shared_roots
+from agent_toolkit._atk import status_resources
+from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.serve import config as serve_config
+from agent_toolkit._atk.serve import versions
+from agent_toolkit._atk.wi import constants, listing, snapshot
+from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._common import process_loop_session, session_activity, session_state
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._git import command as git
+
+
+@dataclasses.dataclass
+class Report:
+    attention: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    repositories: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    lanes: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    sessions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    freshness: dict[str, Any] = dataclasses.field(default_factory=dict)
+    unconfirmed: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+
+    def issue(self, kind: str, target: str | None = None, **facts: Any) -> None:
+        self.attention.append({"kind": kind, **({"target": target} if target else {}), **facts})
+
+    def unknown(self, source: str, reason: str, target: str | None = None, **facts: Any) -> None:
+        self.unconfirmed.append({"source": source, "reason": reason, **({"target": target} if target else {}), **facts})
+
+
+def _repository(
+    report: Report,
+    scope: listing.RepositorySnapshot,
+    observed: progress_findings.ScopeEvidence,
+    assigned: progress_evidence.Assignments,
+    now: float,
+) -> None:
+    repo = scope.repository
+    key = repo.key
+    states = collections.Counter(entry[3] for entry in scope.entries if entry[4] == constants.WI_TYPE_AWI)
+    blockers = collections.Counter(scope.readiness.blocked_reasons.values())
+    report.repositories.append(
+        {
+            "target": key,
+            "repo": repo.repo_id,
+            "branch": repo.branch,
+            "counts": {state: states[state] for state in ("inbox", "processing", "hold")},
+            "processable": len(observed.ready),
+            "cooldown": blockers["cooldown-until"],
+            "waiting_dependency": sum(count for reason, count in blockers.items() if reason.startswith("dependency-")),
+            "live_lanes": len(observed.live_lanes) if assigned.complete and key not in assigned.uncertain else None,
+            "lane_limit": scope.lane_limit,
+        }
+    )
+    if observed.assignment == "action":
+        report.issue("repository_unassigned", key, count=len(observed.ready))
+    elif observed.assignment == "unknown":
+        report.unknown("assignment", "対象の稼働担当を確認できない", key)
+    if observed.available_wis:
+        report.issue(
+            "lane_capacity_idle", key, available=scope.lane_limit - len(observed.live_lanes), wis=observed.available_wis
+        )
+    elif observed.available_wis is None:
+        report.unknown("lane_capacity", "追加配分を判定するための書込範囲が未確認", key)
+    for wi, (reflected, waiting, available_since) in sorted(observed.reflections.items()):
+        result = progress_findings.observation_status(
+            reflected=reflected,
+            waiting=True if wi in scope.readiness.blocked_reasons else waiting,
+            assigned=assigned.for_wi(key, wi),
+            available_since=available_since,
+            now=now,
+        )
+        if result == "action":
+            report.issue("observation_unassigned", key, wi=wi)
+        elif result == "unknown":
+            report.unknown("observation", "反映・待機・担当の根拠が不足", key, wi=wi)
+    if observed.overruns is None:
+        report.unknown("duration", "採用実績が不足し、見込み超過を判定できない", key)
+    else:
+        overdue, missing = observed.overruns
+        for wi, elapsed, median, samples, fallback in overdue:
+            lanes = [
+                {"lane": lane.label, "session_id": session}
+                for (target, session), lane in assigned.lane_records.items()
+                if target == key and wi in lane.pending and session in observed.live_lanes
+            ]
+            report.issue(
+                "time_overrun",
+                key,
+                wi=wi,
+                elapsed_seconds=int(elapsed),
+                median_seconds=int(median),
+                samples=samples,
+                since="selection" if fallback else "processing",
+                lanes=lanes,
+            )
+        if missing:
+            report.unknown("duration", "経過の起点または比較できる実績がない", key, wis=missing)
+    for wi in progress_evidence.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
+        report.issue("integrated_not_published", key, wi=wi)
+
+
+def _sessions(
+    report: Report,
+    assigned: progress_evidence.Assignments,
+    active_commands: dict[tuple[str, str], bool],
+    now: float,
+    *,
+    filter_targets: frozenset[str] | None = None,
+) -> None:
+    related = {session for target, session in assigned.lane_records if filter_targets is None or target in filter_targets}
+    if filter_targets is not None:
+        for _ in range(len(assigned.session_rows)):
+            additions = {
+                session
+                for session, row in assigned.session_rows.items()
+                if isinstance(parent := row.get("parent_session_id"), str) and parent in related
+            } - related
+            if not additions:
+                break
+            related.update(additions)
+    for (target, session), lane in sorted(assigned.lane_records.items()):
+        if filter_targets is not None and target not in filter_targets:
+            continue
+        worktree = assigned.lane_worktrees.get((target, session))
+        head = progress_history.checked(partial(_head, worktree), None) if worktree else None
+        report.lanes.append(
+            {
+                "target": target,
+                "lane": lane.label,
+                "session_id": session,
+                "pending_wis": sorted(lane.pending),
+                "processed_wis": sorted(lane.processed),
+                "integrated": lane.integrated,
+                "worktree": str(worktree) if worktree else None,
+                "head": head,
+                "commit_progress": head != lane.initial_head if head and lane.initial_head else None,
+                "command_active": active_commands.get((target, session)),
+            }
+        )
+    session_fields = ("parent_session_id", "engine", "model", "started_at", "status", "result_available")
+    for session, source in sorted(assigned.session_rows.items()):
+        if filter_targets is not None and session not in related:
+            continue
+        row = {key: source[key] for key in session_fields if isinstance(source.get(key), str | bool)}
+        saved = progress_history.checked(partial(progress_history.read_timestamp, source.get("updated_at"), now), None)
+        row.update(session_id=session, seconds_since_activity=int(now - saved) if saved is not None else None)
+        started = progress_history.checked(partial(progress_history.read_timestamp, source.get("started_at"), now), None)
+        if started is not None:
+            row["elapsed_seconds"] = int(now - started)
+        report.sessions.append(row)
+    if assigned.review_history_missing or assigned.plan_missing:
+        report.unknown("review", "管理表または対応する計画を確認できない")
+    for target, session, description in progress_evidence.review_problems(assigned):
+        report.issue("review_unresolved", target, session_id=session, description=description)
+    for (target, wi), description in sorted(assigned.pending_handoffs.items()):
+        report.issue("handoff_pending", target, wi=wi, description=description)
+    for target, session, activity, commit in progress_evidence.stalled_lanes(
+        assigned, now, progress_findings.SELF_CHECK_INTERVAL_SECONDS, active_commands=active_commands
+    ):
+        report.issue(
+            "lane_stalled",
+            target,
+            session_id=session,
+            inactive_seconds=int(now - activity),
+            commit_age_seconds=int(now - commit),
+        )
+
+
+def _head(worktree: pathlib.Path) -> str | None:
+    result = git.run(
+        ["rev-parse", "--verify", "HEAD"],
+        cwd=worktree,
+        text=True,
+        capture_output=True,
+        timeout=2,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        recover_stale_lock=False,
+    )
+    return versions.full_oid(result.stdout.strip()) if not result.returncode else None
+
+
+def _resources(report: Report, now: float) -> None:
+    if (load := status_resources.load_pressure()) is not None:
+        report.freshness["cpu"] = {"load_1m": round(load[0], 2), "cores": load[1]}
+        if load[0] >= 2 * load[1]:
+            report.issue("cpu_saturated", load_1m=round(load[0], 2), cores=load[1])
+    else:
+        report.unknown("cpu", "OSの負荷を確認できない")
+    pressure, occupied = status_resources.queue_pressure(now), status_resources.occupied_slots()
+    if pressure is not None and occupied is not None:
+        slots, waiting, age = pressure
+        report.freshness["verification"] = {"slots": slots, "occupied": occupied, "waiting": waiting, "wait_seconds": int(age)}
+        if waiting >= slots * 3 or age >= 15 * 60:
+            report.issue("verification_saturated", slots=slots, occupied=occupied, waiting=waiting, wait_seconds=int(age))
+    else:
+        report.unknown("verification", "pyfltrの共有検証枠を確認できない")
+
+
+def _versions(report: Report, progress: listing.ProgressWiSnapshot, home: pathlib.Path) -> None:
+    checkout = versions.dotfiles_checkout(home)
+    if checkout is None:
+        return
+    for scope in progress.repositories:
+        repository = scope.repository
+        if repository.common_dir != checkout / ".git":
+            continue
+        published = versions.latest_published(checkout, local_only=True)
+        serve_revision = None
+        try:
+            config = serve_config.resolve_config(read_only=True)
+            host = {"0.0.0.0": "127.0.0.1", "::": "::1", "localhost": "127.0.0.1"}.get(config.host, config.host)
+            if ipaddress.ip_address(host).is_loopback:
+                serve_revision = versions.serve_running(host, config.port)
+        except ActionableError, OSError, ValueError:
+            pass
+        observed = versions.check_versions(
+            checkout,
+            published,
+            serve_revision=serve_revision,
+            include_serve=True,
+            agents=runtime_version.observe(),
+        )
+        for check in observed:
+            if check.status == "mismatch":
+                report.issue(
+                    "published_version_mismatch",
+                    repository.key,
+                    service=check.service,
+                    running=check.running,
+                    published=check.published,
+                )
+            elif check.status == "unavailable":
+                report.unknown("published_version", "公開版または稼働版を確認できない", repository.key, service=check.service)
+        for row in report.repositories:
+            if row["target"] == repository.key:
+                row["versions"] = [{**dataclasses.asdict(check), "status": check.status} for check in observed]
+
+
+def _coordinator() -> tuple[str | None, Mapping[str, str]]:
+    identity = shared_roots.resolve_conversation_root(os.environ)
+    expected = process_loop_session.identified_process_loop_session_id(os.environ)
+    if expected is not None:
+        return expected, os.environ
+    if identity is not None and identity.mapping_confirmed:
+        return identity.current_session_id, os.environ
+    roots = [
+        session
+        for session in session_activity.living_root_session_ids()
+        if progress_history.checked(partial(snapshot.progress_sources, session), {})
+    ]
+    if len(roots) != 1:
+        return None, os.environ
+    (session,) = roots
+    return session, {"AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": session}
+
+
+def collect(private_notes: pathlib.Path, target: str | None, *, pull: bool, home: pathlib.Path, now: float) -> Report:
+    report = Report()
+    report.freshness.update(checked_at=datetime.datetime.fromtimestamp(now, datetime.UTC).isoformat(), wi_queue="unavailable")
+    try:
+        progress = listing.status_snapshot(private_notes, target, pull=pull)
+    except (ActionableError, OSError, ValueError, subprocess.CalledProcessError) as error:
+        report.unknown("wi_queue", f"候補を取得できない（{type(error).__name__}）", target)
+        _resources(report, now)
+        return report
+    report.freshness["wi_queue"] = "pulled" if pull else "local"
+    try:
+        fetched = (private_notes / ".git/FETCH_HEAD").stat().st_mtime
+    except OSError:
+        fetched = None
+    report.freshness["wi_fetch_at"] = (
+        datetime.datetime.fromtimestamp(fetched, datetime.UTC).isoformat() if fetched is not None else None
+    )
+    if not progress.registered:
+        report.unknown("wi_queue", "登録対象を確認できない", target)
+    session_id, env = _coordinator()
+    assigned = (
+        progress_evidence.assignments(session_id, progress, session_state.read_state(session_id), now, environment=env)
+        if session_id
+        else progress_evidence.Assignments()
+    )
+    report.freshness["sessions"] = "live_projection" if assigned.complete else "partial"
+    if not assigned.complete:
+        report.unknown("sessions", "現在の統括・稼働・受領記録を照合できない")
+    processing_times = cache(progress_history.processing_times)
+    for scope in progress.repositories:
+        if scope.problem:
+            report.unknown("wi_queue", scope.problem, scope.repository.key)
+            continue
+        observed = progress_findings.inspect_scope(scope, assigned, now, processing_times)
+        _repository(report, scope, observed, assigned, now)
+    active_commands = progress_evidence.worktree_activity(assigned)
+    _sessions(
+        report,
+        assigned,
+        active_commands,
+        now,
+        filter_targets=frozenset(repo.key for repo in progress.registered) if target else None,
+    )
+    for key, problem in progress_evidence.publication_problems(progress, assigned):
+        report.issue("publication_pending", key, description=problem)
+    _versions(report, progress, home)
+    if target:
+        allowed = {repo.key for repo in progress.registered}
+        report.attention[:] = [row for row in report.attention if "target" not in row or row["target"] in allowed]
+        report.unconfirmed[:] = [
+            row for row in report.unconfirmed if "target" not in row or row["target"] in (allowed | {target})
+        ]
+    _resources(report, now)
+    return report
+
+
+_LABELS = {
+    "repository_unassigned": "対象の担当なし",
+    "lane_capacity_idle": "追加で配分できるレーンあり",
+    "observation_unassigned": "反映後の観測担当なし",
+    "time_overrun": "見込み超過",
+    "integrated_not_published": "統合済み・未公開",
+    "review_unresolved": "実行レビュー未収束",
+    "handoff_pending": "完了返却・引き継ぎ待ち",
+    "lane_stalled": "レーン停滞",
+    "publication_pending": "公開・反映待ち",
+    "published_version_mismatch": "公開版と稼働版が不一致",
+    "cpu_saturated": "CPUの負荷が高い",
+    "verification_saturated": "検証枠が飽和",
+}
+
+
+def format_text(report: Report) -> str:
+    lines = [f"要対応: {len(report.attention)}件"]
+    for item in report.attention:
+        detail = " ".join(str(item[key]) for key in ("target", "wi", "session_id", "service", "description") if key in item)
+        if item["kind"] == "time_overrun":
+            lanes = ", ".join(lane["lane"] for lane in item["lanes"]) or "レーン未確認"
+            detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒、{lanes}）"
+        lines.append(f"- {_LABELS[item['kind']]} {detail}".rstrip())
+    lines.append("リポジトリ・系統:")
+    for row in report.repositories:
+        live = row["live_lanes"] if row["live_lanes"] is not None else "未確認"
+        lines.append(f"- {row['target']}: 処理可能{row['processable']}件、稼働{live}/{row['lane_limit']}レーン")
+    lines.append(f"レーン{len(report.lanes)}件、委譲{len(report.sessions)}件。確認: {report.freshness['checked_at']}")
+    if (resources := report.freshness.get("verification")) is not None:
+        lines.append(f"共有検証枠: 使用{resources['occupied']}/{resources['slots']}、待機{resources['waiting']}件")
+    if report.unconfirmed:
+        lines.append(f"未確認: {len(report.unconfirmed)}件")
+        lines.extend(f"- {item.get('target', item['source'])}: {item['reason']}" for item in report.unconfirmed)
+    return "\n".join(lines)
+
+
+def build_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--target-repo", help="照会するリポジトリのローカルパスまたはremote URL。既定は全登録対象")
+    parser.add_argument("--pull", action="store_true", help="候補の取得前にprivate-notesを同期する")
+
+
+def run(args: argparse.Namespace, *, home: pathlib.Path, now: float) -> int:
+    from agent_toolkit._common.private_notes import default_private_notes  # pylint: disable=import-outside-toplevel
+
+    target = resolve_repo_id(args.target_repo) if args.target_repo else None
+    report = collect(default_private_notes(home), target, pull=args.pull, home=home, now=now)
+    print(
+        json.dumps(dataclasses.asdict(report), ensure_ascii=False, separators=(",", ":"))
+        if is_agent_environment()
+        else format_text(report)
+    )
+    return 0 if report.freshness["wi_queue"] != "unavailable" else 1

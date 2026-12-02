@@ -102,7 +102,9 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
     previous = first
     for version in ("1.0.1", "1.0.2"):
         published = publish(origin, version)
-        assert versions.latest_publication(checkout)[0] == published
+        assert versions.latest_published(checkout, local_only=True) == previous
+        assert versions.latest_publication(checkout, local_only=True) == (previous, "develop")
+        assert versions.latest_publication(checkout) == (published, "develop")
         assert versions.published_plugin(checkout, published, "develop") is None
         unavailable = await (await client.get("/api/runtime-versions")).get_json()
         assert "agents_server: バージョンを取得できません" in unavailable[1]

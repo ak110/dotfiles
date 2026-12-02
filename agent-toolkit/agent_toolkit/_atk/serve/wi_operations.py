@@ -788,6 +788,7 @@ class Operations:
             state=state,
             storage=self._storage,
             expected_content=expected_content,
+            allow_clear=True,
         )
 
     def transition(

@@ -2,6 +2,7 @@ import dataclasses
 import os
 
 from agent_toolkit._atk import config as _config
+from agent_toolkit._atk import config_settings
 
 
 @dataclasses.dataclass(frozen=True)
@@ -26,14 +27,20 @@ class ServeConfig:
     port_source: str = "atk config"
 
 
-def resolve_config(*, host: str | None = None, port: int | None = None) -> ServeConfig:
+def resolve_config(*, host: str | None = None, port: int | None = None, read_only: bool = False) -> ServeConfig:
     """CLI、`AGENT_TOOLKIT_SERVE_HOST`・`AGENT_TOOLKIT_SERVE_PORT`、`atk config`の実効値の順で設定を解決する。
 
     `atk config`の実効値は環境変数`AGENT_TOOLKIT_CONFIG_SERVE_*`、保存値、省略時の値の順に決まる。
     """
+    shared = None
+    if read_only:
+        path = config_settings.shared_settings_path()
+        shared = config_settings.load_shared_settings(path) if path is not None else {}
     resolved_host = host
     if resolved_host is None:
-        resolved_host = os.environ.get("AGENT_TOOLKIT_SERVE_HOST") or _config.resolve_mutable_setting("serve_host")
+        resolved_host = os.environ.get("AGENT_TOOLKIT_SERVE_HOST") or _config.resolve_mutable_setting(
+            "serve_host", shared=shared
+        )
     resolved_port = port
     if resolved_port is None:
         raw_port = os.environ.get("AGENT_TOOLKIT_SERVE_PORT")
@@ -43,12 +50,12 @@ def resolve_config(*, host: str | None = None, port: int | None = None) -> Serve
             except ValueError as error:
                 raise ValueError("AGENT_TOOLKIT_SERVE_PORTは整数で指定してください") from error
         else:
-            resolved_port = int(_config.resolve_mutable_setting("serve_port"))
+            resolved_port = int(_config.resolve_mutable_setting("serve_port", shared=shared))
     if not isinstance(resolved_host, str) or not resolved_host.strip():
         raise ValueError("hostは空でない文字列で指定してください")
     if not isinstance(resolved_port, int) or isinstance(resolved_port, bool) or not 1 <= resolved_port <= 65535:
         raise ValueError("portは1から65535までの整数で指定してください")
-    remote_hosts = _config.parse_remote_hosts(_config.resolve_mutable_setting("remote_hosts"))
+    remote_hosts = _config.parse_remote_hosts(_config.resolve_mutable_setting("remote_hosts", shared=shared))
     return ServeConfig(
         resolved_host,
         resolved_port,

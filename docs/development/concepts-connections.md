@@ -68,7 +68,8 @@
   `cli_model`と`orchestrate_model`はagyを候補へ補わず、ClaudeとCodexの2エンジン順のまま扱う（2026年12月2日、ユーザー発話）。
 - 他の4つのエンジン順（`codex-primary`・`codex-near-primary`・`claude-balanced`・`claude-primary`）は従来の先頭エンジンとClaude・Codexの相対順を保つ。
   これら4種では`execute`・`review`・`review_fast`・`chores`・`chores_fast`の3番目に`agy`を置く。
-- エンジン順（`atk config engine-order`）の適用は各`*_model`に定義されたモデル名とeffortを保ったまま、エンジンの並び順を入れ替え、現在値に無いエンジンがあれば既定値から補う（2026年11月30日、ユーザー回答。補完は2026年12月2日、ユーザー発話）。
+- エンジン順（`atk config engine-order`）の適用は各`*_model`に定義されたモデル名とeffortを保ったまま、登録済みの候補の並び順だけを入れ替える。
+  現在値に無いエンジンの候補は追加しない（2026年12月2日、ユーザー指示）。
 - 利用上限後の再開は、起動形態ごとに扱う。
   解除待ちのagents_serverの委譲先と背景wait・定期再確認は保持する。
   2026年11月23日時点では初期の候補を委譲でCodex先頭、統括でClaude Code先頭としていたが、2026年12月2日に上記3エンジン構成（`codex-balanced`）へ改めた。
