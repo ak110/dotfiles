@@ -38,7 +38,7 @@ def prepare(
     if attempt is not None or key in state.get("results", {}):
         if isinstance(attempt, dict) and attempt.get("argv") == argv:
             evidence = pathlib.Path(attempt["evidence"])
-        status, destination = plans_save_evidence.status(evidence, source)
+        status, destination = plans_save_evidence.status(evidence, source, finish_cleanup=True)
         if status == "synced":
             state["completed"].append(key)
             state.setdefault("plan_save_checks", {})[key] = {"state": status, "destination": destination}

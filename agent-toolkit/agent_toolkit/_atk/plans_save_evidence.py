@@ -5,12 +5,12 @@ import json
 import pathlib
 import re
 import subprocess
-from typing import Literal
+from typing import Any, Literal
 
-from agent_toolkit._atk import plans_bundle, plans_storage
+from agent_toolkit._atk import git_sync, plans_bundle, plans_checkout, plans_storage
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git
-from agent_toolkit._plan import bundle_kinds, locations
+from agent_toolkit._plan import bundle_kinds, locations, owner_records
 
 _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
@@ -29,14 +29,37 @@ def record(
     relative: pathlib.Path,
     bundle: tuple[pathlib.Path, ...],
     working_bundle: tuple[pathlib.Path, ...],
+    *,
+    working_main: pathlib.Path | None = None,
+    checked_out: bool = False,
 ) -> dict[str, object]:
     entry: dict[str, object] = {
         "notes": str(notes.resolve()),
         "directory": directory,
         "relative": relative.as_posix(),
-        "files": _fingerprints(plans_storage.bundle_contents(bundle)),
+        "files": {
+            path.name: git.output(
+                [
+                    "hash-object",
+                    "--path",
+                    (pathlib.Path(directory) / relative.with_name(path.name)).as_posix(),
+                    "--",
+                    str(path),
+                ],
+                notes,
+            )
+            for path in bundle
+            if path.is_file() and not path.is_symlink()
+        },
         "working_files": _fingerprints(plans_storage.bundle_contents(working_bundle)),
     }
+    if working_main is not None:
+        metadata = _working_metadata(working_main)
+        entry["cleanup"] = {
+            "working_main": str(working_main),
+            "checked_out": checked_out,
+            "metadata": _fingerprints(plans_storage.bundle_contents(tuple(path for path in metadata if path.is_file()))),
+        }
     atomic_write(evidence, json.dumps(entry, ensure_ascii=False) + "\n", fsync=True)
     return entry
 
@@ -59,13 +82,66 @@ def _remote_tip(notes: pathlib.Path) -> str:
     return oid
 
 
-def _working_fingerprints(source: pathlib.Path) -> dict[str, str]:
-    names = {source.name, *(kind.name_for(source.stem) for kind in bundle_kinds.STORED_ATTACHMENTS)}
-    paths = tuple(path for path in source.parent.iterdir() if path.name in names and path.is_file() and not path.is_symlink())
-    return _fingerprints(plans_storage.bundle_contents(paths))
+def _working_paths(source: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    paths = (source, *(source.with_name(kind.name_for(source.stem)) for kind in bundle_kinds.STORED_ATTACHMENTS))
+    return tuple(path for path in paths if path.exists() or path.is_symlink())
 
 
-def status(evidence: pathlib.Path, source: pathlib.Path) -> tuple[SaveState, str]:
+def _working_metadata(source: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    return owner_records.owner_record_path(source), source.with_name(bundle_kinds.CREATED_RECORD.name_for(source.stem))
+
+
+def _snapshots_match(
+    paths: tuple[pathlib.Path, ...], expected: dict[str, str]
+) -> dict[pathlib.Path, tuple[tuple[int, int], bytes]]:
+    if any(path.is_symlink() or not path.is_file() for path in paths):
+        raise ValueError("作業側に通常ファイルでない計画または付属記録がある")
+    snapshots = plans_storage.working_snapshots(paths)
+    if any(hashlib.sha256(content).hexdigest() != expected.get(path.name) for path, (_, content) in snapshots.items()):
+        raise ValueError("残っている作業ファイルが保存時と異なる")
+    return snapshots
+
+
+def _finish_cleanup(
+    data: dict[str, Any], source: pathlib.Path, notes: pathlib.Path, directory: locations.PlanDirectory, relative: pathlib.Path
+) -> None:
+    cleanup = data.get("cleanup")
+    if cleanup is None:
+        _, _, saved_source = locations.locate_plan_input(source, private_notes=notes)
+        if not saved_source and _working_paths(source):
+            raise ValueError("残っている作業ファイルの回収先を確定できない")
+        return
+    main = pathlib.Path(cleanup["working_main"])
+    found_directory, requested, saved_source = locations.locate_plan_input(main, private_notes=notes)
+    working_root = locations.working_lists_root(None, directory)
+    if found_directory != directory or saved_source or requested not in (pathlib.Path(relative.name), relative):
+        raise ValueError("保存証拠と作業先が対応しない")
+    with git_sync.repo_lock(notes):
+        paths = _working_paths(main)
+        snapshots = _snapshots_match(paths, data["working_files"])
+        metadata = tuple(path for path in _working_metadata(main) if path.exists() or path.is_symlink())
+        metadata_snapshots = _snapshots_match(metadata, cleanup["metadata"])
+        if cleanup["checked_out"]:
+            checkout = plans_checkout.read_checkout_record(requested, directory=directory)
+            if checkout is not None and checkout[0] != relative:
+                raise ValueError("保存証拠と取得元が対応しない")
+        if paths:
+            plans_storage.remove_checked_out_working_bundle(paths, snapshots, relative)
+        if metadata:
+            plans_storage.remove_working_files(metadata, metadata_snapshots, relative)
+        if cleanup["checked_out"]:
+            plans_checkout.remove_checkout_record(requested, directory=directory)
+        if main.parent.is_relative_to(working_root) and main.parent != working_root:
+            plans_storage.remove_empty_working_directories(main.parent, working_root)
+
+
+def _bundle_at(notes: pathlib.Path, directory: locations.PlanDirectory, relative: pathlib.Path, ref: str) -> dict[str, str]:
+    return {
+        path.name: oid for path, oid in plans_bundle.bundle_entries_at_ref(notes, relative, ref, directory=directory).items()
+    }
+
+
+def status(evidence: pathlib.Path, source: pathlib.Path, *, finish_cleanup: bool = False) -> tuple[SaveState, str]:
     location = str(evidence)
     try:
         data = json.loads(evidence.read_text(encoding="utf-8"))
@@ -87,23 +163,18 @@ def status(evidence: pathlib.Path, source: pathlib.Path) -> tuple[SaveState, str
         ):
             raise ValueError("保存証拠と計画が対応しない")
         location = str(notes / directory / relative)
-        if (
-            commit
-            and _fingerprints(
-                plans_bundle.bundle_contents_at_ref(notes, relative, commit, directory=directory, include_orphans=True)
-            )
-            != expected
-        ):
+        if commit and _bundle_at(notes, directory, relative, commit) != expected:
             return "different", location
-        local = _fingerprints(
-            plans_bundle.bundle_contents_at_ref(notes, relative, "HEAD", directory=directory, include_orphans=True)
-        )
-        remote = _fingerprints(
-            plans_bundle.bundle_contents_at_ref(notes, relative, _remote_tip(notes), directory=directory, include_orphans=True)
-        )
+        local = _bundle_at(notes, directory, relative, "HEAD")
+        remote = _bundle_at(notes, directory, relative, _remote_tip(notes))
         if (local and local != expected) or (remote and remote != expected):
             return "different", location
         if remote == expected:
+            if finish_cleanup:
+                try:
+                    _finish_cleanup(data, source, notes, directory, relative)
+                except ValueError as error:
+                    return "different", f"{location}（{error}）"
             return "synced", location
         if local == expected:
             return "local", location
@@ -111,9 +182,20 @@ def status(evidence: pathlib.Path, source: pathlib.Path) -> tuple[SaveState, str
             working = data["working_files"]
             if not source.is_file() or not working:
                 return "unknown", f"{location}（再保存する元の作業ファイルを確認できない）"
-            if _working_fingerprints(source) != working:
+            paths = _working_paths(source)
+            if any(path.is_symlink() or not path.is_file() for path in paths) or (
+                _fingerprints(plans_storage.bundle_contents(paths)) != working
+            ):
                 return "different", f"{location}（元の作業ファイルが試行時と異なる）"
             return "absent", location
         return "unknown", location
-    except (OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError) as error:
+    except (
+        OSError,
+        ValueError,
+        subprocess.SubprocessError,
+        git_sync.GitSyncError,
+        git_sync.RepoLockTimeoutError,
+        KeyError,
+        TypeError,
+    ) as error:
         return "unknown", f"{location}（{type(error).__name__}: {error}）"

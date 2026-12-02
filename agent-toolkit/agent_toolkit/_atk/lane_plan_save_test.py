@@ -26,7 +26,9 @@ def _working_plan(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     return main, review
 
 
-@pytest.mark.parametrize("remote_state", ["synced", "local", "different", "unreachable", "legacy"])
+@pytest.mark.parametrize(
+    "remote_state", ["synced", "local", "different", "unreachable", "legacy", "synced_crlf", "interrupted", "edited"]
+)
 def test_lane_integrate_recovers_plan_save_without_rewriting(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -43,6 +45,26 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
     config = tmp_path / "claude"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
     source, sidecar = _working_plan(config / "plans")
+    if remote_state == "synced_crlf":
+        git_repository.run_git(notes, "config", "core.autocrlf", "true")
+        source.write_bytes(b"# plan\r\n")
+        sidecar.write_bytes("付属記録\r\n".encode())
+    interrupted = remote_state in {"interrupted", "edited"}
+    if interrupted:
+        injection = tmp_path / "failure"
+        injection.mkdir()
+        (injection / "sitecustomize.py").write_text(
+            "import os\n"
+            "if os.environ.get('AGENT_TOOLKIT_PLAN_SAVE_EVIDENCE'):\n"
+            "    from agent_toolkit._atk import plans_storage\n"
+            "    def interrupted(*args, **kwargs):\n"
+            "        os._exit(71)\n"
+            "    plans_storage.remove_finalized_working_bundle = interrupted\n",
+            encoding="utf-8",
+        )
+        python_path = os.environ.get("PYTHONPATH")
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [str(injection), python_path])))
+    original = source.read_bytes(), sidecar.read_bytes()
     sync_key = hashlib.sha256(os.fsencode(notes.resolve())).hexdigest()
     previous_sync = state_paths.state_dir() / "wi-sync" / f"{sync_key}.json"
     previous_sync.parent.mkdir(parents=True, exist_ok=True)
@@ -76,10 +98,11 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
 
     save_key = f"plans:{_NAME}:0"
     assert (code, result["phase"], result["failed_step"]) == (2, "git-integrated", save_key), stderr
-    assert result["results"][save_key]["child_exit_code"] == 3, pathlib.Path(
+    assert result["results"][save_key]["child_exit_code"] == (71 if interrupted else 3), pathlib.Path(
         result["results"][save_key]["stderr_path"]
     ).read_bytes()
-    assert checked.exists() and not source.exists() and not sidecar.exists()
+    assert checked.exists()
+    assert source.exists() == sidecar.exists() == interrupted
     save_commit = git_repository.git_output(notes, "rev-parse", "HEAD")
     record_path = pathlib.Path(record["record_path"])
     marker = git_repository.git_output(repo, "rev-parse", "HEAD")
@@ -89,8 +112,10 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
     if remote_state == "different":
         saved_sidecar.write_text("異なる付属記録\n", encoding="utf-8")
         save_commit = git_repository.commit_all(notes, "付属記録だけを変更")
-    if remote_state in {"synced", "different", "legacy"}:
+    if remote_state in {"synced", "different", "legacy", "synced_crlf", "interrupted", "edited"}:
         git_repository.run_git(notes, "push", "origin", "main")
+    if remote_state == "edited":
+        sidecar.write_text("中断後の別の作業\n", encoding="utf-8")
     if remote_state == "unreachable":
         git_repository.run_git(notes, "remote", "set-url", "origin", str(tmp_path / "unreachable"))
     if remote_state == "legacy":
@@ -102,7 +127,7 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
 
     code, result, stderr = _invoke(capsys, *args)
 
-    if remote_state == "synced":
+    if remote_state in {"synced", "synced_crlf", "interrupted"}:
         assert (code, result["phase"]) == (0, "finalized"), stderr
     else:
         assert (code, result["phase"], result["failed_step"]) == (2, "git-integrated", save_key), stderr
@@ -111,10 +136,16 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
             "different": "付属記録が異なります",
             "unreachable": "保存の存否を確定できません",
             "legacy": "保存の存否を確定できません",
+            "edited": "残っている作業ファイルが保存時と異なる",
         }[remote_state] in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == marker
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == save_commit
-    assert checked.exists() and not source.exists() and not sidecar.exists()
+    assert checked.exists()
+    if remote_state == "edited":
+        assert source.read_bytes() == original[0]
+        assert sidecar.read_text(encoding="utf-8") == "中断後の別の作業\n"
+    else:
+        assert not source.exists() and not sidecar.exists() and not source.with_suffix(".created.json").exists()
 
 
 def test_only_unchanged_working_bundle_can_retry_an_uncommitted_save(tmp_path: pathlib.Path) -> None:

@@ -193,7 +193,16 @@ def commit_plan(
         message = f"chore: update plan {_plans_storage.plan_display_name(relative_main)}"
         evidence_path = os.environ.get(_save_evidence.ENV)
         evidence = (
-            _save_evidence.record(pathlib.Path(evidence_path), private_notes, directory, relative_main, bundle, working_bundle)
+            _save_evidence.record(
+                pathlib.Path(evidence_path),
+                private_notes,
+                directory,
+                relative_main,
+                bundle,
+                working_bundle,
+                working_main=working_main if working_bundle else None,
+                checked_out=checkout_record is not None,
+            )
             if evidence_path is not None
             else None
         )

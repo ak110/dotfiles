@@ -207,17 +207,16 @@ def saved_plan_bundle(
     )
 
 
-def bundle_contents_at_ref(
+def bundle_entries_at_ref(
     private_notes: pathlib.Path,
     relative_main: pathlib.Path,
     ref: str,
     *,
-    include_orphans: bool = False,
     directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
-) -> dict[str, bytes]:
+) -> dict[pathlib.Path, str]:
     relative_parent = pathlib.Path(directory) / relative_main.parent
     result = _git_command.run(
-        ["ls-tree", "-rz", "--name-only", ref, "--", relative_parent.as_posix()],
+        ["ls-tree", "-rz", ref, "--", relative_parent.as_posix()],
         cwd=private_notes,
         check=True,
         capture_output=True,
@@ -227,15 +226,32 @@ def bundle_contents_at_ref(
         raise _wi_web_input.WebInputError("git ls-treeの出力をbytesとして取得できません", next_action=REPORT_BUG_NEXT_ACTION)
     main_path = relative_parent / relative_main.name
     stem = relative_main.stem
-    paths = tuple(pathlib.Path(raw.decode("utf-8")) for raw in result.stdout.split(b"\0") if raw)
-    bundle = tuple(
-        path
-        for path in paths
-        if path.parent == relative_parent
-        and (path == main_path or path.name.startswith(f"{stem}."))
-        and not excluded_path(path)
-    )
-    if main_path not in bundle and not include_orphans:
+    bundle: dict[pathlib.Path, str] = {}
+    for raw in result.stdout.split(b"\0"):
+        if not raw:
+            continue
+        entry, name = raw.split(b"\t", 1)
+        _mode, kind, oid = entry.split()
+        path = pathlib.Path(name.decode("utf-8"))
+        if (
+            kind == b"blob"
+            and path.parent == relative_parent
+            and (path == main_path or path.name.startswith(f"{stem}."))
+            and not excluded_path(path)
+        ):
+            bundle[path] = oid.decode("ascii")
+    return bundle
+
+
+def bundle_contents_at_ref(
+    private_notes: pathlib.Path,
+    relative_main: pathlib.Path,
+    ref: str,
+    *,
+    directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY,
+) -> dict[str, bytes]:
+    bundle = bundle_entries_at_ref(private_notes, relative_main, ref, directory=directory)
+    if pathlib.Path(directory) / relative_main not in bundle:
         return {}
     contents: dict[str, bytes] = {}
     for path in bundle:
