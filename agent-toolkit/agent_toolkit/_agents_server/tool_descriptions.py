@@ -111,7 +111,8 @@ CWD_DESCRIPTION = parameter_description(
 
 
 HANDOFF_MODEL_INPUTS = (
-    "前任のユーザー指定は変更しない限り引き継ぐ。それ以外の候補列からの切替は、対応する工程名を`model_type`へ指定する。"
+    "前任の役割設定内の候補列と記録済みのユーザー指定は、変更しない限り引き継ぐ。"
+    "工程が不明な自由本文の直接指定から続ける場合などは、工程名か設定内の候補を`model_type`へ明示する。"
     "新たなユーザー指定は`model_override=user_instruction`を添える。"
     "後任も、今回の執筆モデルの利用をユーザーが指示した場合だけ`write`を選ぶ。"
 )
