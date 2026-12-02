@@ -4,16 +4,54 @@ import json
 import os
 import time
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import progress_findings
+from agent_toolkit._agents_server import progress_evidence, progress_findings
 from agent_toolkit._atk.wi.formatters import NewWorkItem
-from agent_toolkit._common import session_state
+from agent_toolkit._common import session_registry, session_state
 from agent_toolkit._hooks import progress_self_check
 from agent_toolkit._testing.pretooluse_support import _run_hook_in_process
 
 _INTERVAL = progress_self_check.SELF_CHECK_INTERVAL_SECONDS
+
+
+def test_freeform_assignment_does_not_hide_progress_counts(tmp_path, monkeypatch):
+    first, second, third = (f"20261201-110001-00{number}.md" for number in range(1, 4))
+    launches = {
+        "single": (None, f"## 目的\n{first}"),
+        "multiple": (None, f"## 目的\n{second} と {third} と {second}"),
+        "unnamed": (None, "## 目的\n助言する"),
+        "malformed": ("exec.subagent.md", "起動\n入力:\n## 目的"),
+        "review": ("reader-fit-review.subagent.md", "起動\n入力:\n対象: 画面\n"),
+    }
+
+    def resolve(session):
+        role, prompt = launches[session]
+        return SimpleNamespace(
+            owner_root_session_id="owner",
+            state=session_registry.Resolution.RUNNING,
+            resume_pending=False,
+            live_executors=[object()],
+            resume_info=SimpleNamespace(
+                cwd=str(tmp_path), launch_info=session_registry.LaunchInfo(task_role=role, prompt=prompt)
+            ),
+        )
+
+    common = tmp_path / ".git"
+    result = progress_evidence.Assignments(complete=True)
+    scan = progress_evidence._AssignmentScan(
+        result, "owner", dict.fromkeys(launches), {}, 0.0, lambda *_: None, target_keys=((common, "repo"),)
+    )
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+    monkeypatch.setattr(progress_evidence, "_publication_common", lambda _path: common)
+    for session in launches:
+        progress_evidence._assigned_session(scan, session, {"owner_agent_id": "main"}, tmp_path)
+    assert result.complete
+    assert result.unassigned_sessions == 2
+    assert {name for name in (first, second, third) if result.for_wi("repo", name)} == {first, second, third}
+    assert not (result.targets or result.receipts or result.selection or result.lane_pending)
 
 
 def _seed(session_id: str, agent_id: str, *, started_at: float, last_notified_at: float) -> None:

@@ -311,6 +311,8 @@ def _point_text(
         session_id, progress, now, state
     )
     throughput = _throughput_text(progress, assigned, observation_wait, now, previous, remarks, transcript_records or [])
+    if assigned.unassigned_sessions:
+        throughput += f"\nWIの担当を特定できなかった稼働中の委譲先: {assigned.unassigned_sessions}件。"
     if not categories and not verify_capacity:
         return throughput
     lines = [f"[{cat.key}] {cat.label}: {len(cat.items)}件（例 {cat.representative}）" for cat in categories.values()]
@@ -384,6 +386,8 @@ def _new_wi_text(
             if include_current
             else ""
         )
+    except ActionableError as error:
+        point_text = f"対象別の進行は未確認。{error.message}" + unavailable
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         point_text = f"対象別の進行は未確認（{type(error).__name__}）。" + unavailable
     if (rows := progress.new_wis) is None:

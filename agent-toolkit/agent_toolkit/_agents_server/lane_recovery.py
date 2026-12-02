@@ -146,7 +146,10 @@ def recoverable_assignment(
         or active_root(owner, environment, state_root) != request.root
     ):
         return False
-    params = task_documents.task_prompt_inputs(session.prompt)
+    try:
+        params = task_documents.task_prompt_inputs(session.prompt)
+    except ValueError:
+        return False
     if params.get("担当種別") != "レーン担当":
         return False
     worktree = pathlib.Path(session.cwd)

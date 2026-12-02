@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 _MAX_RECORD_BYTES = 512 * 1024
 _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 _START_LINE = re.compile(r"^(\S+) (着手待ち|実着手|実再開): (\S+)$")
+_MENTIONED_WI = re.compile(rf"(?<![\w.-]){DATED_NAME.pattern}(?![\w.-])")
 
 type Publication = Literal["published", "not_covered", "unknown"]
 type RepositoryIdentity = tuple[pathlib.Path, pathlib.Path, str]
@@ -54,6 +55,7 @@ class Assignments:
     uncertain: set[str] = dataclasses.field(default_factory=set)
     started: dict[tuple[str, str], tuple[float, bool]] = dataclasses.field(default_factory=dict)
     complete: bool = False
+    unassigned_sessions: int = 0
     terminal_sessions: set[str] = dataclasses.field(default_factory=set)
     plan_missing: bool = False
     live_sessions: frozenset[str] | None = None
@@ -409,9 +411,24 @@ def _lane_reviews(scan: _AssignmentScan, lanes: set[str]) -> set[str]:
                 continue
             active = scan.live.get(session) == lane
             if active or (current.state is session_registry.Resolution.TERMINAL and not current.inferred_terminal):
-                inputs = task_documents.task_prompt_inputs(info.launch_info.prompt)
-                _read_review(scan.result, session, info, inputs, active, scan.now)
+                inputs = checked(partial(task_documents.task_prompt_inputs, info.launch_info.prompt), None)
+                if inputs is not None:
+                    _read_review(scan.result, session, info, inputs, active, scan.now)
+                elif active:
+                    scan.result.unassigned_sessions += 1
     return covered
+
+
+def _assign_freeform(scan: _AssignmentScan, info: ResumeInfo) -> None:
+    names = set(_MENTIONED_WI.findall(info.launch_info.prompt))
+    cwd = pathlib.Path(info.cwd)
+    if names and cwd.is_absolute() and (directory := _publication_common(cwd)) is not None:
+        keys = {key for common, key in scan.target_keys if common == directory}
+        if len(keys) == 1:
+            key = next(iter(keys))
+            scan.result.wis.update((key, name) for name in names)
+            return
+    scan.result.unassigned_sessions += 1
 
 
 def _assigned_session(scan: _AssignmentScan, session: str, record: object, root: pathlib.Path) -> None:
@@ -453,7 +470,15 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
     if "\n## 前任からの引き継ぎ\n" in info.launch_info.prompt:
         result.handoffs[session] = info.launch_info.created_at
     role = _role(info)
-    inputs = task_documents.task_prompt_inputs(info.launch_info.prompt)
+    if role is None:
+        if active:
+            _assign_freeform(scan, info)
+        return
+    inputs = checked(partial(task_documents.task_prompt_inputs, info.launch_info.prompt), None)
+    if inputs is None:
+        if active:
+            result.unassigned_sessions += 1
+        return
     # 旧名は改名前に起動した公開担当の記録を読むために受ける。  # pyfltr: allow-comment
     if role in {"publication", "session-termination"}:
         _publication_result(result, info, terminal, scan.now)
