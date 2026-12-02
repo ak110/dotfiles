@@ -27,9 +27,6 @@ lazy from pyfltr.config.config import load_config
 from pytools._internal import pytest_verification_area
 from pytools._internal.common import format_cli_error, run_subprocess
 
-_LIST_LIMIT = 50
-
-_SHOW_LIMIT = 5
 _QUERY_TIMEOUT_SECONDS = 60
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
 _REUSABLE_SUBCOMMANDS = frozenset({"run", "ci", "fast"})
@@ -44,6 +41,7 @@ _SHARDS_SCRIPT = (
 
 _OVERRIDE_CHECK = "ty"
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
+_INTEGRATION_EVIDENCE_ENV = "DOTFILES_INTEGRATION_EVIDENCE"
 _NON_NARROWING_FLAGS = frozenset(
     {
         "--no-fix",
@@ -175,6 +173,18 @@ def main(argv: list[str] | None = None) -> int:
         "--integration-cross-contracts", metavar="OID", help="統合先の完全OIDから必要な横断試験を選び、合成候補で検証する。"
     )
     parser.add_argument(
+        "--integration-evidence",
+        action="append",
+        default=[],
+        type=pathlib.Path,
+        metavar="RECORD",
+        help=(
+            "同じ作業ツリー・環境でpyfltr run --no-fix --output-format=jsonlを実行した検証記録。"
+            "実行時から同じ絶対パスの設定ファイルをPYFLTR_GLOBAL_CONFIGで指定した場合に限り、検証済みコマンドを再利用する。"
+            "追随差分がdocs/配下のMarkdown本文だけの場合は組み込みのtyを再利用できる。"
+        ),
+    )
+    parser.add_argument(
         "--review-static",
         metavar="BASE",
         help="着手時の版からHEADまでに変わったファイルへ初回実行レビュー前の型・lintを実行する。",
@@ -216,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--pytest-shardsは--verify-runと組で指定する")
     if args.verification_manages_slot and args.integration_cross_contracts is None:
         parser.error("--verification-manages-slotは--integration-cross-contractsと組で指定する")
+    if args.integration_evidence and args.integration_cross_contracts is None:
+        parser.error("--integration-evidenceは--integration-cross-contractsと組で指定する")
     try:
         review = json.loads(args.consumer_review.read_text(encoding="utf-8")) if args.consumer_review is not None else None
     except (OSError, ValueError) as exc:
@@ -245,7 +257,10 @@ def main(argv: list[str] | None = None) -> int:
         print("pyfltr-precommit: pyfltrが見つからない。`uv sync --frozen`で開発環境を準備する。", file=sys.stderr)
         return 2
     if args.integration_cross_contracts is not None:
-        return _verify_integration_cross_contracts(pyfltr, args.integration_cross_contracts)
+        evidence = args.integration_evidence or [
+            pathlib.Path(path) for path in os.environ.get(_INTEGRATION_EVIDENCE_ENV, "").split(os.pathsep) if path
+        ]
+        return _verify_integration_cross_contracts(pyfltr, args.integration_cross_contracts, evidence)
     if args.review_static is not None:
         try:
             return _run_review_static(pathlib.Path.cwd(), pyfltr, args.review_static)
@@ -452,21 +467,106 @@ def _run_review_static(root: pathlib.Path, executable: str, base: str) -> int:
     ).returncode
 
 
-def _verify_integration_cross_contracts(pyfltr: str, base: str) -> int:
+def _verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.Sequence[pathlib.Path] = ()) -> int:
     root = pathlib.Path.cwd()
     try:
         scope = cross_scope(root, base)
-        required = _required_by_command((item["test"] for item in scope.tests), (item["path"] for item in scope.type_checks))
+        required = scope.by_command(_OVERRIDE_CHECK)
         if not required:
             return 0
-        reuse = find_reusable_run(root, pyfltr, cross_required=required)
+        remaining = required.copy()
+        for path in evidence:
+            if proof := _integration_record_run(path, root, pyfltr):
+                run_id, docs = proof
+                latest = _latest_change_ns(root, excluded=docs)
+                if not isinstance(latest, int):
+                    continue
+                for command, paths in list(remaining.items()):
+                    if docs is not None and command != _OVERRIDE_CHECK:
+                        continue
+                    if not _archived_coverage_problem(
+                        pyfltr, root, run_id, {command: paths}, latest=latest, basetemp=None, builtin_ty=docs is not None
+                    ):
+                        print(f"合成候補の{command}にrun {run_id}の成功を再利用する。")
+                        del remaining[command]
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"横断試験の範囲または実行情報を取得できない: {exc}", file=sys.stderr)
         return 1
-    if reuse.run_id is not None:
-        print(f"合成候補の横断検証にrun {reuse.run_id}の成功を再利用する。")
-        return 0
-    return _run_cross_checks(pyfltr, root, required)
+    return _run_cross_checks(pyfltr, root, remaining) if remaining else 0
+
+
+def _integration_record_run(path: pathlib.Path, root: pathlib.Path, pyfltr: str) -> tuple[str, frozenset[str] | None] | None:
+    try:
+        if not path.is_absolute():
+            return None
+        record = json.loads(path.read_text(encoding="utf-8"))
+        argv = record["argv"]
+        if not isinstance(argv, list) or len(argv) < 2 or not all(isinstance(arg, str) for arg in argv):
+            return None
+        executable = shutil.which(argv[0])
+        if executable is None or pathlib.Path(executable).resolve() != pathlib.Path(pyfltr).resolve() or argv[1] != "run":
+            return None
+        if "--no-fix" not in argv or "--output-format=jsonl" not in argv or _run_basetemp(argv[1:]) is not None:
+            return None
+        head = git_command.run(
+            ["rev-parse", "--verify", "HEAD"], root, capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
+        )
+        if head.returncode:
+            return None
+        current = head.stdout.strip()
+        old = record["git_head"]
+        docs: frozenset[str] | None = None
+        if old != current:
+            docs = _type_check_neutral_docs(root, old, current)
+            if docs is None:
+                return None
+        previous = old if docs is not None else None
+        if report := run_command.reusable_success(path, argv, root, equivalent_head=previous):
+            global_config = pathlib.Path(os.environ.get("PYFLTR_GLOBAL_CONFIG", ""))
+            if not global_config.is_absolute() or not global_config.is_file():
+                return None
+            boundary = _to_ns(report.get("timing", {}).get("command_started_at"))
+            for stat in (global_config.lstat(), global_config.stat()):
+                if max(_upper_bound_ns(stat.st_mtime_ns), _upper_bound_ns(stat.st_ctime_ns)) >= boundary:
+                    return None
+            with pathlib.Path(report["stdout_path"]).open(encoding="utf-8") as stream:
+                header = json.loads(stream.readline())
+            if header.get("kind") == "header" and isinstance(run_id := header.get("run_id"), str):
+                return run_id, docs
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
+        return None
+    return None
+
+
+def _type_check_neutral_docs(root: pathlib.Path, old: object, current: str) -> frozenset[str] | None:
+    if not isinstance(old, str) or len(old) != len(current) or any(char not in "0123456789abcdef" for char in old):
+        return None
+    if os.environ.get("PYTHONPATH"):
+        return None
+    ancestor = git_command.run(["merge-base", "--is-ancestor", old, current], root, timeout=_QUERY_TIMEOUT_SECONDS)
+    if ancestor.returncode:
+        return None
+    changes = git_command.run(
+        ["diff", "--raw", "--no-renames", "--no-ext-diff", "-z", old, current],
+        root,
+        capture_output=True,
+        timeout=_QUERY_TIMEOUT_SECONDS,
+    )
+    if changes.returncode:
+        return None
+    fields = iter(changes.stdout.rstrip(b"\0").split(b"\0")) if changes.stdout else iter(())
+    docs = set()
+    for detail, name in zip(fields, fields, strict=True):
+        path = os.fsdecode(name)
+        if (
+            not detail.startswith(b":100644 100644 ")
+            or not detail.endswith(b" M")
+            or not path.startswith("docs/")
+            or not path.endswith(".md")
+        ):
+            return None
+        docs.add(path)
+    return frozenset(docs)
 
 
 def _required_by_command(tests: Iterable[str], typed: Iterable[str]) -> dict[str, set[str]]:
@@ -519,7 +619,14 @@ def _run_cross_checks(pyfltr: str, root: pathlib.Path, required: dict[str, set[s
 
 
 def _archived_coverage_problem(
-    pyfltr: str, root: pathlib.Path, run_id: str, required: dict[str, set[str]], *, latest: int, basetemp: pathlib.Path | None
+    pyfltr: str,
+    root: pathlib.Path,
+    run_id: str,
+    required: dict[str, set[str]],
+    *,
+    latest: int,
+    basetemp: pathlib.Path | None,
+    builtin_ty: bool = False,
 ) -> str:
     commands = set(required)
     if basetemp is not None:
@@ -551,6 +658,11 @@ def _archived_coverage_problem(
             or not all(isinstance(path, str) and not path.startswith("-") for path in argv[-count:])
         ):
             return f"指定runで{command}の実検査対象と成功を確認できない"
+        if builtin_ty and (
+            command != _OVERRIDE_CHECK
+            or not _builtin_ty_input(root, typing.cast("list[str]", argv[:-count]), _to_ns(record.get("started_at")))
+        ):
+            return "追随前の型検査がMarkdown本文を入力にしないことを確認できない"
         if (
             command == "pytest"
             and basetemp is not None
@@ -562,6 +674,35 @@ def _archived_coverage_problem(
         if missing := sorted(path for path in required.get(command, ()) if root / path not in actual):
             return f"指定runの{command}で未検査の必須対象: {', '.join(missing)}"
     return ""
+
+
+def _builtin_ty_input(root: pathlib.Path, argv: list[str], started: int) -> bool:
+    if argv[:5] != ["uv", "run", "--frozen", "ty", "check"]:
+        return False
+    for command in ("uv", "ty"):
+        executable = shutil.which(command)
+        if executable is None:
+            return False
+        try:
+            stat = pathlib.Path(executable).stat()
+        except OSError:
+            return False
+        if max(_upper_bound_ns(stat.st_mtime_ns), _upper_bound_ns(stat.st_ctime_ns)) >= started:
+            return False
+    options = iter(argv[5:])
+    for arg in options:
+        if arg in {"--python-version", "--output-format", "--error", "--warn", "--ignore"}:
+            if not isinstance(value := next(options, None), str) or value.startswith("-"):
+                return False
+        elif arg == "--extra-search-path":
+            if not isinstance(directory := next(options, None), str):
+                return False
+            path = (root / directory).resolve()
+            if not path.is_relative_to(root) or not path.is_dir():
+                return False
+        elif arg != "--error-on-warning":
+            return False
+    return True
 
 
 def _archived_basetemp_problem(argv: list[str], record: dict[str, typing.Any], basetemp: pathlib.Path) -> str:
@@ -585,16 +726,11 @@ def find_reusable_run(
     directory: pathlib.Path,
     pyfltr: str,
     *,
-    run_id: str | None = None,
+    run_id: str,
     review: object = None,
     base: str | None = None,
-    cross_required: dict[str, set[str]] | None = None,
     shards: pathlib.Path | None = None,
 ) -> Reuse:
-    if run_id is None and cross_required is None:
-        raise ValueError("run IDか、統合候補の必須検証を指定する")
-    if shards is not None and run_id is None:
-        raise ValueError("分割実行の保存先はrun IDと組で指定する")
     toplevel = git_command.run(
         ["-C", str(directory), "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=_QUERY_TIMEOUT_SECONDS
     )
@@ -620,100 +756,49 @@ def find_reusable_run(
     version = run_subprocess([pyfltr, "--version"], timeout=_QUERY_TIMEOUT_SECONDS, cwd=root, tag="pyfltr")
     if version is None or version.returncode:
         return Reuse(None, f"pyfltrの版を取得できない: {format_cli_error(version)}")
-    if run_id is not None:
-        specified: dict[str, typing.Any] = {"run_id": run_id, "finished_at": None, "commands": ["pytest"]}
-        listed: dict[str, typing.Any] | str = {"runs": [specified]}
+    shown = _query_json(pyfltr, root, ["show-run", run_id, "--output-format", "json"])
+    if isinstance(shown, str):
+        return Reuse(None, shown)
+    meta = shown.get("meta", {})
+    cwd = meta.get("cwd")
+    archived_argv = meta.get("argv", [])
+    if not isinstance(cwd, str) or not cwd or pathlib.Path(cwd).resolve() != root:
+        return Reuse(None, "cwdが現在の作業ツリーと一致しない")
+    if f"pyfltr {meta.get('version')}" != version.stdout.strip():
+        return Reuse(None, "pyfltrの版が現在と一致しない")
+    try:
+        basetemp = _run_basetemp(archived_argv, disable_pytest=shards is not None)
+    except ValueError as exc:
+        return Reuse(None, str(exc))
+    if basetemp is not None and (meta.get("status") != "completed" or meta.get("exit_code") != 0):
+        return Reuse(None, "指定runが成功していないためpytest専用領域の結果を再利用できない")
+    if shards is not None:
+        if meta.get("status") != "completed" or meta.get("exit_code") != 0:
+            return Reuse(None, "指定runが成功していない")
+        if _to_ns(meta.get("started_at")) <= latest:
+            return Reuse(None, "現在の内容でpytestが成功した実行が無い")
     else:
-        listed = _query_json(pyfltr, root, ["list-runs", "--limit", str(_LIST_LIMIT), "--output-format", "json"])
-    if isinstance(listed, str):
-        return Reuse(None, listed)
-    # 分割実行と組にする時は、runのpytestを求めず保存先の判定で置き換える。  pyfltr: allow-comment
-    commands = set(cross_required) if cross_required is not None else set() if shards is not None else {"pytest"}
-    candidates = (
-        list(listed["runs"])
-        if run_id is not None
-        else sorted(
-            (
-                run
-                for run in listed.get("runs", [])
-                if _to_ns(run.get("finished_at")) > latest and commands.issubset(run.get("commands", []))
-            ),
-            key=lambda run: _to_ns(run.get("finished_at")),
-            reverse=True,
-        )
-    )
-    for run in candidates[:_SHOW_LIMIT]:
-        shown = _query_json(pyfltr, root, ["show-run", run["run_id"], "--output-format", "json"])
-        if isinstance(shown, str):
-            return Reuse(None, shown)
-        meta = shown.get("meta", {})
-        cwd = meta.get("cwd")
-        archived_argv = meta.get("argv", [])
-        basetemp = None
-        argv_error = ""
-        try:
-            basetemp = _run_basetemp(archived_argv, disable_pytest=shards is not None)
-        except ValueError as exc:
-            argv_error = str(exc)
-        if basetemp is not None and (meta.get("status") != "completed" or meta.get("exit_code") != 0):
-            argv_error = "指定runが成功していないためpytest専用領域の結果を再利用できない"
-        if run_id is not None:
-            if not isinstance(cwd, str) or not cwd or pathlib.Path(cwd).resolve() != root:
-                return Reuse(None, "cwdが現在の作業ツリーと一致しない")
-            if f"pyfltr {meta.get('version')}" != version.stdout.strip():
-                return Reuse(None, "pyfltrの版が現在と一致しない")
-            if argv_error:
-                return Reuse(None, argv_error)
-            if shards is not None:
-                if meta.get("status") != "completed" or meta.get("exit_code") != 0:
-                    return Reuse(None, "指定runが成功していない")
-            elif not any(
-                command.get("command") == "pytest" and command.get("status") == "succeeded"
-                for command in shown.get("commands", [])
-            ):
-                return Reuse(None, "指定runでpytestの成功を確認できない")
+        passed = [
+            row for row in shown.get("commands", []) if row.get("command") == "pytest" and row.get("status") == "succeeded"
+        ]
+        if not passed:
+            return Reuse(None, "指定runでpytestの成功を確認できない")
+        if all(_to_ns(row.get("launch_boundary_at") or row.get("started_at")) <= latest for row in passed):
+            return Reuse(None, "現在の内容でpytestが成功した実行が無い")
 
-        completed = _succeeded_commands(shown.get("commands", []))
-        if (
-            isinstance(cwd, str)
-            and cwd
-            and pathlib.Path(cwd).resolve() == root
-            and f"pyfltr {meta.get('version')}" == version.stdout.strip()
-            and not argv_error
-            and commands <= completed
-            and (
-                any(
-                    command.get("command") == "pytest"
-                    and command.get("status") == "succeeded"
-                    and _to_ns(command.get("launch_boundary_at") or command.get("started_at")) > latest
-                    for command in shown.get("commands", [])
-                )
-                if "pytest" in commands
-                else _to_ns(meta.get("started_at")) > latest
-            )
-        ):
-            required = cross_required or {}
-            if cross_required is not None:
-                targets = _argv_targets(archived_argv)
-                if archived_argv[0] == "fast" or (not targets and "--no-always-targets" in archived_argv):
-                    continue
-            if run_id is not None:
-                required = _required_run_targets(root, archived_argv, review, base=base, pytest_external=shards is not None)
-                if isinstance(required, str):
-                    return Reuse(None, required)
-                if shards is not None:
-                    required = dict(required)
-                    if problem := _shards_problem(root, shards, archived_argv, required.pop("pytest", set())):
-                        return Reuse(None, problem)
-            if problem := _archived_coverage_problem(pyfltr, root, run["run_id"], required, latest=latest, basetemp=basetemp):
-                if run_id is not None:
-                    return Reuse(None, problem)
-                continue
-            return Reuse(run["run_id"], "")
-    return Reuse(None, "現在の内容でpytestが成功した実行が無い")
+    required = _required_run_targets(root, archived_argv, review, base=base, pytest_external=shards is not None)
+    if isinstance(required, str):
+        return Reuse(None, required)
+    if shards is not None:
+        required = dict(required)
+        if problem := _shards_problem(root, shards, archived_argv, required.pop("pytest", set())):
+            return Reuse(None, problem)
+    if problem := _archived_coverage_problem(pyfltr, root, run_id, required, latest=latest, basetemp=basetemp):
+        return Reuse(None, problem)
+    return Reuse(run_id, "")
 
 
-def _latest_change_ns(root: pathlib.Path) -> int | str:
+def _latest_change_ns(root: pathlib.Path, *, excluded: frozenset[str] | None = None) -> int | str:
     listed = git_command.run(
         ["-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         capture_output=True,
@@ -725,12 +810,21 @@ def _latest_change_ns(root: pathlib.Path) -> int | str:
     for name in listed.stdout.split(b"\0"):
         if not name:
             continue
-        path = root / os.fsdecode(name)
+        filename = os.fsdecode(name)
+        if excluded is not None and filename in excluded:
+            continue
+        path = root / filename
         paths.add(path)
     latest = 0
     for path in paths:
         try:
             stat = path.lstat()
+            if excluded is not None and path.is_symlink():
+                target = path.resolve(strict=True)
+                if not target.is_relative_to(root) or any((root / doc).is_relative_to(target) for doc in excluded):
+                    return "型検査の参照先が追随差分で変わる"
+                linked = target.stat()
+                latest = max(latest, _upper_bound_ns(linked.st_mtime_ns), _upper_bound_ns(linked.st_ctime_ns))
         except FileNotFoundError:
             return f"indexにあるファイルが作業ツリーに無い: {path.relative_to(root).as_posix()}"
 

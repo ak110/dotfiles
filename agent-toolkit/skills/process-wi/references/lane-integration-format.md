@@ -26,7 +26,7 @@ pushは委譲元が担う。
   統合の開始時に全ての返却ファイルを読み、採用予定のAWI群が重複も漏れもなく覆われていることを確かめる。
   各AWIには統合時の完成条件の判定（exec-reviewの「統合時の完成条件判定」）を適用し、各`達成`行に所在と観測内容の組があることも確かめる。
   再レビュー不要の修正で採否を変える条件は、同手順で受理した指摘管理表と検証記録を使う。
-  固定対象の統合時は、`review-record-acceptance.md`「固定対象の確認」の`atk run-script check-exec-review-origin`を`verification`へ入れる。
+  固定対象の統合時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`「固定対象の確認」の`atk run-script check-exec-review-origin`を`verification`へ入れる。
   受領時に使った`--adoption-head`と`--local-fix`もそのコマンドへ渡す。
   統合入力のHEADと`レビューHEAD`は区別して持つ。
 - `計画ファイル名一覧`: 重複の無いファイル名の順序付きのJSON配列（計画を作らなかったレーンでは`[]`）。
@@ -88,6 +88,8 @@ manifestは次の欄を持つJSONオブジェクトである。
 - `verification`: 統合前とmerge後の検証のargvの順序付き配列。
   マージありでは、統合先と合成候補のcommitの`pyproject.toml`にある`[tool.agent-toolkit.lane-integration]`の`verification`も必須となる。
   この設定値はコマンド1個のargv配列であり、CLIが末尾へ統合先の完全OIDを渡し、合成候補のworktreeで実行する。
+  プロジェクト固有の検証は、再開時もコマンドを起動する。
+  `verification_records`や前回の成功で起動を省かず、そのコマンドが実効入力を照合して再利用を判断する。
   コマンドが成功記録を調べ、再実行の時だけ自身で共有枠を取る場合は、コマンドが受理する`--verification-manages-slot`をargvへ加える。
   省略時は起動側が枠を取る。
   同じ設定は1回だけ実行し、設定が変わる統合では統合前後の両方を検証する。

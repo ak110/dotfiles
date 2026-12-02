@@ -527,6 +527,21 @@ def test_lane_integrate_help_passes_complete_writer_set_initially_and_on_resume(
         assert parsed.writer_session == ["<合意済み書込担当のセッションID>", "<別の合意済み書込担当のセッションID>"]
 
 
+def test_bulk_transition_commands_accept_the_same_filter_options() -> None:
+    commands = {name: parser for name, parser, _summary in _walk_commands()}
+    # `--state`は`return-to-inbox`が差し戻し元の指定に使う綴りと重なるため、このテストの期待集合から除く。
+    # フィルターの綴りの別名は`listing_test.py`が検証する。
+    expected = {"--all", "--type", "--status", "--answered", "--source", "--yes", "--skip-pull", "--target-repo"}
+
+    for command in (*_atk_help.BULK_TRANSITION_COMMANDS, "atk wi rm"):
+        option_strings = {
+            option
+            for action in commands[command]._actions  # pylint: disable=protected-access
+            for option in action.option_strings
+        }
+        assert expected <= option_strings, command
+
+
 def test_check_alerts_help_exposes_finite_operation_without_saving(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

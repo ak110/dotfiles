@@ -70,7 +70,8 @@ SDK切断前からCLIを停止する案は正常終了を妨げ、切断後だ�
 作業範囲・書き込み所有権・完成判定は委譲元が定め、役割担当の判断や統合許可は自由本文の担当へ移さない。
 自由本文の軽量modeは `execute` を、自由本文の全modeは `orchestrate` を起動前に拒否し、役割taskの既定値は保つ。
 
-候補列を直接指定するか役割の工程を `write` 以外へ変更する場合は、`model_override`に`user_instruction`または`fallback_failure`を渡す。
+工程設定に含まれる候補だけを明示する場合は、`model_override`を省く。
+設定外の候補を指定するか役割の工程を `write` 以外へ変更する場合は、`model_override`でユーザー指定か認められた週間上限による切替かを示す。
 明示・省略時の既定・役割宣言・後任起動から選んだ `write` は同じ設定を参照し、起動時にユーザーの発言を調べない。
 この工程の使用条件は[工程別モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md#工程別モデル設定)が定める。
 

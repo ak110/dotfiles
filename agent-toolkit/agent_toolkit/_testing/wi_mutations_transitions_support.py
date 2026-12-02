@@ -51,6 +51,18 @@ class _BulkTtyInput(io.StringIO):
         return True
 
 
+def _write_bulk_entry(
+    notes: pathlib.Path,
+    state: str,
+    filename: str,
+    *,
+    target_repo: str = "github.com/example/foo",
+) -> pathlib.Path:
+    path = _test_entry_path(notes, filename)
+    path.write_text(f"---\nstate: {state}\ntarget_repo: {target_repo}\ntype: awi\n---\n\nテスト本文\n", encoding="utf-8")
+    return path
+
+
 def _patch_bulk_git(monkeypatch: pytest.MonkeyPatch, commit_calls: list[str]) -> None:
     _disable_transition_git(monkeypatch)
     monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
@@ -60,6 +72,15 @@ def _patch_bulk_git(monkeypatch: pytest.MonkeyPatch, commit_calls: list[str]) ->
         "commit_and_push",
         lambda _private_notes, message, _paths, **_kwargs: commit_calls.append(message),
     )
+
+
+def _write_bulk_uwi(notes: pathlib.Path, state: str, filename: str) -> pathlib.Path:
+    path = _test_entry_path(notes, filename)
+    path.write_text(
+        f"---\nstate: {state}\ntarget_repo: github.com/example/foo\ntype: uwi\n---\n\n## 質問\n\n確認事項\n\n## 回答\n",
+        encoding="utf-8",
+    )
+    return path
 
 
 def _set_agent_environment(monkeypatch: pytest.MonkeyPatch, *, agent: bool) -> None:
