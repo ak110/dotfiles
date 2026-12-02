@@ -214,9 +214,13 @@ async def test_reader_fit_start_accepts_consistent_material_forms(
         (repository / "guide.md").write_text("現行本文\n", encoding="utf-8")
         head = commit_all(repository, "本文を更新")
         comparison: Any = {"repository": str(repository), "base": base, "head": head, "paths": ["guide.md"]}
+        params["未解決事項"] = "なし"
         if form == "git-scope":
-            scope.write_text("--- a/guide.md\n+++ b/guide.md\n@@\n-旧本文\n+現行本文\n", encoding="utf-8")
+            scope.write_text("", encoding="utf-8")
             comparison["判定範囲差分"] = {"guide.md": str(scope)}
+            findings = tmp_path / "findings.md"
+            findings.write_text("未解決の指摘\n", encoding="utf-8")
+            params["未解決事項"] = str(findings)
         params["成果物"] = str(repository / "guide.md")
         cwd = repository
     elif form == "collection":
@@ -255,12 +259,23 @@ async def test_reader_fit_start_accepts_consistent_material_forms(
     manager.start.assert_awaited_once()
     if form in {"git", "git-scope"}:
         prompt = manager.start.await_args.args[1]
+        assert f"未解決事項: {params['未解決事項']}" in prompt.splitlines()
+        updates = {key: value for key, value in params.items() if key in {"成果物", "比較資料", "修正範囲"}}
+        updates["レビュー種別"] = "再レビュー"
         followup = continuation_prompt(
             prompt,
             (),
             instruction="対象を更新して再レビューせよ",
-            extra_params={key: value for key, value in params.items() if key in {"成果物", "比較資料", "修正範囲"}},
+            extra_params=updates,
         )
+        assert "未解決事項:" not in followup
+        with pytest.raises(ActionableError, match="未解決事項"):
+            continuation_prompt(
+                prompt,
+                (),
+                instruction="対象を更新して再レビューせよ",
+                extra_params={**updates, "未解決事項": "保存先ではない"},
+            )
         for delivery in (prompt, followup):
             comparison_line = next(line for line in delivery.splitlines() if line.startswith("比較資料: "))
             (saved,) = json.loads(comparison_line.removeprefix("比較資料: "))

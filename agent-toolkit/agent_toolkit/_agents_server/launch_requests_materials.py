@@ -176,13 +176,15 @@ def _check_patch_consistency(name: str, before: str, patch_path: pathlib.Path, c
         )
 
 
-def _check_reader_materials(params: Mapping[str, str]) -> None:
+def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = False) -> None:
     current = _material_paths("成果物", params["成果物"])
     if len(set(current)) != len(current):
         raise _material_error("成果物", "現行本文のパスが重複している")
     review_kind = params.get("レビュー種別", "初回レビュー")
     if review_kind not in {"初回レビュー", "再レビュー", "引き継ぎ再レビュー"}:
         raise _material_error("レビュー種別", "初回レビュー・再レビュー・引き継ぎ再レビューのいずれかが必要")
+    if not continuation or "未解決事項" in params:
+        _check_reader_unresolved(params, review_kind)
     if "比較資料" in params:
         try:
             materials = json.loads(params["比較資料"])
@@ -190,7 +192,6 @@ def _check_reader_materials(params: Mapping[str, str]) -> None:
             raise _material_error("比較資料", "JSONオブジェクトまたはその配列を読めない") from error
         if isinstance(materials, dict) and set(materials) - {"判定範囲差分"} == {"repository", "base", "head", "paths"}:
             _check_git_reader_materials(materials, current)
-            _check_reader_unresolved(params, review_kind)
             return
         if isinstance(materials, dict) and len(current) == 1:
             materials = [materials]
@@ -250,10 +251,9 @@ def _check_reader_materials(params: Mapping[str, str]) -> None:
                 )
         if review_kind != "初回レビュー" and is_new:
             raise _material_error("比較元本文", "再レビューでは前回確認した本文が必要")
-    _check_reader_unresolved(params, review_kind)
 
 
-def prepare_reader_materials(params: Mapping[str, str]) -> Mapping[str, str]:
+def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = False) -> Mapping[str, str]:
     comparison = params.get("比較資料")
     if comparison is None:
         return params
@@ -263,7 +263,7 @@ def prepare_reader_materials(params: Mapping[str, str]) -> Mapping[str, str]:
         return params
     if not isinstance(materials, dict) or set(materials) - {"判定範囲差分"} != {"repository", "base", "head", "paths"}:
         return params
-    _check_reader_materials(params)
+    _check_reader_materials(params, continuation=continuation)
     repository, base, head = (materials[key] for key in ("repository", "base", "head"))
 
     def read_git(*args: str, missing_ok: bool = False) -> bytes:
@@ -319,7 +319,7 @@ def prepare_reader_materials(params: Mapping[str, str]) -> Mapping[str, str]:
         "比較資料": json.dumps(saved, ensure_ascii=False),
         "修正範囲": f"{params.get('修正範囲', '')}（比較元: {base}、対象版: {head}）",
     }
-    _check_reader_materials(prepared)
+    _check_reader_materials(prepared, continuation=continuation)
     return prepared
 
 

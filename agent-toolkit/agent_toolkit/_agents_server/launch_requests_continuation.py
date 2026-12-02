@@ -159,7 +159,7 @@ def continuation_prompt(
     if contract.instruction == "再レビューせよ" and documents[0].name == "exec-review.subagent.md":
         _check_review_responses(launch_prompt, documents[0], params["round"], cwd)
     inputs = (
-        prepare_reader_materials(params)
+        prepare_reader_materials(params, continuation=True)
         if documents[0].name == "reader-fit-review.subagent.md" and "成果物" in params
         else params
     )
