@@ -107,6 +107,7 @@ def load_root(
     state_root: pathlib.Path | None = None,
     *,
     cutoff: datetime.datetime | None = None,
+    reconcile_registry: bool = True,
 ) -> SessionSnapshot:
     """同じrootの状態を更新時刻で重複排除し、欠損のある観測には取得失敗を添える。 pyfltr: allow-comment
 
@@ -154,11 +155,12 @@ def load_root(
             previous = snapshot.sessions.get(session_id)
             if previous is None or str(previous.get("updated_at", "")) <= str(session.get("updated_at", "")):
                 snapshot.sessions[session_id] = session
-    for session_id, session in snapshot.sessions.items():
-        if session.get("status") in _ACTIVE_STATUSES and (
-            end := registry_end_status(session_id, session.get("turn_seq"), state_root)
-        ):
-            # 行は残し、所有する状態ファイルと委譲元の識別を結果・通知の回収経路に保つ。 pyfltr: allow-comment
-            session["status"] = end
-            session["registry_superseded"] = True
+    if reconcile_registry:
+        for session_id, session in snapshot.sessions.items():
+            if session.get("status") in _ACTIVE_STATUSES and (
+                end := registry_end_status(session_id, session.get("turn_seq"), state_root)
+            ):
+                # 行は残し、所有する状態ファイルと委譲元の識別を結果・通知の回収経路に保つ。 pyfltr: allow-comment
+                session["status"] = end
+                session["registry_superseded"] = True
     return snapshot
