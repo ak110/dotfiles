@@ -8,7 +8,14 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, result_projection, shared_layout, shared_roots, state
+from agent_toolkit._agents_server import (
+    agents_wait,
+    delegation_ownership,
+    result_projection,
+    shared_layout,
+    shared_roots,
+    state,
+)
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
@@ -468,7 +475,25 @@ def test_wait_displays_recovered_continuation_without_redelivering_result(
     assert "agent_message" not in row
 
 
-@pytest.mark.parametrize("mode", ["same", "simultaneous", "target", "branch", "stale", "restarted", "finalized", "killed"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "same",
+        "simultaneous",
+        "target",
+        "branch",
+        "stale",
+        "restarted",
+        "finalized",
+        "killed",
+        "foreign",
+        "malformed",
+        "transferred-in",
+        "transferred-in-finalized",
+        "transferred-in-stopped",
+        "transferred-out",
+    ],
+)
 def test_wait_groups_only_current_ready_lanes_for_one_destination(
     wait_environment: pathlib.Path,
     tmp_path: pathlib.Path,
@@ -477,13 +502,28 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
     mode: str,
 ) -> None:
     old_id, new_id = "session-2", "session-3"
+    if mode.startswith("transferred-"):
+        previous, successor = ("root-session", "other-root") if mode == "transferred-out" else ("other-root", "root-session")
+        delegation_ownership.move(
+            old_id, previous=previous, successor=successor, source=(previous, f"{previous}.json"), root=tmp_path
+        )
     roles = pathlib.Path(agents_wait.__file__).resolve().parents[2] / "skills" / "delegate" / "roles"
     role = roles / "exec.subagent.md"
     worktree = tmp_path / "target"
     ready = "統合準備完了\n統合区分: マージあり"
-    existing = {"owner_agent_id": "main", "pending_observation": False, "kill_requested": mode == "killed"}
+    existing = {
+        "owner_agent_id": "different-owner" if mode == "foreign" else "main",
+        "pending_observation": False,
+        "kill_requested": mode == "killed",
+    }
     monkeypatch.setattr(
-        agents_wait.continuation_wait.session_state, "read_state", lambda _: {"agents_server_sessions": {old_id: existing}}
+        agents_wait.continuation_wait.session_state,
+        "read_state",
+        lambda owner: (
+            {"agents_server_sessions": {old_id: existing}}
+            if (owner == "other-root") == mode.startswith("transferred-in")
+            else {}
+        ),
     )
     original_resolve = session_registry.resolve
 
@@ -497,7 +537,9 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
             f"{task_documents.task_prompt_header(role)}\n入力:\n担当種別: レーン担当\n"
             f"レーン識別子: lane-{identifier[-1]}\n統合先worktree: {base}\n統合先branch: {branch}"
         )
-        body = "統合完了" if old and mode == "finalized" else ready
+        if old and mode == "malformed":
+            inputs += "\n廃止済みの入力形式"
+        body = "統合完了" if old and mode in {"finalized", "transferred-in-finalized"} else ready
         sequence = 1 if old and mode == "stale" else 2
         info = session_registry.ResumeInfo(
             engine="codex",
@@ -514,6 +556,8 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
         resolution = (
             session_registry.Resolution.RUNNING if old and mode == "restarted" else session_registry.Resolution.TERMINAL
         )
+        if old and mode == "transferred-in-stopped":
+            resolution = session_registry.Resolution.RELEASED
         return session_registry.SessionResolution(resolution, resume_info=info)
 
     monkeypatch.setattr(session_registry, "resolve", resolve)
@@ -527,8 +571,14 @@ def test_wait_groups_only_current_ready_lanes_for_one_destination(
         atk.main(["agents", "wait"])
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert next(row for row in rows if row["session_id"] == new_id)["status"] == "completed"
+    if mode == "transferred-in":
+        (notice,) = [row for row in rows if row["session_id"] == old_id]
+        assert notice["status"] == "awaiting_reply"
+        assert "agent_message" not in notice and "agent_message_path" not in notice
+    if mode in {"transferred-out", "transferred-in-finalized", "transferred-in-stopped"}:
+        assert all(row["session_id"] != old_id for row in rows)
     actions = [row["next_action"] for row in rows if "集約候補" in row.get("next_action", "")]
-    if mode in {"same", "simultaneous"}:
+    if mode in {"same", "simultaneous", "transferred-in"}:
         (action,) = actions
         assert str(worktree) in action and "develop" in action
         assert "lane-2" in action and "lane-3" in action and "代表レーンへ" in action

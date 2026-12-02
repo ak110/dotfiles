@@ -493,7 +493,8 @@ def test_removed_non_reference_target_does_not_require_reference_check(tmp_path:
 
 
 @pytest.mark.parametrize("include", [False, True])
-def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathlib.Path, include: bool) -> None:
+@pytest.mark.parametrize("compared", [False, True])
+def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathlib.Path, include: bool, compared: bool) -> None:
     root = init_repository(
         tmp_path / "repo",
         files={
@@ -502,7 +503,9 @@ def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathl
         },
         commit_message="init",
     )
-    snapshot = consumer_tests(root, ["helper.py"])
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() if compared else None
+    (root / "helper.py").write_text("VALUE = 2\n", encoding="utf-8")
+    snapshot = consumer_tests(root, ["helper.py"], base=base)
     assert [(row["test"], row["required"]) for row in snapshot["candidates"]] == [
         ("agent_toolkit_reference_invariant_test.py", False)
     ]
@@ -515,7 +518,7 @@ def test_adding_reference_check_to_targets_keeps_saved_decisions(tmp_path: pathl
         }
     ]
     review = {**snapshot, "decisions": decisions}
-    with_check = consumer_tests(root, ["helper.py", "agent_toolkit_reference_invariant_test.py"])
+    with_check = consumer_tests(root, ["helper.py", "agent_toolkit_reference_invariant_test.py"], base=base)
     assert with_check["candidates"] == snapshot["candidates"]
     assert required_tests(snapshot, review) == (["agent_toolkit_reference_invariant_test.py"] if include else [])
     assert required_tests(with_check, review) == ["agent_toolkit_reference_invariant_test.py"]
@@ -561,11 +564,19 @@ def test_static_read_is_required_from_git_diff_not_argv(
     evidence.write_text(json.dumps(review), encoding="utf-8")
     monkeypatch.chdir(root)
     options = ["--consumer-review", str(evidence)]
+    with pytest.raises(SystemExit, match="2"):
+        precommit_main(["--check-argv", "[]", "--against", base, "--consumer-review", "missing.json"])
+    assert "--consumer-tests --against <同じ比較元の完全OID>" in capsys.readouterr().err
     for target in (path, mention):
         argv = ["run", "--commands=pytest", target]
         assert precommit_main(["--check-argv", json.dumps(argv), "--against", base, *options]) == 1
         assert reader in capsys.readouterr().err
     assert precommit_main(["--check-argv", json.dumps(["run", "--commands=pytest", reader]), "--against", base, *options]) == 0
+    commit_all(root, "候補を変更")
+    assert precommit_main(["--check-argv", json.dumps(["run", "--commands=pytest", reader]), "--against", base, *options]) == 1
+    diagnostic = capsys.readouterr().err
+    assert "一致しない" in diagnostic
+    assert "--consumer-tests --against <同じ比較元の完全OID>" in diagnostic
 
 
 def test_comparison_keeps_only_the_referenced_same_name_document(tmp_path: pathlib.Path) -> None:
@@ -635,14 +646,29 @@ def test_fixed_sibling_and_literal_reads_are_required(
     base = commit_all(root, "init")
     (root / "spec.txt").write_text("後", encoding="utf-8")
     readers = ["literal_test.py", "open_test.py", "sibling_test.py"]
-    assert required_tests(consumer_tests(root, [], base=base)) == readers
+    snapshot = consumer_tests(root, [], base=base)
+    review = {
+        **snapshot,
+        "decisions": [
+            {"source": "spec.txt", "test": name, "include": False, "reason": reason}
+            for name, reason in (
+                ("other_test.py", "違うパスを明示して読む"),
+                ("moved_test.py", "移動後の異なる作業ディレクトリから読む"),
+                ("mention_test.py", "ファイル名への言及だけで読み取りはない"),
+            )
+        ],
+    }
+    assert required_tests(snapshot, review) == readers
     assert sorted(row["test"] for row in verification_targets.cross_scope(root, base).tests) == readers
+    evidence = tmp_path / "review.json"
+    evidence.write_text(json.dumps(review), encoding="utf-8")
+    options = ["--against", base, "--consumer-review", str(evidence)]
     monkeypatch.chdir(root)
     argv = ["run", "--commands=pytest", readers[0]]
-    assert precommit_main(["--check-argv", json.dumps(argv), "--against", base]) == 1
+    assert precommit_main(["--check-argv", json.dumps(argv), *options]) == 1
     diagnostic = capsys.readouterr().err
     assert all(reader in diagnostic for reader in readers[1:])
-    assert precommit_main(["--check-argv", json.dumps(argv + readers[1:]), "--against", base]) == 0
+    assert precommit_main(["--check-argv", json.dumps(argv + readers[1:]), *options]) == 0
 
 
 def test_inherited_override_is_required_through_export_alias(
