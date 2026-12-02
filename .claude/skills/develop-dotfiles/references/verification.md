@@ -63,7 +63,8 @@ dotfilesで検証する担当は、役割と変更した契約に応じて試験
   直接pytestで切り分ける場合も、同じ影響範囲のテストを指定する。
   前提条件と再検証の手順は`docs/development/audit-records-project-verification.md`に記載されている。
   該当節は「.claude/skills/develop-dotfiles/references/verification.md：変更範囲の検証の値：2026年10月4日」である。
-- 合成後に必要な横断テストは、`scripts/pyfltr_precommit.py --consumer-tests --against <統合先の完全OID> <変更ファイル...>` の `cross_contracts` を通常の利用側に加える。
+- 合成後に必要な横断テストは、`scripts/pyfltr_precommit.py --consumer-tests --against <統合先の完全OID>` の `cross_contracts` を通常の利用側に加える。
+  実行するパスを追加する時は、同じ比較元で事前検査に渡し、参照契約を含めて必要な試験を確かめる。
   `type_checks`には署名を変えた基底メソッドを上書きする派生実装のパスが入る。
   テストの補助ファイルも含め、`ty`の対象に加える。
   規範の記録と時刻の不変条件、CLI登録・ヘルプ、Markdownの参照、追跡する語句、子プロセスの終了を、該当する差分に限って確かめる。
