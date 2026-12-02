@@ -128,7 +128,7 @@ exec-reviewでレビュー指摘を修正する時も、この手順で実装す
   群ごとのレビューの開始と群をまたぐ検収は、`agent-toolkit:process-wi/references/process-wi-lanes.md`「統合とAWI終了」の手順1にある。
   内部の群は別のレーンや別の要求にせず、計画、検収、commitの対応、統合、メインへの返却はレーンが持つ。
 - 担当のモデル: ユーザーのモデル指定が下位の書き込み担当にも適用される場合だけ、その値を下位担当の`model_type`へ渡す。
-  指定のある場合は`model_override=user_instruction`と、delegateの本人指定による上書きで定める原文・回答の所在を`model_override_evidence`へ渡す。
+  指定のある場合は`model_override=user_instruction`と、delegateのユーザー指定による上書きで定める原文・回答の所在を`model_override_evidence`へ渡す。
   WIの`ユーザーコメント`による実装指定は、レーンが`exec`を`担当種別: 実装担当`、`対象WI`と確定した`実装範囲`で起動し、そのWIの実装だけに使う（レーン自身のモデルが異なっても止めない）。
   起動候補の表示だけでなく、実行記録のモデルと推論の深さを指定と比べ、変更と検証をレーンが受領する。
   指定が無ければdelegateの工程別モデル設定で、確定した作業に合う工程を選ぶ。

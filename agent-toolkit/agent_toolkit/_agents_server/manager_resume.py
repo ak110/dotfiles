@@ -76,7 +76,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
     async def _effort_catalog(self, engine: str) -> list[dict[str, Any]]:
         """所有backendが公開するモデル一覧で、Codexの実受理段を確認する。
 
-        本人・親の明示したeffort要求の監視が段の取得を使う。
+        呼び出し元セッション・直接の親の明示したeffort要求の監視が段の取得を使う。
         """
         return await cast(backends.ModelCatalog, self._backend(engine)).list_models()
 

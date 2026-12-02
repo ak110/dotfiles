@@ -37,7 +37,7 @@ def directive(scope: str, phase: str, model_type: str) -> str:
 
 
 def _last_input(records: Iterable[object], engine: str) -> tuple[int, str] | None:
-    """最後の本人入力より前へさかのぼって古い指定を有効にしない。 pyfltr: allow-comment"""
+    """最後のユーザー入力より前へさかのぼって古い指定を有効にしない。 pyfltr: allow-comment"""
     latest: tuple[int, str] | None = None
     for line, record in enumerate(records, 1):
         if not isinstance(record, dict):
@@ -254,7 +254,7 @@ def handoff_override(
 ) -> tuple[dict[str, Any] | None, str | None, str | None, bool]:
     """後任の起動で照合するWIの割当と、上書きの理由・根拠・継承の別を返す。 pyfltr: allow-comment
 
-    前任が本人指定のモデルで起動した`実装担当`なら、引数の指定が無い後任にも同じWIの本人コメントを根拠として引き継ぐ。
+    前任がユーザー指定のモデルで起動した`実装担当`なら、引数の指定が無い後任にも同じWIのユーザーコメントを根拠として引き継ぐ。
     """
     wi_task = wi_task_context(predecessor, role_type) if role_type is not None else None
     inherited_wi = implementation_wi(wi_task) if model_type is None and reason is None and evidence is None else None
@@ -435,11 +435,11 @@ def require(
     except OSError, ValueError, yaml.YAMLError:
         pass
     raise ActionableError(
-        "本人の原文・回答を取得できないか、今回の対象・工程・全候補に一致しない。委譲先は起動していない。",
+        "ユーザーの原文・回答を取得できないか、今回の対象・工程・全候補に一致しない。委譲先は起動していない。",
         next_action=(
             "役割起動ではmodel_typeを省き、自由本文では目的に合う工程名を指定する。"
-            "同じWIの本人コメントに担当モデルがあればmodel_override_evidence=wi:<WI名.md>を渡す。"
-            "今回の操作だけの上書きにはsession:<会話ID>:<行番号>かanswer:<UWI名>と、対象に一致する本人指定を使う: "
+            "同じWIのユーザーコメントに担当モデルがあればmodel_override_evidence=wi:<WI名.md>を渡す。"
+            "今回の操作だけの上書きにはsession:<会話ID>:<行番号>かanswer:<UWI名>と、対象に一致するユーザー指定を使う: "
             f"{expected}"
         ),
     )

@@ -86,7 +86,7 @@ def test_intake_repo_edit_notice_once_per_human_input(tmp_path, monkeypatch, cap
     for work in ("implement", "process-wi"):
         prompt("別の作業を開始して", work=work)
         assert "セッション境界" not in edit()
-    # implementの手順1でエージェントが起草のスキルを起動しても、本人が名指しした作業は替わらない。 pyfltr: allow-comment
+    # implementの手順1でエージェントが起草のスキルを起動しても、ユーザーが名指しした作業は替わらない。 pyfltr: allow-comment
     prompt("実装して", work="implement")
     start("add-awi-by-user")
     assert "セッション境界" not in edit(tracked)

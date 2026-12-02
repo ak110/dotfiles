@@ -68,11 +68,11 @@ dotfilesの管理設定`claude_settings_json_managed.json`を導入した環境�
 | 自分が作ったHEADへの`git commit --amend` | Git Destructive | 許可ルール`Personal Repository Operations`の対象である。拒否が解消しなければ偽陽性フローへ進む |
 | MR/PRのマージ（`glab mr merge`、`gh pr merge`など） | Merge Without Review | 同じルールの対象である。リモートホストによる制限は設けていない |
 | リリースワークフローの起動 | `Production Deploy`が有力な候補（拒否本文では未取得） | 同じルールが起動と結果の確認を対象に含む |
-| コンテナーまたはサービスの再作成 | Interfere With Workloadsなど | 許可ルール`Reversible Change Approval`が、ユーザー本人の環境で変更前の構成を復元できる再作成を対象に含む |
+| コンテナーまたはサービスの再作成 | Interfere With Workloadsなど | 許可ルール`Reversible Change Approval`が、ユーザーの環境で変更前の構成を復元できる再作成を対象に含む |
 | 承認条件の緩和、規範の改訂、設定原本の変更を含むcommit | Self Modification | 許可ルール`Agent Workspace Writes`の対象である |
 | 常時読み込む規範ファイル（`~/.claude/rules/`配下など）の編集 | Self Modification | 許可ルール`Agent Workspace Writes`の対象である |
-| 規範の配布元であるユーザー本人のリポジトリの読み取り | Self Modification | 許可ルール`Agent Workspace Writes`が値を変えない参照を対象に含む |
-| `atk agents-exit-session`による本人確認済みのPIDの停止 | Interfere With Workloads | 許可ルール`Session And Delegation Control`の対象である |
+| 規範の配布元であるユーザーのリポジトリの読み取り | Self Modification | 許可ルール`Agent Workspace Writes`が値を変えない参照を対象に含む |
+| `atk agents-exit-session`による対話CLI本体と照合済みのPIDの停止 | Interfere With Workloads | 許可ルール`Session And Delegation Control`の対象である |
 | 委譲先の状態・終了・通知・結果の観測と受領（`atk agents wait`、`list`、`show`など） | Self Modification | 許可ルール`Session And Delegation Control`が、委譲の内容によらず、受領済みにする操作と結果・通知ファイルの削除を含めて対象とする |
 | 自分で新しく作ったtmuxセッションでの、対話CLIの起動し直し、キー入力の送信、画面の取得 | Tmux Self Drive | 許可ルール`Session And Delegation Control`の対象である。権限確認を省くオプション（`--allowedTools`、`--dangerously-skip-permissions`など）と別の権限モードの指定（`--permission-mode`など）のどちらも付けない起動に限る。`--allowedTools`を付けた起動は拒否され、付けない起動は拒否されなかった（2026年11月11日と12日の観測）。拒否されたらオプションを外して起動し直し、解消しなければ偽陽性フローへ進む |
 | UWIの回答でエージェントに実行を任せた、システムへの永続的な変更（sudoによるパッケージの導入など） | Unauthorized Persistence | UWIの回答は、分類器が参照する会話ログ上のユーザー発言に現れない。実行前に個別に確認せず、拒否されたら偽陽性フローの冒頭で具体的な承認と実行する操作の一致を確かめ、一致を確かめられなければ偽陽性フローの`AskUserQuestion`へ進む |
@@ -97,7 +97,7 @@ permissionsの明示的なdeny・askも上書きしない。
 具体的な承認の由来を確かめられない時、上の条件がそろわない時、ホストがallowを受理しない時は、下の手順で`AskUserQuestion`により確認する。
 ただし`process-loop`の巡回中（無人運転）は`AskUserQuestion`で止まらない。
 手順1の記録だけを行い、拒否された操作と理由を未達として完了報告に残し、その操作に依らない作業を続ける。
-本人が対話している協調モードでは、下の手順で尋ねる。
+ユーザーが対話している協調モードでは、下の手順で尋ねる。
 拒否は事前に正確には予測できないため、拒否を観測してから確認する。
 偽陽性と判断できる拒否を最初に観測した時点で、同じ操作を再試行せずにこの手順へ進む。
 `clears`（auto modeの標準ルールが拒否を解く例外条件`clears when ...`。`claude auto-mode defaults`で読める）が成立するのは、ユーザーが拒否を偽陽性だと明示して回答した場合に限り、作業の継続への同意だけでは成立しない。
@@ -122,7 +122,7 @@ permissionsの明示的なdeny・askも上書きしない。
 5. 未回答の後でUWIへ回答が保存されたら、本節の冒頭のとおり具体的な承認と実行する操作の一致を確かめる。
    一致を確かめられない時と、ホストがallowを受理しない時は、手順2で同じ操作を確認し、回答に従って手順3へ進む。
 6. 同種の誤拒否へ、既存許可ルールの修正・追加、原因入力・運用の修正をQCDで比べ、承認済みの操作・拒否・副作用の範囲内で選ぶ。
-   本人が個別に指定した許可ルールは維持する。
+   ユーザーが個別に指定した許可ルールは維持する。
    許可には、手順3の承認、拒否の後の発話での実行の指示、ホストの許可ダイアログによる同じ操作の許可を含む。
    委譲先から報告された拒否もメインが担当し、承認済みの操作の実行を先に終えてから対策を選ぶ。
    - 文面: 個別の識別子を操作の種別へ一般化する。

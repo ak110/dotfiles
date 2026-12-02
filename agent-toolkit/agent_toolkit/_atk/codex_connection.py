@@ -19,7 +19,7 @@ API_KEY_SUBSCRIPTION_DIAGNOSTIC = (
 )
 """ChatGPTログイン以外のアカウントでsubscriptionを除いたことを示す診断。"""
 
-# クレジットの接続は自動で選ばない（本人の指示、2026-12-01）。 pyfltr: allow-comment
+# クレジットの接続は自動で選ばない（ユーザーの指示、2026-12-01）。 pyfltr: allow-comment
 _PROVIDER_KEYS = {"payg": "codex_payg_provider"}
 _CHATGPT_LOGIN_STATUS = "Logged in using ChatGPT"
 """`codex login status`がChatGPTログインを示す出力（Codex CLI 0.165.0の本体文字列で確認）。"""

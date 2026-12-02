@@ -119,8 +119,8 @@ async def check_model_override(
     )
     if inherited or reason not in ("user_instruction", "fallback_failure") or not (evidence or "").strip():
         raise ActionableError(
-            "候補外の起動には本人指定または全候補の週間上限を根拠とするmodel_overrideが必要です。委譲先は起動していない。",
-            next_action=next_action + "本人指定にはmodel_override=user_instructionと根拠を渡す。"
+            "候補外の起動にはユーザー指定または全候補の週間上限を根拠とするmodel_overrideが必要です。委譲先は起動していない。",
+            next_action=next_action + "ユーザー指定にはmodel_override=user_instructionと根拠を渡す。"
             "同じWIの担当モデルの指定はmodel_override_evidence=wi:<WI名.md>で参照する。",
         )
     assert evidence is not None
@@ -151,7 +151,7 @@ async def check_model_override(
         ):
             raise ActionableError(
                 "工程設定の全候補に、今回の起動区分に対応する週間上限を確認できない。委譲先は起動していない。",
-                next_action=next_action + "設定内の継続手段を使う。同じWIに候補外の本人指定があれば"
+                next_action=next_action + "設定内の継続手段を使う。同じWIに候補外のユーザー指定があれば"
                 "model_override=user_instructionとmodel_override_evidence=wi:<WI名.md>を渡す。",
             )
     return [

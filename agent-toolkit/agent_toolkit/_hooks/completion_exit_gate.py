@@ -1,6 +1,6 @@
 """完了報告を送達した後に自動終了の要求を呼ばずに終えるターンを止め、呼び出しを求める。  pyfltr: allow-comment
 
-本人が明示の起動で`add-awi-by-user`・`implement`・`process-user-comments`を名指しした会話で、
+ユーザーが明示の起動で`add-awi-by-user`・`implement`・`process-user-comments`を名指しした会話で、
 同じターンに`send_to_user`の`kind: "completion"`の送達が成功したのに`atk agents-exit-session --after-completion`を
 呼んでいなければ遮断する。呼び出しの手順は完了報告の手順書にだけあり、手順書を読まずに報告を送った会話では
 呼び出しが漏れた（2026年11月26日から30日の`add-awi-by-user`の19会話中15会話）。
@@ -119,7 +119,7 @@ def _exit_requested(session_id: str, turn: list[dict]) -> bool:
 
 
 def _waits(state: dict[str, Any], turn: list[dict]) -> bool:
-    """今回のターンが回答・承認・本人の作業を待つ証拠を持つか、待ちかを判定できない時に真を返す。  pyfltr: allow-comment"""
+    """今回のターンが回答・承認・ユーザーの作業を待つ証拠を持つか、待ちかを判定できない時に真を返す。  pyfltr: allow-comment"""
     asked: set[str] = set()
     answered: set[str] = set()
     after_report = False

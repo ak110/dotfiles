@@ -139,7 +139,7 @@ dotfiles以外のリリース周期と実施条件は各プロジェクトの規
 | --- | --- | --- |
 | process-loop | `abort`は新規起動を止め、現在の全実行の終了後に常駐を止める要求。`abort`と未消費の`instruct`は稼働中の巡回会話へ次のツール実行後の通知として届き、即時停止ではない。`instruct`は本文を届けた時点で消費し、未配送なら次の実起動へ渡す。`resume`・`resume-cancel`は次回再開の予約と取消、`status`は中断・指示・予約の表示 | 新規統括の起動前に候補設定を読み直して可用性を判定する。同じ会話の再開は登録済みのmodel・effortを使う |
 | run-skill | 再開指定はRUN_IDを受け取る。実行中の会話へ指示を送る引数と、再開時のmodel・effortの上書き引数は持たない | 新規実行で候補を解決する。明示再開と利用上限後の再開は元のmodel・effortを使う |
-| agents_server通常委譲 | `send_message`・`kill`でturnを制御する。本人と直上の委譲元は`atk agents effort up\|down [session_id]`で1段ずつ変更できる（通常起動の`task`・`delegate`だけ。軽量起動、統括、対話中のメインは対象外） | `start`で候補を選ぶ。modelは保持し、更新したeffortを同じ会話の次turnへ適用する。本人が変更した場合はturn終了後に1回自動で再開する |
+| agents_server通常委譲 | `send_message`・`kill`でturnを制御する。ユーザーと直上の委譲元は`atk agents effort up\|down [session_id]`で1段ずつ変更できる（通常起動の`task`・`delegate`だけ。軽量起動、統括、対話中のメインは対象外） | `start`で候補を選ぶ。modelは保持し、更新したeffortを同じ会話の次turnへ適用する。ユーザーが変更した場合はturn終了後に1回自動で再開する |
 | ユーザーが直接操作する対話中のメイン | 各ホストの入力・設定操作を使う。統括用ランチャーによる変更可否の保証は無い | 起動引数・ホスト設定・会話内の操作による |
 
 `send_message`は`session_id`と自由文の`prompt`、または宣言済みの`instruction`と`extra_params`を受け付け、model・effortの変更引数は持たない。

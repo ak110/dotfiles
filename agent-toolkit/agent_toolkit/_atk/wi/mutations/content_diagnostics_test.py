@@ -338,7 +338,9 @@ def test_record_observation_updates_needs_verify_without_modifying_user_comment(
     from agent_toolkit._atk.serve.wi_operations import _awaiting_observation  # pylint: disable=import-outside-toplevel
 
     notes = _setup_notes(tmp_path)
-    path = _write_awi_file(notes, "fb-001.md", body="## 反映後の観測だけが残る\n\n旧記録\n\n## ユーザーコメント\n\n本人の記入")
+    path = _write_awi_file(
+        notes, "fb-001.md", body="## 反映後の観測だけが残る\n\n旧記録\n\n## ユーザーコメント\n\nユーザーの記入"
+    )
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     details = tmp_path / "observation.md"
     details.write_text("- 残る完成条件: 配備先で新しい挙動を確認する", encoding="utf-8")
@@ -351,4 +353,4 @@ def test_record_observation_updates_needs_verify_without_modifying_user_comment(
         saved = path.read_text(encoding="utf-8")
         assert _awaiting_observation("awi", "inbox", saved) is (resume == "needs-verify")
         assert "state: inbox" in saved
-        assert "旧記録" in saved and saved.endswith("## ユーザーコメント\n\n本人の記入\n")
+        assert "旧記録" in saved and saved.endswith("## ユーザーコメント\n\nユーザーの記入\n")

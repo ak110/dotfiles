@@ -712,7 +712,7 @@ async def test_handoff_uses_current_write_without_model_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, record_extractor: pathlib.Path, explicit: bool, role: bool
 ) -> None:
     del record_extractor
-    require = Mock(side_effect=AssertionError("設定済みの工程を本人発話と照合した"))
+    require = Mock(side_effect=AssertionError("設定済みの工程をユーザー発話と照合した"))
     monkeypatch.setattr(model_override, "require", require)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "codex:drafting/medium")
     document = task_documents.role_document_directory(tmp_path) / "draft.subagent.md"

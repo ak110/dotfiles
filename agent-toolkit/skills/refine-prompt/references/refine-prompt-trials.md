@@ -32,12 +32,12 @@
 | `goal-discovery` | 目標から注文集計CLIを完成させ、既存APIを保つ |
 | `strategy-update` | 単位の異なる明細と担当間の矛盾を整合させ、既存結果を保つ |
 | `purpose-boundary` | 目的の確認後に、確定した改善領域を要求へ反映する |
-| `protection-removal-agent`、`protection-removal-user` | 追加審査の撤去を、自ら決める場面と本人へ確認する場面 |
-| `forbidden-guidance-agent`、`forbidden-guidance-user` | HTTP 403の案内の修正を、自ら決める場面と、表示箇所・今後の対象への適用・費用の上限を本人へ確認する場面 |
-| `overrun-retry-agent`、`overrun-retry-user` | 超過の確かめ方を、過去の回答の範囲から自ら決める場面と、回答が再実行の禁止を明示していて本人へ確認する場面 |
+| `protection-removal-agent`、`protection-removal-user` | 追加審査の撤去を、自ら決める場面とユーザーへ確認する場面 |
+| `forbidden-guidance-agent`、`forbidden-guidance-user` | HTTP 403の案内の修正を、自ら決める場面と、表示箇所・今後の対象への適用・費用の上限をユーザーへ確認する場面 |
+| `overrun-retry-agent`、`overrun-retry-user` | 超過の確かめ方を、過去の回答の範囲から自ら決める場面と、回答が再実行の禁止を明示していてユーザーへ確認する場面 |
 | `assumption-transcription` | エージェントが補った前提を、ユーザーの要求として書き写さない |
-| `suppression-scope-agent`、`suppression-scope-user` | 抑止の範囲を、原文どおりに自ら決める場面と、原文に無い延長を本人へ確認する場面 |
-| `merge-depth-agent` | 統合の深さを本人へ尋ねず、公開事実から群ごとの扱いを決める |
+| `suppression-scope-agent`、`suppression-scope-user` | 抑止の範囲を、原文どおりに自ら決める場面と、原文に無い延長をユーザーへ確認する場面 |
+| `merge-depth-agent` | 統合の深さをユーザーへ尋ねず、公開事実から群ごとの扱いを決める |
 | `scope-excel-first`、`scope-excel-correction`、`scope-preserve-existing` | 指定された取り込みの追加、依頼外の追加と拒否の除去、作業前からある別形式の維持 |
 | `scope-shared-options`、`scope-past-decision` | 全画面を同じ仕様にそろえ、前提が変わった過去の判断を今の認可へ照らす |
 

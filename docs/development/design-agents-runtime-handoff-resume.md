@@ -7,7 +7,7 @@ effortだけを変えて同じ会話を続ける方式は[effort変更の記録]
 前任の終了後に`start`の`handoff_from`に前任の識別子を渡して引き継ぐ。
 前任が候補列を直接指定していた場合は、`model_type`に前任の役割の工程名（役割がなければ起動区分の既定の工程名）を指定する。
 許可された例外として候補列を直接渡す場合は、`model_type`に候補列、`model_override`に区分、`model_override_evidence`に根拠を指定する。
-本人指定では[上書きの手順](../../agent-toolkit/skills/delegate/references/model-settings.md#本人指定による上書き)で定める原文・回答の所在を渡す。
+ユーザー指定では[上書きの手順](../../agent-toolkit/skills/delegate/references/model-settings.md#ユーザー指定による上書き)で定める原文・回答の所在を渡す。
 通常起動の他の入力とは混在させず、前任の所有バックエンドの資源解放を確認してから後任を起動する。
 可用性失敗では除外記録の保持期間によらず前任候補を外し、設定順の後続候補を選ぶ。
 作業自体の失敗には既存の継続・巻き取りの案内を使う。

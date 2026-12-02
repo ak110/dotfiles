@@ -405,7 +405,7 @@ async def test_start_uses_configured_write_without_model_override(
     tmp_path: pathlib.Path,
     route: str,
 ) -> None:
-    require = Mock(side_effect=AssertionError("設定済みの工程を本人発話と照合した"))
+    require = Mock(side_effect=AssertionError("設定済みの工程をユーザー発話と照合した"))
     monkeypatch.setattr(model_override, "require", require)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_WRITE_MODEL", "codex:drafting/medium")
     contract = tmp_path / "work-contract.md"
