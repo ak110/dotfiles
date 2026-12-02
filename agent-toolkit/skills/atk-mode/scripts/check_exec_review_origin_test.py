@@ -1,4 +1,5 @@
 import argparse
+import json
 import pathlib
 
 import pytest
@@ -29,13 +30,31 @@ from agent_toolkit._atk import run_script
         ("condition-duplicate", "完成条件1: 判定が無いか重複"),
         ("not-achieved", "原文要求1: 重複または未達"),
         ("outside-record", "正式な返却と同じディレクトリ"),
+        ("local-fixed", ""),
+        ("local-no-evidence", "完成条件1: 未達"),
+        ("local-other-head", "修正後証拠の条件・HEAD"),
+        ("local-other-log-head", "修正後HEADと条件の検証記録が無い"),
+        ("local-other-condition", "修正後証拠の条件・HEAD"),
+        ("local-other-log-condition", "修正後HEADと条件の検証記録が無い"),
+        ("local-other-wi", "この採用対象の受理した完成条件が無い"),
+        ("local-missing-log", "修正後HEADと条件の検証記録が無い"),
+        ("local-recheck", "再レビュー不要が独立レビューの返却で確定していない"),
+        ("local-another-failure", "完成条件反映1: 未達"),
+        ("local-wrong-scope", "不足 1件"),
     ],
 )
 @pytest.mark.parametrize("fixed_scope", [True, False], ids=["fixed-scope", "without-scope"])
 def test_review_condition_binding(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], case: str, diagnosis: str, fixed_scope: bool
 ) -> None:
-    if not fixed_scope and case in {"evidence-missing", "missing-path", "duplicate-path", "unexpected-path", "outside-record"}:
+    if not fixed_scope and case in {
+        "evidence-missing",
+        "missing-path",
+        "duplicate-path",
+        "unexpected-path",
+        "outside-record",
+        "local-wrong-scope",
+    }:
         pytest.skip("固定対象を照合する場合だけ対象一覧を必要とする")
     name = "20261128-232501-001.md"
     original = tmp_path / name
@@ -63,6 +82,7 @@ def test_review_condition_binding(
     scope.write_text(
         {
             "missing-path": "features/a.md\n",
+            "local-wrong-scope": "features/a.md\n",
             "duplicate-path": targets + "features/a.md\n",
             "unexpected-path": targets + "features/c.md\n",
         }.get(case, targets),
@@ -76,7 +96,7 @@ def test_review_condition_binding(
         condition = ""
     elif case == "condition-duplicate":
         condition *= 2
-    elif case == "supplement-failed":
+    elif case == "supplement-failed" or case.startswith("local-"):
         condition = f"{name} 完成条件1: 未達 — 根拠: 動作未達\n"
     elif case == "supplement-unsupported":
         condition = f"{name} 完成条件1: 根拠不足 — 根拠: 観測なし\n"
@@ -89,12 +109,14 @@ def test_review_condition_binding(
         major = ""
     elif case == "major-duplicate":
         major *= 2
-    elif case == "major-failed":
+    elif case in {"major-failed", "local-another-failure"}:
         major = f"{name} 完成条件反映1: 未達 — 根拠: 動作未達\n"
     elif case == "major-unsupported":
         major = f"{name} 完成条件反映1: 根拠不足 — 根拠: 観測なし\n"
+    recheck = "要（別の箇所の確認が必要）" if case == "local-recheck" else "不要（判断の前提は変わらない）"
     report.write_text(
         f"レビューHEAD: {head}\n"
+        f"再レビュー: {recheck}\n"
         f"{name} 原文要求1「{phrase}」: {state} — 根拠: 受入操作\n"
         f"{name} 引用照合1: 達成 — 根拠: 原文要求1\n" + evidence + condition + major,
         encoding="utf-8",
@@ -107,11 +129,28 @@ def test_review_condition_binding(
             arguments.extend(["--scope", name, str(expected)])
     if case == "pending-observation":
         arguments.append("--pending-observation")
+    if case.startswith("local-") and case != "local-no-evidence":
+        adoption_head = "b" * 40
+        recorded_head = "c" * 40 if case == "local-other-head" else adoption_head
+        log_head = "c" * 40 if case == "local-other-log-head" else adoption_head
+        log = tmp_path / "verification.md"
+        log_row = "2" if case == "local-other-log-condition" else "1"
+        if case != "local-missing-log":
+            log.write_text(f"検証HEAD: {log_head}\n{name} 完成条件{log_row}: 修正後は利用できた。\n", encoding="utf-8")
+        finding = tmp_path / "findings.tsv"
+        row = "2" if case == "local-other-condition" else "1"
+        wi = "20261128-232501-002.md" if case == "local-other-wi" else name
+        response = f"受理した完成条件: {wi} 完成条件{row} @ {recorded_head} — {log}"
+        fields = ["1", "exec-review", "対象2件", "片方で機能が使えない", "仕様", response, ""]
+        finding.write_text("\t".join(json.dumps(cell, ensure_ascii=False) for cell in fields) + "\n", encoding="utf-8")
+        arguments.extend(["--local-fix", str(finding), "1", "--adoption-head", adoption_head])
+    original_report = report.read_bytes()
     code = run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=arguments))
     output = capsys.readouterr()
     assert code == int(bool(diagnosis)), output.err
     assert diagnosis in output.err
-    assert ("固定した元の対象" in output.out) == (fixed_scope and case in {"actual", "pending-observation"})
+    assert ("固定した元の対象" in output.out) == (fixed_scope and case in {"actual", "pending-observation", "local-fixed"})
+    assert report.read_bytes() == original_report
 
 
 @pytest.mark.parametrize(

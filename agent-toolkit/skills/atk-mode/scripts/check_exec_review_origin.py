@@ -6,8 +6,12 @@ import re
 import sys
 from collections import Counter, defaultdict
 
+from agent_toolkit._atk import review_table, review_table_format
 from agent_toolkit._common.markdown_headings import last_h2_section_items
 from agent_toolkit._plan import review_contract
+
+_OID = r"[0-9a-f]{40}"
+_LOCAL_FIX = re.compile(rf"受理した完成条件: (\S+) 完成条件([^\s:]+) @ ({_OID}) — (.+)")
 
 
 def _scope_names(path: pathlib.Path) -> list[str]:
@@ -62,7 +66,7 @@ def _condition_ids(
     return result
 
 
-def _check_verdicts(name: str, expected: set[str], result: str, *, pending_observation: bool) -> None:
+def _check_verdicts(name: str, expected: set[str], result: str, corrected: set[str], *, pending_observation: bool) -> None:
     pattern = re.compile(rf"{re.escape(name)} 完成条件([^\s:]+): (達成|未達|根拠不足) — 根拠: (\S.*)")
     verdicts: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for line in result.splitlines():
@@ -75,7 +79,7 @@ def _check_verdicts(name: str, expected: set[str], result: str, *, pending_obser
             failures.append(f"完成条件{number}: 条件表にない判定")
         elif len(received) != 1:
             failures.append(f"完成条件{number}: 判定が無いか重複している")
-        elif not _acceptable(*received[0], pending_observation=pending_observation):
+        elif number not in corrected and not _acceptable(*received[0], pending_observation=pending_observation):
             failures.append(f"完成条件{number}: {received[0][0]}")
     if failures:
         raise ValueError(f"{name}: " + " / ".join(failures))
@@ -89,6 +93,51 @@ def _acceptable(verdict: str, evidence: str, *, pending_observation: bool) -> bo
     if verdict == "未達":
         return qualifier == "失効"
     return qualifier == "任意の判断材料" or (pending_observation and qualifier in {"延期", "公開後"})
+
+
+def _verification_matches(path: pathlib.Path, name: str, number: str, head: str) -> bool:
+    if not path.is_absolute() or not path.is_file():
+        return False
+    lines = path.read_text(encoding="utf-8").splitlines()
+    versions = [line for line in lines if line.startswith("検証HEAD:")]
+    condition = re.compile(rf"{re.escape(name)} 完成条件{re.escape(number)}: \S.*")
+    return versions == [f"検証HEAD: {head}"] and sum(bool(condition.fullmatch(line)) for line in lines) == 1
+
+
+def _local_fixes(
+    result: str, table: pathlib.Path, round_number: int, head: str, expected: dict[str, set[str]]
+) -> dict[str, set[str]]:
+    rechecks = [line for line in result.splitlines() if line.startswith("再レビュー:")]
+    if len(rechecks) != 1 or not re.fullmatch(r"再レビュー: 不要（\S.*）", rechecks[0]):
+        raise ValueError("再レビュー不要が独立レビューの返却で確定していない")
+    rows = review_table.read_rows(table)
+    current_rows = [row for row in rows if row[1] == "exec-review" and int(row[0]) == round_number]
+    if not current_rows or any(int(row[0]) > round_number for row in rows if row[1] == "exec-review"):
+        raise ValueError("最新の実行レビューの指摘管理表とラウンドを指定する")
+    summary = review_table.summary(table, round_number)
+    if summary["unanswered_count"]:
+        raise ValueError("指摘管理表に未応答がある")
+    if summary.get("recheck_pending_count"):
+        raise ValueError("指摘管理表に前のラウンドの再確認待ちがある")
+    corrected: dict[str, set[str]] = {name: set() for name in expected}
+    for row in current_rows:
+        for line in review_table_format.response_content(row[5]).splitlines():
+            if not line.startswith("受理した完成条件:"):
+                continue
+            match = _LOCAL_FIX.fullmatch(line)
+            if not match:
+                raise ValueError("管理表の受理した完成条件はWI、条件番号、修正後HEAD、検証記録の絶対パスで指定する")
+            name, number, revision, location = match.groups()
+            if name not in expected:
+                continue
+            if number not in expected[name] or number in corrected[name] or revision != head:
+                raise ValueError(f"{name} 完成条件{number}: 修正後証拠の条件・HEADが異なるか重複している")
+            if not _verification_matches(pathlib.Path(location), name, number, head):
+                raise ValueError(f"{name} 完成条件{number}: 指定の修正後HEADと条件の検証記録が無い")
+            corrected[name].add(number)
+    if not any(corrected.values()):
+        raise ValueError("指摘管理表にこの採用対象の受理した完成条件が無い")
+    return corrected
 
 
 def _validate_scopes(
@@ -122,6 +171,8 @@ def main() -> int:
     )
     parser.add_argument("--review-head", help="条件別判定の照合時に使う、受理対象のレビューHEAD。")
     parser.add_argument("--review-contract", type=pathlib.Path, metavar="PATH", help="独立文脈レビューで検収した条件表。")
+    parser.add_argument("--adoption-head", help="再レビュー不要の修正後、実際に採用する完全OID。")
+    parser.add_argument("--local-fix", nargs=2, metavar=("TABLE", "ROUND"), help="受理した修正の指摘管理表とラウンド。")
     parser.add_argument(
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
     )
@@ -130,6 +181,11 @@ def main() -> int:
         parser.error("--review-headと--review-contractは組み合わせる。--scopeの検査には両方を指定する")
     if args.pending_observation and not args.review_contract:
         parser.error("--pending-observationは条件別判定の検査と合わせて指定する")
+    if args.local_fix or args.adoption_head:
+        if not args.local_fix or not args.adoption_head or not args.review_contract or args.pending_observation:
+            parser.error("--local-fixと--adoption-headは条件別判定を使う通常採用で一緒に指定する")
+        if not re.fullmatch(_OID, args.adoption_head) or args.adoption_head == args.review_head:
+            parser.error("--adoption-headには初回のレビューHEADと異なる完全OIDを指定する")
     try:
         paths = {path.name: path for path in args.originals}
         if len(paths) != len(args.originals):
@@ -145,8 +201,16 @@ def main() -> int:
             if any(name not in originals for name in scoped_names) or len(scoped_names) != len(set(scoped_names)):
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
             table = args.review_contract.read_text(encoding="utf-8")
-            for name, expected in _condition_ids(table, originals, paths, list(originals)).items():
-                _check_verdicts(name, expected, result, pending_observation=args.pending_observation)
+            conditions = _condition_ids(table, originals, paths, list(originals))
+            corrected = (
+                _local_fixes(result, pathlib.Path(args.local_fix[0]), int(args.local_fix[1]), args.adoption_head, conditions)
+                if args.local_fix
+                else {}
+            )
+            for name, expected in conditions.items():
+                _check_verdicts(
+                    name, expected, result, corrected.get(name, set()), pending_observation=args.pending_observation
+                )
         if args.scope:
             _validate_scopes(result, args.result.resolve().parent, args.scope)
     except (ValueError, OSError) as error:

@@ -97,6 +97,7 @@
 - 計画の準備、実装の完了、質問の下書き、続行不能、統合の準備と完了の返却を受領する前は、`agent-toolkit:process-wi/references/lane-receipt.md`を読む。
 - 統合の返却が、mergeの競合で必要な判断か、統合先との組合せだけで起きた変更範囲の検証の失敗への是正commitを示す時は、`agent-toolkit:process-wi/references/process-wi-lanes.md`を読む。
 - 統合の返却で検証結果の警告の判定を受領する時は、`agent-toolkit:process-wi/references/lane-integration-format.md`を読む。
+- 再レビュー不要の局所修正を受ける時は、`agent-toolkit:exec-review/references/review-record-acceptance.md`で、修正後の証拠を該当する条件に対応付ける。
 
 <!-- return-contract:exec:start -->
 <!-- 生成元: skills/delegate/roles/exec.subagent.md「出力」。手動編集しない。 -->
