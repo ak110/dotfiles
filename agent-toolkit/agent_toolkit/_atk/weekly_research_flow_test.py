@@ -13,6 +13,7 @@ import io
 import json
 import os
 import pathlib
+import socket
 import time
 import typing
 import urllib.parse
@@ -124,6 +125,7 @@ def _flow(monkeypatch, tmp_path):
         return _respond(url, headers)
 
     monkeypatch.setattr(research_sources, "default_fetch", fetch)
+    monkeypatch.setattr(research_sources, "_paid_x_fetch", fetch)
 
     def child(args: argparse.Namespace, _record, log, log_path, progress) -> int:
         """子（モデル）の操作を、run-skillが子へ渡す環境変数の下で再現する。  pyfltr: allow-comment"""
@@ -206,9 +208,57 @@ def _entries() -> list[tuple[dict[str, object], str]]:
 
 @pytest.mark.parametrize("x_key", [False, True])
 @pytest.mark.parametrize(("proposals", "question_type"), [(True, "choice"), (False, "report")])
-def test_manual_research_saves_one_result_without_full_text(flow, capsys, x_key, proposals, question_type):
+def test_manual_research_saves_one_result_without_full_text(flow, capsys, monkeypatch, x_key, proposals, question_type):
     if x_key:
         config.save_mutable_settings({"weekly_research_x_env": f"{research_sources.X_TOKEN_VARIABLE}={_TOKEN}"})
+        now = datetime.datetime.now(datetime.UTC)
+        expires = (now + datetime.timedelta(days=1)).isoformat()
+        approval = flow.work_dir / "approval.json"
+        approval.write_text(
+            json.dumps(
+                {
+                    "approval_id": "approval-flow",
+                    "host": socket.gethostname(),
+                    "billing_start": (now - datetime.timedelta(days=1)).isoformat(),
+                    "billing_end": expires,
+                    "expires_at": expires,
+                    "weekly_cap": 500,
+                    "weekly_spent": 10,
+                    "billing_cap": 500,
+                    "billing_spent": 20,
+                    "unconfirmed": 5,
+                    "post_price": 1,
+                    "user_price": 5,
+                    "uncertain_slot": None,
+                }
+            ),
+            encoding="utf-8",
+        )
+        preview = argparse.Namespace(script_name="research-sources", script_args=["--preview-x-approval", str(approval)])
+        assert run_script.dispatch(preview) == 1
+        assert "weekly_research_x_api" in capsys.readouterr().err
+        with monkeypatch.context() as stopped:
+            stopped.setenv("AGENT_TOOLKIT_CONFIG_WEEKLY_RESEARCH_X_API", "false")
+            collect = argparse.Namespace(script_name="research-sources", script_args=[])
+            assert run_script.dispatch(collect) == 0
+            assert not json.loads(capsys.readouterr().out)["x_api"]["enabled"]
+            assert run_script.dispatch(preview) == 0
+            precheck = json.loads(capsys.readouterr().out)["x_approval"]
+            assert precheck == {"remaining_microusd": 475, "has_previous_approval": False}
+            assert not research_sources.x_approval_path().exists()
+            install = argparse.Namespace(
+                script_name="research-sources",
+                script_args=["--install-x-approval", str(approval), "--expected-x-remaining", "475"],
+            )
+            assert run_script.dispatch(install) == 0
+            assert json.loads(capsys.readouterr().out)["x_approval"]["remaining_microusd"] == 475
+            assert run_script.dispatch(collect) == 0
+            stopped_result = json.loads(capsys.readouterr().out)
+            assert not stopped_result["x_api"]["enabled"]
+            assert any(
+                source["status"] == "read" for source in stopped_result["sources"] if source["source"].startswith("changelog:")
+            )
+            assert flow.x_calls == 0
     flow.proposals = proposals
     assert _manual(flow.work_dir) == 0
     assert flow.runs == ["research@2026-11-22"]
@@ -238,14 +288,14 @@ def test_manual_research_saves_one_result_without_full_text(flow, capsys, x_key,
     assert '[stdout] {"omitted_chars"' in log
     assert '"type": "error", "is_error": true' in log
     assert "[stderr] " in log
-    stored = log + "".join(
-        path.read_text(encoding="utf-8")
+    stored = log.encode() + b"".join(
+        path.read_bytes()
         for root in (private_notes.default_private_notes(), session_review.directory().parent)
         for path in root.rglob("*")
         if path.is_file() and ".git" not in path.parts and path != config_env.path()
     )
-    assert _FULL_TEXT[:30] not in stored
-    assert _TOKEN not in stored
+    assert _FULL_TEXT[:30].encode() not in stored
+    assert _TOKEN.encode() not in stored
 
     # 保存済みの週枠は、手動でもう一度起動しても子を起動せず、結果を増やさない。  # pyfltr: allow-comment
     capsys.readouterr()
