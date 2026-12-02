@@ -29,7 +29,7 @@ _HOOK_DEFINITIONS = tuple(_SCRIPT.parents[1] / "hooks" / name for name in ("hook
 
 _HOOK_FAILURE_SUFFIX = " || exit 1"
 
-_LAUNCHER = re.compile(r'uv run --cache-dir "[^"]+" --no-config --no-project --python 3\.15 python ')
+_LAUNCHER = re.compile(r'uv run (?:--no-cache|--cache-dir "[^"]+") --no-config --no-project --python 3\.15 python ')
 
 
 def test_entry_restores_launch_environment_for_children(monkeypatch: pytest.MonkeyPatch) -> None:
