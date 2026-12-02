@@ -227,7 +227,18 @@ async def test_single_shot_ssh_launches_plans_helper_and_reports_failure(monkeyp
 
     assert "atk_serve_plans_remote_helper.py" in plans.REMOTE_BOOTSTRAP
     command, _ = sent[-1]
-    assert command[:4] == ["ssh", "-o", "BatchMode=yes", "remote-host"]
+    assert command[:10] == [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "-o",
+        "ServerAliveInterval=10",
+        "-o",
+        "ServerAliveCountMax=3",
+        "remote-host",
+    ]
     assert plans.REMOTE_BOOTSTRAP in command[-3]
     assert command[-2:] == ["read", "cGF0aA=="]
     assert max(timeout for _, timeout in sent) == pytest.approx(30.0, abs=0.5)

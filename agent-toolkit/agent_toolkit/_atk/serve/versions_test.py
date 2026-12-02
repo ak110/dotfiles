@@ -132,6 +132,22 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
     assert all("バージョンを取得できません" in warning for warning in warnings)
 
 
+def test_publication_warning_preserves_reason_and_redacts_credentials(publication, monkeypatch, caplog):
+    _, checkout, _ = publication
+    original = versions._git
+
+    def fail_ls_remote(repo, *args):
+        if args[0] == "ls-remote":
+            raise subprocess.CalledProcessError(128, ["git", *args], stderr="Connection reset; token=private-example")
+        return original(repo, *args)
+
+    monkeypatch.setattr(versions, "_git", fail_ls_remote)
+    assert versions.latest_published(checkout) is None
+    assert "Connection reset" in caplog.text
+    assert "[REDACTED]" in caplog.text
+    assert "private-example" not in caplog.text
+
+
 def test_agents_digest_matches_published_modules_and_detects_local_changes(publication):
     _origin, checkout, published = publication
     root = checkout / "agent-toolkit"

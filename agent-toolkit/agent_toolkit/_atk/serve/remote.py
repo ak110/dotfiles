@@ -14,14 +14,26 @@ import re
 import secrets
 import subprocess
 import threading
+import time
 import typing
 
+from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _LOG = logging.getLogger(__name__)
 
 
 STDERR_EXCERPT_MAX_CHARS = 500
+SSH_SESSION_OPTIONS = (
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "ServerAliveInterval=10",
+    "-o",
+    "ServerAliveCountMax=3",
+)
 
 
 _SSH_TERMINATE_TIMEOUT_SEC = 1.0
@@ -56,6 +68,7 @@ class RemoteHelperError(Exception):
     def __init__(self, returncode: int, stderr: bytes) -> None:
         super().__init__(f"リモートヘルパーの実行が終了コード{returncode}で失敗しました: {stderr_excerpt(stderr)}")
         self.returncode = returncode
+        self.transient_ssh_failure = network_failures.is_transient_process_failure(returncode, stderr, ssh=True)
         diagnostic = stderr.lower()
         self.status = (
             503
@@ -359,6 +372,16 @@ async def run_remote_helper(
     )
     _, stdout = await _launch(host, ssh_options, ["-c", f'"{code}"', op, *args], timeout=timeout, request=request)
     return stdout.decode("utf-8")
+
+
+async def run_remote_read(bootstrap: str, host: str, op: str, args: list[str], *, timeout: float) -> str:
+    return await network_retry.retry_call_async(
+        lambda remaining: run_remote_helper(bootstrap, host, op, args, ssh_options=SSH_SESSION_OPTIONS, timeout=remaining),
+        deadline=time.monotonic() + timeout,
+        max_retries=2,
+        retry_if=lambda error: isinstance(error, RemoteHelperError) and error.transient_ssh_failure,
+        logger=_LOG,
+    )
 
 
 async def send_rpc_request[T](

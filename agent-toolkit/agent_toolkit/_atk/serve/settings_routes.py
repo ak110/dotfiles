@@ -3,6 +3,7 @@ import base64
 import contextlib
 import datetime
 import json
+import math
 import pathlib
 import re
 import subprocess
@@ -13,8 +14,10 @@ import quart
 
 from agent_toolkit._atk import config, config_settings, git_sync, usage_refresh
 from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.serve.remote import SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
+from agent_toolkit._common import network_failures, network_retry
 from agent_toolkit._common.process_tree import run_with_timeout
 
 
@@ -39,12 +42,40 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
 
 def _ssh(host: str, operation: str, payload: dict[str, typing.Any] | None = None) -> subprocess.CompletedProcess[bytes]:
     # pyfltr: allow-comment Windowsのcmd.exeとPOSIXシェルで同じコマンドを使えるように、自由入力は標準入力で渡す。
-    return run_with_timeout(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", host, operation],
-        input=json.dumps(payload).encode("ascii") if payload is not None else b"",
-        capture_output=True,
-        timeout=_setting_timeout(operation, payload),
-        check=False,
+    timeout = _setting_timeout(operation, payload)
+    packet = json.dumps(payload).encode("ascii") if payload is not None else b""
+
+    def attempt(remaining: float) -> subprocess.CompletedProcess[bytes]:
+        return run_with_timeout(
+            ["ssh", *SSH_SESSION_OPTIONS, "--", host, operation],
+            input=packet,
+            capture_output=True,
+            timeout=remaining,
+            check=False,
+        )
+
+    if _can_retry_setting_read(operation, payload):
+        return _retry_setting_read(attempt, timeout)
+    return attempt(timeout)
+
+
+def _can_retry_setting_read(operation: str, payload: dict[str, typing.Any] | None) -> bool:
+    return payload is None and (
+        operation in {"uname -s", "atk config snapshot --help"} or operation.startswith("atk config snapshot --read-only")
+    )
+
+
+def _retry_setting_read(
+    attempt: typing.Callable[[float], subprocess.CompletedProcess[bytes]], timeout: int
+) -> subprocess.CompletedProcess[bytes]:
+    return network_retry.retry_result(
+        attempt,
+        deadline=time.monotonic() + timeout,
+        max_retries=2,
+        retry_if=lambda error: (
+            isinstance(error, subprocess.CalledProcessError)
+            and network_failures.is_transient_process_failure(error.returncode, error.stderr, ssh=True)
+        ),
     )
 
 
@@ -60,13 +91,20 @@ def _ssh_unelevated(
         script += f"$packet = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String('{encoded}'))\n"
         script += "$packet | "
     script += "& atk @atkArgs 2>$null\nexit $global:LASTEXITCODE\n"
-    try:
+    timeout = _setting_timeout(operation, payload)
+    retry = _can_retry_setting_read(operation, payload)
+
+    def attempt(remaining: float) -> subprocess.CompletedProcess[bytes]:
         return run_with_timeout(
-            ["ssh-unelevated", "--timeout", str(_setting_timeout(operation, payload)), "--", host, "-"],
+            ["ssh-unelevated", "--timeout", str(math.ceil(remaining)), "--", host, "-"],
             input=script.encode("utf-8"),
             capture_output=True,
+            timeout=remaining if retry else None,
             check=False,
         )
+
+    try:
+        return _retry_setting_read(attempt, timeout) if retry else attempt(timeout)
     except FileNotFoundError as error:
         raise ValueError("SSH先の設定を非昇格で操作するため、ローカルにssh-unelevatedを導入してください") from error
 
@@ -192,7 +230,9 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         result = runner(host, operation, update_payload)
     except subprocess.TimeoutExpired as error:
         raise _unconfirmed_remote_save() from error
-    if runner is _ssh_unelevated and result.returncode == 124:
+    if (runner is _ssh_unelevated and result.returncode == 124) or network_failures.is_transient_process_failure(
+        result.returncode, result.stderr, ssh=True
+    ):
         raise _unconfirmed_remote_save()
     if result.returncode != 0:
         raise ValueError("SSH先のatkが設定を保存できませんでした。SSH先で設定と値の書式を確認してください")
