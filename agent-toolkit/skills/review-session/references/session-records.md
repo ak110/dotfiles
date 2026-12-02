@@ -144,7 +144,7 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
   比率を示す時は、この基準の違いを併記する。
 - 巡回のレーンの工程時間は、引き継ぎ記録、所有登録、検証記録（旧形式は計画の進捗ログも）の時刻差を使い、セッション統計の値と区別して時刻の出所と区間を残す。
 
-集計値を判断の根拠に使う前に、計測の始点、終点、数え方が判断の観点と一致するかを確かめる。
+集計を判断の根拠に使う時は、`agent-basics:writing-standards/references/investigation.md`「不在の主張」に従って記録と集計の条件を確認する。
 過去に不一致を観測した例を次に示す。
 
 - 委譲先の所要時間は、`stats-agent-thread`か`stats-subagent`の`turn_elapsed_seconds`で比べる。
@@ -230,5 +230,5 @@ atk run-script session-review-evidence -- --catalog-claude-project <projectの�
 
 ## 会話の少量取得
 
-復元、進捗点検、状況照会、引き継ぎ、操作の調査で会話を少量だけ取得する時は、work-contractの「会話の少量取得」に従う。
+復元、進捗点検、状況照会、引き継ぎ、操作の調査で会話を少量だけ取得する時は、`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」に従う。
 抽出には`atk run-script session-review-prepare -- --conversation-only`を使う。

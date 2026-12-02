@@ -69,7 +69,7 @@ def test_user_prompt_delivers_contract_metadata_only_when_version_changes(
         assert str(path) not in machine_context
 
 
-def test_compaction_delivers_the_contract_body(
+def test_compaction_delivers_the_contract_reference(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "work-contract.md"
@@ -79,10 +79,11 @@ def test_compaction_delivers_the_contract_body(
     monkeypatch.setattr(work_contract, "record_path", lambda _session: path)
     assert rules_context.main(json.dumps({"hook_event_name": "SessionStart", "source": "compact", "session_id": "s"})) == 0
     output = capsys.readouterr().out
-    assert "目的: A全体" in output
+    assert "目的: A全体" not in output
     context = json.loads(output)["hookSpecificOutput"]["additionalContext"]
+    assert str(path) in context and "Read" in context
     assert "「更新する時点」" in context
-    assert "`agent-toolkit/skills/work-contract/SKILL.md`「追加入力の統合」" in context
+    assert "`agent-toolkit/skills/work-contract/references/continuing-work.md`「追加入力の統合」" in context
 
 
 @pytest.mark.parametrize("initial_prompt", [None, "調査を進めて", '<atk-auto source="process-loop">/goal 作業</atk-auto>'])
@@ -242,6 +243,6 @@ def test_compaction_oversized_contract_delivers_location(tmp_path, monkeypatch, 
         == 0
     )
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
-    assert str(path) in context and "現在の目的・要件を確かめてください" in context
+    assert str(path) in context and "Read" in context
     assert "保存済みのAWIへ移した要求が残っていれば、" in context
     assert "要件" * 10 not in context

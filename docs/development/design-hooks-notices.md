@@ -77,7 +77,8 @@ Claude Codeの最上位メインでは、次のhookがエージェントへ返�
 
 表示しない通知は、生成元が`notice.informational`で印を付けた次の3件だけである。
 作業契約の通知（`_hooks/user_prompt_submit.py`の`_work_contract_notice`）は、作業契約のファイルがあれば、実ユーザーの入力ごとに所在と最終更新後の実ユーザー発話の件数を届ける（`_hooks/work_contract.py`の`observe_input`）。
-本文は会話圧縮の後にだけ届け、通知の上限を超える場合は本文に代えて所在を、読めない場合は所在と診断を届ける（同ファイルの`notice`）。
+会話圧縮後は所在と回答後の復帰基準を届け、本文はReadで取得する。
+記述が長い場合は整理の案内を、読めない場合は所在と診断を届ける（同ファイルの`notice`）。
 ファイルが無ければ出ない。
 件数は要求を再確認するための観測値で、初回観測より前は不明と示し、更新漏れの判定や遮断には使わない。
 発話の理解の案内（`_hooks/user_prompt_submit.py`の`_utterance_notice`）と、会話内modの送り先の案内（`hooks/register.ts`の`send-to-user-contract`）を出す。

@@ -113,6 +113,7 @@ WHOLE_CONTRACT_KIND = "work-contract-reference"
 """サーバーが起動本文へ加える、全体作業契約の所在を示す要素の種別。"""
 
 WHOLE_CONTRACT_LINE_PREFIX = "全体作業契約: "
+WHOLE_CONTRACT_DIGEST_PREFIX = "本文識別子: "
 OWN_CONTRACT_KIND = "own-work-contract"
 OWN_CONTRACT_LINE_PREFIX = "自身の作業契約: "
 
@@ -143,18 +144,31 @@ def split_own_contract_notice(prompt: str) -> tuple[str, str]:
     return prompt, ""
 
 
+def _whole_contract_reference_lines(prompt: str) -> list[str]:
+    opening = opening_tag(AUTO_INSERTED_ELEMENT, {"source": "agents-server", "kind": WHOLE_CONTRACT_KIND})
+    _prefix, separator, reference = prompt.rpartition(opening)
+    if not separator:
+        return []
+    body, closing, _suffix = reference.partition(f"</{AUTO_INSERTED_ELEMENT}>")
+    return body.lstrip("\n").splitlines() if closing else []
+
+
 def prompt_whole_contract_path(prompt: str) -> pathlib.Path | None:
     """起動本文から、サーバーが加えた全体作業契約の絶対パスを取り出す。
 
     依頼本文が同じ語を含んでも取り違えないよう、サーバーが付けた要素の内側だけを読む。
     旧形式の未解決の通知と要素の不在は`None`とする。
     """
-    opening = opening_tag(AUTO_INSERTED_ELEMENT, {"source": "agents-server", "kind": WHOLE_CONTRACT_KIND})
-    start = prompt.rfind(opening)
-    if start < 0:
+    lines = _whole_contract_reference_lines(prompt)
+    if not lines or not lines[0].startswith(WHOLE_CONTRACT_LINE_PREFIX):
         return None
-    first_line = prompt[start + len(opening) :].lstrip("\n").split("\n", 1)[0]
-    if not first_line.startswith(WHOLE_CONTRACT_LINE_PREFIX):
-        return None
-    path = pathlib.Path(first_line.removeprefix(WHOLE_CONTRACT_LINE_PREFIX).strip())
+    path = pathlib.Path(lines[0].removeprefix(WHOLE_CONTRACT_LINE_PREFIX).strip())
     return path if path.is_absolute() else None
+
+
+def prompt_whole_contract_digest(prompt: str) -> str | None:
+    lines = _whole_contract_reference_lines(prompt)
+    if len(lines) < 2 or not lines[1].startswith(WHOLE_CONTRACT_DIGEST_PREFIX):
+        return None
+    digest = lines[1].removeprefix(WHOLE_CONTRACT_DIGEST_PREFIX)
+    return digest if re.fullmatch(r"[0-9a-f]{64}", digest) else None

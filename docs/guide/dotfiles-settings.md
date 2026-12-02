@@ -36,8 +36,9 @@ mise経由でインストールされる一部ツール（`jq`・`actionlint`・
 ## Antigravity CLI
 
 `update-dotfiles`はAntigravity CLI（`agy`）も導入する。
-エージェントの委譲先や、[対象の日本語文面を扱う執筆モデル](claude-code-models.md)として使う。
+エージェントの工程別モデル候補や、[対象の日本語文面を扱う執筆モデル](claude-code-models.md)として使う。
 公開コメントは執筆モデルの自動利用の対象外で、執筆に使う候補は `write_model` で変更できる。
+Antigravityの委譲先には実行中にも追送でき、先行turnを中断して同じ会話で新しい指示を実行する。
 
 初回はブラウザでの認証を要する。
 `agy`を対話で起動して認証を済ませるまで、`agents_server`からは使えない。

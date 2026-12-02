@@ -111,6 +111,23 @@ def test_wait_identity_rejects_explicit_root_different_from_confirmed_conversati
         )
 
 
+def test_nested_codex_wait_uses_writer_confirmed_under_its_own_root(tmp_path: pathlib.Path) -> None:
+    env = {"AGENT_TOOLKIT_OWNER_SESSION": "old-root", "CODEX_THREAD_ID": "current-thread"}
+    for root in ("old-root", "next-root"):
+        shared_layout.status_directory(root, tmp_path).mkdir(parents=True)
+    shared_roots.write_root_alias("current-thread", "next-root", tmp_path)
+    shared_roots.write_host_alias("old-root", "old-writer", "current-thread", tmp_path)
+
+    assert shared_roots.resolve_wait_identity(env, None, tmp_path) == shared_roots.StatusFileIdentity(
+        "old-root", "old-writer.json", "old-writer"
+    )
+    shared_roots.write_host_alias("next-root", "next-writer", "current-thread", tmp_path)
+    assert shared_roots.resolve_wait_identity(env, None, tmp_path) == shared_roots.StatusFileIdentity(
+        "next-root", "next-writer.json", "next-writer"
+    )
+    assert shared_roots.resolve_conversation_root_session_id(env, tmp_path) == "old-root"
+
+
 def test_conversation_root_resolution_rejects_invalid_alias(tmp_path: pathlib.Path) -> None:
     environment = {"CLAUDE_CODE_SESSION_ID": "current-session"}
     aliases = shared_layout.aliases_directory(tmp_path)

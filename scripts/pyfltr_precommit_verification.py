@@ -536,9 +536,9 @@ def required_run_targets(
     if selected is not None and "pytest" not in selected and not pytest_external:
         return "argv不適合: --commandsにpytestが含まれていない"
     targets = _argv_targets(argv)
-    sources = [target for target in targets if target.endswith(".py") or (root / target).is_file()]
+    execution_files = [target for target in targets if target.endswith(".py") or (root / target).is_file()]
     try:
-        snapshot = consumer_tests(root, sources, base=base)
+        snapshot = consumer_tests(root, execution_files, base=base)
         required = required_tests(snapshot, review)
     except ValueError as exc:
         return str(exc)

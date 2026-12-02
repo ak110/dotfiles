@@ -21,6 +21,7 @@ class NewWorkItem:
     source: str
     has_merge_branch: bool
     merge_pending: str | None = None
+    answered_inbox: bool = False
 
     def label(self, *, omit_defaults: bool) -> str:
         name = self.filename if re.fullmatch(r"[A-Za-z0-9._-]+", self.filename) else json.dumps(self.filename)

@@ -4,13 +4,16 @@
 
 `agents_server`はengineとしてAntigravity CLI（`agy`）を持つ。
 
-委譲起動は改変しない`agy`を`-p`のheadlessで起動し、認証方式（個人ログインかGemini APIキー）は`agy`自身の設定に任せる。
+委譲起動は改変しない`agy acp`へ標準入出力のJSON-RPCで接続し、認証方式（個人ログインかGemini APIキー）は`agy`自身の設定に任せる。
 agents_serverは認証を上書きする引数を渡さず、資格情報も読まない。
 委譲時のagyはユーザーが端末で直接起動した場合と同じ認証で動くため、従量課金に同意したかの判定はagents_serverの責務に含めない。
-[追加規約](https://antigravity.google/terms)の6条（2026年12月1日確認）は、改変しないharnessを別のharnessからtoolやsubagentとして呼ぶことと、CLIのheadless利用を許可する。
+[追加規約](https://antigravity.google/terms)の6条（2026年12月1日確認、2026年12月2日再確認）は、ACPを含む公認のインターフェースで改変せずに呼ぶことを認めている。
+根拠の原文は「running the unmodified Antigravity harness through its supported interfaces」の段落である。
 同条が禁止するのは、発行された資格情報（OAuthトークンなど）を公式runtimeの外で使うこと、runtimeの改変・迂回、生のモデルproxyとしての転用、権利の共有・転売で、この委譲はいずれにも当たらない。
-同日の[公式FAQ](https://antigravity.google/docs/faq)は個人プランで`agy -p`を第三者エージェントで包む使い方を非対応と書いたままだが、契約である規約本文を優先する。
-規約の条件が再び変わった場合は、`antigravity.py`の起動前の判定、対応するテスト、利用ガイドを一緒に更新する。
+同日に確認した[公式FAQ](https://antigravity.google/docs/faq#can-i-use-antigravity-cli-headless-mode-from-another-harness-or-share-accounts)も、改変しない`agy -p`を別のハーネスからツールや子の担当として呼ぶ使い方を認めている。
+この実装は規約で`agy -p`が禁止されているためではなく、会話IDと型付きの終了・中断を扱うためにACPを使う。
+実行時に規約の適否を自動判定しない。
+公式条件が変わった場合は、起動方式・利用ガイド・対応する試験への影響を確認する。
 
 2026年12月2日のユーザー指示で、`write_model`に加えて`execute`・`review`・`review_fast`・`chores`・`chores_fast`の5工程の既定値と全エンジン順へ`agy`を加えた。
 `agy`は5時間枠で週次枠を持たないため、まず`agy`の5時間枠を使い切る配置（`codex-balanced`）を新しい初期値とする。
@@ -26,9 +29,21 @@ agent-toolkitのhookによる遮断もAntigravity CLIへ及ばないためであ
 この判断はユーザーが確定した（当初の執筆用途に加え、2026年12月2日のユーザー指示で上記5工程の常用委譲先へ広げた）。
 Antigravity CLIの権限を見直す作業は、この記録を根拠として扱う。
 
-## 5工程の起動試行結果（2026年12月2日、`euryale`）
+## ACPでの会話とturnの管理
 
-`AntigravityManager.start`で実際の`agy`プロセスを5工程すべてで起動し、全件が最初の応答で`状態: completed`かつ`status=completed`・`error=None`で完了することを確かめた。
+委譲用のACPプロセスはturnごとに分け、次のturnは同じIDを`session/load`で読む。
+この方式は、従来の実行者登録、所有移譲、終了時のプロセス回収を保ち、異なる委譲先を同じプロセスに保持する管理を加えない。
+起動時は`session/new`に固定の指示を渡し、継続では再取得したユーザー規範が変わった時だけ次の入力に含める。
+設定はその会話のモデル・effort・モードを`session/set_config_option`で確定する。
+実行中の追送では先行turnを`session/cancel`で止め、出力があれば先行結果に残してから次のturnを開始する。
+`kill`も同じ中断操作を使う。
+委譲のturnは3600秒を上限とし、接続や認証・可用性の失敗は共通の候補切替へ渡す。
+`run-skill`や`process-loop`の統括起動と、以前のセッション記録の読み方は変えない。
+実機で確かめたACPの条件と再実行手順は、[委譲先のACP切替](audit-records-antigravity.md#委譲先のacp切替)に記録する。
+
+## 旧方式の5工程の起動試行（2026年12月2日、`euryale`）
+
+ACPへの移行前に、`AntigravityManager.start`から旧`agy -p`を5工程すべてで起動し、全件が最初の応答で`状態: completed`かつ`status=completed`・`error=None`で完了することを確かめた。
 事前の`agy models`で`gemini-4-neon-medium`・`gemini-4-hydrogen-medium`の利用可を確認済みである。
 
 | 工程 | 候補 | `launch_kind` | 試行タスク | 結果 |

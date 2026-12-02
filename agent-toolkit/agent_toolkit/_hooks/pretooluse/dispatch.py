@@ -94,7 +94,7 @@ lazy from agent_toolkit._hooks import (
 )
 lazy from agent_toolkit._hooks.agents_server_observations import start_observation_input
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
-lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite
+lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite, retained_item_notice
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
@@ -114,6 +114,7 @@ lazy from agent_toolkit._hooks.pretooluse.agent_checks import (
     _AGENTS_SERVER_TOOL_NAMES,
     _check_agents_server_continuation_target,
     _check_task_stop,
+    generic_agent_notice,
 )
 lazy from agent_toolkit._hooks.pretooluse.content_checks import (
     _check_lockfiles,
@@ -309,7 +310,10 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         )
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
         prerequisite = completion_prerequisite(payload, session_id)
-        return Decision(allow=True, context=prerequisite, updated_input={"checked": True, "ready": prerequisite is None})
+        draft = tool_input.get("draft")
+        warning = retained_item_notice(draft) if isinstance(draft, str) and send_to_user.is_completion(draft, None) else ""
+        context = "\n\n".join(part for part in (prerequisite, warning) if part)
+        return Decision(allow=True, context=context or None, updated_input={"checked": True, "ready": not context})
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:
         if tool_input.get("message") is not None:
@@ -346,7 +350,10 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _AGENTS_SERVER_TOOL_NAMES:
         return _decide_agents_server_tool(payload, tool_name, tool_input, session_id)
     if tool_name in AGENT_TOOL_NAMES:
-        return check_task_document_launch(tool_name, tool_input)
+        decision = check_task_document_launch(tool_name, tool_input)
+        if warning := generic_agent_notice(payload, tool_input):
+            return dataclasses.replace(decision, notices=(*decision.notices, warning))
+        return decision
     if tool_name in _SHELL_TOOL_NAMES:
         command = tool_input.get("command")
         shell = _decide_bash_tool(payload, tool_input, session_id, is_codex=is_codex) if tool_name == "Bash" else Decision()

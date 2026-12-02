@@ -16,6 +16,10 @@ def is_agy_entry(entry: dict[str, Any]) -> bool:
         or isinstance(entry.get("step_index"), int)
         and isinstance(entry.get("source"), str)
         or entry.get("event") in {"init", "step_update", "result"}
+        or entry.get("method") == "session/update"
+        and entry.get("jsonrpc") == "2.0"
+        or entry.get("type") == "agent_toolkit_input"
+        and entry.get("engine") == "agy"
     )
 
 
@@ -63,6 +67,10 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
     for entry in entries:
         if not is_agy_entry(entry) or "_agy_original" in entry:
             result.append(entry)
+            continue
+        if entry.get("method") == "session/update" or entry.get("type") == "agent_toolkit_input":
+            if normalized_acp := _normalize_acp_entry(entry, len(result)):
+                result.append(normalized_acp)
             continue
         original = entry
         body = entry.get("step_update")
@@ -154,6 +162,35 @@ def normalize_entries(entries: list[dict[str, Any]], *, hook_view: bool = False)
         normalized.update(type=role, message=message)
         result.append(normalized)
     return [_hook_entry(entry) for entry in result] if hook_view else result
+
+
+def _normalize_acp_entry(entry: dict[str, Any], index: int) -> dict[str, Any] | None:
+    role, content = "user", entry.get("prompt")
+    kind = "text"
+    if entry.get("method") == "session/update":
+        params = entry.get("params")
+        update = params.get("update") if isinstance(params, dict) else None
+        if not isinstance(update, dict):
+            return None
+        match update.get("sessionUpdate"):
+            case "agent_message_chunk":
+                role = "assistant"
+            case "agent_thought_chunk":
+                role, kind = "assistant", "thinking"
+            case "user_message_chunk":
+                return None
+            case _:
+                return None
+        raw = update.get("content")
+        content = raw.get("text") if isinstance(raw, dict) and raw.get("type") == "text" else None
+    if not isinstance(content, str) or not content:
+        return None
+    return {
+        "_agy_original": entry,
+        "timestamp": entry.get("timestamp"),
+        "type": role,
+        "message": {"id": f"agy-{index}", "role": role, "content": [{"type": kind, kind: content}]},
+    }
 
 
 def normalize_tool_call(name: str, args: Any) -> tuple[str, dict[str, Any]]:

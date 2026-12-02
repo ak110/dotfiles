@@ -1,6 +1,6 @@
 # agents_serverの共有状態と読み書きの担当：セッション登録と再開・解放
 
-会話の少量取得の基準は`agent-toolkit:work-contract/SKILL.md`「会話の少量取得」にある。
+会話の少量取得の基準は`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」にある。
 
 ## セッション登録と再開・解放
 
@@ -93,7 +93,7 @@ PostToolUseフックはこの引き継ぎ起動時に限りレスポンスから
 通常の起動時には、指定された入力のcwdとmodel_typeを検証して受け付ける。
 引き継ぎに必要な会話ログの抽出には、`atk run-script session-review-prepare`の`--conversation-only`オプションを使用する。
 指定した記録から会話のbundleを生成し、候補文書、比較資料、統計データの生成とfailure ledgerの更新を省く。
-少量表示と保存済みbundleからの継続取得は、`agent-toolkit:work-contract/SKILL.md`「会話の少量取得」に従う。
+少量表示と保存済みbundleからの継続取得は、`agent-toolkit:work-contract/references/continuing-work.md`「会話の少量取得」に従う。
 生成されたログデータの保存期間は、managed-tempの保持期限に従う。
 
 - 外部所有の復元状態は`ManagerRegistry`の`_RegistryResumeState`として管理し、各利用側は共通の`_refresh_resume_state`を呼び出して共有登録情報の最新ターンと状態を再確認する。
@@ -230,4 +230,4 @@ Codexの進行中itemと受信時刻、過負荷と利用上限それぞれの�
 世代間の保存形では、稼働中の別版と互換になるよう、従来の個別項目へ射影して渡す。
 別経路で次turnが始まった場合は予約を除き、重複再開しない。
 Claudeの接続済みeffortは`claude_applied_effort`で希望値と区別し、同じ会話の次turn設定を所有タスクへ渡す。
-Codexは既存のturn/start、OpenCodeとAntigravityは既存のturn別引数を使う。
+Codexは既存のturn/start、OpenCodeは既存のturn別引数、Antigravityは次のturnを開く時の`session/set_config_option`を使う。

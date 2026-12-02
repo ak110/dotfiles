@@ -552,6 +552,7 @@ def _mount_periodic_recheck(session_id: str) -> list[str]:
 def main(payload_text: str) -> int:
     begin_delivery()
     notices: list[str] = []
+    report_notice = ""
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError, ValueError:
@@ -602,6 +603,12 @@ def main(payload_text: str) -> int:
             _persisted_output.observe(payload, session_id, tool_name, tool_input, cwd)
         if (self_check_notice := _progress_self_check.claim_notice(payload)) is not None:
             notices.append(self_check_notice)
+        if self_check_notice or (
+            event_name == "PostToolUse"
+            and tool_name in (ATK_SHELL_TOOLS | {"exec_command"})
+            and _agents_server_observations.runs_agents_wait(tool_input.get("command", tool_input.get("cmd")))
+        ):
+            report_notice = _progress_self_check.report_notice(payload)
     try:
         termination_evidence.observe_tool(payload_text, after=True)
     except (OSError, ValueError, TypeError, KeyError) as error:
@@ -626,6 +633,8 @@ def main(payload_text: str) -> int:
         new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", routine)
     )
     notices = list(dict.fromkeys(text for text in notices if text in fresh or 'source="process-loop-control"' in text))
+    if report_notice:
+        notices.append(report_notice)
     if notices or updated_output is not None:
         event_name = payload.get("hook_event_name", "PostToolUse")
         if event_name not in {"PostToolUse", "PostToolUseFailure"}:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import pathlib
@@ -15,7 +16,16 @@ from mcp.server.context import ServerRequestContext
 from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, launch_requests, mcp_tools, shared_roots, state, wait_targets
+from agent_toolkit._agents_server import (
+    agents_wait,
+    launch_requests,
+    mcp_tools,
+    retained_results,
+    shared_layout,
+    shared_roots,
+    state,
+    wait_targets,
+)
 from agent_toolkit._agents_server import manager as manager_module
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._atk import config as _atk_config
@@ -111,14 +121,16 @@ async def test_native_thread_metadata_separates_parallel_parents(
         assert len(configured) == 2
 
 
-@pytest.mark.parametrize("hold_connection", [False, True])
+@pytest.mark.parametrize("connection", ["recovered", "recovering", "closed"])
+@pytest.mark.parametrize("wait_mode", ["native", "delegated", "explicit"])
 @pytest.mark.asyncio
 async def test_native_thread_metadata_recovers_same_child_and_cli_wait(
     configured: list[tuple[AgentsServerManager, _Backend]],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],
-    hold_connection: bool,
+    connection: str,
+    wait_mode: str,
 ) -> None:
     parent = str(uuid.uuid4())
     async with mcp_tools._mcp_lifespan(mcp_tools.mcp):
@@ -127,15 +139,24 @@ async def test_native_thread_metadata_recovers_same_child_and_cli_wait(
         )
         assert response.structured_content is not None
         identifier = response.structured_content["session_id"]
+        root = response.structured_content["root_session_id"]
     monkeypatch.setattr(mcp_tools, "_MANAGER", AgentsServerManager(launcher_environment={}))
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID", parent)
+    old_root = str(uuid.uuid4())
+    args = ["agents", "wait"]
+    if wait_mode != "native":
+        shared_layout.status_directory(old_root, tmp_path).mkdir(parents=True)
+        monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", old_root)
+    if wait_mode == "explicit":
+        args.extend(("--root-session-id", root))
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket, **_kwargs: 0.0)
     entered, gate = asyncio.Event(), asyncio.Event()
     monkeypatch.setattr(_Backend, "resume_entered", entered)
     monkeypatch.setattr(_Backend, "resume_gate", gate)
-    async with mcp_tools._mcp_lifespan(mcp_tools.mcp):
-        if hold_connection:
+    async with contextlib.AsyncExitStack() as stack:
+        await stack.enter_async_context(mcp_tools._mcp_lifespan(mcp_tools.mcp))
+        if connection == "recovering":
             async with asyncio.TaskGroup() as requests:
                 started = requests.create_task(_call(parent, "list", {}))
                 with anyio.fail_after(3):
@@ -155,16 +176,29 @@ async def test_native_thread_metadata_recovers_same_child_and_cli_wait(
         else:
             gate.set()
             await _call(parent, "list", {})
+        if connection == "closed":
+            await stack.aclose()
+            assert not (shared_layout.status_directory(root, tmp_path) / "root.json").exists()
+            assert retained_results.read_retained_result(root, identifier, tmp_path) is not None
         _, backend = configured[-1]
         capsys.readouterr()
+        if wait_mode != "native":
+            with anyio.fail_after(3), pytest.raises(SystemExit) as rejected:
+                await asyncio.to_thread(atk.main, ["agents", "wait", "--root-session-id", old_root])
+            assert rejected.value.code == 4
+            assert "一致しません" in capsys.readouterr().err
         with anyio.fail_after(3):
             with pytest.raises(SystemExit) as completed:
-                await asyncio.to_thread(atk.main, ["agents", "wait"])
+                await asyncio.to_thread(atk.main, args)
         assert completed.value.code == 0
         rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
         result = next(row for row in rows if row.get("session_id") == identifier and row.get("status") == "completed")
         assert backend.resume_calls == [identifier]
         assert result["agent_message"] == "元の子の成果"
+        if wait_mode != "native":
+            with anyio.fail_after(3), pytest.raises(SystemExit):
+                await asyncio.to_thread(atk.main, args)
+            assert "元の子の成果" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("parent", ["../outside", "", 1])

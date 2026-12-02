@@ -35,7 +35,7 @@ CLIはhubの応答を待たずに原本を回収でき、転送元は応答後�
 | --- | --- |
 | ルートおよび書き込み主体の識別、索引管理（`aliases`・`hosts`） | `shared_roots.py` |
 | statuslineおよびCLI向け状態ファイルの出力 | `status_file.py` |
-| 一覧・リソース記録の共有読み取り、生存確認、セッションの重複排除 | `status_reader.py` |
+| 一覧・リソース記録の共有読み取り、生存確認、セッションの重複排除 | `agent_toolkit/_common/status_reader.py` |
 
 子環境へ伝達するルートセッション識別子には、Managerが保持する`StatusFileWriter.root_session_id`を使用する。
 環境変数にownerが存在せずManagerが自動生成したルート識別子であっても、Codex App Serverの子環境、thread開始・再開時のMCP環境とhosts索引、Claude SDKの新規・再開環境、およびAntigravityの子環境に対して共通の入力として渡される。

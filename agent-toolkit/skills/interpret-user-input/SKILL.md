@@ -213,7 +213,7 @@ AWIは、末尾に一度残した原文と各項目を、AWI本文の「反映�
 ### 補足
 
 ユーザー自身の直前の発話へ情報を足す発話である。
-元の発話の要求へ合流させ、work-contractの「追加入力の統合」で扱う。
+元の発話の要求へ合流させ、`agent-toolkit:work-contract/references/continuing-work.md`「追加入力の統合」で扱う。
 
 ## 成果物の制限
 

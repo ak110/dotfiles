@@ -35,6 +35,8 @@ _ROLE_GENERATORS = {
     _TOOLKIT + "_common/task_documents.py": {"require_role_document", "launch_contract_documents", "input_contract_body"},
 }
 _REFERENCE_DEFINITIONS = frozenset({"_test_helpers.py", "pytools/_internal/repository_references.py"})
+_GENERIC_DOCUMENT_NAMES = frozenset({"README.md", "SKILL.md"})
+_PATH_JOIN = re.compile(r"""["']\)?\s*/\s*["']""")
 _HELP_CHANGE = re.compile(r"\b(add_parser|add_subparsers|register_subcommand|help_text)\b|\bhelp\s*=|--help")
 _STOP_CHANGE = re.compile(r"\.(?:kill|terminate|stop_owned_process|reclaim_processes|reclaim_unreaped)\b|\btimeout\s*=")
 
@@ -312,14 +314,15 @@ def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = N
         if not path.is_file() and changes.get(path.relative_to(root).as_posix()) != "D":
             raise ValueError(f"リポジトリ内のファイルでない: {path}")
     existing = {path for path in requested if path.is_file()}
-    changed = {path for path in existing if not _is_test(path)}
-    relative_files = [path.relative_to(root).as_posix() for path in existing]
+    compared = existing if base is None else {root / name for name, status in changes.items() if status in {"A", "M", "T"}}
+    changed = {path for path in compared if path.is_file() and not _is_test(path)}
+    relative_files = sorted(path.relative_to(root).as_posix() for path in existing | changed)
     selected_cross = _diff_contracts(root, base or head_oid, changes)
     if base is None and existing:
         literal = [f":(literal){name}" for name in relative_files]
         for path in _listed_paths(root, "--others", "--exclude-standard", "--", *literal):
             changes.setdefault(path.relative_to(root).as_posix(), "A")
-    support = _support_references(paths, root, changed)
+    support = _support_references(paths, root, changed, qualified_documents=base is not None)
     hook_entries = _hook_entry_references(paths, root, changed)
     candidates: list[dict[str, Any]] = []
     for path in sorted(paths):
@@ -349,7 +352,7 @@ def consumer_tests(root: pathlib.Path, files: list[str], *, base: str | None = N
                 reasons.append("text-reference")
             if source.relative_to(root).as_posix() in body:
                 reasons.append("path-reference")
-            elif not python and _mentions_filename(body, source.name):
+            elif not python and _mentions_document(body, path, source, qualified=base is not None):
                 reasons.append("filename-reference")
             if imports & support.get(source, set()):
                 reasons.append("test-support-reference")
@@ -409,8 +412,18 @@ def _mentions_filename(body: str, name: str) -> bool:
     return re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", body) is not None
 
 
+def _mentions_document(body: str, reader: pathlib.Path, source: pathlib.Path, *, qualified: bool) -> bool:
+    if not qualified or source.name not in _GENERIC_DOCUMENT_NAMES:
+        return _mentions_filename(body, source.name)
+    joined = _PATH_JOIN.sub("/", body)
+    local_reference = reader.parent == source.parent and re.search(
+        rf"""(?<![\w./-]){re.escape(source.name)}(?![\w.-])""", joined
+    )
+    return bool(local_reference) or _mentions_filename(joined, f"{source.parent.name}/{source.name}")
+
+
 def _support_references(
-    paths: set[pathlib.Path], root: pathlib.Path, changed: set[pathlib.Path]
+    paths: set[pathlib.Path], root: pathlib.Path, changed: set[pathlib.Path], *, qualified_documents: bool
 ) -> dict[pathlib.Path, set[str]]:
     sources = {source for source in changed if source.suffix != ".py"}
     if not sources:
@@ -421,7 +434,9 @@ def _support_references(
             continue
         body = path.read_text(encoding="utf-8")
         for source in sources:
-            if source.relative_to(root).as_posix() in body or _mentions_filename(body, source.name):
+            if source.relative_to(root).as_posix() in body or _mentions_document(
+                body, path, source, qualified=qualified_documents
+            ):
                 result[source].add(_module_name(path))
     return result
 

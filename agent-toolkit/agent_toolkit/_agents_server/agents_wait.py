@@ -26,7 +26,6 @@ from agent_toolkit._agents_server import (
     shared_layout,
     shared_roots,
     state,
-    status_reader,
     wait_delivery,
     wait_run,
     wait_targets,
@@ -47,7 +46,7 @@ from agent_toolkit._agents_server.wait_delivery import saved_wait_recovery as _s
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_agent_environment, is_human_terminal
 from agent_toolkit._atk.wi import process_loop_schedule
-from agent_toolkit._common import delegated_session, session_registry
+from agent_toolkit._common import delegated_session, session_registry, status_reader
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
@@ -433,11 +432,16 @@ def _wait_for_result(
     ordered_ids = sorted(origins)
     own_sessions = _read_sessions(own_status_path)
     if not ordered_ids and (not own_status_path.exists() or own_sessions is not None):
-        if root_resolution is not None and not root_resolution.mapping_confirmed:
+        if (
+            root_resolution is not None
+            and root_resolution.root_session_id == root_session_id
+            and not root_resolution.mapping_confirmed
+        ):
             reason, next_action = shared_roots.unconfirmed_root_recovery(root_resolution, "atk agents wait")
             return _fail(reason, 4, next_action=next_action)
         awaiting = continuation_wait.continuation_notices(recipient_session_id, set(), state_root)
         if awaiting:
+            continuation_wait.add_integration_queue_actions(awaiting, recipient_session_id, state_root)
             _print_public("\n".join(json.dumps(row, ensure_ascii=False) for row in awaiting), None)
             return 0
         return _absent_wait_result(identity.file_name, current_run_path, released_interruptions)
@@ -574,6 +578,7 @@ def _wait_for_result(
                         ),
                     ]
                     awaiting = continuation_wait.continuation_notices(recipient_session_id, set(), state_root)
+                    continuation_wait.add_integration_queue_actions(awaiting, recipient_session_id, state_root)
                     if interrupted_sessions:
                         absent_message += "; " + _interrupted_sessions_text(interrupted_sessions)
                         if awaiting:
@@ -718,6 +723,7 @@ def _wait_for_result(
                     continuable = all(item.get("status") == "running" for item in collected)
                     wait_run.add_first_review_reply_actions(collected, result_turns, run_path.parent, state_root)
                     collected.extend(continuation_wait.continuation_notices(recipient_session_id, set(ordered_ids), state_root))
+                    continuation_wait.add_integration_queue_actions(collected, recipient_session_id, state_root)
                     output = "\n".join(json.dumps(item, ensure_ascii=False, separators=(",", ":")) for item in collected)
                     _LOG.info(
                         "wait_return reason=collected count=%d session_ids=%s",

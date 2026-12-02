@@ -206,7 +206,10 @@ def _reference_diagnostic(root: pathlib.Path, source: pathlib.Path, reference: s
     if _names_retired_skill(reference, _ATK_MODE_RETIRED_SKILLS):
         return f"{location} 廃止したスキル参照 {reference}。agent-toolkit:atk-mode/SKILL.md「場面とスキル」から移設先を選ぶ。"
     if reference == f"{_PLUGIN_PREFIX}/share/session-conversation-extraction.md":
-        return f"{location} 廃止した参照 {reference}。agent-toolkit:work-contract/SKILL.md「会話の少量取得」へ置き換える。"
+        return (
+            f"{location} 廃止した参照 {reference}。"
+            "agent-toolkit:work-contract/references/continuing-work.md「会話の少量取得」へ置き換える。"
+        )
     return f"{location} 参照先が存在しない: {reference}。現行のパスへ置き換える。"
 
 
@@ -259,7 +262,7 @@ def test_moved_root_resource_names_its_replacement(tmp_path: pathlib.Path) -> No
     assert _unresolved_references(tmp_path, [source]) == [(reference, source)]
     diagnostic = _reference_diagnostic(tmp_path, source, reference)
     assert diagnostic.startswith(f"{source}:3: 廃止した参照 {reference}。")
-    assert "work-contract/SKILL.md「会話の少量取得」へ置き換える" in diagnostic
+    assert "work-contract/references/continuing-work.md「会話の少量取得」へ置き換える" in diagnostic
 
 
 def test_existing_references_resolve(tmp_path: pathlib.Path) -> None:

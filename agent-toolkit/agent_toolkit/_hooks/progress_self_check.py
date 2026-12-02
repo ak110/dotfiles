@@ -27,15 +27,17 @@ from agent_toolkit._agents_server.progress_findings import (
 from agent_toolkit._common import display_time, process_loop_session
 from agent_toolkit._common.delegated_session import is_delegated
 from agent_toolkit._common.next_action import ActionableError
-from agent_toolkit._common.session_state import read_state, update_state
+from agent_toolkit._common.session_state import PROCESS_WI_STATE_KEY, read_state, update_state
 from agent_toolkit._hooks import notice as _notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
+from agent_toolkit._hooks.message_format import llm_notice
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records, status_resources
 lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence
+    from agent_toolkit._atk.wi.formatters import NewWorkItem
     from agent_toolkit._atk.wi.listing import ProgressWiSnapshot
 
 __all__ = [
@@ -62,7 +64,7 @@ _ORPHAN_KEEP_NOTICE_SECONDS = 24 * 60 * 60
 _llm_notice = _notice_formatter(SOURCE)
 
 _SELF_CHECK_NOTICE_BODY = (
-    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/main-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
+    "通知時刻は点検結果ではない。`agent-toolkit:report-to-user/references/progress-reporting.md`「進捗点検」で完成条件の根拠と残工程を照合し、"
     "差があれば記録を更新して未達と処置を報告してください。"
 )
 _DELEGATED_NOTICE_BODY = "取得済みの完成条件の根拠と残工程を照合してください。委譲元の判断が必要な差は直上へ通知してください。"
@@ -86,7 +88,7 @@ def _number(value: object) -> float | None:
 def _throughput_history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str, int]] | None:
     from functools import partial  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._agents_server.progress_evidence import checked  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.progress_history import checked  # pylint: disable=import-outside-toplevel
     from agent_toolkit._common.wi_layout import DATED_NAME  # pylint: disable=import-outside-toplevel
     from agent_toolkit._git import command as git  # pylint: disable=import-outside-toplevel
 
@@ -200,7 +202,7 @@ def _throughput_text(
     from collections import defaultdict  # pylint: disable=import-outside-toplevel
     from functools import partial  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._agents_server.progress_evidence import checked, read_timestamp  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.progress_history import checked, read_timestamp  # pylint: disable=import-outside-toplevel
 
     cutoff = previous if previous is not None and 0 <= previous < now else now - SELF_CHECK_INTERVAL_SECONDS
     scopes: dict[pathlib.Path, set[str]] = defaultdict(set)
@@ -287,6 +289,9 @@ def _point_text(
         session_id, progress, now, state
     )
     throughput = _throughput_text(progress, assigned, observation_wait, now, previous, remarks, transcript_records or [])
+    if assigned.unassigned_sessions:
+        throughput += f"\nWIの担当を特定できなかった稼働中の委譲先: {assigned.unassigned_sessions}件。"
+    categories.pop("answered_uwi", None)
     if not categories and not verify_capacity:
         return throughput
     lines = [f"[{cat.key}] {cat.label}: {len(cat.items)}件（例 {cat.representative}）" for cat in categories.values()]
@@ -322,7 +327,7 @@ def _new_wi_text(
     *,
     include_current: bool = True,
     transcript_path: object = None,
-) -> str:
+) -> tuple[str, str]:
     from agent_toolkit._atk.wi.listing import progress_wi_snapshot  # pylint: disable=import-outside-toplevel
     from agent_toolkit._hooks.delivered_repost_gate import (  # pylint: disable=import-outside-toplevel
         throughput_records,
@@ -347,24 +352,27 @@ def _new_wi_text(
                 unavailable = unavailable_throughput(now, initial_target_pending=True)
         progress = progress_wi_snapshot(session_id, track_merges=True, include_current=include_current)
     except ActionableError as error:
-        return f"新着WIは未確認。対象別の進行も未確認。{error.message}" + unavailable
+        return f"新着WIは未確認。対象別の進行も未確認。{error.message}" + unavailable, ""
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         return (
-            f"新着WIは未確認（{type(error).__name__}）。対象別の進行も未確認。`atk wi list`で確かめてください。" + unavailable
+            f"新着WIは未確認（{type(error).__name__}）。対象別の進行も未確認。`atk wi list`で確かめてください。" + unavailable,
+            "",
         )
     if progress is None:
-        return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable
+        return "新着WIは未確認（候補取得なし）。対象別の進行も未確認。" + unavailable, ""
     try:
         point_text = (
             _point_text(session_id, progress, now, context, previous=previous, transcript_records=records)
             if include_current
             else ""
         )
+    except ActionableError as error:
+        point_text = f"対象別の進行は未確認。{error.message}" + unavailable
     except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
         point_text = f"対象別の進行は未確認（{type(error).__name__}）。" + unavailable
     if (rows := progress.new_wis) is None:
         text = f"新着WIは未確認（{progress.baseline_error or '開始時集合なし'}）。"
-        return text + point_text
+        return text + point_text, ""
     pending_merges, regular, tracked = classify_new_wis(rows)
     parts: list[str] = []
     if pending_merges:
@@ -388,7 +396,40 @@ def _new_wi_text(
                 f"取り込み結果待ち（再割当不要）: {len(tracked)}件（例 {tracked[0].filename}。"
                 f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category tracked_merge`）。"
             )
-    return " ".join(parts) + point_text
+    return " ".join(parts) + point_text, _answered_wi_text(session_id, rows, process_loop=True)
+
+
+def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...], *, process_loop: bool) -> str:
+    answered = [row.filename for row in rows if row.answered_inbox]
+    if not answered:
+        return ""
+    action = (
+        "`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」から追加へ進む。"
+        if process_loop
+        else "処理中の主題を保留していた回答はこの回で反映し、それ以外はユーザーの指示がなければ次回に残す。"
+    )
+    return (
+        f"\n[answered_uwi] 回答済みで未着手のUWI: {len(answered)}件（例 {answered[0]}）。"
+        f"全件: `{_DETAIL_COMMAND} -- --session-id {session_id} --category answered_uwi`。"
+        "`agent-toolkit:manage-wi/references/answer-transitions.md`「回答後の状態遷移」と"
+        "`agent-toolkit:process-wi/references/process-wi-selection-additions.md`「処理対象WIの追加」を使う。"
+        f"{action}\n"
+    )
+
+
+def answered_wi_notice(session_id: str, *, process_loop: bool) -> str:
+    from agent_toolkit._atk.wi.listing import progress_new_wis  # pylint: disable=import-outside-toplevel
+
+    if not process_loop and not read_state(session_id).get(PROCESS_WI_STATE_KEY):
+        return ""
+    try:
+        rows = progress_new_wis(session_id)
+    except (Exception, SystemExit) as error:  # pylint: disable=broad-exception-caught
+        return (
+            f"\n回答済みで未着手のUWIは未確認（{type(error).__name__}）。"
+            "`atk wi list --configured-repos --type=uwi --state=inbox --answered=yes`で確認する。\n"
+        )
+    return _answered_wi_text(session_id, rows or (), process_loop=process_loop)
 
 
 def _orphan_worktree_notice(cwd: object, now: float) -> str:
@@ -429,6 +470,16 @@ def _orphan_worktree_notice(cwd: object, now: float) -> str:
             "`agent-toolkit:process-wi/references/process-wi-lane-resources.md`「レーンworktreeの扱い」手順2で理由と内容を調べ、回収か保持かを決める。"
         )
     return "".join(f"\n{line}" for line in lines)
+
+
+def report_notice(payload: dict) -> str:
+    from agent_toolkit._atk import progress_report  # pylint: disable=import-outside-toplevel
+
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not is_main_agent_context(payload):
+        return ""
+    body = progress_report.due_notice(session_id, time.time())
+    return llm_notice(body, "progress-report", tag="notice") if body else ""
 
 
 def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: bool = False) -> str | None:
@@ -475,9 +526,10 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
     parent_notice = main_agent and not is_delegated(os.environ)
     instruction = _SELF_CHECK_NOTICE_BODY if parent_notice else _DELEGATED_NOTICE_BODY
     previous_text = f"前回の通知から{format_elapsed(since_notice)}たった。" if since_notice is not None else ""
-    is_process_loop = main_agent and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
-    new_wis = (
-        _new_wi_text(
+    is_process_loop = parent_notice and process_loop_session.is_identified_process_loop_session(session_id, os.environ)
+    new_wis, answered = "", ""
+    if is_process_loop:
+        new_wis, answered = _new_wi_text(
             session_id,
             agent_id,
             current_time,
@@ -485,12 +537,15 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
             include_current=parent_notice,
             transcript_path=payload.get("transcript_path"),
         )
-        if is_process_loop
-        else ""
-    )
+    elif parent_notice:
+        answered = answered_wi_notice(session_id, process_loop=False)
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
     load = claim_service_load_notice(session_id, now=current_time) if parent_notice and is_process_loop else ""
     substance = new_wis + instruction + orphans + load
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
-        text = _llm_notice(elapsed_text + previous_text + substance, tag="notice", repeat_identity=substance)
+        text = _llm_notice(
+            elapsed_text + previous_text + substance + answered,
+            tag="notice",
+            repeat_identity=substance if not answered else f"{current_time}\n{substance}{answered}",
+        )
     return text or None

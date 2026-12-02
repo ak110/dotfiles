@@ -1,5 +1,3 @@
-"""現行の作業契約の本文と、回答後に元の工程へ戻る基準を通知する。"""
-
 from __future__ import annotations
 
 import dataclasses
@@ -13,7 +11,7 @@ from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks.notice import resolve_notice
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._common import session_registry, startup_documents
+lazy from agent_toolkit._common import session_registry
 
 RECORD_NAME = "work-contract.md"
 DELEGATED_NOTICE_KEY = "whole_contract_notified"
@@ -21,23 +19,17 @@ DELEGATED_NOTICE_KEY = "whole_contract_notified"
 DELEGATED_LAUNCH_KEY = "whole_contract_launch"
 """委譲先が起動時に受け取った全体作業契約の所在と版。登録簿の起動本文から1回だけ求めて保持する。"""
 
-NOTICE_BODY_LIMIT = 4_000
-"""通知へ載せる契約本文の上限（文字）。
-
-Claude Codeは`additionalContext`を10,000文字で保存先とプレビューへ置き換えるため、
-同じ入力で届く他の通知と合わせても上限へ収まる値にする。超える本文は所在だけを示す。
-"""
+_LONG_CONTRACT_CHARACTERS = 4_000
 
 RETURN_CRITERION = (
     "要求・制約・訂正を含む発話を受けたら、成果物を編集する前に、作業が長引いても目的を見失わないよう、作業契約の「目的」「完遂事項」「守る制約」の該当箇所へ反映してください。"
     "質問、状況照会、継続だけなら更新しない。"
-    "要求の統合・回答後の再開・完了判断は、`agent-toolkit/skills/work-contract/SKILL.md`"
-    "「追加入力の統合」「更新する時点」「工程境界での要求と成果の確認」に従ってください。"
+    "要求の統合と回答後の再開は、`agent-toolkit/skills/work-contract/references/continuing-work.md`「追加入力の統合」に従ってください。\n"
+    "更新と完了判断は、`agent-toolkit/skills/work-contract/SKILL.md`「更新する時点」「工程境界での要求と成果の確認」に従ってください。"
 )
 
 
-SHORT_NOTICE = "作業契約の原本を読み、現行の目的と要求を確認してください: "
-"""通知の上限に本文が収まらない場合に、一時領域の通知へ加える所在の1行。"""
+SHORT_NOTICE = "作業契約の原本を読み取りツールで全文読み、現行の目的と要求を確認してください: "
 
 
 def short_notice(path: pathlib.Path) -> str:
@@ -130,7 +122,6 @@ class DelegatedLaunch:
 
     whole_contract: pathlib.Path | None = None
     whole_contract_sha256: str | None = None
-    """起動本文へ全文を入れた時点の全体作業契約の版。本文を入れていない起動では`None`とする。"""
     handoff: str | None = None
 
 
@@ -152,16 +143,12 @@ def delegated_launch(session_id: str) -> DelegatedLaunch | None:
     path = delegated_session.prompt_whole_contract_path(prompt)
     return DelegatedLaunch(
         whole_contract=path,
-        whole_contract_sha256=startup_documents.delivered_versions(prompt).get(path) if path is not None else None,
+        whole_contract_sha256=delegated_session.prompt_whole_contract_digest(prompt) if path is not None else None,
         handoff=delegated_session.prompt_handoff_path(prompt),
     )
 
 
 def _launched_contract(session_id: str) -> tuple[pathlib.Path, str] | None:
-    """起動時に全文を受け取った全体作業契約の所在と版を、セッション状態の記録から返す。
-
-    初回だけ登録簿を読み、結果を記録する。登録簿にまだ無いsessionは記録せず、次の操作で再び読む。
-    """
     recorded = read_state(session_id).get(DELEGATED_LAUNCH_KEY)
     if not isinstance(recorded, dict):
         launch = delegated_launch(session_id)
@@ -200,12 +187,7 @@ def delegated_notice(session_id: str, *, agent: str = "main") -> tuple[str, str]
     return text, "原本を全文読み、現行要求と「暫定規範」を確かめて続行へ適用してください。"
 
 
-def notice(session_id: str, *, budget: int = NOTICE_BODY_LIMIT) -> str | None:
-    """既存の作業契約の本文を参照資料として返す。要求の統合と達成はエージェントが判定する。
-
-    本文を毎回届けるのは、所在だけの通知では質問へ回答した後に契約を読み直さず、元の工程へ戻らない事例があったためである。
-    `budget`を超える場合と読取に失敗した場合は、本文の代わりに非遮断の案内を返す。
-    """
+def notice(session_id: str) -> str | None:
     path = record_path(session_id)
     if path is None or not path.is_file():
         return None
@@ -219,11 +201,12 @@ def notice(session_id: str, *, budget: int = NOTICE_BODY_LIMIT) -> str | None:
             "所在と診断を委譲元（委譲元が無ければユーザー）へ報告してください。"
             f"{RETURN_CRITERION}"
         )
-    if len(body) > budget:
+    if len(body) > _LONG_CONTRACT_CHARACTERS:
         return (
-            f"現行の作業契約は通知の上限{budget}文字を超える。`{path}`を読み、現在の目的・要件を確かめてください。"
+            f"{short_notice(path)}\n"
+            f"作業契約が{_LONG_CONTRACT_CHARACTERS}文字を超えています。"
             "発話の転記、時刻、経緯、完了した要求、保存済みのAWIへ移した要求が残っていれば、"
             "`agent-toolkit:work-contract/SKILL.md`「更新する時点」に従って現在の目的・要件だけに書き直してください。"
             f"{RETURN_CRITERION}"
         )
-    return f"現行の作業契約（機械生成の参照資料。原本: `{path}`）:\n{body}\n\n{RETURN_CRITERION}"
+    return f"{short_notice(path)}\n{RETURN_CRITERION}"
