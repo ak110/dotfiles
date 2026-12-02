@@ -31,6 +31,7 @@ from agent_toolkit._atk.wi import process_loop_log
 from agent_toolkit._common import display_time, process_loop_session, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import current_conversation_session_id, is_delegated
+lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 
 ROTATE_SECONDS = 10800
 """前の区切り（統括の会話の開始）から区切りの時機を知らせるまでの秒数。  pyfltr: allow-comment"""
@@ -676,10 +677,11 @@ def wait_for_signal(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """次にやることか追加指示が現れるまで待ち、本文を標準出力へ書いて0を返す。時間切れは3を返す。  pyfltr: allow-comment"""
+    """指示を待ち、期限では負荷超過も確かめる。通知があれば0、時間切れは3。  pyfltr: allow-comment"""
     from agent_toolkit._atk import outcome  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    session_id = orchestrator_session_id(os.environ if environ is None else environ)
+    environment = os.environ if environ is None else environ
+    session_id = orchestrator_session_id(environment)
     if session_id is None:
         outcome.report_failure(
             "巡回の統括の会話から実行されていない",
@@ -695,6 +697,9 @@ def wait_for_signal(
             return 0
         remaining = deadline - clock()
         if remaining <= 0:
+            if notice := claim_service_load_notice(session_id, environ=environment):
+                print(notice.strip(), flush=True)
+                return 0
             print(
                 "次にやることと追加指示は現れなかった。`atk wi process-loop wait`を再実行して待機を続ける。",
                 file=sys.stderr,

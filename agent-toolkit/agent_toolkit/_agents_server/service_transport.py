@@ -98,10 +98,7 @@ def namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
     root = caller.environment.get(delegated_session.CALLER_PLUGIN_ROOT_ENV)
     if not scope and root and caller.environment.get(service_distribution.UPDATE_ENV) != "1":
         scope = service_distribution.isolated_scope(base, pathlib.Path(root))
-    if not scope:
-        return base
-    digest = hashlib.sha256(scope.encode()).hexdigest()
-    return base.with_name(f"{base.name}-isolated-{digest}")
+    return service_distribution.scoped_namespace(base, scope)
 
 
 def namespaces(caller: runtime_environment.CallerContext) -> tuple[pathlib.Path, ...]:

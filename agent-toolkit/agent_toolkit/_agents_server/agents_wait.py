@@ -738,11 +738,15 @@ def _wait_for_result(
                         run_path, with_next_action(read_failure, _READ_FAILURE_NEXT_ACTION), 6, stream="stderr"
                     )
 
-                if (
-                    signal_session is not None
-                    and process_loop_schedule.has_signal(signal_session)
-                    and (signal := process_loop_schedule.take_signal(signal_session))
-                ):
+                now = time.monotonic()
+                remaining = deadline - now
+                signal = ""
+                if signal_session is not None:
+                    if process_loop_schedule.has_signal(signal_session):
+                        signal = process_loop_schedule.take_signal(signal_session) or ""
+                    if not signal and remaining <= 0:
+                        signal = process_loop_schedule.claim_service_load_notice(signal_session, environ=env)
+                if signal:
                     _LOG.info("wait_return reason=process_loop_signal")
                     row = {
                         "status": "process_loop_signal",
@@ -752,7 +756,6 @@ def _wait_for_result(
                     return _publish_wait_result(
                         run_path, json.dumps(row, ensure_ascii=False, separators=(",", ":")), 0, continuable=True
                     )
-                now = time.monotonic()
                 retained = {session_id: _session_is_retained(status_paths, session_id) for session_id in ordered_ids}
                 selected = next((session_id for session_id in ordered_ids if retained[session_id] is not False), None)
                 if selected is None and ordered_ids:
@@ -763,7 +766,6 @@ def _wait_for_result(
                 )
                 if selected is not None:
                     _add_session_label(response, status_paths, selected)
-                remaining = deadline - now
                 if remaining <= 0:
                     response["next_action"] = _RERUN_WAIT_NEXT_ACTION
                     awaiting = continuation_wait.continuation_notices(recipient_session_id, set(ordered_ids), state_root)

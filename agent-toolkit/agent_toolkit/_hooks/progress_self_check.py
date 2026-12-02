@@ -32,6 +32,7 @@ from agent_toolkit._hooks import notice as _notice
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
+lazy from agent_toolkit._common.progress_service_load import claim_service_load_notice
 
 if TYPE_CHECKING:
     from agent_toolkit._agents_server import progress_evidence
@@ -513,7 +514,8 @@ def claim_notice(payload: dict, *, now: float | None = None, periodic_recheck: b
         else ""
     )
     orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
-    substance = new_wis + instruction + orphans
+    load = claim_service_load_notice(session_id, now=current_time) if parent_notice and is_process_loop else ""
+    substance = new_wis + instruction + orphans + load
     with _notice.notice_cycle(session_id, "progress_self_check", agent_id):
         text = _llm_notice(elapsed_text + previous_text + substance, tag="notice", repeat_identity=substance)
     return text or None

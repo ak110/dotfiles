@@ -8,6 +8,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import service_transport
 from agent_toolkit._common import agents_generation_index
+lazy from agent_toolkit._common import service_load
 
 
 def _allowed_reader(data: dict[str, Any], version: str) -> bool:
@@ -171,7 +172,7 @@ class GenerationRegistry:
                     other["root"] == value["root"] and other["epoch"] > value["epoch"] for other in entries.values()
                 )
                 if obsolete:
-                    for suffix in (".json", ".stderr.log"):
+                    for suffix in (".json", ".stderr.log", service_load.FILE_SUFFIX):
                         try:
                             (self.directory / (name + suffix)).unlink(missing_ok=True)
                         except PermissionError:
