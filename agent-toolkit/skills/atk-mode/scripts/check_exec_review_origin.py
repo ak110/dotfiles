@@ -109,7 +109,7 @@ def _local_fixes(
 ) -> dict[str, set[str]]:
     rechecks = [line for line in result.splitlines() if line.startswith("再レビュー:")]
     if len(rechecks) != 1 or not re.fullmatch(r"再レビュー: 不要（\S.*）", rechecks[0]):
-        raise ValueError("再レビュー不要が独立レビューの返却で確定していない")
+        raise ValueError("再レビュー不要が独立文脈レビューの返却で確定していない")
     rows = review_table.read_rows(table)
     current_rows = [row for row in rows if row[1] == "exec-review" and int(row[0]) == round_number]
     if not current_rows or any(int(row[0]) > round_number for row in rows if row[1] == "exec-review"):

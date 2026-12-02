@@ -38,7 +38,7 @@ from agent_toolkit._atk import run_script
         ("local-other-log-condition", "修正後HEADと条件の検証記録が無い"),
         ("local-other-wi", "この採用対象の受理した完成条件が無い"),
         ("local-missing-log", "修正後HEADと条件の検証記録が無い"),
-        ("local-recheck", "再レビュー不要が独立レビューの返却で確定していない"),
+        ("local-recheck", "再レビュー不要が独立文脈レビューの返却で確定していない"),
         ("local-another-failure", "完成条件反映1: 未達"),
         ("local-wrong-scope", "不足 1件"),
     ],
