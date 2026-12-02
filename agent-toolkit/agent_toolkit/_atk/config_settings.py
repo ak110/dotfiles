@@ -14,7 +14,6 @@ from typing import Any
 lazy import platformdirs
 
 from agent_toolkit._common import (
-    codex_models,
     env_values,
     file_lock,
     payg_budget,
@@ -233,31 +232,6 @@ OPENCODE_MODEL_PATTERN = re.compile(r"^[^/:,@\s]+/[^/,@\s]+(?:/[^/,@\s]+)*(?:@[^
 CONFIG_ENV_PREFIX = "AGENT_TOOLKIT_CONFIG_"
 
 
-KNOWN_MODELS = {
-    "claude": frozenset({"haiku", "sonnet", "opus", "fable", "sonnet[1m]", "opus[1m]", "claude-opus-5-5"}),
-    "codex": frozenset(
-        {"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", *codex_models.FAMILIES}
-    ),
-    # Antigravity CLIの`--model`は、`agy models`が返す推論の深さ込みの完全スラッグと、
-    # 深さを除いたベース名の双方を受理する。本ツールは深さを`--effort`で別に渡すためベース名を置く。
-    # 実物を確認した日付と再検証手段は`docs/development/audit-records.md`の
-    # 「agent-toolkit/agent_toolkit/_atk/config.py：Antigravity CLIのモデル指定：2026年9月18日」が持つ。
-    "agy": frozenset(
-        {
-            "gemini-4-argon",
-            "gemini-4-neon",
-            "gemini-4-hydrogen",
-            "gemini-3.8-flash",
-            "claude-opus-5-5",
-            "claude-sonnet-5-5",
-            "gpt-oss-120b",
-        }
-    ),
-}
-
-KNOWN_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
-
-
 def config_dir() -> pathlib.Path:
     """platformdirsの設定ディレクトリ解決規約に従い、設定ファイル配置ディレクトリを返す。
 
@@ -463,7 +437,10 @@ _SETTING_DESCRIPTIONS = {
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
     "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
     "session_review_auto_start": "会話の終わりに振り返りの候補を自動で処理するか",
-    **{work.setting: f"日曜14時の週枠で{work.title}を自動で起動するか" for work in weekly_work.DEFINITIONS.values()},
+    **{
+        work.setting: f"Claudeの週間上限のリセットから12時間後に{work.title}を自動で起動するか"
+        for work in weekly_work.DEFINITIONS.values()
+    },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
     "agents_concurrency": "委譲先の同時実行数の上限",
     "dotfiles_mode": "dotfilesの配布範囲",

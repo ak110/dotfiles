@@ -315,6 +315,49 @@ def _read() -> dict[str, Any]:
         }
 
 
+def latest_windows(engine: str, account: str) -> list[dict[str, Any]]:
+    root = state_dir()
+    legacy = _load_legacy(root)
+    if legacy != _FORMAT:
+        return [
+            window
+            for row in legacy["latest"].values()
+            if (window := row["window"]).get("engine") == engine and window.get("account") == account
+        ]
+    with _database(root, read_only=True) as db:
+        return [
+            json.loads(row[0])["window"]
+            for row in db.execute("SELECT payload FROM latest WHERE engine=? AND account=?", (engine, account))
+        ]
+
+
+def claude_weekly_history(account: str, *, observed_since: float) -> list[dict[str, Any]]:
+    root = state_dir()
+    legacy = _load_legacy(root)
+    kinds = ("weekly_all", "seven_day")
+    if legacy != _FORMAT:
+        windows = [
+            window
+            for row in legacy["observations"]
+            if (window := row["window"])["observed_at"] >= observed_since
+            and window["engine"] == "claude"
+            and window["account"] == account
+            and window["window_id"] in kinds
+            and window["scope"] == "all"
+        ]
+        return sorted(windows, key=lambda window: window["observed_at"], reverse=True)
+    identities = tuple(_encode(["claude", account, kind, "all"]) for kind in kinds)
+    with _database(root, read_only=True) as db:
+        return [
+            json.loads(row[0])
+            for row in db.execute(
+                """SELECT json_extract(payload, '$.window') FROM history
+                   WHERE stamp>=? AND identity IN (?, ?) ORDER BY stamp DESC""",
+                (observed_since, *identities),
+            )
+        ]
+
+
 def observe(windows: list[QuotaWindow], *, setting_signature: str, active_seconds: float, mixed: bool = False) -> None:
     if len(windows) > 10000:
         raise ValueError("1回の利用枠の観測は10000窓まで")

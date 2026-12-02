@@ -86,8 +86,11 @@ batchが投入したAWIは、ユーザーの内容確認を待たずに採否の
 全量を指定せずに手動で起動した`/atk-mode review-session`は、確定済みの範囲より後を対象とする。
 全量指定と引数はreview-sessionが定める。
 `review-session meta`はreview-sessionの週次のメタ分析として、キューと既存報告から反復と対策の効果を比較する。
-metaと外部情報の調査（`review-session research`）は、日曜14時の週枠の結果のUWIが未保存なら`atk weekly run`かセッションの開始・終了で1回起動し、`add-awi-by-user`の相談中は見送る（`atk weekly --help`）。
-自動起動は`session_review_auto_start`で切り替え、無効でも待ち記録を保持して手動のbatchで処理できる。
+自動起動が有効な週次の作業は、Claudeの週間上限のリセットから12時間後に始まる週枠のうち最新の到来済み枠で、結果のUWIが未保存なら`atk weekly run`かセッションの開始・終了で1回起動し、`add-awi-by-user`の相談中は見送る（`atk weekly --help`）。
+`session_review_auto_start`を無効にするとbatchとメタ分析が自動起動しない。
+batchの待ち記録は保持し、手動で処理できる。
+メタ分析だけを無効にするには`weekly_meta_auto_start`を使う。
+外部情報の調査・設計の点検・画面の巡回は、それぞれの`weekly_*_auto_start`で切り替える。
 
 ## 運用変更を検討する観点
 
