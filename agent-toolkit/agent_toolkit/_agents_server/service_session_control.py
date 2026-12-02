@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 from mcp.types import CallToolRequestParams, CallToolResult, InputRequiredResult, TextContent
 from pydantic import TypeAdapter
 
-from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server import (
+    api_credits,
     lane_recovery,
     manager_start,
     mcp_tools,
@@ -24,6 +24,7 @@ from agent_toolkit._agents_server import (
     service_transport,
     service_turns,
 )
+from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.responses import public_start_response
 from agent_toolkit._agents_server.service_force import (
@@ -142,7 +143,8 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
         key = packet["source"] + ":" + packet["parent"]
         if key in self._contexts:
             return
-        with runtime_environment.bind(_restore_caller(packet["caller"])):
+        source = _restore_caller(packet["caller"])
+        with runtime_environment.bind(source):
             async with self.managers.scope(
                 CallToolRequestParams(name="list", arguments={}),
                 identifier_override=packet["parent"],
@@ -151,6 +153,7 @@ class ServiceSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHand
                     for identifier, value in self.projections._codec.decode(packet[field]).items():
                         getattr(manager, attribute).setdefault(identifier, value)
                 await manager.save_control_state()
+                api_credits.merge_caller_observations(source.credit_shortages)
                 self._contexts.add(key)
 
     async def disconnect(self, identifier: str) -> None:

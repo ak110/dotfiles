@@ -13,7 +13,7 @@ APIクレジットは月1回の付与などで外部から回復するため、�
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from agent_toolkit._common import runtime_environment
 
@@ -42,6 +42,16 @@ def record_shortage(engine: str, *, now: float | None = None) -> None:
     caller = runtime_environment.current()
     observations = _observations if caller is None else caller.credit_shortages
     observations[engine] = time.monotonic() if now is None else now
+
+
+def merge_caller_observations(source: Mapping[str, float]) -> None:
+    caller = runtime_environment.current()
+    if caller is None:
+        return
+    for engine, observed_at in source.items():
+        previous = caller.credit_shortages.get(engine)
+        if previous is None or observed_at > previous:
+            caller.credit_shortages[engine] = observed_at
 
 
 def clear() -> None:
