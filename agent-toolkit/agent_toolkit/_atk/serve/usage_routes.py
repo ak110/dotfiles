@@ -141,7 +141,7 @@ def register_usage_routes(app: quart.Quart) -> None:
         if (agy_task is None or agy_task.done()) and (due or payload["force"]):
             agy_task = asyncio.create_task(refresh_antigravity())
         if agy_task is not None and not agy_task.done():
-            # HTTP要求が取り消されても、取得または同じ子の回収が終わるまで所有を保つ。 pyfltr: allow-comment
+            # HTTPリクエストが取り消されても、取得または同じ子の回収が終わるまで所有を保つ。 pyfltr: allow-comment
             await asyncio.shield(agy_task)
         return json_no_store({"windows": agy_windows, "observed_at": agy_observed_at, "stale": agy_stale})
 

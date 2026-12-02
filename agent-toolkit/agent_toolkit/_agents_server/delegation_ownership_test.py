@@ -360,7 +360,15 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
 
     for key in ("parent", "middle"):
         writer = status_file.StatusFileWriter({}, shared_roots.StatusFileIdentity(key, "root.json", None), state_root=tmp_path)
-        caller = runtime_environment.CallerContext({"CODEX_THREAD_ID": key, "HOME": str(tmp_path)}, tmp_path)
+        caller = runtime_environment.CallerContext(
+            {
+                "CLAUDE_CODE_SESSION_ID": key,
+                "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
+                "AGENT_TOOLKIT_PROCESS_LOOP_SESSION_ID": "middle",
+                "HOME": str(tmp_path),
+            },
+            tmp_path,
+        )
         service.managers.conversations[key] = service_context.Conversation(AgentsServerManager(writer), caller)
     parent = service.managers.conversations["parent"]
     middle = service.managers.conversations["middle"]
@@ -376,7 +384,7 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
     async def send(self, session_id, prompt, timeout=270):
         assert self is middle.manager and session_id == "grandchild" and timeout == 270
         delivered.append(prompt)
-        return {"delivery": "steered", "label": ""}
+        return {"delivery": "steered", "label": "", "root_session_id": "middle"}
 
     monkeypatch.setattr(AgentsServerManager, "send_message", send)
 
@@ -402,8 +410,12 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
         assert json.loads(display.read_text(encoding="utf-8"))["sessions"] == [
             {"session_id": "grandchild", "owner": "parent", "source_root": "middle", "source_writer": "root.json"}
         ]
-        assert not (await call(parent, "show", session_id="grandchild")).is_error
-        assert not (await call(parent, "send_message", session_id="grandchild", prompt="続行")).is_error
+        for name, inputs in (("show", {"verbose": True}), ("send_message", {"prompt": "続行"})):
+            arguments = {"session_id": "grandchild", **inputs}
+            response = await call(parent, name, **arguments)
+            assert not response.is_error and response.structured_content is not None
+            assert response.structured_content["root_session_id"] == "parent"
+            shared_roots.write_root_alias("parent", response.structured_content["root_session_id"], tmp_path)
         assert delivered == ["続行"]
         denied = await call(middle, "send_message", session_id="grandchild", prompt="拒否される")
         assert denied.is_error and "移譲済み" in str(denied.content) and "parent" in str(denied.content)
@@ -414,27 +426,32 @@ async def _grandchild_scenario(tmp_path, monkeypatch, capsys):
             "孫の通知", shared_roots.StatusFileIdentity("middle", "grandchild.json", "grandchild"), state_root=tmp_path
         )
         _complete(grandchild, message="孫の結果")
-        result_path = shared_layout.results_directory("middle", tmp_path) / "grandchild.json"
-        retained_results.publish_result(
-            result_path,
-            {
-                "status": "completed",
-                "turn_seq": 1,
-                "finalized_at": "2026-11-29T00:00:00+00:00",
-                "owner_status_file": "root.json",
-                "agent_message": "孫の結果",
-            },
-        )
+        for root, identifier, message in (("middle", "grandchild", "孫の結果"), ("parent", "middle", "直属の結果")):
+            retained_results.publish_result(
+                shared_layout.results_directory(root, tmp_path) / f"{identifier}.json",
+                {
+                    "status": "completed",
+                    "turn_seq": 1,
+                    "finalized_at": "2026-11-29T00:00:00+00:00",
+                    "owner_status_file": "root.json",
+                    "agent_message": message,
+                },
+            )
         capsys.readouterr()
-        environment = {"CLAUDE_CODE_SESSION_ID": "parent"}
+        environment = parent.caller.environment
         shared_layout.status_directory("parent", tmp_path).mkdir(parents=True, exist_ok=True)
+        assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path, root_session_id="middle") == 4
+        capsys.readouterr()
         assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 0
         lines = capsys.readouterr().out.splitlines()
-        assert len(lines) == 1
-        result = json.loads(lines[0])
-        assert result["session_id"] == "grandchild"
-        assert result["agent_message"] == "孫の結果"
-        assert len(result["notices"]) == 1 and "孫の通知" in result["notices"][0]["body"]
+        assert len(lines) == 2
+        results = {result["session_id"]: result for result in map(json.loads, lines)}
+        assert {key: (result["status"], result["agent_message"]) for key, result in results.items()} == {
+            "grandchild": ("completed", "孫の結果"),
+            "middle": ("completed", "直属の結果"),
+        }
+        notices = results["grandchild"]["notices"]
+        assert len(notices) == 1 and "孫の通知" in notices[0]["body"]
         assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) != 0
         assert not capsys.readouterr().out
     finally:
