@@ -7,6 +7,7 @@ import datetime
 import json
 import pathlib
 import sys
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -670,6 +671,42 @@ def test_integrate_resume_and_preservation(
     assert calls.read_text(encoding="utf-8") == "s"
 
 
+def test_integrate_resumes_with_current_launcher_when_old_generation_disappears(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    head = git_repository.commit_all(worktree, "成果")
+    manifest = tmp_path / "launcher-integration.json"
+    old = tmp_path / "generation-X" / "scripts" / "atk"
+    old.parent.mkdir(parents=True)
+    old.touch()
+    argv = [str(old), "--help"]
+    other = [str(old.with_name("other")), "--help"]
+    assert lane_integration_input.expand(record, None, argv) == argv
+    assert lane_integration_input.expand(record, None, other) == other
+    payload = {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": [argv]}], "verification": []}
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    execute = lane_integration_input.integration_command
+
+    def stop_before_wi(*args: Any, **kwargs: Any) -> None:
+        if args[2].startswith("wis:"):
+            raise ValueError("旧世代終了前の中断")
+        execute(*args, **kwargs)
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(lane_integration_input, "integration_command", stop_before_wi)
+        code, _, stderr = _invoke(capsys, *args)
+    assert code != 0 and "旧世代終了前の中断" in stderr
+    old.unlink()
+    code, result, stderr = _invoke(capsys, *args)
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert result["input"]["manifest"] == payload
+    assert json.loads(manifest.read_text(encoding="utf-8")) == payload
+
+
 @pytest.mark.parametrize("condition", ["dirty", "review-head", "foreign-owner", "active-session"])
 @pytest.mark.cpu_limit(1.5, reason="実Gitの成果と所有登録で、拒否後のHEADと資源保持を確かめる4阻止条件。所有CPU最大0.533秒。")
 def test_integrate_rejects_unreviewed_or_unowned_work(
@@ -702,8 +739,9 @@ def test_integrate_rejects_unreviewed_or_unowned_work(
 @pytest.mark.cpu_limit(
     3.0, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.419秒。"
 )
+@pytest.mark.parametrize("empty_processed", [False, True])
 def test_integrate_additional_wi_uses_current_review_and_collection(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], empty_processed: bool
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
@@ -712,9 +750,9 @@ def test_integrate_additional_wi_uses_current_review_and_collection(
     handoff.touch()
     manifest = tmp_path / "integration.json"
     wis = [{"name": "20261023-000000-001.md", "commands": []}]
+    payload = {"plans": [], "wis": wis, "verification": [], **({"processed_wis": []} if empty_processed else {})}
+    first_head = ""
     for index in range(2):
-        (worktree / f"feature-{index}").write_text("成果", encoding="utf-8")
-        head = git_repository.commit_all(worktree, "成果")
         if index:
             document = yaml.safe_load(selected.read_text(encoding="utf-8"))
             document["選定"].append(dict(document["選定"][0], WI="20261023-000000-002.md"))
@@ -726,9 +764,18 @@ def test_integrate_additional_wi_uses_current_review_and_collection(
                 wi_entry_files.entry_path(notes, "20261023-000000-001.md", state="processing").read_bytes()
             )
             wis.append({"name": "20261023-000000-002.md", "commands": []})
-        manifest.write_text(json.dumps({"plans": [], "wis": wis, "verification": []}), encoding="utf-8")
+        manifest.write_text(json.dumps(payload), encoding="utf-8")
+        if index and empty_processed:
+            code, resumed, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first_head))
+            assert code == 0 and resumed["phase"] == "finalized", stderr
+            assert resumed["input"]["manifest"]["wis"] == wis[:1]
+        (worktree / f"feature-{index}").write_text("成果", encoding="utf-8")
+        head = git_repository.commit_all(worktree, "成果")
+        if not index:
+            first_head = head
         code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
         assert code == 0 and result["phase"] == "finalized", stderr
+        assert result["input"]["manifest"]["wis"] == wis
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert (repo / "feature-0").exists() and (repo / "feature-1").exists()
 
@@ -820,8 +867,9 @@ def test_integrate_uses_reviewed_oid_when_branch_advances_before_merge(
     assert (worktree / "unreviewed").exists()
 
 
+@pytest.mark.parametrize("target_case", ["original", "linked", "not-checked-out", "explicit-wrong"])
 def test_integrate_defaults_target_worktree_and_branch_from_record(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], target_case: str
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
@@ -830,12 +878,62 @@ def test_integrate_defaults_target_worktree_and_branch_from_record(
     head = git_repository.commit_all(worktree, "成果")
     manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
     arguments = _integration_args(record, repo, manifest, head)
+    branch = record["base_branch"]
+    target = repo
+    original = git_repository.git_output(repo, "rev-parse", "HEAD")
+    if target_case != "original":
+        git_repository.run_git(repo, "switch", "-c", "other")
+        if target_case != "not-checked-out":
+            target = tmp_path / "integration-target"
+            git_repository.run_git(repo, "worktree", "add", str(target), branch)
     omitted = [
         value
         for index, value in enumerate(arguments)
         if value not in ("--target-worktree", "--target-branch")
         and arguments[index - 1] not in ("--target-worktree", "--target-branch")
     ]
-    code, integrated, stderr = _invoke(capsys, *omitted)
+    code, integrated, stderr = _invoke(capsys, *(arguments if target_case == "explicit-wrong" else omitted))
+    if target_case in {"not-checked-out", "explicit-wrong"}:
+        assert code == 2 and branch in stderr and "--target-worktree" in stderr, stderr
+        if target_case == "explicit-wrong":
+            assert str(target) in stderr and "other" in stderr
+        assert git_repository.git_output(repo, "rev-parse", branch) == original
+        return
     assert code == 0 and integrated["phase"] == "finalized", stderr
-    assert (repo / "feature.txt").read_text(encoding="utf-8") == "成果"
+    assert (target / "feature.txt").read_text(encoding="utf-8") == "成果"
+
+
+@pytest.mark.parametrize("lock_case", ["released", "persistent", "MERGE_HEAD", "rebase-merge", "index.lock"])
+def test_integrate_waits_only_for_shared_packed_refs_lock(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], lock_case: str
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    head = git_repository.commit_all(worktree, "成果")
+    manifest = _cleanup_integration_manifest(tmp_path, handoff_text="検収済み")
+    lock_name = "packed-refs.lock" if lock_case in {"released", "persistent"} else lock_case
+    lock = pathlib.Path(git_repository.git_output(worktree, "rev-parse", "--path-format=absolute", "--git-path", lock_name))
+    lock.touch()
+    calls: list[float] = []
+
+    def sleep(secs: float) -> None:
+        calls.append(secs)
+        if lock_case == "released":
+            lock.unlink()
+
+    monkeypatch.setattr(
+        lane_integration_input,
+        "time",
+        SimpleNamespace(monotonic=lambda: sum(calls), time=lambda: lock.stat().st_mtime + 5.0, sleep=sleep),
+    )
+    code, integrated, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    if lock_case == "released":
+        assert code == 0 and integrated["phase"] == "finalized", stderr
+        assert calls == [lane_integration_input._PACKED_REFS_POLL_SECONDS]
+    else:
+        assert code == 2 and lock.exists(), stderr
+        if lock_case == "persistent":
+            assert str(lock) in stderr and "待機 2.00秒" in stderr and "更新から 5.00秒" in stderr
+        else:
+            assert not calls and f"Gitの中断状態がある: {worktree}: {lock_name}" in stderr

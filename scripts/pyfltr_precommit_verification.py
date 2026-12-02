@@ -15,7 +15,8 @@ from collections.abc import Iterable
 from agent_toolkit._atk import run_command
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._git import command as git_command
-from verification_targets import consumer_tests, cross_scope, required_tests, uncovered_tests
+from pyfltr import verification_sync
+from verification_targets import consumer_tests, integration_scope, required_tests, uncovered_tests
 
 from pytools._internal import pytest_verification_area
 from pytools._internal.common import format_cli_error, run_subprocess
@@ -78,7 +79,9 @@ class Reuse(typing.NamedTuple):
 def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.Sequence[pathlib.Path] = ()) -> int:
     root = pathlib.Path.cwd()
     try:
-        scope = cross_scope(root, base)
+        scope, changed = integration_scope(root, base)
+        if status := _run_integration_static(pyfltr, root, changed):
+            return status
         required = scope.by_command(_OVERRIDE_CHECK)
         if not required:
             return 0
@@ -97,10 +100,33 @@ def verify_integration_cross_contracts(pyfltr: str, base: str, evidence: typing.
                     ):
                         print(f"合成候補の{command}にrun {run_id}の成功を再利用する。")
                         del remaining[command]
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"横断試験の範囲または実行情報を取得できない: {exc}", file=sys.stderr)
         return 1
     return _run_cross_checks(pyfltr, root, remaining) if remaining else 0
+
+
+def _run_integration_static(pyfltr: str, root: pathlib.Path, changed: list[str]) -> int:
+    if errors := verification_sync.check(root, staged=False):
+        for error in errors:
+            print(f"verification-sync: {error}", file=sys.stderr)
+        return 1
+    if not changed:
+        return 0
+    result = subprocess.run(
+        [
+            pyfltr,
+            "run",
+            "--no-fix",
+            "--no-always-targets",
+            "--commands=file-lines,textlint",
+            *[str(root / path) if path.startswith("-") else path for path in changed],
+        ],
+        cwd=root,
+        env={**os.environ, "DOTFILES_FILE_LINES_ALL": "1"},
+        check=False,
+    )
+    return result.returncode
 
 
 def _integration_record_run(path: pathlib.Path, root: pathlib.Path, pyfltr: str) -> tuple[str, frozenset[str] | None] | None:

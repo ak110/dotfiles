@@ -54,8 +54,10 @@ pushは委譲元が担う。
 atk lane integrate --record <所有登録の絶対パス> --reviewed-head <統合入力OID> --manifest <manifestの絶対パス> --session-id <所有session>
 ```
 
-- 統合先は所有登録の`repo`と`base_branch`を使う。
-  `--target-worktree`・`--target-branch`は所有登録と異なる値を渡して検証する時だけ指定する。
+- 統合先branchの既定は所有登録の`base_branch`とし、`--target-worktree`の省略時はそのbranchをcheckoutしているworktreeを使う。
+  所有登録の`repo`がそのbranchをcheckoutしている場合は`repo`を使う。
+  自動で決まらない時は`--target-worktree`で対象を指定する。
+  `--target-branch`を指定する時は`base_branch`と同じ値を渡す。
 - `--session-id`には所有登録の`session_id`（`atk lane create`を実行した所有セッション）を渡し、統合している担当自身のIDとは区別する。
 - 統合前の稼働の判定は、統合先worktreeとレーンworktreeをcwdとして動く担当のうち、書き込みの役割（`writes_worktree: true`）、役割文書を特定できない起動（自由記述の`delegate`、`shell`、`write`など）、宣言を読めない担当を数える。
   所有セッション、統合するレーン担当の委譲元の連鎖、`explore`と`writes_worktree: false`の担当は、指定しなくても除かれる。
@@ -74,6 +76,7 @@ manifestは次の欄を持つJSONオブジェクトである。
   レーン自身が観測だけを再開する行は含める。
   各項目は`name`（WIファイル名）と`commands`（「AWI行の終了」で実行する確定済みの終了用のargvの配列）を持つ。
   計画なしで実装差分がない時は`no_merge: true`を付け、Markdown本文を作らない。
+- `plans`と`wis`の最終化argvの先頭が存在しない絶対パスの`scripts/atk`なら、保存済みのargvを変えず、実行時に現在の`atk`を使う。
   延期、終了しない、終了済みの項目は`commands: []`とし、実装しなかった項目には`no_merge: true`を付ける。
   延期の理由はWIか受理済みの判定を参照する。
 - `processed_wis`: 今回の統合で処置したWI名の重複のない配列。
@@ -138,6 +141,7 @@ argvは文字列配列とし、対象ファイル・OID・採否・完成条件�
 2. 呼び出し側・生成側・利用側の組み合わせが変わる場合は、その影響を受ける受入シナリオを統合後に公開された呼び出し手段と入力で自己検収し、結果に影響しない観測は取得時の版と適用の理由を記録して再利用する。
 3. 公開統合操作では、作業ツリーがcleanであること、Git共通ディレクトリとbranchの登録、レビュー対象のHEADの一致、所有セッションの正当性を検収する。
    稼働の判定で対象の担当が動いている場合やGitの処理が中断状態の場合は、成果をそのまま保つ。
+   レーンの検査では、共有の`packed-refs.lock`だけは最大2秒だけ待ってから判定し、自動で削除しない。
 4. 統合先がレーンのHEADの祖先なら、同じ検証と固有の受理を満たしてからfast-forwardする（`verification`を空にする場合も、両方の成功を同じ入力の証拠で検収する）。
    分岐している場合は、レーンworktreeで最新の統合先を通常のmergeで取り込み、既存の実装のOIDを保つ。
    mergeと検証は統合先の排他の外で行い、短い排他の中で準備時の統合先HEADとの一致を確かめてffする。
