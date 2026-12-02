@@ -25,7 +25,10 @@ description: >
 
 - 先頭語が`batch`なら、`agent-toolkit:review-session/references/review-session-batch.md`を全文読んで従う。
   起動の条件、manifestの扱い、`finish`による分析完了の記録、状態の所有がそこにあり、通常の工程とは完了の判定が違うため。
-- 先頭語が`meta`なら`agent-toolkit:review-session/references/review-session-weekly.md`「週次のメタ分析」を、`research`なら「週次の外部情報の調査」を上から行い、`architecture`なら「週次の設計の点検」を、`ui-sweep`なら「週次の画面の巡回」を行って「設計の点検と画面の巡回の報告」で結果を保存する。
+- 先頭語が`meta`、`research`、`architecture`、`ui-sweep`なら、`agent-toolkit:review-session/references/review-session-weekly.md`の手順に従う。
+  - `meta`は「週次のメタ分析」、`research`は「週次の外部情報の調査」を上から行う。
+  - `architecture`は「週次の設計の点検」、`ui-sweep`は「週次の画面の巡回」を行う。
+    結果は同書の「設計の点検と画面の巡回の報告」で保存する。
 - それ以外（引数なしを含む）は「起動するエージェント」を確かめてから「工程」を上から行い、工程1の準備が失敗したら「準備の失敗」へ進む。
 - 事実関係の調査を独立した担当へ分担する時は、delegateの手順で委譲する。
 - 工程の途中で追加の発話や指摘を受けたら、作業契約の要求へ反映し（work-contract）、既存の証拠で影響する工程へ戻って処置した後、元の未完了の工程を続ける。
