@@ -127,7 +127,8 @@
    無ければ、その環境の`agent-basics:writing-standards/references/writing.md`と`agent-basics:writing-standards/references/tone-examples.md`の実在する絶対パスを渡す。
    起動するエンジンにかかわらず、担当には先に規範を読み、事実を足さず、主張、数値、識別子、コマンド、条件、確度、逐語引用、リンク、コードを保ち、出力先だけに書くよう依頼する。
 3. 下書きと返った文面を比べ、主張、理由、根拠、対象、条件、例外、数値、識別子と確度を確かめる。
-   比べ方は`agent-basics:review-standards/references/review-only-criteria.md`「読解と意味の保持」と`agent-basics:writing-standards/references/writing.md`「原文の保持」に従い、意味が変わった箇所は起草した担当が戻す。
+   比べ方は`agent-basics:review-standards/references/review-only-criteria.md`「読解と意味の保持」と`agent-basics:writing-standards/references/writing.md`「原文の保持」に従う。
+   意味が変わった箇所は起草した担当が戻す。
 4. 今までの文章チェックと独立レビューへ進む。
    外部への文面は`agent-toolkit:review-external-writes`、エンドユーザー向けの文書は実行レビューで扱う。
    投稿に必要な認可は別に確かめる。
