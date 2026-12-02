@@ -56,6 +56,7 @@ def generic_agent_notice(payload: dict, tool_input: dict) -> str | None:
         f"組み込みの汎用定義`{agent_type}`による起動です。",
         tag=_WARN_TAG,
         subject=agent_type,
+        removable_cause=False,
         fix=(
             f"次回は対応する`mode`（{mode}）で`agents_server`の`start`を使ってください。"
             "組み込みのツールが必要な場合は、`agent-toolkit:delegate`「起動手段」の手順3を読み、理由を報告してください。"
