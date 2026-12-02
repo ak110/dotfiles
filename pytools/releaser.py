@@ -21,9 +21,12 @@ from typing import Any
 from urllib.parse import urlparse
 
 from agent_toolkit._git import stale_lock
+lazy import httpx
 lazy import yaml
 
 from pytools._internal.cli import enable_completion, setup_logging
+from pytools._internal.common import format_cli_error
+from pytools._internal.release_publications import PublicationLookupError, PublicationReader, stable_release_tag
 
 logger = logging.getLogger(__name__)
 
@@ -147,34 +150,114 @@ def _resolve_release_target(branch: str) -> _ReleaseTarget:
     return _ReleaseTarget(host, repository, branch, sha)
 
 
+def _read_release_history(*args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=30,
+        )
+    except (subprocess.SubprocessError, OSError) as error:
+        raise _ReleaserError(f"履歴を確認できません: {error}") from error
+    if result.returncode != 0:
+        raise _ReleaserError(f"履歴を確認できません: {format_cli_error(result)}")
+    return result.stdout.rstrip("\n")
+
+
+def _publication_repository() -> str:
+    try:
+        data = _run_gh_json_read(["gh", "repo", "view", "--json=nameWithOwner,url,isPrivate"], attempts=1, timeout=10)
+    except (OSError, _ReleaserError) as error:
+        raise _ReleaserError(f"公開先を確認できません: {error}") from error
+    url = data.get("url") if isinstance(data, dict) else None
+    name = data.get("nameWithOwner") if isinstance(data, dict) else None
+    if (
+        not isinstance(url, str)
+        or urlparse(url).hostname != "github.com"
+        or not isinstance(name, str)
+        or not re.fullmatch(r"[\w.-]+/[\w.-]+", name)
+        or data.get("isPrivate") is not False
+    ):
+        raise _ReleaserError("照会できる公開GitHubリポジトリを特定できません。gh repo viewで対象を確認してください。")
+    return name
+
+
+def _reachable_release_tags(repository: str, head: str) -> list[tuple[str, str]]:
+    output = _read_release_history("ls-remote", "--tags", "--", f"https://github.com/{repository}.git")
+    tags: dict[str, str] = {}
+    peeled: dict[str, str] = {}
+    for line in output.splitlines():
+        oid, separator, ref = line.partition("\t")
+        if not separator or not re.fullmatch(r"[0-9a-f]{40}", oid) or not ref.startswith("refs/tags/"):
+            raise _ReleaserError("公開リポジトリのタグ一覧を確認できません。")
+        tag = ref.removeprefix("refs/tags/")
+        destination = peeled if tag.endswith("^{}") else tags
+        tag = tag.removesuffix("^{}")
+        if stable_release_tag(tag):
+            destination[tag] = oid
+    if not tags:
+        return []
+    reachable = set(_read_release_history("rev-list", head).splitlines())
+    ordered = sorted(tags, key=lambda tag: tuple(map(int, tag[1:].split("."))), reverse=True)
+    resolved = [(tag, peeled.get(tag, tags[tag])) for tag in ordered]
+    return [(tag, commit) for tag, commit in resolved if commit in reachable]
+
+
+def _confirmed_release_base(reader: PublicationReader, tags: list[tuple[str, str]]) -> tuple[str, str] | None:
+    if not tags:
+        reader.confirm_first_release()
+        return None
+    for tag, commit in tags:
+        artifacts = reader.lookup(tag, commit)
+        missing = [item.label for item in artifacts if item.present is False]
+        unknown = [f"{item.label}（{item.diagnostic}）" for item in artifacts if item.present is None]
+        if unknown:
+            present = "、".join(item.label for item in artifacts if item.present is True) or "なし"
+            absent = "、".join(missing) or "なし"
+            print(f"{tag} の公開状態: 確認済み {present}、不足 {absent}、未確認 {'、'.join(unknown)}")
+            raise _ReleaserError("リリース要否は未判定です。上の未確認の公開先を読み取りで確認してください。")
+        if not missing:
+            return tag, commit
+        print(f"部分公開 {tag}: 不足 {'、'.join(missing)}")
+    return None
+
+
 def _show_unreleased(parser: argparse.ArgumentParser) -> None:
     parser.print_help()
     if not _is_git_repo():
         return
     print()
-    tag = _get_latest_release_tag()
-    if tag is None:
-        print(
-            "直近のリリースタグが見つかりません（未リリースコミット一覧の表示をスキップ）。"
-            "初回リリースなら対応不要です。"
-            "既存タグがある場合はgit fetch origin --tagsで取得して再実行してください。"
-        )
-        return
-    print(f"直近のリリースタグ: {tag}")
-    print(f"未リリースコミット ({tag}..HEAD):")
-    result = subprocess.run(
-        ["git", "log", "--oneline", "--decorate", f"{tag}..HEAD"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
-    )
-    output = result.stdout.rstrip("\n")
-    if output:
-        print(output)
+    if _read_release_history("rev-parse", "--is-shallow-repository") == "true":
+        raise _ReleaserError("浅い履歴では公開済み起点を確定できません。タグと履歴を取得して一覧を取り直してください。")
+    head = _read_release_history("rev-parse", "--verify", "HEAD^{commit}")
+    repository = _publication_repository()
+    tags = _reachable_release_tags(repository, head)
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            base = _confirmed_release_base(PublicationReader(client, repository), tags)
+    except PublicationLookupError as error:
+        raise _ReleaserError(f"リリース要否は未判定です。{error}") from error
+    revisions = head if base is None else f"{base[1]}..{head}"
+    output = _read_release_history("log", "--oneline", "--decorate", revisions)
+    current = _read_release_history("rev-parse", "--verify", "HEAD^{commit}")
+    if current != head:
+        raise _ReleaserError(f"照会中にHEADが移動しました（{head[:12]} → {current[:12]}）。リリース要否は未判定です。")
+    if base is None:
+        if not tags:
+            print("初回公開: 対象履歴の安定版タグと既存の公開成果物はありません。")
+        else:
+            print("直近に確認できた公開済み版: なし（対象履歴の安定版には不足があります）")
+        scope = "全履歴"
     else:
-        print("（未リリースコミット無し）")
+        tag, _ = base
+        print(f"直近に確認できた公開済み版: {tag}")
+        scope = f"{tag}..HEAD"
+    print(f"未リリースコミット ({scope}):")
+    print(output or "（未リリースコミット無し）")
 
 
 def _is_git_repo() -> bool:
@@ -201,20 +284,6 @@ def _get_git_root() -> Path:
     if result.returncode != 0:
         raise _ReleaserError("gitリポジトリ内で実行してください。")
     return Path(result.stdout.strip())
-
-
-def _get_latest_release_tag() -> str | None:
-    result = subprocess.run(
-        ["git", "describe", "--tags", "--abbrev=0", "--match=v[0-9]*"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    if result.returncode != 0:
-        return None
-    return result.stdout.strip()
 
 
 def _ensure_default_branch() -> str:

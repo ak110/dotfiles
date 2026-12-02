@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import httpx
 import pytest
 import yaml
 from agent_toolkit._git import stale_lock
@@ -134,39 +135,339 @@ class TestParser:
             _build_parser().parse_args(["unknown"])
 
 
+def _released(tag: str, **fields: object) -> dict[str, object]:
+    return {
+        "tag_name": tag,
+        "draft": False,
+        "prerelease": False,
+        "published_at": "2026-11-29T00:00:00Z",
+        "assets": [],
+        **fields,
+    }
+
+
+_PYPI_FILES = {
+    "urls": [
+        {"packagetype": "bdist_wheel", "yanked": False, "size": 100, "url": "https://files.pythonhosted.org/pkg.whl"},
+        {"packagetype": "sdist", "yanked": False, "size": 100, "url": "https://files.pythonhosted.org/pkg.tar.gz"},
+    ],
+}
+_DIGEST = "sha256:" + "a" * 64
+
+
+def _mock_publications(monkeypatch, repository, responses, *, tag_source=None, before_response=None):
+    original = httpx.Client
+    requests = []
+
+    def respond(request):
+        assert request.method in {"GET", "HEAD"}
+        url = str(request.url).split("?", 1)[0]
+        requests.append((request.method, url))
+        if before_response is not None:
+            before_response(url)
+        response = responses[url]
+        if url.startswith("https://ghcr.io/v2/"):
+            assert request.headers["Authorization"] == "Bearer anonymous-read"
+        return response
+
+    def make_client(**kwargs):
+        return original(transport=httpx.MockTransport(respond), **kwargs)
+
+    local = Path.cwd()
+    source = local if tag_source is None else tag_source
+    git_repository.run_git(local, "config", f"url.{source.as_uri()}.insteadOf", f"https://github.com/ak110/{repository}.git")
+    monkeypatch.setattr(releaser, "_publication_repository", lambda: f"ak110/{repository}")
+    monkeypatch.setattr(httpx, "Client", make_client)
+    monkeypatch.setattr(releaser, "_run_release_flow", lambda _bump: pytest.fail("一覧からReleaseを起動した"))
+    return requests
+
+
 class TestMainSmoke:
-    def test_no_args_with_tag(
+    @pytest.mark.parametrize(
+        ("repository", "base", "partial", "missing"),
+        [
+            ("pytilpack", "v1.54.4", "v1.54.5", {"release", "pypi"}),
+            ("pytilpack", "v1.54.4", "v1.54.5", {"pypi"}),
+            ("pytilpack", "v1.54.4", "v1.54.5", {"release"}),
+            ("pyfltr", "v3.34.3", "v3.36.1", {"release", "pypi", "image"}),
+            ("pyfltr", "v3.34.3", "v3.36.1", {"image"}),
+        ],
+        ids=["pytilpack-tag", "pypi-missing", "release-missing", "pyfltr-tag", "image-missing"],
+    )
+    def test_unreleased_keeps_changes_in_partial_version(
         self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        tmp_path,
+        monkeypatch,
+        capsys,
+        repository,
+        base,
+        partial,
+        missing,
     ) -> None:
         _setup_git_repo(tmp_path)
         monkeypatch.chdir(tmp_path)
-        _make_commit(tmp_path, "first")
-        subprocess.run(["git", "-C", str(tmp_path), "tag", "v0.1.0"], check=True)
-        _make_commit(tmp_path, "second")
+        _make_commit(tmp_path, "shipped")
+        git_repository.run_git(tmp_path, "tag", base)
+        _make_commit(tmp_path, "not yet distributed")
+        git_repository.run_git(tmp_path, "tag", partial)
+        _make_commit(tmp_path, "new change")
+        git_repository.run_git(tmp_path, "tag", "v99.0.0-rc.1")
+        before = git_repository.run_git(tmp_path, "show-ref")
+        responses = {}
+        for tag in (partial, base):
+            released = tag == base or "release" not in missing
+            pypi = tag == base or "pypi" not in missing
+            image = tag == base or "image" not in missing
+            release_url = f"https://api.github.com/repos/ak110/{repository}/releases/tags/{tag}"
+            responses[release_url] = httpx.Response(200, json=_released(tag)) if released else httpx.Response(404)
+            pypi_url = f"https://pypi.org/pypi/{repository}/{tag[1:]}/json"
+            responses[pypi_url] = httpx.Response(200, json=_PYPI_FILES) if pypi else httpx.Response(404)
+            if repository == "pyfltr":
+                responses["https://ghcr.io/token"] = httpx.Response(200, json={"token": "anonymous-read"})
+                image_url = f"https://ghcr.io/v2/ak110/pyfltr/manifests/{tag}"
+                responses[image_url] = (
+                    httpx.Response(200, headers={"Docker-Content-Digest": _DIGEST}) if image else httpx.Response(404)
+                )
+        requests = _mock_publications(monkeypatch, repository, responses)
         with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
             main()
         assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "v0.1.0" in captured.out
-        assert "second" in captured.out
+        output = capsys.readouterr().out
+        assert f"部分公開 {partial}:" in output
+        assert f"公開済み版: {base}" in output
+        assert "not yet distributed" in output and "new change" in output and "shipped" not in output
+        assert git_repository.run_git(tmp_path, "show-ref").stdout == before.stdout
+        if repository == "pyfltr":
+            assert [url.rsplit("/", 1)[-1] for method, url in requests if method == "HEAD"] == [partial, base]
 
-    def test_no_args_without_tag(
+    @pytest.mark.parametrize(
+        ("repository", "artifact"),
+        [("lc", "lc-v2.0.0.zip"), ("gv", "gv-v2.0.0.zip"), ("glatasks", "配備イメージのdigest")],
+    )
+    @pytest.mark.parametrize("published", [False, True])
+    def test_unreleased_uses_repository_artifacts(
         self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        tmp_path,
+        monkeypatch,
+        capsys,
+        repository,
+        artifact,
+        published,
+    ) -> None:
+        _setup_git_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        _make_commit(tmp_path, "tagged change")
+        git_repository.run_git(tmp_path, "tag", "v2.0.0")
+        commit = git_repository.run_git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+        data = _released("v2.0.0", zipball_url="https://example.org/generated.zip")
+        if published and repository == "glatasks":
+            data["body"] = (
+                "**最後に成功した配備の検証:** `gh attestation verify "
+                f"oci://ghcr.io/ak110/glatasks@{_DIGEST} --repo ak110/GLATasks "
+                f"--signer-workflow ak110/GLATasks/.github/workflows/deploy.yaml --source-digest {commit}` "
+                "<!-- glatasks-deployed-image -->"
+            )
+        elif published:
+            data["assets"] = [{"name": artifact, "state": "uploaded", "size": 42}]
+        _mock_publications(
+            monkeypatch,
+            repository,
+            {f"https://api.github.com/repos/ak110/{repository}/releases/tags/v2.0.0": httpx.Response(200, json=data)},
+        )
+        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 0
+        output = capsys.readouterr().out
+        if published:
+            assert "公開済み版: v2.0.0" in output and "未リリースコミット無し" in output
+            assert "部分公開" not in output
+        else:
+            assert f"部分公開 v2.0.0: 不足 {artifact}" in output
+            assert "tagged change" in output
+
+    @pytest.mark.parametrize("state", ["draft", "prerelease", "yanked", "wheel-missing"])
+    def test_tag_is_not_a_stable_release_without_all_artifacts(self, tmp_path, monkeypatch, capsys, state) -> None:
+        _setup_git_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        _make_commit(tmp_path, "tagged change")
+        tag = "v1.54.5"
+        git_repository.run_git(tmp_path, "tag", tag)
+        files = _PYPI_FILES["urls"]
+        if state == "yanked":
+            files = [{**file, "yanked": True} for file in files]
+        elif state == "wheel-missing":
+            files = [file for file in files if file["packagetype"] != "bdist_wheel"]
+        _mock_publications(
+            monkeypatch,
+            "pytilpack",
+            {
+                f"https://api.github.com/repos/ak110/pytilpack/releases/tags/{tag}": httpx.Response(
+                    200,
+                    json=_released(tag, draft=state == "draft", prerelease=state == "prerelease"),
+                ),
+                f"https://pypi.org/pypi/pytilpack/{tag[1:]}/json": httpx.Response(200, json={"urls": files}),
+            },
+        )
+        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 0
+        value = capsys.readouterr().out
+        missing = "GitHub Release" if state in {"draft", "prerelease"} else "PyPI"
+        assert f"部分公開 {tag}: 不足 {missing}" in value
+        assert "初回公開" not in value and "tagged change" in value
+
+    @pytest.mark.parametrize("unavailable", [False, True])
+    def test_no_tags_distinguishes_first_release_from_unconfirmed(
+        self,
+        tmp_path,
+        monkeypatch,
+        capsys,
+        caplog,
+        unavailable,
     ) -> None:
         _setup_git_repo(tmp_path)
         monkeypatch.chdir(tmp_path)
         _make_commit(tmp_path, "init")
+        _mock_publications(
+            monkeypatch,
+            "pytilpack",
+            {
+                "https://api.github.com/repos/ak110/pytilpack/releases": httpx.Response(200, json=[]),
+                "https://pypi.org/pypi/pytilpack/json": httpx.Response(502 if unavailable else 404),
+            },
+        )
+        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == int(unavailable)
+        captured = capsys.readouterr()
+        if unavailable:
+            assert "要否は未判定" in caplog.text
+            assert "初回公開" not in captured.out and "未リリースコミット無し" not in captured.out
+        else:
+            assert "初回公開" in captured.out and "init" in captured.out
+
+    def test_incomplete_lookup_does_not_omit_tagged_changes(self, tmp_path, monkeypatch, capsys, caplog) -> None:
+        _setup_git_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        _make_commit(tmp_path, "tagged change")
+        git_repository.run_git(tmp_path, "tag", "v1.54.5")
+        _mock_publications(
+            monkeypatch,
+            "pytilpack",
+            {
+                "https://api.github.com/repos/ak110/pytilpack/releases/tags/v1.54.5": httpx.Response(
+                    200, json=_released("v1.54.5")
+                ),
+                "https://pypi.org/pypi/pytilpack/1.54.5/json": httpx.Response(503),
+            },
+        )
+        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "確認済み GitHub Release" in captured.out and "未確認 PyPI（HTTP 503）" in captured.out
+        assert "要否は未判定" in caplog.text
+        assert "公開済み版:" not in captured.out and "未リリースコミット (" not in captured.out
+
+    @pytest.mark.parametrize("tag_state", ["remote-only", "synced", "unreachable"])
+    def test_unreleased_uses_reachable_remote_tag(self, tmp_path, monkeypatch, capsys, tag_state) -> None:
+        local = tmp_path / "local"
+        remote = tmp_path / "remote"
+        _setup_git_repo(local)
+        _make_commit(local, "first distributed")
+        git_repository.run_git(local, "tag", "v1.0.0")
+        _make_commit(local, "second distributed")
+        git_repository.run_git(tmp_path, "clone", "--no-local", str(local), str(remote))
+        if tag_state == "synced":
+            git_repository.run_git(local, "tag", "v1.1.0")
+        git_repository.run_git(remote, "config", "user.name", "test")
+        git_repository.run_git(remote, "config", "user.email", "test@example.com")
+        git_repository.run_git(remote, "config", "commit.gpgsign", "false")
+        git_repository.run_git(remote, "tag", "-am", "published release", "v1.1.0")
+        if tag_state == "unreachable":
+            _make_commit(remote, "release outside target history")
+            git_repository.run_git(remote, "tag", "v1.2.0")
+        refs = git_repository.run_git(local, "show-ref", "--tags").stdout
+        monkeypatch.chdir(local)
+        requests = _mock_publications(
+            monkeypatch,
+            "pytilpack",
+            {
+                "https://api.github.com/repos/ak110/pytilpack/releases/tags/v1.1.0": httpx.Response(
+                    200, json=_released("v1.1.0")
+                ),
+                "https://pypi.org/pypi/pytilpack/1.1.0/json": httpx.Response(200, json=_PYPI_FILES),
+            },
+            tag_source=remote,
+        )
         with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
             main()
         assert exc_info.value.code == 0
-        captured = capsys.readouterr()
-        assert "見つかりません" in captured.out
+        output = capsys.readouterr().out
+        assert "公開済み版: v1.1.0" in output and "未リリースコミット無し" in output
+        assert "second distributed" not in output
+        assert git_repository.run_git(local, "show-ref", "--tags").stdout == refs
+        assert len(requests) == 2
+
+    def test_unavailable_tag_source_is_not_a_confirmed_base(self, tmp_path, monkeypatch, capsys, caplog) -> None:
+        _setup_git_repo(tmp_path)
+        _make_commit(tmp_path, "init")
+        git_repository.run_git(tmp_path, "tag", "v1.0.0")
+        monkeypatch.chdir(tmp_path)
+        requests = _mock_publications(monkeypatch, "pytilpack", {}, tag_source=tmp_path / "missing")
+        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 1 and not requests
+        assert "履歴を確認できません" in caplog.text
+        output = capsys.readouterr().out
+        assert "公開済み版:" not in output and "未リリースコミット (" not in output
+
+    @pytest.mark.parametrize("movement", ["unchanged", "fast-forward", "checkout"])
+    def test_unreleased_refuses_head_movement_during_publication_lookup(
+        self, tmp_path, monkeypatch, capsys, caplog, movement
+    ) -> None:
+        _setup_git_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        _make_commit(tmp_path, "first distributed")
+        git_repository.run_git(tmp_path, "tag", "v1.0.0")
+        _make_commit(tmp_path, "second distributed")
+        git_repository.run_git(tmp_path, "tag", "v1.1.0")
+        if movement == "fast-forward":
+            git_repository.run_git(tmp_path, "checkout", "--detach", "v1.0.0")
+        refs = git_repository.run_git(tmp_path, "show-ref", "--tags").stdout
+
+        def change_head(url: str) -> None:
+            if "/releases/tags/" not in url:
+                return
+            if movement == "fast-forward":
+                git_repository.run_git(tmp_path, "merge", "--ff-only", "v1.1.0")
+            elif movement == "checkout":
+                git_repository.run_git(tmp_path, "checkout", "--detach", "v1.0.0")
+
+        _mock_publications(
+            monkeypatch,
+            "pytilpack",
+            {
+                f"https://api.github.com/repos/ak110/pytilpack/releases/tags/{tag}": httpx.Response(200, json=_released(tag))
+                for tag in ("v1.0.0", "v1.1.0")
+            }
+            | {
+                f"https://pypi.org/pypi/pytilpack/{tag[1:]}/json": httpx.Response(200, json=_PYPI_FILES)
+                for tag in ("v1.0.0", "v1.1.0")
+            },
+            before_response=change_head,
+        )
+        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+            main()
+        output = capsys.readouterr().out
+        if movement == "unchanged":
+            assert exc_info.value.code == 0
+            assert "公開済み版: v1.1.0" in output and "未リリースコミット無し" in output
+        else:
+            assert exc_info.value.code == 1
+            assert "照会中にHEADが移動しました" in caplog.text and "要否は未判定" in caplog.text
+            assert "公開済み版:" not in output and "未リリースコミット (" not in output
+        assert git_repository.run_git(tmp_path, "show-ref", "--tags").stdout == refs
 
     def test_expected_error_has_no_traceback(
         self,
