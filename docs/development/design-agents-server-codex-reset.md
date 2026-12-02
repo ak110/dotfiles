@@ -9,10 +9,11 @@
 
 | エンジン | 止める条件 | 止める範囲 | 判定の実装 |
 | --- | --- | --- | --- |
-| Claude | 週次の使用率が上限に達した、または達する見込み | サブスクリプションを使う新規の委譲。`start`の`claude_quota_override`で1回だけ続行できる | `_agents_server/manager_start.py`の`_check_claude_weekly_quota` |
-| Codex | 週次の使用率が契約プランの閾値以上 | サブスクリプションを使う新規の委譲と、既存の会話の新しいturn。実行中のturnは止めない | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
+| Claude | `claude_worker_quota_guard`（端末ごとの設定、既定`true`）が有効で、週次の見込み使用率が90%超または上限到達済み。リセット予定時刻を過ぎた観測では止めず、5分より古い観測は`refresh_claude`で取り直す | サブスクリプションを使う新規の委譲（従量課金2巡目は対象外）。`start`の`claude_quota_override`で1回だけ続行できる | `_common/claude_quota_guard.py`と`_agents_server/manager_start.py`の`_check_claude_weekly_quota` |
+| Codex | 週次の使用率が契約プランの閾値以上 | サブスクリプションを使う新規の委譲と、既存の会話の新しいturn（従量課金2巡目は対象外）。実行中のturnは止めない | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
 
 Codexの閾値は、本人がチャットに使う分としてpromaxの週次枠の5%に相当する量を残す式から決める（promaxで95%、Pro 200で87.5%、Pro 100で75%）。
+`_`区切り末尾が`promax`・`pro`・`prolite`の法人向けプラン名（`self_serve_business_prolite`など）も、対応する個人プランと同じ閾値で扱う。
 Plus以下と表に無いプランは式では0%以下になり、委譲を全く使えなくなるため、週次枠の半分を残す50%を下限とする。
 プランは`account/rateLimits`の観測の`planType`から決め、設定項目は設けない（2026-12-01の本人の指示）。
 倍率の出所と取得日は`codex_reserve.py`の冒頭にある。
