@@ -52,6 +52,10 @@ cloneの無い対象も`atk config repos add github.com/example/project --edit a
 巡回する会話が、登録した対象と系統ごとに専用worktreeを用意する。
 統括担当をCodexにする場合は、起動前に`atk config set cli_model codex:sol/high,claude:opus[1m]/medium`を実行する。
 
+起動後に担当不在や未公開の変更、確認できない情報を調べる時は `atk status` を使う。
+全登録対象の要対応を一度に確認できる。
+対象を絞る操作と同期の違いは [process-loopと再開予約](claude-code-wi.md#process-loopと再開予約) を参照。
+
 AWIを投入中のリポジトリは、その投入を待つ間だけ保留する。
 未回答の確認がある場合は、回答に依存する項目だけを保留し、同じリポジトリの独立した作業も続ける。
 

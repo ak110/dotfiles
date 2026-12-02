@@ -128,7 +128,7 @@ version_mismatchの項目で、ホスト本体か共有サービスの取り込�
    個別に引き取る場合は、その子の前任を `predecessor_session_id` に指定し、`session_id` を加える。
    `atk agents list` と比べ、`agent-toolkit:process-wi/references/process-wi-lanes.md`「各段階の全初期通常レーン起動後の会話圧縮」の復元手順で担当と待機対象を戻す。
    到着済みの上り通知と未受領の結果は `atk agents wait` で回収する。
-   まだ到着していなければここで待たず、process-loopの固定の手順2へ進み、手順5の待機で回収する。
+   まだ到着していなければここで待たず、process-loopの固定の手順2へ進み、「待機」で `atk agents wait` を使って回収する。
    状態確認・中断・追送には既存の `show`・`kill`・`send_message` を使う。
    AntigravityとOpenCodeのレーンへの追送はturn終了後に行う。
 4. 検証・統合・公開の成功を再利用し、公開途中なら記録した公開OIDと稼働版を比べて未完の工程から続ける。

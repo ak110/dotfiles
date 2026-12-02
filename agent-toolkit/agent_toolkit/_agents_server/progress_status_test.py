@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._agents_server import progress_evidence, progress_status
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.atk_support import _setup_notes, _write_awi_file
@@ -62,6 +63,71 @@ def test_status_defaults_to_local_read_and_pulls_only_on_request(tmp_path, monke
     monkeypatch.delenv("AI_AGENT")
     text = invoke("--target-repo", str(one))
     assert "要対応:" in text and one_id in text and "処理可能2件" in text and two_id not in text
+
+
+def test_status_distinguishes_action_from_waiting_and_unknown(tmp_path, monkeypatch, capsys):
+    one_id, two_id = "example.test/team/one", "example.test/team/two"
+    one = git_repository.init_repository(tmp_path / "one", origin=f"https://{one_id}.git", initial_branch="main")
+    two = git_repository.init_repository(tmp_path / "two", origin=f"https://{two_id}.git", initial_branch="main")
+    notes = _setup_notes(tmp_path)
+    pending, published, waiting = [f"20261123-144500-00{i}.md" for i in range(1, 4)]
+    _write_awi_file(notes, pending, target_repo=one_id)
+    _write_awi_file(notes, published, target_repo=one_id)
+    item = _write_awi_file(notes, waiting, target_repo=two_id)
+    item.write_text(
+        item.read_text(encoding="utf-8").replace("state: inbox", 'state: inbox\ncooldown_until: "2099-01-01T00:00:00Z"'),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(
+        "AGENT_TOOLKIT_CONFIG_REPOSITORIES",
+        json.dumps(
+            {repo: {"edit": "allow", "path": str(path), "process_loop": True} for repo, path in ((one_id, one), (two_id, two))}
+        ),
+    )
+    head = git_repository.commit_all(one, "initial published commit")
+    git_repository.run_git(one, "update-ref", "refs/remotes/origin/main", head)
+    git_repository.run_git(one, "branch", "--set-upstream-to=origin/main", "main")
+    git_repository.commit_all(one, "local finished commit")
+    local_head = git_repository.run_git(one, "rev-parse", "HEAD").stdout.strip()
+    lane = (one_id, "fixture-lane")
+    assigned = progress_evidence.Assignments(
+        complete=True,
+        lane_worktrees={lane: one},
+        lane_records={lane: progress_evidence.LaneEvidence("lane-01", frozenset(), frozenset({published}), integrated=True)},
+        session_rows={lane[1]: {"status": "running", "engine": "codex", "context_tokens": 1234}},
+        integrations={(one_id, published): (local_head, "main")},
+        latest_review={one: (20, local_head, "完了返却が未回収")},
+        review_history_missing=True,
+        uncertain={two_id},
+    )
+    monkeypatch.setattr(progress_status, "_coordinator", lambda: ("fixture-coordinator", {}))
+    monkeypatch.setattr(progress_evidence, "assignments", lambda *_args, **_kwargs: assigned)
+
+    def invoke():
+        with pytest.raises(SystemExit) as result:
+            atk.main(["status"], home=tmp_path)
+        assert result.value.code == 0
+        return capsys.readouterr().out
+
+    monkeypatch.setenv("AI_AGENT", "1")
+    structured = json.loads(invoke())
+    assert structured["freshness"]["wi_queue"] == "local"
+    repositories = {row["repo"]: row for row in structured["repositories"]}
+    assert repositories[two_id]["processable"] == 0 and repositories[two_id]["cooldown"] == 1
+    assert repositories[two_id]["live_lanes"] is None
+    assert structured["lanes"][0]["session_id"] == structured["sessions"][0]["session_id"] == lane[1]
+    assert "context_tokens" not in structured["sessions"][0]
+    assert {row["kind"] for row in structured["attention"] if row.get("target") == one_id} >= {
+        "repository_unassigned",
+        "integrated_not_published",
+        "review_unresolved",
+    }
+    assert not any(row.get("target") == two_id for row in structured["attention"])
+    assert any(row["source"] == "review" for row in structured["unconfirmed"])
+    monkeypatch.delenv("AI_AGENT")
+    summary = invoke()
+    assert "統合済み・未公開" in summary and "実行レビュー未収束" in summary and "未確認:" in summary
+    assert f"{two_id}: 処理可能0件、稼働未確認/" in summary
 
 
 @pytest.mark.parametrize("worker", [False, True])
