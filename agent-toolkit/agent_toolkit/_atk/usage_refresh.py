@@ -403,10 +403,10 @@ async def read_codex_usage(request: Callable[..., Awaitable[dict[str, Any]]]) ->
     return raw
 
 
-def refresh_claude(
+def _claude_identity(
     selected: claude_connection.Connection,
     environment: Mapping[str, str] | None,
-) -> list[usage_observation.QuotaWindow]:
+) -> tuple[str, str, str, Mapping[str, str]]:
     environment = claude_connection.connection_environment(os.environ if environment is None else environment, selected)
     settings = claude_settings.merge_settings(
         None, {}, None, isolate_auth=selected.kind != "inherit", isolation_keys=claude_connection.isolation_keys(selected)
@@ -436,6 +436,24 @@ def refresh_claude(
         json.dumps([profile.get("email"), profile.get("organization"), environment.get("CLAUDE_CONFIG_DIR")]).encode()
     ).hexdigest()
     contract = str(profile.get("subscriptionType") or f"unknown:{time.time()}")
+    return identity, contract, settings, environment
+
+
+def claude_account_matches(selected: claude_connection.Connection, environment: Mapping[str, str] | None) -> bool:
+    identity, contract, _settings, _environment = _claude_identity(selected, environment)
+    profile = usage_settings.read_metadata("claude")
+    previous_contract = str(profile.get("contract") or "")
+    same_contract = previous_contract == contract or (
+        previous_contract.startswith("unknown") and contract.startswith("unknown")
+    )
+    return profile.get("account") == identity and same_contract
+
+
+def refresh_claude(
+    selected: claude_connection.Connection,
+    environment: Mapping[str, str] | None,
+) -> list[usage_observation.QuotaWindow]:
+    identity, contract, settings, command_environment = _claude_identity(selected, environment)
     usage_settings.record_metadata("claude", {"account": identity, "contract": contract})
     result = process_tree.run_with_timeout(
         [
@@ -454,7 +472,7 @@ def refresh_claude(
             "--",
             "/usage",
         ],
-        env=environment,
+        env=command_environment,
         capture_output=True,
         text=True,
         encoding="utf-8",

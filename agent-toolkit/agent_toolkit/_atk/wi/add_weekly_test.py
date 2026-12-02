@@ -126,4 +126,4 @@ def test_new_weekly_report_without_proposals_completes_slot(notes, monkeypatch, 
         question_type="post-approval",
     )
     assert _saved(notes)[names[0]][0]["weekly_slot"] == slot
-    assert weekly_schedule.completed(mode, datetime.date(2026, 11, 22))
+    assert weekly_schedule.completed_slot(mode, datetime.date(2026, 11, 22))
