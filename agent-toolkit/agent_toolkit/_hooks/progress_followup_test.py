@@ -123,6 +123,11 @@ def test_progress_shows_open_capacity_only_when_a_ready_unassigned_wi_exists(tmp
     assert "処理可能な担当なし: 1件（例 " in result
     assert names[-1] in result
     assert "書込対象" not in result
+    assert "追加配分は未確定" in result
+    assigned.writes.update({(repo.key, name): frozenset({name}) for name in names})
+    assert "配分可能" in point(can_start=True)
+    assigned.writes[(repo.key, names[-1])] = frozenset({names[0]})
+    assert "配分可能" not in point(can_start=True)
     assert "上限を使用中" in point(can_start=True, full=True)
     assert "処理可能な担当なし:" not in point(can_start=False)
 
@@ -610,7 +615,7 @@ def test_historical_selection_supplies_size_but_does_not_claim_assignment(tmp_pa
             state=session_registry.Resolution.RUNNING,
             resume_info=live_info,
             handoff_info=None,
-            live_executors=(object(),),
+            live_executors=(SimpleNamespace(pid=1),),
             resume_pending=False,
             owner_root_session_id="root",
         ),

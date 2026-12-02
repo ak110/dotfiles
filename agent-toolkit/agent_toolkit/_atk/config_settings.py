@@ -14,7 +14,6 @@ from typing import Any
 lazy import platformdirs
 
 from agent_toolkit._common import (
-    codex_models,
     env_values,
     file_lock,
     payg_budget,
@@ -94,16 +93,13 @@ ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
 }
 
 
-def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...], *, defaults: str = "") -> str:
+def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...]) -> str:
     parts = [part.strip() for part in candidates.split(",") if part.strip()]
-    default_parts = [part.strip() for part in defaults.split(",") if part.strip()]
     ordered: list[str] = []
     matched_engines: set[str] = set()
     for engine in engine_order:
         prefix = f"{engine}:"
         matched = [part for part in parts if part.startswith(prefix)]
-        if not matched:
-            matched = [part for part in default_parts if part.startswith(prefix)]
         ordered.extend(matched)
         matched_engines.add(engine)
     others = [part for part in parts if part.partition(":")[0] not in matched_engines]
@@ -114,8 +110,7 @@ def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> 
     preferences = ENGINE_ORDERS[name]
     base = MODEL_DEFAULTS if current is None else current
     return {
-        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines, defaults=MODEL_DEFAULTS[key])
-        for key, engines in preferences.items()
+        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines) for key, engines in preferences.items()
     }
 
 
@@ -235,31 +230,6 @@ STAGE_MODEL_PATTERN = re.compile(r"^(?:claude|codex|agy):[^/:,，\s]+(?:/[^/:,�
 OPENCODE_MODEL_PATTERN = re.compile(r"^[^/:,@\s]+/[^/,@\s]+(?:/[^/,@\s]+)*(?:@[^/,@\s]+)?$")
 
 CONFIG_ENV_PREFIX = "AGENT_TOOLKIT_CONFIG_"
-
-
-KNOWN_MODELS = {
-    "claude": frozenset({"haiku", "sonnet", "opus", "fable", "sonnet[1m]", "opus[1m]", "claude-opus-5-5"}),
-    "codex": frozenset(
-        {"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", *codex_models.FAMILIES}
-    ),
-    # Antigravity CLIの`--model`は、`agy models`が返す推論の深さ込みの完全スラッグと、
-    # 深さを除いたベース名の双方を受理する。本ツールは深さを`--effort`で別に渡すためベース名を置く。
-    # 実物を確認した日付と再検証手段は`docs/development/audit-records.md`の
-    # 「agent-toolkit/agent_toolkit/_atk/config.py：Antigravity CLIのモデル指定：2026年9月18日」が持つ。
-    "agy": frozenset(
-        {
-            "gemini-4-argon",
-            "gemini-4-neon",
-            "gemini-4-hydrogen",
-            "gemini-3.8-flash",
-            "claude-opus-5-5",
-            "claude-sonnet-5-5",
-            "gpt-oss-120b",
-        }
-    ),
-}
-
-KNOWN_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
 
 def config_dir() -> pathlib.Path:
@@ -467,7 +437,10 @@ _SETTING_DESCRIPTIONS = {
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
     "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
     "session_review_auto_start": "会話の終わりに振り返りの候補を自動で処理するか",
-    **{work.setting: f"日曜14時の週枠で{work.title}を自動で起動するか" for work in weekly_work.DEFINITIONS.values()},
+    **{
+        work.setting: f"Claudeの週間上限のリセットから12時間後に{work.title}を自動で起動するか"
+        for work in weekly_work.DEFINITIONS.values()
+    },
     "weekly_research_x_api": "外部情報の調査でX APIの有償取得を使うか",
     "agents_concurrency": "委譲先の同時実行数の上限",
     "progress_report_minutes": "WI処理中の進捗報告の間隔（分。0で無効）",
@@ -611,12 +584,12 @@ def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | Non
         ) from error
 
 
-def repository_settings(*, check_paths: bool = True) -> dict[str, dict[str, Any]]:
+def repository_settings(*, check_paths: bool = True, read_only: bool = False) -> dict[str, dict[str, Any]]:
     data = load_config_strict()
     explicit = runtime_environment.environment().get(config_env_name("repositories"))
     if explicit:
         return config_repositories.parse(explicit, check_paths=check_paths)
-    merged = _merged_repositories(data.get("repositories", "{}"))
+    merged = _merged_repositories(data.get("repositories", "{}"), fetch_if_stale=not read_only)
     if check_paths:
         for repo_id, item in merged.items():
             if item["process_loop"] and item.get("path"):
@@ -630,10 +603,12 @@ def persistent_repository_registration(repo_id: str) -> dict[str, Any]:
     return _merged_repositories(load_config_strict().get("repositories", "{}"), require_complete=repo_id).get(repo_id, {})
 
 
-def _merged_repositories(local: object, *, require_complete: str | None = None) -> dict[str, dict[str, Any]]:
+def _merged_repositories(
+    local: object, *, require_complete: str | None = None, fetch_if_stale: bool = True
+) -> dict[str, dict[str, Any]]:
     if not isinstance(local, str):
         raise ValueError("repositoriesの保存値はJSON文字列で指定する")
-    path = shared_settings_path(fetch_if_stale=True)
+    path = shared_settings_path(fetch_if_stale=fetch_if_stale)
     shared = load_shared_settings(path).get("repositories") if path is not None else None
     local_entries = config_repositories.parse_local(local)
     merged = config_repositories.merge(config_repositories.parse_shared(shared or "{}"), local_entries)

@@ -71,12 +71,61 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly).to_contain_text("観測残量・使用率とも不明")
+        await expect(weekly).to_contain_text("使用率不明")
         await expect(weekly).to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
         await expect(weekly).to_contain_text("上限に到達")
         await expect(weekly.get_by_role("progressbar")).to_have_attribute("value", "80")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+async def test_antigravity_distinguishes_missing_from_expired_usage(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    now = int(time.time())
+    buckets = [
+        {"group": "Gemini Models", "name": name, "remaining_fraction": fraction, "resets_at": resets_at}
+        for name, fraction, resets_at in (
+            ("Weekly Remaining", 0.4, now + 3600),
+            ("Missing", None, now + 3600),
+            ("Expired", 0.2, now - 3600),
+        )
+    ]
+    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: buckets)
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    card = page.get_by_role("region", name="Antigravity")
+    rows = card.locator("article.metric-row")
+    await expect(rows).to_have_count(3)
+    weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
+    await expect(weekly.get_by_role("progressbar")).to_have_attribute("value", "60")
+    await expect(weekly.locator("summary")).to_have_count(0)
+    for title, reason in (
+        ("Missing", "使用率の値を取得できません。"),
+        ("Expired", "リセット予定時刻を過ぎています。"),
+    ):
+        row = rows.filter(has=page.get_by_role("heading", name=title, exact=True))
+        await expect(row.get_by_text("使用率不明")).to_be_visible()
+        await expect(row.get_by_role("progressbar")).to_have_count(0)
+        detail = row.locator(".metric-observation-detail")
+        toggle = row.locator("summary")
+        await expect(detail).to_be_hidden()
+        if width == 390:
+            await toggle.click()
+        else:
+            await toggle.press("Enter")
+        await expect(detail).to_be_visible()
+        await expect(detail).to_contain_text(reason + "観測時刻:")
+        await expect(detail).not_to_contain_text("観測時刻: 不明")
+    async with page.expect_response("**/api/usage/antigravity"):
+        await page.get_by_role("button", name="再取得").evaluate("node => node.click()")
+    await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
+    await expect(toggle).to_be_focused()
+    await expect(rows.locator(".metric-observation-mark[open]")).to_have_count(2)
 
 
 async def test_reset_inventory_distinguishes_zero_and_missing(
@@ -114,15 +163,13 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
     await expect(balance).to_have_count(0)
     await expect(page.get_by_text("Codexの利用枠 · 使用済み", exact=True)).to_be_visible()
     await expect(page.get_by_text("Codexの利用枠 · 利用可能", exact=True)).to_be_visible()
-    for label, value in (("通常利用", "利用不可"), ("支出上限", "到達"), ("上限に達した枠", "週")):
-        field = page.locator("dl > div").filter(has=page.get_by_text(label, exact=True))
-        await expect(field.locator("dd")).to_have_text(value)
+    for label in ("通常利用", "支出上限", "上限に達した枠"):
+        await expect(page.get_by_text(label, exact=True)).to_have_count(0)
     monkeypatch.setattr(usage_refresh, "refresh", refresh)
     await page.get_by_role("button", name="再取得").click()
-    await expect(inventory).to_have_count(0)
+    await expect(inventory.locator("dd")).to_have_text("未取得")
     await expect(balance).to_have_count(0)
-    missing = page.get_by_text("未取得: 在庫", exact=False)
-    await expect(missing).not_to_contain_text("クレジット残高")
+    await expect(page.get_by_text("期限は取得できません。")).to_have_count(0)
 
 
 @pytest.mark.cpu_limit(0.75, reason="更新操作で複数モデルとClaudeの各状態を実ブラウザーで照合する。CI実測は0.509秒。")
@@ -250,7 +297,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
     reason="実Chromium・HTTPでのナビゲーションを測る。共有ブラウザーの準備と終了は全体上限だけに計上する",
     call_limit=0.65,
 )
-async def test_settings_link_opens_the_local_usage_screen(
+async def test_main_navigation_opens_local_usage_without_duplicate_settings_link(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     config_settings.save_config({"remote_hosts": '["fixture-remote"]'})
@@ -268,7 +315,8 @@ async def test_settings_link_opens_the_local_usage_screen(
     settings = page.locator("#screen-settings")
     await expect(settings).not_to_contain_text("fixture-remote-window")
     navigation_started = time.monotonic()
-    await settings.get_by_role("link", name="利用枠の使用率とリセット権を見る").click()
+    await expect(settings.get_by_role("link", name="利用枠の使用率とリセット権を見る")).to_have_count(0)
+    await settings.get_by_role("navigation", name="画面").get_by_role("link", name="利用枠", exact=True).click()
     usage = page.locator("#screen-usage")
     await expect(usage.get_by_role("checkbox", name="手動リセットを推奨する")).to_be_enabled()
     await expect(usage).not_to_contain_text("fixture-remote-window")

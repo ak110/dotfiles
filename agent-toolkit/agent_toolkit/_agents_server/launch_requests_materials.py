@@ -9,8 +9,6 @@ from typing import Any
 from agent_toolkit._agents_server.launch_requests_preflight import PREFLIGHT_TIMEOUT
 from agent_toolkit._atk import lane_integration_input
 from agent_toolkit._atk.wi import entries as wi_entries
-from agent_toolkit._atk.wi import frontmatter, headings
-from agent_toolkit._atk.wi.constants import normalized_wi_type
 from agent_toolkit._common import private_notes, runtime_environment, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
@@ -511,25 +509,14 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
             raise _material_error("WI記録", f"AWI本文を取得できません: {', '.join(missing)}")
         inputs = {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
     texts = {name: text for name, (_path, text) in inputs.items()}
-    required: dict[str, tuple[int, int]] = {}
-    for name, text in texts.items():
-        parsed = frontmatter.parse_frontmatter(text)
-        sections = {name for name, _body in headings.h2_sections(text)}
-        metadata = parsed[0] if parsed is not None else {}
-        counts = review_contract.required_counts(
-            kind=normalized_wi_type(metadata.get("type")),
-            source=metadata.get("source"),
-            sections=sections,
-            supplements=len(review_contract.completion_conditions(text)),
-            reflections=len(headings.last_h2_section_items(text, "反映内容と反映先")),
-        )
-        if counts is not None:
-            required[name] = counts
+    required = review_contract.condition_requirements(texts)
     if not required:
+        return
+    value = params.get("review_contract", "")
+    if not pathlib.Path(value).is_absolute() and all(reflections is None for _, reflections in required.values()):
         return
     reference = "skills/exec-review/references/review-contract.md「記録する行と要求単位」"
 
-    value = params.get("review_contract", "")
     if not value or "\n" in value or not pathlib.Path(value).is_absolute():
         raise _material_error(
             "review_contract",

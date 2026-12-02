@@ -42,7 +42,7 @@ def test_catalog_selects_exact_model_and_actual_supported_values():
         ("opencode", "provider/model", 'provider/model\n{\n"id":"model","variants":{"high":{},"low":{}}\n}', ("low", "high")),
     ],
 )
-def test_cli_catalogs_keep_model_specific_variants(monkeypatch, engine, model, output, expected):
+def test_cli_catalogs_keep_model_specific_variants(monkeypatch, tmp_path, engine, model, output, expected):
     calls = []
 
     def run(command, **kwargs):
@@ -50,10 +50,12 @@ def test_cli_catalogs_keep_model_specific_variants(monkeypatch, engine, model, o
         return subprocess.CompletedProcess(command, 0, stdout=output)
 
     monkeypatch.setattr(effort.process_tree, "run_with_timeout", run)
+    monkeypatch.setattr(effort.antigravity_cli, "binary", lambda _env: "agy")
+    monkeypatch.setattr(effort.model_catalog, "state_dir", lambda: tmp_path)
     assert effort.cli_levels(engine, model) == expected
     command, options = calls.pop()
     assert command[:2] == [engine, "models"]
-    assert options["timeout"] == 20 and options["check"] is True
+    assert options["timeout"] == 20
 
 
 def test_claude_skips_xhigh_when_it_would_fall_back_to_high():

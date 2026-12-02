@@ -36,7 +36,7 @@ _SOURCE_KIND_FILTERS = {"set", "unset", "human", "agent"}
 _PERIOD_FILTERS = {"all", *_wi_operations.PERIOD_WEEKS}
 
 
-_ENTRY_PAGE_SIZE = 100
+_ENTRY_PAGE_SIZE = 300
 
 
 _DECIMAL_INTEGER_RE = re.compile(r"[0-9]+")
@@ -455,8 +455,8 @@ def _register_mutation_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) 
             allowed={"filename", "state", "answer", "expected_content"},
             required={"filename", "answer"},
         )
-        if not isinstance(data["answer"], str) or not data["answer"].strip():
-            raise _wi_operations.WebApiInputError("answerは空でない文字列で指定してください")
+        if not isinstance(data["answer"], str):
+            raise _wi_operations.WebApiInputError("answerは文字列で指定してください")
         if not isinstance(data["filename"], str):
             raise _wi_operations.WebApiInputError("filenameは文字列で指定してください")
         expected_content = _specified_string(data, "expected_content")

@@ -173,3 +173,28 @@ pyfltr 3.33.2にそろえた [別runのPylint](https://github.com/ak110/dotfiles
 - 適用方法: [PRの依存差分チェック](ci-and-tooling.md#prの依存差分チェック)の共通方式とリポジトリ別の対象に沿って検知のみを導入し、ルールセットは新設しない
 - 参照先: [PRの依存差分チェック](ci-and-tooling.md#prの依存差分チェック)
 - 適用済みの見分け方: 対象の依存定義を変えたPRで比較結果に変更が現れ、比較データを取得できない場合にジョブが成功しない
+
+## 形式検証の検査が空虚に成功していないことを確かめる
+
+- 項目ID: verification-check-reachability
+- 実施日: 2026年12月
+- 内容: 網羅検査・モデル検査のスキルで、性質を安全性と活性に分け、要求上到達すべき状態と操作に実際に届いたことを確かめる
+- 理由: 対象の状態に届かない検査は、性質を破る変更があっても成功し続ける
+- 当てはまる条件: 順序や入力を列挙する網羅検査、モデル検査、シミュレーションのスキルを持つ
+- 適用方法: 活性（いつか起きる）を主張する性質は時相の性質を網羅で確かめるか未確認として書き、正常な操作や競合などの到達を検査の出力で報告する
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/formal-verification/references/build-check.md`と`.claude/skills/git-sync-interleavings/SKILL.md`
+- 適用済みの見分け方: 要求した各状態・操作への到達が結果で確かめられ、要求した競合の到達回数が0なら未到達と分かる。
+  活性の主張は網羅の検査結果か未確認の範囲として書かれている
+
+## GitHub Actionsのイベントの値をrunへ直接展開しない
+
+- 項目ID: github-actions-untrusted-input-via-env
+- 実施日: 2026年12月
+- 内容: `${{ github.event.* }}`などの値を`run:`のスクリプトへ直接埋め込まず、`env:`で受けて引用付きの環境変数で参照する
+- 理由: 入力値がシェルの構文として解釈され、任意のコマンドを実行される経路を防ぐ
+- 当てはまる条件: workflowの`run:`が、イベント、PRなどを通じて外部から渡る値を受け取る
+- 適用方法:
+  - 値を`env:`の変数へ移し、`run:`では`"$VAR"`で参照する
+  - `case`の分岐や`echo`の表示も同じ形にする
+- 参照先: `github.com/ak110/dotfiles`の`agent-basics/skills/coding-standards/references/github-actions.md`
+- 適用済みの見分け方: 式が参照する値の出所を確かめ、信頼できない値は`run:`に直接展開されず、`env:`に渡してシェルで引用する

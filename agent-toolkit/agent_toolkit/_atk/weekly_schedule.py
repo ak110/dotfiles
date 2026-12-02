@@ -1,25 +1,25 @@
-"""日曜14時（ホストの現地時刻）を単位とする週枠で、週次の作業の起動を判定する。  pyfltr: allow-comment
+"""Claudeの週間上限のリセットから12時間後に、週次の作業の起動を判定する。  pyfltr: allow-comment
 
 週次の作業は`review-session`のモードとして起動する。
 回の完了の根拠は、その回の結果のUWIがキューに保存されていることとする。
-結果のUWIは`weekly_slot`（`<作業>@<日曜の日付>`）を持ち、全状態のどこかに同じ値があればその回を実行しない。
+結果のUWIは`weekly_slot`を持ち、全状態のどこかに同じ週枠があればその回を実行しない。
 UWIの保存の直後、ローカルの記録の前に止まっても、同じ回の再実行・再課金・二重の通知は起きない。
 保存の前に止まった回は未完了のまま残り、次の判定で再実行する。
 
-判定は最新の到来済みの週枠だけを対象にする。日曜14時より前は前週の枠が最新であり、
-前週が完了済みなら何も起動せず、未完了なら前週の枠だけを1回追って起動する。
+判定は最新の到来済みの週枠だけを対象にする。リセットを観測できない間、自動起動は見送る。
 2回以上逃した場合も、過去の枠は対象にせず最新の枠だけを実行する。
 """
 
 from __future__ import annotations
 
 import datetime
+import math
 import pathlib
 from typing import Any
 
 from agent_toolkit._atk import config
 from agent_toolkit._atk.wi import add_reports, frontmatter, layout
-from agent_toolkit._common import private_notes, session_review, weekly_work
+from agent_toolkit._common import private_notes, session_review, usage_observation, usage_settings, weekly_work
 from agent_toolkit._common.wi_layout import DATED_NAME
 
 WORKS = tuple(weekly_work.DEFINITIONS)
@@ -40,6 +40,38 @@ _AUTO_START_KEYS = {work.mode: work.setting for work in weekly_work.DEFINITIONS.
 
 LEGACY_META_RECORD = "meta-start.json"
 
+_WEEK = datetime.timedelta(days=7)
+_RESET_DELAY = datetime.timedelta(hours=12)
+
+
+def _reset_times(now: datetime.datetime) -> tuple[datetime.datetime, ...]:
+    try:
+        profile = usage_settings.read_metadata("claude")
+        account = profile.get("account")
+        if not isinstance(account, str) or not account:
+            return ()
+        contract = profile.get("contract")
+        oldest = now - _WEEK - datetime.timedelta(days=1)
+        history = usage_observation.claude_weekly_history(account, observed_since=(oldest - _WEEK).timestamp())
+        resets: list[datetime.datetime] = []
+        for window in history:
+            if contract and not str(contract).startswith("unknown") and window.get("contract") != contract:
+                continue
+            timestamp = window.get("resets_at")
+            if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)) or not math.isfinite(timestamp):
+                continue
+            reset = datetime.datetime.fromtimestamp(timestamp, datetime.UTC)
+            # 同じ回の時刻が補正された場合は、最後に確認した時刻を使う。  # pyfltr: allow-comment
+            if oldest <= reset <= now + _WEEK and all(abs(reset - previous).days >= 1 for previous in resets):
+                resets.append(reset)
+        return tuple(resets)
+    except OSError, ValueError, OverflowError:
+        return ()
+
+
+def latest_scheduled_slot(now: datetime.datetime) -> datetime.datetime | None:
+    return max((start for reset in _reset_times(now) if (start := reset + _RESET_DELAY) <= now), default=None)
+
 
 def latest_slot(now: datetime.datetime) -> datetime.date:
     local = now.astimezone()
@@ -54,10 +86,24 @@ def slot_start(slot: datetime.date) -> datetime.datetime:
     return datetime.datetime.combine(slot, SLOT_TIME).astimezone()
 
 
+def manual_slot(now: datetime.datetime) -> datetime.date:
+    return latest_scheduled_slot(now) or latest_slot(now)
+
+
+def _encode_slot_id(work: str, day: datetime.date, *, utc: bool = False) -> str:
+    prefix = "u" if utc else ""
+    return work + "@" + prefix + day.isoformat()
+
+
 def slot_id(work: str, slot: datetime.date) -> str:
     if work not in WORKS:
         raise ValueError(f"週次の作業ではない: {work}")
-    return f"{work}@{slot.isoformat()}"
+    if isinstance(slot, datetime.datetime):
+        local = slot.astimezone()
+        if local.weekday() == SLOT_WEEKDAY and local.time() == SLOT_TIME:
+            return _encode_slot_id(work, local.date())
+        return _encode_slot_id(work, slot.astimezone(datetime.UTC).date(), utc=True)
+    return _encode_slot_id(work, slot)
 
 
 def parse_slot_id(value: str) -> tuple[str, datetime.date]:
@@ -114,10 +160,15 @@ def migrate_legacy_record() -> None:
 
 
 def saved_slot(slot: str, *, notes: pathlib.Path | None = None) -> pathlib.Path | None:
-    _work, date = parse_slot_id(slot)
+    match = _saved_slots((slot,), notes)
+    return None if match is None else match[0]
+
+
+def _saved_slots(identifiers: tuple[str, ...], notes: pathlib.Path | None) -> tuple[pathlib.Path, str] | None:
     root = private_notes.default_private_notes() if notes is None else notes
     if not root.is_dir():
         return None
+    date = min(parse_slot_id(identifier)[1] for identifier in identifiers)
     earliest = (date - datetime.timedelta(days=1)).strftime("%Y%m%d")
     for path in layout.iter_entry_paths(root):
         if DATED_NAME.fullmatch(path.name) is not None and path.name[:8] < earliest:
@@ -126,8 +177,8 @@ def saved_slot(slot: str, *, notes: pathlib.Path | None = None) -> pathlib.Path 
             parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         except OSError, UnicodeDecodeError:
             continue
-        if parsed is not None and parsed[0].get(SLOT_KEY) == slot:
-            return path
+        if parsed is not None and (identifier := parsed[0].get(SLOT_KEY)) in identifiers:
+            return path, identifier
     return None
 
 
@@ -144,15 +195,40 @@ def committed_result(work: str, slot: str, *, run_id: str | None = None) -> bool
     )
 
 
-def completed(work: str, slot: datetime.date) -> bool:
-    identifier = slot_id(work, slot)
+def _completed(work: str, identifiers: tuple[str, ...]) -> str | None:
     record = read_record(work)
-    if record.get("completed_slot") == identifier:
-        return True
-    if saved_slot(identifier) is None:
-        return False
+    completed = record.get("completed_slot")
+    if isinstance(completed, str) and completed in identifiers:
+        return completed
+    match = _saved_slots(identifiers, None)
+    if match is None:
+        return None
+    _, identifier = match
     if weekly_work.DEFINITIONS[work].require_saved_result:
         # 排他の外の予定判定は、実行中に読み書きされる週枠の状態を更新しない。  # pyfltr: allow-comment
-        return committed_result(work, identifier)
+        return identifier if committed_result(work, identifier) else None
     write_record(work, {**record, "completed_slot": identifier})
-    return True
+    return identifier
+
+
+def _legacy_utc_day(legacy: datetime.date) -> datetime.date:
+    return slot_start(legacy).astimezone(datetime.UTC).date()
+
+
+def _legacy_slot_for_utc_day(day: datetime.date) -> datetime.date:
+    sunday = day - datetime.timedelta(days=(day.weekday() - SLOT_WEEKDAY) % 7)
+    return sunday - _WEEK if day < _legacy_utc_day(sunday) else sunday
+
+
+def completed_slot(work: str, slot: datetime.date) -> str | None:
+    identifier = slot_id(work, slot)
+    if not isinstance(slot, datetime.datetime):
+        # 旧日曜の境界をUTCの日付へそろえ、1日が隣接する旧枠の両方に入らないようにする。  # pyfltr: allow-comment
+        first, end = _legacy_utc_day(slot), _legacy_utc_day(slot + _WEEK)
+        dates = (first + datetime.timedelta(days=offset) for offset in range((end - first).days))
+        return _completed(work, (identifier, *(_encode_slot_id(work, date, utc=True) for date in dates)))
+    utc_date = slot.astimezone(datetime.UTC).date()
+    legacy = slot_id(work, _legacy_slot_for_utc_day(utc_date))
+    # アカウントの時差変更で同じ回の観測日時がUTCの日付をまたいでも、同じ回を再実行しない。  # pyfltr: allow-comment
+    adjusted = tuple(_encode_slot_id(work, utc_date + datetime.timedelta(days=days), utc=True) for days in (-1, 0, 1))
+    return _completed(work, (identifier, legacy, *adjusted))

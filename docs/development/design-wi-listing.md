@@ -20,6 +20,9 @@
 
 誤終了を削除と再投入だけで復旧する案は、元項目の由来と本文を保てないため採用しない。
 
+WI画面で着手できない理由は`atk wi list`と同じ条件で判定する。
+振り返りのbatchが登録したAWIも、エージェントが採否を検討して自動処理する。
+
 ## 一覧出力
 
 `atk wi list`は`AI_AGENT`、`CODEX_CI`、`CLAUDECODE`、`CURSOR_AGENT`のいずれかが設定されたエージェント環境ではオプション指定が無い場合にJSON Linesを出力する。
@@ -28,3 +31,21 @@
 
 テキスト表示の`target_repo`と要約はstdoutがTTYである場合だけ端末幅に応じて短縮する。
 パイプやリダイレクトなど非TTYのテキスト表示では全文を保持し、機械取得で本文の手掛かりを失わせない。
+
+## 回答と新着AWIの待機
+
+エージェントが回答・新着を待つ`atk wi wait`の入出力である（巡回での使い方は`agent-toolkit:process-loop`にある）。
+
+`atk wi wait --uwi FILENAME --timeout SECONDS`は指定したUWIの回答を待つ。
+`--uwi`は正式なファイル名で繰り返し指定できる。
+新着AWIを待つには、`atk wi list --target-repo ID --snapshot-output PATH`で開始時集合をJSONファイルへ保存する。
+`atk wi wait --new-since PATH --target-repo ID --timeout SECONDS`に同じファイルとリポジトリを指定すると、
+開始時集合に無いAWIのうち、inboxまたはprocessingのものを検知する。
+holdは検知しない。
+依存関係や実装の前提を照合して着手可能かを決めるのは選定側で、この待機では判定しない。
+両条件を指定した場合は、どちらか一方で終了する。
+開始時に条件を照会するため、すでに回答済みのUWIも検知する。
+別のホストでの変更は、待機中に60秒間隔で起動する同期で取り込まれた後に検知できる。
+
+検知時は `{"type":"uwi","filename":"20261125-123456-001.md"}` のようなJSONを標準出力へ出し、0で終了する。
+時間切れは3、入力エラーは2、内部失敗は1で終了する。

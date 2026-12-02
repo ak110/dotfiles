@@ -1,13 +1,16 @@
-"""`atk weekly`: 日曜14時の週枠の作業を判定して実行し、OSのスケジューラへ定時起動を登録する。  pyfltr: allow-comment
+"""`atk weekly`: 週次の作業を判定して実行し、OSのスケジューラへ定期確認を登録する。  pyfltr: allow-comment
 
-`run`は最新の週枠で未完了の作業（メタ分析、外部情報の調査）を前景で1件ずつ実行する。
-`atk serve`の定期の判定とOSのスケジューラの両方がこの入口を呼び、判定はセッションの開始・終了時の追いつきと共通にする。
-`install`はLinuxではsystemdのユーザータイマー、Windowsではタスクスケジューラへ日曜14時の`atk weekly run`を登録する。
+`run`は最新の週枠で未完了の作業（メタ分析、外部情報の調査、設計の点検、画面の巡回）を前景で1件ずつ実行する。
+`atk serve`の定期の判定とOSのスケジューラの両方がこの入口を呼ぶ。
+週枠はClaudeの週間上限のリセットから12時間後に始まる。
+判定はセッションの開始や終了時に未完了分を実行する場合と共通にする。
+`install`はLinuxのsystemdユーザータイマーかWindowsのタスクスケジューラへ15分ごとの確認を登録する。以前の登録も再実行で更新する。
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import os
 import pathlib
 import shutil
@@ -15,15 +18,17 @@ import subprocess
 import sys
 import time
 
-from agent_toolkit._atk import outcome
+from agent_toolkit._atk import outcome, weekly_account
 from agent_toolkit._atk.managed_temp import paths as managed_temp_paths
-from agent_toolkit._common import weekly_work
+from agent_toolkit._common import file_lock, session_review, usage_settings, weekly_work
+from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.process_tree import run_with_timeout
 
 UNIT_NAME = "atk-weekly"
 TASK_NAME = "agent-toolkit-weekly"
-CALENDAR = "Sun *-*-* 14:00:00"
+CALENDAR = "*-*-* *:00/15:00"
+_RESET_REFRESH_INTERVAL = 6 * 60 * 60
 
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
@@ -49,10 +54,48 @@ def dispatch(args: argparse.Namespace) -> int:
     return uninstall()
 
 
+def _refresh_reset(now: float) -> None:
+    from agent_toolkit._atk import usage_refresh  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    root = session_review.directory() / "weekly"
+    root.mkdir(parents=True, exist_ok=True)
+    record = root / f"claude-reset-{usage_settings.context_id()}.txt"
+    with record.with_suffix(".lock").open("a+b") as lock:
+        try:
+            file_lock.acquire_lock(lock, blocking=False)
+        except OSError:
+            return
+        try:
+            try:
+                last = float(record.read_text(encoding="utf-8"))
+                if 0 <= now - last < _RESET_REFRESH_INTERVAL:
+                    return
+            except FileNotFoundError, ValueError:
+                pass
+            atomic_write(record, str(now))
+            usage_refresh.refresh_claude(weekly_account.subscription_connection(), None)
+        finally:
+            file_lock.release_lock(lock)
+
+
 def run_due() -> int:
     from agent_toolkit._atk import run_skill, run_skill_batch, weekly_schedule  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    due = [work for work in weekly_schedule.WORKS if run_skill_batch.weekly_auto_start_due(work, now=time.time())]
+    now = time.time()
+    enabled = tuple(work for work in weekly_schedule.WORKS if weekly_schedule.enabled(work))
+    if enabled and not session_review.consultation_open():
+        try:
+            _refresh_reset(now)
+        except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as error:
+            weekly_account.warn_reset_unavailable(error)
+            return 0
+        if weekly_schedule.latest_scheduled_slot(datetime.datetime.fromtimestamp(now, datetime.UTC)) is None:
+            outcome.report_warning(
+                "Claudeの週間上限のリセット時刻を確認できないため、週次の自動起動を見送った",
+                next_action="`atk config usage --refresh`でClaudeの週間利用枠を取得してください",
+            )
+            return 0
+    due = [work for work in enabled if run_skill_batch.weekly_auto_start_due(work, now=now)]
     if not due:
         outcome.report_success("起動する週次の作業は無い（最新の週枠は完了済みか、このホストで無効）")
         return 0
@@ -109,7 +152,7 @@ def systemd_units(atk: pathlib.Path, path_value: str) -> dict[str, str]:
         ),
         f"{UNIT_NAME}.timer": (
             "[Unit]\n"
-            "Description=Run agent-toolkit weekly works on Sunday 14:00\n\n"
+            "Description=Check for agent-toolkit weekly works\n\n"
             "[Timer]\n"
             f"OnCalendar={CALENDAR}\n"
             "Persistent=true\n\n"
@@ -126,7 +169,8 @@ def _powershell_quote(value: str) -> str:
 def windows_register_script(atk: pathlib.Path) -> str:
     return (
         f"$action = New-ScheduledTaskAction -Execute {_powershell_quote(str(atk))} -Argument 'weekly run'\n"
-        "$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At '14:00'\n"
+        "$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) "
+        "-RepetitionInterval (New-TimeSpan -Minutes 15)\n"
         "$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 12)\n"
         f"Register-ScheduledTask -TaskName {_powershell_quote(TASK_NAME)} -Action $action -Trigger $trigger "
         "-Settings $settings -Force | Out-Null\n"
@@ -146,7 +190,7 @@ def install(explicit: str | None) -> int:
         atk = _stable_atk(explicit)
         if sys.platform == "win32":
             _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", windows_register_script(atk)])
-            outcome.report_success(f"タスクスケジューラへ日曜14時の`{atk} weekly run`を登録した（{TASK_NAME}）")
+            outcome.report_success(f"タスクスケジューラへ15分ごとの`{atk} weekly run`を登録した（{TASK_NAME}）")
             return 0
         directory = _systemd_directory()
         directory.mkdir(parents=True, exist_ok=True)
@@ -160,7 +204,7 @@ def install(explicit: str | None) -> int:
             next_action="`--atk-command`へ更新で消えない`atk`の絶対パスを指定するか、診断の原因を直して再実行する",
         )
         return 1
-    outcome.report_success(f"systemdのユーザータイマー{UNIT_NAME}.timerへ日曜14時の`{atk} weekly run`を登録した")
+    outcome.report_success(f"systemdのユーザータイマー{UNIT_NAME}.timerへ15分ごとの`{atk} weekly run`を登録した")
     return 0
 
 

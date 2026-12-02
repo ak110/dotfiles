@@ -31,8 +31,7 @@ from agent_toolkit._atk import review_material_history, review_table, trial_work
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import resources
 from agent_toolkit._atk.managed_temp.errors import ManagedTempError
-from agent_toolkit._atk.wi import add_reports, frontmatter, headings, sync
-from agent_toolkit._atk.wi.constants import normalized_wi_type
+from agent_toolkit._atk.wi import add_reports, headings, sync
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._plan import related_wis, review_contract
@@ -229,39 +228,18 @@ def _git(repo: pathlib.Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def _requirements(texts: dict[str, str]) -> dict[str, tuple[int, int]]:
-    required = {}
-    for name, text in texts.items():
-        parsed = frontmatter.parse_frontmatter(frontmatter.normalize_newlines(text))
-        metadata = parsed[0] if parsed is not None else {}
-        counts = review_contract.required_counts(
-            kind=normalized_wi_type(metadata.get("type")),
-            source=metadata.get("source"),
-            sections={heading for heading, _body in headings.h2_sections(text)},
-            supplements=len(headings.last_h2_section_items(text, "完成条件")),
-            reflections=len(headings.last_h2_section_items(text, "反映内容と反映先")),
-        )
-        if counts is not None:
-            required[name] = counts
-    return required
-
-
 def _contract_rows(texts: dict[str, str]) -> list[str]:
-    """計画のAWIのうち、実行レビューの起動前検査が条件表を求める新形式AWIの表の行を返す。
-
-    対象と補足条件の件数はagents_serverの`start`の起動前検査（`launch_requests._check_exec_review_materials`）と
-    同じ判定で選ぶ。補足条件はAWIの`## 完成条件`の各項目、主要完成状態は反映内容の各項目を全文で写す。
-    反映内容の節を持たないAWIでは、H1と冒頭の段落を主要完成状態として写す。
-    当時のレビューが受け取った契約は保存されていないため、本文から機械的に写した再構成であり、
-    内容の妥当性はレビュー担当が検収する。比較の前後で同じ入力を使うことで、指示・モデルの差だけを比べる。
-    """
     rows: list[str] = []
-    for name in _requirements(texts):
+    for name, (_count, reflections) in review_contract.condition_requirements(texts).items():
         text = texts[name]
         sections = {name for name, _body in headings.h2_sections(text)}
         items = review_contract.completion_conditions(text)
         for number, item in items:
             rows.append(f"| {name} | {number} | 補足条件 | {_cell(item)} | 完成条件 {number} |")
+        for number, passage in enumerate(review_contract.quoted_passages(text), 1):
+            rows.append(f"| {name} | 引用{number} | 原文照合 | {_cell(passage)} | 引用{number} |")
+        if reflections is None:
+            continue
         last_number = max((number for number, _ in items), default=0)
         excluded = review_contract.excluded_reflections(text)
         for number, item in enumerate(headings.last_h2_section_items(text, "反映内容と反映先"), start=1):
@@ -464,7 +442,7 @@ def _prepare_draft_opening(case_dir: pathlib.Path, params: dict[str, str]) -> No
                 next_action="該当するextra_paramsを読めるUTF-8ファイルへ直し、新しい--outで同じ事例をprepareする",
             ) from error
     # 不合格を期待する評価原稿にも、投入の承認を作らず実際の冒頭抽出を当てる。 pyfltr: allow-comment
-    _, excerpt = add_reports.compare_draft_openings([draft_text], [str(draft)])[0]
+    _, excerpt = add_reports.draft_openings([draft_text], [str(draft)])[0]
     opening = case_dir / "draft-opening.md"
     try:
         opening.write_bytes(excerpt.encode("utf-8"))
@@ -548,7 +526,7 @@ def prepare(case: _Case, *, out: pathlib.Path, repos: dict[str, pathlib.Path], p
         try:
             review_contract.validate(
                 contract_text,
-                _requirements(texts),
+                review_contract.condition_requirements(texts),
                 originals=texts,
                 original_paths={name: pathlib.Path(path) for name, path in originals.items()},
             )

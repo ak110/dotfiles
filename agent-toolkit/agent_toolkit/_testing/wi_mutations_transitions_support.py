@@ -1,14 +1,12 @@
-import contextlib
 import io
 import pathlib
 
 import pytest
 
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._atk.wi import repo, user_comment
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi import user_comment
 from agent_toolkit._testing.wi_entry_files import entry_path as _test_entry_path
-from agent_toolkit._testing.wi_mutations_support import _disable_transition_git
 from agent_toolkit.atk_test import _write_awi_file
 
 _AGENT_ENVIRONMENT_VARIABLES = ("AI_AGENT", "CODEX_CI", "CLAUDECODE", "CURSOR_AGENT")
@@ -64,9 +62,10 @@ def _write_bulk_entry(
 
 
 def _patch_bulk_git(monkeypatch: pytest.MonkeyPatch, commit_calls: list[str]) -> None:
-    _disable_transition_git(monkeypatch)
-    monkeypatch.setattr(_wi_sync, "repo_lock", lambda *_args, **_kwargs: contextlib.nullcontext())
-    monkeypatch.setattr(_wi_sync, "pull", lambda _path: None)
+    monkeypatch.setattr(repo, "detect_current_repo_id", lambda: None)
+    monkeypatch.setattr(_wi_sync, "push_pending_commits", lambda _path: None)
+    monkeypatch.setattr(_wi_sync, "pull", _wi_sync.assert_repo_lock_held)
+    monkeypatch.setattr(_wi_sync, "pull_remote", _wi_sync.assert_repo_lock_held)
     monkeypatch.setattr(
         _wi_sync,
         "commit_and_push",

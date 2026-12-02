@@ -13,15 +13,6 @@
   <div id="update-status" class="update-status notice notice-warning" hidden>
     <span role="status"></span> <button type="button">再取得</button>
   </div>
-  <div id="runtime-version-status" class="runtime-version-status" hidden>
-    <svg class="app-icon" aria-hidden="true"><use href="#icon-alert-triangle" /></svg>
-    <span role="status"></span>
-    <details>
-      <summary>バージョンの詳細</summary>
-      <ul></ul>
-      <button type="button">バージョンを再確認</button>
-    </details>
-  </div>
   <section id="screen-wi" class="screen" __WI_HIDDEN__>
   <header class="app-header">
     <a id="wi-skip-content" class="skip-content" href="#wi-workspace">本文へ移動</a>
@@ -32,8 +23,8 @@
     <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
-      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
+      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
@@ -66,83 +57,79 @@
             <select id="waiting-target-filter"><option value="">全リポジトリ</option></select>
           </div>
           <search class="wi-query-search">
-            <label for="search-input" class="visually-hidden">検索</label>
+            <label for="search-input" class="visually-hidden">ワークアイテムを検索</label>
             <svg class="app-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
             <input id="search-input" type="search" placeholder="ワークアイテムを検索" title="本文・ファイル名・リポジトリ・出所を検索">
           </search>
         </div>
-        <div class="wi-filter-actions">
-          <details>
-            <summary>検索条件</summary>
-            <div class="filters-body">
-              <div class="filter-grid">
-                <div class="filter-field">
-                  <label for="state-filter">状態</label>
-                  <select id="state-filter">
-                    <option value="active">active</option>
-                    <option value="processable">processable</option>
-                    <option value="all" selected>all</option>
-                    <option value="inbox">inbox</option>
-                    <option value="processing">processing</option>
-                    <option value="hold">hold</option>
-                    <option value="adopted">adopted</option>
-                    <option value="rejected">rejected</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="period-filter">期間</label>
-                  <select id="period-filter">
-                    <option value="2w">直近2週間</option>
-                    <option value="4w">直近4週間</option>
-                    <option value="8w">直近8週間</option>
-                    <option value="all" selected>全期間</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="target-filter">対象リポジトリ</label>
-                  <select id="target-filter"><option value="">すべて</option></select>
-                </div>
-                <div class="filter-field">
-                  <label for="kind-filter">種別</label>
-                  <select id="kind-filter">
-                    <option value="all">すべて</option>
-                    <option value="awi">AWI</option>
-                    <option value="uwi">UWI</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="answer-filter">回答</label>
-                  <select id="answer-filter">
-                    <option value="all">すべて</option>
-                    <option value="no">未回答</option>
-                    <option value="yes">回答済み</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="important-filter">重要</label>
-                  <select id="important-filter">
-                    <option value="all">すべて</option>
-                    <option value="yes">重要</option>
-                    <option value="no">非重要</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label for="source-filter">出所</label>
-                  <select id="source-filter">
-                    <option value="">すべて</option>
-                    <option value="unset">未設定</option>
-                    <option value="set">設定あり</option>
-                  </select>
-                </div>
-                <div class="filter-field">
-                  <label id="target-branch-filter-label" for="target-branch-filter" hidden>系統</label>
-                  <select id="target-branch-filter" hidden><option value="">すべて</option></select>
-                </div>
-              </div>
+        <button id="wi-filter-toggle" class="button-secondary" type="button" aria-expanded="false" aria-controls="wi-filter-options">検索条件</button>
+        <div id="wi-filter-options" hidden>
+          <div class="filter-grid">
+            <div class="filter-field">
+              <label for="state-filter">状態</label>
+              <select id="state-filter">
+                <option value="active">active</option>
+                <option value="processable">processable</option>
+                <option value="all" selected>all</option>
+                <option value="inbox">inbox</option>
+                <option value="processing">processing</option>
+                <option value="hold">hold</option>
+                <option value="adopted">adopted</option>
+                <option value="rejected">rejected</option>
+              </select>
             </div>
-          </details>
-          <button id="clear-filters-button" class="button-text" type="button">条件をクリア</button>
+            <div class="filter-field">
+              <label for="period-filter">期間</label>
+              <select id="period-filter">
+                <option value="2w">直近2週間</option>
+                <option value="4w">直近4週間</option>
+                <option value="8w">直近8週間</option>
+                <option value="all" selected>全期間</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="target-filter">対象リポジトリ</label>
+              <select id="target-filter"><option value="">すべて</option></select>
+            </div>
+            <div class="filter-field">
+              <label for="kind-filter">種別</label>
+              <select id="kind-filter">
+                <option value="all">すべて</option>
+                <option value="awi">AWI</option>
+                <option value="uwi">UWI</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="answer-filter">回答</label>
+              <select id="answer-filter">
+                <option value="all">すべて</option>
+                <option value="no">未回答</option>
+                <option value="yes">回答済み</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="important-filter">重要</label>
+              <select id="important-filter">
+                <option value="all">すべて</option>
+                <option value="yes">重要</option>
+                <option value="no">非重要</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="source-filter">出所</label>
+              <select id="source-filter">
+                <option value="">すべて</option>
+                <option value="unset">未設定</option>
+                <option value="set">設定あり</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label id="target-branch-filter-label" for="target-branch-filter" hidden>系統</label>
+              <select id="target-branch-filter" hidden><option value="">すべて</option></select>
+            </div>
+          </div>
         </div>
+        <button id="clear-filters-button" class="button-text" type="button" hidden>条件をクリア</button>
       </div>
     </aside>
     <section class="entry-pane card">
@@ -153,12 +140,21 @@
       <div id="list-warning-box" class="list-warning notice notice-warning" role="alert" hidden><details id="list-warning-details"><summary id="list-warning-summary"></summary><div id="list-warning" hidden></div></details></div>
       <div class="entry-columns">
         <div class="list-context">
-          <div id="wi-effective-conditions" class="secondary-text" role="status">通常表示: active、直近2週間</div>
+          <div id="wi-effective-conditions" class="secondary-text" role="status">通常表示: active</div>
           <span id="loading-indicator" class="inline-loading" role="status" hidden><span class="visually-hidden">読み込み中</span></span>
         </div>
-        <button id="copy-all-button" class="button-text" type="button"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg><span>絞り込み結果の全ページをコピー</span></button>
+        <button id="copy-all-button" class="button-text button-icon" type="button" title="絞り込み結果の全ページをコピー" aria-label="絞り込み結果の全ページをコピー"><svg class="app-icon" aria-hidden="true"><use href="#icon-copy"></use></svg></button>
       </div>
-      <ul id="entry-list" class="entry-list" aria-label="エントリ一覧"></ul>
+      <p class="wi-table-scroll-hint secondary-text">リポジトリ・タイトルは一覧を横にスクロールして表示できます。</p>
+      <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
+        <div class="wi-entry-table" role="table" aria-label="ワークアイテム一覧">
+          <div class="wi-entry-head" role="row">
+            <span role="columnheader">ファイル名</span><span role="columnheader">種別</span><span role="columnheader">ラベル</span>
+            <span role="columnheader">リポジトリ</span><span role="columnheader">タイトル</span><span class="visually-hidden" role="columnheader">操作</span>
+          </div>
+          <ul id="entry-list" class="entry-list" role="rowgroup"></ul>
+        </div>
+      </div>
       <nav id="pagination" class="pagination" aria-label="一覧ページ">
         <button id="previous-page-button" class="button-secondary" type="button" disabled title="前のページ"><svg class="app-icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg><span>前のページ</span></button>
         <span id="pagination-status" class="pagination-status" role="status" aria-live="polite">1 / 1ページ</span>
@@ -179,7 +175,7 @@
   <dialog id="detail-dialog" class="dialog-shell detail-dialog" aria-labelledby="detail-heading">
     <article id="detail-shell" class="dialog-frame">
       <header class="dialog-header">
-        <h2 id="detail-heading" class="page-heading"></h2>
+        <h2 id="detail-heading" class="page-heading"><span id="detail-filename" class="detail-filename"></span> <span id="detail-state" class="status-chip state-badge"></span></h2>
         <div id="detail-scroll-actions"></div>
         <button id="detail-close-button" class="dialog-close" type="button" aria-label="閉じる"><svg class="app-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
       </header>
@@ -188,15 +184,11 @@
         <div id="detail-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
         <template id="detail-view-template">
           <section id="detail-view" hidden>
-            <div class="detail-title-row">
-              <span id="detail-filename" class="detail-filename"></span>
-              <span id="detail-state" class="state-badge"></span>
-            </div>
             <p id="readonly-notice" class="readonly-notice" hidden>この項目は編集と回答の対象外です。</p>
+            <dl id="detail-metadata" class="metadata detail-metadata"></dl>
             <div class="detail-body">
               <div id="detail-content" class="entry-content markdown-body"></div>
             </div>
-            <dl id="detail-metadata" class="metadata detail-metadata"></dl>
           </section>
         </template>
         <section id="edit-panel" class="edit-panel" hidden>
@@ -211,6 +203,7 @@
           <textarea id="user-comment-input" aria-describedby="user-comment-input-hint user-comment-input-error"></textarea>
           <p id="user-comment-input-error" class="inline-error" hidden></p>
           <div class="user-comment-actions">
+            <button id="cancel-detail-comment-button" class="button-secondary" type="button">閲覧に戻る</button>
             <button id="save-user-comment-button" class="button-primary" type="button" hidden>コメントを保存</button>
           </div>
         </section>
@@ -225,14 +218,15 @@
           <p id="waiting-progress" class="secondary-text" role="status" hidden></p>
           <div id="answer-choices" class="answer-choices" aria-label="回答候補" hidden></div>
           <div class="answer-row">
-            <label for="answer-input" class="visually-hidden">質問への回答（必須）</label>
-            <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-input-error" required></textarea>
+            <label id="answer-input-label" for="answer-input" class="visually-hidden">質問への回答（必須）</label>
+            <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-clear-hint answer-input-error" required></textarea>
             <button id="save-answer-button" class="button-primary" type="button">回答を保存</button>
           </div>
           <div class="answer-choices">
             <button id="save-next-answer-button" class="button-primary" type="button" hidden>保存して次へ</button>
             <button id="skip-answer-button" class="button-secondary" type="button" hidden>保存せず次へ</button>
           </div>
+          <p id="answer-clear-hint" class="field-hint" hidden>空にして保存すると未回答に戻ります。</p>
           <p id="answer-input-error" class="inline-error" hidden></p>
         </section>
         <details id="detail-more" class="detail-more">
@@ -248,13 +242,14 @@
           </div>
         </details>
         <div class="detail-footer-right">
+          <button id="cancel-detail-edit-button" class="button-secondary" type="button" hidden>閲覧に戻る</button>
           <button id="edit-button" class="button-secondary" type="button">編集</button>
           <button id="save-entry-button" class="button-primary" type="button" hidden>保存</button>
           <button id="confirm-adopt-button" class="button-primary" type="button" hidden>採用を確定</button>
           <button id="confirm-reject-button" class="button-danger" type="button" hidden>却下を確定</button>
         </div>
         <div class="detail-footer-left">
-          <button id="adopt-button" class="button-primary" type="button" hidden>採用</button>
+          <button id="adopt-button" class="button-secondary" type="button" hidden>採用</button>
         </div>
       </footer>
     </article>
@@ -277,8 +272,7 @@
             <option value="batch">一括登録（show形式）</option>
           </select></div>
           <div class="dialog-field"><label id="create-content-label" for="create-content">本文（必須）</label>
-          <textarea id="create-content" name="message" aria-describedby="create-mode-hint create-content-error" required></textarea>
-          <p id="create-mode-hint" role="status" hidden>対象リポジトリ、系統、確認範囲、回答形式、選択肢の単件入力欄は使用しません。</p>
+          <textarea id="create-content" name="message" aria-describedby="create-content-error" required></textarea>
           <p id="create-content-error" class="inline-error" hidden></p></div>
           <div id="create-repo-fields" class="dialog-field">
             <label for="create-target">対象リポジトリ（本文のメタデータに無い場合は必須）</label>
@@ -356,8 +350,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
-      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
+      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
@@ -411,8 +405,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
-      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
+      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
@@ -420,14 +414,12 @@
     <main id="agents-app" tabindex="-1" aria-labelledby="agents-heading">
       <div class="workspace">
         <h2 id="agents-heading" class="visually-hidden">エージェント</h2>
-        <section class="monitor-overview" aria-labelledby="agents-overview-heading">
-          <h3 id="agents-overview-heading" class="section-heading">確認が必要なホスト</h3>
-          <p id="agents-overview" class="secondary-text" role="status"></p>
+        <section class="monitor-overview" aria-label="ホストの注意">
+          <p id="agents-overview" class="visually-hidden" role="status"></p>
           <ul id="agents-attention" class="monitor-links" hidden></ul>
         </section>
         <div class="monitor-list-heading">
           <h3 class="section-heading">ホスト別の稼働状況</h3>
-          <label class="display-option"><input id="agents-terminated" type="checkbox">結果のない終了済みの委譲先も表示</label>
         </div>
         <p id="agents-error" role="status" hidden></p>
         <div id="agents-hosts"></div>
@@ -442,8 +434,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
-      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
+      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
@@ -518,8 +510,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
-      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
+      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
@@ -544,7 +536,7 @@
           <section class="settings-work" aria-labelledby="settings-items-heading">
             <h3 id="settings-items-heading" class="visually-hidden">設定項目</h3>
             <div id="settings-unsaved" class="form-actions"></div>
-            <p id="settings-no-matches" class="empty-state" role="status" hidden>一致する設定はありません。検索語を変えてください。</p>
+            <p id="settings-no-matches" class="empty-state" role="status" hidden>一致する設定はありません。</p>
             <div id="settings-content"></div>
           </section>
         </div>
@@ -559,8 +551,8 @@
       <nav class="app-nav" aria-label="画面">
       <a href="__BASE_PATH_HTML__/" data-nav-group="作業"><svg class="app-icon" aria-hidden="true"><use href="#icon-clipboard-list"></use></svg>ワークアイテム</a>
       <a href="__BASE_PATH_HTML__/wi-processing-lists" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-folder-open"></use></svg>処理対象WI一覧</a>
-      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/agents" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-activity"></use></svg>エージェント</a>
+      <a href="__BASE_PATH_HTML__/sessions" data-nav-group="記録"><svg class="app-icon" aria-hidden="true"><use href="#icon-messages-square"></use></svg>セッション</a>
       <a href="__BASE_PATH_HTML__/usage" data-nav-group="稼働状況"><svg class="app-icon" aria-hidden="true"><use href="#icon-gauge"></use></svg>利用枠</a>
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
@@ -568,9 +560,8 @@
     <main id="usage-workspace" tabindex="-1" class="metric-page" aria-labelledby="usage-heading">
       <div class="workspace">
         <h2 id="usage-heading" class="visually-hidden">利用枠</h2>
-        <section class="monitor-overview" aria-labelledby="usage-overview-heading">
+        <section class="monitor-overview" aria-label="利用枠の再取得と注意">
           <div class="monitor-list-heading">
-            <h3 id="usage-overview-heading" class="section-heading">利用を続けるための確認</h3>
             <div class="monitor-toolbar">
               <button id="usage-refresh" class="button-secondary" type="button" aria-describedby="usage-antigravity-refresh-scope">再取得</button>
             </div>
@@ -584,9 +575,10 @@
           <section id="usage-antigravity" class="metric-section" aria-labelledby="usage-antigravity-heading" hidden>
             <header class="metric-provider">
               <h3 id="usage-antigravity-heading" class="section-heading">Antigravity</h3>
+              <div id="usage-antigravity-observation"></div>
               <progress id="usage-antigravity-loading" class="monitor-progress" aria-label="Antigravityを再取得中" hidden></progress>
             </header>
-            <p id="usage-antigravity-status" class="secondary-text" role="status"></p>
+            <p id="usage-antigravity-status" class="visually-hidden" role="status"></p>
             <div id="usage-antigravity-windows"></div>
           </section>
         </div>

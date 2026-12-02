@@ -59,6 +59,44 @@ from selection_merge import (
 _NEXT_RERUN = "直した後に同じコマンドで確かめる"
 
 
+def _publication_pending(
+    selection: dict[str, object], pending: list[dict[str, object]], lanes: set[str], wis: set[str]
+) -> list[dict[str, object]]:
+    rows = typing.cast(list[dict[str, typing.Any]], _selection.lane_costs(selection))
+    costs = {str(row[_selection.LANE_KEY]): row for row in rows}
+    if unknown := lanes - costs.keys():
+        raise ValueError(f"公開単位のレーンが選定に無い: {sorted(unknown)}")
+    items = typing.cast(list[dict[str, object]], _selection.decisions(selection))
+    members = {
+        str(item[_selection.WI_KEY]): item
+        for item in items
+        if item[_selection.LANE_KEY] in costs and _selection.lane_owns(item, item[_selection.LANE_KEY])
+    }
+    if unknown := wis - members.keys():
+        raise ValueError(f"公開単位のWIが選定のレーンに無い: {sorted(unknown)}")
+    owner_lanes = {str(members[name][_selection.LANE_KEY]) for name in wis}
+    visited: set[str] = set()
+    remaining = list(lanes | owner_lanes)
+    wanted = set(lanes)
+    while remaining:
+        lane = remaining.pop()
+        if lane in visited:
+            continue
+        visited.add(lane)
+        for prior in costs[lane].get(_selection.PRIOR_LANES_KEY, []):
+            wanted.add(prior)
+            remaining.append(prior)
+    blocked = [row for row in pending if row[_selection.LANE_KEY] in wanted]
+    integrated = _selection.integrated_lanes(selection)
+    for name in sorted(wis):
+        item = members[name]
+        lane = str(item[_selection.LANE_KEY])
+        default = _selection.INTEGRATED if lane in integrated else _selection.NOT_INTEGRATED
+        if lane not in wanted and item.get(_selection.INTEGRATION_STATE_KEY, default) != _selection.INTEGRATED:
+            blocked.append({_selection.WI_KEY: name, _selection.LANE_KEY: lane})
+    return blocked
+
+
 def _lock_transfer(locks: contextlib.ExitStack, output: pathlib.Path, name: str, source: str, destination: str) -> None:
     for path in sorted(_observation_record_paths(output, {source, destination}, None)):
         locks.enter_context(lane_records.lane_locked(path, blocking=False))
@@ -94,6 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=pathlib.Path, metavar="PATH", help="全体チェックに成功した選定結果の保存先")
     parser.add_argument("--require-integrated", action="store_true", help="公開前に全レーンの統合完了を読み取り専用で確認する")
     parser.add_argument("--publication-lane", action="append", metavar="LANE", help="公開単位のレーン。先行レーンも確認する")
+    parser.add_argument(
+        "--publication-wi", action="append", metavar="WI", help="部分統合した公開単位のWI。先行レーンも確認する"
+    )
     parser.add_argument(
         "--reopen-wi", action="append", metavar="WI", help="既存WIを元レーンで再開する。--outputと組で反復指定可"
     )
@@ -187,8 +228,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--lane-session-idは--handoff-observationと組で指定する")
     if args.lane_session_id is not None and not lane_records.ID.fullmatch(args.lane_session_id):
         parser.error("--lane-session-idは英数字・ハイフン・アンダースコアで指定する")
-    if args.publication_lane is not None and not args.require_integrated:
-        parser.error("--publication-laneは--require-integratedと組で指定する")
+    if (args.publication_lane is not None or args.publication_wi is not None) and not args.require_integrated:
+        parser.error("--publication-laneと--publication-wiは--require-integratedと組で指定する")
     if args.new_plan and args.reopen_wi is None:
         parser.error("--new-planは--reopen-wiと組で指定する")
     if args.history and (
@@ -204,23 +245,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             selection = load_selection(args.selection_file)
             pending = _selection.pending_lanes(selection)
-            if args.publication_lane is not None:
-                rows = typing.cast(list[dict[str, typing.Any]], _selection.lane_costs(selection))
-                costs = {str(row[_selection.LANE_KEY]): row for row in rows}
-                wanted = set(args.publication_lane)
-                unknown = wanted - costs.keys()
-                if unknown:
-                    raise ValueError(f"公開単位のレーンが選定に無い: {sorted(unknown)}")
-                remaining = list(wanted)
-                while remaining:
-                    lane = remaining.pop()
-                    for prior in costs[lane].get(_selection.PRIOR_LANES_KEY, []):
-                        if prior not in costs:
-                            raise ValueError(f"先行レーンが選定に無い: {prior}")
-                        if prior not in wanted:
-                            wanted.add(prior)
-                            remaining.append(prior)
-                pending = [row for row in pending if row[_selection.LANE_KEY] in wanted]
+            if args.publication_lane is not None or args.publication_wi is not None:
+                pending = _publication_pending(
+                    selection, pending, set(args.publication_lane or []), set(args.publication_wi or [])
+                )
         except (InputError, ValueError) as error:
             _next_action.report(str(error), next_action=_FIX_CONTENT)
             return 2
@@ -234,7 +262,10 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
-        print("公開単位の全レーン統合済み" if args.publication_lane is not None else "全レーン統合済み")
+        if args.publication_wi is not None:
+            print("公開単位の全WI・先行レーン統合済み")
+        else:
+            print("公開単位の全レーン統合済み" if args.publication_lane is not None else "全レーン統合済み")
         return 0
     if args.reopen_wi is not None and (args.output is None or any(value is not None for value in other_updates)):
         parser.error("--reopen-wiは--outputと組で指定し、他の更新操作・--body-wiと併用しない")

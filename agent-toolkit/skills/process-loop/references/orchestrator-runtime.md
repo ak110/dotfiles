@@ -72,9 +72,9 @@ Codexの上限を検出した単回実行の終了0はCLIの停止を示す。
 | --- | --- | --- |
 | merge | 巡回の対象のinboxに、取り込み前のマージ用AWI（`source: implement`で`merge_branch`を持つ）がある。項目の先頭に置き、30分ごとと区切りごとに届け直す | 他の候補より先に、統合を行うレーン担当へ取り込みを指示する。統合だけで成果が届くため、レーンの空き待ち・レーン数の上限・新しい割当の一時停止の対象にしない。手順は`agent-toolkit:implement/SKILL.md`「マージ用AWIの処理」 |
 | rotate | 前の区切りから3時間、統括の会話の稼働が20時間 | 原子的な操作を終えた区切りで、process-wiのall-reposの「統括の交代」で交代する |
-| publish | 対象に未公開の統合がある。汎用の期限（10件か、最初の未公開commitから2時間30分）への到達を本文に示す | 期限に達した時と、dotfilesなど即時の公開を定める対象（本書「継続中の公開と更新」）では、process-wiの公開工程の「独立した公開単位」で公開担当を起動する |
+| publish | 対象に未公開の統合がある。優先WIの統合か、汎用の期限（10件か、最初の未公開commitから2時間30分）への到達を本文に示す | 本書「継続中の公開と更新」に該当したら、process-wiの公開工程の「独立した公開単位」で公開担当を起動する |
 | release_check | 系統がリモートの既定ブランチと異なる対象に未リリースのcommitがある間、30分ごと | 対象プロジェクトのリリース手順で要否を判定させる。process-wiの公開工程の「公開状態の検収と再起動」の手順3で公開担当へ渡す |
-| version_mismatch | `atk serve versions`の不一致か、ホスト本体の版が区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID>`で稼働版を検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
+| version_mismatch | `atk serve versions`の不一致か、ホスト本体の版が区間の開始時と異なる | 更新・再起動の要否を判定し、取り込みが要れば交代する。後任が`atk serve versions --published <公開OID> --published-branch <developまたはmaster>`で稼働版を検収する。dotfilesの運用対象と確認操作は`docs/development/operations-services.md` |
 | new_work | 新着AWI、新たに回答されたUWI（CI失敗とIssue・PRの定期確認で保存されたAWIを含む） | 固定の手順2で`agent-toolkit:process-wi/references/process-wi-additions.md`「常駐中の取り込み」により判定する |
 | `abort`の通知 | `atk wi process-loop abort` | 本書「中断と終了」 |
 | 追加指示の通知 | `atk wi process-loop instruct` | 現在の会話で、対象に関係する部分を適用する |
@@ -93,7 +93,9 @@ Codexの上限を検出した単回実行の終了0はCLIの停止を示す。
 dotfilesへの公開は、process-wiの公開工程の「独立した公開単位」に従う。
 その時点のベースブランチを通常どおりpushし、pushしたcommitのCIをバックグラウンドで確認する。
 公開中に統合した変更は次のpushに入れる。
-dotfiles以外は、publishの項目が汎用の期限への到達を示した時か、プロジェクトの通常の公開・リリースの時機に公開を始める。
+dotfiles以外で統合済みの変更に`urgent`のWIが含まれる時は、汎用の期限を待たずに公開を始める。
+統合完了の返却でこれが分かった時点で公開へ進め、次の定期通知を待たない。
+それ以外は、publishの項目が汎用の期限への到達を示した時か、プロジェクトの通常の公開・リリースの時機に公開を始める。
 10件は1レーン分の上限、2時間30分は公開開始を3時間以内にする値である。
 公開担当は公開を始める時に、pushとCI検収のコマンドの時間上限と呼び出し回数から通常時の所要時間上限を合成して既存の検証記録へ残し、同じ公開単位に含めるリリースと配布があればその所要も見込む。
 上限の無い段階が残る場合は、有限の実行手段を選ぶか、保証範囲を未確定として報告する。

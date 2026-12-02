@@ -125,7 +125,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     assert harness.operations.add_calls[-1]["target_repo"] is None
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail).to_be_hidden()
-    await page.locator("#entry-list .entry-select").filter(has_text="frontmatter指定の本文").wait_for(state="visible")
+    await page.locator("#entry-list .entry-row").filter(has_text="frontmatter指定の本文").wait_for(state="visible")
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -211,7 +211,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     assert single_payload["choices"] == ["第一", "第二"]
     await dialog.wait_for(state="hidden")
     assert harness.operations.add_calls[-1]["messages"] == ["質問の本文"]
-    created = page.locator("#entry-list .entry-select").filter(has_text="質問の本文")
+    created = page.locator("#entry-list .entry-row").filter(has_text="質問の本文").locator(".entry-select")
     await created.wait_for(state="visible")
     filename = await created.get_attribute("data-key")
     assert filename is not None
@@ -234,12 +234,10 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     )
     await dialog.locator("#create-content").fill(show_text)
     await playwright.async_api.expect(dialog.locator("#create-choices")).to_have_value("")
-    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_be_visible()
-    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_contain_text("単件入力欄は使用しません")
+    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_have_count(0)
     await playwright.async_api.expect(dialog.locator("#uwi-fields")).to_be_hidden()
     await playwright.async_api.expect(dialog.locator("#create-repo-fields")).to_be_hidden()
     await dialog.locator("#create-content").fill("単件の本文")
-    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_be_hidden()
     await playwright.async_api.expect(dialog.locator("#uwi-fields")).to_be_visible()
     await dialog.locator("#create-content").fill(show_text)
     async with page.expect_request(
@@ -271,7 +269,6 @@ async def test_create_dialog_show_text_after_preface_stays_single_entry(browser_
         "次の項目について確認したい。\n\n"
         "### pasted.md [inbox]\n---\ntarget_repo: batch/repo\ntype: awi\n---\n\n貼り付けた本文\n"
     )
-    await playwright.async_api.expect(dialog.locator("#create-mode-hint")).to_be_hidden()
     await playwright.async_api.expect(dialog.locator("#uwi-fields")).to_be_visible()
     await playwright.async_api.expect(dialog.locator("#create-repo-fields")).to_be_visible()
     await dialog.locator("#create-choices").fill("一択")

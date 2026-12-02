@@ -12,18 +12,15 @@
 
 単体導入に必要なCLIは[READMEの前提条件](../../agent-toolkit/README.md#前提条件)を参照。
 dotfilesユーザーでは、`chezmoi apply`後の処理がClaude Code（Anthropic公式ネイティブ版）とCodex CLIを導入・更新する。
-Windowsでは、更新で置き換えるClaude CodeやCodexの実体が実行中の場合は停止せず、更新を次回へ延期する。
-対象はClaude Codeの`~/.local/bin/claude.exe`と、公式インストーラーが導入したCodexである。
-除去するCodexのmise版が実行中の場合は、mise版の除去だけを次回へ延期する。
-デスクトップアプリ、Codexのapp-server daemon、npxで起動した版は実行中でも延期の理由にしない。
-延期の表示は、原因のプロセスのPIDと読めた実行パスを示し、実行を確かめたのか、権限が無く読めず否定できないだけなのかを区別する。
+Windowsでは、Anthropic公式ネイティブ版のClaude Codeが実行中の場合、その更新を次回へ延期する。
+自分で更新し直す場合は、実行中の作業を終えて該当するClaude Codeを終了してから`update-dotfiles`を実行する。
+Codexの更新・除去を延期する条件は[Codex利用ガイド](codex-guide.md#codex-cli本体)を参照。
 除去を延期した場合は、表示されたプロセスが除去する版なら終了してから、表示された削除コマンドをPowerShellで実行して除去する。
 除去するまで旧版がPATHで先に見つかる環境では、表示された更新済みの起動先をフルパスで起動する。
 旧npm版とその起動ファイルは自動では削除しない。
 旧npm版などがPATHで先に見つかる間は、警告に表示された正規の起動先をフルパスで指定する。
 旧npm版が不要なら、起動中の旧版を終了し、パッケージ内や同名の起動ファイルから自分で配置・編集したファイルを退避してから、警告の削除コマンドを手動で実行する。
-npmの導入先やパッケージ情報（`package.json`）を確認できない警告は削除コマンドを表示しない。
-警告が示すnpmや`package.json`を直してから`update-dotfiles`を再実行し、削除コマンドが表示された場合だけ実行する。
+削除コマンドが表示されない警告では、警告が示すnpmや`package.json`を直してから`update-dotfiles`を再実行し、削除コマンドが表示された場合だけ実行する。
 本体が見つからない起動ファイルは、不要と確認できたものだけ別の場所へ移す。
 
 ## クイックスタート
@@ -48,12 +45,8 @@ dotfilesユーザーは`chezmoi apply`で同じプラグインを設定する。
 会話を続けるには、表示されたコマンドを実行する。
 無効にするには起動前に環境変数 `AGENT_TOOLKIT_KEEP_SESSION` を設定する（値は任意）。
 
-モデルを明示した場合や会話を再開した場合も、端末だけに対話画面があり、その作業の完了報告が送達された時は自動終了する。
-管理コマンド、Claude Desktopへ開く起動、背景起動では自動終了せず、報告も追記しない。
-
-公式の `claude` を直接起動した時、`poteto-mode` や非対話起動、Function hooksを読み込めない場合は対象外。
-ユーザーの回答・承認を待つ場合や、未回収の作業や別のセッション内cronが残る場合も終了しない。
-自動終了の確認でセッションに残り、その後に手動で終了した場合も完了報告が表示されることがあるため、報告の表示だけでは自動終了したかどうかは分からない。
+ユーザーの回答・承認を待つ場合や、未回収の作業や別のセッション内cronが残る場合は終了しない。
+自動終了の細かな対象は[完了報告の後の自動終了](../development/operations-claude-settings.md#完了報告の後の自動終了の対象)を参照。
 
 ## 詳細設定と操作
 
@@ -68,11 +61,9 @@ dotfilesユーザーは`chezmoi apply`で同じプラグインを設定する。
 
 ### 委譲先の名前を付ける
 
-`atk agents list`などで委譲先を見分けるには、起動時の`agents_server`の`start`に`label`を指定する。
-`lane-01-exec`や`設計-review`のように、32文字以内で英小文字、ASCII数字、ひらがな、カタカナ、漢字、長音符、繰返し記号を使い、語の間はASCIIハイフンで区切る。
-空白や改行を含む依頼文など、形式に合わない値を指定すると委譲先は起動しない。
-短い名前に直すか、`label`を省略して起動し直す。
-省略時は役割名や起動の種類に応じた名前が付き、依頼本文は使われない。
+`atk agents list`などで委譲先を見分けられるよう、委譲先には名前が付く。
+エージェントへ委譲を頼む時に名前（例: `lane-01-exec`、`設計-review`）を伝えると、起動時に付けられる。
+名前の形式はエージェントが`agents_server`の`start`の`label`の説明に従って整える。
 既に起動した委譲先の名前は変わらない。
 
 ## atkコマンドのPATH設定
@@ -85,7 +76,7 @@ dotfilesユーザーは`chezmoi apply`で`~/dotfiles/agent-toolkit/scripts`がPA
 ### ModsでClaude Codeを拡張する
 
 Modsは画面やツール呼び出しを拡張するプラグインである。
-既存のstatuslineで足りる状態表示、`atk agents`の委譲操作、[費用集計](claude-code-models.md#費用とレビュー指標の集計)はそのまま使い、独自のペインや操作が必要な場合にModを検討する。
+既存のstatuslineによる状態表示、`atk agents`の委譲操作、[費用集計](claude-code-models.md#費用とレビュー指標の集計)はそのまま使い、独自のペインや操作が必要な場合にModを検討する。
 作成は対話セッションで`/plugin-authoring`を起動して希望を伝える。
 APIと[公式サンプル](https://code.claude.com/docs/en/plugins/mods/overview#try-a-sample-mod)、保存・再利用の手順は[公式作成ガイド](https://code.claude.com/docs/en/plugins/mods/create)を参照。
 
@@ -97,16 +88,15 @@ Modは実行中のOSアカウントの権限で動くため、信頼できるも
 
 ### 常時有効な仕組み
 
-セッション開始時と会話の圧縮の後は、フックが入口のスキル`atk-mode`の起動を求める1行を通知する。
-エージェントはこの通知を受けて入口と作業ごとの手順書を読み、常時読み込む規範の配置は使わない。
+セッション開始時と会話の圧縮の後は、エージェントが規範を読み直すよう、フックが入口のスキル`atk-mode`の起動を求める1行を通知する。
+規範の配置と配送は[入口のスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)と[規範の配送の設計](../development/design-hosts-rules-delivery.md)を参照。
 スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照。
 各フックの判定条件とCodexでの対応範囲は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)、Codexでの信頼操作は[Codex利用ガイド](codex-guide.md#フックの信頼確認)を参照。
 
 作業の途中で伝える報告は会話内modが表示し、最後の回答はClaude Codeの通常のテキストとして表示される。
 作業が完了したことは、報告の末尾の「以上で、このセッションの作業は全て終わった」で見分けられる。
 
-会話内の表示を担う `send_to_user` では、エージェントが本文検査の誤検出を申告できる。
-未送達なら同じ本文で再送し、表示済みなら本文を二重に表示せず、対象の警告だけを処置する。
+会話内の表示を担う `send_to_user` の本文検査が誤検出した時の扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/references/delivery.md#claude-codeの本文送信と再送)を参照。
 
 ### 手動で起動する主なスキル
 
@@ -121,7 +111,13 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する。
 - `agent-toolkit:atk-mode review-session batch`: 振り返り待ちのセッションをまとめて分析する。
   既定で自動起動し、`atk config set session_review_auto_start false`で停止できる
 - `agent-toolkit:atk-mode review-session meta`・`research`・`architecture`・`ui-sweep`: 週次のメタ分析、外部情報の調査、設計の点検、画面の巡回。
-  日曜14時（ホストの現地時刻）の週枠ごとに1回、`atk serve`の常駐か`atk weekly install`で登録したOSのスケジューラから起動し、取り逃した回はセッションの開始・終了で追う。
+  Claudeの週間上限が戻ってから12時間後に始まる週枠ごとに1回、`atk serve`の常駐か`atk weekly install`で登録したOSのスケジューラから起動する。
+  複数の週枠が過ぎても、最新の到来済みの枠だけを選ぶ。
+  未完了ならセッションの開始や終了時にも起動する。
+  以前のスケジューラ登録は`atk weekly install`を再実行して更新する。
+  利用枠を観測できない時は自動起動を見送る。
+  `atk config usage --refresh`で対象の利用枠を取得できる。
+  取り逃した回と旧記録の扱いは[週枠による週次の起動](../development/design-session-review-startup.md#週枠による週次の起動)を参照する。
   ホストごとに`weekly_meta_auto_start`（初期値true。`session_review_auto_start`がfalseでも止まる）でメタ分析を切り替える。
   外部情報の調査は `weekly_research_auto_start`、設計の点検は `weekly_architecture_auto_start`、画面の巡回は `weekly_ui_sweep_auto_start` で切り替える（いずれも初期値false）。
   自動起動は、同じキューを使うホストが複数あれば1台を残して止める。
@@ -148,23 +144,19 @@ dotfiles管理下のマシンでは`chezmoi apply`でも更新できる。
 
 AWIの登録は`/agent-toolkit:atk-mode add-awi-by-user`で起動する（Codexでは`$atk-mode add-awi-by-user`）。
 振り返りとセッション記録の出力も、同じく`review-session`・`export-session`を作業として名指しして起動する。
-2026年11月30日の更新で、これらは同名のスキル（`/agent-toolkit:add-awi-by-user`など）として直接起動しても動くようになった。
-定期実行の`atk run-skill agent-toolkit:review-session --args batch`は、そのまま使える。
-内部用のスキル`wi-standards`と`user-confirmation-and-report`は廃止し、内容を責務の合うスキルへ移した。
-内部用のスキル`refine-prompt`と`review-external-writes`は、一度入口`atk-mode`の手順書へ移した後、同じ更新で再び独立したスキルになった。
+同名のスキル（`/agent-toolkit:add-awi-by-user`など）として直接起動しても動き、定期実行の`atk run-skill agent-toolkit:review-session --args batch`もそのまま使える。
+廃止・移設したスキルの経緯は[配布の構成](../development/architecture-distribution.md#スキルの廃止と移設)を参照。
 プラグインとして導入した環境と`update-dotfiles`で更新する環境では、更新時に古いスキルのディレクトリも置き換わる。
 スキルのディレクトリを手作業で複製した環境では、古いスキルのディレクトリを削除する。
 削除の対象は`wi-standards`と`user-confirmation-and-report`で、`add-awi-by-user`など再び独立した5つのスキルは新しい版を複製し直す。
 
 接続ごとに管理する旧版から共有管理サービスへ初めて更新する場合、起動中のClaude Code・Codexの会話は終了まで旧接続を使う。
-旧版には状態を引き継ぐ通信機能が無いため、会話を強制終了せず、次の通常起動から新版へ移る。
-両ホストで旧stdio停止後の自動再接続は確認していないため、初回移行のために旧接続を停止しない。
+会話を強制終了せず、次の通常起動から新版へ移る（理由は[寿命と初回移行の境界](../development/design-agents-server-service.md#寿命と初回移行の境界)を参照）。
 この制約は初回の移行に限られる。
 共有管理サービス導入後の更新では、進行中のターンが終了した後、その会話の次の入力を新版が処理する。
 切替のための入力や追加のモデル呼び出しは行わない。
 
-`agents_server`のClaude委譲先は、有効なプラグインと設定ファイルの変更を監視する。
-更新を検知すると進行中のturnの終了を待ち、同じ接続でプラグインを再読み込みしてから次の入力を処理する。
+`agents_server`のClaude委譲先は、プラグインと設定ファイルの更新を、進行中のturnが終わった後の次の入力から反映する（仕組みは[プラグイン再読込の設計](../development/design-agents-server-plugin-reload.md)を参照）。
 再読み込みに失敗した場合は診断ログを確認し、表示されたプラグインや設定の問題を解消する。
 この自動反映は`agents_server`のClaude委譲先が対象で、ユーザーが直接起動したClaude Codeの会話は含まない。
 

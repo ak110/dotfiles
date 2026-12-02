@@ -219,7 +219,7 @@ def _push_branch(repository: pathlib.Path, branch: str) -> None:
     git_repository.run_git(repository, "push", "--quiet", "origin", f"{branch}:{branch}")
 
 
-def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_path):
+def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_path, monkeypatch):
     origin = git_repository.init_bare_repository(tmp_path / "origin.git")
     work = git_repository.init_repository(tmp_path / "work", initial_branch="main", origin=str(origin), commit_message="init")
     _push_branch(work, "main")
@@ -240,6 +240,32 @@ def test_observe_repository_counts_unpublished_wis_and_unreleased_commits(tmp_pa
     assert observed.unreleased_at is not None
     released = process_loop_schedule.observe_repository(types.SimpleNamespace(worktree=work, branch="main", key="repo"))
     assert released is not None and released.unreleased_at is None and released.unpublished_wis == 0
+
+    notes = tmp_path / "notes"
+    month = notes / "2026" / "12"
+    month.mkdir(parents=True)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    urgent = "20261202-193800-001.md"
+    urgent_path = month / urgent
+    urgent_path.write_text("---\ntype: awi\ntarget_repo: repo\npriority: urgent\n---\n", encoding="utf-8")
+    before = process_loop_schedule.observe_repository(repo)
+    assert before is not None and before.unpublished_urgent == ()
+    git_repository.commit_all(work, f"fix: 優先\n\nWI: {urgent}")
+    current = process_loop_schedule.observe_repository(repo)
+    assert current is not None and current.oldest_unpublished == observed.oldest_unpublished
+    assert current.unpublished_urgent == (urgent,)
+    assert observed.oldest_unpublished_at is not None
+    now = observed.oldest_unpublished_at + 60
+    previous = process_loop_schedule.Context(now, False, (observed,))
+    active = process_loop_schedule.Context(now, False, (current,))
+    previous_notice = process_loop_schedule.evaluate(now, previous)[0]
+    current_notice = process_loop_schedule.evaluate(now, active)[0]
+    repeat_notice = process_loop_schedule.evaluate(now + 60, active)[0]
+    assert previous_notice.id != current_notice.id == repeat_notice.id
+    assert "期限を待たず" in current_notice.text and urgent in current_notice.text
+    urgent_path.write_text("---\ntype: awi\ntarget_repo: other\npriority: urgent\n---\n", encoding="utf-8")
+    different_target = process_loop_schedule.observe_repository(repo)
+    assert different_target is not None and different_target.unpublished_urgent == ()
 
 
 @pytest.fixture(name="orchestrator")

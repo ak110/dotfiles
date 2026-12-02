@@ -9,15 +9,25 @@ from collections.abc import Mapping, Set
 
 from markdown_it import MarkdownIt
 
-from agent_toolkit._common.markdown_headings import last_h2_section_items, last_h2_section_lines
+from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
+from agent_toolkit._common.markdown_headings import h2_sections, last_h2_section_items, last_h2_section_lines
+from agent_toolkit._common.wi_layout import normalized_wi_type
 
 
-def required_counts(
-    *, kind: str | None, source: object, sections: Set[str], supplements: int, reflections: int
-) -> tuple[int, int] | None:
-    if kind != "awi" or not source or sections & {"適用範囲", "実現性"}:
-        return None
-    return supplements, reflections
+def required_counts(original: str) -> tuple[int, int | None] | None:
+    parsed = parse_frontmatter(normalize_newlines(original).lstrip("\ufeff"))
+    metadata = parsed[0] if parsed is not None else {}
+    sections = {name for name, _has_body in h2_sections(original)}
+    kind = normalized_wi_type(metadata.get("type"))
+    if kind == "awi" and metadata.get("source") and not sections & {"適用範囲", "実現性"}:
+        return len(completion_conditions(original)), len(last_h2_section_items(original, "反映内容と反映先"))
+    if kind != "uwi" and "完成条件" in sections:
+        return len(completion_conditions(original)), None
+    return None
+
+
+def condition_requirements(originals: Mapping[str, str]) -> dict[str, tuple[int, int | None]]:
+    return {name: counts for name, original in originals.items() if (counts := required_counts(original)) is not None}
 
 
 def read_wi_originals(path: pathlib.Path, names: Set[str]) -> dict[str, tuple[pathlib.Path, str]]:
@@ -45,7 +55,8 @@ def completion_conditions(original: str) -> list[tuple[int, str]]:
     number: int | None = None
     for token in MarkdownIt().parse("\n".join(lines)):
         if token.level == 0 and token.type in {"ordered_list_open", "bullet_list_open"}:
-            number = int(token.attrGet("start") or 1) if token.type == "ordered_list_open" else None
+            start = token.attrGet("start")
+            number = int(start if start is not None else 1) if token.type == "ordered_list_open" else None
         elif token.level == 1 and token.type == "list_item_open" and token.map is not None:
             item = "\n".join(lines[token.map[0] : token.map[1]]).strip()
             items.append((number, item))
@@ -121,7 +132,7 @@ def condition_rows(text: str) -> list[list[str]]:
 
 def validate(
     text: str,
-    required: Mapping[str, tuple[int, int]],
+    required: Mapping[str, tuple[int, int | None]],
     *,
     originals: Mapping[str, str] | None = None,
     original_paths: Mapping[str, pathlib.Path] | None = None,
@@ -132,15 +143,17 @@ def validate(
         own = [row for row in rows if row[0] == name]
         major = sum(row[2] == "主要完成状態" for row in own)
         supplements = sum(row[2] == "補足条件" for row in own)
-        if major < 1 or supplements < count:
-            errors.append(f"{name}: 主要完成状態 {major}/1件、補足条件 {supplements}/{count}件")
+        major_minimum = int(reflection_count is not None)
+        if major < major_minimum or supplements < count:
+            errors.append(f"{name}: 主要完成状態 {major}/{major_minimum}件、補足条件 {supplements}/{count}件")
         numbers = [row[1] for row in own]
         if any(not number for number in numbers) or len(set(numbers)) != len(numbers):
             errors.append(f"{name}: 条件番号が不正または重複")
         original = (originals or {}).get(name, "")
         for index, _ in enumerate(quoted_passages(original), 1):
             reference = f"引用{index}"
-            if sum(row[2] == "原文照合" and bool(row[3]) and row[4] == reference for row in own) != 1:
+            sources = {reference, f"{name} {reference}"}
+            if sum(row[2] == "原文照合" and bool(row[3]) and row[4] in sources for row in own) != 1:
                 errors.append(f"{name}: {reference} に対応する原文照合行が無いか重複している")
         numbered = {str(number): item for number, item in completion_conditions(original)}
         excluded = excluded_reflections(original)
@@ -182,7 +195,7 @@ def validate(
         for number in numbered.keys() - {row[1] for row in own if row[2] == "補足条件"}:
             errors.append(f"{name}: 原本の補足条件 {number} が表にない")
         covered = {int(number) for row in own for number in re.findall(r"反映内容([1-9][0-9]*)(?![0-9])", row[4])}
-        uncovered = [f"反映内容{number}" for number in range(1, reflection_count + 1) if number not in covered]
+        uncovered = [f"反映内容{number}" for number in range(1, (reflection_count or 0) + 1) if number not in covered]
         if uncovered:
             errors.append(
                 f"{name}: 出典に対応する行が無い項目: {'、'.join(uncovered)}。"
@@ -201,8 +214,46 @@ def _origin_passages(original: str, heading: str) -> list[str]:
     ]
 
 
+_LEGACY_QUOTE_LABEL = re.compile(r"(?:本人|ユーザー)の発話（統括会話 [^\n]+）[:：]")
+_LEGACY_QUOTE_ITEM = re.compile(r"[-+*] +「(.+)」[。]?", re.DOTALL)
+
+
+def _legacy_quotes(original: str) -> list[str]:
+    if "の発話（統括会話 " not in original:
+        return []
+    original = normalize_newlines(original).lstrip("\ufeff")
+    parsed = parse_frontmatter(original)
+    lines = (parsed[1] if parsed is not None else original).splitlines()
+    tokens = MarkdownIt().parse("\n".join(lines))
+    passages = []
+    for index, token in enumerate(tokens):
+        if token.level == 0 and token.type == "heading_open" and token.tag == "h2":
+            break
+        if token.level != 0 or token.type != "paragraph_open" or token.map is None:
+            continue
+        start, end = token.map
+        if end != start + 1 or index + 3 >= len(tokens) or not _LEGACY_QUOTE_LABEL.fullmatch(lines[start]):
+            continue
+        following = tokens[index + 3]
+        if following.type != "bullet_list_open" or following.map is None:
+            continue
+        next_start = following.map[0]
+        for item in tokens[index + 4 :]:
+            if item.type == "bullet_list_close" and item.level == 0:
+                break
+            if item.level == 1 and item.type == "list_item_open" and item.map is not None:
+                item_start, item_end = item.map
+                if item_start != next_start:
+                    break
+                content = "\n".join(lines[item_start:item_end]).rstrip()
+                next_start = item_start + len(content.splitlines())
+                if match := _LEGACY_QUOTE_ITEM.fullmatch(content):
+                    passages.append(match[1])
+    return passages
+
+
 def quoted_passages(original: str) -> list[str]:
-    return _origin_passages(original, "ユーザー指摘の逐語引用")
+    return _legacy_quotes(original) + _origin_passages(original, "ユーザー指摘の逐語引用")
 
 
 _SENTENCE_CLOSERS = r"[」』）】”’)\]}］｝]*"
@@ -228,7 +279,38 @@ def _requirement_units(passage: str) -> list[str]:
     return units
 
 
+def _raw_origin_units(original: str) -> set[str]:
+    original = normalize_newlines(original).lstrip("\ufeff")
+    parsed = parse_frontmatter(original)
+    metadata, body = parsed if parsed is not None else ({}, original)
+    sections = {name for name, _has_body in h2_sections(body)}
+    if "完成条件" in sections or metadata.get("source"):
+        return set()
+    if parsed is not None and normalized_wi_type(metadata.get("type")) != "awi":
+        return set()
+    if parsed is None and sections & {"反映内容と反映先", "適用範囲", "実現性", "ユーザー指摘の逐語引用"}:
+        return set()
+    lines = body.splitlines()
+    tokens = MarkdownIt().parse(body)
+    excluded_sections = {"処理結果", "ユーザー指摘の逐語引用", "ユーザーコメント", "回答"}
+    excluded = False
+    units: set[str] = set()
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open" and token.level == 0 and token.tag == "h2":
+            excluded = tokens[index + 1].content in excluded_sections
+        if not excluded and token.type == "paragraph_open" and token.map is not None:
+            start, end = token.map
+            units.update(_requirement_units("\n".join(lines[start:end])))
+            if end > start + 1:
+                units.update(unit for line in lines[start:end] for unit in _requirement_units(line))
+    return units
+
+
 _EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複)"
+
+
+def pending_observation_verdict(verdict: str, evidence: str) -> bool:
+    return verdict == "根拠不足" and bool(re.fullmatch(r"(?:延期|公開後)(?:[:：]\s*|\s+)\S.*", evidence))
 
 
 def _validate_passage(
@@ -236,25 +318,42 @@ def _validate_passage(
     passage: str,
     matching: list[tuple[str, str]],
     exclusions: dict[int, list[str]],
-    requirements: Mapping[str, tuple[str, str]],
+    requirements: Mapping[str, tuple[str, str, str]],
+    *,
+    matched_deferred: set[str] | None,
 ) -> list[str]:
     if len(matching) != 1:
         return [f"{label}: 判定が無いか重複している"]
     verdict, evidence = matching[0]
-    if verdict in {"未達", "根拠不足"}:
+    deferred = matched_deferred is not None and pending_observation_verdict(verdict, evidence)
+    if not deferred and verdict in {"未達", "根拠不足"}:
         return [f"{label}: {verdict}"]
 
     units = _requirement_units(passage)
-    numbers = dict.fromkeys(re.findall(r"原文要求([1-9][0-9]*)", evidence)) if verdict == "達成" else {}
+    numbers = (
+        dict.fromkeys(
+            number for group in re.findall(r"原文要求([1-9][0-9]*(?:・[1-9][0-9]*)*)", evidence) for number in group.split("・")
+        )
+        if verdict == "達成" or deferred
+        else {}
+    )
     pending = {index: unit for index, unit in enumerate(units, 1) if index not in exclusions}
     errors = []
+    has_deferred_unit = False
     for number in numbers:
-        quote, status = requirements.get(number, ("", ""))
+        quote, status, reason = requirements.get(number, ("", "", ""))
+        deferred_unit = deferred and pending_observation_verdict(status, reason)
         index = next((index for index, unit in pending.items() if unit == quote), None)
-        if status != "達成" or index is None:
-            errors.append(f"{label}: 原文要求{number}の逐語・達成判定を照合できない")
+        if index is None or (status != "達成" and not deferred_unit):
+            status_label = "判定" if deferred else "達成判定"
+            errors.append(f"{label}: 原文要求{number}の逐語・{status_label}を照合できない")
         else:
             del pending[index]
+            has_deferred_unit |= deferred_unit
+            if deferred_unit and matched_deferred is not None:
+                matched_deferred.add(number)
+    if deferred and not has_deferred_unit:
+        errors.append(f"{label}: 延期した原文要求行の参照が無い")
     if verdict == "達成" and not numbers:
         errors.append(f"{label}: 達成した原文要求行の参照が無い")
     if verdict == "除外" and not exclusions:
@@ -269,9 +368,9 @@ def _validate_passage(
     return errors
 
 
-def validate_origin_verdicts(result: str, originals: Mapping[str, str]) -> None:
+def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pending_observation: bool = False) -> None:
     quotes: dict[str, dict[int, list[tuple[str, str]]]] = {}
-    requirements: dict[str, dict[str, tuple[str, str]]] = {}
+    requirements: dict[str, dict[str, tuple[str, str, str]]] = {}
     exclusions: dict[str, dict[int, dict[int, list[str]]]] = {}
     errors = []
     for line in result.splitlines():
@@ -281,16 +380,32 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str]) -> None:
         if match := re.fullmatch(rf"(\S+) 引用除外([1-9][0-9]*)\.([1-9][0-9]*): {_EXCLUSIONS} — 根拠: (\S.*)", line):
             name, block, unit, _, evidence = match.groups()
             exclusions.setdefault(name, {}).setdefault(int(block), {}).setdefault(int(unit), []).append(evidence)
-        if match := re.fullmatch(r"(\S+) 原文要求([1-9][0-9]*)「(.+)」: (達成|未達|根拠不足) — 根拠: \S.*", line):
-            name, index, quote, verdict = match.groups()
+        if match := re.fullmatch(r"(\S+) 原文要求([1-9][0-9]*)「(.+)」: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
+            name, index, quote, verdict, evidence = match.groups()
             rows = requirements.setdefault(name, {})
-            if name in originals and (index in rows or verdict != "達成"):
+            accepted = verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence))
+            if name in originals and (index in rows or not accepted):
                 errors.append(f"{name} 原文要求{index}: 重複または{verdict}")
-            rows[index] = (" ".join(quote.split()), verdict)
+            rows[index] = (" ".join(quote.split()), verdict, evidence)
     for name, original in originals.items():
         passages = (
             quoted_passages(original) + _origin_passages(original, "ユーザーコメント") + _origin_passages(original, "回答")
         )
+        recorded = requirements.get(name, {})
+        raw_units = _raw_origin_units(original)
+        if raw_units:
+            if not any(
+                quote in raw_units
+                and (verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence)))
+                for quote, verdict, evidence in recorded.values()
+            ):
+                status_label = "受理可能な判定行" if pending_observation else "達成行"
+                errors.append(f"{name}: 原文形式の本文に一致する原文要求の{status_label}が無い")
+            allowed = raw_units | {unit for passage in passages for unit in _requirement_units(passage)}
+            for number, (quote, _, _) in recorded.items():
+                if quote not in allowed:
+                    errors.append(f"{name} 原文要求{number}: 原文形式の本文または引用と一致しない")
+        matched_deferred: set[str] = set()
         for index, passage in enumerate(passages, 1):
             errors.extend(
                 _validate_passage(
@@ -298,8 +413,16 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str]) -> None:
                     passage,
                     quotes.get(name, {}).get(index, []),
                     exclusions.get(name, {}).get(index, {}),
-                    requirements.get(name, {}),
+                    recorded,
+                    matched_deferred=matched_deferred if pending_observation else None,
                 )
             )
+        if pending_observation:
+            for number, (quote, verdict, evidence) in recorded.items():
+                if pending_observation_verdict(verdict, evidence) and number not in matched_deferred and quote not in raw_units:
+                    errors.append(f"{name} 原文要求{number}: 延期を原本の本文・引用と照合できない")
+            for index, matches in quotes.get(name, {}).items():
+                if index > len(passages) and any(pending_observation_verdict(*match) for match in matches):
+                    errors.append(f"{name} 引用照合{index}: 原本にない引用を延期している")
     if errors:
         raise ValueError("\n".join(errors))

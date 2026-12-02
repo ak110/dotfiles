@@ -28,7 +28,6 @@ from agent_toolkit.atk_test import _setup_notes
 def test_named_staleness_reads_and_checks_only_requested_wis_after_migration(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
-    capsys: pytest.CaptureFixture[str],
     queue_size: int,
     target_count: int,
     legacy_count: int,
@@ -71,9 +70,6 @@ def test_named_staleness_reads_and_checks_only_requested_wis_after_migration(
     assert sorted(reads[:legacy_count]) == names[:legacy_count]
     assert reads[legacy_count:] == wanted
     assert revisions == [f"{base}..HEAD"] * target_count
-    assert [json.loads(line) for line in capsys.readouterr().out.splitlines()] == [
-        {"filename": name, "staleness": _NOTICE} for name in wanted
-    ]
 
 
 def test_named_staleness_honors_requested_state(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:

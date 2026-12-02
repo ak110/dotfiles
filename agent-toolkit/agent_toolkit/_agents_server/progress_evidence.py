@@ -8,7 +8,7 @@ import os
 import pathlib
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import cache, partial
 from typing import TYPE_CHECKING, Literal
 
@@ -40,6 +40,15 @@ type Reflection = tuple[bool | None, bool | None, float | None]
 _UNKNOWN_REFLECTION: Reflection = (None, None, None)
 
 
+@dataclasses.dataclass(frozen=True)
+class LaneEvidence:
+    label: str
+    pending: frozenset[str]
+    processed: frozenset[str]
+    integrated: bool | None = None
+    initial_head: str | None = None
+
+
 @dataclasses.dataclass
 class Assignments:
     wis: set[tuple[str, str]] = dataclasses.field(default_factory=set)
@@ -61,8 +70,12 @@ class Assignments:
     live_sessions: frozenset[str] | None = None
     receipts: set[tuple[str, str, str]] = dataclasses.field(default_factory=set)
     last_activity: dict[str, str] = dataclasses.field(default_factory=dict)
+    session_rows: dict[str, dict] = dataclasses.field(default_factory=dict)
     lane_pending: dict[tuple[str, str], set[str]] = dataclasses.field(default_factory=dict)
     lane_worktrees: dict[tuple[str, str], pathlib.Path] = dataclasses.field(default_factory=dict)
+    lane_records: dict[tuple[str, str], LaneEvidence] = dataclasses.field(default_factory=dict)
+    writes: dict[tuple[str, str], frozenset[str]] = dataclasses.field(default_factory=dict)
+    executor_pids: set[int] = dataclasses.field(default_factory=set)
     handoffs: dict[str, str | None] = dataclasses.field(default_factory=dict)
     review_failures: dict[tuple[str, int], float] = dataclasses.field(default_factory=dict)
     review_history_missing: bool = False
@@ -169,6 +182,9 @@ class _LaneSelection:
     selected_by: dict[str, float]
     integrated_at: dict[str, tuple[str, str, str | None]]
     verification: tuple[str, str] | None
+    writes: dict[str, frozenset[str]] = dataclasses.field(default_factory=dict)
+    integrated_lane: bool | None = None
+    initial_head: str | None = None
 
 
 def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] | None:
@@ -243,6 +259,14 @@ def _current_lane(
         and DATED_NAME.fullmatch(row[wi_selection.WI_KEY])
         and str(row.get("再開位置", "")).startswith("反映後の観測だけが残る")
     )
+    writes = {
+        row[wi_selection.WI_KEY]: frozenset(paths)
+        for row in decisions or ()
+        if isinstance(row, dict)
+        and isinstance(row.get(wi_selection.WI_KEY), str)
+        and isinstance(paths := row.get("書込対象"), list)
+        and all(isinstance(item, str) for item in paths)
+    }
     integrated = frozenset(finished) if decisions is not None else frozenset()
     initial = document.get(wi_selection.INITIAL_ALLOCATION_KEY) if isinstance(document, dict) else None
     initial_members = initial.get("レーン割当") if isinstance(initial, dict) else None
@@ -280,6 +304,9 @@ def _current_lane(
         selected_by,
         integrated_at,
         _verification_failure(record, path.with_name(f"{lane}-integration")),
+        writes,
+        saved.get("integrated") if isinstance(saved.get("integrated"), bool) else None,
+        record.get("initial_head") if isinstance(record.get("initial_head"), str) else None,
     )
 
 
@@ -317,7 +344,9 @@ def _role(info: ResumeInfo) -> str | None:
     return path.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX) if path else None
 
 
-def assignments(session_id: str, snapshot: ProgressWiSnapshot, state: dict, now: float) -> Assignments:
+def assignments(
+    session_id: str, snapshot: ProgressWiSnapshot, state: dict, now: float, *, environment: Mapping[str, str] | None = None
+) -> Assignments:
     from agent_toolkit._atk import managed_temp  # pylint: disable=import-outside-toplevel
 
     result = Assignments()
@@ -325,7 +354,12 @@ def assignments(session_id: str, snapshot: ProgressWiSnapshot, state: dict, now:
     root = managed_temp.find_session_temp(session_id)
     if not isinstance(tracked, dict) or len(tracked) > 256 or root is None:
         return result
-    owner, live = progress_coverage(session_id, activity=result.last_activity)
+    if environment is None:
+        owner, live = progress_coverage(session_id, activity=result.last_activity)
+    else:
+        owner, live = progress_coverage(
+            session_id, activity=result.last_activity, sessions=result.session_rows, environment=environment
+        )
     result.complete = live is not None
     result.live_sessions = frozenset(live) if live is not None else None
     owned = owner or session_id
@@ -462,6 +496,8 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
         return
     if terminal:
         result.terminal_sessions.add(session)
+    if active:
+        result.executor_pids.update(process.pid for process in current.live_executors)
     info = current.resume_info or current.handoff_info
     if info is None:
         if active:
@@ -519,6 +555,26 @@ def _assigned_session(scan: _AssignmentScan, session: str, record: object, root:
         result.lane_pending.setdefault((key, session), set())
         if lane.verification is not None:
             result.lane_verification[(key, session)] = (pathlib.Path(info.cwd), *lane.verification)
+    for target in lane_targets:
+        if (label := inputs.get("レーン識別子")) is None:
+            continue
+        target_names = (
+            names
+            if len(lane_targets) == 1
+            else frozenset(name for name in names if any(key == target for _, _, key in scan.by_wi.get(name, ())))
+        )
+        if target_names or len(lane_targets) == 1:
+            result.lane_records[(target, session)] = LaneEvidence(
+                label, pending & target_names, integrated & target_names, lane.integrated_lane, lane.initial_head
+            )
+    for name, paths in lane.writes.items():
+        for _, common, key in scan.by_wi.get(name, ()):
+            identity = key, name
+            if common == lane.common_dir:
+                if active:
+                    result.writes[identity] = paths
+                else:
+                    result.writes.setdefault(identity, paths)
     for name in names:
         restarted = name in integrated and name in starts and starts[name][1]
         keys = [key for _, directory, key in scan.by_wi.get(name, ()) if directory == lane.common_dir]
@@ -871,7 +927,31 @@ def _last_commit(worktree: pathlib.Path, now: float) -> float | None:
     return stamp if stamp <= now else None
 
 
-def stalled_lanes(assigned: Assignments, now: float, interval: float) -> tuple[tuple[str, str, float, float], ...]:
+def worktree_activity(assigned: Assignments) -> dict[tuple[str, str], bool]:
+    import psutil  # pylint: disable=import-outside-toplevel
+
+    if not assigned.lane_worktrees:
+        return {}
+    paths = {key: path.resolve() for key, path in assigned.lane_worktrees.items()}
+    active = dict.fromkeys(paths, False)
+    for process in psutil.process_iter(("cwd",), ad_value=None):
+        if process.pid in assigned.executor_pids or process.pid == os.getpid():
+            continue
+        if not (cwd := process.info["cwd"]):
+            continue
+        for key, path in paths.items():
+            if not active[key] and pathlib.Path(cwd).is_relative_to(path):
+                active[key] = True
+    return active
+
+
+def stalled_lanes(
+    assigned: Assignments,
+    now: float,
+    interval: float,
+    *,
+    active_commands: dict[tuple[str, str], bool] | None = None,
+) -> tuple[tuple[str, str, float, float], ...]:
     if assigned.live_sessions is None:
         return ()
     last_commit = cache(_last_commit)
@@ -883,7 +963,10 @@ def stalled_lanes(assigned: Assignments, now: float, interval: float) -> tuple[t
         latest = checked(partial(last_commit, worktree, now), None)
         if latest is not None and now - latest >= interval:
             items.append((key, session, activity, latest))
-    return tuple(sorted(items))
+    if not items:
+        return ()
+    activity_by_lane = worktree_activity(assigned) if active_commands is None else active_commands
+    return tuple(sorted(item for item in items if activity_by_lane.get(item[:2]) is False))
 
 
 def reflection(

@@ -11,7 +11,7 @@ from agent_toolkit._testing.serve_support import _disable_wi_git, _run_node_ui
 
 @pytest.mark.asyncio
 async def test_waiting_api_selects_active_unanswered_across_pages_and_repos(tmp_path: pathlib.Path) -> None:
-    names = [f"20200101-000000-{index:03d}.md" for index in range(101)]
+    names = [f"20200101-000000-{index:03d}.md" for index in range(301)]
     for index, name in enumerate(names):
         wi_entry_files.write_uwi(
             tmp_path,
@@ -32,10 +32,10 @@ async def test_waiting_api_selects_active_unanswered_across_pages_and_repos(tmp_
     first = await client.get("/api/entries?view=waiting&page=1&type=awi&period=2w&status=rejected&q=absent")
     assert first.status_code == 200
     payload = await first.get_json()
-    assert [item["filename"] for item in payload["entries"]] == [names[-1], *names[:99]]
-    assert payload["pagination"] == {"page": 1, "page_size": 100, "page_count": 2, "total_count": 101}
+    assert [item["filename"] for item in payload["entries"]] == [names[-1], *names[:299]]
+    assert payload["pagination"] == {"page": 1, "page_size": 300, "page_count": 2, "total_count": 301}
     second = await (await client.get("/api/entries?view=waiting&page=2")).get_json()
-    assert [item["filename"] for item in second["entries"]] == [names[99]]
+    assert [item["filename"] for item in second["entries"]] == [names[299]]
     limited = await (await client.get("/api/entries?view=waiting&target_repo=github.com/example/repo-1")).get_json()
     assert [item["filename"] for item in limited["entries"]] == names[1::2]
     path = wi_entry_files.entry_path(tmp_path, names[0])

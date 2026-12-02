@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-import shutil
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -21,7 +20,7 @@ from agent_toolkit._agents_server.launch_prompts import (
 )
 from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionOwnerGoneError
 from agent_toolkit._agents_server.state import START_AVAILABILITY_TIMEOUT, LaunchKind, SessionState
-from agent_toolkit._common import host_homes
+from agent_toolkit._common import antigravity_cli, host_homes
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.next_action import ActionableError
 
@@ -29,10 +28,10 @@ _AUTO_APPROVE = "--dangerously-skip-permissions"
 
 
 def _delegation_binary(environment: dict[str, str]) -> str:
-    executable = shutil.which("agy", path=environment.get("PATH", ""))
-    if executable is None:
-        raise ActionableRuntimeError("agyが見つかりません", next_action="agyを導入して認証を済ませ、起動元のPATHへ加える")
-    return executable
+    try:
+        return antigravity_cli.binary(environment)
+    except FileNotFoundError as error:
+        raise ActionableRuntimeError(str(error), next_action="agyを導入して認証を済ませ、起動元のPATHへ加える") from error
 
 
 def _system_prompt(launch_kind: LaunchKind) -> str:

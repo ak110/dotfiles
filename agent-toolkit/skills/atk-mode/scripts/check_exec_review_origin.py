@@ -7,7 +7,6 @@ import sys
 from collections import Counter, defaultdict
 
 from agent_toolkit._atk import review_table, review_table_format
-from agent_toolkit._common.markdown_headings import last_h2_section_items
 from agent_toolkit._plan import review_contract
 
 _OID = r"[0-9a-f]{40}"
@@ -58,13 +57,7 @@ def _scope_evidence(result: str, parent: pathlib.Path, names: set[str]) -> dict[
 def _condition_ids(
     table: str, originals: dict[str, str], paths: dict[str, pathlib.Path], names: list[str]
 ) -> dict[str, set[str]]:
-    required = {
-        name: (
-            len(review_contract.completion_conditions(originals[name])),
-            len(last_h2_section_items(originals[name], "反映内容と反映先")),
-        )
-        for name in names
-    }
+    required = review_contract.condition_requirements(originals)
     review_contract.validate(table, required, originals=originals, original_paths=paths)
     result: dict[str, set[str]] = {name: set() for name in names}
     for name, number, kind, _, _ in review_contract.condition_rows(table):
@@ -99,7 +92,9 @@ def _acceptable(verdict: str, evidence: str, *, pending_observation: bool) -> bo
     qualifier = re.split(r"[:：\s]", evidence, maxsplit=1)[0]
     if verdict == "未達":
         return qualifier == "失効"
-    return qualifier == "任意の判断材料" or (pending_observation and qualifier in {"延期", "公開後"})
+    return qualifier == "任意の判断材料" or (
+        pending_observation and review_contract.pending_observation_verdict(verdict, evidence)
+    )
 
 
 def _verification_matches(path: pathlib.Path, name: str, number: str, head: str) -> bool:
@@ -197,8 +192,10 @@ def main() -> int:
     if len(args.paths) < 2:
         parser.error("通常の検査は実行レビュー返却と1件以上のAWI本文を指定する")
     report, *original_paths = args.paths
-    if bool(args.review_head) != bool(args.review_contract) or args.scope and not args.review_contract:
-        parser.error("--review-headと--review-contractは組み合わせる。--scopeの検査には両方を指定する")
+    if args.review_contract and not args.review_head or args.scope and not args.review_contract:
+        parser.error("--review-contractの検査には--review-head、--scopeの検査にはその両方を指定する")
+    if args.review_head and not re.fullmatch(_OID, args.review_head):
+        parser.error("--review-headには完全OIDを指定する")
     if args.pending_observation and not args.review_contract:
         parser.error("--pending-observationは条件別判定の検査と合わせて指定する")
     if args.local_fix or args.adoption_head:
@@ -209,11 +206,12 @@ def main() -> int:
     try:
         paths, originals = _originals(original_paths)
         result = report.read_text(encoding="utf-8")
-        review_contract.validate_origin_verdicts(result, originals)
-        if args.review_contract:
+        review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
+        if args.review_head:
             versions = [line.partition(":")[2].strip() for line in result.splitlines() if line.startswith("レビューHEAD:")]
             if versions != [args.review_head]:
                 raise ValueError("返却したレビューHEADが採用に使うレビューHEADと一致しない")
+        if args.review_contract:
             scoped_names = [name for name, _ in args.scope]
             if any(name not in originals for name in scoped_names) or len(scoped_names) != len(set(scoped_names)):
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")

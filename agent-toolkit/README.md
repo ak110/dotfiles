@@ -20,10 +20,9 @@ Codexでは両プラグインを明示的に導入・更新する。
 | Claude DesktopのCowork | プラグインを追加する。hook・local MCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
 | Claude Codeクラウド | 専用セットアップと環境変数を設定する。[クラウドの手順](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照 |
 | Agent Plugins対応ホスト | `plugin.json`を含むパッケージルートを指定し、ホストが対応するスキル・MCPを利用する |
-| Antigravity CLI | dotfilesの更新処理が生成版`agent-toolkit-agy`と`agent-basics-agy`を登録する |
+| Antigravity CLI | dotfilesの更新処理が自動で登録する（生成物の構成は[Antigravityの構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-antigravity.md)を参照） |
 
-Agent Pluginsの可搬な構成はrootのmanifestとスキル・MCP定義である。
-ホスト固有のフック、入口スキル`atk-mode`の起動の案内、依存環境の準備は、対応ホストの導入手順に従う。
+ホストごとの構成の分担は[配布の構成](https://github.com/ak110/dotfiles/blob/master/docs/development/architecture-distribution.md)を参照。
 プラグインの追加だけで統合インストーラーの全設定が有効になるわけではない。
 ClaudeのZIP作成・アップロードと各環境の設定は[詳細ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/claude-code-guide.md#詳細設定と操作)を参照。
 
@@ -55,7 +54,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubus
 ```
 
 両インストーラーはClaude CodeとCodexの双方へ、プラグイン、共有`agents_server` MCP、`atk`コマンドを設定する。
-規範はプラグインの入口スキル`atk-mode`と手順書にあり、セッションの開始時にフックがその起動を案内する。
+入口のスキルは`atk-mode`である（規範の配置と配送は[規範の配送の設計](https://github.com/ak110/dotfiles/blob/master/docs/development/design-hosts-rules-delivery.md)を参照）。
 前提の3コマンドのいずれかが見つからない場合は、何も書き込まずにエラー終了する。
 Codexの既存`~/.codex/AGENTS.md`は保持し、dotfiles固有のグローバル規範と共有リンクは配置しない。
 配置とホスト固有の注意は[Codex利用ガイド](https://github.com/ak110/dotfiles/blob/master/docs/guide/codex-guide.md)を参照。
@@ -108,8 +107,7 @@ atk serve
 ## 構成と機能
 
 - [skills/atk-mode/](skills/atk-mode/): 作業の前に起動する入口スキル。
-  判断の原則と硬い制約を入口に、WI起草・処理、委譲、commit、振り返り、会話の出力などの手順を作業ごとの手順書に置く。
-  部分的な変更はユーザー・プロジェクトの規範やプロンプトで指定できる
+  WI起草・処理、委譲、commit、振り返り、会話の出力などの作業を扱い、部分的な変更はユーザー・プロジェクトの規範やプロンプトで指定できる
 - [フックの構成](https://github.com/ak110/dotfiles/tree/master/agent-toolkit/hooks): 操作前の警告・遮断、セッション開始時と圧縮後の規範案内、日本語での応答・完了報告の確認など。
   対応範囲はホストごとに異なる
   - Claude Codeではツールの確認ダイアログを自動で許可し、許可した要求をログへ残す

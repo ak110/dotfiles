@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import dataclasses
 import datetime
 import json
@@ -657,14 +658,24 @@ def _current_progress(
     *,
     baseline_error: str,
     branch_settings: _wi_branches.Registry | None,
+    sync: bool = True,
 ) -> ProgressWiSnapshot:
     if not private_notes.is_dir():
         raise ValueError("private-notesを読めない")
     # 開始時集合が欠けても、現在の候補で作り直さない。  # pyfltr: allow-comment
-    with _wi_sync.repo_lock(private_notes, timeout=0):
-        _sync_progress_notes(private_notes)
+    with _wi_sync.repo_lock(private_notes, timeout=0) if sync else contextlib.nullcontext():
+        if sync:
+            _sync_progress_notes(private_notes)
         snapshots = configured_repo_snapshot(private_notes, registered, branch_settings=branch_settings, partial_results=True)
         return ProgressWiSnapshot(None, snapshots, registered, baseline_error)
+
+
+def status_snapshot(private_notes: pathlib.Path, target: str | None, *, pull: bool) -> ProgressWiSnapshot:
+    settings = _config_settings.repository_settings(read_only=True)
+    repositories = _config.resolve_configured_repositories(settings=settings)
+    registries = _config.repository_branch_settings(settings=settings)
+    registered = tuple(repo for repo in repositories if target is None or repo.repo_id == target)
+    return _current_progress(private_notes, registered, baseline_error="", branch_settings=registries, sync=pull)
 
 
 def recorded_observation_wis(snapshot: RepositorySnapshot, *, selected: frozenset[str] = frozenset()) -> tuple[str, ...]:

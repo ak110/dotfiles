@@ -69,7 +69,9 @@
 }
 #screen-wi .user-comment-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--space-2);
 }
 :is(#screen-wi, .wi-reference-layer) .detail-more-actions {
   display: flex;
