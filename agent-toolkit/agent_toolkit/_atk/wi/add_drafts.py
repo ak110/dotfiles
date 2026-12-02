@@ -328,11 +328,11 @@ class DraftBasis:
         if bodies is None:
             return None
         advance = self._advance(git, tip)
-        roots = self._roots(git, tip)
+        roots, root_files = self._roots(git, tip)
         missing: list[str] = []
         overlaps: list[str] = []
         for position, body in enumerate(bodies):
-            referenced = referenced_paths(body, roots)
+            referenced = referenced_paths(body, roots, root_files)
             if not referenced:
                 missing.append(f"{position + 1}件目")
                 continue
@@ -370,14 +370,21 @@ class DraftBasis:
             raise WebInputError("起草の基点から取得済みの宛先refまでの変更を取得できない", next_action=DRAFT_BASIS_NEXT)
         return BasisAdvance(int(count.stdout.strip()), tuple(sorted(filter(None, changed.stdout.split("\0")))))
 
-    def _roots(self, git: collections.abc.Callable[..., subprocess.CompletedProcess[str]], tip: str) -> frozenset[str]:
+    def _roots(
+        self, git: collections.abc.Callable[..., subprocess.CompletedProcess[str]], tip: str
+    ) -> tuple[frozenset[str], frozenset[str]]:
         roots: set[str] = set()
+        files: set[str] = set()
         for revision in (self.oid, tip):
-            listed = git("ls-tree", "--name-only", "-z", revision)
+            listed = git("ls-tree", "-z", revision)
             if listed.returncode != 0:
                 raise WebInputError("起草の基点か取得済みの宛先refの一覧を取得できない", next_action=DRAFT_BASIS_NEXT)
-            roots.update(filter(None, listed.stdout.split("\0")))
-        return frozenset(roots)
+            for entry in filter(None, listed.stdout.split("\0")):
+                metadata, name = entry.split("\t", 1)
+                roots.add(name)
+                if metadata.split()[1] == "blob":
+                    files.add(name)
+        return frozenset(roots), frozenset(files)
 
     @staticmethod
     def _invalid_branch(candidate: str | None = None) -> WebInputError:
@@ -403,10 +410,11 @@ _FINDINGS_SUCCESSORS = ("完成条件", "ユーザー指摘の逐語引用")
 _NAMESPACED = re.compile(r"(?<![A-Za-z0-9_.@+\-/])([A-Za-z0-9_.\-]+):([A-Za-z0-9_.@+\-/]+)")
 
 
-def referenced_paths(body: str, roots: collections.abc.Set[str]) -> frozenset[str]:
+def referenced_paths(body: str, roots: collections.abc.Set[str], root_files: collections.abc.Set[str]) -> frozenset[str]:
     """本文が参照するリポジトリ相対パスを返す。  pyfltr: allow-comment
 
-    基点か先端に実在するかは問わず、先頭の要素が基点か先端の最上位の名前と一致するものを採用する。
+    スラッシュがない語は、基点か先端で最上位のファイルの場合に限って参照とみなす。
+    スラッシュがあるパスは、先頭の要素が基点か先端の最上位の名前と一致するものを採用する。
     `refs/remotes/...`や`and/or`のような、リポジトリのパスでない語を除くため。
     名前空間付きのスキル参照は、名前空間が最上位にあれば`<名前空間>/skills/<参照>`として読み、
     名前空間の語だけをパスとして扱わない（プラグイン名の言及を最上位ディレクトリ全体の参照と誤らないため）。
@@ -420,8 +428,14 @@ def referenced_paths(body: str, roots: collections.abc.Set[str]) -> frozenset[st
     for token in _PATH_TOKEN.findall(_NAMESPACED.sub(namespaced, _URL.sub(" ", body))):
         if token.startswith("/"):
             continue
-        path = token.removeprefix("./").rstrip("./")
-        if path and ".." not in path.split("/") and path.split("/", 1)[0] in roots:
+        relative = token.removeprefix("./")
+        path = relative.rstrip("./")
+        if not path or ".." in path.split("/"):
+            continue
+        if "/" not in relative:
+            if path in root_files:
+                found.add(path)
+        elif path.split("/", 1)[0] in roots:
             found.add(path)
     return frozenset(found)
 
