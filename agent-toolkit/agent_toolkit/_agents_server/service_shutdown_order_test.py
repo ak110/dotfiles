@@ -14,6 +14,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from mcp_types import CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY
 
 from agent_toolkit._agents_server import (
     retained_results,
@@ -566,11 +567,29 @@ service._IDLE_SECONDS = 3600.0
 
 # pyfltr: allow-comment MCPの転送プロセス。配布物の識別と起動経路は_launchable_sourceと同じ置換を当てる。
 _FORWARDER = """
-import pathlib, sys
-from agent_toolkit._agents_server import service_forward
+import contextlib, pathlib, sys
+from agent_toolkit._agents_server import service_forward, service_transport
 service_forward.code_identity = lambda *_args: ("G1", "1.0.0")
 service_forward.plugin_environment.prepared_python = lambda *_args: None
 service_forward._StartupDiscovery.start = lambda _self: False
+_connect = service_transport.connect
+@contextlib.contextmanager
+def trace_connect(endpoint, expected_process):
+    try:
+        with _connect(endpoint, expected_process) as peer:
+            yield peer
+    except (FileNotFoundError, ConnectionRefusedError):
+        pathlib.Path(sys.argv[2]).touch()
+        raise
+service_transport.connect = trace_connect
+_attach = service_forward._Forwarder.attach
+def trace_attach(self, peer):
+    attached = _attach(self, peer)
+    if attached and len(sys.argv) == 4:
+        with pathlib.Path(sys.argv[3]).open("a", encoding="utf-8") as markers:
+            markers.write("attached")
+    return attached
+service_forward._Forwarder.attach = trace_attach
 raise SystemExit(service_forward.forward(root=pathlib.Path(sys.argv[1])))
 """
 
@@ -596,16 +615,18 @@ def _blocked_on(lock: pathlib.Path, pid: int) -> bool:
 
 @pytest.mark.timeout(60)
 @pytest.mark.skipif(sys.platform != "linux", reason="/proc/locksで転送プロセスの起動ロック待ちを観測する")
-def test_forwarder_recovers_when_published_generation_closes_while_startup_lock_is_held(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("held", [True, False], ids=["startup-lock", "unlocked"])
+def test_forwarder_recovers_when_published_generation_closes(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, held: bool
 ) -> None:
-    """公開先が接続口を閉じた後も生存し、終了まで別の処理が起動ロックを持つ順序でも、転送プロセスは代替を起動する。
+    """公開先が接続口を閉じた後も生存していても、転送プロセスは代替を起動する。
 
     2026-11-30の独立文脈レビューで、公開先のプロセスが生きていれば接続先として返す近道の版は、
     この順序で接続を拒否されて終了コード1になった。 pyfltr: allow-comment
     """
     state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=False)
     gate = tmp_path / "gate"
+    refused = tmp_path / "refused"
     source, _retained, processes = _launchable_source(tmp_path, monkeypatch, setup=_GATED_SHUTDOWN.format(gate=str(gate)))
     code = pathlib.Path(service.__file__).resolve().parents[2]
     replacement = None
@@ -613,7 +634,7 @@ def test_forwarder_recovers_when_published_generation_closes_while_startup_lock_
         first = service_forward.ensure_service(caller, source)
         try:
             with process_tree.process_scope(
-                [sys.executable, "-c", _FORWARDER, str(source)],
+                [sys.executable, "-c", _FORWARDER, str(source), str(refused)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 cwd=tmp_path,
@@ -638,14 +659,15 @@ def test_forwarder_recovers_when_published_generation_closes_while_startup_lock_
 
                 lock = directory / "startup.lock"
                 with lock.open("a+", encoding="utf-8") as startup:
-                    file_lock.acquire_lock(startup)
+                    if held:
+                        file_lock.acquire_lock(startup)
                     gate.touch()
                     processes[0].send_signal(signal.SIGTERM)
                     deadline = time.monotonic() + 20
-                    while not _blocked_on(lock, forwarder.pid):
+                    while not (_blocked_on(lock, forwarder.pid) if held else refused.exists()):
                         exited = forwarder.poll()
                         assert exited is None, f"公開先の終了中に転送プロセスが終了した（終了コード {exited}）"
-                        assert time.monotonic() < deadline, "転送プロセスが起動ロックを待たない"
+                        assert time.monotonic() < deadline, "転送プロセスが接続の復旧へ進まない"
                         time.sleep(0.02)
                     # pyfltr: allow-comment 公開先は接続口を閉じた後も生存し、受付世代のまま残っている。
                     # pyfltr: allow-comment 終了処理の待機の印は、接続口を閉じた後に書かれる。
@@ -659,6 +681,10 @@ def test_forwarder_recovers_when_published_generation_closes_while_startup_lock_
                     assert processes[0].wait(timeout=15) == 0
                 reply = request({"jsonrpc": "2.0", "id": 3, "method": "ping"})
                 assert reply == {"jsonrpc": "2.0", "id": 3, "result": {}}
+                reply = request(
+                    {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list", "arguments": {}}}
+                )
+                assert not reply["result"].get("isError")
                 replacement = GenerationRegistry(directory).current()
                 assert replacement is not None and replacement["process"] != first["process"]
                 stdin.close()
@@ -668,3 +694,74 @@ def test_forwarder_recovers_when_published_generation_closes_while_startup_lock_
             if replacement is not None:
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(int(replacement["process"].split(":", 1)[0]), signal.SIGTERM)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.skipif(sys.platform != "linux", reason="公開後に接続口を閉じる順序をSIGTERMで再現する")
+def test_modern_forwarder_lists_after_second_generation_change(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    state_root, environment, caller, directory = _idle_caller(tmp_path, isolated=False)
+    gate = tmp_path / "gate"
+    trace = tmp_path / "attach.log"
+    source, _, processes = _launchable_source(tmp_path, monkeypatch, setup=_GATED_SHUTDOWN.format(gate=str(gate)))
+    code = pathlib.Path(service.__file__).resolve().parents[2]
+    metadata = {
+        PROTOCOL_VERSION_META_KEY: "2026-07-28",
+        CLIENT_INFO_META_KEY: {"name": "order-test", "version": "1"},
+        CLIENT_CAPABILITIES_META_KEY: {},
+    }
+
+    with service_lifetime.guard(state_root):
+        first = service_forward.ensure_service(caller, source)
+        try:
+            with process_tree.process_scope(
+                [sys.executable, "-c", _FORWARDER, str(source), str(tmp_path / "refused"), str(trace)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                cwd=tmp_path,
+                env={**environment, "PYTHONPATH": str(code)},
+            ) as forwarder:
+                assert forwarder.stdin is not None and forwarder.stdout is not None
+                stdin, stdout = forwarder.stdin, forwarder.stdout
+
+                def await_condition(test: Any) -> None:
+                    deadline = time.monotonic() + 15
+                    while not test():
+                        assert forwarder.poll() is None, f"転送が終了した: {forwarder.returncode}"
+                        assert time.monotonic() < deadline, "順序の待機が時間切れ"
+                        time.sleep(0.02)
+
+                def list_lanes(identifier: int) -> None:
+                    request = {
+                        "jsonrpc": "2.0",
+                        "id": identifier,
+                        "method": "tools/call",
+                        "params": {"name": "list", "arguments": {}, "_meta": metadata},
+                    }
+                    stdin.write(json.dumps(request).encode() + b"\n")
+                    stdin.flush()
+                    while line := stdout.readline():
+                        reply = json.loads(line)
+                        if reply.get("id") == identifier:
+                            assert not reply["result"].get("isError"), reply
+                            assert "sessions" in reply["result"]["structuredContent"], reply
+                            return
+                    pytest.fail(f"新版の一覧の前に転送が終了した: {forwarder.poll()}")
+
+                list_lanes(1)
+                monkeypatch.setattr(service_forward, "code_identity", lambda *_args: ("G2", "1.0.0"))
+                second = service_forward.ensure_service(caller, source)
+                assert first["process"] != second["process"] and first["epoch"] < second["epoch"]
+                await_condition(lambda: trace.is_file() and trace.read_text(encoding="utf-8").count("attached") == 2)
+                gate.touch()
+                processes[1].send_signal(signal.SIGTERM)
+                await_condition(lambda: (tmp_path / f"closed-{processes[1].pid}").is_file())
+                gate.unlink()
+                assert processes[1].wait(timeout=15) == 0
+                await_condition(lambda: trace.read_text(encoding="utf-8").count("attached") == 3)
+                list_lanes(2)
+                third = GenerationRegistry(directory).current()
+                assert third is not None and third["process"] not in {first["process"], second["process"]}
+                stdin.close()
+                assert forwarder.wait(timeout=15) == 0
+        finally:
+            gate.unlink(missing_ok=True)

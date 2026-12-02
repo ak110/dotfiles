@@ -155,7 +155,11 @@ def _launch_service(
 
 
 def ensure_service(
-    caller: runtime_environment.CallerContext, root: pathlib.Path, *, python: pathlib.Path | None = None
+    caller: runtime_environment.CallerContext,
+    root: pathlib.Path,
+    *,
+    python: pathlib.Path | None = None,
+    unavailable_process: str | None = None,
 ) -> dict[str, Any]:
     """起動を世代ごとに合流し、MCPの通常導入経路だけでreadyへ到達させる。
 
@@ -167,23 +171,33 @@ def ensure_service(
     source = root
     requested, version = code_identity(source, directory)
     registry = GenerationRegistry(directory)
-    target = registry.reserve(requested, source, version)
+    # pyfltr: allow-comment 接続口の閉鎖で起動をやり直す時は、取得済みのrootから退役したコードを再予約しない。
+    target = (registry.current() if unavailable_process is not None else None) or registry.reserve(requested, source, version)
     generation = target["generation"]
     with (directory / "startup.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
-            current = registry.current()
-            if current is not None and current["epoch"] > target["epoch"]:
-                target = current
-                generation = current["generation"]
-            root = pathlib.Path(target["root"])
-            ready = directory / f"{generation}.json"
-            exited = None
-            if ready.exists():
-                record = json.loads(ready.read_text(encoding="utf-8"))
-                if service_transport.process_alive(record["process"]):
-                    return _publish_or_keep_current(registry, record) if publish else record
+            deadline = time.monotonic() + _PROBE_SECONDS
+            while True:
+                current = registry.current()
+                if current is not None and current["epoch"] >= target["epoch"]:
+                    target = current
+                    generation = current["generation"]
+                root = pathlib.Path(target["root"])
+                ready = directory / f"{generation}.json"
+                try:
+                    record = json.loads(ready.read_text(encoding="utf-8"))
+                except FileNotFoundError:
+                    exited = None
+                    break
                 exited = record["process"]
+                if not service_transport.process_alive(exited):
+                    break
+                if exited != unavailable_process:
+                    return _publish_or_keep_current(registry, record) if publish else record
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("接続を受け付けない管理サービスの終了を確認できません")
+                time.sleep(0.05)
             if generation == requested:
                 root = source
             python = plugin_environment.prepared_python(root, caller.environment) or python or pathlib.Path(sys.executable)
@@ -812,11 +826,16 @@ def forward(
                                 bridge.receive(peer)
                         finally:
                             bridge.detach(peer)
-                except FileNotFoundError, ConnectionRefusedError, _HandshakeInterrupted:
+                except (FileNotFoundError, ConnectionRefusedError, _HandshakeInterrupted) as error:
                     if retried_before_attach or bridge.input_closed:
                         raise
                     retried_before_attach = True
-                    target = ensure_service(caller, pathlib.Path(target.get("root", root)), python=python)
+                    target = ensure_service(
+                        caller,
+                        pathlib.Path(target.get("root", root)),
+                        python=python,
+                        unavailable_process=None if isinstance(error, _HandshakeInterrupted) else target["process"],
+                    )
                     continue
                 except (EOFError, ConnectionError) as error:
                     current = registry.current()
@@ -853,9 +872,11 @@ def forward(
                             }
                         )
                 current = registry.current()
-                if current is None or (previous_reconnect == current["process"] and previous_progress == bridge.progress):
+                if current is None or (
+                    previous_reconnect == target["process"] == current["process"] and previous_progress == bridge.progress
+                ):
                     raise RuntimeError("管理サービスの接続が応答の無いまま繰り返し終了しました")
-                previous_reconnect = current["process"]
+                previous_reconnect = target["process"]
                 previous_progress = bridge.progress
                 # pyfltr: allow-comment 公開先へ直接つなぐ。配布ルートから再計算すると退役済みの旧コードを再予約する。
                 target = current
